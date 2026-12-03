@@ -1,2 +1,26 @@
 <Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Bygger det inbyggda CPU-biblioteket (Musashi + native/nova68cpu) med CMake
+    och kopierar det till utdatamappen. Kräver cmake och en C-kompilator.
+  -->
+  <PropertyGroup>
+    <NativeDir>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../native'))</NativeDir>
+    <NativeBuildDir>$(NativeDir)/build</NativeBuildDir>
+    <NativeLibName Condition="$([MSBuild]::IsOSPlatform('Windows'))">nova68cpu.dll</NativeLibName>
+    <NativeLibName Condition="$([MSBuild]::IsOSPlatform('OSX'))">libnova68cpu.dylib</NativeLibName>
+    <NativeLibName Condition="'$(NativeLibName)' == ''">libnova68cpu.so</NativeLibName>
+    <NativeLibPath>$(NativeDir)/bin/$(NativeLibName)</NativeLibPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <NativeSource Include="$(NativeDir)/CMakeLists.txt;$(NativeDir)/nova68cpu/**;$(NativeDir)/musashi/**" />
+    <None Include="$(NativeLibPath)" Link="$(NativeLibName)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+
+  <Target Name="BuildNativeCpu" BeforeTargets="BeforeBuild" Inputs="@(NativeSource)" Outputs="$(NativeLibPath)">
+    <Exec Command="cmake -S &quot;$(NativeDir)&quot; -B &quot;$(NativeBuildDir)&quot; -DCMAKE_BUILD_TYPE=Release" />
+    <Exec Command="cmake --build &quot;$(NativeBuildDir)&quot; --config Release" />
+  </Target>
+
 </Project>

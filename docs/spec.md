@@ -4,9 +4,9 @@ Dec 3, 2026 · @Mattias Schütt
 
 ## Översikt och designprinciper
 
-Nova 68 är en påhittad dator med en äkta 68060-processor, modern grafik och modernt ljud, och en inbyggd utvecklingsmiljö. Den ska kännas som Atari ST eller Amiga att programmera, men utan deras begränsningar och krångel.
+Nova 68 är en påhittad dator med en äkta 68040-processor, modern grafik och modernt ljud, och en inbyggd utvecklingsmiljö. Den ska kännas som Atari ST eller Amiga att programmera, men utan deras begränsningar och krångel.
 
-- **Äkta 68k:** all kod körs som riktig 68060-maskinkod, så vasm, vbcc och gcc m68k fungerar direkt.
+- **Äkta 68k:** all kod körs som riktig 68040-maskinkod, så vasm, vbcc och gcc m68k fungerar direkt.
 - **Enkelt framför tidstroget:** inga bitplanes, inga chip- och fast-RAM-uppdelningar, inga cykelexakta tricks. Hårdvaran är förutsägbar och väldokumenterad.
 - **Lagom begränsad:** tillräckligt kraftfull för snygga spel och demos, men med fasta ramar (upplösning, kanaler, minne) så att det känns som en maskin och inte som en PC.
 - **Allt i en låda:** en egen editor där man skriver, bygger och kör. Den virtuella maskinen startar i ett eget fönster när man kör ett program.
@@ -14,9 +14,9 @@ Nova 68 är en påhittad dator med en äkta 68060-processor, modern grafik och m
 
 ## CPU, klocka och minneskarta
 
-Maskinen har en 68060 med FPU på nominellt 100 MHz, 128 MB RAM i en enda platt adressrymd och all hårdvara som minnesmappade register.
+Maskinen har en 68040 med FPU på nominellt 100 MHz, 128 MB RAM i en enda platt adressrymd och all hårdvara som minnesmappade register.
 
-- **CPU:** 68060-instruktionsuppsättning inklusive FPU. Ingen MMU, så program körs i supervisor- eller user-läge utan virtuellt minne.
+- **CPU:** 68040-instruktionsuppsättning inklusive FPU, dvs. 68000 plus 020-tilläggen (32-bitars MUL/DIV, skalat index, bitfält, ojusterad åtkomst). FPU-instruktioner som riktiga 040 emulerar i mjukvara (t.ex. FSIN) finns i "hårdvara". Ingen MMU, så program körs i supervisor- eller user-läge utan virtuellt minne.
 - **Tidsbudget:** emulatorn kör en fast cykelbudget per bildruta (cirka 1,67 miljoner cykler vid 60 Hz). Då beter sig programmen likadant på snabba och långsamma datorer.
 - **Ett enda RAM:** grafik, ljud och kod delar samma minne. Skärmen och samplingarna kan alltså ligga var som helst i RAM, och registren pekar ut dem.
 
@@ -119,7 +119,7 @@ Emulatorn byggs som en .NET-lösning i C# och utvecklas i JetBrains Rider. Det f
 | Minne och fart | 128 MB RAM, 100 MHz |
 | RAM-modell | Gemensamt RAM för allt, utan emulerad minneskonkurrens |
 | Webbversion | Inte i början, Windows, Linux och macOS först |
-| 68060-instruktioner | Musashi körs i 68040-läge. Nova 68 är en "060 där allt finns i hårdvara", så instruktioner som riktiga 060 saknar (MOVEP, 64-bitars MUL/DIV, CAS2 m.fl.) fungerar ändå |
+| CPU | 68040 med FPU, emulerad av Musashi. Ingen egen CPU: vi behåller vasm, vbcc, gcc och befintlig 68k-kunskap |
 | Uppstart | Emulatorn sätter SSP och PC från ROM-huvudet vid reset. ROM:en sätter VBR och fyller vektortabellen i RAM |
 | ROM-bygge | Byggs med vasm tills Nova68.Assembler klarar det |
 

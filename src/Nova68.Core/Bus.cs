@@ -19,8 +19,9 @@ public sealed class Bus
 {
     private readonly IDevice?[] _devices = new IDevice?[256];
 
-    public byte[] Ram { get; } = new byte[MemoryMap.RamSize];
-    public byte[] Rom { get; } = new byte[MemoryMap.RomSize];
+    // Fästa (pinned) så att CPU-kärnan i C kan läsa och skriva dem direkt.
+    public byte[] Ram { get; } = GC.AllocateArray<byte>((int)MemoryMap.RamSize, pinned: true);
+    public byte[] Rom { get; } = GC.AllocateArray<byte>((int)MemoryMap.RomSize, pinned: true);
 
     public void Attach(uint baseAddress, IDevice device)
     {
@@ -44,6 +45,13 @@ public sealed class Bus
     public void Write16(uint a, ushort v) => Write(a, v, 2);
     public void Write32(uint a, uint v) => Write(a, v, 4);
 
+    /// <summary>I/O-åtkomst från CPU-kärnan. RAM och ROM hanteras direkt i C.</summary>
+    internal uint ReadIo(uint address, int size) =>
+        _devices[(address - MemoryMap.IoBase) >> 16]?.Read(address & (MemoryMap.IoBlockSize - 1), size) ?? 0;
+
+    internal void WriteIo(uint address, uint value, int size) =>
+        _devices[(address - MemoryMap.IoBase) >> 16]?.Write(address & (MemoryMap.IoBlockSize - 1), value, size);
+
     private uint Read(uint address, int size)
     {
         if (address <= MemoryMap.RamSize - (uint)size)
@@ -53,10 +61,7 @@ public sealed class Bus
             return ReadMem(Rom, (int)(address - MemoryMap.RomBase), size);
 
         if (address >= MemoryMap.IoBase)
-        {
-            var device = _devices[(address - MemoryMap.IoBase) >> 16];
-            return device?.Read(address & (MemoryMap.IoBlockSize - 1), size) ?? 0;
-        }
+            return ReadIo(address, size);
 
         return 0;
     }
@@ -70,7 +75,7 @@ public sealed class Bus
         }
 
         if (address >= MemoryMap.IoBase)
-            _devices[(address - MemoryMap.IoBase) >> 16]?.Write(address & (MemoryMap.IoBlockSize - 1), value, size);
+            WriteIo(address, value, size);
 
         // ROM och oanvända områden ignorerar skrivningar.
     }

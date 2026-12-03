@@ -485,3 +485,7 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Nova 68: inbyggt CPU-bibliotek (byggs av Nova68.Core)
+native/build/
+native/bin/
