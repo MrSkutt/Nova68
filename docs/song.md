@@ -1,6 +1,6 @@
 # Nova 68 – låtformatet (.n68s)
 
-Låtar från trackern i AMOS Like Basic (`.amostrk`) konverteras till `.n68s`, ett binärt format som ROM:ens 68k-spelare läser direkt:
+Låtar från trackern i AMOS Like Basic (`.amostrk`) konverteras till `.n68s`, ett binärt format som ROM:ens 68k-spelare läser direkt (MusicPlay i [rom.md](rom.md#trackerspelaren)):
 
 ```sh
 dotnet run --project src/Nova68.Convert -- låt.amostrk [låt.n68s] [--samples mapp]

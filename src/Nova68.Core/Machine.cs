@@ -17,6 +17,7 @@ public sealed class Machine : IDisposable
 
     private bool _inExecute;
     private int _frameCycles; // cykler körda i bildrutan före pågående Execute
+    private int _carry;       // cykler som förra bildrutan körde in i den här
     private long _sampleBase; // ljudsampel före aktuell bildruta
 
     public Bus Bus { get; } = new();
@@ -54,6 +55,7 @@ public sealed class Machine : IDisposable
     {
         _sampleBase = 0;
         _frameCycles = 0;
+        _carry = 0;
         System.Reset();
         Video.Reset();
         Host.Reset();
@@ -72,11 +74,13 @@ public sealed class Machine : IDisposable
     {
         const int cpf = Timing.CyclesPerFrame;
         var spf = Audio.SamplesPerFrame;
-        _frameCycles = 0;
-        while (_frameCycles < cpf)
+        _frameCycles = _carry;
+        // En bildruta slutar inte medan ljudet väntar på en ljudsynkad timerrutin:
+        // CPU:n kör vidare tills den kvitterar, och nästa bildruta får de cyklerna färre.
+        while (_frameCycles < cpf || (Audio.Held && _frameCycles < cpf + cpf / 2))
         {
             // Kör fram till nästa tick, eller till bildrutans slut
-            var limit = cpf;
+            var limit = _frameCycles < cpf ? cpf : _frameCycles + 1000;
             var tick = System.Timer.NextTick - _sampleBase;
             if (tick < spf)
             {
@@ -95,6 +99,8 @@ public sealed class Machine : IDisposable
             if (used <= 0) break; // säkerhetsspärr, ska inte hända
             _frameCycles += used;
         }
+
+        _carry = Math.Max(0, _frameCycles - cpf);
 
         Video.Render(Bus.Ram, Screen);
         Audio.EndFrame();

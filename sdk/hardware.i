@@ -171,3 +171,4 @@ ERR_NO_DRIVE    equ     -7
 ERR_BAD_CMD     equ     -8
 ERR_NOT_PROGRAM equ     -20             ; från ROM:en: inte ett körbart .n68-program
 ERR_TOO_BIG     equ     -21             ; från ROM:en: programmet ryms inte i RAM
+ERR_NOT_SONG    equ     -22             ; från ROM:en: inte en .n68s-låt

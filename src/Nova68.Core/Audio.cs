@@ -357,6 +357,9 @@ public sealed class Audio : IDevice
 
     public void Release() => _hold = int.MaxValue;
 
+    /// <summary>Ljudet väntar på att timerns avbrott kvitteras.</summary>
+    public bool Held => _hold != int.MaxValue;
+
     /// <summary>Renderar fram till sampel <paramref name="target"/> i aktuell bildruta.</summary>
     public void RenderTo(int target)
     {

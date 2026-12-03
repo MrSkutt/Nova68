@@ -12,7 +12,9 @@ using TrackerCell = AmosLikeBasic.TrackerCell;
 // till chipets register som CompileInstrument gör det. Resultatet ska vara bit för bit lika.
 //
 // Kräver att AmosLikeBasic ligger bredvid Nova 68:  dotnet run -c Release
+// Med "songs" spelas i stället hela låtar: ALB:s RenderSong mot ROM:ens 68k-spelare.
 const int Rate = 44100;
+if (args.Contains("songs")) return CompareSongs(args.Where(a => a != "songs").ToArray());
 const int ReleaseRow = 8, Speed = 6, Tempo = 125;
 int tickSamples = (int)(Rate / (Tempo * 0.4));
 // ChiptuneSynths första tick-period är ett sampel kortare, så släppet kommer ett sampel tidigt
@@ -191,4 +193,106 @@ static void WriteWav8(string path, int rate)
     w.Write("RIFF"u8); w.Write(36 + data.Length); w.Write("WAVE"u8);
     w.Write("fmt "u8); w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(rate); w.Write(rate); w.Write((short)1); w.Write((short)8);
     w.Write("data"u8); w.Write(data.Length); w.Write(data);
+}
+
+// ── Hela låtar ─────────────────────────────────────────────────────────
+
+static int CompareSongs(string[] only)
+{
+    var albRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../../AmosLikeBasic"));
+    Environment.CurrentDirectory = albRoot;
+    var files = Directory.GetFiles(Path.Combine(albRoot, "Sound", "Tracker"), "*.amostrk")
+        .Where(f => only.Length == 0 || only.Any(o => Path.GetFileName(f).Contains(o))).OrderBy(f => f).ToList();
+    var worstAll = 0.0;
+    foreach (var file in files)
+    {
+        var albSong = TrackerSong.Load(file);
+        if (albSong.Ym != null) continue;
+        var name = Path.GetFileNameWithoutExtension(file);
+
+        var novaSong = Nova68.Music.TrackerSong.Load(file);
+        if (Environment.GetEnvironmentVariable("ONLY") is { } onlyText && int.TryParse(onlyText, out var keep))
+        {
+            // Bara kanal keep (från 1) spelar, i båda
+            foreach (var p in albSong.Patterns)
+                for (int r = 0; r < p.Rows; r++)
+                    for (int c = 0; c < AmosLikeBasic.TrackerSong.MaxChannels; c++)
+                        if (c != keep - 1) p[r, c] = TrackerCell.Empty;
+            foreach (var p in novaSong.Patterns)
+                for (int r = 0; r < p.GetLength(0); r++)
+                    for (int c = 0; c < Nova68.Music.TrackerSong.MaxChannels; c++)
+                        if (c != keep - 1) p[r, c] = Nova68.Music.TrackerCell.Empty;
+        }
+
+        ResetAlbVoices();
+        var alb = ChiptuneSynth.RenderSong(albSong, maxSeconds: 600, tailSeconds: 1);
+
+        var song = SongWriter.Write(novaSong, new SampleFinder(file).Load);
+        var nova = RenderNovaSong(song, alb.Length / 2 + Rate);
+
+        double worst = 0, peak = 0;
+        int at = -1;
+        for (int i = 0; i < alb.Length; i++)
+        {
+            peak = Math.Max(peak, Math.Abs(alb[i]));
+            var d = Math.Abs(alb[i] - nova[i]);
+            if (d > worst) { worst = d; at = i / 2; }
+        }
+        worstAll = Math.Max(worstAll, worst);
+        int first = -1;
+        for (int i = 0; i < alb.Length && first < 0; i++) if (Math.Abs(alb[i] - nova[i]) > 1e-3) first = i / 2;
+        Console.WriteLine($"{name,-20} första > 1e-3 vid {(first < 0 ? "-" : (first / (double)Rate).ToString("F3") + " s (sampel " + first + ")")}");
+        Console.WriteLine($"{name,-20} {alb.Length / 2.0 / Rate,6:F1} s  topp {peak:F3}  största skillnad {worst:E1} vid {at / (double)Rate:F3} s");
+        if (Environment.GetEnvironmentVariable("DUMP") is { } d0 && name.Contains(d0))
+            for (int i = Math.Max(0, at - 4); i < at + 4; i++) Console.WriteLine($"  {i}: alb {alb[i * 2]:E5} nova {nova[i * 2]:E5}");
+    }
+    Console.WriteLine(worstAll < 1e-3 ? "NÄRA" : "OLIKA");
+    return 0;
+}
+
+static void ResetAlbVoices()
+{
+    var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+    var voices = (Array)typeof(ChiptuneSynth).GetField("_voices", flags)!.GetValue(null)!;
+    var voiceType = voices.GetType().GetElementType()!;
+    for (int i = 0; i < voices.Length; i++) voices.SetValue(Activator.CreateInstance(voiceType, true), i);
+    typeof(ChiptuneSynth).GetField("_lfoSeed", flags)!.SetValue(null, 0x9E3779B9u);
+}
+
+// Låten spelas av ROM:ens spelare i en maskin i 44,1 kHz. Ut: stereo från första ticket.
+static float[] RenderNovaSong(byte[] song, int samples)
+{
+    const uint songAt = 0x0020_0000, programAt = 0x0010_0000;
+    using var m = new Machine(Rate);
+    m.LoadRom(SystemRom.Load());
+    m.Reset();
+    var all = new List<float>();
+    void Frame()
+    {
+        m.RunFrame();
+        foreach (var x in m.Audio.FrameSamples) all.Add(x);
+        if (Environment.GetEnvironmentVariable("REGS") is { } at && m.System.Timer.StartSample > 0)
+        {
+            var t = (all.Count / 2 - m.System.Timer.StartSample) / (double)Rate;
+            if (Math.Abs(t - double.Parse(at, System.Globalization.CultureInfo.InvariantCulture)) < 0.12)
+                Console.WriteLine($"  t={t:F3} pitch={(int)m.Audio.Read(Audio.VPitch, 4) / 65536.0:F4} vol={(int)m.Audio.Read(Audio.VVolume, 4) / 65536.0:F4} wave={m.Audio.Read(Audio.VWave, 4)} status={m.Audio.Read(Audio.VCmd, 4):X}");
+        }
+    }
+    for (int i = 0; i < 3; i++) Frame();
+
+    song.CopyTo(m.Bus.Ram, songAt);
+    ushort[] code =
+    [
+        0x41F9, 0x0020, 0x0000, // lea     $200000,a0
+        0x7200,                 // moveq   #0,d1          ingen loop
+        0x7012,                 // moveq   #18,d0         MusicPlay
+        0x4E41,                 // trap    #1
+        0x60FE,                 // bra.s   *
+    ];
+    for (int i = 0; i < code.Length; i++) m.Bus.Write16(programAt + (uint)i * 2, code[i]);
+    m.Cpu[CpuRegister.PC] = programAt; // ROM:en väntar i STOP; nästa vblank fortsätter här
+
+    while (all.Count / 2 < m.System.Timer.StartSample + samples || m.System.Timer.StartSample == 0) Frame();
+    var start = (int)m.System.Timer.StartSample;
+    return all.GetRange(start * 2, samples * 2).ToArray();
 }

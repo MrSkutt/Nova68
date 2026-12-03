@@ -1,7 +1,7 @@
 # Nova 68 – system-ROM
 
 System-ROM:en ligger på $F000 0000 och är skriven i 68k-assembler (`rom/nova68.s`).
-Den startar maskinen, visar en textskärm, laddar och kör program och erbjuder ett litet API via `TRAP #1`.
+Den startar maskinen, visar en textskärm, laddar och kör program, spelar trackerlåtar och erbjuder ett litet API via `TRAP #1`.
 
 ## Uppstart
 
@@ -31,7 +31,8 @@ Den startar maskinen, visar en textskärm, laddar och kör program och erbjuder 
 | --- | --- |
 | $0000 0000 – $0000 03FF | Vektortabellen |
 | $0000 0400 – $0000 0FFF | ROM:ens variabler och buffertar (internt, kan ändras mellan versioner) |
-| $0000 1000 – $0000 FFFF | Supervisor-stacken, växer nedåt från $0001 0000 |
+| $0000 1000 – $0000 20FF | Trackerspelarens tillstånd (internt) |
+| $0000 2100 – $0000 FFFF | Supervisor-stacken, växer nedåt från $0001 0000 |
 | $0001 0000 – $0004 83FF | Textskärmens framebuffer, 640 × 360 byte |
 | $0010 0000 – | Programmet: text, data och BSS. Därefter ledigt |
 | – $07FF FFFF | Programmets stack, växer nedåt från $0800 0000 |
@@ -86,6 +87,10 @@ hello:  dc.b    "Hej världen!",10,0
 | 14 | Write | D1 = handtag, A0 = buffert, D2 = längd | D0 = antal byte eller felkod |
 | 15 | Seek | D1 = handtag, D2 = position, D3 = varifrån (0–2) | D0 = ny position eller felkod |
 | 16 | Exit | D1 = slutkod | Kommer inte tillbaka. D0 = −1 om inget program kör |
+| 17 | Load | A0 = sökväg, A1 = buffert, D1 = högst så många byte | D0 = antal lästa byte eller felkod |
+| 18 | MusicPlay | A0 = .n68s-låt i RAM, D1 ≠ 0: börja om vid slutet | D0 = 0, eller −22 om det inte är en låt |
+| 19 | MusicStop | – | Låtens röster släpps |
+| 20 | MusicPos | – | D0 = plats << 16 \| rad, eller −1 om ingen låt spelar |
 
 - **WaitVbl** använder `STOP` och sätter avbrottsmasken till 0 tills anropet är klart. Den får inte anropas från en avbrottsrutin, och vblank måste vara påslaget i IRQ_ENABLE.
 - **Filfunktionerna** går direkt till fil-gränssnittet. Lägen och felkoder finns i [registers.md](registers.md#fil--och-värd-gränssnittet--ff05-0000).
@@ -128,6 +133,37 @@ Relokeringstabellen börjar med offset till första långordet som ska relokeras
 **Slut.** Programmet avslutas med `RTS` (slutkod i D0) eller med Exit (funktion 16). ROM:en sätter då tillbaka vektorerna, videon och avbrotten, rensar skärmen och skriver "Programmet avslutades med kod *n*."
 
 **Laddfel** visas på textskärmen, till exempel "Kunde inte starta prog.n68: filen finns inte". Två felkoder kommer från ROM:en själv: −20 inte ett Nova 68-program och −21 programmet ryms inte i RAM.
+
+## Trackerspelaren
+
+ROM:en spelar låtar från trackern i AMOS Like Basic, konverterade till `.n68s` (se [song.md](song.md)). Låten läses in i RAM, till exempel med Load, och startas med MusicPlay:
+
+```asm
+        lea     songfile,a0
+        move.l  a5,a1                   ; ledigt RAM
+        move.l  #4*1024*1024,d1
+        rom     ROM_LOAD
+        move.l  a5,a0
+        moveq   #1,d1                   ; loopa
+        rom     ROM_MUSICPLAY
+```
+
+**Hur den fungerar.** Spelaren är 68k-kod i `rom/music.s` och följer trackern i AMOS Like Basic funktion för funktion:
+- **Timern:** den drivs av timern på nivå 5 med låtens tempo (TIMER_TEMPO) och ljudsynk, så allt den skriver till ljudchipet hörs på tickens sampel.
+- **Räkningen:** tonhöjd, volym, kuvert och pan räknas i FPU:n, som AMOS Like Basic gör med double.
+- **Röster:** kanal *c* spelas på ljudchipets röst *c*. Röster ovanför låtens kanaler är lediga för programmet.
+- **Medan låten spelar** använder spelaren timern, vektor $74 och nivå 5 i IRQ_ENABLE. Programmet får inte ändra dem då.
+
+**Effekter.** Alla trackerns effekter fungerar:
+- **ProTracker:** 0–F, E0–EE.
+- **Trackerns egna:** G, H, I, J, K, L, P, R, T, V och W.
+- **Övrigt:** volymkolumnen, vågformstabeller, kuvert med punkter för volym och pan, utklingning, samt LFO:er och eko i takt med låten.
+
+**Saknas än:** EFx (ProTrackers "invert loop") och GHOST-lägets Q.
+
+**Jämfört med AMOS Like Basic.** `tools/AlbCompare songs` spelar alla låtarna i AMOS Like Basic i båda och jämför sampel för sampel:
+- **Bit för bit lika:** de låtar och kanaler vars instrument har värden som går jämnt upp i 16.16 är bit för bit lika.
+- **Övriga:** de skiljer sig med som mest omkring 3·10⁻³. Det beror på att PWM- och LFO-takter som 0,7 Hz avrundas i registren.
 
 ## Felskärmen
 

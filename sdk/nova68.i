@@ -31,6 +31,10 @@ ROM_READ        equ     13              ; D1 = handtag, A0 = buffert, D2 = läng
 ROM_WRITE       equ     14              ; D1 = handtag, A0 = buffert, D2 = längd → D0 = antal byte
 ROM_SEEK        equ     15              ; D1 = handtag, D2 = position, D3 = varifrån → D0 = position
 ROM_EXIT        equ     16              ; D1 = slutkod
+ROM_LOAD        equ     17              ; A0 = sökväg, A1 = buffert, D1 = högst så många byte → D0 = antal eller fel
+ROM_MUSICPLAY   equ     18              ; A0 = .n68s-låt i RAM, D1 ≠ 0: börja om vid slutet → D0 = 0 eller fel
+ROM_MUSICSTOP   equ     19
+ROM_MUSICPOS    equ     20              ; → D0 = −1 om ingen låt spelar, annars plats << 16 | rad
 
 ; Lägen för ROM_OPEN
 MODE_READ       equ     0
@@ -48,3 +52,6 @@ SEEK_END        equ     2
         moveq   #\1,d0
         trap    #1
         endm
+
+; Obs (rmac): skriv FPU-instruktioner med en operand med två register, t.ex.
+; "fsin.x fp1,fp1". rmac kodar "fsin.x fp1" som fp1 → fp0.

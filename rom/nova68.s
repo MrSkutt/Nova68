@@ -136,8 +136,16 @@ init_system:
         bsr     cls
         move.w  #VID_CTRL_BITMAP,VID+VID_CTRL
 
-        ; Timern stoppad, bara vblank påslaget, inget väntande. Släpp fram avbrotten.
+        ; Ingen musik och tysta röster
         clr.l   SYS+SYS_TIMER_CTRL
+        clr.b   (m_playing).w
+        lea     AUD,a0
+        moveq   #AUD_VOICES-1,d0
+.cut:   move.l  #CMD_CUT,AUD_CMD(a0)
+        lea     AUD_VOICE(a0),a0
+        dbf     d0,.cut
+
+        ; Bara vblank påslaget, inget väntande. Släpp fram avbrotten.
         move.l  #-1,SYS+SYS_IRQ_PENDING
         move.l  #1<<IRQ_VBLANK,SYS+SYS_IRQ_ENABLE
         move.w  #$2000,sr
@@ -548,6 +556,10 @@ functab:
         dc.w    f_write-functab         ; 14 Write        D1 = handtag, A0 = buffert, D2 = längd → antal
         dc.w    f_seek-functab          ; 15 Seek         D1 = handtag, D2 = position, D3 = varifrån → position
         dc.w    f_exit-functab          ; 16 Exit         D1 = slutkod
+        dc.w    f_load-functab          ; 17 Load         A0 = sökväg, A1 = buffert, D1 = max → antal
+        dc.w    f_music_play-functab    ; 18 MusicPlay    A0 = låt, D1 = loop
+        dc.w    f_music_stop-functab    ; 19 MusicStop
+        dc.w    f_music_pos-functab     ; 20 MusicPos     → plats << 16 | rad, −1 = spelar inte
 functab_end:
 
 f_version:
@@ -612,6 +624,35 @@ f_exit:
         bra     program_exit
 .none:  moveq   #-1,d0
         rts
+f_load:
+        move.l  a1,a2
+        move.l  d1,d4
+        move.l  a0,d1
+        moveq   #0,d2                   ; läsläge
+        moveq   #HOST_OPEN,d0
+        bsr     host_call
+        tst.l   d0
+        bmi.s   .done
+        move.l  d0,d5
+        move.l  d5,d1
+        move.l  a2,d2
+        move.l  d4,d3
+        moveq   #HOST_READ,d0
+        bsr     host_call
+        move.l  d0,d4
+        move.l  d5,d1
+        moveq   #HOST_CLOSE,d0
+        bsr     host_call
+        move.l  d4,d0
+.done:  rts
+f_music_play:
+        bra     music_play
+f_music_stop:
+        bsr     music_halt
+        moveq   #0,d0
+        rts
+f_music_pos:
+        bra     music_position
 
 ; ============================================================================
 ; Textskärmen. Alla rutiner bevarar register utom där svaret står.
@@ -959,6 +1000,7 @@ err_table:
         dc.w    ERR_NO_DRIVE,.e7-err_table
         dc.w    ERR_NOT_PROGRAM,.e20-err_table
         dc.w    ERR_TOO_BIG,.e21-err_table
+        dc.w    ERR_NOT_SONG,.e22-err_table
         dc.w    0
 .e1:    dc.b    "filen finns inte",0
 .e3:    dc.b    "åtkomst nekad",0
@@ -966,9 +1008,13 @@ err_table:
 .e7:    dc.b    "ingen enhet monterad",0
 .e20:   dc.b    "inte ett Nova 68-program",0
 .e21:   dc.b    "programmet ryms inte i RAM",0
+.e22:   dc.b    "inte en Nova 68-låt",0
 txt_err_unknown:
         dc.b    "okänt fel",0
         even
+
+        even
+        include "music.s"
 
 ; Systemtypsnittet: 256 tecken (Latin-1) × 8 byte, bit 7 = vänstra pixeln.
 font:

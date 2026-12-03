@@ -122,7 +122,7 @@ Emulatorn byggs som en .NET-lösning i C# och utvecklas i JetBrains Rider. Det f
 | RAM-modell | Gemensamt RAM för allt, utan emulerad minneskonkurrens |
 | Webbversion | Inte i början, Windows, Linux och macOS först |
 | Ljudchip | 32 röster med ChiptuneSynths röstmodell (synth eller sample), portad från AMOS Like Basic |
-| Tracker-uppspelning | 68k-spelare i ROM som styr röstregistren per tick, driven av timern med ljudsynk. .amostrk konverteras till .n68s (se [song.md](song.md)) med `nova68-convert` |
+| Tracker-uppspelning | 68k-spelare i ROM (`rom/music.s`, MusicPlay) som styr röstregistren per tick, driven av timern med ljudsynk. .amostrk konverteras till .n68s (se [song.md](song.md)) med `nova68-convert`. Verifierad mot AMOS Like Basic sampel för sampel |
 | CPU | 68040 med FPU, emulerad av Musashi. Ingen egen CPU: vi behåller rmac, vasm, vbcc, gcc och befintlig 68k-kunskap |
 | Uppstart | Emulatorn sätter SSP och PC från ROM-huvudet vid reset. ROM:en sätter VBR och fyller vektortabellen i RAM |
 | ROM-bygge | Byggs med rmac tills Nova68.Assembler klarar det. Källkoden fungerar även i vasm. Den byggda ROM:en är incheckad |
