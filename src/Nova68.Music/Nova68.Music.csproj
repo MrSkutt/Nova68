@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Låtar från trackern i AMOS Like Basic: läsning av .amostrk och konvertering till .n68s. -->
+  <ItemGroup>
+    <ProjectReference Include="..\Nova68.Core\Nova68.Core.csproj" />
+  </ItemGroup>
+
+</Project>

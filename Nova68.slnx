@@ -2,11 +2,15 @@
   <Folder Name="/docs/">
     <File Path="docs/spec.md" />
     <File Path="docs/registers.md" />
+    <File Path="docs/rom.md" />
+    <File Path="docs/song.md" />
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/Nova68.Core/Nova68.Core.csproj" />
     <Project Path="src/Nova68.Host/Nova68.Host.csproj" />
     <Project Path="src/Nova68.Assembler/Nova68.Assembler.csproj" />
+    <Project Path="src/Nova68.Music/Nova68.Music.csproj" />
+    <Project Path="src/Nova68.Convert/Nova68.Convert.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Nova68.Tests/Nova68.Tests.csproj" />

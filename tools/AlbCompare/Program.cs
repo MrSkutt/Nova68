@@ -1,5 +1,11 @@
 using AmosLikeBasic;
 using Nova68.Core;
+using Nova68.Music;
+using TrackerInstrument = AmosLikeBasic.TrackerInstrument;
+using TrackerLfo = AmosLikeBasic.TrackerLfo;
+using TrackerSong = AmosLikeBasic.TrackerSong;
+using TrackerPattern = AmosLikeBasic.TrackerPattern;
+using TrackerCell = AmosLikeBasic.TrackerCell;
 
 // Jämför Nova 68:s ljudchip med ChiptuneSynth i AMOS Like Basic: samma instrument,
 // en ton på rad 0 och tonen släppt på rad 8, båda vid 44,1 kHz. Instrumentet översätts
@@ -15,6 +21,8 @@ int compareSamples = releaseAt + Rate; // en sekund efter släppet
 
 var wav = Path.Combine(AppContext.BaseDirectory, "loop.wav");
 WriteWav(wav, 44100);
+var wav8 = Path.Combine(AppContext.BaseDirectory, "loop8.wav");
+WriteWav8(wav8, 16000);
 
 var tests = new (string Name, TrackerInstrument Inst, int Note)[]
 {
@@ -47,8 +55,24 @@ var tests = new (string Name, TrackerInstrument Inst, int Note)[]
         ("bara pitch-LFO", new() { Wave = "Sawtooth", Volume = 0.3, Sustain = 80,
             Lfo1 = new TrackerLfo { Target = "Pitch", Shape = "Sine", Depth = 30, Rate = 5.5, Delay = 200, Retrigger = true } }, 60),
         ("bara osc2 mix", new() { Wave = "Sawtooth", Volume = 0.3, Sustain = 80, Osc2Wave = "Sawtooth", Osc2Detune = 12, Osc2Mix = 50 }, 60),
+        ("8-bitars sampling", new() { Wave = "Sample", Sample = wav8, Volume = 0.5, SampleNote = 64, LoopStart = 500, LoopEnd = 1500, Sustain = 100 }, 60),
         ("bara sampling", new() { Wave = "Sample", Sample = wav, Volume = 0.6, SampleNote = 60, LoopStart = 1000, LoopEnd = 3000, Sustain = 100 }, 67),
     };
+
+// Alla instrument i ALB:s bibliotek och låtar som inte har tabell, kuvert med punkter eller
+// takt efter låten: det sköter spelaren, inte chipet.
+var albRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../../AmosLikeBasic"));
+Environment.CurrentDirectory = albRoot; // där ALB letar efter samplingar
+var finder = new SampleFinder(Path.Combine(albRoot, "Sound", "x.amostrk"));
+var library = Directory.GetFiles(Path.Combine(albRoot, "Sound", "Instruments"), "*.amosinst", SearchOption.AllDirectories)
+    .Select(f => (Name: "bibliotek: " + Path.GetFileNameWithoutExtension(f), Inst: System.Text.Json.JsonSerializer.Deserialize<TrackerInstrument>(File.ReadAllText(f))!))
+    .Concat(Directory.GetFiles(Path.Combine(albRoot, "Sound", "Tracker"), "*.amostrk")
+        .Select(f => (File: f, Song: TrackerSong.Load(f))).Where(x => x.Song.Ym == null)
+        .SelectMany(x => x.Song.Instruments.Select(i => (Name: Path.GetFileNameWithoutExtension(x.File) + ": " + i.Name, Inst: i))))
+    .Where(x => (x.Inst.Table == null || x.Inst.Table.Count == 0) && (x.Inst.Envelope?.Count ?? 0) < 2 && (x.Inst.PanEnvelope?.Count ?? 0) < 2
+                && x.Inst.Lfo1.SyncRows == 0 && x.Inst.Lfo2.SyncRows == 0 && x.Inst.EchoSyncRows == 0)
+    .ToList();
+tests = tests.Concat(library.Select(x => (x.Name, x.Inst, 60))).ToArray();
 
 var worst = 0.0;
 foreach (var (name, inst, note) in tests)
@@ -59,14 +83,22 @@ foreach (var (name, inst, note) in tests)
     for (int i = 0; i < releaseAt * 2; i++) before = Math.Max(before, Math.Abs((i < alb.Length ? alb[i] : 0) - nova[i]));
     double maxDiff = 0, peak = 0;
     int at = -1;
-    for (int i = 0; i < compareSamples * 2; i++)
+    // RenderSong klipper bort svag ljud i slutet (under 0,0005), så jämför bara så långt ALB har ljud
+    for (int i = 0; i < Math.Min(compareSamples * 2, alb.Length); i++)
     {
         double a = i < alb.Length ? alb[i] : 0, n = nova[i];
         peak = Math.Max(peak, Math.Abs(a));
         if (Math.Abs(a - n) > maxDiff) { maxDiff = Math.Abs(a - n); at = i / 2; }
     }
     worst = Math.Max(worst, maxDiff);
-    Console.WriteLine($"{name,-55} topp {peak:F3}  före släpp {before:E1}  totalt {maxDiff:E1} (sampel {at})");
+    if (Environment.GetEnvironmentVariable("DUMP") is { } d && name.Contains(d))
+    {
+        int first = -1;
+        for (int i = 0; i < compareSamples * 2 && first < 0; i++) if ((i < alb.Length ? alb[i] : 0) != nova[i]) first = i / 2;
+        Console.WriteLine($"  första skillnad vid sampel {first}");
+        for (int i = Math.Max(0, first - 3); i < first + 5; i++) Console.WriteLine($"  {i}: alb {(i * 2 < alb.Length ? alb[i * 2] : 0):E6} nova {nova[i * 2]:E6}");
+    }
+    Console.WriteLine($"{name[..Math.Min(55, name.Length)],-55} topp {peak:F3}  före släpp {before:E1}  totalt {maxDiff:E1} (sampel {at})");
 }
 Console.WriteLine(worst < 1e-6 ? "LIKA" : "OLIKA");
 return worst < 1e-6 ? 0 : 1;
@@ -94,58 +126,30 @@ float[] RenderNova(TrackerInstrument src, int note, string wavPath)
 {
     var ram = new byte[1 << 20];
     var audio = new Audio(ram, Rate);
-    const uint V = 0;
-    void W(uint reg, uint value) => audio.Write(V + reg, value, 4);
-    void F(uint reg, double x) => W(reg, (uint)(int)Math.Round(x * 65536));
+    void W(uint reg, uint value) => audio.Write(reg, value, 4);
 
-    // Som CompileInstrument i ChiptuneSynth.Tracker.cs
-    int Wave(string? w) => (w ?? "").ToUpperInvariant() switch
+    // Instrumentet går genom Nova 68:s konverterare: ALB:s instrument som JSON in i dess modell
+    var json = System.Text.Json.JsonSerializer.Serialize(src);
+    var nova = System.Text.Json.JsonSerializer.Deserialize<Nova68.Music.TrackerInstrument>(json)!;
+    var inst = InstrumentCompiler.Compile(nova, 1, path => Path.IsPathRooted(path) ? WavFile.Read(File.ReadAllBytes(path)) : finder.Load(path));
+
+    for (int r = 0; r < CompiledInstrument.RegisterCount; r++)
+        W(CompiledInstrument.FirstRegister + (uint)r * 4, inst.Registers[r]);
+    if (inst.Sample is { } s)
     {
-        "SQUARE" => 0, "TRIANGLE" => 1, "SAWTOOTH" or "SAW" => 2, "NOISE" or "DRUMS" => 3, "SINE" => 6,
-        "PULSESAW" => 7, "PULSETRI" or "PULSETRIANGLE" => 8, "SAWTRI" or "SAWTRIANGLE" => 9, "PULSESAWTRI" or "PULSESAWTRIANGLE" => 10, _ => 4
-    };
-    bool sample = (src.Wave ?? "").Equals("Sample", StringComparison.OrdinalIgnoreCase);
-    W(Audio.VWave, (uint)Wave(src.Wave));
-    F(Audio.VPulseWidth, src.PulseWidth);
-    F(Audio.VPwmDepth, src.PwmDepth);
-    F(Audio.VPwmRate, src.PwmRate);
-    F(Audio.VAttack, Math.Max(1.5, src.Attack));
-    F(Audio.VDecay, src.Decay);
-    F(Audio.VSustain, src.Sustain);
-    F(Audio.VRelease, src.Release);
-    W(Audio.VFilter, (src.Filter ?? "Off").ToUpperInvariant() switch { "LOW" => 1u, "HIGH" => 2u, "BAND" => 3u, _ => 0u });
-    F(Audio.VCutoff, src.Cutoff);
-    F(Audio.VResonance, src.Resonance);
-    F(Audio.VFenvDepth, src.FilterEnvDepth);
-    F(Audio.VFenvAttack, src.FilterEnvAttack);
-    F(Audio.VFenvDecay, src.FilterEnvDecay);
-    F(Audio.VVibDepth, src.Vibrato);
-    F(Audio.VVibRate, src.VibratoRate);
-    var w2 = string.IsNullOrEmpty(src.Osc2Wave) || src.Osc2Wave == "Off" ? 0 : Wave(src.Osc2Wave) + 1;
-    var mode = (src.Osc2Mode ?? "").ToUpperInvariant() switch { "RING" => 1, "SYNC" => 2, _ => 0 };
-    W(Audio.VOsc2, (uint)(w2 | mode << 8));
-    F(Audio.VOsc2Pitch, src.Osc2Semitones * 100 + src.Osc2Detune);
-    F(Audio.VOsc2Mix, src.Osc2Mix);
-    F(Audio.VEchoTime, src.EchoTime);
-    F(Audio.VEchoFeedback, src.EchoFeedback);
-    F(Audio.VEchoMix, src.EchoMix);
-    F(Audio.VPan, src.Pan);
-    Lfo(Audio.VLfo1, src.Lfo1);
-    Lfo(Audio.VLfo2, src.Lfo2);
-    if (sample)
-    {
-        var (frames, rate) = ReadWav(wavPath);
-        for (int i = 0; i < frames.Length; i++) { ram[0x1000 + i * 2] = (byte)(frames[i] >> 8); ram[0x1001 + i * 2] = (byte)frames[i]; }
-        W(Audio.VSampleAddr, 0x1000);
-        W(Audio.VSampleLength, (uint)frames.Length);
-        W(Audio.VLoopStart, (uint)src.LoopStart);
-        W(Audio.VLoopEnd, (uint)Math.Min(src.LoopEnd, frames.Length));
-        W(Audio.VSampleRate, (uint)rate);
-        F(Audio.VSampleNote, src.SampleNote);
-        W(Audio.VSampleFormat, 2);
+        const uint at = 0x1000;
+        if (s.Bytes8 != null) for (int i = 0; i < s.Bytes8.Length; i++) ram[at + i] = (byte)s.Bytes8[i];
+        else for (int i = 0; i < s.Frames.Length; i++)
+        {
+            var v = (short)Math.Clamp(Math.Round(s.Frames[i] * 32768.0), short.MinValue, short.MaxValue);
+            ram[at + i * 2] = (byte)(v >> 8); ram[at + i * 2 + 1] = (byte)v;
+        }
+        W(Audio.VSampleAddr, at);
     }
-    F(Audio.VVolume, src.Volume * 100);
-    F(Audio.VPitch, note);
+    // Det spelaren gör vid tonens start: volym (instrumentets, startvolym 64), pan och tonhöjd
+    W(Audio.VVolume, InstrumentCompiler.Fixed(inst.Volume * inst.DefaultVolume / 64.0 * 100));
+    W(Audio.VPan, InstrumentCompiler.Fixed(inst.PanPercent));
+    W(Audio.VPitch, InstrumentCompiler.Fixed(note));
     W(Audio.VCmd, Audio.CmdKeyOn);
 
     var outp = new float[compareSamples * 2 + audio.SamplesPerFrame * 2];
@@ -164,19 +168,6 @@ float[] RenderNova(TrackerInstrument src, int note, string wavPath)
         done += audio.SamplesPerFrame;
     }
     return outp;
-
-    void Lfo(uint reg, TrackerLfo? l)
-    {
-        if (l == null || l.Depth == 0) return;
-        int target = (l.Target ?? "").ToUpperInvariant() switch
-        { "PITCH" => 1, "VOLUME" => 2, "CUTOFF" => 3, "RESONANCE" => 4, "PULSEWIDTH" => 5, "OSC2PITCH" => 6, "OSC2MIX" => 7, "PAN" => 8, _ => 0 };
-        int shape = (l.Shape ?? "").ToUpperInvariant() switch
-        { "TRIANGLE" => 1, "SQUARE" => 2, "SAWUP" or "SAW" => 3, "SAWDOWN" => 4, "RANDOM" => 5, _ => 0 };
-        W(reg, (uint)(shape | target << 8 | (l.Retrigger ? 0x10000 : 0)));
-        F(reg + 4, l.Rate);
-        F(reg + 8, l.Depth);
-        F(reg + 12, l.Delay);
-    }
 }
 
 static void WriteWav(string path, int rate)
@@ -192,11 +183,12 @@ static void WriteWav(string path, int rate)
     foreach (var s in data) w.Write(s);
 }
 
-static (short[] Frames, int Rate) ReadWav(string path)
+static void WriteWav8(string path, int rate)
 {
-    var b = File.ReadAllBytes(path);
-    int rate = BitConverter.ToInt32(b, 24);
-    var f = new short[(b.Length - 44) / 2];
-    for (int i = 0; i < f.Length; i++) f[i] = BitConverter.ToInt16(b, 44 + i * 2);
-    return (f, rate);
+    var data = new byte[2000];
+    for (int i = 0; i < data.Length; i++) data[i] = (byte)(128 + Math.Sin(i * 0.07) * 100);
+    using var w = new BinaryWriter(File.Create(path));
+    w.Write("RIFF"u8); w.Write(36 + data.Length); w.Write("WAVE"u8);
+    w.Write("fmt "u8); w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(rate); w.Write(rate); w.Write((short)1); w.Write((short)8);
+    w.Write("data"u8); w.Write(data.Length); w.Write(data);
 }

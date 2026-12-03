@@ -1,0 +1,265 @@
+using System.Globalization;
+using System.Text.Json;
+
+namespace Nova68.Music;
+
+/// <summary>
+/// En låt från trackern i AMOS Like Basic (.amostrk, JSON). Fälten och reglerna är
+/// desamma som i TrackerSong i AMOS Like Basic, så att en låt läses likadant.
+/// </summary>
+public sealed class TrackerSong
+{
+    public const int MaxChannels = 32;
+    public const int MaxRows = 256;
+
+    public string Title { get; set; } = "";
+    public int Speed { get; set; } = 6;
+    public int Tempo { get; set; } = 125;
+    public int Channels { get; set; } = 4;
+    public List<TrackerInstrument> Instruments { get; set; } = [];
+    public List<int> Order { get; set; } = [0];
+    public List<TrackerCell[,]> Patterns { get; set; } = [];
+    public List<int[]?> ChannelOrder { get; set; } = [];
+    public bool IsYm { get; set; }
+
+    public bool HasChannelOrder => ChannelOrder.Any(c => c != null && c.Any(p => p >= 0));
+
+    /// <summary>Mönstret som en kanal spelar på en plats i ordningslistan.</summary>
+    public int PatternAt(int position, int channel)
+    {
+        if (position < 0 || position >= Order.Count) return 0;
+        if (position < ChannelOrder.Count && ChannelOrder[position] is { } own && channel < own.Length
+            && own[channel] >= 0 && own[channel] < Patterns.Count)
+            return own[channel];
+        return Order[position];
+    }
+
+    /// <summary>Det som en plats i ordningslistan spelar, varje kanal ur sitt eget mönster, som ett mönster.</summary>
+    public TrackerCell[,] Composed(int position)
+    {
+        var main = Patterns[Math.Clamp(Order[Math.Clamp(position, 0, Order.Count - 1)], 0, Patterns.Count - 1)];
+        var rows = main.GetLength(0);
+        var result = new TrackerCell[rows, MaxChannels];
+        for (var c = 0; c < MaxChannels; c++)
+        {
+            var from = Patterns[PatternAt(position, c)];
+            for (var r = 0; r < rows; r++)
+                result[r, c] = r < from.GetLength(0) ? from[r, c] : TrackerCell.Empty;
+        }
+        return result;
+    }
+
+    // ── Filen ────────────────────────────────────────────────────────
+
+    private sealed class SongFile
+    {
+        public int Version { get; set; } = 1;
+        public string? Title { get; set; }
+        public int Speed { get; set; } = 6;
+        public int Tempo { get; set; } = 125;
+        public int Channels { get; set; } = 4;
+        public List<TrackerInstrument>? Instruments { get; set; }
+        public List<int>? Order { get; set; }
+        public List<int[]?>? ChannelOrder { get; set; }
+        public JsonElement? Ym { get; set; }
+        public List<List<string>?>? Patterns { get; set; }
+    }
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+        PropertyNameCaseInsensitive = true,
+    };
+
+    public static TrackerSong Load(string path) => FromJson(File.ReadAllText(path));
+
+    public static TrackerSong FromJson(string json)
+    {
+        SongFile? file;
+        try { file = JsonSerializer.Deserialize<SongFile>(json, JsonOptions); }
+        catch (JsonException e) { throw new FormatException($"Låtfilen är inte giltig JSON: {e.Message}"); }
+        if (file == null) throw new FormatException("Låtfilen är tom");
+        if (file.Version > 1) throw new FormatException($"Låtfilen har version {file.Version}, och bara version 1 kan läsas");
+
+        var song = new TrackerSong
+        {
+            Title = file.Title ?? "",
+            Speed = Math.Clamp(file.Speed, 1, 31),
+            Tempo = Math.Clamp(file.Tempo, 32, 255),
+            Channels = Math.Clamp(file.Channels, 3, MaxChannels),
+            Instruments = file.Instruments ?? [],
+            Order = file.Order ?? [],
+            IsYm = file.Ym is { ValueKind: not JsonValueKind.Null },
+        };
+        var patterns = file.Patterns ?? [];
+        for (var p = 0; p < patterns.Count; p++)
+        {
+            var rows = patterns[p] ?? [];
+            if (rows.Count > MaxRows)
+                throw new FormatException($"Mönster {p} har {rows.Count} rader, och högst {MaxRows} är tillåtet");
+            var pattern = new TrackerCell[Math.Max(1, rows.Count), MaxChannels];
+            for (var r = 0; r < pattern.GetLength(0); r++)
+            {
+                var parts = r < rows.Count ? (rows[r] ?? "").Split('|') : [];
+                for (var c = 0; c < MaxChannels; c++)
+                {
+                    try { pattern[r, c] = c < parts.Length ? TrackerCell.Parse(parts[c]) : TrackerCell.Empty; }
+                    catch (FormatException e) { throw new FormatException($"Mönster {p}, rad {r}, kanal {c + 1}: {e.Message}"); }
+                }
+            }
+            song.Patterns.Add(pattern);
+        }
+        if (song.Patterns.Count == 0) song.Patterns.Add(EmptyPattern(64));
+        if (song.Order.Count == 0) song.Order.Add(0);
+        foreach (var o in song.Order)
+            if (o < 0 || o >= song.Patterns.Count)
+                throw new FormatException($"Ordningslistan pekar på mönster {o}, som inte finns");
+        song.ChannelOrder = file.ChannelOrder ?? [];
+        foreach (var own in song.ChannelOrder)
+            if (own != null && own.Any(p => p >= song.Patterns.Count))
+                throw new FormatException("En kanals ordning pekar på ett mönster som inte finns");
+        return song;
+    }
+
+    private static TrackerCell[,] EmptyPattern(int rows)
+    {
+        var p = new TrackerCell[rows, MaxChannels];
+        for (var r = 0; r < rows; r++)
+        for (var c = 0; c < MaxChannels; c++)
+            p[r, c] = TrackerCell.Empty;
+        return p;
+    }
+}
+
+/// <summary>En cell i ett mönster: ton, instrument, volym och upp till två effekter.</summary>
+public readonly record struct TrackerCell(int Note, int Instrument, char Effect, int Param, int Volume, char Effect2, int Param2)
+{
+    public const int NoNote = -1;
+    public const int NoteOff = -2;
+    public const int NoVolume = -1;
+
+    public static readonly TrackerCell Empty = new(NoNote, 0, '\0', 0, NoVolume, '\0', 0);
+
+    private static readonly string[] NoteNames = ["C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-"];
+
+    /// <summary>"C-4", "C#4", "---" (ingen), "===" eller "OFF" (släpp tonen).</summary>
+    public static int ParseNote(string text)
+    {
+        text = text.Trim().ToUpperInvariant();
+        if (text is "---" or "..." or "") return NoNote;
+        if (text is "===" or "OFF" or "^^^") return NoteOff;
+        if (text.Length != 3 || !char.IsDigit(text[2]))
+            throw new FormatException($"'{text}' är ingen ton");
+        var semi = Array.IndexOf(NoteNames, text[..2]);
+        if (semi < 0) throw new FormatException($"'{text}' är ingen ton");
+        return (text[2] - '0' + 1) * 12 + semi;
+    }
+
+    /// <summary>"C-4 01 40 A04": ton, instrument, volym och effekt. Äldre låtar har "C-4 01 A04".</summary>
+    public static TrackerCell Parse(string text)
+    {
+        var parts = text.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+        var note = parts.Length > 0 ? ParseNote(parts[0]) : NoNote;
+        var (effect2, param2) = parts.Length > 4 ? ParseEffect(parts[4]) : ('\0', 0);
+
+        var volume = NoVolume;
+        if (parts.Length > 3)
+        {
+            if (parts[2].Trim('.', '-').Length > 0
+                && (parts[2].Length != 2 || !int.TryParse(parts[2], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out volume) || volume > 64))
+                throw new FormatException($"'{parts[2]}' är ingen volym (två hexsiffror, 00–40)");
+            parts = [parts[0], parts[1], parts[3]];
+        }
+
+        var inst = 0;
+        if (parts.Length > 1 && parts[1].Trim('.', '-').Length > 0 &&
+            !int.TryParse(parts[1], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out inst))
+            throw new FormatException($"'{parts[1]}' är inget instrumentnummer");
+
+        var (effect, param) = parts.Length > 2 ? ParseEffect(parts[2]) : ('\0', 0);
+        if (effect == '0' && param == 0) effect = '\0';
+        return new TrackerCell(note, Math.Clamp(inst, 0, 255), effect, param,
+            volume < 0 ? NoVolume : Math.Min(volume, 64), effect2, effect2 == '\0' ? 0 : param2);
+    }
+
+    private static (char, int) ParseEffect(string text)
+    {
+        if (text.Trim('.', '-').Length == 0) return ('\0', 0);
+        var e = text.ToUpperInvariant();
+        if (e.Length != 3 || !char.IsLetterOrDigit(e[0]) ||
+            !int.TryParse(e[1..], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var param))
+            throw new FormatException($"'{text}' är ingen effekt");
+        return (e[0], param);
+    }
+}
+
+/// <summary>Ett instrument i trackern, med samma fält och enheter som i AMOS Like Basic.</summary>
+public sealed class TrackerInstrument
+{
+    public string Name { get; set; } = "";
+    public string Wave { get; set; } = "Pulse";
+    public double Volume { get; set; } = 0.3;
+    public double PulseWidth { get; set; } = 50;
+    public double PwmDepth { get; set; }
+    public double PwmRate { get; set; }
+    public double Attack { get; set; } = 2;
+    public double Decay { get; set; } = 100;
+    public double Sustain { get; set; } = 70;
+    public double Release { get; set; } = 100;
+    public string Filter { get; set; } = "Off";
+    public double Cutoff { get; set; } = 2000;
+    public double Resonance { get; set; }
+    public double FilterEnvDepth { get; set; }
+    public double FilterEnvAttack { get; set; } = 5;
+    public double FilterEnvDecay { get; set; } = 200;
+    public double Vibrato { get; set; }
+    public double VibratoRate { get; set; } = 6;
+    public int Ring { get; set; }
+    public int Sync { get; set; }
+    public string Osc2Wave { get; set; } = "Off";
+    public double Osc2Semitones { get; set; }
+    public double Osc2Detune { get; set; }
+    public double Osc2Mix { get; set; } = 50;
+    public string Osc2Mode { get; set; } = "Mix";
+    public string Sample { get; set; } = "";
+    public int DefaultVolume { get; set; } = 64;
+    public int SampleNote { get; set; } = 60;
+    public int LoopStart { get; set; }
+    public int LoopEnd { get; set; }
+    public double Pan { get; set; }
+    public List<TrackerEnvelopePoint>? Envelope { get; set; } = [];
+    public int EnvelopeSustain { get; set; } = -1;
+    public int EnvelopeLoopStart { get; set; } = -1;
+    public int EnvelopeLoopEnd { get; set; } = -1;
+    public double FadeOut { get; set; }
+    public List<TrackerEnvelopePoint>? PanEnvelope { get; set; } = [];
+    public int PanEnvelopeSustain { get; set; } = -1;
+    public int PanEnvelopeLoopStart { get; set; } = -1;
+    public int PanEnvelopeLoopEnd { get; set; } = -1;
+    public double EchoTime { get; set; } = 300;
+    public int EchoSyncRows { get; set; }
+    public double EchoFeedback { get; set; } = 40;
+    public double EchoMix { get; set; }
+    public TrackerLfo? Lfo1 { get; set; } = new();
+    public TrackerLfo? Lfo2 { get; set; } = new();
+    public List<string>? Table { get; set; } = [];
+    public int TableLoop { get; set; } = -1;
+}
+
+public sealed class TrackerEnvelopePoint
+{
+    public int Tick { get; set; }
+    public int Level { get; set; }
+}
+
+public sealed class TrackerLfo
+{
+    public string Shape { get; set; } = "Sine";
+    public string Target { get; set; } = "Off";
+    public double Rate { get; set; } = 4;
+    public int SyncRows { get; set; }
+    public double Depth { get; set; }
+    public double Delay { get; set; }
+    public bool Retrigger { get; set; } = true;
+}

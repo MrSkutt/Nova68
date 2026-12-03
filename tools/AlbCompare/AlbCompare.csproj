@@ -7,6 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../../AmosLikeBasic/AmosLikeBasic.Core/AmosLikeBasic.Core.csproj" />
-    <ProjectReference Include="../../src/Nova68.Core/Nova68.Core.csproj" />
+    <ProjectReference Include="../../src/Nova68.Music/Nova68.Music.csproj" />
   </ItemGroup>
 </Project>
