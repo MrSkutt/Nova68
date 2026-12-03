@@ -53,5 +53,10 @@ SEEK_END        equ     2
         trap    #1
         endm
 
-; Obs (rmac): skriv FPU-instruktioner med en operand med två register, t.ex.
-; "fsin.x fp1,fp1". rmac kodar "fsin.x fp1" som fp1 → fp0.
+; Obs (rmac):
+; - Uttryck med symboler räknas från vänster till höger, utan operatorprioritet:
+;   VID_PALETTE+64*4 blir (VID_PALETTE+64)*4. Sätt parenteser runt det som ska
+;   räknas först: VID_PALETTE+(64*4), SPR_ON|(2<<SPR_PRIO). tools/rmac-precedence.py
+;   hittar sådana uttryck.
+; - Skriv FPU-instruktioner med en operand med två register, t.ex.
+;   "fsin.x fp1,fp1". rmac kodar "fsin.x fp1" som fp1 → fp0.

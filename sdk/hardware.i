@@ -38,6 +38,42 @@ VID_PALETTE     equ     $1000           ; 256 × L $AARRGGBB
 
 VID_CTRL_BITMAP equ     1
 
+; Tile-lager n på VID + VID_TILE + n · VID_TILE_SIZE
+VID_TILE        equ     $100
+VID_TILE_SIZE   equ     $20
+TL_CTRL         equ     $00             ; W  TL_ON | TL_16
+TL_MAPW         equ     $02             ; W  kartans bredd i tiles, 1–256
+TL_MAPH         equ     $04             ; W  kartans höjd i tiles, 1–256
+TL_MAP          equ     $08             ; L  kartan: ett word per tile
+TL_TILES        equ     $0C             ; L  tilegrafiken, 8 bitar per pixel
+TL_SCROLLX      equ     $10             ; L  pixlar, med tecken
+TL_SCROLLY      equ     $14             ; L
+
+TL_ON           equ     1
+TL_16           equ     2               ; tiles 16 × 16 (annars 8 × 8)
+MAP_FLIPX       equ     $1000           ; i kartposten: tile 0–4095 i bit 0–11
+MAP_FLIPY       equ     $2000
+
+; Sprite n på VID + VID_SPRITE + n · VID_SPRITE_SIZE
+VID_SPRITE      equ     $2000
+VID_SPRITE_SIZE equ     $20
+VID_SPRITES     equ     256
+SPR_CTRL        equ     $00             ; W  SPR_ON | SPR_FLIPX | SPR_FLIPY | prioritet << 4
+SPR_ALPHA       equ     $02             ; W  genomskinlighet, 0 = ogenomskinlig – 255
+SPR_X           equ     $04             ; L  vänsterkant, pixlar 16.16
+SPR_Y           equ     $08             ; L  överkant, pixlar 16.16
+SPR_IMAGE       equ     $0C             ; L  bilden, 8 bitar per pixel, rad för rad
+SPR_W           equ     $10             ; W  1–64
+SPR_H           equ     $12             ; W  1–64
+SPR_SCALEX      equ     $14             ; L  16.16, 0 = 1,0
+SPR_SCALEY      equ     $18             ; L  16.16, 0 = 1,0
+SPR_ANGLE       equ     $1C             ; W  medurs, 65536 = ett varv
+
+SPR_ON          equ     1
+SPR_FLIPX       equ     2
+SPR_FLIPY       equ     4
+SPR_PRIO        equ     4               ; prioritet 0–3 i bit 4–5: SPR_ON|(3<<SPR_PRIO)
+
 ; --- Ljud ($FF03 0000) ------------------------------------------------------
 ; 32 röster à $100 byte. Alla register är långord. Bråkvärden är 16.16 fixtal
 ; med tecken: skriv t.ex. #60<<16 för ton 60 eller #50<<16 för 50 %.

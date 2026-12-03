@@ -63,7 +63,62 @@ vbl:    move.l  #$40,$ff000010      ; kvittera nivå 6
 - Framebuffern är rad för rad utan utfyllnad: radlängden är bredd × byte per pixel.
 - Bilden ritas i slutet av varje bildruta, och sedan begärs vblank. Om man byter VID_BITMAP i vblank-rutinen blir dubbelbuffringen ren.
 - Om framebuffern inte ryms i RAM visas bakgrundsfärgen.
-- Palettens alfa används inte än. Den är till för tile- och spritelagren.
+- Bitmapplagret är alltid ogenomskinligt. Palettens alfa används av tile-lagren och sprites.
+
+### Lager och prioritet
+
+Bilden byggs bakifrån och fram:
+
+1. Bakgrundsfärgen
+2. Sprites med prioritet 0
+3. Bitmapplagret
+4. Sprites med prioritet 1
+5. Tile-lager 1
+6. Sprites med prioritet 2
+7. Tile-lager 0
+8. Sprites med prioritet 3
+
+- **Ordning inom en prioritet:** en sprite med högre nummer hamnar framför en med lägre.
+- **Färger:** tiles och sprites är 8 bitar per pixel med palettindex. Index 0 är alltid genomskinligt. Palettens alfa (`$AA` i `$AARRGGBB`) blandar färgen med det som ligger bakom, där 255 är ogenomskinlig och 0 osynlig. ROM:ens palett har alfa 255.
+- **När registren läses:** de läses när bilden ritas i slutet av varje bildruta. Ändra dem i vblank så blir rörelserna jämna.
+
+### Tile-lager – $FF01 0100 och $FF01 0120
+
+Två lager, *n* = 0 och 1, på $FF01 0100 + *n* · $20.
+
+| Offset | Namn | Stl | Beskrivning |
+| --- | --- | --- | --- |
+| $00 | TL_CTRL | W | Bit 0 = lagret på, bit 1 = tiles 16 × 16 pixlar (annars 8 × 8) |
+| $02 | TL_MAPW | W | Kartans bredd i tiles, 1–256 |
+| $04 | TL_MAPH | W | Kartans höjd i tiles, 1–256 |
+| $08 | TL_MAP | L | Kartans adress i RAM. Ett word per tile, rad för rad |
+| $0C | TL_TILES | L | Tilegrafikens adress. Tile *t* ligger på TL_TILES + *t* · 64 (8 × 8) eller *t* · 256 (16 × 16), rad för rad |
+| $10 | TL_SCROLLX | L | Var lagret börjar, i pixlar med tecken |
+| $14 | TL_SCROLLY | L | |
+
+- **Kartposten:** bit 0–11 är tilens nummer (0–4095), bit 12 speglar vågrätt och bit 13 lodrätt.
+- **Kartan går runt** åt alla håll, så att scrolla i all oändlighet är bara att räkna upp TL_SCROLLX.
+- **Parallax** får man genom att scrolla lagren olika fort.
+
+### Sprites – $FF01 2000
+
+256 sprites, *n* = 0–255, på $FF01 2000 + *n* · $20.
+
+| Offset | Namn | Stl | Beskrivning |
+| --- | --- | --- | --- |
+| $00 | SPR_CTRL | W | Bit 0 = på, bit 1 = spegla vågrätt, bit 2 = spegla lodrätt, bit 4–5 = prioritet 0–3 |
+| $02 | SPR_ALPHA | W | Genomskinlighet: 0 ogenomskinlig – 255 osynlig |
+| $04 | SPR_X | L | Vänsterkant i pixlar, 16.16 (delpixlar för mjuk rörelse) |
+| $08 | SPR_Y | L | Överkant i pixlar, 16.16 |
+| $0C | SPR_IMAGE | L | Bildens adress i RAM: 8 bitar per pixel, rad för rad, bredd × höjd byte |
+| $10 | SPR_W | W | Bredd 1–64 |
+| $12 | SPR_H | W | Höjd 1–64 |
+| $14 | SPR_SCALEX | L | Skala, 16.16. 0 räknas som 1,0 |
+| $18 | SPR_SCALEY | L | |
+| $1C | SPR_ANGLE | W | Vridning medurs, 65536 = ett varv |
+
+- **Skalning och vridning** sker runt spritens mitt, alltså (X + bredd/2, Y + höjd/2). Utan skalning och vridning hamnar bildens övre vänstra hörn på (X, Y).
+- **Gränser:** det finns ingen gräns för hur många sprites som får synas på en rad.
 
 ## Ljud – $FF03 0000
 
@@ -158,4 +213,4 @@ En mapp på värddatorn monteras som enhet. Programmet skriver argumenten och se
 - **Buffertar** måste ligga helt i RAM.
 - **Felkoder:** −1 finns inte, −2 ogiltigt handtag, −3 åtkomst nekad, −4 för många öppna filer, −5 I/O-fel, −6 ogiltigt argument, −7 ingen enhet monterad, −8 okänt kommando.
 
-*Kommer senare: tile-lager, sprites, radlistan ("copper"), blitter och input.*
+*Kommer senare: radlistan ("copper"), blitter och input.*

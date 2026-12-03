@@ -41,7 +41,7 @@ start:
         move.l  #40<<16,AUD_SUSTAIN(a4)
         move.l  #200<<16,AUD_RELEASE(a4)
         move.l  #-40<<16,AUD_PAN(a4)
-        move.l  #LFO_SINE|LFOT_PITCH<<8|LFO_RETRIGGER,AUD_LFO1(a4)
+        move.l  #LFO_SINE|(LFOT_PITCH<<8)|LFO_RETRIGGER,AUD_LFO1(a4)
         move.l  #6<<16,AUD_LFO1_RATE(a4)
         move.l  #15<<16,AUD_LFO1_DEPTH(a4)
         move.l  #150<<16,AUD_LFO1_DELAY(a4)

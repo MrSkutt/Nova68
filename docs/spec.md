@@ -121,6 +121,7 @@ Emulatorn byggs som en .NET-lösning i C# och utvecklas i JetBrains Rider. Det f
 | Minne och fart | 128 MB RAM, 100 MHz |
 | RAM-modell | Gemensamt RAM för allt, utan emulerad minneskonkurrens |
 | Webbversion | Inte i början, Windows, Linux och macOS först |
+| Tile-lager och sprites | Två tile-lager (8×8 eller 16×16, kartor upp till 256×256 som går runt) och 256 sprites upp till 64×64 med skalning, vridning, spegling, prioritet 0–3 och alfa. 8 bitar per pixel med palett, index 0 genomskinligt. Ingen gräns per rad |
 | Ljudchip | 32 röster med ChiptuneSynths röstmodell (synth eller sample), portad från AMOS Like Basic |
 | Tracker-uppspelning | 68k-spelare i ROM (`rom/music.s`, MusicPlay) som styr röstregistren per tick, driven av timern med ljudsynk. .amostrk konverteras till .n68s (se [song.md](song.md)) med `nova68-convert`. Verifierad mot AMOS Like Basic sampel för sampel |
 | CPU | 68040 med FPU, emulerad av Musashi. Ingen egen CPU: vi behåller rmac, vasm, vbcc, gcc och befintlig 68k-kunskap |

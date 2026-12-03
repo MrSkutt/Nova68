@@ -21,3 +21,5 @@ Källkoden hålls i en syntax som både rmac och vasm förstår, så `dotnet bui
 - **Sektioner** anges med `text`, `data` och `bss`.
 - **Lokala etiketter** får inte heta som storleksändelser eller korta registernamn (`.b`, `.w`, `.l`, `.s`, `.r`, `.x` och liknande).
 - **`*`** används inte i uttryck i ROM:en, eftersom rmac inte tillåter det i absolut läge.
+- **Parenteser i uttryck:** rmac räknar uttryck med symboler från vänster till höger, så `A+B*4` blir `(A+B)*4`. Sätt parenteser runt det som ska räknas först. `python3 tools/rmac-precedence.py rom/*.s sdk/*.i examples/*/*.s` hittar uttryck som behöver dem.
+- **FPU-instruktioner med en operand** skrivs med två register: `fsin.x fp1,fp1`.
