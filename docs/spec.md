@@ -62,13 +62,13 @@ Grafiken bygger på upp till fyra lager som läggs ovanpå varandra: en bitmapp,
 
 ## Ljud
 
-Ljudet har 16 samplekanaler och 8 synthkanaler, som mixas till 48 kHz i 16-bitars stereo.
+Ljudchipet har 32 likadana röster med samma röstmodell som synthen i AMOS Like Basic (ChiptuneSynth), så att låtar från trackern där låter exakt likadant. Rösterna mixas till 48 kHz i 16-bitars stereo.
 
-- **Samplekanaler (16 st):** spelar 8- eller 16-bitars samplingar direkt ur RAM, med valfri frekvens, volym, panorering och loop-punkter. Det fungerar som Paulas fyra kanaler, fast fler och utan begränsningar.
-- **Synthkanaler (8 st):** vågformerna fyrkant med pulsbredd, sågtand, triangel, sinus och brus. Varje kanal har ADSR-kuvert och ett enkelt filter med lågpass, högpass och bandpass, i SID-anda.
-- **Effekter:** en global reverb och delay som kanalerna kan skicka till.
-- **Strömmande ljud:** en ringbuffert där programmet kan skriva eget mixat ljud, med avbrott när bufferten behöver fyllas. Då går det att skriva egna MOD-spelare.
-- **ROM-rutiner:** en inbyggd MOD/XM-spelare så att musik fungerar direkt.
+- **Röster (32 st):** varje röst är antingen synth eller sample. Synthen har två oscillatorer (fyrkant med pulsbredd, triangel, sågtand, sinus, brus och SID:ens kombinerade vågformer), ring och sync, filter (lågpass, högpass, bandpass) med eget kuvert, ADSR, två LFO:er, vibrato, eko, panorering och Amigans "LED"-filter.
+- **Samplingar:** 8- eller 16-bitars direkt ur RAM, med valfri tonhöjd, volym, panorering och loop-punkter. En sampling ersätter oscillator 1, så samplade instrument kan ändå ha filter, LFO:er och eko.
+- **Effekter:** en global reverb och delay som rösterna kan skicka till.
+- **Strömmande ljud:** en ringbuffert där programmet kan skriva eget mixat ljud, med avbrott när bufferten behöver fyllas.
+- **Uppspelning i ROM:** en tracker-spelare i 68k-assembler, som på Amigan, styr röstregistren varje tick: mönster, rader, ProTracker-effekterna och trackerns egna effekter, vågformstabeller och kuvert. Låtar från AMOS Like Basic (.amostrk) konverteras till ett binärt Nova-format. Registren är öppna, så program kan också skriva egna spelare, till exempel för MOD.
 
 ## Input, filer och system-ROM
 
@@ -88,7 +88,7 @@ Utvecklingsmiljön är ett eget fönster med editor, assembler och debugger, ung
 1. **Editor:** syntaxfärgning för 68k-assembler och Basic, flera filer i flikar, sök och ersätt. F5 assemblerar och startar maskinen med programmet.
 2. **Assembler:** inbyggd, med syntax kompatibel med vasm och Devpac, så att gamla källkodsexempel går att använda.
 3. **Monitor och debugger:** visar register, minne, disassembly och brytpunkter. Man kan stega en instruktion i taget, ta en bildruta i taget och se sprites och paletten live.
-4. **Basic, steg två:** en Basic som är tydligt inspirerad av AMOS Like Basic men anpassad till Nova 68, med kommandon som `Sprite`, `Bob`, `Sam Play` och `Screen`. Den kompileras till 68k-kod, så att Basic och assembler kan blandas.
+4. **Basic, steg två:** en Basic som är tydligt inspirerad av AMOS Like Basic men anpassad till Nova 68, med kommandon som `Sprite`, `Bob`, `Sam Play`, `Track Play` och `Screen`. Den kompileras till 68k-kod, så att Basic och assembler kan blandas, och spelar trackerlåtar och ljudeffekter via ROM:ens spelare.
 5. **Externa verktyg:** vbcc eller gcc m68k för C. Emulatorn kan bevaka en mapp och starta om programmet automatiskt när filen ändras.
 
 ## Teknisk implementation
@@ -121,6 +121,8 @@ Emulatorn byggs som en .NET-lösning i C# och utvecklas i JetBrains Rider. Det f
 | Minne och fart | 128 MB RAM, 100 MHz |
 | RAM-modell | Gemensamt RAM för allt, utan emulerad minneskonkurrens |
 | Webbversion | Inte i början, Windows, Linux och macOS först |
+| Ljudchip | 32 röster med ChiptuneSynths röstmodell (synth eller sample), portad från AMOS Like Basic |
+| Tracker-uppspelning | 68k-spelare i ROM som styr röstregistren per tick. .amostrk konverteras till ett binärt Nova-format |
 | CPU | 68040 med FPU, emulerad av Musashi. Ingen egen CPU: vi behåller vasm, vbcc, gcc och befintlig 68k-kunskap |
 | Uppstart | Emulatorn sätter SSP och PC från ROM-huvudet vid reset. ROM:en sätter VBR och fyller vektortabellen i RAM |
 | ROM-bygge | Byggs med vasm tills Nova68.Assembler klarar det. Den byggda ROM:en är incheckad |
@@ -132,7 +134,6 @@ Idéer som ska vänta tills grundmaskinen fungerar, i ungefärlig prioritetsordn
 
 | Idé | Vad det innebär | Prioritet |
 | --- | --- | --- |
-| Spela låtar från trackern i AMOS Like Basic | Ljudchippet och ROM-spelaren ska kunna spela upp låtar gjorda i trackern i AMOS Like Basic. Trackerns filformat och ljudmodell behöver gås igenom först. | Hög |
 | 4:3-retroläge | 320 × 240 eller 640 × 480 som visas med svarta kanter på sidorna. | Låg |
 | DSP56001-modul | En valfri ljudprocessor som hyllning till Atari Falcon, programmerad i 56k-assembler. Hataris DSP-emulering kan återanvändas, men den är GPL-licensierad. | Låg, vill ha-listan |
 | Webbversion | Nova 68 i webbläsaren via WebAssembly. | Låg |
