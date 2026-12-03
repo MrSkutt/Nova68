@@ -2,9 +2,10 @@
 ;
 ; Startar maskinen, sätter upp vektortabellen i RAM, en textskärm i läge 1
 ; (640 × 360, 80 × 45 tecken) och erbjuder ett API via TRAP #1 med
-; funktionsnumret i D0. Se docs/rom.md.
+; funktionsnumret i D0. Om värden har ett startprogram laddas och körs det.
+; Se docs/rom.md.
 ;
-; Bygg:  vasmm68k_mot -Fbin -m68040 -quiet -o nova68.rom nova68.s
+; Bygg:  vasmm68k_mot -Fbin -m68040 -quiet -I../sdk -o nova68.rom nova68.s
 
         include "hardware.i"
 
@@ -15,6 +16,9 @@ ROM_VERSION     equ     $00000001       ; 0.1 (övre word = huvudversion, nedre 
 SUPER_STACK     equ     $00010000       ; supervisor-stacken växer nedåt härifrån
 TEXT_SCREEN     equ     $00010000       ; textskärmens framebuffer (230 400 byte)
 FREE_RAM        equ     $00100000       ; första adress som ROM:en inte använder
+PROGRAM_BASE    equ     FREE_RAM        ; program laddas hit
+PROGRAM_STACK   equ     RAM_SIZE        ; programmets stack växer nedåt från RAM:ets slut
+STACK_RESERVE   equ     $00100000       ; 1 MB som programmet inte får fylla
 
 SCREEN_W        equ     640
 SCREEN_H        equ     360
@@ -30,6 +34,11 @@ sv_cury         equ     $040A           ; W  markörens rad (0–44)
 sv_fg           equ     $040C           ; B  textfärg (palettindex)
 sv_bg           equ     $040D           ; B  bakgrundsfärg (palettindex)
 sv_screen       equ     $0410           ; L  textskärmens adress
+sv_exitsp       equ     $0414           ; L  ROM:ens stack medan ett program kör, 0 = inget program
+sv_progend      equ     $0418           ; L  första lediga adress efter programmets BSS
+sv_path         equ     $0500           ; 256 byte: startprogrammets sökväg
+SV_PATH_SIZE    equ     256
+sv_header       equ     $0600           ; 28 byte: programhuvudet
 SV_END          equ     $1000
 
 ; Standardfärger (palettindex)
@@ -69,37 +78,20 @@ start:
 .clrsv: clr.l   (a0)+
         dbf     d0,.clrsv
 
-        ; Alla vektorer från 2 och uppåt går till felskärmen, utom de vi hanterar.
-        lea     (8).w,a0
-        lea     exception(pc),a1
-        move.w  #256-2-1,d0
-.vec:   move.l  a1,(a0)+
-        dbf     d0,.vec
-        lea     vblank(pc),a1
-        move.l  a1,(VEC_LEVEL6).w
-        lea     trap1(pc),a1
-        move.l  a1,(VEC_TRAP1).w
-
-        ; Video: läge 1 med textskärmen som bitmapp.
-        lea     VID,a0
-        move.w  #1,VID_MODE(a0)
-        move.l  #TEXT_SCREEN,VID_BITMAP(a0)
-        move.l  #$000B0E1A,VID_BACKDROP(a0)
-        bsr     init_palette
-
-        move.l  #TEXT_SCREEN,(sv_screen).w
-        move.b  #COL_LIGHTGRAY,(sv_fg).w
-        move.b  #COL_BLACK,(sv_bg).w
-        bsr     cls
-        move.w  #VID_CTRL_BITMAP,VID+VID_CTRL
-
-        ; Slå på vblank och släpp fram avbrotten.
-        move.l  #1<<IRQ_VBLANK,SYS+SYS_IRQ_ENABLE
-        move.w  #$2000,sr
-
+        bsr     init_system
         bsr     boot_screen
 
-; Tomgång: blinkande markör. Här ska programladdningen in senare.
+        ; Har värden ett startprogram? Då laddas och körs det.
+        move.l  #sv_path,d1
+        move.l  #SV_PATH_SIZE,d2
+        moveq   #HOST_BOOTPATH,d0
+        bsr     host_call
+        tst.l   d0
+        ble.s   idle
+        lea     (sv_path).w,a0
+        bsr     run_program
+
+; Tomgång: blinkande markör.
 idle:
         bsr     wait_vbl
         move.l  d0,d1
@@ -111,6 +103,44 @@ idle:
         move.b  (sv_bg).w,d1
 .draw:  bsr     fill_cell
         bra.s   idle
+
+; Vektorer, video, textskärm och avbrott som efter reset. Lämnar SR = $2000.
+init_system:
+        movem.l d0/a0-a1,-(sp)
+        move.w  #$2700,sr
+
+        ; Alla vektorer från 2 och uppåt går till felskärmen, utom de vi hanterar.
+        lea     (8).w,a0
+        lea     exception(pc),a1
+        move.w  #256-2-1,d0
+.vec:   move.l  a1,(a0)+
+        dbf     d0,.vec
+        lea     vblank(pc),a1
+        move.l  a1,(VEC_LEVEL6).w
+        lea     trap1(pc),a1
+        move.l  a1,(VEC_TRAP1).w
+        clr.l   (sv_vblhook).w
+
+        ; Video: läge 1 med textskärmen som bitmapp.
+        lea     VID,a0
+        move.w  #0,VID_CTRL(a0)
+        move.w  #1,VID_MODE(a0)
+        move.l  #TEXT_SCREEN,VID_BITMAP(a0)
+        move.l  #$000B0E1A,VID_BACKDROP(a0)
+        bsr     init_palette
+
+        move.l  #TEXT_SCREEN,(sv_screen).w
+        move.b  #COL_LIGHTGRAY,(sv_fg).w
+        move.b  #COL_BLACK,(sv_bg).w
+        bsr     cls
+        move.w  #VID_CTRL_BITMAP,VID+VID_CTRL
+
+        ; Bara vblank påslaget, inget väntande. Släpp fram avbrotten.
+        move.l  #-1,SYS+SYS_IRQ_PENDING
+        move.l  #1<<IRQ_VBLANK,SYS+SYS_IRQ_ENABLE
+        move.w  #$2000,sr
+        movem.l (sp)+,d0/a0-a1
+        rts
 
 boot_screen:
         movem.l d1-d2/a0,-(sp)
@@ -203,6 +233,224 @@ init_palette:
         rts
 
 ; ============================================================================
+; Program
+; ============================================================================
+
+; Laddar och kör programmet A0 (sökväg). Programmet startar i supervisor-läge
+; med SR = $2000, A0 = laddadressen, A1 = första lediga adress efter BSS och
+; SP = RAM:ets slut. Det avslutas med RTS eller Exit (funktion 16), och
+; ROM:en återställer då maskinen och skriver ut koden i D0.
+run_program:
+        movem.l d0-d7/a0-a6,-(sp)
+        move.l  a0,a5
+        bsr     load_program
+        tst.l   d0
+        bmi.s   run_failed
+        move.l  sp,(sv_exitsp).w
+        lea     PROGRAM_STACK,sp
+        lea     PROGRAM_BASE,a0
+        move.l  (sv_progend).w,a1
+        moveq   #0,d0
+        moveq   #0,d1
+        moveq   #0,d2
+        moveq   #0,d3
+        moveq   #0,d4
+        moveq   #0,d5
+        moveq   #0,d6
+        moveq   #0,d7
+        jsr     (a0)
+program_exit:                           ; D0 = slutkoden, från RTS eller Exit
+        move.w  #$2700,sr
+        move.l  (sv_exitsp).w,sp
+        clr.l   (sv_exitsp).w
+        move.l  d0,d7
+        bsr     init_system
+        lea     txt_exit(pc),a0
+        bsr     print
+        move.l  d7,d1
+        bsr     print_dec
+        lea     txt_exit2(pc),a0
+        bsr     print
+        bra.s   run_done
+run_failed:
+        move.l  d0,d7
+        moveq   #COL_RED,d1
+        moveq   #COL_BLACK,d2
+        bsr     set_color
+        lea     txt_load1(pc),a0
+        bsr     print
+        move.l  a5,a0
+        bsr     print
+        lea     txt_load2(pc),a0
+        bsr     print
+        move.l  d7,d0
+        bsr     error_text
+        bsr     print
+        moveq   #10,d1
+        bsr     put_char
+        moveq   #COL_LIGHTGRAY,d1
+        bsr     set_color
+run_done:
+        movem.l (sp)+,d0-d7/a0-a6
+        rts
+
+; Laddar ett .n68-program (samma layout som TOS PRG) till PROGRAM_BASE:
+; text och data läses in, BSS nollas och adresserna relokeras.
+; In: A0 = sökväg. Ut: D0 = 0 eller felkod, sv_progend satt.
+load_program:
+        movem.l d1-d7/a0-a2,-(sp)
+        move.l  a0,d1
+        moveq   #0,d2                   ; läsläge
+        moveq   #HOST_OPEN,d0
+        bsr     host_call
+        tst.l   d0
+        bmi     .out
+        move.l  d0,d6                   ; handtaget
+
+        ; Huvudet: $601A, textstorlek, datastorlek, BSS-storlek, symbolstorlek,
+        ; två reserverade långord och flaggan för absolut adress ($1A).
+        move.l  d6,d1
+        move.l  #sv_header,d2
+        moveq   #28,d3
+        moveq   #HOST_READ,d0
+        bsr     host_call
+        moveq   #ERR_NOT_PROGRAM,d7
+        cmp.l   #28,d0
+        bne     .close
+        lea     (sv_header).w,a2
+        cmp.w   #$601A,(a2)
+        bne     .close
+
+        move.l  2(a2),d4                ; text + data
+        add.l   6(a2),d4
+        bcs     .close
+        move.l  d4,d5                   ; + BSS
+        add.l   10(a2),d5
+        bcs     .close
+        moveq   #ERR_TOO_BIG,d7
+        cmp.l   #PROGRAM_STACK-STACK_RESERVE-PROGRAM_BASE,d5
+        bhi     .close
+
+        move.l  d6,d1                   ; text och data
+        move.l  #PROGRAM_BASE,d2
+        move.l  d4,d3
+        moveq   #HOST_READ,d0
+        bsr     host_call
+        moveq   #ERR_NOT_PROGRAM,d7
+        cmp.l   d4,d0
+        bne     .close
+
+        lea     PROGRAM_BASE,a0         ; nolla BSS
+        add.l   d4,a0
+        move.l  10(a2),d0
+        move.l  d0,d1
+        lsr.l   #2,d0
+        bra.s   .bssl2
+.bssl:  clr.l   (a0)+
+.bssl2: subq.l  #1,d0
+        bcc.s   .bssl
+        and.w   #3,d1
+        bra.s   .bssb2
+.bssb:  clr.b   (a0)+
+.bssb2: dbf     d1,.bssb
+
+        move.l  #PROGRAM_BASE+1,d0      ; första lediga adress, jämn
+        add.l   d5,d0
+        and.b   #$FE,d0
+        move.l  d0,(sv_progend).w
+
+        moveq   #0,d7
+        tst.w   26(a2)                  ; absolut program: ingen relokering
+        bne     .close
+
+        move.l  d6,d1                   ; hoppa över symbolerna
+        move.l  14(a2),d2
+        moveq   #1,d3
+        moveq   #HOST_SEEK,d0
+        bsr     host_call
+        move.l  d0,d7
+        bmi     .close
+
+        ; Resten av filen är relokeringstabellen. Läs den efter BSS.
+        move.l  (sv_progend).w,a1
+        move.l  d6,d1
+        move.l  a1,d2
+        move.l  #PROGRAM_STACK-STACK_RESERVE,d3
+        sub.l   a1,d3
+        moveq   #HOST_READ,d0
+        bsr     host_call
+        move.l  d0,d7
+        bmi.s   .close
+        moveq   #0,d7
+        cmp.l   #4,d0
+        blo.s   .close                  ; ingen tabell
+        clr.b   (a1,d0.l)               ; tabellen slutar alltid med en nolla
+
+        ; Första långordet: offset till första adressen, 0 = inga.
+        ; Sedan en byte per adress: avståndet till nästa, 1 = gå 254 byte, 0 = slut.
+        move.l  (a1)+,d0
+        beq.s   .close
+        moveq   #ERR_NOT_PROGRAM,d7
+        cmp.l   d4,d0
+        bhs.s   .close
+        lea     PROGRAM_BASE,a0
+        move.l  a0,d1                   ; laddadressen läggs till
+        lea     -4(a0,d4.l),a2          ; sista tillåtna adressen
+        add.l   d0,a0
+.fix:   cmp.l   a2,a0
+        bhi.s   .close
+        add.l   d1,(a0)
+.next:  moveq   #0,d0
+        move.b  (a1)+,d0
+        beq.s   .reloc_ok
+        cmp.b   #1,d0
+        bne.s   .step
+        lea     254(a0),a0
+        bra.s   .next
+.step:  add.l   d0,a0
+        bra.s   .fix
+.reloc_ok:
+        moveq   #0,d7
+
+.close: move.l  d6,d1
+        moveq   #HOST_CLOSE,d0
+        bsr     host_call
+        move.l  d7,d0
+.out:   movem.l (sp)+,d1-d7/a0-a2
+        rts
+
+; Ut: A0 = text för felkoden D0.
+error_text:
+        move.l  d1,-(sp)
+        lea     err_table(pc),a0
+.find:  move.w  (a0)+,d1                ; felkod, 0 = tabellens slut
+        beq.s   .unknown
+        cmp.w   d0,d1
+        beq.s   .found
+        addq.l  #2,a0
+        bra.s   .find
+.found: move.w  (a0),d1
+        lea     err_table(pc),a0
+        add.w   d1,a0
+        bra.s   .done
+.unknown:
+        lea     txt_err_unknown(pc),a0
+.done:  move.l  (sp)+,d1
+        rts
+
+; D0 = kommando, D1–D3 = argument. Ut: D0 = svar.
+host_call:
+        move.l  a0,-(sp)
+        lea     HOST,a0
+        move.l  d1,HOST_ARG0(a0)
+        move.l  d2,HOST_ARG1(a0)
+        move.l  d3,HOST_ARG2(a0)
+        move.l  d0,HOST_CMD(a0)
+        move.l  HOST_RESULT(a0),d0
+        move.l  (sp)+,a0
+        rts
+
+; ============================================================================
 ; Avbrott och undantag
 ; ============================================================================
 
@@ -292,6 +540,12 @@ functab:
         dc.w    f_print_dec-functab     ; 8  PrintDec     D1 = värde med tecken
         dc.w    f_get_cursor-functab    ; 9  GetCursor    → D0 = kolumn << 16 | rad
         dc.w    f_set_vbl_hook-functab  ; 10 SetVblHook   A0 = rutin eller 0
+        dc.w    f_open-functab          ; 11 Open         A0 = sökväg, D1 = läge → handtag
+        dc.w    f_close-functab         ; 12 Close        D1 = handtag
+        dc.w    f_read-functab          ; 13 Read         D1 = handtag, A0 = buffert, D2 = längd → antal
+        dc.w    f_write-functab         ; 14 Write        D1 = handtag, A0 = buffert, D2 = längd → antal
+        dc.w    f_seek-functab          ; 15 Seek         D1 = handtag, D2 = position, D3 = varifrån → position
+        dc.w    f_exit-functab          ; 16 Exit         D1 = slutkod
 functab_end:
 
 f_version:
@@ -328,6 +582,33 @@ f_get_cursor:
 f_set_vbl_hook:
         move.l  a0,(sv_vblhook).w
 ok:     moveq   #0,d0
+        rts
+f_open:
+        move.l  d1,d2
+        move.l  a0,d1
+        moveq   #HOST_OPEN,d0
+        bra     host_call
+f_close:
+        moveq   #HOST_CLOSE,d0
+        bra     host_call
+f_read:
+        moveq   #HOST_READ,d0
+        bra.s   f_transfer
+f_write:
+        moveq   #HOST_WRITE,d0
+f_transfer:
+        move.l  d2,d3
+        move.l  a0,d2
+        bra     host_call
+f_seek:
+        moveq   #HOST_SEEK,d0
+        bra     host_call
+f_exit:
+        tst.l   (sv_exitsp).w
+        beq.s   .none
+        move.l  d1,d0
+        bra     program_exit
+.none:  moveq   #-1,d0
         rts
 
 ; ============================================================================
@@ -664,6 +945,27 @@ txt_exc1:       dc.b    "*** Undantag ",0
 txt_paren:      dc.b    " (",0
 txt_exc2:       dc.b    " vid $",0
 txt_exc3:       dc.b    " ***",0
+txt_exit:       dc.b    "Programmet avslutades med kod ",0
+txt_exit2:      dc.b    ".",10,0
+txt_load1:      dc.b    "Kunde inte starta ",0
+txt_load2:      dc.b    ": ",0
+
+err_table:
+        dc.w    ERR_NOT_FOUND,.e1-err_table
+        dc.w    ERR_ACCESS,.e3-err_table
+        dc.w    ERR_IO,.e5-err_table
+        dc.w    ERR_NO_DRIVE,.e7-err_table
+        dc.w    ERR_NOT_PROGRAM,.e20-err_table
+        dc.w    ERR_TOO_BIG,.e21-err_table
+        dc.w    0
+.e1:    dc.b    "filen finns inte",0
+.e3:    dc.b    "åtkomst nekad",0
+.e5:    dc.b    "läsfel",0
+.e7:    dc.b    "ingen enhet monterad",0
+.e20:   dc.b    "inte ett Nova 68-program",0
+.e21:   dc.b    "programmet ryms inte i RAM",0
+txt_err_unknown:
+        dc.b    "okänt fel",0
         even
 
 ; Systemtypsnittet: 256 tecken (Latin-1) × 8 byte, bit 7 = vänstra pixeln.

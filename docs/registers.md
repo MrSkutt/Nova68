@@ -52,4 +52,30 @@ vbl:    move.l  #$40,$ff000010      ; kvittera nivå 6
 - Om framebuffern inte ryms i RAM visas bakgrundsfärgen.
 - Palettens alfa används inte än. Den är till för tile- och spritelagren.
 
+## Fil- och värd-gränssnittet – $FF05 0000
+
+En mapp på värddatorn monteras som enhet. Programmet skriver argumenten och sedan kommandot, och svaret finns direkt i HOST_RESULT. Negativa svar är felkoder.
+
+| Offset | Namn | Stl | Åtkomst | Beskrivning |
+| --- | --- | --- | --- | --- |
+| $00 | HOST_CMD | L | W | Kommandot. Det körs när registret skrivs |
+| $04 | HOST_ARG0 | L | RW | Argument 0 |
+| $08 | HOST_ARG1 | L | RW | Argument 1 |
+| $0C | HOST_ARG2 | L | RW | Argument 2 |
+| $10 | HOST_RESULT | L | R | Svar från senaste kommandot |
+
+| Kommando | Namn | ARG0 | ARG1 | ARG2 | Svar |
+| --- | --- | --- | --- | --- | --- |
+| 1 | OPEN | Sökväg (UTF-8, nollavslutad) | Läge | – | Handtag 1–16 |
+| 2 | CLOSE | Handtag | – | – | 0 |
+| 3 | READ | Handtag | Buffert | Längd | Antal lästa byte, 0 vid filslut |
+| 4 | WRITE | Handtag | Buffert | Längd | Antal skrivna byte |
+| 5 | SEEK | Handtag | Position (med tecken) | 0 början, 1 nuvarande, 2 slutet | Ny position |
+| 6 | BOOTPATH | Buffert | Buffertens storlek | – | Startprogrammets längd, 0 = inget |
+
+- **Lägen:** 0 läsa, 1 skriva (skapar eller tömmer), 2 läsa och skriva (befintlig fil), 3 lägga till i slutet (skapar om den saknas).
+- **Sökvägar** är relativa till den monterade mappen. Både `/` och `\` fungerar som avgränsare, och en inledande `/` betyder enhetens rot. Sökvägar som pekar ut ur mappen ger åtkomstfel.
+- **Buffertar** måste ligga helt i RAM.
+- **Felkoder:** −1 finns inte, −2 ogiltigt handtag, −3 åtkomst nekad, −4 för många öppna filer, −5 I/O-fel, −6 ogiltigt argument, −7 ingen enhet monterad, −8 okänt kommando.
+
 *Kommer senare: tile-lager, sprites, radlistan ("copper"), blitter, ljud och input.*

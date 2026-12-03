@@ -79,7 +79,7 @@ All kontakt med omvärlden går via enkla register och ett litet ROM-API, så at
 - **Handkontroller:** upp till fyra st, med layout som en Xbox-kontroll. Tangentbordet kan mappas som kontroll.
 - **Filer:** en vanlig mapp på värddatorn monteras som enhet. ROM-rutinerna är open, read, write, seek, close och list, och det finns inga diskettimages.
 - **System-ROM:** anropas med TRAP #1 och ett funktionsnummer i D0, som GEMDOS på Atari ST. Den innehåller textutskrift, filhantering, minnesallokering, ladda bild (PNG) och ladda ljud (WAV).
-- **Programformat:** ett enkelt körbart format (.n68) med kod, data och BSS. Det liknar Atari-TOS PRG-filer för att vara lätt att generera.
+- **Programformat:** .n68 har samma layout som Atari TOS PRG (kod, data, BSS och relokering), så vasm, vlink, vbcc och gcc kan generera det direkt. Programmet laddas till $0010 0000 och startas av ROM:en.
 
 ## Utvecklingsmiljö
 
@@ -123,7 +123,8 @@ Emulatorn byggs som en .NET-lösning i C# och utvecklas i JetBrains Rider. Det f
 | Webbversion | Inte i början, Windows, Linux och macOS först |
 | CPU | 68040 med FPU, emulerad av Musashi. Ingen egen CPU: vi behåller vasm, vbcc, gcc och befintlig 68k-kunskap |
 | Uppstart | Emulatorn sätter SSP och PC från ROM-huvudet vid reset. ROM:en sätter VBR och fyller vektortabellen i RAM |
-| ROM-bygge | Byggs med vasm tills Nova68.Assembler klarar det |
+| ROM-bygge | Byggs med vasm tills Nova68.Assembler klarar det. Den byggda ROM:en är incheckad |
+| Programformat | Samma layout som TOS PRG, med fast laddadress och relokering. Startprogrammet kommer från värden via fil-gränssnittet |
 
 ## Framtida idéer
 

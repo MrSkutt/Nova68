@@ -1,0 +1,45 @@
+; Nova 68 – definitioner för program.
+;
+;       include "nova68.i"
+;
+; Bygg ett program med:  vasmm68k_mot -Ftos -m68040 -I<sdk> -o prog.n68 prog.s
+; Se docs/rom.md för API:t och docs/registers.md för hårdvaran.
+
+        include "hardware.i"
+
+; --- System-ROM:ens API: funktionsnummer i D0, sedan TRAP #1 ----------------
+
+ROM_VERSION     equ     0               ; → D0 = version
+ROM_PUTCHAR     equ     1               ; D1 = Unicode-tecken
+ROM_PRINT       equ     2               ; A0 = UTF-8-sträng, nollavslutad
+ROM_LOCATE      equ     3               ; D1 = kolumn, D2 = rad
+ROM_CLS         equ     4
+ROM_SETCOLOR    equ     5               ; D1 = textfärg, D2 = bakgrundsfärg
+ROM_WAITVBL     equ     6               ; → D0 = vblank-räknaren
+ROM_PRINTHEX    equ     7               ; D1 = värde, D2 = antal siffror 1–8
+ROM_PRINTDEC    equ     8               ; D1 = tal med tecken
+ROM_GETCURSOR   equ     9               ; → D0 = kolumn << 16 | rad
+ROM_SETVBLHOOK  equ     10              ; A0 = rutin (avslutas med RTS) eller 0
+ROM_OPEN        equ     11              ; A0 = sökväg, D1 = läge → D0 = handtag eller fel
+ROM_CLOSE       equ     12              ; D1 = handtag
+ROM_READ        equ     13              ; D1 = handtag, A0 = buffert, D2 = längd → D0 = antal byte
+ROM_WRITE       equ     14              ; D1 = handtag, A0 = buffert, D2 = längd → D0 = antal byte
+ROM_SEEK        equ     15              ; D1 = handtag, D2 = position, D3 = varifrån → D0 = position
+ROM_EXIT        equ     16              ; D1 = slutkod
+
+; Lägen för ROM_OPEN
+MODE_READ       equ     0
+MODE_WRITE      equ     1               ; skapa eller töm
+MODE_READWRITE  equ     2               ; befintlig fil
+MODE_APPEND     equ     3               ; skapa om den saknas, skriv i slutet
+
+; Varifrån för ROM_SEEK
+SEEK_SET        equ     0
+SEEK_CUR        equ     1
+SEEK_END        equ     2
+
+; Anropar en ROM-funktion:  rom ROM_PRINT
+rom     macro
+        moveq   #\1,d0
+        trap    #1
+        endm

@@ -3,7 +3,7 @@ using System.Buffers.Binary;
 namespace Nova68.Core;
 
 /// <summary>
-/// Hela Nova 68-maskinen: buss, CPU, systemregister och video.
+/// Hela Nova 68-maskinen: buss, CPU, systemregister, video och fil-gränssnittet.
 /// </summary>
 /// <remarks>
 /// ROM-huvudet: de två första långorden i ROM är start-SSP och start-PC,
@@ -20,6 +20,7 @@ public sealed class Machine : IDisposable
     public Cpu Cpu { get; }
     public SystemRegisters System { get; } = new();
     public Video Video { get; } = new();
+    public HostInterface Host { get; }
 
     /// <summary>Senast ritade bild, ARGB8888, radlängd = <see cref="Video.ScreenWidth"/>.</summary>
     public uint[] Screen { get; } = new uint[Video.MaxWidth * Video.MaxHeight];
@@ -29,8 +30,10 @@ public sealed class Machine : IDisposable
     public Machine()
     {
         Cpu = new Cpu(Bus);
+        Host = new HostInterface(Bus.Ram);
         Bus.Attach(MemoryMap.SystemRegs, System);
         Bus.Attach(MemoryMap.VideoRegs, Video);
+        Bus.Attach(MemoryMap.HostRegs, Host);
         System.IrqLevelChanged += OnIrqLevelChanged;
     }
 
@@ -40,6 +43,7 @@ public sealed class Machine : IDisposable
     {
         System.Reset();
         Video.Reset();
+        Host.Reset();
         var ssp = BinaryPrimitives.ReadUInt32BigEndian(Bus.Rom.AsSpan(0));
         var pc = BinaryPrimitives.ReadUInt32BigEndian(Bus.Rom.AsSpan(4));
         Cpu.Reset(ssp, pc);
@@ -75,5 +79,9 @@ public sealed class Machine : IDisposable
             Cpu.EndTimeslice();
     }
 
-    public void Dispose() => Cpu.Dispose();
+    public void Dispose()
+    {
+        Host.Dispose();
+        Cpu.Dispose();
+    }
 }

@@ -1,7 +1,7 @@
 # Nova 68 – system-ROM
 
 System-ROM:en ligger på $F000 0000 och är skriven i 68k-assembler (`rom/nova68.s`).
-Den startar maskinen, visar en textskärm och erbjuder ett litet API via `TRAP #1`.
+Den startar maskinen, visar en textskärm, laddar och kör program och erbjuder ett litet API via `TRAP #1`.
 
 ## Uppstart
 
@@ -10,7 +10,8 @@ Den startar maskinen, visar en textskärm och erbjuder ett litet API via `TRAP #
    Alla vektorer från 2 och uppåt går till felskärmen, utom vblank (nivå 6, $78) och TRAP #1 ($84).
 3. Videon ställs i läge 1 (640 × 360) med textskärmen som bitmapp, och paletten fylls i.
 4. Vblank slås på, avbrotten släpps fram (SR = $2000) och startskärmen visas.
-5. ROM:en går sedan i tomgång med en blinkande markör. Här ska programladdningen in senare.
+5. ROM:en frågar fil-gränssnittet om ett startprogram (BOOTPATH). Finns ett, laddas och körs det, se [Program](#program).
+6. Annars, och när programmet är klart, går ROM:en i tomgång med en blinkande markör.
 
 ## ROM-huvud
 
@@ -29,10 +30,11 @@ Den startar maskinen, visar en textskärm och erbjuder ett litet API via `TRAP #
 | Adress | Innehåll |
 | --- | --- |
 | $0000 0000 – $0000 03FF | Vektortabellen |
-| $0000 0400 – $0000 0FFF | ROM:ens variabler (internt, kan ändras mellan versioner) |
+| $0000 0400 – $0000 0FFF | ROM:ens variabler och buffertar (internt, kan ändras mellan versioner) |
 | $0000 1000 – $0000 FFFF | Supervisor-stacken, växer nedåt från $0001 0000 |
 | $0001 0000 – $0004 83FF | Textskärmens framebuffer, 640 × 360 byte |
-| $0010 0000 – | Ledigt för program |
+| $0010 0000 – | Programmet: text, data och BSS. Därefter ledigt |
+| – $07FF FFFF | Programmets stack, växer nedåt från $0800 0000 |
 
 ## Textskärmen
 
@@ -57,9 +59,10 @@ Funktionsnumret läggs i D0 och svaret kommer i D0. Alla andra register bevaras.
 Ett okänt funktionsnummer ger D0 = −1. Övriga funktioner ger D0 = 0 om inget annat står.
 
 ```asm
+        include "nova68.i"      ; från sdk/
+
         lea     hello(pc),a0
-        moveq   #2,d0           ; Print
-        trap    #1
+        rom     ROM_PRINT       ; moveq #ROM_PRINT,d0 + trap #1
         ...
 hello:  dc.b    "Hej världen!",10,0
 ```
@@ -77,9 +80,53 @@ hello:  dc.b    "Hej världen!",10,0
 | 8 | PrintDec | D1.L = tal med tecken | – |
 | 9 | GetCursor | – | D0 = kolumn << 16 \| rad |
 | 10 | SetVblHook | A0 = rutin eller 0 | – |
+| 11 | Open | A0 = sökväg, D1 = läge | D0 = handtag eller felkod |
+| 12 | Close | D1 = handtag | D0 = 0 eller felkod |
+| 13 | Read | D1 = handtag, A0 = buffert, D2 = längd | D0 = antal byte eller felkod |
+| 14 | Write | D1 = handtag, A0 = buffert, D2 = längd | D0 = antal byte eller felkod |
+| 15 | Seek | D1 = handtag, D2 = position, D3 = varifrån (0–2) | D0 = ny position eller felkod |
+| 16 | Exit | D1 = slutkod | Kommer inte tillbaka. D0 = −1 om inget program kör |
 
 - **WaitVbl** använder `STOP` och sätter avbrottsmasken till 0 tills anropet är klart. Den får inte anropas från en avbrottsrutin, och vblank måste vara påslaget i IRQ_ENABLE.
+- **Filfunktionerna** går direkt till fil-gränssnittet. Lägen och felkoder finns i [registers.md](registers.md#fil--och-värd-gränssnittet--ff05-0000).
 - **SetVblHook:** rutinen anropas med `JSR` från ROM:ens vblank-rutin, efter att avbrottet är kvitterat, och avslutas med `RTS`. Alla register sparas runt anropet.
+
+## Program
+
+Ett program är en `.n68`-fil med samma layout som Atari TOS PRG. Därför kan vasm (`-Ftos`), vlink, vbcc och gcc för Atari bygga program direkt:
+
+```sh
+vasmm68k_mot -Ftos -m68040 -quiet -I sdk -o hello.n68 hello.s
+```
+
+| Offset | Stl | Innehåll |
+| --- | --- | --- |
+| $00 | W | `$601A` |
+| $02 | L | Textens storlek |
+| $06 | L | Datats storlek |
+| $0A | L | BSS-storlek |
+| $0E | L | Symboltabellens storlek (hoppas över) |
+| $12 | 2 × L | Reserverat |
+| $1A | W | 0 = relokeringstabell finns, annars körs programmet utan relokering |
+| $1C | – | Text, data, symboler och sist relokeringstabellen |
+
+Relokeringstabellen börjar med offset till första långordet som ska relokeras (0 = inga). Därefter kommer en byte per långord: avståndet till nästa, där 1 betyder "gå 254 byte" och 0 avslutar tabellen.
+
+**Laddning.** Text och data läses till $0010 0000, BSS nollas och tabellens långord får laddadressen tillagd.
+
+**Start.** Programmet startar i supervisor-läge med följande:
+
+| Register | Värde |
+| --- | --- |
+| SR | $2000, avbrotten påslagna |
+| A0 | Laddadressen, $0010 0000 |
+| A1 | Första lediga adress efter BSS (jämn) |
+| SP | $0800 0000, RAM:ets slut |
+| D0–D7 | 0 |
+
+**Slut.** Programmet avslutas med `RTS` (slutkod i D0) eller med Exit (funktion 16). ROM:en sätter då tillbaka vektorerna, videon och avbrotten, rensar skärmen och skriver "Programmet avslutades med kod *n*."
+
+**Laddfel** visas på textskärmen, till exempel "Kunde inte starta prog.n68: filen finns inte". Två felkoder kommer från ROM:en själv: −20 inte ett Nova 68-program och −21 programmet ryms inte i RAM.
 
 ## Felskärmen
 
@@ -96,7 +143,7 @@ Vektorerna 2–11 får namn: bussfel, adressfel, otillåten instruktion, divisio
 ROM:en byggs med vasm som en del av `dotnet build` (Nova68.Core) när källfilerna har ändrats:
 
 ```sh
-vasmm68k_mot -Fbin -m68040 -quiet -o nova68.rom nova68.s
+vasmm68k_mot -Fbin -m68040 -quiet -I../sdk -o nova68.rom nova68.s
 ```
 
 Den byggda `rom/nova68.rom` är incheckad, så vasm behövs bara när man ändrar i ROM:en.

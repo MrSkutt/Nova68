@@ -14,7 +14,7 @@
   </PropertyGroup>
 
   <!--
-    System-ROM:en (rom/*.s) byggs med vasm och bäddas in som resurs.
+    System-ROM:en (rom/*.s och sdk/*.i) byggs med vasm och bäddas in som resurs.
     Den byggda rom/nova68.rom är incheckad, så vasm behövs bara när man
     ändrar i ROM:en. Ange en annan sökväg med -p:Vasm=/väg/till/vasmm68k_mot.
   -->
@@ -30,12 +30,12 @@
   </ItemGroup>
 
   <ItemGroup>
-    <RomSource Include="$(RomDir)/*.s;$(RomDir)/*.i" />
+    <RomSource Include="$(RomDir)/*.s;$(RomDir)/../sdk/*.i" />
     <EmbeddedResource Include="$(RomImage)" LogicalName="Nova68.SystemRom" Link="nova68.rom" />
   </ItemGroup>
 
   <Target Name="BuildRom" BeforeTargets="BeforeBuild" Inputs="@(RomSource)" Outputs="$(RomImage)">
-    <Exec Command="&quot;$(Vasm)&quot; -quiet -Fbin -m68040 -o nova68.rom nova68.s" WorkingDirectory="$(RomDir)" IgnoreExitCode="true">
+    <Exec Command="&quot;$(Vasm)&quot; -quiet -Fbin -m68040 -I../sdk -o nova68.rom nova68.s" WorkingDirectory="$(RomDir)" IgnoreExitCode="true">
       <Output TaskParameter="ExitCode" PropertyName="VasmExitCode" />
     </Exec>
     <!-- 127 (Unix) och 9009 (Windows): kommandot finns inte. -->

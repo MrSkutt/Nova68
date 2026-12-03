@@ -8,8 +8,6 @@ namespace Nova68.Tests;
 public class SystemRomTests
 {
     private const uint ProgramStart = 0x0010_0000;
-    private const int Cols = 80;
-    private const int Rows = 45;
 
     /// <summary>Startar maskinen med system-ROM:en och låter den gå klart med uppstarten.</summary>
     private static Machine Boot()
@@ -45,52 +43,6 @@ public class SystemRomTests
         return m;
     }
 
-    /// <summary>
-    /// Läser textskärmen genom att jämföra varje 8×8-ruta i framebuffern med
-    /// ROM:ens typsnitt. Rutor i en enda färg blir mellanslag.
-    /// </summary>
-    private static string[] ReadText(Machine m)
-    {
-        var rom = m.Bus.Rom;
-        var font = BinaryPrimitives.ReadUInt32BigEndian(rom.AsSpan(SystemRom.FontOffset)) - MemoryMap.RomBase;
-        var glyphs = new Dictionary<ulong, char>();
-        foreach (var c in Enumerable.Range(0x20, 0xE0).Concat(Enumerable.Range(0, 0x20)))
-            glyphs.TryAdd(BinaryPrimitives.ReadUInt64BigEndian(rom.AsSpan((int)font + c * 8)), (char)c);
-
-        var screen = (int)m.Video.Read(Video.Bitmap, 4);
-        var lines = new string[Rows];
-        for (var row = 0; row < Rows; row++)
-        {
-            var sb = new StringBuilder();
-            for (var col = 0; col < Cols; col++)
-            {
-                var cell = screen + row * 8 * 640 + col * 8;
-                var inks = new HashSet<byte>();
-                for (var y = 0; y < 8; y++)
-                for (var x = 0; x < 8; x++)
-                    inks.Add(m.Bus.Ram[cell + y * 640 + x]);
-
-                var ch = inks.Count == 1 ? ' ' : '¤';
-                if (inks.Count == 2)
-                    foreach (var ink in inks)
-                    {
-                        ulong bits = 0;
-                        for (var y = 0; y < 8; y++)
-                        for (var x = 0; x < 8; x++)
-                            bits = bits << 1 | (m.Bus.Ram[cell + y * 640 + x] == ink ? 1ul : 0);
-                        if (glyphs.TryGetValue(bits, out var g))
-                        {
-                            ch = g;
-                            break;
-                        }
-                    }
-                sb.Append(ch);
-            }
-            lines[row] = sb.ToString().TrimEnd();
-        }
-        return lines;
-    }
-
     [Fact]
     public void Header_has_magic_version_and_font()
     {
@@ -108,7 +60,7 @@ public class SystemRomTests
     public void Boot_shows_text_screen_in_mode_1()
     {
         using var m = Boot();
-        var text = ReadText(m);
+        var text = TextScreen.Read(m);
 
         Assert.Equal(640, m.Video.ScreenWidth);
         Assert.Equal("  N O V A   6 8", text[1]);
@@ -138,7 +90,7 @@ public class SystemRomTests
             0x60FE,                         // bra.s   *
         ], "Hej åäö! €");
 
-        Assert.Equal("     Hej åäö! ?", ReadText(m)[10]);
+        Assert.Equal("     Hej åäö! ?", TextScreen.Read(m)[10]);
         Assert.Equal((15u << 16) | 10, m.Cpu[CpuRegister.D7]);
     }
 
@@ -157,7 +109,7 @@ public class SystemRomTests
             0x60FE,
         ]);
 
-        Assert.Equal("DEADBEEF -123456", ReadText(m)[0]);
+        Assert.Equal("DEADBEEF -123456", TextScreen.Read(m)[0]);
         Assert.Equal(0xFFFF_FFFFu, m.Cpu[CpuRegister.D6]);
         Assert.Equal(8u, m.Cpu[CpuRegister.D2]); // bevarat genom alla anrop
         Assert.Equal(0xFFFE_1DC0u, m.Cpu[CpuRegister.D1]);
@@ -174,7 +126,7 @@ public class SystemRomTests
             0x60FE,
         ], "A\nB");
 
-        var text = ReadText(m);
+        var text = TextScreen.Read(m);
         Assert.Equal("  N O V A   6 8", text[0]);
         Assert.Equal("A", text[43]);
         Assert.Equal("B", text[44]);
@@ -198,6 +150,6 @@ public class SystemRomTests
     {
         using var m = RunProgram([0x4AFC]); // illegal
 
-        Assert.Equal("*** Undantag 4 (otillåten instruktion) vid $00100000 ***", ReadText(m)[8]);
+        Assert.Equal("*** Undantag 4 (otillåten instruktion) vid $00100000 ***", TextScreen.Read(m)[8]);
     }
 }
