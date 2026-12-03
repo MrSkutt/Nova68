@@ -35,6 +35,11 @@ public static class SongWriter
             return s;
         })).ToList();
 
+        // Efter låtens instrument kommer standardinstrumentet, som spelas för instrumentnummer
+        // som inte finns, som DefaultInstrument i AMOS Like Basic
+        var count = instruments.Count;
+        instruments.Add(InstrumentCompiler.Compile(new TrackerInstrument(), count + 1, _ => null));
+
         var (patterns, order) = Patterns(song);
         var channels = song.Channels;
         var w = new Writer();
@@ -110,7 +115,7 @@ public static class SongWriter
         w.Patch16(0x0A, (ushort)song.Tempo);
         w.Patch16(0x0C, (ushort)order.Length);
         w.Patch16(0x0E, (ushort)patterns.Count);
-        w.Patch16(0x10, (ushort)instruments.Count);
+        w.Patch16(0x10, (ushort)count);
         w.Patch32(0x14, (uint)orderOffset);
         w.Patch32(0x18, (uint)patternTable);
         w.Patch32(0x1C, (uint)instrumentOffset);

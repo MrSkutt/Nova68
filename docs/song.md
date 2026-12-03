@@ -27,7 +27,7 @@ YM-låtar (maxYMiser) kan inte konverteras, eftersom Nova 68 inte har något YM2
 | $12 | W | Reserverat |
 | $14 | L | Offset till ordningslistan: ett word per plats, mönstrets nummer |
 | $18 | L | Offset till mönstertabellen: ett långord per mönster, offset till mönstret |
-| $1C | L | Offset till instrumenten, 256 byte per instrument |
+| $1C | L | Offset till instrumenten, 256 byte per instrument. Efter dem kommer standardinstrumentet (se nedan) |
 | $20 | L | Offset till samplingarna |
 | $24 | L | Samplingarnas storlek i byte |
 | $28 | L | Offset till titeln, UTF-8, nollavslutad |
@@ -71,6 +71,8 @@ Ett mönster börjar med antalet rader (W, 1–256). Därefter kommer raderna, o
 | $2C | – | Reserverat till $40 |
 | $40 | 40 × L | Registeravbild för röstregistren $10–$AC, i registrens enheter (se [registers.md](registers.md)). SMP_ADDR är en offset i filen |
 | $E0 | 32 | Namnet, UTF-8, utfyllt med nollor |
+
+**Standardinstrumentet** ligger direkt efter låtens instrument, alltså som instrument nummer antal + 1. Spelaren använder det för instrumentnummer som inte finns och för toner som spelas innan kanalen har fått något instrument, precis som DefaultInstrument i AMOS Like Basic.
 
 **Registeravbilden** har samma värden som rösten får i AMOS Like Basic. Med ett volymkuvert är attacken 1,5 ms, decay 0, sustain 100 % och release 5 ms, så att kuvertet med punkter bestämmer.
 

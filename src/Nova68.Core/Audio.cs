@@ -59,7 +59,7 @@ public sealed class Audio : IDevice
     public const uint VSampleRate = 0x7C;   // samplingens egen takt, Hz (heltal)
     public const uint VSampleNote = 0x80;   // tonen där samplingen spelas i sin egen takt, halvtoner
     public const uint VSampleFormat = 0x84; // 0 = oscillator, 1 = 8 bitar, 2 = 16 bitar
-    public const uint VSamplePos = 0x88;    // position i ramar (läs och skriv)
+    public const uint VSamplePos = 0x88;    // position i ramar (heltal, läs och skriv)
     public const uint VLfo1 = 0x90;         // bit 0–7 form, bit 8–15 mål, bit 16 starta om vid ton
     public const uint VLfo1Rate = 0x94;     // Hz
     public const uint VLfo1Depth = 0x98;    // cent för tonhöjd, halvtoner för cutoff, annars procent
@@ -161,7 +161,7 @@ public sealed class Audio : IDevice
             value = r switch
             {
                 VCmd => (v.Stage != EnvStage.Idle ? 1u : 0) | ((uint)v.Stage << 8),
-                VSamplePos => ToFixed(v.SamplePos),
+                VSamplePos => (uint)Math.Min(v.SamplePos, int.MaxValue),
                 _ => r < VoiceStride ? v.Regs[r / 4] : 0,
             };
         }
@@ -293,7 +293,7 @@ public sealed class Audio : IDevice
             case VSampleRate: v.SampleRate = Math.Min(raw, 1_000_000); break;
             case VSampleNote: v.SampleBaseFreq = NoteFrequency(Math.Clamp(x, 0, 127)); break;
             case VSampleFormat: v.SampleFormat = raw is 1 or 2 ? (int)raw : 0; break;
-            case VSamplePos: v.SamplePos = Math.Max(0, x); break;
+            case VSamplePos: v.SamplePos = raw; break;
             case VLfo1: case VLfo1Rate: case VLfo1Depth: case VLfo1Delay: v.Lfos[0] = Lfo(v, VLfo1); break;
             case VLfo2: case VLfo2Rate: case VLfo2Depth: case VLfo2Delay: v.Lfos[1] = Lfo(v, VLfo2); break;
         }

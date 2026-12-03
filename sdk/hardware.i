@@ -16,9 +16,11 @@ SYS_FRAME_COUNT equ     $18             ; L  R
 SYS_TIMER_CTRL  equ     $20             ; L  RW   TIMER_RUN | TIMER_SYNC
 SYS_TIMER_PERIOD equ    $24             ; L  RW   period i ljudsampel, 16.16
 SYS_TIMER_TICKS equ     $28             ; L  R    tick sedan timern startade
+SYS_TIMER_TEMPO equ     $2C             ; L  RW   ProTracker-tempo: perioden blir takt / (tempo · 0,4)
 
 TIMER_RUN       equ     1               ; timern går (0 → 1 startar om räknaren)
 TIMER_SYNC      equ     2               ; ljudet väntar på tickens sampel tills avbrottet kvitteras
+TIMER_NOW       equ     4               ; vid start: första ticket direkt, inte efter en period
 
 IRQ_VBLANK      equ     6               ; avbrottsnivå för vertikal blank
 IRQ_TIMER       equ     5               ; avbrottsnivå för timern
@@ -78,7 +80,7 @@ AUD_LOOP_END    equ     $78             ; ram (heltal), <= start = ingen loop
 AUD_SMP_RATE    equ     $7C             ; Hz (heltal)
 AUD_SMP_NOTE    equ     $80             ; ton där samplingen spelas i sin takt
 AUD_SMP_FORMAT  equ     $84             ; 0 oscillator, 1 = 8 bitar, 2 = 16 bitar (heltal)
-AUD_SMP_POS     equ     $88             ; ramar
+AUD_SMP_POS     equ     $88             ; ramar (heltal)
 AUD_LFO1        equ     $90             ; bit 0–7 LFO_*, bit 8–15 LFOT_*, bit 16 = starta om (heltal)
 AUD_LFO1_RATE   equ     $94             ; Hz
 AUD_LFO1_DEPTH  equ     $98             ; cent (tonhöjd), halvtoner (cutoff), annars procent

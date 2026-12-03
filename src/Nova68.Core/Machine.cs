@@ -31,17 +31,19 @@ public sealed class Machine : IDisposable
 
     public long Frame => System.Frame;
 
-    public Machine()
+    /// <param name="audioRate">Ljudets samplingsfrekvens. 48 kHz; 44,1 kHz används för att jämföra med AMOS Like Basic.</param>
+    public Machine(int audioRate = Audio.DefaultSampleRate)
     {
         Cpu = new Cpu(Bus);
         Host = new HostInterface(Bus.Ram);
-        Audio = new Audio(Bus.Ram) { Clock = CurrentSample };
+        Audio = new Audio(Bus.Ram, audioRate) { Clock = CurrentSample };
         Bus.Attach(MemoryMap.SystemRegs, System);
         Bus.Attach(MemoryMap.VideoRegs, Video);
         Bus.Attach(MemoryMap.AudioRegs, Audio);
         Bus.Attach(MemoryMap.HostRegs, Host);
         System.IrqLevelChanged += OnIrqLevelChanged;
         System.Timer.Clock = () => _sampleBase + CurrentSample();
+        System.Timer.SampleRate = audioRate;
         System.Timer.Changed += () => { if (_inExecute) Cpu.EndTimeslice(); };
         System.IrqAcknowledged += acked => { if ((acked & (1u << TimerLevel)) != 0) Audio.Release(); };
     }

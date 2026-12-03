@@ -126,7 +126,7 @@ public class AudioTests
             Assert.Equal(expected, l[i], 1e-5);
         }
         Assert.All(l[data.Length..], x => Assert.Equal(0f, x));
-        Assert.Equal((uint)data.Length << 16, a.Read(Audio.VSamplePos, 4));
+        Assert.Equal((uint)data.Length, a.Read(Audio.VSamplePos, 4));
     }
 
     [Fact]
@@ -152,8 +152,8 @@ public class AudioTests
         var (l, _) = Frame(a);
 
         Assert.True(l.All(x => Math.Abs(x) > 0.1));
-        var pos = a.Read(Audio.VSamplePos, 4) / 65536.0;
-        Assert.InRange(pos, 20, 40);
+        var pos = a.Read(Audio.VSamplePos, 4);
+        Assert.InRange(pos, 20u, 40u);
     }
 }
 

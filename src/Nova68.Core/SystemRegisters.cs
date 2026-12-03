@@ -13,6 +13,7 @@ public sealed class SystemRegisters : IDevice
     public const uint TimerCtrl = 0x20;   // L  RW  bit 0 = går, bit 1 = ljudsynk
     public const uint TimerPeriod = 0x24; // L  RW  period i ljudsampel, 16.16
     public const uint TimerTicks = 0x28;  // L  R   tick sedan timern startade
+    public const uint TimerTempo = 0x2C;  // L  RW  ProTracker-tempo, sätter perioden
 
     public const int TimerLevel = 5;
 
@@ -68,6 +69,7 @@ public sealed class SystemRegisters : IDevice
         BigEndianMemory.Write(_regs, (int)TimerCtrl, Timer.Control, 4);
         BigEndianMemory.Write(_regs, (int)TimerPeriod, Timer.Period, 4);
         BigEndianMemory.Write(_regs, (int)TimerTicks, Timer.Ticks, 4);
+        BigEndianMemory.Write(_regs, (int)TimerTempo, Timer.Tempo, 4);
         return BigEndianMemory.Read(_regs, (int)offset, size);
     }
 
@@ -82,6 +84,7 @@ public sealed class SystemRegisters : IDevice
             IrqEnable => _enable,
             TimerCtrl => Timer.Control,
             TimerPeriod => Timer.Period,
+            TimerTempo => Timer.Tempo,
             _ => 0u,
         };
         BigEndianMemory.Write(_regs, (int)reg, current, 4);
@@ -98,6 +101,7 @@ public sealed class SystemRegisters : IDevice
             case IrqEnable: _enable = v & 0xFE; break;
             case TimerCtrl: Timer.Control = v; return;
             case TimerPeriod: Timer.Period = v; return;
+            case TimerTempo: Timer.Tempo = v; return;
             default: return;
         }
 

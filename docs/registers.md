@@ -20,9 +20,10 @@ Vblank (nivå 6) hamnar därför på **$78**.
 | $10 | IRQ_PENDING | L | R / W1C | Bit *n* = avbrott på nivå *n* väntar. Skriv 1 till en bit för att kvittera |
 | $14 | IRQ_ENABLE | L | RW | Bit *n* = nivå *n* får nå CPU:n. Bit 0 används inte |
 | $18 | FRAME_COUNT | L | R | Antal bildrutor sedan reset |
-| $20 | TIMER_CTRL | L | RW | Bit 0 = timern går, bit 1 = ljudsynk. När bit 0 går från 0 till 1 startar räknaren om |
+| $20 | TIMER_CTRL | L | RW | Bit 0 = timern går, bit 1 = ljudsynk, bit 2 = första ticket direkt vid start. När bit 0 går från 0 till 1 startar räknaren om |
 | $24 | TIMER_PERIOD | L | RW | Perioden i ljudsampel (48 kHz), 16.16 fixtal, minst 1. Gäller från nästa tick. 960 efter reset |
 | $28 | TIMER_TICKS | L | R | Antal tick sedan timern startades |
+| $2C | TIMER_TEMPO | L | RW | ProTracker-tempo (heltal). Sätter perioden till samplingsfrekvensen / (tempo · 0,4), räknat exakt som i AMOS Like Basic. Läses som 0 när perioden har skrivits direkt |
 
 ### Timern
 
@@ -111,7 +112,7 @@ Röst *n* ligger på $FF03 0000 + *n* · $100. Alla register är långord.
 | $7C | SMP_RATE | heltal | Samplingens egen takt i Hz | 44100 |
 | $80 | SMP_NOTE | halvtoner | Tonen där samplingen spelas i sin egen takt | 60 |
 | $84 | SMP_FORMAT | heltal | 0 = oscillator, 1 = 8 bitar med tecken, 2 = 16 bitar med tecken (big endian), mono | 0 |
-| $88 | SMP_POS | ramar | Läs- och skrivbar position i samplingen | 0 |
+| $88 | SMP_POS | heltal | Läs- och skrivbar position i samplingen, i hela ramar | 0 |
 | $90 | LFO1 | heltal | Bit 0–7 form: 0 sinus, 1 triangel, 2 fyrkant, 3 såg upp, 4 såg ner, 5 slump. Bit 8–15 mål: 0 av, 1 tonhöjd, 2 volym, 3 cutoff, 4 resonans, 5 pulsbredd, 6 osc 2:s tonhöjd, 7 osc 2-mix, 8 pan. Bit 16: börja om vid key on | 0 |
 | $94 | LFO1_RATE | Hz | 0–100 | 0 |
 | $98 | LFO1_DEPTH | se text | Cent för tonhöjd, halvtoner för cutoff, annars procent | 0 |
