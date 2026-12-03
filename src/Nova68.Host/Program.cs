@@ -33,6 +33,7 @@ if (programPath is not null)
 machine.Reset();
 
 using var window = new MachineWindow("Nova 68", 1280, 720);
+using var audio = new AudioOutput(machine.Audio.SampleRate, machine.Audio.SamplesPerFrame);
 
 // Maskinen kör exakt 60 bildrutor per sekund oavsett skärmens frekvens.
 // Fönstret visas med vsync, och vi kör ikapp (högst 4 bildrutor) om vi ligger efter.
@@ -57,6 +58,7 @@ while (window.PollEvents() is var action && action != WindowAction.Quit)
     for (; framesRun < due; framesRun++)
     {
         machine.RunFrame();
+        audio.Push(machine.Audio.FrameSamples);
         ran = true;
     }
 

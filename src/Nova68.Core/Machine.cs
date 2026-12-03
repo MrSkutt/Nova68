@@ -3,7 +3,7 @@ using System.Buffers.Binary;
 namespace Nova68.Core;
 
 /// <summary>
-/// Hela Nova 68-maskinen: buss, CPU, systemregister, video och fil-gränssnittet.
+/// Hela Nova 68-maskinen: buss, CPU, systemregister, video, ljud och fil-gränssnittet.
 /// </summary>
 /// <remarks>
 /// ROM-huvudet: de två första långorden i ROM är start-SSP och start-PC,
@@ -15,12 +15,14 @@ public sealed class Machine : IDisposable
     public const int VblankLevel = 6;
 
     private bool _inExecute;
+    private int _frameCycles; // cykler körda i bildrutan före pågående Execute
 
     public Bus Bus { get; } = new();
     public Cpu Cpu { get; }
     public SystemRegisters System { get; } = new();
     public Video Video { get; } = new();
     public HostInterface Host { get; }
+    public Audio Audio { get; }
 
     /// <summary>Senast ritade bild, ARGB8888, radlängd = <see cref="Video.ScreenWidth"/>.</summary>
     public uint[] Screen { get; } = new uint[Video.MaxWidth * Video.MaxHeight];
@@ -31,8 +33,10 @@ public sealed class Machine : IDisposable
     {
         Cpu = new Cpu(Bus);
         Host = new HostInterface(Bus.Ram);
+        Audio = new Audio(Bus.Ram) { Clock = CurrentSample };
         Bus.Attach(MemoryMap.SystemRegs, System);
         Bus.Attach(MemoryMap.VideoRegs, Video);
+        Bus.Attach(MemoryMap.AudioRegs, Audio);
         Bus.Attach(MemoryMap.HostRegs, Host);
         System.IrqLevelChanged += OnIrqLevelChanged;
     }
@@ -44,30 +48,41 @@ public sealed class Machine : IDisposable
         System.Reset();
         Video.Reset();
         Host.Reset();
+        Audio.Reset();
         var ssp = BinaryPrimitives.ReadUInt32BigEndian(Bus.Rom.AsSpan(0));
         var pc = BinaryPrimitives.ReadUInt32BigEndian(Bus.Rom.AsSpan(4));
         Cpu.Reset(ssp, pc);
     }
 
     /// <summary>
-    /// Kör en bildruta: hela cykelbudgeten, sedan ritas bilden och
+    /// Kör en bildruta: hela cykelbudgeten, sedan ritas bilden, resten av
+    /// bildrutans ljud renderas (<see cref="Audio.FrameSamples"/>) och
     /// vblank-avbrottet (nivå 6) begärs inför nästa bildruta.
     /// </summary>
     public void RunFrame()
     {
-        var remaining = Timing.CyclesPerFrame;
+        _frameCycles = 0;
         _inExecute = true;
-        while (remaining > 0)
+        while (_frameCycles < Timing.CyclesPerFrame)
         {
-            var used = Cpu.Execute(remaining);
+            var used = Cpu.Execute(Timing.CyclesPerFrame - _frameCycles);
             if (used <= 0) break; // säkerhetsspärr, ska inte hända
-            remaining -= used;
+            _frameCycles += used;
         }
         _inExecute = false;
 
         Video.Render(Bus.Ram, Screen);
+        Audio.EndFrame();
+        _frameCycles = 0; // mellan bildrutor står ljudet på nästa bildrutas början
         System.Frame++;
         System.Raise(VblankLevel);
+    }
+
+    /// <summary>Var i bildrutans ljud CPU:n är just nu, i sampel.</summary>
+    private int CurrentSample()
+    {
+        long cycles = _frameCycles + (_inExecute ? Cpu.CyclesRun : 0);
+        return (int)(Math.Min(cycles, Timing.CyclesPerFrame) * Audio.SamplesPerFrame / Timing.CyclesPerFrame);
     }
 
     private void OnIrqLevelChanged(int level)

@@ -52,6 +52,73 @@ vbl:    move.l  #$40,$ff000010      ; kvittera nivå 6
 - Om framebuffern inte ryms i RAM visas bakgrundsfärgen.
 - Palettens alfa används inte än. Den är till för tile- och spritelagren.
 
+## Ljud – $FF03 0000
+
+Ljudchipet har 32 röster med samma röstmodell som synthen i AMOS Like Basic. Varje röst är en synth med två oscillatorer, eller spelar en sampling ur RAM i stället för oscillator 1. Rösterna mixas till 48 kHz i 16-bitars stereo. Instrument från trackern i AMOS Like Basic låter likadant, och det kontrolleras sampel för sampel med `tools/AlbCompare`.
+
+Röst *n* ligger på $FF03 0000 + *n* · $100. Alla register är långord.
+
+- **Fixtal:** bråkvärden är 16.16 fixtal med tecken (`#60<<16` = 60,0), i samma enheter som instrumenten i trackern: halvtoner, Hz, ms, procent och cent. Heltalsvärden blir exakta.
+- **Heltal:** register märkta *heltal* är vanliga heltal.
+- **Rätt sampel:** ljudet renderas fram till den aktuella CPU-cykeln innan ett register ändras, så en ändring hörs på rätt sampel inom bildrutan.
+- **Själva musiken:** rösterna sköter allt som händer per sampel. Toner, effekter, vågformstabeller och kuvert med punkter sköts per tick av en spelare i 68k-kod, som skriver registren.
+
+| Offset | Namn | Enhet | Beskrivning | Efter reset |
+| --- | --- | --- | --- | --- |
+| $00 | CMD | heltal | Skriv: 1 key on, 2 key off, 3 tysta direkt, 4 töm ekot. Läs: bit 0 = rösten låter, bit 8–10 = kuvertets fas (0 av, 1 attack, 2 decay, 3 sustain, 4 release) | – |
+| $04 | PITCH | halvtoner | Tonhöjd med MIDI-numrering, A4 = 69. Frekvensen är 440 · 2^((*n* − 69) / 12) | 60 |
+| $08 | VOLUME | procent | Volym 0–100 | 30 |
+| $0C | PAN | procent | −100 vänster, 0 mitten, 100 höger | 0 |
+| $10 | WAVE | heltal | Oscillator 1: 0 fyrkant, 1 triangel, 2 sågtand, 3 brus, 4 puls, 5 reserverad, 6 sinus, 7 puls & såg, 8 puls & triangel, 9 såg & triangel, 10 puls & såg & triangel (SID:ens kombinerade vågformer) | 0 |
+| $14 | OSC2 | heltal | Bit 0–7: vågform + 1 för oscillator 2, 0 = av. Bit 8–9: 0 mixas in, 1 ringmodulerar oscillator 1, 2 synkar oscillator 1 | 0 |
+| $18 | OSC2_PITCH | cent | Oscillator 2:s tonhöjd från tonen | 0 |
+| $1C | OSC2_MIX | procent | Andel av oscillator 2 i ljudet | 50 |
+| $20 | PULSEWIDTH | procent | Pulsbredd 1–99 för puls och de kombinerade vågformerna | 25 |
+| $24 | PWM_DEPTH | procent | Pulsbreddsmodulering 0–49 | 0 |
+| $28 | PWM_RATE | Hz | Pulsbreddsmoduleringens takt | 0 |
+| $2C | ATTACK | ms | | 20 |
+| $30 | DECAY | ms | | 50 |
+| $34 | SUSTAIN | procent | | 70 |
+| $38 | RELEASE | ms | | 100 |
+| $3C | FILTER | heltal | Bit 0–1: 0 av, 1 lågpass, 2 högpass, 3 bandpass. Bit 8: Amigans "LED"-filter (lågpass 3,3 kHz) | 0 |
+| $40 | CUTOFF | Hz | Brytfrekvens 20–18 000 | 2000 |
+| $44 | RESONANCE | procent | 0–98 | 0 |
+| $48 | FENV_DEPTH | Hz | Filterkuvertets djup, ±18 000 | 0 |
+| $4C | FENV_ATTACK | ms | Filterkuvertet stiger linjärt | 5 |
+| $50 | FENV_DECAY | ms | och faller sedan exponentiellt | 200 |
+| $54 | VIB_DEPTH | cent | Vibrato | 0 |
+| $58 | VIB_RATE | Hz | | 6 |
+| $5C | MOD_SOURCE | heltal | Bit 0–7: röst + 1 som ringmodulerar den här, bit 8–15: röst + 1 som synkar den. 0 = ingen | 0 |
+| $60 | ECHO_TIME | ms | 1–2000 | 300 |
+| $64 | ECHO_FB | procent | Hur mycket av ekot som kommer tillbaka, 0–90 | 40 |
+| $68 | ECHO_MIX | procent | Ekots styrka, 0 = av. Ekot töms när det slås på | 0 |
+| $6C | SMP_ADDR | heltal | Samplingens adress i RAM. En ny adress startar från början | 0 |
+| $70 | SMP_LENGTH | heltal | Längd i ramar | 0 |
+| $74 | LOOP_START | heltal | Ram | 0 |
+| $78 | LOOP_END | heltal | Ram. Högst LOOP_START betyder ingen loop | 0 |
+| $7C | SMP_RATE | heltal | Samplingens egen takt i Hz | 44100 |
+| $80 | SMP_NOTE | halvtoner | Tonen där samplingen spelas i sin egen takt | 60 |
+| $84 | SMP_FORMAT | heltal | 0 = oscillator, 1 = 8 bitar med tecken, 2 = 16 bitar med tecken (big endian), mono | 0 |
+| $88 | SMP_POS | ramar | Läs- och skrivbar position i samplingen | 0 |
+| $90 | LFO1 | heltal | Bit 0–7 form: 0 sinus, 1 triangel, 2 fyrkant, 3 såg upp, 4 såg ner, 5 slump. Bit 8–15 mål: 0 av, 1 tonhöjd, 2 volym, 3 cutoff, 4 resonans, 5 pulsbredd, 6 osc 2:s tonhöjd, 7 osc 2-mix, 8 pan. Bit 16: börja om vid key on | 0 |
+| $94 | LFO1_RATE | Hz | 0–100 | 0 |
+| $98 | LFO1_DEPTH | se text | Cent för tonhöjd, halvtoner för cutoff, annars procent | 0 |
+| $9C | LFO1_DELAY | ms | Tid tills LFO:n nått fullt djup efter key on | 0 |
+| $A0–$AC | LFO2… | | Som LFO1 | |
+
+**Key on** startar kuvertet från nuvarande nivå (utan klick) och startar om filterkuvertet, vibratot, LFO:ernas fördröjning och LFO:er med bit 16. Samplingen startar också om. Oscillatorernas fas fortsätter där den var.
+
+**Globala register**, $FF03 2000:
+
+| Offset | Namn | Enhet | Beskrivning |
+| --- | --- | --- | --- |
+| $00 | AUD_RATE | heltal | Samplingsfrekvensen, 48000 (läs) |
+| $04 | AUD_MASTER | procent | Huvudvolym, 100 efter reset |
+
+Mixningen: en röst i mitten är lika stark på båda sidorna. Åt sidan tonas den andra sidan ut. Summan går genom en mjuk klippning över ±0,75.
+
+*Kommer senare: global reverb och delay samt en ringbuffert för strömmande ljud med avbrott.*
+
 ## Fil- och värd-gränssnittet – $FF05 0000
 
 En mapp på värddatorn monteras som enhet. Programmet skriver argumenten och sedan kommandot, och svaret finns direkt i HOST_RESULT. Negativa svar är felkoder.
@@ -78,4 +145,4 @@ En mapp på värddatorn monteras som enhet. Programmet skriver argumenten och se
 - **Buffertar** måste ligga helt i RAM.
 - **Felkoder:** −1 finns inte, −2 ogiltigt handtag, −3 åtkomst nekad, −4 för många öppna filer, −5 I/O-fel, −6 ogiltigt argument, −7 ingen enhet monterad, −8 okänt kommando.
 
-*Kommer senare: tile-lager, sprites, radlistan ("copper"), blitter, ljud och input.*
+*Kommer senare: tile-lager, sprites, radlistan ("copper"), blitter och input.*

@@ -29,6 +29,105 @@ VID_PALETTE     equ     $1000           ; 256 × L $AARRGGBB
 
 VID_CTRL_BITMAP equ     1
 
+; --- Ljud ($FF03 0000) ------------------------------------------------------
+; 32 röster à $100 byte. Alla register är långord. Bråkvärden är 16.16 fixtal
+; med tecken: skriv t.ex. #60<<16 för ton 60 eller #50<<16 för 50 %.
+
+AUD             equ     $FF030000
+AUD_VOICE       equ     $100            ; avstånd mellan rösterna
+AUD_VOICES      equ     32
+
+AUD_CMD         equ     $00             ; W: kommando, R: status (bit 0 = låter)
+AUD_PITCH       equ     $04             ; halvtoner, A4 = 69
+AUD_VOLUME      equ     $08             ; procent
+AUD_PAN         equ     $0C             ; procent, -100 vänster – 100 höger
+AUD_WAVE        equ     $10             ; WAVE_* (heltal)
+AUD_OSC2        equ     $14             ; bit 0–7 WAVE_* + 1 (0 = av), bit 8–9 OSC2_*
+AUD_OSC2_PITCH  equ     $18             ; cent från tonen
+AUD_OSC2_MIX    equ     $1C             ; procent
+AUD_PULSEWIDTH  equ     $20             ; procent
+AUD_PWM_DEPTH   equ     $24             ; procent
+AUD_PWM_RATE    equ     $28             ; Hz
+AUD_ATTACK      equ     $2C             ; ms
+AUD_DECAY       equ     $30             ; ms
+AUD_SUSTAIN     equ     $34             ; procent
+AUD_RELEASE     equ     $38             ; ms
+AUD_FILTER      equ     $3C             ; FILTER_*, bit 8 = LED-filtret
+AUD_CUTOFF      equ     $40             ; Hz
+AUD_RESONANCE   equ     $44             ; procent
+AUD_FENV_DEPTH  equ     $48             ; Hz
+AUD_FENV_ATTACK equ     $4C             ; ms
+AUD_FENV_DECAY  equ     $50             ; ms
+AUD_VIB_DEPTH   equ     $54             ; cent
+AUD_VIB_RATE    equ     $58             ; Hz
+AUD_MOD_SOURCE  equ     $5C             ; bit 0–7 ringkälla + 1, bit 8–15 synkkälla + 1 (heltal)
+AUD_ECHO_TIME   equ     $60             ; ms
+AUD_ECHO_FB     equ     $64             ; procent
+AUD_ECHO_MIX    equ     $68             ; procent
+AUD_SMP_ADDR    equ     $6C             ; adress (heltal)
+AUD_SMP_LENGTH  equ     $70             ; ramar (heltal)
+AUD_LOOP_START  equ     $74             ; ram (heltal)
+AUD_LOOP_END    equ     $78             ; ram (heltal), <= start = ingen loop
+AUD_SMP_RATE    equ     $7C             ; Hz (heltal)
+AUD_SMP_NOTE    equ     $80             ; ton där samplingen spelas i sin takt
+AUD_SMP_FORMAT  equ     $84             ; 0 oscillator, 1 = 8 bitar, 2 = 16 bitar (heltal)
+AUD_SMP_POS     equ     $88             ; ramar
+AUD_LFO1        equ     $90             ; bit 0–7 LFO_*, bit 8–15 LFOT_*, bit 16 = starta om (heltal)
+AUD_LFO1_RATE   equ     $94             ; Hz
+AUD_LFO1_DEPTH  equ     $98             ; cent (tonhöjd), halvtoner (cutoff), annars procent
+AUD_LFO1_DELAY  equ     $9C             ; ms
+AUD_LFO2        equ     $A0
+AUD_LFO2_RATE   equ     $A4
+AUD_LFO2_DEPTH  equ     $A8
+AUD_LFO2_DELAY  equ     $AC
+
+AUD_GLOBAL      equ     $2000
+AUD_RATE        equ     $00             ; R: samplingsfrekvens, Hz (heltal)
+AUD_MASTER      equ     $04             ; procent
+
+CMD_KEYON       equ     1
+CMD_KEYOFF      equ     2
+CMD_CUT         equ     3
+CMD_CLEARECHO   equ     4
+
+WAVE_SQUARE     equ     0
+WAVE_TRIANGLE   equ     1
+WAVE_SAW        equ     2
+WAVE_NOISE      equ     3
+WAVE_PULSE      equ     4
+WAVE_SINE       equ     6
+WAVE_PULSESAW   equ     7
+WAVE_PULSETRI   equ     8
+WAVE_SAWTRI     equ     9
+WAVE_PULSESAWTRI equ    10
+
+OSC2_MIX        equ     0
+OSC2_RING       equ     1
+OSC2_SYNC       equ     2
+
+FILTER_OFF      equ     0
+FILTER_LOW      equ     1
+FILTER_HIGH     equ     2
+FILTER_BAND     equ     3
+FILTER_LED      equ     $100
+
+LFO_SINE        equ     0
+LFO_TRIANGLE    equ     1
+LFO_SQUARE      equ     2
+LFO_SAWUP       equ     3
+LFO_SAWDOWN     equ     4
+LFO_RANDOM      equ     5
+
+LFOT_PITCH      equ     1
+LFOT_VOLUME     equ     2
+LFOT_CUTOFF     equ     3
+LFOT_RESONANCE  equ     4
+LFOT_PULSEWIDTH equ     5
+LFOT_OSC2PITCH  equ     6
+LFOT_OSC2MIX    equ     7
+LFOT_PAN        equ     8
+LFO_RETRIGGER   equ     $10000
+
 ; --- Undantagsvektorer (VBR = 0) --------------------------------------------
 
 VEC_SPURIOUS    equ     24*4            ; $60

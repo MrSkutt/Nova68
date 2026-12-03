@@ -114,6 +114,7 @@ N68_API void n68_reset(uint32_t ssp, uint32_t pc)
 
 N68_API int32_t n68_execute(int32_t cycles) { return m68k_execute(cycles); }
 N68_API void n68_end_timeslice(void) { m68k_end_timeslice(); }
+N68_API int32_t n68_cycles_run(void) { return m68k_cycles_run(); }
 N68_API void n68_set_irq(uint32_t level) { m68k_set_irq(level); }
 N68_API uint32_t n68_get_reg(int32_t reg) { return m68k_get_reg(NULL, (m68k_register_t)reg); }
 N68_API void n68_set_reg(int32_t reg, uint32_t value) { m68k_set_reg((m68k_register_t)reg, value); }

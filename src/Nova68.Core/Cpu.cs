@@ -52,6 +52,9 @@ public sealed unsafe partial class Cpu : IDisposable
     /// <summary>Kör minst <paramref name="cycles"/> cykler. Returnerar antal körda cykler.</summary>
     public int Execute(int cycles) => Native.n68_execute(cycles);
 
+    /// <summary>Cykler som körts hittills i pågående <see cref="Execute"/>.</summary>
+    public int CyclesRun => Native.n68_cycles_run();
+
     /// <summary>Avbryter pågående <see cref="Execute"/> efter aktuell instruktion.</summary>
     public void EndTimeslice() => Native.n68_end_timeslice();
 
@@ -100,6 +103,7 @@ public sealed unsafe partial class Cpu : IDisposable
         [LibraryImport(Lib)] public static partial void n68_reset(uint ssp, uint pc);
         [LibraryImport(Lib)] public static partial int n68_execute(int cycles);
         [LibraryImport(Lib)] public static partial void n68_end_timeslice();
+        [LibraryImport(Lib)] public static partial int n68_cycles_run();
         [LibraryImport(Lib)] public static partial void n68_set_irq(uint level);
         [LibraryImport(Lib)] public static partial uint n68_get_reg(int reg);
         [LibraryImport(Lib)] public static partial void n68_set_reg(int reg, uint value);
