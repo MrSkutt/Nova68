@@ -55,10 +55,10 @@ public sealed class Bus
     private uint Read(uint address, int size)
     {
         if (address <= MemoryMap.RamSize - (uint)size)
-            return ReadMem(Ram, (int)address, size);
+            return BigEndianMemory.Read(Ram, (int)address, size);
 
         if (address >= MemoryMap.RomBase && address - MemoryMap.RomBase <= MemoryMap.RomSize - (uint)size)
-            return ReadMem(Rom, (int)(address - MemoryMap.RomBase), size);
+            return BigEndianMemory.Read(Rom, (int)(address - MemoryMap.RomBase), size);
 
         if (address >= MemoryMap.IoBase)
             return ReadIo(address, size);
@@ -70,7 +70,7 @@ public sealed class Bus
     {
         if (address <= MemoryMap.RamSize - (uint)size)
         {
-            WriteMem(Ram, (int)address, value, size);
+            BigEndianMemory.Write(Ram, (int)address, value, size);
             return;
         }
 
@@ -79,15 +79,19 @@ public sealed class Bus
 
         // ROM och oanvända områden ignorerar skrivningar.
     }
+}
 
-    private static uint ReadMem(byte[] mem, int offset, int size) => size switch
+/// <summary>Big endian-åtkomst i en bytearray, som 68k ser minnet.</summary>
+internal static class BigEndianMemory
+{
+    public static uint Read(byte[] mem, int offset, int size) => size switch
     {
         1 => mem[offset],
         2 => BinaryPrimitives.ReadUInt16BigEndian(mem.AsSpan(offset)),
         _ => BinaryPrimitives.ReadUInt32BigEndian(mem.AsSpan(offset)),
     };
 
-    private static void WriteMem(byte[] mem, int offset, uint value, int size)
+    public static void Write(byte[] mem, int offset, uint value, int size)
     {
         switch (size)
         {

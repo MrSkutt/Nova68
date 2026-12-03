@@ -3,7 +3,7 @@ using System.Buffers.Binary;
 namespace Nova68.Core;
 
 /// <summary>
-/// Hela Nova 68-maskinen: buss, CPU och (så småningom) video, ljud och blitter.
+/// Hela Nova 68-maskinen: buss, CPU, systemregister och video.
 /// </summary>
 /// <remarks>
 /// ROM-huvudet: de två första långorden i ROM är start-SSP och start-PC,
@@ -12,29 +12,67 @@ namespace Nova68.Core;
 /// </remarks>
 public sealed class Machine : IDisposable
 {
+    public const int VblankLevel = 6;
+
+    private bool _inExecute;
+
     public Bus Bus { get; } = new();
     public Cpu Cpu { get; }
+    public SystemRegisters System { get; } = new();
+    public Video Video { get; } = new();
 
-    /// <summary>Antal bildrutor som körts sedan reset.</summary>
-    public long Frame { get; private set; }
+    /// <summary>Senast ritade bild, ARGB8888, radlängd = <see cref="Video.ScreenWidth"/>.</summary>
+    public uint[] Screen { get; } = new uint[Video.MaxWidth * Video.MaxHeight];
 
-    public Machine() => Cpu = new Cpu(Bus);
+    public long Frame => System.Frame;
+
+    public Machine()
+    {
+        Cpu = new Cpu(Bus);
+        Bus.Attach(MemoryMap.SystemRegs, System);
+        Bus.Attach(MemoryMap.VideoRegs, Video);
+        System.IrqLevelChanged += OnIrqLevelChanged;
+    }
 
     public void LoadRom(ReadOnlySpan<byte> image) => Bus.LoadRom(image);
 
     public void Reset()
     {
+        System.Reset();
+        Video.Reset();
         var ssp = BinaryPrimitives.ReadUInt32BigEndian(Bus.Rom.AsSpan(0));
         var pc = BinaryPrimitives.ReadUInt32BigEndian(Bus.Rom.AsSpan(4));
         Cpu.Reset(ssp, pc);
-        Frame = 0;
     }
 
-    /// <summary>Kör en bildrutas cykelbudget.</summary>
+    /// <summary>
+    /// Kör en bildruta: hela cykelbudgeten, sedan ritas bilden och
+    /// vblank-avbrottet (nivå 6) begärs inför nästa bildruta.
+    /// </summary>
     public void RunFrame()
     {
-        Cpu.Execute(Timing.CyclesPerFrame);
-        Frame++;
+        var remaining = Timing.CyclesPerFrame;
+        _inExecute = true;
+        while (remaining > 0)
+        {
+            var used = Cpu.Execute(remaining);
+            if (used <= 0) break; // säkerhetsspärr, ska inte hända
+            remaining -= used;
+        }
+        _inExecute = false;
+
+        Video.Render(Bus.Ram, Screen);
+        System.Frame++;
+        System.Raise(VblankLevel);
+    }
+
+    private void OnIrqLevelChanged(int level)
+    {
+        Cpu.SetIrq(level);
+        // Musashi tittar bara efter avbrott när Execute startar, så avbryt
+        // pågående körning; RunFrame fortsätter med resten av budgeten.
+        if (_inExecute && level > 0)
+            Cpu.EndTimeslice();
     }
 
     public void Dispose() => Cpu.Dispose();
