@@ -1,0 +1,103 @@
+# Nova 68 – system-ROM
+
+System-ROM:en ligger på $F000 0000 och är skriven i 68k-assembler (`rom/nova68.s`).
+Den startar maskinen, visar en textskärm och erbjuder ett litet API via `TRAP #1`.
+
+## Uppstart
+
+1. Emulatorn läser start-SSP och start-PC från ROM-huvudet. CPU:n startar i supervisor-läge med SR = $2700.
+2. ROM:en sätter VBR = 0, nollställer sina variabler och fyller vektortabellen i RAM.
+   Alla vektorer från 2 och uppåt går till felskärmen, utom vblank (nivå 6, $78) och TRAP #1 ($84).
+3. Videon ställs i läge 1 (640 × 360) med textskärmen som bitmapp, och paletten fylls i.
+4. Vblank slås på, avbrotten släpps fram (SR = $2000) och startskärmen visas.
+5. ROM:en går sedan i tomgång med en blinkande markör. Här ska programladdningen in senare.
+
+## ROM-huvud
+
+| Offset | Stl | Innehåll |
+| --- | --- | --- |
+| $00 | L | Start-SSP ($0001 0000) |
+| $04 | L | Start-PC |
+| $08 | L | `N68R` |
+| $0C | L | Version: övre word = huvudversion, nedre = delversion. 0.1 = `$00000001` |
+| $10 | L | Adress till systemtypsnittet: 256 tecken (Latin-1) × 8 byte, bit 7 = vänstra pixeln |
+| $14 | L | Första RAM-adress som ROM:en inte använder ($0010 0000) |
+| $18 | – | Reserverat (nollor) till $20 |
+
+## RAM som ROM:en använder
+
+| Adress | Innehåll |
+| --- | --- |
+| $0000 0000 – $0000 03FF | Vektortabellen |
+| $0000 0400 – $0000 0FFF | ROM:ens variabler (internt, kan ändras mellan versioner) |
+| $0000 1000 – $0000 FFFF | Supervisor-stacken, växer nedåt från $0001 0000 |
+| $0001 0000 – $0004 83FF | Textskärmens framebuffer, 640 × 360 byte |
+| $0010 0000 – | Ledigt för program |
+
+## Textskärmen
+
+80 × 45 tecken à 8 × 8 pixlar i läge 1. Färgerna är palettindex, och standard är text 14 på bakgrund 0.
+
+- Text skrivs som UTF-8 och visas med Latin-1-typsnittet, så å, ä och ö fungerar direkt. Tecken utanför Latin-1 blir `?`.
+- Radbrytningen är fördröjd: efter tecken nummer 80 står markören kvar i kolumn 80 tills nästa tecken skrivs.
+- När texten går förbi sista raden rullar skärmen upp en rad.
+- Styrtecken: 8 backsteg, 9 tabb (var 8:e kolumn), 10 ny rad, 12 rensa skärmen, 13 radstart. Andra ignoreras.
+
+## Palett
+
+| Index | Innehåll |
+| --- | --- |
+| 0–15 | Standardfärger: 0 svart, 1 mörkblå, 2 blå, 3 ljusblå, 4 cyan, 5 mörkgrön, 6 grön, 7 gul, 8 orange, 9 röd, 10 rosa, 11 lila, 12 brun, 13 grå, 14 ljusgrå, 15 vit |
+| 16–231 | Färgkub 6 × 6 × 6: index = 16 + 36·r + 6·g + b, där varje steg är 51 |
+| 232–255 | Gråskala från 8 till 238 i steg om 10 |
+
+## API – TRAP #1
+
+Funktionsnumret läggs i D0 och svaret kommer i D0. Alla andra register bevaras.
+Ett okänt funktionsnummer ger D0 = −1. Övriga funktioner ger D0 = 0 om inget annat står.
+
+```asm
+        lea     hello(pc),a0
+        moveq   #2,d0           ; Print
+        trap    #1
+        ...
+hello:  dc.b    "Hej världen!",10,0
+```
+
+| D0 | Namn | In | Ut |
+| --- | --- | --- | --- |
+| 0 | Version | – | D0 = ROM-versionen |
+| 1 | PutChar | D1.L = Unicode-tecken | – |
+| 2 | Print | A0 = nollavslutad UTF-8-sträng | – |
+| 3 | Locate | D1.W = kolumn 0–79, D2.W = rad 0–44 (kläms) | – |
+| 4 | Cls | – | Skärmen rensas med bakgrundsfärgen och markören hamnar i 0, 0 |
+| 5 | SetColor | D1.B = textfärg, D2.B = bakgrundsfärg | – |
+| 6 | WaitVbl | – | D0 = vblank-räknaren efter nästa vblank |
+| 7 | PrintHex | D1.L = värde, D2 = antal siffror 1–8 | – |
+| 8 | PrintDec | D1.L = tal med tecken | – |
+| 9 | GetCursor | – | D0 = kolumn << 16 \| rad |
+| 10 | SetVblHook | A0 = rutin eller 0 | – |
+
+- **WaitVbl** använder `STOP` och sätter avbrottsmasken till 0 tills anropet är klart. Den får inte anropas från en avbrottsrutin, och vblank måste vara påslaget i IRQ_ENABLE.
+- **SetVblHook:** rutinen anropas med `JSR` från ROM:ens vblank-rutin, efter att avbrottet är kvitterat, och avslutas med `RTS`. Alla register sparas runt anropet.
+
+## Felskärmen
+
+Ett ohanterat undantag skriver en rad i vitt på rött och stannar maskinen:
+
+```
+*** Undantag 4 (otillåten instruktion) vid $00100000 ***
+```
+
+Vektorerna 2–11 får namn: bussfel, adressfel, otillåten instruktion, division med noll, CHK, TRAPV, privilegiebrott, trace, line A och line F.
+
+## Bygga
+
+ROM:en byggs med vasm som en del av `dotnet build` (Nova68.Core) när källfilerna har ändrats:
+
+```sh
+vasmm68k_mot -Fbin -m68040 -quiet -o nova68.rom nova68.s
+```
+
+Den byggda `rom/nova68.rom` är incheckad, så vasm behövs bara när man ändrar i ROM:en.
+Om vasm saknas ger bygget en varning och använder den incheckade filen.

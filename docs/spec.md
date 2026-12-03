@@ -32,7 +32,7 @@ Maskinen har en 68040 med FPU på nominellt 100 MHz, 128 MB RAM i en enda platt 
 | $FF04 0000 | 64 kB | Tangentbord, mus och handkontroller |
 | $FF05 0000 | 64 kB | Fil- och värd-gränssnitt |
 
-Registren beskrivs i detalj i [registers.md](registers.md).
+Registren beskrivs i detalj i [registers.md](registers.md) och system-ROM:en i [rom.md](rom.md).
 
 | Avbrottsnivå | Källa |
 | --- | --- |

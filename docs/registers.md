@@ -1,4 +1,4 @@
-# Nova 68 – hårdvaruregister
+Nu# Nova 68 – hårdvaruregister
 
 Alla register är big endian. Storlek: **B** = byte, **W** = word (16 bitar), **L** = long (32 bitar).
 Register kan läsas och skrivas med vilken storlek som helst. En byte- eller word-åtkomst träffar motsvarande del av registret.

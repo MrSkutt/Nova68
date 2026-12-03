@@ -6,33 +6,11 @@ namespace Nova68.Tests;
 [Collection(nameof(CpuCollection))]
 public class MachineTests
 {
-    private static uint DemoColor(int i) =>
-        0xFF00_0000 | (uint)(i << 16) | (uint)((i >> 1) << 8) | (uint)(255 - i);
-
-    [Fact]
-    public void Demo_rom_draws_scrolling_pattern_synced_to_vblank()
-    {
-        using var m = new Machine();
-        m.LoadRom(DemoRom.Build());
-        m.Reset();
-
-        for (var i = 0; i < 3; i++)
-            m.RunFrame();
-
-        // Bildruta 3 ritades med bildräknaren = 2: pixel(x, y) = 2 + x + y.
-        Assert.Equal(320, m.Video.ScreenWidth);
-        foreach (var (x, y) in new[] { (0, 0), (10, 0), (0, 10), (319, 179), (100, 50) })
-            Assert.Equal(DemoColor((2 + x + y) & 255), m.Screen[y * 320 + x]);
-
-        m.RunFrame();
-        Assert.Equal(DemoColor(3), m.Screen[0]);
-    }
-
     [Fact]
     public void Vblank_interrupt_is_level_triggered_until_acknowledged()
     {
         using var m = new Machine();
-        m.LoadRom(DemoRom.Build());
+        m.LoadRom(SystemRom.Load());
         m.Reset();
         m.System.Write(SystemRegisters.IrqEnable, 0x40, 4);
 

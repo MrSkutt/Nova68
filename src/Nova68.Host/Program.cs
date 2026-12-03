@@ -3,8 +3,8 @@ using Nova68.Core;
 using Nova68.Host;
 
 // Användning: Nova68.Host [rom-fil]
-// Utan argument startar den inbyggda demon. Esc avslutar, F12 gör reset.
-var rom = args.Length > 0 ? File.ReadAllBytes(args[0]) : DemoRom.Build();
+// Utan argument startar system-ROM:en. Esc avslutar, F12 gör reset.
+var rom = args.Length > 0 ? File.ReadAllBytes(args[0]) : SystemRom.Load();
 
 using var machine = new Machine();
 machine.LoadRom(rom);
