@@ -1,0 +1,94 @@
+using System.Buffers.Binary;
+
+namespace Nova68.Core;
+
+/// <summary>En hårdvaruenhet som svarar på ett 64 kB-block i I/O-området.</summary>
+public interface IDevice
+{
+    /// <summary>Läser ett register. <paramref name="offset"/> är relativ blockets start.</summary>
+    uint Read(uint offset, int size);
+
+    void Write(uint offset, uint value, int size);
+}
+
+/// <summary>
+/// Minnesbussen: platt 32-bitars adressrymd, big endian som på 68k.
+/// Okända adresser läses som 0 och skrivningar dit ignoreras.
+/// </summary>
+public sealed class Bus
+{
+    private readonly IDevice?[] _devices = new IDevice?[256];
+
+    public byte[] Ram { get; } = new byte[MemoryMap.RamSize];
+    public byte[] Rom { get; } = new byte[MemoryMap.RomSize];
+
+    public void Attach(uint baseAddress, IDevice device)
+    {
+        if (baseAddress < MemoryMap.IoBase || (baseAddress & (MemoryMap.IoBlockSize - 1)) != 0)
+            throw new ArgumentException($"Ogiltig I/O-adress ${baseAddress:X8}", nameof(baseAddress));
+        _devices[(baseAddress - MemoryMap.IoBase) >> 16] = device;
+    }
+
+    public void LoadRom(ReadOnlySpan<byte> image)
+    {
+        if (image.Length > Rom.Length)
+            throw new ArgumentException("ROM-avbilden är större än 1 MB.", nameof(image));
+        image.CopyTo(Rom);
+    }
+
+    public byte Read8(uint a) => (byte)Read(a, 1);
+    public ushort Read16(uint a) => (ushort)Read(a, 2);
+    public uint Read32(uint a) => Read(a, 4);
+
+    public void Write8(uint a, byte v) => Write(a, v, 1);
+    public void Write16(uint a, ushort v) => Write(a, v, 2);
+    public void Write32(uint a, uint v) => Write(a, v, 4);
+
+    private uint Read(uint address, int size)
+    {
+        if (address <= MemoryMap.RamSize - (uint)size)
+            return ReadMem(Ram, (int)address, size);
+
+        if (address >= MemoryMap.RomBase && address - MemoryMap.RomBase <= MemoryMap.RomSize - (uint)size)
+            return ReadMem(Rom, (int)(address - MemoryMap.RomBase), size);
+
+        if (address >= MemoryMap.IoBase)
+        {
+            var device = _devices[(address - MemoryMap.IoBase) >> 16];
+            return device?.Read(address & (MemoryMap.IoBlockSize - 1), size) ?? 0;
+        }
+
+        return 0;
+    }
+
+    private void Write(uint address, uint value, int size)
+    {
+        if (address <= MemoryMap.RamSize - (uint)size)
+        {
+            WriteMem(Ram, (int)address, value, size);
+            return;
+        }
+
+        if (address >= MemoryMap.IoBase)
+            _devices[(address - MemoryMap.IoBase) >> 16]?.Write(address & (MemoryMap.IoBlockSize - 1), value, size);
+
+        // ROM och oanvända områden ignorerar skrivningar.
+    }
+
+    private static uint ReadMem(byte[] mem, int offset, int size) => size switch
+    {
+        1 => mem[offset],
+        2 => BinaryPrimitives.ReadUInt16BigEndian(mem.AsSpan(offset)),
+        _ => BinaryPrimitives.ReadUInt32BigEndian(mem.AsSpan(offset)),
+    };
+
+    private static void WriteMem(byte[] mem, int offset, uint value, int size)
+    {
+        switch (size)
+        {
+            case 1: mem[offset] = (byte)value; break;
+            case 2: BinaryPrimitives.WriteUInt16BigEndian(mem.AsSpan(offset), (ushort)value); break;
+            default: BinaryPrimitives.WriteUInt32BigEndian(mem.AsSpan(offset), value); break;
+        }
+    }
+}

@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/docs/">
+    <File Path="docs/spec.md" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/Nova68.Core/Nova68.Core.csproj" />
+    <Project Path="src/Nova68.Host/Nova68.Host.csproj" />
+    <Project Path="src/Nova68.Assembler/Nova68.Assembler.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Nova68.Tests/Nova68.Tests.csproj" />
+  </Folder>
+</Solution>
