@@ -135,7 +135,8 @@ init_system:
         bsr     cls
         move.w  #VID_CTRL_BITMAP,VID+VID_CTRL
 
-        ; Bara vblank påslaget, inget väntande. Släpp fram avbrotten.
+        ; Timern stoppad, bara vblank påslaget, inget väntande. Släpp fram avbrotten.
+        clr.l   SYS+SYS_TIMER_CTRL
         move.l  #-1,SYS+SYS_IRQ_PENDING
         move.l  #1<<IRQ_VBLANK,SYS+SYS_IRQ_ENABLE
         move.w  #$2000,sr

@@ -20,6 +20,18 @@ Vblank (nivå 6) hamnar därför på **$78**.
 | $10 | IRQ_PENDING | L | R / W1C | Bit *n* = avbrott på nivå *n* väntar. Skriv 1 till en bit för att kvittera |
 | $14 | IRQ_ENABLE | L | RW | Bit *n* = nivå *n* får nå CPU:n. Bit 0 används inte |
 | $18 | FRAME_COUNT | L | R | Antal bildrutor sedan reset |
+| $20 | TIMER_CTRL | L | RW | Bit 0 = timern går, bit 1 = ljudsynk. När bit 0 går från 0 till 1 startar räknaren om |
+| $24 | TIMER_PERIOD | L | RW | Perioden i ljudsampel (48 kHz), 16.16 fixtal, minst 1. Gäller från nästa tick. 960 efter reset |
+| $28 | TIMER_TICKS | L | R | Antal tick sedan timern startades |
+
+### Timern
+
+Timern ger avbrott på nivå 5 (vektor $74). Den räknar i ljudets sampelklocka och inte i CPU-cykler, så att musik som spelas från timern ligger exakt i takt med ljudet.
+
+- **Tick-räknaren** fungerar som i trackern i AMOS Like Basic: för varje sampel minskar en räknare med 1, och när den når 0 eller under blir det ett tick och perioden läggs till.
+- **Första ticket** kommer därför ⌈period⌉ − 1 sampel efter start, och tick *k* kommer ⌈*k* · period⌉ − 1 sampel efter start.
+- **Bråkdelsperioder** håller takten utan att glida. ProTrackers tempo *T* ger *T* · 0,4 tick per sekund, alltså perioden 120 000 / *T* sampel. Tempo 125 ger 960 och tempo 128 ger 937,5.
+- **Ljudsynk (bit 1):** när timern tickar stannar ljudrenderingen på tickens sampel tills nivå 5 kvitteras i IRQ_PENDING. Allt avbrottsrutinen skriver till ljudchipet före kvitteringen hörs då exakt på tickens sampel, hur lång tid rutinen än tar. Kvittera därför sist i rutinen.
 
 Avbrotten är nivåstyrda. Ett avbrott ligger kvar tills det kvitteras i IRQ_PENDING, så en avbrottsrutin måste kvittera innan `rte`:
 

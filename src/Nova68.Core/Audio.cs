@@ -103,6 +103,7 @@ public sealed class Audio : IDevice
 
     private readonly float[] _buffer;
     private int _position; // sampel renderade i aktuell bildruta
+    private int _hold = int.MaxValue; // ljudsynk: rendera inte förbi det här samplet
 
     /// <summary>Ger aktuell position i bildrutan i sampel (sätts av <see cref="Machine"/>).</summary>
     public Func<int>? Clock { get; set; }
@@ -142,6 +143,7 @@ public sealed class Audio : IDevice
         _master = 1;
         _lfoSeed = 0x9E37_79B9;
         _position = 0;
+        _hold = int.MaxValue;
     }
 
     // ── Register ─────────────────────────────────────────────────────
@@ -340,8 +342,20 @@ public sealed class Audio : IDevice
     private void CatchUp()
     {
         if (Clock is { } clock)
-            RenderTo(clock());
+            RenderTo(Math.Min(clock(), _hold));
     }
+
+    /// <summary>
+    /// Håller ljudet vid sampel <paramref name="sample"/> i bildrutan: ändringar hamnar där
+    /// tills <see cref="Release"/> anropas. Används för timerns ljudsynk.
+    /// </summary>
+    public void Hold(int sample)
+    {
+        RenderTo(sample);
+        _hold = Math.Max(sample, _position);
+    }
+
+    public void Release() => _hold = int.MaxValue;
 
     /// <summary>Renderar fram till sampel <paramref name="target"/> i aktuell bildruta.</summary>
     public void RenderTo(int target)
@@ -360,6 +374,7 @@ public sealed class Audio : IDevice
     {
         RenderTo(SamplesPerFrame);
         _position = 0;
+        _hold = int.MaxValue;
     }
 
     private void RenderFrame(out double left, out double right)

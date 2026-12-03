@@ -13,9 +13,11 @@ namespace Nova68.Core;
 public sealed class Machine : IDisposable
 {
     public const int VblankLevel = 6;
+    public const int TimerLevel = SystemRegisters.TimerLevel;
 
     private bool _inExecute;
     private int _frameCycles; // cykler körda i bildrutan före pågående Execute
+    private long _sampleBase; // ljudsampel före aktuell bildruta
 
     public Bus Bus { get; } = new();
     public Cpu Cpu { get; }
@@ -39,12 +41,17 @@ public sealed class Machine : IDisposable
         Bus.Attach(MemoryMap.AudioRegs, Audio);
         Bus.Attach(MemoryMap.HostRegs, Host);
         System.IrqLevelChanged += OnIrqLevelChanged;
+        System.Timer.Clock = () => _sampleBase + CurrentSample();
+        System.Timer.Changed += () => { if (_inExecute) Cpu.EndTimeslice(); };
+        System.IrqAcknowledged += acked => { if ((acked & (1u << TimerLevel)) != 0) Audio.Release(); };
     }
 
     public void LoadRom(ReadOnlySpan<byte> image) => Bus.LoadRom(image);
 
     public void Reset()
     {
+        _sampleBase = 0;
+        _frameCycles = 0;
         System.Reset();
         Video.Reset();
         Host.Reset();
@@ -55,27 +62,52 @@ public sealed class Machine : IDisposable
     }
 
     /// <summary>
-    /// Kör en bildruta: hela cykelbudgeten, sedan ritas bilden, resten av
-    /// bildrutans ljud renderas (<see cref="Audio.FrameSamples"/>) och
-    /// vblank-avbrottet (nivå 6) begärs inför nästa bildruta.
+    /// Kör en bildruta: hela cykelbudgeten med timerns tick på rätt cykel, sedan
+    /// ritas bilden, resten av bildrutans ljud renderas (<see cref="Audio.FrameSamples"/>)
+    /// och vblank-avbrottet (nivå 6) begärs inför nästa bildruta.
     /// </summary>
     public void RunFrame()
     {
+        const int cpf = Timing.CyclesPerFrame;
+        var spf = Audio.SamplesPerFrame;
         _frameCycles = 0;
-        _inExecute = true;
-        while (_frameCycles < Timing.CyclesPerFrame)
+        while (_frameCycles < cpf)
         {
-            var used = Cpu.Execute(Timing.CyclesPerFrame - _frameCycles);
+            // Kör fram till nästa tick, eller till bildrutans slut
+            var limit = cpf;
+            var tick = System.Timer.NextTick - _sampleBase;
+            if (tick < spf)
+            {
+                var tickCycle = (int)((Math.Max(0, tick) * cpf + spf - 1) / spf);
+                if (tickCycle <= _frameCycles)
+                {
+                    FireTimer(System.Timer.NextTick, (int)Math.Max(0, tick));
+                    continue;
+                }
+                limit = tickCycle;
+            }
+
+            _inExecute = true;
+            var used = Cpu.Execute(limit - _frameCycles);
+            _inExecute = false;
             if (used <= 0) break; // säkerhetsspärr, ska inte hända
             _frameCycles += used;
         }
-        _inExecute = false;
 
         Video.Render(Bus.Ram, Screen);
         Audio.EndFrame();
+        _sampleBase += spf;
         _frameCycles = 0; // mellan bildrutor står ljudet på nästa bildrutas början
         System.Frame++;
         System.Raise(VblankLevel);
+    }
+
+    private void FireTimer(long sample, int inFrame)
+    {
+        System.Timer.Fire(sample);
+        if (System.Timer.Sync)
+            Audio.Hold(inFrame);
+        System.Raise(TimerLevel);
     }
 
     /// <summary>Var i bildrutans ljud CPU:n är just nu, i sampel.</summary>

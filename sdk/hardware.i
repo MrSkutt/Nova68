@@ -13,8 +13,15 @@ SYS_ID          equ     $00             ; L  R    "N68" + version
 SYS_IRQ_PENDING equ     $10             ; L  R/W1C
 SYS_IRQ_ENABLE  equ     $14             ; L  RW
 SYS_FRAME_COUNT equ     $18             ; L  R
+SYS_TIMER_CTRL  equ     $20             ; L  RW   TIMER_RUN | TIMER_SYNC
+SYS_TIMER_PERIOD equ    $24             ; L  RW   period i ljudsampel, 16.16
+SYS_TIMER_TICKS equ     $28             ; L  R    tick sedan timern startade
+
+TIMER_RUN       equ     1               ; timern går (0 → 1 startar om räknaren)
+TIMER_SYNC      equ     2               ; ljudet väntar på tickens sampel tills avbrottet kvitteras
 
 IRQ_VBLANK      equ     6               ; avbrottsnivå för vertikal blank
+IRQ_TIMER       equ     5               ; avbrottsnivå för timern
 
 ; --- Video ($FF01 0000) -----------------------------------------------------
 
@@ -131,6 +138,7 @@ LFO_RETRIGGER   equ     $10000
 ; --- Undantagsvektorer (VBR = 0) --------------------------------------------
 
 VEC_SPURIOUS    equ     24*4            ; $60
+VEC_LEVEL5      equ     29*4            ; $74  timer
 VEC_LEVEL6      equ     30*4            ; $78  vblank
 VEC_TRAP0       equ     32*4            ; $80
 VEC_TRAP1       equ     33*4            ; $84  system-ROM:ens API
