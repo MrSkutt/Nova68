@@ -93,10 +93,11 @@ hello:  dc.b    "Hej världen!",10,0
 
 ## Program
 
-Ett program är en `.n68`-fil med samma layout som Atari TOS PRG. Därför kan vasm (`-Ftos`), vlink, vbcc och gcc för Atari bygga program direkt:
+Ett program är en `.n68`-fil med samma layout som Atari TOS PRG. Därför kan rmac (`-p`), vasm (`-Ftos`), vlink, vbcc och gcc för Atari bygga program direkt:
 
 ```sh
-vasmm68k_mot -Ftos -m68040 -quiet -I sdk -o hello.n68 hello.s
+rmac -p -m68040 -i sdk -o hello.n68 hello.s
+vasmm68k_mot -Ftos -m68040 -quiet -I sdk -o hello.n68 hello.s   # samma sak med vasm
 ```
 
 | Offset | Stl | Innehåll |
@@ -140,11 +141,12 @@ Vektorerna 2–11 får namn: bussfel, adressfel, otillåten instruktion, divisio
 
 ## Bygga
 
-ROM:en byggs med vasm som en del av `dotnet build` (Nova68.Core) när källfilerna har ändrats:
+ROM:en byggs med rmac som en del av `dotnet build` (Nova68.Core) när källfilerna har ändrats:
 
 ```sh
-vasmm68k_mot -Fbin -m68040 -quiet -I../sdk -o nova68.rom nova68.s
+rmac -fr -m68040 -i../sdk -o nova68.rom nova68.s
 ```
 
-Den byggda `rom/nova68.rom` är incheckad, så vasm behövs bara när man ändrar i ROM:en.
-Om vasm saknas ger bygget en varning och använder den incheckade filen.
+- **Incheckad ROM:** den byggda `rom/nova68.rom` är incheckad, så en assembler behövs bara när man ändrar i ROM:en.
+- **Om rmac saknas** ger bygget en varning och använder den incheckade filen.
+- **vasm:** källkoden fungerar också med vasm, via `dotnet build -p:RomAssembler=vasm`.

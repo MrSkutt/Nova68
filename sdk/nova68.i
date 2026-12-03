@@ -2,7 +2,12 @@
 ;
 ;       include "nova68.i"
 ;
-; Bygg ett program med:  vasmm68k_mot -Ftos -m68040 -I<sdk> -o prog.n68 prog.s
+; Bygg ett program med:  rmac -p -m68040 -i<sdk> -o prog.n68 prog.s
+;   (eller vasmm68k_mot -Ftos -m68040 -quiet -I<sdk> -o prog.n68 prog.s)
+;
+; Källkoden ska fungera i både rmac och vasm: makron som "macro namn" … "endm",
+; sektioner med text, data och bss, och inga lokala etiketter som heter som
+; storleksändelser (.b, .w, .l, .s) eller korta registernamn (.r, .x).
 ; Se docs/rom.md för API:t och docs/registers.md för hårdvaran.
 
         include "hardware.i"
@@ -39,7 +44,7 @@ SEEK_CUR        equ     1
 SEEK_END        equ     2
 
 ; Anropar en ROM-funktion:  rom ROM_PRINT
-rom     macro
+        macro   rom
         moveq   #\1,d0
         trap    #1
         endm

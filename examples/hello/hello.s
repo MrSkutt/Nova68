@@ -1,11 +1,11 @@
 ; Hej världen för Nova 68.
 ;
-; Bygg:  vasmm68k_mot -Ftos -m68040 -quiet -I../../sdk -o hello.n68 hello.s
+; Bygg:  rmac -p -m68040 -i../../sdk -o hello.n68 hello.s
 ; Kör:   dotnet run --project ../../src/Nova68.Host -- hello.n68
 
         include "nova68.i"
 
-        section text
+        text
 
 start:
         rom     ROM_CLS
@@ -36,11 +36,11 @@ loop:   rom     ROM_WAITVBL
         moveq   #0,d0
         rts
 
-        section data
+        data
 
 hello:  dc.b    10,"  Hej världen från Nova 68!",10,10,0
 info:   dc.b    "  Bildrutor:",10,0
 
-        section bss
+        bss
 
 frames: ds.l    1

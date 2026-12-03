@@ -1,13 +1,13 @@
 ; Ljudchipet: en acid-bas och ett arpeggio med eko, åtta bildrutor per steg.
 ;
-; Bygg:  vasmm68k_mot -Ftos -m68040 -quiet -I../../sdk -o synth.n68 synth.s
+; Bygg:  rmac -p -m68040 -i../../sdk -o synth.n68 synth.s
 ; Kör:   dotnet run --project ../../src/Nova68.Host -- synth.n68
 
         include "nova68.i"
 
 STEP_FRAMES     equ     8
 
-        section text
+        text
 
 start:
         rom     ROM_CLS
@@ -86,7 +86,7 @@ loop:
 bass:   dc.b    36,36,48,36, 0,36,46,36, 36,48,36,0, 39,36,43,36
 chords: dc.b    60,63,67,72, 58,62,65,70, 56,60,63,68, 55,59,62,67
 
-        section data
+        data
 
 title:  dc.b    10,"  Nova 68 ljudchip: acid-bas och arpeggio med eko",10
         dc.b    "  Esc avslutar, F12 gör reset.",10,0

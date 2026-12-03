@@ -14,14 +14,19 @@
   </PropertyGroup>
 
   <!--
-    System-ROM:en (rom/*.s och sdk/*.i) byggs med vasm och bäddas in som resurs.
-    Den byggda rom/nova68.rom är incheckad, så vasm behövs bara när man
-    ändrar i ROM:en. Ange en annan sökväg med -p:Vasm=/väg/till/vasmm68k_mot.
+    System-ROM:en (rom/*.s och sdk/*.i) byggs med rmac och bäddas in som resurs.
+    Den byggda rom/nova68.rom är incheckad, så en assembler behövs bara när man
+    ändrar i ROM:en. Källkoden fungerar också med vasm: -p:RomAssembler=vasm.
+    Ange en annan sökväg med -p:Rmac=/väg/till/rmac eller -p:Vasm=/väg/till/vasmm68k_mot.
   -->
   <PropertyGroup>
     <RomDir>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../rom'))</RomDir>
     <RomImage>$(RomDir)/nova68.rom</RomImage>
+    <RomAssembler Condition="'$(RomAssembler)' == ''">rmac</RomAssembler>
+    <Rmac Condition="'$(Rmac)' == ''">rmac</Rmac>
     <Vasm Condition="'$(Vasm)' == ''">vasmm68k_mot</Vasm>
+    <RomCommand Condition="'$(RomAssembler)' == 'vasm'">&quot;$(Vasm)&quot; -quiet -Fbin -m68040 -I../sdk -o nova68.rom nova68.s</RomCommand>
+    <RomCommand Condition="'$(RomAssembler)' != 'vasm'">&quot;$(Rmac)&quot; -fr -m68040 -i../sdk -o nova68.rom nova68.s</RomCommand>
   </PropertyGroup>
 
   <ItemGroup>
@@ -35,14 +40,14 @@
   </ItemGroup>
 
   <Target Name="BuildRom" BeforeTargets="BeforeBuild" Inputs="@(RomSource)" Outputs="$(RomImage)">
-    <Exec Command="&quot;$(Vasm)&quot; -quiet -Fbin -m68040 -I../sdk -o nova68.rom nova68.s" WorkingDirectory="$(RomDir)" IgnoreExitCode="true">
-      <Output TaskParameter="ExitCode" PropertyName="VasmExitCode" />
+    <Exec Command="$(RomCommand)" WorkingDirectory="$(RomDir)" IgnoreExitCode="true" StandardOutputImportance="low">
+      <Output TaskParameter="ExitCode" PropertyName="RomExitCode" />
     </Exec>
     <!-- 127 (Unix) och 9009 (Windows): kommandot finns inte. -->
-    <Warning Condition="'$(VasmExitCode)' == '127' Or '$(VasmExitCode)' == '9009'"
-             Text="vasm ($(Vasm)) hittades inte. Använder den incheckade rom/nova68.rom, som kan vara äldre än källkoden." />
-    <Error Condition="'$(VasmExitCode)' != '0' And '$(VasmExitCode)' != '127' And '$(VasmExitCode)' != '9009'"
-           Text="vasm kunde inte bygga system-ROM:en (se felen ovan)." />
+    <Warning Condition="'$(RomExitCode)' == '127' Or '$(RomExitCode)' == '9009'"
+             Text="$(RomAssembler) hittades inte. Använder den incheckade rom/nova68.rom, som kan vara äldre än källkoden." />
+    <Error Condition="'$(RomExitCode)' != '0' And '$(RomExitCode)' != '127' And '$(RomExitCode)' != '9009'"
+           Text="$(RomAssembler) kunde inte bygga system-ROM:en (se felen ovan)." />
   </Target>
 
   <Target Name="BuildNativeCpu" BeforeTargets="BeforeBuild" Inputs="@(NativeSource)" Outputs="$(NativeLibPath)">

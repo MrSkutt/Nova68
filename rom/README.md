@@ -4,16 +4,20 @@
 
 | Fil | Innehåll |
 | --- | --- |
-| `nova68.s` | ROM:en: uppstart, textskärm, undantag och TRAP #1-API:t |
+| `nova68.s` | ROM:en: uppstart, textskärm, programladdning, undantag och TRAP #1-API:t |
 | `font8x8.s` | Systemtypsnittet, 8×8 Latin-1 (font8x8, public domain) |
 | `nova68.rom` | Den byggda ROM:en, incheckad |
 
-Byggs tills vidare med vasm, senare med Nova68.Assembler. Hårdvarudefinitionerna delas med programmen och ligger i `sdk/hardware.i`.
-`dotnet build` bygger om ROM:en när källfilerna ändrats, om `vasmm68k_mot` finns i PATH:
+Hårdvarudefinitionerna delas med programmen och ligger i `sdk/hardware.i`.
+
+Byggs med rmac tills Nova68.Assembler klarar det. `dotnet build` bygger om ROM:en när källfilerna har ändrats:
 
 ```sh
-vasmm68k_mot -Fbin -m68040 -quiet -I../sdk -o nova68.rom nova68.s
+rmac -fr -m68040 -i../sdk -o nova68.rom nova68.s
 ```
 
-vasm finns inte i Homebrew. Ladda ner källkoden från http://sun.hasenbraten.de/vasm/
-och bygg med `make CPU=m68k SYNTAX=mot`.
+Källkoden hålls i en syntax som både rmac och vasm förstår, så `dotnet build -p:RomAssembler=vasm` fungerar också. Det innebär:
+- **Makron** skrivs som `macro namn` … `endm`.
+- **Sektioner** anges med `text`, `data` och `bss`.
+- **Lokala etiketter** får inte heta som storleksändelser eller korta registernamn (`.b`, `.w`, `.l`, `.s`, `.r`, `.x` och liknande).
+- **`*`** används inte i uttryck i ROM:en, eftersom rmac inte tillåter det i absolut läge.

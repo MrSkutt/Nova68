@@ -5,7 +5,8 @@
 ; funktionsnumret i D0. Om värden har ett startprogram laddas och körs det.
 ; Se docs/rom.md.
 ;
-; Bygg:  vasmm68k_mot -Fbin -m68040 -quiet -I../sdk -o nova68.rom nova68.s
+; Bygg:  rmac -fr -m68040 -i../sdk -o nova68.rom nova68.s
+;   (eller vasmm68k_mot -Fbin -m68040 -quiet -I../sdk -o nova68.rom nova68.s)
 
         include "hardware.i"
 
@@ -60,7 +61,7 @@ COL_WHITE       equ     15
         dc.l    ROM_VERSION             ; $0C  version
         dc.l    font                    ; $10  systemtypsnittet, 256 × 8 byte
         dc.l    FREE_RAM                ; $14  första lediga RAM-adress
-        dcb.b   $20-*+ROM_BASE,0        ; reserverat
+        dc.l    0,0                     ; $18 reserverat
 
 ; ============================================================================
 ; Uppstart
@@ -192,9 +193,9 @@ init_palette:
         dbf     d0,.base
 
         moveq   #0,d1                   ; röd 0–5
-.r:     moveq   #0,d2                   ; grön 0–5
-.g:     moveq   #0,d3                   ; blå 0–5
-.b:     move.l  d1,d4
+.red:   moveq   #0,d2                   ; grön 0–5
+.green: moveq   #0,d3                   ; blå 0–5
+.blue:  move.l  d1,d4
         mulu.w  #51,d4
         swap    d4                      ; $00RR0000
         move.w  d2,d5
@@ -208,13 +209,13 @@ init_palette:
         move.l  d4,(a0)+
         addq.w  #1,d3
         cmp.w   #6,d3
-        bne.s   .b
+        bne.s   .blue
         addq.w  #1,d2
         cmp.w   #6,d2
-        bne.s   .g
+        bne.s   .green
         addq.w  #1,d1
         cmp.w   #6,d1
-        bne.s   .r
+        bne.s   .red
 
         moveq   #0,d1                   ; gråskala: 8, 18, …, 238
 .gray:  move.w  d1,d4
@@ -809,9 +810,9 @@ cell_address:
         add.l   d0,a0
         move.w  (sv_curx).w,d0
         cmp.w   #TEXT_COLS-1,d0
-        bls.s   .x
+        bls.s   .clamped
         moveq   #TEXT_COLS-1,d0
-.x:     lsl.w   #3,d0
+.clamped: lsl.w   #3,d0
         add.w   d0,a0
         move.l  (sp)+,d0
         rts

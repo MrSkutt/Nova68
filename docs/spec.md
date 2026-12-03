@@ -6,7 +6,7 @@ Dec 3, 2026 · @Mattias Schütt
 
 Nova 68 är en påhittad dator med en äkta 68040-processor, modern grafik och modernt ljud, och en inbyggd utvecklingsmiljö. Den ska kännas som Atari ST eller Amiga att programmera, men utan deras begränsningar och krångel.
 
-- **Äkta 68k:** all kod körs som riktig 68040-maskinkod, så vasm, vbcc och gcc m68k fungerar direkt.
+- **Äkta 68k:** all kod körs som riktig 68040-maskinkod, så rmac, vasm, vbcc och gcc m68k fungerar direkt.
 - **Enkelt framför tidstroget:** inga bitplanes, inga chip- och fast-RAM-uppdelningar, inga cykelexakta tricks. Hårdvaran är förutsägbar och väldokumenterad.
 - **Lagom begränsad:** tillräckligt kraftfull för snygga spel och demos, men med fasta ramar (upplösning, kanaler, minne) så att det känns som en maskin och inte som en PC.
 - **Allt i en låda:** en egen editor där man skriver, bygger och kör. Den virtuella maskinen startar i ett eget fönster när man kör ett program.
@@ -79,14 +79,14 @@ All kontakt med omvärlden går via enkla register och ett litet ROM-API, så at
 - **Handkontroller:** upp till fyra st, med layout som en Xbox-kontroll. Tangentbordet kan mappas som kontroll.
 - **Filer:** en vanlig mapp på värddatorn monteras som enhet. ROM-rutinerna är open, read, write, seek, close och list, och det finns inga diskettimages.
 - **System-ROM:** anropas med TRAP #1 och ett funktionsnummer i D0, som GEMDOS på Atari ST. Den innehåller textutskrift, filhantering, minnesallokering, ladda bild (PNG) och ladda ljud (WAV).
-- **Programformat:** .n68 har samma layout som Atari TOS PRG (kod, data, BSS och relokering), så vasm, vlink, vbcc och gcc kan generera det direkt. Programmet laddas till $0010 0000 och startas av ROM:en.
+- **Programformat:** .n68 har samma layout som Atari TOS PRG (kod, data, BSS och relokering), så rmac, vasm, vlink, vbcc och gcc kan generera det direkt. Programmet laddas till $0010 0000 och startas av ROM:en.
 
 ## Utvecklingsmiljö
 
 Utvecklingsmiljön är ett eget fönster med editor, assembler och debugger, ungefär som AMOS eller Devpac. När man kör ett program startar den virtuella maskinen i ett eget fönster bredvid.
 
 1. **Editor:** syntaxfärgning för 68k-assembler och Basic, flera filer i flikar, sök och ersätt. F5 assemblerar och startar maskinen med programmet.
-2. **Assembler:** inbyggd, med syntax kompatibel med vasm och Devpac, så att gamla källkodsexempel går att använda.
+2. **Assembler:** inbyggd, med syntax kompatibel med rmac, vasm och Devpac, så att gamla källkodsexempel går att använda.
 3. **Monitor och debugger:** visar register, minne, disassembly och brytpunkter. Man kan stega en instruktion i taget, ta en bildruta i taget och se sprites och paletten live.
 4. **Basic, steg två:** en Basic som är tydligt inspirerad av AMOS Like Basic men anpassad till Nova 68, med kommandon som `Sprite`, `Bob`, `Sam Play`, `Track Play` och `Screen`. Den kompileras till 68k-kod, så att Basic och assembler kan blandas, och spelar trackerlåtar och ljudeffekter via ROM:ens spelare.
 5. **Externa verktyg:** vbcc eller gcc m68k för C. Emulatorn kan bevaka en mapp och starta om programmet automatiskt när filen ändras.
@@ -123,9 +123,9 @@ Emulatorn byggs som en .NET-lösning i C# och utvecklas i JetBrains Rider. Det f
 | Webbversion | Inte i början, Windows, Linux och macOS först |
 | Ljudchip | 32 röster med ChiptuneSynths röstmodell (synth eller sample), portad från AMOS Like Basic |
 | Tracker-uppspelning | 68k-spelare i ROM som styr röstregistren per tick, driven av timern med ljudsynk. .amostrk konverteras till .n68s (se [song.md](song.md)) med `nova68-convert` |
-| CPU | 68040 med FPU, emulerad av Musashi. Ingen egen CPU: vi behåller vasm, vbcc, gcc och befintlig 68k-kunskap |
+| CPU | 68040 med FPU, emulerad av Musashi. Ingen egen CPU: vi behåller rmac, vasm, vbcc, gcc och befintlig 68k-kunskap |
 | Uppstart | Emulatorn sätter SSP och PC från ROM-huvudet vid reset. ROM:en sätter VBR och fyller vektortabellen i RAM |
-| ROM-bygge | Byggs med vasm tills Nova68.Assembler klarar det. Den byggda ROM:en är incheckad |
+| ROM-bygge | Byggs med rmac tills Nova68.Assembler klarar det. Källkoden fungerar även i vasm. Den byggda ROM:en är incheckad |
 | Programformat | Samma layout som TOS PRG, med fast laddadress och relokering. Startprogrammet kommer från värden via fil-gränssnittet |
 
 ## Framtida idéer

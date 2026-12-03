@@ -8,8 +8,10 @@ Include-filer för program till Nova 68.
 | `hardware.i` | Hårdvaruregister, vektorer och felkoder. Delas med system-ROM:en |
 
 ```sh
-vasmm68k_mot -Ftos -m68040 -quiet -I sdk -o prog.n68 prog.s
+rmac -p -m68040 -i sdk -o prog.n68 prog.s
 dotnet run --project src/Nova68.Host -- prog.n68
 ```
+
+vasm fungerar också: `vasmm68k_mot -Ftos -m68040 -quiet -I sdk -o prog.n68 prog.s`. Se `nova68.i` för vad som krävs för att källkoden ska fungera i båda.
 
 Se [examples/hello](../examples/hello/hello.s), [examples/synth](../examples/synth/synth.s), [docs/rom.md](../docs/rom.md) och [docs/registers.md](../docs/registers.md).
