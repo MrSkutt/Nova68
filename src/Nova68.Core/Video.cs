@@ -94,6 +94,9 @@ public sealed class Video : IDevice
 
     public void Reset() => Array.Clear(_regs);
 
+    /// <summary>The registers as they are now (for the debugger): mode, tile layers, palette and sprites.</summary>
+    public ReadOnlySpan<byte> Registers => _regs;
+
     public uint Read(uint offset, int size)
     {
         if (offset > _regs.Length - (uint)size) return 0;

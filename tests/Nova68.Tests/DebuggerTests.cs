@@ -197,5 +197,18 @@ public class DebugProtocolTests
         Send(new("memory", Address: L("text"), Length: 4));
         Poll();
         Assert.Equal("4E6F7661", Next().Data);
+
+        // The sprite and palette view: palette colour 5 and a sprite that is on, with its image
+        m.Video.Write(Video.Palette + 5 * 4, 0xFF123456, 4);
+        m.Video.Write(Video.SpriteBase + 3 * Video.SpriteStride + Video.SCtrl, Video.SpriteOn, 2);
+        m.Video.Write(Video.SpriteBase + 3 * Video.SpriteStride + Video.SImage, L("text"), 4);
+        m.Video.Write(Video.SpriteBase + 3 * Video.SpriteStride + Video.SWidth, 2, 2);
+        m.Video.Write(Video.SpriteBase + 3 * Video.SpriteStride + Video.SHeight, 2, 2);
+        Send(new("video"));
+        Poll();
+        var video = Next().Video!;
+        Assert.Equal("FF123456", video.Palette.Substring(5 * 8, 8));
+        Assert.Equal("4E6F7661", video.Images[$"{L("text"):X}:2:2"]);
+        Assert.Single(video.Images);
     }
 }

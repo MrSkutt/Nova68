@@ -9,13 +9,20 @@ namespace Nova68.Host;
 // ── The protocol: one JSON object per line over a local TCP connection ─────
 
 /// <summary>From the editor to the machine.</summary>
-/// <param name="Cmd">breakpoints, continue, pause, step, stepOver, stepFrame, reset, memory</param>
+/// <param name="Cmd">breakpoints, continue, pause, step, stepOver, stepFrame, reset, memory, video</param>
 public sealed record DebugCommand(string Cmd, uint[]? Addresses = null, uint Address = 0, int Length = 0);
 
 /// <summary>From the machine to the editor.</summary>
-/// <param name="Event">running, stopped, memory</param>
+/// <param name="Event">running, stopped, memory, video</param>
 /// <param name="Reason">For stopped: start, pause, breakpoint, step, frame, reset</param>
-public sealed record DebugEvent(string Event, string? Reason = null, CpuState? State = null, uint Address = 0, string? Data = null);
+public sealed record DebugEvent(string Event, string? Reason = null, CpuState? State = null, uint Address = 0, string? Data = null,
+    VideoState? Video = null);
+
+/// <summary>The palette and the sprites, for the sprite and palette view.</summary>
+/// <param name="Palette">256 × $AARRGGBB, big endian, as hex.</param>
+/// <param name="Sprites">The 256 sprites' registers (32 bytes each), as hex.</param>
+/// <param name="Images">The images of the sprites that are on: "address:width:height" → the pixels as hex.</param>
+public sealed record VideoState(int Mode, uint Backdrop, long Frame, string Palette, string Sprites, Dictionary<string, string> Images);
 
 public sealed record CpuState(
     uint[] D, uint[] A, uint Pc, uint Sr, uint Usp, uint Isp,
@@ -182,6 +189,9 @@ public sealed class MachineDebugger(Machine machine, DebugLink link)
                 ScreenChanged = true;
                 if (Paused) SendStopped("reset");
                 break;
+            case "video":
+                link.Send(new DebugEvent("video", Video: Video()));
+                break;
             case "memory":
                 link.Send(new DebugEvent("memory", Address: cmd.Address, Data: Convert.ToHexString(Peek(cmd.Address, Math.Clamp(cmd.Length, 0, 65536)))));
                 break;
@@ -236,6 +246,31 @@ public sealed class MachineDebugger(Machine machine, DebugLink link)
         }
         return new CpuState(d, a, c[CpuRegister.PC], c[CpuRegister.SR], c[CpuRegister.USP], c[CpuRegister.ISP],
             fp, c.Fpcr, c.Fpsr, machine.Frame, machine.InFrame, lines);
+    }
+
+    private VideoState Video()
+    {
+        var regs = machine.Video.Registers;
+        static uint Read(ReadOnlySpan<byte> r, uint at, int size)
+        {
+            uint v = 0;
+            for (var i = 0; i < size; i++) v = v << 8 | r[(int)at + i];
+            return v;
+        }
+        var sprites = regs.Slice((int)Core.Video.SpriteBase, Core.Video.Sprites * (int)Core.Video.SpriteStride);
+        var images = new Dictionary<string, string>();
+        for (var n = 0; n < Core.Video.Sprites; n++)
+        {
+            var at = (uint)(n * Core.Video.SpriteStride);
+            if ((Read(sprites, at + Core.Video.SCtrl, 2) & Core.Video.SpriteOn) == 0) continue;
+            var address = Read(sprites, at + Core.Video.SImage, 4);
+            var w = (int)Math.Clamp(Read(sprites, at + Core.Video.SWidth, 2), 1, Core.Video.MaxSpriteSize);
+            var h = (int)Math.Clamp(Read(sprites, at + Core.Video.SHeight, 2), 1, Core.Video.MaxSpriteSize);
+            var key = $"{address:X}:{w}:{h}";
+            if (!images.ContainsKey(key)) images[key] = Convert.ToHexString(Peek(address, w * h));
+        }
+        return new VideoState(machine.Video.CurrentMode, Read(regs, Core.Video.Backdrop, 4), machine.Frame,
+            Convert.ToHexString(regs.Slice((int)Core.Video.Palette, 256 * 4)), Convert.ToHexString(sprites), images);
     }
 
     /// <summary>Memory without side effects: RAM and ROM; the I/O area reads as zero.</summary>

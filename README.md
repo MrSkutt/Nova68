@@ -92,7 +92,7 @@ The machine assembles `hello.s` to `hello.n68` and runs it. Or write and run cod
 dotnet run --project src/Nova68.Editor
 ```
 
-It has files in tabs, syntax colouring, search and replace, the assembler's errors marked in the code, a debugger (breakpoints, steps, registers, disassembly and memory), and the themes from AMOS Like Basic under View → Theme, with the Amiga's Topaz and the C64 font. F5 (or Cmd+R) saves, assembles and starts the machine in its own window; F7 (Cmd+B) only assembles.
+It has files in tabs, syntax colouring, search and replace, the assembler's errors marked in the code, a debugger (breakpoints, steps, registers, disassembly, memory, and a live view of the sprites and the palette), and the themes from AMOS Like Basic under View → Theme, with the Amiga's Topaz and the C64 font. F5 (or Cmd+R) saves, assembles and starts the machine in its own window; F7 (Cmd+B) only assembles.
 
 ![The editor](docs/images/editor.png)
 

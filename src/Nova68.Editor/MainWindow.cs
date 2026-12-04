@@ -70,6 +70,8 @@ public sealed class MainWindow : Window
     private DebugSession? _session;
     private ProgramMap? _map;
     private bool _paused;
+    private VideoWindow? _videoWindow;
+    private readonly DispatcherTimer _videoTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
 
     public MainWindow(string[] args)
     {
@@ -85,6 +87,10 @@ public sealed class MainWindow : Window
             UpdateState();
         });
         _debug.Command += DebugCommand;
+        _videoTimer.Tick += (_, _) =>
+        {
+            if (_videoWindow is not null && _session is { Connected: true }) _session.Send(new Nova68.Host.DebugCommand("video"));
+        };
         _debug.MemoryRequested += address => _session?.Send(new Nova68.Host.DebugCommand("memory", Address: address, Length: 256));
 
         Content = Layout();
@@ -243,6 +249,8 @@ public sealed class MainWindow : Window
                         Item("_Step", () => DebugCommand("step"), Key.F11),
                         Item("Step _Over", () => DebugCommand("stepOver"), Key.F10),
                         Item("Step a _Frame", () => DebugCommand("stepFrame"), Key.F8),
+                        new Separator(),
+                        Item("Sprites and _Palette…", ShowVideoWindow, Key.P, _cmd | KeyModifiers.Shift),
                         new Separator(),
                         Item("Toggle _Breakpoint", ToggleBreakpoint, Key.F9),
                         Item("_Clear All Breakpoints", ClearBreakpoints),
@@ -663,6 +671,9 @@ public sealed class MainWindow : Window
                 ShowExecution(null);
                 UpdateState();
                 break;
+            case "video" when e.Video is not null:
+                _videoWindow?.Show(e.Video);
+                break;
             case "memory" when e.Data is not null:
                 _debug.ShowMemory(e.Address, Convert.FromHexString(e.Data));
                 break;
@@ -703,6 +714,23 @@ public sealed class MainWindow : Window
                 if (_map.AddressOf(d.Path!, line) is { } a)
                     addresses.Add(a);
         _session.Send(new Nova68.Host.DebugCommand("breakpoints", addresses.Distinct().ToArray()));
+    }
+
+    private void ShowVideoWindow()
+    {
+        if (_videoWindow is null)
+        {
+            _videoWindow = new VideoWindow();
+            _videoWindow.Closed += (_, _) =>
+            {
+                _videoWindow = null;
+                _videoTimer.Stop();
+            };
+            _videoWindow.Show(this);
+            _videoTimer.Start();
+            if (_session is { Connected: true }) _session.Send(new Nova68.Host.DebugCommand("video"));
+        }
+        else _videoWindow.Activate();
     }
 
     private void ToggleBreakpoint()
