@@ -2119,3 +2119,5 @@ rt_banks:       ds.l    256
 rt_fillstack:   ds.l    RT_FILL_STACK
 
         text
+
+        include "synth.s"

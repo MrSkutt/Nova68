@@ -868,6 +868,14 @@ public sealed class CodeGen
                 else Args(c, (BType.Int, "d0"));
                 Emit("        bsr     rt_close");
                 break;
+            case var name when name.StartsWith("PLAY ", StringComparison.Ordinal):
+                Synth(c);
+                break;
+            case "WAIT MUSIC":
+                if (c.Args.Count == 0) Emit("        moveq   #-1,d0");
+                else Args(c, (BType.Int, "d0"));
+                Emit("        bsr     rt_mwait");
+                break;
             case "PLAY" or "SAM PLAY" or "SAM LOOP":
                 Emit($"        lea     nb_sound_{_soundOf[c]},a0");
                 Emit($"        moveq   #{(c.Name == "SAM LOOP" ? 1 : 0)},d0");
@@ -1478,7 +1486,7 @@ public sealed class CodeGen
         ["MOUSEX"] = BType.Int, ["MOUSEY"] = BType.Int, ["MOUSEKEY"] = BType.Int, ["MOUSEWHEEL"] = BType.Int,
         ["POINT"] = BType.Int, ["HITBOX"] = BType.Int, ["HIT"] = BType.Int, ["HITCIRCLE"] = BType.Int,
         ["HITGROUP"] = BType.Int, ["HITBOXGROUP"] = BType.Int, ["HITCIRCLEGROUP"] = BType.Int, ["SCREEN WIDTH"] = BType.Int, ["SCREEN HEIGHT"] = BType.Int, ["TILE"] = BType.Int,
-        ["EOF"] = BType.Int, ["ERR$"] = BType.Str, ["ERL"] = BType.Int, ["SPRITE#X"] = BType.Float, ["SPRITE#Y"] = BType.Float,
+        ["EOF"] = BType.Int, ["PLAYING"] = BType.Int, ["ANYPLAYING"] = BType.Int, ["ERR$"] = BType.Str, ["ERL"] = BType.Int, ["SPRITE#X"] = BType.Float, ["SPRITE#Y"] = BType.Float,
         ["SPRITE#WIDTH"] = BType.Int, ["SPRITE#HEIGHT"] = BType.Int, ["SPRITE#FRAME"] = BType.Int, ["SPRITE#VISIBLE"] = BType.Int,
     };
 
@@ -2052,6 +2060,14 @@ public sealed class CodeGen
                 Args(c, (BType.Int, "d0"));
                 Emit("        bsr     rt_eof");
                 return BType.Int;
+            case "PLAYING":
+                Args(c, (BType.Int, "d0"));
+                Emit("        bsr     rt_mplaying");
+                return BType.Int;
+            case "ANYPLAYING":
+                if (c.Args.Count > 0) Error(c.Line, "ANYPLAYING takes no values");
+                Emit("        bsr     rt_manyplaying");
+                return BType.Int;
             case "ERR$":
                 Emit("        bsr     rt_errstr");
                 return BType.Str;
@@ -2129,6 +2145,199 @@ public sealed class CodeGen
         return index;
     }
 
+    // ── The synth: PLAY MUSIC and the commands that shape the sound ─────
+
+    private static readonly Dictionary<string, int> Waves = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["SQUARE"] = 0, ["TRIANGLE"] = 1, ["SAWTOOTH"] = 2, ["SAW"] = 2, ["NOISE"] = 3, ["PULSE"] = 4, ["SINE"] = 6,
+    };
+    private static readonly Dictionary<string, int> Filters = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["OFF"] = 0, ["LOW"] = 1, ["HIGH"] = 2, ["BAND"] = 3,
+    };
+    private static readonly Dictionary<string, int> LfoTargets = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["OFF"] = 0, ["PITCH"] = 1, ["VOLUME"] = 2, ["CUTOFF"] = 3, ["RESONANCE"] = 4, ["PULSE"] = 5, ["PULSEWIDTH"] = 5,
+        ["OSC2"] = 6, ["OSC2PITCH"] = 6, ["OSC2MIX"] = 7, ["PAN"] = 8,
+    };
+    private static readonly Dictionary<string, int> LfoShapes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["SINE"] = 0, ["TRIANGLE"] = 1, ["SQUARE"] = 2, ["SAWUP"] = 3, ["SAW"] = 3, ["SAWDOWN"] = 4, ["RANDOM"] = 5,
+    };
+    private int _arpCount;
+
+    /// <summary>A word in quotation marks that must be one of <paramref name="names"/>.</summary>
+    private int Named(CommandStmt c, int arg, Dictionary<string, int> names, string what)
+    {
+        if (c.Args.Count <= arg || c.Args[arg] is not StrExpr s || !names.TryGetValue(s.Value.Trim(), out var v))
+            throw new BasicError(c.Line, $"{c.Name} needs {what} in quotation marks: {string.Join(", ", names.Keys.Select(k => '"' + k + '"'))}");
+        return v;
+    }
+
+    private void Synth(CommandStmt c)
+    {
+        var line = c.Line;
+        void Min(int n)
+        {
+            if (c.Args.Count < n) throw new BasicError(line, $"{c.Name} needs at least {n} values");
+        }
+        switch (c.Name)
+        {
+            case "PLAY BPM":
+                Args(c, (BType.Int, "d0"));
+                Emit("        bsr     rt_mbpm");
+                break;
+            case "PLAY WAVE":
+            {
+                Min(2);
+                var drums = c.Args[1] is StrExpr { Value: var w } && w.Trim().Equals("DRUMS", StringComparison.OrdinalIgnoreCase);
+                var wave = drums ? -1 : Named(c, 1, Waves, "the wave (or \"Drums\")");
+                if (drums) _sounds.AddDrums();
+                ToInt(c.Args[0]);
+                Emit($"        moveq   #{wave},d1");
+                Emit("        bsr     rt_mwave");
+                break;
+            }
+            case "PLAY MUSIC" or "PLAY LOOP":
+                Args(c, (BType.Int, "d0"), (BType.Str, "a0"));
+                Emit($"        moveq   #{(c.Name == "PLAY LOOP" ? 1 : 0)},d1");
+                Emit("        bsr     rt_mplay");
+                break;
+            case "PLAY STOP":
+                if (c.Args.Count == 0) Emit("        moveq   #-1,d0");
+                else Args(c, (BType.Int, "d0"));
+                Emit("        bsr     rt_mstop");
+                break;
+            case "PLAY VOLUME":
+                VoiceRegs(c, 1, [], ("AUD_VOLUME", 100));
+                break;
+            case "PLAY ADSR":
+                Min(5);
+                VoiceRegs(c, 1, [], ("AUD_ATTACK", 1), ("AUD_DECAY", 1), ("AUD_SUSTAIN", 1), ("AUD_RELEASE", 1));
+                break;
+            case "PLAY PULSE":
+                VoiceRegs(c, 1, [], ("AUD_PULSEWIDTH", 1), ("AUD_PWM_DEPTH", 1), ("AUD_PWM_RATE", 1));
+                break;
+            case "PLAY FILTER":
+                Min(2);
+                VoiceRegs(c, 2, [("AUD_FILTER", Named(c, 1, Filters, "the filter"))], ("AUD_CUTOFF", 1), ("AUD_RESONANCE", 1));
+                break;
+            case "PLAY FILTERENV":
+                VoiceRegs(c, 1, [], ("AUD_FENV_DEPTH", 1), ("AUD_FENV_ATTACK", 1), ("AUD_FENV_DECAY", 1));
+                break;
+            case "PLAY VIBRATO":
+                VoiceRegs(c, 1, [], ("AUD_VIB_DEPTH", 1), ("AUD_VIB_RATE", 1));
+                break;
+            case "PLAY PAN":
+                VoiceRegs(c, 1, [], ("AUD_PAN", 1));
+                break;
+            case "PLAY ECHO":
+                VoiceRegs(c, 1, [], ("AUD_ECHO_MIX", 1), ("AUD_ECHO_TIME", 1), ("AUD_ECHO_FB", 1));
+                break;
+            case "PLAY OSC2":
+            {
+                Min(2);
+                if (c.Args[1] is StrExpr { Value: var o } && o.Trim().Equals("OFF", StringComparison.OrdinalIgnoreCase))
+                {
+                    VoiceRegs(c with { Args = [c.Args[0]] }, 1, [("AUD_OSC2", 0)]);
+                    break;
+                }
+                var wave = Named(c, 1, Waves, "the wave (or \"OFF\")");
+                // semitones and cents: the register is in cents
+                var semis = c.Args.Count > 2 ? c.Args[2] : new NumExpr(line, 0, true);
+                var cents = c.Args.Count > 3 ? c.Args[3] : new NumExpr(line, 0, true);
+                var pitch = new BinaryExpr(line, "+", new BinaryExpr(line, "*", semis, new NumExpr(line, 100, true)), cents);
+                List<Expr> args = [c.Args[0], pitch, .. c.Args.Skip(4)];
+                VoiceRegs(c with { Args = args }, 1, [("AUD_OSC2", wave + 1)], ("AUD_OSC2_PITCH", 1), ("AUD_OSC2_MIX", 1));
+                break;
+            }
+            case "PLAY LFO":
+            {
+                Min(3);
+                if (c.Args[1] is not NumExpr { IsInt: true, Value: 1 or 2 } n)
+                    throw new BasicError(line, "PLAY LFO needs the LFO's number, 1 or 2: PLAY LFO channel, 1, \"CUTOFF\", \"SINE\", depth, rate");
+                var reg = n.Value == 1 ? "AUD_LFO1" : "AUD_LFO2";
+                var target = Named(c, 2, LfoTargets, "what the LFO moves");
+                if (target == 0)
+                {
+                    VoiceRegs(c with { Args = [c.Args[0]] }, 1, [(reg, 0)]);
+                    break;
+                }
+                var shape = Named(c, 3, LfoShapes, "the LFO's shape");
+                VoiceRegs(c with { Args = [c.Args[0], .. c.Args.Skip(4)] }, 1,
+                    [(reg, shape | target << 8 | 0x10000)], (reg + "_DEPTH", 1), (reg + "_RATE", 1));
+                break;
+            }
+            case "PLAY GATE":
+                Args(c, (BType.Int, "d0"), (BType.Int, "d1"));
+                Emit("        bsr     rt_mgate");
+                break;
+            case "PLAY GLIDE":
+                Args(c, (BType.Int, "d0"), (BType.Int, "d1"));
+                Emit("        bsr     rt_mglide");
+                break;
+            case "PLAY BEND":
+                Args(c, (BType.Int, "d0"), (BType.Float, "fp0"));
+                Emit("        fmul.l  #65536,fp0");
+                Emit("        fmove.l fp0,d1");
+                Emit("        bsr     rt_mbend");
+                break;
+            case "PLAY RING" or "PLAY SYNC":
+                Args(c, (BType.Int, "d0"), (BType.Int, "d1"));
+                Emit($"        moveq   #{(c.Name == "PLAY RING" ? 0 : 8)},d2");
+                Emit("        bsr     rt_mmod");
+                break;
+            case "PLAY ARP":
+            {
+                Min(2);
+                if (c.Args[1] is not StrExpr steps)
+                    throw new BasicError(line, "PLAY ARP needs the steps in quotation marks, like PLAY ARP 1, \"0 4 7\", 50");
+                var values = new List<int>();
+                foreach (var part in steps.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                    values.Add(int.TryParse(part, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var v) && v is >= -48 and <= 48
+                        ? v : throw new BasicError(line, $"PLAY ARP: {part} is not a step (semitones, −48 to 48)"));
+                if (values.Count > 8) throw new BasicError(line, "PLAY ARP takes at most 8 steps");
+                var label = $"nb_arp_{_arpCount++}";
+                _data.AppendLine($"{label}:  dc.b    {string.Join(",", new[] { values.Count }.Concat(values))}");
+                _data.AppendLine("        even");
+                var rate = c.Args.Count > 2 ? c.Args[2] : new NumExpr(line, 50, true);
+                Args(new CallExpr(line, c.Name, [c.Args[0], rate]), (BType.Int, "d0"), (BType.Float, "fp0"));
+                Emit("        fmul.l  #65536,fp0");
+                Emit("        fmove.l fp0,d1");
+                Emit($"        lea     {label},a0");
+                Emit("        bsr     rt_marp");
+                break;
+            }
+            default:
+                Error(line, $"{c.Name} is not in Nova 68 Basic");
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Sets registers of a channel's voice: the arguments from <paramref name="first"/> on (the
+    /// last ones may be left out) as 16.16 fixed point times their scale, and fixed whole values.
+    /// </summary>
+    private void VoiceRegs(CommandStmt c, int first, (string Reg, int Value)[] fixedValues, params (string Reg, double Scale)[] regs)
+    {
+        if (c.Args.Count == 0) throw new BasicError(c.Line, $"{c.Name} needs the channel first");
+        var values = c.Args.Count - first;
+        if (values > regs.Length) Error(c.Line, $"{c.Name} takes at most {regs.Length + first} values");
+        values = Math.Clamp(values, 0, regs.Length);
+        for (var i = 0; i < values; i++)
+        {
+            EvalAs(c.Args[first + i], BType.Float);
+            Emit($"        fmul.d  #{(regs[i].Scale * 65536).ToString(System.Globalization.CultureInfo.InvariantCulture)},fp0");
+            Emit("        fmove.l fp0,-(sp)");
+        }
+        ToInt(c.Args[0]);
+        Emit("        bsr     rt_mvoice");
+        for (var i = values - 1; i >= 0; i--)
+            Emit($"        move.l  (sp)+,{regs[i].Reg}(a1)");
+        foreach (var (reg, value) in fixedValues)
+            Emit($"        move.l  #{value},{reg}(a1)");
+    }
+
     /// <summary>MAP LOAD "file.amosmap": the map editor's JSON file, read now by the compiler.</summary>
     private int Map(CommandStmt c)
     {
@@ -2155,6 +2364,10 @@ public sealed class CodeGen
 
     private void Pictures(StringBuilder sb)
     {
+        // The drums of PLAY WAVE "Drums" for the synth's player (zeros when there are none)
+        sb.AppendLine("        even");
+        sb.AppendLine("nb_drums:");
+        sb.AppendLine("        dc.l    " + (_sounds.Drums is { } drums ? string.Join(",", drums.Select(d => $"nb_sound_{d}")) : "0,0,0,0,0,0"));
         foreach (var s in _sounds.Entries)
         {
             var file = Path.Combine(_dir, $"__nova68_sound_{s.Index}.bin");

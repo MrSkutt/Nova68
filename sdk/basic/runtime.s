@@ -112,6 +112,14 @@ rt_err_bob:     lea     rt_e_bob,a0
         bra     rt_error
 rt_err_getimg:  lea     rt_e_getimg,a0
         bra     rt_error
+rt_err_mchannel: lea    rt_e_mchannel,a0
+        bra     rt_error
+rt_err_mfx:     lea     rt_e_mfx,a0
+        bra     rt_error
+rt_err_mlong:   lea     rt_e_mlong,a0
+        bra     rt_error
+rt_err_mnote:   lea     rt_e_mnote,a0
+        bra     rt_error
 rt_err_groups:  lea     rt_e_groups,a0
         bra     rt_error
 rt_err_channel: lea     rt_e_channel,a0
@@ -1910,6 +1918,10 @@ rt_e_type:      dc.b    "the DATA is text, not a number",0
 rt_e_nobank:    dc.b    "no image has been loaded into that bank with IMAGE LOAD",0
 rt_e_screen:    dc.b    "SCREEN can be 320, 180 or 640, 360 or 1280, 720 (16:9), or 320, 240 or 640, 480 (4:3)",0
 rt_e_layer:     dc.b    "the tile layers are 1 and 2 (choose one with SCREEN SELECT)",0
+rt_e_mchannel:  dc.b    "the music channels are 1 to 8",0
+rt_e_mfx:       dc.b    "effects in braces { } in the notes are not in Nova 68 Basic yet: use the PLAY commands",0
+rt_e_mlong:     dc.b    "the melody is too long (at most 2047 notes)",0
+rt_e_mnote:     dc.b    "a note is written as name, octave and length, like C5:8, R:4 or BD on a drum channel",0
 rt_e_groups:    dc.b    "there are at most 32 sprite groups",0
 rt_e_channel:   dc.b    "the file channels are 1 to 10",0
 rt_e_isopen:    dc.b    "that channel is already open (CLOSE it first)",0

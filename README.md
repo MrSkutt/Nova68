@@ -90,6 +90,7 @@ In Nova 68 Basic, in [examples/basic](examples/basic):
 | [sounds](examples/basic/sounds.bas) | PLAY's sound effects on the keys 1–7, and a drum loop from a WAV file with SAM LOOP |
 | [files](examples/basic/files.bas) | A high score list kept in a file, with OPEN, PRINT #, INPUT #, EOF and ON ERROR |
 | [collide](examples/basic/collide.bas) | Pixel-exact collisions with a rotating rocket, and sprite groups for planets and stars |
+| [synth](examples/basic/synth.bas) | A song on four synth channels with PLAY LOOP: PWM lead, filter bass, arpeggio and drums |
 
 ## Writing your own program
 
@@ -161,7 +162,7 @@ The program's folder is mounted as a drive, so the program can read and write fi
 
 Done: the CPU, the system ROM with program loading and files, graphics (bitmap, tile layers, sprites, line list, blitter), the sound chip with reverb, delay and streaming, the timer, tracker playback, keyboard, mouse and game controller input, the assembler, the editor with its debugger, and Nova 68 Basic.
 
-Still to come in Basic: PLAY's synth commands and TRACK SFX.
+Still to come in Basic: effects in braces in PLAY melodies, and TRACK SFX.
 
 ## Licence
 

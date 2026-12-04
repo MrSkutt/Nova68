@@ -12,7 +12,7 @@ NEXT
 - **In the editor:** File → New Basic Program, or open a `.bas` file. F5 compiles and runs it, and breakpoints and stepping work on the Basic lines.
 - **On the command line:** `dotnet run --project src/Nova68.Host -- prog.bas` compiles and runs, and `nova68-asm prog.bas` only compiles. `nova68-asm -S prog.bas` also writes the assembler that was made, as `prog.bas.s`.
 
-The examples are in [examples/basic](../examples/basic): `tour.bas` goes through the language, `guess.bas` is a guessing game, `stars.bas` animates the text screen to music, `graphics.bas` draws a picture, `sprites.bas` flies a rocket among bouncing stars, in `steer.bas` you steer it yourself, `bounce.bas` bounces balls in 320 × 180 with double buffering, `tiles.bas` flies through a level of tiles with parallax, `level.bas` loads a level from a map file, `bobs.bas` moves bobs over a drawn picture, `sounds.bas` plays the sound effects and a drum loop, `files.bas` keeps a high score list in a file, and `collide.bas` steers among planets with pixel-exact collisions and sprite groups.
+The examples are in [examples/basic](../examples/basic): `tour.bas` goes through the language, `guess.bas` is a guessing game, `stars.bas` animates the text screen to music, `graphics.bas` draws a picture, `sprites.bas` flies a rocket among bouncing stars, in `steer.bas` you steer it yourself, `bounce.bas` bounces balls in 320 × 180 with double buffering, `tiles.bas` flies through a level of tiles with parallax, `level.bas` loads a level from a map file, `bobs.bas` moves bobs over a drawn picture, `sounds.bas` plays the sound effects and a drum loop, `files.bas` keeps a high score list in a file, `collide.bas` steers among planets with pixel-exact collisions and sprite groups, and `synth.bas` plays a song on four synth channels.
 
 ## The language
 
@@ -63,6 +63,43 @@ It follows AMOS Like Basic, so its manual applies; this is a summary.
 | `SAM STOP ["sound.wav"]` | Stops that sound, or all the effects and samples |
 
 The effects and the WAV files are made into samples **when the program is compiled**, so the file name must be in quotation marks. WAV files can be 8 or 16 bits, mono or stereo (made mono), at any rate. Up to eight sounds play at once, on the sound chip's voices 24–31; a ninth takes the voice of the oldest. Songs use the voices from 0, so effects play over the music.
+
+### Music with the synth
+
+Eight channels play melodies written as notes in text, as in AMOS Like Basic. Channel n is the sound chip's voice 15 + n (16–23), beside songs (from voice 0) and sound effects (24–31).
+
+```basic
+PLAY BPM 132
+PLAY WAVE 1, "Square" : PLAY WAVE 4, "Drums"
+PLAY MUSIC 1, "C5:8 E5:8 G5:8 E5:8 F5:8 A5:8 G5:4"
+PLAY LOOP 4, "BD:8 HH SD HH"
+WAIT MUSIC 1
+```
+
+A note is a name (`C D E F G A B`, with `#` or `b`), an octave (4 is the middle, `A4` is 440 Hz) and a length after `:` (1, 2, 4, 8, 16, 32; a dot makes it half as long again). A note without an octave or length keeps the previous one's. `R` is a rest. On a `"Drums"` channel the notes are `BD SD HH OH CY TM`. The notes can be in a variable.
+
+| Command | Does |
+|---|---|
+| `PLAY BPM tempo` | Beats a minute (120 to start with) |
+| `PLAY WAVE ch, "wave"` | `"Square"`, `"Pulse"`, `"Triangle"`, `"Sawtooth"`, `"Sine"`, `"Noise"` or `"Drums"` |
+| `PLAY MUSIC ch, notes$`, `PLAY LOOP ch, notes$` | Plays the notes once, or over and over |
+| `PLAY STOP [ch]`, `WAIT MUSIC [ch]` | Stops a channel or all; waits until it (or all) has finished |
+| `PLAYING(ch)`, `ANYPLAYING()` | 1 while it (or any) plays |
+| `PLAY VOLUME ch, 0–1` | The channel's volume |
+| `PLAY ADSR ch, attack, decay, sustain, release` | The envelope: ms, ms, percent, ms |
+| `PLAY GATE ch, percent` | How much of each note's length it is held (90) |
+| `PLAY PULSE ch, width [, depth, rate]` | The pulse width in percent, and how it swings |
+| `PLAY FILTER ch, "LOW" / "HIGH" / "BAND" / "OFF", Hz, resonance` | The filter |
+| `PLAY FILTERENV ch, depth [, attack, decay]` | The filter opens by depth Hz on each note |
+| `PLAY VIBRATO ch, cents, Hz` | The pitch wobbles |
+| `PLAY GLIDE ch, ms`, `PLAY BEND ch, semitones` | Glides from note to note; moves the pitch |
+| `PLAY ARP ch, "0 4 7", steps a second` | Plays each note as a chord, step by step (`""` turns it off) |
+| `PLAY RING ch, source`, `PLAY SYNC ch, source` | Ring modulation and sync from another channel (0 off) |
+| `PLAY OSC2 ch, "wave", semitones, cents, mix` | A second oscillator (`"OFF"` turns it off) |
+| `PLAY LFO ch, 1 or 2, "target", "shape", depth, rate` | An LFO on `PITCH`, `VOLUME`, `CUTOFF`, `RESONANCE`, `PULSE`, `OSC2`, `OSC2MIX` or `PAN`; shapes `SINE`, `TRIANGLE`, `SQUARE`, `SAWUP`, `SAWDOWN`, `RANDOM` |
+| `PLAY ECHO ch, mix [, ms, feedback]`, `PLAY PAN ch, −100–100` | Echo and stereo |
+
+The words in quotation marks are checked when the program is compiled. Effects in braces inside the notes (`{VIBRATO 30}`) are not in Nova 68 Basic yet: use the commands between melodies instead.
 
 ### Files
 
@@ -253,4 +290,4 @@ PRINT N%
 
 ## Not yet
 
-Sprite effects (`SPRITE EFFECT`), the synth commands of `PLAY` (`PLAY WAVE`, `PLAY ADSR` …) and `TRACK SFX`.
+Sprite effects (`SPRITE EFFECT`), effects in braces in `PLAY` melodies, and `TRACK SFX`.

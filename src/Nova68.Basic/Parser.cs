@@ -15,6 +15,12 @@ public sealed class Parser
     private readonly BasicProgram _program = new();
     private int _p;
 
+    private static readonly HashSet<string> SynthCommands =
+    [
+        "BPM", "WAVE", "VOLUME", "MUSIC", "LOOP", "STOP", "ADSR", "GATE", "PULSE", "FILTER", "FILTERENV",
+        "VIBRATO", "GLIDE", "BEND", "ARP", "RING", "SYNC", "OSC2", "LFO", "ECHO", "PAN",
+    ];
+
     private static readonly HashSet<string> Keywords =
     [
         "PRINT", "IF", "THEN", "ELSE", "ELSEIF", "ENDIF", "END", "FOR", "TO", "STEP", "NEXT", "WHILE", "WEND", "REPEAT",
@@ -402,7 +408,12 @@ public sealed class Parser
                 break;
             case "WAIT":
                 _p++;
-                list.Add(Accept("VBL") ? new CommandStmt(line, "WAIT VBL", []) : new CommandStmt(line, "WAIT", [Expression()]));
+                if (Cur.Kind == Tok.Ident && Cur.Text == "MUSIC")
+                {
+                    _p++;
+                    list.Add(new CommandStmt(line, "WAIT MUSIC", AtEnd || At("ELSE") ? [] : [Expression()]));
+                }
+                else list.Add(Accept("VBL") ? new CommandStmt(line, "WAIT VBL", []) : new CommandStmt(line, "WAIT", [Expression()]));
                 break;
             case "PLOT" or "LINE" or "BOX" or "BAR" or "CIRCLE" or "CIRCLEF" or "ELLIPSE" or "FILL" or "TEXT":
                 _p++;
@@ -485,11 +496,16 @@ public sealed class Parser
             {
                 _p++;
                 var sub = Cur.Kind == Tok.Ident ? Next().Text : "";
-                if (!SoundSet.Effects.Contains(sub))
+                if (SoundSet.Effects.Contains(sub))
+                {
+                    list.Add(new CommandStmt(line, "PLAY", [new StrExpr(line, sub)]));
+                    break;
+                }
+                if (!SynthCommands.Contains(sub))
                     throw new BasicError(line, sub == ""
-                        ? "Expected a sound effect: PLAY " + string.Join(", ", SoundSet.Effects)
-                        : $"PLAY {sub} is not in Nova 68 Basic yet; the effects are {string.Join(", ", SoundSet.Effects)}");
-                list.Add(new CommandStmt(line, "PLAY", [new StrExpr(line, sub)]));
+                        ? "Expected a sound effect (PLAY LASER …) or a synth command (PLAY MUSIC …)"
+                        : $"PLAY {sub} is not in Nova 68 Basic");
+                list.Add(new CommandStmt(line, "PLAY " + sub, AtEnd || At("ELSE") ? [] : Arguments(null)));
                 break;
             }
             case "SAM":

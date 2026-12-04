@@ -38,6 +38,48 @@ public sealed class SoundSet
         return _entries.Count - 1;
     }
 
+    /// <summary>The drums of PLAY WAVE "Drums", in the order the runtime knows them.</summary>
+    public static readonly string[] DrumNames = ["BD", "SD", "HH", "OH", "CY", "TM"];
+
+    /// <summary>The sound numbers of the drums, once they are added.</summary>
+    public int[]? Drums { get; private set; }
+
+    public void AddDrums()
+    {
+        if (Drums is not null) return;
+        Drums = DrumNames.Select(name =>
+        {
+            var samples = name switch
+            {
+                "BD" => Drum(0.25, (p, ph, r) => (Math.Sin(2 * Math.PI * ph) + r * 0.1) * (1 - p) * 0.9, p => 180 - 160 * p),
+                "SD" => Drum(0.15, (p, ph, r) => (Math.Sin(2 * Math.PI * ph) * 0.4 + r * 0.6) * Math.Exp(-p * 8) * 0.8, _ => 180),
+                "HH" => Drum(0.05, (p, _, r) => r * Math.Exp(-p * 20) * 0.6, _ => 0),
+                "OH" => Drum(0.15, (p, _, r) => r * Math.Exp(-p * 6) * 0.6, _ => 0),
+                "CY" => Drum(0.4, (p, _, r) => r * Math.Exp(-p * 4) * 0.5, _ => 0),
+                _ => Drum(0.2, (p, ph, r) => (Math.Sin(2 * Math.PI * ph) + r * 0.15) * Math.Exp(-p * 6) * 0.8, p => 120 - 80 * p),
+            };
+            _entries.Add(new Entry("drum:" + name, samples, EffectRate, _entries.Count));
+            return _entries.Count - 1;
+        }).ToArray();
+    }
+
+    // ChiptuneSynth's drums: shape(fraction of the sound, phase, noise) at the pitch freq(fraction)
+    private static short[] Drum(double seconds, Func<double, double, double, double> shape, Func<double, double> freq)
+    {
+        var rnd = new Random(1);
+        var n = (int)(EffectRate * seconds);
+        var buf = new short[n];
+        double phase = 0;
+        for (var i = 0; i < n; i++)
+        {
+            var p = (double)i / n;
+            buf[i] = (short)Math.Clamp(Math.Round(shape(p, phase, rnd.NextDouble() * 2 - 1) * 32767), -32768, 32767);
+            phase += freq(p) / EffectRate;
+            if (phase >= 1) phase -= 1;
+        }
+        return buf;
+    }
+
     /// <summary>A WAV file (PCM, 8 or 16 bits, mono or stereo), made mono.</summary>
     public int AddWav(string path, int line)
     {

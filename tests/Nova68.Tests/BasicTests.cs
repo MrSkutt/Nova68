@@ -777,6 +777,52 @@ public class BasicTests
     }
 
     [Fact]
+    public void Play_music_on_the_synth()
+    {
+        var (m, dir) = Start($"""
+            PLAY BPM 120
+            PLAY WAVE 1, "Square" : PLAY VOLUME 1, 0.5 : PLAY ADSR 1, 1, 2, 80, 4
+            PLAY OSC2 1, "Sawtooth", -12, 10, 40
+            PLAY LFO 1, 2, "CUTOFF", "TRIANGLE", 18, 2
+            PLAY FILTER 1, "LOW", 1500, 40
+            PLAY MUSIC 1, "C5:4 E G:8 R:8 A4:2."
+            PLAY WAVE 2, "Drums" : PLAY LOOP 2, "BD:4 SD"
+            PLAY ARP 3, "0 4 7", 60 : PLAY MUSIC 3, "C4:1"
+            LOKE {Mailbox}, PLAYING(1) * 10 + ANYPLAYING()
+            WAIT MUSIC 1
+            LOKE {Mailbox + 4}, PLAYING(1) * 10 + PLAYING(2)
+            PLAY STOP
+            LOKE {Mailbox + 8}, ANYPLAYING() + 5
+            DO : WAIT VBL : LOOP
+            """);
+        using var _ = m;
+        uint Reg(int voice, uint reg) => m.Audio.Read((uint)voice * Audio.VoiceStride + reg, 4);
+        var pitches = new List<uint>();
+        var arp = new HashSet<uint>();
+        var drumLength = 0u;
+        for (var i = 0; i < 260; i++)
+        {
+            m.RunFrame();
+            var p = Reg(16, Audio.VPitch) >> 16;
+            if (p != 0 && (pitches.Count == 0 || pitches[^1] != p)) pitches.Add(p);
+            if (i < 60) arp.Add(Reg(18, Audio.VPitch) >> 16);
+            if (i == 10) drumLength = Reg(17, Audio.VSampleLength);
+        }
+        Directory.Delete(dir, true);
+        // C5 E5 G5 (rest) A4, after the voice's pitch at reset (60)
+        Assert.Equal(new uint[] { 72, 76, 79, 69 }, pitches.SkipWhile(p => p == 60).ToArray());
+        Assert.Equal(new uint[] { 60, 64, 67 }, arp.Order().ToArray());        // C4 as a chord
+        Assert.Equal(5512u, drumLength);                                       // BD: 0.25 s at 22050 Hz
+        Assert.Equal(50u << 16, Reg(16, Audio.VVolume));
+        Assert.Equal(80u << 16, Reg(16, Audio.VSustain));
+        Assert.Equal(3u, Reg(16, Audio.VOsc2));                                // sawtooth + 1
+        Assert.Equal(unchecked((uint)(-1190 << 16)), Reg(16, Audio.VOsc2Pitch)); // −12 semitones + 10 cents
+        Assert.Equal(1u, Reg(16, Audio.VFilter));
+        Assert.Equal((uint)(1 | 3 << 8 | 0x10000), Reg(16, Audio.VLfo2));
+        Assert.Equal(new uint[] { 11, 1, 5 }, Enumerable.Range(0, 3).Select(i => m.Bus.Read32(Mailbox + (uint)i * 4)).ToArray());
+    }
+
+    [Fact]
     public void Mod_with_decimals()
     {
         var (m, dir) = Start($"""
