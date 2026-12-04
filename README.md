@@ -181,7 +181,7 @@ The program's folder is mounted as a drive, so the program can read and write fi
 
 Done: the CPU, the system ROM with program loading and files, graphics (bitmap, tile layers, sprites, line list, blitter), the sound chip with reverb, delay and streaming, the timer, tracker playback, keyboard, mouse and game controller input, the assembler, the editor with its debugger, and Nova 68 Basic.
 
-Still to come in Basic: effects in braces in PLAY melodies, and TRACK SFX.
+Still to come in Basic: TRACK SFX.
 
 ## Licence
 

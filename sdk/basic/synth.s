@@ -31,13 +31,28 @@ RT_M_ARPRATE    equ     56              ; L  steps a frame 16.16
 RT_M_ARPACC     equ     60              ; L
 RT_M_ARPI       equ     64              ; W  the step now
 RT_M_SOUNDED    equ     66              ; W  a note has been played (for glides)
-RT_M_SIZE       equ     68
+RT_M_VTGT       equ     68              ; L  FADE: the volume it goes to (16.16)
+RT_M_VSTEP      equ     72              ; L  per frame, 0 = none
+RT_M_CTGT       equ     76              ; L  SWEEP: the cut-off it goes to
+RT_M_CSTEP      equ     80              ; L
+RT_M_SIZE       equ     84
 
 ; Events: [kind.b][—.b][value.w][length in ticks.l]
 EV_NOTE         equ     0
 EV_REST         equ     1
 EV_DRUM         equ     2
 EV_END          equ     3
+EV_REG          equ     4               ; an effect from { }: [4][op][register.w][value.l], no time
+
+; The ops of EV_REG
+OP_VOICE        equ     0               ; the voice's register = value
+OP_LONG         equ     1               ; the channel's field = value
+OP_TARGET       equ     2               ; FADE / SWEEP: where to (register AUD_VOLUME or AUD_CUTOFF)
+OP_RAMP         equ     3               ; ... and over value ms
+OP_ARPSTEP      equ     4               ; arpeggio step (register = which) = value
+OP_ARPN         equ     5               ; arpeggio steps = value
+OP_WAVE         equ     6               ; the wave, −1 drums
+OP_MOD          equ     7               ; ring (register 0) or sync (8) from channel value
 
 ; D0 = a channel 1–8 → A1 = its voice's registers, A2 = its state, D0 = 0–7
 rt_mch: subq.l  #1,d0
@@ -131,7 +146,10 @@ rt_mparse:
         cmp.b   #' ',d0
         bls.s   .space
         cmp.b   #'{',d0
-        beq     rt_err_mfx
+        bne.s   .nofx
+        bsr     rt_meffects
+        bra.s   .token
+.nofx:
         cmp.l   a1,a0
         bhs     rt_err_mlong
         bsr     .upper
@@ -409,6 +427,400 @@ rt_mmod:
         move.l  (sp)+,d3
         rts
 
+; ── Effects in the notes: {VIBRATO 20, 6; WAVE PULSE} ──────────────
+; A4 is at "{", A0 the next event, A1 the last place for one, A2 the end of the text.
+; Each effect becomes events that take no time. D5 / D6 are kept (the octave and length).
+
+rt_meffects:
+        addq.l  #1,a4
+.next:  bsr     rt_mskip
+        cmp.l   a2,a4
+        bhs     rt_err_mfx
+        cmp.b   #';',(a4)
+        bne.s   .close
+        addq.l  #1,a4
+        bra.s   .next
+.close: cmp.b   #'}',(a4)
+        bne.s   .name
+        addq.l  #1,a4
+        rts
+.name:  bsr     rt_mword
+        beq     rt_err_mfx
+        lea     rt_fxnames,a5
+        bsr     rt_mlookup
+        tst.l   d0
+        bmi     rt_err_mfx
+        lea     rt_fxjump,a5
+        move.l  (a5,d1.l*4),a5
+        jsr     (a5)
+        bra.s   .next
+
+; Skips spaces and commas
+rt_mskip:
+        cmp.l   a2,a4
+        bhs.s   .done
+        cmp.b   #' ',(a4)
+        bls.s   .skip
+        cmp.b   #',',(a4)
+        bne.s   .done
+.skip:  addq.l  #1,a4
+        bra.s   rt_mskip
+.done:  rts
+
+; A word at A4 into rt_mwordbuf, in upper case. D0 = its length (Z if none)
+rt_mword:
+        bsr.s   rt_mskip
+        move.l  a6,-(sp)                ; (a procedure's frame; A5 may hold a table)
+        lea     rt_mwordbuf,a6
+        moveq   #0,d0
+.ch:    cmp.l   a2,a4
+        bhs.s   .end
+        move.b  (a4),d1
+        cmp.b   #'a',d1
+        blo.s   .up
+        cmp.b   #'z',d1
+        bhi.s   .end
+        sub.b   #32,d1
+.up:    cmp.b   #'0',d1
+        blo.s   .end
+        cmp.b   #'9',d1
+        bls.s   .take
+        cmp.b   #'A',d1
+        blo.s   .end
+        cmp.b   #'Z',d1
+        bhi.s   .end
+.take:  addq.l  #1,a4
+        cmp.w   #15,d0
+        bhs.s   .ch                     ; longer words: the rest is left out
+        move.b  d1,(a6)+
+        addq.w  #1,d0
+        bra.s   .ch
+.end:   clr.b   (a6)
+        move.l  (sp)+,a6
+        tst.w   d0
+        rts
+
+; rt_mwordbuf in the table at A5 ([name, 0, value.b] …, 0) → D1 = the value, D0 = 0; −1 if missing
+rt_mlookup:
+        move.l  a6,-(sp)                ; (a procedure's frame)
+.entry: tst.b   (a5)
+        beq.s   .none
+        lea     rt_mwordbuf,a6
+.cmp:   move.b  (a5)+,d0
+        cmp.b   (a6)+,d0
+        bne.s   .skip
+        tst.b   d0
+        bne.s   .cmp
+        move.b  (a5),d1                 ; found
+        ext.w   d1
+        ext.l   d1
+        moveq   #0,d0
+        move.l  (sp)+,a6
+        rts
+.skip:  tst.b   d0                      ; to the end of this name, past its value
+        beq.s   .val
+.rest:  tst.b   (a5)+
+        bne.s   .rest
+.val:   addq.l  #1,a5
+        bra.s   .entry
+.none:  moveq   #-1,d0
+        move.l  (sp)+,a6
+        rts
+
+; A word that must be in the table at A5 → D1
+rt_mwordarg:
+        bsr     rt_mword
+        beq     rt_err_mfx
+        bsr.s   rt_mlookup
+        tst.l   d0
+        bmi     rt_err_mfx
+        rts
+
+; A number at A4 (−12, 0.3, 2000) → D1 in 16.16; N set if there is none
+rt_mnum:
+        bsr     rt_mskip
+        cmp.l   a2,a4
+        bhs.s   .none
+        moveq   #0,d4                   ; negative?
+        cmp.b   #'-',(a4)
+        bne.s   .int
+        moveq   #1,d4
+        addq.l  #1,a4
+.int:   moveq   #0,d1
+        moveq   #0,d3                   ; digits read
+.id:    cmp.l   a2,a4
+        bhs.s   .frac
+        moveq   #0,d0
+        move.b  (a4),d0
+        sub.b   #'0',d0
+        cmp.b   #9,d0
+        bhi.s   .frac
+        mulu.l  #10,d1
+        add.l   d0,d1
+        addq.l  #1,a4
+        addq.l  #1,d3
+        bra.s   .id
+.frac:  swap    d1
+        clr.w   d1                      ; the whole part, 16.16
+        cmp.l   a2,a4
+        bhs.s   .sign
+        cmp.b   #'.',(a4)
+        bne.s   .sign
+        addq.l  #1,a4
+        move.l  #65536,d2               ; the weight of the next digit, × 10
+.fd:    cmp.l   a2,a4
+        bhs.s   .sign
+        moveq   #0,d0
+        move.b  (a4),d0
+        sub.b   #'0',d0
+        cmp.b   #9,d0
+        bhi.s   .sign
+        divu.l  #10,d2
+        mulu.l  d2,d0
+        add.l   d0,d1
+        addq.l  #1,a4
+        addq.l  #1,d3
+        bra.s   .fd
+.sign:  tst.l   d3
+        beq.s   .none
+        tst.l   d4
+        beq.s   .pos
+        neg.l   d1
+.pos:   moveq   #0,d0                   ; N clear
+        rts
+.none:  moveq   #-1,d0
+        rts
+
+; An event: D0 = the op, D2 = the register or field, D1 = the value
+rt_memit:
+        cmp.l   a1,a0
+        bhs     rt_err_mlong
+        move.b  #EV_REG,(a0)
+        move.b  d0,1(a0)
+        move.w  d2,2(a0)
+        move.l  d1,4(a0)
+        addq.l  #8,a0
+        rts
+
+; Numbers into the voice's registers in the table at A5 (dc.w …, −1): the first is
+; needed, the rest may be left out
+rt_mregs:
+        bsr     rt_mnum
+        bmi     rt_err_mfx
+rt_mregs_more:                          ; (with the first number in D1)
+        move.w  (a5)+,d2
+        ext.l   d2
+        moveq   #OP_VOICE,d0
+        bsr.s   rt_memit
+        tst.w   (a5)
+        bmi.s   .done
+        bsr     rt_mnum
+        bpl.s   rt_mregs_more
+.done:  rts
+
+; A whole number for a field of the channel: D2 = the field
+rt_mfield:
+        bsr     rt_mnum
+        bmi     rt_err_mfx
+        swap    d1
+        ext.l   d1
+        moveq   #OP_LONG,d0
+        bra.s   rt_memit
+
+; The effects
+rt_fx_wave:
+        lea     rt_mwaves,a5
+        bsr     rt_mwordarg
+        moveq   #OP_WAVE,d0
+        moveq   #0,d2
+        bra     rt_memit
+rt_fx_volume:
+        bsr     rt_mnum
+        bmi     rt_err_mfx
+        muls.l  #100,d1
+        move.w  #AUD_VOLUME,d2
+        moveq   #OP_VOICE,d0
+        bra     rt_memit
+rt_fx_fade:
+        bsr     rt_mnum
+        bmi     rt_err_mfx
+        muls.l  #100,d1
+        move.w  #AUD_VOLUME,d2
+        bra.s   rt_fx_ramp
+rt_fx_sweep:
+        bsr     rt_mnum
+        bmi     rt_err_mfx
+        move.w  #AUD_CUTOFF,d2
+rt_fx_ramp:
+        ext.l   d2
+        moveq   #OP_TARGET,d0
+        bsr     rt_memit
+        bsr     rt_mnum
+        bmi     rt_err_mfx
+        swap    d1
+        ext.l   d1                      ; whole ms
+        moveq   #OP_RAMP,d0
+        bra     rt_memit
+rt_fx_adsr:
+        lea     rt_mr_adsr,a5
+        bra     rt_mregs
+rt_fx_gate:
+        move.w  #RT_M_GATE,d2
+        bra     rt_mfield
+rt_fx_glide:
+        move.w  #RT_M_GLIDE,d2
+        bra     rt_mfield
+rt_fx_pulse:
+        lea     rt_mr_pulse,a5
+        bra     rt_mregs
+rt_fx_filter:
+        lea     rt_mfilters,a5
+        bsr     rt_mwordarg
+        move.w  #AUD_FILTER,d2
+        ext.l   d2
+        moveq   #OP_VOICE,d0
+        bsr     rt_memit
+        bsr     rt_mnum                 ; the frequency and resonance may follow
+        bmi.s   .done
+        lea     rt_mr_cutres,a5
+        bra     rt_mregs_more
+.done:  rts
+rt_fx_cut:
+        lea     rt_mr_cut,a5
+        bra     rt_mregs
+rt_fx_res:
+        lea     rt_mr_res,a5
+        bra     rt_mregs
+rt_fx_filterenv:
+        lea     rt_mr_fenv,a5
+        bra     rt_mregs
+rt_fx_vibrato:
+        lea     rt_mr_vib,a5
+        bra     rt_mregs
+rt_fx_echo:
+        lea     rt_mr_echo,a5
+        bra     rt_mregs
+rt_fx_pan:
+        lea     rt_mr_pan,a5
+        bra     rt_mregs
+rt_fx_bend:
+        bsr     rt_mnum
+        bmi     rt_err_mfx
+        move.w  #RT_M_BEND,d2
+        ext.l   d2
+        moveq   #OP_LONG,d0
+        bra     rt_memit
+rt_fx_arprate:
+        bsr     rt_mnum
+        bmi     rt_err_mfx
+        divu.l  #60,d1                  ; steps a frame
+        move.w  #RT_M_ARPRATE,d2
+        ext.l   d2
+        moveq   #OP_LONG,d0
+        bra     rt_memit
+rt_fx_arp:                              ; the steps; none turns it off
+        moveq   #0,d2
+.step:  bsr     rt_mnum
+        bmi.s   .count
+        cmp.w   #8,d2
+        bhs.s   .step                   ; more than 8: left out
+        swap    d1                      ; whole semitones
+        moveq   #OP_ARPSTEP,d0
+        move.l  d2,-(sp)
+        bsr     rt_memit
+        move.l  (sp)+,d2
+        addq.w  #1,d2
+        bra.s   .step
+.count: move.l  d2,d1
+        moveq   #OP_ARPN,d0
+        bra     rt_memit
+rt_fx_ring:
+        moveq   #0,d2
+        bra.s   rt_fx_mod
+rt_fx_sync:
+        moveq   #8,d2
+rt_fx_mod:
+        move.l  d2,-(sp)
+        bsr     rt_mnum
+        bmi     rt_err_mfx
+        swap    d1
+        ext.l   d1
+        move.l  (sp)+,d2
+        moveq   #OP_MOD,d0
+        bra     rt_memit
+rt_fx_osc2:
+        bsr     rt_mword
+        beq     rt_err_mfx
+        lea     rt_mwaves,a5
+        bsr     rt_mlookup
+        tst.l   d0
+        bmi     rt_err_mfx
+        addq.l  #1,d1                   ; the wave + 1; OFF (−2 in the table) gives off
+        bpl.s   .on
+        moveq   #0,d1
+.on:    move.w  #AUD_OSC2,d2
+        ext.l   d2
+        moveq   #OP_VOICE,d0
+        bsr     rt_memit
+        tst.l   d1
+        beq.s   .done
+        ; semitones · 100 + cents
+        bsr     rt_mnum
+        bmi.s   .done
+        muls.l  #100,d1
+        move.l  d1,-(sp)
+        bsr     rt_mnum
+        bpl.s   .cents
+        moveq   #0,d1
+.cents: add.l   (sp)+,d1
+        move.w  #AUD_OSC2_PITCH,d2
+        ext.l   d2
+        moveq   #OP_VOICE,d0
+        bsr     rt_memit
+        bsr     rt_mnum                 ; the mix
+        bmi.s   .done
+        move.w  #AUD_OSC2_MIX,d2
+        ext.l   d2
+        moveq   #OP_VOICE,d0
+        bra     rt_memit
+.done:  rts
+rt_fx_lfo:
+        bsr     rt_mnum                 ; 1 or 2
+        bmi     rt_err_mfx
+        swap    d1
+        move.l  #AUD_LFO1,d2
+        cmp.w   #2,d1
+        bne.s   .one
+        move.l  #AUD_LFO2,d2
+.one:   move.l  d2,-(sp)
+        lea     rt_mtargets,a5
+        bsr     rt_mwordarg
+        move.l  (sp),d2
+        tst.l   d1
+        bne.s   .on
+        moveq   #OP_VOICE,d0            ; OFF
+        bsr     rt_memit
+        addq.l  #4,sp
+        rts
+.on:    lsl.l   #8,d1
+        move.l  d1,-(sp)
+        lea     rt_mshapes,a5
+        bsr     rt_mwordarg
+        or.l    (sp)+,d1
+        or.l    #LFO_RETRIGGER,d1
+        move.l  (sp),d2
+        moveq   #OP_VOICE,d0
+        bsr     rt_memit
+        move.l  (sp)+,d2                ; depth, rate and delay follow the register
+        lea     rt_mr_lfo1,a5
+        cmp.l   #AUD_LFO1,d2
+        beq.s   .regs
+        lea     rt_mr_lfo2,a5
+.regs:  bsr     rt_mnum
+        bmi.s   .done
+        bra     rt_mregs_more
+.done:  rts
+
 ; ── The player, on the vertical blank ─────────────────────────────
 
 rt_mtick:
@@ -444,7 +856,13 @@ rt_mtick:
         bne.s   .events
 .over:  clr.w   RT_M_PLAY(a3)           ; an empty loop would never end
         bra     .glide
-.event: move.l  4(a4),d1                ; the length
+.event: cmp.b   #EV_REG,d0
+        bne.s   .timed
+        bsr     .effect                 ; takes no time
+        addq.l  #8,a4
+        move.l  a4,RT_M_PTR(a3)
+        bra     .events
+.timed: move.l  4(a4),d1                ; the length
         move.l  RT_M_NEXT(a3),d2        ; when it starts
         add.l   d1,RT_M_NEXT(a3)
         addq.l  #8,a4
@@ -503,8 +921,23 @@ rt_mtick:
         move.l  #CMD_KEYON,AUD_CMD(a5)
         bra     .events
 
+        ; FADE and SWEEP move the volume and the cut-off every frame
+.glide: move.l  RT_M_VSTEP(a3),d0
+        beq.s   .nofade
+        lea     RT_M_VTGT(a3),a0
+        lea     AUD_VOLUME(a5),a1
+        bsr     .ramp
+        move.l  d0,RT_M_VSTEP(a3)
+.nofade:
+        move.l  RT_M_CSTEP(a3),d0
+        beq.s   .nosweep
+        lea     RT_M_CTGT(a3),a0
+        lea     AUD_CUTOFF(a5),a1
+        bsr     .ramp
+        move.l  d0,RT_M_CSTEP(a3)
+.nosweep:
         ; Glide and arpeggio move the pitch every frame
-.glide: tst.w   RT_M_DRUMS(a3)
+        tst.w   RT_M_DRUMS(a3)
         bne.s   .next
         tst.w   RT_M_SOUNDED(a3)
         beq.s   .next
@@ -536,11 +969,112 @@ rt_mtick:
         divu.w  RT_M_ARPN(a3),d1
         swap    d1                      ; mod the count
         move.w  d1,RT_M_ARPI(a3)
-.set:   bsr.s   .pitch
+.set:   bsr     .pitch
 .next:  lea     RT_M_SIZE(a3),a3
         lea     AUD_VOICE(a5),a5
         dbf     d6,.chan
         movem.l (sp)+,d0-d7/a0-a6
+        rts
+
+; One frame of a ramp: D0 = the step, (A0) = the target, (A1) = the register.
+; Out: D0 = the step, 0 when it has got there.
+.ramp:  move.l  (a1),d1
+        add.l   d0,d1
+        tst.l   d0
+        bmi.s   .rdown
+        cmp.l   (a0),d1
+        blt.s   .rset
+        bra.s   .rend
+.rdown: cmp.l   (a0),d1
+        bgt.s   .rset
+.rend:  move.l  (a0),d1
+        moveq   #0,d0
+.rset:  move.l  d1,(a1)
+        rts
+
+; An effect event at A4, for channel A3 and voice A5
+.effect:
+        moveq   #0,d0
+        move.b  1(a4),d0                ; the op
+        move.w  2(a4),d2                ; the register or field
+        ext.l   d2
+        move.l  4(a4),d1                ; the value
+        cmp.b   #OP_VOICE,d0
+        bne.s   .e1
+        move.l  d1,(a5,d2.l)
+        rts
+.e1:    cmp.b   #OP_LONG,d0
+        bne.s   .e2
+        move.l  d1,(a3,d2.l)
+        rts
+.e2:    cmp.b   #OP_TARGET,d0
+        bne.s   .e3
+        cmp.w   #AUD_VOLUME,d2
+        bne.s   .ec
+        move.l  d1,RT_M_VTGT(a3)
+        rts
+.ec:    move.l  d1,RT_M_CTGT(a3)
+        rts
+.e3:    cmp.b   #OP_RAMP,d0
+        bne.s   .e4
+        mulu.l  #60,d1                  ; ms → frames, at least one
+        divu.l  #1000,d1
+        tst.l   d1
+        bne.s   .fr
+        moveq   #1,d1
+.fr:    lea     RT_M_VTGT(a3),a0
+        lea     RT_M_VSTEP(a3),a1
+        cmp.w   #AUD_VOLUME,d2
+        beq.s   .rv
+        lea     RT_M_CTGT(a3),a0
+        lea     RT_M_CSTEP(a3),a1
+.rv:    move.l  (a0),d0
+        sub.l   (a5,d2.l),d0            ; how far, from where the register is
+        divs.l  d1,d0
+        bne.s   .rs
+        move.l  (a0),(a5,d2.l)          ; too close to move: there at once
+.rs:    move.l  d0,(a1)
+        rts
+.e4:    cmp.b   #OP_ARPSTEP,d0
+        bne.s   .e5
+        and.w   #7,d2
+        move.b  d1,RT_M_ARP(a3,d2.w)
+        rts
+.e5:    cmp.b   #OP_ARPN,d0
+        bne.s   .e6
+        clr.w   RT_M_ARPI(a3)
+        clr.l   RT_M_ARPACC(a3)
+        move.w  d1,RT_M_ARPN(a3)
+        tst.l   RT_M_ARPRATE(a3)
+        bne.s   .arpok
+        move.l  #(50<<16)/60,RT_M_ARPRATE(a3)   ; 50 steps a second if no rate was given
+.arpok: rts
+.e6:    cmp.b   #OP_WAVE,d0
+        bne.s   .e7
+        tst.l   d1
+        bmi.s   .edrum
+        clr.w   RT_M_DRUMS(a3)
+        clr.l   AUD_SMP_FORMAT(a5)
+        move.l  d1,AUD_WAVE(a5)
+        rts
+.edrum: move.w  #1,RT_M_DRUMS(a3)
+        clr.l   AUD_ATTACK(a5)
+        clr.l   AUD_DECAY(a5)
+        move.l  #100<<16,AUD_SUSTAIN(a5)
+        move.l  #60<<16,AUD_RELEASE(a5)
+        rts
+.e7:    move.l  AUD_MOD_SOURCE(a5),d0   ; OP_MOD
+        move.l  #$FF,d3
+        lsl.l   d2,d3
+        not.l   d3
+        and.l   d3,d0
+        subq.l  #1,d1
+        cmp.l   #RT_MCH,d1
+        bhs.s   .moff                   ; 0 (or out of range): off
+        add.l   #RT_MVOICE+1,d1
+        lsl.l   d2,d1
+        or.l    d1,d0
+.moff:  move.l  d0,AUD_MOD_SOURCE(a5)
         rts
 
 ; The voice's pitch: the note now + the bend + the arpeggio's step
@@ -561,6 +1095,42 @@ rt_mtick:
 
 rt_mnames:      dc.b    9,11,0,2,4,5,7          ; A B C D E F G
 rt_drumnames:   dc.b    "BDSDHHOHCYTM",0
+
+; The effects' names, numbered for rt_fxjump
+rt_fxnames:
+        dc.b    "WAVE",0,0,"VOLUME",0,1,"FADE",0,2,"ADSR",0,3,"GATE",0,4,"PULSE",0,5
+        dc.b    "FILTER",0,6,"CUT",0,7,"RES",0,8,"SWEEP",0,9,"FILTERENV",0,10,"VIBRATO",0,11
+        dc.b    "ARP",0,12,"ARPRATE",0,13,"GLIDE",0,14,"BEND",0,15,"RING",0,16,"SYNC",0,17
+        dc.b    "OSC2",0,18,"LFO",0,19,"ECHO",0,20,"PAN",0,21,0
+rt_mwaves:
+        dc.b    "SQUARE",0,0,"TRIANGLE",0,1,"SAWTOOTH",0,2,"SAW",0,2,"NOISE",0,3,"PULSE",0,4
+        dc.b    "SINE",0,6,"DRUMS",0,-1,"OFF",0,-2,0
+rt_mfilters:
+        dc.b    "OFF",0,0,"LOW",0,1,"HIGH",0,2,"BAND",0,3,0
+rt_mtargets:
+        dc.b    "OFF",0,0,"PITCH",0,1,"VOLUME",0,2,"CUTOFF",0,3,"RESONANCE",0,4,"PULSE",0,5
+        dc.b    "PULSEWIDTH",0,5,"OSC2",0,6,"OSC2PITCH",0,6,"OSC2MIX",0,7,"PAN",0,8,0
+rt_mshapes:
+        dc.b    "SINE",0,0,"TRIANGLE",0,1,"SQUARE",0,2,"SAWUP",0,3,"SAW",0,3,"SAWDOWN",0,4
+        dc.b    "RANDOM",0,5,0
+        even
+rt_fxjump:
+        dc.l    rt_fx_wave,rt_fx_volume,rt_fx_fade,rt_fx_adsr,rt_fx_gate,rt_fx_pulse
+        dc.l    rt_fx_filter,rt_fx_cut,rt_fx_res,rt_fx_sweep,rt_fx_filterenv,rt_fx_vibrato
+        dc.l    rt_fx_arp,rt_fx_arprate,rt_fx_glide,rt_fx_bend,rt_fx_ring,rt_fx_sync
+        dc.l    rt_fx_osc2,rt_fx_lfo,rt_fx_echo,rt_fx_pan
+; The registers the numbers of an effect go to
+rt_mr_adsr:     dc.w    AUD_ATTACK,AUD_DECAY,AUD_SUSTAIN,AUD_RELEASE,-1
+rt_mr_pulse:    dc.w    AUD_PULSEWIDTH,AUD_PWM_DEPTH,AUD_PWM_RATE,-1
+rt_mr_cutres:   dc.w    AUD_CUTOFF,AUD_RESONANCE,-1
+rt_mr_cut:      dc.w    AUD_CUTOFF,-1
+rt_mr_res:      dc.w    AUD_RESONANCE,-1
+rt_mr_fenv:     dc.w    AUD_FENV_DEPTH,AUD_FENV_ATTACK,AUD_FENV_DECAY,-1
+rt_mr_vib:      dc.w    AUD_VIB_DEPTH,AUD_VIB_RATE,-1
+rt_mr_echo:     dc.w    AUD_ECHO_MIX,AUD_ECHO_TIME,AUD_ECHO_FB,-1
+rt_mr_pan:      dc.w    AUD_PAN,-1
+rt_mr_lfo1:     dc.w    AUD_LFO1_DEPTH,AUD_LFO1_RATE,AUD_LFO1_DELAY,-1
+rt_mr_lfo2:     dc.w    AUD_LFO2_DEPTH,AUD_LFO2_RATE,AUD_LFO2_DELAY,-1
         even
 
         bss
@@ -569,5 +1139,6 @@ rt_mon:         ds.l    1
 rt_mstep:       ds.l    1
 rt_mtime:       ds.l    1
 rt_mchans:      ds.b    RT_MCH*RT_M_SIZE
+rt_mwordbuf:    ds.b    16
 
         text

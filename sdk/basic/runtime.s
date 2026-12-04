@@ -1919,7 +1919,7 @@ rt_e_nobank:    dc.b    "no image has been loaded into that bank with IMAGE LOAD
 rt_e_screen:    dc.b    "SCREEN can be 320, 180 or 640, 360 or 1280, 720 (16:9), or 320, 240 or 640, 480 (4:3)",0
 rt_e_layer:     dc.b    "the tile layers are 1 and 2 (choose one with SCREEN SELECT)",0
 rt_e_mchannel:  dc.b    "the music channels are 1 to 8",0
-rt_e_mfx:       dc.b    "effects in braces { } in the notes are not in Nova 68 Basic yet: use the PLAY commands",0
+rt_e_mfx:       dc.b    "an effect in braces is written like {VIBRATO 20, 6} or {WAVE PULSE; PULSE 12}",0
 rt_e_mlong:     dc.b    "the melody is too long (at most 2047 notes)",0
 rt_e_mnote:     dc.b    "a note is written as name, octave and length, like C5:8, R:4 or BD on a drum channel",0
 rt_e_groups:    dc.b    "there are at most 32 sprite groups",0

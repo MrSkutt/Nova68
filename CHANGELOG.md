@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Nova 68 Basic: effects in braces in PLAY melodies, as in AMOS Like Basic: `{WAVE PULSE; VIBRATO 20, 6}`, `{ARP 0 4 7}`, `{SWEEP 4000, 1500}`, `{FADE 0, 2000}` and the rest.
+
 ## 0.1.0 (preview)
 
 The first release: the whole machine, its tools and Nova 68 Basic. Things may still change before 1.0.

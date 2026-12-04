@@ -823,6 +823,49 @@ public class BasicTests
     }
 
     [Fact]
+    public void Effects_in_braces_in_the_notes()
+    {
+        var (m, dir) = Start($$"""
+            PLAY BPM 120
+            PLAY WAVE 1, "Square"
+            A$ = "{WAVE SAW; VOLUME 0.5; ADSR 1, 2, 80, 4} C4:4 {VIBRATO 20, 6; PAN -60} D4 "
+            A$ = A$ + "{FILTER LOW, 800, 50; OSC2 SAW 0 10 40; LFO 2 CUTOFF TRIANGLE 18 2} E4 "
+            A$ = A$ + "{ARP 0 4 7; ARPRATE 60} F4:1 {ARP; BEND 2; FADE 0, 500} G4:2"
+            PLAY MUSIC 1, A$
+            WAIT MUSIC 1
+            LOKE {{Mailbox}}, 1
+            DO : WAIT VBL : LOOP
+            """);
+        using var _ = m;
+        uint Reg(uint reg) => m.Audio.Read(16 * Audio.VoiceStride + reg, 4);
+        var arp = new HashSet<uint>();
+        var volumes = new List<uint>();
+        uint last = 0;
+        for (var i = 0; i < 320; i++)
+        {
+            m.RunFrame();
+            var p = Reg(Audio.VPitch) >> 16;
+            if (i is > 100 and < 200) arp.Add(p);
+            if (i > 215) volumes.Add(Reg(Audio.VVolume) >> 16);
+            last = p;
+        }
+        Directory.Delete(dir, true);
+        Assert.Equal(1u, m.Bus.Read32(Mailbox));
+        Assert.Equal(2u, Reg(Audio.VWave));                                   // SAW
+        Assert.Equal(80u << 16, Reg(Audio.VSustain));
+        Assert.Equal(20u << 16, Reg(Audio.VVibDepth));
+        Assert.Equal(unchecked((uint)(-60 << 16)), Reg(Audio.VPan));
+        Assert.Equal(1u, Reg(Audio.VFilter));
+        Assert.Equal(800u << 16, Reg(Audio.VCutoff));
+        Assert.Equal(3u, Reg(Audio.VOsc2));
+        Assert.Equal(10u << 16, Reg(Audio.VOsc2Pitch));
+        Assert.Equal((uint)(1 | 3 << 8 | 0x10000), Reg(Audio.VLfo2));
+        Assert.Equal(new uint[] { 65, 69, 72 }, arp.Order().ToArray());       // F4 as a chord
+        Assert.Equal(69u, last);                                              // G4 bent up 2
+        Assert.True(volumes[0] is >= 30 and < 50 && volumes[^1] == 0, string.Join(",", volumes.Take(5)) + "…" + volumes[^1]); // faded out
+    }
+
+    [Fact]
     public void Mod_with_decimals()
     {
         var (m, dir) = Start($"""

@@ -1,6 +1,7 @@
 ; Music with the synth, as in AMOS Like Basic: four channels, each with its own sound, and
 ; the melodies as notes in text. A lead with pulse width modulation, vibrato and echo, a
-; bass whose filter opens on every note, chords as an arpeggio, and drums. The bars show
+; bass whose filter opens on every note and sweeps up each lap, chords as an arpeggio
+; that changes between minor and major with effects in the notes, and drums. The bars show
 ; the pitch of each channel, read from the sound chip (channel n is voice 15 + n).
 
 PLAY BPM 150
@@ -30,8 +31,8 @@ PLAY VOLUME 4, 0.3
 
 Lead$ = "E5:8 G5 A5:4 G5:8 E5 D5:4 E5:8 C5:4. R:8 A4:8 C5:4 D5:4 E5:8 D5 C5:4 A4:4 G4:2 R:2 "
 Lead$ = Lead$ + "E5:8 G5 A5:4 C6:8 B5 A5:4 G5:8 E5:4. R:8 D5:8 E5 G5 A5:4 G5:8 E5 D5:4 C5:4 A4:1"
-Bass$ = "A2:8 A2 A3 A2 A2 A3 A2 G2 F2 F2 F3 F2 F2 F3 F2 E2 C3 C3 C4 C3 C3 C4 C3 C3 G2 G2 G3 G2 G2 G3 G2 B2"
-Chords$ = "A4:1 F4 C4 G4"
+Bass$ = "{CUT 180; SWEEP 900, 6000} A2:8 A2 A3 A2 A2 A3 A2 G2 F2 F2 F3 F2 F2 F3 F2 E2 C3 C3 C4 C3 C3 C4 C3 C3 G2 G2 G3 G2 G2 G3 G2 B2"
+Chords$ = "{ARP 0 3 7 12} A4:1 {ARP 0 4 7 12} F4 C4 G4"
 Drums$ = "BD:8 HH SD HH BD BD SD HH BD:8 HH SD HH BD HH SD OH"
 
 PLAY LOOP 1, Lead$

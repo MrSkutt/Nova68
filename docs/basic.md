@@ -99,7 +99,28 @@ A note is a name (`C D E F G A B`, with `#` or `b`), an octave (4 is the middle,
 | `PLAY LFO ch, 1 or 2, "target", "shape", depth, rate` | An LFO on `PITCH`, `VOLUME`, `CUTOFF`, `RESONANCE`, `PULSE`, `OSC2`, `OSC2MIX` or `PAN`; shapes `SINE`, `TRIANGLE`, `SQUARE`, `SAWUP`, `SAWDOWN`, `RANDOM` |
 | `PLAY ECHO ch, mix [, ms, feedback]`, `PLAY PAN ch, −100–100` | Echo and stereo |
 
-The words in quotation marks are checked when the program is compiled. Effects in braces inside the notes (`{VIBRATO 30}`) are not in Nova 68 Basic yet: use the commands between melodies instead.
+The words in quotation marks are checked when the program is compiled.
+
+#### Effects in the notes
+
+The settings can also go inside the notes, in braces, where the melody reaches them; they take no time. Several are separated by `;`:
+
+```basic
+PLAY MUSIC 2, "{FILTER LOW, 300, 40} C3:8 C3 C4 C3 {CUT 3000} C3 C3 C4 C3 {SWEEP 300, 1000} C3 C3 C4 C3"
+PLAY MUSIC 3, "{ARP 0 4 7} C4:2 {ARP 0 3 7} A3:2 {WAVE PULSE; PULSE 12; VIBRATO 30} F3:2 G3:2"
+```
+
+They are the commands without the channel and the quotation marks: `WAVE`, `VOLUME`, `ADSR`, `GATE`, `PULSE`, `FILTER`, `FILTERENV`, `VIBRATO`, `GLIDE`, `BEND`, `RING`, `SYNC`, `OSC2` (`{OSC2 SAW 0 10 50}`, `{OSC2 OFF}`), `LFO` (`{LFO 1 CUTOFF TRIANGLE 18 2}`, `{LFO 1 OFF}`), `ECHO` and `PAN`, and also:
+
+| Effect | Does |
+|---|---|
+| `{FADE volume, ms}` | The volume glides there |
+| `{CUT Hz}`, `{RES resonance}` | Only the filter's frequency or resonance |
+| `{SWEEP Hz, ms}` | The filter's frequency glides there |
+| `{ARP 0 4 7}`, `{ARP}` | An arpeggio, or none |
+| `{ARPRATE steps}` | The arpeggio's steps a second |
+
+What an effect sets stays after the melody, as with the command, so a looping melody best sets its sound at its start.
 
 ### Files
 
@@ -290,4 +311,4 @@ PRINT N%
 
 ## Not yet
 
-Sprite effects (`SPRITE EFFECT`), effects in braces in `PLAY` melodies, and `TRACK SFX`.
+Sprite effects (`SPRITE EFFECT`) and `TRACK SFX`.
