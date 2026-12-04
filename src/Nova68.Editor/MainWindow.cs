@@ -77,6 +77,8 @@ public sealed class MainWindow : Window
     public MainWindow(string[] args)
     {
         Title = "Nova 68";
+        if (typeof(MainWindow).Assembly.GetManifestResourceStream("Nova68.Icon") is { } icon)
+            Icon = new WindowIcon(icon);
         Width = _settings.Width;
         Height = _settings.Height;
 

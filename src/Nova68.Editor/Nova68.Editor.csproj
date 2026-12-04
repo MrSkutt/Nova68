@@ -5,7 +5,12 @@
     <AssemblyName>Nova68</AssemblyName>
     <RootNamespace>Nova68.Editor</RootNamespace>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <ApplicationIcon>..\..\tools\icon\Nova68.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\tools\icon\icon256.png" LogicalName="Nova68.Icon" Link="icon256.png" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="12.1.6" />

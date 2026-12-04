@@ -2,7 +2,12 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <ApplicationIcon>..\..\tools\icon\Nova68.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\tools\icon\icon64.rgba" LogicalName="Nova68.Icon64" Link="icon64.rgba" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Nova68.Core\Nova68.Core.csproj" />

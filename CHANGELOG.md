@@ -12,6 +12,7 @@ The first release: the whole machine, its tools and Nova 68 Basic. Things may st
 - Sound: 32 voices with the synth of AMOS Like Basic (two oscillators, filter, envelopes, LFOs, echo, samples), a reverb, a delay and streamed sound; a timer clocked by the audio.
 - Input: keyboard, typed text, the mouse and four game controllers.
 - The window: full screen, three kinds of scaling, and F12 to reset.
+- An icon, and on macOS a real app, Nova68.app.
 
 ### Tools
 

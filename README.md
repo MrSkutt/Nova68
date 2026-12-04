@@ -45,10 +45,10 @@ Nova 68 is an emulator for a computer that never existed. It has a real 68040 CP
 
 Ready-built packages for macOS (Apple Silicon), Windows and Linux are on the [releases page](https://github.com/MrSkutt/Nova68/releases). They need nothing else installed. Unpack one and start:
 
-- `app/Nova68` (`app\Nova68.exe` on Windows): the editor, which also runs the machine. The examples are under File → Open Example.
-- `app/nova68-asm` and `app/nova68-convert`: the assembler and the song converter, for the command line.
+- **macOS:** `Nova68.app`, the editor, which also runs the machine. The examples are under File → Open Example. The command-line tools are inside it: `Nova68.app/Contents/MacOS/nova68-asm` and `nova68-convert`.
+- **Windows and Linux:** `app/Nova68` (`app\Nova68.exe`), the editor, and beside it `nova68-asm` and `nova68-convert`, the assembler and the song converter for the command line.
 
-The packages are not signed. On macOS, remove the quarantine once after unpacking, giving the unpacked folder: `xattr -dr com.apple.quarantine ~/Downloads/Nova68-0.1.0-osx-arm64` (or type the command and drag the folder into the Terminal). On Windows, choose *More info → Run anyway* the first time. On Linux the editor needs the usual desktop libraries (X11 or Wayland, fontconfig).
+The packages are not signed. On macOS, remove the quarantine once after unpacking, giving the unpacked folder: `xattr -dr com.apple.quarantine ~/Downloads/Nova68-0.1.0-osx-arm64` (or type the command and drag the folder into the Terminal); keep the examples folder beside the app. On Windows, choose *More info → Run anyway* the first time. On Linux the editor needs the usual desktop libraries (X11 or Wayland, fontconfig).
 
 What is new in each version is in [CHANGELOG.md](CHANGELOG.md).
 

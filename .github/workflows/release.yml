@@ -43,6 +43,11 @@ jobs:
             dotnet publish "src/Nova68.$p" -c Release -r ${{ matrix.rid }} --self-contained -o "out/$name/app"
           done
           rm -f out/$name/app/*.pdb
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            # a real app with the icon, the examples beside it
+            tools/make_app.sh "out/$name/app" "out/$name" "$version"
+            rm -rf "out/$name/app"
+          fi
           cp -R examples docs README.md CHANGELOG.md LICENSE THIRD_PARTY.md "out/$name/"
           echo "NAME=$name" >> "$GITHUB_ENV"
 

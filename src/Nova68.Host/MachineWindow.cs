@@ -39,6 +39,8 @@ public sealed unsafe class MachineWindow : IDisposable
         if (_window == null)
             throw new InvalidOperationException($"SDL_CreateWindow: {SDL_GetError()}");
 
+        SetIcon();
+
         _renderer = SDL_CreateRenderer(_window, (byte*)null);
         if (_renderer == null)
             throw new InvalidOperationException($"SDL_CreateRenderer: {SDL_GetError()}");
@@ -236,6 +238,23 @@ public sealed unsafe class MachineWindow : IDisposable
         _texWidth = width;
         _texHeight = height;
         ApplyScaling();
+    }
+
+    /// <summary>The window's icon: 64 × 64 RGBA bytes made by tools/icon/make_icons.sh.</summary>
+    private void SetIcon()
+    {
+        using var stream = typeof(MachineWindow).Assembly.GetManifestResourceStream("Nova68.Icon64");
+        if (stream is null || stream.Length != 64 * 64 * 4) return;
+        var rgba = new byte[64 * 64 * 4];
+        stream.ReadExactly(rgba);
+        fixed (byte* p = rgba)
+        {
+            // RGBA in memory is ABGR8888 in SDL's (little-endian) naming
+            var surface = SDL_CreateSurfaceFrom(64, 64, SDL_PixelFormat.SDL_PIXELFORMAT_ABGR8888, (IntPtr)p, 64 * 4);
+            if (surface == null) return;
+            SDL_SetWindowIcon(_window, surface);
+            SDL_DestroySurface(surface);
+        }
     }
 
     // ── Full screen and scaling ──────────────────────────────────────
