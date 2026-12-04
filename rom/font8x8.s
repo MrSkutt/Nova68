@@ -1,7 +1,7 @@
-; Nova 68 – systemtypsnitt, 8×8 pixlar, 256 tecken (Latin-1).
-; Varje tecken är 8 byte uppifrån och ner, bit 7 = vänstra pixeln.
-; Källa: font8x8 av Daniel Hepper (public domain), baserat på IBM:s VGA-typsnitt.
-; Genererad från font8x8_basic.h och font8x8_ext_latin.h; tecken $80–$9F är tomma.
+; Nova 68 – the system font, 8×8 pixels, 256 characters (Latin-1).
+; Each character is 8 bytes from top to bottom, bit 7 = leftmost pixel.
+; Source: font8x8 by Daniel Hepper (public domain), based on IBM's VGA font.
+; Generated from font8x8_basic.h and font8x8_ext_latin.h; characters $80–$9F are empty.
 
         dc.b    $00,$00,$00,$00,$00,$00,$00,$00  ; $00
         dc.b    $00,$00,$00,$00,$00,$00,$00,$00  ; $01

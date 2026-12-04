@@ -1,5 +1,5 @@
-; Brytfrekvensen för trackerns G-effekt: Gxx ger 20 · 1000^(xx/255) Hz, högst 18 000,
-; som i AMOS Like Basic. 256 långord i Hz, 16.16. Genererad, ändra inte för hand.
+; The cut-off frequency for the tracker's G effect: Gxx gives 20 · 1000^(xx/255) Hz, at most 18 000,
+; as in AMOS Like Basic. 256 longs in Hz, 16.16. Generated, do not edit by hand.
 
         dc.l    $00140000,$00148C98,$00151D0C,$0015B177  ; $00
         dc.l    $001649F6,$0016E6A5,$001787A1,$00182D09  ; $04

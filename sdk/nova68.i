@@ -1,62 +1,62 @@
-; Nova 68 – definitioner för program.
+; Nova 68 – definitions for programs.
 ;
 ;       include "nova68.i"
 ;
-; Bygg ett program med:  rmac -p -m68040 -i<sdk> -o prog.n68 prog.s
-;   (eller vasmm68k_mot -Ftos -m68040 -quiet -I<sdk> -o prog.n68 prog.s)
+; Build a program with:  rmac -p -m68040 -i<sdk> -o prog.n68 prog.s
+;   (or vasmm68k_mot -Ftos -m68040 -quiet -I<sdk> -o prog.n68 prog.s)
 ;
-; Källkoden ska fungera i både rmac och vasm: makron som "macro namn" … "endm",
-; sektioner med text, data och bss, och inga lokala etiketter som heter som
-; storleksändelser (.b, .w, .l, .s) eller korta registernamn (.r, .x).
-; Se docs/rom.md för API:t och docs/registers.md för hårdvaran.
+; Source code should work in both rmac and vasm: macros as "macro name" … "endm",
+; sections with text, data and bss, and no local labels named like size
+; suffixes (.b, .w, .l, .s) or short register names (.r, .x).
+; See docs/rom.md for the API and docs/registers.md for the hardware.
 
         include "hardware.i"
 
-; --- System-ROM:ens API: funktionsnummer i D0, sedan TRAP #1 ----------------
+; --- The system ROM's API: function number in D0, then TRAP #1 --------------
 
 ROM_VERSION     equ     0               ; → D0 = version
-ROM_PUTCHAR     equ     1               ; D1 = Unicode-tecken
-ROM_PRINT       equ     2               ; A0 = UTF-8-sträng, nollavslutad
-ROM_LOCATE      equ     3               ; D1 = kolumn, D2 = rad
+ROM_PUTCHAR     equ     1               ; D1 = Unicode character
+ROM_PRINT       equ     2               ; A0 = UTF-8 string, zero-terminated
+ROM_LOCATE      equ     3               ; D1 = column, D2 = row
 ROM_CLS         equ     4
-ROM_SETCOLOR    equ     5               ; D1 = textfärg, D2 = bakgrundsfärg
-ROM_WAITVBL     equ     6               ; → D0 = vblank-räknaren
-ROM_PRINTHEX    equ     7               ; D1 = värde, D2 = antal siffror 1–8
-ROM_PRINTDEC    equ     8               ; D1 = tal med tecken
-ROM_GETCURSOR   equ     9               ; → D0 = kolumn << 16 | rad
-ROM_SETVBLHOOK  equ     10              ; A0 = rutin (avslutas med RTS) eller 0
-ROM_OPEN        equ     11              ; A0 = sökväg, D1 = läge → D0 = handtag eller fel
-ROM_CLOSE       equ     12              ; D1 = handtag
-ROM_READ        equ     13              ; D1 = handtag, A0 = buffert, D2 = längd → D0 = antal byte
-ROM_WRITE       equ     14              ; D1 = handtag, A0 = buffert, D2 = längd → D0 = antal byte
-ROM_SEEK        equ     15              ; D1 = handtag, D2 = position, D3 = varifrån → D0 = position
-ROM_EXIT        equ     16              ; D1 = slutkod
-ROM_LOAD        equ     17              ; A0 = sökväg, A1 = buffert, D1 = högst så många byte → D0 = antal eller fel
-ROM_MUSICPLAY   equ     18              ; A0 = .n68s-låt i RAM, D1 ≠ 0: börja om vid slutet → D0 = 0 eller fel
+ROM_SETCOLOR    equ     5               ; D1 = text colour, D2 = background colour
+ROM_WAITVBL     equ     6               ; → D0 = the vblank counter
+ROM_PRINTHEX    equ     7               ; D1 = value, D2 = number of digits 1–8
+ROM_PRINTDEC    equ     8               ; D1 = signed number
+ROM_GETCURSOR   equ     9               ; → D0 = column << 16 | row
+ROM_SETVBLHOOK  equ     10              ; A0 = routine (ending with RTS) or 0
+ROM_OPEN        equ     11              ; A0 = path, D1 = mode → D0 = handle or error
+ROM_CLOSE       equ     12              ; D1 = handle
+ROM_READ        equ     13              ; D1 = handle, A0 = buffer, D2 = length → D0 = bytes
+ROM_WRITE       equ     14              ; D1 = handle, A0 = buffer, D2 = length → D0 = bytes
+ROM_SEEK        equ     15              ; D1 = handle, D2 = position, D3 = origin → D0 = position
+ROM_EXIT        equ     16              ; D1 = exit code
+ROM_LOAD        equ     17              ; A0 = path, A1 = buffer, D1 = at most this many bytes → D0 = bytes or error
+ROM_MUSICPLAY   equ     18              ; A0 = .n68s song in RAM, D1 ≠ 0: start again at the end → D0 = 0 or error
 ROM_MUSICSTOP   equ     19
-ROM_MUSICPOS    equ     20              ; → D0 = −1 om ingen låt spelar, annars plats << 16 | rad
+ROM_MUSICPOS    equ     20              ; → D0 = −1 if no song is playing, otherwise position << 16 | row
 
-; Lägen för ROM_OPEN
+; Modes for ROM_OPEN
 MODE_READ       equ     0
-MODE_WRITE      equ     1               ; skapa eller töm
-MODE_READWRITE  equ     2               ; befintlig fil
-MODE_APPEND     equ     3               ; skapa om den saknas, skriv i slutet
+MODE_WRITE      equ     1               ; create or empty
+MODE_READWRITE  equ     2               ; existing file
+MODE_APPEND     equ     3               ; create if missing, write at the end
 
-; Varifrån för ROM_SEEK
+; Origins for ROM_SEEK
 SEEK_SET        equ     0
 SEEK_CUR        equ     1
 SEEK_END        equ     2
 
-; Anropar en ROM-funktion:  rom ROM_PRINT
+; Calls a ROM function:  rom ROM_PRINT
         macro   rom
         moveq   #\1,d0
         trap    #1
         endm
 
-; Obs (rmac):
-; - Uttryck med symboler räknas från vänster till höger, utan operatorprioritet:
-;   VID_PALETTE+64*4 blir (VID_PALETTE+64)*4. Sätt parenteser runt det som ska
-;   räknas först: VID_PALETTE+(64*4), SPR_ON|(2<<SPR_PRIO). tools/rmac-precedence.py
-;   hittar sådana uttryck.
-; - Skriv FPU-instruktioner med en operand med två register, t.ex.
-;   "fsin.x fp1,fp1". rmac kodar "fsin.x fp1" som fp1 → fp0.
+; Note (rmac):
+; - Expressions with symbols are evaluated from left to right, without operator
+;   precedence: VID_PALETTE+64*4 becomes (VID_PALETTE+64)*4. Put parentheses
+;   around what should be computed first: VID_PALETTE+(64*4), SPR_ON|(2<<SPR_PRIO).
+;   tools/rmac-precedence.py finds such expressions.
+; - Write single-operand FPU instructions with two registers, e.g.
+;   "fsin.x fp1,fp1". rmac encodes "fsin.x fp1" as fp1 → fp0.
