@@ -10,10 +10,10 @@ Nova 68 is an emulator for a computer that never existed. It has a real 68040 CP
 
 - **CPU:** a 68040 with FPU at 100 MHz, emulated by [Musashi](https://github.com/kstenerud/Musashi). Real 68k machine code, so rmac, vasm, vbcc and gcc m68k all work.
 - **Graphics:**
-  - Modes from 320 × 180 to 1280 × 720, with a 256-colour palette with alpha, or RGB565.
+  - Modes from 320 × 180 to 1280 × 720 in 16:9, and 320 × 240 and 640 × 480 in 4:3, with a 256-colour palette with alpha, or RGB565.
   - A bitmap layer.
   - Two tile layers with wrapping maps and smooth scrolling.
-  - 256 sprites up to 64 × 64 with scaling, rotation, flipping, priority and transparency, with no per-line limits.
+  - 256 sprites up to 64 × 64 with scaling, rotation, flipping, priority and transparency, with no per-line limits, and a pixel-exact collision test in the chip.
 - **Input:** key events and typed Unicode text in queues, a held-key map, the mouse in machine pixels, and four game controllers; the keyboard can play controller 0.
 - **Blitter:** fills and copies rectangles alongside the CPU, with scaling, flipping, a mask colour and alpha blending.
 - **Line list ("copper"):** changes any video register on any line. Split screens with parts that scroll on their own, re-pointed graphics, colour gradients, raster bars and reused sprites.
@@ -28,10 +28,18 @@ Nova 68 is an emulator for a computer that never existed. It has a real 68040 CP
   - file access to a folder on the host
   - a loader for `.n68` programs, which have the same layout as an Atari TOS PRG
   - a tracker player
-- **Nova 68 Basic:** the language of AMOS Like Basic, compiled to 68k code: procedures and functions with recursion, texts with garbage collection, arrays, DATA, SELECT CASE, drawing, sprites from PNG files, tracker music and assembler inside Basic. The debugger steps through the Basic lines.
+- **Nova 68 Basic:** the language of AMOS Like Basic, compiled to 68k code. It has:
+  - procedures and functions with recursion, texts with garbage collection, arrays, DATA, SELECT CASE and assembler inside Basic
+  - drawing, screens in every mode with double buffering, sprites and bobs from PNG files, and pixel-exact collisions with sprite groups
+  - tile layers with parallax, and levels from the map editor in AMOS Like Basic
+  - the keyboard, game controllers and the mouse
+  - sound effects, WAV samples, synth music written as notes, and tracker songs
+  - files, and ON ERROR
+
+  The debugger steps through the Basic lines.
 - **Tracker music:** songs from the tracker in AMOS Like Basic are converted with `nova68-convert` and played by the ROM's 68k player. A comparison tool plays every bundled song in both, sample by sample: some match bit for bit and the rest differ by at most about −50 dB.
 
-![The copper demo: a per-line sky gradient, raster bars and two split scrollers](docs/images/copper.png)
+![The oldskool demo: a sine scroller with a rainbow from the line list, raster bars and stars](docs/images/demo.png)
 
 ## Getting started
 
@@ -117,7 +125,7 @@ The machine assembles `hello.s` to `hello.n68` and runs it. Or write and run cod
 dotnet run --project src/Nova68.Editor
 ```
 
-It has files in tabs, syntax colouring, search and replace, the assembler's errors marked in the code, a debugger (breakpoints, steps, registers, disassembly, memory, and a live view of the sprites and the palette), and the themes from AMOS Like Basic under View → Theme, with the Amiga's Topaz and the C64 font. F5 (or Cmd+R) saves, assembles and starts the machine in its own window; F7 (Cmd+B) only assembles.
+It writes both assembler and Basic (File → New Basic Program, and the examples of both under File → Open Example). It has files in tabs, syntax colouring, search and replace, the assembler's errors marked in the code, a debugger (breakpoints, steps, registers, disassembly, memory, and a live view of the sprites and the palette), and the themes from AMOS Like Basic under View → Theme, with the Amiga's Topaz and the C64 font. F5 (or Cmd+R) saves, assembles and starts the machine in its own window; F7 (Cmd+B) only assembles.
 
 ![The editor](docs/images/editor.png)
 
@@ -155,7 +163,7 @@ The program's folder is mounted as a drive, so the program can read and write fi
 | `rom` | The system ROM in 68k assembler, and the built `nova68.rom` |
 | `sdk` | Include files for programs |
 | `examples` | Example programs, source and built |
-| `tests` | Unit tests for the CPU, ROM, video, sound, timer, player, converter and assembler |
+| `tests` | Unit tests for the CPU, ROM, video, sound, timer, player, converter, assembler, editor and Basic |
 | `tools` | `AlbCompare`, which checks the sound against AMOS Like Basic, and `rmac-precedence.py` |
 
 ## Status
