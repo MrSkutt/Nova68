@@ -489,3 +489,6 @@ $RECYCLE.BIN/
 # Nova 68: inbyggt CPU-bibliotek (byggs av Nova68.Core)
 native/build/
 native/bin/
+
+# Written by examples/basic/files.bas when it runs
+examples/basic/hiscore.txt
