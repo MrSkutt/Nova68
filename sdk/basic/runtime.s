@@ -1641,7 +1641,7 @@ rt_e_nosong:    dc.b    "no song has been loaded with TRACK LOAD",0
 rt_e_dim:       dc.b    "the array already exists",0
 rt_e_type:      dc.b    "the DATA is text, not a number",0
 rt_e_nobank:    dc.b    "no image has been loaded into that bank with IMAGE LOAD",0
-rt_e_screen:    dc.b    "SCREEN can be 320, 180 or 640, 360 or 1280, 720",0
+rt_e_screen:    dc.b    "SCREEN can be 320, 180 or 640, 360 or 1280, 720 (16:9), or 320, 240 or 640, 480 (4:3)",0
 rt_e_layer:     dc.b    "the tile layers are 1 and 2 (choose one with SCREEN SELECT)",0
 rt_e_nomap:     dc.b    "the layer has no map yet: use TILE MAP first",0
 rt_e_mapsize:   dc.b    "the map is too big for the chip (at most 256 hardware tiles of 8 or 16 pixels each way)",0

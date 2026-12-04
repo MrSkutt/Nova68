@@ -45,7 +45,7 @@ vbl:    move.l  #$40,$ff000010      ; acknowledge level 6
 
 | Offset | Name | Size | Access | Description |
 | --- | --- | --- | --- | --- |
-| $00 | VID_MODE | W | RW | Graphics mode 0–3 (see below). Invalid values become 0 |
+| $00 | VID_MODE | W | RW | Graphics mode 0–6 (see below). Invalid values become 0 |
 | $02 | VID_CTRL | W | RW | Bit 0 = bitmap layer on, bit 1 = line list on |
 | $04 | VID_BITMAP | L | RW | Address of the frame buffer in RAM |
 | $08 | VID_WIDTH | W | R | Width in pixels in the current mode |
@@ -60,6 +60,9 @@ vbl:    move.l  #$40,$ff000010      ; acknowledge level 6
 | 1 | 640 × 360 | 1 byte/pixel, palette | 230 400 bytes |
 | 2 | 640 × 360 | 2 bytes/pixel, RGB565 | 460 800 bytes |
 | 3 | 1280 × 720 | 1 byte/pixel, palette | 921 600 bytes |
+| 4 | 320 × 240 (4:3) | 1 byte/pixel, palette | 76 800 bytes |
+| 5 | 640 × 480 (4:3) | 1 byte/pixel, palette | 307 200 bytes |
+| 6 | 640 × 480 (4:3) | 2 bytes/pixel, RGB565 | 614 400 bytes |
 
 - The frame buffer is line by line without padding: the line length is width × bytes per pixel.
 - The picture is drawn at the end of each frame, and then vblank is raised. Swapping VID_BITMAP in the vblank routine gives clean double buffering.

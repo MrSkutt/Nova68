@@ -54,7 +54,7 @@ Run an example:
 dotnet run --project src/Nova68.Host -- examples/asm/sprites/sprites.n68
 ```
 
-Cmd+Q (Ctrl+Q on Windows and Linux) quits and F12 resets; every other key, Esc included, goes to the machine. Without a program the machine starts at the ROM's start screen.
+In the machine's window, F12 resets, Cmd+F (Ctrl+F; also F11 or Alt+Enter) switches to full screen, and Cmd+P (Ctrl+P) changes the scaling: pixel perfect, fit to the window, or stretched over all of it. Esc or Cmd+Q (Ctrl+Q) quits; Esc will go to the programs instead in a release. Without a program the machine starts at the ROM's start screen.
 
 ## Examples
 

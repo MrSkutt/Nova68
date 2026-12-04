@@ -17,8 +17,9 @@ public enum WindowAction
 /// mouse and game controllers on to the machine.
 /// </summary>
 /// <remarks>
-/// The host keeps two keys for itself: F12 resets, and Cmd+Q (Ctrl+Q elsewhere) or
-/// closing the window quits. Everything else, Esc included, goes to the machine.
+/// The host keeps some keys for itself: F12 resets, Cmd+F / F11 / Alt+Enter switch to full
+/// screen, Cmd+P changes the scaling, and Cmd+Q (Ctrl+Q elsewhere), Esc (while
+/// <see cref="EscQuits"/> is on) or closing the window quits. The rest goes to the machine.
 /// </remarks>
 public sealed unsafe class MachineWindow : IDisposable
 {
@@ -60,9 +61,25 @@ public sealed unsafe class MachineWindow : IDisposable
 
                 case SDL_EventType.SDL_EVENT_KEY_DOWN:
                 {
-                    var quitMod = OperatingSystem.IsMacOS() ? SDL_Keymod.SDL_KMOD_GUI : SDL_Keymod.SDL_KMOD_CTRL;
-                    if (e.key.key == SDL_Keycode.SDLK_Q && (e.key.mod & quitMod) != 0)
+                    var cmd = (e.key.mod & (OperatingSystem.IsMacOS() ? SDL_Keymod.SDL_KMOD_GUI : SDL_Keymod.SDL_KMOD_CTRL)) != 0;
+                    var alt = (e.key.mod & SDL_Keymod.SDL_KMOD_ALT) != 0;
+                    if (e.key.key == SDL_Keycode.SDLK_Q && cmd)
                         return WindowAction.Quit;
+                    if (EscQuits && e.key.key == SDL_Keycode.SDLK_ESCAPE)
+                        return WindowAction.Quit;
+                    // Full screen: Cmd/Ctrl+F, F11 or Alt+Enter
+                    if (e.key.key == SDL_Keycode.SDLK_F && cmd || e.key.key == SDL_Keycode.SDLK_F11
+                        || e.key.key is SDL_Keycode.SDLK_RETURN && alt)
+                    {
+                        if (!e.key.repeat) ToggleFullscreen();
+                        break;
+                    }
+                    // The scaling: Cmd/Ctrl+P
+                    if (e.key.key == SDL_Keycode.SDLK_P && cmd)
+                    {
+                        if (!e.key.repeat) NextScaling();
+                        break;
+                    }
                     if (e.key.key == SDL_Keycode.SDLK_F12)
                     {
                         if (!e.key.repeat) result = WindowAction.Reset;
@@ -83,7 +100,7 @@ public sealed unsafe class MachineWindow : IDisposable
                 }
 
                 case SDL_EventType.SDL_EVENT_KEY_UP:
-                    if (e.key.key != SDL_Keycode.SDLK_F12)
+                    if (e.key.key is not (SDL_Keycode.SDLK_F12 or SDL_Keycode.SDLK_F11))
                         input.KeyUp((int)e.key.scancode);
                     break;
 
@@ -180,7 +197,18 @@ public sealed unsafe class MachineWindow : IDisposable
         (SDL_GamepadButton.SDL_GAMEPAD_BUTTON_GUIDE, InputDevice.PadGuide),
     ];
 
-    public void SetTitle(string title) => SDL_SetWindowTitle(_window, title);
+    public void SetTitle(string title)
+    {
+        _title = title;
+        ShowTitle();
+    }
+
+    private void ShowTitle() => SDL_SetWindowTitle(_window, Scale switch
+    {
+        Scaling.Fit => $"{_title} – fit",
+        Scaling.Stretch => $"{_title} – stretch",
+        _ => _title,
+    });
 
     /// <summary>Shows a picture in ARGB8888 (line length = width).</summary>
     public void Present(uint[] pixels, int width, int height)
@@ -205,10 +233,48 @@ public sealed unsafe class MachineWindow : IDisposable
         _texture = SDL_CreateTexture(_renderer, SDL_PixelFormat.SDL_PIXELFORMAT_ARGB8888,
             SDL_TextureAccess.SDL_TEXTUREACCESS_STREAMING, width, height);
         SDL_SetTextureScaleMode(_texture, SDL_ScaleMode.SDL_SCALEMODE_NEAREST);
-        SDL_SetRenderLogicalPresentation(_renderer, width, height,
-            SDL_RendererLogicalPresentation.SDL_LOGICAL_PRESENTATION_INTEGER_SCALE);
         _texWidth = width;
         _texHeight = height;
+        ApplyScaling();
+    }
+
+    // ── Full screen and scaling ──────────────────────────────────────
+
+    /// <summary>Esc closes the machine. Handy while testing; set to false for a release, so that programs get Esc.</summary>
+    public const bool EscQuits = true;
+
+    public enum Scaling { PixelPerfect, Fit, Stretch }
+
+    /// <summary>Pixel perfect: whole multiples with black borders. Fit: as big as the window with the shape kept. Stretch: the whole window.</summary>
+    public Scaling Scale { get; private set; } = Scaling.PixelPerfect;
+
+    private string _title = "Nova 68";
+    private bool _fullscreen;
+
+    public void SetScaling(Scaling scale)
+    {
+        Scale = scale;
+        ApplyScaling();
+        ShowTitle();
+    }
+
+    private void NextScaling() => SetScaling((Scaling)(((int)Scale + 1) % 3));
+
+    private void ApplyScaling()
+    {
+        if (_texWidth == 0) return;
+        SDL_SetRenderLogicalPresentation(_renderer, _texWidth, _texHeight, Scale switch
+        {
+            Scaling.Fit => SDL_RendererLogicalPresentation.SDL_LOGICAL_PRESENTATION_LETTERBOX,
+            Scaling.Stretch => SDL_RendererLogicalPresentation.SDL_LOGICAL_PRESENTATION_STRETCH,
+            _ => SDL_RendererLogicalPresentation.SDL_LOGICAL_PRESENTATION_INTEGER_SCALE,
+        });
+    }
+
+    private void ToggleFullscreen()
+    {
+        _fullscreen = !_fullscreen;
+        SDL_SetWindowFullscreen(_window, _fullscreen);
     }
 
     public void Dispose()

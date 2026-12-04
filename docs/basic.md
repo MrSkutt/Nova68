@@ -57,7 +57,7 @@ It follows AMOS Like Basic, so its manual applies; this is a summary.
 
 | Command | Does |
 |---|---|
-| `SCREEN width, height` | The resolution: `320, 180`, `640, 360` (the start) or `1280, 720`, all with 256 colours. The screen is cleared |
+| `SCREEN width, height` | The resolution: `320, 180`, `640, 360` (the start) or `1280, 720` in 16:9, or `320, 240` or `640, 480` in 4:3 for the old feel, all with 256 colours. The screen is cleared |
 | `SCREEN WIDTH`, `SCREEN HEIGHT` | Functions: the resolution |
 | `DOUBLE BUFFER` | Draws in a hidden screen from now on; `WAIT VBL` shows it and drawing goes on in the other one, so nothing flickers. That one holds the picture from two frames ago, so redraw everything each frame, for example with `CLSG` or a background first |
 | `DOUBLE BUFFER OFF` | Back to drawing in the screen that is shown |

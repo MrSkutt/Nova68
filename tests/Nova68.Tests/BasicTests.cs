@@ -543,6 +543,27 @@ public class BasicTests
         Assert.Equal(0xFFFFFFFFu, m.Bus.Read32(Mailbox + 16));          // outside: −1
     }
 
+    [Theory]
+    [InlineData(320, 240, 4)]
+    [InlineData(640, 480, 5)]
+    public void Screen_has_4_3_resolutions(int w, int h, int mode)
+    {
+        var (m, dir) = Start($"""
+            SCREEN {w}, {h}
+            INKG 9 : PLOT {w - 1}, {h - 1}
+            LOKE {Mailbox}, POINT({w - 1}, {h - 1}) : LOKE {Mailbox + 4}, SCREEN WIDTH * 10000 + SCREEN HEIGHT
+            """);
+        using var _ = m;
+        for (var i = 0; i < 10; i++) m.RunFrame();
+        Directory.Delete(dir, true);
+        Assert.Equal((uint)mode, m.Video.Read(Video.Mode, 2));
+        Assert.Equal((uint)w, m.Video.Read(Video.Width, 2));
+        Assert.Equal((uint)h, m.Video.Read(Video.Height, 2));
+        Assert.Equal(9u, m.Bus.Read32(Mailbox));
+        Assert.Equal((uint)(w * 10000 + h), m.Bus.Read32(Mailbox + 4));
+        Assert.Equal(9, m.Screen[(h - 1) * w + w - 1] == m.Video.Read(Video.Palette + 9 * 4, 4) ? 9 : 0); // the last pixel is drawn
+    }
+
     [Fact]
     public void Double_buffering_shows_the_picture_at_wait_vbl()
     {

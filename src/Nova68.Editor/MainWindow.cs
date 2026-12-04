@@ -468,6 +468,8 @@ public sealed class MainWindow : Window
     }
 
     private static readonly FilePickerFileType AsmFiles = new("Assembler and Basic") { Patterns = ["*.s", "*.i", "*.asm", "*.bas"] };
+    private static readonly FilePickerFileType BasicFiles = new("Basic program") { Patterns = ["*.bas"] };
+    private static readonly FilePickerFileType AssemblerFiles = new("Assembler source") { Patterns = ["*.s", "*.i", "*.asm"] };
 
     private async Task OpenDialog()
     {
@@ -502,7 +504,8 @@ public sealed class MainWindow : Window
         if (doc is null) return false;
         var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
-            Title = "Save As", SuggestedFileName = doc.Name, DefaultExtension = "s", FileTypeChoices = [AsmFiles],
+            Title = "Save As", SuggestedFileName = doc.Name, DefaultExtension = doc.Basic ? "bas" : "s",
+            FileTypeChoices = doc.Basic ? [BasicFiles, AssemblerFiles] : [AssemblerFiles, BasicFiles],
         });
         if (file?.TryGetLocalPath() is not { } path) return false;
         doc.Path = path;

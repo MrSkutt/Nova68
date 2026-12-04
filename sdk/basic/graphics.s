@@ -49,25 +49,22 @@ rt_palloc:
         move.l  d1,rt_perm
         rts
 
-; SCREEN D0 = width, D1 = height: 320 × 180, 640 × 360 or 1280 × 720.
+; SCREEN D0 = width, D1 = height: 320 × 180, 640 × 360, 1280 × 720 (16:9),
+; 320 × 240 or 640 × 480 (4:3).
 rt_screen:
         movem.l d3-d4,-(sp)
-        moveq   #0,d3                   ; the mode
-        cmp.l   #320,d0
-        bne.s   .m1
-        cmp.l   #180,d1
-        beq.s   .ok
-.m1:    moveq   #1,d3
-        cmp.l   #640,d0
-        bne.s   .m3
-        cmp.l   #360,d1
-        beq.s   .ok
-.m3:    moveq   #3,d3
-        cmp.l   #1280,d0
-        bne     rt_err_screen
-        cmp.l   #720,d1
-        bne     rt_err_screen
-.ok:    move.l  d0,rt_gw
+        lea     rt_modes,a0
+.find:  move.w  (a0)+,d3                ; the mode
+        bmi     rt_err_screen
+        cmp.w   (a0)+,d0
+        bne.s   .no
+        cmp.w   (a0),d1
+        beq.s   .found
+.no:    addq.l  #2,a0
+        bra.s   .find
+.found:
+        ext.l   d3
+        move.l  d0,rt_gw
         move.l  d1,rt_gh
         mulu.l  d1,d0
         move.l  d0,d4                   ; the size
@@ -1321,6 +1318,11 @@ rt_joyaxis:
 .ok:    rts
 .no:    moveq   #0,d0
         rts
+
+        data
+
+rt_modes:       dc.w    0,320,180, 1,640,360, 3,1280,720, 4,320,240, 5,640,480, -1
+        even
 
         bss
 

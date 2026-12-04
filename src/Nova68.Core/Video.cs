@@ -81,6 +81,9 @@ public sealed class Video : IDevice
         (640, 360, 1),
         (640, 360, 2),
         (1280, 720, 1),
+        (320, 240, 1),      // 4:3
+        (640, 480, 1),
+        (640, 480, 2),
     ];
 
     private readonly byte[] _regs = new byte[SpriteBase + Sprites * SpriteStride];
@@ -88,7 +91,7 @@ public sealed class Video : IDevice
     private readonly uint[] _palette = new uint[256];
     private readonly SpriteState[] _sprites = new SpriteState[Sprites];
 
-    public int CurrentMode => BigEndianMemory.Read(_regs, (int)Mode, 2) is var m and <= 3 ? (int)m : 0;
+    public int CurrentMode => BigEndianMemory.Read(_regs, (int)Mode, 2) is var m and < 7 ? (int)m : 0;
     public int ScreenWidth => Modes[CurrentMode].W;
     public int ScreenHeight => Modes[CurrentMode].H;
 
@@ -109,7 +112,7 @@ public sealed class Video : IDevice
     {
         if (offset > _regs.Length - (uint)size) return;
         BigEndianMemory.Write(_regs, (int)offset, value, size);
-        BigEndianMemory.Write(_regs, (int)Mode, (uint)CurrentMode & 3, 2);
+        BigEndianMemory.Write(_regs, (int)Mode, (uint)CurrentMode, 2);
     }
 
     // While drawing, the working copy is read, which the line list writes to
