@@ -2,7 +2,8 @@ namespace Nova68.Core;
 
 /// <summary>
 /// Videokretsen på $FF01 0000: bitmapplagret, två tile-lager och 256 sprites,
-/// lagda ovanpå varandra. Radlistan ("copper") kommer senare. Se docs/registers.md.
+/// lagda ovanpå varandra, och radlistan ("copper") som kan ändra vilket register
+/// som helst mitt i bilden. Se docs/registers.md.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -15,6 +16,10 @@ namespace Nova68.Core;
 /// och palettens alfa blandar färgen med det som ligger bakom. Bitmapplagret är
 /// alltid ogenomskinligt.
 /// </para>
+/// <para>
+/// Bilden ritas rad för rad. Före varje rad utförs radlistans poster för den raden.
+/// De skriver i en arbetskopia av registren, så CPU:ns register ändras inte.
+/// </para>
 /// </remarks>
 public sealed class Video : IDevice
 {
@@ -24,6 +29,7 @@ public sealed class Video : IDevice
     public const uint Width = 0x08;     // W  R   bredd i aktuellt läge
     public const uint Height = 0x0A;    // W  R   höjd i aktuellt läge
     public const uint Backdrop = 0x0C;  // L  RW  bakgrundsfärg $00RRGGBB
+    public const uint Copper = 0x10;    // L  RW  radlistans adress i RAM
 
     // Tile-lager n på TileBase + n · TileStride
     public const uint TileBase = 0x100;
@@ -60,6 +66,11 @@ public sealed class Video : IDevice
     public const int MaxHeight = 720;
 
     public const ushort ControlBitmapOn = 1;
+    public const ushort ControlCopperOn = 2;
+
+    public const ushort CopperEnd = 0xFFFF;   // raden som avslutar listan
+    public const ushort CopperWord = 0x4000;  // i registerordet: skriv värdet som word
+    public const int CopperMaxEntries = 8192; // per bildruta
     public const ushort TileOn = 1, TileSize16 = 2;
     public const ushort SpriteOn = 1, SpriteFlipX = 2, SpriteFlipY = 4;
     public const ushort MapFlipX = 0x1000, MapFlipY = 0x2000;
@@ -73,7 +84,9 @@ public sealed class Video : IDevice
     ];
 
     private readonly byte[] _regs = new byte[SpriteBase + Sprites * SpriteStride];
+    private readonly byte[] _work = new byte[SpriteBase + Sprites * SpriteStride];
     private readonly uint[] _palette = new uint[256];
+    private readonly SpriteState[] _sprites = new SpriteState[Sprites];
 
     public int CurrentMode => BigEndianMemory.Read(_regs, (int)Mode, 2) is var m and <= 3 ? (int)m : 0;
     public int ScreenWidth => Modes[CurrentMode].W;
@@ -96,8 +109,9 @@ public sealed class Video : IDevice
         BigEndianMemory.Write(_regs, (int)Mode, (uint)CurrentMode & 3, 2);
     }
 
-    private uint U16(uint reg) => BigEndianMemory.Read(_regs, (int)reg, 2);
-    private uint U32(uint reg) => BigEndianMemory.Read(_regs, (int)reg, 4);
+    // Under ritningen läses arbetskopian, som radlistan skriver i
+    private uint U16(uint reg) => BigEndianMemory.Read(_work, (int)reg, 2);
+    private uint U32(uint reg) => BigEndianMemory.Read(_work, (int)reg, 4);
 
     /// <summary>
     /// Ritar aktuell bild som ARGB8888 till <paramref name="output"/>
@@ -106,51 +120,96 @@ public sealed class Video : IDevice
     public void Render(byte[] ram, Span<uint> output)
     {
         var (w, h, _) = Modes[CurrentMode];
-        var pixels = output[..(w * h)];
+        _regs.CopyTo(_work, 0);
         for (var i = 0; i < 256; i++)
             _palette[i] = U32(Palette + (uint)i * 4);
+        for (var n = 0; n < Sprites; n++)
+            _sprites[n].Update(this, n);
 
-        pixels.Fill(0xFF00_0000 | (U32(Backdrop) & 0xFF_FFFF));
-        DrawSprites(ram, pixels, w, h, 0);
-        DrawBitmap(ram, pixels, w, h);
-        DrawSprites(ram, pixels, w, h, 1);
-        DrawTiles(ram, pixels, w, h, 1);
-        DrawSprites(ram, pixels, w, h, 2);
-        DrawTiles(ram, pixels, w, h, 0);
-        DrawSprites(ram, pixels, w, h, 3);
+        var copper = (U16(Control) & ControlCopperOn) != 0 ? U32(Copper) : 0;
+        var entries = copper != 0 ? 0 : CopperMaxEntries;
+
+        for (var y = 0; y < h; y++)
+        {
+            // Radlistans poster för den här raden
+            while (entries < CopperMaxEntries && copper + 8 <= ram.Length)
+            {
+                var line = ram[copper] << 8 | ram[copper + 1];
+                if (line == CopperEnd || line > y) break;
+                var reg = (uint)(ram[copper + 2] << 8 | ram[copper + 3]);
+                var value = BigEndianMemory.Read(ram, (int)copper + 4, 4);
+                CopperWrite(reg, value);
+                copper += 8;
+                entries++;
+            }
+
+            var row = output.Slice(y * w, w);
+            row.Fill(0xFF00_0000 | (U32(Backdrop) & 0xFF_FFFF));
+            DrawSprites(ram, row, w, h, y, 0);
+            DrawBitmap(ram, row, w, h, y);
+            DrawSprites(ram, row, w, h, y, 1);
+            DrawTiles(ram, row, w, y, 1);
+            DrawSprites(ram, row, w, h, y, 2);
+            DrawTiles(ram, row, w, y, 0);
+            DrawSprites(ram, row, w, h, y, 3);
+        }
     }
 
-    private void DrawBitmap(byte[] ram, Span<uint> pixels, int w, int h)
+    private void CopperWrite(uint reg, uint value)
+    {
+        var word = (reg & CopperWord) != 0;
+        var offset = reg & 0x3FFF;
+        var size = word ? 2 : 4;
+        if (offset > _work.Length - size) return;
+        // Grafikläget, storleken och listans egen adress byts inte mitt i bilden
+        if (offset < Control || offset is >= Width and < Backdrop || offset is >= Copper and < Copper + 4) return;
+        BigEndianMemory.Write(_work, (int)offset, word ? value & 0xFFFF : value, size);
+
+        if (offset >= Palette && offset < Palette + 1024)
+        {
+            var first = (int)(offset - Palette) / 4;
+            var last = (int)(offset + size - 1 - Palette) / 4;
+            for (var i = first; i <= Math.Min(last, 255); i++)
+                _palette[i] = U32(Palette + (uint)i * 4);
+        }
+        else if (offset >= SpriteBase)
+        {
+            var n = (int)((offset - SpriteBase) / SpriteStride);
+            _sprites[n].Update(this, n);
+        }
+    }
+
+    private void DrawBitmap(byte[] ram, Span<uint> row, int w, int h, int y)
     {
         var bpp = Modes[CurrentMode].Bpp;
-        var on = (U16(Control) & ControlBitmapOn) != 0;
-        var address = U32(Bitmap);
-        var bytes = (long)w * h * bpp;
-        if (!on || address + bytes > ram.Length) return;
+        if ((U16(Control) & ControlBitmapOn) == 0) return;
+        // Rad y i framebuffern som VID_BITMAP pekar på just nu
+        var address = U32(Bitmap) + (long)y * w * bpp;
+        if (U32(Bitmap) + (long)w * h * bpp > ram.Length || address + w * bpp > ram.Length) return;
 
-        var src = ram.AsSpan((int)address, (int)bytes);
+        var src = ram.AsSpan((int)address, w * bpp);
         if (bpp == 1)
         {
-            for (var i = 0; i < pixels.Length; i++)
-                pixels[i] = 0xFF00_0000 | _palette[src[i]];
+            for (var x = 0; x < w; x++)
+                row[x] = 0xFF00_0000 | _palette[src[x]];
         }
         else
         {
-            for (var i = 0; i < pixels.Length; i++)
+            for (var x = 0; x < w; x++)
             {
-                var c = (src[i * 2] << 8) | src[i * 2 + 1]; // RGB565, big endian
+                var c = (src[x * 2] << 8) | src[x * 2 + 1]; // RGB565, big endian
                 var r = (c >> 11) & 0x1F;
                 var g = (c >> 5) & 0x3F;
                 var b = c & 0x1F;
-                pixels[i] = 0xFF00_0000
-                            | (uint)((r << 3 | r >> 2) << 16)
-                            | (uint)((g << 2 | g >> 4) << 8)
-                            | (uint)(b << 3 | b >> 2);
+                row[x] = 0xFF00_0000
+                         | (uint)((r << 3 | r >> 2) << 16)
+                         | (uint)((g << 2 | g >> 4) << 8)
+                         | (uint)(b << 3 | b >> 2);
             }
         }
     }
 
-    private void DrawTiles(byte[] ram, Span<uint> pixels, int w, int h, int layer)
+    private void DrawTiles(byte[] ram, Span<uint> line, int w, int y, int layer)
     {
         var regs = TileBase + (uint)layer * TileStride;
         var ctrl = U16(regs + TCtrl);
@@ -165,86 +224,90 @@ public sealed class Video : IDevice
         if (map + (long)mapW * mapH * 2 > ram.Length) return;
 
         var pixW = mapW * size;
-        var pixH = mapH * size;
         var scrollX = (int)U32(regs + TScrollX);
-        var scrollY = (int)U32(regs + TScrollY);
+        var my = Mod(y + (int)U32(regs + TScrollY), mapH * size);
+        var rowAddr = map + (my >> shift) * mapW * 2;
+        var ty = my & (size - 1);
         var tileBytes = size * size;
 
-        for (var y = 0; y < h; y++)
+        for (var x = 0; x < w; x++)
         {
-            var my = Mod(y + scrollY, pixH);
-            var row = map + (my >> shift) * mapW * 2;
-            var ty = my & (size - 1);
-            var line = pixels.Slice(y * w, w);
-            for (var x = 0; x < w; x++)
+            var mx = Mod(x + scrollX, pixW);
+            var at = rowAddr + (mx >> shift) * 2;
+            var entry = ram[at] << 8 | ram[at + 1];
+            var tx = mx & (size - 1);
+            var py = ty;
+            if ((entry & MapFlipX) != 0) tx = size - 1 - tx;
+            if ((entry & MapFlipY) != 0) py = size - 1 - py;
+            var src = tiles + (long)(entry & 0xFFF) * tileBytes + py * size + tx;
+            if (src >= ram.Length) continue;
+            var index = ram[src];
+            if (index != 0)
+                line[x] = Blend(line[x], _palette[index], 255);
+        }
+    }
+
+    private void DrawSprites(byte[] ram, Span<uint> line, int w, int h, int y, int priority)
+    {
+        for (var n = 0; n < Sprites; n++)
+        {
+            ref var s = ref _sprites[n];
+            if (!s.On || s.Priority != priority || y < s.Y0 || y > s.Y1) continue;
+            if (s.Image + (long)s.W * s.H > ram.Length) continue;
+
+            var dy = y + 0.5 - s.Cy;
+            for (var x = s.X0; x <= s.X1; x++)
             {
-                var mx = Mod(x + scrollX, pixW);
-                var at = row + (mx >> shift) * 2;
-                var entry = ram[at] << 8 | ram[at + 1];
-                var tx = mx & (size - 1);
-                var py = ty;
-                if ((entry & MapFlipX) != 0) tx = size - 1 - tx;
-                if ((entry & MapFlipY) != 0) py = size - 1 - py;
-                var src = tiles + (long)(entry & 0xFFF) * tileBytes + py * size + tx;
-                if (src >= ram.Length) continue;
-                var index = ram[src];
+                var dx = x + 0.5 - s.Cx;
+                var u = (dx * s.Cos + dy * s.Sin) / s.ScaleX + s.W / 2.0;
+                var v = (dy * s.Cos - dx * s.Sin) / s.ScaleY + s.H / 2.0;
+                if (u < 0 || v < 0 || u >= s.W || v >= s.H) continue;
+                var iu = (int)u;
+                var iv = (int)v;
+                if (s.FlipX) iu = s.W - 1 - iu;
+                if (s.FlipY) iv = s.H - 1 - iv;
+                var index = ram[s.Image + iv * s.W + iu];
                 if (index != 0)
-                    line[x] = Blend(line[x], _palette[index], 255);
+                    line[x] = Blend(line[x], _palette[index], s.Opacity);
             }
         }
     }
 
-    private void DrawSprites(byte[] ram, Span<uint> pixels, int w, int h, int priority)
+    /// <summary>En sprites register omräknade, så att varje rad slipper göra det.</summary>
+    private struct SpriteState
     {
-        for (var n = 0; n < Sprites; n++)
+        public bool On, FlipX, FlipY;
+        public int Priority, W, H, Opacity, X0, X1, Y0, Y1;
+        public uint Image;
+        public double Cx, Cy, Cos, Sin, ScaleX, ScaleY;
+
+        public void Update(Video v, int n)
         {
             var regs = SpriteBase + (uint)n * SpriteStride;
-            var ctrl = U16(regs + SCtrl);
-            if ((ctrl & SpriteOn) == 0 || ((ctrl >> 4) & 3) != priority) continue;
-
-            var sw = (int)Math.Clamp(U16(regs + SWidth), 1, MaxSpriteSize);
-            var sh = (int)Math.Clamp(U16(regs + SHeight), 1, MaxSpriteSize);
-            var image = U32(regs + SImage);
-            if (image + (long)sw * sh > ram.Length) continue;
-            var opacity = 255 - (int)Math.Min(U16(regs + SAlpha), 255u);
-            if (opacity == 0) continue;
-
-            var scaleX = Scale(U32(regs + SScaleX));
-            var scaleY = Scale(U32(regs + SScaleY));
-            var angle = U16(regs + SAngle) * (2 * Math.PI / 65536);
-            var cos = Math.Cos(angle);
-            var sin = Math.Sin(angle);
-            var flipX = (ctrl & SpriteFlipX) != 0;
-            var flipY = (ctrl & SpriteFlipY) != 0;
-
+            var ctrl = v.U16(regs + SCtrl);
+            Opacity = 255 - (int)Math.Min(v.U16(regs + SAlpha), 255u);
+            On = (ctrl & SpriteOn) != 0 && Opacity > 0;
+            if (!On) return;
+            Priority = (int)(ctrl >> 4) & 3;
+            FlipX = (ctrl & SpriteFlipX) != 0;
+            FlipY = (ctrl & SpriteFlipY) != 0;
+            W = (int)Math.Clamp(v.U16(regs + SWidth), 1, MaxSpriteSize);
+            H = (int)Math.Clamp(v.U16(regs + SHeight), 1, MaxSpriteSize);
+            Image = v.U32(regs + SImage);
+            ScaleX = Scale(v.U32(regs + SScaleX));
+            ScaleY = Scale(v.U32(regs + SScaleY));
+            var angle = v.U16(regs + SAngle) * (2 * Math.PI / 65536);
+            Cos = Math.Cos(angle);
+            Sin = Math.Sin(angle);
             // Vrids och skalas runt mitten; X och Y är vänster- och överkanten utan skalning
-            var cx = (int)U32(regs + SX) / 65536.0 + sw / 2.0;
-            var cy = (int)U32(regs + SY) / 65536.0 + sh / 2.0;
-            var radius = 0.5 * Math.Sqrt(sw * scaleX * sw * scaleX + sh * scaleY * sh * scaleY) + 1;
-            var x0 = Math.Max(0, (int)Math.Floor(cx - radius));
-            var x1 = Math.Min(w - 1, (int)Math.Ceiling(cx + radius));
-            var y0 = Math.Max(0, (int)Math.Floor(cy - radius));
-            var y1 = Math.Min(h - 1, (int)Math.Ceiling(cy + radius));
-
-            for (var y = y0; y <= y1; y++)
-            {
-                var dy = y + 0.5 - cy;
-                var line = pixels.Slice(y * w, w);
-                for (var x = x0; x <= x1; x++)
-                {
-                    var dx = x + 0.5 - cx;
-                    var u = (dx * cos + dy * sin) / scaleX + sw / 2.0;
-                    var v = (dy * cos - dx * sin) / scaleY + sh / 2.0;
-                    if (u < 0 || v < 0 || u >= sw || v >= sh) continue;
-                    var iu = (int)u;
-                    var iv = (int)v;
-                    if (flipX) iu = sw - 1 - iu;
-                    if (flipY) iv = sh - 1 - iv;
-                    var index = ram[image + iv * sw + iu];
-                    if (index != 0)
-                        line[x] = Blend(line[x], _palette[index], opacity);
-                }
-            }
+            Cx = (int)v.U32(regs + SX) / 65536.0 + W / 2.0;
+            Cy = (int)v.U32(regs + SY) / 65536.0 + H / 2.0;
+            var radius = 0.5 * Math.Sqrt(W * ScaleX * W * ScaleX + H * ScaleY * H * ScaleY) + 1;
+            var (sw, sh) = (v.ScreenWidth, v.ScreenHeight);
+            X0 = Math.Max(0, (int)Math.Floor(Cx - radius));
+            X1 = Math.Min(sw - 1, (int)Math.Ceiling(Cx + radius));
+            Y0 = Math.Max(0, (int)Math.Floor(Cy - radius));
+            Y1 = Math.Min(sh - 1, (int)Math.Ceiling(Cy + radius));
         }
     }
 

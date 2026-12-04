@@ -34,9 +34,16 @@ VID_BITMAP      equ     $04             ; L  RW   framebufferns adress
 VID_WIDTH       equ     $08             ; W  R
 VID_HEIGHT      equ     $0A             ; W  R
 VID_BACKDROP    equ     $0C             ; L  RW   $00RRGGBB
+VID_COPPER      equ     $10             ; L  RW   radlistans adress
 VID_PALETTE     equ     $1000           ; 256 × L $AARRGGBB
 
 VID_CTRL_BITMAP equ     1
+VID_CTRL_COPPER equ     2               ; radlistan på
+
+; Radlistan: poster à 8 byte i RAM, i radordning: W rad, W register, L värde.
+; Posten utförs innan raden ritas. Raden COP_END avslutar listan.
+COP_END         equ     $FFFF
+COP_WORD        equ     $4000           ; i registerordet: skriv värdet som word
 
 ; Tile-lager n på VID + VID_TILE + n · VID_TILE_SIZE
 VID_TILE        equ     $100

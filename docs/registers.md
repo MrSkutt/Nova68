@@ -46,11 +46,12 @@ vbl:    move.l  #$40,$ff000010      ; kvittera nivå 6
 | Offset | Namn | Stl | Åtkomst | Beskrivning |
 | --- | --- | --- | --- | --- |
 | $00 | VID_MODE | W | RW | Grafikläge 0–3 (se nedan). Ogiltiga värden blir 0 |
-| $02 | VID_CTRL | W | RW | Bit 0 = bitmapplagret på |
+| $02 | VID_CTRL | W | RW | Bit 0 = bitmapplagret på, bit 1 = radlistan på |
 | $04 | VID_BITMAP | L | RW | Framebufferns adress i RAM |
 | $08 | VID_WIDTH | W | R | Bredd i pixlar i aktuellt läge |
 | $0A | VID_HEIGHT | W | R | Höjd i pixlar i aktuellt läge |
-| $0C | VID_BACKDROP | L | RW | Bakgrundsfärg `$00RRGGBB`, syns när bitmapplagret är av |
+| $0C | VID_BACKDROP | L | RW | Bakgrundsfärg `$00RRGGBB`, syns där inget lager täcker |
+| $10 | VID_COPPER | L | RW | Radlistans adress i RAM (se nedan) |
 | $1000–$13FF | VID_PALETTE | L × 256 | RW | Palett, `$AARRGGBB` per post |
 
 | Läge | Upplösning | Format | Framebuffer |
@@ -79,8 +80,26 @@ Bilden byggs bakifrån och fram:
 8. Sprites med prioritet 3
 
 - **Ordning inom en prioritet:** en sprite med högre nummer hamnar framför en med lägre.
-- **Färger:** tiles och sprites är 8 bitar per pixel med palettindex. Index 0 är alltid genomskinligt. Palettens alfa (`$AA` i `$AARRGGBB`) blandar färgen med det som ligger bakom, där 255 är ogenomskinlig och 0 osynlig. ROM:ens palett har alfa 255.
+- **Färger:** tiles och sprites är 8 bitar per pixel med palettindex. Index 0 är alltid genomskinligt. Palettens alfa (`$AA` i `$AARRGGBB`) blandar färgen med det som ligger bakom, där 255 är ogenomskinlig och 0 osynlig. ROM:ens palett har alfa 255. Glöm inte alfa när du skriver egna färger: `$FF5050` är `$00FF5050` och syns inte i tiles och sprites.
 - **När registren läses:** de läses när bilden ritas i slutet av varje bildruta. Ändra dem i vblank så blir rörelserna jämna.
+
+### Radlistan ("copper")
+
+Radlistan ändrar videoregister mitt i bilden. Det används till delad skärm med delar som scrollar var för sig, grafik som pekas om, parallax i band, färgtoningar och rasterstaplar, och sprites som återanvänds längre ner.
+
+Listan ligger i RAM, och VID_COPPER pekar ut den. Den är på när bit 1 i VID_CTRL är satt. Varje post är 8 byte:
+
+| Offset | Stl | Innehåll |
+| --- | --- | --- |
+| 0 | W | Raden posten gäller. $FFFF avslutar listan |
+| 2 | W | Registret, som offset i videoblocket ($0000–$3FFF). Bit 14 ($4000) betyder att värdet skrivs som word, annars som långord |
+| 4 | L | Värdet. Vid word-skrivning används det nedre wordet |
+
+- **Ordning:** posterna ska ligga i radordning. Alla poster för en rad utförs innan raden ritas, så poster för rad 0 gäller hela bilden från början. Högst 8192 poster per bildruta.
+- **Vad som kan ändras:** alla videoregister, alltså lagren, scroll, kartor, tilegrafik, VID_BITMAP, bakgrundsfärg, palett och sprites. Undantagen är VID_MODE, de skrivskyddade storleksregistren och VID_COPPER, som inte byts mitt i bilden.
+- **Bara den här bildrutan:** ändringarna gäller bara bildrutan som ritas. Varje bildruta börjar med registren som CPU:n har skrivit, så listan behöver bara innehålla avvikelserna, och CPU:n ser aldrig radlistans värden.
+- **Rad *y* visar alltid rad *y* av det som pekas ut:** VID_BITMAP visar rad *y* i framebuffern, och ett tile-lager visar kartrad *y* + TL_SCROLLY. Ska en annan buffert eller karta börja från sin överkant på rad *L*, sätter man VID_BITMAP = bufferten − *L* · radlängd, eller TL_SCROLLY = önskad rad − *L*.
+- **När den läses:** listan läses när bilden ritas i slutet av bildrutan. Bygg den i vblank.
 
 ### Tile-lager – $FF01 0100 och $FF01 0120
 
@@ -213,4 +232,4 @@ En mapp på värddatorn monteras som enhet. Programmet skriver argumenten och se
 - **Buffertar** måste ligga helt i RAM.
 - **Felkoder:** −1 finns inte, −2 ogiltigt handtag, −3 åtkomst nekad, −4 för många öppna filer, −5 I/O-fel, −6 ogiltigt argument, −7 ingen enhet monterad, −8 okänt kommando.
 
-*Kommer senare: radlistan ("copper"), blitter och input.*
+*Kommer senare: blitter och input.*

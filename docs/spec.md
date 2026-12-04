@@ -53,7 +53,8 @@ Grafiken bygger på upp till fyra lager som läggs ovanpå varandra: en bitmapp,
 | 2 | 640 × 360 | 65 536 (RGB565) | Bilder, mjuka toningar |
 | 3 | 1280 × 720 | 256 ur palett | Högupplöst text och verktyg |
 
-- **Palett:** 256 poster med 24-bitars färg plus 8-bitars alfa. Paletten kan bytas per rad via en enkel radlista, en modern och enklare "copper".
+- **Palett:** 256 poster med 24-bitars färg plus 8-bitars alfa.
+- **Radlistan ("copper"):** en lista i RAM som ändrar vilket videoregister som helst på en viss rad: palett, bakgrundsfärg, scroll, kartor, bitmappspekare och sprites. Det ger delad skärm, färgtoningar, rasterstaplar och sprites som återanvänds längre ner.
 - **Bitmapplager:** en pekare till en framebuffer i RAM. Dubbelbuffring sker genom att byta pekare i vblank.
 - **Två tile-lager:** 8×8 eller 16×16 tiles, kartor upp till 256×256, mjuk scrollning i båda riktningar och valbar parallax.
 - **Sprites:** 256 hårdvarusprites, upp till 64×64 pixlar, med spegling, skalning, rotation, prioritet och genomskinlighet. Inga begränsningar per rad.
