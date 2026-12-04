@@ -21,6 +21,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Retro fonts for the themes; see Assets/Fonts/LICENSES.md -->
+    <AvaloniaResource Include="Assets\Fonts\*.ttf" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- The SDK include files, so that include "nova68.i" works without -i -->
     <None Include="..\..\sdk\*.i" Link="sdk\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

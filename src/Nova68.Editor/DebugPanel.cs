@@ -13,17 +13,17 @@ namespace Nova68.Editor;
 /// <summary>The debugger panel: controls, registers, disassembly and a memory view.</summary>
 public sealed class DebugPanel : Border
 {
-    private static readonly IBrush Normal = Palette.Brush(Palette.Text);
-    private static readonly IBrush Changed = Palette.Brush(Color.Parse("#FFB454"));
-    private static readonly IBrush Dim = Palette.Brush(Palette.Dim);
-    private static readonly IBrush Label = Palette.Brush(Palette.For(TokenKind.Label));
-    private static readonly IBrush Current = Palette.Brush(Color.Parse("#FFD866"));
+    private static IBrush Normal => Palette.Brush(Palette.PanelText);
+    private static IBrush Changed => Palette.Brush(Palette.Readable(Palette.Panel, Color.Parse("#FFB454"), Color.Parse("#C25E00"), Color.Parse("#8A3A00")));
+    private static IBrush Dim => Palette.Brush(Palette.PanelDim);
+    private static IBrush Label => Palette.Brush(Palette.Readable(Palette.Panel, Palette.For(TokenKind.Label), Palette.PanelText));
+    private static IBrush Current => Palette.Brush(Palette.Highlight);
 
     private readonly TextBlock _status = new() { FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 0, 0, 6) };
     private readonly SelectableTextBlock _registers = Mono();
     private readonly SelectableTextBlock _disassembly = Mono();
     private readonly SelectableTextBlock _memory = Mono();
-    private readonly TextBox _address = new() { FontFamily = Palette.Mono, FontSize = 12, Width = 170, Text = "$00100000" };
+    private readonly TextBox _address = new() { FontSize = 12, Width = 170, Text = "$00100000" };
     private CpuState? _previous;
 
     /// <summary>A button was pressed: continue, pause, step, stepOver, stepFrame, reset or stop.</summary>
@@ -37,8 +37,6 @@ public sealed class DebugPanel : Border
 
     public DebugPanel()
     {
-        Background = Palette.Brush(Palette.Panel);
-        BorderBrush = Palette.Brush(Color.Parse("#232842"));
         BorderThickness = new Thickness(1, 0, 0, 0);
         Width = 380;
 
@@ -83,21 +81,54 @@ public sealed class DebugPanel : Border
                 },
             },
         };
+        ApplyTheme();
         ShowIdle();
     }
 
+    private readonly List<TextBlock> _headings = [];
+    private string _lastReason = "";
+    private byte[]? _lastMemory;
+    private uint _lastMemoryAddress;
+
     private static SelectableTextBlock Mono() => new()
     {
-        FontFamily = Palette.Mono, FontSize = 12, Foreground = Normal, TextWrapping = TextWrapping.NoWrap,
+        FontSize = 12, TextWrapping = TextWrapping.NoWrap,
     };
 
-    private static TextBlock Heading(string text) => new()
+    private TextBlock Heading(string text)
     {
-        Text = text, Foreground = Dim, FontSize = 11, Margin = new Thickness(0, 10, 0, 3),
-    };
+        var h = new TextBlock { Text = text, FontSize = 11, Margin = new Thickness(0, 10, 0, 3) };
+        _headings.Add(h);
+        return h;
+    }
+
+    /// <summary>Takes the current theme's colours and font, and draws the last state again.</summary>
+    public void ApplyTheme()
+    {
+        Background = Palette.Brush(Palette.Panel);
+        BorderBrush = Palette.Brush(Palette.Border);
+        foreach (var t in new[] { _registers, _disassembly, _memory })
+        {
+            t.FontFamily = Palette.Mono;
+            t.Foreground = Normal;
+        }
+        _address.FontFamily = Palette.Mono;
+        foreach (var h in _headings) h.Foreground = Dim;
+        var previous = _previous;
+        if (previous is not null)
+        {
+            _previous = null;
+            ShowStopped(_lastReason, previous);
+            _previous = previous;
+        }
+        else if (_status.Text?.StartsWith("Not running") == true) ShowIdle();
+        else ShowRunning();
+        if (_lastMemory is not null) ShowMemory(_lastMemoryAddress, _lastMemory);
+    }
 
     public void ShowIdle()
     {
+        _previous = null;
         _status.Text = "Not running. F5 runs the program; click left of a line number for a breakpoint.";
         _status.TextWrapping = TextWrapping.Wrap;
         _status.Foreground = Dim;
@@ -111,6 +142,7 @@ public sealed class DebugPanel : Border
 
     public void ShowStopped(string reason, CpuState s)
     {
+        _lastReason = reason;
         _status.Text = reason switch
         {
             "breakpoint" => "Stopped at a breakpoint",
@@ -216,6 +248,8 @@ public sealed class DebugPanel : Border
 
     public void ShowMemory(uint address, byte[] data)
     {
+        _lastMemory = data;
+        _lastMemoryAddress = address;
         var sb = new StringBuilder();
         for (var row = 0; row < data.Length; row += 16)
         {

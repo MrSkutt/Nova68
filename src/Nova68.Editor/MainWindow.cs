@@ -56,6 +56,10 @@ public sealed class MainWindow : Window
     private readonly TabControl _tabs = new();
     private readonly ListBox _messages = new();
     private readonly TextBlock _position = new();
+    private readonly DockPanel _statusBar = new() { Height = 24 };
+    private readonly GridSplitter _splitter = new() { ResizeDirection = GridResizeDirection.Rows };
+    private Menu _menu = null!;
+    private readonly List<MenuItem> _themeItems = [];
     private readonly TextBlock _state = new();
     private readonly MachineProcess _machine = new();
     private readonly KeyModifiers _cmd = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
@@ -72,12 +76,11 @@ public sealed class MainWindow : Window
         Title = "Nova 68";
         Width = _settings.Width;
         Height = _settings.Height;
-        Background = Palette.Brush(Palette.Panel);
 
-        _machine.Output += line => Dispatcher.UIThread.Post(() => AddMessage(line, Palette.Text));
+        _machine.Output += line => Dispatcher.UIThread.Post(() => AddMessage(line, Msg.Text));
         _machine.Exited += code => Dispatcher.UIThread.Post(() =>
         {
-            AddMessage(code == 0 ? "The machine was closed." : $"The machine stopped with code {code}.", Palette.Dim);
+            AddMessage(code == 0 ? "The machine was closed." : $"The machine stopped with code {code}.", Msg.Dim);
             EndSession();
             UpdateState();
         });
@@ -85,6 +88,7 @@ public sealed class MainWindow : Window
         _debug.MemoryRequested += address => _session?.Send(new Nova68.Host.DebugCommand("memory", Address: address, Length: 256));
 
         Content = Layout();
+        ApplyTheme(Themes.ByName(_settings.Theme));
         UpdateState();
 
         var files = args.Where(File.Exists).Select(System.IO.Path.GetFullPath).ToList();
@@ -111,31 +115,24 @@ public sealed class MainWindow : Window
         };
 
         _messages.Classes.Add("messages");
-        _messages.Background = Palette.Brush(Palette.Panel);
-        _messages.FontFamily = Palette.Mono;
         _messages.FontSize = 12.5;
         _messages.SelectionChanged += (_, _) =>
         {
             if (_messages.SelectedItem is Control { Tag: Diagnostic d }) GoTo(d);
         };
 
-        var status = new DockPanel
-        {
-            Background = Palette.Brush(Color.Parse("#1A2340")),
-            Height = 24,
-            Children = { _state, _position },
-        };
+        var status = _statusBar;
+        status.Children.AddRange([_state, _position]);
         DockPanel.SetDock(_state, Dock.Right);
         foreach (var t in new[] { _state, _position })
         {
             t.VerticalAlignment = VerticalAlignment.Center;
             t.Margin = new Thickness(10, 0);
             t.FontSize = 12;
-            t.Foreground = Palette.Brush(Palette.Text);
         }
 
         var code = new Grid { RowDefinitions = new RowDefinitions($"*,4,{_settings.MessagesHeight}") };
-        var splitter = new GridSplitter { Background = Palette.Brush(Color.Parse("#232842")), ResizeDirection = GridResizeDirection.Rows };
+        var splitter = _splitter;
         Grid.SetRow(_tabs, 0);
         Grid.SetRow(splitter, 1);
         Grid.SetRow(_messages, 2);
@@ -146,7 +143,7 @@ public sealed class MainWindow : Window
         middle.Children.AddRange([_debug, code]);
 
         var grid = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
-        var menu = Menu();
+        var menu = _menu = Menu();
         Grid.SetRow(menu, 0);
         Grid.SetRow(middle, 1);
         Grid.SetRow(status, 2);
@@ -224,6 +221,11 @@ public sealed class MainWindow : Window
                 },
                 new MenuItem
                 {
+                    Header = "_View",
+                    Items = { ThemeMenu() },
+                },
+                new MenuItem
+                {
                     Header = "_Build",
                     Items =
                     {
@@ -248,6 +250,63 @@ public sealed class MainWindow : Window
                 },
             },
         };
+    }
+
+    private MenuItem ThemeMenu()
+    {
+        var menu = new MenuItem { Header = "_Theme" };
+        foreach (var theme in Themes.All)
+        {
+            var t = theme;
+            var item = new MenuItem
+            {
+                Header = t.Name, ToggleType = MenuItemToggleType.Radio, GroupName = "theme",
+                Command = new Command(() => ApplyTheme(t)),
+            };
+            _themeItems.Add(item);
+            menu.Items.Add(item);
+        }
+        return menu;
+    }
+
+    /// <summary>Colours every part of the window with the theme, and remembers it.</summary>
+    private void ApplyTheme(EditorTheme theme)
+    {
+        Palette.Apply(theme);
+        _settings.Theme = theme.Name;
+        foreach (var item in _themeItems) item.IsChecked = (string?)item.Header == theme.Name;
+
+        var t = Palette.Theme;
+        Background = Palette.Brush(t.WindowBg);
+        _menu.Background = Palette.Brush(t.MenuBg);
+        _menu.Foreground = Palette.Brush(Palette.Readable(t.MenuBg, t.MenuFg, t.EditorFg));
+        _tabs.Background = Palette.Brush(t.WindowBg);
+        _splitter.Background = Palette.Brush(t.SplitterColor);
+        _messages.Background = Palette.Brush(Palette.Panel);
+        _messages.FontFamily = Palette.Mono;
+        foreach (var item in _messages.Items.OfType<TextBlock>())
+            if (_kinds.TryGetValue(item, out var kind)) item.Foreground = Palette.Brush(ColorOf((Msg)kind));
+        _statusBar.Background = Palette.Brush(Palette.StatusBg);
+        _state.Foreground = Palette.Brush(Palette.StatusText);
+        foreach (var d in _docs) ThemeDocument(d);
+        _debug.ApplyTheme();
+        UpdatePosition();
+    }
+
+    private void ThemeDocument(EditorDocument d)
+    {
+        var ed = d.Editor;
+        ed.FontFamily = Palette.Mono;
+        ed.Background = Palette.Brush(Palette.Background);
+        ed.Foreground = Palette.Brush(Palette.Text);
+        ed.LineNumbersForeground = Palette.Brush(Palette.Dim);
+        ed.TextArea.TextView.CurrentLineBackground = Palette.Brush(Palette.CurrentLine);
+        ed.TextArea.SelectionBrush = Palette.Brush(Palette.Selection);
+        ed.TextArea.SelectionForeground = null;
+        ed.TextArea.CaretBrush = Palette.Brush(Palette.Text);
+        d.Title.Foreground = Palette.Brush(Palette.Readable(Palette.Theme.WindowBg, Palette.Theme.MenuFg, Palette.Text));
+        ed.TextArea.TextView.Redraw();
+        d.Margin.InvalidateVisual();
     }
 
     /// <summary>The examples that come with Nova 68, found next to the editor or in the source tree.</summary>
@@ -296,7 +355,7 @@ public sealed class MainWindow : Window
         var close = new Button
         {
             Content = "×", Padding = new Thickness(5, 0), Margin = new Thickness(6, 0, 0, 0), FontSize = 13,
-            Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Center,
+            Background = Brushes.Transparent, BorderThickness = new Thickness(0), VerticalAlignment = VerticalAlignment.Center,
         };
         var tab = new TabItem
         {
@@ -308,6 +367,7 @@ public sealed class MainWindow : Window
         editor.TextArea.LeftMargins.Insert(0, margin);
         var doc = new EditorDocument { Path = path, Editor = editor, Tab = tab, Title = title, Breakpoints = breakpoints, Margin = margin };
         breakpoints.Changed += SendBreakpoints;
+        ThemeDocument(doc);
         editor.TextArea.TextView.BackgroundRenderers.Add(doc.Execution);
         if (path is null) doc.Untitled = ++_untitled;
         editor.TextArea.TextView.BackgroundRenderers.Add(doc.Errors);
@@ -354,7 +414,7 @@ public sealed class MainWindow : Window
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            AddMessage($"Cannot open {path}: {e.Message}", Palette.Error);
+            AddMessage($"Cannot open {path}: {e.Message}", Msg.Error);
         }
     }
 
@@ -383,7 +443,7 @@ public sealed class MainWindow : Window
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            AddMessage($"Cannot save {doc.Path}: {e.Message}", Palette.Error);
+            AddMessage($"Cannot save {doc.Path}: {e.Message}", Msg.Error);
             return false;
         }
     }
@@ -506,7 +566,7 @@ public sealed class MainWindow : Window
         var path = doc.Path;
 
         _messages.Items.Clear();
-        AddMessage($"Assembling {System.IO.Path.GetFileName(path)}…", Palette.Dim);
+        AddMessage($"Assembling {System.IO.Path.GetFileName(path)}…", Msg.Dim);
         var result = await Task.Run(() => Builder.Build(path));
         var asm = result.Assembly;
 
@@ -521,16 +581,16 @@ public sealed class MainWindow : Window
         {
             foreach (var e in asm.Errors)
             {
-                var item = AddMessage($"{System.IO.Path.GetFileName(e.File)}:{e.Line}: {e.Message}", Palette.Error);
+                var item = AddMessage($"{System.IO.Path.GetFileName(e.File)}:{e.Line}: {e.Message}", Msg.Error);
                 item.Tag = e;
             }
-            AddMessage($"{asm.Errors.Count} error{(asm.Errors.Count == 1 ? "" : "s")}.", Palette.Error);
+            AddMessage($"{asm.Errors.Count} error{(asm.Errors.Count == 1 ? "" : "s")}.", Msg.Error);
             GoTo(asm.Errors[0]);
             UpdatePosition();
             return;
         }
 
-        AddMessage($"{System.IO.Path.GetFileName(result.ProgramPath)}: text {asm.TextSize}, data {asm.DataSize}, bss {asm.BssSize} bytes ({result.Time.TotalMilliseconds:F0} ms)", Palette.Ok);
+        AddMessage($"{System.IO.Path.GetFileName(result.ProgramPath)}: text {asm.TextSize}, data {asm.DataSize}, bss {asm.BssSize} bytes ({result.Time.TotalMilliseconds:F0} ms)", Msg.Ok);
         if (!run) return;
         try
         {
@@ -541,11 +601,11 @@ public sealed class MainWindow : Window
             _debug.Map = _map;
             _debug.IsVisible = true;
             _machine.Start(result.ProgramPath!, _session.Endpoint);
-            AddMessage("The machine is running. F12 resets it, Shift+F5 here stops it.", Palette.Dim);
+            AddMessage("The machine is running. F12 resets it, Shift+F5 here stops it.", Msg.Dim);
         }
         catch (Exception e)
         {
-            AddMessage($"Cannot start the machine: {e.Message}", Palette.Error);
+            AddMessage($"Cannot start the machine: {e.Message}", Msg.Error);
         }
         UpdateState();
     }
@@ -555,7 +615,7 @@ public sealed class MainWindow : Window
         if (!_machine.IsRunning) return;
         _machine.Stop();
         EndSession();
-        AddMessage("The machine was stopped.", Palette.Dim);
+        AddMessage("The machine was stopped.", Msg.Dim);
         UpdateState();
     }
 
@@ -669,9 +729,22 @@ public sealed class MainWindow : Window
 
     // ── Status ───────────────────────────────────────────────────────
 
-    private TextBlock AddMessage(string text, Color color)
+    private enum Msg { Text, Dim, Error, Ok }
+
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<TextBlock, object> _kinds = new();
+
+    private static Color ColorOf(Msg kind) => kind switch
     {
-        var item = new TextBlock { Text = text, Foreground = Palette.Brush(color), TextWrapping = TextWrapping.NoWrap };
+        Msg.Dim => Palette.PanelDim,
+        Msg.Error => Palette.Error,
+        Msg.Ok => Palette.Ok,
+        _ => Palette.PanelText,
+    };
+
+    private TextBlock AddMessage(string text, Msg kind)
+    {
+        var item = new TextBlock { Text = text, Foreground = Palette.Brush(ColorOf(kind)), TextWrapping = TextWrapping.NoWrap };
+        _kinds.AddOrUpdate(item, kind);
         _messages.Items.Add(item);
         _messages.ScrollIntoView(item);
         return item;
@@ -697,7 +770,7 @@ public sealed class MainWindow : Window
         var caret = doc.Editor.TextArea.Caret;
         var error = _lastErrors.FirstOrDefault(e => e.File == doc.Path && e.Line == caret.Line);
         _position.Text = error is not null ? $"Line {caret.Line}: {error.Message}" : $"Line {caret.Line}, column {caret.Column}";
-        _position.Foreground = Palette.Brush(error is not null ? Palette.Error : Palette.Text);
+        _position.Foreground = Palette.Brush(error is not null ? Palette.Readable(Palette.StatusBg, Palette.Error, Colors.White) : Palette.StatusText);
     }
 
     private void UpdateState() =>

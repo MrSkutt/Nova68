@@ -235,7 +235,7 @@ public sealed class BreakpointMargin : AbstractMargin
 /// <summary>A yellow background on the line where the CPU stands.</summary>
 public sealed class ExecutionMarker : IBackgroundRenderer
 {
-    private static readonly IBrush Fill = Palette.Brush(Color.FromArgb(70, 0xFF, 0xD8, 0x66));
+    private static IBrush Fill => Palette.Brush(Color.FromArgb(70, 0xFF, 0xD8, 0x66));
 
     public int? Line { get; set; }
     public KnownLayer Layer => KnownLayer.Background;

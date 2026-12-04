@@ -5,40 +5,14 @@ using AvaloniaEdit.Rendering;
 
 namespace Nova68.Editor;
 
-/// <summary>The editor's colours.</summary>
-public static class Palette
-{
-    public static readonly Color Background = Color.Parse("#141722");
-    public static readonly Color Panel = Color.Parse("#0E1018");
-    public static readonly Color Text = Color.Parse("#D6DEEB");
-    public static readonly Color Dim = Color.Parse("#5A6378");
-    public static readonly Color CurrentLine = Color.Parse("#1C2030");
-    public static readonly Color Selection = Color.Parse("#2A3A5E");
-    public static readonly Color Error = Color.Parse("#FF5370");
-    public static readonly Color Ok = Color.Parse("#7FD962");
-
-    public static readonly FontFamily Mono = new("Menlo, Consolas, DejaVu Sans Mono, Courier New, monospace");
-
-    public static IBrush Brush(Color c) => new SolidColorBrush(c);
-
-    public static Color For(TokenKind kind) => kind switch
-    {
-        TokenKind.Comment => Color.Parse("#637393"),
-        TokenKind.Label => Color.Parse("#FFCB6B"),
-        TokenKind.Mnemonic => Color.Parse("#82AAFF"),
-        TokenKind.Directive => Color.Parse("#C792EA"),
-        TokenKind.Register => Color.Parse("#F78C6C"),
-        TokenKind.Number => Color.Parse("#B5E07A"),
-        TokenKind.String => Color.Parse("#ECC48D"),
-        TokenKind.MacroArg => Color.Parse("#FF8FA3"),
-        _ => Text,
-    };
-}
-
 /// <summary>Colours 68k assembler line by line with <see cref="AsmSyntax"/>.</summary>
 public sealed class AsmColorizer : DocumentColorizingTransformer
 {
-    private static readonly Dictionary<TokenKind, IBrush> Brushes =
+    private static Dictionary<TokenKind, IBrush> Brushes = Make();
+
+    static AsmColorizer() => Palette.Changed += () => Brushes = Make();
+
+    private static Dictionary<TokenKind, IBrush> Make() =>
         Enum.GetValues<TokenKind>().ToDictionary(k => k, k => Palette.Brush(Palette.For(k)));
 
     protected override void ColorizeLine(DocumentLine line)
@@ -63,8 +37,8 @@ public sealed class AsmColorizer : DocumentColorizingTransformer
 public sealed class ErrorMarkers : IBackgroundRenderer
 {
     private readonly HashSet<int> _lines = [];
-    private static readonly IBrush Fill = Palette.Brush(Color.FromArgb(40, Palette.Error.R, Palette.Error.G, Palette.Error.B));
-    private static readonly Pen Wave = new(Palette.Brush(Palette.Error), 1.2);
+    private static IBrush Fill => Palette.Brush(Color.FromArgb(48, Palette.Error.R, Palette.Error.G, Palette.Error.B));
+    private static Pen Wave => new(Palette.Brush(Palette.Error), 1.2);
 
     public KnownLayer Layer => KnownLayer.Background;
 
