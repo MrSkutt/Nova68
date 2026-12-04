@@ -97,7 +97,7 @@ public sealed class ProgramLoadingTests : IDisposable
         File.WriteAllBytes(Path.Combine(_dir, "rts.n68"), BuildProgram([0x702A, 0x4E75], [], 0)); // moveq #42,d0; rts
         using var m = Boot("rts.n68");
 
-        Assert.Equal("Programmet avslutades med kod 42.", TextScreen.Read(m)[0]);
+        Assert.Equal("Program exited with code 42.", TextScreen.Read(m)[0]);
         Assert.Equal(1u, m.Video.Read(Video.Mode, 2));
     }
 
@@ -116,30 +116,30 @@ public sealed class ProgramLoadingTests : IDisposable
         File.WriteAllBytes(Path.Combine(_dir, "exit.n68"), BuildProgram(code, [], 0));
         using var m = Boot("exit.n68", frames: 8);
 
-        Assert.Equal("Programmet avslutades med kod 7.", TextScreen.Read(m)[0]);
+        Assert.Equal("Program exited with code 7.", TextScreen.Read(m)[0]);
         Assert.Equal(1u, m.Video.Read(Video.Mode, 2));
         Assert.Equal(MemoryMap.RomBase, m.Bus.Read32(0x78) & 0xFFF0_0000);
         Assert.True(m.System.Frame > 0 && m.Bus.Read32(0x400) > 3); // vblank går fortfarande
     }
 
     [Theory]
-    [InlineData("saknas.n68", null, "filen finns inte")]
-    [InlineData("text.n68", "inte ett program", "inte ett Nova 68-program")]
-    [InlineData("../utanför.n68", null, "åtkomst nekad")]
+    [InlineData("missing.n68", null, "file not found")]
+    [InlineData("text.n68", "not a program", "not a Nova 68 program")]
+    [InlineData("../outside.n68", null, "access denied")]
     public void Load_errors_are_shown(string path, string? content, string error)
     {
         if (content is not null)
             File.WriteAllText(Path.Combine(_dir, path), content);
         using var m = Boot(path);
 
-        Assert.Equal($"  Kunde inte starta {path}: {error}", TextScreen.Read(m)[7]);
+        Assert.Equal($"  Could not start {path}: {error}", TextScreen.Read(m)[7]);
     }
 
     [Fact]
     public void Without_boot_program_rom_stays_idle()
     {
         using var m = Boot(null);
-        Assert.Equal("  Klar.", TextScreen.Read(m)[6]);
+        Assert.Equal("  Ready.", TextScreen.Read(m)[6]);
         Assert.Equal("", TextScreen.Read(m)[7]);
     }
 }

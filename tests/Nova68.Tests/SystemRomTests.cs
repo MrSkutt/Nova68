@@ -65,8 +65,8 @@ public class SystemRomTests
         Assert.Equal(640, m.Video.ScreenWidth);
         Assert.Equal("  N O V A   6 8", text[1]);
         Assert.Equal("  68040 · 100 MHz · 128 MB RAM", text[3]);
-        Assert.Equal("  System-ROM 0.1", text[4]);
-        Assert.Equal("  Klar.", text[6]);
+        Assert.Equal("  System ROM 0.1", text[4]);
+        Assert.Equal("  Ready.", text[6]);
         // Startskärmen ritas bara med bakgrund 0 och textfärgerna 3, 14 och 15.
         var screen = (int)m.Video.Read(Video.Bitmap, 4);
         var used = m.Bus.Ram.AsSpan(screen, 640 * 360).ToArray().Distinct().Order();
@@ -150,6 +150,6 @@ public class SystemRomTests
     {
         using var m = RunProgram([0x4AFC]); // illegal
 
-        Assert.Equal("*** Undantag 4 (otillåten instruktion) vid $00100000 ***", TextScreen.Read(m)[8]);
+        Assert.Equal("*** Exception 4 (illegal instruction) at $00100000 ***", TextScreen.Read(m)[8]);
     }
 }
