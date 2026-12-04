@@ -1,0 +1,118 @@
+# Nova 68
+
+**A made-up home computer with a real 68040, for writing assembler the way it felt on the Atari ST and the Amiga, without their limits and hassle.**
+
+Nova 68 is an emulator for a computer that never existed. It has a real 68040 CPU with an FPU, 128 MB of flat RAM, tile layers, 256 hardware sprites, a "copper" line list, a 32-voice synth sound chip and a small system ROM. Everything is memory-mapped, documented and predictable, so you write 68k code with rmac or vasm, run it, and see and hear the result straight away.
+
+![The sprite demo: parallax tile layers and rotating sprites](docs/images/sprites.png)
+
+## What it has
+
+- **CPU:** a 68040 with FPU at 100 MHz, emulated by [Musashi](https://github.com/kstenerud/Musashi). Real 68k machine code, so rmac, vasm, vbcc and gcc m68k all work.
+- **Graphics:**
+  - Modes from 320 × 180 to 1280 × 720, with a 256-colour palette with alpha, or RGB565.
+  - A bitmap layer.
+  - Two tile layers with wrapping maps and smooth scrolling.
+  - 256 sprites up to 64 × 64 with scaling, rotation, flipping, priority and transparency, with no per-line limits.
+- **Line list ("copper"):** changes any video register on any line. Split screens with parts that scroll on their own, re-pointed graphics, colour gradients, raster bars and reused sprites.
+- **Sound:** 32 voices with the voice model of the synth in [AMOS Like Basic](https://github.com/MrSkutt/AmosLikeBasic). Each voice has:
+  - two oscillators with the SID's combined waveforms, ring modulation and sync
+  - a resonant filter with its own envelope, ADSR, two LFOs, vibrato and echo
+  - optional sample playback from RAM in place of oscillator 1
+
+  The voices are mixed to 48 kHz stereo. A programmable timer clocked by the audio keeps music sample-exact.
+- **System ROM** (in 68k assembler), with an API through `TRAP #1`:
+  - text output with UTF-8
+  - file access to a folder on the host
+  - a loader for `.n68` programs, which have the same layout as an Atari TOS PRG
+  - a tracker player
+- **Tracker music:** songs from the tracker in AMOS Like Basic are converted with `nova68-convert` and played by the ROM's 68k player. A comparison tool plays every bundled song in both, sample by sample: some match bit for bit and the rest differ by at most about −50 dB.
+
+![The copper demo: a per-line sky gradient, raster bars and two split scrollers](docs/images/copper.png)
+
+## Getting started
+
+You need:
+
+- the [.NET 11 SDK](https://dotnet.microsoft.com/)
+- CMake and a C compiler, to build the Musashi CPU core
+- [rmac](https://rmac.is-slick.com/) or [vasm](http://sun.hasenbraten.de/vasm/), only to assemble your own programs or change the ROM. The built ROM and the examples are committed.
+
+Build and test:
+
+```sh
+dotnet build
+dotnet test
+```
+
+Run an example:
+
+```sh
+dotnet run --project src/Nova68.Host -- examples/sprites/sprites.n68
+```
+
+Esc quits and F12 resets. Without a program the machine starts at the ROM's start screen.
+
+## Examples
+
+| Example | Shows |
+| --- | --- |
+| [hello](examples/hello/hello.s) | Text output through the ROM and counting frames |
+| [synth](examples/synth/synth.s) | The sound chip driven directly: an acid bass and an arpeggio with echo |
+| [music](examples/music/music.s) | Loading a converted tracker song and playing it with the ROM's player |
+| [sprites](examples/sprites/sprites.s) | Parallax tile layers, rotating and scaling sprites with alpha, and music |
+| [copper](examples/copper/copper.s) | The line list: a sky gradient, raster bars and one tile layer split into two scrollers |
+
+## Writing your own program
+
+```asm
+        include "nova68.i"
+
+        text
+start:  lea     hello,a0
+        rom     ROM_PRINT               ; moveq #ROM_PRINT,d0 + trap #1
+.wait:  rom     ROM_WAITVBL             ; stay here; Esc quits the machine
+        bra.s   .wait
+
+        data
+hello:  dc.b    "Hello, world!",10,0
+```
+
+```sh
+rmac -p -m68040 -i sdk -o hello.n68 hello.s
+dotnet run --project src/Nova68.Host -- hello.n68
+```
+
+The program's folder is mounted as a drive, so the program can read and write files next to it. [sdk/README.md](sdk/README.md) lists the include files and what keeps source code working in both rmac and vasm.
+
+## Documentation
+
+- [docs/spec.md](docs/spec.md): the machine's design and the decisions behind it
+- [docs/registers.md](docs/registers.md): every hardware register (system, timer, video, line list, tile layers, sprites, sound, file interface)
+- [docs/rom.md](docs/rom.md): the system ROM, its API, the program format and the tracker player
+- [docs/song.md](docs/song.md): the `.n68s` song format
+
+## Project layout
+
+| Folder | Contents |
+| --- | --- |
+| `src/Nova68.Core` | The machine: CPU binding, bus, video, sound, timer and file interface. No window dependencies |
+| `src/Nova68.Host` | The machine window, sound output and input through SDL3 |
+| `src/Nova68.Music` | Reads AMOS Like Basic tracker songs and writes `.n68s` |
+| `src/Nova68.Convert` | The `nova68-convert` command-line tool |
+| `native` | Musashi and a thin C layer, built with CMake as part of `dotnet build` |
+| `rom` | The system ROM in 68k assembler, and the built `nova68.rom` |
+| `sdk` | Include files for programs |
+| `examples` | Example programs, source and built |
+| `tests` | Unit tests for the CPU, ROM, video, sound, timer, player and converter |
+| `tools` | `AlbCompare`, which checks the sound against AMOS Like Basic, and `rmac-precedence.py` |
+
+## Status
+
+Done: the CPU, the system ROM with program loading and files, graphics (bitmap, tile layers, sprites, line list), the sound chip, the timer, and tracker playback.
+
+Still to come: the blitter, keyboard/mouse/game controller input, streaming sound with reverb and delay, a built-in assembler, the editor with a debugger, and a Basic inspired by AMOS Like Basic.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). Musashi (MIT), SoftFloat and the font8x8 font (public domain) keep their own terms, as noted there.
