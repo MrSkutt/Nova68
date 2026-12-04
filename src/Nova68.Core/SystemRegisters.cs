@@ -2,7 +2,7 @@ namespace Nova68.Core;
 
 /// <summary>
 /// System registers at $FF00 0000: machine id, interrupt control, frame counter and the timer.
-/// Se docs/registers.md.
+/// See docs/manual/26-system.md.
 /// </summary>
 public sealed class SystemRegisters : IDevice
 {

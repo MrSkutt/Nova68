@@ -1,4 +1,4 @@
-# Nova 68 – system ROM
+# The system ROM
 
 The system ROM is at $F000 0000 and is written in 68k assembler (`rom/nova68.s`).
 It starts the machine, shows a text screen, loads and runs programs, plays tracker songs and offers a small API through `TRAP #1`.
@@ -94,7 +94,7 @@ hello:  dc.b    "Hello, world!",10,0
 | 21 | GetChar | D1 = 0: return at once, ≠ 0: wait for a key | D0 = the next typed character (Unicode), 0 = none |
 
 - **WaitVbl** uses `STOP` and sets the interrupt mask to 0 until the call returns. It must not be called from an interrupt routine, and vblank must be enabled in IRQ_ENABLE.
-- **The file functions** go straight to the file interface. Modes and error codes are in [registers.md](registers.md#file-and-host-interface--ff05-0000).
+- **The file functions** go straight to the file interface. Modes and error codes are in [The system, the timer and files](26-system.md).
 - **SetVblHook:** the routine is called with `JSR` from the ROM's vblank routine after the interrupt has been acknowledged, and ends with `RTS`. All registers are saved around the call.
 
 ## Programs
@@ -137,7 +137,7 @@ The relocation table starts with the offset of the first long to relocate (0 = n
 
 ## The tracker player
 
-The ROM plays songs from the tracker in AMOS Like Basic, converted to `.n68s` (see [song.md](song.md)). The song is read into RAM, for example with Load, and started with MusicPlay:
+The ROM plays songs from the tracker in AMOS Like Basic, converted to `.n68s` (see [Songs and the tracker player](33-songs.md)). The song is read into RAM, for example with Load, and started with MusicPlay:
 
 ```asm
         lea     songfile,a0

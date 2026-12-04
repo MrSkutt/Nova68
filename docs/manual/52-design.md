@@ -1,4 +1,6 @@
-# Nova 68 – specification (draft)
+# Design notes
+
+This chapter is the specification the machine was built from: the principles, the decisions and the ideas for later.
 
 Dec 3, 2026 · Mattias Schütt
 
@@ -32,7 +34,7 @@ The machine has a 68040 with FPU at a nominal 100 MHz, 128 MB of RAM in a single
 | $FF04 0000 | 64 kB | Keyboard, mouse and game controllers |
 | $FF05 0000 | 64 kB | File and host interface |
 
-The registers are described in detail in [registers.md](registers.md) and the system ROM in [rom.md](rom.md).
+The registers are described in detail in Part 2 of this manual and the system ROM in [The system ROM](32-rom.md).
 
 | Interrupt level | Source |
 | --- | --- |

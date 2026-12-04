@@ -2,14 +2,14 @@
 ;
 ;       include "nova68.i"
 ;
-; Build a program with:  nova68-asm prog.s  (the built-in assembler, see docs/assembler.md)
+; Build a program with:  nova68-asm prog.s  (the built-in assembler, see docs/manual/31-assembler.md)
 ;   or rmac -p -m68040 -i<sdk> -o prog.n68 prog.s
 ;   or vasmm68k_mot -Ftos -m68040 -quiet -I<sdk> -o prog.n68 prog.s
 ;
 ; Source code should work in both rmac and vasm: macros as "macro name" … "endm",
 ; sections with text, data and bss, and no local labels named like size
 ; suffixes (.b, .w, .l, .s, .d, .p) or short register names (.r, .x).
-; See docs/rom.md for the API and docs/registers.md for the hardware.
+; See docs/manual/32-rom.md for the API and Part 2 of the manual for the hardware.
 
         include "hardware.i"
 

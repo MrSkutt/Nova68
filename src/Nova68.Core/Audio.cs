@@ -2,7 +2,7 @@ namespace Nova68.Core;
 
 /// <summary>
 /// The sound chip at $FF03 0000: 32 voices with the same voice model as the synth in
-/// AMOS Like Basic (ChiptuneSynth), mixed to stereo. See docs/registers.md.
+/// AMOS Like Basic (ChiptuneSynth), mixed to stereo. See docs/manual/24-sound.md.
 /// </summary>
 /// <remarks>
 /// <para>

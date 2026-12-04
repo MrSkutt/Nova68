@@ -1,6 +1,6 @@
 ; Nova 68 – the tracker player
 ;
-; Plays songs in the .n68s format (docs/song.md), converted from the tracker in
+; Plays songs in the .n68s format (docs/manual/33-songs.md), converted from the tracker in
 ; AMOS Like Basic. The logic follows ChiptuneSynth.Tracker.cs in AMOS Like Basic
 ; function by function: StartTrack, TrackTick, ReadRow, TickEffects,
 ; UpdateTrackVoice, TriggerTrackNote, SetVoiceFromInstrument and AdvanceRow.
@@ -91,7 +91,7 @@ OVR_RES         equ     1
 OVR_PW          equ     2
 OVR_PAN         equ     3
 
-; The song's header and instruments (docs/song.md)
+; The song's header and instruments (docs/manual/33-songs.md)
 H_CHANNELS      equ     $06
 H_SPEED         equ     $08
 H_TEMPO         equ     $0A

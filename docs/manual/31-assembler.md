@@ -27,6 +27,15 @@ Nova 68 has its own 68k assembler, `Nova68.Assembler`. It handles the 68000–68
 
 The SDK (`nova68.i`, `hardware.i`) comes with the machine and the command-line tool, so `include "nova68.i"` works without `-i`. Files are looked up next to the including file first, then in the `-i` folders, then in the SDK.
 
+## The include files
+
+| File | Contents |
+| --- | --- |
+| `nova68.i` | The ROM API's function numbers, file modes and the `rom` macro. Includes `hardware.i` |
+| `hardware.i` | Hardware registers, vectors and error codes. Shared with the system ROM |
+
+`nova68.i` also has the `rom` macro, which calls a ROM function: `rom ROM_PRINT` is `moveq #ROM_PRINT,d0` and `trap #1`.
+
 ## The same bytes as rmac
 
 The assembler makes the same choices as rmac with its default optimisations, so the ROM and all the examples come out byte for byte the same. The tests check this.
@@ -98,3 +107,18 @@ start:  moveq   #COUNT-1,d7     ; a label at column 0, with or without a colon
 ## Not yet
 
 Bit-field instructions (`bfextu` and friends), `cas`/`cas2`, `cmp2`/`chk2`, `pack`/`unpk`, `move16`, packed decimal (`.p`) immediates, and MMU instructions.
+
+## Writing for rmac and vasm too
+
+The built-in assembler accepts what rmac and vasm accept, but those two have their own quirks. Source code that should work in all three:
+
+- **Expressions:** rmac computes from left to right without operator precedence: `VID_PALETTE+64*4` becomes `(VID_PALETTE+64)*4`. Put parentheses around what should be computed first: `VID_PALETTE+(64*4)`, `SPR_ON|(2<<SPR_PRIO)`. `tools/rmac-precedence.py` finds such expressions.
+- **FPU instructions with one operand:** write them with two registers, `fsin.x fp1,fp1`; rmac encodes `fsin.x fp1` as fp1 → fp0.
+- **`fmovem.x` with data registers:** rmac gets the register list wrong. Use one `fmove.x` per register.
+- **Local labels:** not named like size suffixes or short register names (`.b`, `.w`, `.l`, `.s`, `.d`, `.p`, `.r`, `.x`).
+- **Macros and sections:** `macro name` … `endm`, and the sections `text`, `data` and `bss`.
+
+```text
+rmac -p -m68040 -i sdk -o prog.n68 prog.s
+vasmm68k_mot -Ftos -m68040 -quiet -I sdk -o prog.n68 prog.s
+```

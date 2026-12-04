@@ -5,7 +5,7 @@ namespace Nova68.Core;
 /// <summary>
 /// The file and host interface at $FF05 0000. A folder on the host computer is mounted
 /// as a drive, and the program reaches it with simple commands. Paths cannot
-/// point out of the folder. See docs/registers.md.
+/// point out of the folder. See docs/manual/26-system.md.
 /// </summary>
 /// <remarks>
 /// The command runs as soon as it is written to <see cref="Command"/>, and the result

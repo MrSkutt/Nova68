@@ -1,4 +1,4 @@
-# Nova 68 – the song format (.n68s)
+# Songs and the tracker player
 
 Songs from the tracker in AMOS Like Basic (`.amostrk`) are converted to `.n68s`, a binary format that the ROM's 68k player reads directly (MusicPlay in [rom.md](rom.md#the-tracker-player)):
 
@@ -69,7 +69,7 @@ A pattern starts with its number of rows (W, 1–256). Then come the rows, and e
 | $24 | L | Offset of the volume envelope, 0 = none |
 | $28 | L | Offset of the pan envelope, 0 = none |
 | $2C | – | Reserved up to $40 |
-| $40 | 40 × L | Register image for the voice registers $10–$AC, in the registers' units (see [registers.md](registers.md)). SMP_ADDR is an offset in the file |
+| $40 | 40 × L | Register image for the voice registers $10–$AC, in the registers' units (see [Sound](24-sound.md)). SMP_ADDR is an offset in the file |
 | $E0 | 32 | The name, UTF-8, padded with zeros |
 
 **The default instrument** comes straight after the song's instruments, i.e. as instrument number count + 1. The player uses it for instrument numbers that do not exist and for notes played before the channel has had an instrument, just like DefaultInstrument in AMOS Like Basic.

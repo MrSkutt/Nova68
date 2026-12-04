@@ -1,0 +1,200 @@
+# Video
+
+The video chip draws the picture line by line from what is in RAM: a bitmap, two tile layers and 256 sprites, in a mode chosen with `VID_MODE`. Everything is in place again for the next frame, so moving a sprite is one write.
+
+## Modes
+
+| Mode | Size | Pixels |
+|---|---|---|
+| 0 | 320 × 180 | 1 byte, palette |
+| 1 | 640 × 360 | 1 byte, palette (what the ROM starts in) |
+| 2 | 640 × 360 | 2 bytes, RGB565 |
+| 3 | 1280 × 720 | 1 byte, palette |
+| 4 | 320 × 240 (4:3) | 1 byte, palette |
+| 5 | 640 × 480 (4:3) | 1 byte, palette |
+| 6 | 640 × 480 (4:3) | 2 bytes, RGB565 |
+
+The palette has 256 colours of `$AARRGGBB`; alpha is used by sprites and tiles. From the back to the front the layers are: the backdrop colour, sprites of priority 0, the bitmap, priority 1, tile layer 1, priority 2, tile layer 0, priority 3.
+
+## A bitmap and a palette
+
+```asm
+        include "nova68.i"
+
+        text
+start:  lea     VID,a5
+        move.w  #4,VID_MODE(a5)                 ; 320 × 240
+        move.l  #screen,VID_BITMAP(a5)
+        move.w  #VID_CTRL_BITMAP,VID_CTRL(a5)
+        move.l  #$FF2050C0,VID_PALETTE+(1*4)(a5) ; colour 1: blue
+        lea     screen,a0
+        move.l  #320*240,d0
+.fill:  move.b  #1,(a0)+                        ; fill the screen with it
+        subq.l  #1,d0
+        bne.s   .fill
+.wait:  rom     ROM_WAITVBL
+        bra.s   .wait
+
+        bss
+screen: ds.b    320*240
+```
+
+> **Note:** rmac computes expressions from left to right, so `VID_PALETTE+1*4` becomes `(VID_PALETTE+1)*4`. Write the parentheses, as above.
+
+For smooth movement, draw in one buffer while the other is shown, and swap `VID_BITMAP` after `ROM_WAITVBL`: the change is seen from the next frame.
+
+## Sprites
+
+A sprite is an image in RAM, 1–64 pixels each way, one byte per pixel; colour 0 is see-through. Its position is in 16.16 fixed point, so it can move by fractions of a pixel, and it can be scaled, rotated about its centre, flipped and made transparent.
+
+```asm
+        lea     VID+VID_SPRITE,a0               ; sprite 0
+        move.l  #rocket,SPR_IMAGE(a0)
+        move.w  #32,SPR_W(a0)
+        move.w  #32,SPR_H(a0)
+        move.l  #160<<16,SPR_X(a0)              ; x = 160.0
+        move.l  #100<<16,SPR_Y(a0)
+        move.l  #$18000,SPR_SCALEX(a0)          ; 1.5 times as wide
+        move.w  #16384,SPR_ANGLE(a0)            ; a quarter turn
+        move.w  #SPR_ON|(3<<SPR_PRIO),SPR_CTRL(a0)
+```
+
+`VID_HIT` tests whether two sprites touch: write `a << 16 | b`, then read 1 if visible pixels of them overlap, as they are drawn (with zoom, rotation and flips).
+
+## Tile layers
+
+A tile layer is a map of 1–256 × 1–256 words, each a tile number (bits 0–11) and flips, over tiles of 8 × 8 or 16 × 16 bytes. The map repeats in every direction, so scrolling is one write per layer and the level can go on for ever.
+
+```asm
+        lea     VID+VID_TILE,a0                 ; tile layer 0, in front
+        move.w  #64,TL_MAPW(a0)
+        move.w  #32,TL_MAPH(a0)
+        move.l  #map,TL_MAP(a0)
+        move.l  #tiles,TL_TILES(a0)
+        move.w  #TL_ON|TL_16,TL_CTRL(a0)
+        move.l  d7,TL_SCROLLX(a0)               ; scroll
+```
+
+## The line list ("copper")
+
+The line list is a list in RAM of 8-byte entries, `line.w, register.w, value.l`, that change any video register just before a line is drawn: a new background colour on every line, a split screen where each part scrolls on its own, raster bars, the same sprite used again further down. With `COP_WORD` in the register word the value is written as a word.
+
+```asm
+        lea     list,a0
+        moveq   #0,d0                           ; the line
+.line:  move.w  d0,(a0)+
+        move.w  #VID_PALETTE,(a0)+              ; colour 0 …
+        move.l  d0,d1                           ; … a blue that gets brighter downwards
+        or.l    #$FF000000,d1
+        move.l  d1,(a0)+
+        addq.w  #1,d0
+        cmp.w   #240,d0
+        blo.s   .line
+        move.w  #COP_END,(a0)+
+        move.l  #list,VID+VID_COPPER
+        move.w  #VID_CTRL_BITMAP|VID_CTRL_COPPER,VID+VID_CTRL
+```
+
+The examples `copper` and `demo` use it for skies, raster bars, split scrollers and a rainbow through a font.
+
+### Video – $FF01 0000
+
+| Offset | Name | Size | Access | Description |
+| --- | --- | --- | --- | --- |
+| $00 | VID_MODE | W | RW | Graphics mode 0–6 (see below). Invalid values become 0 |
+| $02 | VID_CTRL | W | RW | Bit 0 = bitmap layer on, bit 1 = line list on |
+| $04 | VID_BITMAP | L | RW | Address of the frame buffer in RAM |
+| $08 | VID_WIDTH | W | R | Width in pixels in the current mode |
+| $0A | VID_HEIGHT | W | R | Height in pixels in the current mode |
+| $0C | VID_BACKDROP | L | RW | Backdrop colour `$00RRGGBB`, shown where no layer covers it |
+| $10 | VID_COPPER | L | RW | Address of the line list in RAM (see below) |
+| $14 | VID_HIT | L | RW | Collision test: write two sprite numbers as `a << 16 \| b`, then read 1 if visible (non-zero) pixels of the two overlap on the screen, as they are drawn now (size, zoom, rotation, flips), otherwise 0 |
+| $1000–$13FF | VID_PALETTE | L × 256 | RW | Palette, `$AARRGGBB` per entry |
+
+| Mode | Resolution | Format | Frame buffer |
+| --- | --- | --- | --- |
+| 0 | 320 × 180 | 1 byte/pixel, palette | 57 600 bytes |
+| 1 | 640 × 360 | 1 byte/pixel, palette | 230 400 bytes |
+| 2 | 640 × 360 | 2 bytes/pixel, RGB565 | 460 800 bytes |
+| 3 | 1280 × 720 | 1 byte/pixel, palette | 921 600 bytes |
+| 4 | 320 × 240 (4:3) | 1 byte/pixel, palette | 76 800 bytes |
+| 5 | 640 × 480 (4:3) | 1 byte/pixel, palette | 307 200 bytes |
+| 6 | 640 × 480 (4:3) | 2 bytes/pixel, RGB565 | 614 400 bytes |
+
+- The frame buffer is line by line without padding: the line length is width × bytes per pixel.
+- The picture is drawn at the end of each frame, and then vblank is raised. Swapping VID_BITMAP in the vblank routine gives clean double buffering.
+- If the frame buffer does not fit in RAM, the backdrop colour is shown.
+- The bitmap layer is always opaque. The palette's alpha is used by the tile layers and sprites.
+
+#### Layers and priority
+
+The picture is built from the back to the front:
+
+1. The backdrop colour
+2. Sprites with priority 0
+3. The bitmap layer
+4. Sprites with priority 1
+5. Tile layer 1
+6. Sprites with priority 2
+7. Tile layer 0
+8. Sprites with priority 3
+
+- **Order within a priority:** a sprite with a higher number is in front of one with a lower number.
+- **Colours:** tiles and sprites are 8 bits per pixel with palette indices. Index 0 is always transparent. The palette's alpha (`$AA` in `$AARRGGBB`) blends the colour with what is behind it: 255 is opaque and 0 invisible. The ROM's palette has alpha 255. Remember the alpha when you write your own colours: `$FF5050` is `$00FF5050` and is invisible in tiles and sprites.
+- **When the registers are read:** when the picture is drawn at the end of each frame. Change them in vblank for smooth movement.
+
+#### The line list ("copper")
+
+The line list changes video registers in the middle of the picture. It is used for split screens with parts that scroll on their own, re-pointed graphics, banded parallax, colour gradients and raster bars, and sprites reused further down the screen.
+
+The list is in RAM, and VID_COPPER points at it. It is on when bit 1 of VID_CTRL is set. Each entry is 8 bytes:
+
+| Offset | Size | Contents |
+| --- | --- | --- |
+| 0 | W | The line the entry applies to. $FFFF ends the list |
+| 2 | W | The register, as an offset in the video block ($0000–$3FFF). Bit 14 ($4000) means the value is written as a word, otherwise as a long |
+| 4 | L | The value. A word write uses the low word |
+
+- **Order:** the entries must be in line order. All entries for a line run before the line is drawn, so entries for line 0 apply to the whole picture from the start. At most 8192 entries per frame.
+- **What can be changed:** all video registers: the layers, scroll, maps, tile graphics, VID_BITMAP, backdrop colour, palette and sprites. The exceptions are VID_MODE, the read-only size registers and VID_COPPER, which do not change mid-picture.
+- **This frame only:** the changes apply only to the frame being drawn. Each frame starts with the registers the CPU wrote, so the list only needs the deviations, and the CPU never sees the line list's values.
+- **Line *y* always shows line *y* of what is pointed at:** VID_BITMAP shows line *y* of the frame buffer, and a tile layer shows map line *y* + TL_SCROLLY. To make another buffer or map start from its top on line *L*, set VID_BITMAP = buffer − *L* · line length, or TL_SCROLLY = wanted line − *L*.
+- **When it is read:** the list is read when the picture is drawn at the end of the frame. Build it in vblank.
+
+#### Tile layers – $FF01 0100 and $FF01 0120
+
+Two layers, *n* = 0 and 1, at $FF01 0100 + *n* · $20.
+
+| Offset | Name | Size | Description |
+| --- | --- | --- | --- |
+| $00 | TL_CTRL | W | Bit 0 = layer on, bit 1 = 16 × 16 pixel tiles (otherwise 8 × 8) |
+| $02 | TL_MAPW | W | Map width in tiles, 1–256 |
+| $04 | TL_MAPH | W | Map height in tiles, 1–256 |
+| $08 | TL_MAP | L | Address of the map in RAM. One word per tile, row by row |
+| $0C | TL_TILES | L | Address of the tile graphics. Tile *t* is at TL_TILES + *t* · 64 (8 × 8) or *t* · 256 (16 × 16), row by row |
+| $10 | TL_SCROLLX | L | Where the layer starts, in pixels, signed |
+| $14 | TL_SCROLLY | L | |
+
+- **The map entry:** bits 0–11 are the tile number (0–4095), bit 12 flips horizontally and bit 13 vertically.
+- **The map wraps** in all directions, so scrolling forever is just counting TL_SCROLLX up.
+- **Parallax** comes from scrolling the layers at different speeds.
+
+#### Sprites – $FF01 2000
+
+256 sprites, *n* = 0–255, at $FF01 2000 + *n* · $20.
+
+| Offset | Name | Size | Description |
+| --- | --- | --- | --- |
+| $00 | SPR_CTRL | W | Bit 0 = on, bit 1 = flip horizontally, bit 2 = flip vertically, bits 4–5 = priority 0–3 |
+| $02 | SPR_ALPHA | W | Transparency: 0 opaque – 255 invisible |
+| $04 | SPR_X | L | Left edge in pixels, 16.16 (sub-pixels for smooth movement) |
+| $08 | SPR_Y | L | Top edge in pixels, 16.16 |
+| $0C | SPR_IMAGE | L | Address of the image in RAM: 8 bits per pixel, row by row, width × height bytes |
+| $10 | SPR_W | W | Width 1–64 |
+| $12 | SPR_H | W | Height 1–64 |
+| $14 | SPR_SCALEX | L | Scale, 16.16. 0 counts as 1.0 |
+| $18 | SPR_SCALEY | L | |
+| $1C | SPR_ANGLE | W | Clockwise rotation, 65536 = one turn |
+
+- **Scaling and rotation** happen around the sprite's centre, (X + width/2, Y + height/2). Without scaling and rotation, the image's top left corner is at (X, Y).
+- **Limits:** there is no limit to how many sprites may be visible on a line.

@@ -1,0 +1,99 @@
+# Getting started
+
+## Installing
+
+Ready-built packages for macOS (Apple Silicon), Windows and Linux are on the releases page, `github.com/MrSkutt/Nova68/releases`. They need nothing else installed.
+
+- **macOS:** unpack the `.tar.gz` and keep `Nova68.app` and the `examples` folder together. The app is not signed, so remove the quarantine once: `xattr -dr com.apple.quarantine` followed by the unpacked folder (type the command, a space, and drag the folder into the Terminal). Then start `Nova68.app`.
+- **Windows:** unpack the `.zip` and start `app\Nova68.exe`. Windows asks the first time; choose *More info → Run anyway*.
+- **Linux:** unpack the `.tar.gz` and start `app/Nova68`. The usual desktop libraries are needed (X11 or Wayland, fontconfig).
+
+The command-line tools are beside the editor: `nova68-asm` and `nova68-convert` (on macOS inside the app, in `Nova68.app/Contents/MacOS`).
+
+### Building it yourself
+
+With the .NET 11 SDK, CMake and a C compiler:
+
+```text
+git clone https://github.com/MrSkutt/Nova68
+cd Nova68
+dotnet build
+dotnet test
+dotnet run --project src/Nova68.Editor
+```
+
+## The editor
+
+The editor is where you write and run programs. **File → New** starts an assembler program, **File → New Basic Program** a Basic program, and **File → Open Example** opens the examples.
+
+| Key | Does |
+|---|---|
+| F5 (Cmd+R) | Saves, builds and runs the program in the machine's own window; continues when it has stopped |
+| Shift+F5 | Stops the machine |
+| F7 (Cmd+B) | Only builds; the errors are marked in the code |
+| Cmd+F (Ctrl+F) | Find; Cmd+Alt+F (Ctrl+H) replaces |
+| Cmd+L (Ctrl+L) | Go to a line |
+
+**View → Theme** chooses between the themes of AMOS Like Basic, among them the Amiga's Workbench with the Topaz font and the C64.
+
+### The debugger
+
+The program always runs with the debugger beside it, so it can be stopped at any time:
+
+| Key | Does |
+|---|---|
+| F9 | A breakpoint on the line, or away |
+| F6 | Pause |
+| F11 | Step one instruction (in Basic one line) |
+| F10 | Step over a call |
+| F8 | Run one frame |
+| Shift+Cmd+P (Shift+Ctrl+P) | The sprites and the palette, live |
+
+When the program has stopped, the debugger shows the registers, the code disassembled and memory. In Basic the steps and breakpoints are on the Basic lines.
+
+## The machine's window
+
+| Key | Does |
+|---|---|
+| F12 | Reset |
+| Cmd+F / Ctrl+F, F11 or Alt+Enter | Full screen |
+| Cmd+P / Ctrl+P | Scaling: pixel perfect, fit to the window, or stretched over all of it |
+| Cmd+Q / Ctrl+Q | Quit |
+
+Everything else, Esc included, goes to the program. The program's folder is the machine's drive: a program reads and writes files next to itself.
+
+The machine can also be started on its own with a program, without the editor:
+
+```text
+dotnet run --project src/Nova68.Host -- examples/asm/demo/demo.n68
+```
+
+A `.s` or `.bas` file given there is built first.
+
+## The first program in assembler
+
+```asm
+        include "nova68.i"
+
+        text
+start:  lea     hello,a0
+        rom     ROM_PRINT               ; moveq #ROM_PRINT,d0 + trap #1
+.wait:  rom     ROM_WAITVBL             ; wait for the next frame, for ever
+        bra.s   .wait
+
+        data
+hello:  dc.b    "Hello, world!",10,0
+```
+
+`include "nova68.i"` brings in the names of the hardware registers and the ROM's functions. `rom` is a macro that calls the ROM: the function's number in D0 and `TRAP #1`. The program is a `.n68` file, laid out as an Atari TOS PRG: the machine loads it at `$0010 0000` and starts it in supervisor mode.
+
+## The first program in Basic
+
+```basic
+INK 3 : PRINT "Hello from Nova 68 Basic!" : INK 14
+FOR I = 1 TO 5
+  PRINT I; " squared is "; I * I
+NEXT
+```
+
+A Basic program is compiled to 68k code and runs on the machine like any other program. Part 4 describes the language.

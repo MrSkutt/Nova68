@@ -4,7 +4,7 @@ using Nova68.Core;
 
 namespace Nova68.Music;
 
-/// <summary>Writes a song in Nova 68's song format (.n68s). See docs/song.md.</summary>
+/// <summary>Writes a song in Nova 68's song format (.n68s). See docs/manual/33-songs.md.</summary>
 public static class SongWriter
 {
     public const uint Magic = 0x4E36_3853; // "N68S"

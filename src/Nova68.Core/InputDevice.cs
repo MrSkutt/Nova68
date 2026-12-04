@@ -1,7 +1,7 @@
 namespace Nova68.Core;
 
 /// <summary>
-/// Keyboard, mouse and game controllers at $FF04 0000. See docs/registers.md.
+/// Keyboard, mouse and game controllers at $FF04 0000. See docs/manual/25-input.md.
 /// </summary>
 /// <remarks>
 /// The host feeds events in between frames (<see cref="KeyDown"/>, <see cref="Text"/>,

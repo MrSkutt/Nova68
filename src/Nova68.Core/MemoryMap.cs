@@ -1,6 +1,6 @@
 namespace Nova68.Core;
 
-/// <summary>Addresses and sizes as in docs/spec.md.</summary>
+/// <summary>Addresses and sizes as in docs/manual/52-design.md.</summary>
 public static class MemoryMap
 {
     public const uint RamBase = 0x0000_0000;

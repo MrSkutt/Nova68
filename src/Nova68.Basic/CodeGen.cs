@@ -2055,7 +2055,7 @@ public sealed class CodeGen
                 if (c.Args.Count != 1) Error(c.Line, "KEYSTATE takes the key's name, for example KEYSTATE(\"Left\")");
                 var code = c.Args[0] switch
                 {
-                    StrExpr s => Keys.Code(s.Value) ?? throw new BasicError(c.Line, $"Unknown key \"{s.Value}\" (see the key names in docs/basic.md)"),
+                    StrExpr s => Keys.Code(s.Value) ?? throw new BasicError(c.Line, $"Unknown key \"{s.Value}\" (see the key names in docs/manual/44-basic-input-files.md)"),
                     NumExpr { IsInt: true } n => (int)n.Value,
                     _ => throw new BasicError(c.Line, "KEYSTATE needs the key's name in quotation marks, or its key code"),
                 };
