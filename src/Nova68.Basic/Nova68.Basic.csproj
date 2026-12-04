@@ -2,6 +2,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Nova68.Assembler\Nova68.Assembler.csproj" />
+    <ProjectReference Include="..\Nova68.Core\Nova68.Core.csproj" />
+    <ProjectReference Include="..\Nova68.Music\Nova68.Music.csproj" />
   </ItemGroup>
 
 </Project>

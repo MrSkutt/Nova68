@@ -866,6 +866,53 @@ public class BasicTests
     }
 
     [Fact]
+    public void Track_sfx_records_tracker_instruments()
+    {
+        var bank = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../examples/basic/sounds/sfx.amostrk"));
+        var dir = Directory.CreateTempSubdirectory("nova68-sfx").FullName;
+        try
+        {
+            File.Copy(bank, Path.Combine(dir, "sfx.amostrk"));
+            File.WriteAllText(Path.Combine(dir, "test.bas"), $"""
+                TRACK SFX LOAD "sfx.amostrk"
+                TRACK SFX VOLUME 0.8
+                TRACK SFX "Jump", "C-4"
+                WAIT 10
+                TRACK SFX "Coin", "B5", 200
+                LOKE {Mailbox}, 1
+                DO : WAIT VBL : LOOP
+                """);
+            var r = BasicCompiler.CompileFile(Path.Combine(dir, "test.bas"), Options());
+            Assert.True(r.Success, string.Join("\n", r.Errors));
+            File.WriteAllBytes(Path.Combine(dir, "test.n68"), r.Assembly.Output);
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.BootPath = "test.n68";
+            m.Reset();
+            var peak = 0f;
+            for (var i = 0; i < 40; i++)
+            {
+                m.RunFrame();
+                peak = Math.Max(peak, m.Audio.FrameSamples.ToArray().Max(Math.Abs));
+            }
+            uint Reg(int voice, uint reg) => m.Audio.Read((uint)voice * Audio.VoiceStride + reg, 4);
+            Assert.Equal(1u, m.Bus.Read32(Mailbox));
+            var jump = Reg(25, Audio.VSampleLength);
+            var coin = Reg(26, Audio.VSampleLength);
+            Assert.InRange(jump, 22050u / 20, 22050u * 2);          // a recording, under two seconds
+            Assert.InRange(coin, 22050u / 20, 22050u * 2);
+            Assert.Equal(22050u, Reg(25, Audio.VSampleRate));
+            Assert.Equal(80u << 16, Reg(25, Audio.VVolume));
+            Assert.True(peak > 0.05f, $"peak {peak}");
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
     public void Mod_with_decimals()
     {
         var (m, dir) = Start($"""

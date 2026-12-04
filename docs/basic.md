@@ -61,8 +61,11 @@ It follows AMOS Like Basic, so its manual applies; this is a summary.
 | `SAM PLAY "sound.wav"` | Plays a WAV file once |
 | `SAM LOOP "sound.wav"` | Plays it over and over |
 | `SAM STOP ["sound.wav"]` | Stops that sound, or all the effects and samples |
+| `TRACK SFX LOAD "sfx.amostrk"` | A sound bank: a tracker file whose instruments are the sounds |
+| `TRACK SFX instrument, note [, ms]` | Plays an instrument of the bank (a name or a number from 1) at a note (`"C-4"`, `"C4"` or 60), held for ms if given |
+| `TRACK SFX VOLUME 0–1`, `TRACK SFX STOP` | The volume of all the sound effects; silences them |
 
-The effects and the WAV files are made into samples **when the program is compiled**, so the file name must be in quotation marks. WAV files can be 8 or 16 bits, mono or stereo (made mono), at any rate. Up to eight sounds play at once, on the sound chip's voices 24–31; a ninth takes the voice of the oldest. Songs use the voices from 0, so effects play over the music.
+The effects, the WAV files and the bank's sounds are made into samples **when the program is compiled**, so the names and notes must be written out. A `TRACK SFX` sound is recorded by playing the note with the ROM's tracker player in a machine of its own, so it sounds exactly as in the tracker; how long it lasts is as in AMOS Like Basic (a sound with sustain 0 until it fades, one with a table until the table ends, otherwise a quarter of a second). A fourth value, the channel, is accepted and not needed. `examples/basic/sounds/sfx.amostrk` is AMOS Like Basic's bank of eleven sounds. WAV files can be 8 or 16 bits, mono or stereo (made mono), at any rate. Up to eight sounds play at once, on the sound chip's voices 24–31; a ninth takes the voice of the oldest. Songs use the voices from 0, so effects play over the music.
 
 ### Music with the synth
 
@@ -311,4 +314,4 @@ PRINT N%
 
 ## Not yet
 
-Sprite effects (`SPRITE EFFECT`) and `TRACK SFX`.
+Sprite effects (`SPRITE EFFECT`).

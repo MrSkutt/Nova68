@@ -38,7 +38,7 @@ public static class BasicCompiler
         try
         {
             var program = Parser.Parse(source);
-            var gen = new CodeGen(program, Path.GetDirectoryName(path)!);
+            var gen = new CodeGen(program, Path.GetDirectoryName(path)!) { Options = options };
             (asm, lineMap) = gen.Generate();
             files = gen.Files;
             if (gen.Errors.Count > 0)

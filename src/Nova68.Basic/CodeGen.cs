@@ -32,6 +32,10 @@ public sealed class CodeGen
     private readonly string _dir;
     private readonly ImageSet _images = new();
     private readonly SoundSet _sounds = new();
+    private string? _sfxBank;   // TRACK SFX LOAD: the sound bank, as the program goes
+
+    /// <summary>The assembler's options (the SDK's folder), for TRACK SFX's recordings.</summary>
+    public Nova68.Assembler.AssemblerOptions Options { get; init; } = new();
     private bool _onError;      // the program has ON ERROR: each statement notes where it starts and ends
     private int _stmtCount;
     private readonly Dictionary<CommandStmt, int> _soundOf = [];
@@ -168,6 +172,20 @@ public sealed class CodeGen
                         if (c.Args.Count != 1 || c.Args[0] is not StrExpr wav)
                             throw new BasicError(c.Line, $"{c.Name} needs the WAV file's name in quotation marks (it is read when the program is compiled)");
                         _soundOf[c] = _sounds.AddWav(Path.GetFullPath(Path.Combine(_dir, wav.Value)), c.Line);
+                    }
+                    catch (BasicError e)
+                    {
+                        _errors.Add(e);
+                    }
+                    break;
+                case CommandStmt { Name: "TRACK SFX LOAD" } c:
+                    if (c.Args is [StrExpr bank]) _sfxBank = Path.GetFullPath(Path.Combine(_dir, bank.Value));
+                    else _errors.Add(new BasicError(c.Line, "TRACK SFX LOAD needs the sound bank's file name in quotation marks (it is read when the program is compiled)"));
+                    break;
+                case CommandStmt { Name: "TRACK SFX" } c:
+                    try
+                    {
+                        _soundOf[c] = TrackSfx(c);
                     }
                     catch (BasicError e)
                     {
@@ -1111,6 +1129,24 @@ public sealed class CodeGen
             case "SPRITE HANDLE":
                 Args(c, (BType.Int, "d0"), (BType.Int, "d1"), (BType.Int, "d2"));
                 Emit("        bsr     rt_spr_handle");
+                break;
+            case "TRACK SFX LOAD":
+                break;                  // read by the compiler
+            case "TRACK SFX":
+                if (!_soundOf.TryGetValue(c, out var sfx)) break;     // its error is already noted
+                Emit($"        lea     nb_sound_{sfx},a0");
+                Emit("        moveq   #0,d0");
+                Emit("        bsr     rt_sfx_play");
+                break;
+            case "TRACK SFX VOLUME":
+                Args(c, (BType.Float, "fp0"));
+                Emit("        fmul.l  #100*65536,fp0");
+                Emit("        fmove.l fp0,rt_sfxvol");
+                Emit("        move.l  #1,rt_sfxvolset");
+                break;
+            case "TRACK SFX STOP":
+                Emit("        sub.l   a0,a0");
+                Emit("        bsr     rt_sfx_stop");
                 break;
             case "TRACK LOAD":
                 Need(1);
@@ -2336,6 +2372,30 @@ public sealed class CodeGen
             Emit($"        move.l  (sp)+,{regs[i].Reg}(a1)");
         foreach (var (reg, value) in fixedValues)
             Emit($"        move.l  #{value},{reg}(a1)");
+    }
+
+    /// <summary>TRACK SFX instrument, note [, ms [, channel]]: recorded now from the sound bank.</summary>
+    private int TrackSfx(CommandStmt c)
+    {
+        if (_sfxBank is null) throw new BasicError(c.Line, "TRACK SFX needs a sound bank first: TRACK SFX LOAD \"sfx.amostrk\"");
+        if (c.Args.Count is < 2 or > 4)
+            throw new BasicError(c.Line, "TRACK SFX takes the instrument and the note, and the length in ms if you like: TRACK SFX \"Jump\", \"C-4\"");
+        var instrument = c.Args[0] switch
+        {
+            StrExpr s => s.Value,
+            NumExpr { IsInt: true } n => ((int)n.Value).ToString(System.Globalization.CultureInfo.InvariantCulture),
+            _ => throw new BasicError(c.Line, "TRACK SFX: the instrument must be written out, as a name in quotation marks or a number (the sound is made when the program is compiled)"),
+        };
+        var note = c.Args[1] switch
+        {
+            StrExpr s => SfxRenderer.ParseNote(s.Value, c.Line),
+            NumExpr { IsInt: true } n => (int)n.Value,
+            _ => throw new BasicError(c.Line, "TRACK SFX: the note must be written out, like \"C-4\" or 60"),
+        };
+        int? ms = c.Args.Count > 2 ? c.Args[2] is NumExpr { IsInt: true } m ? (int)m.Value
+            : throw new BasicError(c.Line, "TRACK SFX: the length must be a number of ms written out") : null;
+        var key = $"sfx:{_sfxBank}|{instrument}|{note}|{ms}";
+        return _sounds.AddRecorded(key, () => SfxRenderer.Render(_sfxBank, instrument, note, ms, Options, c.Line), SfxRenderer.Rate);
     }
 
     /// <summary>MAP LOAD "file.amosmap": the map editor's JSON file, read now by the compiler.</summary>

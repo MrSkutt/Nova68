@@ -106,7 +106,7 @@ In Nova 68 Basic, in [examples/basic](examples/basic):
 | [tiles](examples/basic/tiles.bas) | Two tile layers with parallax, a level of 32 × 32 tiles, and TILE() for collisions |
 | [level](examples/basic/level.bas) | A level from AMOS Like Basic's map editor with MAP LOAD, and MAP OBJECTS turning marker tiles into stars |
 | [bobs](examples/basic/bobs.bas) | 24 bobs moving over a drawn picture, a ball made with GET IMAGE, and PASTE IMAGE stamps |
-| [sounds](examples/basic/sounds.bas) | PLAY's sound effects on the keys 1–7, and a drum loop from a WAV file with SAM LOOP |
+| [sounds](examples/basic/sounds.bas) | PLAY's sound effects, a drum loop from a WAV file with SAM LOOP, and a tracker sound bank with TRACK SFX |
 | [files](examples/basic/files.bas) | A high score list kept in a file, with OPEN, PRINT #, INPUT #, EOF and ON ERROR |
 | [collide](examples/basic/collide.bas) | Pixel-exact collisions with a rotating rocket, and sprite groups for planets and stars |
 | [synth](examples/basic/synth.bas) | A song on four synth channels with PLAY LOOP: PWM lead, filter bass, arpeggio and drums |
@@ -181,7 +181,7 @@ The program's folder is mounted as a drive, so the program can read and write fi
 
 Done: the CPU, the system ROM with program loading and files, graphics (bitmap, tile layers, sprites, line list, blitter), the sound chip with reverb, delay and streaming, the timer, tracker playback, keyboard, mouse and game controller input, the assembler, the editor with its debugger, and Nova 68 Basic.
 
-Still to come in Basic: TRACK SFX.
+Still to come in Basic: sprite effects (SPRITE EFFECT).
 
 ## Licence
 

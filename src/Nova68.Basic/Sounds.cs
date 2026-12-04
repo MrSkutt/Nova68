@@ -80,6 +80,15 @@ public sealed class SoundSet
         return buf;
     }
 
+    /// <summary>A sound made by <paramref name="make"/> once for its key (TRACK SFX's recordings).</summary>
+    public int AddRecorded(string key, Func<short[]> make, int rate)
+    {
+        var found = _entries.FindIndex(e => e.Key == key);
+        if (found >= 0) return found;
+        _entries.Add(new Entry(key, make(), rate, _entries.Count));
+        return _entries.Count - 1;
+    }
+
     /// <summary>A WAV file (PCM, 8 or 16 bits, mono or stereo), made mono.</summary>
     public int AddWav(string path, int line)
     {

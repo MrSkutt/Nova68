@@ -1588,6 +1588,10 @@ rt_sfx_play:
         add.l   d1,a1
         move.l  #CMD_CUT,AUD_CMD(a1)
         move.l  #100<<16,AUD_VOLUME(a1)
+        tst.l   rt_sfxvolset
+        beq.s   .vol
+        move.l  rt_sfxvol,AUD_VOLUME(a1)        ; TRACK SFX VOLUME
+.vol:
         clr.l   AUD_PAN(a1)
         clr.l   AUD_ATTACK(a1)
         clr.l   AUD_DECAY(a1)
@@ -2087,6 +2091,8 @@ rt_front:       ds.l    1
 rt_dbl:         ds.l    1
 rt_bobon:       ds.l    1
 rt_sfxnext:     ds.l    1
+rt_sfxvol:      ds.l    1
+rt_sfxvolset:   ds.l    1
 rt_circ:        ds.d    6
 rt_grpkey:      ds.l    4
 rt_groups:      ds.b    RT_GROUPS*RT_GRP_SIZE

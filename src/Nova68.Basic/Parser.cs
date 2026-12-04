@@ -538,8 +538,15 @@ public sealed class Parser
             {
                 _p++;
                 var sub = Cur.Kind == Tok.Ident ? Next().Text : "";
+                if (sub == "SFX")
+                {
+                    if (Cur.Kind == Tok.Ident && Cur.Text is "LOAD" or "VOLUME" or "STOP")
+                        list.Add(new CommandStmt(line, "TRACK SFX " + Next().Text, AtEnd ? [] : Arguments(null)));
+                    else list.Add(new CommandStmt(line, "TRACK SFX", Arguments(null)));
+                    break;
+                }
                 if (sub is not ("LOAD" or "PLAY" or "STOP" or "LOOP"))
-                    throw new BasicError(line, "Expected TRACK LOAD, PLAY, STOP or LOOP");
+                    throw new BasicError(line, "Expected TRACK LOAD, PLAY, STOP, LOOP or SFX");
                 list.Add(new CommandStmt(line, "TRACK " + sub, AtEnd ? [] : Arguments(null)));
                 break;
             }
