@@ -12,7 +12,7 @@ NEXT
 - **In the editor:** File → New Basic Program, or open a `.bas` file. F5 compiles and runs it, and breakpoints and stepping work on the Basic lines.
 - **On the command line:** `dotnet run --project src/Nova68.Host -- prog.bas` compiles and runs, and `nova68-asm prog.bas` only compiles. `nova68-asm -S prog.bas` also writes the assembler that was made, as `prog.bas.s`.
 
-The examples are in [examples/basic](../examples/basic): `tour.bas` goes through the language, `guess.bas` is a guessing game, `stars.bas` animates the text screen to music, `graphics.bas` draws a picture, `sprites.bas` flies a rocket among bouncing stars, in `steer.bas` you steer it yourself, `bounce.bas` bounces balls in 320 × 180 with double buffering, `tiles.bas` flies through a level of tiles with parallax, `level.bas` loads a level from a map file, `bobs.bas` moves bobs over a drawn picture, and `sounds.bas` plays the sound effects and a drum loop.
+The examples are in [examples/basic](../examples/basic): `tour.bas` goes through the language, `guess.bas` is a guessing game, `stars.bas` animates the text screen to music, `graphics.bas` draws a picture, `sprites.bas` flies a rocket among bouncing stars, in `steer.bas` you steer it yourself, `bounce.bas` bounces balls in 320 × 180 with double buffering, `tiles.bas` flies through a level of tiles with parallax, `level.bas` loads a level from a map file, `bobs.bas` moves bobs over a drawn picture, `sounds.bas` plays the sound effects and a drum loop, and `files.bas` keeps a high score list in a file.
 
 ## The language
 
@@ -63,6 +63,35 @@ It follows AMOS Like Basic, so its manual applies; this is a summary.
 | `SAM STOP ["sound.wav"]` | Stops that sound, or all the effects and samples |
 
 The effects and the WAV files are made into samples **when the program is compiled**, so the file name must be in quotation marks. WAV files can be 8 or 16 bits, mono or stereo (made mono), at any rate. Up to eight sounds play at once, on the sound chip's voices 24–31; a ninth takes the voice of the oldest. Songs use the voices from 0, so effects play over the music.
+
+### Files
+
+Files are on the machine's drive, which is the program's folder.
+
+| Command | Does |
+|---|---|
+| `OPEN IN n, "name"` | Opens a file for reading on channel n (1–10) |
+| `OPEN OUT n, "name"` | Makes a new file (or empties it) for writing |
+| `OPEN APPEND n, "name"` | Writes at the end of a file, making it if it is missing |
+| `PRINT #n, …` | Prints into the file, as `PRINT` does on the screen; `,` writes a tab |
+| `INPUT #n, a$, b …` | Reads a line for each variable; for a number it is read as with `VAL` |
+| `EOF(n)` | True at the end of a file being read |
+| `CLOSE n`, `CLOSE` | Closes a channel, or all of them |
+
+### Errors
+
+Without `ON ERROR` an error stops the program with its line. With it the program can handle them:
+
+| Command | Does |
+|---|---|
+| `ON ERROR GOTO label` | An error goes to the label; `ERR$` is the message and `ERL` its line |
+| `RESUME` | Back to the statement with the error, to try again |
+| `RESUME NEXT` | On with the statement after it |
+| `RESUME label` | On at a label |
+| `ON ERROR RESUME NEXT` | Errors are passed over: the program goes on with the next statement |
+| `ON ERROR GOTO 0` | Errors stop the program again |
+
+An error while handling one (before `RESUME`) stops the program. The handler goes on at the stack depth of the statement with the error, so an error in a procedure is best handled there, or with `RESUME`.
 
 ### Screens and double buffering
 
@@ -219,4 +248,4 @@ PRINT N%
 
 ## Not yet
 
-Pixel-exact collisions (`HIT`), sprite groups and effects, the synth commands of `PLAY` (`PLAY WAVE`, `PLAY ADSR` …) and `TRACK SFX`, files (`OPEN`, `PRINT #`), and `ON ERROR`.
+Pixel-exact collisions (`HIT`), sprite groups and effects, the synth commands of `PLAY` (`PLAY WAVE`, `PLAY ADSR` …) and `TRACK SFX`.

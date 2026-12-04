@@ -32,6 +32,8 @@ public sealed class CodeGen
     private readonly string _dir;
     private readonly ImageSet _images = new();
     private readonly SoundSet _sounds = new();
+    private bool _onError;      // the program has ON ERROR: each statement notes where it starts and ends
+    private int _stmtCount;
     private readonly Dictionary<CommandStmt, int> _soundOf = [];
     private readonly Dictionary<CommandStmt, int> _imageOf = [];
     private readonly Dictionary<CommandStmt, int> _mapOf = [];
@@ -152,6 +154,9 @@ public sealed class CodeGen
                     break;
                 case DataStmt d:
                     _dataStmts.Add(d);
+                    break;
+                case OnErrorStmt:
+                    _onError = true;
                     break;
                 case CommandStmt { Name: "PLAY", Args: [StrExpr effect] } c:
                     _soundOf[c] = _sounds.AddEffect(effect.Value);
@@ -280,6 +285,24 @@ public sealed class CodeGen
 
     private void Statement(Stmt s)
     {
+        if (!_onError || s is LabelStmt or ProcDef or DataStmt or LocalStmt)
+        {
+            StatementCode(s);
+            return;
+        }
+        // For ON ERROR: where the statement starts (RESUME), where the next one starts
+        // (RESUME NEXT), and the stack as it is between statements
+        var n = _stmtCount++;
+        Emit($"nb_s{n}:");
+        Emit("        move.l  sp,rt_stmtsp");
+        Emit($"        move.l  #nb_s{n},rt_stmtpc");
+        Emit($"        move.l  #nb_se{n},rt_stmtnext");
+        StatementCode(s);
+        Emit($"nb_se{n}:");
+    }
+
+    private void StatementCode(Stmt s)
+    {
         _line = s.Line;
         if (s is LabelStmt l)
         {
@@ -404,6 +427,24 @@ public sealed class CodeGen
                 break;
             case InputStmt inp:
                 Input(inp);
+                break;
+            case OnErrorStmt oe:
+                if (oe.Label is not null)
+                {
+                    CheckLabel(oe.Line, oe.Label);
+                    Emit($"        move.l  #{UserLabel(oe.Label)},rt_onerr");
+                }
+                Emit($"        move.l  #{oe.Mode},rt_errmode");
+                Emit("        clr.l   rt_inerr");
+                break;
+            case ResumeStmt r:
+                if (r.Label is not null)
+                {
+                    CheckLabel(r.Line, r.Label);
+                    Emit("        bsr     rt_resume_at");
+                    Emit($"        bra     {UserLabel(r.Label)}");
+                }
+                else Emit(r.Next ? "        jmp     rt_resume_next" : "        jmp     rt_resume");
                 break;
             case EndStmt:
                 Emit("        jmp     rt_end");
@@ -717,6 +758,22 @@ public sealed class CodeGen
 
     private void Input(InputStmt inp)
     {
+        if (inp.Channel is not null)
+        {
+            foreach (var t in inp.Targets)
+            {
+                ToInt(inp.Channel);
+                Emit("        bsr     rt_finput");
+                var type = TargetType(t);
+                if (type != BType.Str)
+                {
+                    Emit("        bsr     rt_val");
+                    Convert(BType.Float, type, inp.Line);
+                }
+                StoreResult(t, type);
+            }
+            return;
+        }
         if (inp.Prompt is not null)
         {
             Eval(inp.Prompt);
@@ -742,6 +799,15 @@ public sealed class CodeGen
 
     private void Print(PrintStmt p)
     {
+        if (p.Channel is not null)
+        {
+            // PRINT #: the printing goes to the file until the statement ends
+            ToInt(p.Channel);
+            Emit("        bsr     rt_pfile");
+            Print(p with { Channel = null });
+            Emit("        clr.l   rt_outh");
+            return;
+        }
         if (p.Row is not null)
         {
             ToInt(p.Row);
@@ -787,6 +853,20 @@ public sealed class CodeGen
                 ToInt(c.Args[0]);
                 Emit($"        moveq   #{(c.Name == "SCREEN ON" ? 1 : 0)},d1");
                 Emit("        bsr     rt_layer_onoff");
+                break;
+            case "OPEN IN" or "OPEN OUT" or "OPEN APPEND":
+                Need(2);
+                EvalAs(c.Args[1], BType.Str);
+                Emit("        move.l  a0,-(sp)");
+                ToInt(c.Args[0]);
+                Emit("        move.l  (sp)+,a0");
+                Emit($"        moveq   #{(c.Name == "OPEN IN" ? 0 : c.Name == "OPEN OUT" ? 1 : 3)},d1");
+                Emit("        bsr     rt_open");
+                break;
+            case "CLOSE":
+                if (c.Args.Count == 0) Emit("        moveq   #-1,d0");
+                else Args(c, (BType.Int, "d0"));
+                Emit("        bsr     rt_close");
                 break;
             case "PLAY" or "SAM PLAY" or "SAM LOOP":
                 Emit($"        lea     nb_sound_{_soundOf[c]},a0");
@@ -1388,14 +1468,15 @@ public sealed class CodeGen
         ["WORD$"] = BType.Str, ["INKEY$"] = BType.Str,
         ["KEYSTATE"] = BType.Int, ["JOYSTATE"] = BType.Int, ["JOYAXIS"] = BType.Int,
         ["MOUSEX"] = BType.Int, ["MOUSEY"] = BType.Int, ["MOUSEKEY"] = BType.Int, ["MOUSEWHEEL"] = BType.Int,
-        ["POINT"] = BType.Int, ["HITBOX"] = BType.Int, ["SCREEN WIDTH"] = BType.Int, ["SCREEN HEIGHT"] = BType.Int, ["TILE"] = BType.Int, ["SPRITE#X"] = BType.Float, ["SPRITE#Y"] = BType.Float,
+        ["POINT"] = BType.Int, ["HITBOX"] = BType.Int, ["SCREEN WIDTH"] = BType.Int, ["SCREEN HEIGHT"] = BType.Int, ["TILE"] = BType.Int,
+        ["EOF"] = BType.Int, ["ERR$"] = BType.Str, ["ERL"] = BType.Int, ["SPRITE#X"] = BType.Float, ["SPRITE#Y"] = BType.Float,
         ["SPRITE#WIDTH"] = BType.Int, ["SPRITE#HEIGHT"] = BType.Int, ["SPRITE#FRAME"] = BType.Int, ["SPRITE#VISIBLE"] = BType.Int,
     };
 
     /// <summary>Built-ins that are used without brackets.</summary>
     private static bool IsBuiltinName(string name) =>
         name is "INKEY$" or "MILLIS" or "TICKS" or "TIMER" or "TRACKPLAYING" or "TRACKPOS" or "TRACKROW" or "PI"
-            or "MOUSEX" or "MOUSEY" or "MOUSEKEY" or "MOUSEWHEEL";
+            or "MOUSEX" or "MOUSEY" or "MOUSEKEY" or "MOUSEWHEEL" or "ERR$" or "ERL";
 
     public BType TypeOf(Expr e)
     {
@@ -1957,6 +2038,16 @@ public sealed class CodeGen
             case "TILE":
                 Args(c, (BType.Int, "d0"), (BType.Int, "d1"), (BType.Int, "d2"));
                 Emit("        bsr     rt_tl_get");
+                return BType.Int;
+            case "EOF":
+                Args(c, (BType.Int, "d0"));
+                Emit("        bsr     rt_eof");
+                return BType.Int;
+            case "ERR$":
+                Emit("        bsr     rt_errstr");
+                return BType.Str;
+            case "ERL":
+                Emit("        move.l  rt_errline,d0");
                 return BType.Int;
             case "SCREEN WIDTH" or "SCREEN HEIGHT":
                 Emit($"        move.l  {(name == "SCREEN WIDTH" ? "rt_gw" : "rt_gh")},d0");

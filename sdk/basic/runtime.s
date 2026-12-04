@@ -49,7 +49,25 @@ rt_end: bsr     rt_show
 ; A0 = the message (zero-terminated). Shows it with the line and ends the program.
 ; It uses no strings, so that it also works when the string heap is full.
 rt_error:
-        move.l  a0,-(sp)
+        clr.l   rt_outh                 ; not into a file
+        tst.l   rt_errmode
+        beq.s   .stop
+        tst.l   rt_inerr
+        bne.s   .stop                   ; an error while handling one stops the program
+        move.l  a0,rt_errmsg
+        move.l  rt_line,rt_errline
+        move.l  rt_stmtsp,sp
+        move.l  sp,rt_errsp
+        move.l  rt_stmtpc,rt_errpc
+        move.l  rt_stmtnext,rt_errnext
+        cmp.l   #1,rt_errmode
+        beq.s   .next
+        move.l  #1,rt_inerr
+        move.l  rt_onerr,a0
+        jmp     (a0)
+.next:  move.l  rt_errnext,a0
+        jmp     (a0)
+.stop:  move.l  a0,-(sp)
         move.l  #9,rt_fg                ; red
         tst.l   rt_ccol
         beq.s   .col
@@ -65,17 +83,17 @@ rt_error:
         bra     rt_end
 
 rt_err_strings: lea     rt_e_strings,a0
-        bra.s   rt_error
+        bra     rt_error
 rt_err_index:   lea     rt_e_index,a0
-        bra.s   rt_error
+        bra     rt_error
 rt_err_noarray: lea     rt_e_noarray,a0
-        bra.s   rt_error
+        bra     rt_error
 rt_err_div:     lea     rt_e_div,a0
-        bra.s   rt_error
+        bra     rt_error
 rt_err_data:    lea     rt_e_data,a0
-        bra.s   rt_error
+        bra     rt_error
 rt_err_memory:  lea     rt_e_memory,a0
-        bra.s   rt_error
+        bra     rt_error
 rt_err_load:    lea     rt_e_load,a0
         bra     rt_error
 rt_err_nosong:  lea     rt_e_nosong,a0
@@ -94,10 +112,247 @@ rt_err_bob:     lea     rt_e_bob,a0
         bra     rt_error
 rt_err_getimg:  lea     rt_e_getimg,a0
         bra     rt_error
+rt_err_channel: lea     rt_e_channel,a0
+        bra     rt_error
+rt_err_isopen:  lea     rt_e_isopen,a0
+        bra     rt_error
+rt_err_notfound: lea    rt_e_notfound,a0
+        bra     rt_error
+rt_err_open:    lea     rt_e_open,a0
+        bra     rt_error
+rt_err_notopen: lea     rt_e_notopen,a0
+        bra     rt_error
+rt_err_notout:  lea     rt_e_notout,a0
+        bra     rt_error
+rt_err_notin:   lea     rt_e_notin,a0
+        bra     rt_error
+rt_err_fio:     lea     rt_e_fio,a0
+        bra     rt_error
+rt_err_fname:   lea     rt_e_fname,a0
+        bra     rt_error
 rt_err_nomap:   lea     rt_e_nomap,a0
         bra     rt_error
 rt_err_mapsize: lea     rt_e_mapsize,a0
         bra     rt_error
+
+; ── ON ERROR and RESUME ───────────────────────────────────────────
+; With ON ERROR each statement notes where it starts (rt_stmtpc), where the next one
+; starts (rt_stmtnext) and the stack between statements (rt_stmtsp). An error goes back to
+; that stack and on from there.
+
+; Out: A0 = ERR$, the message of the last error ("" if none)
+rt_errstr:
+        move.l  rt_errmsg,d0
+        bne.s   .have
+        lea     rt_txt_empty,a2
+        moveq   #0,d0
+        move.l  a2,a0
+        bra     rt_snew
+.have:  move.l  d0,a0
+        move.l  a0,a1
+        moveq   #-1,d0
+.len:   addq.l  #1,d0
+        tst.b   (a1)+
+        bne.s   .len
+        bra     rt_snew
+
+; RESUME: the statement with the error again
+rt_resume:
+        clr.l   rt_inerr
+        move.l  rt_errsp,sp
+        move.l  rt_errpc,a0
+        jmp     (a0)
+
+; RESUME NEXT: the statement after it
+rt_resume_next:
+        clr.l   rt_inerr
+        move.l  rt_errsp,sp
+        move.l  rt_errnext,a0
+        jmp     (a0)
+
+; RESUME label: called, and the program goes on at the label
+rt_resume_at:
+        move.l  (sp)+,a0
+        clr.l   rt_inerr
+        move.l  rt_errsp,sp
+        jmp     (a0)
+
+; ── Files ─────────────────────────────────────────────────────────
+; Channels 1–10. Per channel: [the ROM's handle + 1 (0 = closed).l][mode.l]
+; [a byte looked at by EOF.l: −1 none, −2 the end]. Names are on the machine's drive.
+
+RT_FILES        equ     10
+
+; D0 = the channel → A1 = its entry
+rt_fchan:
+        subq.l  #1,d0
+        cmp.l   #RT_FILES,d0
+        bhs     rt_err_channel
+        mulu.l  #12,d0
+        lea     rt_files,a1
+        add.l   d0,a1
+        rts
+
+; OPEN: D0 = the channel, D1 = MODE_READ / MODE_WRITE / MODE_APPEND, A0 = the name
+rt_open:
+        movem.l d3/a3,-(sp)
+        move.l  d1,d3
+        move.l  a0,-(sp)
+        bsr     rt_fchan
+        move.l  a1,a3
+        move.l  (sp)+,a0
+        tst.l   (a3)
+        bne     rt_err_isopen
+        bsr     rt_bytes
+        cmp.l   #RT_CBUF-1,d0
+        bhs     rt_err_fname
+        lea     rt_ibuf,a0
+        bra.s   .t
+.c:     move.b  (a2)+,(a0)+
+.t:     subq.l  #1,d0
+        bpl.s   .c
+        clr.b   (a0)
+        lea     rt_ibuf,a0
+        move.l  d3,d1
+        rom     ROM_OPEN
+        tst.l   d0
+        bmi.s   .fail
+        addq.l  #1,d0
+        move.l  d0,(a3)
+        move.l  d3,4(a3)
+        move.l  #-1,8(a3)
+        movem.l (sp)+,d3/a3
+        rts
+.fail:  cmp.l   #ERR_NOT_FOUND,d0
+        beq     rt_err_notfound
+        bra     rt_err_open
+
+; CLOSE: D0 = the channel, or −1 for all of them
+rt_close:
+        tst.l   d0
+        bmi.s   .all
+        bsr     rt_fchan
+        bra.s   rt_fclose1
+.all:   moveq   #RT_FILES,d0
+.l:     move.l  d0,-(sp)
+        bsr     rt_fchan
+        bsr.s   rt_fclose1
+        move.l  (sp)+,d0
+        subq.l  #1,d0
+        bne.s   .l
+        rts
+
+; A1 = an entry: closes it if it is open
+rt_fclose1:
+        move.l  (a1),d1
+        beq.s   .no
+        clr.l   (a1)
+        subq.l  #1,d1
+        rom     ROM_CLOSE
+.no:    rts
+
+; PRINT #: D0 = the channel. The printing goes to it until rt_outh is cleared.
+rt_pfile:
+        bsr     rt_fchan
+        move.l  (a1),d0
+        beq     rt_err_notopen
+        tst.l   4(a1)
+        beq     rt_err_notout           ; MODE_READ
+        move.l  d0,rt_outh
+        rts
+
+; D0 bytes at A2 into the file of PRINT #
+rt_fbytes:
+        move.l  d0,d2
+        beq.s   .none
+        move.l  a2,a0
+        move.l  rt_outh,d1
+        subq.l  #1,d1
+        rom     ROM_WRITE
+        tst.l   d0
+        bmi     rt_err_fio
+.none:  rts
+
+; The character D0 (0–255) into the file of PRINT #
+rt_fputc:
+        lea     rt_fbyte,a2
+        move.b  d0,(a2)
+        moveq   #1,d0
+        bra.s   rt_fbytes
+
+; A4 = an entry → D0 = its next byte, or −1 at the end
+rt_fgetc:
+        move.l  8(a4),d0
+        cmp.l   #-1,d0
+        beq.s   .read
+        cmp.l   #-2,d0
+        beq.s   .end
+        move.l  #-1,8(a4)               ; the byte EOF looked at
+        rts
+.read:  move.l  (a4),d1
+        subq.l  #1,d1
+        lea     rt_fbyte,a0
+        moveq   #1,d2
+        rom     ROM_READ
+        tst.l   d0
+        bmi     rt_err_fio
+        beq.s   .eof
+        moveq   #0,d0
+        move.b  rt_fbyte,d0
+        rts
+.eof:   move.l  #-2,8(a4)
+.end:   moveq   #-1,d0
+        rts
+
+; D0 = a channel opened with OPEN IN → A4 = its entry
+rt_fin: bsr     rt_fchan
+        move.l  a1,a4
+        tst.l   (a4)
+        beq     rt_err_notopen
+        tst.l   4(a4)
+        bne     rt_err_notin
+        rts
+
+; INPUT #: D0 = the channel → A0 = the next line, without its line end ("" at the end)
+rt_finput:
+        movem.l a3-a4,-(sp)
+        bsr.s   rt_fin
+        lea     rt_ibuf,a3
+.next:  bsr.s   rt_fgetc
+        tst.l   d0
+        bmi.s   .end
+        cmp.b   #10,d0
+        beq.s   .end
+        cmp.b   #13,d0
+        beq.s   .next
+        cmp.l   #rt_ibuf+RT_CBUF,a3
+        bhs.s   .next                   ; longer than the buffer: the rest is left out
+        move.b  d0,(a3)+
+        bra.s   .next
+.end:   lea     rt_ibuf,a0
+        move.l  a3,d0
+        sub.l   a0,d0
+        movem.l (sp)+,a3-a4
+        bra     rt_snew
+
+; EOF: D0 = the channel → D0 = −1 at the end of the file (and for one being written), else 0
+rt_eof: move.l  a4,-(sp)
+        bsr     rt_fchan
+        move.l  a1,a4
+        tst.l   (a4)
+        beq     rt_err_notopen
+        moveq   #-1,d0
+        tst.l   4(a4)
+        bne.s   .done
+        bsr     rt_fgetc
+        tst.l   d0
+        bmi.s   .yes
+        move.l  d0,8(a4)                ; put back for the next read
+        moveq   #0,d0
+        bra.s   .done
+.yes:   moveq   #-1,d0
+.done:  move.l  (sp)+,a4
+        rts
 
 ; ── The string heap ───────────────────────────────────────────────
 
@@ -650,6 +905,8 @@ rt_pcstr:
 
 ; Prints D0 bytes of UTF-8 at A2.
 rt_pbytes:
+        tst.l   rt_outh
+        bne     rt_fbytes               ; PRINT #: the bytes as they are
         movem.l d3/a3,-(sp)
         move.l  d0,d3
         move.l  a2,a3
@@ -716,6 +973,10 @@ rt_pnl: moveq   #10,d0
 
 ; Spaces to the next tab stop.
 rt_ptab:
+        tst.l   rt_outh
+        beq.s   .sp
+        moveq   #9,d0                   ; into a file: a tab character
+        bra     rt_fputc
 .sp:    moveq   #' ',d0
         bsr     rt_putc
         move.l  rt_ccol,d0
@@ -1647,6 +1908,15 @@ rt_e_type:      dc.b    "the DATA is text, not a number",0
 rt_e_nobank:    dc.b    "no image has been loaded into that bank with IMAGE LOAD",0
 rt_e_screen:    dc.b    "SCREEN can be 320, 180 or 640, 360 or 1280, 720 (16:9), or 320, 240 or 640, 480 (4:3)",0
 rt_e_layer:     dc.b    "the tile layers are 1 and 2 (choose one with SCREEN SELECT)",0
+rt_e_channel:   dc.b    "the file channels are 1 to 10",0
+rt_e_isopen:    dc.b    "that channel is already open (CLOSE it first)",0
+rt_e_notfound:  dc.b    "the file was not found",0
+rt_e_open:      dc.b    "the file cannot be opened",0
+rt_e_notopen:   dc.b    "that channel is not open (use OPEN first)",0
+rt_e_notout:    dc.b    "that channel is open for reading: PRINT # needs OPEN OUT or OPEN APPEND",0
+rt_e_notin:     dc.b    "that channel is open for writing: INPUT # needs OPEN IN",0
+rt_e_fio:       dc.b    "the file could not be read or written",0
+rt_e_fname:     dc.b    "the file name is too long",0
 rt_e_bob:       dc.b    "the bobs are 0 to 63",0
 rt_e_getimg:    dc.b    "GET IMAGE needs a part of the screen: the corner to the right and below comes second",0
 rt_e_nomap:     dc.b    "the layer has no map yet: use TILE MAP first",0

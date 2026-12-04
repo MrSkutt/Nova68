@@ -669,6 +669,67 @@ public class BasicTests
     }
 
     [Fact]
+    public void Files_are_written_and_read()
+    {
+        var (m, dir) = Start($"""
+            OPEN OUT 1, "scores.txt"
+            PRINT #1, "Ada"
+            PRINT #1, 1200
+            PRINT #1, "x"; 2.5, "y"
+            CLOSE 1
+            OPEN APPEND 2, "scores.txt" : PRINT #2, "Bo" : CLOSE
+            OPEN IN 3, "scores.txt"
+            INPUT #3, N$, S
+            LOKE {Mailbox}, LEN(N$) : LOKE {Mailbox + 4}, S
+            C = 0
+            WHILE NOT EOF(3)
+              INPUT #3, L$ : INC C
+            WEND
+            LOKE {Mailbox + 8}, C : LOKE {Mailbox + 12}, ASC(L$)
+            INPUT #3, E$ : LOKE {Mailbox + 16}, LEN(E$) + 100
+            CLOSE 3
+            LOKE {Mailbox + 20}, 1
+            """);
+        using var _ = m;
+        for (var i = 0; i < 20; i++) m.RunFrame();
+        var text = File.ReadAllText(Path.Combine(dir, "scores.txt"));
+        Directory.Delete(dir, true);
+        Assert.Equal("Ada\n1200\nx2.5\ty\nBo\n", text);
+        uint[] got = Enumerable.Range(0, 6).Select(i => m.Bus.Read32(Mailbox + (uint)i * 4)).ToArray();
+        Assert.Equal(new uint[] { 3, 1200, 2, 'B', 100, 1 }, got);
+    }
+
+    [Fact]
+    public void On_error_goto_resume_and_resume_next()
+    {
+        var (m, dir) = Start($"""
+            ON ERROR GOTO Oops
+            OPEN IN 1, "missing.txt"
+            LOKE {Mailbox}, 7
+            ON ERROR RESUME NEXT
+            OPEN IN 1, "missing.txt" : LOKE {Mailbox + 4}, 8
+            LOKE {Mailbox + 8}, 9
+            ON ERROR GOTO Fix
+            D% = 0
+            LOKE {Mailbox + 12}, 100 DIV D%
+            LOKE {Mailbox + 20}, 1
+            DO : WAIT VBL : LOOP
+            Oops:
+              LOKE {Mailbox + 16}, ERL * 1000 + LEN(ERR$)
+              RESUME NEXT
+            Fix:
+              D% = 4
+              RESUME
+            """);
+        using var _ = m;
+        for (var i = 0; i < 20; i++) m.RunFrame();
+        Directory.Delete(dir, true);
+        uint[] got = Enumerable.Range(0, 6).Select(i => m.Bus.Read32(Mailbox + (uint)i * 4)).ToArray();
+        // RESUME NEXT skips only the OPEN, so LOKE 8 on the same line still runs
+        Assert.Equal(new uint[] { 7, 8, 9, 25, 2000 + (uint)"the file was not found".Length, 1 }, got);
+    }
+
+    [Fact]
     public void Mod_with_decimals()
     {
         var (m, dir) = Start($"""

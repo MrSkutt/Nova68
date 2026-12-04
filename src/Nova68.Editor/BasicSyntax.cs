@@ -15,7 +15,7 @@ public static class BasicSyntax
         "STOP", "POKE", "DOKE", "LOKE", "PALETTE", "BACKDROP", "RANDOMIZE", "ASM", "AT", "REM",
         "PLOT", "LINE", "BOX", "BAR", "CIRCLE", "CIRCLEF", "ELLIPSE", "FILL", "CLSG", "INKG", "TEXT", "SPRITE", "IMAGE",
         "OFF", "POS", "MOVE", "FRAME", "ZOOM", "ROTATE", "ALPHA", "HANDLE", "PRIORITY", "SCREEN", "DOUBLE", "BUFFER",
-        "WIDTH", "HEIGHT", "TILE", "SCROLL", "MAP", "SET", "DRAW", "OBJECTS", "KEEP", "BOB", "PASTE", "GET", "SAM", "LASER", "EXPLOSION", "COIN", "BLIP", "HIT", "POWERUP", "JUMP",
+        "WIDTH", "HEIGHT", "TILE", "SCROLL", "MAP", "SET", "DRAW", "OBJECTS", "KEEP", "BOB", "PASTE", "GET", "OPEN", "CLOSE", "APPEND", "OUT", "IN", "ERROR", "RESUME", "SAM", "LASER", "EXPLOSION", "COIN", "BLIP", "HIT", "POWERUP", "JUMP",
     };
 
     private static readonly HashSet<string> Functions = new(StringComparer.OrdinalIgnoreCase)
@@ -24,7 +24,7 @@ public static class BasicSyntax
         "ASC", "VAL", "INSTR", "FIND", "FINDLAST", "PEEK", "DEEK", "LEEK", "MILLIS", "TICKS", "TIMER", "TRACKPLAYING",
         "TRACKPOS", "TRACKROW", "PI", "LEFT$", "RIGHT$", "MID$", "CHR$", "STR$", "HEX$", "HEX", "UPPER$", "LOWER$",
         "SPACE$", "STRING$", "TRIM$", "REPEAT$", "REPLACE$", "WORD$", "INKEY$", "POINT", "HITBOX", "SPRITE#",
-        "KEYSTATE", "JOYSTATE", "JOYAXIS", "MOUSEX", "MOUSEY", "MOUSEKEY", "MOUSEWHEEL",
+        "KEYSTATE", "JOYSTATE", "JOYAXIS", "MOUSEX", "MOUSEY", "MOUSEKEY", "MOUSEWHEEL", "EOF", "ERR$", "ERL",
     };
 
     public static List<Token> Tokenize(string line)

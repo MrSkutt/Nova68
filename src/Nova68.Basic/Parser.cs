@@ -24,6 +24,7 @@ public sealed class Parser
         "LOKE", "PALETTE", "BACKDROP", "RANDOMIZE", "ASM", "AT",
         "PLOT", "LINE", "BOX", "BAR", "CIRCLE", "CIRCLEF", "ELLIPSE", "FILL", "CLSG", "INKG", "TEXT", "SPRITE", "IMAGE",
         "SCREEN", "DOUBLE", "TILE", "SCROLL", "MAP", "BOB", "PASTE", "GET", "PLAY", "SAM",
+        "OPEN", "CLOSE", "RESUME",
     ];
 
     private static readonly HashSet<string> SpriteCommands =
@@ -200,6 +201,50 @@ public sealed class Parser
                 _p++;
                 list.Add(new GotoStmt(line, LabelName(), w == "GOSUB"));
                 break;
+            case "ON" when Peek().Kind == Tok.Ident && Peek().Text == "ERROR":
+            {
+                _p += 2;
+                if (Accept("GOTO"))
+                {
+                    if (Cur.Kind == Tok.Num && Cur.Text == "0")
+                    {
+                        _p++;
+                        list.Add(new OnErrorStmt(line, 0, null));
+                    }
+                    else list.Add(new OnErrorStmt(line, 2, LabelName()));
+                }
+                else if (Cur.Kind == Tok.Ident && Cur.Text == "RESUME" && Peek().Is("NEXT"))
+                {
+                    _p += 2;
+                    list.Add(new OnErrorStmt(line, 1, null));
+                }
+                else if (Cur.Kind == Tok.Ident && Cur.Text is "BREAK" || At("END"))
+                {
+                    _p++;
+                    list.Add(new OnErrorStmt(line, 0, null));
+                }
+                else throw new BasicError(line, "Expected ON ERROR GOTO label, ON ERROR GOTO 0 or ON ERROR RESUME NEXT");
+                break;
+            }
+            case "RESUME":
+                _p++;
+                if (Accept("NEXT")) list.Add(new ResumeStmt(line, true, null));
+                else list.Add(new ResumeStmt(line, false, AtEnd || At("ELSE") ? null : LabelName()));
+                break;
+            case "OPEN":
+            {
+                _p++;
+                var mode = Cur.Kind == Tok.Ident ? Next().Text : "";
+                if (mode is not ("IN" or "OUT" or "APPEND"))
+                    throw new BasicError(line, "Expected OPEN IN, OPEN OUT or OPEN APPEND, then the channel and the file name");
+                list.Add(new CommandStmt(line, "OPEN " + mode, Arguments(null)));
+                break;
+            }
+            case "CLOSE":
+                _p++;
+                Accept("#");
+                list.Add(new CommandStmt(line, "CLOSE", AtEnd || At("ELSE") ? [] : Arguments(null)));
+                break;
             case "ON":
             {
                 _p++;
@@ -314,6 +359,16 @@ public sealed class Parser
                 _p++;
                 list.Add(new RestoreStmt(line, AtEnd ? null : LabelName()));
                 break;
+            case "INPUT" when Peek().Is("#"):
+            {
+                _p += 2;
+                var channel = Expression();
+                Expect(",");
+                var targets = new List<Expr> { Target() };
+                while (Accept(",")) targets.Add(Target());
+                list.Add(new InputStmt(line, null, targets, channel));
+                break;
+            }
             case "INPUT":
             {
                 _p++;
@@ -575,7 +630,12 @@ public sealed class Parser
 
     private PrintStmt Print(int line)
     {
-        Expr? row = null, col = null;
+        Expr? row = null, col = null, channel = null;
+        if (Accept("#"))
+        {
+            channel = Expression();
+            if (!Accept(",")) Accept(";");
+        }
         if (Accept("AT"))
         {
             row = Expression();
@@ -593,7 +653,7 @@ public sealed class Parser
             items.Add(new PrintItem(value, sep));
             if (sep is null) break;
         }
-        return new PrintStmt(line, row, col, items);
+        return new PrintStmt(line, row, col, items, channel);
     }
 
     private Stmt If(int line)

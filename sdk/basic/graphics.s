@@ -197,6 +197,8 @@ rt_cls: clr.l   rt_ccol
 
 ; D0 = a Unicode character: printed at the cursor in INK on PAPER. 10 is a new line.
 rt_putc:
+        tst.l   rt_outh
+        bne     rt_fputc
         cmp.l   #10,d0
         beq     rt_cnl
         cmp.l   #13,d0
@@ -1866,6 +1868,20 @@ rt_front:       ds.l    1
 rt_dbl:         ds.l    1
 rt_bobon:       ds.l    1
 rt_sfxnext:     ds.l    1
+rt_files:       ds.b    RT_FILES*12
+rt_fbyte:       ds.l    1
+rt_outh:        ds.l    1               ; PRINT #: the handle + 1, 0 = the screen
+rt_errmode:     ds.l    1
+rt_onerr:       ds.l    1
+rt_inerr:       ds.l    1
+rt_errmsg:      ds.l    1
+rt_errline:     ds.l    1
+rt_errsp:       ds.l    1
+rt_errpc:       ds.l    1
+rt_errnext:     ds.l    1
+rt_stmtsp:      ds.l    1
+rt_stmtpc:      ds.l    1
+rt_stmtnext:    ds.l    1
 rt_sfxsound:    ds.l    8
 rt_bobs:        ds.b    RT_BOBS*16      ; [x.l][y.l][image.l][picture.w][on.w]
 rt_bobsets:     ds.b    2*RT_BS_SIZE
