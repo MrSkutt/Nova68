@@ -44,6 +44,9 @@ public class FpuTests
     [InlineData("fetoxm1", 0.0, 0.0)]
     [InlineData("flognp1", 0.0, 0.0)]
     [InlineData("fgetman", 12.0, 1.5)]
+    [InlineData("fint", 350000000000000.4, 350000000000000.0)]
+    [InlineData("fintrz", -1e12 - 0.75, -1e12)]
+    [InlineData("fint", 2.5, 2.0)]
     public void Computes(string op, double x, double expected)
     {
         Assert.Equal(expected, Run(op, x), 12);
