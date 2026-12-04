@@ -1,0 +1,79 @@
+# Builds and tests Nova 68 on macOS, Windows and Linux and packs it.
+# On a tag v* the packages go into a draft release, published by hand.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            rid: osx-arm64
+          - os: windows-latest
+            rid: win-x64
+          - os: ubuntu-latest
+            rid: linux-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "11.0.x"
+
+      - name: Test
+        run: dotnet test -c Release
+
+      - name: Publish
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          [ "$GITHUB_REF_TYPE" = "tag" ] || version="dev"
+          name="Nova68-$version-${{ matrix.rid }}"
+          for p in Editor Asm Convert; do
+            dotnet publish "src/Nova68.$p" -c Release -r ${{ matrix.rid }} --self-contained -o "out/$name/app"
+          done
+          rm -f out/$name/app/*.pdb
+          cp -R examples docs README.md CHANGELOG.md LICENSE THIRD_PARTY.md "out/$name/"
+          echo "NAME=$name" >> "$GITHUB_ENV"
+
+      - name: Pack (zip)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path "out/$env:NAME" -DestinationPath "out/$env:NAME.zip"
+
+      - name: Pack (tar.gz)
+        if: runner.os != 'Windows'
+        run: tar -czf "out/$NAME.tar.gz" -C out "$NAME"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.NAME }}
+          path: out/${{ env.NAME }}.*
+
+  release:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: packages
+          merge-multiple: true
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes=$(awk '/^## /{n++} n==1' CHANGELOG.md | tail -n +2)
+          gh release create "$GITHUB_REF_NAME" packages/* --draft --prerelease \
+            --title "Nova 68 ${GITHUB_REF_NAME#v}" --notes "$notes"

@@ -1,0 +1,29 @@
+# Changelog
+
+## 0.1.0 (preview)
+
+The first release: the whole machine, its tools and Nova 68 Basic. Things may still change before 1.0.
+
+### The machine
+
+- A 68040 with FPU at 100 MHz (Musashi, with the 68881's transcendental instructions added), 128 MB of RAM and a system ROM with text, files, a program loader and a tracker player.
+- Video: modes from 320 × 180 to 1280 × 720 in 16:9 and 320 × 240 and 640 × 480 in 4:3, a bitmap, two tile layers, 256 sprites with zoom, rotation and alpha, a line list ("copper") that changes any register on any line, and a pixel-exact sprite collision test.
+- A blitter for fills and copies with scaling, flips, a mask colour and alpha.
+- Sound: 32 voices with the synth of AMOS Like Basic (two oscillators, filter, envelopes, LFOs, echo, samples), a reverb, a delay and streamed sound; a timer clocked by the audio.
+- Input: keyboard, typed text, the mouse and four game controllers.
+- The window: full screen, three kinds of scaling, and F12 to reset.
+
+### Tools
+
+- A built-in 68k assembler that gives the same bytes as rmac (`nova68-asm`), and a converter for tracker songs from AMOS Like Basic (`nova68-convert`).
+- An editor with themes, syntax colouring for assembler and Basic, errors in the code, and a debugger with breakpoints, steps, registers, disassembly, memory, and the sprites and the palette.
+
+### Nova 68 Basic
+
+The language of AMOS Like Basic, compiled to 68k code: procedures and recursion, texts, arrays, DATA, SELECT CASE and assembler inside Basic; drawing, screens and double buffering, sprites, bobs, tile layers and maps from the map editor, collisions and sprite groups; the keyboard, controllers and the mouse; sound effects, samples, synth music and tracker songs; files and ON ERROR.
+
+Not yet: effects in braces in PLAY melodies, and TRACK SFX.
+
+### Examples
+
+Ten in assembler, among them an oldskool demo, and fourteen in Basic.

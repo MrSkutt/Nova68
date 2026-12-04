@@ -241,7 +241,7 @@ public sealed unsafe class MachineWindow : IDisposable
     // ── Full screen and scaling ──────────────────────────────────────
 
     /// <summary>Esc closes the machine. Handy while testing; set to false for a release, so that programs get Esc.</summary>
-    public const bool EscQuits = true;
+    public const bool EscQuits = false;
 
     public enum Scaling { PixelPerfect, Fit, Stretch }
 

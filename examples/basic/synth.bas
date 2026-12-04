@@ -3,7 +3,7 @@
 ; bass whose filter opens on every note, chords as an arpeggio, and drums. The bars show
 ; the pitch of each channel, read from the sound chip (channel n is voice 15 + n).
 
-PLAY BPM 126
+PLAY BPM 150
 
 PLAY WAVE 1, "Pulse"
 PLAY PULSE 1, 25, 20, 1.5

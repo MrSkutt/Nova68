@@ -41,7 +41,18 @@ Nova 68 is an emulator for a computer that never existed. It has a real 68040 CP
 
 ![The oldskool demo: a sine scroller with a rainbow from the line list, raster bars and stars](docs/images/demo.png)
 
-## Getting started
+## Download
+
+Ready-built packages for macOS (Apple Silicon), Windows and Linux are on the [releases page](https://github.com/MrSkutt/Nova68/releases). They need nothing else installed. Unpack one and start:
+
+- `app/Nova68` (`app\Nova68.exe` on Windows): the editor, which also runs the machine. The examples are under File → Open Example.
+- `app/nova68-asm` and `app/nova68-convert`: the assembler and the song converter, for the command line.
+
+The packages are not signed. On macOS, remove the quarantine once after unpacking: `xattr -dr com.apple.quarantine Nova68-*`. On Windows, choose *More info → Run anyway* the first time. On Linux the editor needs the usual desktop libraries (X11 or Wayland, fontconfig).
+
+What is new in each version is in [CHANGELOG.md](CHANGELOG.md).
+
+## Building it yourself
 
 You need:
 
@@ -62,7 +73,7 @@ Run an example:
 dotnet run --project src/Nova68.Host -- examples/asm/sprites/sprites.n68
 ```
 
-In the machine's window, F12 resets, Cmd+F (Ctrl+F; also F11 or Alt+Enter) switches to full screen, and Cmd+P (Ctrl+P) changes the scaling: pixel perfect, fit to the window, or stretched over all of it. Esc or Cmd+Q (Ctrl+Q) quits; Esc will go to the programs instead in a release. Without a program the machine starts at the ROM's start screen.
+In the machine's window, F12 resets, Cmd+F (Ctrl+F; also F11 or Alt+Enter) switches to full screen, Cmd+P (Ctrl+P) changes the scaling (pixel perfect, fit to the window, or stretched over all of it), and Cmd+Q (Ctrl+Q) quits. Esc goes to the program. Without a program the machine starts at the ROM's start screen.
 
 ## Examples
 
