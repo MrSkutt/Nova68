@@ -61,16 +61,17 @@ draw:
         move.l  #BLT_FILL,BLT_CMD(a0)
         bsr     wait_blit
 
-        ; Translucent rectangles: x = 280 + sin(2t + 21i) · 250, y = 150 + cos(3t + 37i) · 130
+        ; Translucent rectangles: x = 280 + sin(4t + 84i) · 250, y = 150 + cos(6t + 148i) · 130,
+        ; angles in 1024ths of a turn
         move.w  #RECT_W,BLT_W(a0)
         move.w  #RECT_H,BLT_H(a0)
         move.w  #BLT_BLEND,BLT_FLAGS(a0)
         move.w  #120,BLT_ALPHA(a0)
         moveq   #0,d6
 .rect:  move.w  d7,d0
-        add.w   d0,d0
+        lsl.w   #2,d0
         move.w  d6,d1
-        mulu.w  #21,d1
+        mulu.w  #84,d1
         add.w   d1,d0
         bsr     sin
         muls.w  #250,d0
@@ -80,11 +81,11 @@ draw:
         move.w  d0,d4                   ; x
 
         move.w  d7,d0
-        mulu.w  #3,d0
+        mulu.w  #6,d0
         move.w  d6,d1
-        mulu.w  #37,d1
+        mulu.w  #148,d1
         add.w   d1,d0
-        add.w   #64,d0                  ; cos
+        add.w   #256,d0                 ; cos
         bsr     sin
         muls.w  #130,d0
         moveq   #15,d1
@@ -105,9 +106,9 @@ draw:
         cmp.w   #RECTS,d6
         blo     .rect
 
-        ; The ball: 40–152 pixels, centre (320 + sin(t) · 200, 180 + sin(3t) · 80)
+        ; The ball: 40–152 pixels (size from sin(8t)), centre (320 + sin(2t) · 200, 180 + sin(6t) · 80)
         move.w  d7,d0
-        lsl.w   #2,d0
+        lsl.w   #3,d0
         bsr     sin
         muls.w  #56,d0
         moveq   #15,d1
@@ -116,6 +117,7 @@ draw:
         move.w  d0,d5                   ; size
 
         move.w  d7,d0
+        add.w   d0,d0
         bsr     sin
         muls.w  #200,d0
         moveq   #15,d1
@@ -127,7 +129,7 @@ draw:
         move.w  d0,d4                   ; x
 
         move.w  d7,d0
-        mulu.w  #3,d0
+        mulu.w  #6,d0
         bsr     sin
         muls.w  #80,d0
         moveq   #15,d1
@@ -172,27 +174,27 @@ pixel_address:
         move.l  (sp)+,d1
         rts
 
-; D0.W = angle, 256 per turn. Out: D0.W = sine · 32767.
+; D0.W = angle, 1024 per turn. Out: D0.W = sine · 32767.
 sin:    move.l  a1,-(sp)
         lea     sine,a1
-        and.w   #255,d0
+        and.w   #1023,d0
         add.w   d0,d0
         move.w  (a1,d0.w),d0
         move.l  (sp)+,a1
         rts
 
-; The sine table: sin(k · 2π / 256) · 32767 for k = 0–255, made with the FPU.
+; The sine table: sin(k · 2π / 1024) · 32767 for k = 0–1023, made with the FPU.
 make_sine:
         lea     sine,a1
         moveq   #0,d0
 .next:  fmove.w d0,fp0
         fmul.d  c_pi(pc),fp0
-        fdiv.l  #128,fp0
+        fdiv.l  #512,fp0
         fsin.x  fp0,fp0
         fmul.l  #32767,fp0
         fmove.w fp0,(a1)+
         addq.w  #1,d0
-        cmp.w   #256,d0
+        cmp.w   #1024,d0
         bne.s   .next
         rts
 
@@ -263,4 +265,4 @@ rect_colors:
 
         bss
 
-sine:   ds.w    256
+sine:   ds.w    1024

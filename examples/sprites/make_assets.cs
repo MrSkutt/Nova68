@@ -104,7 +104,7 @@ for (var x = 0; x < 64; x++)
 }
 Bin("gem", gem, "Gold star 32 × 32");
 Bin("glow", glow, "Glow 64 × 64");
-Bin("sine", Words(Enumerable.Range(0, 256).Select(k => (int)Math.Round(32767 * Math.Sin(2 * Math.PI * k / 256)))),
+Bin("sine", Words(Enumerable.Range(0, 1024).Select(k => (int)Math.Round(32767 * Math.Sin(2 * Math.PI * k / 1024)))),
     "Sine: 256 steps per turn, ±32767");
 
 File.WriteAllText("assets.s", sb.ToString());

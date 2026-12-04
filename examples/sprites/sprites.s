@@ -90,11 +90,11 @@ loop:   rom     ROM_WAITVBL
         lea     sine,a1
         moveq   #0,d6                   ; star i
 .gem:
-        ; x = 304 + sin(2t + 16i) · 280
+        ; x = 304 + sin(2t + 64i) · 280, angles in 1024ths of a turn
         move.w  d7,d0
         add.w   d0,d0
         move.w  d6,d1
-        lsl.w   #4,d1
+        lsl.w   #6,d1
         add.w   d1,d0
         bsr     sin
         muls.w  #280,d0
@@ -103,13 +103,13 @@ loop:   rom     ROM_WAITVBL
         add.w   #304,d0
         move.w  d0,d4                   ; x
 
-        ; y = 150 + cos(3t + 40i) · 90
+        ; y = 150 + cos(3t + 160i) · 90
         move.w  d7,d0
         mulu.w  #3,d0
         move.w  d6,d1
-        mulu.w  #40,d1
+        mulu.w  #160,d1
         add.w   d1,d0
-        add.w   #64,d0                  ; cos = sin a quarter turn later
+        add.w   #256,d0                 ; cos = sin a quarter turn later
         bsr     sin
         muls.w  #90,d0
         moveq   #15,d1
@@ -128,9 +128,9 @@ loop:   rom     ROM_WAITVBL
         move.l  d0,SPR_Y(a0)
         ; The glow pulses: scale 0.75 – 1.25
         move.w  d7,d0
-        lsl.w   #2,d0
+        lsl.w   #3,d0
         move.w  d6,d1
-        lsl.w   #4,d1
+        lsl.w   #6,d1
         add.w   d1,d0
         bsr     sin
         asr.w   #1,d0
@@ -148,7 +148,7 @@ loop:   rom     ROM_WAITVBL
         bsr     fixed
         move.l  d0,SPR_Y(a0)
         move.w  d7,d0
-        mulu.w  #350,d0
+        mulu.w  #150,d0
         move.w  d6,d1
         moveq   #12,d2
         lsl.w   d2,d1
@@ -164,8 +164,8 @@ loop:   rom     ROM_WAITVBL
         blo     .gem
         bra     loop
 
-; D0.W = angle, 256 per turn. Out: D0.W = sine · 32767.
-sin:    and.w   #255,d0
+; D0.W = angle, 1024 per turn. Out: D0.W = sine · 32767.
+sin:    and.w   #1023,d0
         add.w   d0,d0
         move.w  (a1,d0.w),d0
         rts
