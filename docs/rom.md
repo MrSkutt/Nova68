@@ -11,7 +11,7 @@ It starts the machine, shows a text screen, loads and runs programs, plays track
 3. Video is set to mode 1 (640 × 360) with the text screen as the bitmap, and the palette is filled in.
 4. Vblank is enabled, interrupts are let through (SR = $2000) and the start screen is shown.
 5. The ROM asks the file interface for a start-up program (BOOTPATH). If there is one, it is loaded and run, see [Programs](#programs).
-6. Otherwise, and when the program has finished, the ROM idles with a blinking cursor.
+6. Otherwise, and when the program has finished, the ROM idles with a blinking cursor and prints what is typed.
 
 ## ROM header
 
@@ -91,6 +91,7 @@ hello:  dc.b    "Hello, world!",10,0
 | 18 | MusicPlay | A0 = .n68s song in RAM, D1 ≠ 0: start again at the end | D0 = 0, or −22 if it is not a song |
 | 19 | MusicStop | – | The song's voices are released |
 | 20 | MusicPos | – | D0 = position << 16 \| row, or −1 if no song is playing |
+| 21 | GetChar | D1 = 0: return at once, ≠ 0: wait for a key | D0 = the next typed character (Unicode), 0 = none |
 
 - **WaitVbl** uses `STOP` and sets the interrupt mask to 0 until the call returns. It must not be called from an interrupt routine, and vblank must be enabled in IRQ_ENABLE.
 - **The file functions** go straight to the file interface. Modes and error codes are in [registers.md](registers.md#file-and-host-interface--ff05-0000).

@@ -3,7 +3,7 @@ using System.Buffers.Binary;
 namespace Nova68.Core;
 
 /// <summary>
-/// The whole Nova 68 machine: bus, CPU, system registers, video, blitter, sound and the file interface.
+/// The whole Nova 68 machine: bus, CPU, system registers, video, blitter, sound, input and the file interface.
 /// </summary>
 /// <remarks>
 /// The ROM header: the first two longs in ROM are the initial SSP and PC,
@@ -15,6 +15,7 @@ public sealed class Machine : IDisposable
     public const int VblankLevel = 6;
     public const int TimerLevel = SystemRegisters.TimerLevel;
     public const int BlitterLevel = Blitter.Level;
+    public const int InputLevel = InputDevice.Level;
 
     private bool _inExecute;
     private int _frameCycles; // cycles run in the frame before the current Execute
@@ -29,6 +30,7 @@ public sealed class Machine : IDisposable
     public HostInterface Host { get; }
     public Audio Audio { get; }
     public Blitter Blitter { get; }
+    public InputDevice Input { get; } = new();
 
     /// <summary>The last picture drawn, ARGB8888, line length = <see cref="Video.ScreenWidth"/>.</summary>
     public uint[] Screen { get; } = new uint[Video.MaxWidth * Video.MaxHeight];
@@ -44,10 +46,12 @@ public sealed class Machine : IDisposable
         Blitter = new Blitter(Bus.Ram) { Clock = () => _cycleBase + CurrentCycle() };
         Blitter.Started += () => { if (_inExecute) Cpu.EndTimeslice(); };
         Blitter.Finished += () => System.Raise(BlitterLevel);
+        Input.Event += () => System.Raise(InputLevel);
         Bus.Attach(MemoryMap.SystemRegs, System);
         Bus.Attach(MemoryMap.VideoRegs, Video);
         Bus.Attach(MemoryMap.BlitterRegs, Blitter);
         Bus.Attach(MemoryMap.AudioRegs, Audio);
+        Bus.Attach(MemoryMap.InputRegs, Input);
         Bus.Attach(MemoryMap.HostRegs, Host);
         System.IrqLevelChanged += OnIrqLevelChanged;
         System.Timer.Clock = () => _sampleBase + CurrentSample();
@@ -65,6 +69,7 @@ public sealed class Machine : IDisposable
         _frameCycles = 0;
         _carry = 0;
         Blitter.Reset();
+        Input.Reset();
         System.Reset();
         Video.Reset();
         Host.Reset();

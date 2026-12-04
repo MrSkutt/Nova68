@@ -89,4 +89,4 @@ chords: dc.b    60,63,67,72, 58,62,65,70, 56,60,63,68, 55,59,62,67
         data
 
 title:  dc.b    10,"  Nova 68 sound chip: acid bass and arpeggio with echo",10
-        dc.b    "  Esc quits, F12 resets.",10,0
+        dc.b    "  Cmd+Q quits, F12 resets.",10,0

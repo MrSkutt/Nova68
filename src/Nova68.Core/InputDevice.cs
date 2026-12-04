@@ -1,0 +1,240 @@
+namespace Nova68.Core;
+
+/// <summary>
+/// Keyboard, mouse and game controllers at $FF04 0000. See docs/registers.md.
+/// </summary>
+/// <remarks>
+/// The host feeds events in between frames (<see cref="KeyDown"/>, <see cref="Text"/>,
+/// <see cref="MouseMove"/> and so on). Key codes are USB HID usage IDs, the same as SDL's
+/// scancodes. Key and character events go into queues, and each one raises interrupt
+/// level 2.
+/// </remarks>
+public sealed class InputDevice : IDevice
+{
+    public const uint KeyEvent = 0x00;     // L  R: next key event (pops), 0 = none
+    public const uint KeyChar = 0x04;      // L  R: next character (pops), 0 = none
+    public const uint Modifiers = 0x08;    // W  R: ModShift | ModCtrl | ModAlt | ModGui
+    public const uint Control = 0x0A;      // W  RW: CtrlKeyboardPad
+    public const uint MouseX = 0x10;       // W  R: signed, machine pixels
+    public const uint MouseY = 0x12;       // W  R
+    public const uint MouseButtons = 0x14; // W  R: bit 0 left, 1 right, 2 middle
+    public const uint MouseWheel = 0x16;   // W  R: signed steps since the last read (clears)
+    public const uint PadBase = 0x40;      // 4 controllers × PadStride
+    public const uint PadStride = 0x10;
+    public const uint PadButtons = 0x00;   // W  Pad* bits
+    public const uint PadConnected = 0x02; // W  bit 0 = connected
+    public const uint PadLeftX = 0x04;     // W  signed −32768–32767
+    public const uint PadLeftY = 0x06;
+    public const uint PadRightX = 0x08;
+    public const uint PadRightY = 0x0A;
+    public const uint PadLeftTrigger = 0x0C;  // W  0–32767
+    public const uint PadRightTrigger = 0x0E;
+    public const uint KeyState = 0x100;    // 32 bytes: bit n of byte n / 8 = key n is held
+
+    public const uint KeyPressed = 0x8000_0000; // in a key event: pressed (otherwise released)
+
+    public const ushort ModShift = 1, ModCtrl = 2, ModAlt = 4, ModGui = 8;
+    public const ushort CtrlKeyboardPad = 1;
+
+    public const ushort PadA = 1 << 0, PadB = 1 << 1, PadX = 1 << 2, PadY = 1 << 3,
+        PadLB = 1 << 4, PadRB = 1 << 5, PadBack = 1 << 6, PadStart = 1 << 7,
+        PadLStick = 1 << 8, PadRStick = 1 << 9, PadUp = 1 << 10, PadDown = 1 << 11,
+        PadLeft = 1 << 12, PadRight = 1 << 13, PadGuide = 1 << 14;
+
+    public const int Pads = 4;
+    public const int QueueSize = 64;
+    public const int Level = 2;
+
+    // HID usage IDs used for the keyboard controller
+    public const int HidRight = 0x4F, HidLeft = 0x50, HidDown = 0x51, HidUp = 0x52,
+        HidZ = 0x1D, HidX = 0x1B, HidA = 0x04, HidS = 0x16, HidReturn = 0x28, HidTab = 0x2B,
+        HidLShift = 0xE1, HidRShift = 0xE5, HidLCtrl = 0xE0, HidRCtrl = 0xE4,
+        HidLAlt = 0xE2, HidRAlt = 0xE6, HidLGui = 0xE3, HidRGui = 0xE7;
+
+    private readonly Queue<uint> _keys = new();
+    private readonly Queue<uint> _chars = new();
+    private readonly byte[] _held = new byte[32];
+    private readonly Pad[] _pads = new Pad[Pads];
+    private ushort _control = CtrlKeyboardPad;
+    private short _mouseX, _mouseY, _wheel;
+    private ushort _buttons;
+
+    /// <summary>Called when an event arrives; the machine raises interrupt level 2.</summary>
+    public event Action? Event;
+
+    private struct Pad
+    {
+        public bool Connected;
+        public ushort Buttons;
+        public short LeftX, LeftY, RightX, RightY, LeftTrigger, RightTrigger;
+    }
+
+    public void Reset()
+    {
+        _keys.Clear();
+        _chars.Clear();
+        Array.Clear(_held);
+        _control = CtrlKeyboardPad;
+        _wheel = 0;
+        _buttons = 0;
+        for (var i = 0; i < Pads; i++) _pads[i] = default;
+    }
+
+    // ── From the host ────────────────────────────────────────────────
+
+    public void KeyDown(int code) => Key(code, true);
+    public void KeyUp(int code) => Key(code, false);
+
+    private void Key(int code, bool down)
+    {
+        if (code is <= 0 or >= 256) return;
+        var bit = (byte)(1 << (code & 7));
+        var wasDown = (_held[code >> 3] & bit) != 0;
+        if (down) _held[code >> 3] |= bit;
+        else _held[code >> 3] &= (byte)~bit;
+        if (down == wasDown && !down) return; // a release of a key that was not held
+        Push(_keys, (uint)code | (down ? KeyPressed : 0));
+    }
+
+    /// <summary>Typed text (UTF-8 from the host), one queue entry per character.</summary>
+    public void Text(string text)
+    {
+        for (var i = 0; i < text.Length; i++)
+        {
+            var cp = char.ConvertToUtf32(text, i);
+            if (char.IsHighSurrogate(text[i])) i++;
+            Push(_chars, (uint)cp);
+        }
+    }
+
+    /// <summary>A control character such as backspace (8) or return (10), which the host does not send as text.</summary>
+    public void Char(int codePoint) => Push(_chars, (uint)codePoint);
+
+    public void MouseMove(int x, int y)
+    {
+        _mouseX = (short)Math.Clamp(x, short.MinValue, short.MaxValue);
+        _mouseY = (short)Math.Clamp(y, short.MinValue, short.MaxValue);
+    }
+
+    public void MouseButton(int button, bool down)
+    {
+        if (button is < 0 or > 2) return;
+        if (down) _buttons |= (ushort)(1 << button);
+        else _buttons &= (ushort)~(1 << button);
+    }
+
+    public void Wheel(int steps) => _wheel = (short)Math.Clamp(_wheel + steps, short.MinValue, short.MaxValue);
+
+    public void SetPad(int index, bool connected, ushort buttons = 0, short leftX = 0, short leftY = 0,
+        short rightX = 0, short rightY = 0, short leftTrigger = 0, short rightTrigger = 0)
+    {
+        if (index is < 0 or >= Pads) return;
+        _pads[index] = new Pad
+        {
+            Connected = connected, Buttons = buttons, LeftX = leftX, LeftY = leftY,
+            RightX = rightX, RightY = rightY, LeftTrigger = leftTrigger, RightTrigger = rightTrigger,
+        };
+    }
+
+    private void Push(Queue<uint> queue, uint value)
+    {
+        if (queue.Count >= QueueSize) queue.Dequeue(); // full: the oldest goes
+        queue.Enqueue(value);
+        Event?.Invoke();
+    }
+
+    public bool IsHeld(int code) => code is > 0 and < 256 && (_held[code >> 3] & (1 << (code & 7))) != 0;
+
+    // ── Registers ────────────────────────────────────────────────────
+
+    public uint Read(uint offset, int size)
+    {
+        if (offset >= KeyState && offset < KeyState + 32)
+        {
+            var at = (int)(offset - KeyState);
+            uint v = 0;
+            for (var i = 0; i < size; i++)
+                v = v << 8 | (at + i < 32 ? _held[at + i] : 0u);
+            return v;
+        }
+
+        if (offset is KeyEvent or KeyChar)
+            return size == 4 ? offset == KeyEvent ? Pop(_keys) : Pop(_chars) : 0;
+        if (offset < 0x08) return 0;
+        if (size == 4) // two word registers at once, e.g. MOUSE_X and MOUSE_Y
+            return Read(offset, 2) << 16 | Read(offset + 2, 2);
+
+        var reg = offset & ~1u;
+
+        uint value = reg switch
+        {
+            Modifiers => Mods(),
+            Control => _control,
+            MouseX => (ushort)_mouseX,
+            MouseY => (ushort)_mouseY,
+            MouseButtons => _buttons,
+            MouseWheel => ReadWheel(),
+            _ when reg >= PadBase && reg < PadBase + Pads * PadStride => PadRegister(reg - PadBase),
+            _ => 0,
+        };
+        return size == 1 ? (offset & 1) == 0 ? value >> 8 : value & 0xFF : value;
+    }
+
+    private static uint Pop(Queue<uint> queue) => queue.Count > 0 ? queue.Dequeue() : 0;
+
+    private uint ReadWheel()
+    {
+        var w = (ushort)_wheel;
+        _wheel = 0;
+        return w;
+    }
+
+    private uint Mods()
+    {
+        uint m = 0;
+        if (IsHeld(HidLShift) || IsHeld(HidRShift)) m |= ModShift;
+        if (IsHeld(HidLCtrl) || IsHeld(HidRCtrl)) m |= ModCtrl;
+        if (IsHeld(HidLAlt) || IsHeld(HidRAlt)) m |= ModAlt;
+        if (IsHeld(HidLGui) || IsHeld(HidRGui)) m |= ModGui;
+        return m;
+    }
+
+    private uint PadRegister(uint offset)
+    {
+        var index = (int)(offset / PadStride);
+        var p = _pads[index];
+        if (index == 0 && (_control & CtrlKeyboardPad) != 0)
+        {
+            // The keyboard plays controller 0: arrows, Z = A, X = B, A = X, S = Y, Return = Start, Tab = Back
+            p.Connected = true;
+            if (IsHeld(HidUp)) p.Buttons |= PadUp;
+            if (IsHeld(HidDown)) p.Buttons |= PadDown;
+            if (IsHeld(HidLeft)) p.Buttons |= PadLeft;
+            if (IsHeld(HidRight)) p.Buttons |= PadRight;
+            if (IsHeld(HidZ)) p.Buttons |= PadA;
+            if (IsHeld(HidX)) p.Buttons |= PadB;
+            if (IsHeld(HidA)) p.Buttons |= PadX;
+            if (IsHeld(HidS)) p.Buttons |= PadY;
+            if (IsHeld(HidReturn)) p.Buttons |= PadStart;
+            if (IsHeld(HidTab)) p.Buttons |= PadBack;
+        }
+        return (offset % PadStride) switch
+        {
+            PadButtons => p.Buttons,
+            PadConnected => p.Connected ? 1u : 0,
+            PadLeftX => (ushort)p.LeftX,
+            PadLeftY => (ushort)p.LeftY,
+            PadRightX => (ushort)p.RightX,
+            PadRightY => (ushort)p.RightY,
+            PadLeftTrigger => (ushort)p.LeftTrigger,
+            PadRightTrigger => (ushort)p.RightTrigger,
+            _ => 0,
+        };
+    }
+
+    public void Write(uint offset, uint value, int size)
+    {
+        if ((offset & ~1u) == Control)
+            _control = (ushort)(size == 1 && (offset & 1) == 0 ? (value & 0xFF) << 8 | (_control & 0xFFu) : value);
+    }
+}

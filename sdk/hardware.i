@@ -25,6 +25,7 @@ TIMER_NOW       equ     4               ; on start: the first tick at once, not 
 IRQ_VBLANK      equ     6               ; interrupt level of the vertical blank
 IRQ_TIMER       equ     5               ; interrupt level of the timer
 IRQ_BLITTER     equ     3               ; interrupt level of the blitter (done)
+IRQ_INPUT       equ     2               ; interrupt level of input (a key or character event)
 
 ; --- Video ($FF01 0000) ------------------------------------------------------
 
@@ -208,9 +209,58 @@ LFOT_OSC2MIX    equ     7
 LFOT_PAN        equ     8
 LFO_RETRIGGER   equ     $10000
 
+; --- Input ($FF04 0000) ------------------------------------------------------
+; Key codes are USB HID usage IDs (SDL scancodes): A = $04, Return = $28, Esc = $29,
+; Space = $2C, Right/Left/Down/Up = $4F/$50/$51/$52.
+
+INP             equ     $FF040000
+INP_KEY         equ     $00             ; L  R: next key event (pops): code | INP_PRESSED, 0 = none
+INP_CHAR        equ     $04             ; L  R: next typed character (pops), Unicode, 0 = none
+INP_MODS        equ     $08             ; W  R: INP_SHIFT | INP_CTRL | INP_ALT | INP_GUI
+INP_CTRL        equ     $0A             ; W  RW: INP_KEYPAD
+INP_MOUSE_X     equ     $10             ; W  R: signed, machine pixels
+INP_MOUSE_Y     equ     $12             ; W  R
+INP_MOUSE_BTN   equ     $14             ; W  R: bit 0 left, 1 right, 2 middle
+INP_MOUSE_WHEEL equ     $16             ; W  R: signed steps since the last read (reading clears)
+INP_PAD         equ     $40             ; controller n at INP_PAD + n · INP_PAD_SIZE
+INP_PAD_SIZE    equ     $10
+PAD_BUTTONS     equ     $00             ; W  PAD_* bits
+PAD_CONNECTED   equ     $02             ; W  bit 0
+PAD_LX          equ     $04             ; W  signed −32768–32767
+PAD_LY          equ     $06
+PAD_RX          equ     $08
+PAD_RY          equ     $0A
+PAD_LT          equ     $0C             ; W  0–32767
+PAD_RT          equ     $0E
+INP_KEYS        equ     $100            ; 32 bytes: bit n%8 of byte n/8 = key n is held
+
+INP_PRESSED     equ     $80000000       ; in INP_KEY: pressed (otherwise released)
+INP_SHIFT       equ     1
+INP_CTRL_KEY    equ     2               ; (INP_CTRL is the control register)
+INP_ALT         equ     4
+INP_GUI         equ     8
+INP_KEYPAD      equ     1               ; the keyboard plays controller 0 (on after reset)
+
+PAD_A           equ     $0001
+PAD_B           equ     $0002
+PAD_X           equ     $0004
+PAD_Y           equ     $0008
+PAD_LB          equ     $0010
+PAD_RB          equ     $0020
+PAD_BACK        equ     $0040
+PAD_START       equ     $0080
+PAD_LSTICK      equ     $0100
+PAD_RSTICK      equ     $0200
+PAD_UP          equ     $0400
+PAD_DOWN        equ     $0800
+PAD_LEFT        equ     $1000
+PAD_RIGHT       equ     $2000
+PAD_GUIDE       equ     $4000
+
 ; --- Exception vectors (VBR = 0) ---------------------------------------------
 
 VEC_SPURIOUS    equ     24*4            ; $60
+VEC_LEVEL2      equ     26*4            ; $68  input
 VEC_LEVEL3      equ     27*4            ; $6C  blitter
 VEC_LEVEL5      equ     29*4            ; $74  timer
 VEC_LEVEL6      equ     30*4            ; $78  vblank

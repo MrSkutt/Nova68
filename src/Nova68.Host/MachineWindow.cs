@@ -1,3 +1,4 @@
+using Nova68.Core;
 using SDL;
 using static SDL.SDL3;
 
@@ -12,18 +13,24 @@ public enum WindowAction
 
 /// <summary>
 /// The machine's window in SDL3. Shows the picture sharply scaled up by whole
-/// integer factors, with black borders around it.
+/// integer factors, with black borders around it, and passes keyboard, text,
+/// mouse and game controllers on to the machine.
 /// </summary>
+/// <remarks>
+/// The host keeps two keys for itself: F12 resets, and Cmd+Q (Ctrl+Q elsewhere) or
+/// closing the window quits. Everything else, Esc included, goes to the machine.
+/// </remarks>
 public sealed unsafe class MachineWindow : IDisposable
 {
     private readonly SDL_Window* _window;
     private readonly SDL_Renderer* _renderer;
     private SDL_Texture* _texture;
     private int _texWidth, _texHeight;
+    private readonly SDL_Gamepad*[] _pads = new SDL_Gamepad*[InputDevice.Pads];
 
     public MachineWindow(string title, int width, int height)
     {
-        if (!SDL_Init(SDL_InitFlags.SDL_INIT_VIDEO))
+        if (!SDL_Init(SDL_InitFlags.SDL_INIT_VIDEO | SDL_InitFlags.SDL_INIT_GAMEPAD))
             throw new InvalidOperationException($"SDL_Init: {SDL_GetError()}");
 
         _window = SDL_CreateWindow(title, width, height,
@@ -36,9 +43,11 @@ public sealed unsafe class MachineWindow : IDisposable
             throw new InvalidOperationException($"SDL_CreateRenderer: {SDL_GetError()}");
 
         SDL_SetRenderVSync(_renderer, 1);
+        SDL_StartTextInput(_window);
     }
 
-    public WindowAction PollEvents()
+    /// <summary>Handles the window's events and passes input on to <paramref name="input"/>.</summary>
+    public WindowAction PollEvents(InputDevice input)
     {
         var result = WindowAction.None;
         SDL_Event e;
@@ -48,15 +57,128 @@ public sealed unsafe class MachineWindow : IDisposable
             {
                 case SDL_EventType.SDL_EVENT_QUIT:
                     return WindowAction.Quit;
-                case SDL_EventType.SDL_EVENT_KEY_DOWN when e.key.key == SDL_Keycode.SDLK_ESCAPE:
-                    return WindowAction.Quit;
-                case SDL_EventType.SDL_EVENT_KEY_DOWN when e.key.key == SDL_Keycode.SDLK_F12 && !e.key.repeat:
-                    result = WindowAction.Reset;
+
+                case SDL_EventType.SDL_EVENT_KEY_DOWN:
+                {
+                    var quitMod = OperatingSystem.IsMacOS() ? SDL_Keymod.SDL_KMOD_GUI : SDL_Keymod.SDL_KMOD_CTRL;
+                    if (e.key.key == SDL_Keycode.SDLK_Q && (e.key.mod & quitMod) != 0)
+                        return WindowAction.Quit;
+                    if (e.key.key == SDL_Keycode.SDLK_F12)
+                    {
+                        if (!e.key.repeat) result = WindowAction.Reset;
+                        break;
+                    }
+                    if (!e.key.repeat) input.KeyDown((int)e.key.scancode);
+                    // Keys that type a control character rather than text
+                    var control = e.key.key switch
+                    {
+                        SDL_Keycode.SDLK_RETURN or SDL_Keycode.SDLK_KP_ENTER => 10,
+                        SDL_Keycode.SDLK_BACKSPACE => 8,
+                        SDL_Keycode.SDLK_TAB => 9,
+                        SDL_Keycode.SDLK_ESCAPE => 27,
+                        _ => 0,
+                    };
+                    if (control != 0) input.Char(control);
+                    break;
+                }
+
+                case SDL_EventType.SDL_EVENT_KEY_UP:
+                    if (e.key.key != SDL_Keycode.SDLK_F12)
+                        input.KeyUp((int)e.key.scancode);
+                    break;
+
+                case SDL_EventType.SDL_EVENT_TEXT_INPUT:
+                    if (e.text.GetText() is { } text)
+                        input.Text(text);
+                    break;
+
+                case SDL_EventType.SDL_EVENT_MOUSE_MOTION:
+                {
+                    float x, y;
+                    SDL_RenderCoordinatesFromWindow(_renderer, e.motion.x, e.motion.y, &x, &y);
+                    input.MouseMove((int)MathF.Floor(x), (int)MathF.Floor(y));
+                    break;
+                }
+
+                case SDL_EventType.SDL_EVENT_MOUSE_BUTTON_DOWN:
+                case SDL_EventType.SDL_EVENT_MOUSE_BUTTON_UP:
+                {
+                    // SDL: 1 left, 2 middle, 3 right. Nova 68: bit 0 left, 1 right, 2 middle
+                    var button = e.button.button switch { 1 => 0, 3 => 1, 2 => 2, _ => -1 };
+                    input.MouseButton(button, (SDL_EventType)e.type == SDL_EventType.SDL_EVENT_MOUSE_BUTTON_DOWN);
+                    break;
+                }
+
+                case SDL_EventType.SDL_EVENT_MOUSE_WHEEL:
+                    input.Wheel(e.wheel.integer_y);
+                    break;
+
+                case SDL_EventType.SDL_EVENT_GAMEPAD_ADDED:
+                {
+                    for (var i = 0; i < _pads.Length; i++)
+                        if (_pads[i] == null)
+                        {
+                            _pads[i] = SDL_OpenGamepad(e.gdevice.which);
+                            break;
+                        }
+                    break;
+                }
+
+                case SDL_EventType.SDL_EVENT_GAMEPAD_REMOVED:
+                    for (var i = 0; i < _pads.Length; i++)
+                        if (_pads[i] != null && SDL_GetGamepadID(_pads[i]) == e.gdevice.which)
+                        {
+                            SDL_CloseGamepad(_pads[i]);
+                            _pads[i] = null;
+                        }
                     break;
             }
         }
+
+        for (var i = 0; i < _pads.Length; i++)
+            ReadPad(input, i);
         return result;
     }
+
+    private void ReadPad(InputDevice input, int index)
+    {
+        var pad = _pads[index];
+        if (pad == null)
+        {
+            input.SetPad(index, false);
+            return;
+        }
+
+        ushort buttons = 0;
+        foreach (var (button, bit) in ButtonMap)
+            if (SDL_GetGamepadButton(pad, button)) buttons |= bit;
+        input.SetPad(index, true, buttons,
+            SDL_GetGamepadAxis(pad, SDL_GamepadAxis.SDL_GAMEPAD_AXIS_LEFTX),
+            SDL_GetGamepadAxis(pad, SDL_GamepadAxis.SDL_GAMEPAD_AXIS_LEFTY),
+            SDL_GetGamepadAxis(pad, SDL_GamepadAxis.SDL_GAMEPAD_AXIS_RIGHTX),
+            SDL_GetGamepadAxis(pad, SDL_GamepadAxis.SDL_GAMEPAD_AXIS_RIGHTY),
+            SDL_GetGamepadAxis(pad, SDL_GamepadAxis.SDL_GAMEPAD_AXIS_LEFT_TRIGGER),
+            SDL_GetGamepadAxis(pad, SDL_GamepadAxis.SDL_GAMEPAD_AXIS_RIGHT_TRIGGER));
+    }
+
+    private static readonly (SDL_GamepadButton Button, ushort Bit)[] ButtonMap =
+    [
+        (SDL_GamepadButton.SDL_GAMEPAD_BUTTON_SOUTH, InputDevice.PadA),
+        (SDL_GamepadButton.SDL_GAMEPAD_BUTTON_EAST, InputDevice.PadB),
+        (SDL_GamepadButton.SDL_GAMEPAD_BUTTON_WEST, InputDevice.PadX),
+        (SDL_GamepadButton.SDL_GAMEPAD_BUTTON_NORTH, InputDevice.PadY),
+        (SDL_GamepadButton.SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, InputDevice.PadLB),
+        (SDL_GamepadButton.SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, InputDevice.PadRB),
+        (SDL_GamepadButton.SDL_GAMEPAD_BUTTON_BACK, InputDevice.PadBack),
+        (SDL_GamepadButton.SDL_GAMEPAD_BUTTON_START, InputDevice.PadStart),
+        (SDL_GamepadButton.SDL_GAMEPAD_BUTTON_LEFT_STICK, InputDevice.PadLStick),
+        (SDL_GamepadButton.SDL_GAMEPAD_BUTTON_RIGHT_STICK, InputDevice.PadRStick),
+        (SDL_GamepadButton.SDL_GAMEPAD_BUTTON_DPAD_UP, InputDevice.PadUp),
+        (SDL_GamepadButton.SDL_GAMEPAD_BUTTON_DPAD_DOWN, InputDevice.PadDown),
+        (SDL_GamepadButton.SDL_GAMEPAD_BUTTON_DPAD_LEFT, InputDevice.PadLeft),
+        (SDL_GamepadButton.SDL_GAMEPAD_BUTTON_DPAD_RIGHT, InputDevice.PadRight),
+        (SDL_GamepadButton.SDL_GAMEPAD_BUTTON_GUIDE, InputDevice.PadGuide),
+    ];
 
     /// <summary>Shows a picture in ARGB8888 (line length = width).</summary>
     public void Present(uint[] pixels, int width, int height)
@@ -89,7 +211,10 @@ public sealed unsafe class MachineWindow : IDisposable
 
     public void Dispose()
     {
+        foreach (var pad in _pads)
+            if (pad != null) SDL_CloseGamepad(pad);
         if (_texture != null) SDL_DestroyTexture(_texture);
+        SDL_StopTextInput(_window);
         SDL_DestroyRenderer(_renderer);
         SDL_DestroyWindow(_window);
         SDL_Quit();

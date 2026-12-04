@@ -4,7 +4,7 @@ using Nova68.Host;
 
 // Usage: Nova68.Host [--rom file.rom] [program.n68]
 // The program's folder is mounted as a drive and the program is started by the ROM.
-// Without --rom the built-in system ROM is used. Esc quits, F12 resets.
+// Without --rom the built-in system ROM is used. F12 resets; Cmd+Q (Ctrl+Q) or closing the window quits.
 string? romPath = null, programPath = null;
 for (var i = 0; i < args.Length; i++)
 {
@@ -41,7 +41,7 @@ var frameTicks = Stopwatch.Frequency / (double)Timing.FrameRate;
 var clock = Stopwatch.StartNew();
 long framesRun = 0;
 
-while (window.PollEvents() is var action && action != WindowAction.Quit)
+while (window.PollEvents(machine.Input) is var action && action != WindowAction.Quit)
 {
     if (action == WindowAction.Reset)
     {

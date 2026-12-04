@@ -92,14 +92,29 @@ start:
         lea     (sv_path).w,a0
         bsr     run_program
 
-; Idle: a blinking cursor.
+; Idle: a blinking cursor, and what is typed is printed.
 idle:
         bsr     wait_vbl
-        move.l  d0,d1
+        move.l  d0,d3                   ; the vblank counter
+        move.l  INP+INP_CHAR,d2
+        beq.s   .blink
+.char:  move.b  (sv_bg).w,d1            ; erase the cursor
+        bsr     fill_cell
+        cmp.l   #27,d2                  ; Esc prints nothing
+        beq.s   .nextchar
+        move.l  d2,d1
+        bsr     put_char
+.nextchar:
+        move.l  INP+INP_CHAR,d2
+        bne.s   .char
+        move.b  (sv_fg).w,d1            ; the cursor shows at once after typing
+        bsr     fill_cell
+        bra.s   idle
+.blink: move.l  d3,d1
         and.w   #31,d1
         bne.s   idle
         move.b  (sv_fg).w,d1
-        btst    #5,d0
+        btst    #5,d3
         beq.s   .draw
         move.b  (sv_bg).w,d1
 .draw:  bsr     fill_cell
@@ -560,6 +575,7 @@ functab:
         dc.w    f_music_play-functab    ; 18 MusicPlay    A0 = song, D1 = loop
         dc.w    f_music_stop-functab    ; 19 MusicStop
         dc.w    f_music_pos-functab     ; 20 MusicPos     → position << 16 | row, −1 = not playing
+        dc.w    f_get_char-functab      ; 21 GetChar      D1 = 0: at once, ≠ 0: wait → character
 functab_end:
 
 f_version:
@@ -653,6 +669,14 @@ f_music_stop:
         rts
 f_music_pos:
         bra     music_position
+f_get_char:
+        move.l  INP+INP_CHAR,d0
+        bne.s   .done
+        tst.l   d1
+        beq.s   .done
+        bsr     wait_vbl
+        bra.s   f_get_char
+.done:  rts
 
 ; ============================================================================
 ; The text screen. All routines preserve registers except where a result is given.

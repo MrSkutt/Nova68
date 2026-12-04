@@ -75,7 +75,7 @@ The sound chip has 32 identical voices with the same voice model as the synth in
 
 All contact with the outside world goes through simple registers and a small ROM API, so you never have to deal with disk formats or drivers.
 
-- **Keyboard:** both raw key codes and characters (UTF-8) in a queue, so that characters like å, ä and ö just work.
+- **Keyboard:** both raw key codes (USB HID) and typed characters (Unicode) in queues, so that characters like å, ä and ö just work, plus a map of held keys.
 - **Mouse:** absolute position, wheel and three buttons.
 - **Game controllers:** up to four, laid out like an Xbox controller. The keyboard can be mapped as a controller.
 - **Files:** an ordinary folder on the host computer is mounted as a drive. The ROM routines are open, read, write, seek, close and list, and there are no disk images.

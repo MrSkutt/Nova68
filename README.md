@@ -14,6 +14,7 @@ Nova 68 is an emulator for a computer that never existed. It has a real 68040 CP
   - A bitmap layer.
   - Two tile layers with wrapping maps and smooth scrolling.
   - 256 sprites up to 64 × 64 with scaling, rotation, flipping, priority and transparency, with no per-line limits.
+- **Input:** key events and typed Unicode text in queues, a held-key map, the mouse in machine pixels, and four game controllers; the keyboard can play controller 0.
 - **Blitter:** fills and copies rectangles alongside the CPU, with scaling, flipping, a mask colour and alpha blending.
 - **Line list ("copper"):** changes any video register on any line. Split screens with parts that scroll on their own, re-pointed graphics, colour gradients, raster bars and reused sprites.
 - **Sound:** 32 voices with the voice model of the synth in [AMOS Like Basic](https://github.com/MrSkutt/AmosLikeBasic). Each voice has:
@@ -52,7 +53,7 @@ Run an example:
 dotnet run --project src/Nova68.Host -- examples/sprites/sprites.n68
 ```
 
-Esc quits and F12 resets. Without a program the machine starts at the ROM's start screen.
+Cmd+Q (Ctrl+Q on Windows and Linux) quits and F12 resets; every other key, Esc included, goes to the machine. Without a program the machine starts at the ROM's start screen.
 
 ## Examples
 
@@ -64,6 +65,7 @@ Esc quits and F12 resets. Without a program the machine starts at the ROM's star
 | [sprites](examples/sprites/sprites.s) | Parallax tile layers, rotating and scaling sprites with alpha, and music |
 | [copper](examples/copper/copper.s) | The line list: a sky gradient, raster bars and one tile layer split into two scrollers |
 | [blitter](examples/blitter/blitter.s) | The blitter in RGB565 with double buffering: translucent rectangles and a scaled, masked ball |
+| [input](examples/input/input.s) | Keyboard, typed text, the mouse with a sprite pointer, and four game controllers |
 
 ## Writing your own program
 
@@ -73,7 +75,7 @@ Esc quits and F12 resets. Without a program the machine starts at the ROM's star
         text
 start:  lea     hello,a0
         rom     ROM_PRINT               ; moveq #ROM_PRINT,d0 + trap #1
-.wait:  rom     ROM_WAITVBL             ; stay here; Esc quits the machine
+.wait:  rom     ROM_WAITVBL             ; stay here; Cmd+Q quits the machine
         bra.s   .wait
 
         data
@@ -111,9 +113,9 @@ The program's folder is mounted as a drive, so the program can read and write fi
 
 ## Status
 
-Done: the CPU, the system ROM with program loading and files, graphics (bitmap, tile layers, sprites, line list, blitter), the sound chip, the timer, and tracker playback.
+Done: the CPU, the system ROM with program loading and files, graphics (bitmap, tile layers, sprites, line list, blitter), the sound chip, the timer, tracker playback, and keyboard, mouse and game controller input.
 
-Still to come: keyboard/mouse/game controller input, streaming sound with reverb and delay, a built-in assembler, the editor with a debugger, and a Basic inspired by AMOS Like Basic.
+Still to come: streaming sound with reverb and delay, a built-in assembler, the editor with a debugger, and a Basic inspired by AMOS Like Basic.
 
 ## Licence
 

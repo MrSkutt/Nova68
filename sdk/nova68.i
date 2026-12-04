@@ -35,6 +35,7 @@ ROM_LOAD        equ     17              ; A0 = path, A1 = buffer, D1 = at most t
 ROM_MUSICPLAY   equ     18              ; A0 = .n68s song in RAM, D1 ≠ 0: start again at the end → D0 = 0 or error
 ROM_MUSICSTOP   equ     19
 ROM_MUSICPOS    equ     20              ; → D0 = −1 if no song is playing, otherwise position << 16 | row
+ROM_GETCHAR     equ     21              ; D1 = 0: at once, ≠ 0: wait → D0 = typed character (Unicode), 0 = none
 
 ; Modes for ROM_OPEN
 MODE_READ       equ     0
