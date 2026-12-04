@@ -4,7 +4,7 @@ using Nova68.Core;
 
 namespace Nova68.Music;
 
-/// <summary>Skriver en låt i Nova 68:s låtformat (.n68s). Se docs/song.md.</summary>
+/// <summary>Writes a song in Nova 68's song format (.n68s). See docs/song.md.</summary>
 public static class SongWriter
 {
     public const uint Magic = 0x4E36_3853; // "N68S"
@@ -17,26 +17,26 @@ public static class SongWriter
     public const byte NoNote = 0, NoteOff = 0xFF, NoVolume = 0xFF;
 
     /// <summary>
-    /// Konverterar en låt. <paramref name="loadSample"/> hämtar en sampling ur en sökväg i ett
-    /// instrument och returnerar null om den saknas; <paramref name="warnings"/> får det som
-    /// inte blev som i AMOS Like Basic.
+    /// Converts a song. <paramref name="loadSample"/> fetches a sample from a path in an
+    /// instrument and returns null if it is missing; <paramref name="warnings"/> gets what
+    /// did not turn out as in AMOS Like Basic.
     /// </summary>
     public static byte[] Write(TrackerSong song, Func<string, SampleData?> loadSample, ICollection<string>? warnings = null)
     {
         if (song.IsYm)
-            throw new NotSupportedException("YM-låtar spelas av Atari ST:ns ljudchip YM2149, som Nova 68 inte har.");
+            throw new NotSupportedException("YM songs are played by the Atari ST's YM2149 sound chip, which Nova 68 does not have.");
 
         var missing = new HashSet<string>();
         var instruments = song.Instruments.Select((inst, i) => InstrumentCompiler.Compile(inst, i + 1, path =>
         {
             var s = loadSample(path);
             if (s == null && missing.Add(path))
-                warnings?.Add($"Samplingen '{path}' hittades inte och blir tyst.");
+                warnings?.Add($"The sample '{path}' was not found and will be silent.");
             return s;
         })).ToList();
 
-        // Efter låtens instrument kommer standardinstrumentet, som spelas för instrumentnummer
-        // som inte finns, som DefaultInstrument i AMOS Like Basic
+        // After the song's instruments comes the default instrument, which is played for instrument numbers
+        // that do not exist, like DefaultInstrument in AMOS Like Basic
         var count = instruments.Count;
         instruments.Add(InstrumentCompiler.Compile(new TrackerInstrument(), count + 1, _ => null));
 
@@ -44,7 +44,7 @@ public static class SongWriter
         var channels = song.Channels;
         var w = new Writer();
 
-        // Huvudet fylls i sist, när alla offset är kända
+        // The header is filled in last, when all offsets are known
         w.Skip(HeaderSize);
 
         var orderOffset = w.Position;
@@ -63,7 +63,7 @@ public static class SongWriter
                 WriteCell(w, patterns[p][r, c]);
         }
 
-        // Tabeller och kuvert före instrumenten, så att instrumenten kan peka på dem
+        // Tables and envelopes before the instruments, so that the instruments can point at them
         var tableOffsets = new int[instruments.Count];
         var volEnvOffsets = new int[instruments.Count];
         var panEnvOffsets = new int[instruments.Count];
@@ -84,7 +84,7 @@ public static class SongWriter
         w.U8(0);
         w.Align();
 
-        // Samplingarna: samma sampling en gång, även om flera instrument använder den
+        // The samples: each sample once, even if several instruments use it
         var instrumentOffset = w.Position;
         w.Skip(instruments.Count * InstrumentSize);
         var sampleOffset = w.Position;
@@ -126,8 +126,8 @@ public static class SongWriter
     }
 
     /// <summary>
-    /// Mönstren och ordningslistan som de spelas. Med egna ordningar per kanal sätts ett mönster
-    /// ihop för varje unik plats, som AMOS Like Basic gör innan den spelar.
+    /// The patterns and the order list as they are played. With per-channel orders a pattern is
+    /// composed for each unique position, as AMOS Like Basic does before playing.
     /// </summary>
     public static (List<TrackerCell[,]> Patterns, int[] Order) Patterns(TrackerSong song)
     {
@@ -211,7 +211,7 @@ public static class SongWriter
         w.PatchBytes(at + 0xE0, name.AsSpan(0, Math.Min(name.Length, 31)));
     }
 
-    /// <summary>Växande buffert med big endian-skrivning.</summary>
+    /// <summary>A growing buffer with big endian writes.</summary>
     private sealed class Writer
     {
         private byte[] _data = new byte[4096];

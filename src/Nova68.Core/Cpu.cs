@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace Nova68.Core;
 
-/// <summary>Register i samma ordning som Musashis m68k_register_t.</summary>
+/// <summary>Registers in the same order as Musashi's m68k_register_t.</summary>
 public enum CpuRegister
 {
     D0, D1, D2, D3, D4, D5, D6, D7,
@@ -12,8 +12,8 @@ public enum CpuRegister
 }
 
 /// <summary>
-/// 68040-kärnan (Musashi). Musashi har globalt tillstånd, så det får bara
-/// finnas en <see cref="Cpu"/> åt gången i processen.
+/// The 68040 core (Musashi). Musashi has global state, so there may only
+/// be one <see cref="Cpu"/> at a time in the process.
 /// </summary>
 public sealed unsafe partial class Cpu : IDisposable
 {
@@ -30,7 +30,7 @@ public sealed unsafe partial class Cpu : IDisposable
         lock (s_lock)
         {
             if (s_bus is not null)
-                throw new InvalidOperationException("Det kan bara finnas en Cpu åt gången (Musashi har globalt tillstånd).");
+                throw new InvalidOperationException("There can only be one Cpu at a time (Musashi has global state).");
             s_bus = bus;
         }
 
@@ -38,7 +38,7 @@ public sealed unsafe partial class Cpu : IDisposable
         fixed (byte* ram = bus.Ram)
         fixed (byte* rom = bus.Rom)
         {
-            // Arrayerna är pinned, så pekarna gäller så länge Bus lever.
+            // The arrays are pinned, so the pointers are valid as long as Bus lives.
             Native.n68_attach(ram, (uint)bus.Ram.Length, rom, MemoryMap.RomBase, (uint)bus.Rom.Length,
                 &OnIoRead, &OnIoWrite);
         }
@@ -46,19 +46,19 @@ public sealed unsafe partial class Cpu : IDisposable
         Native.n68_init(CpuType68040);
     }
 
-    /// <summary>Nollställer CPU:n i supervisor-läge med avbrott avstängda.</summary>
+    /// <summary>Resets the CPU in supervisor mode with interrupts disabled.</summary>
     public void Reset(uint ssp, uint pc) => Native.n68_reset(ssp, pc);
 
-    /// <summary>Kör minst <paramref name="cycles"/> cykler. Returnerar antal körda cykler.</summary>
+    /// <summary>Runs at least <paramref name="cycles"/> cycles. Returns the number of cycles run.</summary>
     public int Execute(int cycles) => Native.n68_execute(cycles);
 
-    /// <summary>Cykler som körts hittills i pågående <see cref="Execute"/>.</summary>
+    /// <summary>Cycles run so far in the current <see cref="Execute"/>.</summary>
     public int CyclesRun => Native.n68_cycles_run();
 
-    /// <summary>Avbryter pågående <see cref="Execute"/> efter aktuell instruktion.</summary>
+    /// <summary>Ends the current <see cref="Execute"/> after the current instruction.</summary>
     public void EndTimeslice() => Native.n68_end_timeslice();
 
-    /// <summary>Sätter avbrottsnivå 0–7 (autovektor). 0 tar bort avbrottet.</summary>
+    /// <summary>Sets interrupt level 0–7 (autovector). 0 removes the interrupt.</summary>
     public void SetIrq(int level) => Native.n68_set_irq((uint)level);
 
     public uint this[CpuRegister reg]
@@ -67,7 +67,7 @@ public sealed unsafe partial class Cpu : IDisposable
         set => Native.n68_set_reg((int)reg, value);
     }
 
-    /// <summary>Disassemblerar en instruktion. Returnerar texten och längden i byte.</summary>
+    /// <summary>Disassembles one instruction. Returns the text and the length in bytes.</summary>
     public (string Text, int Length) Disassemble(uint pc)
     {
         var buffer = stackalloc byte[256];

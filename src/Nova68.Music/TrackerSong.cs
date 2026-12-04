@@ -4,8 +4,8 @@ using System.Text.Json;
 namespace Nova68.Music;
 
 /// <summary>
-/// En låt från trackern i AMOS Like Basic (.amostrk, JSON). Fälten och reglerna är
-/// desamma som i TrackerSong i AMOS Like Basic, så att en låt läses likadant.
+/// A song from the tracker in AMOS Like Basic (.amostrk, JSON). The fields and rules are
+/// the same as in TrackerSong in AMOS Like Basic, so that a song is read the same way.
 /// </summary>
 public sealed class TrackerSong
 {
@@ -24,7 +24,7 @@ public sealed class TrackerSong
 
     public bool HasChannelOrder => ChannelOrder.Any(c => c != null && c.Any(p => p >= 0));
 
-    /// <summary>Mönstret som en kanal spelar på en plats i ordningslistan.</summary>
+    /// <summary>The pattern a channel plays at a position in the order list.</summary>
     public int PatternAt(int position, int channel)
     {
         if (position < 0 || position >= Order.Count) return 0;
@@ -34,7 +34,7 @@ public sealed class TrackerSong
         return Order[position];
     }
 
-    /// <summary>Det som en plats i ordningslistan spelar, varje kanal ur sitt eget mönster, som ett mönster.</summary>
+    /// <summary>What a position in the order list plays, each channel from its own pattern, as one pattern.</summary>
     public TrackerCell[,] Composed(int position)
     {
         var main = Patterns[Math.Clamp(Order[Math.Clamp(position, 0, Order.Count - 1)], 0, Patterns.Count - 1)];
@@ -49,7 +49,7 @@ public sealed class TrackerSong
         return result;
     }
 
-    // ── Filen ────────────────────────────────────────────────────────
+    // ── The file ─────────────────────────────────────────────────────
 
     private sealed class SongFile
     {
@@ -78,9 +78,9 @@ public sealed class TrackerSong
     {
         SongFile? file;
         try { file = JsonSerializer.Deserialize<SongFile>(json, JsonOptions); }
-        catch (JsonException e) { throw new FormatException($"Låtfilen är inte giltig JSON: {e.Message}"); }
-        if (file == null) throw new FormatException("Låtfilen är tom");
-        if (file.Version > 1) throw new FormatException($"Låtfilen har version {file.Version}, och bara version 1 kan läsas");
+        catch (JsonException e) { throw new FormatException($"The song file is not valid JSON: {e.Message}"); }
+        if (file == null) throw new FormatException("The song file is empty");
+        if (file.Version > 1) throw new FormatException($"The song file is version {file.Version}, and only version 1 can be read");
 
         var song = new TrackerSong
         {
@@ -97,7 +97,7 @@ public sealed class TrackerSong
         {
             var rows = patterns[p] ?? [];
             if (rows.Count > MaxRows)
-                throw new FormatException($"Mönster {p} har {rows.Count} rader, och högst {MaxRows} är tillåtet");
+                throw new FormatException($"Pattern {p} has {rows.Count} rows, and at most {MaxRows} are allowed");
             var pattern = new TrackerCell[Math.Max(1, rows.Count), MaxChannels];
             for (var r = 0; r < pattern.GetLength(0); r++)
             {
@@ -105,7 +105,7 @@ public sealed class TrackerSong
                 for (var c = 0; c < MaxChannels; c++)
                 {
                     try { pattern[r, c] = c < parts.Length ? TrackerCell.Parse(parts[c]) : TrackerCell.Empty; }
-                    catch (FormatException e) { throw new FormatException($"Mönster {p}, rad {r}, kanal {c + 1}: {e.Message}"); }
+                    catch (FormatException e) { throw new FormatException($"Pattern {p}, row {r}, channel {c + 1}: {e.Message}"); }
                 }
             }
             song.Patterns.Add(pattern);
@@ -114,11 +114,11 @@ public sealed class TrackerSong
         if (song.Order.Count == 0) song.Order.Add(0);
         foreach (var o in song.Order)
             if (o < 0 || o >= song.Patterns.Count)
-                throw new FormatException($"Ordningslistan pekar på mönster {o}, som inte finns");
+                throw new FormatException($"The order list points to pattern {o}, which does not exist");
         song.ChannelOrder = file.ChannelOrder ?? [];
         foreach (var own in song.ChannelOrder)
             if (own != null && own.Any(p => p >= song.Patterns.Count))
-                throw new FormatException("En kanals ordning pekar på ett mönster som inte finns");
+                throw new FormatException("A channel's order points to a pattern that does not exist");
         return song;
     }
 
@@ -132,7 +132,7 @@ public sealed class TrackerSong
     }
 }
 
-/// <summary>En cell i ett mönster: ton, instrument, volym och upp till två effekter.</summary>
+/// <summary>A cell in a pattern: note, instrument, volume and up to two effects.</summary>
 public readonly record struct TrackerCell(int Note, int Instrument, char Effect, int Param, int Volume, char Effect2, int Param2)
 {
     public const int NoNote = -1;
@@ -143,20 +143,20 @@ public readonly record struct TrackerCell(int Note, int Instrument, char Effect,
 
     private static readonly string[] NoteNames = ["C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-"];
 
-    /// <summary>"C-4", "C#4", "---" (ingen), "===" eller "OFF" (släpp tonen).</summary>
+    /// <summary>"C-4", "C#4", "---" (none), "===" or "OFF" (release the note).</summary>
     public static int ParseNote(string text)
     {
         text = text.Trim().ToUpperInvariant();
         if (text is "---" or "..." or "") return NoNote;
         if (text is "===" or "OFF" or "^^^") return NoteOff;
         if (text.Length != 3 || !char.IsDigit(text[2]))
-            throw new FormatException($"'{text}' är ingen ton");
+            throw new FormatException($"'{text}' is not a note");
         var semi = Array.IndexOf(NoteNames, text[..2]);
-        if (semi < 0) throw new FormatException($"'{text}' är ingen ton");
+        if (semi < 0) throw new FormatException($"'{text}' is not a note");
         return (text[2] - '0' + 1) * 12 + semi;
     }
 
-    /// <summary>"C-4 01 40 A04": ton, instrument, volym och effekt. Äldre låtar har "C-4 01 A04".</summary>
+    /// <summary>"C-4 01 40 A04": note, instrument, volume and effect. Older songs have "C-4 01 A04".</summary>
     public static TrackerCell Parse(string text)
     {
         var parts = text.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
@@ -168,14 +168,14 @@ public readonly record struct TrackerCell(int Note, int Instrument, char Effect,
         {
             if (parts[2].Trim('.', '-').Length > 0
                 && (parts[2].Length != 2 || !int.TryParse(parts[2], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out volume) || volume > 64))
-                throw new FormatException($"'{parts[2]}' är ingen volym (två hexsiffror, 00–40)");
+                throw new FormatException($"'{parts[2]}' is not a volume (two hex digits, 00–40)");
             parts = [parts[0], parts[1], parts[3]];
         }
 
         var inst = 0;
         if (parts.Length > 1 && parts[1].Trim('.', '-').Length > 0 &&
             !int.TryParse(parts[1], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out inst))
-            throw new FormatException($"'{parts[1]}' är inget instrumentnummer");
+            throw new FormatException($"'{parts[1]}' is not an instrument number");
 
         var (effect, param) = parts.Length > 2 ? ParseEffect(parts[2]) : ('\0', 0);
         if (effect == '0' && param == 0) effect = '\0';
@@ -189,12 +189,12 @@ public readonly record struct TrackerCell(int Note, int Instrument, char Effect,
         var e = text.ToUpperInvariant();
         if (e.Length != 3 || !char.IsLetterOrDigit(e[0]) ||
             !int.TryParse(e[1..], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var param))
-            throw new FormatException($"'{text}' är ingen effekt");
+            throw new FormatException($"'{text}' is not an effect");
         return (e[0], param);
     }
 }
 
-/// <summary>Ett instrument i trackern, med samma fält och enheter som i AMOS Like Basic.</summary>
+/// <summary>An instrument in the tracker, with the same fields and units as in AMOS Like Basic.</summary>
 public sealed class TrackerInstrument
 {
     public string Name { get; set; } = "";

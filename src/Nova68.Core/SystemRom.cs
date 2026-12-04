@@ -3,8 +3,8 @@ using System.Buffers.Binary;
 namespace Nova68.Core;
 
 /// <summary>
-/// Den inbyggda system-ROM:en, byggd från rom/nova68.s med vasm.
-/// Huvudets fält beskrivs i docs/rom.md.
+/// The built-in system ROM, built from rom/nova68.s with rmac.
+/// The header's fields are described in docs/rom.md.
 /// </summary>
 public static class SystemRom
 {
@@ -22,12 +22,12 @@ public static class SystemRom
     public static byte[] Load()
     {
         using var stream = typeof(SystemRom).Assembly.GetManifestResourceStream(ResourceName)
-                           ?? throw new InvalidOperationException("System-ROM:en saknas i Nova68.Core.");
+                           ?? throw new InvalidOperationException("The system ROM is missing from Nova68.Core.");
         var image = new byte[stream.Length];
         stream.ReadExactly(image);
 
         if (image.Length < 0x20 || BinaryPrimitives.ReadUInt32BigEndian(image.AsSpan(MagicOffset)) != Magic)
-            throw new InvalidDataException("System-ROM:en har inget giltigt huvud.");
+            throw new InvalidDataException("The system ROM has no valid header.");
         return image;
     }
 }

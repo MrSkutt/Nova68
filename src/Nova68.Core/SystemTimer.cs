@@ -1,38 +1,38 @@
 namespace Nova68.Core;
 
 /// <summary>
-/// Den programmerbara timern (avbrottsnivå 5). Den räknar i ljudets sampelklocka,
-/// så att musik som spelas från timeravbrottet ligger exakt i takt med ljudet.
+/// The programmable timer (interrupt level 5). It counts in the audio sample clock,
+/// so that music played from the timer interrupt stays exactly in time with the sound.
 /// </summary>
 /// <remarks>
-/// Räknaren fungerar som tick-räknaren i ChiptuneSynth: för varje sampel minskar den
-/// med 1, och när den når 0 eller under blir det ett tick och perioden läggs till.
-/// Perioden kan vara ett bråktal, så tempon som inte delar samplingsfrekvensen jämnt
-/// håller takten utan att glida. En ny period gäller från nästa tick.
+/// The counter works like ChiptuneSynth's tick counter: for each sample it goes down
+/// by 1, and when it reaches 0 or below there is a tick and the period is added.
+/// The period can be a fraction, so tempos that do not divide the sample rate evenly
+/// keep time without drifting. A new period applies from the next tick.
 /// </remarks>
 public sealed class SystemTimer
 {
-    public const uint CtrlRun = 1;   // bit 0: timern går. 0 → 1 startar om räknaren
-    public const uint CtrlSync = 2;  // bit 1: ljudet väntar på tickens sampel tills avbrottet kvitteras
-    public const uint CtrlNow = 4;   // bit 2: vid start kommer första ticket direkt
+    public const uint CtrlRun = 1;   // bit 0: the timer runs. 0 → 1 restarts the counter
+    public const uint CtrlSync = 2;  // bit 1: the sound waits at the tick's sample until the interrupt is acknowledged
+    public const uint CtrlNow = 4;   // bit 2: on start the first tick comes at once
 
     private uint _ctrl;
     private uint _periodReg = 960 << 16;
     private double _period = 960;
     private double _left;
-    private long _base; // sampel som räknaren har räknats fram till
+    private long _base; // the sample the counter has been counted up to
     private uint _tempo;
 
-    /// <summary>Ljudets samplingsfrekvens, för <see cref="Tempo"/>.</summary>
+    /// <summary>The audio sample rate, for <see cref="Tempo"/>.</summary>
     public int SampleRate { get; set; } = Audio.DefaultSampleRate;
 
-    /// <summary>Sampel där timern senast startades.</summary>
+    /// <summary>The sample at which the timer was last started.</summary>
     public long StartSample { get; private set; }
 
-    /// <summary>Aktuell position i ljudet, i sampel sedan reset.</summary>
+    /// <summary>The current position in the sound, in samples since reset.</summary>
     public Func<long>? Clock { get; set; }
 
-    /// <summary>Anropas när timern startas, stoppas eller får ny period.</summary>
+    /// <summary>Called when the timer is started, stopped or given a new period.</summary>
     public event Action? Changed;
 
     public bool Running => (_ctrl & CtrlRun) != 0;
@@ -48,7 +48,7 @@ public sealed class SystemTimer
             _ctrl = value & (CtrlRun | CtrlSync);
             if (start)
             {
-                // Som tick-räknaren i ChiptuneSynth: 0 ger ett tick på första samplet
+                // Like ChiptuneSynth's tick counter: 0 gives a tick on the first sample
                 _left = (value & CtrlNow) != 0 ? 0 : _period;
                 _base = Clock?.Invoke() ?? 0;
                 StartSample = _base;
@@ -58,7 +58,7 @@ public sealed class SystemTimer
         }
     }
 
-    /// <summary>Perioden i sampel, 16.16 fixtal. Minst 1.</summary>
+    /// <summary>The period in samples, 16.16 fixed point. At least 1.</summary>
     public uint Period
     {
         get => _periodReg;
@@ -72,8 +72,8 @@ public sealed class SystemTimer
     }
 
     /// <summary>
-    /// ProTracker-tempo (heltal): perioden blir samplingsfrekvensen / (tempo · 0,4), räknad
-    /// exakt som i ChiptuneSynth. 0 när perioden har skrivits direkt.
+    /// ProTracker tempo (integer): the period becomes the sample rate / (tempo · 0.4), computed
+    /// exactly as in ChiptuneSynth. 0 when the period was written directly.
     /// </summary>
     public uint Tempo
     {
@@ -88,10 +88,10 @@ public sealed class SystemTimer
         }
     }
 
-    /// <summary>Sampel där nästa tick kommer, eller <see cref="long.MaxValue"/> om timern står.</summary>
+    /// <summary>The sample of the next tick, or <see cref="long.MaxValue"/> if the timer is stopped.</summary>
     public long NextTick => Running ? _base + Math.Max(0, (long)Math.Ceiling(_left) - 1) : long.MaxValue;
 
-    /// <summary>Räknar fram till ticket på sampel <paramref name="sample"/> och lägger till perioden.</summary>
+    /// <summary>Counts up to the tick on sample <paramref name="sample"/> and adds the period.</summary>
     public void Fire(long sample)
     {
         _left -= sample - _base + 1;

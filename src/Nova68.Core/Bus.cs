@@ -2,24 +2,24 @@ using System.Buffers.Binary;
 
 namespace Nova68.Core;
 
-/// <summary>En hårdvaruenhet som svarar på ett 64 kB-block i I/O-området.</summary>
+/// <summary>A hardware device that answers a 64 kB block in the I/O area.</summary>
 public interface IDevice
 {
-    /// <summary>Läser ett register. <paramref name="offset"/> är relativ blockets start.</summary>
+    /// <summary>Reads a register. <paramref name="offset"/> is relative to the start of the block.</summary>
     uint Read(uint offset, int size);
 
     void Write(uint offset, uint value, int size);
 }
 
 /// <summary>
-/// Minnesbussen: platt 32-bitars adressrymd, big endian som på 68k.
-/// Okända adresser läses som 0 och skrivningar dit ignoreras.
+/// The memory bus: a flat 32-bit address space, big endian as on the 68k.
+/// Unknown addresses read as 0 and writes to them are ignored.
 /// </summary>
 public sealed class Bus
 {
     private readonly IDevice?[] _devices = new IDevice?[256];
 
-    // Fästa (pinned) så att CPU-kärnan i C kan läsa och skriva dem direkt.
+    // Pinned so that the CPU core in C can read and write them directly.
     public byte[] Ram { get; } = GC.AllocateArray<byte>((int)MemoryMap.RamSize, pinned: true);
     public byte[] Rom { get; } = GC.AllocateArray<byte>((int)MemoryMap.RomSize, pinned: true);
 
@@ -33,7 +33,7 @@ public sealed class Bus
     public void LoadRom(ReadOnlySpan<byte> image)
     {
         if (image.Length > Rom.Length)
-            throw new ArgumentException("ROM-avbilden är större än 1 MB.", nameof(image));
+            throw new ArgumentException("The ROM image is larger than 1 MB.", nameof(image));
         image.CopyTo(Rom);
     }
 
@@ -45,7 +45,7 @@ public sealed class Bus
     public void Write16(uint a, ushort v) => Write(a, v, 2);
     public void Write32(uint a, uint v) => Write(a, v, 4);
 
-    /// <summary>I/O-åtkomst från CPU-kärnan. RAM och ROM hanteras direkt i C.</summary>
+    /// <summary>I/O access from the CPU core. RAM and ROM are handled directly in C.</summary>
     internal uint ReadIo(uint address, int size) =>
         _devices[(address - MemoryMap.IoBase) >> 16]?.Read(address & (MemoryMap.IoBlockSize - 1), size) ?? 0;
 
@@ -77,11 +77,11 @@ public sealed class Bus
         if (address >= MemoryMap.IoBase)
             WriteIo(address, value, size);
 
-        // ROM och oanvända områden ignorerar skrivningar.
+        // ROM and unused areas ignore writes.
     }
 }
 
-/// <summary>Big endian-åtkomst i en bytearray, som 68k ser minnet.</summary>
+/// <summary>Big endian access to a byte array, the way the 68k sees memory.</summary>
 internal static class BigEndianMemory
 {
     public static uint Read(byte[] mem, int offset, int size) => size switch

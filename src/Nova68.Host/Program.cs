@@ -2,9 +2,9 @@ using System.Diagnostics;
 using Nova68.Core;
 using Nova68.Host;
 
-// Användning: Nova68.Host [--rom fil.rom] [program.n68]
-// Programmets mapp monteras som enhet och programmet startas av ROM:en.
-// Utan --rom används den inbyggda system-ROM:en. Esc avslutar, F12 gör reset.
+// Usage: Nova68.Host [--rom file.rom] [program.n68]
+// The program's folder is mounted as a drive and the program is started by the ROM.
+// Without --rom the built-in system ROM is used. Esc quits, F12 resets.
 string? romPath = null, programPath = null;
 for (var i = 0; i < args.Length; i++)
 {
@@ -12,7 +12,7 @@ for (var i = 0; i < args.Length; i++)
     else if (programPath is null && !args[i].StartsWith("--")) programPath = args[i];
     else
     {
-        Console.Error.WriteLine("Användning: Nova68.Host [--rom fil.rom] [program.n68]");
+        Console.Error.WriteLine("Usage: Nova68.Host [--rom file.rom] [program.n68]");
         return 1;
     }
 }
@@ -24,7 +24,7 @@ if (programPath is not null)
     var full = Path.GetFullPath(programPath);
     if (!File.Exists(full))
     {
-        Console.Error.WriteLine($"Programmet finns inte: {full}");
+        Console.Error.WriteLine($"The program does not exist: {full}");
         return 1;
     }
     machine.Host.Mount(Path.GetDirectoryName(full));
@@ -35,8 +35,8 @@ machine.Reset();
 using var window = new MachineWindow("Nova 68", 1280, 720);
 using var audio = new AudioOutput(machine.Audio.SampleRate, machine.Audio.SamplesPerFrame);
 
-// Maskinen kör exakt 60 bildrutor per sekund oavsett skärmens frekvens.
-// Fönstret visas med vsync, och vi kör ikapp (högst 4 bildrutor) om vi ligger efter.
+// The machine runs exactly 60 frames per second whatever the display's refresh rate.
+// The window is shown with vsync, and we catch up (at most 4 frames) if we fall behind.
 var frameTicks = Stopwatch.Frequency / (double)Timing.FrameRate;
 var clock = Stopwatch.StartNew();
 long framesRun = 0;

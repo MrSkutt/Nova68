@@ -4,9 +4,9 @@ using static SDL.SDL3;
 namespace Nova68.Host;
 
 /// <summary>
-/// Skickar maskinens ljud till ljudkortet via en SDL3-ljudström. Varje bildruta
-/// lämnar ett block stereosampel. Kön hålls kort, så att ljudet inte släpar efter
-/// bilden.
+/// Sends the machine's sound to the sound card through an SDL3 audio stream. Each frame
+/// delivers a block of stereo samples. The queue is kept short, so that the sound does not lag behind
+/// the picture.
 /// </summary>
 public sealed unsafe class AudioOutput : IDisposable
 {
@@ -17,7 +17,7 @@ public sealed unsafe class AudioOutput : IDisposable
     {
         if (!SDL_InitSubSystem(SDL_InitFlags.SDL_INIT_AUDIO))
         {
-            Console.Error.WriteLine($"Inget ljud: {SDL_GetError()}");
+            Console.Error.WriteLine($"No sound: {SDL_GetError()}");
             return;
         }
 
@@ -25,11 +25,11 @@ public sealed unsafe class AudioOutput : IDisposable
         _stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, null, IntPtr.Zero);
         if (_stream == null)
         {
-            Console.Error.WriteLine($"Inget ljud: {SDL_GetError()}");
+            Console.Error.WriteLine($"No sound: {SDL_GetError()}");
             return;
         }
 
-        // Högst sex bildrutor (100 ms) i kö; mer än så betyder att vi ligger före.
+        // At most six frames (100 ms) queued; more than that means we are ahead.
         _maxQueuedBytes = samplesPerFrame * 2 * sizeof(float) * 6;
         SDL_ResumeAudioStreamDevice(_stream);
     }

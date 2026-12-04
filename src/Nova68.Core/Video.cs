@@ -1,62 +1,62 @@
 namespace Nova68.Core;
 
 /// <summary>
-/// Videokretsen på $FF01 0000: bitmapplagret, två tile-lager och 256 sprites,
-/// lagda ovanpå varandra, och radlistan ("copper") som kan ändra vilket register
-/// som helst mitt i bilden. Se docs/registers.md.
+/// The video chip at $FF01 0000: the bitmap layer, two tile layers and 256 sprites,
+/// on top of each other, and the line list ("copper") that can change any register
+/// in the middle of the picture. See docs/registers.md.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Ordningen bakifrån: bakgrundsfärgen, sprites med prioritet 0, bitmapplagret,
-/// prioritet 1, tile-lager 1, prioritet 2, tile-lager 0, prioritet 3. Inom samma
-/// prioritet hamnar en sprite med högre nummer framför en med lägre.
+/// The order from the back: the backdrop colour, sprites with priority 0, the bitmap layer,
+/// priority 1, tile layer 1, priority 2, tile layer 0, priority 3. Within the same
+/// priority a sprite with a higher number is in front of one with a lower number.
 /// </para>
 /// <para>
-/// Tiles och sprites är 8 bitar per pixel med palettindex. Index 0 är genomskinligt,
-/// och palettens alfa blandar färgen med det som ligger bakom. Bitmapplagret är
-/// alltid ogenomskinligt.
+/// Tiles and sprites are 8 bits per pixel with palette indices. Index 0 is transparent,
+/// and the palette's alpha blends the colour with what is behind. The bitmap layer is
+/// always opaque.
 /// </para>
 /// <para>
-/// Bilden ritas rad för rad. Före varje rad utförs radlistans poster för den raden.
-/// De skriver i en arbetskopia av registren, så CPU:ns register ändras inte.
+/// The picture is drawn line by line. Before each line, the line list's entries for that line run.
+/// They write to a working copy of the registers, so the CPU's registers do not change.
 /// </para>
 /// </remarks>
 public sealed class Video : IDevice
 {
-    public const uint Mode = 0x00;      // W  RW  grafikläge 0–3
-    public const uint Control = 0x02;   // W  RW  bit 0 = bitmapplagret på
-    public const uint Bitmap = 0x04;    // L  RW  framebufferns adress i RAM
-    public const uint Width = 0x08;     // W  R   bredd i aktuellt läge
-    public const uint Height = 0x0A;    // W  R   höjd i aktuellt läge
-    public const uint Backdrop = 0x0C;  // L  RW  bakgrundsfärg $00RRGGBB
-    public const uint Copper = 0x10;    // L  RW  radlistans adress i RAM
+    public const uint Mode = 0x00;      // W  RW  graphics mode 0–3
+    public const uint Control = 0x02;   // W  RW  bit 0 = bitmap layer on
+    public const uint Bitmap = 0x04;    // L  RW  address of the frame buffer in RAM
+    public const uint Width = 0x08;     // W  R   width in the current mode
+    public const uint Height = 0x0A;    // W  R   height in the current mode
+    public const uint Backdrop = 0x0C;  // L  RW  backdrop colour $00RRGGBB
+    public const uint Copper = 0x10;    // L  RW  address of the line list in RAM
 
-    // Tile-lager n på TileBase + n · TileStride
+    // Tile layer n at TileBase + n · TileStride
     public const uint TileBase = 0x100;
     public const uint TileStride = 0x20;
-    public const uint TCtrl = 0x00;     // W  bit 0 = på, bit 1 = tiles 16×16 (annars 8×8)
-    public const uint TMapWidth = 0x02; // W  kartans bredd i tiles, 1–256
-    public const uint TMapHeight = 0x04;// W  kartans höjd i tiles, 1–256
-    public const uint TMap = 0x08;      // L  kartans adress: ett word per tile
-    public const uint TTiles = 0x0C;    // L  tilegrafikens adress
-    public const uint TScrollX = 0x10;  // L  scroll i pixlar (med tecken)
+    public const uint TCtrl = 0x00;     // W  bit 0 = on, bit 1 = 16×16 tiles (otherwise 8×8)
+    public const uint TMapWidth = 0x02; // W  map width in tiles, 1–256
+    public const uint TMapHeight = 0x04;// W  map height in tiles, 1–256
+    public const uint TMap = 0x08;      // L  address of the map: one word per tile
+    public const uint TTiles = 0x0C;    // L  address of the tile graphics
+    public const uint TScrollX = 0x10;  // L  scroll in pixels (signed)
     public const uint TScrollY = 0x14;  // L
 
     public const uint Palette = 0x1000; // 256 × L  $AARRGGBB
 
-    // Sprite n på SpriteBase + n · SpriteStride
+    // Sprite n at SpriteBase + n · SpriteStride
     public const uint SpriteBase = 0x2000;
     public const uint SpriteStride = 0x20;
-    public const uint SCtrl = 0x00;     // W  bit 0 = på, bit 1 = spegla vågrätt, bit 2 = lodrätt, bit 4–5 = prioritet
-    public const uint SAlpha = 0x02;    // W  genomskinlighet 0 (ogenomskinlig) – 255
-    public const uint SX = 0x04;        // L  vänsterkant, pixlar 16.16
-    public const uint SY = 0x08;        // L  överkant, pixlar 16.16
-    public const uint SImage = 0x0C;    // L  bildens adress, 8 bitar per pixel, rad för rad
+    public const uint SCtrl = 0x00;     // W  bit 0 = on, bit 1 = flip horizontally, bit 2 = vertically, bits 4–5 = priority
+    public const uint SAlpha = 0x02;    // W  transparency 0 (opaque) – 255
+    public const uint SX = 0x04;        // L  left edge, pixels 16.16
+    public const uint SY = 0x08;        // L  top edge, pixels 16.16
+    public const uint SImage = 0x0C;    // L  address of the image, 8 bits per pixel, row by row
     public const uint SWidth = 0x10;    // W  1–64
     public const uint SHeight = 0x12;   // W  1–64
-    public const uint SScaleX = 0x14;   // L  16.16, 0 räknas som 1,0
-    public const uint SScaleY = 0x18;   // L  16.16, 0 räknas som 1,0
-    public const uint SAngle = 0x1C;    // W  vridning medurs, 65536 = ett varv
+    public const uint SScaleX = 0x14;   // L  16.16, 0 counts as 1.0
+    public const uint SScaleY = 0x18;   // L  16.16, 0 counts as 1.0
+    public const uint SAngle = 0x1C;    // W  clockwise rotation, 65536 = one turn
 
     public const int Sprites = 256;
     public const int TileLayers = 2;
@@ -68,9 +68,9 @@ public sealed class Video : IDevice
     public const ushort ControlBitmapOn = 1;
     public const ushort ControlCopperOn = 2;
 
-    public const ushort CopperEnd = 0xFFFF;   // raden som avslutar listan
-    public const ushort CopperWord = 0x4000;  // i registerordet: skriv värdet som word
-    public const int CopperMaxEntries = 8192; // per bildruta
+    public const ushort CopperEnd = 0xFFFF;   // the line that ends the list
+    public const ushort CopperWord = 0x4000;  // in the register word: write the value as a word
+    public const int CopperMaxEntries = 8192; // per frame
     public const ushort TileOn = 1, TileSize16 = 2;
     public const ushort SpriteOn = 1, SpriteFlipX = 2, SpriteFlipY = 4;
     public const ushort MapFlipX = 0x1000, MapFlipY = 0x2000;
@@ -109,13 +109,13 @@ public sealed class Video : IDevice
         BigEndianMemory.Write(_regs, (int)Mode, (uint)CurrentMode & 3, 2);
     }
 
-    // Under ritningen läses arbetskopian, som radlistan skriver i
+    // While drawing, the working copy is read, which the line list writes to
     private uint U16(uint reg) => BigEndianMemory.Read(_work, (int)reg, 2);
     private uint U32(uint reg) => BigEndianMemory.Read(_work, (int)reg, 4);
 
     /// <summary>
-    /// Ritar aktuell bild som ARGB8888 till <paramref name="output"/>
-    /// (minst <see cref="ScreenWidth"/> × <see cref="ScreenHeight"/> pixlar, radlängd = bredd).
+    /// Draws the current picture as ARGB8888 to <paramref name="output"/>
+    /// (at least <see cref="ScreenWidth"/> × <see cref="ScreenHeight"/> pixels, line length = width).
     /// </summary>
     public void Render(byte[] ram, Span<uint> output)
     {
@@ -131,7 +131,7 @@ public sealed class Video : IDevice
 
         for (var y = 0; y < h; y++)
         {
-            // Radlistans poster för den här raden
+            // The line list's entries for this line
             while (entries < CopperMaxEntries && copper + 8 <= ram.Length)
             {
                 var line = ram[copper] << 8 | ram[copper + 1];
@@ -161,7 +161,7 @@ public sealed class Video : IDevice
         var offset = reg & 0x3FFF;
         var size = word ? 2 : 4;
         if (offset > _work.Length - size) return;
-        // Grafikläget, storleken och listans egen adress byts inte mitt i bilden
+        // The mode, the size and the list's own address do not change mid-picture
         if (offset < Control || offset is >= Width and < Backdrop || offset is >= Copper and < Copper + 4) return;
         BigEndianMemory.Write(_work, (int)offset, word ? value & 0xFFFF : value, size);
 
@@ -183,7 +183,7 @@ public sealed class Video : IDevice
     {
         var bpp = Modes[CurrentMode].Bpp;
         if ((U16(Control) & ControlBitmapOn) == 0) return;
-        // Rad y i framebuffern som VID_BITMAP pekar på just nu
+        // Line y of the frame buffer VID_BITMAP points at right now
         var address = U32(Bitmap) + (long)y * w * bpp;
         if (U32(Bitmap) + (long)w * h * bpp > ram.Length || address + w * bpp > ram.Length) return;
 
@@ -273,7 +273,7 @@ public sealed class Video : IDevice
         }
     }
 
-    /// <summary>En sprites register omräknade, så att varje rad slipper göra det.</summary>
+    /// <summary>A sprite's registers worked out once, so that each line does not have to.</summary>
     private struct SpriteState
     {
         public bool On, FlipX, FlipY;
@@ -299,7 +299,7 @@ public sealed class Video : IDevice
             var angle = v.U16(regs + SAngle) * (2 * Math.PI / 65536);
             Cos = Math.Cos(angle);
             Sin = Math.Sin(angle);
-            // Vrids och skalas runt mitten; X och Y är vänster- och överkanten utan skalning
+            // Rotated and scaled around the centre; X and Y are the left and top edges without scaling
             Cx = (int)v.U32(regs + SX) / 65536.0 + W / 2.0;
             Cy = (int)v.U32(regs + SY) / 65536.0 + H / 2.0;
             var radius = 0.5 * Math.Sqrt(W * ScaleX * W * ScaleX + H * ScaleY * H * ScaleY) + 1;
@@ -315,7 +315,7 @@ public sealed class Video : IDevice
 
     private static int Mod(int a, int n) => (a % n + n) % n;
 
-    /// <summary>Färgen <paramref name="src"/> ($AARRGGBB) över <paramref name="dst"/>, med extra täckning 0–255.</summary>
+    /// <summary>The colour <paramref name="src"/> ($AARRGGBB) over <paramref name="dst"/>, with extra coverage 0–255.</summary>
     private static uint Blend(uint dst, uint src, int opacity)
     {
         var a = (int)(src >> 24) * opacity / 255;

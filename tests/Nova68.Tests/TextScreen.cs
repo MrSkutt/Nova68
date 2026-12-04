@@ -4,15 +4,15 @@ using Nova68.Core;
 
 namespace Nova68.Tests;
 
-/// <summary>Läser ROM:ens textskärm (80 × 45 tecken i läge 1) som text.</summary>
+/// <summary>Reads the ROM's text screen (80 × 45 characters in mode 1) as text.</summary>
 public static class TextScreen
 {
     private const int Cols = 80;
     private const int Rows = 45;
 
     /// <summary>
-    /// Läser textskärmen genom att jämföra varje 8×8-ruta i framebuffern med
-    /// ROM:ens typsnitt. Rutor i en enda färg blir mellanslag.
+    /// Reads the text screen by comparing each 8×8 cell in the frame buffer with
+    /// the ROM's font. Cells in a single colour become spaces.
     /// </summary>
     public static string[] Read(Machine m)
     {

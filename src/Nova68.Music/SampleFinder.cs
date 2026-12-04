@@ -1,9 +1,9 @@
 namespace Nova68.Music;
 
 /// <summary>
-/// Hittar samplingarna som en låt pekar på. En absolut sökväg används som den är. En relativ
-/// sökväg, som "Sound/Samples/choir.wav", letas efter i låtens mapp och mapparna ovanför
-/// den, och sist i de extra mapparna.
+/// Finds the samples a song points at. An absolute path is used as it is. A relative
+/// path, such as "Sound/Samples/choir.wav", is looked for in the song's folder and the folders above
+/// it, and last in the extra folders.
 /// </summary>
 public sealed class SampleFinder(string songPath, IEnumerable<string>? extraFolders = null)
 {

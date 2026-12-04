@@ -1,8 +1,8 @@
 /*
- * Tunt C-lager mellan Musashi och Nova68.Core.
+ * A thin C layer between Musashi and Nova68.Core.
  *
- * RAM och ROM läses och skrivs direkt här i C (snabbt). Bara I/O-området
- * ($FF00 0000 och uppåt) går via callbacks till C#.
+ * RAM and ROM are read and written directly here in C (fast). Only the I/O area
+ * ($FF00 0000 and up) goes through callbacks to C#.
  */
 #include <stdint.h>
 #include <string.h>
@@ -27,7 +27,7 @@ static uint32_t g_rom_size;
 static n68_io_read_fn g_io_read;
 static n68_io_write_fn g_io_write;
 
-/* ---------- Minnesåtkomst (big endian) ---------- */
+/* ---------- Memory access (big endian) ---------- */
 
 static inline uint32_t load(const uint8_t *p, int size)
 {
@@ -75,7 +75,7 @@ void m68k_write_memory_8(unsigned int a, unsigned int v)  { bus_write(a, v, 1); 
 void m68k_write_memory_16(unsigned int a, unsigned int v) { bus_write(a, v, 2); }
 void m68k_write_memory_32(unsigned int a, unsigned int v) { bus_write(a, v, 4); }
 
-/* Disassemblern ska aldrig ge sidoeffekter på I/O-register. */
+/* The disassembler must never cause side effects on I/O registers. */
 static inline uint32_t peek(uint32_t a, int size) { return a >= IO_BASE ? 0 : bus_read(a, size); }
 unsigned int m68k_read_disassembler_8(unsigned int a)  { return peek(a, 1); }
 unsigned int m68k_read_disassembler_16(unsigned int a) { return peek(a, 2); }
@@ -102,7 +102,7 @@ N68_API void n68_init(uint32_t cpu_type)
     m68k_set_cpu_type(cpu_type);
 }
 
-/* Reset utan att läsa vektorer från adress 0: SSP och PC kommer från ROM-huvudet. */
+/* Reset without reading vectors from address 0: SSP and PC come from the ROM header. */
 N68_API void n68_reset(uint32_t ssp, uint32_t pc)
 {
     m68k_pulse_reset();
@@ -119,7 +119,7 @@ N68_API void n68_set_irq(uint32_t level) { m68k_set_irq(level); }
 N68_API uint32_t n68_get_reg(int32_t reg) { return m68k_get_reg(NULL, (m68k_register_t)reg); }
 N68_API void n68_set_reg(int32_t reg, uint32_t value) { m68k_set_reg((m68k_register_t)reg, value); }
 
-/* Returnerar instruktionens längd i byte. buffer bör vara minst 100 tecken. */
+/* Returns the instruction's length in bytes. buffer should be at least 100 characters. */
 N68_API uint32_t n68_disassemble(char *buffer, uint32_t pc, uint32_t cpu_type)
 {
     return m68k_disassemble(buffer, pc, cpu_type);

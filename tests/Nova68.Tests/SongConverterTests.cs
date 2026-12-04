@@ -54,7 +54,7 @@ public sealed class SongConverterTests : IDisposable
         Assert.Equal(TrackerCell.NoteOff, TrackerCell.Parse("=== .. .. ...").Note);
         Assert.Equal(TrackerCell.NoteOff, TrackerCell.Parse("OFF").Note);
         Assert.Equal(new TrackerCell(52, 2, 'C', 0x20, TrackerCell.NoVolume, 'F', 6), TrackerCell.Parse("E-3 02 .. C20 F06"));
-        Assert.Equal('\0', TrackerCell.Parse("C-4 01 .. 000").Effect); // 000 är ingen effekt
+        Assert.Equal('\0', TrackerCell.Parse("C-4 01 .. 000").Effect); // 000 is no effect
         Assert.Throws<FormatException>(() => TrackerCell.Parse("H-4 01"));
     }
 
@@ -74,7 +74,7 @@ public sealed class SongConverterTests : IDisposable
         Assert.Equal([0, 1, 0], Enumerable.Range(0, 3).Select(i => (int)W(f, (int)L(f, 0x14) + i * 2)));
         Assert.Equal("Räksmörgås\0", Encoding.UTF8.GetString(f, (int)L(f, 0x28), Encoding.UTF8.GetByteCount("Räksmörgås") + 1));
 
-        Assert.Equal(2, W(f, (int)L(f, (int)L(f, 0x18)))); // mönster 0 har två rader
+        Assert.Equal(2, W(f, (int)L(f, (int)L(f, 0x18)))); // pattern 0 has two rows
         Assert.Equal([60, 1, 0x40, (byte)'A', 4, 0, 0, 0], Cell(f, 0, 0, 0));
         Assert.Equal([0, 0, 0xFF, 0, 0, 0, 0, 0], Cell(f, 0, 0, 1));
         Assert.Equal([0xFF, 0, 0xFF, 0, 0, 0, 0, 0], Cell(f, 0, 0, 2));
@@ -99,11 +99,11 @@ public sealed class SongConverterTests : IDisposable
         Assert.Equal((uint)Audio.Wave.Sawtooth, Register(f, 0, Audio.VWave));
         Assert.Equal(((uint)Audio.Wave.Square + 1) | 2u << 8, Register(f, 0, Audio.VOsc2));
         Assert.Equal(-1193, Fx(Register(f, 0, Audio.VOsc2Pitch)));
-        Assert.Equal(1.5, Fx(Register(f, 0, Audio.VAttack))); // som i ALB: minst 1,5 ms
+        Assert.Equal(1.5, Fx(Register(f, 0, Audio.VAttack))); // as in ALB: at least 1.5 ms
         Assert.Equal(1u, Register(f, 0, Audio.VFilter));
         Assert.Equal(260, Fx(Register(f, 0, Audio.VCutoff)));
         Assert.Equal(78, Fx(Register(f, 0, Audio.VResonance)));
-        Assert.Equal(0u, Register(f, 0, Audio.VEchoTime)); // i takt med låten: spelaren räknar ut den
+        Assert.Equal(0u, Register(f, 0, Audio.VEchoTime)); // in time with the song: the player works it out
         Assert.Equal(20, Fx(Register(f, 0, Audio.VEchoMix)));
         Assert.Equal((uint)Audio.LfoShape.Triangle | (uint)Audio.LfoTarget.Pitch << 8 | 0x1_0000u, Register(f, 0, Audio.VLfo1));
         Assert.Equal(5, Fx(Register(f, 0, Audio.VLfo1Rate)));
@@ -119,8 +119,8 @@ public sealed class SongConverterTests : IDisposable
         var inst = Instrument(f, 1);
 
         Assert.Equal(CompiledInstrument.FlagVolumeEnvelope, W(f, inst));
-        Assert.Equal((uint)Audio.Wave.Noise, Register(f, 1, Audio.VWave)); // trummor blir brus
-        // Med kuvert av punkter: attack 1,5 ms, decay 0, sustain 100 %, release 5 ms
+        Assert.Equal((uint)Audio.Wave.Noise, Register(f, 1, Audio.VWave)); // drums become noise
+        // With a point envelope: attack 1.5 ms, decay 0, sustain 100 %, release 5 ms
         Assert.Equal([1.5, 0, 100, 5], new[] { Audio.VAttack, Audio.VDecay, Audio.VSustain, Audio.VRelease }.Select(r => Fx(Register(f, 1, r))));
         Assert.Equal(250, Fx(L(f, inst + 0x10)));
 
@@ -155,7 +155,7 @@ public sealed class SongConverterTests : IDisposable
             """);
         var f = SongWriter.Write(song, _ => null);
 
-        Assert.Equal(3, W(f, 0x0E)); // plats 0, plats 1 (kanal 2 ur mönster 1) och plats 2
+        Assert.Equal(3, W(f, 0x0E)); // position 0, position 1 (channel 2 from pattern 1) and position 2
         Assert.Equal([0, 1, 2], Enumerable.Range(0, 3).Select(i => (int)W(f, (int)L(f, 0x14) + i * 2)));
         Assert.Equal([60, 67, 64], Enumerable.Range(0, 3).Select(c => (int)Cell(f, 1, 0, c)[0]));
     }
@@ -176,7 +176,7 @@ public sealed class SongConverterTests : IDisposable
     {
         Directory.CreateDirectory(Path.Combine(_dir, "Sound", "Samples"));
         WriteWav(Path.Combine("Sound", "Samples", "a8.wav"), 8, 1, 16000, [128, 255, 0, 192]);
-        // 16 bitar stereo: (1000 + 3000) / 2 = 2000 och (−400 + 0) / 2 = −200
+        // 16-bit stereo: (1000 + 3000) / 2 = 2000 and (−400 + 0) / 2 = −200
         var stereo = new byte[8];
         BinaryPrimitives.WriteInt16LittleEndian(stereo.AsSpan(0), 1000);
         BinaryPrimitives.WriteInt16LittleEndian(stereo.AsSpan(2), 3000);
@@ -191,7 +191,7 @@ public sealed class SongConverterTests : IDisposable
                 { "Wave": "Sample", "Sample": "Sound/Samples/a8.wav", "SampleNote": 57, "LoopStart": 1, "LoopEnd": 9 },
                 { "Wave": "Sample", "Sample": "{{b.Replace("\\", "\\\\")}}" },
                 { "Wave": "Sample", "Sample": "Sound/Samples/a8.wav" },
-                { "Wave": "Sample", "Sample": "finns-inte.wav" } ],
+                { "Wave": "Sample", "Sample": "missing.wav" } ],
               "Patterns": [ [ "C-4 01 ..." ] ] }
             """;
         File.WriteAllText(songPath, json);
@@ -203,10 +203,10 @@ public sealed class SongConverterTests : IDisposable
         Assert.Equal(4u, Register(f, 0, Audio.VSampleLength));
         Assert.Equal(16000u, Register(f, 0, Audio.VSampleRate));
         Assert.Equal(57, Fx(Register(f, 0, Audio.VSampleNote)));
-        Assert.Equal([1u, 4u], new[] { Register(f, 0, Audio.VLoopStart), Register(f, 0, Audio.VLoopEnd) }); // loopen kläms
+        Assert.Equal([1u, 4u], new[] { Register(f, 0, Audio.VLoopStart), Register(f, 0, Audio.VLoopEnd) }); // the loop is clamped
         var a8 = (int)Register(f, 0, Audio.VSampleAddr);
         Assert.Equal(new sbyte[] { 0, 127, -128, 64 }, f[a8..(a8 + 4)].Select(x => (sbyte)x));
-        Assert.Equal(a8, (int)Register(f, 2, Audio.VSampleAddr)); // samma fil en gång
+        Assert.Equal(a8, (int)Register(f, 2, Audio.VSampleAddr)); // the same file once
         Assert.Equal(L(f, 0x20), (uint)a8);
 
         Assert.Equal(2u, Register(f, 1, Audio.VSampleFormat));
@@ -214,8 +214,8 @@ public sealed class SongConverterTests : IDisposable
         var b16 = (int)Register(f, 1, Audio.VSampleAddr);
         Assert.Equal([2000, -200], new[] { (short)W(f, b16), (short)W(f, b16 + 2) });
 
-        Assert.Equal(0u, Register(f, 3, Audio.VSampleLength)); // saknad fil: tyst
-        Assert.Contains(warnings, w => w.Contains("finns-inte.wav"));
+        Assert.Equal(0u, Register(f, 3, Audio.VSampleLength)); // missing file: silent
+        Assert.Contains(warnings, w => w.Contains("missing.wav"));
     }
 
     [Fact]

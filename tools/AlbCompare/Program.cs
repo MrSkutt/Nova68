@@ -7,19 +7,19 @@ using TrackerSong = AmosLikeBasic.TrackerSong;
 using TrackerPattern = AmosLikeBasic.TrackerPattern;
 using TrackerCell = AmosLikeBasic.TrackerCell;
 
-// Jämför Nova 68:s ljudchip med ChiptuneSynth i AMOS Like Basic: samma instrument,
-// en ton på rad 0 och tonen släppt på rad 8, båda vid 44,1 kHz. Instrumentet översätts
-// till chipets register som CompileInstrument gör det. Resultatet ska vara bit för bit lika.
+// Compares Nova 68's sound chip with ChiptuneSynth in AMOS Like Basic: the same instrument,
+// a note on row 0 released on row 8, both at 44.1 kHz. The instrument is translated
+// to the chip's registers the way CompileInstrument does it. The result should match bit for bit.
 //
-// Kräver att AmosLikeBasic ligger bredvid Nova 68:  dotnet run -c Release
-// Med "songs" spelas i stället hela låtar: ALB:s RenderSong mot ROM:ens 68k-spelare.
+// Requires AmosLikeBasic next to Nova 68:  dotnet run -c Release
+// With "songs" whole songs are played instead: ALB's RenderSong against the ROM's 68k player.
 const int Rate = 44100;
 if (args.Contains("songs")) return CompareSongs(args.Where(a => a != "songs").ToArray());
 const int ReleaseRow = 8, Speed = 6, Tempo = 125;
 int tickSamples = (int)(Rate / (Tempo * 0.4));
-// ChiptuneSynths första tick-period är ett sampel kortare, så släppet kommer ett sampel tidigt
+// ChiptuneSynth's first tick period is one sample shorter, so the release comes one sample early
 int releaseAt = ReleaseRow * Speed * tickSamples - 1;
-int compareSamples = releaseAt + Rate; // en sekund efter släppet
+int compareSamples = releaseAt + Rate; // one second after the release
 
 var wav = Path.Combine(AppContext.BaseDirectory, "loop.wav");
 WriteWav(wav, 44100);
@@ -28,46 +28,46 @@ WriteWav8(wav8, 16000);
 
 var tests = new (string Name, TrackerInstrument Inst, int Note)[]
 {
-    ("PWM + resonant lågpass + filterkuvert", new() { Wave = "Pulse", Volume = 0.4, PulseWidth = 30, PwmDepth = 20, PwmRate = 3,
+    ("PWM + resonant low-pass + filter envelope", new() { Wave = "Pulse", Volume = 0.4, PulseWidth = 30, PwmDepth = 20, PwmRate = 3,
         Attack = 5, Decay = 300, Sustain = 50, Release = 400, Filter = "Low", Cutoff = 600, Resonance = 70,
         FilterEnvDepth = 3000, FilterEnvAttack = 10, FilterEnvDecay = 250 }, 48),
-    ("Supersåg: osc2 mix + pitch-LFO med delay + eko", new() { Wave = "Sawtooth", Volume = 0.3, Attack = 20, Decay = 200, Sustain = 80, Release = 300,
+    ("Supersaw: osc2 mix + pitch LFO with delay + echo", new() { Wave = "Sawtooth", Volume = 0.3, Attack = 20, Decay = 200, Sustain = 80, Release = 300,
         Osc2Wave = "Sawtooth", Osc2Detune = 12, Osc2Mix = 50, Filter = "Low", Cutoff = 5000, Resonance = 10,
         Lfo1 = new TrackerLfo { Target = "Pitch", Shape = "Sine", Depth = 30, Rate = 5.5, Delay = 200, Retrigger = true },
         EchoMix = 30, EchoTime = 180, EchoFeedback = 45 }, 60),
-    ("Triangel ring-moduleras av osc2, LFO på cutoff, högpass", new() { Wave = "Triangle", Volume = 0.5, Attack = 2, Decay = 100, Sustain = 60, Release = 200,
+    ("Triangle ring-modulated by osc2, LFO on cut-off, high-pass", new() { Wave = "Triangle", Volume = 0.5, Attack = 2, Decay = 100, Sustain = 60, Release = 200,
         Osc2Wave = "Square", Osc2Semitones = 7, Osc2Mode = "Ring", Filter = "High", Cutoff = 400, Resonance = 30,
         Lfo1 = new TrackerLfo { Target = "Cutoff", Shape = "Square", Depth = 12, Rate = 4, Retrigger = true } }, 57),
-    ("PulseSaw + sync + vibrato, bandpass", new() { Wave = "PulseSaw", Volume = 0.5, PulseWidth = 40, Attack = 1, Decay = 50, Sustain = 90, Release = 150,
+    ("PulseSaw + sync + vibrato, band-pass", new() { Wave = "PulseSaw", Volume = 0.5, PulseWidth = 40, Attack = 1, Decay = 50, Sustain = 90, Release = 150,
         Osc2Wave = "Sawtooth", Osc2Semitones = -5, Osc2Mode = "Sync", Vibrato = 40, VibratoRate = 6, Filter = "Band", Cutoff = 1500, Resonance = 50 }, 64),
-    ("Brus + tremolo-LFO + pan-LFO", new() { Wave = "Noise", Volume = 0.3, Attack = 1, Decay = 400, Sustain = 30, Release = 100,
+    ("Noise + tremolo LFO + pan LFO", new() { Wave = "Noise", Volume = 0.3, Attack = 1, Decay = 400, Sustain = 30, Release = 100,
         Lfo1 = new TrackerLfo { Target = "Volume", Shape = "Triangle", Depth = 60, Rate = 7, Retrigger = true },
         Lfo2 = new TrackerLfo { Target = "Pan", Shape = "SawUp", Depth = 80, Rate = 2, Retrigger = true } }, 72),
-    ("Sampling 16 bitar, loop, lågpass", new() { Wave = "Sample", Sample = wav, Volume = 0.6, SampleNote = 60, LoopStart = 1000, LoopEnd = 3000,
+    ("16-bit sample, loop, low-pass", new() { Wave = "Sample", Sample = wav, Volume = 0.6, SampleNote = 60, LoopStart = 1000, LoopEnd = 3000,
         Attack = 2, Decay = 0, Sustain = 100, Release = 200, Filter = "Low", Cutoff = 3000, Resonance = 20 }, 67),
-        ("bara ring", new() { Wave = "Triangle", Volume = 0.5, Sustain = 60, Osc2Wave = "Square", Osc2Semitones = 7, Osc2Mode = "Ring" }, 57),
-        ("bara cutoff-LFO", new() { Wave = "Triangle", Volume = 0.5, Sustain = 60, Filter = "High", Cutoff = 400,
+        ("ring only", new() { Wave = "Triangle", Volume = 0.5, Sustain = 60, Osc2Wave = "Square", Osc2Semitones = 7, Osc2Mode = "Ring" }, 57),
+        ("cut-off LFO only", new() { Wave = "Triangle", Volume = 0.5, Sustain = 60, Filter = "High", Cutoff = 400,
             Lfo1 = new TrackerLfo { Target = "Cutoff", Shape = "Square", Depth = 12, Rate = 4, Retrigger = true } }, 57),
-        ("bara högpass", new() { Wave = "Triangle", Volume = 0.5, Sustain = 60, Filter = "High", Cutoff = 400, Resonance = 30 }, 57),
-        ("bara sync", new() { Wave = "Sawtooth", Volume = 0.5, Sustain = 90, Osc2Wave = "Sawtooth", Osc2Semitones = -5, Osc2Mode = "Sync" }, 64),
-        ("bara vibrato", new() { Wave = "Sawtooth", Volume = 0.5, Sustain = 90, Vibrato = 40, VibratoRate = 6 }, 64),
-        ("bara PulseSaw", new() { Wave = "PulseSaw", Volume = 0.5, PulseWidth = 40, Sustain = 90 }, 64),
-        ("bara bandpass", new() { Wave = "Sawtooth", Volume = 0.5, Sustain = 90, Filter = "Band", Cutoff = 1500, Resonance = 50 }, 64),
-        ("bara eko", new() { Wave = "Sawtooth", Volume = 0.3, Sustain = 80, EchoMix = 30, EchoTime = 180, EchoFeedback = 45 }, 60),
-        ("bara pitch-LFO", new() { Wave = "Sawtooth", Volume = 0.3, Sustain = 80,
+        ("high-pass only", new() { Wave = "Triangle", Volume = 0.5, Sustain = 60, Filter = "High", Cutoff = 400, Resonance = 30 }, 57),
+        ("sync only", new() { Wave = "Sawtooth", Volume = 0.5, Sustain = 90, Osc2Wave = "Sawtooth", Osc2Semitones = -5, Osc2Mode = "Sync" }, 64),
+        ("vibrato only", new() { Wave = "Sawtooth", Volume = 0.5, Sustain = 90, Vibrato = 40, VibratoRate = 6 }, 64),
+        ("PulseSaw only", new() { Wave = "PulseSaw", Volume = 0.5, PulseWidth = 40, Sustain = 90 }, 64),
+        ("band-pass only", new() { Wave = "Sawtooth", Volume = 0.5, Sustain = 90, Filter = "Band", Cutoff = 1500, Resonance = 50 }, 64),
+        ("echo only", new() { Wave = "Sawtooth", Volume = 0.3, Sustain = 80, EchoMix = 30, EchoTime = 180, EchoFeedback = 45 }, 60),
+        ("pitch LFO only", new() { Wave = "Sawtooth", Volume = 0.3, Sustain = 80,
             Lfo1 = new TrackerLfo { Target = "Pitch", Shape = "Sine", Depth = 30, Rate = 5.5, Delay = 200, Retrigger = true } }, 60),
-        ("bara osc2 mix", new() { Wave = "Sawtooth", Volume = 0.3, Sustain = 80, Osc2Wave = "Sawtooth", Osc2Detune = 12, Osc2Mix = 50 }, 60),
-        ("8-bitars sampling", new() { Wave = "Sample", Sample = wav8, Volume = 0.5, SampleNote = 64, LoopStart = 500, LoopEnd = 1500, Sustain = 100 }, 60),
-        ("bara sampling", new() { Wave = "Sample", Sample = wav, Volume = 0.6, SampleNote = 60, LoopStart = 1000, LoopEnd = 3000, Sustain = 100 }, 67),
+        ("osc2 mix only", new() { Wave = "Sawtooth", Volume = 0.3, Sustain = 80, Osc2Wave = "Sawtooth", Osc2Detune = 12, Osc2Mix = 50 }, 60),
+        ("8-bit sample", new() { Wave = "Sample", Sample = wav8, Volume = 0.5, SampleNote = 64, LoopStart = 500, LoopEnd = 1500, Sustain = 100 }, 60),
+        ("sample only", new() { Wave = "Sample", Sample = wav, Volume = 0.6, SampleNote = 60, LoopStart = 1000, LoopEnd = 3000, Sustain = 100 }, 67),
     };
 
-// Alla instrument i ALB:s bibliotek och låtar som inte har tabell, kuvert med punkter eller
-// takt efter låten: det sköter spelaren, inte chipet.
+// Every instrument in ALB's library and songs that has no table, point envelope or
+// song-synced timing: those are handled by the player, not the chip.
 var albRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../../AmosLikeBasic"));
-Environment.CurrentDirectory = albRoot; // där ALB letar efter samplingar
+Environment.CurrentDirectory = albRoot; // where ALB looks for samples
 var finder = new SampleFinder(Path.Combine(albRoot, "Sound", "x.amostrk"));
 var library = Directory.GetFiles(Path.Combine(albRoot, "Sound", "Instruments"), "*.amosinst", SearchOption.AllDirectories)
-    .Select(f => (Name: "bibliotek: " + Path.GetFileNameWithoutExtension(f), Inst: System.Text.Json.JsonSerializer.Deserialize<TrackerInstrument>(File.ReadAllText(f))!))
+    .Select(f => (Name: "library: " + Path.GetFileNameWithoutExtension(f), Inst: System.Text.Json.JsonSerializer.Deserialize<TrackerInstrument>(File.ReadAllText(f))!))
     .Concat(Directory.GetFiles(Path.Combine(albRoot, "Sound", "Tracker"), "*.amostrk")
         .Select(f => (File: f, Song: TrackerSong.Load(f))).Where(x => x.Song.Ym == null)
         .SelectMany(x => x.Song.Instruments.Select(i => (Name: Path.GetFileNameWithoutExtension(x.File) + ": " + i.Name, Inst: i))))
@@ -85,7 +85,7 @@ foreach (var (name, inst, note) in tests)
     for (int i = 0; i < releaseAt * 2; i++) before = Math.Max(before, Math.Abs((i < alb.Length ? alb[i] : 0) - nova[i]));
     double maxDiff = 0, peak = 0;
     int at = -1;
-    // RenderSong klipper bort svag ljud i slutet (under 0,0005), så jämför bara så långt ALB har ljud
+    // RenderSong trims quiet sound at the end (below 0.0005), so compare only as far as ALB has sound
     for (int i = 0; i < Math.Min(compareSamples * 2, alb.Length); i++)
     {
         double a = i < alb.Length ? alb[i] : 0, n = nova[i];
@@ -97,18 +97,18 @@ foreach (var (name, inst, note) in tests)
     {
         int first = -1;
         for (int i = 0; i < compareSamples * 2 && first < 0; i++) if ((i < alb.Length ? alb[i] : 0) != nova[i]) first = i / 2;
-        Console.WriteLine($"  första skillnad vid sampel {first}");
+        Console.WriteLine($"  first difference at sample {first}");
         for (int i = Math.Max(0, first - 3); i < first + 5; i++) Console.WriteLine($"  {i}: alb {(i * 2 < alb.Length ? alb[i * 2] : 0):E6} nova {nova[i * 2]:E6}");
     }
-    Console.WriteLine($"{name[..Math.Min(55, name.Length)],-55} topp {peak:F3}  före släpp {before:E1}  totalt {maxDiff:E1} (sampel {at})");
+    Console.WriteLine($"{name[..Math.Min(55, name.Length)],-55} peak {peak:F3}  before release {before:E1}  total {maxDiff:E1} (sample {at})");
 }
-Console.WriteLine(worst < 1e-6 ? "LIKA" : "OLIKA");
+Console.WriteLine(worst < 1e-6 ? "EQUAL" : "DIFFERENT");
 return worst < 1e-6 ? 0 : 1;
 
 float[] RenderAlb(TrackerInstrument inst, int note)
 {
-    // ChiptuneSynths röster är statiska och behåller fas, LFSR och filtertillstånd mellan
-    // renderingar. Byt till nya röster så att varje test börjar som Nova-chipet efter reset.
+    // ChiptuneSynth's voices are static and keep phase, LFSR and filter state between
+    // renders. Swap in new voices so that each test starts like the Nova chip after reset.
     var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
     var voices = (Array)typeof(ChiptuneSynth).GetField("_voices", flags)!.GetValue(null)!;
     var voiceType = voices.GetType().GetElementType()!;
@@ -130,7 +130,7 @@ float[] RenderNova(TrackerInstrument src, int note, string wavPath)
     var audio = new Audio(ram, Rate);
     void W(uint reg, uint value) => audio.Write(reg, value, 4);
 
-    // Instrumentet går genom Nova 68:s konverterare: ALB:s instrument som JSON in i dess modell
+    // The instrument goes through Nova 68's converter: ALB's instrument as JSON into its model
     var json = System.Text.Json.JsonSerializer.Serialize(src);
     var nova = System.Text.Json.JsonSerializer.Deserialize<Nova68.Music.TrackerInstrument>(json)!;
     var inst = InstrumentCompiler.Compile(nova, 1, path => Path.IsPathRooted(path) ? WavFile.Read(File.ReadAllBytes(path)) : finder.Load(path));
@@ -148,7 +148,7 @@ float[] RenderNova(TrackerInstrument src, int note, string wavPath)
         }
         W(Audio.VSampleAddr, at);
     }
-    // Det spelaren gör vid tonens start: volym (instrumentets, startvolym 64), pan och tonhöjd
+    // What the player does at the start of the note: volume (the instrument's, starting volume 64), pan and pitch
     W(Audio.VVolume, InstrumentCompiler.Fixed(inst.Volume * inst.DefaultVolume / 64.0 * 100));
     W(Audio.VPan, InstrumentCompiler.Fixed(inst.PanPercent));
     W(Audio.VPitch, InstrumentCompiler.Fixed(note));
@@ -195,7 +195,7 @@ static void WriteWav8(string path, int rate)
     w.Write("data"u8); w.Write(data.Length); w.Write(data);
 }
 
-// ── Hela låtar ─────────────────────────────────────────────────────────
+// ── Whole songs ───────────────────────────────────────────────────────
 
 static int CompareSongs(string[] only)
 {
@@ -213,7 +213,7 @@ static int CompareSongs(string[] only)
         var novaSong = Nova68.Music.TrackerSong.Load(file);
         if (Environment.GetEnvironmentVariable("ONLY") is { } onlyText && int.TryParse(onlyText, out var keep))
         {
-            // Bara kanal keep (från 1) spelar, i båda
+            // Only channel keep (from 1) plays, in both
             foreach (var p in albSong.Patterns)
                 for (int r = 0; r < p.Rows; r++)
                     for (int c = 0; c < AmosLikeBasic.TrackerSong.MaxChannels; c++)
@@ -241,12 +241,12 @@ static int CompareSongs(string[] only)
         worstAll = Math.Max(worstAll, worst);
         int first = -1;
         for (int i = 0; i < alb.Length && first < 0; i++) if (Math.Abs(alb[i] - nova[i]) > 1e-3) first = i / 2;
-        Console.WriteLine($"{name,-20} första > 1e-3 vid {(first < 0 ? "-" : (first / (double)Rate).ToString("F3") + " s (sampel " + first + ")")}");
-        Console.WriteLine($"{name,-20} {alb.Length / 2.0 / Rate,6:F1} s  topp {peak:F3}  största skillnad {worst:E1} vid {at / (double)Rate:F3} s");
+        Console.WriteLine($"{name,-20} first > 1e-3 at {(first < 0 ? "-" : (first / (double)Rate).ToString("F3") + " s (sample " + first + ")")}");
+        Console.WriteLine($"{name,-20} {alb.Length / 2.0 / Rate,6:F1} s  peak {peak:F3}  largest difference {worst:E1} at {at / (double)Rate:F3} s");
         if (Environment.GetEnvironmentVariable("DUMP") is { } d0 && name.Contains(d0))
             for (int i = Math.Max(0, at - 4); i < at + 4; i++) Console.WriteLine($"  {i}: alb {alb[i * 2]:E5} nova {nova[i * 2]:E5}");
     }
-    Console.WriteLine(worstAll < 1e-3 ? "NÄRA" : "OLIKA");
+    Console.WriteLine(worstAll < 1e-3 ? "CLOSE" : "DIFFERENT");
     return 0;
 }
 
@@ -259,7 +259,7 @@ static void ResetAlbVoices()
     typeof(ChiptuneSynth).GetField("_lfoSeed", flags)!.SetValue(null, 0x9E3779B9u);
 }
 
-// Låten spelas av ROM:ens spelare i en maskin i 44,1 kHz. Ut: stereo från första ticket.
+// The song is played by the ROM's player in a machine at 44.1 kHz. Out: stereo from the first tick.
 static float[] RenderNovaSong(byte[] song, int samples)
 {
     const uint songAt = 0x0020_0000, programAt = 0x0010_0000;
@@ -284,13 +284,13 @@ static float[] RenderNovaSong(byte[] song, int samples)
     ushort[] code =
     [
         0x41F9, 0x0020, 0x0000, // lea     $200000,a0
-        0x7200,                 // moveq   #0,d1          ingen loop
+        0x7200,                 // moveq   #0,d1          no loop
         0x7012,                 // moveq   #18,d0         MusicPlay
         0x4E41,                 // trap    #1
         0x60FE,                 // bra.s   *
     ];
     for (int i = 0; i < code.Length; i++) m.Bus.Write16(programAt + (uint)i * 2, code[i]);
-    m.Cpu[CpuRegister.PC] = programAt; // ROM:en väntar i STOP; nästa vblank fortsätter här
+    m.Cpu[CpuRegister.PC] = programAt; // the ROM waits in STOP; the next vblank carries on here
 
     while (all.Count / 2 < m.System.Timer.StartSample + samples || m.System.Timer.StartSample == 0) Frame();
     var start = (int)m.System.Timer.StartSample;

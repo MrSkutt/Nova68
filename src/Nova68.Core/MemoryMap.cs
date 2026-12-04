@@ -1,6 +1,6 @@
 namespace Nova68.Core;
 
-/// <summary>Adresser och storlekar enligt docs/spec.md.</summary>
+/// <summary>Addresses and sizes as in docs/spec.md.</summary>
 public static class MemoryMap
 {
     public const uint RamBase = 0x0000_0000;
@@ -20,7 +20,7 @@ public static class MemoryMap
     public const uint HostRegs = 0xFF05_0000;
 }
 
-/// <summary>Tidsbudget: 100 MHz nominellt, 60 bildrutor per sekund.</summary>
+/// <summary>The time budget: a nominal 100 MHz, 60 frames per second.</summary>
 public static class Timing
 {
     public const int CpuHz = 100_000_000;

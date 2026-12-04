@@ -1,7 +1,7 @@
 using Nova68.Music;
 
-// Användning: nova68-convert låt.amostrk [låt.n68s] [--samples mapp]...
-// Konverterar en låt från trackern i AMOS Like Basic till Nova 68:s låtformat.
+// Usage: nova68-convert song.amostrk [song.n68s] [--samples folder]...
+// Converts a song from the tracker in AMOS Like Basic to Nova 68's song format.
 string? input = null, output = null;
 var sampleFolders = new List<string>();
 for (var i = 0; i < args.Length; i++)
@@ -13,7 +13,7 @@ for (var i = 0; i < args.Length; i++)
 }
 if (input is null)
 {
-    Console.Error.WriteLine("Användning: nova68-convert låt.amostrk [låt.n68s] [--samples mapp]...");
+    Console.Error.WriteLine("Usage: nova68-convert song.amostrk [song.n68s] [--samples folder]...");
     return 1;
 }
 output ??= Path.ChangeExtension(input, ".n68s");
@@ -25,8 +25,8 @@ try
     var warnings = new List<string>();
     var bytes = SongWriter.Write(song, finder.Load, warnings);
     File.WriteAllBytes(output, bytes);
-    foreach (var w in warnings) Console.Error.WriteLine($"Varning: {w}");
-    Console.WriteLine($"{Path.GetFileName(output)}: \"{song.Title}\", {song.Channels} kanaler, {song.Instruments.Count} instrument, {bytes.Length:N0} byte");
+    foreach (var w in warnings) Console.Error.WriteLine($"Warning: {w}");
+    Console.WriteLine($"{Path.GetFileName(output)}: \"{song.Title}\", {song.Channels} channels, {song.Instruments.Count} instruments, {bytes.Length:N0} bytes");
     return 0;
 }
 catch (Exception e) when (e is FormatException or NotSupportedException or IOException)

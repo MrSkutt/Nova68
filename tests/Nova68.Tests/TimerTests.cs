@@ -22,8 +22,8 @@ public class TimerTests
     }
 
     [Theory]
-    [InlineData(960.0, 50)]   // tempo 125: 50 tick per sekund
-    [InlineData(937.5, 51)]   // tempo 128: 51,2 tick per sekund, ticket k kommer på sampel ⌈937,5·k⌉ − 1
+    [InlineData(960.0, 50)]   // tempo 125: 50 ticks per second
+    [InlineData(937.5, 51)]   // tempo 128: 51.2 ticks per second, tick k comes on sample ⌈937.5·k⌉ − 1
     public void Timer_ticks_follow_the_sample_clock(double period, uint expected)
     {
         using var m = Boot([0x60FE]); // bra.s *
@@ -37,32 +37,32 @@ public class TimerTests
     }
 
     /// <summary>
-    /// Avbrottsrutinen väntar först en stund och gör sedan key on på en triangelröst.
-    /// Returnerar första hörbara sampel räknat från ljudets start.
+    /// The interrupt routine first waits a while and then does key on on a triangle voice.
+    /// Returns the first audible sample counted from the start of the sound.
     /// </summary>
     private static int Onset(bool sync)
     {
         using var m = Boot(
         [
             0x41FA, 0x0034,                         // lea     handler(pc),a0
-            0x21C8, 0x0074,                         // move.l  a0,$74.w            nivå 5
-            0x43F9, 0xFF03, 0x0000,                 // lea     $ff030000,a1        röst 0
-            0x237C, 0x0000, 0x0001, 0x0010,         // move.l  #1,$10(a1)          triangel
+            0x21C8, 0x0074,                         // move.l  a0,$74.w            level 5
+            0x43F9, 0xFF03, 0x0000,                 // lea     $ff030000,a1        voice 0
+            0x237C, 0x0000, 0x0001, 0x0010,         // move.l  #1,$10(a1)          triangle
             0x42A9, 0x002C,                         // clr.l   $2c(a1)             attack 0
             0x42A9, 0x0030,                         // clr.l   $30(a1)             decay 0
             0x237C, 0x0064, 0x0000, 0x0034,         // move.l  #100<<16,$34(a1)    sustain 100 %
-            0x23FC, 0x0000, 0x0020, 0xFF00, 0x0014, // move.l  #$20,$ff000014      tillåt nivå 5
+            0x23FC, 0x0000, 0x0020, 0xFF00, 0x0014, // move.l  #$20,$ff000014      enable level 5
             0x46FC, 0x2000,                         // move.w  #$2000,sr
             0x60FE,                                 // bra.s   *
             0x303C, 0x0BB8,                         // handler: move.w #3000,d0
             0x51C8, 0xFFFE,                         // d: dbf  d0,d
             0x22BC, 0x0000, 0x0001,                 // move.l  #1,(a1)             key on
-            0x23FC, 0x0000, 0x0020, 0xFF00, 0x0010, // move.l  #$20,$ff000010      kvittera
+            0x23FC, 0x0000, 0x0020, 0xFF00, 0x0010, // move.l  #$20,$ff000010      acknowledge
             0x4E73,                                 // rte
         ]);
-        m.RunFrame(); // programmet ställer in rösten och avbrottet
+        m.RunFrame(); // the program sets up the voice and the interrupt
 
-        // Timern startas på bildrutans gräns, sampel 800: första ticket på 800 + ⌈1000,5⌉ − 1 = 1800
+        // The timer starts at the frame boundary, sample 800: the first tick at 800 + ⌈1000.5⌉ − 1 = 1800
         m.System.Write(SystemRegisters.TimerPeriod, Fixed(1000.5), 4);
         m.System.Write(SystemRegisters.TimerCtrl, SystemTimer.CtrlRun | (sync ? SystemTimer.CtrlSync : 0), 4);
 

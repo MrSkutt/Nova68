@@ -11,8 +11,8 @@ public enum WindowAction
 }
 
 /// <summary>
-/// Maskinens fönster i SDL3. Visar bilden med skarp uppskalning i hela
-/// heltalsfaktorer och svarta kanter runt om.
+/// The machine's window in SDL3. Shows the picture sharply scaled up by whole
+/// integer factors, with black borders around it.
 /// </summary>
 public sealed unsafe class MachineWindow : IDisposable
 {
@@ -58,7 +58,7 @@ public sealed unsafe class MachineWindow : IDisposable
         return result;
     }
 
-    /// <summary>Visar en bild i ARGB8888 (radlängd = bredd).</summary>
+    /// <summary>Shows a picture in ARGB8888 (line length = width).</summary>
     public void Present(uint[] pixels, int width, int height)
     {
         if (width != _texWidth || height != _texHeight)

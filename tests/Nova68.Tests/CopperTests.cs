@@ -52,9 +52,9 @@ public class CopperTests
         Assert.Equal(Red, Px(319, 19));
         Assert.Equal(Green, Px(0, 20));
         Assert.Equal(Green, Px(0, 179));
-        Assert.Equal(0x0000_00FFu, _v.Read(Video.Backdrop, 4)); // CPU:ns register är orört
+        Assert.Equal(0x0000_00FFu, _v.Read(Video.Backdrop, 4)); // the CPU's register is untouched
 
-        _v.Write(Video.Control, 0, 2); // listan av: hela bilden blå
+        _v.Write(Video.Control, 0, 2); // the list off: the whole picture blue
         _v.Render(_ram, _out);
         Assert.Equal(Blue, Px(0, 100));
     }
@@ -62,10 +62,10 @@ public class CopperTests
     [Fact]
     public void Split_screen_scrolls_and_repoints_a_tile_layer()
     {
-        // Karta A: tile 1 (röd pixel uppe till vänster) i ruta 0. Karta B: tile 2 (grön) i ruta 0.
+        // Map A: tile 1 (red pixel top left) in cell 0. Map B: tile 2 (green) in cell 0.
         _ram[Tiles + 64] = 1;
         _ram[Tiles + 128] = 2;
-        _ram[Map + 1] = 1;           // karta A, 40 × 23 tiles
+        _ram[Map + 1] = 1;           // map A, 40 × 23 tiles
         _ram[Map + 0x800 + 1] = 2;   // karta B
         var r = Video.TileBase;
         _v.Write(r + Video.TCtrl, Video.TileOn, 2);
@@ -74,7 +74,7 @@ public class CopperTests
         _v.Write(r + Video.TMap, Map, 4);
         _v.Write(r + Video.TTiles, Tiles, 4);
 
-        // Från rad 64: karta B, flyttad 5 pixlar åt höger och så att dess första rad hamnar på rad 64
+        // From line 64: map B, moved 5 pixels right and so that its first row lands on line 64
         Entry(64, r + Video.TMap, Map + 0x800);
         Entry(64, r + Video.TScrollX, unchecked((uint)-5));
         Entry(64, r + Video.TScrollY, unchecked((uint)-64));
@@ -89,7 +89,7 @@ public class CopperTests
     [Fact]
     public void Palette_change_affects_the_lines_below()
     {
-        Array.Fill(_ram, (byte)1, (int)Fb, 320 * 180); // hela bitmappen färg 1
+        Array.Fill(_ram, (byte)1, (int)Fb, 320 * 180); // the whole bitmap colour 1
         _v.Write(Video.Bitmap, Fb, 4);
         _v.Write(Video.Control, Video.ControlBitmapOn | Video.ControlCopperOn, 2);
         Entry(90, Video.Palette + 1 * 4, Green);
@@ -106,10 +106,10 @@ public class CopperTests
         const uint b = Fb + 0x10000;
         Array.Fill(_ram, (byte)1, (int)Fb, 320 * 180);
         Array.Fill(_ram, (byte)2, (int)b, 320 * 180);
-        _ram[b + 320 * 5] = 3;                     // rad 5 i buffert B börjar blått
+        _ram[b + 320 * 5] = 3;                     // row 5 of buffer B starts blue
         _v.Write(Video.Bitmap, Fb, 4);
         _v.Write(Video.Control, Video.ControlBitmapOn | Video.ControlCopperOn, 2);
-        // Buffert B:s första rad på skärmrad 100: pekaren = B − 100 rader
+        // Buffer B's first row on screen line 100: the pointer = B − 100 rows
         Entry(100, Video.Bitmap, b - 100 * 320);
         Render();
 
@@ -151,12 +151,12 @@ public class CopperTests
         _v.Write(r + Video.TMap, Map, 4);
         _v.Write(r + Video.TTiles, Tiles, 4);
         _v.Write(r + Video.TCtrl, Video.TileOn, 2);
-        Entry(20, (r + Video.TCtrl) | Video.CopperWord, 0); // bara TL_CTRL, inte TL_MAPW bredvid
-        Entry(30, Video.Mode | Video.CopperWord, 3);        // läget byts inte mitt i bilden
+        Entry(20, (r + Video.TCtrl) | Video.CopperWord, 0); // only TL_CTRL, not TL_MAPW next to it
+        Entry(30, Video.Mode | Video.CopperWord, 3);        // the mode does not change mid-picture
         Render();
 
         Assert.Equal(Red, Px(0, 16));
-        Assert.Equal(Red, Px(8, 16));     // 8 pixlar bred karta som går runt
+        Assert.Equal(Red, Px(8, 16));     // an 8 pixel wide map that wraps
         Assert.NotEqual(Red, Px(0, 24));
         Assert.Equal(320, _v.ScreenWidth);
         Assert.Equal(1u, _v.Read(r + Video.TMapWidth, 2));

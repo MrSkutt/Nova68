@@ -3,23 +3,23 @@ using Nova68.Core;
 
 namespace Nova68.Music;
 
-/// <summary>En sampling, avkodad som i AMOS Like Basic.</summary>
-/// <param name="Frames">Ramarna, −1 – 1 (mono).</param>
-/// <param name="Rate">Samplingens egen takt i Hz.</param>
-/// <param name="Bytes8">Om filen var 8 bitar mono: ramarna som 8 bitar med tecken, annars null.</param>
+/// <summary>A sample, decoded as in AMOS Like Basic.</summary>
+/// <param name="Frames">The frames, −1 – 1 (mono).</param>
+/// <param name="Rate">The sample's own rate in Hz.</param>
+/// <param name="Bytes8">If the file was 8-bit mono: the frames as signed 8 bits, otherwise null.</param>
 public sealed record SampleData(float[] Frames, int Rate, sbyte[]? Bytes8 = null);
 
 public sealed record TableStep(int? Wave, double Offset, double? PulseWidth, double? Osc2);
 
 public sealed record Envelope(int[] Ticks, int[] Levels, int Sustain, int LoopStart, int LoopEnd);
 
-/// <summary>Ett instrument förberäknat för Nova 68, som CompileInstrument i AMOS Like Basic gör det.</summary>
+/// <summary>An instrument precomputed for Nova 68, the way CompileInstrument in AMOS Like Basic does it.</summary>
 public sealed class CompiledInstrument
 {
     public const int FlagSample = 1, FlagVolumeEnvelope = 2, FlagPanEnvelope = 4,
         FlagLfo1Sync = 8, FlagLfo2Sync = 16, FlagEchoSync = 32;
 
-    /// <summary>Första röstregistret i avbilden ($10, WAVE) och antal register (till $AC).</summary>
+    /// <summary>The first voice register in the image ($10, WAVE) and the number of registers (up to $AC).</summary>
     public const uint FirstRegister = Audio.VWave;
     public const int RegisterCount = (int)((Audio.VLfo2Delay + 4 - Audio.VWave) / 4);
 
@@ -35,7 +35,7 @@ public sealed class CompiledInstrument
     public Envelope? VolumeEnvelope, PanEnvelope;
     public SampleData? Sample;
 
-    /// <summary>Röstregistren $10–$AC som de ska skrivas, utom SMP_ADDR som sätts när samplingen fått sin plats.</summary>
+    /// <summary>The voice registers $10–$AC as they are to be written, except SMP_ADDR, which is set when the sample has its place.</summary>
     public readonly uint[] Registers = new uint[RegisterCount];
 
     public uint this[uint register]
@@ -56,7 +56,7 @@ public static class InstrumentCompiler
         "SQUARE" => (int)Audio.Wave.Square,
         "TRIANGLE" => (int)Audio.Wave.Triangle,
         "SAWTOOTH" or "SAW" => (int)Audio.Wave.Sawtooth,
-        "NOISE" or "DRUMS" => (int)Audio.Wave.Noise, // trummor blir brus, som i CompileInstrument
+        "NOISE" or "DRUMS" => (int)Audio.Wave.Noise, // drums become noise, as in CompileInstrument
         "PULSE" => (int)Audio.Wave.Pulse,
         "SINE" => (int)Audio.Wave.Sine,
         "PULSESAW" => (int)Audio.Wave.PulseSaw,
@@ -74,9 +74,9 @@ public static class InstrumentCompiler
         _ => 0,
     };
 
-    /// <param name="src">Instrumentet ur låten.</param>
-    /// <param name="number">Instrumentets nummer från 1, för felmeddelanden.</param>
-    /// <param name="loadSample">Hämtar en sampling ur sökvägen i instrumentet, null om den saknas.</param>
+    /// <param name="src">The instrument from the song.</param>
+    /// <param name="number">The instrument's number from 1, for error messages.</param>
+    /// <param name="loadSample">Fetches a sample from the path in the instrument, null if it is missing.</param>
     public static CompiledInstrument Compile(TrackerInstrument src, int number, Func<string, SampleData?> loadSample)
     {
         var steps = (src.Table ?? []).Select(t => ParseTableStep(t, number)).ToArray();
@@ -114,7 +114,7 @@ public static class InstrumentCompiler
         c[Audio.VPulseWidth] = Fixed(Math.Clamp(src.PulseWidth, 1, 99));
         c[Audio.VPwmDepth] = Fixed(Math.Clamp(src.PwmDepth, 0, 49));
         c[Audio.VPwmRate] = Fixed(Math.Max(0, src.PwmRate));
-        // Med ett kuvert av punkter är röstens eget bara till för att starta och sluta utan klick
+        // With a point envelope the voice's own one is only there to start and stop without a click
         c[Audio.VAttack] = Fixed(Math.Max(MinAttackMs, points ? 0 : src.Attack));
         c[Audio.VDecay] = Fixed(points ? 0 : Math.Max(0, src.Decay));
         c[Audio.VSustain] = Fixed(points ? 100 : Math.Clamp(src.Sustain, 0, 100));
@@ -157,7 +157,7 @@ public static class InstrumentCompiler
         return c;
     }
 
-    // Som MakeLfo: ingen LFO när djupet är 0 eller målet av
+    // As MakeLfo: no LFO when the depth is 0 or the target is off
     private static int Lfo(CompiledInstrument c, uint reg, TrackerLfo? l, int syncFlag)
     {
         if (l == null || l.Depth == 0) return 0;
@@ -224,7 +224,7 @@ public static class InstrumentCompiler
                      or "PULSESAW" or "PULSETRI" or "SAWTRI" or "PULSESAWTRI")
                 wave = ParseWave(word);
             else
-                throw new FormatException($"Instrument {instrument:X2}: '{text}' är inget tabellsteg");
+                throw new FormatException($"Instrument {instrument:X2}: '{text}' is not a table step");
         }
         return new TableStep(wave, offset, pulse, osc2);
     }

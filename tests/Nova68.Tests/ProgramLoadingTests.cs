@@ -12,7 +12,7 @@ public sealed class ProgramLoadingTests : IDisposable
 
     public void Dispose() => Directory.Delete(_dir, recursive: true);
 
-    /// <summary>Bygger ett .n68-program (TOS PRG-layout) med relokering.</summary>
+    /// <summary>Builds an .n68 program (TOS PRG layout) with relocation.</summary>
     private static byte[] BuildProgram(ushort[] text, byte[] data, uint bss, params uint[] relocations)
     {
         var textBytes = text.SelectMany(w => new[] { (byte)(w >> 8), (byte)w }).ToArray();
@@ -27,7 +27,7 @@ public sealed class ProgramLoadingTests : IDisposable
         Long(0); // symboler
         Long(0);
         Long(0);
-        file.AddRange([0, 0]); // relokering finns
+        file.AddRange([0, 0]); // there is relocation
         file.AddRange(textBytes);
         file.AddRange(data);
 
@@ -63,7 +63,7 @@ public sealed class ProgramLoadingTests : IDisposable
     [Fact]
     public void Program_is_loaded_relocated_and_started()
     {
-        var message = Encoding.UTF8.GetBytes("Hej från programmet!\0");
+        var message = Encoding.UTF8.GetBytes("Hello from the program!\0");
         ushort[] code =
         [
             0x2C08,                 // move.l  a0,d6
@@ -80,15 +80,15 @@ public sealed class ProgramLoadingTests : IDisposable
         code[10] = (ushort)bssStart;
         File.WriteAllBytes(Path.Combine(_dir, "prog.n68"), BuildProgram(code, message, 16, 8, 18));
 
-        // Skräp där BSS hamnar, så att vi ser att ROM:en nollar den.
+        // Junk where the BSS goes, so that we see the ROM clear it.
         using var m = Boot("prog.n68", beforeReset: m => m.Bus.Write32(Base + bssStart, 0xDEAD_BEEF));
 
         Assert.Equal(Base, m.Cpu[CpuRegister.D6]);
         Assert.Equal(Base + bssStart + 16, m.Cpu[CpuRegister.D7]);
-        Assert.Equal(0x0800_0000u - 4, m.Cpu[CpuRegister.D4]); // returadressen till ROM:en
+        Assert.Equal(0x0800_0000u - 4, m.Cpu[CpuRegister.D4]); // the return address to the ROM
         Assert.Equal(0u, m.Cpu[CpuRegister.D5]);
         Assert.Equal(Base + 26, m.Bus.Read32(Base + 8));
-        Assert.Equal("  Hej från programmet!", TextScreen.Read(m)[7]);
+        Assert.Equal("  Hello from the program!", TextScreen.Read(m)[7]);
     }
 
     [Fact]
@@ -104,8 +104,8 @@ public sealed class ProgramLoadingTests : IDisposable
     [Fact]
     public void Exit_function_returns_to_rom()
     {
-        // Programmet byter grafikläge och vblank-vektor innan det avslutas med Exit;
-        // ROM:en ska ställa tillbaka båda.
+        // The program changes the graphics mode and the vblank vector before ending with Exit;
+        // the ROM should restore both.
         ushort[] code =
         [
             0x33FC, 0x0003, 0xFF01, 0x0000, // move.w  #3,$ff010000
@@ -119,7 +119,7 @@ public sealed class ProgramLoadingTests : IDisposable
         Assert.Equal("Program exited with code 7.", TextScreen.Read(m)[0]);
         Assert.Equal(1u, m.Video.Read(Video.Mode, 2));
         Assert.Equal(MemoryMap.RomBase, m.Bus.Read32(0x78) & 0xFFF0_0000);
-        Assert.True(m.System.Frame > 0 && m.Bus.Read32(0x400) > 3); // vblank går fortfarande
+        Assert.True(m.System.Frame > 0 && m.Bus.Read32(0x400) > 3); // vblank is still running
     }
 
     [Theory]
@@ -181,7 +181,7 @@ public sealed class HostInterfaceTests : IDisposable
     [Fact]
     public void Write_then_read_back_with_seek()
     {
-        var path = Str(0x100, "undermapp/../räksmörgås.txt");
+        var path = Str(0x100, "subfolder/../räksmörgås.txt");
         Encoding.ASCII.GetBytes("Nova 68").CopyTo(_ram, 0x200);
 
         var h = Call(HostInterface.CmdOpen, path, HostInterface.ModeWrite);
@@ -220,11 +220,11 @@ public sealed class HostInterfaceTests : IDisposable
     [Fact]
     public void Errors_for_missing_file_and_bad_buffer()
     {
-        Assert.Equal(HostInterface.ErrNotFound, Call(HostInterface.CmdOpen, Str(0x100, "finns/inte.txt"), HostInterface.ModeRead));
+        Assert.Equal(HostInterface.ErrNotFound, Call(HostInterface.CmdOpen, Str(0x100, "missing/file.txt"), HostInterface.ModeRead));
 
         File.WriteAllText(Path.Combine(_dir, "a.txt"), "x");
         var h = (uint)Call(HostInterface.CmdOpen, Str(0x100, "a.txt"), HostInterface.ModeRead);
-        Assert.Equal(HostInterface.ErrBadArgument, Call(HostInterface.CmdRead, h, 0xFFF0, 0x100)); // utanför RAM
+        Assert.Equal(HostInterface.ErrBadArgument, Call(HostInterface.CmdRead, h, 0xFFF0, 0x100)); // outside RAM
         Assert.Equal(HostInterface.ErrBadCommand, Call(99));
     }
 

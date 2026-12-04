@@ -4,9 +4,9 @@ using Nova68.Music;
 namespace Nova68.Tests;
 
 /// <summary>
-/// ROM:ens trackerspelare. Med tempo 150 blir det 60 tick per sekund: exakt ett tick
-/// per bildruta, så registren kan läsas tick för tick. Jämförelsen sampel för sampel med
-/// AMOS Like Basic görs av tools/AlbCompare (songs).
+/// The ROM's tracker player. Tempo 150 gives 60 ticks per second: exactly one tick
+/// per frame, so the registers can be read tick by tick. The sample-by-sample comparison with
+/// AMOS Like Basic is done by tools/AlbCompare (songs).
 /// </summary>
 [Collection(nameof(CpuCollection))]
 public class MusicPlayerTests
@@ -21,7 +21,7 @@ public class MusicPlayerTests
           "Patterns": [ [ {{rows}} ] ] }
         """;
 
-    /// <summary>Startar låten med MusicPlay och anropar sedan MusicPos om och om igen (svaret i D6).</summary>
+    /// <summary>Starts the song with MusicPlay and then calls MusicPos over and over (the result in D6).</summary>
     private static Machine Play(string json, bool loop = false, byte[]? raw = null)
     {
         var m = new Machine();
@@ -41,8 +41,8 @@ public class MusicPlayerTests
             0x60F8,                      // bra.s   loop
         ];
         for (var i = 0; i < code.Length; i++) m.Bus.Write16(0x0010_0000 + (uint)i * 2, code[i]);
-        // ROM:en väntar i STOP. Vid nästa vblank, i början av testets första bildruta,
-        // fortsätter den i programmet, som startar låten: tick 0 kommer i den bildrutan.
+        // The ROM waits in STOP. At the next vblank, at the start of the test's first frame,
+        // it carries on in the program, which starts the song: tick 0 comes in that frame.
         m.Cpu[CpuRegister.PC] = 0x0010_0000;
         return m;
     }
@@ -60,8 +60,8 @@ public class MusicPlayerTests
             pitches.Add(Reg(m, 0, Audio.VPitch));
         }
 
-        Assert.Equal(0u, m.Cpu[CpuRegister.D7]); // MusicPlay lyckades
-        // Tick % 3 inom raden: grundton, +3, +7, och likadant på nästa rad
+        Assert.Equal(0u, m.Cpu[CpuRegister.D7]); // MusicPlay succeeded
+        // Tick % 3 within the row: base note, +3, +7, and the same on the next row
         Assert.Equal([60.0, 63, 67, 60, 63, 67, 60, 63, 67], pitches);
         Assert.Equal(1u, m.Audio.Read(Audio.VCmd, 4) & 1);
     }
@@ -69,7 +69,7 @@ public class MusicPlayerTests
     [Fact]
     public void Volume_column_effects_and_song_volume()
     {
-        // Instrumentets volym 0,5: rad 0 volymkolumnen 20, rad 1 C10, rad 2 V20 (halva låtvolymen)
+        // The instrument's volume 0.5: row 0 volume column 20, row 1 C10, row 2 V20 (half the song volume)
         using var m = Play(Song("\"C-4 01 20 ...\", \"--- .. .. C10\", \"--- .. .. V20\"", speed: 1));
         var volumes = new List<double>();
         for (var i = 0; i < 5; i++)
@@ -86,7 +86,7 @@ public class MusicPlayerTests
     [Fact]
     public void Tone_portamento_glides_to_the_target()
     {
-        // C-4, sedan E-4 med 310: en halvton på tre tick (16/16 per tick ger 1 halvton)
+        // C-4, then E-4 with 310: one semitone per tick (16/16 per tick gives 1 semitone)
         using var m = Play(Song("\"C-4 01 .. ...\", \"E-4 .. .. 310\", \"--- .. .. 300\"", speed: 4));
         var pitches = new List<double>();
         for (var i = 0; i < 12; i++)
@@ -100,7 +100,7 @@ public class MusicPlayerTests
         Assert.Contains(62.0, pitches);
         Assert.Contains(63.0, pitches);
         Assert.Equal(64.0, pitches[^1]);
-        Assert.True(pitches.Zip(pitches.Skip(1)).All(p => p.Second >= p.First)); // glider bara uppåt
+        Assert.True(pitches.Zip(pitches.Skip(1)).All(p => p.Second >= p.First)); // only slides upwards
     }
 
     [Fact]
@@ -112,12 +112,12 @@ public class MusicPlayerTests
         m.RunFrame();
         m.RunFrame();
         m.RunFrame();
-        Assert.Equal(0x0000_0001u, m.Cpu[CpuRegister.D6]); // plats 0, rad 1
+        Assert.Equal(0x0000_0001u, m.Cpu[CpuRegister.D6]); // position 0, row 1
 
-        for (var i = 0; i < 20; i++) m.RunFrame(); // 8 tick, sedan 100 ms release
-        Assert.Equal(0xFFFF_FFFFu, m.Cpu[CpuRegister.D6]); // låten är slut
+        for (var i = 0; i < 20; i++) m.RunFrame(); // 8 ticks, then 100 ms release
+        Assert.Equal(0xFFFF_FFFFu, m.Cpu[CpuRegister.D6]); // the song has ended
         Assert.Equal(0u, m.System.Read(SystemRegisters.TimerCtrl, 4));
-        Assert.Equal(0u, m.Audio.Read(Audio.VCmd, 4) & 1); // rösten är släppt och har klingat ut
+        Assert.Equal(0u, m.Audio.Read(Audio.VCmd, 4) & 1); // the voice has been released and has faded out
     }
 
     [Fact]

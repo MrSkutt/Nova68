@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    Bygger det inbyggda CPU-biblioteket (Musashi + native/nova68cpu) med CMake
-    och kopierar det till utdatamappen. Kräver cmake och en C-kompilator.
+    Builds the native CPU library (Musashi + native/nova68cpu) with CMake
+    and copies it to the output folder. Requires cmake and a C compiler.
   -->
   <PropertyGroup>
     <NativeDir>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../native'))</NativeDir>
@@ -14,10 +14,10 @@
   </PropertyGroup>
 
   <!--
-    System-ROM:en (rom/*.s och sdk/*.i) byggs med rmac och bäddas in som resurs.
-    Den byggda rom/nova68.rom är incheckad, så en assembler behövs bara när man
-    ändrar i ROM:en. Källkoden fungerar också med vasm: -p:RomAssembler=vasm.
-    Ange en annan sökväg med -p:Rmac=/väg/till/rmac eller -p:Vasm=/väg/till/vasmm68k_mot.
+    The system ROM (rom/*.s and sdk/*.i) is built with rmac and embedded as a resource.
+    The built rom/nova68.rom is committed, so an assembler is only needed when you
+    change the ROM. The source also works with vasm: -p:RomAssembler=vasm.
+    Give another path with -p:Rmac=/path/to/rmac or -p:Vasm=/path/to/vasmm68k_mot.
   -->
   <PropertyGroup>
     <RomDir>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../rom'))</RomDir>
@@ -43,11 +43,11 @@
     <Exec Command="$(RomCommand)" WorkingDirectory="$(RomDir)" IgnoreExitCode="true" StandardOutputImportance="low">
       <Output TaskParameter="ExitCode" PropertyName="RomExitCode" />
     </Exec>
-    <!-- 127 (Unix) och 9009 (Windows): kommandot finns inte. -->
+    <!-- 127 (Unix) and 9009 (Windows): the command does not exist. -->
     <Warning Condition="'$(RomExitCode)' == '127' Or '$(RomExitCode)' == '9009'"
-             Text="$(RomAssembler) hittades inte. Använder den incheckade rom/nova68.rom, som kan vara äldre än källkoden." />
+             Text="$(RomAssembler) was not found. Using the committed rom/nova68.rom, which may be older than the source." />
     <Error Condition="'$(RomExitCode)' != '0' And '$(RomExitCode)' != '127' And '$(RomExitCode)' != '9009'"
-           Text="$(RomAssembler) kunde inte bygga system-ROM:en (se felen ovan)." />
+           Text="$(RomAssembler) could not build the system ROM (see the errors above)." />
   </Target>
 
   <Target Name="BuildNativeCpu" BeforeTargets="BeforeBuild" Inputs="@(NativeSource)" Outputs="$(NativeLibPath)">

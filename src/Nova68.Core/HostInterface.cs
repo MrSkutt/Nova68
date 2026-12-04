@@ -3,34 +3,34 @@ using System.Text;
 namespace Nova68.Core;
 
 /// <summary>
-/// Fil- och värd-gränssnittet på $FF05 0000. En mapp på värddatorn monteras
-/// som enhet, och programmet når den med enkla kommandon. Sökvägar kan inte
-/// peka ut ur mappen. Se docs/registers.md.
+/// The file and host interface at $FF05 0000. A folder on the host computer is mounted
+/// as a drive, and the program reaches it with simple commands. Paths cannot
+/// point out of the folder. See docs/registers.md.
 /// </summary>
 /// <remarks>
-/// Kommandot körs direkt när det skrivs till <see cref="Command"/>, och svaret
-/// finns sedan i <see cref="Result"/>. Strängar och buffertar läses och skrivs
-/// direkt i RAM.
+/// The command runs as soon as it is written to <see cref="Command"/>, and the result
+/// is then in <see cref="Result"/>. Strings and buffers are read and written
+/// directly in RAM.
 /// </remarks>
 public sealed class HostInterface : IDevice, IDisposable
 {
-    public const uint Command = 0x00; // L  W   kommandot som ska köras
+    public const uint Command = 0x00; // L  W   the command to run
     public const uint Arg0 = 0x04;    // L  RW
     public const uint Arg1 = 0x08;    // L  RW
     public const uint Arg2 = 0x0C;    // L  RW
-    public const uint Result = 0x10;  // L  R   svar, negativt = fel
+    public const uint Result = 0x10;  // L  R   result, negative = error
 
-    public const uint CmdOpen = 1;     // Arg0 = sökväg, Arg1 = läge → handtag
-    public const uint CmdClose = 2;    // Arg0 = handtag
-    public const uint CmdRead = 3;     // Arg0 = handtag, Arg1 = buffert, Arg2 = längd → antal byte
-    public const uint CmdWrite = 4;    // Arg0 = handtag, Arg1 = buffert, Arg2 = längd → antal byte
-    public const uint CmdSeek = 5;     // Arg0 = handtag, Arg1 = position, Arg2 = varifrån → ny position
-    public const uint CmdBootPath = 6; // Arg0 = buffert, Arg1 = buffertens storlek → längd, 0 = inget
+    public const uint CmdOpen = 1;     // Arg0 = path, Arg1 = mode → handle
+    public const uint CmdClose = 2;    // Arg0 = handle
+    public const uint CmdRead = 3;     // Arg0 = handle, Arg1 = buffer, Arg2 = length → bytes
+    public const uint CmdWrite = 4;    // Arg0 = handle, Arg1 = buffer, Arg2 = length → bytes
+    public const uint CmdSeek = 5;     // Arg0 = handle, Arg1 = position, Arg2 = origin → new position
+    public const uint CmdBootPath = 6; // Arg0 = buffer, Arg1 = buffer size → length, 0 = none
 
     public const uint ModeRead = 0;
-    public const uint ModeWrite = 1;     // skapa eller töm
-    public const uint ModeReadWrite = 2; // befintlig fil
-    public const uint ModeAppend = 3;    // skapa om den saknas, skriv i slutet
+    public const uint ModeWrite = 1;     // create or empty
+    public const uint ModeReadWrite = 2; // existing file
+    public const uint ModeAppend = 3;    // create if missing, write at the end
 
     public const int ErrNotFound = -1;
     public const int ErrBadHandle = -2;
@@ -45,17 +45,17 @@ public sealed class HostInterface : IDevice, IDisposable
     private const int MaxPath = 1024;
 
     private readonly byte[] _ram;
-    private readonly FileStream?[] _files = new FileStream?[MaxFiles + 1]; // handtag 1–16
+    private readonly FileStream?[] _files = new FileStream?[MaxFiles + 1]; // handles 1–16
     private uint _arg0, _arg1, _arg2;
     private int _result;
     private string? _root;
 
     public HostInterface(byte[] ram) => _ram = ram;
 
-    /// <summary>Mappen som är monterad som enhet, eller null.</summary>
+    /// <summary>The folder mounted as a drive, or null.</summary>
     public string? Root => _root;
 
-    /// <summary>Programmet som ROM:en startar vid uppstart, relativt <see cref="Root"/>.</summary>
+    /// <summary>The program the ROM starts at start-up, relative to <see cref="Root"/>.</summary>
     public string? BootPath { get; set; }
 
     public void Mount(string? folder)
@@ -176,8 +176,8 @@ public sealed class HostInterface : IDevice, IDisposable
     private FileStream? File(uint handle) => handle is >= 1 and <= MaxFiles ? _files[handle] : null;
 
     /// <summary>
-    /// Gör en sökväg på maskinen till en sökväg på värden. Både / och \ fungerar som
-    /// avgränsare. Null om den hamnar utanför den monterade mappen.
+    /// Turns a path on the machine into a path on the host. Both / and \ work as
+    /// separators. Null if it ends up outside the mounted folder.
     /// </summary>
     public string? Resolve(string path)
     {

@@ -12,7 +12,7 @@ public class AudioTests
     private static void SetInt(Audio a, int voice, uint reg, uint value) =>
         a.Write((uint)voice * Audio.VoiceStride + reg, value, 4);
 
-    /// <summary>Renderar en bildruta och returnerar (vänster, höger).</summary>
+    /// <summary>Renders one frame and returns (left, right).</summary>
     private static (float[] L, float[] R) Frame(Audio a)
     {
         a.EndFrame();
@@ -27,7 +27,7 @@ public class AudioTests
         return (l, r);
     }
 
-    /// <summary>En röst som når full nivå direkt och håller den: ingen attack, sustain 100 %.</summary>
+    /// <summary>A voice that reaches full level at once and holds it: no attack, sustain 100 %.</summary>
     private static void Organ(Audio a, int voice, int wave, double pitch)
     {
         SetInt(a, voice, Audio.VWave, (uint)wave);
@@ -66,7 +66,7 @@ public class AudioTests
             Assert.Equal(expected, l[n], 1e-6);
             Assert.Equal(expected, r[n], 1e-6);
         }
-        Assert.Equal(1u, a.Read(Audio.VCmd, 4) & 1); // låter
+        Assert.Equal(1u, a.Read(Audio.VCmd, 4) & 1); // sounding
     }
 
     [Fact]
@@ -90,7 +90,7 @@ public class AudioTests
     {
         var a = new Audio(new byte[16]);
         Organ(a, 0, (int)Audio.Wave.Sine, 69);
-        Set(a, 0, Audio.VPan, 100); // höger
+        Set(a, 0, Audio.VPan, 100); // right
         SetInt(a, 0, Audio.VCmd, Audio.CmdKeyOn);
         var (l, r) = Frame(a);
         Assert.All(l, x => Assert.Equal(0f, x));
@@ -112,7 +112,7 @@ public class AudioTests
         Organ(a, 0, 0, 60);
         SetInt(a, 0, Audio.VSampleAddr, 0x1000);
         SetInt(a, 0, Audio.VSampleLength, (uint)data.Length);
-        SetInt(a, 0, Audio.VSampleRate, Audio.DefaultSampleRate); // en ram per sampel
+        SetInt(a, 0, Audio.VSampleRate, Audio.DefaultSampleRate); // one frame per sample
         Set(a, 0, Audio.VSampleNote, 60);
         Set(a, 0, Audio.VVolume, 100);
         SetInt(a, 0, Audio.VSampleFormat, 1);
@@ -140,7 +140,7 @@ public class AudioTests
             ram[0x1001 + i * 2] = (byte)v;
         }
         var a = new Audio(ram);
-        Organ(a, 0, 0, 72); // en oktav upp: två ramar per sampel
+        Organ(a, 0, 0, 72); // an octave up: two frames per sample
         SetInt(a, 0, Audio.VSampleAddr, 0x1000);
         SetInt(a, 0, Audio.VSampleLength, 100);
         SetInt(a, 0, Audio.VLoopStart, 20);
@@ -161,22 +161,22 @@ public class AudioTests
 public class AudioTimingTests
 {
     /// <summary>
-    /// Ett program väntar på vblank, räknar ner en fördröjningsloop och slår sedan på en
-    /// röst. Tonen ska börja där i bildrutan som CPU:n var, inte vid bildrutans gräns.
+    /// A program waits for vblank, counts down a delay loop and then turns on a
+    /// voice. The note should start where in the frame the CPU was, not at the frame boundary.
     /// </summary>
     private static int OnsetSample(ushort delay)
     {
         using var m = new Machine();
         ushort[] code =
         [
-            0x41F9, 0xFF03, 0x0000,         // lea     $ff030000,a0        röst 0
-            0x217C, 0x0000, 0x0006, 0x0010, // move.l  #6,$10(a0)          sinus
+            0x41F9, 0xFF03, 0x0000,         // lea     $ff030000,a0        voice 0
+            0x217C, 0x0000, 0x0006, 0x0010, // move.l  #6,$10(a0)          sine
             0x42A8, 0x002C,                 // clr.l   $2c(a0)             attack 0
             0x42A8, 0x0030,                 // clr.l   $30(a0)             decay 0
             0x217C, 0x0064, 0x0000, 0x0034, // move.l  #100<<16,$34(a0)    sustain 100 %
             0x217C, 0x0045, 0x0000, 0x0004, // move.l  #69<<16,4(a0)       A4
-            0x2239, 0xFF00, 0x0018,         // move.l  $ff000018,d1        bildräknaren
-            0xB2B9, 0xFF00, 0x0018,         // w: cmp.l $ff000018,d1       vänta på nästa bildruta
+            0x2239, 0xFF00, 0x0018,         // move.l  $ff000018,d1        the frame counter
+            0xB2B9, 0xFF00, 0x0018,         // w: cmp.l $ff000018,d1       wait for the next frame
             0x67F8,                         //    beq.s w
             0x303C, delay,                  // move.w  #delay,d0
             0x51C8, 0xFFFE,                 // d: dbf  d0,d
@@ -191,8 +191,8 @@ public class AudioTimingTests
         m.LoadRom(rom);
         m.Reset();
 
-        m.RunFrame(); // programmet ställer in rösten och väntar på bildräknaren
-        m.RunFrame(); // fördröjningen och key on
+        m.RunFrame(); // the program sets up the voice and waits for the frame counter
+        m.RunFrame(); // the delay and key on
         var s = m.Audio.FrameSamples;
         for (var i = 0; i < m.Audio.SamplesPerFrame; i++)
             if (s[i * 2] != 0)

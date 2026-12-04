@@ -9,7 +9,7 @@ public class SystemRomTests
 {
     private const uint ProgramStart = 0x0010_0000;
 
-    /// <summary>Startar maskinen med system-ROM:en och låter den gå klart med uppstarten.</summary>
+    /// <summary>Starts the machine with the system ROM and lets it finish starting up.</summary>
     private static Machine Boot()
     {
         var m = new Machine();
@@ -21,8 +21,8 @@ public class SystemRomTests
     }
 
     /// <summary>
-    /// Lägger ett program i RAM och kör det. ROM:en väntar i STOP i tomgångsloopen,
-    /// så nästa vblank-avbrott sparar den nya PC:n och RTE hoppar till programmet.
+    /// Puts a program in RAM and runs it. The ROM waits in STOP in its idle loop,
+    /// so the next vblank interrupt saves the new PC and RTE jumps to the program.
     /// </summary>
     private static Machine RunProgram(ushort[] code, string? text = null, int frames = 3)
     {
@@ -67,12 +67,12 @@ public class SystemRomTests
         Assert.Equal("  68040 · 100 MHz · 128 MB RAM", text[3]);
         Assert.Equal("  System ROM 0.1", text[4]);
         Assert.Equal("  Ready.", text[6]);
-        // Startskärmen ritas bara med bakgrund 0 och textfärgerna 3, 14 och 15.
+        // The start screen is drawn with only background 0 and text colours 3, 14 and 15.
         var screen = (int)m.Video.Read(Video.Bitmap, 4);
         var used = m.Bus.Ram.AsSpan(screen, 640 * 360).ToArray().Distinct().Order();
         Assert.Equal(new byte[] { 0, 3, 14, 15 }, used);
 
-        // Vblank- och TRAP #1-vektorerna pekar in i ROM:en.
+        // The vblank and TRAP #1 vectors point into the ROM.
         Assert.Equal(MemoryMap.RomBase, m.Bus.Read32(0x78) & 0xFFF0_0000);
         Assert.Equal(MemoryMap.RomBase, m.Bus.Read32(0x84) & 0xFFF0_0000);
     }
@@ -88,10 +88,10 @@ public class SystemRomTests
             0x7009, 0x4E41,                 // GetCursor
             0x2E00,                         // move.l  d0,d7
             0x60FE,                         // bra.s   *
-        ], "Hej åäö! €");
+        ], "Hello åäö! €");
 
-        Assert.Equal("     Hej åäö! ?", TextScreen.Read(m)[10]);
-        Assert.Equal((15u << 16) | 10, m.Cpu[CpuRegister.D7]);
+        Assert.Equal("     Hello åäö! ?", TextScreen.Read(m)[10]);
+        Assert.Equal((17u << 16) | 10, m.Cpu[CpuRegister.D7]);
     }
 
     [Fact]
@@ -104,14 +104,14 @@ public class SystemRomTests
             0x4E41,
             0x7220, 0x7001, 0x4E41,                 // PutChar ' '
             0x223C, 0xFFFE, 0x1DC0, 0x7008, 0x4E41, // PrintDec -123456
-            0x7063, 0x4E41,                         // okänd funktion 99
+            0x7063, 0x4E41,                         // unknown function 99
             0x2C00,                                 // move.l  d0,d6
             0x60FE,
         ]);
 
         Assert.Equal("DEADBEEF -123456", TextScreen.Read(m)[0]);
         Assert.Equal(0xFFFF_FFFFu, m.Cpu[CpuRegister.D6]);
-        Assert.Equal(8u, m.Cpu[CpuRegister.D2]); // bevarat genom alla anrop
+        Assert.Equal(8u, m.Cpu[CpuRegister.D2]); // preserved through all calls
         Assert.Equal(0xFFFE_1DC0u, m.Cpu[CpuRegister.D1]);
     }
 

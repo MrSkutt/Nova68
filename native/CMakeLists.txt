@@ -3,10 +3,10 @@ project(nova68cpu C)
 
 set(MUSASHI_DIR ${CMAKE_CURRENT_SOURCE_DIR}/musashi)
 set(GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
-# Färdigt bibliotek hamnar här, utan konfigurationsundermappar (Release/ på Windows).
+# The finished library ends up here, without configuration subfolders (Release/ on Windows).
 set(NOVA68_OUT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/bin CACHE PATH "Output directory")
 
-# 1. Musashis kodgenerator skapar m68kops.c/h från m68k_in.c.
+# 1. Musashi's code generator creates m68kops.c/h from m68k_in.c.
 add_executable(m68kmake ${MUSASHI_DIR}/m68kmake.c)
 if(MSVC)
   target_compile_definitions(m68kmake PRIVATE _CRT_SECURE_NO_WARNINGS)
@@ -19,7 +19,7 @@ add_custom_command(
   DEPENDS m68kmake ${MUSASHI_DIR}/m68k_in.c
   COMMENT "Genererar Musashi m68kops.c")
 
-# 2. Det delade biblioteket som C# laddar.
+# 2. The shared library that C# loads.
 add_library(nova68cpu SHARED
   nova68cpu/nova68cpu.c
   ${MUSASHI_DIR}/m68kcpu.c
@@ -29,10 +29,10 @@ add_library(nova68cpu SHARED
 
 target_include_directories(nova68cpu PRIVATE ${MUSASHI_DIR} ${GEN_DIR})
 
-# Konfiguration av Musashi (m68kconf.h använder #ifndef, så vi kan styra härifrån).
+# Musashi configuration (m68kconf.h uses #ifndef, so we can control it from here).
 target_compile_definitions(nova68cpu PRIVATE
-  M68K_EMULATE_PMMU=0          # Nova 68 har ingen MMU
-  M68K_EMULATE_ADDRESS_ERROR=0 # 040: ojusterad åtkomst är tillåten
+  M68K_EMULATE_PMMU=0          # Nova 68 has no MMU
+  M68K_EMULATE_ADDRESS_ERROR=0 # 040: unaligned access is allowed
   NOVA68_BUILDING_DLL)
 
 if(MSVC)

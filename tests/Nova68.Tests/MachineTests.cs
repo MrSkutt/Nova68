@@ -47,11 +47,11 @@ public class MachineTests
         v.Write(Video.Mode, 2, 2);
         v.Write(Video.Control, Video.ControlBitmapOn, 2);
         v.Write(Video.Bitmap, 0, 4);
-        BinaryPrimitives.WriteUInt16BigEndian(ram, 0xF800);  // röd
-        BinaryPrimitives.WriteUInt16BigEndian(ram.AsSpan(2), 0x07E0); // grön
+        BinaryPrimitives.WriteUInt16BigEndian(ram, 0xF800);  // red
+        BinaryPrimitives.WriteUInt16BigEndian(ram.AsSpan(2), 0x07E0); // green
 
         var output = new uint[Video.MaxWidth * Video.MaxHeight];
-        // 640×360×2 byte ryms inte i 64 kB, så framebuffern ligger utanför RAM.
+        // 640×360×2 bytes do not fit in 64 kB, so the frame buffer is outside RAM.
         v.Render(ram, output);
         Assert.Equal(0xFF00_0000u, output[0]);
 

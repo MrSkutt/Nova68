@@ -2,13 +2,13 @@ using System.Text;
 
 namespace Nova68.Music;
 
-/// <summary>Läser WAV-filer som SampleBank i AMOS Like Basic: alla kanaler blandas till mono.</summary>
+/// <summary>Reads WAV files like SampleBank in AMOS Like Basic: all channels are mixed to mono.</summary>
 public static class WavFile
 {
     public static SampleData Read(byte[] bytes)
     {
         if (bytes.Length < 12 || Encoding.ASCII.GetString(bytes, 0, 4) != "RIFF" || Encoding.ASCII.GetString(bytes, 8, 4) != "WAVE")
-            throw new InvalidDataException("inte en WAV-fil");
+            throw new InvalidDataException("not a WAV file");
 
         int format = 0, channels = 0, rate = 0, bits = 0;
         var pos = 12;
@@ -29,12 +29,12 @@ public static class WavFile
             }
             else if (id == "data")
             {
-                if (channels < 1 || rate < 1 || bits < 8) throw new InvalidDataException("WAV-filen saknar format");
+                if (channels < 1 || rate < 1 || bits < 8) throw new InvalidDataException("the WAV file has no format");
                 return Decode(bytes, body, size, format, channels, bits, rate);
             }
             pos = body + size + (size & 1);
         }
-        throw new InvalidDataException("WAV-filen har inget ljud");
+        throw new InvalidDataException("the WAV file has no sound");
     }
 
     private static SampleData Decode(byte[] b, int start, int size, int format, int channels, int bits, int rate)
@@ -56,13 +56,13 @@ public static class WavFile
                     (_, 16) => BitConverter.ToInt16(b, o) / 32768.0,
                     (_, 24) => (b[o] | (b[o + 1] << 8) | ((sbyte)b[o + 2] << 16)) / 8388608.0,
                     (_, 32) => BitConverter.ToInt32(b, o) / 2147483648.0,
-                    _ => throw new InvalidDataException($"WAV-filer med {bits} bitar stöds inte"),
+                    _ => throw new InvalidDataException($"{bits}-bit WAV files are not supported"),
                 };
             }
             data[f] = (float)(sum / channels);
         }
 
-        // 8 bitar mono kan lagras exakt som 8 bitar med tecken
+        // 8-bit mono can be stored exactly as signed 8 bits
         sbyte[]? bytes8 = null;
         if (bits == 8 && channels == 1 && format != 3)
         {

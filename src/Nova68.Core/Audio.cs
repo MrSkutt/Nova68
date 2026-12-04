@@ -1,21 +1,21 @@
 namespace Nova68.Core;
 
 /// <summary>
-/// Ljudchipet på $FF03 0000: 32 röster med samma röstmodell som synthen i
-/// AMOS Like Basic (ChiptuneSynth), mixade till stereo. Se docs/registers.md.
+/// The sound chip at $FF03 0000: 32 voices with the same voice model as the synth in
+/// AMOS Like Basic (ChiptuneSynth), mixed to stereo. See docs/registers.md.
 /// </summary>
 /// <remarks>
 /// <para>
-/// DSP-koden är portad från ChiptuneSynth.cs i AMOS Like Basic, så att samma
-/// inställningar låter likadant. Sekvenseraren, trackerns effekter och kuvert med
-/// punkter ligger inte här. De sköts per tick av en spelare i 68k-kod som skriver
-/// registren.
+/// The DSP code is ported from ChiptuneSynth.cs in AMOS Like Basic, so that the same
+/// settings sound the same. The sequencer, the tracker's effects and point
+/// envelopes are not here. They are handled per tick by a player in 68k code that writes
+/// the registers.
 /// </para>
 /// <para>
-/// Alla bråkvärden i registren är 16.16 fixtal med tecken, i samma enheter som
-/// instrumenten i trackern: halvtoner, Hz, millisekunder, procent och cent. Heltal blir då exakta,
-/// och chipet räknar om dem precis som ChiptuneSynth. Ljudet renderas fram till
-/// aktuell CPU-cykel innan ett register ändras, så att ändringar hörs på rätt sampel.
+/// All fractional values in the registers are signed 16.16 fixed point, in the same units as
+/// the tracker's instruments: semitones, Hz, milliseconds, percent and cents. Whole numbers are then exact,
+/// and the chip converts them exactly as ChiptuneSynth does. Sound is rendered up to
+/// the current CPU cycle before a register changes, so that changes are heard on the right sample.
 /// </para>
 /// </remarks>
 public sealed class Audio : IDevice
@@ -24,54 +24,54 @@ public sealed class Audio : IDevice
     public const uint VoiceStride = 0x100;
     public const uint GlobalBase = 0x2000;
 
-    // Röstregister, offset inom rösten
-    public const uint VCmd = 0x00;          // W: 1 key on, 2 key off, 3 tysta, 4 töm ekot. R: status
-    public const uint VPitch = 0x04;        // halvtoner, MIDI-numrering (A4 = 69)
-    public const uint VVolume = 0x08;       // procent, 0–100
-    public const uint VPan = 0x0C;          // procent, −100 vänster – 100 höger
-    public const uint VWave = 0x10;         // vågform för oscillator 1 (heltal)
-    public const uint VOsc2 = 0x14;         // bit 0–7 vågform + 1 (0 = av), bit 8–9 läge
-    public const uint VOsc2Pitch = 0x18;    // cent från tonen
+    // Voice registers, offset within the voice
+    public const uint VCmd = 0x00;          // W: 1 key on, 2 key off, 3 silence, 4 clear the echo. R: status
+    public const uint VPitch = 0x04;        // semitones, MIDI numbering (A4 = 69)
+    public const uint VVolume = 0x08;       // percent, 0–100
+    public const uint VPan = 0x0C;          // percent, −100 left – 100 right
+    public const uint VWave = 0x10;         // waveform of oscillator 1 (integer)
+    public const uint VOsc2 = 0x14;         // bits 0–7 waveform + 1 (0 = off), bits 8–9 mode
+    public const uint VOsc2Pitch = 0x18;    // cents from the note
     public const uint VOsc2Mix = 0x1C;      // procent
-    public const uint VPulseWidth = 0x20;   // procent, 1–99
-    public const uint VPwmDepth = 0x24;     // procent, 0–49
+    public const uint VPulseWidth = 0x20;   // percent, 1–99
+    public const uint VPwmDepth = 0x24;     // percent, 0–49
     public const uint VPwmRate = 0x28;      // Hz
     public const uint VAttack = 0x2C;       // ms
     public const uint VDecay = 0x30;        // ms
     public const uint VSustain = 0x34;      // procent
     public const uint VRelease = 0x38;      // ms
-    public const uint VFilter = 0x3C;       // bit 0–1 läge, bit 8 LED-filtret
+    public const uint VFilter = 0x3C;       // bits 0–1 mode, bit 8 the LED filter
     public const uint VCutoff = 0x40;       // Hz, 20–18 000
-    public const uint VResonance = 0x44;    // procent, 0–98
+    public const uint VResonance = 0x44;    // percent, 0–98
     public const uint VFenvDepth = 0x48;    // Hz, ±18 000
     public const uint VFenvAttack = 0x4C;   // ms
     public const uint VFenvDecay = 0x50;    // ms, minst 1
     public const uint VVibDepth = 0x54;     // cent
     public const uint VVibRate = 0x58;      // Hz
-    public const uint VModSource = 0x5C;    // bit 0–7 ringkälla + 1, bit 8–15 synkkälla + 1
+    public const uint VModSource = 0x5C;    // bits 0–7 ring source + 1, bits 8–15 sync source + 1
     public const uint VEchoTime = 0x60;     // ms, 1–2000
-    public const uint VEchoFeedback = 0x64; // procent, 0–90
+    public const uint VEchoFeedback = 0x64; // percent, 0–90
     public const uint VEchoMix = 0x68;      // procent
-    public const uint VSampleAddr = 0x6C;   // adress i RAM
+    public const uint VSampleAddr = 0x6C;   // address in RAM
     public const uint VSampleLength = 0x70; // antal ramar
     public const uint VLoopStart = 0x74;    // ram
-    public const uint VLoopEnd = 0x78;      // ram, ≤ start = ingen loop
-    public const uint VSampleRate = 0x7C;   // samplingens egen takt, Hz (heltal)
-    public const uint VSampleNote = 0x80;   // tonen där samplingen spelas i sin egen takt, halvtoner
-    public const uint VSampleFormat = 0x84; // 0 = oscillator, 1 = 8 bitar, 2 = 16 bitar
-    public const uint VSamplePos = 0x88;    // position i ramar (heltal, läs och skriv)
-    public const uint VLfo1 = 0x90;         // bit 0–7 form, bit 8–15 mål, bit 16 starta om vid ton
+    public const uint VLoopEnd = 0x78;      // frame, ≤ start = no loop
+    public const uint VSampleRate = 0x7C;   // the sample's own rate, Hz (integer)
+    public const uint VSampleNote = 0x80;   // the note at which the sample plays at its own rate, semitones
+    public const uint VSampleFormat = 0x84; // 0 = oscillator, 1 = 8 bits, 2 = 16 bits
+    public const uint VSamplePos = 0x88;    // position in frames (integer, read and write)
+    public const uint VLfo1 = 0x90;         // bits 0–7 shape, bits 8–15 target, bit 16 restart on a note
     public const uint VLfo1Rate = 0x94;     // Hz
-    public const uint VLfo1Depth = 0x98;    // cent för tonhöjd, halvtoner för cutoff, annars procent
+    public const uint VLfo1Depth = 0x98;    // cents for pitch, semitones for cut-off, otherwise percent
     public const uint VLfo1Delay = 0x9C;    // ms
     public const uint VLfo2 = 0xA0;
     public const uint VLfo2Rate = 0xA4;
     public const uint VLfo2Depth = 0xA8;
     public const uint VLfo2Delay = 0xAC;
 
-    // Globala register, offset från GlobalBase
-    public const uint GRate = 0x00;         // R: samplingsfrekvensen i Hz (heltal)
-    public const uint GMasterVolume = 0x04; // procent, 100 efter reset
+    // Global registers, offset from GlobalBase
+    public const uint GRate = 0x00;         // R: the sample rate in Hz (integer)
+    public const uint GMasterVolume = 0x04; // percent, 100 after reset
 
     public const uint CmdKeyOn = 1;
     public const uint CmdKeyOff = 2;
@@ -95,17 +95,17 @@ public sealed class Audio : IDevice
     private readonly double _dt;
     private readonly int _maxEcho;
     private readonly (double b0, double b1, double b2, double a1, double a2) _led;
-    // Utjämningarna i ChiptuneSynth är per sampel vid 44,1 kHz; samma tid vid andra takter
+    // ChiptuneSynth's smoothing is per sample at 44.1 kHz; the same time at other rates
     private readonly double _gainSmooth, _cutoffSmooth, _sustainSmooth;
     private uint _lfoSeed = 0x9E37_79B9;
     private uint _masterReg = Percent100;
     private double _master = 1;
 
     private readonly float[] _buffer;
-    private int _position; // sampel renderade i aktuell bildruta
-    private int _hold = int.MaxValue; // ljudsynk: rendera inte förbi det här samplet
+    private int _position; // samples rendered in the current frame
+    private int _hold = int.MaxValue; // audio sync: do not render past this sample
 
-    /// <summary>Ger aktuell position i bildrutan i sampel (sätts av <see cref="Machine"/>).</summary>
+    /// <summary>Gives the current position in the frame in samples (set by <see cref="Machine"/>).</summary>
     public Func<int>? Clock { get; set; }
 
     public Audio(byte[] ram, int sampleRate = DefaultSampleRate)
@@ -129,7 +129,7 @@ public sealed class Audio : IDevice
     public int SampleRate => _rate;
     public int SamplesPerFrame { get; }
 
-    /// <summary>Senaste bildrutans ljud: <see cref="SamplesPerFrame"/> stereopar, vänster först.</summary>
+    /// <summary>The last frame's sound: <see cref="SamplesPerFrame"/> stereo pairs, left first.</summary>
     public ReadOnlySpan<float> FrameSamples => _buffer;
 
     private double PerSample(double coefficientAt44k) =>
@@ -146,7 +146,7 @@ public sealed class Audio : IDevice
         _hold = int.MaxValue;
     }
 
-    // ── Register ─────────────────────────────────────────────────────
+    // ── Registers ────────────────────────────────────────────────────
 
     public uint Read(uint offset, int size)
     {
@@ -211,7 +211,7 @@ public sealed class Audio : IDevice
         switch (cmd)
         {
             case CmdKeyOn:
-                // Som TriggerTrackNote: från aktuell nivå, utan klick
+                // As TriggerTrackNote: from the current level, without a click
                 v.LfoTime = 0;
                 for (var k = 0; k < 2; k++)
                     if (v.Lfos[k] is { Retrigger: true })
@@ -280,11 +280,11 @@ public sealed class Audio : IDevice
             case VEchoFeedback: v.EchoFeedback = Math.Clamp(x / 100.0, 0, 0.9); break;
             case VEchoMix:
                 var mix = Math.Clamp(x / 100.0, 0, 1);
-                if (v.EchoMix <= 0 && mix > 0) Array.Clear(v.EchoBuffer); // ett nytt eko börjar tomt
+                if (v.EchoMix <= 0 && mix > 0) Array.Clear(v.EchoBuffer); // a new echo starts empty
                 v.EchoMix = mix;
                 break;
             case VSampleAddr:
-                if (raw != v.SampleAddr) v.SamplePos = 0; // en annan sampling: från början
+                if (raw != v.SampleAddr) v.SamplePos = 0; // another sample: from the start
                 v.SampleAddr = raw;
                 break;
             case VSampleLength: v.SampleLength = (int)Math.Min(raw, int.MaxValue); break;
@@ -299,7 +299,7 @@ public sealed class Audio : IDevice
         }
     }
 
-    // Som UpdateTrackVoice i ChiptuneSynth
+    // As UpdateTrackVoice in ChiptuneSynth
     private static double NoteFrequency(double semitones) => 440.0 * Math.Pow(2, (semitones - 69) / 12.0);
 
     private static int Source(uint field) => field is >= 1 and <= Voices ? (int)field - 1 : -1;
@@ -311,7 +311,7 @@ public sealed class Audio : IDevice
         var depthIn = FromFixed(v.Regs[reg / 4 + 2]);
         if (target == LfoTarget.Off || depthIn == 0) return null;
         var shape = (LfoShape)Math.Min(mode & 0xFF, (uint)LfoShape.Random);
-        // Som MakeLfo i ChiptuneSynth: cent blir halvtoner, procent blir 0–1
+        // As MakeLfo in ChiptuneSynth: cents become semitones, percent becomes 0–1
         var depth = target switch
         {
             LfoTarget.Pitch or LfoTarget.Osc2Pitch => Math.Clamp(depthIn, -4800, 4800) / 100.0,
@@ -346,8 +346,8 @@ public sealed class Audio : IDevice
     }
 
     /// <summary>
-    /// Håller ljudet vid sampel <paramref name="sample"/> i bildrutan: ändringar hamnar där
-    /// tills <see cref="Release"/> anropas. Används för timerns ljudsynk.
+    /// Holds the sound at sample <paramref name="sample"/> in the frame: changes land there
+    /// until <see cref="Release"/> is called. Used for the timer's audio sync.
     /// </summary>
     public void Hold(int sample)
     {
@@ -357,10 +357,10 @@ public sealed class Audio : IDevice
 
     public void Release() => _hold = int.MaxValue;
 
-    /// <summary>Ljudet väntar på att timerns avbrott kvitteras.</summary>
+    /// <summary>The sound is waiting for the timer interrupt to be acknowledged.</summary>
     public bool Held => _hold != int.MaxValue;
 
-    /// <summary>Renderar fram till sampel <paramref name="target"/> i aktuell bildruta.</summary>
+    /// <summary>Renders up to sample <paramref name="target"/> in the current frame.</summary>
     public void RenderTo(int target)
     {
         target = Math.Min(target, SamplesPerFrame);
@@ -372,7 +372,7 @@ public sealed class Audio : IDevice
         }
     }
 
-    /// <summary>Renderar resten av bildrutan. Därefter börjar nästa bildruta från sampel 0.</summary>
+    /// <summary>Renders the rest of the frame. After that the next frame starts from sample 0.</summary>
     public void EndFrame()
     {
         RenderTo(SamplesPerFrame);
@@ -386,7 +386,7 @@ public sealed class Audio : IDevice
         foreach (var v in _voices)
         {
             var s = RenderVoice(v);
-            // I mitten lika starkt på båda sidor som i mono; åt sidan tonar den andra sidan ut
+            // In the centre as loud on both sides as in mono; towards a side the other side fades out
             var pan = v.PanNow;
             left += pan > 0 ? s * (1 - pan) : s;
             right += pan < 0 ? s * (1 + pan) : s;
@@ -400,7 +400,7 @@ public sealed class Audio : IDevice
         return Math.Sign(x) * (0.75 + 0.25 * Math.Tanh((a - 0.75) / 0.25));
     }
 
-    // Rösten och dess eko, som fortsätter efter att tonen tagit slut
+    // The voice and its echo, which carries on after the note has ended
     private double RenderVoice(Voice v)
     {
         var dry = RenderDry(v);
@@ -424,7 +424,7 @@ public sealed class Audio : IDevice
         }
 
         var dt = _dt;
-        // Volym utan knaster när den ändras; en tyst röst får sin volym direkt
+        // Volume without crackle when it changes; a silent voice gets its volume at once
         if (v.Env < 1e-4) v.Gain = v.Volume;
         else v.Gain += (v.Volume - v.Gain) * _gainSmooth;
 
@@ -443,8 +443,8 @@ public sealed class Audio : IDevice
 
         if (v.SyncSource >= 0 && _voices[v.SyncSource].Wrapped) v.Phase = 0;
 
-        // Oscillator 2 som modulator: den första börjar om när den går runt (sync)
-        // eller vänds upp och ner i dess andra halva (ring)
+        // Oscillator 2 as a modulator: the first one restarts when it goes round (sync)
+        // or is turned upside down in its second half (ring)
         var ring = false;
         if (v.Osc2Mode != Osc2Mode.Mix)
         {
@@ -495,7 +495,7 @@ public sealed class Audio : IDevice
         return sample;
     }
 
-    // Samplingen vid sin position, utjämnad mellan ramarna; positionen flyttas i tonens takt
+    // The sample at its position, smoothed between frames; the position moves at the note's rate
     private double NextSampleFrame(Voice v, double freq)
     {
         var length = v.SampleLength;
@@ -542,7 +542,7 @@ public sealed class Audio : IDevice
                 return Math.Sin(2 * Math.PI * t);
             case Wave.Noise:
             {
-                // 15-bitars skiftregister som på NES, klockat i takt med tonhöjden
+                // A 15-bit shift register as on the NES, clocked in step with the pitch
                 noiseClock += inc * 16;
                 while (noiseClock >= 1)
                 {
@@ -563,7 +563,7 @@ public sealed class Audio : IDevice
         }
     }
 
-    // SID:ens kombinerade vågformer: vågornas 12-bitarsvärden AND:ade, −1 – 1
+    // The SID's combined waveforms: the waves' 12-bit values ANDed, −1 – 1
     private static double Combined(Wave wave, double t, double width)
     {
         var saw = Math.Min(4095, (int)(t * 4096));
@@ -645,7 +645,7 @@ public sealed class Audio : IDevice
         return v.FilterEnv * v.FilterEnvDepth;
     }
 
-    // Tillståndsvariabelfilter (TPT), stabilt även när brytfrekvensen ändras hela tiden
+    // A state variable filter (TPT), stable even when the cut-off changes all the time
     private double ApplyFilter(Voice v, double x, double envOffset, double cutoffFactor, double resonanceAdd)
     {
         v.SmoothCutoff += (v.Cutoff - v.SmoothCutoff) * _cutoffSmooth;
@@ -669,7 +669,7 @@ public sealed class Audio : IDevice
         };
     }
 
-    // Amigans "LED"-filter: Butterworth-lågpass vid 3275 Hz
+    // The Amiga's "LED" filter: a Butterworth low-pass at 3275 Hz
     private (double, double, double, double, double) Butterworth(double fc)
     {
         double k = Math.Tan(Math.PI * fc / _rate), q = Math.Sqrt(0.5);
@@ -687,7 +687,7 @@ public sealed class Audio : IDevice
         return y;
     }
 
-    // ── LFO:er ───────────────────────────────────────────────────────
+    // ── LFOs ─────────────────────────────────────────────────────────
 
     private sealed record LfoSettings(LfoShape Shape, LfoTarget Target, double Rate, double Depth, double Delay, bool Retrigger);
 
@@ -744,13 +744,13 @@ public sealed class Audio : IDevice
         return m;
     }
 
-    // ── En röst ──────────────────────────────────────────────────────
+    // ── A voice ───────────────────────────────────────────────────────
 
     private sealed class Voice(int echoLength)
     {
         public readonly uint[] Regs = new uint[VoiceStride / 4];
 
-        // Inställningar, från registren
+        // Settings, from the registers
         public Wave Wave;
         public double Freq, Volume, Pan, PulseWidth, PwmDepth, PwmRate;
         public double Attack, Decay, Sustain, Release;
@@ -768,7 +768,7 @@ public sealed class Audio : IDevice
         public int SampleLength, LoopStart, LoopEnd, SampleFormat;
         public double SampleRate, SampleBaseFreq;
 
-        // Tillstånd
+        // State
         public double Phase;
         public bool Wrapped;
         public int Lfsr, Lfsr2;
@@ -785,7 +785,7 @@ public sealed class Audio : IDevice
         public bool FilterEnvRising;
         public double Led1, Led2, LedIn1, LedIn2;
 
-        /// <summary>Värdena efter reset, desamma som en ny röst i ChiptuneSynth.</summary>
+        /// <summary>The values after reset, the same as a new voice in ChiptuneSynth.</summary>
         public void Reset()
         {
             Array.Clear(Regs);

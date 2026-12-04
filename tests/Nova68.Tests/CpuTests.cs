@@ -3,7 +3,7 @@ using Nova68.Core;
 
 namespace Nova68.Tests;
 
-/// <summary>Musashi har globalt tillstånd, så CPU-tester får inte köras parallellt.</summary>
+/// <summary>Musashi has global state, so CPU tests must not run in parallel.</summary>
 [CollectionDefinition(nameof(CpuCollection), DisableParallelization = true)]
 public class CpuCollection;
 
@@ -13,7 +13,7 @@ public class CpuTests
     private const uint Ssp = 0x0010_0000;
     private const uint CodeStart = MemoryMap.RomBase + 8;
 
-    /// <summary>Bygger en ROM med huvud (SSP, PC) följt av maskinkoden, kör och returnerar maskinen.</summary>
+    /// <summary>Builds a ROM with a header (SSP, PC) followed by the machine code, runs it and returns the machine.</summary>
     private static Machine Run(params ushort[] code)
     {
         var machine = new Machine();

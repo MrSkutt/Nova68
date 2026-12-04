@@ -1,19 +1,19 @@
 namespace Nova68.Core;
 
 /// <summary>
-/// Systemregister på $FF00 0000: maskin-id, avbrottsstyrning, bildräknare och timern.
+/// System registers at $FF00 0000: machine id, interrupt control, frame counter and the timer.
 /// Se docs/registers.md.
 /// </summary>
 public sealed class SystemRegisters : IDevice
 {
     public const uint Id = 0x00;          // L  R   'N68' + version
-    public const uint IrqPending = 0x10;  // L  R/W1C  bit n = avbrottsnivå n väntar
-    public const uint IrqEnable = 0x14;   // L  RW  bit n = avbrottsnivå n tillåten
-    public const uint FrameCount = 0x18;  // L  R   bildrutor sedan reset
-    public const uint TimerCtrl = 0x20;   // L  RW  bit 0 = går, bit 1 = ljudsynk
-    public const uint TimerPeriod = 0x24; // L  RW  period i ljudsampel, 16.16
-    public const uint TimerTicks = 0x28;  // L  R   tick sedan timern startade
-    public const uint TimerTempo = 0x2C;  // L  RW  ProTracker-tempo, sätter perioden
+    public const uint IrqPending = 0x10;  // L  R/W1C  bit n = interrupt level n pending
+    public const uint IrqEnable = 0x14;   // L  RW  bit n = interrupt level n enabled
+    public const uint FrameCount = 0x18;  // L  R   frames since reset
+    public const uint TimerCtrl = 0x20;   // L  RW  bit 0 = running, bit 1 = audio sync
+    public const uint TimerPeriod = 0x24; // L  RW  period in audio samples, 16.16
+    public const uint TimerTicks = 0x28;  // L  R   ticks since the timer started
+    public const uint TimerTempo = 0x2C;  // L  RW  ProTracker tempo, sets the period
 
     public const int TimerLevel = 5;
 
@@ -23,17 +23,17 @@ public sealed class SystemRegisters : IDevice
     private uint _pending;
     private uint _enable;
 
-    /// <summary>Anropas när den högsta aktiva avbrottsnivån kan ha ändrats.</summary>
+    /// <summary>Called when the highest active interrupt level may have changed.</summary>
     public event Action<int>? IrqLevelChanged;
 
-    /// <summary>Anropas med de bitar i IRQ_PENDING som programmet kvitterade.</summary>
+    /// <summary>Called with the bits in IRQ_PENDING that the program acknowledged.</summary>
     public event Action<uint>? IrqAcknowledged;
 
     public SystemTimer Timer { get; } = new();
 
     public uint Frame { get; set; }
 
-    /// <summary>Högsta nivå som både väntar och är tillåten, 0 om ingen.</summary>
+    /// <summary>The highest level that is both pending and enabled, 0 if none.</summary>
     public int ActiveLevel
     {
         get
@@ -52,7 +52,7 @@ public sealed class SystemRegisters : IDevice
         IrqLevelChanged?.Invoke(0);
     }
 
-    /// <summary>Hårdvaran begär ett avbrott på angiven nivå (1–7).</summary>
+    /// <summary>The hardware raises an interrupt on the given level (1–7).</summary>
     public void Raise(int level)
     {
         _pending |= 1u << level;
@@ -77,7 +77,7 @@ public sealed class SystemRegisters : IDevice
     {
         if (offset >= _regs.Length) return;
 
-        // Låt byte- och word-skrivningar träffa rätt del av långordet.
+        // Let byte and word writes hit the right part of the long.
         var reg = offset & ~3u;
         var current = reg switch
         {
@@ -95,7 +95,7 @@ public sealed class SystemRegisters : IDevice
         {
             case IrqPending:
                 var acked = _pending & v;
-                _pending &= ~v; // skriv 1 för att kvittera
+                _pending &= ~v; // write 1 to acknowledge
                 if (acked != 0) IrqAcknowledged?.Invoke(acked);
                 break;
             case IrqEnable: _enable = v & 0xFE; break;
