@@ -32,6 +32,8 @@ public sealed class CodeGen
     private readonly string _dir;
     private readonly ImageSet _images = new();
     private readonly Dictionary<CommandStmt, int> _imageOf = [];
+    private readonly Dictionary<CommandStmt, int> _mapOf = [];
+    private readonly List<(int W, int H, int[] Cells)> _maps = [];
 
     /// <summary>Files the generated assembler includes with incbin (the pictures), by full path.</summary>
     public Dictionary<string, byte[]> Files { get; } = [];
@@ -148,6 +150,21 @@ public sealed class CodeGen
                     break;
                 case DataStmt d:
                     _dataStmts.Add(d);
+                    break;
+                case CommandStmt { Name: "MAP LOAD" } c:
+                    try
+                    {
+                        _mapOf[c] = Map(c);
+                    }
+                    catch (BasicError e)
+                    {
+                        _errors.Add(e);
+                    }
+                    break;
+                case CommandStmt { Name: "MAP OBJECTS" } c:
+                    // X() and Y() are arrays, made by MAP OBJECTS if the program has no DIM for them
+                    foreach (var a in c.Args.Skip(1).Take(2))
+                        if (a is CallExpr { Args.Count: 0 } arr) _arrays.TryAdd(arr.Name, (TypeOfName(arr.Name), 1));
                     break;
                 case CommandStmt { Name: "TILE LOAD" } c:
                     try
@@ -753,6 +770,31 @@ public sealed class CodeGen
                 Emit($"        moveq   #{(c.Name == "SCREEN ON" ? 1 : 0)},d1");
                 Emit("        bsr     rt_layer_onoff");
                 break;
+            case "MAP LOAD":
+                Emit($"        lea     nb_map_{_mapOf[c]},a0");
+                Emit("        bsr     rt_map_load");
+                break;
+            case "MAP OBJECTS":
+            {
+                if (c.Args.Count is < 3 or > 5 || c.Args[1] is not CallExpr { Args.Count: 0 } xs || c.Args[2] is not CallExpr { Args.Count: 0 } ys)
+                    throw new BasicError(c.Line, "MAP OBJECTS needs a tile and two arrays: MAP OBJECTS tile, X(), Y() [, count [, KEEP]]");
+                if (TypeOfName(xs.Name) == BType.Str || TypeOfName(ys.Name) == BType.Str) Error(c.Line, "MAP OBJECTS needs number arrays");
+                var keep = c.Args.Count == 5 && c.Args[4] is VarExpr { Name: "KEEP" };
+                if (c.Args.Count == 5 && !keep) Error(c.Line, "The fifth value of MAP OBJECTS can only be KEEP");
+                ToInt(c.Args[0]);
+                Emit($"        lea     {ArrayLabel(xs.Name)},a0");
+                Emit($"        lea     {ArrayLabel(ys.Name)},a1");
+                Emit($"        moveq   #{SizeOf(TypeOfName(xs.Name))},d2");
+                Emit($"        moveq   #{SizeOf(TypeOfName(ys.Name))},d3");
+                Emit($"        moveq   #{(keep ? 1 : 0)},d1");
+                Emit("        bsr     rt_map_objects");
+                if (c.Args.Count >= 4 && c.Args[3] is VarExpr count)
+                {
+                    Convert(BType.Int, TypeOfName(count.Name), c.Line);
+                    StoreReg(VarLabel(count.Name), TypeOfName(count.Name));
+                }
+                break;
+            }
             case "TILE LOAD":
                 Emit($"        lea     nb_image_{_imageOf[c]},a0");
                 Emit("        bsr     rt_tl_load");
@@ -1936,8 +1978,41 @@ public sealed class CodeGen
         return index;
     }
 
+    /// <summary>MAP LOAD "file.amosmap": the map editor's JSON file, read now by the compiler.</summary>
+    private int Map(CommandStmt c)
+    {
+        if (c.Args.Count != 1 || c.Args[0] is not StrExpr file)
+            throw new BasicError(c.Line, "MAP LOAD needs the file name in quotation marks (the map is read when the program is compiled)");
+        var path = Path.GetFullPath(Path.Combine(_dir, file.Value));
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(path));
+            var root = doc.RootElement;
+            var w = root.GetProperty("Width").GetInt32();
+            var h = root.GetProperty("Height").GetInt32();
+            var cells = root.GetProperty("Data").EnumerateArray().Select(e => e.GetInt32()).ToArray();
+            if (w <= 0 || h <= 0 || cells.Length < w * h) throw new InvalidDataException("the map's size and its cells do not agree");
+            _maps.Add((w, h, cells));
+            return _maps.Count - 1;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException
+            or InvalidDataException or KeyNotFoundException or InvalidOperationException)
+        {
+            throw new BasicError(c.Line, $"Cannot read the map {file.Value}: {e.Message}");
+        }
+    }
+
     private void Pictures(StringBuilder sb)
     {
+        for (var i = 0; i < _maps.Count; i++)
+        {
+            var (w, h, cells) = _maps[i];
+            sb.AppendLine("        even");
+            sb.AppendLine($"nb_map_{i}:");
+            sb.AppendLine($"        dc.l    {w},{h}");
+            foreach (var chunk in cells.Take(w * h).Chunk(20))
+                sb.AppendLine("        dc.w    " + string.Join(",", chunk));
+        }
         if (_images.Entries.Count == 0) return;
         sb.AppendLine("        even");
         sb.AppendLine("nb_palette:");

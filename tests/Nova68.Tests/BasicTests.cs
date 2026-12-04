@@ -424,6 +424,45 @@ public class BasicTests
         }
     }
 
+    [Fact]
+    public void Map_load_and_map_objects()
+    {
+        var dir = Directory.CreateTempSubdirectory("nova68-map").FullName;
+        try
+        {
+            File.WriteAllBytes(Path.Combine(dir, "t.png"), MakePng(32, 16, new uint[32 * 16].Select((_, i) => i % 32 < 16 ? 0xFFFF0000u : 0xFF0000FFu).ToArray()));
+            // 4 × 3: tile 1 (the marker) at (1, 0) and (3, 2), tile 0 elsewhere on the bottom row
+            File.WriteAllText(Path.Combine(dir, "m.amosmap"), """{"Width":4,"Height":3,"Data":[-1,1,-1,-1, -1,-1,-1,-1, 0,0,0,1]}""");
+            File.WriteAllText(Path.Combine(dir, "test.bas"), $"""
+                SCREEN SELECT 1
+                TILE LOAD "t.png", 16, 16
+                MAP LOAD "m.amosmap"
+                MAP OBJECTS 1, X(), Y(), N
+                LOKE {Mailbox}, N : LOKE {Mailbox + 4}, X(0) : LOKE {Mailbox + 8}, Y(0)
+                LOKE {Mailbox + 12}, X(1) : LOKE {Mailbox + 16}, Y(1)
+                LOKE {Mailbox + 20}, TILE(1, 16, 0) : LOKE {Mailbox + 24}, TILE(1, 0, 32)
+                MAP OBJECTS 0, A%(), B%(), M, KEEP
+                LOKE {Mailbox + 28}, M : LOKE {Mailbox + 32}, A%(2) : LOKE {Mailbox + 36}, TILE(1, 32, 32)
+                """);
+            var r = BasicCompiler.CompileFile(Path.Combine(dir, "test.bas"), Options());
+            Assert.True(r.Success, string.Join("\n", r.Errors));
+            File.WriteAllBytes(Path.Combine(dir, "test.n68"), r.Assembly.Output);
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.BootPath = "test.n68";
+            m.Reset();
+            for (var i = 0; i < 20; i++) m.RunFrame();
+
+            uint[] got = Enumerable.Range(0, 10).Select(i => m.Bus.Read32(Mailbox + (uint)i * 4)).ToArray();
+            Assert.Equal(new uint[] { 2, 16, 0, 48, 32, 0xFFFFFFFF, 0, 3, 32, 0 }, got);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
     private static byte[] MakePng(int w, int h, uint[] argb)
     {
         var raw = new MemoryStream();

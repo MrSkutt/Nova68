@@ -84,6 +84,7 @@ In Nova 68 Basic, in [examples/basic](examples/basic):
 | [steer](examples/basic/steer.bas) | Steering the rocket with KEYSTATE, a gamepad's JOYSTATE and JOYAXIS, and the mouse |
 | [bounce](examples/basic/bounce.bas) | Bouncing balls in 320 × 180 with DOUBLE BUFFER: everything redrawn each frame without flicker |
 | [tiles](examples/basic/tiles.bas) | Two tile layers with parallax, a level of 32 × 32 tiles, and TILE() for collisions |
+| [level](examples/basic/level.bas) | A level from AMOS Like Basic's map editor with MAP LOAD, and MAP OBJECTS turning marker tiles into stars |
 
 ## Writing your own program
 

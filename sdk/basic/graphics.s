@@ -1206,6 +1206,143 @@ rt_tl_put:
 .done:  movem.l (sp)+,d3-d7
         rts
 
+; MAP LOAD: A0 = [width.l][height.l][cells .w …] from the compiler, into the selected layer.
+rt_map_load:
+        move.l  a3,-(sp)
+        move.l  a0,a3
+        move.l  (a0),d0
+        move.l  4(a0),d1
+        bsr     rt_tl_map               ; an empty map of that size
+        move.l  rt_tlcur,d0
+        bsr     rt_tl_regs
+        move.l  RT_TL_MAP(a2),a0
+        move.l  (a3)+,d0
+        mulu.l  (a3)+,d0
+.copy:  move.w  (a3)+,(a0)+
+        subq.l  #1,d0
+        bne.s   .copy
+        move.l  (sp)+,a3
+        bra     rt_tl_build
+
+; MAP OBJECTS: D0 = the tile, A0 / A1 = the array variables for x and y, D2 / D3 = their
+; element sizes (4 whole, 8 decimal), D1 = 1 to keep the cells. Finds every cell of the
+; selected layer's map with that tile; their places in pixels go into the arrays, which are
+; made (or made bigger) to hold them, and the cells are emptied. Out: D0 = how many.
+rt_map_objects:
+        movem.l d3-d7/a3-a5,-(sp)
+        move.l  d0,d4                   ; the tile
+        move.l  d1,d5                   ; keep?
+        move.l  a0,a4
+        move.l  a1,a5
+        movem.l d2-d3,-(sp)             ; the element sizes
+        move.l  rt_tlcur,d0
+        bsr     rt_tl_regs
+        move.l  a2,a3
+        move.l  RT_TL_MAP(a3),d0
+        beq     rt_err_nomap
+        ; count them
+        move.l  d0,a0
+        move.l  RT_TL_W(a3),d0
+        mulu.l  RT_TL_H(a3),d0
+        moveq   #0,d6
+.count: cmp.w   (a0)+,d4
+        bne.s   .nc
+        addq.l  #1,d6
+.nc:    subq.l  #1,d0
+        bne.s   .count
+        ; the arrays: big enough, or made anew
+        move.l  a4,a0
+        move.l  (sp),d0
+        bsr     .array
+        move.l  a5,a0
+        move.l  4(sp),d0
+        bsr     .array
+        ; fill them
+        moveq   #0,d7                   ; the index
+        move.l  RT_TL_SET(a3),d0
+        moveq   #32,d3                  ; the cell size (32 if there is no tileset yet)
+        tst.l   d0
+        beq.s   .cell
+        move.l  d0,a0
+        move.w  (a0),d3
+.cell:  moveq   #0,d1                   ; y
+.row:   cmp.l   RT_TL_H(a3),d1
+        bhs     .done
+        moveq   #0,d0                   ; x
+.col:   cmp.l   RT_TL_W(a3),d0
+        bhs.s   .nextrow
+        move.l  RT_TL_W(a3),d2
+        mulu.l  d1,d2
+        add.l   d0,d2
+        move.l  RT_TL_MAP(a3),a0
+        cmp.w   (a0,d2.l*2),d4
+        bne.s   .nextcol
+        movem.l d0-d1,-(sp)
+        mulu.l  d3,d0
+        move.l  (a4),a0
+        move.l  8(sp),d2                ; x.s element size
+        bsr.s   .store
+        move.l  4(sp),d0
+        mulu.l  d3,d0
+        move.l  (a5),a0
+        move.l  12(sp),d2
+        bsr.s   .store
+        addq.l  #1,d7
+        movem.l (sp)+,d0-d1
+        tst.l   d5
+        bne.s   .nextcol
+        movem.l d0-d1,-(sp)             ; empty the cell
+        moveq   #-1,d2
+        move.l  RT_TL_W(a3),d6
+        mulu.l  d1,d6
+        add.l   d0,d6
+        move.l  RT_TL_MAP(a3),a0
+        move.w  d2,(a0,d6.l*2)
+        move.l  a3,a2
+        bsr     rt_tl_put
+        movem.l (sp)+,d0-d1
+.nextcol:
+        addq.l  #1,d0
+        bra.s   .col
+.nextrow:
+        addq.l  #1,d1
+        bra.s   .row
+.done:  move.l  d7,d0
+        addq.l  #8,sp
+        movem.l (sp)+,d3-d7/a3-a5
+        rts
+
+; Element d7 of the array at A0 (8 bytes + 4 for its one count) = D0, as whole or decimal (D2 = 4 or 8)
+.store: lea     12(a0),a0
+        cmp.l   #8,d2
+        beq.s   .float
+        move.l  d0,(a0,d7.l*4)
+        rts
+.float: fmove.l d0,fp0
+        fmove.d fp0,(a0,d7.l*8)
+        rts
+
+; The array variable at A0 must hold d6 elements of size D0 in one dimension
+.array: move.l  (a0),d1
+        beq.s   .new
+        move.l  d1,a1
+        cmp.l   #1,(a1)
+        bne.s   .new
+        cmp.l   8(a1),d6
+        bls.s   .fits
+.new:   move.l  a0,-(sp)
+        move.l  d6,d1
+        subq.l  #1,d1
+        bpl.s   .size
+        moveq   #0,d1
+.size:  move.l  d1,-(sp)                ; the highest index
+        moveq   #1,d1
+        bsr     rt_dim
+        addq.l  #4,sp
+        move.l  (sp)+,a1
+        move.l  a0,(a1)
+.fits:  rts
+
 ; TILE SET D0 = x, D1 = y, D2 = the tile (−1 empty), in the selected layer
 rt_tl_set:
         movem.l d0-d2,-(sp)

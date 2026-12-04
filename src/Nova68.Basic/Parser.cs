@@ -23,7 +23,7 @@ public sealed class Parser
         "OR", "XOR", "NOT", "MOD", "DIV", "CLS", "LOCATE", "INK", "PAPER", "WAIT", "VBL", "TRACK", "POKE", "DOKE",
         "LOKE", "PALETTE", "BACKDROP", "RANDOMIZE", "ASM", "AT",
         "PLOT", "LINE", "BOX", "BAR", "CIRCLE", "CIRCLEF", "ELLIPSE", "FILL", "CLSG", "INKG", "TEXT", "SPRITE", "IMAGE",
-        "SCREEN", "DOUBLE", "TILE", "SCROLL",
+        "SCREEN", "DOUBLE", "TILE", "SCROLL", "MAP",
     ];
 
     private static readonly HashSet<string> SpriteCommands =
@@ -393,6 +393,14 @@ public sealed class Parser
                     list.Add(new CommandStmt(line, "TILE DRAW#", [layer, .. Arguments(null)]));
                 }
                 else list.Add(new CommandStmt(line, "TILE " + sub, Arguments(null)));
+                break;
+            }
+            case "MAP":
+            {
+                _p++;
+                var sub = Cur.Kind == Tok.Ident ? Next().Text : "";
+                if (sub is not ("LOAD" or "OBJECTS")) throw new BasicError(line, "Expected MAP LOAD or MAP OBJECTS");
+                list.Add(new CommandStmt(line, "MAP " + sub, Arguments(null)));
                 break;
             }
             case "SCROLL":
