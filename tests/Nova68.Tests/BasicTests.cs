@@ -615,6 +615,60 @@ public class BasicTests
     }
 
     [Fact]
+    public void Play_effects_and_sam()
+    {
+        var dir = Directory.CreateTempSubdirectory("nova68-sam").FullName;
+        try
+        {
+            // A WAV: 8-bit stereo at 11025 Hz, 1000 frames of a square wave
+            var pcm = Enumerable.Range(0, 2000).Select(i => (byte)(i / 2 % 40 < 20 ? 200 : 56)).ToArray();
+            var wav = new List<byte>();
+            void U32(int v) => wav.AddRange(BitConverter.GetBytes(v));
+            void U16(int v) => wav.AddRange(BitConverter.GetBytes((short)v));
+            wav.AddRange("RIFF"u8.ToArray()); U32(36 + pcm.Length); wav.AddRange("WAVEfmt "u8.ToArray());
+            U32(16); U16(1); U16(2); U32(11025); U32(11025 * 2); U16(2); U16(8);
+            wav.AddRange("data"u8.ToArray()); U32(pcm.Length); wav.AddRange(pcm);
+            File.WriteAllBytes(Path.Combine(dir, "t.wav"), wav.ToArray());
+            File.WriteAllText(Path.Combine(dir, "test.bas"), $"""
+                PLAY LASER
+                SAM LOOP "t.wav"
+                WAIT VBL : WAIT VBL
+                LOKE {Mailbox}, 1
+                DO : WAIT VBL : LOOP
+                """);
+            var r = BasicCompiler.CompileFile(Path.Combine(dir, "test.bas"), Options());
+            Assert.True(r.Success, string.Join("\n", r.Errors));
+            File.WriteAllBytes(Path.Combine(dir, "test.n68"), r.Assembly.Output);
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.BootPath = "test.n68";
+            m.Reset();
+            for (var i = 0; i < 20; i++) m.RunFrame();
+            Assert.Equal(1u, m.Bus.Read32(Mailbox));
+
+            uint Reg(int voice, uint reg) => m.Audio.Read((uint)voice * Audio.VoiceStride + reg, 4);
+            // The laser on voice 25: 0.15 s at 22050 Hz, no loop
+            Assert.Equal(3307u, Reg(25, Audio.VSampleLength));
+            Assert.Equal(22050u, Reg(25, Audio.VSampleRate));
+            Assert.Equal(0u, Reg(25, Audio.VLoopEnd));
+            // The WAV on voice 26, made mono, looping, and sounding
+            Assert.Equal(1000u, Reg(26, Audio.VSampleLength));
+            Assert.Equal(11025u, Reg(26, Audio.VSampleRate));
+            Assert.Equal(1000u, Reg(26, Audio.VLoopEnd));
+            Assert.Equal(1u, Reg(26, Audio.VCmd) & 1);
+            var addr = Reg(26, Audio.VSampleAddr);
+            Assert.Equal((short)(72 << 8), (short)m.Bus.Read16(addr));   // 200 − 128, 16 bits
+            m.RunFrame();
+            Assert.True(m.Audio.FrameSamples.ToArray().Max(Math.Abs) > 0.1f);       // and it is heard
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
     public void Mod_with_decimals()
     {
         var (m, dir) = Start($"""

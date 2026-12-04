@@ -1347,6 +1347,63 @@ rt_bob_draw:
         addq.l  #2,sp
         rts
 
+; ── Sound effects and samples ─────────────────────────────────────
+; PLAY LASER and SAM PLAY / LOOP use voices 24–31 in turn, so up to 8 sound at once;
+; songs use the voices from 0.
+
+RT_SFX_FIRST    equ     24
+
+; A0 = a sound from the compiler: [frames.l][rate.l][16-bit samples …]. D0 = 1 to loop it.
+rt_sfx_play:
+        move.l  rt_sfxnext,d1
+        addq.l  #1,d1
+        and.l   #7,d1
+        move.l  d1,rt_sfxnext
+        lea     rt_sfxsound,a2
+        move.l  a0,(a2,d1.l*4)          ; which sound the voice plays, for SAM STOP
+        add.l   #RT_SFX_FIRST,d1
+        lsl.l   #8,d1                   ; × AUD_VOICE
+        lea     AUD,a1
+        add.l   d1,a1
+        move.l  #CMD_CUT,AUD_CMD(a1)
+        move.l  #100<<16,AUD_VOLUME(a1)
+        clr.l   AUD_PAN(a1)
+        clr.l   AUD_ATTACK(a1)
+        clr.l   AUD_DECAY(a1)
+        move.l  #100<<16,AUD_SUSTAIN(a1)
+        move.l  #5<<16,AUD_RELEASE(a1)
+        move.l  #60<<16,AUD_PITCH(a1)
+        move.l  #60<<16,AUD_SMP_NOTE(a1)
+        move.l  #2,AUD_SMP_FORMAT(a1)
+        move.l  4(a0),AUD_SMP_RATE(a1)
+        move.l  (a0),d1
+        move.l  d1,AUD_SMP_LENGTH(a1)
+        clr.l   AUD_LOOP_START(a1)
+        tst.l   d0
+        bne.s   .loop
+        moveq   #0,d1                   ; the end at the start: no loop
+.loop:  move.l  d1,AUD_LOOP_END(a1)
+        lea     8(a0),a0
+        move.l  a0,AUD_SMP_ADDR(a1)
+        move.l  #CMD_KEYON,AUD_CMD(a1)
+        rts
+
+; SAM STOP: A0 = the sound, or 0 for all of them
+rt_sfx_stop:
+        lea     rt_sfxsound,a2
+        lea     AUD+(RT_SFX_FIRST*AUD_VOICE),a1
+        moveq   #7,d1
+.l:     move.l  a0,d0
+        beq.s   .cut
+        cmp.l   (a2),d0
+        bne.s   .n
+.cut:   move.l  #CMD_CUT,AUD_CMD(a1)
+        clr.l   (a2)
+.n:     addq.l  #4,a2
+        lea     AUD_VOICE(a1),a1
+        dbra    d1,.l
+        rts
+
 ; ── Tile layers ───────────────────────────────────────────────────
 ; Basic's layer 1 is the chip's tile layer 1 (behind), layer 2 its layer 0 (in front);
 ; layer 0 is the bitmap. A Basic tile (8–64 pixels) is made of k × k hardware tiles of
@@ -1808,6 +1865,8 @@ rt_tlcur:       ds.l    1
 rt_front:       ds.l    1
 rt_dbl:         ds.l    1
 rt_bobon:       ds.l    1
+rt_sfxnext:     ds.l    1
+rt_sfxsound:    ds.l    8
 rt_bobs:        ds.b    RT_BOBS*16      ; [x.l][y.l][image.l][picture.w][on.w]
 rt_bobsets:     ds.b    2*RT_BS_SIZE
 rt_ccol:        ds.l    1

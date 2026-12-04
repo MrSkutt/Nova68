@@ -23,7 +23,7 @@ public sealed class Parser
         "OR", "XOR", "NOT", "MOD", "DIV", "CLS", "LOCATE", "INK", "PAPER", "WAIT", "VBL", "TRACK", "POKE", "DOKE",
         "LOKE", "PALETTE", "BACKDROP", "RANDOMIZE", "ASM", "AT",
         "PLOT", "LINE", "BOX", "BAR", "CIRCLE", "CIRCLEF", "ELLIPSE", "FILL", "CLSG", "INKG", "TEXT", "SPRITE", "IMAGE",
-        "SCREEN", "DOUBLE", "TILE", "SCROLL", "MAP", "BOB", "PASTE", "GET",
+        "SCREEN", "DOUBLE", "TILE", "SCROLL", "MAP", "BOB", "PASTE", "GET", "PLAY", "SAM",
     ];
 
     private static readonly HashSet<string> SpriteCommands =
@@ -423,6 +423,25 @@ public sealed class Parser
                 do args.Add(Expression());
                 while (Accept(",") || Cur.Kind == Tok.Ident && Cur.Text == "TO" && Next() is not null);
                 list.Add(new CommandStmt(line, w + " IMAGE", args));
+                break;
+            }
+            case "PLAY":
+            {
+                _p++;
+                var sub = Cur.Kind == Tok.Ident ? Next().Text : "";
+                if (!SoundSet.Effects.Contains(sub))
+                    throw new BasicError(line, sub == ""
+                        ? "Expected a sound effect: PLAY " + string.Join(", ", SoundSet.Effects)
+                        : $"PLAY {sub} is not in Nova 68 Basic yet; the effects are {string.Join(", ", SoundSet.Effects)}");
+                list.Add(new CommandStmt(line, "PLAY", [new StrExpr(line, sub)]));
+                break;
+            }
+            case "SAM":
+            {
+                _p++;
+                var sub = Cur.Kind == Tok.Ident ? Next().Text : "";
+                if (sub is not ("PLAY" or "LOOP" or "STOP")) throw new BasicError(line, "Expected SAM PLAY, SAM LOOP or SAM STOP");
+                list.Add(new CommandStmt(line, "SAM " + sub, AtEnd ? [] : Arguments(null)));
                 break;
             }
             case "SCROLL":

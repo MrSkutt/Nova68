@@ -31,6 +31,8 @@ public sealed class CodeGen
 
     private readonly string _dir;
     private readonly ImageSet _images = new();
+    private readonly SoundSet _sounds = new();
+    private readonly Dictionary<CommandStmt, int> _soundOf = [];
     private readonly Dictionary<CommandStmt, int> _imageOf = [];
     private readonly Dictionary<CommandStmt, int> _mapOf = [];
     private readonly List<(int W, int H, int[] Cells)> _maps = [];
@@ -150,6 +152,22 @@ public sealed class CodeGen
                     break;
                 case DataStmt d:
                     _dataStmts.Add(d);
+                    break;
+                case CommandStmt { Name: "PLAY", Args: [StrExpr effect] } c:
+                    _soundOf[c] = _sounds.AddEffect(effect.Value);
+                    break;
+                case CommandStmt { Name: "SAM PLAY" or "SAM LOOP" or "SAM STOP" } c:
+                    try
+                    {
+                        if (c.Name == "SAM STOP" && c.Args.Count == 0) break;
+                        if (c.Args.Count != 1 || c.Args[0] is not StrExpr wav)
+                            throw new BasicError(c.Line, $"{c.Name} needs the WAV file's name in quotation marks (it is read when the program is compiled)");
+                        _soundOf[c] = _sounds.AddWav(Path.GetFullPath(Path.Combine(_dir, wav.Value)), c.Line);
+                    }
+                    catch (BasicError e)
+                    {
+                        _errors.Add(e);
+                    }
                     break;
                 case CommandStmt { Name: "MAP LOAD" } c:
                     try
@@ -769,6 +787,15 @@ public sealed class CodeGen
                 ToInt(c.Args[0]);
                 Emit($"        moveq   #{(c.Name == "SCREEN ON" ? 1 : 0)},d1");
                 Emit("        bsr     rt_layer_onoff");
+                break;
+            case "PLAY" or "SAM PLAY" or "SAM LOOP":
+                Emit($"        lea     nb_sound_{_soundOf[c]},a0");
+                Emit($"        moveq   #{(c.Name == "SAM LOOP" ? 1 : 0)},d0");
+                Emit("        bsr     rt_sfx_play");
+                break;
+            case "SAM STOP":
+                Emit(_soundOf.TryGetValue(c, out var stop) ? $"        lea     nb_sound_{stop},a0" : "        sub.l   a0,a0");
+                Emit("        bsr     rt_sfx_stop");
                 break;
             case "MAP LOAD":
                 Emit($"        lea     nb_map_{_mapOf[c]},a0");
@@ -2023,6 +2050,15 @@ public sealed class CodeGen
 
     private void Pictures(StringBuilder sb)
     {
+        foreach (var s in _sounds.Entries)
+        {
+            var file = Path.Combine(_dir, $"__nova68_sound_{s.Index}.bin");
+            Files[file] = SoundSet.BigEndian(s.Samples);
+            sb.AppendLine("        even");
+            sb.AppendLine($"nb_sound_{s.Index}:");
+            sb.AppendLine($"        dc.l    {s.Samples.Length},{s.Rate}");
+            sb.AppendLine($"        incbin  \"__nova68_sound_{s.Index}.bin\"");
+        }
         for (var i = 0; i < _maps.Count; i++)
         {
             var (w, h, cells) = _maps[i];

@@ -12,7 +12,7 @@ NEXT
 - **In the editor:** File → New Basic Program, or open a `.bas` file. F5 compiles and runs it, and breakpoints and stepping work on the Basic lines.
 - **On the command line:** `dotnet run --project src/Nova68.Host -- prog.bas` compiles and runs, and `nova68-asm prog.bas` only compiles. `nova68-asm -S prog.bas` also writes the assembler that was made, as `prog.bas.s`.
 
-The examples are in [examples/basic](../examples/basic): `tour.bas` goes through the language, `guess.bas` is a guessing game, `stars.bas` animates the text screen to music, `graphics.bas` draws a picture, `sprites.bas` flies a rocket among bouncing stars, in `steer.bas` you steer it yourself, `bounce.bas` bounces balls in 320 × 180 with double buffering, `tiles.bas` flies through a level of tiles with parallax, `level.bas` loads a level from a map file, and `bobs.bas` moves bobs over a drawn picture.
+The examples are in [examples/basic](../examples/basic): `tour.bas` goes through the language, `guess.bas` is a guessing game, `stars.bas` animates the text screen to music, `graphics.bas` draws a picture, `sprites.bas` flies a rocket among bouncing stars, in `steer.bas` you steer it yourself, `bounce.bas` bounces balls in 320 × 180 with double buffering, `tiles.bas` flies through a level of tiles with parallax, `level.bas` loads a level from a map file, `bobs.bas` moves bobs over a drawn picture, and `sounds.bas` plays the sound effects and a drum loop.
 
 ## The language
 
@@ -52,6 +52,17 @@ It follows AMOS Like Basic, so its manual applies; this is a summary.
 | `POKE a, v`, `DOKE`, `LOKE` | Writes a byte, word or long to memory |
 | `ASM` … `END ASM` | 68k assembler, as it is, in the middle of the program |
 | `END` | Ends the program; the screen stays as it is |
+
+### Sound effects and samples
+
+| Command | Does |
+|---|---|
+| `PLAY LASER`, `PLAY EXPLOSION`, `PLAY JUMP`, `PLAY COIN`, `PLAY BLIP`, `PLAY HIT`, `PLAY POWERUP` | AMOS Like Basic's sound effects, made exactly as its ChiptuneSynth makes them |
+| `SAM PLAY "sound.wav"` | Plays a WAV file once |
+| `SAM LOOP "sound.wav"` | Plays it over and over |
+| `SAM STOP ["sound.wav"]` | Stops that sound, or all the effects and samples |
+
+The effects and the WAV files are made into samples **when the program is compiled**, so the file name must be in quotation marks. WAV files can be 8 or 16 bits, mono or stereo (made mono), at any rate. Up to eight sounds play at once, on the sound chip's voices 24–31; a ninth takes the voice of the oldest. Songs use the voices from 0, so effects play over the music.
 
 ### Screens and double buffering
 
@@ -208,4 +219,4 @@ PRINT N%
 
 ## Not yet
 
-Pixel-exact collisions (`HIT`), sprite groups and effects, `SAM`, files (`OPEN`, `PRINT #`), and `ON ERROR`.
+Pixel-exact collisions (`HIT`), sprite groups and effects, the synth commands of `PLAY` (`PLAY WAVE`, `PLAY ADSR` …) and `TRACK SFX`, files (`OPEN`, `PRINT #`), and `ON ERROR`.

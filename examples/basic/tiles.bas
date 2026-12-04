@@ -59,6 +59,7 @@ DO
   LevelX = (Front + 176) MOD (W * 32)
   IF TILE(2, LevelX, Y) >= 0 THEN
     INC Crashes
+    PLAY EXPLOSION
     Y = 150
   END IF
   INK 15 : PAPER 40 : LOCATE 1, 1 : PRINT "Crashes: "; Crashes; " "
