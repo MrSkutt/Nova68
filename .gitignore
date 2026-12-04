@@ -492,3 +492,7 @@ native/bin/
 
 # Written by examples/basic/files.bas when it runs
 examples/basic/hiscore.txt
+
+# The app icon (the "Icon" rule above is for macOS folder icons)
+!tools/icon/
+!tools/icon/**
