@@ -22,6 +22,7 @@ add_custom_command(
 # 2. The shared library that C# loads.
 add_library(nova68cpu SHARED
   nova68cpu/nova68cpu.c
+  nova68cpu/nova68fpu.c
   ${MUSASHI_DIR}/m68kcpu.c
   ${MUSASHI_DIR}/m68kdasm.c
   ${MUSASHI_DIR}/softfloat/softfloat.c
@@ -33,12 +34,15 @@ target_include_directories(nova68cpu PRIVATE ${MUSASHI_DIR} ${GEN_DIR})
 target_compile_definitions(nova68cpu PRIVATE
   M68K_EMULATE_PMMU=0          # Nova 68 has no MMU
   M68K_EMULATE_ADDRESS_ERROR=0 # 040: unaligned access is allowed
+  M68K_INSTRUCTION_HOOK=M68K_OPT_SPECIFY_HANDLER # the debugger: see nova68cpu/nova68hook.h
   NOVA68_BUILDING_DLL)
 
 if(MSVC)
   target_compile_definitions(nova68cpu PRIVATE _CRT_SECURE_NO_WARNINGS)
+  target_compile_options(nova68cpu PRIVATE /FI${CMAKE_CURRENT_SOURCE_DIR}/nova68cpu/nova68hook.h)
 else()
-  target_compile_options(nova68cpu PRIVATE -O2 -fvisibility=hidden -fno-common -w)
+  target_compile_options(nova68cpu PRIVATE -O2 -fvisibility=hidden -fno-common -w
+    -include ${CMAKE_CURRENT_SOURCE_DIR}/nova68cpu/nova68hook.h)
 endif()
 
 if(NOT WIN32)

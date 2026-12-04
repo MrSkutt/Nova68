@@ -75,6 +75,36 @@ public sealed unsafe partial class Cpu : IDisposable
         return (Marshal.PtrToStringAnsi((nint)buffer) ?? "", (int)length);
     }
 
+    // ── The debugger ─────────────────────────────────────────────────
+
+    /// <summary>Execute stops just before an instruction at one of these addresses (at most 256).</summary>
+    public void SetBreakpoints(IReadOnlyList<uint> addresses)
+    {
+        var list = addresses.ToArray();
+        fixed (uint* p = list)
+            Native.n68_set_breakpoints(p, list.Length);
+    }
+
+    /// <summary>On: Execute stops after one instruction.</summary>
+    public void SetStep(bool on) => Native.n68_set_step(on ? 1 : 0);
+
+    /// <summary>The next instruction is not stopped at if it is at <paramref name="pc"/> (continuing from a breakpoint).</summary>
+    public void SkipOnce(uint pc) => Native.n68_skip_once(pc);
+
+    /// <summary>Whether Execute stopped at a breakpoint or after a step since the last call.</summary>
+    public bool TakeHit()
+    {
+        uint pc;
+        return Native.n68_take_hit(&pc) != 0;
+    }
+
+    /// <summary>FP0–FP7, rounded to double.</summary>
+    public double GetFp(int i) => Native.n68_get_fp(i);
+
+    public uint Fpcr => Native.n68_get_fp_control(0);
+    public uint Fpsr => Native.n68_get_fp_control(1);
+    public uint Fpiar => Native.n68_get_fp_control(2);
+
     public void Dispose()
     {
         if (_disposed) return;
@@ -108,5 +138,11 @@ public sealed unsafe partial class Cpu : IDisposable
         [LibraryImport(Lib)] public static partial uint n68_get_reg(int reg);
         [LibraryImport(Lib)] public static partial void n68_set_reg(int reg, uint value);
         [LibraryImport(Lib)] public static partial uint n68_disassemble(byte* buffer, uint pc, uint cpuType);
+        [LibraryImport(Lib)] public static partial void n68_set_breakpoints(uint* list, int count);
+        [LibraryImport(Lib)] public static partial void n68_set_step(int on);
+        [LibraryImport(Lib)] public static partial void n68_skip_once(uint pc);
+        [LibraryImport(Lib)] public static partial int n68_take_hit(uint* pc);
+        [LibraryImport(Lib)] public static partial double n68_get_fp(int i);
+        [LibraryImport(Lib)] public static partial uint n68_get_fp_control(int which);
     }
 }

@@ -1,0 +1,255 @@
+using System.Collections.Concurrent;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+using Nova68.Core;
+
+namespace Nova68.Host;
+
+// ── The protocol: one JSON object per line over a local TCP connection ─────
+
+/// <summary>From the editor to the machine.</summary>
+/// <param name="Cmd">breakpoints, continue, pause, step, stepOver, stepFrame, reset, memory</param>
+public sealed record DebugCommand(string Cmd, uint[]? Addresses = null, uint Address = 0, int Length = 0);
+
+/// <summary>From the machine to the editor.</summary>
+/// <param name="Event">running, stopped, memory</param>
+/// <param name="Reason">For stopped: start, pause, breakpoint, step, frame, reset</param>
+public sealed record DebugEvent(string Event, string? Reason = null, CpuState? State = null, uint Address = 0, string? Data = null);
+
+public sealed record CpuState(
+    uint[] D, uint[] A, uint Pc, uint Sr, uint Usp, uint Isp,
+    double[] Fp, uint Fpcr, uint Fpsr, long Frame, bool InFrame,
+    List<DisasmLine> Disassembly);
+
+public sealed record DisasmLine(uint Address, string Hex, string Text);
+
+public static class DebugJson
+{
+    public static readonly JsonSerializerOptions Options = new()
+    {
+        NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals,
+    };
+
+    public static string Write<T>(T value) => JsonSerializer.Serialize(value, Options);
+    public static T? Read<T>(string line) => JsonSerializer.Deserialize<T>(line, Options);
+}
+
+/// <summary>The machine's end of the connection: commands are queued by a reader thread and handled on the main thread.</summary>
+public sealed class DebugLink : IDisposable
+{
+    private readonly TcpClient _client;
+    private readonly StreamWriter _writer;
+    private readonly ConcurrentQueue<DebugCommand> _commands = new();
+    private readonly Lock _lock = new();
+
+    public bool Connected { get; private set; } = true;
+
+    private DebugLink(TcpClient client)
+    {
+        _client = client;
+        var stream = client.GetStream();
+        _writer = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
+        var reader = new StreamReader(stream, Encoding.UTF8);
+        new Thread(() =>
+        {
+            try
+            {
+                while (reader.ReadLine() is { } line)
+                    if (DebugJson.Read<DebugCommand>(line) is { } cmd) _commands.Enqueue(cmd);
+            }
+            catch (Exception e) when (e is IOException or ObjectDisposedException or JsonException)
+            {
+            }
+            Connected = false;
+        }) { IsBackground = true, Name = "Debugger" }.Start();
+    }
+
+    /// <param name="endpoint">host:port</param>
+    public static DebugLink Connect(string endpoint)
+    {
+        var colon = endpoint.LastIndexOf(':');
+        var client = new TcpClient { NoDelay = true };
+        client.Connect(endpoint[..colon], int.Parse(endpoint[(colon + 1)..]));
+        return new DebugLink(client);
+    }
+
+    public bool TryGet(out DebugCommand command) => _commands.TryDequeue(out command!);
+
+    public void Send(DebugEvent e)
+    {
+        if (!Connected) return;
+        try
+        {
+            lock (_lock)
+                _writer.WriteLine(DebugJson.Write(e));
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+        {
+            Connected = false;
+        }
+    }
+
+    public void Dispose() => _client.Dispose();
+}
+
+/// <summary>
+/// The debugger inside the machine process: pause, breakpoints, steps, and the CPU state
+/// and memory sent to the editor.
+/// </summary>
+public sealed class MachineDebugger(Machine machine, DebugLink link)
+{
+    private uint[] _breakpoints = [];
+    private uint? _temporary; // step over: the instruction after a call
+
+    /// <summary>Starts paused, so the editor can set its breakpoints before the program runs.</summary>
+    public bool Paused { get; private set; } = true;
+
+    /// <summary>Set when a step ran to the end of a frame, so the picture should be shown.</summary>
+    public bool ScreenChanged { get; set; }
+
+    public bool Connected => link.Connected;
+
+    /// <summary>Handles the commands that have arrived.</summary>
+    public void Poll()
+    {
+        while (link.TryGet(out var cmd))
+            Handle(cmd);
+    }
+
+    /// <summary>Runs the rest of the frame. False if the CPU stopped at a breakpoint (now paused).</summary>
+    public bool RunFrame()
+    {
+        if (machine.Run())
+        {
+            Stopped();
+            return false;
+        }
+        return true;
+    }
+
+    private void Handle(DebugCommand cmd)
+    {
+        switch (cmd.Cmd)
+        {
+            case "breakpoints":
+                _breakpoints = cmd.Addresses ?? [];
+                ApplyBreakpoints();
+                break;
+            case "continue":
+                if (!Paused) break;
+                Paused = false;
+                link.Send(new DebugEvent("running"));
+                break;
+            case "pause":
+                if (Paused) break;
+                Paused = true;
+                SendStopped("pause");
+                break;
+            case "step":
+                if (!Paused) break;
+                Step();
+                break;
+            case "stepOver":
+            {
+                if (!Paused) break;
+                var pc = machine.Cpu[CpuRegister.PC];
+                var (text, length) = machine.Cpu.Disassemble(pc);
+                var op = text.Split(' ', 2)[0].ToLowerInvariant();
+                if (op.StartsWith("bsr") || op.StartsWith("jsr") || op.StartsWith("trap") || op.StartsWith("dbra") || op.StartsWith("db"))
+                {
+                    // Run until the instruction after the call (or loop) is reached
+                    _temporary = pc + (uint)length;
+                    ApplyBreakpoints();
+                    Paused = false;
+                    link.Send(new DebugEvent("running"));
+                }
+                else Step();
+                break;
+            }
+            case "stepFrame":
+                if (!Paused) break;
+                if (machine.Run())
+                {
+                    Stopped();
+                    break;
+                }
+                ScreenChanged = true;
+                SendStopped("frame");
+                break;
+            case "reset":
+                machine.Reset();
+                ScreenChanged = true;
+                if (Paused) SendStopped("reset");
+                break;
+            case "memory":
+                link.Send(new DebugEvent("memory", Address: cmd.Address, Data: Convert.ToHexString(Peek(cmd.Address, Math.Clamp(cmd.Length, 0, 65536)))));
+                break;
+        }
+    }
+
+    private void Step()
+    {
+        if (!machine.Step()) ScreenChanged = true;
+        SendStopped("step");
+    }
+
+    private void Stopped()
+    {
+        Paused = true;
+        var reason = "breakpoint";
+        if (_temporary is { } t)
+        {
+            if (machine.Cpu[CpuRegister.PC] == t) reason = "step";
+            _temporary = null;
+            ApplyBreakpoints();
+        }
+        SendStopped(reason);
+    }
+
+    private void ApplyBreakpoints() =>
+        machine.SetBreakpoints(_temporary is { } t ? [.. _breakpoints, t] : _breakpoints);
+
+    public void SendStopped(string reason) => link.Send(new DebugEvent("stopped", reason, State()));
+
+    private CpuState State()
+    {
+        var c = machine.Cpu;
+        var d = new uint[8];
+        var a = new uint[8];
+        for (var i = 0; i < 8; i++)
+        {
+            d[i] = c[CpuRegister.D0 + i];
+            a[i] = c[CpuRegister.A0 + i];
+        }
+        var fp = new double[8];
+        for (var i = 0; i < 8; i++) fp[i] = c.GetFp(i);
+
+        var lines = new List<DisasmLine>();
+        var pc = c[CpuRegister.PC];
+        for (var i = 0; i < 24; i++)
+        {
+            var (text, length) = c.Disassemble(pc);
+            if (length <= 0) break;
+            lines.Add(new DisasmLine(pc, Convert.ToHexString(Peek(pc, length)), text));
+            pc += (uint)length;
+        }
+        return new CpuState(d, a, c[CpuRegister.PC], c[CpuRegister.SR], c[CpuRegister.USP], c[CpuRegister.ISP],
+            fp, c.Fpcr, c.Fpsr, machine.Frame, machine.InFrame, lines);
+    }
+
+    /// <summary>Memory without side effects: RAM and ROM; the I/O area reads as zero.</summary>
+    private byte[] Peek(uint address, int length)
+    {
+        var bytes = new byte[length];
+        var ram = machine.Bus.Ram;
+        var rom = machine.Bus.Rom;
+        for (var i = 0; i < length; i++)
+        {
+            var at = address + (uint)i;
+            if (at < (uint)ram.Length) bytes[i] = ram[at];
+            else if (at >= MemoryMap.RomBase && at - MemoryMap.RomBase < (uint)rom.Length) bytes[i] = rom[at - MemoryMap.RomBase];
+        }
+        return bytes;
+    }
+}

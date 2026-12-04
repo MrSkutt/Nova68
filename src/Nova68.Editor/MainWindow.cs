@@ -20,6 +20,9 @@ public sealed class EditorDocument
     public required TabItem Tab;
     public required TextBlock Title;
     public readonly ErrorMarkers Errors = new();
+    public readonly ExecutionMarker Execution = new();
+    public required Breakpoints Breakpoints;
+    public required BreakpointMargin Margin;
     public bool Dirty;
     public int Untitled;
 
@@ -59,6 +62,10 @@ public sealed class MainWindow : Window
     private int _untitled;
     private bool _closing;
     private List<Diagnostic> _lastErrors = [];
+    private readonly DebugPanel _debug = new() { IsVisible = false };
+    private DebugSession? _session;
+    private ProgramMap? _map;
+    private bool _paused;
 
     public MainWindow(string[] args)
     {
@@ -71,8 +78,11 @@ public sealed class MainWindow : Window
         _machine.Exited += code => Dispatcher.UIThread.Post(() =>
         {
             AddMessage(code == 0 ? "The machine was closed." : $"The machine stopped with code {code}.", Palette.Dim);
+            EndSession();
             UpdateState();
         });
+        _debug.Command += DebugCommand;
+        _debug.MemoryRequested += address => _session?.Send(new Nova68.Host.DebugCommand("memory", Address: address, Length: 256));
 
         Content = Layout();
         UpdateState();
@@ -124,15 +134,23 @@ public sealed class MainWindow : Window
             t.Foreground = Palette.Brush(Palette.Text);
         }
 
-        var grid = new Grid { RowDefinitions = new RowDefinitions($"Auto,*,4,{_settings.MessagesHeight},Auto") };
-        var menu = Menu();
+        var code = new Grid { RowDefinitions = new RowDefinitions($"*,4,{_settings.MessagesHeight}") };
         var splitter = new GridSplitter { Background = Palette.Brush(Color.Parse("#232842")), ResizeDirection = GridResizeDirection.Rows };
+        Grid.SetRow(_tabs, 0);
+        Grid.SetRow(splitter, 1);
+        Grid.SetRow(_messages, 2);
+        code.Children.AddRange([_tabs, splitter, _messages]);
+
+        var middle = new DockPanel();
+        DockPanel.SetDock(_debug, Dock.Right);
+        middle.Children.AddRange([_debug, code]);
+
+        var grid = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
+        var menu = Menu();
         Grid.SetRow(menu, 0);
-        Grid.SetRow(_tabs, 1);
-        Grid.SetRow(splitter, 2);
-        Grid.SetRow(_messages, 3);
-        Grid.SetRow(status, 4);
-        grid.Children.AddRange([menu, _tabs, splitter, _messages, status]);
+        Grid.SetRow(middle, 1);
+        Grid.SetRow(status, 2);
+        grid.Children.AddRange([menu, middle, status]);
         return grid;
     }
 
@@ -160,7 +178,11 @@ public sealed class MainWindow : Window
 
         var shift = _cmd | KeyModifiers.Shift;
         // Also Cmd/Ctrl+R and Cmd/Ctrl+B, for keyboards where F5 and F7 need fn
-        KeyBindings.Add(new KeyBinding { Gesture = new KeyGesture(Key.R, _cmd), Command = new Command(() => _ = Build(run: true)) });
+        KeyBindings.Add(new KeyBinding { Gesture = new KeyGesture(Key.R, _cmd), Command = new Command(RunOrContinue) });
+        // Debugging without function keys: Cmd/Ctrl+. pause, Cmd/Ctrl+' step, Cmd/Ctrl+; step over
+        KeyBindings.Add(new KeyBinding { Gesture = new KeyGesture(Key.OemPeriod, _cmd), Command = new Command(() => DebugCommand("pause")) });
+        KeyBindings.Add(new KeyBinding { Gesture = new KeyGesture(Key.OemQuotes, _cmd), Command = new Command(() => DebugCommand("step")) });
+        KeyBindings.Add(new KeyBinding { Gesture = new KeyGesture(Key.OemSemicolon, _cmd), Command = new Command(() => DebugCommand("stepOver")) });
         KeyBindings.Add(new KeyBinding { Gesture = new KeyGesture(Key.B, _cmd), Command = new Command(() => _ = Build(run: false)) });
         return new Menu
         {
@@ -205,9 +227,23 @@ public sealed class MainWindow : Window
                     Header = "_Build",
                     Items =
                     {
-                        Item("_Run", () => _ = Build(run: true), Key.F5),
+                        Item("_Run / Continue", RunOrContinue, Key.F5),
                         Item("_Assemble", () => _ = Build(run: false), Key.F7),
                         Item("_Stop the Machine", StopMachine, Key.F5, KeyModifiers.Shift),
+                    },
+                },
+                new MenuItem
+                {
+                    Header = "_Debug",
+                    Items =
+                    {
+                        Item("_Pause", () => DebugCommand("pause"), Key.F6),
+                        Item("_Step", () => DebugCommand("step"), Key.F11),
+                        Item("Step _Over", () => DebugCommand("stepOver"), Key.F10),
+                        Item("Step a _Frame", () => DebugCommand("stepFrame"), Key.F8),
+                        new Separator(),
+                        Item("Toggle _Breakpoint", ToggleBreakpoint, Key.F9),
+                        Item("_Clear All Breakpoints", ClearBreakpoints),
                     },
                 },
             },
@@ -267,7 +303,12 @@ public sealed class MainWindow : Window
             Header = new StackPanel { Orientation = Orientation.Horizontal, Children = { title, close } },
             Content = editor,
         };
-        var doc = new EditorDocument { Path = path, Editor = editor, Tab = tab, Title = title };
+        var breakpoints = new Breakpoints(editor.Document);
+        var margin = new BreakpointMargin(breakpoints);
+        editor.TextArea.LeftMargins.Insert(0, margin);
+        var doc = new EditorDocument { Path = path, Editor = editor, Tab = tab, Title = title, Breakpoints = breakpoints, Margin = margin };
+        breakpoints.Changed += SendBreakpoints;
+        editor.TextArea.TextView.BackgroundRenderers.Add(doc.Execution);
         if (path is null) doc.Untitled = ++_untitled;
         editor.TextArea.TextView.BackgroundRenderers.Add(doc.Errors);
         close.Click += (_, _) => _ = CloseDoc(doc);
@@ -493,7 +534,13 @@ public sealed class MainWindow : Window
         if (!run) return;
         try
         {
-            _machine.Start(result.ProgramPath!);
+            EndSession();
+            _map = new ProgramMap(asm);
+            _session = new DebugSession();
+            _session.Received += OnDebugEvent;
+            _debug.Map = _map;
+            _debug.IsVisible = true;
+            _machine.Start(result.ProgramPath!, _session.Endpoint);
             AddMessage("The machine is running. F12 resets it, Shift+F5 here stops it.", Palette.Dim);
         }
         catch (Exception e)
@@ -507,8 +554,117 @@ public sealed class MainWindow : Window
     {
         if (!_machine.IsRunning) return;
         _machine.Stop();
+        EndSession();
         AddMessage("The machine was stopped.", Palette.Dim);
         UpdateState();
+    }
+
+    // ── Debugging ────────────────────────────────────────────────────
+
+    private void RunOrContinue()
+    {
+        if (_session is { Connected: true } && _paused && _machine.IsRunning) DebugCommand("continue");
+        else _ = Build(run: true);
+    }
+
+    private void DebugCommand(string cmd)
+    {
+        switch (cmd)
+        {
+            case "stop":
+                StopMachine();
+                return;
+            case "continue" when _session is null || !_machine.IsRunning:
+                _ = Build(run: true);
+                return;
+        }
+        _session?.Send(new Nova68.Host.DebugCommand(cmd));
+    }
+
+    private void OnDebugEvent(Nova68.Host.DebugEvent e)
+    {
+        switch (e.Event)
+        {
+            case "stopped" when e.Reason == "start":
+                // The machine waits for its breakpoints before the program runs
+                SendBreakpoints();
+                _session?.Send(new Nova68.Host.DebugCommand("continue"));
+                break;
+            case "stopped" when e.State is { } state:
+                _paused = true;
+                _debug.ShowStopped(e.Reason ?? "", state);
+                ShowExecution(state.Pc);
+                _session?.Send(new Nova68.Host.DebugCommand("memory", Address: _debug.MemoryAddress, Length: 256));
+                UpdateState();
+                break;
+            case "running":
+                _paused = false;
+                _debug.ShowRunning();
+                ShowExecution(null);
+                UpdateState();
+                break;
+            case "memory" when e.Data is not null:
+                _debug.ShowMemory(e.Address, Convert.FromHexString(e.Data));
+                break;
+        }
+    }
+
+    /// <summary>Marks the source line of the instruction at <paramref name="pc"/>, and opens its file.</summary>
+    private void ShowExecution(uint? pc)
+    {
+        foreach (var d in _docs)
+        {
+            d.Execution.Line = null;
+            d.Margin.ExecutionLine = null;
+        }
+        if (pc is { } address && _map?.LineAt(address) is { } line && File.Exists(line.File))
+        {
+            Open(line.File);
+            if (_docs.FirstOrDefault(d => d.Path == line.File) is { } doc)
+            {
+                doc.Execution.Line = line.Line;
+                doc.Margin.ExecutionLine = line.Line;
+                GoTo(doc, line.Line);
+            }
+        }
+        foreach (var d in _docs)
+        {
+            d.Editor.TextArea.TextView.InvalidateLayer(AvaloniaEdit.Rendering.KnownLayer.Background);
+            d.Margin.InvalidateVisual();
+        }
+    }
+
+    private void SendBreakpoints()
+    {
+        if (_session is null || _map is null) return;
+        var addresses = new List<uint>();
+        foreach (var d in _docs.Where(d => d.Path is not null))
+            foreach (var line in d.Breakpoints.Lines)
+                if (_map.AddressOf(d.Path!, line) is { } a)
+                    addresses.Add(a);
+        _session.Send(new Nova68.Host.DebugCommand("breakpoints", addresses.Distinct().ToArray()));
+    }
+
+    private void ToggleBreakpoint()
+    {
+        if (Active is { } doc) doc.Breakpoints.Toggle(doc.Editor.TextArea.Caret.Line);
+    }
+
+    private void ClearBreakpoints()
+    {
+        foreach (var d in _docs)
+            foreach (var line in d.Breakpoints.Lines.ToList())
+                d.Breakpoints.Toggle(line);
+    }
+
+    private void EndSession()
+    {
+        _session?.Dispose();
+        _session = null;
+        _paused = false;
+        _debug.IsVisible = false;
+        _debug.ShowIdle();
+        ShowExecution(null);
     }
 
     // ── Status ───────────────────────────────────────────────────────
@@ -545,5 +701,7 @@ public sealed class MainWindow : Window
     }
 
     private void UpdateState() =>
-        _state.Text = _machine.IsRunning ? "● Machine running" : "F5 run · F7 assemble";
+        _state.Text = !_machine.IsRunning ? "F5 run · F7 assemble · F9 breakpoint"
+            : _paused ? "❚❚ Paused · F5 continue · F11 step · F10 step over · F8 frame"
+            : "● Running · F6 pause";
 }

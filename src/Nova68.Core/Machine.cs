@@ -18,6 +18,8 @@ public sealed class Machine : IDisposable
     public const int InputLevel = InputDevice.Level;
 
     private bool _inExecute;
+    private bool _inFrame;    // a frame has started and not yet ended (stopped by the debugger)
+    private bool _stopped;    // the CPU stands at an instruction the debugger stopped at
     private int _frameCycles; // cycles run in the frame before the current Execute
     private int _carry;       // cycles the previous frame ran into this one
     private long _sampleBase; // audio samples before the current frame
@@ -64,6 +66,8 @@ public sealed class Machine : IDisposable
 
     public void Reset()
     {
+        _inFrame = false;
+        _stopped = false;
         _sampleBase = 0;
         _cycleBase = 0;
         _frameCycles = 0;
@@ -82,13 +86,35 @@ public sealed class Machine : IDisposable
     /// <summary>
     /// Runs one frame: the whole cycle budget with the timer's ticks on the right cycle, then
     /// the picture is drawn, the rest of the frame's sound is rendered (<see cref="Audio.FrameSamples"/>)
-    /// and the vblank interrupt (level 6) is raised for the next frame.
+    /// and the vblank interrupt (level 6) is raised for the next frame. Breakpoints are run past.
     /// </summary>
     public void RunFrame()
     {
+        while (Run()) { }
+    }
+
+    /// <summary>Whether the machine stands in the middle of a frame (stopped by the debugger).</summary>
+    public bool InFrame => _inFrame;
+
+    /// <summary>
+    /// Runs until the frame ends (returns false) or the CPU stops at a breakpoint or after a
+    /// step (returns true, in the middle of the frame). The next call carries on from there.
+    /// </summary>
+    public bool Run()
+    {
         const int cpf = Timing.CyclesPerFrame;
         var spf = Audio.SamplesPerFrame;
-        _frameCycles = _carry;
+        if (!_inFrame)
+        {
+            _frameCycles = _carry;
+            _inFrame = true;
+        }
+        if (_stopped)
+        {
+            Cpu.SkipOnce(Cpu[CpuRegister.PC]);
+            _stopped = false;
+        }
+
         // A frame does not end while the sound waits for an audio-synced timer routine:
         // the CPU runs on until it acknowledges, and the next frame gets that many cycles fewer.
         while (_frameCycles < cpf || (Audio.Held && _frameCycles < cpf + cpf / 2))
@@ -120,8 +146,13 @@ public sealed class Machine : IDisposable
             _inExecute = true;
             var used = Cpu.Execute(limit - _frameCycles);
             _inExecute = false;
+            _frameCycles += Math.Max(0, used);
+            if (Cpu.TakeHit())
+            {
+                _stopped = true;
+                return true;
+            }
             if (used <= 0) break; // safety net, should not happen
-            _frameCycles += used;
         }
 
         _carry = Math.Max(0, _frameCycles - cpf);
@@ -131,9 +162,28 @@ public sealed class Machine : IDisposable
         Audio.EndFrame();
         _sampleBase += spf;
         _frameCycles = 0; // between frames the sound stands at the start of the next frame
+        _inFrame = false;
         System.Frame++;
         System.Raise(VblankLevel);
+        return false;
     }
+
+    /// <summary>Runs one instruction (or to the end of the frame if the CPU waits in STOP). True if it stopped after the instruction.</summary>
+    public bool Step()
+    {
+        Cpu.SetStep(true);
+        try
+        {
+            return Run();
+        }
+        finally
+        {
+            Cpu.SetStep(false);
+        }
+    }
+
+    /// <summary>Breakpoints: Run stops just before an instruction at one of these addresses.</summary>
+    public void SetBreakpoints(IReadOnlyList<uint> addresses) => Cpu.SetBreakpoints(addresses);
 
     private void FireTimer(long sample, int inFrame)
     {

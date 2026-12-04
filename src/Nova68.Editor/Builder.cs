@@ -43,7 +43,8 @@ public sealed class MachineProcess : IDisposable
 
     public bool IsRunning => _process is { HasExited: false };
 
-    public void Start(string programPath)
+    /// <param name="debugEndpoint">The editor's debugger (host:port), or null.</param>
+    public void Start(string programPath, string? debugEndpoint = null)
     {
         Stop();
         var exe = Environment.ProcessPath ?? throw new InvalidOperationException("Cannot find the editor's own program");
@@ -58,6 +59,11 @@ public sealed class MachineProcess : IDisposable
         if (Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
             psi.ArgumentList.Add(Assembly.GetEntryAssembly()!.Location);
         psi.ArgumentList.Add("--machine");
+        if (debugEndpoint is not null)
+        {
+            psi.ArgumentList.Add("--debug");
+            psi.ArgumentList.Add(debugEndpoint);
+        }
         psi.ArgumentList.Add(programPath);
 
         var p = new Process { StartInfo = psi, EnableRaisingEvents = true };

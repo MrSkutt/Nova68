@@ -180,6 +180,8 @@ public sealed unsafe class MachineWindow : IDisposable
         (SDL_GamepadButton.SDL_GAMEPAD_BUTTON_GUIDE, InputDevice.PadGuide),
     ];
 
+    public void SetTitle(string title) => SDL_SetWindowTitle(_window, title);
+
     /// <summary>Shows a picture in ARGB8888 (line length = width).</summary>
     public void Present(uint[] pixels, int width, int height)
     {

@@ -96,8 +96,11 @@ N68_API void n68_attach(uint8_t *ram, uint32_t ram_size,
     g_io_write = io_write;
 }
 
+static void debugger_clear(void);
+
 N68_API void n68_init(uint32_t cpu_type)
 {
+    debugger_clear();
     m68k_init();
     m68k_set_cpu_type(cpu_type);
 }
@@ -123,4 +126,87 @@ N68_API void n68_set_reg(int32_t reg, uint32_t value) { m68k_set_reg((m68k_regis
 N68_API uint32_t n68_disassemble(char *buffer, uint32_t pc, uint32_t cpu_type)
 {
     return m68k_disassemble(buffer, pc, cpu_type);
+}
+
+/* ---------- The debugger ---------- */
+
+#define N68_MAX_BREAKPOINTS 256
+
+int g_n68_hook_active;
+static uint32_t g_breakpoints[N68_MAX_BREAKPOINTS];
+static int g_breakpoint_count;
+static int g_step;          /* stop before the second instruction */
+static int g_step_seen;
+static int g_skip;          /* do not stop at g_skip_pc once (we are standing on it) */
+static uint32_t g_skip_pc;
+static int g_hit;
+static uint32_t g_hit_pc;
+
+static void update_active(void) { g_n68_hook_active = g_breakpoint_count > 0 || g_step; }
+
+static void debugger_clear(void)
+{
+    g_breakpoint_count = 0;
+    g_step = g_step_seen = g_skip = g_hit = 0;
+    update_active();
+}
+
+int n68_instr_hook_slow(unsigned int pc)
+{
+    if (g_step) {
+        if (g_step_seen) {
+            g_hit = 1;
+            g_hit_pc = pc;
+            return 1;
+        }
+        g_step_seen = 1;
+        g_skip = 0;
+        return 0;
+    }
+    if (g_skip) {
+        g_skip = 0;
+        if (pc == g_skip_pc) return 0;
+    }
+    for (int i = 0; i < g_breakpoint_count; i++) {
+        if (g_breakpoints[i] == pc) {
+            g_hit = 1;
+            g_hit_pc = pc;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Replaces the breakpoint list. */
+N68_API void n68_set_breakpoints(const uint32_t *list, int32_t count)
+{
+    if (count > N68_MAX_BREAKPOINTS) count = N68_MAX_BREAKPOINTS;
+    if (count < 0) count = 0;
+    for (int i = 0; i < count; i++) g_breakpoints[i] = list[i];
+    g_breakpoint_count = count;
+    update_active();
+}
+
+/* On: m68k_execute stops after one instruction. */
+N68_API void n68_set_step(int32_t on)
+{
+    g_step = on != 0;
+    g_step_seen = 0;
+    update_active();
+}
+
+/* The next instruction is not stopped at if it is at pc (continuing from a breakpoint). */
+N68_API void n68_skip_once(uint32_t pc)
+{
+    g_skip = 1;
+    g_skip_pc = pc;
+}
+
+/* 1 if m68k_execute stopped at a breakpoint or step since the last call; the address in *pc. */
+N68_API int32_t n68_take_hit(uint32_t *pc)
+{
+    int hit = g_hit;
+    if (pc) *pc = g_hit_pc;
+    g_hit = 0;
+    return hit;
 }

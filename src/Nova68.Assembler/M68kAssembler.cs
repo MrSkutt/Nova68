@@ -41,6 +41,9 @@ public sealed class AssemblyResult
     /// <summary>Every symbol with its final value (labels as program offsets or absolute addresses).</summary>
     public IReadOnlyDictionary<string, long> Symbols { get; init; } = new Dictionary<string, long>();
 
+    /// <summary>The symbols that are addresses in the program (labels), not plain numbers.</summary>
+    public IReadOnlySet<string> Labels { get; init; } = new HashSet<string>();
+
     public IReadOnlyList<LineAddress> Lines { get; init; } = [];
     public long TextSize { get; init; }
     public long DataSize { get; init; }
@@ -894,10 +897,12 @@ internal sealed partial class AsmState(AssemblerOptions options) : IExprContext
         }
 
         var symbols = new Dictionary<string, long>(StringComparer.Ordinal);
+        var labels = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (name, s) in _symbols)
         {
-            if ((s.V ?? Lookup(name)) is { } v)
-                symbols[name] = v.IsAbsolute ? v.N : bases[v.Section] + v.N;
+            if ((s.V ?? Lookup(name)) is not { } v) continue;
+            symbols[name] = v.IsAbsolute ? v.N : bases[v.Section] + v.N;
+            if (!v.IsAbsolute) labels.Add(name);
         }
 
         var lines = _lineMap.Select(l => new LineAddress(bases[l.Sec] + l.Offset, l.Line.File, l.Line.Line)).ToList();
@@ -905,6 +910,7 @@ internal sealed partial class AsmState(AssemblerOptions options) : IExprContext
         {
             Errors = _errors,
             Symbols = symbols,
+            Labels = labels,
             Lines = lines,
             TextSize = _sections[0].Loc,
             DataSize = _sections[1].Loc,
@@ -914,7 +920,7 @@ internal sealed partial class AsmState(AssemblerOptions options) : IExprContext
         return new AssemblyResult
         {
             Output = options.Format == OutputFormat.Prg ? Prg(relocs) : RawImage(),
-            Errors = _errors, Symbols = symbols, Lines = lines,
+            Errors = _errors, Symbols = symbols, Labels = labels, Lines = lines,
             TextSize = result.TextSize, DataSize = result.DataSize, BssSize = result.BssSize,
         };
     }

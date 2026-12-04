@@ -1,0 +1,252 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Threading;
+using AvaloniaEdit.Document;
+using AvaloniaEdit.Editing;
+using AvaloniaEdit.Rendering;
+using Nova68.Assembler;
+using Nova68.Host;
+
+namespace Nova68.Editor;
+
+/// <summary>
+/// The editor's end of the debugger connection. It listens on a local port, the machine
+/// process connects with --debug, and events arrive on the UI thread.
+/// </summary>
+public sealed class DebugSession : IDisposable
+{
+    private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+    private TcpClient? _client;
+    private StreamWriter? _writer;
+    private readonly Lock _lock = new();
+    private bool _disposed;
+
+    public event Action<DebugEvent>? Received;
+
+    public string Endpoint => $"127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}";
+    public bool Connected => _writer is not null;
+
+    public DebugSession()
+    {
+        _listener.Start(1);
+        _ = Accept();
+    }
+
+    private async Task Accept()
+    {
+        try
+        {
+            var client = await _listener.AcceptTcpClientAsync();
+            client.NoDelay = true;
+            _client = client;
+            var stream = client.GetStream();
+            lock (_lock)
+                _writer = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
+            var reader = new StreamReader(stream, Encoding.UTF8);
+            new Thread(() =>
+            {
+                try
+                {
+                    while (reader.ReadLine() is { } line)
+                    {
+                        if (DebugJson.Read<DebugEvent>(line) is { } e)
+                            Dispatcher.UIThread.Post(() => { if (!_disposed) Received?.Invoke(e); });
+                    }
+                }
+                catch (Exception e) when (e is IOException or ObjectDisposedException or System.Text.Json.JsonException)
+                {
+                }
+            }) { IsBackground = true, Name = "Debugger" }.Start();
+        }
+        catch (Exception e) when (e is SocketException or ObjectDisposedException)
+        {
+        }
+    }
+
+    public void Send(DebugCommand command)
+    {
+        lock (_lock)
+        {
+            if (_writer is null) return;
+            try
+            {
+                _writer.WriteLine(DebugJson.Write(command));
+            }
+            catch (Exception e) when (e is IOException or ObjectDisposedException)
+            {
+                _writer = null;
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _listener.Stop();
+        _client?.Dispose();
+    }
+}
+
+/// <summary>Maps between source lines and program addresses, from the last successful build.</summary>
+public sealed class ProgramMap
+{
+    /// <summary>Where the ROM loads a program; the text section starts here.</summary>
+    public const uint LoadAddress = 0x0010_0000;
+
+    private readonly Dictionary<uint, LineAddress> _byAddress = [];
+    private readonly Dictionary<string, SortedDictionary<int, uint>> _byLine = new(StringComparer.Ordinal);
+    private readonly Dictionary<uint, string> _labels = [];
+
+    public AssemblyResult Result { get; }
+
+    public ProgramMap(AssemblyResult result)
+    {
+        Result = result;
+        foreach (var l in result.Lines)
+        {
+            if (l.Address >= result.TextSize) continue; // code only
+            var address = LoadAddress + (uint)l.Address;
+            _byAddress.TryAdd(address, l);
+            if (!_byLine.TryGetValue(l.File, out var lines)) _byLine[l.File] = lines = [];
+            lines.TryAdd(l.Line, address);
+        }
+        foreach (var name in result.Labels)
+        {
+            var address = LoadAddress + (uint)result.Symbols[name];
+            // Prefer the global label over a local one at the same address
+            if (!_labels.TryGetValue(address, out var old) || old.Contains('.') && !name.Contains('.'))
+                _labels[address] = name;
+        }
+    }
+
+    public LineAddress? LineAt(uint address) => _byAddress.TryGetValue(address, out var l) ? l : null;
+
+    /// <summary>The address of the first instruction on this line, or on the next line with code.</summary>
+    public uint? AddressOf(string file, int line)
+    {
+        if (!_byLine.TryGetValue(file, out var lines)) return null;
+        foreach (var (n, address) in lines)
+            if (n >= line) return address;
+        return null;
+    }
+
+    public string? LabelAt(uint address) => _labels.GetValueOrDefault(address);
+
+    /// <summary>A symbol's address or value: labels are relocated to where the program is loaded.</summary>
+    public uint? Symbol(string name) =>
+        Result.Symbols.TryGetValue(name, out var v) ? (uint)(Result.Labels.Contains(name) ? LoadAddress + v : v) : null;
+}
+
+/// <summary>The breakpoints of a document, kept on their lines while the text is edited.</summary>
+public sealed class Breakpoints(TextDocument document)
+{
+    private readonly List<TextAnchor> _anchors = [];
+
+    public event Action? Changed;
+
+    public IEnumerable<int> Lines => _anchors.Where(a => !a.IsDeleted).Select(a => a.Line).Distinct().Order();
+
+    public bool Has(int line) => _anchors.Any(a => !a.IsDeleted && a.Line == line);
+
+    public void Toggle(int line)
+    {
+        var existing = _anchors.Where(a => a.IsDeleted || a.Line == line).ToList();
+        if (existing.Any(a => !a.IsDeleted))
+            _anchors.RemoveAll(existing.Contains);
+        else
+        {
+            var anchor = document.CreateAnchor(document.GetLineByNumber(line).Offset);
+            anchor.MovementType = AnchorMovementType.BeforeInsertion;
+            _anchors.Add(anchor);
+        }
+        Changed?.Invoke();
+    }
+}
+
+/// <summary>The margin left of the line numbers: red dots for breakpoints, an arrow where the CPU stands. Click to toggle.</summary>
+public sealed class BreakpointMargin : AbstractMargin
+{
+    private readonly Breakpoints _breakpoints;
+    private static readonly IBrush Dot = Palette.Brush(Color.Parse("#E5484D"));
+    private static readonly IBrush Arrow = Palette.Brush(Color.Parse("#FFD866"));
+
+    public int? ExecutionLine { get; set; }
+
+    public BreakpointMargin(Breakpoints breakpoints)
+    {
+        _breakpoints = breakpoints;
+        _breakpoints.Changed += InvalidateVisual;
+        Cursor = new Cursor(StandardCursorType.Hand);
+    }
+
+    protected override Size MeasureOverride(Size availableSize) => new(16, 0);
+
+    protected override void OnTextViewChanged(TextView? oldTextView, TextView? newTextView)
+    {
+        if (oldTextView is not null) oldTextView.VisualLinesChanged -= OnLinesChanged;
+        base.OnTextViewChanged(oldTextView, newTextView);
+        if (newTextView is not null) newTextView.VisualLinesChanged += OnLinesChanged;
+    }
+
+    private void OnLinesChanged(object? sender, EventArgs e) => InvalidateVisual();
+
+    public override void Render(DrawingContext dc)
+    {
+        dc.FillRectangle(Brushes.Transparent, new Rect(Bounds.Size)); // so the whole margin takes clicks
+        if (TextView is not { VisualLinesValid: true } view) return;
+        foreach (var v in view.VisualLines)
+        {
+            var n = v.FirstDocumentLine.LineNumber;
+            var y = v.VisualTop - view.VerticalOffset + v.Height / 2;
+            if (_breakpoints.Has(n))
+                dc.DrawEllipse(Dot, null, new Point(8, y), 5, 5);
+            if (ExecutionLine == n)
+            {
+                var g = new StreamGeometry();
+                using (var c = g.Open())
+                {
+                    c.BeginFigure(new Point(3, y - 5), true);
+                    c.LineTo(new Point(13, y));
+                    c.LineTo(new Point(3, y + 5));
+                    c.EndFigure(true);
+                }
+                dc.DrawGeometry(Arrow, null, g);
+            }
+        }
+    }
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+        if (TextView is not { VisualLinesValid: true } view) return;
+        var y = e.GetPosition(view).Y + view.VerticalOffset;
+        var line = view.GetVisualLineFromVisualTop(y);
+        if (line is null) return;
+        _breakpoints.Toggle(line.FirstDocumentLine.LineNumber);
+        e.Handled = true;
+    }
+}
+
+/// <summary>A yellow background on the line where the CPU stands.</summary>
+public sealed class ExecutionMarker : IBackgroundRenderer
+{
+    private static readonly IBrush Fill = Palette.Brush(Color.FromArgb(70, 0xFF, 0xD8, 0x66));
+
+    public int? Line { get; set; }
+    public KnownLayer Layer => KnownLayer.Background;
+
+    public void Draw(TextView textView, DrawingContext dc)
+    {
+        if (Line is not { } n || !textView.VisualLinesValid) return;
+        foreach (var v in textView.VisualLines)
+        {
+            if (v.FirstDocumentLine.LineNumber != n) continue;
+            dc.FillRectangle(Fill, new Rect(0, v.VisualTop - textView.VerticalOffset, textView.Bounds.Width, v.Height));
+        }
+    }
+}

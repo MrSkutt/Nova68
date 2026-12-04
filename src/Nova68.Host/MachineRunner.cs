@@ -10,20 +10,22 @@ namespace Nova68.Host;
 /// </summary>
 public static class MachineRunner
 {
-    /// Usage: Nova68.Host [--rom file.rom] [program.n68 | source.s]
+    /// Usage: Nova68.Host [--rom file.rom] [--debug host:port] [program.n68 | source.s]
     /// The program's folder is mounted as a drive and the program is started by the ROM.
     /// A source file (.s) is assembled first, to a .n68 next to it.
     /// Without --rom the built-in system ROM is used. F12 resets; Cmd+Q (Ctrl+Q) or closing the window quits.
+    /// With --debug the machine connects to the editor's debugger and starts paused.
     public static int Run(string[] args)
     {
-        string? romPath = null, programPath = null;
+        string? romPath = null, programPath = null, debugEndpoint = null;
         for (var i = 0; i < args.Length; i++)
         {
             if (args[i] == "--rom" && i + 1 < args.Length) romPath = args[++i];
+            else if (args[i] == "--debug" && i + 1 < args.Length) debugEndpoint = args[++i];
             else if (programPath is null && !args[i].StartsWith("--")) programPath = args[i];
             else
             {
-                Console.Error.WriteLine("Usage: Nova68.Host [--rom file.rom] [program.n68 | source.s]");
+                Console.Error.WriteLine("Usage: Nova68.Host [--rom file.rom] [--debug host:port] [program.n68 | source.s]");
                 return 1;
             }
         }
@@ -56,7 +58,12 @@ public static class MachineRunner
         }
         machine.Reset();
 
+        using var link = debugEndpoint is null ? null : DebugLink.Connect(debugEndpoint);
+        var debugger = link is null ? null : new MachineDebugger(machine, link);
+        debugger?.SendStopped("start");
+
         using var window = new MachineWindow("Nova 68", 1280, 720);
+        var paused = false;
         using var audio = new AudioOutput(machine.Audio.SampleRate, machine.Audio.SamplesPerFrame);
 
         // The machine runs exactly 60 frames per second whatever the display's refresh rate.
@@ -74,6 +81,29 @@ public static class MachineRunner
                 framesRun = 0;
             }
 
+            if (debugger is not null)
+            {
+                debugger.Poll();
+                if (debugger.Paused != paused)
+                {
+                    paused = debugger.Paused;
+                    window.SetTitle(paused ? "Nova 68 – paused" : "Nova 68");
+                }
+                if (paused)
+                {
+                    if (debugger.ScreenChanged || action == WindowAction.Reset)
+                    {
+                        debugger.ScreenChanged = false;
+                        window.Present(machine.Screen, machine.Video.ScreenWidth, machine.Video.ScreenHeight);
+                    }
+                    // When it carries on, it does so from now, without catching up
+                    clock.Restart();
+                    framesRun = 0;
+                    Thread.Sleep(5);
+                    continue;
+                }
+            }
+
             var due = (long)(clock.ElapsedTicks / frameTicks);
             if (due - framesRun > 4)
                 framesRun = due - 4;
@@ -81,7 +111,8 @@ public static class MachineRunner
             var ran = false;
             for (; framesRun < due; framesRun++)
             {
-                machine.RunFrame();
+                if (debugger is null) machine.RunFrame();
+                else if (!debugger.RunFrame()) break; // stopped at a breakpoint
                 audio.Push(machine.Audio.FrameSamples);
                 ran = true;
             }
