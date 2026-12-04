@@ -25,8 +25,9 @@ public sealed class EditorDocument
     public required BreakpointMargin Margin;
     public bool Dirty;
     public int Untitled;
+    public bool Basic;
 
-    public string Name => Path is null ? $"untitled{(Untitled > 1 ? Untitled.ToString() : "")}.s" : System.IO.Path.GetFileName(Path);
+    public string Name => Path is null ? $"untitled{(Untitled > 1 ? Untitled.ToString() : "")}.{(Basic ? "bas" : "s")}" : System.IO.Path.GetFileName(Path);
 }
 
 /// <summary>
@@ -197,6 +198,7 @@ public sealed class MainWindow : Window
                     Items =
                     {
                         Item("_New", NewFile, Key.N, _cmd),
+                        Item("New _Basic Program", NewBasicFile, Key.N, _cmd | KeyModifiers.Shift),
                         Item("_Open…", () => _ = OpenDialog(), Key.O, _cmd),
                         examples,
                         new Separator(),
@@ -326,7 +328,8 @@ public sealed class MainWindow : Window
             var ex = System.IO.Path.Combine(dir, "examples");
             if (Directory.Exists(ex))
                 return Directory.GetDirectories(ex).OrderBy(d => d)
-                    .SelectMany(d => Directory.GetFiles(d, "*.s").Where(f => System.IO.Path.GetFileNameWithoutExtension(f) == System.IO.Path.GetFileName(d)))
+                    .SelectMany(d => Directory.GetFiles(d, "*.s").Where(f => System.IO.Path.GetFileNameWithoutExtension(f) == System.IO.Path.GetFileName(d))
+                        .Concat(Directory.GetFiles(d, "*.bas")).Order())
                     .ToList();
             dir = System.IO.Path.GetDirectoryName(dir);
         }
@@ -357,7 +360,7 @@ public sealed class MainWindow : Window
         editor.TextArea.TextView.CurrentLineBackground = Palette.Brush(Palette.CurrentLine);
         editor.TextArea.TextView.CurrentLineBorder = new Pen(Brushes.Transparent);
         editor.TextArea.SelectionBrush = Palette.Brush(Palette.Selection);
-        editor.TextArea.TextView.LineTransformers.Add(new AsmColorizer());
+        editor.TextArea.TextView.LineTransformers.Add(new AsmColorizer(IsBasic(path) ? BasicSyntax.Tokenize : AsmSyntax.Tokenize));
 
         var title = new TextBlock { VerticalAlignment = VerticalAlignment.Center, FontSize = 13 };
         var close = new Button
@@ -405,6 +408,28 @@ public sealed class MainWindow : Window
 
     private void NewFile() => AddDocument(null, Template.Replace("\r\n", "\n"));
 
+    private void NewBasicFile()
+    {
+        var doc = AddDocument(null, BasicTemplate.Replace("\r\n", "\n"));
+        doc.Basic = true;
+        UpdateTitle(doc);
+    }
+
+    private const string BasicTemplate = """
+        ; A new Nova 68 Basic program. F5 compiles and runs it.
+
+        INK 3
+        PRINT "Hello from Nova 68 Basic!"
+        INK 14
+        FOR I = 1 TO 5
+          PRINT I; " squared is "; I * I
+        NEXT
+
+        """;
+
+    private static bool IsBasic(string? path) =>
+        path is not null && System.IO.Path.GetExtension(path).Equals(".bas", StringComparison.OrdinalIgnoreCase);
+
     private void Open(string path)
     {
         path = System.IO.Path.GetFullPath(path);
@@ -426,7 +451,7 @@ public sealed class MainWindow : Window
         }
     }
 
-    private static readonly FilePickerFileType AsmFiles = new("Assembler source") { Patterns = ["*.s", "*.i", "*.asm"] };
+    private static readonly FilePickerFileType AsmFiles = new("Assembler and Basic") { Patterns = ["*.s", "*.i", "*.asm", "*.bas"] };
 
     private async Task OpenDialog()
     {
@@ -465,6 +490,12 @@ public sealed class MainWindow : Window
         });
         if (file?.TryGetLocalPath() is not { } path) return false;
         doc.Path = path;
+        doc.Basic = IsBasic(path);
+        if (doc.Editor.TextArea.TextView.LineTransformers.OfType<AsmColorizer>().FirstOrDefault() is { } colorizer)
+        {
+            colorizer.Tokenize = doc.Basic ? BasicSyntax.Tokenize : AsmSyntax.Tokenize;
+            doc.Editor.TextArea.TextView.Redraw();
+        }
         return await Save(doc);
     }
 

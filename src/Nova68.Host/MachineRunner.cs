@@ -12,7 +12,7 @@ public static class MachineRunner
 {
     /// Usage: Nova68.Host [--rom file.rom] [--debug host:port] [program.n68 | source.s]
     /// The program's folder is mounted as a drive and the program is started by the ROM.
-    /// A source file (.s) is assembled first, to a .n68 next to it.
+    /// A source file (.s or .bas) is assembled or compiled first, to a .n68 next to it.
     /// Without --rom the built-in system ROM is used. F12 resets; Cmd+Q (Ctrl+Q) or closing the window quits.
     /// With --debug the machine connects to the editor's debugger and starts paused.
     public static int Run(string[] args)
@@ -40,11 +40,14 @@ public static class MachineRunner
                 Console.Error.WriteLine($"The program does not exist: {full}");
                 return 1;
             }
-            if (Path.GetExtension(full).Equals(".s", StringComparison.OrdinalIgnoreCase))
+            var ext = Path.GetExtension(full).ToLowerInvariant();
+            if (ext is ".s" or ".bas")
             {
                 var options = new AssemblerOptions();
                 options.IncludePaths.Add(Path.Combine(AppContext.BaseDirectory, "sdk"));
-                var result = M68kAssembler.AssembleFile(full, options);
+                var result = ext == ".bas"
+                    ? Nova68.Basic.BasicCompiler.CompileFile(full, options).Assembly
+                    : M68kAssembler.AssembleFile(full, options);
                 foreach (var e in result.Errors)
                     Console.Error.WriteLine(e);
                 if (!result.Success)

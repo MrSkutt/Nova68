@@ -28,6 +28,7 @@ Nova 68 is an emulator for a computer that never existed. It has a real 68040 CP
   - file access to a folder on the host
   - a loader for `.n68` programs, which have the same layout as an Atari TOS PRG
   - a tracker player
+- **Nova 68 Basic:** the language of AMOS Like Basic, compiled to 68k code: procedures and functions with recursion, texts with garbage collection, arrays, DATA, SELECT CASE, tracker music and assembler inside Basic. The debugger steps through the Basic lines.
 - **Tracker music:** songs from the tracker in AMOS Like Basic are converted with `nova68-convert` and played by the ROM's 68k player. A comparison tool plays every bundled song in both, sample by sample: some match bit for bit and the rest differ by at most about −50 dB.
 
 ![The copper demo: a per-line sky gradient, raster bars and two split scrollers](docs/images/copper.png)
@@ -68,6 +69,7 @@ Cmd+Q (Ctrl+Q on Windows and Linux) quits and F12 resets; every other key, Esc i
 | [input](examples/input/input.s) | Keyboard, typed text, the mouse with a sprite pointer, and four game controllers |
 | [stream](examples/stream/stream.s) | Streaming sound: bytebeat at 8 kHz from a ring buffer filled in an interrupt |
 | [effects](examples/effects/effects.s) | The sound chip's reverb and ping-pong delay on a synth arpeggio |
+| [basic](examples/basic) | Nova 68 Basic: a tour of the language, a guessing game, and stars falling to music |
 
 ## Writing your own program
 
@@ -114,6 +116,7 @@ The program's folder is mounted as a drive, so the program can read and write fi
 - [docs/rom.md](docs/rom.md): the system ROM, its API, the program format and the tracker player
 - [docs/song.md](docs/song.md): the `.n68s` song format
 - [docs/assembler.md](docs/assembler.md): the built-in assembler
+- [docs/basic.md](docs/basic.md): Nova 68 Basic
 
 ## Project layout
 
@@ -124,6 +127,7 @@ The program's folder is mounted as a drive, so the program can read and write fi
 | `src/Nova68.Host` | The machine window, sound output and input through SDL3 |
 | `src/Nova68.Music` | Reads AMOS Like Basic tracker songs and writes `.n68s` |
 | `src/Nova68.Assembler` | The 68k assembler (68000–68040 and FPU), compatible with rmac, vasm and Devpac |
+| `src/Nova68.Basic` | The Basic compiler; its runtime library is `sdk/basic/runtime.s` |
 | `src/Nova68.Asm` | The `nova68-asm` command-line tool |
 | `src/Nova68.Convert` | The `nova68-convert` command-line tool |
 | `native` | Musashi and a thin C layer, built with CMake as part of `dotnet build` |
@@ -135,9 +139,9 @@ The program's folder is mounted as a drive, so the program can read and write fi
 
 ## Status
 
-Done: the CPU, the system ROM with program loading and files, graphics (bitmap, tile layers, sprites, line list, blitter), the sound chip with reverb, delay and streaming, the timer, tracker playback, keyboard, mouse and game controller input, the assembler, and the editor with its debugger.
+Done: the CPU, the system ROM with program loading and files, graphics (bitmap, tile layers, sprites, line list, blitter), the sound chip with reverb, delay and streaming, the timer, tracker playback, keyboard, mouse and game controller input, the assembler, the editor with its debugger, and Nova 68 Basic.
 
-Still to come: a Basic inspired by AMOS Like Basic.
+Still to come: graphics, sprites, sound effects and files in Basic.
 
 ## Licence
 

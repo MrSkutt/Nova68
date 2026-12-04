@@ -5,9 +5,11 @@ using AvaloniaEdit.Rendering;
 
 namespace Nova68.Editor;
 
-/// <summary>Colours 68k assembler line by line with <see cref="AsmSyntax"/>.</summary>
-public sealed class AsmColorizer : DocumentColorizingTransformer
+/// <summary>Colours a line at a time: 68k assembler with <see cref="AsmSyntax"/>, or Basic with <see cref="BasicSyntax"/>.</summary>
+public sealed class AsmColorizer(Func<string, List<Token>> tokenize) : DocumentColorizingTransformer
 {
+    public Func<string, List<Token>> Tokenize { get; set; } = tokenize;
+
     private static Dictionary<TokenKind, IBrush> Brushes = Make();
 
     static AsmColorizer() => Palette.Changed += () => Brushes = Make();
@@ -18,7 +20,7 @@ public sealed class AsmColorizer : DocumentColorizingTransformer
     protected override void ColorizeLine(DocumentLine line)
     {
         var text = CurrentContext.Document.GetText(line);
-        foreach (var t in AsmSyntax.Tokenize(text))
+        foreach (var t in Tokenize(text))
         {
             if (t.Kind == TokenKind.Symbol || t.Length == 0) continue;
             var brush = Brushes[t.Kind];

@@ -26,6 +26,19 @@ public class EditorTests
         Assert.Equal(expected, Kinds(line));
     }
 
+    private static string BasicKinds(string line) =>
+        string.Join(" ", BasicSyntax.Tokenize(line).Select(t => $"{t.Kind}:{line.Substring(t.Start, t.Length)}"));
+
+    [Theory]
+    [InlineData("Start: PRINT \"Hi\"; X$ ; comment", "Label:Start: Mnemonic:PRINT String:\"Hi\" Symbol:X$ Comment:; comment")]
+    [InlineData("FOR I = 1 TO 10 STEP $2", "Mnemonic:FOR Symbol:I Number:1 Mnemonic:TO Number:10 Mnemonic:STEP Number:$2")]
+    [InlineData("A$ = LEFT$(B$, 2) ' rest", "Symbol:A$ Directive:LEFT$ Symbol:B$ Number:2 Comment:' rest")]
+    [InlineData("REM all of it", "Comment:REM all of it")]
+    public void Colours_basic(string line, string expected)
+    {
+        Assert.Equal(expected, BasicKinds(line));
+    }
+
     [Fact]
     public void Builder_writes_the_program_next_to_the_source()
     {
@@ -38,6 +51,7 @@ public class EditorTests
             File.Copy(Path.Combine(root, "examples", "hello", "hello.s"), src);
             var r = Builder.Build(src);
             Assert.True(r.Assembly.Success, string.Join("\n", r.Assembly.Errors));
+            Assert.True(Builder.Build(Path.Combine(root, "examples", "basic", "tour.bas")).Assembly.Success);
             Assert.Equal(File.ReadAllBytes(Path.Combine(root, "examples", "hello", "hello.n68")), File.ReadAllBytes(r.ProgramPath!));
 
             File.AppendAllText(src, "        bogus\n");

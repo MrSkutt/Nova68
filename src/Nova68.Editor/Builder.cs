@@ -6,7 +6,7 @@ namespace Nova68.Editor;
 
 public sealed record BuildResult(AssemblyResult Assembly, string? ProgramPath, TimeSpan Time);
 
-/// <summary>Assembles a source file to a .n68 next to it, with the SDK that comes with the editor.</summary>
+/// <summary>Assembles (.s) or compiles (.bas) a source file to a .n68 next to it, with the SDK that comes with the editor.</summary>
 public static class Builder
 {
     public static string SdkPath => Path.Combine(AppContext.BaseDirectory, "sdk");
@@ -16,7 +16,9 @@ public static class Builder
         var clock = Stopwatch.StartNew();
         var options = new AssemblerOptions();
         options.IncludePaths.Add(SdkPath);
-        var result = M68kAssembler.AssembleFile(sourcePath, options);
+        var result = Path.GetExtension(sourcePath).Equals(".bas", StringComparison.OrdinalIgnoreCase)
+            ? Nova68.Basic.BasicCompiler.CompileFile(sourcePath, options).Assembly
+            : M68kAssembler.AssembleFile(sourcePath, options);
         string? output = null;
         if (result.Success)
         {

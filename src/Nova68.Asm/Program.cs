@@ -1,6 +1,7 @@
 using Nova68.Assembler;
 
-// nova68-asm – the Nova 68 assembler on the command line.
+// nova68-asm – the Nova 68 assembler on the command line. It also compiles Nova 68
+// Basic (.bas); with -S it writes the assembler made from it next to the program.
 //
 //   nova68-asm [-i<dir>] [-d<sym>[=value]] [-f prg|raw] [-o out] source.s
 //
@@ -9,6 +10,7 @@ using Nova68.Assembler;
 // -f raw writes the bytes as they are, from the address given by org (the ROM).
 var options = new AssemblerOptions();
 string? source = null, output = null;
+var writeAsm = false;
 for (var i = 0; i < args.Length; i++)
 {
     var a = args[i];
@@ -32,6 +34,7 @@ for (var i = 0; i < args.Length; i++)
         };
     }
     else if (a == "-p") options.Format = OutputFormat.Prg;
+    else if (a == "-S") writeAsm = true;
     else if (!a.StartsWith('-') && source is null) source = a;
     else return Usage();
 }
@@ -39,7 +42,15 @@ if (source is null) return Usage();
 // The SDK that comes with the assembler is searched last
 options.IncludePaths.Add(Path.Combine(AppContext.BaseDirectory, "sdk"));
 
-var result = M68kAssembler.AssembleFile(source, options);
+AssemblyResult result;
+if (Path.GetExtension(source).Equals(".bas", StringComparison.OrdinalIgnoreCase))
+{
+    // Nova 68 Basic: compiled to assembler first (-S also writes that assembler)
+    var basic = Nova68.Basic.BasicCompiler.CompileFile(source, options);
+    if (writeAsm && basic.Asm.Length > 0) File.WriteAllText(Path.ChangeExtension(source, ".bas.s"), basic.Asm);
+    result = basic.Assembly;
+}
+else result = M68kAssembler.AssembleFile(source, options);
 foreach (var e in result.Errors)
     Console.Error.WriteLine(e);
 if (!result.Success)
@@ -58,6 +69,6 @@ static long ParseNumber(string s) =>
 
 static int Usage()
 {
-    Console.Error.WriteLine("Usage: nova68-asm [-i<dir>] [-d<sym>[=value]] [-f prg|raw] [-o out] source.s");
+    Console.Error.WriteLine("Usage: nova68-asm [-i<dir>] [-d<sym>[=value]] [-f prg|raw] [-S] [-o out] source.s|source.bas");
     return 2;
 }

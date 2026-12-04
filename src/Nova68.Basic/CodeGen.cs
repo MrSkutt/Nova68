@@ -1,0 +1,1667 @@
+using System.Globalization;
+using System.Text;
+
+namespace Nova68.Basic;
+
+/// <summary>
+/// Turns a parsed Basic program into 68k assembler that uses sdk/basic/runtime.s.
+/// Values are computed into D0 (whole numbers), FP0 (decimal numbers) or A0 (strings);
+/// values waiting for the other side of an operator are pushed on the stack.
+/// </summary>
+public sealed class CodeGen
+{
+    private readonly BasicProgram _program;
+    private readonly List<(string Text, int Line)> _text = [];
+    private readonly StringBuilder _data = new();
+    private readonly SortedDictionary<string, BType> _vars = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (BType Type, int Dims)> _arrays = [];
+    private readonly Dictionary<string, ProcDef> _procs = [];
+    private readonly Dictionary<string, string?> _labels = [];        // label → the procedure it is in, or null
+    private readonly Dictionary<string, string> _strings = [];         // text → its constant's label
+    private readonly List<DataStmt> _dataStmts = [];
+    private readonly List<(int Line, string Name)> _labelLines = [];
+    private readonly List<BasicError> _errors = [];
+    private readonly Stack<(string Kind, string Exit)> _loops = new();
+    private int _line;
+    private int _unique;
+    private ProcDef? _proc;
+    private string _procExit = "";
+
+    public IReadOnlyList<BasicError> Errors => _errors;
+
+    public CodeGen(BasicProgram program) => _program = program;
+
+    // ── The whole program ────────────────────────────────────────────
+
+    /// <summary>The assembler source, and for each of its lines the Basic line it comes from (0 = none).</summary>
+    public (string Asm, List<int> Lines) Generate()
+    {
+        foreach (var s in _program.Statements.OfType<ProcDef>())
+        {
+            if (!_procs.TryAdd(s.Name, s)) _errors.Add(new BasicError(s.Line, $"{s.Name} is defined twice"));
+        }
+        Collect(_program.Statements, null);
+
+        Emit("        include \"nova68.i\"");
+        Emit("        text");
+        Emit("nb_start:");
+        Emit("        bsr     rt_init");
+        Emit($"        move.l  #{(_dataStmts.Count > 0 ? "nb_data_0" : "nb_data_end")},rt_dptr");
+        Statements(_program.Statements.Where(s => s is not ProcDef));
+        Emit("        jmp     rt_end");
+
+        foreach (var p in _procs.Values) Procedure(p);
+
+        Emit("        include \"basic/runtime.s\"");
+
+        // Constants, DATA and variables
+        var lines = new List<(string, int)>(_text);
+        var tail = new StringBuilder();
+        var table = new StringBuilder();
+        DataTable(table); // first, as it can add string constants
+        tail.AppendLine("        data");
+        tail.Append(_data);
+        tail.Append(table);
+        tail.AppendLine("        even");
+        tail.AppendLine("        bss");
+        foreach (var (name, type) in _vars)
+            tail.AppendLine($"{VarLabel(name)}: ds.l {(type == BType.Float ? 2 : 1)}");
+        foreach (var name in _arrays.Keys)
+            tail.AppendLine($"{ArrayLabel(name)}: ds.l 1");
+        foreach (var l in tail.ToString().Split('\n'))
+            lines.Add((l.TrimEnd('\r'), 0));
+
+        var sb = new StringBuilder();
+        foreach (var (t, _) in lines) sb.Append(t).Append('\n');
+        return (sb.ToString(), lines.Select(l => l.Item2).ToList());
+    }
+
+    private void Emit(string asm) => _text.Add((asm, _line));
+    private string Label() => $"nb_{++_unique}";
+
+    private void Error(int line, string message) => throw new BasicError(line, message);
+
+    // ── Names and types ──────────────────────────────────────────────
+
+    private static string Mangle(string name) =>
+        name.Replace("$", "_S").Replace("%", "_I").Replace("#", "_H");
+
+    private static string VarLabel(string name) => "V_" + Mangle(name);
+    private static string ArrayLabel(string name) => "A_" + Mangle(name);
+    private static string ProcLabel(string name) => "P_" + Mangle(name);
+    private static string UserLabel(string name) => "L_" + Mangle(name);
+
+    public static BType TypeOfName(string name) =>
+        name.EndsWith('$') ? BType.Str : name.EndsWith('%') ? BType.Int : BType.Float;
+
+    private static int SizeOf(BType t) => t == BType.Float ? 8 : 4;
+
+    private void Var(string name)
+    {
+        if (!_program.Constants.ContainsKey(name)) _vars.TryAdd(name, TypeOfName(name));
+    }
+
+    /// <summary>Variables, arrays, labels and DATA, through the whole program.</summary>
+    private void Collect(IEnumerable<Stmt> stmts, string? proc)
+    {
+        foreach (var s in stmts)
+        {
+            switch (s)
+            {
+                case ProcDef p:
+                    if (proc is not null) _errors.Add(new BasicError(p.Line, "A PROC or FUNCTION cannot be inside another one"));
+                    foreach (var name in p.Params) Var(name);
+                    Collect(p.Body, p.Name);
+                    break;
+                case LabelStmt l:
+                    if (!_labels.TryAdd(l.Name, proc)) _errors.Add(new BasicError(l.Line, $"The label {l.Name} is defined twice"));
+                    _labelLines.Add((l.Line, l.Name));
+                    break;
+                case DimStmt d:
+                    _arrays[d.Name] = (TypeOfName(d.Name), d.Sizes.Count);
+                    break;
+                case DataStmt d:
+                    _dataStmts.Add(d);
+                    break;
+                case LocalStmt l:
+                    foreach (var n in l.Names) Var(n);
+                    break;
+            }
+            foreach (var e in ExprsOf(s)) CollectVars(e);
+            foreach (var body in BodiesOf(s)) Collect(body, proc);
+        }
+    }
+
+    private void CollectVars(Expr e)
+    {
+        switch (e)
+        {
+            case VarExpr v when !IsBuiltinName(v.Name): Var(v.Name); break;
+            case CallExpr c: foreach (var a in c.Args) CollectVars(a); break;
+            case UnaryExpr u: CollectVars(u.Operand); break;
+            case BinaryExpr b: CollectVars(b.Left); CollectVars(b.Right); break;
+        }
+    }
+
+    private static IEnumerable<Expr> ExprsOf(Stmt s) => s switch
+    {
+        AssignStmt a => [a.Target, a.Value],
+        PrintStmt p => new[] { p.Row, p.Col }.Concat(p.Items.Select(i => i.Value)).OfType<Expr>(),
+        IfStmt i => i.Branches.Select(b => b.Cond),
+        ForStmt f => new[] { f.Var, f.From, f.To, f.Step }.OfType<Expr>(),
+        WhileStmt w => [w.Cond],
+        RepeatStmt r => [r.Cond],
+        DoStmt d => new[] { d.PreWhile, d.PostWhile }.OfType<Expr>(),
+        OnGotoStmt o => [o.Value],
+        ReturnStmt r => r.Value is null ? [] : [r.Value],
+        CallStmt c => c.Args,
+        DimStmt d => d.Sizes.Concat(d.Init ?? []),
+        SelectStmt s2 => s2.Cases.SelectMany(c => c.Items.SelectMany(i => new[] { i.Low, i.High }.OfType<Expr>())).Append(s2.Value),
+        IncStmt i => [i.Target],
+        SwapStmt w => [w.A, w.B],
+        ReadStmt r => r.Targets,
+        InputStmt i => i.Targets,
+        CommandStmt c => c.Args,
+        _ => [],
+    };
+
+    private static IEnumerable<List<Stmt>> BodiesOf(Stmt s) => s switch
+    {
+        IfStmt i => i.Branches.Select(b => b.Body).Concat(i.Else is null ? [] : [i.Else]),
+        ForStmt f => [f.Body],
+        WhileStmt w => [w.Body],
+        RepeatStmt r => [r.Body],
+        DoStmt d => [d.Body],
+        SelectStmt s2 => s2.Cases.Select(c => c.Body).Concat(s2.Else is null ? [] : [s2.Else]),
+        _ => [],
+    };
+
+    // ── Statements ───────────────────────────────────────────────────
+
+    private void Statements(IEnumerable<Stmt> stmts)
+    {
+        foreach (var s in stmts)
+        {
+            try
+            {
+                Statement(s);
+            }
+            catch (BasicError e)
+            {
+                _errors.Add(e);
+            }
+        }
+    }
+
+    private void Statement(Stmt s)
+    {
+        _line = s.Line;
+        if (s is LabelStmt l)
+        {
+            Emit($"{UserLabel(l.Name)}:");
+            return;
+        }
+        if (s is ProcDef) Error(s.Line, "A PROC or FUNCTION cannot be inside a block");
+        if (s is not (DataStmt or LocalStmt or AsmStmt))
+            Emit($"        move.l  #{s.Line},rt_line");
+        if (UsesStrings(s)) Emit("        bsr     rt_gc");
+
+        switch (s)
+        {
+            case AssignStmt a:
+                Store(a.Target, a.Value);
+                break;
+            case PrintStmt p:
+                Print(p);
+                break;
+            case IfStmt i:
+                If(i);
+                break;
+            case ForStmt f:
+                For(f);
+                break;
+            case WhileStmt w:
+            {
+                string top = Label(), exit = Label();
+                Emit($"{top}:");
+                JumpIfFalse(w.Cond, exit);
+                Loop("WHILE", exit, w.Body);
+                Emit($"        bra     {top}");
+                Emit($"{exit}:");
+                break;
+            }
+            case RepeatStmt r:
+            {
+                string top = Label(), exit = Label();
+                Emit($"{top}:");
+                Loop("REPEAT", exit, r.Body);
+                _line = r.Cond.Line;
+                JumpIfFalse(r.Cond, top);
+                Emit($"{exit}:");
+                break;
+            }
+            case DoStmt d:
+            {
+                string top = Label(), exit = Label();
+                Emit($"{top}:");
+                if (d.PreWhile is not null) JumpIfFalse(d.PreWhile, exit);
+                Loop("DO", exit, d.Body);
+                if (d.PostWhile is not null)
+                {
+                    JumpIfFalse(d.PostWhile, exit);
+                }
+                Emit($"        bra     {top}");
+                Emit($"{exit}:");
+                break;
+            }
+            case ExitStmt x:
+                Exit(x);
+                break;
+            case GotoStmt g:
+                CheckLabel(g.Line, g.Label);
+                Emit(g.Gosub ? $"        bsr     {UserLabel(g.Label)}" : $"        bra     {UserLabel(g.Label)}");
+                break;
+            case OnGotoStmt o:
+            {
+                ToInt(o.Value);
+                var end = Label();
+                for (var i = 0; i < o.Labels.Count; i++)
+                {
+                    CheckLabel(o.Line, o.Labels[i]);
+                    Emit($"        cmp.l   #{i + 1},d0");
+                    if (o.Gosub)
+                    {
+                        var next = Label();
+                        Emit($"        bne     {next}");
+                        Emit($"        bsr     {UserLabel(o.Labels[i])}");
+                        Emit($"        bra     {end}");
+                        Emit($"{next}:");
+                    }
+                    else Emit($"        beq     {UserLabel(o.Labels[i])}");
+                }
+                Emit($"{end}:");
+                break;
+            }
+            case ReturnStmt r:
+                Return(r);
+                break;
+            case CallStmt c:
+                Call(c.Line, c.Name, c.Args, statement: true);
+                break;
+            case LocalStmt loc:
+                if (_proc is null) Error(loc.Line, "LOCAL can only be used in a PROC or FUNCTION");
+                foreach (var n in loc.Names) Clear(n);
+                break;
+            case DimStmt d:
+                Dim(d);
+                break;
+            case SelectStmt sel:
+                Select(sel);
+                break;
+            case IncStmt inc:
+                Inc(inc);
+                break;
+            case SwapStmt sw:
+                Swap(sw);
+                break;
+            case DataStmt:
+                break;
+            case ReadStmt r:
+                foreach (var t in r.Targets)
+                {
+                    var type = TargetType(t);
+                    Emit($"        bsr     rt_read_{(type == BType.Int ? "int" : type == BType.Float ? "float" : "str")}");
+                    StoreResult(t, type);
+                }
+                break;
+            case RestoreStmt r:
+                Restore(r);
+                break;
+            case InputStmt inp:
+                Input(inp);
+                break;
+            case EndStmt:
+                Emit("        jmp     rt_end");
+                break;
+            case CommandStmt c:
+                Command(c);
+                break;
+            case AsmStmt a:
+                foreach (var line in a.Lines) Emit(line);
+                break;
+            default:
+                Error(s.Line, $"Cannot compile {s.GetType().Name}");
+                break;
+        }
+    }
+
+    private void Loop(string kind, string exit, List<Stmt> body)
+    {
+        _loops.Push((kind, exit));
+        Statements(body);
+        _loops.Pop();
+    }
+
+    private void Exit(ExitStmt x)
+    {
+        if (x.Kind is "PROC" or "FUNCTION")
+        {
+            if (_proc is null) Error(x.Line, $"EXIT {x.Kind} outside a procedure");
+            Emit($"        bra     {_procExit}");
+            return;
+        }
+        foreach (var (kind, exit) in _loops)
+        {
+            if (x.Kind.Length == 0 || kind == x.Kind)
+            {
+                Emit($"        bra     {exit}");
+                return;
+            }
+        }
+        Error(x.Line, x.Kind.Length == 0 ? "EXIT outside a loop" : $"EXIT {x.Kind} outside a {x.Kind} loop");
+    }
+
+    private void CheckLabel(int line, string label)
+    {
+        if (!_labels.TryGetValue(label, out var proc)) Error(line, $"The label {label} does not exist");
+        if (proc != _proc?.Name)
+            Error(line, $"The label {label} is in {(proc is null ? "the main program" : proc)}; jumps cannot go into or out of a procedure");
+    }
+
+    private void If(IfStmt i)
+    {
+        var end = Label();
+        foreach (var (cond, body) in i.Branches)
+        {
+            var next = Label();
+            _line = cond.Line;
+            JumpIfFalse(cond, next);
+            Statements(body);
+            Emit($"        bra     {end}");
+            Emit($"{next}:");
+        }
+        if (i.Else is not null) Statements(i.Else);
+        Emit($"{end}:");
+    }
+
+    private void For(ForStmt f)
+    {
+        var type = TargetType(f.Var);
+        if (type == BType.Str) Error(f.Line, "FOR needs a number variable");
+        if (f.Var is not VarExpr v) throw new BasicError(f.Line, "FOR needs a plain variable, not an array element");
+        var id = ++_unique;
+        var end = $"nb_for_end_{id}";
+        var step = $"nb_for_step_{id}";
+        _vars[end] = type;
+        _vars[step] = type;
+
+        Store(f.Var, f.From);
+        EvalAs(f.To, type);
+        StoreReg(VarLabel(end), type);
+        if (f.Step is null)
+        {
+            if (type == BType.Int) Emit($"        move.l  #1,{VarLabel(step)}");
+            else
+            {
+                Emit("        fmove.l #1,fp0");
+                Emit($"        fmove.d fp0,{VarLabel(step)}");
+            }
+        }
+        else
+        {
+            EvalAs(f.Step, type);
+            StoreReg(VarLabel(step), type);
+        }
+
+        string top = Label(), body = Label(), next = Label(), exit = Label(), down = Label();
+        Emit($"{top}:");
+        if (type == BType.Int)
+        {
+            Emit($"        move.l  {VarLabel(v.Name)},d0");
+            Emit($"        tst.l   {VarLabel(step)}");
+            Emit($"        bmi     {down}");
+            Emit($"        cmp.l   {VarLabel(end)},d0");
+            Emit($"        bgt     {exit}");
+            Emit($"        bra     {body}");
+            Emit($"{down}:");
+            Emit($"        cmp.l   {VarLabel(end)},d0");
+            Emit($"        blt     {exit}");
+        }
+        else
+        {
+            Emit($"        fmove.d {VarLabel(v.Name)},fp0");
+            Emit($"        tst.l   {VarLabel(step)}");
+            Emit($"        bmi     {down}");
+            Emit($"        fcmp.d  {VarLabel(end)},fp0");
+            Emit($"        fbgt    {exit}");
+            Emit($"        bra     {body}");
+            Emit($"{down}:");
+            Emit($"        fcmp.d  {VarLabel(end)},fp0");
+            Emit($"        fblt    {exit}");
+        }
+        Emit($"{body}:");
+        _loops.Push(("FOR", exit));
+        Statements(f.Body);
+        _loops.Pop();
+        Emit($"{next}:");
+        if (type == BType.Int)
+        {
+            Emit($"        move.l  {VarLabel(step)},d0");
+            Emit($"        add.l   d0,{VarLabel(v.Name)}");
+        }
+        else
+        {
+            Emit($"        fmove.d {VarLabel(v.Name)},fp0");
+            Emit($"        fadd.d  {VarLabel(step)},fp0");
+            Emit($"        fmove.d fp0,{VarLabel(v.Name)}");
+        }
+        Emit($"        bra     {top}");
+        Emit($"{exit}:");
+    }
+
+    private void Return(ReturnStmt r)
+    {
+        if (r.Value is null)
+        {
+            Emit("        rts");
+            return;
+        }
+        if (_proc is not { IsFunction: true }) Error(r.Line, "RETURN with a value can only be used in a FUNCTION");
+        var type = TypeOfName(_proc!.Name);
+        EvalAs(r.Value, type);
+        if (type == BType.Str) Emit("        bsr     rt_stemp");
+        Emit($"        bra     {_procExit}");
+    }
+
+    private void Clear(string name)
+    {
+        var type = TypeOfName(name);
+        switch (type)
+        {
+            case BType.Str:
+                Emit($"        lea     {VarLabel(name)},a1");
+                Emit("        bsr     rt_sclear");
+                break;
+            case BType.Float:
+                Emit($"        clr.l   {VarLabel(name)}");
+                Emit($"        clr.l   {VarLabel(name)}+4");
+                break;
+            default:
+                Emit($"        clr.l   {VarLabel(name)}");
+                break;
+        }
+    }
+
+    private void Dim(DimStmt d)
+    {
+        var (type, dims) = _arrays[d.Name];
+        var skip = Label();
+        Emit($"        tst.l   {ArrayLabel(d.Name)}");
+        Emit($"        beq.s   {skip}");
+        Emit("        jmp     rt_err_dim");
+        Emit($"{skip}:");
+        foreach (var size in d.Sizes)
+        {
+            ToInt(size);
+            Emit("        move.l  d0,-(sp)");
+        }
+        Emit($"        move.l  #{SizeOf(type)},d0");
+        Emit($"        moveq   #{dims},d1");
+        Emit("        bsr     rt_dim");
+        Emit($"        lea     {dims * 4}(sp),sp");
+        Emit($"        move.l  a0,{ArrayLabel(d.Name)}");
+        if (d.Init is null) return;
+        // Starting values, in order through the elements
+        for (var i = 0; i < d.Init.Count; i++)
+        {
+            EvalAs(d.Init[i], type);
+            if (type == BType.Str) Emit("        move.l  a0,-(sp)");
+            Emit($"        move.l  {ArrayLabel(d.Name)},a1");
+            Emit($"        lea     {8 + 4 * dims + i * SizeOf(type)}(a1),a1");
+            switch (type)
+            {
+                case BType.Int: Emit("        move.l  d0,(a1)"); break;
+                case BType.Float: Emit("        fmove.d fp0,(a1)"); break;
+                default:
+                    Emit("        move.l  (sp)+,a0");
+                    Emit("        bsr     rt_sassign");
+                    break;
+            }
+        }
+    }
+
+    private void Select(SelectStmt sel)
+    {
+        var type = TypeOf(sel.Value);
+        var hidden = $"nb_sel_{++_unique}";
+        _vars[hidden] = type;
+        var selVar = new VarExpr(sel.Line, hidden);
+        Store(selVar, sel.Value);
+        var end = Label();
+        foreach (var c in sel.Cases)
+        {
+            string body = Label(), next = Label();
+            foreach (var (low, high, isOp) in c.Items)
+            {
+                Expr test = isOp is not null ? new BinaryExpr(sel.Line, isOp, selVar, low)
+                    : high is not null ? new BinaryExpr(sel.Line, "AND", new BinaryExpr(sel.Line, ">=", selVar, low), new BinaryExpr(sel.Line, "<=", selVar, high))
+                    : new BinaryExpr(sel.Line, "=", selVar, low);
+                Truth(test);
+                Emit($"        tst.l   d0");
+                Emit($"        bne     {body}");
+            }
+            Emit($"        bra     {next}");
+            Emit($"{body}:");
+            Statements(c.Body);
+            Emit($"        bra     {end}");
+            Emit($"{next}:");
+        }
+        if (sel.Else is not null) Statements(sel.Else);
+        Emit($"{end}:");
+        if (type == BType.Str)
+        {
+            Emit($"        lea     {VarLabel(hidden)},a1");
+            Emit("        bsr     rt_sclear");
+        }
+    }
+
+    private void Inc(IncStmt inc)
+    {
+        var type = TargetType(inc.Target);
+        if (type == BType.Str) Error(inc.Line, "INC and DEC need a number variable");
+        Address(inc.Target);
+        if (type == BType.Int)
+            Emit(inc.Delta > 0 ? "        addq.l  #1,(a0)" : "        subq.l  #1,(a0)");
+        else
+        {
+            Emit("        fmove.d (a0),fp0");
+            Emit(inc.Delta > 0 ? "        fadd.l  #1,fp0" : "        fsub.l  #1,fp0");
+            Emit("        fmove.d fp0,(a0)");
+        }
+    }
+
+    private void Swap(SwapStmt sw)
+    {
+        var ta = TargetType(sw.A);
+        if (ta != TargetType(sw.B)) Error(sw.Line, "SWAP needs two variables of the same kind");
+        Address(sw.A);
+        Emit("        move.l  a0,-(sp)");
+        Address(sw.B);
+        Emit("        move.l  a0,a1");
+        Emit("        move.l  (sp)+,a0");
+        Emit("        move.l  (a0),d0");
+        Emit("        move.l  (a1),d1");
+        Emit("        move.l  d1,(a0)");
+        Emit("        move.l  d0,(a1)");
+        if (ta == BType.Float)
+        {
+            Emit("        move.l  4(a0),d0");
+            Emit("        move.l  4(a1),d1");
+            Emit("        move.l  d1,4(a0)");
+            Emit("        move.l  d0,4(a1)");
+        }
+        if (ta == BType.Str)
+        {
+            // Each string's owner is now the other place
+            string s1 = Label(), s2 = Label();
+            Emit("        tst.l   d1");
+            Emit($"        beq.s   {s1}");
+            Emit("        move.l  d1,a2");
+            Emit("        move.l  a0,(a2)");
+            Emit($"{s1}:");
+            Emit("        tst.l   d0");
+            Emit($"        beq.s   {s2}");
+            Emit("        move.l  d0,a2");
+            Emit("        move.l  a1,(a2)");
+            Emit($"{s2}:");
+        }
+    }
+
+    private void Restore(RestoreStmt r)
+    {
+        if (r.Label is null)
+        {
+            Emit($"        move.l  #{(_dataStmts.Count > 0 ? "nb_data_0" : "nb_data_end")},rt_dptr");
+            return;
+        }
+        if (!_labels.ContainsKey(r.Label)) Error(r.Line, $"The label {r.Label} does not exist");
+        var labelLine = _labelLines.First(l => l.Name == r.Label).Line;
+        var index = _dataStmts.FindIndex(d => d.Line >= labelLine);
+        Emit($"        move.l  #{(index < 0 ? "nb_data_end" : $"nb_data_{index}")},rt_dptr");
+    }
+
+    private void Input(InputStmt inp)
+    {
+        if (inp.Prompt is not null)
+        {
+            Eval(inp.Prompt);
+            Emit("        bsr     rt_pstr");
+        }
+        foreach (var t in inp.Targets)
+        {
+            if (inp.Prompt is null || t != inp.Targets[0])
+            {
+                Eval(new StrExpr(inp.Line, "? "));
+                Emit("        bsr     rt_pstr");
+            }
+            Emit("        bsr     rt_input");
+            var type = TargetType(t);
+            if (type != BType.Str)
+            {
+                Emit("        bsr     rt_val");
+                Convert(BType.Float, type, inp.Line);
+            }
+            StoreResult(t, type);
+        }
+    }
+
+    private void Print(PrintStmt p)
+    {
+        if (p.Row is not null)
+        {
+            ToInt(p.Row);
+            Emit("        move.l  d0,-(sp)");
+            ToInt(p.Col!);
+            Emit("        move.l  d0,d1");
+            Emit("        move.l  (sp)+,d0");
+            Emit("        bsr     rt_locate");
+        }
+        string? last = null;
+        foreach (var item in p.Items)
+        {
+            if (item.Value is not null)
+            {
+                var type = Eval(item.Value);
+                Emit(type switch { BType.Int => "        bsr     rt_pint", BType.Float => "        bsr     rt_pfloat", _ => "        bsr     rt_pstr" });
+            }
+            if (item.Separator == ",") Emit("        bsr     rt_ptab");
+            last = item.Separator;
+        }
+        if (last is null) Emit("        bsr     rt_pnl");
+    }
+
+    private void Command(CommandStmt c)
+    {
+        void Args(int n)
+        {
+            if (c.Args.Count != n) Error(c.Line, $"{c.Name} needs {n} value{(n == 1 ? "" : "s")}");
+        }
+
+        switch (c.Name)
+        {
+            case "CLS":
+                Emit("        rom     ROM_CLS");
+                break;
+            case "LOCATE":
+                Args(2);
+                ToInt(c.Args[0]);
+                Emit("        move.l  d0,-(sp)");
+                ToInt(c.Args[1]);
+                Emit("        move.l  d0,d1");
+                Emit("        move.l  (sp)+,d0");
+                Emit("        bsr     rt_locate");
+                break;
+            case "INK" or "PAPER" or "RANDOMIZE":
+                Args(1);
+                ToInt(c.Args[0]);
+                Emit($"        bsr     rt_{c.Name.ToLowerInvariant()}");
+                break;
+            case "WAIT VBL":
+                Emit("        rom     ROM_WAITVBL");
+                break;
+            case "WAIT":
+                Args(1);
+                ToInt(c.Args[0]);
+                Emit("        bsr     rt_wait");
+                break;
+            case "POKE" or "DOKE" or "LOKE":
+                Args(2);
+                ToInt(c.Args[0]);
+                Emit("        move.l  d0,-(sp)");
+                ToInt(c.Args[1]);
+                Emit("        move.l  (sp)+,a0");
+                Emit($"        move.{(c.Name == "POKE" ? "b" : c.Name == "DOKE" ? "w" : "l")}  d0,(a0)");
+                break;
+            case "PALETTE":
+                Args(2);
+                ToInt(c.Args[0]);
+                Emit("        move.l  d0,-(sp)");
+                ToInt(c.Args[1]);
+                Emit("        or.l    #$FF000000,d0");
+                Emit("        move.l  (sp)+,d1");
+                Emit("        and.l   #255,d1");
+                Emit("        lsl.l   #2,d1");
+                Emit("        lea     VID+VID_PALETTE,a1");
+                Emit("        move.l  d0,(a1,d1.l)");
+                break;
+            case "BACKDROP":
+                Args(1);
+                ToInt(c.Args[0]);
+                Emit("        move.l  d0,VID+VID_BACKDROP");
+                break;
+            case "TRACK LOAD":
+                Args(1);
+                EvalAs(c.Args[0], BType.Str);
+                Emit("        bsr     rt_track_load");
+                break;
+            case "TRACK PLAY":
+                Emit("        bsr     rt_track_play");
+                break;
+            case "TRACK STOP":
+                Emit("        bsr     rt_track_stop");
+                break;
+            case "TRACK LOOP":
+                Args(1);
+                ToInt(c.Args[0]);
+                Emit("        move.l  d0,rt_loop");
+                break;
+            default:
+                Error(c.Line, $"Unknown command {c.Name}");
+                break;
+        }
+    }
+
+    // ── Procedures and functions ─────────────────────────────────────
+    // Every variable is global, as in AMOS Like Basic: a procedure saves the variables
+    // that are its parameters and locals, and gives them back at the end. So procedures
+    // called from inside see them, and recursion works.
+
+    private void Procedure(ProcDef p)
+    {
+        _proc = p;
+        _line = p.Line;
+        _procExit = $"{ProcLabel(p.Name)}_exit";
+        var saved = p.Params.Concat(LocalsOf(p.Body)).Distinct().ToList();
+        var offsets = new Dictionary<string, int>();
+        var frame = 0;
+        foreach (var name in saved)
+        {
+            frame += SizeOf(TypeOfName(name));
+            offsets[name] = -frame;
+        }
+
+        Emit($"{ProcLabel(p.Name)}:");
+        Emit($"        link    a6,#-{frame}");
+        foreach (var name in saved)
+        {
+            var v = VarLabel(name);
+            var o = offsets[name];
+            switch (TypeOfName(name))
+            {
+                case BType.Int:
+                    Emit($"        move.l  {v},{o}(a6)");
+                    Emit($"        clr.l   {v}");
+                    break;
+                case BType.Float:
+                    Emit($"        move.l  {v},{o}(a6)");
+                    Emit($"        move.l  {v}+4,{o + 4}(a6)");
+                    Emit($"        clr.l   {v}");
+                    Emit($"        clr.l   {v}+4");
+                    break;
+                default:
+                {
+                    // The saved string is owned by its place in the frame meanwhile
+                    var skip = Label();
+                    Emit($"        move.l  {v},d0");
+                    Emit($"        move.l  d0,{o}(a6)");
+                    Emit($"        beq.s   {skip}");
+                    Emit("        move.l  d0,a0");
+                    Emit($"        lea     {o}(a6),a1");
+                    Emit("        move.l  a1,(a0)");
+                    Emit($"        clr.l   {v}");
+                    Emit($"{skip}:");
+                    break;
+                }
+            }
+        }
+        // The arguments: the caller pushed the first one first
+        var argOffset = 8;
+        for (var i = p.Params.Count - 1; i >= 0; i--)
+        {
+            var name = p.Params[i];
+            var v = VarLabel(name);
+            switch (TypeOfName(name))
+            {
+                case BType.Int:
+                    Emit($"        move.l  {argOffset}(a6),{v}");
+                    break;
+                case BType.Float:
+                    Emit($"        move.l  {argOffset}(a6),{v}");
+                    Emit($"        move.l  {argOffset + 4}(a6),{v}+4");
+                    break;
+                default:
+                {
+                    var skip = Label();
+                    Emit($"        move.l  {argOffset}(a6),d0");
+                    Emit($"        move.l  d0,{v}");
+                    Emit($"        beq.s   {skip}");
+                    Emit("        move.l  d0,a0");
+                    Emit($"        move.l  #{v},(a0)");
+                    Emit($"        clr.l   {argOffset}(a6)");
+                    Emit($"{skip}:");
+                    break;
+                }
+            }
+            argOffset += SizeOf(TypeOfName(name));
+        }
+
+        Statements(p.Body);
+        _line = p.Line;
+        if (p.IsFunction)
+        {
+            // Falling off the end returns 0 or ""
+            switch (TypeOfName(p.Name))
+            {
+                case BType.Int: Emit("        moveq   #0,d0"); break;
+                case BType.Float: Emit("        fmove.l #0,fp0"); break;
+                default: Emit("        sub.l   a0,a0"); break;
+            }
+        }
+        Emit($"{_procExit}:");
+        var result = p.IsFunction ? TypeOfName(p.Name) : (BType?)null;
+        if (result == BType.Int) Emit("        move.l  d0,-(sp)");
+        if (result == BType.Float) Emit("        fmove.d fp0,-(sp)");
+        if (result == BType.Str) Emit("        move.l  a0,-(sp)");
+        foreach (var name in Enumerable.Reverse(saved))
+        {
+            var v = VarLabel(name);
+            var o = offsets[name];
+            switch (TypeOfName(name))
+            {
+                case BType.Int:
+                    Emit($"        move.l  {o}(a6),{v}");
+                    break;
+                case BType.Float:
+                    Emit($"        move.l  {o}(a6),{v}");
+                    Emit($"        move.l  {o + 4}(a6),{v}+4");
+                    break;
+                default:
+                {
+                    var skip = Label();
+                    Emit($"        lea     {v},a1");
+                    Emit("        bsr     rt_sclear");
+                    Emit($"        move.l  {o}(a6),d1");
+                    Emit($"        move.l  d1,{v}");
+                    Emit($"        beq.s   {skip}");
+                    Emit("        move.l  d1,a1");
+                    Emit($"        move.l  #{v},(a1)");
+                    Emit($"{skip}:");
+                    break;
+                }
+            }
+        }
+        if (result == BType.Int) Emit("        move.l  (sp)+,d0");
+        if (result == BType.Float) Emit("        fmove.d (sp)+,fp0");
+        if (result == BType.Str) Emit("        move.l  (sp)+,a0");
+        Emit("        unlk    a6");
+        Emit("        rts");
+        _proc = null;
+    }
+
+    private static IEnumerable<string> LocalsOf(List<Stmt> body)
+    {
+        foreach (var s in body)
+        {
+            if (s is LocalStmt l)
+                foreach (var n in l.Names) yield return n;
+            foreach (var b in BodiesOf(s))
+                foreach (var n in LocalsOf(b)) yield return n;
+        }
+    }
+
+    /// <summary>Calls a PROC or FUNCTION: the arguments are pushed, the first one first.</summary>
+    private BType? Call(int line, string name, List<Expr> args, bool statement)
+    {
+        if (!_procs.TryGetValue(name, out var p)) throw new BasicError(line, $"{name} is not a PROC or FUNCTION");
+        if (statement && p.IsFunction) Error(line, $"{name} is a FUNCTION: use its value, for example X = {name}(…)");
+        if (!statement && !p.IsFunction) Error(line, $"{name} is a PROC: it has no value");
+        if (args.Count != p.Params.Count)
+            Error(line, $"{name} takes {p.Params.Count} value{(p.Params.Count == 1 ? "" : "s")}, not {args.Count}");
+        var size = 0;
+        for (var i = 0; i < args.Count; i++)
+        {
+            var type = TypeOfName(p.Params[i]);
+            EvalAs(args[i], type);
+            Push(type, pin: true);
+            size += SizeOf(type);
+        }
+        Emit($"        bsr     {ProcLabel(name)}");
+        if (size > 0) Emit($"        lea     {size}(sp),sp");
+        return p.IsFunction ? TypeOfName(name) : null;
+    }
+
+    // ── Storing ──────────────────────────────────────────────────────
+
+    private BType TargetType(Expr target) => target switch
+    {
+        VarExpr v when _program.Constants.ContainsKey(v.Name) => throw new BasicError(v.Line, $"{v.Name} is a CONST and cannot change"),
+        VarExpr v => TypeOfName(v.Name),
+        CallExpr c when _arrays.TryGetValue(c.Name, out var a) => a.Type,
+        CallExpr c => throw new BasicError(c.Line, $"{c.Name} is not an array (create it with DIM)"),
+        _ => throw new BasicError(target.Line, "Expected a variable"),
+    };
+
+    /// <summary>A0 = the address of a variable or array element.</summary>
+    private void Address(Expr target)
+    {
+        TargetType(target);
+        if (target is VarExpr v)
+        {
+            Emit($"        lea     {VarLabel(v.Name)},a0");
+            return;
+        }
+        var c = (CallExpr)target;
+        var (_, dims) = _arrays[c.Name];
+        if (c.Args.Count != dims) Error(c.Line, $"{c.Name} has {dims} dimension{(dims == 1 ? "" : "s")}");
+        foreach (var index in c.Args)
+        {
+            ToInt(index);
+            Emit("        move.l  d0,-(sp)");
+        }
+        Emit($"        move.l  {ArrayLabel(c.Name)},a0");
+        Emit($"        moveq   #{dims},d1");
+        Emit("        bsr     rt_aelem");
+        Emit($"        lea     {dims * 4}(sp),sp");
+    }
+
+    private void Store(Expr target, Expr value)
+    {
+        var type = TargetType(target);
+        EvalAs(value, type);
+        StoreResult(target, type);
+    }
+
+    /// <summary>Stores the value in D0/FP0/A0 (already of the target's type).</summary>
+    private void StoreResult(Expr target, BType type)
+    {
+        if (target is VarExpr v)
+        {
+            StoreReg(VarLabel(v.Name), type);
+            return;
+        }
+        var pin = ContainsUserCall(((CallExpr)target).Args);
+        Push(type, pin);
+        Address(target);
+        Emit("        move.l  a0,a1");
+        Pop(type, "0", pin);
+        switch (type)
+        {
+            case BType.Int: Emit("        move.l  d0,(a1)"); break;
+            case BType.Float: Emit("        fmove.d fp0,(a1)"); break;
+            default: Emit("        bsr     rt_sassign"); break;
+        }
+    }
+
+    private void StoreReg(string label, BType type)
+    {
+        switch (type)
+        {
+            case BType.Int: Emit($"        move.l  d0,{label}"); break;
+            case BType.Float: Emit($"        fmove.d fp0,{label}"); break;
+            default:
+                Emit($"        lea     {label},a1");
+                Emit("        bsr     rt_sassign");
+                break;
+        }
+    }
+
+    // ── The stack ────────────────────────────────────────────────────
+
+    /// <summary>Pushes D0/FP0/A0. A pinned string is owned by its stack place, so that it
+    /// survives a string compaction in a function called before it is taken back.</summary>
+    private void Push(BType type, bool pin)
+    {
+        switch (type)
+        {
+            case BType.Int: Emit("        move.l  d0,-(sp)"); break;
+            case BType.Float: Emit("        fmove.d fp0,-(sp)"); break;
+            default:
+                Emit("        move.l  a0,-(sp)");
+                if (pin)
+                {
+                    Emit("        move.l  sp,a1");
+                    Emit("        bsr     rt_spin");
+                    Emit("        move.l  a0,(sp)");
+                }
+                break;
+        }
+    }
+
+    /// <summary>Pops into D0/FP0/A0 (reg "0") or D1/FP1/A1 (reg "1").</summary>
+    private void Pop(BType type, string reg, bool pinned)
+    {
+        switch (type)
+        {
+            case BType.Int: Emit($"        move.l  (sp)+,d{reg}"); break;
+            case BType.Float: Emit($"        fmove.d (sp)+,fp{reg}"); break;
+            default:
+                Emit($"        move.l  (sp)+,a{reg}");
+                if (pinned)
+                {
+                    if (reg == "1") Emit("        exg     a0,a1");
+                    Emit("        bsr     rt_sunpin");
+                    if (reg == "1") Emit("        exg     a0,a1");
+                }
+                break;
+        }
+    }
+
+    private bool ContainsUserCall(Expr e) => e switch
+    {
+        CallExpr c => _procs.ContainsKey(c.Name) || ContainsUserCall(c.Args),
+        UnaryExpr u => ContainsUserCall(u.Operand),
+        BinaryExpr b => ContainsUserCall(b.Left) || ContainsUserCall(b.Right),
+        _ => false,
+    };
+
+    private bool ContainsUserCall(IEnumerable<Expr> es) => es.Any(ContainsUserCall);
+
+    private bool UsesStrings(Stmt s)
+    {
+        try
+        {
+            return s switch
+            {
+                AssignStmt a => TargetType(a.Target) == BType.Str || UsesStrings(a.Value),
+                PrintStmt or InputStmt => true,
+                ReadStmt r => r.Targets.Any(t => TargetType(t) == BType.Str),
+                CommandStmt c => c.Args.Any(UsesStrings),
+                CallStmt c => c.Args.Any(UsesStrings),
+                ForStmt f => UsesStrings(f.From) || UsesStrings(f.To) || f.Step is not null && UsesStrings(f.Step),
+                IfStmt i => UsesStrings(i.Branches[0].Cond),
+                SelectStmt s2 => true,
+                ReturnStmt r => r.Value is not null && UsesStrings(r.Value),
+                OnGotoStmt o => UsesStrings(o.Value),
+                DimStmt d => d.Init is not null && TypeOfName(d.Name) == BType.Str,
+                _ => false,
+            };
+        }
+        catch (BasicError)
+        {
+            return false;
+        }
+    }
+
+    private bool UsesStrings(Expr e)
+    {
+        if (TypeOf(e) == BType.Str) return true;
+        return e switch
+        {
+            CallExpr c => c.Args.Any(UsesStrings),
+            UnaryExpr u => UsesStrings(u.Operand),
+            BinaryExpr b => UsesStrings(b.Left) || UsesStrings(b.Right),
+            _ => false,
+        };
+    }
+
+    // ── Types of expressions ─────────────────────────────────────────
+
+    private static readonly Dictionary<string, BType> BuiltinTypes = new()
+    {
+        ["ABS"] = BType.Float, ["INT"] = BType.Int, ["SGN"] = BType.Int, ["SQR"] = BType.Float, ["SIN"] = BType.Float,
+        ["COS"] = BType.Float, ["TAN"] = BType.Float, ["ATN"] = BType.Float, ["EXP"] = BType.Float, ["LOG"] = BType.Float,
+        ["LOG10"] = BType.Float, ["LOG2"] = BType.Float, ["MIN"] = BType.Float, ["MAX"] = BType.Float, ["RND"] = BType.Float,
+        ["LEN"] = BType.Int, ["ASC"] = BType.Int, ["VAL"] = BType.Float, ["INSTR"] = BType.Int, ["FIND"] = BType.Int,
+        ["FINDLAST"] = BType.Int, ["INC"] = BType.Float, ["DEC"] = BType.Float, ["PEEK"] = BType.Int, ["DEEK"] = BType.Int,
+        ["LEEK"] = BType.Int, ["MILLIS"] = BType.Int, ["TICKS"] = BType.Int, ["TIMER"] = BType.Int,
+        ["TRACKPLAYING"] = BType.Int, ["TRACKPOS"] = BType.Int, ["TRACKROW"] = BType.Int, ["PI"] = BType.Float,
+        ["LEFT$"] = BType.Str, ["RIGHT$"] = BType.Str, ["MID$"] = BType.Str, ["CHR$"] = BType.Str, ["STR$"] = BType.Str,
+        ["HEX$"] = BType.Str, ["HEX"] = BType.Str, ["UPPER$"] = BType.Str, ["LOWER$"] = BType.Str, ["SPACE$"] = BType.Str,
+        ["STRING$"] = BType.Str, ["TRIM$"] = BType.Str, ["REPEAT$"] = BType.Str, ["REPLACE$"] = BType.Str,
+        ["WORD$"] = BType.Str, ["INKEY$"] = BType.Str,
+    };
+
+    /// <summary>Built-ins that are used without brackets.</summary>
+    private static bool IsBuiltinName(string name) =>
+        name is "INKEY$" or "MILLIS" or "TICKS" or "TIMER" or "TRACKPLAYING" or "TRACKPOS" or "TRACKROW" or "PI";
+
+    public BType TypeOf(Expr e)
+    {
+        switch (e)
+        {
+            case NumExpr n: return n.IsInt ? BType.Int : BType.Float;
+            case StrExpr: return BType.Str;
+            case VarExpr v when _program.Constants.TryGetValue(v.Name, out var c): return TypeOf(c);
+            case VarExpr v when IsBuiltinName(v.Name): return BuiltinTypes[v.Name];
+            case VarExpr v: return TypeOfName(v.Name);
+            case CallExpr c when _arrays.TryGetValue(c.Name, out var a): return a.Type;
+            case CallExpr c when _procs.ContainsKey(c.Name): return TypeOfName(c.Name);
+            case CallExpr c when c.Name is "ABS" or "MIN" or "MAX" or "INC" or "DEC":
+                return c.Args.All(a => TypeOf(a) == BType.Int) ? BType.Int : BType.Float;
+            case CallExpr c when BuiltinTypes.TryGetValue(c.Name, out var t): return t;
+            case CallExpr c: throw new BasicError(c.Line, $"{c.Name} is not an array, a FUNCTION or a function Nova 68 Basic knows");
+            case UnaryExpr u: return u.Op == "NOT" ? BType.Int : TypeOf(u.Operand);
+            case BinaryExpr b:
+                switch (b.Op)
+                {
+                    case "=" or "<>" or "<" or ">" or "<=" or ">=" or "AND" or "OR" or "XOR": return BType.Int;
+                    case "&": return BType.Str;
+                    case "/" or "^": return BType.Float;
+                    case "DIV": return BType.Int;
+                    case "+" when TypeOf(b.Left) == BType.Str || TypeOf(b.Right) == BType.Str: return BType.Str;
+                    default:
+                        var l = TypeOf(b.Left);
+                        var r = TypeOf(b.Right);
+                        if (l == BType.Str || r == BType.Str) throw new BasicError(b.Line, $"{b.Op} cannot be used with text");
+                        return l == BType.Int && r == BType.Int ? BType.Int : BType.Float;
+                }
+        }
+        throw new BasicError(e.Line, "Unknown expression");
+    }
+
+    // ── Expressions ──────────────────────────────────────────────────
+
+    private void EvalAs(Expr e, BType type) => Convert(Eval(e), type, e.Line);
+
+    private void ToInt(Expr e) => EvalAs(e, BType.Int);
+
+    private void Convert(BType from, BType to, int line)
+    {
+        if (from == to) return;
+        if (from == BType.Str || to == BType.Str)
+            Error(line, to == BType.Str ? "Expected a text here (use STR$ or & for a number)" : "Expected a number here, not a text (use VAL)");
+        if (to == BType.Float) Emit("        fmove.l d0,fp0");
+        else
+        {
+            Emit("        fintrz.x fp0,fp0");
+            Emit("        fmove.l fp0,d0");
+        }
+    }
+
+    /// <summary>The value into D0, FP0 or A0. Returns its type.</summary>
+    private BType Eval(Expr e)
+    {
+        switch (e)
+        {
+            case NumExpr n:
+                if (n.IsInt) Emit($"        move.l  #{(int)n.Value},d0");
+                else Emit($"        fmove.d #{Float(n.Value)},fp0");
+                return n.IsInt ? BType.Int : BType.Float;
+            case StrExpr s:
+                Emit(s.Value.Length == 0 ? "        sub.l   a0,a0" : $"        lea     {StringConstant(s.Value)},a0");
+                return BType.Str;
+            case VarExpr v when _program.Constants.TryGetValue(v.Name, out var c):
+                return Eval(c);
+            case VarExpr v when IsBuiltinName(v.Name):
+                return Builtin(new CallExpr(v.Line, v.Name, []));
+            case VarExpr v:
+            {
+                var type = TypeOfName(v.Name);
+                Emit(type switch
+                {
+                    BType.Int => $"        move.l  {VarLabel(v.Name)},d0",
+                    BType.Float => $"        fmove.d {VarLabel(v.Name)},fp0",
+                    _ => $"        move.l  {VarLabel(v.Name)},a0",
+                });
+                return type;
+            }
+            case CallExpr c when _arrays.TryGetValue(c.Name, out var a):
+                Address(c);
+                Emit(a.Type switch
+                {
+                    BType.Int => "        move.l  (a0),d0",
+                    BType.Float => "        fmove.d (a0),fp0",
+                    _ => "        move.l  (a0),a0",
+                });
+                return a.Type;
+            case CallExpr c when _procs.ContainsKey(c.Name):
+                return Call(c.Line, c.Name, c.Args, statement: false)!.Value;
+            case CallExpr c:
+                return Builtin(c);
+            case UnaryExpr u:
+                return Unary(u);
+            case BinaryExpr b:
+                return Binary(b);
+        }
+        throw new BasicError(e.Line, "Unknown expression");
+    }
+
+    private static string Float(double v) => v.ToString("R", CultureInfo.InvariantCulture) is var s && (s.Contains('.') || s.Contains('E')) ? s : s + ".0";
+
+    private string StringConstant(string text)
+    {
+        if (_strings.TryGetValue(text, out var label)) return label;
+        label = $"nb_str_{_strings.Count}";
+        _strings[text] = label;
+        var bytes = Encoding.UTF8.GetBytes(text);
+        _data.AppendLine($"{label}: dc.l -1,{bytes.Length}");
+        for (var i = 0; i < bytes.Length; i += 16)
+            _data.AppendLine("        dc.b    " + string.Join(",", bytes.Skip(i).Take(16).Select(b => "$" + b.ToString("X2"))));
+        _data.AppendLine("        even");
+        return label;
+    }
+
+    private BType Unary(UnaryExpr u)
+    {
+        if (u.Op == "NOT")
+        {
+            Truth(u.Operand);
+            Emit("        eor.l   #1,d0");
+            return BType.Int;
+        }
+        if (u.Operand is NumExpr n) return Eval(n with { Value = -n.Value });
+        var type = Eval(u.Operand);
+        switch (type)
+        {
+            case BType.Int: Emit("        neg.l   d0"); break;
+            case BType.Float: Emit("        fneg.x  fp0,fp0"); break;
+            default: Error(u.Line, "A text cannot be negative"); break;
+        }
+        return type;
+    }
+
+    /// <summary>D0 = 1 if the value is true (not 0), otherwise 0.</summary>
+    private void Truth(Expr e)
+    {
+        var type = Eval(e);
+        if (e is BinaryExpr { Op: "=" or "<>" or "<" or ">" or "<=" or ">=" or "AND" or "OR" or "XOR" } || e is UnaryExpr { Op: "NOT" })
+            return; // already 1 or 0
+        switch (type)
+        {
+            case BType.Int:
+                Emit("        tst.l   d0");
+                Emit("        sne     d0");
+                break;
+            case BType.Float:
+                Emit("        ftst.x  fp0");
+                Emit("        fsne    d0");
+                break;
+            default:
+                Error(e.Line, "A text cannot be true or false; compare it, for example A$ <> \"\"");
+                break;
+        }
+        Emit("        and.l   #1,d0");
+    }
+
+    private void JumpIfFalse(Expr cond, string target)
+    {
+        // A condition with texts makes temporary strings each time round a loop
+        if (UsesStrings(cond)) Emit("        bsr     rt_gc");
+        Truth(cond);
+        Emit("        tst.l   d0");
+        Emit($"        beq     {target}");
+    }
+
+    private BType Binary(BinaryExpr b)
+    {
+        switch (b.Op)
+        {
+            case "AND" or "OR" or "XOR":
+            {
+                Truth(b.Left);
+                Emit("        move.l  d0,-(sp)");
+                Truth(b.Right);
+                Emit("        move.l  (sp)+,d1");
+                Emit($"        {(b.Op == "AND" ? "and" : b.Op == "OR" ? "or" : "eor")}.l   d1,d0");
+                return BType.Int;
+            }
+            case "&":
+                Concat(b.Left, b.Right, b.Line, anyType: true);
+                return BType.Str;
+            case "+" when TypeOf(b.Left) == BType.Str || TypeOf(b.Right) == BType.Str:
+                Concat(b.Left, b.Right, b.Line, anyType: false);
+                return BType.Str;
+            case "=" or "<>" or "<" or ">" or "<=" or ">=":
+                Compare(b);
+                return BType.Int;
+        }
+
+        var lt = TypeOf(b.Left);
+        var rt = TypeOf(b.Right);
+        var type = b.Op is "/" or "^" || lt == BType.Float || rt == BType.Float ? BType.Float : BType.Int;
+        Operands(b.Left, b.Right, type);
+        if (type == BType.Int)
+        {
+            switch (b.Op)
+            {
+                case "+": Emit("        add.l   d1,d0"); break;
+                case "-": Emit("        sub.l   d1,d0"); break;
+                case "*": Emit("        muls.l  d1,d0"); break;
+                case "DIV":
+                    Emit("        tst.l   d1");
+                    Emit("        beq     rt_err_div");
+                    Emit("        divs.l  d1,d0");
+                    break;
+                case "MOD":
+                    Emit("        tst.l   d1");
+                    Emit("        beq     rt_err_div");
+                    Emit("        divsl.l d1,d2:d0");
+                    Emit("        move.l  d2,d0");
+                    break;
+                default: Error(b.Line, $"Unknown operator {b.Op}"); break;
+            }
+            return BType.Int;
+        }
+        switch (b.Op)
+        {
+            case "+": Emit("        fadd.x  fp1,fp0"); break;
+            case "-": Emit("        fsub.x  fp1,fp0"); break;
+            case "*": Emit("        fmul.x  fp1,fp0"); break;
+            case "/": Emit("        fdiv.x  fp1,fp0"); break;
+            case "MOD": Emit("        fmod.x  fp1,fp0"); break;
+            case "^": Emit("        bsr     rt_pow"); break;
+            case "DIV":
+                Emit("        fdiv.x  fp1,fp0");
+                Emit("        fintrz.x fp0,fp0");
+                Emit("        fmove.l fp0,d0");
+                return BType.Int;
+            default: Error(b.Line, $"Unknown operator {b.Op}"); break;
+        }
+        return BType.Float;
+    }
+
+    /// <summary>Left into D0/FP0, right into D1/FP1, both as <paramref name="type"/>.</summary>
+    private void Operands(Expr left, Expr right, BType type)
+    {
+        // A simple right side needs no stack
+        if (right is NumExpr or VarExpr && TypeOf(right) != BType.Str && !(right is VarExpr rv && (IsBuiltinName(rv.Name) || _program.Constants.ContainsKey(rv.Name))))
+        {
+            EvalAs(left, type);
+            if (type == BType.Int)
+            {
+                Emit(right is NumExpr n ? $"        move.l  #{(int)n.Value},d1" : $"        move.l  {VarLabel(((VarExpr)right).Name)},d1");
+            }
+            else if (right is NumExpr n)
+                Emit($"        fmove.d #{Float(n.Value)},fp1");
+            else
+            {
+                var name = ((VarExpr)right).Name;
+                Emit(TypeOfName(name) == BType.Int ? $"        fmove.l {VarLabel(name)},fp1" : $"        fmove.d {VarLabel(name)},fp1");
+            }
+            return;
+        }
+        EvalAs(left, type);
+        Push(type, pin: false);
+        EvalAs(right, type);
+        if (type == BType.Int)
+        {
+            Emit("        move.l  d0,d1");
+            Emit("        move.l  (sp)+,d0");
+        }
+        else
+        {
+            Emit("        fmove.x fp0,fp1");
+            Emit("        fmove.d (sp)+,fp0");
+        }
+    }
+
+    private void ToStr(Expr e)
+    {
+        switch (Eval(e))
+        {
+            case BType.Int: Emit("        bsr     rt_istr"); break;
+            case BType.Float: Emit("        bsr     rt_fstr"); break;
+        }
+    }
+
+    private void Concat(Expr left, Expr right, int line, bool anyType)
+    {
+        if (!anyType && (TypeOf(left) != BType.Str || TypeOf(right) != BType.Str))
+            Error(line, "+ joins two texts; use & to join a text and a number");
+        ToStr(left);
+        var pin = ContainsUserCall(right);
+        Push(BType.Str, pin);
+        ToStr(right);
+        Emit("        move.l  a0,a1");
+        Pop(BType.Str, "0", pin);
+        Emit("        bsr     rt_concat");
+    }
+
+    private void Compare(BinaryExpr b)
+    {
+        var lt = TypeOf(b.Left);
+        var rt = TypeOf(b.Right);
+        var cc = b.Op switch { "=" => "eq", "<>" => "ne", "<" => "lt", ">" => "gt", "<=" => "le", _ => "ge" };
+        if (lt == BType.Str || rt == BType.Str)
+        {
+            if (lt != rt) Error(b.Line, "A text can only be compared with a text");
+            Eval(b.Left);
+            var pin = ContainsUserCall(b.Right);
+            Push(BType.Str, pin);
+            Eval(b.Right);
+            Emit("        move.l  a0,a1");
+            Pop(BType.Str, "0", pin);
+            Emit("        bsr     rt_scmp");
+            Emit("        tst.l   d0");
+            Emit($"        s{cc}     d0");
+        }
+        else if (lt == BType.Int && rt == BType.Int)
+        {
+            Operands(b.Left, b.Right, BType.Int);
+            Emit("        cmp.l   d1,d0");
+            Emit($"        s{cc}     d0");
+        }
+        else
+        {
+            Operands(b.Left, b.Right, BType.Float);
+            Emit("        fcmp.x  fp1,fp0");
+            Emit($"        fs{cc}    d0");
+        }
+        Emit("        and.l   #1,d0");
+    }
+
+    // ── Built-in functions ───────────────────────────────────────────
+
+    /// <summary>Evaluates the arguments into the registers given ("d0", "fp1", "a2" …).</summary>
+    private void Args(CallExpr c, params (BType Type, string Reg)[] regs)
+    {
+        if (c.Args.Count != regs.Length)
+            Error(c.Line, $"{c.Name} takes {regs.Length} value{(regs.Length == 1 ? "" : "s")}, not {c.Args.Count}");
+        if (regs.Length == 1)
+        {
+            EvalAs(c.Args[0], regs[0].Type);
+            var first = regs[0].Reg;
+            if (first is "d1") Emit("        move.l  d0,d1");
+            if (first is "a1") Emit("        move.l  a0,a1");
+            if (first is "fp1") Emit("        fmove.x fp0,fp1");
+            return;
+        }
+        var sizes = regs.Select(r => SizeOf(r.Type)).ToArray();
+        for (var i = 0; i < regs.Length; i++)
+        {
+            EvalAs(c.Args[i], regs[i].Type);
+            Push(regs[i].Type, pin: ContainsUserCall(c.Args.Skip(i + 1)));
+        }
+        var offset = 0;
+        for (var i = regs.Length - 1; i >= 0; i--)
+        {
+            var reg = regs[i].Reg;
+            Emit(regs[i].Type == BType.Float ? $"        fmove.d {offset}(sp),{reg}" : $"        move.l  {offset}(sp),{reg}");
+            offset += sizes[i];
+        }
+        Emit($"        lea     {offset}(sp),sp");
+    }
+
+    private BType Builtin(CallExpr c)
+    {
+        const string Deg = "0.017453292519943295", Rad = "57.29577951308232";
+        var name = c.Name;
+        switch (name)
+        {
+            case "ABS":
+            {
+                var t = TypeOf(c);
+                Args(c, (t, t == BType.Int ? "d0" : "fp0"));
+                if (t == BType.Int)
+                {
+                    var l = Label();
+                    Emit("        tst.l   d0");
+                    Emit($"        bpl.s   {l}");
+                    Emit("        neg.l   d0");
+                    Emit($"{l}:");
+                }
+                else Emit("        fabs.x  fp0,fp0");
+                return t;
+            }
+            case "INT":
+                if (c.Args.Count == 1 && TypeOf(c.Args[0]) == BType.Int)
+                {
+                    Args(c, (BType.Int, "d0"));
+                    return BType.Int;
+                }
+                Args(c, (BType.Float, "fp0"));
+                Emit("        bsr     rt_floor");
+                Emit("        fmove.l fp0,d0");
+                return BType.Int;
+            case "SGN":
+            {
+                string done = Label(), neg = Label();
+                if (c.Args.Count == 1 && TypeOf(c.Args[0]) == BType.Int)
+                {
+                    Args(c, (BType.Int, "d0"));
+                    Emit("        tst.l   d0");
+                    Emit($"        beq.s   {done}");
+                    Emit($"        bmi.s   {neg}");
+                }
+                else
+                {
+                    Args(c, (BType.Float, "fp0"));
+                    Emit("        moveq   #0,d0");
+                    Emit("        ftst.x  fp0");
+                    Emit($"        fbeq    {done}");
+                    Emit($"        fblt    {neg}");
+                }
+                Emit("        moveq   #1,d0");
+                Emit($"        bra.s   {done}");
+                Emit($"{neg}:");
+                Emit("        moveq   #-1,d0");
+                Emit($"{done}:");
+                return BType.Int;
+            }
+            case "SQR": Args(c, (BType.Float, "fp0")); Emit("        fsqrt.x fp0,fp0"); return BType.Float;
+            case "SIN": Args(c, (BType.Float, "fp0")); Emit($"        fmul.d  #{Deg},fp0"); Emit("        fsin.x  fp0,fp0"); return BType.Float;
+            case "COS": Args(c, (BType.Float, "fp0")); Emit($"        fmul.d  #{Deg},fp0"); Emit("        fcos.x  fp0,fp0"); return BType.Float;
+            case "TAN": Args(c, (BType.Float, "fp0")); Emit($"        fmul.d  #{Deg},fp0"); Emit("        ftan.x  fp0,fp0"); return BType.Float;
+            case "ATN": Args(c, (BType.Float, "fp0")); Emit("        fatan.x fp0,fp0"); Emit($"        fmul.d  #{Rad},fp0"); return BType.Float;
+            case "EXP": Args(c, (BType.Float, "fp0")); Emit("        fetox.x fp0,fp0"); return BType.Float;
+            case "LOG": Args(c, (BType.Float, "fp0")); Emit("        flogn.x fp0,fp0"); return BType.Float;
+            case "LOG10": Args(c, (BType.Float, "fp0")); Emit("        flog10.x fp0,fp0"); return BType.Float;
+            case "LOG2": Args(c, (BType.Float, "fp0")); Emit("        flog2.x fp0,fp0"); return BType.Float;
+            case "PI": Emit("        fmove.d #3.141592653589793,fp0"); return BType.Float;
+            case "MIN" or "MAX":
+            {
+                var t = TypeOf(c);
+                var keep = Label();
+                if (t == BType.Int)
+                {
+                    Args(c, (t, "d0"), (t, "d1"));
+                    Emit("        cmp.l   d1,d0");
+                    Emit($"        b{(name == "MIN" ? "le" : "ge")}.s  {keep}");
+                    Emit("        move.l  d1,d0");
+                }
+                else
+                {
+                    Args(c, (t, "fp0"), (t, "fp1"));
+                    Emit("        fcmp.x  fp1,fp0");
+                    Emit($"        fb{(name == "MIN" ? "le" : "ge")}   {keep}");
+                    Emit("        fmove.x fp1,fp0");
+                }
+                Emit($"{keep}:");
+                return t;
+            }
+            case "INC" or "DEC":
+            {
+                var t = TypeOf(c);
+                Args(c, (t, t == BType.Int ? "d0" : "fp0"));
+                Emit(t == BType.Int ? $"        {(name == "INC" ? "addq" : "subq")}.l  #1,d0" : $"        f{(name == "INC" ? "add" : "sub")}.l  #1,fp0");
+                return t;
+            }
+            case "RND": Args(c, (BType.Float, "fp0")); Emit("        bsr     rt_rnd"); return BType.Float;
+            case "LEN": Args(c, (BType.Str, "a0")); Emit("        bsr     rt_len"); return BType.Int;
+            case "ASC": Args(c, (BType.Str, "a0")); Emit("        bsr     rt_asc"); return BType.Int;
+            case "VAL": Args(c, (BType.Str, "a0")); Emit("        bsr     rt_val"); return BType.Float;
+            case "INSTR" or "FIND":
+            {
+                if (c.Args.Count == 2) c = c with { Args = [.. c.Args, new NumExpr(c.Line, name == "FIND" ? 0 : 1, true)] };
+                Args(c, (BType.Str, "a0"), (BType.Str, "a1"), (BType.Int, "d0"));
+                if (name == "FIND") Emit("        addq.l  #1,d0");
+                Emit("        bsr     rt_instr");
+                if (name == "FIND") Emit("        subq.l  #1,d0");
+                return BType.Int;
+            }
+            case "FINDLAST": Args(c, (BType.Str, "a0"), (BType.Str, "a1")); Emit("        bsr     rt_findlast"); return BType.Int;
+            case "PEEK" or "DEEK" or "LEEK":
+                Args(c, (BType.Int, "d0"));
+                Emit("        move.l  d0,a0");
+                if (name == "LEEK") Emit("        move.l  (a0),d0");
+                else
+                {
+                    Emit("        moveq   #0,d0");
+                    Emit(name == "PEEK" ? "        move.b  (a0),d0" : "        move.w  (a0),d0");
+                }
+                return BType.Int;
+            case "MILLIS" or "TICKS" or "TIMER":
+                if (c.Args.Count > 0) Error(c.Line, $"{name} takes no values");
+                Emit("        bsr     rt_millis");
+                return BType.Int;
+            case "TRACKPLAYING": Emit("        bsr     rt_track_playing"); return BType.Int;
+            case "TRACKPOS" or "TRACKROW":
+                Emit($"        moveq   #{(name == "TRACKROW" ? 1 : 0)},d1");
+                Emit("        bsr     rt_track_where");
+                return BType.Int;
+            case "LEFT$" or "RIGHT$" or "REPEAT$" or "WORD$":
+                Args(c, (BType.Str, "a0"), (BType.Int, "d0"));
+                Emit($"        bsr     rt_{(name == "LEFT$" ? "left" : name == "RIGHT$" ? "right" : name == "REPEAT$" ? "repeat" : "word")}");
+                return BType.Str;
+            case "MID$":
+                if (c.Args.Count == 2) c = c with { Args = [.. c.Args, new NumExpr(c.Line, -1, true)] };
+                Args(c, (BType.Str, "a0"), (BType.Int, "d0"), (BType.Int, "d1"));
+                Emit("        bsr     rt_mid");
+                return BType.Str;
+            case "CHR$": Args(c, (BType.Int, "d0")); Emit("        bsr     rt_chr"); return BType.Str;
+            case "STR$":
+                if (c.Args.Count != 1) Error(c.Line, "STR$ takes 1 value");
+                ToStr(c.Args[0]);
+                return BType.Str;
+            case "HEX$" or "HEX": Args(c, (BType.Int, "d0")); Emit("        bsr     rt_hex"); return BType.Str;
+            case "UPPER$": Args(c, (BType.Str, "a0")); Emit("        bsr     rt_upper"); return BType.Str;
+            case "LOWER$": Args(c, (BType.Str, "a0")); Emit("        bsr     rt_lower"); return BType.Str;
+            case "TRIM$": Args(c, (BType.Str, "a0")); Emit("        bsr     rt_trim"); return BType.Str;
+            case "SPACE$": Args(c, (BType.Int, "d0")); Emit("        bsr     rt_space"); return BType.Str;
+            case "STRING$":
+                if (c.Args.Count == 2 && TypeOf(c.Args[1]) != BType.Str)
+                    c = c with { Args = [c.Args[0], new CallExpr(c.Line, "CHR$", [c.Args[1]])] };
+                Args(c, (BType.Int, "d0"), (BType.Str, "a0"));
+                Emit("        bsr     rt_string");
+                return BType.Str;
+            case "REPLACE$":
+                Args(c, (BType.Str, "a0"), (BType.Str, "a1"), (BType.Str, "a2"));
+                Emit("        bsr     rt_replace");
+                return BType.Str;
+            case "INKEY$":
+                Emit("        bsr     rt_inkey");
+                return BType.Str;
+        }
+        throw new BasicError(c.Line, $"{name} is not an array, a FUNCTION or a function Nova 68 Basic knows");
+    }
+
+    // ── DATA ─────────────────────────────────────────────────────────
+
+    private void DataTable(StringBuilder sb)
+    {
+        for (var i = 0; i < _dataStmts.Count; i++)
+        {
+            sb.AppendLine($"nb_data_{i}:");
+            foreach (var v in _dataStmts[i].Values)
+            {
+                switch (v)
+                {
+                    case NumExpr { IsInt: true } n:
+                        sb.AppendLine("        dc.w    0");
+                        sb.AppendLine($"        dc.l    {(int)n.Value}");
+                        break;
+                    case NumExpr n:
+                        sb.AppendLine("        dc.w    1");
+                        sb.AppendLine($"        dc.d    {Float(n.Value)}");
+                        break;
+                    case StrExpr s:
+                        sb.AppendLine("        dc.w    2");
+                        sb.AppendLine($"        dc.l    {(s.Value.Length == 0 ? "0" : StringConstant(s.Value))}");
+                        break;
+                }
+            }
+        }
+        sb.AppendLine("nb_data_end:");
+        sb.AppendLine("        dc.w    -1");
+    }
+}

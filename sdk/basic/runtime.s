@@ -1,0 +1,1620 @@
+; Nova 68 Basic – the runtime library.
+;
+; The Basic compiler (src/Nova68.Basic) turns a program into 68k assembler that calls
+; these routines, and includes this file at the end. It needs nova68.i.
+;
+; Conventions:
+; - Numbers: whole numbers (%) in D0, decimal numbers in FP0 (double), strings in A0.
+; - Every routine may change D0–D2, A0–A2 and FP0–FP1; the others are kept.
+; - A string is a pointer to [owner.l][length.l][UTF-8 bytes, padded to even], or 0 for "".
+;   The owner is the address of the variable that holds it, 0 for a temporary string,
+;   or −1 for a constant in the program. Strings live in their own heap, which is
+;   compacted at statement boundaries: live strings are found through their owners.
+; - Arrays and loaded files come from the free RAM after the program, upwards.
+
+RT_HEAP_BASE    equ     $05000000       ; strings: 32 MB
+RT_HEAP_END     equ     $07000000       ; below it the stack, from $08000000 down
+RT_GC_RESERVE   equ     1024*1024       ; compact when less than this is free
+RT_TAB          equ     14              ; PRINT's tab stops
+RT_CBUF         equ     512             ; text buffer for printing and paths
+
+        text
+
+; ── Start and end ─────────────────────────────────────────────────
+
+; A1 = the first free address after the program.
+rt_init:
+        move.l  a1,d0
+        addq.l  #3,d0
+        and.b   #$FC,d0
+        move.l  d0,rt_perm
+        move.l  #RT_HEAP_BASE,rt_heap
+        move.l  SYS+SYS_FRAME_COUNT,d0
+        move.l  d0,rt_frame0
+        eor.l   #$2545F491,d0
+        bne.s   .seed
+        moveq   #1,d0
+.seed:  move.l  d0,rt_seed
+        move.l  #14,rt_fg
+        clr.l   rt_bg
+        move.l  #1,rt_loop
+        bsr     rt_colours
+        rom     ROM_CLS
+        rts
+
+; The end of the program: the screen stays as it is (stop or reset the machine to leave).
+rt_end: rom     ROM_WAITVBL
+        bra.s   rt_end
+
+; A0 = the message (zero-terminated). Shows it with the line and ends the program.
+rt_error:
+        move.l  a0,-(sp)
+        moveq   #9,d1                   ; red
+        moveq   #0,d2
+        rom     ROM_SETCOLOR
+        lea     rt_txt_error,a0
+        rom     ROM_PRINT
+        move.l  rt_line,d1
+        rom     ROM_PRINTDEC
+        lea     rt_txt_colon,a0
+        rom     ROM_PRINT
+        move.l  (sp)+,a0
+        rom     ROM_PRINT
+        bra     rt_end
+
+rt_err_strings: lea     rt_e_strings,a0
+        bra.s   rt_error
+rt_err_index:   lea     rt_e_index,a0
+        bra.s   rt_error
+rt_err_noarray: lea     rt_e_noarray,a0
+        bra.s   rt_error
+rt_err_div:     lea     rt_e_div,a0
+        bra.s   rt_error
+rt_err_data:    lea     rt_e_data,a0
+        bra.s   rt_error
+rt_err_memory:  lea     rt_e_memory,a0
+        bra.s   rt_error
+rt_err_load:    lea     rt_e_load,a0
+        bra     rt_error
+rt_err_nosong:  lea     rt_e_nosong,a0
+        bra     rt_error
+rt_err_dim:     lea     rt_e_dim,a0
+        bra     rt_error
+rt_err_type:    lea     rt_e_type,a0
+        bra     rt_error
+
+; ── The string heap ───────────────────────────────────────────────
+
+; D0 = length in bytes. Out: A0 = a new temporary string (bytes not filled in).
+rt_alloc:
+        move.l  d0,d1
+        add.l   #9,d1
+        and.b   #$FE,d1                 ; 8 + the length, even
+        move.l  rt_heap,a0
+        add.l   a0,d1
+        bcs     rt_err_strings
+        cmp.l   #RT_HEAP_END,d1
+        bhi     rt_err_strings
+        move.l  d1,rt_heap
+        clr.l   (a0)
+        move.l  d0,4(a0)
+        rts
+
+; At a statement boundary: compacts the heap when it is nearly full.
+rt_gc:  move.l  #RT_HEAP_END,d0
+        sub.l   rt_heap,d0
+        cmp.l   #RT_GC_RESERVE,d0
+        bhs.s   .ok
+        bsr     rt_compact
+.ok:    rts
+
+; Moves the live strings to the bottom of the heap. A string is live when its owner
+; still points at it; the owner is updated with the new address.
+rt_compact:
+        movem.l d2-d3/a2-a4,-(sp)
+        move.l  #RT_HEAP_BASE,a2        ; reads
+        move.l  a2,a3                   ; writes
+        move.l  rt_heap,a4
+.next:  cmp.l   a4,a2
+        bhs.s   .done
+        move.l  4(a2),d3
+        add.l   #9,d3
+        and.b   #$FE,d3                 ; the block's size
+        move.l  (a2),d0
+        beq.s   .skip
+        move.l  d0,a0
+        cmp.l   (a0),a2                 ; does the owner still point here?
+        bne.s   .skip
+        move.l  a3,(a0)
+        cmp.l   a2,a3
+        beq.s   .stay
+        movem.l a2-a3,-(sp)
+        move.l  a2,a1
+        move.l  a3,a2
+        move.l  d3,d0
+        bsr     rt_copy                 ; down, so copying forwards is safe
+        movem.l (sp)+,a2-a3
+.stay:  add.l   d3,a3
+.skip:  add.l   d3,a2
+        bra.s   .next
+.done:  move.l  a3,rt_heap
+        movem.l (sp)+,d2-d3/a2-a4
+        rts
+
+; Copies D0 bytes from A1 to A2, four at a time (the 68040 allows any alignment).
+; A1 and A2 move on. Changes D0 and D1.
+rt_copy:
+        move.l  d0,d1
+        lsr.l   #2,d1
+        beq.s   .bytes
+.long:  move.l  (a1)+,(a2)+
+        subq.l  #1,d1
+        bne.s   .long
+.bytes: and.w   #3,d0
+        bra.s   .bt
+.byte:  move.b  (a1)+,(a2)+
+.bt:    dbf     d0,.byte
+        rts
+
+; A0 = a string (not 0). Out: A0 = a temporary copy.
+rt_scopy:
+        move.l  a2,-(sp)
+        move.l  a0,a2
+        move.l  4(a2),d0
+        bsr     rt_alloc
+        move.l  4(a2),d0
+        lea     8(a2),a1
+        lea     8(a0),a2
+        bsr     rt_copy
+        move.l  (sp)+,a2
+        rts
+
+; A0 = the value, A1 = the variable (or array place). The variable takes the string:
+; a temporary one becomes its own, any other is copied. The old string is let go.
+rt_sassign:
+        move.l  (a1),d2                 ; the old string
+        cmp.l   d2,a0
+        beq.s   .done
+        move.l  a0,d0
+        beq.s   .store
+        tst.l   (a0)
+        beq.s   .adopt
+        move.l  a1,-(sp)
+        move.l  d2,-(sp)
+        bsr     rt_scopy
+        move.l  (sp)+,d2
+        move.l  (sp)+,a1
+.adopt: move.l  a1,(a0)
+.store: move.l  a0,(a1)
+        tst.l   d2
+        beq.s   .done
+        move.l  d2,a0
+        cmp.l   (a0),a1
+        bne.s   .done
+        clr.l   (a0)                    ; the old string is garbage now
+.done:  rts
+
+; A0 = a string that was just pushed, A1 = its place on the stack. Makes the stack
+; place its owner, so that it survives a compaction during a function call. Out: A0.
+rt_spin:
+        move.l  a0,d0
+        beq.s   .done
+        move.l  (a0),d0
+        beq.s   .own
+        cmp.l   #-1,d0
+        beq.s   .done                   ; a constant stays where it is
+        move.l  a1,-(sp)
+        bsr     rt_scopy
+        move.l  (sp)+,a1
+.own:   move.l  a1,(a0)
+.done:  rts
+
+; A0 = a string taken back from the stack: temporary again.
+rt_sunpin:
+        move.l  a0,d0
+        beq.s   .done
+        cmp.l   #-1,(a0)
+        beq.s   .done
+        clr.l   (a0)
+.done:  rts
+
+; A0 = a string. Out: A0 = a temporary string with the same text (for function results).
+rt_stemp:
+        move.l  a0,d0
+        beq.s   .done
+        tst.l   (a0)
+        beq.s   .done
+        bra     rt_scopy
+.done:  rts
+
+; Lets the string in the variable at A1 go, and empties the variable.
+rt_sclear:
+        move.l  (a1),d0
+        beq.s   .done
+        move.l  d0,a0
+        cmp.l   (a0),a1
+        bne.s   .empty
+        clr.l   (a0)
+.empty: clr.l   (a1)
+.done:  rts
+
+; Out: D0 = the length of A0 in bytes, A2 = its first byte. A0 is kept.
+rt_bytes:
+        move.l  a0,d0
+        beq.s   .empty
+        move.l  4(a0),d0
+        lea     8(a0),a2
+        rts
+.empty: moveq   #0,d0
+        lea     rt_txt_empty,a2
+        rts
+
+; A0 + A1 → A0, a new string.
+rt_concat:
+        movem.l d3-d4/a3-a4,-(sp)
+        bsr     rt_bytes
+        move.l  d0,d3
+        move.l  a2,a3
+        move.l  a1,a0
+        bsr     rt_bytes
+        move.l  d0,d4
+        move.l  a2,a4
+        move.l  d3,d0
+        add.l   d4,d0
+        bsr     rt_alloc
+        move.l  a0,-(sp)
+        lea     8(a0),a2
+        move.l  a3,a1
+        move.l  d3,d0
+        bsr     rt_copy
+        move.l  a4,a1
+        move.l  d4,d0
+        bsr     rt_copy
+        move.l  (sp)+,a0
+        movem.l (sp)+,d3-d4/a3-a4
+        rts
+
+; A0 compared with A1, byte by byte. Out: D0 = −1, 0 or 1.
+rt_scmp:
+        movem.l d3/a3,-(sp)
+        bsr     rt_bytes
+        move.l  d0,d3
+        move.l  a2,a3
+        move.l  a1,a0
+        bsr     rt_bytes                ; D0/A2 = the right one
+.loop:  tst.l   d3
+        beq.s   .lend
+        tst.l   d0
+        beq.s   .greater
+        move.b  (a3)+,d1
+        cmp.b   (a2)+,d1
+        bhi.s   .greater
+        blo.s   .less
+        subq.l  #1,d3
+        subq.l  #1,d0
+        bra.s   .loop
+.lend:  tst.l   d0
+        bne.s   .less
+        moveq   #0,d0
+        bra.s   .done
+.less:  moveq   #-1,d0
+        bra.s   .done
+.greater:
+        moveq   #1,d0
+.done:  movem.l (sp)+,d3/a3
+        rts
+
+; A0 = bytes, D0 = how many. Out: A0 = a new string with them.
+rt_snew:
+        move.l  a0,-(sp)
+        move.l  d0,-(sp)
+        bsr     rt_alloc
+        move.l  (sp)+,d0
+        move.l  (sp)+,a1
+        move.l  a0,-(sp)
+        lea     8(a0),a2
+        bsr     rt_copy
+        move.l  (sp)+,a0
+        rts
+
+; ── Numbers as text ───────────────────────────────────────────────
+
+; D0 → A0, the number in decimal.
+rt_istr:
+        lea     rt_cbuf+16,a0
+        move.l  d0,d1
+        bpl.s   .pos
+        neg.l   d1
+.pos:   move.l  d1,d2
+.digit: moveq   #0,d1
+        divul.l #10,d1:d2               ; d2 = quotient, d1 = remainder
+        add.b   #'0',d1
+        move.b  d1,-(a0)
+        tst.l   d2
+        bne.s   .digit
+        tst.l   d0
+        bpl.s   .make
+        move.b  #'-',-(a0)
+.make:  lea     rt_cbuf+16,a1
+        move.l  a1,d0
+        sub.l   a0,d0
+        bra     rt_snew
+
+; FP0 → A0, the number as text: up to 15 significant digits, whole numbers without
+; decimals, and powers of ten for very large or small numbers (1.5E+20).
+rt_fstr:
+        movem.l d3-d6/a3,-(sp)
+        fmove.x fp2,-(sp)
+        fmove.x fp3,-(sp)
+        lea     rt_cbuf,a3              ; the text is built here
+        fmove.x fp0,fp2
+        fcmp.x  fp2,fp2
+        fbun    .nan
+        ftst.x  fp2
+        fbeq    .zero
+        fboge   .notneg
+        move.b  #'-',(a3)+
+        fneg.x  fp2,fp2
+.notneg:
+        fcmp.d  #1e300,fp2
+        fbgt    .inf
+        ; e = floor(log10(v)), m = round(v · 10^(14 − e)): fifteen digits
+        flog10.x fp2,fp1
+        fintrz.x fp1,fp0
+        fcmp.x  fp0,fp1
+        fbge    .eok
+        fsub.l  #1,fp0                  ; floor for negative exponents
+.eok:   fmove.l fp0,d4                  ; d4 = e
+        moveq   #14,d0
+        sub.l   d4,d0
+        fmove.l d0,fp1
+        ftentox.x fp1,fp1
+        fmul.x  fp2,fp1
+        fint.x  fp1,fp3                 ; m, rounded to nearest
+        fcmp.d  #1e15,fp3
+        fblt    .mlow
+        addq.l  #1,d4                   ; it rounded up to 10^15
+        fdiv.l  #10,fp3
+        fint.x  fp3,fp3
+        bra.s   .mok
+.mlow:  fcmp.d  #1e14,fp3
+        fbge    .mok
+        subq.l  #1,d4                   ; log10 was a little too high
+        fmul.l  #10,fp3
+.mok:   ; The fifteen digits in rt_digits, last first
+        lea     rt_digits+15,a0
+        moveq   #14,d1
+.dig:   fmove.x fp3,fp1
+        fdiv.l  #10,fp1
+        fintrz.x fp1,fp1                ; q = m div 10
+        fmove.x fp1,fp0
+        fmul.l  #10,fp0
+        fsub.x  fp0,fp3                 ; m − 10q: the digit
+        fmove.l fp3,d2
+        add.b   #'0',d2
+        move.b  d2,-(a0)
+        fmove.x fp1,fp3
+        dbf     d1,.dig
+        moveq   #15,d6                  ; d6 = significant digits
+        lea     rt_digits,a1
+.trim:  cmp.b   #'0',-1(a1,d6.w)
+        bne.s   .trimmed
+        subq.w  #1,d6
+        bra.s   .trim
+.trimmed:
+        lea     rt_digits,a0
+        cmp.l   #15,d4
+        bge     .sci
+        cmp.l   #-5,d4
+        blt     .sci
+        tst.l   d4
+        bmi.s   .small
+        ; 0 ≤ e < 15: e + 1 digits before the point
+        move.l  d4,d0
+.ip:    move.b  (a0)+,(a3)+
+        subq.w  #1,d6
+        dbf     d0,.ip
+        tst.w   d6
+        ble     .make
+        move.b  #'.',(a3)+
+        subq.w  #1,d6
+.fp:    move.b  (a0)+,(a3)+
+        dbf     d6,.fp
+        bra     .make
+.small: ; e < 0: 0.000ddd
+        move.b  #'0',(a3)+
+        move.b  #'.',(a3)+
+        move.l  d4,d0
+        not.l   d0                      ; −e − 1 zeros
+        bra.s   .zt
+.zl:    move.b  #'0',(a3)+
+.zt:    dbf     d0,.zl
+        subq.w  #1,d6
+.sl:    move.b  (a0)+,(a3)+
+        dbf     d6,.sl
+        bra     .make
+.sci:   ; d.ddddE+xx
+        move.b  (a0)+,(a3)+
+        subq.w  #1,d6
+        ble.s   .exp
+        move.b  #'.',(a3)+
+        subq.w  #1,d6
+.sc:    move.b  (a0)+,(a3)+
+        dbf     d6,.sc
+.exp:   move.b  #'E',(a3)+
+        move.b  #'+',(a3)+
+        move.l  d4,d0
+        bpl.s   .ep
+        move.b  #'-',-1(a3)
+        neg.l   d0
+.ep:    bsr.s   .digits
+        bra.s   .make
+
+.zero:  move.b  #'0',(a3)+
+        bra.s   .make
+.nan:   move.b  #'N',(a3)+
+        move.b  #'a',(a3)+
+        move.b  #'N',(a3)+
+        bra.s   .make
+.inf:   move.b  #'I',(a3)+
+        move.b  #'n',(a3)+
+        move.b  #'f',(a3)+
+
+.make:  lea     rt_cbuf,a0
+        move.l  a3,d0
+        sub.l   a0,d0
+        bsr     rt_snew
+        fmove.x (sp)+,fp3
+        fmove.x (sp)+,fp2
+        movem.l (sp)+,d3-d6/a3
+        rts
+
+; D0 (unsigned) → decimal digits at A3, without leading zeros.
+.digits:
+        lea     rt_digits+24,a0
+.dl:    moveq   #0,d1
+        divul.l #10,d1:d0
+        add.b   #'0',d1
+        move.b  d1,-(a0)
+        tst.l   d0
+        bne.s   .dl
+.dc:    move.b  (a0)+,(a3)+
+        cmp.l   #rt_digits+24,a0
+        bne.s   .dc
+        rts
+
+; A0 = text → FP0, the number at its start: spaces, a sign, digits with a decimal
+; point and an exponent, or $hex / %binary. Text that is not a number gives 0.
+rt_val:
+        movem.l d3-d4,-(sp)
+        fmove.x fp2,-(sp)
+        bsr     rt_bytes                ; D0 bytes at A2
+        fmove.l #0,fp0
+        moveq   #0,d3                   ; minus
+.sp:    subq.l  #1,d0
+        bmi     .done
+        move.b  (a2)+,d1
+        cmp.b   #' ',d1
+        beq.s   .sp
+        cmp.b   #'-',d1
+        bne.s   .plus
+        moveq   #1,d3
+        bra.s   .first
+.plus:  cmp.b   #'+',d1
+        beq.s   .first
+        bra.s   .have
+.first: subq.l  #1,d0
+        bmi     .done
+        move.b  (a2)+,d1
+.have:  cmp.b   #'$',d1
+        beq     .hex
+        cmp.b   #'%',d1
+        beq     .bin
+        ; whole part
+        fmove.l #10,fp1
+.int:   sub.b   #'0',d1
+        cmp.b   #9,d1
+        bhi.s   .notdigit
+        fmul.x  fp1,fp0
+        ext.w   d1
+        ext.l   d1
+        fadd.l  d1,fp0
+        subq.l  #1,d0
+        bmi     .sign
+        move.b  (a2)+,d1
+        bra.s   .int
+.notdigit:
+        add.b   #'0',d1
+        cmp.b   #'.',d1
+        bne.s   .exp
+        ; decimals
+        fmove.l #1,fp1
+.dec:   subq.l  #1,d0
+        bmi.s   .sign
+        move.b  (a2)+,d1
+        sub.b   #'0',d1
+        cmp.b   #9,d1
+        bhi.s   .decend
+        fdiv.l  #10,fp1
+        ext.w   d1
+        ext.l   d1
+        fmove.l d1,fp2
+        fmul.x  fp1,fp2
+        fadd.x  fp2,fp0
+        bra.s   .dec
+.decend:
+        add.b   #'0',d1
+.exp:   or.b    #$20,d1
+        cmp.b   #'e',d1
+        bne.s   .sign
+        moveq   #0,d4                   ; the exponent
+        moveq   #0,d2                   ; its sign
+        subq.l  #1,d0
+        bmi.s   .sign
+        move.b  (a2)+,d1
+        cmp.b   #'-',d1
+        bne.s   .eplus
+        moveq   #1,d2
+        bra.s   .enext
+.eplus: cmp.b   #'+',d1
+        bne.s   .edig
+.enext: subq.l  #1,d0
+        bmi.s   .eapply
+        move.b  (a2)+,d1
+.edig:  sub.b   #'0',d1
+        cmp.b   #9,d1
+        bhi.s   .eapply
+        mulu.w  #10,d4
+        ext.w   d1
+        ext.l   d1
+        add.l   d1,d4
+        bra.s   .enext
+.eapply:
+        tst.l   d2
+        beq.s   .epos
+        neg.l   d4
+.epos:  fmove.l d4,fp1
+        ftentox.x fp1,fp1
+        fmul.x  fp1,fp0
+.sign:  tst.l   d3
+        beq.s   .done
+        fneg.x  fp0,fp0
+.done:  fmove.x (sp)+,fp2
+        movem.l (sp)+,d3-d4
+        rts
+.hex:   moveq   #0,d4
+.hl:    subq.l  #1,d0
+        bmi.s   .hdone
+        move.b  (a2)+,d1
+        cmp.b   #'9',d1
+        bhi.s   .hletter
+        sub.b   #'0',d1
+        bcs.s   .hdone
+        bra.s   .hd
+.hletter:
+        or.b    #$20,d1
+        cmp.b   #'a',d1
+        blo.s   .hdone
+        cmp.b   #'f',d1
+        bhi.s   .hdone
+        sub.b   #'a'-10,d1
+.hd:    lsl.l   #4,d4
+        or.b    d1,d4
+        bra.s   .hl
+.hdone: fmove.l d4,fp0
+        bra.s   .sign
+.bin:   moveq   #0,d4
+.bl:    subq.l  #1,d0
+        bmi.s   .hdone
+        move.b  (a2)+,d1
+        sub.b   #'0',d1
+        cmp.b   #1,d1
+        bhi.s   .hdone
+        add.l   d4,d4
+        or.b    d1,d4
+        bra.s   .bl
+
+; ── Printing ──────────────────────────────────────────────────────
+
+; Prints the string at A0.
+rt_pstr:
+        movem.l d3/a3,-(sp)
+        bsr     rt_bytes
+        move.l  d0,d3
+        move.l  a2,a3
+.chunk: tst.l   d3
+        beq.s   .done
+        ; up to RT_CBUF − 1 bytes, not splitting a UTF-8 character
+        move.l  d3,d0
+        cmp.l   #RT_CBUF-8,d0
+        bls.s   .fits
+        move.l  #RT_CBUF-8,d0
+.back:  move.b  (a3,d0.l),d1
+        and.b   #$C0,d1
+        cmp.b   #$80,d1
+        bne.s   .fits
+        subq.l  #1,d0
+        bra.s   .back
+.fits:  sub.l   d0,d3
+        lea     rt_cbuf,a0
+.copy:  move.b  (a3)+,(a0)+
+        subq.l  #1,d0
+        bne.s   .copy
+        clr.b   (a0)
+        lea     rt_cbuf,a0
+        rom     ROM_PRINT
+        bra.s   .chunk
+.done:  movem.l (sp)+,d3/a3
+        rts
+
+rt_pint:
+        move.l  d0,d1
+        rom     ROM_PRINTDEC
+        rts
+
+rt_pfloat:
+        bsr     rt_fstr
+        bra     rt_pstr
+
+rt_pnl: moveq   #10,d1
+        rom     ROM_PUTCHAR
+        rts
+
+; Spaces to the next tab stop.
+rt_ptab:
+.sp:    moveq   #' ',d1
+        rom     ROM_PUTCHAR
+        rom     ROM_GETCURSOR
+        swap    d0
+        ext.l   d0
+        divu.w  #RT_TAB,d0
+        swap    d0
+        tst.w   d0
+        bne.s   .sp
+        rts
+
+; D0 = row, D1 = column, both from 1.
+rt_locate:
+        move.l  d0,d2
+        subq.l  #1,d2
+        subq.l  #1,d1
+        rom     ROM_LOCATE
+        rts
+
+rt_ink: move.l  d0,rt_fg
+        bra.s   rt_colours
+rt_paper:
+        move.l  d0,rt_bg
+rt_colours:
+        move.l  rt_fg,d1
+        move.l  rt_bg,d2
+        rom     ROM_SETCOLOR
+        rts
+
+; ── Input ─────────────────────────────────────────────────────────
+
+; Reads a line typed on the keyboard, with backspace. Out: A0 = the text.
+rt_input:
+        movem.l d3/a3,-(sp)
+        lea     rt_ibuf,a3
+.key:   moveq   #1,d1
+        rom     ROM_GETCHAR
+        cmp.l   #10,d0
+        beq.s   .enter
+        cmp.l   #13,d0
+        beq.s   .enter
+        cmp.l   #8,d0
+        beq.s   .bs
+        cmp.l   #32,d0
+        blo.s   .key
+        cmp.l   #rt_ibuf+RT_CBUF-8,a3
+        bhs.s   .key
+        move.l  d0,d3
+        move.l  d0,d1
+        rom     ROM_PUTCHAR
+        move.l  d3,d0
+        move.l  a3,a0
+        bsr     rt_utf8
+        move.l  a0,a3
+        bra.s   .key
+.bs:    cmp.l   #rt_ibuf,a3
+        beq.s   .key
+.bsl:   move.b  -(a3),d0                ; take away a whole UTF-8 character
+        and.b   #$C0,d0
+        cmp.b   #$80,d0
+        beq.s   .bsl
+        rom     ROM_GETCURSOR
+        move.l  d0,d3
+        swap    d3
+        subq.w  #1,d3                   ; one column back
+        bmi.s   .key
+        move.w  d0,d2
+        ext.l   d2
+        move.w  d3,d1
+        ext.l   d1
+        movem.l d1-d2,-(sp)
+        rom     ROM_LOCATE
+        moveq   #' ',d1
+        rom     ROM_PUTCHAR
+        movem.l (sp)+,d1-d2
+        rom     ROM_LOCATE
+        bra     .key
+.enter: bsr     rt_pnl
+        lea     rt_ibuf,a0
+        move.l  a3,d0
+        sub.l   a0,d0
+        bsr     rt_snew
+        movem.l (sp)+,d3/a3
+        rts
+
+; D0 = a Unicode character → its UTF-8 bytes at A0, which moves on.
+rt_utf8:
+        cmp.l   #$80,d0
+        bhs.s   .two
+        move.b  d0,(a0)+
+        rts
+.two:   cmp.l   #$800,d0
+        bhs.s   .three
+        move.l  d0,d1
+        lsr.l   #6,d1
+        or.b    #$C0,d1
+        move.b  d1,(a0)+
+        bra.s   .last1
+.three: cmp.l   #$10000,d0
+        bhs.s   .four
+        move.l  d0,d1
+        lsr.l   #8,d1
+        lsr.l   #4,d1
+        or.b    #$E0,d1
+        move.b  d1,(a0)+
+        bra.s   .last2
+.four:  move.l  d0,d1
+        moveq   #18,d2
+        lsr.l   d2,d1
+        or.b    #$F0,d1
+        move.b  d1,(a0)+
+        move.l  d0,d1
+        lsr.l   #8,d1
+        lsr.l   #4,d1
+        and.b   #$3F,d1
+        or.b    #$80,d1
+        move.b  d1,(a0)+
+.last2: move.l  d0,d1
+        lsr.l   #6,d1
+        and.b   #$3F,d1
+        or.b    #$80,d1
+        move.b  d1,(a0)+
+.last1: move.l  d0,d1
+        and.b   #$3F,d1
+        or.b    #$80,d1
+        move.b  d1,(a0)+
+        rts
+
+; INKEY$: the character typed, or "".
+rt_inkey:
+        moveq   #0,d1
+        rom     ROM_GETCHAR
+        tst.l   d0
+        bne.s   rt_chr
+        sub.l   a0,a0
+        rts
+
+; D0 = a Unicode character → A0, a string with it (CHR$).
+rt_chr: lea     rt_cbuf,a0
+        bsr     rt_utf8
+        move.l  a0,d0
+        lea     rt_cbuf,a0
+        sub.l   a0,d0
+        bra     rt_snew
+
+; ── String functions ──────────────────────────────────────────────
+
+; A0 → D0, the number of characters (UTF-8 continuation bytes are not counted).
+rt_len: bsr     rt_bytes
+        moveq   #0,d1
+        bra.s   .t
+.l:     move.b  (a2)+,d2
+        and.b   #$C0,d2
+        cmp.b   #$80,d2
+        beq.s   .t
+        addq.l  #1,d1
+.t:     subq.l  #1,d0
+        bpl.s   .l
+        move.l  d1,d0
+        rts
+
+; A0 = a string, D0 = a character index from 0 → D0 = its byte offset (at most the length).
+rt_charoff:
+        movem.l d3-d4,-(sp)
+        move.l  d0,d3
+        bsr     rt_bytes
+        move.l  d0,d4                   ; the length
+        moveq   #0,d0                   ; the offset
+        tst.l   d3
+        ble.s   .done
+.l:     cmp.l   d4,d0
+        bhs.s   .done
+        addq.l  #1,d0
+.cont:  cmp.l   d4,d0
+        bhs.s   .count
+        move.b  (a2,d0.l),d1
+        and.b   #$C0,d1
+        cmp.b   #$80,d1
+        bne.s   .count
+        addq.l  #1,d0
+        bra.s   .cont
+.count: subq.l  #1,d3
+        bne.s   .l
+.done:  movem.l (sp)+,d3-d4
+        rts
+
+; A0 = a string, D0..D1 = byte offsets → A0, the bytes in between.
+rt_sub: cmp.l   d0,d1
+        bls.s   .empty
+        sub.l   d0,d1
+        lea     8(a0,d0.l),a0
+        move.l  d1,d0
+        bra     rt_snew
+.empty: sub.l   a0,a0
+        rts
+
+; LEFT$(A0, D0)
+rt_left:
+        move.l  a0,-(sp)
+        bsr     rt_charoff
+        move.l  d0,d1
+        moveq   #0,d0
+        move.l  (sp)+,a0
+        bra.s   rt_sub
+
+; RIGHT$(A0, D0)
+rt_right:
+        movem.l d3/a3,-(sp)
+        move.l  a0,a3
+        move.l  d0,d3
+        bsr     rt_len
+        sub.l   d3,d0
+        bpl.s   .ok
+        moveq   #0,d0
+.ok:    move.l  a3,a0
+        bsr     rt_charoff
+        move.l  a3,a0
+        move.l  d0,-(sp)
+        bsr     rt_bytes
+        move.l  d0,d1
+        move.l  (sp)+,d0
+        movem.l (sp)+,d3/a3
+        bra.s   rt_sub
+
+; MID$(A0, D0 = start from 1, D1 = count, or −1 for the rest)
+rt_mid: movem.l d3-d4/a3,-(sp)
+        move.l  a0,a3
+        move.l  d1,d4
+        subq.l  #1,d0
+        bpl.s   .s
+        moveq   #0,d0
+.s:     move.l  d0,d3
+        bsr     rt_charoff
+        exg     d0,d3                   ; d3 = start offset, d0 = start index
+        tst.l   d4
+        bmi.s   .rest
+        add.l   d4,d0
+        move.l  a3,a0
+        bsr     rt_charoff
+        move.l  d0,d1
+        bra.s   .cut
+.rest:  move.l  a3,a0
+        bsr     rt_bytes
+        move.l  d0,d1
+.cut:   move.l  d3,d0
+        move.l  a3,a0
+        movem.l (sp)+,d3-d4/a3
+        bra     rt_sub
+
+; ASC(A0) → D0, the first character's code, 0 for "".
+rt_asc: bsr     rt_bytes
+        tst.l   d0
+        beq.s   .done
+        moveq   #0,d0
+        move.b  (a2)+,d0
+        cmp.b   #$C0,d0
+        blo.s   .done
+        moveq   #0,d1                   ; continuation bytes
+        cmp.b   #$E0,d0
+        bhs.s   .three
+        and.b   #$1F,d0
+        moveq   #1,d1
+        bra.s   .cont
+.three: cmp.b   #$F0,d0
+        bhs.s   .four
+        and.b   #$0F,d0
+        moveq   #2,d1
+        bra.s   .cont
+.four:  and.b   #$07,d0
+        moveq   #3,d1
+.cont:  lsl.l   #6,d0
+        move.b  (a2)+,d2
+        and.b   #$3F,d2
+        or.b    d2,d0
+        subq.l  #1,d1
+        bne.s   .cont
+.done:  rts
+
+; UPPER$ and LOWER$: A-Z and the Latin-1 letters such as å, ä, ö.
+rt_upper:
+        moveq   #1,d2
+        bra.s   rt_case
+rt_lower:
+        moveq   #0,d2
+rt_case:
+        move.l  d2,-(sp)
+        move.l  a0,d0
+        beq     .none
+        bsr     rt_scopy
+        move.l  (sp)+,d2
+        move.l  4(a0),d0
+        lea     8(a0),a1
+        bra.s   .t
+.l:     move.b  (a1)+,d1
+        cmp.b   #$C3,d1                 ; Latin-1 letters: C3 80–9E ↔ C3 A0–BE
+        bne.s   .ascii
+        tst.l   d0
+        beq.s   .t
+        move.b  (a1),d1
+        tst.l   d2
+        beq.s   .ldown
+        cmp.b   #$A0,d1
+        blo.s   .nx
+        cmp.b   #$BE,d1
+        bhi.s   .nx
+        cmp.b   #$B7,d1                 ; ÷
+        beq.s   .nx
+        sub.b   #$20,(a1)
+        bra.s   .nx
+.ldown: cmp.b   #$80,d1
+        blo.s   .nx
+        cmp.b   #$9E,d1
+        bhi.s   .nx
+        cmp.b   #$97,d1                 ; ×
+        beq.s   .nx
+        add.b   #$20,(a1)
+.nx:    addq.l  #1,a1
+        subq.l  #1,d0
+        bra.s   .t
+.ascii: tst.l   d2
+        beq.s   .adown
+        cmp.b   #'a',d1
+        blo.s   .t
+        cmp.b   #'z',d1
+        bhi.s   .t
+        sub.b   #32,-1(a1)
+        bra.s   .t
+.adown: cmp.b   #'A',d1
+        blo.s   .t
+        cmp.b   #'Z',d1
+        bhi.s   .t
+        add.b   #32,-1(a1)
+.t:     subq.l  #1,d0
+        bpl.s   .l
+        rts
+.none:  addq.l  #4,sp
+        rts
+
+; INSTR(A0 in, A1 find, D0 = start from 1) → D0 = the place from 1, 0 if not found.
+rt_instr:
+        movem.l d3-d6/a3-a4,-(sp)
+        move.l  a0,a4
+        move.l  a1,-(sp)
+        subq.l  #1,d0
+        bpl.s   .s
+        moveq   #0,d0
+.s:     move.l  d0,d6                   ; the character index we start at
+        bsr     rt_charoff
+        move.l  d0,d3                   ; byte offset
+        move.l  (sp)+,a0
+        bsr     rt_bytes
+        move.l  d0,d4                   ; the length of find
+        move.l  a2,a3
+        move.l  a4,a0
+        bsr     rt_bytes
+        move.l  d0,d5                   ; the length of in
+.try:   move.l  d5,d0
+        sub.l   d3,d0
+        cmp.l   d4,d0
+        blt.s   .none
+        moveq   #0,d0
+.cmp:   cmp.l   d4,d0
+        beq.s   .found
+        move.l  d3,d1
+        add.l   d0,d1
+        move.b  (a2,d1.l),d1
+        cmp.b   (a3,d0.l),d1
+        bne.s   .advance
+        addq.l  #1,d0
+        bra.s   .cmp
+.advance:
+        addq.l  #1,d3                   ; next character
+        addq.l  #1,d6
+.cont:  cmp.l   d5,d3
+        bhs.s   .none
+        move.b  (a2,d3.l),d1
+        and.b   #$C0,d1
+        cmp.b   #$80,d1
+        bne.s   .try
+        addq.l  #1,d3
+        bra.s   .cont
+.found: move.l  d6,d0
+        addq.l  #1,d0
+        bra.s   .done
+.none:  moveq   #0,d0
+.done:  movem.l (sp)+,d3-d6/a3-a4
+        rts
+
+; FINDLAST(A0, A1) → D0, the last place from 0, −1 if not found.
+rt_findlast:
+        movem.l d3-d4/a3-a4,-(sp)
+        move.l  a0,a3
+        move.l  a1,a4
+        moveq   #-1,d3
+        moveq   #1,d4
+.l:     move.l  a3,a0
+        move.l  a4,a1
+        move.l  d4,d0
+        bsr     rt_instr
+        tst.l   d0
+        beq.s   .done
+        move.l  d0,d3
+        subq.l  #1,d3
+        move.l  d0,d4
+        addq.l  #1,d4
+        bra.s   .l
+.done:  move.l  d3,d0
+        movem.l (sp)+,d3-d4/a3-a4
+        rts
+
+; HEX(D0) → A0, without leading zeros.
+rt_hex: lea     rt_cbuf+16,a0
+.l:     move.l  d0,d1
+        and.b   #15,d1
+        add.b   #'0',d1
+        cmp.b   #'9',d1
+        bls.s   .d
+        addq.b  #'A'-'9'-1,d1
+.d:     move.b  d1,-(a0)
+        lsr.l   #4,d0
+        bne.s   .l
+        lea     rt_cbuf+16,a1
+        move.l  a1,d0
+        sub.l   a0,d0
+        bra     rt_snew
+
+; REPEAT$(A0, D0) → A0, the text D0 times.
+rt_repeat:
+        movem.l d3-d4/a3,-(sp)
+        move.l  a0,a3
+        move.l  d0,d3
+        bgt.s   .ok
+        moveq   #0,d3
+.ok:    bsr     rt_bytes
+        move.l  d0,d4
+        mulu.l  d3,d0
+        bsr     rt_alloc
+        move.l  a0,-(sp)
+        lea     8(a0),a2
+        cmp.l   #1,d4
+        beq.s   .fill
+        bra.s   .times
+.copy:  move.l  a3,d0
+        beq.s   .times
+        lea     8(a3),a1
+        move.l  d4,d0
+        bsr     rt_copy
+.times: subq.l  #1,d3
+        bpl.s   .copy
+        bra.s   .done
+.fill:  ; one character: four at a time
+        move.b  8(a3),d0
+        move.b  d0,d1
+        lsl.w   #8,d1
+        move.b  d0,d1
+        move.w  d1,d0
+        swap    d1
+        move.w  d0,d1
+        move.l  d3,d0
+        lsr.l   #2,d0
+        beq.s   .fb
+.fl:    move.l  d1,(a2)+
+        subq.l  #1,d0
+        bne.s   .fl
+.fb:    and.w   #3,d3
+        bra.s   .ft
+.fbl:   move.b  d1,(a2)+
+.ft:    dbf     d3,.fbl
+.done:  move.l  (sp)+,a0
+        movem.l (sp)+,d3-d4/a3
+        rts
+
+; SPACE$(D0)
+rt_space:
+        lea     rt_txt_space,a0
+        bra.s   rt_repeat
+
+; STRING$(D0 times, A0 = a text whose first character is repeated)
+rt_string:
+        movem.l d3/a3,-(sp)
+        move.l  d0,d3
+        move.l  a0,a3
+        moveq   #1,d0
+        bsr     rt_left
+        move.l  d3,d0
+        movem.l (sp)+,d3/a3
+        bra     rt_repeat
+
+; TRIM$(A0): without spaces at the start and the end.
+rt_trim:
+        move.l  a0,d0
+        beq.s   .none
+        bsr     rt_bytes
+        moveq   #0,d1                   ; start
+        move.l  d0,d2                   ; end
+.s:     cmp.l   d2,d1
+        bhs.s   .cut
+        cmp.b   #' ',(a2,d1.l)
+        bne.s   .e
+        addq.l  #1,d1
+        bra.s   .s
+.e:     cmp.b   #' ',-1(a2,d2.l)
+        bne.s   .cut
+        subq.l  #1,d2
+        bra.s   .e
+.cut:   move.l  d1,d0
+        move.l  d2,d1
+        bra     rt_sub
+.none:  rts
+
+; REPLACE$(A0 text, A1 old, A2 new) → A0
+rt_replace:
+        movem.l d3-d7/a3-a5,-(sp)
+        move.l  a0,a3                   ; text
+        move.l  a2,a5                   ; new
+        move.l  a1,a0
+        bsr     rt_bytes
+        move.l  d0,d4                   ; old's length
+        beq     .copy
+        move.l  a2,a4                   ; old's bytes
+        move.l  a5,a0
+        bsr     rt_bytes
+        move.l  d0,d5                   ; new's length
+        move.l  a2,a5                   ; new's bytes
+        move.l  a3,a0
+        bsr     rt_bytes
+        move.l  d0,d6                   ; text length
+        move.l  a2,a3                   ; text bytes
+        ; first count, then build (d7 = 0: count, 1: build)
+        moveq   #0,d7
+.pass:  moveq   #0,d3                   ; read offset
+        moveq   #0,d2                   ; result length
+.scan:  move.l  d6,d0
+        sub.l   d3,d0
+        cmp.l   d4,d0
+        blt.s   .tail
+        moveq   #0,d0
+.m:     cmp.l   d4,d0
+        beq.s   .hit
+        move.l  d3,d1
+        add.l   d0,d1
+        move.b  (a3,d1.l),d1
+        cmp.b   (a4,d0.l),d1
+        bne.s   .miss
+        addq.l  #1,d0
+        bra.s   .m
+.hit:   tst.l   d7
+        beq.s   .hc
+        moveq   #0,d0
+        bra.s   .ht
+.hl:    move.b  (a5,d0.l),(a1)+
+        addq.l  #1,d0
+.ht:    cmp.l   d5,d0
+        blo.s   .hl
+.hc:    add.l   d5,d2
+        add.l   d4,d3
+        bra.s   .scan
+.miss:  tst.l   d7
+        beq.s   .mc
+        move.b  (a3,d3.l),(a1)+
+.mc:    addq.l  #1,d2
+        addq.l  #1,d3
+        bra.s   .scan
+.tail:  cmp.l   d6,d3
+        bhs.s   .end
+        tst.l   d7
+        beq.s   .tc
+        move.b  (a3,d3.l),(a1)+
+.tc:    addq.l  #1,d2
+        addq.l  #1,d3
+        bra.s   .tail
+.end:   tst.l   d7
+        bne.s   .done
+        move.l  d2,d0
+        bsr     rt_alloc
+        move.l  a0,-(sp)
+        lea     8(a0),a1
+        moveq   #1,d7
+        bra     .pass
+.done:  move.l  (sp)+,a0
+        movem.l (sp)+,d3-d7/a3-a5
+        rts
+.copy:  move.l  a3,a0
+        movem.l (sp)+,d3-d7/a3-a5
+        bra     rt_stemp
+
+; WORD$(A0, D0): word number D0 (from 1), separated by spaces.
+rt_word:
+        movem.l d3-d4,-(sp)
+        move.l  d0,d3
+        move.l  a0,a1
+        bsr     rt_bytes
+        move.l  d0,d4                   ; length
+        moveq   #0,d1                   ; position
+.word:  cmp.l   d4,d1                   ; skip spaces
+        bhs.s   .none
+        cmp.b   #' ',(a2,d1.l)
+        bne.s   .start
+        addq.l  #1,d1
+        bra.s   .word
+.start: move.l  d1,d0
+.in:    cmp.l   d4,d1
+        bhs.s   .end
+        cmp.b   #' ',(a2,d1.l)
+        beq.s   .end
+        addq.l  #1,d1
+        bra.s   .in
+.end:   subq.l  #1,d3
+        bgt.s   .word
+        bmi.s   .none
+        move.l  a1,a0
+        movem.l (sp)+,d3-d4
+        bra     rt_sub
+.none:  sub.l   a0,a0
+        movem.l (sp)+,d3-d4
+        rts
+
+; ── Numbers ───────────────────────────────────────────────────────
+
+; FP0 → FP0 rounded down (INT).
+rt_floor:
+        fintrz.x fp0,fp1
+        fcmp.x  fp1,fp0
+        fbge    .ok
+        fsub.l  #1,fp1
+.ok:    fmove.x fp1,fp0
+        rts
+
+; FP0 ^ FP1 → FP0. Whole powers are multiplied out, so 2^10 is exactly 1024.
+rt_pow: fmove.x fp2,-(sp)
+        fintrz.x fp1,fp2
+        fcmp.x  fp1,fp2
+        fbne    .general
+        fmove.l fp2,d0
+        move.l  d0,d1
+        bpl.s   .pos
+        neg.l   d1
+.pos:   cmp.l   #1024,d1
+        bhi.s   .general
+        fmove.x fp0,fp2                 ; the base
+        fmove.l #1,fp0
+.loop:  tst.l   d1
+        beq.s   .whole
+        btst    #0,d1
+        beq.s   .square
+        fmul.x  fp2,fp0
+.square:
+        fmul.x  fp2,fp2
+        lsr.l   #1,d1
+        bra.s   .loop
+.whole: tst.l   d0
+        bpl.s   .done
+        fmove.l #1,fp2
+        fdiv.x  fp0,fp2
+        fmove.x fp2,fp0
+        bra.s   .done
+.general:
+        flogn.x fp0,fp0                 ; e^(y · ln x)
+        fmul.x  fp1,fp0
+        fetox.x fp0,fp0
+.done:  fmove.x (sp)+,fp2
+        rts
+
+; RND(FP0) → FP0, from 0 up to (not including) the number.
+rt_rnd: move.l  rt_seed,d0              ; xorshift32
+        move.l  d0,d1
+        lsl.l   #8,d1
+        lsl.l   #5,d1
+        eor.l   d1,d0
+        move.l  d0,d1
+        moveq   #17,d2
+        lsr.l   d2,d1
+        eor.l   d1,d0
+        move.l  d0,d1
+        lsl.l   #5,d1
+        eor.l   d1,d0
+        move.l  d0,rt_seed
+        lsr.l   #8,d0                   ; 24 bits
+        fmove.l d0,fp1
+        fdiv.l  #16777216,fp1
+        fmul.x  fp1,fp0
+        rts
+
+; RANDOMIZE D0
+rt_randomize:
+        tst.l   d0
+        bne.s   .ok
+        moveq   #1,d0
+.ok:    move.l  d0,rt_seed
+        rts
+
+; MILLIS() → D0, from the frame counter.
+rt_millis:
+        move.l  SYS+SYS_FRAME_COUNT,d0
+        sub.l   rt_frame0,d0
+        mulu.l  #1000,d0
+        divu.l  #60,d0
+        rts
+
+; WAIT D0 milliseconds (in whole frames).
+rt_wait:
+        mulu.l  #60,d0
+        add.l   #999,d0
+        divu.l  #1000,d0
+        move.l  d0,-(sp)
+        bra.s   .t
+.l:     rom     ROM_WAITVBL
+.t:     subq.l  #1,(sp)
+        bpl.s   .l
+        addq.l  #4,sp
+        rts
+
+; ── Arrays ────────────────────────────────────────────────────────
+; An array: [dimensions.l][element size.l][count per dimension.l …][elements].
+
+; D0 = element size, D1 = dimensions; the highest indices are on the stack, the
+; first pushed first. Out: A0 = a new array, all zero.
+rt_dim: movem.l d3-d5,-(sp)
+        move.l  d0,d3
+        move.l  d1,d4
+        ; the size: element size × the product of (index + 1)
+        move.l  d3,d5
+        lea     16(sp),a1               ; the last pushed index (after the return address)
+        move.l  d4,d0
+.size:  move.l  (a1)+,d1
+        bmi     rt_err_index
+        addq.l  #1,d1
+        mulu.l  d1,d5
+        subq.l  #1,d0
+        bne.s   .size
+        move.l  d4,d0
+        lsl.l   #2,d0
+        addq.l  #8,d0
+        add.l   d0,d5                   ; plus the header
+        move.l  rt_perm,a0
+        move.l  a0,d0
+        add.l   d5,d0
+        bcs     rt_err_memory
+        cmp.l   #RT_HEAP_BASE,d0
+        bhi     rt_err_memory
+        addq.l  #3,d0
+        and.b   #$FC,d0
+        move.l  d0,rt_perm
+        ; clear it
+        move.l  a0,a1
+        move.l  d5,d0
+.clr:   clr.b   (a1)+
+        subq.l  #1,d0
+        bne.s   .clr
+        move.l  d4,(a0)
+        move.l  d3,4(a0)
+        ; the counts, first dimension first: they are on the stack in reverse
+        lea     16(sp),a1
+        add.l   d4,a1
+        add.l   d4,a1
+        add.l   d4,a1
+        add.l   d4,a1
+        lea     8(a0),a2
+        move.l  d4,d0
+.cnt:   move.l  -(a1),d1
+        addq.l  #1,d1
+        move.l  d1,(a2)+
+        subq.l  #1,d0
+        bne.s   .cnt
+        movem.l (sp)+,d3-d5
+        rts
+
+; A0 = the array, D1 = the number of indices, which are on the stack (the first
+; pushed first). Out: A0 = the element's address.
+rt_aelem:
+        move.l  a0,d0
+        beq     rt_err_noarray
+        cmp.l   (a0),d1
+        bne     rt_err_index
+        movem.l d3-d4,-(sp)
+        moveq   #0,d3                   ; the flat index
+        lea     12(sp),a1
+        add.l   d1,a1
+        add.l   d1,a1
+        add.l   d1,a1
+        add.l   d1,a1                   ; past the first index
+        lea     8(a0),a2                ; the counts
+.l:     move.l  -(a1),d0                ; the next index
+        move.l  (a2)+,d4
+        cmp.l   d4,d0
+        bhs     rt_err_index            ; also negative
+        mulu.l  d4,d3
+        add.l   d0,d3
+        subq.l  #1,d1
+        bne.s   .l
+        mulu.l  4(a0),d3
+        add.l   d3,a2                   ; a2 is now at the elements
+        move.l  a2,a0
+        movem.l (sp)+,d3-d4
+        rts
+
+; ── DATA ──────────────────────────────────────────────────────────
+; Items: [type.w: 0 whole, 1 decimal, 2 text, −1 end][value: .l, .d or a string pointer]
+
+rt_read_next:
+        move.l  rt_dptr,a1
+        move.w  (a1)+,d1
+        bmi     rt_err_data
+        rts
+
+rt_read_int:
+        bsr.s   rt_read_next
+        cmp.w   #1,d1
+        beq.s   .float
+        bhi     rt_err_type
+        move.l  (a1)+,d0
+        move.l  a1,rt_dptr
+        rts
+.float: fmove.d (a1)+,fp0
+        move.l  a1,rt_dptr
+        fintrz.x fp0,fp0
+        fmove.l fp0,d0
+        rts
+
+rt_read_float:
+        bsr.s   rt_read_next
+        cmp.w   #1,d1
+        beq.s   .float
+        bhi     rt_err_type
+        fmove.l (a1)+,fp0
+        move.l  a1,rt_dptr
+        rts
+.float: fmove.d (a1)+,fp0
+        move.l  a1,rt_dptr
+        rts
+
+rt_read_str:
+        bsr.s   rt_read_next
+        cmp.w   #2,d1
+        beq.s   .str
+        cmp.w   #1,d1
+        beq.s   .float
+        move.l  (a1)+,d0
+        move.l  a1,rt_dptr
+        bra     rt_istr
+.float: fmove.d (a1)+,fp0
+        move.l  a1,rt_dptr
+        bra     rt_fstr
+.str:   move.l  (a1)+,a0
+        move.l  a1,rt_dptr
+        rts
+
+; ── Music ─────────────────────────────────────────────────────────
+
+; Copies the string at A0 to rt_cbuf with a zero at the end. Out: A0 = rt_cbuf.
+rt_cstring:
+        bsr     rt_bytes
+        lea     rt_cbuf,a0
+        cmp.l   #RT_CBUF-1,d0
+        bls.s   .t
+        move.l  #RT_CBUF-1,d0
+        bra.s   .t
+.l:     move.b  (a2)+,(a0)+
+.t:     subq.l  #1,d0
+        bpl.s   .l
+        clr.b   (a0)
+        lea     rt_cbuf,a0
+        rts
+
+; TRACK LOAD A0: loads a .n68s song into the free RAM.
+rt_track_load:
+        bsr     rt_cstring
+        move.l  rt_perm,a1
+        move.l  #RT_HEAP_BASE,d1
+        sub.l   a1,d1
+        rom     ROM_LOAD
+        tst.l   d0
+        bmi     rt_err_load
+        move.l  rt_perm,a0
+        move.l  a0,rt_song
+        add.l   d0,a0
+        move.l  a0,d0
+        addq.l  #3,d0
+        and.b   #$FC,d0
+        move.l  d0,rt_perm
+        rts
+
+rt_track_play:
+        move.l  rt_song,d0
+        beq     rt_err_nosong
+        move.l  d0,a0
+        move.l  rt_loop,d1
+        rom     ROM_MUSICPLAY
+        rts
+
+rt_track_stop:
+        rom     ROM_MUSICSTOP
+        rts
+
+; → D0 = 1 while a song is playing
+rt_track_playing:
+        rom     ROM_MUSICPOS
+        addq.l  #1,d0
+        beq.s   .no
+        moveq   #1,d0
+.no:    rts
+
+; → D0 = the position in the order list, or the row (D1 = 0 / 1)
+rt_track_where:
+        move.l  d1,-(sp)
+        rom     ROM_MUSICPOS
+        move.l  (sp)+,d1
+        tst.l   d0
+        bmi.s   .none
+        tst.l   d1
+        bne.s   .row
+        swap    d0
+.row:   ext.l   d0
+        and.l   #$FFFF,d0
+        rts
+.none:  moveq   #0,d0
+        rts
+
+        data
+
+rt_txt_error:   dc.b    10,"Error in line ",0
+rt_txt_colon:   dc.b    ": ",0
+rt_e_strings:   dc.b    "out of string space",0
+rt_e_index:     dc.b    "index outside the array",0
+rt_e_noarray:   dc.b    "the array has not been created with DIM",0
+rt_e_div:       dc.b    "division by zero",0
+rt_e_data:      dc.b    "no more DATA to READ",0
+rt_e_memory:    dc.b    "out of memory",0
+rt_e_load:      dc.b    "the file could not be loaded",0
+rt_e_nosong:    dc.b    "no song has been loaded with TRACK LOAD",0
+rt_e_dim:       dc.b    "the array already exists",0
+rt_e_type:      dc.b    "the DATA is text, not a number",0
+        even
+rt_txt_empty:   dc.l    0
+rt_txt_space:   dc.l    -1,1
+                dc.b    " ",0
+        even
+
+        bss
+
+rt_perm:        ds.l    1
+rt_heap:        ds.l    1
+rt_line:        ds.l    1
+rt_seed:        ds.l    1
+rt_frame0:      ds.l    1
+rt_fg:          ds.l    1
+rt_bg:          ds.l    1
+rt_dptr:        ds.l    1
+rt_song:        ds.l    1
+rt_loop:        ds.l    1
+rt_digits:      ds.b    24
+rt_cbuf:        ds.b    RT_CBUF
+rt_ibuf:        ds.b    RT_CBUF
+        even
+
+        text
