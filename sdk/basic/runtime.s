@@ -38,29 +38,30 @@ rt_init:
         move.l  #14,rt_fg
         clr.l   rt_bg
         move.l  #1,rt_loop
-        bsr     rt_colours
         bsr     rt_ginit
-        rom     ROM_CLS
-        rts
+        bra     rt_cls
 
 ; The end of the program: the screen stays as it is (stop or reset the machine to leave).
-rt_end: rom     ROM_WAITVBL
-        bra.s   rt_end
+rt_end: bsr     rt_show
+.wait:  rom     ROM_WAITVBL
+        bra.s   .wait
 
 ; A0 = the message (zero-terminated). Shows it with the line and ends the program.
+; It uses no strings, so that it also works when the string heap is full.
 rt_error:
         move.l  a0,-(sp)
-        moveq   #9,d1                   ; red
-        moveq   #0,d2
-        rom     ROM_SETCOLOR
-        lea     rt_txt_error,a0
-        rom     ROM_PRINT
-        move.l  rt_line,d1
-        rom     ROM_PRINTDEC
+        move.l  #9,rt_fg                ; red
+        tst.l   rt_ccol
+        beq.s   .col
+        bsr     rt_pnl
+.col:   lea     rt_txt_error,a0
+        bsr     rt_pcstr
+        move.l  rt_line,d0
+        bsr     rt_pint
         lea     rt_txt_colon,a0
-        rom     ROM_PRINT
+        bsr     rt_pcstr
         move.l  (sp)+,a0
-        rom     ROM_PRINT
+        bsr     rt_pcstr
         bra     rt_end
 
 rt_err_strings: lea     rt_e_strings,a0
@@ -84,6 +85,8 @@ rt_err_dim:     lea     rt_e_dim,a0
 rt_err_type:    lea     rt_e_type,a0
         bra     rt_error
 rt_err_nobank:  lea     rt_e_nobank,a0
+        bra     rt_error
+rt_err_screen:  lea     rt_e_screen,a0
         bra     rt_error
 
 ; ── The string heap ───────────────────────────────────────────────
@@ -618,58 +621,94 @@ rt_val:
         bra.s   .bl
 
 ; ── Printing ──────────────────────────────────────────────────────
+; Basic has its own text console (graphics.s): it prints with the ROM's font in the
+; screen being drawn, whatever its size, and also when double buffering.
 
 ; Prints the string at A0.
 rt_pstr:
+        bsr     rt_bytes                ; D0 bytes at A2
+        bra.s   rt_pbytes
+
+; Prints the zero-terminated UTF-8 text at A0.
+rt_pcstr:
+        move.l  a0,a2
+        moveq   #0,d0
+.len:   tst.b   (a0)+
+        beq.s   rt_pbytes
+        addq.l  #1,d0
+        bra.s   .len
+
+; Prints D0 bytes of UTF-8 at A2.
+rt_pbytes:
         movem.l d3/a3,-(sp)
-        bsr     rt_bytes
         move.l  d0,d3
         move.l  a2,a3
-.chunk: tst.l   d3
-        beq.s   .done
-        ; up to RT_CBUF − 1 bytes, not splitting a UTF-8 character
-        move.l  d3,d0
-        cmp.l   #RT_CBUF-8,d0
-        bls.s   .fits
-        move.l  #RT_CBUF-8,d0
-.back:  move.b  (a3,d0.l),d1
-        and.b   #$C0,d1
-        cmp.b   #$80,d1
-        bne.s   .fits
-        subq.l  #1,d0
-        bra.s   .back
-.fits:  sub.l   d0,d3
-        lea     rt_cbuf,a0
-.copy:  move.b  (a3)+,(a0)+
-        subq.l  #1,d0
-        bne.s   .copy
-        clr.b   (a0)
-        lea     rt_cbuf,a0
-        rom     ROM_PRINT
-        bra.s   .chunk
+.next:  subq.l  #1,d3
+        bmi.s   .done
+        moveq   #0,d0
+        move.b  (a3)+,d0
+        cmp.b   #$C0,d0
+        blo.s   .put
+        moveq   #0,d1                   ; a character of several bytes
+        cmp.b   #$E0,d0
+        bhs.s   .c3
+        and.b   #$1F,d0
+        moveq   #1,d1
+        bra.s   .cont
+.c3:    cmp.b   #$F0,d0
+        bhs.s   .c4
+        and.b   #$0F,d0
+        moveq   #2,d1
+        bra.s   .cont
+.c4:    and.b   #$07,d0
+        moveq   #3,d1
+.cont:  tst.l   d3
+        beq.s   .put
+        lsl.l   #6,d0
+        move.b  (a3)+,d2
+        subq.l  #1,d3
+        and.b   #$3F,d2
+        or.b    d2,d0
+        subq.l  #1,d1
+        bne.s   .cont
+.put:   bsr     rt_putc
+        bra.s   .next
 .done:  movem.l (sp)+,d3/a3
         rts
 
+; Prints D0 in decimal (without using the string heap).
 rt_pint:
+        lea     rt_cbuf+16,a2
         move.l  d0,d1
-        rom     ROM_PRINTDEC
-        rts
+        bpl.s   .pos
+        neg.l   d1
+.pos:   move.l  d1,d2
+.digit: moveq   #0,d1
+        divul.l #10,d1:d2
+        add.b   #'0',d1
+        move.b  d1,-(a2)
+        tst.l   d2
+        bne.s   .digit
+        tst.l   d0
+        bpl.s   .print
+        move.b  #'-',-(a2)
+.print: lea     rt_cbuf+16,a0
+        move.l  a0,d0
+        sub.l   a2,d0
+        bra     rt_pbytes
 
 rt_pfloat:
         bsr     rt_fstr
         bra     rt_pstr
 
-rt_pnl: moveq   #10,d1
-        rom     ROM_PUTCHAR
-        rts
+rt_pnl: moveq   #10,d0
+        bra     rt_putc
 
 ; Spaces to the next tab stop.
 rt_ptab:
-.sp:    moveq   #' ',d1
-        rom     ROM_PUTCHAR
-        rom     ROM_GETCURSOR
-        swap    d0
-        ext.l   d0
+.sp:    moveq   #' ',d0
+        bsr     rt_putc
+        move.l  rt_ccol,d0
         divu.w  #RT_TAB,d0
         swap    d0
         tst.w   d0
@@ -678,20 +717,27 @@ rt_ptab:
 
 ; D0 = row, D1 = column, both from 1.
 rt_locate:
-        move.l  d0,d2
-        subq.l  #1,d2
+        subq.l  #1,d0
+        bpl.s   .r
+        moveq   #0,d0
+.r:     cmp.l   rt_crows,d0
+        blo.s   .rok
+        move.l  rt_crows,d0
+        subq.l  #1,d0
+.rok:   move.l  d0,rt_crow
         subq.l  #1,d1
-        rom     ROM_LOCATE
+        bpl.s   .c
+        moveq   #0,d1
+.c:     cmp.l   rt_ccols,d1
+        bls.s   .cok
+        move.l  rt_ccols,d1
+.cok:   move.l  d1,rt_ccol
         rts
 
 rt_ink: move.l  d0,rt_fg
-        bra.s   rt_colours
+        rts
 rt_paper:
         move.l  d0,rt_bg
-rt_colours:
-        move.l  rt_fg,d1
-        move.l  rt_bg,d2
-        rom     ROM_SETCOLOR
         rts
 
 ; ── Input ─────────────────────────────────────────────────────────
@@ -699,6 +745,7 @@ rt_colours:
 ; Reads a line typed on the keyboard, with backspace. Out: A0 = the text.
 rt_input:
         movem.l d3/a3,-(sp)
+        bsr     rt_show                 ; with double buffering, show what has been drawn
         lea     rt_ibuf,a3
 .key:   moveq   #1,d1
         rom     ROM_GETCHAR
@@ -713,8 +760,7 @@ rt_input:
         cmp.l   #rt_ibuf+RT_CBUF-8,a3
         bhs.s   .key
         move.l  d0,d3
-        move.l  d0,d1
-        rom     ROM_PUTCHAR
+        bsr     rt_putc
         move.l  d3,d0
         move.l  a3,a0
         bsr     rt_utf8
@@ -726,22 +772,13 @@ rt_input:
         and.b   #$C0,d0
         cmp.b   #$80,d0
         beq.s   .bsl
-        rom     ROM_GETCURSOR
-        move.l  d0,d3
-        swap    d3
-        subq.w  #1,d3                   ; one column back
-        bmi.s   .key
-        move.w  d0,d2
-        ext.l   d2
-        move.w  d3,d1
-        ext.l   d1
-        movem.l d1-d2,-(sp)
-        rom     ROM_LOCATE
-        moveq   #' ',d1
-        rom     ROM_PUTCHAR
-        movem.l (sp)+,d1-d2
-        rom     ROM_LOCATE
-        bra     .key
+        tst.l   rt_ccol
+        beq.s   .key
+        subq.l  #1,rt_ccol
+        moveq   #' ',d0
+        bsr     rt_putc
+        subq.l  #1,rt_ccol
+        bra.s   .key
 .enter: bsr     rt_pnl
         lea     rt_ibuf,a0
         move.l  a3,d0
@@ -1598,6 +1635,7 @@ rt_e_nosong:    dc.b    "no song has been loaded with TRACK LOAD",0
 rt_e_dim:       dc.b    "the array already exists",0
 rt_e_type:      dc.b    "the DATA is text, not a number",0
 rt_e_nobank:    dc.b    "no image has been loaded into that bank with IMAGE LOAD",0
+rt_e_screen:    dc.b    "SCREEN can be 320, 180 or 640, 360 or 1280, 720",0
         even
 rt_txt_empty:   dc.l    0
 rt_txt_space:   dc.l    -1,1

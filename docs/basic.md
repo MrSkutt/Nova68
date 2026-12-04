@@ -12,7 +12,7 @@ NEXT
 - **In the editor:** File → New Basic Program, or open a `.bas` file. F5 compiles and runs it, and breakpoints and stepping work on the Basic lines.
 - **On the command line:** `dotnet run --project src/Nova68.Host -- prog.bas` compiles and runs, and `nova68-asm prog.bas` only compiles. `nova68-asm -S prog.bas` also writes the assembler that was made, as `prog.bas.s`.
 
-The examples are in [examples/basic](../examples/basic): `tour.bas` goes through the language, `guess.bas` is a guessing game, `stars.bas` animates the text screen to music, `graphics.bas` draws a picture, `sprites.bas` flies a rocket among bouncing stars, and in `steer.bas` you steer it yourself.
+The examples are in [examples/basic](../examples/basic): `tour.bas` goes through the language, `guess.bas` is a guessing game, `stars.bas` animates the text screen to music, `graphics.bas` draws a picture, `sprites.bas` flies a rocket among bouncing stars, in `steer.bas` you steer it yourself, and `bounce.bas` bounces balls in 320 × 180 with double buffering.
 
 ## The language
 
@@ -45,13 +45,24 @@ It follows AMOS Like Basic, so its manual applies; this is a summary.
 | `LOCAL v, w$` | Variables of the procedure's own |
 | `DATA 1, "a"`, `READ v`, `RESTORE label` | Values in the program |
 | `INC v`, `DEC v`, `SWAP a, b` | |
-| `WAIT VBL`, `WAIT ms` | Waits for the next frame, or a time |
+| `WAIT VBL`, `WAIT ms` | Waits for the next frame (and with `DOUBLE BUFFER` shows what has been drawn), or a time |
 | `RANDOMIZE n` | Starts the random numbers from n |
 | `TRACK LOAD "song.n68s"`, `TRACK PLAY`, `TRACK STOP`, `TRACK LOOP 0/1` | Plays a tracker song with the ROM's player (convert `.amostrk` songs with `nova68-convert`) |
 | `PALETTE n, $RRGGBB`, `BACKDROP $RRGGBB` | Colours of the video chip |
 | `POKE a, v`, `DOKE`, `LOKE` | Writes a byte, word or long to memory |
 | `ASM` … `END ASM` | 68k assembler, as it is, in the middle of the program |
 | `END` | Ends the program; the screen stays as it is |
+
+### Screens and double buffering
+
+| Command | Does |
+|---|---|
+| `SCREEN width, height` | The resolution: `320, 180`, `640, 360` (the start) or `1280, 720`, all with 256 colours. The screen is cleared |
+| `SCREEN WIDTH`, `SCREEN HEIGHT` | Functions: the resolution |
+| `DOUBLE BUFFER` | Draws in a hidden screen from now on; `WAIT VBL` shows it and drawing goes on in the other one, so nothing flickers. That one holds the picture from two frames ago, so redraw everything each frame, for example with `CLSG` or a background first |
+| `DOUBLE BUFFER OFF` | Back to drawing in the screen that is shown |
+
+Basic prints its text itself, with the ROM's 8 × 8 font, in the screen being drawn: 40 × 22 characters in 320 × 180, 80 × 45 in 640 × 360 and 160 × 90 in 1280 × 720. So `PRINT` works in every resolution and with double buffering. With double buffering, `INPUT` and the end of the program show what has been drawn.
 
 ### Graphics
 
@@ -157,4 +168,4 @@ PRINT N%
 
 ## Not yet
 
-Screens and layers, double buffering, bobs, pixel-exact collisions (`HIT`), sprite groups and effects, `SAM`, files (`OPEN`, `PRINT #`), and `ON ERROR`.
+Layers (the tile layers), bobs, pixel-exact collisions (`HIT`), sprite groups and effects, `SAM`, files (`OPEN`, `PRINT #`), and `ON ERROR`.

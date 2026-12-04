@@ -18,15 +18,258 @@ RT_FILL_STACK   equ     16384           ; points waiting in FILL
 
         text
 
-; Called by rt_init.
+; Called by rt_init: the ROM's text screen, single buffered.
 rt_ginit:
-        move.l  VID+VID_BITMAP,rt_gscr
+        move.l  VID+VID_BITMAP,d0
+        move.l  d0,rt_gscr
+        move.l  d0,rt_front
+        clr.l   rt_dbl
         moveq   #0,d0
         move.w  VID+VID_WIDTH,d0
         move.l  d0,rt_gw
         move.w  VID+VID_HEIGHT,d0
         move.l  d0,rt_gh
         move.l  #15,rt_inkg
+        bra     rt_cinit
+
+; ── Screens and double buffering ──────────────────────────────────
+; rt_front is the bitmap shown, rt_gscr the one drawn in. They are the same unless
+; DOUBLE BUFFER is on; then WAIT VBL shows the drawn one and drawing goes on in the other.
+
+; Free RAM for a screen: D0 = bytes → A0, on 16 bytes.
+rt_palloc:
+        move.l  rt_perm,d1
+        add.l   #15,d1
+        and.b   #$F0,d1
+        move.l  d1,a0
+        add.l   d0,d1
+        bcs     rt_err_memory
+        cmp.l   #RT_HEAP_BASE,d1
+        bhi     rt_err_memory
+        move.l  d1,rt_perm
+        rts
+
+; SCREEN D0 = width, D1 = height: 320 × 180, 640 × 360 or 1280 × 720.
+rt_screen:
+        movem.l d3-d4,-(sp)
+        moveq   #0,d3                   ; the mode
+        cmp.l   #320,d0
+        bne.s   .m1
+        cmp.l   #180,d1
+        beq.s   .ok
+.m1:    moveq   #1,d3
+        cmp.l   #640,d0
+        bne.s   .m3
+        cmp.l   #360,d1
+        beq.s   .ok
+.m3:    moveq   #3,d3
+        cmp.l   #1280,d0
+        bne     rt_err_screen
+        cmp.l   #720,d1
+        bne     rt_err_screen
+.ok:    move.l  d0,rt_gw
+        move.l  d1,rt_gh
+        mulu.l  d1,d0
+        move.l  d0,d4                   ; the size
+        bsr     rt_palloc
+        move.l  a0,rt_front
+        move.l  a0,rt_gscr
+        tst.l   rt_dbl
+        beq.s   .single
+        move.l  d4,d0
+        bsr     rt_palloc
+        move.l  a0,rt_gscr
+.single:
+        move.w  d3,VID+VID_MODE
+        move.l  rt_front,VID+VID_BITMAP
+        bsr     rt_cinit
+        ; both buffers cleared
+        move.l  rt_gscr,-(sp)
+        move.l  rt_front,rt_gscr
+        bsr     rt_cls
+        move.l  (sp)+,rt_gscr
+        bsr     rt_cls
+        movem.l (sp)+,d3-d4
+        rts
+
+; DOUBLE BUFFER: D0 = 1 on, 0 off
+rt_double:
+        tst.l   d0
+        beq.s   .off
+        tst.l   rt_dbl
+        bne.s   .done
+        move.l  rt_gw,d0
+        mulu.l  rt_gh,d0
+        bsr     rt_palloc
+        move.l  a0,rt_gscr
+        move.l  #1,rt_dbl
+        ; the new buffer starts as a copy of what is shown
+        move.l  rt_front,a1
+        bra     rt_blit_screen
+.off:   tst.l   rt_dbl
+        beq.s   .done
+        clr.l   rt_dbl
+        bsr.s   rt_show_now
+.done:  rts
+
+; Shows the buffer being drawn in (DOUBLE BUFFER OFF, the end of the program, INPUT).
+rt_show:
+        tst.l   rt_dbl
+        beq.s   rt_show_done
+rt_show_now:
+        move.l  rt_gscr,d0
+        move.l  d0,VID+VID_BITMAP
+        move.l  d0,rt_front
+        tst.l   rt_dbl
+        beq.s   rt_show_done
+        ; keep drawing in a copy, so that the picture shown does not change under it
+        move.l  rt_front,a1
+        bra     rt_blit_screen
+rt_show_done:
+        rts
+
+; WAIT VBL: with double buffering, the drawn picture is shown from this frame on, and
+; drawing goes on in the other buffer, which has the picture from two frames ago.
+rt_waitvbl:
+        tst.l   rt_dbl
+        beq.s   .plain
+        move.l  rt_gscr,VID+VID_BITMAP
+        rom     ROM_WAITVBL
+        move.l  rt_front,d0
+        move.l  rt_gscr,rt_front
+        move.l  d0,rt_gscr
+        rts
+.plain: rom     ROM_WAITVBL
+        rts
+
+; Copies the screen at A1 to the one being drawn in, by the blitter.
+rt_blit_screen:
+        lea     BLT,a0
+.busy:  btst    #0,BLT_CMD+3(a0)
+        bne.s   .busy
+        move.l  a1,BLT_SRC(a0)
+        move.l  rt_gw,BLT_SRC_STRIDE(a0)
+        move.l  rt_gscr,BLT_DST(a0)
+        move.l  rt_gw,BLT_DST_STRIDE(a0)
+        move.w  rt_gw+2,BLT_W(a0)
+        move.w  rt_gh+2,BLT_H(a0)
+        clr.w   BLT_SRC_W(a0)
+        clr.w   BLT_SRC_H(a0)
+        clr.w   BLT_FORMAT(a0)
+        clr.w   BLT_FLAGS(a0)
+        move.l  #BLT_COPY,BLT_CMD(a0)
+.wait:  btst    #0,BLT_CMD+3(a0)
+        bne.s   .wait
+        rts
+
+; ── The text console ──────────────────────────────────────────────
+
+rt_cinit:
+        move.l  rt_gw,d0
+        lsr.l   #3,d0
+        move.l  d0,rt_ccols
+        move.l  rt_gh,d0
+        lsr.l   #3,d0
+        move.l  d0,rt_crows
+        clr.l   rt_ccol
+        clr.l   rt_crow
+        rts
+
+; CLS: the screen in the PAPER colour, the cursor at the top left.
+rt_cls: clr.l   rt_ccol
+        clr.l   rt_crow
+        bra     rt_clsg
+
+; D0 = a Unicode character: printed at the cursor in INK on PAPER. 10 is a new line.
+rt_putc:
+        cmp.l   #10,d0
+        beq     rt_cnl
+        cmp.l   #13,d0
+        bne.s   .char
+        clr.l   rt_ccol
+        rts
+.char:  move.l  rt_ccol,d1
+        cmp.l   rt_ccols,d1
+        blo.s   .fits
+        move.l  d0,-(sp)
+        bsr     rt_cnl                  ; past the right edge: the next line
+        move.l  (sp)+,d0
+.fits:  cmp.l   #255,d0
+        bls.s   .known
+        moveq   #'?',d0
+.known: move.l  ROM_BASE+$10,a1
+        lea     (a1,d0.l*8),a1          ; the glyph
+        move.l  rt_crow,d1
+        lsl.l   #3,d1
+        mulu.l  rt_gw,d1
+        move.l  rt_ccol,d2
+        lsl.l   #3,d2
+        add.l   d2,d1
+        move.l  rt_gscr,a0
+        add.l   d1,a0
+        movem.l d3-d5,-(sp)
+        move.b  rt_fg+3,d3
+        move.b  rt_bg+3,d4
+        moveq   #7,d5
+.row:   move.b  (a1)+,d0
+        moveq   #7,d1
+.px:    add.b   d0,d0
+        bcc.s   .bg
+        move.b  d3,(a0)+
+        dbf     d1,.px
+        bra.s   .rend
+.bg:    move.b  d4,(a0)+
+        dbf     d1,.px
+.rend:  add.l   rt_gw,a0
+        subq.l  #8,a0
+        dbf     d5,.row
+        movem.l (sp)+,d3-d5
+        addq.l  #1,rt_ccol
+        rts
+
+; A new line; at the bottom the text scrolls up.
+rt_cnl: clr.l   rt_ccol
+        addq.l  #1,rt_crow
+        move.l  rt_crow,d0
+        cmp.l   rt_crows,d0
+        blo.s   .ok
+        subq.l  #1,rt_crow
+        bra.s   rt_cscroll
+.ok:    rts
+
+; Moves the text up one line (8 pixels) and clears the bottom line, by the blitter.
+rt_cscroll:
+        lea     BLT,a0
+.busy:  btst    #0,BLT_CMD+3(a0)
+        bne.s   .busy
+        move.l  rt_gw,d0
+        move.l  rt_gscr,a1
+        move.l  a1,BLT_DST(a0)
+        lsl.l   #3,d0
+        add.l   d0,a1
+        move.l  a1,BLT_SRC(a0)
+        move.l  rt_gw,BLT_SRC_STRIDE(a0)
+        move.l  rt_gw,BLT_DST_STRIDE(a0)
+        move.w  rt_gw+2,BLT_W(a0)
+        move.l  rt_gh,d0
+        subq.l  #8,d0
+        move.w  d0,BLT_H(a0)
+        clr.w   BLT_SRC_W(a0)
+        clr.w   BLT_SRC_H(a0)
+        clr.w   BLT_FORMAT(a0)
+        clr.w   BLT_FLAGS(a0)
+        move.l  #BLT_COPY,BLT_CMD(a0)
+.wait:  btst    #0,BLT_CMD+3(a0)
+        bne.s   .wait
+        ; the bottom line in the PAPER colour
+        mulu.l  rt_gw,d0
+        add.l   rt_gscr,d0
+        move.l  d0,BLT_DST(a0)
+        move.w  #8,BLT_H(a0)
+        move.l  rt_bg,BLT_FILL_COLOR(a0)
+        move.l  #BLT_FILL,BLT_CMD(a0)
+.wait2: btst    #0,BLT_CMD+3(a0)
+        bne.s   .wait2
         rts
 
 ; INKG D0
@@ -809,6 +1052,12 @@ rt_joyaxis:
         bss
 
 rt_gscr:        ds.l    1
+rt_front:       ds.l    1
+rt_dbl:         ds.l    1
+rt_ccol:        ds.l    1
+rt_crow:        ds.l    1
+rt_ccols:       ds.l    1
+rt_crows:       ds.l    1
 rt_gw:          ds.l    1
 rt_gh:          ds.l    1
 rt_inkg:        ds.l    1

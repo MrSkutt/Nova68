@@ -442,6 +442,86 @@ public class BasicTests
         }
     }
 
+    /// <summary>Compiles and starts a program; the test runs the frames.</summary>
+    private static (Machine M, string Dir) Start(string source)
+    {
+        var dir = Directory.CreateTempSubdirectory("nova68-basic").FullName;
+        var path = Path.Combine(dir, "test.bas");
+        File.WriteAllText(path, source);
+        var r = BasicCompiler.CompileFile(path, Options());
+        Assert.True(r.Success, string.Join("\n", r.Errors));
+        File.WriteAllBytes(Path.Combine(dir, "test.n68"), r.Assembly.Output);
+        var m = new Machine();
+        m.LoadRom(SystemRom.Load());
+        m.Host.Mount(dir);
+        m.Host.BootPath = "test.n68";
+        m.Reset();
+        return (m, dir);
+    }
+
+    private const uint Mailbox = 0x03F0_0000;
+
+    [Fact]
+    public void Screen_sets_the_resolution()
+    {
+        var (m, dir) = Start($"""
+            SCREEN 320, 180
+            LOKE {Mailbox}, SCREEN WIDTH : LOKE {Mailbox + 4}, SCREEN HEIGHT
+            INKG 5 : BAR 0, 0, 9, 9 : PRINT "Hi"
+            LOKE {Mailbox + 8}, POINT(5, 5) : LOKE {Mailbox + 12}, POINT(319, 179) : LOKE {Mailbox + 16}, POINT(320, 5)
+            """);
+        using var _ = m;
+        for (var i = 0; i < 10; i++) m.RunFrame();
+        Directory.Delete(dir, true);
+        Assert.Equal(0u, m.Video.Read(Video.Mode, 2));
+        Assert.Equal(320u, m.Bus.Read32(Mailbox));
+        Assert.Equal(180u, m.Bus.Read32(Mailbox + 4));
+        Assert.Equal(14u, m.Bus.Read32(Mailbox + 8));                   // the text was printed over the bar
+        Assert.Equal(0u, m.Bus.Read32(Mailbox + 12));
+        Assert.Equal(0xFFFFFFFFu, m.Bus.Read32(Mailbox + 16));          // outside: −1
+    }
+
+    [Fact]
+    public void Double_buffering_shows_the_picture_at_wait_vbl()
+    {
+        var (m, dir) = Start($"""
+            DOUBLE BUFFER
+            INKG 7 : BAR 0, 0, 9, 9
+            LOKE {Mailbox}, 1
+            REPEAT : UNTIL LEEK({Mailbox + 4}) = 1
+            WAIT VBL
+            LOKE {Mailbox}, 2
+            INKG 8 : BAR 0, 0, 9, 9
+            REPEAT : UNTIL LEEK({Mailbox + 4}) = 2
+            WAIT VBL
+            LOKE {Mailbox}, 3
+            DO : LOOP
+            """);
+        using var _ = m;
+        byte Shown() => m.Bus.Ram[m.Video.Read(Video.Bitmap, 4) + 5 * 640 + 5];
+        void Until(uint mark)
+        {
+            for (var i = 0; i < 30 && m.Bus.Read32(Mailbox) != mark; i++) m.RunFrame();
+            Assert.Equal(mark, m.Bus.Read32(Mailbox));
+        }
+
+        Until(1);
+        var first = m.Video.Read(Video.Bitmap, 4);
+        Assert.NotEqual(7, Shown());                                    // drawn, but not shown yet
+        m.Bus.Write32(Mailbox + 4, 1);
+        Until(2);
+        Assert.Equal(7, Shown());                                       // WAIT VBL showed it
+        var second = m.Video.Read(Video.Bitmap, 4);
+        Assert.NotEqual(first, second);
+        m.RunFrame();
+        Assert.Equal(7, Shown());                                       // the colour 8 bar is still hidden
+        m.Bus.Write32(Mailbox + 4, 2);
+        Until(3);
+        Assert.Equal(8, Shown());
+        Assert.Equal(first, m.Video.Read(Video.Bitmap, 4));            // the buffers take turns
+        Directory.Delete(dir, true);
+    }
+
     [Fact]
     public void Runtime_errors_show_the_line()
     {

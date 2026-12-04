@@ -14,7 +14,8 @@ public static class BasicSyntax
         "OR", "XOR", "NOT", "MOD", "DIV", "CLS", "LOCATE", "INK", "PAPER", "WAIT", "VBL", "TRACK", "LOAD", "PLAY",
         "STOP", "POKE", "DOKE", "LOKE", "PALETTE", "BACKDROP", "RANDOMIZE", "ASM", "AT", "REM",
         "PLOT", "LINE", "BOX", "BAR", "CIRCLE", "CIRCLEF", "ELLIPSE", "FILL", "CLSG", "INKG", "TEXT", "SPRITE", "IMAGE",
-        "OFF", "POS", "MOVE", "FRAME", "ZOOM", "ROTATE", "ALPHA", "HANDLE", "PRIORITY",
+        "OFF", "POS", "MOVE", "FRAME", "ZOOM", "ROTATE", "ALPHA", "HANDLE", "PRIORITY", "SCREEN", "DOUBLE", "BUFFER",
+        "WIDTH", "HEIGHT",
     };
 
     private static readonly HashSet<string> Functions = new(StringComparer.OrdinalIgnoreCase)

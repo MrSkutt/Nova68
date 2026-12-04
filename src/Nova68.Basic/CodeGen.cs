@@ -726,7 +726,16 @@ public sealed class CodeGen
         switch (c.Name)
         {
             case "CLS":
-                Emit("        rom     ROM_CLS");
+                Emit("        bsr     rt_cls");
+                break;
+            case "SCREEN":
+                Need(2);
+                Args(c, (BType.Int, "d0"), (BType.Int, "d1"));
+                Emit("        bsr     rt_screen");
+                break;
+            case "DOUBLE BUFFER":
+                ToInt(c.Args[0]);
+                Emit("        bsr     rt_double");
                 break;
             case "LOCATE":
                 Need(2);
@@ -743,7 +752,7 @@ public sealed class CodeGen
                 Emit($"        bsr     rt_{c.Name.ToLowerInvariant()}");
                 break;
             case "WAIT VBL":
-                Emit("        rom     ROM_WAITVBL");
+                Emit("        bsr     rt_waitvbl");
                 break;
             case "WAIT":
                 Need(1);
@@ -1239,7 +1248,7 @@ public sealed class CodeGen
         ["WORD$"] = BType.Str, ["INKEY$"] = BType.Str,
         ["KEYSTATE"] = BType.Int, ["JOYSTATE"] = BType.Int, ["JOYAXIS"] = BType.Int,
         ["MOUSEX"] = BType.Int, ["MOUSEY"] = BType.Int, ["MOUSEKEY"] = BType.Int, ["MOUSEWHEEL"] = BType.Int,
-        ["POINT"] = BType.Int, ["HITBOX"] = BType.Int, ["SPRITE#X"] = BType.Float, ["SPRITE#Y"] = BType.Float,
+        ["POINT"] = BType.Int, ["HITBOX"] = BType.Int, ["SCREEN WIDTH"] = BType.Int, ["SCREEN HEIGHT"] = BType.Int, ["SPRITE#X"] = BType.Float, ["SPRITE#Y"] = BType.Float,
         ["SPRITE#WIDTH"] = BType.Int, ["SPRITE#HEIGHT"] = BType.Int, ["SPRITE#FRAME"] = BType.Int, ["SPRITE#VISIBLE"] = BType.Int,
     };
 
@@ -1804,6 +1813,9 @@ public sealed class CodeGen
             case "MOUSEWHEEL":
                 Emit("        move.w  INP+INP_MOUSE_WHEEL,d0");
                 Emit("        ext.l   d0");
+                return BType.Int;
+            case "SCREEN WIDTH" or "SCREEN HEIGHT":
+                Emit($"        move.l  {(name == "SCREEN WIDTH" ? "rt_gw" : "rt_gh")},d0");
                 return BType.Int;
             case "POINT" or "HITBOX":
                 Args(c, (BType.Int, "d0"), (BType.Int, "d1"));

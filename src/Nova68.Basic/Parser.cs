@@ -23,6 +23,7 @@ public sealed class Parser
         "OR", "XOR", "NOT", "MOD", "DIV", "CLS", "LOCATE", "INK", "PAPER", "WAIT", "VBL", "TRACK", "POKE", "DOKE",
         "LOKE", "PALETTE", "BACKDROP", "RANDOMIZE", "ASM", "AT",
         "PLOT", "LINE", "BOX", "BAR", "CIRCLE", "CIRCLEF", "ELLIPSE", "FILL", "CLSG", "INKG", "TEXT", "SPRITE", "IMAGE",
+        "SCREEN", "DOUBLE",
     ];
 
     private static readonly HashSet<string> SpriteCommands =
@@ -373,6 +374,19 @@ public sealed class Parser
                 else list.Add(new CommandStmt(line, "SPRITE", Arguments(null)));
                 break;
             }
+            case "SCREEN":
+                _p++;
+                list.Add(new CommandStmt(line, "SCREEN", Arguments(null)));
+                break;
+            case "DOUBLE":
+            {
+                _p++;
+                Expect("BUFFER");
+                var on = !(Cur.Kind == Tok.Ident && Cur.Text == "OFF");
+                if (Cur.Kind == Tok.Ident && Cur.Text is "ON" or "OFF") _p++;
+                list.Add(new CommandStmt(line, "DOUBLE BUFFER", [new NumExpr(line, on ? 1 : 0, true)]));
+                break;
+            }
             case "IMAGE":
                 _p++;
                 Expect("LOAD");
@@ -718,6 +732,9 @@ public sealed class Parser
                 Expect(")");
                 return e;
             }
+            case Tok.Ident when t.Text == "SCREEN" && Peek().Kind == Tok.Ident && Peek().Text is "WIDTH" or "HEIGHT":
+                _p++;
+                return new CallExpr(t.Line, "SCREEN " + Next().Text, []);
             case Tok.Ident when t.Text.EndsWith('#') && Peek().Kind == Tok.Ident:
             {
                 // SPRITE#X(no) and the like
