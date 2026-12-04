@@ -768,6 +768,44 @@ rt_bank_get:
         beq     rt_err_nobank
         rts
 
+; ── Controllers and the mouse ─────────────────────────────────────
+
+; JOYSTATE: D0 = the controller 1–4, D1 = the button's bit → D0 = 1 while it is held
+rt_joystate:
+        subq.l  #1,d0
+        cmp.l   #3,d0
+        bhi.s   .no
+        lsl.l   #4,d0
+        lea     INP+INP_PAD+PAD_BUTTONS,a0
+        move.w  (a0,d0.l),d0
+        btst    d1,d0
+        sne     d0
+        and.l   #1,d0
+        rts
+.no:    moveq   #0,d0
+        rts
+
+; JOYAXIS: D0 = the controller 1–4, D1 = 0 LeftX, 1 LeftY, 2 RightX, 3 RightY, 4 LT, 5 RT
+; → D0 = −100…100 (the triggers 0…100)
+rt_joyaxis:
+        subq.l  #1,d0
+        cmp.l   #3,d0
+        bhi.s   .no
+        lsl.l   #4,d0
+        add.l   d1,d1
+        add.l   d1,d0
+        lea     INP+INP_PAD+PAD_LX,a0
+        move.w  (a0,d0.l),d0
+        ext.l   d0
+        muls.l  #100,d0
+        divs.l  #32767,d0
+        cmp.l   #-100,d0
+        bge.s   .ok
+        moveq   #-100,d0
+.ok:    rts
+.no:    moveq   #0,d0
+        rts
+
         bss
 
 rt_gscr:        ds.l    1

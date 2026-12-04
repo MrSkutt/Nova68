@@ -23,6 +23,7 @@ public static class BasicSyntax
         "ASC", "VAL", "INSTR", "FIND", "FINDLAST", "PEEK", "DEEK", "LEEK", "MILLIS", "TICKS", "TIMER", "TRACKPLAYING",
         "TRACKPOS", "TRACKROW", "PI", "LEFT$", "RIGHT$", "MID$", "CHR$", "STR$", "HEX$", "HEX", "UPPER$", "LOWER$",
         "SPACE$", "STRING$", "TRIM$", "REPEAT$", "REPLACE$", "WORD$", "INKEY$", "POINT", "HITBOX", "SPRITE#",
+        "KEYSTATE", "JOYSTATE", "JOYAXIS", "MOUSEX", "MOUSEY", "MOUSEKEY", "MOUSEWHEEL",
     };
 
     public static List<Token> Tokenize(string line)

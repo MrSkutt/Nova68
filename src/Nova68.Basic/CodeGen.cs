@@ -1237,13 +1237,16 @@ public sealed class CodeGen
         ["HEX$"] = BType.Str, ["HEX"] = BType.Str, ["UPPER$"] = BType.Str, ["LOWER$"] = BType.Str, ["SPACE$"] = BType.Str,
         ["STRING$"] = BType.Str, ["TRIM$"] = BType.Str, ["REPEAT$"] = BType.Str, ["REPLACE$"] = BType.Str,
         ["WORD$"] = BType.Str, ["INKEY$"] = BType.Str,
+        ["KEYSTATE"] = BType.Int, ["JOYSTATE"] = BType.Int, ["JOYAXIS"] = BType.Int,
+        ["MOUSEX"] = BType.Int, ["MOUSEY"] = BType.Int, ["MOUSEKEY"] = BType.Int, ["MOUSEWHEEL"] = BType.Int,
         ["POINT"] = BType.Int, ["HITBOX"] = BType.Int, ["SPRITE#X"] = BType.Float, ["SPRITE#Y"] = BType.Float,
         ["SPRITE#WIDTH"] = BType.Int, ["SPRITE#HEIGHT"] = BType.Int, ["SPRITE#FRAME"] = BType.Int, ["SPRITE#VISIBLE"] = BType.Int,
     };
 
     /// <summary>Built-ins that are used without brackets.</summary>
     private static bool IsBuiltinName(string name) =>
-        name is "INKEY$" or "MILLIS" or "TICKS" or "TIMER" or "TRACKPLAYING" or "TRACKPOS" or "TRACKROW" or "PI";
+        name is "INKEY$" or "MILLIS" or "TICKS" or "TIMER" or "TRACKPLAYING" or "TRACKPOS" or "TRACKROW" or "PI"
+            or "MOUSEX" or "MOUSEY" or "MOUSEKEY" or "MOUSEWHEEL";
 
     public BType TypeOf(Expr e)
     {
@@ -1764,6 +1767,44 @@ public sealed class CodeGen
             case "INKEY$":
                 Emit("        bsr     rt_inkey");
                 return BType.Str;
+            case "KEYSTATE":
+            {
+                if (c.Args.Count != 1) Error(c.Line, "KEYSTATE takes the key's name, for example KEYSTATE(\"Left\")");
+                var code = c.Args[0] switch
+                {
+                    StrExpr s => Keys.Code(s.Value) ?? throw new BasicError(c.Line, $"Unknown key \"{s.Value}\" (see the key names in docs/basic.md)"),
+                    NumExpr { IsInt: true } n => (int)n.Value,
+                    _ => throw new BasicError(c.Line, "KEYSTATE needs the key's name in quotation marks, or its key code"),
+                };
+                if (code is < 1 or > 255) Error(c.Line, "Key codes are 1–255");
+                Emit($"        btst    #{code & 7},INP+INP_KEYS+{code >> 3}");
+                Emit("        sne     d0");
+                Emit("        and.l   #1,d0");
+                return BType.Int;
+            }
+            case "JOYSTATE" or "JOYAXIS":
+            {
+                if (c.Args.Count != 2 || c.Args[1] is not StrExpr part)
+                    throw new BasicError(c.Line, $"{name} takes the controller (1–4) and the name in quotation marks, for example {name}(1, \"{(name == "JOYSTATE" ? "A" : "LeftX")}\")");
+                var which = (name == "JOYSTATE" ? Keys.Button(part.Value) : Keys.Axis(part.Value))
+                    ?? throw new BasicError(c.Line, $"Unknown {(name == "JOYSTATE" ? "button" : "axis")} \"{part.Value}\"");
+                Args(new CallExpr(c.Line, name, [c.Args[0]]), (BType.Int, "d0"));
+                Emit($"        moveq   #{which},d1");
+                Emit($"        bsr     rt_{name.ToLowerInvariant()}");
+                return BType.Int;
+            }
+            case "MOUSEX" or "MOUSEY":
+                Emit($"        move.w  INP+INP_MOUSE_{name[5]},d0");
+                Emit("        ext.l   d0");
+                return BType.Int;
+            case "MOUSEKEY":
+                Emit("        moveq   #0,d0");
+                Emit("        move.w  INP+INP_MOUSE_BTN,d0");
+                return BType.Int;
+            case "MOUSEWHEEL":
+                Emit("        move.w  INP+INP_MOUSE_WHEEL,d0");
+                Emit("        ext.l   d0");
+                return BType.Int;
             case "POINT" or "HITBOX":
                 Args(c, (BType.Int, "d0"), (BType.Int, "d1"));
                 Emit($"        bsr     rt_{(name == "POINT" ? "point" : "hitbox")}");

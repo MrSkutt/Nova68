@@ -400,6 +400,49 @@ public class BasicTests
     }
 
     [Fact]
+    public void Keys_controllers_and_the_mouse()
+    {
+        var dir = Directory.CreateTempSubdirectory("nova68-keys").FullName;
+        try
+        {
+            var path = Path.Combine(dir, "test.bas");
+            File.WriteAllText(path, """
+                FOR I = 1 TO 5 : WAIT VBL : NEXT
+                PRINT KEYSTATE("Left"); KEYSTATE("Right"); KEYSTATE("Space"); KEYSTATE("a"); KEYSTATE("F1")
+                PRINT JOYSTATE(1, "Left"); JOYSTATE(1, "A"); JOYSTATE(2, "B"); JOYSTATE(2, "Start"); JOYSTATE(5, "A")
+                PRINT JOYAXIS(2, "LeftX"); " "; JOYAXIS(2, "RT"); " "; JOYAXIS(1, "LeftY")
+                PRINT MOUSEX; " "; MOUSEY; " "; MOUSEKEY
+                """);
+            var r = BasicCompiler.CompileFile(path, Options());
+            Assert.True(r.Success, string.Join("\n", r.Errors));
+            File.WriteAllBytes(Path.Combine(dir, "test.n68"), r.Assembly.Output);
+
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.BootPath = "test.n68";
+            m.Reset();
+            m.Input.KeyDown(InputDevice.HidLeft);    // the keyboard is also controller 1
+            m.Input.KeyDown(0x2C);                   // space
+            m.Input.KeyDown(InputDevice.HidA);
+            m.Input.SetPad(1, true, InputDevice.PadB, leftX: -32767, rightTrigger: 16384);
+            m.Input.MouseMove(123, 45);
+            m.Input.MouseButton(1, true);
+            for (var i = 0; i < 20; i++) m.RunFrame();
+
+            var screen = TextScreen.Read(m).Select(l => l.TrimEnd()).ToArray();
+            Assert.Equal("10110", screen[0]);
+            Assert.Equal("10100", screen[1]);
+            Assert.Equal("-100 50 0", screen[2]);
+            Assert.Equal("123 45 2", screen[3]);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
     public void Runtime_errors_show_the_line()
     {
         var screen = Screen("""
@@ -417,6 +460,7 @@ public class BasicTests
         Assert.Contains(Errors("FOR I = 1 TO 3\nPRINT I\n"), e => e.Message.Contains("NEXT"));
         Assert.Contains(Errors("GOTO Nowhere\n"), e => e.Message.Contains("NOWHERE"));
         Assert.Contains(Errors("PRINT FOO(3)\n"), e => e.Line == 1 && e.Message.Contains("FOO"));
+        Assert.Contains(Errors("PRINT KEYSTATE(\"Lefty\")\n"), e => e.Message.Contains("Lefty"));
     }
 
     [Fact]

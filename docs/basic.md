@@ -12,7 +12,7 @@ NEXT
 - **In the editor:** File → New Basic Program, or open a `.bas` file. F5 compiles and runs it, and breakpoints and stepping work on the Basic lines.
 - **On the command line:** `dotnet run --project src/Nova68.Host -- prog.bas` compiles and runs, and `nova68-asm prog.bas` only compiles. `nova68-asm -S prog.bas` also writes the assembler that was made, as `prog.bas.s`.
 
-The examples are in [examples/basic](../examples/basic): `tour.bas` goes through the language, `guess.bas` is a guessing game, `stars.bas` animates the text screen to music, `graphics.bas` draws a picture, and `sprites.bas` flies a rocket among bouncing stars.
+The examples are in [examples/basic](../examples/basic): `tour.bas` goes through the language, `guess.bas` is a guessing game, `stars.bas` animates the text screen to music, `graphics.bas` draws a picture, `sprites.bas` flies a rocket among bouncing stars, and in `steer.bas` you steer it yourself.
 
 ## The language
 
@@ -91,6 +91,29 @@ Sprites are Nova 68's hardware sprites, numbered 0–255; a higher number is in 
 | `SPRITE#X(no)`, `SPRITE#Y`, `SPRITE#WIDTH`, `SPRITE#HEIGHT`, `SPRITE#FRAME`, `SPRITE#VISIBLE` | Its values |
 | `HITBOX(a, b)` | 1 if the rectangles of two sprites that are on overlap, with their zoom |
 
+### Keyboard, controllers and the mouse
+
+| Function | Gives |
+|---|---|
+| `KEYSTATE("name")` | 1 while the key is held down, otherwise 0. The names are checked when the program is compiled, so a test costs one instruction. A key code (USB HID) also works: `KEYSTATE(44)` |
+| `JOYSTATE(pad, "button")` | 1 while the button on controller 1–4 is held |
+| `JOYAXIS(pad, "axis")` | How far a stick is pushed, −100 to 100; the triggers 0 to 100 |
+| `INKEY$` | The character typed, or `""` (in Nova 68 the character itself, not a key name) |
+| `MOUSEX`, `MOUSEY` | The mouse pointer in screen pixels |
+| `MOUSEKEY` | The mouse buttons: 1 left, 2 right, 4 middle, added together |
+| `MOUSEWHEEL` | Wheel steps since the last time it was read |
+
+The keyboard also plays controller 1: the arrow keys are its d-pad, and Z, X, A, S, Return and Tab are A, B, X, Y, Start and Back. So `JOYSTATE(1, "Left")` follows both the left arrow and a gamepad.
+
+| Keys | Names |
+|---|---|
+| arrows | `Left`, `Right`, `Up`, `Down` |
+| letters and digits | `A` to `Z`, `D0` to `D9`, `NumPad0` to `NumPad9` |
+| others | `Space`, `Return` (`Enter`), `Escape` (`Esc`), `Tab`, `Back` (`Backspace`), `Delete`, `Insert`, `Home`, `End`, `PageUp`, `PageDown`, `Minus`, `Equals`, `Comma`, `Period`, `Slash`, `CapsLock`, `F1` to `F12` |
+| modifiers | `LeftShift`, `RightShift`, `LeftCtrl`, `RightCtrl`, `LeftAlt`, `RightAlt`, `LeftCmd`, `RightCmd` |
+| controller buttons | `A`, `B`, `X`, `Y`, `LB`, `RB`, `Start`, `Select` (`Back`), `Up`, `Down`, `Left`, `Right`, `LeftStick`, `RightStick`, `Guide` |
+| controller axes | `LeftX`, `LeftY`, `RightX`, `RightY`, `LT`, `RT` |
+
 ### Procedures
 
 As in AMOS Like Basic, all variables are shared, but a procedure's parameters and `LOCAL` variables are its own: the procedure saves the variables with those names when it starts and gives them back at the end. Procedures called from inside see them too, and recursion works:
@@ -134,4 +157,4 @@ PRINT N%
 
 ## Not yet
 
-Screens and layers, double buffering, bobs, pixel-exact collisions (`HIT`), sprite groups and effects, `SAM`, files (`OPEN`, `PRINT #`), `ON ERROR`, `KEYSTATE` and `JOYSTATE`.
+Screens and layers, double buffering, bobs, pixel-exact collisions (`HIT`), sprite groups and effects, `SAM`, files (`OPEN`, `PRINT #`), and `ON ERROR`.
