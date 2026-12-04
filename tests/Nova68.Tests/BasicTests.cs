@@ -285,6 +285,121 @@ public class BasicTests
     }
 
     [Fact]
+    public void Graphics_commands_draw_in_the_bitmap()
+    {
+        var screen = Run("""
+            INKG 5 : PLOT 10, 10 : BAR 20, 20, 29, 29 : LINE 0, 50, 99, 50 : CIRCLEF 200, 100, 10
+            INKG 6 : BOX 300, 100, 320, 120 : INKG 7 : FILL 310, 110
+            INKG 8 : CIRCLE 400, 100, 20
+            A$ = STR$(POINT(10, 10)) & " " & STR$(POINT(25, 25)) & " " & STR$(POINT(50, 50)) & " " & STR$(POINT(200, 100))
+            B$ = STR$(POINT(209, 100)) & " " & STR$(POINT(300, 110)) & " " & STR$(POINT(310, 110)) & " " & STR$(POINT(330, 110))
+            C$ = STR$(POINT(420, 100)) & " " & STR$(POINT(400, 80)) & " " & STR$(POINT(400, 100)) & " " & STR$(POINT(-1, 0))
+            LOCATE 40, 1 : PRINT A$ : PRINT B$ : PRINT C$
+            """);
+        Assert.Equal("5 5 5 5", screen[39]);
+        Assert.Equal("5 6 7 0", screen[40]);
+        Assert.Equal("8 8 0 -1", screen[41]);
+    }
+
+    [Fact]
+    public void Sprites_from_png_files()
+    {
+        var dir = Directory.CreateTempSubdirectory("nova68-sprites").FullName;
+        try
+        {
+            // 2 frames of 4 × 2: red, green, transparent, blue | all white
+            File.WriteAllBytes(Path.Combine(dir, "pic.png"), MakePng(8, 2,
+            [
+                0xFFFF0000, 0xFF00FF00, 0x00000000, 0xFF0000FF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+                0xFFFF0000, 0xFF00FF00, 0x00000000, 0xFF0000FF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+            ]));
+            var path = Path.Combine(dir, "test.bas");
+            File.WriteAllText(path, """
+                SPRITE LOAD 3, "pic.png", 4, 2, 2
+                SPRITE HANDLE 3, 2, 1
+                SPRITE POS 3, 100.5, 50
+                SPRITE ZOOM 3, 200, -100
+                SPRITE ROTATE 3, 90
+                SPRITE ALPHA 3, 255
+                SPRITE FRAME 3, 1
+                IMAGE LOAD 7, "pic.png", 4, 2, 2
+                SPRITE 4, 101, 49, 7
+                PRINT SPRITE#X(3); " "; SPRITE#WIDTH(3); " "; SPRITE#FRAME(3); " "; HITBOX(3, 4); " "; HITBOX(3, 5)
+                """);
+            var r = BasicCompiler.CompileFile(path, Options());
+            Assert.True(r.Success, string.Join("\n", r.Errors));
+            File.WriteAllBytes(Path.Combine(dir, "test.n68"), r.Assembly.Output);
+
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.BootPath = "test.n68";
+            m.Reset();
+            for (var i = 0; i < 20; i++) m.RunFrame();
+
+            Assert.Equal("100.5 4 1 1 0", TextScreen.Read(m)[0].TrimEnd());
+            uint Reg(int n, uint offset, int size) => m.Video.Read(Video.SpriteBase + (uint)n * Video.SpriteStride + offset, size);
+            Assert.Equal((uint)(98.5 * 65536), Reg(3, Video.SX, 4));          // the handle is taken off
+            Assert.Equal((uint)(49 * 65536), Reg(3, Video.SY, 4));
+            Assert.Equal(0x20000u, Reg(3, Video.SScaleX, 4));
+            Assert.Equal(0x10000u, Reg(3, Video.SScaleY, 4));
+            Assert.Equal((uint)(Video.SpriteOn | Video.SpriteFlipY | (3 << 4)), Reg(3, Video.SCtrl, 2));
+            Assert.Equal(16384u, Reg(3, Video.SAngle, 2));
+            Assert.Equal(0u, Reg(3, Video.SAlpha, 2));
+            Assert.Equal(4u, Reg(3, Video.SWidth, 2));
+            // Frame 1 is all white; frame 0 has red, green, transparent (0) and blue, from colour 16 on
+            var image = Reg(3, Video.SImage, 4);
+            var white = m.Bus.Ram[image];
+            Assert.Equal(0xFFFFFFFFu, m.Video.Read(Video.Palette + white * 4u, 4));
+            var frame0 = image - 8;
+            Assert.Equal(0, m.Bus.Ram[frame0 + 2]);
+            Assert.Equal(0xFFFF0000u, m.Video.Read(Video.Palette + m.Bus.Ram[frame0] * 4u, 4));
+            Assert.True(m.Bus.Ram[frame0] >= 16);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    private static byte[] MakePng(int w, int h, uint[] argb)
+    {
+        var raw = new MemoryStream();
+        for (var y = 0; y < h; y++)
+        {
+            raw.WriteByte(0);
+            for (var x = 0; x < w; x++)
+            {
+                var c = argb[y * w + x];
+                raw.Write([(byte)(c >> 16), (byte)(c >> 8), (byte)c, (byte)(c >> 24)]);
+            }
+        }
+        var z = new MemoryStream();
+        using (var zs = new System.IO.Compression.ZLibStream(z, System.IO.Compression.CompressionLevel.Optimal, true))
+            zs.Write(raw.ToArray());
+        var png = new MemoryStream();
+        png.Write([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+        void Chunk(string tag, byte[] data)
+        {
+            var len = new byte[4];
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(len, data.Length);
+            png.Write(len);
+            png.Write(System.Text.Encoding.ASCII.GetBytes(tag));
+            png.Write(data);
+            png.Write([0, 0, 0, 0]); // the CRC is not checked
+        }
+        var ihdr = new byte[13];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(ihdr, w);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(ihdr.AsSpan(4), h);
+        ihdr[8] = 8;
+        ihdr[9] = 6;
+        Chunk("IHDR", ihdr);
+        Chunk("IDAT", z.ToArray());
+        Chunk("IEND", []);
+        return png.ToArray();
+    }
+
+    [Fact]
     public void Runtime_errors_show_the_line()
     {
         var screen = Screen("""

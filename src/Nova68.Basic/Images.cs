@@ -1,0 +1,274 @@
+using System.Buffers.Binary;
+using System.IO.Compression;
+using System.Text.RegularExpressions;
+
+namespace Nova68.Basic;
+
+/// <summary>A picture: width, height and $AARRGGBB pixels.</summary>
+public sealed record Picture(int Width, int Height, uint[] Pixels);
+
+/// <summary>Reads PNG files: every colour type, 1–16 bits, not interlaced.</summary>
+public static class Png
+{
+    public static Picture Decode(byte[] file)
+    {
+        ReadOnlySpan<byte> sig = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+        if (file.Length < 8 || !file.AsSpan(0, 8).SequenceEqual(sig)) throw new InvalidDataException("not a PNG file");
+        int width = 0, height = 0, depth = 0, type = 0, interlace = 0;
+        uint[]? palette = null;
+        byte[]? trns = null;
+        var idat = new MemoryStream();
+        var p = 8;
+        while (p + 8 <= file.Length)
+        {
+            var len = (int)BinaryPrimitives.ReadUInt32BigEndian(file.AsSpan(p));
+            var tag = System.Text.Encoding.ASCII.GetString(file, p + 4, 4);
+            var data = file.AsSpan(p + 8, len);
+            switch (tag)
+            {
+                case "IHDR":
+                    width = (int)BinaryPrimitives.ReadUInt32BigEndian(data);
+                    height = (int)BinaryPrimitives.ReadUInt32BigEndian(data[4..]);
+                    depth = data[8];
+                    type = data[9];
+                    interlace = data[12];
+                    break;
+                case "PLTE":
+                    palette = new uint[len / 3];
+                    for (var i = 0; i < palette.Length; i++)
+                        palette[i] = 0xFF000000u | (uint)data[i * 3] << 16 | (uint)data[i * 3 + 1] << 8 | data[i * 3 + 2];
+                    break;
+                case "tRNS":
+                    trns = data.ToArray();
+                    break;
+                case "IDAT":
+                    idat.Write(data);
+                    break;
+            }
+            p += 12 + len;
+        }
+        if (interlace != 0) throw new InvalidDataException("interlaced PNG files are not supported; save it without interlacing");
+        if (palette is not null && trns is not null)
+            for (var i = 0; i < Math.Min(palette.Length, trns.Length); i++)
+                palette[i] = (palette[i] & 0xFFFFFF) | (uint)trns[i] << 24;
+
+        var channels = type switch { 0 => 1, 2 => 3, 3 => 1, 4 => 2, 6 => 4, _ => throw new InvalidDataException($"PNG colour type {type}") };
+        var bitsPerPixel = channels * depth;
+        var stride = (width * bitsPerPixel + 7) / 8;
+        var bpp = Math.Max(1, bitsPerPixel / 8);
+        idat.Position = 0;
+        using var z = new ZLibStream(idat, CompressionMode.Decompress);
+        var raw = new byte[(stride + 1) * height];
+        z.ReadExactly(raw);
+
+        // Undo the filters
+        var prev = new byte[stride];
+        var cur = new byte[stride];
+        var pixels = new uint[width * height];
+        for (var y = 0; y < height; y++)
+        {
+            var f = raw[y * (stride + 1)];
+            Array.Copy(raw, y * (stride + 1) + 1, cur, 0, stride);
+            for (var x = 0; x < stride; x++)
+            {
+                int a = x >= bpp ? cur[x - bpp] : 0, b = prev[x], c = x >= bpp ? prev[x - bpp] : 0;
+                cur[x] = (byte)(cur[x] + f switch
+                {
+                    1 => a,
+                    2 => b,
+                    3 => (a + b) / 2,
+                    4 => Paeth(a, b, c),
+                    _ => 0,
+                });
+            }
+            for (var x = 0; x < width; x++)
+                pixels[y * width + x] = Pixel(cur, x, type, depth, palette, trns);
+            (prev, cur) = (cur, prev);
+        }
+        return new Picture(width, height, pixels);
+    }
+
+    private static int Paeth(int a, int b, int c)
+    {
+        int p = a + b - c, pa = Math.Abs(p - a), pb = Math.Abs(p - b), pc = Math.Abs(p - c);
+        return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+    }
+
+    private static uint Pixel(byte[] row, int x, int type, int depth, uint[]? palette, byte[]? trns)
+    {
+        int Sample(int index)
+        {
+            if (depth == 8) return row[index];
+            if (depth == 16) return row[index * 2];
+            var perByte = 8 / depth;
+            var shift = 8 - depth * (index % perByte + 1);
+            var v = row[index / perByte] >> shift & ((1 << depth) - 1);
+            return type == 3 ? v : v * 255 / ((1 << depth) - 1);
+        }
+        switch (type)
+        {
+            case 3:
+            {
+                var i = Sample(x);
+                return palette is not null && i < palette.Length ? palette[i] : 0;
+            }
+            case 0:
+            {
+                var g = (uint)Sample(x);
+                var alpha = trns is { Length: >= 2 } && Sample(x) == (depth == 16 ? trns[0] : trns[1] * 255 / ((1 << depth) - 1)) ? 0u : 255u;
+                return alpha << 24 | g << 16 | g << 8 | g;
+            }
+            case 4: { var g = (uint)Sample(x * 2); return (uint)Sample(x * 2 + 1) << 24 | g << 16 | g << 8 | g; }
+            case 2:
+                return 0xFF000000u | (uint)Sample(x * 3) << 16 | (uint)Sample(x * 3 + 1) << 8 | (uint)Sample(x * 3 + 2);
+            default:
+                return (uint)Sample(x * 4 + 3) << 24 | (uint)Sample(x * 4) << 16 | (uint)Sample(x * 4 + 1) << 8 | (uint)Sample(x * 4 + 2);
+        }
+    }
+}
+
+/// <summary>
+/// The pictures a program loads, cut into frames and turned into palette indices with one
+/// palette for all of them, from colour 16 on (0–15 are the text colours, 0 is transparent).
+/// </summary>
+public sealed class ImageSet
+{
+    public const int FirstColour = 16;
+    public const int Colours = 256 - FirstColour;
+
+    public sealed record Entry(string File, int W, int H, int Count, List<uint[]> Frames)
+    {
+        public byte[] Data { get; set; } = [];
+    }
+
+    private readonly List<Entry> _entries = [];
+    public IReadOnlyList<Entry> Entries => _entries;
+    public uint[] Palette { get; private set; } = [];
+
+    private static readonly Regex SizeInName = new(@"_W(\d+)_H(\d+)(?:_B(\d+))?", RegexOptions.IgnoreCase);
+
+    /// <summary>Adds a picture (or a sheet cut into w × h frames) and returns its number.</summary>
+    public int Add(string path, int w, int h, int count, int line)
+    {
+        var existing = _entries.FindIndex(e => e.File == path && e.W == w && e.H == h && e.Count == count);
+        if (existing >= 0) return existing;
+
+        Picture pic;
+        try
+        {
+            pic = Png.Decode(File.ReadAllBytes(path));
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            throw new BasicError(line, $"Cannot read the picture {Path.GetFileName(path)}: {e.Message}");
+        }
+        if (w <= 0 && SizeInName.Match(Path.GetFileNameWithoutExtension(path)) is { Success: true } m)
+        {
+            w = int.Parse(m.Groups[1].Value);
+            h = int.Parse(m.Groups[2].Value);
+            if (m.Groups[3].Success) count = int.Parse(m.Groups[3].Value);
+        }
+        if (w <= 0) (w, h, count) = (pic.Width, pic.Height, 1);
+        if (h <= 0) h = w;
+        var across = pic.Width / w;
+        var max = across * (pic.Height / h);
+        if (max == 0) throw new BasicError(line, $"{Path.GetFileName(path)} is smaller than one {w} × {h} picture");
+        if (count <= 0 || count > max) count = max;
+
+        var frames = new List<uint[]>();
+        for (var f = 0; f < count; f++)
+        {
+            var fx = f % across * w;
+            var fy = f / across * h;
+            var frame = new uint[w * h];
+            for (var y = 0; y < h; y++)
+                Array.Copy(pic.Pixels, (fy + y) * pic.Width + fx, frame, y * w, w);
+            frames.Add(frame);
+        }
+        _entries.Add(new Entry(path, w, h, count, frames));
+        return _entries.Count - 1;
+    }
+
+    /// <summary>Makes the palette and turns every frame into palette indices.</summary>
+    public void Build()
+    {
+        static uint Key(uint c)
+        {
+            var a = c >> 24;
+            if (a < 128) return 0; // transparent
+            if (a >= 250) a = 255;
+            return a << 24 | (c & 0xFFFFFF);
+        }
+        var used = new Dictionary<uint, int>();
+        foreach (var e in _entries)
+            foreach (var f in e.Frames)
+                foreach (var c in f)
+                    if (Key(c) is var k and not 0) used[k] = used.GetValueOrDefault(k) + 1;
+
+        var palette = used.Count <= Colours ? used.Keys.ToList() : MedianCut(used, Colours);
+        Palette = palette.ToArray();
+        var lookup = new Dictionary<uint, byte>();
+        byte Index(uint c)
+        {
+            var k = Key(c);
+            if (k == 0) return 0;
+            if (lookup.TryGetValue(k, out var i)) return i;
+            var best = 0;
+            var bestD = long.MaxValue;
+            for (var j = 0; j < palette.Count; j++)
+            {
+                var p = palette[j];
+                long dr = (int)(p >> 16 & 255) - (int)(k >> 16 & 255), dg = (int)(p >> 8 & 255) - (int)(k >> 8 & 255),
+                    db = (int)(p & 255) - (int)(k & 255), da = (int)(p >> 24) - (int)(k >> 24);
+                var d = dr * dr * 3 + dg * dg * 4 + db * db * 2 + da * da;
+                if (d < bestD) (best, bestD) = (j, d);
+            }
+            return lookup[k] = (byte)(FirstColour + best);
+        }
+        foreach (var e in _entries)
+        {
+            var data = new byte[e.W * e.H * e.Count];
+            for (var f = 0; f < e.Count; f++)
+                for (var i = 0; i < e.W * e.H; i++)
+                    data[f * e.W * e.H + i] = Index(e.Frames[f][i]);
+            e.Data = data;
+        }
+    }
+
+    /// <summary>Median cut: splits the colours along their widest channel until there are enough boxes.</summary>
+    private static List<uint> MedianCut(Dictionary<uint, int> colours, int count)
+    {
+        var boxes = new List<List<(uint C, int N)>> { colours.Select(kv => (kv.Key, kv.Value)).ToList() };
+        static int Ch(uint c, int i) => (int)(c >> (i * 8) & 255); // 0 b, 1 g, 2 r, 3 a
+        while (boxes.Count < count)
+        {
+            var box = boxes.Where(b => b.Count > 1).OrderByDescending(b => b.Sum(x => x.N)).FirstOrDefault();
+            if (box is null) break;
+            var channel = Enumerable.Range(0, 4).OrderByDescending(i => box.Max(x => Ch(x.C, i)) - box.Min(x => Ch(x.C, i))).First();
+            box.Sort((a, b) => Ch(a.C, channel).CompareTo(Ch(b.C, channel)));
+            var total = box.Sum(x => x.N);
+            var half = 0;
+            var split = 1;
+            for (; split < box.Count - 1; split++)
+            {
+                half += box[split - 1].N;
+                if (half * 2 >= total) break;
+            }
+            boxes.Remove(box);
+            boxes.Add(box.Take(split).ToList());
+            boxes.Add(box.Skip(split).ToList());
+        }
+        return boxes.Select(b =>
+        {
+            long n = b.Sum(x => x.N), r = 0, g = 0, bl = 0, a = 0;
+            foreach (var (c, w) in b)
+            {
+                r += Ch(c, 2) * w;
+                g += Ch(c, 1) * w;
+                bl += Ch(c, 0) * w;
+                a += Ch(c, 3) * w;
+            }
+            return (uint)(a / n) << 24 | (uint)(r / n) << 16 | (uint)(g / n) << 8 | (uint)(bl / n);
+        }).ToList();
+    }
+}

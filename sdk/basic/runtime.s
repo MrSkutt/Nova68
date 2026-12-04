@@ -39,6 +39,7 @@ rt_init:
         clr.l   rt_bg
         move.l  #1,rt_loop
         bsr     rt_colours
+        bsr     rt_ginit
         rom     ROM_CLS
         rts
 
@@ -81,6 +82,8 @@ rt_err_nosong:  lea     rt_e_nosong,a0
 rt_err_dim:     lea     rt_e_dim,a0
         bra     rt_error
 rt_err_type:    lea     rt_e_type,a0
+        bra     rt_error
+rt_err_nobank:  lea     rt_e_nobank,a0
         bra     rt_error
 
 ; ── The string heap ───────────────────────────────────────────────
@@ -1594,6 +1597,7 @@ rt_e_load:      dc.b    "the file could not be loaded",0
 rt_e_nosong:    dc.b    "no song has been loaded with TRACK LOAD",0
 rt_e_dim:       dc.b    "the array already exists",0
 rt_e_type:      dc.b    "the DATA is text, not a number",0
+rt_e_nobank:    dc.b    "no image has been loaded into that bank with IMAGE LOAD",0
         even
 rt_txt_empty:   dc.l    0
 rt_txt_space:   dc.l    -1,1
@@ -1618,3 +1622,5 @@ rt_ibuf:        ds.b    RT_CBUF
         even
 
         text
+
+        include "graphics.s"

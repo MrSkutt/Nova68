@@ -22,7 +22,11 @@ public sealed class Parser
         "SELECT", "CASE", "IS", "DEFAULT", "INC", "DEC", "SWAP", "DATA", "READ", "RESTORE", "INPUT", "LET", "AND",
         "OR", "XOR", "NOT", "MOD", "DIV", "CLS", "LOCATE", "INK", "PAPER", "WAIT", "VBL", "TRACK", "POKE", "DOKE",
         "LOKE", "PALETTE", "BACKDROP", "RANDOMIZE", "ASM", "AT",
+        "PLOT", "LINE", "BOX", "BAR", "CIRCLE", "CIRCLEF", "ELLIPSE", "FILL", "CLSG", "INKG", "TEXT", "SPRITE", "IMAGE",
     ];
+
+    private static readonly HashSet<string> SpriteCommands =
+        ["LOAD", "IMAGE", "ON", "OFF", "POS", "MOVE", "FRAME", "ZOOM", "ROTATE", "ALPHA", "HANDLE", "PRIORITY"];
 
     private Parser(List<Token> tokens, Dictionary<int, List<string>> asm)
     {
@@ -343,6 +347,37 @@ public sealed class Parser
                 _p++;
                 list.Add(Accept("VBL") ? new CommandStmt(line, "WAIT VBL", []) : new CommandStmt(line, "WAIT", [Expression()]));
                 break;
+            case "PLOT" or "LINE" or "BOX" or "BAR" or "CIRCLE" or "CIRCLEF" or "ELLIPSE" or "FILL" or "TEXT":
+                _p++;
+                SkipLayer();
+                list.Add(new CommandStmt(line, w, Arguments(null)));
+                break;
+            case "CLSG":
+                _p++;
+                if (Accept("#")) Expression(); // a layer: Nova 68 has one bitmap
+                list.Add(new CommandStmt(line, w, []));
+                break;
+            case "INKG":
+                _p++;
+                list.Add(new CommandStmt(line, w, Arguments(null)));
+                break;
+            case "SPRITE":
+            {
+                _p++;
+                SkipLayer();
+                if (Cur.Kind == Tok.Ident && SpriteCommands.Contains(Cur.Text))
+                {
+                    var sub = Next().Text;
+                    list.Add(new CommandStmt(line, "SPRITE " + sub, Arguments(null)));
+                }
+                else list.Add(new CommandStmt(line, "SPRITE", Arguments(null)));
+                break;
+            }
+            case "IMAGE":
+                _p++;
+                Expect("LOAD");
+                list.Add(new CommandStmt(line, "IMAGE LOAD", Arguments(null)));
+                break;
             case "TRACK":
             {
                 _p++;
@@ -390,6 +425,14 @@ public sealed class Parser
             }
         }
         return false;
+    }
+
+    /// <summary>A "#layer," in front: AMOS Like Basic's layers; Nova 68 Basic draws in the one bitmap.</summary>
+    private void SkipLayer()
+    {
+        if (!Accept("#")) return;
+        Expression();
+        Expect(",");
     }
 
     private string LabelName()
@@ -674,6 +717,14 @@ public sealed class Parser
                 var e = Expression();
                 Expect(")");
                 return e;
+            }
+            case Tok.Ident when t.Text.EndsWith('#') && Peek().Kind == Tok.Ident:
+            {
+                // SPRITE#X(no) and the like
+                _p++;
+                var name = t.Text + Next().Text;
+                Expect("(");
+                return new CallExpr(t.Line, name, Arguments(")"));
             }
             case Tok.Ident when !Keywords.Contains(t.Text) || t.Text is "INC" or "DEC":
             {

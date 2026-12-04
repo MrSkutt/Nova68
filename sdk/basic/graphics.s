@@ -1,0 +1,781 @@
+; Nova 68 Basic – graphics and sprites. Included by runtime.s.
+;
+; Drawing goes to the bitmap the video chip shows (VID_BITMAP, 8 bits per pixel in
+; mode 1, the ROM's text screen), in the colour from INKG. Everything is clipped to
+; the screen. Sprites are the video chip's hardware sprites; rt_spr keeps what the
+; registers do not: the image, the position before the handle, and the handle.
+;
+; An image (from the compiler): [width.w][height.w][pictures.w][0.w][pixels, picture after picture]
+
+RT_SPR_SIZE     equ     24              ; per sprite in rt_spr
+RT_SPR_IMG      equ     0               ; L  the image, 0 = none
+RT_SPR_X        equ     4               ; L  16.16, before the handle
+RT_SPR_Y        equ     8               ; L
+RT_SPR_HX       equ     12              ; W  the handle
+RT_SPR_HY       equ     14              ; W
+RT_SPR_FRAME    equ     16              ; L  the picture shown
+RT_FILL_STACK   equ     16384           ; points waiting in FILL
+
+        text
+
+; Called by rt_init.
+rt_ginit:
+        move.l  VID+VID_BITMAP,rt_gscr
+        moveq   #0,d0
+        move.w  VID+VID_WIDTH,d0
+        move.l  d0,rt_gw
+        move.w  VID+VID_HEIGHT,d0
+        move.l  d0,rt_gh
+        move.l  #15,rt_inkg
+        rts
+
+; INKG D0
+rt_inkg_set:
+        move.l  d0,rt_inkg
+        rts
+
+; A0 = the palette from the compiler: [count.l][colours $AARRGGBB …], from colour 16 on.
+rt_setpal:
+        move.l  (a0)+,d0
+        lea     VID+VID_PALETTE+(16*4),a1
+        bra.s   .t
+.l:     move.l  (a0)+,(a1)+
+.t:     subq.l  #1,d0
+        bpl.s   .l
+        rts
+
+; PLOT D0 = x, D1 = y
+rt_plot:
+        cmp.l   rt_gw,d0
+        bhs.s   .out                    ; also negative
+        cmp.l   rt_gh,d1
+        bhs.s   .out
+        move.l  rt_gscr,a0
+        move.l  d1,d2
+        mulu.l  rt_gw,d2
+        add.l   d2,a0
+        move.b  rt_inkg+3,(a0,d0.l)
+.out:   rts
+
+; POINT(D0, D1) → D0, the colour of the pixel, −1 outside the screen
+rt_point:
+        cmp.l   rt_gw,d0
+        bhs.s   .out
+        cmp.l   rt_gh,d1
+        bhs.s   .out
+        move.l  rt_gscr,a0
+        mulu.l  rt_gw,d1
+        add.l   d1,a0
+        move.b  (a0,d0.l),d1
+        moveq   #0,d0
+        move.b  d1,d0
+        rts
+.out:   moveq   #-1,d0
+        rts
+
+; A horizontal line: D0 = x1, D1 = x2, D2 = y
+rt_hline:
+        cmp.l   rt_gh,d2
+        bhs.s   .out
+        cmp.l   d0,d1
+        bge.s   .ord
+        exg     d0,d1
+.ord:   tst.l   d0
+        bpl.s   .l
+        moveq   #0,d0
+.l:     cmp.l   rt_gw,d1
+        blt.s   .r
+        move.l  rt_gw,d1
+        subq.l  #1,d1
+.r:     sub.l   d0,d1                   ; the count − 1
+        bmi.s   .out
+        move.l  rt_gscr,a0
+        mulu.l  rt_gw,d2
+        add.l   d2,a0
+        add.l   d0,a0
+        move.b  rt_inkg+3,d0
+.f:     move.b  d0,(a0)+
+        dbf     d1,.f
+.out:   rts
+
+; LINE D0 = x1, D1 = y1, D2 = x2, D3 = y2 (Bresenham)
+rt_drawline:
+        movem.l d3-d7,-(sp)
+        move.l  d2,d4                   ; x2
+        move.l  d3,d5                   ; y2
+        move.l  d0,d6                   ; x
+        move.l  d1,d7                   ; y
+        ; dx = |x2 − x|, sx = ±1; dy = −|y2 − y|, sy = ±1
+        move.l  d4,d2
+        sub.l   d6,d2
+        moveq   #1,d0
+        tst.l   d2
+        bpl.s   .dx
+        neg.l   d2
+        moveq   #-1,d0
+.dx:    move.l  d5,d3
+        sub.l   d7,d3
+        moveq   #1,d1
+        tst.l   d3
+        bpl.s   .dy
+        neg.l   d3
+        moveq   #-1,d1
+.dy:    neg.l   d3
+        ; keep sx, sy, dx, dy on the stack: err = dx + dy
+        movem.l d0-d3,-(sp)             ; 0 sx, 4 sy, 8 dx, 12 dy
+        add.l   d3,d2
+        move.l  d2,-(sp)                ; 0 err, 4 sx, 8 sy, 12 dx, 16 dy
+.loop:  move.l  d6,d0
+        move.l  d7,d1
+        bsr     rt_plot
+        cmp.l   d4,d6
+        bne.s   .step
+        cmp.l   d5,d7
+        beq.s   .done
+.step:  move.l  (sp),d2
+        add.l   d2,d2                   ; e2
+        cmp.l   16(sp),d2
+        blt.s   .noy
+        move.l  16(sp),d0
+        add.l   d0,(sp)
+        add.l   4(sp),d6
+.noy:   cmp.l   12(sp),d2
+        bgt.s   .loop
+        move.l  12(sp),d0
+        add.l   d0,(sp)
+        add.l   8(sp),d7
+        bra.s   .loop
+.done:  lea     20(sp),sp
+        movem.l (sp)+,d3-d7
+        rts
+
+; BOX D0 = x1, D1 = y1, D2 = x2, D3 = y2: the edges
+rt_box: movem.l d3-d6,-(sp)
+        movem.l d0-d3,-(sp)
+        move.l  d0,d4
+        move.l  d1,d5
+        move.l  d2,d6
+        ; top and bottom
+        move.l  d4,d0
+        move.l  d6,d1
+        move.l  d5,d2
+        bsr     rt_hline
+        move.l  d4,d0
+        move.l  d6,d1
+        move.l  12(sp),d2
+        bsr     rt_hline
+        ; left and right
+        move.l  d4,d0
+        move.l  d5,d1
+        move.l  d4,d2
+        move.l  12(sp),d3
+        bsr     rt_drawline
+        move.l  d6,d0
+        move.l  d5,d1
+        move.l  d6,d2
+        move.l  12(sp),d3
+        bsr     rt_drawline
+        lea     16(sp),sp
+        movem.l (sp)+,d3-d6
+        rts
+
+; BAR D0 = x1, D1 = y1, D2 = x2, D3 = y2: filled, by the blitter
+rt_bar: movem.l d3-d4,-(sp)
+        cmp.l   d0,d2
+        bge.s   .xo
+        exg     d0,d2
+.xo:    cmp.l   d1,d3
+        bge.s   .yo
+        exg     d1,d3
+.yo:    tst.l   d0
+        bpl.s   .x1
+        moveq   #0,d0
+.x1:    tst.l   d1
+        bpl.s   .y1
+        moveq   #0,d1
+.y1:    move.l  rt_gw,d4
+        cmp.l   d4,d2
+        blt.s   .x2
+        move.l  d4,d2
+        subq.l  #1,d2
+.x2:    move.l  rt_gh,d4
+        cmp.l   d4,d3
+        blt.s   .y2
+        move.l  d4,d3
+        subq.l  #1,d3
+.y2:    sub.l   d0,d2                   ; width − 1
+        bmi.s   .out
+        sub.l   d1,d3                   ; height − 1
+        bmi.s   .out
+        lea     BLT,a1
+.busy:  btst    #0,BLT_CMD+3(a1)
+        bne.s   .busy
+        move.l  rt_gscr,a0
+        mulu.l  rt_gw,d1
+        add.l   d1,a0
+        add.l   d0,a0
+        move.l  a0,BLT_DST(a1)
+        move.l  rt_gw,BLT_DST_STRIDE(a1)
+        addq.l  #1,d2
+        addq.l  #1,d3
+        move.w  d2,BLT_W(a1)
+        move.w  d3,BLT_H(a1)
+        clr.w   BLT_FORMAT(a1)
+        clr.w   BLT_FLAGS(a1)
+        move.l  rt_inkg,BLT_FILL_COLOR(a1)
+        move.l  #BLT_FILL,BLT_CMD(a1)
+.wait:  btst    #0,BLT_CMD+3(a1)
+        bne.s   .wait
+.out:   movem.l (sp)+,d3-d4
+        rts
+
+; CLSG: the whole bitmap in the PAPER colour
+rt_clsg:
+        move.l  rt_inkg,-(sp)
+        move.l  rt_bg,rt_inkg
+        moveq   #0,d0
+        moveq   #0,d1
+        move.l  rt_gw,d2
+        move.l  rt_gh,d3
+        move.l  d3,-(sp)
+        bsr     rt_bar
+        move.l  (sp)+,d3
+        move.l  (sp)+,rt_inkg
+        rts
+
+; ELLIPSE (D2 ≥ 0) or a filled one (CIRCLEF): D0 = x, D1 = y, D2 = rx, D3 = ry,
+; D4 = 0: the edge, 1: filled. Row by row: the half width at row dy is
+; rx · √(1 − (dy / ry)²); the edge joins each row to the next so it has no gaps.
+rt_ellipse:
+        movem.l d3-d7/a3,-(sp)
+        fmove.x fp2,-(sp)
+        move.l  d0,d5                   ; cx
+        move.l  d1,d6                   ; cy
+        move.l  d4,a3                   ; filled?
+        tst.l   d2
+        bpl.s   .rx
+        neg.l   d2
+.rx:    tst.l   d3
+        bpl.s   .ry
+        neg.l   d3
+.ry:    fmove.l d2,fp2                  ; rx
+        move.l  d3,d7                   ; ry
+        bne.s   .round
+        ; flat: one line
+        move.l  d5,d0
+        sub.l   d2,d0
+        move.l  d5,d1
+        add.l   d2,d1
+        move.l  d6,d2
+        bsr     rt_hline
+        bra     .done
+.round: moveq   #0,d4                   ; dy = −ry … ry, from the top
+        sub.l   d7,d4
+        move.l  #-1,-(sp)               ; the previous half width (none yet)
+.row:   ; w = rx · √(1 − (dy/ry)²), rounded
+        fmove.l d4,fp0
+        fdiv.l  d7,fp0
+        fmul.x  fp0,fp0
+        fneg.x  fp0,fp0
+        fadd.l  #1,fp0
+        ftst.x  fp0
+        fbge    .pos
+        fmove.l #0,fp0
+.pos:   fsqrt.x fp0,fp0
+        fmul.x  fp2,fp0
+        fmove.l fp0,d3                  ; w
+        move.l  d6,d2
+        add.l   d4,d2                   ; y
+        cmp.l   #0,a3
+        beq.s   .edge
+        move.l  d5,d0
+        sub.l   d3,d0
+        move.l  d5,d1
+        add.l   d3,d1
+        bsr     rt_hline
+        bra.s   .next
+.edge:  ; from the previous width to this one, on both sides
+        move.l  (sp),d1
+        bpl.s   .have
+        move.l  d3,d1                   ; the first row
+.have:  cmp.l   d3,d1
+        bge.s   .wide
+        move.l  d3,d1                   ; widening: from the old width + 1 out to w
+        move.l  (sp),d0
+        addq.l  #1,d0
+        cmp.l   d1,d0
+        ble.s   .span
+        move.l  d1,d0
+        bra.s   .span
+.wide:  ; narrowing: from w out to the old width − 1 (at least w)
+        move.l  d3,d0
+        subq.l  #1,d1
+        cmp.l   d0,d1
+        bge.s   .span
+        move.l  d0,d1
+.span:  movem.l d0-d2,-(sp)
+        neg.l   d0
+        neg.l   d1
+        add.l   d5,d0
+        add.l   d5,d1
+        bsr     rt_hline                ; the left side
+        movem.l (sp)+,d0-d2
+        add.l   d5,d0
+        add.l   d5,d1
+        bsr     rt_hline                ; the right side
+.next:  move.l  d3,(sp)
+        addq.l  #1,d4
+        cmp.l   d7,d4
+        ble     .row
+        addq.l  #4,sp
+.done:  fmove.x (sp)+,fp2
+        movem.l (sp)+,d3-d7/a3
+        rts
+
+; FILL D0 = x, D1 = y: the area of the colour at x, y, in the INKG colour
+rt_fill:
+        movem.l d3-d7/a3-a5,-(sp)
+        move.l  d0,d4
+        move.l  d1,d5
+        bsr     rt_point
+        tst.l   d0
+        bmi     .done
+        cmp.b   rt_inkg+3,d0
+        beq     .done                   ; already that colour
+        move.b  d0,d7                   ; the colour being replaced
+        move.l  rt_gscr,a3
+        lea     rt_fillstack,a4         ; points: x.w, y.w
+        lea     rt_fillstack+(RT_FILL_STACK*4),a5
+        move.w  d4,(a4)+
+        move.w  d5,(a4)+
+.pop:   cmp.l   #rt_fillstack,a4
+        beq     .done
+        move.w  -(a4),d5
+        ext.l   d5
+        move.w  -(a4),d4
+        ext.l   d4
+        ; the row's address
+        move.l  d5,d0
+        mulu.l  rt_gw,d0
+        lea     (a3,d0.l),a0
+        cmp.b   (a0,d4.l),d7
+        bne.s   .pop
+        ; the span: left and right while the colour is the old one
+        move.l  d4,d2
+.left:  tst.l   d2
+        beq.s   .lend
+        cmp.b   -1(a0,d2.l),d7
+        bne.s   .lend
+        subq.l  #1,d2
+        bra.s   .left
+.lend:  move.l  d4,d3
+.right: move.l  d3,d0
+        addq.l  #1,d0
+        cmp.l   rt_gw,d0
+        bhs.s   .rend
+        cmp.b   (a0,d0.l),d7
+        bne.s   .rend
+        move.l  d0,d3
+        bra.s   .right
+.rend:  ; fill d2..d3
+        move.b  rt_inkg+3,d0
+        move.l  d2,d1
+.fl:    move.b  d0,(a0,d1.l)
+        addq.l  #1,d1
+        cmp.l   d3,d1
+        ble.s   .fl
+        ; seeds in the rows above and below: the start of each run of the old colour
+        moveq   #-1,d6                  ; the row offset: −1, then +1
+.rows:  move.l  d5,d1
+        add.l   d6,d1
+        cmp.l   rt_gh,d1
+        bhs.s   .nextrow
+        move.l  d1,d0
+        mulu.l  rt_gw,d0
+        lea     (a3,d0.l),a1
+        move.l  d2,d0
+        moveq   #0,d4                   ; in a run?
+.scan:  cmp.b   (a1,d0.l),d7
+        bne.s   .not
+        tst.l   d4
+        bne.s   .cont
+        moveq   #1,d4
+        cmp.l   a5,a4
+        bhs.s   .cont                   ; the stack is full: that part is left
+        move.w  d0,(a4)+
+        move.w  d1,(a4)+
+        bra.s   .cont
+.not:   moveq   #0,d4
+.cont:  addq.l  #1,d0
+        cmp.l   d3,d0
+        ble.s   .scan
+.nextrow:
+        neg.l   d6
+        bmi.s   .rows_done              ; −1 → 1 → −1: both done
+        bra.s   .rows
+.rows_done:
+        bra     .pop
+.done:  movem.l (sp)+,d3-d7/a3-a5
+        rts
+
+; TEXT D0 = x, D1 = y, A0 = the text: 8×8 characters from the ROM's font, in the
+; INKG colour, the background left as it is.
+rt_text:
+        movem.l d3-d7/a3-a4,-(sp)
+        move.l  d0,d4
+        move.l  d1,d5
+        bsr     rt_bytes                ; D0 bytes at A2
+        move.l  d0,d6
+        move.l  a2,a4
+        move.l  ROM_BASE+$10,a3         ; the font: 256 × 8 bytes
+.char:  subq.l  #1,d6
+        bmi     .done
+        ; decode one UTF-8 character into d0
+        moveq   #0,d0
+        move.b  (a4)+,d0
+        cmp.b   #$C0,d0
+        blo.s   .glyph
+        moveq   #0,d1
+        cmp.b   #$E0,d0
+        bhs.s   .c3
+        and.b   #$1F,d0
+        moveq   #1,d1
+        bra.s   .cc
+.c3:    cmp.b   #$F0,d0
+        bhs.s   .c4
+        and.b   #$0F,d0
+        moveq   #2,d1
+        bra.s   .cc
+.c4:    and.b   #$07,d0
+        moveq   #3,d1
+.cc:    tst.l   d6
+        beq.s   .glyph
+        lsl.l   #6,d0
+        move.b  (a4)+,d2
+        subq.l  #1,d6
+        and.b   #$3F,d2
+        or.b    d2,d0
+        subq.l  #1,d1
+        bne.s   .cc
+.glyph: cmp.l   #255,d0
+        bls.s   .ok
+        moveq   #'?',d0
+.ok:    lea     (a3,d0.l*8),a2
+        moveq   #0,d7                   ; the row
+.row:   move.b  (a2)+,d3
+        moveq   #0,d2                   ; the column
+.px:    btst    #7,d3
+        beq.s   .skip
+        move.l  d4,d0
+        add.l   d2,d0
+        move.l  d5,d1
+        add.l   d7,d1
+        movem.l d2/a2,-(sp)
+        bsr     rt_plot
+        movem.l (sp)+,d2/a2
+.skip:  lsl.b   #1,d3
+        addq.l  #1,d2
+        cmp.l   #8,d2
+        bne.s   .px
+        addq.l  #1,d7
+        cmp.l   #8,d7
+        bne.s   .row
+        addq.l  #8,d4
+        bra     .char
+.done:  movem.l (sp)+,d3-d7/a3-a4
+        rts
+
+; ── Sprites ───────────────────────────────────────────────────────
+
+; D0 = the sprite → A1 = its registers, A2 = its place in rt_spr
+rt_spr_regs:
+        and.l   #255,d0
+        move.l  d0,d1
+        lsl.l   #5,d1                   ; × VID_SPRITE_SIZE (32)
+        lea     VID+VID_SPRITE,a1
+        add.l   d1,a1
+        move.l  d0,d1
+        mulu.w  #RT_SPR_SIZE,d1
+        lea     rt_spr,a2
+        add.l   d1,a2
+        rts
+
+; SPRITE LOAD / IMAGE: D0 = the sprite, A0 = the image, D1 = the picture.
+rt_spr_image:
+        move.l  d1,-(sp)
+        bsr.s   rt_spr_regs
+        move.l  (sp)+,d1
+        move.l  a0,RT_SPR_IMG(a2)
+        move.w  (a0),SPR_W(a1)
+        move.w  2(a0),SPR_H(a1)
+        bra.s   rt_spr_setframe
+
+; SPRITE FRAME: D0 = the sprite, D1 = the picture (from 0)
+rt_spr_frame:
+        move.l  d1,-(sp)
+        bsr.s   rt_spr_regs
+        move.l  (sp)+,d1
+        move.l  RT_SPR_IMG(a2),d0
+        bne.s   .have
+        rts
+.have:  move.l  d0,a0
+rt_spr_setframe:
+        ; a0 = the image, a1 = registers, a2 = rt_spr, d1 = the picture
+        moveq   #0,d0
+        move.w  4(a0),d0                ; pictures
+        tst.l   d1
+        bpl.s   .lo
+        moveq   #0,d1
+.lo:    cmp.l   d0,d1
+        blo.s   .in
+        move.l  d0,d1
+        subq.l  #1,d1
+.in:    move.l  d1,RT_SPR_FRAME(a2)
+        moveq   #0,d0
+        move.w  (a0),d0
+        mulu.w  2(a0),d0                ; the bytes per picture
+        mulu.l  d1,d0
+        lea     8(a0,d0.l),a0
+        move.l  a0,SPR_IMAGE(a1)
+        rts
+
+; SPRITE POS: D0 = the sprite, FP0 = x, FP1 = y. Also turns it on.
+rt_spr_pos:
+        bsr.s   rt_spr_regs
+        fmul.l  #65536,fp0
+        fmul.l  #65536,fp1
+        fmove.l fp0,d0
+        fmove.l fp1,d1
+        move.l  d0,RT_SPR_X(a2)
+        move.l  d1,RT_SPR_Y(a2)
+rt_spr_place:
+        ; the registers: the position minus the handle, and on
+        move.l  RT_SPR_X(a2),d0
+        move.w  RT_SPR_HX(a2),d1
+        swap    d1
+        clr.w   d1
+        sub.l   d1,d0
+        move.l  d0,SPR_X(a1)
+        move.l  RT_SPR_Y(a2),d0
+        move.w  RT_SPR_HY(a2),d1
+        swap    d1
+        clr.w   d1
+        sub.l   d1,d0
+        move.l  d0,SPR_Y(a1)
+        move.w  SPR_CTRL(a1),d0
+        btst    #0,d0
+        bne.s   .on
+        and.w   #SPR_FLIPX|SPR_FLIPY,d0
+        or.w    #SPR_ON|(3<<SPR_PRIO),d0
+        move.w  d0,SPR_CTRL(a1)
+.on:    rts
+
+; SPRITE MOVE: D0 = the sprite, FP0 = dx, FP1 = dy
+rt_spr_move:
+        bsr     rt_spr_regs
+        fmul.l  #65536,fp0
+        fmul.l  #65536,fp1
+        fmove.l fp0,d0
+        fmove.l fp1,d1
+        add.l   d0,RT_SPR_X(a2)
+        add.l   d1,RT_SPR_Y(a2)
+        bra.s   rt_spr_place
+
+; SPRITE HANDLE: D0 = the sprite, D1 = x, D2 = y
+rt_spr_handle:
+        movem.l d1-d2,-(sp)
+        bsr     rt_spr_regs
+        movem.l (sp)+,d1-d2
+        move.w  d1,RT_SPR_HX(a2)
+        move.w  d2,RT_SPR_HY(a2)
+        btst    #0,SPR_CTRL+1(a1)
+        bne.s   rt_spr_place
+        rts
+
+; SPRITE ON / OFF: D0 = the sprite, D1 = 1 on, 0 off
+rt_spr_onoff:
+        move.l  d1,-(sp)
+        bsr     rt_spr_regs
+        move.l  (sp)+,d1
+        move.w  SPR_CTRL(a1),d0
+        tst.l   d1
+        beq.s   .off
+        btst    #0,d0
+        bne.s   .done
+        and.w   #SPR_FLIPX|SPR_FLIPY|(3<<SPR_PRIO),d0
+        bne.s   .prio
+        or.w    #3<<SPR_PRIO,d0         ; the first time: in front of everything
+.prio:  or.w    #SPR_ON,d0
+        bra.s   .set
+.off:   and.w   #~SPR_ON,d0
+.set:   move.w  d0,SPR_CTRL(a1)
+.done:  rts
+
+; SPRITE ZOOM: D0 = the sprite, FP0 = percent x, FP1 = percent y. Negative mirrors.
+rt_spr_zoom:
+        bsr     rt_spr_regs
+        move.w  SPR_CTRL(a1),d2
+        and.w   #~(SPR_FLIPX|SPR_FLIPY),d2
+        ftst.x  fp0
+        fbge    .px
+        or.w    #SPR_FLIPX,d2
+        fneg.x  fp0,fp0
+.px:    ftst.x  fp1
+        fbge    .py
+        or.w    #SPR_FLIPY,d2
+        fneg.x  fp1,fp1
+.py:    move.w  d2,SPR_CTRL(a1)
+        fmul.d  #655.36,fp0             ; percent → 16.16
+        fmul.d  #655.36,fp1
+        fmove.l fp0,SPR_SCALEX(a1)
+        fmove.l fp1,SPR_SCALEY(a1)
+        rts
+
+; SPRITE ROTATE: D0 = the sprite, FP0 = degrees
+rt_spr_rotate:
+        bsr     rt_spr_regs
+        fmul.d  #182.04444444444445,fp0 ; 65536 / 360
+        fmove.l fp0,d0
+        move.w  d0,SPR_ANGLE(a1)
+        rts
+
+; SPRITE ALPHA: D0 = the sprite, D1 = 0 (invisible) – 255 (solid)
+rt_spr_alpha:
+        move.l  d1,-(sp)
+        bsr     rt_spr_regs
+        move.l  (sp)+,d1
+        tst.l   d1
+        bpl.s   .lo
+        moveq   #0,d1
+.lo:    cmp.l   #255,d1
+        bls.s   .hi
+        move.l  #255,d1
+.hi:    not.b   d1                      ; the chip counts transparency
+        and.w   #255,d1
+        move.w  d1,SPR_ALPHA(a1)
+        rts
+
+; SPRITE PRIORITY: D0 = the sprite, D1 = 0–3
+rt_spr_priority:
+        move.l  d1,-(sp)
+        bsr     rt_spr_regs
+        move.l  (sp)+,d1
+        and.w   #3,d1
+        lsl.w   #4,d1
+        move.w  SPR_CTRL(a1),d0
+        and.w   #~(3<<SPR_PRIO),d0
+        or.w    d1,d0
+        move.w  d0,SPR_CTRL(a1)
+        rts
+
+; Values of a sprite: D0 = the sprite, D1 = which (0 x, 1 y, 2 width, 3 height, 4 picture,
+; 5 on). Out: FP0 for x and y, D0 for the others.
+rt_spr_get:
+        move.l  d1,-(sp)
+        bsr     rt_spr_regs
+        move.l  (sp)+,d1
+        moveq   #0,d0
+        tst.l   d1
+        bne.s   .y
+        fmove.l RT_SPR_X(a2),fp0
+        fdiv.l  #65536,fp0
+        rts
+.y:     cmp.l   #1,d1
+        bne.s   .w
+        fmove.l RT_SPR_Y(a2),fp0
+        fdiv.l  #65536,fp0
+        rts
+.w:     cmp.l   #2,d1
+        bne.s   .h
+        move.w  SPR_W(a1),d0
+        rts
+.h:     cmp.l   #3,d1
+        bne.s   .f
+        move.w  SPR_H(a1),d0
+        rts
+.f:     cmp.l   #4,d1
+        bne.s   .v
+        move.l  RT_SPR_FRAME(a2),d0
+        rts
+.v:     move.w  SPR_CTRL(a1),d0
+        and.l   #1,d0
+        rts
+
+; HITBOX(D0, D1): 1 if the two sprites are on and their rectangles (with the zoom) overlap.
+rt_hitbox:
+        movem.l d3-d7,-(sp)
+        move.l  d1,d7
+        bsr     .rect                   ; d3..d6 = left, top, right, bottom of sprite d0
+        bmi.s   .no
+        movem.l d3-d6,-(sp)
+        move.l  d7,d0
+        bsr     .rect
+        movem.l (sp)+,d0-d2/d7          ; the first: d0 left, d1 top, d2 right, d7 bottom
+        bmi.s   .no
+        cmp.l   d5,d0                   ; left1 < right2
+        bge.s   .no
+        cmp.l   d2,d3                   ; left2 < right1
+        bge.s   .no
+        cmp.l   d6,d1                   ; top1 < bottom2
+        bge.s   .no
+        cmp.l   d7,d4                   ; top2 < bottom1
+        bge.s   .no
+        moveq   #1,d0
+        bra.s   .done
+.no:    moveq   #0,d0
+.done:  movem.l (sp)+,d3-d7
+        rts
+; the rectangle of sprite d0 in 16.16 → d3 left, d4 top, d5 right, d6 bottom; N set if off
+.rect:  bsr     rt_spr_regs
+        btst    #0,SPR_CTRL+1(a1)
+        bne.s   .on
+        moveq   #-1,d0
+        rts
+.on:    move.l  SPR_X(a1),d3
+        move.l  SPR_Y(a1),d4
+        moveq   #0,d0
+        move.w  SPR_W(a1),d0
+        move.l  SPR_SCALEX(a1),d1
+        bne.s   .sx
+        move.l  #$10000,d1
+.sx:    mulu.l  d1,d0                   ; width · scale (16.16)
+        move.l  d3,d5
+        add.l   d0,d5
+        moveq   #0,d0
+        move.w  SPR_H(a1),d0
+        move.l  SPR_SCALEY(a1),d1
+        bne.s   .sy
+        move.l  #$10000,d1
+.sy:    mulu.l  d1,d0
+        move.l  d4,d6
+        add.l   d0,d6
+        moveq   #0,d0
+        rts
+
+; IMAGE LOAD: D0 = the bank (0–255), A0 = the image
+rt_bank_set:
+        and.l   #255,d0
+        lea     rt_banks,a1
+        move.l  a0,(a1,d0.l*4)
+        rts
+
+; D0 = the bank → A0 = its image
+rt_bank_get:
+        and.l   #255,d0
+        lea     rt_banks,a1
+        move.l  (a1,d0.l*4),a0
+        move.l  a0,d0
+        beq     rt_err_nobank
+        rts
+
+        bss
+
+rt_gscr:        ds.l    1
+rt_gw:          ds.l    1
+rt_gh:          ds.l    1
+rt_inkg:        ds.l    1
+rt_spr:         ds.b    256*RT_SPR_SIZE
+rt_banks:       ds.l    256
+rt_fillstack:   ds.l    RT_FILL_STACK
+
+        text

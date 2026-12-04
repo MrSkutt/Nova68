@@ -89,6 +89,8 @@ public class AssemblerTests
     [InlineData("move.l (d0.l*4),d1", "22300D90")]
     [InlineData("move.w ($1234).w,d0", "30381234")]
     [InlineData("move.w $1234.l,d0", "303900001234")]
+    [InlineData("lea $1000+(4*8),a1", "43F81020")]
+    [InlineData("move.l 2+(3*4)(a0),d0", "2028000E")]
     // Instructions
     [InlineData("btst #3,d0", "08000003")]
     [InlineData("btst d1,(a0)", "0310")]

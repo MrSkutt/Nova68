@@ -13,6 +13,8 @@ public static class BasicSyntax
         "SELECT", "CASE", "IS", "DEFAULT", "INC", "DEC", "SWAP", "DATA", "READ", "RESTORE", "INPUT", "LET", "AND",
         "OR", "XOR", "NOT", "MOD", "DIV", "CLS", "LOCATE", "INK", "PAPER", "WAIT", "VBL", "TRACK", "LOAD", "PLAY",
         "STOP", "POKE", "DOKE", "LOKE", "PALETTE", "BACKDROP", "RANDOMIZE", "ASM", "AT", "REM",
+        "PLOT", "LINE", "BOX", "BAR", "CIRCLE", "CIRCLEF", "ELLIPSE", "FILL", "CLSG", "INKG", "TEXT", "SPRITE", "IMAGE",
+        "OFF", "POS", "MOVE", "FRAME", "ZOOM", "ROTATE", "ALPHA", "HANDLE", "PRIORITY",
     };
 
     private static readonly HashSet<string> Functions = new(StringComparer.OrdinalIgnoreCase)
@@ -20,7 +22,7 @@ public static class BasicSyntax
         "ABS", "INT", "SGN", "SQR", "SIN", "COS", "TAN", "ATN", "EXP", "LOG", "LOG10", "LOG2", "MIN", "MAX", "RND", "LEN",
         "ASC", "VAL", "INSTR", "FIND", "FINDLAST", "PEEK", "DEEK", "LEEK", "MILLIS", "TICKS", "TIMER", "TRACKPLAYING",
         "TRACKPOS", "TRACKROW", "PI", "LEFT$", "RIGHT$", "MID$", "CHR$", "STR$", "HEX$", "HEX", "UPPER$", "LOWER$",
-        "SPACE$", "STRING$", "TRIM$", "REPEAT$", "REPLACE$", "WORD$", "INKEY$",
+        "SPACE$", "STRING$", "TRIM$", "REPEAT$", "REPLACE$", "WORD$", "INKEY$", "POINT", "HITBOX", "SPRITE#",
     };
 
     public static List<Token> Tokenize(string line)

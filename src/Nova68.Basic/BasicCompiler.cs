@@ -31,14 +31,16 @@ public static class BasicCompiler
 
         string asm;
         List<int> lineMap;
+        Dictionary<string, byte[]> files;
         // Numbers in the generated assembler must not follow the computer's language (e.g. "−7")
         var culture = System.Globalization.CultureInfo.CurrentCulture;
         System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
         try
         {
             var program = Parser.Parse(source);
-            var gen = new CodeGen(program);
+            var gen = new CodeGen(program, Path.GetDirectoryName(path)!);
             (asm, lineMap) = gen.Generate();
+            files = gen.Files;
             if (gen.Errors.Count > 0)
                 return Failed(gen.Errors.OrderBy(e => e.Line).Select(e => new Diagnostic(path, e.Line, e.Message)), "");
         }
@@ -53,7 +55,18 @@ public static class BasicCompiler
 
         // The generated source sits next to the program, so include and incbin find their files there
         var asmPath = path + ".s";
-        var result = M68kAssembler.AssembleText(asm, asmPath, options);
+        // The pictures are made in memory; incbin finds them before the disk
+        var read = options.ReadFile;
+        options.ReadFile = p => files.TryGetValue(p, out var b) ? b : read is not null ? read(p) : File.Exists(p) ? File.ReadAllBytes(p) : null;
+        AssemblyResult result;
+        try
+        {
+            result = M68kAssembler.AssembleText(asm, asmPath, options);
+        }
+        finally
+        {
+            options.ReadFile = read;
+        }
 
         int BasicLine(int asmLine) => asmLine >= 1 && asmLine <= lineMap.Count ? lineMap[asmLine - 1] : 0;
         var lines = new List<LineAddress>();

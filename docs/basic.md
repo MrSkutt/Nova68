@@ -12,7 +12,7 @@ NEXT
 - **In the editor:** File → New Basic Program, or open a `.bas` file. F5 compiles and runs it, and breakpoints and stepping work on the Basic lines.
 - **On the command line:** `dotnet run --project src/Nova68.Host -- prog.bas` compiles and runs, and `nova68-asm prog.bas` only compiles. `nova68-asm -S prog.bas` also writes the assembler that was made, as `prog.bas.s`.
 
-The examples are in [examples/basic](../examples/basic): `tour.bas` goes through the language, `guess.bas` is a guessing game, and `stars.bas` animates the text screen to music.
+The examples are in [examples/basic](../examples/basic): `tour.bas` goes through the language, `guess.bas` is a guessing game, `stars.bas` animates the text screen to music, `graphics.bas` draws a picture, and `sprites.bas` flies a rocket among bouncing stars.
 
 ## The language
 
@@ -52,6 +52,44 @@ It follows AMOS Like Basic, so its manual applies; this is a summary.
 | `POKE a, v`, `DOKE`, `LOKE` | Writes a byte, word or long to memory |
 | `ASM` … `END ASM` | 68k assembler, as it is, in the middle of the program |
 | `END` | Ends the program; the screen stays as it is |
+
+### Graphics
+
+The drawing commands of AMOS Like Basic draw on the 640 × 360 screen, the same one the text is printed on, in the colour chosen with `INKG`. Colours are palette numbers 0–255: 0–15 are the text colours, and `PALETTE n, $RRGGBB` sets the others. Everything is clipped at the edges. A `#layer,` in front is accepted and ignored, as Nova 68 has one bitmap.
+
+| Command | Does |
+|---|---|
+| `INKG c` | The drawing colour |
+| `PLOT x, y` | A dot |
+| `LINE x1, y1, x2, y2` | A line |
+| `BOX x1, y1, x2, y2`, `BAR x1, y1, x2, y2` | The edge of a rectangle; a filled one (drawn by the blitter) |
+| `CIRCLE x, y, r`, `ELLIPSE x, y, rx, ry` | Edges |
+| `CIRCLEF x, y, r` or `CIRCLEF x, y, rx, ry` | A filled circle or ellipse |
+| `FILL x, y` | Fills the area of one colour around x, y, like a paint bucket |
+| `TEXT x, y, value` | Text with the ROM's 8 × 8 font at a pixel position; the background shows through |
+| `CLSG` | Clears the screen to the `PAPER` colour |
+| `POINT(x, y)` | The colour of a pixel, −1 outside the screen |
+
+### Sprites
+
+Sprites are Nova 68's hardware sprites, numbered 0–255; a higher number is in front of a lower one. Their pictures are PNG files, read **when the program is compiled**, so the file name must be written in quotation marks. All the pictures share one palette, from colour 16 on (240 colours; more are reduced with median cut), and see-through pixels stay see-through. A sprite picture is at most 64 × 64 pixels; `SPRITE ZOOM` makes it bigger.
+
+| Command | Does |
+|---|---|
+| `SPRITE LOAD no, "file.png" [, width, height, count]` | The picture, or a sheet cut into pictures of width × height; a name like `hero_W32_H48_B8.png` gives the size and count |
+| `IMAGE LOAD bank, "file.png" [, …]` | Loads into an image bank that many sprites can share |
+| `SPRITE IMAGE no, bank [, picture]` | Takes a picture from a bank |
+| `SPRITE no, x, y, bank` | The bank's first picture at x, y, and on |
+| `SPRITE POS no, x, y`, `SPRITE MOVE no, dx, dy` | Places or moves it, and turns it on. Decimals move it smoothly |
+| `SPRITE ON no`, `SPRITE OFF no` | Shows or hides it |
+| `SPRITE FRAME no, picture` | The picture from the sheet, from 0 |
+| `SPRITE ZOOM no, percent [, percentY]` | Size, 100 = normal; negative mirrors |
+| `SPRITE ROTATE no, degrees` | Turns it clockwise around its centre |
+| `SPRITE ALPHA no, value` | 0 invisible – 255 solid |
+| `SPRITE HANDLE no, x, y` | The point of the picture that `SPRITE POS` puts at x, y |
+| `SPRITE PRIORITY no, 0–3` | In front of or behind the layers: 3 (the default) is in front of everything, 1 in front of the text screen, 0 behind it |
+| `SPRITE#X(no)`, `SPRITE#Y`, `SPRITE#WIDTH`, `SPRITE#HEIGHT`, `SPRITE#FRAME`, `SPRITE#VISIBLE` | Its values |
+| `HITBOX(a, b)` | 1 if the rectangles of two sprites that are on overlap, with their zoom |
 
 ### Procedures
 
@@ -96,4 +134,4 @@ PRINT N%
 
 ## Not yet
 
-Graphics (`PLOT`, `LINE`, `BOX`, screens and layers), sprites and bobs, `SAM`, files (`OPEN`, `PRINT #`), `ON ERROR`, `KEYSTATE` and `JOYSTATE`. They come next.
+Screens and layers, double buffering, bobs, pixel-exact collisions (`HIT`), sprite groups and effects, `SAM`, files (`OPEN`, `PRINT #`), `ON ERROR`, `KEYSTATE` and `JOYSTATE`.

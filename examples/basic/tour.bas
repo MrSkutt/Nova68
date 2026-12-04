@@ -20,7 +20,7 @@ S$ = "PINECONE"
 PRINT LEFT$(S$, 4) & " + " & RIGHT$(S$, 4) & " has " & LEN(S$) & " letters, " & UPPER$("räksmörgås")
 
 ; Procedures and functions, with recursion
-PROC Line(Width%, C$)
+PROC Ruler(Width%, C$)
   PRINT STRING$(Width%, C$)
 END PROC
 
@@ -29,13 +29,13 @@ FUNCTION Fib(N)
   RETURN Fib(N - 1) + Fib(N - 2)
 END FUNCTION
 
-Line 40, "-"
+Ruler 40, "-"
 PRINT "Fibonacci:";
 FOR I = 0 TO 15
   PRINT " "; Fib(I);
 NEXT
 PRINT
-Line 40, "-"
+Ruler 40, "-"
 
 ; Arrays, DATA and SELECT CASE
 DIM Planet$(4)

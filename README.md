@@ -28,7 +28,7 @@ Nova 68 is an emulator for a computer that never existed. It has a real 68040 CP
   - file access to a folder on the host
   - a loader for `.n68` programs, which have the same layout as an Atari TOS PRG
   - a tracker player
-- **Nova 68 Basic:** the language of AMOS Like Basic, compiled to 68k code: procedures and functions with recursion, texts with garbage collection, arrays, DATA, SELECT CASE, tracker music and assembler inside Basic. The debugger steps through the Basic lines.
+- **Nova 68 Basic:** the language of AMOS Like Basic, compiled to 68k code: procedures and functions with recursion, texts with garbage collection, arrays, DATA, SELECT CASE, drawing, sprites from PNG files, tracker music and assembler inside Basic. The debugger steps through the Basic lines.
 - **Tracker music:** songs from the tracker in AMOS Like Basic are converted with `nova68-convert` and played by the ROM's 68k player. A comparison tool plays every bundled song in both, sample by sample: some match bit for bit and the rest differ by at most about −50 dB.
 
 ![The copper demo: a per-line sky gradient, raster bars and two split scrollers](docs/images/copper.png)
@@ -79,6 +79,8 @@ In Nova 68 Basic, in [examples/basic](examples/basic):
 | [tour](examples/basic/tour.bas) | A tour of the language: variables, loops, texts, procedures and recursion, arrays, DATA and SELECT CASE |
 | [guess](examples/basic/guess.bas) | A guessing game with INPUT and RND |
 | [stars](examples/basic/stars.bas) | Stars falling on the text screen to a tracker song |
+| [graphics](examples/basic/graphics.bas) | The drawing commands: a sky, a sunset, a house and a pond filled with FILL |
+| [sprites](examples/basic/sprites.bas) | Sprites from PNG files: a rocket flying a figure of eight and catching bouncing stars |
 
 ## Writing your own program
 
@@ -150,7 +152,7 @@ The program's folder is mounted as a drive, so the program can read and write fi
 
 Done: the CPU, the system ROM with program loading and files, graphics (bitmap, tile layers, sprites, line list, blitter), the sound chip with reverb, delay and streaming, the timer, tracker playback, keyboard, mouse and game controller input, the assembler, the editor with its debugger, and Nova 68 Basic.
 
-Still to come: graphics, sprites, sound effects and files in Basic.
+Still to come: screens and layers, bobs, sound effects, files and the game controllers in Basic.
 
 ## Licence
 

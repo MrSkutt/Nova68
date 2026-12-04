@@ -223,6 +223,8 @@ internal static class OperandParser
     private static bool ParseIndirect(Operand op, string inner, string outerDisp, Func<string, Expr> expr)
     {
         var parts = Expression.SplitOperands(inner);
+        // Without a register it is an expression such as label+(4*8), not an addressing mode
+        if (!parts.Any(p => HasRegister(p.Trim()))) return false;
         var anyReg = false;
         string? disp = outerDisp.Length > 0 ? outerDisp : null;
         string? od = null;
@@ -260,6 +262,13 @@ internal static class OperandParser
         if (op is { MemIndirect: false, HasIndex: false, HasDisp: false, Pc: false, BaseSuppressed: false })
             op.Kind = OpKind.Ind;
         return true;
+    }
+
+    private static bool HasRegister(string p)
+    {
+        if (p.StartsWith('[') && p.EndsWith(']'))
+            return Expression.SplitOperands(p[1..^1]).Any(q => HasRegister(q.Trim()));
+        return p.Equals("pc", StringComparison.OrdinalIgnoreCase) || p.Equals("zpc", StringComparison.OrdinalIgnoreCase) || IndexRx.IsMatch(p);
     }
 
     private static bool Element(Operand op, string p, ref bool haveBase, ref string? disp, bool inMemory)

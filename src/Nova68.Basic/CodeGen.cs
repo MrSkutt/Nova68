@@ -29,7 +29,19 @@ public sealed class CodeGen
 
     public IReadOnlyList<BasicError> Errors => _errors;
 
-    public CodeGen(BasicProgram program) => _program = program;
+    private readonly string _dir;
+    private readonly ImageSet _images = new();
+    private readonly Dictionary<CommandStmt, int> _imageOf = [];
+
+    /// <summary>Files the generated assembler includes with incbin (the pictures), by full path.</summary>
+    public Dictionary<string, byte[]> Files { get; } = [];
+
+    /// <param name="sourceDir">The program's folder: pictures are looked for there.</param>
+    public CodeGen(BasicProgram program, string sourceDir)
+    {
+        _program = program;
+        _dir = sourceDir;
+    }
 
     // ── The whole program ────────────────────────────────────────────
 
@@ -41,12 +53,25 @@ public sealed class CodeGen
             if (!_procs.TryAdd(s.Name, s)) _errors.Add(new BasicError(s.Line, $"{s.Name} is defined twice"));
         }
         Collect(_program.Statements, null);
+        try
+        {
+            _images.Build();
+        }
+        catch (BasicError e)
+        {
+            _errors.Add(e);
+        }
 
         Emit("        include \"nova68.i\"");
         Emit("        text");
         Emit("nb_start:");
         Emit("        bsr     rt_init");
         Emit($"        move.l  #{(_dataStmts.Count > 0 ? "nb_data_0" : "nb_data_end")},rt_dptr");
+        if (_images.Entries.Count > 0)
+        {
+            Emit("        lea     nb_palette,a0");
+            Emit("        bsr     rt_setpal");
+        }
         Statements(_program.Statements.Where(s => s is not ProcDef));
         Emit("        jmp     rt_end");
 
@@ -62,6 +87,7 @@ public sealed class CodeGen
         tail.AppendLine("        data");
         tail.Append(_data);
         tail.Append(table);
+        Pictures(tail);
         tail.AppendLine("        even");
         tail.AppendLine("        bss");
         foreach (var (name, type) in _vars)
@@ -122,6 +148,16 @@ public sealed class CodeGen
                     break;
                 case DataStmt d:
                     _dataStmts.Add(d);
+                    break;
+                case CommandStmt { Name: "SPRITE LOAD" or "IMAGE LOAD" } c:
+                    try
+                    {
+                        _imageOf[c] = Picture(c);
+                    }
+                    catch (BasicError e)
+                    {
+                        _errors.Add(e);
+                    }
                     break;
                 case LocalStmt l:
                     foreach (var n in l.Names) Var(n);
@@ -682,7 +718,7 @@ public sealed class CodeGen
 
     private void Command(CommandStmt c)
     {
-        void Args(int n)
+        void Need(int n)
         {
             if (c.Args.Count != n) Error(c.Line, $"{c.Name} needs {n} value{(n == 1 ? "" : "s")}");
         }
@@ -693,7 +729,7 @@ public sealed class CodeGen
                 Emit("        rom     ROM_CLS");
                 break;
             case "LOCATE":
-                Args(2);
+                Need(2);
                 ToInt(c.Args[0]);
                 Emit("        move.l  d0,-(sp)");
                 ToInt(c.Args[1]);
@@ -702,7 +738,7 @@ public sealed class CodeGen
                 Emit("        bsr     rt_locate");
                 break;
             case "INK" or "PAPER" or "RANDOMIZE":
-                Args(1);
+                Need(1);
                 ToInt(c.Args[0]);
                 Emit($"        bsr     rt_{c.Name.ToLowerInvariant()}");
                 break;
@@ -710,12 +746,12 @@ public sealed class CodeGen
                 Emit("        rom     ROM_WAITVBL");
                 break;
             case "WAIT":
-                Args(1);
+                Need(1);
                 ToInt(c.Args[0]);
                 Emit("        bsr     rt_wait");
                 break;
             case "POKE" or "DOKE" or "LOKE":
-                Args(2);
+                Need(2);
                 ToInt(c.Args[0]);
                 Emit("        move.l  d0,-(sp)");
                 ToInt(c.Args[1]);
@@ -723,7 +759,7 @@ public sealed class CodeGen
                 Emit($"        move.{(c.Name == "POKE" ? "b" : c.Name == "DOKE" ? "w" : "l")}  d0,(a0)");
                 break;
             case "PALETTE":
-                Args(2);
+                Need(2);
                 ToInt(c.Args[0]);
                 Emit("        move.l  d0,-(sp)");
                 ToInt(c.Args[1]);
@@ -735,12 +771,104 @@ public sealed class CodeGen
                 Emit("        move.l  d0,(a1,d1.l)");
                 break;
             case "BACKDROP":
-                Args(1);
+                Need(1);
                 ToInt(c.Args[0]);
                 Emit("        move.l  d0,VID+VID_BACKDROP");
                 break;
+            case "PLOT" or "FILL":
+                Args(c, (BType.Int, "d0"), (BType.Int, "d1"));
+                Emit($"        bsr     rt_{c.Name.ToLowerInvariant()}");
+                break;
+            case "LINE" or "BOX" or "BAR":
+                Args(c, (BType.Int, "d0"), (BType.Int, "d1"), (BType.Int, "d2"), (BType.Int, "d3"));
+                Emit($"        bsr     rt_{(c.Name == "LINE" ? "drawline" : c.Name.ToLowerInvariant())}");
+                break;
+            case "CIRCLE":
+                Args(c, (BType.Int, "d0"), (BType.Int, "d1"), (BType.Int, "d2"));
+                Emit("        move.l  d2,d3");
+                Emit("        moveq   #0,d4");
+                Emit("        bsr     rt_ellipse");
+                break;
+            case "CIRCLEF" or "ELLIPSE":
+                if (c.Name == "CIRCLEF" && c.Args.Count == 3) c = c with { Args = [.. c.Args, c.Args[2]] };
+                Args(c, (BType.Int, "d0"), (BType.Int, "d1"), (BType.Int, "d2"), (BType.Int, "d3"));
+                Emit($"        moveq   #{(c.Name == "CIRCLEF" ? 1 : 0)},d4");
+                Emit("        bsr     rt_ellipse");
+                break;
+            case "CLSG":
+                Emit("        bsr     rt_clsg");
+                break;
+            case "INKG":
+                Need(1);
+                ToInt(c.Args[0]);
+                Emit("        bsr     rt_inkg_set");
+                break;
+            case "TEXT":
+                Need(3);
+                if (TypeOf(c.Args[2]) != BType.Str) c = c with { Args = [c.Args[0], c.Args[1], new CallExpr(c.Line, "STR$", [c.Args[2]])] };
+                Args(c, (BType.Int, "d0"), (BType.Int, "d1"), (BType.Str, "a0"));
+                Emit("        bsr     rt_text");
+                break;
+            case "SPRITE LOAD" or "IMAGE LOAD":
+                if (c.Args.Count is not (2 or 5)) Error(c.Line, $"{c.Name} needs a number and a file name, and maybe width, height and count");
+                ToInt(c.Args[0]);
+                Emit($"        lea     nb_image_{_imageOf[c]},a0");
+                if (c.Name == "IMAGE LOAD") Emit("        bsr     rt_bank_set");
+                else
+                {
+                    Emit("        moveq   #0,d1");
+                    Emit("        bsr     rt_spr_image");
+                }
+                break;
+            case "SPRITE IMAGE":
+                if (c.Args.Count == 2) c = c with { Args = [.. c.Args, new NumExpr(c.Line, 0, true)] };
+                Args(c, (BType.Int, "d0"), (BType.Int, "d2"), (BType.Int, "d1"));
+                Emit("        movem.l d0-d1,-(sp)");
+                Emit("        move.l  d2,d0");
+                Emit("        bsr     rt_bank_get");
+                Emit("        movem.l (sp)+,d0-d1");
+                Emit("        bsr     rt_spr_image");
+                break;
+            case "SPRITE":
+                // SPRITE no, x, y, bank: the bank's first picture, at x, y, on
+                Args(c, (BType.Int, "d0"), (BType.Float, "fp0"), (BType.Float, "fp1"), (BType.Int, "d2"));
+                Emit("        move.l  d0,-(sp)");
+                Emit("        move.l  d2,d0");
+                Emit("        bsr     rt_bank_get");
+                Emit("        move.l  (sp),d0");
+                Emit("        moveq   #0,d1");
+                Emit("        bsr     rt_spr_image");
+                Emit("        move.l  (sp)+,d0");
+                Emit("        bsr     rt_spr_pos");
+                break;
+            case "SPRITE ON" or "SPRITE OFF":
+                Args(c, (BType.Int, "d0"));
+                Emit($"        moveq   #{(c.Name == "SPRITE ON" ? 1 : 0)},d1");
+                Emit("        bsr     rt_spr_onoff");
+                break;
+            case "SPRITE POS" or "SPRITE MOVE":
+                Args(c, (BType.Int, "d0"), (BType.Float, "fp0"), (BType.Float, "fp1"));
+                Emit($"        bsr     rt_spr_{(c.Name == "SPRITE POS" ? "pos" : "move")}");
+                break;
+            case "SPRITE FRAME" or "SPRITE ALPHA" or "SPRITE PRIORITY":
+                Args(c, (BType.Int, "d0"), (BType.Int, "d1"));
+                Emit($"        bsr     rt_spr_{c.Name[7..].ToLowerInvariant()}");
+                break;
+            case "SPRITE ZOOM":
+                if (c.Args.Count == 2) c = c with { Args = [.. c.Args, c.Args[1]] };
+                Args(c, (BType.Int, "d0"), (BType.Float, "fp0"), (BType.Float, "fp1"));
+                Emit("        bsr     rt_spr_zoom");
+                break;
+            case "SPRITE ROTATE":
+                Args(c, (BType.Int, "d0"), (BType.Float, "fp0"));
+                Emit("        bsr     rt_spr_rotate");
+                break;
+            case "SPRITE HANDLE":
+                Args(c, (BType.Int, "d0"), (BType.Int, "d1"), (BType.Int, "d2"));
+                Emit("        bsr     rt_spr_handle");
+                break;
             case "TRACK LOAD":
-                Args(1);
+                Need(1);
                 EvalAs(c.Args[0], BType.Str);
                 Emit("        bsr     rt_track_load");
                 break;
@@ -751,7 +879,7 @@ public sealed class CodeGen
                 Emit("        bsr     rt_track_stop");
                 break;
             case "TRACK LOOP":
-                Args(1);
+                Need(1);
                 ToInt(c.Args[0]);
                 Emit("        move.l  d0,rt_loop");
                 break;
@@ -1109,6 +1237,8 @@ public sealed class CodeGen
         ["HEX$"] = BType.Str, ["HEX"] = BType.Str, ["UPPER$"] = BType.Str, ["LOWER$"] = BType.Str, ["SPACE$"] = BType.Str,
         ["STRING$"] = BType.Str, ["TRIM$"] = BType.Str, ["REPEAT$"] = BType.Str, ["REPLACE$"] = BType.Str,
         ["WORD$"] = BType.Str, ["INKEY$"] = BType.Str,
+        ["POINT"] = BType.Int, ["HITBOX"] = BType.Int, ["SPRITE#X"] = BType.Float, ["SPRITE#Y"] = BType.Float,
+        ["SPRITE#WIDTH"] = BType.Int, ["SPRITE#HEIGHT"] = BType.Int, ["SPRITE#FRAME"] = BType.Int, ["SPRITE#VISIBLE"] = BType.Int,
     };
 
     /// <summary>Built-ins that are used without brackets.</summary>
@@ -1442,6 +1572,9 @@ public sealed class CodeGen
 
     // ── Built-in functions ───────────────────────────────────────────
 
+    private void Args(CommandStmt c, params (BType Type, string Reg)[] regs) =>
+        Args(new CallExpr(c.Line, c.Name, c.Args), regs);
+
     /// <summary>Evaluates the arguments into the registers given ("d0", "fp1", "a2" …).</summary>
     private void Args(CallExpr c, params (BType Type, string Reg)[] regs)
     {
@@ -1631,6 +1764,18 @@ public sealed class CodeGen
             case "INKEY$":
                 Emit("        bsr     rt_inkey");
                 return BType.Str;
+            case "POINT" or "HITBOX":
+                Args(c, (BType.Int, "d0"), (BType.Int, "d1"));
+                Emit($"        bsr     rt_{(name == "POINT" ? "point" : "hitbox")}");
+                return BType.Int;
+            case "SPRITE#X" or "SPRITE#Y" or "SPRITE#WIDTH" or "SPRITE#HEIGHT" or "SPRITE#FRAME" or "SPRITE#VISIBLE":
+            {
+                Args(c, (BType.Int, "d0"));
+                var which = name[7..] switch { "X" => 0, "Y" => 1, "WIDTH" => 2, "HEIGHT" => 3, "FRAME" => 4, _ => 5 };
+                Emit($"        moveq   #{which},d1");
+                Emit("        bsr     rt_spr_get");
+                return which < 2 ? BType.Float : BType.Int;
+            }
         }
         throw new BasicError(c.Line, $"{name} is not an array, a FUNCTION or a function Nova 68 Basic knows");
     }
@@ -1663,5 +1808,42 @@ public sealed class CodeGen
         }
         sb.AppendLine("nb_data_end:");
         sb.AppendLine("        dc.w    -1");
+    }
+
+    // ── Pictures ─────────────────────────────────────────────────────
+
+    /// <summary>SPRITE LOAD / IMAGE LOAD no, "file" [, width, height, count]: the picture is read now, by the compiler.</summary>
+    private int Picture(CommandStmt c)
+    {
+        if (c.Args.Count < 2 || c.Args[1] is not StrExpr file)
+            throw new BasicError(c.Line, $"{c.Name} needs the file name in quotation marks (the picture is read when the program is compiled)");
+        int Number(int i) => c.Args.Count > i ? c.Args[i] is NumExpr { IsInt: true } n ? (int)n.Value
+            : throw new BasicError(c.Line, $"{c.Name}: width, height and count must be plain numbers") : 0;
+        var path = Path.GetFullPath(Path.Combine(_dir, file.Value));
+        var index = _images.Add(path, Number(2), Number(3), Number(4), c.Line);
+        var e = _images.Entries[index];
+        if (c.Name == "SPRITE LOAD" && (e.W > 64 || e.H > 64))
+            throw new BasicError(c.Line, $"Nova 68's sprites are at most 64 × 64 pixels, and {Path.GetFileName(path)} is {e.W} × {e.H}: cut it into a sheet, or zoom a smaller one with SPRITE ZOOM");
+        return index;
+    }
+
+    private void Pictures(StringBuilder sb)
+    {
+        if (_images.Entries.Count == 0) return;
+        sb.AppendLine("        even");
+        sb.AppendLine("nb_palette:");
+        sb.AppendLine($"        dc.l    {_images.Palette.Length}");
+        foreach (var chunk in _images.Palette.Chunk(8))
+            sb.AppendLine("        dc.l    " + string.Join(",", chunk.Select(c => "$" + c.ToString("X8"))));
+        for (var i = 0; i < _images.Entries.Count; i++)
+        {
+            var e = _images.Entries[i];
+            var file = Path.Combine(_dir, $"__nova68_picture_{i}.bin");
+            Files[file] = e.Data;
+            sb.AppendLine("        even");
+            sb.AppendLine($"nb_image_{i}:");
+            sb.AppendLine($"        dc.w    {e.W},{e.H},{e.Count},0");
+            sb.AppendLine($"        incbin  \"__nova68_picture_{i}.bin\"");
+        }
     }
 }
