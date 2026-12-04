@@ -1,7 +1,7 @@
 ; Hello, world for Nova 68.
 ;
-; Build:  rmac -p -m68040 -i../../sdk -o hello.n68 hello.s
-; Run:    dotnet run --project ../../src/Nova68.Host -- hello.n68
+; Build:  rmac -p -m68040 -i../../../sdk -o hello.n68 hello.s
+; Run:    dotnet run --project ../../../src/Nova68.Host -- hello.n68
 
         include "nova68.i"
 

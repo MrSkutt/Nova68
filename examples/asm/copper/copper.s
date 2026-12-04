@@ -3,8 +3,8 @@
 ; opposite ways, with rainbow colours line by line. No graphics needed: the text
 ; is drawn with the ROM's font.
 ;
-; Build:  rmac -p -m68040 -i../../sdk -o copper.n68 copper.s
-; Run:    dotnet run --project ../../src/Nova68.Host -- copper.n68
+; Build:  rmac -p -m68040 -i../../../sdk -o copper.n68 copper.s
+; Run:    dotnet run --project ../../../src/Nova68.Host -- copper.n68
 
         include "nova68.i"
 

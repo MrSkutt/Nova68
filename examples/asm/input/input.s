@@ -3,8 +3,8 @@
 ; (the keyboard plays controller 0) or with a controller's d-pad or left stick.
 ; Esc ends the program.
 ;
-; Build:  rmac -p -m68040 -i../../sdk -o input.n68 input.s
-; Run:    dotnet run --project ../../src/Nova68.Host -- input.n68
+; Build:  rmac -p -m68040 -i../../../sdk -o input.n68 input.s
+; Run:    dotnet run --project ../../../src/Nova68.Host -- input.n68
 
         include "nova68.i"
 

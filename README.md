@@ -51,25 +51,34 @@ dotnet test
 Run an example:
 
 ```sh
-dotnet run --project src/Nova68.Host -- examples/sprites/sprites.n68
+dotnet run --project src/Nova68.Host -- examples/asm/sprites/sprites.n68
 ```
 
 Cmd+Q (Ctrl+Q on Windows and Linux) quits and F12 resets; every other key, Esc included, goes to the machine. Without a program the machine starts at the ROM's start screen.
 
 ## Examples
 
+In assembler, in [examples/asm](examples/asm):
+
 | Example | Shows |
 | --- | --- |
-| [hello](examples/hello/hello.s) | Text output through the ROM and counting frames |
-| [synth](examples/synth/synth.s) | The sound chip driven directly: an acid bass and an arpeggio with echo |
-| [music](examples/music/music.s) | Loading a converted tracker song and playing it with the ROM's player |
-| [sprites](examples/sprites/sprites.s) | Parallax tile layers, rotating and scaling sprites with alpha, and music |
-| [copper](examples/copper/copper.s) | The line list: a sky gradient, raster bars and one tile layer split into two scrollers |
-| [blitter](examples/blitter/blitter.s) | The blitter in RGB565 with double buffering: translucent rectangles and a scaled, masked ball |
-| [input](examples/input/input.s) | Keyboard, typed text, the mouse with a sprite pointer, and four game controllers |
-| [stream](examples/stream/stream.s) | Streaming sound: bytebeat at 8 kHz from a ring buffer filled in an interrupt |
-| [effects](examples/effects/effects.s) | The sound chip's reverb and ping-pong delay on a synth arpeggio |
-| [basic](examples/basic) | Nova 68 Basic: a tour of the language, a guessing game, and stars falling to music |
+| [hello](examples/asm/hello/hello.s) | Text output through the ROM and counting frames |
+| [synth](examples/asm/synth/synth.s) | The sound chip driven directly: an acid bass and an arpeggio with echo |
+| [music](examples/asm/music/music.s) | Loading a converted tracker song and playing it with the ROM's player |
+| [sprites](examples/asm/sprites/sprites.s) | Parallax tile layers, rotating and scaling sprites with alpha, and music |
+| [copper](examples/asm/copper/copper.s) | The line list: a sky gradient, raster bars and one tile layer split into two scrollers |
+| [blitter](examples/asm/blitter/blitter.s) | The blitter in RGB565 with double buffering: translucent rectangles and a scaled, masked ball |
+| [input](examples/asm/input/input.s) | Keyboard, typed text, the mouse with a sprite pointer, and four game controllers |
+| [stream](examples/asm/stream/stream.s) | Streaming sound: bytebeat at 8 kHz from a ring buffer filled in an interrupt |
+| [effects](examples/asm/effects/effects.s) | The sound chip's reverb and ping-pong delay on a synth arpeggio |
+
+In Nova 68 Basic, in [examples/basic](examples/basic):
+
+| Example | Shows |
+| --- | --- |
+| [tour](examples/basic/tour.bas) | A tour of the language: variables, loops, texts, procedures and recursion, arrays, DATA and SELECT CASE |
+| [guess](examples/basic/guess.bas) | A guessing game with INPUT and RND |
+| [stars](examples/basic/stars.bas) | Stars falling on the text screen to a tracker song |
 
 ## Writing your own program
 

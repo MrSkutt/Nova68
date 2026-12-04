@@ -48,11 +48,11 @@ public class EditorTests
         try
         {
             var src = Path.Combine(dir, "hello.s");
-            File.Copy(Path.Combine(root, "examples", "hello", "hello.s"), src);
+            File.Copy(Path.Combine(root, "examples", "asm", "hello", "hello.s"), src);
             var r = Builder.Build(src);
             Assert.True(r.Assembly.Success, string.Join("\n", r.Assembly.Errors));
             Assert.True(Builder.Build(Path.Combine(root, "examples", "basic", "tour.bas")).Assembly.Success);
-            Assert.Equal(File.ReadAllBytes(Path.Combine(root, "examples", "hello", "hello.n68")), File.ReadAllBytes(r.ProgramPath!));
+            Assert.Equal(File.ReadAllBytes(Path.Combine(root, "examples", "asm", "hello", "hello.n68")), File.ReadAllBytes(r.ProgramPath!));
 
             File.AppendAllText(src, "        bogus\n");
             var bad = Builder.Build(src);

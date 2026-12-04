@@ -290,7 +290,7 @@ The program can play its own sound from a ring buffer in RAM, for example a soft
         or.l    #1<<IRQ_STREAM,SYS+SYS_IRQ_ENABLE
 ```
 
-See [examples/stream](../examples/stream/stream.s) and [examples/effects](../examples/effects/effects.s).
+See [examples/asm/stream](../examples/asm/stream/stream.s) and [examples/asm/effects](../examples/asm/effects/effects.s).
 
 ## File and host interface – $FF05 0000
 

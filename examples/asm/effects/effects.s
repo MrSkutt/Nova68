@@ -2,8 +2,8 @@
 ; to the global reverb and to a ping-pong delay. R, D and P turn the reverb, the
 ; delay and ping-pong on and off. Esc ends the program.
 ;
-; Build:  rmac -p -m68040 -i../../sdk -o effects.n68 effects.s
-; Run:    dotnet run --project ../../src/Nova68.Host -- effects.n68
+; Build:  rmac -p -m68040 -i../../../sdk -o effects.n68 effects.s
+; Run:    dotnet run --project ../../../src/Nova68.Host -- effects.n68
 
         include "nova68.i"
 

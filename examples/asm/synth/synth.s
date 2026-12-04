@@ -1,7 +1,7 @@
 ; The sound chip: an acid bass and an arpeggio with echo, eight frames per step.
 ;
-; Build:  rmac -p -m68040 -i../../sdk -o synth.n68 synth.s
-; Run:    dotnet run --project ../../src/Nova68.Host -- synth.n68
+; Build:  rmac -p -m68040 -i../../../sdk -o synth.n68 synth.s
+; Run:    dotnet run --project ../../../src/Nova68.Host -- synth.n68
 
         include "nova68.i"
 

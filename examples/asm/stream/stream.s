@@ -3,8 +3,8 @@
 ; played half of it; the interrupt routine then fills the half that was just played.
 ; Keys 1–3 choose the formula, Esc ends the program.
 ;
-; Build:  rmac -p -m68040 -i../../sdk -o stream.n68 stream.s
-; Run:    dotnet run --project ../../src/Nova68.Host -- stream.n68
+; Build:  rmac -p -m68040 -i../../../sdk -o stream.n68 stream.s
+; Run:    dotnet run --project ../../../src/Nova68.Host -- stream.n68
 
         include "nova68.i"
 

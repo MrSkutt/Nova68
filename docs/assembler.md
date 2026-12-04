@@ -5,7 +5,7 @@ Nova 68 has its own 68k assembler, `Nova68.Assembler`. It handles the 68000–68
 - **Run a source file directly:** the machine assembles it to a `.n68` next to it and starts it.
 
   ```sh
-  dotnet run --project src/Nova68.Host -- examples/hello/hello.s
+  dotnet run --project src/Nova68.Host -- examples/asm/hello/hello.s
   ```
 
 - **On the command line,** with the same flags as rmac:

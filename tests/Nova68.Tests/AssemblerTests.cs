@@ -55,7 +55,7 @@ public class AssemblerTests
     {
         var options = new AssemblerOptions();
         options.IncludePaths.Add(Path.Combine(Root, "sdk"));
-        var dir = Path.Combine(Root, "examples", name);
+        var dir = Path.Combine(Root, "examples", "asm", name);
         var r = M68kAssembler.AssembleFile(Path.Combine(dir, name + ".s"), options);
         Assert.True(r.Success, string.Join("\n", r.Errors));
         Assert.Equal(File.ReadAllBytes(Path.Combine(dir, name + ".n68")), r.Output);

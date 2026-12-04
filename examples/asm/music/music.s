@@ -1,10 +1,10 @@
 ; Plays a song from the tracker in AMOS Like Basic with the ROM's player.
 ;
 ; The song was converted with:
-;   dotnet run --project ../../src/Nova68.Convert -- acid_sunrise.amostrk
+;   dotnet run --project ../../../src/Nova68.Convert -- acid_sunrise.amostrk
 ;
-; Build:  rmac -p -m68040 -i../../sdk -o music.n68 music.s
-; Run:    dotnet run --project ../../src/Nova68.Host -- music.n68
+; Build:  rmac -p -m68040 -i../../../sdk -o music.n68 music.s
+; Run:    dotnet run --project ../../../src/Nova68.Host -- music.n68
 
         include "nova68.i"
 

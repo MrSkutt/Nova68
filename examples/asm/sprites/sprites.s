@@ -2,8 +2,8 @@
 ; and pulsing gold stars with a translucent glow, and Acid Sunrise in the background.
 ;
 ; The graphics are made by make_assets.cs:  dotnet run make_assets.cs
-; Build:  rmac -p -m68040 -i../../sdk -o sprites.n68 sprites.s
-; Run:    dotnet run --project ../../src/Nova68.Host -- sprites.n68
+; Build:  rmac -p -m68040 -i../../../sdk -o sprites.n68 sprites.s
+; Run:    dotnet run --project ../../../src/Nova68.Host -- sprites.n68
 
         include "nova68.i"
 

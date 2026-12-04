@@ -3,8 +3,8 @@
 ; scaled from a 64 × 64 image, with a mask colour around it. The ball is made with
 ; the FPU at start; no graphics files are needed.
 ;
-; Build:  rmac -p -m68040 -i../../sdk -o blitter.n68 blitter.s
-; Run:    dotnet run --project ../../src/Nova68.Host -- blitter.n68
+; Build:  rmac -p -m68040 -i../../../sdk -o blitter.n68 blitter.s
+; Run:    dotnet run --project ../../../src/Nova68.Host -- blitter.n68
 
         include "nova68.i"
 

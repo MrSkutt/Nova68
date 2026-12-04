@@ -173,10 +173,15 @@ public sealed class MainWindow : Window
     private Menu Menu()
     {
         var examples = new MenuItem { Header = "Open _Example" };
-        foreach (var file in FindExamples())
+        foreach (var (group, files) in FindExamples())
         {
-            var f = file;
-            examples.Items.Add(Item(System.IO.Path.GetFileName(f), () => Open(f)));
+            var sub = new MenuItem { Header = group };
+            foreach (var file in files)
+            {
+                var f = file;
+                sub.Items.Add(Item(System.IO.Path.GetFileName(f), () => Open(f)));
+            }
+            examples.Items.Add(sub);
         }
         examples.IsEnabled = examples.Items.Count > 0;
 
@@ -320,17 +325,28 @@ public sealed class MainWindow : Window
     }
 
     /// <summary>The examples that come with Nova 68, found next to the editor or in the source tree.</summary>
-    private static List<string> FindExamples()
+    /// <summary>
+    /// The examples that come with Nova 68, found next to the editor or in the source tree:
+    /// examples/asm/name/name.s and examples/basic/*.bas, grouped by language.
+    /// </summary>
+    private static List<(string Group, List<string> Files)> FindExamples()
     {
         var dir = AppContext.BaseDirectory;
         while (dir is not null)
         {
             var ex = System.IO.Path.Combine(dir, "examples");
             if (Directory.Exists(ex))
-                return Directory.GetDirectories(ex).OrderBy(d => d)
-                    .SelectMany(d => Directory.GetFiles(d, "*.s").Where(f => System.IO.Path.GetFileNameWithoutExtension(f) == System.IO.Path.GetFileName(d))
-                        .Concat(Directory.GetFiles(d, "*.bas")).Order())
-                    .ToList();
+            {
+                var groups = new List<(string, List<string>)>();
+                var asm = System.IO.Path.Combine(ex, "asm");
+                if (Directory.Exists(asm))
+                    groups.Add(("_Assembler", Directory.GetDirectories(asm).Order()
+                        .Select(d => System.IO.Path.Combine(d, System.IO.Path.GetFileName(d) + ".s")).Where(File.Exists).ToList()));
+                var basic = System.IO.Path.Combine(ex, "basic");
+                if (Directory.Exists(basic))
+                    groups.Add(("_Basic", Directory.GetFiles(basic, "*.bas", SearchOption.AllDirectories).Order().ToList()));
+                return groups;
+            }
             dir = System.IO.Path.GetDirectoryName(dir);
         }
         return [];
