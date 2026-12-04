@@ -1553,7 +1553,56 @@ static void fpgen_rm_reg(uint16 w2)
 			break;
 		}
 
-		default:	fatalerror("fpgen_rm_reg: unimplemented opmode %02X at %08X\n", opmode, REG_PC-4);
+		// Nova 68: the transcendental instructions of the 68881/68882 (Musashi lacked them
+		// and stopped the whole emulator). Computed in double precision, as FSIN above.
+#define NOVA68_MONADIC(code, name, expr) \
+		case code: \
+		{ \
+			double x = fx80_to_double(source); \
+			REG_FP[dst] = double_to_fx80(expr); \
+			SET_CONDITION_CODES(REG_FP[dst]); \
+			USE_CYCLES(400); \
+			break; \
+		}
+		NOVA68_MONADIC(0x02, FSINH, sinh(x))
+		NOVA68_MONADIC(0x06, FLOGNP1, log1p(x))
+		NOVA68_MONADIC(0x08, FETOXM1, expm1(x))
+		NOVA68_MONADIC(0x09, FTANH, tanh(x))
+		NOVA68_MONADIC(0x0a, FATAN, atan(x))
+		NOVA68_MONADIC(0x0c, FASIN, asin(x))
+		NOVA68_MONADIC(0x0d, FATANH, atanh(x))
+		NOVA68_MONADIC(0x0f, FTAN, tan(x))
+		NOVA68_MONADIC(0x10, FETOX, exp(x))
+		NOVA68_MONADIC(0x11, FTWOTOX, exp2(x))
+		NOVA68_MONADIC(0x12, FTENTOX, pow(10.0, x))
+		NOVA68_MONADIC(0x14, FLOGN, log(x))
+		NOVA68_MONADIC(0x15, FLOG10, log10(x))
+		NOVA68_MONADIC(0x16, FLOG2, log2(x))
+		NOVA68_MONADIC(0x19, FCOSH, cosh(x))
+		NOVA68_MONADIC(0x1c, FACOS, acos(x))
+#undef NOVA68_MONADIC
+		case 0x1f:		// FGETMAN: the mantissa, 1 <= |m| < 2
+		{
+			double x = fx80_to_double(source);
+			int e;
+			double m = frexp(x, &e) * 2.0;
+			REG_FP[dst] = double_to_fx80(x == 0 || isinf(x) || isnan(x) ? x : m);
+			SET_CONDITION_CODES(REG_FP[dst]);
+			USE_CYCLES(31);
+			break;
+		}
+		case 0x26:		// FSCALE: dst · 2^int(src)
+		{
+			double x = fx80_to_double(source);
+			REG_FP[dst] = double_to_fx80(ldexp(fx80_to_double(REG_FP[dst]), (int)trunc(x)));
+			SET_CONDITION_CODES(REG_FP[dst]);
+			USE_CYCLES(41);
+			break;
+		}
+
+		// Nova 68: anything else is an F-line exception, as on a real 68040, instead of
+		// stopping the emulator
+		default:	m68ki_exception_1111(); return;
 	}
 	if (round == 1)
 	{
