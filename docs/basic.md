@@ -12,7 +12,7 @@ NEXT
 - **In the editor:** File → New Basic Program, or open a `.bas` file. F5 compiles and runs it, and breakpoints and stepping work on the Basic lines.
 - **On the command line:** `dotnet run --project src/Nova68.Host -- prog.bas` compiles and runs, and `nova68-asm prog.bas` only compiles. `nova68-asm -S prog.bas` also writes the assembler that was made, as `prog.bas.s`.
 
-The examples are in [examples/basic](../examples/basic): `tour.bas` goes through the language, `guess.bas` is a guessing game, `stars.bas` animates the text screen to music, `graphics.bas` draws a picture, `sprites.bas` flies a rocket among bouncing stars, in `steer.bas` you steer it yourself, `bounce.bas` bounces balls in 320 × 180 with double buffering, `tiles.bas` flies through a level of tiles with parallax, `level.bas` loads a level from a map file, `bobs.bas` moves bobs over a drawn picture, `sounds.bas` plays the sound effects and a drum loop, and `files.bas` keeps a high score list in a file.
+The examples are in [examples/basic](../examples/basic): `tour.bas` goes through the language, `guess.bas` is a guessing game, `stars.bas` animates the text screen to music, `graphics.bas` draws a picture, `sprites.bas` flies a rocket among bouncing stars, in `steer.bas` you steer it yourself, `bounce.bas` bounces balls in 320 × 180 with double buffering, `tiles.bas` flies through a level of tiles with parallax, `level.bas` loads a level from a map file, `bobs.bas` moves bobs over a drawn picture, `sounds.bas` plays the sound effects and a drum loop, `files.bas` keeps a high score list in a file, and `collide.bas` steers among planets with pixel-exact collisions and sprite groups.
 
 ## The language
 
@@ -180,7 +180,12 @@ Sprites are Nova 68's hardware sprites, numbered 0–255; a higher number is in 
 | `SPRITE HANDLE no, x, y` | The point of the picture that `SPRITE POS` puts at x, y |
 | `SPRITE PRIORITY no, 0–3` | In front of or behind the layers: 3 (the default) is in front of everything, 1 in front of the text screen, 0 behind it |
 | `SPRITE#X(no)`, `SPRITE#Y`, `SPRITE#WIDTH`, `SPRITE#HEIGHT`, `SPRITE#FRAME`, `SPRITE#VISIBLE` | Its values |
-| `HITBOX(a, b)` | 1 if the rectangles of two sprites that are on overlap, with their zoom |
+| `HITBOX(a, b)` | 1 if the rectangles of two sprites that are on overlap, with their zoom (the fastest) |
+| `HITCIRCLE(a, b)` | 1 if their circles overlap: around the picture's middle, as wide as its shorter side (good for round things) |
+| `HIT(a, b)` | 1 if visible pixels of them overlap on the screen (the most exact). The video chip tests it as it draws them, so zoom, rotation and mirroring count |
+| `SPRITE GROUP no, "group"`, `SPRITE UNGROUP no, "group"` | Puts a sprite in a group, or takes it out (up to 32 groups) |
+| `SPRITE CLEARGROUP "group"` | Empties the group |
+| `HITGROUP(no, "group")`, `HITBOXGROUP`, `HITCIRCLEGROUP` | The first sprite in the group (by number) that sprite no touches, or 0. As 0 means none, give groups sprites from 1 |
 
 ### Keyboard, controllers and the mouse
 
@@ -248,4 +253,4 @@ PRINT N%
 
 ## Not yet
 
-Pixel-exact collisions (`HIT`), sprite groups and effects, the synth commands of `PLAY` (`PLAY WAVE`, `PLAY ADSR` …) and `TRACK SFX`.
+Sprite effects (`SPRITE EFFECT`), the synth commands of `PLAY` (`PLAY WAVE`, `PLAY ADSR` …) and `TRACK SFX`.

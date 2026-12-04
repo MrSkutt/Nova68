@@ -28,7 +28,8 @@ public sealed class Parser
     ];
 
     private static readonly HashSet<string> SpriteCommands =
-        ["LOAD", "IMAGE", "ON", "OFF", "POS", "MOVE", "FRAME", "ZOOM", "ROTATE", "ALPHA", "HANDLE", "PRIORITY"];
+        ["LOAD", "IMAGE", "ON", "OFF", "POS", "MOVE", "FRAME", "ZOOM", "ROTATE", "ALPHA", "HANDLE", "PRIORITY",
+         "GROUP", "UNGROUP", "CLEARGROUP"];
 
     private Parser(List<Token> tokens, Dictionary<int, List<string>> asm)
     {

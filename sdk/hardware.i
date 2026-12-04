@@ -38,6 +38,7 @@ VID_WIDTH       equ     $08             ; W  R
 VID_HEIGHT      equ     $0A             ; W  R
 VID_BACKDROP    equ     $0C             ; L  RW   $00RRGGBB
 VID_COPPER      equ     $10             ; L  RW   address of the line list
+VID_HIT         equ     $14             ; L  RW   write a << 16 | b, read: 1 if sprites a and b touch
 VID_PALETTE     equ     $1000           ; 256 × L $AARRGGBB
 
 VID_CTRL_BITMAP equ     1               ; the bitmap layer on

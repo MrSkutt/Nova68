@@ -30,6 +30,7 @@ public sealed class Video : IDevice
     public const uint Height = 0x0A;    // W  R   height in the current mode
     public const uint Backdrop = 0x0C;  // L  RW  backdrop colour $00RRGGBB
     public const uint Copper = 0x10;    // L  RW  address of the line list in RAM
+    public const uint Hit = 0x14;       // L  RW  write a << 16 | b: reads 1 if the visible pixels of sprites a and b overlap
 
     // Tile layer n at TileBase + n · TileStride
     public const uint TileBase = 0x100;
@@ -100,9 +101,17 @@ public sealed class Video : IDevice
     /// <summary>The registers as they are now (for the debugger): mode, tile layers, palette and sprites.</summary>
     public ReadOnlySpan<byte> Registers => _regs;
 
+    /// <summary>The RAM, for the collision test (VID_HIT) between drawing.</summary>
+    public byte[]? Ram { get; set; }
+
     public uint Read(uint offset, int size)
     {
         if (offset > _regs.Length - (uint)size) return 0;
+        if (offset == Hit && size == 4)
+        {
+            var pair = BigEndianMemory.Read(_regs, (int)Hit, 4);
+            return SpritesTouch((int)(pair >> 16) & 0xFF, (int)pair & 0xFF) ? 1u : 0u;
+        }
         BigEndianMemory.Write(_regs, (int)Width, (uint)ScreenWidth, 2);
         BigEndianMemory.Write(_regs, (int)Height, (uint)ScreenHeight, 2);
         return BigEndianMemory.Read(_regs, (int)offset, size);
@@ -118,6 +127,43 @@ public sealed class Video : IDevice
     // While drawing, the working copy is read, which the line list writes to
     private uint U16(uint reg) => BigEndianMemory.Read(_work, (int)reg, 2);
     private uint U32(uint reg) => BigEndianMemory.Read(_work, (int)reg, 4);
+
+    /// <summary>
+    /// Whether two sprites have visible (non-zero) pixels on the same screen pixel, as they
+    /// would be drawn now: with their size, zoom, rotation and flips, on the screen.
+    /// </summary>
+    private bool SpritesTouch(int a, int b)
+    {
+        if (Ram is null || a == b) return false;
+        var sa = new SpriteState();
+        var sb = new SpriteState();
+        sa.Update(this, a, _regs);
+        sb.Update(this, b, _regs);
+        if (!sa.On || !sb.On) return false;
+        int x0 = Math.Max(sa.X0, sb.X0), x1 = Math.Min(sa.X1, sb.X1);
+        int y0 = Math.Max(sa.Y0, sb.Y0), y1 = Math.Min(sa.Y1, sb.Y1);
+        for (var y = y0; y <= y1; y++)
+            for (var x = x0; x <= x1; x++)
+                if (SpritePixel(Ram, sa, x, y) != 0 && SpritePixel(Ram, sb, x, y) != 0)
+                    return true;
+        return false;
+    }
+
+    /// <summary>The sprite's colour index at the screen pixel, 0 if it is outside or see-through.</summary>
+    private static int SpritePixel(byte[] ram, in SpriteState s, int x, int y)
+    {
+        if (s.Image + (long)s.W * s.H > ram.Length) return 0;
+        var dx = x + 0.5 - s.Cx;
+        var dy = y + 0.5 - s.Cy;
+        var u = (dx * s.Cos + dy * s.Sin) / s.ScaleX + s.W / 2.0;
+        var v = (dy * s.Cos - dx * s.Sin) / s.ScaleY + s.H / 2.0;
+        if (u < 0 || v < 0 || u >= s.W || v >= s.H) return 0;
+        var iu = (int)u;
+        var iv = (int)v;
+        if (s.FlipX) iu = s.W - 1 - iu;
+        if (s.FlipY) iv = s.H - 1 - iv;
+        return ram[s.Image + iv * s.W + iu];
+    }
 
     /// <summary>
     /// Draws the current picture as ARGB8888 to <paramref name="output"/>
@@ -261,18 +307,9 @@ public sealed class Video : IDevice
             if (!s.On || s.Priority != priority || y < s.Y0 || y > s.Y1) continue;
             if (s.Image + (long)s.W * s.H > ram.Length) continue;
 
-            var dy = y + 0.5 - s.Cy;
             for (var x = s.X0; x <= s.X1; x++)
             {
-                var dx = x + 0.5 - s.Cx;
-                var u = (dx * s.Cos + dy * s.Sin) / s.ScaleX + s.W / 2.0;
-                var v = (dy * s.Cos - dx * s.Sin) / s.ScaleY + s.H / 2.0;
-                if (u < 0 || v < 0 || u >= s.W || v >= s.H) continue;
-                var iu = (int)u;
-                var iv = (int)v;
-                if (s.FlipX) iu = s.W - 1 - iu;
-                if (s.FlipY) iv = s.H - 1 - iv;
-                var index = ram[s.Image + iv * s.W + iu];
+                var index = SpritePixel(ram, s, x, y);
                 if (index != 0)
                     line[x] = Blend(line[x], _palette[index], s.Opacity);
             }
@@ -287,27 +324,32 @@ public sealed class Video : IDevice
         public uint Image;
         public double Cx, Cy, Cos, Sin, ScaleX, ScaleY;
 
-        public void Update(Video v, int n)
+        public void Update(Video v, int n) => Update(v, n, v._work);
+
+        /// <summary>From the registers in <paramref name="from"/>: the working copy while drawing, else the registers.</summary>
+        public void Update(Video v, int n, byte[] from)
         {
             var regs = SpriteBase + (uint)n * SpriteStride;
-            var ctrl = v.U16(regs + SCtrl);
-            Opacity = 255 - (int)Math.Min(v.U16(regs + SAlpha), 255u);
+            uint U16(uint r) => BigEndianMemory.Read(from, (int)r, 2);
+            uint U32(uint r) => BigEndianMemory.Read(from, (int)r, 4);
+            var ctrl = U16(regs + SCtrl);
+            Opacity = 255 - (int)Math.Min(U16(regs + SAlpha), 255u);
             On = (ctrl & SpriteOn) != 0 && Opacity > 0;
             if (!On) return;
             Priority = (int)(ctrl >> 4) & 3;
             FlipX = (ctrl & SpriteFlipX) != 0;
             FlipY = (ctrl & SpriteFlipY) != 0;
-            W = (int)Math.Clamp(v.U16(regs + SWidth), 1, MaxSpriteSize);
-            H = (int)Math.Clamp(v.U16(regs + SHeight), 1, MaxSpriteSize);
-            Image = v.U32(regs + SImage);
-            ScaleX = Scale(v.U32(regs + SScaleX));
-            ScaleY = Scale(v.U32(regs + SScaleY));
-            var angle = v.U16(regs + SAngle) * (2 * Math.PI / 65536);
+            W = (int)Math.Clamp(U16(regs + SWidth), 1, MaxSpriteSize);
+            H = (int)Math.Clamp(U16(regs + SHeight), 1, MaxSpriteSize);
+            Image = U32(regs + SImage);
+            ScaleX = Scale(U32(regs + SScaleX));
+            ScaleY = Scale(U32(regs + SScaleY));
+            var angle = U16(regs + SAngle) * (2 * Math.PI / 65536);
             Cos = Math.Cos(angle);
             Sin = Math.Sin(angle);
             // Rotated and scaled around the centre; X and Y are the left and top edges without scaling
-            Cx = (int)v.U32(regs + SX) / 65536.0 + W / 2.0;
-            Cy = (int)v.U32(regs + SY) / 65536.0 + H / 2.0;
+            Cx = (int)U32(regs + SX) / 65536.0 + W / 2.0;
+            Cy = (int)U32(regs + SY) / 65536.0 + H / 2.0;
             var radius = 0.5 * Math.Sqrt(W * ScaleX * W * ScaleX + H * ScaleY * H * ScaleY) + 1;
             var (sw, sh) = (v.ScreenWidth, v.ScreenHeight);
             X0 = Math.Max(0, (int)Math.Floor(Cx - radius));

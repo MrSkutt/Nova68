@@ -52,6 +52,7 @@ vbl:    move.l  #$40,$ff000010      ; acknowledge level 6
 | $0A | VID_HEIGHT | W | R | Height in pixels in the current mode |
 | $0C | VID_BACKDROP | L | RW | Backdrop colour `$00RRGGBB`, shown where no layer covers it |
 | $10 | VID_COPPER | L | RW | Address of the line list in RAM (see below) |
+| $14 | VID_HIT | L | RW | Collision test: write two sprite numbers as `a << 16 \| b`, then read 1 if visible (non-zero) pixels of the two overlap on the screen, as they are drawn now (size, zoom, rotation, flips), otherwise 0 |
 | $1000–$13FF | VID_PALETTE | L × 256 | RW | Palette, `$AARRGGBB` per entry |
 
 | Mode | Resolution | Format | Frame buffer |

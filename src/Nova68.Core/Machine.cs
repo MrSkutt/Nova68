@@ -45,6 +45,7 @@ public sealed class Machine : IDisposable
     {
         Cpu = new Cpu(Bus);
         Host = new HostInterface(Bus.Ram);
+        Video.Ram = Bus.Ram;
         Audio = new Audio(Bus.Ram, audioRate) { Clock = CurrentSample };
         Blitter = new Blitter(Bus.Ram) { Clock = () => _cycleBase + CurrentCycle() };
         Blitter.Started += () => { if (_inExecute) Cpu.EndTimeslice(); };

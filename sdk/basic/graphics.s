@@ -963,6 +963,225 @@ rt_spr_get:
         rts
 
 ; HITBOX(D0, D1): 1 if the two sprites are on and their rectangles (with the zoom) overlap.
+; HIT: D0, D1 = sprites → D0 = 1 if visible pixels of them overlap. The video chip
+; tests it (VID_HIT) as it draws them: with zoom, rotation and flips.
+rt_hit: and.l   #255,d0
+        and.l   #255,d1
+        swap    d0
+        or.l    d1,d0
+        move.l  d0,VID+VID_HIT
+        move.l  VID+VID_HIT,d0
+        rts
+
+; HITCIRCLE: D0, D1 = sprites → D0 = 1 if their circles overlap: each around its
+; picture's middle, as wide as its shorter side (with the zoom)
+rt_hitcircle:
+        move.l  d1,-(sp)
+        lea     rt_circ,a0
+        bsr.s   .circle
+        movem.l (sp)+,d0                ; the second sprite (movem keeps the flags)
+        bmi.s   .no
+        lea     rt_circ+24,a0
+        bsr.s   .circle
+        bmi.s   .no
+        lea     rt_circ,a0
+        fmove.d (a0),fp0                ; (cx1 − cx2)²
+        fsub.d  24(a0),fp0
+        fmul.x  fp0,fp0
+        fmove.d 8(a0),fp1               ; + (cy1 − cy2)²
+        fsub.d  32(a0),fp1
+        fmul.x  fp1,fp1
+        fadd.x  fp1,fp0
+        fmove.d 16(a0),fp1              ; ≤ (r1 + r2)²
+        fadd.d  40(a0),fp1
+        fmul.x  fp1,fp1
+        fcmp.x  fp1,fp0
+        fbole   .yes
+.no:    moveq   #0,d0
+        rts
+.yes:   moveq   #1,d0
+        rts
+; Sprite D0's circle → [cx.d][cy.d][r.d] at A0; N set if it is off
+.circle:
+        move.l  a0,-(sp)
+        bsr     rt_spr_regs
+        move.l  (sp)+,a0
+        btst    #0,SPR_CTRL+1(a1)
+        bne.s   .on
+        moveq   #-1,d0
+        rts
+.on:    moveq   #0,d0
+        move.w  SPR_W(a1),d0
+        fmove.l d0,fp1
+        fmove.l SPR_X(a1),fp0
+        fdiv.l  #65536,fp0
+        fdiv.l  #2,fp1
+        fadd.x  fp1,fp0
+        fmove.d fp0,(a0)                ; cx = x + w / 2
+        move.w  SPR_H(a1),d0
+        fmove.l d0,fp1
+        fmove.l SPR_Y(a1),fp0
+        fdiv.l  #65536,fp0
+        fdiv.l  #2,fp1
+        fadd.x  fp1,fp0
+        fmove.d fp0,8(a0)
+        ; the radius: the shorter of w · zoom x and h · zoom y, halved
+        move.l  SPR_SCALEX(a1),d1
+        bne.s   .zx
+        move.l  #$10000,d1
+.zx:    fmove.l d1,fp0
+        move.w  SPR_W(a1),d0
+        fmul.l  d0,fp0
+        move.l  SPR_SCALEY(a1),d1
+        bne.s   .zy
+        move.l  #$10000,d1
+.zy:    fmove.l d1,fp1
+        move.w  SPR_H(a1),d0
+        fmul.l  d0,fp1
+        fcmp.x  fp1,fp0
+        fbole   .min
+        fmove.x fp1,fp0
+.min:   fdiv.l  #131072,fp0             ; 16.16, halved
+        fmove.d fp0,16(a0)
+        moveq   #0,d0
+        rts
+
+; ── Sprite groups ─────────────────────────────────────────────────
+; Up to RT_GROUPS groups, each [name: 16 bytes, padded with 0][a bit for each sprite: 32 bytes]
+
+RT_GROUPS       equ     32
+RT_GRP_SIZE     equ     48
+
+; A0 = a group's name (a string), D1 = 1 to make it if it is missing → A1 = its bits, or 0
+rt_grp_find:
+        movem.l d3/a3,-(sp)
+        move.l  d1,d3
+        bsr     rt_bytes                ; D0 bytes at A2
+        lea     rt_grpkey,a3
+        clr.l   (a3)
+        clr.l   4(a3)
+        clr.l   8(a3)
+        clr.l   12(a3)
+        cmp.l   #15,d0
+        bls.s   .len
+        moveq   #15,d0                  ; longer names: the first 15 bytes count
+.len:   move.l  a3,a0
+        bra.s   .ct
+.copy:  move.b  (a2)+,(a0)+
+.ct:    subq.l  #1,d0
+        bpl.s   .copy
+        lea     rt_groups,a1
+        moveq   #RT_GROUPS-1,d1
+.find:  move.l  (a1),d0
+        beq.s   .free
+        cmp.l   (a3),d0
+        bne.s   .next
+        move.l  4(a1),d0
+        cmp.l   4(a3),d0
+        bne.s   .next
+        move.l  8(a1),d0
+        cmp.l   8(a3),d0
+        bne.s   .next
+        move.l  12(a1),d0
+        cmp.l   12(a3),d0
+        beq.s   .found
+.next:  lea     RT_GRP_SIZE(a1),a1
+        dbf     d1,.find
+        tst.l   d3
+        bne     rt_err_groups
+        bra.s   .none
+.free:  tst.l   d3                      ; the first free one: make it here
+        beq.s   .none
+        move.l  (a3),(a1)
+        move.l  4(a3),4(a1)
+        move.l  8(a3),8(a1)
+        move.l  12(a3),12(a1)
+.found: lea     16(a1),a1
+        movem.l (sp)+,d3/a3
+        rts
+.none:  sub.l   a1,a1
+        movem.l (sp)+,d3/a3
+        rts
+
+; SPRITE GROUP: D0 = the sprite, A0 = the group
+rt_spr_group:
+        move.l  d0,-(sp)
+        moveq   #1,d1
+        bsr     rt_grp_find
+        move.l  (sp)+,d0
+        and.l   #255,d0
+        move.l  d0,d1
+        lsr.l   #3,d1
+        bset    d0,(a1,d1.l)            ; bit d0 mod 8 of byte d0 / 8
+        rts
+
+; SPRITE UNGROUP: D0 = the sprite, A0 = the group
+rt_spr_ungroup:
+        move.l  d0,-(sp)
+        moveq   #0,d1
+        bsr     rt_grp_find
+        move.l  (sp)+,d0
+        move.l  a1,d1
+        beq.s   .none
+        and.l   #255,d0
+        move.l  d0,d1
+        lsr.l   #3,d1
+        bclr    d0,(a1,d1.l)
+.none:  rts
+
+; SPRITE CLEARGROUP: A0 = the group
+rt_spr_cleargroup:
+        moveq   #0,d1
+        bsr     rt_grp_find
+        move.l  a1,d1
+        beq.s   .none
+        moveq   #8-1,d1
+.clr:   clr.l   (a1)+
+        dbf     d1,.clr
+.none:  rts
+
+; HITGROUP, HITBOXGROUP, HITCIRCLEGROUP: D0 = the sprite, A0 = the group, D1 = 0 pixels,
+; 1 rectangles, 2 circles → D0 = the first sprite in the group it touches, or 0
+rt_hitgroup:
+        movem.l d3-d5/a3,-(sp)
+        move.l  d0,d3
+        and.l   #255,d3
+        move.l  d1,d5
+        moveq   #0,d1
+        bsr     rt_grp_find
+        move.l  a1,d0
+        beq.s   .none
+        move.l  a1,a3
+        moveq   #0,d4                   ; the sprite in the group
+.next:  move.l  d4,d0
+        lsr.l   #3,d0
+        btst    d4,(a3,d0.l)
+        beq.s   .skip
+        cmp.l   d3,d4
+        beq.s   .skip
+        move.l  d3,d0
+        move.l  d4,d1
+        tst.l   d5
+        bne.s   .box
+        bsr     rt_hit
+        bra.s   .test
+.box:   cmp.l   #1,d5
+        bne.s   .circle
+        bsr     rt_hitbox
+        bra.s   .test
+.circle:
+        bsr     rt_hitcircle
+.test:  tst.l   d0
+        bne.s   .hit
+.skip:  addq.l  #1,d4
+        cmp.l   #256,d4
+        blo.s   .next
+.none:  moveq   #0,d0
+        bra.s   .done
+.hit:   move.l  d4,d0
+.done:  movem.l (sp)+,d3-d5/a3
+        rts
+
 rt_hitbox:
         movem.l d3-d7,-(sp)
         move.l  d1,d7
@@ -1868,6 +2087,9 @@ rt_front:       ds.l    1
 rt_dbl:         ds.l    1
 rt_bobon:       ds.l    1
 rt_sfxnext:     ds.l    1
+rt_circ:        ds.d    6
+rt_grpkey:      ds.l    4
+rt_groups:      ds.b    RT_GROUPS*RT_GRP_SIZE
 rt_files:       ds.b    RT_FILES*12
 rt_fbyte:       ds.l    1
 rt_outh:        ds.l    1               ; PRINT #: the handle + 1, 0 = the screen

@@ -1070,6 +1070,14 @@ public sealed class CodeGen
                 Emit("        move.l  (sp)+,d0");
                 Emit("        bsr     rt_spr_pos");
                 break;
+            case "SPRITE GROUP" or "SPRITE UNGROUP":
+                Args(c, (BType.Int, "d0"), (BType.Str, "a0"));
+                Emit($"        bsr     rt_spr_{c.Name[7..].ToLowerInvariant()}");
+                break;
+            case "SPRITE CLEARGROUP":
+                Args(c, (BType.Str, "a0"));
+                Emit("        bsr     rt_spr_cleargroup");
+                break;
             case "SPRITE ON" or "SPRITE OFF":
                 Args(c, (BType.Int, "d0"));
                 Emit($"        moveq   #{(c.Name == "SPRITE ON" ? 1 : 0)},d1");
@@ -1468,7 +1476,8 @@ public sealed class CodeGen
         ["WORD$"] = BType.Str, ["INKEY$"] = BType.Str,
         ["KEYSTATE"] = BType.Int, ["JOYSTATE"] = BType.Int, ["JOYAXIS"] = BType.Int,
         ["MOUSEX"] = BType.Int, ["MOUSEY"] = BType.Int, ["MOUSEKEY"] = BType.Int, ["MOUSEWHEEL"] = BType.Int,
-        ["POINT"] = BType.Int, ["HITBOX"] = BType.Int, ["SCREEN WIDTH"] = BType.Int, ["SCREEN HEIGHT"] = BType.Int, ["TILE"] = BType.Int,
+        ["POINT"] = BType.Int, ["HITBOX"] = BType.Int, ["HIT"] = BType.Int, ["HITCIRCLE"] = BType.Int,
+        ["HITGROUP"] = BType.Int, ["HITBOXGROUP"] = BType.Int, ["HITCIRCLEGROUP"] = BType.Int, ["SCREEN WIDTH"] = BType.Int, ["SCREEN HEIGHT"] = BType.Int, ["TILE"] = BType.Int,
         ["EOF"] = BType.Int, ["ERR$"] = BType.Str, ["ERL"] = BType.Int, ["SPRITE#X"] = BType.Float, ["SPRITE#Y"] = BType.Float,
         ["SPRITE#WIDTH"] = BType.Int, ["SPRITE#HEIGHT"] = BType.Int, ["SPRITE#FRAME"] = BType.Int, ["SPRITE#VISIBLE"] = BType.Int,
     };
@@ -2052,9 +2061,14 @@ public sealed class CodeGen
             case "SCREEN WIDTH" or "SCREEN HEIGHT":
                 Emit($"        move.l  {(name == "SCREEN WIDTH" ? "rt_gw" : "rt_gh")},d0");
                 return BType.Int;
-            case "POINT" or "HITBOX":
+            case "POINT" or "HITBOX" or "HIT" or "HITCIRCLE":
                 Args(c, (BType.Int, "d0"), (BType.Int, "d1"));
-                Emit($"        bsr     rt_{(name == "POINT" ? "point" : "hitbox")}");
+                Emit($"        bsr     rt_{name.ToLowerInvariant()}");
+                return BType.Int;
+            case "HITGROUP" or "HITBOXGROUP" or "HITCIRCLEGROUP":
+                Args(c, (BType.Int, "d0"), (BType.Str, "a0"));
+                Emit($"        moveq   #{(name == "HITGROUP" ? 0 : name == "HITBOXGROUP" ? 1 : 2)},d1");
+                Emit("        bsr     rt_hitgroup");
                 return BType.Int;
             case "SPRITE#X" or "SPRITE#Y" or "SPRITE#WIDTH" or "SPRITE#HEIGHT" or "SPRITE#FRAME" or "SPRITE#VISIBLE":
             {

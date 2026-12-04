@@ -730,6 +730,53 @@ public class BasicTests
     }
 
     [Fact]
+    public void Hit_hitcircle_and_sprite_groups()
+    {
+        var dir = Directory.CreateTempSubdirectory("nova68-hit").FullName;
+        try
+        {
+            // 16 × 16: only the left half can be seen
+            File.WriteAllBytes(Path.Combine(dir, "half.png"), MakePng(16, 16, new uint[256].Select((_, i) => i % 16 < 8 ? 0xFFFFFFFFu : 0u).ToArray()));
+            File.WriteAllText(Path.Combine(dir, "test.bas"), $"""
+                IMAGE LOAD 1, "half.png"
+                SPRITE 1, 100, 100, 1
+                SPRITE 2, 110, 100, 1
+                SPRITE 3, 300, 100, 1
+                LOKE {Mailbox}, HITBOX(1, 2) * 10 + HIT(1, 2)
+                SPRITE POS 2, 104, 100
+                LOKE {Mailbox + 4}, HIT(1, 2) * 10 + HITCIRCLE(1, 2)
+                SPRITE POS 2, 130, 100
+                LOKE {Mailbox + 8}, HITCIRCLE(1, 2) * 10 + HITBOX(1, 2)
+                SPRITE POS 2, 104, 100
+                SPRITE GROUP 2, "enemies" : SPRITE GROUP 3, "enemies" : SPRITE GROUP 1, "enemies"
+                LOKE {Mailbox + 12}, HITGROUP(1, "enemies") * 100 + HITBOXGROUP(1, "enemies") * 10 + HITCIRCLEGROUP(3, "enemies")
+                SPRITE UNGROUP 2, "enemies"
+                LOKE {Mailbox + 16}, HITBOXGROUP(1, "enemies") + HITGROUP(1, "nobody")
+                SPRITE GROUP 2, "enemies" : SPRITE CLEARGROUP "enemies"
+                LOKE {Mailbox + 20}, HITBOXGROUP(1, "enemies") + 50
+                """);
+            var r = BasicCompiler.CompileFile(Path.Combine(dir, "test.bas"), Options());
+            Assert.True(r.Success, string.Join("\n", r.Errors));
+            File.WriteAllBytes(Path.Combine(dir, "test.n68"), r.Assembly.Output);
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.BootPath = "test.n68";
+            m.Reset();
+            for (var i = 0; i < 20; i++) m.RunFrame();
+            uint[] got = Enumerable.Range(0, 6).Select(i => m.Bus.Read32(Mailbox + (uint)i * 4)).ToArray();
+            // 1: the boxes overlap but the halves do not. 2: they do. 3: apart.
+            // 4: sprite 2 is in the group (and 1 itself is skipped); 3 touches nobody.
+            // 5: without 2 nobody; an unknown group is empty. 6: cleared.
+            Assert.Equal(new uint[] { 10, 11, 0, 220, 0, 50 }, got);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
     public void Mod_with_decimals()
     {
         var (m, dir) = Start($"""
