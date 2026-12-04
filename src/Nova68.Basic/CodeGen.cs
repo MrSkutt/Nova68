@@ -795,6 +795,25 @@ public sealed class CodeGen
                 }
                 break;
             }
+            case "BOB":
+                if (c.Args.Count == 4) c = c with { Args = [.. c.Args, new NumExpr(c.Line, 0, true)] };
+                Args(c, (BType.Int, "d0"), (BType.Int, "d1"), (BType.Int, "d2"), (BType.Int, "d3"), (BType.Int, "d4"));
+                Emit("        bsr     rt_bob");
+                break;
+            case "BOB OFF":
+                if (c.Args.Count == 0) Emit("        moveq   #-1,d0");
+                else Args(c, (BType.Int, "d0"));
+                Emit("        bsr     rt_bob_off");
+                break;
+            case "PASTE IMAGE":
+                if (c.Args.Count == 3) c = c with { Args = [.. c.Args, new NumExpr(c.Line, 0, true)] };
+                Args(c, (BType.Int, "d0"), (BType.Int, "d1"), (BType.Int, "d2"), (BType.Int, "d3"));
+                Emit("        bsr     rt_paste");
+                break;
+            case "GET IMAGE":
+                Args(c, (BType.Int, "d0"), (BType.Int, "d1"), (BType.Int, "d2"), (BType.Int, "d3"), (BType.Int, "d4"));
+                Emit("        bsr     rt_getimg");
+                break;
             case "TILE LOAD":
                 Emit($"        lea     nb_image_{_imageOf[c]},a0");
                 Emit("        bsr     rt_tl_load");

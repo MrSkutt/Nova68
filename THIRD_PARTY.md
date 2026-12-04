@@ -2,7 +2,7 @@
 
 Nova 68 is MIT licensed (see [LICENSE](LICENSE)). These parts keep their own licences:
 
-- **native/musashi:** the Musashi 680x0 emulator by Karl Stenerud, MIT licence (see [native/musashi/readme.txt](native/musashi/readme.txt)). Nova 68 has added the 68881/68882 transcendental instructions (FTAN, FATAN, FETOX, FLOGN and so on) to `m68kfpu.c`, and an unknown FPU instruction gives an F-line exception instead of stopping the emulator. Its `softfloat/` folder is SoftFloat Release 2b by John R. Hauser, as adapted for MAME, under the licence stated in its source files.
+- **native/musashi:** the Musashi 680x0 emulator by Karl Stenerud, MIT licence (see [native/musashi/readme.txt](native/musashi/readme.txt)). Nova 68 has added the 68881/68882 transcendental instructions (FTAN, FATAN, FETOX, FLOGN and so on) to `m68kfpu.c`, and an unknown FPU instruction gives an F-line exception instead of stopping the emulator. FINT, FINTRZ and FMOD are corrected (FMOD gave the IEEE remainder, as FREM does). Its `softfloat/` folder is SoftFloat Release 2b by John R. Hauser, as adapted for MAME, under the licence stated in its source files.
 - **rom/font8x8.s:** generated from font8x8 by Daniel Hepper, public domain, based on IBM's public domain VGA fonts.
 - **src/Nova68.Editor/Assets/Fonts:** retro fonts for the editor's themes. Topaz and TopazPlus by dMG/t!s^dS! under GPL with the font exception, and C64 Pro Mono by Style, which may be included unmodified in software given away for free. See [LICENSES.md](src/Nova68.Editor/Assets/Fonts/LICENSES.md).
 - **Avalonia and AvaloniaEdit** (the editor), MIT licence, and **SDL3** (the machine window), zlib licence, come as NuGet packages.

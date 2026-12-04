@@ -12,7 +12,7 @@ NEXT
 - **In the editor:** File → New Basic Program, or open a `.bas` file. F5 compiles and runs it, and breakpoints and stepping work on the Basic lines.
 - **On the command line:** `dotnet run --project src/Nova68.Host -- prog.bas` compiles and runs, and `nova68-asm prog.bas` only compiles. `nova68-asm -S prog.bas` also writes the assembler that was made, as `prog.bas.s`.
 
-The examples are in [examples/basic](../examples/basic): `tour.bas` goes through the language, `guess.bas` is a guessing game, `stars.bas` animates the text screen to music, `graphics.bas` draws a picture, `sprites.bas` flies a rocket among bouncing stars, in `steer.bas` you steer it yourself, `bounce.bas` bounces balls in 320 × 180 with double buffering, `tiles.bas` flies through a level of tiles with parallax, and `level.bas` loads a level from a map file.
+The examples are in [examples/basic](../examples/basic): `tour.bas` goes through the language, `guess.bas` is a guessing game, `stars.bas` animates the text screen to music, `graphics.bas` draws a picture, `sprites.bas` flies a rocket among bouncing stars, in `steer.bas` you steer it yourself, `bounce.bas` bounces balls in 320 × 180 with double buffering, `tiles.bas` flies through a level of tiles with parallax, `level.bas` loads a level from a map file, and `bobs.bas` moves bobs over a drawn picture.
 
 ## The language
 
@@ -80,6 +80,19 @@ The drawing commands of AMOS Like Basic draw on the 640 × 360 screen, the same 
 | `TEXT x, y, value` | Text with the ROM's 8 × 8 font at a pixel position; the background shows through |
 | `CLSG` | Clears the screen to the `PAPER` colour |
 | `POINT(x, y)` | The colour of a pixel, −1 outside the screen |
+
+### Bobs and images
+
+Bobs are pictures the blitter draws into the screen, as on the Amiga: any size and any number of colours, but they are part of the bitmap, so they are behind the tile layers and the sprites. They are drawn at `WAIT VBL`, and what was under them is kept and put back before the next frame, so they move over a drawn picture without wiping it out. With `DOUBLE BUFFER` each screen keeps its own.
+
+| Command | Does |
+|---|---|
+| `BOB n, x, y, image [, picture]` | Bob 0–63 at x, y (its top left corner), with a picture from an image bank (`IMAGE LOAD` or `GET IMAGE`), from 0. A higher number is drawn over a lower one |
+| `BOB OFF [n]` | Takes a bob away, or all of them |
+| `PASTE IMAGE x, y, image [, picture]` | Draws a picture into the screen for good. `PASTE BOB` is the same |
+| `GET IMAGE image, x1, y1, x2, y2` | Makes the part of the screen from x1, y1 up to (not including) x2, y2 a picture in that image bank. `GET BOB` and AMOS's `x1, y1 TO x2, y2` work too |
+
+Colour 0 is see-through. `CLS` and `CLSG` forget what was under the bobs, as the screen is cleared anyway. Every `GET IMAGE` takes new memory, so make pictures with it at the start, not in every frame.
 
 ### Tile layers
 
@@ -195,4 +208,4 @@ PRINT N%
 
 ## Not yet
 
-Bobs, pixel-exact collisions (`HIT`), sprite groups and effects, `SAM`, files (`OPEN`, `PRINT #`), and `ON ERROR`.
+Pixel-exact collisions (`HIT`), sprite groups and effects, `SAM`, files (`OPEN`, `PRINT #`), and `ON ERROR`.

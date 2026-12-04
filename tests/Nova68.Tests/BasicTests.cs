@@ -583,6 +583,53 @@ public class BasicTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Bobs_put_back_what_was_under_them(bool dbl)
+    {
+        var (m, dir) = Start($"""
+            INKG 9 : BAR 1, 1, 2, 2
+            GET IMAGE 1, 0, 0, 4, 4
+            {(dbl ? "DOUBLE BUFFER" : "")}
+            INKG 5 : BAR 0, 0, 639, 359 : PASTE IMAGE 300, 10, 1
+            {(dbl ? "WAIT VBL : BAR 0, 0, 639, 359 : PASTE IMAGE 300, 10, 1" : "")}
+            BOB 0, 100, 100, 1
+            WAIT VBL
+            LOKE {Mailbox}, POINT(101, 101) : LOKE {Mailbox + 4}, POINT(100, 100)
+            BOB 0, 200, 100, 1
+            WAIT VBL
+            WAIT VBL
+            LOKE {Mailbox + 8}, POINT(101, 101) : LOKE {Mailbox + 12}, POINT(201, 101) : LOKE {Mailbox + 16}, POINT(301, 11)
+            BOB OFF
+            WAIT VBL : WAIT VBL
+            LOKE {Mailbox + 20}, POINT(201, 101) : LOKE {Mailbox + 24}, 1
+            """);
+        using var _ = m;
+        for (var i = 0; i < 20; i++) m.RunFrame();
+        Directory.Delete(dir, true);
+        uint[] got = Enumerable.Range(0, 7).Select(i => m.Bus.Read32(Mailbox + (uint)i * 4)).ToArray();
+        // One screen: the bob is in it after WAIT VBL. Two: the screen drawn in next is the other
+        // one, and what the bob covered there has been put back.
+        var bob = dbl ? 5u : 9u;
+        Assert.Equal(new uint[] { bob, 5, 5, bob, 9, 5, 1 }, got);
+    }
+
+    [Fact]
+    public void Mod_with_decimals()
+    {
+        var (m, dir) = Start($"""
+            Y = 68
+            LOKE {Mailbox}, INT(((Y / 8) MOD 16) * 100) : LOKE {Mailbox + 4}, INT((8.5 MOD 16) * 100)
+            LOKE {Mailbox + 8}, INT((7.5 MOD 16) * 100) : LOKE {Mailbox + 12}, INT((-7.5 MOD 2) * 100)
+            LOKE {Mailbox + 16}, INT((17.25 MOD 16) * 100)
+            """);
+        using var _ = m;
+        for (var i = 0; i < 10; i++) m.RunFrame();
+        Directory.Delete(dir, true);
+        Assert.Equal(new uint[] { 850, 850, 750, unchecked((uint)-150), 125 }, Enumerable.Range(0, 5).Select(i => m.Bus.Read32(Mailbox + (uint)i * 4)).ToArray());
+    }
+
+    [Theory]
     [InlineData(320, 240, 4)]
     [InlineData(640, 480, 5)]
     public void Screen_has_4_3_resolutions(int w, int h, int mode)

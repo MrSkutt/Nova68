@@ -1468,7 +1468,9 @@ static void fpgen_rm_reg(uint16 w2)
 		}
 		case 0x21:		// FMOD
 		{
-			REG_FP[dst] = floatx80_rem(REG_FP[dst], source);
+			// Nova 68: FMOD rounds the quotient towards zero (FREM rounds it to the nearest);
+			// Musashi gave both the IEEE remainder
+			REG_FP[dst] = double_to_fx80(fmod(fx80_to_double(REG_FP[dst]), fx80_to_double(source)));
 		    	SET_CONDITION_CODES(REG_FP[dst]);
 			USE_CYCLES(43);
 			break;

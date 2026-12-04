@@ -52,6 +52,7 @@ rt_palloc:
 ; SCREEN D0 = width, D1 = height: 320 × 180, 640 × 360, 1280 × 720 (16:9),
 ; 320 × 240 or 640 × 480 (4:3).
 rt_screen:
+        bsr     rt_bob_reset
         movem.l d3-d4,-(sp)
         lea     rt_modes,a0
 .find:  move.w  (a0)+,d3                ; the mode
@@ -91,6 +92,7 @@ rt_screen:
 
 ; DOUBLE BUFFER: D0 = 1 on, 0 off
 rt_double:
+        bsr     rt_bob_reset
         tst.l   d0
         beq.s   .off
         tst.l   rt_dbl
@@ -128,6 +130,16 @@ rt_show_done:
 ; WAIT VBL: with double buffering, the drawn picture is shown from this frame on, and
 ; drawing goes on in the other buffer, which has the picture from two frames ago.
 rt_waitvbl:
+        tst.l   rt_bobon
+        beq.s   .nobobs
+        movem.l d3-d7/a3-a5,-(sp)
+        bsr     rt_bob_findset
+        tst.l   rt_dbl
+        bne.s   .draw
+        bsr     rt_bob_restore          ; one screen: last frame's bobs go first
+.draw:  bsr     rt_bob_draw
+        movem.l (sp)+,d3-d7/a3-a5
+.nobobs:
         tst.l   rt_dbl
         beq.s   .plain
         move.l  rt_gscr,VID+VID_BITMAP
@@ -135,7 +147,13 @@ rt_waitvbl:
         move.l  rt_front,d0
         move.l  rt_gscr,rt_front
         move.l  d0,rt_gscr
-        rts
+        tst.l   rt_bobon
+        beq.s   .done
+        movem.l d3-d7/a3-a5,-(sp)       ; two screens: the bobs drawn in this one two
+        bsr     rt_bob_findset          ; frames ago go before the program draws in it
+        bsr     rt_bob_restore
+        movem.l (sp)+,d3-d7/a3-a5
+.done:  rts
 .plain: rom     ROM_WAITVBL
         rts
 
@@ -471,6 +489,7 @@ rt_bar: movem.l d3-d4,-(sp)
 
 ; CLSG: the whole bitmap in the PAPER colour
 rt_clsg:
+        bsr     rt_bob_forget
         move.l  rt_inkg,-(sp)
         move.l  rt_bg,rt_inkg
         moveq   #0,d0
@@ -1008,6 +1027,326 @@ rt_bank_get:
         beq     rt_err_nobank
         rts
 
+; ── Bobs, PASTE IMAGE and GET IMAGE ─────────────────────────────
+; Bobs are pictures the blitter draws into the screen at WAIT VBL; what was under them is
+; kept and put back before the next frame is drawn in that screen. With double buffering
+; each of the two screens has its own set of what was under the bobs.
+
+RT_BOBS         equ     64
+RT_BOB_STORE    equ     1024*1024       ; bytes for what is under the bobs, per set
+RT_BS_SIZE      equ     16+RT_BOBS*12   ; a set: [screen.l][count.l][store.l][—] + records
+                                        ; of [screen address.l][w.w][h.w][kept at.l]
+
+; A0 = source, A1 = destination, D0 / D1 = their bytes per row, D2 × D3 pixels,
+; D4 = BLT_MASK to skip colour 0, else 0
+rt_blit8:
+        move.l  a2,-(sp)
+        lea     BLT,a2
+.busy:  btst    #0,BLT_CMD+3(a2)
+        bne.s   .busy
+        move.l  a0,BLT_SRC(a2)
+        move.l  d0,BLT_SRC_STRIDE(a2)
+        move.l  a1,BLT_DST(a2)
+        move.l  d1,BLT_DST_STRIDE(a2)
+        move.w  d2,BLT_W(a2)
+        move.w  d3,BLT_H(a2)
+        clr.l   BLT_SRC_W(a2)           ; and BLT_SRC_H: no scaling
+        clr.w   BLT_FORMAT(a2)
+        move.w  d4,BLT_FLAGS(a2)
+        clr.l   BLT_MASK_COLOR(a2)
+        move.l  #BLT_COPY,BLT_CMD(a2)
+.wait:  btst    #0,BLT_CMD+3(a2)
+        bne.s   .wait
+        move.l  (sp)+,a2
+        rts
+
+; Clips D0 x, D1 y, D2 w, D3 h to the screen. D5 / D6 = how much was cut off at the left /
+; top. D7 = −1 when nothing is left, else 0.
+rt_clip:
+        moveq   #0,d5
+        moveq   #0,d6
+        tst.l   d0
+        bpl.s   .l
+        sub.l   d0,d5
+        add.l   d0,d2
+        moveq   #0,d0
+.l:     tst.l   d1
+        bpl.s   .t
+        sub.l   d1,d6
+        add.l   d1,d3
+        moveq   #0,d1
+.t:     move.l  d0,d7
+        add.l   d2,d7
+        sub.l   rt_gw,d7
+        ble.s   .r
+        sub.l   d7,d2
+.r:     move.l  d1,d7
+        add.l   d3,d7
+        sub.l   rt_gh,d7
+        ble.s   .b
+        sub.l   d7,d3
+.b:     moveq   #-1,d7
+        tst.l   d2
+        ble.s   .none
+        tst.l   d3
+        ble.s   .none
+        moveq   #0,d7
+.none:  rts
+
+; A1 = an image, D4 = the picture (from 0; outside the image gives 0).
+; Out: A0 = its pixels, D2 × D3 its size. Uses D7.
+rt_imgframe:
+        moveq   #0,d2
+        move.w  (a1),d2
+        moveq   #0,d3
+        move.w  2(a1),d3
+        moveq   #0,d7
+        move.w  4(a1),d7
+        cmp.l   d7,d4
+        blo.s   .in
+        moveq   #0,d4
+.in:    move.l  d2,d7
+        mulu.l  d3,d7
+        mulu.l  d4,d7
+        lea     8(a1,d7.l),a0
+        rts
+
+; After rt_imgframe and rt_clip (A1 the image, A0 its pixels, D0–D3 on the screen): A0 = the
+; first pixel shown, A1 = where on the screen, D0 = the picture's bytes per row.
+rt_imgplace:
+        moveq   #0,d7
+        move.w  (a1),d7
+        move.l  d7,-(sp)
+        mulu.l  d6,d7
+        add.l   d5,d7
+        add.l   d7,a0
+        mulu.l  rt_gw,d1
+        add.l   d0,d1
+        move.l  rt_gscr,a1
+        add.l   d1,a1
+        move.l  (sp)+,d0
+        rts
+
+; PASTE IMAGE: D0 = x, D1 = y, D2 = the image bank, D3 = the picture (from 0)
+rt_paste:
+        movem.l d3-d7,-(sp)
+        move.l  d3,d4
+        movem.l d0-d1,-(sp)
+        move.l  d2,d0
+        bsr     rt_bank_get
+        move.l  a0,a1
+        bsr     rt_imgframe
+        movem.l (sp)+,d0-d1
+        bsr     rt_clip
+        tst.l   d7
+        bmi.s   .out
+        bsr     rt_imgplace
+        move.l  rt_gw,d1
+        moveq   #BLT_MASK,d4
+        bsr     rt_blit8
+.out:   movem.l (sp)+,d3-d7
+        rts
+
+; GET IMAGE: D0 = the image bank, D1 / D2 = the top left corner, D3 / D4 = the bottom right
+; corner (not included). The part of the screen becomes a new image.
+rt_getimg:
+        movem.l d3-d7,-(sp)
+        move.l  d0,-(sp)
+        move.l  d1,d0
+        move.l  d2,d1
+        move.l  d3,d2
+        sub.l   d0,d2
+        move.l  d4,d3
+        sub.l   d1,d3
+        bsr     rt_clip
+        tst.l   d7
+        bmi     rt_err_getimg
+        movem.l d0-d3,-(sp)
+        move.l  d2,d0
+        mulu.l  d3,d0
+        addq.l  #8,d0
+        bsr     rt_palloc
+        movem.l (sp)+,d0-d3
+        move.w  d2,(a0)
+        move.w  d3,2(a0)
+        move.w  #1,4(a0)
+        clr.w   6(a0)
+        move.l  a0,-(sp)
+        lea     8(a0),a1
+        mulu.l  rt_gw,d1
+        add.l   d0,d1
+        move.l  rt_gscr,a0
+        add.l   d1,a0
+        move.l  rt_gw,d0
+        move.l  d2,d1
+        moveq   #0,d4
+        bsr     rt_blit8
+        move.l  (sp)+,a0
+        move.l  (sp)+,d0
+        bsr     rt_bank_set
+        movem.l (sp)+,d3-d7
+        rts
+
+; BOB: D0 = the bob (0–63), D1 = x, D2 = y, D3 = the image bank, D4 = the picture (from 0)
+rt_bob:
+        cmp.l   #RT_BOBS,d0
+        bhs     rt_err_bob
+        lea     rt_bobs,a2
+        lsl.l   #4,d0
+        add.l   d0,a2
+        move.l  d1,(a2)
+        move.l  d2,4(a2)
+        move.l  d3,d0
+        bsr     rt_bank_get
+        move.l  a0,8(a2)
+        move.w  d4,12(a2)
+        move.w  #1,14(a2)
+        move.l  #1,rt_bobon
+        rts
+
+; BOB OFF: D0 = the bob, or −1 for all of them
+rt_bob_off:
+        lea     rt_bobs,a0
+        tst.l   d0
+        bmi.s   .all
+        cmp.l   #RT_BOBS,d0
+        bhs     rt_err_bob
+        lsl.l   #4,d0
+        clr.w   14(a0,d0.l)
+        rts
+.all:   move.w  #RT_BOBS-1,d0
+.l:     clr.w   14(a0)
+        lea     16(a0),a0
+        dbra    d0,.l
+        rts
+
+; What is under the bobs is forgotten for the screen being drawn (CLS: it is cleared anyway)
+rt_bob_forget:
+        movem.l d0/a0,-(sp)
+        lea     rt_bobsets,a0
+        move.l  rt_gscr,d0
+        cmp.l   (a0),d0
+        bne.s   .b
+        clr.l   4(a0)
+.b:     cmp.l   RT_BS_SIZE(a0),d0
+        bne.s   .c
+        clr.l   RT_BS_SIZE+4(a0)
+.c:     movem.l (sp)+,d0/a0
+        rts
+
+; ... and for both screens (SCREEN, DOUBLE BUFFER: they are new)
+rt_bob_reset:
+        clr.l   rt_bobsets
+        clr.l   rt_bobsets+4
+        clr.l   rt_bobsets+RT_BS_SIZE
+        clr.l   rt_bobsets+RT_BS_SIZE+4
+        rts
+
+; A3 = the set of the screen being drawn
+rt_bob_findset:
+        lea     rt_bobsets,a3
+        move.l  rt_gscr,d0
+        cmp.l   (a3),d0
+        beq.s   .ok
+        lea     RT_BS_SIZE(a3),a3
+        cmp.l   (a3),d0
+        beq.s   .ok
+        ; a screen without a set: the second if the first belongs to the screen shown
+        move.l  rt_front,d1
+        cmp.l   -RT_BS_SIZE(a3),d1
+        bne.s   .first
+        tst.l   rt_dbl
+        bne.s   .take
+.first: lea     -RT_BS_SIZE(a3),a3
+.take:  move.l  d0,(a3)
+        clr.l   4(a3)
+.ok:    tst.l   8(a3)
+        bne.s   .have
+        move.l  #RT_BOB_STORE,d0
+        bsr     rt_palloc
+        move.l  a0,8(a3)
+.have:  rts
+
+; Puts back what was under the bobs of the set A3, the last one first
+rt_bob_restore:
+        move.l  4(a3),d6
+        beq.s   .done
+        move.l  d6,d0
+        mulu.l  #12,d0
+        lea     16(a3,d0.l),a4
+.loop:  lea     -12(a4),a4
+        move.l  8(a4),a0
+        move.l  (a4),a1
+        moveq   #0,d2
+        move.w  4(a4),d2
+        moveq   #0,d3
+        move.w  6(a4),d3
+        move.l  d2,d0
+        move.l  rt_gw,d1
+        moveq   #0,d4
+        bsr     rt_blit8
+        subq.l  #1,d6
+        bne.s   .loop
+        clr.l   4(a3)
+.done:  rts
+
+; Draws the bobs that are on into the screen, keeping what is under them in the set A3
+rt_bob_draw:
+        move.l  8(a3),a5
+        lea     rt_bobs,a4
+        move.w  #RT_BOBS-1,-(sp)
+.next:  tst.w   14(a4)
+        beq     .skip
+        move.l  8(a4),a1
+        moveq   #0,d4
+        move.w  12(a4),d4
+        bsr     rt_imgframe
+        move.l  (a4),d0
+        move.l  4(a4),d1
+        bsr     rt_clip
+        tst.l   d7
+        bmi.s   .skip
+        bsr     rt_imgplace
+        move.l  d0,-(sp)                ; the picture's bytes per row
+        ; room left in the store?
+        move.l  d2,d0
+        mulu.l  d3,d0
+        add.l   a5,d0
+        move.l  8(a3),d1
+        add.l   #RT_BOB_STORE,d1
+        cmp.l   d1,d0
+        bhi.s   .full
+        move.l  4(a3),d0
+        mulu.l  #12,d0
+        lea     16(a3,d0.l),a2
+        move.l  a1,(a2)
+        move.w  d2,4(a2)
+        move.w  d3,6(a2)
+        move.l  a5,8(a2)
+        addq.l  #1,4(a3)
+        movem.l a0-a1,-(sp)
+        move.l  a1,a0                   ; keep what is under it
+        move.l  a5,a1
+        move.l  rt_gw,d0
+        move.l  d2,d1
+        moveq   #0,d4
+        bsr     rt_blit8
+        move.l  d2,d0
+        mulu.l  d3,d0
+        add.l   d0,a5
+        movem.l (sp)+,a0-a1
+        move.l  (sp)+,d0
+        move.l  rt_gw,d1
+        moveq   #BLT_MASK,d4
+        bsr     rt_blit8
+        bra.s   .skip
+.full:  addq.l  #4,sp
+.skip:  lea     16(a4),a4
+        subq.w  #1,(sp)
+        bpl     .next
+        addq.l  #2,sp
+        rts
+
 ; ── Tile layers ───────────────────────────────────────────────────
 ; Basic's layer 1 is the chip's tile layer 1 (behind), layer 2 its layer 0 (in front);
 ; layer 0 is the bitmap. A Basic tile (8–64 pixels) is made of k × k hardware tiles of
@@ -1468,6 +1807,9 @@ rt_tl:          ds.b    2*RT_TL_SIZE
 rt_tlcur:       ds.l    1
 rt_front:       ds.l    1
 rt_dbl:         ds.l    1
+rt_bobon:       ds.l    1
+rt_bobs:        ds.b    RT_BOBS*16      ; [x.l][y.l][image.l][picture.w][on.w]
+rt_bobsets:     ds.b    2*RT_BS_SIZE
 rt_ccol:        ds.l    1
 rt_crow:        ds.l    1
 rt_ccols:       ds.l    1

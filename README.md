@@ -85,6 +85,7 @@ In Nova 68 Basic, in [examples/basic](examples/basic):
 | [bounce](examples/basic/bounce.bas) | Bouncing balls in 320 × 180 with DOUBLE BUFFER: everything redrawn each frame without flicker |
 | [tiles](examples/basic/tiles.bas) | Two tile layers with parallax, a level of 32 × 32 tiles, and TILE() for collisions |
 | [level](examples/basic/level.bas) | A level from AMOS Like Basic's map editor with MAP LOAD, and MAP OBJECTS turning marker tiles into stars |
+| [bobs](examples/basic/bobs.bas) | 24 bobs moving over a drawn picture, a ball made with GET IMAGE, and PASTE IMAGE stamps |
 
 ## Writing your own program
 
@@ -156,7 +157,7 @@ The program's folder is mounted as a drive, so the program can read and write fi
 
 Done: the CPU, the system ROM with program loading and files, graphics (bitmap, tile layers, sprites, line list, blitter), the sound chip with reverb, delay and streaming, the timer, tracker playback, keyboard, mouse and game controller input, the assembler, the editor with its debugger, and Nova 68 Basic.
 
-Still to come: bobs, sound effects and files in Basic.
+Still to come: sound effects and files in Basic.
 
 ## Licence
 

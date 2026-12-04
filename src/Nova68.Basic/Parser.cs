@@ -23,7 +23,7 @@ public sealed class Parser
         "OR", "XOR", "NOT", "MOD", "DIV", "CLS", "LOCATE", "INK", "PAPER", "WAIT", "VBL", "TRACK", "POKE", "DOKE",
         "LOKE", "PALETTE", "BACKDROP", "RANDOMIZE", "ASM", "AT",
         "PLOT", "LINE", "BOX", "BAR", "CIRCLE", "CIRCLEF", "ELLIPSE", "FILL", "CLSG", "INKG", "TEXT", "SPRITE", "IMAGE",
-        "SCREEN", "DOUBLE", "TILE", "SCROLL", "MAP",
+        "SCREEN", "DOUBLE", "TILE", "SCROLL", "MAP", "BOB", "PASTE", "GET",
     ];
 
     private static readonly HashSet<string> SpriteCommands =
@@ -401,6 +401,28 @@ public sealed class Parser
                 var sub = Cur.Kind == Tok.Ident ? Next().Text : "";
                 if (sub is not ("LOAD" or "OBJECTS")) throw new BasicError(line, "Expected MAP LOAD or MAP OBJECTS");
                 list.Add(new CommandStmt(line, "MAP " + sub, Arguments(null)));
+                break;
+            }
+            case "BOB":
+                _p++;
+                if (Cur.Kind == Tok.Ident && Cur.Text == "OFF")
+                {
+                    _p++;
+                    list.Add(new CommandStmt(line, "BOB OFF", AtEnd ? [] : Arguments(null)));
+                }
+                else list.Add(new CommandStmt(line, "BOB", Arguments(null)));
+                break;
+            case "PASTE" or "GET":
+            {
+                _p++;
+                if (Cur.Kind != Tok.Ident || Cur.Text is not ("IMAGE" or "BOB"))
+                    throw new BasicError(line, $"Expected {w} IMAGE");
+                _p++;
+                // AMOS writes GET BOB n, x1, y1 TO x2, y2
+                var args = new List<Expr>();
+                do args.Add(Expression());
+                while (Accept(",") || Cur.Kind == Tok.Ident && Cur.Text == "TO" && Next() is not null);
+                list.Add(new CommandStmt(line, w + " IMAGE", args));
                 break;
             }
             case "SCROLL":
