@@ -115,4 +115,4 @@ Still to come: the blitter, keyboard/mouse/game controller input, streaming soun
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). Musashi (MIT), SoftFloat and the font8x8 font (public domain) keep their own terms, as noted there.
+MIT, see [LICENSE](LICENSE). Musashi (MIT), SoftFloat and the font8x8 font (public domain) keep their own terms, see [THIRD_PARTY.md](THIRD_PARTY.md).
