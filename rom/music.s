@@ -1,31 +1,31 @@
-; Nova 68 – trackerspelaren
+; Nova 68 – the tracker player
 ;
-; Spelar låtar i .n68s-formatet (docs/song.md), konverterade från trackern i
-; AMOS Like Basic. Logiken följer ChiptuneSynth.Tracker.cs i AMOS Like Basic
-; funktion för funktion: StartTrack, TrackTick, ReadRow, TickEffects,
-; UpdateTrackVoice, TriggerTrackNote, SetVoiceFromInstrument och AdvanceRow.
+; Plays songs in the .n68s format (docs/song.md), converted from the tracker in
+; AMOS Like Basic. The logic follows ChiptuneSynth.Tracker.cs in AMOS Like Basic
+; function by function: StartTrack, TrackTick, ReadRow, TickEffects,
+; UpdateTrackVoice, TriggerTrackNote, SetVoiceFromInstrument and AdvanceRow.
 ;
-; Spelaren drivs av timern (nivå 5) med ljudsynk, så allt den skriver till
-; ljudchipet hörs på tickens sampel. Tonhöjd, volym, kuvert och pan räknas i
-; FPU:n, som ChiptuneSynth gör med double.
+; The player is run by the timer (level 5) with audio sync, so everything it writes
+; to the sound chip is heard on the tick's sample. Pitch, volume, envelopes and pan
+; are computed in the FPU, as ChiptuneSynth does with doubles.
 ;
-; Inte med än: EFx (invert loop) och GHOST-lägets Q.
+; Not yet: EFx (invert loop) and the GHOST mode's Q.
 
-; --- Spelarens RAM ($1000–$20FF) ---------------------------------------------
+; --- The player's RAM ($1000–$20FF) ------------------------------------------
 
 MUS             equ     $1000
-m_song          equ     MUS+$00         ; L  låtens adress
-m_playing       equ     MUS+$04         ; B  spelar
-m_loop          equ     MUS+$05         ; B  börja om vid slutet
-m_jump          equ     MUS+$06         ; B  hopp vid nästa rad (B, D, E6)
-m_patloop       equ     MUS+$07         ; B  hoppet är en E6-loop
-m_repeatrow     equ     MUS+$08         ; B  raden upprepas av EE
-m_led           equ     MUS+$09         ; B  Amigans filter (E0x)
-m_jumpset       equ     MUS+$0A         ; B  (ReadRow) ett hopp har angetts
-m_breakset      equ     MUS+$0B         ; B  (ReadRow) en rad har angetts
-m_patloopset    equ     MUS+$0C         ; B  (ReadRow) hoppet är en E6-loop
+m_song          equ     MUS+$00         ; L  address of the song
+m_playing       equ     MUS+$04         ; B  playing
+m_loop          equ     MUS+$05         ; B  start again at the end
+m_jump          equ     MUS+$06         ; B  jump at the next row (B, D, E6)
+m_patloop       equ     MUS+$07         ; B  the jump is an E6 loop
+m_repeatrow     equ     MUS+$08         ; B  the row is repeated by EE
+m_led           equ     MUS+$09         ; B  the Amiga's filter (E0x)
+m_jumpset       equ     MUS+$0A         ; B  (ReadRow) a jump was given
+m_breakset      equ     MUS+$0B         ; B  (ReadRow) a row was given
+m_patloopset    equ     MUS+$0C         ; B  (ReadRow) the jump is an E6 loop
 m_channels      equ     MUS+$0E         ; W
-m_order         equ     MUS+$10         ; W  plats i ordningslistan
+m_order         equ     MUS+$10         ; W  position in the order list
 m_row           equ     MUS+$12         ; W
 m_tick          equ     MUS+$14         ; W
 m_speed         equ     MUS+$16         ; W
@@ -33,38 +33,38 @@ m_tempo         equ     MUS+$18         ; W
 m_rowdelay      equ     MUS+$1A         ; W  EE
 m_jumporder     equ     MUS+$1C         ; W
 m_breakrow      equ     MUS+$1E         ; W
-m_global        equ     MUS+$20         ; W  låtens volym 0–64 (V, W)
-m_posorder      equ     MUS+$22         ; W  raden som spelas just nu
+m_global        equ     MUS+$20         ; W  the song's volume 0–64 (V, W)
+m_posorder      equ     MUS+$22         ; W  the row playing right now
 m_posrow        equ     MUS+$24         ; W
 m_ordercount    equ     MUS+$26         ; W
 m_instcount     equ     MUS+$28         ; W
-m_rows          equ     MUS+$2A         ; W  rader i aktuellt mönster
-m_rowptr        equ     MUS+$2C         ; L  aktuell rads första cell
-m_insts         equ     MUS+$30         ; L  instrumenten
-m_orderlist     equ     MUS+$34         ; L  ordningslistan
-m_pattab        equ     MUS+$38         ; L  mönstertabellen
+m_rows          equ     MUS+$2A         ; W  rows in the current pattern
+m_rowptr        equ     MUS+$2C         ; L  first cell of the current row
+m_insts         equ     MUS+$30         ; L  the instruments
+m_orderlist     equ     MUS+$34         ; L  the order list
+m_pattab        equ     MUS+$38         ; L  the pattern table
 
-MUS_CH          equ     MUS+$100        ; 32 kanaler à CH_SIZE byte
+MUS_CH          equ     MUS+$100        ; 32 channels of CH_SIZE bytes
 CH_SIZE         equ     128
 
-; En kanal (TrackChannel i AMOS Like Basic)
-CH_INST         equ     0               ; L  instrumentets post, 0 = inget
-CH_NOTE         equ     4               ; D  tonen i halvtoner
-CH_PTARGET      equ     12              ; D  tonglidningens mål
-CH_FADE         equ     20              ; D  utklingning 1 – 0
-CH_PAN          equ     28              ; D  pan från 8xx/Pxy (när OVR_PAN)
-CH_VPAN         equ     36              ; D  rösten pan som den senast skrevs
-CH_TOFFSET      equ     44              ; L  tabellens tonhöjd, 16.16
-CH_CUTOFF       equ     48              ; L  Gxx, Hz 16.16 (när OVR_CUTOFF)
-CH_RES          equ     52              ; L  Hxx, procent 16.16 (när OVR_RES)
-CH_PW           equ     56              ; L  Ixx, procent 16.16 (när OVR_PW)
+; A channel (TrackChannel in AMOS Like Basic)
+CH_INST         equ     0               ; L  the instrument's record, 0 = none
+CH_NOTE         equ     4               ; D  the note in semitones
+CH_PTARGET      equ     12              ; D  the portamento's target
+CH_FADE         equ     20              ; D  fade-out 1 – 0
+CH_PAN          equ     28              ; D  pan from 8xx/Pxy (when OVR_PAN)
+CH_VPAN         equ     36              ; D  the voice's pan as last written
+CH_TOFFSET      equ     44              ; L  the table's pitch, 16.16
+CH_CUTOFF       equ     48              ; L  Gxx, Hz 16.16 (when OVR_CUTOFF)
+CH_RES          equ     52              ; L  Hxx, percent 16.16 (when OVR_RES)
+CH_PW           equ     56              ; L  Ixx, percent 16.16 (when OVR_PW)
 CH_VIBPHASE     equ     60              ; L
 CH_TREMPHASE    equ     64              ; L
-CH_NOTETICKS    equ     68              ; L  tick sedan tonen började (J)
+CH_NOTETICKS    equ     68              ; L  ticks since the note started (J)
 CH_ENVTICK      equ     72              ; L
 CH_PANENVTICK   equ     76              ; L
 CH_TREMORPOS    equ     80              ; L
-CH_VOICE        equ     84              ; L  röstens register
+CH_VOICE        equ     84              ; L  the voice's registers
 CH_INSTNUM      equ     88              ; W
 CH_VOL          equ     90              ; W  0–64
 CH_PSPEED       equ     92              ; W
@@ -77,21 +77,21 @@ CH_TREMWAVE     equ     104             ; W
 CH_LOOPROW      equ     106             ; W
 CH_LOOPCOUNT    equ     108             ; W
 CH_TINDEX       equ     110             ; W
-CH_DELAYNOTE    equ     112             ; W  EDx, −1 = ingen
+CH_DELAYNOTE    equ     112             ; W  EDx, −1 = none
 CH_EFFECT       equ     114             ; B
 CH_PARAM        equ     115             ; B
 CH_ACTIVE       equ     116             ; B
 CH_KEYOFF       equ     117             ; B
 CH_GLISS        equ     118             ; B
 CH_OVR          equ     119             ; B  OVR_*
-CH_VFILTER      equ     120             ; B  röstens filterläge
+CH_VFILTER      equ     120             ; B  the voice's filter mode
 
 OVR_CUTOFF      equ     0
 OVR_RES         equ     1
 OVR_PW          equ     2
 OVR_PAN         equ     3
 
-; Låtens huvud och instrument (docs/song.md)
+; The song's header and instruments (docs/song.md)
 H_CHANNELS      equ     $06
 H_SPEED         equ     $08
 H_TEMPO         equ     $0A
@@ -104,7 +104,7 @@ H_INSTS         equ     $1C
 I_FLAGS         equ     $00             ; W
 I_DEFVOL        equ     $02             ; W
 I_VOLUME        equ     $04             ; D
-I_PAN           equ     $0C             ; L  procent 16.16
+I_PAN           equ     $0C             ; L  percent 16.16
 I_FADE          equ     $10             ; L  ms 16.16
 I_LFO1ROWS      equ     $14             ; W
 I_LFO2ROWS      equ     $16             ; W
@@ -114,10 +114,10 @@ I_TABLECOUNT    equ     $1C             ; W
 I_TABLE         equ     $20             ; L
 I_VOLENV        equ     $24             ; L
 I_PANENV        equ     $28             ; L
-I_REGS          equ     $40             ; 40 × L för röstregistren $10–$AC
+I_REGS          equ     $40             ; 40 × L for the voice registers $10–$AC
 I_SIZE          equ     256
 
-IF_SAMPLE       equ     0               ; bitar i flaggornas nedre byte
+IF_SAMPLE       equ     0               ; bits in the flags' low byte
 IF_VOLENV       equ     1
 IF_PANENV       equ     2
 IF_LFO1SYNC     equ     3
@@ -127,11 +127,11 @@ IF_ECHOSYNC     equ     5
 SONG_MAGIC      equ     $4E363853       ; "N68S"
 
 ; ============================================================================
-; Från TRAP #1
+; From TRAP #1
 ; ============================================================================
 
-; Startar låten A0 från början. D1 ≠ 0: börja om när den tar slut.
-; Ut: D0 = 0 eller ERR_NOT_SONG.
+; Starts the song A0 from the beginning. D1 ≠ 0: start again when it ends.
+; Out: D0 = 0 or ERR_NOT_SONG.
 music_play:
         movem.l d1-d7/a0-a6,-(sp)
         cmp.l   #SONG_MAGIC,(a0)
@@ -155,7 +155,7 @@ music_play:
         add.l   a3,d0
         move.l  d0,(m_insts).w
 
-        ; Som StartTrack: låtens röster släpps, kanalerna börjar om
+        ; As StartTrack: the song's voices are released, the channels start over
         lea     MUS_CH,a5
         lea     AUD,a4
         moveq   #0,d7
@@ -187,7 +187,7 @@ music_play:
         bsr     set_row
         st      (m_playing).w
 
-        ; Timern: tempo som i låten, första ticket direkt, ljudsynk
+        ; The timer: tempo as in the song, the first tick at once, audio sync
         lea     music_irq(pc),a0
         move.l  a0,(VEC_LEVEL5).w
         or.l    #1<<IRQ_TIMER,SYS+SYS_IRQ_ENABLE
@@ -201,7 +201,7 @@ music_play:
 .out:   movem.l (sp)+,d1-d7/a0-a6
         rts
 
-; Stoppar låten och släpper dess röster.
+; Stops the song and releases its voices.
 music_halt:
         clr.l   SYS+SYS_TIMER_CTRL
         tst.b   (m_playing).w
@@ -220,7 +220,7 @@ music_halt:
         movem.l (sp)+,d0/d7/a4
 .done:  rts
 
-; Ut: D0 = −1 om ingen låt spelar, annars plats << 16 | rad.
+; Out: D0 = −1 if no song is playing, otherwise position << 16 | row.
 music_position:
         moveq   #-1,d0
         tst.b   (m_playing).w
@@ -231,25 +231,25 @@ music_position:
 .done:  rts
 
 ; ============================================================================
-; Timeravbrottet: ett tick
+; The timer interrupt: one tick
 ; ============================================================================
 
 music_irq:
         movem.l d0-d7/a0-a6,-(sp)
         fmovem.x fp0-fp3,-(sp)
         fmove.l fpcr,-(sp)
-        fmove.l #0,fpcr                 ; avrunda till närmaste, som C#
+        fmove.l #0,fpcr                 ; round to nearest, like C#
         tst.b   (m_playing).w
         beq.s   .ack
         bsr     music_tick
-.ack:   move.l  #1<<IRQ_TIMER,SYS+SYS_IRQ_PENDING ; sist: släpper ljudsynken
+.ack:   move.l  #1<<IRQ_TIMER,SYS+SYS_IRQ_PENDING ; last: releases the audio sync
         fmove.l (sp)+,fpcr
         fmovem.x (sp)+,fp0-fp3
         movem.l (sp)+,d0-d7/a0-a6
         rte
 
-; TrackTick. Underrutinerna får använda D0–D6, A0–A2 och FP0–FP3, men
-; bevarar D7 (kanalen), A3 (låten), A4 (rösten), A5 (kanalen) och A6.
+; TrackTick. The subroutines may use D0–D6, A0–A2 and FP0–FP3, but
+; preserve D7 (the channel), A3 (the song), A4 (the voice), A5 (the channel) and A6.
 music_tick:
         move.l  (m_song).w,a3
         tst.w   (m_tick).w
@@ -282,7 +282,7 @@ music_tick:
         clr.b   (m_repeatrow).w
         bra     advance_row
 
-; Anropar rutinen A0 för varje kanal i låten.
+; Calls the routine A0 for each channel in the song.
 each_channel:
         movem.l d7/a4-a6,-(sp)
         move.l  a0,a6
@@ -298,14 +298,14 @@ each_channel:
 .done:  movem.l (sp)+,d7/a4-a6
         rts
 
-; Sätter m_rows och m_rowptr för m_order och m_row.
+; Sets m_rows and m_rowptr for m_order and m_row.
 set_row:
         move.l  (m_orderlist).w,a0
         moveq   #0,d0
         move.w  (m_order).w,d0
         add.l   d0,d0
         moveq   #0,d1
-        move.w  (a0,d0.l),d1            ; mönstret
+        move.w  (a0,d0.l),d1            ; the pattern
         lsl.l   #2,d1
         move.l  (m_pattab).w,a0
         move.l  (a0,d1.l),d0
@@ -325,7 +325,7 @@ advance_row:
         tst.b   (m_jump).w
         beq.s   .next
         clr.b   (m_jump).w
-        ; Ett hopp bakåt är hur en låt loopar; utan loop slutar den där
+        ; A jump backwards is how a song loops; without looping it ends there
         move.w  (m_jumporder).w,d0
         cmp.w   (m_order).w,d0
         blt.s   .back
@@ -398,7 +398,7 @@ read_row:
         move.b  (m_patloopset).w,(m_patloop).w
 .done:  rts
 
-; En cell: A6 = cellen.
+; One cell: A6 = the cell.
 read_cell:
         move.b  3(a6),CH_EFFECT(a5)
         move.b  4(a6),CH_PARAM(a5)
@@ -411,20 +411,20 @@ read_cell:
         bsr     inst_addr
         cmp.l   CH_INST(a5),a2
         beq.s   .sameinst
-        clr.b   CH_OVR(a5)              ; G, H, I och 8 gäller till instrumentbytet
+        clr.b   CH_OVR(a5)              ; G, H, I and 8 last until the instrument changes
 .sameinst:
         move.l  a2,CH_INST(a5)
         move.w  d1,CH_INSTNUM(a5)
         move.w  I_DEFVOL(a2),CH_VOL(a5)
 .noinst:
         moveq   #0,d0
-        move.b  2(a6),d0                ; volymkolumnen
+        move.b  2(a6),d0                ; the volume column
         cmp.b   #$FF,d0
         beq.s   .novol
         move.w  d0,CH_VOL(a5)
 .novol:
         moveq   #0,d0
-        move.b  (a6),d0                 ; tonen
+        move.b  (a6),d0                 ; the note
         beq.s   .effect
         cmp.b   #$FF,d0
         bne.s   .note
@@ -450,7 +450,7 @@ read_cell:
         bne.s   .strike
         and.b   #15,d2
         beq.s   .strike
-        move.w  d0,CH_DELAYNOTE(a5)     ; spelas på tick y
+        move.w  d0,CH_DELAYNOTE(a5)     ; played on tick y
         bra.s   .effect
 .strike:
         bsr     trigger
@@ -460,7 +460,7 @@ read_cell:
         move.b  3(a6),d0
         beq     .done
         moveq   #0,d1
-        move.b  4(a6),d1                ; parametern
+        move.b  4(a6),d1                ; the parameter
         move.w  d1,d2
         lsr.w   #4,d2                   ; x
         moveq   #15,d3
@@ -504,7 +504,7 @@ read_cell:
         rts
 .notc:  cmp.b   #'D',d0
         bne.s   .notd
-        mulu.w  #10,d2                  ; decimalt, som i ProTracker
+        mulu.w  #10,d2                  ; decimal, as in ProTracker
         add.w   d3,d2
         move.w  d2,(m_breakrow).w
         st      (m_breakset).w
@@ -520,7 +520,7 @@ read_cell:
         move.w  d1,(m_speed).w
         rts
 .tempo: move.w  d1,(m_tempo).w
-        move.l  d1,SYS+SYS_TIMER_TEMPO  ; gäller från nästa tick
+        move.l  d1,SYS+SYS_TIMER_TEMPO  ; applies from the next tick
         rts
 .notf:  cmp.b   #'V',d0
         bne.s   .notv
@@ -541,7 +541,7 @@ read_cell:
         rts
 .notl:  cmp.b   #'G',d0
         bne.s   .notg
-        ; Filterfrekvens: 00 = 20 Hz, FF = 18 000 Hz
+        ; Filter frequency: 00 = 20 Hz, FF = 18 000 Hz
         tst.b   CH_VFILTER(a5)
         bne.s   .hasfilter
         move.b  #FILTER_LOW,CH_VFILTER(a5)
@@ -555,7 +555,7 @@ read_cell:
         bra     write_filter
 .notg:  cmp.b   #'H',d0
         bne.s   .noth
-        fmove.w d1,fp0                  ; resonans: xx/255 · 98 %
+        fmove.w d1,fp0                  ; resonance: xx/255 · 98 %
         fdiv.l  #255,fp0
         fmul.l  #98,fp0
         bsr     to_fixed
@@ -565,7 +565,7 @@ read_cell:
         rts
 .noth:  cmp.b   #'I',d0
         bne.s   .noti
-        fmove.w d1,fp0                  ; pulsbredd: xx/255, 1–99 %
+        fmove.w d1,fp0                  ; pulse width: xx/255, 1–99 %
         fdiv.l  #255,fp0
         fcmp.d  c_0_01(pc),fp0
         fbge.w  .pwlow
@@ -582,7 +582,7 @@ read_cell:
         rts
 .noti:  cmp.b   #'9',d0
         bne.s   .not9
-        ; Sampling-offset: tonen börjar xx · 256 ramar in
+        ; Sample offset: the note starts xx · 256 frames in
         move.b  (a6),d0
         beq     .done
         cmp.b   #$FF,d0
@@ -592,7 +592,7 @@ read_cell:
         rts
 .not9:  cmp.b   #'8',d0
         bne     .done
-        ; Pan: 00 vänster, 80 mitten, FF höger
+        ; Pan: 00 left, 80 centre, FF right
         sub.w   #128,d1
         fmove.w d1,fp0
         fdiv.l  #127,fp0
@@ -604,14 +604,14 @@ read_cell:
 .extended:
         cmp.w   #$1,d2
         bne.s   .note1
-        fmove.w d3,fp1                  ; fin glidning upp, en gång
+        fmove.w d3,fp1                  ; fine slide up, once
         fdiv.l  #16,fp1
         fmove.d CH_NOTE(a5),fp0
         fadd.x  fp1,fp0
         bra.s   .setnote
 .note1: cmp.w   #$2,d2
         bne.s   .note2
-        fmove.w d3,fp1                  ; fin glidning ner
+        fmove.w d3,fp1                  ; fine slide down
         fdiv.l  #16,fp1
         fmove.d CH_NOTE(a5),fp0
         fsub.x  fp1,fp0
@@ -621,14 +621,14 @@ read_cell:
         rts
 .note2: cmp.w   #$A,d2
         bne.s   .notea
-        add.w   d3,CH_VOL(a5)           ; fin volym upp
+        add.w   d3,CH_VOL(a5)           ; fine volume up
         cmp.w   #64,CH_VOL(a5)
         bls     .done
         move.w  #64,CH_VOL(a5)
         rts
 .notea: cmp.w   #$B,d2
         bne.s   .noteb
-        sub.w   d3,CH_VOL(a5)           ; fin volym ner
+        sub.w   d3,CH_VOL(a5)           ; fine volume down
         bpl     .done
         clr.w   CH_VOL(a5)
         rts
@@ -658,7 +658,7 @@ read_cell:
         rts
 .note7: cmp.w   #$5,d2
         bne.s   .note5
-        ; Finjustering i åttondelar, −8 – 7, bara med en ton på raden
+        ; Finetune in eighths, −8 – 7, only with a note on the row
         move.b  (a6),d0
         beq     .done
         cmp.b   #$FF,d0
@@ -673,7 +673,7 @@ read_cell:
         bra     .setnote
 .note5: cmp.w   #$6,d2
         bne.s   .note6
-        ; Mönsterloop: E60 markerar början, E6x spelar därifrån x gånger till
+        ; Pattern loop: E60 marks the start, E6x plays from there x more times
         tst.w   d3
         bne.s   .loopcount
         move.w  (m_row).w,CH_LOOPROW(a5)
@@ -771,7 +771,7 @@ tick_effects:
         rts
 .notw:  cmp.b   #'P',d4
         bne.s   .notp
-        ; Panglidning: x åt höger, y åt vänster, i 1/127,5 per tick
+        ; Pan slide: x to the right, y to the left, in 1/127.5 per tick
         btst    #OVR_PAN,CH_OVR(a5)
         beq.s   .vpan
         fmove.d CH_PAN(a5),fp0
@@ -794,7 +794,7 @@ tick_effects:
         bra     release
 .notk:  cmp.b   #'R',d4
         bne.s   .notr
-        ; Slå an igen var y:e tick och ändra volymen med x
+        ; Strike again every y ticks and change the volume by x
         tst.w   d3
         beq     .done
         bsr     tick_mod_y
@@ -812,12 +812,12 @@ tick_effects:
         bne     .done
         cmp.w   #$C,d2
         bne.s   .note9
-        cmp.w   (m_tick).w,d3           ; ECy: tyst på tick y
+        cmp.w   (m_tick).w,d3           ; ECy: silent on tick y
         bne.s   .note9
         clr.w   CH_VOL(a5)
 .note9: cmp.w   #$9,d2
         bne.s   .noted
-        tst.w   d3                      ; E9y: slå an igen var y:e tick
+        tst.w   d3                      ; E9y: strike again every y ticks
         beq.s   .noted
         bsr     tick_mod_y
         bne.s   .noted
@@ -826,7 +826,7 @@ tick_effects:
         bsr     strike_again
 .noted: cmp.w   #$D,d2
         bne.s   .done
-        cmp.w   (m_tick).w,d3           ; EDy: tonen kommer på tick y
+        cmp.w   (m_tick).w,d3           ; EDy: the note comes on tick y
         bne.s   .done
         move.w  CH_DELAYNOTE(a5),d0
         bmi.s   .done
@@ -834,7 +834,7 @@ tick_effects:
         bra     trigger
 .done:  rts
 
-; R: volymändringen för x (D0 = volymen, ut D0)
+; R: the volume change for x (D0 = the volume, out D0)
 retrig_table:
         dc.w    .same-retrig_table, .minus1-retrig_table, .minus2-retrig_table, .minus4-retrig_table
         dc.w    .minus8-retrig_table, .minus16-retrig_table, .twothirds-retrig_table, .half-retrig_table
@@ -881,7 +881,7 @@ retrig_table:
         add.w   d0,d0
 .same:  rts
 
-; Z = 1 om tick % y == 0 (D3 = y)
+; Z = 1 if tick % y == 0 (D3 = y)
 tick_mod_y:
         moveq   #0,d0
         move.w  (m_tick).w,d0
@@ -890,13 +890,13 @@ tick_mod_y:
         tst.w   d0
         rts
 
-; Tonen slås an igen på sin tonhöjd avrundad till heltal (Math.Round: till jämnt)
+; The note is struck again at its pitch rounded to a whole number (Math.Round: to even)
 strike_again:
         fmove.d CH_NOTE(a5),fp0
         fmove.l fp0,d0
         bra     trigger
 
-; Tonglidning med CH_PSPEED sextondelar av en halvton per tick
+; Portamento by CH_PSPEED sixteenths of a semitone per tick
 porta:
         fmove.w CH_PSPEED(a5),fp1
         fdiv.l  #16,fp1
@@ -916,7 +916,7 @@ porta:
 .store: fmove.d fp0,CH_NOTE(a5)
         rts
 
-; Volymglidning: upp med x, annars ner med y (D2 = x, D3 = y)
+; Volume slide: up by x, otherwise down by y (D2 = x, D3 = y)
 volume_slide:
         move.w  CH_VOL(a5),d0
         tst.w   d2
@@ -928,7 +928,7 @@ volume_slide:
         move.w  d0,CH_VOL(a5)
         rts
 
-; D0.W kläms till 0–64
+; D0.W is clamped to 0–64
 clamp_vol:
         tst.w   d0
         bpl.s   .positive
@@ -940,11 +940,11 @@ clamp_vol:
 .done:  rts
 
 ; ============================================================================
-; Toner
+; Notes
 ; ============================================================================
 
-; ReleaseTrackVoice: med ett kuvert av punkter fortsätter kuvertet och tonen
-; klingar ut; annars släpps rösten direkt.
+; ReleaseTrackVoice: with a point envelope the envelope carries on and the note
+; fades out; otherwise the voice is released at once.
 release:
         tst.b   CH_ACTIVE(a5)
         beq.s   .voice
@@ -958,14 +958,14 @@ release:
 .voice: move.l  #CMD_KEYOFF,AUD_CMD(a4)
         rts
 
-; TriggerTrackNote: D0.W = tonen.
+; TriggerTrackNote: D0.W = the note.
 trigger:
         tst.l   CH_INST(a5)
         bne.s   .hasinst
         move.w  (m_instcount).w,d1
         addq.w  #1,d1
         exg     d0,d1
-        bsr     inst_addr               ; standardinstrumentet
+        bsr     inst_addr               ; the default instrument
         exg     d0,d1
         move.l  a2,CH_INST(a5)
 .hasinst:
@@ -976,7 +976,7 @@ trigger:
         clr.w   CH_TINDEX(a5)
         clr.l   CH_TOFFSET(a5)
         clr.l   CH_NOTETICKS(a5)
-        btst    #2,CH_VIBWAVE+1(a5)     ; +4: vågen fortsätter vid ny ton
+        btst    #2,CH_VIBWAVE+1(a5)     ; +4: the wave carries on at a new note
         bne.s   .keepvib
         clr.l   CH_VIBPHASE(a5)
 .keepvib:
@@ -993,8 +993,8 @@ trigger:
         move.l  #CMD_KEYON,AUD_CMD(a4)
         rts
 
-; SetVoiceFromInstrument: instrumentets registeravbild till rösten, med
-; kanalens G, H, I och 8.
+; SetVoiceFromInstrument: the instrument's register image to the voice, with
+; the channel's G, H, I and 8.
 set_voice:
         move.l  CH_INST(a5),a2
         lea     I_REGS(a2),a0
@@ -1006,7 +1006,7 @@ set_voice:
         bne.s   .notaddr
         btst    #IF_SAMPLE,I_FLAGS+1(a2)
         beq.s   .write
-        add.l   a3,d0                   ; offset i låten
+        add.l   a3,d0                   ; offset in the song
         bra.s   .write
 .notaddr:
         cmp.w   #AUD_SMP_POS,d2
@@ -1033,7 +1033,7 @@ set_voice:
 .notres:
         cmp.w   #AUD_FILTER,d2
         bne.s   .write
-        tst.l   d0                      ; inget filter men Gxx: lågpass
+        tst.l   d0                      ; no filter but Gxx: low-pass
         bne.s   .filter
         btst    #OVR_CUTOFF,CH_OVR(a5)
         beq.s   .filter
@@ -1057,14 +1057,14 @@ set_voice:
 .pan:   bsr     write_pan
         bra     sync_rates
 
-; FP0 = instrumentets pan, −1 – 1 (A2 = instrumentet)
+; FP0 = the instrument's pan, −1 – 1 (A2 = the instrument)
 inst_pan:
         fmove.l I_PAN(a2),fp0
         fdiv.l  #65536,fp0
         fdiv.l  #100,fp0
         rts
 
-; FP0 = pan −1 – 1 till rösten
+; FP0 = pan −1 – 1 to the voice
 write_pan:
         fmove.d fp0,CH_VPAN(a5)
         fmul.l  #100,fp0
@@ -1072,7 +1072,7 @@ write_pan:
         move.l  d0,AUD_PAN(a4)
         rts
 
-; Röstens filterläge och LED-filtret
+; The voice's filter mode and the LED filter
 write_filter:
         moveq   #0,d0
         move.b  CH_VFILTER(a5),d0
@@ -1082,7 +1082,7 @@ write_filter:
 .write: move.l  d0,AUD_FILTER(a4)
         rts
 
-; LFO:er och eko i takt med låten, från aktuellt tempo och speed
+; LFOs and echo in time with the song, from the current tempo and speed
 sync_rates:
         move.l  CH_INST(a5),a2
         move.b  I_FLAGS+1(a2),d1
@@ -1098,7 +1098,7 @@ sync_rates:
         move.l  d0,AUD_LFO2_RATE(a4)
 .echo:  btst    #IF_ECHOSYNC,d1
         beq.s   .done
-        ; rader · speed / (tempo · 0,4) sekunder
+        ; rows · speed / (tempo · 0.4) seconds
         fmove.w I_ECHOROWS(a2),fp0
         fmove.w (m_speed).w,fp1
         fmul.x  fp1,fp0
@@ -1109,7 +1109,7 @@ sync_rates:
         move.l  d0,AUD_ECHO_TIME(a4)
 .done:  rts
 
-; D0.W = rader per period. Ut: D0 = takten tempo · 0,4 / speed / rader, Hz 16.16
+; D0.W = rows per period. Out: D0 = the rate tempo · 0.4 / speed / rows, Hz 16.16
 lfo_rate:
         move.l  d1,-(sp)
         move.w  d0,d1
@@ -1120,14 +1120,14 @@ lfo_rate:
         move.l  (sp)+,d1
         bra     to_fixed
 
-; FP3 = tempo · 0,4 (tick per sekund)
+; FP3 = tempo · 0.4 (ticks per second)
 tick_rate:
         fmove.w (m_tempo).w,fp3
         fmul.d  c_0_4(pc),fp3
         rts
 
-; Instrumentets post för nummer D0.W (1 och uppåt). Okända nummer ger
-; standardinstrumentet efter låtens. Ut: A2.
+; The instrument record for number D0.W (1 and up). Unknown numbers give
+; the default instrument after the song's own. Out: A2.
 inst_addr:
         cmp.w   (m_instcount).w,d0
         bls.s   .known
@@ -1148,10 +1148,10 @@ update_voice:
         tst.b   CH_ACTIVE(a5)
         beq     .done
         move.l  CH_INST(a5),a2
-        bsr     write_filter            ; LED-filtret följer E0x
+        bsr     write_filter            ; the LED filter follows E0x
         bsr     sync_rates
 
-        ; Tabellen: ett steg per tick
+        ; The table: one step per tick
         move.w  I_TABLECOUNT(a2),d1
         beq.s   .pitch
         move.w  CH_TINDEX(a5),d0
@@ -1200,7 +1200,7 @@ update_voice:
         moveq   #0,d5
         move.b  CH_PARAM(a5),d5
         fmove.d CH_NOTE(a5),fp0
-        tst.b   CH_GLISS(a5)            ; glissando: glidningen i hela halvtoner
+        tst.b   CH_GLISS(a5)            ; glissando: the slide in whole semitones
         beq.s   .nogliss
         cmp.b   #'3',d4
         beq.s   .round
@@ -1232,7 +1232,7 @@ update_voice:
         and.w   d5,d1
         fadd.w  d1,fp0
 .noarp:
-        cmp.b   #'J',d4                 ; Jx0: två toner, Jxy: fyra, räknat från tonens start
+        cmp.b   #'J',d4                 ; Jx0: two notes, Jxy: four, counted from the start of the note
         bne.s   .noj
         tst.w   d5
         beq.s   .noj
@@ -1277,7 +1277,7 @@ update_voice:
 .novib: bsr     to_fixed
         move.l  d0,AUD_PITCH(a4)
 
-        ; Volymen
+        ; The volume
         fmove.w CH_VOL(a5),fp0
         cmp.b   #'7',d4                 ; tremolo
         bne.s   .notrem
@@ -1295,17 +1295,17 @@ update_voice:
         fble.w  .notrem
         fmove.l #64,fp0
 .notrem:
-        cmp.b   #'T',d4                 ; tremor: på x + 1 tick, av y + 1
+        cmp.b   #'T',d4                 ; tremor: on for x + 1 ticks, off for y + 1
         bne.s   .notremor
         move.w  d5,d0
         lsr.w   #4,d0
         addq.w  #1,d0
-        ext.l   d0                      ; på
+        ext.l   d0                      ; on
         moveq   #15,d1
         and.w   d5,d1
         addq.w  #1,d1
         add.w   d0,d1
-        ext.l   d1                      ; på + av
+        ext.l   d1                      ; on + off
         move.l  CH_TREMORPOS(a5),d2
         addq.l  #1,CH_TREMORPOS(a5)
         divul.l d1,d3:d2
@@ -1327,15 +1327,15 @@ update_voice:
         beq.s   .nopanenv
         bsr     pan_envelope
 .nopanenv:
-        fmul.d  I_VOLUME(a2),fp0        ; instrumentets volym · vol / 64
+        fmul.d  I_VOLUME(a2),fp0        ; the instrument's volume · vol / 64
         fdiv.l  #64,fp0
         fmul.l  #100,fp0
         bsr     to_fixed
         move.l  d0,AUD_VOLUME(a4)
 .done:  rts
 
-; Vibratots och tremolots våg vid fasen D1.L (64 per varv), D0.W = sort:
-; 0 sinus, 1 såg ner, 2 fyrkant. Ut: FP1, −1 – 1.
+; The vibrato's and tremolo's wave at phase D1.L (64 per turn), D0.W = kind:
+; 0 sine, 1 saw down, 2 square. Out: FP1, −1 – 1.
 wave:
         and.w   #3,d0
         cmp.w   #1,d0
@@ -1358,7 +1358,7 @@ wave:
         rts
 .low:   fmove.l #-1,fp1
         rts
-.sine:  fmove.l d1,fp1                  ; sin(fas · 2π / 64)
+.sine:  fmove.l d1,fp1                  ; sin(phase · 2π / 64)
         fmul.l  #2,fp1
         fmul.d  c_pi(pc),fp1            ; Math.PI
         fdiv.l  #64,fp1
@@ -1366,11 +1366,11 @@ wave:
         rts
 
 ; ============================================================================
-; Kuvert med punkter
+; Point envelopes
 ; ============================================================================
 
-; Volymkuvertet och utklingningen. Ut: FP1 = nivå · utklingning (0–1).
-; Bevarar FP0.
+; The volume envelope and the fade-out. Out: FP1 = level · fade (0–1).
+; Preserves FP0.
 volume_envelope:
         move.l  I_VOLENV(a2),a0
         add.l   a3,a0
@@ -1382,12 +1382,12 @@ volume_envelope:
         tst.b   CH_KEYOFF(a5)
         beq     .scale
 
-        ; Släppt: klinga ut. Utan utklingning går ett kuvert som slutar tyst
-        ; till sitt slut, och ett som annars skulle låta för evigt tonar ut på 50 ms.
+        ; Released: fade out. Without a fade-out, an envelope that ends silent
+        ; goes on to its end, and one that would otherwise sound forever fades out in 50 ms.
         fmove.x fp1,-(sp)
         bsr     tick_rate
         fmove.l #1,fp2
-        fdiv.x  fp3,fp2                 ; sekunder per tick
+        fdiv.x  fp3,fp2                 ; seconds per tick
         move.l  I_FADE(a2),d0
         beq.s   .nofadeout
         fmove.l d0,fp3
@@ -1406,7 +1406,7 @@ volume_envelope:
         fmove.l #0,fp3
 .fadeok:
         fmove.d fp3,CH_FADE(a5)
-.check: ; Klar: utklingad, eller förbi slutet av ett kuvert som slutar tyst
+.check: ; Done: faded out, or past the end of an envelope that ends silent
         fmove.d CH_FADE(a5),fp3
         fcmp.l  #0,fp3
         fble.w  .off
@@ -1416,7 +1416,7 @@ volume_envelope:
         subq.w  #1,d1
         lsl.w   #2,d1
         moveq   #0,d2
-        move.w  8(a0,d1.w),d2           ; sista punktens tick
+        move.w  8(a0,d1.w),d2           ; the last point's tick
         cmp.l   CH_ENVTICK(a5),d2
         bhs.s   .restore
 .off:   move.l  #CMD_KEYOFF,AUD_CMD(a4)
@@ -1425,7 +1425,7 @@ volume_envelope:
 .scale: fmul.d  CH_FADE(a5),fp1
         rts
 
-; Z = 0 (ne) om kuvertet A0 slutar tyst utan loop
+; Z = 0 (ne) if the envelope A0 ends silent without a loop
 ends_silent:
         tst.w   6(a0)
         bpl.s   .no
@@ -1439,8 +1439,8 @@ ends_silent:
 .no:    moveq   #0,d1
         rts
 
-; Pankuvertet flyttar ljudet så långt det finns plats åt den sidan av
-; instrumentets (eller 8xx:s) pan. Bevarar FP0.
+; The pan envelope moves the sound as far as there is room to that side of
+; the instrument's (or 8xx's) pan. Preserves FP0.
 pan_envelope:
         move.l  I_PANENV(a2),a0
         add.l   a3,a0
@@ -1468,12 +1468,12 @@ pan_envelope:
         fmove.x (sp)+,fp0
         rts
 
-; Kuvertet A0 vid tick D0.L, D6.B ≠ 0 om tonen är släppt.
-; Ut: FP1 = nivån (0–64, interpolerad), D0.L = nästa tick. Använder FP2–FP3.
+; The envelope A0 at tick D0.L, D6.B ≠ 0 if the note is released.
+; Out: FP1 = the level (0–64, interpolated), D0.L = the next tick. Uses FP2–FP3.
 envelope_step:
         movem.l d1-d5/a1,-(sp)
         bsr     envelope_level
-        ; Sustain-punkten håller tonen tills den släpps; loopen går runt ändå
+        ; The sustain point holds the note until it is released; the loop goes round anyway
         lea     8(a0),a1
         move.w  2(a0),d2
         bmi.s   .step
@@ -1508,15 +1508,15 @@ envelope_step:
 .out:   movem.l (sp)+,d1-d5/a1
         rts
 
-; Nivån för kuvertet A0 vid tick D0.L. Ut: FP1 (0–64). Bevarar D0.
+; The level of the envelope A0 at tick D0.L. Out: FP1 (0–64). Preserves D0.
 envelope_level:
         movem.l d1-d5/a1,-(sp)
         lea     8(a0),a1
-        move.w  (a0),d1                 ; antal punkter
+        move.w  (a0),d1                 ; number of points
         move.w  d1,d2
         subq.w  #1,d2
         lsl.w   #2,d2
-        fmove.w 2(a1,d2.w),fp1          ; efter sista punkten: sista nivån
+        fmove.w 2(a1,d2.w),fp1          ; after the last point: the last level
         moveq   #0,d2                   ; k
 .find:  move.w  d1,d3
         subq.w  #1,d3
@@ -1525,15 +1525,15 @@ envelope_level:
         move.w  d2,d3
         lsl.w   #2,d3
         moveq   #0,d4
-        move.w  4(a1,d3.w),d4           ; punkt k + 1
+        move.w  4(a1,d3.w),d4           ; point k + 1
         cmp.l   d4,d0
         blo.s   .between
         addq.w  #1,d2
         bra.s   .find
 .between:
         moveq   #0,d5
-        move.w  (a1,d3.w),d5            ; punkt k
-        sub.l   d5,d4                   ; avstånd, minst 1
+        move.w  (a1,d3.w),d5            ; point k
+        sub.l   d5,d4                   ; distance, at least 1
         bgt.s   .span
         moveq   #1,d4
 .span:  fmove.l d0,fp2
@@ -1553,7 +1553,7 @@ envelope_level:
 .done:  movem.l (sp)+,d1-d5/a1
         rts
 
-; FP0 kläms till −1 – 1
+; FP0 is clamped to −1 – 1
 clamp_one:
         fcmp.l  #-1,fp0
         fbge.w  .low
@@ -1563,7 +1563,7 @@ clamp_one:
         fmove.l #1,fp0
 .done:  rts
 
-; FP0 till 16.16 i D0, avrundat till närmaste (som Math.Round). Förstör FP0.
+; FP0 to 16.16 in D0, rounded to nearest (like Math.Round). Destroys FP0.
 to_fixed:
         fmul.l  #65536,fp0
         fmove.l fp0,d0
