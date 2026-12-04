@@ -71,6 +71,7 @@ In assembler, in [examples/asm](examples/asm):
 | [input](examples/asm/input/input.s) | Keyboard, typed text, the mouse with a sprite pointer, and four game controllers |
 | [stream](examples/asm/stream/stream.s) | Streaming sound: bytebeat at 8 kHz from a ring buffer filled in an interrupt |
 | [effects](examples/asm/effects/effects.s) | The sound chip's reverb and ping-pong delay on a synth arpeggio |
+| [demo](examples/asm/demo/demo.s) | An oldskool Amiga-style demo in 320 × 240: a sine scroller with a rainbow through the font's red, raster bars, stars, a waving logo and a tracker tune |
 
 In Nova 68 Basic, in [examples/basic](examples/basic):
 
