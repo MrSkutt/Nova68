@@ -1,141 +1,142 @@
-# Nova 68 – specifikation (utkast)
+# Nova 68 – specification (draft)
 
-Dec 3, 2026 · @Mattias Schütt
+Dec 3, 2026 · Mattias Schütt
 
-## Översikt och designprinciper
+## Overview and design principles
 
-Nova 68 är en påhittad dator med en äkta 68040-processor, modern grafik och modernt ljud, och en inbyggd utvecklingsmiljö. Den ska kännas som Atari ST eller Amiga att programmera, men utan deras begränsningar och krångel.
+Nova 68 is a made-up computer with a real 68040 processor, modern graphics and modern sound, and a built-in development environment. It should feel like programming an Atari ST or an Amiga, without their limits and hassle.
 
-- **Äkta 68k:** all kod körs som riktig 68040-maskinkod, så rmac, vasm, vbcc och gcc m68k fungerar direkt.
-- **Enkelt framför tidstroget:** inga bitplanes, inga chip- och fast-RAM-uppdelningar, inga cykelexakta tricks. Hårdvaran är förutsägbar och väldokumenterad.
-- **Lagom begränsad:** tillräckligt kraftfull för snygga spel och demos, men med fasta ramar (upplösning, kanaler, minne) så att det känns som en maskin och inte som en PC.
-- **Allt i en låda:** en egen editor där man skriver, bygger och kör. Den virtuella maskinen startar i ett eget fönster när man kör ett program.
-- **Samma beteende överallt:** samma program ska se och låta likadant på Windows, Linux, macOS och i webbläsaren.
+- **Real 68k:** all code runs as real 68040 machine code, so rmac, vasm, vbcc and gcc m68k work directly.
+- **Simple over faithful:** no bitplanes, no chip/fast RAM split, no cycle-exact tricks. The hardware is predictable and well documented.
+- **Just limited enough:** powerful enough for good-looking games and demos, but with fixed limits (resolution, channels, memory) so that it feels like a machine and not like a PC.
+- **All in one box:** its own editor where you write, build and run. The virtual machine opens in its own window when you run a program.
+- **Same behaviour everywhere:** the same program should look and sound the same on Windows, Linux, macOS and in the browser.
 
-## CPU, klocka och minneskarta
+## CPU, clock and memory map
 
-Maskinen har en 68040 med FPU på nominellt 100 MHz, 128 MB RAM i en enda platt adressrymd och all hårdvara som minnesmappade register.
+The machine has a 68040 with FPU at a nominal 100 MHz, 128 MB of RAM in a single flat address space, and all hardware as memory-mapped registers.
 
-- **CPU:** 68040-instruktionsuppsättning inklusive FPU, dvs. 68000 plus 020-tilläggen (32-bitars MUL/DIV, skalat index, bitfält, ojusterad åtkomst). FPU-instruktioner som riktiga 040 emulerar i mjukvara (t.ex. FSIN) finns i "hårdvara". Ingen MMU, så program körs i supervisor- eller user-läge utan virtuellt minne.
-- **Tidsbudget:** emulatorn kör en fast cykelbudget per bildruta (cirka 1,67 miljoner cykler vid 60 Hz). Då beter sig programmen likadant på snabba och långsamma datorer.
-- **Ett enda RAM:** grafik, ljud och kod delar samma minne. Skärmen och samplingarna kan alltså ligga var som helst i RAM, och registren pekar ut dem.
+- **CPU:** the 68040 instruction set including the FPU, i.e. the 68000 plus the 020 additions (32-bit MUL/DIV, scaled index, bit fields, unaligned access). FPU instructions that a real 040 emulates in software (such as FSIN) are in "hardware". No MMU, so programs run in supervisor or user mode without virtual memory.
+- **Time budget:** the emulator runs a fixed cycle budget per frame (about 1.67 million cycles at 60 Hz), so programs behave the same on fast and slow computers.
+- **A single RAM:** graphics, sound and code share the same memory. The screen and the samples can live anywhere in RAM, and the registers point at them.
 
-| Adress | Storlek | Innehåll |
+| Address | Size | Contents |
 | --- | --- | --- |
-| $0000 0000 – $07FF FFFF | 128 MB | RAM (avbrottsvektorer längst ner) |
-| $0800 0000 – $EFFF FFFF | – | Reserverat för större RAM i framtiden |
-| $F000 0000 – $F00F FFFF | 1 MB | System-ROM (uppstart, rutiner, typsnitt) |
-| $FF00 0000 | 64 kB | Systemregister (version, avbrott, timer) |
-| $FF01 0000 | 64 kB | Videoregister och palett |
+| $0000 0000 – $07FF FFFF | 128 MB | RAM (interrupt vectors at the bottom) |
+| $0800 0000 – $EFFF FFFF | – | Reserved for more RAM in the future |
+| $F000 0000 – $F00F FFFF | 1 MB | System ROM (start-up, routines, font) |
+| $FF00 0000 | 64 kB | System registers (version, interrupts, timer) |
+| $FF01 0000 | 64 kB | Video registers and palette |
 | $FF02 0000 | 64 kB | Blitter |
-| $FF03 0000 | 64 kB | Ljud |
-| $FF04 0000 | 64 kB | Tangentbord, mus och handkontroller |
-| $FF05 0000 | 64 kB | Fil- och värd-gränssnitt |
+| $FF03 0000 | 64 kB | Sound |
+| $FF04 0000 | 64 kB | Keyboard, mouse and game controllers |
+| $FF05 0000 | 64 kB | File and host interface |
 
-Registren beskrivs i detalj i [registers.md](registers.md) och system-ROM:en i [rom.md](rom.md).
+The registers are described in detail in [registers.md](registers.md) and the system ROM in [rom.md](rom.md).
 
-| Avbrottsnivå | Källa |
+| Interrupt level | Source |
 | --- | --- |
-| 6 | Vertikal blank (varje bildruta) |
-| 5 | Programmerbar timer |
-| 4 | Ljudbuffert behöver fyllas |
-| 3 | Blitter klar |
-| 2 | Input-händelse |
+| 6 | Vertical blank (every frame) |
+| 5 | Programmable timer |
+| 4 | Sound buffer needs filling |
+| 3 | Blitter done |
+| 2 | Input event |
 
-## Grafik
+## Graphics
 
-Grafiken bygger på upp till fyra lager som läggs ovanpå varandra: en bitmapp, två tile-lager och ett spritelager. Allt ritas i en fast intern upplösning som skalas upp skarpt till fönstret.
+The picture is built from up to four layers on top of each other: a bitmap, two tile layers and a sprite layer. Everything is drawn at a fixed internal resolution that is scaled up sharply to the window.
 
-| Läge | Upplösning | Färger | Användning |
+| Mode | Resolution | Colours | Use |
 | --- | --- | --- | --- |
-| 0 | 320 × 180 | 256 ur palett | Retro, pixelgrafik |
-| 1 | 640 × 360 | 256 ur palett | Standardläge |
-| 2 | 640 × 360 | 65 536 (RGB565) | Bilder, mjuka toningar |
-| 3 | 1280 × 720 | 256 ur palett | Högupplöst text och verktyg |
+| 0 | 320 × 180 | 256 from a palette | Retro, pixel art |
+| 1 | 640 × 360 | 256 from a palette | Standard mode |
+| 2 | 640 × 360 | 65 536 (RGB565) | Pictures, smooth gradients |
+| 3 | 1280 × 720 | 256 from a palette | High-resolution text and tools |
 
-- **Palett:** 256 poster med 24-bitars färg plus 8-bitars alfa.
-- **Radlistan ("copper"):** en lista i RAM som ändrar vilket videoregister som helst på en viss rad: palett, bakgrundsfärg, scroll, kartor, bitmappspekare och sprites. Det ger delad skärm, färgtoningar, rasterstaplar och sprites som återanvänds längre ner.
-- **Bitmapplager:** en pekare till en framebuffer i RAM. Dubbelbuffring sker genom att byta pekare i vblank.
-- **Två tile-lager:** 8×8 eller 16×16 tiles, kartor upp till 256×256, mjuk scrollning i båda riktningar och valbar parallax.
-- **Sprites:** 256 hårdvarusprites, upp till 64×64 pixlar, med spegling, skalning, rotation, prioritet och genomskinlighet. Inga begränsningar per rad.
-- **Blitter:** kopiera, fylla och blanda rektanglar, med maskfärg, alfa och enkel skalning. Den arbetar i bakgrunden och ger avbrott när den är klar.
-- **Textläge i ROM:** inbyggt typsnitt och rutiner för utskrift, så att "Hello World" fungerar utan grafikkod.
+- **Palette:** 256 entries with 24-bit colour plus 8-bit alpha.
+- **Line list ("copper"):** a list in RAM that changes any video register on a given line: palette, backdrop colour, scroll, maps, bitmap pointer and sprites. That gives split screens, colour gradients, raster bars and sprites reused further down the screen.
+- **Bitmap layer:** a pointer to a frame buffer in RAM. Double buffering is done by swapping the pointer in vblank.
+- **Two tile layers:** 8×8 or 16×16 tiles, maps up to 256×256, smooth scrolling in both directions and optional parallax.
+- **Sprites:** 256 hardware sprites, up to 64×64 pixels, with flipping, scaling, rotation, priority and transparency. No per-line limits.
+- **Blitter:** copy, fill and blend rectangles, with a mask colour, alpha and simple scaling. It works in the background and interrupts when it is done.
+- **Text mode in ROM:** a built-in font and print routines, so "Hello World" works without any graphics code.
 
-## Ljud
+## Sound
 
-Ljudchipet har 32 likadana röster med samma röstmodell som synthen i AMOS Like Basic (ChiptuneSynth), så att låtar från trackern där låter exakt likadant. Rösterna mixas till 48 kHz i 16-bitars stereo.
+The sound chip has 32 identical voices with the same voice model as the synth in AMOS Like Basic (ChiptuneSynth), so that songs from its tracker sound exactly the same. The voices are mixed to 48 kHz 16-bit stereo.
 
-- **Röster (32 st):** varje röst är antingen synth eller sample. Synthen har två oscillatorer (fyrkant med pulsbredd, triangel, sågtand, sinus, brus och SID:ens kombinerade vågformer), ring och sync, filter (lågpass, högpass, bandpass) med eget kuvert, ADSR, två LFO:er, vibrato, eko, panorering och Amigans "LED"-filter.
-- **Samplingar:** 8- eller 16-bitars direkt ur RAM, med valfri tonhöjd, volym, panorering och loop-punkter. En sampling ersätter oscillator 1, så samplade instrument kan ändå ha filter, LFO:er och eko.
-- **Effekter:** en global reverb och delay som rösterna kan skicka till.
-- **Strömmande ljud:** en ringbuffert där programmet kan skriva eget mixat ljud, med avbrott när bufferten behöver fyllas.
-- **Uppspelning i ROM:** en tracker-spelare i 68k-assembler, som på Amigan, styr röstregistren varje tick: mönster, rader, ProTracker-effekterna och trackerns egna effekter, vågformstabeller och kuvert. Låtar från AMOS Like Basic (.amostrk) konverteras till ett binärt Nova-format. Registren är öppna, så program kan också skriva egna spelare, till exempel för MOD.
+- **Voices (32):** each voice is either a synth or a sample. The synth has two oscillators (square with pulse width, triangle, sawtooth, sine, noise and the SID's combined waveforms), ring modulation and sync, a filter (low-pass, high-pass, band-pass) with its own envelope, ADSR, two LFOs, vibrato, echo, panning and the Amiga's "LED" filter.
+- **Samples:** 8 or 16 bits straight from RAM, at any pitch, volume and pan, with loop points. A sample replaces oscillator 1, so sampled instruments can still have filters, LFOs and echo.
+- **Effects:** a global reverb and delay that the voices can send to.
+- **Streaming sound:** a ring buffer where the program can write its own mixed sound, with an interrupt when the buffer needs filling.
+- **Playback in ROM:** a tracker player in 68k assembler, as on the Amiga, drives the voice registers every tick: patterns, rows, the ProTracker effects and the tracker's own effects, wave tables and envelopes. Songs from AMOS Like Basic (.amostrk) are converted to a binary Nova format. The registers are open, so programs can also write their own players, for example for MOD.
 
-## Input, filer och system-ROM
+## Input, files and system ROM
 
-All kontakt med omvärlden går via enkla register och ett litet ROM-API, så att man aldrig behöver bry sig om diskettformat eller drivrutiner.
+All contact with the outside world goes through simple registers and a small ROM API, so you never have to deal with disk formats or drivers.
 
-- **Tangentbord:** både råa tangentkoder och tecken (UTF-8) i en kö, så att å, ä och ö fungerar direkt.
-- **Mus:** absolut position, hjul och tre knappar.
-- **Handkontroller:** upp till fyra st, med layout som en Xbox-kontroll. Tangentbordet kan mappas som kontroll.
-- **Filer:** en vanlig mapp på värddatorn monteras som enhet. ROM-rutinerna är open, read, write, seek, close och list, och det finns inga diskettimages.
-- **System-ROM:** anropas med TRAP #1 och ett funktionsnummer i D0, som GEMDOS på Atari ST. Den innehåller textutskrift, filhantering, minnesallokering, ladda bild (PNG) och ladda ljud (WAV).
-- **Programformat:** .n68 har samma layout som Atari TOS PRG (kod, data, BSS och relokering), så rmac, vasm, vlink, vbcc och gcc kan generera det direkt. Programmet laddas till $0010 0000 och startas av ROM:en.
+- **Keyboard:** both raw key codes and characters (UTF-8) in a queue, so that characters like å, ä and ö just work.
+- **Mouse:** absolute position, wheel and three buttons.
+- **Game controllers:** up to four, laid out like an Xbox controller. The keyboard can be mapped as a controller.
+- **Files:** an ordinary folder on the host computer is mounted as a drive. The ROM routines are open, read, write, seek, close and list, and there are no disk images.
+- **System ROM:** called with TRAP #1 and a function number in D0, like GEMDOS on the Atari ST. It has text output, file handling, memory allocation, loading pictures (PNG) and loading sounds (WAV).
+- **Program format:** .n68 has the same layout as an Atari TOS PRG (code, data, BSS and relocation), so rmac, vasm, vlink, vbcc and gcc can produce it directly. The program is loaded at $0010 0000 and started by the ROM.
 
-## Utvecklingsmiljö
+## Development environment
 
-Utvecklingsmiljön är ett eget fönster med editor, assembler och debugger, ungefär som AMOS eller Devpac. När man kör ett program startar den virtuella maskinen i ett eget fönster bredvid.
+The development environment is its own window with an editor, assembler and debugger, much like AMOS or Devpac. When you run a program, the virtual machine opens in its own window next to it.
 
-1. **Editor:** syntaxfärgning för 68k-assembler och Basic, flera filer i flikar, sök och ersätt. F5 assemblerar och startar maskinen med programmet.
-2. **Assembler:** inbyggd, med syntax kompatibel med rmac, vasm och Devpac, så att gamla källkodsexempel går att använda.
-3. **Monitor och debugger:** visar register, minne, disassembly och brytpunkter. Man kan stega en instruktion i taget, ta en bildruta i taget och se sprites och paletten live.
-4. **Basic, steg två:** en Basic som är tydligt inspirerad av AMOS Like Basic men anpassad till Nova 68, med kommandon som `Sprite`, `Bob`, `Sam Play`, `Track Play` och `Screen`. Den kompileras till 68k-kod, så att Basic och assembler kan blandas, och spelar trackerlåtar och ljudeffekter via ROM:ens spelare.
-5. **Externa verktyg:** vbcc eller gcc m68k för C. Emulatorn kan bevaka en mapp och starta om programmet automatiskt när filen ändras.
+1. **Editor:** syntax colouring for 68k assembler and Basic, several files in tabs, search and replace. F5 assembles and starts the machine with the program.
+2. **Assembler:** built in, with syntax compatible with rmac, vasm and Devpac, so that old source code examples can be used.
+3. **Monitor and debugger:** shows registers, memory, disassembly and breakpoints. You can step one instruction or one frame at a time and watch the sprites and the palette live.
+4. **Basic, step two:** a Basic clearly inspired by AMOS Like Basic but adapted to Nova 68, with commands such as `Sprite`, `Bob`, `Sam Play`, `Track Play` and `Screen`. It compiles to 68k code, so that Basic and assembler can be mixed, and plays tracker songs and sound effects through the ROM's player.
+5. **External tools:** vbcc or gcc m68k for C. The emulator can watch a folder and restart the program automatically when the file changes.
 
-## Teknisk implementation
+## Technical implementation
 
-Emulatorn byggs som en .NET-lösning i C# och utvecklas i JetBrains Rider. Det färdiga programmet består av två fönster: editorn, byggd i Avalonia, och den virtuella maskinen, byggd med SDL3, som editorn startar när man kör.
+The emulator is a .NET solution in C#, developed in JetBrains Rider. The finished program has two windows: the editor, built with Avalonia, and the virtual machine, built with SDL3, which the editor starts when you run.
 
-| Projekt | Innehåll |
+| Project | Contents |
 | --- | --- |
-| Nova68.Core | CPU, minnesbuss, video, ljud och blitter, utan beroenden mot fönster |
-| Nova68.Host | Fönster, ljudutgång och input via SDL3 |
-| Nova68.Assembler | Den inbyggda 68k-assemblern |
-| Nova68.Rom | System-ROM, skriven i 68k-assembler och byggd med assemblern ovan |
-| Nova68.Editor | Editorn i Avalonia (kommer senare) |
-| Nova68.Basic | Basic-kompilatorn (steg två) |
-| Nova68.Tests | Enhetstester för CPU-instruktioner och hårdvaruregister |
+| Nova68.Core | CPU, memory bus, video, sound and blitter, with no dependencies on windows |
+| Nova68.Host | Window, sound output and input through SDL3 |
+| Nova68.Music | Reads tracker songs from AMOS Like Basic and converts them to .n68s |
+| Nova68.Convert | The `nova68-convert` command-line tool |
+| Nova68.Assembler | The built-in 68k assembler |
+| Nova68.Editor | The editor in Avalonia (later) |
+| Nova68.Basic | The Basic compiler (step two) |
+| Nova68.Tests | Unit tests for CPU instructions and hardware registers |
 
-- **CPU-kärna:** först Musashi (C) som ett litet inbyggt bibliotek som anropas från C#. Senare kan en egen C#-kärna skrivas, med Musashi som facit i testerna.
-- **Ritning:** Core renderar till en pixelbuffert som Host visar som en textur. Uppskalningen sker med hela heltalsfaktorer och kantutjämning blir valbar.
-- **Ljud:** Core fyller en ljudbuffert per bildruta och Host skickar den till ljudkortet.
-- **Plattformar:** Windows, Linux och macOS direkt via .NET. Webbläsaren blir ett senare steg.
+- **CPU core:** Musashi (C), as a small native library called from C#. A C# core may be written later, with Musashi as the reference in the tests.
+- **Drawing:** Core renders to a pixel buffer that Host shows as a texture. Scaling is by whole integer factors, and smoothing will be optional.
+- **Sound:** Core fills a sound buffer per frame and Host sends it to the sound card.
+- **Platforms:** Windows, Linux and macOS directly through .NET. The browser is a later step.
 
-## Beslut och öppna frågor
+## Decisions and open questions
 
-| Fråga | Beslut |
+| Question | Decision |
 | --- | --- |
-| Namn | Nova 68 |
-| Basic | Tydligt inspirerad av AMOS Like Basic, men anpassad till Nova 68 |
-| Editor | Eget fönster i Avalonia, samma ramverk som AMOS Like Basic |
-| Maskinens fönster | SDL3 med egen spelloop låst till skärmens uppdatering, för jämn grafik |
-| Minne och fart | 128 MB RAM, 100 MHz |
-| RAM-modell | Gemensamt RAM för allt, utan emulerad minneskonkurrens |
-| Webbversion | Inte i början, Windows, Linux och macOS först |
-| Tile-lager och sprites | Två tile-lager (8×8 eller 16×16, kartor upp till 256×256 som går runt) och 256 sprites upp till 64×64 med skalning, vridning, spegling, prioritet 0–3 och alfa. 8 bitar per pixel med palett, index 0 genomskinligt. Ingen gräns per rad |
-| Ljudchip | 32 röster med ChiptuneSynths röstmodell (synth eller sample), portad från AMOS Like Basic |
-| Tracker-uppspelning | 68k-spelare i ROM (`rom/music.s`, MusicPlay) som styr röstregistren per tick, driven av timern med ljudsynk. .amostrk konverteras till .n68s (se [song.md](song.md)) med `nova68-convert`. Verifierad mot AMOS Like Basic sampel för sampel |
-| CPU | 68040 med FPU, emulerad av Musashi. Ingen egen CPU: vi behåller rmac, vasm, vbcc, gcc och befintlig 68k-kunskap |
-| Uppstart | Emulatorn sätter SSP och PC från ROM-huvudet vid reset. ROM:en sätter VBR och fyller vektortabellen i RAM |
-| ROM-bygge | Byggs med rmac tills Nova68.Assembler klarar det. Källkoden fungerar även i vasm. Den byggda ROM:en är incheckad |
-| Programformat | Samma layout som TOS PRG, med fast laddadress och relokering. Startprogrammet kommer från värden via fil-gränssnittet |
+| Name | Nova 68 |
+| Basic | Clearly inspired by AMOS Like Basic, but adapted to Nova 68 |
+| Editor | Its own window in Avalonia, the same framework as AMOS Like Basic |
+| Machine window | SDL3 with its own game loop locked to the display's refresh, for smooth graphics |
+| Memory and speed | 128 MB RAM, 100 MHz |
+| RAM model | One shared RAM for everything, with no emulated memory contention |
+| Web version | Not at first: Windows, Linux and macOS first |
+| Tile layers and sprites | Two tile layers (8×8 or 16×16, wrapping maps up to 256×256) and 256 sprites up to 64×64 with scaling, rotation, flipping, priority 0–3 and alpha. 8 bits per pixel with a palette, index 0 transparent. No per-line limit |
+| Sound chip | 32 voices with ChiptuneSynth's voice model (synth or sample), ported from AMOS Like Basic |
+| Tracker playback | A 68k player in ROM (`rom/music.s`, MusicPlay) that drives the voice registers per tick, run by the timer with audio sync. .amostrk is converted to .n68s (see [song.md](song.md)) with `nova68-convert`. Verified against AMOS Like Basic sample by sample |
+| CPU | 68040 with FPU, emulated by Musashi. No made-up CPU: we keep rmac, vasm, vbcc, gcc and existing 68k knowledge |
+| Start-up | The emulator sets SSP and PC from the ROM header on reset. The ROM sets VBR and fills the vector table in RAM |
+| ROM build | Built with rmac until Nova68.Assembler can do it. The source also works with vasm. The built ROM is committed |
+| Program format | The same layout as TOS PRG, with a fixed load address and relocation. The start-up program comes from the host through the file interface |
 
-## Framtida idéer
+## Future ideas
 
-Idéer som ska vänta tills grundmaskinen fungerar, i ungefärlig prioritetsordning.
+Ideas that wait until the basic machine works, roughly in order of priority.
 
-| Idé | Vad det innebär | Prioritet |
+| Idea | What it means | Priority |
 | --- | --- | --- |
-| 4:3-retroläge | 320 × 240 eller 640 × 480 som visas med svarta kanter på sidorna. | Låg |
-| DSP56001-modul | En valfri ljudprocessor som hyllning till Atari Falcon, programmerad i 56k-assembler. Hataris DSP-emulering kan återanvändas, men den är GPL-licensierad. | Låg, vill ha-listan |
-| Webbversion | Nova 68 i webbläsaren via WebAssembly. | Låg |
+| 4:3 retro mode | 320 × 240 or 640 × 480, shown with black borders at the sides. | Low |
+| DSP56001 module | An optional sound processor as a tribute to the Atari Falcon, programmed in 56k assembler. Hatari's DSP emulation could be reused, but it is GPL licensed. | Low, wish list |
+| Web version | Nova 68 in the browser through WebAssembly. | Low |

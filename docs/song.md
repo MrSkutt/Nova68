@@ -1,112 +1,112 @@
-# Nova 68 – låtformatet (.n68s)
+# Nova 68 – the song format (.n68s)
 
-Låtar från trackern i AMOS Like Basic (`.amostrk`) konverteras till `.n68s`, ett binärt format som ROM:ens 68k-spelare läser direkt (MusicPlay i [rom.md](rom.md#trackerspelaren)):
+Songs from the tracker in AMOS Like Basic (`.amostrk`) are converted to `.n68s`, a binary format that the ROM's 68k player reads directly (MusicPlay in [rom.md](rom.md#the-tracker-player)):
 
 ```sh
-dotnet run --project src/Nova68.Convert -- låt.amostrk [låt.n68s] [--samples mapp]
+dotnet run --project src/Nova68.Convert -- song.amostrk [song.n68s] [--samples folder]
 ```
 
-- **Byteordning:** allt är big endian.
-- **Offset:** alla offset räknas från filens början, så spelaren lägger bara till filens adress.
-- **Instrument:** instrumenten är förberäknade på samma sätt som `CompileInstrument` i AMOS Like Basic gör det. Spelaren kopierar deras registeravbild till ljudchipets röst och sköter bara det som händer per tick.
+- **Byte order:** everything is big endian.
+- **Offsets:** all offsets count from the start of the file, so the player just adds the file's address.
+- **Instruments:** the instruments are precomputed the same way `CompileInstrument` in AMOS Like Basic does it. The player copies their register image to the sound chip's voice and only handles what happens per tick.
 
-YM-låtar (maxYMiser) kan inte konverteras, eftersom Nova 68 inte har något YM2149-chip.
+YM songs (maxYMiser) cannot be converted, since Nova 68 has no YM2149 chip.
 
-## Huvud
+## Header
 
-| Offset | Stl | Innehåll |
+| Offset | Size | Contents |
 | --- | --- | --- |
 | $00 | L | `N68S` |
-| $04 | W | Formatversion, 1 |
-| $06 | W | Antal kanaler, 3–32. Kanal *c* spelas på ljudchipets röst *c* |
-| $08 | W | Speed: tick per rad, 1–31 |
-| $0A | W | Tempo: 32–255, ger tempo · 0,4 tick per sekund |
-| $0C | W | Antal platser i ordningslistan |
-| $0E | W | Antal mönster |
-| $10 | W | Antal instrument |
-| $12 | W | Reserverat |
-| $14 | L | Offset till ordningslistan: ett word per plats, mönstrets nummer |
-| $18 | L | Offset till mönstertabellen: ett långord per mönster, offset till mönstret |
-| $1C | L | Offset till instrumenten, 256 byte per instrument. Efter dem kommer standardinstrumentet (se nedan) |
-| $20 | L | Offset till samplingarna |
-| $24 | L | Samplingarnas storlek i byte |
-| $28 | L | Offset till titeln, UTF-8, nollavslutad |
-| $2C | – | Reserverat till $40 |
+| $04 | W | Format version, 1 |
+| $06 | W | Number of channels, 3–32. Channel *c* plays on the sound chip's voice *c* |
+| $08 | W | Speed: ticks per row, 1–31 |
+| $0A | W | Tempo: 32–255, giving tempo · 0.4 ticks per second |
+| $0C | W | Number of positions in the order list |
+| $0E | W | Number of patterns |
+| $10 | W | Number of instruments |
+| $12 | W | Reserved |
+| $14 | L | Offset of the order list: one word per position, the pattern number |
+| $18 | L | Offset of the pattern table: one long per pattern, the offset of the pattern |
+| $1C | L | Offset of the instruments, 256 bytes each. The default instrument follows them (see below) |
+| $20 | L | Offset of the samples |
+| $24 | L | Size of the samples in bytes |
+| $28 | L | Offset of the title, UTF-8, zero-terminated |
+| $2C | – | Reserved up to $40 |
 
-Om låten har egna ordningar per kanal ("channel order") är mönstren redan sammansatta, ett per unik plats i ordningslistan, precis som AMOS Like Basic gör innan den spelar.
+If the song has its own order per channel ("channel order"), the patterns are already composed, one per unique position in the order list, just as AMOS Like Basic does before playing.
 
-## Mönster
+## Patterns
 
-Ett mönster börjar med antalet rader (W, 1–256). Därefter kommer raderna, och varje rad har en cell per kanal. En cell är 8 byte:
+A pattern starts with its number of rows (W, 1–256). Then come the rows, and each row has one cell per channel. A cell is 8 bytes:
 
-| Offset | Innehåll |
+| Offset | Contents |
 | --- | --- |
-| 0 | Ton: 0 = ingen, $FF = släpp tonen, annars MIDI-nummer (C-4 = 60) |
-| 1 | Instrument: 0 = inget, annars 1–255 |
-| 2 | Volym: $FF = ingen, annars 0–64 |
-| 3 | Effekt: tecknet (`'0'`–`'9'`, `'A'`–`'Z'`), 0 = ingen |
-| 4 | Effektens parameter |
-| 5 | Effekt 2: tecknet, 0 = ingen |
-| 6 | Effekt 2:s parameter |
+| 0 | Note: 0 = none, $FF = release the note, otherwise a MIDI number (C-4 = 60) |
+| 1 | Instrument: 0 = none, otherwise 1–255 |
+| 2 | Volume: $FF = none, otherwise 0–64 |
+| 3 | Effect: the character (`'0'`–`'9'`, `'A'`–`'Z'`), 0 = none |
+| 4 | The effect's parameter |
+| 5 | Effect 2: the character, 0 = none |
+| 6 | Effect 2's parameter |
 | 7 | 0 |
 
-## Instrument (256 byte)
+## Instruments (256 bytes)
 
-| Offset | Stl | Innehåll |
+| Offset | Size | Contents |
 | --- | --- | --- |
-| $00 | W | Flaggor: bit 0 sampling, bit 1 volymkuvert, bit 2 pankuvert, bit 3 LFO 1 i takt med låten, bit 4 LFO 2 i takt med låten, bit 5 eko i takt med låten |
-| $02 | W | Startvolym för en ton med instrumentet, 0–64 |
-| $04 | D | Instrumentets volym 0–1, IEEE double |
-| $0C | L | Pan i procent, 16.16 |
-| $10 | L | Utklingning efter släpp i ms, 16.16, 0 = ingen |
-| $14 | W | LFO 1:s period i rader (när bit 3 är satt) |
-| $16 | W | LFO 2:s period i rader (när bit 4 är satt) |
-| $18 | W | Ekots tid i rader (när bit 5 är satt) |
-| $1A | W | Tabellens loop-steg, −1 = stanna på sista steget |
-| $1C | W | Antal tabellsteg |
-| $1E | W | Reserverat |
-| $20 | L | Offset till tabellen, 0 = ingen |
-| $24 | L | Offset till volymkuvertet, 0 = inget |
-| $28 | L | Offset till pankuvertet, 0 = inget |
-| $2C | – | Reserverat till $40 |
-| $40 | 40 × L | Registeravbild för röstregistren $10–$AC, i registrens enheter (se [registers.md](registers.md)). SMP_ADDR är en offset i filen |
-| $E0 | 32 | Namnet, UTF-8, utfyllt med nollor |
+| $00 | W | Flags: bit 0 sample, bit 1 volume envelope, bit 2 pan envelope, bit 3 LFO 1 in time with the song, bit 4 LFO 2 in time with the song, bit 5 echo in time with the song |
+| $02 | W | Starting volume for a note with the instrument, 0–64 |
+| $04 | D | The instrument's volume 0–1, IEEE double |
+| $0C | L | Pan in percent, 16.16 |
+| $10 | L | Fade-out after release in ms, 16.16, 0 = none |
+| $14 | W | LFO 1's period in rows (when bit 3 is set) |
+| $16 | W | LFO 2's period in rows (when bit 4 is set) |
+| $18 | W | The echo's time in rows (when bit 5 is set) |
+| $1A | W | The table's loop step, −1 = stay on the last step |
+| $1C | W | Number of table steps |
+| $1E | W | Reserved |
+| $20 | L | Offset of the table, 0 = none |
+| $24 | L | Offset of the volume envelope, 0 = none |
+| $28 | L | Offset of the pan envelope, 0 = none |
+| $2C | – | Reserved up to $40 |
+| $40 | 40 × L | Register image for the voice registers $10–$AC, in the registers' units (see [registers.md](registers.md)). SMP_ADDR is an offset in the file |
+| $E0 | 32 | The name, UTF-8, padded with zeros |
 
-**Standardinstrumentet** ligger direkt efter låtens instrument, alltså som instrument nummer antal + 1. Spelaren använder det för instrumentnummer som inte finns och för toner som spelas innan kanalen har fått något instrument, precis som DefaultInstrument i AMOS Like Basic.
+**The default instrument** comes straight after the song's instruments, i.e. as instrument number count + 1. The player uses it for instrument numbers that do not exist and for notes played before the channel has had an instrument, just like DefaultInstrument in AMOS Like Basic.
 
-**Registeravbilden** har samma värden som rösten får i AMOS Like Basic. Med ett volymkuvert är attacken 1,5 ms, decay 0, sustain 100 % och release 5 ms, så att kuvertet med punkter bestämmer.
+**The register image** has the same values the voice gets in AMOS Like Basic. With a volume envelope the attack is 1.5 ms, decay 0, sustain 100 % and release 5 ms, so that the point envelope decides.
 
-**I takt med låten.** När en LFO eller ekot går i takt med låten innehåller avbilden 0 för takt och tid. Spelaren räknar då själv ut dem från tempo och speed: LFO-takten är tempo · 0,4 / speed / rader Hz, och ekots tid är rader · speed · 2500 / tempo ms.
+**In time with the song.** When an LFO or the echo runs in time with the song, the image holds 0 for the rate and time. The player then computes them from the tempo and speed: the LFO rate is tempo · 0.4 / speed / rows Hz, and the echo time is rows · speed · 2500 / tempo ms.
 
-### Tabellsteg (16 byte)
+### Table steps (16 bytes)
 
-Ett steg per tick från tonens start.
+One step per tick from the start of the note.
 
-| Offset | Stl | Innehåll |
+| Offset | Size | Contents |
 | --- | --- | --- |
-| 0 | B | Flaggor: bit 0 vågform, bit 1 pulsbredd, bit 2 osc 2:s tonhöjd |
-| 1 | B | Vågform (WAVE) |
+| 0 | B | Flags: bit 0 waveform, bit 1 pulse width, bit 2 osc 2 pitch |
+| 1 | B | Waveform (WAVE) |
 | 2 | W | 0 |
-| 4 | L | Tonhöjd i halvtoner från tonen, 16.16 |
-| 8 | L | Pulsbredd i procent, 16.16 |
-| 12 | L | Osc 2:s tonhöjd i cent, 16.16 |
+| 4 | L | Pitch in semitones from the note, 16.16 |
+| 8 | L | Pulse width in percent, 16.16 |
+| 12 | L | Osc 2 pitch in cents, 16.16 |
 
-### Kuvert
+### Envelopes
 
-| Stl | Innehåll |
+| Size | Contents |
 | --- | --- |
-| W | Antal punkter, minst 2 |
-| W | Sustain-punkt, −1 = ingen |
-| W | Loopens första punkt, −1 = ingen |
-| W | Loopens sista punkt, −1 = ingen |
-| *n* × (W, W) | Punkterna: tick från tonens start (den första är 0) och nivå 0–64. För pan är 0 vänster, 32 mitten och 64 höger |
+| W | Number of points, at least 2 |
+| W | Sustain point, −1 = none |
+| W | First point of the loop, −1 = none |
+| W | Last point of the loop, −1 = none |
+| *n* × (W, W) | The points: tick from the start of the note (the first is 0) and level 0–64. For pan, 0 is left, 32 centre and 64 right |
 
-## Samplingar
+## Samples
 
-Samplingarna ligger efter varandra med jämn start. Instrumentets SMP_ADDR pekar ut sin sampling, och SMP_FORMAT anger formatet.
+The samples follow each other, each starting on an even address. The instrument's SMP_ADDR points at its sample, and SMP_FORMAT gives the format.
 
-- **8-bitars mono:** WAV-filer i 8 bitar mono lagras som 8 bitar med tecken och blir exakt som i AMOS Like Basic.
-- **Övriga:** allt annat (16, 24 och 32 bitar samt stereo) blir 16 bitar mono, precis som AMOS Like Basic blandar ihop kanalerna.
-- **Saknade filer:** en sampling som inte hittas blir tom och tyst, som i AMOS Like Basic, och konverteraren varnar.
+- **8-bit mono:** 8-bit mono WAV files are stored as signed 8 bits and play exactly as in AMOS Like Basic.
+- **Others:** everything else (16, 24 and 32 bits, and stereo) becomes 16-bit mono, mixing the channels just as AMOS Like Basic does.
+- **Missing files:** a sample that cannot be found becomes empty and silent, as in AMOS Like Basic, and the converter warns.
 
-**Var filerna letas efter:** en absolut sökväg används som den är. En relativ sökväg, till exempel `Sound/Samples/choir.wav`, letas efter i låtens mapp och mapparna ovanför den, och sedan i mapparna som anges med `--samples`.
+**Where files are looked for:** an absolute path is used as it is. A relative path, for example `Sound/Samples/choir.wav`, is looked for in the song's folder and the folders above it, and then in the folders given with `--samples`.

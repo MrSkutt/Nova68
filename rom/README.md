@@ -1,25 +1,27 @@
-# System-ROM
+# System ROM
 
-68k-källkod för Nova 68:s system-ROM, beskriven i [docs/rom.md](../docs/rom.md).
+68k source code for Nova 68's system ROM, described in [docs/rom.md](../docs/rom.md).
 
-| Fil | Innehåll |
+| File | Contents |
 | --- | --- |
-| `nova68.s` | ROM:en: uppstart, textskärm, programladdning, undantag och TRAP #1-API:t |
-| `font8x8.s` | Systemtypsnittet, 8×8 Latin-1 (font8x8, public domain) |
-| `nova68.rom` | Den byggda ROM:en, incheckad |
+| `nova68.s` | The ROM: start-up, text screen, program loading, exceptions and the TRAP #1 API |
+| `music.s` | The tracker player |
+| `font8x8.s` | The system font, 8×8 Latin-1 (font8x8, public domain) |
+| `cutoff.s` | The cut-off curve for the tracker's G effect (generated) |
+| `nova68.rom` | The built ROM, committed |
 
-Hårdvarudefinitionerna delas med programmen och ligger i `sdk/hardware.i`.
+The hardware definitions are shared with programs and live in `sdk/hardware.i`.
 
-Byggs med rmac tills Nova68.Assembler klarar det. `dotnet build` bygger om ROM:en när källfilerna har ändrats:
+Built with rmac until Nova68.Assembler can do it. `dotnet build` rebuilds the ROM when the source files have changed:
 
 ```sh
 rmac -fr -m68040 -i../sdk -o nova68.rom nova68.s
 ```
 
-Källkoden hålls i en syntax som både rmac och vasm förstår, så `dotnet build -p:RomAssembler=vasm` fungerar också. Det innebär:
-- **Makron** skrivs som `macro namn` … `endm`.
-- **Sektioner** anges med `text`, `data` och `bss`.
-- **Lokala etiketter** får inte heta som storleksändelser eller korta registernamn (`.b`, `.w`, `.l`, `.s`, `.r`, `.x` och liknande).
-- **`*`** används inte i uttryck i ROM:en, eftersom rmac inte tillåter det i absolut läge.
-- **Parenteser i uttryck:** rmac räknar uttryck med symboler från vänster till höger, så `A+B*4` blir `(A+B)*4`. Sätt parenteser runt det som ska räknas först. `python3 tools/rmac-precedence.py rom/*.s sdk/*.i examples/*/*.s` hittar uttryck som behöver dem.
-- **FPU-instruktioner med en operand** skrivs med två register: `fsin.x fp1,fp1`.
+The source is kept in syntax that both rmac and vasm understand, so `dotnet build -p:RomAssembler=vasm` works too. That means:
+- **Macros** are written as `macro name` … `endm`.
+- **Sections** are given with `text`, `data` and `bss`.
+- **Local labels** must not be named like size suffixes or short register names (`.b`, `.w`, `.l`, `.s`, `.r`, `.x` and the like).
+- **`*`** is not used in expressions in the ROM, since rmac does not allow it in absolute mode.
+- **Parentheses in expressions:** rmac evaluates expressions with symbols from left to right, so `A+B*4` becomes `(A+B)*4`. Put parentheses around what should be computed first. `python3 tools/rmac-precedence.py rom/*.s sdk/*.i examples/*/*.s` finds expressions that need them.
+- **Single-operand FPU instructions** are written with two registers: `fsin.x fp1,fp1`.

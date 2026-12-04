@@ -1,45 +1,45 @@
 # AlbCompare
 
-Jämför Nova 68:s ljudchip med synthen i AMOS Like Basic (ChiptuneSynth) sampel för sampel.
+Compares Nova 68's sound chip with the synth in AMOS Like Basic (ChiptuneSynth), sample by sample.
 
-Varje fall är ett trackerinstrument som spelar en ton och sedan släpps:
-- **ALB** renderar fallet med `RenderSong`.
-- **Nova** går via konverterarens `InstrumentCompiler` till ljudchipets register.
+Each case is a tracker instrument that plays a note and is then released:
+- **ALB** renders the case with `RenderSong`.
+- **Nova** goes through the converter's `InstrumentCompiler` to the sound chip's registers.
 
-Jämförelsen prövar alltså både chipet och konverteraren.
+So the comparison tests both the chip and the converter.
 
-Fallen är dels handskrivna instrument som täcker alla funktioner, dels alla instrument i ALB:s bibliotek och låtar som inte har tabell, kuvert med punkter eller takt efter låten. De tre sköts per tick av spelaren och inte av chipet.
+The cases are hand-written instruments covering every feature, plus every instrument in ALB's library and songs that has no table, point envelope or song-synced timing. Those three are handled per tick by the player, not by the chip.
 
-- **Bit för bit lika:** det blir det när instrumentets värden går jämnt upp i 16.16 (heltal, halvor, kvartar och så vidare).
-- **Övriga värden:** volymer som 18,7 % och LFO-takter som 0,8 Hz avrundas till närmaste 1/65536. Skillnaden blir då som mest omkring 7·10⁻⁴ (−63 dB). Störst är den för sync och ring, där en flank kan flyttas ett sampel.
-- **Senast:** de handskrivna fallen och 89 av 145 instrument var bit för bit lika, och inget skilde mer än 7·10⁻⁴.
+- **Bit for bit:** that is what you get when the instrument's values fit 16.16 exactly (whole numbers, halves, quarters and so on).
+- **Other values:** volumes such as 18.7 % and LFO rates such as 0.8 Hz are rounded to the nearest 1/65536. The difference is then at most about 7·10⁻⁴ (−63 dB). It is largest for sync and ring, where an edge can move by one sample.
+- **Latest run:** the hand-written cases and 89 of 145 instruments matched bit for bit, and none differed by more than 7·10⁻⁴.
 
-## Hela låtar
+## Whole songs
 
-`dotnet run -c Release -- songs [namn]` spelar ALB:s låtar på två sätt och jämför dem sampel för sampel:
-- **ALB:** med `RenderSong`.
-- **Nova:** konverterade med `nova68-convert` och spelade av ROM:ens 68k-spelare i en Nova-maskin i 44,1 kHz.
+`dotnet run -c Release -- songs [name]` plays ALB's songs in two ways and compares them sample by sample:
+- **ALB:** with `RenderSong`.
+- **Nova:** converted with `nova68-convert` and played by the ROM's 68k player in a Nova machine at 44.1 kHz.
 
-Det finns två hjälpmedel för felsökning:
-- `ONLY=n` låter båda spela bara kanal *n*.
-- `REGS=sekunder` visar röst 0:s register runt en tidpunkt.
+There are two debugging aids:
+- `ONLY=n` makes both play only channel *n*.
+- `REGS=seconds` shows voice 0's registers around a point in time.
 
-Senaste resultatet för de 17 låtarna:
+Latest result for the 17 songs:
 
-| Skillnad | Låtar |
+| Difference | Songs |
 | --- | --- |
-| 0, bit för bit | sfx, shadow_play, snake |
-| under 10⁻⁶ | glass_labyrinth, pixel_rush, steel_sprint |
-| under 10⁻³ | acid_sunrise, deep_space, forest_morning, forest_song, frog_hop, game_over, solar_system, victory |
-| 1,8–3,3 · 10⁻³ | neon_horizon, raster_dream, winter_evening |
+| 0, bit for bit | sfx, shadow_play, snake |
+| below 10⁻⁶ | glass_labyrinth, pixel_rush, steel_sprint |
+| below 10⁻³ | acid_sunrise, deep_space, forest_morning, forest_song, frog_hop, game_over, solar_system, victory |
+| 1.8–3.3 · 10⁻³ | neon_horizon, raster_dream, winter_evening |
 
-De största skillnaderna kommer från instrument med PWM-takter som 0,7 Hz, som avrundas i 16.16. Samma kanaler är bit för bit lika när takten är ett heltal.
+The largest differences come from instruments with PWM rates such as 0.7 Hz, which are rounded in 16.16. The same channels match bit for bit when the rate is a whole number.
 
-Kräver att `AmosLikeBasic` ligger bredvid `Nova 68`. Projektet ingår inte i lösningen.
+Requires `AmosLikeBasic` to sit next to `Nova 68`. The project is not part of the solution.
 
 ```sh
 cd tools/AlbCompare && dotnet run -c Release
-DUMP="Sync Lead" dotnet run -c Release   # visar var ett fall först skiljer sig
-dotnet run -c Release -- songs           # hela låtar
+DUMP="Sync Lead" dotnet run -c Release   # shows where a case first differs
+dotnet run -c Release -- songs           # whole songs
 ONLY=3 dotnet run -c Release -- songs raster_dream
 ```
