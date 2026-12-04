@@ -24,6 +24,7 @@ TIMER_NOW       equ     4               ; on start: the first tick at once, not 
 
 IRQ_VBLANK      equ     6               ; interrupt level of the vertical blank
 IRQ_TIMER       equ     5               ; interrupt level of the timer
+IRQ_STREAM      equ     4               ; interrupt level of the sound stream (half a buffer played)
 IRQ_BLITTER     equ     3               ; interrupt level of the blitter (done)
 IRQ_INPUT       equ     2               ; interrupt level of input (a key or character event)
 
@@ -161,10 +162,32 @@ AUD_LFO2        equ     $A0
 AUD_LFO2_RATE   equ     $A4
 AUD_LFO2_DEPTH  equ     $A8
 AUD_LFO2_DELAY  equ     $AC
+AUD_REVERB_SEND equ     $B0             ; percent of the voice sent to the reverb
+AUD_DELAY_SEND  equ     $B4             ; percent of the voice sent to the delay
 
 AUD_GLOBAL      equ     $2000
 AUD_RATE        equ     $00             ; R: sample rate, Hz (integer)
 AUD_MASTER      equ     $04             ; percent
+AUD_REVERB_SIZE equ     $10             ; percent, the size of the room (50)
+AUD_REVERB_DAMP equ     $14             ; percent, damping of the high frequencies (50)
+AUD_REVERB_LEVEL equ    $18             ; percent, the reverb in the mix (100)
+AUD_DELAY_TIME  equ     $20             ; ms, 1–2000 (300)
+AUD_DELAY_FB    equ     $24             ; percent, feedback 0–95 (40)
+AUD_DELAY_LEVEL equ     $28             ; percent, the delay in the mix (100)
+AUD_DELAY_MODE  equ     $2C             ; integer: 0 stereo, 1 ping-pong
+AUD_STREAM_CTRL equ     $40             ; integer: STREAM_* bits. R: bit 8 = playing the second half
+AUD_STREAM_ADDR equ     $44             ; integer: the ring buffer in RAM
+AUD_STREAM_FRAMES equ   $48             ; integer: its length in frames (even)
+AUD_STREAM_POS  equ     $4C             ; integer: the frame being played
+AUD_STREAM_RATE equ     $50             ; integer: Hz, 0 = the chip's rate
+AUD_STREAM_VOLUME equ   $54             ; percent (100)
+
+STREAM_ON       equ     1
+STREAM_IRQ      equ     4               ; interrupt (level 4) at the middle and the end of the buffer
+STREAM_STEREO16 equ     $00             ; format, bits 4–5: 16-bit stereo, left first
+STREAM_MONO16   equ     $10
+STREAM_MONO8    equ     $20
+STREAM_SECOND_HALF equ  $100
 
 CMD_KEYON       equ     1
 CMD_KEYOFF      equ     2
@@ -262,6 +285,7 @@ PAD_GUIDE       equ     $4000
 VEC_SPURIOUS    equ     24*4            ; $60
 VEC_LEVEL2      equ     26*4            ; $68  input
 VEC_LEVEL3      equ     27*4            ; $6C  blitter
+VEC_LEVEL4      equ     28*4            ; $70  sound stream
 VEC_LEVEL5      equ     29*4            ; $74  timer
 VEC_LEVEL6      equ     30*4            ; $78  vblank
 VEC_TRAP0       equ     32*4            ; $80

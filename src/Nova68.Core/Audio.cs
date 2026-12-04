@@ -18,7 +18,7 @@ namespace Nova68.Core;
 /// the current CPU cycle before a register changes, so that changes are heard on the right sample.
 /// </para>
 /// </remarks>
-public sealed class Audio : IDevice
+public sealed partial class Audio : IDevice
 {
     public const int Voices = 32;
     public const uint VoiceStride = 0x100;
@@ -123,6 +123,7 @@ public sealed class Audio : IDevice
         _voices = new Voice[Voices];
         for (var i = 0; i < Voices; i++)
             _voices[i] = new Voice(_maxEcho);
+        InitEffects();
         Reset();
     }
 
@@ -141,6 +142,7 @@ public sealed class Audio : IDevice
             v.Reset();
         _masterReg = Percent100;
         _master = 1;
+        ResetEffects();
         _lfoSeed = 0x9E37_79B9;
         _position = 0;
         _hold = int.MaxValue;
@@ -167,12 +169,8 @@ public sealed class Audio : IDevice
         }
         else
         {
-            value = (reg - GlobalBase) switch
-            {
-                GRate => (uint)_rate,
-                GMasterVolume => _masterReg,
-                _ => 0,
-            };
+            CatchUp();
+            value = ReadGlobal(reg - GlobalBase);
         }
         return SubRegister(value, offset, size);
     }
@@ -194,11 +192,7 @@ public sealed class Audio : IDevice
             v.Regs[r / 4] = full;
             Apply(v, r, full);
         }
-        else if (reg - GlobalBase == GMasterVolume)
-        {
-            _masterReg = Merge(_masterReg, offset, value, size);
-            _master = Math.Max(0, FromFixed(_masterReg) / 100.0);
-        }
+        else WriteGlobal(reg - GlobalBase, offset, value, size);
     }
 
     private static double FromFixed(uint v) => (int)v / 65536.0;
@@ -296,6 +290,8 @@ public sealed class Audio : IDevice
             case VSamplePos: v.SamplePos = raw; break;
             case VLfo1: case VLfo1Rate: case VLfo1Depth: case VLfo1Delay: v.Lfos[0] = Lfo(v, VLfo1); break;
             case VLfo2: case VLfo2Rate: case VLfo2Depth: case VLfo2Delay: v.Lfos[1] = Lfo(v, VLfo2); break;
+            case VReverbSend: v.ReverbSend = Math.Clamp(x / 100.0, 0, 1); UpdateSends(); break;
+            case VDelaySend: v.DelaySend = Math.Clamp(x / 100.0, 0, 1); UpdateSends(); break;
         }
     }
 
@@ -383,14 +379,29 @@ public sealed class Audio : IDevice
     private void RenderFrame(out double left, out double right)
     {
         left = right = 0;
+        double revL = 0, revR = 0, delL = 0, delR = 0;
         foreach (var v in _voices)
         {
             var s = RenderVoice(v);
             // In the centre as loud on both sides as in mono; towards a side the other side fades out
             var pan = v.PanNow;
-            left += pan > 0 ? s * (1 - pan) : s;
-            right += pan < 0 ? s * (1 + pan) : s;
+            var l = pan > 0 ? s * (1 - pan) : s;
+            var r = pan < 0 ? s * (1 + pan) : s;
+            left += l;
+            right += r;
+            if (v.ReverbSend > 0)
+            {
+                revL += l * v.ReverbSend;
+                revR += r * v.ReverbSend;
+            }
+            if (v.DelaySend > 0)
+            {
+                delL += l * v.DelaySend;
+                delR += r * v.DelaySend;
+            }
         }
+        if (_sendingVoices > 0 || _effectTail > 0 || StreamPlaying)
+            Effects(ref left, ref right, revL, revR, delL, delR);
     }
 
     private static double SoftClip(double x)
@@ -767,6 +778,7 @@ public sealed class Audio : IDevice
         public uint SampleAddr;
         public int SampleLength, LoopStart, LoopEnd, SampleFormat;
         public double SampleRate, SampleBaseFreq;
+        public double ReverbSend, DelaySend;
 
         // State
         public double Phase;
@@ -805,6 +817,7 @@ public sealed class Audio : IDevice
             EchoTime = 0.3; EchoFeedback = 0.4; EchoMix = 0;
             SampleAddr = 0; SampleLength = LoopStart = LoopEnd = SampleFormat = 0;
             SampleRate = 44_100; SampleBaseFreq = NoteFrequency(60);
+            ReverbSend = DelaySend = 0;
 
             Phase = 0; Wrapped = false; Lfsr = Lfsr2 = 1;
             NoiseClock = NoiseClock2 = 0; NoiseOut = NoiseOut2 = 1;

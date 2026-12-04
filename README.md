@@ -22,7 +22,7 @@ Nova 68 is an emulator for a computer that never existed. It has a real 68040 CP
   - a resonant filter with its own envelope, ADSR, two LFOs, vibrato and echo
   - optional sample playback from RAM in place of oscillator 1
 
-  The voices are mixed to 48 kHz stereo. A programmable timer clocked by the audio keeps music sample-exact.
+  The voices are mixed to 48 kHz stereo, with a global reverb and delay that each voice can send to, and a ring buffer in RAM for the program's own streamed sound. A programmable timer clocked by the audio keeps music sample-exact.
 - **System ROM** (in 68k assembler), with an API through `TRAP #1`:
   - text output with UTF-8
   - file access to a folder on the host
@@ -66,6 +66,8 @@ Cmd+Q (Ctrl+Q on Windows and Linux) quits and F12 resets; every other key, Esc i
 | [copper](examples/copper/copper.s) | The line list: a sky gradient, raster bars and one tile layer split into two scrollers |
 | [blitter](examples/blitter/blitter.s) | The blitter in RGB565 with double buffering: translucent rectangles and a scaled, masked ball |
 | [input](examples/input/input.s) | Keyboard, typed text, the mouse with a sprite pointer, and four game controllers |
+| [stream](examples/stream/stream.s) | Streaming sound: bytebeat at 8 kHz from a ring buffer filled in an interrupt |
+| [effects](examples/effects/effects.s) | The sound chip's reverb and ping-pong delay on a synth arpeggio |
 
 ## Writing your own program
 
@@ -133,9 +135,9 @@ The program's folder is mounted as a drive, so the program can read and write fi
 
 ## Status
 
-Done: the CPU, the system ROM with program loading and files, graphics (bitmap, tile layers, sprites, line list, blitter), the sound chip, the timer, tracker playback, keyboard, mouse and game controller input, the assembler, and the editor.
+Done: the CPU, the system ROM with program loading and files, graphics (bitmap, tile layers, sprites, line list, blitter), the sound chip with reverb, delay and streaming, the timer, tracker playback, keyboard, mouse and game controller input, the assembler, and the editor with its debugger.
 
-Still to come: streaming sound with reverb and delay, the debugger, and a Basic inspired by AMOS Like Basic.
+Still to come: a Basic inspired by AMOS Like Basic.
 
 ## Licence
 

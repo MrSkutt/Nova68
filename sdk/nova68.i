@@ -8,7 +8,7 @@
 ;
 ; Source code should work in both rmac and vasm: macros as "macro name" … "endm",
 ; sections with text, data and bss, and no local labels named like size
-; suffixes (.b, .w, .l, .s) or short register names (.r, .x).
+; suffixes (.b, .w, .l, .s, .d, .p) or short register names (.r, .x).
 ; See docs/rom.md for the API and docs/registers.md for the hardware.
 
         include "hardware.i"

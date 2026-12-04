@@ -245,7 +245,52 @@ Voice *n* is at $FF03 0000 + *n* · $100. All registers are longs.
 
 Mixing: a voice in the centre is equally loud on both sides. Towards a side, the other side fades out. The sum goes through a soft clip above ±0.75.
 
-*Later: a global reverb and delay, and a ring buffer with an interrupt for streaming sound.*
+### Reverb and delay
+
+Each voice can send part of its sound to a global reverb and a global delay. They come after the voices' own echo and panning, so a voice's position in the stereo picture carries into the delay. With no sends they are off, and the voices sound exactly as in AMOS Like Basic.
+
+| Offset | Name | Unit | Description | After reset |
+| --- | --- | --- | --- | --- |
+| voice + $B0 | REVERB_SEND | percent | How much of the voice goes to the reverb | 0 |
+| voice + $B4 | DELAY_SEND | percent | How much of the voice goes to the delay | 0 |
+| $2010 | REVERB_SIZE | percent | The size of the room | 50 |
+| $2014 | REVERB_DAMP | percent | How much the high frequencies are damped | 50 |
+| $2018 | REVERB_LEVEL | percent | The reverb's level in the mix, 0–200 | 100 |
+| $2020 | DELAY_TIME | ms | 1–2000 | 300 |
+| $2024 | DELAY_FB | percent | How much of each repeat comes back, 0–95. The repeats get a little darker | 40 |
+| $2028 | DELAY_LEVEL | percent | The delay's level in the mix, 0–200 | 100 |
+| $202C | DELAY_MODE | integer | 0 stereo, 1 ping-pong: the repeats alternate left and right | 0 |
+
+The reverb is Freeverb (eight comb filters and four all-pass filters per side). The effects keep running for 12 seconds after the last send is turned off, so the tails ring out.
+
+### Streaming sound
+
+The program can play its own sound from a ring buffer in RAM, for example a software mixer, a module player or sound made on the fly. The stream is mixed with the voices and goes through the master volume.
+
+| Offset | Name | Unit | Description | After reset |
+| --- | --- | --- | --- | --- |
+| $2040 | STREAM_CTRL | integer | Bit 0: on. Bit 2: interrupt at each half. Bits 4–5: format, 0 = 16-bit stereo (left first), 1 = 16-bit mono, 2 = 8-bit mono. Read: bit 8 = the second half is playing | 0 |
+| $2044 | STREAM_ADDR | integer | The buffer in RAM | 0 |
+| $2048 | STREAM_FRAMES | integer | The buffer's length in frames (one sample, or a left and right pair), even | 0 |
+| $204C | STREAM_POS | integer | The frame being played. Can be written to start somewhere else | 0 |
+| $2050 | STREAM_RATE | integer | The stream's rate in Hz, 0 = the chip's own rate. Other rates are resampled linearly | 0 |
+| $2054 | STREAM_VOLUME | percent | 0–200 | 100 |
+
+- **Samples** are signed and big endian, as the 68000 writes them.
+- **Double buffering:** with bit 2 set, the chip interrupts on level 4 (vector $70) each time it has played half the buffer, exactly on that sample. The interrupt routine fills the half that was just played: if bit 8 of STREAM_CTRL is set, the second half is playing, so fill the first. Acknowledge with bit 4 in SYS_IRQ_PENDING, and enable the level with bit 4 in SYS_IRQ_ENABLE.
+- **The buffer** goes round: after the last frame comes the first.
+
+```asm
+        move.l  #stream_irq,(VEC_LEVEL4).w
+        lea     AUD+AUD_GLOBAL,a0
+        move.l  #buffer,AUD_STREAM_ADDR(a0)
+        move.l  #2048,AUD_STREAM_FRAMES(a0)
+        move.l  #8000,AUD_STREAM_RATE(a0)
+        move.l  #STREAM_ON|STREAM_IRQ|STREAM_MONO8,AUD_STREAM_CTRL(a0)
+        or.l    #1<<IRQ_STREAM,SYS+SYS_IRQ_ENABLE
+```
+
+See [examples/stream](../examples/stream/stream.s) and [examples/effects](../examples/effects/effects.s).
 
 ## File and host interface – $FF05 0000
 

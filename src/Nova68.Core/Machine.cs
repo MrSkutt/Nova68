@@ -16,6 +16,7 @@ public sealed class Machine : IDisposable
     public const int TimerLevel = SystemRegisters.TimerLevel;
     public const int BlitterLevel = Blitter.Level;
     public const int InputLevel = InputDevice.Level;
+    public const int StreamLevel = Audio.StreamLevel;
 
     private bool _inExecute;
     private bool _inFrame;    // a frame has started and not yet ended (stopped by the debugger)
@@ -49,6 +50,7 @@ public sealed class Machine : IDisposable
         Blitter.Started += () => { if (_inExecute) Cpu.EndTimeslice(); };
         Blitter.Finished += () => System.Raise(BlitterLevel);
         Input.Event += () => System.Raise(InputLevel);
+        Audio.StreamInterrupt += () => System.Raise(StreamLevel);
         Bus.Attach(MemoryMap.SystemRegs, System);
         Bus.Attach(MemoryMap.VideoRegs, Video);
         Bus.Attach(MemoryMap.BlitterRegs, Blitter);
@@ -141,6 +143,18 @@ public sealed class Machine : IDisposable
                     continue;
                 }
                 limit = Math.Min(limit, tickCycle);
+            }
+
+            // The stream's interrupt on the exact sample where half the buffer has been played
+            if (!Audio.Held && Audio.NextStreamInterrupt() is var streamAt and < int.MaxValue)
+            {
+                var streamCycle = (int)(((long)streamAt * cpf + spf - 1) / spf);
+                if (streamCycle <= _frameCycles)
+                {
+                    Audio.RenderTo(streamAt);
+                    continue;
+                }
+                limit = Math.Min(limit, streamCycle);
             }
 
             _inExecute = true;
