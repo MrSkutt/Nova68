@@ -12,7 +12,7 @@ NEXT
 - **In the editor:** File → New Basic Program, or open a `.bas` file. F5 compiles and runs it, and breakpoints and stepping work on the Basic lines.
 - **On the command line:** `dotnet run --project src/Nova68.Host -- prog.bas` compiles and runs, and `nova68-asm prog.bas` only compiles. `nova68-asm -S prog.bas` also writes the assembler that was made, as `prog.bas.s`.
 
-The examples are in [examples/basic](../examples/basic): `tour.bas` goes through the language, `guess.bas` is a guessing game, `stars.bas` animates the text screen to music, `graphics.bas` draws a picture, `sprites.bas` flies a rocket among bouncing stars, in `steer.bas` you steer it yourself, and `bounce.bas` bounces balls in 320 × 180 with double buffering.
+The examples are in [examples/basic](../examples/basic): `tour.bas` goes through the language, `guess.bas` is a guessing game, `stars.bas` animates the text screen to music, `graphics.bas` draws a picture, `sprites.bas` flies a rocket among bouncing stars, in `steer.bas` you steer it yourself, `bounce.bas` bounces balls in 320 × 180 with double buffering, and `tiles.bas` flies through a level of tiles with parallax.
 
 ## The language
 
@@ -66,7 +66,7 @@ Basic prints its text itself, with the ROM's 8 × 8 font, in the screen being dr
 
 ### Graphics
 
-The drawing commands of AMOS Like Basic draw on the 640 × 360 screen, the same one the text is printed on, in the colour chosen with `INKG`. Colours are palette numbers 0–255: 0–15 are the text colours, and `PALETTE n, $RRGGBB` sets the others. Everything is clipped at the edges. A `#layer,` in front is accepted and ignored, as Nova 68 has one bitmap.
+The drawing commands of AMOS Like Basic draw on the 640 × 360 screen, the same one the text is printed on, in the colour chosen with `INKG`. Colours are palette numbers 0–255: 0–15 are the text colours, 16–127 are yours to set with `PALETTE n, $RRGGBB`, and 128–255 hold the colours of the pictures (sprites and tiles). Everything is clipped at the edges. Drawing always goes to the bitmap (layer 0); a `#layer,` in front is accepted and ignored.
 
 | Command | Does |
 |---|---|
@@ -81,9 +81,34 @@ The drawing commands of AMOS Like Basic draw on the 640 × 360 screen, the same 
 | `CLSG` | Clears the screen to the `PAPER` colour |
 | `POINT(x, y)` | The colour of a pixel, −1 outside the screen |
 
+### Tile layers
+
+Levels are built from tiles in the video chip's two tile layers, which it draws by itself and which scroll without any drawing. The layers, from the back:
+
+| Layer | Is |
+|---|---|
+| 0 | The bitmap: drawing and text |
+| 1 | Tile layer, behind |
+| 2 | Tile layer, in front |
+
+Sprites are in front of them all (see `SPRITE PRIORITY` for other orders).
+
+| Command | Does |
+|---|---|
+| `SCREEN SELECT layer` | The layer the `TILE` commands work on (1 or 2) |
+| `TILE LOAD "tiles.png", size [, size]` | The tileset: square tiles of 8 to 128 pixels, numbered from 0, row by row. Read when the program is compiled |
+| `TILE MAP width, height` | An empty map, in tiles |
+| `TILE SET x, y, tile` | A tile in a cell; −1 empties it |
+| `TILE DRAW x, y` | Shows the layer with the map's top left corner at x, y |
+| `SCROLL layer, x, y` | Shows the point x, y of the layer at the screen's top left corner. The map repeats in every direction, so a level can scroll forever |
+| `SCREEN ON layer`, `SCREEN OFF layer` | Shows or hides a layer, also the bitmap (0) |
+| `TILE(layer, x, y)` | The tile at the point x, y of the level, −1 if the cell is empty or outside the map: the basis of collisions |
+
+The chip's tiles are 8 × 8 or 16 × 16 pixels; bigger tiles (32 × 32 is common) are made of several of them, which the compiler and the runtime look after. A map can be up to 256 of the chip's tiles in each direction: 256 tiles of 16, or 128 of 32.
+
 ### Sprites
 
-Sprites are Nova 68's hardware sprites, numbered 0–255; a higher number is in front of a lower one. Their pictures are PNG files, read **when the program is compiled**, so the file name must be written in quotation marks. All the pictures share one palette, from colour 16 on (240 colours; more are reduced with median cut), and see-through pixels stay see-through. A sprite picture is at most 64 × 64 pixels; `SPRITE ZOOM` makes it bigger.
+Sprites are Nova 68's hardware sprites, numbered 0–255; a higher number is in front of a lower one. Their pictures are PNG files, read **when the program is compiled**, so the file name must be written in quotation marks. All the pictures (sprites and tiles) share one palette, colours 128–255 (128 colours; more are reduced with median cut), and see-through pixels stay see-through. A sprite picture is at most 64 × 64 pixels; `SPRITE ZOOM` makes it bigger.
 
 | Command | Does |
 |---|---|
@@ -168,4 +193,4 @@ PRINT N%
 
 ## Not yet
 
-Layers (the tile layers), bobs, pixel-exact collisions (`HIT`), sprite groups and effects, `SAM`, files (`OPEN`, `PRINT #`), and `ON ERROR`.
+`MAP LOAD` from the map editor, bobs, pixel-exact collisions (`HIT`), sprite groups and effects, `SAM`, files (`OPEN`, `PRINT #`), and `ON ERROR`.

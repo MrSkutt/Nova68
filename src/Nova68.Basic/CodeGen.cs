@@ -149,6 +149,20 @@ public sealed class CodeGen
                 case DataStmt d:
                     _dataStmts.Add(d);
                     break;
+                case CommandStmt { Name: "TILE LOAD" } c:
+                    try
+                    {
+                        if (c.Args.Count is < 2 or > 3 || c.Args[0] is not StrExpr tf || c.Args[1] is not NumExpr { IsInt: true } cw)
+                            throw new BasicError(c.Line, "TILE LOAD needs the file name in quotation marks and the tile size, for example TILE LOAD \"tiles.png\", 32, 32");
+                        if (c.Args.Count == 3 && (c.Args[2] is not NumExpr { IsInt: true } ch || (int)ch.Value != (int)cw.Value))
+                            throw new BasicError(c.Line, "Nova 68's tiles are square: the width and height must be the same");
+                        _imageOf[c] = _images.AddTileset(Path.GetFullPath(Path.Combine(_dir, tf.Value)), (int)cw.Value, c.Line);
+                    }
+                    catch (BasicError e)
+                    {
+                        _errors.Add(e);
+                    }
+                    break;
                 case CommandStmt { Name: "SPRITE LOAD" or "IMAGE LOAD" } c:
                     try
                     {
@@ -728,6 +742,44 @@ public sealed class CodeGen
             case "CLS":
                 Emit("        bsr     rt_cls");
                 break;
+            case "SCREEN SELECT":
+                Need(1);
+                ToInt(c.Args[0]);
+                Emit("        bsr     rt_tl_select");
+                break;
+            case "SCREEN ON" or "SCREEN OFF":
+                Need(1);
+                ToInt(c.Args[0]);
+                Emit($"        moveq   #{(c.Name == "SCREEN ON" ? 1 : 0)},d1");
+                Emit("        bsr     rt_layer_onoff");
+                break;
+            case "TILE LOAD":
+                Emit($"        lea     nb_image_{_imageOf[c]},a0");
+                Emit("        bsr     rt_tl_load");
+                break;
+            case "TILE MAP":
+                Args(c, (BType.Int, "d0"), (BType.Int, "d1"));
+                Emit("        bsr     rt_tl_map");
+                break;
+            case "TILE SET":
+                Args(c, (BType.Int, "d0"), (BType.Int, "d1"), (BType.Int, "d2"));
+                Emit("        bsr     rt_tl_set");
+                break;
+            case "TILE DRAW":
+                Args(c, (BType.Int, "d0"), (BType.Int, "d1"));
+                Emit("        bsr     rt_tl_draw");
+                break;
+            case "TILE DRAW#":
+                Args(c, (BType.Int, "d0"), (BType.Int, "d2"), (BType.Int, "d3"));
+                Emit("        movem.l d2-d3,-(sp)");
+                Emit("        bsr     rt_tl_select");
+                Emit("        movem.l (sp)+,d0-d1");
+                Emit("        bsr     rt_tl_draw");
+                break;
+            case "SCROLL":
+                Args(c, (BType.Int, "d0"), (BType.Int, "d1"), (BType.Int, "d2"));
+                Emit("        bsr     rt_scroll");
+                break;
             case "SCREEN":
                 Need(2);
                 Args(c, (BType.Int, "d0"), (BType.Int, "d1"));
@@ -1248,7 +1300,7 @@ public sealed class CodeGen
         ["WORD$"] = BType.Str, ["INKEY$"] = BType.Str,
         ["KEYSTATE"] = BType.Int, ["JOYSTATE"] = BType.Int, ["JOYAXIS"] = BType.Int,
         ["MOUSEX"] = BType.Int, ["MOUSEY"] = BType.Int, ["MOUSEKEY"] = BType.Int, ["MOUSEWHEEL"] = BType.Int,
-        ["POINT"] = BType.Int, ["HITBOX"] = BType.Int, ["SCREEN WIDTH"] = BType.Int, ["SCREEN HEIGHT"] = BType.Int, ["SPRITE#X"] = BType.Float, ["SPRITE#Y"] = BType.Float,
+        ["POINT"] = BType.Int, ["HITBOX"] = BType.Int, ["SCREEN WIDTH"] = BType.Int, ["SCREEN HEIGHT"] = BType.Int, ["TILE"] = BType.Int, ["SPRITE#X"] = BType.Float, ["SPRITE#Y"] = BType.Float,
         ["SPRITE#WIDTH"] = BType.Int, ["SPRITE#HEIGHT"] = BType.Int, ["SPRITE#FRAME"] = BType.Int, ["SPRITE#VISIBLE"] = BType.Int,
     };
 
@@ -1814,6 +1866,10 @@ public sealed class CodeGen
                 Emit("        move.w  INP+INP_MOUSE_WHEEL,d0");
                 Emit("        ext.l   d0");
                 return BType.Int;
+            case "TILE":
+                Args(c, (BType.Int, "d0"), (BType.Int, "d1"), (BType.Int, "d2"));
+                Emit("        bsr     rt_tl_get");
+                return BType.Int;
             case "SCREEN WIDTH" or "SCREEN HEIGHT":
                 Emit($"        move.l  {(name == "SCREEN WIDTH" ? "rt_gw" : "rt_gh")},d0");
                 return BType.Int;
@@ -1895,7 +1951,8 @@ public sealed class CodeGen
             Files[file] = e.Data;
             sb.AppendLine("        even");
             sb.AppendLine($"nb_image_{i}:");
-            sb.AppendLine($"        dc.w    {e.W},{e.H},{e.Count},0");
+            // A tileset: cell size, the chip's tile size, k, count. A picture: width, height, count.
+            sb.AppendLine(e.Hardware > 0 ? $"        dc.w    {e.W},{e.Hardware},{e.K},{e.Count}" : $"        dc.w    {e.W},{e.H},{e.Count},0");
             sb.AppendLine($"        incbin  \"__nova68_picture_{i}.bin\"");
         }
     }

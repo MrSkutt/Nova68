@@ -277,10 +277,10 @@ rt_inkg_set:
         move.l  d0,rt_inkg
         rts
 
-; A0 = the palette from the compiler: [count.l][colours $AARRGGBB …], from colour 16 on.
+; A0 = the palette from the compiler: [count.l][colours $AARRGGBB …], from colour 128 on.
 rt_setpal:
         move.l  (a0)+,d0
-        lea     VID+VID_PALETTE+(16*4),a1
+        lea     VID+VID_PALETTE+(128*4),a1
         bra.s   .t
 .l:     move.l  (a0)+,(a1)+
 .t:     subq.l  #1,d0
@@ -1011,6 +1011,279 @@ rt_bank_get:
         beq     rt_err_nobank
         rts
 
+; ── Tile layers ───────────────────────────────────────────────────
+; Basic's layer 1 is the chip's tile layer 1 (behind), layer 2 its layer 0 (in front);
+; layer 0 is the bitmap. A Basic tile (8–64 pixels) is made of k × k hardware tiles of
+; 8 or 16 pixels; hardware tile 0 is empty, and Basic tile n starts at 1 + n · k · k.
+; A tileset from the compiler: [cell.w][hardware size.w][k.w][count.w][hardware tiles…]
+
+RT_TL_SIZE      equ     32              ; per layer in rt_tl
+RT_TL_MAP       equ     0               ; L  the Basic map: one word per cell, −1 = empty
+RT_TL_W         equ     4               ; L  in cells
+RT_TL_H         equ     8               ; L
+RT_TL_SET       equ     12              ; L  the tileset
+RT_TL_HW        equ     16              ; L  the hardware map
+RT_TL_HWSIZE    equ     20              ; L  its size in bytes (to reuse it)
+
+; D0 = the Basic layer → A1 = the chip's layer registers, A2 = its place in rt_tl
+rt_tl_regs:
+        cmp.l   #1,d0
+        beq.s   .ok
+        cmp.l   #2,d0
+        bne     rt_err_layer
+.ok:    lea     rt_tl,a2
+        lea     VID+VID_TILE,a1
+        cmp.l   #2,d0
+        beq.s   .front
+        lea     RT_TL_SIZE(a2),a2
+        lea     VID_TILE_SIZE(a1),a1
+.front: rts
+
+; SCREEN SELECT D0
+rt_tl_select:
+        move.l  d0,-(sp)
+        tst.l   d0
+        beq.s   .ok
+        bsr.s   rt_tl_regs
+.ok:    move.l  (sp)+,rt_tlcur
+        rts
+
+; SCREEN ON / OFF: D0 = the layer, D1 = 1 on, 0 off
+rt_layer_onoff:
+        tst.l   d0
+        bne.s   .tiles
+        move.w  VID+VID_CTRL,d0
+        and.w   #~VID_CTRL_BITMAP,d0
+        tst.l   d1
+        beq.s   .bm
+        or.w    #VID_CTRL_BITMAP,d0
+.bm:    move.w  d0,VID+VID_CTRL
+        rts
+.tiles: move.l  d1,-(sp)
+        bsr.s   rt_tl_regs
+        move.l  (sp)+,d1
+        move.w  TL_CTRL(a1),d0
+        and.w   #~TL_ON,d0
+        tst.l   d1
+        beq.s   .set
+        or.w    #TL_ON,d0
+.set:   move.w  d0,TL_CTRL(a1)
+        rts
+
+; TILE LOAD: A0 = the tileset, for the selected layer
+rt_tl_load:
+        move.l  a0,-(sp)
+        move.l  rt_tlcur,d0
+        bsr     rt_tl_regs
+        move.l  (sp)+,a0
+        move.l  a0,RT_TL_SET(a2)
+        lea     8(a0),a0
+        move.l  a0,TL_TILES(a1)
+        bra     rt_tl_build
+
+; TILE MAP: D0 = width, D1 = height in cells, for the selected layer
+rt_tl_map:
+        movem.l d0-d1,-(sp)
+        move.l  rt_tlcur,d0
+        bsr     rt_tl_regs
+        movem.l (sp)+,d0-d1
+        move.l  d0,RT_TL_W(a2)
+        move.l  d1,RT_TL_H(a2)
+        mulu.l  d1,d0
+        add.l   d0,d0
+        move.l  a2,-(sp)
+        move.l  d0,-(sp)
+        bsr     rt_palloc
+        move.l  (sp)+,d0
+        move.l  (sp)+,a2
+        move.l  a0,RT_TL_MAP(a2)
+.fill:  move.w  #-1,(a0)+               ; every cell empty
+        subq.l  #2,d0
+        bne.s   .fill
+        move.l  rt_tlcur,d0
+        bsr     rt_tl_regs
+        ; fall through
+
+; Makes the hardware map from the Basic map, once both the map and the tileset are there.
+; A1 = the layer's registers, A2 = rt_tl.
+rt_tl_build:
+        movem.l d3-d7/a3-a4,-(sp)
+        tst.l   RT_TL_MAP(a2)
+        beq     .done
+        move.l  RT_TL_SET(a2),d0
+        beq     .done
+        move.l  d0,a3
+        moveq   #0,d7
+        move.w  4(a3),d7                ; k
+        move.l  RT_TL_W(a2),d3
+        mulu.l  d7,d3                   ; the hardware width
+        move.l  RT_TL_H(a2),d4
+        mulu.l  d7,d4
+        cmp.l   #256,d3
+        bhi     rt_err_mapsize
+        cmp.l   #256,d4
+        bhi     rt_err_mapsize
+        move.l  d3,d0
+        mulu.l  d4,d0
+        add.l   d0,d0
+        cmp.l   RT_TL_HWSIZE(a2),d0
+        bls.s   .reuse
+        move.l  d0,RT_TL_HWSIZE(a2)
+        movem.l a1-a2,-(sp)
+        bsr     rt_palloc
+        movem.l (sp)+,a1-a2
+        move.l  a0,RT_TL_HW(a2)
+.reuse: move.w  d3,TL_MAPW(a1)
+        move.w  d4,TL_MAPH(a1)
+        move.l  RT_TL_HW(a2),TL_MAP(a1)
+        move.w  TL_CTRL(a1),d0
+        and.w   #TL_ON,d0
+        cmp.w   #16,2(a3)
+        bne.s   .size8
+        or.w    #TL_16,d0
+.size8: move.w  d0,TL_CTRL(a1)
+        ; every cell
+        moveq   #0,d6                   ; y
+.row:   cmp.l   RT_TL_H(a2),d6
+        bhs.s   .done
+        moveq   #0,d5                   ; x
+.cell:  cmp.l   RT_TL_W(a2),d5
+        bhs.s   .nextrow
+        move.l  RT_TL_W(a2),d0
+        mulu.l  d6,d0
+        add.l   d5,d0
+        move.l  RT_TL_MAP(a2),a0
+        move.w  (a0,d0.l*2),d2
+        ext.l   d2
+        move.l  d5,d0
+        move.l  d6,d1
+        bsr.s   rt_tl_put
+        addq.l  #1,d5
+        bra.s   .cell
+.nextrow:
+        addq.l  #1,d6
+        bra.s   .row
+.done:  movem.l (sp)+,d3-d7/a3-a4
+        rts
+
+; Writes Basic tile D2 (−1 empty) to cell D0, D1 in the hardware map. A2 = rt_tl.
+rt_tl_put:
+        movem.l d3-d7,-(sp)
+        move.l  RT_TL_HW(a2),d3
+        beq.s   .done
+        move.l  RT_TL_SET(a2),a0
+        moveq   #0,d7
+        move.w  4(a0),d7                ; k
+        move.l  RT_TL_W(a2),d3
+        mulu.l  d7,d3                   ; hardware map width
+        moveq   #0,d4                   ; the first hardware tile, 0 = empty
+        tst.l   d2
+        bmi.s   .first
+        move.l  d7,d4
+        mulu.l  d7,d4
+        mulu.l  d2,d4
+        addq.l  #1,d4
+.first: mulu.l  d7,d0                   ; the cell's hardware x, y
+        mulu.l  d7,d1
+        moveq   #0,d6                   ; j
+.j:     cmp.l   d7,d6
+        bhs.s   .done
+        move.l  d1,a1
+        add.l   d6,a1
+        move.l  a1,d2
+        mulu.l  d3,d2
+        add.l   d0,d2                   ; the entry of (x, y + j)
+        add.l   d2,d2
+        move.l  RT_TL_HW(a2),a1
+        add.l   d2,a1
+        moveq   #0,d5                   ; i
+.i:     move.w  d4,(a1)+
+        tst.l   d4
+        beq.s   .empty
+        addq.l  #1,d4
+.empty: addq.l  #1,d5
+        cmp.l   d7,d5
+        blo.s   .i
+        addq.l  #1,d6
+        bra.s   .j
+.done:  movem.l (sp)+,d3-d7
+        rts
+
+; TILE SET D0 = x, D1 = y, D2 = the tile (−1 empty), in the selected layer
+rt_tl_set:
+        movem.l d0-d2,-(sp)
+        move.l  rt_tlcur,d0
+        bsr     rt_tl_regs
+        movem.l (sp)+,d0-d2
+        tst.l   RT_TL_MAP(a2)
+        beq     rt_err_nomap
+        cmp.l   RT_TL_W(a2),d0
+        bhs.s   .out
+        cmp.l   RT_TL_H(a2),d1
+        bhs.s   .out
+        move.l  d3,-(sp)
+        move.l  RT_TL_MAP(a2),a0
+        move.l  RT_TL_W(a2),d3
+        mulu.l  d1,d3
+        add.l   d0,d3
+        move.w  d2,(a0,d3.l*2)
+        move.l  (sp)+,d3
+        bra     rt_tl_put
+.out:   rts
+
+; TILE DRAW D0 = x, D1 = y: shows the selected layer with the map's corner at x, y
+rt_tl_draw:
+        movem.l d0-d1,-(sp)
+        move.l  rt_tlcur,d0
+        bsr     rt_tl_regs
+        movem.l (sp)+,d0-d1
+        neg.l   d0
+        neg.l   d1
+        move.l  d0,TL_SCROLLX(a1)
+        move.l  d1,TL_SCROLLY(a1)
+        or.w    #TL_ON,TL_CTRL(a1)
+        rts
+
+; SCROLL D0 = the layer, D1 = x, D2 = y: the point x, y of the layer at the screen's corner
+rt_scroll:
+        movem.l d1-d2,-(sp)
+        bsr     rt_tl_regs
+        movem.l (sp)+,d1-d2
+        move.l  d1,TL_SCROLLX(a1)
+        move.l  d2,TL_SCROLLY(a1)
+        rts
+
+; TILE(D0 = layer, D1 = x, D2 = y): the tile at the point x, y of the level, −1 if empty
+; or outside the map.
+rt_tl_get:
+        movem.l d1-d2,-(sp)
+        bsr     rt_tl_regs
+        movem.l (sp)+,d1-d2
+        move.l  RT_TL_MAP(a2),d0
+        beq.s   .none
+        move.l  RT_TL_SET(a2),a0
+        moveq   #0,d0
+        move.w  (a0),d0                 ; the cell size
+        tst.l   d1
+        bmi.s   .none
+        tst.l   d2
+        bmi.s   .none
+        divu.l  d0,d1
+        divu.l  d0,d2
+        cmp.l   RT_TL_W(a2),d1
+        bhs.s   .none
+        cmp.l   RT_TL_H(a2),d2
+        bhs.s   .none
+        move.l  RT_TL_W(a2),d0
+        mulu.l  d2,d0
+        add.l   d1,d0
+        move.l  RT_TL_MAP(a2),a0
+        move.w  (a0,d0.l*2),d0
+        ext.l   d0
+        rts
+.none:  moveq   #-1,d0
+        rts
+
 ; ── Controllers and the mouse ─────────────────────────────────────
 
 ; JOYSTATE: D0 = the controller 1–4, D1 = the button's bit → D0 = 1 while it is held
@@ -1052,6 +1325,8 @@ rt_joyaxis:
         bss
 
 rt_gscr:        ds.l    1
+rt_tl:          ds.b    2*RT_TL_SIZE
+rt_tlcur:       ds.l    1
 rt_front:       ds.l    1
 rt_dbl:         ds.l    1
 rt_ccol:        ds.l    1

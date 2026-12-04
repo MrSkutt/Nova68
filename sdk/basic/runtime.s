@@ -88,6 +88,12 @@ rt_err_nobank:  lea     rt_e_nobank,a0
         bra     rt_error
 rt_err_screen:  lea     rt_e_screen,a0
         bra     rt_error
+rt_err_layer:   lea     rt_e_layer,a0
+        bra     rt_error
+rt_err_nomap:   lea     rt_e_nomap,a0
+        bra     rt_error
+rt_err_mapsize: lea     rt_e_mapsize,a0
+        bra     rt_error
 
 ; ── The string heap ───────────────────────────────────────────────
 
@@ -1636,6 +1642,9 @@ rt_e_dim:       dc.b    "the array already exists",0
 rt_e_type:      dc.b    "the DATA is text, not a number",0
 rt_e_nobank:    dc.b    "no image has been loaded into that bank with IMAGE LOAD",0
 rt_e_screen:    dc.b    "SCREEN can be 320, 180 or 640, 360 or 1280, 720",0
+rt_e_layer:     dc.b    "the tile layers are 1 and 2 (choose one with SCREEN SELECT)",0
+rt_e_nomap:     dc.b    "the layer has no map yet: use TILE MAP first",0
+rt_e_mapsize:   dc.b    "the map is too big for the chip (at most 256 hardware tiles of 8 or 16 pixels each way)",0
         even
 rt_txt_empty:   dc.l    0
 rt_txt_space:   dc.l    -1,1

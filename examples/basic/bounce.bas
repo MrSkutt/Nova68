@@ -1,7 +1,7 @@
 ; Double buffering: everything is drawn again every frame in a hidden screen, and
 ; WAIT VBL shows it, so nothing flickers. In 320 × 180, as on the old home computers.
 
-SCREEN 320, 180
+SCREEN 640,360
 DOUBLE BUFFER
 
 CONST Balls = 30

@@ -23,7 +23,7 @@ public sealed class Parser
         "OR", "XOR", "NOT", "MOD", "DIV", "CLS", "LOCATE", "INK", "PAPER", "WAIT", "VBL", "TRACK", "POKE", "DOKE",
         "LOKE", "PALETTE", "BACKDROP", "RANDOMIZE", "ASM", "AT",
         "PLOT", "LINE", "BOX", "BAR", "CIRCLE", "CIRCLEF", "ELLIPSE", "FILL", "CLSG", "INKG", "TEXT", "SPRITE", "IMAGE",
-        "SCREEN", "DOUBLE",
+        "SCREEN", "DOUBLE", "TILE", "SCROLL",
     ];
 
     private static readonly HashSet<string> SpriteCommands =
@@ -376,7 +376,28 @@ public sealed class Parser
             }
             case "SCREEN":
                 _p++;
-                list.Add(new CommandStmt(line, "SCREEN", Arguments(null)));
+                if (Cur.Kind == Tok.Ident && Cur.Text is "SELECT" or "ON" or "OFF")
+                    list.Add(new CommandStmt(line, "SCREEN " + Next().Text, Arguments(null)));
+                else list.Add(new CommandStmt(line, "SCREEN", Arguments(null)));
+                break;
+            case "TILE":
+            {
+                _p++;
+                var sub = Cur.Kind == Tok.Ident ? Next().Text : "";
+                if (sub is not ("LOAD" or "MAP" or "SET" or "DRAW"))
+                    throw new BasicError(line, "Expected TILE LOAD, MAP, SET or DRAW");
+                if (sub == "DRAW" && Accept("#"))
+                {
+                    var layer = Expression();
+                    Expect(",");
+                    list.Add(new CommandStmt(line, "TILE DRAW#", [layer, .. Arguments(null)]));
+                }
+                else list.Add(new CommandStmt(line, "TILE " + sub, Arguments(null)));
+                break;
+            }
+            case "SCROLL":
+                _p++;
+                list.Add(new CommandStmt(line, "SCROLL", Arguments(null)));
                 break;
             case "DOUBLE":
             {
@@ -732,6 +753,9 @@ public sealed class Parser
                 Expect(")");
                 return e;
             }
+            case Tok.Ident when t.Text == "TILE" && Peek().Is("("):
+                _p += 2;
+                return new CallExpr(t.Line, "TILE", Arguments(")"));
             case Tok.Ident when t.Text == "SCREEN" && Peek().Kind == Tok.Ident && Peek().Text is "WIDTH" or "HEIGHT":
                 _p++;
                 return new CallExpr(t.Line, "SCREEN " + Next().Text, []);

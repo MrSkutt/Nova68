@@ -347,14 +347,76 @@ public class BasicTests
             Assert.Equal(16384u, Reg(3, Video.SAngle, 2));
             Assert.Equal(0u, Reg(3, Video.SAlpha, 2));
             Assert.Equal(4u, Reg(3, Video.SWidth, 2));
-            // Frame 1 is all white; frame 0 has red, green, transparent (0) and blue, from colour 16 on
+            // Frame 1 is all white; frame 0 has red, green, transparent (0) and blue, from colour 128 on
             var image = Reg(3, Video.SImage, 4);
             var white = m.Bus.Ram[image];
             Assert.Equal(0xFFFFFFFFu, m.Video.Read(Video.Palette + white * 4u, 4));
             var frame0 = image - 8;
             Assert.Equal(0, m.Bus.Ram[frame0 + 2]);
             Assert.Equal(0xFFFF0000u, m.Video.Read(Video.Palette + m.Bus.Ram[frame0] * 4u, 4));
-            Assert.True(m.Bus.Ram[frame0] >= 16);
+            Assert.True(m.Bus.Ram[frame0] >= 128);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void Tile_layers_from_a_tileset()
+    {
+        var dir = Directory.CreateTempSubdirectory("nova68-tiles").FullName;
+        try
+        {
+            // Two 32 × 32 tiles side by side: red and green
+            var pixels = new uint[64 * 32];
+            for (var y = 0; y < 32; y++)
+                for (var x = 0; x < 64; x++)
+                    pixels[y * 64 + x] = x < 32 ? 0xFFFF0000 : 0xFF00FF00;
+            File.WriteAllBytes(Path.Combine(dir, "t.png"), MakePng(64, 32, pixels));
+            File.WriteAllText(Path.Combine(dir, "test.bas"), $"""
+                SCREEN SELECT 2
+                TILE MAP 10, 5
+                TILE LOAD "t.png", 32, 32
+                TILE SET 3, 1, 1
+                TILE SET 0, 0, 0
+                TILE DRAW 0, 0
+                SCROLL 2, 40, -8
+                SCREEN OFF 0
+                LOKE {Mailbox}, TILE(2, 3 * 32 + 5, 32 + 31) : LOKE {Mailbox + 4}, TILE(2, 10, 10)
+                LOKE {Mailbox + 8}, TILE(2, 200, 100) : LOKE {Mailbox + 12}, TILE(2, 999, 0)
+                """);
+            var r = BasicCompiler.CompileFile(Path.Combine(dir, "test.bas"), Options());
+            Assert.True(r.Success, string.Join("\n", r.Errors));
+            File.WriteAllBytes(Path.Combine(dir, "test.n68"), r.Assembly.Output);
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.BootPath = "test.n68";
+            m.Reset();
+            for (var i = 0; i < 20; i++) m.RunFrame();
+
+            Assert.Equal(1u, m.Bus.Read32(Mailbox));
+            Assert.Equal(0u, m.Bus.Read32(Mailbox + 4));
+            Assert.Equal(0xFFFFFFFFu, m.Bus.Read32(Mailbox + 8));      // an empty cell
+            Assert.Equal(0xFFFFFFFFu, m.Bus.Read32(Mailbox + 12));     // outside the map
+            // Basic's layer 2 is the chip's layer 0: 16 × 16 tiles, 20 × 10 of them, on
+            uint Reg(uint offset, int size) => m.Video.Read(Video.TileBase + offset, size);
+            Assert.Equal((uint)(Video.TileOn | Video.TileSize16), Reg(Video.TCtrl, 2));
+            Assert.Equal(20u, Reg(Video.TMapWidth, 2));
+            Assert.Equal(10u, Reg(Video.TMapHeight, 2));
+            Assert.Equal(40u, Reg(Video.TScrollX, 4));
+            Assert.Equal(unchecked((uint)-8), Reg(Video.TScrollY, 4));
+            // Tile 1 (green) in cell 3, 1: the chip's tiles 5–8 (0 is empty, tile 0 is 1–4)
+            var map = Reg(Video.TMap, 4);
+            ushort Entry(int x, int y) => (ushort)m.Bus.Read16(map + (uint)(y * 20 + x) * 2);
+            Assert.Equal(new ushort[] { 5, 6, 7, 8 }, new[] { Entry(6, 2), Entry(7, 2), Entry(6, 3), Entry(7, 3) });
+            Assert.Equal(new ushort[] { 1, 2, 3, 4 }, new[] { Entry(0, 0), Entry(1, 0), Entry(0, 1), Entry(1, 1) });
+            Assert.Equal(0, Entry(2, 0));
+            var tiles = Reg(Video.TTiles, 4);
+            Assert.Equal(0, m.Bus.Ram[tiles]);                                       // tile 0: empty
+            Assert.Equal(0xFF00FF00u, m.Video.Read(Video.Palette + m.Bus.Ram[tiles + 5 * 256] * 4u, 4));
+            Assert.Equal(0, (int)(m.Video.Read(Video.Control, 2) & Video.ControlBitmapOn)); // SCREEN OFF 0
         }
         finally
         {

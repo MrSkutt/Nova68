@@ -129,16 +129,23 @@ public static class Png
 
 /// <summary>
 /// The pictures a program loads, cut into frames and turned into palette indices with one
-/// palette for all of them, from colour 16 on (0–15 are the text colours, 0 is transparent).
+/// palette for all of them, colours 128–255 (0–15 are the text colours, 0 is transparent, and
+/// 16–127 are free for the program).
 /// </summary>
 public sealed class ImageSet
 {
-    public const int FirstColour = 16;
+    /// <summary>The pictures get colours 128–255; 16–127 are left for the program's own PALETTE.</summary>
+    public const int FirstColour = 128;
     public const int Colours = 256 - FirstColour;
 
     public sealed record Entry(string File, int W, int H, int Count, List<uint[]> Frames)
     {
         public byte[] Data { get; set; } = [];
+
+        /// <summary>For a tileset: the size of the chip's tiles (8 or 16) the cells are made of, otherwise 0.</summary>
+        public int Hardware { get; init; }
+
+        public int K => Hardware == 0 ? 1 : W / Hardware;
     }
 
     private readonly List<Entry> _entries = [];
@@ -147,10 +154,21 @@ public sealed class ImageSet
 
     private static readonly Regex SizeInName = new(@"_W(\d+)_H(\d+)(?:_B(\d+))?", RegexOptions.IgnoreCase);
 
-    /// <summary>Adds a picture (or a sheet cut into w × h frames) and returns its number.</summary>
-    public int Add(string path, int w, int h, int count, int line)
+    /// <summary>Adds a tileset with square cells of <paramref name="cell"/> pixels, made of the chip's 8 × 8 or 16 × 16 tiles.</summary>
+    public int AddTileset(string path, int cell, int line)
     {
-        var existing = _entries.FindIndex(e => e.File == path && e.W == w && e.H == h && e.Count == count);
+        if (cell is < 8 or > 128 || cell % 8 != 0)
+            throw new BasicError(line, "Tiles must be square, 8 to 128 pixels, and a multiple of 8 (16 and 32 are common)");
+        var index = Add(path, cell, cell, 0, line, tileset: true);
+        return index;
+    }
+
+    /// <summary>Adds a picture (or a sheet cut into w × h frames) and returns its number.</summary>
+    public int Add(string path, int w, int h, int count, int line) => Add(path, w, h, count, line, tileset: false);
+
+    private int Add(string path, int w, int h, int count, int line, bool tileset)
+    {
+        var existing = _entries.FindIndex(e => e.File == path && e.W == w && e.H == h && e.Count == count && (e.Hardware > 0) == tileset);
         if (existing >= 0) return existing;
 
         Picture pic;
@@ -185,7 +203,7 @@ public sealed class ImageSet
                 Array.Copy(pic.Pixels, (fy + y) * pic.Width + fx, frame, y * w, w);
             frames.Add(frame);
         }
-        _entries.Add(new Entry(path, w, h, count, frames));
+        _entries.Add(new Entry(path, w, h, count, frames) { Hardware = tileset ? (w % 16 == 0 ? 16 : 8) : 0 });
         return _entries.Count - 1;
     }
 
@@ -227,6 +245,21 @@ public sealed class ImageSet
         }
         foreach (var e in _entries)
         {
+            if (e.Hardware > 0)
+            {
+                // The chip's tiles: an empty one first, then each cell's k × k tiles, row by row
+                int hw = e.Hardware, k = e.K, size = hw * hw;
+                var tiles = new byte[size * (1 + e.Count * k * k)];
+                var at = size;
+                for (var f = 0; f < e.Count; f++)
+                    for (var ty = 0; ty < k; ty++)
+                        for (var tx = 0; tx < k; tx++, at += size)
+                            for (var y = 0; y < hw; y++)
+                                for (var x = 0; x < hw; x++)
+                                    tiles[at + y * hw + x] = Index(e.Frames[f][(ty * hw + y) * e.W + tx * hw + x]);
+                e.Data = tiles;
+                continue;
+            }
             var data = new byte[e.W * e.H * e.Count];
             for (var f = 0; f < e.Count; f++)
                 for (var i = 0; i < e.W * e.H; i++)
