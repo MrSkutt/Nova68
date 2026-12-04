@@ -1,0 +1,549 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using AvaloniaEdit;
+using AvaloniaEdit.Document;
+using Nova68.Assembler;
+
+namespace Nova68.Editor;
+
+/// <summary>An open file: its tab, its editor and its error markers.</summary>
+public sealed class EditorDocument
+{
+    public string? Path;
+    public required TextEditor Editor;
+    public required TabItem Tab;
+    public required TextBlock Title;
+    public readonly ErrorMarkers Errors = new();
+    public bool Dirty;
+    public int Untitled;
+
+    public string Name => Path is null ? $"untitled{(Untitled > 1 ? Untitled.ToString() : "")}.s" : System.IO.Path.GetFileName(Path);
+}
+
+/// <summary>
+/// The editor: files in tabs, the assembler's messages below, and the machine started
+/// in its own window with F5.
+/// </summary>
+public sealed class MainWindow : Window
+{
+    private const string Template = """
+        ; A new Nova 68 program. F5 assembles and runs it.
+
+                include "nova68.i"
+
+                text
+        start:  lea     hello,a0
+                rom     ROM_PRINT
+        .wait:  rom     ROM_WAITVBL
+                bra.s   .wait
+
+                data
+        hello:  dc.b    "Hello from Nova 68!",10,0
+
+        """;
+
+    private readonly Settings _settings = Settings.Load();
+    private readonly List<EditorDocument> _docs = [];
+    private readonly TabControl _tabs = new();
+    private readonly ListBox _messages = new();
+    private readonly TextBlock _position = new();
+    private readonly TextBlock _state = new();
+    private readonly MachineProcess _machine = new();
+    private readonly KeyModifiers _cmd = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+    private int _untitled;
+    private bool _closing;
+    private List<Diagnostic> _lastErrors = [];
+
+    public MainWindow(string[] args)
+    {
+        Title = "Nova 68";
+        Width = _settings.Width;
+        Height = _settings.Height;
+        Background = Palette.Brush(Palette.Panel);
+
+        _machine.Output += line => Dispatcher.UIThread.Post(() => AddMessage(line, Palette.Text));
+        _machine.Exited += code => Dispatcher.UIThread.Post(() =>
+        {
+            AddMessage(code == 0 ? "The machine was closed." : $"The machine stopped with code {code}.", Palette.Dim);
+            UpdateState();
+        });
+
+        Content = Layout();
+        UpdateState();
+
+        var files = args.Where(File.Exists).Select(System.IO.Path.GetFullPath).ToList();
+        if (files.Count == 0) files = _settings.OpenFiles.Where(File.Exists).ToList();
+        foreach (var f in files) Open(f);
+        if (_docs.Count == 0) NewFile();
+        var active = _docs.FirstOrDefault(d => d.Path == _settings.ActiveFile);
+        if (active is not null && args.Length == 0) _tabs.SelectedItem = active.Tab;
+
+        Closing += OnClosing;
+        Opened += (_, _) => Active?.Editor.Focus();
+    }
+
+    private EditorDocument? Active => _docs.FirstOrDefault(d => d.Tab == _tabs.SelectedItem);
+
+    // ── Layout ───────────────────────────────────────────────────────
+
+    private Control Layout()
+    {
+        _tabs.SelectionChanged += (_, _) =>
+        {
+            UpdatePosition();
+            UpdateTitle();
+        };
+
+        _messages.Classes.Add("messages");
+        _messages.Background = Palette.Brush(Palette.Panel);
+        _messages.FontFamily = Palette.Mono;
+        _messages.FontSize = 12.5;
+        _messages.SelectionChanged += (_, _) =>
+        {
+            if (_messages.SelectedItem is Control { Tag: Diagnostic d }) GoTo(d);
+        };
+
+        var status = new DockPanel
+        {
+            Background = Palette.Brush(Color.Parse("#1A2340")),
+            Height = 24,
+            Children = { _state, _position },
+        };
+        DockPanel.SetDock(_state, Dock.Right);
+        foreach (var t in new[] { _state, _position })
+        {
+            t.VerticalAlignment = VerticalAlignment.Center;
+            t.Margin = new Thickness(10, 0);
+            t.FontSize = 12;
+            t.Foreground = Palette.Brush(Palette.Text);
+        }
+
+        var grid = new Grid { RowDefinitions = new RowDefinitions($"Auto,*,4,{_settings.MessagesHeight},Auto") };
+        var menu = Menu();
+        var splitter = new GridSplitter { Background = Palette.Brush(Color.Parse("#232842")), ResizeDirection = GridResizeDirection.Rows };
+        Grid.SetRow(menu, 0);
+        Grid.SetRow(_tabs, 1);
+        Grid.SetRow(splitter, 2);
+        Grid.SetRow(_messages, 3);
+        Grid.SetRow(status, 4);
+        grid.Children.AddRange([menu, _tabs, splitter, _messages, status]);
+        return grid;
+    }
+
+    private MenuItem Item(string header, Action run, Key key = Key.None, KeyModifiers mods = KeyModifiers.None)
+    {
+        var item = new MenuItem { Header = header, Command = new Command(run) };
+        if (key != Key.None)
+        {
+            var gesture = new KeyGesture(key, mods);
+            item.InputGesture = gesture;
+            KeyBindings.Add(new KeyBinding { Gesture = gesture, Command = item.Command });
+        }
+        return item;
+    }
+
+    private Menu Menu()
+    {
+        var examples = new MenuItem { Header = "Open _Example" };
+        foreach (var file in FindExamples())
+        {
+            var f = file;
+            examples.Items.Add(Item(System.IO.Path.GetFileName(f), () => Open(f)));
+        }
+        examples.IsEnabled = examples.Items.Count > 0;
+
+        var shift = _cmd | KeyModifiers.Shift;
+        // Also Cmd/Ctrl+R and Cmd/Ctrl+B, for keyboards where F5 and F7 need fn
+        KeyBindings.Add(new KeyBinding { Gesture = new KeyGesture(Key.R, _cmd), Command = new Command(() => _ = Build(run: true)) });
+        KeyBindings.Add(new KeyBinding { Gesture = new KeyGesture(Key.B, _cmd), Command = new Command(() => _ = Build(run: false)) });
+        return new Menu
+        {
+            Items =
+            {
+                new MenuItem
+                {
+                    Header = "_File",
+                    Items =
+                    {
+                        Item("_New", NewFile, Key.N, _cmd),
+                        Item("_Open…", () => _ = OpenDialog(), Key.O, _cmd),
+                        examples,
+                        new Separator(),
+                        Item("_Save", () => _ = Save(Active), Key.S, _cmd),
+                        Item("Save _As…", () => _ = SaveAs(Active), Key.S, shift),
+                        Item("Save A_ll", () => _ = SaveAll()),
+                        new Separator(),
+                        Item("_Close Tab", () => _ = CloseDoc(Active), Key.W, _cmd),
+                        Item("_Quit", Close, OperatingSystem.IsMacOS() ? Key.None : Key.Q, _cmd),
+                    },
+                },
+                new MenuItem
+                {
+                    Header = "_Edit",
+                    Items =
+                    {
+                        Item("_Undo", () => Active?.Editor.Undo(), Key.Z, _cmd),
+                        Item("_Redo", () => Active?.Editor.Redo(), Key.Z, shift),
+                        new Separator(),
+                        Item("_Find…", () => Find(false), Key.F, _cmd),
+                        Item("_Replace…", () => Find(true), OperatingSystem.IsMacOS() ? Key.F : Key.H, OperatingSystem.IsMacOS() ? _cmd | KeyModifiers.Alt : _cmd),
+                        Item("Find _Next", () => Active?.Editor.SearchPanel.FindNext(1), Key.G, _cmd),
+                        Item("_Go to Line…", () => _ = GoToLineDialog(), Key.L, _cmd),
+                        new Separator(),
+                        Item("_Bigger Text", () => Zoom(1), Key.OemPlus, _cmd),
+                        Item("S_maller Text", () => Zoom(-1), Key.OemMinus, _cmd),
+                    },
+                },
+                new MenuItem
+                {
+                    Header = "_Build",
+                    Items =
+                    {
+                        Item("_Run", () => _ = Build(run: true), Key.F5),
+                        Item("_Assemble", () => _ = Build(run: false), Key.F7),
+                        Item("_Stop the Machine", StopMachine, Key.F5, KeyModifiers.Shift),
+                    },
+                },
+            },
+        };
+    }
+
+    /// <summary>The examples that come with Nova 68, found next to the editor or in the source tree.</summary>
+    private static List<string> FindExamples()
+    {
+        var dir = AppContext.BaseDirectory;
+        while (dir is not null)
+        {
+            var ex = System.IO.Path.Combine(dir, "examples");
+            if (Directory.Exists(ex))
+                return Directory.GetDirectories(ex).OrderBy(d => d)
+                    .SelectMany(d => Directory.GetFiles(d, "*.s").Where(f => System.IO.Path.GetFileNameWithoutExtension(f) == System.IO.Path.GetFileName(d)))
+                    .ToList();
+            dir = System.IO.Path.GetDirectoryName(dir);
+        }
+        return [];
+    }
+
+    // ── Documents ────────────────────────────────────────────────────
+
+    private EditorDocument AddDocument(string? path, string text)
+    {
+        var editor = new TextEditor
+        {
+            Document = new TextDocument(text),
+            ShowLineNumbers = true,
+            FontFamily = Palette.Mono,
+            FontSize = _settings.FontSize,
+            Background = Palette.Brush(Palette.Background),
+            Foreground = Palette.Brush(Palette.Text),
+            LineNumbersForeground = Palette.Brush(Palette.Dim),
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Padding = new Thickness(4, 2),
+        };
+        editor.Options.ConvertTabsToSpaces = true;
+        editor.Options.IndentationSize = 8;
+        editor.Options.HighlightCurrentLine = true;
+        editor.Options.EnableHyperlinks = false;
+        editor.Options.EnableEmailHyperlinks = false;
+        editor.TextArea.TextView.CurrentLineBackground = Palette.Brush(Palette.CurrentLine);
+        editor.TextArea.TextView.CurrentLineBorder = new Pen(Brushes.Transparent);
+        editor.TextArea.SelectionBrush = Palette.Brush(Palette.Selection);
+        editor.TextArea.TextView.LineTransformers.Add(new AsmColorizer());
+
+        var title = new TextBlock { VerticalAlignment = VerticalAlignment.Center, FontSize = 13 };
+        var close = new Button
+        {
+            Content = "×", Padding = new Thickness(5, 0), Margin = new Thickness(6, 0, 0, 0), FontSize = 13,
+            Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Center,
+        };
+        var tab = new TabItem
+        {
+            Header = new StackPanel { Orientation = Orientation.Horizontal, Children = { title, close } },
+            Content = editor,
+        };
+        var doc = new EditorDocument { Path = path, Editor = editor, Tab = tab, Title = title };
+        if (path is null) doc.Untitled = ++_untitled;
+        editor.TextArea.TextView.BackgroundRenderers.Add(doc.Errors);
+        close.Click += (_, _) => _ = CloseDoc(doc);
+
+        editor.TextChanged += (_, _) =>
+        {
+            if (!doc.Dirty)
+            {
+                doc.Dirty = true;
+                UpdateTitle(doc);
+            }
+            if (doc.Errors.Has(editor.TextArea.Caret.Line))
+            {
+                doc.Errors.Set([]);
+                editor.TextArea.TextView.InvalidateLayer(AvaloniaEdit.Rendering.KnownLayer.Background);
+            }
+        };
+        editor.TextArea.Caret.PositionChanged += (_, _) => UpdatePosition();
+
+        _docs.Add(doc);
+        _tabs.Items.Add(tab);
+        _tabs.SelectedItem = tab;
+        UpdateTitle(doc);
+        return doc;
+    }
+
+    private void NewFile() => AddDocument(null, Template.Replace("\r\n", "\n"));
+
+    private void Open(string path)
+    {
+        path = System.IO.Path.GetFullPath(path);
+        if (_docs.FirstOrDefault(d => d.Path == path) is { } open)
+        {
+            _tabs.SelectedItem = open.Tab;
+            return;
+        }
+        try
+        {
+            var text = File.ReadAllText(path).Replace("\r\n", "\n");
+            // Replace an untouched empty tab
+            if (_docs is [{ Path: null, Dirty: false } only]) RemoveDoc(only);
+            AddDocument(path, text);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            AddMessage($"Cannot open {path}: {e.Message}", Palette.Error);
+        }
+    }
+
+    private static readonly FilePickerFileType AsmFiles = new("Assembler source") { Patterns = ["*.s", "*.i", "*.asm"] };
+
+    private async Task OpenDialog()
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Open", AllowMultiple = true, FileTypeFilter = [AsmFiles, FilePickerFileTypes.All],
+        });
+        foreach (var f in files)
+            if (f.TryGetLocalPath() is { } p) Open(p);
+    }
+
+    private async Task<bool> Save(EditorDocument? doc)
+    {
+        if (doc is null) return false;
+        if (doc.Path is null) return await SaveAs(doc);
+        try
+        {
+            await File.WriteAllTextAsync(doc.Path, doc.Editor.Text);
+            doc.Dirty = false;
+            UpdateTitle(doc);
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            AddMessage($"Cannot save {doc.Path}: {e.Message}", Palette.Error);
+            return false;
+        }
+    }
+
+    private async Task<bool> SaveAs(EditorDocument? doc)
+    {
+        if (doc is null) return false;
+        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Save As", SuggestedFileName = doc.Name, DefaultExtension = "s", FileTypeChoices = [AsmFiles],
+        });
+        if (file?.TryGetLocalPath() is not { } path) return false;
+        doc.Path = path;
+        return await Save(doc);
+    }
+
+    private async Task<bool> SaveAll()
+    {
+        foreach (var d in _docs.Where(d => d.Dirty || d.Path is null).ToList())
+        {
+            _tabs.SelectedItem = d.Tab;
+            if (!await Save(d)) return false;
+        }
+        return true;
+    }
+
+    private async Task<bool> CloseDoc(EditorDocument? doc)
+    {
+        if (doc is null) return false;
+        if (doc.Dirty)
+        {
+            _tabs.SelectedItem = doc.Tab;
+            var answer = await Dialogs.Ask(this, "Nova 68", $"Save the changes to {doc.Name}?", "Save", "Don't Save", "Cancel");
+            if (answer == 0 && !await Save(doc)) return false;
+            if (answer is 2 or -1) return false;
+        }
+        RemoveDoc(doc);
+        if (_docs.Count == 0 && !_closing) NewFile();
+        return true;
+    }
+
+    private void RemoveDoc(EditorDocument doc)
+    {
+        _docs.Remove(doc);
+        _tabs.Items.Remove(doc.Tab);
+    }
+
+    private async void OnClosing(object? sender, WindowClosingEventArgs e)
+    {
+        if (_closing) return;
+        e.Cancel = true;
+        _closing = true;
+        foreach (var d in _docs.Where(d => d.Dirty).ToList())
+        {
+            if (!await CloseDoc(d))
+            {
+                _closing = false;
+                return;
+            }
+        }
+        _settings.OpenFiles = _docs.Where(d => d.Path is not null).Select(d => d.Path!).ToList();
+        _settings.ActiveFile = Active?.Path;
+        _settings.Width = Width;
+        _settings.Height = Height;
+        _settings.Save();
+        _machine.Dispose();
+        Close();
+    }
+
+    // ── Editing ──────────────────────────────────────────────────────
+
+    private void Find(bool replace)
+    {
+        if (Active?.Editor is not { } ed) return;
+        var panel = ed.SearchPanel;
+        panel.IsReplaceMode = replace;
+        if (ed.SelectionLength > 0 && !ed.SelectedText.Contains('\n')) panel.SearchPattern = ed.SelectedText;
+        panel.Open();
+        panel.Reactivate();
+    }
+
+    private async Task GoToLineDialog()
+    {
+        if (Active is not { } doc) return;
+        var text = await Dialogs.Prompt(this, "Go to Line", $"Line (1–{doc.Editor.Document.LineCount}):");
+        if (int.TryParse(text, out var line)) GoTo(doc, line);
+    }
+
+    private static void GoTo(EditorDocument doc, int line)
+    {
+        var ed = doc.Editor;
+        line = Math.Clamp(line, 1, ed.Document.LineCount);
+        var l = ed.Document.GetLineByNumber(line);
+        var text = ed.Document.GetText(l);
+        ed.TextArea.Caret.Offset = l.Offset + (text.Length - text.TrimStart().Length);
+        ed.ScrollToLine(line);
+        ed.TextArea.Caret.BringCaretToView();
+        Dispatcher.UIThread.Post(() => ed.TextArea.Focus());
+    }
+
+    private void GoTo(Diagnostic d)
+    {
+        if (!File.Exists(d.File) && _docs.All(x => x.Path != d.File)) return;
+        Open(d.File);
+        if (Active is { } doc && doc.Path == d.File) GoTo(doc, Math.Max(1, d.Line));
+    }
+
+    private void Zoom(int step)
+    {
+        _settings.FontSize = Math.Clamp(_settings.FontSize + step, 9, 32);
+        foreach (var d in _docs) d.Editor.FontSize = _settings.FontSize;
+    }
+
+    // ── Building and running ─────────────────────────────────────────
+
+    private async Task Build(bool run)
+    {
+        if (Active is not { } doc) return;
+        if (!await SaveAll() || doc.Path is null) return;
+        var path = doc.Path;
+
+        _messages.Items.Clear();
+        AddMessage($"Assembling {System.IO.Path.GetFileName(path)}…", Palette.Dim);
+        var result = await Task.Run(() => Builder.Build(path));
+        var asm = result.Assembly;
+
+        _lastErrors = asm.Errors.ToList();
+        foreach (var d in _docs)
+        {
+            d.Errors.Set(_lastErrors.Where(e => e.File == d.Path).Select(e => e.Line));
+            d.Editor.TextArea.TextView.InvalidateLayer(AvaloniaEdit.Rendering.KnownLayer.Background);
+        }
+
+        if (!asm.Success)
+        {
+            foreach (var e in asm.Errors)
+            {
+                var item = AddMessage($"{System.IO.Path.GetFileName(e.File)}:{e.Line}: {e.Message}", Palette.Error);
+                item.Tag = e;
+            }
+            AddMessage($"{asm.Errors.Count} error{(asm.Errors.Count == 1 ? "" : "s")}.", Palette.Error);
+            GoTo(asm.Errors[0]);
+            UpdatePosition();
+            return;
+        }
+
+        AddMessage($"{System.IO.Path.GetFileName(result.ProgramPath)}: text {asm.TextSize}, data {asm.DataSize}, bss {asm.BssSize} bytes ({result.Time.TotalMilliseconds:F0} ms)", Palette.Ok);
+        if (!run) return;
+        try
+        {
+            _machine.Start(result.ProgramPath!);
+            AddMessage("The machine is running. F12 resets it, Shift+F5 here stops it.", Palette.Dim);
+        }
+        catch (Exception e)
+        {
+            AddMessage($"Cannot start the machine: {e.Message}", Palette.Error);
+        }
+        UpdateState();
+    }
+
+    private void StopMachine()
+    {
+        if (!_machine.IsRunning) return;
+        _machine.Stop();
+        AddMessage("The machine was stopped.", Palette.Dim);
+        UpdateState();
+    }
+
+    // ── Status ───────────────────────────────────────────────────────
+
+    private TextBlock AddMessage(string text, Color color)
+    {
+        var item = new TextBlock { Text = text, Foreground = Palette.Brush(color), TextWrapping = TextWrapping.NoWrap };
+        _messages.Items.Add(item);
+        _messages.ScrollIntoView(item);
+        return item;
+    }
+
+    private void UpdateTitle(EditorDocument? doc = null)
+    {
+        foreach (var d in doc is null ? _docs : [doc])
+        {
+            d.Title.Text = d.Name + (d.Dirty ? " •" : "");
+            ToolTip.SetTip(d.Tab, d.Path ?? "Not saved yet");
+        }
+        Title = Active is { } a ? $"{a.Name} – Nova 68" : "Nova 68";
+    }
+
+    private void UpdatePosition()
+    {
+        if (Active is not { } doc)
+        {
+            _position.Text = "";
+            return;
+        }
+        var caret = doc.Editor.TextArea.Caret;
+        var error = _lastErrors.FirstOrDefault(e => e.File == doc.Path && e.Line == caret.Line);
+        _position.Text = error is not null ? $"Line {caret.Line}: {error.Message}" : $"Line {caret.Line}, column {caret.Column}";
+        _position.Foreground = Palette.Brush(error is not null ? Palette.Error : Palette.Text);
+    }
+
+    private void UpdateState() =>
+        _state.Text = _machine.IsRunning ? "● Machine running" : "F5 run · F7 assemble";
+}

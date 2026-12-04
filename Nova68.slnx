@@ -8,6 +8,7 @@
   <Folder Name="/src/">
     <Project Path="src/Nova68.Core/Nova68.Core.csproj" />
     <Project Path="src/Nova68.Host/Nova68.Host.csproj" />
+    <Project Path="src/Nova68.Editor/Nova68.Editor.csproj" />
     <Project Path="src/Nova68.Assembler/Nova68.Assembler.csproj" />
     <Project Path="src/Nova68.Asm/Nova68.Asm.csproj" />
     <Project Path="src/Nova68.Music/Nova68.Music.csproj" />

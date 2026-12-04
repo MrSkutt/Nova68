@@ -86,7 +86,17 @@ hello:  dc.b    "Hello, world!",10,0
 dotnet run --project src/Nova68.Host -- hello.s
 ```
 
-The machine assembles `hello.s` to `hello.n68` and runs it. The assembler also works on its own, with the same flags as rmac, and gives the same bytes as rmac:
+The machine assembles `hello.s` to `hello.n68` and runs it. Or write and run code in the editor:
+
+```sh
+dotnet run --project src/Nova68.Editor
+```
+
+It has files in tabs, syntax colouring, search and replace, and the assembler's errors marked in the code. F5 (or Cmd+R) saves, assembles and starts the machine in its own window; F7 (Cmd+B) only assembles.
+
+![The editor](docs/images/editor.png)
+
+ The assembler also works on its own, with the same flags as rmac, and gives the same bytes as rmac:
 
 ```sh
 dotnet run --project src/Nova68.Asm -- hello.s
@@ -108,6 +118,7 @@ The program's folder is mounted as a drive, so the program can read and write fi
 | Folder | Contents |
 | --- | --- |
 | `src/Nova68.Core` | The machine: CPU binding, bus, video, sound, timer and file interface. No window dependencies |
+| `src/Nova68.Editor` | The editor in Avalonia; it also runs the machine (`Nova68 --machine prog.n68`) |
 | `src/Nova68.Host` | The machine window, sound output and input through SDL3 |
 | `src/Nova68.Music` | Reads AMOS Like Basic tracker songs and writes `.n68s` |
 | `src/Nova68.Assembler` | The 68k assembler (68000–68040 and FPU), compatible with rmac, vasm and Devpac |
@@ -122,9 +133,9 @@ The program's folder is mounted as a drive, so the program can read and write fi
 
 ## Status
 
-Done: the CPU, the system ROM with program loading and files, graphics (bitmap, tile layers, sprites, line list, blitter), the sound chip, the timer, tracker playback, keyboard, mouse and game controller input, and the assembler.
+Done: the CPU, the system ROM with program loading and files, graphics (bitmap, tile layers, sprites, line list, blitter), the sound chip, the timer, tracker playback, keyboard, mouse and game controller input, the assembler, and the editor.
 
-Still to come: streaming sound with reverb and delay, the editor with a debugger, and a Basic inspired by AMOS Like Basic.
+Still to come: streaming sound with reverb and delay, the debugger, and a Basic inspired by AMOS Like Basic.
 
 ## Licence
 

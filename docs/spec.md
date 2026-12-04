@@ -103,7 +103,7 @@ The emulator is a .NET solution in C#, developed in JetBrains Rider. The finishe
 | Nova68.Music | Reads tracker songs from AMOS Like Basic and converts them to .n68s |
 | Nova68.Convert | The `nova68-convert` command-line tool |
 | Nova68.Assembler | The built-in 68k assembler |
-| Nova68.Editor | The editor in Avalonia (later) |
+| Nova68.Editor | The editor in Avalonia. Started with --machine it runs the machine instead, so the editor can start it in a process of its own |
 | Nova68.Basic | The Basic compiler (step two) |
 | Nova68.Tests | Unit tests for CPU instructions and hardware registers |
 

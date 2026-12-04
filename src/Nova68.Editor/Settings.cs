@@ -1,0 +1,42 @@
+using System.Text.Json;
+
+namespace Nova68.Editor;
+
+/// <summary>What the editor remembers between sessions: open files and the window size.</summary>
+public sealed class Settings
+{
+    public List<string> OpenFiles { get; set; } = [];
+    public string? ActiveFile { get; set; }
+    public double Width { get; set; } = 1100;
+    public double Height { get; set; } = 760;
+    public double MessagesHeight { get; set; } = 150;
+    public double FontSize { get; set; } = 14;
+
+    private static string FilePath =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Nova68", "editor.json");
+
+    public static Settings Load()
+    {
+        try
+        {
+            if (File.Exists(FilePath))
+                return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new Settings();
+        }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
+        {
+        }
+        return new Settings();
+    }
+
+    public void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+}
