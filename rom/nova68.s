@@ -3,7 +3,7 @@
 ; Starts the machine, sets up the vector table in RAM and a text screen in
 ; mode 1 (640 × 360, 80 × 45 characters), and offers an API through TRAP #1
 ; with the function number in D0. If the host has a start-up program, it is
-; loaded and run. See docs/rom.md.
+; loaded and run. See docs/manual/32-rom.md.
 ;
 ; Build:  rmac -fr -m68040 -i../sdk -o nova68.rom nova68.s
 ;   (or vasmm68k_mot -Fbin -m68040 -quiet -I../sdk -o nova68.rom nova68.s)

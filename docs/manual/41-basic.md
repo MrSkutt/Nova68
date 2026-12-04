@@ -1,0 +1,99 @@
+# Nova 68 Basic
+
+Nova 68 Basic is the language of [AMOS Like Basic](https://github.com/MrSkutt/AmosLikeBasic), compiled to 68k code. A program is compiled to assembler, assembled with the built-in assembler together with a runtime library in 68k (`sdk/basic/runtime.s`), and runs on the machine like any other program. Every instruction is tied to its Basic line, so errors, breakpoints and steps in the debugger point at the Basic source.
+
+```basic
+INK 3 : PRINT "Hello from Nova 68 Basic!" : INK 14
+FOR I = 1 TO 5
+  PRINT I; " squared is "; I * I
+NEXT
+```
+
+- **In the editor:** File → New Basic Program, or open a `.bas` file. F5 compiles and runs it, and breakpoints and stepping work on the Basic lines.
+- **On the command line:** `dotnet run --project src/Nova68.Host -- prog.bas` compiles and runs, and `nova68-asm prog.bas` only compiles. `nova68-asm -S prog.bas` also writes the assembler that was made, as `prog.bas.s`.
+
+The examples are in [examples/basic](../../examples/basic): `tour.bas` goes through the language, `guess.bas` is a guessing game, `stars.bas` animates the text screen to music, `graphics.bas` draws a picture, `sprites.bas` flies a rocket among bouncing stars, in `steer.bas` you steer it yourself, `bounce.bas` bounces balls in 320 × 180 with double buffering, `tiles.bas` flies through a level of tiles with parallax, `level.bas` loads a level from a map file, `bobs.bas` moves bobs over a drawn picture, `sounds.bas` plays the sound effects and a drum loop, `files.bas` keeps a high score list in a file, `collide.bas` steers among planets with pixel-exact collisions and sprite groups, and `synth.bas` plays a song on four synth channels.
+
+## The language
+
+It follows AMOS Like Basic, so its manual applies; this is a summary.
+
+- **Lines:** commands are separated by `:`. Upper and lower case make no difference.
+- **Comments:** `;` at the start of a line or after a space, `'`, or `REM`.
+- **Labels:** `Name:` at the start of a line, or a line number (`10 PRINT …`).
+- **Variables:** `X` holds a decimal number (a 64-bit double in the FPU), `N%` a whole number (32 bits), `S$` a text. They need no declaring and start as 0 or `""`. `CONST SPEED = 4` makes a constant.
+- **Values:** `42`, `3.14`, `1.5E20`, `$FF` or `&HFF`, `%1010`, `"text"`. Texts are UTF-8, and `LEN`, `MID$` and the like count characters, so å, ä and ö count as one each.
+- **Operators,** from highest to lowest: `^` (from the right), `-` in front, `* / MOD DIV \`, `+ - &`, comparisons `= <> < > <= >=`, `NOT`, `AND`, `OR XOR`. `7 / 2` is 3.5; `DIV` divides whole numbers. A comparison gives 1 or 0. `&` joins texts and numbers, `+` joins two texts.
+- **Arrays:** `DIM A(10)` has `A(0)` to `A(10)`. More dimensions: `DIM M%(3, 4)`. Starting values: `DIM T(2) = [10, 20, 30]`.
+
+### Commands
+
+| Command | Does |
+|---|---|
+| `PRINT a; b, c` | Prints. `;` goes straight on, `,` goes to the next tab stop (every 14 columns), and one at the end stays on the line. `PRINT AT row, column, …` prints at a place |
+| `LOCATE row, column` | Moves the cursor; both count from 1. The text screen has 45 rows of 80 columns |
+| `CLS`, `INK c`, `PAPER c` | Clears the screen; text and background colours (0–15) |
+| `INPUT ["question",] var` | Reads a line typed on the keyboard |
+| `IF … THEN … [ELSE …]` | On one line, or as a block with `ELSE IF` and `END IF` |
+| `FOR v = a TO b [STEP s] … NEXT` | Counts; `STEP` can be negative or have decimals |
+| `WHILE … WEND`, `REPEAT … UNTIL c`, `DO [WHILE/UNTIL c] … LOOP [WHILE/UNTIL c]` | Loops |
+| `EXIT FOR / DO / WHILE / REPEAT / PROC` | Leaves the loop or procedure |
+| `SELECT CASE v … CASE 1, 2 … CASE 3 TO 9 … CASE IS > 9 … CASE ELSE … END SELECT` | Chooses |
+| `GOTO l`, `GOSUB l … RETURN`, `ON n GOTO/GOSUB l1, l2` | Jumps |
+| `PROC Name(a, b$) … END PROC` | A procedure, called with `Name 1, "x"` |
+| `FUNCTION Name(a) … RETURN v … END FUNCTION` | A function; `Name$` returns a text |
+| `LOCAL v, w$` | Variables of the procedure's own |
+| `DATA 1, "a"`, `READ v`, `RESTORE label` | Values in the program |
+| `INC v`, `DEC v`, `SWAP a, b` | |
+| `WAIT VBL`, `WAIT ms` | Waits for the next frame (and with `DOUBLE BUFFER` shows what has been drawn), or a time |
+| `RANDOMIZE n` | Starts the random numbers from n |
+| `TRACK LOAD "song.n68s"`, `TRACK PLAY`, `TRACK STOP`, `TRACK LOOP 0/1` | Plays a tracker song with the ROM's player (convert `.amostrk` songs with `nova68-convert`) |
+| `PALETTE n, $RRGGBB`, `BACKDROP $RRGGBB` | Colours of the video chip |
+| `POKE a, v`, `DOKE`, `LOKE` | Writes a byte, word or long to memory |
+| `ASM` … `END ASM` | 68k assembler, as it is, in the middle of the program |
+| `END` | Ends the program; the screen stays as it is |
+
+### Procedures
+
+As in AMOS Like Basic, all variables are shared, but a procedure's parameters and `LOCAL` variables are its own: the procedure saves the variables with those names when it starts and gives them back at the end. Procedures called from inside see them too, and recursion works:
+
+```basic
+FUNCTION Fact(N)
+  IF N <= 1 THEN RETURN 1
+  RETURN N * Fact(N - 1)
+END FUNCTION
+PRINT Fact(10)
+```
+
+### Functions
+
+| Kind | Functions |
+|---|---|
+| Numbers | `ABS INT SGN SQR SIN COS TAN ATN EXP LOG LOG10 LOG2 MIN MAX RND PI INC DEC` (angles in degrees) |
+| Texts | `LEN LEFT$ RIGHT$ MID$ INSTR FIND FINDLAST UPPER$ LOWER$ TRIM$ SPACE$ STRING$ REPEAT$ REPLACE$ WORD$ CHR$ ASC STR$ VAL HEX` |
+| Keyboard | `INKEY$`: the character typed, or `""` |
+| Time and music | `MILLIS()` (also `TICKS`, `TIMER`), `TRACKPLAYING()`, `TRACKPOS()`, `TRACKROW()` |
+| Memory | `PEEK DEEK LEEK` |
+
+### Assembler inside Basic
+
+`ASM … END ASM` puts 68k code straight into the program. The variables are labels: `X` is `V_X` (a double), `N%` is `V_N_I` (a long) and `S$` is `V_S_S` (a pointer to a string). The SDK's names (`VID`, `rom ROM_PRINT` …) can be used.
+
+```basic
+N% = 41
+ASM
+        addq.l  #1,V_N_I
+END ASM
+PRINT N%
+```
+
+## How it works
+
+- **Values** are computed into D0 (whole numbers), FP0 (decimal numbers) or A0 (strings); a value waiting for the other side of an operator goes on the stack.
+- **Strings** live in a 32 MB heap. Each string knows its owner, the variable that holds it, so the heap can be compacted between statements without any bookkeeping in the program: a string whose owner no longer points at it is garbage.
+- **Errors at run time** (an index outside an array, division by zero, no more DATA …) print the message and the Basic line, and the program stops.
+- **Memory:** the program at $0010 0000, arrays and loaded songs after it, the string heap at $0500 0000 – $0700 0000, the stack below $0800 0000.
+
+## Not yet
+
+Sprite effects (`SPRITE EFFECT`).

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The manual: one book about everything, the machine and its registers with examples in assembler, the assembler, the ROM, the song format and Nova 68 Basic, as chapters in `docs/manual` and as `docs/Nova 68 - Manual.pdf`, built by `tools/build_manual.py`.
+
 - Nova 68 Basic: TRACK SFX, the instruments of a tracker sound bank as sound effects, recorded by the compiler with the ROM's player so that they sound exactly as in the tracker.
 - Nova 68 Basic: effects in braces in PLAY melodies, as in AMOS Like Basic: `{WAVE PULSE; VIBRATO 20, 6}`, `{ARP 0 4 7}`, `{SWEEP 4000, 1500}`, `{FADE 0, 2000}` and the rest.
 

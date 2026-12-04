@@ -1,0 +1,45 @@
+# The examples
+
+The examples are in the `examples` folder, next to the editor, and under **File → Open Example**. Each one is a small, complete program that shows one part of the machine or the language; the source is commented, so it is meant to be read.
+
+## In assembler
+
+In `examples/asm`, each in a folder of its own with its data:
+
+| Example | Shows |
+| --- | --- |
+| [hello](../../examples/asm/hello/hello.s) | Text output through the ROM and counting frames |
+| [synth](../../examples/asm/synth/synth.s) | The sound chip driven directly: an acid bass and an arpeggio with echo |
+| [music](../../examples/asm/music/music.s) | Loading a converted tracker song and playing it with the ROM's player |
+| [sprites](../../examples/asm/sprites/sprites.s) | Parallax tile layers, rotating and scaling sprites with alpha, and music |
+| [copper](../../examples/asm/copper/copper.s) | The line list: a sky gradient, raster bars and one tile layer split into two scrollers |
+| [blitter](../../examples/asm/blitter/blitter.s) | The blitter in RGB565 with double buffering: translucent rectangles and a scaled, masked ball |
+| [input](../../examples/asm/input/input.s) | Keyboard, typed text, the mouse with a sprite pointer, and four game controllers |
+| [stream](../../examples/asm/stream/stream.s) | Streaming sound: bytebeat at 8 kHz from a ring buffer filled in an interrupt |
+| [effects](../../examples/asm/effects/effects.s) | The sound chip's reverb and ping-pong delay on a synth arpeggio |
+| [demo](../../examples/asm/demo/demo.s) | An oldskool Amiga-style demo in 320 × 240: a sine scroller with a rainbow through the font's red, raster bars, stars, a waving logo and a tracker tune |
+
+The demo also shows how data is made: `make_font.py` draws its font, `make_data.py` turns it into tables, and `make_song.py` writes its tune in the tracker's format.
+
+## In Nova 68 Basic
+
+In `examples/basic`, with their pictures in `pictures` and sounds in `sounds`:
+
+| Example | Shows |
+| --- | --- |
+| [tour](../../examples/basic/tour.bas) | A tour of the language: variables, loops, texts, procedures and recursion, arrays, DATA and SELECT CASE |
+| [guess](../../examples/basic/guess.bas) | A guessing game with INPUT and RND |
+| [stars](../../examples/basic/stars.bas) | Stars falling on the text screen to a tracker song |
+| [graphics](../../examples/basic/graphics.bas) | The drawing commands: a sky, a sunset, a house and a pond filled with FILL |
+| [sprites](../../examples/basic/sprites.bas) | Sprites from PNG files: a rocket flying a figure of eight and catching bouncing stars |
+| [steer](../../examples/basic/steer.bas) | Steering the rocket with KEYSTATE, a gamepad's JOYSTATE and JOYAXIS, and the mouse |
+| [bounce](../../examples/basic/bounce.bas) | Bouncing balls in 320 × 180 with DOUBLE BUFFER: everything redrawn each frame without flicker |
+| [tiles](../../examples/basic/tiles.bas) | Two tile layers with parallax, a level of 32 × 32 tiles, and TILE() for collisions |
+| [level](../../examples/basic/level.bas) | A level from AMOS Like Basic's map editor with MAP LOAD, and MAP OBJECTS turning marker tiles into stars |
+| [bobs](../../examples/basic/bobs.bas) | 24 bobs moving over a drawn picture, a ball made with GET IMAGE, and PASTE IMAGE stamps |
+| [sounds](../../examples/basic/sounds.bas) | PLAY's sound effects, a drum loop from a WAV file with SAM LOOP, and a tracker sound bank with TRACK SFX |
+| [files](../../examples/basic/files.bas) | A high score list kept in a file, with OPEN, PRINT #, INPUT #, EOF and ON ERROR |
+| [collide](../../examples/basic/collide.bas) | Pixel-exact collisions with a rotating rocket, and sprite groups for planets and stars |
+| [synth](../../examples/basic/synth.bas) | A song on four synth channels with PLAY LOOP: PWM lead, filter bass, arpeggio and drums |
+
+A good order to read them in: `tour` for the language, then `graphics`, `sprites` and `steer`, then `tiles`, `level`, `collide` and `bobs` for games, and `sounds` and `synth` for sound.

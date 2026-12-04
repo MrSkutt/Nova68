@@ -1,0 +1,95 @@
+# Graphics, sprites and tiles
+
+## Screens and double buffering
+
+| Command | Does |
+|---|---|
+| `SCREEN width, height` | The resolution: `320, 180`, `640, 360` (the start) or `1280, 720` in 16:9, or `320, 240` or `640, 480` in 4:3 for the old feel, all with 256 colours. The screen is cleared |
+| `SCREEN WIDTH`, `SCREEN HEIGHT` | Functions: the resolution |
+| `DOUBLE BUFFER` | Draws in a hidden screen from now on; `WAIT VBL` shows it and drawing goes on in the other one, so nothing flickers. That one holds the picture from two frames ago, so redraw everything each frame, for example with `CLSG` or a background first |
+| `DOUBLE BUFFER OFF` | Back to drawing in the screen that is shown |
+
+Basic prints its text itself, with the ROM's 8 × 8 font, in the screen being drawn: 40 × 22 characters in 320 × 180, 80 × 45 in 640 × 360 and 160 × 90 in 1280 × 720. So `PRINT` works in every resolution and with double buffering. With double buffering, `INPUT` and the end of the program show what has been drawn.
+
+## Graphics
+
+The drawing commands of AMOS Like Basic draw on the 640 × 360 screen, the same one the text is printed on, in the colour chosen with `INKG`. Colours are palette numbers 0–255: 0–15 are the text colours, 16–127 are yours to set with `PALETTE n, $RRGGBB`, and 128–255 hold the colours of the pictures (sprites and tiles). Everything is clipped at the edges. Drawing always goes to the bitmap (layer 0); a `#layer,` in front is accepted and ignored.
+
+| Command | Does |
+|---|---|
+| `INKG c` | The drawing colour |
+| `PLOT x, y` | A dot |
+| `LINE x1, y1, x2, y2` | A line |
+| `BOX x1, y1, x2, y2`, `BAR x1, y1, x2, y2` | The edge of a rectangle; a filled one (drawn by the blitter) |
+| `CIRCLE x, y, r`, `ELLIPSE x, y, rx, ry` | Edges |
+| `CIRCLEF x, y, r` or `CIRCLEF x, y, rx, ry` | A filled circle or ellipse |
+| `FILL x, y` | Fills the area of one colour around x, y, like a paint bucket |
+| `TEXT x, y, value` | Text with the ROM's 8 × 8 font at a pixel position; the background shows through |
+| `CLSG` | Clears the screen to the `PAPER` colour |
+| `POINT(x, y)` | The colour of a pixel, −1 outside the screen |
+
+## Bobs and images
+
+Bobs are pictures the blitter draws into the screen, as on the Amiga: any size and any number of colours, but they are part of the bitmap, so they are behind the tile layers and the sprites. They are drawn at `WAIT VBL`, and what was under them is kept and put back before the next frame, so they move over a drawn picture without wiping it out. With `DOUBLE BUFFER` each screen keeps its own.
+
+| Command | Does |
+|---|---|
+| `BOB n, x, y, image [, picture]` | Bob 0–63 at x, y (its top left corner), with a picture from an image bank (`IMAGE LOAD` or `GET IMAGE`), from 0. A higher number is drawn over a lower one |
+| `BOB OFF [n]` | Takes a bob away, or all of them |
+| `PASTE IMAGE x, y, image [, picture]` | Draws a picture into the screen for good. `PASTE BOB` is the same |
+| `GET IMAGE image, x1, y1, x2, y2` | Makes the part of the screen from x1, y1 up to (not including) x2, y2 a picture in that image bank. `GET BOB` and AMOS's `x1, y1 TO x2, y2` work too |
+
+Colour 0 is see-through. `CLS` and `CLSG` forget what was under the bobs, as the screen is cleared anyway. Every `GET IMAGE` takes new memory, so make pictures with it at the start, not in every frame.
+
+## Tile layers
+
+Levels are built from tiles in the video chip's two tile layers, which it draws by itself and which scroll without any drawing. The layers, from the back:
+
+| Layer | Is |
+|---|---|
+| 0 | The bitmap: drawing and text |
+| 1 | Tile layer, behind |
+| 2 | Tile layer, in front |
+
+Sprites are in front of them all (see `SPRITE PRIORITY` for other orders).
+
+| Command | Does |
+|---|---|
+| `SCREEN SELECT layer` | The layer the `TILE` commands work on (1 or 2) |
+| `TILE LOAD "tiles.png", size [, size]` | The tileset: square tiles of 8 to 128 pixels, numbered from 0, row by row. Read when the program is compiled |
+| `TILE MAP width, height` | An empty map, in tiles |
+| `TILE SET x, y, tile` | A tile in a cell; −1 empties it |
+| `TILE DRAW x, y` | Shows the layer with the map's top left corner at x, y |
+| `SCROLL layer, x, y` | Shows the point x, y of the layer at the screen's top left corner. The map repeats in every direction, so a level can scroll forever |
+| `SCREEN ON layer`, `SCREEN OFF layer` | Shows or hides a layer, also the bitmap (0) |
+| `MAP LOAD "level.amosmap"` | A map made in AMOS Like Basic's map editor, into the selected layer. Read when the program is compiled |
+| `MAP OBJECTS tile, X(), Y() [, count [, KEEP]]` | Finds every cell with that tile: their places in pixels (top left corner) go into the arrays, which are made or made bigger, and how many into `count`. The cells are emptied, so marker tiles can become sprites; with `KEEP` they stay |
+| `TILE(layer, x, y)` | The tile at the point x, y of the level, −1 if the cell is empty or outside the map: the basis of collisions |
+
+The chip's tiles are 8 × 8 or 16 × 16 pixels; bigger tiles (32 × 32 is common) are made of several of them, which the compiler and the runtime look after. A map can be up to 256 of the chip's tiles in each direction: 256 tiles of 16, or 128 of 32.
+
+## Sprites
+
+Sprites are Nova 68's hardware sprites, numbered 0–255; a higher number is in front of a lower one. Their pictures are PNG files, read **when the program is compiled**, so the file name must be written in quotation marks. All the pictures (sprites and tiles) share one palette, colours 128–255 (128 colours; more are reduced with median cut), and see-through pixels stay see-through. A sprite picture is at most 64 × 64 pixels; `SPRITE ZOOM` makes it bigger.
+
+| Command | Does |
+|---|---|
+| `SPRITE LOAD no, "file.png" [, width, height, count]` | The picture, or a sheet cut into pictures of width × height; a name like `hero_W32_H48_B8.png` gives the size and count |
+| `IMAGE LOAD bank, "file.png" [, …]` | Loads into an image bank that many sprites can share |
+| `SPRITE IMAGE no, bank [, picture]` | Takes a picture from a bank |
+| `SPRITE no, x, y, bank` | The bank's first picture at x, y, and on |
+| `SPRITE POS no, x, y`, `SPRITE MOVE no, dx, dy` | Places or moves it, and turns it on. Decimals move it smoothly |
+| `SPRITE ON no`, `SPRITE OFF no` | Shows or hides it |
+| `SPRITE FRAME no, picture` | The picture from the sheet, from 0 |
+| `SPRITE ZOOM no, percent [, percentY]` | Size, 100 = normal; negative mirrors |
+| `SPRITE ROTATE no, degrees` | Turns it clockwise around its centre |
+| `SPRITE ALPHA no, value` | 0 invisible – 255 solid |
+| `SPRITE HANDLE no, x, y` | The point of the picture that `SPRITE POS` puts at x, y |
+| `SPRITE PRIORITY no, 0–3` | In front of or behind the layers: 3 (the default) is in front of everything, 1 in front of the text screen, 0 behind it |
+| `SPRITE#X(no)`, `SPRITE#Y`, `SPRITE#WIDTH`, `SPRITE#HEIGHT`, `SPRITE#FRAME`, `SPRITE#VISIBLE` | Its values |
+| `HITBOX(a, b)` | 1 if the rectangles of two sprites that are on overlap, with their zoom (the fastest) |
+| `HITCIRCLE(a, b)` | 1 if their circles overlap: around the picture's middle, as wide as its shorter side (good for round things) |
+| `HIT(a, b)` | 1 if visible pixels of them overlap on the screen (the most exact). The video chip tests it as it draws them, so zoom, rotation and mirroring count |
+| `SPRITE GROUP no, "group"`, `SPRITE UNGROUP no, "group"` | Puts a sprite in a group, or takes it out (up to 32 groups) |
+| `SPRITE CLEARGROUP "group"` | Empties the group |
+| `HITGROUP(no, "group")`, `HITBOXGROUP`, `HITCIRCLEGROUP` | The first sprite in the group (by number) that sprite no touches, or 0. As 0 means none, give groups sprites from 1 |

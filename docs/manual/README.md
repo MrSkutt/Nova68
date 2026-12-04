@@ -1,0 +1,35 @@
+# The Nova 68 manual
+
+The chapters of the manual, which `tools/build_manual.py` builds into [Nova 68 - Manual.pdf](../Nova%2068%20-%20Manual.pdf).
+- [Welcome](00-welcome.md)
+
+**Part 1 – Getting started**
+
+- [Getting started](11-getting-started.md)
+
+**Part 2 – The machine**
+
+- [The machine at a glance](21-overview.md)
+- [Video](22-video.md)
+- [The blitter](23-blitter.md)
+- [Sound](24-sound.md)
+- [Input](25-input.md)
+- [The system, the timer and files](26-system.md)
+
+**Part 3 – Assembler**
+
+- [The assembler](31-assembler.md)
+- [The system ROM](32-rom.md)
+- [Songs and the tracker player](33-songs.md)
+
+**Part 4 – Nova 68 Basic**
+
+- [Nova 68 Basic](41-basic.md)
+- [Graphics, sprites and tiles](42-basic-graphics.md)
+- [Sound and music in Basic](43-basic-sound.md)
+- [Input, files and errors](44-basic-input-files.md)
+
+**Part 5 – Reference**
+
+- [The examples](51-examples.md)
+- [Design notes](52-design.md)

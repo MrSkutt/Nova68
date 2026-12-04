@@ -3,7 +3,7 @@ namespace Nova68.Core;
 /// <summary>
 /// The video chip at $FF01 0000: the bitmap layer, two tile layers and 256 sprites,
 /// on top of each other, and the line list ("copper") that can change any register
-/// in the middle of the picture. See docs/registers.md.
+/// in the middle of the picture. See docs/manual/22-video.md.
 /// </summary>
 /// <remarks>
 /// <para>

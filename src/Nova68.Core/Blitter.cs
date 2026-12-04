@@ -2,7 +2,7 @@ namespace Nova68.Core;
 
 /// <summary>
 /// The blitter at $FF02 0000: fills and copies rectangles in RAM, with scaling,
-/// flipping, a mask colour and alpha blending. See docs/registers.md.
+/// flipping, a mask colour and alpha blending. See docs/manual/23-blitter.md.
 /// </summary>
 /// <remarks>
 /// The blitter works alongside the CPU. Writing <see cref="Command"/> takes a copy of

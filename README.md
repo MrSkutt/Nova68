@@ -151,12 +151,7 @@ The program's folder is mounted as a drive, so the program can read and write fi
 
 ## Documentation
 
-- [docs/spec.md](docs/spec.md): the machine's design and the decisions behind it
-- [docs/registers.md](docs/registers.md): every hardware register (system, timer, video, line list, tile layers, sprites, sound, file interface)
-- [docs/rom.md](docs/rom.md): the system ROM, its API, the program format and the tracker player
-- [docs/song.md](docs/song.md): the `.n68s` song format
-- [docs/assembler.md](docs/assembler.md): the built-in assembler
-- [docs/basic.md](docs/basic.md): Nova 68 Basic
+The manual describes everything: the machine and its registers with examples in assembler, the assembler, the system ROM and its API, the song format, and Nova 68 Basic. Read it as a book, [Nova 68 - Manual.pdf](docs/Nova%2068%20-%20Manual.pdf), or chapter by chapter in [docs/manual](docs/manual/README.md). `python3 tools/build_manual.py` builds the PDF again from the chapters (it prints with Chrome).
 
 ## Project layout
 
@@ -173,9 +168,10 @@ The program's folder is mounted as a drive, so the program can read and write fi
 | `native` | Musashi and a thin C layer, built with CMake as part of `dotnet build` |
 | `rom` | The system ROM in 68k assembler, and the built `nova68.rom` |
 | `sdk` | Include files for programs |
+| `docs` | The manual: its chapters in `docs/manual`, and the PDF |
 | `examples` | Example programs, source and built |
 | `tests` | Unit tests for the CPU, ROM, video, sound, timer, player, converter, assembler, editor and Basic |
-| `tools` | `AlbCompare`, which checks the sound against AMOS Like Basic, and `rmac-precedence.py` |
+| `tools` | `build_manual.py`, which builds the manual; the icon; `make_app.sh` for the macOS app; `AlbCompare`, which checks the sound against AMOS Like Basic; and `rmac-precedence.py` |
 
 ## Status
 

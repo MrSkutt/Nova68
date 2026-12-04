@@ -1,6 +1,6 @@
 # System ROM
 
-68k source code for Nova 68's system ROM, described in [docs/rom.md](../docs/rom.md).
+68k source code for Nova 68's system ROM, described in [docs/manual/32-rom.md](../docs/manual/32-rom.md).
 
 | File | Contents |
 | --- | --- |

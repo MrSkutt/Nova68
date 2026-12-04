@@ -1,0 +1,53 @@
+# Input, files and errors
+
+## Keyboard, controllers and the mouse
+
+| Function | Gives |
+|---|---|
+| `KEYSTATE("name")` | 1 while the key is held down, otherwise 0. The names are checked when the program is compiled, so a test costs one instruction. A key code (USB HID) also works: `KEYSTATE(44)` |
+| `JOYSTATE(pad, "button")` | 1 while the button on controller 1–4 is held |
+| `JOYAXIS(pad, "axis")` | How far a stick is pushed, −100 to 100; the triggers 0 to 100 |
+| `INKEY$` | The character typed, or `""` (in Nova 68 the character itself, not a key name) |
+| `MOUSEX`, `MOUSEY` | The mouse pointer in screen pixels |
+| `MOUSEKEY` | The mouse buttons: 1 left, 2 right, 4 middle, added together |
+| `MOUSEWHEEL` | Wheel steps since the last time it was read |
+
+The keyboard also plays controller 1: the arrow keys are its d-pad, and Z, X, A, S, Return and Tab are A, B, X, Y, Start and Back. So `JOYSTATE(1, "Left")` follows both the left arrow and a gamepad.
+
+| Keys | Names |
+|---|---|
+| arrows | `Left`, `Right`, `Up`, `Down` |
+| letters and digits | `A` to `Z`, `D0` to `D9`, `NumPad0` to `NumPad9` |
+| others | `Space`, `Return` (`Enter`), `Escape` (`Esc`), `Tab`, `Back` (`Backspace`), `Delete`, `Insert`, `Home`, `End`, `PageUp`, `PageDown`, `Minus`, `Equals`, `Comma`, `Period`, `Slash`, `CapsLock`, `F1` to `F12` |
+| modifiers | `LeftShift`, `RightShift`, `LeftCtrl`, `RightCtrl`, `LeftAlt`, `RightAlt`, `LeftCmd`, `RightCmd` |
+| controller buttons | `A`, `B`, `X`, `Y`, `LB`, `RB`, `Start`, `Select` (`Back`), `Up`, `Down`, `Left`, `Right`, `LeftStick`, `RightStick`, `Guide` |
+| controller axes | `LeftX`, `LeftY`, `RightX`, `RightY`, `LT`, `RT` |
+
+## Files
+
+Files are on the machine's drive, which is the program's folder.
+
+| Command | Does |
+|---|---|
+| `OPEN IN n, "name"` | Opens a file for reading on channel n (1–10) |
+| `OPEN OUT n, "name"` | Makes a new file (or empties it) for writing |
+| `OPEN APPEND n, "name"` | Writes at the end of a file, making it if it is missing |
+| `PRINT #n, …` | Prints into the file, as `PRINT` does on the screen; `,` writes a tab |
+| `INPUT #n, a$, b …` | Reads a line for each variable; for a number it is read as with `VAL` |
+| `EOF(n)` | True at the end of a file being read |
+| `CLOSE n`, `CLOSE` | Closes a channel, or all of them |
+
+## Errors
+
+Without `ON ERROR` an error stops the program with its line. With it the program can handle them:
+
+| Command | Does |
+|---|---|
+| `ON ERROR GOTO label` | An error goes to the label; `ERR$` is the message and `ERL` its line |
+| `RESUME` | Back to the statement with the error, to try again |
+| `RESUME NEXT` | On with the statement after it |
+| `RESUME label` | On at a label |
+| `ON ERROR RESUME NEXT` | Errors are passed over: the program goes on with the next statement |
+| `ON ERROR GOTO 0` | Errors stop the program again |
+
+An error while handling one (before `RESUME`) stops the program. The handler goes on at the stack depth of the statement with the error, so an error in a procedure is best handled there, or with `RESUME`.
