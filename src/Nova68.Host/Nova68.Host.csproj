@@ -6,10 +6,16 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Nova68.Core\Nova68.Core.csproj" />
+    <ProjectReference Include="..\Nova68.Assembler\Nova68.Assembler.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="ppy.SDL3-CS" Version="2026.1002.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The SDK include files, so that include "nova68.i" works without -i -->
+    <None Include="..\..\sdk\*.i" Link="sdk\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

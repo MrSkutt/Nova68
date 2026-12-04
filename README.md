@@ -2,7 +2,7 @@
 
 **A made-up home computer with a real 68040, for writing assembler the way it felt on the Atari ST and the Amiga, without their limits and hassle.**
 
-Nova 68 is an emulator for a computer that never existed. It has a real 68040 CPU with an FPU, 128 MB of flat RAM, tile layers, 256 hardware sprites, a "copper" line list, a 32-voice synth sound chip and a small system ROM. Everything is memory-mapped, documented and predictable, so you write 68k code with rmac or vasm, run it, and see and hear the result straight away.
+Nova 68 is an emulator for a computer that never existed. It has a real 68040 CPU with an FPU, 128 MB of flat RAM, tile layers, 256 hardware sprites, a "copper" line list, a 32-voice synth sound chip and a small system ROM. Everything is memory-mapped, documented and predictable, so you write 68k code with the built-in assembler (or rmac or vasm), run it, and see and hear the result straight away.
 
 ![The sprite demo: parallax tile layers and rotating sprites](docs/images/sprites.png)
 
@@ -38,7 +38,7 @@ You need:
 
 - the [.NET 11 SDK](https://dotnet.microsoft.com/)
 - CMake and a C compiler, to build the Musashi CPU core
-- [rmac](https://rmac.is-slick.com/) or [vasm](http://sun.hasenbraten.de/vasm/), only to assemble your own programs or change the ROM. The built ROM and the examples are committed.
+- nothing else: the machine has its own assembler. [rmac](https://rmac.is-slick.com/) builds the ROM by default when you change it, and [vasm](http://sun.hasenbraten.de/vasm/) works too.
 
 Build and test:
 
@@ -83,8 +83,14 @@ hello:  dc.b    "Hello, world!",10,0
 ```
 
 ```sh
-rmac -p -m68040 -i sdk -o hello.n68 hello.s
-dotnet run --project src/Nova68.Host -- hello.n68
+dotnet run --project src/Nova68.Host -- hello.s
+```
+
+The machine assembles `hello.s` to `hello.n68` and runs it. The assembler also works on its own, with the same flags as rmac, and gives the same bytes as rmac:
+
+```sh
+dotnet run --project src/Nova68.Asm -- hello.s
+rmac -p -m68040 -i sdk -o hello.n68 hello.s      # or rmac
 ```
 
 The program's folder is mounted as a drive, so the program can read and write files next to it. [sdk/README.md](sdk/README.md) lists the include files and what keeps source code working in both rmac and vasm.
@@ -95,6 +101,7 @@ The program's folder is mounted as a drive, so the program can read and write fi
 - [docs/registers.md](docs/registers.md): every hardware register (system, timer, video, line list, tile layers, sprites, sound, file interface)
 - [docs/rom.md](docs/rom.md): the system ROM, its API, the program format and the tracker player
 - [docs/song.md](docs/song.md): the `.n68s` song format
+- [docs/assembler.md](docs/assembler.md): the built-in assembler
 
 ## Project layout
 
@@ -103,19 +110,21 @@ The program's folder is mounted as a drive, so the program can read and write fi
 | `src/Nova68.Core` | The machine: CPU binding, bus, video, sound, timer and file interface. No window dependencies |
 | `src/Nova68.Host` | The machine window, sound output and input through SDL3 |
 | `src/Nova68.Music` | Reads AMOS Like Basic tracker songs and writes `.n68s` |
+| `src/Nova68.Assembler` | The 68k assembler (68000–68040 and FPU), compatible with rmac, vasm and Devpac |
+| `src/Nova68.Asm` | The `nova68-asm` command-line tool |
 | `src/Nova68.Convert` | The `nova68-convert` command-line tool |
 | `native` | Musashi and a thin C layer, built with CMake as part of `dotnet build` |
 | `rom` | The system ROM in 68k assembler, and the built `nova68.rom` |
 | `sdk` | Include files for programs |
 | `examples` | Example programs, source and built |
-| `tests` | Unit tests for the CPU, ROM, video, sound, timer, player and converter |
+| `tests` | Unit tests for the CPU, ROM, video, sound, timer, player, converter and assembler |
 | `tools` | `AlbCompare`, which checks the sound against AMOS Like Basic, and `rmac-precedence.py` |
 
 ## Status
 
-Done: the CPU, the system ROM with program loading and files, graphics (bitmap, tile layers, sprites, line list, blitter), the sound chip, the timer, tracker playback, and keyboard, mouse and game controller input.
+Done: the CPU, the system ROM with program loading and files, graphics (bitmap, tile layers, sprites, line list, blitter), the sound chip, the timer, tracker playback, keyboard, mouse and game controller input, and the assembler.
 
-Still to come: streaming sound with reverb and delay, a built-in assembler, the editor with a debugger, and a Basic inspired by AMOS Like Basic.
+Still to come: streaming sound with reverb and delay, the editor with a debugger, and a Basic inspired by AMOS Like Basic.
 
 ## Licence
 

@@ -1,0 +1,100 @@
+# The assembler
+
+Nova 68 has its own 68k assembler, `Nova68.Assembler`. It handles the 68000–68040 instruction set and the 68881/68040 FPU in Motorola syntax, compatible with rmac, vasm and Devpac. It is used three ways:
+
+- **Run a source file directly:** the machine assembles it to a `.n68` next to it and starts it.
+
+  ```sh
+  dotnet run --project src/Nova68.Host -- examples/hello/hello.s
+  ```
+
+- **On the command line,** with the same flags as rmac:
+
+  ```sh
+  dotnet run --project src/Nova68.Asm -- hello.s              # → hello.n68
+  dotnet run --project src/Nova68.Asm -- -f raw -o nova68.rom nova68.s
+  ```
+
+  | Flag | Meaning |
+  | --- | --- |
+  | `-o file` | Output file. Default: the source name with `.n68` (or `.bin` for raw) |
+  | `-i<dir>` | Also search this folder for `include` and `incbin` |
+  | `-d<sym>[=value]` | Define a symbol (default value 0) |
+  | `-f prg` / `-p` | A program in the TOS PRG layout (the default) |
+  | `-f raw` | The bytes as they are, from the address given by `org`, as for the ROM |
+
+- **From C#** (the editor will use this): `M68kAssembler.AssembleFile(path, options)` or `AssembleText(source, path, options)`. The result has the bytes, the errors with file and line, every symbol, and the address of every source line (for the debugger).
+
+The SDK (`nova68.i`, `hardware.i`) comes with the machine and the command-line tool, so `include "nova68.i"` works without `-i`. Files are looked up next to the including file first, then in the `-i` folders, then in the SDK.
+
+## The same bytes as rmac
+
+The assembler makes the same choices as rmac with its default optimisations, so the ROM and all the examples come out byte for byte the same. The tests check this.
+
+- **Branches** without a size are short when the target is already known (a backward branch) and close enough, otherwise word sized. Forward branches are always word sized, so write `bra.s` when you know a forward target is close.
+- **Absolute addresses** that are already known and fit in a sign-extended word become `.w`: `lea $1000,a0`, `move.l $FFFF8000,d0`. Labels in a program are never known numbers (the program is relocated when it is loaded), so they stay `.l`.
+- **`move.l #n,Dn`** becomes `moveq` when n is known and fits in −128…127.
+- **`add`/`sub`/`and`/`or`/`cmp #n,Dn`** use the instruction with an immediate source, as rmac does, not `addi` and the like. To memory they become `addi`, `cmpi` and so on. With an address register they become `adda`, `suba` and `cmpa`.
+- **A displacement** that does not fit (in 16 bits without an index register, 8 bits with one) gives the 68020 full extension word with a 32-bit base displacement.
+
+"Known" means defined earlier in the source. Like rmac, the assembler decides each instruction's size on the way through the source, and fills in values from later in the source at the end.
+
+Where rmac is wrong, the assembler follows the 68000 manual and vasm instead:
+
+| Instruction | rmac | Nova 68 and vasm |
+| --- | --- | --- |
+| `fmovem.x fp0-fp3,-(sp)` | saves fp4–fp7 | saves fp0–fp3 |
+| `fmovem.x fp2,(a1)` | predecrement mode | control mode |
+| `chk.l d1,d2` | checks d0 | checks d2 |
+| `move.l (d0.l*4),d1` | memory indirect | `(0,d0.l*4)` |
+
+The ROM avoids those instructions so that it builds the same with all three assemblers.
+
+## Syntax
+
+```asm
+        include "nova68.i"
+
+COUNT   equ     10              ; a constant
+        text
+start:  moveq   #COUNT-1,d7     ; a label at column 0, with or without a colon
+.loop:  bsr     work            ; .loop is local: it belongs to the label above
+        dbf     d7,.loop
+        rts
+```
+
+- **Labels** start at column 0, or anywhere when they end with `:`. A label starting with `.` is local to the nearest label above it without a dot.
+- **Comments** start with `;`, or with `*` at column 0.
+- **Numbers:** `123`, `$7F`, `0x7F`, `%1010`, `@17` (octal), `'A'` and `'ABCD'` (characters, big endian). Floating-point literals such as `1.5` and `-2e3` work in FPU immediates and in `dc.s`/`dc.d`/`dc.x`.
+- **Expressions** use the usual precedence, from low to high: `||`, `&&`, `|` (also `!`), `^`, `&`, `= == != <>`, `< > <= >=`, `<< >>`, `+ -`, `* / % //`, and unary `- + ~ !`. A comparison gives −1 when true and 0 when false. `*` is the address of the current line.
+
+  rmac is different: it evaluates from left to right without precedence. Source code that should work in both needs parentheses where the order matters, for example `VID_PALETTE+(64*4)`. `tools/rmac-precedence.py` finds such expressions.
+- **Sizes:** `.b .w .l` and `.s .d .x .p` (FPU). Branches take `.s` (or `.b`), `.w` and `.l`. A forced absolute size is written `label.w`, `(label).w` or `$1234.l`.
+- **Addressing modes:** `Dn`, `An`, `(An)`, `(An)+`, `-(An)`, `d(An)`, `d(An,Xn.s*scale)`, `(d,An,Xn)`, `([bd,An],Xn,od)`, `([bd,An,Xn],od)`, `abs`, `d(pc)`, `d(pc,Xn)`, `#value`. `sp` is `a7`. A plain number with PC is the displacement itself: `8(pc)`.
+- **FPU:** `fmove`, `fmovem`, all arithmetic and transcendental instructions, the 68040's `fsadd`/`fdmul` and so on, `fbcc`, `fdbcc`, `fscc`, `ftst`, `fsave`/`frestore` and `fmovecr`. A one-operand instruction such as `fsin.x fp1` works on that register.
+
+## Directives
+
+| Directive | Meaning |
+| --- | --- |
+| `name equ value`, `name = value`, `name set value` | A constant. `set` (and `=`) can be redefined |
+| `dc.b/w/l` | Values. `dc.b "text",0` gives the string's bytes (UTF-8 passes through unchanged) |
+| `dc.s/d/x` | Floating-point values |
+| `ds.b/w/l count` | Space, zero filled (only counted in bss) |
+| `dcb.b/w/l count,value` | count copies of a value |
+| `even`, `odd`, `cnop offset,alignment`, `align n` | Alignment (`align n` = 2ⁿ bytes) |
+| `text` / `code`, `data`, `bss`, `section name` | Sections. A program is text, then data, then bss |
+| `org address` | Raw output only: the section starts at this address |
+| `include "file"`, `incbin "file"[,offset[,length]]`, `incdir "dir"` | Other files |
+| `macro name` … `endm`, also `name macro` | A macro. `\1`–`\9` are the arguments, `\0` the size suffix (`push.l` → `l`), `\@` a unique text for labels, `\#` the number of arguments. `<a,b>` passes an argument with commas |
+| `rept count` … `endr` | Repeat lines |
+| `if expr`, `ifne`, `ifeq`, `ifgt`, `ifge`, `iflt`, `ifle`, `ifd sym`, `ifnd sym`, `else`, `elseif`, `endc`/`endif` | Conditional assembly |
+| `rsreset`, `rsset n`, `name rs.b/w/l count` | Structure offsets, as in Devpac |
+| `end` | Stop reading |
+| `fail "text"` | An error |
+
+`opt`, `xdef`, `xref`, `list`, `output` and the like are accepted and ignored.
+
+## Not yet
+
+Bit-field instructions (`bfextu` and friends), `cas`/`cas2`, `cmp2`/`chk2`, `pack`/`unpk`, `move16`, packed decimal (`.p`) immediates, and MMU instructions.

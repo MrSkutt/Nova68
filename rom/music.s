@@ -236,7 +236,11 @@ music_position:
 
 music_irq:
         movem.l d0-d7/a0-a6,-(sp)
-        fmovem.x fp0-fp3,-(sp)
+        ; fmove.x one by one: rmac encodes the register list of fmovem wrongly
+        fmove.x fp0,-(sp)
+        fmove.x fp1,-(sp)
+        fmove.x fp2,-(sp)
+        fmove.x fp3,-(sp)
         fmove.l fpcr,-(sp)
         fmove.l #0,fpcr                 ; round to nearest, like C#
         tst.b   (m_playing).w
@@ -244,7 +248,10 @@ music_irq:
         bsr     music_tick
 .ack:   move.l  #1<<IRQ_TIMER,SYS+SYS_IRQ_PENDING ; last: releases the audio sync
         fmove.l (sp)+,fpcr
-        fmovem.x (sp)+,fp0-fp3
+        fmove.x (sp)+,fp3
+        fmove.x (sp)+,fp2
+        fmove.x (sp)+,fp1
+        fmove.x (sp)+,fp0
         movem.l (sp)+,d0-d7/a0-a6
         rte
 

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>nova68-asm</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Nova68.Assembler\Nova68.Assembler.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The SDK include files, so that include "nova68.i" works without -i -->
+    <None Include="..\..\sdk\*.i" Link="sdk\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

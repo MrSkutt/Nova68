@@ -1,9 +1,11 @@
 using System.Diagnostics;
+using Nova68.Assembler;
 using Nova68.Core;
 using Nova68.Host;
 
-// Usage: Nova68.Host [--rom file.rom] [program.n68]
+// Usage: Nova68.Host [--rom file.rom] [program.n68 | source.s]
 // The program's folder is mounted as a drive and the program is started by the ROM.
+// A source file (.s) is assembled first, to a .n68 next to it.
 // Without --rom the built-in system ROM is used. F12 resets; Cmd+Q (Ctrl+Q) or closing the window quits.
 string? romPath = null, programPath = null;
 for (var i = 0; i < args.Length; i++)
@@ -12,7 +14,7 @@ for (var i = 0; i < args.Length; i++)
     else if (programPath is null && !args[i].StartsWith("--")) programPath = args[i];
     else
     {
-        Console.Error.WriteLine("Usage: Nova68.Host [--rom file.rom] [program.n68]");
+        Console.Error.WriteLine("Usage: Nova68.Host [--rom file.rom] [program.n68 | source.s]");
         return 1;
     }
 }
@@ -26,6 +28,19 @@ if (programPath is not null)
     {
         Console.Error.WriteLine($"The program does not exist: {full}");
         return 1;
+    }
+    if (Path.GetExtension(full).Equals(".s", StringComparison.OrdinalIgnoreCase))
+    {
+        var options = new AssemblerOptions();
+        options.IncludePaths.Add(Path.Combine(AppContext.BaseDirectory, "sdk"));
+        var result = M68kAssembler.AssembleFile(full, options);
+        foreach (var e in result.Errors)
+            Console.Error.WriteLine(e);
+        if (!result.Success)
+            return 1;
+        full = Path.ChangeExtension(full, ".n68");
+        File.WriteAllBytes(full, result.Output);
+        Console.WriteLine($"{Path.GetFileName(full)}: text {result.TextSize}, data {result.DataSize}, bss {result.BssSize} bytes");
     }
     machine.Host.Mount(Path.GetDirectoryName(full));
     machine.Host.BootPath = Path.GetFileName(full);

@@ -8,10 +8,11 @@ Include files for Nova 68 programs.
 | `hardware.i` | Hardware registers, vectors and error codes. Shared with the system ROM |
 
 ```sh
+dotnet run --project src/Nova68.Host -- prog.s          # assemble and run
+dotnet run --project src/Nova68.Asm -- prog.s           # only assemble, to prog.n68
 rmac -p -m68040 -i sdk -o prog.n68 prog.s
-dotnet run --project src/Nova68.Host -- prog.n68
 ```
 
-vasm works too: `vasmm68k_mot -Ftos -m68040 -quiet -I sdk -o prog.n68 prog.s`. See `nova68.i` for what it takes for source code to work in both.
+The built-in assembler finds the SDK by itself. vasm works too: `vasmm68k_mot -Ftos -m68040 -quiet -I sdk -o prog.n68 prog.s`. See `nova68.i` for what it takes for source code to work in both.
 
-See [examples/hello](../examples/hello/hello.s), [examples/synth](../examples/synth/synth.s), [examples/music](../examples/music/music.s), [examples/sprites](../examples/sprites/sprites.s), [examples/copper](../examples/copper/copper.s), [examples/blitter](../examples/blitter/blitter.s), [docs/rom.md](../docs/rom.md) and [docs/registers.md](../docs/registers.md).
+See [examples/hello](../examples/hello/hello.s), [examples/synth](../examples/synth/synth.s), [examples/music](../examples/music/music.s), [examples/sprites](../examples/sprites/sprites.s), [examples/copper](../examples/copper/copper.s), [examples/blitter](../examples/blitter/blitter.s), [examples/input](../examples/input/input.s), [docs/assembler.md](../docs/assembler.md), [docs/rom.md](../docs/rom.md) and [docs/registers.md](../docs/registers.md).

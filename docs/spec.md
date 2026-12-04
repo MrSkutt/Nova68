@@ -129,7 +129,7 @@ The emulator is a .NET solution in C#, developed in JetBrains Rider. The finishe
 | Tracker playback | A 68k player in ROM (`rom/music.s`, MusicPlay) that drives the voice registers per tick, run by the timer with audio sync. .amostrk is converted to .n68s (see [song.md](song.md)) with `nova68-convert`. Verified against AMOS Like Basic sample by sample |
 | CPU | 68040 with FPU, emulated by Musashi. No made-up CPU: we keep rmac, vasm, vbcc, gcc and existing 68k knowledge |
 | Start-up | The emulator sets SSP and PC from the ROM header on reset. The ROM sets VBR and fills the vector table in RAM |
-| ROM build | Built with rmac until Nova68.Assembler can do it. The source also works with vasm. The built ROM is committed |
+| ROM build | Built with rmac by default; Nova68.Assembler and vasm give the same bytes. The built ROM is committed |
 | Program format | The same layout as TOS PRG, with a fixed load address and relocation. The start-up program comes from the host through the file interface |
 
 ## Future ideas

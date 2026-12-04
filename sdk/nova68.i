@@ -2,8 +2,9 @@
 ;
 ;       include "nova68.i"
 ;
-; Build a program with:  rmac -p -m68040 -i<sdk> -o prog.n68 prog.s
-;   (or vasmm68k_mot -Ftos -m68040 -quiet -I<sdk> -o prog.n68 prog.s)
+; Build a program with:  nova68-asm prog.s  (the built-in assembler, see docs/assembler.md)
+;   or rmac -p -m68040 -i<sdk> -o prog.n68 prog.s
+;   or vasmm68k_mot -Ftos -m68040 -quiet -I<sdk> -o prog.n68 prog.s
 ;
 ; Source code should work in both rmac and vasm: macros as "macro name" … "endm",
 ; sections with text, data and bss, and no local labels named like size
@@ -61,3 +62,6 @@ SEEK_END        equ     2
 ;   tools/rmac-precedence.py finds such expressions.
 ; - Write single-operand FPU instructions with two registers, e.g.
 ;   "fsin.x fp1,fp1". rmac encodes "fsin.x fp1" as fp1 → fp0.
+; - Avoid fmovem.x with data registers: rmac gets the register list wrong
+;   (fp0-fp3,-(sp) saves fp4–fp7). Use one fmove.x per register instead.
+;   nova68-asm and vasm encode it correctly.
