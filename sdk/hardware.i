@@ -24,6 +24,7 @@ TIMER_NOW       equ     4               ; on start: the first tick at once, not 
 
 IRQ_VBLANK      equ     6               ; interrupt level of the vertical blank
 IRQ_TIMER       equ     5               ; interrupt level of the timer
+IRQ_BLITTER     equ     3               ; interrupt level of the blitter (done)
 
 ; --- Video ($FF01 0000) ------------------------------------------------------
 
@@ -80,6 +81,33 @@ SPR_ON          equ     1
 SPR_FLIPX       equ     2
 SPR_FLIPY       equ     4
 SPR_PRIO        equ     4               ; priority 0–3 in bits 4–5: SPR_ON|(3<<SPR_PRIO)
+
+; --- Blitter ($FF02 0000) ----------------------------------------------------
+
+BLT             equ     $FF020000
+BLT_CMD         equ     $00             ; L  W: BLT_FILL or BLT_COPY starts, R: bit 0 = busy
+BLT_SRC         equ     $04             ; L  source address (top left)
+BLT_SRC_STRIDE  equ     $08             ; L  bytes per source row
+BLT_DST         equ     $0C             ; L  destination address (top left)
+BLT_DST_STRIDE  equ     $10             ; L  bytes per destination row
+BLT_W           equ     $14             ; W  destination width in pixels
+BLT_H           equ     $16             ; W  destination height in pixels
+BLT_SRC_W       equ     $18             ; W  source width for scaling, 0 = same as BLT_W
+BLT_SRC_H       equ     $1A             ; W  source height for scaling, 0 = same as BLT_H
+BLT_FORMAT      equ     $1C             ; W  BLT_8BIT or BLT_RGB565
+BLT_FLAGS       equ     $1E             ; W  BLT_MASK | BLT_BLEND | BLT_FLIPX | BLT_FLIPY
+BLT_MASK_COLOR  equ     $20             ; L  source pixels with this value are skipped
+BLT_FILL_COLOR  equ     $24             ; L  the colour BLT_FILL writes
+BLT_ALPHA       equ     $28             ; W  0–255, share of the source (RGB565 only)
+
+BLT_FILL        equ     1
+BLT_COPY        equ     2
+BLT_8BIT        equ     0
+BLT_RGB565      equ     1
+BLT_MASK        equ     1
+BLT_BLEND       equ     2
+BLT_FLIPX       equ     4
+BLT_FLIPY       equ     8
 
 ; --- Sound ($FF03 0000) ------------------------------------------------------
 ; 32 voices of $100 bytes. All registers are longs. Fractional values are signed
@@ -183,6 +211,7 @@ LFO_RETRIGGER   equ     $10000
 ; --- Exception vectors (VBR = 0) ---------------------------------------------
 
 VEC_SPURIOUS    equ     24*4            ; $60
+VEC_LEVEL3      equ     27*4            ; $6C  blitter
 VEC_LEVEL5      equ     29*4            ; $74  timer
 VEC_LEVEL6      equ     30*4            ; $78  vblank
 VEC_TRAP0       equ     32*4            ; $80

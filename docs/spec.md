@@ -123,6 +123,7 @@ The emulator is a .NET solution in C#, developed in JetBrains Rider. The finishe
 | Memory and speed | 128 MB RAM, 100 MHz |
 | RAM model | One shared RAM for everything, with no emulated memory contention |
 | Web version | Not at first: Windows, Linux and macOS first |
+| Blitter | Fill and copy rectangles with nearest-pixel scaling, flipping, mask colour and alpha (RGB565). Runs alongside the CPU at 2 cycles per pixel, result in RAM when done, interrupt level 3 |
 | Tile layers and sprites | Two tile layers (8×8 or 16×16, wrapping maps up to 256×256) and 256 sprites up to 64×64 with scaling, rotation, flipping, priority 0–3 and alpha. 8 bits per pixel with a palette, index 0 transparent. No per-line limit |
 | Sound chip | 32 voices with ChiptuneSynth's voice model (synth or sample), ported from AMOS Like Basic |
 | Tracker playback | A 68k player in ROM (`rom/music.s`, MusicPlay) that drives the voice registers per tick, run by the timer with audio sync. .amostrk is converted to .n68s (see [song.md](song.md)) with `nova68-convert`. Verified against AMOS Like Basic sample by sample |

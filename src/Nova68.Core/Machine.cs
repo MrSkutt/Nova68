@@ -3,7 +3,7 @@ using System.Buffers.Binary;
 namespace Nova68.Core;
 
 /// <summary>
-/// The whole Nova 68 machine: bus, CPU, system registers, video, sound and the file interface.
+/// The whole Nova 68 machine: bus, CPU, system registers, video, blitter, sound and the file interface.
 /// </summary>
 /// <remarks>
 /// The ROM header: the first two longs in ROM are the initial SSP and PC,
@@ -14,11 +14,13 @@ public sealed class Machine : IDisposable
 {
     public const int VblankLevel = 6;
     public const int TimerLevel = SystemRegisters.TimerLevel;
+    public const int BlitterLevel = Blitter.Level;
 
     private bool _inExecute;
     private int _frameCycles; // cycles run in the frame before the current Execute
     private int _carry;       // cycles the previous frame ran into this one
     private long _sampleBase; // audio samples before the current frame
+    private long _cycleBase;  // CPU cycles before the current frame
 
     public Bus Bus { get; } = new();
     public Cpu Cpu { get; }
@@ -26,6 +28,7 @@ public sealed class Machine : IDisposable
     public Video Video { get; } = new();
     public HostInterface Host { get; }
     public Audio Audio { get; }
+    public Blitter Blitter { get; }
 
     /// <summary>The last picture drawn, ARGB8888, line length = <see cref="Video.ScreenWidth"/>.</summary>
     public uint[] Screen { get; } = new uint[Video.MaxWidth * Video.MaxHeight];
@@ -38,8 +41,12 @@ public sealed class Machine : IDisposable
         Cpu = new Cpu(Bus);
         Host = new HostInterface(Bus.Ram);
         Audio = new Audio(Bus.Ram, audioRate) { Clock = CurrentSample };
+        Blitter = new Blitter(Bus.Ram) { Clock = () => _cycleBase + CurrentCycle() };
+        Blitter.Started += () => { if (_inExecute) Cpu.EndTimeslice(); };
+        Blitter.Finished += () => System.Raise(BlitterLevel);
         Bus.Attach(MemoryMap.SystemRegs, System);
         Bus.Attach(MemoryMap.VideoRegs, Video);
+        Bus.Attach(MemoryMap.BlitterRegs, Blitter);
         Bus.Attach(MemoryMap.AudioRegs, Audio);
         Bus.Attach(MemoryMap.HostRegs, Host);
         System.IrqLevelChanged += OnIrqLevelChanged;
@@ -54,8 +61,10 @@ public sealed class Machine : IDisposable
     public void Reset()
     {
         _sampleBase = 0;
+        _cycleBase = 0;
         _frameCycles = 0;
         _carry = 0;
+        Blitter.Reset();
         System.Reset();
         Video.Reset();
         Host.Reset();
@@ -79,8 +88,18 @@ public sealed class Machine : IDisposable
         // the CPU runs on until it acknowledges, and the next frame gets that many cycles fewer.
         while (_frameCycles < cpf || (Audio.Held && _frameCycles < cpf + cpf / 2))
         {
-            // Run up to the next tick, or to the end of the frame
+            // Run up to the next tick or blitter finish, or to the end of the frame
             var limit = _frameCycles < cpf ? cpf : _frameCycles + 1000;
+            if (Blitter.Busy)
+            {
+                var done = Blitter.DoneAt - _cycleBase;
+                if (done <= _frameCycles)
+                {
+                    Blitter.Finish();
+                    continue;
+                }
+                limit = (int)Math.Min(limit, done);
+            }
             var tick = System.Timer.NextTick - _sampleBase;
             if (tick < spf)
             {
@@ -90,7 +109,7 @@ public sealed class Machine : IDisposable
                     FireTimer(System.Timer.NextTick, (int)Math.Max(0, tick));
                     continue;
                 }
-                limit = tickCycle;
+                limit = Math.Min(limit, tickCycle);
             }
 
             _inExecute = true;
@@ -101,6 +120,7 @@ public sealed class Machine : IDisposable
         }
 
         _carry = Math.Max(0, _frameCycles - cpf);
+        _cycleBase += cpf;
 
         Video.Render(Bus.Ram, Screen);
         Audio.EndFrame();
@@ -117,6 +137,9 @@ public sealed class Machine : IDisposable
             Audio.Hold(inFrame);
         System.Raise(TimerLevel);
     }
+
+    /// <summary>Where in the frame the CPU is right now, in cycles.</summary>
+    private int CurrentCycle() => _frameCycles + (_inExecute ? Cpu.CyclesRun : 0);
 
     /// <summary>Where in the frame's sound the CPU is right now, in samples.</summary>
     private int CurrentSample()

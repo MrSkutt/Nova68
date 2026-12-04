@@ -139,6 +139,47 @@ Two layers, *n* = 0 and 1, at $FF01 0100 + *n* · $20.
 - **Scaling and rotation** happen around the sprite's centre, (X + width/2, Y + height/2). Without scaling and rotation, the image's top left corner is at (X, Y).
 - **Limits:** there is no limit to how many sprites may be visible on a line.
 
+## Blitter – $FF02 0000
+
+The blitter fills and copies rectangles in RAM, with scaling, flipping, a mask colour and alpha blending. It works alongside the CPU and interrupts on level 3 (vector $6C) when it is done.
+
+| Offset | Name | Size | Description |
+| --- | --- | --- | --- |
+| $00 | BLT_CMD | L | Write 1 (fill) or 2 (copy) to start. Read: bit 0 = busy |
+| $04 | BLT_SRC | L | Source address (top left pixel) |
+| $08 | BLT_SRC_STRIDE | L | Bytes per source row, signed |
+| $0C | BLT_DST | L | Destination address (top left pixel) |
+| $10 | BLT_DST_STRIDE | L | Bytes per destination row, signed |
+| $14 | BLT_W | W | Destination width in pixels |
+| $16 | BLT_H | W | Destination height in pixels |
+| $18 | BLT_SRC_W | W | Source width for scaling, 0 = the same as BLT_W |
+| $1A | BLT_SRC_H | W | Source height for scaling, 0 = the same as BLT_H |
+| $1C | BLT_FORMAT | W | 0 = 8 bits per pixel (palette index), 1 = 16 bits (RGB565, big endian) |
+| $1E | BLT_FLAGS | W | Bit 0 = mask, bit 1 = blend, bit 2 = flip horizontally, bit 3 = flip vertically |
+| $20 | BLT_MASK_COLOR | L | With the mask flag, source pixels with this value are skipped (transparent) |
+| $24 | BLT_FILL_COLOR | L | The colour a fill writes |
+| $28 | BLT_ALPHA | W | With the blend flag: 0–255, how much of the source to blend in (RGB565 only) |
+
+- **Fill** writes BLT_FILL_COLOR into the destination rectangle. With the blend flag, it is blended over what is there.
+- **Copy** copies the source rectangle to the destination. When BLT_SRC_W/H differ from BLT_W/H, the source is scaled to the destination size with the nearest pixel. Source and destination may overlap, for example to scroll a bitmap in place: the whole source is read before anything is written.
+- **Blending** only applies to RGB565, channel by channel: destination = source · alpha/255 + destination · (1 − alpha/255). Palette indices cannot be blended.
+- **Timing:** writing BLT_CMD takes a copy of the registers and starts the operation, so the next one can be set up straight away. It takes 16 + 2 CPU cycles per destination pixel; a whole 640 × 360 screen is about 4.6 ms. The result is in RAM when it is done: then the busy bit clears and level 3 is raised.
+- **A new command while busy** first finishes the previous one at once, so no operation is lost.
+
+```asm
+        lea     BLT,a0
+        move.l  #screen,BLT_DST(a0)
+        move.l  #640*2,BLT_DST_STRIDE(a0)
+        move.w  #640,BLT_W(a0)
+        move.w  #360,BLT_H(a0)
+        move.w  #BLT_RGB565,BLT_FORMAT(a0)
+        clr.w   BLT_FLAGS(a0)
+        move.l  #$001F,BLT_FILL_COLOR(a0)   ; blue
+        move.l  #BLT_FILL,BLT_CMD(a0)
+.wait:  btst    #0,BLT_CMD+3(a0)
+        bne.s   .wait
+```
+
 ## Sound – $FF03 0000
 
 The sound chip has 32 voices with the same voice model as the synth in AMOS Like Basic. Each voice is a synth with two oscillators, or plays a sample from RAM instead of oscillator 1. The voices are mixed to 48 kHz 16-bit stereo. Instruments from the tracker in AMOS Like Basic sound the same, which `tools/AlbCompare` checks sample by sample.
@@ -232,4 +273,4 @@ A folder on the host computer is mounted as a drive. The program writes the argu
 - **Buffers** must lie entirely in RAM.
 - **Error codes:** −1 not found, −2 bad handle, −3 access denied, −4 too many open files, −5 I/O error, −6 bad argument, −7 no drive mounted, −8 unknown command.
 
-*Later: blitter and input.*
+*Later: input.*
