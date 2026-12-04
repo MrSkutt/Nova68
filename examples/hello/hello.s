@@ -1,7 +1,7 @@
-; Hej världen för Nova 68.
+; Hello, world for Nova 68.
 ;
-; Bygg:  rmac -p -m68040 -i../../sdk -o hello.n68 hello.s
-; Kör:   dotnet run --project ../../src/Nova68.Host -- hello.n68
+; Build:  rmac -p -m68040 -i../../sdk -o hello.n68 hello.s
+; Run:    dotnet run --project ../../src/Nova68.Host -- hello.n68
 
         include "nova68.i"
 
@@ -9,7 +9,7 @@
 
 start:
         rom     ROM_CLS
-        moveq   #3,d1                   ; ljusblå på svart
+        moveq   #3,d1                   ; light blue on black
         moveq   #0,d2
         rom     ROM_SETCOLOR
         lea     hello,a0
@@ -21,7 +21,7 @@ start:
         lea     info,a0
         rom     ROM_PRINT
 
-; Räkna bildrutor i 5 sekunder, sedan tillbaka till ROM:en.
+; Count frames for 5 seconds, then back to the ROM.
 loop:   rom     ROM_WAITVBL
         moveq   #2,d1
         moveq   #4,d2
@@ -38,8 +38,8 @@ loop:   rom     ROM_WAITVBL
 
         data
 
-hello:  dc.b    10,"  Hej världen från Nova 68!",10,10,0
-info:   dc.b    "  Bildrutor:",10,0
+hello:  dc.b    10,"  Hello, world from Nova 68!",10,10,0
+info:   dc.b    "  Frames:",10,0
 
         bss
 

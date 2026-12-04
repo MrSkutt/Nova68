@@ -1,7 +1,7 @@
-; Ljudchipet: en acid-bas och ett arpeggio med eko, åtta bildrutor per steg.
+; The sound chip: an acid bass and an arpeggio with echo, eight frames per step.
 ;
-; Bygg:  rmac -p -m68040 -i../../sdk -o synth.n68 synth.s
-; Kör:   dotnet run --project ../../src/Nova68.Host -- synth.n68
+; Build:  rmac -p -m68040 -i../../sdk -o synth.n68 synth.s
+; Run:    dotnet run --project ../../src/Nova68.Host -- synth.n68
 
         include "nova68.i"
 
@@ -14,7 +14,7 @@ start:
         lea     title,a0
         rom     ROM_PRINT
 
-        ; Röst 0: acid-bas. Sågtand genom resonant lågpass med filterkuvert.
+        ; Voice 0: acid bass. A sawtooth through a resonant low-pass with a filter envelope.
         lea     AUD,a5
         move.l  #WAVE_SAW,AUD_WAVE(a5)
         move.l  #19<<16,AUD_VOLUME(a5)
@@ -29,7 +29,7 @@ start:
         move.l  #1<<16,AUD_FENV_ATTACK(a5)
         move.l  #180<<16,AUD_FENV_DECAY(a5)
 
-        ; Röst 1: arpeggio. Pulsvåg med PWM, eko och lite vibrato efter en stund.
+        ; Voice 1: arpeggio. A pulse wave with PWM, echo and a little vibrato after a while.
         lea     AUD+AUD_VOICE,a4
         move.l  #WAVE_PULSE,AUD_WAVE(a4)
         move.l  #12<<16,AUD_VOLUME(a4)
@@ -49,9 +49,9 @@ start:
         move.l  #45<<16,AUD_ECHO_FB(a4)
         move.l  #35<<16,AUD_ECHO_MIX(a4)
 
-        moveq   #0,d6                   ; steg
+        moveq   #0,d6                   ; step
 loop:
-        ; Bas: en ton per steg ur tabellen
+        ; Bass: one note per step from the table
         moveq   #15,d0
         and.w   d6,d0
         moveq   #0,d1
@@ -63,11 +63,11 @@ loop:
         bra.s   .arp
 .rest:  move.l  #CMD_KEYOFF,AUD_CMD(a5)
 
-.arp:   ; Arpeggio: ackordet byts var 16:e steg
+.arp:   ; Arpeggio: the chord changes every 16 steps
         move.w  d6,d0
         lsr.w   #4,d0
         and.w   #3,d0
-        lsl.w   #2,d0                   ; fyra toner per ackord
+        lsl.w   #2,d0                   ; four notes per chord
         moveq   #3,d1
         and.w   d6,d1
         add.w   d1,d0
@@ -88,5 +88,5 @@ chords: dc.b    60,63,67,72, 58,62,65,70, 56,60,63,68, 55,59,62,67
 
         data
 
-title:  dc.b    10,"  Nova 68 ljudchip: acid-bas och arpeggio med eko",10
-        dc.b    "  Esc avslutar, F12 gör reset.",10,0
+title:  dc.b    10,"  Nova 68 sound chip: acid bass and arpeggio with echo",10
+        dc.b    "  Esc quits, F12 resets.",10,0
