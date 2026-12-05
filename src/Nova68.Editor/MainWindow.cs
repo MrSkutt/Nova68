@@ -26,6 +26,7 @@ public sealed class EditorDocument
     public bool Dirty;
     public int Untitled;
     public bool Basic;
+    public CodeAssist? Assist;
 
     public string Name => Path is null ? $"untitled{(Untitled > 1 ? Untitled.ToString() : "")}.{(Basic ? "bas" : "s")}" : System.IO.Path.GetFileName(Path);
 }
@@ -268,8 +269,111 @@ public sealed class MainWindow : Window
                         Item("_Clear All Breakpoints", ClearBreakpoints),
                     },
                 },
+                new MenuItem
+                {
+                    Header = "_Help",
+                    Items =
+                    {
+                        Item("Help on the _Word", () => _ = HelpOnWord(), Key.F1),
+                        Item("The _Manual (PDF)", () => _ = OpenManual()),
+                        Item("The Manual _Online", () => _ = OpenUrl(GitHub + "/tree/main/docs/manual")),
+                        Item("_Keyboard Shortcuts", () => _ = ShowShortcuts()),
+                        new Separator(),
+                        Item("Nova 68 on _GitHub", () => _ = OpenUrl(GitHub)),
+                        Item("_Releases (a New Version?)", () => _ = OpenUrl(GitHub + "/releases")),
+                        Item("Report a _Problem…", () => _ = OpenUrl(GitHub + "/issues/new")),
+                        new Separator(),
+                        Item("_About Nova 68", () => _ = ShowAbout()),
+                    },
+                },
             },
         };
+    }
+
+    // ── Help ─────────────────────────────────────────────────────────
+
+    private const string GitHub = "https://github.com/MrSkutt/Nova68";
+
+    private async Task OpenUrl(string url)
+    {
+        if (!await Launcher.LaunchUriAsync(new Uri(url))) AddMessage($"Cannot open {url}", Msg.Error);
+    }
+
+    /// <summary>The manual's PDF beside Nova 68 (in docs, in a folder above it), else the one on GitHub.</summary>
+    private async Task OpenManual()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            var pdf = new FileInfo(System.IO.Path.Combine(dir.FullName, "docs", "Nova 68 - Manual.pdf"));
+            if (pdf.Exists && await Launcher.LaunchFileInfoAsync(pdf)) return;
+        }
+        await OpenUrl(GitHub + "/blob/main/docs/Nova%2068%20-%20Manual.pdf");
+    }
+
+    /// <summary>F1: what the word at the caret is, as the box when hovering shows it.</summary>
+    private async Task HelpOnWord()
+    {
+        if (Active?.Assist is not { } assist) return;
+        var (help, word) = assist.HelpAtCaret();
+        string message;
+        if (help is null)
+            message = word.Length == 0 ? "Put the caret on a word to see what it is."
+                : $"Nothing is known about {word}. The manual describes the instructions, the hardware and Basic.";
+        else
+            message = string.Join("\n\n", new[] { help.Syntax, help.Text, help.Cycles is { } c ? $"68040: {c} cycles, as Nova 68 counts them" : "" }
+                .Where(s => s.Length > 0));
+        if (await Dialogs.Ask(this, help?.Name ?? "Help", message, "Close", "The Manual") == 1) await OpenManual();
+    }
+
+    private async Task ShowShortcuts()
+    {
+        var cmd = OperatingSystem.IsMacOS() ? "Cmd" : "Ctrl";
+        var keys = $"""
+            In the editor
+              F5 ({cmd}+R)        build and run; continue when stopped
+              Shift+F5           stop the machine
+              F7 ({cmd}+B)        only build
+              F1                 help on the word at the caret
+              {cmd}+F / {cmd}+G     find / find the next
+              {cmd}+L             go to a line
+              {cmd}+Shift+N       a new Basic program
+
+            Debugging
+              F9                 a breakpoint on the line
+              F6                 pause
+              F11 / F10          step / step over a call
+              F8                 run one frame
+              {cmd}+Shift+P       the sprites and the palette
+
+            In the machine's window
+              F12                reset
+              {cmd}+F, F11        full screen
+              {cmd}+P             the scaling
+              {cmd}+Q             quit
+            """;
+        var dialog = new Window
+        {
+            Title = "Keyboard Shortcuts", SizeToContent = SizeToContent.WidthAndHeight, CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = Palette.Brush(Palette.Panel),
+            Content = new TextBlock { Text = keys, FontFamily = Palette.Mono, FontSize = 13, Margin = new Thickness(20), Foreground = Palette.Brush(Palette.PanelText) },
+        };
+        await dialog.ShowDialog(this);
+    }
+
+    private async Task ShowAbout()
+    {
+        var version = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "";
+        var text = $"""
+            Nova 68 {version}
+
+            A home computer that never existed: a 68040 with an FPU, a video chip with tile layers,
+            sprites and a line list, a blitter, a 32-voice synth, and Nova 68 Basic.
+
+            MIT licence. The 68040 is Musashi by Karl Stenerud (MIT), its FPU uses SoftFloat by
+            John R. Hauser, and the text font is font8x8 (public domain). The sound and Basic come
+            from AMOS Like Basic.
+            """;
+        if (await Dialogs.Ask(this, "About Nova 68", text, "Close", "On GitHub") == 1) await OpenUrl(GitHub);
     }
 
     private MenuItem ThemeMenu()
@@ -398,7 +502,7 @@ public sealed class MainWindow : Window
         var margin = new BreakpointMargin(breakpoints);
         editor.TextArea.LeftMargins.Insert(0, margin);
         var doc = new EditorDocument { Path = path, Editor = editor, Tab = tab, Title = title, Breakpoints = breakpoints, Margin = margin, Basic = IsBasic(path) };
-        _ = new CodeAssist(editor, () => doc.Basic);
+        doc.Assist = new CodeAssist(editor, () => doc.Basic);
         breakpoints.Changed += SendBreakpoints;
         ThemeDocument(doc);
         editor.TextArea.TextView.BackgroundRenderers.Add(doc.Execution);
