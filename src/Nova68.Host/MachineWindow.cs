@@ -20,7 +20,7 @@ public enum WindowAction
 /// </summary>
 /// <remarks>
 /// The host keeps some keys for itself: F12 resets, Cmd+F / F11 / Alt+Enter switch to full
-/// screen, Cmd+P changes the scaling, and Cmd+Q (Ctrl+Q elsewhere), Esc (while
+/// screen, Cmd+P changes the scaling, Cmd+T the picture tube look, and Cmd+Q (Ctrl+Q elsewhere), Esc (while
 /// <see cref="EscQuits"/> is on) or closing the window quits. The rest goes to the machine.
 /// </remarks>
 public sealed unsafe class MachineWindow : IDisposable
@@ -50,6 +50,7 @@ public sealed unsafe class MachineWindow : IDisposable
 
         SDL_SetRenderVSync(_renderer, 1);
         SDL_StartTextInput(_window);
+        ShowTitle();     // with the remembered tube look, if any
     }
 
     /// <summary>Handles the window's events and passes input on to <paramref name="input"/>.</summary>
@@ -90,6 +91,12 @@ public sealed unsafe class MachineWindow : IDisposable
                         if (!e.key.repeat) NextScaling();
                         break;
                     }
+                    // The picture tube effect: Cmd/Ctrl+T, through the looks and off
+                    if (e.key.key == SDL_Keycode.SDLK_T && cmd)
+                    {
+                        if (!e.key.repeat) NextCrt();
+                        break;
+                    }
                     if (e.key.key == SDL_Keycode.SDLK_F12)
                     {
                         if (!e.key.repeat) result = WindowAction.Reset;
@@ -123,7 +130,7 @@ public sealed unsafe class MachineWindow : IDisposable
                 {
                     float x, y;
                     SDL_RenderCoordinatesFromWindow(_renderer, e.motion.x, e.motion.y, &x, &y);
-                    input.MouseMove((int)MathF.Floor(x), (int)MathF.Floor(y));
+                    input.MouseMove((int)MathF.Floor(x / _shownScale), (int)MathF.Floor(y / _shownScale));
                     break;
                 }
 
@@ -213,21 +220,34 @@ public sealed unsafe class MachineWindow : IDisposable
         ShowTitle();
     }
 
-    private void ShowTitle() => SDL_SetWindowTitle(_window, Scale switch
+    private void ShowTitle() => SDL_SetWindowTitle(_window, (Scale switch
     {
         Scaling.Fit => $"{_title} – fit",
         Scaling.Stretch => $"{_title} – stretch",
         _ => _title,
-    });
+    }) + (Crt is { } look ? $" – CRT: {look.Name}" : ""));
 
     /// <summary>Shows a picture in ARGB8888 (line length = width).</summary>
     public void Present(uint[] pixels, int width, int height)
     {
-        if (width != _texWidth || height != _texHeight)
-            CreateTexture(width, height);
+        _lastPixels = pixels;
+        _lastWidth = width;
+        _lastHeight = height;
+        var scale = 1;
+        if (Crt is { } look)
+        {
+            // The effect needs room: the picture is made about as large as the window shows it
+            int ow, oh;
+            SDL_GetRenderOutputSize(_renderer, &ow, &oh);
+            scale = CrtFilter.ScaleFor(height, oh);
+            pixels = _crt.Apply(pixels, width, height, scale, look);
+        }
+        if (width * scale != _texWidth || height * scale != _texHeight)
+            CreateTexture(width * scale, height * scale, scale > 1);
+        _shownScale = scale;
 
         fixed (uint* p = pixels)
-            SDL_UpdateTexture(_texture, null, (IntPtr)p, width * sizeof(uint));
+            SDL_UpdateTexture(_texture, null, (IntPtr)p, width * scale * sizeof(uint));
 
         SDL_SetRenderDrawColor(_renderer, 0, 0, 0, 255);
         SDL_RenderClear(_renderer);
@@ -235,14 +255,15 @@ public sealed unsafe class MachineWindow : IDisposable
         SDL_RenderPresent(_renderer);
     }
 
-    private void CreateTexture(int width, int height)
+    private void CreateTexture(int width, int height, bool smooth)
     {
         if (_texture != null)
             SDL_DestroyTexture(_texture);
 
         _texture = SDL_CreateTexture(_renderer, SDL_PixelFormat.SDL_PIXELFORMAT_ARGB8888,
             SDL_TextureAccess.SDL_TEXTUREACCESS_STREAMING, width, height);
-        SDL_SetTextureScaleMode(_texture, SDL_ScaleMode.SDL_SCALEMODE_NEAREST);
+        // The machine's pixels sharp; the tube's picture, already large, smoothly to the window
+        SDL_SetTextureScaleMode(_texture, smooth ? SDL_ScaleMode.SDL_SCALEMODE_LINEAR : SDL_ScaleMode.SDL_SCALEMODE_NEAREST);
         _texWidth = width;
         _texHeight = height;
         ApplyScaling();
@@ -293,12 +314,58 @@ public sealed unsafe class MachineWindow : IDisposable
     private void ApplyScaling()
     {
         if (_texWidth == 0) return;
-        SDL_SetRenderLogicalPresentation(_renderer, _texWidth, _texHeight, Scale switch
+        SDL_SetRenderLogicalPresentation(_renderer, _texWidth, _texHeight, Crt is not null && Scale == Scaling.PixelPerfect
+            ? SDL_RendererLogicalPresentation.SDL_LOGICAL_PRESENTATION_LETTERBOX    // the tube's picture is not in whole steps
+            : Scale switch
         {
             Scaling.Fit => SDL_RendererLogicalPresentation.SDL_LOGICAL_PRESENTATION_LETTERBOX,
             Scaling.Stretch => SDL_RendererLogicalPresentation.SDL_LOGICAL_PRESENTATION_STRETCH,
             _ => SDL_RendererLogicalPresentation.SDL_LOGICAL_PRESENTATION_INTEGER_SCALE,
         });
+    }
+
+    // ── The picture tube ─────────────────────────────────────────────
+
+    private readonly CrtFilter _crt = new();
+    private int _shownScale = 1;
+    private uint[]? _lastPixels;
+    private int _lastWidth, _lastHeight;
+
+    /// <summary>The picture tube look, or null for the plain sharp pixels. Remembered for the next time.</summary>
+    public CrtFilter.Look? Crt { get; private set; } = LoadCrt();
+
+    private void NextCrt()
+    {
+        var i = Crt is null ? 0 : Array.IndexOf(CrtFilter.Looks, Crt) + 1;
+        Crt = i < CrtFilter.Looks.Length ? CrtFilter.Looks[i] : null;
+        SaveCrt(Crt);
+        ApplyScaling();
+        ShowTitle();
+        if (_lastPixels is not null) Present(_lastPixels, _lastWidth, _lastHeight);   // at once, also while paused
+    }
+
+    private static string CrtFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Nova68", "crt.txt");
+
+    private static CrtFilter.Look? LoadCrt()
+    {
+        try
+        {
+            var name = File.Exists(CrtFile) ? File.ReadAllText(CrtFile).Trim() : "";
+            return CrtFilter.Looks.FirstOrDefault(l => l.Name == name);
+        }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
+    private static void SaveCrt(CrtFilter.Look? look)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(CrtFile)!);
+            File.WriteAllText(CrtFile, look?.Name ?? "");
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     private void ToggleFullscreen()

@@ -21,6 +21,7 @@
     <ProjectReference Include="..\..\src\Nova68.Editor\Nova68.Editor.csproj" />
     <ProjectReference Include="..\..\src\Nova68.Basic\Nova68.Basic.csproj" />
     <ProjectReference Include="..\..\src\Nova68.Music\Nova68.Music.csproj" />
+    <ProjectReference Include="..\..\src\Nova68.Host\Nova68.Host.csproj" />
   </ItemGroup>
 
 </Project>
