@@ -6,6 +6,8 @@ Nova 68 is an emulator for a computer that never existed. It has a real 68040 CP
 
 ![The sprite demo: parallax tile layers and rotating sprites](docs/images/sprites.png)
 
+**[Try it in your browser](https://mrskutt.github.io/Nova68/)**: the machine with all the examples, the demo Overdrive and the game Nova Blaster among them.
+
 ## What it has
 
 - **CPU:** a 68040 with FPU at 100 MHz, emulated by [Musashi](https://github.com/kstenerud/Musashi). Real 68k machine code, so rmac, vasm, vbcc and gcc m68k all work.
@@ -72,6 +74,8 @@ Run an example:
 ```sh
 dotnet run --project src/Nova68.Host -- examples/asm/sprites/sprites.n68
 ```
+
+Nova 68 in the browser (`src/Nova68.Web`, WebAssembly) needs the wasm-tools workload (`sudo dotnet workload install wasm-tools`); `tools/serve_web.sh` builds it and serves it at `http://localhost:8068`. It is not part of `Nova68.slnx`, so the rest builds without the workload.
 
 In the machine's window, F12 resets, Cmd+F (Ctrl+F; also F11 or Alt+Enter) switches to full screen, Cmd+P (Ctrl+P) changes the scaling (pixel perfect, fit to the window, or stretched over all of it), and Cmd+Q (Ctrl+Q) quits. Esc goes to the program. A program dropped on the window starts at once. Without a program the machine shows the ROM's program list over the examples, to choose from with the arrow keys.
 
@@ -162,6 +166,7 @@ The manual describes everything: the machine and its registers with examples in 
 | `src/Nova68.Core` | The machine: CPU binding, bus, video, sound, timer and file interface. No window dependencies |
 | `src/Nova68.Editor` | The editor in Avalonia; it also runs the machine (`Nova68 --machine prog.n68`) |
 | `src/Nova68.Host` | The machine window, sound output and input through SDL3 |
+| `src/Nova68.Web` | The machine in the browser: WebAssembly, a canvas, an AudioWorklet; published to GitHub Pages |
 | `src/Nova68.Music` | Reads AMOS Like Basic tracker songs and writes `.n68s` |
 | `src/Nova68.Assembler` | The 68k assembler (68000–68040 and FPU), compatible with rmac, vasm and Devpac |
 | `src/Nova68.Basic` | The Basic compiler; its runtime library is `sdk/basic/runtime.s` |
