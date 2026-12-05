@@ -30,4 +30,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
+# The whole bundle signed again (ad hoc): the executable carries only .NET's signature,
+# made for a lone file, and macOS calls such an app "damaged"
+codesign --force --deep --sign - "$app"
+codesign --verify --deep --strict "$app"
 echo "$app made"
