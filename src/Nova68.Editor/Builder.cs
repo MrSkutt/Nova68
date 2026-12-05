@@ -46,7 +46,8 @@ public sealed class MachineProcess : IDisposable
     public bool IsRunning => _process is { HasExited: false };
 
     /// <param name="debugEndpoint">The editor's debugger (host:port), or null.</param>
-    public void Start(string programPath, string? debugEndpoint = null)
+    /// <param name="programPath">The program, or null for none: the ROM's program list over the examples.</param>
+    public void Start(string? programPath, string? debugEndpoint = null)
     {
         Stop();
         var exe = Environment.ProcessPath ?? throw new InvalidOperationException("Cannot find the editor's own program");
@@ -55,7 +56,7 @@ public sealed class MachineProcess : IDisposable
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-            WorkingDirectory = Path.GetDirectoryName(programPath) ?? ".",
+            WorkingDirectory = programPath is null ? AppContext.BaseDirectory : Path.GetDirectoryName(programPath) ?? ".",
         };
         // Started as "dotnet Nova68.dll": pass the dll on
         if (Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
@@ -66,7 +67,7 @@ public sealed class MachineProcess : IDisposable
             psi.ArgumentList.Add("--debug");
             psi.ArgumentList.Add(debugEndpoint);
         }
-        psi.ArgumentList.Add(programPath);
+        if (programPath is not null) psi.ArgumentList.Add(programPath);
 
         var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
         p.OutputDataReceived += (_, e) => { if (e.Data is not null) Output?.Invoke(e.Data); };

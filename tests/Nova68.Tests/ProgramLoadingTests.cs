@@ -97,7 +97,8 @@ public sealed class ProgramLoadingTests : IDisposable
         File.WriteAllBytes(Path.Combine(_dir, "rts.n68"), BuildProgram([0x702A, 0x4E75], [], 0)); // moveq #42,d0; rts
         using var m = Boot("rts.n68");
 
-        Assert.Equal("Program exited with code 42.", TextScreen.Read(m)[0]);
+        // The ROM goes back to its program list, which tells how the program ended
+        Assert.Contains(TextScreen.Read(m), l => l.Trim() == "The program ended (code 42)");
         Assert.Equal(1u, m.Video.Read(Video.Mode, 2));
     }
 
@@ -116,7 +117,7 @@ public sealed class ProgramLoadingTests : IDisposable
         File.WriteAllBytes(Path.Combine(_dir, "exit.n68"), BuildProgram(code, [], 0));
         using var m = Boot("exit.n68", frames: 8);
 
-        Assert.Equal("Program exited with code 7.", TextScreen.Read(m)[0]);
+        Assert.Contains(TextScreen.Read(m), l => l.Trim() == "The program ended (code 7)");
         Assert.Equal(1u, m.Video.Read(Video.Mode, 2));
         Assert.Equal(MemoryMap.RomBase, m.Bus.Read32(0x78) & 0xFFF0_0000);
         Assert.True(m.System.Frame > 0 && m.Bus.Read32(0x400) > 3); // vblank is still running
@@ -132,15 +133,24 @@ public sealed class ProgramLoadingTests : IDisposable
             File.WriteAllText(Path.Combine(_dir, path), content);
         using var m = Boot(path);
 
-        Assert.Equal($"  Could not start {path}: {error}", TextScreen.Read(m)[7]);
+        Assert.Contains(TextScreen.Read(m), l => l == $"  Could not start {path}: {error}");
     }
 
     [Fact]
-    public void Without_boot_program_rom_stays_idle()
+    public void Without_boot_program_rom_lists_the_drive()
     {
         using var m = Boot(null);
+        Assert.Equal("  The drive: /", TextScreen.Read(m)[6]);
+    }
+
+    [Fact]
+    public void Without_a_drive_rom_stays_idle()
+    {
+        using var m = new Machine();
+        m.LoadRom(SystemRom.Load());
+        m.Reset();
+        for (var i = 0; i < 3; i++) m.RunFrame();
         Assert.Equal("  Ready.", TextScreen.Read(m)[6]);
-        Assert.Equal("", TextScreen.Read(m)[7]);
     }
 }
 

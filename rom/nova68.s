@@ -10,7 +10,7 @@
 
         include "hardware.i"
 
-ROM_VERSION     equ     $00000001       ; 0.1 (upper word = major, lower = minor)
+ROM_VERSION     equ     $00000002       ; 0.2 (upper word = major, lower = minor)
 
 ; --- RAM used by the ROM -----------------------------------------------------
 
@@ -40,6 +40,15 @@ sv_progend      equ     $0418           ; L  first free address after the progra
 sv_path         equ     $0500           ; 256 bytes: the start-up program's path
 SV_PATH_SIZE    equ     256
 sv_header       equ     $0600           ; 28 bytes: the program header
+sv_dir          equ     $0700           ; 128 bytes: the program list's folder ("" or "asm/demo/")
+SV_DIR_SIZE     equ     128
+sv_sel          equ     $0780           ; L  the chosen entry
+sv_count        equ     $0784           ; L  entries in the folder
+sv_top          equ     $0788           ; L  the first entry shown
+sv_last         equ     $078C           ; L  the last program's exit code or error
+sv_lastkind     equ     $0790           ; W  0 nothing to tell, 1 it ended, 2 it could not start
+sv_name         equ     $0800           ; 64 bytes: an entry's name
+sv_full         equ     $0840           ; 256 bytes: the path of the program to start
 SV_END          equ     $1000
 
 ; Standard colours (palette indices)
@@ -88,11 +97,12 @@ start:
         moveq   #HOST_BOOTPATH,d0
         bsr     host_call
         tst.l   d0
-        ble.s   idle
+        ble.s   .list
         lea     (sv_path).w,a0
         bsr     run_program
+.list:  bra     launcher
 
-; Idle: a blinking cursor, and what is typed is printed.
+; Idle (no drive): a blinking cursor, and what is typed is printed.
 idle:
         bsr     wait_vbl
         move.l  d0,d3                   ; the vblank counter
@@ -267,7 +277,15 @@ init_palette:
 ; the ROM then restores the machine and prints the code in D0.
 run_program:
         movem.l d0-d7/a0-a6,-(sp)
-        move.l  a0,a5
+        lea     (sv_full).w,a1          ; the path, for the program list's message
+        cmp.l   a0,a1
+        beq.s   .kept
+        move.l  a0,a2
+        move.w  #255-1,d0
+.copy:  move.b  (a2)+,(a1)+
+        dbeq    d0,.copy
+        clr.b   (a1)
+.kept:  move.l  a0,a5
         bsr     load_program
         tst.l   d0
         bmi.s   run_failed
@@ -289,6 +307,8 @@ program_exit:                           ; D0 = the exit code, from RTS or Exit
         move.l  (sv_exitsp).w,sp
         clr.l   (sv_exitsp).w
         move.l  d0,d7
+        move.l  d0,(sv_last).w
+        move.w  #1,(sv_lastkind).w
         bsr     init_system
         lea     txt_exit(pc),a0
         bsr     print
@@ -299,6 +319,8 @@ program_exit:                           ; D0 = the exit code, from RTS or Exit
         bra.s   run_done
 run_failed:
         move.l  d0,d7
+        move.l  d0,(sv_last).w
+        move.w  #2,(sv_lastkind).w
         moveq   #COL_RED,d1
         moveq   #COL_BLACK,d2
         bsr     set_color
@@ -317,6 +339,307 @@ run_failed:
         bsr     set_color
 run_done:
         movem.l (sp)+,d0-d7/a0-a6
+        rts
+
+; ============================================================================
+; The program list: the drive's folders and programs, chosen with the keys
+; ============================================================================
+
+LIST_TOP        equ     9               ; the first row of the list
+LIST_ROWS       equ     30
+LIST_LEFT       equ     4
+LIST_WIDTH      equ     60
+
+KEY_RETURN      equ     $28
+KEY_ESC         equ     $29
+KEY_BACKSPACE   equ     $2A
+KEY_HOME        equ     $4A
+KEY_PAGEUP      equ     $4B
+KEY_END         equ     $4D
+KEY_PAGEDOWN    equ     $4E
+KEY_DOWN        equ     $51
+KEY_UP          equ     $52
+KEY_ENTER       equ     $58             ; on the keypad
+
+launcher:
+        clr.b   (sv_dir).w
+        clr.l   (sv_sel).w
+        clr.l   (sv_top).w
+.again: clr.b   (sv_name).w             ; the list is from the drive's top ("")
+        move.l  #sv_name,d1
+        moveq   #HOST_SETDIR,d0
+        bsr     host_call
+        bsr     list_count
+        tst.l   d0
+        bmi     idle                    ; no drive: the plain screen
+        bsr     list_screen
+.keys:  bsr     wait_vbl
+.drain: tst.l   INP+INP_CHAR            ; typed text is not wanted here
+        bne.s   .drain
+.next:  move.l  INP+INP_KEY,d0
+        beq.s   .keys
+        bpl.s   .next                   ; let go of
+        and.l   #$FFFF,d0
+        move.l  (sv_sel).w,d1
+        move.l  (sv_count).w,d2
+        cmp.w   #KEY_UP,d0
+        bne.s   .k1
+        subq.l  #1,d1
+        bra.s   .move
+.k1:    cmp.w   #KEY_DOWN,d0
+        bne.s   .k2
+        addq.l  #1,d1
+        bra.s   .move
+.k2:    cmp.w   #KEY_PAGEUP,d0
+        bne.s   .k3
+        sub.l   #LIST_ROWS-1,d1
+        bra.s   .move
+.k3:    cmp.w   #KEY_PAGEDOWN,d0
+        bne.s   .k4
+        add.l   #LIST_ROWS-1,d1
+        bra.s   .move
+.k4:    cmp.w   #KEY_HOME,d0
+        bne.s   .k5
+        moveq   #0,d1
+        bra.s   .move
+.k5:    cmp.w   #KEY_END,d0
+        bne.s   .k6
+        move.l  d2,d1
+        bra.s   .move
+.k6:    cmp.w   #KEY_RETURN,d0
+        beq.s   .enter
+        cmp.w   #KEY_ENTER,d0
+        beq.s   .enter
+        cmp.w   #KEY_BACKSPACE,d0
+        beq     .back
+        cmp.w   #KEY_ESC,d0
+        beq     .back
+        bra.s   .next
+        ; a new choice, kept inside the list and on the screen
+.move:  cmp.l   d2,d1
+        blt.s   .max
+        move.l  d2,d1
+        subq.l  #1,d1
+.max:   tst.l   d1
+        bpl.s   .min
+        moveq   #0,d1
+.min:   move.l  d1,(sv_sel).w
+        bsr     list_scroll
+        bsr     list_draw
+        bra     .next
+
+.enter: tst.l   (sv_count).w
+        beq     .next
+        move.l  (sv_sel).w,d0
+        bsr     list_entry              ; → sv_name, D0 = its length
+        lea     (sv_name).w,a0
+        cmp.b   #'/',-1(a0,d0.l)
+        bne.s   .start
+        ; a folder: into it
+        lea     (sv_dir).w,a1
+        bsr     str_end
+        move.l  a1,d1
+        sub.l   #sv_dir,d1
+        add.l   d0,d1
+        cmp.l   #SV_DIR_SIZE-1,d1
+        bhs     .next                   ; too deep
+.copy:  move.b  (a0)+,(a1)+
+        bne.s   .copy
+        clr.l   (sv_sel).w
+        clr.l   (sv_top).w
+        bra     .again
+.start: ; a program: it runs in its own folder, so its files are found beside it
+        move.l  #sv_dir,d1
+        moveq   #HOST_SETDIR,d0
+        bsr     host_call
+        lea     (sv_name).w,a0
+        bsr     run_program
+        bra     .again
+
+.back:  lea     (sv_dir).w,a1           ; up a folder: "asm/demo/" → "asm/"
+        tst.b   (a1)
+        beq     .next
+        bsr     str_end
+        subq.l  #1,a1                   ; the last /
+.up:    cmp.l   #sv_dir,a1
+        beq.s   .root
+        cmp.b   #'/',-1(a1)
+        beq.s   .cut
+        subq.l  #1,a1
+        bra.s   .up
+.root:
+.cut:   clr.b   (a1)
+        clr.l   (sv_sel).w
+        clr.l   (sv_top).w
+        bra     .again
+
+; A1 = a string → A1 = its zero byte
+str_end:
+.find:  tst.b   (a1)+
+        bne.s   .find
+        subq.l  #1,a1
+        rts
+
+; → D0 = how many entries the folder has, or a negative error (no drive)
+list_count:
+        movem.l d1-d3,-(sp)
+        moveq   #0,d2
+.count: move.l  #sv_dir,d1
+        move.l  #sv_name,d3
+        moveq   #HOST_DIRENTRY,d0
+        bsr     host_call
+        tst.l   d0
+        bmi.s   .done
+        beq.s   .end
+        addq.l  #1,d2
+        bra.s   .count
+.end:   move.l  d2,(sv_count).w
+        move.l  d2,d0
+.done:  movem.l (sp)+,d1-d3
+        rts
+
+; D0 = an entry → its name in sv_name, D0 = the length
+list_entry:
+        movem.l d1-d3,-(sp)
+        move.l  d0,d2
+        move.l  #sv_dir,d1
+        move.l  #sv_name,d3
+        moveq   #HOST_DIRENTRY,d0
+        bsr     host_call
+        movem.l (sp)+,d1-d3
+        rts
+
+; Keeps the chosen entry among the rows shown
+list_scroll:
+        move.l  (sv_sel).w,d0
+        cmp.l   (sv_top).w,d0
+        bge.s   .below
+        move.l  d0,(sv_top).w
+.below: sub.l   #LIST_ROWS-1,d0
+        cmp.l   (sv_top).w,d0
+        ble.s   .ok
+        move.l  d0,(sv_top).w
+.ok:    rts
+
+; The whole screen: the title, the folder, the list, the keys, and what the last program did
+list_screen:
+        movem.l d0-d3/a0,-(sp)
+        bsr     cls
+        bsr     boot_screen
+        moveq   #COL_LIGHTGRAY,d1
+        moveq   #COL_BLACK,d2
+        bsr     set_color
+        moveq   #2,d1
+        moveq   #6,d2
+        bsr     locate
+        lea     txt_drive(pc),a0
+        bsr     print
+        moveq   #COL_WHITE,d1
+        moveq   #COL_BLACK,d2
+        bsr     set_color
+        lea     (sv_dir).w,a0
+        bsr     print
+        moveq   #2,d1
+        moveq   #LIST_TOP+LIST_ROWS+2,d2
+        bsr     locate
+        moveq   #COL_LIGHTGRAY,d1
+        moveq   #COL_BLACK,d2
+        bsr     set_color
+        lea     txt_keys(pc),a0
+        bsr     print
+        ; what the last program did
+        move.w  (sv_lastkind).w,d0
+        beq.s   .quiet
+        clr.w   (sv_lastkind).w
+        moveq   #2,d1
+        moveq   #LIST_TOP+LIST_ROWS+4,d2
+        bsr     locate
+        moveq   #COL_LIGHTGRAY,d1
+        moveq   #COL_BLACK,d2
+        bsr     set_color
+        cmp.w   #1,d0
+        bne.s   .failed
+        lea     txt_ended(pc),a0
+        bsr     print
+        move.l  (sv_last).w,d1
+        bsr     print_dec
+        moveq   #')',d1
+        bsr     put_char
+        bra.s   .quiet
+.failed:
+        moveq   #COL_RED,d1
+        moveq   #COL_BLACK,d2
+        bsr     set_color
+        lea     txt_load1(pc),a0
+        bsr     print
+        lea     (sv_full).w,a0
+        bsr     print
+        lea     txt_load2(pc),a0
+        bsr     print
+        move.l  (sv_last).w,d0
+        bsr     error_text
+        bsr     print
+.quiet: bsr     list_draw
+        movem.l (sp)+,d0-d3/a0
+        rts
+
+; The rows of the list, the chosen one marked
+list_draw:
+        movem.l d0-d7/a0,-(sp)
+        moveq   #0,d7                   ; the row
+.row:   move.l  (sv_top).w,d6
+        add.l   d7,d6                   ; the entry
+        moveq   #LIST_LEFT-2,d1
+        move.l  d7,d2
+        add.l   #LIST_TOP,d2
+        bsr     locate
+        moveq   #COL_WHITE,d1
+        moveq   #COL_BLACK,d2
+        cmp.l   (sv_count).w,d6
+        bhs.s   .empty
+        move.l  d6,d0
+        bsr     list_entry
+        lea     (sv_name).w,a0
+        moveq   #COL_WHITE,d1
+        cmp.b   #'/',-1(a0,d0.l)
+        bne.s   .file
+        moveq   #COL_LIGHTBLUE,d1       ; folders
+.file:  moveq   #COL_BLACK,d2
+        cmp.l   (sv_sel).w,d6
+        bne.s   .colour
+        moveq   #COL_WHITE,d1               ; the chosen one: reversed
+        moveq   #COL_LIGHTBLUE,d2
+.colour:
+        bsr     set_color
+        moveq   #' ',d1
+        bsr     put_char
+        bsr     put_char
+        lea     (sv_name).w,a0
+        bsr     print
+        bra.s   .pad
+.empty: bsr     set_color
+        tst.l   (sv_count).w
+        bne.s   .pad
+        tst.l   d7
+        bne.s   .pad
+        moveq   #COL_LIGHTGRAY,d1
+        moveq   #COL_BLACK,d2
+        bsr     set_color
+        lea     txt_none(pc),a0
+        bsr     print
+.pad:   moveq   #' ',d1                 ; to the list's right edge
+        move.w  (sv_curx).w,d0
+        cmp.w   #LIST_LEFT+LIST_WIDTH,d0
+        bhs.s   .next
+        bsr     put_char
+        bra.s   .pad
+.next:  addq.l  #1,d7
+        cmp.l   #LIST_ROWS,d7
+        blo     .row
+        moveq   #COL_LIGHTGRAY,d1
+        moveq   #COL_BLACK,d2
+        bsr     set_color
+        movem.l (sp)+,d0-d7/a0
         rts
 
 ; Loads an .n68 program (the same layout as a TOS PRG) to PROGRAM_BASE:
@@ -1006,8 +1329,12 @@ exc_names:
 
 txt_title:      dc.b    "N O V A   6 8",0
 txt_machine:    dc.b    "68040 · 100 MHz · 128 MB RAM",0
-txt_rom:        dc.b    "System ROM 0.1",0
+txt_rom:        dc.b    "System ROM 0.2",0
 txt_ready:      dc.b    "Ready.",0
+txt_drive:      dc.b    "The drive: /",0
+txt_keys:       dc.b    "Up/Down choose · Return starts or opens · Backspace goes back",0
+txt_none:       dc.b    "  (no programs here)",0
+txt_ended:      dc.b    "The program ended (code ",0
 txt_exc1:       dc.b    "*** Exception ",0
 txt_paren:      dc.b    " (",0
 txt_exc2:       dc.b    " at $",0

@@ -84,6 +84,8 @@ The app is made for the computer the editor runs on. Exported from a downloaded 
 
 Everything else, Esc included, goes to the program. The program's folder is the machine's drive: a program reads and writes files next to itself.
 
+A program (`.n68`, `.s` or `.bas`) dropped on the window starts at once, with its folder as the drive. Started without a program (in the editor: **Build → Start the Machine**), the machine shows the system ROM's program list over the examples: choose with Up and Down and start with Return.
+
 The machine can also be started on its own with a program, without the editor:
 
 ```text

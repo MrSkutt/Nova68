@@ -251,6 +251,8 @@ public sealed class MainWindow : Window
                         Item("_Run / Continue", RunOrContinue, Key.F5),
                         Item("_Assemble", () => _ = Build(run: false), Key.F7),
                         Item("_Stop the Machine", StopMachine, Key.F5, KeyModifiers.Shift),
+                        new Separator(),
+                        Item("Start the Machine (the _Program List)", StartBareMachine),
                     },
                 },
                 new MenuItem
@@ -807,6 +809,22 @@ public sealed class MainWindow : Window
         }
         UpdateState();
         return result.ProgramPath;
+    }
+
+    /// <summary>The machine without a program: the ROM lists the examples to choose from.</summary>
+    private void StartBareMachine()
+    {
+        try
+        {
+            EndSession();
+            _machine.Start(null);
+            AddMessage("The machine is running its program list. Up and Down choose, Return starts.", Msg.Dim);
+        }
+        catch (Exception e)
+        {
+            AddMessage($"Cannot start the machine: {e.Message}", Msg.Error);
+        }
+        UpdateState();
     }
 
     private void StopMachine()
