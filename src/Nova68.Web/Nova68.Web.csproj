@@ -12,6 +12,8 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <!-- GitHub Pages compresses by itself: no .br and .gz beside each file -->
     <CompressionEnabled>false</CompressionEnabled>
+    <!-- The song and sound bank reader (Nova68.Music) uses System.Text.Json with reflection -->
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
     <NativeDir>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../native'))</NativeDir>
     <EmccCompileOptimizationFlag>-O2</EmccCompileOptimizationFlag>
     <EmccExtraLDFlags>-I&quot;$(NativeDir)/musashi&quot; -I&quot;$(NativeDir)/build/generated&quot; -include &quot;$(NativeDir)/nova68cpu/nova68hook.h&quot; -DM68K_EMULATE_PMMU=0 -DM68K_EMULATE_ADDRESS_ERROR=0 -DM68K_INSTRUCTION_HOOK=M68K_OPT_SPECIFY_HANDLER -DNOVA68_BUILDING_DLL -w</EmccExtraLDFlags>
@@ -23,6 +25,8 @@
 
   <ItemGroup>
     <ProjectReference Include="../Nova68.Core/Nova68.Core.csproj" />
+    <ProjectReference Include="../Nova68.Basic/Nova68.Basic.csproj" />
+    <TrimmerRootAssembly Include="Nova68.Music" />
   </ItemGroup>
 
   <ItemGroup>
@@ -47,6 +51,13 @@
     <RemoveDir Directories="$(ExamplesStage)" />
     <Copy SourceFiles="@(DriveFile)" DestinationFiles="@(DriveFile->'$(ExamplesStage)/%(RecursiveDir)%(Filename)%(Extension)')" />
     <ZipDirectory SourceDirectory="$(ExamplesStage)" DestinationFile="$(PublishDir)wwwroot/examples.zip" Overwrite="true" />
+    <!-- The include files, for building opened sources: sdk.zip -->
+    <ItemGroup>
+      <SdkFile Include="$(MSBuildThisFileDirectory)../../sdk/**/*.i;$(MSBuildThisFileDirectory)../../sdk/**/*.s" />
+    </ItemGroup>
+    <RemoveDir Directories="$(IntermediateOutputPath)sdk-files" />
+    <Copy SourceFiles="@(SdkFile)" DestinationFiles="@(SdkFile->'$(IntermediateOutputPath)sdk-files/%(RecursiveDir)%(Filename)%(Extension)')" />
+    <ZipDirectory SourceDirectory="$(IntermediateOutputPath)sdk-files" DestinationFile="$(PublishDir)wwwroot/sdk.zip" Overwrite="true" />
   </Target>
 
 </Project>

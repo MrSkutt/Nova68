@@ -1046,6 +1046,8 @@ public class BasicTests
         Assert.Contains(Errors("PRINT 1\nX = \"text\"\n"), e => e.Line == 2 && e.Message.Contains("number"));
         Assert.Contains(Errors("FOR I = 1 TO 3\nPRINT I\n"), e => e.Message.Contains("NEXT"));
         Assert.Contains(Errors("GOTO Nowhere\n"), e => e.Message.Contains("NOWHERE"));
+        // A missing WAV file is an error on its line, not a crash
+        Assert.Contains(Errors("SAM LOOP \"nowhere.wav\"\nSAM PLAY \"nowhere.wav\"\n"), e => e.Line == 1 && e.Message.Contains("nowhere.wav"));
         Assert.Contains(Errors("PRINT FOO(3)\n"), e => e.Line == 1 && e.Message.Contains("FOO"));
         Assert.Contains(Errors("PRINT KEYSTATE(\"Lefty\")\n"), e => e.Message.Contains("Lefty"));
     }

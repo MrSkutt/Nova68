@@ -1,6 +1,8 @@
 using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.JavaScript;
+using Nova68.Assembler;
+using Nova68.Basic;
 using Nova68.Core;
 
 namespace Nova68.Web;
@@ -15,8 +17,10 @@ public static partial class Program
 {
     private const string Examples = "/examples";   // the examples, the drive at the start
     private const string Dropped = "/dropped";     // programs the user opened
+    private const string Sdk = "/sdk";             // the include files, for building sources
 
     private static Machine? s_machine;
+    private static int s_sampleRate;
     private static byte[] s_rgba = [];
 
     public static void Main() { }
@@ -25,14 +29,60 @@ public static partial class Program
 
     /// <summary>Starts the machine with the examples (a zip) as its drive, and the sound at this rate.</summary>
     [JSExport]
-    public static void Start(byte[] examples, int sampleRate)
+    public static void Start(byte[] examples, byte[] sdk, int sampleRate)
     {
-        Directory.CreateDirectory(Examples);
-        using (var zip = new ZipArchive(new MemoryStream(examples), ZipArchiveMode.Read))
-            zip.ExtractToDirectory(Examples, overwriteFiles: true);
-        s_machine = new Machine(sampleRate);
-        s_machine.LoadRom(SystemRom.Load());
+        Unzip(examples, Examples);
+        Unzip(sdk, Sdk);
+        s_sampleRate = sampleRate;
+        NewMachine();
         ShowExamples();
+    }
+
+    private static void Unzip(byte[] data, string folder)
+    {
+        Directory.CreateDirectory(folder);
+        using var zip = new ZipArchive(new MemoryStream(data), ZipArchiveMode.Read);
+        zip.ExtractToDirectory(folder, overwriteFiles: true);
+    }
+
+    private static void NewMachine()
+    {
+        s_machine = new Machine(s_sampleRate);
+        s_machine.LoadRom(SystemRom.Load());
+    }
+
+    /// <summary>
+    /// Builds an opened source (.s or .bas) to a .n68 beside it. Returns the .n68's name, or
+    /// the errors. The machine is made again: the Basic compiler plays TRACK SFX sounds in a
+    /// machine of its own, and there can only be one CPU at a time.
+    /// </summary>
+    [JSExport]
+    public static string Build(string source)
+    {
+        var path = Path.Combine(Dropped, Path.GetFileName(source));
+        var options = new AssemblerOptions();
+        options.IncludePaths.Add(Sdk);
+        s_machine?.Dispose();
+        s_machine = null;
+        try
+        {
+            var result = Path.GetExtension(path).Equals(".bas", StringComparison.OrdinalIgnoreCase)
+                ? BasicCompiler.CompileFile(path, options).Assembly
+                : M68kAssembler.AssembleFile(path, options);
+            if (!result.Success)
+                return string.Join("\n", result.Errors.Take(8).Select(e => $"{Path.GetFileName(e.File)}:{e.Line}: {e.Message}"));
+            var program = Path.ChangeExtension(path, ".n68");
+            File.WriteAllBytes(program, result.Output);
+            return Path.GetFileName(program);
+        }
+        catch (Exception e)
+        {
+            return e.Message;
+        }
+        finally
+        {
+            NewMachine();
+        }
     }
 
     /// <summary>Back to the examples: the ROM's program list.</summary>

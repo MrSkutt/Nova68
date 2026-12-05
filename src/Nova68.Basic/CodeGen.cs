@@ -905,7 +905,8 @@ public sealed class CodeGen
                 Emit("        bsr     rt_mwait");
                 break;
             case "PLAY" or "SAM PLAY" or "SAM LOOP":
-                Emit($"        lea     nb_sound_{_soundOf[c]},a0");
+                if (!_soundOf.TryGetValue(c, out var sound)) break;   // its error is already reported
+                Emit($"        lea     nb_sound_{sound},a0");
                 Emit($"        moveq   #{(c.Name == "SAM LOOP" ? 1 : 0)},d0");
                 Emit("        bsr     rt_sfx_play");
                 break;
