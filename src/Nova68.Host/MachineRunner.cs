@@ -32,7 +32,15 @@ public static class MachineRunner
 
         using var machine = new Machine();
         machine.LoadRom(romPath is null ? SystemRom.Load() : File.ReadAllBytes(romPath));
-        if (programPath is not null)
+        var title = "Nova 68";
+        // An exported app: the game beside the machine starts at once
+        if (programPath is null && ExportedGame.Find() is { } game)
+        {
+            machine.Host.Mount(game.Folder);
+            machine.Host.BootPath = game.Program;
+            title = game.Name;
+        }
+        else if (programPath is not null)
         {
             var full = Path.GetFullPath(programPath);
             if (!File.Exists(full))
@@ -65,7 +73,7 @@ public static class MachineRunner
         var debugger = link is null ? null : new MachineDebugger(machine, link);
         debugger?.SendStopped("start");
 
-        using var window = new MachineWindow("Nova 68", 1280, 720);
+        using var window = new MachineWindow(title, 1280, 720);
         var paused = false;
         using var audio = new AudioOutput(machine.Audio.SampleRate, machine.Audio.SamplesPerFrame);
 
@@ -90,7 +98,7 @@ public static class MachineRunner
                 if (debugger.Paused != paused)
                 {
                     paused = debugger.Paused;
-                    window.SetTitle(paused ? "Nova 68 – paused" : "Nova 68");
+                    window.SetTitle(paused ? $"{title} – paused" : title);
                 }
                 if (paused)
                 {

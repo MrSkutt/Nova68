@@ -209,6 +209,8 @@ public sealed class MainWindow : Window
                         Item("_Open…", () => _ = OpenDialog(), Key.O, _cmd),
                         examples,
                         new Separator(),
+                        Item("_Export as App…", () => _ = ExportApp()),
+                        new Separator(),
                         Item("_Save", () => _ = Save(Active), Key.S, _cmd),
                         Item("Save _As…", () => _ = SaveAs(Active), Key.S, shift),
                         Item("Save A_ll", () => _ = SaveAll()),
@@ -619,10 +621,40 @@ public sealed class MainWindow : Window
 
     // ── Building and running ─────────────────────────────────────────
 
-    private async Task Build(bool run)
+    /// <summary>File → Export as App…: builds the program and makes an app of it for this computer.</summary>
+    private async Task ExportApp()
     {
-        if (Active is not { } doc) return;
-        if (!await SaveAll() || doc.Path is null) return;
+        if (await Build(run: false) is not { } program) return;
+        var name = System.IO.Path.GetFileNameWithoutExtension(program);
+        name = name.Length > 0 ? char.ToUpperInvariant(name[0]) + name[1..] : "Game";
+        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Export as App",
+            SuggestedFileName = OperatingSystem.IsMacOS() ? name + ".app" : name,
+        });
+        if (file?.TryGetLocalPath() is not { } chosen) return;
+        name = System.IO.Path.GetFileNameWithoutExtension(chosen);
+        if (OperatingSystem.IsMacOS() && name.EndsWith(".app", StringComparison.OrdinalIgnoreCase)) name = name[..^4];
+        var folder = System.IO.Path.GetDirectoryName(chosen)!;
+        AddMessage($"Exporting {name}…", Msg.Dim);
+        try
+        {
+            var (app, data) = await Task.Run(() => Exporter.Export(program, name, folder));
+            AddMessage($"Exported to {app}", Msg.Ok);
+            AddMessage(data.Count == 0 ? "With the program only (its pictures and sounds are inside it)."
+                : $"With the files it reads: {string.Join(", ", data)}", Msg.Dim);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            AddMessage($"Cannot export: {e.Message}", Msg.Error);
+        }
+    }
+
+    /// <summary>Builds the active file; runs it when <paramref name="run"/>. Returns the program, or null.</summary>
+    private async Task<string?> Build(bool run)
+    {
+        if (Active is not { } doc) return null;
+        if (!await SaveAll() || doc.Path is null) return null;
         var path = doc.Path;
 
         _messages.Items.Clear();
@@ -647,11 +679,11 @@ public sealed class MainWindow : Window
             AddMessage($"{asm.Errors.Count} error{(asm.Errors.Count == 1 ? "" : "s")}.", Msg.Error);
             GoTo(asm.Errors[0]);
             UpdatePosition();
-            return;
+            return null;
         }
 
         AddMessage($"{System.IO.Path.GetFileName(result.ProgramPath)}: text {asm.TextSize}, data {asm.DataSize}, bss {asm.BssSize} bytes ({result.Time.TotalMilliseconds:F0} ms)", Msg.Ok);
-        if (!run) return;
+        if (!run) return result.ProgramPath;
         try
         {
             EndSession();
@@ -668,6 +700,7 @@ public sealed class MainWindow : Window
             AddMessage($"Cannot start the machine: {e.Message}", Msg.Error);
         }
         UpdateState();
+        return result.ProgramPath;
     }
 
     private void StopMachine()
