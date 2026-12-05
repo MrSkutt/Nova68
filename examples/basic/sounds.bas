@@ -43,6 +43,6 @@ DO
   IF K$ = "I" THEN TRACK SFX "Blip", "C-5"
   IF K$ = "T" THEN TRACK SFX "Step", "C-3"
   IF K$ = "M" THEN TRACK SFX "Complete", "C-4"
-  IF K$ <> "" THEN LOCATE 1, 17 : PRINT "Last key: "; K$; "  "
+  IF K$ <> "" THEN LOCATE 17, 1 : PRINT "Last key: "; K$; "  "
   WAIT VBL
 LOOP

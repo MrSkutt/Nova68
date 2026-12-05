@@ -42,4 +42,6 @@ In `examples/basic`, with their pictures in `pictures` and sounds in `sounds`:
 | [collide](../../examples/basic/collide.bas) | Pixel-exact collisions with a rotating rocket, and sprite groups for planets and stars |
 | [synth](../../examples/basic/synth.bas) | A song on four synth channels with PLAY LOOP: PWM lead, filter bass, arpeggio and drums |
 
+**Nova Blaster** (`examples/basic/blaster`) is a whole game: a shoot'em up through a cave made by the program, with parallax, saucers and drones in waves, pixel-exact collisions, explosions, sound effects from the tracker's sound bank, the demo's song, and a high score list in a file. It uses most of Nova 68 Basic, and is a good one to export as an app.
+
 A good order to read them in: `tour` for the language, then `graphics`, `sprites` and `steer`, then `tiles`, `level`, `collide` and `bobs` for games, and `sounds` and `synth` for sound.

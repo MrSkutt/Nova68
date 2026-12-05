@@ -110,6 +110,7 @@ In Nova 68 Basic, in [examples/basic](examples/basic):
 | [files](examples/basic/files.bas) | A high score list kept in a file, with OPEN, PRINT #, INPUT #, EOF and ON ERROR |
 | [collide](examples/basic/collide.bas) | Pixel-exact collisions with a rotating rocket, and sprite groups for planets and stars |
 | [synth](examples/basic/synth.bas) | A song on four synth channels with PLAY LOOP: PWM lead, filter bass, arpeggio and drums |
+| [blaster](examples/basic/blaster/blaster.bas) | **Nova Blaster**, a whole shoot'em up: a cave with parallax, enemy waves, explosions, sound, music and a high score list |
 
 ## Writing your own program
 

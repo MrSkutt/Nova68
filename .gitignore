@@ -499,3 +499,5 @@ examples/basic/hiscore.txt
 
 # The manual's HTML, made by tools/build_manual.py
 docs/manual/build/
+# Written by examples/basic/blaster when it runs
+examples/basic/blaster/blaster.hi
