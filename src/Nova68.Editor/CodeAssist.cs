@@ -124,6 +124,16 @@ public sealed class CodeAssist
         ToolTip.SetIsOpen(_editor, true);
     }
 
+    /// <summary>The help for the word at the caret (F1), and the word.</summary>
+    public (CodeHelp.Entry? Help, string Word) HelpAtCaret()
+    {
+        var offset = _editor.CaretOffset;
+        var (word, start, next) = WordAt(offset);
+        if (word.Length == 0 && offset > 0) (word, start, next) = WordAt(offset - 1);
+        if (word.Length == 0 || char.IsDigit(word[0]) || InTextOrComment(start)) return (null, word);
+        return (Describe(word, start, next), word);
+    }
+
     private CodeHelp.Entry? Describe(string word, int start, string? next)
     {
         if (Basic)

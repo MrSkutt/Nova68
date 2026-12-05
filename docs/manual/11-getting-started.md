@@ -39,7 +39,12 @@ The editor is where you write and run programs. **File → New** starts an assem
 ### Help in the code
 
 - **Completion:** after two letters of a word a list shows what fits, with what each does: in assembler the instructions (where an instruction goes), the hardware's registers and the ROM's calls, and the program's own labels; in Basic the commands, the functions and the program's variables, procedures and labels. Enter or Tab takes the choice, Esc closes the list.
+- **F1** shows the same for the word at the caret, with a button to this manual.
 - **Hovering:** rest the pointer on a word and a box describes it: an instruction with its syntax and how many cycles it takes on the 68040 (as Nova 68 counts them), a register of the hardware or a ROM call with its value and comment from the SDK, a Basic command or function with its syntax from this manual, or the program's own constant or label.
+
+### The Help menu
+
+**Help** has this manual (the PDF beside Nova 68, or the one on GitHub), the manual online chapter by chapter, help on the word at the caret (F1), all the keyboard shortcuts, links to Nova 68 on GitHub, to the releases and to reporting a problem, and **About Nova 68**.
 
 ### The debugger
 
