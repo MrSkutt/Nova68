@@ -115,7 +115,14 @@ N68_API void n68_reset(uint32_t ssp, uint32_t pc)
     m68k_set_reg(M68K_REG_PC, pc);
 }
 
-N68_API int32_t n68_execute(int32_t cycles) { return m68k_execute(cycles); }
+static void profile_end_slice(int32_t run);
+
+N68_API int32_t n68_execute(int32_t cycles)
+{
+    int32_t run = m68k_execute(cycles);
+    profile_end_slice(run);
+    return run;
+}
 N68_API void n68_end_timeslice(void) { m68k_end_timeslice(); }
 N68_API int32_t n68_cycles_run(void) { return m68k_cycles_run(); }
 N68_API void n68_set_irq(uint32_t level) { m68k_set_irq(level); }
@@ -142,17 +149,25 @@ static uint32_t g_skip_pc;
 static int g_hit;
 static uint32_t g_hit_pc;
 
-static void update_active(void) { g_n68_hook_active = g_breakpoint_count > 0 || g_step; }
+static int g_prof_on;
+static void update_active(void) { g_n68_hook_active = g_breakpoint_count > 0 || g_step || g_prof_on; }
 
 static void debugger_clear(void)
 {
+    g_prof_on = 0;
     g_breakpoint_count = 0;
     g_step = g_step_seen = g_skip = g_hit = 0;
     update_active();
 }
 
+static void profile_instruction(uint32_t pc);
+
 int n68_instr_hook_slow(unsigned int pc)
 {
+    if (g_prof_on) {
+        profile_instruction(pc);
+        if (g_breakpoint_count == 0 && !g_step) return 0;
+    }
     if (g_step) {
         if (g_step_seen) {
             g_hit = 1;
@@ -210,3 +225,69 @@ N68_API int32_t n68_take_hit(uint32_t *pc)
     g_hit = 0;
     return hit;
 }
+
+/* ---------- The profiler ----------
+ *
+ * Before each instruction the hook adds the cycles run since the one before to that
+ * instruction's address: so every instruction gets what it cost, interrupts entered
+ * after it included. The program's code (a range given by the host) is counted per
+ * word; the ROM and the rest of memory in one sum each. Cycles in STOP, the CPU waiting
+ * for an interrupt, are counted as waiting.
+ */
+
+static uint64_t *g_prof_counts;   /* one per word of [g_prof_base, g_prof_base + 2 * g_prof_words) */
+static uint32_t g_prof_base, g_prof_words;
+static uint64_t g_prof_rom, g_prof_other, g_prof_wait;
+static uint32_t g_prof_pc;         /* the instruction the cycles go to */
+static int g_prof_have;
+static int32_t g_prof_last;        /* m68k_cycles_run() when it started */
+
+static void profile_add(uint32_t pc, int32_t cycles)
+{
+    if (cycles <= 0) return;
+    uint32_t offset = pc - g_prof_base;
+    if (offset < g_prof_words * 2u)
+        g_prof_counts[offset >> 1] += (uint32_t)cycles;
+    else if (peek(pc, 2) == 0x4E72)          /* stop #imm */
+        g_prof_wait += (uint32_t)cycles;
+    else if (pc >= g_rom_base && pc - g_rom_base < g_rom_size)
+        g_prof_rom += (uint32_t)cycles;
+    else
+        g_prof_other += (uint32_t)cycles;
+}
+
+static void profile_instruction(uint32_t pc)
+{
+    int32_t now = m68k_cycles_run();
+    if (g_prof_have) profile_add(g_prof_pc, now - g_prof_last);
+    g_prof_pc = pc;
+    g_prof_last = now;
+    g_prof_have = 1;
+}
+
+static void profile_end_slice(int32_t run)
+{
+    if (!g_prof_on || !g_prof_have) return;
+    profile_add(g_prof_pc, run - g_prof_last);
+    g_prof_last = 0;                        /* the next m68k_execute counts from 0 */
+}
+
+/* Starts counting into counts (words entries for the code from base), cleared; null stops. */
+N68_API void n68_profile(uint64_t *counts, uint32_t base, uint32_t words)
+{
+    g_prof_counts = counts;
+    g_prof_base = base;
+    g_prof_words = counts ? words : 0;
+    g_prof_rom = g_prof_other = g_prof_wait = 0;
+    g_prof_have = 0;
+    g_prof_on = counts != NULL;
+    update_active();
+}
+
+/* The sums outside the program: 0 = the ROM, 1 = other memory, 2 = waiting in STOP. */
+N68_API uint64_t n68_profile_sum(int32_t which)
+{
+    return which == 0 ? g_prof_rom : which == 1 ? g_prof_other : g_prof_wait;
+}
+
+N68_API void n68_profile_clear_sums(void) { g_prof_rom = g_prof_other = g_prof_wait = 0; }

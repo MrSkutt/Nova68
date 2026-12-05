@@ -58,10 +58,22 @@ The program always runs with the debugger beside it, so it can be stopped at any
 | F10 | Step over a call |
 | F8 | Run one frame |
 | Shift+Cmd+P (Shift+Ctrl+P) | The sprites and the palette, live |
+| Shift+Cmd+R (Shift+Ctrl+R) | The profiler |
 
 When the program has stopped, the debugger shows the registers, the code disassembled and memory. In Basic the steps and breakpoints are on the Basic lines.
 
 Registers and memory can be changed while the program is stopped: write what to change and the new value in the row under the registers, and press Enter or **Set**. What is a register (`D0`–`D7`, `A0`–`A7`, `SP`, `PC`, `SR`, `USP`, `SSP`), or an address or symbol with `.b`, `.w` or `.l` (`$FF010000.w`, `score.l`); memory is written through the bus, so the chips' registers can be changed too. The value can be `$1F`, `%101`, `42` or `-1`. Double-clicking a register, or a row's address in the memory view, fills the row in.
+
+### The profiler
+
+**Debug → Profiler…** shows where the program spends its frame. The machine counts the cycles of every instruction the CPU runs, and the profiler sums them while the program runs:
+
+- **Now:** the last half second's frame, as a bar: the program, the system ROM (its calls and the music player), code elsewhere in memory, and the time left over, waiting for the vertical blank. With no time left to wait, the frame is full and the program will start to drop frames.
+- **Routines:** the cycles per frame of each routine (from a label without a dot to the next), and their share of the frame's 1,666,666 cycles.
+- **Lines:** the busiest source lines. In Basic these are the Basic lines.
+- **Heat in the code:** the busy lines tinted in the editor, with their cycles per frame at the right.
+
+Clicking a routine or a line goes to it. The sums start over with **Clear** and when the program is run again. An interrupt is counted with the instruction it came after; the cycles a routine spends in the calls it makes are counted in those routines, not in it.
 
 ## Exporting a program as an app
 

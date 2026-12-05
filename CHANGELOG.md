@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A profiler in the editor (Debug → Profiler…): the program's frame, the routines and the source lines it spends its cycles in, live, and the busy lines tinted in the code. The machine counts every instruction's cycles.
+
 ## 0.2.0 (preview)
 
 The editor helps in the code, programs become apps, the ROM lists the drive, and there is a whole game, a demo that pushes the machine, and a manual.

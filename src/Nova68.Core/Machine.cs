@@ -67,6 +67,22 @@ public sealed class Machine : IDisposable
 
     public void LoadRom(ReadOnlySpan<byte> image) => Bus.LoadRom(image);
 
+    /// <summary>The profiler, while it runs.</summary>
+    public Profiler? Profiler { get; private set; }
+
+    /// <summary>Starts counting the cycles of the code in [baseAddress, baseAddress + size).</summary>
+    public Profiler StartProfiler(uint baseAddress, uint size)
+    {
+        StopProfiler();
+        return Profiler = new Profiler(this, baseAddress, size);
+    }
+
+    public void StopProfiler()
+    {
+        Profiler?.Stop();
+        Profiler = null;
+    }
+
     public void Reset()
     {
         _inFrame = false;

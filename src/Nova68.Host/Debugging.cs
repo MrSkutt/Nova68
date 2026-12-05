@@ -9,17 +9,18 @@ namespace Nova68.Host;
 // ── The protocol: one JSON object per line over a local TCP connection ─────
 
 /// <summary>From the editor to the machine.</summary>
-/// <param name="Cmd">breakpoints, continue, pause, step, stepOver, stepFrame, reset, memory, video</param>
+/// <param name="Cmd">breakpoints, continue, pause, step, stepOver, stepFrame, reset, memory, video,
+/// profile (Address = the code's start, Length = its size; 0 stops)</param>
 /// <param name="Register">setRegister: D0–D7, A0–A7, SP, PC, SR, USP or SSP</param>
 /// <param name="Value">setRegister and writeMemory: the new value</param>
 /// <param name="Length">memory: how many bytes; writeMemory: 1, 2 or 4</param>
 public sealed record DebugCommand(string Cmd, uint[]? Addresses = null, uint Address = 0, int Length = 0, string? Register = null, uint Value = 0);
 
 /// <summary>From the machine to the editor.</summary>
-/// <param name="Event">running, stopped, memory, video</param>
+/// <param name="Event">running, stopped, memory, video, profile (twice a second while profiling)</param>
 /// <param name="Reason">For stopped: start, pause, breakpoint, step, frame, reset</param>
 public sealed record DebugEvent(string Event, string? Reason = null, CpuState? State = null, uint Address = 0, string? Data = null,
-    VideoState? Video = null);
+    VideoState? Video = null, ProfileSample? Profile = null);
 
 /// <summary>The palette and the sprites, for the sprite and palette view.</summary>
 /// <param name="Palette">256 × $AARRGGBB, big endian, as hex.</param>
@@ -135,6 +136,8 @@ public sealed class MachineDebugger(Machine machine, DebugLink link)
             Stopped();
             return false;
         }
+        if (machine.Profiler is { } profiler && machine.System.Frame % 30 == 0)
+            link.Send(new DebugEvent("profile", Profile: profiler.Take()));
         return true;
     }
 
@@ -194,6 +197,12 @@ public sealed class MachineDebugger(Machine machine, DebugLink link)
                 break;
             case "video":
                 link.Send(new DebugEvent("video", Video: Video()));
+                break;
+            case "profile" when cmd.Length > 0:
+                machine.StartProfiler(cmd.Address, (uint)cmd.Length);
+                break;
+            case "profile":
+                machine.StopProfiler();
                 break;
             case "memory":
                 link.Send(new DebugEvent("memory", Address: cmd.Address, Data: Convert.ToHexString(Peek(cmd.Address, Math.Clamp(cmd.Length, 0, 65536)))));

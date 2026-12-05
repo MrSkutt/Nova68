@@ -101,6 +101,7 @@ public sealed class ProgramMap
     private readonly Dictionary<uint, LineAddress> _byAddress = [];
     private readonly Dictionary<string, SortedDictionary<int, uint>> _byLine = new(StringComparer.Ordinal);
     private readonly Dictionary<uint, string> _labels = [];
+    private readonly uint[] _routines;   // the global labels in the code, in order
 
     public AssemblyResult Result { get; }
 
@@ -122,6 +123,16 @@ public sealed class ProgramMap
             if (!_labels.TryGetValue(address, out var old) || old.Contains('.') && !name.Contains('.'))
                 _labels[address] = name;
         }
+        _routines = result.Labels.Where(n => !n.Contains('.') && result.Symbols[n] < result.TextSize)
+            .Select(n => LoadAddress + (uint)result.Symbols[n]).Distinct().Order().ToArray();
+    }
+
+    /// <summary>The routine an address is in: the global label at or before it, or null before the first.</summary>
+    public uint? RoutineAt(uint address)
+    {
+        var i = Array.BinarySearch(_routines, address);
+        if (i < 0) i = ~i - 1;
+        return i >= 0 ? _routines[i] : null;
     }
 
     public LineAddress? LineAt(uint address) => _byAddress.TryGetValue(address, out var l) ? l : null;
