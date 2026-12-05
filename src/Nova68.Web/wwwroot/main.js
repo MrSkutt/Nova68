@@ -192,7 +192,8 @@ async function startAudio() {
     for (const kind of ['pointerdown', 'keydown']) window.addEventListener(kind, wake, true);
     return context.sampleRate;
   } catch (e) {
-    say('No sound: ' + e.message, true);
+    say(window.isSecureContext ? 'No sound: ' + e.message
+      : 'No sound: browsers play it only for pages served over HTTPS (or from localhost).', true);
     return 48000;
   }
 }

@@ -65,8 +65,38 @@ jobs:
           name: ${{ env.NAME }}
           path: out/${{ env.NAME }}.*
 
+  # Nova 68 for the browser: a folder to put on any web server
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "11.0.x"
+
+      - name: The WebAssembly tools
+        run: dotnet workload install wasm-tools
+
+      - name: Publish
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          [ "$GITHUB_REF_TYPE" = "tag" ] || version="dev"
+          name="Nova68-$version-web"
+          dotnet publish src/Nova68.Web -c Release -o out/publish
+          mkdir -p "out/$name"
+          cp -R out/publish/wwwroot/. "out/$name/"
+          cp src/Nova68.Web/SERVING.txt LICENSE THIRD_PARTY.md "out/$name/"
+          (cd out && zip -qr "$name.zip" "$name")
+          echo "NAME=$name" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.NAME }}
+          path: out/${{ env.NAME }}.zip
+
   release:
-    needs: build
+    needs: [build, web]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:
