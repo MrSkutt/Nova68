@@ -46,20 +46,26 @@ function sound(view) {
 const { setModuleImports, getAssemblyExports, getConfig } = await dotnet.create();
 setModuleImports('main.js', { show, audio: sound });
 const nova = (await getAssemblyExports(getConfig().mainAssemblyName)).Nova68.Web.Program;
-const examples = new Uint8Array(await (await fetch('examples.zip')).arrayBuffer());
+const fetchBytes = async url => new Uint8Array(await (await fetch(url)).arrayBuffer());
+const [examples, sdk] = await Promise.all([fetchBytes('examples.zip'), fetchBytes('sdk.zip')]);
 
 startButton.disabled = false;
 $('start-text').textContent = 'Start Nova 68';
 if (new URLSearchParams(location.search).has('autostart')) startButton.click();
 
-startButton.addEventListener('click', async () => {
-  startButton.hidden = true;
-  const rate = await startAudio();
-  nova.Start(examples, rate);
-  running = true;
-  canvas.focus();
-  requestAnimationFrame(tick);
-});
+let starting = null;
+function startMachine() {
+  starting ??= (async () => {
+    startButton.hidden = true;
+    const rate = await startAudio();
+    nova.Start(examples, sdk, rate);
+    running = true;
+    canvas.focus();
+    requestAnimationFrame(tick);
+  })();
+  return starting;
+}
+startButton.addEventListener('click', startMachine);
 
 async function startAudio() {
   try {
@@ -203,22 +209,38 @@ $('files').addEventListener('change', e => { runFiles([...e.target.files]); e.ta
 // ── Programs of one's own: opened or dropped, with the files they read ──
 
 async function runFiles(files) {
-  if (!running) startButton.click();
-  const program = files.find(f => f.name.toLowerCase().endsWith('.n68'));
-  if (!program) {
+  if (files.length === 0) return;
+  try {
+    await startMachine();
+    const program = files.find(f => /\.n68$/i.test(f.name));
     const source = files.find(f => /\.(s|bas)$/i.test(f.name));
-    say(source ? `${source.name} is source: build it to a .n68 in the Nova 68 editor (F7), then drop the .n68 here.`
-               : 'Drop a Nova 68 program (.n68), with the files it reads.', true);
-    return;
+    if (!program && !source) {
+      say(`${files.map(f => f.name).join(', ')}: not a Nova 68 program. Open a .n68, .s or .bas, with the files it reads.`, true);
+      return;
+    }
+    let first = true;
+    for (const f of files) {
+      nova.AddFile(f.name, new Uint8Array(await f.arrayBuffer()), first);
+      first = false;
+    }
+    let name = program?.name;
+    if (!name) {
+      say(`Building ${source.name}…`);
+      await new Promise(r => setTimeout(r));      // let the page show it
+      const built = nova.Build(source.name);
+      if (!/\.n68$/i.test(built)) {
+        say(`${source.name} has errors:\n${built}`, true);
+        return;
+      }
+      name = built;
+    }
+    nova.RunDropped(name);
+    say(`Running ${name}. Examples goes back to the list.`);
+    canvas.focus();
+  } catch (e) {
+    say(`Could not run it: ${e.message ?? e}`, true);
+    console.error(e);
   }
-  let first = true;
-  for (const f of files) {
-    nova.AddFile(f.name, new Uint8Array(await f.arrayBuffer()), first);
-    first = false;
-  }
-  nova.RunDropped(program.name);
-  say(`Running ${program.name}. Examples goes back to the list.`);
-  canvas.focus();
 }
 
 let dragDepth = 0;

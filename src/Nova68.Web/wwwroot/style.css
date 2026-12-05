@@ -111,7 +111,7 @@ button.overlay:disabled .play { opacity: 0.3; }
 #tools button:hover { border-color: var(--accent); }
 #tools button[aria-pressed="false"] { color: var(--dim); }
 
-#status { min-height: 1.55em; margin: 8px 0 0; color: var(--dim); }
+#status { min-height: 1.55em; margin: 8px 0 0; color: var(--dim); white-space: pre-line; }
 #status.error { color: #ff8a7a; }
 
 #help {
