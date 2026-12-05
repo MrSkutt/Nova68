@@ -115,6 +115,9 @@ The built-in assembler accepts what rmac and vasm accept, but those two have the
 - **Expressions:** rmac computes from left to right without operator precedence: `VID_PALETTE+64*4` becomes `(VID_PALETTE+64)*4`. Put parentheses around what should be computed first: `VID_PALETTE+(64*4)`, `SPR_ON|(2<<SPR_PRIO)`. `tools/rmac-precedence.py` finds such expressions.
 - **FPU instructions with one operand:** write them with two registers, `fsin.x fp1,fp1`; rmac encodes `fsin.x fp1` as fp1 → fp0.
 - **`fmovem.x` with data registers:** rmac gets the register list wrong. Use one `fmove.x` per register.
+- **`ds.d`:** rmac reserves 16 bytes for each, not 8. Reserve doubles as `ds.l n*2`.
+- **FPU constants:** write them with a decimal point. rmac encodes `fmul.d #27,fp0` wrongly and `fmul.d #27.0,fp0` right.
+- **`moveq`:** takes −128 to 127. rmac (and the built-in assembler, like it) turns 128–255 into −128 to −1 without a warning, so `moveq #159,d6` is −97: use `move.w` or `move.l` for bigger counts.
 - **Local labels:** not named like size suffixes or short register names (`.b`, `.w`, `.l`, `.s`, `.d`, `.p`, `.r`, `.x`).
 - **Macros and sections:** `macro name` … `endm`, and the sections `text`, `data` and `bss`.
 

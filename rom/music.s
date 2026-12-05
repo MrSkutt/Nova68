@@ -242,11 +242,13 @@ music_irq:
         fmove.x fp2,-(sp)
         fmove.x fp3,-(sp)
         fmove.l fpcr,-(sp)
+        fmove.l fpsr,-(sp)              ; the program's FPU flags, between an fcmp and its fbcc
         fmove.l #0,fpcr                 ; round to nearest, like C#
         tst.b   (m_playing).w
         beq.s   .ack
         bsr     music_tick
 .ack:   move.l  #1<<IRQ_TIMER,SYS+SYS_IRQ_PENDING ; last: releases the audio sync
+        fmove.l (sp)+,fpsr
         fmove.l (sp)+,fpcr
         fmove.x (sp)+,fp3
         fmove.x (sp)+,fp2
