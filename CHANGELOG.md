@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Nova Blaster, a shoot'em up in Nova 68 Basic (`examples/basic/blaster`).
+- Nova 68 Basic: programs whose code is longer than 32 KB are made with 32-bit branches (the compiler tries again by itself).
+
 - A Help menu in the editor: the manual (PDF, or online), help on the word at the caret (F1), the keyboard shortcuts, links to GitHub, the releases and reporting a problem, and About.
 
 - The editor helps in the code: a list of what fits after two letters, for assembler and Basic, and a box describing the word under the pointer: instructions with their syntax and 68040 cycles (read from Musashi's tables by `tools/help/make_asm_help.py`), the hardware's registers and ROM calls from the SDK, Basic's commands from the manual, and the program's own names.

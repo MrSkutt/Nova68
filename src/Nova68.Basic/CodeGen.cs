@@ -34,6 +34,15 @@ public sealed class CodeGen
     private readonly SoundSet _sounds = new();
     private string? _sfxBank;   // TRACK SFX LOAD: the sound bank, as the program goes
 
+    /// <summary>
+    /// Branches and calls with 32-bit distances (bsr.l, beq.l …), for programs whose code is
+    /// longer than a 16-bit branch reaches. The compiler turns it on when it is needed.
+    /// </summary>
+    public bool LongBranches { get; init; }
+
+    private static readonly System.Text.RegularExpressions.Regex ShortableBranch =
+        new(@"^(\s+)(bra|bsr|bhi|bls|bcc|bcs|bhs|blo|bne|beq|bvc|bvs|bpl|bmi|bge|blt|bgt|ble)(\s+)", System.Text.RegularExpressions.RegexOptions.Compiled);
+
     /// <summary>The assembler's options (the SDK's folder), for TRACK SFX's recordings.</summary>
     public Nova68.Assembler.AssemblerOptions Options { get; init; } = new();
     private bool _onError;      // the program has ON ERROR: each statement notes where it starts and ends
@@ -108,7 +117,8 @@ public sealed class CodeGen
             lines.Add((l.TrimEnd('\r'), 0));
 
         var sb = new StringBuilder();
-        foreach (var (t, _) in lines) sb.Append(t).Append('\n');
+        foreach (var (t, _) in lines)
+            sb.Append(LongBranches ? ShortableBranch.Replace(t, "$1$2.l$3") : t).Append('\n');
         return (sb.ToString(), lines.Select(l => l.Item2).ToList());
     }
 

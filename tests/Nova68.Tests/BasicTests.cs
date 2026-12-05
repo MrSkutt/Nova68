@@ -913,6 +913,46 @@ public class BasicTests
     }
 
     [Fact]
+    public void Nova_blaster_compiles_with_long_branches_and_runs()
+    {
+        // The game's code is longer than 32 KB, so the compiler makes it with 32-bit branches
+        var game = Path.Combine(Root, "examples/basic/blaster/blaster.bas");
+        var r = BasicCompiler.CompileFile(game, Options());
+        Assert.True(r.Success, string.Join("\n", r.Errors));
+        Assert.True(r.Assembly.TextSize > 32768);
+        Assert.Contains("bsr.l", r.Asm);
+
+        var dir = Directory.CreateTempSubdirectory("nova68-blaster").FullName;
+        try
+        {
+            File.WriteAllBytes(Path.Combine(dir, "blaster.n68"), r.Assembly.Output);
+            File.Copy(Path.Combine(Root, "examples/basic/blaster/nova_rainbow.n68s"), Path.Combine(dir, "nova_rainbow.n68s"));
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.BootPath = "blaster.n68";
+            m.Reset();
+            for (var i = 0; i < 120; i++) m.RunFrame();
+            m.Input.KeyDown(0x2C);                                   // Space: the game starts …
+            for (var i = 0; i < 10; i++) m.RunFrame();
+            m.Input.KeyUp(0x2C);                                     // … once it is let go
+            for (var i = 0; i < 10; i++) m.RunFrame();
+            m.Input.KeyDown(0x2C);                                   // and fire
+            for (var i = 0; i < 60; i++) m.RunFrame();
+            uint Reg(int sprite, uint reg) => m.Video.Read(Video.SpriteBase + (uint)sprite * Video.SpriteStride + reg, 4);
+            Assert.True((Reg(1, Video.SCtrl) >> 16 & Video.SpriteOn) != 0, "the ship is on");
+            Assert.Contains(Enumerable.Range(2, 8), s => (Reg(s, Video.SCtrl) >> 16 & Video.SpriteOn) != 0);   // shots flying
+            Assert.True(m.Audio.Read(Audio.VCmd, 4) != 0 || TrackPlaying(m), "the song plays");
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+
+        static bool TrackPlaying(Machine m) => Enumerable.Range(0, 8).Any(v => (m.Audio.Read((uint)v * Audio.VoiceStride + Audio.VCmd, 4) & 1) != 0);
+    }
+
+    [Fact]
     public void Mod_with_decimals()
     {
         var (m, dir) = Start($"""
