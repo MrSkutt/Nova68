@@ -1,14 +1,33 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (preview)
 
-- The demo and Overdrive use the classic demo font of the late 1980s again; the font drawn for Nova 68 is kept beside it as `nova_font.png`, and `make_data.py nova_font.png` puts it back.
+Nova 68 runs in the browser, the editor shows where a program spends its frame, and the old raster trick works.
 
-- Nova 68 in the browser: the machine built to WebAssembly (Musashi with emscripten, the C# ahead of time), with the examples as its drive, the picture in a canvas, the sound in an AudioWorklet, and the keys, mouse and game pads. Own programs can be dropped on the page. Published on GitHub Pages: mrskutt.github.io/Nova68.
+### In the browser
 
-- Raster timing as on the Atari ST: the palette and the backdrop change on the line the beam is on when the CPU writes them, so a routine that changes colour 0 while it runs leaves a band as tall as its time. VID_BEAM reads the line. The example `raster` shows it.
+- Nova 68 at [mrskutt.github.io/Nova68](https://mrskutt.github.io/Nova68/): the machine built to WebAssembly (Musashi with emscripten, the C# ahead of time), with all the examples to choose from in the ROM's list, the picture in a canvas, the sound in an AudioWorklet, and the keys, the mouse and game pads.
+- Own programs can be dropped on the page or opened: a `.n68`, or a `.s` or `.bas`, which is built in the browser first, with the files given with it.
+- Links straight to an example: `?run=asm/overdrive/overdrive.n68`.
+- `tools/serve_web.sh` builds it and serves it locally; a workflow publishes it on GitHub Pages.
 
-- A profiler in the editor (Debug → Profiler…): the program's frame, the routines and the source lines it spends its cycles in, live, and the busy lines tinted in the code. The machine counts every instruction's cycles.
+### The editor
+
+- A profiler (Debug → Profiler…, Shift+Cmd+R): the frame split between the program, the ROM and the time left to wait; the cycles per frame of each routine and each source line (Basic lines in Basic), live; and the busy lines tinted in the code. The machine counts the cycles of every instruction.
+
+### The machine
+
+- Raster timing as on the Atari ST: the palette and the backdrop change on the line the beam is on when the CPU writes them, so a routine that changes colour 0 while it runs leaves a band as tall as its time. The other registers are read once a frame, so double buffering does not tear. `VID_BEAM` reads the line.
+
+### Examples
+
+- `raster`: three routines change the background colour while they run, and the bands show how long each takes; the music's interrupt makes the edges move.
+- The demo and Overdrive use the classic demo font of the late 1980s again; the font drawn for Nova 68 is kept as `nova_font.png` (`make_data.py nova_font.png` puts it back). Overdrive changes its colours just after the vertical blank.
+
+### Fixes
+
+- macOS: the whole `Nova68.app` is signed (ad hoc), so macOS no longer calls the downloaded app damaged.
+- Nova 68 Basic: a `SAM PLAY` or `SAM LOOP` whose WAV file is missing is reported on its line instead of stopping the compiler.
 
 ## 0.2.0 (preview)
 
