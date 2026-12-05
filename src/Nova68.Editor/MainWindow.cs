@@ -21,6 +21,7 @@ public sealed class EditorDocument
     public required TextBlock Title;
     public readonly ErrorMarkers Errors = new();
     public readonly ExecutionMarker Execution = new();
+    public readonly ProfileHeat Heat = new();
     public required Breakpoints Breakpoints;
     public required BreakpointMargin Margin;
     public bool Dirty;
@@ -73,6 +74,7 @@ public sealed class MainWindow : Window
     private ProgramMap? _map;
     private bool _paused;
     private VideoWindow? _videoWindow;
+    private ProfilerWindow? _profiler;
     private readonly DispatcherTimer _videoTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
 
     public MainWindow(string[] args)
@@ -266,6 +268,7 @@ public sealed class MainWindow : Window
                         Item("Step a _Frame", () => DebugCommand("stepFrame"), Key.F8),
                         new Separator(),
                         Item("Sprites and _Palette…", ShowVideoWindow, Key.P, _cmd | KeyModifiers.Shift),
+                        Item("P_rofiler…", ShowProfiler, Key.R, _cmd | KeyModifiers.Shift),
                         new Separator(),
                         Item("Toggle _Breakpoint", ToggleBreakpoint, Key.F9),
                         Item("_Clear All Breakpoints", ClearBreakpoints),
@@ -507,6 +510,7 @@ public sealed class MainWindow : Window
         doc.Assist = new CodeAssist(editor, () => doc.Basic);
         breakpoints.Changed += SendBreakpoints;
         ThemeDocument(doc);
+        editor.TextArea.TextView.BackgroundRenderers.Add(doc.Heat);
         editor.TextArea.TextView.BackgroundRenderers.Add(doc.Execution);
         if (path is null) doc.Untitled = ++_untitled;
         editor.TextArea.TextView.BackgroundRenderers.Add(doc.Errors);
@@ -865,6 +869,11 @@ public sealed class MainWindow : Window
             case "stopped" when e.Reason == "start":
                 // The machine waits for its breakpoints before the program runs
                 SendBreakpoints();
+                if (_profiler is not null && _map is not null)
+                {
+                    _profiler.Restart(_map);
+                    StartProfiling();
+                }
                 _session?.Send(new Nova68.Host.DebugCommand("continue"));
                 break;
             case "stopped" when e.State is { } state:
@@ -885,6 +894,9 @@ public sealed class MainWindow : Window
                 break;
             case "memory" when e.Data is not null:
                 _debug.ShowMemory(e.Address, Convert.FromHexString(e.Data));
+                break;
+            case "profile" when e.Profile is not null:
+                _profiler?.Add(e.Profile);
                 break;
         }
     }
@@ -923,6 +935,53 @@ public sealed class MainWindow : Window
                 if (_map.AddressOf(d.Path!, line) is { } a)
                     addresses.Add(a);
         _session.Send(new Nova68.Host.DebugCommand("breakpoints", addresses.Distinct().ToArray()));
+    }
+
+    // ── The profiler ─────────────────────────────────────────────────
+
+    private void ShowProfiler()
+    {
+        if (_profiler is not null)
+        {
+            _profiler.Activate();
+            return;
+        }
+        if (_map is null)
+        {
+            AddMessage("Run a program (F5) and the profiler shows where it spends its time.", Msg.Dim);
+        }
+        _profiler = new ProfilerWindow(_map ?? new ProgramMap(new AssemblyResult()));
+        _profiler.GoToLine += (file, line) =>
+        {
+            Open(file);
+            if (_docs.FirstOrDefault(d => d.Path == file) is { } doc) GoTo(doc, line);
+        };
+        _profiler.HeatChanged += ShowHeat;
+        _profiler.Closed += (_, _) =>
+        {
+            _profiler = null;
+            _session?.Send(new Nova68.Host.DebugCommand("profile"));
+            ShowHeat();
+        };
+        _profiler.Show(this);
+        StartProfiling();
+    }
+
+    private void StartProfiling()
+    {
+        if (_session is { Connected: true } && _map is not null)
+            _session.Send(new Nova68.Host.DebugCommand("profile", Address: ProgramMap.LoadAddress, Length: (int)Math.Max(2, _map.Result.TextSize)));
+    }
+
+    /// <summary>The profiler's heat on the lines of the open files.</summary>
+    private void ShowHeat()
+    {
+        var heat = _profiler?.Heat() ?? [];
+        foreach (var d in _docs)
+        {
+            d.Heat.Set(d.Path is not null && heat.TryGetValue(d.Path, out var lines) ? lines : null);
+            d.Editor.TextArea.TextView.InvalidateLayer(AvaloniaEdit.Rendering.KnownLayer.Background);
+        }
     }
 
     private void ShowVideoWindow()

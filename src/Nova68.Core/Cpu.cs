@@ -49,6 +49,26 @@ public sealed unsafe partial class Cpu : IDisposable
     /// <summary>Resets the CPU in supervisor mode with interrupts disabled.</summary>
     public void Reset(uint ssp, uint pc) => Native.n68_reset(ssp, pc);
 
+    /// <summary>
+    /// The profiler: from now on each instruction's cycles are added to <paramref name="counts"/>
+    /// (one per word of the code from <paramref name="baseAddress"/>; a pinned array), the rest to
+    /// <see cref="ProfileSum"/>. Null stops it.
+    /// </summary>
+    public void Profile(ulong[]? counts, uint baseAddress)
+    {
+        if (counts is null)
+        {
+            Native.n68_profile(null, 0, 0);
+            return;
+        }
+        Native.n68_profile((ulong*)Unsafe.AsPointer(ref MemoryMarshal.GetArrayDataReference(counts)), baseAddress, (uint)counts.Length);
+    }
+
+    /// <summary>The profiler's sums outside the code: 0 the ROM, 1 other memory, 2 waiting in STOP.</summary>
+    public ulong ProfileSum(int which) => Native.n68_profile_sum(which);
+
+    public void ClearProfileSums() => Native.n68_profile_clear_sums();
+
     /// <summary>Runs at least <paramref name="cycles"/> cycles. Returns the number of cycles run.</summary>
     public int Execute(int cycles) => Native.n68_execute(cycles);
 
@@ -144,5 +164,8 @@ public sealed unsafe partial class Cpu : IDisposable
         [LibraryImport(Lib)] public static partial int n68_take_hit(uint* pc);
         [LibraryImport(Lib)] public static partial double n68_get_fp(int i);
         [LibraryImport(Lib)] public static partial uint n68_get_fp_control(int which);
+        [LibraryImport(Lib)] public static partial void n68_profile(ulong* counts, uint baseAddress, uint words);
+        [LibraryImport(Lib)] public static partial ulong n68_profile_sum(int which);
+        [LibraryImport(Lib)] public static partial void n68_profile_clear_sums();
     }
 }

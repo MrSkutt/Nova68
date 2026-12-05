@@ -154,6 +154,7 @@ public class SystemRomTests
     }
 }
 
+[Collection(nameof(CpuCollection))]
 public class ProgramListTests
 {
     private static void Press(Machine m, int key)
