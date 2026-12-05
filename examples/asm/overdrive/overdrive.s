@@ -37,9 +37,10 @@ start:  lea     VID,a5
 next_part:
         bsr     sprites_off
         move.l  part,d0
-        lsl.l   #3,d0
+        mulu.w  #12,d0
         lea     parts,a0
         move.l  4(a0,d0.l),part_frame
+        move.l  8(a0,d0.l),part_colours
         move.l  (a0,d0.l),a1
         clr.l   pframe
         jsr     (a1)                            ; the part's start
@@ -48,7 +49,14 @@ next_part:
         jsr     (a1)                            ; draws the frame in A4
         move.l  back,VID_BITMAP(a5)
         rom     ROM_WAITVBL
-        move.l  front,d0
+        ; the colours change here, with the beam at the top: the palette changes on the
+        ; line it is written on, so written while drawing it would split the picture
+        move.l  part_colours,d0
+        beq.s   .still
+        move.l  d0,a1
+        move.l  pframe,d7
+        jsr     (a1)
+.still: move.l  front,d0
         move.l  back,front
         move.l  d0,back
         addq.l  #1,frame
@@ -63,10 +71,10 @@ next_part:
 .keep:  move.l  d0,part
         bra     next_part
 
-parts:  dc.l    warp_init,warp_frame
-        dc.l    plasma_init,plasma_frame
-        dc.l    roto_init,roto_frame
-        dc.l    vector_init,vector_frame
+parts:  dc.l    warp_init,warp_frame,warp_colours     ; the start, a frame, its colours (or 0)
+        dc.l    plasma_init,plasma_frame,cycle_palette
+        dc.l    roto_init,roto_frame,cycle_palette
+        dc.l    vector_init,vector_frame,0
 
 ; ── Shared ──────────────────────────────────────────────────────────
 
@@ -318,7 +326,10 @@ warp_frame:
         addq.w  #1,d6
         cmp.w   #LOGO1+LOGO2,d6
         blo.s   .logo
-        ; the red through the rainbow
+        rts
+
+; The red through the rainbow
+warp_colours:
         move.l  frame,d0
         add.l   d0,d0
         and.w   #255,d0
@@ -533,21 +544,8 @@ plasma_frame:
         lea     FW(a3),a3
         dbf     d7,.line
 
-        ; the palette turns: colours 128–255 run along the rainbow
+        ; (the palette turns after the vertical blank: cycle_palette)
         move.l  pframe,d7
-        lea     VID+VID_PALETTE+(128*4),a0
-        lea     rainbow,a1
-        moveq   #0,d6
-.cyc:   move.l  d6,d0
-        add.l   d0,d0
-        move.l  d7,d1
-        mulu.w  #3,d1
-        add.l   d1,d0
-        and.w   #255,d0
-        move.l  (a1,d0.w*4),(a0)+
-        addq.l  #1,d6
-        cmp.l   #128,d6
-        blo.s   .cyc
 
         ; the storm: 256 balls on a curve that slowly changes its shape, with a wave sweeping
         ; along it up and down, and the balls growing and shrinking (angles of sin1024)
@@ -695,7 +693,6 @@ roto_init:
 
 roto_frame:
         move.l  pframe,d7
-        bsr     cycle_palette
         lea     sin1024,a1
         ; the angle turns; the zoom swings between near and far
         move.l  d7,d0
@@ -1267,6 +1264,7 @@ frame:          ds.l    1
 pframe:         ds.l    1
 part:           ds.l    1
 part_frame:     ds.l    1
+part_colours:   ds.l    1
 front:          ds.l    1
 back:           ds.l    1
 sin1024:        ds.w    1024

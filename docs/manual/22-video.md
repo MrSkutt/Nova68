@@ -97,6 +97,22 @@ The line list is a list in RAM of 8-byte entries, `line.w, register.w, value.l`,
 
 The examples `copper` and `demo` use it for skies, raster bars, split scrollers and a rainbow through a font.
 
+## The beam: raster timing
+
+The picture is drawn down the screen during the frame, as on a television: line *y* at cycle *y* × 1,666,666 / the picture's height. The frame starts, and the vertical blank interrupt comes, with the beam on line 0. `VID_BEAM` reads the line it is on now.
+
+The palette and the backdrop change on the line the beam is on when the CPU writes them, as on the Atari ST and the Amiga. The old way to see how long a routine takes works: change colour 0 before it and back after it, and it leaves a band as tall as its time. The other registers (the bitmap's address, the layers, the sprites) are read once a frame, so changing them while drawing does not tear the picture.
+
+```asm
+main:   rom     ROM_WAITVBL
+        move.l  #$FFD02828,VID+VID_PALETTE      ; colour 0 red …
+        bsr     my_routine
+        move.l  #$FF000000,VID+VID_PALETTE      ; … and black again: the red band is its time
+        bra.s   main
+```
+
+The machine runs the same cycles every frame, so the edges stand perfectly still; an interrupt, such as the music player's, takes its time from whatever it lands in. The example `raster` shows it. The editor's profiler (Debug → Profiler…) tells the same by routine and line.
+
 ### Video – $FF01 0000
 
 | Offset | Name | Size | Access | Description |
@@ -109,6 +125,7 @@ The examples `copper` and `demo` use it for skies, raster bars, split scrollers 
 | $0C | VID_BACKDROP | L | RW | Backdrop colour `$00RRGGBB`, shown where no layer covers it |
 | $10 | VID_COPPER | L | RW | Address of the line list in RAM (see below) |
 | $14 | VID_HIT | L | RW | Collision test: write two sprite numbers as `a << 16 \| b`, then read 1 if visible (non-zero) pixels of the two overlap on the screen, as they are drawn now (size, zoom, rotation, flips), otherwise 0 |
+| $18 | VID_BEAM | W | R | The line the picture is being drawn on now: 0 at the frame's start, the picture's height − 1 at its end. See [The beam](#the-beam-raster-timing) |
 | $1000–$13FF | VID_PALETTE | L × 256 | RW | Palette, `$AARRGGBB` per entry |
 
 | Mode | Resolution | Format | Frame buffer |
