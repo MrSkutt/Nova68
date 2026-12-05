@@ -5,7 +5,8 @@
 ;   - and the font's red its own colour: a rainbow running through the letters
 ;   - a starfield in three layers
 ;   - the logo, waving line by line
-;   - a sine scroller with the big font
+;   - a sine scroller with the big font, from an Atari ST and Amiga demo of the
+;     late 1980s (font.png; nova_font.png is one drawn for Nova 68 by make_font.py)
 ;   - music from the tracker in AMOS Like Basic, played by the ROM
 ;
 ; Everything is drawn in the back buffer and shown at the vertical blank, with a

@@ -1,8 +1,9 @@
-# Makes the demo's data from font.png (320 × 200, 16 colours, 32 × 25 characters):
+# Makes the demo's data from font.png (320 × 200, 16 colours, 32 × 25 characters), or the
+# font given: python3 make_data.py nova_font.png for the one drawn by make_font.py.
 #   font.bin   64 characters, ASCII 32–95, 32 × 25 bytes each; the font's colours 1–7
 #              become palette colours 17–23 (23 is the red that gets the rainbow)
 #   tables.i   the palette, a sine table, the rainbow, the sky and the raster bars
-import colorsys, math, struct, zlib
+import colorsys, math, struct, sys, zlib
 
 def read_png(path):
     d = open(path, 'rb').read()
@@ -34,7 +35,7 @@ def read_png(path):
         rows.append([v for x in range(stride) for v in (line[x] >> 4, line[x] & 15)])
     return pal, rows
 
-pal, px = read_png('font.png')
+pal, px = read_png(sys.argv[1] if len(sys.argv) > 1 else 'font.png')
 CW, CH = 32, 25
 # Where each character is in the picture: (row, column) of its cell
 cells = {chr(ord('A') + i): (i // 10, i % 10) for i in range(26)}

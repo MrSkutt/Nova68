@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The demo and Overdrive use the classic demo font of the late 1980s again; the font drawn for Nova 68 is kept beside it as `nova_font.png`, and `make_data.py nova_font.png` puts it back.
+
 - Nova 68 in the browser: the machine built to WebAssembly (Musashi with emscripten, the C# ahead of time), with the examples as its drive, the picture in a canvas, the sound in an AudioWorklet, and the keys, mouse and game pads. Own programs can be dropped on the page. Published on GitHub Pages: mrskutt.github.io/Nova68.
 
 - Raster timing as on the Atari ST: the palette and the backdrop change on the line the beam is on when the CPU writes them, so a routine that changes colour 0 while it runs leaves a band as tall as its time. VID_BEAM reads the line. The example `raster` shows it.
