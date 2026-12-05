@@ -96,9 +96,14 @@ The app is made for the computer the editor runs on. Exported from a downloaded 
 | F12 | Reset |
 | Cmd+F / Ctrl+F, F11 or Alt+Enter | Full screen |
 | Cmd+P / Ctrl+P | Scaling: pixel perfect, fit to the window, or stretched over all of it |
+| Cmd+T / Ctrl+T | The picture tube effect: its looks in turn, then off |
 | Cmd+Q / Ctrl+Q | Quit |
 
 Everything else, Esc included, goes to the program. The program's folder is the machine's drive: a program reads and writes files next to itself.
+
+### The picture tube effect
+
+Cmd+T (Ctrl+T) shows the picture as on a television or a monitor of the time: scanlines between the rows, the phosphor's red, green and blue stripes, a curved glass, darker corners and soft pixels. It has the looks of AMOS Like Basic's `SCREEN CRT`: *Standard*, *Subtle*, *Arcade monitor*, *Old TV* and *Sharp and flat*; one more press turns it off. The look is remembered until the next time. It is drawn as the picture is shown, so the machine and its programs do not see it, and it costs no machine time. On the web page the **CRT** button does the same, and `?crt=Old TV` in the address chooses a look.
 
 A program (`.n68`, `.s` or `.bas`) dropped on the window starts at once, with its folder as the drive. Started without a program (in the editor: **Build → Start the Machine**), the machine shows the system ROM's program list over the examples: choose with Up and Down and start with Return.
 

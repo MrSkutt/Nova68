@@ -3,6 +3,7 @@
 // and the keys, the mouse and the pads go in.
 
 import { dotnet } from './_framework/dotnet.js';
+import { CrtView, LOOKS } from './crt.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('screen');
@@ -14,8 +15,14 @@ const status = $('status');
 let image = ctx.createImageData(canvas.width, canvas.height);
 let pixels = new Uint8Array(image.data.buffer);   // the view .NET copies into (it wants a Uint8Array)
 let audio = null;          // { context, node }
+let machineW = canvas.width, machineH = canvas.height;
+const tube = $('tube');
+let crt = null;            // the WebGL view, made the first time it is wanted
+let look = null;           // the picture tube look, or null
 let soundOn = true;
 let running = false;
+
+const focusScreen = () => (look ? tube : canvas).focus();
 
 function say(text, error = false) {
   status.textContent = text;
@@ -32,9 +39,33 @@ function show(view, width, height) {
     pixels = new Uint8Array(image.data.buffer);
     machineBox.classList.toggle('four-three', width * 3 === height * 4);
   }
+  machineW = width;
+  machineH = height;
   view.copyTo(pixels);
-  ctx.putImageData(image, 0, 0);
+  if (look && crt) crt.draw(pixels, width, height, look);
+  else ctx.putImageData(image, 0, 0);
 }
+
+// ── The picture tube: off, or one of the looks; remembered in this browser ──
+
+function setLook(name) {
+  look = LOOKS.find(l => l.name === name) ?? null;
+  if (look && !crt) {
+    try { crt = new CrtView(tube); }
+    catch (e) { look = null; say(`No picture tube effect here: ${e.message}`, true); }
+  }
+  canvas.hidden = !!look;
+  tube.hidden = !look;
+  $('crt').textContent = look ? `CRT: ${look.name}` : 'CRT off';
+  try { localStorage.setItem('nova68.crt', look?.name ?? ''); } catch { }
+  if (look && crt) crt.draw(pixels, machineW, machineH, look);
+  else ctx.putImageData(image, 0, 0);
+}
+
+$('crt').addEventListener('click', () => {
+  const i = look ? LOOKS.indexOf(look) + 1 : 0;
+  setLook(LOOKS[i]?.name ?? null);
+});
 
 function sound(view) {
   if (!audio || !soundOn) return;
@@ -55,6 +86,11 @@ const [examples, sdk] = await Promise.all([fetchBytes('examples.zip'), fetchByte
 const params = new URLSearchParams(location.search);
 const example = params.get('run');
 
+// ?crt=Old TV: a look for the picture tube; otherwise the one chosen here last time
+let savedLook = null;
+try { savedLook = localStorage.getItem('nova68.crt'); } catch { }
+setLook(params.get('crt') ?? savedLook);
+
 startButton.disabled = false;
 $('start-text').textContent = example ? `Start ${example.split('/').pop().replace(/\.n68$/i, '')}` : 'Start Nova 68';
 
@@ -66,7 +102,7 @@ function startMachine() {
     nova.Start(examples, sdk, rate);
     if (example && !nova.RunExample(example)) say(`There is no example ${example}: here is the list.`, true);
     running = true;
-    canvas.focus();
+    focusScreen();
     requestAnimationFrame(tick);
   })();
   return starting;
@@ -169,28 +205,30 @@ window.addEventListener('blur', () => {
 // ── The mouse, in the machine's pixels ──
 
 function mouseAt(e) {
-  const r = canvas.getBoundingClientRect();
+  const r = e.currentTarget.getBoundingClientRect();
   // object-fit: contain: the picture is centred in the canvas box
-  const scale = Math.min(r.width / canvas.width, r.height / canvas.height);
-  const x = (e.clientX - r.left - (r.width - canvas.width * scale) / 2) / scale;
-  const y = (e.clientY - r.top - (r.height - canvas.height * scale) / 2) / scale;
+  const scale = Math.min(r.width / machineW, r.height / machineH);
+  const x = (e.clientX - r.left - (r.width - machineW * scale) / 2) / scale;
+  const y = (e.clientY - r.top - (r.height - machineH * scale) / 2) / scale;
   nova.MouseMove(Math.floor(x), Math.floor(y));
 }
 
-canvas.addEventListener('pointermove', e => running && mouseAt(e));
-canvas.addEventListener('pointerdown', e => {
-  if (!running) return;
-  canvas.focus();
-  mouseAt(e);
-  nova.MouseButton(e.button === 2 ? 1 : e.button === 1 ? 2 : 0, true);
-});
-canvas.addEventListener('pointerup', e => running && nova.MouseButton(e.button === 2 ? 1 : e.button === 1 ? 2 : 0, false));
-canvas.addEventListener('contextmenu', e => e.preventDefault());
-canvas.addEventListener('wheel', e => {
-  if (!running) return;
-  e.preventDefault();
-  nova.Wheel(e.deltaY < 0 ? 1 : -1);
-}, { passive: false });
+for (const view of [canvas, tube]) {
+  view.addEventListener('pointermove', e => running && mouseAt(e));
+  view.addEventListener('pointerdown', e => {
+    if (!running) return;
+    view.focus();
+    mouseAt(e);
+    nova.MouseButton(e.button === 2 ? 1 : e.button === 1 ? 2 : 0, true);
+  });
+  view.addEventListener('pointerup', e => running && nova.MouseButton(e.button === 2 ? 1 : e.button === 1 ? 2 : 0, false));
+  view.addEventListener('contextmenu', e => e.preventDefault());
+  view.addEventListener('wheel', e => {
+    if (!running) return;
+    e.preventDefault();
+    nova.Wheel(e.deltaY < 0 ? 1 : -1);
+  }, { passive: false });
+}
 
 // ── Game pads (the standard mapping) ──
 
@@ -217,14 +255,14 @@ function pollPads() {
 
 // ── The buttons ──
 
-$('examples').addEventListener('click', () => { if (running) { nova.ShowExamples(); say(''); canvas.focus(); } });
-$('reset').addEventListener('click', () => { if (running) { nova.Reset(); canvas.focus(); } });
-$('full').addEventListener('click', () => machineBox.requestFullscreen?.().then(() => canvas.focus()));
+$('examples').addEventListener('click', () => { if (running) { nova.ShowExamples(); say(''); focusScreen(); } });
+$('reset').addEventListener('click', () => { if (running) { nova.Reset(); focusScreen(); } });
+$('full').addEventListener('click', () => machineBox.requestFullscreen?.().then(() => focusScreen()));
 $('sound').addEventListener('click', e => {
   soundOn = !soundOn;
   e.target.setAttribute('aria-pressed', soundOn);
   e.target.textContent = soundOn ? 'Sound on' : 'Sound off';
-  canvas.focus();
+  focusScreen();
 });
 $('open').addEventListener('click', () => $('files').click());
 $('files').addEventListener('change', e => { runFiles([...e.target.files]); e.target.value = ''; });
@@ -259,7 +297,7 @@ async function runFiles(files) {
     }
     nova.RunDropped(name);
     say(`Running ${name}. Examples goes back to the list.`);
-    canvas.focus();
+    focusScreen();
   } catch (e) {
     say(`Could not run it: ${e.message ?? e}`, true);
     console.error(e);

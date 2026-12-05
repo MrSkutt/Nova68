@@ -17,6 +17,7 @@
   <main>
     <div id="machine">
       <canvas id="screen" width="640" height="360" tabindex="0" aria-label="The machine's screen"></canvas>
+      <canvas id="tube" tabindex="0" aria-label="The machine's screen, as on a picture tube" hidden></canvas>
       <button id="start" class="overlay" disabled>
         <span class="play" aria-hidden="true"></span>
         <span id="start-text">Loading…</span>
@@ -29,6 +30,7 @@
       <button id="open" title="Run a program of your own: a .n68, or a .s or .bas to build (with the files it reads)">Open program…</button>
       <button id="reset" title="Reset the machine">Reset</button>
       <button id="sound" title="Sound on or off" aria-pressed="true">Sound on</button>
+      <button id="crt" title="The picture as on a television or monitor of the time: through the looks, and off">CRT off</button>
       <button id="full" title="Full screen">Full screen</button>
       <input id="files" type="file" multiple hidden>
     </nav>
