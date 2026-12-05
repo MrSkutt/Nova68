@@ -1,0 +1,233 @@
+// Nova 68 in the browser: the page's side. The machine (C#, WebAssembly) runs frames
+// to the display's clock; the picture goes to the canvas, the sound to an AudioWorklet,
+// and the keys, the mouse and the pads go in.
+
+import { dotnet } from './_framework/dotnet.js';
+
+const $ = id => document.getElementById(id);
+const canvas = $('screen');
+const ctx = canvas.getContext('2d', { alpha: false });
+const machineBox = $('machine');
+const startButton = $('start');
+const status = $('status');
+
+let image = ctx.createImageData(canvas.width, canvas.height);
+let audio = null;          // { context, node }
+let soundOn = true;
+let running = false;
+
+function say(text, error = false) {
+  status.textContent = text;
+  status.classList.toggle('error', error);
+}
+
+// ── Picture and sound, called from C# ────────────────────────────
+
+function show(view, width, height) {
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
+    image = ctx.createImageData(width, height);
+    machineBox.classList.toggle('four-three', width * 3 === height * 4);
+  }
+  view.copyTo(image.data);
+  ctx.putImageData(image, 0, 0);
+}
+
+function sound(view) {
+  if (!audio || !soundOn) return;
+  const bytes = view.slice();                       // a copy: the view lives only during the call
+  const samples = new Float32Array(bytes.buffer);
+  audio.node.port.postMessage(samples, [samples.buffer]);
+}
+
+// ── Start ────────────────────────────────────────────────────────
+
+const { setModuleImports, getAssemblyExports, getConfig } = await dotnet.create();
+setModuleImports('main.js', { show, audio: sound });
+const nova = (await getAssemblyExports(getConfig().mainAssemblyName)).Nova68.Web.Program;
+const examples = new Uint8Array(await (await fetch('examples.zip')).arrayBuffer());
+
+startButton.disabled = false;
+$('start-text').textContent = 'Start Nova 68';
+if (new URLSearchParams(location.search).has('autostart')) startButton.click();
+
+startButton.addEventListener('click', async () => {
+  startButton.hidden = true;
+  const rate = await startAudio();
+  nova.Start(examples, rate);
+  running = true;
+  canvas.focus();
+  requestAnimationFrame(tick);
+});
+
+async function startAudio() {
+  try {
+    const context = new AudioContext({ latencyHint: 'interactive' });
+    await context.audioWorklet.addModule('audio.js');
+    const node = new AudioWorkletNode(context, 'nova-audio', { outputChannelCount: [2] });
+    node.connect(context.destination);
+    await context.resume();
+    audio = { context, node };
+    return context.sampleRate;
+  } catch (e) {
+    say('No sound: ' + e.message, true);
+    return 48000;
+  }
+}
+
+// ── The clock: exactly 60 frames a second, whatever the display's rate ──
+
+const frameMs = 1000 / 60;
+let last = 0;
+let owed = 0;
+
+function tick(now) {
+  if (!running) return;
+  if (last === 0 || now - last > 250) owed = frameMs;     // the first frame, or back from a hidden tab
+  else owed += now - last;
+  last = now;
+  let frames = Math.floor(owed / frameMs);
+  owed -= frames * frameMs;
+  frames = Math.min(frames, 4);
+  pollPads();
+  if (frames > 0) nova.RunFrames(frames);
+  requestAnimationFrame(tick);
+}
+
+// ── Keys: the browser's key codes as USB HID codes, as the machine wants them ──
+
+const hid = { Enter: 40, Escape: 41, Backspace: 42, Tab: 43, Space: 44, Minus: 45, Equal: 46,
+  BracketLeft: 47, BracketRight: 48, Backslash: 49, Semicolon: 51, Quote: 52, Backquote: 53,
+  Comma: 54, Period: 55, Slash: 56, CapsLock: 57, PrintScreen: 70, ScrollLock: 71, Pause: 72,
+  Insert: 73, Home: 74, PageUp: 75, Delete: 76, End: 77, PageDown: 78, ArrowRight: 79,
+  ArrowLeft: 80, ArrowDown: 81, ArrowUp: 82, NumLock: 83, NumpadDivide: 84, NumpadMultiply: 85,
+  NumpadSubtract: 86, NumpadAdd: 87, NumpadEnter: 88, Numpad0: 98, NumpadDecimal: 99,
+  IntlBackslash: 100, ContextMenu: 101, ControlLeft: 224, ShiftLeft: 225, AltLeft: 226,
+  MetaLeft: 227, ControlRight: 228, ShiftRight: 229, AltRight: 230, MetaRight: 231 };
+for (let i = 0; i < 26; i++) hid['Key' + String.fromCharCode(65 + i)] = 4 + i;
+for (let i = 1; i <= 9; i++) { hid['Digit' + i] = 29 + i; hid['Numpad' + i] = 88 + i; }
+hid.Digit0 = 39;
+for (let i = 1; i <= 12; i++) hid['F' + i] = 57 + i;
+
+const control = { Enter: 10, NumpadEnter: 10, Backspace: 8, Tab: 9, Escape: 27 };
+
+function forMachine(e) {
+  // The browser keeps its own shortcuts (Cmd/Ctrl with a key), and the page its buttons
+  return running && !(e.metaKey || e.ctrlKey && e.key.length === 1) && !(e.target instanceof HTMLButtonElement);
+}
+
+window.addEventListener('keydown', e => {
+  if (!forMachine(e)) return;
+  const code = hid[e.code];
+  if (code === undefined) return;
+  e.preventDefault();
+  if (!e.repeat) nova.KeyDown(code);
+  if (control[e.code]) nova.Char(control[e.code]);
+  else if (e.key.length === 1 && !e.ctrlKey) nova.Text(e.key);
+});
+
+window.addEventListener('keyup', e => {
+  const code = hid[e.code];
+  if (code !== undefined && running) nova.KeyUp(code);
+});
+
+window.addEventListener('blur', () => {
+  // Keys held when the page loses focus would stay down: let them all go
+  if (running) for (const code of Object.values(hid)) nova.KeyUp(code);
+});
+
+// ── The mouse, in the machine's pixels ──
+
+function mouseAt(e) {
+  const r = canvas.getBoundingClientRect();
+  // object-fit: contain: the picture is centred in the canvas box
+  const scale = Math.min(r.width / canvas.width, r.height / canvas.height);
+  const x = (e.clientX - r.left - (r.width - canvas.width * scale) / 2) / scale;
+  const y = (e.clientY - r.top - (r.height - canvas.height * scale) / 2) / scale;
+  nova.MouseMove(Math.floor(x), Math.floor(y));
+}
+
+canvas.addEventListener('pointermove', e => running && mouseAt(e));
+canvas.addEventListener('pointerdown', e => {
+  if (!running) return;
+  canvas.focus();
+  mouseAt(e);
+  nova.MouseButton(e.button === 2 ? 1 : e.button === 1 ? 2 : 0, true);
+});
+canvas.addEventListener('pointerup', e => running && nova.MouseButton(e.button === 2 ? 1 : e.button === 1 ? 2 : 0, false));
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('wheel', e => {
+  if (!running) return;
+  e.preventDefault();
+  nova.Wheel(e.deltaY < 0 ? 1 : -1);
+}, { passive: false });
+
+// ── Game pads (the standard mapping) ──
+
+const padBits = [1 << 0, 1 << 1, 1 << 2, 1 << 3, 1 << 4, 1 << 5, 0, 0, 1 << 6, 1 << 7,
+  1 << 8, 1 << 9, 1 << 10, 1 << 11, 1 << 12, 1 << 13, 1 << 14];
+const padsSeen = [false, false, false, false];
+
+function pollPads() {
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  for (let i = 0; i < 4; i++) {
+    const p = pads[i];
+    if (!p || !p.connected) {
+      if (padsSeen[i]) { nova.Pad(i, false, 0, 0, 0, 0, 0, 0, 0); padsSeen[i] = false; }
+      continue;
+    }
+    padsSeen[i] = true;
+    let buttons = 0;
+    p.buttons.forEach((b, n) => { if (b.pressed && padBits[n]) buttons |= padBits[n]; });
+    const axis = n => Math.round((p.axes[n] ?? 0) * 32767);
+    const trigger = n => Math.round((p.buttons[n]?.value ?? 0) * 32767);
+    nova.Pad(i, true, buttons, axis(0), axis(1), axis(2), axis(3), trigger(6), trigger(7));
+  }
+}
+
+// ── The buttons ──
+
+$('examples').addEventListener('click', () => { if (running) { nova.ShowExamples(); say(''); canvas.focus(); } });
+$('reset').addEventListener('click', () => { if (running) { nova.Reset(); canvas.focus(); } });
+$('full').addEventListener('click', () => machineBox.requestFullscreen?.().then(() => canvas.focus()));
+$('sound').addEventListener('click', e => {
+  soundOn = !soundOn;
+  e.target.setAttribute('aria-pressed', soundOn);
+  e.target.textContent = soundOn ? 'Sound on' : 'Sound off';
+  canvas.focus();
+});
+$('open').addEventListener('click', () => $('files').click());
+$('files').addEventListener('change', e => { runFiles([...e.target.files]); e.target.value = ''; });
+
+// ── Programs of one's own: opened or dropped, with the files they read ──
+
+async function runFiles(files) {
+  if (!running) startButton.click();
+  const program = files.find(f => f.name.toLowerCase().endsWith('.n68'));
+  if (!program) {
+    const source = files.find(f => /\.(s|bas)$/i.test(f.name));
+    say(source ? `${source.name} is source: build it to a .n68 in the Nova 68 editor (F7), then drop the .n68 here.`
+               : 'Drop a Nova 68 program (.n68), with the files it reads.', true);
+    return;
+  }
+  let first = true;
+  for (const f of files) {
+    nova.AddFile(f.name, new Uint8Array(await f.arrayBuffer()), first);
+    first = false;
+  }
+  nova.RunDropped(program.name);
+  say(`Running ${program.name}. Examples goes back to the list.`);
+  canvas.focus();
+}
+
+let dragDepth = 0;
+window.addEventListener('dragenter', e => { e.preventDefault(); if (++dragDepth === 1) $('drop').hidden = false; });
+window.addEventListener('dragleave', () => { if (--dragDepth === 0) $('drop').hidden = true; });
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => {
+  e.preventDefault();
+  dragDepth = 0;
+  $('drop').hidden = true;
+  runFiles([...e.dataTransfer.files]);
+});

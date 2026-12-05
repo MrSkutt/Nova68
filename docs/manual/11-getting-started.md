@@ -1,5 +1,9 @@
 # Getting started
 
+## In the browser
+
+Nova 68 runs in the browser at `mrskutt.github.io/Nova68`, with all the examples: start it, choose with Up and Down, start with Return. Your own programs (`.n68`, with the files they read) can be dropped on the page or opened with **Open program…**. The editor, the assembler and the debugger are in the downloaded Nova 68.
+
 ## Installing
 
 Ready-built packages for macOS (Apple Silicon), Windows and Linux are on the releases page, `github.com/MrSkutt/Nova68/releases`. They need nothing else installed.

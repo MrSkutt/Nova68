@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Nova 68 in the browser: the machine built to WebAssembly (Musashi with emscripten, the C# ahead of time), with the examples as its drive, the picture in a canvas, the sound in an AudioWorklet, and the keys, mouse and game pads. Own programs can be dropped on the page. Published on GitHub Pages: mrskutt.github.io/Nova68.
+
 - Raster timing as on the Atari ST: the palette and the backdrop change on the line the beam is on when the CPU writes them, so a routine that changes colour 0 while it runs leaves a band as tall as its time. VID_BEAM reads the line. The example `raster` shows it.
 
 - A profiler in the editor (Debug → Profiler…): the program's frame, the routines and the source lines it spends its cycles in, live, and the busy lines tinted in the code. The machine counts every instruction's cycles.

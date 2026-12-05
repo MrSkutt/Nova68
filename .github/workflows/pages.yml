@@ -1,0 +1,48 @@
+# Builds Nova 68 for the browser (WebAssembly) and publishes it on GitHub Pages:
+# the machine with the examples, at https://mrskutt.github.io/Nova68/
+name: Web
+
+on:
+  push:
+    branches: [main]
+    paths: ["src/Nova68.Core/**", "src/Nova68.Web/**", "native/**", "rom/**", "examples/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "11.0.x"
+
+      - name: The WebAssembly tools
+        run: dotnet workload install wasm-tools
+
+      - name: Publish
+        run: dotnet publish src/Nova68.Web -c Release -o out
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: out/wwwroot
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

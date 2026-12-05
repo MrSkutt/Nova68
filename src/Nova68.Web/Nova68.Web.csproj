@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+
+  <!--
+    Nova 68 in the browser: the machine (Nova68.Core) and the CPU core (Musashi, C) built
+    to WebAssembly. Needs the wasm-tools workload: dotnet workload install wasm-tools.
+    It is not in Nova68.slnx, so the rest builds without it.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RuntimeIdentifier>browser-wasm</RuntimeIdentifier>
+    <WasmBuildNative>true</WasmBuildNative>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- GitHub Pages compresses by itself: no .br and .gz beside each file -->
+    <CompressionEnabled>false</CompressionEnabled>
+    <NativeDir>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../native'))</NativeDir>
+    <EmccCompileOptimizationFlag>-O2</EmccCompileOptimizationFlag>
+    <EmccExtraLDFlags>-I&quot;$(NativeDir)/musashi&quot; -I&quot;$(NativeDir)/build/generated&quot; -include &quot;$(NativeDir)/nova68cpu/nova68hook.h&quot; -DM68K_EMULATE_PMMU=0 -DM68K_EMULATE_ADDRESS_ERROR=0 -DM68K_INSTRUCTION_HOOK=M68K_OPT_SPECIFY_HANDLER -DNOVA68_BUILDING_DLL -w</EmccExtraLDFlags>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <RunAOTCompilation>true</RunAOTCompilation>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Nova68.Core/Nova68.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The pinvoke module is named after the first file: nova68cpu, as in Cpu.cs -->
+    <NativeFileReference Include="$(NativeDir)/nova68cpu/nova68cpu.c" />
+    <NativeFileReference Include="$(NativeDir)/nova68cpu/nova68fpu.c" />
+    <NativeFileReference Include="$(NativeDir)/musashi/m68kcpu.c" />
+    <NativeFileReference Include="$(NativeDir)/musashi/m68kdasm.c" />
+    <NativeFileReference Include="$(NativeDir)/musashi/softfloat/softfloat.c" />
+    <NativeFileReference Include="$(NativeDir)/build/generated/m68kops.c" />
+  </ItemGroup>
+
+  <!-- The examples' programs and songs, the drive the page starts with: examples.zip beside the page -->
+  <Target Name="PackExamples" AfterTargets="Publish">
+    <PropertyGroup>
+      <ExamplesDir>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../examples'))</ExamplesDir>
+      <ExamplesStage>$(IntermediateOutputPath)examples-drive</ExamplesStage>
+    </PropertyGroup>
+    <ItemGroup>
+      <DriveFile Include="$(ExamplesDir)/**/*.n68;$(ExamplesDir)/**/*.n68s" Exclude="$(ExamplesDir)/**/bin/**;$(ExamplesDir)/**/obj/**" />
+    </ItemGroup>
+    <RemoveDir Directories="$(ExamplesStage)" />
+    <Copy SourceFiles="@(DriveFile)" DestinationFiles="@(DriveFile->'$(ExamplesStage)/%(RecursiveDir)%(Filename)%(Extension)')" />
+    <ZipDirectory SourceDirectory="$(ExamplesStage)" DestinationFile="$(PublishDir)wwwroot/examples.zip" Overwrite="true" />
+  </Target>
+
+</Project>
