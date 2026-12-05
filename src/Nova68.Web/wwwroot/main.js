@@ -46,26 +46,90 @@ function show(view, width, height) {
   else ctx.putImageData(image, 0, 0);
 }
 
-// ── The picture tube: off, or one of the looks; remembered in this browser ──
+// ── The picture tube: the user's look (the button, the settings), or the program's wish ──
 
-function setLook(name) {
-  look = LOOKS.find(l => l.name === name) ?? null;
+const KEYS = ['scanlines', 'curvature', 'mask', 'vignette', 'brightness', 'softness'];
+const SLIDERS = [['Scanlines', 0, 100], ['Curvature', 0, 100], ['Phosphor mask', 0, 100],
+                 ['Vignette', 0, 100], ['Brightness', 50, 200], ['Softness', 0, 100]];
+const percentOf = l => KEYS.map(k => Math.round(l[k] * 100));
+const same = (a, b) => a.every((v, i) => v === b[i]);
+const lookOf = (p, name = 'your own') =>
+  LOOKS.find(l => same(percentOf(l), p)) ?? Object.fromEntries([['name', name], ...KEYS.map((k, i) => [k, p[i] / 100])]);
+let userOn = false, userValues = percentOf(LOOKS[0]);
+let programActive = false, programLook = null;
+
+function refreshLook() {
+  look = programActive ? programLook : userOn ? lookOf(userValues) : null;
   if (look && !crt) {
     try { crt = new CrtView(tube); }
     catch (e) { look = null; say(`No picture tube effect here: ${e.message}`, true); }
   }
   canvas.hidden = !!look;
   tube.hidden = !look;
-  $('crt').textContent = look ? `CRT: ${look.name}` : 'CRT off';
-  try { localStorage.setItem('nova68.crt', look?.name ?? ''); } catch { }
+  $('crt').textContent = !look ? 'CRT off' : `CRT: ${programActive ? "the program's" : look.name}`;
   if (look && crt) crt.draw(pixels, machineW, machineH, look);
   else ctx.putImageData(image, 0, 0);
+  showSettings();
 }
 
+function saveUser() {
+  try { localStorage.setItem('nova68.crt', JSON.stringify({ on: userOn, values: userValues })); } catch { }
+}
+
+// The button: off → Standard → … → Sharp and flat → off (your own → Standard)
 $('crt').addEventListener('click', () => {
-  const i = look ? LOOKS.indexOf(look) + 1 : 0;
-  setLook(LOOKS[i]?.name ?? null);
+  const at = userOn ? LOOKS.findIndex(l => same(percentOf(l), userValues)) : -1;
+  const next = userOn ? at + 1 : 0;
+  if (userOn && at >= 0 && next >= LOOKS.length) userOn = false;
+  else { userOn = true; userValues = percentOf(LOOKS[Math.max(0, next)]); }
+  programActive = false;
+  saveUser();
+  refreshLook();
 });
+
+// The settings: a slider for each value, the ready-made looks, and the SCREEN CRT line
+const grid = $('crt-sliders');
+const sliders = SLIDERS.map(([name, min, max], i) => {
+  const label = document.createElement('label');
+  label.textContent = name;
+  const input = Object.assign(document.createElement('input'), { type: 'range', min, max, step: 1 });
+  const value = document.createElement('span');
+  input.addEventListener('input', () => {
+    userValues = sliders.map(s => +s.input.value);
+    userOn = true;
+    programActive = false;
+    saveUser();
+    refreshLook();
+  });
+  label.htmlFor = input.id = 'crt-' + KEYS[i];
+  grid.append(label, input, value);
+  return { input, value };
+});
+for (const [i, l] of LOOKS.entries()) $('crt-look').add(new Option(l.name, i));
+$('crt-look').add(new Option('Your own', -1));
+$('crt-look').addEventListener('change', e => {
+  const i = +e.target.value;
+  if (i < 0) return;
+  userOn = true;
+  userValues = percentOf(LOOKS[i]);
+  programActive = false;
+  saveUser();
+  refreshLook();
+});
+$('crt-copy').addEventListener('click', () => navigator.clipboard?.writeText($('crt-line').textContent));
+
+function showSettings() {
+  sliders.forEach((s, i) => { s.input.value = userValues[i]; s.value.textContent = userValues[i]; });
+  $('crt-look').value = String(LOOKS.findIndex(l => same(percentOf(l), userValues)));
+  $('crt-line').textContent = userOn ? `SCREEN CRT 1, ${userValues.join(', ')}` : 'SCREEN CRT 0';
+}
+
+// Called from C#: what the program asks for in VID_CRT (SCREEN CRT): 0 nothing, 1 off, 2 on
+function programCrt(mode, values) {
+  programActive = mode === 1 || mode === 2;
+  programLook = mode === 2 ? lookOf([...values], "the program's") : null;
+  refreshLook();
+}
 
 function sound(view) {
   if (!audio || !soundOn) return;
@@ -77,7 +141,7 @@ function sound(view) {
 // ── Start ────────────────────────────────────────────────────────
 
 const { setModuleImports, getAssemblyExports, getConfig } = await dotnet.create();
-setModuleImports('main.js', { show, audio: sound });
+setModuleImports('main.js', { show, audio: sound, crt: programCrt });
 const nova = (await getAssemblyExports(getConfig().mainAssemblyName)).Nova68.Web.Program;
 const fetchBytes = async url => new Uint8Array(await (await fetch(url)).arrayBuffer());
 const [examples, sdk] = await Promise.all([fetchBytes('examples.zip'), fetchBytes('sdk.zip')]);
@@ -87,9 +151,14 @@ const params = new URLSearchParams(location.search);
 const example = params.get('run');
 
 // ?crt=Old TV: a look for the picture tube; otherwise the one chosen here last time
-let savedLook = null;
-try { savedLook = localStorage.getItem('nova68.crt'); } catch { }
-setLook(params.get('crt') ?? savedLook);
+try {
+  const saved = JSON.parse(localStorage.getItem('nova68.crt') ?? 'null');
+  if (saved?.values?.length === 6) { userOn = !!saved.on; userValues = saved.values; }
+} catch { }
+const asked = LOOKS.find(l => l.name.toLowerCase() === (params.get('crt') ?? '').toLowerCase());
+if (asked) { userOn = true; userValues = percentOf(asked); }
+else if (params.get('crt') === 'off') userOn = false;
+refreshLook();
 
 startButton.disabled = false;
 $('start-text').textContent = example ? `Start ${example.split('/').pop().replace(/\.n68$/i, '')}` : 'Start Nova 68';

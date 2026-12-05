@@ -32,6 +32,8 @@ public sealed class Video : IDevice
     public const uint Copper = 0x10;    // L  RW  address of the line list in RAM
     public const uint Hit = 0x14;       // L  RW  write a << 16 | b: reads 1 if the visible pixels of sprites a and b overlap
     public const uint Beam = 0x18;      // W  R   the line the picture is being drawn on now (0 at the frame's start)
+    public const uint Crt = 0x20;       // W  RW  the picture tube: 0 = as the user chose, 1 = off, 2 = on with the six below
+    public const uint CrtValues = 0x22; // 6 × W  percent: scanlines, curvature, mask, vignette, brightness (50–200), softness
 
     // Tile layer n at TileBase + n · TileStride
     public const uint TileBase = 0x100;
@@ -113,9 +115,19 @@ public sealed class Video : IDevice
     public void Reset()
     {
         Array.Clear(_regs);
+        CrtVersion++;
         Array.Clear(_startColours);
         _beamWrites.Clear();
     }
+
+    /// <summary>Counts the program's writes to the picture tube registers (and resets), so the host sees a new wish.</summary>
+    public int CrtVersion { get; private set; }
+
+    /// <summary>The program's wish for the picture tube: 0 = none (the user's choice), 1 = off, 2 = on.</summary>
+    public int CrtMode => (int)BigEndianMemory.Read(_regs, (int)Crt, 2);
+
+    /// <summary>The program's picture tube, in percent: scanlines, curvature, mask, vignette, brightness, softness.</summary>
+    public int[] CrtPercent => [.. Enumerable.Range(0, 6).Select(i => (int)BigEndianMemory.Read(_regs, (int)CrtValues + i * 2, 2))];
 
     /// <summary>The registers as they are now (for the debugger): mode, tile layers, palette and sprites.</summary>
     public ReadOnlySpan<byte> Registers => _regs;
@@ -143,6 +155,7 @@ public sealed class Video : IDevice
         if (offset > _regs.Length - (uint)size) return;
         BigEndianMemory.Write(_regs, (int)offset, value, size);
         BigEndianMemory.Write(_regs, (int)Mode, (uint)CurrentMode, 2);
+        if (offset < CrtValues + 12 && offset + size > Crt) CrtVersion++;
         var colour = offset is >= Backdrop and < Backdrop + 4 || offset is >= Palette and < Palette + 1024;
         if (colour && BeamPosition is not null && _beamWrites.Count < MaxBeamWrites)
             _beamWrites.Add((BeamLine, offset, value, size));

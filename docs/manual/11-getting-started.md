@@ -103,7 +103,9 @@ Everything else, Esc included, goes to the program. The program's folder is the 
 
 ### The picture tube effect
 
-Cmd+T (Ctrl+T) shows the picture as on a television or a monitor of the time: scanlines between the rows, the phosphor's red, green and blue stripes, a curved glass, darker corners and soft pixels. It has the looks of AMOS Like Basic's `SCREEN CRT`: *Standard*, *Subtle*, *Arcade monitor*, *Old TV* and *Sharp and flat*; one more press turns it off. The look is remembered until the next time. It is drawn as the picture is shown, so the machine and its programs do not see it, and it costs no machine time. On the web page the **CRT** button does the same, and `?crt=Old TV` in the address chooses a look.
+Cmd+T (Ctrl+T) shows the picture as on a television or a monitor of the time: scanlines between the rows, the phosphor's red, green and blue stripes, a curved glass, darker corners and soft pixels. It has the looks of AMOS Like Basic's `SCREEN CRT`: *Standard*, *Subtle*, *Arcade monitor*, *Old TV* and *Sharp and flat*; one more press turns it off. The look is remembered until the next time.
+
+**View → CRT Settings…** in the editor has a slider for each part (scanlines, curvature, phosphor mask, vignette, brightness and softness) and the ready-made looks; a machine window that is open follows the sliders at once. At the bottom is the look as a `SCREEN CRT` line with **Copy**, for a program that should always look like that: a program can ask for its look itself, in Basic with `SCREEN CRT` and in assembler with the `VID_CRT` registers (see [Video](#the-picture-tube)). Its wish wins until Cmd+T. It is drawn as the picture is shown, so the machine and its programs do not see it, and it costs no machine time. On the web page the **CRT** button does the same, and `?crt=Old TV` in the address chooses a look.
 
 A program (`.n68`, `.s` or `.bas`) dropped on the window starts at once, with its folder as the drive. Started without a program (in the editor: **Build → Start the Machine**), the machine shows the system ROM's program list over the examples: choose with Up and Down and start with Return.
 

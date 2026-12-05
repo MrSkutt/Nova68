@@ -16,6 +16,41 @@ public class BasicTests
         return dir;
     }
 
+    [Fact]
+    public void Screen_crt_asks_the_host_for_a_picture_tube()
+    {
+        var dir = Directory.CreateTempSubdirectory("nova68-basic").FullName;
+        try
+        {
+            var path = Path.Combine(dir, "crt.bas");
+            File.WriteAllText(path, "SCREEN CRT 1, 80, 20\nWAIT 500\nSCREEN CRT 0\nDO\nLOOP\n");
+            var options = new AssemblerOptions();
+            options.IncludePaths.Add(Path.Combine(Root, "sdk"));
+            var r = BasicCompiler.CompileFile(path, options);
+            Assert.True(r.Success, string.Join("\n", r.Errors));
+            File.WriteAllBytes(Path.Combine(dir, "crt.n68"), r.Assembly.Output);
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.BootPath = "crt.n68";
+            m.Reset();
+            Assert.Equal(0, m.Video.CrtMode);                       // nothing asked: the user's choice
+            for (var i = 0; i < 4; i++) m.RunFrame();
+            Assert.Equal(2, m.Video.CrtMode);                       // on, the rest as Standard
+            Assert.Equal([80, 20, 50, 50, 122, 100], m.Video.CrtPercent);
+            var seen = m.Video.CrtVersion;
+            for (var i = 0; i < 40; i++) m.RunFrame();
+            Assert.Equal(1, m.Video.CrtMode);                       // off
+            Assert.NotEqual(seen, m.Video.CrtVersion);
+            m.Reset();
+            Assert.Equal(0, m.Video.CrtMode);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
     /// <summary>Compiles and runs a program, and returns the text screen's lines without trailing spaces.</summary>
     private static string[] Run(string source, int frames = 30, string? typed = null)
     {

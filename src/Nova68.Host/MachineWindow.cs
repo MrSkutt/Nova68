@@ -56,6 +56,7 @@ public sealed unsafe class MachineWindow : IDisposable
     /// <summary>Handles the window's events and passes input on to <paramref name="input"/>.</summary>
     public WindowAction PollEvents(InputDevice input)
     {
+        CheckSettings();
         var result = WindowAction.None;
         SDL_Event e;
         while (SDL_PollEvent(&e))
@@ -225,7 +226,7 @@ public sealed unsafe class MachineWindow : IDisposable
         Scaling.Fit => $"{_title} – fit",
         Scaling.Stretch => $"{_title} – stretch",
         _ => _title,
-    }) + (Crt is { } look ? $" – CRT: {look.Name}" : ""));
+    }) + (Crt is { } look ? $" – CRT: {(_programActive ? "the program's" : look.Name)}" : ""));
 
     /// <summary>Shows a picture in ARGB8888 (line length = width).</summary>
     public void Present(uint[] pixels, int width, int height)
@@ -331,41 +332,62 @@ public sealed unsafe class MachineWindow : IDisposable
     private uint[]? _lastPixels;
     private int _lastWidth, _lastHeight;
 
-    /// <summary>The picture tube look, or null for the plain sharp pixels. Remembered for the next time.</summary>
-    public CrtFilter.Look? Crt { get; private set; } = LoadCrt();
+    // The user's look (Cmd+T, the editor's CRT Settings), and the program's wish (VID_CRT, SCREEN CRT):
+    // a program that asks gets its way, until Cmd+T or a reset
+    private CrtFilter.Look? _userLook = CrtSettings.Load().Look;
+    private int[] _userValues = CrtSettings.Load().Values;
+    private CrtFilter.Look? _programLook;
+    private bool _programActive;
+    private DateTime _settingsTime = SettingsTime();
+    private readonly System.Diagnostics.Stopwatch _settingsCheck = System.Diagnostics.Stopwatch.StartNew();
 
+    /// <summary>The picture tube look shown, or null for the plain sharp pixels.</summary>
+    public CrtFilter.Look? Crt => _programActive ? _programLook : _userLook;
+
+    /// <summary>What the program asks for in VID_CRT: 0 nothing (the user's choice), 1 off, 2 on with <paramref name="percent"/>.</summary>
+    public void SetProgramCrt(int mode, int[] percent)
+    {
+        _programActive = mode is 1 or 2;
+        _programLook = mode == 2 ? CrtFilter.Look.FromPercent(percent) : null;
+        CrtChanged();
+    }
+
+    /// <summary>Cmd+T: the ready-made looks in turn, then off; the user's again, and remembered.</summary>
     private void NextCrt()
     {
-        var i = Crt is null ? 0 : Array.IndexOf(CrtFilter.Looks, Crt) + 1;
-        Crt = i < CrtFilter.Looks.Length ? CrtFilter.Looks[i] : null;
-        SaveCrt(Crt);
+        var i = _userLook is null ? 0 : Array.IndexOf(CrtFilter.Looks, _userLook) + 1;
+        _userLook = i < CrtFilter.Looks.Length ? CrtFilter.Looks[i] : null;
+        if (_userLook is not null) _userValues = _userLook.Percent;
+        _programActive = false;
+        CrtSettings.Save(_userLook is not null, _userValues);
+        _settingsTime = SettingsTime();
+        CrtChanged();
+    }
+
+    /// <summary>The settings file changed (the editor's CRT Settings): its look at once.</summary>
+    private void CheckSettings()
+    {
+        if (_settingsCheck.ElapsedMilliseconds < 200) return;
+        _settingsCheck.Restart();
+        var time = SettingsTime();
+        if (time == _settingsTime) return;
+        _settingsTime = time;
+        (_userLook, _userValues) = CrtSettings.Load();
+        _programActive = false;
+        CrtChanged();
+    }
+
+    private static DateTime SettingsTime()
+    {
+        try { return File.GetLastWriteTimeUtc(CrtSettings.File); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return default; }
+    }
+
+    private void CrtChanged()
+    {
         ApplyScaling();
         ShowTitle();
         if (_lastPixels is not null) Present(_lastPixels, _lastWidth, _lastHeight);   // at once, also while paused
-    }
-
-    private static string CrtFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Nova68", "crt.txt");
-
-    private static CrtFilter.Look? LoadCrt()
-    {
-        try
-        {
-            var name = File.Exists(CrtFile) ? File.ReadAllText(CrtFile).Trim() : "";
-            return CrtFilter.Looks.FirstOrDefault(l => l.Name == name);
-        }
-        catch (IOException) { return null; }
-        catch (UnauthorizedAccessException) { return null; }
-    }
-
-    private static void SaveCrt(CrtFilter.Look? look)
-    {
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(CrtFile)!);
-            File.WriteAllText(CrtFile, look?.Name ?? "");
-        }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
     }
 
     private void ToggleFullscreen()

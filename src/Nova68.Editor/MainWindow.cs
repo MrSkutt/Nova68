@@ -243,7 +243,7 @@ public sealed class MainWindow : Window
                 new MenuItem
                 {
                     Header = "_View",
-                    Items = { ThemeMenu() },
+                    Items = { ThemeMenu(), new Separator(), Item("_CRT Settings…", ShowCrtSettings) },
                 },
                 new MenuItem
                 {
@@ -935,6 +935,21 @@ public sealed class MainWindow : Window
                 if (_map.AddressOf(d.Path!, line) is { } a)
                     addresses.Add(a);
         _session.Send(new Nova68.Host.DebugCommand("breakpoints", addresses.Distinct().ToArray()));
+    }
+
+    private CrtSettingsWindow? _crtWindow;
+
+    /// <summary>The picture tube's sliders: a running machine window follows them at once.</summary>
+    private void ShowCrtSettings()
+    {
+        if (_crtWindow is not null)
+        {
+            _crtWindow.Activate();
+            return;
+        }
+        _crtWindow = new CrtSettingsWindow();
+        _crtWindow.Closed += (_, _) => _crtWindow = null;
+        _crtWindow.Show(this);
     }
 
     // ── The profiler ─────────────────────────────────────────────────

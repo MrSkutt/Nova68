@@ -11,7 +11,19 @@ namespace Nova68.Host;
 public sealed class CrtFilter
 {
     /// <summary>A look: each 0–1, the brightness 1 = as the picture is.</summary>
-    public sealed record Look(string Name, float Scanlines, float Curvature, float Mask, float Vignette, float Brightness, float Softness);
+    public sealed record Look(string Name, float Scanlines, float Curvature, float Mask, float Vignette, float Brightness, float Softness)
+    {
+        /// <summary>In percent, in the order of SCREEN CRT: scanlines, curvature, mask, vignette, brightness, softness.</summary>
+        public int[] Percent => [.. new[] { Scanlines, Curvature, Mask, Vignette, Brightness, Softness }.Select(v => (int)MathF.Round(v * 100))];
+
+        /// <summary>A look from percentages (the brightness 50–200, the rest 0–100); one of the ready-made ones if it is the same.</summary>
+        public static Look FromPercent(int[] p, string name = "custom")
+        {
+            float V(int i, float lo, float hi, float standard) => i < p.Length ? Math.Clamp(p[i] / 100f, lo, hi) : standard;
+            var look = new Look(name, V(0, 0, 1, 0.55f), V(1, 0, 1, 0.5f), V(2, 0, 1, 0.5f), V(3, 0, 1, 0.5f), V(4, 0.5f, 2, 1.22f), V(5, 0, 1, 1f));
+            return Looks.FirstOrDefault(l => l.Percent.SequenceEqual(look.Percent)) ?? look;
+        }
+    }
 
     /// <summary>AMOS Like Basic's ready-made looks.</summary>
     public static readonly Look[] Looks =
@@ -135,4 +147,45 @@ public sealed class CrtFilter
         var t = Math.Clamp((x - e0) / (e1 - e0), 0, 1);
         return t * t * (3 - 2 * t);
     }
+}
+
+/// <summary>
+/// The user's picture tube, kept in a file that the machine window, the editor's CRT Settings and
+/// exported apps share: on or off, and the six percentages. The window reads it again when it changes.
+/// </summary>
+public static class CrtSettings
+{
+    private sealed record Stored(bool On, int[] Values);
+
+    public static string File => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Nova68", "crt.json");
+
+    /// <summary>The look, or null for off; and the values last set (also kept while it is off).</summary>
+    public static (CrtFilter.Look? Look, int[] Values) Load()
+    {
+        try
+        {
+            if (System.IO.File.Exists(File) &&
+                System.Text.Json.JsonSerializer.Deserialize<Stored>(System.IO.File.ReadAllText(File)) is { Values: { Length: 6 } v } s)
+                return (s.On ? CrtFilter.Look.FromPercent(v) : null, v);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+        }
+        return (null, CrtFilter.Looks[0].Percent);
+    }
+
+    public static void Save(bool on, int[] values)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(File)!);
+            System.IO.File.WriteAllText(File, System.Text.Json.JsonSerializer.Serialize(new Stored(on, values)));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    /// <summary>The line for a Basic program that wants this look.</summary>
+    public static string BasicLine(bool on, int[] v) => on ? $"SCREEN CRT 1, {string.Join(", ", v)}" : "SCREEN CRT 0";
 }
