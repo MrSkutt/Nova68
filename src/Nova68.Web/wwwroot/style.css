@@ -11,6 +11,9 @@
 
 * { box-sizing: border-box; }
 
+/* hidden wins over the display of a class (the overlays are flex) */
+[hidden] { display: none !important; }
+
 body {
   margin: 0;
   background: var(--bg);

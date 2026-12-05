@@ -12,6 +12,7 @@ const startButton = $('start');
 const status = $('status');
 
 let image = ctx.createImageData(canvas.width, canvas.height);
+let pixels = new Uint8Array(image.data.buffer);   // the view .NET copies into (it wants a Uint8Array)
 let audio = null;          // { context, node }
 let soundOn = true;
 let running = false;
@@ -28,9 +29,10 @@ function show(view, width, height) {
     canvas.width = width;
     canvas.height = height;
     image = ctx.createImageData(width, height);
+    pixels = new Uint8Array(image.data.buffer);
     machineBox.classList.toggle('four-three', width * 3 === height * 4);
   }
-  view.copyTo(image.data);
+  view.copyTo(pixels);
   ctx.putImageData(image, 0, 0);
 }
 
@@ -49,9 +51,12 @@ const nova = (await getAssemblyExports(getConfig().mainAssemblyName)).Nova68.Web
 const fetchBytes = async url => new Uint8Array(await (await fetch(url)).arrayBuffer());
 const [examples, sdk] = await Promise.all([fetchBytes('examples.zip'), fetchBytes('sdk.zip')]);
 
+// ?run=asm/overdrive/overdrive.n68: a link straight to an example
+const params = new URLSearchParams(location.search);
+const example = params.get('run');
+
 startButton.disabled = false;
-$('start-text').textContent = 'Start Nova 68';
-if (new URLSearchParams(location.search).has('autostart')) startButton.click();
+$('start-text').textContent = example ? `Start ${example.split('/').pop().replace(/\.n68$/i, '')}` : 'Start Nova 68';
 
 let starting = null;
 function startMachine() {
@@ -59,6 +64,7 @@ function startMachine() {
     startButton.hidden = true;
     const rate = await startAudio();
     nova.Start(examples, sdk, rate);
+    if (example && !nova.RunExample(example)) say(`There is no example ${example}: here is the list.`, true);
     running = true;
     canvas.focus();
     requestAnimationFrame(tick);
@@ -73,8 +79,12 @@ async function startAudio() {
     await context.audioWorklet.addModule('audio.js');
     const node = new AudioWorkletNode(context, 'nova-audio', { outputChannelCount: [2] });
     node.connect(context.destination);
-    await context.resume();
     audio = { context, node };
+    // Browsers let sound start only from a click or a key: not waited for, it starts at the
+    // first one (opening a file may not count, and the promise would wait for ever)
+    const wake = () => { if (context.state !== 'running') context.resume(); };
+    wake();
+    for (const kind of ['pointerdown', 'keydown']) window.addEventListener(kind, wake, true);
     return context.sampleRate;
   } catch (e) {
     say('No sound: ' + e.message, true);
@@ -90,6 +100,20 @@ let owed = 0;
 
 function tick(now) {
   if (!running) return;
+  try {
+    frame(now);
+  } catch (e) {
+    running = false;
+    say(`The machine stopped: ${e.message ?? e}`, true);
+    console.error(e);
+    return;
+  }
+  requestAnimationFrame(tick);
+}
+
+
+function frame(now) {
+  if (!running) return;
   if (last === 0 || now - last > 250) owed = frameMs;     // the first frame, or back from a hidden tab
   else owed += now - last;
   last = now;
@@ -98,7 +122,6 @@ function tick(now) {
   frames = Math.min(frames, 4);
   pollPads();
   if (frames > 0) nova.RunFrames(frames);
-  requestAnimationFrame(tick);
 }
 
 // ── Keys: the browser's key codes as USB HID codes, as the machine wants them ──
@@ -253,3 +276,6 @@ window.addEventListener('drop', e => {
   $('drop').hidden = true;
   runFiles([...e.dataTransfer.files]);
 });
+
+// ?autostart: start at once (for testing; the sound waits for the first click or key)
+if (params.has('autostart')) startMachine();
