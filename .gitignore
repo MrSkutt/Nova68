@@ -502,3 +502,6 @@ docs/manual/build/
 # Written by examples/basic/blaster when it runs
 examples/basic/blaster/blaster.hi
 out/
+
+# made by make_assets.py, a look at the graphics
+examples/asm/greenwood/preview.png
