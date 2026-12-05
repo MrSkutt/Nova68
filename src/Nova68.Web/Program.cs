@@ -95,6 +95,19 @@ public static partial class Program
         m.Reset();
     }
 
+    /// <summary>Runs one of the examples ("asm/overdrive/overdrive.n68"), in its own folder. False if there is no such.</summary>
+    [JSExport]
+    public static bool RunExample(string path)
+    {
+        if (s_machine is not { } m) return false;
+        var full = Path.GetFullPath(Path.Combine(Examples, path.TrimStart('/')));
+        if (!full.StartsWith(Examples + "/", StringComparison.Ordinal) || !File.Exists(full)) return false;
+        m.Host.Mount(Path.GetDirectoryName(full));
+        m.Host.BootPath = Path.GetFileName(full);
+        m.Reset();
+        return true;
+    }
+
     /// <summary>A file the user opened, kept for <see cref="RunDropped"/>; the first call clears the old ones.</summary>
     [JSExport]
     public static void AddFile(string name, byte[] data, bool first)

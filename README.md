@@ -6,7 +6,7 @@ Nova 68 is an emulator for a computer that never existed. It has a real 68040 CP
 
 ![The sprite demo: parallax tile layers and rotating sprites](docs/images/sprites.png)
 
-**[Try it in your browser](https://mrskutt.github.io/Nova68/)**: the machine with all the examples, the demo Overdrive and the game Nova Blaster among them.
+**[Try it in your browser](https://mrskutt.github.io/Nova68/)**: the machine with all the examples. Straight to [the demo Overdrive](https://mrskutt.github.io/Nova68/?run=asm/overdrive/overdrive.n68) or [the game Nova Blaster](https://mrskutt.github.io/Nova68/?run=basic/blaster/blaster.n68).
 
 ## What it has
 
