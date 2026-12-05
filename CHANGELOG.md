@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The editor helps in the code: a list of what fits after two letters, for assembler and Basic, and a box describing the word under the pointer: instructions with their syntax and 68040 cycles (read from Musashi's tables by `tools/help/make_asm_help.py`), the hardware's registers and ROM calls from the SDK, Basic's commands from the manual, and the program's own names.
+- The debugger can change registers and memory (also the chips' registers) while the program is stopped.
+
 - File → Export as App… in the editor: a program as an app of its own for this computer, with the machine, the program and the files it reads; on macOS a Name.app.
 
 - The manual: one book about everything, the machine and its registers with examples in assembler, the assembler, the ROM, the song format and Nova 68 Basic, as chapters in `docs/manual` and as `docs/Nova 68 - Manual.pdf`, built by `tools/build_manual.py`.

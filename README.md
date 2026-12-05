@@ -171,7 +171,7 @@ The manual describes everything: the machine and its registers with examples in 
 | `docs` | The manual: its chapters in `docs/manual`, and the PDF |
 | `examples` | Example programs, source and built |
 | `tests` | Unit tests for the CPU, ROM, video, sound, timer, player, converter, assembler, editor and Basic |
-| `tools` | `build_manual.py`, which builds the manual; the icon; `make_app.sh` for the macOS app; `AlbCompare`, which checks the sound against AMOS Like Basic; and `rmac-precedence.py` |
+| `tools` | `build_manual.py`, which builds the manual; `help/make_asm_help.py`, the editor's help for the instructions; the icon; `make_app.sh` for the macOS app; `AlbCompare`, which checks the sound against AMOS Like Basic; and `rmac-precedence.py` |
 
 ## Status
 

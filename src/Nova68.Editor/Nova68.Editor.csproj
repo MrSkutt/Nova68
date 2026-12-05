@@ -10,6 +10,9 @@
 
   <ItemGroup>
     <EmbeddedResource Include="..\..\tools\icon\icon256.png" LogicalName="Nova68.Icon" Link="icon256.png" />
+    <!-- The help when typing and hovering: the instructions (tools/help/make_asm_help.py) and the manual's Basic tables -->
+    <EmbeddedResource Include="Assets\asm_help.json" LogicalName="Nova68.AsmHelp" />
+    <EmbeddedResource Include="..\..\docs\manual\4*.md" LogicalName="Nova68.Manual.%(Filename)" Link="Manual\%(Filename)%(Extension)" />
     <!-- for apps exported on macOS -->
     <None Include="..\..\tools\icon\Nova68.icns" Link="Nova68.icns" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

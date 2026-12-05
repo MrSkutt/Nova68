@@ -36,6 +36,11 @@ The editor is where you write and run programs. **File → New** starts an assem
 
 **View → Theme** chooses between the themes of AMOS Like Basic, among them the Amiga's Workbench with the Topaz font and the C64.
 
+### Help in the code
+
+- **Completion:** after two letters of a word a list shows what fits, with what each does: in assembler the instructions (where an instruction goes), the hardware's registers and the ROM's calls, and the program's own labels; in Basic the commands, the functions and the program's variables, procedures and labels. Enter or Tab takes the choice, Esc closes the list.
+- **Hovering:** rest the pointer on a word and a box describes it: an instruction with its syntax and how many cycles it takes on the 68040 (as Nova 68 counts them), a register of the hardware or a ROM call with its value and comment from the SDK, a Basic command or function with its syntax from this manual, or the program's own constant or label.
+
 ### The debugger
 
 The program always runs with the debugger beside it, so it can be stopped at any time:
@@ -50,6 +55,8 @@ The program always runs with the debugger beside it, so it can be stopped at any
 | Shift+Cmd+P (Shift+Ctrl+P) | The sprites and the palette, live |
 
 When the program has stopped, the debugger shows the registers, the code disassembled and memory. In Basic the steps and breakpoints are on the Basic lines.
+
+Registers and memory can be changed while the program is stopped: write what to change and the new value in the row under the registers, and press Enter or **Set**. What is a register (`D0`–`D7`, `A0`–`A7`, `SP`, `PC`, `SR`, `USP`, `SSP`), or an address or symbol with `.b`, `.w` or `.l` (`$FF010000.w`, `score.l`); memory is written through the bus, so the chips' registers can be changed too. The value can be `$1F`, `%101`, `42` or `-1`. Double-clicking a register, or a row's address in the memory view, fills the row in.
 
 ## Exporting a program as an app
 
