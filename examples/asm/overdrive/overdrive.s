@@ -549,48 +549,75 @@ plasma_frame:
         cmp.l   #128,d6
         blo.s   .cyc
 
-        ; the storm: 256 balls on Lissajous curves, growing and shrinking
+        ; the storm: 256 balls on a curve that slowly changes its shape, with a wave sweeping
+        ; along it up and down, and the balls growing and shrinking (angles of sin1024)
+        lea     sin1024,a1
         lea     VID+VID_SPRITE,a2
+        move.l  d7,d0                           ; how the curve bends now: −8…8 per ball
+        and.w   #1023,d0
+        move.w  (a1,d0.w*2),a3
         moveq   #0,d6                           ; the ball
-.ball:  move.l  d6,d0
-        lsl.l   #2,d0
+.ball:  ; x = 152 + sin(16 i + 3 t + i · bend) · 140
+        move.l  d6,d0
+        lsl.l   #4,d0
         move.l  d7,d1
-        add.l   d1,d1
+        mulu.w  #3,d1
         add.l   d1,d0
-        bsr     sin256
-        muls.w  #148,d0
-        asr.l   #7,d0
+        move.w  a3,d1
+        muls.w  d6,d1
+        asr.l   #8,d1
+        asr.l   #3,d1
+        add.l   d1,d0
+        and.w   #1023,d0
+        move.w  (a1,d0.w*2),d0
+        muls.w  #140,d0
+        asr.l   #8,d0
+        asr.l   #6,d0
         add.w   #152,d0
         swap    d0
         clr.w   d0
         move.l  d0,SPR_X(a2)
+        ; y = 82 + sin(24 i + 5 t) · 40 + sin(4 i − 2 t) · 34: the sweep
         move.l  d6,d0
-        mulu.w  #3,d0
+        mulu.w  #24,d0
         move.l  d7,d1
-        mulu.w  #3,d1
+        mulu.w  #5,d1
         add.l   d1,d0
-        add.l   #64,d0
-        bsr     sin256
-        muls.w  #80,d0
-        asr.l   #7,d0
+        and.w   #1023,d0
+        move.w  (a1,d0.w*2),d2
+        muls.w  #40,d2
+        move.l  d6,d0
+        lsl.l   #2,d0
+        move.l  d7,d1
+        add.l   d1,d1
+        sub.l   d1,d0
+        and.w   #1023,d0
+        move.w  (a1,d0.w*2),d0
+        muls.w  #34,d0
+        add.l   d2,d0
+        asr.l   #8,d0
+        asr.l   #6,d0
         add.w   #82,d0
         swap    d0
         clr.w   d0
         move.l  d0,SPR_Y(a2)
+        ; the zoom: 0.5…1.5, a pulse running along the chain
         move.l  d6,d0
-        lsl.l   #3,d0
+        lsl.l   #5,d0
         move.l  d7,d1
-        lsl.l   #2,d1
+        mulu.w  #6,d1
         add.l   d1,d0
-        bsr     sin256
-        muls.w  #258,d0                         ; −0.5…0.5
-        add.l   #$10000,d0                      ; 0.5…1.5
+        and.w   #1023,d0
+        move.w  (a1,d0.w*2),d0
+        ext.l   d0
+        asl.l   #1,d0                           ; ±0.5 in 16.16
+        add.l   #$10000,d0
         move.l  d0,SPR_SCALEX(a2)
         move.l  d0,SPR_SCALEY(a2)
         lea     VID_SPRITE_SIZE(a2),a2
         addq.l  #1,d6
         cmp.l   #256,d6
-        blo.s   .ball
+        blo     .ball
         rts
 
 ; Colours 128–255 run along the rainbow: D7 = the time
