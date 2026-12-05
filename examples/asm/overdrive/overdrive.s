@@ -17,7 +17,7 @@
 
 PARTS           equ     4
 FIRST_PART      equ     0                       ; 1–3 starts at that part, for trying it
-PART_FRAMES     equ     900                     ; 15 seconds each
+PART_FRAMES     equ     1800                    ; 30 seconds each
 CW              equ     32                      ; a character of the font: 32 × 25
 CH              equ     25
 GLYPH           equ     CW*CH
