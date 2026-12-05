@@ -1,0 +1,1087 @@
+{
+ "abcd": {
+  "syntax": "abcd Dy,Dx / abcd -(Ay),-(Ax)",
+  "text": "Adds two BCD bytes with the X flag.",
+  "cycles": "4–16"
+ },
+ "add": {
+  "syntax": "add.s <ea>,Dn / add.s Dn,<ea>",
+  "text": "Adds.",
+  "cycles": "2–4"
+ },
+ "adda": {
+  "syntax": "adda.s <ea>,An",
+  "text": "Adds to an address register; the flags stay.",
+  "cycles": "2"
+ },
+ "addi": {
+  "syntax": "addi.s #data,<ea>",
+  "text": "Adds a constant.",
+  "cycles": "2–4"
+ },
+ "addq": {
+  "syntax": "addq.s #1–8,<ea>",
+  "text": "Adds 1 to 8, quickly. To an address register the flags stay.",
+  "cycles": "2–4"
+ },
+ "addx": {
+  "syntax": "addx.s Dy,Dx / addx.s -(Ay),-(Ax)",
+  "text": "Adds with the X flag, for numbers longer than 32 bits.",
+  "cycles": "2–12"
+ },
+ "and": {
+  "syntax": "and.s <ea>,Dn / and.s Dn,<ea>",
+  "text": "Bitwise AND.",
+  "cycles": "2–4"
+ },
+ "andi": {
+  "syntax": "andi.s #data,<ea> / andi #data,ccr / andi #data,sr",
+  "text": "Bitwise AND with a constant; to SR it is privileged.",
+  "cycles": "2–12"
+ },
+ "asl": {
+  "syntax": "asl.s #1–8,Dn / asl.s Dx,Dy / asl <ea>",
+  "text": "Arithmetic shift left: multiplies by 2 per step; V is set if the sign changes.",
+  "cycles": "6–8"
+ },
+ "asr": {
+  "syntax": "asr.s #1–8,Dn / asr.s Dx,Dy / asr <ea>",
+  "text": "Arithmetic shift right: divides by 2 per step, keeping the sign.",
+  "cycles": "5–6"
+ },
+ "bchg": {
+  "syntax": "bchg Dn,<ea> / bchg #bit,<ea>",
+  "text": "Tests a bit (Z = it was 0) and flips it.",
+  "cycles": "4"
+ },
+ "bclr": {
+  "syntax": "bclr Dn,<ea> / bclr #bit,<ea>",
+  "text": "Tests a bit (Z = it was 0) and clears it.",
+  "cycles": "4"
+ },
+ "bset": {
+  "syntax": "bset Dn,<ea> / bset #bit,<ea>",
+  "text": "Tests a bit (Z = it was 0) and sets it.",
+  "cycles": "4"
+ },
+ "btst": {
+  "syntax": "btst Dn,<ea> / btst #bit,<ea>",
+  "text": "Tests a bit: Z is set if it is 0. In a data register bits 0–31, in memory 0–7.",
+  "cycles": "4"
+ },
+ "bkpt": {
+  "syntax": "bkpt #0–7",
+  "text": "A breakpoint for a debugger: an illegal instruction on Nova 68.",
+  "cycles": "10"
+ },
+ "bra": {
+  "syntax": "bra.s label / bra label",
+  "text": "Branches always. .s reaches ±128 bytes, without a size ±32 KB.",
+  "cycles": "10"
+ },
+ "bsr": {
+  "syntax": "bsr.s label / bsr label",
+  "text": "Calls a subroutine: pushes the return address and branches.",
+  "cycles": "7"
+ },
+ "cas": {
+  "syntax": "cas.s Dc,Du,<ea>",
+  "text": "Compares <ea> with Dc; if equal writes Du, else loads <ea> into Dc. Atomic.",
+  "cycles": "12"
+ },
+ "chk": {
+  "syntax": "chk.s <ea>,Dn",
+  "text": "Raises the CHK exception if Dn is below 0 or above <ea>.",
+  "cycles": "8"
+ },
+ "clr": {
+  "syntax": "clr.s <ea>",
+  "text": "Sets to 0.",
+  "cycles": "2–4"
+ },
+ "cmp": {
+  "syntax": "cmp.s <ea>,Dn",
+  "text": "Compares: Dn − <ea> sets the flags only.",
+  "cycles": "2"
+ },
+ "cmpa": {
+  "syntax": "cmpa.s <ea>,An",
+  "text": "Compares with an address register (a word is sign-extended).",
+  "cycles": "4"
+ },
+ "cmpi": {
+  "syntax": "cmpi.s #data,<ea>",
+  "text": "Compares with a constant.",
+  "cycles": "2–9"
+ },
+ "cmpm": {
+  "syntax": "cmpm.s (Ay)+,(Ax)+",
+  "text": "Compares memory with memory, both moving on.",
+  "cycles": "9"
+ },
+ "divs": {
+  "syntax": "divs.w <ea>,Dn / divs.l <ea>,Dq / divs.l <ea>,Dr:Dq",
+  "text": "Signed division. .w: Dn = remainder << 16 | quotient. Division by 0 raises an exception.",
+  "cycles": "56–84"
+ },
+ "divu": {
+  "syntax": "divu.w <ea>,Dn / divu.l <ea>,Dq / divu.l <ea>,Dr:Dq",
+  "text": "Unsigned division. .w: Dn = remainder << 16 | quotient.",
+  "cycles": "44–84"
+ },
+ "divsl": {
+  "syntax": "divsl.l <ea>,Dr:Dq",
+  "text": "Signed 32-bit division with the remainder in Dr.",
+  "cycles": "84"
+ },
+ "divul": {
+  "syntax": "divul.l <ea>,Dr:Dq",
+  "text": "Unsigned 32-bit division with the remainder in Dr.",
+  "cycles": "84"
+ },
+ "eor": {
+  "syntax": "eor.s Dn,<ea>",
+  "text": "Bitwise exclusive OR.",
+  "cycles": "2–4"
+ },
+ "eori": {
+  "syntax": "eori.s #data,<ea> / eori #data,ccr / eori #data,sr",
+  "text": "Exclusive OR with a constant.",
+  "cycles": "2–12"
+ },
+ "exg": {
+  "syntax": "exg Rx,Ry",
+  "text": "Swaps two registers.",
+  "cycles": "2"
+ },
+ "ext": {
+  "syntax": "ext.w Dn / ext.l Dn",
+  "text": "Sign-extends: byte → word, or word → long.",
+  "cycles": "4"
+ },
+ "extb": {
+  "syntax": "extb.l Dn",
+  "text": "Sign-extends a byte to a long.",
+  "cycles": "4"
+ },
+ "illegal": {
+  "syntax": "illegal",
+  "text": "Raises the illegal instruction exception.",
+  "cycles": "4"
+ },
+ "jmp": {
+  "syntax": "jmp <ea>",
+  "text": "Jumps.",
+  "cycles": "0"
+ },
+ "jsr": {
+  "syntax": "jsr <ea>",
+  "text": "Calls a subroutine anywhere.",
+  "cycles": "0"
+ },
+ "lea": {
+  "syntax": "lea <ea>,An",
+  "text": "Loads an address (not what is there): lea 8(a0),a1, lea label,a0.",
+  "cycles": "2"
+ },
+ "link": {
+  "syntax": "link An,#displacement",
+  "text": "Makes a stack frame: pushes An, An = SP, SP += displacement (negative for local space).",
+  "cycles": "5–6"
+ },
+ "lsl": {
+  "syntax": "lsl.s #1–8,Dn / lsl.s Dx,Dy / lsl <ea>",
+  "text": "Logical shift left: multiplies an unsigned number by 2 per step.",
+  "cycles": "4–6"
+ },
+ "lsr": {
+  "syntax": "lsr.s #1–8,Dn / lsr.s Dx,Dy / lsr <ea>",
+  "text": "Logical shift right: divides an unsigned number by 2 per step.",
+  "cycles": "4–6"
+ },
+ "move": {
+  "syntax": "move.s <ea>,<ea> / move <ea>,ccr / move sr,<ea> / move usp,An",
+  "text": "Copies a value, setting N and Z. To SR it is privileged.",
+  "cycles": "2–8"
+ },
+ "movea": {
+  "syntax": "movea.s <ea>,An",
+  "text": "Copies to an address register (a word is sign-extended); the flags stay.",
+  "cycles": "2"
+ },
+ "movem": {
+  "syntax": "movem.s d0-d3/a0,-(sp) / movem.s (sp)+,d0-d3/a0",
+  "text": "Saves or loads several registers at once.",
+  "cycles": "4–11"
+ },
+ "movep": {
+  "syntax": "movep.s Dx,d(Ay) / movep.s d(Ay),Dx",
+  "text": "Moves to or from every other byte in memory (for old 8-bit chips).",
+  "cycles": "11–18"
+ },
+ "moveq": {
+  "syntax": "moveq #−128–127,Dn",
+  "text": "Loads a small constant, sign-extended to a long, quickly.",
+  "cycles": "2"
+ },
+ "movec": {
+  "syntax": "movec Rc,Rn / movec Rn,Rc",
+  "text": "Moves to or from a control register (VBR, CACR …). Privileged.",
+  "cycles": "6–12"
+ },
+ "move16": {
+  "syntax": "move16 (Ax)+,(Ay)+",
+  "text": "Copies 16 bytes, aligned, from memory to memory.",
+  "cycles": "4"
+ },
+ "muls": {
+  "syntax": "muls.w <ea>,Dn / muls.l <ea>,Dn / muls.l <ea>,Dh:Dl",
+  "text": "Signed multiplication. .w gives a 32-bit result.",
+  "cycles": "27–43"
+ },
+ "mulu": {
+  "syntax": "mulu.w <ea>,Dn / mulu.l <ea>,Dn / mulu.l <ea>,Dh:Dl",
+  "text": "Unsigned multiplication. .w gives a 32-bit result.",
+  "cycles": "27–43"
+ },
+ "nbcd": {
+  "syntax": "nbcd <ea>",
+  "text": "Negates a BCD byte with the X flag.",
+  "cycles": "6"
+ },
+ "neg": {
+  "syntax": "neg.s <ea>",
+  "text": "Negates: 0 − value.",
+  "cycles": "2–4"
+ },
+ "negx": {
+  "syntax": "negx.s <ea>",
+  "text": "Negates with the X flag, for numbers longer than 32 bits.",
+  "cycles": "2–4"
+ },
+ "nop": {
+  "syntax": "nop",
+  "text": "Does nothing.",
+  "cycles": "2"
+ },
+ "not": {
+  "syntax": "not.s <ea>",
+  "text": "Flips every bit.",
+  "cycles": "2–4"
+ },
+ "or": {
+  "syntax": "or.s <ea>,Dn / or.s Dn,<ea>",
+  "text": "Bitwise OR.",
+  "cycles": "2–4"
+ },
+ "ori": {
+  "syntax": "ori.s #data,<ea> / ori #data,ccr / ori #data,sr",
+  "text": "Bitwise OR with a constant; to SR it is privileged.",
+  "cycles": "2–12"
+ },
+ "pack": {
+  "syntax": "pack -(Ax),-(Ay),#adj / pack Dx,Dy,#adj",
+  "text": "Packs two unpacked BCD digits into one byte.",
+  "cycles": "6–13"
+ },
+ "pea": {
+  "syntax": "pea <ea>",
+  "text": "Pushes an address on the stack.",
+  "cycles": "5"
+ },
+ "reset": {
+  "syntax": "reset",
+  "text": "Resets the outside hardware. Privileged; does nothing on Nova 68.",
+  "cycles": "0"
+ },
+ "rol": {
+  "syntax": "rol.s #1–8,Dn / rol.s Dx,Dy / rol <ea>",
+  "text": "Rotates left: the bits that go out come in at the right.",
+  "cycles": "7–8"
+ },
+ "ror": {
+  "syntax": "ror.s #1–8,Dn / ror.s Dx,Dy / ror <ea>",
+  "text": "Rotates right.",
+  "cycles": "7–8"
+ },
+ "roxl": {
+  "syntax": "roxl.s #1–8,Dn / roxl.s Dx,Dy / roxl <ea>",
+  "text": "Rotates left through the X flag.",
+  "cycles": "5–12"
+ },
+ "roxr": {
+  "syntax": "roxr.s #1–8,Dn / roxr.s Dx,Dy / roxr <ea>",
+  "text": "Rotates right through the X flag.",
+  "cycles": "5–12"
+ },
+ "rtd": {
+  "syntax": "rtd #displacement",
+  "text": "Returns and removes the arguments from the stack.",
+  "cycles": "10"
+ },
+ "rte": {
+  "syntax": "rte",
+  "text": "Returns from an exception or an interrupt. Privileged.",
+  "cycles": "20"
+ },
+ "rtr": {
+  "syntax": "rtr",
+  "text": "Returns, loading the flags (CCR) from the stack first.",
+  "cycles": "14"
+ },
+ "rts": {
+  "syntax": "rts",
+  "text": "Returns from a subroutine.",
+  "cycles": "10"
+ },
+ "sbcd": {
+  "syntax": "sbcd Dy,Dx / sbcd -(Ay),-(Ax)",
+  "text": "Subtracts two BCD bytes with the X flag.",
+  "cycles": "4–16"
+ },
+ "stop": {
+  "syntax": "stop #sr",
+  "text": "Loads SR and waits for an interrupt. Privileged.",
+  "cycles": "8"
+ },
+ "sub": {
+  "syntax": "sub.s <ea>,Dn / sub.s Dn,<ea>",
+  "text": "Subtracts.",
+  "cycles": "2–4"
+ },
+ "suba": {
+  "syntax": "suba.s <ea>,An",
+  "text": "Subtracts from an address register; the flags stay.",
+  "cycles": "2"
+ },
+ "subi": {
+  "syntax": "subi.s #data,<ea>",
+  "text": "Subtracts a constant.",
+  "cycles": "2–4"
+ },
+ "subq": {
+  "syntax": "subq.s #1–8,<ea>",
+  "text": "Subtracts 1 to 8, quickly.",
+  "cycles": "2–4"
+ },
+ "subx": {
+  "syntax": "subx.s Dy,Dx / subx.s -(Ay),-(Ax)",
+  "text": "Subtracts with the X flag, for numbers longer than 32 bits.",
+  "cycles": "2–12"
+ },
+ "swap": {
+  "syntax": "swap Dn",
+  "text": "Swaps the two halves (words) of a data register.",
+  "cycles": "4"
+ },
+ "tas": {
+  "syntax": "tas <ea>",
+  "text": "Tests a byte and sets its top bit, atomically.",
+  "cycles": "4–12"
+ },
+ "trap": {
+  "syntax": "trap #0–15",
+  "text": "Raises a trap: a call to the system. TRAP #1 is the Nova 68 ROM (the rom macro).",
+  "cycles": "4"
+ },
+ "trapv": {
+  "syntax": "trapv",
+  "text": "Raises a trap if V is set.",
+  "cycles": "4"
+ },
+ "tst": {
+  "syntax": "tst.s <ea>",
+  "text": "Tests a value: sets N and Z, clears V and C.",
+  "cycles": "2–9"
+ },
+ "unlk": {
+  "syntax": "unlk An",
+  "text": "Removes a stack frame made by link: SP = An, pops An.",
+  "cycles": "6"
+ },
+ "unpk": {
+  "syntax": "unpk -(Ax),-(Ay),#adj / unpk Dx,Dy,#adj",
+  "text": "Unpacks a BCD byte into two digits.",
+  "cycles": "8–13"
+ },
+ "bhi": {
+  "syntax": "bhi.s label / bhi label",
+  "text": "Branches if higher (unsigned >), after a cmp, tst or arithmetic.",
+  "cycles": "6"
+ },
+ "dbhi": {
+  "syntax": "dbhi Dn,label",
+  "text": "Loops: unless higher (unsigned >), counts Dn.w down and branches while it has not passed −1.",
+  "cycles": "6"
+ },
+ "shi": {
+  "syntax": "shi <ea>",
+  "text": "Sets a byte to $FF if higher (unsigned >), else to 0.",
+  "cycles": "4–6"
+ },
+ "traphi": {
+  "syntax": "traphi",
+  "text": "Raises a trap if higher (unsigned >).",
+  "cycles": "4–8"
+ },
+ "bls": {
+  "syntax": "bls.s label / bls label",
+  "text": "Branches if lower or same (unsigned ≤), after a cmp, tst or arithmetic.",
+  "cycles": "6"
+ },
+ "dbls": {
+  "syntax": "dbls Dn,label",
+  "text": "Loops: unless lower or same (unsigned ≤), counts Dn.w down and branches while it has not passed −1.",
+  "cycles": "6"
+ },
+ "sls": {
+  "syntax": "sls <ea>",
+  "text": "Sets a byte to $FF if lower or same (unsigned ≤), else to 0.",
+  "cycles": "4–6"
+ },
+ "trapls": {
+  "syntax": "trapls",
+  "text": "Raises a trap if lower or same (unsigned ≤).",
+  "cycles": "4–8"
+ },
+ "bcc": {
+  "syntax": "bcc.s label / bcc label",
+  "text": "Branches if carry clear (unsigned ≥), after a cmp, tst or arithmetic.",
+  "cycles": "6"
+ },
+ "dbcc": {
+  "syntax": "dbcc Dn,label",
+  "text": "Loops: unless carry clear (unsigned ≥), counts Dn.w down and branches while it has not passed −1.",
+  "cycles": "6"
+ },
+ "scc": {
+  "syntax": "scc <ea>",
+  "text": "Sets a byte to $FF if carry clear (unsigned ≥), else to 0.",
+  "cycles": "4–6"
+ },
+ "trapcc": {
+  "syntax": "trapcc",
+  "text": "Raises a trap if carry clear (unsigned ≥).",
+  "cycles": "4–8"
+ },
+ "bhs": {
+  "syntax": "bhs.s label / bhs label",
+  "text": "Branches if higher or same (unsigned ≥), after a cmp, tst or arithmetic.",
+  "cycles": "6"
+ },
+ "dbhs": {
+  "syntax": "dbhs Dn,label",
+  "text": "Loops: unless higher or same (unsigned ≥), counts Dn.w down and branches while it has not passed −1.",
+  "cycles": "6"
+ },
+ "shs": {
+  "syntax": "shs <ea>",
+  "text": "Sets a byte to $FF if higher or same (unsigned ≥), else to 0.",
+  "cycles": "4–6"
+ },
+ "traphs": {
+  "syntax": "traphs",
+  "text": "Raises a trap if higher or same (unsigned ≥).",
+  "cycles": "4–8"
+ },
+ "bcs": {
+  "syntax": "bcs.s label / bcs label",
+  "text": "Branches if carry set (unsigned <), after a cmp, tst or arithmetic.",
+  "cycles": "6"
+ },
+ "dbcs": {
+  "syntax": "dbcs Dn,label",
+  "text": "Loops: unless carry set (unsigned <), counts Dn.w down and branches while it has not passed −1.",
+  "cycles": "6"
+ },
+ "scs": {
+  "syntax": "scs <ea>",
+  "text": "Sets a byte to $FF if carry set (unsigned <), else to 0.",
+  "cycles": "4–6"
+ },
+ "trapcs": {
+  "syntax": "trapcs",
+  "text": "Raises a trap if carry set (unsigned <).",
+  "cycles": "4–8"
+ },
+ "blo": {
+  "syntax": "blo.s label / blo label",
+  "text": "Branches if lower (unsigned <), after a cmp, tst or arithmetic.",
+  "cycles": "6"
+ },
+ "dblo": {
+  "syntax": "dblo Dn,label",
+  "text": "Loops: unless lower (unsigned <), counts Dn.w down and branches while it has not passed −1.",
+  "cycles": "6"
+ },
+ "slo": {
+  "syntax": "slo <ea>",
+  "text": "Sets a byte to $FF if lower (unsigned <), else to 0.",
+  "cycles": "4–6"
+ },
+ "traplo": {
+  "syntax": "traplo",
+  "text": "Raises a trap if lower (unsigned <).",
+  "cycles": "4–8"
+ },
+ "bne": {
+  "syntax": "bne.s label / bne label",
+  "text": "Branches if not equal, after a cmp, tst or arithmetic.",
+  "cycles": "6"
+ },
+ "dbne": {
+  "syntax": "dbne Dn,label",
+  "text": "Loops: unless not equal, counts Dn.w down and branches while it has not passed −1.",
+  "cycles": "6"
+ },
+ "sne": {
+  "syntax": "sne <ea>",
+  "text": "Sets a byte to $FF if not equal, else to 0.",
+  "cycles": "4–6"
+ },
+ "trapne": {
+  "syntax": "trapne",
+  "text": "Raises a trap if not equal.",
+  "cycles": "4–8"
+ },
+ "beq": {
+  "syntax": "beq.s label / beq label",
+  "text": "Branches if equal, after a cmp, tst or arithmetic.",
+  "cycles": "6"
+ },
+ "dbeq": {
+  "syntax": "dbeq Dn,label",
+  "text": "Loops: unless equal, counts Dn.w down and branches while it has not passed −1.",
+  "cycles": "6"
+ },
+ "seq": {
+  "syntax": "seq <ea>",
+  "text": "Sets a byte to $FF if equal, else to 0.",
+  "cycles": "4–6"
+ },
+ "trapeq": {
+  "syntax": "trapeq",
+  "text": "Raises a trap if equal.",
+  "cycles": "4–8"
+ },
+ "bvc": {
+  "syntax": "bvc.s label / bvc label",
+  "text": "Branches if no overflow, after a cmp, tst or arithmetic.",
+  "cycles": "6"
+ },
+ "dbvc": {
+  "syntax": "dbvc Dn,label",
+  "text": "Loops: unless no overflow, counts Dn.w down and branches while it has not passed −1.",
+  "cycles": "6"
+ },
+ "svc": {
+  "syntax": "svc <ea>",
+  "text": "Sets a byte to $FF if no overflow, else to 0.",
+  "cycles": "4–6"
+ },
+ "trapvc": {
+  "syntax": "trapvc",
+  "text": "Raises a trap if no overflow.",
+  "cycles": "4–8"
+ },
+ "bvs": {
+  "syntax": "bvs.s label / bvs label",
+  "text": "Branches if overflow, after a cmp, tst or arithmetic.",
+  "cycles": "6"
+ },
+ "dbvs": {
+  "syntax": "dbvs Dn,label",
+  "text": "Loops: unless overflow, counts Dn.w down and branches while it has not passed −1.",
+  "cycles": "6"
+ },
+ "svs": {
+  "syntax": "svs <ea>",
+  "text": "Sets a byte to $FF if overflow, else to 0.",
+  "cycles": "4–6"
+ },
+ "trapvs": {
+  "syntax": "trapvs",
+  "text": "Raises a trap if overflow.",
+  "cycles": "4–8"
+ },
+ "bpl": {
+  "syntax": "bpl.s label / bpl label",
+  "text": "Branches if plus (≥ 0), after a cmp, tst or arithmetic.",
+  "cycles": "6"
+ },
+ "dbpl": {
+  "syntax": "dbpl Dn,label",
+  "text": "Loops: unless plus (≥ 0), counts Dn.w down and branches while it has not passed −1.",
+  "cycles": "6"
+ },
+ "spl": {
+  "syntax": "spl <ea>",
+  "text": "Sets a byte to $FF if plus (≥ 0), else to 0.",
+  "cycles": "4–6"
+ },
+ "trappl": {
+  "syntax": "trappl",
+  "text": "Raises a trap if plus (≥ 0).",
+  "cycles": "4–8"
+ },
+ "bmi": {
+  "syntax": "bmi.s label / bmi label",
+  "text": "Branches if minus (< 0), after a cmp, tst or arithmetic.",
+  "cycles": "6"
+ },
+ "dbmi": {
+  "syntax": "dbmi Dn,label",
+  "text": "Loops: unless minus (< 0), counts Dn.w down and branches while it has not passed −1.",
+  "cycles": "6"
+ },
+ "smi": {
+  "syntax": "smi <ea>",
+  "text": "Sets a byte to $FF if minus (< 0), else to 0.",
+  "cycles": "4–6"
+ },
+ "trapmi": {
+  "syntax": "trapmi",
+  "text": "Raises a trap if minus (< 0).",
+  "cycles": "4–8"
+ },
+ "bge": {
+  "syntax": "bge.s label / bge label",
+  "text": "Branches if greater or equal (signed), after a cmp, tst or arithmetic.",
+  "cycles": "6"
+ },
+ "dbge": {
+  "syntax": "dbge Dn,label",
+  "text": "Loops: unless greater or equal (signed), counts Dn.w down and branches while it has not passed −1.",
+  "cycles": "6"
+ },
+ "sge": {
+  "syntax": "sge <ea>",
+  "text": "Sets a byte to $FF if greater or equal (signed), else to 0.",
+  "cycles": "4–6"
+ },
+ "trapge": {
+  "syntax": "trapge",
+  "text": "Raises a trap if greater or equal (signed).",
+  "cycles": "4–8"
+ },
+ "blt": {
+  "syntax": "blt.s label / blt label",
+  "text": "Branches if less than (signed), after a cmp, tst or arithmetic.",
+  "cycles": "6"
+ },
+ "dblt": {
+  "syntax": "dblt Dn,label",
+  "text": "Loops: unless less than (signed), counts Dn.w down and branches while it has not passed −1.",
+  "cycles": "6"
+ },
+ "slt": {
+  "syntax": "slt <ea>",
+  "text": "Sets a byte to $FF if less than (signed), else to 0.",
+  "cycles": "4–6"
+ },
+ "traplt": {
+  "syntax": "traplt",
+  "text": "Raises a trap if less than (signed).",
+  "cycles": "4–8"
+ },
+ "bgt": {
+  "syntax": "bgt.s label / bgt label",
+  "text": "Branches if greater than (signed), after a cmp, tst or arithmetic.",
+  "cycles": "6"
+ },
+ "dbgt": {
+  "syntax": "dbgt Dn,label",
+  "text": "Loops: unless greater than (signed), counts Dn.w down and branches while it has not passed −1.",
+  "cycles": "6"
+ },
+ "sgt": {
+  "syntax": "sgt <ea>",
+  "text": "Sets a byte to $FF if greater than (signed), else to 0.",
+  "cycles": "4–6"
+ },
+ "trapgt": {
+  "syntax": "trapgt",
+  "text": "Raises a trap if greater than (signed).",
+  "cycles": "4–8"
+ },
+ "ble": {
+  "syntax": "ble.s label / ble label",
+  "text": "Branches if less or equal (signed), after a cmp, tst or arithmetic.",
+  "cycles": "6"
+ },
+ "dble": {
+  "syntax": "dble Dn,label",
+  "text": "Loops: unless less or equal (signed), counts Dn.w down and branches while it has not passed −1.",
+  "cycles": "6"
+ },
+ "sle": {
+  "syntax": "sle <ea>",
+  "text": "Sets a byte to $FF if less or equal (signed), else to 0.",
+  "cycles": "4–6"
+ },
+ "traple": {
+  "syntax": "traple",
+  "text": "Raises a trap if less or equal (signed).",
+  "cycles": "4–8"
+ },
+ "dbf": {
+  "syntax": "dbf Dn,label",
+  "text": "Loops: counts Dn.w down and branches while it has not passed −1. The usual loop: n − 1 in Dn.",
+  "cycles": "6"
+ },
+ "dbra": {
+  "syntax": "dbra Dn,label",
+  "text": "The same as dbf: counts Dn.w down and branches while it has not passed −1.",
+  "cycles": "6"
+ },
+ "dbt": {
+  "syntax": "dbt Dn,label",
+  "text": "Never loops (the condition is always true).",
+  "cycles": "6"
+ },
+ "st": {
+  "syntax": "st <ea>",
+  "text": "Sets a byte to $FF.",
+  "cycles": "4–6"
+ },
+ "sf": {
+  "syntax": "sf <ea>",
+  "text": "Sets a byte to 0.",
+  "cycles": "4–6"
+ },
+ "fmove": {
+  "syntax": "fmove.p <ea>,FPn / fmove.p FPn,<ea> / fmove.l <ea>,fpcr",
+  "text": "Copies a floating-point value, converting between sizes (.b .w .l .s .d .x .p).",
+  "cycles": "4"
+ },
+ "fmovem": {
+  "syntax": "fmovem.x fp0-fp3,-(sp) / fmovem.x (sp)+,fp0-fp3",
+  "text": "Saves or loads several FPU registers.",
+  "cycles": ""
+ },
+ "fadd": {
+  "syntax": "fadd.p <ea>,FPn",
+  "text": "Floating-point add.",
+  "cycles": "9"
+ },
+ "fsub": {
+  "syntax": "fsub.p <ea>,FPn",
+  "text": "Floating-point subtract.",
+  "cycles": "9"
+ },
+ "fmul": {
+  "syntax": "fmul.p <ea>,FPn",
+  "text": "Floating-point multiply.",
+  "cycles": "11"
+ },
+ "fdiv": {
+  "syntax": "fdiv.p <ea>,FPn",
+  "text": "Floating-point divide.",
+  "cycles": "43"
+ },
+ "fsgldiv": {
+  "syntax": "fsgldiv.p <ea>,FPn",
+  "text": "Divides in single precision.",
+  "cycles": "43"
+ },
+ "fsglmul": {
+  "syntax": "fsglmul.p <ea>,FPn",
+  "text": "Multiplies in single precision.",
+  "cycles": "11"
+ },
+ "fmod": {
+  "syntax": "fmod.p <ea>,FPn",
+  "text": "The remainder, with the quotient rounded towards zero (like C's fmod).",
+  "cycles": "43"
+ },
+ "frem": {
+  "syntax": "frem.p <ea>,FPn",
+  "text": "The IEEE remainder: the quotient rounded to the nearest.",
+  "cycles": "43"
+ },
+ "fscale": {
+  "syntax": "fscale.p <ea>,FPn",
+  "text": "Multiplies by 2 to the power of the whole part of <ea>.",
+  "cycles": "41"
+ },
+ "fcmp": {
+  "syntax": "fcmp.p <ea>,FPn",
+  "text": "Compares FPn with <ea>, for fbcc.",
+  "cycles": "7"
+ },
+ "ftst": {
+  "syntax": "ftst.p <ea>",
+  "text": "Tests a value, for fbcc.",
+  "cycles": "7"
+ },
+ "fabs": {
+  "syntax": "fabs.p <ea>,FPn",
+  "text": "The absolute value.",
+  "cycles": "3"
+ },
+ "fneg": {
+  "syntax": "fneg.p <ea>,FPn",
+  "text": "Negates.",
+  "cycles": "3"
+ },
+ "fsqrt": {
+  "syntax": "fsqrt.p <ea>,FPn",
+  "text": "The square root.",
+  "cycles": "109"
+ },
+ "fint": {
+  "syntax": "fint.p <ea>,FPn",
+  "text": "The whole part, rounded as FPCR says (to the nearest).",
+  "cycles": ""
+ },
+ "fintrz": {
+  "syntax": "fintrz.p <ea>,FPn",
+  "text": "The whole part, rounded towards zero.",
+  "cycles": ""
+ },
+ "fgetexp": {
+  "syntax": "fgetexp.p <ea>,FPn",
+  "text": "The exponent, as a value.",
+  "cycles": "6"
+ },
+ "fgetman": {
+  "syntax": "fgetman.p <ea>,FPn",
+  "text": "The mantissa, 1 ≤ |m| < 2.",
+  "cycles": "31"
+ },
+ "fsin": {
+  "syntax": "fsin.p <ea>,FPn",
+  "text": "The sine (radians).",
+  "cycles": "400"
+ },
+ "fcos": {
+  "syntax": "fcos.p <ea>,FPn",
+  "text": "The cosine (radians).",
+  "cycles": "400"
+ },
+ "ftan": {
+  "syntax": "ftan.p <ea>,FPn",
+  "text": "The tangent.",
+  "cycles": "400"
+ },
+ "fasin": {
+  "syntax": "fasin.p <ea>,FPn",
+  "text": "Arc sine.",
+  "cycles": "400"
+ },
+ "facos": {
+  "syntax": "facos.p <ea>,FPn",
+  "text": "Arc cosine.",
+  "cycles": "400"
+ },
+ "fatan": {
+  "syntax": "fatan.p <ea>,FPn",
+  "text": "Arc tangent.",
+  "cycles": "400"
+ },
+ "fsinh": {
+  "syntax": "fsinh.p <ea>,FPn",
+  "text": "Hyperbolic sine.",
+  "cycles": "400"
+ },
+ "fcosh": {
+  "syntax": "fcosh.p <ea>,FPn",
+  "text": "Hyperbolic cosine.",
+  "cycles": "400"
+ },
+ "ftanh": {
+  "syntax": "ftanh.p <ea>,FPn",
+  "text": "Hyperbolic tangent.",
+  "cycles": "400"
+ },
+ "fatanh": {
+  "syntax": "fatanh.p <ea>,FPn",
+  "text": "Hyperbolic arc tangent.",
+  "cycles": "400"
+ },
+ "fetox": {
+  "syntax": "fetox.p <ea>,FPn",
+  "text": "e to the power of x.",
+  "cycles": "400"
+ },
+ "fetoxm1": {
+  "syntax": "fetoxm1.p <ea>,FPn",
+  "text": "e to the power of x, minus 1 (exact for small x).",
+  "cycles": "400"
+ },
+ "ftwotox": {
+  "syntax": "ftwotox.p <ea>,FPn",
+  "text": "2 to the power of x.",
+  "cycles": "400"
+ },
+ "ftentox": {
+  "syntax": "ftentox.p <ea>,FPn",
+  "text": "10 to the power of x.",
+  "cycles": "400"
+ },
+ "flogn": {
+  "syntax": "flogn.p <ea>,FPn",
+  "text": "The natural logarithm.",
+  "cycles": "400"
+ },
+ "flognp1": {
+  "syntax": "flognp1.p <ea>,FPn",
+  "text": "ln(1 + x), exact for small x.",
+  "cycles": "400"
+ },
+ "flog10": {
+  "syntax": "flog10.p <ea>,FPn",
+  "text": "The logarithm with base 10.",
+  "cycles": "400"
+ },
+ "flog2": {
+  "syntax": "flog2.p <ea>,FPn",
+  "text": "The logarithm with base 2.",
+  "cycles": "400"
+ },
+ "fnop": {
+  "syntax": "fnop",
+  "text": "Does nothing in the FPU.",
+  "cycles": ""
+ },
+ "fbeq": {
+  "syntax": "fbeq label",
+  "text": "Branches if the last FPU result or compare was equal.",
+  "cycles": ""
+ },
+ "fseq": {
+  "syntax": "fseq <ea>",
+  "text": "Sets a byte to $FF if equal, else to 0.",
+  "cycles": ""
+ },
+ "fbne": {
+  "syntax": "fbne label",
+  "text": "Branches if the last FPU result or compare was not equal.",
+  "cycles": ""
+ },
+ "fsne": {
+  "syntax": "fsne <ea>",
+  "text": "Sets a byte to $FF if not equal, else to 0.",
+  "cycles": ""
+ },
+ "fbgt": {
+  "syntax": "fbgt label",
+  "text": "Branches if the last FPU result or compare was greater.",
+  "cycles": ""
+ },
+ "fsgt": {
+  "syntax": "fsgt <ea>",
+  "text": "Sets a byte to $FF if greater, else to 0.",
+  "cycles": ""
+ },
+ "fbge": {
+  "syntax": "fbge label",
+  "text": "Branches if the last FPU result or compare was greater or equal.",
+  "cycles": ""
+ },
+ "fsge": {
+  "syntax": "fsge <ea>",
+  "text": "Sets a byte to $FF if greater or equal, else to 0.",
+  "cycles": ""
+ },
+ "fblt": {
+  "syntax": "fblt label",
+  "text": "Branches if the last FPU result or compare was less.",
+  "cycles": ""
+ },
+ "fslt": {
+  "syntax": "fslt <ea>",
+  "text": "Sets a byte to $FF if less, else to 0.",
+  "cycles": ""
+ },
+ "fble": {
+  "syntax": "fble label",
+  "text": "Branches if the last FPU result or compare was less or equal.",
+  "cycles": ""
+ },
+ "fsle": {
+  "syntax": "fsle <ea>",
+  "text": "Sets a byte to $FF if less or equal, else to 0.",
+  "cycles": ""
+ },
+ "fbogt": {
+  "syntax": "fbogt label",
+  "text": "Branches if the last FPU result or compare was ordered greater.",
+  "cycles": ""
+ },
+ "fsogt": {
+  "syntax": "fsogt <ea>",
+  "text": "Sets a byte to $FF if ordered greater, else to 0.",
+  "cycles": ""
+ },
+ "fboge": {
+  "syntax": "fboge label",
+  "text": "Branches if the last FPU result or compare was ordered greater or equal.",
+  "cycles": ""
+ },
+ "fsoge": {
+  "syntax": "fsoge <ea>",
+  "text": "Sets a byte to $FF if ordered greater or equal, else to 0.",
+  "cycles": ""
+ },
+ "fbolt": {
+  "syntax": "fbolt label",
+  "text": "Branches if the last FPU result or compare was ordered less.",
+  "cycles": ""
+ },
+ "fsolt": {
+  "syntax": "fsolt <ea>",
+  "text": "Sets a byte to $FF if ordered less, else to 0.",
+  "cycles": ""
+ },
+ "fbole": {
+  "syntax": "fbole label",
+  "text": "Branches if the last FPU result or compare was ordered less or equal.",
+  "cycles": ""
+ },
+ "fsole": {
+  "syntax": "fsole <ea>",
+  "text": "Sets a byte to $FF if ordered less or equal, else to 0.",
+  "cycles": ""
+ },
+ "fbun": {
+  "syntax": "fbun label",
+  "text": "Branches if the last FPU result or compare was unordered (a NaN).",
+  "cycles": ""
+ },
+ "fsun": {
+  "syntax": "fsun <ea>",
+  "text": "Sets a byte to $FF if unordered (a NaN), else to 0.",
+  "cycles": ""
+ },
+ "fbor": {
+  "syntax": "fbor label",
+  "text": "Branches if the last FPU result or compare was ordered (no NaN).",
+  "cycles": ""
+ },
+ "fsor": {
+  "syntax": "fsor <ea>",
+  "text": "Sets a byte to $FF if ordered (no NaN), else to 0.",
+  "cycles": ""
+ },
+ "fbt": {
+  "syntax": "fbt label",
+  "text": "Branches if the last FPU result or compare was always.",
+  "cycles": ""
+ },
+ "fst": {
+  "syntax": "fst <ea>",
+  "text": "Sets a byte to $FF if always, else to 0.",
+  "cycles": ""
+ },
+ "fbf": {
+  "syntax": "fbf label",
+  "text": "Branches if the last FPU result or compare was never.",
+  "cycles": ""
+ },
+ "fsf": {
+  "syntax": "fsf <ea>",
+  "text": "Sets a byte to $FF if never, else to 0.",
+  "cycles": ""
+ }
+}

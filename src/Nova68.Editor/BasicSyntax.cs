@@ -6,6 +6,9 @@ namespace Nova68.Editor;
 /// </summary>
 public static class BasicSyntax
 {
+    public static IReadOnlyCollection<string> Keywords => Words;
+    public static IReadOnlyCollection<string> FunctionNames => Functions;
+
     private static readonly HashSet<string> Words = new(StringComparer.OrdinalIgnoreCase)
     {
         "PRINT", "IF", "THEN", "ELSE", "ELSEIF", "ENDIF", "END", "FOR", "TO", "STEP", "NEXT", "WHILE", "WEND", "REPEAT",

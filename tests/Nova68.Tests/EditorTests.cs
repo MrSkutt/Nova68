@@ -65,3 +65,39 @@ public class EditorTests
         }
     }
 }
+
+public class CodeHelpTests
+{
+    [Fact]
+    public void Instructions_have_their_syntax_and_cycles()
+    {
+        var move = Nova68.Editor.CodeHelp.Instruction("move.l");
+        Assert.NotNull(move);
+        Assert.Contains("move.s <ea>,<ea>", move.Syntax);
+        Assert.Equal("2–8", move.Cycles);
+        Assert.Equal("400", Nova68.Editor.CodeHelp.Instruction("fsin.x")!.Cycles);
+        Assert.NotNull(Nova68.Editor.CodeHelp.Instruction("dbra"));
+        Assert.Null(Nova68.Editor.CodeHelp.Instruction("nosuch"));
+    }
+
+    [Fact]
+    public void The_sdk_names_have_their_values_and_comments()
+    {
+        var mode = Nova68.Editor.CodeHelp.Sdk["VID_MODE"];
+        Assert.Equal("VID_MODE = $00", mode.Syntax);
+        Assert.Contains("mode", mode.Text);
+        Assert.Equal("ROM call", Nova68.Editor.CodeHelp.Sdk["ROM_PRINT"].Kind);
+    }
+
+    [Fact]
+    public void Basic_words_come_from_the_manual()
+    {
+        var zoom = Nova68.Editor.CodeHelp.BasicWord("SPRITE", "ZOOM");
+        Assert.NotNull(zoom);
+        Assert.StartsWith("SPRITE ZOOM", zoom.Syntax);
+        Assert.Contains("100 = normal", zoom.Text);
+        Assert.Equal("function", Nova68.Editor.CodeHelp.BasicWord("HITCIRCLE", null)!.Kind);
+        Assert.NotNull(Nova68.Editor.CodeHelp.BasicWord("PLAY", "MUSIC"));
+        Assert.True(Nova68.Editor.CodeHelp.Basic.Count > 100, $"{Nova68.Editor.CodeHelp.Basic.Count} Basic words");
+    }
+}

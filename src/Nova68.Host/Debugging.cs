@@ -10,7 +10,10 @@ namespace Nova68.Host;
 
 /// <summary>From the editor to the machine.</summary>
 /// <param name="Cmd">breakpoints, continue, pause, step, stepOver, stepFrame, reset, memory, video</param>
-public sealed record DebugCommand(string Cmd, uint[]? Addresses = null, uint Address = 0, int Length = 0);
+/// <param name="Register">setRegister: D0–D7, A0–A7, SP, PC, SR, USP or SSP</param>
+/// <param name="Value">setRegister and writeMemory: the new value</param>
+/// <param name="Length">memory: how many bytes; writeMemory: 1, 2 or 4</param>
+public sealed record DebugCommand(string Cmd, uint[]? Addresses = null, uint Address = 0, int Length = 0, string? Register = null, uint Value = 0);
 
 /// <summary>From the machine to the editor.</summary>
 /// <param name="Event">running, stopped, memory, video</param>
@@ -195,7 +198,35 @@ public sealed class MachineDebugger(Machine machine, DebugLink link)
             case "memory":
                 link.Send(new DebugEvent("memory", Address: cmd.Address, Data: Convert.ToHexString(Peek(cmd.Address, Math.Clamp(cmd.Length, 0, 65536)))));
                 break;
+            case "setRegister" when Paused && RegisterOf(cmd.Register) is { } reg:
+                machine.Cpu[reg] = cmd.Value;
+                SendStopped("edit");
+                break;
+            case "writeMemory" when Paused:
+                // Through the bus, so the chips' registers can be written too
+                switch (cmd.Length)
+                {
+                    case 1: machine.Bus.Write8(cmd.Address, (byte)cmd.Value); break;
+                    case 2: machine.Bus.Write16(cmd.Address, (ushort)cmd.Value); break;
+                    default: machine.Bus.Write32(cmd.Address, cmd.Value); break;
+                }
+                ScreenChanged = true;
+                SendStopped("edit");
+                break;
         }
+    }
+
+    /// <summary>The CPU register for a name in the debugger: D0–D7, A0–A7, SP, PC, SR, USP, SSP (or ISP).</summary>
+    public static CpuRegister? RegisterOf(string? name)
+    {
+        var n = (name ?? "").Trim().ToUpperInvariant();
+        if (n.Length == 2 && n[0] is 'D' or 'A' && n[1] is >= '0' and <= '7')
+            return (n[0] == 'D' ? CpuRegister.D0 : CpuRegister.A0) + (n[1] - '0');
+        return n switch
+        {
+            "SP" => CpuRegister.A7, "PC" => CpuRegister.PC, "SR" => CpuRegister.SR, "USP" or "US" => CpuRegister.USP,
+            "SSP" or "ISP" or "SS" => CpuRegister.ISP, _ => null,
+        };
     }
 
     private void Step()

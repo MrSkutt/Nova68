@@ -198,6 +198,26 @@ public class DebugProtocolTests
         Poll();
         Assert.Equal("4E6F7661", Next().Data);
 
+        // Changing a register and memory while paused: the new state comes back at once
+        Send(new("setRegister", Register: "d3", Value: 0x12345678));
+        Poll();
+        var edited = Next();
+        Assert.Equal("edit", edited.Reason);
+        Assert.Equal(0x12345678u, edited.State!.D[3]);
+        Send(new("setRegister", Register: "SP", Value: 0x07FFFF00));
+        Poll();
+        Assert.Equal(0x07FFFF00u, Next().State!.A[7]);
+        Send(new("writeMemory", Address: L("text") + 1, Length: 2, Value: 0x4142));
+        Poll();
+        Next();
+        Send(new("memory", Address: L("text"), Length: 4));
+        Poll();
+        Assert.Equal("4E414261", Next().Data);
+        Send(new("writeMemory", Address: Video.Palette + 0xFF010000u + 7 * 4, Length: 4, Value: 0xFF00FF00));   // a chip's register
+        Poll();
+        Next();
+        Assert.Equal(0xFF00FF00u, m.Video.Read(Video.Palette + 7 * 4, 4));
+
         // The sprite and palette view: palette colour 5 and a sprite that is on, with its image
         m.Video.Write(Video.Palette + 5 * 4, 0xFF123456, 4);
         m.Video.Write(Video.SpriteBase + 3 * Video.SpriteStride + Video.SCtrl, Video.SpriteOn, 2);
@@ -208,7 +228,7 @@ public class DebugProtocolTests
         Poll();
         var video = Next().Video!;
         Assert.Equal("FF123456", video.Palette.Substring(5 * 8, 8));
-        Assert.Equal("4E6F7661", video.Images[$"{L("text"):X}:2:2"]);
+        Assert.Equal("4E414261", video.Images[$"{L("text"):X}:2:2"]);       // as changed above
         Assert.Single(video.Images);
     }
 }

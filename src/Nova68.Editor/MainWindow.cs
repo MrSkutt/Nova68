@@ -95,6 +95,7 @@ public sealed class MainWindow : Window
             if (_videoWindow is not null && _session is { Connected: true }) _session.Send(new Nova68.Host.DebugCommand("video"));
         };
         _debug.MemoryRequested += address => _session?.Send(new Nova68.Host.DebugCommand("memory", Address: address, Length: 256));
+        _debug.Edit += cmd => _session?.Send(cmd);
 
         Content = Layout();
         ApplyTheme(Themes.ByName(_settings.Theme));
@@ -396,7 +397,8 @@ public sealed class MainWindow : Window
         var breakpoints = new Breakpoints(editor.Document);
         var margin = new BreakpointMargin(breakpoints);
         editor.TextArea.LeftMargins.Insert(0, margin);
-        var doc = new EditorDocument { Path = path, Editor = editor, Tab = tab, Title = title, Breakpoints = breakpoints, Margin = margin };
+        var doc = new EditorDocument { Path = path, Editor = editor, Tab = tab, Title = title, Breakpoints = breakpoints, Margin = margin, Basic = IsBasic(path) };
+        _ = new CodeAssist(editor, () => doc.Basic);
         breakpoints.Changed += SendBreakpoints;
         ThemeDocument(doc);
         editor.TextArea.TextView.BackgroundRenderers.Add(doc.Execution);
