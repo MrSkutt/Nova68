@@ -10,6 +10,8 @@
 
   <ItemGroup>
     <EmbeddedResource Include="..\..\tools\icon\icon256.png" LogicalName="Nova68.Icon" Link="icon256.png" />
+    <!-- for apps exported on macOS -->
+    <None Include="..\..\tools\icon\Nova68.icns" Link="Nova68.icns" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

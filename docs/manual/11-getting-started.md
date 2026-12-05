@@ -51,6 +51,16 @@ The program always runs with the debugger beside it, so it can be stopped at any
 
 When the program has stopped, the debugger shows the registers, the code disassembled and memory. In Basic the steps and breakpoints are on the Basic lines.
 
+## Exporting a program as an app
+
+**File → Export as App…** makes an app of the program, to give to someone who has no Nova 68: it starts the program at once in the machine's window, with no editor and no start screen, and the window has the app's name.
+
+- **What goes in:** the machine (without the editor), the program, and the files beside it that it reads while it runs, such as songs (`.n68s`) and data files. Pictures and sounds that the compiler has put into the program, and the source, stay behind.
+- **macOS:** `Name.app`, with the Nova 68 icon. It is not signed, so whoever gets it opens it the first time with right-click → Open.
+- **Windows and Linux:** a folder with `Name.exe` (or `Name`) and a folder `game` with the program.
+
+The app is made for the computer the editor runs on. Exported from a downloaded Nova 68 it carries .NET with it and needs nothing installed, about 40–60 MB. The program's files are its drive, so what it writes ends up in the app's `game` folder.
+
 ## The machine's window
 
 | Key | Does |

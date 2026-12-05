@@ -31,6 +31,7 @@ public sealed unsafe class MachineWindow : IDisposable
 
     public MachineWindow(string title, int width, int height)
     {
+        _title = title;
         if (!SDL_Init(SDL_InitFlags.SDL_INIT_VIDEO | SDL_InitFlags.SDL_INIT_GAMEPAD))
             throw new InvalidOperationException($"SDL_Init: {SDL_GetError()}");
 
