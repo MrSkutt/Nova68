@@ -17,6 +17,7 @@ In `examples/asm`, each in a folder of its own with its data:
 | [input](../../examples/asm/input/input.s) | Keyboard, typed text, the mouse with a sprite pointer, and four game controllers |
 | [stream](../../examples/asm/stream/stream.s) | Streaming sound: bytebeat at 8 kHz from a ring buffer filled in an interrupt |
 | [effects](../../examples/asm/effects/effects.s) | The sound chip's reverb and ping-pong delay on a synth arpeggio |
+| [raster](../../examples/asm/raster/raster.s) | Raster timing as on the Atari ST: three routines change the background colour while they run, and the bands show how long each takes, to the line. Up and Down make one longer; Space starts the music, whose interrupt makes the edges move |
 | [overdrive](../../examples/asm/overdrive/overdrive.s) | Nova 68 at full speed, 60 frames a second: 4096 stars in 3D, a CPU plasma under all 256 sprites, a rotozoomer, and an FPU-turned, flat-shaded icosahedron over a copper sky with a sine scroller, to its own tune |
 | [demo](../../examples/asm/demo/demo.s) | An oldskool Amiga-style demo in 320 × 240: a sine scroller with a rainbow through the font's red, raster bars, stars, a waving logo and a tracker tune |
 

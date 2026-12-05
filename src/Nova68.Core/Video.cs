@@ -31,6 +31,7 @@ public sealed class Video : IDevice
     public const uint Backdrop = 0x0C;  // L  RW  backdrop colour $00RRGGBB
     public const uint Copper = 0x10;    // L  RW  address of the line list in RAM
     public const uint Hit = 0x14;       // L  RW  write a << 16 | b: reads 1 if the visible pixels of sprites a and b overlap
+    public const uint Beam = 0x18;      // W  R   the line the picture is being drawn on now (0 at the frame's start)
 
     // Tile layer n at TileBase + n · TileStride
     public const uint TileBase = 0x100;
@@ -90,13 +91,31 @@ public sealed class Video : IDevice
     private readonly byte[] _regs = new byte[SpriteBase + Sprites * SpriteStride];
     private readonly byte[] _work = new byte[SpriteBase + Sprites * SpriteStride];
     private readonly uint[] _palette = new uint[256];
+
+    // The palette and the backdrop change on the line the beam is on when the CPU writes
+    // them, as on the Atari ST: the writes of a frame are kept with their line and replayed
+    // while the picture is drawn, from the colours the frame started with.
+    private readonly List<(int Line, uint Offset, uint Value, int Size)> _beamWrites = [];
+    private readonly byte[] _startColours = new byte[4 + 1024];   // the backdrop, then the palette
+    private const int MaxBeamWrites = 65536;
+
+    /// <summary>How far into the frame the CPU is, 0–1 (the machine sets it); null: not timed.</summary>
+    public Func<double>? BeamPosition { get; set; }
+
+    /// <summary>The line the beam is on: the share of the frame run, of the picture's lines.</summary>
+    public int BeamLine => BeamPosition is { } p ? Math.Clamp((int)(p() * ScreenHeight), 0, ScreenHeight - 1) : 0;
     private readonly SpriteState[] _sprites = new SpriteState[Sprites];
 
     public int CurrentMode => BigEndianMemory.Read(_regs, (int)Mode, 2) is var m and < 7 ? (int)m : 0;
     public int ScreenWidth => Modes[CurrentMode].W;
     public int ScreenHeight => Modes[CurrentMode].H;
 
-    public void Reset() => Array.Clear(_regs);
+    public void Reset()
+    {
+        Array.Clear(_regs);
+        Array.Clear(_startColours);
+        _beamWrites.Clear();
+    }
 
     /// <summary>The registers as they are now (for the debugger): mode, tile layers, palette and sprites.</summary>
     public ReadOnlySpan<byte> Registers => _regs;
@@ -112,6 +131,8 @@ public sealed class Video : IDevice
             var pair = BigEndianMemory.Read(_regs, (int)Hit, 4);
             return SpritesTouch((int)(pair >> 16) & 0xFF, (int)pair & 0xFF) ? 1u : 0u;
         }
+        if (offset is >= Beam and < Beam + 2)
+            BigEndianMemory.Write(_regs, (int)Beam, (uint)BeamLine, 2);
         BigEndianMemory.Write(_regs, (int)Width, (uint)ScreenWidth, 2);
         BigEndianMemory.Write(_regs, (int)Height, (uint)ScreenHeight, 2);
         return BigEndianMemory.Read(_regs, (int)offset, size);
@@ -122,6 +143,9 @@ public sealed class Video : IDevice
         if (offset > _regs.Length - (uint)size) return;
         BigEndianMemory.Write(_regs, (int)offset, value, size);
         BigEndianMemory.Write(_regs, (int)Mode, (uint)CurrentMode, 2);
+        var colour = offset is >= Backdrop and < Backdrop + 4 || offset is >= Palette and < Palette + 1024;
+        if (colour && BeamPosition is not null && _beamWrites.Count < MaxBeamWrites)
+            _beamWrites.Add((BeamLine, offset, value, size));
     }
 
     // While drawing, the working copy is read, which the line list writes to
@@ -173,6 +197,13 @@ public sealed class Video : IDevice
     {
         var (w, h, _) = Modes[CurrentMode];
         _regs.CopyTo(_work, 0);
+        if (_beamWrites.Count > 0)
+        {
+            // The colours as the frame started; the writes come back on their lines
+            _startColours.AsSpan(0, 4).CopyTo(_work.AsSpan((int)Backdrop));
+            _startColours.AsSpan(4).CopyTo(_work.AsSpan((int)Palette));
+        }
+        var beam = 0;
         for (var i = 0; i < 256; i++)
             _palette[i] = U32(Palette + (uint)i * 4);
         for (var n = 0; n < Sprites; n++)
@@ -183,6 +214,14 @@ public sealed class Video : IDevice
 
         for (var y = 0; y < h; y++)
         {
+            // The CPU's colour writes made while the beam was on this line
+            while (beam < _beamWrites.Count && _beamWrites[beam].Line <= y)
+            {
+                var (_, offset, value, size) = _beamWrites[beam++];
+                BigEndianMemory.Write(_work, (int)offset, value, size);
+                RefreshPalette(offset, size);
+            }
+
             // The line list's entries for this line
             while (entries < CopperMaxEntries && copper + 8 <= ram.Length)
             {
@@ -205,6 +244,20 @@ public sealed class Video : IDevice
             DrawTiles(ram, row, w, y, 0);
             DrawSprites(ram, row, w, h, y, 3);
         }
+
+        // The next frame starts with the colours as they are now
+        _regs.AsSpan((int)Backdrop, 4).CopyTo(_startColours);
+        _regs.AsSpan((int)Palette, 1024).CopyTo(_startColours.AsSpan(4));
+        _beamWrites.Clear();
+    }
+
+    private void RefreshPalette(uint offset, int size)
+    {
+        if (offset < Palette || offset >= Palette + 1024) return;
+        var first = (int)(offset - Palette) / 4;
+        var last = (int)(offset + size - 1 - Palette) / 4;
+        for (var i = first; i <= Math.Min(last, 255); i++)
+            _palette[i] = U32(Palette + (uint)i * 4);
     }
 
     private void CopperWrite(uint reg, uint value)
@@ -218,12 +271,7 @@ public sealed class Video : IDevice
         BigEndianMemory.Write(_work, (int)offset, word ? value & 0xFFFF : value, size);
 
         if (offset >= Palette && offset < Palette + 1024)
-        {
-            var first = (int)(offset - Palette) / 4;
-            var last = (int)(offset + size - 1 - Palette) / 4;
-            for (var i = first; i <= Math.Min(last, 255); i++)
-                _palette[i] = U32(Palette + (uint)i * 4);
-        }
+            RefreshPalette(offset, size);
         else if (offset >= SpriteBase)
         {
             var n = (int)((offset - SpriteBase) / SpriteStride);
