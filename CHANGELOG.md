@@ -1,12 +1,27 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (preview)
 
-- The picture tube effect, as AMOS Like Basic's `SCREEN CRT`: scanlines, a curved glass, the phosphor's stripes, darker corners and soft pixels, in its five looks. Cmd+T (Ctrl+T) in the machine's window goes through them (worked out on the CPU from tables, a couple of milliseconds a frame); on the web page the CRT button (a WebGL shader), or `?crt=Old TV`. The choice is remembered.
-- View → CRT Settings… in the editor: sliders for each part and the looks, followed at once by an open machine window, and the look as a SCREEN CRT line to copy. The web page has the same under CRT settings.
-- Programs can ask for a look: `SCREEN CRT on [, scanlines, curvature, mask, vignette, brightness, softness]` in Basic, as in AMOS Like Basic, and the `VID_CRT` registers in assembler. The program's wish wins until Cmd+T, and a reset gives the choice back to the user.
+A platform game in assembler, the picture tube effect, and Nova 68 for the web as a package of its own.
 
-- Greenwood, a platform game in assembler (`examples/asm/greenwood`): a forest in many layers, Pip the gnome, beetles and bees, acorns and lanterns, and its own tune. Its graphics and level are drawn by `make_assets.py`, its tune by `make_song.py`. It runs on the web too: `?run=asm/greenwood/greenwood.n68`.
+### Examples
+
+- Greenwood, a platform game in assembler (`examples/asm/greenwood`): Pip the gnome in a forest of many layers (a sky from the line list, mountains, pines and a far forest blitted at their own speeds, trees behind with shafts of light, the playfield, ferns and leaves in front), beetles and bees to stomp, acorns, lanterns to start again from, and its own tune. Its graphics and level are drawn by `make_assets.py`, its tune by `make_song.py`. On the web: `?run=asm/greenwood/greenwood.n68`.
+
+### The picture tube effect
+
+- As AMOS Like Basic's `SCREEN CRT`: scanlines, a curved glass, the phosphor's stripes, darker corners and soft pixels, in its five looks (Standard, Subtle, Arcade monitor, Old TV, Sharp and flat).
+- Cmd+T (Ctrl+T) in the machine's window goes through the looks and off, remembered. It is worked out on the CPU from tables, a couple of milliseconds a frame.
+- View → CRT Settings… in the editor: a slider for each part and the looks; an open machine window follows at once. The look as a `SCREEN CRT` line to copy.
+- Programs can ask for a look: `SCREEN CRT on [, scanlines, curvature, mask, vignette, brightness, softness]` in Basic, and the `VID_CRT` registers in assembler. The program's wish wins until Cmd+T; a reset gives the choice back.
+- On the web page: the same, as a WebGL shader, with the CRT button, the CRT settings and `?crt=Old TV`.
+
+### The web
+
+- `Nova68-<version>-web.zip` in the release: the web version to put on any web server (`SERVING.txt` tells how). Sound needs HTTPS or localhost; the page says so when it has none.
+
+### The rest
+
 - The tests check that the demo, Overdrive and Greenwood are what rmac builds.
 
 ## 0.3.0 (preview)

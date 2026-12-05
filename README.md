@@ -50,7 +50,9 @@ Ready-built packages for macOS (Apple Silicon), Windows and Linux are on the [re
 - **macOS:** `Nova68.app`, the editor, which also runs the machine. The examples are under File → Open Example. The command-line tools are inside it: `Nova68.app/Contents/MacOS/nova68-asm` and `nova68-convert`.
 - **Windows and Linux:** `app/Nova68` (`app\Nova68.exe`), the editor, and beside it `nova68-asm` and `nova68-convert`, the assembler and the song converter for the command line.
 
-The packages are not signed. On macOS, remove the quarantine once after unpacking, giving the unpacked folder: `xattr -dr com.apple.quarantine ~/Downloads/Nova68-0.3.0-osx-arm64` (or type the command and drag the folder into the Terminal); keep the examples folder beside the app. On Windows, choose *More info → Run anyway* the first time. On Linux the editor needs the usual desktop libraries (X11 or Wayland, fontconfig).
+The packages are not signed. On macOS, remove the quarantine once after unpacking, giving the unpacked folder: `xattr -dr com.apple.quarantine ~/Downloads/Nova68-0.4.0-osx-arm64` (or type the command and drag the folder into the Terminal); keep the examples folder beside the app. On Windows, choose *More info → Run anyway* the first time. On Linux the editor needs the usual desktop libraries (X11 or Wayland, fontconfig).
+
+The web version is in the releases too, `Nova68-<version>-web.zip`: a folder to put on any web server, with nothing to run there. Sound needs HTTPS (or localhost); `SERVING.txt` in it shows how, with Caddy or nginx.
 
 What is new in each version is in [CHANGELOG.md](CHANGELOG.md).
 
