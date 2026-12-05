@@ -26,6 +26,9 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdWrite = 4;    // Arg0 = handle, Arg1 = buffer, Arg2 = length → bytes
     public const uint CmdSeek = 5;     // Arg0 = handle, Arg1 = position, Arg2 = origin → new position
     public const uint CmdBootPath = 6; // Arg0 = buffer, Arg1 = buffer size → length, 0 = none
+    public const uint CmdDirEntry = 7; // Arg0 = folder path ("" = the drive), Arg1 = index, Arg2 = buffer (64 bytes) → length, 0 = no more
+    public const int DirEntrySize = 64;
+    public const uint CmdSetDir = 8;   // Arg0 = a folder ("" = the drive's top): relative paths start there → 0 or an error
 
     public const uint ModeRead = 0;
     public const uint ModeWrite = 1;     // create or empty
@@ -49,6 +52,7 @@ public sealed class HostInterface : IDevice, IDisposable
     private uint _arg0, _arg1, _arg2;
     private int _result;
     private string? _root;
+    private string _cwd = "";          // the current folder on the drive, "" = the top
 
     public HostInterface(byte[] ram) => _ram = ram;
 
@@ -62,11 +66,13 @@ public sealed class HostInterface : IDevice, IDisposable
     {
         CloseAll();
         _root = folder is null ? null : Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        _cwd = "";
     }
 
     public void Reset()
     {
         CloseAll();
+        _cwd = "";
         _arg0 = _arg1 = _arg2 = 0;
         _result = 0;
     }
@@ -109,6 +115,8 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdWrite => Transfer(_arg0, _arg1, _arg2, write: true),
                 CmdSeek => Seek(_arg0, (int)_arg1, _arg2),
                 CmdBootPath => WriteString(BootPath ?? "", _arg0, _arg1),
+                CmdDirEntry => DirEntry(_arg0, (int)_arg1, _arg2),
+                CmdSetDir => SetDir(_arg0),
                 _ => ErrBadCommand,
             };
         }
@@ -116,6 +124,45 @@ public sealed class HostInterface : IDevice, IDisposable
         catch (DirectoryNotFoundException) { return ErrNotFound; }
         catch (UnauthorizedAccessException) { return ErrAccess; }
         catch (IOException) { return ErrIo; }
+    }
+
+    /// <summary>
+    /// Entry n of a folder on the drive, as the ROM's program list shows it: the folders first
+    /// (with a / after the name), then the programs (.n68), each in alphabetical order.
+    /// Hidden entries and build folders (bin, obj) are left out.
+    /// </summary>
+    private int DirEntry(uint pathAddress, int index, uint buffer)
+    {
+        if (_root is null) return ErrNoDrive;
+        if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
+        var folder = path.Trim('/', '\\').Length == 0 ? _root : Resolve("/" + path);
+        if (folder is null) return ErrAccess;
+        if (!Directory.Exists(folder)) return ErrNotFound;
+        static bool Shown(string name) => !name.StartsWith('.') && name is not ("bin" or "obj");
+        var entries = Directory.GetDirectories(folder).Select(Path.GetFileName).Where(n => n is not null && Shown(n))
+            .Order(StringComparer.OrdinalIgnoreCase).Select(n => n + "/")
+            .Concat(Directory.GetFiles(folder, "*.n68").Select(Path.GetFileName).Where(n => n is not null && Shown(n))
+                .Order(StringComparer.OrdinalIgnoreCase)!)
+            .ToList();
+        if (index < 0 || index >= entries.Count) return 0;
+        var name = entries[index]!;
+        while (Encoding.UTF8.GetByteCount(name) > DirEntrySize - 1) name = name[..^1];
+        return WriteString(name, buffer, DirEntrySize);
+    }
+
+    /// <summary>The current folder: the ROM sets it to a program's folder before starting it.</summary>
+    private int SetDir(uint pathAddress)
+    {
+        if (_root is null) return ErrNoDrive;
+        if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
+        var parts = path.Split('/', '\\', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length > 0)
+        {
+            if (Resolve("/" + string.Join('/', parts)) is not { } full) return ErrAccess;
+            if (!Directory.Exists(full)) return ErrNotFound;
+        }
+        _cwd = string.Join('/', parts);
+        return 0;
     }
 
     private int Open(uint pathAddress, uint mode)
@@ -182,7 +229,9 @@ public sealed class HostInterface : IDevice, IDisposable
     public string? Resolve(string path)
     {
         if (_root is null || path.Length == 0 || path.Contains(':') || path.Contains('\0')) return null;
-        var parts = path.Split('/', '\\', StringSplitOptions.RemoveEmptyEntries);
+        // From the current folder, or from the top when it starts with /
+        var fromTop = path[0] is '/' or '\\';
+        var parts = (fromTop || _cwd.Length == 0 ? path : _cwd + "/" + path).Split('/', '\\', StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length == 0) return null;
         var full = Path.GetFullPath(Path.Combine([_root, .. parts]));
         return full.StartsWith(_root + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? full : null;

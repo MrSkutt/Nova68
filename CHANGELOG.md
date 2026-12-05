@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The system ROM (0.2) lists the drive's folders and programs to choose from with the keys, and comes back to the list when a program ends. A program starts in its own folder. The machine started without a program shows the examples; a program dropped on its window starts at once.
+- The file interface: DIRENTRY lists a folder, SETDIR sets the current folder.
+
 - Overdrive, a demo that pushes the machine: 4096 stars, a plasma computed by the CPU under all 256 sprites, a rotozoomer and a flat-shaded vector object, all at 60 frames a second, with its own tune (`examples/asm/overdrive`).
 - The ROM's tracker player keeps the program's FPU flags (FPSR) over its interrupt, so an `fcmp` and its `fbcc` are not split by it.
 - The SDK and the manual list two more quirks of rmac: `ds.d` reserves 16 bytes, and FPU constants need a decimal point.

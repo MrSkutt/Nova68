@@ -42,30 +42,14 @@ public static class MachineRunner
         }
         else if (programPath is not null)
         {
-            var full = Path.GetFullPath(programPath);
-            if (!File.Exists(full))
-            {
-                Console.Error.WriteLine($"The program does not exist: {full}");
-                return 1;
-            }
-            var ext = Path.GetExtension(full).ToLowerInvariant();
-            if (ext is ".s" or ".bas")
-            {
-                var options = new AssemblerOptions();
-                options.IncludePaths.Add(Path.Combine(AppContext.BaseDirectory, "sdk"));
-                var result = ext == ".bas"
-                    ? Nova68.Basic.BasicCompiler.CompileFile(full, options).Assembly
-                    : M68kAssembler.AssembleFile(full, options);
-                foreach (var e in result.Errors)
-                    Console.Error.WriteLine(e);
-                if (!result.Success)
-                    return 1;
-                full = Path.ChangeExtension(full, ".n68");
-                File.WriteAllBytes(full, result.Output);
-                Console.WriteLine($"{Path.GetFileName(full)}: text {result.TextSize}, data {result.DataSize}, bss {result.BssSize} bytes");
-            }
+            if (Prepare(programPath) is not { } full) return 1;
             machine.Host.Mount(Path.GetDirectoryName(full));
             machine.Host.BootPath = Path.GetFileName(full);
+        }
+        else
+        {
+            // No program: the examples are the drive, and the ROM lists them to choose from
+            machine.Host.Mount(FindExamples() ?? Environment.CurrentDirectory);
         }
         machine.Reset();
 
@@ -85,6 +69,19 @@ public static class MachineRunner
 
         while (window.PollEvents(machine.Input) is var action && action != WindowAction.Quit)
         {
+            if (action == WindowAction.Drop && window.DroppedFile is { } dropped)
+            {
+                // A program dropped on the window: its folder becomes the drive, and it starts
+                if (Prepare(dropped) is { } full)
+                {
+                    machine.Host.Mount(Path.GetDirectoryName(full));
+                    machine.Host.BootPath = Path.GetFileName(full);
+                    machine.Reset();
+                    clock.Restart();
+                    framesRun = 0;
+                }
+                continue;
+            }
             if (action == WindowAction.Reset)
             {
                 machine.Reset();
@@ -135,5 +132,47 @@ public static class MachineRunner
         }
 
         return 0;
+    }
+
+    /// <summary>A program to run: a .n68 as it is, a .s or .bas built to a .n68 beside it. Null if it cannot be.</summary>
+    private static string? Prepare(string programPath)
+    {
+        var full = Path.GetFullPath(programPath);
+        if (!File.Exists(full))
+        {
+            Console.Error.WriteLine($"The program does not exist: {full}");
+            return null;
+        }
+        var ext = Path.GetExtension(full).ToLowerInvariant();
+        if (ext is ".s" or ".bas")
+        {
+            var options = new AssemblerOptions();
+            options.IncludePaths.Add(Path.Combine(AppContext.BaseDirectory, "sdk"));
+            var result = ext == ".bas"
+                ? Nova68.Basic.BasicCompiler.CompileFile(full, options).Assembly
+                : M68kAssembler.AssembleFile(full, options);
+            foreach (var e in result.Errors)
+                Console.Error.WriteLine(e);
+            if (!result.Success)
+                return null;
+            full = Path.ChangeExtension(full, ".n68");
+            File.WriteAllBytes(full, result.Output);
+            Console.WriteLine($"{Path.GetFileName(full)}: text {result.TextSize}, data {result.DataSize}, bss {result.BssSize} bytes");
+        }
+        else if (ext != ".n68")
+        {
+            Console.Error.WriteLine($"Not a program: {full}");
+            return null;
+        }
+        return full;
+    }
+
+    /// <summary>The examples folder beside Nova 68, or in a folder above it.</summary>
+    private static string? FindExamples()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+            if (Directory.Exists(Path.Combine(dir.FullName, "examples")))
+                return Path.Combine(dir.FullName, "examples");
+        return null;
     }
 }

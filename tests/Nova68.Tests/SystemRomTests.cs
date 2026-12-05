@@ -50,7 +50,7 @@ public class SystemRomTests
         uint L(int offset) => BinaryPrimitives.ReadUInt32BigEndian(rom.AsSpan(offset));
 
         Assert.Equal(SystemRom.Magic, L(SystemRom.MagicOffset));
-        Assert.Equal(1u, L(SystemRom.VersionOffset));
+        Assert.Equal(2u, L(SystemRom.VersionOffset));
         Assert.InRange(L(SystemRom.PcOffset), MemoryMap.RomBase + 0x20, MemoryMap.RomBase + (uint)rom.Length);
         Assert.Equal(MemoryMap.RomBase + (uint)rom.Length - 256 * 8, L(SystemRom.FontOffset));
         Assert.Equal(0x0010_0000u, L(SystemRom.FreeRamOffset));
@@ -65,7 +65,7 @@ public class SystemRomTests
         Assert.Equal(640, m.Video.ScreenWidth);
         Assert.Equal("  N O V A   6 8", text[1]);
         Assert.Equal("  68040 · 100 MHz · 128 MB RAM", text[3]);
-        Assert.Equal("  System ROM 0.1", text[4]);
+        Assert.Equal("  System ROM 0.2", text[4]);
         Assert.Equal("  Ready.", text[6]);
         // The start screen is drawn with only background 0 and text colours 3, 14 and 15.
         var screen = (int)m.Video.Read(Video.Bitmap, 4);
@@ -151,5 +151,85 @@ public class SystemRomTests
         using var m = RunProgram([0x4AFC]); // illegal
 
         Assert.Equal("*** Exception 4 (illegal instruction) at $00100000 ***", TextScreen.Read(m)[8]);
+    }
+}
+
+public class ProgramListTests
+{
+    private static void Press(Machine m, int key)
+    {
+        m.Input.KeyDown(key);
+        m.RunFrame();
+        m.Input.KeyUp(key);
+        m.RunFrame();
+    }
+
+    [Fact]
+    public void The_rom_lists_the_drive_and_starts_a_program()
+    {
+        var dir = Directory.CreateTempSubdirectory("nova68-list").FullName;
+        try
+        {
+            // A program in a folder: it writes $600D to $3F00000 and waits
+            var program = Nova68.Assembler.M68kAssembler.AssembleText("""
+                        text
+                start:  move.l  #$600D,$3F00000
+                .wait:  bra.s   .wait
+                """, "p.s");
+            Directory.CreateDirectory(Path.Combine(dir, "games"));
+            File.WriteAllBytes(Path.Combine(dir, "games", "good.n68"), program.Output);
+            // A program in a folder reads a file beside it: it runs in its own folder
+            var reader = Nova68.Assembler.M68kAssembler.AssembleText("""
+                        text
+                start:  lea     name(pc),a0
+                        lea     $3F00100,a1
+                        moveq   #16,d1
+                        moveq   #17,d0                  ; ROM_LOAD
+                        trap    #1
+                        move.l  d0,$3F00004
+                .wait:  bra.s   .wait
+                name:   dc.b    "data.txt",0
+                """, "r.s");
+            File.WriteAllBytes(Path.Combine(dir, "games", "reader.n68"), reader.Output);
+            File.WriteAllText(Path.Combine(dir, "games", "data.txt"), "hello");
+            File.WriteAllBytes(Path.Combine(dir, "alpha.n68"), program.Output);
+            File.WriteAllText(Path.Combine(dir, "notes.txt"), "not a program");
+            Directory.CreateDirectory(Path.Combine(dir, ".hidden"));
+
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Reset();
+            for (var i = 0; i < 10; i++) m.RunFrame();
+            var screen = TextScreen.Read(m);
+            // The folders first, then the programs; other files and hidden folders are left out
+            Assert.Contains(screen, l => l.Contains("The drive: /"));
+            Assert.Equal("games/", screen[9].Trim());
+            Assert.Equal("alpha.n68", screen[10].Trim());
+            Assert.DoesNotContain(screen, l => l.Contains("notes") || l.Contains("hidden"));
+
+            Press(m, 0x28);                                         // Return: into games/
+            Assert.Contains(TextScreen.Read(m), l => l.Contains("The drive: /games/"));
+            Assert.Equal("good.n68", TextScreen.Read(m)[9].Trim());
+            Press(m, 0x2A);                                         // Backspace: back
+            Assert.Contains(TextScreen.Read(m), l => l.TrimEnd().EndsWith("The drive: /"));
+            Press(m, 0x51);                                         // Down to alpha.n68 …
+            Press(m, 0x28);                                         // … and start it
+            for (var i = 0; i < 5; i++) m.RunFrame();
+            Assert.Equal(0x600Du, m.Bus.Read32(0x3F00000));
+
+            // From the list again (reset), into games/ and the reader
+            m.Reset();
+            for (var i = 0; i < 10; i++) m.RunFrame();
+            Press(m, 0x28);                                         // games/
+            Press(m, 0x51);                                         // good.n68 → reader.n68
+            Press(m, 0x28);
+            for (var i = 0; i < 5; i++) m.RunFrame();
+            Assert.Equal(5u, m.Bus.Read32(0x3F00004));             // "hello"
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
     }
 }

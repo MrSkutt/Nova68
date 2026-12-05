@@ -73,7 +73,7 @@ Run an example:
 dotnet run --project src/Nova68.Host -- examples/asm/sprites/sprites.n68
 ```
 
-In the machine's window, F12 resets, Cmd+F (Ctrl+F; also F11 or Alt+Enter) switches to full screen, Cmd+P (Ctrl+P) changes the scaling (pixel perfect, fit to the window, or stretched over all of it), and Cmd+Q (Ctrl+Q) quits. Esc goes to the program. Without a program the machine starts at the ROM's start screen.
+In the machine's window, F12 resets, Cmd+F (Ctrl+F; also F11 or Alt+Enter) switches to full screen, Cmd+P (Ctrl+P) changes the scaling (pixel perfect, fit to the window, or stretched over all of it), and Cmd+Q (Ctrl+Q) quits. Esc goes to the program. A program dropped on the window starts at once. Without a program the machine shows the ROM's program list over the examples, to choose from with the arrow keys.
 
 ## Examples
 

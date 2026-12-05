@@ -81,6 +81,8 @@ A folder on the host computer is mounted as a drive. The program writes the argu
 | 4 | WRITE | Handle | Buffer | Length | Bytes written |
 | 5 | SEEK | Handle | Position (signed) | 0 start, 1 current, 2 end | New position |
 | 6 | BOOTPATH | Buffer | Buffer size | – | Length of the start-up program's path, 0 = none |
+| 7 | DIRENTRY | Folder ("" = the top) | Index | Buffer (64 bytes) | Entry n of a folder on the drive: the folders first (`name/`), then the `.n68` programs, each in alphabetical order; hidden entries and `bin`/`obj` are left out. The length, 0 when there are no more |
+| 8 | SETDIR | Folder ("" = the top) | – | – | The current folder: relative paths start there, paths starting with `/` at the top. 0, or an error if it is not a folder. The ROM sets it to a program's folder before starting it, so a program finds its files beside it |
 
 - **Modes:** 0 read, 1 write (creates or empties), 2 read and write (existing file), 3 append (creates the file if it is missing).
 - **Paths** are relative to the mounted folder. Both `/` and `\` work as separators, and a leading `/` means the drive's root. Paths that point out of the folder give an access error.

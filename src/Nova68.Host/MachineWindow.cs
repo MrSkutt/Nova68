@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Nova68.Core;
 using SDL;
 using static SDL.SDL3;
@@ -9,6 +10,7 @@ public enum WindowAction
     None,
     Quit,
     Reset,
+    Drop,       // a file was dropped on the window: see DroppedFile
 }
 
 /// <summary>
@@ -61,6 +63,11 @@ public sealed unsafe class MachineWindow : IDisposable
             {
                 case SDL_EventType.SDL_EVENT_QUIT:
                     return WindowAction.Quit;
+
+                case SDL_EventType.SDL_EVENT_DROP_FILE:
+                    DroppedFile = Marshal.PtrToStringUTF8((IntPtr)e.drop.data);
+                    if (DroppedFile is not null) return WindowAction.Drop;
+                    break;
 
                 case SDL_EventType.SDL_EVENT_KEY_DOWN:
                 {
@@ -264,6 +271,9 @@ public sealed unsafe class MachineWindow : IDisposable
     public const bool EscQuits = false;
 
     public enum Scaling { PixelPerfect, Fit, Stretch }
+
+    /// <summary>The file last dropped on the window (WindowAction.Drop).</summary>
+    public string? DroppedFile { get; private set; }
 
     /// <summary>Pixel perfect: whole multiples with black borders. Fit: as big as the window with the shape kept. Stretch: the whole window.</summary>
     public Scaling Scale { get; private set; } = Scaling.PixelPerfect;

@@ -307,6 +307,9 @@ HOST_READ       equ     3               ; ARG0 = handle, ARG1 = buffer, ARG2 = l
 HOST_WRITE      equ     4               ; ARG0 = handle, ARG1 = buffer, ARG2 = length → bytes
 HOST_SEEK       equ     5               ; ARG0 = handle, ARG1 = position, ARG2 = origin → position
 HOST_BOOTPATH   equ     6               ; ARG0 = buffer, ARG1 = size → length, 0 = none
+HOST_DIRENTRY   equ     7               ; ARG0 = folder ("" = the drive), ARG1 = index, ARG2 = buffer (64 bytes)
+                                        ;   → length, 0 = no more: folders ("name/") first, then .n68 programs
+HOST_SETDIR     equ     8               ; ARG0 = a folder ("" = the top): relative paths start there
 
 ERR_NOT_FOUND   equ     -1
 ERR_BAD_HANDLE  equ     -2

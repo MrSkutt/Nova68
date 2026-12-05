@@ -11,7 +11,13 @@ It starts the machine, shows a text screen, loads and runs programs, plays track
 3. Video is set to mode 1 (640 × 360) with the text screen as the bitmap, and the palette is filled in.
 4. Vblank is enabled, interrupts are let through (SR = $2000) and the start screen is shown.
 5. The ROM asks the file interface for a start-up program (BOOTPATH). If there is one, it is loaded and run, see [Programs](#programs).
-6. Otherwise, and when the program has finished, the ROM idles with a blinking cursor and prints what is typed.
+6. Otherwise, and when the program has finished, the ROM shows the [program list](#the-program-list). Without a drive it idles with a blinking cursor and prints what is typed.
+
+## The program list
+
+Without a start-up program the ROM lists the drive: its folders first, then its programs (`.n68`). Up and Down choose (also Page Up, Page Down, Home and End), Return starts a program or opens a folder, and Backspace or Esc goes back up. A program starts in its own folder (SETDIR), so it finds its files beside it, as when it is the start-up program. When it ends, or cannot be started, the list comes back and tells why.
+
+The machine started without a program mounts the examples as its drive, so the list shows them all.
 
 ## ROM header
 
