@@ -1,28 +1,37 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (preview)
 
-- The system ROM (0.2) lists the drive's folders and programs to choose from with the keys, and comes back to the list when a program ends. A program starts in its own folder. The machine started without a program shows the examples; a program dropped on its window starts at once.
+The editor helps in the code, programs become apps, the ROM lists the drive, and there is a whole game, a demo that pushes the machine, and a manual.
+
+### The editor
+
+- Completion: after two letters a list shows what fits, with what each does, in assembler and in Basic.
+- Hover help: the word under the pointer described: an instruction with its syntax and 68040 cycles (as Nova 68 counts them), a register of the hardware or a ROM call, a Basic command or function, or the program's own name. F1 shows the same for the word at the caret.
+- A Help menu: the manual, help on the word, the keyboard shortcuts, links to GitHub, the releases and reporting a problem, and About.
+- The debugger changes registers and memory (also the chips' registers) while the program is stopped.
+- File → Export as App…: a program as an app of its own for this computer; on macOS a Name.app.
+- Build → Start the Machine: the machine with the ROM's program list.
+
+### Nova 68 Basic
+
+- Effects in braces in PLAY melodies, as in AMOS Like Basic: `{WAVE PULSE; VIBRATO 20, 6}`, `{ARP 0 4 7}`, `{SWEEP 4000, 1500}`, `{FADE 0, 2000}` and the rest.
+- TRACK SFX: the instruments of a tracker sound bank as sound effects, recorded by the compiler with the ROM's player, so they sound exactly as in the tracker.
+- Programs whose code is longer than 32 KB work: the compiler makes them with 32-bit branches by itself.
+
+### The machine and the ROM
+
+- The system ROM (0.2) lists the drive's folders and programs to choose from with the keys, and comes back to the list when a program ends. A program starts in its own folder.
+- Started without a program the machine shows the examples; a program dropped on its window starts at once.
 - The file interface: DIRENTRY lists a folder, SETDIR sets the current folder.
+- The tracker player keeps the program's FPU flags (FPSR) over its interrupt.
 
-- Overdrive, a demo that pushes the machine: 4096 stars, a plasma computed by the CPU under all 256 sprites, a rotozoomer and a flat-shaded vector object, all at 60 frames a second, with its own tune (`examples/asm/overdrive`).
-- The ROM's tracker player keeps the program's FPU flags (FPSR) over its interrupt, so an `fcmp` and its `fbcc` are not split by it.
-- The SDK and the manual list two more quirks of rmac: `ds.d` reserves 16 bytes, and FPU constants need a decimal point.
+### Examples and documentation
 
 - Nova Blaster, a shoot'em up in Nova 68 Basic (`examples/basic/blaster`).
-- Nova 68 Basic: programs whose code is longer than 32 KB are made with 32-bit branches (the compiler tries again by itself).
-
-- A Help menu in the editor: the manual (PDF, or online), help on the word at the caret (F1), the keyboard shortcuts, links to GitHub, the releases and reporting a problem, and About.
-
-- The editor helps in the code: a list of what fits after two letters, for assembler and Basic, and a box describing the word under the pointer: instructions with their syntax and 68040 cycles (read from Musashi's tables by `tools/help/make_asm_help.py`), the hardware's registers and ROM calls from the SDK, Basic's commands from the manual, and the program's own names.
-- The debugger can change registers and memory (also the chips' registers) while the program is stopped.
-
-- File → Export as App… in the editor: a program as an app of its own for this computer, with the machine, the program and the files it reads; on macOS a Name.app.
-
-- The manual: one book about everything, the machine and its registers with examples in assembler, the assembler, the ROM, the song format and Nova 68 Basic, as chapters in `docs/manual` and as `docs/Nova 68 - Manual.pdf`, built by `tools/build_manual.py`.
-
-- Nova 68 Basic: TRACK SFX, the instruments of a tracker sound bank as sound effects, recorded by the compiler with the ROM's player so that they sound exactly as in the tracker.
-- Nova 68 Basic: effects in braces in PLAY melodies, as in AMOS Like Basic: `{WAVE PULSE; VIBRATO 20, 6}`, `{ARP 0 4 7}`, `{SWEEP 4000, 1500}`, `{FADE 0, 2000}` and the rest.
+- Overdrive, a demo that pushes the machine: 4096 stars, a plasma computed by the CPU under all 256 sprites, a rotozoomer and a flat-shaded vector object, all at 60 frames a second, with its own tune (`examples/asm/overdrive`).
+- The manual: one book about everything, as chapters in `docs/manual` and as `docs/Nova 68 - Manual.pdf`, built by `tools/build_manual.py`.
+- The SDK and the manual list more quirks of rmac: `ds.d` reserves 16 bytes, FPU constants need a decimal point, and how `moveq` treats 128–255.
 
 ## 0.1.0 (preview)
 
