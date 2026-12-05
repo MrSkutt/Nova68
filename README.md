@@ -4,9 +4,9 @@
 
 Nova 68 is an emulator for a computer that never existed. It has a real 68040 CPU with an FPU, 128 MB of flat RAM, tile layers, 256 hardware sprites, a "copper" line list, a 32-voice synth sound chip and a small system ROM. Everything is memory-mapped, documented and predictable, so you write 68k code with the built-in assembler (or rmac or vasm), run it, and see and hear the result straight away.
 
-![The sprite demo: parallax tile layers and rotating sprites](docs/images/sprites.png)
+![Greenwood, a platform game in assembler: Pip the gnome in a forest of many layers](docs/images/greenwood.png)
 
-**[Try it in your browser](https://mrskutt.github.io/Nova68/)**: the machine with all the examples. Straight to [the demo Overdrive](https://mrskutt.github.io/Nova68/?run=asm/overdrive/overdrive.n68) or [the game Nova Blaster](https://mrskutt.github.io/Nova68/?run=basic/blaster/blaster.n68).
+**[Try it in your browser](https://mrskutt.github.io/Nova68/)**: the machine with all the examples. Straight to [the platform game Greenwood](https://mrskutt.github.io/Nova68/?run=asm/greenwood/greenwood.n68), [the demo Overdrive](https://mrskutt.github.io/Nova68/?run=asm/overdrive/overdrive.n68) or [the game Nova Blaster](https://mrskutt.github.io/Nova68/?run=basic/blaster/blaster.n68).
 
 ## What it has
 
@@ -94,6 +94,8 @@ In assembler, in [examples/asm](examples/asm):
 | [input](examples/asm/input/input.s) | Keyboard, typed text, the mouse with a sprite pointer, and four game controllers |
 | [stream](examples/asm/stream/stream.s) | Streaming sound: bytebeat at 8 kHz from a ring buffer filled in an interrupt |
 | [effects](examples/asm/effects/effects.s) | The sound chip's reverb and ping-pong delay on a synth arpeggio |
+| [greenwood](examples/asm/greenwood/greenwood.s) | A platform game in a forest drawn in many layers: a sky from the line list, mountains, pines and a far forest blitted into the bitmap at their own speeds, trees behind with shafts of light, the playfield, and ferns and leaves in front. Pip the gnome runs and jumps (higher the longer it is held), stomps beetles and bees, collects acorns and lights lanterns on the way to the elder's door, to its own tune. All its graphics and the level are made by `make_assets.py` |
+| [raster](examples/asm/raster/raster.s) | Raster timing as on the Atari ST: routines change the background colour while they run, and the bands show how long each takes |
 | [overdrive](examples/asm/overdrive/overdrive.s) | Nova 68 at full speed, 60 frames a second: 4096 stars in 3D, a CPU plasma under all 256 sprites, a rotozoomer, and an FPU-turned, flat-shaded icosahedron over a copper sky with a sine scroller, to its own tune |
 | [demo](examples/asm/demo/demo.s) | An oldskool Amiga-style demo in 320 × 240: a sine scroller with a rainbow through the font's red, raster bars, stars, a waving logo and a tracker tune |
 

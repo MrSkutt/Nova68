@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Greenwood, a platform game in assembler (`examples/asm/greenwood`): a forest in many layers, Pip the gnome, beetles and bees, acorns and lanterns, and its own tune. Its graphics and level are drawn by `make_assets.py`, its tune by `make_song.py`. It runs on the web too: `?run=asm/greenwood/greenwood.n68`.
+- The tests check that the demo, Overdrive and Greenwood are what rmac builds.
+
 ## 0.3.0 (preview)
 
 Nova 68 runs in the browser, the editor shows where a program spends its frame, and the old raster trick works.

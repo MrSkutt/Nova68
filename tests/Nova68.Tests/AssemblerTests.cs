@@ -51,6 +51,9 @@ public class AssemblerTests
     [InlineData("input")]
     [InlineData("stream")]
     [InlineData("effects")]
+    [InlineData("demo")]
+    [InlineData("overdrive")]
+    [InlineData("greenwood")]
     public void Examples_are_byte_for_byte_the_programs_rmac_builds(string name)
     {
         var options = new AssemblerOptions();
