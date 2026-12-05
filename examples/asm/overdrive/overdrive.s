@@ -1237,7 +1237,8 @@ scroll_text:
         dc.b    "A PLASMA OF 57600 PIXELS EVERY FRAME, UNDER ALL 256 HARDWARE SPRITES ...   "
         dc.b    "A ROTOZOOMER ...   AND THIS ICOSAHEDRON, TURNED BY THE FPU AND FILLED BY THE 68040, "
         dc.b    "OVER A SKY FROM THE COPPER ...   ALL AT 60 FRAMES A SECOND!    "
-        dc.b    "GREETINGS TO EVERYONE WHO EVER COUNTED CYCLES ...   $ % # @                    "
+        dc.b    "THIS ONE IS NAMED AFTER OVERDRIVE BY PHALANX, GHOST AND VECTOR ON THE ATARI ST ...   "
+        dc.b    "GREETINGS TO GHOST, VECTOR AND PHALANX, AND TO EVERYONE WHO EVER COUNTED CYCLES ...   $ % # @                    "
 scroll_end:
         dc.b    0
         even
