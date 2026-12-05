@@ -21,7 +21,7 @@ In `examples/asm`, each in a folder of its own with its data:
 | [overdrive](../../examples/asm/overdrive/overdrive.s) | Nova 68 at full speed, 60 frames a second: 4096 stars in 3D, a CPU plasma under all 256 sprites, a rotozoomer, and an FPU-turned, flat-shaded icosahedron over a copper sky with a sine scroller, to its own tune |
 | [demo](../../examples/asm/demo/demo.s) | An oldskool Amiga-style demo in 320 × 240: a sine scroller with a rainbow through the font's red, raster bars, stars, a waving logo and a tracker tune |
 
-The demo also shows how data is made: `make_font.py` draws its font, `make_data.py` turns it into tables, and `make_song.py` writes its tune in the tracker's format.
+The demo also shows how data is made: `make_data.py` turns the font into tables, and `make_song.py` writes its tune in the tracker's format. The font, `font.png`, is a classic from an Atari ST and Amiga demo of the late 1980s; `make_font.py` draws another one, `nova_font.png`, line by line (`python3 make_data.py nova_font.png` puts it in the demos).
 
 ## In Nova 68 Basic
 

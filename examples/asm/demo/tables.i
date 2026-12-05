@@ -1,7 +1,7 @@
 ; Made by make_data.py
 
 font_palette:
-        dc.l    $FFC8F0FF,$FF96CDFA,$FF69A5E6,$FF467DC8,$FF2855A0,$FF143273,$FFFF0000
+        dc.l    $FFBBEEFF,$FF99CCFF,$FF77AADD,$FF5588BB,$FF336699,$FF114477,$FFFF0000
 
 sine:          ; sin(i · 2π / 256) · 127
         dc.w    0,3,6,9,12,16,19,22,25,28,31,34,37,40,43,46
