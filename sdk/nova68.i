@@ -65,3 +65,7 @@ SEEK_END        equ     2
 ; - Avoid fmovem.x with data registers: rmac gets the register list wrong
 ;   (fp0-fp3,-(sp) saves fp4–fp7). Use one fmove.x per register instead.
 ;   nova68-asm and vasm encode it correctly.
+; - ds.d reserves 16 bytes in rmac, not 8: reserve doubles as ds.l n*2.
+; - Write FPU constants with a decimal point: rmac encodes fmul.d #27 wrongly, #27.0 right.
+; - moveq takes −128…127; rmac (and nova68-asm, like it) turn 128…255 into −128…−1
+;   without a word.

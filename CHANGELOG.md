@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Overdrive, a demo that pushes the machine: 4096 stars, a plasma computed by the CPU under all 256 sprites, a rotozoomer and a flat-shaded vector object, all at 60 frames a second, with its own tune (`examples/asm/overdrive`).
+- The ROM's tracker player keeps the program's FPU flags (FPSR) over its interrupt, so an `fcmp` and its `fbcc` are not split by it.
+- The SDK and the manual list two more quirks of rmac: `ds.d` reserves 16 bytes, and FPU constants need a decimal point.
+
 - Nova Blaster, a shoot'em up in Nova 68 Basic (`examples/basic/blaster`).
 - Nova 68 Basic: programs whose code is longer than 32 KB are made with 32-bit branches (the compiler tries again by itself).
 
