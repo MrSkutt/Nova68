@@ -37,6 +37,14 @@
 
     <p id="status" role="status"></p>
 
+    <details id="crt-panel">
+      <summary>CRT settings</summary>
+      <div id="crt-sliders"></div>
+      <p><label for="crt-look">Look</label> <select id="crt-look"></select></p>
+      <p>For a Basic program that should always look like this (in assembler the <code>VID_CRT</code> registers):</p>
+      <p class="crt-line"><code id="crt-line"></code> <button id="crt-copy">Copy</button></p>
+    </details>
+
     <section id="help">
       <p><b>Up</b> and <b>Down</b> choose a program, <b>Return</b> starts it or opens a folder, <b>Backspace</b> goes back.
         Try the demo <b>overdrive</b> in <b>asm/</b> and the game <b>blaster</b> in <b>basic/</b>; the source of every example is on GitHub.</p>

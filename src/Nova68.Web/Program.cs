@@ -22,6 +22,7 @@ public static partial class Program
     private static Machine? s_machine;
     private static int s_sampleRate;
     private static byte[] s_rgba = [];
+    private static int s_crtVersion = -1;
 
     public static void Main() { }
 
@@ -48,6 +49,7 @@ public static partial class Program
     private static void NewMachine()
     {
         s_machine = new Machine(s_sampleRate);
+        s_crtVersion = -1;
         s_machine.LoadRom(SystemRom.Load());
     }
 
@@ -142,6 +144,12 @@ public static partial class Program
             var bytes = MemoryMarshal.AsBytes(m.Audio.FrameSamples);
             Audio(MemoryMarshal.CreateSpan(ref MemoryMarshal.GetReference(bytes), bytes.Length));
         }
+        // What the program asks of the picture tube (VID_CRT, SCREEN CRT)
+        if (m.Video.CrtVersion != s_crtVersion)
+        {
+            s_crtVersion = m.Video.CrtVersion;
+            Crt(m.Video.CrtMode, m.Video.CrtPercent);
+        }
         Present(m);
     }
 
@@ -181,6 +189,9 @@ public static partial class Program
     private static partial void Show([JSMarshalAs<JSType.MemoryView>] Span<byte> rgba, int width, int height);
 
     /// <summary>A frame's sound: stereo floats, as bytes (valid only during the call).</summary>
+    [JSImport("crt", "main.js")]
+    private static partial void Crt(int mode, [JSMarshalAs<JSType.Array<JSType.Number>>] int[] percent);
+
     [JSImport("audio", "main.js")]
     private static partial void Audio([JSMarshalAs<JSType.MemoryView>] Span<byte> samples);
 }

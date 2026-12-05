@@ -40,6 +40,16 @@ VID_BACKDROP    equ     $0C             ; L  RW   $00RRGGBB
 VID_COPPER      equ     $10             ; L  RW   address of the line list
 VID_HIT         equ     $14             ; L  RW   write a << 16 | b, read: 1 if sprites a and b touch
 VID_BEAM        equ     $18             ; W  R    the line being drawn now (0 at the frame's start)
+VID_CRT         equ     $20             ; W  RW   the picture tube: CRT_USER, CRT_OFF or CRT_ON with:
+VID_CRT_SCAN    equ     $22             ; W  RW   percent: scanlines
+VID_CRT_CURVE   equ     $24             ; W  RW   the curve of the glass
+VID_CRT_MASK    equ     $26             ; W  RW   the phosphor's stripes
+VID_CRT_VIGNETTE equ    $28             ; W  RW   darker corners
+VID_CRT_BRIGHT  equ     $2A             ; W  RW   brightness, 50–200 (100 = as it is)
+VID_CRT_SOFT    equ     $2C             ; W  RW   soft pixels
+CRT_USER        equ     0               ; as the user chose (Cmd+T): after a reset
+CRT_OFF         equ     1
+CRT_ON          equ     2
 ; The palette and the backdrop change on the line the beam is on when they are written;
 ; the other registers are read once a frame.
 VID_PALETTE     equ     $1000           ; 256 × L $AARRGGBB

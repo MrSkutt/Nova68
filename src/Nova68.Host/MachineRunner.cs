@@ -66,6 +66,7 @@ public static class MachineRunner
         var frameTicks = Stopwatch.Frequency / (double)Timing.FrameRate;
         var clock = Stopwatch.StartNew();
         long framesRun = 0;
+        var crtVersion = machine.Video.CrtVersion;
 
         while (window.PollEvents(machine.Input) is var action && action != WindowAction.Quit)
         {
@@ -110,6 +111,13 @@ public static class MachineRunner
                     Thread.Sleep(5);
                     continue;
                 }
+            }
+
+            // A program that asks for a picture tube look (VID_CRT) gets it
+            if (machine.Video.CrtVersion != crtVersion)
+            {
+                crtVersion = machine.Video.CrtVersion;
+                window.SetProgramCrt(machine.Video.CrtMode, machine.Video.CrtPercent);
             }
 
             var due = (long)(clock.ElapsedTicks / frameTicks);

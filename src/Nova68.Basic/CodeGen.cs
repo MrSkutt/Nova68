@@ -876,6 +876,31 @@ public sealed class CodeGen
                 ToInt(c.Args[0]);
                 Emit("        bsr     rt_tl_select");
                 break;
+            case "SCREEN CRT":
+            {
+                // SCREEN CRT on [, scanlines, curvature, mask, vignette, brightness, softness]: as in
+                // AMOS Like Basic, in percent; left out: the Standard look
+                if (c.Args.Count is < 1 or > 7)
+                    throw new BasicError(c.Line, "SCREEN CRT needs 1 (on) or 0 (off), and up to six values: scanlines, curvature, mask, vignette, brightness, softness");
+                int[] standard = [55, 50, 50, 50, 122, 100];
+                string[] regs = ["SCAN", "CURVE", "MASK", "VIGNETTE", "BRIGHT", "SOFT"];
+                for (var i = 0; i < 6; i++)
+                {
+                    if (i + 1 < c.Args.Count)
+                    {
+                        ToInt(c.Args[i + 1]);
+                        Emit($"        move.w  d0,VID+VID_CRT_{regs[i]}");
+                    }
+                    else Emit($"        move.w  #{standard[i]},VID+VID_CRT_{regs[i]}");
+                }
+                ToInt(c.Args[0]);
+                Emit("        tst.l   d0");
+                Emit("        sne     d0");
+                Emit("        and.w   #1,d0");
+                Emit("        addq.w  #CRT_OFF,d0");            // 0 → off, else on
+                Emit("        move.w  d0,VID+VID_CRT");
+                break;
+            }
             case "SCREEN ON" or "SCREEN OFF":
                 Need(1);
                 ToInt(c.Args[0]);

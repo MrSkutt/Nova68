@@ -62,6 +62,7 @@ Sprites are in front of them all (see `SPRITE PRIORITY` for other orders).
 | `TILE DRAW x, y` | Shows the layer with the map's top left corner at x, y |
 | `SCROLL layer, x, y` | Shows the point x, y of the layer at the screen's top left corner. The map repeats in every direction, so a level can scroll forever |
 | `SCREEN ON layer`, `SCREEN OFF layer` | Shows or hides a layer, also the bitmap (0) |
+| `SCREEN CRT on [, scanlines, curvature, mask, vignette, brightness, softness]` | The picture as on a picture tube, as in AMOS Like Basic: 1 on, 0 off; the rest in percent (brightness 50–200, 100 = as it is). Left out they are the *Standard* look, 55, 50, 50, 50, 122, 100. The program's wish wins over the user's choice until the user presses Cmd+T; the editor's **View → CRT Settings…** finds a look and gives its line |
 | `MAP LOAD "level.amosmap"` | A map made in AMOS Like Basic's map editor, into the selected layer. Read when the program is compiled |
 | `MAP OBJECTS tile, X(), Y() [, count [, KEEP]]` | Finds every cell with that tile: their places in pixels (top left corner) go into the arrays, which are made or made bigger, and how many into `count`. The cells are emptied, so marker tiles can become sprites; with `KEEP` they stay |
 | `TILE(layer, x, y)` | The tile at the point x, y of the level, −1 if the cell is empty or outside the map: the basis of collisions |

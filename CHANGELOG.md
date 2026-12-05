@@ -3,6 +3,8 @@
 ## Unreleased
 
 - The picture tube effect, as AMOS Like Basic's `SCREEN CRT`: scanlines, a curved glass, the phosphor's stripes, darker corners and soft pixels, in its five looks. Cmd+T (Ctrl+T) in the machine's window goes through them (worked out on the CPU from tables, a couple of milliseconds a frame); on the web page the CRT button (a WebGL shader), or `?crt=Old TV`. The choice is remembered.
+- View → CRT Settings… in the editor: sliders for each part and the looks, followed at once by an open machine window, and the look as a SCREEN CRT line to copy. The web page has the same under CRT settings.
+- Programs can ask for a look: `SCREEN CRT on [, scanlines, curvature, mask, vignette, brightness, softness]` in Basic, as in AMOS Like Basic, and the `VID_CRT` registers in assembler. The program's wish wins until Cmd+T, and a reset gives the choice back to the user.
 
 - Greenwood, a platform game in assembler (`examples/asm/greenwood`): a forest in many layers, Pip the gnome, beetles and bees, acorns and lanterns, and its own tune. Its graphics and level are drawn by `make_assets.py`, its tune by `make_song.py`. It runs on the web too: `?run=asm/greenwood/greenwood.n68`.
 - The tests check that the demo, Overdrive and Greenwood are what rmac builds.

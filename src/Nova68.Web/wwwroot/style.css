@@ -136,3 +136,28 @@ button.overlay:disabled .play { opacity: 0.3; }
 a { color: var(--accent); }
 
 :fullscreen #machine, #machine:fullscreen { border: 0; border-radius: 0; aspect-ratio: auto; height: 100vh; max-width: none; }
+
+#crt-panel {
+  margin-top: 8px;
+  padding: 8px 16px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--dim);
+}
+#crt-panel summary { cursor: pointer; color: var(--text); }
+#crt-panel p { margin: 8px 0; }
+#crt-sliders {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) 3em;
+  gap: 4px 12px;
+  align-items: center;
+  margin-top: 10px;
+  max-width: 560px;
+}
+#crt-sliders span { text-align: right; font-family: ui-monospace, Menlo, monospace; color: var(--text); }
+#crt-sliders input { width: 100%; accent-color: var(--accent); }
+#crt-panel select, #crt-panel button {
+  font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 3px 10px;
+}
+.crt-line code { color: var(--text); font-size: 13px; }

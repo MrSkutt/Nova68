@@ -113,6 +113,22 @@ main:   rom     ROM_WAITVBL
 
 The machine runs the same cycles every frame, so the edges stand perfectly still; an interrupt, such as the music player's, takes its time from whatever it lands in. The example `raster` shows it. The editor's profiler (Debug → Profiler…) tells the same by routine and line.
 
+## The picture tube
+
+The host can show the picture as on a television or a monitor of the time: scanlines, a curved glass, the phosphor's stripes, darker corners and soft pixels. The user chooses it (Cmd+T in the machine's window, **View → CRT Settings…** in the editor); a program that wants a look of its own asks for it in `VID_CRT`. Its wish wins until the user presses Cmd+T, and a reset gives the choice back to the user. The effect is drawn as the picture is shown: it changes nothing in the picture the program draws, and costs it no time.
+
+```asm
+        move.w  #75,VID+VID_CRT_SCAN            ; the arcade monitor look
+        move.w  #30,VID+VID_CRT_CURVE
+        move.w  #70,VID+VID_CRT_MASK
+        move.w  #40,VID+VID_CRT_VIGNETTE
+        move.w  #135,VID+VID_CRT_BRIGHT
+        move.w  #70,VID+VID_CRT_SOFT
+        move.w  #CRT_ON,VID+VID_CRT
+```
+
+In Basic: `SCREEN CRT 1, 75, 30, 70, 40, 135, 70`. The CRT Settings window gives the line for the look on its sliders.
+
 ### Video – $FF01 0000
 
 | Offset | Name | Size | Access | Description |
@@ -126,6 +142,8 @@ The machine runs the same cycles every frame, so the edges stand perfectly still
 | $10 | VID_COPPER | L | RW | Address of the line list in RAM (see below) |
 | $14 | VID_HIT | L | RW | Collision test: write two sprite numbers as `a << 16 \| b`, then read 1 if visible (non-zero) pixels of the two overlap on the screen, as they are drawn now (size, zoom, rotation, flips), otherwise 0 |
 | $18 | VID_BEAM | W | R | The line the picture is being drawn on now: 0 at the frame's start, the picture's height − 1 at its end. See [The beam](#the-beam-raster-timing) |
+| $20 | VID_CRT | W | RW | The picture tube effect: 0 (`CRT_USER`) as the user chose, 1 (`CRT_OFF`) off, 2 (`CRT_ON`) on with the six below. A reset sets 0. See [The picture tube](#the-picture-tube) |
+| $22–$2C | VID_CRT_SCAN, _CURVE, _MASK, _VIGNETTE, _BRIGHT, _SOFT | 6 × W | RW | In percent: scanlines, the curve of the glass, the phosphor's stripes, darker corners, brightness (50–200, 100 = as it is), soft pixels |
 | $1000–$13FF | VID_PALETTE | L × 256 | RW | Palette, `$AARRGGBB` per entry |
 
 | Mode | Resolution | Format | Frame buffer |
