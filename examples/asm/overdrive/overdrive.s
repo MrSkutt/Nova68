@@ -4,7 +4,8 @@
 ;      sprites zoomed twice, its red running through the rainbow.
 ;   2. Plasma: every pixel of the 320 × 180 screen computed by the CPU every frame, with
 ;      palette cycling, and all 256 hardware sprites swarming over it.
-;   3. Rotozoomer: a 256 × 256 texture turned and zoomed pixel by pixel every frame.
+;   3. Rotozoomer: a 256 × 256 texture turned and zoomed pixel by pixel every frame, its
+;      colours running along a loop of calm ones (calm.i, made by make_palette.py).
 ;   4. Vector: a flat-shaded icosahedron rotated with the FPU and filled by the CPU, over a
 ;      sky and raster bars from the line list, with a sine scroller in the demo's font.
 ;
@@ -73,7 +74,7 @@ next_part:
 
 parts:  dc.l    warp_init,warp_frame,warp_colours     ; the start, a frame, its colours (or 0)
         dc.l    plasma_init,plasma_frame,cycle_palette
-        dc.l    roto_init,roto_frame,cycle_palette
+        dc.l    roto_init,roto_frame,calm_palette
         dc.l    vector_init,vector_frame,0
 
 ; ── Shared ──────────────────────────────────────────────────────────
@@ -134,8 +135,10 @@ sprites_off:
 
 ; The font's colours, 17–23
 font_colours:
-        lea     VID+VID_PALETTE+(17*4),a0
         lea     font_palette,a1
+; A1 = seven colours for the font
+set_font_colours:
+        lea     VID+VID_PALETTE+(17*4),a0
         moveq   #7-1,d0
 .c:     move.l  (a1)+,(a0)+
         dbf     d0,.c
@@ -618,10 +621,14 @@ plasma_frame:
         blo     .ball
         rts
 
-; Colours 128–255 run along the rainbow: D7 = the time
+; Colours 128–255 run along the rainbow (the plasma) or the calm colours (the rotozoomer):
+; D7 = the time
 cycle_palette:
-        lea     VID+VID_PALETTE+(128*4),a0
         lea     rainbow,a1
+        bra.s   cycle
+calm_palette:
+        lea     calm,a1
+cycle:  lea     VID+VID_PALETTE+(128*4),a0
         moveq   #0,d6
 .cyc:   move.l  d6,d0
         add.l   d0,d0
@@ -689,7 +696,8 @@ make_texture:
 roto_init:
         clr.w   VID_MODE(a5)                    ; 320 × 180
         move.w  #VID_CTRL_BITMAP,VID_CTRL(a5)
-        bra     font_colours
+        lea     calm_font,a1                    ; calm letters, as the texture's colours
+        bra     set_font_colours
 
 roto_frame:
         move.l  pframe,d7
@@ -1252,6 +1260,7 @@ ico_faces:
         even
 
         include "../demo/tables.i"
+        include "calm.i"
 
         even
 font:   incbin  "../demo/font.bin"
