@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Overdrive's rotozoomer in calm colours: its texture runs along a loop of muted navy, teal, sage, sand, rose and plum (`calm.i`, made by `make_palette.py`) instead of the rainbow, and the letters in it are ivory.
+
 - A sprite editor in the editor (Graphics → Sprite Editor…): pictures drawn pixel by pixel with pencil, line, box, ellipse, fill and picker, mirrored if wanted; frames of a sheet, played as an animation, copied, flipped and moved; the colours the picture uses; undo. It lists the pictures the Basic program loads and opens them with their frame size; saves PNG in the same layout; exports for assembler as palette indices, colours and an include file.
 - A map editor (Graphics → Map Editor…): levels drawn with a tileset's tiles (pencil, line, box, fill, picker, the right button erases), resized, saved as the `.amosmap` that MAP LOAD reads. It lists the program's MAP LOAD lines with their tiles.
 
