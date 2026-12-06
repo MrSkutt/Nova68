@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- A sprite editor in the editor (Graphics → Sprite Editor…): pictures drawn pixel by pixel with pencil, line, box, ellipse, fill and picker, mirrored if wanted; frames of a sheet, played as an animation, copied, flipped and moved; the colours the picture uses; undo. It lists the pictures the Basic program loads and opens them with their frame size; saves PNG in the same layout; exports for assembler as palette indices, colours and an include file.
+- A map editor (Graphics → Map Editor…): levels drawn with a tileset's tiles (pencil, line, box, fill, picker, the right button erases), resized, saved as the `.amosmap` that MAP LOAD reads. It lists the program's MAP LOAD lines with their tiles.
+
 ## 0.4.0 (preview)
 
 A platform game in assembler, the picture tube effect, and Nova 68 for the web as a package of its own.

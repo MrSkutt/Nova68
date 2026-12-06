@@ -68,6 +68,25 @@ When the program has stopped, the debugger shows the registers, the code disasse
 
 Registers and memory can be changed while the program is stopped: write what to change and the new value in the row under the registers, and press Enter or **Set**. What is a register (`D0`–`D7`, `A0`–`A7`, `SP`, `PC`, `SR`, `USP`, `SSP`), or an address or symbol with `.b`, `.w` or `.l` (`$FF010000.w`, `score.l`); memory is written through the bus, so the chips' registers can be changed too. The value can be `$1F`, `%101`, `42` or `-1`. Double-clicking a register, or a row's address in the memory view, fills the row in.
 
+### The sprite editor
+
+**Graphics → Sprite Editor…** (Shift+Cmd+E) draws pictures pixel by pixel, a frame at a time, as `SPRITE LOAD`, `IMAGE LOAD` and `TILE LOAD` read them.
+
+- **Pictures in the program** lists every picture the Basic program in the active tab loads, with the frame size it asks for. Choose one and it opens ready to change; **Save** writes it back to the same file, in the same layout. A picture the program names that does not exist yet opens as a new one, and is saved where the program looks for it.
+- **New…** makes a picture of frames of a size, **Open…** any PNG. A name like `hero_W32_H48_B8.png` gives the frame size and count, as for `SPRITE LOAD`; **Frame** and **Cut** cut the picture again into frames of another size.
+- The tools: ✎ pencil (P), ╱ line (L), ▭ box (R) and ◯ ellipse (E), filled or not, ▧ fill (F) and ⌖ picker (I). The right button picks a colour with any tool. **Mirror draw** draws everything mirrored left to right too.
+- The colours: the palette, *T* for see-through, the colours the picture already uses, and any colour typed as `#RRGGBB` (or `#AARRGGBB`).
+- The frames: the animation plays at the top right; `,` and `.` step between the frames; **Copy Frame** copies one to change into the next step; the arrows move a frame a pixel (round the edge), ⇋ and ⇵ flip it. Cmd+Z undoes, Shift+Cmd+Z redoes.
+- **Export for Assembler…** writes `name.bin`, the frames one after the other as palette indices (0 is see-through), `name_pal.bin`, their colours as `$AARRGGBB` longs from a palette colour you choose, and `name.i` with the size, the number of frames and the colours, for `incbin` and `include`.
+
+### The map editor
+
+**Graphics → Map Editor…** (Shift+Cmd+M) draws a level with the tiles of a tileset and saves it as the `.amosmap` that `MAP LOAD` reads (the same file as AMOS Like Basic's map editor).
+
+- **From the program** lists each `MAP LOAD` with the `TILE LOAD` before it, so the map opens with the tiles the game draws it with.
+- Choose a tile on the left and draw: ✎ pencil, ╱ line, ▭ box (filled or not), ▧ fill and ⌖ picker. The right button erases; Cmd+Z undoes.
+- **Tile** is the tileset's tile size, **Map** and **Resize** the level's size in tiles. + and − zoom.
+
 ### The profiler
 
 **Debug → Profiler…** shows where the program spends its frame. The machine counts the cycles of every instruction the CPU runs, and the profiler sums them while the program runs:
