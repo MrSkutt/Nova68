@@ -1,0 +1,260 @@
+using System.IO.Compression;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace Nova68.Editor.Graphics;
+
+/// <summary>
+/// A picture cut into frames of the same size, as SPRITE LOAD, IMAGE LOAD and TILE LOAD read
+/// it: the frames row by row, <see cref="Across"/> to a row. Pixels are $AARRGGBB.
+/// </summary>
+public sealed partial class SpriteSheet
+{
+    public string? Path { get; set; }
+    public int W { get; private set; }
+    public int H { get; private set; }
+    public int Across { get; private set; }
+    public List<uint[]> Frames { get; } = [];
+
+    public SpriteSheet(int w, int h, int count = 1, int across = 0)
+    {
+        W = w;
+        H = h;
+        Across = across > 0 ? across : Math.Max(1, count);
+        for (var i = 0; i < count; i++) Frames.Add(new uint[w * h]);
+    }
+
+    [GeneratedRegex(@"_W(\d+)_H(\d+)(?:_B(\d+))?", RegexOptions.IgnoreCase)]
+    private static partial Regex SizeInName();
+
+    /// <summary>Reads a PNG, cut into frames of <paramref name="w"/> × <paramref name="h"/> (0: from the name, else the whole picture).</summary>
+    public static SpriteSheet Load(string path, int w = 0, int h = 0, int count = 0)
+    {
+        var pic = Nova68.Basic.Png.Decode(File.ReadAllBytes(path));
+        if (w <= 0 && SizeInName().Match(System.IO.Path.GetFileNameWithoutExtension(path)) is { Success: true } m)
+        {
+            w = int.Parse(m.Groups[1].Value);
+            h = int.Parse(m.Groups[2].Value);
+            if (m.Groups[3].Success) count = int.Parse(m.Groups[3].Value);
+        }
+        if (w <= 0 || w > pic.Width) w = pic.Width;
+        if (h <= 0 || h > pic.Height) h = w <= pic.Height ? w : pic.Height;
+        var across = Math.Max(1, pic.Width / w);
+        var max = across * Math.Max(1, pic.Height / h);
+        if (count <= 0 || count > max) count = max;
+        var sheet = new SpriteSheet(w, h, 0, across) { Path = path };
+        for (var f = 0; f < count; f++)
+        {
+            int fx = f % across * w, fy = f / across * h;
+            var frame = new uint[w * h];
+            for (var y = 0; y < h; y++)
+                Array.Copy(pic.Pixels, (fy + y) * pic.Width + fx, frame, y * w, w);
+            sheet.Frames.Add(frame);
+        }
+        // Trailing empty frames of a full sheet are not frames (a sheet of 5 in a 3 × 2 grid)
+        while (count > 1 && w * h > 0 && sheet.Frames.Count > 1 && sheet.Frames[^1].All(p => p >> 24 == 0) && count == max)
+            sheet.Frames.RemoveAt(sheet.Frames.Count - 1);
+        return sheet;
+    }
+
+    /// <summary>The frames cut again in another size, from the same picture.</summary>
+    public SpriteSheet Recut(int w, int h)
+    {
+        var (pw, ph, pixels) = Compose();
+        var sheet = new SpriteSheet(w, h, 0, Math.Max(1, pw / w)) { Path = Path };
+        var across = Math.Max(1, pw / w);
+        var count = across * Math.Max(1, ph / h);
+        for (var f = 0; f < count; f++)
+        {
+            int fx = f % across * w, fy = f / across * h;
+            var frame = new uint[w * h];
+            for (var y = 0; y < h && fy + y < ph; y++)
+                for (var x = 0; x < w && fx + x < pw; x++)
+                    frame[y * w + x] = pixels[(fy + y) * pw + fx + x];
+            sheet.Frames.Add(frame);
+        }
+        while (sheet.Frames.Count > 1 && sheet.Frames[^1].All(p => p >> 24 == 0)) sheet.Frames.RemoveAt(sheet.Frames.Count - 1);
+        return sheet;
+    }
+
+    /// <summary>The whole picture: the frames row by row, <see cref="Across"/> to a row.</summary>
+    public (int W, int H, uint[] Pixels) Compose()
+    {
+        var across = Math.Min(Across, Math.Max(1, Frames.Count));
+        var rows = (Frames.Count + across - 1) / across;
+        int pw = across * W, ph = Math.Max(1, rows) * H;
+        var pixels = new uint[pw * ph];
+        for (var f = 0; f < Frames.Count; f++)
+        {
+            int fx = f % across * W, fy = f / across * H;
+            for (var y = 0; y < H; y++)
+                Array.Copy(Frames[f], y * W, pixels, (fy + y) * pw + fx, W);
+        }
+        return (pw, ph, pixels);
+    }
+
+    /// <summary>Writes the picture as a PNG (RGBA), the frames where SPRITE LOAD finds them.</summary>
+    public void Save(string path)
+    {
+        var (w, h, pixels) = Compose();
+        File.WriteAllBytes(path, PngWriter.Encode(w, h, pixels));
+        Path = path;
+    }
+
+    /// <summary>
+    /// For assembler: name.bin with the frames one after the other as palette indices (a byte a
+    /// pixel, 0 = transparent), name_pal.bin with their colours ($AARRGGBB longs) from colour
+    /// <paramref name="first"/>, and name.i with the sizes. → what was written, or why not.
+    /// </summary>
+    public string ExportAsm(string basePath, int first)
+    {
+        var colours = new List<uint>();
+        var index = new Dictionary<uint, int>();
+        foreach (var frame in Frames)
+            foreach (var p in frame)
+                if (p >> 24 != 0 && !index.ContainsKey(p))
+                {
+                    index[p] = colours.Count;
+                    colours.Add(p);
+                }
+        if (first < 1 || first + colours.Count > 256)
+            return $"The picture has {colours.Count} colours: from colour {first} they do not fit in the 256 (0 is transparent).";
+        var data = new byte[Frames.Count * W * H];
+        for (var f = 0; f < Frames.Count; f++)
+            for (var i = 0; i < W * H; i++)
+            {
+                var p = Frames[f][i];
+                data[f * W * H + i] = p >> 24 == 0 ? (byte)0 : (byte)(first + index[p]);
+            }
+        var palette = new byte[colours.Count * 4];
+        for (var i = 0; i < colours.Count; i++)
+        {
+            var c = colours[i];
+            palette[i * 4] = (byte)(c >> 24);
+            palette[i * 4 + 1] = (byte)(c >> 16);
+            palette[i * 4 + 2] = (byte)(c >> 8);
+            palette[i * 4 + 3] = (byte)c;
+        }
+        var name = System.IO.Path.GetFileNameWithoutExtension(basePath);
+        var dir = System.IO.Path.GetDirectoryName(basePath) ?? ".";
+        var label = Regex.Replace(name, @"[^A-Za-z0-9_]", "_").ToUpperInvariant();
+        File.WriteAllBytes(System.IO.Path.Combine(dir, name + ".bin"), data);
+        File.WriteAllBytes(System.IO.Path.Combine(dir, name + "_pal.bin"), palette);
+        var inc = new StringBuilder();
+        inc.AppendLine($"; {name}: made by the Nova 68 sprite editor from {System.IO.Path.GetFileName(Path ?? name)}");
+        inc.AppendLine($";   {name}.bin      {Frames.Count} frames of {W} × {H}, a byte a pixel, 0 = transparent");
+        inc.AppendLine($";   {name}_pal.bin  their {colours.Count} colours, $AARRGGBB, for VID_PALETTE+({first}*4)");
+        inc.AppendLine($"{label}_W{"",-8}equ     {W}");
+        inc.AppendLine($"{label}_H{"",-8}equ     {H}");
+        inc.AppendLine($"{label}_FRAMES{"",-3}equ     {Frames.Count}");
+        inc.AppendLine($"{label}_SIZE{"",-5}equ     {W * H}                     ; bytes a frame");
+        inc.AppendLine($"{label}_COLOUR{"",-3}equ     {first}                     ; its first colour");
+        inc.AppendLine($"{label}_COLOURS{"",-2}equ     {colours.Count}");
+        File.WriteAllText(System.IO.Path.Combine(dir, name + ".i"), inc.ToString());
+        return $"Wrote {name}.bin, {name}_pal.bin and {name}.i: {Frames.Count} frames, {colours.Count} colours from colour {first}.";
+    }
+}
+
+/// <summary>A small PNG writer: RGBA, 8 bits a channel.</summary>
+public static class PngWriter
+{
+    public static byte[] Encode(int w, int h, uint[] argb)
+    {
+        var raw = new byte[h * (w * 4 + 1)];
+        for (var y = 0; y < h; y++)
+        {
+            var o = y * (w * 4 + 1);
+            raw[o++] = 0;                                   // no filter
+            for (var x = 0; x < w; x++)
+            {
+                var p = argb[y * w + x];
+                raw[o++] = (byte)(p >> 16);
+                raw[o++] = (byte)(p >> 8);
+                raw[o++] = (byte)p;
+                raw[o++] = (byte)(p >> 24);
+            }
+        }
+        using var zipped = new MemoryStream();
+        using (var z = new ZLibStream(zipped, CompressionLevel.Optimal, true)) z.Write(raw);
+        using var png = new MemoryStream();
+        png.Write([0x89, (byte)'P', (byte)'N', (byte)'G', 13, 10, 26, 10]);
+        var header = new byte[13];
+        BigEndian(header, 0, (uint)w);
+        BigEndian(header, 4, (uint)h);
+        header[8] = 8;                                      // bits a channel
+        header[9] = 6;                                      // RGBA
+        Chunk(png, "IHDR", header);
+        Chunk(png, "IDAT", zipped.ToArray());
+        Chunk(png, "IEND", []);
+        return png.ToArray();
+    }
+
+    private static void Chunk(Stream s, string type, byte[] data)
+    {
+        var head = new byte[8];
+        BigEndian(head, 0, (uint)data.Length);
+        Encoding.ASCII.GetBytes(type, 0, 4, head, 4);
+        s.Write(head);
+        s.Write(data);
+        var crc = Crc(Crc(0xFFFFFFFF, head.AsSpan(4)), data) ^ 0xFFFFFFFF;
+        var tail = new byte[4];
+        BigEndian(tail, 0, crc);
+        s.Write(tail);
+    }
+
+    private static readonly uint[] CrcTable = Enumerable.Range(0, 256).Select(n =>
+    {
+        var c = (uint)n;
+        for (var k = 0; k < 8; k++) c = (c & 1) != 0 ? 0xEDB88320 ^ (c >> 1) : c >> 1;
+        return c;
+    }).ToArray();
+
+    private static uint Crc(uint crc, ReadOnlySpan<byte> data)
+    {
+        foreach (var b in data) crc = CrcTable[(crc ^ b) & 0xFF] ^ (crc >> 8);
+        return crc;
+    }
+
+    private static void BigEndian(byte[] b, int at, uint v)
+    {
+        b[at] = (byte)(v >> 24);
+        b[at + 1] = (byte)(v >> 16);
+        b[at + 2] = (byte)(v >> 8);
+        b[at + 3] = (byte)v;
+    }
+}
+
+/// <summary>The pictures and maps a Basic program loads, found in its text.</summary>
+public static partial class ProgramGraphics
+{
+    public sealed record Picture(string Path, int W, int H, int Count, bool Tileset, string Line);
+
+    [GeneratedRegex(@"^\s*(?:\d+\s+)?(SPRITE|IMAGE)\s+LOAD\s+[^,]+,\s*""([^""]+)""(?:\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*(\d+))?)?", RegexOptions.IgnoreCase | RegexOptions.Multiline)]
+    private static partial Regex SpriteLoad();
+
+    [GeneratedRegex(@"^\s*(?:\d+\s+)?TILE\s+LOAD\s+""([^""]+)""\s*,\s*(\d+)(?:\s*,\s*(\d+))?", RegexOptions.IgnoreCase | RegexOptions.Multiline)]
+    private static partial Regex TileLoad();
+
+    [GeneratedRegex(@"^\s*(?:\d+\s+)?MAP\s+LOAD\s+""([^""]+)""", RegexOptions.IgnoreCase | RegexOptions.Multiline)]
+    private static partial Regex MapLoad();
+
+    public static List<Picture> Pictures(string text, string folder)
+    {
+        var list = new List<Picture>();
+        foreach (Match m in SpriteLoad().Matches(text))
+        {
+            int Num(int g) => m.Groups[g].Success ? int.Parse(m.Groups[g].Value) : 0;
+            list.Add(new Picture(System.IO.Path.GetFullPath(System.IO.Path.Combine(folder, m.Groups[2].Value)), Num(3), Num(4), Num(5), false, m.Value.Trim()));
+        }
+        foreach (Match m in TileLoad().Matches(text))
+        {
+            var w = int.Parse(m.Groups[2].Value);
+            var h = m.Groups[3].Success ? int.Parse(m.Groups[3].Value) : w;
+            list.Add(new Picture(System.IO.Path.GetFullPath(System.IO.Path.Combine(folder, m.Groups[1].Value)), w, h, 0, true, m.Value.Trim()));
+        }
+        return list.DistinctBy(p => (p.Path, p.W, p.H)).ToList();
+    }
+
+    public static List<string> Maps(string text, string folder) =>
+        MapLoad().Matches(text).Select(m => System.IO.Path.GetFullPath(System.IO.Path.Combine(folder, m.Groups[1].Value))).Distinct().ToList();
+}

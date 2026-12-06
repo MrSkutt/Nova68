@@ -247,6 +247,15 @@ public sealed class MainWindow : Window
                 },
                 new MenuItem
                 {
+                    Header = "_Graphics",
+                    Items =
+                    {
+                        Item("_Sprite Editor…", ShowSpriteEditor, Key.E, _cmd | KeyModifiers.Shift),
+                        Item("_Map Editor…", ShowMapEditor, Key.M, _cmd | KeyModifiers.Shift),
+                    },
+                },
+                new MenuItem
+                {
                     Header = "_Build",
                     Items =
                     {
@@ -936,6 +945,16 @@ public sealed class MainWindow : Window
                     addresses.Add(a);
         _session.Send(new Nova68.Host.DebugCommand("breakpoints", addresses.Distinct().ToArray()));
     }
+
+    // ── The sprite and map editors ───────────────────────────────────
+
+    /// <summary>The program in the active tab, for the editors' lists of its pictures and maps.</summary>
+    private (string Text, string? Path) ActiveProgram() =>
+        Active is { } d ? (d.Editor.Text, d.Path) : ("", null);
+
+    private void ShowSpriteEditor() => new Graphics.SpriteEditorWindow(ActiveProgram).Show(this);
+
+    private void ShowMapEditor() => new Graphics.MapEditorWindow(ActiveProgram).Show(this);
 
     private CrtSettingsWindow? _crtWindow;
 
