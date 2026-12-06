@@ -11,7 +11,7 @@
 ;   5. Tube: a tube of rasters across the screen, and the scroller wrapped round it: the
 ;      line list picks, for every line of the tube, the line of the text that is there on
 ;      a cylinder (fewer and fewer towards its edges). It rolls up and down round the tube,
-;      and after a while waves as the scroller of part 4 does.
+;      and after a while sweeps round it in a slow, tall wave.
 ;
 ; Space or the left mouse button goes on to the next part.
 ;
@@ -1262,8 +1262,8 @@ scroller:
 ; ── Part 5: the raster tube ────────────────────────────────────────
 
 BAND_W          equ     640                     ; the scroller's band: the text drawn flat
-BAND_H          equ     96
-BAND_MID        equ     48
+BAND_H          equ     224                     ; room for the wave to sweep round the tube
+BAND_MID        equ     112
 BLANK_ROW       equ     BAND_H                  ; an empty line after it
 WAVE_AFTER      equ     900                     ; frames before it starts to wave (15 s)
 
@@ -1286,7 +1286,8 @@ tube_frame:
         bsr     tube_text
         bra     tube_list
 
-; The scroller into the band: flat at first, then waving as in part 4 (faded in)
+; The scroller into the band: flat at first, then a slow, tall wave that sweeps it round
+; nearly the whole tube (faded in), with a small ripple on it
 tube_text:
         move.l  pframe,d7                       ; how much it waves: 0 – 256
         sub.l   #WAVE_AFTER,d7
@@ -1315,21 +1316,21 @@ tube_text:
         lea     font,a2
         add.l   d2,a2
         add.w   d0,a2
-        move.l  pframe,d1                       ; the same waves as part 4's scroller
-        mulu.w  #3,d1
+        move.l  pframe,d1                       ; sin(column / 4 − t) · 85 + sin(column / 2 + 2t) · 12
         move.w  d5,d0
-        lsr.w   #1,d0
+        lsr.w   #2,d0
         sub.w   d1,d0
         and.w   #255,d0
         move.w  (a3,d0.w*2),d2
-        muls.w  #24,d2
+        muls.w  #85,d2
         move.l  pframe,d1
-        lsl.l   #2,d1
+        add.l   d1,d1
         move.w  d5,d0
+        lsr.w   #1,d0
         add.w   d1,d0
         and.w   #255,d0
         move.w  (a3,d0.w*2),d0
-        muls.w  #8,d0
+        muls.w  #12,d0
         add.l   d2,d0
         muls.w  d7,d0                           ; × how much it waves
         asr.l   #8,d0
@@ -1367,14 +1368,26 @@ tube_list:
         lea     tube_shade,a2
         lea     tube_font,a3
         lea     tube_arc,a6
-        move.l  pframe,d0                       ; the roll: ±110 lines of the band
-        mulu.w  #3,d0
+        move.l  pframe,d0                       ; the roll: ±110 lines of the band, fading
+        mulu.w  #3,d0                           ; out as the wave fades in
         lsr.l   #2,d0
         and.w   #255,d0
         lea     sine,a4
         move.w  (a4,d0.w*2),d5
         muls.w  #110,d5
         asr.l   #7,d5
+        move.l  pframe,d0
+        sub.l   #WAVE_AFTER,d0
+        bmi.s   .rolls
+        lsl.l   #2,d0                           ; as tube_text: 0 – 256 over 64 frames
+        cmp.l   #256,d0
+        ble.s   .fade
+        move.l  #256,d0
+.fade:  neg.l   d0
+        add.l   #256,d0
+        muls.w  d0,d5
+        asr.l   #8,d5
+.rolls:
         moveq   #0,d7                           ; the line
 .line:  move.l  d7,d1
         mulu.w  #BAND_W,d1                      ; the bitmap shows (address + line · 640)
@@ -1435,7 +1448,7 @@ tex_text:       dc.b    "NOVA",0,"68",0
 tube_message:
         dc.b    "ROUND AND ROUND ON THE TUBE ...   A TUBE OF RASTERS, AND THE SCROLLER WRAPPED ROUND IT: "
         dc.b    "FOR EVERY LINE OF THE TUBE THE LINE LIST PICKS THE LINE OF THE TEXT THAT IS THERE ON A "
-        dc.b    "CYLINDER ...   AND NOW IT WAVES AS WELL ...   SPACE OR THE MOUSE FOR THE NEXT PART ...   "
+        dc.b    "CYLINDER ...   AND NOW IT SWEEPS ROUND IT IN A WAVE ...   SPACE OR THE MOUSE FOR THE NEXT PART ...   "
         dc.b    "GREETINGS TO GHOST, VECTOR AND PHALANX ...      "
 tube_end:
         even

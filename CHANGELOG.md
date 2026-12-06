@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Overdrive's fifth part, the raster tube: a lit tube of rasters across the screen and the scroller wrapped round it, the line list choosing for every line of the tube the line of the text that is there on a cylinder. It rolls up and down round the tube, and after 15 seconds waves as part 4's scroller. Space or the left mouse button goes on to the next part.
+- Overdrive's fifth part, the raster tube: a lit tube of rasters across the screen and the scroller wrapped round it, the line list choosing for every line of the tube the line of the text that is there on a cylinder. It rolls up and down round the tube, and after 15 seconds sweeps round nearly all of it in a slow, tall wave. Space or the left mouse button goes on to the next part.
 - Overdrive's rotozoomer in calm colours: its texture runs along a loop of muted navy, teal, sage, sand, rose and plum (`calm.i`, made by `make_palette.py`) instead of the rainbow, and the letters in it are ivory.
 
 - A sprite editor in the editor (Graphics → Sprite Editor…): pictures drawn pixel by pixel with pencil, line, box, ellipse, fill and picker, mirrored if wanted; frames of a sheet, played as an animation, copied, flipped and moved; the colours the picture uses; undo. It lists the pictures the Basic program loads and opens them with their frame size; saves PNG in the same layout; exports for assembler as palette indices, colours and an include file.
