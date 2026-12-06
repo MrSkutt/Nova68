@@ -8,6 +8,12 @@
 ;      colours running along a loop of calm ones (calm.i, made by make_palette.py).
 ;   4. Vector: a flat-shaded icosahedron rotated with the FPU and filled by the CPU, over a
 ;      sky and raster bars from the line list, with a sine scroller in the demo's font.
+;   5. Tube: a tube of rasters across the screen, and the scroller wrapped round it: the
+;      line list picks, for every line of the tube, the line of the text that is there on
+;      a cylinder (fewer and fewer towards its edges). It rolls up and down round the tube,
+;      and after a while waves as the scroller of part 4 does.
+;
+; Space or the left mouse button goes on to the next part.
 ;
 ; The music, "Overdrive", is played by the ROM. Each part draws into the back buffer and it
 ; is shown at the next vertical blank. The font and the tables come from ../demo.
@@ -16,8 +22,8 @@
 
         include "nova68.i"
 
-PARTS           equ     4
-FIRST_PART      equ     0                       ; 1–3 starts at that part, for trying it
+PARTS           equ     5
+FIRST_PART      equ     0                       ; 1–4 starts at that part, for trying it
 PART_FRAMES     equ     1800                    ; 30 seconds each
 CW              equ     32                      ; a character of the font: 32 × 25
 CH              equ     25
@@ -62,8 +68,11 @@ next_part:
         move.l  d0,back
         addq.l  #1,frame
         addq.l  #1,pframe
+        bsr     skip_pressed                    ; Space or the left button: the next part
+        bne.s   .next
         cmp.l   #PART_FRAMES,pframe
-        blo.s   .frame
+        blo     .frame
+.next:
         move.l  part,d0
         addq.l  #1,d0
         cmp.l   #PARTS,d0
@@ -76,6 +85,22 @@ parts:  dc.l    warp_init,warp_frame,warp_colours     ; the start, a frame, its 
         dc.l    plasma_init,plasma_frame,cycle_palette
         dc.l    roto_init,roto_frame,calm_palette
         dc.l    vector_init,vector_frame,0
+        dc.l    tube_init,tube_frame,0
+
+; Z clear when Space or the left mouse button has just been pressed
+skip_pressed:
+        moveq   #0,d0
+        btst    #4,INP+INP_KEYS+5               ; Space ($2C)
+        beq.s   .key
+        moveq   #1,d0
+.key:   btst    #0,INP+INP_MOUSE_BTN+1          ; the left button
+        beq.s   .mouse
+        moveq   #1,d0
+.mouse: move.b  skip_held,d1
+        move.b  d0,skip_held
+        not.b   d1
+        and.b   d1,d0                           ; held now, not before
+        rts
 
 ; ── Shared ──────────────────────────────────────────────────────────
 
@@ -1233,10 +1258,187 @@ scroller:
 .keep:  move.l  d6,scrollx
         rts
 
-        data
 
+; ── Part 5: the raster tube ────────────────────────────────────────
+
+BAND_W          equ     640                     ; the scroller's band: the text drawn flat
+BAND_H          equ     96
+BAND_MID        equ     48
+BLANK_ROW       equ     BAND_H                  ; an empty line after it
+WAVE_AFTER      equ     900                     ; frames before it starts to wave (15 s)
+
+tube_init:
+        move.w  #1,VID_MODE(a5)                 ; 640 × 360
+        lea     band,a0
+        move.w  #((BAND_H+1)*BAND_W/4)-1,d0
+.clr:   clr.l   (a0)+
+        dbf     d0,.clr
+        move.l  #-BAND_W,tscroll
+        move.l  #tube_copper,VID_COPPER(a5)
+        move.w  #VID_CTRL_BITMAP|VID_CTRL_COPPER,VID_CTRL(a5)
+        rts
+
+tube_frame:
+        lea     band,a0                         ; the band cleared, the text drawn in it
+        move.w  #(BAND_H*BAND_W/4)-1,d0
+.clr:   clr.l   (a0)+
+        dbf     d0,.clr
+        bsr     tube_text
+        bra     tube_list
+
+; The scroller into the band: flat at first, then waving as in part 4 (faded in)
+tube_text:
+        move.l  pframe,d7                       ; how much it waves: 0 – 256
+        sub.l   #WAVE_AFTER,d7
+        bpl.s   .waves
+        moveq   #0,d7
+.waves: lsl.l   #2,d7
+        cmp.l   #256,d7
+        ble.s   .most
+        move.l  #256,d7
+.most:  move.l  tscroll,d6
+        lea     sine,a3
+        lea     tube_message,a1
+        moveq   #0,d5                           ; the column
+.col:   move.l  d6,d0
+        add.l   d5,d0
+        bmi     .next
+        move.l  d0,d1
+        lsr.l   #5,d1
+        and.w   #CW-1,d0
+        moveq   #0,d2
+        move.b  (a1,d1.l),d2
+        beq     .next
+        sub.w   #32,d2
+        bls     .next
+        mulu.w  #GLYPH,d2
+        lea     font,a2
+        add.l   d2,a2
+        add.w   d0,a2
+        move.l  pframe,d1                       ; the same waves as part 4's scroller
+        mulu.w  #3,d1
+        move.w  d5,d0
+        lsr.w   #1,d0
+        sub.w   d1,d0
+        and.w   #255,d0
+        move.w  (a3,d0.w*2),d2
+        muls.w  #24,d2
+        move.l  pframe,d1
+        lsl.l   #2,d1
+        move.w  d5,d0
+        add.w   d1,d0
+        and.w   #255,d0
+        move.w  (a3,d0.w*2),d0
+        muls.w  #8,d0
+        add.l   d2,d0
+        muls.w  d7,d0                           ; × how much it waves
+        asr.l   #8,d0
+        asr.l   #7,d0
+        add.w   #BAND_MID-(CH/2),d0
+        ext.l   d0
+        mulu.w  #BAND_W,d0
+        add.l   d5,d0
+        lea     band,a0
+        add.l   d0,a0
+        moveq   #CH-1,d4
+.px:    move.b  (a2),(a0)
+        lea     CW(a2),a2
+        lea     BAND_W(a0),a0
+        dbf     d4,.px
+.next:  addq.l  #1,d5
+        cmp.l   #BAND_W,d5
+        blo     .col
+        addq.l  #4,d6
+        bmi.s   .keep
+        move.l  d6,d0
+        lsr.l   #5,d0
+        cmp.l   #tube_end-tube_message,d0
+        blo.s   .keep
+        move.l  #-BAND_W,d6
+.keep:  move.l  d6,tscroll
+        rts
+
+; The line list: for every line of the screen its colour, and the line of the band the
+; bitmap shows there. On the tube that is the line its curve brings round to the front
+; (none when it is beyond the band), rolled up and down, with the letters lit as the tube.
+tube_list:
+        lea     tube_copper,a0
+        lea     tube_bg,a1
+        lea     tube_shade,a2
+        lea     tube_font,a3
+        lea     tube_arc,a6
+        move.l  pframe,d0                       ; the roll: ±110 lines of the band
+        mulu.w  #3,d0
+        lsr.l   #2,d0
+        and.w   #255,d0
+        lea     sine,a4
+        move.w  (a4,d0.w*2),d5
+        muls.w  #110,d5
+        asr.l   #7,d5
+        moveq   #0,d7                           ; the line
+.line:  move.l  d7,d1
+        mulu.w  #BAND_W,d1                      ; the bitmap shows (address + line · 640)
+        move.l  d7,d2
+        sub.l   #TUBE_TOP,d2
+        bmi.s   .off
+        cmp.l   #TUBE_LINES,d2
+        bhs.s   .off
+        move.w  (a6,d2.l*2),d3                  ; round the tube
+        ext.l   d3
+        add.l   d5,d3
+        add.l   #BAND_MID,d3
+        bmi.s   .blank
+        cmp.l   #BAND_H,d3
+        blt.s   .row
+.blank: move.l  #BLANK_ROW,d3
+.row:   mulu.w  #BAND_W,d3
+        add.l   #band,d3
+        sub.l   d1,d3
+        move.w  d7,(a0)+
+        move.w  #VID_BITMAP,(a0)+
+        move.l  d3,(a0)+
+        move.w  d7,(a0)+                        ; the tube's colour
+        move.w  #VID_PALETTE,(a0)+
+        move.l  (a2,d2.l*4),(a0)+
+        move.l  d2,d3                           ; and the letters'
+        mulu.w  #7*4,d3
+        lea     (a3,d3.l),a4
+        moveq   #0,d4
+.font:  move.w  d7,(a0)+
+        move.w  d4,d3
+        add.w   #17,d3
+        lsl.w   #2,d3
+        add.w   #VID_PALETTE,d3
+        move.w  d3,(a0)+
+        move.l  (a4)+,(a0)+
+        addq.w  #1,d4
+        cmp.w   #7,d4
+        blo.s   .font
+        bra.s   .done
+.off:   move.l  #band+(BLANK_ROW*BAND_W),d3     ; off the tube: an empty line, and the sky
+        sub.l   d1,d3
+        move.w  d7,(a0)+
+        move.w  #VID_BITMAP,(a0)+
+        move.l  d3,(a0)+
+        move.w  d7,(a0)+
+        move.w  #VID_PALETTE,(a0)+
+        move.l  (a1,d7.l*4),(a0)+
+.done:  addq.l  #1,d7
+        cmp.l   #360,d7
+        blo     .line
+        move.w  #COP_END,(a0)+
+        rts
+
+        data
 logo_text:      dc.b    "NOVA 68OVERDRIVE"
 tex_text:       dc.b    "NOVA",0,"68",0
+tube_message:
+        dc.b    "ROUND AND ROUND ON THE TUBE ...   A TUBE OF RASTERS, AND THE SCROLLER WRAPPED ROUND IT: "
+        dc.b    "FOR EVERY LINE OF THE TUBE THE LINE LIST PICKS THE LINE OF THE TEXT THAT IS THERE ON A "
+        dc.b    "CYLINDER ...   AND NOW IT WAVES AS WELL ...   SPACE OR THE MOUSE FOR THE NEXT PART ...   "
+        dc.b    "GREETINGS TO GHOST, VECTOR AND PHALANX ...      "
+tube_end:
+        even
 scroll_text:
         dc.b    "@  OVERDRIVE ... NOVA 68 AT FULL SPEED ...   4096 STARS, EACH DIVIDED BY ITS DEPTH ...   "
         dc.b    "A PLASMA OF 57600 PIXELS EVERY FRAME, UNDER ALL 256 HARDWARE SPRITES ...   "
@@ -1261,6 +1463,7 @@ ico_faces:
 
         include "../demo/tables.i"
         include "calm.i"
+        include "tube.i"
 
         even
 font:   incbin  "../demo/font.bin"
@@ -1286,6 +1489,11 @@ field:          ds.b    FW*FH
 texture:        ds.b    256*256
 texture2:       ds.w    256*256
 scrollx:        ds.l    1
+tscroll:        ds.l    1                       ; the tube's scroller
+skip_held:      ds.b    1                       ; Space or the left button, last frame
+        even
+band:           ds.b    (BAND_H+1)*BAND_W       ; the tube's text, flat, and an empty line
+tube_copper:    ds.l    2*((360*2)+(TUBE_LINES*7)+1)
 trig:           ds.l    6*2                     ; doubles (ds.d is 16 bytes in rmac)
 rotated:        ds.l    VERTS*3*2
 projected:      ds.w    VERTS*2
