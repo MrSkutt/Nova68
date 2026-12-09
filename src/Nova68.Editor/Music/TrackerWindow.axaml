@@ -22,6 +22,7 @@
                 <Separator/>
                 <MenuItem Header="_Save" Name="MenuSave" Click="Save_OnClick" ToolTip.Tip="The song (.amostrk), and beside it the .n68s that programs play"/>
                 <MenuItem Header="Save _as..." Name="MenuSaveAs" Click="SaveAs_OnClick"/>
+                <MenuItem Header="Save as _WAV..." Click="ExportWav_OnClick" ToolTip.Tip="The song as a sound file, as the ROM plays it: muted channels are left out"/>
                 <Separator/>
                 <MenuItem Header="_Close" Name="MenuClose" Click="MenuClose_OnClick"/>
             </MenuItem>

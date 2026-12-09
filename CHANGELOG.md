@@ -9,6 +9,8 @@
 - Its instrument page is a synth's front panel: wooden cheeks, an LCD with the instrument's name, the scope, sections in the order the sound flows, knobs with a ring of LEDs, buttons with LEDs, faders for the envelope, green screens for the graphs, and a keyboard to play with the mouse.
 - Save writes the song and beside it the `.n68s` that Basic's TRACK LOAD and the ROM's MusicPlay play.
 - The sound chip keeps each voice's level and latest samples for meters and scopes (it changes nothing in the sound).
+- The tracker saves a song as a WAV file (File → Save as WAV…), played once by the ROM as fast as the machine can.
+- "Neon Drive" (`examples/asm/music/neon_drive.amostrk`, made by `make_neon.py`): an eighties synth song in A minor at 112 BPM, with a rolling bass in sixteenths, strings over a warm pad, a high arpeggio with a dotted echo, a supersaw chorus and a sync lead solo, all from the tracker's library.
 - A monitor round the picture, from AMOS Like Basic: a C64 monitor, an Atari monitor, a wooden TV or a VGA monitor, drawn at the window's size with its glass the shape of the picture; the picture tube effect falls on the glass only. Cmd+B in the machine's window goes through them, the CRT Settings choose one (or a PNG of your own with a see-through glass), and a program asks with `SCREEN FRAME "TV"` in Basic or `VID_FRAME` in assembler. Exported apps take Skia along to draw it.
 
 ## 0.5.0 (preview)

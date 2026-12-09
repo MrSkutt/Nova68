@@ -93,6 +93,18 @@ public class TrackerEngineTests
         for (var i = 0; i < 40; i++) e.Step();                    // its release dies away
         Assert.True(e.Level(0) < 0.01);
     }
+
+    [Fact]
+    public void A_song_is_rendered_once_with_its_tail()
+    {
+        using var probe = new TrackerEngineProbe();
+        var e = probe.Engine;
+        var samples = e.Render(Song(), null, tail: 0.5);        // 32 rows, a frame each, then half a second
+        var frames = samples.Length / 2.0 / (e.SampleRate / 60.0);
+        Assert.InRange(frames, 32, 70);
+        Assert.Contains(samples, x => Math.Abs(x) > 0.05);
+        Assert.False(e.IsPlaying);
+    }
 }
 
 /// <summary>An engine without a sound card, stepped by hand, and a look at its sound chip.</summary>
