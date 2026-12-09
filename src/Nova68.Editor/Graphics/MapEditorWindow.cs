@@ -43,6 +43,7 @@ public sealed class MapEditorWindow : Window
     private readonly TextBlock _status = new() { Margin = new Thickness(10, 4), FontSize = 12 };
     private readonly List<TextBlock> _dim = [];
     private string _message = "";
+    private int _paletteWidth;
 
     public MapEditorWindow(Func<(string Text, string? Path)> program)
     {
@@ -62,7 +63,9 @@ public sealed class MapEditorWindow : Window
                 Button("Open Tileset…", () => _ = OpenTileset()),
                 Button("Save", () => _ = Save(false)), Button("Save As…", () => _ = Save(true)), Gap(),
                 Dim("Tile"), _size, Gap(), Dim("Map"), _w, Dim("×"), _h,
-                Button("Resize", Resize, "The map this many tiles wide and high (cut or filled with empty)"),
+                Button("Resize", Resize, "The map this many tiles wide and high (cut or filled with empty)"), Gap(),
+                Button("−", () => _map.Zoom--, "Smaller (−, or Cmd/Ctrl and the wheel)"), Button("+", () => _map.Zoom++, "Larger (+)"),
+                Button("Fit", () => ShowMap(fit: true), "The map's height in the window (0)"),
             },
         };
         foreach (var c in top.Children) c.Margin = new Thickness(0, 0, 6, 4);
@@ -94,7 +97,15 @@ public sealed class MapEditorWindow : Window
             Children =
             {
                 tools, _fillBox, Dim("The right button erases. Cmd/Ctrl+Z undoes."),
-                Dim("The tiles (click one to draw with it)"),
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal, Spacing = 4,
+                    Children =
+                    {
+                        Dim("The tiles (click one to draw with it)"),
+                        Button("−", () => _palette.Zoom--, "The tiles smaller"), Button("+", () => _palette.Zoom++, "The tiles larger"),
+                    },
+                },
             },
         };
         DockPanel.SetDock(leftTop, Dock.Top);
@@ -475,7 +486,11 @@ public sealed class MapEditorWindow : Window
             return;
         }
         var (w, h, pixels) = _tiles.Compose();
-        _palette.Zoom = Math.Clamp(256 / Math.Max(1, w), 1, 4);
+        if (_paletteWidth != w)
+        {
+            _palette.Zoom = Math.Clamp(256 / Math.Max(1, w), 1, 4);   // a new tileset: fitted; then as the user zooms
+            _paletteWidth = w;
+        }
         _palette.MajorStepX = _palette.MajorStepY = _tileSize;
         var across = Math.Min(_tiles.Across, _tiles.Frames.Count);
         _palette.Highlight = new PixelRect(_chosen % across * _tileSize, _chosen / across * _tileSize, _tileSize, _tileSize);
@@ -514,6 +529,7 @@ public sealed class MapEditorWindow : Window
             case Key.I: SetTool(Tool.Picker); break;
             case Key.OemPlus or Key.Add: _map.Zoom++; break;
             case Key.OemMinus or Key.Subtract: _map.Zoom--; break;
+            case Key.D0 or Key.NumPad0: ShowMap(fit: true); break;
             default: return;
         }
         e.Handled = true;

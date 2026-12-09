@@ -135,7 +135,9 @@ public sealed class SpriteEditorWindow : Window
                 Button("←", () => Change(f => Shift(f, -1, 0)), "Move one pixel (round the edge)"), Button("→", () => Change(f => Shift(f, 1, 0)), "Move one pixel"),
                 Button("↑", () => Change(f => Shift(f, 0, -1)), "Move one pixel"), Button("↓", () => Change(f => Shift(f, 0, 1)), "Move one pixel"),
                 Button("Undo", Undo, "Cmd/Ctrl+Z"), Button("Redo", Redo, "Shift+Cmd/Ctrl+Z"),
-                Button("−", () => _canvas.Zoom--, "Smaller"), Button("+", () => _canvas.Zoom++, "Larger"),
+                Button("−", () => _canvas.Zoom--, "Smaller (−, or Cmd/Ctrl and the wheel)"), Button("+", () => _canvas.Zoom++, "Larger (+)"),
+                Button("Fit", FitZoom, "As large as fits (0)"),
+                Button("Preview −", () => _preview.Zoom--, "The animation smaller"), Button("Preview +", () => _preview.Zoom++, "The animation larger"),
             },
         };
         foreach (var c in frameButtons.Children) c.Margin = new Thickness(0, 0, 4, 4);
@@ -145,7 +147,7 @@ public sealed class SpriteEditorWindow : Window
             Children =
             {
                 Dim("The animation"),
-                new Border { Height = 140, Child = _preview, HorizontalAlignment = HorizontalAlignment.Left },
+                new ScrollViewer { MaxHeight = 260, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _preview },
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _play, _fps } },
                 _frameText, frameButtons,
                 Dim("The frames"), new ScrollViewer { MaxHeight = 260, Content = _strip },
@@ -555,6 +557,13 @@ public sealed class SpriteEditorWindow : Window
         UpdateTitle();
     }
 
+    /// <summary>The frame as large as the middle of the window holds.</summary>
+    private void FitZoom()
+    {
+        var box = _scroll.Bounds.Size;
+        _canvas.Zoom = PixelCanvas.FitZoom(_sheet.W, _sheet.H, Math.Max(200, box.Width - 24), Math.Max(200, box.Height - 24));
+    }
+
     private void ShowFrame()
     {
         _canvas.SetPixels(Frame, _sheet.W, _sheet.H);
@@ -730,6 +739,7 @@ public sealed class SpriteEditorWindow : Window
             case Key.OemPeriod: GoTo(_frame + 1); break;
             case Key.OemPlus or Key.Add: _canvas.Zoom++; break;
             case Key.OemMinus or Key.Subtract: _canvas.Zoom--; break;
+            case Key.D0 or Key.NumPad0: FitZoom(); break;
             default: return;
         }
         e.Handled = true;

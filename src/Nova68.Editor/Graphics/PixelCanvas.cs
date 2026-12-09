@@ -159,6 +159,18 @@ public sealed class PixelCanvas : Control
         e.Pointer.Capture(null);
     }
 
+    /// <summary>Cmd (Ctrl) and the wheel: larger or smaller. The wheel alone scrolls.</summary>
+    protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
+    {
+        if (!e.KeyModifiers.HasFlag(OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control))
+        {
+            base.OnPointerWheelChanged(e);
+            return;
+        }
+        Zoom += e.Delta.Y > 0 ? 1 : -1;
+        e.Handled = true;
+    }
+
     protected override void OnPointerExited(PointerEventArgs e)
     {
         base.OnPointerExited(e);

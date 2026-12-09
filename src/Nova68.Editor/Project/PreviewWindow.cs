@@ -44,6 +44,15 @@ public sealed class PreviewWindow : Window
         Content = root;
         Palette.Changed += ApplyTheme;
         Closed += (_, _) => Palette.Changed -= ApplyTheme;
+        KeyDown += (_, e) =>
+        {
+            if (_image is null || _body.Content is not ScrollViewer) return;
+            if (e.Key is Avalonia.Input.Key.OemPlus or Avalonia.Input.Key.Add) Zoom(1.25);
+            else if (e.Key is Avalonia.Input.Key.OemMinus or Avalonia.Input.Key.Subtract) Zoom(0.8);
+            else if (e.Key is Avalonia.Input.Key.D0) FitPicture();
+            else return;
+            e.Handled = true;
+        };
         ApplyTheme();
     }
 
@@ -51,6 +60,7 @@ public sealed class PreviewWindow : Window
     public void Show(string path)
     {
         _path = path;
+        _image = null;
         _name.Text = System.IO.Path.GetFileName(path);
         Title = $"{System.IO.Path.GetFileName(path)} – Preview – Nova 68";
         _buttons.Children.Clear();
@@ -86,25 +96,57 @@ public sealed class PreviewWindow : Window
         AddButton("Open with the System", () => _ = TopLevel.GetTopLevel(this)!.Launcher.LaunchFileInfoAsync(new FileInfo(path)));
     }
 
+    private Image? _image;
+    private double _zoom = 1;
+
     private void ShowPicture(string path, string size)
     {
         var bitmap = new Bitmap(path);
         var w = bitmap.PixelSize.Width;
         var h = bitmap.PixelSize.Height;
-        Say($"A picture of {w} × {h} pixels, {size}.");
-        var image = new Image { Source = bitmap, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.Both };
-        // Small pictures are pixel art: drawn larger with sharp pixels
-        var zoom = Math.Max(1, Math.Min(8, 480 / Math.Max(w, h)));
-        image.Width = w * zoom;
-        image.Height = h * zoom;
-        RenderOptions.SetBitmapInterpolationMode(image, zoom > 1 ? BitmapInterpolationMode.None : BitmapInterpolationMode.HighQuality);
-        _body.Content = new ScrollViewer
+        Say($"A picture of {w} × {h} pixels, {size}. Cmd/Ctrl and the wheel, or + and −, zoom.");
+        _image = new Image { Source = bitmap, Stretch = Stretch.Fill };
+        var scroll = new ScrollViewer
         {
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
-            Content = new Border { Background = Checker(), Margin = new Thickness(16), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Child = image },
+            Content = new Border { Background = Checker(), Margin = new Thickness(16), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Child = _image },
         };
+        scroll.AddHandler(PointerWheelChangedEvent, (_, e) =>
+        {
+            if (!e.KeyModifiers.HasFlag(OperatingSystem.IsMacOS() ? Avalonia.Input.KeyModifiers.Meta : Avalonia.Input.KeyModifiers.Control)) return;
+            Zoom(e.Delta.Y > 0 ? 1.25 : 0.8);
+            e.Handled = true;
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        _body.Content = scroll;
+        FitPicture();
+        AddButton("−", () => Zoom(0.8));
+        AddButton("+", () => Zoom(1.25));
+        AddButton("Fit", FitPicture);
+        AddButton("1:1", () => SetZoom(1));
         if (System.IO.Path.GetExtension(path).Equals(".png", StringComparison.OrdinalIgnoreCase))
             AddButton("Open in the Sprite Editor", () => EditPicture?.Invoke(path));
+    }
+
+    /// <summary>As large as the window holds; small pixel art in whole steps, to stay sharp.</summary>
+    private void FitPicture()
+    {
+        if (_image?.Source is not Bitmap b) return;
+        var box = _body.Bounds.Size;
+        double boxW = box.Width > 50 ? box.Width - 40 : Width - 40, boxH = box.Height > 50 ? box.Height - 40 : Height - 120;
+        var fit = Math.Min(boxW / b.PixelSize.Width, boxH / b.PixelSize.Height);
+        SetZoom(fit >= 1 ? Math.Floor(fit) : fit);
+    }
+
+    private void Zoom(double factor) => SetZoom(_zoom * factor);
+
+    private void SetZoom(double zoom)
+    {
+        if (_image?.Source is not Bitmap b) return;
+        _zoom = Math.Clamp(zoom, 0.05, 64);
+        _image.Width = b.PixelSize.Width * _zoom;
+        _image.Height = b.PixelSize.Height * _zoom;
+        // larger: sharp pixels (pixel art); smaller: smooth
+        RenderOptions.SetBitmapInterpolationMode(_image, _zoom >= 1 ? BitmapInterpolationMode.None : BitmapInterpolationMode.HighQuality);
     }
 
     private void ShowMarkdown(string path, byte[] data, string size)
