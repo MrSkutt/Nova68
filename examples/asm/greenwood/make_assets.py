@@ -3,12 +3,14 @@
 #   palette.bin   256 colours, $AARRGGBB
 #   far.bin       three strips for the bitmap, 640 wide (a 320-pixel period, drawn twice):
 #                 the mountains, the pines and the near forest, back to front
-#   tiles0.bin    the playfield's 16 × 16 tiles; map0.bin its map (the level); coll.bin
-#                 what each tile is: 0 air, 1 solid, 2 a platform to jump up through, 3 thorns
+#   tiles0.bin    the playfield's 16 × 16 tiles; map_1.bin … map_3.bin the three levels' maps;
+#                 coll.bin what each tile is: 0 air, 1 solid, 2 a platform to jump up through,
+#                 3 thorns, 4 a mushroom to bounce on
 #   tiles1.bin    the trees behind, cut from one painted picture; map1.bin their map
-#   sky.bin       the sky's colour for each line (the line list writes it into colour 0)
+#   sky_1.bin …   each level's sky: its colour for each line (the line list writes it into colour 0)
+#   palette_2.bin, palette_3.bin  the palette at dusk and at night (palette.bin is the day's)
 #   sprites.bin   every sprite image; assets.i names where each one is
-#   objects.bin   what lives in the level: type.w, x.w, y.w (pixels), ending with type 0
+#   objects_1.bin …  what lives in each level: type.w, x.w, y.w (pixels), ending with type 0
 #   preview.png   a look at it all (not used by the game)
 #
 # Everything is drawn here, with shapes and a little noise; the characters get a dark
@@ -135,6 +137,40 @@ for y in range(SKY_LINES):
     elif t < 1: c = mix((156, 210, 214), (222, 238, 190), (t - 0.55) / 0.45)
     else: c = (222, 238, 190)
     sky.append(0xFF000000 | c[0] << 16 | c[1] << 8 | c[2])
+
+# Dusk and night: the same picture in other light. The glows, the font, the HUD, the lamps and the
+# hearts keep their colours; the characters change half as much as the forest, so they still read;
+# the far layers go towards the sky's new colour.
+def sky_of(top, middle, low):
+    lines = []
+    for y in range(SKY_LINES):
+        t = y / 160
+        if t < 0.55: c = mix(top, middle, t / 0.55)
+        elif t < 1: c = mix(middle, low, (t - 0.55) / 0.45)
+        else: c = low
+        lines.append(0xFF000000 | c[0] << 16 | c[1] << 8 | c[2])
+    return lines
+
+def moody(tint, far_to, far_t):
+    keep = set(range(17, 30))
+    keep_names = ('hud', 'hud2', 'lamp', 'nut3', 'hrt', 'hrt2', 'hrt3', 'wing', 'glow0')
+    pal = []
+    for i, (r, g, b, a) in enumerate(PAL):
+        if a == 0 or i in keep or i in [NAME[n] for n in keep_names]:
+            pal.append((r, g, b, a))
+            continue
+        k = 0.5 if 96 <= i < 160 else 1.0
+        f = [1 - (1 - t) * k for t in tint]
+        c = (r * f[0], g * f[1], b * f[2])
+        if 1 <= i <= 11: c = mix(c, far_to, far_t)
+        pal.append((*[max(0, min(255, round(v))) for v in c], a))
+    return pal
+
+MOODS = [
+    (PAL, sky),
+    (moody((0.95, 0.72, 0.66), (178, 112, 136), 0.45), sky_of((64, 44, 112), (214, 104, 104), (250, 186, 120))),
+    (moody((0.40, 0.46, 0.74), (34, 44, 88), 0.6), sky_of((6, 8, 26), (18, 24, 60), (44, 56, 104))),
+]
 
 # ── The far layers: three strips, a 320-pixel period ─────────────────────────────
 PERIOD = 320
@@ -304,6 +340,15 @@ def mushroom():
     t.rect(2, 11, 12, 1, 0); t.rect(6, 11, 4, 1, 'stem')
     return t.outline('d4')
 
+# A big mushroom to bounce on: its cap is a spring
+def spring():
+    t = Pic(T, T)
+    t.rect(5, 9, 6, 7, 'stem'); t.rect(5, 15, 6, 1, 'd2'); t.rect(6, 10, 1, 5, 'cream')
+    t.ellipse(7.5, 6, 8, 5.5, 'r1'); t.ellipse(7.5, 5, 7.5, 4.6, 'r0')
+    for x, y, w in ((3, 3, 2), (8, 2, 3), (12, 5, 2), (6, 6, 2), (10, 7, 1)): t.rect(x, y, w, 1, 'cream'); t.rect(x, y + 1, w, 1, 'cream')
+    t.rect(1, 9, 14, 1, 'r1')
+    return t.outline('d4')
+
 def flowers():
     t = Pic(T, T)
     for x, h, c in ((3, 6, 'yel'), (7, 9, 'blu'), (11, 5, 'pnk'), (13, 8, 'yel')):
@@ -348,6 +393,7 @@ MUSHROOM = tile(mushroom())
 FLOWERS = tile(flowers())
 TUFT = tile(tuft())
 THORNS = tile(thorns(), 3)
+SPRING = tile(spring(), 4)
 
 # ── The level ────────────────────────────────────────────────────────────────────
 # 14 rows, built from parts. Pip jumps about 3½ tiles up and 5 across at a run, so the
@@ -356,8 +402,12 @@ THORNS = tile(thorns(), 3)
 # and the living: 'P' the start, 'o' an acorn, 'e' a beetle, 'b' a bee, 'L' a lantern
 # (where Pip starts again), 'G' the elder's door at the end.
 H, W = 14, 216
-grid = [['.'] * W for _ in range(H)]
-surface = [10] * W                       # the row of the ground's top, 99 = a pit
+grid, surface = [], []
+def new_level():
+    global grid, surface
+    grid = [['.'] * W for _ in range(H)]
+    surface[:] = [10] * W                # the row of the ground's top, 99 = a pit
+surface = [10] * W
 def ground(x0, x1, row=10):
     for x in range(x0, x1 + 1): surface[x] = row
 def pit(x0, x1):
@@ -371,91 +421,176 @@ def blocks(x, y, w, h):
 def acorns(x, y, n, step=1, rise=0):
     for i in range(n): put(x + i * step, y - (rise if 0 < i < n - 1 else 0), 'o')
 def on_ground(x, c): put(x, surface[x] - 1, c)
+def thorns_at(x0, x1):
+    for x in range(x0, x1 + 1): put(x, surface[x], '^')
 
-# 1 the meadow
-ground(0, 40)
-put(3, 9, 'P'); on_ground(12, 'm'); on_ground(17, 'f'); on_ground(22, 't')
-acorns(8, 8, 3, 2)
-# 2 the first beetle, with acorns over it
-on_ground(32, 'e'); acorns(29, 6, 4, 2, 1)
-# 3 a little pit
-pit(41, 44); acorns(41, 7, 4, 1, 1)
-# 4 a step up, a log above it and a beetle
-ground(45, 46); ground(47, 57, 9); ground(58, 60)
-logs(51, 6, 4); acorns(51, 4, 4); on_ground(54, 'e'); on_ground(48, 'f')
-# 5 thorns, and the first lantern
-ground(61, 71); put(63, 10, '^'); put(64, 10, '^'); put(65, 10, '^'); acorns(63, 7, 3)
-on_ground(68, 'L')
-# 6 logs over a wide pit, a bee above
-pit(72, 86); logs(74, 8, 3); logs(79, 7, 3); logs(84, 8, 3)
-acorns(79, 5, 3); put(81, 3, 'b')
-ground(87, 92); on_ground(89, 't')
-# 7 stone steps up to a ledge with acorns, a bee
-blocks(93, 9, 2, 1); blocks(95, 8, 2, 2); blocks(97, 7, 8, 3)
-acorns(98, 5, 6); put(101, 2, 'b')
-ground(93, 120)
-# 8 two beetles on the flat
-on_ground(108, 'e'); on_ground(116, 'e'); acorns(110, 6, 5, 1, 1); on_ground(113, 'm')
-# 9 a pit, the second lantern
-pit(121, 124); acorns(121, 7, 4, 1, 1)
-ground(125, 150); on_ground(128, 'L'); on_ground(126, 'f')
-# 10 up the logs to acorns high up, down to a beetle and thorns
-logs(132, 8, 4); logs(137, 6, 4); logs(142, 4, 5); acorns(142, 2, 5); acorns(134, 6, 2)
-on_ground(147, 'e'); put(151, 10, '^'); put(152, 10, '^'); put(153, 10, '^')
-ground(151, 156)
-# 11 a high meadow with bees, and a pit after it
-ground(157, 158, 9); ground(159, 170, 8)
-put(162, 4, 'b'); put(168, 3, 'b'); acorns(160, 6, 3, 2); acorns(165, 5, 3, 2); on_ground(166, 'f')
-pit(171, 174); acorns(171, 6, 4, 1, 1)
-# 12 the last lantern, the last run
-ground(175, 215); on_ground(178, 'L'); on_ground(182, 't')
-on_ground(186, 'e'); on_ground(193, 'e'); acorns(185, 6, 3); acorns(191, 6, 3)
-logs(196, 7, 4); put(198, 4, 'b'); acorns(196, 5, 4); on_ground(199, 'm')
-# 13 the elder's door on a little rise, a wall behind it
-ground(203, 210, 9); on_ground(206, 'G'); on_ground(204, 'f'); on_ground(209, 't')
-ground(211, 215, 6)
+# ── Level 1, the morning: the meadow to the first door ──
+def level_1():
+    # 1 the meadow
+    ground(0, 40)
+    put(3, 9, 'P'); on_ground(12, 'm'); on_ground(17, 'f'); on_ground(22, 't')
+    acorns(8, 8, 3, 2)
+    # 2 the first beetle, with acorns over it
+    on_ground(32, 'e'); acorns(29, 6, 4, 2, 1)
+    # 3 a little pit
+    pit(41, 44); acorns(41, 7, 4, 1, 1)
+    # 4 a step up, a log above it and a beetle
+    ground(45, 46); ground(47, 57, 9); ground(58, 60)
+    logs(51, 6, 4); acorns(51, 4, 4); on_ground(54, 'e'); on_ground(48, 'f')
+    # 5 thorns, and the first lantern
+    ground(61, 71); put(63, 10, '^'); put(64, 10, '^'); put(65, 10, '^'); acorns(63, 7, 3)
+    on_ground(68, 'L')
+    # 6 logs over a wide pit, a bee above
+    pit(72, 86); logs(74, 8, 3); logs(79, 7, 3); logs(84, 8, 3)
+    acorns(79, 5, 3); put(81, 3, 'b')
+    ground(87, 92); on_ground(89, 't')
+    # 7 stone steps up to a ledge with acorns, a bee
+    blocks(93, 9, 2, 1); blocks(95, 8, 2, 2); blocks(97, 7, 8, 3)
+    acorns(98, 5, 6); put(101, 2, 'b')
+    ground(93, 120)
+    # 8 two beetles on the flat
+    on_ground(108, 'e'); on_ground(116, 'e'); acorns(110, 6, 5, 1, 1); on_ground(113, 'm')
+    # 9 a pit, the second lantern
+    pit(121, 124); acorns(121, 7, 4, 1, 1)
+    ground(125, 150); on_ground(128, 'L'); on_ground(126, 'f')
+    # 10 up the logs to acorns high up, down to a beetle and thorns
+    logs(132, 8, 4); logs(137, 6, 4); logs(142, 4, 5); acorns(142, 2, 5); acorns(134, 6, 2)
+    on_ground(147, 'e'); put(151, 10, '^'); put(152, 10, '^'); put(153, 10, '^')
+    ground(151, 156)
+    # 11 a high meadow with bees, and a pit after it
+    ground(157, 158, 9); ground(159, 170, 8)
+    put(162, 4, 'b'); put(168, 3, 'b'); acorns(160, 6, 3, 2); acorns(165, 5, 3, 2); on_ground(166, 'f')
+    pit(171, 174); acorns(171, 6, 4, 1, 1)
+    # 12 the last lantern, the last run
+    ground(175, 215); on_ground(178, 'L'); on_ground(182, 't')
+    on_ground(186, 'e'); on_ground(193, 'e'); acorns(185, 6, 3); acorns(191, 6, 3)
+    logs(196, 7, 4); put(198, 4, 'b'); acorns(196, 5, 4); on_ground(199, 'm')
+    # 13 the elder's door on a little rise, a wall behind it
+    ground(203, 210, 9); on_ground(206, 'G'); on_ground(204, 'f'); on_ground(209, 't')
+    ground(211, 215, 6)
 
-for x in range(W):
-    for y in range(min(surface[x], H), H):
-        if grid[y][x] == '.': grid[y][x] = '#'
-LEVEL = [''.join(row) for row in grid]
-assert H == 14 and W <= 256, (H, W)
+# ── Level 2, at dusk: the big mushrooms to bounce on ──
+# A mushroom 'S' throws Pip about 5 tiles up (7½ with jump held) and 5 or 6 across at a run.
+def level_2():
+    # 1 the start, a beetle
+    ground(0, 30)
+    put(3, 9, 'P'); on_ground(9, 't'); acorns(7, 8, 3, 2); on_ground(16, 'm')
+    on_ground(22, 'e'); acorns(19, 6, 4, 2, 1)
+    # 2 the first mushroom: up to a ledge high above, acorns on the way
+    on_ground(33, 'S'); acorns(33, 5, 1); acorns(33, 3, 1)
+    ground(31, 44)
+    blocks(36, 3, 9, 1); acorns(37, 1, 7)
+    on_ground(40, 'e'); on_ground(43, 'f')
+    # 3 a pit with logs, a bee
+    pit(45, 56); logs(47, 8, 3); logs(52, 7, 3); put(53, 3, 'b'); acorns(52, 5, 3)
+    ground(57, 64); on_ground(60, 'L'); on_ground(58, 'f')
+    # 4 thorns: bounce over them
+    on_ground(64, 'S'); ground(65, 70); thorns_at(65, 70); acorns(65, 4, 6, 1, 1)
+    ground(71, 82); on_ground(74, 'e'); on_ground(79, 't')
+    # 5 a wall five high, a mushroom at its foot; beetles on top
+    ground(83, 84); on_ground(84, 'S')
+    ground(85, 100, 5); acorns(86, 3, 5, 1, 1); on_ground(90, 'e'); on_ground(96, 'e'); on_ground(98, 'f')
+    # down, and a wide pit with logs and two bees
+    ground(101, 104, 8); pit(105, 119); logs(107, 7, 3); logs(112, 6, 3); logs(117, 7, 2)
+    put(110, 3, 'b'); put(116, 2, 'b'); acorns(112, 4, 3)
+    ground(120, 132); on_ground(123, 'L'); on_ground(127, 'm')
+    # 6 mushrooms on logs, up and up to a row of acorns
+    on_ground(130, 'e')
+    on_ground(133, 'S'); ground(133, 136); logs(137, 7, 2); put(138, 6, 'S'); logs(142, 4, 4); acorns(142, 2, 4)
+    ground(137, 150); on_ground(146, 'e'); acorns(145, 7, 4)
+    # 7 two pits, a mushroom between them
+    pit(151, 154); ground(155, 157); on_ground(156, 'S'); pit(158, 162); acorns(158, 4, 5, 1, 1)
+    ground(164, 180); on_ground(166, 'L'); on_ground(172, 'e'); put(175, 4, 'b'); acorns(173, 6, 3)
+    # 8 stone steps up, the door on top
+    blocks(181, 9, 2, 1); blocks(183, 8, 2, 2); blocks(185, 7, 2, 3)
+    ground(181, 215); acorns(187, 5, 4)
+    ground(190, 199); on_ground(193, 'e'); put(197, 4, 'b')
+    ground(200, 210, 9); on_ground(205, 'G'); on_ground(202, 'f'); on_ground(208, 't')
+    ground(211, 215, 6)
 
-def solid(x, y):
-    if x < 0 or x >= W: return True
-    if y < 0 or y >= H: return False
-    return LEVEL[y][x] == '#'
+# ── Level 3, at night: the fireflies are out, and so are more bees ──
+def level_3():
+    # 1 the start, by lantern light
+    ground(0, 26)
+    put(3, 9, 'P'); on_ground(8, 'f'); acorns(7, 8, 3, 2)
+    on_ground(15, 'e'); on_ground(21, 'e'); put(18, 4, 'b'); acorns(17, 6, 3)
+    # 2 thorns and a pit, a mushroom over both
+    ground(27, 30); on_ground(29, 'S'); pit(31, 32); ground(33, 34); thorns_at(33, 34); acorns(31, 3, 4, 1, 1)
+    ground(38, 52); on_ground(41, 'L'); on_ground(45, 'e'); put(48, 3, 'b'); acorns(46, 6, 4)
+    # 3 a ladder of logs, bees between the rungs
+    pit(53, 66); logs(54, 8, 3); logs(58, 6, 3); logs(62, 8, 3); put(57, 3, 'b'); put(63, 4, 'b')
+    acorns(58, 4, 3)
+    ground(67, 76); on_ground(70, 'm'); on_ground(73, 'e')
+    # 4 a high wall: a mushroom on a block to reach it
+    blocks(77, 9, 2, 1); put(78, 8, 'S'); ground(77, 78)
+    ground(79, 96, 4); acorns(80, 2, 8); on_ground(84, 'e'); on_ground(90, 'e'); on_ground(93, 'f')
+    ground(97, 99, 7); ground(100, 104)
+    on_ground(102, 'L')
+    # 5 thorns in a row, bounce from mushroom to mushroom
+    on_ground(104, 'S'); ground(105, 108); thorns_at(105, 108); ground(109, 110); on_ground(110, 'S')
+    ground(111, 114); thorns_at(111, 114); acorns(105, 4, 4); acorns(111, 4, 4)
+    ground(119, 132); on_ground(122, 'e'); on_ground(128, 'e'); put(125, 3, 'b'); acorns(124, 6, 4)
+    # 6 the widest pit: logs and a mushroom on a log
+    pit(133, 150); logs(135, 8, 3); put(136, 7, 'S'); logs(140, 4, 4); acorns(140, 2, 4); logs(146, 7, 3)
+    put(143, 7, 'b')
+    ground(151, 162); on_ground(153, 'L'); on_ground(157, 't')
+    # 7 the last climb: stone steps and bees
+    blocks(163, 9, 2, 1); blocks(165, 8, 2, 2); blocks(167, 7, 2, 3); blocks(169, 6, 6, 4)
+    ground(163, 180); acorns(169, 4, 6); put(172, 1, 'b')
+    ground(175, 186, 8); on_ground(179, 'e'); on_ground(184, 'e'); put(182, 3, 'b')
+    ground(187, 199); acorns(190, 7, 5, 1, 1); on_ground(196, 'm')
+    # 8 the elder's door at last
+    ground(200, 210, 9); on_ground(205, 'G'); on_ground(202, 'f'); on_ground(208, 'f')
+    ground(211, 215, 6)
 
-rnd = random.Random(3)
-map0 = []
-objects = []
-start = goal = None
-for y in range(H):
+def build(layout, seed):
+    '''A level: its map (tile numbers), the things in it, where Pip starts and where the door is.'''
+    new_level()
+    layout()
     for x in range(W):
-        c = LEVEL[y][x]
-        t = AIR
-        if c == '#':
-            if not solid(x, y - 1):
+        for y in range(min(surface[x], H), H):
+            if grid[y][x] == '.': grid[y][x] = '#'
+    rows = [''.join(row) for row in grid]
+    assert H == 14 and W <= 256, (H, W)
+
+    def solid(x, y):
+        if x < 0 or x >= W: return True
+        if y < 0 or y >= H: return False
+        return rows[y][x] == '#'
+
+    rnd = random.Random(seed)
+    tiles, things = [], []
+    start = goal = None
+    for y in range(H):
+        for x in range(W):
+            c = rows[y][x]
+            t = AIR
+            if c == '#':
                 l, r = solid(x - 1, y), solid(x + 1, y)
-                t = GRASS_L if not l else GRASS_R if not r else rnd.choice(GRASS)
-            else:
-                l, r = solid(x - 1, y), solid(x + 1, y)
-                t = DIRT_L if not l else DIRT_R if not r else rnd.choice(DIRT)
-        elif c == '=':
-            t = LOG_L if LEVEL[y][x - 1] != '=' else LOG_R if x + 1 >= W or LEVEL[y][x + 1] != '=' else LOG_M
-        elif c == 'B': t = BLOCK_MOSS if y == 0 or LEVEL[y - 1][x] != 'B' else BLOCK
-        elif c == '^': t = THORNS
-        elif c == 'm': t = MUSHROOM
-        elif c == 'f': t = FLOWERS
-        elif c == 't': t = TUFT
-        elif c == 'P': start = (x * 16 + 8, y * 16 + 16)
-        elif c == 'o': objects.append((1, x * 16 + 8, y * 16 + 12))
-        elif c == 'e': objects.append((2, x * 16 + 8, y * 16 + 16))
-        elif c == 'b': objects.append((3, x * 16 + 8, y * 16 + 8))
-        elif c == 'L': objects.append((4, x * 16 + 8, y * 16 + 16))
-        elif c == 'G': goal = (x * 16 + 8, y * 16 + 16); objects.append((5, x * 16 + 8, y * 16 + 16))
-        map0.append(t)
-assert start and goal
+                if not solid(x, y - 1):
+                    t = GRASS_L if not l else GRASS_R if not r else rnd.choice(GRASS)
+                else:
+                    t = DIRT_L if not l else DIRT_R if not r else rnd.choice(DIRT)
+            elif c == '=':
+                t = LOG_L if rows[y][x - 1] != '=' else LOG_R if x + 1 >= W or rows[y][x + 1] != '=' else LOG_M
+            elif c == 'B': t = BLOCK_MOSS if y == 0 or rows[y - 1][x] != 'B' else BLOCK
+            elif c == '^': t = THORNS
+            elif c == 'S': t = SPRING
+            elif c == 'm': t = MUSHROOM
+            elif c == 'f': t = FLOWERS
+            elif c == 't': t = TUFT
+            elif c == 'P': start = (x * 16 + 8, y * 16 + 16)
+            elif c == 'o': things.append((1, x * 16 + 8, y * 16 + 12))
+            elif c == 'e': things.append((2, x * 16 + 8, y * 16 + 16))
+            elif c == 'b': things.append((3, x * 16 + 8, y * 16 + 8))
+            elif c == 'L': things.append((4, x * 16 + 8, y * 16 + 16))
+            elif c == 'G': goal = (x * 16 + 8, y * 16 + 16); things.append((5, x * 16 + 8, y * 16 + 16))
+            tiles.append(t)
+    assert start and goal, layout.__name__
+    return tiles, things, start, goal
+
+LEVELS = [build(level_1, 3), build(level_2, 4), build(level_3, 5)]
+map0, objects, start, goal = LEVELS[0]
 
 # ── The trees behind: one picture, cut into tiles ────────────────────────────────
 BW, BH = 1024, 256
@@ -770,11 +905,14 @@ open('palette.bin', 'wb').write(b''.join(u32(a << 24 | r << 16 | g << 8 | b) for
 open('far.bin', 'wb').write(b''.join(s.flat() for s in far))
 open('tiles0.bin', 'wb').write(b''.join(t.flat() for t in tiles0))
 open('coll.bin', 'wb').write(bytes(coll) + bytes(-len(coll) % 4))
-open('map0.bin', 'wb').write(b''.join(struct.pack('>H', t) for t in map0))
+for n, (tiles, things, _, _) in enumerate(LEVELS, 1):
+    open(f'map_{n}.bin', 'wb').write(b''.join(struct.pack('>H', t) for t in tiles))
+    open(f'objects_{n}.bin', 'wb').write(b''.join(struct.pack('>HHH', *o) for o in things) + struct.pack('>HHH', 0, 0, 0))
 open('tiles1.bin', 'wb').write(b''.join(t.flat() for t in tiles1))
 open('map1.bin', 'wb').write(b''.join(struct.pack('>H', t) for t in map1))
-open('sky.bin', 'wb').write(b''.join(u32(c) for c in sky))
-open('objects.bin', 'wb').write(b''.join(struct.pack('>HHH', *o) for o in objects) + struct.pack('>HHH', 0, 0, 0))
+for n, (pal, lines) in enumerate(MOODS, 1):
+    open(f'sky_{n}.bin', 'wb').write(b''.join(u32(c) for c in lines))
+    if n > 1: open(f'palette_{n}.bin', 'wb').write(b''.join(u32(a << 24 | r << 16 | g << 8 | b) for r, g, b, a in pal))
 open('font.bin', 'wb').write(b''.join(p.flat() for p in font))
 # ASCII 32–127 → the little font's character, 255 = none (a space)
 open('fontmap.bin', 'wb').write(bytes(FONT_CHARS.index(chr(c)) if chr(c) in FONT_CHARS else
@@ -792,7 +930,9 @@ open('sprites.bin', 'wb').write(blob)
 with open('assets.i', 'w') as f:
     f.write('; Made by make_assets.py\n\n')
     f.write(f'LEVEL_W         equ     {W}\nLEVEL_H         equ     {H}\n')
-    f.write(f'START_X         equ     {start[0]}\nSTART_Y         equ     {start[1]}\nGOAL_X          equ     {goal[0]}\n')
+    f.write(f'LEVELS          equ     {len(LEVELS)}\n')
+    for n, (_, _, (sx, sy), (gx, _)) in enumerate(LEVELS, 1):
+        f.write(f'START{n}_X        equ     {sx}\nSTART{n}_Y        equ     {sy}\nGOAL{n}_X         equ     {gx}\n')
     f.write(f'BG_W            equ     {BW // T}\nBG_H            equ     {BH // T}\nBG_GROUND       equ     {GROUND1}\n')
     f.write(f'FAR_W           equ     {PERIOD * 2}\n')
     for i, s in enumerate(far): f.write(f'FAR{i}_H          equ     {s.h}\n')

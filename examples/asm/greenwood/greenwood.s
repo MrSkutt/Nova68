@@ -1,7 +1,9 @@
 ; Greenwood: a platform game in a forest, in 68040 assembler.
 ;
 ; Pip the gnome walks through the Greenwood to the elder's door, collecting acorns and
-; jumping on beetles and bees. The forest is drawn in many layers, back to front:
+; jumping on beetles and bees: from the morning, through the dusk (where big mushrooms
+; throw him high) to the night, three levels, each with a door at its end. The forest is
+; drawn in many layers, back to front:
 ;
 ;   the sky             a line list writes colour 0 on every line (a gradient)
 ;   the mountains       \
@@ -13,7 +15,8 @@
 ;   the playfield       tile layer 0, at full speed
 ;   ferns and leaves    sprites, priority 3, faster than the playfield
 ;
-; The arrow keys (or a controller) walk, Space, Up or Z jumps; holding it jumps higher.
+; The arrow keys (or a controller) walk, Space, Up or Z jumps; holding it jumps higher, and
+; holding it on a mushroom bounces higher.
 ; Every 20 acorns give back a heart; a lantern you pass is where you start again.
 ;
 ; Build:  python3 make_assets.py && python3 make_song.py   (the data, already made)
@@ -38,6 +41,7 @@ MAX_FALL        equ     $48000
 JUMP_V          equ     $48000
 CUT_V           equ     $18000                  ; jump let go: rise no faster than this
 STOMP_V         equ     $38000
+SPRING_V        equ     $68000                  ; a mushroom: about 5 tiles up, 7½ with jump held
 HURT_VX         equ     $18000
 HURT_VY         equ     $30000
 COYOTE          equ     6                       ; frames after the edge a jump still works
@@ -56,6 +60,17 @@ IN_JUMP         equ     2
 C_SOLID         equ     1
 C_PLAT          equ     2
 C_THORN         equ     3
+C_SPRING        equ     4                       ; a mushroom: solid, and it throws Pip up
+
+; a level, in the table of levels
+LV_MAP          equ     0                       ; L  its map
+LV_OBJ          equ     4                       ; L  the things in it
+LV_SKY          equ     8                       ; L  its sky, a colour a line
+LV_PAL          equ     12                      ; L  its palette: the light of its time of day
+LV_NAME         equ     16                      ; L  "LEVEL 2 - DUSK"
+LV_X            equ     20                      ; W  where Pip starts
+LV_Y            equ     22                      ; W
+LV_SIZE         equ     24
 
 ; the things in the level
 O_ACORN         equ     1
@@ -118,18 +133,15 @@ ST_OVER         equ     4
         text
 start:  lea     VID,a5
         clr.w   VID_MODE(a5)                    ; 320 × 180
-        lea     palette,a0
-        lea     VID_PALETTE(a5),a1
-        move.w  #256-1,d0
-.pal:   move.l  (a0)+,(a1)+
-        dbf     d0,.pal
+        clr.w   level
+        bsr     set_level                       ; the morning's light and map, for the title
         move.l  #screen,VID_BITMAP(a5)
         clr.l   VID_BACKDROP(a5)
         ; tile layer 0: the playfield
         lea     VID_TILE(a5),a0
         move.w  #LEVEL_W,TL_MAPW(a0)
         move.w  #LEVEL_H,TL_MAPH(a0)
-        move.l  #map0,TL_MAP(a0)
+        move.l  cur_map,TL_MAP(a0)
         move.l  #tiles0,TL_TILES(a0)
         move.w  #TL_ON|TL_16,TL_CTRL(a0)
         ; tile layer 1: the trees behind
@@ -155,6 +167,8 @@ start:  lea     VID,a5
 ; ════════════════════════════════════════════════════════════════════════
 
 title:  move.w  #ST_TITLE,state
+        clr.w   level                           ; the title is in the morning
+        bsr     set_level
         bsr     clear_sprites
         bsr     reset_objects
         clr.l   camx
@@ -223,14 +237,16 @@ new_game:
         move.w  #HEARTS,hearts
         clr.l   score
         clr.w   acorns
-        move.l  #START_X<<16,check_x
-        move.l  #START_Y<<16,check_y
-        bsr     reset_objects
-        bsr     spawn
-        move.w  #ST_PLAY,state
+        clr.w   level
+        bsr     start_level
 
 play:   bsr     next_frame
-        cmp.w   #ST_PLAY,state
+        tst.w   banner                          ; the level's name, for a while
+        beq.s   .named
+        subq.w  #1,banner
+        bne.s   .named
+        bsr     clear_text
+.named: cmp.w   #ST_PLAY,state
         bne.s   .other
         bsr     update_player
         bsr     update_objects
@@ -250,6 +266,51 @@ play:   bsr     next_frame
         cmp.w   #ST_OVER,state
         bne.s   play
         bra     game_over
+
+; The level in LEVEL: its light, its map and its things, Pip at its start, its name shown
+start_level:
+        bsr     set_level
+        move.l  a0,-(sp)
+        move.l  level_ptr,a0
+        moveq   #0,d0
+        move.w  LV_X(a0),d0
+        swap    d0
+        move.l  d0,check_x
+        moveq   #0,d0
+        move.w  LV_Y(a0),d0
+        swap    d0
+        move.l  d0,check_y
+        bsr     clear_text
+        move.l  LV_NAME(a0),a0
+        move.l  #(SW/2)<<16|60,d1
+        bsr     text_centred
+        move.l  (sp)+,a0
+        move.w  #150,banner
+        bsr     reset_objects
+        bsr     spawn
+        move.w  #ST_PLAY,state
+        rts
+
+; The level's palette, map, things and sky put in place
+set_level:
+        movem.l d0/a0-a1,-(sp)
+        lea     levels,a0
+        move.w  level,d0
+        mulu.w  #LV_SIZE,d0
+        add.l   d0,a0
+        move.l  a0,level_ptr
+        move.l  LV_MAP(a0),cur_map
+        move.l  LV_OBJ(a0),cur_objects
+        move.l  LV_SKY(a0),cur_sky
+        move.l  LV_MAP(a0),VID+VID_TILE+TL_MAP
+        move.l  LV_PAL(a0),a0
+        lea     VID+VID_PALETTE+4,a1            ; (colour 0 is the sky's, from the line list)
+        addq.l  #4,a0
+        move.w  #255-1,d0
+.pal:   move.l  (a0)+,(a1)+
+        dbf     d0,.pal
+        movem.l (sp)+,d0/a0-a1
+        rts
 
 ; Pip at the last lantern, the camera with him
 spawn:  move.l  check_x,px
@@ -433,10 +494,16 @@ update_player:
         move.l  pvy,d0
         move.l  #GRAVITY,d1
         tst.l   d0
-        bpl.s   .falling
+        bpl.s   .down
         btst    #IN_JUMP,joy
+        bne.s   .held
+        tst.b   bounce                          ; thrown by a mushroom: all the way up
+        bne.s   .falling
+.held:  btst    #IN_JUMP,joy
         beq.s   .cut
         move.l  #GRAVITY_HOLD,d1
+        bra.s   .falling
+.down:  sf      bounce
         bra.s   .falling
 .cut:   cmp.l   #-CUT_V,d0                      ; let go: no higher
         bge.s   .falling
@@ -545,6 +612,8 @@ move_x: move.l  px,d6
         bsr     coll_at
         cmp.w   #C_SOLID,d0
         beq.s   .wall
+        cmp.w   #C_SPRING,d0
+        beq.s   .wall
         dbf     d7,.probe
 .done:  move.l  d6,px
         rts
@@ -566,6 +635,7 @@ move_y: move.l  py,d7                           ; where his feet were
         move.l  d7,d6
         add.l   pvy,d6
         clr.w   ground
+        clr.b   on_spring
         move.l  px,d5
         asr.l   #8,d5
         asr.l   #8,d5
@@ -587,6 +657,15 @@ move_y: move.l  py,d7                           ; where his feet were
         swap    d3
         clr.w   d3
         move.l  d3,py
+        tst.b   on_spring                       ; a mushroom: up he goes again
+        beq.s   .ground
+        move.l  #-SPRING_V,pvy
+        st      bounce
+        moveq   #0,d0
+        bsr     sfx
+        moveq   #3,d0
+        bra     feet_puff
+.ground:
         tst.l   pvy
         beq.s   .stand
         cmp.l   #$30000,pvy                     ; a real landing: dust
@@ -603,6 +682,11 @@ move_y: move.l  py,d7                           ; where his feet were
         bsr     coll_at
         cmp.w   #C_SOLID,d0
         beq.s   .yes
+        cmp.w   #C_SPRING,d0
+        bne.s   .nospring
+        st      on_spring
+        bra.s   .yes
+.nospring:
         cmp.w   #C_PLAT,d0
         bne.s   .no
         move.l  d7,d0                           ; a log: only if he was above its top
@@ -639,6 +723,10 @@ move_y: move.l  py,d7                           ; where his feet were
         add.l   d4,d0
         move.l  d3,d1
         bsr     coll_at
+        cmp.w   #C_SPRING,d0                    ; a mushroom is solid from below too
+        bne.s   .hsolid
+        moveq   #C_SOLID,d0
+.hsolid:
         cmp.w   #C_SOLID,d0
         rts
 
@@ -660,7 +748,7 @@ coll_at:
         mulu.w  #LEVEL_W,d1
         add.l   d0,d1
         add.l   d1,d1
-        lea     map0,a0
+        move.l  cur_map,a0
         move.w  (a0,d1.l),d0
         lea     coll,a0
         move.b  (a0,d0.w),d0
@@ -717,11 +805,16 @@ update_dying:
         move.w  #ST_OVER,state
 .on:    rts
 
-; At the elder's door: the score counts the hearts left, then the title
+; At a door: the score counts the hearts left; then on to the next level, or after the last,
+; home and the title
 update_won:
         subq.w  #1,dying
         bne.s   .on
-        move.w  #ST_OVER,state
+        cmp.w   #LEVELS-1,level
+        bhs.s   .home
+        addq.w  #1,level
+        bra     start_level
+.home:  move.w  #ST_OVER,state
         move.w  #1,won
 .on:    clr.w   pic
         cmp.w   #252,fade                       ; Pip fades into the light
@@ -737,7 +830,7 @@ update_won:
 reset_objects:
         movem.l d0-d2/a0-a1,-(sp)
         lea     objects,a1
-        lea     things,a0
+        move.l  cur_objects,a0
         move.w  #MAX_OBJ-1,d2
 .clear: clr.w   OB_TYPE(a1)
         lea     OB_SIZE(a1),a1
@@ -956,7 +1049,13 @@ update_objects:
         bsr     sparkle
         dbf     d0,.dspark
         bsr     clear_text
-        lea     txt_home(pc),a0
+        cmp.w   #LEVELS-1,level
+        bhs.s   .home
+        lea     txt_onward(pc),a0               ; a door on the way
+        move.l  #(SW/2)<<16|60,d1
+        bsr     text_centred
+        bra.s   .skip
+.home:  lea     txt_home(pc),a0
         move.l  #(SW/2)<<16|60,d1
         bsr     text_centred
         bsr     score_text
@@ -1266,7 +1365,7 @@ draw_far:
 build_copper:
         movem.l d0-d2/a0-a1,-(sp)
         lea     copper,a0
-        lea     sky,a1
+        move.l  cur_sky,a1
         moveq   #0,d1
         move.w  cam_py,d1
         lsr.w   #2,d1
@@ -1943,6 +2042,10 @@ txt_press:  dc.b    "PRESS SPACE OR Z TO START",0
 txt_keys:   dc.b    "ARROWS WALK - SPACE JUMPS - HOLD TO JUMP HIGHER",0
 txt_over:   dc.b    "THE FOREST SLEEPS - GAME OVER",0
 txt_home:   dc.b    "PIP IS HOME!",0
+txt_onward: dc.b    "ON INTO THE WOOD!",0
+txt_level1: dc.b    "LEVEL 1 - MORNING",0
+txt_level2: dc.b    "LEVEL 2 - DUSK",0
+txt_level3: dc.b    "LEVEL 3 - NIGHT",0
 txt_score:  dc.b    "SCORE ",0
         even
 
@@ -1952,14 +2055,30 @@ txt_score:  dc.b    "SCORE ",0
 
         data
         even
-palette:    incbin  "palette.bin"
-sky:        incbin  "sky.bin"
+palette:    incbin  "palette.bin"              ; the day's
+palette_2:  incbin  "palette_2.bin"             ; dusk
+palette_3:  incbin  "palette_3.bin"             ; night
+
+; the levels: map, things, sky, palette, name; where Pip starts
+levels: dc.l    map_1,objects_1,sky_1,palette,txt_level1
+        dc.w    START1_X,START1_Y
+        dc.l    map_2,objects_2,sky_2,palette_2,txt_level2
+        dc.w    START2_X,START2_Y
+        dc.l    map_3,objects_3,sky_3,palette_3,txt_level3
+        dc.w    START3_X,START3_Y
+sky_1:      incbin  "sky_1.bin"
+sky_2:      incbin  "sky_2.bin"
+sky_3:      incbin  "sky_3.bin"
 sine:       incbin  "sine.bin"
 coll:       incbin  "coll.bin"
-map0:       incbin  "map0.bin"
+map_1:      incbin  "map_1.bin"
+map_2:      incbin  "map_2.bin"
+map_3:      incbin  "map_3.bin"
         even
 map1:       incbin  "map1.bin"
-things:     incbin  "objects.bin"
+objects_1:  incbin  "objects_1.bin"
+objects_2:  incbin  "objects_2.bin"
+objects_3:  incbin  "objects_3.bin"
 fontmap:    incbin  "fontmap.bin"
         even
 tiles0:     incbin  "tiles0.bin"
@@ -2001,6 +2120,14 @@ check_y:    ds.l    1
 dying:      ds.w    1
 fade:       ds.w    1                           ; Pip's see-through, at the door
 won:        ds.w    1
+level:      ds.w    1                           ; 0 the morning, 1 dusk, 2 night
+level_ptr:  ds.l    1
+cur_map:    ds.l    1
+cur_objects: ds.l   1
+cur_sky:    ds.l    1
+banner:     ds.w    1                           ; frames the level's name is still shown
+on_spring:  ds.b    1
+bounce:     ds.b    1                           ; thrown by a mushroom: no cut until the top
 title_t:    ds.w    1
 text_next:  ds.w    1
 sfx_state:  ds.b    4*12

@@ -2,9 +2,16 @@
 
 LEVEL_W         equ     216
 LEVEL_H         equ     14
-START_X         equ     56
-START_Y         equ     160
-GOAL_X          equ     3304
+LEVELS          equ     3
+START1_X        equ     56
+START1_Y        equ     160
+GOAL1_X         equ     3304
+START2_X        equ     56
+START2_Y        equ     160
+GOAL2_X         equ     3288
+START3_X        equ     56
+START3_Y        equ     160
+GOAL3_X         equ     3288
 BG_W            equ     64
 BG_H            equ     16
 BG_GROUND       equ     150
