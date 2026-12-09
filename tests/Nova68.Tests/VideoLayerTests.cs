@@ -179,3 +179,95 @@ public class VideoLayerTests
         Assert.Equal(0xFF7F_0000u, Px(1, 0));
     }
 }
+
+public class BitmapModeTests
+{
+    private readonly byte[] _ram = new byte[0x40000];
+    private readonly Video _v = new();
+    private readonly uint[] _out = new uint[Video.MaxWidth * Video.MaxHeight];
+
+    private void Render() => _v.Render(_ram, _out);
+
+    [Fact]
+    public void Rgb888_shows_every_colour_as_it_is()
+    {
+        _v.Write(Video.Mode, 7, 2);                       // 640 × 360, 24 bits
+        _v.Write(Video.Bitmap, 0x1000, 4);
+        _v.Write(Video.Control, Video.ControlBitmapOn, 2);
+        Assert.Equal((640, 360), (_v.ScreenWidth, _v.ScreenHeight));
+        var at = 0x1000 + (2 * 640 + 3) * 3;              // x 3, y 2
+        (_ram[at], _ram[at + 1], _ram[at + 2]) = (0x12, 0x34, 0x56);
+        Render();
+        Assert.Equal(0xFF123456u, _out[2 * 640 + 3]);
+    }
+
+    [Fact]
+    public void The_modulo_and_the_scroll_make_a_window_on_a_wider_picture()
+    {
+        _v.Write(Video.Mode, 0, 2);                       // 320 × 180, a byte a pixel
+        _v.Write(Video.Bitmap, 0x1000, 4);
+        _v.Write(Video.Control, Video.ControlBitmapOn, 2);
+        _v.Write(Video.Palette + 5 * 4, 0xFFAA0000, 4);
+        _v.Write(Video.Modulo, 320, 4);                   // a picture 640 wide
+        _v.Write(Video.ScrollX, 100, 4);                  // seen from x 100
+        _ram[0x1000 + 1 * 640 + 105] = 5;                 // x 105 of its line 1
+        Render();
+        Assert.Equal(0xFFAA0000u, _out[1 * 320 + 5]);
+    }
+
+    [Fact]
+    public void Bitplanes_after_each_other_give_the_colour_bits_and_scroll_within_a_byte()
+    {
+        _v.Write(Video.Mode, 0, 2);                       // 320 × 180: a plane line is 40 bytes
+        _v.Write(Video.Bitmap, 0x1000, 4);
+        _v.Write(Video.Control, Video.ControlBitmapOn | Video.ControlPlanes, 2);
+        _v.Write(Video.Palette + 0b101 * 4, 0xFF00CC00, 4);
+        const int plane = 40 * 180;
+        _ram[0x1000 + 0 * plane + 3 * 40] = 0x80;         // planes 0 and 2, line 3, the leftmost pixel
+        _ram[0x1000 + 2 * plane + 3 * 40] = 0x80;
+        Render();
+        Assert.Equal(0xFF00CC00u, _out[3 * 320 + 0]);
+        Assert.Equal(_v.Read(Video.Palette, 4) | 0xFF000000, _out[3 * 320 + 1]);   // colour 0 beside it
+
+        _v.Write(Video.ScrollX, unchecked((uint)-3), 4);  // three pixels to the right
+        Render();
+        Assert.Equal(0xFF00CC00u, _out[3 * 320 + 3]);
+
+        _v.Write(Video.Planes, 2, 2);                     // only planes 0 and 1: colour 1
+        _v.Write(Video.Palette + 1 * 4, 0xFF0000DD, 4);
+        Render();
+        Assert.Equal(0xFF0000DDu, _out[3 * 320 + 3]);
+
+        // Each plane its own: plane 1 from its own address, scrolled on its own
+        _v.Write(Video.Planes, 0, 2);
+        _v.Write(Video.ScrollX, 0, 4);
+        _v.Write(Video.PlaneAddress + 1 * 4, 0x30000, 4);
+        _v.Write(Video.PlaneScroll + 1 * 4, unchecked((uint)-10), 4);
+        _ram[0x30000 + 3 * 40] = 0x80;                     // plane 1's leftmost pixel, shown at x 10
+        _v.Write(Video.Palette + 0b010 * 4, 0xFF777700, 4);
+        Render();
+        Assert.Equal(0xFF00CC00u, _out[3 * 320 + 0]);     // planes 0 and 2 where they were
+        Assert.Equal(0xFF777700u, _out[3 * 320 + 10]);    // plane 1 alone, ten pixels on
+    }
+
+    [Fact]
+    public void The_blitter_copies_and_blends_rgb888()
+    {
+        var ram = new byte[0x1000];
+        var b = new Blitter(ram);
+        (ram[0x100], ram[0x101], ram[0x102]) = (0xFF, 0x80, 0x00);
+        b.Write(Blitter.Src, 0x100, 4);
+        b.Write(Blitter.SrcStride, 3, 4);
+        b.Write(Blitter.Dst, 0x200, 4);
+        b.Write(Blitter.DstStride, 6, 4);
+        b.Write(Blitter.Width, 2, 2);                     // drawn twice as wide
+        b.Write(Blitter.Height, 1, 2);
+        b.Write(Blitter.SrcWidth, 1, 2);
+        b.Write(Blitter.SrcHeight, 1, 2);
+        b.Write(Blitter.Format, Blitter.Format24, 2);
+        b.Write(Blitter.Command, Blitter.CmdCopy, 4);
+        b.Finish();
+        Assert.Equal(new byte[] { 0xFF, 0x80, 0x00, 0xFF, 0x80, 0x00 }, ram[0x200..0x206]);
+        Assert.Equal(0x800000u, Blitter.Blend888(0x000000, 0xFF0000, 128));   // half of the red over black
+    }
+}

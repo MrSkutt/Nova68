@@ -33,6 +33,12 @@ public sealed class Video : IDevice
     public const uint Hit = 0x14;       // L  RW  write a << 16 | b: reads 1 if the visible pixels of sprites a and b overlap
     public const uint Beam = 0x18;      // W  R   the line the picture is being drawn on now (0 at the frame's start)
     public const uint Crt = 0x20;       // W  RW  the picture tube: 0 = as the user chose, 1 = off, 2 = on with the six below
+    public const uint ScrollX = 0x30;   // L  RW  the bitmap moved this many pixels to the left (signed)
+    public const uint Modulo = 0x34;    // L  RW  bytes skipped after each line of the bitmap (of each plane), signed
+    public const uint Planes = 0x38;    // W  RW  bitplanes: how many, 1–8 (0 = 8)
+    public const uint PlaneStep = 0x3C; // L  RW  bitplanes: bytes from one plane to the next (0 = one plane's size)
+    public const uint PlaneScroll = 0x40; // 8 × L  RW  each plane's own scroll, added to ScrollX (signed)
+    public const uint PlaneAddress = 0x60; // 8 × L  RW  each plane's own address, 0 = Bitmap + k · PlaneStep
     public const uint CrtValues = 0x22; // 6 × W  percent: scanlines, curvature, mask, vignette, brightness (50–200), softness
 
     // Tile layer n at TileBase + n · TileStride
@@ -71,6 +77,7 @@ public sealed class Video : IDevice
 
     public const ushort ControlBitmapOn = 1;
     public const ushort ControlCopperOn = 2;
+    public const ushort ControlPlanes = 4;    // the bitmap is eight bitplanes, one after the other (palette modes)
 
     public const ushort CopperEnd = 0xFFFF;   // the line that ends the list
     public const ushort CopperWord = 0x4000;  // in the register word: write the value as a word
@@ -88,6 +95,8 @@ public sealed class Video : IDevice
         (320, 240, 1),      // 4:3
         (640, 480, 1),
         (640, 480, 2),
+        (640, 360, 3),      // 7: RGB888, 24 bits
+        (640, 480, 3),      // 8
     ];
 
     private readonly byte[] _regs = new byte[SpriteBase + Sprites * SpriteStride];
@@ -108,7 +117,7 @@ public sealed class Video : IDevice
     public int BeamLine => BeamPosition is { } p ? Math.Clamp((int)(p() * ScreenHeight), 0, ScreenHeight - 1) : 0;
     private readonly SpriteState[] _sprites = new SpriteState[Sprites];
 
-    public int CurrentMode => BigEndianMemory.Read(_regs, (int)Mode, 2) is var m and < 7 ? (int)m : 0;
+    public int CurrentMode => BigEndianMemory.Read(_regs, (int)Mode, 2) is var m && m < Modes.Length ? (int)m : 0;
     public int ScreenWidth => Modes[CurrentMode].W;
     public int ScreenHeight => Modes[CurrentMode].H;
 
@@ -295,31 +304,75 @@ public sealed class Video : IDevice
     private void DrawBitmap(byte[] ram, Span<uint> row, int w, int h, int y)
     {
         var bpp = Modes[CurrentMode].Bpp;
-        if ((U16(Control) & ControlBitmapOn) == 0) return;
-        // Line y of the frame buffer VID_BITMAP points at right now
-        var address = U32(Bitmap) + (long)y * w * bpp;
-        if (U32(Bitmap) + (long)w * h * bpp > ram.Length || address + w * bpp > ram.Length) return;
+        var ctrl = U16(Control);
+        if ((ctrl & ControlBitmapOn) == 0) return;
+        long scroll = (int)U32(ScrollX), modulo = (int)U32(Modulo);
+        if ((ctrl & ControlPlanes) != 0 && bpp == 1)
+        {
+            DrawPlanes(ram, row, w, h, y, scroll, modulo);
+            return;
+        }
+        // Line y of the frame buffer VID_BITMAP points at right now: each line is the
+        // screen's width and the modulo after it, and the line starts the scroll further on
+        var address = U32(Bitmap) + y * (w * bpp + modulo) + scroll * bpp;
+        if (address < 0 || address + w * bpp > ram.Length) return;
 
         var src = ram.AsSpan((int)address, w * bpp);
-        if (bpp == 1)
+        switch (bpp)
         {
-            for (var x = 0; x < w; x++)
-                row[x] = 0xFF00_0000 | _palette[src[x]];
+            case 1:
+                for (var x = 0; x < w; x++)
+                    row[x] = 0xFF00_0000 | _palette[src[x]];
+                break;
+            case 2:
+                for (var x = 0; x < w; x++)
+                {
+                    var c = (src[x * 2] << 8) | src[x * 2 + 1]; // RGB565, big endian
+                    var r = (c >> 11) & 0x1F;
+                    var g = (c >> 5) & 0x3F;
+                    var b = c & 0x1F;
+                    row[x] = 0xFF00_0000
+                             | (uint)((r << 3 | r >> 2) << 16)
+                             | (uint)((g << 2 | g >> 4) << 8)
+                             | (uint)(b << 3 | b >> 2);
+                }
+                break;
+            default:
+                for (var x = 0; x < w; x++)                    // RGB888: red, green, blue
+                    row[x] = 0xFF00_0000 | (uint)src[x * 3] << 16 | (uint)src[x * 3 + 1] << 8 | src[x * 3 + 2];
+                break;
         }
-        else
+    }
+
+    /// <summary>
+    /// The bitmap as bitplanes: plane k (bit k of the colour) a picture of one bit a pixel,
+    /// the leftmost pixel in bit 7, the planes one after the other in memory, or each where its
+    /// own address says. The scroll moves them pixel by pixel, also within a byte, each plane
+    /// with its own scroll on top.
+    /// </summary>
+    private void DrawPlanes(byte[] ram, Span<uint> row, int w, int h, int y, long scroll, long modulo)
+    {
+        var planes = (int)U16(Planes) is var n and >= 1 and <= 8 ? n : 8;
+        var rowBytes = w / 8 + modulo;
+        var step = (int)U32(PlaneStep) is var st and not 0 ? (long)st : rowBytes * h;
+        Span<byte> index = stackalloc byte[w];
+        index.Clear();
+        for (var p = 0; p < planes; p++)
         {
+            var own = U32(PlaneAddress + (uint)p * 4);
+            var line = (own != 0 ? own : U32(Bitmap) + p * step) + y * rowBytes;
+            var planeScroll = scroll + (int)U32(PlaneScroll + (uint)p * 4);
+            var bit = (byte)(1 << p);
             for (var x = 0; x < w; x++)
             {
-                var c = (src[x * 2] << 8) | src[x * 2 + 1]; // RGB565, big endian
-                var r = (c >> 11) & 0x1F;
-                var g = (c >> 5) & 0x3F;
-                var b = c & 0x1F;
-                row[x] = 0xFF00_0000
-                         | (uint)((r << 3 | r >> 2) << 16)
-                         | (uint)((g << 2 | g >> 4) << 8)
-                         | (uint)(b << 3 | b >> 2);
+                var sx = x + planeScroll;
+                var at = line + (sx >> 3);
+                if (at < 0 || at >= ram.Length) continue;
+                if ((ram[at] >> (7 - (int)(sx & 7)) & 1) != 0) index[x] |= bit;
             }
         }
+        for (var x = 0; x < w; x++)
+            row[x] = 0xFF00_0000 | _palette[index[x]];
     }
 
     private void DrawTiles(byte[] ram, Span<uint> line, int w, int y, int layer)

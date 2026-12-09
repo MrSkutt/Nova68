@@ -13,6 +13,10 @@ The video chip draws the picture line by line from what is in RAM: a bitmap, two
 | 4 | 320 × 240 (4:3) | 1 byte, palette |
 | 5 | 640 × 480 (4:3) | 1 byte, palette |
 | 6 | 640 × 480 (4:3) | 2 bytes, RGB565 |
+| 7 | 640 × 360 | 3 bytes, RGB888: red, green, blue, every colour |
+| 8 | 640 × 480 (4:3) | 3 bytes, RGB888 |
+
+In the palette modes the bitmap can also be eight bitplanes instead of a byte a pixel, see [Bitplanes](#bitplanes).
 
 The palette has 256 colours of `$AARRGGBB`; alpha is used by sprites and tiles. From the back to the front the layers are: the backdrop colour, sprites of priority 0, the bitmap, priority 1, tile layer 1, priority 2, tile layer 0, priority 3.
 
@@ -42,6 +46,33 @@ screen: ds.b    320*240
 > **Note:** rmac computes expressions from left to right, so `VID_PALETTE+1*4` becomes `(VID_PALETTE+1)*4`. Write the parentheses, as above.
 
 For smooth movement, draw in one buffer while the other is shown, and swap `VID_BITMAP` after `ROM_WAITVBL`: the change is seen from the next frame.
+
+## Scrolling and modulo
+
+`VID_SCROLLX` moves the bitmap that many pixels to the left (negative: to the right), and `VID_MODULO` is the number of bytes skipped after each line. Together they make the screen a window on a larger picture: a picture 1280 pixels wide in mode 1 has the modulo 640 (its lines are 1280 bytes, the screen shows 640 of them), and the scroll pans across it. Up and down is `VID_BITMAP`, a line further on. Both work in every bitmap mode, and the line list can change them line by line, for waves or a split screen.
+
+```asm
+        move.l  #640,VID+VID_MODULO             ; a picture twice the screen's width
+        move.l  d0,VID+VID_SCROLLX              ; seen from x = D0
+```
+
+## 24-bit colour
+
+Modes 7 and 8 show every colour: three bytes a pixel, red, green and blue, the bitmap's lines 640 × 3 bytes long (and the modulo). The blitter fills, copies and blends in the same format (`BLT_RGB888`). Sprites and tiles still have the palette's colours and are drawn over it.
+
+## Bitplanes
+
+With `VID_CTRL_PLANES` in `VID_CTRL` the bitmap of a palette mode is read as eight bitplanes instead of a byte a pixel, as on the Atari ST and the Amiga but freer: the planes lie one after the other in memory, each a picture of one bit a pixel (the leftmost pixel in bit 7), and plane *k* gives bit *k* of the colour.
+
+- A plane's line is the screen's width / 8 bytes, and the modulo after it. A plane is that many lines; `VID_PLANESTEP` gives another distance from one plane to the next.
+- `VID_PLANES` uses fewer planes (1–8): 4 planes are 16 colours in half the memory.
+- `VID_SCROLLX` scrolls them pixel by pixel, also within a byte. Each plane also has its own scroll on top of it (`VID_PLANESCROLL`) and its own address (`VID_PLANEADDR`, 0 = where it would be): planes 0–3 can be a background and 4–7 a foreground that scroll at their own speeds, each plane anywhere in memory.
+
+```asm
+        move.w  #VID_CTRL_BITMAP|VID_CTRL_PLANES,VID+VID_CTRL
+        move.w  #4,VID+VID_PLANES               ; 16 colours
+        move.l  d0,VID+VID_PLANESCROLL+(2*4)    ; plane 2 scrolls on its own
+```
 
 ## Sprites
 
@@ -133,8 +164,8 @@ In Basic: `SCREEN CRT 1, 75, 30, 70, 40, 135, 70`. The CRT Settings window gives
 
 | Offset | Name | Size | Access | Description |
 | --- | --- | --- | --- | --- |
-| $00 | VID_MODE | W | RW | Graphics mode 0–6 (see below). Invalid values become 0 |
-| $02 | VID_CTRL | W | RW | Bit 0 = bitmap layer on, bit 1 = line list on |
+| $00 | VID_MODE | W | RW | Graphics mode 0–8 (see [Modes](#modes)). Invalid values become 0 |
+| $02 | VID_CTRL | W | RW | Bit 0 = bitmap layer on, bit 1 = line list on, bit 2 = the bitmap as bitplanes |
 | $04 | VID_BITMAP | L | RW | Address of the frame buffer in RAM |
 | $08 | VID_WIDTH | W | R | Width in pixels in the current mode |
 | $0A | VID_HEIGHT | W | R | Height in pixels in the current mode |
@@ -144,6 +175,12 @@ In Basic: `SCREEN CRT 1, 75, 30, 70, 40, 135, 70`. The CRT Settings window gives
 | $18 | VID_BEAM | W | R | The line the picture is being drawn on now: 0 at the frame's start, the picture's height − 1 at its end. See [The beam](#the-beam-raster-timing) |
 | $20 | VID_CRT | W | RW | The picture tube effect: 0 (`CRT_USER`) as the user chose, 1 (`CRT_OFF`) off, 2 (`CRT_ON`) on with the six below. A reset sets 0. See [The picture tube](#the-picture-tube) |
 | $22–$2C | VID_CRT_SCAN, _CURVE, _MASK, _VIGNETTE, _BRIGHT, _SOFT | 6 × W | RW | In percent: scanlines, the curve of the glass, the phosphor's stripes, darker corners, brightness (50–200, 100 = as it is), soft pixels |
+| $30 | VID_SCROLLX | L | RW | The bitmap moved this many pixels to the left (signed), in every bitmap mode. See [Scrolling and modulo](#scrolling-and-modulo) |
+| $34 | VID_MODULO | L | RW | Bytes skipped after each line of the bitmap (of each plane), signed |
+| $38 | VID_PLANES | W | RW | Bitplanes: how many, 1–8 (0 = 8) |
+| $3C | VID_PLANESTEP | L | RW | Bitplanes: bytes from one plane to the next (0 = one plane's size) |
+| $40–$5C | VID_PLANESCROLL | 8 × L | RW | Each plane's own scroll, on top of VID_SCROLLX |
+| $60–$7C | VID_PLANEADDR | 8 × L | RW | Each plane's own address (0 = VID_BITMAP + k × VID_PLANESTEP) |
 | $1000–$13FF | VID_PALETTE | L × 256 | RW | Palette, `$AARRGGBB` per entry |
 
 | Mode | Resolution | Format | Frame buffer |

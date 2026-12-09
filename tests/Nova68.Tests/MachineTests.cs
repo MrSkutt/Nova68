@@ -35,7 +35,7 @@ public class MachineTests
         Assert.Equal(0x0012_3456u, v.Read(Video.Bitmap, 4));
         Assert.Equal(0x22u, v.Read(Video.Palette + 6, 1));
 
-        v.Write(Video.Mode, 7, 2);
+        v.Write(Video.Mode, 9, 2);                      // no such mode: 0
         Assert.Equal(0u, v.Read(Video.Mode, 2));
     }
 
@@ -51,9 +51,10 @@ public class MachineTests
         BinaryPrimitives.WriteUInt16BigEndian(ram.AsSpan(2), 0x07E0); // green
 
         var output = new uint[Video.MaxWidth * Video.MaxHeight];
-        // 640×360×2 bytes do not fit in 64 kB, so the frame buffer is outside RAM.
+        // 640×360×2 bytes do not fit in 64 kB: the lines outside RAM are not drawn
         v.Render(ram, output);
-        Assert.Equal(0xFF00_0000u, output[0]);
+        Assert.Equal(0xFFFF_0000u, output[0]);
+        Assert.Equal(0xFF00_0000u, output[359 * 640]);
 
         ram = new byte[640 * 360 * 2];
         BinaryPrimitives.WriteUInt16BigEndian(ram, 0xF800);

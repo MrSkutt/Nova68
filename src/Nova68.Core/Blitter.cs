@@ -22,7 +22,7 @@ public sealed class Blitter : IDevice
     public const uint Height = 0x16;      // W  destination height in pixels
     public const uint SrcWidth = 0x18;    // W  source width for scaling, 0 = the same as the destination
     public const uint SrcHeight = 0x1A;   // W  source height for scaling, 0 = the same
-    public const uint Format = 0x1C;      // W  0 = 8 bits (palette index), 1 = 16 bits (RGB565)
+    public const uint Format = 0x1C;      // W  0 = 8 bits (palette index), 1 = 16 bits (RGB565), 2 = 24 bits (RGB888)
     public const uint Flags = 0x1E;       // W  FlagMask | FlagBlend | FlagFlipX | FlagFlipY
     public const uint MaskColour = 0x20;  // L  source pixels with this value are skipped (FlagMask)
     public const uint FillColour = 0x24;  // L  the colour BLT_FILL writes
@@ -32,7 +32,10 @@ public sealed class Blitter : IDevice
     public const uint CmdCopy = 2;
 
     public const ushort FlagMask = 1, FlagBlend = 2, FlagFlipX = 4, FlagFlipY = 8;
-    public const ushort Format8 = 0, Format16 = 1;
+    public const ushort Format8 = 0, Format16 = 1, Format24 = 2;
+
+    /// <summary>Bytes a pixel in the job's format.</summary>
+    private int Bpp => Job16(Format) switch { Format16 => 2, Format24 => 3, _ => 1 };
 
     public const int CyclesPerPixel = 2;
     public const int SetupCycles = 16;
@@ -113,11 +116,11 @@ public sealed class Blitter : IDevice
     private void Fill()
     {
         int w = (int)Job16(Width), h = (int)Job16(Height);
-        var bpp = Job16(Format) == Format16 ? 2 : 1;
+        var bpp = Bpp;
         var dst = (long)Job32(Dst);
         var stride = (long)(int)Job32(DstStride);
         var colour = Job32(FillColour);
-        var blend = bpp == 2 && (Job16(Flags) & FlagBlend) != 0;
+        var blend = bpp >= 2 && (Job16(Flags) & FlagBlend) != 0;
         var alpha = (int)Math.Min(Job16(Alpha), 255u);
 
         for (var y = 0; y < h; y++)
@@ -131,15 +134,15 @@ public sealed class Blitter : IDevice
         int sw = (int)Job16(SrcWidth), sh = (int)Job16(SrcHeight);
         if (sw == 0) sw = w;
         if (sh == 0) sh = h;
-        var bpp = Job16(Format) == Format16 ? 2 : 1;
+        var bpp = Bpp;
         var flags = Job16(Flags);
         var src = (long)Job32(Src);
         var srcStride = (long)(int)Job32(SrcStride);
         var dst = (long)Job32(Dst);
         var dstStride = (long)(int)Job32(DstStride);
         var mask = (flags & FlagMask) != 0;
-        var maskColour = Job32(MaskColour) & (bpp == 2 ? 0xFFFFu : 0xFFu);
-        var blend = bpp == 2 && (flags & FlagBlend) != 0;
+        var maskColour = Job32(MaskColour) & bpp switch { 3 => 0xFF_FFFFu, 2 => 0xFFFFu, _ => 0xFFu };
+        var blend = bpp >= 2 && (flags & FlagBlend) != 0;
         var alpha = (int)Math.Min(Job16(Alpha), 255u);
 
         // The source is read before anything is written, so source and destination may overlap
@@ -166,7 +169,12 @@ public sealed class Blitter : IDevice
     private uint Get(long address, int bpp)
     {
         if (address < 0 || address + bpp > _ram.Length) return 0;
-        return bpp == 1 ? _ram[address] : (uint)(_ram[address] << 8 | _ram[address + 1]);
+        return bpp switch
+        {
+            1 => _ram[address],
+            2 => (uint)(_ram[address] << 8 | _ram[address + 1]),
+            _ => (uint)(_ram[address] << 16 | _ram[address + 1] << 8 | _ram[address + 2]),
+        };
     }
 
     private void Put(long address, int bpp, uint colour, bool blend, int alpha)
@@ -177,11 +185,28 @@ public sealed class Blitter : IDevice
             _ram[address] = (byte)colour;
             return;
         }
+        if (bpp == 3)
+        {
+            var rgb = colour & 0xFF_FFFF;
+            if (blend)
+                rgb = Blend888(Get(address, 3), rgb, alpha);
+            _ram[address] = (byte)(rgb >> 16);
+            _ram[address + 1] = (byte)(rgb >> 8);
+            _ram[address + 2] = (byte)rgb;
+            return;
+        }
         var c = colour & 0xFFFF;
         if (blend)
             c = Blend565(Get(address, 2), c, alpha);
         _ram[address] = (byte)(c >> 8);
         _ram[address + 1] = (byte)c;
+    }
+
+    /// <summary><paramref name="src"/> over <paramref name="dst"/> with alpha 0–255, channel by channel in RGB888.</summary>
+    public static uint Blend888(uint dst, uint src, int alpha)
+    {
+        static uint Mix(uint d, uint s, int a) => (uint)((s * a + d * (255 - a) + 127) / 255);
+        return Mix(dst >> 16 & 255, src >> 16 & 255, alpha) << 16 | Mix(dst >> 8 & 255, src >> 8 & 255, alpha) << 8 | Mix(dst & 255, src & 255, alpha);
     }
 
     /// <summary><paramref name="src"/> over <paramref name="dst"/> with alpha 0–255, channel by channel in RGB565.</summary>
