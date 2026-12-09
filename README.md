@@ -12,7 +12,8 @@ Nova 68 is an emulator for a computer that never existed. It has a real 68040 CP
 
 - **CPU:** a 68040 with FPU at 100 MHz, emulated by [Musashi](https://github.com/kstenerud/Musashi). Real 68k machine code, so rmac, vasm, vbcc and gcc m68k all work.
 - **Graphics:**
-  - Modes from 320 × 180 to 1280 × 720 in 16:9, and 320 × 240 and 640 × 480 in 4:3, with a 256-colour palette with alpha, or RGB565.
+  - Modes from 320 × 180 to 1280 × 720 in 16:9, and 320 × 240 and 640 × 480 in 4:3, with a 256-colour palette with alpha, RGB565 or 24-bit RGB888.
+  - The bitmap as a byte a pixel or as eight bitplanes (each with its own address and scroll), scrolled pixel by pixel, with a modulo for pictures larger than the screen.
   - A bitmap layer.
   - Two tile layers with wrapping maps and smooth scrolling.
   - 256 sprites up to 64 × 64 with scaling, rotation, flipping, priority and transparency, with no per-line limits, and a pixel-exact collision test in the chip.
@@ -97,6 +98,8 @@ In assembler, in [examples/asm](examples/asm):
 | [stream](examples/asm/stream/stream.s) | Streaming sound: bytebeat at 8 kHz from a ring buffer filled in an interrupt |
 | [effects](examples/asm/effects/effects.s) | The sound chip's reverb and ping-pong delay on a synth arpeggio |
 | [greenwood](examples/asm/greenwood/greenwood.s) | A platform game in a forest drawn in many layers: a sky from the line list, mountains, pines and a far forest blitted into the bitmap at their own speeds, trees behind with shafts of light, the playfield, and ferns and leaves in front. Pip the gnome runs and jumps (higher the longer it is held), stomps beetles and bees, collects acorns and lights lanterns on the way to the elder's door, to its own tune. All its graphics and the level are made by `make_assets.py` |
+| [planes](examples/asm/planes/planes.s) | Bitplanes: mountains, hills and a forest, each in a plane of its own and scrolled at its own speed (VID_PLANESCROLL), over a sky from the line list; the palette puts the highest plane in front |
+| [truecolour](examples/asm/truecolour/truecolour.s) | 24-bit colour: a sunset in RGB888 with gradients no palette could hold, a picture twice the screen's width panned with VID_SCROLLX and VID_MODULO |
 | [raster](examples/asm/raster/raster.s) | Raster timing as on the Atari ST: routines change the background colour while they run, and the bands show how long each takes |
 | [overdrive](examples/asm/overdrive/overdrive.s) | Nova 68 at full speed, 60 frames a second: 4096 stars in 3D, a CPU plasma under all 256 sprites, a rotozoomer in calm colours, an FPU-turned, flat-shaded icosahedron over a copper sky with a sine scroller, and a raster tube with the scroller wrapped round it, to its own tune. Space or the left mouse button goes on to the next part |
 | [demo](examples/asm/demo/demo.s) | An oldskool Amiga-style demo in 320 × 240: a sine scroller with a rainbow through the font's red, raster bars, stars, a waving logo and a tracker tune |

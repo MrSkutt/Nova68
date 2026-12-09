@@ -257,7 +257,7 @@ public sealed class SpriteEditorWindow : Window
         var answer = await Dialogs.Prompt(this, "New Picture", "The frames' width, height and how many (e.g. 32 32 4):", "32 32 4");
         var n = (answer ?? "").Split([' ', ',', '×', 'x'], StringSplitOptions.RemoveEmptyEntries)
             .Select(s => int.TryParse(s, out var v) ? v : 0).ToArray();
-        if (n.Length < 2 || n[0] is < 1 or > 256 || n[1] is < 1 or > 256) return;
+        if (n.Length < 2 || n[0] is < 1 or > 2048 || n[1] is < 1 or > 2048) return;   // pictures for the blitter can be large
         _sheet = new SpriteSheet(n[0], n[1], n.Length > 2 ? Math.Clamp(n[2], 1, 256) : 1);
         _frame = 0;
         _dirty = false;
@@ -730,7 +730,7 @@ public sealed class SpriteEditorWindow : Window
 
     private static NumericUpDown Number(int value) => new()
     {
-        Value = value, Minimum = 1, Maximum = 256, Increment = 1, FormatString = "0", Width = 110, FontSize = 12,
+        Value = value, Minimum = 1, Maximum = 2048, Increment = 1, FormatString = "0", Width = 110, FontSize = 12,
     };
 
     private static Button Button(string text, Action click, string? tip = null)

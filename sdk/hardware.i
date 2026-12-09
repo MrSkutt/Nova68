@@ -31,7 +31,9 @@ IRQ_INPUT       equ     2               ; interrupt level of input (a key or cha
 ; --- Video ($FF01 0000) ------------------------------------------------------
 
 VID             equ     $FF010000
-VID_MODE        equ     $00             ; W  RW   mode 0–3
+VID_MODE        equ     $00             ; W  RW   mode 0–8: 0 320×180, 1 640×360, 2 640×360 RGB565, 3 1280×720,
+                                        ;         4 320×240, 5 640×480, 6 640×480 RGB565, 7 640×360 RGB888,
+                                        ;         8 640×480 RGB888
 VID_CTRL        equ     $02             ; W  RW   VID_CTRL_BITMAP | VID_CTRL_COPPER
 VID_BITMAP      equ     $04             ; L  RW   address of the frame buffer
 VID_WIDTH       equ     $08             ; W  R
@@ -50,12 +52,19 @@ VID_CRT_SOFT    equ     $2C             ; W  RW   soft pixels
 CRT_USER        equ     0               ; as the user chose (Cmd+T): after a reset
 CRT_OFF         equ     1
 CRT_ON          equ     2
+VID_SCROLLX     equ     $30             ; L  RW   the bitmap moved this many pixels left (signed; bitplanes too)
+VID_MODULO      equ     $34             ; L  RW   bytes skipped after each line of the bitmap (each plane's line)
+VID_PLANES      equ     $38             ; W  RW   bitplanes: how many, 1–8 (0 = 8)
+VID_PLANESTEP   equ     $3C             ; L  RW   bitplanes: bytes from one plane to the next (0 = a plane's size)
+VID_PLANESCROLL equ     $40             ; 8 × L   each plane's own scroll, on top of VID_SCROLLX (signed)
+VID_PLANEADDR   equ     $60             ; 8 × L   each plane's own address, 0 = VID_BITMAP + k · VID_PLANESTEP
 ; The palette and the backdrop change on the line the beam is on when they are written;
 ; the other registers are read once a frame.
 VID_PALETTE     equ     $1000           ; 256 × L $AARRGGBB
 
 VID_CTRL_BITMAP equ     1               ; the bitmap layer on
 VID_CTRL_COPPER equ     2               ; the line list on
+VID_CTRL_PLANES equ     4               ; the bitmap as 8 bitplanes after each other (palette modes)
 
 ; The line list: 8-byte entries in RAM, in line order: W line, W register, L value.
 ; An entry runs before its line is drawn. The line COP_END ends the list.
@@ -120,6 +129,7 @@ BLT_FILL        equ     1
 BLT_COPY        equ     2
 BLT_8BIT        equ     0
 BLT_RGB565      equ     1
+BLT_RGB888      equ     2
 BLT_MASK        equ     1
 BLT_BLEND       equ     2
 BLT_FLIPX       equ     4
