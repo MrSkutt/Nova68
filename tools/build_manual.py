@@ -338,12 +338,13 @@ def markdown_to_html(md, book, name):
                 code.append(lines[i])
                 i += 1
             body = "\n".join(code)
+            long = " long" if len(code) > 40 else ""      # a whole program may go on over a page
             if lang.startswith("basic"):
-                out.append(f'<pre class="code basic"><code>{highlight_basic(body)}</code></pre>')
+                out.append(f'<pre class="code basic{long}"><code>{highlight_basic(body)}</code></pre>')
             elif lang in ("asm", "s", "68k", "m68k"):
-                out.append(f'<pre class="code asm"><code>{highlight_asm(body)}</code></pre>')
+                out.append(f'<pre class="code asm{long}"><code>{highlight_asm(body)}</code></pre>')
             else:
-                out.append(f'<pre class="code"><code>{html.escape(body)}</code></pre>')
+                out.append(f'<pre class="code{long}"><code>{html.escape(body)}</code></pre>')
             i += 1
             continue
 
@@ -457,6 +458,7 @@ h2 { font-size: 15pt; font-weight: 700; margin: 8mm 0 2.5mm; padding-bottom: 1mm
 h3 { font-size: 12pt; font-weight: 600; margin: 5.5mm 0 1.5mm; color: #2a3f8f; }
 h4 { font-size: 10.5pt; font-weight: 600; margin: 4mm 0 1mm; color: #2a3f8f; }
 p { margin: 0 0 2.6mm; }
+p:has(+ table), p:has(+ pre), p:has(+ figure), p:has(+ ul), p:has(+ ol) { break-after: avoid; }
 a { color: inherit; text-decoration: none; border-bottom: 0.5px dotted #7f8bb8; }
 .pref { font-family: "Avenir Next", "Helvetica Neue", Arial, sans-serif; font-size: 8pt; color: #5a6690; white-space: nowrap; }
 strong { font-weight: 700; }
@@ -465,6 +467,8 @@ code { font: 8.9pt "Menlo", "Consolas", monospace; background: #eef1f8; padding:
 pre.code { background: #f5f7fc; color: #1b1f2a; padding: 2.6mm 4mm; border-radius: 3px; text-align: left;
            border-left: 3px solid #ffc400; font: 8.4pt/1.42 "Menlo", "Consolas", monospace;
            white-space: pre-wrap; break-inside: avoid; margin: 2mm 0 4mm; hyphens: none; }
+pre.code.long { break-inside: auto; }
+p:has(+ pre.long) { break-after: auto; }
 pre.code code { background: none; padding: 0; font: inherit; color: inherit; }
 pre.code .kw { color: #0b2a9b; font-weight: bold; }
 pre.code .fn { color: #00708a; }
@@ -498,6 +502,13 @@ figcaption { font: 8.6pt/1.35 "Avenir Next", "Helvetica Neue", Arial, sans-serif
 .box.warn { background: #ffece8; border-left: 3px solid #e0533d; }
 .box.try { background: #e8f6ec; border-left: 3px solid #2fa84f; }
 .box.note { background: #eef1fa; border-left: 3px solid #7f9cff; }
+
+/* The quick reference: many short rows */
+.dense table { font-size: 7.8pt; line-height: 1.25; margin-bottom: 3mm; }
+.dense td { padding: 0.5mm 1.6mm; }
+.dense th { padding: 0.8mm 1.6mm; }
+.dense td code { font-size: 7.4pt; }
+.dense h3 { margin-top: 3.5mm; }
 
 /* Chapters */
 .chapter { break-before: page; }
@@ -722,7 +733,8 @@ def assemble(book, chapters, blanks):
                 section = None
             else:
                 label = f"Chapter {number}" if number else "&nbsp;"
-                section = [f'<section class="chapter" style="page: ch{k}"><header class="opener">'
+                dense = " dense" if name == "Quick reference" else ""
+                section = [f'<section class="chapter{dense}" style="page: ch{k}"><header class="opener">'
                            f'<div class="label">{label}</div><h1 id="{hid}">{inline(name)}</h1>'
                            f'<div class="stripes">{"<i></i>" * 6}</div></header>']
                 body.append(section)
