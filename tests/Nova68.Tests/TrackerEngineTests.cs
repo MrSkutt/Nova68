@@ -1,0 +1,111 @@
+using Nova68.Core;
+using Nova68.Editor.Music;
+
+namespace Nova68.Tests;
+
+[Collection(nameof(CpuCollection))]
+public class TrackerEngineTests
+{
+    // Tempo 150 and speed 1: a row a tick and a tick a frame, so the rows can be counted in frames
+    private static TrackerSong Song()
+    {
+        var song = TrackerSong.FromJson("""
+            { "Speed": 1, "Tempo": 150, "Channels": 4,
+              "Instruments": [ { "Wave": "Sine", "Volume": 0.5, "Attack": 0, "Decay": 0, "Sustain": 100 } ],
+              "Patterns": [ [ "C-4 01 .. ...", "--- .. .. ...", "E-4 01 .. ..." ], [ "G-4 01 .. ...", "--- .. .. ..." ] ],
+              "Order": [ 0, 1 ] }
+            """);
+        song.Patterns[0].Resize(16);
+        song.Patterns[1].Resize(16);
+        return song;
+    }
+
+    private static double Pitch(TrackerEngineProbe e, int voice) => e.Reg(voice, Audio.VPitch) / 65536.0;
+
+    private static void StepUntil(TrackerEngine e, Func<bool> done, int most = 40)
+    {
+        for (var i = 0; i < most && !done(); i++) e.Step();
+        Assert.True(done());
+    }
+
+    [Fact]
+    public void It_plays_the_song_with_the_ROMs_player_and_says_where()
+    {
+        using var probe = new TrackerEngineProbe();
+        var e = probe.Engine;
+        e.Play(Song(), null, 0, 0, patternOnly: false);
+        StepUntil(e, () => e.Where().Position == 0);
+        Assert.True(e.IsPlaying);
+        Assert.Equal(60, Pitch(probe, 0));                       // C-4 on voice 0
+        StepUntil(e, () => e.Where().Row >= 3);
+        Assert.Equal(64, Pitch(probe, 0));                       // E-4 on row 2
+        StepUntil(e, () => e.Where().Position == 1);              // on to the second place
+        e.Step();
+        Assert.Equal(67, Pitch(probe, 0));
+        e.Stop();
+        e.Step();
+        e.Step();
+        Assert.False(e.IsPlaying);
+        Assert.Equal((-1, -1), e.Where());
+    }
+
+    [Fact]
+    public void It_plays_from_a_row_and_takes_changes_while_it_plays()
+    {
+        using var probe = new TrackerEngineProbe();
+        var e = probe.Engine;
+        var song = Song();
+        e.Play(song, null, 0, 2, patternOnly: true);              // from row 2: E-4
+        StepUntil(e, () => e.Where().Row >= 2);
+        Assert.Equal((0, 2), e.Where());
+        Assert.Equal(64, Pitch(probe, 0));
+        // A note written further down is heard when the player gets there, without starting again
+        song.Patterns[0][10, 1] = new TrackerCell(72, 1, '\0', 0);
+        e.Update(song);
+        StepUntil(e, () => e.Where().Row >= 11);
+        Assert.Equal(72, Pitch(probe, 1));
+        // At its end the pattern goes round from its start
+        StepUntil(e, () => e.Where() is (0, 0));
+        e.Step();
+        Assert.Equal(60, Pitch(probe, 0));
+    }
+
+    [Fact]
+    public void A_muted_channel_is_quiet_and_a_note_can_be_tried_out()
+    {
+        using var probe = new TrackerEngineProbe();
+        var e = probe.Engine;
+        var song = Song();
+        e.SetMute(0, true);
+        e.Play(song, null, 0, 0, patternOnly: false);
+        for (var i = 0; i < 6; i++) e.Step();
+        Assert.Equal(0, e.Level(0));
+        e.Stop();
+        e.SetMute(0, false);
+        for (var i = 0; i < 3; i++) e.Step();
+        // Nothing plays: the note is a song of one note, as the ROM plays it
+        e.Preview(song, null, 1, 69);
+        for (var i = 0; i < 4; i++) e.Step();
+        Assert.Equal(69, Pitch(probe, 0));
+        Assert.True(e.Level(0) > 0.01);
+        Assert.False(e.IsPlaying);                                // a preview is not the song
+        e.PreviewRelease();
+        for (var i = 0; i < 40; i++) e.Step();                    // its release dies away
+        Assert.True(e.Level(0) < 0.01);
+    }
+}
+
+/// <summary>An engine without a sound card, stepped by hand, and a look at its sound chip.</summary>
+internal sealed class TrackerEngineProbe : IDisposable
+{
+    public TrackerEngine Engine { get; } = new(realtime: false);
+
+    public uint Reg(int voice, uint reg)
+    {
+        var field = typeof(TrackerEngine).GetField("_machine", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        var m = (Machine)field.GetValue(Engine)!;
+        return m.Audio.Read((uint)voice * Audio.VoiceStride + reg, 4);
+    }
+
+    public void Dispose() => Engine.Dispose();
+}

@@ -1,0 +1,437 @@
+using System.Diagnostics;
+using Nova68.Assembler;
+using Nova68.Core;
+using Nova68.Host;
+using Song = Nova68.Music.TrackerSong;
+using Cell = Nova68.Music.TrackerCell;
+
+namespace Nova68.Editor.Music;
+
+/// <summary>
+/// The tracker's sound: a Nova 68 of its own inside the editor, without a picture, whose ROM plays
+/// the song with its 68k player through the sound chip. What is heard is what a program plays.
+/// </summary>
+/// <remarks>
+/// A small program in the machine waits for commands (play the song at $200000, stop) and writes
+/// where the song is, every frame. To play from a place in the song, the engine converts a song
+/// that starts there; when it ends, the whole song (or the pattern) goes on from its start, round.
+/// Changes while it plays are written into the song in memory, where the player reads them: a
+/// cell is 8 bytes and an instrument 256 wherever they are, so the song keeps its layout. A note
+/// tried out while nothing plays is a little song of its own, so that it sounds exactly as in the
+/// song; while the song plays, it goes to a free voice. The machine runs a frame at a time on a
+/// thread of its own, as fast as the sound card plays it.
+/// </remarks>
+public sealed class TrackerEngine : IDisposable
+{
+    private const uint SongAt = 0x0020_0000;
+    private const uint CommandAt = 0x0010_0400, LoopAt = 0x0010_0404, ResultAt = 0x0010_0408, PositionAt = 0x0010_040C;
+    private const uint CmdPlay = 1, CmdStop = 2;
+
+    private static TrackerEngine? _shared;
+
+    /// <summary>The engine the tracker uses: one for the editor (the CPU can only be in one machine at a time).</summary>
+    public static TrackerEngine Shared => _shared ??= new TrackerEngine(realtime: true);
+
+    private readonly Machine _machine;
+    private readonly AudioOutput? _output;
+    private readonly Thread? _thread;
+    private readonly object _gate = new();
+    private readonly Queue<Action> _actions = new();
+    private volatile bool _quit;
+
+    // What plays: the request it was made from, and how its positions map back onto the song
+    private Request? _request;
+    private bool _started, _stopping;
+    private int _where = -1;
+    private readonly bool[] _muted = new bool[Song.MaxChannels];
+    private readonly double[] _levels = new double[Audio.Voices];
+    private int _previewVoice = -1;
+    private bool _previewSong;
+
+    private sealed record Request(TrackerSong Song, string? Path, int Position, int Row, bool PatternOnly, bool Loop);
+
+    /// <summary>What went wrong last (a song that cannot be played, a missing sample), or null.</summary>
+    public string? Message { get; private set; }
+
+    /// <summary>Whether a sound card was found.</summary>
+    public bool HasSound => _output?.Working == true;
+
+    public TrackerEngine(bool realtime)
+    {
+        _machine = new Machine();
+        _machine.LoadRom(SystemRom.Load());
+        _machine.Reset();
+        for (var i = 0; i < 3; i++) _machine.RunFrame();
+        var program = M68kAssembler.AssembleText(Player, "player.s", new AssemblerOptions { Format = OutputFormat.Raw });
+        if (!program.Success) throw new InvalidOperationException(string.Join("\n", program.Errors));
+        program.Output.CopyTo(_machine.Bus.Ram, 0x0010_0000);
+        _machine.Bus.Write32(PositionAt, uint.MaxValue);
+        _machine.Cpu[CpuRegister.PC] = 0x0010_0000;
+        if (!realtime) return;
+        _output = new AudioOutput(_machine.Audio.SampleRate, _machine.Audio.SamplesPerFrame);
+        _thread = new Thread(Run) { IsBackground = true, Name = "Tracker sound", Priority = ThreadPriority.AboveNormal };
+        _thread.Start();
+    }
+
+    // The machine's program: waits a frame, carries out a command, writes where the song is
+    private const string Player = """
+                org     $100000
+        start:  clr.w   $FF010002                       ; VID_CTRL: no picture to draw
+        frame:  moveq   #6,d0                           ; WaitVbl
+                trap    #1
+                move.l  $100400,d0                      ; a command?
+                beq.s   where
+                clr.l   $100400
+                cmp.l   #1,d0
+                bne.s   stop
+                lea     $200000,a0                      ; play the song there
+                move.l  $100404,d1                      ; round at its end?
+                moveq   #18,d0                          ; MusicPlay
+                trap    #1
+                move.l  d0,$100408
+                bra.s   where
+        stop:   moveq   #19,d0                          ; MusicStop
+                trap    #1
+        where:  moveq   #20,d0                          ; MusicPos
+                trap    #1
+                move.l  d0,$10040C
+                bra.s   frame
+        """;
+
+    // ── Running ──────────────────────────────────────────────────────
+
+    private void Run()
+    {
+        var clock = Stopwatch.StartNew();
+        var frames = 0L;
+        while (!_quit)
+        {
+            Step();
+            frames++;
+            if (_output?.Working == true)
+            {
+                _output.Push(_machine.Audio.FrameSamples);
+                // Keep three frames queued: the sound card sets the pace
+                while (!_quit && _output.Queued > _machine.Audio.SamplesPerFrame * 3) Thread.Sleep(1);
+            }
+            else
+            {
+                var due = frames * 1000 / 60 - clock.ElapsedMilliseconds;
+                if (due > 0) Thread.Sleep((int)due);
+            }
+        }
+    }
+
+    /// <summary>One frame: the commands waiting, the frame itself, and what it shows.</summary>
+    public void Step()
+    {
+        lock (_gate)
+        {
+            while (_actions.Count > 0) _actions.Dequeue()();
+            _machine.RunFrame();
+            for (var v = 0; v < Audio.Voices; v++) _levels[v] = Math.Max(_machine.Audio.TakePeak(v), _levels[v] * 0.85);
+            Follow();
+        }
+    }
+
+    private void Do(Action action)
+    {
+        lock (_gate) _actions.Enqueue(action);
+    }
+
+    // Where the song is now; at the end of a song started part way, the whole of it from its start
+    private void Follow()
+    {
+        var pos = _machine.Bus.Read32(PositionAt);
+        var playing = pos != uint.MaxValue && _machine.Bus.Read32(CommandAt) == 0;
+        if (playing)
+        {
+            _started = true;
+            _where = (int)pos;
+            return;
+        }
+        if (!_started || _request is not { } r) return;
+        _started = false;
+        _where = -1;
+        if (_stopping || _previewSong)
+        {
+            _request = null;
+            _stopping = _previewSong = false;
+            return;
+        }
+        // The part from the middle has ended: on from the start, round and round
+        Start(r with { Position = r.PatternOnly ? r.Position : 0, Row = 0, Loop = true });
+    }
+
+    // ── Playing ──────────────────────────────────────────────────────
+
+    /// <summary>Plays the song from a place: the whole song round and round, or one place in the order list.</summary>
+    public void Play(TrackerSong song, string? path, int position, int row, bool patternOnly)
+    {
+        var r = new Request(song, path, Math.Clamp(position, 0, song.Order.Count - 1), Math.Max(0, row), patternOnly,
+            Loop: row == 0 && (patternOnly || position == 0));
+        Do(() =>
+        {
+            _previewSong = false;
+            Start(r);
+        });
+    }
+
+    private void Start(Request r)
+    {
+        byte[] bytes;
+        try
+        {
+            bytes = Build(r);
+        }
+        catch (Exception e) when (e is NotSupportedException or FormatException or InvalidOperationException or ArgumentException)
+        {
+            Message = e.Message;
+            return;
+        }
+        Silence();
+        _request = r;
+        bytes.CopyTo(_machine.Bus.Ram, SongAt);
+        _songLength = bytes.Length;
+        _machine.Bus.Write32(LoopAt, r.Loop ? 1u : 0u);
+        _machine.Bus.Write32(CommandAt, CmdPlay);
+        _machine.Bus.Write32(PositionAt, uint.MaxValue);
+        _started = _stopping = false;
+        _where = -1;
+    }
+
+    /// <summary>The song changed while it plays: written into the one in memory, or played again from where it is.</summary>
+    public void Update(TrackerSong song)
+    {
+        Do(() =>
+        {
+            if (_request is not { } r || _previewSong) return;
+            var now = r with { Song = song };
+            byte[] bytes;
+            try
+            {
+                bytes = Build(now);
+            }
+            catch (Exception e) when (e is NotSupportedException or FormatException or InvalidOperationException or ArgumentException)
+            {
+                Message = e.Message;
+                return;
+            }
+            _request = now;
+            if (SameLayout(bytes))
+                bytes.CopyTo(_machine.Bus.Ram, SongAt);
+            else if (Where() is var (position, row) && position >= 0)
+                Start(now with { Position = position, Row = row, Loop = false });
+        });
+    }
+
+    // The same size and header (counts and offsets) as the song in memory: only cells and instruments differ
+    private bool SameLayout(byte[] bytes)
+    {
+        if (bytes.Length != _songLength) return false;
+        var ram = _machine.Bus.Ram;
+        for (var i = 0; i < 0x40; i++)
+            if (ram[SongAt + i] != bytes[i]) return false;
+        return true;
+    }
+
+    private int _songLength;
+
+    public void Stop()
+    {
+        Do(() =>
+        {
+            if (_request is null) return;
+            _stopping = true;
+            _machine.Bus.Write32(CommandAt, CmdStop);
+            _output?.Clear();
+        });
+    }
+
+    /// <summary>Everything quiet at once: the song stopped and every voice silenced.</summary>
+    public void Panic()
+    {
+        Do(() =>
+        {
+            if (_request is not null) _stopping = true;
+            _machine.Bus.Write32(CommandAt, CmdStop);
+            Silence();
+        });
+    }
+
+    private void Silence()
+    {
+        for (var v = 0; v < Audio.Voices; v++) _machine.Audio.Write((uint)v * Audio.VoiceStride + Audio.VCmd, 3, 4);
+        _previewVoice = -1;
+    }
+
+    public bool IsPlaying => _request is not null && !_previewSong;
+
+    /// <summary>Where in the song it plays: the place in the order list and the row, or (−1, −1).</summary>
+    public (int Position, int Row) Where()
+    {
+        lock (_gate)
+        {
+            if (_request is not { } r || _previewSong || _where < 0) return (-1, -1);
+            int position = _where >> 16, row = _where & 0xFFFF;
+            if (r.PatternOnly) return (r.Position, position == 0 ? row + r.Row : row);
+            return (position + r.Position, position == 0 ? row + r.Row : row);
+        }
+    }
+
+    /// <summary>A channel kept quiet: its notes left out of what plays.</summary>
+    public void SetMute(int channel, bool muted)
+    {
+        if (channel < 0 || channel >= Song.MaxChannels) return;
+        Do(() =>
+        {
+            _muted[channel] = muted;
+            if (muted && channel < Audio.Voices) _machine.Audio.Write((uint)channel * Audio.VoiceStride + Audio.VCmd, 3, 4);
+            if (_request is { } r && !_previewSong)
+            {
+                try
+                {
+                    var bytes = Build(r);
+                    if (SameLayout(bytes)) bytes.CopyTo(_machine.Bus.Ram, SongAt);
+                }
+                catch (Exception e) when (e is NotSupportedException or FormatException or InvalidOperationException or ArgumentException)
+                {
+                    Message = e.Message;
+                }
+            }
+        });
+    }
+
+    /// <summary>How loud a channel is now, 0–1, falling back slowly (for a meter).</summary>
+    public double Level(int channel)
+    {
+        lock (_gate) return channel is >= 0 and < Audio.Voices ? Math.Min(1, _levels[channel]) : 0;
+    }
+
+    /// <summary>A channel's latest samples, for a scope.</summary>
+    public void ReadScope(int channel, Span<float> dest)
+    {
+        lock (_gate)
+        {
+            if (channel is >= 0 and < Audio.Voices) _machine.Audio.ReadScope(channel, dest);
+            else dest.Clear();
+        }
+    }
+
+    // ── Trying out a note ────────────────────────────────────────────
+
+    /// <summary>
+    /// Plays a note with an instrument (from 1) until <see cref="PreviewRelease"/>. With nothing else
+    /// playing it is a song of one note, played by the ROM as in the song; while the song plays it
+    /// goes to the voice after the song's channels.
+    /// </summary>
+    public void Preview(TrackerSong song, string? path, int instrument, int note)
+    {
+        if (instrument < 1 || instrument > song.Instruments.Count || note < 0) return;
+        Do(() =>
+        {
+            if (_request is not null && !_previewSong)
+            {
+                PreviewOnVoice(song, path, instrument, note);
+                return;
+            }
+            var one = new TrackerSong { Title = "Preview", Speed = 6, Tempo = 125, Channels = 3 };
+            one.Instruments.Add(song.Instruments[instrument - 1]);
+            one.Patterns[0] = new TrackerPattern(TrackerSong.MaxRows);
+            one.Patterns[0][0, 0] = new TrackerCell(note, 1, '\0', 0);
+            _previewSong = true;
+            Start(new Request(one, path, 0, 0, false, false));
+            _previewSong = _request is not null;
+        });
+    }
+
+    private void PreviewOnVoice(TrackerSong song, string? path, int instrument, int note)
+    {
+        var voice = Math.Clamp(song.Channels, 0, Audio.Voices - 1);
+        var compiled = Nova68.Music.InstrumentCompiler.Compile(ToMusic(song).Instruments[instrument - 1], instrument,
+            Samples(path));
+        if ((compiled.Flags & Nova68.Music.CompiledInstrument.FlagSample) != 0) return;     // samples live in the song
+        var at = (uint)voice * Audio.VoiceStride;
+        for (var i = 0; i < compiled.Registers.Length; i++)
+            _machine.Audio.Write(at + Nova68.Music.CompiledInstrument.FirstRegister + (uint)i * 4, compiled.Registers[i], 4);
+        _machine.Audio.Write(at + Audio.VVolume, Nova68.Music.InstrumentCompiler.Fixed(compiled.Volume * 100 * compiled.DefaultVolume / 64.0), 4);
+        _machine.Audio.Write(at + Audio.VPan, Nova68.Music.InstrumentCompiler.Fixed(compiled.PanPercent), 4);
+        _machine.Audio.Write(at + Audio.VPitch, (uint)note << 16, 4);
+        _machine.Audio.Write(at + Audio.VCmd, Audio.CmdKeyOn, 4);
+        _previewVoice = voice;
+    }
+
+    /// <summary>The note tried out is let go: its release is heard.</summary>
+    public void PreviewRelease()
+    {
+        Do(() =>
+        {
+            if (_previewSong)
+            {
+                _stopping = true;
+                _machine.Bus.Write32(CommandAt, CmdStop);
+            }
+            else if (_previewVoice >= 0)
+            {
+                _machine.Audio.Write((uint)_previewVoice * Audio.VoiceStride + Audio.VCmd, Audio.CmdKeyOff, 4);
+                _previewVoice = -1;
+            }
+        });
+    }
+
+    // ── Making the song the ROM plays ────────────────────────────────
+
+    // The song as the converter reads it
+    private static Song ToMusic(TrackerSong song) => Song.FromJson(song.ToJson());
+
+    private static Func<string, Nova68.Music.SampleData?> Samples(string? path) => FindSamples(path).Load;
+
+    /// <summary>Looks for a song's samples from its folder up, and last among the editor's own (Assets/Sound/…).</summary>
+    public static Nova68.Music.SampleFinder FindSamples(string? songPath) =>
+        new(songPath ?? Path.Combine(Environment.CurrentDirectory, "song.amostrk"), [Path.Combine(AppContext.BaseDirectory, "Assets")]);
+
+    /// <summary>
+    /// The song to play for a request: the places from where it starts (or the one place), each
+    /// with its channels' own patterns put together, the first from its row, and the muted
+    /// channels empty.
+    /// </summary>
+    private byte[] Build(Request r)
+    {
+        var song = ToMusic(r.Song);
+        var positions = r.PatternOnly ? [r.Position] : Enumerable.Range(r.Position, song.Order.Count - r.Position).ToArray();
+        var patterns = new List<Cell[,]>();
+        foreach (var p in positions)
+        {
+            var composed = song.Composed(p);
+            if (patterns.Count == 0 && r.Row > 0)
+            {
+                var rows = composed.GetLength(0);
+                var from = Math.Min(r.Row, rows - 1);
+                var cut = new Cell[rows - from, Song.MaxChannels];
+                for (var y = from; y < rows; y++)
+                    for (var c = 0; c < Song.MaxChannels; c++) cut[y - from, c] = composed[y, c];
+                composed = cut;
+            }
+            for (var c = 0; c < Song.MaxChannels; c++)
+                if (_muted[c] && !_previewSong)
+                    for (var y = 0; y < composed.GetLength(0); y++) composed[y, c] = Cell.Empty;
+            patterns.Add(composed);
+        }
+        song.Patterns = patterns;
+        song.Order = Enumerable.Range(0, patterns.Count).ToList();
+        song.ChannelOrder = [];
+        var warnings = new List<string>();
+        var bytes = Nova68.Music.SongWriter.Write(song, Samples(r.Path), warnings);
+        Message = warnings.FirstOrDefault();
+        return bytes;
+    }
+
+    public void Dispose()
+    {
+        _quit = true;
+        _thread?.Join(500);
+        _output?.Dispose();
+        _machine.Dispose();
+        if (ReferenceEquals(_shared, this)) _shared = null;
+    }
+}
