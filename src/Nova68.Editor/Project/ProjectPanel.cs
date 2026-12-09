@@ -115,7 +115,7 @@ public sealed class ProjectPanel : DockPanel
             {
                 ".s" or ".i" or ".asm" or ".bas" => ("◆", Palette.Highlight),
                 ".n68" => ("▶", Palette.Ok),
-                ".png" or ".jpg" or ".jpeg" or ".gif" or ".bmp" => ("▣", Palette.PanelText),
+                ".png" or ".jpg" or ".jpeg" or ".gif" or ".bmp" or ".svg" => ("▣", Palette.PanelText),
                 ".md" or ".pdf" or ".txt" => ("≡", Palette.PanelText),
                 _ => ("·", Palette.PanelDim),
             };

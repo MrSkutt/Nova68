@@ -210,8 +210,16 @@ public static partial class Markdown
                 var path = Path.GetFullPath(Path.Combine(folder, Uri.UnescapeDataString(pic.Source)));
                 try
                 {
-                    if (File.Exists(path))
-                        return new Image { Source = new Bitmap(path), MaxWidth = 860, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Left };
+                    if (File.Exists(path) && (SvgPicture.IsSvg(path) ? SvgPicture.Load(path) : new Bitmap(path)) is { } bitmap)
+                    {
+                        // a drawing at its own size (its bitmap has more pixels), a picture as it is
+                        var width = SvgPicture.IsSvg(path) ? bitmap.PixelSize.Width / SvgPicture.Scale : bitmap.Size.Width;
+                        return new Image
+                        {
+                            Source = bitmap, MaxWidth = Math.Min(860, width), Stretch = Stretch.Uniform,
+                            HorizontalAlignment = HorizontalAlignment.Left,
+                        };
+                    }
                 }
                 catch (Exception e) when (e is IOException or ArgumentException or NotSupportedException)
                 {
