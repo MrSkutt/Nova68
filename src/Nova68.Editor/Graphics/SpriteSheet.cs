@@ -11,6 +11,12 @@ namespace Nova68.Editor.Graphics;
 public sealed partial class SpriteSheet
 {
     public string? Path { get; set; }
+
+    /// <summary>For a .n68i: its format (N68Image.Indexed …) and the palette's first colour, kept when it is saved again.</summary>
+    public int ImageFormat { get; set; }
+    public int First { get; set; } = 1;
+
+    public static bool IsN68i(string path) => System.IO.Path.GetExtension(path).Equals(".n68i", StringComparison.OrdinalIgnoreCase);
     public int W { get; private set; }
     public int H { get; private set; }
     public int Across { get; private set; }
@@ -30,7 +36,18 @@ public sealed partial class SpriteSheet
     /// <summary>Reads a PNG, cut into frames of <paramref name="w"/> × <paramref name="h"/> (0: from the name, else the whole picture).</summary>
     public static SpriteSheet Load(string path, int w = 0, int h = 0, int count = 0)
     {
-        var pic = Nova68.Basic.Png.Decode(File.ReadAllBytes(path));
+        var bytes = File.ReadAllBytes(path);
+        if (Nova68.Core.N68Image.IsN68Image(bytes))
+        {
+            var img = Nova68.Core.N68Image.Read(bytes);
+            var n68i = new SpriteSheet(img.Width, img.Height, 0, img.Frames.Length)
+            {
+                Path = path, ImageFormat = img.Format, First = Math.Max(1, img.First),
+            };
+            for (var f = 0; f < img.Frames.Length; f++) n68i.Frames.Add(img.ToArgb(f));
+            return n68i;
+        }
+        var pic = Nova68.Basic.Png.Decode(bytes);
         if (w <= 0 && SizeInName().Match(System.IO.Path.GetFileNameWithoutExtension(path)) is { Success: true } m)
         {
             w = int.Parse(m.Groups[1].Value);
@@ -93,12 +110,23 @@ public sealed partial class SpriteSheet
         return (pw, ph, pixels);
     }
 
-    /// <summary>Writes the picture as a PNG (RGBA), the frames where SPRITE LOAD finds them.</summary>
-    public void Save(string path)
+    /// <summary>Writes the picture as a PNG (RGBA), the frames where SPRITE LOAD finds them; or as
+    /// a .n68i in <see cref="ImageFormat"/>. → null, or why it could not be written.</summary>
+    public string? Save(string path)
     {
-        var (w, h, pixels) = Compose();
-        File.WriteAllBytes(path, PngWriter.Encode(w, h, pixels));
+        if (IsN68i(path))
+        {
+            var (img, error) = Nova68.Core.N68Image.FromArgb(Frames, W, H, ImageFormat == 0 ? Nova68.Core.N68Image.Indexed : ImageFormat, First);
+            if (img is null) return error;
+            File.WriteAllBytes(path, img.Write());
+        }
+        else
+        {
+            var (w, h, pixels) = Compose();
+            File.WriteAllBytes(path, PngWriter.Encode(w, h, pixels));
+        }
         Path = path;
+        return null;
     }
 
     /// <summary>
@@ -238,6 +266,9 @@ public static partial class ProgramGraphics
     [GeneratedRegex(@"^\s*(?:\d+\s+)?MAP\s+LOAD\s+""([^""]+)""", RegexOptions.IgnoreCase | RegexOptions.Multiline)]
     private static partial Regex MapLoad();
 
+    [GeneratedRegex(@"^[^;*]*\bincbin\s+""([^""]+\.n68i)""", RegexOptions.IgnoreCase | RegexOptions.Multiline)]
+    private static partial Regex IncbinImage();
+
     public static List<Picture> Pictures(string text, string folder)
     {
         var list = new List<Picture>();
@@ -252,6 +283,8 @@ public static partial class ProgramGraphics
             var h = m.Groups[3].Success ? int.Parse(m.Groups[3].Value) : w;
             list.Add(new Picture(System.IO.Path.GetFullPath(System.IO.Path.Combine(folder, m.Groups[1].Value)), w, h, 0, true, m.Value.Trim()));
         }
+        foreach (Match m in IncbinImage().Matches(text))         // assembler: incbin "logo.n68i"
+            list.Add(new Picture(System.IO.Path.GetFullPath(System.IO.Path.Combine(folder, m.Groups[1].Value)), 0, 0, 0, false, m.Value.Trim()));
         return list.DistinctBy(p => (p.Path, p.W, p.H)).ToList();
     }
 

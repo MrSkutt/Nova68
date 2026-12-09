@@ -68,6 +68,10 @@ When the program has stopped, the debugger shows the registers, the code disasse
 
 Registers and memory can be changed while the program is stopped: write what to change and the new value in the row under the registers, and press Enter or **Set**. What is a register (`D0`–`D7`, `A0`–`A7`, `SP`, `PC`, `SR`, `USP`, `SSP`), or an address or symbol with `.b`, `.w` or `.l` (`$FF010000.w`, `score.l`); memory is written through the bus, so the chips' registers can be changed too. The value can be `$1F`, `%101`, `42` or `-1`. Double-clicking a register, or a row's address in the memory view, fills the row in.
 
+### The toolbar
+
+Under the menus are buttons for the usual things: **New**, **Open**, **Folder** and **Save**; **▶ Run** (Continue when paused), **Build** and **■ Stop**; **❚❚ Pause**, **↓ Step**, **↷ Over** and **⇥ Frame** while debugging, and **● Break**; and the tools: **Sprites**, **Maps**, **Palette** and **Profiler**. The buttons that do nothing right now are greyed out. A tooltip tells each one's key.
+
 ### The project folder and the preview
 
 **File → Open Folder…** (Shift+Cmd+O) shows a project's folder on the left as a tree: its folders first, then its files, without hidden files and build output (`bin`, `obj`). Nova 68 remembers it until next time; **Close Folder** or ✕ takes it away, ⟳ reads it again. A double-click or Return opens a file:
@@ -80,6 +84,7 @@ Registers and memory can be changed while the program is stopped: write what to 
   - a WAV's wave, length, rate and channels;
   - a program's (`.n68`) sizes, and **Run**;
   - a map's (`.amosmap`) size and tiles, and **Open in the Map Editor**;
+  - a `.n68i` picture's frames, format and palette, and **Open in the Sprite Editor**;
   - anything else as text, or as bytes in hex.
 
 **Open with the System** opens the file in the program the computer uses for it.
@@ -89,7 +94,7 @@ Registers and memory can be changed while the program is stopped: write what to 
 **Graphics → Sprite Editor…** (Shift+Cmd+E) draws pictures pixel by pixel, a frame at a time, as `SPRITE LOAD`, `IMAGE LOAD` and `TILE LOAD` read them.
 
 - **Pictures in the program** lists every picture the Basic program in the active tab loads, with the frame size it asks for. Choose one and it opens ready to change; **Save** writes it back to the same file, in the same layout. A picture the program names that does not exist yet opens as a new one, and is saved where the program looks for it.
-- **New…** makes a picture of frames of a size, **Open…** any PNG. A name like `hero_W32_H48_B8.png` gives the frame size and count, as for `SPRITE LOAD`; **Frame** and **Cut** cut the picture again into frames of another size.
+- **New…** makes a picture of frames of a size, **Open…** any PNG or `.n68i`. **Save As…** writes a PNG, or a `.n68i` for assembler in the format you choose: a byte a pixel or bitplanes (with the palette), RGB565 or RGB888 (see [Pictures: the .n68i file](#pictures-the-n68i-file)). A name like `hero_W32_H48_B8.png` gives the frame size and count, as for `SPRITE LOAD`; **Frame** and **Cut** cut the picture again into frames of another size.
 - The tools: ✎ pencil (P), ╱ line (L), ▭ box (R) and ◯ ellipse (E), filled or not, ▧ fill (F) and ⌖ picker (I). The right button picks a colour with any tool. **Mirror draw** draws everything mirrored left to right too.
 - The colours: the palette, *T* for see-through, the colours the picture already uses, and any colour typed as `#RRGGBB` (or `#AARRGGBB`).
 - The frames: the animation plays at the top right; `,` and `.` step between the frames; **Copy Frame** copies one to change into the next step; the arrows move a frame a pixel (round the edge), ⇋ and ⇵ flip it. Cmd+Z undoes, Shift+Cmd+Z redoes. −, + and **Fit** (or the + and − keys, 0, and Cmd/Ctrl with the wheel) zoom the picture, **Preview −/+** the animation.

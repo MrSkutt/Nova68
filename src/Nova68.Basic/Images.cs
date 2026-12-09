@@ -174,7 +174,22 @@ public sealed class ImageSet
         Picture pic;
         try
         {
-            pic = Png.Decode(File.ReadAllBytes(path));
+            var bytes = File.ReadAllBytes(path);
+            if (Nova68.Core.N68Image.IsN68Image(bytes))
+            {
+                // A .n68i: its frames side by side, and their size unless the program gives one
+                var img = Nova68.Core.N68Image.Read(bytes);
+                var all = new uint[img.Width * img.Frames.Length * img.Height];
+                var pw = img.Width * img.Frames.Length;
+                for (var f = 0; f < img.Frames.Length; f++)
+                {
+                    var px = img.ToArgb(f);
+                    for (var y = 0; y < img.Height; y++) Array.Copy(px, y * img.Width, all, y * pw + f * img.Width, img.Width);
+                }
+                pic = new Picture(pw, img.Height, all);
+                if (w <= 0) (w, h, count) = (img.Width, img.Height, img.Frames.Length);
+            }
+            else pic = Png.Decode(bytes);
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
         {

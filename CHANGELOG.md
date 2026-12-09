@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A toolbar in the editor: New, Open, Folder, Save; Run (Continue), Build, Stop; Pause, Step, Over, Frame, Break; the sprite and map editors, the palette and the profiler. The buttons that do nothing right now are greyed out.
+- The `.n68i` picture for assembler: a header (format, size, frames, the palette's first colour and count, where the pixels are), the palette, and the frames in the machine's own format: a byte a pixel, bitplanes, RGB565 or RGB888. `nova68.i` names its fields (`IMG_*`, `IMGF_*`). The sprite editor opens and saves it, the preview shows it, Basic's SPRITE/IMAGE/TILE LOAD read it, the sprite editor finds a program's `incbin "….n68i"`, and `nova68-convert picture.png --format 8|planes|16|24` makes one.
+
 - Zoom in the picture preview (−, +, Fit, 1:1, the keys and Cmd/Ctrl with the wheel), and more of it in the sprite and map editors (Fit, the animation's and the tiles' size, Cmd/Ctrl with the wheel).
 
 - The editor opens a project folder (File → Open Folder…): its files as a tree on the left, remembered. Source and text open in tabs; the rest in a preview: pictures, Markdown drawn (headings, lists, tables, code, pictures, links), a PDF's first page, a WAV's wave, a program's sizes with Run, a map with Open in the Map Editor, and other files as text or hex.

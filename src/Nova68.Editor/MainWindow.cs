@@ -168,13 +168,83 @@ public sealed class MainWindow : Window
         _projectGrid.Children.AddRange([_project, projectSplitter, editing]);
         var middle = _projectGrid;
 
-        var grid = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
+        var grid = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto") };
         var menu = _menu = Menu();
+        var toolbar = Toolbar();
         Grid.SetRow(menu, 0);
-        Grid.SetRow(middle, 1);
-        Grid.SetRow(status, 2);
-        grid.Children.AddRange([menu, middle, status]);
+        Grid.SetRow(toolbar, 1);
+        Grid.SetRow(middle, 2);
+        Grid.SetRow(status, 3);
+        grid.Children.AddRange([menu, toolbar, middle, status]);
         return grid;
+    }
+
+    // ── The toolbar ──────────────────────────────────────────────────
+
+    private readonly Border _toolbar = new() { BorderThickness = new Thickness(0, 0, 0, 1) };
+    private readonly List<Button> _toolButtons = [];
+    private Button _runButton = null!, _stopButton = null!, _pauseButton = null!;
+    private Button[] _stepButtons = [];
+
+    /// <summary>The usual things as buttons: files, building and running, debugging, the tools.</summary>
+    private Control Toolbar()
+    {
+        Button Tool(string text, string tip, Action click)
+        {
+            var b = new Button { Content = text, FontSize = 12, Padding = new Thickness(8, 2), Margin = new Thickness(0, 0, 2, 0), Background = Brushes.Transparent };
+            ToolTip.SetTip(b, tip);
+            b.Click += (_, _) => click();
+            _toolButtons.Add(b);
+            return b;
+        }
+        Control Gap() => new Border { Width = 1, Margin = new Thickness(6, 3), Background = Palette.Brush(Palette.Border) };
+        var mod = OperatingSystem.IsMacOS() ? "Cmd" : "Ctrl";
+        _runButton = Tool("▶ Run", "Save, build and run (F5); continue when paused", RunOrContinue);
+        _stopButton = Tool("■ Stop", "Stop the machine (Shift+F5)", StopMachine);
+        _pauseButton = Tool("❚❚ Pause", "Pause the program (F6)", () => DebugCommand("pause"));
+        _stepButtons =
+        [
+            Tool("↓ Step", "One instruction, in Basic one line (F11)", () => DebugCommand("step")),
+            Tool("↷ Over", "Over a call (F10)", () => DebugCommand("stepOver")),
+            Tool("⇥ Frame", "Run one frame (F8)", () => DebugCommand("stepFrame")),
+        ];
+        var bar = new WrapPanel
+        {
+            Margin = new Thickness(6, 3),
+            Children =
+            {
+                Tool("New", $"A new file ({mod}+N)", NewFile),
+                Tool("Open", $"Open a file ({mod}+O)", () => _ = OpenDialog()),
+                Tool("Folder", $"Open a project folder (Shift+{mod}+O)", () => _ = OpenFolderDialog()),
+                Tool("Save", $"Save ({mod}+S)", () => _ = Save(Active)),
+                Gap(),
+                _runButton,
+                Tool("Build", "Assemble or compile, without running (F7)", () => _ = Build(run: false)),
+                _stopButton,
+                Gap(),
+                _pauseButton, _stepButtons[0], _stepButtons[1], _stepButtons[2],
+                Tool("● Break", "A breakpoint on the line, or away (F9)", ToggleBreakpoint),
+                Gap(),
+                Tool("Sprites", $"The sprite editor (Shift+{mod}+E)", ShowSpriteEditor),
+                Tool("Maps", $"The map editor (Shift+{mod}+M)", ShowMapEditor),
+                Tool("Palette", $"The machine's sprites and palette, live (Shift+{mod}+P)", ShowVideoWindow),
+                Tool("Profiler", $"Where the program spends its frame (Shift+{mod}+R)", ShowProfiler),
+            },
+        };
+        _toolbar.Child = bar;
+        return _toolbar;
+    }
+
+    /// <summary>The toolbar's buttons that fit the machine's state.</summary>
+    private void UpdateToolbar()
+    {
+        if (_runButton is null) return;
+        var running = _machine.IsRunning;
+        var debugging = running && _session is { Connected: true };
+        _runButton.Content = debugging && _paused ? "▶ Continue" : "▶ Run";
+        _stopButton.IsEnabled = running;
+        _pauseButton.IsEnabled = debugging && !_paused;
+        foreach (var b in _stepButtons) b.IsEnabled = debugging && _paused;
     }
 
     private MenuItem Item(string header, Action run, Key key = Key.None, KeyModifiers mods = KeyModifiers.None)
@@ -433,6 +503,9 @@ public sealed class MainWindow : Window
         Background = Palette.Brush(t.WindowBg);
         _menu.Background = Palette.Brush(t.MenuBg);
         _menu.Foreground = Palette.Brush(Palette.Readable(t.MenuBg, t.MenuFg, t.EditorFg));
+        _toolbar.Background = Palette.Brush(t.MenuBg);
+        _toolbar.BorderBrush = Palette.Brush(Palette.Border);
+        foreach (var b in _toolButtons) b.Foreground = Palette.Brush(Palette.Readable(t.MenuBg, t.MenuFg, t.EditorFg));
         _tabs.Background = Palette.Brush(t.WindowBg);
         _splitter.Background = Palette.Brush(t.SplitterColor);
         _messages.Background = Palette.Brush(Palette.Panel);
@@ -1202,8 +1275,11 @@ public sealed class MainWindow : Window
         _position.Foreground = Palette.Brush(error is not null ? Palette.Readable(Palette.StatusBg, Palette.Error, Colors.White) : Palette.StatusText);
     }
 
-    private void UpdateState() =>
+    private void UpdateState()
+    {
         _state.Text = !_machine.IsRunning ? "F5 run · F7 assemble · F9 breakpoint"
             : _paused ? "❚❚ Paused · F5 continue · F11 step · F10 step over · F8 frame"
             : "● Running · F6 pause";
+        UpdateToolbar();
+    }
 }
