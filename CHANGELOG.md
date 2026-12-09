@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The editor draws SVG: the manual's figures in its Markdown preview, and `.svg` files in the project folder's preview (with zoom), sharp at twice their size. It uses Svg.Skia (MIT).
+- The manual's pages have fewer gaps: lead-in lines stay with their table or code, whole programs go on over a page break, and the quick reference is set closer (132 pages).
+
 ## 0.5.0 (preview)
 
 Colours along the line and Spectrum 512, 24-bit colour and bitplanes, a picture format for assembler, a project folder and a toolbar in the editor, and the manual as a book to print.

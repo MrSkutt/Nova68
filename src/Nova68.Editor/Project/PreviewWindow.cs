@@ -99,6 +99,7 @@ public sealed class PreviewWindow : Window
 
     private Image? _image;
     private double _zoom = 1;
+    private int _density = 1;       // pixels of the bitmap per unit of the picture (an SVG is drawn at twice its size)
 
     /// <summary>A .n68i: its frames side by side, and its format.</summary>
     private void ShowN68i(string path, byte[] data, string size)
@@ -127,10 +128,14 @@ public sealed class PreviewWindow : Window
 
     private void ShowPicture(string path, string size, Bitmap? given = null)
     {
-        var bitmap = given ?? new Bitmap(path);
-        var w = bitmap.PixelSize.Width;
-        var h = bitmap.PixelSize.Height;
-        Say($"A picture of {w} × {h} pixels, {size}. Cmd/Ctrl and the wheel, or + and −, zoom.");
+        var svg = given is null && SvgPicture.IsSvg(path);
+        var bitmap = given ?? (svg ? SvgPicture.Load(path) ?? throw new InvalidOperationException("it is not a drawing Svg.Skia can read")
+            : new Bitmap(path));
+        _density = svg ? SvgPicture.Scale : 1;
+        var w = bitmap.PixelSize.Width / _density;
+        var h = bitmap.PixelSize.Height / _density;
+        Say(svg ? $"An SVG drawing of {w} × {h}, {size}. Cmd/Ctrl and the wheel, or + and −, zoom."
+                : $"A picture of {w} × {h} pixels, {size}. Cmd/Ctrl and the wheel, or + and −, zoom.");
         _image = new Image { Source = bitmap, Stretch = Stretch.Fill };
         var scroll = new ScrollViewer
         {
@@ -159,7 +164,7 @@ public sealed class PreviewWindow : Window
         if (_image?.Source is not Bitmap b) return;
         var box = _body.Bounds.Size;
         double boxW = box.Width > 50 ? box.Width - 40 : Width - 40, boxH = box.Height > 50 ? box.Height - 40 : Height - 120;
-        var fit = Math.Min(boxW / b.PixelSize.Width, boxH / b.PixelSize.Height);
+        var fit = Math.Min(boxW * _density / b.PixelSize.Width, boxH * _density / b.PixelSize.Height);
         SetZoom(fit >= 1 ? Math.Floor(fit) : fit);
     }
 
@@ -169,10 +174,11 @@ public sealed class PreviewWindow : Window
     {
         if (_image?.Source is not Bitmap b) return;
         _zoom = Math.Clamp(zoom, 0.05, 64);
-        _image.Width = b.PixelSize.Width * _zoom;
-        _image.Height = b.PixelSize.Height * _zoom;
-        // larger: sharp pixels (pixel art); smaller: smooth
-        RenderOptions.SetBitmapInterpolationMode(_image, _zoom >= 1 ? BitmapInterpolationMode.None : BitmapInterpolationMode.HighQuality);
+        _image.Width = b.PixelSize.Width * _zoom / _density;     // an SVG has more pixels than its size
+        _image.Height = b.PixelSize.Height * _zoom / _density;
+        // larger: sharp pixels (pixel art); smaller, or a drawing: smooth
+        var pixelArt = _zoom >= 1 && _density == 1;
+        RenderOptions.SetBitmapInterpolationMode(_image, pixelArt ? BitmapInterpolationMode.None : BitmapInterpolationMode.HighQuality);
     }
 
     private void ShowMarkdown(string path, byte[] data, string size)

@@ -13,7 +13,7 @@ public static class FileKinds
         ".toml", ".ini", ".cfg", ".html", ".css", ".js", ".sh", ".amostrk", ".log",
     };
 
-    private static readonly HashSet<string> Pictures = new(StringComparer.OrdinalIgnoreCase) { ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp" };
+    private static readonly HashSet<string> Pictures = new(StringComparer.OrdinalIgnoreCase) { ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".svg" };
 
     public static bool IsText(string path) => TextFiles.Contains(Path.GetExtension(path));
     public static bool IsPicture(string path) => Pictures.Contains(Path.GetExtension(path));

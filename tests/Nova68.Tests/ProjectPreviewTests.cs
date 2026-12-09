@@ -102,3 +102,25 @@ public class ProjectPreviewTests
         }
     }
 }
+
+public class SvgPictureTests
+{
+    [Fact]
+    public void The_manuals_figures_are_drawn_at_twice_their_size()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(root!.FullName, "Nova68.slnx"))) root = root.Parent;
+        foreach (var path in Directory.GetFiles(Path.Combine(root.FullName, "docs", "manual", "figures"), "*.svg"))
+        {
+            using var drawn = Nova68.Editor.Project.SvgPicture.Render(path);
+            Assert.NotNull(drawn);
+            Assert.Equal(1280, drawn!.Width);                       // 640 wide, twice
+            var coloured = 0;
+            for (var y = 0; y < drawn.Height; y += 4)
+                for (var x = 0; x < drawn.Width; x += 4)
+                    if (drawn.GetPixel(x, y) != SkiaSharp.SKColors.White) coloured++;
+            Assert.True(coloured > 500, $"{Path.GetFileName(path)} is nearly empty");
+        }
+        Assert.Null(Nova68.Editor.Project.SvgPicture.Render(Path.Combine(root.FullName, "README.md")));
+    }
+}
