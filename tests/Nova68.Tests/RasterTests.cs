@@ -58,6 +58,62 @@ public class RasterTests
     }
 }
 
+[Collection(nameof(CpuCollection))]
+public class SpectrumTests
+{
+    /// <summary>A .dat of the example: four planes, then palettes of 16 colours, one for every
+    /// <paramref name="segment"/> pixels of a line (or one for all) → the picture it shows.</summary>
+    private static uint[] Expected(byte[] dat, int segment)
+    {
+        const int w = 320, h = 180, plane = w / 8 * h;
+        var picture = new uint[w * h];
+        for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
+            {
+                var c = 0;
+                for (var p = 0; p < 4; p++)
+                    if ((dat[p * plane + y * (w / 8) + x / 8] >> (7 - x % 8) & 1) != 0) c |= 1 << p;
+                var palette = segment == 0 ? 0 : y * (w / segment) + x / segment;
+                picture[y * w + x] = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(dat.AsSpan(4 * plane + (palette * 16 + c) * 4)) & 0xFF_FFFF;
+            }
+        return picture;
+    }
+
+    [Fact]
+    public void Spectrum_512_gives_every_segment_of_every_line_its_own_colours()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(root!.FullName, "Nova68.slnx"))) root = root.Parent;
+        var dir = Path.Combine(root.FullName, "examples", "asm", "spectrum");
+        var spectrum = Expected(File.ReadAllBytes(Path.Combine(dir, "spectrum.dat")), 32);
+        var plain = Expected(File.ReadAllBytes(Path.Combine(dir, "plain.dat")), 0);
+        Assert.True(spectrum.Distinct().Count() > 10000);
+
+        using var m = new Machine();
+        m.LoadRom(SystemRom.Load());
+        m.Host.Mount(dir);
+        m.Host.BootPath = "spectrum.n68";
+        m.Reset();
+        uint[] Screen() => m.Screen[..(320 * 180)].Select(p => p & 0xFF_FFFF).ToArray();
+        void Space()
+        {
+            m.Input.KeyDown(0x2C);
+            m.RunFrame();
+            m.Input.KeyUp(0x2C);
+            for (var i = 0; i < 3; i++) m.RunFrame();
+        }
+        for (var i = 0; i < 10; i++) m.RunFrame();
+        // Every pixel the colour its segment's palette gives it, frame after frame
+        Assert.Equal(spectrum, Screen());
+        m.RunFrame();
+        Assert.Equal(spectrum, Screen());
+        Space();                                                 // 16 colours …
+        Assert.Equal(plain, Screen());
+        Space();                                                 // … and back
+        Assert.Equal(spectrum, Screen());
+    }
+}
+
 public class MidLineTests
 {
     private readonly byte[] _ram = new byte[0x10000];

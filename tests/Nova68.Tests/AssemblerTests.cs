@@ -57,6 +57,7 @@ public class AssemblerTests
     [InlineData("planes")]
     [InlineData("truecolour")]
     [InlineData("chunky")]
+    [InlineData("spectrum")]
     public void Examples_are_byte_for_byte_the_programs_rmac_builds(string name)
     {
         var options = new AssemblerOptions();
