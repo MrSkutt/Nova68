@@ -1,6 +1,6 @@
 # Songs and the tracker player
 
-Songs from the tracker in AMOS Like Basic (`.amostrk`) are converted to `.n68s`, a binary format that the ROM's 68k player reads directly (MusicPlay in [rom.md](rom.md#the-tracker-player)):
+Songs from the tracker in AMOS Like Basic (`.amostrk`) are converted to `.n68s`, a binary format that the ROM's 68k player reads directly (MusicPlay in [The system ROM](34-rom.md#the-tracker-player)):
 
 ```sh
 dotnet run --project src/Nova68.Convert -- song.amostrk [song.n68s] [--samples folder]

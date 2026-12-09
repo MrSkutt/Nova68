@@ -4,7 +4,7 @@ namespace Nova68.Core;
 
 /// <summary>
 /// The built-in system ROM, built from rom/nova68.s with rmac.
-/// The header's fields are described in docs/manual/32-rom.md.
+/// The header's fields are described in docs/manual/34-rom.md.
 /// </summary>
 public static class SystemRom
 {

@@ -15,6 +15,8 @@ Nova 68 is one CPU and five chips, all reached through memory. There are no I/O 
 | Input | `$FF04 0000` | Keyboard, typed text, mouse and four game controllers |
 | Files | `$FF05 0000` | The interface to the drive: a folder on the computer |
 
+![The memory map: RAM from the bottom, the ROM and the chips at the top.](figures/memory-map.svg)
+
 ## The CPU
 
 A Motorola 68040 with its FPU at 100 MHz, emulated by Musashi. Each frame (60 a second) the CPU gets about 1.67 million cycles, so a program runs at the same speed on every computer. All of the 68000–68040 instruction set works, and the FPU has the 68881's transcendental instructions (`FSIN`, `FETOX`, `FLOGN` …). Unaligned accesses are allowed, as on the 68040, and there is no MMU.
