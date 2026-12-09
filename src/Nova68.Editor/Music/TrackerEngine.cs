@@ -318,6 +318,66 @@ public sealed class TrackerEngine : IDisposable
         }
     }
 
+    // ── Rendering ────────────────────────────────────────────────────
+
+    /// <summary>
+    /// The whole song once, as the ROM plays it, as fast as the machine can: stereo samples at
+    /// <see cref="SampleRate"/>, with <paramref name="tail"/> seconds after its end for the
+    /// release and the echoes. What plays now stops; the muted channels are left out.
+    /// </summary>
+    public float[] Render(TrackerSong song, string? path, double tail = 3, double most = 600, Action<double>? progress = null)
+    {
+        lock (_gate)
+        {
+            _actions.Clear();
+            _machine.Bus.Write32(CommandAt, CmdStop);
+            _machine.RunFrame();
+            _machine.RunFrame();
+            Silence();
+            _previewSong = false;
+            Start(new Request(song, path, 0, 0, false, false));
+            _request = null;                                    // (no going round: it ends)
+            var samples = new List<float>();
+            int frames = (int)(most * 60), ended = -1, tailFrames = (int)(tail * 60);
+            var started = false;
+            for (var f = 0; f < frames; f++)
+            {
+                _machine.RunFrame();
+                samples.AddRange(_machine.Audio.FrameSamples);
+                var playing = _machine.Bus.Read32(PositionAt) != uint.MaxValue;
+                if (playing) started = true;
+                else if (started && ended < 0) ended = f;
+                if (ended >= 0 && f - ended >= tailFrames) break;
+                if (f % 300 == 0) progress?.Invoke(Math.Min(1, f / (60.0 * song.Order.Count * 8)));
+            }
+            Silence();
+            _where = -1;
+            return [.. samples];
+        }
+    }
+
+    public int SampleRate => _machine.Audio.SampleRate;
+
+    /// <summary>Stereo samples as a 16-bit WAV file.</summary>
+    public static void WriteWav(string path, float[] stereo, int rate)
+    {
+        using var f = new BinaryWriter(File.Create(path));
+        var bytes = stereo.Length * 2;
+        f.Write("RIFF"u8);
+        f.Write(36 + bytes);
+        f.Write("WAVEfmt "u8);
+        f.Write(16);
+        f.Write((short)1);
+        f.Write((short)2);
+        f.Write(rate);
+        f.Write(rate * 4);
+        f.Write((short)4);
+        f.Write((short)16);
+        f.Write("data"u8);
+        f.Write(bytes);
+        foreach (var x in stereo) f.Write((short)Math.Clamp(Math.Round(x * 32767), -32768, 32767));
+    }
+
     // ── Trying out a note ────────────────────────────────────────────
 
     /// <summary>

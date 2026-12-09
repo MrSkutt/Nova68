@@ -1764,6 +1764,35 @@ public partial class TrackerWindow : Window
         }
     }
 
+    // The song as a sound file, played by the ROM once from its start
+    private async void ExportWav_OnClick(object? sender, RoutedEventArgs e)
+    {
+        var path = await SaveDialog.AskPathAsync(StorageProvider, new FilePickerSaveOptions
+        {
+            Title = "Save as WAV",
+            FileTypeChoices = new[] { new FilePickerFileType("WAV") { Patterns = new[] { "*.wav" } } },
+            SuggestedFileName = SafeFileName(_song.Title) + ".wav",
+            SuggestedStartLocation = await StartFolderAsync()
+        });
+        if (path == null) { KeepTypingFocus(); return; }
+        Stop();
+        SetStatus("Rendering the song…");
+        var song = TrackerSong.FromJson(_song.ToJson());
+        try
+        {
+            var engine = TrackerEngine.Shared;
+            var samples = await Task.Run(() => engine.Render(song, _path, progress: p =>
+                Dispatcher.UIThread.Post(() => SetStatus($"Rendering the song… {p:P0}"))));
+            await Task.Run(() => TrackerEngine.WriteWav(path, samples, engine.SampleRate));
+            SetStatus($"Saved {Path.GetFileName(path)}: {samples.Length / 2.0 / engine.SampleRate:0.0} s");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SetStatus("Could not save the sound: " + ex.Message);
+        }
+        KeepTypingFocus();
+    }
+
     private static string SafeFileName(string title)
     {
         var name = new string((title ?? "").Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch).ToArray()).Trim();

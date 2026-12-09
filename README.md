@@ -90,7 +90,7 @@ In assembler, in [examples/asm](examples/asm):
 | --- | --- |
 | [hello](examples/asm/hello/hello.s) | Text output through the ROM and counting frames |
 | [synth](examples/asm/synth/synth.s) | The sound chip driven directly: an acid bass and an arpeggio with echo |
-| [music](examples/asm/music/music.s) | Loading a converted tracker song and playing it with the ROM's player |
+| [music](examples/asm/music/music.s) | Loading a converted tracker song and playing it with the ROM's player. Beside it "Neon Drive", an eighties synth song for the tracker (`neon_drive.amostrk`, made by `make_neon.py`, and its `.n68s`) |
 | [sprites](examples/asm/sprites/sprites.s) | Parallax tile layers, rotating and scaling sprites with alpha, and music |
 | [copper](examples/asm/copper/copper.s) | The line list: a sky gradient, raster bars and one tile layer split into two scrollers |
 | [blitter](examples/asm/blitter/blitter.s) | The blitter in RGB565 with double buffering: translucent rectangles and a scaled, masked ball |
