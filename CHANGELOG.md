@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The editor opens a project folder (File → Open Folder…): its files as a tree on the left, remembered. Source and text open in tabs; the rest in a preview: pictures, Markdown drawn (headings, lists, tables, code, pictures, links), a PDF's first page, a WAV's wave, a program's sizes with Run, a map with Open in the Map Editor, and other files as text or hex.
+
 - 24-bit colour: modes 7 (640 × 360) and 8 (640 × 480) in RGB888, three bytes a pixel; the blitter fills, copies, masks and blends in it (`BLT_RGB888`).
 - Bitplanes: with `VID_CTRL_PLANES` the bitmap of a palette mode is eight bitplanes one after the other in memory (plane k = bit k of the colour), 1–8 of them (`VID_PLANES`), each with its own scroll and address if wanted (`VID_PLANESCROLL`, `VID_PLANEADDR`), the scroll pixel by pixel within a byte.
 - `VID_SCROLLX` and `VID_MODULO` for every bitmap mode: the screen a window on a larger picture, panned pixel by pixel; the line list can change them line by line.

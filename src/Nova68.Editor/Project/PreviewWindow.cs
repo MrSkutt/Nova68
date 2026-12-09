@@ -1,0 +1,250 @@
+using System.Text.Json.Nodes;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using Avalonia.Platform.Storage;
+
+namespace Nova68.Editor.Project;
+
+/// <summary>
+/// A look at a file without opening it as text: a picture, a Markdown document drawn, a PDF's
+/// first page, a sound's wave, a program's sizes, a map's size, or the bytes of anything
+/// else. One window, showing the file last chosen; buttons lead on to the right editor.
+/// </summary>
+public sealed class PreviewWindow : Window
+{
+    private readonly TextBlock _name = new() { FontSize = 15, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly TextBlock _info = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap };
+    private readonly StackPanel _buttons = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
+    private readonly ContentControl _body = new();
+    private readonly Border _head;
+    private string? _path;
+
+    /// <summary>Opens a file in the editor as text.</summary>
+    public event Action<string>? EditText;
+    public event Action<string>? EditPicture;
+    public event Action<string>? EditMap;
+    public event Action<string>? RunProgram;
+
+    public PreviewWindow()
+    {
+        Title = "Preview – Nova 68";
+        Width = 900;
+        Height = 720;
+        var head = new DockPanel { Margin = new Thickness(14, 10) };
+        DockPanel.SetDock(_buttons, Dock.Right);
+        head.Children.AddRange([_buttons, new StackPanel { Spacing = 2, Children = { _name, _info } }]);
+        _head = new Border { Child = head, BorderThickness = new Thickness(0, 0, 0, 1) };
+        var root = new DockPanel();
+        DockPanel.SetDock(_head, Dock.Top);
+        root.Children.AddRange([_head, _body]);
+        Content = root;
+        Palette.Changed += ApplyTheme;
+        Closed += (_, _) => Palette.Changed -= ApplyTheme;
+        ApplyTheme();
+    }
+
+    /// <summary>Shows a file.</summary>
+    public void Show(string path)
+    {
+        _path = path;
+        _name.Text = System.IO.Path.GetFileName(path);
+        Title = $"{System.IO.Path.GetFileName(path)} – Preview – Nova 68";
+        _buttons.Children.Clear();
+        byte[] data;
+        try
+        {
+            data = File.ReadAllBytes(path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Say($"Cannot read it: {e.Message}");
+            _body.Content = null;
+            return;
+        }
+        var size = $"{data.Length:N0} bytes";
+        var ext = System.IO.Path.GetExtension(path).ToLowerInvariant();
+        try
+        {
+            if (FileKinds.IsPicture(path)) ShowPicture(path, size);
+            else if (FileKinds.IsMarkdown(path)) ShowMarkdown(path, data, size);
+            else if (ext == ".pdf") _ = ShowPdf(path, size);
+            else if (ext == ".wav" && WavInfo.Read(data) is { } wav) ShowWave(wav, size);
+            else if (ext == ".n68" && ProgramInfo.Read(data) is { } prg) ShowProgram(path, prg, size);
+            else if (ext == ".amosmap") ShowMap(path, data, size);
+            else ShowBytes(path, data, size);
+        }
+        catch (Exception e) when (e is IOException or ArgumentException or NotSupportedException or InvalidOperationException
+            or System.Text.Json.JsonException or NullReferenceException or FormatException)
+        {
+            Say($"{size}. It cannot be shown: {e.Message}");
+            ShowBytes(path, data, size);
+        }
+        AddButton("Open with the System", () => _ = TopLevel.GetTopLevel(this)!.Launcher.LaunchFileInfoAsync(new FileInfo(path)));
+    }
+
+    private void ShowPicture(string path, string size)
+    {
+        var bitmap = new Bitmap(path);
+        var w = bitmap.PixelSize.Width;
+        var h = bitmap.PixelSize.Height;
+        Say($"A picture of {w} × {h} pixels, {size}.");
+        var image = new Image { Source = bitmap, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.Both };
+        // Small pictures are pixel art: drawn larger with sharp pixels
+        var zoom = Math.Max(1, Math.Min(8, 480 / Math.Max(w, h)));
+        image.Width = w * zoom;
+        image.Height = h * zoom;
+        RenderOptions.SetBitmapInterpolationMode(image, zoom > 1 ? BitmapInterpolationMode.None : BitmapInterpolationMode.HighQuality);
+        _body.Content = new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+            Content = new Border { Background = Checker(), Margin = new Thickness(16), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Child = image },
+        };
+        if (System.IO.Path.GetExtension(path).Equals(".png", StringComparison.OrdinalIgnoreCase))
+            AddButton("Open in the Sprite Editor", () => EditPicture?.Invoke(path));
+    }
+
+    private void ShowMarkdown(string path, byte[] data, string size)
+    {
+        var text = System.Text.Encoding.UTF8.GetString(data);
+        Say($"Markdown, {size}.");
+        var folder = System.IO.Path.GetDirectoryName(path)!;
+        _body.Content = new ScrollViewer { Content = Markdown.Render(text, folder, target => OpenLink(folder, target)) };
+        AddButton("Edit as Text", () => EditText?.Invoke(path));
+    }
+
+    /// <summary>A link in a document: a web page, another file of the project shown here, or the system's.</summary>
+    private void OpenLink(string folder, string target)
+    {
+        var top = TopLevel.GetTopLevel(this)!;
+        if (Uri.TryCreate(target, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" or "mailto")
+        {
+            _ = top.Launcher.LaunchUriAsync(uri);
+            return;
+        }
+        var file = System.IO.Path.GetFullPath(System.IO.Path.Combine(folder, Uri.UnescapeDataString(target.Split('#')[0])));
+        if (File.Exists(file)) Show(file);
+    }
+
+    private async Task ShowPdf(string path, string size)
+    {
+        Say($"A PDF document, {size}. Its first page:");
+        _body.Content = new TextBlock { Text = "Drawing the first page…", Margin = new Thickness(16) };
+        var page = await PdfPage.RenderFirstAsync(path);
+        if (_path != path) return;
+        if (page is null)
+        {
+            _body.Content = new TextBlock
+            {
+                Margin = new Thickness(16), TextWrapping = TextWrapping.Wrap,
+                Text = "No tool here draws PDF pages (macOS has Quick Look; elsewhere install Poppler's pdftoppm). Open it with the system.",
+            };
+            return;
+        }
+        _body.Content = new ScrollViewer { Content = new Image { Source = new Bitmap(page), Stretch = Stretch.Uniform, Margin = new Thickness(16), MaxWidth = 860 } };
+    }
+
+    private void ShowWave(WavInfo wav, string size)
+    {
+        Say($"A sound: {wav.Seconds:0.00} s, {wav.Rate:N0} Hz, {wav.Bits} bits, {(wav.Channels == 1 ? "mono" : $"{wav.Channels} channels")}, {size}.");
+        // The wave: for each column the lowest and highest sample in it
+        const int w = 860, h = 240;
+        var pixels = new uint[w * h];
+        Array.Fill(pixels, 0xFF161A22u);
+        for (var x = 0; x < w; x++) pixels[h / 2 * w + x] = 0xFF2C3444u;
+        var n = wav.Samples.Length;
+        for (var x = 0; x < w && n > 0; x++)
+        {
+            int from = (int)((long)x * n / w), to = Math.Max(from + 1, (int)((long)(x + 1) * n / w));
+            float lo = 1, hi = -1;
+            for (var i = from; i < to && i < n; i++) { lo = Math.Min(lo, wav.Samples[i]); hi = Math.Max(hi, wav.Samples[i]); }
+            int y0 = (int)((1 - hi) * (h - 1) / 2), y1 = (int)((1 - lo) * (h - 1) / 2);
+            for (var y = Math.Max(0, y0); y <= Math.Min(h - 1, y1); y++) pixels[y * w + x] = 0xFF7FC8A0u;
+        }
+        var bitmap = new WriteableBitmap(new PixelSize(w, h), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);
+        using (var fb = bitmap.Lock())
+            System.Runtime.InteropServices.Marshal.Copy((int[])(object)pixels, 0, fb.Address, pixels.Length);
+        _body.Content = new Image { Source = bitmap, Width = w, Height = h, Margin = new Thickness(16), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+    }
+
+    private void ShowProgram(string path, ProgramInfo prg, string size)
+    {
+        Say($"A Nova 68 program, {size}.");
+        _body.Content = new SelectableTextBlock
+        {
+            Margin = new Thickness(16), FontFamily = Palette.Mono, FontSize = 13,
+            Text = $"code (text)   {prg.Text,10:N0} bytes\ndata          {prg.Data,10:N0} bytes\nbss (zeroed)  {prg.Bss,10:N0} bytes\n" +
+                   $"symbols       {prg.Symbols,10:N0} bytes\n\nIt loads at $00100000 and needs {prg.Text + prg.Data + prg.Bss:N0} bytes of memory.",
+        };
+        AddButton("Run", () => RunProgram?.Invoke(path));
+    }
+
+    private void ShowMap(string path, byte[] data, string size)
+    {
+        var json = JsonNode.Parse(data)!.AsObject();
+        int w = (int)json["Width"]!, h = (int)json["Height"]!;
+        var cells = json["Data"]!.AsArray().Select(n => (int)n!).ToArray();
+        var used = cells.Where(c => c >= 0).ToList();
+        Say($"A map of {w} × {h} cells, {size}.");
+        _body.Content = new SelectableTextBlock
+        {
+            Margin = new Thickness(16), FontFamily = Palette.Mono, FontSize = 13,
+            Text = $"{used.Count:N0} cells with a tile, {used.Distinct().Count()} different tiles (the highest {(used.Count > 0 ? used.Max() : -1)}).\n\nMAP LOAD \"{System.IO.Path.GetFileName(path)}\" reads it.",
+        };
+        AddButton("Open in the Map Editor", () => EditMap?.Invoke(path));
+    }
+
+    private void ShowBytes(string path, byte[] data, string size)
+    {
+        if (HexDump.LooksLikeText(data))
+        {
+            Say($"Text, {size}.");
+            _body.Content = new ScrollViewer { Content = new SelectableTextBlock { Text = System.Text.Encoding.UTF8.GetString(data), FontFamily = Palette.Mono, FontSize = 12.5, Margin = new Thickness(16) } };
+            AddButton("Edit as Text", () => EditText?.Invoke(path));
+            return;
+        }
+        Say($"{size}, shown as bytes{(data.Length > 16384 ? " (the first 16 KB)" : "")}.");
+        _body.Content = new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+            Content = new SelectableTextBlock { Text = HexDump.Of(data), FontFamily = Palette.Mono, FontSize = 12.5, Margin = new Thickness(16) },
+        };
+    }
+
+    private void Say(string text) => _info.Text = text;
+
+    private void AddButton(string text, Action click)
+    {
+        var b = new Button { Content = text, FontSize = 12, Padding = new Thickness(10, 3), VerticalAlignment = VerticalAlignment.Center };
+        b.Click += (_, _) => click();
+        _buttons.Children.Add(b);
+    }
+
+    private static IBrush Checker() => new VisualBrush
+    {
+        TileMode = TileMode.Tile,
+        SourceRect = new RelativeRect(0, 0, 16, 16, RelativeUnit.Absolute),
+        DestinationRect = new RelativeRect(0, 0, 16, 16, RelativeUnit.Absolute),
+        Visual = new Canvas
+        {
+            Width = 16, Height = 16, Background = new SolidColorBrush(Color.Parse("#3A3F46")),
+            Children =
+            {
+                new Avalonia.Controls.Shapes.Rectangle { Width = 8, Height = 8, Fill = new SolidColorBrush(Color.Parse("#2C3036")) },
+                new Border { Width = 8, Height = 8, Margin = new Thickness(8, 8, 0, 0), Background = new SolidColorBrush(Color.Parse("#2C3036")) },
+            },
+        },
+    };
+
+    private void ApplyTheme()
+    {
+        Background = Palette.Brush(Palette.Panel);
+        Foreground = Palette.Brush(Palette.PanelText);
+        _info.Foreground = Palette.Brush(Palette.PanelDim);
+        _head.BorderBrush = Palette.Brush(Palette.Border);
+        if (_path is not null && IsVisible) Show(_path);
+    }
+}

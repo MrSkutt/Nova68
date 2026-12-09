@@ -221,6 +221,15 @@ public sealed class SpriteEditorWindow : Window
         ShowSheet(fit: true);
     }
 
+    /// <summary>Opens a picture (from the project's preview).</summary>
+    public void OpenPicture(string path)
+    {
+        Load(() => SpriteSheet.Load(path));
+        _undo.Clear();
+        _redo.Clear();
+        if (IsVisible) ShowSheet(fit: true);
+    }
+
     private async Task OpenFile()
     {
         if (!await LeaveSheet()) return;

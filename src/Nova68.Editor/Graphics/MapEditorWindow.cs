@@ -210,6 +210,14 @@ public sealed class MapEditorWindow : Window
         }
     }
 
+    /// <summary>Opens a map (from the project's preview); its tiles are chosen with Open Tileset.</summary>
+    public void OpenMapFile(string path)
+    {
+        LoadMap(path);
+        if (_tiles is null) _message += " Choose its tiles with Open Tileset…";
+        if (IsVisible) ShowMap(fit: true);
+    }
+
     private async Task OpenMap()
     {
         if (!await LeaveMap()) return;

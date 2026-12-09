@@ -12,6 +12,8 @@ public sealed class Settings
     public double MessagesHeight { get; set; } = 150;
     public double FontSize { get; set; } = 14;
     public string Theme { get; set; } = "Nova";
+    public string? ProjectFolder { get; set; }
+    public double ProjectWidth { get; set; } = 240;
 
     private static string FilePath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Nova68", "editor.json");

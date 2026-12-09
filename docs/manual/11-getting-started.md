@@ -68,6 +68,22 @@ When the program has stopped, the debugger shows the registers, the code disasse
 
 Registers and memory can be changed while the program is stopped: write what to change and the new value in the row under the registers, and press Enter or **Set**. What is a register (`D0`–`D7`, `A0`–`A7`, `SP`, `PC`, `SR`, `USP`, `SSP`), or an address or symbol with `.b`, `.w` or `.l` (`$FF010000.w`, `score.l`); memory is written through the bus, so the chips' registers can be changed too. The value can be `$1F`, `%101`, `42` or `-1`. Double-clicking a register, or a row's address in the memory view, fills the row in.
 
+### The project folder and the preview
+
+**File → Open Folder…** (Shift+Cmd+O) shows a project's folder on the left as a tree: its folders first, then its files, without hidden files and build output (`bin`, `obj`). Nova 68 remembers it until next time; **Close Folder** or ✕ takes it away, ⟳ reads it again. A double-click or Return opens a file:
+
+- Source and text (`.s`, `.i`, `.bas`, `.txt`, `.json` and the like) in a tab, as File → Open.
+- Everything else in the **preview**, a window of its own that shows the file last chosen:
+  - pictures (PNG, JPG, GIF, BMP) drawn larger with sharp pixels when they are small, and **Open in the Sprite Editor** for a PNG;
+  - Markdown drawn as a document, with its headings, lists, tables, code and pictures, and links that open web pages or the project's other files;
+  - a PDF's first page (with macOS's Quick Look, elsewhere Poppler's `pdftoppm` if it is there);
+  - a WAV's wave, length, rate and channels;
+  - a program's (`.n68`) sizes, and **Run**;
+  - a map's (`.amosmap`) size and tiles, and **Open in the Map Editor**;
+  - anything else as text, or as bytes in hex.
+
+**Open with the System** opens the file in the program the computer uses for it.
+
 ### The sprite editor
 
 **Graphics → Sprite Editor…** (Shift+Cmd+E) draws pictures pixel by pixel, a frame at a time, as `SPRITE LOAD`, `IMAGE LOAD` and `TILE LOAD` read them.
