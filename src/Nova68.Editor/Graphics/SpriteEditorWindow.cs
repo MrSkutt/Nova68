@@ -238,7 +238,7 @@ public sealed class SpriteEditorWindow : Window
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
             Title = "Open a Picture",
-            FileTypeFilter = [new FilePickerFileType("PNG pictures") { Patterns = ["*.png"] }],
+            FileTypeFilter = [new FilePickerFileType("Pictures") { Patterns = ["*.png", "*.n68i"] }],
         });
         if (files.Count == 0 || files[0].TryGetLocalPath() is not { } path) return;
         Load(() => SpriteSheet.Load(path));
@@ -287,16 +287,44 @@ public sealed class SpriteEditorWindow : Window
             var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
                 Title = "Save the Picture", SuggestedFileName = name, DefaultExtension = "png",
-                FileTypeChoices = [new FilePickerFileType("PNG picture") { Patterns = ["*.png"] }],
+                FileTypeChoices =
+                [
+                    new FilePickerFileType("PNG picture") { Patterns = ["*.png"] },
+                    new FilePickerFileType("Nova 68 picture, for assembler") { Patterns = ["*.n68i"] },
+                ],
             });
             if (file?.TryGetLocalPath() is not { } chosen) return false;
             path = chosen;
+            // A .n68i: in which of the machine's formats
+            if (SpriteSheet.IsN68i(path) && (asNew || _sheet.ImageFormat == 0))
+            {
+                var format = await Dialogs.Ask(this, "Save as .n68i", "In which format?",
+                    "A byte a pixel (palette)", "Bitplanes (palette)", "RGB565", "RGB888", "Cancel");
+                if (format == 4 || format < 0) return false;
+                _sheet.ImageFormat = format switch
+                {
+                    0 => Nova68.Core.N68Image.Indexed, 1 => Nova68.Core.N68Image.Bitplanes,
+                    2 => Nova68.Core.N68Image.Rgb565, _ => Nova68.Core.N68Image.Rgb888,
+                };
+                if (format <= 1)
+                {
+                    var first = await Dialogs.Prompt(this, "Save as .n68i", "Its colours from palette colour (1–255; 1 for bitplanes):",
+                        format == 1 ? "1" : _sheet.First.ToString());
+                    if (!int.TryParse(first, out var f)) return false;
+                    _sheet.First = Math.Clamp(f, 1, 255);
+                }
+            }
         }
         try
         {
-            _sheet.Save(path);
+            if (_sheet.Save(path) is { } error)
+            {
+                Say(error, true);
+                return false;
+            }
             _dirty = false;
-            Say($"Saved {System.IO.Path.GetFileName(path)}: {_sheet.Frames.Count} frames of {_sheet.W} × {_sheet.H}.");
+            Say($"Saved {System.IO.Path.GetFileName(path)}: {_sheet.Frames.Count} frames of {_sheet.W} × {_sheet.H}" +
+                (SpriteSheet.IsN68i(path) ? $", {Nova68.Core.N68Image.FormatName(_sheet.ImageFormat)}." : "."));
             UpdateTitle();
             return true;
         }

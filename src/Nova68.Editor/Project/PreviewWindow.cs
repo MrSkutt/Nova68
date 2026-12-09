@@ -85,6 +85,7 @@ public sealed class PreviewWindow : Window
             else if (ext == ".wav" && WavInfo.Read(data) is { } wav) ShowWave(wav, size);
             else if (ext == ".n68" && ProgramInfo.Read(data) is { } prg) ShowProgram(path, prg, size);
             else if (ext == ".amosmap") ShowMap(path, data, size);
+            else if (ext == ".n68i" && Nova68.Core.N68Image.IsN68Image(data)) ShowN68i(path, data, size);
             else ShowBytes(path, data, size);
         }
         catch (Exception e) when (e is IOException or ArgumentException or NotSupportedException or InvalidOperationException
@@ -99,9 +100,34 @@ public sealed class PreviewWindow : Window
     private Image? _image;
     private double _zoom = 1;
 
-    private void ShowPicture(string path, string size)
+    /// <summary>A .n68i: its frames side by side, and its format.</summary>
+    private void ShowN68i(string path, byte[] data, string size)
     {
-        var bitmap = new Bitmap(path);
+        var img = Nova68.Core.N68Image.Read(data);
+        int w = img.Width * img.Frames.Length, h = img.Height;
+        var bitmap = new WriteableBitmap(new PixelSize(w, h), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Unpremul);
+        using (var fb = bitmap.Lock())
+        {
+            unsafe
+            {
+                var dst = (uint*)fb.Address;
+                for (var f = 0; f < img.Frames.Length; f++)
+                {
+                    var px = img.ToArgb(f);
+                    for (var y = 0; y < h; y++)
+                        for (var x = 0; x < img.Width; x++) dst[y * fb.RowBytes / 4 + f * img.Width + x] = px[y * img.Width + x];
+                }
+            }
+        }
+        ShowPicture(path, size, bitmap);
+        var palette = img.Palette.Length > 0 ? $", {img.Palette.Length} colours from colour {img.First}" : "";
+        Say($"A Nova 68 picture: {img.Frames.Length} frame{(img.Frames.Length == 1 ? "" : "s")} of {img.Width} × {img.Height}, " +
+            $"{Nova68.Core.N68Image.FormatName(img.Format)}{(img.Format == Nova68.Core.N68Image.Bitplanes ? $" ({img.Planes})" : "")}{palette}, {size}.");
+    }
+
+    private void ShowPicture(string path, string size, Bitmap? given = null)
+    {
+        var bitmap = given ?? new Bitmap(path);
         var w = bitmap.PixelSize.Width;
         var h = bitmap.PixelSize.Height;
         Say($"A picture of {w} × {h} pixels, {size}. Cmd/Ctrl and the wheel, or + and −, zoom.");
@@ -123,7 +149,7 @@ public sealed class PreviewWindow : Window
         AddButton("+", () => Zoom(1.25));
         AddButton("Fit", FitPicture);
         AddButton("1:1", () => SetZoom(1));
-        if (System.IO.Path.GetExtension(path).Equals(".png", StringComparison.OrdinalIgnoreCase))
+        if (System.IO.Path.GetExtension(path).ToLowerInvariant() is ".png" or ".n68i")
             AddButton("Open in the Sprite Editor", () => EditPicture?.Invoke(path));
     }
 

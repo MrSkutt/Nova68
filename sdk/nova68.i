@@ -69,3 +69,23 @@ SEEK_END        equ     2
 ; - Write FPU constants with a decimal point: rmac encodes fmul.d #27 wrongly, #27.0 right.
 ; - moveq takes −128…127; rmac (and nova68-asm, like it) turn 128…255 into −128…−1
 ;   without a word.
+
+; --- A .n68i picture (made by the sprite editor or nova68-convert; incbin it) ----
+; The header, big endian; the palette follows it, the pixels are at IMG_DATA from the start.
+IMG_MAGIC       equ     0               ; L  "N68I"
+IMG_VERSION     equ     4               ; W  1
+IMG_FORMAT      equ     6               ; W  IMGF_INDEXED, IMGF_RGB565, IMGF_RGB888 or IMGF_PLANES
+IMG_W           equ     8               ; W  width
+IMG_H           equ     10              ; W  height
+IMG_FRAMES      equ     12              ; W  frames, one after the other
+IMG_PLANES      equ     14              ; W  bitplanes: how many (else 0)
+IMG_FIRST       equ     16              ; W  the palette's first colour
+IMG_COLOURS     equ     18              ; W  the palette's colours (0 = none)
+IMG_DATA        equ     20              ; L  where the pixels start, from the picture's start
+IMG_SIZE        equ     24              ; L  the pixels' bytes, all frames
+IMG_FRAMESIZE   equ     28              ; L  a frame's bytes
+IMG_PALETTE     equ     32              ; IMG_COLOURS × L $AARRGGBB, for VID_PALETTE+(IMG_FIRST*4)
+IMGF_INDEXED    equ     1               ; a byte a pixel, palette indices (0 = see-through)
+IMGF_RGB565     equ     2
+IMGF_RGB888     equ     3
+IMGF_PLANES     equ     4               ; each frame: its planes after each other, (w+7)/8 bytes a row

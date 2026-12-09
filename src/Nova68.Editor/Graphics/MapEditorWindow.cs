@@ -197,7 +197,7 @@ public sealed class MapEditorWindow : Window
     {
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Open a Tileset", FileTypeFilter = [new FilePickerFileType("PNG pictures") { Patterns = ["*.png"] }],
+            Title = "Open a Tileset", FileTypeFilter = [new FilePickerFileType("Pictures") { Patterns = ["*.png", "*.n68i"] }],
         });
         if (files.Count == 0 || files[0].TryGetLocalPath() is not { } path) return;
         LoadTileset(path, (int)(_size.Value ?? 16));

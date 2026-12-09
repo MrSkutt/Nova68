@@ -36,6 +36,62 @@ The SDK (`nova68.i`, `hardware.i`) comes with the machine and the command-line t
 
 `nova68.i` also has the `rom` macro, which calls a ROM function: `rom ROM_PRINT` is `moveq #ROM_PRINT,d0` and `trap #1`.
 
+## Pictures: the .n68i file
+
+A picture for a program is easiest as a `.n68i`: the sprite editor saves one (*Save As…*, then the format), and `nova68-convert` makes one from a PNG:
+
+```
+nova68-convert logo.png logo.n68i --format 8|planes|16|24 [--first 16] [--frame 32x32]
+```
+
+It holds everything needed to show it: its format, size, frames, the palette and the pixels in the machine's own format, so `incbin` takes it as it is. The header is big endian, and `nova68.i` names its fields:
+
+| Offset | Name | Size | What |
+|---|---|---|---|
+| 0 | IMG_MAGIC | L | `"N68I"` |
+| 6 | IMG_FORMAT | W | `IMGF_INDEXED` (a byte a pixel, palette), `IMGF_RGB565`, `IMGF_RGB888` or `IMGF_PLANES` (bitplanes) |
+| 8, 10 | IMG_W, IMG_H | W | The size of a frame |
+| 12 | IMG_FRAMES | W | Frames, one after the other |
+| 14 | IMG_PLANES | W | Bitplanes: how many (1–8) |
+| 16, 18 | IMG_FIRST, IMG_COLOURS | W | The palette: its first colour and how many |
+| 20 | IMG_DATA | L | Where the pixels start, from the picture's start |
+| 28 | IMG_FRAMESIZE | L | A frame's bytes |
+| 32 | IMG_PALETTE | | The palette: IMG_COLOURS × `$AARRGGBB` |
+
+In the palette formats colour 0 is see-through. Bitplanes are each frame's planes one after the other, `(width + 7) / 8` bytes a row, as the video's bitplane mode reads them. A picture centred on the screen, its colours put in place and its pixels copied by the blitter:
+
+```asm
+        lea     logo,a2
+        lea     VID+VID_PALETTE,a1              ; the palette into place
+        move.w  IMG_FIRST(a2),d0
+        lea     (a1,d0.w*4),a1
+        lea     IMG_PALETTE(a2),a0
+        move.w  IMG_COLOURS(a2),d0
+        bra.s   .next
+.pal:   move.l  (a0)+,(a1)+
+.next:  dbf     d0,.pal
+        lea     BLT,a0                          ; the pixels
+        move.l  a2,d0
+        add.l   IMG_DATA(a2),d0
+        move.l  d0,BLT_SRC(a0)
+        moveq   #0,d0
+        move.w  IMG_W(a2),d0
+        move.l  d0,BLT_SRC_STRIDE(a0)
+        move.w  d0,BLT_W(a0)
+        move.w  IMG_H(a2),BLT_H(a0)
+        move.l  #640,BLT_DST_STRIDE(a0)
+        move.l  #screen+(145*640)+184,BLT_DST(a0)
+        clr.l   BLT_SRC_W(a0)
+        clr.w   BLT_FORMAT(a0)
+        clr.w   BLT_FLAGS(a0)
+        move.l  #BLT_COPY,BLT_CMD(a0)
+        ...
+        even
+logo:   incbin  "logo.n68i"
+```
+
+Basic's `SPRITE LOAD`, `IMAGE LOAD` and `TILE LOAD` read a `.n68i` as well as a PNG, with its frame size.
+
 ## The same bytes as rmac
 
 The assembler makes the same choices as rmac with its default optimisations, so the ROM and all the examples come out byte for byte the same. The tests check this.

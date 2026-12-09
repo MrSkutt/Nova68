@@ -10,7 +10,7 @@ You program it in **68k assembler**, as on the old machines, or in **Nova 68 Bas
 
 - **The machine:** an emulator of the whole computer, in its own window, with sound, keyboard, mouse and up to four game controllers.
 - **The editor:** files in tabs, syntax colouring for assembler and Basic, the errors in the code, a debugger, and themes from AMOS Like Basic.
-- **The tools:** `nova68-asm`, an assembler that gives the same bytes as rmac, and `nova68-convert`, which converts songs from the tracker in AMOS Like Basic.
+- **The tools:** `nova68-asm`, an assembler that gives the same bytes as rmac, and `nova68-convert`, which converts songs from the tracker in AMOS Like Basic, and PNG pictures to `.n68i`.
 - **Examples:** ten in assembler and fourteen in Basic, from "Hello, world!" to an oldskool demo.
 
 ## How this book works
