@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Colours that change along a line, as on the Atari ST: a palette or backdrop write lands where the beam is on its line, and `VID_BEAM_X` reads that place. The line list's `COP_HPOS` makes its next entries happen at a place on the line, at no cost to the CPU; any register can change there. Lines with such changes are drawn in pieces; the sprites on a line are found once a line, which makes every frame a little quicker. The line list may have 65,536 entries a frame.
+- The example `chunky`: copper chunky, a plasma in 24-bit colour with no bitmap, the backdrop changed every eight pixels along every line.
+
 - A toolbar in the editor: New, Open, Folder, Save; Run (Continue), Build, Stop; Pause, Step, Over, Frame, Break; the sprite and map editors, the palette and the profiler. The buttons that do nothing right now are greyed out.
 - The `.n68i` picture for assembler: a header (format, size, frames, the palette's first colour and count, where the pixels are), the palette, and the frames in the machine's own format: a byte a pixel, bitplanes, RGB565 or RGB888. `nova68.i` names its fields (`IMG_*`, `IMGF_*`). The sprite editor opens and saves it, the preview shows it, Basic's SPRITE/IMAGE/TILE LOAD read it, the sprite editor finds a program's `incbin "….n68i"`, and `nova68-convert picture.png --format 8|planes|16|24` makes one.
 

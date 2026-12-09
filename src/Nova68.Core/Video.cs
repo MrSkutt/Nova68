@@ -32,6 +32,7 @@ public sealed class Video : IDevice
     public const uint Copper = 0x10;    // L  RW  address of the line list in RAM
     public const uint Hit = 0x14;       // L  RW  write a << 16 | b: reads 1 if the visible pixels of sprites a and b overlap
     public const uint Beam = 0x18;      // W  R   the line the picture is being drawn on now (0 at the frame's start)
+    public const uint BeamX = 0x1A;     // W  R   where on that line, in pixels
     public const uint Crt = 0x20;       // W  RW  the picture tube: 0 = as the user chose, 1 = off, 2 = on with the six below
     public const uint ScrollX = 0x30;   // L  RW  the bitmap moved this many pixels to the left (signed)
     public const uint Modulo = 0x34;    // L  RW  bytes skipped after each line of the bitmap (of each plane), signed
@@ -81,7 +82,8 @@ public sealed class Video : IDevice
 
     public const ushort CopperEnd = 0xFFFF;   // the line that ends the list
     public const ushort CopperWord = 0x4000;  // in the register word: write the value as a word
-    public const int CopperMaxEntries = 8192; // per frame
+    public const ushort CopperHPos = 0x8000;  // the register word of a position: the entries after it on the line happen at x = its value
+    public const int CopperMaxEntries = 65536; // per frame
     public const ushort TileOn = 1, TileSize16 = 2;
     public const ushort SpriteOn = 1, SpriteFlipX = 2, SpriteFlipY = 4;
     public const ushort MapFlipX = 0x1000, MapFlipY = 0x2000;
@@ -106,7 +108,7 @@ public sealed class Video : IDevice
     // The palette and the backdrop change on the line the beam is on when the CPU writes
     // them, as on the Atari ST: the writes of a frame are kept with their line and replayed
     // while the picture is drawn, from the colours the frame started with.
-    private readonly List<(int Line, uint Offset, uint Value, int Size)> _beamWrites = [];
+    private readonly List<(int Line, int X, uint Offset, uint Value, int Size)> _beamWrites = [];
     private readonly byte[] _startColours = new byte[4 + 1024];   // the backdrop, then the palette
     private const int MaxBeamWrites = 65536;
 
@@ -115,6 +117,17 @@ public sealed class Video : IDevice
 
     /// <summary>The line the beam is on: the share of the frame run, of the picture's lines.</summary>
     public int BeamLine => BeamPosition is { } p ? Math.Clamp((int)(p() * ScreenHeight), 0, ScreenHeight - 1) : 0;
+
+    /// <summary>Where on its line the beam is, in pixels: the line's share of the frame, across the picture.</summary>
+    public int BeamColumn
+    {
+        get
+        {
+            if (BeamPosition is not { } p) return 0;
+            var at = p() * ScreenHeight;
+            return Math.Clamp((int)((at - Math.Floor(at)) * ScreenWidth), 0, ScreenWidth - 1);
+        }
+    }
     private readonly SpriteState[] _sprites = new SpriteState[Sprites];
 
     public int CurrentMode => BigEndianMemory.Read(_regs, (int)Mode, 2) is var m && m < Modes.Length ? (int)m : 0;
@@ -152,8 +165,11 @@ public sealed class Video : IDevice
             var pair = BigEndianMemory.Read(_regs, (int)Hit, 4);
             return SpritesTouch((int)(pair >> 16) & 0xFF, (int)pair & 0xFF) ? 1u : 0u;
         }
-        if (offset is >= Beam and < Beam + 2)
+        if (offset is >= Beam and < Beam + 4)
+        {
             BigEndianMemory.Write(_regs, (int)Beam, (uint)BeamLine, 2);
+            BigEndianMemory.Write(_regs, (int)BeamX, (uint)BeamColumn, 2);
+        }
         BigEndianMemory.Write(_regs, (int)Width, (uint)ScreenWidth, 2);
         BigEndianMemory.Write(_regs, (int)Height, (uint)ScreenHeight, 2);
         return BigEndianMemory.Read(_regs, (int)offset, size);
@@ -167,7 +183,7 @@ public sealed class Video : IDevice
         if (offset < CrtValues + 12 && offset + size > Crt) CrtVersion++;
         var colour = offset is >= Backdrop and < Backdrop + 4 || offset is >= Palette and < Palette + 1024;
         if (colour && BeamPosition is not null && _beamWrites.Count < MaxBeamWrites)
-            _beamWrites.Add((BeamLine, offset, value, size));
+            _beamWrites.Add((BeamLine, BeamColumn, offset, value, size));
     }
 
     // While drawing, the working copy is read, which the line list writes to
@@ -234,43 +250,105 @@ public sealed class Video : IDevice
         var copper = (U16(Control) & ControlCopperOn) != 0 ? U32(Copper) : 0;
         var entries = copper != 0 ? 0 : CopperMaxEntries;
 
+        var midLine = new List<(int X, bool Copper, uint Reg, uint Value, int Size)>();
         for (var y = 0; y < h; y++)
         {
-            // The CPU's colour writes made while the beam was on this line
-            while (beam < _beamWrites.Count && _beamWrites[beam].Line <= y)
+            // The CPU's colour writes made before this line, or at its very start
+            while (beam < _beamWrites.Count && (_beamWrites[beam].Line < y || _beamWrites[beam].Line == y && _beamWrites[beam].X == 0))
             {
-                var (_, offset, value, size) = _beamWrites[beam++];
+                var (_, _, offset, value, size) = _beamWrites[beam++];
                 BigEndianMemory.Write(_work, (int)offset, value, size);
                 RefreshPalette(offset, size);
             }
 
-            // The line list's entries for this line
+            // The line list's entries for this line: those after a position happen on the line
+            midLine.Clear();
+            var at = 0;
             while (entries < CopperMaxEntries && copper + 8 <= ram.Length)
             {
                 var line = ram[copper] << 8 | ram[copper + 1];
                 if (line == CopperEnd || line > y) break;
                 var reg = (uint)(ram[copper + 2] << 8 | ram[copper + 3]);
                 var value = BigEndianMemory.Read(ram, (int)copper + 4, 4);
-                CopperWrite(reg, value);
+                if ((reg & CopperHPos) != 0) at = line == y ? (int)Math.Min(value, (uint)w) : 0;
+                else if (at == 0) CopperWrite(reg, value);
+                else midLine.Add((at, true, reg, value, 0));
                 copper += 8;
                 entries++;
             }
+            // and the CPU's writes made while the beam was on it
+            while (beam < _beamWrites.Count && _beamWrites[beam].Line == y)
+            {
+                var (_, x, offset, value, size) = _beamWrites[beam++];
+                midLine.Add((Math.Min(x, w), false, offset, value, size));    // (the mode may have changed since)
+            }
 
             var row = output.Slice(y * w, w);
-            row.Fill(0xFF00_0000 | (U32(Backdrop) & 0xFF_FFFF));
-            DrawSprites(ram, row, w, h, y, 0);
-            DrawBitmap(ram, row, w, h, y);
-            DrawSprites(ram, row, w, h, y, 1);
-            DrawTiles(ram, row, w, y, 1);
-            DrawSprites(ram, row, w, h, y, 2);
-            DrawTiles(ram, row, w, y, 0);
-            DrawSprites(ram, row, w, h, y, 3);
+            FindLineSprites(y);
+            if (midLine.Count == 0)
+            {
+                DrawLine(ram, row, w, h, y, 0, w);
+                continue;
+            }
+            // Changes on the line: drawn in pieces, each with the registers as they are then
+            midLine.Sort((a, b) => a.X.CompareTo(b.X));
+            var from = 0;
+            foreach (var (x, isCopper, reg, value, size) in midLine)
+            {
+                if (x > from)
+                {
+                    DrawLine(ram, row, w, h, y, from, x);
+                    from = x;
+                }
+                if (isCopper)
+                {
+                    CopperWrite(reg, value);
+                    if ((reg & 0x3FFF) >= SpriteBase) FindLineSprites(y);
+                }
+                else
+                {
+                    BigEndianMemory.Write(_work, (int)reg, value, size);
+                    RefreshPalette(reg, size);
+                }
+            }
+            if (from < w) DrawLine(ram, row, w, h, y, from, w);
         }
 
         // The next frame starts with the colours as they are now
         _regs.AsSpan((int)Backdrop, 4).CopyTo(_startColours);
         _regs.AsSpan((int)Palette, 1024).CopyTo(_startColours.AsSpan(4));
         _beamWrites.Clear();
+    }
+
+    // The piece of the line being drawn: [_x0, _x1)
+    private int _x0, _x1;
+    private readonly int[] _lineSprites = new int[Sprites];
+    private int _lineSpriteCount;
+
+    /// <summary>The sprites that are on and cross line y, in their order.</summary>
+    private void FindLineSprites(int y)
+    {
+        _lineSpriteCount = 0;
+        for (var n = 0; n < Sprites; n++)
+        {
+            ref var sp = ref _sprites[n];
+            if (sp.On && y >= sp.Y0 && y <= sp.Y1) _lineSprites[_lineSpriteCount++] = n;
+        }
+    }
+
+    /// <summary>Line y from x0 to x1 (not included): the backdrop and the layers, back to front.</summary>
+    private void DrawLine(byte[] ram, Span<uint> row, int w, int h, int y, int x0, int x1)
+    {
+        _x0 = x0;
+        _x1 = x1;
+        row[x0..x1].Fill(0xFF00_0000 | (U32(Backdrop) & 0xFF_FFFF));
+        DrawSprites(ram, row, w, h, y, 0);
+        DrawBitmap(ram, row, w, h, y);
+        DrawSprites(ram, row, w, h, y, 1);
+        DrawTiles(ram, row, w, y, 1);
+        DrawSprites(ram, row, w, h, y, 2);
+        DrawTiles(ram, row, w, y, 0);
+        DrawSprites(ram, row, w, h, y, 3);
     }
 
     private void RefreshPalette(uint offset, int size)
@@ -321,11 +399,11 @@ public sealed class Video : IDevice
         switch (bpp)
         {
             case 1:
-                for (var x = 0; x < w; x++)
+                for (var x = _x0; x < _x1; x++)
                     row[x] = 0xFF00_0000 | _palette[src[x]];
                 break;
             case 2:
-                for (var x = 0; x < w; x++)
+                for (var x = _x0; x < _x1; x++)
                 {
                     var c = (src[x * 2] << 8) | src[x * 2 + 1]; // RGB565, big endian
                     var r = (c >> 11) & 0x1F;
@@ -338,7 +416,7 @@ public sealed class Video : IDevice
                 }
                 break;
             default:
-                for (var x = 0; x < w; x++)                    // RGB888: red, green, blue
+                for (var x = _x0; x < _x1; x++)                // RGB888: red, green, blue
                     row[x] = 0xFF00_0000 | (uint)src[x * 3] << 16 | (uint)src[x * 3 + 1] << 8 | src[x * 3 + 2];
                 break;
         }
@@ -363,7 +441,7 @@ public sealed class Video : IDevice
             var line = (own != 0 ? own : U32(Bitmap) + p * step) + y * rowBytes;
             var planeScroll = scroll + (int)U32(PlaneScroll + (uint)p * 4);
             var bit = (byte)(1 << p);
-            for (var x = 0; x < w; x++)
+            for (var x = _x0; x < _x1; x++)
             {
                 var sx = x + planeScroll;
                 var at = line + (sx >> 3);
@@ -371,7 +449,7 @@ public sealed class Video : IDevice
                 if ((ram[at] >> (7 - (int)(sx & 7)) & 1) != 0) index[x] |= bit;
             }
         }
-        for (var x = 0; x < w; x++)
+        for (var x = _x0; x < _x1; x++)
             row[x] = 0xFF00_0000 | _palette[index[x]];
     }
 
@@ -396,7 +474,7 @@ public sealed class Video : IDevice
         var ty = my & (size - 1);
         var tileBytes = size * size;
 
-        for (var x = 0; x < w; x++)
+        for (var x = _x0; x < _x1; x++)
         {
             var mx = Mod(x + scrollX, pixW);
             var at = rowAddr + (mx >> shift) * 2;
@@ -415,13 +493,13 @@ public sealed class Video : IDevice
 
     private void DrawSprites(byte[] ram, Span<uint> line, int w, int h, int y, int priority)
     {
-        for (var n = 0; n < Sprites; n++)
+        for (var k = 0; k < _lineSpriteCount; k++)
         {
-            ref var s = ref _sprites[n];
-            if (!s.On || s.Priority != priority || y < s.Y0 || y > s.Y1) continue;
+            ref var s = ref _sprites[_lineSprites[k]];
+            if (s.Priority != priority) continue;
             if (s.Image + (long)s.W * s.H > ram.Length) continue;
 
-            for (var x = s.X0; x <= s.X1; x++)
+            for (int x = Math.Max(s.X0, _x0), end = Math.Min(s.X1, _x1 - 1); x <= end; x++)
             {
                 var index = SpritePixel(ram, s, x, y);
                 if (index != 0)
