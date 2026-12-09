@@ -126,13 +126,22 @@ The line list is a list in RAM of 8-byte entries, `line.w, register.w, value.l`,
         move.w  #VID_CTRL_BITMAP|VID_CTRL_COPPER,VID+VID_CTRL
 ```
 
-The examples `copper` and `demo` use it for skies, raster bars, split scrollers and a rainbow through a font.
+The examples `copper` and `demo` use it for skies, raster bars, split scrollers and a rainbow through a font, and `chunky` for a whole picture with no bitmap at all: the backdrop changed every eight pixels along every line.
+
+```asm
+        move.w  d7,(a0)+                        ; on line D7 …
+        move.w  #COP_HPOS,(a0)+                 ; … at x = 160 …
+        move.l  #160,(a0)+
+        move.w  d7,(a0)+                        ; … the backdrop red
+        move.w  #VID_BACKDROP,(a0)+
+        move.l  #$FF0000,(a0)+
+```
 
 ## The beam: raster timing
 
-The picture is drawn down the screen during the frame, as on a television: line *y* at cycle *y* × 1,666,666 / the picture's height. The frame starts, and the vertical blank interrupt comes, with the beam on line 0. `VID_BEAM` reads the line it is on now.
+The picture is drawn down the screen during the frame, as on a television: line *y* at cycle *y* × 1,666,666 / the picture's height, and along the line from left to right in that line's time. The frame starts, and the vertical blank interrupt comes, with the beam on line 0. `VID_BEAM` reads the line it is on now and `VID_BEAM_X` where on it.
 
-The palette and the backdrop change on the line the beam is on when the CPU writes them, as on the Atari ST and the Amiga. The old way to see how long a routine takes works: change colour 0 before it and back after it, and it leaves a band as tall as its time. The other registers (the bitmap's address, the layers, the sprites) are read once a frame, so changing them while drawing does not tear the picture.
+The palette and the backdrop change where the beam is when the CPU writes them, on the line and along it, as on the Atari ST and the Amiga. In 640 × 360 a line is about 4,630 cycles, 7 a pixel, and a write to the palette takes about 4, so the CPU can change colours many times along a line: Spectrum 512's trick, with time to spare. It costs the CPU the lines it does it on; the line list (`COP_HPOS`) does the same at no cost. The old way to see how long a routine takes works: change colour 0 before it and back after it, and it leaves a band as tall as its time. The other registers (the bitmap's address, the layers, the sprites) are read once a frame, so changing them while drawing does not tear the picture.
 
 ```asm
 main:   rom     ROM_WAITVBL
@@ -173,6 +182,7 @@ In Basic: `SCREEN CRT 1, 75, 30, 70, 40, 135, 70`. The CRT Settings window gives
 | $10 | VID_COPPER | L | RW | Address of the line list in RAM (see below) |
 | $14 | VID_HIT | L | RW | Collision test: write two sprite numbers as `a << 16 \| b`, then read 1 if visible (non-zero) pixels of the two overlap on the screen, as they are drawn now (size, zoom, rotation, flips), otherwise 0 |
 | $18 | VID_BEAM | W | R | The line the picture is being drawn on now: 0 at the frame's start, the picture's height − 1 at its end. See [The beam](#the-beam-raster-timing) |
+| $1A | VID_BEAM_X | W | R | Where on that line the beam is, in pixels |
 | $20 | VID_CRT | W | RW | The picture tube effect: 0 (`CRT_USER`) as the user chose, 1 (`CRT_OFF`) off, 2 (`CRT_ON`) on with the six below. A reset sets 0. See [The picture tube](#the-picture-tube) |
 | $22–$2C | VID_CRT_SCAN, _CURVE, _MASK, _VIGNETTE, _BRIGHT, _SOFT | 6 × W | RW | In percent: scanlines, the curve of the glass, the phosphor's stripes, darker corners, brightness (50–200, 100 = as it is), soft pixels |
 | $30 | VID_SCROLLX | L | RW | The bitmap moved this many pixels to the left (signed), in every bitmap mode. See [Scrolling and modulo](#scrolling-and-modulo) |
@@ -227,7 +237,8 @@ The list is in RAM, and VID_COPPER points at it. It is on when bit 1 of VID_CTRL
 | 2 | W | The register, as an offset in the video block ($0000–$3FFF). Bit 14 ($4000) means the value is written as a word, otherwise as a long |
 | 4 | L | The value. A word write uses the low word |
 
-- **Order:** the entries must be in line order. All entries for a line run before the line is drawn, so entries for line 0 apply to the whole picture from the start. At most 8192 entries per frame.
+- **Order:** the entries must be in line order. All entries for a line run before the line is drawn, so entries for line 0 apply to the whole picture from the start. At most 65,536 entries per frame.
+- **On the line:** an entry with the register word `COP_HPOS` is a place: the entries after it on the same line happen when the beam gets to x = its value, and the line is drawn in pieces, each with the registers as they are then. Colours, scrolls, pointers and sprites can all change along a line.
 - **What can be changed:** all video registers: the layers, scroll, maps, tile graphics, VID_BITMAP, backdrop colour, palette and sprites. The exceptions are VID_MODE, the read-only size registers and VID_COPPER, which do not change mid-picture.
 - **This frame only:** the changes apply only to the frame being drawn. Each frame starts with the registers the CPU wrote, so the list only needs the deviations, and the CPU never sees the line list's values.
 - **Line *y* always shows line *y* of what is pointed at:** VID_BITMAP shows line *y* of the frame buffer, and a tile layer shows map line *y* + TL_SCROLLY. To make another buffer or map start from its top on line *L*, set VID_BITMAP = buffer − *L* · line length, or TL_SCROLLY = wanted line − *L*.

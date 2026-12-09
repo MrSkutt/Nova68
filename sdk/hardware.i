@@ -42,6 +42,7 @@ VID_BACKDROP    equ     $0C             ; L  RW   $00RRGGBB
 VID_COPPER      equ     $10             ; L  RW   address of the line list
 VID_HIT         equ     $14             ; L  RW   write a << 16 | b, read: 1 if sprites a and b touch
 VID_BEAM        equ     $18             ; W  R    the line being drawn now (0 at the frame's start)
+VID_BEAM_X      equ     $1A             ; W  R    and where on it, in pixels
 VID_CRT         equ     $20             ; W  RW   the picture tube: CRT_USER, CRT_OFF or CRT_ON with:
 VID_CRT_SCAN    equ     $22             ; W  RW   percent: scanlines
 VID_CRT_CURVE   equ     $24             ; W  RW   the curve of the glass
@@ -58,7 +59,8 @@ VID_PLANES      equ     $38             ; W  RW   bitplanes: how many, 1–8 (0 
 VID_PLANESTEP   equ     $3C             ; L  RW   bitplanes: bytes from one plane to the next (0 = a plane's size)
 VID_PLANESCROLL equ     $40             ; 8 × L   each plane's own scroll, on top of VID_SCROLLX (signed)
 VID_PLANEADDR   equ     $60             ; 8 × L   each plane's own address, 0 = VID_BITMAP + k · VID_PLANESTEP
-; The palette and the backdrop change on the line the beam is on when they are written;
+; The palette and the backdrop change where the beam is when they are written (the line,
+; and the place on it);
 ; the other registers are read once a frame.
 VID_PALETTE     equ     $1000           ; 256 × L $AARRGGBB
 
@@ -70,6 +72,8 @@ VID_CTRL_PLANES equ     4               ; the bitmap as 8 bitplanes after each o
 ; An entry runs before its line is drawn. The line COP_END ends the list.
 COP_END         equ     $FFFF
 COP_WORD        equ     $4000           ; in the register word: write the value as a word
+COP_HPOS        equ     $8000           ; the register word of a position: the entries after it on its
+                                        ; line happen at x = its value (as the beam gets there)
 
 ; Tile layer n at VID + VID_TILE + n · VID_TILE_SIZE
 VID_TILE        equ     $100

@@ -57,3 +57,75 @@ public class RasterTests
         }
     }
 }
+
+public class MidLineTests
+{
+    private readonly byte[] _ram = new byte[0x10000];
+    private readonly Video _v = new();
+    private readonly uint[] _out = new uint[Video.MaxWidth * Video.MaxHeight];
+
+    public MidLineTests()
+    {
+        _v.Write(Video.Mode, 0, 2);                               // 320 × 180, no bitmap: the backdrop shows
+        _v.Write(Video.Backdrop, 0x000010, 4);
+    }
+
+    private uint Px(int x, int y) => _out[y * 320 + x] & 0xFF_FFFF;
+
+    [Fact]
+    public void A_colour_written_mid_line_starts_where_the_beam_is()
+    {
+        _v.Render(_ram, _out);                                    // a frame: the colours it starts with
+        // The beam half way along line 10 when the CPU writes the backdrop
+        var at = 10.5 / 180;
+        _v.BeamPosition = () => at;
+        Assert.Equal(10u, _v.Read(Video.Beam, 2));
+        Assert.Equal(160u, _v.Read(Video.BeamX, 2));
+        _v.Write(Video.Backdrop, 0xFF0000, 4);
+        _v.Render(_ram, _out);
+        Assert.Equal(0x000010u, Px(159, 10));                    // before the beam: the old colour
+        Assert.Equal(0xFF0000u, Px(160, 10));                    // from the beam on: the new
+        Assert.Equal(0xFF0000u, Px(0, 11));
+        Assert.Equal(0x000010u, Px(319, 9));
+    }
+
+    [Fact]
+    public void The_line_list_writes_at_a_position_on_its_line()
+    {
+        // line 5: at x 100 the backdrop green, at x 200 blue; line 6 starts as it ended
+        uint list = 0x1000, at = list;
+        void Entry(int line, uint reg, uint value)
+        {
+            _ram[at] = (byte)(line >> 8); _ram[at + 1] = (byte)line;
+            _ram[at + 2] = (byte)(reg >> 8); _ram[at + 3] = (byte)reg;
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(_ram.AsSpan((int)at + 4), value);
+            at += 8;
+        }
+        Entry(5, Video.CopperHPos, 100);
+        Entry(5, Video.Backdrop, 0x00FF00);
+        Entry(5, Video.CopperHPos, 200);
+        Entry(5, Video.Backdrop, 0x0000FF);
+        Entry(Video.CopperEnd, 0, 0);
+        _v.Write(Video.Copper, list, 4);
+        _v.Write(Video.Control, Video.ControlCopperOn, 2);
+        // a sprite across the change, drawn on both sides of it
+        _ram[0x2000] = 1;
+        for (var i = 0; i < 16 * 16; i++) _ram[0x2000 + i] = 1;
+        _v.Write(Video.Palette + 4, 0xFFFFFFFF, 4);
+        var spr = Video.SpriteBase;
+        _v.Write(spr + Video.SImage, 0x2000, 4);
+        _v.Write(spr + Video.SWidth, 16, 2);
+        _v.Write(spr + Video.SHeight, 16, 2);
+        _v.Write(spr + Video.SX, 92u << 16, 4);
+        _v.Write(spr + Video.SY, 0, 4);
+        _v.Write(spr + Video.SCtrl, Video.SpriteOn, 2);
+        _v.Render(_ram, _out);
+        Assert.Equal(0x000010u, Px(120, 4));
+        Assert.Equal(0x000010u, Px(60, 5));
+        Assert.Equal(0x00FF00u, Px(150, 5));
+        Assert.Equal(0x0000FFu, Px(250, 5));
+        Assert.Equal(0x0000FFu, Px(10, 6));
+        Assert.Equal(0xFFFFFFu, Px(95, 5));                       // the sprite before the change …
+        Assert.Equal(0xFFFFFFu, Px(105, 5));                      // … and after it
+    }
+}
