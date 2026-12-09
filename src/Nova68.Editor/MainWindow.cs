@@ -103,6 +103,8 @@ public sealed class MainWindow : Window
         Content = Layout();
         ApplyTheme(Themes.ByName(_settings.Theme));
         UpdateState();
+        if (_settings.ProjectFolder is { } folder && Directory.Exists(folder)) ShowFolder(folder);
+        else HideFolder();
 
         var files = args.Where(File.Exists).Select(System.IO.Path.GetFullPath).ToList();
         if (files.Count == 0) files = _settings.OpenFiles.Where(File.Exists).ToList();
@@ -151,9 +153,20 @@ public sealed class MainWindow : Window
         Grid.SetRow(_messages, 2);
         code.Children.AddRange([_tabs, splitter, _messages]);
 
-        var middle = new DockPanel();
+        var editing = new DockPanel();
         DockPanel.SetDock(_debug, Dock.Right);
-        middle.Children.AddRange([_debug, code]);
+        editing.Children.AddRange([_debug, code]);
+
+        // The project folder on the left, with a splitter, when one is open
+        _project.OpenFile += OpenFromProject;
+        _project.CloseRequested += CloseFolder;
+        _projectGrid.ColumnDefinitions = new ColumnDefinitions($"{_settings.ProjectWidth},4,*");
+        var projectSplitter = new GridSplitter { ResizeDirection = GridResizeDirection.Columns, Background = Brushes.Transparent };
+        Grid.SetColumn(_project, 0);
+        Grid.SetColumn(projectSplitter, 1);
+        Grid.SetColumn(editing, 2);
+        _projectGrid.Children.AddRange([_project, projectSplitter, editing]);
+        var middle = _projectGrid;
 
         var grid = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
         var menu = _menu = Menu();
@@ -211,6 +224,8 @@ public sealed class MainWindow : Window
                         Item("_New", NewFile, Key.N, _cmd),
                         Item("New _Basic Program", NewBasicFile, Key.N, _cmd | KeyModifiers.Shift),
                         Item("_Open…", () => _ = OpenDialog(), Key.O, _cmd),
+                        Item("Open _Folder…", () => _ = OpenFolderDialog(), Key.O, _cmd | KeyModifiers.Shift),
+                        Item("Close F_older", CloseFolder),
                         examples,
                         new Separator(),
                         Item("_Export as App…", () => _ = ExportApp()),
@@ -691,6 +706,8 @@ public sealed class MainWindow : Window
         _settings.ActiveFile = Active?.Path;
         _settings.Width = Width;
         _settings.Height = Height;
+        _settings.ProjectFolder = _project.Folder;
+        if (_project.Folder is not null) _settings.ProjectWidth = _projectGrid.ColumnDefinitions[0].ActualWidth;
         _settings.Save();
         _machine.Dispose();
         Close();
@@ -944,6 +961,88 @@ public sealed class MainWindow : Window
                 if (_map.AddressOf(d.Path!, line) is { } a)
                     addresses.Add(a);
         _session.Send(new Nova68.Host.DebugCommand("breakpoints", addresses.Distinct().ToArray()));
+    }
+
+    // ── The project folder and the preview ──────────────────────────
+
+    private readonly Project.ProjectPanel _project = new();
+    private readonly Grid _projectGrid = new();
+    private Project.PreviewWindow? _preview;
+
+    private async Task OpenFolderDialog()
+    {
+        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Open a Project Folder" });
+        if (folders.Count > 0 && folders[0].TryGetLocalPath() is { } path) ShowFolder(path);
+    }
+
+    private void ShowFolder(string folder)
+    {
+        _project.Show(folder);
+        _project.IsVisible = true;
+        _projectGrid.ColumnDefinitions[0].Width = new GridLength(Math.Max(140, _settings.ProjectWidth));
+        _projectGrid.ColumnDefinitions[1].Width = new GridLength(4);
+    }
+
+    private void CloseFolder()
+    {
+        if (_project.Folder is not null) _settings.ProjectWidth = _projectGrid.ColumnDefinitions[0].ActualWidth;
+        HideFolder();
+    }
+
+    private void HideFolder()
+    {
+        _project.IsVisible = false;
+        _projectGrid.ColumnDefinitions[0].Width = new GridLength(0);
+        _projectGrid.ColumnDefinitions[1].Width = new GridLength(0);
+        _project.Folder = null;
+    }
+
+    /// <summary>A file from the project: source and text in a tab, the rest in the preview.</summary>
+    private void OpenFromProject(string path)
+    {
+        if (Project.FileKinds.IsText(path))
+        {
+            Open(path);
+            return;
+        }
+        if (_preview is null)
+        {
+            _preview = new Project.PreviewWindow();
+            _preview.Closed += (_, _) => _preview = null;
+            _preview.EditText += Open;
+            _preview.EditPicture += p =>
+            {
+                var editor = new Graphics.SpriteEditorWindow(ActiveProgram);
+                editor.Show(this);
+                editor.OpenPicture(p);
+            };
+            _preview.EditMap += p =>
+            {
+                var editor = new Graphics.MapEditorWindow(ActiveProgram);
+                editor.Show(this);
+                editor.OpenMapFile(p);
+            };
+            _preview.RunProgram += RunProgramFile;
+            _preview.Show(this);
+        }
+        _preview.Show(path);
+        _preview.Activate();
+    }
+
+    /// <summary>A built program run in the machine, without the debugger.</summary>
+    private void RunProgramFile(string path)
+    {
+        try
+        {
+            EndSession();
+            _machine.Start(path);
+            AddMessage($"The machine is running {System.IO.Path.GetFileName(path)}.", Msg.Dim);
+        }
+        catch (Exception e)
+        {
+            AddMessage($"Cannot start the machine: {e.Message}", Msg.Error);
+        }
+        UpdateState();
     }
 
     // ── The sprite and map editors ───────────────────────────────────
