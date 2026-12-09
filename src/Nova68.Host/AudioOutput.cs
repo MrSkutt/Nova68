@@ -34,6 +34,18 @@ public sealed unsafe class AudioOutput : IDisposable
         SDL_ResumeAudioStreamDevice(_stream);
     }
 
+    /// <summary>Whether a sound card was found.</summary>
+    public bool Working => _stream != null;
+
+    /// <summary>The stereo samples (pairs) waiting to be played: what a caller that paces itself by the sound reads.</summary>
+    public int Queued => _stream == null ? 0 : SDL_GetAudioStreamQueued(_stream) / (2 * sizeof(float));
+
+    /// <summary>Drops what is queued (a stop should be heard at once).</summary>
+    public void Clear()
+    {
+        if (_stream != null) SDL_ClearAudioStream(_stream);
+    }
+
     public void Push(ReadOnlySpan<float> samples)
     {
         if (_stream == null || SDL_GetAudioStreamQueued(_stream) > _maxQueuedBytes)

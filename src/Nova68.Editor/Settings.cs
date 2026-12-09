@@ -13,6 +13,7 @@ public sealed class Settings
     public double FontSize { get; set; } = 14;
     public string Theme { get; set; } = "Nova";
     public string? ProjectFolder { get; set; }
+    public List<string> RecentSongs { get; set; } = [];
     public double ProjectWidth { get; set; } = 240;
 
     private static string FilePath =>

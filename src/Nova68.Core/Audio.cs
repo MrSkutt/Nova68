@@ -356,6 +356,28 @@ public sealed partial class Audio : IDevice
     /// <summary>The sound is waiting for the timer interrupt to be acknowledged.</summary>
     public bool Held => _hold != int.MaxValue;
 
+    /// <summary>The samples a voice's scope keeps (a power of two).</summary>
+    public const int ScopeLength = 1024;
+
+    /// <summary>The loudest a voice has been since the last call (−1…1 is full scale), for a meter. It starts again from 0.</summary>
+    public double TakePeak(int voice)
+    {
+        var v = _voices[voice];
+        var peak = v.Peak;
+        v.Peak = 0;
+        return peak;
+    }
+
+    /// <summary>A voice's latest samples, the oldest first, into <paramref name="dest"/> (at most <see cref="ScopeLength"/>).
+    /// Only what it renders: reading it changes nothing in the sound.</summary>
+    public void ReadScope(int voice, Span<float> dest)
+    {
+        var v = _voices[voice];
+        var n = Math.Min(dest.Length, ScopeLength);
+        var from = (v.ScopeAt - n) & (ScopeLength - 1);
+        for (var i = 0; i < n; i++) dest[i] = v.Scope[(from + i) & (ScopeLength - 1)];
+    }
+
     /// <summary>Renders up to sample <paramref name="target"/> in the current frame.</summary>
     public void RenderTo(int target)
     {
@@ -383,6 +405,10 @@ public sealed partial class Audio : IDevice
         foreach (var v in _voices)
         {
             var s = RenderVoice(v);
+            var level = Math.Abs(s);
+            if (level > v.Peak) v.Peak = level;
+            v.Scope[v.ScopeAt] = (float)s;
+            v.ScopeAt = (v.ScopeAt + 1) & (ScopeLength - 1);
             // In the centre as loud on both sides as in mono; towards a side the other side fades out
             var pan = v.PanNow;
             var l = pan > 0 ? s * (1 - pan) : s;
@@ -760,6 +786,11 @@ public sealed partial class Audio : IDevice
     private sealed class Voice(int echoLength)
     {
         public readonly uint[] Regs = new uint[VoiceStride / 4];
+
+        // For a tracker's meters and scopes: the loudest sample since it was last read, and the latest ones
+        public double Peak;
+        public readonly float[] Scope = new float[ScopeLength];
+        public int ScopeAt;
 
         // Settings, from the registers
         public Wave Wave;

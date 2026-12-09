@@ -228,6 +228,7 @@ public sealed class MainWindow : Window
                 Tool("Sprites", $"The sprite editor (Shift+{mod}+E)", ShowSpriteEditor),
                 Tool("Maps", $"The map editor (Shift+{mod}+M)", ShowMapEditor),
                 Tool("Palette", $"The machine's sprites and palette, live (Shift+{mod}+P)", ShowVideoWindow),
+                Tool("Tracker", "The tracker: songs with the synth's 32 voices, played by the ROM", () => ShowTracker()),
                 Tool("Profiler", $"Where the program spends its frame (Shift+{mod}+R)", ShowProfiler),
             },
         };
@@ -338,6 +339,11 @@ public sealed class MainWindow : Window
                         Item("_Sprite Editor…", ShowSpriteEditor, Key.E, _cmd | KeyModifiers.Shift),
                         Item("_Map Editor…", ShowMapEditor, Key.M, _cmd | KeyModifiers.Shift),
                     },
+                },
+                new MenuItem
+                {
+                    Header = "_Music",
+                    Items = { Item("_Tracker…", () => ShowTracker(), Key.K, _cmd | KeyModifiers.Shift) },
                 },
                 new MenuItem
                 {
@@ -1073,6 +1079,11 @@ public sealed class MainWindow : Window
     /// <summary>A file from the project: source and text in a tab, the rest in the preview.</summary>
     private void OpenFromProject(string path)
     {
+        if (System.IO.Path.GetExtension(path).Equals(".amostrk", StringComparison.OrdinalIgnoreCase))
+        {
+            ShowTracker(path);
+            return;
+        }
         if (Project.FileKinds.IsText(path))
         {
             Open(path);
@@ -1127,6 +1138,31 @@ public sealed class MainWindow : Window
     private void ShowSpriteEditor() => new Graphics.SpriteEditorWindow(ActiveProgram).Show(this);
 
     private void ShowMapEditor() => new Graphics.MapEditorWindow(ActiveProgram).Show(this);
+
+    // ── The tracker: one window, as it has the one sound engine ─────────
+
+    private Music.TrackerWindow? _tracker;
+
+    private void ShowTracker(string? song = null)
+    {
+        Music.Workspace.ProjectFolder = _project.Folder;
+        if (_tracker is null)
+        {
+            try
+            {
+                _tracker = new Music.TrackerWindow();
+            }
+            catch (Exception e) when (e is InvalidOperationException or DllNotFoundException or IOException)
+            {
+                AddMessage($"Cannot start the tracker: {e.Message}", Msg.Error);
+                return;
+            }
+            _tracker.Closed += (_, _) => _tracker = null;
+            _tracker.Show(this);
+        }
+        _tracker.Activate();
+        if (song is not null) _ = _tracker.LoadFile(song);
+    }
 
     private CrtSettingsWindow? _crtWindow;
 
