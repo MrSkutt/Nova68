@@ -70,7 +70,7 @@ Registers and memory can be changed while the program is stopped: write what to 
 
 ### The toolbar
 
-Under the menus are buttons for the usual things: **New**, **Open**, **Folder** and **Save**; **▶ Run** (Continue when paused), **Build** and **■ Stop**; **❚❚ Pause**, **↓ Step**, **↷ Over** and **⇥ Frame** while debugging, and **● Break**; and the tools: **Sprites**, **Maps**, **Palette** and **Profiler**. The buttons that do nothing right now are greyed out. A tooltip tells each one's key.
+Under the menus are buttons for the usual things: **New**, **Open**, **Folder** and **Save**; **▶ Run** (Continue when paused), **Build** and **■ Stop**; **❚❚ Pause**, **↓ Step**, **↷ Over** and **⇥ Frame** while debugging, and **● Break**; and the tools: **Sprites**, **Maps**, **Palette**, **Tracker** and **Profiler**. The buttons that do nothing right now are greyed out. A tooltip tells each one's key.
 
 ### The project folder and the preview
 
@@ -107,6 +107,18 @@ Under the menus are buttons for the usual things: **New**, **Open**, **Folder** 
 - **From the program** lists each `MAP LOAD` with the `TILE LOAD` before it, so the map opens with the tiles the game draws it with.
 - Choose a tile on the left and draw: ✎ pencil, ╱ line, ▭ box (filled or not), ▧ fill and ⌖ picker. The right button erases; Cmd+Z undoes.
 - **Tile** is the tileset's tile size, **Map** and **Resize** the level's size in tiles. −, + and **Fit** (or the + and − keys, 0, and Cmd/Ctrl with the wheel) zoom the map; the − and + by the tiles zoom them.
+
+### The tracker
+
+**Music → Tracker…** (Shift+Cmd+K), the **Tracker** button, or an `.amostrk` opened from the project folder starts the tracker from AMOS Like Basic: songs of up to 32 channels in patterns, as in ProTracker, for the synth's voices. A song made here plays in AMOS Like Basic and the other way round.
+
+- **What you hear is what a program plays.** The tracker runs a Nova 68 of its own, without a picture, whose ROM plays the song with the same 68k player as a program does. Changes while it plays are heard at once, without starting again.
+- **Writing music:** **EDIT** (Space) turns typing on; Z–M and Q–P are the notes of two octaves (F1/F2 the octave), 1 lets a note go. F5 plays the song, F6 the pattern, F7 from the cursor's row, Esc stops; Help → Keys lists the rest (selecting, copying, transposing, rows in and out).
+- **ORDER** on the left is the order the patterns play in; a channel can have its own order, so a bass line repeats while the melody changes. **INSTRUMENTS** on the right, with **LIBRARY…** for 70 ready-made sounds by category and your own saved among them.
+- **The instrument page** (F4, or **EDIT INSTRUMENT**) is a synth's front panel. The sound goes from left to right: two oscillators (with the SID's combined waves, ring modulation and sync), the filter with its own envelope, the amp envelope (ADSR on faders, or points drawn as in FastTracker 2), pan and echo; under them the vibrato, two LFOs, a sample instead of oscillator 1, and the table, a step a tick. Every choice is a button with an LED, every value a knob (drag up or down, Shift for small steps, the wheel, or a double-click to type it). Play it with the note keys or the keyboard at the bottom; the scope shows the sound.
+- **Save** writes the song (`.amostrk`) and beside it the `.n68s` that programs play: `TRACK LOAD "song.n68s"` in Basic, or `incbin` and `ROM_MUSICPLAY` in assembler (see [The tracker player](34-rom.md#the-tracker-player)).
+
+![The instrument page: a synth's front panel.](../images/synth.jpg)
 
 ### The profiler
 

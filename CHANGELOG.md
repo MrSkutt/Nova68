@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- A tracker in the editor (Music → Tracker…, the toolbar, or an `.amostrk` from the project folder): the tracker of AMOS Like Basic, with patterns, the order list and each channel's own order, instruments, undo, scopes and a library of 70 ready-made instruments. Songs go both ways between it and AMOS Like Basic.
+- What the tracker plays is what a program plays: a Nova 68 of its own in the editor, without a picture, whose ROM plays the song with its 68k player. Changes while it plays are heard at once; a channel can be muted; notes are tried out exactly as the song would play them.
+- Its instrument page is a synth's front panel: wooden cheeks, an LCD with the instrument's name, the scope, sections in the order the sound flows, knobs with a ring of LEDs, buttons with LEDs, faders for the envelope, green screens for the graphs, and a keyboard to play with the mouse.
+- Save writes the song and beside it the `.n68s` that Basic's TRACK LOAD and the ROM's MusicPlay play.
+- The sound chip keeps each voice's level and latest samples for meters and scopes (it changes nothing in the sound).
+
 ## 0.5.0 (preview)
 
 Colours along the line and Spectrum 512, 24-bit colour and bitplanes, a picture format for assembler, a project folder and a toolbar in the editor, and the manual as a book to print.
