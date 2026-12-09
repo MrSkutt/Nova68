@@ -443,7 +443,18 @@ public sealed class Parser
             }
             case "SCREEN":
                 _p++;
-                if (Cur.Kind == Tok.Ident && Cur.Text is "SELECT" or "ON" or "OFF" or "CRT")
+                if (Cur.Kind == Tok.Ident && Cur.Text == "FRAME")
+                {
+                    // SCREEN FRAME "TV" or SCREEN FRAME OFF
+                    _p++;
+                    if (Cur.Kind == Tok.Ident && Cur.Text == "OFF")
+                    {
+                        _p++;
+                        list.Add(new CommandStmt(line, "SCREEN FRAME", [new StrExpr(line, "OFF")]));
+                    }
+                    else list.Add(new CommandStmt(line, "SCREEN FRAME", Arguments(null)));
+                }
+                else if (Cur.Kind == Tok.Ident && Cur.Text is "SELECT" or "ON" or "OFF" or "CRT")
                     list.Add(new CommandStmt(line, "SCREEN " + Next().Text, Arguments(null)));
                 else list.Add(new CommandStmt(line, "SCREEN", Arguments(null)));
                 break;

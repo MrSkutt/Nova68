@@ -118,6 +118,7 @@ public static class MachineRunner
             {
                 crtVersion = machine.Video.CrtVersion;
                 window.SetProgramCrt(machine.Video.CrtMode, machine.Video.CrtPercent);
+                window.SetProgramFrame(machine.Video.FrameMode);
             }
 
             var due = (long)(clock.ElapsedTicks / frameTicks);

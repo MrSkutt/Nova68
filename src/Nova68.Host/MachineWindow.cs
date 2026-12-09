@@ -20,7 +20,7 @@ public enum WindowAction
 /// </summary>
 /// <remarks>
 /// The host keeps some keys for itself: F12 resets, Cmd+F / F11 / Alt+Enter switch to full
-/// screen, Cmd+P changes the scaling, Cmd+T the picture tube look, and Cmd+Q (Ctrl+Q elsewhere), Esc (while
+/// screen, Cmd+P changes the scaling, Cmd+T the picture tube look, Cmd+B the monitor round the picture, and Cmd+Q (Ctrl+Q elsewhere), Esc (while
 /// <see cref="EscQuits"/> is on) or closing the window quits. The rest goes to the machine.
 /// </remarks>
 public sealed unsafe class MachineWindow : IDisposable
@@ -98,6 +98,12 @@ public sealed unsafe class MachineWindow : IDisposable
                         if (!e.key.repeat) NextCrt();
                         break;
                     }
+                    // A monitor round the picture: Cmd/Ctrl+B, through the monitors and none
+                    if (e.key.key == SDL_Keycode.SDLK_B && cmd)
+                    {
+                        if (!e.key.repeat) NextFrame();
+                        break;
+                    }
                     if (e.key.key == SDL_Keycode.SDLK_F12)
                     {
                         if (!e.key.repeat) result = WindowAction.Reset;
@@ -131,7 +137,10 @@ public sealed unsafe class MachineWindow : IDisposable
                 {
                     float x, y;
                     SDL_RenderCoordinatesFromWindow(_renderer, e.motion.x, e.motion.y, &x, &y);
-                    input.MouseMove((int)MathF.Floor(x / _shownScale), (int)MathF.Floor(y / _shownScale));
+                    if (_framed)     // in the window's pixels: the glass is the picture
+                        input.MouseMove((int)MathF.Floor((x - _glass.x) / _glass.w * _lastWidth), (int)MathF.Floor((y - _glass.y) / _glass.h * _lastHeight));
+                    else
+                        input.MouseMove((int)MathF.Floor(x / _shownScale), (int)MathF.Floor(y / _shownScale));
                     break;
                 }
 
@@ -226,7 +235,8 @@ public sealed unsafe class MachineWindow : IDisposable
         Scaling.Fit => $"{_title} – fit",
         Scaling.Stretch => $"{_title} – stretch",
         _ => _title,
-    }) + (Crt is { } look ? $" – CRT: {(_programActive ? "the program's" : look.Name)}" : ""));
+    }) + (Crt is { } look ? $" – CRT: {(_programActive ? "the program's" : look.Name)}" : "")
+       + (Frame is { } frame ? $" – {MonitorTitle(frame)}" : ""));
 
     /// <summary>Shows a picture in ARGB8888 (line length = width).</summary>
     public void Present(uint[] pixels, int width, int height)
@@ -235,16 +245,18 @@ public sealed unsafe class MachineWindow : IDisposable
         _lastWidth = width;
         _lastHeight = height;
         var scale = 1;
+        int ow, oh;
+        SDL_GetRenderOutputSize(_renderer, &ow, &oh);
+        var frame = Frame;
+        if (frame is not null) PrepareFrame(frame, ow, oh, width / (double)height);
         if (Crt is { } look)
         {
-            // The effect needs room: the picture is made about as large as the window shows it
-            int ow, oh;
-            SDL_GetRenderOutputSize(_renderer, &ow, &oh);
-            scale = CrtFilter.ScaleFor(height, oh);
+            // The effect needs room: the picture is made about as large as the window (or the glass) shows it
+            scale = CrtFilter.ScaleFor(height, frame is null ? oh : (int)_glass.h);
             pixels = _crt.Apply(pixels, width, height, scale, look);
         }
         if (width * scale != _texWidth || height * scale != _texHeight)
-            CreateTexture(width * scale, height * scale, scale > 1);
+            CreateTexture(width * scale, height * scale, scale > 1 || frame is not null);
         _shownScale = scale;
 
         fixed (uint* p = pixels)
@@ -252,7 +264,15 @@ public sealed unsafe class MachineWindow : IDisposable
 
         SDL_SetRenderDrawColor(_renderer, 0, 0, 0, 255);
         SDL_RenderClear(_renderer);
-        SDL_RenderTexture(_renderer, _texture, null, null);
+        if (frame is not null)
+        {
+            // The monitor, the picture in its glass, and the glass's edge and light over it
+            var glass = _glass;
+            SDL_RenderTexture(_renderer, _frameUnder, null, null);
+            SDL_RenderTexture(_renderer, _texture, null, &glass);
+            SDL_RenderTexture(_renderer, _frameOver, null, null);
+        }
+        else SDL_RenderTexture(_renderer, _texture, null, null);
         SDL_RenderPresent(_renderer);
     }
 
@@ -264,7 +284,7 @@ public sealed unsafe class MachineWindow : IDisposable
         _texture = SDL_CreateTexture(_renderer, SDL_PixelFormat.SDL_PIXELFORMAT_ARGB8888,
             SDL_TextureAccess.SDL_TEXTUREACCESS_STREAMING, width, height);
         // The machine's pixels sharp; the tube's picture, already large, smoothly to the window
-        SDL_SetTextureScaleMode(_texture, smooth ? SDL_ScaleMode.SDL_SCALEMODE_LINEAR : SDL_ScaleMode.SDL_SCALEMODE_NEAREST);
+        SDL_SetTextureScaleMode(_texture, smooth && Crt is not null ? SDL_ScaleMode.SDL_SCALEMODE_LINEAR : SDL_ScaleMode.SDL_SCALEMODE_NEAREST);
         _texWidth = width;
         _texHeight = height;
         ApplyScaling();
@@ -315,6 +335,13 @@ public sealed unsafe class MachineWindow : IDisposable
     private void ApplyScaling()
     {
         if (_texWidth == 0) return;
+        _framed = Frame is not null;
+        if (_framed)
+        {
+            // A monitor is drawn in the window's own pixels
+            SDL_SetRenderLogicalPresentation(_renderer, 0, 0, SDL_RendererLogicalPresentation.SDL_LOGICAL_PRESENTATION_DISABLED);
+            return;
+        }
         SDL_SetRenderLogicalPresentation(_renderer, _texWidth, _texHeight, Crt is not null && Scale == Scaling.PixelPerfect
             ? SDL_RendererLogicalPresentation.SDL_LOGICAL_PRESENTATION_LETTERBOX    // the tube's picture is not in whole steps
             : Scale switch
@@ -364,6 +391,79 @@ public sealed unsafe class MachineWindow : IDisposable
         CrtChanged();
     }
 
+    // ── The monitor round the picture ─────────────────────────────────
+
+    // The user's monitor (Cmd+B, the editor's CRT Settings) and the program's wish (VID_FRAME, SCREEN
+    // FRAME), as for the tube: a program that asks gets its way, until Cmd+B or a reset
+    private string? _userFrameName = CrtSettings.LoadFrame();
+    private MonitorFrame? _userFrame;
+    private int _programFrame;
+    private MonitorFrame? _programFrameShown;
+    private bool _programFrameActive;
+    private bool _framed;
+    private SDL_FRect _glass;
+    private SDL_Texture* _frameUnder, _frameOver;
+    private (MonitorFrame Frame, int W, int H, double Aspect)? _frameFor;
+
+    /// <summary>The monitor shown round the picture, or null for none.</summary>
+    public MonitorFrame? Frame
+    {
+        get
+        {
+            if (_programFrameActive) return _programFrameShown;
+            if (_userFrame is null && _userFrameName is { } name) _userFrame = MonitorFrame.Find(name);
+            return _userFrame;
+        }
+    }
+
+    private static string MonitorTitle(MonitorFrame f) =>
+        MonitorFrame.BuiltIn.FirstOrDefault(b => b.Name == f.File).Title ?? Path.GetFileNameWithoutExtension(f.File);
+
+    /// <summary>What the program asks for in VID_FRAME: 0 nothing (the user's choice), 1 none, 2… the built-in monitors.</summary>
+    public void SetProgramFrame(int mode)
+    {
+        if (mode == _programFrame && _programFrameActive == mode >= 1) return;
+        _programFrame = mode;
+        _programFrameActive = mode >= 1;
+        _programFrameShown = mode >= 2 && mode - 2 < MonitorFrame.BuiltIn.Length ? MonitorFrame.Find(MonitorFrame.BuiltIn[mode - 2].Name) : null;
+        CrtChanged();
+    }
+
+    /// <summary>Cmd+B: the monitors in turn, then none; the user's again, and remembered.</summary>
+    private void NextFrame()
+    {
+        var names = MonitorFrame.BuiltIn.Select(b => b.Name).ToList();
+        var i = _userFrameName is null ? 0 : names.IndexOf(_userFrameName) + 1;
+        _userFrameName = i >= 0 && i < names.Count ? names[i] : null;
+        _userFrame = null;
+        _programFrameActive = false;
+        CrtSettings.SaveFrame(_userFrameName);
+        _settingsTime = SettingsTime();
+        CrtChanged();
+    }
+
+    // The monitor's two layers for this window and this shape of picture, drawn when either changes
+    private void PrepareFrame(MonitorFrame frame, int w, int h, double aspect)
+    {
+        if (_frameFor is { } f && f.Frame == frame && f.W == w && f.H == h && Math.Abs(f.Aspect - aspect) < 1e-6) return;
+        _frameFor = (frame, w, h, aspect);
+        using var layers = frame.Render(w, h, aspect);
+        _glass = new SDL_FRect { x = layers.Glass.Left, y = layers.Glass.Top, w = layers.Glass.Width, h = layers.Glass.Height };
+        _frameUnder = Upload(_frameUnder, layers.Under, SDL_BlendMode.SDL_BLENDMODE_NONE);
+        _frameOver = Upload(_frameOver, layers.Over, SDL_BlendMode.SDL_BLENDMODE_BLEND_PREMULTIPLIED);
+    }
+
+    private SDL_Texture* Upload(SDL_Texture* old, SkiaSharp.SKBitmap bitmap, SDL_BlendMode blend)
+    {
+        if (old != null) SDL_DestroyTexture(old);
+        var t = SDL_CreateTexture(_renderer, SDL_PixelFormat.SDL_PIXELFORMAT_ARGB8888, SDL_TextureAccess.SDL_TEXTUREACCESS_STATIC,
+            bitmap.Width, bitmap.Height);
+        SDL_UpdateTexture(t, null, bitmap.GetPixels(), bitmap.RowBytes);
+        SDL_SetTextureBlendMode(t, blend);
+        SDL_SetTextureScaleMode(t, SDL_ScaleMode.SDL_SCALEMODE_NEAREST);
+        return t;
+    }
+
     /// <summary>The settings file changed (the editor's CRT Settings): its look at once.</summary>
     private void CheckSettings()
     {
@@ -374,6 +474,13 @@ public sealed unsafe class MachineWindow : IDisposable
         _settingsTime = time;
         (_userLook, _userValues) = CrtSettings.Load();
         _programActive = false;
+        var name = CrtSettings.LoadFrame();
+        if (name != _userFrameName)
+        {
+            _userFrameName = name;
+            _userFrame = null;
+            _programFrameActive = false;
+        }
         CrtChanged();
     }
 
@@ -398,6 +505,8 @@ public sealed unsafe class MachineWindow : IDisposable
 
     public void Dispose()
     {
+        if (_frameUnder != null) SDL_DestroyTexture(_frameUnder);
+        if (_frameOver != null) SDL_DestroyTexture(_frameOver);
         foreach (var pad in _pads)
             if (pad != null) SDL_CloseGamepad(pad);
         if (_texture != null) SDL_DestroyTexture(_texture);

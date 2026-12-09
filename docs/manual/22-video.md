@@ -306,6 +306,12 @@ The host can show the picture as on a television or a monitor of the time: scanl
 
 In Basic: `SCREEN CRT 1, 75, 30, 70, 40, 135, 70`. The CRT Settings window gives the line for the look on its sliders.
 
+The picture can also sit in a monitor: the C64's, the Atari's, a wooden TV or a VGA monitor, drawn round it by the host at the window's size, its glass the shape of the picture. The user chooses with Cmd+B or in the CRT Settings; a program asks in `VID_FRAME`, and as with the tube its wish wins until Cmd+B or a reset. Nothing changes for the program: it draws its picture as always.
+
+```asm
+        move.w  #FRAME_TV,VID+VID_FRAME          ; the picture in a TV (FRAME_NONE: none)
+```
+
 ### Video – $FF01 0000
 
 | Offset | Name | Size | Access | Description |
@@ -322,6 +328,7 @@ In Basic: `SCREEN CRT 1, 75, 30, 70, 40, 135, 70`. The CRT Settings window gives
 | $1A | VID_BEAM_X | W | R | Where on that line the beam is, in pixels |
 | $20 | VID_CRT | W | RW | The picture tube effect: 0 (`CRT_USER`) as the user chose, 1 (`CRT_OFF`) off, 2 (`CRT_ON`) on with the six below. A reset sets 0. See [The picture tube](#the-picture-tube) |
 | $22–$2C | VID_CRT_SCAN, _CURVE, _MASK, _VIGNETTE, _BRIGHT, _SOFT | 6 × W | RW | In percent: scanlines, the curve of the glass, the phosphor's stripes, darker corners, brightness (50–200, 100 = as it is), soft pixels |
+| $2E | VID_FRAME | W | RW | A monitor round the picture: 0 (`FRAME_USER`) as the user chose, 1 (`FRAME_NONE`) none, 2 `FRAME_C64`, 3 `FRAME_ATARI`, 4 `FRAME_TV`, 5 `FRAME_VGA`. A reset sets 0 |
 | $30 | VID_SCROLLX | L | RW | The bitmap moved this many pixels to the left (signed), in every bitmap mode. See [Scrolling and modulo](#scrolling-and-modulo) |
 | $34 | VID_MODULO | L | RW | Bytes skipped after each line of the bitmap (of each plane), signed |
 | $38 | VID_PLANES | W | RW | Bitplanes: how many, 1–8 (0 = 8) |

@@ -149,6 +149,7 @@ The app is made for the computer the editor runs on. Exported from a downloaded 
 | Cmd+F / Ctrl+F, F11 or Alt+Enter | Full screen |
 | Cmd+P / Ctrl+P | Scaling: pixel perfect, fit to the window, or stretched over all of it |
 | Cmd+T / Ctrl+T | The picture tube effect: its looks in turn, then off |
+| Cmd+B / Ctrl+B | A monitor round the picture: the C64's, the Atari's, a TV, a VGA monitor, then none |
 | Cmd+Q / Ctrl+Q | Quit |
 
 Everything else, Esc included, goes to the program. The program's folder is the machine's drive: a program reads and writes files next to itself.
@@ -158,6 +159,10 @@ Everything else, Esc included, goes to the program. The program's folder is the 
 Cmd+T (Ctrl+T) shows the picture as on a television or a monitor of the time: scanlines between the rows, the phosphor's red, green and blue stripes, a curved glass, darker corners and soft pixels. It has the looks of AMOS Like Basic's `SCREEN CRT`: *Standard*, *Subtle*, *Arcade monitor*, *Old TV* and *Sharp and flat*; one more press turns it off. The look is remembered until the next time.
 
 **View → CRT Settings…** in the editor has a slider for each part (scanlines, curvature, phosphor mask, vignette, brightness and softness) and the ready-made looks; a machine window that is open follows the sliders at once. At the bottom is the look as a `SCREEN CRT` line with **Copy**, for a program that should always look like that: a program can ask for its look itself, in Basic with `SCREEN CRT` and in assembler with the `VID_CRT` registers (see [Video](22-video.md#the-picture-tube)). Its wish wins until Cmd+T. It is drawn as the picture is shown, so the machine and its programs do not see it, and it costs no machine time. On the web page the **CRT** button does the same, and `?crt=Old TV` in the address chooses a look.
+
+Cmd+B (Ctrl+B) puts the picture in a monitor of the time, from AMOS Like Basic: a *C64 monitor*, an *Atari monitor*, a wooden *TV* or a *VGA monitor*, then none again. It is drawn at the window's size, so it is as sharp in full screen as in a small window; its glass has the shape of the picture, and the picture tube effect falls on the glass only. **Monitor** in the CRT Settings chooses the same, or a picture of a monitor of your own: a PNG with its glass made see-through. A program asks for one with `SCREEN FRAME "TV"` in Basic or `VID_FRAME` in assembler.
+
+![The machine in the TV.](../images/monitor.jpg)
 
 A program (`.n68`, `.s` or `.bas`) dropped on the window starts at once, with its folder as the drive. Started without a program (in the editor: **Build → Start the Machine**), the machine shows the system ROM's program list over the examples: choose with Up and Down and start with Return.
 

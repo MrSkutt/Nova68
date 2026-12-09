@@ -51,6 +51,42 @@ public class BasicTests
         }
     }
 
+    [Fact]
+    public void Screen_frame_asks_the_host_for_a_monitor()
+    {
+        var dir = Directory.CreateTempSubdirectory("nova68-basic").FullName;
+        try
+        {
+            var path = Path.Combine(dir, "frame.bas");
+            File.WriteAllText(path, "SCREEN FRAME \"TV\"\nWAIT 500\nSCREEN FRAME OFF\nDO\nLOOP\n");
+            var options = new AssemblerOptions();
+            options.IncludePaths.Add(Path.Combine(Root, "sdk"));
+            var r = BasicCompiler.CompileFile(path, options);
+            Assert.True(r.Success, string.Join("\n", r.Errors));
+            File.WriteAllBytes(Path.Combine(dir, "frame.n68"), r.Assembly.Output);
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.BootPath = "frame.n68";
+            m.Reset();
+            Assert.Equal(0, m.Video.FrameMode);                     // nothing asked: the user's choice
+            var seen = m.Video.CrtVersion;
+            for (var i = 0; i < 4; i++) m.RunFrame();
+            Assert.Equal(4, m.Video.FrameMode);                     // the TV
+            Assert.NotEqual(seen, m.Video.CrtVersion);              // the host is told
+            for (var i = 0; i < 40; i++) m.RunFrame();
+            Assert.Equal(1, m.Video.FrameMode);                     // none
+            m.Reset();
+            Assert.Equal(0, m.Video.FrameMode);
+            var bad = BasicCompiler.CompileText("SCREEN FRAME \"Amiga\"\n", "bad.bas", options);
+            Assert.False(bad.Success);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
     /// <summary>Compiles and runs a program, and returns the text screen's lines without trailing spaces.</summary>
     private static string[] Run(string source, int frames = 30, string? typed = null)
     {

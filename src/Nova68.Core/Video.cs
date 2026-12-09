@@ -41,6 +41,7 @@ public sealed class Video : IDevice
     public const uint PlaneScroll = 0x40; // 8 × L  RW  each plane's own scroll, added to ScrollX (signed)
     public const uint PlaneAddress = 0x60; // 8 × L  RW  each plane's own address, 0 = Bitmap + k · PlaneStep
     public const uint CrtValues = 0x22; // 6 × W  percent: scanlines, curvature, mask, vignette, brightness (50–200), softness
+    public const uint Frame = 0x2E;     // W  RW  a monitor round the picture: 0 = as the user chose, 1 = none, 2 C64, 3 Atari, 4 TV, 5 VGA
 
     // Tile layer n at TileBase + n · TileStride
     public const uint TileBase = 0x100;
@@ -149,6 +150,8 @@ public sealed class Video : IDevice
     public int CrtMode => (int)BigEndianMemory.Read(_regs, (int)Crt, 2);
 
     /// <summary>The program's picture tube, in percent: scanlines, curvature, mask, vignette, brightness, softness.</summary>
+    public int FrameMode => (int)BigEndianMemory.Read(_regs, (int)Frame, 2);
+
     public int[] CrtPercent => [.. Enumerable.Range(0, 6).Select(i => (int)BigEndianMemory.Read(_regs, (int)CrtValues + i * 2, 2))];
 
     /// <summary>The registers as they are now (for the debugger): mode, tile layers, palette and sprites.</summary>
@@ -180,7 +183,7 @@ public sealed class Video : IDevice
         if (offset > _regs.Length - (uint)size) return;
         BigEndianMemory.Write(_regs, (int)offset, value, size);
         BigEndianMemory.Write(_regs, (int)Mode, (uint)CurrentMode, 2);
-        if (offset < CrtValues + 12 && offset + size > Crt) CrtVersion++;
+        if (offset < Frame + 2 && offset + size > Crt) CrtVersion++;
         var colour = offset is >= Backdrop and < Backdrop + 4 || offset is >= Palette and < Palette + 1024;
         if (colour && BeamPosition is not null && _beamWrites.Count < MaxBeamWrites)
             _beamWrites.Add((BeamLine, BeamColumn, offset, value, size));
