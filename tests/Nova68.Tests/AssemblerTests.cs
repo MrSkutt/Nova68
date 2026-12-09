@@ -115,6 +115,8 @@ public class AssemblerTests
     [InlineData("stop #$2700", "4E722700")]
     [InlineData("exg a4,a5", "C94D")]
     [InlineData("exg a2,d3", "C78A")]
+    [InlineData("move16 (a0)+,(a1)+", "F6209000")]
+    [InlineData("move16 (a3)+,(a6)+", "F623E000")]
     [InlineData("move sr,d0", "40C0")]
     [InlineData("andi #$f8ff,sr", "027CF8FF")]
     [InlineData("asl.w #1,d0", "E340")]

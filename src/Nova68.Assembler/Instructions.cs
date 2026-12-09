@@ -241,6 +241,13 @@ internal sealed partial class AsmState
                 if (ops[0].Kind != OpKind.PostInc || ops[1].Kind != OpKind.PostInc) throw Bad(name);
                 Word(0xB108 | ops[1].Reg << 9 | SizeBits(Bytes(sz)) << 6 | ops[0].Reg);
                 return;
+            case "move16":
+                // 68040: a line of 16 bytes, (Ax)+,(Ay)+ (the form rmac knows); the addresses' low four bits are ignored
+                Count(2);
+                if (ops[0].Kind != OpKind.PostInc || ops[1].Kind != OpKind.PostInc) throw Bad(name);
+                Word(0xF620 | ops[0].Reg);
+                Word(0x8000 | ops[1].Reg << 12);
+                return;
             case "mulu" or "muls" or "divu" or "divs" or "divul" or "divsl":
                 Count(2);
                 MulDiv(name, sz, ops[0], ops[1]);
