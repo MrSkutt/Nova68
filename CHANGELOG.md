@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Zoom in the picture preview (−, +, Fit, 1:1, the keys and Cmd/Ctrl with the wheel), and more of it in the sprite and map editors (Fit, the animation's and the tiles' size, Cmd/Ctrl with the wheel).
+
 - The editor opens a project folder (File → Open Folder…): its files as a tree on the left, remembered. Source and text open in tabs; the rest in a preview: pictures, Markdown drawn (headings, lists, tables, code, pictures, links), a PDF's first page, a WAV's wave, a program's sizes with Run, a map with Open in the Map Editor, and other files as text or hex.
 
 - 24-bit colour: modes 7 (640 × 360) and 8 (640 × 480) in RGB888, three bytes a pixel; the blitter fills, copies, masks and blends in it (`BLT_RGB888`).

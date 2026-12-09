@@ -74,7 +74,7 @@ Registers and memory can be changed while the program is stopped: write what to 
 
 - Source and text (`.s`, `.i`, `.bas`, `.txt`, `.json` and the like) in a tab, as File → Open.
 - Everything else in the **preview**, a window of its own that shows the file last chosen:
-  - pictures (PNG, JPG, GIF, BMP) drawn larger with sharp pixels when they are small, and **Open in the Sprite Editor** for a PNG;
+  - pictures (PNG, JPG, GIF, BMP), as large as the window holds, with sharp pixels when larger than they are; −, +, **Fit** and **1:1**, the + and − keys or Cmd/Ctrl and the wheel zoom; **Open in the Sprite Editor** for a PNG;
   - Markdown drawn as a document, with its headings, lists, tables, code and pictures, and links that open web pages or the project's other files;
   - a PDF's first page (with macOS's Quick Look, elsewhere Poppler's `pdftoppm` if it is there);
   - a WAV's wave, length, rate and channels;
@@ -92,7 +92,7 @@ Registers and memory can be changed while the program is stopped: write what to 
 - **New…** makes a picture of frames of a size, **Open…** any PNG. A name like `hero_W32_H48_B8.png` gives the frame size and count, as for `SPRITE LOAD`; **Frame** and **Cut** cut the picture again into frames of another size.
 - The tools: ✎ pencil (P), ╱ line (L), ▭ box (R) and ◯ ellipse (E), filled or not, ▧ fill (F) and ⌖ picker (I). The right button picks a colour with any tool. **Mirror draw** draws everything mirrored left to right too.
 - The colours: the palette, *T* for see-through, the colours the picture already uses, and any colour typed as `#RRGGBB` (or `#AARRGGBB`).
-- The frames: the animation plays at the top right; `,` and `.` step between the frames; **Copy Frame** copies one to change into the next step; the arrows move a frame a pixel (round the edge), ⇋ and ⇵ flip it. Cmd+Z undoes, Shift+Cmd+Z redoes.
+- The frames: the animation plays at the top right; `,` and `.` step between the frames; **Copy Frame** copies one to change into the next step; the arrows move a frame a pixel (round the edge), ⇋ and ⇵ flip it. Cmd+Z undoes, Shift+Cmd+Z redoes. −, + and **Fit** (or the + and − keys, 0, and Cmd/Ctrl with the wheel) zoom the picture, **Preview −/+** the animation.
 - **Export for Assembler…** writes `name.bin`, the frames one after the other as palette indices (0 is see-through), `name_pal.bin`, their colours as `$AARRGGBB` longs from a palette colour you choose, and `name.i` with the size, the number of frames and the colours, for `incbin` and `include`.
 
 ### The map editor
@@ -101,7 +101,7 @@ Registers and memory can be changed while the program is stopped: write what to 
 
 - **From the program** lists each `MAP LOAD` with the `TILE LOAD` before it, so the map opens with the tiles the game draws it with.
 - Choose a tile on the left and draw: ✎ pencil, ╱ line, ▭ box (filled or not), ▧ fill and ⌖ picker. The right button erases; Cmd+Z undoes.
-- **Tile** is the tileset's tile size, **Map** and **Resize** the level's size in tiles. + and − zoom.
+- **Tile** is the tileset's tile size, **Map** and **Resize** the level's size in tiles. −, + and **Fit** (or the + and − keys, 0, and Cmd/Ctrl with the wheel) zoom the map; the − and + by the tiles zoom them.
 
 ### The profiler
 
