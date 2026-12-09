@@ -162,7 +162,7 @@ start:  moveq   #COUNT-1,d7     ; a label at column 0, with or without a colon
 
 ## Not yet
 
-Bit-field instructions (`bfextu` and friends), `cas`/`cas2`, `cmp2`/`chk2`, `pack`/`unpk`, `move16`, packed decimal (`.p`) immediates, and MMU instructions.
+Bit-field instructions (`bfextu` and friends), `cas`/`cas2`, `cmp2`/`chk2`, `pack`/`unpk`, packed decimal (`.p`) immediates, and MMU instructions.
 
 ## Writing for rmac and vasm too
 
