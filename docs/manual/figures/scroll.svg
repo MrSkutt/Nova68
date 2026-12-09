@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 240" width="640" height="240">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5a6690"/></marker><marker id="s" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5a6690"/></marker></defs>
+<rect x="90.0" y="40.0" width="512.0" height="144.0" rx="0" fill="#f7f8fc" stroke="#9aa3c4" stroke-width="1.0"/>
+<path d="M90,140.8 L90.0,119.2 L122.0,130.0 L154.0,140.8 L186.0,124.6 L218.0,135.4 L250.0,119.2 L282.0,130.0 L314.0,140.8 L346.0,124.6 L378.0,135.4 L410.0,119.2 L442.0,130.0 L474.0,140.8 L506.0,124.6 L538.0,135.4 L570.0,119.2 L602.0,130.0 L602.0,184.0 L90,184.0 z" fill="#c8e6c9" stroke="none" stroke-width="1.2"/>
+<rect x="210.0" y="40.0" width="256.0" height="144.0" rx="0" fill="#0b2a9b" stroke="#0b2a9b" stroke-width="2" fill-opacity="0.12"/>
+<text x="338.0" y="116.0" font-family="Avenir Next, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" fill="#0b2a9b" text-anchor="middle" font-weight="700">the screen: 640 pixels</text>
+<line x1="90.0" y1="26.0" x2="602.0" y2="26.0" stroke="#9aa3c4" stroke-width="1.2" marker-end="url(#a)" marker-start="url(#s)"/>
+<text x="346.0" y="20.0" font-family="Avenir Next, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="11" fill="#5a6690" text-anchor="middle" font-weight="400">one line of the picture: 1280 bytes</text>
+<line x1="90.0" y1="198.0" x2="210.0" y2="198.0" stroke="#9aa3c4" stroke-width="1.2" marker-end="url(#a)" marker-start="url(#s)"/>
+<text x="150.0" y="214.0" font-family="Menlo, Consolas, DejaVu Sans Mono, monospace" font-size="11" fill="#5a6690" text-anchor="middle" font-weight="400">VID_SCROLLX</text>
+<line x1="466.0" y1="198.0" x2="602.0" y2="198.0" stroke="none" stroke-width="1.2"/>
+<text x="602.0" y="214.0" font-family="Avenir Next, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="10.5" fill="#5a6690" text-anchor="end" font-weight="400">VID_MODULO = 1280 − 640: skipped from the end</text>
+<text x="602.0" y="228.0" font-family="Avenir Next, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="10.5" fill="#5a6690" text-anchor="end" font-weight="400">of one shown line to the start of the next</text>
+<text x="84.0" y="44.0" font-family="Menlo, Consolas, DejaVu Sans Mono, monospace" font-size="10" fill="#5a6690" text-anchor="end" font-weight="400">VID_BITMAP</text>
+<circle cx="90.0" cy="40.0" r="3.0" fill="#0b2a9b"/>
+</svg>

@@ -1,0 +1,391 @@
+# Quick reference
+
+Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the registers with their offset in their chip, size and access (R read, W write, W1C write 1 to clear), the bits and values that go in them, and the ROM's calls. The chapters of Part 2 tell what they do. *This chapter is written from the SDK when the manual is built.*
+
+## The hardware
+
+### Memory map
+
+| Name | Value | |
+|---|---|---|
+| `RAM_SIZE` | `128*1024*1024` |  |
+| `ROM_BASE` | `$F0000000` |  |
+
+### System registers ($FF00 0000)
+
+| Name | Value | |
+|---|---|---|
+| `SYS` | `$FF000000` |  |
+| `SYS_ID` | `$00` | L  R    "N68" + version |
+| `SYS_IRQ_PENDING` | `$10` | L  R/W1C |
+| `SYS_IRQ_ENABLE` | `$14` | L  RW |
+| `SYS_FRAME_COUNT` | `$18` | L  R |
+| `SYS_TIMER_CTRL` | `$20` | L  RW   TIMER_RUN \| TIMER_SYNC \| TIMER_NOW |
+| `SYS_TIMER_PERIOD` | `$24` | L  RW   period in audio samples, 16.16 |
+| `SYS_TIMER_TICKS` | `$28` | L  R    ticks since the timer started |
+| `SYS_TIMER_TEMPO` | `$2C` | L  RW   ProTracker tempo: the period becomes rate / (tempo · 0.4) |
+| `TIMER_RUN` | `1` | the timer runs (0 → 1 restarts the counter) |
+| `TIMER_SYNC` | `2` | audio waits at the tick's sample until the interrupt is acknowledged |
+| `TIMER_NOW` | `4` | on start: the first tick at once, not after a period |
+| `IRQ_VBLANK` | `6` | interrupt level of the vertical blank |
+| `IRQ_TIMER` | `5` | interrupt level of the timer |
+| `IRQ_STREAM` | `4` | interrupt level of the sound stream (half a buffer played) |
+| `IRQ_BLITTER` | `3` | interrupt level of the blitter (done) |
+| `IRQ_INPUT` | `2` | interrupt level of input (a key or character event) |
+
+### Video ($FF01 0000)
+
+| Name | Value | |
+|---|---|---|
+| `VID` | `$FF010000` |  |
+| `VID_MODE` | `$00` | W  RW   mode 0–8: 0 320×180, 1 640×360, 2 640×360 RGB565, 3 1280×720, |
+| `VID_CTRL` | `$02` | W  RW   VID_CTRL_BITMAP \| VID_CTRL_COPPER |
+| `VID_BITMAP` | `$04` | L  RW   address of the frame buffer |
+| `VID_WIDTH` | `$08` | W  R |
+| `VID_HEIGHT` | `$0A` | W  R |
+| `VID_BACKDROP` | `$0C` | L  RW   $00RRGGBB |
+| `VID_COPPER` | `$10` | L  RW   address of the line list |
+| `VID_HIT` | `$14` | L  RW   write a &lt;&lt; 16 \| b, read: 1 if sprites a and b touch |
+| `VID_BEAM` | `$18` | W  R    the line being drawn now (0 at the frame's start) |
+| `VID_BEAM_X` | `$1A` | W  R    and where on it, in pixels |
+| `VID_CRT` | `$20` | W  RW   the picture tube: CRT_USER, CRT_OFF or CRT_ON with: |
+| `VID_CRT_SCAN` | `$22` | W  RW   percent: scanlines |
+| `VID_CRT_CURVE` | `$24` | W  RW   the curve of the glass |
+| `VID_CRT_MASK` | `$26` | W  RW   the phosphor's stripes |
+| `VID_CRT_VIGNETTE` | `$28` | W  RW   darker corners |
+| `VID_CRT_BRIGHT` | `$2A` | W  RW   brightness, 50–200 (100 = as it is) |
+| `VID_CRT_SOFT` | `$2C` | W  RW   soft pixels |
+| `CRT_USER` | `0` | as the user chose (Cmd+T): after a reset |
+| `CRT_OFF` | `1` |  |
+| `CRT_ON` | `2` |  |
+| `VID_SCROLLX` | `$30` | L  RW   the bitmap moved this many pixels left (signed; bitplanes too) |
+| `VID_MODULO` | `$34` | L  RW   bytes skipped after each line of the bitmap (each plane's line) |
+| `VID_PLANES` | `$38` | W  RW   bitplanes: how many, 1–8 (0 = 8) |
+| `VID_PLANESTEP` | `$3C` | L  RW   bitplanes: bytes from one plane to the next (0 = a plane's size) |
+| `VID_PLANESCROLL` | `$40` | 8 × L   each plane's own scroll, on top of VID_SCROLLX (signed) |
+| `VID_PLANEADDR` | `$60` | 8 × L   each plane's own address, 0 = VID_BITMAP + k · VID_PLANESTEP |
+| `VID_PALETTE` | `$1000` | 256 × L $AARRGGBB |
+| `VID_CTRL_BITMAP` | `1` | the bitmap layer on |
+| `VID_CTRL_COPPER` | `2` | the line list on |
+| `VID_CTRL_PLANES` | `4` | the bitmap as 8 bitplanes after each other (palette modes) |
+| `COP_END` | `$FFFF` |  |
+| `COP_WORD` | `$4000` | in the register word: write the value as a word |
+| `COP_HPOS` | `$8000` | the register word of a position: the entries after it on its |
+| `VID_TILE` | `$100` |  |
+| `VID_TILE_SIZE` | `$20` |  |
+| `TL_CTRL` | `$00` | W  TL_ON \| TL_16 |
+| `TL_MAPW` | `$02` | W  map width in tiles, 1–256 |
+| `TL_MAPH` | `$04` | W  map height in tiles, 1–256 |
+| `TL_MAP` | `$08` | L  the map: one word per tile |
+| `TL_TILES` | `$0C` | L  the tile graphics, 8 bits per pixel |
+| `TL_SCROLLX` | `$10` | L  pixels, signed |
+| `TL_SCROLLY` | `$14` | L |
+| `TL_ON` | `1` |  |
+| `TL_16` | `2` | 16 × 16 tiles (otherwise 8 × 8) |
+| `MAP_FLIPX` | `$1000` | in the map entry: tile 0–4095 in bits 0–11 |
+| `MAP_FLIPY` | `$2000` |  |
+| `VID_SPRITE` | `$2000` |  |
+| `VID_SPRITE_SIZE` | `$20` |  |
+| `VID_SPRITES` | `256` |  |
+| `SPR_CTRL` | `$00` | W  SPR_ON \| SPR_FLIPX \| SPR_FLIPY \| priority &lt;&lt; 4 |
+| `SPR_ALPHA` | `$02` | W  transparency, 0 = opaque – 255 |
+| `SPR_X` | `$04` | L  left edge, pixels 16.16 |
+| `SPR_Y` | `$08` | L  top edge, pixels 16.16 |
+| `SPR_IMAGE` | `$0C` | L  the image, 8 bits per pixel, row by row |
+| `SPR_W` | `$10` | W  1–64 |
+| `SPR_H` | `$12` | W  1–64 |
+| `SPR_SCALEX` | `$14` | L  16.16, 0 = 1.0 |
+| `SPR_SCALEY` | `$18` | L  16.16, 0 = 1.0 |
+| `SPR_ANGLE` | `$1C` | W  clockwise, 65536 = one turn |
+| `SPR_ON` | `1` |  |
+| `SPR_FLIPX` | `2` |  |
+| `SPR_FLIPY` | `4` |  |
+| `SPR_PRIO` | `4` | priority 0–3 in bits 4–5: SPR_ON\|(3&lt;&lt;SPR_PRIO) |
+
+### Blitter ($FF02 0000)
+
+| Name | Value | |
+|---|---|---|
+| `BLT` | `$FF020000` |  |
+| `BLT_CMD` | `$00` | L  W: BLT_FILL or BLT_COPY starts, R: bit 0 = busy |
+| `BLT_SRC` | `$04` | L  source address (top left) |
+| `BLT_SRC_STRIDE` | `$08` | L  bytes per source row |
+| `BLT_DST` | `$0C` | L  destination address (top left) |
+| `BLT_DST_STRIDE` | `$10` | L  bytes per destination row |
+| `BLT_W` | `$14` | W  destination width in pixels |
+| `BLT_H` | `$16` | W  destination height in pixels |
+| `BLT_SRC_W` | `$18` | W  source width for scaling, 0 = same as BLT_W |
+| `BLT_SRC_H` | `$1A` | W  source height for scaling, 0 = same as BLT_H |
+| `BLT_FORMAT` | `$1C` | W  BLT_8BIT or BLT_RGB565 |
+| `BLT_FLAGS` | `$1E` | W  BLT_MASK \| BLT_BLEND \| BLT_FLIPX \| BLT_FLIPY |
+| `BLT_MASK_COLOR` | `$20` | L  source pixels with this value are skipped |
+| `BLT_FILL_COLOR` | `$24` | L  the colour BLT_FILL writes |
+| `BLT_ALPHA` | `$28` | W  0–255, share of the source (RGB565 only) |
+| `BLT_FILL` | `1` |  |
+| `BLT_COPY` | `2` |  |
+| `BLT_8BIT` | `0` |  |
+| `BLT_RGB565` | `1` |  |
+| `BLT_RGB888` | `2` |  |
+| `BLT_MASK` | `1` |  |
+| `BLT_BLEND` | `2` |  |
+| `BLT_FLIPX` | `4` |  |
+| `BLT_FLIPY` | `8` |  |
+
+### Sound ($FF03 0000)
+
+| Name | Value | |
+|---|---|---|
+| `AUD` | `$FF030000` |  |
+| `AUD_VOICE` | `$100` | distance between the voices |
+| `AUD_VOICES` | `32` |  |
+| `AUD_CMD` | `$00` | W: command, R: status (bit 0 = sounding) |
+| `AUD_PITCH` | `$04` | semitones, A4 = 69 |
+| `AUD_VOLUME` | `$08` | percent |
+| `AUD_PAN` | `$0C` | percent, -100 left – 100 right |
+| `AUD_WAVE` | `$10` | WAVE_* (integer) |
+| `AUD_OSC2` | `$14` | bits 0–7 WAVE_* + 1 (0 = off), bits 8–9 OSC2_* |
+| `AUD_OSC2_PITCH` | `$18` | cents from the note |
+| `AUD_OSC2_MIX` | `$1C` | percent |
+| `AUD_PULSEWIDTH` | `$20` | percent |
+| `AUD_PWM_DEPTH` | `$24` | percent |
+| `AUD_PWM_RATE` | `$28` | Hz |
+| `AUD_ATTACK` | `$2C` | ms |
+| `AUD_DECAY` | `$30` | ms |
+| `AUD_SUSTAIN` | `$34` | percent |
+| `AUD_RELEASE` | `$38` | ms |
+| `AUD_FILTER` | `$3C` | FILTER_*, bit 8 = the LED filter |
+| `AUD_CUTOFF` | `$40` | Hz |
+| `AUD_RESONANCE` | `$44` | percent |
+| `AUD_FENV_DEPTH` | `$48` | Hz |
+| `AUD_FENV_ATTACK` | `$4C` | ms |
+| `AUD_FENV_DECAY` | `$50` | ms |
+| `AUD_VIB_DEPTH` | `$54` | cents |
+| `AUD_VIB_RATE` | `$58` | Hz |
+| `AUD_MOD_SOURCE` | `$5C` | bits 0–7 ring source + 1, bits 8–15 sync source + 1 (integer) |
+| `AUD_ECHO_TIME` | `$60` | ms |
+| `AUD_ECHO_FB` | `$64` | percent |
+| `AUD_ECHO_MIX` | `$68` | percent |
+| `AUD_SMP_ADDR` | `$6C` | address (integer) |
+| `AUD_SMP_LENGTH` | `$70` | frames (integer) |
+| `AUD_LOOP_START` | `$74` | frame (integer) |
+| `AUD_LOOP_END` | `$78` | frame (integer), &lt;= start = no loop |
+| `AUD_SMP_RATE` | `$7C` | Hz (integer) |
+| `AUD_SMP_NOTE` | `$80` | the note at which the sample plays at its own rate |
+| `AUD_SMP_FORMAT` | `$84` | 0 oscillator, 1 = 8 bits, 2 = 16 bits (integer) |
+| `AUD_SMP_POS` | `$88` | frames (integer) |
+| `AUD_LFO1` | `$90` | bits 0–7 LFO_*, bits 8–15 LFOT_*, bit 16 = restart (integer) |
+| `AUD_LFO1_RATE` | `$94` | Hz |
+| `AUD_LFO1_DEPTH` | `$98` | cents (pitch), semitones (cut-off), otherwise percent |
+| `AUD_LFO1_DELAY` | `$9C` | ms |
+| `AUD_LFO2` | `$A0` |  |
+| `AUD_LFO2_RATE` | `$A4` |  |
+| `AUD_LFO2_DEPTH` | `$A8` |  |
+| `AUD_LFO2_DELAY` | `$AC` |  |
+| `AUD_REVERB_SEND` | `$B0` | percent of the voice sent to the reverb |
+| `AUD_DELAY_SEND` | `$B4` | percent of the voice sent to the delay |
+| `AUD_GLOBAL` | `$2000` |  |
+| `AUD_RATE` | `$00` | R: sample rate, Hz (integer) |
+| `AUD_MASTER` | `$04` | percent |
+| `AUD_REVERB_SIZE` | `$10` | percent, the size of the room (50) |
+| `AUD_REVERB_DAMP` | `$14` | percent, damping of the high frequencies (50) |
+| `AUD_REVERB_LEVEL` | `$18` | percent, the reverb in the mix (100) |
+| `AUD_DELAY_TIME` | `$20` | ms, 1–2000 (300) |
+| `AUD_DELAY_FB` | `$24` | percent, feedback 0–95 (40) |
+| `AUD_DELAY_LEVEL` | `$28` | percent, the delay in the mix (100) |
+| `AUD_DELAY_MODE` | `$2C` | integer: 0 stereo, 1 ping-pong |
+| `AUD_STREAM_CTRL` | `$40` | integer: STREAM_* bits. R: bit 8 = playing the second half |
+| `AUD_STREAM_ADDR` | `$44` | integer: the ring buffer in RAM |
+| `AUD_STREAM_FRAMES` | `$48` | integer: its length in frames (even) |
+| `AUD_STREAM_POS` | `$4C` | integer: the frame being played |
+| `AUD_STREAM_RATE` | `$50` | integer: Hz, 0 = the chip's rate |
+| `AUD_STREAM_VOLUME` | `$54` | percent (100) |
+| `STREAM_ON` | `1` |  |
+| `STREAM_IRQ` | `4` | interrupt (level 4) at the middle and the end of the buffer |
+| `STREAM_STEREO16` | `$00` | format, bits 4–5: 16-bit stereo, left first |
+| `STREAM_MONO16` | `$10` |  |
+| `STREAM_MONO8` | `$20` |  |
+| `STREAM_SECOND_HALF` | `$100` |  |
+| `CMD_KEYON` | `1` |  |
+| `CMD_KEYOFF` | `2` |  |
+| `CMD_CUT` | `3` |  |
+| `CMD_CLEARECHO` | `4` |  |
+| `WAVE_SQUARE` | `0` |  |
+| `WAVE_TRIANGLE` | `1` |  |
+| `WAVE_SAW` | `2` |  |
+| `WAVE_NOISE` | `3` |  |
+| `WAVE_PULSE` | `4` |  |
+| `WAVE_SINE` | `6` |  |
+| `WAVE_PULSESAW` | `7` |  |
+| `WAVE_PULSETRI` | `8` |  |
+| `WAVE_SAWTRI` | `9` |  |
+| `WAVE_PULSESAWTRI` | `10` |  |
+| `OSC2_MIX` | `0` |  |
+| `OSC2_RING` | `1` |  |
+| `OSC2_SYNC` | `2` |  |
+| `FILTER_OFF` | `0` |  |
+| `FILTER_LOW` | `1` |  |
+| `FILTER_HIGH` | `2` |  |
+| `FILTER_BAND` | `3` |  |
+| `FILTER_LED` | `$100` |  |
+| `LFO_SINE` | `0` |  |
+| `LFO_TRIANGLE` | `1` |  |
+| `LFO_SQUARE` | `2` |  |
+| `LFO_SAWUP` | `3` |  |
+| `LFO_SAWDOWN` | `4` |  |
+| `LFO_RANDOM` | `5` |  |
+| `LFOT_PITCH` | `1` |  |
+| `LFOT_VOLUME` | `2` |  |
+| `LFOT_CUTOFF` | `3` |  |
+| `LFOT_RESONANCE` | `4` |  |
+| `LFOT_PULSEWIDTH` | `5` |  |
+| `LFOT_OSC2PITCH` | `6` |  |
+| `LFOT_OSC2MIX` | `7` |  |
+| `LFOT_PAN` | `8` |  |
+| `LFO_RETRIGGER` | `$10000` |  |
+
+### Input ($FF04 0000)
+
+| Name | Value | |
+|---|---|---|
+| `INP` | `$FF040000` |  |
+| `INP_KEY` | `$00` | L  R: next key event (pops): code \| INP_PRESSED, 0 = none |
+| `INP_CHAR` | `$04` | L  R: next typed character (pops), Unicode, 0 = none |
+| `INP_MODS` | `$08` | W  R: INP_SHIFT \| INP_CTRL \| INP_ALT \| INP_GUI |
+| `INP_CTRL` | `$0A` | W  RW: INP_KEYPAD |
+| `INP_MOUSE_X` | `$10` | W  R: signed, machine pixels |
+| `INP_MOUSE_Y` | `$12` | W  R |
+| `INP_MOUSE_BTN` | `$14` | W  R: bit 0 left, 1 right, 2 middle |
+| `INP_MOUSE_WHEEL` | `$16` | W  R: signed steps since the last read (reading clears) |
+| `INP_PAD` | `$40` | controller n at INP_PAD + n · INP_PAD_SIZE |
+| `INP_PAD_SIZE` | `$10` |  |
+| `PAD_BUTTONS` | `$00` | W  PAD_* bits |
+| `PAD_CONNECTED` | `$02` | W  bit 0 |
+| `PAD_LX` | `$04` | W  signed −32768–32767 |
+| `PAD_LY` | `$06` |  |
+| `PAD_RX` | `$08` |  |
+| `PAD_RY` | `$0A` |  |
+| `PAD_LT` | `$0C` | W  0–32767 |
+| `PAD_RT` | `$0E` |  |
+| `INP_KEYS` | `$100` | 32 bytes: bit n%8 of byte n/8 = key n is held |
+| `INP_PRESSED` | `$80000000` | in INP_KEY: pressed (otherwise released) |
+| `INP_SHIFT` | `1` |  |
+| `INP_CTRL_KEY` | `2` | (INP_CTRL is the control register) |
+| `INP_ALT` | `4` |  |
+| `INP_GUI` | `8` |  |
+| `INP_KEYPAD` | `1` | the keyboard plays controller 0 (on after reset) |
+| `PAD_A` | `$0001` |  |
+| `PAD_B` | `$0002` |  |
+| `PAD_X` | `$0004` |  |
+| `PAD_Y` | `$0008` |  |
+| `PAD_LB` | `$0010` |  |
+| `PAD_RB` | `$0020` |  |
+| `PAD_BACK` | `$0040` |  |
+| `PAD_START` | `$0080` |  |
+| `PAD_LSTICK` | `$0100` |  |
+| `PAD_RSTICK` | `$0200` |  |
+| `PAD_UP` | `$0400` |  |
+| `PAD_DOWN` | `$0800` |  |
+| `PAD_LEFT` | `$1000` |  |
+| `PAD_RIGHT` | `$2000` |  |
+| `PAD_GUIDE` | `$4000` |  |
+
+### Exception vectors (VBR = 0)
+
+| Name | Value | |
+|---|---|---|
+| `VEC_SPURIOUS` | `24*4` | $60 |
+| `VEC_LEVEL2` | `26*4` | $68  input |
+| `VEC_LEVEL3` | `27*4` | $6C  blitter |
+| `VEC_LEVEL4` | `28*4` | $70  sound stream |
+| `VEC_LEVEL5` | `29*4` | $74  timer |
+| `VEC_LEVEL6` | `30*4` | $78  vblank |
+| `VEC_TRAP0` | `32*4` | $80 |
+| `VEC_TRAP1` | `33*4` | $84  the system ROM's API |
+
+### File and host interface ($FF05 0000)
+
+| Name | Value | |
+|---|---|---|
+| `HOST` | `$FF050000` |  |
+| `HOST_CMD` | `$00` | L  W    write the command to run it |
+| `HOST_ARG0` | `$04` | L  RW |
+| `HOST_ARG1` | `$08` | L  RW |
+| `HOST_ARG2` | `$0C` | L  RW |
+| `HOST_RESULT` | `$10` | L  R    result, negative = error |
+| `HOST_OPEN` | `1` | ARG0 = path, ARG1 = mode → handle |
+| `HOST_CLOSE` | `2` | ARG0 = handle |
+| `HOST_READ` | `3` | ARG0 = handle, ARG1 = buffer, ARG2 = length → bytes |
+| `HOST_WRITE` | `4` | ARG0 = handle, ARG1 = buffer, ARG2 = length → bytes |
+| `HOST_SEEK` | `5` | ARG0 = handle, ARG1 = position, ARG2 = origin → position |
+| `HOST_BOOTPATH` | `6` | ARG0 = buffer, ARG1 = size → length, 0 = none |
+| `HOST_DIRENTRY` | `7` | ARG0 = folder ("" = the drive), ARG1 = index, ARG2 = buffer (64 bytes) |
+| `HOST_SETDIR` | `8` | ARG0 = a folder ("" = the top): relative paths start there |
+| `ERR_NOT_FOUND` | `-1` |  |
+| `ERR_BAD_HANDLE` | `-2` |  |
+| `ERR_ACCESS` | `-3` |  |
+| `ERR_TOO_MANY` | `-4` |  |
+| `ERR_IO` | `-5` |  |
+| `ERR_BAD_ARG` | `-6` |  |
+| `ERR_NO_DRIVE` | `-7` |  |
+| `ERR_BAD_CMD` | `-8` |  |
+| `ERR_NOT_PROGRAM` | `-20` | from the ROM: not a runnable .n68 program |
+| `ERR_TOO_BIG` | `-21` | from the ROM: the program does not fit in RAM |
+| `ERR_NOT_SONG` | `-22` | from the ROM: not an .n68s song |
+
+## The system ROM and the SDK
+
+### The system ROM's API: function number in D0, then TRAP #1
+
+| Name | Value | |
+|---|---|---|
+| `ROM_VERSION` | `0` | → D0 = version |
+| `ROM_PUTCHAR` | `1` | D1 = Unicode character |
+| `ROM_PRINT` | `2` | A0 = UTF-8 string, zero-terminated |
+| `ROM_LOCATE` | `3` | D1 = column, D2 = row |
+| `ROM_CLS` | `4` |  |
+| `ROM_SETCOLOR` | `5` | D1 = text colour, D2 = background colour |
+| `ROM_WAITVBL` | `6` | → D0 = the vblank counter |
+| `ROM_PRINTHEX` | `7` | D1 = value, D2 = number of digits 1–8 |
+| `ROM_PRINTDEC` | `8` | D1 = signed number |
+| `ROM_GETCURSOR` | `9` | → D0 = column &lt;&lt; 16 \| row |
+| `ROM_SETVBLHOOK` | `10` | A0 = routine (ending with RTS) or 0 |
+| `ROM_OPEN` | `11` | A0 = path, D1 = mode → D0 = handle or error |
+| `ROM_CLOSE` | `12` | D1 = handle |
+| `ROM_READ` | `13` | D1 = handle, A0 = buffer, D2 = length → D0 = bytes |
+| `ROM_WRITE` | `14` | D1 = handle, A0 = buffer, D2 = length → D0 = bytes |
+| `ROM_SEEK` | `15` | D1 = handle, D2 = position, D3 = origin → D0 = position |
+| `ROM_EXIT` | `16` | D1 = exit code |
+| `ROM_LOAD` | `17` | A0 = path, A1 = buffer, D1 = at most this many bytes → D0 = bytes or error |
+| `ROM_MUSICPLAY` | `18` | A0 = .n68s song in RAM, D1 ≠ 0: start again at the end → D0 = 0 or error |
+| `ROM_MUSICSTOP` | `19` |  |
+| `ROM_MUSICPOS` | `20` | → D0 = −1 if no song is playing, otherwise position &lt;&lt; 16 \| row |
+| `ROM_GETCHAR` | `21` | D1 = 0: at once, ≠ 0: wait → D0 = typed character (Unicode), 0 = none |
+| `MODE_READ` | `0` |  |
+| `MODE_WRITE` | `1` | create or empty |
+| `MODE_READWRITE` | `2` | existing file |
+| `MODE_APPEND` | `3` | create if missing, write at the end |
+| `SEEK_SET` | `0` |  |
+| `SEEK_CUR` | `1` |  |
+| `SEEK_END` | `2` |  |
+
+### A .n68i picture (made by the sprite editor or nova68-convert; incbin it)
+
+| Name | Value | |
+|---|---|---|
+| `IMG_MAGIC` | `0` | L  "N68I" |
+| `IMG_VERSION` | `4` | W  1 |
+| `IMG_FORMAT` | `6` | W  IMGF_INDEXED, IMGF_RGB565, IMGF_RGB888 or IMGF_PLANES |
+| `IMG_W` | `8` | W  width |
+| `IMG_H` | `10` | W  height |
+| `IMG_FRAMES` | `12` | W  frames, one after the other |
+| `IMG_PLANES` | `14` | W  bitplanes: how many (else 0) |
+| `IMG_FIRST` | `16` | W  the palette's first colour |
+| `IMG_COLOURS` | `18` | W  the palette's colours (0 = none) |
+| `IMG_DATA` | `20` | L  where the pixels start, from the picture's start |
+| `IMG_SIZE` | `24` | L  the pixels' bytes, all frames |
+| `IMG_FRAMESIZE` | `28` | L  a frame's bytes |
+| `IMG_PALETTE` | `32` | IMG_COLOURS × L $AARRGGBB, for VID_PALETTE+(IMG_FIRST*4) |
+| `IMGF_INDEXED` | `1` | a byte a pixel, palette indices (0 = see-through) |
+| `IMGF_RGB565` | `2` |  |
+| `IMGF_RGB888` | `3` |  |
+| `IMGF_PLANES` | `4` | each frame: its planes after each other, (w+7)/8 bytes a row |

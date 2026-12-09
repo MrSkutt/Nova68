@@ -34,7 +34,7 @@ The machine has a 68040 with FPU at a nominal 100 MHz, 128 MB of RAM in a single
 | $FF04 0000 | 64 kB | Keyboard, mouse and game controllers |
 | $FF05 0000 | 64 kB | File and host interface |
 
-The registers are described in detail in Part 2 of this manual and the system ROM in [The system ROM](32-rom.md).
+The registers are described in detail in Part 2 of this manual and the system ROM in [The system ROM](34-rom.md).
 
 | Interrupt level | Source |
 | --- | --- |
@@ -128,7 +128,7 @@ The emulator is a .NET solution in C#, developed in JetBrains Rider. The finishe
 | Blitter | Fill and copy rectangles with nearest-pixel scaling, flipping, mask colour and alpha (RGB565). Runs alongside the CPU at 2 cycles per pixel, result in RAM when done, interrupt level 3 |
 | Tile layers and sprites | Two tile layers (8×8 or 16×16, wrapping maps up to 256×256) and 256 sprites up to 64×64 with scaling, rotation, flipping, priority 0–3 and alpha. 8 bits per pixel with a palette, index 0 transparent. No per-line limit |
 | Sound chip | 32 voices with ChiptuneSynth's voice model (synth or sample), ported from AMOS Like Basic |
-| Tracker playback | A 68k player in ROM (`rom/music.s`, MusicPlay) that drives the voice registers per tick, run by the timer with audio sync. .amostrk is converted to .n68s (see [song.md](song.md)) with `nova68-convert`. Verified against AMOS Like Basic sample by sample |
+| Tracker playback | A 68k player in ROM (`rom/music.s`, MusicPlay) that drives the voice registers per tick, run by the timer with audio sync. .amostrk is converted to .n68s (see [Songs and the tracker player](35-songs.md)) with `nova68-convert`. Verified against AMOS Like Basic sample by sample |
 | CPU | 68040 with FPU, emulated by Musashi. No made-up CPU: we keep rmac, vasm, vbcc, gcc and existing 68k knowledge |
 | Start-up | The emulator sets SSP and PC from the ROM header on reset. The ROM sets VBR and fills the vector table in RAM |
 | ROM build | Built with rmac by default; Nova68.Assembler and vasm give the same bytes. The built ROM is committed |

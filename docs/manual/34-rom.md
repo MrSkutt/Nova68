@@ -143,7 +143,7 @@ The relocation table starts with the offset of the first long to relocate (0 = n
 
 ## The tracker player
 
-The ROM plays songs from the tracker in AMOS Like Basic, converted to `.n68s` (see [Songs and the tracker player](33-songs.md)). The song is read into RAM, for example with Load, and started with MusicPlay:
+The ROM plays songs from the tracker in AMOS Like Basic, converted to `.n68s` (see [Songs and the tracker player](35-songs.md)). The song is read into RAM, for example with Load, and started with MusicPlay:
 
 ```asm
         lea     songfile,a0

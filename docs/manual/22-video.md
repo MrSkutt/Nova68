@@ -1,24 +1,67 @@
 # Video
 
-The video chip draws the picture line by line from what is in RAM: a bitmap, two tile layers and 256 sprites, in a mode chosen with `VID_MODE`. Everything is in place again for the next frame, so moving a sprite is one write.
+The video chip draws the picture line by line from what is in RAM: a bitmap, two tile layers and 256 sprites, in a mode chosen with `VID_MODE`. Everything is read again for every frame, so moving a sprite is one write, and a new picture is a new address in `VID_BITMAP`.
+
+This chapter starts with the screen itself: the modes, how a pixel in memory becomes a colour, and the bitmap. Then come the layers over it (sprites and tiles), the line list that changes the picture as it is drawn, and the beam's timing. The registers are listed at the end.
 
 ## Modes
 
-| Mode | Size | Pixels |
-|---|---|---|
-| 0 | 320 × 180 | 1 byte, palette |
-| 1 | 640 × 360 | 1 byte, palette (what the ROM starts in) |
-| 2 | 640 × 360 | 2 bytes, RGB565 |
-| 3 | 1280 × 720 | 1 byte, palette |
-| 4 | 320 × 240 (4:3) | 1 byte, palette |
-| 5 | 640 × 480 (4:3) | 1 byte, palette |
-| 6 | 640 × 480 (4:3) | 2 bytes, RGB565 |
-| 7 | 640 × 360 | 3 bytes, RGB888: red, green, blue, every colour |
-| 8 | 640 × 480 (4:3) | 3 bytes, RGB888 |
+| Mode | Size | A pixel | Colours on screen | A line | The whole screen |
+|---|---|---|---|---|---|
+| 0 | 320 × 180 | a byte, palette | 256 of 16.7 million | 320 bytes | 57,600 bytes |
+| 1 | 640 × 360 | a byte, palette | 256 of 16.7 million | 640 bytes | 230,400 bytes |
+| 2 | 640 × 360 | two bytes, RGB565 | 65,536 | 1,280 bytes | 460,800 bytes |
+| 3 | 1280 × 720 | a byte, palette | 256 of 16.7 million | 1,280 bytes | 921,600 bytes |
+| 4 | 320 × 240 (4:3) | a byte, palette | 256 of 16.7 million | 320 bytes | 76,800 bytes |
+| 5 | 640 × 480 (4:3) | a byte, palette | 256 of 16.7 million | 640 bytes | 307,200 bytes |
+| 6 | 640 × 480 (4:3) | two bytes, RGB565 | 65,536 | 1,280 bytes | 614,400 bytes |
+| 7 | 640 × 360 | three bytes, RGB888 | 16.7 million | 1,920 bytes | 691,200 bytes |
+| 8 | 640 × 480 (4:3) | three bytes, RGB888 | 16.7 million | 1,920 bytes | 921,600 bytes |
 
-In the palette modes the bitmap can also be eight bitplanes instead of a byte a pixel, see [Bitplanes](#bitplanes).
+The ROM starts in mode 1. The modes with a palette (0, 1, 3, 4 and 5) can also read their bitmap as up to eight bitplanes, as the Atari ST and the Amiga did; see [Bitplanes](#bitplanes).
 
-The palette has 256 colours of `$AARRGGBB`; alpha is used by sprites and tiles. From the back to the front the layers are: the backdrop colour, sprites of priority 0, the bitmap, priority 1, tile layer 1, priority 2, tile layer 0, priority 3.
+![The modes, drawn to the same scale. The window shows each of them as large as it can.](figures/modes.svg)
+
+Which one to choose:
+
+- **320 × 180 or 320 × 240:** big chunky pixels and the look of the 16-bit machines. The whole screen is 57,600 bytes, which the CPU can redraw many times a frame: the natural choice for a first game.
+- **640 × 360 or 640 × 480:** the everyday modes, sharp enough for text and detailed graphics, still quick to clear and copy.
+- **1280 × 720:** the most detail. A screen is close to a megabyte, so let the blitter do the heavy work.
+- **RGB565 and RGB888:** when a palette is too few colours: photos, smooth gradients, light and shadow blended with the blitter. Sprites and tiles still use the palette and are drawn over them.
+- **The 4:3 modes** have the shape of the old televisions; the 16:9 ones fill a modern screen.
+
+## How a pixel becomes a colour
+
+![How a pixel in memory becomes a colour, in each format.](figures/pixels.svg)
+
+**A byte a pixel (palette).** Each byte is a colour index, 0–255, and the colour is the palette's entry for it: `VID_PALETTE` holds 256 longs of `$AARRGGBB`. The bitmap ignores the alpha; sprites and tiles use it. As every pixel only points into the palette, changing one entry changes every pixel of that colour at once: fades, flashing and colour cycling (a waterfall that flows, a rotating stripe) cost a few writes, whatever the size of the screen.
+
+```asm
+; D0 = x, D1 = y, D2 = colour: a pixel on a 640 × 360 screen, a byte a pixel
+plot8:  mulu.w  #640,d1                         ; y × the line's length (a long)
+        add.l   d0,d1                           ; + x (D0's upper word must be 0)
+        lea     screen,a0
+        move.b  d2,(a0,d1.l)
+        rts
+```
+
+**RGB565.** Two bytes a pixel, big endian: 5 bits of red, 6 of green and 5 of blue, so `$F800` is red, `$07E0` green, `$001F` blue and `$FFFF` white. Green gets the extra bit because the eye sees it best. From 8-bit red, green and blue:
+
+```asm
+; D0 = red, D1 = green, D2 = blue, each 0–255 → D0 = the RGB565 colour
+rgb565: and.w   #$F8,d0
+        lsl.w   #8,d0                           ; rrrrr000 00000000
+        and.w   #$FC,d1
+        lsl.w   #3,d1                           ; 00000ggg ggg00000
+        or.w    d1,d0
+        lsr.w   #3,d2                           ; 00000000 000bbbbb
+        or.w    d2,d0
+        rts
+```
+
+**RGB888.** Three bytes a pixel, red, green and blue, every colour there is. A pixel is at 3 × *x* in its line, so it is written a byte at a time; a line of 640 pixels is 1,920 bytes. See [24-bit colour](#24-bit-colour).
+
+**Bitplanes.** The bits of a pixel's colour index lie in separate pictures, one bit in each; see [Bitplanes](#bitplanes).
 
 ## A bitmap and a palette
 
@@ -45,28 +88,59 @@ screen: ds.b    320*240
 
 > **Note:** rmac computes expressions from left to right, so `VID_PALETTE+1*4` becomes `(VID_PALETTE+1)*4`. Write the parentheses, as above.
 
-For smooth movement, draw in one buffer while the other is shown, and swap `VID_BITMAP` after `ROM_WAITVBL`: the change is seen from the next frame.
+The screen can be anywhere in RAM; `VID_BITMAP` is its first byte, and the lines follow each other without gaps (unless the modulo says otherwise). If the screen would end outside RAM, the backdrop colour is shown instead.
+
+For smooth movement, draw in one buffer while the other is shown, and swap `VID_BITMAP` after `ROM_WAITVBL`: the change is seen from the next frame. The recipe [Double buffering](33-recipes.md#double-buffering) shows it whole.
 
 ## Scrolling and modulo
 
 `VID_SCROLLX` moves the bitmap that many pixels to the left (negative: to the right), and `VID_MODULO` is the number of bytes skipped after each line. Together they make the screen a window on a larger picture: a picture 1280 pixels wide in mode 1 has the modulo 640 (its lines are 1280 bytes, the screen shows 640 of them), and the scroll pans across it. Up and down is `VID_BITMAP`, a line further on. Both work in every bitmap mode, and the line list can change them line by line, for waves or a split screen.
+
+![The screen as a window on a picture twice its width.](figures/scroll.svg)
 
 ```asm
         move.l  #640,VID+VID_MODULO             ; a picture twice the screen's width
         move.l  d0,VID+VID_SCROLLX              ; seen from x = D0
 ```
 
+In the RGB modes the modulo is in bytes too: a picture of 1280 pixels in mode 7 has lines of 3,840 bytes and the modulo 1,920.
+
 ## 24-bit colour
 
 Modes 7 and 8 show every colour: three bytes a pixel, red, green and blue, the bitmap's lines 640 × 3 bytes long (and the modulo). The blitter fills, copies and blends in the same format (`BLT_RGB888`). Sprites and tiles still have the palette's colours and are drawn over it.
 
+```asm
+; D0 = x, D1 = y: an orange pixel on a 640 × 360 RGB888 screen
+        mulu.w  #640*3,d1                       ; y × 1,920
+        mulu.w  #3,d0                           ; x × 3
+        add.l   d0,d1
+        lea     screen,a0
+        add.l   d1,a0
+        move.b  #$FF,(a0)+                      ; red
+        move.b  #$80,(a0)+                      ; green
+        clr.b   (a0)                            ; blue
+```
+
 ## Bitplanes
 
-With `VID_CTRL_PLANES` in `VID_CTRL` the bitmap of a palette mode is read as eight bitplanes instead of a byte a pixel, as on the Atari ST and the Amiga but freer: the planes lie one after the other in memory, each a picture of one bit a pixel (the leftmost pixel in bit 7), and plane *k* gives bit *k* of the colour.
+With `VID_CTRL_PLANES` in `VID_CTRL` the bitmap of a palette mode is read as bitplanes instead of a byte a pixel, as on the Atari ST and the Amiga but freer. Each plane is a picture of one bit a pixel, eight pixels to a byte with the leftmost in bit 7, and plane *k* gives bit *k* of the pixel's colour index. With four planes a pixel has four bits: 16 colours.
 
-- A plane's line is the screen's width / 8 bytes, and the modulo after it. A plane is that many lines; `VID_PLANESTEP` gives another distance from one plane to the next.
-- `VID_PLANES` uses fewer planes (1–8): 4 planes are 16 colours in half the memory.
-- `VID_SCROLLX` scrolls them pixel by pixel, also within a byte. Each plane also has its own scroll on top of it (`VID_PLANESCROLL`) and its own address (`VID_PLANEADDR`, 0 = where it would be): planes 0–3 can be a background and 4–7 a foreground that scroll at their own speeds, each plane anywhere in memory.
+![Four bitplanes: one bit of every pixel's colour in each.](figures/bitplanes.svg)
+
+| Planes (`VID_PLANES`) | Colours | All the planes, 320 × 180 | All the planes, 640 × 360 |
+|---|---|---|---|
+| 1 | 2 | 7,200 bytes | 28,800 bytes |
+| 2 | 4 | 14,400 bytes | 57,600 bytes |
+| 3 | 8 | 21,600 bytes | 86,400 bytes |
+| 4 | 16 | 28,800 bytes | 115,200 bytes |
+| 5 | 32 | 36,000 bytes | 144,000 bytes |
+| 6 | 64 | 43,200 bytes | 172,800 bytes |
+| 8 | 256 | 57,600 bytes | 230,400 bytes |
+
+- **The layout:** the planes lie one after the other from `VID_BITMAP`, each a whole picture: a line of the screen's width / 8 bytes (plus the modulo), as many lines as the screen. `VID_PLANESTEP` gives another distance from one plane to the next, and `VID_PLANEADDR` puts any plane anywhere in memory (0 = where it would be).
+- **Fewer planes:** `VID_PLANES` uses 1–8 of them. Four planes are 16 colours in half the memory of a byte a pixel; one plane is a two-colour picture in an eighth.
+- **Scrolling:** `VID_SCROLLX` scrolls all planes pixel by pixel, also within a byte. Each plane also has its own scroll on top of it (`VID_PLANESCROLL`): planes 0–2 can be a background and 3–5 a foreground that scrolls at its own speed, the parallax of the Amiga's dual playfield, with nothing to redraw.
+- **Compared with the old machines:** the ST interleaved its planes word by word, and the Amiga kept them apart as here. On Nova 68 the planes need not be in one block or even the same distance apart.
 
 ```asm
         move.w  #VID_CTRL_BITMAP|VID_CTRL_PLANES,VID+VID_CTRL
@@ -74,9 +148,47 @@ With `VID_CTRL_PLANES` in `VID_CTRL` the bitmap of a palette mode is read as eig
         move.l  d0,VID+VID_PLANESCROLL+(2*4)    ; plane 2 scrolls on its own
 ```
 
+Setting a pixel means setting or clearing its bit in each plane:
+
+```asm
+; D0 = x, D1 = y, D2 = colour 0–15: a pixel on a 320 × 180 screen of four planes
+PLANE   equ     (320/8)*180                     ; the bytes of a plane
+plot4:  lea     screen,a0
+        mulu.w  #320/8,d1                       ; the line in a plane
+        move.w  d0,d3
+        lsr.w   #3,d3                           ; the byte: x / 8
+        add.w   d3,d1
+        add.l   d1,a0
+        not.b   d0                              ; the bit: 7 − (x and 7)
+        moveq   #4-1,d4
+.plane: lsr.b   #1,d2                           ; the colour's next bit
+        bcc.s   .zero
+        bset    d0,(a0)
+        bra.s   .next
+.zero:  bclr    d0,(a0)
+.next:  lea     PLANE(a0),a0                    ; the same byte in the next plane
+        dbf     d4,.plane
+        rts
+```
+
+That is far more work than one `move.b`, which is why chunky pixels won in the end. Bitplanes pay off in other ways: a plane can be drawn, cleared and scrolled on its own, a one-colour shape is an eighth of the memory, and setting one plane over a picture changes the colours under it (a shadow, a highlight, the [Spectrum 512](#the-beam-raster-timing) banks).
+
+## Layers
+
+The picture is built from the back to the front: the backdrop colour, then sprites and layers in this order, each drawn over what is behind it.
+
+![The layers, from the backdrop at the back to the sprites of priority 3 at the front.](figures/layers.svg)
+
+- **The backdrop** (`VID_BACKDROP`) is one colour, shown wherever nothing else covers it: with the bitmap off it is the whole picture.
+- **The bitmap** is opaque: every pixel is drawn, colour 0 too.
+- **Sprites and tiles** are see-through where their colour index is 0, and the palette's alpha blends their colours with what is behind (255 opaque, 0 invisible).
+- **Within a priority** a sprite with a higher number is in front of one with a lower number.
+
 ## Sprites
 
-A sprite is an image in RAM, 1–64 pixels each way, one byte per pixel; colour 0 is see-through. Its position is in 16.16 fixed point, so it can move by fractions of a pixel, and it can be scaled, rotated about its centre, flipped and made transparent.
+A sprite is an image in RAM, 1–64 pixels each way, one byte per pixel; colour 0 is see-through. Its position is in 16.16 fixed point, so it can move by fractions of a pixel, and it can be scaled, rotated about its centre, flipped and made transparent. There is no limit to how many are on one line, and all 256 can be on the screen at once.
+
+![A sprite: its position, size and centre.](figures/sprite.svg)
 
 ```asm
         lea     VID+VID_SPRITE,a0               ; sprite 0
@@ -90,11 +202,15 @@ A sprite is an image in RAM, 1–64 pixels each way, one byte per pixel; colour 
         move.w  #SPR_ON|(3<<SPR_PRIO),SPR_CTRL(a0)
 ```
 
+Sprite *n* is at `VID_SPRITE` + *n* × `VID_SPRITE_SIZE` (32 bytes). Moving it smoothly is adding a speed to its position every frame: with 16.16 the speed can be 0.25 pixels a frame (`$4000`).
+
 `VID_HIT` tests whether two sprites touch: write `a << 16 | b`, then read 1 if visible pixels of them overlap, as they are drawn (with zoom, rotation and flips).
 
 ## Tile layers
 
 A tile layer is a map of 1–256 × 1–256 words, each a tile number (bits 0–11) and flips, over tiles of 8 × 8 or 16 × 16 bytes. The map repeats in every direction, so scrolling is one write per layer and the level can go on for ever.
+
+![A tile map: words that choose tiles, repeated across the screen.](figures/tiles.svg)
 
 ```asm
         lea     VID+VID_TILE,a0                 ; tile layer 0, in front
@@ -105,6 +221,8 @@ A tile layer is a map of 1–256 × 1–256 words, each a tile number (bits 0–
         move.w  #TL_ON|TL_16,TL_CTRL(a0)
         move.l  d7,TL_SCROLLX(a0)               ; scroll
 ```
+
+Two layers scrolled at different speeds are parallax: a far background moving slowly behind a near one. A game level of 256 × 256 tiles of 16 × 16 is 4,096 × 4,096 pixels in 128 KB of map.
 
 ## The line list ("copper")
 
@@ -139,11 +257,13 @@ The examples `copper` and `demo` use it for skies, raster bars, split scrollers 
 
 ## The beam: raster timing
 
+![The beam and the frame's time.](figures/beam.svg)
+
 The picture is drawn down the screen during the frame, as on a television: line *y* at cycle *y* × 1,666,666 / the picture's height, and along the line from left to right in that line's time. The frame starts, and the vertical blank interrupt comes, with the beam on line 0. `VID_BEAM` reads the line it is on now and `VID_BEAM_X` where on it.
 
 The palette and the backdrop change where the beam is when the CPU writes them, on the line and along it, as on the Atari ST and the Amiga. In 640 × 360 a line is about 4,630 cycles, 7 a pixel, and a write to the palette takes about 4, so the CPU can change colours many times along a line: Spectrum 512's trick, with time to spare. It costs the CPU the lines it does it on; the line list (`COP_HPOS`) does the same at no cost.
 
-The example `spectrum` does it the ST's way. A 16-colour picture in four bitplanes gets 16 new colours every 32 pixels of every line, over 13,000 in all. A fifth plane, the same on every line, makes the even segments use colours 0–15 and the odd ones 16–31, so while one bank shows, the CPU fills the other for the next segment: it waits for the beam with `VID_BEAM` and `VID_BEAM_X` read as one long (line × 65,536 + x) and has a whole segment's time, about 930 cycles, for 16 writes. The old way to see how long a routine takes works: change colour 0 before it and back after it, and it leaves a band as tall as its time. The other registers (the bitmap's address, the layers, the sprites) are read once a frame, so changing them while drawing does not tear the picture.
+The old way to see how long a routine takes works: change colour 0 before it and back after it, and it leaves a band as tall as its time. The other registers (the bitmap's address, the layers, the sprites) are read once a frame, so changing them while drawing does not tear the picture.
 
 ```asm
 main:   rom     ROM_WAITVBL
@@ -154,6 +274,21 @@ main:   rom     ROM_WAITVBL
 ```
 
 The machine runs the same cycles every frame, so the edges stand perfectly still; an interrupt, such as the music player's, takes its time from whatever it lands in. The example `raster` shows it. The editor's profiler (Debug → Profiler…) tells the same by routine and line.
+
+### Spectrum 512
+
+The example `spectrum` does it the Atari ST's way. A 16-colour picture in four bitplanes gets 16 new colours for every 32 pixels of every line, over 13,000 colours in all. A fifth plane, the same on every line, makes the even segments use colours 0–15 and the odd ones 16–31. While one bank shows, the CPU fills the other for the next segment: it waits for the beam with `VID_BEAM` and `VID_BEAM_X` read as one long (line × 65,536 + x) and has a whole segment's time, about 930 cycles, for 16 writes.
+
+![The two banks of colours along a line, and when the CPU fills them.](figures/spectrum.svg)
+
+```asm
+.wait:  cmp.l   VID+VID_BEAM,d1                 ; D1 = line << 16 | x to wait for
+        bhi.s   .wait
+        movem.l (a0)+,d0/d2-d5/a2-a4            ; the next segment's 16 colours …
+        movem.l d0/d2-d5/a2-a4,VID+VID_PALETTE+64
+        movem.l (a0)+,d0/d2-d5/a2-a4
+        movem.l d0/d2-d5/a2-a4,VID+VID_PALETTE+96   ; … into bank 1 (colours 16–31)
+```
 
 ## The picture tube
 
@@ -197,13 +332,15 @@ In Basic: `SCREEN CRT 1, 75, 30, 70, 40, 135, 70`. The CRT Settings window gives
 
 | Mode | Resolution | Format | Frame buffer |
 | --- | --- | --- | --- |
-| 0 | 320 × 180 | 1 byte/pixel, palette | 57 600 bytes |
-| 1 | 640 × 360 | 1 byte/pixel, palette | 230 400 bytes |
-| 2 | 640 × 360 | 2 bytes/pixel, RGB565 | 460 800 bytes |
-| 3 | 1280 × 720 | 1 byte/pixel, palette | 921 600 bytes |
-| 4 | 320 × 240 (4:3) | 1 byte/pixel, palette | 76 800 bytes |
-| 5 | 640 × 480 (4:3) | 1 byte/pixel, palette | 307 200 bytes |
-| 6 | 640 × 480 (4:3) | 2 bytes/pixel, RGB565 | 614 400 bytes |
+| 0 | 320 × 180 | 1 byte/pixel, palette | 57,600 bytes |
+| 1 | 640 × 360 | 1 byte/pixel, palette | 230,400 bytes |
+| 2 | 640 × 360 | 2 bytes/pixel, RGB565 | 460,800 bytes |
+| 3 | 1280 × 720 | 1 byte/pixel, palette | 921,600 bytes |
+| 4 | 320 × 240 (4:3) | 1 byte/pixel, palette | 76,800 bytes |
+| 5 | 640 × 480 (4:3) | 1 byte/pixel, palette | 307,200 bytes |
+| 6 | 640 × 480 (4:3) | 2 bytes/pixel, RGB565 | 614,400 bytes |
+| 7 | 640 × 360 | 3 bytes/pixel, RGB888 | 691,200 bytes |
+| 8 | 640 × 480 (4:3) | 3 bytes/pixel, RGB888 | 921,600 bytes |
 
 - The frame buffer is line by line without padding: the line length is width × bytes per pixel.
 - The picture is drawn at the end of each frame, and then vblank is raised. Swapping VID_BITMAP in the vblank routine gives clean double buffering.

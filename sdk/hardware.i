@@ -1,5 +1,5 @@
 ; Nova 68 – hardware registers and memory map.
-; See the manual: docs/manual, Part 2 (the hardware) and 32-rom.md (the ROM).
+; See the manual: docs/manual, Part 2 (the hardware) and 34-rom.md (the ROM).
 
 ; --- Memory map --------------------------------------------------------------
 

@@ -1,6 +1,6 @@
 # The Nova 68 manual
 
-The chapters of the manual, which `tools/build_manual.py` builds into [Nova 68 - Manual.pdf](../Nova%2068%20-%20Manual.pdf).
+The chapters of the manual, which `tools/build_manual.py` builds into [Nova 68 - Manual.pdf](../Nova%2068%20-%20Manual.pdf): a book for A4, to print on both sides and bind. The figures are drawn by `tools/make_figures.py`, the cover picture by `tools/make_cover.py`.
 - [Welcome](00-welcome.md)
 
 **Part 1 – Getting started**
@@ -18,9 +18,11 @@ The chapters of the manual, which `tools/build_manual.py` builds into [Nova 68 -
 
 **Part 3 – Assembler**
 
-- [The assembler](31-assembler.md)
-- [The system ROM](32-rom.md)
-- [Songs and the tracker player](33-songs.md)
+- [The 68040 in brief](31-68040.md)
+- [The assembler](32-assembler.md)
+- [Recipes](33-recipes.md)
+- [The system ROM](34-rom.md)
+- [Songs and the tracker player](35-songs.md)
 
 **Part 4 – Nova 68 Basic**
 
@@ -33,3 +35,5 @@ The chapters of the manual, which `tools/build_manual.py` builds into [Nova 68 -
 
 - [The examples](51-examples.md)
 - [Design notes](52-design.md)
+- [Quick reference](53-quick-reference.md) (made from the SDK by the build)
+- [Glossary](54-glossary.md)
