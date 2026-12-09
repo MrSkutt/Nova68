@@ -1,10 +1,5 @@
 # Changelog
 
-## Unreleased
-
-- The editor draws SVG: the manual's figures in its Markdown preview, and `.svg` files in the project folder's preview (with zoom), sharp at twice their size. It uses Svg.Skia (MIT).
-- The manual's pages have fewer gaps: lead-in lines stay with their table or code, whole programs go on over a page break, and the quick reference is set closer (132 pages).
-
 ## 0.5.0 (preview)
 
 Colours along the line and Spectrum 512, 24-bit colour and bitplanes, a picture format for assembler, a project folder and a toolbar in the editor, and the manual as a book to print.
@@ -35,6 +30,7 @@ Colours along the line and Spectrum 512, 24-bit colour and bitplanes, a picture 
 - A sprite editor (Graphics → Sprite Editor…): pictures drawn pixel by pixel with pencil, line, box, ellipse, fill and picker, mirrored if wanted; frames of a sheet, played as an animation, copied, flipped and moved; undo; up to 2048 pixels each way. It lists the pictures a program loads and opens them with their frame size, and saves PNG or `.n68i`.
 - A map editor (Graphics → Map Editor…): levels drawn with a tileset's tiles, resized, saved as the `.amosmap` that MAP LOAD reads.
 - Zoom in the preview and in both editors (−, +, Fit, 1:1, the keys, Cmd/Ctrl with the wheel).
+- SVG drawings in the previews: the manual's figures in Markdown, and `.svg` files in the project folder, sharp at twice their size (with Svg.Skia, MIT).
 
 ### The assembler
 

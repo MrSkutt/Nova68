@@ -85,12 +85,14 @@ public class GraphicsEditorTests
             MAP LOAD "level.amosmap"
             PRINT "SPRITE LOAD 3, not.png"
             """;
-        var pictures = ProgramGraphics.Pictures(program, "/game");
+        var dir = Path.GetFullPath("/game");                       // D:\game on Windows
+        string In(string name) => Path.GetFullPath(Path.Combine(dir, name));
+        var pictures = ProgramGraphics.Pictures(program, dir);
         Assert.Equal(3, pictures.Count);
-        Assert.Equal(("/game/ship_W32_H16_B2.png", 0, false), (pictures[0].Path, pictures[0].W, pictures[0].Tileset));
-        Assert.Equal(("/game/pictures/rocks.png", 16, 16, 4), (pictures[1].Path, pictures[1].W, pictures[1].H, pictures[1].Count));
-        Assert.Equal(("/game/tiles.png", 32, 32, true), (pictures[2].Path, pictures[2].W, pictures[2].H, pictures[2].Tileset));
-        Assert.Equal(["/game/level.amosmap"], ProgramGraphics.Maps(program, "/game"));
+        Assert.Equal((In("ship_W32_H16_B2.png"), 0, false), (pictures[0].Path, pictures[0].W, pictures[0].Tileset));
+        Assert.Equal((In("pictures/rocks.png"), 16, 16, 4), (pictures[1].Path, pictures[1].W, pictures[1].H, pictures[1].Count));
+        Assert.Equal((In("tiles.png"), 32, 32, true), (pictures[2].Path, pictures[2].W, pictures[2].H, pictures[2].Tileset));
+        Assert.Equal([In("level.amosmap")], ProgramGraphics.Maps(program, dir));
     }
 
     [Fact]
