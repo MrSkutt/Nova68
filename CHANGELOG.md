@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Colours that change along a line, as on the Atari ST: a palette or backdrop write lands where the beam is on its line, and `VID_BEAM_X` reads that place. The line list's `COP_HPOS` makes its next entries happen at a place on the line, at no cost to the CPU; any register can change there. Lines with such changes are drawn in pieces; the sprites on a line are found once a line, which makes every frame a little quicker. The line list may have 65,536 entries a frame.
+- The example `spectrum`: Spectrum 512, the Atari ST trick. A 16-colour bitplane picture shows over 13,000 colours: the CPU follows the beam and gives every 32 pixels of every line their own 16. Space shows the same picture in 16 colours. `make_picture.py` ray-traces the picture and picks the colours.
 - The example `chunky`: copper chunky, a plasma in 24-bit colour with no bitmap, the backdrop changed every eight pixels along every line.
 
 - A toolbar in the editor: New, Open, Folder, Save; Run (Continue), Build, Stop; Pause, Step, Over, Frame, Break; the sprite and map editors, the palette and the profiler. The buttons that do nothing right now are greyed out.
