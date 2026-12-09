@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Greenwood has three levels: the morning (as before), the dusk and the night, each in its own light, the dusk and night palettes and skies worked out from the day's (the glows, the lamps, the hearts and the HUD keep theirs; Pip and the creatures change half as much as the forest). A door ends each level, with "ON INTO THE WOOD!" and the level's name shown as the next begins; the score and the hearts go on. In the dusk come big mushrooms that throw Pip about five tiles up, seven and a half with jump held, over thorns and pits and up walls; the night has more bees and harder leaps.
+
 - A tracker in the editor (Music → Tracker…, the toolbar, or an `.amostrk` from the project folder): the tracker of AMOS Like Basic, with patterns, the order list and each channel's own order, instruments, undo, scopes and a library of 70 ready-made instruments. Songs go both ways between it and AMOS Like Basic.
 - What the tracker plays is what a program plays: a Nova 68 of its own in the editor, without a picture, whose ROM plays the song with its 68k player. Changes while it plays are heard at once; a channel can be muted; notes are tried out exactly as the song would play them.
 - Its instrument page is a synth's front panel: wooden cheeks, an LCD with the instrument's name, the scope, sections in the order the sound flows, knobs with a ring of LEDs, buttons with LEDs, faders for the envelope, green screens for the graphs, and a keyboard to play with the mouse.
