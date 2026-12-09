@@ -505,3 +505,6 @@ out/
 
 # made by make_assets.py, a look at the graphics
 examples/asm/greenwood/preview.png
+
+# the user's own experiments
+Test/
