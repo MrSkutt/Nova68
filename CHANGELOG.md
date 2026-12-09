@@ -1,29 +1,45 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (preview)
 
-- Colours that change along a line, as on the Atari ST: a palette or backdrop write lands where the beam is on its line, and `VID_BEAM_X` reads that place. The line list's `COP_HPOS` makes its next entries happen at a place on the line, at no cost to the CPU; any register can change there. Lines with such changes are drawn in pieces; the sprites on a line are found once a line, which makes every frame a little quicker. The line list may have 65,536 entries a frame.
-- The example `spectrum`: Spectrum 512, the Atari ST trick. A 16-colour bitplane picture shows over 13,000 colours: the CPU follows the beam and gives every 32 pixels of every line their own 16. Space shows the same picture in 16 colours. `make_picture.py` ray-traces the picture and picks the colours.
-- The example `chunky`: copper chunky, a plasma in 24-bit colour with no bitmap, the backdrop changed every eight pixels along every line.
+Colours along the line and Spectrum 512, 24-bit colour and bitplanes, a picture format for assembler, a project folder and a toolbar in the editor, and the manual as a book to print.
 
-- A toolbar in the editor: New, Open, Folder, Save; Run (Continue), Build, Stop; Pause, Step, Over, Frame, Break; the sprite and map editors, the palette and the profiler. The buttons that do nothing right now are greyed out.
-- The `.n68i` picture for assembler: a header (format, size, frames, the palette's first colour and count, where the pixels are), the palette, and the frames in the machine's own format: a byte a pixel, bitplanes, RGB565 or RGB888. `nova68.i` names its fields (`IMG_*`, `IMGF_*`). The sprite editor opens and saves it, the preview shows it, Basic's SPRITE/IMAGE/TILE LOAD read it, the sprite editor finds a program's `incbin "….n68i"`, and `nova68-convert picture.png --format 8|planes|16|24` makes one.
+### Video
 
-- Zoom in the picture preview (−, +, Fit, 1:1, the keys and Cmd/Ctrl with the wheel), and more of it in the sprite and map editors (Fit, the animation's and the tiles' size, Cmd/Ctrl with the wheel).
-
-- The editor opens a project folder (File → Open Folder…): its files as a tree on the left, remembered. Source and text open in tabs; the rest in a preview: pictures, Markdown drawn (headings, lists, tables, code, pictures, links), a PDF's first page, a WAV's wave, a program's sizes with Run, a map with Open in the Map Editor, and other files as text or hex.
-
-- 24-bit colour: modes 7 (640 × 360) and 8 (640 × 480) in RGB888, three bytes a pixel; the blitter fills, copies, masks and blends in it (`BLT_RGB888`).
-- Bitplanes: with `VID_CTRL_PLANES` the bitmap of a palette mode is eight bitplanes one after the other in memory (plane k = bit k of the colour), 1–8 of them (`VID_PLANES`), each with its own scroll and address if wanted (`VID_PLANESCROLL`, `VID_PLANEADDR`), the scroll pixel by pixel within a byte.
+- 24-bit colour: modes 7 (640 × 360) and 8 (640 × 480) in RGB888, three bytes a pixel; the blitter fills, copies, masks and blends in it (`BLT_RGB888`). The palette modes and RGB565 are as before.
+- Bitplanes: with `VID_CTRL_PLANES` the bitmap of a palette mode is read as bitplanes one after the other in memory (plane k = bit k of the colour), 1–8 of them (`VID_PLANES`), each with its own scroll and address if wanted (`VID_PLANESCROLL`, `VID_PLANEADDR`), the scroll pixel by pixel within a byte. Without the bit, the bitmap is a byte a pixel as always.
 - `VID_SCROLLX` and `VID_MODULO` for every bitmap mode: the screen a window on a larger picture, panned pixel by pixel; the line list can change them line by line.
-- The sprite editor takes pictures up to 2048 pixels each way (for the blitter).
-- Two examples: `planes` (three silhouettes in bitplanes of their own, each scrolled at its own speed) and `truecolour` (a sunset in 24 bits, panned with the scroll and the modulo).
+- Colours that change along a line, as on the Atari ST: a palette or backdrop write lands where the beam is on its line, and `VID_BEAM_X` reads that place. The line list's `COP_HPOS` makes its next entries happen at a place on the line, at no cost to the CPU; any register can change there. Lines with such changes are drawn in pieces; the sprites on a line are found once a line, which makes every frame a little quicker. The line list may have 65,536 entries a frame.
 
-- Overdrive's fifth part, the raster tube: a lit tube of rasters across the screen and the scroller wrapped round it, the line list choosing for every line of the tube the line of the text that is there on a cylinder. It rolls up and down round the tube, and after 15 seconds sweeps round nearly all of it in a slow, tall wave. Space or the left mouse button goes on to the next part.
-- Overdrive's rotozoomer in calm colours: its texture runs along a loop of muted navy, teal, sage, sand, rose and plum (`calm.i`, made by `make_palette.py`) instead of the rainbow, and the letters in it are ivory.
+### Examples
 
-- A sprite editor in the editor (Graphics → Sprite Editor…): pictures drawn pixel by pixel with pencil, line, box, ellipse, fill and picker, mirrored if wanted; frames of a sheet, played as an animation, copied, flipped and moved; the colours the picture uses; undo. It lists the pictures the Basic program loads and opens them with their frame size; saves PNG in the same layout; exports for assembler as palette indices, colours and an include file.
-- A map editor (Graphics → Map Editor…): levels drawn with a tileset's tiles (pencil, line, box, fill, picker, the right button erases), resized, saved as the `.amosmap` that MAP LOAD reads. It lists the program's MAP LOAD lines with their tiles.
+- `spectrum`: Spectrum 512, the Atari ST trick. A 16-colour bitplane picture shows over 13,000 colours: the CPU follows the beam and gives every 32 pixels of every line their own 16. Space shows the same picture in 16 colours. `make_picture.py` ray-traces the picture and picks the colours.
+- `chunky`: copper chunky, a plasma in 24-bit colour with no bitmap, the backdrop changed every eight pixels along every line.
+- `planes` (three silhouettes in bitplanes of their own, each scrolled at its own speed) and `truecolour` (a sunset in 24 bits, panned with the scroll and the modulo).
+- Overdrive's fifth part, the raster tube: a lit tube of rasters across the screen and the scroller wrapped round it, rolling and sweeping in a slow, tall wave. Space or the left mouse button goes on to the next part. Its rotozoomer now runs along a loop of calm colours (`calm.i`, made by `make_palette.py`).
+
+### Pictures for assembler
+
+- The `.n68i` picture: a header (format, size, frames, the palette's first colour and count, where the pixels are), the palette, and the frames in the machine's own format: a byte a pixel, bitplanes, RGB565 or RGB888. `nova68.i` names its fields (`IMG_*`, `IMGF_*`), so `incbin` and a few lines show it.
+- The sprite editor opens and saves it, the preview shows it, Basic's SPRITE/IMAGE/TILE LOAD read it, the sprite editor finds a program's `incbin "….n68i"`, and `nova68-convert picture.png --format 8|planes|16|24` makes one.
+
+### The editor
+
+- A toolbar: New, Open, Folder, Save; Run (Continue), Build, Stop; Pause, Step, Over, Frame, Break; the sprite and map editors, the palette and the profiler. The buttons that do nothing right now are greyed out.
+- A project folder (File → Open Folder…): its files as a tree on the left, remembered. Source and text open in tabs; the rest in a preview: pictures (with zoom), Markdown drawn, a PDF's first page, a WAV's wave, a program's sizes with Run, a map with Open in the Map Editor, and other files as text or hex.
+- A sprite editor (Graphics → Sprite Editor…): pictures drawn pixel by pixel with pencil, line, box, ellipse, fill and picker, mirrored if wanted; frames of a sheet, played as an animation, copied, flipped and moved; undo; up to 2048 pixels each way. It lists the pictures a program loads and opens them with their frame size, and saves PNG or `.n68i`.
+- A map editor (Graphics → Map Editor…): levels drawn with a tileset's tiles, resized, saved as the `.amosmap` that MAP LOAD reads.
+- Zoom in the preview and in both editors (−, +, Fit, 1:1, the keys, Cmd/Ctrl with the wheel).
+
+### The assembler
+
+- `move16 (Ax)+,(Ay)+`, the 68040's copy of 16 bytes at once, as rmac assembles it.
+
+### The manual
+
+- A book for A4, to print on both sides and bind: a cover and a back, contents with page numbers, part pages, chapters on right-hand pages, the page number with the part or chapter in the outer corner, a wider inner margin, and page references after the links inside it.
+- 14 figures: the memory map, the modes to scale, how a pixel becomes a colour, bitplanes, the layers, scrolling, the beam, sprites, tiles, the blitter, the 68040's registers and more.
+- More in the video and blitter chapters (the modes and which to choose, each pixel format with code, bitplanes; how the blitter works, waiting for it, clearing a screen as fast as possible, measured, bobs, scrolling, blending) and new chapters: The 68040 in brief, Recipes, a Quick reference made from the SDK, and a Glossary.
 
 ## 0.4.0 (preview)
 
