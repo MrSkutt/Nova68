@@ -58,6 +58,13 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `CRT_USER` | `0` | as the user chose (Cmd+T): after a reset |
 | `CRT_OFF` | `1` |  |
 | `CRT_ON` | `2` |  |
+| `VID_FRAME` | `$2E` | W  RW   a monitor round the picture: FRAME_USER, FRAME_NONE or one of: |
+| `FRAME_USER` | `0` | as the user chose (Cmd+B): after a reset |
+| `FRAME_NONE` | `1` |  |
+| `FRAME_C64` | `2` |  |
+| `FRAME_ATARI` | `3` |  |
+| `FRAME_TV` | `4` |  |
+| `FRAME_VGA` | `5` |  |
 | `VID_SCROLLX` | `$30` | L  RW   the bitmap moved this many pixels left (signed; bitplanes too) |
 | `VID_MODULO` | `$34` | L  RW   bytes skipped after each line of the bitmap (each plane's line) |
 | `VID_PLANES` | `$38` | W  RW   bitplanes: how many, 1–8 (0 = 8) |

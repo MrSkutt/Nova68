@@ -53,6 +53,13 @@ VID_CRT_SOFT    equ     $2C             ; W  RW   soft pixels
 CRT_USER        equ     0               ; as the user chose (Cmd+T): after a reset
 CRT_OFF         equ     1
 CRT_ON          equ     2
+VID_FRAME       equ     $2E             ; W  RW   a monitor round the picture: FRAME_USER, FRAME_NONE or one of:
+FRAME_USER      equ     0               ; as the user chose (Cmd+B): after a reset
+FRAME_NONE      equ     1
+FRAME_C64       equ     2
+FRAME_ATARI     equ     3
+FRAME_TV        equ     4
+FRAME_VGA       equ     5
 VID_SCROLLX     equ     $30             ; L  RW   the bitmap moved this many pixels left (signed; bitplanes too)
 VID_MODULO      equ     $34             ; L  RW   bytes skipped after each line of the bitmap (each plane's line)
 VID_PLANES      equ     $38             ; W  RW   bitplanes: how many, 1–8 (0 = 8)

@@ -155,7 +155,7 @@ public sealed class CrtFilter
 /// </summary>
 public static class CrtSettings
 {
-    private sealed record Stored(bool On, int[] Values);
+    private sealed record Stored(bool On, int[] Values, string? Frame = null);
 
     public static string File => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Nova68", "crt.json");
 
@@ -179,7 +179,34 @@ public static class CrtSettings
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(File)!);
-            System.IO.File.WriteAllText(File, System.Text.Json.JsonSerializer.Serialize(new Stored(on, values)));
+            System.IO.File.WriteAllText(File, System.Text.Json.JsonSerializer.Serialize(new Stored(on, values, LoadFrame())));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    /// <summary>The monitor round the picture: a built-in one's name, a picture file, or null for none.</summary>
+    public static string? LoadFrame()
+    {
+        try
+        {
+            if (System.IO.File.Exists(File) && System.Text.Json.JsonSerializer.Deserialize<Stored>(System.IO.File.ReadAllText(File)) is { } s)
+                return string.IsNullOrWhiteSpace(s.Frame) ? null : s.Frame;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+        }
+        return null;
+    }
+
+    public static void SaveFrame(string? frame)
+    {
+        var (look, values) = Load();
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(File)!);
+            System.IO.File.WriteAllText(File, System.Text.Json.JsonSerializer.Serialize(new Stored(look is not null, values, frame)));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

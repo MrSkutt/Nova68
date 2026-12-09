@@ -901,6 +901,17 @@ public sealed class CodeGen
                 Emit("        move.w  d0,VID+VID_CRT");
                 break;
             }
+            case "SCREEN FRAME":
+            {
+                // SCREEN FRAME "TV": a monitor round the picture, as in AMOS Like Basic; OFF: none
+                string[] names = ["C64", "ATARI", "TV", "VGA"];
+                if (c.Args.Count != 1 || c.Args[0] is not StrExpr { Value: var name }
+                    || (name.ToUpperInvariant() != "OFF" && Array.IndexOf(names, name.ToUpperInvariant()) < 0))
+                    throw new BasicError(c.Line, "SCREEN FRAME needs a monitor in quotes, \"C64\", \"Atari\", \"TV\" or \"VGA\", or OFF");
+                var mode = name.ToUpperInvariant() == "OFF" ? 1 : Array.IndexOf(names, name.ToUpperInvariant()) + 2;
+                Emit($"        move.w  #{mode},VID+VID_FRAME");
+                break;
+            }
             case "SCREEN ON" or "SCREEN OFF":
                 Need(1);
                 ToInt(c.Args[0]);

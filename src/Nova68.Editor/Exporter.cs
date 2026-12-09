@@ -12,7 +12,7 @@ public static class Exporter
     // The editor's own files, which the machine does not need
     private static readonly string[] EditorOnly =
     [
-        "Avalonia", "AvaloniaEdit", "SkiaSharp", "HarfBuzzSharp", "libSkiaSharp", "libHarfBuzzSharp", "libAvaloniaNative",
+        "Avalonia", "AvaloniaEdit", "HarfBuzzSharp", "libHarfBuzzSharp", "libAvaloniaNative",
         "av_libglesv2", "Tmds.DBus", "MicroCom", "Nova68.dll", "Nova68.deps.json", "Nova68.runtimeconfig",
         "Nova68.exe", "nova68-asm", "nova68-convert", "createdump",
     ];

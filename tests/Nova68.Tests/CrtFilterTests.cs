@@ -36,3 +36,30 @@ public class CrtFilterTests
         Assert.Equal(6, CrtFilter.ScaleFor(180, 1080));
     }
 }
+
+public class MonitorFrameTests
+{
+    [Theory]
+    [InlineData("C64", 16 / 9.0)]
+    [InlineData("Atari", 16 / 9.0)]
+    [InlineData("TV", 4 / 3.0)]
+    [InlineData("VGA", 4 / 3.0)]
+    public void A_monitor_has_its_glass_the_shape_of_the_picture_inside_the_window(string name, double aspect)
+    {
+        var frame = Nova68.Host.MonitorFrame.Find(name);
+        Assert.NotNull(frame);
+        foreach (var (w, h) in new[] { (1280, 720), (800, 800), (2000, 900) })
+        {
+            using var layers = frame!.Render(w, h, aspect);
+            var g = layers.Glass;
+            Assert.True(g.Left > 0 && g.Top > 0 && g.Right < w && g.Bottom < h, $"{name} {w}×{h}: the glass {g} outside the window");
+            Assert.Equal(aspect, g.Width / g.Height, 2);
+            Assert.True(g.Width > w * 0.45 || g.Height > h * 0.45, "the monitor as big as fits");
+            // Under: the monitor and the wall, covering the window; over: see-through in the glass's middle
+            Assert.Equal(255, layers.Under.GetPixel(2, 2).Alpha);
+            Assert.InRange(layers.Over.GetPixel((int)g.MidX, (int)g.MidY).Alpha, 0, 40);          // only the glass's faint light
+            Assert.Equal(255, layers.Over.GetPixel((int)g.Left + 1, (int)g.Top + 1).Alpha);   // a rounded corner covered
+        }
+        Assert.Null(Nova68.Host.MonitorFrame.Find("Amiga"));
+    }
+}

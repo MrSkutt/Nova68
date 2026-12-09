@@ -4,6 +4,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Nova68.Host;
 
 namespace Nova68.Editor;
@@ -28,6 +29,7 @@ public sealed class CrtSettingsWindow : Window
 
     private readonly CheckBox _on = new() { Content = "The picture tube effect on (Cmd+T in the machine)", FontWeight = FontWeight.SemiBold };
     private readonly ComboBox _looks = new() { MinWidth = 180 };
+    private readonly ComboBox _frames = new() { MinWidth = 180 };
     private readonly Slider[] _sliders = new Slider[6];
     private readonly TextBlock[] _values = new TextBlock[6];
     private readonly TextBox _line = new() { IsReadOnly = true, FontFamily = Palette.Mono, FontSize = 12 };
@@ -69,6 +71,38 @@ public sealed class CrtSettingsWindow : Window
         }
         panel.Children.Add(grid);
 
+        // A monitor round the picture (Cmd+B in the machine): none, the built-in ones, or a picture of one
+        _frames.ItemsSource = new[] { "None" }.Concat(MonitorFrame.BuiltIn.Select(b => b.Title)).Append("A picture of your own…").ToList();
+        var frames = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { Dim("Monitor"), _frames } };
+        frames.Children[0].VerticalAlignment = VerticalAlignment.Center;
+        ToolTip.SetTip(_frames, "A monitor round the picture, drawn at the window's size; the effect falls on its glass. " +
+                                "Your own: a PNG of a monitor with its glass see-through.");
+        panel.Children.Add(frames);
+        ShowFrame(CrtSettings.LoadFrame());
+        _frames.SelectionChanged += async (_, _) =>
+        {
+            if (_updating || _frames.SelectedIndex < 0) return;
+            string? frame;
+            if (_frames.SelectedIndex == 0) frame = null;
+            else if (_frames.SelectedIndex <= MonitorFrame.BuiltIn.Length) frame = MonitorFrame.BuiltIn[_frames.SelectedIndex - 1].Name;
+            else
+            {
+                var files = await StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions
+                {
+                    Title = "A picture of a monitor, its glass see-through",
+                    FileTypeFilter = [new Avalonia.Platform.Storage.FilePickerFileType("PNG") { Patterns = ["*.png"] }],
+                });
+                frame = files.Count > 0 ? files[0].TryGetLocalPath() : null;
+                if (frame is null || MonitorFrame.Find(frame) is null)
+                {
+                    ShowFrame(CrtSettings.LoadFrame());
+                    return;
+                }
+            }
+            CrtSettings.SaveFrame(frame);
+            ShowFrame(frame);
+        };
+
         var copy = new Button { Content = "Copy", Padding = new Thickness(12, 4) };
         copy.Click += async (_, _) =>
         {
@@ -97,6 +131,14 @@ public sealed class CrtSettingsWindow : Window
         Palette.Changed += ApplyTheme;
         Closed += (_, _) => Palette.Changed -= ApplyTheme;
         ApplyTheme();
+    }
+
+    private void ShowFrame(string? frame)
+    {
+        _updating = true;
+        var builtIn = Array.FindIndex(MonitorFrame.BuiltIn, b => b.Name == frame);
+        _frames.SelectedIndex = frame is null ? 0 : builtIn >= 0 ? builtIn + 1 : MonitorFrame.BuiltIn.Length + 1;
+        _updating = false;
     }
 
     private TextBlock Dim(string text)
