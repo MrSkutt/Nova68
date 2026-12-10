@@ -34,6 +34,9 @@ UI = [  # the interface's colours: their names are the assembler's C_… constan
     ('buttonedge', (170, 172, 184)), ('red', (255, 96, 88)), ('reddark', (196, 58, 52)),
     ('grey', (206, 207, 214)), ('greydark', (164, 166, 176)), ('grip', (150, 152, 164)),
     ('green', (52, 199, 89)), ('greendark', (32, 140, 60)), ('stripe', (246, 247, 250)),
+    # the accent colours the Control Panel offers (the accent itself is colour 9, its light 10)
+    ('swatch0', (52, 120, 246)), ('swatch1', (136, 84, 224)), ('swatch2', (222, 72, 150)), ('swatch3', (220, 56, 60)),
+    ('swatch4', (236, 122, 24)), ('swatch5', (204, 152, 0)), ('swatch6', (36, 160, 72)), ('swatch7', (112, 116, 130)),
 ]
 for i, (n, c) in enumerate(UI): col(n, c, i)
 

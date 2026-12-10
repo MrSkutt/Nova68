@@ -293,7 +293,7 @@ The example `spectrum` does it the Atari ST's way. A 16-colour picture in four b
 
 ## The picture tube
 
-The host can show the picture as on a television or a monitor of the time: scanlines, a curved glass, the phosphor's stripes, darker corners and soft pixels. The user chooses it (Cmd+T in the machine's window, **View → CRT Settings…** in the editor); a program that wants a look of its own asks for it in `VID_CRT`. Its wish wins until the user presses Cmd+T, and a reset gives the choice back to the user. The effect is drawn as the picture is shown: it changes nothing in the picture the program draws, and costs it no time.
+The host can show the picture as on a television or a monitor of the time: scanlines, a curved glass, the phosphor's stripes, darker corners and soft pixels. The user chooses it (Cmd+T in the machine's window, **View → CRT Settings…** in the editor); a program that wants a look of its own asks for it in `VID_CRT`. Its wish wins until the user presses Cmd+T, and a reset gives the choice back to the user. NovaOS's Control Panel asks in the same way, and since the ROM leaves both registers as they are when it starts a program, the look chosen there stays for the programs started from NovaOS, unless they ask for their own. The effect is drawn as the picture is shown: it changes nothing in the picture the program draws, and costs it no time.
 
 ```asm
         move.w  #75,VID+VID_CRT_SCAN            ; the arcade monitor look
