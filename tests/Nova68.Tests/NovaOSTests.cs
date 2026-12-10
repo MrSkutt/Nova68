@@ -99,6 +99,52 @@ public class NovaOSTests
         finally { Directory.Delete(dir, true); }
     }
 
+    [Fact]
+    public void DirInfo_lists_every_file_with_its_size_and_time_and_Time_tells_the_clock()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-dir-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "sub"));
+        Directory.CreateDirectory(Path.Combine(dir, "bin"));            // build folders are left out
+        File.WriteAllText(Path.Combine(dir, "b.txt"), "hello");
+        File.WriteAllBytes(Path.Combine(dir, "a.n68"), new byte[1234]);
+        File.WriteAllText(Path.Combine(dir, ".hidden"), "");
+        var changed = new DateTime(2026, 12, 10, 14, 32, 0, DateTimeKind.Local);
+        File.SetLastWriteTime(Path.Combine(dir, "b.txt"), changed);
+        try
+        {
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Reset();
+            (int Size, uint Time, string Name)? Entry(int i)
+            {
+                m.Bus.Ram[0x200000] = 0;                                    // the folder: the top
+                m.Bus.Write32(0xFF05_0004, 0x200000);
+                m.Bus.Write32(0xFF05_0008, (uint)i);
+                m.Bus.Write32(0xFF05_000C, 0x200100);
+                m.Bus.Write32(0xFF05_0000, 9);
+                if ((int)m.Bus.Read32(0xFF05_0010) <= 0) return null;
+                var name = System.Text.Encoding.UTF8.GetString(m.Bus.Ram, 0x200108, 56).Split('\0')[0];
+                return ((int)m.Bus.Read32(0x200100), m.Bus.Read32(0x200104), name);
+            }
+            Assert.Equal("sub/", Entry(0)!.Value.Name);
+            Assert.Equal(-1, Entry(0)!.Value.Size);
+            Assert.Equal(("a.n68", 1234), (Entry(1)!.Value.Name, Entry(1)!.Value.Size));
+            Assert.Equal("b.txt", Entry(2)!.Value.Name);
+            Assert.Equal((uint)(changed - DateTime.UnixEpoch).TotalSeconds, Entry(2)!.Value.Time);   // the wall clock's time
+            Assert.Null(Entry(3));
+
+            m.Bus.Write32(0xFF05_0004, 0x200200);
+            m.Bus.Write32(0xFF05_0000, 10);
+            var now = DateTime.Now;
+            var time = m.Bus.Read32(0xFF05_0010);
+            Assert.InRange((int)(time >> 16), 0, 23);
+            Assert.Equal(now.Year, m.Bus.Read16(0x200200));
+            Assert.Equal(now.Month, m.Bus.Read8(0x200202));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     private static void Build(string source, string text)
     {
         File.WriteAllText(source, text);

@@ -158,7 +158,7 @@ public sealed class HostInterface : IDevice, IDisposable
     /// <summary>
     /// Entry n of a folder, every file in it, for a file manager: the folders first (with a / after the
     /// name), then the files, each in alphabetical order, hidden ones and build folders left out. The
-    /// 64 bytes: the size (−1 for a folder) and the time it was last changed (seconds since 1970),
+    /// 64 bytes: the size (−1 for a folder) and the time it was last changed (local time, as seconds since 1970),
     /// longs, big endian, then the name, UTF-8 and zero-terminated, at most 55 bytes.
     /// </summary>
     private int DirInfo(uint pathAddress, int index, uint buffer)
@@ -180,7 +180,8 @@ public sealed class HostInterface : IDevice, IDisposable
         while (Encoding.UTF8.GetByteCount(name) > DirEntrySize - 9) name = name.EndsWith('/') ? name[..^2] + "/" : name[..^1];
         var at = (int)buffer;
         BinaryPrimitives.WriteInt32BigEndian(_ram.AsSpan(at), (int)Math.Clamp(size, -1, int.MaxValue));
-        BinaryPrimitives.WriteUInt32BigEndian(_ram.AsSpan(at + 4), (uint)Math.Clamp(new DateTimeOffset(time).ToUnixTimeSeconds(), 0, uint.MaxValue));
+        var local = (long)(time.ToLocalTime() - DateTime.UnixEpoch).TotalSeconds;   // the clock on the wall, as TIME gives it
+        BinaryPrimitives.WriteUInt32BigEndian(_ram.AsSpan(at + 4), (uint)Math.Clamp(local, 0, uint.MaxValue));
         return WriteString(name, buffer + 8, DirEntrySize - 8);
     }
 

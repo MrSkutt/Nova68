@@ -204,10 +204,12 @@ What is not in a state: the keys held now (they are as you hold them), and the f
 
 Started without a program (the app on its own, or **Build → Start the Machine** in the editor), the machine starts NovaOS: a desktop over the examples, with a menu bar and a clock at the top, the drive *Nova HD* at the top right, and a window onto it. Hold Shift while it starts for the ROM's program list instead.
 
-- **Windows:** drag one by its title bar, size it from its bottom right corner, scroll it with the wheel, and close it with the red button (or Cmd/Ctrl+W). A click brings it to the front; the one in front has the darker title bar.
+- **Windows:** drag one by its title bar, size it from its bottom right corner, scroll it with the wheel, and close it with the red button (or Cmd/Ctrl+W). The green button, or a double-click on the title bar, makes it as large as the screen, and again back. A click brings it to the front; the one in front has the darker title bar.
 - **Opening:** a double-click on a folder opens it in a window of its own (one already open comes forward); on a program (`.n68`) it starts the program. When the program ends, NovaOS comes back with its windows where they were. A game that never ends: F12 resets the machine, and NovaOS starts again.
+- **Texts:** a double-click on a source (`.s`, `.i`), a Basic program (`.bas`), notes (`.md`, `.txt`) or another file that is not a picture or music shows it in a window, its lines numbered, each letter the same width so that code lines up, tabs every eighth column. Up and Down scroll a line, Page Up and Page Down a page, Home and End to the top and the end. UTF-8 is read: å, ä, ö, é and ü are in the font, and dashes and quotes become their nearest.
+- **View:** *as Icons* or *as List* for the front folder; the list shows each file's size and when it was changed.
 - **Keys:** the arrows choose in the front window, Return opens, Backspace shows the folder above, Esc closes a menu.
-- **Menus:** *NovaOS* has About NovaOS and Program List (the ROM's list); *File* has Open, Close Window, Enclosing Folder and Nova HD.
+- **Menus:** *NovaOS* has About NovaOS and Program List (the ROM's list); *File* has Open, Close Window, Enclosing Folder and Nova HD; *View* as Icons and as List.
 
 NovaOS is a program on the drive (`examples/system/novaos.s`), in 68040 assembler. Each window keeps its own picture, drawn by the CPU when its contents change; the blitter puts the screen together from the desktop, the windows with their shadows and the menu bar whenever something moves, and the pointer is a sprite. It reads the screen's size from the video chip, so another mode is a change of one line. It starts programs with the ROM's Run call, which starts NovaOS again when they end; its windows are kept in `novaos.cfg` beside it.
 

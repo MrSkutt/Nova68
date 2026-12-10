@@ -24,9 +24,13 @@ C_REDDARK        equ     20
 C_GREY           equ     21
 C_GREYDARK       equ     22
 C_GRIP           equ     23
+C_GREEN          equ     24
+C_GREENDARK      equ     25
+C_STRIPE         equ     26
 
 FONT_H          equ     10
-FONT_ROWS       equ     96              ; where the rows start in font.bin
+FONT_ROWS       equ     104             ; where the rows start in font.bin
+FONT_GLYPHS     equ     103             ; ASCII 32–126, then äåöÄÅÖéü
 DESK_TOP        equ     $1E306E
 I_DRIVE          equ     0
 I_FOLDER         equ     1
@@ -38,6 +42,7 @@ I_PIC            equ     6
 I_MUSIC          equ     7
 I_FILE           equ     8
 ICONS           equ     9
+SMALL_ICONS     equ     9216           ; the 16 × 16 ones, after the others
 P_POINTER        equ     0
 P_POINTER_W      equ     12
 P_POINTER_H      equ     19
@@ -53,9 +58,24 @@ P_CLOSEDOWN_H    equ     12
 P_CLOSEOFF       equ     772
 P_CLOSEOFF_W     equ     12
 P_CLOSEOFF_H     equ     12
-P_STAR           equ     916
+P_ZOOM           equ     916
+P_ZOOM_W         equ     12
+P_ZOOM_H         equ     12
+P_ZOOMDOWN       equ     1060
+P_ZOOMDOWN_W     equ     12
+P_ZOOMDOWN_H     equ     12
+P_ZOOMOFF        equ     1204
+P_ZOOMOFF_W      equ     12
+P_ZOOMOFF_H      equ     12
+P_CHECK          equ     1348
+P_CHECK_W        equ     8
+P_CHECK_H        equ     8
+P_CHECKWHITE     equ     1412
+P_CHECKWHITE_W   equ     8
+P_CHECKWHITE_H   equ     8
+P_STAR           equ     1476
 P_STAR_W         equ     14
 P_STAR_H         equ     14
-P_BIGSTAR        equ     1112
+P_BIGSTAR        equ     1672
 P_BIGSTAR_W      equ     48
 P_BIGSTAR_H      equ     48
