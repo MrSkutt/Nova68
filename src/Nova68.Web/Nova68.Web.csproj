@@ -47,7 +47,7 @@
       <ExamplesStage>$(IntermediateOutputPath)examples-drive</ExamplesStage>
     </PropertyGroup>
     <ItemGroup>
-      <DriveFile Include="$(ExamplesDir)/**/*.n68;$(ExamplesDir)/**/*.n68s;$(ExamplesDir)/**/*.png;$(ExamplesDir)/**/*.n68i;$(ExamplesDir)/**/*.s;$(ExamplesDir)/**/*.i;$(ExamplesDir)/**/*.bas" Exclude="$(ExamplesDir)/**/bin/**;$(ExamplesDir)/**/obj/**" />
+      <DriveFile Include="$(ExamplesDir)/**/*.n68;$(ExamplesDir)/**/*.n68s;$(ExamplesDir)/**/*.png;$(ExamplesDir)/**/*.n68i;$(ExamplesDir)/**/*.s;$(ExamplesDir)/**/*.i;$(ExamplesDir)/**/*.bas" Exclude="$(ExamplesDir)/**/bin/**;$(ExamplesDir)/**/obj/**;$(ExamplesDir)/**/.trash/**" />
     </ItemGroup>
     <RemoveDir Directories="$(ExamplesStage)" />
     <Copy SourceFiles="@(DriveFile)" DestinationFiles="@(DriveFile->'$(ExamplesStage)/%(RecursiveDir)%(Filename)%(Extension)')" />

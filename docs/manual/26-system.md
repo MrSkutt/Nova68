@@ -85,8 +85,12 @@ A folder on the host computer is mounted as a drive. The program writes the argu
 | 8 | SETDIR | Folder ("" = the top) | – | – | The current folder: relative paths start there, paths starting with `/` at the top. 0, or an error if it is not a folder. The ROM sets it to a program's folder before starting it, so a program finds its files beside it |
 | 9 | DIRINFO | Folder ("" = the top) | Index | Buffer (64 bytes) | Entry n of a folder, every file in it, for a file manager: the folders first (`name/`), then the files, each in alphabetical order; hidden entries and `bin`/`obj` left out. The buffer: the size (long, −1 for a folder), the time it was last changed (long, local time as seconds since 1970), then the name, UTF-8 and zero-terminated, at most 55 bytes. The name's length, 0 when there are no more |
 | 10 | TIME | 0, or a buffer (5 bytes) | – | – | The computer's clock, the local time: hours << 16 \| minutes << 8 \| seconds. With a buffer, the date in it: the year (word), the month, the day and the day of the week (0 = Sunday) |
+| 11 | MKDIR | Path | – | – | A new folder, in a folder that is there. 0 |
+| 12 | RENAME | Path | New path | – | A file or a folder renamed, or moved when the new path is in another folder. Nothing is replaced: a new path that is taken gives −9. 0 |
+| 13 | COPY | Path | The copy's path | – | A file copied, or a folder with everything in it. Nothing is replaced (−9), and a folder cannot be copied into itself (−6). 0 |
+| 14 | DELETE | Path | – | – | A file, or a folder with everything in it, deleted for good (NovaOS moves things to its Trash, the hidden folder `.trash` at the top, and only deletes when it is emptied). 0 |
 
 - **Modes:** 0 read, 1 write (creates or empties), 2 read and write (existing file), 3 append (creates the file if it is missing).
 - **Paths** are relative to the mounted folder. Both `/` and `\` work as separators, and a leading `/` means the drive's root. Paths that point out of the folder give an access error.
 - **Buffers** must lie entirely in RAM.
-- **Error codes:** −1 not found, −2 bad handle, −3 access denied, −4 too many open files, −5 I/O error, −6 bad argument, −7 no drive mounted, −8 unknown command.
+- **Error codes:** −1 not found, −2 bad handle, −3 access denied, −4 too many open files, −5 I/O error, −6 bad argument, −7 no drive mounted, −8 unknown command, −9 the name is taken.

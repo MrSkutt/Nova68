@@ -350,6 +350,10 @@ HOST_DIRINFO    equ     9               ; ARG0 = folder, ARG1 = index, ARG2 = bu
                                         ;   (local, seconds since 1970), then the name (zero-terminated, at most 55 bytes)
 HOST_TIME       equ     10              ; ARG0 = 0 or a buffer for year.w, month.b, day.b, weekday.b (0 = Sunday)
                                         ;   → hours << 16 | minutes << 8 | seconds, the local time
+HOST_MKDIR      equ     11              ; ARG0 = path → 0: a new folder
+HOST_RENAME     equ     12              ; ARG0 = path, ARG1 = new path (another folder: moved there) → 0
+HOST_COPY       equ     13              ; ARG0 = path, ARG1 = the copy's path, a folder with all in it → 0
+HOST_DELETE     equ     14              ; ARG0 = path, a folder with all in it, for good → 0
 
 ERR_NOT_FOUND   equ     -1
 ERR_BAD_HANDLE  equ     -2
@@ -359,6 +363,7 @@ ERR_IO          equ     -5
 ERR_BAD_ARG     equ     -6
 ERR_NO_DRIVE    equ     -7
 ERR_BAD_CMD     equ     -8
+ERR_EXISTS      equ     -9              ; MKDIR, RENAME, COPY: the new path is taken
 ERR_NOT_PROGRAM equ     -20             ; from the ROM: not a runnable .n68 program
 ERR_TOO_BIG     equ     -21             ; from the ROM: the program does not fit in RAM
 ERR_NOT_SONG    equ     -22             ; from the ROM: not an .n68s song

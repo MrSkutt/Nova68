@@ -290,9 +290,24 @@ def icon_doc(kind):
         p.poly([(14, 11), (24, 9), (24, 12), (14, 14)], 'mus')
     return p
 
+def icon_trash(full):
+    """A metal can with a lid; full, papers over its top."""
+    p = Pic(32, 32)
+    p.poly([(7, 11), (25, 11), (23, 30), (9, 30)], 'metal1')
+    p.poly([(7, 11), (11, 11), (11.5, 30), (9, 30)], 'metal0')
+    for x in (13, 17, 21): p.line(x, 14, x - (x - 16) / 8, 27, 'metal3')
+    if full:
+        p.poly([(8, 9), (14, 2), (19, 7), (13, 10)], 'page'); p.line(8, 9, 14, 2, 'pageol'); p.line(14, 2, 19, 7, 'pageol')
+        p.poly([(15, 9), (23, 1), (27, 6), (21, 10)], 'pagefold'); p.line(15, 9, 23, 1, 'pageol'); p.line(23, 1, 27, 6, 'pageol')
+    else:
+        p.rect(13, 5, 6, 2, 'metal3')
+    p.rrect(5, 7, 22, 4, 1, 'metal2')
+    p.rect(6, 7, 20, 1, 'metal0')
+    return p.outline()
+
 ICONS = [('drive', icon_drive()), ('folder', icon_folder()), ('app', icon_app()), ('bas', icon_doc('bas')),
          ('src', icon_doc('src')), ('text', icon_doc('text')), ('pic', icon_doc('pic')), ('music', icon_doc('music')),
-         ('file', icon_doc('file'))]
+         ('file', icon_doc('file')), ('trash', icon_trash(False)), ('trashfull', icon_trash(True))]
 
 def small(pic):
     """An icon at half its size, for lists: each 2 × 2 block as its lower right pixel, or any that
@@ -406,7 +421,7 @@ if len(sys.argv) > 1:
         def chunk(t, d): return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d))
         open(os.path.join(sys.argv[1], name), 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', len(rows_[0]), len(rows_), 8, 2, 0, 0, 0))
                                                            + chunk(b'IDAT', zlib.compress(raw, 9)) + chunk(b'IEND', b''))
-    sheet = Pic(32 * 9 + 8 * 9, 140)
+    sheet = Pic(40 * len(ICONS), 140)
     for i, (_, pic) in enumerate(ICONS):
         sp = small(pic)
         for y in range(16):

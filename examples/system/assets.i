@@ -42,8 +42,10 @@ I_TEXT           equ     5
 I_PIC            equ     6
 I_MUSIC          equ     7
 I_FILE           equ     8
-ICONS           equ     9
-SMALL_ICONS     equ     9216           ; the 16 × 16 ones, after the others
+I_TRASH          equ     9
+I_TRASHFULL      equ     10
+ICONS           equ     11
+SMALL_ICONS     equ     11264           ; the 16 × 16 ones, after the others
 P_POINTER        equ     0
 P_POINTER_W      equ     12
 P_POINTER_H      equ     19

@@ -32,6 +32,10 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdSetDir = 8;   // Arg0 = a folder ("" = the drive's top): relative paths start there → 0 or an error
     public const uint CmdDirInfo = 9;  // Arg0 = folder path, Arg1 = index, Arg2 = buffer (64 bytes) → the name's length, 0 = no more
     public const uint CmdTime = 10;    // Arg0 = 0 or a buffer for the date (year.w, month.b, day.b, weekday.b) → hours << 16 | minutes << 8 | seconds
+    public const uint CmdMakeDir = 11; // Arg0 = path → 0
+    public const uint CmdRename = 12;  // Arg0 = path, Arg1 = its new path (in another folder: moved there) → 0
+    public const uint CmdCopy = 13;    // Arg0 = path, Arg1 = the copy's path; a folder with all in it → 0
+    public const uint CmdDelete = 14;  // Arg0 = path; a folder with all in it → 0
 
     public const uint ModeRead = 0;
     public const uint ModeWrite = 1;     // create or empty
@@ -46,6 +50,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const int ErrBadArgument = -6;
     public const int ErrNoDrive = -7;
     public const int ErrBadCommand = -8;
+    public const int ErrExists = -9;      // MKDIR, RENAME, COPY: something already has that name
 
     public const int MaxFiles = 16;
     private const int MaxPath = 1024;
@@ -122,6 +127,10 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdSetDir => SetDir(_arg0),
                 CmdDirInfo => DirInfo(_arg0, (int)_arg1, _arg2),
                 CmdTime => Time(_arg0),
+                CmdMakeDir => MakeDir(_arg0),
+                CmdRename => MoveOrCopy(_arg0, _arg1, copy: false),
+                CmdCopy => MoveOrCopy(_arg0, _arg1, copy: true),
+                CmdDelete => Delete(_arg0),
                 _ => ErrBadCommand,
             };
         }
@@ -197,6 +206,76 @@ public sealed class HostInterface : IDevice, IDisposable
             _ram[buffer + 4] = (byte)now.DayOfWeek;
         }
         return now.Hour << 16 | now.Minute << 8 | now.Second;
+    }
+
+    /// <summary>A new folder; its parent must be there.</summary>
+    private int MakeDir(uint pathAddress)
+    {
+        if (_root is null) return ErrNoDrive;
+        if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
+        if (Resolve(path) is not { } full) return ErrAccess;
+        if (System.IO.File.Exists(full) || Directory.Exists(full)) return ErrExists;
+        if (!Directory.Exists(Path.GetDirectoryName(full))) return ErrNotFound;
+        Directory.CreateDirectory(full);
+        return 0;
+    }
+
+    /// <summary>
+    /// A file or a folder renamed or moved (another folder in the new path), or copied, a folder
+    /// with everything in it. Nothing is replaced: a new path that is taken gives ErrExists, and a
+    /// folder cannot go into itself. A new name that differs only in case renames, on any computer.
+    /// </summary>
+    private int MoveOrCopy(uint fromAddress, uint toAddress, bool copy)
+    {
+        if (_root is null) return ErrNoDrive;
+        if (ReadString(fromAddress) is not { } fromPath || ReadString(toAddress) is not { } toPath) return ErrBadArgument;
+        if (Resolve(fromPath) is not { } from || Resolve(toPath) is not { } to) return ErrAccess;
+        var isFolder = Directory.Exists(from);
+        if (!isFolder && !System.IO.File.Exists(from)) return ErrNotFound;
+        if (!Directory.Exists(Path.GetDirectoryName(to))) return ErrNotFound;
+        if (string.Equals(from, to, StringComparison.Ordinal)) return copy ? ErrExists : 0;
+        var caseOnly = !copy && string.Equals(from, to, StringComparison.OrdinalIgnoreCase);
+        if (!caseOnly && (System.IO.File.Exists(to) || Directory.Exists(to))) return ErrExists;
+        if (isFolder && to.StartsWith(from + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return ErrBadArgument;
+        if (copy)
+        {
+            if (isFolder) CopyFolder(from, to);
+            else System.IO.File.Copy(from, to);
+            return 0;
+        }
+        if (caseOnly)                       // through another name, for computers that ignore case
+        {
+            var step = to + ".renaming-" + Guid.NewGuid().ToString("N")[..8];
+            Move(from, step, isFolder);
+            from = step;
+        }
+        Move(from, to, isFolder);
+        return 0;
+
+        static void Move(string from, string to, bool isFolder)
+        {
+            if (isFolder) Directory.Move(from, to);
+            else System.IO.File.Move(from, to);
+        }
+    }
+
+    private static void CopyFolder(string from, string to)
+    {
+        Directory.CreateDirectory(to);
+        foreach (var file in Directory.GetFiles(from)) System.IO.File.Copy(file, Path.Combine(to, Path.GetFileName(file)));
+        foreach (var folder in Directory.GetDirectories(from)) CopyFolder(folder, Path.Combine(to, Path.GetFileName(folder)));
+    }
+
+    /// <summary>A file, or a folder with everything in it, gone for good.</summary>
+    private int Delete(uint pathAddress)
+    {
+        if (_root is null) return ErrNoDrive;
+        if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
+        if (Resolve(path) is not { } full) return ErrAccess;
+        if (Directory.Exists(full)) Directory.Delete(full, recursive: true);
+        else if (System.IO.File.Exists(full)) System.IO.File.Delete(full);
+        else return ErrNotFound;
+        return 0;
     }
 
     /// <summary>The current folder: the ROM sets it to a program's folder before starting it.</summary>

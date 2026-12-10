@@ -149,6 +149,62 @@ public class NovaOSTests
         finally { Directory.Delete(dir, true); }
     }
 
+    [Fact]
+    public void The_host_makes_folders_and_renames_moves_copies_and_deletes_but_never_replaces()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-files-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "a", "deep"));
+        File.WriteAllText(Path.Combine(dir, "a", "deep", "x.txt"), "x");
+        File.WriteAllText(Path.Combine(dir, "note.txt"), "note");
+        var outside = Path.Combine(Path.GetTempPath(), $"nova68-outside-{Guid.NewGuid():N}");
+        try
+        {
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Reset();
+            int Run(uint command, string a, string b = "")
+            {
+                var at = 0x200000;
+                foreach (var (text, arg) in new[] { (a, 0xFF05_0004u), (b, 0xFF05_0008u) })
+                {
+                    var bytes = System.Text.Encoding.UTF8.GetBytes(text + "\0");
+                    bytes.CopyTo(m.Bus.Ram, at);
+                    m.Bus.Write32(arg, (uint)at);
+                    at += 0x400;
+                }
+                m.Bus.Write32(0xFF05_0000, command);
+                return (int)m.Bus.Read32(0xFF05_0010);
+            }
+            const uint MkDir = 11, Rename = 12, Copy = 13, Delete = 14;
+            Assert.Equal(0, Run(MkDir, "/new"));
+            Assert.True(Directory.Exists(Path.Combine(dir, "new")));
+            Assert.Equal(-9, Run(MkDir, "/new"));                              // taken
+            Assert.Equal(-1, Run(MkDir, "/none/new"));                         // no such folder to put it in
+            Assert.Equal(0, Run(Rename, "/note.txt", "/new/moved.txt"));       // moved and renamed
+            Assert.Equal("note", File.ReadAllText(Path.Combine(dir, "new", "moved.txt")));
+            Assert.Equal(0, Run(Copy, "/a", "/new/a copy"));                   // a folder, all in it
+            Assert.Equal("x", File.ReadAllText(Path.Combine(dir, "new", "a copy", "deep", "x.txt")));
+            Assert.Equal(-9, Run(Copy, "/a", "/new/a copy"));                  // never replaced
+            Assert.Equal(-9, Run(Rename, "/new/moved.txt", "/new/a copy"));
+            Assert.Equal(-6, Run(Copy, "/a", "/a/deep/a"));                    // not into itself
+            Assert.Equal(-6, Run(Rename, "/a", "/a/deep/a"));
+            Assert.Equal(0, Run(Rename, "/new/moved.txt", "/new/MOVED.txt"));  // only its case
+            Assert.Equal(["MOVED.txt"], Directory.GetFiles(Path.Combine(dir, "new"), "*.txt").Select(Path.GetFileName));
+            Assert.Equal(-3, Run(Copy, "/a", "../" + Path.GetFileName(outside)));   // never out of the drive
+            Assert.False(Directory.Exists(outside));
+            Assert.Equal(-3, Run(Delete, "/"));                                // nor the drive itself
+            Assert.Equal(0, Run(Delete, "/a"));
+            Assert.False(Directory.Exists(Path.Combine(dir, "a")));
+            Assert.Equal(-1, Run(Delete, "/a"));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+            if (Directory.Exists(outside)) Directory.Delete(outside, true);
+        }
+    }
+
     // A drive with NovaOS and one more file in its top folder (after system/ in the list)
     private static string DriveWith(string name, byte[] data)
     {
@@ -229,6 +285,47 @@ public class NovaOSTests
             Mouse(482, 60);
             Mouse(482, 60, false);
             Assert.True(top.SequenceEqual(Window()), "the thumb dragged to the top shows the top again");
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void NovaOS_copies_moves_to_the_Trash_duplicates_and_empties_the_Trash()
+    {
+        var dir = DriveWith("a.txt", "a"u8.ToArray());
+        File.WriteAllText(Path.Combine(dir, "b.txt"), "b");
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Drag(int x0, int y0, int x1, int y1)
+            {
+                m.Input.MouseMove(x0, y0); Frames(40);          // (not the second click of a double-click)
+                m.Input.MouseButton(0, true); Frames(2);
+                m.Input.MouseMove((x0 + x1) / 2, (y0 + y1) / 2); Frames(2);
+                m.Input.MouseMove(x1, y1); Frames(2);
+                m.Input.MouseButton(0, false); Frames(4);
+            }
+            void Keys(params int[] codes)
+            {
+                foreach (var c in codes) { m.Input.KeyDown(c); Frames(1); }
+                Frames(2);
+                foreach (var c in codes.Reverse()) m.Input.KeyUp(c);
+                Frames(4);
+            }
+            // the drive's window: system/, a.txt, b.txt in a row, their icons' middles 84 apart
+            const int System = 137, A = 221, Row = 90, TrashX = 594, TrashY = 315;
+            Drag(A, Row, TrashX, TrashY);                       // to the Trash: moved there
+            Assert.True(File.Exists(Path.Combine(dir, ".trash", "a.txt")));
+            Assert.False(File.Exists(Path.Combine(dir, "a.txt")));
+            Drag(A, Row, System, Row);                          // b.txt, now second, onto system/: copied
+            Assert.Equal("b", File.ReadAllText(Path.Combine(dir, "system", "b.txt")));
+            Assert.True(File.Exists(Path.Combine(dir, "b.txt")));
+            Keys(0xE3, 0x07);                                   // Cmd+D: b.txt, chosen, duplicated
+            Assert.Equal("b", File.ReadAllText(Path.Combine(dir, "b copy.txt")));
+            Keys(0xE3, 0xE1, 0x2A);                             // Cmd+Shift+Backspace: Empty Trash? Return
+            Keys(0x28);
+            Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(dir, ".trash")));
         }
         finally { Directory.Delete(dir, true); }
     }
