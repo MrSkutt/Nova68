@@ -37,6 +37,9 @@ ROM_MUSICPLAY   equ     18              ; A0 = .n68s song in RAM, D1 ≠ 0: star
 ROM_MUSICSTOP   equ     19
 ROM_MUSICPOS    equ     20              ; → D0 = −1 if no song is playing, otherwise position << 16 | row
 ROM_GETCHAR     equ     21              ; D1 = 0: at once, ≠ 0: wait → D0 = typed character (Unicode), 0 = none
+ROM_RUN         equ     22              ; A0 = a program's path from the drive's top: it starts instead of this
+                                        ;   one, which starts again when it ends (D0 = 1 ended, D1 its code;
+                                        ;   D0 = 2 could not start, D1 the error). Returns only if not found
 
 ; Modes for ROM_OPEN
 MODE_READ       equ     0

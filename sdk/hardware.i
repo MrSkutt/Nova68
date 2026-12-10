@@ -344,6 +344,11 @@ HOST_BOOTPATH   equ     6               ; ARG0 = buffer, ARG1 = size → length,
 HOST_DIRENTRY   equ     7               ; ARG0 = folder ("" = the drive), ARG1 = index, ARG2 = buffer (64 bytes)
                                         ;   → length, 0 = no more: folders ("name/") first, then .n68 programs
 HOST_SETDIR     equ     8               ; ARG0 = a folder ("" = the top): relative paths start there
+HOST_DIRINFO    equ     9               ; ARG0 = folder, ARG1 = index, ARG2 = buffer (64 bytes) → the name's length,
+                                        ;   0 = no more: every file, folders first. Size.l (−1 = folder), time.l
+                                        ;   (seconds since 1970), then the name (zero-terminated, at most 55 bytes)
+HOST_TIME       equ     10              ; ARG0 = 0 or a buffer for year.w, month.b, day.b, weekday.b (0 = Sunday)
+                                        ;   → hours << 16 | minutes << 8 | seconds, the local time
 
 ERR_NOT_FOUND   equ     -1
 ERR_BAD_HANDLE  equ     -2

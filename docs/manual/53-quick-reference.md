@@ -327,6 +327,8 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_BOOTPATH` | `6` | ARG0 = buffer, ARG1 = size → length, 0 = none |
 | `HOST_DIRENTRY` | `7` | ARG0 = folder ("" = the drive), ARG1 = index, ARG2 = buffer (64 bytes) |
 | `HOST_SETDIR` | `8` | ARG0 = a folder ("" = the top): relative paths start there |
+| `HOST_DIRINFO` | `9` | ARG0 = folder, ARG1 = index, ARG2 = buffer (64 bytes) → the name's length, |
+| `HOST_TIME` | `10` | ARG0 = 0 or a buffer for year.w, month.b, day.b, weekday.b (0 = Sunday) |
 | `ERR_NOT_FOUND` | `-1` |  |
 | `ERR_BAD_HANDLE` | `-2` |  |
 | `ERR_ACCESS` | `-3` |  |
@@ -367,6 +369,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `ROM_MUSICSTOP` | `19` |  |
 | `ROM_MUSICPOS` | `20` | → D0 = −1 if no song is playing, otherwise position &lt;&lt; 16 \| row |
 | `ROM_GETCHAR` | `21` | D1 = 0: at once, ≠ 0: wait → D0 = typed character (Unicode), 0 = none |
+| `ROM_RUN` | `22` | A0 = a program's path from the drive's top: it starts instead of this |
 | `MODE_READ` | `0` |  |
 | `MODE_WRITE` | `1` | create or empty |
 | `MODE_READWRITE` | `2` | existing file |

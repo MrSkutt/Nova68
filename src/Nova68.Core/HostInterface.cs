@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Text;
 
 namespace Nova68.Core;
@@ -29,6 +30,8 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdDirEntry = 7; // Arg0 = folder path ("" = the drive), Arg1 = index, Arg2 = buffer (64 bytes) → length, 0 = no more
     public const int DirEntrySize = 64;
     public const uint CmdSetDir = 8;   // Arg0 = a folder ("" = the drive's top): relative paths start there → 0 or an error
+    public const uint CmdDirInfo = 9;  // Arg0 = folder path, Arg1 = index, Arg2 = buffer (64 bytes) → the name's length, 0 = no more
+    public const uint CmdTime = 10;    // Arg0 = 0 or a buffer for the date (year.w, month.b, day.b, weekday.b) → hours << 16 | minutes << 8 | seconds
 
     public const uint ModeRead = 0;
     public const uint ModeWrite = 1;     // create or empty
@@ -117,6 +120,8 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdBootPath => WriteString(BootPath ?? "", _arg0, _arg1),
                 CmdDirEntry => DirEntry(_arg0, (int)_arg1, _arg2),
                 CmdSetDir => SetDir(_arg0),
+                CmdDirInfo => DirInfo(_arg0, (int)_arg1, _arg2),
+                CmdTime => Time(_arg0),
                 _ => ErrBadCommand,
             };
         }
@@ -148,6 +153,49 @@ public sealed class HostInterface : IDevice, IDisposable
         var name = entries[index]!;
         while (Encoding.UTF8.GetByteCount(name) > DirEntrySize - 1) name = name[..^1];
         return WriteString(name, buffer, DirEntrySize);
+    }
+
+    /// <summary>
+    /// Entry n of a folder, every file in it, for a file manager: the folders first (with a / after the
+    /// name), then the files, each in alphabetical order, hidden ones and build folders left out. The
+    /// 64 bytes: the size (−1 for a folder) and the time it was last changed (seconds since 1970),
+    /// longs, big endian, then the name, UTF-8 and zero-terminated, at most 55 bytes.
+    /// </summary>
+    private int DirInfo(uint pathAddress, int index, uint buffer)
+    {
+        if (_root is null) return ErrNoDrive;
+        if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
+        var folder = path.Trim('/', '\\').Length == 0 ? _root : Resolve("/" + path);
+        if (folder is null) return ErrAccess;
+        if (!Directory.Exists(folder)) return ErrNotFound;
+        if (buffer > _ram.Length - DirEntrySize) return ErrBadArgument;
+        static bool Shown(string name) => !name.StartsWith('.') && name is not ("bin" or "obj");
+        var entries = new DirectoryInfo(folder).GetDirectories().Where(d => Shown(d.Name)).OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(d => (Name: d.Name + "/", Size: -1L, Time: d.LastWriteTimeUtc))
+            .Concat(new DirectoryInfo(folder).GetFiles().Where(f => Shown(f.Name)).OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(f => (f.Name, Size: f.Length, Time: f.LastWriteTimeUtc)))
+            .ToList();
+        if (index < 0 || index >= entries.Count) return 0;
+        var (name, size, time) = entries[index];
+        while (Encoding.UTF8.GetByteCount(name) > DirEntrySize - 9) name = name.EndsWith('/') ? name[..^2] + "/" : name[..^1];
+        var at = (int)buffer;
+        BinaryPrimitives.WriteInt32BigEndian(_ram.AsSpan(at), (int)Math.Clamp(size, -1, int.MaxValue));
+        BinaryPrimitives.WriteUInt32BigEndian(_ram.AsSpan(at + 4), (uint)Math.Clamp(new DateTimeOffset(time).ToUnixTimeSeconds(), 0, uint.MaxValue));
+        return WriteString(name, buffer + 8, DirEntrySize - 8);
+    }
+
+    /// <summary>The computer's clock, local time; the date in Arg0's buffer if it is given.</summary>
+    private int Time(uint buffer)
+    {
+        var now = DateTime.Now;
+        if (buffer != 0 && buffer <= _ram.Length - 5)
+        {
+            BinaryPrimitives.WriteUInt16BigEndian(_ram.AsSpan((int)buffer), (ushort)now.Year);
+            _ram[buffer + 2] = (byte)now.Month;
+            _ram[buffer + 3] = (byte)now.Day;
+            _ram[buffer + 4] = (byte)now.DayOfWeek;
+        }
+        return now.Hour << 16 | now.Minute << 8 | now.Second;
     }
 
     /// <summary>The current folder: the ROM sets it to a program's folder before starting it.</summary>
