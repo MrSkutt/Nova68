@@ -8,7 +8,7 @@ Nova 68 has its own 68k assembler, `Nova68.Assembler`. It handles the 68000–68
   dotnet run --project src/Nova68.Host -- examples/asm/hello/hello.s
   ```
 
-- **In NovaOS:** a double-click on a `.s` builds it into the `.n68` beside it, when that is older, and runs it; its errors are shown with their lines. With Cmd, Ctrl or Alt held, it is shown as text.
+- **In NovaOS:** a double-click on a `.s` builds it into the `.n68` beside it, when that is older, and runs it; its errors are shown with their lines. With Cmd, Ctrl or Alt held, it opens in NovaOS's editor, where Alt+A assembles and Alt+X runs, as in Devpac.
 
 - **On the command line,** with the same flags as rmac:
 

@@ -10,7 +10,7 @@ NEXT
 ```
 
 - **In the editor:** File → New Basic Program, or open a `.bas` file. F5 compiles and runs it, and breakpoints and stepping work on the Basic lines.
-- **In NovaOS:** a double-click on a `.bas` builds it (when its program is older than it) and runs it; its errors are shown, with the line they are on.
+- **In NovaOS:** a double-click on a `.bas` builds it (when its program is older than it) and runs it; its errors are shown, with the line they are on. With Cmd, Ctrl or Alt it opens in NovaOS's editor: Alt+X runs it, Alt+A only builds it, Alt+S saves.
 - **On the command line:** `dotnet run --project src/Nova68.Host -- prog.bas` compiles and runs, and `nova68-asm prog.bas` only compiles. `nova68-asm -S prog.bas` also writes the assembler that was made, as `prog.bas.s`.
 
 The examples are in [examples/basic](../../examples/basic): `tour.bas` goes through the language, `guess.bas` is a guessing game, `stars.bas` animates the text screen to music, `graphics.bas` draws a picture, `sprites.bas` flies a rocket among bouncing stars, in `steer.bas` you steer it yourself, `bounce.bas` bounces balls in 320 × 180 with double buffering, `tiles.bas` flies through a level of tiles with parallax, `level.bas` loads a level from a map file, `bobs.bas` moves bobs over a drawn picture, `sounds.bas` plays the sound effects and a drum loop, `files.bas` keeps a high score list in a file, `collide.bas` steers among planets with pixel-exact collisions and sprite groups, and `synth.bas` plays a song on four synth channels.
