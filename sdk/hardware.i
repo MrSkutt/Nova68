@@ -354,6 +354,10 @@ HOST_MKDIR      equ     11              ; ARG0 = path → 0: a new folder
 HOST_RENAME     equ     12              ; ARG0 = path, ARG1 = new path (another folder: moved there) → 0
 HOST_COPY       equ     13              ; ARG0 = path, ARG1 = the copy's path, a folder with all in it → 0
 HOST_DELETE     equ     14              ; ARG0 = path, a folder with all in it, for good → 0
+HOST_BUILD      equ     15              ; ARG0 = a source (.bas, .s), ARG1 = a buffer (256 bytes) → 0 its .n68 beside
+                                        ;   it is up to date, 1 being built (ask HOST_BUILT after a frame), or an error
+HOST_BUILT      equ     16              ; → 1 still being built, 0 built, ERR_BUILD: the first error's line.l (0 if
+                                        ;   not in the source) and the errors (text, a line each) in the buffer
 
 ERR_NOT_FOUND   equ     -1
 ERR_BAD_HANDLE  equ     -2
@@ -364,6 +368,7 @@ ERR_BAD_ARG     equ     -6
 ERR_NO_DRIVE    equ     -7
 ERR_BAD_CMD     equ     -8
 ERR_EXISTS      equ     -9              ; MKDIR, RENAME, COPY: the new path is taken
+ERR_BUILD       equ     -10             ; HOST_BUILT: the source has errors
 ERR_NOT_PROGRAM equ     -20             ; from the ROM: not a runnable .n68 program
 ERR_TOO_BIG     equ     -21             ; from the ROM: the program does not fit in RAM
 ERR_NOT_SONG    equ     -22             ; from the ROM: not an .n68s song

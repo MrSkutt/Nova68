@@ -24,6 +24,10 @@ public sealed unsafe partial class Cpu : IDisposable
 
     private readonly Bus _bus;
     private bool _disposed;
+    private uint[] _breakpoints = [];       // the debugger's, kept to be set again after a loan
+    private ulong[]? _profileCounts;
+    private uint _profileBase;
+    private bool _step;
 
     public Cpu(Bus bus)
     {
@@ -35,15 +39,52 @@ public sealed unsafe partial class Cpu : IDisposable
         }
 
         _bus = bus;
-        fixed (byte* ram = bus.Ram)
-        fixed (byte* rom = bus.Rom)
+        Attach();
+        Native.n68_init(CpuType68040);
+    }
+
+    private void Attach()
+    {
+        fixed (byte* ram = _bus.Ram)
+        fixed (byte* rom = _bus.Rom)
         {
             // The arrays are pinned, so the pointers are valid as long as Bus lives.
-            Native.n68_attach(ram, (uint)bus.Ram.Length, rom, MemoryMap.RomBase, (uint)bus.Rom.Length,
+            Native.n68_attach(ram, (uint)_bus.Ram.Length, rom, MemoryMap.RomBase, (uint)_bus.Rom.Length,
                 &OnIoRead, &OnIoWrite);
         }
+    }
 
-        Native.n68_init(CpuType68040);
+    /// <summary>
+    /// Lends the core out while <paramref name="action"/> runs, between time slices: the state is
+    /// kept, and another <see cref="Cpu"/> may be made and disposed in the meantime (the Basic
+    /// compiler renders TRACK SFX sounds in a machine of its own). Then it carries on as it was,
+    /// its breakpoints, stepping and profiler with it.
+    /// </summary>
+    public void Lend(Action action)
+    {
+        var state = SaveState();
+        Native.n68_attach(null, 0, null, 0, 0, null, null);
+        lock (s_lock)
+            s_bus = null;
+        try
+        {
+            action();
+        }
+        finally
+        {
+            lock (s_lock)
+            {
+                if (s_bus is not null)
+                    throw new InvalidOperationException("The CPU was lent out and not given back.");
+                s_bus = _bus;
+            }
+            Attach();
+            Native.n68_init(CpuType68040);
+            LoadState(state);
+            SetBreakpoints(_breakpoints);
+            SetStep(_step);
+            Profile(_profileCounts, _profileBase);
+        }
     }
 
     /// <summary>Resets the CPU in supervisor mode with interrupts disabled.</summary>
@@ -56,6 +97,8 @@ public sealed unsafe partial class Cpu : IDisposable
     /// </summary>
     public void Profile(ulong[]? counts, uint baseAddress)
     {
+        _profileCounts = counts;
+        _profileBase = baseAddress;
         if (counts is null)
         {
             Native.n68_profile(null, 0, 0);
@@ -101,12 +144,17 @@ public sealed unsafe partial class Cpu : IDisposable
     public void SetBreakpoints(IReadOnlyList<uint> addresses)
     {
         var list = addresses.ToArray();
+        _breakpoints = list;
         fixed (uint* p = list)
             Native.n68_set_breakpoints(p, list.Length);
     }
 
     /// <summary>On: Execute stops after one instruction.</summary>
-    public void SetStep(bool on) => Native.n68_set_step(on ? 1 : 0);
+    public void SetStep(bool on)
+    {
+        _step = on;
+        Native.n68_set_step(on ? 1 : 0);
+    }
 
     /// <summary>The next instruction is not stopped at if it is at <paramref name="pc"/> (continuing from a breakpoint).</summary>
     public void SkipOnce(uint pc) => Native.n68_skip_once(pc);
