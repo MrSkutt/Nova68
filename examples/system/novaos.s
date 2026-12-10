@@ -68,6 +68,7 @@ W_VIEW          equ     32                      ; W  a folder: 0 as icons, 1 as 
 W_ZOOMED        equ     34                      ; W  as large as the screen (its size before in W_SAVE)
 W_SAVE          equ     36                      ; 4 × W  x, y, w, h before it was zoomed
 W_ZPRESSED      equ     44                      ; W  its zoom button held down
+W_BPRESSED      equ     18                      ; W  its back button held down
 W_TEXT          equ     48                      ; L  a text window's file
 W_LINES         equ     52                      ; L  where each of its lines starts (longs)
 W_TEXTLEN       equ     56                      ; L  its length
@@ -90,6 +91,7 @@ DRAG_MOVE       equ     1
 DRAG_SIZE       equ     2
 DRAG_CLOSE      equ     3
 DRAG_ZOOM       equ     4
+DRAG_BACK       equ     5
 
 ; the menus' actions
 ACT_ABOUT       equ     1
@@ -100,6 +102,8 @@ ACT_UP          equ     5
 ACT_DRIVE       equ     6
 ACT_ICONS       equ     7
 ACT_LISTV       equ     8
+ACT_NEWWIN      equ     9
+BACK_X          equ     46                      ; the back button in a folder window's title bar
 
 ; what the menu bar holds
 MENUS           equ     3
@@ -1290,6 +1294,7 @@ open_window:
         clr.w   W_VIEW(a1)
         clr.w   W_ZOOMED(a1)
         clr.w   W_ZPRESSED(a1)
+        clr.w   W_BPRESSED(a1)
         move.l  a1,a0
         bsr     load_folder
         bsr     push_front
@@ -1487,6 +1492,17 @@ render_window:
         moveq   #(TITLE_H-P_ZOOM_H)/2,d1
         moveq   #P_ZOOM_W,d2
         moveq   #P_ZOOM_H,d3
+        bsr     draw_pic
+        bsr     has_back                        ; a folder below the top: the back button
+        bne.s   .nozoom
+        lea     pictures+P_BACK,a0
+        tst.w   W_BPRESSED(a3)
+        beq.s   .back
+        lea     pictures+P_BACKDOWN,a0
+.back:  moveq   #BACK_X,d0
+        moveq   #(TITLE_H-P_BACK_H)/2,d1
+        moveq   #P_BACK_W,d2
+        moveq   #P_BACK_H,d3
         bsr     draw_pic
 .nozoom:
         ; the title, centred
@@ -2016,6 +2032,7 @@ open_text:
         move.w  #-1,W_SEL(a3)
         clr.w   W_PRESSED(a3)
         clr.w   W_ZPRESSED(a3)
+        clr.w   W_BPRESSED(a3)
         clr.w   W_ZOOMED(a3)
         clr.w   W_VIEW(a3)
         bsr     load_text
@@ -2557,6 +2574,13 @@ two_digits:
 ; D7 = a menu item: Z set if it is the View that the front window has
 checked:
         movem.l d0/a0,-(sp)
+        cmp.w   #ACT_NEWWIN,d5                  ; folders in new windows
+        bne.s   .notnew
+        tst.w   new_windows
+        beq.s   .no
+        cmp.w   d0,d0
+        bra.s   .done
+.notnew:
         cmp.w   #ACT_ICONS,d5
         beq.s   .view
         cmp.w   #ACT_LISTV,d5
@@ -2683,6 +2707,7 @@ open_about:
         move.w  d1,W_Y(a0)
         clr.w   W_PRESSED(a0)
         clr.w   W_ZPRESSED(a0)
+        clr.w   W_BPRESSED(a0)
         clr.w   W_ZOOMED(a0)
         clr.w   W_COUNT(a0)
         bsr     push_front
@@ -2830,6 +2855,20 @@ handle_mouse:
         st      dirty
         bra     .done
 .notzoom:
+        cmp.w   #DRAG_BACK,d4
+        bne.s   .notbackb
+        move.w  drag_win,d0                     ; the back button down while the pointer is on it
+        bsr     win_ptr
+        move.l  a0,a3
+        bsr     on_back
+        cmp.w   W_BPRESSED(a3),d0
+        beq     .done
+        move.w  d0,W_BPRESSED(a3)
+        move.l  a3,a0
+        bsr     render_window
+        st      dirty
+        bra     .done
+.notbackb:
         cmp.w   #DRAG_CLOSE,d4
         bne     .done
         move.w  drag_win,d0                     ; the button down while the pointer is on it
@@ -2863,6 +2902,52 @@ on_zoom:
         moveq   #1,d0
         rts
 .no:    moveq   #0,d0
+        rts
+
+; Z set if window A3 is a folder below the drive's top (it has a back button)
+has_back:
+        cmp.w   #KIND_FOLDER,W_KIND(a3)
+        bne.s   .done
+        tst.b   W_PATH(a3)
+        beq.s   .no
+        cmp.w   d0,d0                           ; (Z set)
+        rts
+.no:    moveq   #1,d0
+.done:  rts
+
+; → D0 = 1 if the pointer is on window A3's back button, else 0
+on_back:
+        bsr     has_back
+        bne.s   .no
+        move.w  mouse_x,d0
+        sub.w   W_X(a3),d0
+        sub.w   #BACK_X,d0
+        cmp.w   #P_BACK_W,d0
+        bhs.s   .no
+        move.w  mouse_y,d0
+        sub.w   W_Y(a3),d0
+        cmp.w   #TITLE_H,d0
+        bhs.s   .no
+        moveq   #1,d0
+        rts
+.no:    moveq   #0,d0
+        rts
+
+; Window A3 shows the folder A0 instead (a path from the drive's top)
+go_into:
+        movem.l d0/a0-a1,-(sp)
+        lea     W_PATH(a3),a1
+        moveq   #PATH_MAX-2,d0
+.copy:  move.b  (a0)+,(a1)+
+        dbeq    d0,.copy
+        clr.b   (a1)
+        clr.l   W_SCROLL(a3)
+        move.w  #-1,W_SEL(a3)
+        move.l  a3,a0
+        bsr     load_folder
+        bsr     render_window
+        st      dirty
+        movem.l (sp)+,d0/a0-a1
         rts
 
 ; Window A3 as large as the screen under the menu bar, or back to the size it had
@@ -2981,7 +3066,18 @@ press:  movem.l d0-d7/a0-a3,-(sp)
         bsr     render_window
         st      dirty
         bra     .done
-.title: move.w  d7,d0                           ; a double-click on the title: zoom
+.title: bsr     on_back
+        tst.w   d0
+        beq.s   .notback
+        move.w  #DRAG_BACK,drag
+        move.w  d7,drag_win
+        move.w  #1,W_BPRESSED(a3)
+        move.l  a3,a0
+        bsr     render_window
+        st      dirty
+        bra     .done
+.notback:
+        move.w  d7,d0                           ; a double-click on the title: zoom
         swap    d0
         move.w  #$7FFF,d0
         bsr     clicked
@@ -3107,6 +3203,18 @@ clicked:
 ; The button let go
 release:
         movem.l d0-d1/a0/a3,-(sp)
+        cmp.w   #DRAG_BACK,drag                 ; the back button let go on it: up a folder
+        bne.s   .notback
+        move.w  drag_win,d0
+        bsr     win_ptr
+        move.l  a0,a3
+        clr.w   W_BPRESSED(a3)
+        bsr     on_back
+        tst.w   d0
+        beq.s   .stay
+        bsr     go_up
+        bra.s   .end
+.notback:
         cmp.w   #DRAG_ZOOM,drag
         bne.s   .notzoom
         move.w  drag_win,d0
@@ -3351,6 +3459,12 @@ do_action:
         bsr     open_window
         bra     .done
 .notdrive:
+        cmp.w   #ACT_NEWWIN,d0                  ; the setting: folders in new windows or not, kept
+        bne.s   .notnew
+        eor.w   #1,new_windows
+        bsr     save_cfg
+        bra     .done
+.notnew:
         move.w  d0,d2
         bsr     front
         bmi.s   .nowin
@@ -3421,8 +3535,17 @@ open_entry:
         bsr     icon_of
         cmp.w   #I_FOLDER,d0
         bne.s   .notfolder
-        lea     path_buf,a0
+        move.w  new_windows,d1                  ; a new window, or this one; Cmd, Ctrl or Alt: the other
+        move.w  INP+INP_MODS,d0
+        and.w   #INP_CTRL_KEY|INP_GUI|INP_ALT,d0
+        beq.s   .asset
+        eor.w   #1,d1
+.asset: lea     path_buf,a0
+        tst.w   d1
+        beq.s   .here
         bsr     open_window
+        bra.s   .done
+.here:  bsr     go_into
         bra.s   .done
 .notfolder:
         cmp.w   #I_APP,d0
@@ -3506,7 +3629,8 @@ CFG_WIN         equ     (16+PATH_MAX)            ; kind, x, y, w, h, scroll.l, v
 save_cfg:
         movem.l d0-d3/a0-a3,-(sp)
         lea     cfg_buf,a1
-        move.l  #"NOS2",(a1)+
+        move.l  #"NOS3",(a1)+
+        move.w  new_windows,(a1)+
         move.w  zcount,(a1)+
         lea     zorder,a2
         move.w  zcount,d3
@@ -3552,8 +3676,9 @@ load_cfg:
         cmp.l   #6,d0
         blt     .done
         lea     cfg_buf,a1
-        cmp.l   #"NOS2",(a1)+
+        cmp.l   #"NOS3",(a1)+
         bne     .done
+        move.w  (a1)+,new_windows
         move.w  (a1)+,d3
         cmp.w   #MAX_WIN,d3
         bhi     .done
@@ -3573,6 +3698,7 @@ load_cfg:
         move.w  #-1,W_SEL(a3)
         clr.w   W_PRESSED(a3)
         clr.w   W_ZPRESSED(a3)
+        clr.w   W_BPRESSED(a3)
         clr.w   W_ZOOMED(a3)
         clr.w   W_COUNT(a3)
         lea     W_PATH(a3),a0
@@ -3724,6 +3850,10 @@ items_view:
         dc.l    txt_i_icons
         dc.w    ACT_LISTV
         dc.l    txt_i_listv
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_NEWWIN
+        dc.l    txt_i_newwin
         dc.w    -1
 
 about_lines:
@@ -3770,6 +3900,7 @@ txt_i_drive:    dc.b    "Nova HD",0
 txt_m_view:     dc.b    "View",0
 txt_i_icons:    dc.b    "as Icons",0
 txt_i_listv:    dc.b    "as List",0
+txt_i_newwin:   dc.b    "Folders in New Windows",0
 txt_h_name:     dc.b    "Name",0
 txt_h_size:     dc.b    "Size",0
 txt_h_date:     dc.b    "Modified",0
@@ -3794,7 +3925,7 @@ pictures:   incbin  "pictures.bin"
         even
 
         bss
-CFG_SIZE        equ     (6+(MAX_WIN*CFG_WIN))
+CFG_SIZE        equ     (8+(MAX_WIN*CFG_WIN))
 frame:      ds.l    1
 heap:       ds.l    1
 entry_kind: ds.l    1
@@ -3835,6 +3966,8 @@ list_size:  ds.w    1
 list_date:  ds.w    1
 clock:      ds.w    1
 busy:       ds.w    1
+new_windows:
+            ds.w    1                           ; 0: a folder opens in its window, 1: in a new one
 zcount:     ds.w    1
 zorder:     ds.b    MAX_WIN
 clock_text: ds.b    8
