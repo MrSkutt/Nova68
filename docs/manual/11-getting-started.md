@@ -153,6 +153,7 @@ The app is made for the computer the editor runs on. Exported from a downloaded 
 | Cmd+B / Ctrl+B | A monitor round the picture: the C64's, the Atari's, a TV, a VGA monitor, then none |
 | Cmd+S / Ctrl+S | A screenshot: a PNG in *Pictures/Nova 68* |
 | Cmd+R / Ctrl+R | Starts a recording with sound, and stops it: an MP4 in *Movies/Nova 68* (*Videos* on Windows and Linux) |
+| Cmd+G / Ctrl+G | Starts a GIF, and stops it: an animated GIF in *Pictures/Nova 68* |
 | Cmd+Q / Ctrl+Q | Quit |
 
 Everything else, Esc included, goes to the program. The program's folder is the machine's drive: a program reads and writes files next to itself.
@@ -174,6 +175,8 @@ Cmd+S (Ctrl+S) saves the picture as the window shows it, as a PNG, with a short 
 What is saved is what you see: the picture tube look and the monitor are in it if they are on (the dot and the flash are not). The pixels are made larger by whole times, so they stay sharp on video sites: a 640 × 360 picture becomes 1280 × 720, and a screenshot with the tube or a monitor 1920 × 1080.
 
 A recording keeps every frame the machine runs, 60 a second, with its sound exactly as it was made, so picture and sound never drift apart. If the computer cannot keep up, the machine slows rather than drop a frame. It is written as a QuickTime movie while it runs; when it stops it is made into an MP4 (H.264 and AAC), with ffmpeg if it is installed and otherwise with the Mac's own avconvert. Without either, the `.mov` stays: VLC plays it, and the video sites take it. Quitting while recording saves what was recorded first.
+
+Cmd+G (Ctrl+G) records an animated GIF instead, for a web page or a README: no sound, 30 pictures a second (every other frame), looping. A GIF has 256 colours, so it takes the machine's own pixels without the tube or the monitor, made larger by whole times to about 360 rows (a 320 × 180 picture becomes 640 × 360), which a web page shows as it is. A picture of at most 255 colours comes out exactly; with more (raster colours, 24-bit modes, Spectrum 512) the 255 that suit it best are chosen. Each picture holds only what changed, so a still title screen costs almost nothing, while a game that scrolls the whole screen takes about 0.8 MB a second: keep GIFs short.
 
 A program (`.n68`, `.s` or `.bas`) dropped on the window starts at once, with its folder as the drive. Started without a program (in the editor: **Build → Start the Machine**), the machine shows the system ROM's program list over the examples: choose with Up and Down and start with Return.
 
