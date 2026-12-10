@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- NovaOS's Control Panel sets the screen's size: 640 × 360, 1280 × 720 or 640 × 480. NovaOS starts again in it, with everything made anew for the screen and its windows where they were; in the larger sizes there is more room, the letters and icons as they are.
 - NovaOS has a Control Panel: six desktop colours, a desktop picture (a PNG or `.n68i` dragged onto its little desktop, or File → Use as Desktop Picture; large ones cover the screen, small ones are tiled), eight accent colours, the double-click's speed, the picture tube (the host's choice, off, or its five looks) and a monitor round the picture. The tube and the monitor stay for the programs it starts. The settings are kept in novaos.cfg.
 - NovaOS builds and runs Basic programs and assembler sources: a double-click on a `.bas` or a `.s` builds it into the program beside it, when that is older, and starts it (with Cmd, Ctrl or Alt it is shown as text). Its errors are shown in a window, and Show Line opens the source at the first one, lit. File → Build and Run does the same, and File → Open as Text shows any file as text.
 - The host interface has BUILD (15) and BUILT (16): a program asks for a source to be built, and the machine builds it between time slices, the CPU lent out (`Cpu.Lend`), since the Basic compiler may need a machine of its own for its TRACK SFX sounds. The machine carries on exactly as before. The desktop app and the web page give the host their compilers.

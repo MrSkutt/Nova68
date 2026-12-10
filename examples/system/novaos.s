@@ -27,13 +27,15 @@
 ;
 ; The Control Panel (in the NovaOS menu) sets the desktop's colours and a picture on it (dragged
 ; onto its little desktop, or File's Use as Desktop Picture), the accent colour, how quick a
-; double-click is, and the picture tube and monitor the host shows, kept in novaos.cfg.
+; double-click is, the picture tube and monitor the host shows, and the screen's size, kept in
+; novaos.cfg.
 ;
 ; The keys: Return opens what is chosen, Backspace goes up a folder, the arrows choose,
 ; Cmd/Ctrl+W closes the front window, Cmd+Shift+N makes a folder, Cmd+D duplicates,
 ; Cmd+Backspace moves to the Trash, F2 renames, Esc closes a menu.
 ;
-; The screen's size is read from the video chip: change SCREEN_MODE for another.
+; The screen's size is the Control Panel's: 640 × 360, 1280 × 720 or 640 × 480. Everything is
+; laid out from the video chip's size; a new size starts NovaOS again, its windows kept.
 ;
 ; Build:  python3 make_assets.py   (the pictures, already made)
 ;         rmac -p -m68040 -i../../sdk -o novaos.n68 novaos.s
@@ -41,7 +43,6 @@
         include "nova68.i"
         include "assets.i"
 
-SCREEN_MODE     equ     1                       ; 640 × 360, 256 colours
 MENU_H          equ     19                      ; the menu bar
 TITLE_H         equ     22                      ; a window's title bar
 SB_W            equ     10                      ; its scroll bar
@@ -105,7 +106,7 @@ KIND_MUSIC      equ     5
 KIND_ALERT      equ     6                       ; Empty Trash: asked first
 KIND_PANEL      equ     7                       ; the Control Panel
 PANEL_W         equ     420
-PANEL_H         equ     274
+PANEL_H         equ     324
 PANEL_TOP       equ     32                      ; its places
 SWATCH_Y        equ     50
 WELL_X          equ     90
@@ -121,6 +122,9 @@ STEP_W          equ     180
 THEMES          equ     6
 TUBES           equ     7
 MONITORS        equ     6
+SCREENS         equ     3                       ; 640 × 360, 1280 × 720, 640 × 480
+ROW4_Y          equ     272
+SCREEN_SEG      equ     126
 PIC_FILE_MAX    equ     $200000                 ; a picture's file, at most
 PIC_IDAT_MAX    equ     $200000                 ; its packed pixels
 PIC_RAW_MAX     equ     $800000                 ; and unpacked
@@ -169,10 +173,16 @@ MENUS           equ     3
         text
 start:  move.l  d0,entry_kind                   ; how the last program ended, if NovaOS is back
         move.l  d1,entry_code
-        move.l  a1,heap                         ; the memory after the program is ours
+        move.l  a1,heap_start                   ; the memory after the program is ours
+        move.l  sp,start_sp
+again:  move.l  heap_start,heap                 ; (from here again in a new screen size)
         or.w    #INP_HIDEPOINTER,INP+INP_CTRL   ; NovaOS draws its own pointer
+        bsr     early_screen                    ; the screen's size, as the Control Panel has it
         lea     VID,a5
-        move.w  #SCREEN_MODE,VID_MODE(a5)
+        move.w  screen,d0
+        add.w   d0,d0
+        lea     screen_modes(pc),a0
+        move.w  (a0,d0.w),VID_MODE(a5)
         move.w  VID_WIDTH(a5),scr_w
         move.w  VID_HEIGHT(a5),scr_h
         moveq   #0,d0
@@ -7582,6 +7592,97 @@ monitor_names:
         dc.l    txt_s_default,txt_s_none,txt_s_c64,txt_s_atari,txt_s_tv,txt_s_vga
 dclick_names:
         dc.l    txt_s_slow,txt_s_medium,txt_s_fast
+screen_names:
+        dc.l    txt_s_640,txt_s_1280,txt_s_480
+screen_modes:
+        dc.w    1,3,5                           ; the video chip's modes for them
+
+; Segments, one chosen: D0, D1 their left top, D2 each one's width, D3 how many, D4 the one
+; chosen, A0 their names (a table)
+draw_segments:
+        movem.l d0-d7/a0-a1,-(sp)
+        move.l  a0,a1
+        move.w  d2,seg_w
+        move.w  d3,seg_n
+        move.w  d4,seg_c
+        mulu.w  d3,d2                           ; all of them: a button
+        moveq   #22,d3
+        moveq   #C_BUTTON,d4
+        bsr     button_box
+        move.w  d0,d7                           ; the left
+        moveq   #0,d6
+.seg:   move.w  d6,d0
+        mulu.w  seg_w,d0
+        add.w   d7,d0                           ; this one's
+        moveq   #C_TEXT,d5
+        cmp.w   seg_c,d6
+        bne.s   .plain
+        move.w  seg_w,d2                        ; chosen: on the accent
+        moveq   #22,d3
+        moveq   #C_ACCENT,d4
+        bsr     button_box
+        moveq   #C_WHITE,d5
+        bra.s   .name
+.plain: tst.w   d6                              ; a line before it
+        beq.s   .name
+        moveq   #1,d2
+        moveq   #22,d3
+        moveq   #C_BUTTONEDGE,d4
+        bsr     fill_rect
+.name:  move.w  d6,d2
+        lsl.w   #2,d2
+        move.l  (a1,d2.w),a0
+        move.w  seg_w,d2
+        addq.w  #6,d1
+        moveq   #0,d3
+        bsr     centre_text
+        subq.w  #6,d1
+        addq.w  #1,d6
+        cmp.w   seg_n,d6
+        blo.s   .seg
+        movem.l (sp)+,d0-d7/a0-a1
+        rts
+
+; The screen's size from novaos.cfg, before anything is made for it
+early_screen:
+        movem.l d0-d1/a0-a1,-(sp)
+        clr.w   screen
+        lea     txt_cfg,a0
+        lea     cfg_buf,a1
+        move.l  #CFG_SIZE,d1
+        rom     ROM_LOAD
+        cmp.l   #18,d0
+        blt.s   .done
+        cmp.l   #"NOS5",cfg_buf
+        bne.s   .done
+        move.w  cfg_buf+16,d0
+        cmp.w   #SCREENS,d0
+        bhs.s   .done
+        move.w  d0,screen
+.done:  movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+; NovaOS again from its start, in the screen's new size: its windows kept (novaos.cfg), and all
+; that is made for the screen made again
+restart:
+        bsr     save_cfg
+        bsr     stop_song
+        move.l  start_sp,sp
+        clr.l   entry_kind
+        lea     wins,a0
+        moveq   #MAX_WIN-1,d0
+.gone:  clr.w   W_FLAGS(a0)
+        lea     W_SIZE(a0),a0
+        dbf     d0,.gone
+        clr.w   zcount
+        clr.w   drag
+        clr.w   dragging
+        clr.w   desk_sel
+        clr.w   desk_hover
+        clr.w   panel_lit
+        clr.w   busy
+        clr.l   edit_pending
+        bra     again
 
 ; The desktop's picture (desk_pic) read into desk_pic_buf → desk_has, desk_pw, desk_ph; one that
 ; cannot be read is forgotten
@@ -8144,43 +8245,24 @@ render_panel:
         bsr     draw_text
         move.w  #RIGHT_X,d0
         move.w  #ROW2_Y+16,d1
-        move.w  #3*SEG_W,d2
-        moveq   #22,d3
-        moveq   #C_BUTTON,d4
-        bsr     button_box
-        moveq   #0,d7
-.seg:   move.w  d7,d0
-        mulu.w  #SEG_W,d0
-        add.w   #RIGHT_X,d0
-        move.w  #ROW2_Y+16,d1
-        moveq   #C_TEXT,d5
-        cmp.w   dclick,d7
-        bne.s   .segplain
-        moveq   #SEG_W,d2                       ; chosen: on the accent
-        moveq   #22,d3
-        moveq   #C_ACCENT,d4
-        bsr     button_box
-        moveq   #C_WHITE,d5
-        bra.s   .segname
-.segplain:
-        tst.w   d7
-        beq.s   .segname
-        moveq   #1,d2                           ; a line before it
-        moveq   #22,d3
-        moveq   #C_BUTTONEDGE,d4
-        bsr     fill_rect
-.segname:
-        move.w  d7,d2
-        lsl.w   #2,d2
-        lea     dclick_names(pc),a0
-        move.l  (a0,d2.w),a0
         moveq   #SEG_W,d2
-        addq.w  #6,d1
-        moveq   #0,d3
-        bsr     centre_text
-        addq.w  #1,d7
-        cmp.w   #3,d7
-        blo.s   .seg
+        moveq   #3,d3
+        move.w  dclick,d4
+        lea     dclick_names(pc),a0
+        bsr     draw_segments
+        lea     txt_p_screen,a0                 ; the screen's size
+        moveq   #20,d0
+        move.w  #ROW4_Y,d1
+        moveq   #C_TEXT,d2
+        moveq   #1,d3
+        bsr     draw_text
+        moveq   #20,d0
+        move.w  #ROW4_Y+16,d1
+        moveq   #SCREEN_SEG,d2
+        moveq   #SCREENS,d3
+        move.w  screen,d4
+        lea     screen_names(pc),a0
+        bsr     draw_segments
         ; the picture tube and the monitor
         lea     txt_p_tube,a0
         moveq   #20,d0
@@ -8330,13 +8412,28 @@ panel_press:
         move.w  #STEP_W,d4
         moveq   #22,d5
         bsr     in_box
-        bne.s   .done
+        bne     .notmonitor
         move.w  monitor,d6
         moveq   #MONITORS,d5
         move.w  #RIGHT_X,d2
         bsr     step_it
         move.w  d6,monitor
         bsr     apply_screen
+        bra.s   .changed
+.notmonitor:
+        moveq   #20,d2                          ; the screen's size: NovaOS again, in it
+        move.w  #ROW4_Y+16,d3
+        move.w  #SCREENS*SCREEN_SEG,d4
+        moveq   #22,d5
+        bsr     in_box
+        bne.s   .done
+        sub.w   #20,d0
+        ext.l   d0
+        divu.w  #SCREEN_SEG,d0
+        cmp.w   screen,d0
+        beq.s   .done
+        move.w  d0,screen
+        bra     restart
 .changed:
         bsr     save_cfg
         move.l  a3,a0
@@ -8370,13 +8467,14 @@ CFG_WIN         equ     (16+PATH_MAX)            ; kind, x, y, w, h, scroll.l, v
 save_cfg:
         movem.l d0-d3/a0-a3,-(sp)
         lea     cfg_buf,a1
-        move.l  #"NOS4",(a1)+
+        move.l  #"NOS5",(a1)+
         move.w  new_windows,(a1)+
         move.w  theme,(a1)+                     ; the Control Panel's settings
         move.w  accent,(a1)+
         move.w  dclick,(a1)+
         move.w  tube,(a1)+
         move.w  monitor,(a1)+
+        move.w  screen,(a1)+
         lea     desk_pic,a0
         moveq   #PATH_MAX/4-1,d0
 .pic:   move.l  (a0)+,(a1)+
@@ -8426,12 +8524,16 @@ load_cfg:
         cmp.l   #6,d0
         blt     .done
         lea     cfg_buf,a1
+        moveq   #0,d2                           ; NOS5: with the screen's size
+        cmp.l   #"NOS5",(a1)
+        beq.s   .five
         cmp.l   #"NOS4",(a1)
         beq.s   .four
         cmp.l   #"NOS3",(a1)+                   ; (before the Control Panel)
         bne     .done
         move.w  (a1)+,new_windows
         bra.s   .wins
+.five:  moveq   #1,d2
 .four:  addq.l  #4,a1
         move.w  (a1)+,new_windows
         lea     theme,a0                        ; the settings, each within its choices
@@ -8449,6 +8551,10 @@ load_cfg:
         lea     monitor,a0
         moveq   #MONITORS,d1
         bsr     .setting
+        tst.w   d2
+        beq.s   .noscreen
+        addq.l  #2,a1                           ; (the screen's size: read at the start)
+.noscreen:
         lea     desk_pic,a0
         moveq   #PATH_MAX/4-1,d1
 .pic:   move.l  (a1)+,(a0)+
@@ -8740,6 +8846,10 @@ txt_p_accent:   dc.b    "Accent Colour",0
 txt_p_dclick:   dc.b    "Double-Click Speed",0
 txt_p_tube:     dc.b    "Picture Tube",0
 txt_p_monitor:  dc.b    "Monitor",0
+txt_p_screen:   dc.b    "Screen",0
+txt_s_640:      dc.b    "640 x 360",0
+txt_s_1280:     dc.b    "1280 x 720",0
+txt_s_480:      dc.b    "640 x 480 (4:3)",0
 txt_s_default:  dc.b    "Default",0
 txt_s_off:      dc.b    "Off",0
 txt_s_standard: dc.b    "Standard",0
@@ -8808,9 +8918,11 @@ dither:     incbin  "dither.bin"
         even
 
         bss
-CFG_SIZE        equ     (8+10+PATH_MAX+(MAX_WIN*CFG_WIN))
+CFG_SIZE        equ     (8+12+PATH_MAX+(MAX_WIN*CFG_WIN))
 frame:      ds.l    1
 heap:       ds.l    1
+heap_start: ds.l    1                           ; where the heap starts, when NovaOS starts again
+start_sp:   ds.l    1
 entry_kind: ds.l    1
 entry_code: ds.l    1
 scr_size:   ds.l    1
@@ -8864,6 +8976,10 @@ accent:     ds.w    1                           ; the accent, the double-click (
 dclick:     ds.w    1                           ; the picture tube (0 the user's, 1 off, 2– a look)
 tube:       ds.w    1                           ; and the monitor (0 the user's, 1 none, 2– one)
 monitor:    ds.w    1
+screen:     ds.w    1                           ; the screen's size: 0 640 × 360, 1 1280 × 720, 2 640 × 480
+seg_w:      ds.w    1
+seg_n:      ds.w    1
+seg_c:      ds.w    1
 desk_has:   ds.w    1                           ; the desktop's picture: read, its size,
 desk_pw:    ds.w    1
 desk_ph:    ds.w    1
