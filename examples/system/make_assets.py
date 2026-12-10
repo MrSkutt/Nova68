@@ -33,6 +33,7 @@ UI = [  # the interface's colours: their names are the assembler's C_… constan
     ('track', (240, 240, 244)), ('thumb', (190, 192, 202)), ('button', (244, 244, 247)),
     ('buttonedge', (170, 172, 184)), ('red', (255, 96, 88)), ('reddark', (196, 58, 52)),
     ('grey', (206, 207, 214)), ('greydark', (164, 166, 176)), ('grip', (150, 152, 164)),
+    ('green', (52, 199, 89)), ('greendark', (32, 140, 60)), ('stripe', (246, 247, 250)),
 ]
 for i, (n, c) in enumerate(UI): col(n, c, i)
 
@@ -186,6 +187,17 @@ GLYPHS = {
     'y': ['', '', '#...#', '#...#', '#...#', '.####', '....#', '.###.'],
     'z': ['', '', '#####', '...#.', '..#..', '.#...', '#####'],
 }
+# Letters with accents, after ~ (glyphs 95 on): their rows from row 0, the accents above
+EXTRA = [
+    ('ä', ['', '.#.#.', '', '.###.', '....#', '.####', '#...#', '.####']),
+    ('å', ['..#..', '.#.#.', '..#..', '.###.', '....#', '.####', '#...#', '.####']),
+    ('ö', ['', '.#.#.', '', '.###.', '#...#', '#...#', '#...#', '.###.']),
+    ('Ä', ['.#.#.', '', '.###.', '#...#', '#####', '#...#', '#...#', '#...#']),
+    ('Å', ['..#..', '.#.#.', '.###.', '#...#', '#####', '#...#', '#...#', '#...#']),
+    ('Ö', ['.#.#.', '', '.###.', '#...#', '#...#', '#...#', '#...#', '.###.']),
+    ('é', ['', '...#.', '..#..', '.###.', '#...#', '#####', '#....', '.###.']),
+    ('ü', ['', '.#.#.', '', '#...#', '#...#', '#...#', '#...#', '.####']),
+]
 FONT_H = 10
 widths, rows = [], []
 for c in range(32, 127):
@@ -195,6 +207,12 @@ for c in range(32, 127):
     for y in range(FONT_H):
         r = g[y - 1] if 1 <= y <= len(g) else ''
         rows.append(sum(0x80 >> x for x, b in enumerate(r) if b == '#'))
+for ch, g in EXTRA:
+    widths.append(max(len(r) for r in g))
+    for y in range(FONT_H):
+        r = g[y] if y < len(g) else ''
+        rows.append(sum(0x80 >> x for x, b in enumerate(r) if b == '#'))
+GLYPH_COUNT = len(widths)
 
 # ── The icons, 32 × 32 ──────────────────────────────────────────────────────────
 TINY = {  # 3 × 5 letters for the documents' labels
@@ -270,6 +288,16 @@ ICONS = [('drive', icon_drive()), ('folder', icon_folder()), ('app', icon_app())
          ('src', icon_doc('src')), ('text', icon_doc('text')), ('pic', icon_doc('pic')), ('music', icon_doc('music')),
          ('file', icon_doc('file'))]
 
+def small(pic):
+    """An icon at half its size, for lists: each 2 × 2 block as its lower right pixel, or any that
+    is not see-through, so that thin outlines stay."""
+    p = Pic(16, 16)
+    for y in range(16):
+        for x in range(16):
+            block = [pic.p[2 * y + 1][2 * x + 1], pic.p[2 * y][2 * x + 1], pic.p[2 * y + 1][2 * x], pic.p[2 * y][2 * x]]
+            p.p[y][x] = next((c for c in block if c), 0)
+    return p
+
 # ── Pointers, buttons and the star ───────────────────────────────────────────────
 ARROW = ['X', 'XX', 'XoX', 'XooX', 'XoooX', 'XooooX', 'XoooooX', 'XooooooX', 'XoooooooX', 'XooooooooX',
          'XoooooooooX', 'XooooooXXXXX', 'XoooXooX', 'XooXXooX', 'XoX..XooX', 'XX...XooX', 'X.....XooX',
@@ -308,15 +336,24 @@ def star(size):
                 p.put(x, y, f'star{min(4, int(t * 5))}')
     return p
 
+def check(c='text'):
+    p = Pic(8, 8)
+    for x, y in ((0, 4), (1, 5), (2, 6), (3, 5), (4, 4), (5, 3), (6, 2), (7, 1)):
+        p.put(x, y, c); p.put(x, y - 1, c)
+    return p
+
 PICTURES = [('pointer', pointer()), ('busy', busy()), ('close', button('red', 'reddark')),
             ('closedown', button('reddark', 'reddark')), ('closeoff', button('grey', 'greydark')),
+            ('zoom', button('green', 'greendark')), ('zoomdown', button('greendark', 'greendark')),
+            ('zoomoff', button('grey', 'greydark')), ('check', check()), ('checkwhite', check('white')),
             ('star', star(14)), ('bigstar', star(48))]
 
 # ── Writing it out ───────────────────────────────────────────────────────────────
 def u32(v): return struct.pack('>I', v & 0xFFFFFFFF)
 open('palette.bin', 'wb').write(b''.join(u32(0xFF000000 | r << 16 | g << 8 | b) for r, g, b in PAL))
-open('font.bin', 'wb').write(bytes(widths) + bytes(1) + bytes(rows))
-open('icons.bin', 'wb').write(b''.join(pic.flat() for _, pic in ICONS))
+FONT_ROWS = (len(widths) + 1) & ~1
+open('font.bin', 'wb').write(bytes(widths) + bytes(FONT_ROWS - len(widths)) + bytes(rows))
+open('icons.bin', 'wb').write(b''.join(pic.flat() for _, pic in ICONS) + b''.join(small(pic).flat() for _, pic in ICONS))
 blob, offsets = b'', {}
 for name, pic in PICTURES:
     offsets[name] = (len(blob), pic.w, pic.h)
@@ -325,10 +362,11 @@ open('pictures.bin', 'wb').write(blob)
 with open('assets.i', 'w') as f:
     f.write('; Made by make_assets.py\n\n')
     for name, _ in UI: f.write(f'C_{name.upper():<14} equ     {NAME[name]}\n')
-    f.write(f'\nFONT_H          equ     {FONT_H}\nFONT_ROWS       equ     96              ; where the rows start in font.bin\n')
+    f.write(f'\nFONT_H          equ     {FONT_H}\nFONT_ROWS       equ     {FONT_ROWS}             ; where the rows start in font.bin\n')
+    f.write(f'FONT_GLYPHS     equ     {GLYPH_COUNT}             ; ASCII 32–126, then {"".join(c for c, _ in EXTRA)}\n')
     f.write(f'DESK_TOP        equ     ${PAL[0][0]:02X}{PAL[0][1]:02X}{PAL[0][2]:02X}\n')
     for i, (name, _) in enumerate(ICONS): f.write(f'I_{name.upper():<14} equ     {i}\n')
-    f.write(f'ICONS           equ     {len(ICONS)}\n')
+    f.write(f'ICONS           equ     {len(ICONS)}\nSMALL_ICONS     equ     {len(ICONS) * 1024}           ; the 16 × 16 ones, after the others\n')
     for name, (off, w, h) in offsets.items():
         u = name.upper()
         f.write(f'P_{u:<14} equ     {off}\nP_{u}_W{" " * max(1, 12 - len(u))} equ     {w}\nP_{u}_H{" " * max(1, 12 - len(u))} equ     {h}\n')
@@ -344,7 +382,11 @@ if len(sys.argv) > 1:
         def chunk(t, d): return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d))
         open(os.path.join(sys.argv[1], name), 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', len(rows_[0]), len(rows_), 8, 2, 0, 0, 0))
                                                            + chunk(b'IDAT', zlib.compress(raw, 9)) + chunk(b'IEND', b''))
-    sheet = Pic(32 * 9 + 8 * 9, 120)
+    sheet = Pic(32 * 9 + 8 * 9, 140)
+    for i, (_, pic) in enumerate(ICONS):
+        sp = small(pic)
+        for y in range(16):
+            for x in range(16): sheet.p[118 + y][i * 40 + x] = sp.p[y][x]
     for i, (_, pic) in enumerate(ICONS):
         for y in range(32):
             for x in range(32): sheet.p[y][i * 40 + x] = pic.p[y][x]
@@ -353,10 +395,10 @@ if len(sys.argv) > 1:
         for y in range(pic.h):
             for i in range(pic.w): sheet.p[40 + y][x + i] = pic.p[y][i]
         x += pic.w + 6
-    text = "NovaOS 0.1 - Nova HD  asm basic  The quick brown fox jumps over the lazy dog! 0123456789 (a+b)*c=d?"
+    text = "NovaOS 0.1 - Nova HD  Räksmörgås ÅÄÖ é ü  The quick brown fox jumps over the lazy dog! 0123456789"
     tx = 0
     for ch in text:
-        k = ord(ch) - 32
+        k = ord(ch) - 32 if ord(ch) < 127 else 95 + [c for c, _ in EXTRA].index(ch)
         for y in range(FONT_H):
             bits = rows[k * FONT_H + y]
             for i in range(8):

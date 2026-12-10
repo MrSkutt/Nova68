@@ -4,9 +4,11 @@
 ; program list). A menu bar with a clock, the drive on the desktop, and windows onto its
 ; folders: they are dragged by their title bars, sized from their bottom right corner,
 ; scrolled with the wheel, brought to the front with a click and closed with the red
-; button. A double-click opens a folder in a window of its own, or starts a program: the
-; ROM runs it (ROM_RUN), and when it ends, starts NovaOS again, which finds its windows as
-; they were (novaos.cfg).
+; button. A double-click opens a folder in a window of its own, a text (source, Basic,
+; notes) in a window that shows it with its lines numbered, or starts a program: the ROM
+; runs it (ROM_RUN), and when it ends, starts NovaOS again, which finds its windows as they
+; were (novaos.cfg). The green button, or a double-click on the title bar, makes a window as
+; large as the screen and back; View shows a folder as icons or as a list with sizes and dates.
 ;
 ; How it is drawn: each window keeps its own picture in memory, drawn by the CPU when what
 ; is in it changes. The screen is put together by the blitter whenever something moves:
@@ -54,24 +56,40 @@ W_X             equ     4
 W_Y             equ     6
 W_W             equ     8
 W_H             equ     10
-W_SCROLL        equ     12                      ; W  how far its contents are scrolled, pixels
-W_SEL           equ     14                      ; W  the chosen entry, −1 = none
+W_CONTENT       equ     12                      ; L  the height of all its contents, pixels
+W_SEL           equ     46                      ; W  the chosen entry, −1 = none
 W_COUNT         equ     16                      ; W  the entries
-W_CONTENT       equ     18                      ; W  the height of all of them
+
 W_COLS          equ     20
 W_PRESSED       equ     22                      ; W  its close button held down
 W_BUF           equ     24                      ; L  its picture, W_W a line
 W_ENT           equ     28                      ; L  its entries
-W_PATH          equ     32                      ; the folder from the drive's top: "" or "asm/demo/"
-W_SIZE          equ     (32+PATH_MAX)
+W_VIEW          equ     32                      ; W  a folder: 0 as icons, 1 as a list
+W_ZOOMED        equ     34                      ; W  as large as the screen (its size before in W_SAVE)
+W_SAVE          equ     36                      ; 4 × W  x, y, w, h before it was zoomed
+W_ZPRESSED      equ     44                      ; W  its zoom button held down
+W_TEXT          equ     48                      ; L  a text window's file
+W_LINES         equ     52                      ; L  where each of its lines starts (longs)
+W_TEXTLEN       equ     56                      ; L  its length
+W_SCROLL        equ     60                      ; L  how far its contents are scrolled, pixels
+W_PATH          equ     64                      ; the folder from the drive's top ("" or "asm/demo/"), or the file
+W_SIZE          equ     (64+PATH_MAX)
 KIND_FOLDER     equ     1
 KIND_ABOUT      equ     2
+KIND_TEXT       equ     3
+TEXT_MAX        equ     $100000                 ; a text window shows files up to 1 MB …
+LINES_MAX       equ     32768                   ; … and lines
+TEXT_COLS       equ     200
+LINE_H          equ     11
+LIST_HEAD       equ     18                      ; the list's header
+LIST_ROW        equ     18
 
 ; dragging
 DRAG_NONE       equ     0
 DRAG_MOVE       equ     1
 DRAG_SIZE       equ     2
 DRAG_CLOSE      equ     3
+DRAG_ZOOM       equ     4
 
 ; the menus' actions
 ACT_ABOUT       equ     1
@@ -80,9 +98,11 @@ ACT_OPEN        equ     3
 ACT_CLOSE       equ     4
 ACT_UP          equ     5
 ACT_DRIVE       equ     6
+ACT_ICONS       equ     7
+ACT_LISTV       equ     8
 
 ; what the menu bar holds
-MENUS           equ     2
+MENUS           equ     3
 
         text
 start:  move.l  d0,entry_kind                   ; how the last program ended, if NovaOS is back
@@ -171,6 +191,10 @@ allocate:
         add.l   scr_size,d0
         move.l  d0,W_ENT(a0)
         add.l   #MAX_ENTRIES*ENTRY,d0
+        move.l  d0,W_TEXT(a0)
+        add.l   #TEXT_MAX,d0
+        move.l  d0,W_LINES(a0)
+        add.l   #LINES_MAX*4,d0
         lea     W_SIZE(a0),a0
         dbf     d2,.win
         move.l  d0,heap
@@ -565,30 +589,29 @@ draw_pic:
 .done:  movem.l (sp)+,d0-d7/a0-a1
         rts
 
-; The text A0 at D0, D1 (the top of its letters' cell) in colour D2, bold if D3 ≠ 0 → D0 = after it
+; The text A0 (UTF-8) at D0, D1 (the top of its letters' cell) in colour D2 → D0 = after it.
+; D3: bit 0 bold, bit 1 every letter MONO_W wide (for code)
+MONO_W          equ     6
 draw_text:
         movem.l d1-d7/a0-a3,-(sp)
         lea     font,a2
         move.w  d0,d7                           ; x
-.char:  moveq   #0,d4
-        move.b  (a0)+,d4
-        beq     .done
-        cmp.b   #$80,d4                         ; UTF-8: a character of more than a byte is shown as ?
-        blo.s   .ascii
-        cmp.b   #$C0,d4
-        blo.s   .char                           ; its later bytes
-        moveq   #'?',d4
-.ascii: sub.w   #32,d4
-        bpl.s   .known
-        moveq   #'?'-32,d4
-.known: cmp.w   #95,d4
-        blo.s   .shown
-        moveq   #'?'-32,d4
-.shown: moveq   #0,d5
+.char:  bsr     next_glyph
+        tst.l   d4
+        bmi     .done
+        moveq   #0,d5
         move.b  (a2,d4.w),d5                    ; its width
         mulu.w  #FONT_H,d4
-        lea     FONT_ROWS(a2,d4.w),a3           ; its rows
-        moveq   #0,d6                           ; the row
+        lea     FONT_ROWS(a2),a3
+        add.w   d4,a3                           ; its rows
+        move.w  d7,-(sp)
+        btst    #1,d3                           ; the same width for all: in the middle of its cell
+        beq.s   .left
+        moveq   #MONO_W-1,d0
+        sub.w   d5,d0
+        asr.w   #1,d0
+        add.w   d0,d7
+.left:  moveq   #0,d6                           ; the row
 .row:   move.b  (a3)+,d4
         beq.s   .nextrow
         move.w  d1,-(sp)
@@ -605,7 +628,7 @@ draw_text:
 .bit:   lsl.b   #1,d4
         bcc.s   .clear
         bsr.s   .plot
-        tst.w   d3
+        btst    #0,d3
         beq.s   .clear
         addq.w  #1,d0
         bsr.s   .plot
@@ -619,11 +642,9 @@ draw_text:
         addq.w  #1,d6
         cmp.w   #FONT_H,d6
         blo.s   .row
+        move.w  (sp)+,d7
+        bsr     advance
         add.w   d5,d7
-        addq.w  #1,d7
-        tst.w   d3
-        beq     .char
-        addq.w  #1,d7
         bra     .char
 .done:  move.w  d7,d0
         movem.l (sp)+,d1-d7/a0-a3
@@ -635,34 +656,102 @@ draw_text:
         move.b  d2,(a1,d0.w)
 .out:   rts
 
-; The width of the text A0, bold if D3 ≠ 0 → D0
+; D5 = a letter's width, D3 the text's kind → D5 = how far it moves the pen
+advance:
+        btst    #1,d3
+        beq.s   .prop
+        moveq   #MONO_W,d5
+        rts
+.prop:  addq.w  #1,d5
+        btst    #0,d3
+        beq.s   .done
+        addq.w  #1,d5
+.done:  rts
+
+; The width of the text A0, as draw_text would draw it with D3 → D0
 text_width:
-        movem.l d1/d4/a0/a2,-(sp)
+        movem.l d4-d5/a0/a2,-(sp)
         lea     font,a2
         moveq   #0,d0
-.char:  moveq   #0,d4
-        move.b  (a0)+,d4
-        beq.s   .done
-        cmp.b   #$80,d4
-        blo.s   .ascii
-        cmp.b   #$C0,d4
-        blo.s   .char
-        moveq   #'?',d4
-.ascii: sub.w   #32,d4
-        bmi.s   .qq
-        cmp.w   #95,d4
-        blo.s   .ww
-.qq:     moveq   #'?'-32,d4
-.ww:     moveq   #0,d1
-        move.b  (a2,d4.w),d1
-        add.w   d1,d0
-        addq.w  #1,d0
-        tst.w   d3
-        beq.s   .char
-        addq.w  #1,d0
+.char:  bsr     next_glyph
+        tst.l   d4
+        bmi.s   .done
+        moveq   #0,d5
+        move.b  (a2,d4.w),d5
+        bsr     advance
+        add.w   d5,d0
         bra.s   .char
-.done:  movem.l (sp)+,d1/d4/a0/a2
+.done:  movem.l (sp)+,d4-d5/a0/a2
         rts
+
+; A0 = UTF-8 text → D4 = its next letter's glyph (0 – FONT_GLYPHS − 1), −1 at its end; A0 moves on.
+; Letters the font does not have are ?, or the nearest it has (– is -, ” is ")
+next_glyph:
+        movem.l d5/a1,-(sp)
+.again: moveq   #0,d4
+        move.b  (a0)+,d4
+        beq     .end
+        cmp.w   #$80,d4
+        blo     .ascii
+        cmp.w   #$C0,d4
+        blo.s   .again                          ; a stray later byte
+        cmp.w   #$E0,d4
+        bhs.s   .three
+        and.w   #$1F,d4                         ; two bytes
+        bsr.s   .later
+        bra.s   .map
+.three: cmp.w   #$F0,d4
+        bhs.s   .four
+        and.w   #$0F,d4
+        bsr.s   .later
+        bsr.s   .later
+        bra.s   .map
+.four:  bsr.s   .later
+        bsr.s   .later
+        bsr.s   .later
+        moveq   #'?'-32,d4
+        bra.s   .done
+.later: move.b  (a0),d5                         ; a later byte: 6 more bits (not if it is not one)
+        and.b   #$C0,d5
+        cmp.b   #$80,d5
+        bne.s   .notlater
+        move.b  (a0)+,d5
+        and.l   #$3F,d5
+        lsl.l   #6,d4
+        or.l    d5,d4
+.notlater:
+        rts
+.map:   lea     unicode(pc),a1                  ; the code point → the glyph
+.find:  move.w  (a1)+,d5
+        beq.s   .unknown
+        cmp.w   d4,d5
+        beq.s   .found
+        addq.l  #2,a1
+        bra.s   .find
+.found: move.w  (a1),d4
+        bra.s   .done
+.unknown:
+        moveq   #'?'-32,d4
+        bra.s   .done
+.ascii: sub.w   #32,d4
+        bpl.s   .print
+        moveq   #0,d4                           ; a control character: a space
+.print: cmp.w   #95,d4
+        blo.s   .done
+        moveq   #'?'-32,d4
+        bra.s   .done
+.end:   moveq   #-1,d4
+.done:  movem.l (sp)+,d5/a1
+        rts
+
+; Unicode code points → glyphs: the font's own letters, and stand-ins from ASCII
+unicode:
+        dc.w    $00E4,95,$00E5,96,$00F6,97,$00C4,98,$00C5,99,$00D6,100,$00E9,101,$00FC,102
+        dc.w    $2013,'-'-32,$2014,'-'-32,$2212,'-'-32,$2018,39-32,$2019,39-32,$201C,'"'-32
+        dc.w    $201D,'"'-32,$2026,'.'-32,$00D7,'x'-32,$2192,'>'-32,$2190,'<'-32,$00B7,'.'-32
+        dc.w    $00A0,0,$2022,'*'-32,$00B0,'o'-32,$2264,'<'-32,$2265,'>'-32,$00E8,'e'-32
+        dc.w    $00F8,97,$00E6,'a'-32,$00D8,100
+        dc.w    0
 
 ; The text A0 into A1 (at most 63 bytes), shortened with .. to fit D0 pixels (bold if D3)
 fit_text:
@@ -993,7 +1082,7 @@ render_menu:
         moveq   #3,d6                           ; the line
         moveq   #0,d7                           ; the item
 .item:  move.w  (a2)+,d5
-        bmi.s   .done
+        bmi     .done
         move.l  (a2)+,a0
         tst.w   d5
         bne.s   .text
@@ -1019,14 +1108,29 @@ render_menu:
         moveq   #C_ACCENT,d4
         bsr     fill_rect
         moveq   #C_WHITE,d2
-.plain: moveq   #14,d0
+.plain: bsr     checked                         ; the view the front window has: a check by it
+        bne.s   .unchecked
+        movem.l d2/a0,-(sp)
+        lea     pictures+P_CHECK,a0
+        moveq   #4,d0
+        move.w  d6,d1
+        addq.w  #(ITEM_H-P_CHECK_H)/2,d1
+        moveq   #P_CHECK_W,d2
+        moveq   #P_CHECK_H,d3
+        cmp.w   menu_hover,d7
+        bne.s   .tick
+        lea     pictures+P_CHECKWHITE,a0
+.tick:  bsr     draw_pic
+        movem.l (sp)+,d2/a0
+.unchecked:
+        moveq   #14,d0
         move.w  d6,d1
         addq.w  #(ITEM_H-FONT_H)/2,d1
         moveq   #0,d3
         bsr     draw_text
         add.w   #ITEM_H,d6
         addq.w  #1,d7
-        bra.s   .item
+        bra     .item
 .done:  movem.l (sp)+,d0-d7/a0-a2
         rts
 
@@ -1179,9 +1283,12 @@ open_window:
         ble.s   .hh
         move.w  d2,d1
 .hh:     move.w  d1,W_H(a1)
-        clr.w   W_SCROLL(a1)
+        clr.l   W_SCROLL(a1)
         move.w  #-1,W_SEL(a1)
         clr.w   W_PRESSED(a1)
+        clr.w   W_VIEW(a1)
+        clr.w   W_ZOOMED(a1)
+        clr.w   W_ZPRESSED(a1)
         move.l  a1,a0
         bsr     load_folder
         bsr     push_front
@@ -1366,6 +1473,21 @@ render_window:
         moveq   #P_CLOSE_W,d2
         moveq   #P_CLOSE_H,d3
         bsr     draw_pic
+        cmp.w   #KIND_ABOUT,W_KIND(a3)          ; the zoom button
+        beq.s   .nozoom
+        lea     pictures+P_ZOOMOFF,a0
+        bsr     is_front
+        bne.s   .zoom
+        lea     pictures+P_ZOOM,a0
+        tst.w   W_ZPRESSED(a3)
+        beq.s   .zoom
+        lea     pictures+P_ZOOMDOWN,a0
+.zoom:  moveq   #ZOOM_X,d0
+        moveq   #(TITLE_H-P_ZOOM_H)/2,d1
+        moveq   #P_ZOOM_W,d2
+        moveq   #P_ZOOM_H,d3
+        bsr     draw_pic
+.nozoom:
         ; the title, centred
         bsr     window_title                    ; → A0
         lea     line_buf,a1
@@ -1390,7 +1512,15 @@ render_window:
         bsr     render_about
         bra.s   .grip
 .folder:
-        bsr     render_folder
+        cmp.w   #KIND_TEXT,W_KIND(a3)
+        bne.s   .files
+        bsr     render_text
+        bra.s   .grip
+.files: tst.w   W_VIEW(a3)
+        beq.s   .icons
+        bsr     render_list
+        bra.s   .grip
+.icons: bsr     render_folder
         ; the sizing corner: three short diagonals
 .grip:  cmp.w   #KIND_ABOUT,W_KIND(a3)
         beq.s   .done
@@ -1541,7 +1671,7 @@ render_folder:
         divu.w  d5,d6                           ; rows
         mulu.w  #CELL_H,d6
         add.w   #12,d6
-        move.w  d6,W_CONTENT(a3)
+        move.l  d6,W_CONTENT(a3)
         bsr     clamp_scroll
         ; the icons
         moveq   #0,d7
@@ -1623,35 +1753,42 @@ render_folder:
 .nexte: addq.w  #1,d7
         bra     .entry
         ; the scroll bar at the right, and its thumb when there is more than shows
-.bar:   moveq   #0,d0
+.bar:   addq.l  #8,sp
+        bsr     scroll_bar
+.done:  movem.l (sp)+,d0-d7/a0-a2
+        rts
+
+; Window A3's scroll bar at the right of its contents, and its thumb when there is more than shows
+scroll_bar:
+        movem.l d0-d7,-(sp)
+        moveq   #0,d0
         moveq   #0,d1
         move.w  W_W(a3),d2
         move.w  W_H(a3),d3
         bsr     set_clip
-        movem.w (sp)+,d0-d3
+        bsr     content_box
         move.w  d0,d5
         add.w   d2,d5                           ; the bar's x
         move.w  d5,d0
         moveq   #SB_W,d2
+        moveq   #0,d6
         move.w  d3,d6                           ; the visible height
         moveq   #C_TRACK,d4
         bsr     fill_rect
-        move.w  W_CONTENT(a3),d7
-        cmp.w   d6,d7
+        move.l  W_CONTENT(a3),d7
+        cmp.l   d6,d7
         ble.s   .done
-        moveq   #0,d4                           ; the thumb's height: visible² / all
-        move.w  d6,d4
-        mulu.w  d6,d4
-        divu.w  d7,d4
-        cmp.w   #16,d4
+        move.l  d6,d4                           ; the thumb's height: visible² / all
+        mulu.l  d6,d4
+        divul.l d7,d4
+        cmp.l   #16,d4
         bge.s   .th
         moveq   #16,d4
-.th:    moveq   #0,d2                           ; its place: scroll · (visible − thumb) / (all − visible)
-        move.w  d6,d2
-        sub.w   d4,d2
-        mulu.w  W_SCROLL(a3),d2
-        sub.w   d6,d7
-        divu.w  d7,d2
+.th:    move.l  d6,d2                           ; its place: scroll · (visible − thumb) / (all − visible)
+        sub.l   d4,d2
+        mulu.l  W_SCROLL(a3),d2
+        sub.l   d6,d7
+        divul.l d7,d2
         add.w   d2,d1
         move.w  d5,d0
         addq.w  #2,d0
@@ -1661,7 +1798,7 @@ render_folder:
         subq.w  #4,d3
         moveq   #C_THUMB,d4
         bsr     fill_rect
-.done:  movem.l (sp)+,d0-d7/a0-a2
+.done:  movem.l (sp)+,d0-d7
         rts
 
 ; Window A3's contents → D0, D1 (its top left in the window), D2, D3 (its size, without the scroll bar)
@@ -1678,7 +1815,16 @@ content_box:
 cell_place:
         movem.l d2-d5,-(sp)
         bsr     content_box
-        move.w  d2,d4                           ; centred: the room left over, halved
+        tst.w   W_VIEW(a3)
+        beq.s   .icons
+        move.w  d7,d2                           ; a list: a row each, under the header
+        mulu.w  #LIST_ROW,d2
+        add.w   #LIST_HEAD,d2
+        add.w   d2,d1
+        sub.w   W_SCROLL+2(a3),d1
+        movem.l (sp)+,d2-d5
+        rts
+.icons: move.w  d2,d4                           ; centred: the room left over, halved
         move.w  W_COLS(a3),d5
         mulu.w  #CELL_W,d5
         sub.w   d5,d4
@@ -1691,7 +1837,7 @@ cell_place:
         mulu.w  #CELL_H,d5
         add.w   d5,d1
         addq.w  #8,d1
-        sub.w   W_SCROLL(a3),d1
+        sub.w   W_SCROLL+2(a3),d1
         swap    d4
         mulu.w  #CELL_W,d4
         add.w   d4,d0
@@ -1702,16 +1848,17 @@ cell_place:
 clamp_scroll:
         movem.l d0-d3,-(sp)
         bsr     content_box
-        move.w  W_CONTENT(a3),d0
-        sub.w   d3,d0
+        move.l  W_CONTENT(a3),d0
+        ext.l   d3
+        sub.l   d3,d0
         bpl.s   .most
         moveq   #0,d0
-.most:  cmp.w   W_SCROLL(a3),d0
+.most:  cmp.l   W_SCROLL(a3),d0
         bge.s   .least
-        move.w  d0,W_SCROLL(a3)
-.least: tst.w   W_SCROLL(a3)
+        move.l  d0,W_SCROLL(a3)
+.least: tst.l   W_SCROLL(a3)
         bpl.s   .done
-        clr.w   W_SCROLL(a3)
+        clr.l   W_SCROLL(a3)
 .done:  movem.l (sp)+,d0-d3
         rts
 
@@ -1720,7 +1867,24 @@ entry_at:
         movem.l d1-d7,-(sp)
         move.w  d0,d5
         move.w  d1,d6
-        moveq   #0,d7
+        tst.w   W_VIEW(a3)
+        beq.s   .icons
+        bsr     content_box                     ; a list: the row under the pointer
+        add.w   #LIST_HEAD,d1
+        sub.w   d1,d6
+        bmi.s   .none
+        sub.w   d0,d5
+        bmi.s   .none
+        cmp.w   d2,d5
+        bge.s   .none
+        add.w   W_SCROLL+2(a3),d6
+        ext.l   d6
+        divu.w  #LIST_ROW,d6
+        cmp.w   W_COUNT(a3),d6
+        bhs.s   .none
+        move.w  d6,d0
+        bra.s   .done
+.icons: moveq   #0,d7
 .entry: cmp.w   W_COUNT(a3),d7
         bhs.s   .none
         bsr     cell_place
@@ -1784,6 +1948,631 @@ icon_of:
 .kind:  addq.l  #1,a1
         bra.s   .ext
 .done:  movem.l (sp)+,d1-d2/a0-a2
+        rts
+
+; ════════════════════════════════════════════════════════════════════════
+; Texts: a file in a window, its lines numbered
+; ════════════════════════════════════════════════════════════════════════
+
+NUM_W           equ     (5*MONO_W)              ; the numbers' column
+
+; Opens a window on the file A0 (from the drive's top), or brings its window forward
+open_text:
+        movem.l d0-d3/a0-a3,-(sp)
+        move.l  a0,a2
+        lea     wins,a1
+        moveq   #0,d0
+.find:  tst.w   W_FLAGS(a1)
+        beq.s   .nextfind
+        cmp.w   #KIND_TEXT,W_KIND(a1)
+        bne.s   .nextfind
+        movem.l a1,-(sp)
+        lea     W_PATH(a1),a0
+        move.l  a2,a1
+        bsr     same_text
+        movem.l (sp)+,a1
+        bne.s   .nextfind
+        bsr     to_front
+        bra     .done
+.nextfind:
+        lea     W_SIZE(a1),a1
+        addq.w  #1,d0
+        cmp.w   #MAX_WIN,d0
+        blo.s   .find
+        bsr     free_window
+        bmi     .done
+        bsr     win_ptr
+        move.l  a0,a3
+        move.w  #KIND_TEXT,W_KIND(a3)
+        lea     W_PATH(a3),a0
+        moveq   #PATH_MAX-2,d1
+.copy:  move.b  (a2)+,(a0)+
+        dbeq    d1,.copy
+        clr.b   (a0)
+        move.w  zcount,d1                       ; cascaded, as the folders are
+        and.w   #7,d1
+        move.w  d1,d2
+        mulu.w  #26,d1
+        add.w   #64,d1
+        move.w  d1,W_X(a3)
+        mulu.w  #22,d2
+        add.w   #MENU_H+30,d2
+        move.w  d2,W_Y(a3)
+        move.w  #500,W_W(a3)
+        move.w  #290,W_H(a3)
+        bsr     fit_window
+        move.w  scr_w,d1                        ; within the screen
+        sub.w   W_X(a3),d1
+        cmp.w   W_W(a3),d1
+        bge.s   .fitw
+        move.w  d1,W_W(a3)
+.fitw:  move.w  scr_h,d1
+        sub.w   W_Y(a3),d1
+        cmp.w   W_H(a3),d1
+        bge.s   .fith
+        move.w  d1,W_H(a3)
+.fith:  clr.l   W_SCROLL(a3)
+        move.w  #-1,W_SEL(a3)
+        clr.w   W_PRESSED(a3)
+        clr.w   W_ZPRESSED(a3)
+        clr.w   W_ZOOMED(a3)
+        clr.w   W_VIEW(a3)
+        bsr     load_text
+        bne.s   .cannot
+        move.w  #1,W_FLAGS(a3)
+        bsr     push_front
+        bra.s   .done
+.cannot:
+        bsr     beep
+.done:  movem.l (sp)+,d0-d3/a0-a3
+        rts
+
+; Reads window A3's file and finds where its lines start → Z set if it was read
+load_text:
+        movem.l d0-d3/a0-a2,-(sp)
+        lea     file_buf,a1                     ; "/" and its path: from the drive's top
+        move.b  #'/',(a1)+
+        lea     W_PATH(a3),a0
+.path:  move.b  (a0)+,(a1)+
+        bne.s   .path
+        lea     file_buf,a0
+        move.l  W_TEXT(a3),a1
+        move.l  #TEXT_MAX,d1
+        rom     ROM_LOAD
+        tst.l   d0
+        bmi.s   .fail
+        move.l  d0,W_TEXTLEN(a3)
+        move.l  W_TEXT(a3),a0
+        move.l  W_LINES(a3),a1
+        clr.l   (a1)+                           ; the first line, at 0
+        moveq   #1,d2
+        moveq   #0,d1
+.scan:  cmp.l   d0,d1
+        bhs.s   .counted
+        cmp.b   #10,(a0,d1.l)
+        bne.s   .nextc
+        move.l  d1,d3                           ; a line after it, if there is more
+        addq.l  #1,d3
+        cmp.l   d0,d3
+        bhs.s   .counted
+        cmp.w   #LINES_MAX,d2
+        bhs.s   .counted
+        move.l  d3,(a1)+
+        addq.w  #1,d2
+.nextc: addq.l  #1,d1
+        bra.s   .scan
+.counted:
+        move.w  d2,W_COUNT(a3)
+        moveq   #0,d0
+        bra.s   .done
+.fail:  moveq   #1,d0
+.done:  movem.l (sp)+,d0-d3/a0-a2
+        rts
+
+; Line D7 of window A3's text into text_buf: tabs out to every eighth column, at most TEXT_COLS
+text_line:
+        movem.l d0-d3/a0-a2,-(sp)
+        move.l  W_LINES(a3),a0
+        move.l  d7,d0
+        and.l   #$FFFF,d0
+        lsl.l   #2,d0
+        move.l  W_TEXT(a3),a1
+        add.l   (a0,d0.l),a1
+        move.l  W_TEXT(a3),a2
+        add.l   W_TEXTLEN(a3),a2
+        lea     text_buf,a0
+        moveq   #0,d2                           ; the column
+.char:  cmp.l   a2,a1
+        bhs.s   .end
+        cmp.w   #TEXT_COLS,d2
+        bhs.s   .end
+        move.b  (a1)+,d0
+        cmp.b   #10,d0
+        beq.s   .end
+        cmp.b   #13,d0
+        beq.s   .char
+        cmp.b   #9,d0
+        bne.s   .notab
+.tab:   move.b  #' ',(a0)+
+        addq.w  #1,d2
+        move.w  d2,d1
+        and.w   #7,d1
+        bne.s   .tab
+        bra.s   .char
+.notab: move.b  d0,(a0)+
+        and.b   #$C0,d0                         ; a later byte of a UTF-8 letter takes no column
+        cmp.b   #$80,d0
+        beq.s   .char
+        addq.w  #1,d2
+        bra.s   .char
+.end:   clr.b   (a0)
+        movem.l (sp)+,d0-d3/a0-a2
+        rts
+
+; Window A3's text: the numbers in a light column, the lines beside them
+render_text:
+        movem.l d0-d7/a0-a2,-(sp)
+        bsr     content_box
+        movem.w d0-d3,-(sp)
+        add.w   d0,d2
+        add.w   d1,d3
+        bsr     set_clip
+        movem.w (sp),d0-d3
+        move.w  #NUM_W+8,d2
+        moveq   #C_STRIPE,d4
+        bsr     fill_rect
+        moveq   #0,d6                           ; how high it all is
+        move.w  W_COUNT(a3),d6
+        mulu.w  #LINE_H,d6
+        addq.w  #8,d6
+        move.l  d6,W_CONTENT(a3)
+        bsr     clamp_scroll
+        move.l  W_SCROLL(a3),d7                 ; the first line seen, and how much of it is above
+        divul.l #LINE_H,d5:d7
+        movem.w (sp),d0-d1
+        move.w  d1,d6
+        addq.w  #4,d6
+        sub.w   d5,d6                           ; its line on the screen
+.line:  cmp.w   W_COUNT(a3),d7
+        bhs.s   .done
+        cmp.w   clip_y1,d6
+        bge.s   .done
+        lea     line_buf,a1                     ; its number, right-aligned
+        move.l  d7,d0
+        addq.l  #1,d0
+        moveq   #5,d1
+        bsr     digits
+        clr.b   (a1)
+        lea     line_buf,a0
+.space: cmp.b   #'0',(a0)
+        bne.s   .num
+        tst.b   1(a0)
+        beq.s   .num
+        move.b  #' ',(a0)+
+        bra.s   .space
+.num:   lea     line_buf,a0
+        movem.w (sp),d0
+        addq.w  #3,d0
+        move.w  d6,d1
+        moveq   #C_TEXTDIM,d2
+        moveq   #2,d3
+        bsr     draw_text
+        bsr     text_line
+        lea     text_buf,a0
+        movem.w (sp),d0
+        add.w   #NUM_W+14,d0
+        move.w  d6,d1
+        moveq   #C_TEXT,d2
+        moveq   #2,d3
+        bsr     draw_text
+        add.w   #LINE_H,d6
+        addq.w  #1,d7
+        bra.s   .line
+.done:  addq.l  #8,sp
+        bsr     scroll_bar
+        movem.l (sp)+,d0-d7/a0-a2
+        rts
+
+; The key D0 in a text window in front: it scrolls → Z set if it was one
+KEY_HOME        equ     $4A
+KEY_PAGEUP      equ     $4B
+KEY_END         equ     $4D
+KEY_PAGEDOWN    equ     $4E
+text_keys:
+        movem.l d0-d4/a0/a3,-(sp)
+        move.w  d0,d4
+        bsr     front
+        bmi     .no
+        bsr     win_ptr
+        move.l  a0,a3
+        cmp.w   #KIND_TEXT,W_KIND(a3)
+        bne.s   .no
+        bsr     content_box                     ; D3 = a page
+        sub.w   #LINE_H,d3
+        moveq   #-LINE_H,d1
+        cmp.w   #KEY_UP,d4
+        beq.s   .by
+        moveq   #LINE_H,d1
+        cmp.w   #KEY_DOWN,d4
+        beq.s   .by
+        move.w  d3,d1
+        neg.w   d1
+        cmp.w   #KEY_PAGEUP,d4
+        beq.s   .by
+        move.w  d3,d1
+        cmp.w   #KEY_PAGEDOWN,d4
+        beq.s   .by
+        move.w  #-$7FFF,d1
+        cmp.w   #KEY_HOME,d4
+        beq.s   .by
+        move.w  #$7FFF,d1
+        cmp.w   #KEY_END,d4
+        bne.s   .no
+.by:    move.l  W_SCROLL(a3),d0
+        ext.l   d1
+        cmp.w   #-$7FFF,d1                      ; the top, or the end
+        bne.s   .home
+        moveq   #0,d0
+        bra.s   .set
+.home:  cmp.w   #$7FFF,d1
+        bne.s   .step
+        move.l  W_CONTENT(a3),d0
+        bra.s   .set
+.step:  add.l   d1,d0
+        bpl.s   .set
+        moveq   #0,d0
+.set:   move.l  d0,W_SCROLL(a3)
+        bsr     clamp_scroll
+        move.l  a3,a0
+        bsr     render_window
+        st      dirty
+        moveq   #0,d0                           ; Z: done
+        bra.s   .out
+.no:    moveq   #1,d0
+.out:   movem.l (sp)+,d0-d4/a0/a3
+        rts
+
+; ════════════════════════════════════════════════════════════════════════
+; A folder as a list: a small icon, the name, the size and when it changed
+; ════════════════════════════════════════════════════════════════════════
+
+render_list:
+        movem.l d0-d7/a0-a2,-(sp)
+        bsr     content_box
+        movem.w d0-d3,-(sp)
+        move.w  #1,W_COLS(a3)
+        moveq   #0,d6
+        move.w  W_COUNT(a3),d6
+        mulu.w  #LIST_ROW,d6
+        add.w   #LIST_HEAD+4,d6
+        move.l  d6,W_CONTENT(a3)
+        bsr     clamp_scroll
+        ; the columns: the date from the right, the size before it
+        move.w  d0,d4
+        add.w   d2,d4
+        sub.w   #96,d4
+        move.w  d4,list_date
+        sub.w   #14,d4
+        move.w  d4,list_size
+        ; the rows, under the header
+        move.w  d1,d4
+        add.w   #LIST_HEAD,d4
+        add.w   d0,d2
+        add.w   d1,d3
+        move.w  d4,d1
+        bsr     set_clip
+        moveq   #0,d7
+.row:   cmp.w   W_COUNT(a3),d7
+        bhs     .header
+        bsr     cell_place                      ; → D0, D1
+        cmp.w   clip_y1,d1
+        bge     .header
+        move.w  d1,d5
+        add.w   #LIST_ROW,d5
+        cmp.w   clip_y0,d5
+        ble     .nextr
+        move.l  W_ENT(a3),a2
+        move.w  d7,d2
+        mulu.w  #ENTRY,d2
+        add.l   d2,a2
+        move.w  d1,d6                           ; the row's top
+        ; its background: chosen on the accent, every other a little grey
+        moveq   #-1,d4
+        cmp.w   W_SEL(a3),d7
+        bne.s   .stripe
+        moveq   #C_ACCENT,d4
+        bra.s   .fill
+.stripe:
+        btst    #0,d7
+        beq.s   .bg
+        moveq   #C_STRIPE,d4
+.fill:  movem.w (sp),d0/d1/d2
+        move.w  d6,d1
+        moveq   #LIST_ROW,d3
+        bsr     fill_rect
+.bg:    movem.w (sp),d0
+        addq.w  #6,d0                           ; its icon, small
+        move.w  d6,d1
+        addq.w  #1,d1
+        movem.l d0-d1,-(sp)
+        lea     8(a2),a0
+        bsr     icon_of
+        lsl.w   #8,d0
+        lea     icons+SMALL_ICONS,a0
+        add.w   d0,a0
+        movem.l (sp)+,d0-d1
+        moveq   #16,d2
+        moveq   #16,d3
+        bsr     draw_pic
+        moveq   #C_TEXT,d5                      ; the colours: white on the accent
+        moveq   #C_TEXTDIM,d4
+        cmp.w   W_SEL(a3),d7
+        bne.s   .colours
+        moveq   #C_WHITE,d5
+        moveq   #C_WHITE,d4
+.colours:
+        lea     8(a2),a0                        ; the name, without a folder's /
+        lea     title_buf,a1
+.nm:    move.b  (a0)+,(a1)+
+        bne.s   .nm
+        cmp.b   #'/',-2(a1)
+        bne.s   .slash
+        clr.b   -2(a1)
+.slash: lea     title_buf,a0
+        lea     line_buf,a1
+        move.w  list_size,d0
+        movem.w (sp),d1
+        sub.w   d1,d0
+        sub.w   #84,d0
+        moveq   #0,d3
+        bsr     fit_text
+        lea     line_buf,a0
+        movem.w (sp),d0
+        add.w   #28,d0
+        move.w  d6,d1
+        addq.w  #4,d1
+        move.w  d5,d2
+        bsr     draw_text
+        lea     line_buf,a1                     ; the size, right-aligned
+        move.l  (a2),d0
+        bsr     format_size
+        lea     line_buf,a0
+        bsr     text_width
+        neg.w   d0
+        add.w   list_size,d0
+        move.w  d6,d1
+        addq.w  #4,d1
+        move.w  d4,d2
+        bsr     draw_text
+        lea     line_buf,a1                     ; when it changed
+        move.l  4(a2),d0
+        bsr     format_date
+        lea     line_buf,a0
+        move.w  list_date,d0
+        move.w  d6,d1
+        addq.w  #4,d1
+        bsr     draw_text
+.nextr: addq.w  #1,d7
+        bra     .row
+        ; the header, over the rows
+.header:
+        movem.w (sp),d0-d3
+        add.w   d0,d2
+        add.w   d1,d3
+        bsr     set_clip
+        movem.w (sp),d0-d2
+        moveq   #LIST_HEAD-1,d3
+        moveq   #C_TITLEOFF,d4
+        bsr     fill_rect
+        add.w   d3,d1
+        moveq   #1,d3
+        moveq   #C_SEPARATOR,d4
+        bsr     fill_rect
+        movem.w (sp),d0-d1
+        addq.w  #4,d1
+        moveq   #C_TEXTDIM,d2
+        moveq   #0,d3
+        add.w   #28,d0
+        lea     txt_h_name,a0
+        bsr     draw_text
+        lea     txt_h_size,a0
+        bsr     text_width
+        neg.w   d0
+        add.w   list_size,d0
+        bsr     draw_text
+        lea     txt_h_date,a0
+        move.w  list_date,d0
+        bsr     draw_text
+        addq.l  #8,sp
+        bsr     scroll_bar
+        movem.l (sp)+,d0-d7/a0-a2
+        rts
+
+; The size D0 (−1 a folder) as text into A1: "--", "512 B", "12 KB", "1.4 MB"
+format_size:
+        movem.l d0-d2/a0-a1,-(sp)
+        tst.l   d0
+        bpl.s   .file
+        lea     txt_dashes,a0
+.copy:  move.b  (a0)+,(a1)+
+        bne.s   .copy
+        bra.s   .done
+.file:  cmp.l   #1024,d0
+        bhs.s   .kb
+        bsr     put_number
+        move.b  #' ',(a1)+
+        move.b  #'B',(a1)+
+        bra.s   .end
+.kb:    cmp.l   #1024*1024,d0
+        bhs.s   .mb
+        add.l   #1023,d0
+        moveq   #10,d1
+        lsr.l   d1,d0
+        bsr     put_number
+        move.b  #' ',(a1)+
+        move.b  #'K',(a1)+
+        move.b  #'B',(a1)+
+        bra.s   .end
+.mb:    move.l  d0,d2                           ; whole megabytes, and a tenth
+        moveq   #20,d1
+        lsr.l   d1,d0
+        bsr     put_number
+        and.l   #$FFFFF,d2
+        mulu.l  #10,d2
+        moveq   #20,d1
+        lsr.l   d1,d2
+        move.b  #'.',(a1)+
+        add.b   #'0',d2
+        move.b  d2,(a1)+
+        move.b  #' ',(a1)+
+        move.b  #'M',(a1)+
+        move.b  #'B',(a1)+
+.end:   clr.b   (a1)
+.done:  movem.l (sp)+,d0-d2/a0-a1
+        rts
+
+; D0 = a number, D1 = how many digits: written to A1, which moves on
+digits: movem.l d0-d3,-(sp)
+        add.l   d1,a1
+        move.l  a1,d3
+        subq.w  #1,d1
+.digit: divul.l #10,d2:d0
+        add.b   #'0',d2
+        move.b  d2,-(a1)
+        dbf     d1,.digit
+        move.l  d3,a1
+        movem.l (sp)+,d0-d3
+        rts
+
+; D0 as a number into A1, which moves on
+put_number:
+        movem.l d0-d2/a0,-(sp)
+        lea     -12(sp),sp
+        move.l  sp,a0
+        moveq   #0,d2
+.digit: divul.l #10,d1:d0
+        add.b   #'0',d1
+        move.b  d1,(a0)+
+        addq.w  #1,d2
+        tst.l   d0
+        bne.s   .digit
+.out:   move.b  -(a0),(a1)+
+        subq.w  #1,d2
+        bne.s   .out
+        lea     12(sp),sp
+        movem.l (sp)+,d0-d2/a0
+        rts
+
+; A time (local, seconds since 1970) as "2026-12-10 14:32" into A1. The day becomes a date as in
+; Howard Hinnant's days_from_civil, backwards: from the year 0000-03-01, in 400-year eras
+format_date:
+        movem.l d0-d7/a1,-(sp)
+        move.l  d0,d7
+        divul.l #86400,d6:d7                    ; D7 = days, D6 = the second of the day
+        add.l   #719468,d7
+        move.l  d7,d0
+        divul.l #146097,d0                      ; the era
+        move.l  d0,d1
+        mulu.l  #146097,d1
+        move.l  d7,d2
+        sub.l   d1,d2                           ; the day of the era
+        move.l  d2,d3                           ; the year of the era
+        divul.l #1460,d3
+        move.l  d2,d4
+        sub.l   d3,d4
+        move.l  d2,d3
+        divul.l #36524,d3
+        add.l   d3,d4
+        move.l  d2,d3
+        divul.l #146096,d3
+        sub.l   d3,d4
+        divul.l #365,d4
+        move.l  d0,d5                           ; the year
+        mulu.l  #400,d5
+        add.l   d4,d5
+        move.l  d4,d3                           ; the day of the year (from March)
+        mulu.l  #365,d3
+        move.l  d4,d1
+        lsr.l   #2,d1
+        add.l   d1,d3
+        move.l  d4,d1
+        divul.l #100,d1
+        sub.l   d1,d3
+        move.l  d2,d1
+        sub.l   d3,d1
+        move.l  d1,d3                           ; the month (from March)
+        mulu.l  #5,d3
+        addq.l  #2,d3
+        divul.l #153,d3
+        move.l  d3,d4                           ; the day
+        mulu.l  #153,d4
+        addq.l  #2,d4
+        divul.l #5,d4
+        sub.l   d4,d1
+        addq.l  #1,d1
+        move.l  d3,d4                           ; the month, 1–12
+        addq.l  #3,d4
+        cmp.l   #12,d4
+        ble.s   .month
+        sub.l   #12,d4
+.month: cmp.l   #2,d4                           ; January and February: the next year
+        bhi.s   .year
+        addq.l  #1,d5
+.year:  move.l  d5,d0
+        bsr     put_number
+        move.b  #'-',(a1)+
+        move.l  d4,d0
+        bsr     two_digits
+        move.b  #'-',(a1)+
+        move.l  d1,d0
+        bsr     two_digits
+        move.b  #' ',(a1)+
+        move.l  d6,d0
+        divul.l #3600,d0
+        bsr     two_digits
+        move.b  #':',(a1)+
+        move.l  d6,d0
+        divul.l #3600,d1:d0
+        move.l  d1,d0
+        divul.l #60,d0
+        bsr     two_digits
+        clr.b   (a1)
+        movem.l (sp)+,d0-d7/a1
+        rts
+
+; D0 (0–99) as two digits into A1, which moves on
+two_digits:
+        movem.l d0-d1,-(sp)
+        and.l   #$FFFF,d0
+        divu.w  #10,d0
+        add.b   #'0',d0
+        move.b  d0,(a1)+
+        swap    d0
+        add.b   #'0',d0
+        move.b  d0,(a1)+
+        movem.l (sp)+,d0-d1
+        rts
+
+; D7 = a menu item: Z set if it is the View that the front window has
+checked:
+        movem.l d0/a0,-(sp)
+        cmp.w   #ACT_ICONS,d5
+        beq.s   .view
+        cmp.w   #ACT_LISTV,d5
+        bne.s   .no
+.view:  bsr     front
+        bmi.s   .no
+        bsr     win_ptr
+        cmp.w   #KIND_FOLDER,W_KIND(a0)
+        bne.s   .no
+        moveq   #ACT_ICONS,d0
+        tst.w   W_VIEW(a0)
+        beq.s   .cmp
+        moveq   #ACT_LISTV,d0
+.cmp:   cmp.w   d0,d5
+        bra.s   .done
+.no:    moveq   #1,d0                           ; (Z clear)
+.done:  movem.l (sp)+,d0/a0
         rts
 
 ; The About box: NovaOS's star, its name and an OK button
@@ -1892,6 +2681,8 @@ open_about:
         asr.w   #1,d1
         move.w  d1,W_Y(a0)
         clr.w   W_PRESSED(a0)
+        clr.w   W_ZPRESSED(a0)
+        clr.w   W_ZOOMED(a0)
         clr.w   W_COUNT(a0)
         bsr     push_front
 .done:  movem.l (sp)+,d0-d1/a0-a1
@@ -1981,6 +2772,7 @@ handle_mouse:
         beq     .done
 .moved: move.w  d1,W_X(a0)
         move.w  d2,W_Y(a0)
+        clr.w   W_ZOOMED(a0)
         st      dirty
         bra     .done
 .notmove:
@@ -2017,11 +2809,26 @@ handle_mouse:
         beq     .done
 .sized: move.w  d1,W_W(a3)
         move.w  d2,W_H(a3)
+        clr.w   W_ZOOMED(a3)
         move.l  a3,a0
         bsr     render_window
         st      dirty
         bra     .done
 .notsize:
+        cmp.w   #DRAG_ZOOM,d4
+        bne.s   .notzoom
+        move.w  drag_win,d0                     ; the zoom button down while the pointer is on it
+        bsr     win_ptr
+        move.l  a0,a3
+        bsr     on_zoom
+        cmp.w   W_ZPRESSED(a3),d0
+        beq     .done
+        move.w  d0,W_ZPRESSED(a3)
+        move.l  a3,a0
+        bsr     render_window
+        st      dirty
+        bra     .done
+.notzoom:
         cmp.w   #DRAG_CLOSE,d4
         bne     .done
         move.w  drag_win,d0                     ; the button down while the pointer is on it
@@ -2035,6 +2842,56 @@ handle_mouse:
         bsr     render_window
         st      dirty
 .done:  movem.l (sp)+,d0-d7/a0-a3
+        rts
+
+ZOOM_X          equ     27
+
+; → D0 = 1 if the pointer is on window A3's zoom button, else 0
+on_zoom:
+        cmp.w   #KIND_ABOUT,W_KIND(a3)
+        beq.s   .no
+        move.w  mouse_x,d0
+        sub.w   W_X(a3),d0
+        sub.w   #ZOOM_X-2,d0
+        cmp.w   #16,d0
+        bhs.s   .no
+        move.w  mouse_y,d0
+        sub.w   W_Y(a3),d0
+        cmp.w   #TITLE_H,d0
+        bhs.s   .no
+        moveq   #1,d0
+        rts
+.no:    moveq   #0,d0
+        rts
+
+; Window A3 as large as the screen under the menu bar, or back to the size it had
+toggle_zoom:
+        movem.l d0/a0,-(sp)
+        cmp.w   #KIND_ABOUT,W_KIND(a3)
+        beq.s   .done
+        tst.w   W_ZOOMED(a3)
+        beq.s   .zoom
+        move.w  W_SAVE(a3),W_X(a3)
+        move.w  W_SAVE+2(a3),W_Y(a3)
+        move.w  W_SAVE+4(a3),W_W(a3)
+        move.w  W_SAVE+6(a3),W_H(a3)
+        clr.w   W_ZOOMED(a3)
+        bra.s   .shown
+.zoom:  move.w  W_X(a3),W_SAVE(a3)
+        move.w  W_Y(a3),W_SAVE+2(a3)
+        move.w  W_W(a3),W_SAVE+4(a3)
+        move.w  W_H(a3),W_SAVE+6(a3)
+        clr.w   W_X(a3)
+        move.w  #MENU_H,W_Y(a3)
+        move.w  scr_w,W_W(a3)
+        move.w  scr_h,d0
+        sub.w   #MENU_H,d0
+        move.w  d0,W_H(a3)
+        move.w  #1,W_ZOOMED(a3)
+.shown: move.l  a3,a0
+        bsr     render_window
+        st      dirty
+.done:  movem.l (sp)+,d0/a0
         rts
 
 ; → D0 = 1 if the pointer is on window A3's close button, else 0
@@ -2101,16 +2958,34 @@ press:  movem.l d0-d7/a0-a3,-(sp)
         move.w  mouse_y,d1
         sub.w   W_Y(a3),d1
         cmp.w   #TITLE_H,d1
-        bge.s   .notitle
+        bge     .notitle
         bsr     on_close
         tst.w   d0
-        beq.s   .move
+        beq.s   .notclose
         move.w  #DRAG_CLOSE,drag
         move.w  d7,drag_win
         move.w  #1,W_PRESSED(a3)
         move.l  a3,a0
         bsr     render_window
         st      dirty
+        bra     .done
+.notclose:
+        bsr     on_zoom
+        tst.w   d0
+        beq.s   .title
+        move.w  #DRAG_ZOOM,drag
+        move.w  d7,drag_win
+        move.w  #1,W_ZPRESSED(a3)
+        move.l  a3,a0
+        bsr     render_window
+        st      dirty
+        bra     .done
+.title: move.w  d7,d0                           ; a double-click on the title: zoom
+        swap    d0
+        move.w  #$7FFF,d0
+        bsr     clicked
+        bne.s   .move
+        bsr     toggle_zoom
         bra     .done
 .move:  move.w  #DRAG_MOVE,drag
         move.w  d7,drag_win
@@ -2231,6 +3106,18 @@ clicked:
 ; The button let go
 release:
         movem.l d0-d1/a0/a3,-(sp)
+        cmp.w   #DRAG_ZOOM,drag
+        bne.s   .notzoom
+        move.w  drag_win,d0
+        bsr     win_ptr
+        move.l  a0,a3
+        clr.w   W_ZPRESSED(a3)
+        bsr     on_zoom
+        tst.w   d0
+        beq.s   .stay
+        bsr     toggle_zoom
+        bra.s   .end
+.notzoom:
         cmp.w   #DRAG_CLOSE,drag
         bne.s   .end
         move.w  drag_win,d0
@@ -2283,13 +3170,18 @@ wheel:  movem.l d0-d2/a0/a3,-(sp)
         bmi.s   .done
         bsr     win_ptr
         move.l  a0,a3
+        moveq   #-24,d0                         ; a folder: 24 pixels a step, a text three lines
         cmp.w   #KIND_FOLDER,W_KIND(a3)
+        beq.s   .step
+        cmp.w   #KIND_TEXT,W_KIND(a3)
         bne.s   .done
-        muls.w  #-24,d2
-        move.w  W_SCROLL(a3),d0
-        add.w   d2,W_SCROLL(a3)
+        moveq   #-(3*LINE_H),d0
+.step:  muls.w  d0,d2
+        move.l  W_SCROLL(a3),d0
+        ext.l   d2
+        add.l   d2,W_SCROLL(a3)
         bsr     clamp_scroll
-        cmp.w   W_SCROLL(a3),d0
+        cmp.l   W_SCROLL(a3),d0
         beq.s   .done
         move.l  a3,a0
         bsr     render_window
@@ -2355,6 +3247,8 @@ handle_keys:
         bsr     do_action
         bra.s   .next
 .notback:
+        bsr     text_keys                       ; a text window in front: it scrolls
+        beq     .next
         moveq   #-1,d2                          ; the arrows: the choice moves
         cmp.w   #KEY_LEFT,d0
         beq.s   .arrow
@@ -2409,18 +3303,24 @@ show_entry:
         bsr     cell_place                      ; D1 = its top, now
         move.w  d1,d4
         bsr     content_box
-        cmp.w   d1,d4
+        moveq   #CELL_H,d5
+        tst.w   W_VIEW(a3)
+        beq.s   .seen
+        add.w   #LIST_HEAD,d1                   ; a list: below its header, a row high
+        sub.w   #LIST_HEAD,d3
+        moveq   #LIST_ROW,d5
+.seen:  cmp.w   d1,d4
         bge.s   .below
         sub.w   d4,d1
-        sub.w   d1,W_SCROLL(a3)
-        addq.w  #8,W_SCROLL(a3)
-        subq.w  #8,W_SCROLL(a3)
+        ext.l   d1
+        sub.l   d1,W_SCROLL(a3)
         bra.s   .clamp
 .below: add.w   d3,d1                           ; the box's bottom
-        add.w   #CELL_H,d4
+        add.w   d5,d4
         sub.w   d1,d4
         ble.s   .done
-        add.w   d4,W_SCROLL(a3)
+        ext.l   d4
+        add.l   d4,W_SCROLL(a3)
 .clamp: bsr     clamp_scroll
 .done:  movem.l (sp)+,d0-d7
         rts
@@ -2455,6 +3355,27 @@ do_action:
         bmi.s   .nowin
         bsr     win_ptr
         move.l  a0,a3
+        cmp.w   #ACT_ICONS,d2                   ; the front folder as icons or as a list
+        beq.s   .view
+        cmp.w   #ACT_LISTV,d2
+        bne.s   .notview
+.view:  cmp.w   #KIND_FOLDER,W_KIND(a3)
+        bne.s   .done
+        moveq   #0,d0
+        cmp.w   #ACT_LISTV,d2
+        bne.s   .setview
+        moveq   #1,d0
+.setview:
+        cmp.w   W_VIEW(a3),d0
+        beq.s   .done
+        move.w  d0,W_VIEW(a3)
+        clr.l   W_SCROLL(a3)
+        bsr     show_entry
+        move.l  a3,a0
+        bsr     render_window
+        st      dirty
+        bra.s   .done
+.notview:
         cmp.w   #ACT_CLOSE,d2
         bne.s   .notclose
         bsr     close_window
@@ -2508,7 +3429,15 @@ open_entry:
         lea     path_buf,a0
         bsr     launch
         bra.s   .done
-.other: bsr     beep
+.other: cmp.w   #I_PIC,d0                       ; pictures and music: not yet
+        beq.s   .cannot
+        cmp.w   #I_MUSIC,d0
+        beq.s   .cannot
+        lea     path_buf,a0                     ; the rest as text
+        bsr     open_text
+        bra.s   .done
+.cannot:
+        bsr     beep
 .done:  movem.l (sp)+,d0-d1/a0-a2
         rts
 
@@ -2528,7 +3457,7 @@ go_up:  movem.l d0/a0-a1,-(sp)
         subq.l  #1,a1
         bra.s   .back
 .cut:   clr.b   (a1)
-        clr.w   W_SCROLL(a3)
+        clr.l   W_SCROLL(a3)
         move.w  #-1,W_SEL(a3)
         move.l  a3,a0
         bsr     load_folder
@@ -2571,12 +3500,12 @@ beep:   movem.l d0/a0,-(sp)
 ; The windows kept between programs: novaos.cfg beside NovaOS
 ; ════════════════════════════════════════════════════════════════════════
 
-CFG_WIN         equ     (12+PATH_MAX)            ; kind, x, y, w, h, scroll; the path
+CFG_WIN         equ     (16+PATH_MAX)            ; kind, x, y, w, h, scroll.l, view; the path
 
 save_cfg:
         movem.l d0-d3/a0-a3,-(sp)
         lea     cfg_buf,a1
-        move.l  #"NOS1",(a1)+
+        move.l  #"NOS2",(a1)+
         move.w  zcount,(a1)+
         lea     zorder,a2
         move.w  zcount,d3
@@ -2589,7 +3518,8 @@ save_cfg:
         move.w  W_Y(a0),(a1)+
         move.w  W_W(a0),(a1)+
         move.w  W_H(a0),(a1)+
-        move.w  W_SCROLL(a0),(a1)+
+        move.l  W_SCROLL(a0),(a1)+
+        move.w  W_VIEW(a0),(a1)+
         lea     W_PATH(a0),a0
         moveq   #PATH_MAX/4-1,d0
 .path:  move.l  (a0)+,(a1)+
@@ -2621,12 +3551,12 @@ load_cfg:
         cmp.l   #6,d0
         blt     .done
         lea     cfg_buf,a1
-        cmp.l   #"NOS1",(a1)+
+        cmp.l   #"NOS2",(a1)+
         bne     .done
         move.w  (a1)+,d3
         cmp.w   #MAX_WIN,d3
         bhi     .done
-        bra.s   .next
+        bra     .next
 .win:   bsr     free_window
         bmi     .done
         bsr     win_ptr
@@ -2637,9 +3567,12 @@ load_cfg:
         move.w  (a1)+,W_Y(a3)
         move.w  (a1)+,W_W(a3)
         move.w  (a1)+,W_H(a3)
-        move.w  (a1)+,W_SCROLL(a3)
+        move.l  (a1)+,W_SCROLL(a3)
+        move.w  (a1)+,W_VIEW(a3)
         move.w  #-1,W_SEL(a3)
         clr.w   W_PRESSED(a3)
+        clr.w   W_ZPRESSED(a3)
+        clr.w   W_ZOOMED(a3)
         clr.w   W_COUNT(a3)
         lea     W_PATH(a3),a0
         moveq   #PATH_MAX/4-1,d1
@@ -2647,6 +3580,13 @@ load_cfg:
         dbf     d1,.path
         clr.b   W_PATH+PATH_MAX-1(a3)
         bsr     fit_window
+        cmp.w   #KIND_TEXT,W_KIND(a3)
+        bne.s   .notext
+        bsr     load_text                       ; a text: read again, or gone
+        beq.s   .front
+        clr.w   W_FLAGS(a3)
+        bra.s   .next
+.notext:
         cmp.w   #KIND_FOLDER,W_KIND(a3)
         bne.s   .front
         move.l  a3,a0
@@ -2755,9 +3695,9 @@ same_text:
 ; ════════════════════════════════════════════════════════════════════════
 
 menu_titles:
-        dc.l    txt_m_novaos,txt_m_file
+        dc.l    txt_m_novaos,txt_m_file,txt_m_view
 menu_items:
-        dc.l    items_novaos,items_file
+        dc.l    items_novaos,items_file,items_view
 items_novaos:
         dc.w    ACT_ABOUT
         dc.l    txt_i_about
@@ -2777,6 +3717,12 @@ items_file:
         dc.l    txt_i_up
         dc.w    ACT_DRIVE
         dc.l    txt_i_drive
+        dc.w    -1
+items_view:
+        dc.w    ACT_ICONS
+        dc.l    txt_i_icons
+        dc.w    ACT_LISTV
+        dc.l    txt_i_listv
         dc.w    -1
 
 about_lines:
@@ -2820,6 +3766,13 @@ txt_i_open:     dc.b    "Open",0
 txt_i_close:    dc.b    "Close Window",0
 txt_i_up:       dc.b    "Enclosing Folder",0
 txt_i_drive:    dc.b    "Nova HD",0
+txt_m_view:     dc.b    "View",0
+txt_i_icons:    dc.b    "as Icons",0
+txt_i_listv:    dc.b    "as List",0
+txt_h_name:     dc.b    "Name",0
+txt_h_size:     dc.b    "Size",0
+txt_h_date:     dc.b    "Modified",0
+txt_dashes:     dc.b    "--",0
 txt_drive:      dc.b    "Nova HD",0
 txt_about_title:
                 dc.b    "About NovaOS",0
@@ -2877,6 +3830,8 @@ menu_hover: ds.w    1
 menu_mw:    ds.w    1
 menu_mh:    ds.w    1
 menu_x:     ds.w    MENUS
+list_size:  ds.w    1
+list_date:  ds.w    1
 clock:      ds.w    1
 busy:       ds.w    1
 zcount:     ds.w    1
@@ -2885,6 +3840,8 @@ clock_text: ds.b    8
 line_buf:   ds.b    64
 title_buf:  ds.b    64
 path_buf:   ds.b    PATH_MAX*2
+file_buf:   ds.b    PATH_MAX+2
+text_buf:   ds.b    TEXT_COLS*3+8
         even
 wins:       ds.b    MAX_WIN*W_SIZE
 cfg_buf:    ds.b    CFG_SIZE
