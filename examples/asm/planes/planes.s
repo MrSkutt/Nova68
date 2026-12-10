@@ -2,10 +2,16 @@
 ; own and each scrolled at its own speed with VID_PLANESCROLL, over a sky from the line list.
 ;
 ; The planes lie one after the other in memory, each a picture of one bit a pixel. Plane k
-; gives bit k of the colour, so where planes overlap their bits add up; the palette makes
-; the highest plane the one in front (colours 4–7 are all the forest's). Each plane is
-; 1280 pixels wide, twice the screen, and the same again after 640 pixels, so its scroll
-; can go round and round; VID_MODULO skips the part of each line that is not shown.
+; gives bit k of the colour, so where planes overlap their bits add up: colour 1 is the
+; mountains alone, 3 the mountains and the hills, 7 all three. The palette decides what an
+; overlap looks like. Here the line list works out all eight colours on every line: the sky,
+; and the planes laid over it one by one, the furthest first, each see-through. So you see
+; the mountains through the hills and both through the forest, and as the planes scroll at
+; their own speeds the overlaps move. (With colours 4–7 all the forest's colour, the
+; forest would be solid in front instead.)
+;
+; Each plane is 1280 pixels wide, twice the screen, and the same again after 640 pixels,
+; so its scroll can go round and round; VID_MODULO skips the part of each line not shown.
 ;
 ; Build:  rmac -p -m68040 -i../../../sdk -o planes.n68 planes.s
 
@@ -22,35 +28,29 @@ start:  lea     VID,a5
         move.l  #planes,VID_BITMAP(a5)
         move.l  #ROW-(640/8),VID_MODULO(a5)     ; lines of 160 bytes, 80 of them shown
         move.w  #3,VID_PLANES(a5)               ; three planes: eight colours
-        lea     VID_PALETTE+4(a5),a0            ; 1 the mountains, 2–3 the hills, 4–7 the forest
-        move.l  #$FF7E92B4,(a0)+
-        move.l  #$FF46607A,(a0)+
-        move.l  #$FF46607A,(a0)+
-        moveq   #4-1,d0
-.near:  move.l  #$FF16222E,(a0)+
-        dbf     d0,.near
 
         ; the three silhouettes: D2 = the top's middle line, D3–D5 = how much the waves move it
+        ; (their tops cross now and then, so that each is seen through the one in front)
         lea     planes,a0
-        move.l  #150,d2
-        moveq   #34,d3                          ; long waves
+        move.l  #170,d2
+        moveq   #46,d3                          ; long waves
         moveq   #14,d4
         moveq   #0,d5
         bsr     silhouette
         lea     planes+PLANE,a0
-        move.l  #215,d2
-        moveq   #30,d3
-        moveq   #10,d4
+        move.l  #214,d2
+        moveq   #42,d3
+        moveq   #12,d4
         moveq   #0,d5
         bsr     silhouette
         lea     planes+(2*PLANE),a0
-        move.l  #285,d2
-        moveq   #16,d3
+        move.l  #252,d2
+        moveq   #30,d3
         moveq   #8,d4
         moveq   #14,d5                          ; and the tree tops
         bsr     silhouette
 
-        bsr     make_sky
+        bsr     make_colours
         move.l  #sky_list,VID_COPPER(a5)
         move.w  #VID_CTRL_BITMAP|VID_CTRL_PLANES|VID_CTRL_COPPER,VID_CTRL(a5)
 
@@ -140,38 +140,82 @@ sin127: and.w   #255,d0
         move.w  (a2,d0.w*2),d0
         rts
 
-; The sky: colour 0 on every line, deep blue at the top to a warm glow low down
-make_sky:
+; The colours of every line: colour 0 the sky, deep blue at the top to a warm glow low down,
+; and 1–7 the planes laid over it, the furthest first, each covering only part of what is
+; behind it: where planes overlap, both show
+make_colours:
         lea     sky_list,a0
         moveq   #0,d6                           ; the line
-.line:  move.w  d6,(a0)+
-        move.w  #VID_PALETTE,(a0)+
-        move.l  d6,d5                           ; how far down: 0 – 255
+.line:  move.l  d6,d5                           ; how far down: 0 – 255
         lsl.l   #8,d5
         divu.w  #H,d5
         and.l   #$FFFF,d5
-        move.l  #$FF,d0                         ; alpha, then red, green and blue shifted in
-        moveq   #22,d1                          ; red 22 → 236
-        move.w  #214,d2
-        bsr.s   .mix
-        moveq   #42,d1                          ; green 42 → 160
-        moveq   #118,d2
-        bsr.s   .mix
-        move.w  #96,d1                          ; blue 96 → 120
-        moveq   #24,d2
-        bsr.s   .mix
-        move.l  d0,(a0)+
-        addq.w  #1,d6
-        cmp.w   #H,d6
-        blo.s   .line
-        move.w  #COP_END,(a0)+
-        rts
-.mix:   mulu.w  d5,d2                           ; D0 = D0 << 8 | (D1 + D2 · D5 / 256)
+        move.w  #214,d1                         ; the sky: red 22 → 236
+        mulu.w  d5,d1
+        lsr.l   #8,d1
+        add.w   #22,d1
+        moveq   #118,d2                         ; green 42 → 160
+        mulu.w  d5,d2
         lsr.l   #8,d2
-        add.w   d1,d2
+        add.w   #42,d2
+        moveq   #24,d3                          ; blue 96 → 120
+        mulu.w  d5,d3
+        lsr.l   #8,d3
+        add.w   #96,d3
+        moveq   #0,d7                           ; the colour, 0–7: which planes are there
+.colour:
+        movem.w d1-d3,-(sp)                     ; (the sky, for the next colour)
+        lea     layers(pc),a1
+        moveq   #0,d4                           ; the plane
+.plane: btst    d4,d7
+        beq.s   .notin
+        move.w  (a1),d0                         ; in it: its colour over what is behind,
+        sub.w   d1,d0                           ; as much as its cover says
+        muls.w  6(a1),d0
+        asr.l   #8,d0
+        add.w   d0,d1
+        move.w  2(a1),d0
+        sub.w   d2,d0
+        muls.w  6(a1),d0
+        asr.l   #8,d0
+        add.w   d0,d2
+        move.w  4(a1),d0
+        sub.w   d3,d0
+        muls.w  6(a1),d0
+        asr.l   #8,d0
+        add.w   d0,d3
+.notin: addq.l  #8,a1
+        addq.w  #1,d4
+        cmp.w   #3,d4
+        blo.s   .plane
+        move.w  d6,(a0)+                        ; on this line, colour D7 …
+        move.w  d7,d0
+        lsl.w   #2,d0
+        add.w   #VID_PALETTE,d0
+        move.w  d0,(a0)+
+        move.l  #$FF,d0                         ; … = $FF, red, green, blue
+        lsl.l   #8,d0
+        move.b  d1,d0
         lsl.l   #8,d0
         move.b  d2,d0
+        lsl.l   #8,d0
+        move.b  d3,d0
+        move.l  d0,(a0)+
+        movem.w (sp)+,d1-d3
+        addq.w  #1,d7
+        cmp.w   #8,d7
+        blo.s   .colour
+        addq.w  #1,d6
+        cmp.w   #H,d6
+        blo     .line
+        move.w  #COP_END,(a0)+
         rts
+
+; each plane's colour (red, green, blue) and how much of what is behind it covers (0–256),
+; the furthest first
+layers: dc.w    124,100,224,120                 ; the mountains: violet, under half
+        dc.w    30,190,150,130                  ; the hills: teal, half
+        dc.w    10,100,52,165                   ; the forest: green, the most
 
         data
         include "../demo/tables.i"              ; the sine table
@@ -179,5 +223,5 @@ make_sky:
         bss
         even
 t:          ds.l    1
-sky_list:   ds.l    (H*2)+1
+sky_list:   ds.l    (H*8*2)+1                   ; eight colours a line
 planes:     ds.b    PLANE*3

@@ -140,6 +140,7 @@ With `VID_CTRL_PLANES` in `VID_CTRL` the bitmap of a palette mode is read as bit
 - **The layout:** the planes lie one after the other from `VID_BITMAP`, each a whole picture: a line of the screen's width / 8 bytes (plus the modulo), as many lines as the screen. `VID_PLANESTEP` gives another distance from one plane to the next, and `VID_PLANEADDR` puts any plane anywhere in memory (0 = where it would be).
 - **Fewer planes:** `VID_PLANES` uses 1–8 of them. Four planes are 16 colours in half the memory of a byte a pixel; one plane is a two-colour picture in an eighth.
 - **Scrolling:** `VID_SCROLLX` scrolls all planes pixel by pixel, also within a byte. Each plane also has its own scroll on top of it (`VID_PLANESCROLL`): planes 0–2 can be a background and 3–5 a foreground that scrolls at its own speed, the parallax of the Amiga's dual playfield, with nothing to redraw.
+- **Overlaps:** where planes overlap, their bits add up, so the palette decides what an overlap looks like. With three planes, colours 4–7 all the third plane's colour make it solid in front of the other two; each of 1–7 the planes' colours mixed makes them see-through, a plane in front tinting what is behind it. The example `planes` does that, and works the mixes out over the sky on every line with the line list.
 - **Compared with the old machines:** the ST interleaved its planes word by word, and the Amiga kept them apart as here. On Nova 68 the planes need not be in one block or even the same distance apart.
 
 ```asm
