@@ -14,7 +14,7 @@ public sealed class InputDevice : IDevice
     public const uint KeyEvent = 0x00;     // L  R: next key event (pops), 0 = none
     public const uint KeyChar = 0x04;      // L  R: next character (pops), 0 = none
     public const uint Modifiers = 0x08;    // W  R: ModShift | ModCtrl | ModAlt | ModGui
-    public const uint Control = 0x0A;      // W  RW: CtrlKeyboardPad
+    public const uint Control = 0x0A;      // W  RW: CtrlKeyboardPad | CtrlHidePointer
     public const uint MouseX = 0x10;       // W  R: signed, machine pixels
     public const uint MouseY = 0x12;       // W  R
     public const uint MouseButtons = 0x14; // W  R: bit 0 left, 1 right, 2 middle
@@ -35,6 +35,10 @@ public sealed class InputDevice : IDevice
 
     public const ushort ModShift = 1, ModCtrl = 2, ModAlt = 4, ModGui = 8;
     public const ushort CtrlKeyboardPad = 1;
+    public const ushort CtrlHidePointer = 2;   // the computer's own pointer hidden over the picture: the program draws one
+
+    /// <summary>The program draws its own pointer: the host hides the computer's over the picture.</summary>
+    public bool HidePointer => (_control & CtrlHidePointer) != 0;
 
     public const ushort PadA = 1 << 0, PadB = 1 << 1, PadX = 1 << 2, PadY = 1 << 3,
         PadLB = 1 << 4, PadRB = 1 << 5, PadBack = 1 << 6, PadStart = 1 << 7,

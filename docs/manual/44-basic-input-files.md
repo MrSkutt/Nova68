@@ -11,6 +11,7 @@
 | `MOUSEX`, `MOUSEY` | The mouse pointer in screen pixels |
 | `MOUSEKEY` | The mouse buttons: 1 left, 2 right, 4 middle, added together |
 | `MOUSEWHEEL` | Wheel steps since the last time it was read |
+| `POINTER OFF`, `POINTER ON` | The computer's own pointer hidden over the picture, for a program that draws its own (a sprite at `MOUSEX`, `MOUSEY`), and shown again |
 
 The keyboard also plays controller 1: the arrow keys are its d-pad, and Z, X, A, S, Return and Tab are A, B, X, Y, Start and Back. So `JOYSTATE(1, "Left")` follows both the left arrow and a gamepad.
 

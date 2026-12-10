@@ -87,6 +87,13 @@ public class BasicTests
         }
     }
 
+    [Fact]
+    public void Pointer_off_and_on_tell_the_host_to_hide_the_computers_pointer()
+    {
+        var lines = Run("pointer = 2\nPRINT DEEK($FF04000A)\nPOINTER OFF\nPRINT DEEK($FF04000A)\nPOINTER ON\nPRINT DEEK($FF04000A)\n");
+        Assert.Equal(["1", "3", "1"], lines.Where(l => l.Length > 0).Take(3));
+    }
+
     /// <summary>Compiles and runs a program, and returns the text screen's lines without trailing spaces.</summary>
     private static string[] Run(string source, int frames = 30, string? typed = null)
     {

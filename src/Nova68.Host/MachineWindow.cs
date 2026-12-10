@@ -338,6 +338,17 @@ public sealed unsafe class MachineWindow : IDisposable
         ShowTitle();
     }
 
+    private bool _pointerHidden;
+
+    /// <summary>The computer's pointer hidden over the window, while the program draws its own (INP_HIDEPOINTER).</summary>
+    public void SetPointerHidden(bool hidden)
+    {
+        if (hidden == _pointerHidden) return;
+        _pointerHidden = hidden;
+        if (hidden) SDL_HideCursor();
+        else SDL_ShowCursor();
+    }
+
     /// <summary>Hides the window (while what was recorded is saved, at the end).</summary>
     public void Hide() => SDL_HideWindow(_window);
 

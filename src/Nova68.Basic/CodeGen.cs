@@ -871,6 +871,13 @@ public sealed class CodeGen
             case "CLS":
                 Emit("        bsr     rt_cls");
                 break;
+            case "POINTER OFF":
+                // The computer's pointer hidden over the picture, for a program that draws its own
+                Emit("        or.w    #INP_HIDEPOINTER,INP+INP_CTRL");
+                break;
+            case "POINTER ON":
+                Emit("        and.w   #$FFFF-INP_HIDEPOINTER,INP+INP_CTRL");
+                break;
             case "SCREEN SELECT":
                 Need(1);
                 ToInt(c.Args[0]);

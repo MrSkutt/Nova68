@@ -402,6 +402,11 @@ public sealed class Parser
                 _p++;
                 list.Add(new CommandStmt(line, "CLS", []));
                 break;
+            case "POINTER" when Peek().Text is "ON" or "OFF":
+                // POINTER OFF: the computer's pointer hidden (the program draws its own); ON: shown
+                _p++;
+                list.Add(new CommandStmt(line, Next().Text == "OFF" ? "POINTER OFF" : "POINTER ON", []));
+                break;
             case "LOCATE" or "INK" or "PAPER" or "RANDOMIZE" or "POKE" or "DOKE" or "LOKE" or "PALETTE" or "BACKDROP":
                 _p++;
                 list.Add(new CommandStmt(line, w, Arguments(null)));

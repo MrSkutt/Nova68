@@ -202,6 +202,9 @@ init_system:
         bsr     cls
         move.w  #VID_CTRL_BITMAP,VID+VID_CTRL
 
+        ; The input as after reset: the keyboard plays controller 0, the computer's pointer shows
+        move.w  #INP_KEYPAD,INP+INP_CTRL
+
         ; No music, and silent voices
         clr.l   SYS+SYS_TIMER_CTRL
         clr.b   (m_playing).w

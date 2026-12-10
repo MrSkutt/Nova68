@@ -258,7 +258,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `INP_KEY` | `$00` | L  R: next key event (pops): code \| INP_PRESSED, 0 = none |
 | `INP_CHAR` | `$04` | L  R: next typed character (pops), Unicode, 0 = none |
 | `INP_MODS` | `$08` | W  R: INP_SHIFT \| INP_CTRL \| INP_ALT \| INP_GUI |
-| `INP_CTRL` | `$0A` | W  RW: INP_KEYPAD |
+| `INP_CTRL` | `$0A` | W  RW: INP_KEYPAD \| INP_HIDEPOINTER |
 | `INP_MOUSE_X` | `$10` | W  R: signed, machine pixels |
 | `INP_MOUSE_Y` | `$12` | W  R |
 | `INP_MOUSE_BTN` | `$14` | W  R: bit 0 left, 1 right, 2 middle |
@@ -280,6 +280,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `INP_ALT` | `4` |  |
 | `INP_GUI` | `8` |  |
 | `INP_KEYPAD` | `1` | the keyboard plays controller 0 (on after reset) |
+| `INP_HIDEPOINTER` | `2` | the computer's own pointer hidden over the picture (the program draws one) |
 | `PAD_A` | `$0001` |  |
 | `PAD_B` | `$0002` |  |
 | `PAD_X` | `$0004` |  |
