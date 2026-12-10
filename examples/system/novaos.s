@@ -4,8 +4,9 @@
 ; program list). A menu bar with a clock, the drive on the desktop, and windows onto its
 ; folders: they are dragged by their title bars, sized from their bottom right corner,
 ; scrolled with the wheel, brought to the front with a click and closed with the red
-; button. A double-click opens a folder, a text (source, Basic, notes) in a window that
-; shows it with its lines numbered, a picture (PNG, read here: inflate and all, or .n68i),
+; button. A double-click opens a folder, a Basic program (built into a program beside it by the
+; host's BUILD, if that is older, and run; its errors shown, and the line they are on), a text
+; (source, notes) in a window that shows it with its lines numbered, a picture (PNG, read here: inflate and all, or .n68i),
 ; a song (.n68s) in a little player, or starts a program: the ROM
 ; runs it (ROM_RUN), and when it ends, starts NovaOS again, which finds its windows as they
 ; were (novaos.cfg). The green button, or a double-click on the title bar, makes a window as
@@ -58,6 +59,11 @@ SPR_DRAG        equ     254                     ; an icon being dragged
 EDIT_MAX        equ     50                      ; a name's bytes, at most
 ALERT_W         equ     330                     ; Empty Trash's question
 ALERT_H         equ     122
+ERRORS_W        equ     440                     ; a build's errors
+ERRORS_H        equ     140
+ALERT_TRASH     equ     0                       ; an alert's kind, in W_VIEW
+ALERT_BUILD     equ     1
+HOST_BUILD_SIZE equ     256                     ; BUILD's buffer
 DRIVE_W         equ     64                      ; the drive's place on the desktop
 
 ; a window
@@ -128,6 +134,8 @@ ACT_RENAME      equ     11
 ACT_DUPLICATE   equ     12
 ACT_TRASH       equ     13
 ACT_EMPTY       equ     14
+ACT_ASTEXT      equ     15
+ACT_BUILD       equ     16
 BACK_X          equ     46                      ; the back button in a folder window's title bar
 
 ; what the menu bar holds
@@ -1778,7 +1786,12 @@ window_title:
         beq     .done
         lea     txt_empty_title,a0
         cmp.w   #KIND_ALERT,W_KIND(a3)
-        beq     .done
+        bne.s   .notalert
+        cmp.w   #ALERT_BUILD,W_VIEW(a3)
+        bne     .done
+        lea     txt_build_title,a0
+        bra     .done
+.notalert:
         lea     txt_trash,a0
         cmp.w   #KIND_FOLDER,W_KIND(a3)
         bne.s   .named
@@ -2462,10 +2475,18 @@ render_text:
         addq.w  #4,d6
         sub.w   d5,d6                           ; its line on the screen
 .line:  cmp.w   W_COUNT(a3),d7
-        bhs.s   .done
+        bhs     .done
         cmp.w   clip_y1,d6
-        bge.s   .done
-        lea     line_buf,a1                     ; its number, right-aligned
+        bge     .done
+        cmp.w   W_SEL(a3),d7                    ; the line an error is on: lit
+        bne.s   .unlit
+        movem.w (sp),d0-d2
+        move.w  d6,d1
+        subq.w  #1,d1
+        moveq   #LINE_H,d3
+        moveq   #C_ACCENTLIGHT,d4
+        bsr     fill_rect
+.unlit: lea     line_buf,a1                     ; its number, right-aligned
         move.l  d7,d0
         addq.l  #1,d0
         moveq   #5,d1
@@ -2495,7 +2516,7 @@ render_text:
         bsr     draw_text
         add.w   #LINE_H,d6
         addq.w  #1,d7
-        bra.s   .line
+        bra     .line
 .done:  addq.l  #8,sp
         bsr     scroll_bar
         movem.l (sp)+,d0-d7/a0-a2
@@ -5554,7 +5575,27 @@ do_action:
         bne.s   .nottr
         bsr     to_trash
         bra     .done
-.nottr: cmp.w   #ACT_UP,d2
+.nottr: cmp.w   #ACT_ASTEXT,d2                  ; any file as text
+        bne.s   .notastext
+        move.w  W_SEL(a3),d0
+        bmi     .cannot
+        bsr     entry_path                      ; → A0, D1 its icon
+        cmp.w   #I_FOLDER,d1
+        beq     .cannot
+        bsr     open_text
+        bra     .done
+.notastext:
+        cmp.w   #ACT_BUILD,d2                   ; a source, Basic or assembler, built and run
+        bne.s   .notbuild
+        move.w  W_SEL(a3),d0
+        bmi     .cannot
+        bsr     entry_path
+        bsr     is_source
+        bne     .cannot
+        bsr     build_run
+        bra     .done
+.notbuild:
+        cmp.w   #ACT_UP,d2
         bne.s   .notup
         bsr     go_up
         bra.s   .done
@@ -5604,7 +5645,7 @@ open_entry:
         tst.w   d1
         beq.s   .here
         bsr     open_window
-        bra.s   .done
+        bra     .done
 .here:  bsr     go_into
         bra.s   .done
 .notfolder:
@@ -5613,7 +5654,13 @@ open_entry:
         lea     path_buf,a0
         bsr     launch
         bra.s   .done
-.other: cmp.w   #I_PIC,d0                       ; a picture: PNG or .n68i
+.other: cmp.w   #I_BAS,d0                       ; Basic: built, if it has to be, and run
+        bne.s   .notbas
+        lea     path_buf,a0
+        bsr     build_run
+        bra     .done
+.notbas:
+        cmp.w   #I_PIC,d0                       ; a picture: PNG or .n68i
         bne.s   .notpic
         lea     ext_png,a1
         bsr     has_ext
@@ -6896,18 +6943,40 @@ drop_icon:
 
 ; The question, in the middle of the screen (an empty Trash: a beep)
 open_alert:
-        movem.l d0-d1/a0-a1,-(sp)
+        movem.l d0-d3/a0-a1,-(sp)
         bsr     check_trash
         tst.w   trash_full
-        beq     .cannot
-        lea     wins,a1                         ; asking already: forward
+        beq.s   .cannot
+        moveq   #ALERT_TRASH,d1
+        move.w  #ALERT_W,d2
+        moveq   #ALERT_H,d3
+        bsr     new_alert
+        bra.s   .done
+.cannot:
+        bsr     beep
+.done:  movem.l (sp)+,d0-d3/a0-a1
+        rts
+
+; A source's errors (build_src, build_msg), with Show Line and OK
+open_errors:
+        movem.l d1-d3,-(sp)
+        moveq   #ALERT_BUILD,d1
+        move.w  #ERRORS_W,d2
+        move.w  #ERRORS_H,d3
+        bsr     new_alert
+        movem.l (sp)+,d1-d3
+        rts
+
+; An alert of kind D1, D2 × D3, in the middle of the screen, instead of any other
+new_alert:
+        movem.l d0-d3/a0-a1,-(sp)
+        lea     wins,a1
         moveq   #0,d0
 .find:  tst.w   W_FLAGS(a1)
         beq.s   .next
         cmp.w   #KIND_ALERT,W_KIND(a1)
         bne.s   .next
-        bsr     to_front
-        bra.s   .done
+        bsr     close_window
 .next:  lea     W_SIZE(a1),a1
         addq.w  #1,d0
         cmp.w   #MAX_WIN,d0
@@ -6917,15 +6986,16 @@ open_alert:
         bsr     win_ptr
         move.w  #1,W_FLAGS(a0)
         move.w  #KIND_ALERT,W_KIND(a0)
+        move.w  d1,W_VIEW(a0)
         clr.b   W_PATH(a0)
-        move.w  #ALERT_W,W_W(a0)
-        move.w  #ALERT_H,W_H(a0)
+        move.w  d2,W_W(a0)
+        move.w  d3,W_H(a0)
         move.w  scr_w,d1
-        sub.w   #ALERT_W,d1
+        sub.w   d2,d1
         asr.w   #1,d1
         move.w  d1,W_X(a0)
         move.w  scr_h,d1
-        sub.w   #ALERT_H,d1
+        sub.w   d3,d1
         asr.w   #1,d1
         move.w  d1,W_Y(a0)
         clr.w   W_PRESSED(a0)
@@ -6934,20 +7004,20 @@ open_alert:
         clr.w   W_ZOOMED(a0)
         clr.w   W_COUNT(a0)
         bsr     push_front
-        bra.s   .done
-.cannot:
-        bsr     beep
-.done:  movem.l (sp)+,d0-d1/a0-a1
+.done:  movem.l (sp)+,d0-d3/a0-a1
         rts
 
-; The question drawn: the full Trash, what it asks, and its buttons
+; The alert drawn: Empty Trash's question (the full Trash, what it asks), or a build's errors (the
+; source, what went wrong), and its buttons
 render_alert:
-        movem.l d0-d5/a0,-(sp)
+        movem.l d0-d7/a0-a2,-(sp)
         moveq   #0,d0
         moveq   #TITLE_H,d1
         move.w  W_W(a3),d2
         move.w  W_H(a3),d3
         bsr     set_clip
+        cmp.w   #ALERT_BUILD,W_VIEW(a3)
+        beq     .build
         lea     icons+(I_TRASHFULL*1024),a0
         moveq   #22,d0
         moveq   #TITLE_H+14,d1
@@ -6966,27 +7036,97 @@ render_alert:
         moveq   #C_TEXTDIM,d2
         moveq   #0,d3
         bsr     draw_text
-        moveq   #0,d5                           ; Cancel, plain
+.buttons:
+        moveq   #0,d5                           ; Cancel or Show Line, plain
         bsr     alert_button
-        moveq   #1,d5                           ; Empty Trash, on the accent
+        moveq   #1,d5                           ; Empty Trash or OK, on the accent
         bsr     alert_button
-        movem.l (sp)+,d0-d5/a0
+        movem.l (sp)+,d0-d7/a0-a2
         rts
-
-; Button D5 of the question (0 Cancel, 1 Empty Trash) → D0–D3, its place in the window
-alert_place:
+.build: lea     build_src,a0                    ; the source's icon
+        bsr     icon_of
+        mulu.w  #1024,d0
+        lea     icons,a0
+        add.l   d0,a0
+        moveq   #22,d0
+        moveq   #TITLE_H+14,d1
+        moveq   #32,d2
+        moveq   #32,d3
+        bsr     draw_pic
+        lea     build_src,a0                    ; "name could not be built"
+        move.l  a0,a2
+.last:  move.b  (a0)+,d0
+        beq.s   .named
+        cmp.b   #'/',d0
+        bne.s   .last
+        move.l  a0,a2
+        bra.s   .last
+.named: move.l  a2,a0
+        lea     path_tmp,a1
+        bsr     copy_str
+        lea     txt_not_built,a0
+        bsr     copy_str
+        lea     path_tmp,a0
+        lea     line_buf,a1
         move.w  W_W(a3),d0
-        sub.w   #16+110,d0
+        sub.w   #70+16,d0
+        moveq   #1,d3
+        bsr     fit_text
+        lea     line_buf,a0
+        moveq   #70,d0
+        moveq   #TITLE_H+16,d1
+        moveq   #C_TEXT,d2
+        bsr     draw_text
+        lea     build_msg+4,a2                  ; the errors, a line each, as many as there is room for
+        moveq   #TITLE_H+34,d7
+        moveq   #3,d6
+.error: tst.b   (a2)
+        beq     .buttons
+        lea     path_tmp,a1
+.cut:   move.b  (a2)+,d0
+        beq.s   .cutend
+        cmp.b   #10,d0
+        beq.s   .cutnl
+        move.b  d0,(a1)+
+        bra.s   .cut
+.cutend:
+        subq.l  #1,a2                           ; (stays on the 0)
+.cutnl: clr.b   (a1)
+        lea     path_tmp,a0
+        lea     line_buf,a1
+        move.w  W_W(a3),d0
+        sub.w   #70+16,d0
+        moveq   #0,d3
+        bsr     fit_text
+        lea     line_buf,a0
+        moveq   #70,d0
+        move.w  d7,d1
+        moveq   #C_TEXTDIM,d2
+        bsr     draw_text
+        add.w   #14,d7
+        subq.w  #1,d6
+        bne.s   .error
+        bra     .buttons
+
+; Button D5 of the alert (0 Cancel or Show Line, 1 Empty Trash or OK) → D0–D3, its place in the window
+alert_place:
+        move.l  d4,-(sp)
+        moveq   #110,d4                         ; the right one's width
+        cmp.w   #ALERT_BUILD,W_VIEW(a3)
+        bne.s   .wide
+        moveq   #80,d4
+.wide:  move.w  W_W(a3),d0
+        sub.w   #16,d0
+        sub.w   d4,d0
+        move.w  d4,d2
         tst.w   d5
         bne.s   .at
-        sub.w   #10+80,d0
+        sub.w   #10+90,d0
+        moveq   #90,d2
 .at:    move.w  W_H(a3),d1
         sub.w   #34,d1
-        moveq   #110,d2
-        tst.w   d5
-        bne.s   .wide
-        moveq   #80,d2
-.wide:  moveq   #22,d3
+        moveq   #22,d3
+        move.l  (sp)+,d4
         rts
 
 ; Button D5 of the question drawn
@@ -7011,7 +7151,14 @@ alert_button:
         moveq   #C_WHITE,d4
         bsr     round_corners_c
         lea     txt_cancel,a0
+        cmp.w   #ALERT_BUILD,W_VIEW(a3)
+        bne.s   .trash
+        lea     txt_show,a0
         tst.w   d5
+        beq.s   .label
+        lea     txt_ok,a0
+        bra.s   .label
+.trash: tst.w   d5
         beq.s   .label
         lea     txt_empty_title,a0
 .label: move.w  d2,d4                           ; its name, centred
@@ -7059,16 +7206,24 @@ alert_press:
 .done:  movem.l (sp)+,d0-d7
         rts
 
-; The question (A3) answered: D0 = 1 empties the Trash, 0 does not; it closes
+; The alert (A3) answered, and closed: D0 = 1 empties the Trash, or is OK; 0 does not empty it,
+; or shows the line of the build's first error
 alert_answer:
-        movem.l d0,-(sp)
-        move.w  d0,-(sp)
+        movem.l d0-d1,-(sp)
+        move.w  d0,d1
+        move.w  W_VIEW(a3),-(sp)
         bsr     win_num
         bsr     close_window
-        tst.w   (sp)+
+        cmp.w   #ALERT_BUILD,(sp)+
+        beq.s   .build
+        tst.w   d1
         beq.s   .done
         bsr     empty_trash
-.done:  movem.l (sp)+,d0
+        bra.s   .done
+.build: tst.w   d1
+        bne.s   .done
+        bsr     show_error
+.done:  movem.l (sp)+,d0-d1
         rts
 
 ; Return or Esc while the question is in front: its answer → Z set if it was one (D0 the key)
@@ -7089,6 +7244,9 @@ alert_keys:
         moveq   #0,d0
         cmp.w   #KEY_ESC,d1
         bne.s   .no
+        cmp.w   #ALERT_BUILD,W_VIEW(a3)         ; (a build's errors: Esc is OK)
+        bne.s   .answer
+        moveq   #1,d0
 .answer:
         bsr     alert_answer
         moveq   #0,d0                           ; (Z)
@@ -7120,6 +7278,114 @@ empty_trash:
         bra.s   .next
 .done:  bsr     reload_folders
         movem.l (sp)+,d0-d2/a0-a1
+        rts
+
+; ════════════════════════════════════════════════════════════════════════
+; Basic programs (and sources) built and run
+; ════════════════════════════════════════════════════════════════════════
+
+; Entry D0 of window A3: its path from the drive's top into path_buf → A0 = path_buf, D1 = its icon
+entry_path:
+        movem.l d0/a1-a2,-(sp)
+        bsr     entry_name
+        move.l  a0,a2
+        lea     path_buf,a1
+        lea     W_PATH(a3),a0
+        bsr     copy_str
+        move.l  a2,a0
+        bsr     copy_str
+        move.l  a2,a0
+        bsr     icon_of
+        moveq   #0,d1
+        move.w  d0,d1
+        lea     path_buf,a0
+        movem.l (sp)+,d0/a1-a2
+        rts
+
+; Z set if the name A0 is a source that can be built: .bas or .s
+is_source:
+        move.l  a1,-(sp)
+        lea     ext_bas,a1
+        bsr     has_ext
+        beq.s   .done
+        lea     ext_s,a1
+        bsr     has_ext
+.done:  move.l  (sp)+,a1
+        rts
+
+; The source A0 (.bas or .s, from the drive's top) built into the program beside it, if that is
+; older, by the host (BUILD), and run; what went wrong in a window
+build_run:
+        movem.l d0-d1/a0-a1,-(sp)
+        lea     build_src,a1                    ; kept, for the errors' window
+        bsr     copy_str
+        move.w  #1,busy                         ; the busy pointer while it is built
+        bsr     draw_pointer
+        rom     ROM_WAITVBL
+        lea     file_buf,a1
+        move.b  #'/',(a1)+
+        lea     build_src,a0
+        bsr     copy_str
+        move.l  #file_buf,HOST+HOST_ARG0
+        move.l  #build_msg,HOST+HOST_ARG1
+        move.l  #HOST_BUILD,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        bra.s   .check
+.wait:  rom     ROM_WAITVBL                     ; built as the frame goes on: asked again after it
+        move.l  #HOST_BUILT,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+.check: cmp.l   #1,d0
+        beq.s   .wait
+        clr.w   busy
+        bsr     draw_pointer
+        tst.l   d0
+        beq.s   .run
+        cmp.l   #ERR_BUILD,d0
+        bne.s   .cannot
+        bsr     open_errors
+        bra.s   .done
+.run:   lea     build_src,a0                    ; its program: the same name, .n68
+        lea     path_buf,a1
+        bsr     copy_str
+.dot:   cmp.b   #'.',-(a1)
+        bne.s   .dot
+        addq.l  #1,a1
+        move.b  #'n',(a1)+
+        move.b  #'6',(a1)+
+        move.b  #'8',(a1)+
+        clr.b   (a1)
+        lea     path_buf,a0
+        bsr     launch
+        bra.s   .done
+.cannot:
+        bsr     beep
+.done:  movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+; The source that could not be built, at its first error's line, lit
+show_error:
+        movem.l d0/a0/a3,-(sp)
+        lea     build_src,a0
+        bsr     open_text
+        bsr     front
+        bmi.s   .done
+        bsr     win_ptr
+        move.l  a0,a3
+        cmp.w   #KIND_TEXT,W_KIND(a3)
+        bne.s   .done
+        move.l  build_msg,d0                    ; the line, from 0
+        subq.l  #1,d0
+        bmi.s   .done
+        move.w  d0,W_SEL(a3)
+        subq.l  #4,d0                           ; a few lines above it show too
+        bpl.s   .top
+        moveq   #0,d0
+.top:   mulu.w  #LINE_H,d0
+        move.l  d0,W_SCROLL(a3)
+        move.l  a3,a0
+        bsr     render_window
+        st      dirty
+.done:  movem.l (sp)+,d0/a0/a3
         rts
 
 ; ════════════════════════════════════════════════════════════════════════
@@ -7356,6 +7622,10 @@ items_novaos:
 items_file:
         dc.w    ACT_OPEN
         dc.l    txt_i_open
+        dc.w    ACT_ASTEXT
+        dc.l    txt_i_astext
+        dc.w    ACT_BUILD
+        dc.l    txt_i_build
         dc.w    ACT_CLOSE
         dc.l    txt_i_close
         dc.w    0
@@ -7438,6 +7708,14 @@ txt_i_duplicate:
                 dc.b    "Duplicate",0
 txt_i_trash:    dc.b    "Move to Trash",0
 txt_i_empty:    dc.b    "Empty Trash",0
+txt_i_astext:   dc.b    "Open as Text",0
+txt_i_build:    dc.b    "Build and Run",0
+txt_build_title:
+                dc.b    "Build Errors",0
+txt_not_built:  dc.b    " could not be built",0
+txt_show:       dc.b    "Show Line",0
+ext_bas:        dc.b    "bas",0
+ext_s:          dc.b    "s",0
 txt_trash:      dc.b    "Trash",0
 txt_trash_dir:  dc.b    ".trash/",0
 txt_trash_top:  dc.b    "/.trash/",0
@@ -7589,6 +7867,9 @@ edit_buf:   ds.b    64
 edit_old:   ds.b    64
 info_buf:   ds.b    ENTRY
 utf_buf:    ds.b    4
+build_src:  ds.b    PATH_MAX                    ; the source built last (from the drive's top)
+        even
+build_msg:  ds.b    HOST_BUILD_SIZE             ; its errors: the line.l, then the text
 file_buf:   ds.b    PATH_MAX+2
 text_buf:   ds.b    TEXT_COLS*3+8
         even

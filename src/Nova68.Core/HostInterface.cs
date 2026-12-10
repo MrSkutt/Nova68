@@ -36,6 +36,9 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdRename = 12;  // Arg0 = path, Arg1 = its new path (in another folder: moved there) → 0
     public const uint CmdCopy = 13;    // Arg0 = path, Arg1 = the copy's path; a folder with all in it → 0
     public const uint CmdDelete = 14;  // Arg0 = path; a folder with all in it → 0
+    public const uint CmdBuild = 15;   // Arg0 = a source (.bas, .s), Arg1 = a buffer (BuildBufferSize) → 0 its program is up to date, 1 being built, or an error
+    public const uint CmdBuilt = 16;   // → 1 still being built, 0 built, ErrBuild (what went wrong in the buffer)
+    public const int BuildBufferSize = 256;
 
     public const uint ModeRead = 0;
     public const uint ModeWrite = 1;     // create or empty
@@ -51,6 +54,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const int ErrNoDrive = -7;
     public const int ErrBadCommand = -8;
     public const int ErrExists = -9;      // MKDIR, RENAME, COPY: something already has that name
+    public const int ErrBuild = -10;      // BUILT: the source has errors
 
     public const int MaxFiles = 16;
     private const int MaxPath = 1024;
@@ -61,11 +65,27 @@ public sealed class HostInterface : IDevice, IDisposable
     private int _result;
     private string? _root;
     private string _cwd = "";          // the current folder on the drive, "" = the top
+    private string? _buildSource, _buildProgram;
+    private uint _buildBuffer;
+    private int _buildState;           // BUILT's answer: 1 while it waits to be built
 
     public HostInterface(byte[] ram) => _ram = ram;
 
     /// <summary>The folder mounted as a drive, or null.</summary>
     public string? Root => _root;
+
+    /// <summary>
+    /// Builds a source (its full path) into a program (the other path), for BUILD: null when it
+    /// is built, or what went wrong. Set by the host, which has the compilers; without it BUILD is
+    /// an unknown command.
+    /// </summary>
+    public Func<string, string, BuildFailure?>? Builder { get; set; }
+
+    /// <summary>A build waits: the machine runs it between time slices, with <see cref="RunPendingBuild"/>.</summary>
+    public bool BuildPending => _buildState == 1 && _buildSource is not null;
+
+    /// <summary>Raised by BUILD, for the machine to end the time slice.</summary>
+    public event Action? BuildRequested;
 
     /// <summary>The program the ROM starts at start-up, relative to <see cref="Root"/>.</summary>
     public string? BootPath { get; set; }
@@ -131,6 +151,8 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdRename => MoveOrCopy(_arg0, _arg1, copy: false),
                 CmdCopy => MoveOrCopy(_arg0, _arg1, copy: true),
                 CmdDelete => Delete(_arg0),
+                CmdBuild => Build(_arg0, _arg1),
+                CmdBuilt => _buildState,
                 _ => ErrBadCommand,
             };
         }
@@ -276,6 +298,60 @@ public sealed class HostInterface : IDevice, IDisposable
         else if (System.IO.File.Exists(full)) System.IO.File.Delete(full);
         else return ErrNotFound;
         return 0;
+    }
+
+    /// <summary>
+    /// A source (.bas or .s) to be built into the program beside it (.n68), unless that is newer.
+    /// The build itself waits for the machine (<see cref="RunPendingBuild"/>): the CPU is in the
+    /// middle of an instruction here, and the Basic compiler may need a machine of its own.
+    /// </summary>
+    private int Build(uint pathAddress, uint buffer)
+    {
+        if (_root is null) return ErrNoDrive;
+        if (Builder is null) return ErrBadCommand;
+        if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
+        if (buffer > _ram.Length - BuildBufferSize) return ErrBadArgument;
+        if (Resolve(path) is not { } full) return ErrAccess;
+        if (!System.IO.File.Exists(full)) return ErrNotFound;
+        if (Path.GetExtension(full).ToLowerInvariant() is not (".bas" or ".s")) return ErrBadArgument;
+        var program = Path.ChangeExtension(full, ".n68");
+        if (System.IO.File.Exists(program) && System.IO.File.GetLastWriteTimeUtc(program) >= System.IO.File.GetLastWriteTimeUtc(full))
+            return _buildState = 0;
+        (_buildSource, _buildProgram, _buildBuffer, _buildState) = (full, program, buffer, 1);
+        BuildRequested?.Invoke();
+        return 1;
+    }
+
+    /// <summary>
+    /// The waiting build, run by the machine between time slices (with the CPU lent out). What
+    /// went wrong goes into the program's buffer: the first error's line (long, 0 if it is not
+    /// in the source itself), then the errors as text, a line each, UTF-8 and zero-terminated.
+    /// </summary>
+    public void RunPendingBuild()
+    {
+        if (!BuildPending || Builder is not { } builder) return;
+        var (source, program) = (_buildSource!, _buildProgram!);
+        _buildSource = _buildProgram = null;
+        BuildFailure? failure;
+        try
+        {
+            failure = builder(source, program);
+        }
+        catch (Exception e)
+        {
+            failure = new BuildFailure(0, e.Message);
+        }
+        if (failure is null)
+        {
+            _buildState = 0;
+            return;
+        }
+        _buildState = ErrBuild;
+        var at = (int)_buildBuffer;
+        BinaryPrimitives.WriteInt32BigEndian(_ram.AsSpan(at), failure.Line);
+        var text = failure.Text;
+        while (Encoding.UTF8.GetByteCount(text) > BuildBufferSize - 5) text = text[..^1];
+        WriteString(text.Length > 0 ? text : "?", _buildBuffer + 4, BuildBufferSize - 4);
     }
 
     /// <summary>The current folder: the ROM sets it to a program's folder before starting it.</summary>
@@ -445,3 +521,6 @@ public sealed class HostInterface : IDevice, IDisposable
 
     public void Dispose() => CloseAll();
 }
+
+/// <summary>Why a source could not be built: the first error's line in it (0 if elsewhere), and the errors, a line each.</summary>
+public sealed record BuildFailure(int Line, string Text);

@@ -52,6 +52,7 @@ public static partial class Program
         s_machine = new Machine(s_sampleRate);
         s_crtVersion = -1;
         s_machine.LoadRom(SystemRom.Load());
+        s_machine.Host.Builder = (source, program) => ProgramBuilder.Build(source, program, [Sdk]);   // NovaOS builds Basic programs
     }
 
     /// <summary>

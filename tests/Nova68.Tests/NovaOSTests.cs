@@ -330,6 +330,40 @@ public class NovaOSTests
         finally { Directory.Delete(dir, true); }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_double_click_on_a_Basic_program_builds_it_and_runs_it_or_shows_its_errors(bool good)
+    {
+        var source = good ? "PRINT \"Hello\"\nDO\n  WAIT VBL\nLOOP\n" : "PRINT \"one\"\nPRNT \"two\"\n";
+        var dir = DriveWith("prog.bas", System.Text.Encoding.UTF8.GetBytes(source));
+        try
+        {
+            using var m = Boot(dir);
+            m.Host.Builder = (src, program) => Nova68.Basic.ProgramBuilder.Build(src, program, [Path.Combine(Root(), "sdk")]);
+            m.Input.MouseMove(221, 90);                          // prog.bas, after system/
+            for (var i = 0; i < 2; i++)
+            {
+                m.Input.MouseButton(0, true); m.RunFrame(); m.RunFrame();
+                m.Input.MouseButton(0, false); m.RunFrame(); m.RunFrame();
+            }
+            for (var i = 0; i < 30; i++) m.RunFrame();
+            var program = Path.Combine(dir, "prog.n68");
+            var running = System.Text.Encoding.ASCII.GetString(m.Bus.Ram, 0xC80, 64).Split('\0')[0];   // the ROM's sv_runpath
+            if (good)
+            {
+                Assert.True(File.Exists(program));
+                Assert.Equal("prog.n68", running);
+            }
+            else
+            {
+                Assert.False(File.Exists(program));
+                Assert.Equal("system/novaos.n68", running);          // NovaOS still, showing the errors
+            }
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     [Fact]
     public void NovaOS_plays_a_song_in_its_player()
     {

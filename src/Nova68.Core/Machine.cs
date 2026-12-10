@@ -63,6 +63,7 @@ public sealed partial class Machine : IDisposable
         System.Timer.Clock = () => _sampleBase + CurrentSample();
         System.Timer.SampleRate = audioRate;
         System.Timer.Changed += () => { if (_inExecute) Cpu.EndTimeslice(); };
+        Host.BuildRequested += () => { if (_inExecute) Cpu.EndTimeslice(); };
         System.IrqAcknowledged += acked => { if ((acked & (1u << TimerLevel)) != 0) Audio.Release(); };
     }
 
@@ -179,6 +180,8 @@ public sealed partial class Machine : IDisposable
             var used = Cpu.Execute(limit - _frameCycles);
             _inExecute = false;
             _frameCycles += Math.Max(0, used);
+            if (Host.BuildPending)                  // a program asked for a build: done now, the CPU lent out
+                Cpu.Lend(Host.RunPendingBuild);
             if (Cpu.TakeHit())
             {
                 _stopped = true;

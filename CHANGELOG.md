@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- NovaOS builds and runs Basic programs: a double-click on a `.bas` builds it into the program beside it, when that is older, and starts it. Its errors are shown in a window, and Show Line opens the source at the first one, lit. File → Build and Run does the same for assembler sources, and File → Open as Text shows any file as text.
+- The host interface has BUILD (15) and BUILT (16): a program asks for a source to be built, and the machine builds it between time slices, the CPU lent out (`Cpu.Lend`), since the Basic compiler may need a machine of its own for its TRACK SFX sounds. The machine carries on exactly as before. The desktop app and the web page give the host their compilers.
 - NovaOS handles files: New Folder, Rename (F2, or a slower second click on a name, edited where it is), Duplicate, and icons dragged onto another folder are copied there (moved with Cmd or Ctrl). A Trash on the desktop takes what is dragged to it or sent with Move to Trash; Empty Trash erases it for good after asking. Windows go with a folder that is renamed or moved, and nothing is ever replaced.
 - The host interface has MKDIR (11), RENAME (12, which also moves), COPY (13, folders with all in them) and DELETE (14), and the error −9 for a name that is taken. None of them replaces anything, and none reaches outside the drive.
 - NovaOS's scroll bars take the mouse: the thumb is dragged, and a click above or below it moves a page, again and again while held until the thumb reaches the pointer. Before, only the wheel and the keys scrolled.
