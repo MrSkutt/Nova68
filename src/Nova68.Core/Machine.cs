@@ -10,7 +10,7 @@ namespace Nova68.Core;
 /// like vectors 0 and 1 on an ordinary 68k. The emulator reads them on reset, and
 /// the ROM is responsible for setting up the vector table in RAM (VBR = 0).
 /// </remarks>
-public sealed class Machine : IDisposable
+public sealed partial class Machine : IDisposable
 {
     public const int VblankLevel = 6;
     public const int TimerLevel = SystemRegisters.TimerLevel;

@@ -1,0 +1,324 @@
+using System.Collections;
+using System.IO.Compression;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace Nova68.Core;
+
+/// <summary>
+/// A saved state: the whole machine at one moment, to go back to. The CPU's registers, the
+/// RAM that is in use, and everything the chips keep (their registers, the sound's voices,
+/// envelopes, filters and echoes, the timer, the blitter, the open files' places), packed.
+/// Loading it puts the machine back exactly where it was, so the program carries on as if
+/// nothing had happened, also between two instructions where the debugger stopped.
+/// </summary>
+public sealed partial class Machine
+{
+    private static ReadOnlySpan<byte> Magic => "N68STATE"u8;
+    private const int StateVersion = 1;
+    private const int Page = 4096;
+    private const int EndMark = 0x21444E45;   // "END!": the state was read to its end
+
+    /// <summary>The machine as it is now, as bytes for <see cref="LoadState"/> (or a file).</summary>
+    public byte[] SaveState()
+    {
+        var output = new MemoryStream();
+        output.Write(Magic);
+        using (var head = new BinaryWriter(output, Encoding.UTF8, leaveOpen: true))
+        {
+            head.Write(StateVersion);
+            head.Write(StateLayout);
+            head.Write(Audio.SampleRate);
+            head.Write(Bus.Ram.Length);
+        }
+        using (var zip = new ZLibStream(output, CompressionLevel.Fastest, leaveOpen: true))
+        using (var w = new BinaryWriter(zip))
+        {
+            var cpu = Cpu.SaveState();
+            w.Write(cpu.Length);
+            w.Write(cpu);
+            w.Write(_inFrame);
+            w.Write(_stopped);
+            w.Write(_frameCycles);
+            w.Write(_carry);
+            w.Write(_sampleBase);
+            w.Write(_cycleBase);
+            var shared = new object[] { Bus.Ram, Bus.Rom };
+            foreach (var part in Parts) StateFields.Write(w, part, shared);
+            Host.SaveFiles(w);
+            // the RAM, the pages of it that are not all zero
+            var ram = Bus.Ram;
+            var used = new List<int>();
+            for (var p = 0; p < ram.Length / Page; p++)
+                if (ram.AsSpan(p * Page, Page).IndexOfAnyExcept((byte)0) >= 0) used.Add(p);
+            w.Write(used.Count);
+            foreach (var p in used)
+            {
+                w.Write(p);
+                w.Write(ram, p * Page, Page);
+            }
+            w.Write(EndMark);
+        }
+        return output.ToArray();
+    }
+
+    /// <summary>
+    /// Puts the machine back as <paramref name="state"/> has it. Throws <see cref="InvalidDataException"/>
+    /// if it is not a saved state of this kind of machine (another version of Nova 68, another
+    /// sound rate); the machine is then as it was.
+    /// </summary>
+    public void LoadState(ReadOnlySpan<byte> state)
+    {
+        if (state.Length < Magic.Length + 16 || !state[..Magic.Length].SequenceEqual(Magic))
+            throw new InvalidDataException("Not a saved state of Nova 68.");
+        using var input = new MemoryStream(state[Magic.Length..].ToArray());
+        using (var head = new BinaryReader(input, Encoding.UTF8, leaveOpen: true))
+        {
+            if (head.ReadInt32() != StateVersion || head.ReadInt64() != StateLayout)
+                throw new InvalidDataException("The state was saved by another version of Nova 68.");
+            if (head.ReadInt32() != Audio.SampleRate || head.ReadInt32() != Bus.Ram.Length)
+                throw new InvalidDataException("The state was saved by a machine with another sound rate or memory.");
+        }
+        byte[] body;
+        try
+        {
+            using var zip = new ZLibStream(input, CompressionMode.Decompress);
+            using var all = new MemoryStream();
+            zip.CopyTo(all);
+            body = all.ToArray();
+        }
+        catch (InvalidDataException e)
+        {
+            throw new InvalidDataException("The saved state is damaged.", e);
+        }
+        // If anything in it is wrong, the machine goes back to how it was
+        var before = SaveState();
+        try
+        {
+            Apply(body);
+        }
+        catch (Exception e) when (e is EndOfStreamException or InvalidDataException or ArgumentException or IndexOutOfRangeException)
+        {
+            Apply(Unpack(before));
+            throw new InvalidDataException("The saved state is damaged.", e);
+        }
+    }
+
+    // The packed part of a state of this machine, unpacked
+    private static byte[] Unpack(byte[] state)
+    {
+        using var input = new MemoryStream(state, Magic.Length + 20, state.Length - Magic.Length - 20);
+        using var zip = new ZLibStream(input, CompressionMode.Decompress);
+        using var all = new MemoryStream();
+        zip.CopyTo(all);
+        return all.ToArray();
+    }
+
+    private void Apply(byte[] state)
+    {
+        using var body = new BinaryReader(new MemoryStream(state));
+        Cpu.LoadState(body.ReadBytes(body.ReadInt32()));
+        _inFrame = body.ReadBoolean();
+        _stopped = body.ReadBoolean();
+        _frameCycles = body.ReadInt32();
+        _carry = body.ReadInt32();
+        _sampleBase = body.ReadInt64();
+        _cycleBase = body.ReadInt64();
+        var shared = new object[] { Bus.Ram, Bus.Rom };
+        foreach (var part in Parts) StateFields.Read(body, part, shared);
+        Host.LoadFiles(body);
+        var ram = Bus.Ram;
+        Array.Clear(ram);
+        for (var n = body.ReadInt32(); n > 0; n--)
+        {
+            var p = body.ReadInt32();
+            if ((uint)p >= ram.Length / Page) throw new InvalidDataException("A page outside the RAM.");
+            body.BaseStream.ReadExactly(ram, p * Page, Page);
+        }
+        if (body.ReadInt32() != EndMark) throw new InvalidDataException("The state does not end where it should.");
+        Video.Render(Bus.Ram, Screen);                           // the picture as it was
+    }
+
+    // The chips whose state is saved field by field (the input is not: the keys held now count)
+    private object[] Parts => [System, Video, Audio, Blitter, Host];
+
+    /// <summary>A fingerprint of what a state holds: the fields of every part, so a state from another version is refused.</summary>
+    private static readonly long StateLayout = ComputeLayout();
+
+    private static long ComputeLayout()
+    {
+        var text = new StringBuilder();
+        foreach (var t in new[] { typeof(SystemRegisters), typeof(Video), typeof(Audio), typeof(Blitter), typeof(HostInterface) })
+            StateFields.Describe(t, text, []);
+        return BitConverter.ToInt64(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
+    }
+}
+
+/// <summary>
+/// Writes and reads every field of an object, and of the objects and arrays it holds, in the
+/// order they are declared: numbers, enums, strings, arrays, lists, records and structs.
+/// Delegates are left out (they are the machine's wiring, not its state), and so are the
+/// arrays shared by all (the RAM and the ROM) and the open files (see HostInterface).
+/// </summary>
+internal static class StateFields
+{
+    private const BindingFlags Instance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+    private static IEnumerable<FieldInfo> Fields(Type t) =>
+        t.GetFields(Instance).Where(f => !Skipped(f.FieldType)).OrderBy(f => f.MetadataToken);
+
+    private static bool Skipped(Type t) =>
+        typeof(Delegate).IsAssignableFrom(t) || t == typeof(FileStream) || t == typeof(FileStream[])
+        || t == typeof(Lock) || t == typeof(object);
+
+    public static void Write(BinaryWriter w, object o, object[] shared)
+    {
+        foreach (var f in Fields(o.GetType()))
+            WriteValue(w, f.FieldType, f.GetValue(o), shared);
+    }
+
+    public static void Read(BinaryReader r, object o, object[] shared)
+    {
+        foreach (var f in Fields(o.GetType()))
+        {
+            var old = f.GetValue(o);
+            if (old is not null && shared.Any(s => ReferenceEquals(s, old))) continue;
+            var value = ReadValue(r, f.FieldType, old);
+            if (!ReferenceEquals(value, old) || f.FieldType.IsValueType) f.SetValue(o, value);
+        }
+    }
+
+    private static void WriteValue(BinaryWriter w, Type t, object? v, object[] shared)
+    {
+        if (v is not null && shared.Any(s => ReferenceEquals(s, v))) return;
+        if (Nullable.GetUnderlyingType(t) is { } inner)
+        {
+            w.Write(v is not null);
+            if (v is not null) WriteValue(w, inner, v, shared);
+            return;
+        }
+        if (t.IsEnum)
+        {
+            w.Write(Convert.ToInt64(v));
+            return;
+        }
+        switch (v)
+        {
+            case bool b: w.Write(b); return;
+            case byte b: w.Write(b); return;
+            case sbyte b: w.Write(b); return;
+            case short s: w.Write(s); return;
+            case ushort s: w.Write(s); return;
+            case int i: w.Write(i); return;
+            case uint i: w.Write(i); return;
+            case long l: w.Write(l); return;
+            case ulong l: w.Write(l); return;
+            case float f: w.Write(f); return;
+            case double d: w.Write(d); return;
+        }
+        if (!t.IsValueType)
+        {
+            w.Write(v is not null);
+            if (v is null) return;
+        }
+        if (t == typeof(string))
+        {
+            w.Write((string)v!);
+            return;
+        }
+        if (t.IsArray)
+        {
+            var array = (Array)v!;
+            w.Write(array.Length);
+            var element = t.GetElementType()!;
+            if (IsBlittable(element))
+                w.Write(MemoryMarshal.AsBytes(AsSpan(array)));
+            else
+                foreach (var item in array) WriteValue(w, element, item, shared);
+            return;
+        }
+        if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(List<>))
+        {
+            var list = (IList)v!;
+            w.Write(list.Count);
+            foreach (var item in list) WriteValue(w, t.GetGenericArguments()[0], item, shared);
+            return;
+        }
+        foreach (var f in Fields(t))
+            WriteValue(w, f.FieldType, f.GetValue(v), shared);
+    }
+
+    private static object? ReadValue(BinaryReader r, Type t, object? old)
+    {
+        if (Nullable.GetUnderlyingType(t) is { } inner)
+            return r.ReadBoolean() ? ReadValue(r, inner, null) : null;
+        if (t.IsEnum) return Enum.ToObject(t, r.ReadInt64());
+        if (t == typeof(bool)) return r.ReadBoolean();
+        if (t == typeof(byte)) return r.ReadByte();
+        if (t == typeof(sbyte)) return r.ReadSByte();
+        if (t == typeof(short)) return r.ReadInt16();
+        if (t == typeof(ushort)) return r.ReadUInt16();
+        if (t == typeof(int)) return r.ReadInt32();
+        if (t == typeof(uint)) return r.ReadUInt32();
+        if (t == typeof(long)) return r.ReadInt64();
+        if (t == typeof(ulong)) return r.ReadUInt64();
+        if (t == typeof(float)) return r.ReadSingle();
+        if (t == typeof(double)) return r.ReadDouble();
+        if (!t.IsValueType && !r.ReadBoolean()) return null;
+        if (t == typeof(string)) return r.ReadString();
+        if (t.IsArray)
+        {
+            var length = r.ReadInt32();
+            var element = t.GetElementType()!;
+            var array = old is Array a && a.Length == length ? a : Array.CreateInstance(element, length);
+            if (IsBlittable(element))
+                r.BaseStream.ReadExactly(MemoryMarshal.AsBytes(AsSpan(array)));
+            else
+                for (var i = 0; i < length; i++) array.SetValue(ReadValue(r, element, array.GetValue(i)), i);
+            return array;
+        }
+        if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(List<>))
+        {
+            var list = (IList)(old ?? Activator.CreateInstance(t)!);
+            list.Clear();
+            var element = t.GetGenericArguments()[0];
+            for (var n = r.ReadInt32(); n > 0; n--) list.Add(ReadValue(r, element, null));
+            return list;
+        }
+        // a struct, a record or an object: into the one there is, or a new one
+        var target = old ?? RuntimeHelpers.GetUninitializedObject(t);
+        foreach (var f in Fields(t))
+        {
+            var before = f.GetValue(target);
+            var value = ReadValue(r, f.FieldType, before);
+            if (!ReferenceEquals(value, before) || f.FieldType.IsValueType) f.SetValue(target, value);
+        }
+        return target;
+    }
+
+    private static bool IsBlittable(Type t) =>
+        t.IsPrimitive && t != typeof(bool) && t != typeof(char) && t != typeof(nint) && t != typeof(nuint);
+
+    // An array of numbers as the span of its elements
+    private static Span<byte> AsSpan(Array array) =>
+        MemoryMarshal.CreateSpan(ref MemoryMarshal.GetArrayDataReference(array), array.Length * Marshal.SizeOf(array.GetType().GetElementType()!));
+
+    /// <summary>The fields a type's state is made of, as text, for the fingerprint.</summary>
+    public static void Describe(Type t, StringBuilder text, HashSet<Type> seen)
+    {
+        if (!seen.Add(t)) return;
+        text.Append(t.FullName).Append('{');
+        foreach (var f in Fields(t))
+        {
+            text.Append(f.Name).Append(':').Append(f.FieldType.FullName).Append(';');
+            var inner = f.FieldType.IsArray ? f.FieldType.GetElementType()! : f.FieldType;
+            if (Nullable.GetUnderlyingType(inner) is { } u) inner = u;
+            if (inner.IsGenericType && inner.GetGenericTypeDefinition() == typeof(List<>)) inner = inner.GetGenericArguments()[0];
+            if (!inner.IsPrimitive && !inner.IsEnum && inner != typeof(string)) Describe(inner, text, seen);
+        }
+        text.Append('}');
+    }
+}

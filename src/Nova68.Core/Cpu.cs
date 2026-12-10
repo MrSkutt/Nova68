@@ -121,6 +121,23 @@ public sealed unsafe partial class Cpu : IDisposable
     /// <summary>FP0–FP7, rounded to double.</summary>
     public double GetFp(int i) => Native.n68_get_fp(i);
 
+    /// <summary>Everything that changes as the CPU runs (registers, flags, the FPU, interrupts), as bytes the same on every computer.</summary>
+    public byte[] SaveState()
+    {
+        var state = new byte[Native.n68_save_state(null, 0)];
+        fixed (byte* p = state)
+            Native.n68_save_state(p, state.Length);
+        return state;
+    }
+
+    /// <summary>Takes back a state from <see cref="SaveState"/>.</summary>
+    public void LoadState(ReadOnlySpan<byte> state)
+    {
+        fixed (byte* p = state)
+            if (Native.n68_load_state(p, state.Length) == 0)
+                throw new InvalidDataException("Not a saved state of the CPU.");
+    }
+
     public uint Fpcr => Native.n68_get_fp_control(0);
     public uint Fpsr => Native.n68_get_fp_control(1);
     public uint Fpiar => Native.n68_get_fp_control(2);
@@ -167,5 +184,7 @@ public sealed unsafe partial class Cpu : IDisposable
         [LibraryImport(Lib)] public static partial void n68_profile(ulong* counts, uint baseAddress, uint words);
         [LibraryImport(Lib)] public static partial ulong n68_profile_sum(int which);
         [LibraryImport(Lib)] public static partial void n68_profile_clear_sums();
+        [LibraryImport(Lib)] public static partial int n68_save_state(byte* output, int max);
+        [LibraryImport(Lib)] public static partial int n68_load_state(byte* input, int length);
     }
 }

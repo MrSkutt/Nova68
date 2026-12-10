@@ -269,6 +269,43 @@ public sealed class HostInterface : IDevice, IDisposable
         return (current & ~mask) | ((value << shift) & mask);
     }
 
+    /// <summary>For a saved state: each open file's name, how it was opened and where in it.</summary>
+    public void SaveFiles(BinaryWriter w)
+    {
+        for (var i = 1; i < _files.Length; i++)
+        {
+            var f = _files[i];
+            w.Write(f is not null);
+            if (f is null) continue;
+            w.Write(f.Name);
+            w.Write(f.CanRead);
+            w.Write(f.CanWrite);
+            w.Write(f.Position);
+        }
+    }
+
+    /// <summary>
+    /// The files of a saved state opened again, each where it was (what was written since stays
+    /// written: the files are on the computer, not in the machine). One that is gone stays closed.
+    /// </summary>
+    public void LoadFiles(BinaryReader r)
+    {
+        CloseAll();
+        for (var i = 1; i < _files.Length; i++)
+        {
+            if (!r.ReadBoolean()) continue;
+            var (name, read, write, position) = (r.ReadString(), r.ReadBoolean(), r.ReadBoolean(), r.ReadInt64());
+            try
+            {
+                var access = read && write ? FileAccess.ReadWrite : write ? FileAccess.Write : FileAccess.Read;
+                var f = new FileStream(name, write ? FileMode.OpenOrCreate : FileMode.Open, access, read && !write ? FileShare.ReadWrite : FileShare.Read);
+                f.Position = Math.Min(position, f.Length);
+                _files[i] = f;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
     private void CloseAll()
     {
         for (var i = 0; i < _files.Length; i++)

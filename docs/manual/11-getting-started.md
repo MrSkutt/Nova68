@@ -66,6 +66,8 @@ The program always runs with the debugger beside it, so it can be stopped at any
 
 When the program has stopped, the debugger shows the registers, the code disassembled and memory. In Basic the steps and breakpoints are on the Basic lines.
 
+**Save state** and **Load state** (also in the Debug menu) keep the whole machine as it is, and go back to it: the CPU, the memory, the chips and the sound exactly as they were, also between two instructions where the debugger stopped. Save before the part that goes wrong, and you can go back and step through it again, as many times as you like. See [Saved states](#saved-states).
+
 Registers and memory can be changed while the program is stopped: write what to change and the new value in the row under the registers, and press Enter or **Set**. What is a register (`D0`–`D7`, `A0`–`A7`, `SP`, `PC`, `SR`, `USP`, `SSP`), or an address or symbol with `.b`, `.w` or `.l` (`$FF010000.w`, `score.l`); memory is written through the bus, so the chips' registers can be changed too. The value can be `$1F`, `%101`, `42` or `-1`. Double-clicking a register, or a row's address in the memory view, fills the row in.
 
 ### The toolbar
@@ -154,6 +156,8 @@ The app is made for the computer the editor runs on. Exported from a downloaded 
 | Cmd+S / Ctrl+S | A screenshot: a PNG in *Pictures/Nova 68* |
 | Cmd+R / Ctrl+R | Starts a recording with sound, and stops it: an MP4 in *Movies/Nova 68* (*Videos* on Windows and Linux) |
 | Cmd+G / Ctrl+G | Starts a GIF, and stops it: an animated GIF in *Pictures/Nova 68* |
+| F5 | Saves the machine's state |
+| F9 | Goes back to the saved state |
 | Cmd+Q / Ctrl+Q | Quit |
 
 Everything else, Esc included, goes to the program. The program's folder is the machine's drive: a program reads and writes files next to itself.
@@ -187,6 +191,14 @@ dotnet run --project src/Nova68.Host -- examples/asm/demo/demo.n68
 ```
 
 A `.s` or `.bas` file given there is built first.
+
+### Saved states
+
+F5 saves the machine's state: everything in it at that moment, the CPU's registers and its FPU, the memory in use, the chips' registers, the sprites and the line list, the sound's voices with their envelopes, filters and echoes, the reverb, the timer, the blitter and where the open files were. F9 goes back to it, and the program carries on exactly as it did from there, picture and sound alike: a hard bit of a game tried again, or a bug come at once more. A state is about 0.5–1 MB and takes a few hundredths of a second either way.
+
+The state is also kept in a file for the program (in `States` beside Nova 68's settings), so F9 goes back to it after the machine has been closed and started again. One state is kept for each program; F5 replaces it. In the editor the debugger's **Save state** and **Load state** do the same, also while the program is stopped in the middle of a frame.
+
+What is not in a state: the keys held now (they are as you hold them), and the files themselves (a file the program wrote after the state stays written; it is opened again where it was). A state saved by another version of Nova 68 is refused. On the web page F5 reloads the page, so states are for the machine on the computer.
 
 ## The first program in assembler
 

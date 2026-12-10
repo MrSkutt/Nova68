@@ -15,6 +15,8 @@ public enum WindowAction
     Screenshot, // Cmd/Ctrl+S
     Record,     // Cmd/Ctrl+R: a recording starts or stops
     RecordGif,  // Cmd/Ctrl+G: a GIF starts or stops
+    SaveState,  // F5: the machine's state kept
+    LoadState,  // F9: and taken back
 }
 
 /// <summary>
@@ -25,7 +27,7 @@ public enum WindowAction
 /// <remarks>
 /// The host keeps some keys for itself: F12 resets, Cmd+F / F11 / Alt+Enter switch to full
 /// screen, Cmd+P changes the scaling, Cmd+T the picture tube look, Cmd+B the monitor round the picture, Cmd+S saves a
-/// screenshot, Cmd+R starts and stops a recording, Cmd+G a GIF, and Cmd+Q (Ctrl+Q elsewhere), Esc (while
+/// screenshot, Cmd+R starts and stops a recording, Cmd+G a GIF, F5 saves the machine's state and F9 loads it, and Cmd+Q (Ctrl+Q elsewhere), Esc (while
 /// <see cref="EscQuits"/> is on) or closing the window quits. The rest goes to the machine.
 /// </remarks>
 public sealed unsafe class MachineWindow : IDisposable
@@ -126,6 +128,12 @@ public sealed unsafe class MachineWindow : IDisposable
                         if (!e.key.repeat) result = WindowAction.RecordGif;
                         break;
                     }
+                    // The machine's state: F5 keeps it, F9 goes back to it
+                    if (e.key.key is SDL_Keycode.SDLK_F5 or SDL_Keycode.SDLK_F9)
+                    {
+                        if (!e.key.repeat) result = e.key.key == SDL_Keycode.SDLK_F5 ? WindowAction.SaveState : WindowAction.LoadState;
+                        break;
+                    }
                     if (e.key.key == SDL_Keycode.SDLK_F12)
                     {
                         if (!e.key.repeat) result = WindowAction.Reset;
@@ -146,7 +154,7 @@ public sealed unsafe class MachineWindow : IDisposable
                 }
 
                 case SDL_EventType.SDL_EVENT_KEY_UP:
-                    if (e.key.key is not (SDL_Keycode.SDLK_F12 or SDL_Keycode.SDLK_F11))
+                    if (e.key.key is not (SDL_Keycode.SDLK_F12 or SDL_Keycode.SDLK_F11 or SDL_Keycode.SDLK_F5 or SDL_Keycode.SDLK_F9))
                         input.KeyUp((int)e.key.scancode);
                     break;
 
