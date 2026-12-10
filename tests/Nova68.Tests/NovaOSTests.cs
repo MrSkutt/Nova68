@@ -331,17 +331,18 @@ public class NovaOSTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void A_double_click_on_a_Basic_program_builds_it_and_runs_it_or_shows_its_errors(bool good)
+    [InlineData("prog.bas", "PRINT \"Hello\"\nDO\n  WAIT VBL\nLOOP\n", true)]
+    [InlineData("prog.bas", "PRINT \"one\"\nPRNT \"two\"\n", false)]
+    [InlineData("prog.s", "        include \"nova68.i\"\n        text\nstart:  rom     ROM_WAITVBL\n        bra.s   start\n", true)]
+    [InlineData("prog.s", "        text\nstart:  mvoe.l  d0,d1\n", false)]
+    public void A_double_click_on_a_Basic_program_or_a_source_builds_it_and_runs_it_or_shows_its_errors(string name, string source, bool good)
     {
-        var source = good ? "PRINT \"Hello\"\nDO\n  WAIT VBL\nLOOP\n" : "PRINT \"one\"\nPRNT \"two\"\n";
-        var dir = DriveWith("prog.bas", System.Text.Encoding.UTF8.GetBytes(source));
+        var dir = DriveWith(name, System.Text.Encoding.UTF8.GetBytes(source));
         try
         {
             using var m = Boot(dir);
             m.Host.Builder = (src, program) => Nova68.Basic.ProgramBuilder.Build(src, program, [Path.Combine(Root(), "sdk")]);
-            m.Input.MouseMove(221, 90);                          // prog.bas, after system/
+            m.Input.MouseMove(221, 90);                          // the source, after system/
             for (var i = 0; i < 2; i++)
             {
                 m.Input.MouseButton(0, true); m.RunFrame(); m.RunFrame();

@@ -1,12 +1,14 @@
 # The assembler
 
-Nova 68 has its own 68k assembler, `Nova68.Assembler`. It handles the 68000–68040 instruction set and the 68881/68040 FPU in Motorola syntax, compatible with rmac, vasm and Devpac. It is used three ways:
+Nova 68 has its own 68k assembler, `Nova68.Assembler`. It handles the 68000–68040 instruction set and the 68881/68040 FPU in Motorola syntax, compatible with rmac, vasm and Devpac. It is used four ways:
 
 - **Run a source file directly:** the machine assembles it to a `.n68` next to it and starts it.
 
   ```sh
   dotnet run --project src/Nova68.Host -- examples/asm/hello/hello.s
   ```
+
+- **In NovaOS:** a double-click on a `.s` builds it into the `.n68` beside it, when that is older, and runs it; its errors are shown with their lines. With Cmd, Ctrl or Alt held, it is shown as text.
 
 - **On the command line,** with the same flags as rmac:
 
