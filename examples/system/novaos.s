@@ -108,6 +108,7 @@ MENUS           equ     3
 start:  move.l  d0,entry_kind                   ; how the last program ended, if NovaOS is back
         move.l  d1,entry_code
         move.l  a1,heap                         ; the memory after the program is ours
+        or.w    #INP_HIDEPOINTER,INP+INP_CTRL   ; NovaOS draws its own pointer
         lea     VID,a5
         move.w  #SCREEN_MODE,VID_MODE(a5)
         move.w  VID_WIDTH(a5),scr_w

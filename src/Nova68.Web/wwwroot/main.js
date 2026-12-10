@@ -46,6 +46,11 @@ function show(view, width, height) {
   else ctx.putImageData(image, 0, 0);
 }
 
+// A program that draws its own pointer (INP_HIDEPOINTER): the browser's hidden over the picture
+function pointer(hidden) {
+  for (const view of [canvas, tube]) view.style.cursor = hidden ? 'none' : '';
+}
+
 // ── The picture tube: the user's look (the button, the settings), or the program's wish ──
 
 const KEYS = ['scanlines', 'curvature', 'mask', 'vignette', 'brightness', 'softness'];
@@ -141,7 +146,7 @@ function sound(view) {
 // ── Start ────────────────────────────────────────────────────────
 
 const { setModuleImports, getAssemblyExports, getConfig } = await dotnet.create();
-setModuleImports('main.js', { show, audio: sound, crt: programCrt });
+setModuleImports('main.js', { show, audio: sound, crt: programCrt, pointer });
 const nova = (await getAssemblyExports(getConfig().mainAssemblyName)).Nova68.Web.Program;
 const fetchBytes = async url => new Uint8Array(await (await fetch(url)).arrayBuffer());
 const [examples, sdk] = await Promise.all([fetchBytes('examples.zip'), fetchBytes('sdk.zip')]);

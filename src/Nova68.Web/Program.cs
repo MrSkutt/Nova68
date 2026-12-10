@@ -23,6 +23,7 @@ public static partial class Program
     private static int s_sampleRate;
     private static byte[] s_rgba = [];
     private static int s_crtVersion = -1;
+    private static bool s_pointerHidden;
 
     public static void Main() { }
 
@@ -144,6 +145,12 @@ public static partial class Program
             var bytes = MemoryMarshal.AsBytes(m.Audio.FrameSamples);
             Audio(MemoryMarshal.CreateSpan(ref MemoryMarshal.GetReference(bytes), bytes.Length));
         }
+        // A program that draws its own pointer: the browser's is hidden over the picture
+        if (m.Input.HidePointer != s_pointerHidden)
+        {
+            s_pointerHidden = m.Input.HidePointer;
+            Pointer(s_pointerHidden);
+        }
         // What the program asks of the picture tube (VID_CRT, SCREEN CRT)
         if (m.Video.CrtVersion != s_crtVersion)
         {
@@ -191,6 +198,9 @@ public static partial class Program
     /// <summary>A frame's sound: stereo floats, as bytes (valid only during the call).</summary>
     [JSImport("crt", "main.js")]
     private static partial void Crt(int mode, [JSMarshalAs<JSType.Array<JSType.Number>>] int[] percent);
+
+    [JSImport("pointer", "main.js")]
+    private static partial void Pointer(bool hidden);
 
     [JSImport("audio", "main.js")]
     private static partial void Audio([JSMarshalAs<JSType.MemoryView>] Span<byte> samples);

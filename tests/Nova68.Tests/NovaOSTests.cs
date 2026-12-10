@@ -42,6 +42,7 @@ public class NovaOSTests
                 Assert.NotEqual(0u, m.Video.Read(Video.Copper, 4));         // the desktop's gradient
                 Assert.NotEqual(Pixel(m, 600, 40), Pixel(m, 600, 340));     // dark at the top, light below
                 Assert.Equal(0xFFFFFFu, Pixel(m, 250, 200));                // the drive's window, white inside
+                Assert.True(m.Input.HidePointer);                           // its own pointer: the computer's hidden
             }
             using (var m = Boot(examples, shift: true))
                 Assert.Contains(TextScreen.Read(m), l => l.Contains("The drive: /"));
@@ -66,6 +67,7 @@ public class NovaOSTests
                         text
                 start:  tst.l   d0
                         bne.s   .back
+                        or.w    #INP_HIDEPOINTER,INP+INP_CTRL
                         lea     missing(pc),a0          ; not there: Run returns the error
                         rom     ROM_RUN
                         move.l  d0,$200008
@@ -84,6 +86,7 @@ public class NovaOSTests
                         include "nova68.i"
                         text
                 start:  move.l  #$12345678,$200010      ; it ran
+                        move.w  INP+INP_CTRL,$200014    ; the input as after reset
                         lea     VID+VID_SPRITE,a0       ; a sprite left on, for the ROM to clear
                         move.w  #SPR_ON,SPR_CTRL(a0)
                         moveq   #7,d1
@@ -92,6 +95,7 @@ public class NovaOSTests
             using var m = Boot(dir, "shell.n68", frames: 20);
             Assert.Equal(-1, (int)m.Bus.Read32(0x200008));              // not found
             Assert.Equal(0x12345678u, m.Bus.Read32(0x200010));
+            Assert.Equal(1, m.Bus.Read16(0x200014));                    // the keyboard pad, the pointer shown
             Assert.Equal(1u, m.Bus.Read32(0x200000));                   // it ended …
             Assert.Equal(7u, m.Bus.Read32(0x200004));                   // … with 7
             Assert.Equal(0u, m.Video.Read(Video.SpriteBase + Video.SCtrl, 2));

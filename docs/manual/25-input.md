@@ -41,7 +41,7 @@ Keyboard, mouse and up to four game controllers. Key codes are USB HID usage IDs
 | $00 | INP_KEY | L | Next key event, read as a long (it pops the queue): the key code, with bit 31 set when pressed and clear when released. 0 = queue empty |
 | $04 | INP_CHAR | L | Next typed character as Unicode (pops). Return = 10, Backspace = 8, Tab = 9, Esc = 27. 0 = queue empty |
 | $08 | INP_MODS | W | Held modifiers: bit 0 Shift, 1 Ctrl, 2 Alt, 3 Cmd/Win |
-| $0A | INP_CTRL | W | RW. Bit 0: the keyboard plays controller 0 (on after reset) |
+| $0A | INP_CTRL | W | RW. Bit 0: the keyboard plays controller 0 (on after reset). Bit 1 (`INP_HIDEPOINTER`): the program draws its own pointer, so the computer's is hidden over the picture |
 | $10 | INP_MOUSE_X | W | Mouse x in machine pixels, signed (can be outside the screen) |
 | $12 | INP_MOUSE_Y | W | Mouse y. A long read at $10 gives x << 16 \| y |
 | $14 | INP_MOUSE_BTN | W | Bit 0 left, 1 right, 2 middle |
@@ -64,6 +64,7 @@ Each controller:
 
 - **Queues:** both queues hold 64 entries; when one is full, the oldest entry goes. Each key event and each character raises interrupt level 2 (vector $68). Programs that poll can ignore the interrupt.
 - **Key events or characters?** Use INP_KEY or INP_KEYS for games (which key, held or not), and INP_CHAR for typing text (the host's keyboard layout, dead keys and Shift are already applied).
+- **A pointer of its own:** a program that draws the mouse pointer itself (a sprite, as NovaOS does) sets `INP_HIDEPOINTER`, and the machine's window and the web page hide the computer's pointer over the picture, so that only one shows. The ROM clears it before each program, and a reset does.
 - **The keyboard as controller 0:** while INP_CTRL bit 0 is set, the arrows give the d-pad, Z = A, X = B, A = X, S = Y, Return = Start and Tab = Back, on top of a real controller 0. Clear the bit to stop it.
 - **The host keeps** F12 (reset) and Cmd+Q / Ctrl+Q (quit). All other keys, Esc included, go to the machine.
 

@@ -203,6 +203,7 @@ public static class MachineRunner
                 ran = true;
             }
             window.SetRecording(recorder?.Length, recorder?.Label ?? "");
+            window.SetPointerHidden(machine.Input.HidePointer);
 
             if (ran)
                 window.Present(machine.Screen, machine.Video.ScreenWidth, machine.Video.ScreenHeight);
