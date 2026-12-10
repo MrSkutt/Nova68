@@ -27,6 +27,14 @@ C_GRIP           equ     23
 C_GREEN          equ     24
 C_GREENDARK      equ     25
 C_STRIPE         equ     26
+C_SWATCH0        equ     27
+C_SWATCH1        equ     28
+C_SWATCH2        equ     29
+C_SWATCH3        equ     30
+C_SWATCH4        equ     31
+C_SWATCH5        equ     32
+C_SWATCH6        equ     33
+C_SWATCH7        equ     34
 CUBE            equ     76              ; pictures: 76 + r·30 + g·5 + b (r, g 0–5, b 0–4)
 
 FONT_H          equ     10
