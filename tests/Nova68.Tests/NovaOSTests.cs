@@ -204,6 +204,36 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void A_folders_scroll_bar_pages_when_clicked_and_its_thumb_drags()
+    {
+        var dir = DriveWith("a.txt", "a"u8.ToArray());
+        for (var i = 0; i < 40; i++) File.WriteAllText(Path.Combine(dir, $"file{i:00}.txt"), "text");
+        try
+        {
+            using var m = Boot(dir);
+            void Mouse(int x, int y, bool? down = null)
+            {
+                m.Input.MouseMove(x, y);
+                if (down is { } d) m.Input.MouseButton(0, d);
+                for (var i = 0; i < 2; i++) m.RunFrame();
+            }
+            uint[] Window() => [.. Enumerable.Range(70, 230).SelectMany(y => Enumerable.Range(60, 400).Select(x => Pixel(m, x, y)))];
+            // the drive's window: 440 wide from x 48, its scroll bar the 10 pixels at its right edge
+            var top = Window();
+            Mouse(482, 290, true);                      // below the thumb: a page down
+            Mouse(482, 290, false);
+            var paged = Window();
+            Assert.False(top.SequenceEqual(paged), "a click below the thumb scrolls");
+            Mouse(482, 200, true);                      // the thumb, now lower down (149–237), dragged to the top
+            Mouse(482, 120);
+            Mouse(482, 60);
+            Mouse(482, 60, false);
+            Assert.True(top.SequenceEqual(Window()), "the thumb dragged to the top shows the top again");
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void NovaOS_plays_a_song_in_its_player()
     {
         var dir = DriveWith("song.n68s", File.ReadAllBytes(Path.Combine(Root(), "examples", "asm", "music", "neon_drive.n68s")));
