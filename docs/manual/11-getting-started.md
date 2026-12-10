@@ -151,6 +151,8 @@ The app is made for the computer the editor runs on. Exported from a downloaded 
 | Cmd+P / Ctrl+P | Scaling: pixel perfect, fit to the window, or stretched over all of it |
 | Cmd+T / Ctrl+T | The picture tube effect: its looks in turn, then off |
 | Cmd+B / Ctrl+B | A monitor round the picture: the C64's, the Atari's, a TV, a VGA monitor, then none |
+| Cmd+S / Ctrl+S | A screenshot: a PNG in *Pictures/Nova 68* |
+| Cmd+R / Ctrl+R | Starts a recording with sound, and stops it: an MP4 in *Movies/Nova 68* (*Videos* on Windows and Linux) |
 | Cmd+Q / Ctrl+Q | Quit |
 
 Everything else, Esc included, goes to the program. The program's folder is the machine's drive: a program reads and writes files next to itself.
@@ -164,6 +166,14 @@ Cmd+T (Ctrl+T) shows the picture as on a television or a monitor of the time: sc
 Cmd+B (Ctrl+B) puts the picture in a monitor of the time, from AMOS Like Basic: a *C64 monitor*, an *Atari monitor*, a wooden *TV* or a *VGA monitor*, then none again. It is drawn at the window's size, so it is as sharp in full screen as in a small window; its glass has the shape of the picture, and the picture tube effect falls on the glass only. **Monitor** in the CRT Settings chooses the same, or a picture of a monitor of your own: a PNG with its glass made see-through. A program asks for one with `SCREEN FRAME "TV"` in Basic or `VID_FRAME` in assembler.
 
 ![The machine in the TV.](../images/monitor.jpg)
+
+### Screenshots and recordings
+
+Cmd+S (Ctrl+S) saves the picture as the window shows it, as a PNG, with a short flash. Cmd+R (Ctrl+R) starts a recording, with a blinking red dot in the corner and the time in the title; Cmd+R again stops it. The files are named after the program and the time, such as `greenwood 2026-12-10 14.30.05.png`, in a folder *Nova 68* among your pictures and films, and the title says which was saved.
+
+What is saved is what you see: the picture tube look and the monitor are in it if they are on (the dot and the flash are not). The pixels are made larger by whole times, so they stay sharp on video sites: a 640 × 360 picture becomes 1280 × 720, and a screenshot with the tube or a monitor 1920 × 1080.
+
+A recording keeps every frame the machine runs, 60 a second, with its sound exactly as it was made, so picture and sound never drift apart. If the computer cannot keep up, the machine slows rather than drop a frame. It is written as a QuickTime movie while it runs; when it stops it is made into an MP4 (H.264 and AAC), with ffmpeg if it is installed and otherwise with the Mac's own avconvert. Without either, the `.mov` stays: VLC plays it, and the video sites take it. Quitting while recording saves what was recorded first.
 
 A program (`.n68`, `.s` or `.bas`) dropped on the window starts at once, with its folder as the drive. Started without a program (in the editor: **Build → Start the Machine**), the machine shows the system ROM's program list over the examples: choose with Up and Down and start with Return.
 

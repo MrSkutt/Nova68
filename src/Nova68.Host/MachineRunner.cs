@@ -13,7 +13,8 @@ public static class MachineRunner
     /// Usage: Nova68.Host [--rom file.rom] [--debug host:port] [program.n68 | source.s]
     /// The program's folder is mounted as a drive and the program is started by the ROM.
     /// A source file (.s or .bas) is assembled or compiled first, to a .n68 next to it.
-    /// Without --rom the built-in system ROM is used. F12 resets; Cmd+Q (Ctrl+Q) or closing the window quits.
+    /// Without --rom the built-in system ROM is used. F12 resets; Cmd+S (Ctrl+S) saves a screenshot and Cmd+R (Ctrl+R)
+    /// starts and stops a recording, in the pictures' and the films' folders; Cmd+Q (Ctrl+Q) or closing the window quits.
     /// With --debug the machine connects to the editor's debugger and starts paused.
     public static int Run(string[] args)
     {
@@ -33,18 +34,20 @@ public static class MachineRunner
         using var machine = new Machine();
         machine.LoadRom(romPath is null ? SystemRom.Load() : File.ReadAllBytes(romPath));
         var title = "Nova 68";
+        var name = title;       // the screenshots' and recordings' names start with it
         // An exported app: the game beside the machine starts at once
         if (programPath is null && ExportedGame.Find() is { } game)
         {
             machine.Host.Mount(game.Folder);
             machine.Host.BootPath = game.Program;
-            title = game.Name;
+            title = name = game.Name;
         }
         else if (programPath is not null)
         {
             if (Prepare(programPath) is not { } full) return 1;
             machine.Host.Mount(Path.GetDirectoryName(full));
             machine.Host.BootPath = Path.GetFileName(full);
+            name = Path.GetFileNameWithoutExtension(full);
         }
         else
         {
@@ -67,9 +70,30 @@ public static class MachineRunner
         var clock = Stopwatch.StartNew();
         long framesRun = 0;
         var crtVersion = machine.Video.CrtVersion;
+        Recorder? recorder = null;
+        var saving = new List<Task>();
 
         while (window.PollEvents(machine.Input) is var action && action != WindowAction.Quit)
         {
+            if (action == WindowAction.Screenshot)
+                saving.Add(SaveScreenshot(window, machine, name));
+            if (action == WindowAction.Record)
+            {
+                if (recorder is null) recorder = StartRecording(window, machine, name);
+                else
+                {
+                    saving.Add(StopRecording(window, recorder));
+                    recorder = null;
+                }
+            }
+            if (recorder?.Error is { } error)
+            {
+                window.ShowNotice($"the recording stopped: {error}", 10);
+                saving.Add(StopRecording(window, recorder));
+                recorder = null;
+            }
+            saving.RemoveAll(t => t.IsCompleted);
+
             if (action == WindowAction.Drop && window.DroppedFile is { } dropped)
             {
                 // A program dropped on the window: its folder becomes the drive, and it starts
@@ -77,6 +101,7 @@ public static class MachineRunner
                 {
                     machine.Host.Mount(Path.GetDirectoryName(full));
                     machine.Host.BootPath = Path.GetFileName(full);
+                    name = Path.GetFileNameWithoutExtension(full);
                     machine.Reset();
                     clock.Restart();
                     framesRun = 0;
@@ -131,8 +156,11 @@ public static class MachineRunner
                 if (debugger is null) machine.RunFrame();
                 else if (!debugger.RunFrame()) break; // stopped at a breakpoint
                 audio.Push(machine.Audio.FrameSamples);
+                recorder?.Add(machine.Screen, machine.Video.ScreenWidth, machine.Video.ScreenHeight,
+                    machine.Audio.FrameSamples, window.Crt, window.Frame);
                 ran = true;
             }
+            window.SetRecording(recorder?.Length);
 
             if (ran)
                 window.Present(machine.Screen, machine.Video.ScreenWidth, machine.Video.ScreenHeight);
@@ -140,7 +168,89 @@ public static class MachineRunner
                 Thread.Sleep(1);
         }
 
+        // What is being recorded or saved is finished first, out of sight
+        if (recorder is not null) saving.Add(StopRecording(window, recorder));
+        if (saving.Any(t => !t.IsCompleted))
+        {
+            window.Hide();
+            Task.WaitAll([.. saving]);
+        }
         return 0;
+    }
+
+    // ── Screenshots and recordings ───────────────────────────────────
+
+    /// <summary>The picture as the window shows it, as a PNG in the pictures' folder: larger with a tube or a monitor.</summary>
+    private static Task SaveScreenshot(MachineWindow window, Machine machine, string name)
+    {
+        int w = machine.Video.ScreenWidth, h = machine.Video.ScreenHeight;
+        var pixels = machine.Screen.AsSpan(0, w * h).ToArray();
+        var (look, frame) = (window.Crt, window.Frame);
+        var (sw, sh) = PictureComposer.SizeFor(w, h, frame is not null, look is null && frame is null ? 720 : 1080);
+        var path = NewFile(Environment.SpecialFolder.MyPictures, name, ".png");
+        window.Flash();
+        return Task.Run(() =>
+        {
+            try
+            {
+                using var composer = new PictureComposer();
+                File.WriteAllBytes(path, PictureComposer.Png(composer.Compose(pixels, w, h, look, frame, sw, sh)));
+                window.ShowNotice($"saved {Path.GetFileName(path)}");
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                window.ShowNotice($"could not save the screenshot: {e.Message}", 10);
+            }
+        });
+    }
+
+    private static Recorder? StartRecording(MachineWindow window, Machine machine, string name)
+    {
+        var (w, h) = PictureComposer.SizeFor(machine.Video.ScreenWidth, machine.Video.ScreenHeight, window.Frame is not null);
+        try
+        {
+            var recorder = new Recorder(NewFile(Environment.SpecialFolder.MyVideos, name, ".mov"), w, h, machine.Audio.SampleRate);
+            window.SetRecording(TimeSpan.Zero);
+            return recorder;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            window.ShowNotice($"could not record: {e.Message}", 10);
+            return null;
+        }
+    }
+
+    private static Task StopRecording(MachineWindow window, Recorder recorder)
+    {
+        window.SetRecording(null);
+        window.ShowNotice("saving the recording…", 3600);
+        return Task.Run(async () =>
+        {
+            try
+            {
+                var file = await recorder.StopAsync();
+                window.ShowNotice(recorder.Error is { } e ? $"the recording could not be saved: {e}" : $"saved {Path.GetFileName(file)}", 8);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                window.ShowNotice($"the recording could not be saved: {e.Message}", 10);
+            }
+        });
+    }
+
+    /// <summary>A new file in a "Nova 68" folder among the user's pictures or films: the program's name and the time.</summary>
+    private static string NewFile(Environment.SpecialFolder kind, string name, string extension)
+    {
+        var root = Environment.GetFolderPath(kind);
+        if (string.IsNullOrEmpty(root)) root = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var folder = Path.Combine(root, "Nova 68");
+        Directory.CreateDirectory(folder);
+        var safe = string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) || c is ':' or '/' or '\\' ? '-' : c)).Trim();
+        var stem = $"{(safe.Length > 0 ? safe : "Nova 68")} {DateTime.Now:yyyy-MM-dd HH.mm.ss}";
+        var path = Path.Combine(folder, stem + extension);
+        for (var i = 2; File.Exists(path) || File.Exists(Path.ChangeExtension(path, ".mp4")); i++)
+            path = Path.Combine(folder, $"{stem} ({i}){extension}");
+        return path;
     }
 
     /// <summary>A program to run: a .n68 as it is, a .s or .bas built to a .n68 beside it. Null if it cannot be.</summary>
