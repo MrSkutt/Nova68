@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Nova68.Core;
 using SDL;
@@ -11,6 +12,8 @@ public enum WindowAction
     Quit,
     Reset,
     Drop,       // a file was dropped on the window: see DroppedFile
+    Screenshot, // Cmd/Ctrl+S
+    Record,     // Cmd/Ctrl+R: a recording starts or stops
 }
 
 /// <summary>
@@ -20,7 +23,8 @@ public enum WindowAction
 /// </summary>
 /// <remarks>
 /// The host keeps some keys for itself: F12 resets, Cmd+F / F11 / Alt+Enter switch to full
-/// screen, Cmd+P changes the scaling, Cmd+T the picture tube look, Cmd+B the monitor round the picture, and Cmd+Q (Ctrl+Q elsewhere), Esc (while
+/// screen, Cmd+P changes the scaling, Cmd+T the picture tube look, Cmd+B the monitor round the picture, Cmd+S saves a
+/// screenshot, Cmd+R starts and stops a recording, and Cmd+Q (Ctrl+Q elsewhere), Esc (while
 /// <see cref="EscQuits"/> is on) or closing the window quits. The rest goes to the machine.
 /// </remarks>
 public sealed unsafe class MachineWindow : IDisposable
@@ -57,6 +61,7 @@ public sealed unsafe class MachineWindow : IDisposable
     public WindowAction PollEvents(InputDevice input)
     {
         CheckSettings();
+        CheckNotice();
         var result = WindowAction.None;
         SDL_Event e;
         while (SDL_PollEvent(&e))
@@ -102,6 +107,17 @@ public sealed unsafe class MachineWindow : IDisposable
                     if (e.key.key == SDL_Keycode.SDLK_B && cmd)
                     {
                         if (!e.key.repeat) NextFrame();
+                        break;
+                    }
+                    // A screenshot: Cmd/Ctrl+S; a recording, started and stopped: Cmd/Ctrl+R
+                    if (e.key.key == SDL_Keycode.SDLK_S && cmd)
+                    {
+                        if (!e.key.repeat) result = WindowAction.Screenshot;
+                        break;
+                    }
+                    if (e.key.key == SDL_Keycode.SDLK_R && cmd)
+                    {
+                        if (!e.key.repeat) result = WindowAction.Record;
                         break;
                     }
                     if (e.key.key == SDL_Keycode.SDLK_F12)
@@ -236,7 +252,9 @@ public sealed unsafe class MachineWindow : IDisposable
         Scaling.Stretch => $"{_title} – stretch",
         _ => _title,
     }) + (Crt is { } look ? $" – CRT: {(_programActive ? "the program's" : look.Name)}" : "")
-       + (Frame is { } frame ? $" – {MonitorTitle(frame)}" : ""));
+       + (Frame is { } frame ? $" – {MonitorTitle(frame)}" : "")
+       + (_recordingText is { } rec ? $" – {rec}" : "")
+       + (_notice is { } notice ? $" – {notice}" : ""));
 
     /// <summary>Shows a picture in ARGB8888 (line length = width).</summary>
     public void Present(uint[] pixels, int width, int height)
@@ -273,7 +291,83 @@ public sealed unsafe class MachineWindow : IDisposable
             SDL_RenderTexture(_renderer, _frameOver, null, null);
         }
         else SDL_RenderTexture(_renderer, _texture, null, null);
+        DrawSignals(frame is not null ? ow : _texWidth, frame is not null ? oh : _texHeight);
         SDL_RenderPresent(_renderer);
+    }
+
+    // ── Screenshots and recordings ───────────────────────────────────
+
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private double _flashAt = -1;
+    private string? _recordingText, _notice;
+    private volatile string? _pendingNotice;
+    private double _noticeUntil, _pendingSeconds;
+    private bool _recording;
+
+    /// <summary>A short white flash over the picture, as a camera's: a screenshot was taken.</summary>
+    public void Flash() => _flashAt = _clock.Elapsed.TotalSeconds;
+
+    /// <summary>A few words in the title for a while, such as the file saved. May be called from any thread.</summary>
+    public void ShowNotice(string text, double seconds = 5)
+    {
+        _pendingSeconds = seconds;
+        _pendingNotice = text;
+    }
+
+    /// <summary>The time recorded, shown in the title with a blinking red dot in the corner; null when not recording.</summary>
+    public void SetRecording(TimeSpan? length)
+    {
+        _recording = length is not null;
+        var text = length is { } t ? $"● REC {(int)t.TotalMinutes}:{t.Seconds:00}" : null;
+        if (text == _recordingText) return;
+        _recordingText = text;
+        ShowTitle();
+    }
+
+    /// <summary>Hides the window (while what was recorded is saved, at the end).</summary>
+    public void Hide() => SDL_HideWindow(_window);
+
+    private void CheckNotice()
+    {
+        var now = _clock.Elapsed.TotalSeconds;
+        if (Interlocked.Exchange(ref _pendingNotice, null) is { } text)
+        {
+            _notice = text;
+            _noticeUntil = now + _pendingSeconds;
+            ShowTitle();
+        }
+        else if (_notice is not null && now > _noticeUntil)
+        {
+            _notice = null;
+            ShowTitle();
+        }
+    }
+
+    // The flash and the recording's dot, over the picture: in the window's pixels when a monitor is shown, else the picture's
+    private void DrawSignals(int w, int h)
+    {
+        var now = _clock.Elapsed.TotalSeconds;
+        var flash = now - _flashAt;
+        if (_flashAt >= 0 && flash < 0.35)
+        {
+            SDL_SetRenderDrawBlendMode(_renderer, SDL_BlendMode.SDL_BLENDMODE_BLEND);
+            SDL_SetRenderDrawColor(_renderer, 255, 255, 255, (byte)(180 * (1 - flash / 0.35)));
+            SDL_RenderFillRect(_renderer, null);
+        }
+        if (!_recording || now % 1 > 0.6) return;
+        const int Segments = 24;
+        var r = MathF.Max(4, h / 50f);
+        float cx = w - r * 2.4f, cy = r * 2.4f;
+        var red = new SDL_FColor { r = 0.95f, g = 0.1f, b = 0.1f, a = 1 };
+        var v = stackalloc SDL_Vertex[Segments * 3];
+        for (var i = 0; i < Segments; i++)
+        {
+            float a0 = i * MathF.Tau / Segments, a1 = (i + 1) * MathF.Tau / Segments;
+            v[i * 3] = new SDL_Vertex { position = new SDL_FPoint { x = cx, y = cy }, color = red };
+            v[i * 3 + 1] = new SDL_Vertex { position = new SDL_FPoint { x = cx + r * MathF.Cos(a0), y = cy + r * MathF.Sin(a0) }, color = red };
+            v[i * 3 + 2] = new SDL_Vertex { position = new SDL_FPoint { x = cx + r * MathF.Cos(a1), y = cy + r * MathF.Sin(a1) }, color = red };
+        }
+        SDL_RenderGeometry(_renderer, null, v, Segments * 3, null, 0);
     }
 
     private void CreateTexture(int width, int height, bool smooth)
