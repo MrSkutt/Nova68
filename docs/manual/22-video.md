@@ -244,7 +244,7 @@ The line list is a list in RAM of 8-byte entries, `line.w, register.w, value.l`,
         move.w  #VID_CTRL_BITMAP|VID_CTRL_COPPER,VID+VID_CTRL
 ```
 
-The examples `copper` and `demo` use it for skies, raster bars, split scrollers and a rainbow through a font, and `chunky` for a whole picture with no bitmap at all: the backdrop changed every eight pixels along every line.
+The examples `copper` and `demo` use it for skies, raster bars, split scrollers and a rainbow through a font, and `chunky` for a whole picture with no bitmap at all: the backdrop changed every eight pixels along every line. `neondrive` draws a whole road with it, the way the arcade racers did: a picture of 400 lines, each the road at one width, and for every line of the screen an entry pointing `VID_BITMAP` at the line of the right width (`atlas + (width − y) × 2048`, as line *y* shows line *y*), one scrolling it to where the road is, and, when they change, five palette entries for its stripes and the haze far off.
 
 ```asm
         move.w  d7,(a0)+                        ; on line D7 …
