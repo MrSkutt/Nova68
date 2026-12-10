@@ -1,0 +1,365 @@
+#!/usr/bin/env python3
+"""Draws NovaOS's pictures:  python3 make_assets.py [preview-folder]
+
+    palette.bin    256 colours ($AARRGGBB): the window's greys, the accent, and the icons' colours
+                   (0 and 1, the desktop and its shadow, are set on every line by the line list)
+    font.bin       the system font: 95 widths (ASCII 32–126), then 10 rows a character, a byte a row
+    icons.bin      the icons, 32 × 32 a byte a pixel (0 = see-through)
+    pictures.bin   the pointers, the window buttons and NovaOS's star
+    assets.i       their numbers and places, for the assembler
+
+All drawn here, pixel by pixel.
+"""
+import math, struct, sys, zlib
+
+# ── The palette ──────────────────────────────────────────────────────────────────
+PAL = [(0, 0, 0)] * 256
+NAME = {}
+def col(name, rgb, index):
+    PAL[index] = rgb
+    NAME[name] = index
+_next = [40]
+def icol(name, rgb):
+    """An icon's colour, numbered from 40 on."""
+    col(name, rgb, _next[0])
+    _next[0] += 1
+
+UI = [  # the interface's colours: their names are the assembler's C_… constants
+    ('desk', (30, 48, 110)), ('deskshadow', (18, 28, 66)), ('white', (255, 255, 255)),
+    ('title', (232, 233, 238)), ('titleoff', (246, 246, 248)), ('border', (176, 178, 190)),
+    ('borderdark', (120, 122, 134)), ('text', (24, 24, 32)), ('textdim', (120, 122, 132)),
+    ('accent', (52, 120, 246)), ('accentlight', (206, 224, 255)), ('menubar', (248, 248, 251)),
+    ('separator', (218, 219, 226)), ('desktext', (255, 255, 255)), ('deskdark', (8, 12, 36)),
+    ('track', (240, 240, 244)), ('thumb', (190, 192, 202)), ('button', (244, 244, 247)),
+    ('buttonedge', (170, 172, 184)), ('red', (255, 96, 88)), ('reddark', (196, 58, 52)),
+    ('grey', (206, 207, 214)), ('greydark', (164, 166, 176)), ('grip', (150, 152, 164)),
+]
+for i, (n, c) in enumerate(UI): col(n, c, i)
+
+icol('ol', (40, 44, 60))
+for i, c in enumerate([(232, 236, 244), (212, 218, 230), (186, 194, 210), (150, 160, 180), (110, 120, 142)]):
+    icol(f'metal{i}', c)
+icol('led', (60, 230, 120))
+icol('fold0', (128, 196, 252)); icol('fold1', (96, 172, 244)); icol('fold2', (62, 136, 222)); icol('foldol', (40, 104, 196))
+icol('page', (252, 252, 254)); icol('pageol', (150, 154, 168)); icol('pagefold', (214, 218, 228)); icol('line', (176, 182, 196))
+icol('bas', (250, 140, 40)); icol('src', (40, 180, 110)); icol('mus', (170, 90, 230))
+icol('sky', (120, 190, 250)); icol('hill', (70, 180, 100)); icol('sun', (255, 200, 60))
+for i, c in enumerate([(108, 96, 246), (132, 92, 238), (156, 88, 228), (180, 86, 216)]):
+    icol(f'app{i}', c)
+icol('appol', (70, 54, 170)); icol('applight', (196, 186, 255))
+icol('black', (0, 0, 0)); icol('spin0', (52, 120, 246)); icol('spin1', (140, 180, 250)); icol('spin2', (210, 226, 252))
+for i, c in enumerate([(255, 220, 120), (255, 170, 90), (250, 110, 160), (170, 110, 250), (90, 150, 255)]):
+    icol(f'star{i}', c)
+assert _next[0] < 256
+
+
+class Pic:
+    def __init__(self, w, h): self.w, self.h, self.p = w, h, [[0] * w for _ in range(h)]
+    def get(self, x, y): return self.p[y][x] if 0 <= x < self.w and 0 <= y < self.h else 0
+    def put(self, x, y, c):
+        x, y = int(round(x)), int(round(y))
+        if 0 <= x < self.w and 0 <= y < self.h: self.p[y][x] = NAME[c] if isinstance(c, str) else c
+    def rect(self, x, y, w, h, c):
+        for j in range(y, y + h):
+            for i in range(x, x + w): self.put(i, j, c)
+    def rrect(self, x, y, w, h, r, c):
+        """A rectangle with rounded corners of radius r."""
+        for j in range(y, y + h):
+            for i in range(x, x + w):
+                dx = max(x + r - i - 0.5, 0, i + 0.5 - (x + w - r))
+                dy = max(y + r - j - 0.5, 0, j + 0.5 - (y + h - r))
+                if dx * dx + dy * dy <= r * r: self.put(i, j, c)
+    def disc(self, cx, cy, r, c):
+        for j in range(int(cy - r) - 1, int(cy + r) + 2):
+            for i in range(int(cx - r) - 1, int(cx + r) + 2):
+                if (i + 0.5 - cx) ** 2 + (j + 0.5 - cy) ** 2 <= r * r: self.put(i, j, c)
+    def line(self, x0, y0, x1, y1, c):
+        n = int(max(abs(x1 - x0), abs(y1 - y0))) + 1
+        for k in range(n + 1):
+            t = k / n
+            self.put(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, c)
+    def poly(self, pts, c):
+        ys = [p[1] for p in pts]
+        for y in range(int(min(ys)), int(max(ys)) + 1):
+            xs = []
+            for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1]):
+                if (y0 <= y + 0.5 < y1) or (y1 <= y + 0.5 < y0):
+                    xs.append(x0 + (y + 0.5 - y0) * (x1 - x0) / (y1 - y0))
+            xs.sort()
+            for a, b in zip(xs[::2], xs[1::2]):
+                for x in range(int(math.ceil(a - 0.5)), int(math.floor(b - 0.5)) + 1): self.put(x, y, c)
+    def outline(self, c='ol'):
+        out = [row[:] for row in self.p]
+        for y in range(self.h):
+            for x in range(self.w):
+                if self.p[y][x] == 0 and any(self.get(x + dx, y + dy) not in (0, NAME[c])
+                                             for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+                    out[y][x] = NAME[c]
+        self.p = out
+        return self
+    def flat(self): return bytes(v for row in self.p for v in row)
+
+# ── The system font: proportional, 10 rows (7 above the line, 2 below, 1 for accents) ──
+# Each character as rows from row 1 (the top of a capital) down; its width is its own.
+GLYPHS = {
+    ' ': ['...'],
+    '!': ['#', '#', '#', '#', '#', '.', '#'], '"': ['#.#', '#.#'],
+    '#': ['.....', '.#.#.', '#####', '.#.#.', '#####', '.#.#.'],
+    '$': ['..#..', '.####', '#.#..', '.###.', '..#.#', '####.', '..#..'],
+    '%': ['.....', '##..#', '##.#.', '..#..', '.#.##', '#..##'],
+    '&': ['.##..', '#..#.', '.##..', '#.#.#', '#..#.', '.##.#'],
+    "'": ['#', '#'], '(': ['.#', '#.', '#.', '#.', '#.', '#.', '#.', '.#'],
+    ')': ['#.', '.#', '.#', '.#', '.#', '.#', '.#', '#.'],
+    '*': ['.....', '#.#', '.#.', '#.#'], '+': ['', '', '..#..', '..#..', '#####', '..#..', '..#..'],
+    ',': ['', '', '', '', '', '.#', '.#', '#.'], '-': ['', '', '', '', '####'], '.': ['', '', '', '', '', '', '#'],
+    '/': ['....#', '...#.', '...#.', '..#..', '.#...', '.#...', '#....'],
+    ':': ['', '', '#', '', '', '', '#'], ';': ['', '', '.#', '', '', '', '.#', '#.'],
+    '<': ['', '...#', '..#.', '.#..', '#...', '.#..', '..#.', '...#'], '=': ['', '', '', '####', '', '####'],
+    '>': ['', '#...', '.#..', '..#.', '...#', '..#.', '.#..', '#...'],
+    '?': ['.###.', '#...#', '....#', '..##.', '..#..', '.....', '..#..'],
+    '@': ['.###.', '#...#', '#.###', '#.#.#', '#.###', '#....', '.###.'],
+    '[': ['##', '#.', '#.', '#.', '#.', '#.', '#.', '##'], ']': ['##', '.#', '.#', '.#', '.#', '.#', '.#', '##'],
+    '\\': ['#....', '.#...', '.#...', '..#..', '...#.', '...#.', '....#'],
+    '^': ['..#..', '.#.#.', '#...#'], '_': ['', '', '', '', '', '', '', '#####'], '`': ['#.', '.#'],
+    '{': ['..#', '.#.', '.#.', '#..', '.#.', '.#.', '.#.', '..#'], '|': ['#'] * 8,
+    '}': ['#..', '.#.', '.#.', '..#', '.#.', '.#.', '.#.', '#..'], '~': ['', '', '', '.##.#', '#.##.'],
+    '0': ['.###.', '#...#', '#..##', '#.#.#', '##..#', '#...#', '.###.'],
+    '1': ['.#', '##', '.#', '.#', '.#', '.#', '.#'],
+    '2': ['.###.', '#...#', '....#', '...#.', '..#..', '.#...', '#####'],
+    '3': ['####.', '....#', '....#', '.###.', '....#', '....#', '####.'],
+    '4': ['...#.', '..##.', '.#.#.', '#..#.', '#####', '...#.', '...#.'],
+    '5': ['#####', '#....', '####.', '....#', '....#', '#...#', '.###.'],
+    '6': ['..##.', '.#...', '#....', '####.', '#...#', '#...#', '.###.'],
+    '7': ['#####', '....#', '...#.', '..#..', '.#...', '.#...', '.#...'],
+    '8': ['.###.', '#...#', '#...#', '.###.', '#...#', '#...#', '.###.'],
+    '9': ['.###.', '#...#', '#...#', '.####', '....#', '...#.', '.##..'],
+    'A': ['.###.', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'],
+    'B': ['####.', '#...#', '#...#', '####.', '#...#', '#...#', '####.'],
+    'C': ['.###.', '#...#', '#....', '#....', '#....', '#...#', '.###.'],
+    'D': ['###..', '#..#.', '#...#', '#...#', '#...#', '#..#.', '###..'],
+    'E': ['#####', '#....', '#....', '####.', '#....', '#....', '#####'],
+    'F': ['#####', '#....', '#....', '####.', '#....', '#....', '#....'],
+    'G': ['.###.', '#...#', '#....', '#.###', '#...#', '#...#', '.####'],
+    'H': ['#...#', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'],
+    'I': ['###', '.#.', '.#.', '.#.', '.#.', '.#.', '###'],
+    'J': ['..###', '...#.', '...#.', '...#.', '...#.', '#..#.', '.##..'],
+    'K': ['#...#', '#..#.', '#.#..', '##...', '#.#..', '#..#.', '#...#'],
+    'L': ['#....', '#....', '#....', '#....', '#....', '#....', '#####'],
+    'M': ['#...#', '##.##', '#.#.#', '#.#.#', '#...#', '#...#', '#...#'],
+    'N': ['#...#', '#...#', '##..#', '#.#.#', '#..##', '#...#', '#...#'],
+    'O': ['.###.', '#...#', '#...#', '#...#', '#...#', '#...#', '.###.'],
+    'P': ['####.', '#...#', '#...#', '####.', '#....', '#....', '#....'],
+    'Q': ['.###.', '#...#', '#...#', '#...#', '#.#.#', '#..#.', '.##.#'],
+    'R': ['####.', '#...#', '#...#', '####.', '#.#..', '#..#.', '#...#'],
+    'S': ['.####', '#....', '#....', '.###.', '....#', '....#', '####.'],
+    'T': ['#####', '..#..', '..#..', '..#..', '..#..', '..#..', '..#..'],
+    'U': ['#...#', '#...#', '#...#', '#...#', '#...#', '#...#', '.###.'],
+    'V': ['#...#', '#...#', '#...#', '#...#', '#...#', '.#.#.', '..#..'],
+    'W': ['#...#', '#...#', '#...#', '#.#.#', '#.#.#', '#.#.#', '.#.#.'],
+    'X': ['#...#', '#...#', '.#.#.', '..#..', '.#.#.', '#...#', '#...#'],
+    'Y': ['#...#', '#...#', '.#.#.', '..#..', '..#..', '..#..', '..#..'],
+    'Z': ['#####', '....#', '...#.', '..#..', '.#...', '#....', '#####'],
+    'a': ['', '', '.###.', '....#', '.####', '#...#', '.####'],
+    'b': ['#....', '#....', '####.', '#...#', '#...#', '#...#', '####.'],
+    'c': ['', '', '.###', '#...', '#...', '#...', '.###'],
+    'd': ['....#', '....#', '.####', '#...#', '#...#', '#...#', '.####'],
+    'e': ['', '', '.###.', '#...#', '#####', '#....', '.###.'],
+    'f': ['..##', '.#..', '####', '.#..', '.#..', '.#..', '.#..'],
+    'g': ['', '', '.####', '#...#', '#...#', '.####', '....#', '.###.'],
+    'h': ['#....', '#....', '####.', '#...#', '#...#', '#...#', '#...#'],
+    'i': ['#', '', '#', '#', '#', '#', '#'],
+    'j': ['..#', '', '..#', '..#', '..#', '..#', '..#', '##.'],
+    'k': ['#...', '#...', '#..#', '#.#.', '##..', '#.#.', '#..#'],
+    'l': ['#.', '#.', '#.', '#.', '#.', '#.', '.#'],
+    'm': ['', '', '####.', '#.#.#', '#.#.#', '#.#.#', '#.#.#'],
+    'n': ['', '', '####.', '#...#', '#...#', '#...#', '#...#'],
+    'o': ['', '', '.###.', '#...#', '#...#', '#...#', '.###.'],
+    'p': ['', '', '####.', '#...#', '#...#', '####.', '#....', '#....'],
+    'q': ['', '', '.####', '#...#', '#...#', '.####', '....#', '....#'],
+    'r': ['', '', '#.##', '##..', '#...', '#...', '#...'],
+    's': ['', '', '.####', '#....', '.###.', '....#', '####.'],
+    't': ['', '.#..', '####', '.#..', '.#..', '.#..', '..##'],
+    'u': ['', '', '#...#', '#...#', '#...#', '#...#', '.####'],
+    'v': ['', '', '#...#', '#...#', '#...#', '.#.#.', '..#..'],
+    'w': ['', '', '#...#', '#...#', '#.#.#', '#.#.#', '.#.#.'],
+    'x': ['', '', '#...#', '.#.#.', '..#..', '.#.#.', '#...#'],
+    'y': ['', '', '#...#', '#...#', '#...#', '.####', '....#', '.###.'],
+    'z': ['', '', '#####', '...#.', '..#..', '.#...', '#####'],
+}
+FONT_H = 10
+widths, rows = [], []
+for c in range(32, 127):
+    g = GLYPHS[chr(c)]
+    w = max(len(r) for r in g)
+    widths.append(w if chr(c) != ' ' else 3)
+    for y in range(FONT_H):
+        r = g[y - 1] if 1 <= y <= len(g) else ''
+        rows.append(sum(0x80 >> x for x, b in enumerate(r) if b == '#'))
+
+# ── The icons, 32 × 32 ──────────────────────────────────────────────────────────
+TINY = {  # 3 × 5 letters for the documents' labels
+    'A': ['.#.', '#.#', '###', '#.#', '#.#'], 'B': ['##.', '#.#', '##.', '#.#', '##.'],
+    'S': ['.##', '#..', '.#.', '..#', '##.'], 'M': ['#.#', '###', '###', '#.#', '#.#'],
+}
+def tiny(p, s, x, y, c):
+    for ch in s:
+        for j, r in enumerate(TINY[ch]):
+            for i, b in enumerate(r):
+                if b == '#': p.put(x + i, y + j, c)
+        x += 4
+
+def page():
+    p = Pic(32, 32)
+    p.poly([(6, 1), (20, 1), (26, 7), (26, 31), (6, 31)], 'page')
+    p.line(6, 1, 19, 1, 'pageol'); p.line(6, 1, 6, 31, 'pageol'); p.line(6, 31, 26, 31, 'pageol'); p.line(26, 7, 26, 31, 'pageol')
+    p.line(20, 1, 26, 7, 'pageol')
+    p.poly([(20, 1), (20, 7), (26, 7)], 'pagefold'); p.line(20, 1, 20, 7, 'pageol'); p.line(20, 7, 26, 7, 'pageol')
+    return p
+
+def icon_drive():
+    p = Pic(32, 32)
+    p.rrect(2, 9, 28, 16, 3, 'metal1')
+    p.rect(3, 10, 26, 4, 'metal0')
+    p.rect(3, 19, 26, 5, 'metal2')
+    for x in range(6, 18, 3): p.line(x, 20, x, 22, 'metal3')
+    p.disc(25, 21.5, 1.6, 'led')
+    return p.outline()
+
+def icon_folder():
+    p = Pic(32, 32)
+    p.rrect(2, 6, 12, 6, 2, 'fold2')
+    p.rrect(2, 9, 28, 19, 2, 'fold1')
+    p.rrect(2, 12, 28, 16, 2, 'fold0')
+    p.rect(3, 12, 26, 1, 'fold1')
+    return p.outline('foldol')
+
+def icon_app():
+    p = Pic(32, 32)
+    for y in range(3, 29):
+        p.rrect(3, 3, 26, 26, 6, f'app{min(3, (y - 3) * 4 // 26)}') if False else None
+    for y in range(3, 29):
+        c = f'app{min(3, (y - 3) * 4 // 26)}'
+        for x in range(3, 29):
+            dx = max(9 - x - 0.5, 0, x + 0.5 - 23); dy = max(9 - y - 0.5, 0, y + 0.5 - 23)
+            if dx * dx + dy * dy <= 36: p.put(x, y, c)
+    p.poly([(13, 10), (22, 16), (13, 22)], 'white')
+    p.line(6, 5, 25, 5, 'applight')
+    return p.outline('appol')
+
+def icon_doc(kind):
+    p = page()
+    if kind == 'bas':
+        p.rect(8, 18, 16, 9, 'bas'); tiny(p, 'BAS', 10, 20, 'white')
+        for y in (9, 12, 15): p.line(9, y, 22, y, 'line')
+    elif kind == 'src':
+        p.rect(8, 18, 16, 9, 'src'); tiny(p, 'ASM', 10, 20, 'white')
+        for y, w in ((9, 10), (12, 13), (15, 8)): p.line(9, y, 9 + w, y, 'line')
+    elif kind == 'text':
+        for y, w in ((10, 13), (13, 15), (16, 11), (19, 15), (22, 12), (25, 9)): p.line(9, y, 9 + w, y, 'line')
+    elif kind == 'pic':
+        p.rect(9, 11, 15, 15, 'sky')
+        p.disc(19.5, 15.5, 2.4, 'sun')
+        p.poly([(9, 26), (9, 21), (14, 17), (19, 22), (24, 19), (24, 26)], 'hill')
+    elif kind == 'music':
+        p.disc(12.5, 23.5, 2.6, 'mus'); p.disc(20.5, 21.5, 2.6, 'mus')
+        p.rect(14, 11, 2, 13, 'mus'); p.rect(22, 9, 2, 13, 'mus')
+        p.poly([(14, 11), (24, 9), (24, 12), (14, 14)], 'mus')
+    return p
+
+ICONS = [('drive', icon_drive()), ('folder', icon_folder()), ('app', icon_app()), ('bas', icon_doc('bas')),
+         ('src', icon_doc('src')), ('text', icon_doc('text')), ('pic', icon_doc('pic')), ('music', icon_doc('music')),
+         ('file', icon_doc('file'))]
+
+# ── Pointers, buttons and the star ───────────────────────────────────────────────
+ARROW = ['X', 'XX', 'XoX', 'XooX', 'XoooX', 'XooooX', 'XoooooX', 'XooooooX', 'XoooooooX', 'XooooooooX',
+         'XoooooooooX', 'XooooooXXXXX', 'XoooXooX', 'XooXXooX', 'XoX..XooX', 'XX...XooX', 'X.....XooX',
+         '......XooX', '.......XX']
+def pointer():
+    p = Pic(12, 19)
+    for y, r in enumerate(ARROW):
+        for x, c in enumerate(r):
+            if c == 'X': p.put(x, y, 'black')
+            elif c == 'o': p.put(x, y, 'white')
+    return p
+
+def busy():
+    p = Pic(16, 16)
+    for k in range(12):
+        a = k * math.tau / 12
+        c = ('spin0', 'spin1', 'spin2')[min(2, k // 4)]
+        p.disc(8 + math.cos(a) * 5.5, 8 + math.sin(a) * 5.5, 1.7, c)
+    return p
+
+def button(c, edge):
+    p = Pic(12, 12)
+    p.disc(6, 6, 5.6, edge)
+    p.disc(6, 6, 4.7, c)
+    return p
+
+def star(size):
+    p = Pic(size, size)
+    m = size / 2
+    for y in range(size):
+        for x in range(size):
+            dx, dy = abs(x + 0.5 - m) / m, abs(y + 0.5 - m) / m
+            # a four-pointed star: |x|^0.5 + |y|^0.5 < 1
+            if dx ** 0.55 + dy ** 0.55 < 1.0:
+                t = (x + y) / (2 * size)
+                p.put(x, y, f'star{min(4, int(t * 5))}')
+    return p
+
+PICTURES = [('pointer', pointer()), ('busy', busy()), ('close', button('red', 'reddark')),
+            ('closedown', button('reddark', 'reddark')), ('closeoff', button('grey', 'greydark')),
+            ('star', star(14)), ('bigstar', star(48))]
+
+# ── Writing it out ───────────────────────────────────────────────────────────────
+def u32(v): return struct.pack('>I', v & 0xFFFFFFFF)
+open('palette.bin', 'wb').write(b''.join(u32(0xFF000000 | r << 16 | g << 8 | b) for r, g, b in PAL))
+open('font.bin', 'wb').write(bytes(widths) + bytes(1) + bytes(rows))
+open('icons.bin', 'wb').write(b''.join(pic.flat() for _, pic in ICONS))
+blob, offsets = b'', {}
+for name, pic in PICTURES:
+    offsets[name] = (len(blob), pic.w, pic.h)
+    blob += pic.flat() + bytes(-len(pic.flat()) % 4)
+open('pictures.bin', 'wb').write(blob)
+with open('assets.i', 'w') as f:
+    f.write('; Made by make_assets.py\n\n')
+    for name, _ in UI: f.write(f'C_{name.upper():<14} equ     {NAME[name]}\n')
+    f.write(f'\nFONT_H          equ     {FONT_H}\nFONT_ROWS       equ     96              ; where the rows start in font.bin\n')
+    f.write(f'DESK_TOP        equ     ${PAL[0][0]:02X}{PAL[0][1]:02X}{PAL[0][2]:02X}\n')
+    for i, (name, _) in enumerate(ICONS): f.write(f'I_{name.upper():<14} equ     {i}\n')
+    f.write(f'ICONS           equ     {len(ICONS)}\n')
+    for name, (off, w, h) in offsets.items():
+        u = name.upper()
+        f.write(f'P_{u:<14} equ     {off}\nP_{u}_W{" " * max(1, 12 - len(u))} equ     {w}\nP_{u}_H{" " * max(1, 12 - len(u))} equ     {h}\n')
+print(f'{len(ICONS)} icons, {len(PICTURES)} pictures, colours up to {_next[0] - 1}')
+
+if len(sys.argv) > 1:
+    import os
+    def png(name, pic, scale, back=(200, 200, 210)):
+        rows_ = []
+        for y in range(pic.h * scale):
+            rows_.append([PAL[v] if (v := pic.p[y // scale][x // scale]) else back for x in range(pic.w * scale)])
+        raw = b''.join(b'\0' + bytes(c for px in r for c in px) for r in rows_)
+        def chunk(t, d): return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d))
+        open(os.path.join(sys.argv[1], name), 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', len(rows_[0]), len(rows_), 8, 2, 0, 0, 0))
+                                                           + chunk(b'IDAT', zlib.compress(raw, 9)) + chunk(b'IEND', b''))
+    sheet = Pic(32 * 9 + 8 * 9, 120)
+    for i, (_, pic) in enumerate(ICONS):
+        for y in range(32):
+            for x in range(32): sheet.p[y][i * 40 + x] = pic.p[y][x]
+    x = 0
+    for _, pic in PICTURES:
+        for y in range(pic.h):
+            for i in range(pic.w): sheet.p[40 + y][x + i] = pic.p[y][i]
+        x += pic.w + 6
+    text = "NovaOS 0.1 - Nova HD  asm basic  The quick brown fox jumps over the lazy dog! 0123456789 (a+b)*c=d?"
+    tx = 0
+    for ch in text:
+        k = ord(ch) - 32
+        for y in range(FONT_H):
+            bits = rows[k * FONT_H + y]
+            for i in range(8):
+                if bits & (0x80 >> i) and tx + i < sheet.w: sheet.p[100 + y][tx + i] = NAME['text']
+        tx += widths[k] + 1
+    png('novaos_assets.png', sheet, 3)

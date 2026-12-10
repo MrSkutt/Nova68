@@ -49,6 +49,14 @@ sv_last         equ     $078C           ; L  the last program's exit code or err
 sv_lastkind     equ     $0790           ; W  0 nothing to tell, 1 it ended, 2 it could not start
 sv_name         equ     $0800           ; 64 bytes: an entry's name
 sv_full         equ     $0840           ; 256 bytes: the path of the program to start
+sv_rundir       equ     $0A00           ; 128 bytes: the running program's folder from the drive's top
+sv_shell        equ     $0A80           ; 256 bytes: the program to start again when one ends ("" = none)
+sv_next         equ     $0B80           ; 256 bytes: the program ROM_RUN asked for ("" = none)
+sv_runpath      equ     $0C80           ; 256 bytes: the path of a program being started, from the top
+sv_inshell      equ     $0D80           ; B  the running program is the shell
+sv_chain        equ     $0D81           ; B  the program ended by asking for another: no message
+sv_entry0       equ     $0D84           ; L  D0 for the next program (the shell: how the other ended)
+sv_entry1       equ     $0D88           ; L  D1 (its exit code or error)
 SV_END          equ     $1000
 
 ; Standard colours (palette indices)
@@ -97,9 +105,31 @@ start:
         moveq   #HOST_BOOTPATH,d0
         bsr     host_call
         tst.l   d0
-        ble.s   .list
+        ble.s   .desktop
         lea     (sv_path).w,a0
-        bsr     run_program
+        bsr     run_chain
+        bra.s   .list
+        ; If not, NovaOS if it is on the drive (Shift held: the program list)
+.desktop:
+        btst    #1,INP+INP_KEYS+28      ; left Shift ($E1)
+        bne.s   .list
+        btst    #5,INP+INP_KEYS+28      ; right Shift ($E5)
+        bne.s   .list
+        lea     txt_novaos(pc),a0       ; its path, in RAM where the host reads it
+        lea     (sv_runpath).w,a1
+.name:  move.b  (a0)+,(a1)+
+        bne.s   .name
+        move.l  #sv_runpath,d1
+        moveq   #0,d2
+        moveq   #HOST_OPEN,d0
+        bsr     host_call
+        tst.l   d0
+        bmi.s   .list
+        move.l  d0,d1
+        moveq   #HOST_CLOSE,d0
+        bsr     host_call
+        lea     (sv_runpath).w,a0
+        bsr     run_chain
 .list:  bra     launcher
 
 ; Idle (no drive): a blinking cursor, and what is typed is printed.
@@ -147,12 +177,23 @@ init_system:
         move.l  a1,(VEC_TRAP1).w
         clr.l   (sv_vblhook).w
 
-        ; Video: mode 1 with the text screen as the bitmap.
+        ; Video: mode 1 with the text screen as the bitmap; no sprites, tile layers, scroll
+        ; or line list left over from the program before.
         lea     VID,a0
         move.w  #0,VID_CTRL(a0)
         move.w  #1,VID_MODE(a0)
         move.l  #TEXT_SCREEN,VID_BITMAP(a0)
         move.l  #$000B0E1A,VID_BACKDROP(a0)
+        clr.l   VID_COPPER(a0)
+        clr.l   VID_SCROLLX(a0)
+        clr.l   VID_MODULO(a0)
+        clr.w   VID_TILE+TL_CTRL(a0)
+        clr.w   VID_TILE+VID_TILE_SIZE+TL_CTRL(a0)
+        lea     VID_SPRITE(a0),a1
+        move.w  #VID_SPRITES-1,d0
+.spr:   clr.w   SPR_CTRL(a1)
+        lea     VID_SPRITE_SIZE(a1),a1
+        dbf     d0,.spr
         bsr     init_palette
 
         move.l  #TEXT_SCREEN,(sv_screen).w
@@ -293,8 +334,10 @@ run_program:
         lea     PROGRAM_STACK,sp
         lea     PROGRAM_BASE,a0
         move.l  (sv_progend).w,a1
-        moveq   #0,d0
-        moveq   #0,d1
+        move.l  (sv_entry0).w,d0        ; 0, or for a shell started again: how the other ended
+        move.l  (sv_entry1).w,d1
+        clr.l   (sv_entry0).w
+        clr.l   (sv_entry1).w
         moveq   #0,d2
         moveq   #0,d3
         moveq   #0,d4
@@ -310,7 +353,12 @@ program_exit:                           ; D0 = the exit code, from RTS or Exit
         move.l  d0,(sv_last).w
         move.w  #1,(sv_lastkind).w
         bsr     init_system
-        lea     txt_exit(pc),a0
+        tst.b   (sv_chain).w            ; it asked for another program: nothing to tell
+        beq.s   .tell
+        clr.b   (sv_chain).w
+        clr.w   (sv_lastkind).w
+        bra.s   run_done
+.tell:  lea     txt_exit(pc),a0
         bsr     print
         move.l  d7,d1
         bsr     print_dec
@@ -449,11 +497,16 @@ launcher:
         clr.l   (sv_top).w
         bra     .again
 .start: ; a program: it runs in its own folder, so its files are found beside it
-        move.l  #sv_dir,d1
-        moveq   #HOST_SETDIR,d0
-        bsr     host_call
+        lea     (sv_dir).w,a0
+        lea     (sv_runpath).w,a1
+.path:  move.b  (a0)+,(a1)+
+        bne.s   .path
+        subq.l  #1,a1
         lea     (sv_name).w,a0
-        bsr     run_program
+.pname: move.b  (a0)+,(a1)+
+        bne.s   .pname
+        lea     (sv_runpath).w,a0
+        bsr     run_chain
         bra     .again
 
 .back:  lea     (sv_dir).w,a1           ; up a folder: "asm/demo/" → "asm/"
@@ -472,6 +525,127 @@ launcher:
         clr.l   (sv_sel).w
         clr.l   (sv_top).w
         bra     .again
+
+; ============================================================================
+; Programs that start programs: ROM_RUN, and the shell started again
+; ============================================================================
+
+; Runs the program at A0 (a path from the drive's top), then any it asks for with ROM_RUN. When
+; one ends and a program has made itself the shell (by asking), the shell starts again, with
+; D0 = 1 if the other ended (D1 its exit code) or 2 if it could not start (D1 the error).
+run_chain:
+        movem.l d0/a0-a1,-(sp)
+        clr.b   (sv_inshell).w
+.run:   bsr     run_path
+        tst.b   (sv_next).w
+        beq.s   .ended
+        lea     (sv_next).w,a0          ; the next one: taken, as it may ask for another
+        lea     (sv_runpath).w,a1
+.copy:  move.b  (a0)+,(a1)+
+        bne.s   .copy
+        clr.b   (sv_next).w
+        clr.b   (sv_inshell).w
+        lea     (sv_runpath).w,a0
+        bra.s   .run
+.ended: tst.b   (sv_shell).w
+        beq.s   .done
+        tst.b   (sv_inshell).w
+        bne.s   .gone                   ; the shell itself ended
+        moveq   #0,d0
+        move.w  (sv_lastkind).w,d0
+        move.l  d0,(sv_entry0).w
+        move.l  (sv_last).w,(sv_entry1).w
+        lea     (sv_shell).w,a0
+        lea     (sv_runpath).w,a1
+.shell: move.b  (a0)+,(a1)+
+        bne.s   .shell
+        st      (sv_inshell).w
+        lea     (sv_runpath).w,a0
+        bra.s   .run
+.gone:  clr.b   (sv_shell).w
+.done:  movem.l (sp)+,d0/a0-a1
+        rts
+
+; Runs the program at A0, a path from the drive's top (a / before it or not), in its own folder
+run_path:
+        movem.l d0-d1/a0-a2,-(sp)
+        cmp.b   #'/',(a0)
+        bne.s   .nolead
+        addq.l  #1,a0
+.nolead:
+        lea     (sv_runpath).w,a1       ; into sv_runpath, unless it is there already
+        cmp.l   a0,a1
+        beq.s   .split
+        move.w  #255-1,d0
+.copy:  move.b  (a0)+,(a1)+
+        dbeq    d0,.copy
+        clr.b   (a1)
+.split: lea     (sv_runpath).w,a0       ; the name starts after the last /
+        move.l  a0,a2
+.find:  move.b  (a0)+,d0
+        beq.s   .found
+        cmp.b   #'/',d0
+        bne.s   .find
+        move.l  a0,a2
+        bra.s   .find
+.found: lea     (sv_runpath).w,a0       ; the folder: what is before the name
+        lea     (sv_rundir).w,a1
+        move.w  #127-1,d0
+.dir:   cmp.l   a2,a0
+        beq.s   .dirend
+        move.b  (a0)+,(a1)+
+        dbf     d0,.dir
+.dirend:
+        clr.b   (a1)
+        move.l  #sv_rundir,d1
+        moveq   #HOST_SETDIR,d0
+        bsr     host_call
+        move.l  a2,a0
+        tst.l   d0                      ; a folder it may not go to: the whole path, for its error
+        bpl.s   .go
+        lea     (sv_runpath).w,a0
+.go:    bsr     run_program
+        movem.l (sp)+,d0-d1/a0-a2
+        rts
+
+; ROM_RUN: A0 = the path of a program from the drive's top. It starts instead of the caller,
+; which starts again when it ends. Returns only if it cannot (D0 = the error).
+f_run:  tst.l   (sv_exitsp).w
+        beq.s   .none
+        move.l  a0,a1                   ; there, as "/path", in sv_next
+        cmp.b   #'/',(a1)
+        bne.s   .lead
+        addq.l  #1,a1
+.lead:  lea     (sv_next).w,a2
+        move.b  #'/',(a2)+
+        move.w  #254-1,d0
+.copy:  move.b  (a1)+,(a2)+
+        dbeq    d0,.copy
+        clr.b   (a2)
+        move.l  #sv_next,d1             ; is it there?
+        moveq   #0,d2
+        moveq   #HOST_OPEN,d0
+        bsr     host_call
+        tst.l   d0
+        bmi.s   .fail
+        move.l  d0,d1
+        moveq   #HOST_CLOSE,d0
+        bsr     host_call
+        lea     (sv_rundir).w,a1        ; the caller becomes the shell: its folder and its name
+        lea     (sv_shell).w,a2
+.sdir:  move.b  (a1)+,(a2)+
+        bne.s   .sdir
+        subq.l  #1,a2
+        lea     (sv_full).w,a1
+.sname: move.b  (a1)+,(a2)+
+        bne.s   .sname
+        st      (sv_chain).w
+        moveq   #0,d0
+        bra     program_exit
+.fail:  clr.b   (sv_next).w
+        rts
+.none:  moveq   #-1,d0
+        rts
 
 ; A1 = a string → A1 = its zero byte
 str_end:
@@ -899,6 +1073,7 @@ functab:
         dc.w    f_music_stop-functab    ; 19 MusicStop
         dc.w    f_music_pos-functab     ; 20 MusicPos     → position << 16 | row, −1 = not playing
         dc.w    f_get_char-functab      ; 21 GetChar      D1 = 0: at once, ≠ 0: wait → character
+        dc.w    f_run-functab           ; 22 Run          A0 = path from the drive's top: it runs, then the caller again
 functab_end:
 
 f_version:
@@ -1327,6 +1502,7 @@ exc_names:
 .n10:   dc.b    "line A",0
 .n11:   dc.b    "line F",0
 
+txt_novaos:     dc.b    "system/novaos.n68",0
 txt_title:      dc.b    "N O V A   6 8",0
 txt_machine:    dc.b    "68040 · 100 MHz · 128 MB RAM",0
 txt_rom:        dc.b    "System ROM 0.2",0
