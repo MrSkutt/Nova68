@@ -509,3 +509,5 @@ examples/asm/greenwood/preview.png
 # the user's own experiments
 Test/
 examples/system/novaos.cfg
+# NovaOS's Trash, on whatever drive it runs from
+.trash/

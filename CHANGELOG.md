@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- NovaOS handles files: New Folder, Rename (F2, or a slower second click on a name, edited where it is), Duplicate, and icons dragged onto another folder are copied there (moved with Cmd or Ctrl). A Trash on the desktop takes what is dragged to it or sent with Move to Trash; Empty Trash erases it for good after asking. Windows go with a folder that is renamed or moved, and nothing is ever replaced.
+- The host interface has MKDIR (11), RENAME (12, which also moves), COPY (13, folders with all in them) and DELETE (14), and the error −9 for a name that is taken. None of them replaces anything, and none reaches outside the drive.
 - NovaOS's scroll bars take the mouse: the thumb is dragged, and a click above or below it moves a page, again and again while held until the thumb reaches the pointer. Before, only the wheel and the keys scrolled.
 - NovaOS shows pictures and plays songs. A double-click on a PNG (any bit depth and colour type, unpacked by NovaOS's own inflate in 68040 assembler) or a `.n68i` (any of its four formats) shows it in a window, as large as fits and dithered into a cube of 180 colours, on a checked ground where it is see-through. A `.n68s` plays in a little player that shows its position and a light for each channel that sounds, with Stop and Play. The web version's drive has the examples' pictures and sources as well, for NovaOS to open.
 - NovaOS opens a folder in the same window, with a back button in the title bar to go up again; **View → Folders in New Windows** opens each in a window of its own, as before, and Cmd, Ctrl or Alt with the double-click does the other. The setting is kept in novaos.cfg.

@@ -330,6 +330,10 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_SETDIR` | `8` | ARG0 = a folder ("" = the top): relative paths start there |
 | `HOST_DIRINFO` | `9` | ARG0 = folder, ARG1 = index, ARG2 = buffer (64 bytes) → the name's length, |
 | `HOST_TIME` | `10` | ARG0 = 0 or a buffer for year.w, month.b, day.b, weekday.b (0 = Sunday) |
+| `HOST_MKDIR` | `11` | ARG0 = path → 0: a new folder |
+| `HOST_RENAME` | `12` | ARG0 = path, ARG1 = new path (another folder: moved there) → 0 |
+| `HOST_COPY` | `13` | ARG0 = path, ARG1 = the copy's path, a folder with all in it → 0 |
+| `HOST_DELETE` | `14` | ARG0 = path, a folder with all in it, for good → 0 |
 | `ERR_NOT_FOUND` | `-1` |  |
 | `ERR_BAD_HANDLE` | `-2` |  |
 | `ERR_ACCESS` | `-3` |  |
@@ -338,6 +342,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `ERR_BAD_ARG` | `-6` |  |
 | `ERR_NO_DRIVE` | `-7` |  |
 | `ERR_BAD_CMD` | `-8` |  |
+| `ERR_EXISTS` | `-9` | MKDIR, RENAME, COPY: the new path is taken |
 | `ERR_NOT_PROGRAM` | `-20` | from the ROM: not a runnable .n68 program |
 | `ERR_TOO_BIG` | `-21` | from the ROM: the program does not fit in RAM |
 | `ERR_NOT_SONG` | `-22` | from the ROM: not an .n68s song |
