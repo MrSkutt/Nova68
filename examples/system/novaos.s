@@ -4,8 +4,9 @@
 ; program list). A menu bar with a clock, the drive on the desktop, and windows onto its
 ; folders: they are dragged by their title bars, sized from their bottom right corner,
 ; scrolled with the wheel, brought to the front with a click and closed with the red
-; button. A double-click opens a folder in a window of its own, a text (source, Basic,
-; notes) in a window that shows it with its lines numbered, or starts a program: the ROM
+; button. A double-click opens a folder, a text (source, Basic, notes) in a window that
+; shows it with its lines numbered, a picture (PNG, read here: inflate and all, or .n68i),
+; a song (.n68s) in a little player, or starts a program: the ROM
 ; runs it (ROM_RUN), and when it ends, starts NovaOS again, which finds its windows as they
 ; were (novaos.cfg). The green button, or a double-click on the title bar, makes a window as
 ; large as the screen and back; View shows a folder as icons or as a list with sizes and dates.
@@ -78,6 +79,11 @@ W_SIZE          equ     (64+PATH_MAX)
 KIND_FOLDER     equ     1
 KIND_ABOUT      equ     2
 KIND_TEXT       equ     3
+KIND_PICTURE    equ     4
+KIND_MUSIC      equ     5
+PIC_FILE_MAX    equ     $200000                 ; a picture's file, at most
+PIC_IDAT_MAX    equ     $200000                 ; its packed pixels
+PIC_RAW_MAX     equ     $800000                 ; and unpacked
 TEXT_MAX        equ     $100000                 ; a text window shows files up to 1 MB …
 LINES_MAX       equ     32768                   ; … and lines
 TEXT_COLS       equ     200
@@ -134,6 +140,7 @@ start:  move.l  d0,entry_kind                   ; how the last program ended, if
         move.w  #-1,menu_open
         move.w  #-1,menu_hover
         move.w  #-1,clock
+        move.w  #-1,playing
         bsr     load_cfg
         tst.w   zcount
         bne.s   .shown
@@ -158,6 +165,7 @@ main:   rom     ROM_WAITVBL
         bsr     update_clock
         bsr     handle_mouse
         bsr     handle_keys
+        bsr     update_song
         tst.w   dirty
         beq.s   .still
         clr.w   dirty
@@ -202,6 +210,12 @@ allocate:
         add.l   #LINES_MAX*4,d0
         lea     W_SIZE(a0),a0
         dbf     d2,.win
+        move.l  d0,png_file
+        add.l   #PIC_FILE_MAX,d0
+        move.l  d0,png_idat
+        add.l   #PIC_IDAT_MAX,d0
+        move.l  d0,png_raw
+        add.l   #PIC_RAW_MAX,d0
         move.l  d0,heap
         movem.l (sp)+,d0-d2/a0
         rts
@@ -1366,7 +1380,10 @@ to_front:
 ; Closes window D0
 close_window:
         movem.l d0-d2/a0,-(sp)
-        move.l  d0,d2
+        cmp.w   playing,d0                      ; its song stops with it
+        bne.s   .song
+        bsr     stop_song
+.song:  move.l  d0,d2
         bsr     win_ptr
         clr.w   W_FLAGS(a0)
         lea     zorder,a0
@@ -1481,6 +1498,8 @@ render_window:
         bsr     draw_pic
         cmp.w   #KIND_ABOUT,W_KIND(a3)          ; the zoom button
         beq.s   .nozoom
+        cmp.w   #KIND_MUSIC,W_KIND(a3)
+        beq.s   .nozoom
         lea     pictures+P_ZOOMOFF,a0
         bsr     is_front
         bne.s   .zoom
@@ -1529,6 +1548,16 @@ render_window:
         bsr     render_about
         bra.s   .grip
 .folder:
+        cmp.w   #KIND_PICTURE,W_KIND(a3)
+        bne.s   .notpic
+        bsr     render_picture
+        bra     .grip
+.notpic:
+        cmp.w   #KIND_MUSIC,W_KIND(a3)
+        bne.s   .notsong
+        bsr     render_music
+        bra     .done
+.notsong:
         cmp.w   #KIND_TEXT,W_KIND(a3)
         bne.s   .files
         bsr     render_text
@@ -1583,12 +1612,18 @@ is_front:
 
 ; The four corners of D0, D1, D2 × D3 rounded off: their pixels see-through (0)
 round_corners:
-        movem.l d0-d7,-(sp)
+        movem.l d0-d7/a0-a1,-(sp)
+        moveq   #0,d4
+        bra.s   corners
+
+; The same, the corners in colour D4 (a button on a window)
+round_corners_c:
+        movem.l d0-d7/a0-a1,-(sp)
+corners:
         move.w  d0,d5
         move.w  d1,d6
         move.w  d2,d7
         move.w  d3,a0
-        moveq   #0,d4
         moveq   #1,d2
         moveq   #1,d3
         lea     corner(pc),a1
@@ -1625,7 +1660,7 @@ round_corners:
         subq.w  #1,d1
         bsr     fill_rect
         bra.s   .next
-.done:  movem.l (sp)+,d0-d7
+.done:  movem.l (sp)+,d0-d7/a0-a1
         rts
 corner: dc.w    0,0,1,0,2,0,0,1,0,2,-1
 
@@ -1634,7 +1669,7 @@ window_title:
         movem.l d0/a1,-(sp)
         lea     txt_about_title,a0
         cmp.w   #KIND_ABOUT,W_KIND(a3)
-        beq.s   .done
+        beq     .done
         lea     txt_drive,a0
         lea     W_PATH(a3),a1
         tst.b   (a1)
@@ -1653,11 +1688,27 @@ window_title:
         bra.s   .back
 .copy:  lea     title_buf,a0
 .cp:    move.b  (a1)+,d0
+        beq.s   .cut
         cmp.b   #'/',d0
         beq.s   .cut
         move.b  d0,(a0)+
-        bne.s   .cp
+        bra.s   .cp
 .cut:   clr.b   (a0)
+        cmp.w   #KIND_PICTURE,W_KIND(a3)        ; a picture: its size after its name
+        bne.s   .titled
+        move.l  a0,a1
+        move.b  #' ',(a1)+
+        move.b  #' ',(a1)+
+        moveq   #0,d0
+        move.w  W_TEXTLEN(a3),d0
+        bsr     put_number
+        move.b  #' ',(a1)+
+        move.b  #'x',(a1)+
+        move.b  #' ',(a1)+
+        move.w  W_TEXTLEN+2(a3),d0
+        bsr     put_number
+        clr.b   (a1)
+.titled:
         lea     title_buf,a0
 .done:  movem.l (sp)+,d0/a1
         rts
@@ -2600,6 +2651,1596 @@ checked:
 .done:  movem.l (sp)+,d0/a0
         rts
 
+; ════════════════════════════════════════════════════════════════════════
+; Windows of other kinds: finding one, a new one
+; ════════════════════════════════════════════════════════════════════════
+
+; The window of kind D1 on the path A0 → D0 (N clear), or −1 (N set)
+find_window:
+        movem.l a1-a2,-(sp)
+        move.l  a0,a2
+        lea     wins,a1
+        moveq   #0,d0
+.find:  tst.w   W_FLAGS(a1)
+        beq.s   .next
+        cmp.w   W_KIND(a1),d1
+        bne.s   .next
+        movem.l a0-a1,-(sp)
+        lea     W_PATH(a1),a0
+        move.l  a2,a1
+        bsr     same_text
+        movem.l (sp)+,a0-a1
+        beq.s   .found
+.next:  lea     W_SIZE(a1),a1
+        addq.w  #1,d0
+        cmp.w   #MAX_WIN,d0
+        blo.s   .find
+        moveq   #-1,d0
+        bra.s   .done
+.found: tst.l   d0
+.done:  movem.l (sp)+,a1-a2
+        rts
+
+; A new window of kind D1 on the path A2, cascaded, not yet shown → D0 its number, A3 it (N set if none)
+new_window:
+        movem.l d1-d2/a0/a2,-(sp)
+        bsr     free_window
+        bmi.s   .done
+        bsr     win_ptr
+        move.l  a0,a3
+        clr.w   W_FLAGS(a3)
+        move.w  d1,W_KIND(a3)
+        lea     W_PATH(a3),a0
+        moveq   #PATH_MAX-2,d1
+.copy:  move.b  (a2)+,(a0)+
+        dbeq    d1,.copy
+        clr.b   (a0)
+        move.w  zcount,d1
+        and.w   #7,d1
+        move.w  d1,d2
+        mulu.w  #26,d1
+        add.w   #80,d1
+        move.w  d1,W_X(a3)
+        mulu.w  #22,d2
+        add.w   #MENU_H+34,d2
+        move.w  d2,W_Y(a3)
+        move.w  #360,W_W(a3)
+        move.w  #240,W_H(a3)
+        clr.l   W_SCROLL(a3)
+        move.w  #-1,W_SEL(a3)
+        clr.w   W_PRESSED(a3)
+        clr.w   W_ZPRESSED(a3)
+        clr.w   W_BPRESSED(a3)
+        clr.w   W_ZOOMED(a3)
+        clr.w   W_VIEW(a3)
+        clr.w   W_COUNT(a3)
+        tst.l   d0
+.done:  movem.l (sp)+,d1-d2/a0/a2
+        rts
+
+; Z set if the name A0 has the extension A1 (lower case, without its .)
+has_ext:
+        movem.l d0-d1/a0-a2,-(sp)
+        sub.l   a2,a2
+.end:   move.b  (a0)+,d0
+        beq.s   .ended
+        cmp.b   #'.',d0
+        bne.s   .end
+        move.l  a0,a2
+        bra.s   .end
+.ended: move.l  a2,d0
+        beq.s   .no
+.cmp:   move.b  (a2)+,d0
+        cmp.b   #'A',d0
+        blo.s   .low
+        cmp.b   #'Z',d0
+        bhi.s   .low
+        add.b   #32,d0
+.low:   move.b  (a1)+,d1
+        cmp.b   d0,d1
+        bne.s   .done
+        tst.b   d1
+        bne.s   .cmp
+        bra.s   .done
+.no:    moveq   #1,d0
+.done:  movem.l (sp)+,d0-d1/a0-a2
+        rts
+
+; ════════════════════════════════════════════════════════════════════════
+; Pictures: PNG, read here (the chunks, inflate, the filters), and .n68i, in the colour cube
+; ════════════════════════════════════════════════════════════════════════
+
+; Opens a window on the picture A0 (from the drive's top), or brings its window forward
+open_picture:
+        movem.l d0-d3/a0-a3,-(sp)
+        moveq   #KIND_PICTURE,d1
+        bsr     find_window
+        bmi.s   .new
+        bsr     to_front
+        bra.s   .done
+.new:   move.l  a0,a2
+        bsr     new_window
+        bmi.s   .done
+        bsr     load_picture
+        bne.s   .cannot
+        bsr     size_for_picture
+        move.w  #1,W_FLAGS(a3)
+        bsr     push_front
+        bra.s   .done
+.cannot:
+        bsr     beep
+.done:  movem.l (sp)+,d0-d3/a0-a3
+        rts
+
+; Reads window A3's picture into its pixels: the cube's colours, 0 see-through → Z set if it could
+load_picture:
+        movem.l d0-d2/a0-a2,-(sp)
+        bsr     read_file                       ; → D0 = its length, into png_file
+        ble.s   .fail
+        move.l  png_file,a0
+        move.l  W_TEXT(a3),a1
+        cmp.l   #$89504E47,(a0)                 ; \x89 P N G
+        bne.s   .n68i
+        bsr     png_decode
+        bra.s   .decoded
+.n68i:  cmp.l   #"N68I",(a0)
+        bne.s   .fail
+        bsr     n68i_decode
+.decoded:
+        tst.l   d0
+        bmi.s   .fail
+        move.l  d0,W_TEXTLEN(a3)                ; width << 16 | height
+        moveq   #0,d0
+        bra.s   .done
+.fail:  moveq   #1,d0
+.done:  movem.l (sp)+,d0-d2/a0-a2
+        rts
+
+; Window A3's file into png_file → D0 = its length, or an error (the flags as D0's)
+read_file:
+        movem.l d1/a0-a1,-(sp)
+        lea     file_buf,a1
+        move.b  #'/',(a1)+
+        lea     W_PATH(a3),a0
+.path:  move.b  (a0)+,(a1)+
+        bne.s   .path
+        lea     file_buf,a0
+        move.l  png_file,a1
+        move.l  #PIC_FILE_MAX,d1
+        rom     ROM_LOAD
+        movem.l (sp)+,d1/a0-a1
+        tst.l   d0
+        rts
+
+; Window A3 sized for its picture: as many times larger as fit, up to 4, or smaller to fit; kept on the screen
+size_for_picture:
+        movem.l d0-d5,-(sp)
+        moveq   #0,d4
+        move.w  W_TEXTLEN(a3),d4                ; the picture's width
+        moveq   #0,d5
+        move.w  W_TEXTLEN+2(a3),d5              ; and height
+        move.w  scr_w,d2                        ; the room for it
+        sub.w   #80,d2
+        move.w  scr_h,d3
+        sub.w   #MENU_H+70,d3
+        bsr     fit_size                        ; → D0, D1
+        addq.w  #2,d0
+        cmp.w   #MIN_W,d0
+        bge.s   .wide
+        move.w  #MIN_W,d0
+.wide:  move.w  d0,W_W(a3)
+        add.w   #TITLE_H+1,d1
+        cmp.w   #MIN_H,d1
+        bge.s   .high
+        move.w  #MIN_H,d1
+.high:  move.w  d1,W_H(a3)
+        move.w  scr_w,d0                        ; on the screen
+        sub.w   W_W(a3),d0
+        cmp.w   W_X(a3),d0
+        bge.s   .inx
+        move.w  d0,W_X(a3)
+.inx:   move.w  scr_h,d0
+        sub.w   W_H(a3),d0
+        cmp.w   W_Y(a3),d0
+        bge.s   .iny
+        move.w  d0,W_Y(a3)
+.iny:   movem.l (sp)+,d0-d5
+        rts
+
+; A picture D4 × D5 in a room D2 × D3 → D0 × D1: whole times larger (up to 8) if it fits, else smaller
+fit_size:
+        movem.l d2-d7,-(sp)
+        moveq   #8,d6
+.zoom:  move.l  d4,d0
+        mulu.w  d6,d0
+        move.l  d5,d1
+        mulu.w  d6,d1
+        cmp.w   d2,d0
+        bgt.s   .less
+        cmp.w   d3,d1
+        ble.s   .done
+.less:  subq.w  #1,d6
+        bne.s   .zoom
+        move.l  d4,d0                           ; too large: smaller, its shape kept
+        mulu.w  d3,d0                           ; w · room h against h · room w
+        move.l  d5,d1
+        mulu.w  d2,d1
+        cmp.l   d1,d0
+        blo.s   .byh
+        moveq   #0,d0                           ; as wide as the room
+        move.w  d2,d0
+        move.l  d5,d1
+        mulu.w  d2,d1
+        divu.w  d4,d1
+        bra.s   .min
+.byh:   moveq   #0,d1                           ; as high as the room
+        move.w  d3,d1
+        move.l  d4,d0
+        mulu.w  d3,d0
+        divu.w  d5,d0
+.min:   tst.w   d0
+        bne.s   .w1
+        moveq   #1,d0
+.w1:    tst.w   d1
+        bne.s   .done
+        moveq   #1,d1
+.done:  movem.l (sp)+,d2-d7
+        rts
+
+; Window A3's picture in the middle of it, as large as fits, on a checked ground where it is see-through
+render_picture:
+        movem.l d0-d7/a0-a2,-(sp)
+        moveq   #1,d0
+        moveq   #TITLE_H,d1
+        move.w  W_W(a3),d2
+        subq.w  #2,d2
+        move.w  W_H(a3),d3
+        sub.w   #TITLE_H+1,d3
+        movem.w d0-d3,-(sp)
+        add.w   d0,d2
+        add.w   d1,d3
+        bsr     set_clip
+        movem.w (sp),d0-d3
+        moveq   #C_TRACK,d4
+        bsr     fill_rect
+        moveq   #0,d4
+        move.w  W_TEXTLEN(a3),d4                ; the picture
+        moveq   #0,d5
+        move.w  W_TEXTLEN+2(a3),d5
+        bsr     fit_size                        ; → D0 × D1 shown
+        move.w  d0,d6
+        move.w  d1,d7
+        movem.w (sp),d0-d3                      ; its top left: in the middle
+        sub.w   d6,d2
+        asr.w   #1,d2
+        add.w   d2,d0
+        sub.w   d7,d3
+        asr.w   #1,d3
+        add.w   d3,d1
+        ; which column of the picture each column shown is
+        lea     pic_cols,a0
+        moveq   #0,d2
+.col:   move.l  d2,d3
+        mulu.w  d4,d3
+        divu.w  d6,d3
+        move.w  d3,(a0)+
+        addq.w  #1,d2
+        cmp.w   d6,d2
+        blo.s   .col
+        ; the rows
+        move.l  cv_buf,a1
+        move.w  d1,d3
+        mulu.w  cv_stride,d3
+        add.l   d3,a1
+        ext.l   d0
+        add.l   d0,a1                           ; the top left on the canvas
+        moveq   #0,d2                           ; the row shown
+.row:   move.l  d2,d3                           ; its row of the picture
+        mulu.w  d5,d3
+        divu.w  d7,d3
+        mulu.w  d4,d3
+        move.l  W_TEXT(a3),a2
+        add.l   d3,a2
+        lea     pic_cols,a0
+        move.l  a1,-(sp)
+        moveq   #0,d1                           ; the column shown
+.px:    move.w  (a0)+,d3
+        move.b  (a2,d3.w),d0
+        bne.s   .put
+        move.w  d1,d0                           ; see-through: a light checked ground
+        eor.w   d2,d0
+        and.w   #8,d0
+        sne     d0
+        and.b   #C_WHITE-C_SEPARATOR,d0
+        add.b   #C_SEPARATOR,d0
+.put:   move.b  d0,(a1)+
+        addq.w  #1,d1
+        cmp.w   d6,d1
+        blo.s   .px
+        move.l  (sp)+,a1
+        add.w   cv_stride,a1
+        addq.w  #1,d2
+        cmp.w   d7,d2
+        blo.s   .row
+        addq.l  #8,sp
+        movem.l (sp)+,d0-d7/a0-a2
+        rts
+
+; A0 = a PNG file, D0 = its length, A1 = where its pixels go (a byte each: the cube's colour,
+; 0 see-through) → D0 = width << 16 | height, or −1. Any bit depth and colour type; not interlaced
+png_decode:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  a1,png_out
+        lea     (a0,d0.l),a6                    ; its end
+        addq.l  #8,a0                           ; after the signature
+        move.l  png_idat,a2                     ; the IDAT chunks' data, gathered here
+        lea     png_pal,a1                      ; the palette: opaque, until tRNS says
+        move.w  #255,d1
+.opaque:
+        move.l  #$FF000000,(a1)+
+        dbf     d1,.opaque
+        clr.l   png_w
+.chunk: lea     8(a0),a1
+        cmp.l   a6,a1
+        bhi     .fail
+        move.l  (a0)+,d1                        ; its length
+        move.l  (a0)+,d2                        ; its type
+        lea     (a0,d1.l),a1                    ; its end
+        cmp.l   a6,a1
+        bhi     .fail
+        cmp.l   #"IHDR",d2
+        bne.s   .notihdr
+        move.l  (a0),png_w
+        move.l  4(a0),png_h
+        moveq   #0,d3
+        move.b  8(a0),d3
+        move.w  d3,png_depth
+        move.b  9(a0),d3
+        move.w  d3,png_ctype
+        tst.b   12(a0)                          ; interlaced: not read
+        bne     .fail
+        bra     .nextchunk
+.notihdr:
+        cmp.l   #"PLTE",d2
+        bne.s   .notplte
+        divu.w  #3,d1
+        subq.w  #1,d1
+        bmi     .nextchunk
+        lea     png_pal,a3
+        move.l  a0,a4
+.plte:  moveq   #0,d3
+        move.b  (a4)+,d3
+        swap    d3
+        move.b  (a4)+,d4
+        lsl.w   #8,d4
+        move.b  (a4)+,d4
+        move.w  d4,d3
+        or.l    #$FF000000,d3
+        move.l  d3,(a3)+
+        dbf     d1,.plte
+        bra     .nextchunk
+.notplte:
+        cmp.l   #"tRNS",d2
+        bne.s   .nottrns
+        cmp.w   #3,png_ctype
+        bne     .nextchunk
+        subq.w  #1,d1
+        bmi     .nextchunk
+        lea     png_pal,a3
+        move.l  a0,a4
+.trns:  move.b  (a4)+,(a3)
+        addq.l  #4,a3
+        dbf     d1,.trns
+        bra.s   .nextchunk
+.nottrns:
+        cmp.l   #"IDAT",d2
+        bne.s   .notidat
+        move.l  a2,d3                           ; room for it?
+        add.l   d1,d3
+        sub.l   png_idat,d3
+        cmp.l   #PIC_IDAT_MAX,d3
+        bhi     .fail
+        move.l  a0,a4
+        bra.s   .idatgo
+.idat:  move.b  (a4)+,(a2)+
+.idatgo:
+        subq.l  #1,d1
+        bpl.s   .idat
+        bra.s   .nextchunk
+.notidat:
+        cmp.l   #"IEND",d2
+        beq.s   .data
+.nextchunk:
+        lea     4(a1),a0                        ; past its CRC
+        bra     .chunk
+        ; its pixels: unpacked (after zlib's two bytes), unfiltered, then into the cube
+.data:  tst.l   png_w
+        beq     .fail
+        move.l  png_w,d0                        ; at most what a window holds
+        mulu.l  png_h,d0
+        cmp.l   #TEXT_MAX,d0
+        bhi     .fail
+        cmp.l   #4096,png_w
+        bhi     .fail
+        moveq   #0,d0                           ; bits a pixel: channels × depth
+        move.w  png_ctype,d0
+        lea     png_channels(pc),a0
+        move.b  (a0,d0.w),d0
+        beq     .fail
+        mulu.w  png_depth,d0
+        move.l  d0,d1                           ; bytes a whole pixel, at least 1
+        addq.l  #7,d1
+        lsr.l   #3,d1
+        move.w  d1,png_bpp
+        mulu.l  png_w,d0                        ; bytes a row
+        addq.l  #7,d0
+        lsr.l   #3,d0
+        move.l  d0,png_row
+        move.l  png_idat,a0
+        addq.l  #2,a0
+        move.l  a2,d0
+        sub.l   a0,d0
+        ble     .fail
+        move.l  png_raw,a1
+        move.l  #PIC_RAW_MAX,d1
+        bsr     inflate
+        tst.l   d0
+        bmi     .fail
+        move.l  png_row,d1                      ; all of it there?
+        addq.l  #1,d1
+        mulu.l  png_h,d1
+        cmp.l   d1,d0
+        blo     .fail
+        bsr     png_unfilter
+        bsr     png_pixels
+        move.l  png_w,d0
+        swap    d0
+        move.w  png_h+2,d0
+        bra.s   .done
+.fail:  moveq   #-1,d0
+.done:  movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+; the channels of each colour type: grey, –, RGB, palette, grey + alpha, –, RGBA
+png_channels:
+        dc.b    1,0,3,1,2,0,4,0
+
+; The rows unfiltered in place: none, sub, up, average, Paeth, each with a loop of its own. The
+; first row has a row of zeros above it (in the packed data's buffer, no longer needed)
+png_unfilter:
+        movem.l d0-d7/a0-a6,-(sp)
+        move.l  png_idat,a1                     ; the zeros above the first row
+        move.l  png_row,d0
+.zero:  clr.b   (a1)+
+        subq.l  #1,d0
+        bne.s   .zero
+        move.l  png_idat,a1
+        move.l  png_raw,a0                      ; the first row's filter byte
+        moveq   #0,d3
+        move.w  png_bpp,d3
+        move.l  png_h,png_rows
+.row:   moveq   #0,d6
+        move.b  (a0)+,d6                        ; its filter
+        move.l  png_row,d5                      ; its bytes
+        move.l  d5,d7
+        sub.l   d3,d7                           ; those after the first pixel
+        cmp.w   #1,d6
+        beq.s   .sub
+        cmp.w   #2,d6
+        beq.s   .up
+        cmp.w   #3,d6
+        beq     .avg
+        cmp.w   #4,d6
+        beq     .paeth
+        tst.w   d6
+        bne     .done                           ; not a PNG filter
+        bra     .next
+        ; sub: the byte a pixel to the left added
+.sub:   lea     (a0,d3.l),a2
+        move.l  a0,a3
+        bra.s   .subgo
+.subl:  move.b  (a3)+,d0
+        add.b   d0,(a2)+
+.subgo: subq.l  #1,d7
+        bpl.s   .subl
+        bra     .next
+        ; up: the byte above
+.up:    move.l  a0,a2
+        move.l  a1,a3
+        move.l  d5,d7
+        bra.s   .upgo
+.upl:   move.b  (a3)+,d0
+        add.b   d0,(a2)+
+.upgo:  subq.l  #1,d7
+        bpl.s   .upl
+        bra     .next
+        ; average: half of left and above (the first pixel: half of above)
+.avg:   move.l  a0,a2
+        move.l  a1,a4
+        move.w  d3,d4
+        bra.s   .avg1go
+.avg1:  move.b  (a4)+,d0
+        lsr.b   #1,d0
+        add.b   d0,(a2)+
+.avg1go:
+        dbf     d4,.avg1
+        move.l  a0,a3
+        bra.s   .avggo
+.avgl:  moveq   #0,d0
+        move.b  (a3)+,d0
+        moveq   #0,d1
+        move.b  (a4)+,d1
+        add.w   d1,d0
+        lsr.w   #1,d0
+        add.b   d0,(a2)+
+.avggo: subq.l  #1,d7
+        bpl.s   .avgl
+        bra     .next
+        ; Paeth: whichever of left, above and above-left is nearest left + above − above-left
+.paeth: move.l  a0,a2
+        move.l  a1,a4
+        move.w  d3,d4                           ; the first pixel: above (left and above-left are 0)
+        bra.s   .p1go
+.p1:    move.b  (a4)+,d0
+        add.b   d0,(a2)+
+.p1go:  dbf     d4,.p1
+        move.l  a0,a3                           ; left
+        move.l  a1,a5                           ; above-left
+        bra.s   .pgo
+.pl:    moveq   #0,d0
+        move.b  (a3)+,d0                        ; a
+        moveq   #0,d1
+        move.b  (a4)+,d1                        ; b
+        moveq   #0,d2
+        move.b  (a5)+,d2                        ; c
+        move.w  d1,d4                           ; pa = |b − c|
+        sub.w   d2,d4
+        bpl.s   .pa
+        neg.w   d4
+.pa:    move.w  d0,d5                           ; pb = |a − c|
+        sub.w   d2,d5
+        bpl.s   .pb
+        neg.w   d5
+.pb:    move.w  d0,d6                           ; pc = |a + b − 2c|
+        add.w   d1,d6
+        sub.w   d2,d6
+        sub.w   d2,d6
+        bpl.s   .pc
+        neg.w   d6
+.pc:    cmp.w   d5,d4
+        bhi.s   .notA
+        cmp.w   d6,d4
+        bhi.s   .notA
+        add.b   d0,(a2)+
+        bra.s   .pgo
+.notA:  cmp.w   d6,d5
+        bhi.s   .isC
+        add.b   d1,(a2)+
+        bra.s   .pgo
+.isC:   add.b   d2,(a2)+
+.pgo:   subq.l  #1,d7
+        bpl.s   .pl
+.next:  move.l  a0,a1                           ; this row is above the next
+        add.l   png_row,a0                      ; at the next one's filter byte
+        subq.l  #1,png_rows
+        bne     .row
+.done:  movem.l (sp)+,d0-d7/a0-a6
+        rts
+
+; The unfiltered rows → png_out: each pixel's colour in the cube (dithered), or 0 if see-through
+png_pixels:
+        movem.l d0-d7/a0-a6,-(sp)
+        move.l  png_out,a1
+        lea     dither,a2                       ; the cube's parts: red (+ the cube's start), green, blue
+        lea     4096(a2),a5
+        lea     8192(a2),a6
+        move.l  png_raw,a0
+        addq.l  #1,a0                           ; the first row, after its filter byte
+        moveq   #0,d7                           ; y
+        cmp.w   #8,png_depth                    ; 8-bit RGB and RGBA, the most of them: quicker
+        bne.s   .row
+        cmp.w   #6,png_ctype
+        beq     .quick
+        cmp.w   #2,png_ctype
+        beq     .quick
+.row:   moveq   #0,d6                           ; x
+.px:    bsr     png_rgba                        ; → D0–D3 = r, g, b, a
+        cmp.w   #128,d3
+        blo.s   .clear
+        move.w  d7,d4                           ; the place in the Bayer matrix
+        and.w   #3,d4
+        lsl.w   #2,d4
+        move.w  d6,d5
+        and.w   #3,d5
+        or.w    d5,d4
+        lsl.w   #8,d4
+        move.w  d4,d5
+        add.w   d0,d5
+        move.b  (a2,d5.w),d3
+        move.w  d4,d5
+        add.w   d1,d5
+        add.b   (a5,d5.w),d3
+        add.w   d2,d4
+        add.b   (a6,d4.w),d3
+        move.b  d3,(a1)+
+        bra.s   .nextpx
+.clear: clr.b   (a1)+
+.nextpx:
+        addq.l  #1,d6
+        cmp.l   png_w,d6
+        blo.s   .px
+        add.l   png_row,a0
+        addq.l  #1,a0
+        addq.l  #1,d7
+        cmp.l   png_h,d7
+        blo.s   .row
+.done:  movem.l (sp)+,d0-d7/a0-a6
+        rts
+.quick: move.l  a0,a3                           ; the row
+        move.w  d7,d5                           ; its place in the Bayer matrix, × 256
+        and.w   #3,d5
+        lsl.w   #8,d5
+        lsl.w   #2,d5
+        moveq   #0,d6
+.qpx:   moveq   #0,d0
+        move.b  (a3)+,d0
+        moveq   #0,d1
+        move.b  (a3)+,d1
+        moveq   #0,d2
+        move.b  (a3)+,d2
+        cmp.w   #6,png_ctype
+        bne.s   .opaque
+        cmp.b   #128,(a3)+
+        blo.s   .qclear
+.opaque:
+        move.w  d6,d4
+        and.w   #3,d4
+        lsl.w   #8,d4
+        or.w    d5,d4
+        add.w   d4,d0
+        add.w   d4,d1
+        add.w   d4,d2
+        move.b  (a2,d0.w),d3
+        add.b   (a5,d1.w),d3
+        add.b   (a6,d2.w),d3
+        move.b  d3,(a1)+
+        bra.s   .qnext
+.qclear:
+        clr.b   (a1)+
+.qnext: addq.l  #1,d6
+        cmp.l   png_w,d6
+        blo.s   .qpx
+        add.l   png_row,a0
+        addq.l  #1,a0
+        addq.l  #1,d7
+        cmp.l   png_h,d7
+        blo.s   .quick
+        bra.s   .done
+
+; Pixel D6 of the row A0 → D0 = red, D1 = green, D2 = blue, D3 = alpha (0–255)
+png_rgba:
+        movem.l d4-d5/a3,-(sp)
+        moveq   #0,d3
+        move.b  #255,d3
+        move.w  png_ctype,d4
+        move.w  png_depth,d5
+        cmp.w   #8,d5
+        blo.s   .bits
+        cmp.w   #3,d4
+        beq.s   .bits
+        lsr.w   #3,d5                           ; a channel's bytes: 1 or 2 (the first is the high one)
+        moveq   #0,d0
+        lea     png_channels(pc),a3
+        move.b  (a3,d4.w),d0
+        mulu.w  d5,d0
+        mulu.w  d6,d0
+        lea     (a0,d0.l),a3                    ; the pixel
+        moveq   #0,d0
+        move.b  (a3),d0
+        add.w   d5,a3
+        cmp.w   #0,d4                           ; grey
+        beq.s   .grey
+        cmp.w   #4,d4                           ; grey and alpha
+        bne.s   .colour
+        move.b  (a3),d3
+.grey:  move.w  d0,d1
+        move.w  d0,d2
+        bra.s   .done
+.colour:
+        moveq   #0,d1
+        move.b  (a3),d1
+        add.w   d5,a3
+        moveq   #0,d2
+        move.b  (a3),d2
+        add.w   d5,a3
+        cmp.w   #6,d4                           ; RGBA
+        bne.s   .done
+        move.b  (a3),d3
+        bra.s   .done
+        ; under 8 bits, or a palette: the value from its bits
+.bits:  move.l  d6,d0
+        mulu.w  d5,d0                           ; the bit where it starts
+        move.l  d0,d1
+        lsr.l   #3,d1
+        moveq   #0,d2
+        move.b  (a0,d1.l),d2
+        and.w   #7,d0
+        add.w   d5,d0
+        neg.w   d0
+        addq.w  #8,d0                           ; shifted down by 8 − depth − its bit
+        lsr.w   d0,d2
+        moveq   #1,d0
+        lsl.w   d5,d0
+        subq.w  #1,d0
+        and.w   d0,d2                           ; the value
+        cmp.w   #3,d4
+        beq.s   .palette
+        mulu.w  #255,d2                         ; grey: 0 – 255
+        divu.w  d0,d2
+        move.w  d2,d0
+        move.w  d2,d1
+        bra.s   .done
+.palette:
+        lsl.w   #2,d2
+        lea     png_pal,a3
+        move.l  (a3,d2.w),d0
+        moveq   #0,d3
+        rol.l   #8,d0
+        move.b  d0,d3                           ; alpha
+        rol.l   #8,d0
+        moveq   #0,d1
+        moveq   #0,d2
+        move.b  d0,d1                           ; (red, for now)
+        rol.l   #8,d0
+        move.b  d0,d2                           ; (green)
+        rol.l   #8,d0
+        and.l   #$FF,d0                         ; blue
+        exg     d0,d1                           ; red, green, blue in order
+        exg     d1,d2
+.done:  movem.l (sp)+,d4-d5/a3
+        rts
+
+; ── Inflate (RFC 1951), after puff.c by Mark Adler: A0 = the packed data, D0 = its length,
+; A1 = where it goes, D1 = room → D0 = its length unpacked, or −1. While it works: A5 the input,
+; A6 its end, A4 the output, D7 the bits read and not used, D6 how many
+inflate:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  sp,inf_sp
+        move.l  a0,a5
+        lea     (a0,d0.l),a6
+        move.l  a1,a4
+        move.l  a1,inf_start
+        add.l   d1,a1
+        move.l  a1,inf_end
+        moveq   #0,d7
+        moveq   #0,d6
+.block: moveq   #1,d0
+        bsr     inf_bits
+        move.w  d0,-(sp)                        ; the last block?
+        moveq   #2,d0
+        bsr     inf_bits
+        tst.w   d0
+        bne.s   .packed
+        bsr     inf_stored
+        bra.s   .next
+.packed:
+        cmp.w   #1,d0
+        bne.s   .dynamic
+        bsr     inf_fixed
+        bra.s   .next
+.dynamic:
+        cmp.w   #2,d0
+        bne     inf_fail
+        bsr     inf_dynamic
+.next:  tst.w   (sp)+
+        beq.s   .block
+        move.l  a4,d0
+        sub.l   inf_start,d0
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+inf_fail:
+        move.l  inf_sp,sp
+        moveq   #-1,d0
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+; D0 bits (0–16) → D0, the first read the lowest
+inf_bits:
+        move.l  d1,-(sp)
+.fill:  cmp.w   d0,d6
+        bge.s   .have
+        cmp.l   a6,a5
+        bhs     inf_fail
+        moveq   #0,d1
+        move.b  (a5)+,d1
+        lsl.l   d6,d1
+        or.l    d1,d7
+        addq.w  #8,d6
+        bra.s   .fill
+.have:  moveq   #1,d1
+        lsl.l   d0,d1
+        subq.l  #1,d1
+        and.l   d7,d1
+        lsr.l   d0,d7
+        sub.w   d0,d6
+        move.l  d1,d0
+        move.l  (sp)+,d1
+        rts
+
+; A stored block: its length, its complement, its bytes
+inf_stored:
+        movem.l d0-d1,-(sp)
+        moveq   #0,d7                           ; what is left of this byte is dropped
+        moveq   #0,d6
+        move.l  a6,d0
+        sub.l   a5,d0
+        cmp.l   #4,d0
+        blo     inf_fail
+        moveq   #0,d0
+        move.b  1(a5),d0
+        lsl.w   #8,d0
+        move.b  (a5),d0
+        addq.l  #4,a5
+        move.l  a6,d1
+        sub.l   a5,d1
+        cmp.l   d0,d1
+        blo     inf_fail
+        move.l  inf_end,d1
+        sub.l   a4,d1
+        cmp.l   d0,d1
+        blo     inf_fail
+        bra.s   .go
+.copy:  move.b  (a5)+,(a4)+
+.go:    subq.l  #1,d0
+        bpl.s   .copy
+        movem.l (sp)+,d0-d1
+        rts
+
+INF_FAST        equ     (2*(16+320))            ; in a table: the quick one, 512 words: symbol | length << 12
+
+; The Huffman table A0 (16 counts, then the symbols, words, then the quick table) from D0 code
+; lengths at A1 (words)
+inf_construct:
+        movem.l d0-d7/a2,-(sp)
+        moveq   #15,d1
+        move.l  a0,a2
+.clear: clr.w   (a2)+
+        dbf     d1,.clear
+        move.w  d0,d1
+        subq.w  #1,d1
+        move.l  a1,a2
+.count: move.w  (a2)+,d2
+        add.w   d2,d2
+        addq.w  #1,(a0,d2.w)
+        dbf     d1,.count
+        lea     inf_offs,a2                     ; where each length's symbols start
+        clr.w   2(a2)
+        moveq   #1,d1
+.offs:  move.w  d1,d2
+        add.w   d2,d2
+        move.w  (a2,d2.w),d3
+        add.w   (a0,d2.w),d3
+        move.w  d3,2(a2,d2.w)
+        addq.w  #1,d1
+        cmp.w   #15,d1
+        blo.s   .offs
+        moveq   #0,d1                           ; the symbols, in order
+.sym:   cmp.w   d0,d1
+        bhs.s   .done
+        move.w  d1,d2
+        add.w   d2,d2
+        move.w  (a1,d2.w),d2
+        beq.s   .nosym
+        add.w   d2,d2
+        move.w  (a2,d2.w),d3
+        addq.w  #1,(a2,d2.w)
+        add.w   d3,d3
+        move.w  d1,32(a0,d3.w)
+.nosym: addq.w  #1,d1
+        bra.s   .sym
+        ; the quick table: each code of up to 9 bits, its bits reversed (they come lowest first),
+        ; at every index that starts with them
+.done:  lea     INF_FAST(a0),a2
+        move.w  #511,d1
+.clrf:  clr.w   (a2)+
+        dbf     d1,.clrf
+        lea     INF_FAST(a0),a2
+        moveq   #0,d2                           ; the code
+        moveq   #0,d3                           ; the next symbol in the list
+        moveq   #1,d1                           ; the length
+.flen:  move.w  d1,d4
+        add.w   d4,d4
+        move.w  (a0,d4.w),d4                    ; how many of this length
+        bra.s   .fnext
+.fsym:  move.w  d3,d5
+        add.w   d5,d5
+        move.w  32(a0,d5.w),d5                  ; the symbol
+        addq.w  #1,d3
+        cmp.w   #9,d1
+        bhi.s   .fskip
+        move.w  d2,d6                           ; its code reversed
+        moveq   #0,d7
+        move.w  d1,d0
+        subq.w  #1,d0
+.rev:   add.w   d7,d7
+        lsr.w   #1,d6
+        bcc.s   .zero
+        addq.w  #1,d7
+.zero:  dbf     d0,.rev
+        move.w  d1,d0                           ; the entry
+        lsl.w   #8,d0
+        lsl.w   #4,d0
+        or.w    d0,d5
+        moveq   #1,d0                           ; every 2^length from it
+        lsl.w   d1,d0
+.fill:  move.w  d7,d6
+        add.w   d6,d6
+        move.w  d5,(a2,d6.w)
+        add.w   d0,d7
+        cmp.w   #512,d7
+        blo.s   .fill
+.fskip: addq.w  #1,d2
+.fnext: subq.w  #1,d4
+        bpl.s   .fsym
+        add.w   d2,d2
+        addq.w  #1,d1
+        cmp.w   #15,d1
+        bls.s   .flen
+        movem.l (sp)+,d0-d7/a2
+        rts
+
+; A symbol by the table A0 → D0, a bit at a time
+inf_decode:
+        movem.l d1-d5/a1,-(sp)
+.need:  cmp.w   #9,d6                           ; nine bits at hand: the quick table
+        bhs.s   .quick
+        cmp.l   a6,a5
+        bhs.s   .slow                           ; at the end of the data: a bit at a time
+        moveq   #0,d1
+        move.b  (a5)+,d1
+        lsl.l   d6,d1
+        or.l    d1,d7
+        addq.w  #8,d6
+        bra.s   .need
+.quick: move.w  d7,d1
+        and.w   #511,d1
+        add.w   d1,d1
+        lea     INF_FAST(a0),a1
+        move.w  (a1,d1.w),d0
+        beq.s   .slow                           ; a longer code
+        move.w  d0,d1
+        lsr.w   #8,d1
+        lsr.w   #4,d1
+        lsr.l   d1,d7
+        sub.w   d1,d6
+        and.w   #$1FF,d0
+        movem.l (sp)+,d1-d5/a1
+        rts
+.slow:  moveq   #0,d1                           ; the code
+        moveq   #0,d2                           ; the first code of this length
+        moveq   #0,d3                           ; the index of its first symbol
+        moveq   #1,d4                           ; the length
+.len:   tst.w   d6
+        bne.s   .bit
+        cmp.l   a6,a5
+        bhs     inf_fail
+        moveq   #0,d7
+        move.b  (a5)+,d7
+        moveq   #8,d6
+.bit:   moveq   #1,d5
+        and.l   d7,d5
+        lsr.l   #1,d7
+        subq.w  #1,d6
+        or.w    d5,d1
+        move.w  d4,d5
+        add.w   d5,d5
+        move.w  (a0,d5.w),d5                    ; how many codes of this length
+        move.w  d1,d0
+        sub.w   d2,d0
+        cmp.w   d5,d0
+        blo.s   .found
+        add.w   d5,d3
+        add.w   d5,d2
+        add.w   d2,d2
+        add.w   d1,d1
+        addq.w  #1,d4
+        cmp.w   #15,d4
+        bls.s   .len
+        bra     inf_fail
+.found: add.w   d3,d0
+        add.w   d0,d0
+        move.w  32(a0,d0.w),d0
+        movem.l (sp)+,d1-d5/a1
+        rts
+
+; The symbols of a block, with the tables inf_lencode and inf_distcode, to its end
+inf_codes:
+        movem.l d0-d4/a0-a1,-(sp)
+.sym:   lea     inf_lencode,a0
+        bsr     inf_decode
+        cmp.w   #256,d0
+        blo     .literal
+        beq     .done
+        sub.w   #257,d0                         ; a length …
+        cmp.w   #29,d0
+        bhs     inf_fail
+        move.w  d0,d2
+        add.w   d0,d0
+        lea     inf_lbase(pc),a1
+        move.w  (a1,d0.w),d3
+        lea     inf_lext(pc),a1
+        moveq   #0,d0
+        move.b  (a1,d2.w),d0
+        beq.s   .nolx
+        bsr     inf_bits
+        add.w   d0,d3
+.nolx:  lea     inf_distcode,a0                 ; … and a distance back
+        bsr     inf_decode
+        cmp.w   #30,d0
+        bhs     inf_fail
+        move.w  d0,d2
+        add.w   d0,d0
+        lea     inf_dbase(pc),a1
+        moveq   #0,d4
+        move.w  (a1,d0.w),d4
+        lea     inf_dext(pc),a1
+        moveq   #0,d0
+        move.b  (a1,d2.w),d0
+        beq.s   .nodx
+        bsr     inf_bits
+        add.l   d0,d4
+.nodx:  move.l  a4,a1
+        sub.l   d4,a1
+        cmp.l   inf_start,a1
+        blo     inf_fail
+        move.l  inf_end,d0
+        sub.l   a4,d0
+        cmp.l   d3,d0
+        blo     inf_fail
+        subq.w  #1,d3
+.copy:  move.b  (a1)+,(a4)+
+        dbf     d3,.copy
+        bra     .sym
+.literal:
+        cmp.l   inf_end,a4
+        bhs     inf_fail
+        move.b  d0,(a4)+
+        bra     .sym
+.done:  movem.l (sp)+,d0-d4/a0-a1
+        rts
+
+; A block with the fixed codes
+inf_fixed:
+        movem.l d0-d1/a0-a1,-(sp)
+        lea     inf_lengths,a1
+        move.w  #143,d1
+.l8:    move.w  #8,(a1)+
+        dbf     d1,.l8
+        moveq   #111,d1
+.l9:    move.w  #9,(a1)+
+        dbf     d1,.l9
+        moveq   #23,d1
+.l7:    move.w  #7,(a1)+
+        dbf     d1,.l7
+        moveq   #7,d1
+.l8b:   move.w  #8,(a1)+
+        dbf     d1,.l8b
+        lea     inf_lencode,a0
+        lea     inf_lengths,a1
+        move.w  #288,d0
+        bsr     inf_construct
+        lea     inf_lengths,a1
+        moveq   #29,d1
+.d5:    move.w  #5,(a1)+
+        dbf     d1,.d5
+        lea     inf_distcode,a0
+        lea     inf_lengths,a1
+        moveq   #30,d0
+        bsr     inf_construct
+        bsr     inf_codes
+        movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+; A block with its own codes: their lengths, themselves packed by a code of code lengths
+inf_dynamic:
+        movem.l d0-d5/a0-a2,-(sp)
+        moveq   #5,d0
+        bsr     inf_bits
+        add.w   #257,d0
+        move.w  d0,d3                           ; lengths and literals
+        moveq   #5,d0
+        bsr     inf_bits
+        addq.w  #1,d0
+        move.w  d0,d4                           ; distances
+        moveq   #4,d0
+        bsr     inf_bits
+        addq.w  #4,d0
+        move.w  d0,d5                           ; code length codes
+        cmp.w   #286,d3
+        bhi     inf_fail
+        cmp.w   #30,d4
+        bhi     inf_fail
+        lea     inf_lengths,a1                  ; the code lengths' code
+        moveq   #18,d1
+.zero:  clr.w   (a1)+
+        dbf     d1,.zero
+        lea     inf_order(pc),a2
+        lea     inf_lengths,a1
+        moveq   #0,d2
+.order: moveq   #3,d0
+        bsr     inf_bits
+        moveq   #0,d1
+        move.b  (a2)+,d1
+        add.w   d1,d1
+        move.w  d0,(a1,d1.w)
+        addq.w  #1,d2
+        cmp.w   d5,d2
+        blo.s   .order
+        lea     inf_lencode,a0
+        moveq   #19,d0
+        bsr     inf_construct
+        ; the lengths, with repeats
+        move.w  d3,d5
+        add.w   d4,d5                           ; all of them
+        moveq   #0,d2                           ; how many so far
+.len:   cmp.w   d5,d2
+        bhs.s   .built
+        lea     inf_lencode,a0
+        bsr     inf_decode
+        cmp.w   #16,d0
+        bhs.s   .repeat
+        move.w  d2,d1
+        add.w   d1,d1
+        move.w  d0,(a1,d1.w)
+        addq.w  #1,d2
+        bra.s   .len
+.repeat:
+        moveq   #0,d1                           ; the length repeated
+        cmp.w   #16,d0
+        bne.s   .zeros
+        tst.w   d2
+        beq     inf_fail
+        move.w  d2,d1
+        add.w   d1,d1
+        move.w  -2(a1,d1.w),d1
+        moveq   #2,d0
+        bsr     inf_bits
+        addq.w  #3,d0
+        bra.s   .times
+.zeros: cmp.w   #17,d0
+        bne.s   .zeros18
+        moveq   #3,d0
+        bsr     inf_bits
+        addq.w  #3,d0
+        bra.s   .times
+.zeros18:
+        moveq   #7,d0
+        bsr     inf_bits
+        add.w   #11,d0
+.times: move.w  d2,a2
+        add.w   d0,a2
+        cmp.w   d5,a2
+        bhi     inf_fail
+.put:   move.w  d2,a2
+        add.w   a2,a2
+        move.w  d1,(a1,a2.w)
+        addq.w  #1,d2
+        subq.w  #1,d0
+        bne.s   .put
+        bra.s   .len
+.built: lea     inf_lencode,a0
+        lea     inf_lengths,a1
+        move.w  d3,d0
+        bsr     inf_construct
+        lea     inf_distcode,a0
+        move.w  d3,d0
+        add.w   d0,d0
+        lea     (a1,d0.w),a1
+        move.w  d4,d0
+        bsr     inf_construct
+        bsr     inf_codes
+        movem.l (sp)+,d0-d5/a0-a2
+        rts
+
+inf_order:
+        dc.b    16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15
+        even
+inf_lbase:
+        dc.w    3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258
+inf_lext:
+        dc.b    0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0
+        even
+inf_dbase:
+        dc.w    1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073
+        dc.w    4097,6145,8193,12289,16385,24577
+inf_dext:
+        dc.b    0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13
+        even
+
+; An .n68i picture: A0 = it, D0 = its length, A1 = where its pixels go → D0 = width << 16 | height, or −1.
+; Its first frame; a byte a pixel (with its palette), RGB565 or RGB888
+n68i_decode:
+        movem.l d1-d7/a0-a6,-(sp)
+        moveq   #0,d4
+        move.w  IMG_W(a0),d4
+        moveq   #0,d5
+        move.w  IMG_H(a0),d5
+        move.l  d4,d0
+        mulu.l  d5,d0
+        beq     .fail
+        cmp.l   #TEXT_MAX,d0
+        bhi     .fail
+        move.l  a0,a3
+        add.l   IMG_DATA(a0),a3                 ; the pixels
+        lea     dither,a2
+        lea     4096(a2),a5
+        lea     8192(a2),a6
+        moveq   #0,d7                           ; y
+.row:   moveq   #0,d6                           ; x
+.px:    move.w  IMG_FORMAT(a0),d3
+        cmp.w   #IMGF_PLANES,d3
+        bne.s   .notpl
+        bsr     plane_pixel
+        bra.s   .index
+.notpl: cmp.w   #IMGF_INDEXED,d3
+        bne.s   .notidx
+        moveq   #0,d3
+        move.b  (a3)+,d3
+.index: tst.w   d3
+        beq     .clear
+        sub.w   IMG_FIRST(a0),d3                ; its colour in the picture's palette
+        bmi.s   .black
+        cmp.w   IMG_COLOURS(a0),d3
+        bhs.s   .black
+        lsl.w   #2,d3
+        move.l  IMG_PALETTE(a0,d3.w),d3
+        moveq   #0,d2
+        move.b  d3,d2                           ; blue
+        lsr.l   #8,d3
+        moveq   #0,d1
+        move.b  d3,d1                           ; green
+        lsr.l   #8,d3
+        moveq   #0,d0
+        move.b  d3,d0                           ; red
+        bra.s   .cube
+.black: moveq   #0,d0
+        moveq   #0,d1
+        moveq   #0,d2
+        bra.s   .cube
+.notidx:
+        cmp.w   #IMGF_RGB565,d3
+        bne.s   .notword
+        move.w  (a3)+,d3
+        move.w  d3,d0
+        lsr.w   #8,d0
+        and.w   #$F8,d0
+        move.w  d3,d1
+        lsr.w   #3,d1
+        and.w   #$FC,d1
+        move.w  d3,d2
+        lsl.w   #3,d2
+        and.w   #$F8,d2
+        bra.s   .cube
+.notword:
+        cmp.w   #IMGF_RGB888,d3
+        bne.s   .fail
+        moveq   #0,d0
+        move.b  (a3)+,d0
+        moveq   #0,d1
+        move.b  (a3)+,d1
+        moveq   #0,d2
+        move.b  (a3)+,d2
+.cube:  move.w  d7,d3                           ; dithered into the cube, as a PNG's
+        and.w   #3,d3
+        lsl.w   #2,d3
+        move.w  d6,-(sp)
+        and.w   #3,(sp)
+        or.w    (sp)+,d3
+        lsl.w   #8,d3
+        move.w  d3,-(sp)
+        add.w   d0,d3
+        move.b  (a2,d3.w),d0
+        move.w  (sp),d3
+        add.w   d1,d3
+        add.b   (a5,d3.w),d0
+        move.w  (sp)+,d3
+        add.w   d2,d3
+        add.b   (a6,d3.w),d0
+        move.b  d0,(a1)+
+        bra.s   .nextpx
+.clear: clr.b   (a1)+
+.nextpx:
+        addq.w  #1,d6
+        cmp.w   d4,d6
+        blo     .px
+        addq.w  #1,d7
+        cmp.w   d5,d7
+        blo     .row
+        move.l  d4,d0
+        swap    d0
+        move.w  d5,d0
+        bra.s   .done
+.fail:  moveq   #-1,d0
+.done:  movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+; D6 = x, D7 = y, A0 = a .n68i of bitplanes → D3 = the pixel's colour, a bit from each plane
+plane_pixel:
+        movem.l d0-d2/d4/a4,-(sp)
+        moveq   #0,d0
+        move.w  IMG_W(a0),d0
+        addq.l  #7,d0
+        lsr.l   #3,d0                           ; a row's bytes
+        moveq   #0,d1
+        move.w  d7,d1
+        mulu.l  d0,d1
+        moveq   #0,d2
+        move.w  d6,d2
+        lsr.l   #3,d2
+        add.l   d2,d1
+        move.l  a0,a4
+        add.l   IMG_DATA(a0),a4
+        add.l   d1,a4                           ; its byte in the first plane
+        mulu.w  IMG_H(a0),d0                    ; a plane's bytes
+        move.w  d6,d2
+        not.w   d2
+        and.w   #7,d2                           ; its bit: the leftmost pixel in bit 7
+        moveq   #0,d3
+        moveq   #0,d1                           ; the plane
+        move.w  IMG_PLANES(a0),d4
+        bra.s   .next
+.plane: btst    d2,(a4)
+        beq.s   .zero
+        bset    d1,d3
+.zero:  add.l   d0,a4
+        addq.w  #1,d1
+.next:  dbf     d4,.plane
+        movem.l (sp)+,d0-d2/d4/a4
+        rts
+
+; ════════════════════════════════════════════════════════════════════════
+; Songs: a .n68s in a little player, played by the ROM
+; ════════════════════════════════════════════════════════════════════════
+
+open_music:
+        movem.l d0-d3/a0-a3,-(sp)
+        moveq   #KIND_MUSIC,d1
+        bsr     find_window
+        bmi.s   .new
+        bsr     to_front
+        cmp.w   playing,d0                      ; open but stopped: it plays again
+        beq.s   .done
+        bsr     win_ptr
+        move.l  a0,a3
+        bsr     play_song
+        move.l  a3,a0
+        bsr     render_window
+        st      dirty
+        bra.s   .done
+.new:   move.l  a0,a2
+        bsr     new_window
+        bmi.s   .done
+        move.w  #300,W_W(a3)
+        move.w  #134,W_H(a3)
+        bsr     load_song
+        bne.s   .cannot
+        move.w  #1,W_FLAGS(a3)
+        bsr     push_front
+        bsr     play_song
+        move.l  a3,a0
+        bsr     render_window
+        bra.s   .done
+.cannot:
+        bsr     beep
+.done:  movem.l (sp)+,d0-d3/a0-a3
+        rts
+
+; Window A3's song into its buffer → Z set if it is one
+load_song:
+        movem.l d0-d1/a0-a1,-(sp)
+        lea     file_buf,a1
+        move.b  #'/',(a1)+
+        lea     W_PATH(a3),a0
+.path:  move.b  (a0)+,(a1)+
+        bne.s   .path
+        lea     file_buf,a0
+        move.l  W_TEXT(a3),a1
+        move.l  #TEXT_MAX,d1
+        rom     ROM_LOAD
+        tst.l   d0
+        ble.s   .fail
+        move.l  d0,W_TEXTLEN(a3)
+        move.l  W_TEXT(a3),a0
+        cmp.l   #"N68S",(a0)
+        bne.s   .fail
+        moveq   #0,d0
+        bra.s   .done
+.fail:  moveq   #1,d0
+.done:  movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+; Window D0's song (A3) starts, any other stops
+play_song:
+        movem.l d0-d1/a0,-(sp)
+        bsr     stop_song
+        move.l  W_TEXT(a3),a0
+        moveq   #1,d1                           ; round and round
+        rom     ROM_MUSICPLAY
+        tst.l   d0
+        bne.s   .done
+        move.l  (sp),d0
+        move.w  d0,playing
+.done:  movem.l (sp)+,d0-d1/a0
+        rts
+
+stop_song:
+        movem.l d0-d1/a0/a3,-(sp)
+        move.w  playing,d0
+        bmi.s   .done
+        move.w  #-1,playing
+        rom     ROM_MUSICSTOP
+        bsr     win_ptr                         ; its window: drawn as stopped
+        move.l  a0,a3
+        tst.w   W_FLAGS(a3)
+        beq.s   .done
+        bsr     render_window
+        st      dirty
+.done:  movem.l (sp)+,d0-d1/a0/a3
+        rts
+
+; Each frame: the playing song's window shows where it is and which channels sound
+update_song:
+        movem.l d0/a0,-(sp)
+        move.w  playing,d0
+        bmi.s   .done
+        move.l  frame,d0
+        and.w   #3,d0
+        bne.s   .done
+        move.w  playing,d0
+        bsr     win_ptr
+        bsr     render_window
+        st      dirty
+.done:  movem.l (sp)+,d0/a0
+        rts
+
+; Window A3's Play / Stop button → D0–D3
+song_button:
+        moveq   #56,d0
+        move.w  W_H(a3),d1
+        sub.w   #32,d1
+        moveq   #76,d2
+        moveq   #22,d3
+        rts
+
+; The player: the song's name, where it is, a light for each channel, and Play or Stop
+render_music:
+        movem.l d0-d7/a0-a2,-(sp)
+        moveq   #0,d0
+        moveq   #TITLE_H,d1
+        move.w  W_W(a3),d2
+        move.w  W_H(a3),d3
+        subq.w  #1,d3
+        bsr     set_clip
+        lea     icons+(I_MUSIC*1024),a0
+        moveq   #14,d0
+        moveq   #TITLE_H+12,d1
+        moveq   #32,d2
+        moveq   #32,d3
+        bsr     draw_pic
+        move.l  W_TEXT(a3),a2                   ; its title, or the file's name
+        move.l  a2,a0
+        add.l   $28(a2),a0
+        tst.b   (a0)
+        bne.s   .titled
+        bsr     window_title
+.titled:
+        lea     line_buf,a1
+        move.w  W_W(a3),d0
+        sub.w   #70,d0
+        moveq   #1,d3
+        bsr     fit_text
+        lea     line_buf,a0
+        moveq   #56,d0
+        moveq   #TITLE_H+12,d1
+        moveq   #C_TEXT,d2
+        bsr     draw_text
+        ; where it is
+        bsr     my_number                       ; → D7 = this window's number
+        lea     txt_stopped,a0
+        cmp.w   playing,d7
+        bne.s   .where
+        rom     ROM_MUSICPOS
+        tst.l   d0
+        bmi.s   .where
+        lea     line_buf,a1
+        lea     txt_position,a0
+.c1:    move.b  (a0)+,(a1)+
+        bne.s   .c1
+        subq.l  #1,a1
+        move.l  d0,d4
+        swap    d0
+        and.l   #$FFFF,d0
+        addq.l  #1,d0
+        bsr     put_number
+        lea     txt_of,a0
+.c2:    move.b  (a0)+,(a1)+
+        bne.s   .c2
+        subq.l  #1,a1
+        moveq   #0,d0
+        move.w  $0C(a2),d0
+        bsr     put_number
+        lea     txt_row,a0
+.c3:    move.b  (a0)+,(a1)+
+        bne.s   .c3
+        subq.l  #1,a1
+        moveq   #0,d0
+        move.w  d4,d0
+        bsr     put_number
+        clr.b   (a1)
+        lea     line_buf,a0
+.where: moveq   #56,d0
+        moveq   #TITLE_H+28,d1
+        moveq   #C_TEXTDIM,d2
+        moveq   #0,d3
+        bsr     draw_text
+        ; a light for each channel: green while it sounds
+        moveq   #0,d6
+        move.w  $06(a2),d5
+        cmp.w   #16,d5
+        bls.s   .lights
+        moveq   #16,d5
+.lights:
+        cmp.w   d5,d6
+        bhs.s   .button
+        moveq   #C_GREY,d4
+        cmp.w   playing,d7
+        bne.s   .light
+        lea     AUD,a0
+        move.w  d6,d0
+        mulu.w  #AUD_VOICE,d0
+        btst    #0,AUD_CMD+3(a0,d0.l)
+        beq.s   .light
+        moveq   #C_GREEN,d4
+.light: move.w  d6,d0
+        mulu.w  #12,d0
+        add.w   #56,d0
+        moveq   #TITLE_H+46,d1
+        moveq   #8,d2
+        moveq   #8,d3
+        bsr     fill_rect
+        addq.w  #1,d6
+        bra.s   .lights
+.button:
+        bsr     song_button
+        moveq   #C_ACCENT,d4
+        bsr     fill_rect
+        moveq   #C_WHITE,d4
+        bsr     round_corners_c
+        lea     txt_play,a0
+        cmp.w   playing,d7
+        bne.s   .label
+        lea     txt_stop,a0
+.label: moveq   #1,d3
+        move.w  d0,d4
+        bsr     text_width
+        neg.w   d0
+        add.w   #76,d0
+        asr.w   #1,d0
+        add.w   d4,d0
+        addq.w  #6,d1
+        moveq   #C_WHITE,d2
+        bsr     draw_text
+        movem.l (sp)+,d0-d7/a0-a2
+        rts
+
+; → D7 = window A3's number
+my_number:
+        move.l  a3,d7
+        sub.l   #wins,d7
+        divu.w  #W_SIZE,d7
+        and.l   #$FFFF,d7
+        rts
+
 ; The About box: NovaOS's star, its name and an OK button
 render_about:
         movem.l d0-d4/a0,-(sp)
@@ -2890,6 +4531,8 @@ ZOOM_X          equ     27
 on_zoom:
         cmp.w   #KIND_ABOUT,W_KIND(a3)
         beq.s   .no
+        cmp.w   #KIND_MUSIC,W_KIND(a3)
+        beq.s   .no
         move.w  mouse_x,d0
         sub.w   W_X(a3),d0
         sub.w   #ZOOM_X-2,d0
@@ -2954,6 +4597,8 @@ go_into:
 toggle_zoom:
         movem.l d0/a0,-(sp)
         cmp.w   #KIND_ABOUT,W_KIND(a3)
+        beq.s   .done
+        cmp.w   #KIND_MUSIC,W_KIND(a3)
         beq.s   .done
         tst.w   W_ZOOMED(a3)
         beq.s   .zoom
@@ -3111,6 +4756,30 @@ press:  movem.l d0-d7/a0-a3,-(sp)
         bsr     close_window
         bra     .done
 .corner:
+        cmp.w   #KIND_MUSIC,W_KIND(a3)          ; a song: its Play / Stop button
+        bne.s   .notsong
+        movem.w d0-d1,-(sp)
+        bsr     song_button
+        movem.w (sp)+,d4-d5
+        sub.w   d0,d4
+        bmi     .done
+        cmp.w   d2,d4
+        bge     .done
+        sub.w   d1,d5
+        bmi     .done
+        cmp.w   d3,d5
+        bge     .done
+        move.w  d7,d0
+        cmp.w   playing,d0
+        bne.s   .play
+        bsr     stop_song
+        bra.s   .shown
+.play:  bsr     play_song
+.shown: move.l  a3,a0
+        bsr     render_window
+        st      dirty
+        bra     .done
+.notsong:
         move.w  W_W(a3),d2                      ; the sizing corner
         sub.w   d0,d2
         cmp.w   #GRIP,d2
@@ -3553,11 +5222,27 @@ open_entry:
         lea     path_buf,a0
         bsr     launch
         bra.s   .done
-.other: cmp.w   #I_PIC,d0                       ; pictures and music: not yet
-        beq.s   .cannot
-        cmp.w   #I_MUSIC,d0
-        beq.s   .cannot
-        lea     path_buf,a0                     ; the rest as text
+.other: cmp.w   #I_PIC,d0                       ; a picture: PNG or .n68i
+        bne.s   .notpic
+        lea     ext_png,a1
+        bsr     has_ext
+        beq.s   .pic
+        lea     ext_n68i,a1
+        bsr     has_ext
+        bne.s   .cannot
+.pic:   lea     path_buf,a0
+        bsr     open_picture
+        bra.s   .done
+.notpic:
+        cmp.w   #I_MUSIC,d0                     ; a song: .n68s
+        bne.s   .text
+        lea     ext_n68s,a1
+        bsr     has_ext
+        bne.s   .cannot
+        lea     path_buf,a0
+        bsr     open_music
+        bra.s   .done
+.text:  lea     path_buf,a0                     ; the rest as text
         bsr     open_text
         bra.s   .done
 .cannot:
@@ -3711,9 +5396,21 @@ load_cfg:
         bne.s   .notext
         bsr     load_text                       ; a text: read again, or gone
         beq.s   .front
-        clr.w   W_FLAGS(a3)
+.gone:  clr.w   W_FLAGS(a3)
         bra.s   .next
 .notext:
+        cmp.w   #KIND_PICTURE,W_KIND(a3)
+        bne.s   .notpic
+        bsr     load_picture
+        beq.s   .front
+        bra.s   .gone
+.notpic:
+        cmp.w   #KIND_MUSIC,W_KIND(a3)
+        bne.s   .notsong
+        bsr     load_song
+        beq.s   .front
+        bra.s   .gone
+.notsong:
         cmp.w   #KIND_FOLDER,W_KIND(a3)
         bne.s   .front
         move.l  a3,a0
@@ -3905,6 +5602,15 @@ txt_h_name:     dc.b    "Name",0
 txt_h_size:     dc.b    "Size",0
 txt_h_date:     dc.b    "Modified",0
 txt_dashes:     dc.b    "--",0
+txt_play:       dc.b    "Play",0
+txt_stop:       dc.b    "Stop",0
+txt_stopped:    dc.b    "Stopped",0
+txt_position:   dc.b    "Position ",0
+txt_of:         dc.b    " of ",0
+txt_row:        dc.b    ", row ",0
+ext_png:        dc.b    "png",0
+ext_n68i:       dc.b    "n68i",0
+ext_n68s:       dc.b    "n68s",0
 txt_drive:      dc.b    "Nova HD",0
 txt_about_title:
                 dc.b    "About NovaOS",0
@@ -3922,6 +5628,7 @@ font:       incbin  "font.bin"
         even
 icons:      incbin  "icons.bin"
 pictures:   incbin  "pictures.bin"
+dither:     incbin  "dither.bin"
         even
 
         bss
@@ -3966,6 +5673,30 @@ list_size:  ds.w    1
 list_date:  ds.w    1
 clock:      ds.w    1
 busy:       ds.w    1
+playing:    ds.w    1                           ; the window whose song plays, −1 = none
+png_file:   ds.l    1
+png_idat:   ds.l    1
+png_raw:    ds.l    1
+png_out:    ds.l    1
+png_w:      ds.l    1
+png_h:      ds.l    1
+png_row:    ds.l    1
+png_rows:   ds.l    1
+png_bpp:    ds.w    1
+png_depth:  ds.w    1
+png_ctype:  ds.w    1
+png_pal:    ds.l    256
+inf_sp:     ds.l    1
+inf_start:  ds.l    1
+inf_end:    ds.l    1
+inf_lencode:
+            ds.w    16+320+512
+inf_distcode:
+            ds.w    16+320+512
+inf_lengths:
+            ds.w    320
+inf_offs:   ds.w    17
+pic_cols:   ds.w    2048
 new_windows:
             ds.w    1                           ; 0: a folder opens in its window, 1: in a new one
 zcount:     ds.w    1

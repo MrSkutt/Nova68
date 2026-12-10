@@ -39,14 +39,15 @@
     <NativeFileReference Include="$(NativeDir)/build/generated/m68kops.c" />
   </ItemGroup>
 
-  <!-- The examples' programs and songs, the drive the page starts with: examples.zip beside the page -->
+  <!-- The examples' programs, songs, pictures and sources, the drive the page starts with (NovaOS
+       opens them all): examples.zip beside the page -->
   <Target Name="PackExamples" AfterTargets="Publish">
     <PropertyGroup>
       <ExamplesDir>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../examples'))</ExamplesDir>
       <ExamplesStage>$(IntermediateOutputPath)examples-drive</ExamplesStage>
     </PropertyGroup>
     <ItemGroup>
-      <DriveFile Include="$(ExamplesDir)/**/*.n68;$(ExamplesDir)/**/*.n68s" Exclude="$(ExamplesDir)/**/bin/**;$(ExamplesDir)/**/obj/**" />
+      <DriveFile Include="$(ExamplesDir)/**/*.n68;$(ExamplesDir)/**/*.n68s;$(ExamplesDir)/**/*.png;$(ExamplesDir)/**/*.n68i;$(ExamplesDir)/**/*.s;$(ExamplesDir)/**/*.i;$(ExamplesDir)/**/*.bas" Exclude="$(ExamplesDir)/**/bin/**;$(ExamplesDir)/**/obj/**" />
     </ItemGroup>
     <RemoveDir Directories="$(ExamplesStage)" />
     <Copy SourceFiles="@(DriveFile)" DestinationFiles="@(DriveFile->'$(ExamplesStage)/%(RecursiveDir)%(Filename)%(Extension)')" />
