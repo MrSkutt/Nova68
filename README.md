@@ -4,7 +4,7 @@
 
 Nova 68 is an emulator for a computer that never existed. It has a real 68040 CPU with an FPU, 128 MB of flat RAM, tile layers, 256 hardware sprites, a "copper" line list, a 32-voice synth sound chip and a small system ROM. Everything is memory-mapped, documented and predictable, so you write 68k code with the built-in assembler (or rmac or vasm), run it, and see and hear the result straight away.
 
-![Greenwood, a platform game in assembler: Pip the gnome in a forest of many layers](docs/images/greenwood.png)
+![Greenwood, a platform game in assembler: Pip the gnome runs through a forest of many layers, gathering acorns and jumping beetles and pits](docs/images/greenwood.gif)
 
 **[Try it in your browser](https://mrskutt.github.io/Nova68/)**: the machine with all the examples. Straight to [the platform game Greenwood](https://mrskutt.github.io/Nova68/?run=asm/greenwood/greenwood.n68), [the demo Overdrive](https://mrskutt.github.io/Nova68/?run=asm/overdrive/overdrive.n68) or [the game Nova Blaster](https://mrskutt.github.io/Nova68/?run=basic/blaster/blaster.n68).
 
@@ -42,7 +42,9 @@ Nova 68 is an emulator for a computer that never existed. It has a real 68040 CP
   The debugger steps through the Basic lines.
 - **Tracker music:** songs from the tracker in AMOS Like Basic are converted with `nova68-convert` and played by the ROM's 68k player. A comparison tool plays every bundled song in both, sample by sample: some match bit for bit and the rest differ by at most about −50 dB.
 
-![The oldskool demo: a sine scroller with a rainbow from the line list, raster bars and stars](docs/images/demo.png)
+![Overdrive, a demo in five parts: 4096 stars in 3D, a plasma under all 256 sprites, a rotozoomer, a shaded icosahedron with a sine scroller, and a scroller rolled round a tube of rasters](docs/images/overdrive.gif)
+
+*Recorded in the machine with Cmd+G; `tools/readme_gifs.cs` makes them again.*
 
 ## Download
 
