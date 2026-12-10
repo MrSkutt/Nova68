@@ -4,9 +4,10 @@
 ; program list). A menu bar with a clock, the drive on the desktop, and windows onto its
 ; folders: they are dragged by their title bars, sized from their bottom right corner,
 ; scrolled with the wheel, brought to the front with a click and closed with the red
-; button. A double-click opens a folder, a Basic program (built into a program beside it by the
-; host's BUILD, if that is older, and run; its errors shown, and the line they are on), a text
-; (source, notes) in a window that shows it with its lines numbered, a picture (PNG, read here: inflate and all, or .n68i),
+; button. A double-click opens a folder, a Basic program or an assembler source (built into a
+; program beside it by the host's BUILD, if that is older, and run; its errors shown, and the
+; line they are on; with Cmd, Ctrl or Alt, shown as text), a text (includes, notes) in a window
+; that shows it with its lines numbered, a picture (PNG, read here: inflate and all, or .n68i),
 ; a song (.n68s) in a little player, or starts a program: the ROM
 ; runs it (ROM_RUN), and when it ends, starts NovaOS again, which finds its windows as they
 ; were (novaos.cfg). The green button, or a double-click on the title bar, makes a window as
@@ -5647,15 +5648,19 @@ open_entry:
         bsr     open_window
         bra     .done
 .here:  bsr     go_into
-        bra.s   .done
+        bra     .done
 .notfolder:
         cmp.w   #I_APP,d0
         bne.s   .other
         lea     path_buf,a0
         bsr     launch
         bra.s   .done
-.other: cmp.w   #I_BAS,d0                       ; Basic: built, if it has to be, and run
+.other: move.l  a2,a0                           ; Basic or assembler: built, if it has to be, and
+        bsr     is_source                       ; run; with Cmd, Ctrl or Alt, shown as text
         bne.s   .notbas
+        move.w  INP+INP_MODS,d1
+        and.w   #INP_CTRL_KEY|INP_GUI|INP_ALT,d1
+        bne     .text
         lea     path_buf,a0
         bsr     build_run
         bra     .done
