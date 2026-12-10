@@ -342,7 +342,17 @@ def check(c='text'):
         p.put(x, y, c); p.put(x, y - 1, c)
     return p
 
-PICTURES = [('pointer', pointer()), ('busy', busy()), ('close', button('red', 'reddark')),
+def back_button(down=False):
+    """A small rounded button with a chevron pointing left: up a folder."""
+    p = Pic(16, 13)
+    p.rrect(0, 0, 16, 13, 3, 'buttonedge')
+    p.rrect(1, 1, 14, 11, 2, 'grey' if down else 'button')
+    for k in range(4):
+        p.put(6 + k, 6 - k, 'text'); p.put(6 + k, 6 + k, 'text')
+        p.put(7 + k, 6 - k, 'text'); p.put(7 + k, 6 + k, 'text')
+    return p
+
+PICTURES = [('pointer', pointer()), ('back', back_button()), ('backdown', back_button(True)), ('busy', busy()), ('close', button('red', 'reddark')),
             ('closedown', button('reddark', 'reddark')), ('closeoff', button('grey', 'greydark')),
             ('zoom', button('green', 'greendark')), ('zoomdown', button('greendark', 'greendark')),
             ('zoomoff', button('grey', 'greydark')), ('check', check()), ('checkwhite', check('white')),
