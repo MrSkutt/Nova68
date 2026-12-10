@@ -14,6 +14,7 @@ public enum WindowAction
     Drop,       // a file was dropped on the window: see DroppedFile
     Screenshot, // Cmd/Ctrl+S
     Record,     // Cmd/Ctrl+R: a recording starts or stops
+    RecordGif,  // Cmd/Ctrl+G: a GIF starts or stops
 }
 
 /// <summary>
@@ -24,7 +25,7 @@ public enum WindowAction
 /// <remarks>
 /// The host keeps some keys for itself: F12 resets, Cmd+F / F11 / Alt+Enter switch to full
 /// screen, Cmd+P changes the scaling, Cmd+T the picture tube look, Cmd+B the monitor round the picture, Cmd+S saves a
-/// screenshot, Cmd+R starts and stops a recording, and Cmd+Q (Ctrl+Q elsewhere), Esc (while
+/// screenshot, Cmd+R starts and stops a recording, Cmd+G a GIF, and Cmd+Q (Ctrl+Q elsewhere), Esc (while
 /// <see cref="EscQuits"/> is on) or closing the window quits. The rest goes to the machine.
 /// </remarks>
 public sealed unsafe class MachineWindow : IDisposable
@@ -118,6 +119,11 @@ public sealed unsafe class MachineWindow : IDisposable
                     if (e.key.key == SDL_Keycode.SDLK_R && cmd)
                     {
                         if (!e.key.repeat) result = WindowAction.Record;
+                        break;
+                    }
+                    if (e.key.key == SDL_Keycode.SDLK_G && cmd)
+                    {
+                        if (!e.key.repeat) result = WindowAction.RecordGif;
                         break;
                     }
                     if (e.key.key == SDL_Keycode.SDLK_F12)
@@ -315,10 +321,10 @@ public sealed unsafe class MachineWindow : IDisposable
     }
 
     /// <summary>The time recorded, shown in the title with a blinking red dot in the corner; null when not recording.</summary>
-    public void SetRecording(TimeSpan? length)
+    public void SetRecording(TimeSpan? length, string label = "REC")
     {
         _recording = length is not null;
-        var text = length is { } t ? $"● REC {(int)t.TotalMinutes}:{t.Seconds:00}" : null;
+        var text = length is { } t ? $"● {label} {(int)t.TotalMinutes}:{t.Seconds:00}" : null;
         if (text == _recordingText) return;
         _recordingText = text;
         ShowTitle();

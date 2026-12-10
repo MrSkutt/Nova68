@@ -109,6 +109,101 @@ public class RecordingTests
         finally { File.Delete(path); }
     }
 
+    // ── GIF ──────────────────────────────────────────────────────────
+
+    // Each picture of a GIF as it shows, and how long, read back by Skia
+    private static List<(uint[] Pixels, int Ms)> ReadGif(byte[] gif)
+    {
+        using var codec = SkiaSharp.SKCodec.Create(new MemoryStream(gif));
+        var info = new SkiaSharp.SKImageInfo(codec.Info.Width, codec.Info.Height, SkiaSharp.SKColorType.Bgra8888, SkiaSharp.SKAlphaType.Premul);
+        using var bitmap = new SkiaSharp.SKBitmap(info);
+        var pictures = new List<(uint[], int)>();
+        for (var f = 0; f < codec.FrameCount; f++)
+        {
+            Assert.Equal(SkiaSharp.SKCodecResult.Success, codec.GetPixels(info, bitmap.GetPixels(), new SkiaSharp.SKCodecOptions(f, f - 1)));
+            pictures.Add((System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(bitmap.GetPixelSpan()).ToArray(), codec.FrameInfo[f].Duration));
+        }
+        return pictures;
+    }
+
+    [Fact]
+    public void A_gif_shows_each_picture_exactly_and_only_what_changed()
+    {
+        const int W = 96, H = 64;
+        var random = new Random(7);
+        var colours = Enumerable.Range(0, 200).Select(_ => 0xFF000000 | (uint)random.Next(0x1000000)).ToArray();
+        var first = Enumerable.Range(0, W * H).Select(_ => colours[random.Next(colours.Length)]).ToArray();   // noise: the codes run out and start again
+        var second = (uint[])first.Clone();
+        for (var y = 10; y < 20; y++)
+            for (var x = 30; x < 50; x++) second[y * W + x] = 0xFFFF00FF;      // a new colour in a small box
+        var third = (uint[])second.Clone();
+        third[5] = colours[3];
+
+        var stream = new MemoryStream();
+        using (var gif = new GifWriter(stream, W, H))
+        {
+            gif.Add(first, 1 / 30.0);
+            gif.Add(second, 1 / 30.0);
+            gif.Add(second, 1 / 30.0);           // the same: the second shows longer
+            gif.Add(third, 1 / 30.0);
+            Assert.Equal(3, gif.Pictures);
+        }
+        var bytes = stream.ToArray();
+        Assert.Equal("GIF89a", Encoding.ASCII.GetString(bytes, 0, 6));
+        Assert.Equal(0x3B, bytes[^1]);
+
+        var shown = ReadGif(bytes);
+        Assert.Equal(3, shown.Count);
+        Assert.Equal(first, shown[0].Pixels);
+        Assert.Equal(second, shown[1].Pixels);
+        Assert.Equal(third, shown[2].Pixels);
+        Assert.Equal([30, 70, 30], shown.Select(s => s.Ms));        // hundredths counted from the start: 3, 7, 10
+    }
+
+    [Fact]
+    public void A_gif_of_many_colours_chooses_255_and_keeps_them_while_the_picture_stands_still()
+    {
+        const int W = 128, H = 64;
+        var picture = new uint[W * H];
+        for (var y = 0; y < H; y++)
+            for (var x = 0; x < W; x++) picture[y * W + x] = 0xFF000000 | (uint)(x * 2 << 16 | y * 4 << 8 | (x + y) & 255);
+        Assert.True(picture.Distinct().Count() > 255);
+
+        var stream = new MemoryStream();
+        using (var gif = new GifWriter(stream, W, H))
+            for (var i = 0; i < 5; i++) gif.Add(picture, 1 / 30.0);
+        var shown = ReadGif(stream.ToArray());
+        Assert.Single(shown);
+        Assert.InRange(shown[0].Pixels.Distinct().Count(), 100, 255);
+        var worst = shown[0].Pixels.Zip(picture, (a, b) => new[] { 16, 8, 0 }.Max(s => Math.Abs((int)(a >> s & 255) - (int)(b >> s & 255)))).Max();
+        Assert.InRange(worst, 0, 24);
+    }
+
+    [Fact]
+    public async Task A_gif_recording_takes_every_other_frame_made_larger()
+    {
+        var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"nova68-gif-{Guid.NewGuid():N}.gif");
+        try
+        {
+            var recorder = new GifRecorder(path, 8, 4);
+            var picture = (uint[])Tiny.Clone();
+            for (var i = 0; i < 12; i++)
+            {
+                picture[0] = 0xFF000000 | (uint)(i * 20);        // a new picture every frame
+                recorder.Add(picture, 4, 2, [], null, null);
+            }
+            Assert.Equal(0.2, recorder.Length.TotalSeconds, 3);
+            await recorder.StopAsync();
+            var shown = ReadGif(File.ReadAllBytes(path));
+            Assert.Equal(6, shown.Count);
+            Assert.Equal(200, shown.Sum(s => s.Ms));
+            Assert.Equal(0xFF000000u | 40, shown[1].Pixels[0]);
+            Assert.Equal(0xFF000000u | 40, shown[1].Pixels[9]);      // 2 × 2
+            Assert.Equal(0xFFC0C0C0u, shown[5].Pixels[31]);
+        }
+        finally { File.Delete(path); }
+    }
+
     // ── Reading boxes back ───────────────────────────────────────────
 
     private record struct Box(string Type, long At, long Size, int Body);

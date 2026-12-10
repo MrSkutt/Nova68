@@ -14,7 +14,7 @@ public static class MachineRunner
     /// The program's folder is mounted as a drive and the program is started by the ROM.
     /// A source file (.s or .bas) is assembled or compiled first, to a .n68 next to it.
     /// Without --rom the built-in system ROM is used. F12 resets; Cmd+S (Ctrl+S) saves a screenshot and Cmd+R (Ctrl+R)
-    /// starts and stops a recording, in the pictures' and the films' folders; Cmd+Q (Ctrl+Q) or closing the window quits.
+    /// starts and stops a recording, Cmd+G (Ctrl+G) a GIF, in the pictures' and the films' folders; Cmd+Q (Ctrl+Q) or closing the window quits.
     /// With --debug the machine connects to the editor's debugger and starts paused.
     public static int Run(string[] args)
     {
@@ -70,16 +70,16 @@ public static class MachineRunner
         var clock = Stopwatch.StartNew();
         long framesRun = 0;
         var crtVersion = machine.Video.CrtVersion;
-        Recorder? recorder = null;
+        IRecording? recorder = null;
         var saving = new List<Task>();
 
         while (window.PollEvents(machine.Input) is var action && action != WindowAction.Quit)
         {
             if (action == WindowAction.Screenshot)
                 saving.Add(SaveScreenshot(window, machine, name));
-            if (action == WindowAction.Record)
+            if (action is WindowAction.Record or WindowAction.RecordGif)
             {
-                if (recorder is null) recorder = StartRecording(window, machine, name);
+                if (recorder is null) recorder = StartRecording(window, machine, name, action == WindowAction.RecordGif);
                 else
                 {
                     saving.Add(StopRecording(window, recorder));
@@ -160,7 +160,7 @@ public static class MachineRunner
                     machine.Audio.FrameSamples, window.Crt, window.Frame);
                 ran = true;
             }
-            window.SetRecording(recorder?.Length);
+            window.SetRecording(recorder?.Length, recorder?.Label ?? "");
 
             if (ran)
                 window.Present(machine.Screen, machine.Video.ScreenWidth, machine.Video.ScreenHeight);
@@ -204,13 +204,25 @@ public static class MachineRunner
         });
     }
 
-    private static Recorder? StartRecording(MachineWindow window, Machine machine, string name)
+    // A movie: as the window shows it, at about 720 rows. A GIF: the machine's own pixels (256 colours
+    // leave no room for the tube or a monitor), at about 360 rows, which a web page shows as it is
+    private static IRecording? StartRecording(MachineWindow window, Machine machine, string name, bool gif)
     {
-        var (w, h) = PictureComposer.SizeFor(machine.Video.ScreenWidth, machine.Video.ScreenHeight, window.Frame is not null);
+        int sw = machine.Video.ScreenWidth, sh = machine.Video.ScreenHeight;
         try
         {
-            var recorder = new Recorder(NewFile(Environment.SpecialFolder.MyVideos, name, ".mov"), w, h, machine.Audio.SampleRate);
-            window.SetRecording(TimeSpan.Zero);
+            IRecording recorder;
+            if (gif)
+            {
+                var (w, h) = PictureComposer.SizeFor(sw, sh, false, 360);
+                recorder = new GifRecorder(NewFile(Environment.SpecialFolder.MyPictures, name, ".gif"), w, h);
+            }
+            else
+            {
+                var (w, h) = PictureComposer.SizeFor(sw, sh, window.Frame is not null);
+                recorder = new Recorder(NewFile(Environment.SpecialFolder.MyVideos, name, ".mov"), w, h, machine.Audio.SampleRate);
+            }
+            window.SetRecording(TimeSpan.Zero, recorder.Label);
             return recorder;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -220,7 +232,7 @@ public static class MachineRunner
         }
     }
 
-    private static Task StopRecording(MachineWindow window, Recorder recorder)
+    private static Task StopRecording(MachineWindow window, IRecording recorder)
     {
         window.SetRecording(null);
         window.ShowNotice("saving the recording…", 3600);

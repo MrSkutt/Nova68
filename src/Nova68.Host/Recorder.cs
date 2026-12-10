@@ -3,13 +3,32 @@ using System.Diagnostics;
 
 namespace Nova68.Host;
 
+/// <summary>A recording that runs: a movie (<see cref="Recorder"/>) or a GIF (<see cref="GifRecorder"/>).</summary>
+public interface IRecording
+{
+    /// <summary>A frame the machine ran: its picture, its sound, and how the window shows it.</summary>
+    void Add(uint[] pixels, int width, int height, ReadOnlySpan<float> sound, CrtFilter.Look? look, MonitorFrame? frame);
+
+    /// <summary>The time recorded.</summary>
+    TimeSpan Length { get; }
+
+    /// <summary>Why it could not be written (a full disk, say), or null.</summary>
+    string? Error { get; }
+
+    /// <summary>What the title shows while it runs.</summary>
+    string Label { get; }
+
+    /// <summary>Ends it and finishes the file; returns the file to show.</summary>
+    Task<string> StopAsync(bool convert = true);
+}
+
 /// <summary>
 /// Records the machine: every frame it runs, as the window shows it, and its sound. The pictures
 /// are drawn and made into JPEGs on the other cores and written in order into a QuickTime movie, so
 /// the recording keeps every frame even if the computer falls behind (the machine then waits).
 /// When it stops, the movie is made into an MP4 if the computer can (ffmpeg, or a Mac's avconvert).
 /// </summary>
-public sealed class Recorder
+public sealed class Recorder : IRecording
 {
     public const int Fps = 60;
 
@@ -32,6 +51,8 @@ public sealed class Recorder
         _room = new SemaphoreSlim(Math.Max(4, Environment.ProcessorCount * 2));
         _writer = Task.Factory.StartNew(Write, TaskCreationOptions.LongRunning);
     }
+
+    public string Label => "REC";
 
     public int Width => _width;
     public int Height => _height;
