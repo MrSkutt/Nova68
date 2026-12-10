@@ -369,10 +369,11 @@ public class NovaOSTests
     public void The_Control_Panels_settings_in_novaos_cfg_are_put_into_effect_when_NovaOS_starts()
     {
         var dir = DriveWith("red.png", Png(Enumerable.Repeat(0xFFFF0000u, 64).ToArray(), 8, 8));
-        var cfg = new List<byte>("NOS4"u8.ToArray());
+        var cfg = new List<byte>("NOS5"u8.ToArray());
         void Word(int v) { cfg.Add((byte)(v >> 8)); cfg.Add((byte)v); }
         Word(0);                                                // folders in the same window
         Word(3); Word(2); Word(0); Word(4); Word(3);             // sunset, pink, slow, the arcade monitor, the Atari's
+        Word(1);                                                // 1280 × 720
         var picture = new byte[128];
         "red.png"u8.CopyTo(picture);
         cfg.AddRange(picture);
@@ -381,11 +382,12 @@ public class NovaOSTests
         try
         {
             using var m = Boot(dir);
+            Assert.Equal((1280, 720), (m.Video.ScreenWidth, m.Video.ScreenHeight));
             Assert.Equal(2, m.Video.CrtMode);                   // the picture tube on, as the arcade monitor
             Assert.Equal([75, 30, 70, 40, 135, 70], m.Video.CrtPercent);
             Assert.Equal(3u, m.Bus.Read16(0xFF01_002E));       // VID_FRAME: the Atari's monitor
             Assert.Equal(0xFFDE4896u, m.Bus.Read32(0xFF01_1000 + 9 * 4));   // the accent: pink
-            Assert.Equal(0xFF0000u, Pixel(m, 4, 350));          // the desktop: the red picture, tiled
+            Assert.Equal(0xFF0000u, Pixel(m, 4, 700));          // the desktop: the red picture, tiled
         }
         finally { Directory.Delete(dir, true); }
     }
