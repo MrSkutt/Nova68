@@ -98,6 +98,8 @@ DRAG_SIZE       equ     2
 DRAG_CLOSE      equ     3
 DRAG_ZOOM       equ     4
 DRAG_BACK       equ     5
+DRAG_THUMB      equ     6                       ; a scroll bar's thumb
+DRAG_PAGE       equ     7                       ; a scroll bar above or below its thumb, held
 
 ; the menus' actions
 ACT_ABOUT       equ     1
@@ -1839,24 +1841,10 @@ scroll_bar:
         add.w   d2,d5                           ; the bar's x
         move.w  d5,d0
         moveq   #SB_W,d2
-        moveq   #0,d6
-        move.w  d3,d6                           ; the visible height
         moveq   #C_TRACK,d4
         bsr     fill_rect
-        move.l  W_CONTENT(a3),d7
-        cmp.l   d6,d7
-        ble.s   .done
-        move.l  d6,d4                           ; the thumb's height: visible² / all
-        mulu.l  d6,d4
-        divul.l d7,d4
-        cmp.l   #16,d4
-        bge.s   .th
-        moveq   #16,d4
-.th:    move.l  d6,d2                           ; its place: scroll · (visible − thumb) / (all − visible)
-        sub.l   d4,d2
-        mulu.l  W_SCROLL(a3),d2
-        sub.l   d6,d7
-        divul.l d7,d2
+        bsr     thumb_place                     ; → D2 its top, D4 its height
+        beq.s   .done
         add.w   d2,d1
         move.w  d5,d0
         addq.w  #2,d0
@@ -1867,6 +1855,155 @@ scroll_bar:
         moveq   #C_THUMB,d4
         bsr     fill_rect
 .done:  movem.l (sp)+,d0-d7
+        rts
+
+; Window A3's scroll bar → D2 = its thumb's top (from the contents' top), D4 = its height, D6 = the
+; height shown, D7 = all of it (pixels); Z set if it all shows, and there is no thumb
+thumb_place:
+        movem.l d0-d1/d3,-(sp)
+        bsr     content_box
+        moveq   #0,d6
+        move.w  d3,d6
+        move.l  W_CONTENT(a3),d7
+        moveq   #0,d2
+        moveq   #0,d4
+        cmp.l   d6,d7
+        ble.s   .none
+        move.l  d6,d4                           ; its height: shown² / all
+        mulu.l  d6,d4
+        divul.l d7,d4
+        cmp.l   #16,d4
+        bge.s   .th
+        moveq   #16,d4
+.th:    move.l  d6,d2                           ; its top: scroll · (shown − thumb) / (all − shown)
+        sub.l   d4,d2
+        ble.s   .none
+        mulu.l  W_SCROLL(a3),d2
+        move.l  d7,d0
+        sub.l   d6,d0
+        divul.l d0,d2
+        moveq   #1,d0                           ; Z clear
+        bra.s   .done
+.none:  moveq   #0,d2
+        moveq   #0,d0                           ; Z set
+.done:  movem.l (sp)+,d0-d1/d3
+        rts
+
+; A press at D0, D1 (in window A3, number D7) on its scroll bar: on the thumb it is dragged, above
+; or below it the contents move a page, and again while it is held → Z clear if it was on the bar
+bar_press:
+        movem.l d0-d7,-(sp)
+        cmp.w   #KIND_FOLDER,W_KIND(a3)
+        beq.s   .bar
+        cmp.w   #KIND_TEXT,W_KIND(a3)
+        bne.s   .no
+.bar:   move.w  d0,d4
+        move.w  d1,d5
+        bsr     content_box
+        add.w   d2,d0                           ; the bar's x
+        cmp.w   d0,d4
+        blt.s   .no
+        sub.w   d1,d5                           ; from the contents' top
+        bmi.s   .no
+        cmp.w   d3,d5
+        bge.s   .no
+        move.w  d7,drag_win
+        bsr     thumb_place                     ; → D2 its top, D4 its height
+        beq.s   .yes                            ; all of it shows: nothing to move
+        sub.w   d2,d5
+        bmi.s   .above
+        cmp.w   d4,d5
+        bge.s   .below
+        move.w  #DRAG_THUMB,drag                ; on the thumb: where on it
+        move.w  d5,drag_dy
+        bra.s   .yes
+.above: moveq   #-1,d0
+        bra.s   .page
+.below: moveq   #1,d0
+.page:  move.w  d0,drag_dx                      ; which way
+        move.w  #DRAG_PAGE,drag
+        bsr     page_scroll
+        move.l  frame,d0                        ; held: again after a moment
+        add.l   #REPEAT_FIRST,d0
+        move.l  d0,repeat_at
+.yes:   moveq   #1,d0
+        bra.s   .done
+.no:    moveq   #0,d0
+.done:  movem.l (sp)+,d0-d7
+        rts
+
+REPEAT_FIRST    equ     20                      ; frames before a held scroll bar repeats
+REPEAT_NEXT     equ     4                       ; and between its pages after that
+
+; Window A3's contents a page up (drag_dx −1) or down (1)
+page_scroll:
+        movem.l d0-d3/a0,-(sp)
+        bsr     content_box
+        sub.w   #LINE_H,d3                      ; a page, less a line
+        ext.l   d3
+        tst.w   drag_dx
+        bpl.s   .down
+        neg.l   d3
+.down:  move.l  W_SCROLL(a3),d0
+        add.l   d3,W_SCROLL(a3)
+        bsr     clamp_scroll
+        cmp.l   W_SCROLL(a3),d0
+        beq.s   .done
+        move.l  a3,a0
+        bsr     render_window
+        st      dirty
+.done:  movem.l (sp)+,d0-d3/a0
+        rts
+
+; The scroll bar held (DRAG_THUMB, DRAG_PAGE) while the pointer moves
+bar_held:
+        movem.l d0-d7/a0/a3,-(sp)
+        move.w  drag_win,d0
+        bsr     win_ptr
+        move.l  a0,a3
+        bsr     content_box
+        move.w  mouse_y,d5
+        sub.w   W_Y(a3),d5
+        sub.w   d1,d5                           ; the pointer, from the contents' top
+        bsr     thumb_place                     ; → D2 its top, D4 its height, D6 shown, D7 all
+        beq     .done
+        cmp.w   #DRAG_THUMB,drag
+        bne.s   .page
+        sub.w   drag_dy,d5                      ; the thumb's new top
+        ext.l   d5
+        bpl.s   .top
+        moveq   #0,d5
+.top:   move.l  d6,d1                           ; as far as it goes
+        sub.l   d4,d1
+        cmp.l   d1,d5
+        ble.s   .end
+        move.l  d1,d5
+.end:   sub.l   d6,d7                           ; scroll = top · (all − shown) / (shown − thumb)
+        mulu.l  d7,d5
+        divul.l d1,d5
+        cmp.l   W_SCROLL(a3),d5
+        beq.s   .done
+        move.l  d5,W_SCROLL(a3)
+        bsr     clamp_scroll
+        move.l  a3,a0
+        bsr     render_window
+        st      dirty
+        bra.s   .done
+.page:  move.l  frame,d0                        ; a page at a time, until the thumb reaches the pointer
+        cmp.l   repeat_at,d0
+        blo.s   .done
+        add.l   #REPEAT_NEXT,d0
+        move.l  d0,repeat_at
+        tst.w   drag_dx
+        bpl.s   .below
+        cmp.w   d2,d5
+        bge.s   .done
+        bra.s   .move
+.below: add.w   d4,d2
+        cmp.w   d2,d5
+        blt.s   .done
+.move:  bsr     page_scroll
+.done:  movem.l (sp)+,d0-d7/a0/a3
         rts
 
 ; Window A3's contents → D0, D1 (its top left in the window), D2, D3 (its size, without the scroll bar)
@@ -4406,6 +4543,13 @@ handle_mouse:
         st      dirty
         bra     .done
 .held:  move.w  drag,d4
+        cmp.w   #DRAG_THUMB,d4
+        beq.s   .bar
+        cmp.w   #DRAG_PAGE,d4
+        bne.s   .notbar
+.bar:   bsr     bar_held
+        bra     .done
+.notbar:
         cmp.w   #DRAG_MOVE,d4
         bne.s   .notmove
         move.w  drag_win,d0
@@ -4794,6 +4938,8 @@ press:  movem.l d0-d7/a0-a3,-(sp)
         move.w  d3,drag_dy
         bra     .done
 .content:
+        bsr     bar_press
+        bne     .done
         bsr     entry_at
         move.w  d0,d6
         cmp.w   W_SEL(a3),d6
@@ -5645,6 +5791,7 @@ menu_buf:   ds.l    1
 cv_buf:     ds.l    1
 cv_screen:  ds.l    1
 click_time: ds.l    1
+repeat_at:  ds.l    1
 click_target:
             ds.l    1
 scr_w:      ds.w    1
