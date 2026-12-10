@@ -393,6 +393,53 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void A_text_is_edited_saved_and_built_with_Devpacs_keys()
+    {
+        const string source = "        include \"nova68.i\"\n        text\nstart:  rom     ROM_WAITVBL\n        bra.s   start\n";
+        var dir = DriveWith("prog.s", System.Text.Encoding.UTF8.GetBytes(source));
+        var path = Path.Combine(dir, "prog.s");
+        var program = Path.Combine(dir, "prog.n68");
+        try
+        {
+            using var m = Boot(dir);
+            m.Host.Builder = (src, prg) => Nova68.Basic.ProgramBuilder.Build(src, prg, [Path.Combine(Root(), "sdk")]);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Keys(params int[] codes)
+            {
+                foreach (var c in codes) { m.Input.KeyDown(c); Frames(1); }
+                Frames(2);
+                foreach (var c in codes.Reverse()) m.Input.KeyUp(c);
+                Frames(3);
+            }
+            void Type(string text) { m.Input.Text(text); Frames(3); }
+            const int Alt = 0xE2, Cmd = 0xE3, Ctrl = 0xE0, Return = 0x28, Down = 0x51, End = 0x4D;
+            // Alt with the double-click: the source as text, in the editor
+            m.Input.MouseMove(221, 90); Frames(2);
+            m.Input.KeyDown(Alt); Frames(1);
+            for (var k = 0; k < 2; k++) { m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(2); }
+            m.Input.KeyUp(Alt); Frames(10);
+            Type("; mine"); Keys(Return);                       // a line at the top
+            Keys(Down); Keys(End); Keys(Return); Type("nop");   // after "        text", as far in
+            Keys(Alt, 0x16);                                    // Alt+S
+            Assert.Equal("; mine\n        include \"nova68.i\"\n        text\n        nop\nstart:  rom     ROM_WAITVBL\n        bra.s   start\n",
+                File.ReadAllText(path));
+            Keys(Alt, 0x04);                                    // Alt+A: built
+            Frames(10);
+            Assert.True(File.Exists(program));
+            Keys(Ctrl, 0x1C);                                   // Ctrl+Y: the nop out again
+            Keys(Cmd, 0x52);                                    // Cmd+Up: to the top
+            Type("  mvoe d0,d1"); Keys(Return);                 // an error
+            File.Delete(program);
+            Keys(Alt, 0x04);                                    // Alt+A: saved, not built
+            Frames(10);
+            Assert.False(File.Exists(program));
+            Assert.Equal("  mvoe d0,d1\n  ; mine\n        include \"nova68.i\"\n        text\nstart:  rom     ROM_WAITVBL\n        bra.s   start\n",
+                File.ReadAllText(path));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void NovaOS_plays_a_song_in_its_player()
     {
         var dir = DriveWith("song.n68s", File.ReadAllBytes(Path.Combine(Root(), "examples", "asm", "music", "neon_drive.n68s")));
