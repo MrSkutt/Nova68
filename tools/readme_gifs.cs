@@ -6,6 +6,8 @@
 //                               runs the same way every time; searched again if the level changed)
 //   docs/images/overdrive.gif   the five parts of the Overdrive demo, a moment of each; the plasma
 //                               and the rotozoomer, which change every pixel, shorter and at 20 a second
+//   docs/images/neondrive.gif   Neon Drive raced by a bot: the gas held, steering back to the middle
+//                               of the road, over the hills and through the checkpoint halfway
 using System.Runtime.InteropServices;
 using Nova68.Core;
 using Nova68.Host;
@@ -16,6 +18,7 @@ var images = Path.Combine(root, "docs", "images");
 
 Greenwood(Path.Combine(root, "examples", "asm", "greenwood", "greenwood.n68"), Path.Combine(images, "greenwood.gif"), 6.5);
 Overdrive(Path.Combine(root, "examples", "asm", "overdrive", "overdrive.n68"), Path.Combine(images, "overdrive.gif"));
+NeonDrive(Path.Combine(root, "examples", "asm", "neondrive", "neondrive.n68"), Path.Combine(images, "neondrive.gif"));
 
 static Machine Start(string program)
 {
@@ -121,5 +124,38 @@ static void Overdrive(string program, string gifPath)
         }
     }
     gif.Finish();
+    Report(gifPath, gif.Pictures);
+}
+
+// ── Neon Drive ───────────────────────────────────────────────────────
+
+static void NeonDrive(string program, string gifPath)
+{
+    const int From = 1250, Frames = 6 * 60;
+    var header = File.ReadAllBytes(program).AsSpan(0, 10).ToArray();
+    var bss = 0x100000u + (uint)(header[2] << 24 | header[3] << 16 | header[4] << 8 | header[5])
+                        + (uint)(header[6] << 24 | header[7] << 16 | header[8] << 8 | header[9]);
+    using var m = Start(program);
+    var gif = new GifRecorder(gifPath, 640, 360);
+    var steer = 0;
+    for (var f = 0; f < From + Frames; f++)
+    {
+        if (f == 100) m.Input.KeyDown(44);                   // space: a race
+        if (f == 104) m.Input.KeyUp(44);
+        if (f == 110) m.Input.KeyDown(29);                   // Z: the gas, held
+        var px = (int)m.Bus.Read32(bss + 8) / 256;           // the car across the road (neondrive.s: px)
+        var want = px > 250 ? -1 : px < -250 ? 1 : 0;
+        if (want != steer)
+        {
+            if (steer == -1) m.Input.KeyUp(80);
+            if (steer == 1) m.Input.KeyUp(79);
+            if (want == -1) m.Input.KeyDown(80);
+            if (want == 1) m.Input.KeyDown(79);
+            steer = want;
+        }
+        m.RunFrame();
+        if (f >= From) gif.Add(m.Screen, m.Video.ScreenWidth, m.Video.ScreenHeight, [], null, null);
+    }
+    gif.StopAsync().GetAwaiter().GetResult();
     Report(gifPath, gif.Pictures);
 }
