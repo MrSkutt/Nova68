@@ -14,7 +14,8 @@ public static class MachineRunner
     /// The program's folder is mounted as a drive and the program is started by the ROM.
     /// A source file (.s or .bas) is assembled or compiled first, to a .n68 next to it.
     /// Without --rom the built-in system ROM is used. F12 resets; Cmd+S (Ctrl+S) saves a screenshot and Cmd+R (Ctrl+R)
-    /// starts and stops a recording, Cmd+G (Ctrl+G) a GIF, in the pictures' and the films' folders; Cmd+Q (Ctrl+Q) or closing the window quits.
+    /// starts and stops a recording, Cmd+G (Ctrl+G) a GIF, in the pictures' and the films' folders;
+    /// F5 saves the machine's state and F9 goes back to it (kept in a file for the program too); Cmd+Q (Ctrl+Q) or closing the window quits.
     /// With --debug the machine connects to the editor's debugger and starts paused.
     public static int Run(string[] args)
     {
@@ -72,9 +73,50 @@ public static class MachineRunner
         var crtVersion = machine.Video.CrtVersion;
         IRecording? recorder = null;
         var saving = new List<Task>();
+        byte[]? state = null;                                   // the state F5 kept, for F9
+
+        // F5, or the editor's debugger: the state kept, and in a file for the next time
+        void SaveNow()
+        {
+            state = machine.SaveState();
+            saving.Add(KeepState(window, state, name));
+        }
+
+        // F9: back to it, the picture and the clock with it
+        void LoadNow()
+        {
+            state ??= ReadState(name);
+            if (state is null)
+            {
+                window.ShowNotice("no state saved yet: F5 saves one");
+                return;
+            }
+            try
+            {
+                machine.LoadState(state);
+                window.ShowNotice("back to the saved state", 3);
+                window.Present(machine.Screen, machine.Video.ScreenWidth, machine.Video.ScreenHeight);
+                audio.Clear();
+                clock.Restart();
+                framesRun = 0;
+                debugger?.StateLoaded();
+            }
+            catch (InvalidDataException e)
+            {
+                window.ShowNotice(e.Message, 8);
+                state = null;
+            }
+        }
+        if (debugger is not null)
+        {
+            debugger.SaveStateRequested += SaveNow;
+            debugger.LoadStateRequested += LoadNow;
+        }
 
         while (window.PollEvents(machine.Input) is var action && action != WindowAction.Quit)
         {
+            if (action == WindowAction.SaveState) SaveNow();
+            if (action == WindowAction.LoadState) LoadNow();
             if (action == WindowAction.Screenshot)
                 saving.Add(SaveScreenshot(window, machine, name));
             if (action is WindowAction.Record or WindowAction.RecordGif)
@@ -248,6 +290,34 @@ public static class MachineRunner
                 window.ShowNotice($"the recording could not be saved: {e.Message}", 10);
             }
         });
+    }
+
+    // ── Saved states ─────────────────────────────────────────────────
+
+    /// <summary>Where a program's state is kept between runs: Nova68/States beside the settings, by its name.</summary>
+    private static string StateFile(string name) =>
+        Path.Combine(Path.GetDirectoryName(CrtSettings.File)!, "States",
+            string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '-' : c)) + ".n68state");
+
+    private static Task KeepState(MachineWindow window, byte[] state, string name)
+    {
+        window.ShowNotice("state saved: F9 goes back to it", 3);
+        return Task.Run(() =>
+        {
+            try
+            {
+                var file = StateFile(name);
+                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                File.WriteAllBytes(file, state);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        });
+    }
+
+    private static byte[]? ReadState(string name)
+    {
+        try { return File.Exists(StateFile(name)) ? File.ReadAllBytes(StateFile(name)) : null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 
     /// <summary>A new file in a "Nova 68" folder among the user's pictures or films: the program's name and the time.</summary>

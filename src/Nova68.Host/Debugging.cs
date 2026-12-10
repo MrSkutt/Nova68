@@ -121,6 +121,16 @@ public sealed class MachineDebugger(Machine machine, DebugLink link)
 
     public bool Connected => link.Connected;
 
+    /// <summary>The editor asks for the machine's state to be saved, or gone back to (as F5 and F9 in its window).</summary>
+    public event Action? SaveStateRequested, LoadStateRequested;
+
+    /// <summary>A saved state was loaded: the editor sees where the CPU now stands, if it is paused.</summary>
+    public void StateLoaded()
+    {
+        ScreenChanged = true;
+        if (Paused) SendStopped("state");
+    }
+
     /// <summary>Handles the commands that have arrived.</summary>
     public void Poll()
     {
@@ -197,6 +207,12 @@ public sealed class MachineDebugger(Machine machine, DebugLink link)
                 break;
             case "video":
                 link.Send(new DebugEvent("video", Video: Video()));
+                break;
+            case "saveState":
+                SaveStateRequested?.Invoke();
+                break;
+            case "loadState":
+                LoadStateRequested?.Invoke();
                 break;
             case "profile" when cmd.Length > 0:
                 machine.StartProfiler(cmd.Address, (uint)cmd.Length);

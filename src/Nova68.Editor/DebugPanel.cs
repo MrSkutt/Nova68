@@ -53,6 +53,8 @@ public sealed class DebugPanel : Border
                      ("▶", "continue", "Continue (F5)"), ("❚❚", "pause", "Pause (F6)"), ("Step", "step", "Step one instruction (F11)"),
                      ("Over", "stepOver", "Step over a call or loop (F10)"), ("Frame", "stepFrame", "Run to the end of the frame (F8)"),
                      ("Reset", "reset", "Reset the machine"), ("■", "stop", "Stop the machine (Shift+F5)"),
+                     ("Save state", "saveState", "Keep the whole machine as it is now, to go back to (F5 in the machine's window)"),
+                     ("Load state", "loadState", "Go back to the saved state: the CPU, the memory, the chips and the sound as they were (F9 in the machine's window)"),
                  })
         {
             var b = new Button { Content = text, Margin = new Thickness(0, 0, 4, 4), Padding = new Thickness(8, 3), FontSize = 12 };
@@ -177,6 +179,7 @@ public sealed class DebugPanel : Border
             "pause" => "Paused",
             "reset" => "Reset",
             "edit" => "Changed",
+            "state" => "Back at the saved state",
             _ => "Stopped",
         };
         _status.Foreground = Current;
