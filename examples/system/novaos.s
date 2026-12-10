@@ -27,9 +27,11 @@
 ;
 ; Every text window is an editor, with Devpac's keys: Alt+A assembles (saved first, errors shown
 ; at their lines), Alt+X runs, Alt+S saves, Alt+F finds and Alt+N again, Alt+G goes to a line,
-; Alt+T and Alt+B to the top and the end, Ctrl+Y takes a line out; Shift with the arrows moves to
-; a line's ends and by pages. The Source menu has the same. Unsaved changes are asked about when
-; the window closes, and saved before a program runs.
+; Alt+T and Alt+B to the top and the end, Ctrl+Y takes a line out. Text is chosen by dragging,
+; a double-click (a word), Shift with a click or the moving keys; Cmd+X, C and V cut, copy and
+; paste, Cmd+A chooses all, Cmd+Z undoes and Shift+Cmd+Z does again. The Edit and Source menus
+; have the same, and Source makes new Basic programs and sources that run. Unsaved changes are
+; asked about when the window closes, and saved before a program runs.
 ;
 ; The Control Panel (in the NovaOS menu) sets the desktop's colours and a picture on it (dragged
 ; onto its little desktop, or File's Use as Desktop Picture), the accent colour, how quick a
@@ -110,7 +112,14 @@ W_MOD           equ     (W_CLINE+10)            ; W  changed, not saved
 W_MSG           equ     (W_CLINE+12)            ; L  a message in its status line, or 0
 W_CRLF          equ     (W_CLINE+16)            ; W  its lines end with CR LF
 W_RO            equ     (W_CLINE+18)            ; W  too large to be changed
-W_SIZE          equ     (W_CLINE+20)
+W_ANCHOR        equ     (W_CLINE+20)            ; L  where choosing started (its text: to the cursor)
+W_HASSEL        equ     (W_CLINE+24)            ; W  text being chosen
+W_UNDO          equ     (W_CLINE+26)            ; L  its edits, to be undone (UNDO_MAX)
+W_UCUR          equ     (W_CLINE+30)            ; L  the end of those done …
+W_UTOP          equ     (W_CLINE+34)            ; L  … and of those undone, to be done again
+W_UGROUP        equ     (W_CLINE+38)            ; W  the edit's number: one undo undoes all of it
+W_UTYPE         equ     (W_CLINE+40)            ; W  what the last edit was (1 typing)
+W_SIZE          equ     (W_CLINE+42)
 KIND_FOLDER     equ     1
 KIND_ABOUT      equ     2
 KIND_TEXT       equ     3
@@ -119,6 +128,8 @@ KIND_MUSIC      equ     5
 KIND_ALERT      equ     6                       ; Empty Trash: asked first
 KIND_PANEL      equ     7                       ; the Control Panel
 STATUS_H        equ     16                      ; a text window's status line
+UNDO_MAX        equ     $20000                  ; a text's edits kept, to be undone
+CLIP_MAX        equ     $40000                  ; the clipboard
 ALERT_SAVE      equ     2                       ; an alert: changes to be saved?
 SAVE_W          equ     420
 SAVE_H          equ     130
@@ -162,6 +173,7 @@ DRAG_BACK       equ     5
 DRAG_THUMB      equ     6                       ; a scroll bar's thumb
 DRAG_PAGE       equ     7                       ; a scroll bar above or below its thumb, held
 DRAG_ICON       equ     8                       ; an entry pressed: dragged once it moves
+DRAG_TEXT       equ     9                       ; text chosen by dragging
 
 ; the menus' actions
 ACT_ABOUT       equ     1
@@ -188,10 +200,19 @@ ACT_SAVE        equ     21
 ACT_FIND        equ     22
 ACT_FINDNEXT    equ     23
 ACT_GOTO        equ     24
+ACT_UNDO        equ     25                      ; the Edit menu's
+ACT_REDO        equ     26
+ACT_CUT         equ     27
+ACT_COPY        equ     28
+ACT_PASTE       equ     29
+ACT_SELALL      equ     30
+ACT_NEWBAS      equ     31                      ; new sources
+ACT_NEWASM      equ     32
+ACT_DELLINE     equ     33                      ; (Ctrl+Y, no menu's)
 BACK_X          equ     46                      ; the back button in a folder window's title bar
 
 ; what the menu bar holds
-MENUS           equ     4
+MENUS           equ     5
 
         text
 start:  move.l  d0,entry_kind                   ; how the last program ended, if NovaOS is back
@@ -220,7 +241,7 @@ again:  move.l  heap_start,heap                 ; (from here again in a new scre
         bsr     allocate
         move.w  #1,dclick                       ; (medium, until novaos.cfg says)
         bsr     build_list
-        bsr     clear_sprites
+        jsr     clear_sprites                   ; (far: rmac cannot bsr.l)
         bsr     layout_menus
         move.l  #-1,click_target
         move.w  #-1,menu_open
@@ -300,8 +321,12 @@ allocate:
         add.l   #TEXT_MAX,d0
         move.l  d0,W_LINES(a0)
         add.l   #LINES_MAX*4,d0
+        move.l  d0,W_UNDO(a0)
+        add.l   #UNDO_MAX,d0
         lea     W_SIZE(a0),a0
         dbf     d2,.win
+        move.l  d0,clip_buf
+        add.l   #CLIP_MAX,d0
         move.l  d0,png_file
         add.l   #PIC_FILE_MAX,d0
         move.l  d0,png_idat
@@ -2535,6 +2560,10 @@ load_text:
         clr.w   W_GOAL(a3)
         clr.w   W_MOD(a3)
         clr.l   W_MSG(a3)
+        clr.w   W_HASSEL(a3)
+        clr.l   W_UCUR(a3)
+        clr.l   W_UTOP(a3)
+        clr.w   W_UTYPE(a3)
         moveq   #0,d0
         bra.s   .done
 .fail:  moveq   #1,d0
@@ -2637,6 +2666,7 @@ render_text:
         moveq   #C_TEXTDIM,d2
         moveq   #2,d3
         bsr     draw_text
+        bsr     sel_line                        ; (its chosen part lit)
         bsr     text_line
         lea     text_buf,a0
         movem.w (sp),d0
@@ -4785,6 +4815,11 @@ handle_mouse:
         st      dirty
         bra     .done
 .held:  move.w  drag,d4
+        cmp.w   #DRAG_TEXT,d4
+        bne.s   .nottext
+        bsr     text_drag
+        bra     .done
+.nottext:
         cmp.w   #DRAG_ICON,d4
         bne.s   .noticon
         bsr     icon_held
@@ -5442,6 +5477,9 @@ KEY_S           equ     $16
 KEY_T           equ     $17
 KEY_X           equ     $1B
 KEY_Y           equ     $1C
+KEY_C           equ     $06
+KEY_V           equ     $19
+KEY_Z           equ     $1D
 
 handle_keys:
         movem.l d0-d3/a0/a3,-(sp)
@@ -5619,7 +5657,12 @@ do_action:
         bsr     open_panel
         bra     .done
 .notpanel:
-        cmp.w   #ACT_ASSEMBLE,d0                ; the Source menu: the text in front
+        cmp.w   #ACT_NEWBAS,d0                  ; a new source, in the folder in front
+        blo.s   .notnewsrc
+        bsr     new_source
+        bra     .done
+.notnewsrc:
+        cmp.w   #ACT_ASSEMBLE,d0                ; the Source and Edit menus: the text in front
         blo.s   .notsource
         bsr     source_action
         bra     .done
@@ -8914,6 +8957,12 @@ ed_insert:
 .cpgo:  subq.l  #1,d1
         bpl.s   .cp
         add.l   d4,W_TEXTLEN(a3)
+        moveq   #1,d0                           ; kept, to be undone
+        move.l  d3,d1
+        move.l  d4,d2
+        move.l  W_TEXT(a3),a0
+        add.l   d3,a0
+        bsr     undo_record
         sub.l   d4,a2                           ; a LF among them: the lines found again; else
         move.l  d4,d1                           ; those after this one start later
         moveq   #0,d2
@@ -8961,7 +9010,14 @@ ed_delete:
         addq.l  #1,d0
         bra.s   .lf
 .haslf: moveq   #1,d2
-.move:  tst.w   d2                              ; (the cursor's line, while the lines are as they were)
+.move:  movem.l d0-d2/a0,-(sp)                  ; what goes, kept to be undone
+        moveq   #2,d0
+        move.l  d3,d1
+        move.l  d4,d2
+        add.l   d3,a0
+        bsr     undo_record
+        movem.l (sp)+,d0-d2/a0
+        tst.w   d2                              ; (the cursor's line, while the lines are as they were)
         bne.s   .moved
         move.l  d3,d0
         bsr     set_cursor
@@ -9304,50 +9360,6 @@ ed_show:
         movem.l (sp)+,d0-d3
         rts
 
-; A click at D0, D1 in a text window (A3): the cursor there
-text_click:
-        movem.l d0-d5,-(sp)
-        move.w  d0,d4
-        move.w  d1,d5
-        bsr     content_box
-        sub.w   d1,d5                           ; from the text's top
-        bmi.s   .done
-        cmp.w   d3,d5
-        bge.s   .done                           ; (the status line)
-        sub.w   #NUM_W+14,d4                    ; from the letters' left
-        sub.w   d0,d4
-        subq.w  #4,d5
-        ext.l   d5
-        add.l   W_SCROLL(a3),d5
-        bpl.s   .line
-        moveq   #0,d5
-.line:  divu.w  #LINE_H,d5
-        and.l   #$FFFF,d5
-        moveq   #0,d0
-        move.w  W_COUNT(a3),d0
-        subq.l  #1,d0
-        cmp.l   d0,d5
-        bls.s   .inside
-        move.l  d0,d5
-.inside:
-        move.l  d5,W_CLINE(a3)
-        add.w   #MONO_W/2,d4                    ; the column nearest
-        bpl.s   .col
-        moveq   #0,d4
-.col:   ext.l   d4
-        divu.w  #MONO_W,d4
-        moveq   #0,d1
-        move.w  d4,d1
-        move.w  d1,W_GOAL(a3)
-        move.l  d5,d0
-        bsr     col_offset
-        move.l  d0,W_CCOL(a3)
-        move.w  #-1,W_SEL(a3)
-        clr.l   W_MSG(a3)
-        bsr     ed_changed
-.done:  movem.l (sp)+,d0-d5
-        rts
-
 ; Window A3 after a change: its cursor showing, drawn again
 ed_changed:
         move.l  a0,-(sp)
@@ -9561,6 +9573,11 @@ source_action:
         bsr     find_next
         bra     .done
 .notnext:
+        cmp.w   #ACT_UNDO,d2                    ; the Edit menu's
+        blo.s   .notedit
+        bsr     edit_action
+        bra     .done
+.notedit:
         lea     W_PATH(a3),a0                   ; assemble or run: a source, saved first
         bsr     is_source
         bne.s   .cannot
@@ -9771,194 +9788,17 @@ find_next:
         move.l  #txt_notfound,W_MSG(a3)
         bsr     ed_changed
         bra.s   .done
-.found: move.l  d6,d0
+.found: move.l  d6,W_ANCHOR(a3)                 ; what was found, chosen
+        move.w  #1,W_HASSEL(a3)
+        move.l  d6,d0
+        moveq   #0,d1
+        move.w  d5,d1
+        add.l   d1,d0
         bsr     set_cursor
-        move.w  W_CLINE+2(a3),W_SEL(a3)
         bsr     cursor_col
         move.w  d0,W_GOAL(a3)
         bsr     ed_changed
 .done:  movem.l (sp)+,d0-d6/a0-a1
-        rts
-
-; The keys in a text window in front (A3): typing, moving, Devpac's Alt keys, Cmd/Ctrl's
-editor_keys:
-        movem.l d0-d7/a0-a2,-(sp)
-        bsr     win_num
-        cmp.w   prompt_win,d0
-        bne.s   .typing
-        bsr     prompt_keys
-        bra     .out
-.typing:
-        moveq   #0,d7                           ; changed: shown again
-.chars: move.l  INP+INP_CHAR,d0
-        beq.s   .keys
-        btst    #3,INP+INP_MODS+1               ; with Cmd: not typing
-        bne.s   .chars
-        move.w  INP+INP_MODS,d1
-        and.w   #INP_CTRL_KEY|INP_ALT,d1
-        cmp.w   #INP_CTRL_KEY,d1                ; with Ctrl (and not AltGr's Alt): not typing
-        beq.s   .chars
-        cmp.l   #9,d0
-        beq.s   .type
-        cmp.l   #32,d0
-        blo.s   .chars
-        cmp.l   #127,d0
-        beq.s   .chars
-        cmp.l   #128,d0
-        blo.s   .type
-        cmp.w   #INP_ALT,d1                     ; Alt alone and a letter beyond ASCII: Alt's key
-        beq.s   .chars                          ; (Option+A is å), a command, not typed
-.type:  move.w  #-1,W_SEL(a3)
-        clr.l   W_MSG(a3)
-        bsr     ed_type
-        bsr     cursor_col
-        move.w  d0,W_GOAL(a3)
-        moveq   #1,d7
-        bra.s   .chars
-.keys:  move.l  INP+INP_KEY,d0
-        beq     .done
-        bpl.s   .keys
-        and.l   #$FFFF,d0
-        moveq   #1,d7
-        moveq   #0,d6                           ; up or down: the column kept
-        move.w  #-1,W_SEL(a3)
-        clr.l   W_MSG(a3)
-        move.w  INP+INP_MODS,d1
-        move.w  d1,d2
-        and.w   #INP_CTRL_KEY|INP_ALT,d2
-        cmp.w   #INP_CTRL_KEY|INP_ALT,d2        ; AltGr: a letter, typed
-        beq     .keys
-        btst    #3,d1
-        bne     .cmd
-        btst    #1,d1
-        bne     .cmd
-        btst    #2,d1
-        bne     .alt
-        cmp.w   #KEY_RETURN,d0
-        beq.s   .newline
-        cmp.w   #KEY_ENTER,d0
-        bne.s   .notret
-.newline:
-        bsr     ed_newline
-        bra     .goal
-.notret:
-        cmp.w   #KEY_BACKSPACE,d0
-        bne.s   .notbs
-        bsr     ed_back
-        bra     .goal
-.notbs: cmp.w   #KEY_DELETE,d0
-        bne.s   .notdel
-        bsr     ed_del
-        bra     .goal
-.notdel:
-        cmp.w   #KEY_LEFT,d0
-        bne.s   .notleft
-        btst    #0,d1                           ; Shift: to the line's start
-        bne     .home
-        bsr     ed_left
-        bra     .goal
-.notleft:
-        cmp.w   #KEY_RIGHT,d0
-        bne.s   .notright
-        btst    #0,d1                           ; Shift: to its end
-        bne     .end
-        bsr     ed_right
-        bra     .goal
-.notright:
-        cmp.w   #KEY_UP,d0
-        bne.s   .notup
-        btst    #0,d1                           ; Shift: a page
-        bne.s   .pageup
-        moveq   #-1,d0
-        bra.s   .vert
-.notup: cmp.w   #KEY_DOWN,d0
-        bne.s   .notdown
-        btst    #0,d1
-        bne.s   .pagedown
-        moveq   #1,d0
-        bra.s   .vert
-.notdown:
-        cmp.w   #KEY_PAGEUP,d0
-        bne.s   .notpgup
-.pageup:
-        bsr     ed_page
-        neg.l   d0
-        bra.s   .vert
-.notpgup:
-        cmp.w   #KEY_PAGEDOWN,d0
-        bne.s   .notpgdn
-.pagedown:
-        bsr     ed_page
-.vert:  bsr     ed_vert
-        moveq   #1,d6
-        bra     .goal
-.notpgdn:
-        cmp.w   #KEY_HOME,d0
-        beq.s   .home
-        cmp.w   #KEY_END,d0
-        beq.s   .end
-        bra     .keys
-.home:  moveq   #0,d0
-        bsr     ed_home_end
-        bra     .goal
-.end:   moveq   #1,d0
-        bsr     ed_home_end
-        bra     .goal
-        ; Cmd or Ctrl: W closes, Y (Ctrl) the line out, the arrows to the ends
-.cmd:   cmp.w   #KEY_W,d0
-        bne.s   .notw
-        bsr     win_num
-        bsr     ask_close
-        moveq   #0,d7
-        bra     .out
-.notw:  cmp.w   #KEY_Y,d0
-        bne.s   .noty
-        bsr     ed_delline
-        bra     .goal
-.noty:  cmp.w   #KEY_UP,d0
-        bne.s   .cnotup
-        moveq   #0,d0
-        bsr     ed_top_end
-        bra     .goal
-.cnotup:
-        cmp.w   #KEY_DOWN,d0
-        bne.s   .cnotdown
-        moveq   #1,d0
-        bsr     ed_top_end
-        bra     .goal
-.cnotdown:
-        cmp.w   #KEY_LEFT,d0
-        beq.s   .home
-        cmp.w   #KEY_RIGHT,d0
-        beq.s   .end
-        bra     .keys
-        ; Alt: Devpac's
-.alt:   lea     alt_keys(pc),a0
-.find:  move.w  (a0)+,d2
-        beq     .keys
-        move.w  (a0)+,d3
-        cmp.w   d2,d0
-        bne.s   .find
-        tst.w   d3                              ; (moves: here)
-        bmi.s   .move
-        move.w  d3,d0
-        bsr     source_action
-        moveq   #0,d7
-        bra     .out
-.move:  moveq   #0,d0                           ; T the top, B the end
-        cmp.w   #-1,d3
-        beq.s   .ends
-        moveq   #1,d0
-.ends:  bsr     ed_top_end
-.goal:  tst.w   d6
-        bne     .keys
-        bsr     cursor_col
-        move.w  d0,W_GOAL(a3)
-        bra     .keys
-.done:  tst.w   d7
-        beq.s   .out
-        bsr     ed_changed
-.out:   movem.l (sp)+,d0-d7/a0-a2
         rts
 
 ; Devpac's Alt keys: the key, then the action (−1 the top, −2 the end)
@@ -9990,6 +9830,919 @@ menu_label:
         move.l  a0,a1
 .done:  movem.l (sp)+,d0/a0
         rts
+
+; ── The editor: choosing text, the clipboard, undo, new sources ──────────
+
+; Line D0 of window A3, D1 bytes into it → D0, their column on the screen
+col_at:
+        movem.l d1-d3/a0,-(sp)
+        move.l  d1,d3
+        bsr     line_bounds
+        move.l  W_TEXT(a3),a0
+        add.l   d0,a0
+        moveq   #0,d0
+        bra.s   .next
+.byte:  move.b  (a0)+,d1
+        cmp.b   #9,d1
+        bne.s   .notab
+        addq.w  #8,d0
+        and.w   #$FFF8,d0
+        bra.s   .next
+.notab: cmp.b   #13,d1
+        beq.s   .next
+        and.b   #$C0,d1
+        cmp.b   #$80,d1
+        beq.s   .next
+        addq.w  #1,d0
+.next:  subq.l  #1,d3
+        bpl.s   .byte
+        movem.l (sp)+,d1-d3/a0
+        rts
+
+; Window A3's chosen text → D0 from, D1 to; Z set if none is chosen
+sel_range:
+        tst.w   W_HASSEL(a3)
+        beq.s   .none
+        bsr     cur_offset
+        move.l  W_ANCHOR(a3),d1
+        cmp.l   d0,d1
+        beq.s   .none
+        bhi.s   .order
+        exg     d0,d1
+.order: tst.l   d1                              ; (Z clear: D1 is more than D0)
+        rts
+.none:  cmp.w   d0,d0
+        rts
+
+; Choosing starts where the cursor is, unless it has already started
+sel_start:
+        tst.w   W_HASSEL(a3)
+        bne.s   .done
+        move.l  d0,-(sp)
+        bsr     cur_offset
+        move.l  d0,W_ANCHOR(a3)
+        move.w  #1,W_HASSEL(a3)
+        move.l  (sp)+,d0
+.done:  rts
+
+; Nothing chosen any more if the cursor is back where choosing started
+sel_tidy:
+        move.l  d0,-(sp)
+        bsr     cur_offset
+        cmp.l   W_ANCHOR(a3),d0
+        bne.s   .done
+        clr.w   W_HASSEL(a3)
+.done:  move.l  (sp)+,d0
+        rts
+
+; The chosen text out of window A3 → Z clear if there was some
+sel_delete:
+        movem.l d0-d1,-(sp)
+        bsr     sel_range
+        beq.s   .none
+        clr.w   W_HASSEL(a3)
+        bsr     ed_delete
+        moveq   #1,d0
+        bra.s   .out
+.none:  clr.w   W_HASSEL(a3)
+        moveq   #0,d0
+.out:   movem.l (sp)+,d0-d1
+        rts
+
+; The chosen part of line D7 (its top at D6) lit behind its letters
+sel_line:
+        movem.l d0-d6,-(sp)
+        bsr     sel_range
+        beq     .done
+        move.l  d0,d4                           ; the choice: from …
+        move.l  d1,d5                           ; … to
+        move.l  d7,d0
+        bsr     line_bounds                     ; this line: its start, its end
+        cmp.l   d0,d5
+        bls     .done
+        cmp.l   d1,d4
+        bhi     .done
+        move.l  d0,d6
+        moveq   #0,d3                           ; on past its end: its line break lit too
+        cmp.l   d1,d5
+        bls.s   .inside
+        move.l  d1,d5
+        moveq   #1,d3
+.inside:
+        sub.l   d6,d4
+        bpl.s   .from
+        moveq   #0,d4
+.from:  sub.l   d6,d5
+        move.l  d7,d0                           ; the columns: from …
+        move.l  d4,d1
+        bsr     col_at
+        move.w  d0,d4
+        move.l  d7,d0                           ; … to
+        move.l  d5,d1
+        bsr     col_at
+        add.w   d3,d0
+        move.w  d0,d5
+        sub.w   d4,d5
+        ble.s   .done
+        move.w  d4,d0
+        mulu.w  #MONO_W,d0
+        add.w   #1+NUM_W+14,d0
+        move.l  24(sp),d1                       ; (the line's top)
+        subq.w  #1,d1
+        move.w  d5,d2
+        mulu.w  #MONO_W,d2
+        moveq   #LINE_H,d3
+        moveq   #C_SEPARATOR,d4                 ; grey behind, the light accent in front
+        bsr     is_front
+        bne.s   .back
+        moveq   #C_ACCENTLIGHT,d4
+.back:  bsr     fill_rect
+.done:  movem.l (sp)+,d0-d6
+        rts
+
+; An edit of kind D1 begins (1 typing: one undo with the typing just before; 2 anything else)
+ed_group:
+        cmp.w   #1,d1
+        bne.s   .new
+        cmp.w   W_UTYPE(a3),d1
+        beq.s   .same
+.new:   addq.w  #1,W_UGROUP(a3)
+.same:  move.w  d1,W_UTYPE(a3)
+        rts
+
+; An edit of window A3 kept, to be undone: D0 = 1 bytes went in, 2 came out, at D1, D2 of them, A0
+; them. A record: kind.w, group.w, place.l, bytes.l, the bytes (even), then its size.l
+undo_record:
+        movem.l d0-d5/a0-a1,-(sp)
+        tst.w   undoing
+        bne     .done
+        move.l  d2,d3
+        addq.l  #1,d3
+        and.l   #-2,d3
+        add.l   #16,d3                          ; its size
+        move.l  W_UCUR(a3),d4
+        add.l   d3,d4
+        cmp.l   #UNDO_MAX,d4
+        bls.s   .room
+        clr.l   W_UCUR(a3)                      ; no room: what was kept forgotten
+        clr.l   W_UTOP(a3)
+        cmp.l   #UNDO_MAX,d3
+        bhi.s   .done                           ; (too large to be undone)
+.room:  move.l  W_UNDO(a3),a1
+        add.l   W_UCUR(a3),a1
+        move.w  d0,(a1)+
+        move.w  W_UGROUP(a3),(a1)+
+        move.l  d1,(a1)+
+        move.l  d2,(a1)+
+        move.l  d2,d5
+        bra.s   .cpgo
+.cp:    move.b  (a0)+,(a1)+
+.cpgo:  subq.l  #1,d5
+        bpl.s   .cp
+        move.l  d2,d5
+        and.l   #1,d5
+        add.l   d5,a1
+        move.l  d3,(a1)+
+        add.l   d3,W_UCUR(a3)
+        move.l  W_UCUR(a3),W_UTOP(a3)           ; (what was undone can no longer be done again)
+.done:  movem.l (sp)+,d0-d5/a0-a1
+        rts
+
+; Cmd+Z: the last edit undone (all of what one key or command did)
+ed_undo:
+        movem.l d0-d4/a0-a1,-(sp)
+        move.l  W_UNDO(a3),a1
+        move.l  W_UCUR(a3),d0
+        beq     .none
+        move.l  -4(a1,d0.l),d1
+        sub.l   d1,d0
+        move.w  2(a1,d0.l),d4                   ; its group
+        move.w  #1,undoing
+.rec:   move.l  W_UCUR(a3),d0
+        beq.s   .undone
+        move.l  -4(a1,d0.l),d1
+        sub.l   d1,d0
+        cmp.w   2(a1,d0.l),d4
+        bne.s   .undone
+        move.l  d0,W_UCUR(a3)
+        lea     (a1,d0.l),a0
+        move.l  4(a0),d1
+        move.l  8(a0),d2
+        cmp.w   #1,(a0)
+        bne.s   .wasout
+        move.l  d1,d0                           ; it went in: out again
+        add.l   d2,d1
+        bsr     ed_delete
+        bra.s   .rec
+.wasout:
+        move.l  d1,d0                           ; it came out: in again
+        bsr     set_cursor
+        lea     12(a0),a0
+        move.l  d2,d0
+        bsr     ed_insert
+        bra.s   .rec
+.undone:
+        clr.w   undoing
+        clr.w   W_HASSEL(a3)
+        clr.w   W_UTYPE(a3)
+        bra.s   .done
+.none:  bsr     beep
+.done:  movem.l (sp)+,d0-d4/a0-a1
+        rts
+
+; Shift+Cmd+Z: what was undone done again
+ed_redo:
+        movem.l d0-d4/a0-a1,-(sp)
+        move.l  W_UNDO(a3),a1
+        move.l  W_UCUR(a3),d0
+        cmp.l   W_UTOP(a3),d0
+        bhs     .none
+        move.w  2(a1,d0.l),d4                   ; its group
+        move.w  #1,undoing
+.rec:   move.l  W_UCUR(a3),d0
+        cmp.l   W_UTOP(a3),d0
+        bhs.s   .redone
+        lea     (a1,d0.l),a0
+        cmp.w   2(a0),d4
+        bne.s   .redone
+        move.l  8(a0),d2                        ; its size
+        move.l  d2,d3
+        addq.l  #1,d3
+        and.l   #-2,d3
+        add.l   #16,d3
+        add.l   d3,W_UCUR(a3)
+        move.l  4(a0),d1
+        cmp.w   #1,(a0)
+        bne.s   .wasout
+        move.l  d1,d0                           ; in again
+        bsr     set_cursor
+        lea     12(a0),a0
+        move.l  d2,d0
+        bsr     ed_insert
+        bra.s   .rec
+.wasout:
+        move.l  d1,d0                           ; out again
+        add.l   d2,d1
+        bsr     ed_delete
+        bra.s   .rec
+.redone:
+        clr.w   undoing
+        clr.w   W_HASSEL(a3)
+        clr.w   W_UTYPE(a3)
+        bra.s   .done
+.none:  bsr     beep
+.done:  movem.l (sp)+,d0-d4/a0-a1
+        rts
+
+; Cmd+C: the chosen text onto the clipboard → Z clear if there was some
+ed_copy:
+        movem.l d0-d2/a0-a1,-(sp)
+        bsr     sel_range
+        beq.s   .none
+        move.l  d1,d2
+        sub.l   d0,d2
+        cmp.l   #CLIP_MAX,d2
+        bhi.s   .none
+        move.l  d2,clip_len
+        move.l  W_TEXT(a3),a0
+        add.l   d0,a0
+        move.l  clip_buf,a1
+        bra.s   .cpgo
+.cp:    move.b  (a0)+,(a1)+
+.cpgo:  subq.l  #1,d2
+        bpl.s   .cp
+        moveq   #1,d0
+        bra.s   .out
+.none:  bsr     beep
+        moveq   #0,d0
+.out:   movem.l (sp)+,d0-d2/a0-a1
+        rts
+
+; The actions of the Edit menu (D2) on the text A3: undo, redo, cut, copy, paste, all
+edit_action:
+        movem.l d0-d1/a0,-(sp)
+        moveq   #2,d1
+        bsr     ed_group
+        cmp.w   #ACT_UNDO,d2
+        bne.s   .notundo
+        bsr     ed_undo
+        bra.s   .done
+.notundo:
+        cmp.w   #ACT_REDO,d2
+        bne.s   .notredo
+        bsr     ed_redo
+        bra.s   .done
+.notredo:
+        cmp.w   #ACT_COPY,d2
+        bne.s   .notcopy
+        bsr     ed_copy
+        bra.s   .done
+.notcopy:
+        cmp.w   #ACT_CUT,d2
+        bne.s   .notcut
+        bsr     ed_copy
+        beq.s   .done
+        bsr     sel_delete
+        bra.s   .done
+.notcut:
+        cmp.w   #ACT_PASTE,d2
+        bne.s   .notpaste
+        bsr     sel_delete
+        move.l  clip_len,d0
+        beq.s   .done
+        move.l  clip_buf,a0
+        bsr     ed_insert
+        bra.s   .done
+.notpaste:
+        cmp.w   #ACT_SELALL,d2                  ; all of it
+        bne.s   .done
+        clr.l   W_ANCHOR(a3)
+        move.w  #1,W_HASSEL(a3)
+        move.l  W_TEXTLEN(a3),d0
+        bsr     set_cursor
+.done:  move.w  #-1,W_SEL(a3)
+        bsr     cursor_col
+        move.w  d0,W_GOAL(a3)
+        bsr     ed_changed
+        movem.l (sp)+,d0-d1/a0
+        rts
+
+; Z set if the byte D0 is part of a word (a letter, a digit, _ or ., or of a letter beyond ASCII)
+word_char:
+        cmp.b   #$80,d0
+        bhs.s   .yes
+        cmp.b   #'_',d0
+        beq.s   .yes
+        cmp.b   #'.',d0
+        beq.s   .yes
+        cmp.b   #'0',d0
+        blo.s   .no
+        cmp.b   #'9',d0
+        bls.s   .yes
+        cmp.b   #'A',d0
+        blo.s   .no
+        cmp.b   #'Z',d0
+        bls.s   .yes
+        cmp.b   #'a',d0
+        blo.s   .no
+        cmp.b   #'z',d0
+        bls.s   .yes
+.no:    cmp.b   #$FF,d0                         ; (Z clear: below $80 here, so not $FF)
+        rts
+.yes:   cmp.b   d0,d0
+        rts
+
+; The word at the cursor chosen (a double-click)
+select_word:
+        movem.l d0-d4/a0,-(sp)
+        move.l  W_CLINE(a3),d0
+        bsr     line_bounds
+        move.l  d0,d3                           ; the line's start and end
+        move.l  d1,d4
+        bsr     cur_offset
+        move.l  W_TEXT(a3),a0
+        move.l  d0,d1                           ; back to the word's start …
+.back:  cmp.l   d3,d1
+        bls.s   .start
+        move.b  -1(a0,d1.l),d0
+        bsr     word_char
+        bne.s   .start
+        subq.l  #1,d1
+        bra.s   .back
+.start: move.l  d1,d2
+        bsr     cur_offset                      ; … on to its end
+        move.l  d0,d1
+.fwd:   cmp.l   d4,d1
+        bhs.s   .end
+        move.b  (a0,d1.l),d0
+        bsr     word_char
+        bne.s   .end
+        addq.l  #1,d1
+        bra.s   .fwd
+.end:   cmp.l   d2,d1
+        beq.s   .done
+        move.l  d2,W_ANCHOR(a3)
+        move.w  #1,W_HASSEL(a3)
+        move.l  d1,d0
+        bsr     set_cursor
+.done:  movem.l (sp)+,d0-d4/a0
+        rts
+
+; D0, D1 in a text window (A3) → the cursor there; Z clear if it was the status line
+text_pos:
+        movem.l d0-d5,-(sp)
+        move.w  d0,d4
+        move.w  d1,d5
+        bsr     content_box
+        sub.w   d1,d5                           ; from the text's top
+        cmp.w   d3,d5
+        bge.s   .status
+        sub.w   #NUM_W+14,d4                    ; from the letters' left
+        sub.w   d0,d4
+        subq.w  #4,d5
+        ext.l   d5
+        add.l   W_SCROLL(a3),d5
+        bpl.s   .line
+        moveq   #0,d5
+.line:  divu.w  #LINE_H,d5
+        and.l   #$FFFF,d5
+        moveq   #0,d0
+        move.w  W_COUNT(a3),d0
+        subq.l  #1,d0
+        cmp.l   d0,d5
+        bls.s   .inside
+        move.l  d0,d5
+.inside:
+        move.l  d5,W_CLINE(a3)
+        add.w   #MONO_W/2,d4                    ; the column nearest
+        bpl.s   .col
+        moveq   #0,d4
+.col:   ext.l   d4
+        divu.w  #MONO_W,d4
+        moveq   #0,d1
+        move.w  d4,d1
+        move.w  d1,W_GOAL(a3)
+        move.l  d5,d0
+        bsr     col_offset
+        move.l  d0,W_CCOL(a3)
+        moveq   #0,d0
+        bra.s   .done
+.status:
+        moveq   #1,d0
+.done:  movem.l (sp)+,d0-d5
+        rts
+
+; A click at D0, D1 in a text window (A3): the cursor there, ready to choose by dragging; with
+; Shift, chosen to there; a double-click chooses the word
+text_click:
+        movem.l d0-d2,-(sp)
+        clr.w   W_UTYPE(a3)
+        move.w  #-1,W_SEL(a3)
+        clr.l   W_MSG(a3)
+        btst    #0,INP+INP_MODS+1
+        beq.s   .plain
+        bsr     sel_start                       ; Shift: from where the cursor was
+        bsr     text_pos
+        bra.s   .drag
+.plain: bsr     text_pos
+        bne.s   .done
+        bsr     cur_offset
+        move.l  d0,W_ANCHOR(a3)
+        move.w  #1,W_HASSEL(a3)
+        bsr     win_num                         ; a double-click: the word
+        swap    d0
+        move.w  #$7FFE,d0
+        bsr     clicked
+        bne.s   .drag
+        bsr     select_word
+.drag:  bsr     win_num
+        move.w  d0,drag_win
+        move.w  #DRAG_TEXT,drag
+        bsr     sel_tidy
+        bsr     ed_changed
+.done:  movem.l (sp)+,d0-d2
+        rts
+
+; The button held in a text: chosen to the pointer, the text scrolling at its top and bottom
+text_drag:
+        movem.l d0-d5/a0/a3,-(sp)
+        move.w  drag_win,d0
+        bsr     win_ptr
+        move.l  a0,a3
+        bsr     cur_offset
+        move.l  d0,d5                           ; (where the cursor was)
+        bsr     content_box
+        move.w  mouse_y,d4
+        sub.w   W_Y(a3),d4
+        cmp.w   d1,d4                           ; above the text: up a line
+        bge.s   .notabove
+        move.l  W_SCROLL(a3),d2
+        sub.l   #LINE_H,d2
+        bpl.s   .up
+        moveq   #0,d2
+.up:    move.l  d2,W_SCROLL(a3)
+        move.w  d1,d4
+        bra.s   .placed
+.notabove:
+        add.w   d3,d1                           ; below it: down a line
+        cmp.w   d1,d4
+        blt.s   .placed
+        add.l   #LINE_H,W_SCROLL(a3)
+        bsr     clamp_scroll
+        move.w  d1,d4
+        subq.w  #1,d4
+.placed:
+        move.w  mouse_x,d0
+        sub.w   W_X(a3),d0
+        move.w  d4,d1
+        bsr     text_pos
+        bsr     cur_offset
+        cmp.l   d5,d0
+        beq.s   .done
+        move.w  #1,W_HASSEL(a3)
+        bsr     sel_tidy
+        bsr     ed_changed
+.done:  movem.l (sp)+,d0-d5/a0/a3
+        rts
+
+; Z set if the key D0 moves the cursor
+is_move_key:
+        cmp.w   #KEY_LEFT,d0
+        beq.s   .yes
+        cmp.w   #KEY_RIGHT,d0
+        beq.s   .yes
+        cmp.w   #KEY_UP,d0
+        beq.s   .yes
+        cmp.w   #KEY_DOWN,d0
+        beq.s   .yes
+        cmp.w   #KEY_HOME,d0
+        beq.s   .yes
+        cmp.w   #KEY_END,d0
+        beq.s   .yes
+        cmp.w   #KEY_PAGEUP,d0
+        beq.s   .yes
+        cmp.w   #KEY_PAGEDOWN,d0
+.yes:   rts
+
+; The cursor moved by the key D0 (Cmd or Ctrl held, D1: to the ends) → D6 = 1 if up or down
+ed_move:
+        movem.l d0-d1,-(sp)
+        moveq   #0,d6
+        and.w   #INP_CTRL_KEY|INP_GUI,d1
+        bne.s   .far
+        cmp.w   #KEY_LEFT,d0
+        bne.s   .notleft
+        bsr     ed_left
+        bra     .done
+.notleft:
+        cmp.w   #KEY_RIGHT,d0
+        bne.s   .notright
+        bsr     ed_right
+        bra     .done
+.notright:
+        cmp.w   #KEY_HOME,d0
+        bne.s   .nothome
+        moveq   #0,d0
+        bsr     ed_home_end
+        bra.s   .done
+.nothome:
+        cmp.w   #KEY_END,d0
+        bne.s   .notend
+        moveq   #1,d0
+        bsr     ed_home_end
+        bra.s   .done
+.notend:
+        moveq   #1,d6                           ; up and down: the column kept
+        cmp.w   #KEY_UP,d0
+        bne.s   .notup
+        moveq   #-1,d0
+        bra.s   .vert
+.notup: cmp.w   #KEY_DOWN,d0
+        bne.s   .notdown
+        moveq   #1,d0
+        bra.s   .vert
+.notdown:
+        move.w  d0,d1
+        bsr     ed_page
+        cmp.w   #KEY_PAGEUP,d1
+        bne.s   .vert
+        neg.l   d0
+.vert:  bsr     ed_vert
+        bra.s   .done
+.far:   moveq   #0,d1                           ; Cmd: up the top, down the end, left and right the line's
+        cmp.w   #KEY_UP,d0
+        beq.s   .ends
+        moveq   #1,d1
+        cmp.w   #KEY_DOWN,d0
+        beq.s   .ends
+        moveq   #0,d1
+        cmp.w   #KEY_LEFT,d0
+        beq.s   .line
+        moveq   #1,d1
+        cmp.w   #KEY_RIGHT,d0
+        bne.s   .done
+.line:  move.l  d1,d0
+        bsr     ed_home_end
+        bra.s   .done
+.ends:  move.l  d1,d0
+        bsr     ed_top_end
+.done:  movem.l (sp)+,d0-d1
+        rts
+
+; The keys in a text window in front (A3): typing, moving and choosing (Shift), Devpac's Alt keys,
+; Cmd's: W, Z, X, C, V, A and the arrows; Ctrl+Y
+editor_keys:
+        movem.l d0-d7/a0-a2,-(sp)
+        bsr     win_num
+        cmp.w   prompt_win,d0
+        bne.s   .typing
+        bsr     prompt_keys
+        bra     .out
+.typing:
+        moveq   #0,d7                           ; changed: shown again
+.chars: move.l  INP+INP_CHAR,d0
+        beq.s   .keys
+        btst    #3,INP+INP_MODS+1               ; with Cmd: not typing
+        bne.s   .chars
+        move.w  INP+INP_MODS,d1
+        and.w   #INP_CTRL_KEY|INP_ALT,d1
+        cmp.w   #INP_CTRL_KEY,d1                ; with Ctrl (and not AltGr's Alt): not typing
+        beq.s   .chars
+        cmp.l   #9,d0
+        beq.s   .type
+        cmp.l   #32,d0
+        blo.s   .chars
+        cmp.l   #127,d0
+        beq.s   .chars
+        cmp.l   #128,d0
+        blo.s   .type
+        cmp.w   #INP_ALT,d1                     ; Alt alone and a letter beyond ASCII: Alt's key
+        beq.s   .chars                          ; (Option+A is å), a command, not typed
+.type:  move.w  #-1,W_SEL(a3)
+        clr.l   W_MSG(a3)
+        moveq   #1,d1                           ; typing: undone with the typing before it
+        bsr     ed_group
+        bsr     sel_delete
+        bsr     ed_type
+        bsr     cursor_col
+        move.w  d0,W_GOAL(a3)
+        moveq   #1,d7
+        bra.s   .chars
+.keys:  move.l  INP+INP_KEY,d0
+        beq     .done
+        bpl.s   .keys
+        and.l   #$FFFF,d0
+        moveq   #1,d7
+        moveq   #0,d6                           ; up or down: the column kept
+        move.w  #-1,W_SEL(a3)
+        clr.l   W_MSG(a3)
+        move.w  INP+INP_MODS,d1
+        move.w  d1,d2
+        and.w   #INP_CTRL_KEY|INP_ALT,d2
+        cmp.w   #INP_CTRL_KEY|INP_ALT,d2        ; AltGr: a letter, typed
+        beq     .keys
+        bsr     is_move_key                     ; moving: with Shift choosing, without no longer
+        bne.s   .notmove
+        btst    #0,d1
+        beq.s   .unchoose
+        bsr     sel_start
+        bra.s   .move
+.unchoose:
+        clr.w   W_HASSEL(a3)
+.move:  clr.w   W_UTYPE(a3)
+        bsr     ed_move
+        bsr     sel_tidy
+        bra     .goal
+.notmove:
+        btst    #3,d1
+        bne     .cmd
+        btst    #1,d1
+        bne     .cmd
+        btst    #2,d1
+        bne     .alt
+        move.w  d1,d3
+        moveq   #2,d1                           ; an edit of its own, to be undone
+        cmp.w   #KEY_RETURN,d0
+        beq.s   .newline
+        cmp.w   #KEY_ENTER,d0
+        bne.s   .notret
+.newline:
+        bsr     ed_group
+        bsr     sel_delete
+        bsr     ed_newline
+        bra     .goal
+.notret:
+        cmp.w   #KEY_BACKSPACE,d0
+        bne.s   .notbs
+        bsr     ed_group
+        bsr     sel_delete
+        bne     .goal
+        bsr     ed_back
+        bra     .goal
+.notbs: cmp.w   #KEY_DELETE,d0
+        bne     .keys
+        bsr     ed_group
+        bsr     sel_delete
+        bne     .goal
+        bsr     ed_del
+        bra     .goal
+        ; Cmd or Ctrl: W closes; Z undoes (with Shift: again); X, C, V the clipboard; A all; Ctrl+Y
+.cmd:   cmp.w   #KEY_W,d0
+        bne.s   .notw
+        bsr     win_num
+        bsr     ask_close
+        moveq   #0,d7
+        bra     .out
+.notw:  lea     cmd_keys(pc),a0
+.cfind: move.w  (a0)+,d2
+        beq     .keys
+        move.w  (a0)+,d3
+        cmp.w   d2,d0
+        bne.s   .cfind
+        cmp.w   #ACT_UNDO,d3                    ; Shift with Z: redo
+        bne.s   .act
+        btst    #0,d1
+        beq.s   .act
+        moveq   #ACT_REDO,d3
+.act:   cmp.w   #ACT_DELLINE,d3
+        bne.s   .edit
+        moveq   #2,d1
+        bsr     ed_group
+        bsr     ed_delline
+        bra     .goal
+.edit:  move.w  d3,d2
+        bsr     edit_action
+        moveq   #0,d7
+        bra     .keys
+        ; Alt: Devpac's
+.alt:   lea     alt_keys(pc),a0
+.afind: move.w  (a0)+,d2
+        beq     .keys
+        move.w  (a0)+,d3
+        cmp.w   d2,d0
+        bne.s   .afind
+        tst.w   d3                              ; (moves: here)
+        bmi.s   .ends
+        move.w  d3,d0
+        bsr     source_action
+        moveq   #0,d7
+        bra     .out
+.ends:  clr.w   W_HASSEL(a3)                    ; T the top, B the end
+        moveq   #0,d0
+        cmp.w   #-1,d3
+        beq.s   .top
+        moveq   #1,d0
+.top:   bsr     ed_top_end
+.goal:  tst.w   d6
+        bne     .keys
+        bsr     cursor_col
+        move.w  d0,W_GOAL(a3)
+        bra     .keys
+.done:  tst.w   d7
+        beq.s   .out
+        bsr     ed_changed
+.out:   movem.l (sp)+,d0-d7/a0-a2
+        rts
+
+; Cmd's keys in a text: the key, then the action
+cmd_keys:
+        dc.w    KEY_Z,ACT_UNDO
+        dc.w    KEY_X,ACT_CUT
+        dc.w    KEY_C,ACT_COPY
+        dc.w    KEY_V,ACT_PASTE
+        dc.w    KEY_A,ACT_SELALL
+        dc.w    KEY_Y,ACT_DELLINE
+        dc.w    0
+
+; A new source in the folder of the window in front (a folder's, or a text's own; the top
+; without one): "untitled.bas" (D0 = ACT_NEWBAS) or "untitled.s", from a start that runs, opened
+new_source:
+        movem.l d0-d4/a0-a3,-(sp)
+        lea     tpl_bas,a2
+        lea     ext_dotbas,a3
+        cmp.w   #ACT_NEWBAS,d0
+        beq.s   .kind
+        lea     tpl_asm,a2
+        lea     ext_dots,a3
+.kind:  lea     path_tmp,a1                     ; the folder
+        clr.b   (a1)
+        bsr     front
+        bmi.s   .folder
+        bsr     win_ptr
+        cmp.w   #KIND_FOLDER,W_KIND(a0)
+        beq.s   .copy
+        cmp.w   #KIND_TEXT,W_KIND(a0)
+        bne.s   .folder
+.copy:  move.l  a0,d4                           ; (the window)
+        lea     W_PATH(a0),a0
+        bsr     copy_str
+        move.l  d4,a0
+        cmp.w   #KIND_TEXT,W_KIND(a0)           ; a text: its folder, up to its last /
+        bne.s   .folder
+.cut:   cmp.l   #path_tmp,a1
+        beq.s   .cutdone
+        cmp.b   #'/',-1(a1)
+        beq.s   .cutdone
+        subq.l  #1,a1
+        bra.s   .cut
+.cutdone:
+        clr.b   (a1)
+.folder:
+        moveq   #0,d3                           ; a free name: untitled, untitled 2 … (its
+.name:  move.l  a3,a0                           ; program's too: a .bas and a .s apart)
+        bsr.s   .path
+        bsr.s   .exists
+        bne.s   .taken
+        lea     ext_dotn68,a0
+        bsr.s   .path
+        bsr.s   .exists
+        beq.s   .chosen
+.taken: addq.w  #1,d3
+        cmp.w   #99,d3
+        blo.s   .name
+        bra     .cannot
+.chosen:
+        move.l  a3,a0
+        bsr.s   .path
+        bra.s   .free
+; (the path, file_buf: the folder, the name with try D3's number, the extension A0)
+.path:  move.l  a0,-(sp)
+        lea     file_buf,a1
+        move.b  #'/',(a1)+
+        lea     path_tmp,a0
+        bsr     copy_str
+        lea     txt_untitled_file,a0
+        bsr     copy_str
+        tst.w   d3
+        beq.s   .first
+        move.b  #' ',(a1)+
+        moveq   #0,d0
+        move.w  d3,d0
+        addq.w  #1,d0
+        bsr     put_number
+.first: move.l  (sp)+,a0
+        bra     copy_str
+; (Z clear if file_buf is there)
+.exists:
+        lea     file_buf,a0
+        moveq   #MODE_READ,d1
+        rom     ROM_OPEN
+        tst.l   d0
+        bmi.s   .none
+        move.l  d0,d1
+        rom     ROM_CLOSE
+        moveq   #1,d0
+        rts
+.none:  moveq   #0,d0
+        rts
+.free:  lea     file_buf,a0                     ; written from its start
+        moveq   #MODE_WRITE,d1
+        rom     ROM_OPEN
+        tst.l   d0
+        bmi.s   .cannot
+        move.l  d0,d4
+        move.l  a2,a0
+        moveq   #0,d2
+.len:   tst.b   (a0)+
+        beq.s   .measured
+        addq.l  #1,d2
+        bra.s   .len
+.measured:
+        move.l  d4,d1
+        move.l  a2,a0
+        rom     ROM_WRITE
+        move.l  d4,d1
+        rom     ROM_CLOSE
+        bsr     reload_folders
+        lea     file_buf+1,a0                   ; opened, the cursor at its end
+        bsr     open_text
+        bsr     front
+        bmi.s   .done
+        bsr     win_ptr
+        move.l  a0,a3
+        cmp.w   #KIND_TEXT,W_KIND(a3)
+        bne.s   .done
+        move.l  W_TEXTLEN(a3),d0
+        bsr     set_cursor
+        bsr     ed_changed
+        bra.s   .done
+.cannot:
+        bsr     beep
+.done:  movem.l (sp)+,d0-d4/a0-a3
+        rts
+
+tpl_bas:
+        dc.b    "; A new program: Alt+X runs it, Alt+A only builds it.",10
+        dc.b    10
+        dc.b    "PRINT ",34,"Hello from a new program!",34,10
+        dc.b    "WAIT 3000",10
+        dc.b    0
+tpl_asm:
+        dc.b    "; A new program: Alt+X runs it, Alt+A only builds it.",10
+        dc.b    10
+        dc.b    "        include ",34,"nova68.i",34,10
+        dc.b    10
+        dc.b    "        text",10
+        dc.b    10
+        dc.b    "start:  rom     ROM_CLS",10
+        dc.b    "        lea     hello,a0",10
+        dc.b    "        rom     ROM_PRINT",10
+        dc.b    "        move.w  #3*60,count                     ; three seconds, then back",10
+        dc.b    ".wait:  rom     ROM_WAITVBL",10
+        dc.b    "        subq.w  #1,count",10
+        dc.b    "        bne.s   .wait",10
+        dc.b    "        moveq   #0,d0",10
+        dc.b    "        rts",10
+        dc.b    10
+        dc.b    "        data",10
+        dc.b    10
+        dc.b    "hello:  dc.b    10,",34,"  Hello from a new program!",34,",10,0",10
+        dc.b    10
+        dc.b    "        bss",10
+        dc.b    10
+        dc.b    "count:  ds.w    1",10
+        dc.b    0
+        even
 
 ; ════════════════════════════════════════════════════════════════════════
 ; The windows kept between programs: novaos.cfg beside NovaOS
@@ -10258,9 +11011,9 @@ same_text:
 ; ════════════════════════════════════════════════════════════════════════
 
 menu_titles:
-        dc.l    txt_m_novaos,txt_m_file,txt_m_view,txt_m_source
+        dc.l    txt_m_novaos,txt_m_file,txt_m_edit,txt_m_view,txt_m_source
 menu_items:
-        dc.l    items_novaos,items_file,items_view,items_source
+        dc.l    items_novaos,items_file,items_edit,items_view,items_source
 items_novaos:
         dc.w    ACT_ABOUT
         dc.l    txt_i_about
@@ -10305,7 +11058,31 @@ items_file:
         dc.w    ACT_DRIVE
         dc.l    txt_i_drive
         dc.w    -1
+items_edit:
+        dc.w    ACT_UNDO
+        dc.l    txt_i_undo
+        dc.w    ACT_REDO
+        dc.l    txt_i_redo
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_CUT
+        dc.l    txt_i_cut
+        dc.w    ACT_COPY
+        dc.l    txt_i_copy
+        dc.w    ACT_PASTE
+        dc.l    txt_i_paste
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_SELALL
+        dc.l    txt_i_selall
+        dc.w    -1
 items_source:
+        dc.w    ACT_NEWBAS
+        dc.l    txt_i_newbas
+        dc.w    ACT_NEWASM
+        dc.l    txt_i_newasm
+        dc.w    0
+        dc.l    0
         dc.w    ACT_ASSEMBLE
         dc.l    txt_i_assemble
         dc.w    ACT_RUN
@@ -10386,6 +11163,20 @@ txt_i_duplicate:
                 dc.b    "Duplicate",9,"Cmd+D",0
 txt_i_trash:    dc.b    "Move to Trash",9,"Cmd+Backspace",0
 txt_m_source:   dc.b    "Source",0
+txt_m_edit:     dc.b    "Edit",0
+txt_i_undo:     dc.b    "Undo",9,"Cmd+Z",0
+txt_i_redo:     dc.b    "Redo",9,"Shift+Cmd+Z",0
+txt_i_cut:      dc.b    "Cut",9,"Cmd+X",0
+txt_i_copy:     dc.b    "Copy",9,"Cmd+C",0
+txt_i_paste:    dc.b    "Paste",9,"Cmd+V",0
+txt_i_selall:   dc.b    "Select All",9,"Cmd+A",0
+txt_i_newbas:   dc.b    "New Basic Program",0
+txt_i_newasm:   dc.b    "New Assembler Source",0
+txt_untitled_file:
+                dc.b    "untitled",0
+ext_dotbas:     dc.b    ".bas",0
+ext_dots:       dc.b    ".s",0
+ext_dotn68:     dc.b    ".n68",0
 txt_i_assemble: dc.b    "Assemble",9,"Alt+A",0
 txt_i_run:      dc.b    "Run",9,"Alt+X",0
 txt_i_save:     dc.b    "Save",9,"Alt+S",0
@@ -10510,7 +11301,9 @@ edit_pending:
             ds.l    1                           ; a slow second click on a name: renamed at this frame
 edit_t0:    ds.l    1                           ; the edit's last change: its cursor shows from then
 double_time:
-            ds.l    1                           ; frames between the clicks of a double-click
+            ds.l    1
+clip_buf:   ds.l    1                           ; the clipboard: its bytes, how many
+clip_len:   ds.l    1                           ; frames between the clicks of a double-click
 desk_pic_buf:
             ds.l    1                           ; the desktop's picture, its pixels
 click_target:
@@ -10582,6 +11375,7 @@ prompt_kind:
             ds.w    1                           ; 1 find, 2 go to a line
 save_win:   ds.w    1                           ; the text asked about (changes not saved)
 find_len:   ds.w    1
+undoing:    ds.w    1                           ; edits being undone or done again: not kept
 edit_pend_entry:
             ds.w    1
 png_file:   ds.l    1

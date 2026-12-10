@@ -440,6 +440,52 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void Text_is_chosen_cut_copied_pasted_and_undone_and_new_sources_start_from_a_template()
+    {
+        const string source = "one\ntwo\nthree\n";
+        var dir = DriveWith("text.txt", System.Text.Encoding.UTF8.GetBytes(source));
+        var path = Path.Combine(dir, "text.txt");
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Keys(params int[] codes)
+            {
+                foreach (var c in codes) { m.Input.KeyDown(c); Frames(1); }
+                Frames(2);
+                foreach (var c in codes.Reverse()) m.Input.KeyUp(c);
+                Frames(3);
+            }
+            const int Alt = 0xE2, Cmd = 0xE3, Shift = 0xE1, Down = 0x51, S = 0x16, Z = 0x1D;
+            string Saved() { Keys(Alt, S); return File.ReadAllText(path); }
+            m.Input.MouseMove(221, 90); Frames(2);                  // a text: a double-click opens it
+            for (var k = 0; k < 2; k++) { m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(2); }
+            Frames(10);
+            Keys(Shift, Down); Keys(Shift, Down);                   // "one" and "two" chosen …
+            Keys(Cmd, 0x06);                                        // … copied
+            Keys(Cmd, Down);                                        // to the end, and pasted
+            Keys(Cmd, 0x19);
+            Assert.Equal("one\ntwo\nthree\none\ntwo\n", Saved());
+            Keys(Cmd, Z);                                           // undone
+            Assert.Equal(source, Saved());
+            Keys(Cmd, Shift, Z);                                    // done again
+            Assert.Equal("one\ntwo\nthree\none\ntwo\n", Saved());
+            Keys(Cmd, 0x04); Keys(Cmd, 0x1B);                       // all chosen, cut
+            Assert.Equal("", Saved());
+            m.Input.Text("x"); Frames(3);                           // typed, then pasted after it
+            Keys(Cmd, 0x19);
+            Assert.Equal("xone\ntwo\nthree\none\ntwo\n", Saved());
+            Keys(Cmd, Z); Keys(Cmd, Z);                             // the paste and the typing undone
+            Assert.Equal("", Saved());
+            // Source → New Basic Program: untitled.bas, from a start that runs
+            m.Input.MouseMove(220, 8); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(2);
+            m.Input.MouseMove(250, 28); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(10);
+            Assert.Contains("PRINT \"Hello from a new program!\"", File.ReadAllText(Path.Combine(dir, "untitled.bas")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void NovaOS_plays_a_song_in_its_player()
     {
         var dir = DriveWith("song.n68s", File.ReadAllBytes(Path.Combine(Root(), "examples", "asm", "music", "neon_drive.n68s")));
