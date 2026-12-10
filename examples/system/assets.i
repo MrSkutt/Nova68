@@ -27,6 +27,7 @@ C_GRIP           equ     23
 C_GREEN          equ     24
 C_GREENDARK      equ     25
 C_STRIPE         equ     26
+CUBE            equ     76              ; pictures: 76 + r·30 + g·5 + b (r, g 0–5, b 0–4)
 
 FONT_H          equ     10
 FONT_ROWS       equ     104             ; where the rows start in font.bin

@@ -51,7 +51,13 @@ icol('appol', (70, 54, 170)); icol('applight', (196, 186, 255))
 icol('black', (0, 0, 0)); icol('spin0', (52, 120, 246)); icol('spin1', (140, 180, 250)); icol('spin2', (210, 226, 252))
 for i, c in enumerate([(255, 220, 120), (255, 170, 90), (250, 110, 160), (170, 110, 250), (90, 150, 255)]):
     icol(f'star{i}', c)
-assert _next[0] < 256
+assert _next[0] <= 76
+# 76–255: a colour cube for pictures, 6 reds × 6 greens × 5 blues: 76 + r·30 + g·5 + b
+CUBE = 76
+for rr in range(6):
+    for gg in range(6):
+        for bb in range(5):
+            col(f'cube{rr}{gg}{bb}', (round(rr * 255 / 5), round(gg * 255 / 5), round(bb * 255 / 4)), CUBE + rr * 30 + gg * 5 + bb)
 
 
 class Pic:
@@ -360,6 +366,13 @@ PICTURES = [('pointer', pointer()), ('back', back_button()), ('backdown', back_b
 
 # ── Writing it out ───────────────────────────────────────────────────────────────
 def u32(v): return struct.pack('>I', v & 0xFFFFFFFF)
+# dither.bin: for each of the 16 places of a 4 × 4 Bayer matrix and each value 0–255, the cube's
+# part for red (with 76 added), green and blue: a picture's pixel is the sum of the three
+BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
+def level(v, levels, b): return min(levels - 1, int(v * (levels - 1) / 255 + (b + 0.5) / 16))
+open('dither.bin', 'wb').write(bytes(CUBE + level(v, 6, BAYER[k]) * 30 for k in range(16) for v in range(256))
+                               + bytes(level(v, 6, BAYER[k]) * 5 for k in range(16) for v in range(256))
+                               + bytes(level(v, 5, BAYER[k]) for k in range(16) for v in range(256)))
 open('palette.bin', 'wb').write(b''.join(u32(0xFF000000 | r << 16 | g << 8 | b) for r, g, b in PAL))
 FONT_ROWS = (len(widths) + 1) & ~1
 open('font.bin', 'wb').write(bytes(widths) + bytes(FONT_ROWS - len(widths)) + bytes(rows))
@@ -372,6 +385,7 @@ open('pictures.bin', 'wb').write(blob)
 with open('assets.i', 'w') as f:
     f.write('; Made by make_assets.py\n\n')
     for name, _ in UI: f.write(f'C_{name.upper():<14} equ     {NAME[name]}\n')
+    f.write(f'CUBE            equ     {CUBE}              ; pictures: 76 + r·30 + g·5 + b (r, g 0–5, b 0–4)\n')
     f.write(f'\nFONT_H          equ     {FONT_H}\nFONT_ROWS       equ     {FONT_ROWS}             ; where the rows start in font.bin\n')
     f.write(f'FONT_GLYPHS     equ     {GLYPH_COUNT}             ; ASCII 32–126, then {"".join(c for c, _ in EXTRA)}\n')
     f.write(f'DESK_TOP        equ     ${PAL[0][0]:02X}{PAL[0][1]:02X}{PAL[0][2]:02X}\n')
