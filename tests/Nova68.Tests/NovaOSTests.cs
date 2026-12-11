@@ -960,6 +960,51 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void An_apps_source_is_built_and_opened_as_an_app_which_takes_typing_keys_and_presses()
+    {
+        var source = File.ReadAllBytes(Path.Combine(Root(), "HD", "examples", "apps", "calculator", "calculator.s"));
+        var dir = DriveWith("calculator.s", source);
+        try
+        {
+            using var m = Boot(dir);
+            m.Host.Builder = (src, program) => Nova68.Basic.ProgramBuilder.Build(src, program, [Path.Combine(Root(), "sdk")]);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            m.Input.MouseMove(221, 90);                             // the source, after system/
+            for (var i = 0; i < 2; i++)
+            {
+                m.Input.MouseButton(0, true); Frames(2);
+                m.Input.MouseButton(0, false); Frames(2);
+            }
+            Frames(30);
+            Assert.Equal("system/novaos.n68", System.Text.Encoding.ASCII.GetString(m.Bus.Ram, 0xC80, 64).Split('\0')[0]);
+            // the app in its room: "NAPP", then its event routine moved there (in its text); its number after its
+            // text and data
+            var program = File.ReadAllBytes(Path.Combine(dir, "calculator.n68"));
+            var size = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(program.AsSpan(2))
+                     + System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(program.AsSpan(6));
+            var ram = m.Bus.Ram;
+            var at = Enumerable.Range(0, ram.Length / 2 - 4).Select(i => i * 2).First(i =>
+                ram[i] == 'N' && ram[i + 1] == 'A' && ram[i + 2] == 'P' && ram[i + 3] == 'P'
+                && System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(ram.AsSpan(i + 4)) - (uint)i is >= 16 and var d && d < (uint)size);
+            int Value() => System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(ram.AsSpan(at + size + 4));
+            m.Input.Text("12*3=");
+            Frames(4);
+            Assert.Equal(36, Value());
+            m.Input.KeyDown(0x29); Frames(2); m.Input.KeyUp(0x29); Frames(2);      // Esc: cleared
+            Assert.Equal(0, Value());
+            m.Input.Text("7-10=");
+            Frames(4);
+            Assert.Equal(-3, Value());
+            // its window in the middle: 178 × 198 contents at 231, 100; the button 9 is the third of the first row
+            m.Input.MouseMove(231 + 12 + 80 + 17, 100 + 56 + 14); Frames(30);
+            m.Input.MouseButton(0, true); Frames(2);
+            m.Input.MouseButton(0, false); Frames(4);
+            Assert.Equal(9, Value());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Save_Desktop_keeps_the_windows_for_a_hard_reset_while_a_reset_keeps_them_as_they_were()
     {
         var dir = DriveWith("a.txt", "a"u8.ToArray());

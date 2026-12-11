@@ -409,6 +409,40 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `TH_WINDOW` | `6` | a window's inside |
 | `TH_SHADE` | `7` | lines, a field's edge |
 
+### Keys: the codes INP_KEY gives (USB HID usage codes) for some of them
+
+| Name | Value | |
+|---|---|---|
+| `KEY_SPACE` | `$2C` |  |
+| `KEY_W` | `$1A` |  |
+| `KEY_M` | `$10` |  |
+| `KEY_LBRACKET` | `$2F` | [ and ]: back and forward |
+| `KEY_RBRACKET` | `$30` |  |
+| `KEY_O` | `$12` |  |
+| `KEY_RETURN` | `$28` |  |
+| `KEY_ESC` | `$29` |  |
+| `KEY_BACKSPACE` | `$2A` |  |
+| `KEY_RIGHT` | `$4F` |  |
+| `KEY_LEFT` | `$50` |  |
+| `KEY_DOWN` | `$51` |  |
+| `KEY_UP` | `$52` |  |
+| `KEY_ENTER` | `$58` |  |
+| `KEY_D` | `$07` |  |
+| `KEY_N` | `$11` |  |
+| `KEY_F2` | `$3B` |  |
+| `KEY_DELETE` | `$4C` |  |
+| `KEY_A` | `$04` |  |
+| `KEY_B` | `$05` |  |
+| `KEY_F` | `$09` |  |
+| `KEY_G` | `$0A` |  |
+| `KEY_S` | `$16` |  |
+| `KEY_T` | `$17` |  |
+| `KEY_X` | `$1B` |  |
+| `KEY_Y` | `$1C` |  |
+| `KEY_C` | `$06` |  |
+| `KEY_V` | `$19` |  |
+| `KEY_Z` | `$1D` |  |
+
 ### An app (.app): a program NovaOS runs in a window of its own
 
 | Name | Value | |
@@ -421,7 +455,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `EV_OPEN` | `0` | its window opened |
 | `EV_DRAW` | `1` | draw your contents: D1 = width, D2 = height |
 | `EV_PRESS` | `2` | pressed: D1 = x, D2 = y in its contents |
-| `EV_KEY` | `3` | a key typed, its window in front: D1 = the character (later) |
+| `EV_KEY` | `3` | its window in front: D1 = a character typed, or 0 and D2 = a key |
 | `EV_TICK` | `4` | once a frame |
 | `EV_CLOSE` | `5` | its window closes |
 | `APP_REDRAW` | `1` | draw me again (EV_DRAW) |

@@ -30,6 +30,15 @@ In `HD/examples/asm`, each in a folder of its own with its data:
 
 The demo also shows how data is made: `make_data.py` turns the font into tables, and `make_song.py` writes its tune in the tracker's format. The font, `font.png`, is a classic from an Atari ST and Amiga demo of the late 1980s; `make_font.py` draws another one, `nova_font.png`, line by line (`python3 make_data.py nova_font.png` puts it in the demos).
 
+## Apps
+
+In `HD/examples/apps`: programs that NovaOS runs in a window of their own ([Apps](36-apps.md)). A double-click on one's source in NovaOS builds it and opens it.
+
+| Example | Shows |
+| --- | --- |
+| [controls](../../HD/examples/apps/controls/controls.s) | The ROM's controls in an app's window: a button that counts, a box to tick, segments and a slider, each pressed |
+| [calculator](../../HD/examples/apps/calculator/calculator.s) | A calculator for whole numbers, pressed or typed (Return is =, Backspace takes a digit away, Esc clears): an app to start your own from |
+
 ## In Nova 68 Basic
 
 In `HD/examples/basic`, with their pictures in `pictures` and sounds in `sounds`:
