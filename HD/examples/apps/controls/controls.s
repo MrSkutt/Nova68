@@ -29,6 +29,7 @@ SLIDER_W        equ     208
         dc.l    event
         dc.w    W,H
         dc.l    title
+        dc.l    0                               ; memory it wants after its BSS: none
 
 ; D0 = what happened, D1, D2 its values → D0 = the answer
 event:  cmp.l   #EV_DRAW,d0
@@ -141,7 +142,7 @@ press:  move.l  d1,d5
         tst.l   d0
         beq.s   .nothing
         move.l  d5,d0
-        sub.l   #SLIDER_X+5,d0
+        sub.l   #SLIDER_X+5,d0 
         bpl.s   .low
         moveq   #0,d0
 .low:   mulu.w  #1000,d0
