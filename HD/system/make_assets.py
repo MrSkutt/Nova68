@@ -405,6 +405,10 @@ open('dither.bin', 'wb').write(bytes(CUBE + level(v, 6, BAYER[k]) * 30 for k in 
 open('palette.bin', 'wb').write(b''.join(u32(0xFF000000 | r << 16 | g << 8 | b) for r, g, b in PAL))
 FONT_ROWS = (len(widths) + 1) & ~1
 open('font.bin', 'wb').write(bytes(widths) + bytes(FONT_ROWS - len(widths)) + bytes(rows))
+# the ROM draws NovaOS's text for programs and apps too (rom/gui.s): the same font there
+import os
+open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'rom', 'uifont.bin'), 'wb').write(
+    bytes(widths) + bytes(FONT_ROWS - len(widths)) + bytes(rows))
 open('icons.bin', 'wb').write(b''.join(pic.flat() for _, pic in ICONS) + b''.join(small(pic).flat() for _, pic in ICONS))
 blob, offsets = b'', {}
 for name, pic in PICTURES:

@@ -50,7 +50,7 @@ public class SystemRomTests
         uint L(int offset) => BinaryPrimitives.ReadUInt32BigEndian(rom.AsSpan(offset));
 
         Assert.Equal(SystemRom.Magic, L(SystemRom.MagicOffset));
-        Assert.Equal(2u, L(SystemRom.VersionOffset));
+        Assert.Equal(3u, L(SystemRom.VersionOffset));
         Assert.InRange(L(SystemRom.PcOffset), MemoryMap.RomBase + 0x20, MemoryMap.RomBase + (uint)rom.Length);
         Assert.Equal(MemoryMap.RomBase + (uint)rom.Length - 256 * 8, L(SystemRom.FontOffset));
         Assert.Equal(0x0010_0000u, L(SystemRom.FreeRamOffset));
@@ -65,7 +65,7 @@ public class SystemRomTests
         Assert.Equal(640, m.Video.ScreenWidth);
         Assert.Equal("  N O V A   6 8", text[1]);
         Assert.Equal("  68040 · 100 MHz · 128 MB RAM", text[3]);
-        Assert.Equal("  System ROM 0.2", text[4]);
+        Assert.Equal("  System ROM 0.3", text[4]);
         Assert.Equal("  Ready.", text[6]);
         // The start screen is drawn with only background 0 and text colours 3, 14 and 15.
         var screen = (int)m.Video.Read(Video.Bitmap, 4);

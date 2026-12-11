@@ -40,6 +40,29 @@ ROM_GETCHAR     equ     21              ; D1 = 0: at once, ≠ 0: wait → D0 = 
 ROM_RUN         equ     22              ; A0 = a program's path from the drive's top: it starts instead of this
                                         ;   one, which starts again when it ends (D0 = 1 ended, D1 its code;
                                         ;   D0 = 2 could not start, D1 the error). Returns only if not found
+ROM_GFXCANVAS   equ     23              ; A0 = pixels (a byte each), D1 = bytes a line, D2 = width, D3 = height
+ROM_GFXCLIP     equ     24              ; D1, D2 = top left, D3, D4 = bottom right (not included)
+ROM_GFXFILL     equ     25              ; D1 = x, D2 = y, D3 = width, D4 = height, D5 = colour
+ROM_GFXFRAME    equ     26              ; the same, a frame a pixel wide
+ROM_GFXTEXT     equ     27              ; A0 = UTF-8, D1 = x, D2 = y, D3 = colour, D4 = style → D0 = x after
+ROM_GFXTEXTW    equ     28              ; A0 = UTF-8, D1 = style → D0 = its width
+ROM_GFXPICTURE  equ     29              ; A0 = pixels (0 see-through), D1 = x, D2 = y, D3 = width, D4 = height
+ROM_GUIBUTTON   equ     30              ; A0 = label, D1 = x, D2 = y, D3 = width, D4 = height, D5 = 1 the default
+ROM_GUITHEME    equ     31              ; A0 = 8 colours (TH_TEXT …) or 0 → D0 = the theme's address
+
+; Text styles (ROM_GFXTEXT)
+STYLE_BOLD      equ     1
+STYLE_FIXED     equ     2               ; each letter 6 pixels wide
+
+; The theme's colours (palette indices), NovaOS's by default
+TH_TEXT         equ     0
+TH_TEXTDIM      equ     1
+TH_ACCENT       equ     2               ; the default button, a chosen thing
+TH_ONACCENT     equ     3               ; text on the accent
+TH_BUTTON       equ     4               ; a button's face
+TH_EDGE         equ     5               ; a button's edge
+TH_WINDOW       equ     6               ; a window's inside
+TH_SHADE        equ     7               ; lines, a field's edge
 
 ; Modes for ROM_OPEN
 MODE_READ       equ     0
