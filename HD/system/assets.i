@@ -35,6 +35,7 @@ C_SWATCH4        equ     31
 C_SWATCH5        equ     32
 C_SWATCH6        equ     33
 C_SWATCH7        equ     34
+C_DESKSEL        equ     35
 CUBE            equ     76              ; pictures: 76 + r·30 + g·5 + b (r, g 0–5, b 0–4)
 
 FONT_H          equ     10

@@ -366,8 +366,8 @@ allocate:
         movem.l (sp)+,d0-d2/a0
         rts
 
-; The line list: on every line colour 0, the desktop, and 1, its shadow: a gradient down the screen,
-; the theme's
+; The line list: on every line colour 0, the desktop, 1 its shadow, and the square behind an icon
+; chosen on it: a gradient down the screen, the theme's
 build_list:
         movem.l d0-d7/a0-a1,-(sp)
         lea     themes,a1
@@ -399,26 +399,38 @@ build_list:
         move.w  d7,(a0)+
         move.w  #VID_PALETTE,(a0)+
         move.l  d0,(a0)+
-        mulu.w  #5,d3                           ; its shadow: 5/8 of it
-        lsr.l   #3,d3
-        mulu.w  #5,d4
-        lsr.l   #3,d4
-        mulu.w  #5,d5
-        lsr.l   #3,d5
-        move.l  d3,d0
-        swap    d0
-        lsl.l   #8,d4
-        or.l    d4,d0
-        or.l    d5,d0
-        or.l    #$FF000000,d0
-        move.w  d7,(a0)+
-        move.w  #VID_PALETTE+4,(a0)+
-        move.l  d0,(a0)+
+        moveq   #5,d0                           ; its shadow: 5/8 of it
+        moveq   #C_DESKSHADOW,d1
+        bsr.s   .shade
+        moveq   #6,d0                           ; a chosen icon's square: 3/4, a little darker
+        moveq   #C_DESKSEL,d1
+        bsr.s   .shade
         addq.w  #1,d7
         cmp.w   scr_h,d7
         blo.s   .line
         move.w  #COP_END,(a0)+
         movem.l (sp)+,d0-d7/a0-a1
+        rts
+; Colour D1 on this line (D7): D0 eighths of the desktop's D3, D4, D5 (red, green, blue)
+.shade: movem.l d1-d5,-(sp)
+        mulu.w  d0,d3
+        lsr.l   #3,d3
+        mulu.w  d0,d4
+        lsr.l   #3,d4
+        mulu.w  d0,d5
+        lsr.l   #3,d5
+        move.l  d3,d2
+        swap    d2
+        lsl.l   #8,d4
+        or.l    d4,d2
+        or.l    d5,d2
+        or.l    #$FF000000,d2
+        move.w  d7,(a0)+
+        lsl.w   #2,d1
+        add.w   #VID_PALETTE,d1
+        move.w  d1,(a0)+
+        move.l  d2,(a0)+
+        movem.l (sp)+,d1-d5
         rts
 ; Part D0 (red, green, blue) of the theme at D6 / 256 down → D1
 .part:  moveq   #0,d1
@@ -1014,13 +1026,14 @@ desk_icon:
         cmp.w   desk_hover,d6
         bne.s   .icon
 .lit:   moveq   #1,d5
-        movem.w d0-d1,-(sp)                     ; chosen: a darker square behind it
+        movem.w d0-d1,-(sp)                     ; chosen: a little darker behind it, rounded
         add.w   #(DRIVE_W-40)/2,d0
         subq.w  #4,d1
         moveq   #40,d2
         moveq   #40,d3
-        moveq   #C_DESKDARK,d4
+        moveq   #C_DESKSEL,d4
         bsr     fill_rect
+        bsr     round_corners                   ; (the corners the desktop's colour 0)
         movem.w (sp)+,d0-d1
 .icon:  movem.w d0-d1,-(sp)
         add.w   #(DRIVE_W-32)/2,d0
@@ -11844,4 +11857,4 @@ text_buf:   ds.b    TEXT_COLS*3+8
 wins:       ds.b    MAX_WIN*W_SIZE
 cfg_buf:    ds.b    CFG_SIZE
         even
-list:       ds.l    (720*4)+1                   ; two colours a line, up to 720 lines
+list:       ds.l    (720*6)+1                   ; three colours a line, up to 720 lines
