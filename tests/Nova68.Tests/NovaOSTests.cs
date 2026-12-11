@@ -603,6 +603,10 @@ public class NovaOSTests
             m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(4);
             Assert.Equal(0xFFFFFFu, Pixel(m, 20, 300));
             Assert.NotEqual(0xFFFFFFu, Pixel(m, 20, 316));
+            Keys(0xE3, 0x1A);                                   // closed: the drive in the Dock opens it again
+            Assert.False(Shown());
+            Click(293, 336);
+            Assert.True(Shown());
         }
         finally { Directory.Delete(dir, true); }
     }

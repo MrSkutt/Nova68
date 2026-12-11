@@ -12260,17 +12260,17 @@ dock_hover_check:
 
 ; The button let go after a press on the Dock: on the icon pressed, it is opened
 dock_release:
-        movem.l d0-d1,-(sp)
-        move.w  dock_press,d1
+        movem.l d0-d2,-(sp)
+        move.w  dock_press,d2                   ; (D1 is dock_item_at's)
         move.w  #-1,dock_press
         bsr     render_dock
         st      dirty
         bsr     dock_item_at
         bmi.s   .done
-        cmp.w   d1,d0
+        cmp.w   d2,d0
         bne.s   .done
         bsr     dock_open
-.done:  movem.l (sp)+,d0-d1
+.done:  movem.l (sp)+,d0-d2
         rts
 
 ; The Dock's icon D0 opened: the drive, a favourite, a window put away (shown again), the Trash
