@@ -678,6 +678,59 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void A_folder_window_goes_back_and_forward_on_its_way_with_its_buttons_and_Cmd_brackets()
+    {
+        var dir = DriveWith("a.txt", "a"u8.ToArray());
+        Directory.CreateDirectory(Path.Combine(dir, "sub", "inner"));
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Click(int x, int y)
+            {
+                m.Input.MouseMove(x, y); Frames(40);            // (not the second click of a double-click)
+                m.Input.MouseButton(0, true); Frames(2);
+                m.Input.MouseButton(0, false); Frames(4);
+            }
+            void Open(int x, int y) { Click(x, y); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(10); }
+            void Look() { m.Input.MouseMove(400, 250); Frames(2); }    // (the pointer out of the way)
+            void Keys(params int[] codes)
+            {
+                foreach (var c in codes) { m.Input.KeyDown(c); Frames(1); }
+                Frames(2);
+                foreach (var c in codes.Reverse()) m.Input.KeyUp(c);
+                Frames(6);
+            }
+            // the drive's window: sub/, system/, a.txt; sub: inner/; inner: nothing. Which one shows:
+            const uint White = 0xFFFFFF;
+            string Where() { Look(); return Pixel(m, 137, 90) == White ? "inner" : Pixel(m, 221, 90) == White ? "sub" : "top"; }
+            const int Back = 48 + 64 + 8, Forward = 48 + 82 + 8, Buttons = 43 + 11;
+            Assert.Equal("top", Where());
+            Open(137, 90);
+            Assert.Equal("sub", Where());
+            Open(137, 90);
+            Assert.Equal("inner", Where());
+            Click(Back, Buttons);
+            Assert.Equal("sub", Where());
+            Click(Back, Buttons);
+            Assert.Equal("top", Where());
+            Click(Forward, Buttons);
+            Assert.Equal("sub", Where());
+            Keys(0xE3, 0x30);                                   // Cmd+]: forward
+            Assert.Equal("inner", Where());
+            Keys(0xE3, 0x2F);                                   // Cmd+[: back
+            Assert.Equal("sub", Where());
+            Keys(0x2A);                                         // Backspace: up, a new way: forward forgotten
+            Assert.Equal("top", Where());
+            Keys(0xE3, 0x30);
+            Assert.Equal("top", Where());
+            Click(Back, Buttons);                               // but back still goes back
+            Assert.Equal("sub", Where());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Save_Desktop_keeps_the_windows_for_a_hard_reset_while_a_reset_keeps_them_as_they_were()
     {
         var dir = DriveWith("a.txt", "a"u8.ToArray());

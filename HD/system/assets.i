@@ -108,3 +108,15 @@ P_MINDOWN_H      equ     12
 P_MINOFF         equ     4680
 P_MINOFF_W       equ     12
 P_MINOFF_H       equ     12
+P_BACKOFF        equ     4824
+P_BACKOFF_W      equ     16
+P_BACKOFF_H      equ     13
+P_FWD            equ     5032
+P_FWD_W          equ     16
+P_FWD_H          equ     13
+P_FWDDOWN        equ     5240
+P_FWDDOWN_W      equ     16
+P_FWDDOWN_H      equ     13
+P_FWDOFF         equ     5448
+P_FWDOFF_W       equ     16
+P_FWDOFF_H       equ     13

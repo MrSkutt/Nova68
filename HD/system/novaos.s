@@ -67,6 +67,7 @@ MAX_WIN         equ     12
 MAX_ENTRIES     equ     256
 ENTRY           equ     64                      ; as HOST_DIRINFO writes it: size.l, time.l, name
 PATH_MAX        equ     128
+HIST_MAX        equ     8                       ; a folder window's way, back and forward
 DOUBLE          equ     28                      ; frames between the clicks of a double-click
 MENU_BUF_W      equ     256
 MENU_BUF_H      equ     256
@@ -137,7 +138,11 @@ W_UGROUP        equ     (W_CLINE+38)            ; W  the edit's number: one undo
 W_UTYPE         equ     (W_CLINE+40)            ; W  what the last edit was (1 typing)
 W_MINI          equ     (W_CLINE+42)            ; W  put away in the Dock
 W_MPRESSED      equ     (W_CLINE+44)            ; W  its minimize button held down
-W_SIZE          equ     (W_CLINE+46)
+W_FPRESSED      equ     (W_CLINE+46)            ; W  its forward button held down
+W_HN            equ     (W_CLINE+48)            ; W  a folder's way: the folders on it …
+W_HI            equ     (W_CLINE+50)            ; W  … and which of them it shows
+W_HIST          equ     (W_CLINE+52)            ; HIST_MAX × PATH_MAX: their paths
+W_SIZE          equ     (W_CLINE+52+(HIST_MAX*PATH_MAX))
 KIND_FOLDER     equ     1
 KIND_ABOUT      equ     2
 KIND_TEXT       equ     3
@@ -196,6 +201,7 @@ DRAG_ICON       equ     8                       ; an entry pressed: dragged once
 DRAG_TEXT       equ     9                       ; text chosen by dragging
 DRAG_MIN        equ     10                      ; the minimize button
 DRAG_DOCK       equ     11                      ; an icon in the Dock
+DRAG_FWD        equ     12                      ; the forward button
 
 ; the menus' actions
 ACT_ABOUT       equ     1
@@ -239,6 +245,8 @@ ACT_DOCKCLOSE   equ     38                      ; a window put away there closed
 ACT_MINIMIZE    equ     39                      ; the window in front put away into the Dock
 ACT_TUBE0       equ     40                      ; the Control Panel's lists: a picture tube …
 ACT_MON0        equ     (ACT_TUBE0+TUBES)       ; … and a monitor
+ACT_BACK        equ     (ACT_MON0+MONITORS)     ; back and forward in the folder in front
+ACT_FWD         equ     (ACT_BACK+1)
 BACK_X          equ     64                      ; the back button in a folder window's title bar
 
 ; what the menu bar holds
@@ -1674,6 +1682,10 @@ open_window:
         clr.w   W_BPRESSED(a1)
         move.l  a1,a0
         bsr     load_folder
+        move.l  a3,-(sp)                        ; its way starts here
+        move.l  a1,a3
+        bsr     hist_start
+        move.l  (sp)+,a3
         bsr     push_front
 .done:  movem.l (sp)+,d0-d3/a0-a2
         rts
@@ -1693,6 +1705,9 @@ free_window:
         bra.s   .done
 .found: clr.w   W_MINI(a0)
         clr.w   W_MPRESSED(a0)
+        clr.w   W_FPRESSED(a0)
+        clr.w   W_HN(a0)                        ; (its way: none yet)
+        clr.w   W_HI(a0)
         tst.l   d0
 .done:  movem.l (sp)+,d1/a0
         rts
@@ -1903,13 +1918,13 @@ render_window:
         bsr     draw_pic
 .nomin:
         cmp.w   #KIND_ABOUT,W_KIND(a3)          ; the zoom button
-        beq.s   .nozoom
+        beq     .nozoom
         cmp.w   #KIND_ALERT,W_KIND(a3)
-        beq.s   .nozoom
+        beq     .nozoom
         cmp.w   #KIND_PANEL,W_KIND(a3)
-        beq.s   .nozoom
+        beq     .nozoom
         cmp.w   #KIND_MUSIC,W_KIND(a3)
-        beq.s   .nozoom
+        beq     .nozoom
         lea     pictures+P_ZOOMOFF,a0
         bsr     is_front
         bne.s   .zoom
@@ -1922,8 +1937,11 @@ render_window:
         moveq   #P_ZOOM_W,d2
         moveq   #P_ZOOM_H,d3
         bsr     draw_pic
-        bsr     has_back                        ; a folder below the top: the back button
+        cmp.w   #KIND_FOLDER,W_KIND(a3)         ; a folder: back and forward, grey with nowhere to go
         bne.s   .nozoom
+        lea     pictures+P_BACKOFF,a0
+        bsr     can_back
+        bne.s   .back
         lea     pictures+P_BACK,a0
         tst.w   W_BPRESSED(a3)
         beq.s   .back
@@ -1933,12 +1951,24 @@ render_window:
         moveq   #P_BACK_W,d2
         moveq   #P_BACK_H,d3
         bsr     draw_pic
+        lea     pictures+P_FWDOFF,a0
+        bsr     can_fwd
+        bne.s   .fwd
+        lea     pictures+P_FWD,a0
+        tst.w   W_FPRESSED(a3)
+        beq.s   .fwd
+        lea     pictures+P_FWDDOWN,a0
+.fwd:   moveq   #BACK_X+18,d0
+        moveq   #(TITLE_H-P_FWD_H)/2,d1
+        moveq   #P_FWD_W,d2
+        moveq   #P_FWD_H,d3
+        bsr     draw_pic
 .nozoom:
         ; the title, centred
         bsr     window_title                    ; → A0
         lea     line_buf,a1
         move.w  W_W(a3),d0
-        sub.w   #170,d0                         ; (clear of the buttons at the left)
+        sub.w   #200,d0                         ; (clear of the buttons at the left)
         cmp.w   #40,d0
         bge.s   .tw
         moveq   #40,d0
@@ -5187,6 +5217,20 @@ handle_mouse:
         st      dirty
         bra     .done
 .notbackb:
+        cmp.w   #DRAG_FWD,d4
+        bne.s   .notfwdb
+        move.w  drag_win,d0                     ; the forward button down while the pointer is on it
+        bsr     win_ptr
+        move.l  a0,a3
+        bsr     on_fwd
+        cmp.w   W_FPRESSED(a3),d0
+        beq     .done
+        move.w  d0,W_FPRESSED(a3)
+        move.l  a3,a0
+        bsr     render_window
+        st      dirty
+        bra     .done
+.notfwdb:
         cmp.w   #DRAG_CLOSE,d4
         bne     .done
         move.w  drag_win,d0                     ; the button down while the pointer is on it
@@ -5259,7 +5303,7 @@ has_back:
 
 ; → D0 = 1 if the pointer is on window A3's back button, else 0
 on_back:
-        bsr     has_back
+        bsr     can_back
         bne.s   .no
         move.w  mouse_x,d0
         sub.w   W_X(a3),d0
@@ -5275,15 +5319,169 @@ on_back:
 .no:    moveq   #0,d0
         rts
 
+; → D0 = 1 if the pointer is on window A3's forward button (and it can go forward), else 0
+on_fwd: bsr     can_fwd
+        bne.s   .no
+        move.w  mouse_x,d0
+        sub.w   W_X(a3),d0
+        sub.w   #BACK_X+18,d0
+        cmp.w   #P_FWD_W,d0
+        bhs.s   .no
+        move.w  mouse_y,d0
+        sub.w   W_Y(a3),d0
+        cmp.w   #TITLE_H,d0
+        bhs.s   .no
+        moveq   #1,d0
+        rts
+.no:    moveq   #0,d0
+        rts
+
+; Z set if folder window A3 can go back: on its way, or up a folder
+can_back:
+        cmp.w   #KIND_FOLDER,W_KIND(a3)
+        bne.s   .done                           ; (not a folder: Z clear, no)
+        tst.w   W_HN(a3)
+        beq.s   .up
+        tst.w   W_HI(a3)
+        beq.s   .up
+        cmp.w   d0,d0                           ; (Z set: yes)
+.done:  rts
+.up:    bra     has_back                        ; nothing before: up a folder, if there is one
+
+; Z set if folder window A3 can go forward, where it went before going back
+can_fwd:
+        movem.l d0,-(sp)
+        cmp.w   #KIND_FOLDER,W_KIND(a3)
+        bne.s   .done
+        move.w  W_HI(a3),d0
+        addq.w  #1,d0
+        cmp.w   W_HN(a3),d0
+        blo.s   .yes
+        moveq   #1,d0                           ; (Z clear)
+        bra.s   .done
+.yes:   cmp.w   d0,d0
+.done:  movem.l (sp)+,d0
+        rts
+
+; Window A3's folder (W_PATH) where its way starts: back and forward forgotten
+hist_start:
+        movem.l d0/a0-a1,-(sp)
+        move.w  #1,W_HN(a3)
+        clr.w   W_HI(a3)
+        lea     W_PATH(a3),a0
+        lea     W_HIST(a3),a1
+        moveq   #(PATH_MAX/4)-1,d0
+.cp:    move.l  (a0)+,(a1)+
+        dbf     d0,.cp
+        movem.l (sp)+,d0/a0-a1
+        rts
+
+; Window A3 went to the folder it shows now (W_PATH): on its way after the one it was in, what was
+; ahead of that forgotten (the oldest too, when the way is full)
+hist_push:
+        movem.l d0-d1/a0-a1,-(sp)
+        move.w  W_HI(a3),d0
+        addq.w  #1,d0
+        cmp.w   #HIST_MAX,d0
+        blo.s   .room
+        lea     W_HIST(a3),a1                   ; full: each moved down one, the oldest gone
+        lea     PATH_MAX(a1),a0
+        move.w  #(((HIST_MAX-1)*PATH_MAX)/4)-1,d1
+.down:  move.l  (a0)+,(a1)+
+        dbf     d1,.down
+        subq.w  #1,d0
+.room:  move.w  d0,W_HI(a3)
+        move.w  d0,d1
+        addq.w  #1,d1
+        move.w  d1,W_HN(a3)
+        mulu.w  #PATH_MAX,d0
+        lea     W_HIST(a3),a1
+        add.l   d0,a1
+        lea     W_PATH(a3),a0
+        moveq   #(PATH_MAX/4)-1,d1
+.cp:    move.l  (a0)+,(a1)+
+        dbf     d1,.cp
+        movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+; Window A3 back where it was before; with nothing before, up a folder
+go_back:
+        movem.l d0,-(sp)
+        tst.w   W_HN(a3)
+        beq.s   .up
+        move.w  W_HI(a3),d0
+        beq.s   .up
+        subq.w  #1,d0
+        bsr     hist_show
+        bra.s   .done
+.up:    bsr     go_up
+.done:  movem.l (sp)+,d0
+        rts
+
+; Window A3 forward again, where it went before it went back
+go_fwd:
+        movem.l d0,-(sp)
+        move.w  W_HI(a3),d0
+        addq.w  #1,d0
+        cmp.w   W_HN(a3),d0
+        bhs.s   .none
+        bsr     hist_show
+        bra.s   .done
+.none:  bsr     beep
+.done:  movem.l (sp)+,d0
+        rts
+
+; Window A3 shows the folder D0 on its way, and is there on it now; a folder that is gone: a beep
+hist_show:
+        movem.l d0-d1/a0-a1,-(sp)
+        lea     W_PATH(a3),a0                   ; (where it is, should that one be gone)
+        lea     hist_tmp,a1
+        moveq   #(PATH_MAX/4)-1,d1
+.keep:  move.l  (a0)+,(a1)+
+        dbf     d1,.keep
+        move.w  d0,d1
+        mulu.w  #PATH_MAX,d1
+        lea     W_HIST(a3),a0
+        add.l   d1,a0
+        lea     W_PATH(a3),a1
+        moveq   #(PATH_MAX/4)-1,d1
+.cp:    move.l  (a0)+,(a1)+
+        dbf     d1,.cp
+        move.l  a3,a0
+        bsr     load_folder
+        bpl.s   .there
+        lea     hist_tmp,a0                     ; gone: where it was
+        lea     W_PATH(a3),a1
+        moveq   #(PATH_MAX/4)-1,d1
+.back:  move.l  (a0)+,(a1)+
+        dbf     d1,.back
+        move.l  a3,a0
+        bsr     load_folder
+        bsr     beep
+        bra.s   .shown
+.there: move.w  d0,W_HI(a3)
+        clr.l   W_SCROLL(a3)
+        move.w  #-1,W_SEL(a3)
+        st      cfg_dirty
+.shown: move.l  a3,a0
+        bsr     render_window
+        st      dirty
+        movem.l (sp)+,d0-d1/a0-a1
+        rts
+
 ; Window A3 shows the folder A0 instead (a path from the drive's top)
 go_into:
         st      cfg_dirty
         movem.l d0/a0-a1,-(sp)
-        lea     W_PATH(a3),a1
+        tst.w   W_HN(a3)                        ; (on its way: where it was, if it has none yet)
+        bne.s   .onway
+        bsr     hist_start
+.onway: lea     W_PATH(a3),a1
         moveq   #PATH_MAX-2,d0
 .copy:  move.b  (a0)+,(a1)+
         dbeq    d0,.copy
         clr.b   (a1)
+        bsr     hist_push
         clr.l   W_SCROLL(a3)
         move.w  #-1,W_SEL(a3)
         move.l  a3,a0
@@ -5458,6 +5656,17 @@ press:  movem.l d0-d7/a0-a3,-(sp)
         st      dirty
         bra     .done
 .notback:
+        bsr     on_fwd
+        tst.w   d0
+        beq.s   .notfwd
+        move.w  #DRAG_FWD,drag
+        move.w  d7,drag_win
+        move.w  #1,W_FPRESSED(a3)
+        move.l  a3,a0
+        bsr     render_window
+        st      dirty
+        bra     .done
+.notfwd:
         move.w  d7,d0                           ; a double-click on the title: zoom
         swap    d0
         move.w  #$7FFF,d0
@@ -5779,7 +5988,7 @@ release:
         bsr     drop_icon
         bra     .end
 .noticon:
-        cmp.w   #DRAG_BACK,drag                 ; the back button let go on it: up a folder
+        cmp.w   #DRAG_BACK,drag                 ; the back button let go on it: back
         bne.s   .notback
         move.w  drag_win,d0
         bsr     win_ptr
@@ -5788,9 +5997,21 @@ release:
         bsr     on_back
         tst.w   d0
         beq     .stay
-        bsr     go_up
+        bsr     go_back
         bra     .end
 .notback:
+        cmp.w   #DRAG_FWD,drag                  ; the forward button: forward
+        bne.s   .notfwd
+        move.w  drag_win,d0
+        bsr     win_ptr
+        move.l  a0,a3
+        clr.w   W_FPRESSED(a3)
+        bsr     on_fwd
+        tst.w   d0
+        beq     .stay
+        bsr     go_fwd
+        bra     .end
+.notfwd:
         cmp.w   #DRAG_ZOOM,drag
         bne.s   .notzoom
         move.w  drag_win,d0
@@ -5902,6 +6123,8 @@ wheel:  movem.l d0-d2/a0/a3,-(sp)
 
 KEY_W           equ     $1A
 KEY_M           equ     $10
+KEY_LBRACKET    equ     $2F                     ; [ and ]: back and forward
+KEY_RBRACKET    equ     $30
 KEY_O           equ     $12
 KEY_RETURN      equ     $28
 KEY_ESC         equ     $29
@@ -5981,8 +6204,18 @@ handle_keys:
         moveq   #ACT_MINIMIZE,d0
         bsr     do_action
         bra.s   .next
-.notm:  cmp.w   #KEY_O,d0
-        bne.s   .next
+.notm:  cmp.w   #KEY_LBRACKET,d0                ; Cmd+[ back, Cmd+] forward
+        bne.s   .notlb
+        moveq   #ACT_BACK,d0
+        bsr     do_action
+        bra     .next
+.notlb: cmp.w   #KEY_RBRACKET,d0
+        bne.s   .notrb
+        moveq   #ACT_FWD,d0
+        bsr     do_action
+        bra     .next
+.notrb: cmp.w   #KEY_O,d0
+        bne     .next
         moveq   #ACT_OPEN,d0
         bsr     do_action
         bra     .next
@@ -6158,6 +6391,25 @@ do_action:
         bsr     panel_choice
         bra     .done
 .notpanellist:
+        cmp.w   #ACT_BACK,d0                    ; back and forward in the folder in front
+        blo.s   .notway
+        cmp.w   #ACT_FWD,d0
+        bhi.s   .notway
+        move.w  d0,d2
+        bsr     front
+        bmi     .done
+        bsr     win_ptr
+        move.l  a0,a3
+        cmp.w   #KIND_FOLDER,W_KIND(a3)
+        bne     .done
+        cmp.w   #ACT_FWD,d2
+        beq.s   .forward
+        bsr     go_back
+        bra     .done
+.forward:
+        bsr     go_fwd
+        bra     .done
+.notway:
         cmp.w   #ACT_NEWBAS,d0                  ; a new source, in the folder in front
         blo.s   .notnewsrc
         cmp.w   #ACT_NEWASM,d0
@@ -6415,7 +6667,10 @@ go_up:  st      cfg_dirty
         lea     W_PATH(a3),a0
         tst.b   (a0)
         beq.s   .done
-        move.l  a0,a1
+        tst.w   W_HN(a3)                        ; (on its way: where it was, if it has none yet)
+        bne.s   .onway
+        bsr     hist_start
+.onway: move.l  a0,a1
 .end:   tst.b   (a1)+
         bne.s   .end
         subq.l  #2,a1                           ; the last /
@@ -6426,6 +6681,7 @@ go_up:  st      cfg_dirty
         subq.l  #1,a1
         bra.s   .back
 .cut:   clr.b   (a1)
+        bsr     hist_push
         clr.l   W_SCROLL(a3)
         move.w  #-1,W_SEL(a3)
         move.l  a3,a0
@@ -11679,7 +11935,7 @@ load_cfg:
         bsr     load_text                       ; a text: read again, or gone
         beq.s   .front
 .gone:  clr.w   W_FLAGS(a3)
-        bra.s   .next
+        bra     .next
 .notext:
         cmp.w   #KIND_PICTURE,W_KIND(a3)
         bne.s   .notpic
@@ -11700,6 +11956,7 @@ load_cfg:
         move.l  a3,a0
         bsr     load_folder                     ; a folder that is gone: no window
         bmi     .gone
+        bsr     hist_start
 .front: tst.w   W_MINI(a3)                      ; in the Dock: there, with its picture made small
         beq.s   .shownw
         move.w  #1,W_MINI(a3)
@@ -12102,7 +12359,7 @@ render_dock:
 .thumb: movem.l d0-d4/a0/a3,-(sp)               ; a thin edge round its small picture
         move.l  d0,d4
         move.l  d6,d0
-        bsr     win_ptr
+        jsr     win_ptr
         move.l  a0,a3
         bsr     thumb_size                      ; → D2, D3
         moveq   #DOCK_ICON,d0
@@ -12204,7 +12461,7 @@ dock_name:
         cmp.b   #2,d0
         bne.s   .fav
         move.l  d1,d0                           ; a window: its title
-        bsr     win_ptr
+        jsr     win_ptr
         move.l  a0,a3
         bsr     window_title
         bra.s   .done
@@ -12392,7 +12649,7 @@ minimize:
 .noprompt:
         clr.w   W_MPRESSED(a3)
         move.l  a3,a0
-        bsr     render_window
+        jsr     render_window
         bsr     make_thumb
         bsr     unlist                          ; no longer shown …
         move.w  #1,W_MINI(a3)                   ; … but in the Dock
@@ -12413,7 +12670,7 @@ minimize:
         jsr     front                           ; the one now in front, drawn as such
         bmi.s   .nofront
         jsr     win_ptr
-        bsr     render_window
+        jsr     render_window
 .nofront:
         st      cfg_dirty
         st      dirty
@@ -12766,6 +13023,10 @@ items_file:
         dc.l    txt_i_deskpic
         dc.w    0
         dc.l    0
+        dc.w    ACT_BACK
+        dc.l    txt_i_back
+        dc.w    ACT_FWD
+        dc.l    txt_i_fwd
         dc.w    ACT_UP
         dc.l    txt_i_up
         dc.w    ACT_DRIVE
@@ -13025,6 +13286,8 @@ txt_i_close:    dc.b    "Close Window",9,"Cmd+W",0
 txt_i_minimize: dc.b    "Minimize",9,"Cmd+M",0
 txt_i_remove:   dc.b    "Remove from Dock",0
 txt_i_up:       dc.b    "Enclosing Folder",0
+txt_i_back:     dc.b    "Back",9,"Cmd+[",0
+txt_i_fwd:      dc.b    "Forward",9,"Cmd+]",0
 txt_i_drive:    dc.b    "Nova HD",0
 txt_m_view:     dc.b    "View",0
 txt_i_icons:    dc.b    "as Icons",0
@@ -13202,6 +13465,7 @@ buttons:    ds.w    1
 rbutton:    ds.w    1                           ; the right button, as it was
 ctx_held:   ds.w    1                           ; a menu at the pointer opened by a button held: 2 the right, 1 Ctrl+click
 ctx_items:  ds.l    1                           ; its items
+hist_tmp:   ds.b    PATH_MAX                    ; (a folder window's path, kept a moment)
 ctx_at_x:   ds.w    1                           ; where it opens: at the pointer, or under a box
 ctx_at_y:   ds.w    1
 ctx_flip:   ds.w    1                           ; (the box's height, to be above it instead)
