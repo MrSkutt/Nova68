@@ -381,6 +381,51 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `ROM_MUSICPOS` | `20` | → D0 = −1 if no song is playing, otherwise position &lt;&lt; 16 \| row |
 | `ROM_GETCHAR` | `21` | D1 = 0: at once, ≠ 0: wait → D0 = typed character (Unicode), 0 = none |
 | `ROM_RUN` | `22` | A0 = a program's path from the drive's top: it starts instead of this |
+| `ROM_GFXCANVAS` | `23` | A0 = pixels (a byte each), D1 = bytes a line, D2 = width, D3 = height |
+| `ROM_GFXCLIP` | `24` | D1, D2 = top left, D3, D4 = bottom right (not included) |
+| `ROM_GFXFILL` | `25` | D1 = x, D2 = y, D3 = width, D4 = height, D5 = colour |
+| `ROM_GFXFRAME` | `26` | the same, a frame a pixel wide |
+| `ROM_GFXTEXT` | `27` | A0 = UTF-8, D1 = x, D2 = y, D3 = colour, D4 = style → D0 = x after |
+| `ROM_GFXTEXTW` | `28` | A0 = UTF-8, D1 = style → D0 = its width |
+| `ROM_GFXPICTURE` | `29` | A0 = pixels (0 see-through), D1 = x, D2 = y, D3 = width, D4 = height |
+| `ROM_GUIBUTTON` | `30` | A0 = label, D1 = x, D2 = y, D3 = width, D4 = height, D5 = 1 the default |
+| `ROM_GUITHEME` | `31` | A0 = 8 colours (TH_TEXT …) or 0 → D0 = the theme's address |
+| `ROM_GUISEGMENTS` | `32` | A0 = labels (each ending with 0, then an empty one), D1 = x, D2 = y, |
+| `ROM_GUICHECKBOX` | `33` | A0 = label, D1 = x, D2 = y, D5 ≠ 0 ticked → D0 = its width with the label |
+| `ROM_GUISLIDER` | `34` | D1 = x, D2 = y, D3 = width, D5 = value 0–1000 (14 high) |
+| `ROM_GUIFIELD` | `35` | A0 = text, D1 = x, D2 = y, D3 = width, D4 = height, D5 = cursor (−1 none) |
+| `ROM_GUILISTROW` | `36` | A0 = text, D1 = x, D2 = y, D3 = width, D4 = height, D5 = 0, 1 chosen, 2 stripe |
+| `ROM_GUISTEPPER` | `37` | A0 = text, D1 = x, D2 = y, D3 = width, D4 = height |
+| `ROM_GUIHIT` | `38` | D1 = x, D2 = y, D3 = width, D4 = height, D5, D6 = a point → D0 = 1 in it |
+| `ROM_LOADAT` | `39` | A0 = a program's path, A1 = where (even), D1 = the room there |
+| `STYLE_BOLD` | `1` |  |
+| `STYLE_FIXED` | `2` | each letter 6 pixels wide |
+| `TH_TEXT` | `0` |  |
+| `TH_TEXTDIM` | `1` |  |
+| `TH_ACCENT` | `2` | the default button, a chosen thing |
+| `TH_ONACCENT` | `3` | text on the accent |
+| `TH_BUTTON` | `4` | a button's face |
+| `TH_EDGE` | `5` | a button's edge |
+| `TH_WINDOW` | `6` | a window's inside |
+| `TH_SHADE` | `7` | lines, a field's edge |
+
+### An app (.app): a program NovaOS runs in a window of its own
+
+| Name | Value | |
+|---|---|---|
+| `APP_MAGIC` | `0` | L  "NAPP" |
+| `APP_EVENT` | `4` | L  its event routine |
+| `APP_W` | `8` | W  its contents' width … |
+| `APP_H` | `10` | W  … and height |
+| `APP_TITLE` | `12` | L  its name (UTF-8), for its window's title bar |
+| `EV_OPEN` | `0` | its window opened |
+| `EV_DRAW` | `1` | draw your contents: D1 = width, D2 = height |
+| `EV_PRESS` | `2` | pressed: D1 = x, D2 = y in its contents |
+| `EV_KEY` | `3` | a key typed, its window in front: D1 = the character (later) |
+| `EV_TICK` | `4` | once a frame |
+| `EV_CLOSE` | `5` | its window closes |
+| `APP_REDRAW` | `1` | draw me again (EV_DRAW) |
+| `APP_CLOSE` | `2` | close my window |
 | `MODE_READ` | `0` |  |
 | `MODE_WRITE` | `1` | create or empty |
 | `MODE_READWRITE` | `2` | existing file |
