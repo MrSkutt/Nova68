@@ -49,6 +49,14 @@ ROM_GFXTEXTW    equ     28              ; A0 = UTF-8, D1 = style → D0 = its wi
 ROM_GFXPICTURE  equ     29              ; A0 = pixels (0 see-through), D1 = x, D2 = y, D3 = width, D4 = height
 ROM_GUIBUTTON   equ     30              ; A0 = label, D1 = x, D2 = y, D3 = width, D4 = height, D5 = 1 the default
 ROM_GUITHEME    equ     31              ; A0 = 8 colours (TH_TEXT …) or 0 → D0 = the theme's address
+ROM_GUISEGMENTS equ     32              ; A0 = labels (each ending with 0, then an empty one), D1 = x, D2 = y,
+                                        ;   D3 = each one's width, D4 = height, D5 = chosen (−1 none) → D0 = how many
+ROM_GUICHECKBOX equ     33              ; A0 = label, D1 = x, D2 = y, D5 ≠ 0 ticked → D0 = its width with the label
+ROM_GUISLIDER   equ     34              ; D1 = x, D2 = y, D3 = width, D5 = value 0–1000 (14 high)
+ROM_GUIFIELD    equ     35              ; A0 = text, D1 = x, D2 = y, D3 = width, D4 = height, D5 = cursor (−1 none)
+ROM_GUILISTROW  equ     36              ; A0 = text, D1 = x, D2 = y, D3 = width, D4 = height, D5 = 0, 1 chosen, 2 stripe
+ROM_GUISTEPPER  equ     37              ; A0 = text, D1 = x, D2 = y, D3 = width, D4 = height
+ROM_GUIHIT      equ     38              ; D1 = x, D2 = y, D3 = width, D4 = height, D5, D6 = a point → D0 = 1 in it
 
 ; Text styles (ROM_GFXTEXT)
 STYLE_BOLD      equ     1

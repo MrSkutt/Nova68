@@ -1096,6 +1096,13 @@ functab:
         dc.w    f_gfx_picture-functab   ; 29 GfxPicture   A0 = pixels, D1 = x, D2 = y, D3 = w, D4 = h
         dc.w    f_gui_button-functab    ; 30 GuiButton    A0 = label, D1 = x, D2 = y, D3 = w, D4 = h, D5 = default
         dc.w    f_gui_theme-functab     ; 31 GuiTheme     A0 = 8 colours or 0 → the theme's address
+        dc.w    f_gui_segments-functab  ; 32 GuiSegments  A0 = labels, D1 = x, D2 = y, D3 = each w, D4 = h, D5 = chosen
+        dc.w    f_gui_checkbox-functab  ; 33 GuiCheckbox  A0 = label, D1 = x, D2 = y, D5 = ticked → width
+        dc.w    f_gui_slider-functab    ; 34 GuiSlider    D1 = x, D2 = y, D3 = w, D5 = value 0–1000
+        dc.w    f_gui_field-functab     ; 35 GuiField     A0 = text, D1 = x, D2 = y, D3 = w, D4 = h, D5 = cursor
+        dc.w    f_gui_list_row-functab  ; 36 GuiListRow   A0 = text, D1 = x, D2 = y, D3 = w, D4 = h, D5 = kind
+        dc.w    f_gui_stepper-functab   ; 37 GuiStepper   A0 = text, D1 = x, D2 = y, D3 = w, D4 = h
+        dc.w    f_gui_hit-functab       ; 38 GuiHit       D1–D4 = a rectangle, D5, D6 = a point → 1 in it
 functab_end:
 
 f_version:

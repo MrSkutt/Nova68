@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- System ROM 0.3: drawing and NovaOS's controls for programs (calls 23–31): a canvas and its clip, filled rectangles and frames, NovaOS's proportional text and its width, pictures, buttons, and a theme of colours. The first step towards apps that run in NovaOS's windows.
+- System ROM 0.3: drawing and NovaOS's controls for programs (calls 23–38): a canvas and its clip, filled rectangles and frames, NovaOS's proportional text and its width, pictures, and its controls (buttons, segments, checkboxes, sliders, text fields, list rows, steppers, and a hit test), in a theme of colours. The first step towards apps that run in NovaOS's windows.
 - NovaOS: more than one file is chosen with Shift (from one to another) and Cmd (one more or one less) with a click, or Cmd+A; they are dragged, cut, copied and pasted together. A click on one of them keeps them chosen to be dragged; let go without dragging, it alone is.
 - C64 SID songs play too (`.sid`, PSID and most RSID, as HVSC has them): the host runs each song's own player on a 6502 of its own in as much of a C64 as such players use, and puts the SID's three voices on Nova's, made after them (waves and their combinations, ring and sync, ADSR, filter). A song is as long as HVSC's `Songlengths.md5` says, when it is there.
 - The sound comes back when its sound card goes away and another is there (a TV on an HDMI switch set to another input): a queue that has not been played for half a second is taken as a lost sound card, and the sound is opened again on the one there is then; without one, it is tried again each second. The tracker no longer hangs waiting for a queue that is never played.

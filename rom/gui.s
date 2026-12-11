@@ -123,44 +123,18 @@ f_gfx_picture:
 ; 30 GuiButton: A0 = its label, D1 = x, D2 = y, D3 = w, D4 = h, D5 = 0 a button, 1 the default
 ;   (or pressed): NovaOS's, on a window
 f_gui_button:
-        bsr.s   gfx_args
-        move.l  d4,d5                           ; (0 or 1)
+        bsr     gfx_args
+        move.l  d4,d6
         moveq   #0,d4
-        move.b  (sv_theme+TH_EDGE).w,d4
-        bsr     g_fill
-        addq.w  #1,d0
-        addq.w  #1,d1
-        subq.w  #2,d2
-        subq.w  #2,d3
         move.b  (sv_theme+TH_BUTTON).w,d4
-        tst.w   d5
-        beq.s   .face
+        moveq   #0,d5
+        move.b  (sv_theme+TH_TEXT).w,d5
+        tst.w   d6
+        beq.s   .plain
         move.b  (sv_theme+TH_ACCENT).w,d4
-.face:  bsr     g_fill
-        subq.w  #1,d0
-        subq.w  #1,d1
-        addq.w  #2,d2
-        addq.w  #2,d3
-        move.b  (sv_theme+TH_WINDOW).w,d4
-        bsr     g_corners
-        move.w  d0,d6                           ; the label in its middle
-        move.w  d2,d7
-        move.w  d3,d4
-        moveq   #0,d3
-        bsr     g_text_width
-        neg.w   d0
-        add.w   d7,d0
-        asr.w   #1,d0
-        add.w   d6,d0
-        sub.w   #UI_FONT_H,d4
-        asr.w   #1,d4
-        add.w   d4,d1
-        moveq   #0,d2
-        move.b  (sv_theme+TH_TEXT).w,d2
-        tst.w   d5
-        beq.s   .text
-        move.b  (sv_theme+TH_ONACCENT).w,d2
-.text:  bsr     g_text
+        move.b  (sv_theme+TH_ONACCENT).w,d5
+.plain: bsr     g_box
+        bsr     g_centre
         moveq   #0,d0
         rts
 
@@ -173,7 +147,351 @@ f_gui_theme:
 .read:  move.l  #sv_theme,d0
         rts
 
+; 32 GuiSegments: A0 = the labels one after another (each ending with 0, an empty one after the
+;   last), D1 = x, D2 = y, D3 = each one's width, D4 = height, D5 = the one chosen (−1 none)
+;   → D0 = how many there are. The one at a point: (its x − x) / D3
+f_gui_segments:
+        move.l  d5,d7
+        bsr     gfx_args
+        move.w  d2,d6                           ; each one's width
+        move.l  a0,a1                           ; how many
+        moveq   #0,d5
+.count: tst.b   (a1)
+        beq.s   .counted
+        addq.w  #1,d5
+.skip:  tst.b   (a1)+
+        bne.s   .skip
+        bra.s   .count
+.counted:
+        move.w  d5,a4
+        tst.w   d5
+        beq     .none
+        move.w  d6,d2                           ; all of them: one button
+        mulu.w  d5,d2
+        moveq   #0,d4
+        move.b  (sv_theme+TH_BUTTON).w,d4
+        bsr     g_box
+        move.w  d0,a2                           ; the left
+        moveq   #0,d5
+        move.w  d5,a3                           ; this one
+.seg:   move.w  a3,d0
+        mulu.w  d6,d0
+        add.w   a2,d0
+        move.w  d6,d2
+        moveq   #0,d5
+        move.b  (sv_theme+TH_TEXT).w,d5
+        cmp.w   a3,d7
+        bne.s   .plain
+        moveq   #0,d4                           ; chosen: on the accent
+        move.b  (sv_theme+TH_ACCENT).w,d4
+        bsr     g_fill
+        move.b  (sv_theme+TH_ONACCENT).w,d5
+        bra.s   .name
+.plain: move.w  a3,d4                           ; a line before it
+        beq.s   .name
+        move.w  d2,-(sp)
+        moveq   #1,d2
+        moveq   #0,d4
+        move.b  (sv_theme+TH_EDGE).w,d4
+        bsr     g_fill
+        move.w  (sp)+,d2
+.name:  bsr     g_centre
+.next:  tst.b   (a0)+
+        bne.s   .next
+        addq.w  #1,a3
+        cmp.w   a4,a3
+        blo.s   .seg
+        move.w  a2,d0                           ; the row's ends rounded, as one button
+        move.w  a4,d4
+        move.w  d6,d2
+        mulu.w  d4,d2
+        moveq   #0,d4
+        move.b  (sv_theme+TH_WINDOW).w,d4
+        bsr     g_corners
+.none:  move.w  a4,d0
+        ext.l   d0
+        rts
+
+; 33 GuiCheckbox: A0 = its label, D1 = x, D2 = y, D5 ≠ 0 ticked: a box 12 × 12 and the label
+;   after it → D0 = the width of both (to press)
+f_gui_checkbox:
+        move.l  d5,d7
+        move.w  d1,d0
+        move.w  d2,d1
+        moveq   #12,d2
+        moveq   #12,d3
+        moveq   #0,d4
+        move.b  (sv_theme+TH_WINDOW).w,d4
+        tst.l   d7
+        beq.s   .box
+        move.b  (sv_theme+TH_ACCENT).w,d4
+.box:   bsr     g_box
+        move.w  d0,d6
+        move.w  d1,d5
+        tst.l   d7
+        beq.s   .label
+        moveq   #0,d4                           ; the tick
+        move.b  (sv_theme+TH_ONACCENT).w,d4
+        lea     tick,a1
+.tick:  move.b  (a1)+,d0
+        bmi.s   .label
+        ext.w   d0
+        add.w   d6,d0
+        move.b  (a1)+,d1
+        ext.w   d1
+        add.w   d5,d1
+        moveq   #1,d2
+        moveq   #2,d3
+        bsr     g_fill
+        bra.s   .tick
+.label: move.w  d6,d0
+        add.w   #17,d0
+        move.w  d5,d1
+        addq.w  #1,d1
+        moveq   #0,d2
+        move.b  (sv_theme+TH_TEXT).w,d2
+        moveq   #0,d3
+        bsr     g_text
+        sub.w   d6,d0
+        ext.l   d0
+        rts
+tick:   dc.b    3,5,4,6,5,7,6,6,7,5,8,4,9,3,-1
+        even
+
+; 34 GuiSlider: D1 = x, D2 = y, D3 = width, D5 = its value, 0–1000: a track and a knob, 14 high.
+;   The value at a point: (its x − x − 5) × 1000 / (width − 10)
+f_gui_slider:
+        move.w  d1,d6
+        move.w  d2,d7
+        tst.l   d5
+        bpl.s   .low
+        moveq   #0,d5
+.low:   cmp.l   #1000,d5
+        ble.s   .high
+        move.l  #1000,d5
+.high:  move.w  d3,d4                           ; the knob's place
+        sub.w   #10,d4
+        mulu.w  d5,d4
+        divu.w  #1000,d4
+        move.w  d3,d2                           ; the track …
+        move.w  d6,d0
+        move.w  d7,d1
+        addq.w  #5,d1
+        moveq   #4,d3
+        move.w  d4,-(sp)
+        moveq   #0,d4
+        move.b  (sv_theme+TH_SHADE).w,d4
+        bsr     g_fill
+        move.w  (sp),d2                         ; … the accent up to the knob …
+        addq.w  #5,d2
+        move.b  (sv_theme+TH_ACCENT).w,d4
+        bsr     g_fill
+        move.w  (sp)+,d0                        ; … and the knob
+        add.w   d6,d0
+        move.w  d7,d1
+        moveq   #10,d2
+        moveq   #14,d3
+        moveq   #0,d4
+        move.b  (sv_theme+TH_BUTTON).w,d4
+        bsr     g_box
+        moveq   #0,d0
+        rts
+
+; 35 GuiField: A0 = its text, D1 = x, D2 = y, D3 = w, D4 = h, D5 = the cursor, before letter D5
+;   (−1 none): a field to type in, its text cut to it
+f_gui_field:
+        move.l  d5,d7
+        bsr     gfx_args
+        moveq   #0,d4
+        move.b  (sv_theme+TH_SHADE).w,d4
+        bsr     g_frame
+        addq.w  #1,d0
+        addq.w  #1,d1
+        subq.w  #2,d2
+        subq.w  #2,d3
+        move.b  (sv_theme+TH_WINDOW).w,d4
+        bsr     g_fill
+        move.l  (sv_clipx0).w,-(sp)
+        move.l  (sv_clipx1).w,-(sp)
+        bsr     g_clip_in
+        move.w  d0,d6                           ; the text
+        addq.w  #3,d6
+        move.w  d3,d5
+        sub.w   #UI_FONT_H,d5
+        asr.w   #1,d5
+        add.w   d1,d5
+        move.w  d5,a3
+        move.w  d6,d0
+        move.w  d5,d1
+        moveq   #0,d2
+        move.b  (sv_theme+TH_TEXT).w,d2
+        moveq   #0,d3
+        bsr     g_text
+        tst.l   d7                              ; the cursor: after D7 letters
+        bmi.s   .done
+        lea     uifont,a2
+        move.w  d6,d0
+.walk:  subq.l  #1,d7
+        bmi.s   .at
+        bsr     g_next_glyph
+        tst.l   d4
+        bmi.s   .at
+        moveq   #0,d5
+        move.b  (a2,d4.w),d5
+        bsr     g_advance
+        add.w   d5,d0
+        bra.s   .walk
+.at:    subq.w  #1,d0
+        move.w  a3,d1
+        subq.w  #1,d1
+        moveq   #1,d2
+        moveq   #UI_FONT_H+1,d3
+        moveq   #0,d4
+        move.b  (sv_theme+TH_TEXT).w,d4
+        bsr     g_fill
+.done:  move.l  (sp)+,(sv_clipx1).w
+        move.l  (sp)+,(sv_clipx0).w
+        moveq   #0,d0
+        rts
+
+; 36 GuiListRow: A0 = its text, D1 = x, D2 = y, D3 = w, D4 = h, D5 = 0 plain, 1 chosen, 2 a stripe
+f_gui_list_row:
+        move.l  d5,d7
+        bsr     gfx_args
+        moveq   #0,d4
+        move.b  (sv_theme+TH_WINDOW).w,d4
+        moveq   #0,d5
+        move.b  (sv_theme+TH_TEXT).w,d5
+        cmp.w   #1,d7
+        bne.s   .notchosen
+        move.b  (sv_theme+TH_ACCENT).w,d4
+        move.b  (sv_theme+TH_ONACCENT).w,d5
+        bra.s   .fill
+.notchosen:
+        cmp.w   #2,d7
+        bne.s   .fill
+        move.b  (sv_theme+TH_BUTTON).w,d4
+.fill:  bsr     g_fill
+        move.l  (sv_clipx0).w,-(sp)
+        move.l  (sv_clipx1).w,-(sp)
+        bsr     g_clip_in
+        addq.w  #6,d0
+        sub.w   #UI_FONT_H,d3
+        asr.w   #1,d3
+        add.w   d3,d1
+        move.w  d5,d2
+        moveq   #0,d3
+        bsr     g_text
+        move.l  (sp)+,(sv_clipx1).w
+        move.l  (sp)+,(sv_clipx0).w
+        moveq   #0,d0
+        rts
+
+; 37 GuiStepper: A0 = its text, D1 = x, D2 = y, D3 = w, D4 = h: the text between < and >
+f_gui_stepper:
+        bsr     gfx_args
+        moveq   #0,d4
+        move.b  (sv_theme+TH_BUTTON).w,d4
+        bsr     g_box
+        moveq   #0,d5
+        move.b  (sv_theme+TH_TEXT).w,d5
+        bsr     g_centre
+        move.b  (sv_theme+TH_TEXTDIM).w,d5
+        move.w  d2,d6
+        moveq   #14,d2
+        lea     txt_lt,a0
+        bsr     g_centre
+        add.w   d6,d0
+        sub.w   #14,d0
+        lea     txt_gt,a0
+        bsr     g_centre
+        moveq   #0,d0
+        rts
+txt_lt: dc.b    "<",0
+txt_gt: dc.b    ">",0
+        even
+
+; 38 GuiHit: D1 = x, D2 = y, D3 = w, D4 = h, D5, D6 = a point → D0 = 1 if it is in it, 0 if not
+f_gui_hit:
+        moveq   #0,d0
+        sub.w   d1,d5
+        bmi.s   .out
+        cmp.w   d3,d5
+        bge.s   .out
+        sub.w   d2,d6
+        bmi.s   .out
+        cmp.w   d4,d6
+        bge.s   .out
+        moveq   #1,d0
+.out:   rts
+
 ; ── Drawing (as NovaOS's) ───────────────────────────────────────────────────
+
+; A box: D0, D1, D2 × D3, its edge the theme's, its face D4, the window's colour at its corners
+g_box:
+        movem.l d0-d4,-(sp)
+        move.l  d4,-(sp)
+        moveq   #0,d4
+        move.b  (sv_theme+TH_EDGE).w,d4
+        bsr     g_fill
+        move.l  (sp)+,d4
+        addq.w  #1,d0
+        addq.w  #1,d1
+        subq.w  #2,d2
+        subq.w  #2,d3
+        bsr     g_fill
+        subq.w  #1,d0
+        subq.w  #1,d1
+        addq.w  #2,d2
+        addq.w  #2,d3
+        moveq   #0,d4
+        move.b  (sv_theme+TH_WINDOW).w,d4
+        bsr     g_corners
+        movem.l (sp)+,d0-d4
+        rts
+
+; The text A0 in the middle of D0, D1, D2 × D3, in colour D5
+g_centre:
+        movem.l d0-d5,-(sp)
+        move.w  d0,d4
+        move.w  d3,-(sp)
+        moveq   #0,d3
+        bsr     g_text_width
+        neg.w   d0
+        add.w   d2,d0
+        asr.w   #1,d0
+        add.w   d4,d0
+        move.w  (sp)+,d4
+        sub.w   #UI_FONT_H,d4
+        asr.w   #1,d4
+        add.w   d4,d1
+        move.w  d5,d2
+        bsr     g_text
+        movem.l (sp)+,d0-d5
+        rts
+
+; The clip made no more than the inside of D0, D1, D2 × D3
+g_clip_in:
+        movem.l d0-d4,-(sp)
+        cmp.w   (sv_clipx0).w,d0
+        ble.s   .x0
+        move.w  d0,(sv_clipx0).w
+.x0:    cmp.w   (sv_clipy0).w,d1
+        ble.s   .y0
+        move.w  d1,(sv_clipy0).w
+.y0:    move.w  d0,d4
+        add.w   d2,d4
+        cmp.w   (sv_clipx1).w,d4
+        bge.s   .x1
+        move.w  d4,(sv_clipx1).w
+.x1:    move.w  d1,d4
+        add.w   d3,d4
+        cmp.w   (sv_clipy1).w,d4
+        bge.s   .y1
+        move.w  d4,(sv_clipy1).w
+.y1:    movem.l (sp)+,d0-d4
+        rts
+
 
 ; D0 = x, D1 = y, D2 = w, D3 = h, D4 = colour
 g_fill:

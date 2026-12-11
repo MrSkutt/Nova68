@@ -6,7 +6,7 @@
 | --- | --- |
 | `nova68.s` | The ROM: start-up, text screen, program loading, exceptions and the TRAP #1 API |
 | `music.s` | The tracker player |
-| `gui.s` | Drawing and controls, as NovaOS's, for programs and apps (calls 23–31) |
+| `gui.s` | Drawing and controls, as NovaOS's, for programs and apps (calls 23–38) |
 | `uifont.bin` | NovaOS's proportional font, which `HD/system/make_assets.py` writes |
 | `font8x8.s` | The system font, 8×8 Latin-1 (font8x8, public domain) |
 | `cutoff.s` | The cut-off curve for the tracker's G effect (generated) |
