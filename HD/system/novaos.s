@@ -69,6 +69,10 @@ ENTRY           equ     64                      ; as HOST_DIRINFO writes it: siz
 PATH_MAX        equ     128
 HIST_MAX        equ     8                       ; a folder window's way, back and forward
 PL_MAX          equ     512                     ; the player's list: songs …
+FL_MAX          equ     256                     ; a list of files (dragged, cut or copied): files …
+FL_NAME         equ     (PATH_MAX*2)            ; … each its path (as src_buf has it), its name …
+FL_DIR          equ     (FL_NAME+80)            ; … and whether it is a folder
+FL_ITEM         equ     (FL_DIR+2)
 PL_ROW          equ     14                      ; … a row each
 PLAYER_W        equ     360                     ; the player
 PLAYER_H        equ     300
@@ -148,7 +152,8 @@ W_FPRESSED      equ     (W_CLINE+46)            ; W  its forward button held dow
 W_HN            equ     (W_CLINE+48)            ; W  a folder's way: the folders on it …
 W_HI            equ     (W_CLINE+50)            ; W  … and which of them it shows
 W_HIST          equ     (W_CLINE+52)            ; HIST_MAX × PATH_MAX: their paths
-W_SIZE          equ     (W_CLINE+52+(HIST_MAX*PATH_MAX))
+W_MARK          equ     (W_CLINE+52+(HIST_MAX*PATH_MAX))   ; MAX_ENTRIES bits: chosen too, with W_SEL
+W_SIZE          equ     (W_MARK+(MAX_ENTRIES/8))
 KIND_FOLDER     equ     1
 KIND_ABOUT      equ     2
 KIND_TEXT       equ     3
@@ -1837,6 +1842,9 @@ render_all:
 ; Reads the folder of window A0 into its entries
 load_folder:
         movem.l d0-d2/a1-a2,-(sp)
+        exg     a0,a3                           ; (its entries new: none chosen with W_SEL)
+        bsr     clear_marks
+        exg     a0,a3
         lea     HOST,a1
         move.l  W_ENT(a0),a2
         moveq   #0,d2
@@ -2283,7 +2291,7 @@ render_folder:
         move.w  d7,d2
         mulu.w  #ENTRY,d2
         add.l   d2,a2
-        cmp.w   W_SEL(a3),d7
+        bsr     is_chosen                       
         beq.s   .lit
         bsr     is_drop                         ; where a dragged icon would go: lit too
         bne.s   .icon
@@ -2336,7 +2344,7 @@ render_folder:
         asr.w   #1,d4
         add.w   d4,d0
         moveq   #C_TEXT,d2
-        cmp.w   W_SEL(a3),d7
+        bsr     is_chosen                       
         bne.s   .name
         movem.w d0-d1,-(sp)
         subq.w  #3,d0
@@ -2975,7 +2983,7 @@ render_list:
         move.w  d1,d6                           ; the row's top
         ; its background: chosen on the accent, every other a little grey
         moveq   #-1,d4
-        cmp.w   W_SEL(a3),d7
+        bsr     is_chosen                       
         bne.s   .stripe
         moveq   #C_ACCENT,d4
         bra.s   .fill
@@ -3008,7 +3016,7 @@ render_list:
         bsr     draw_pic
         moveq   #C_TEXT,d5                      ; the colours: white on the accent
         moveq   #C_TEXTDIM,d4
-        cmp.w   W_SEL(a3),d7
+        bsr     is_chosen                       
         bne.s   .colours
         moveq   #C_WHITE,d5
         moveq   #C_WHITE,d4
@@ -6159,7 +6167,28 @@ press:  movem.l d0-d7/a0-a3,-(sp)
 .nottext:
         bsr     entry_at
         move.w  d0,d6
-        move.w  W_SEL(a3),d5                    ; (chosen before)
+        bmi.s   .plain
+        move.w  INP+INP_MODS,d1                 ; Shift: from the one chosen to this; Cmd: this one too, or not
+        btst    #0,d1
+        bne     .range
+        btst    #3,d1
+        bne     .toggle
+.plain: move.w  W_SEL(a3),d5                    ; (chosen before)
+        move.w  d6,d7                           ; one of those chosen: they stay chosen (to be dragged),
+        bsr     is_chosen                       ; this one W_SEL
+        bne.s   .alone
+        tst.w   d6
+        bmi.s   .alone
+        move.w  W_SEL(a3),d0
+        bsr     set_mark
+        move.w  d6,d0
+        moveq   #0,d1
+        bsr     put_mark
+        bra.s   .picked
+.alone:
+        bsr     clear_marks
+.picked:
+        bsr     my_number                       ; (D7 the window's number again)
         cmp.w   W_SEL(a3),d6
         beq.s   .same
         move.w  d6,W_SEL(a3)
@@ -6183,20 +6212,56 @@ press:  movem.l d0-d7/a0-a3,-(sp)
         clr.w   drag
         move.w  d6,d0
         bsr     open_entry
-        bra.s   .nodouble
+        bra     .nodouble
 .single:
         cmp.w   d5,d6                           ; chosen already, and on its name: renamed in a moment
-        bne.s   .nodouble
+        bne     .nodouble
         cmp.w   #KIND_FOLDER,W_KIND(a3)
-        bne.s   .nodouble
+        bne     .nodouble
         bsr     on_name
-        bne.s   .nodouble
+        bne     .nodouble
         move.l  frame,d0
         add.l   double_time,d0
         addq.l  #2,d0
         move.l  d0,edit_pending
         move.w  d7,edit_pend_win
         move.w  d6,edit_pend_entry
+        bra.s   .nodouble
+.range: move.w  W_SEL(a3),d0                    ; Shift: all from the one chosen to this one
+        bpl.s   .from
+        move.w  d6,W_SEL(a3)
+        bra.s   .marked
+.from:  move.w  d6,d1
+        bsr     mark_range
+        bra.s   .marked
+.toggle:
+        move.w  d6,d7                           ; Cmd: this one chosen too, or no longer
+        bsr     is_chosen
+        bne.s   .add
+        cmp.w   W_SEL(a3),d6
+        bne.s   .unmark
+        bsr     first_mark                      ; (W_SEL no longer: another chosen one is, if any)
+        move.w  d0,W_SEL(a3)
+        bmi.s   .marked
+        moveq   #0,d1
+        bsr     put_mark
+        bra.s   .marked
+.unmark:
+        move.w  d6,d0
+        moveq   #0,d1
+        bsr     put_mark
+        bra.s   .marked
+.add:   tst.w   W_SEL(a3)
+        bpl.s   .more
+        move.w  d6,W_SEL(a3)
+        bra.s   .marked
+.more:  move.w  d6,d0
+        bsr     set_mark
+.marked:
+        bsr     my_number                       ; → D7
+        move.l  a3,a0
+        bsr     render_window
+        st      dirty
 .nodouble:
         tst.w   desk_sel
         beq     .done
@@ -6361,6 +6426,152 @@ context_release:
 .done:  movem.l (sp)+,d0-d2
         rts
 
+; ── More than one chosen: W_SEL, and the window's marks ─────────────────
+
+; Z set if entry D7 of window A3 is chosen: W_SEL, or marked
+is_chosen:
+        cmp.w   W_SEL(a3),d7
+        beq.s   .done
+        movem.l d0-d1/a0,-(sp)
+        move.w  d7,d0
+        bmi.s   .no
+        cmp.w   #MAX_ENTRIES,d0
+        bhs.s   .no
+        move.w  d0,d1
+        lsr.w   #3,d1
+        and.w   #7,d0
+        lea     W_MARK(a3),a0
+        btst    d0,(a0,d1.w)
+        beq.s   .no
+        cmp.w   d0,d0                           ; (Z set)
+        bra.s   .out
+.no:    moveq   #1,d0                           ; (Z clear)
+.out:   movem.l (sp)+,d0-d1/a0
+.done:  rts
+
+; Entry D0 of window A3 marked (D1 = 1), or not (D1 = 0); set_mark marks it
+set_mark:
+        move.l  d1,-(sp)
+        moveq   #1,d1
+        bsr.s   put_mark
+        move.l  (sp)+,d1
+        rts
+put_mark:
+        movem.l d0/d2/a0,-(sp)
+        tst.w   d0
+        bmi.s   .done
+        cmp.w   #MAX_ENTRIES,d0
+        bhs.s   .done
+        move.w  d0,d2
+        lsr.w   #3,d2
+        and.w   #7,d0
+        lea     W_MARK(a3),a0
+        bclr    d0,(a0,d2.w)
+        tst.w   d1
+        beq.s   .done
+        bset    d0,(a0,d2.w)
+.done:  movem.l (sp)+,d0/d2/a0
+        rts
+
+; Entries D0 to D1 (either first) of window A3 marked
+mark_range:
+        movem.l d0-d1,-(sp)
+        cmp.w   d0,d1
+        bge.s   .up
+        exg     d0,d1
+.up:    bsr.s   set_mark
+        addq.w  #1,d0
+        cmp.w   d1,d0
+        ble.s   .up
+        movem.l (sp)+,d0-d1
+        rts
+
+; Window A3's marks cleared: only W_SEL chosen
+clear_marks:
+        movem.l d0/a0,-(sp)
+        lea     W_MARK(a3),a0
+        moveq   #(MAX_ENTRIES/32)-1,d0
+.clr:   clr.l   (a0)+
+        dbf     d0,.clr
+        movem.l (sp)+,d0/a0
+        rts
+
+; → D0 = window A3's first marked entry, or −1 (N set)
+first_mark:
+        movem.l d1/a0,-(sp)
+        lea     W_MARK(a3),a0
+        moveq   #0,d0
+.find:  cmp.w   W_COUNT(a3),d0
+        bhs.s   .none
+        move.w  d0,d1
+        lsr.w   #3,d1
+        btst    d0,(a0,d1.w)                    ; (btst on memory takes the bit number modulo 8)
+        bne.s   .found
+        addq.w  #1,d0
+        bra.s   .find
+.none:  moveq   #-1,d0
+        bra.s   .done
+.found: tst.w   d0
+.done:  movem.l (sp)+,d1/a0
+        rts
+
+; Into the list A1: window A3's entry D0 alone, or (D0 −1, or D0 one of them) all those chosen
+gather:
+        movem.l d0-d7/a0-a2,-(sp)
+        move.l  a1,a2
+        clr.w   (a2)
+        move.w  d0,d6
+        bmi.s   .all
+        move.w  d6,d7
+        bsr     is_chosen
+        beq.s   .all
+        bsr.s   .one
+        bra.s   .done
+.all:   moveq   #0,d7
+.next:  cmp.w   W_COUNT(a3),d7
+        bhs.s   .done
+        bsr     is_chosen
+        bne.s   .skip
+        move.w  d7,d6
+        bsr.s   .one
+.skip:  addq.w  #1,d7
+        bra.s   .next
+.done:  movem.l (sp)+,d0-d7/a0-a2
+        rts
+.one:   move.w  (a2),d1                         ; entry D6 at the list's end, as entry_source makes it
+        cmp.w   #FL_MAX,d1
+        bhs.s   .full
+        move.w  d6,d0
+        bsr     entry_source                    ; → src_buf, name_buf, D3
+        mulu.w  #FL_ITEM,d1
+        lea     2(a2,d1.l),a1
+        move.l  a1,-(sp)
+        lea     src_buf,a0
+        bsr     copy_str
+        move.l  (sp),a1
+        lea     FL_NAME(a1),a1
+        lea     name_buf,a0
+        bsr     copy_str
+        move.l  (sp)+,a1
+        move.w  d3,FL_DIR(a1)
+        addq.w  #1,(a2)
+.full:  rts
+
+; The list A1's file D0 → src_buf, name_buf and D3 (1 a folder), as entry_source makes them
+take:
+        movem.l d0/a0-a2,-(sp)
+        mulu.w  #FL_ITEM,d0
+        lea     2(a1,d0.l),a2
+        move.l  a2,a0
+        lea     src_buf,a1
+        bsr     copy_str
+        lea     FL_NAME(a2),a0
+        lea     name_buf,a1
+        bsr     copy_str
+        move.w  FL_DIR(a2),d3
+        movem.l (sp)+,d0/a0-a2
+        rts
+
 ; A click on D0 (what it hit) → Z set if it is the second of a double-click
 clicked:
         movem.l d1,-(sp)
@@ -6385,7 +6596,18 @@ release:
         cmp.w   #DRAG_ICON,drag                 ; an icon let go: where it went
         bne.s   .noticon
         tst.w   dragging
-        beq     .end
+        bne.s   .dropped
+        move.w  drag_win,d0                     ; not dragged: the one pressed alone chosen
+        bsr     win_ptr
+        move.l  a0,a3
+        bsr     first_mark
+        bmi     .end
+        bsr     clear_marks
+        move.l  a3,a0
+        bsr     render_window
+        st      dirty
+        bra     .end
+.dropped:
         bsr     drop_icon
         bra     .end
 .noticon:
@@ -6644,6 +6866,9 @@ handle_keys:
         beq.s   .clip
         moveq   #ACT_PASTE,d2
         cmp.w   #KEY_V,d0
+        beq.s   .clip
+        moveq   #ACT_SELALL,d2
+        cmp.w   #KEY_A,d0
         bne.s   .notclip
 .clip:  move.l  d2,d0
         bsr     do_action
@@ -6720,6 +6945,7 @@ handle_keys:
         cmp.w   W_COUNT(a3),d0
         bhs     .next
 .chosen:
+        bsr     clear_marks
         move.w  d0,W_SEL(a3)
         bsr     show_entry
         move.l  a3,a0
@@ -6845,9 +7071,9 @@ do_action:
         bsr     go_fwd
         bra     .done
 .notway:
-        cmp.w   #ACT_CUT,d0                     ; Cut, Copy, Paste with a folder in front: files
+        cmp.w   #ACT_CUT,d0                     ; Cut, Copy, Paste, Select All with a folder in front: files
         blo.s   .notfiles
-        cmp.w   #ACT_PASTE,d0
+        cmp.w   #ACT_SELALL,d0
         bhi.s   .notfiles
         move.w  d0,d2
         bsr     front
@@ -7561,20 +7787,28 @@ duplicate:
 ; mind, to be moved or copied; Paste puts it into this folder: copied (as "… copy" if the name is
 ; taken), or moved, windows on it going with it, and then forgotten. A folder never into itself.
 file_clip:
-        movem.l d0-d3/a0-a1,-(sp)
+        movem.l d0-d3/d7/a0-a1,-(sp)
         cmp.w   #ACT_PASTE,d0
         beq.s   .paste
-        move.w  d0,d2
-        move.w  W_SEL(a3),d0
+        cmp.w   #ACT_SELALL,d0                  ; Select All: every file in it
+        bne.s   .clip
+        tst.w   W_COUNT(a3)
+        beq     .done
+        clr.w   W_SEL(a3)
+        moveq   #0,d0
+        move.w  W_COUNT(a3),d1
+        subq.w  #1,d1
+        bsr     mark_range
+        move.l  a3,a0
+        bsr     render_window
+        st      dirty
+        bra     .done
+.clip:  move.w  d0,d2
+        tst.w   W_SEL(a3)
         bmi     .cannot
-        bsr     entry_source                    ; → src_buf, name_buf, D3
-        lea     src_buf,a0
-        lea     fclip_src,a1
-        bsr     copy_str
-        lea     name_buf,a0
-        lea     fclip_name,a1
-        bsr     copy_str
-        move.w  d3,fclip_dir
+        moveq   #-1,d0                          ; all those chosen
+        lea     clip_list,a1
+        bsr     gather
         moveq   #0,d0
         cmp.w   #ACT_CUT,d2
         bne.s   .kept
@@ -7584,13 +7818,13 @@ file_clip:
         bra     .done
 .paste: tst.w   fclip_has
         beq     .cannot
-        lea     fclip_src,a0                    ; what was cut or copied, as entry_source had it
-        lea     src_buf,a1
-        bsr     copy_str
-        lea     fclip_name,a0
-        lea     name_buf,a1
-        bsr     copy_str
-        move.w  fclip_dir,d3
+        moveq   #0,d7
+.each:  cmp.w   clip_list,d7
+        bhs     .pasted
+        move.w  d7,d0
+        lea     clip_list,a1
+        bsr     take                            ; → src_buf, name_buf, D3
+        addq.w  #1,d7
         lea     dst_dir,a1                      ; to this folder
         bsr     win_dir
         tst.w   d3                              ; a folder: not into itself
@@ -7599,7 +7833,7 @@ file_clip:
         lea     dst_dir,a1
 .prefix:
         move.b  (a0)+,d0
-        beq     .cannot
+        beq     .inside
         cmp.b   (a1)+,d0
         beq.s   .prefix
 .notinside:
@@ -7622,23 +7856,30 @@ file_clip:
         lea     path_tmp,a0
         lea     dst_dir,a1
         bsr     same_text
-        beq.s   .done
+        beq     .each
         moveq   #HOST_RENAME,d1
 .go:    lea     name_buf,a0
         bsr     try_names                       ; → D0
         tst.l   d0
-        bne.s   .cannot
+        bne.s   .inside
         cmp.w   #HOST_RENAME,d1
         bne.s   .copied
         bsr     followed                        ; windows on what moved go with it
-        clr.w   fclip_has                       ; (moved: done; copied: again, if wanted)
 .copied:
         bsr     reload_folders
         bsr     select_made
+        bra     .each
+.inside:
+        bsr     beep                            ; (that one not: the others go on)
+        bra     .each
+.pasted:
+        tst.w   fclip_move                      ; moved: done; copied: again, if wanted
+        beq.s   .done
+        clr.w   fclip_has
         bra.s   .done
 .cannot:
         bsr     beep
-.done:  movem.l (sp)+,d0-d3/a0-a1
+.done:  movem.l (sp)+,d0-d3/d7/a0-a1
         rts
 
 ; Window A3's chosen entry moved to the Trash, and the one that takes its place chosen
@@ -8503,13 +8744,24 @@ drop_icon:
         bsr     set_desk_pic
         bra     .done
 .notwell:
-        move.w  drag_win,d0                     ; what was dragged
-        bsr     win_ptr
+        move.w  drag_win,d0                     ; what was dragged: the one pressed, or all those
+        bsr     win_ptr                         ; chosen if it is one of them
         move.l  a0,a3
         move.w  drag_entry,d0
         cmp.w   W_COUNT(a3),d0
         bhs     .done
-        bsr     entry_source                    ; → src_buf, name_buf, D3
+        lea     drag_list,a1
+        bsr     gather
+        moveq   #0,d7
+.each:  cmp.w   drag_list,d7
+        bhs     .done
+        move.w  drag_win,d0                     ; (its window: A3 again)
+        bsr     win_ptr
+        move.l  a0,a3
+        move.w  d7,d0
+        lea     drag_list,a1
+        bsr     take                            ; → src_buf, name_buf, D3
+        addq.w  #1,d7
         lea     dst_dir,a1                      ; where it goes
         cmp.w   #4,d4
         bne.s   .nottrash
@@ -8540,7 +8792,7 @@ drop_icon:
         lea     path_tmp,a0
         lea     dst_dir,a1
         bsr     same_text
-        beq     .done
+        beq     .each
         moveq   #HOST_COPY,d1                   ; moved into or out of the Trash, or with Cmd or
         moveq   #0,d2                           ; Ctrl held; otherwise copied
         lea     dst_dir,a0
@@ -8565,11 +8817,12 @@ drop_icon:
         bsr     reload_folders
         lea     dst_dir+1,a0                    ; chosen where it went, if that folder shows
         bsr     find_folder_win
-        beq.s   .done
+        beq     .each
         bsr     select_made
-        bra.s   .done
+        bra     .each
 .cannot:
         bsr     beep
+        bra     .each
 .done:  movem.l (sp)+,d0-d7/a0-a3
         rts
 
@@ -11474,7 +11727,7 @@ sel_line:
         bsr     is_front
         bne.s   .back
         moveq   #C_ACCENTLIGHT,d4
-.back:  bsr     fill_rect
+.back:  jsr     fill_rect
 .done:  movem.l (sp)+,d0-d6
         rts
 
@@ -12220,9 +12473,9 @@ new_source:
         bsr     reload_folders
         lea     file_buf+1,a0                   ; opened, the cursor at its end
         bsr     open_text
-        bsr     front
+        jsr     front
         bmi.s   .done
-        bsr     win_ptr
+        jsr     win_ptr
         move.l  a0,a3
         cmp.w   #KIND_TEXT,W_KIND(a3)
         bne.s   .done
@@ -14082,9 +14335,10 @@ pl_dir:     ds.b    PATH_MAX                    ; (the folder they are taken fro
 pl_paths:   ds.b    PL_MAX*PATH_MAX             ; … and their paths
 fclip_has:  ds.w    1                           ; a file cut or copied, to be pasted:
 fclip_move: ds.w    1                           ; (1 cut: moved)
-fclip_dir:  ds.w    1                           ; (1 a folder)
-fclip_src:  ds.b    PATH_MAX*2                  ; its path, as src_buf has it
-fclip_name: ds.b    80                          ; its name, as name_buf
+drag_list:  ds.w    1                           ; the files dragged: how many, and each
+            ds.b    FL_MAX*FL_ITEM
+clip_list:  ds.w    1                           ; the files cut or copied
+            ds.b    FL_MAX*FL_ITEM
 ctx_at_x:   ds.w    1                           ; where it opens: at the pointer, or under a box
 ctx_at_y:   ds.w    1
 ctx_flip:   ds.w    1                           ; (the box's height, to be above it instead)

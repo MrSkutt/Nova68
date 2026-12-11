@@ -876,6 +876,51 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void Files_are_chosen_with_Shift_and_Cmd_and_copied_and_dragged_together()
+    {
+        var dir = DriveWith("a.txt", "a"u8.ToArray());
+        File.WriteAllText(Path.Combine(dir, "b.txt"), "b");
+        Directory.CreateDirectory(Path.Combine(dir, "sub"));
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Drag(int x0, int y0, int x1, int y1, int modifier = 0)
+            {
+                m.Input.MouseMove(x0, y0); Frames(40);
+                if (modifier != 0) { m.Input.KeyDown(modifier); Frames(1); }
+                m.Input.MouseButton(0, true); Frames(2);
+                m.Input.MouseMove((x0 + x1) / 2, (y0 + y1) / 2); Frames(2);
+                m.Input.MouseMove(x1, y1); Frames(2);
+                m.Input.MouseButton(0, false); Frames(4);
+                if (modifier != 0) { m.Input.KeyUp(modifier); Frames(1); }
+                Frames(4);
+            }
+            void Click(int x, int y, int modifier = 0) => Drag(x, y, x, y, modifier);
+            void Open(int x, int y) { Click(x, y); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(10); }
+            void Cmd(int key)
+            {
+                m.Input.KeyDown(0xE3); Frames(1);
+                m.Input.KeyDown(key); Frames(2);
+                m.Input.KeyUp(key); m.Input.KeyUp(0xE3); Frames(6);
+            }
+            const int Shift = 0xE1, CmdKey = 0xE3, A = 305, B = 389, Row = 90;
+            string[] In(string folder) => Directory.GetFiles(Path.Combine(dir, folder)).Select(Path.GetFileName).Order().ToArray()!;
+            // the drive's window: sub/, system/, a.txt, b.txt
+            Click(A, Row); Click(B, Row, Shift);                // a.txt, and with Shift b.txt: both
+            Cmd(0x06);                                          // Cmd+C
+            Open(137, Row); Cmd(0x19);                          // in sub, Cmd+V: both copied
+            Assert.Equal(["a.txt", "b.txt"], In("sub"));
+            Cmd(0x2F);                                          // back
+            Click(A, Row); Click(B, Row, CmdKey);               // a.txt, and with Cmd b.txt
+            Drag(A, Row, 346, 336);                             // both dragged into the Trash
+            Assert.Equal(["a.txt", "b.txt"], In(".trash"));
+            Assert.False(File.Exists(Path.Combine(dir, "a.txt")) || File.Exists(Path.Combine(dir, "b.txt")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Save_Desktop_keeps_the_windows_for_a_hard_reset_while_a_reset_keeps_them_as_they_were()
     {
         var dir = DriveWith("a.txt", "a"u8.ToArray());
