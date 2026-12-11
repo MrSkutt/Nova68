@@ -122,6 +122,9 @@ public sealed class TrackerSong
         return song;
     }
 
+    /// <summary>A pattern of <paramref name="rows"/> rows, every cell empty.</summary>
+    public static TrackerCell[,] NewPattern(int rows) => EmptyPattern(rows);
+
     private static TrackerCell[,] EmptyPattern(int rows)
     {
         var p = new TrackerCell[rows, MaxChannels];

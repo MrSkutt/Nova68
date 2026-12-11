@@ -359,6 +359,9 @@ HOST_BUILD      equ     15              ; ARG0 = a source (.bas, .s), ARG1 = a b
                                         ;   it is up to date, 1 being built (ask HOST_BUILT after a frame), or an error
 HOST_BUILT      equ     16              ; → 1 still being built, 0 built, ERR_BUILD: the first error's line.l (0 if
                                         ;   not in the source) and the errors (text, a line each) in the buffer
+HOST_SONG       equ     17              ; ARG0 = a song: .n68s, or a tracker song (.amostrk), a MOD or an XM made
+                                        ;   one, ARG1 = a buffer, ARG2 = its size → the .n68s's length (as much
+                                        ;   as fits copied: more than ARG2, it did not all), or ERR_NOT_SONG
 
 ERR_NOT_FOUND   equ     -1
 ERR_BAD_HANDLE  equ     -2
@@ -372,4 +375,4 @@ ERR_EXISTS      equ     -9              ; MKDIR, RENAME, COPY: the new path is t
 ERR_BUILD       equ     -10             ; HOST_BUILT: the source has errors
 ERR_NOT_PROGRAM equ     -20             ; from the ROM: not a runnable .n68 program
 ERR_TOO_BIG     equ     -21             ; from the ROM: the program does not fit in RAM
-ERR_NOT_SONG    equ     -22             ; from the ROM: not an .n68s song
+ERR_NOT_SONG    equ     -22             ; from the ROM, and HOST_SONG: not a song that can be played

@@ -92,8 +92,9 @@ A folder on the host computer is mounted as a drive. The program writes the argu
 | 14 | DELETE | Path | – | – | A file, or a folder with everything in it, deleted for good (NovaOS moves things to its Trash, the hidden folder `.trash` at the top, and only deletes when it is emptied). 0 |
 | 15 | BUILD | A source (`.bas` or `.s`) | Buffer (256 bytes) | – | The program beside it (the same name, `.n68`) built from it, unless it is newer than the source: 0 when it is ready, 1 while it is being built. The build happens as the frame goes on, so a program waits a frame (`ROM_WAITVBL`) and asks BUILT |
 | 16 | BUILT | – | – | – | The last BUILD: 1 while it is being built, 0 when it is built, −10 when the source has errors. Then the buffer holds the first error's line (long, 0 if it is not in the source itself) and the errors as text, a line each (`Line 12: …`), zero-terminated |
+| 17 | SONG | A song | Buffer | Its size | The song as an `.n68s`, the ROM player's format, into the buffer: an `.n68s` as it is, and a tracker song (`.amostrk`, its samples found beside it or in the folders above), a ProTracker module (`.mod`) or a FastTracker 2 module (`.xm`) made one. As much as fits is copied; the answer is the whole length, so more than the size means it did not all fit. −22 if it is not a song that can be read. NovaOS's player and Basic's `TRACK LOAD` use it |
 
 - **Modes:** 0 read, 1 write (creates or empties), 2 read and write (existing file), 3 append (creates the file if it is missing).
 - **Paths** are relative to the mounted folder. Both `/` and `\` work as separators, and a leading `/` means the drive's root. Paths that point out of the folder give an access error.
 - **Buffers** must lie entirely in RAM.
-- **Error codes:** −1 not found, −2 bad handle, −3 access denied, −4 too many open files, −5 I/O error, −6 bad argument, −7 no drive mounted, −8 unknown command, −9 the name is taken, −10 the source has errors.
+- **Error codes:** −1 not found, −2 bad handle, −3 access denied, −4 too many open files, −5 I/O error, −6 bad argument, −7 no drive mounted, −8 unknown command, −9 the name is taken, −10 the source has errors, −22 not a song (SONG).
