@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- NovaOS: files and folders are cut, copied and pasted: Cmd+X, Cmd+C and Cmd+V (the Edit menu, and Cut, Copy and Paste in the menus at the pointer) with a folder window in front. Pasted, a copy keeps its name, or gets "copy" where the name is taken; a cut one is moved and then forgotten; a folder never goes into itself.
 - NovaOS: folder windows have back and forward buttons (Cmd+[ and Cmd+], *File → Back* and *Forward*): each window keeps its way, eight folders long, and a new way forgets what was ahead. With nowhere to go back to, back goes up a folder as before.
 - The machine's window opens as it was last closed: its size, its place (when that is on a screen still) and its scaling, kept in `window.json` beside `crt.json`.
 - The tracker library's **808 Kick** is one: on C-3 a short, hard start at 156 Hz falling within a tenth of a second to a 49 Hz boom, gone after about a third of a second (it rang at 131 Hz for over half a second, from 523 Hz, and sounded like a cowbell). *Acid Sunrise* plays it on C-3 (it was C-4) and *Neon Drive* a little louder; both songs, their `.n68s` and the Neon Drive game are made again.
