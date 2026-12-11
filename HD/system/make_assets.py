@@ -5,6 +5,7 @@
                    (0 and 1, the desktop and its shadow, are set on every line by the line list)
     font.bin       the system font: 95 widths (ASCII 32–126), then 10 rows a character, a byte a row
     icons.bin      the icons, 32 × 32 a byte a pixel (0 = see-through)
+    apps/player_icon.bin   the player's icon, as its app has it (APP_ICON)
     pictures.bin   the pointers, the window buttons and NovaOS's star
     assets.i       their numbers and places, for the assembler
 
@@ -277,6 +278,21 @@ def icon_app():
     p.line(6, 5, 25, 5, 'applight')
     return p.outline('appol')
 
+def icon_player():
+    """The player, an app: a rounded square of the songs' purple, a white note on it (the palette is
+    full: its colours are the songs' and the cube's)."""
+    p = Pic(32, 32)
+    for y in range(3, 29):
+        c = ('cube424', 'mus', 'mus', 'cube314')[min(3, (y - 3) * 4 // 26)]
+        for x in range(3, 29):
+            dx = max(9 - x - 0.5, 0, x + 0.5 - 23); dy = max(9 - y - 0.5, 0, y + 0.5 - 23)
+            if dx * dx + dy * dy <= 36: p.put(x, y, c)
+    p.line(6, 5, 25, 5, 'applight')
+    p.disc(11.5, 21.5, 3.1, 'white'); p.disc(20.5, 19.5, 3.1, 'white')
+    p.rect(13, 9, 2, 13, 'white'); p.rect(22, 7, 2, 13, 'white')
+    p.poly([(13, 9), (24, 7), (24, 11), (13, 13)], 'white')
+    return p.outline('appol')
+
 def icon_doc(kind):
     p = page()
     if kind == 'bas':
@@ -409,6 +425,7 @@ open('font.bin', 'wb').write(bytes(widths) + bytes(FONT_ROWS - len(widths)) + by
 import os
 open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'rom', 'uifont.bin'), 'wb').write(
     bytes(widths) + bytes(FONT_ROWS - len(widths)) + bytes(rows))
+open(os.path.join('apps', 'player_icon.bin'), 'wb').write(icon_player().flat())
 open('icons.bin', 'wb').write(b''.join(pic.flat() for _, pic in ICONS) + b''.join(small(pic).flat() for _, pic in ICONS))
 blob, offsets = b'', {}
 for name, pic in PICTURES:

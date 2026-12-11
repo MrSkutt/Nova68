@@ -42,6 +42,7 @@ C_GREEN         equ     24                      ; … and on
         dc.l    title
         dc.l    SONG_MAX                        ; memory after its BSS: the song that plays
         dc.l    song_exts                       ; the files it opens: songs
+        dc.l    icon_pic                        ; its icon
 
 ; D0 = what happened, D1, D2 its values → D0 = the answer
 event:  cmp.l   #EV_DRAW,d0
@@ -682,6 +683,7 @@ txt_of:         dc.b    " of ",0
 txt_row:        dc.b    ", row ",0
 icons_path:     dc.b    "/system/icons.bin",0
 song_exts:      dc.b    "n68s",0,"amostrk",0,"mod",0,"xm",0,"ym",0,"sid",0,0    ; (APP_TYPES)
+icon_pic:       incbin  "player_icon.bin"       ; 32 × 32 in NovaOS's palette (make_assets.py draws it)
         even
 
         bss

@@ -17,9 +17,23 @@ An app is built as any program, and starts with this header. In NovaOS a double-
         dc.l    title           ; APP_TITLE: its name, for the title bar
         dc.l    0               ; APP_MEMORY: memory it wants after its BSS
         dc.l    0               ; APP_TYPES: the kinds of file it opens, or 0
+        dc.l    0               ; APP_ICON: its icon, or 0 for NovaOS's
 ```
 
 The title is read each time the title bar is drawn, so an app may change it: the player shows the song that plays there.
+
+## Its icon
+
+`APP_ICON` points to the app's icon: 32 × 32 pixels, a byte each, colours of NovaOS's palette (`HD/system/palette.bin`; `HD/system/assets.i` names the interface's, such as `C_RED` = 19), 0 see-through. NovaOS shows it for the app's file in folder windows, in the Dock and while it is dragged, and makes a small one of it for lists, each 2 × 2 of it a pixel. With 0 the app has NovaOS's icon for apps. NovaOS reads it from the file and keeps it, and reads it again when the folder is read again.
+
+```asm
+        dc.l    icon            ; APP_ICON
+        …
+        data
+icon:   incbin  "myapp_icon.bin"   ; 1024 bytes
+```
+
+The player's is drawn by `HD/system/make_assets.py`, as NovaOS's own icons are, into `HD/system/apps/player_icon.bin`.
 
 ## Its room
 

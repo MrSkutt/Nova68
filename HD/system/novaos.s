@@ -158,6 +158,8 @@ KIND_MUSIC      equ     5                       ; (the player before it was an a
 KIND_ALERT      equ     6                       ; Empty Trash: asked first
 KIND_PANEL      equ     7                       ; the Control Panel
 KIND_APP        equ     8                       ; an app (.app): a program NovaOS calls, in this window
+ICONS_KEPT      equ     16                      ; apps' icons kept, read from their files (ic_…)
+ICON_BYTES      equ     (1024+256)              ; each: 32 × 32, then 16 × 16
 TYPES_MAX       equ     128                     ; an app's kinds of file (APP_TYPES): their bytes, at most
 APP_POOL        equ     $2C00000                ; the apps' rooms, each as large as its app takes: 44 MB
 STATUS_H        equ     16                      ; a text window's status line
@@ -1848,6 +1850,11 @@ render_all:
 ; Reads the folder of window A0 into its entries
 load_folder:
         movem.l d0-d2/a1-a2,-(sp)
+        lea     ic_kind,a1                      ; (the apps' icons read again: an app may be new)
+        moveq   #ICONS_KEPT-1,d0
+.forget:
+        clr.b   (a1)+
+        dbf     d0,.forget
         exg     a0,a3                           ; (its entries new: none chosen with W_SEL)
         bsr     clear_marks
         exg     a0,a3
@@ -2319,11 +2326,9 @@ render_folder:
         bsr     fill_rect
         movem.w (sp)+,d0-d1
 .icon:  movem.w d0-d1,-(sp)
-        lea     8(a2),a0
-        bsr     icon_of
-        mulu.w  #1024,d0
-        lea     icons,a0
-        add.l   d0,a0
+        lea     8(a2),a0                        ; (an app's own, if it has one)
+        lea     W_PATH(a3),a1
+        bsr     file_icon
         movem.w (sp),d0-d1
         add.w   #(CELL_W-32)/2,d0
         moveq   #32,d2
@@ -3021,10 +3026,8 @@ render_list:
         addq.w  #1,d1
         movem.l d0-d1,-(sp)
         lea     8(a2),a0
-        bsr     icon_of
-        lsl.w   #8,d0
-        lea     icons+SMALL_ICONS,a0
-        add.w   d0,a0
+        lea     W_PATH(a3),a1
+        bsr     file_icon_small
         movem.l (sp)+,d0-d1
         moveq   #16,d2
         moveq   #16,d3
@@ -5121,6 +5124,164 @@ tick_apps:
         cmp.w   #MAX_WIN,d7
         blo.s   .each
         movem.l (sp)+,d0-d2/d7/a3
+        rts
+
+; The icon of the file A0 (its name), in the folder A1 (its path from the drive's top, or 0 if A0
+; is the path) → A0, 32 × 32: an app's own (APP_ICON), or its kind's
+file_icon:
+        move.l  a1,-(sp)
+        bsr     file_icons
+        move.l  (sp)+,a1
+        rts
+
+; The same → A0, 16 × 16
+file_icon_small:
+        move.l  a1,-(sp)
+        bsr     file_icons
+        move.l  a1,a0
+        move.l  (sp)+,a1
+        rts
+
+; The same → A0, 32 × 32, and A1, 16 × 16
+file_icons:
+        movem.l d0-d1/a2-a3,-(sp)
+        move.l  a0,a2                           ; the name
+        move.l  a1,a3                           ; its folder
+        bsr     icon_of                         ; → D0
+        cmp.w   #I_APP,d0
+        bne.s   .kind
+        lea     ext_app,a1                      ; an app (.app): its own, if it has one
+        bsr     has_ext
+        bne.s   .kind
+        lea     icon_path,a1
+        move.b  #'/',(a1)+
+        move.l  a3,d1
+        beq.s   .name
+        move.l  a3,a0
+        bsr     copy_str
+.name:  move.l  a2,a0
+        bsr     copy_str
+        bsr     app_icon                        ; → A0
+        bmi.s   .kind
+        lea     1024(a0),a1
+        bra.s   .done
+.kind:  and.l   #$FFFF,d0                       ; its kind's
+        move.l  d0,d1
+        lsl.l   #8,d1
+        lea     icons+SMALL_ICONS,a1
+        add.l   d1,a1
+        lsl.l   #2,d1
+        lea     icons,a0
+        add.l   d1,a0
+.done:  movem.l (sp)+,d0-d1/a2-a3
+        rts
+
+; The icon of the app icon_path, as its header has it (APP_ICON), kept after it is read → A0, 32 × 32
+; and 16 × 16 after it (N clear), or N set if it has none
+app_icon:
+        movem.l d0-d4/a1-a2,-(sp)
+        lea     ic_kind,a2
+        lea     ic_paths,a1
+        moveq   #0,d4
+.look:  tst.b   (a2,d4.w)                       ; kept?
+        beq.s   .other
+        lea     icon_path,a0
+        bsr     same_text
+        beq.s   .kept
+.other: lea     PATH_MAX(a1),a1
+        addq.w  #1,d4
+        cmp.w   #ICONS_KEPT,d4
+        blo.s   .look
+        move.w  ic_next,d4                      ; not kept: read, in the next place
+        move.w  d4,d0
+        addq.w  #1,d0
+        and.w   #ICONS_KEPT-1,d0
+        move.w  d0,ic_next
+        move.b  #1,(a2,d4.w)                    ; (an app without one, unless it is read)
+        move.w  d4,d0
+        mulu.w  #PATH_MAX,d0
+        lea     ic_paths,a1
+        add.l   d0,a1
+        lea     icon_path,a0
+        bsr     copy_str
+        bsr     read_icon
+        bne.s   .kept
+        move.b  #2,(a2,d4.w)
+.kept:  cmp.b   #2,(a2,d4.w)
+        bne.s   .none
+        move.w  d4,d0
+        mulu.w  #ICON_BYTES,d0
+        lea     ic_pics,a0
+        add.l   d0,a0
+        moveq   #0,d0                           ; (N clear)
+        bra.s   .done
+.none:  moveq   #-1,d0                          ; (N set)
+.done:  movem.l (sp)+,d0-d4/a1-a2               ; (the flags kept)
+        rts
+
+; The app icon_path's icon (APP_ICON) into place D4 of the icons kept, with a small one after it,
+; each 2 × 2 of it as its lower right pixel, or another that is not see-through → Z set if it has one
+read_icon:
+        movem.l d0-d5/a0-a1,-(sp)
+        moveq   #1,d5                           ; (none, until it is read)
+        lea     icon_path,a0
+        moveq   #MODE_READ,d1
+        rom     ROM_OPEN
+        tst.l   d0
+        bmi     .no
+        move.l  d0,d3
+        move.l  d3,d1
+        lea     app_peek,a0
+        moveq   #28+APP_ICON+4,d2               ; its header, and the app's
+        rom     ROM_READ
+        cmp.l   d2,d0
+        bne     .close
+        cmp.w   #$601A,app_peek
+        bne     .close
+        cmp.l   #"NAPP",app_peek+28
+        bne     .close
+        move.l  app_peek+28+APP_ICON,d2         ; where it is, from its text's start
+        beq     .close
+        move.l  app_peek+2,d0                   ; (all of it in its text or data)
+        add.l   app_peek+6,d0
+        sub.l   #1024,d0
+        cmp.l   d0,d2
+        bhi     .close
+        add.l   #28,d2
+        move.l  d3,-(sp)
+        move.l  d3,d1
+        moveq   #SEEK_SET,d3
+        rom     ROM_SEEK
+        move.l  (sp)+,d3
+        move.w  d4,d0
+        mulu.w  #ICON_BYTES,d0
+        lea     ic_pics,a0
+        add.l   d0,a0
+        move.l  d3,d1
+        move.l  #1024,d2
+        rom     ROM_READ
+        cmp.l   d2,d0
+        bne     .close
+        lea     1024(a0),a1                     ; the small one
+        moveq   #15,d1
+.row:   moveq   #15,d2
+.px:    move.b  33(a0),d0
+        bne.s   .put
+        move.b  1(a0),d0
+        bne.s   .put
+        move.b  32(a0),d0
+        bne.s   .put
+        move.b  (a0),d0
+.put:   move.b  d0,(a1)+
+        addq.l  #2,a0
+        dbf     d2,.px
+        lea     32(a0),a0                       ; (the row after it is in the block)
+        dbf     d1,.row
+        moveq   #0,d5
+.close: move.l  d3,d1
+        rom     ROM_CLOSE
+.no:    tst.l   d5
+        movem.l (sp)+,d0-d5/a0-a1
         rts
 
 ; → D7 = window A3's number
@@ -8387,9 +8548,9 @@ icon_held:
         move.l  a0,a3
         move.w  drag_entry,d0
         bsr     entry_name
-        bsr     icon_of
-        mulu.w  #1024,d0
-        add.l   #icons,d0
+        lea     W_PATH(a3),a1
+        bsr     file_icon
+        move.l  a0,d0
         lea     VID+VID_SPRITE+(SPR_DRAG*VID_SPRITE_SIZE),a0
         move.l  d0,SPR_IMAGE(a0)
         move.l  #(32<<16)|32,SPR_W(a0)
@@ -12976,12 +13137,10 @@ render_dock:
         mulu.w  #PATH_MAX,d2
         lea     dock_paths,a0
         add.l   d2,a0
-        move.l  d0,-(sp)
-        jsr     icon_of
-        mulu.w  #1024,d0
-        lea     icons,a0
-        add.l   d0,a0
-        move.l  (sp)+,d0
+        move.l  a1,-(sp)
+        sub.l   a1,a1                           ; (a path from the drive's top)
+        jsr     file_icon
+        move.l  (sp)+,a1
         bra.s   .draw
 .notfav:
         cmp.w   #2,d4
@@ -14100,6 +14259,11 @@ app_peek:   ds.l    16                          ; a program's header and its fir
 doc_path:   ds.b    PATH_MAX+2                  ; a file given to an app (EV_FILE)
 app_found:  ds.b    PATH_MAX+2                  ; the app that opens a file ("/system/apps/…")
 types_info: ds.b    ENTRY                       ; (an entry of system/apps/)
+icon_path:  ds.b    PATH_MAX+2                  ; (an app whose icon is wanted: "/…")
+ic_kind:    ds.b    ICONS_KEPT                  ; apps' icons kept: 0 none here, 1 an app without one, 2 its icon …
+ic_next:    ds.w    1                           ; … the place the next goes …
+ic_paths:   ds.b    ICONS_KEPT*PATH_MAX         ; … whose …
+ic_pics:    ds.b    ICONS_KEPT*ICON_BYTES       ; … and the icons
 types_buf:  ds.b    TYPES_MAX+2                 ; an app's kinds of file (APP_TYPES)
 heap_start: ds.l    1                           ; where the heap starts, when NovaOS starts again
 start_sp:   ds.l    1
