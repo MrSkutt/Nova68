@@ -35,7 +35,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <RomSource Include="$(RomDir)/*.s;$(RomDir)/../sdk/*.i" />
+    <RomSource Include="$(RomDir)/*.s;$(RomDir)/*.bin;$(RomDir)/../sdk/*.i" />
     <EmbeddedResource Include="$(RomImage)" LogicalName="Nova68.SystemRom" Link="nova68.rom" />
   </ItemGroup>
 

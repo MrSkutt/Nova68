@@ -10,7 +10,7 @@
 
         include "hardware.i"
 
-ROM_VERSION     equ     $00000002       ; 0.2 (upper word = major, lower = minor)
+ROM_VERSION     equ     $00000003       ; 0.3 (upper word = major, lower = minor)
 
 ; --- RAM used by the ROM -----------------------------------------------------
 
@@ -57,6 +57,15 @@ sv_inshell      equ     $0D80           ; B  the running program is the shell
 sv_chain        equ     $0D81           ; B  the program ended by asking for another: no message
 sv_entry0       equ     $0D84           ; L  D0 for the next program (the shell: how the other ended)
 sv_entry1       equ     $0D88           ; L  D1 (its exit code or error)
+sv_cvbuf        equ     $0D90           ; L  the canvas drawn on (gui.s)
+sv_cvstride     equ     $0D94           ; W  its bytes a line
+sv_cvw          equ     $0D96           ; W  its width
+sv_cvh          equ     $0D98           ; W  its height
+sv_clipx0       equ     $0D9A           ; W  the clip: left, top, right, bottom (the last two not included)
+sv_clipy0       equ     $0D9C           ; W
+sv_clipx1       equ     $0D9E           ; W
+sv_clipy1       equ     $0DA0           ; W
+sv_theme        equ     $0DA4           ; 8 bytes: the controls' colours
 SV_END          equ     $1000
 
 ; Standard colours (palette indices)
@@ -176,6 +185,7 @@ init_system:
         lea     trap1(pc),a1
         move.l  a1,(VEC_TRAP1).w
         clr.l   (sv_vblhook).w
+        bsr     gui_init
 
         ; Video: mode 1 with the text screen as the bitmap; no sprites, tile layers, scroll
         ; or line list left over from the program before.
@@ -1077,6 +1087,15 @@ functab:
         dc.w    f_music_pos-functab     ; 20 MusicPos     → position << 16 | row, −1 = not playing
         dc.w    f_get_char-functab      ; 21 GetChar      D1 = 0: at once, ≠ 0: wait → character
         dc.w    f_run-functab           ; 22 Run          A0 = path from the drive's top: it runs, then the caller again
+        dc.w    f_gfx_canvas-functab    ; 23 GfxCanvas    A0 = pixels, D1 = bytes a line, D2 = width, D3 = height
+        dc.w    f_gfx_clip-functab      ; 24 GfxClip      D1, D2 = top left, D3, D4 = bottom right
+        dc.w    f_gfx_fill-functab      ; 25 GfxFill      D1 = x, D2 = y, D3 = w, D4 = h, D5 = colour
+        dc.w    f_gfx_frame-functab     ; 26 GfxFrame     the same, a frame
+        dc.w    f_gfx_text-functab      ; 27 GfxText      A0 = text, D1 = x, D2 = y, D3 = colour, D4 = style → x after
+        dc.w    f_gfx_text_width-functab ; 28 GfxTextWidth A0 = text, D1 = style → width
+        dc.w    f_gfx_picture-functab   ; 29 GfxPicture   A0 = pixels, D1 = x, D2 = y, D3 = w, D4 = h
+        dc.w    f_gui_button-functab    ; 30 GuiButton    A0 = label, D1 = x, D2 = y, D3 = w, D4 = h, D5 = default
+        dc.w    f_gui_theme-functab     ; 31 GuiTheme     A0 = 8 colours or 0 → the theme's address
 functab_end:
 
 f_version:
@@ -1508,7 +1527,7 @@ exc_names:
 txt_novaos:     dc.b    "system/novaos.n68",0
 txt_title:      dc.b    "N O V A   6 8",0
 txt_machine:    dc.b    "68040 · 100 MHz · 128 MB RAM",0
-txt_rom:        dc.b    "System ROM 0.2",0
+txt_rom:        dc.b    "System ROM 0.3",0
 txt_ready:      dc.b    "Ready.",0
 txt_drive:      dc.b    "The drive: /",0
 txt_keys:       dc.b    "Up/Down choose · Return starts or opens · Backspace goes back",0
@@ -1545,6 +1564,7 @@ txt_err_unknown:
         even
 
         include "music.s"
+        include "gui.s"
 
 ; The system font: 256 characters (Latin-1) × 8 bytes, bit 7 = leftmost pixel.
 font:

@@ -100,7 +100,17 @@ hello:  dc.b    "Hello, world!",10,0
 | 20 | MusicPos | – | D0 = position << 16 \| row, or −1 if no song is playing |
 | 21 | GetChar | D1 = 0: return at once, ≠ 0: wait for a key | D0 = the next typed character (Unicode), 0 = none |
 | 22 | Run | A0 = a program's path from the drive's top | The program starts instead of the caller; returns only if it is not there (D0 = the error) |
+| 23 | GfxCanvas | A0 = the pixels (a byte each), D1 = bytes a line, D2 = width, D3 = height | What the drawing calls draw on; the clip all of it |
+| 24 | GfxClip | D1, D2 = the top left, D3, D4 = the bottom right (not included) | Drawing is cut to it (within the canvas) |
+| 25 | GfxFill | D1 = x, D2 = y, D3 = width, D4 = height, D5 = colour | A filled rectangle |
+| 26 | GfxFrame | The same | A frame a pixel wide |
+| 27 | GfxText | A0 = UTF-8 text, D1 = x, D2 = y (its letters' top), D3 = colour, D4 = style | D0 = x after it |
+| 28 | GfxTextWidth | A0 = UTF-8 text, D1 = style | D0 = its width in pixels |
+| 29 | GfxPicture | A0 = the pixels (a byte each, 0 see-through), D1 = x, D2 = y, D3 = width, D4 = height | The picture drawn |
+| 30 | GuiButton | A0 = its label, D1 = x, D2 = y, D3 = width, D4 = height, D5 = 1 the default (or pressed), 0 not | NovaOS's button |
+| 31 | GuiTheme | A0 = eight colours, or 0 | D0 = the theme's address |
 
+- **Drawing and controls (23–31)** draw as NovaOS does, with its proportional font (10 rows a letter, UTF-8; style bit 0 bold, bit 1 each letter 6 wide), on a canvas: a picture in memory, a byte a pixel, which is the text screen until a program gives another. They are for programs and for NovaOS's apps, so that these look like NovaOS. The controls' colours are the theme's eight palette indices (`TH_TEXT`, `TH_TEXTDIM`, `TH_ACCENT`, `TH_ONACCENT`, `TH_BUTTON`, `TH_EDGE`, `TH_WINDOW`, `TH_SHADE` in `nova68.i`), NovaOS's by default: a program with its own palette gives its own with GuiTheme.
 - **WaitVbl** uses `STOP` and sets the interrupt mask to 0 until the call returns. It must not be called from an interrupt routine, and vblank must be enabled in IRQ_ENABLE.
 - **The file functions** go straight to the file interface. Modes and error codes are in [The system, the timer and files](26-system.md).
 - **SetVblHook:** the routine is called with `JSR` from the ROM's vblank routine after the interrupt has been acknowledged, and ends with `RTS`. All registers are saved around the call.
