@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The sound comes back when its sound card goes away and another is there (a TV on an HDMI switch set to another input): a queue that has not been played for half a second is taken as a lost sound card, and the sound is opened again on the one there is then; without one, it is tried again each second. The tracker no longer hangs waiting for a queue that is never played.
 - NovaOS has one music player with a list: a double-click on a song plays it and puts the songs of its folder on the list, the next playing when one ends; << and >> go back and forward, a click on a name plays it, the wheel scrolls the list, and songs or folders dropped on the player are added to it. Every song plays once now, so that the list goes on.
 - YM songs from the Atari ST play too (`.ym`: YM2, YM3, YM5 and YM6, packed by LHA or not): the host makes each a register stream, the ROM player's new second kind of song, which writes Nova's voices frame by frame. The YM2149's channels become a square, a noise and a sample voice each; its envelope is followed, a buzzer becomes a saw or a triangle, and YM5/YM6's digidrums, SID voices and sync buzzers are played.
 - MOD and XM files play as they are, and tracker songs (`.amostrk`) without converting them first: a double-click in NovaOS, or `TRACK LOAD "song.xm"` in Basic. The host makes each an `.n68s` as it is loaded, through a new host command, SONG (17), which any program can use; the MOD and XM readers are AMOS Like Basic's, with the samples kept in memory.
