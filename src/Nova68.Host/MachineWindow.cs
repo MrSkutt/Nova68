@@ -67,6 +67,12 @@ public sealed unsafe class MachineWindow : IDisposable
         CheckSettings();
         CheckNotice();
         var result = WindowAction.None;
+        // Sized by hand, and left so a moment: in whole steps of the picture (pixel perfect)
+        if (_snapAt > 0 && _clock.Elapsed.TotalSeconds >= _snapAt)
+        {
+            _snapAt = -1;
+            if (_lastPixels is not null) FitWindow(_lastWidth, _lastHeight);
+        }
         SDL_Event e;
         while (SDL_PollEvent(&e))
         {
@@ -74,6 +80,10 @@ public sealed unsafe class MachineWindow : IDisposable
             {
                 case SDL_EventType.SDL_EVENT_QUIT:
                     return WindowAction.Quit;
+
+                case SDL_EventType.SDL_EVENT_WINDOW_RESIZED:
+                    if (Scale == Scaling.PixelPerfect) _snapAt = _clock.Elapsed.TotalSeconds + 0.4;
+                    break;
 
                 case SDL_EventType.SDL_EVENT_DROP_FILE:
                     DroppedFile = Marshal.PtrToStringUTF8((IntPtr)e.drop.data);
@@ -278,6 +288,13 @@ public sealed unsafe class MachineWindow : IDisposable
         _lastPixels = pixels;
         _lastWidth = width;
         _lastHeight = height;
+        // A picture of another shape or size, a monitor put on or off, full screen: the window follows
+        var fit = (width, height, _fullscreen || Frame is not null, Scale);
+        if (_fittedFor != fit)
+        {
+            _fittedFor = fit;
+            FitWindow(width, height);
+        }
         var scale = 1;
         int ow, oh;
         SDL_GetRenderOutputSize(_renderer, &ow, &oh);
@@ -616,6 +633,49 @@ public sealed unsafe class MachineWindow : IDisposable
         ApplyScaling();
         ShowTitle();
         if (_lastPixels is not null) Present(_lastPixels, _lastWidth, _lastHeight);   // at once, also while paused
+    }
+
+    // ── The window's shape: the picture's ────────────────────────────
+
+    private (int W, int H, bool Free, Scaling Scale)? _fittedFor;
+    private double _snapAt = -1;
+
+    /// <summary>
+    /// The window in the picture's shape, so that no black is round it: sized by hand it keeps the shape,
+    /// and pixel perfect it is whole times the picture's size (at the picture's change, and a moment after
+    /// it was sized). With a monitor (its wall fills any window), stretched, or in full screen it is free.
+    /// </summary>
+    private void FitWindow(int picW, int picH)
+    {
+        if (_fullscreen || Frame is not null || Scale == Scaling.Stretch || picW <= 0 || picH <= 0)
+        {
+            SDL_SetWindowAspectRatio(_window, 0, 0);
+            return;
+        }
+        var aspect = picW / (float)picH;
+        SDL_SetWindowAspectRatio(_window, aspect, aspect);
+        if (Scale != Scaling.PixelPerfect) return;
+        var density = SDL_GetWindowPixelDensity(_window);
+        if (density <= 0) density = 1;
+        int w, h;
+        SDL_GetWindowSize(_window, &w, &h);
+        var k = Math.Max(1, (int)Math.Round(h * density / picH));
+        // On the screen, with the window's title bar
+        int top = 0, left = 0, bottom = 0, right = 0;
+        SDL_GetWindowBordersSize(_window, &top, &left, &bottom, &right);
+        SDL_Rect usable;
+        var onScreen = SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(_window), &usable);
+        if (onScreen)
+            while (k > 1 && (picW * k / density > usable.w - left - right || picH * k / density > usable.h - top - bottom)) k--;
+        int nw = (int)Math.Round(picW * k / density), nh = (int)Math.Round(picH * k / density);
+        if (nw == w && nh == h) return;
+        SDL_SetWindowSize(_window, nw, nh);
+        if (!onScreen) return;
+        int x, y;
+        SDL_GetWindowPosition(_window, &x, &y);
+        x = Math.Clamp(x, usable.x + left, Math.Max(usable.x + left, usable.x + usable.w - right - nw));
+        y = Math.Clamp(y, usable.y + top, Math.Max(usable.y + top, usable.y + usable.h - bottom - nh));
+        SDL_SetWindowPosition(_window, x, y);
     }
 
     private void ToggleFullscreen()
