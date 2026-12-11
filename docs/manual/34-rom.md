@@ -116,6 +116,7 @@ hello:  dc.b    "Hello, world!",10,0
 | 36 | GuiListRow | A0 = its text, D1 = x, D2 = y, D3 = width, D4 = height, D5 = 0 plain, 1 chosen, 2 a stripe | A list's row |
 | 37 | GuiStepper | A0 = its text, D1 = x, D2 = y, D3 = width, D4 = height | The text between < and > (each end 14 wide, to press) |
 | 38 | GuiHit | D1 = x, D2 = y, D3 = width, D4 = height, D5, D6 = a point | D0 = 1 if the point is in the rectangle, 0 if not |
+| 39 | LoadAt | A0 = a program's path, A1 = where (even), D1 = the room there | D0 = how much of the room it takes (text, data and BSS), or an error; the program moved to run there, as a part of the caller ([Apps](36-apps.md)) |
 
 - **Drawing and controls (23–38)** draw as NovaOS does, with its proportional font (10 rows a letter, UTF-8; style bit 0 bold, bit 1 each letter 6 wide), on a canvas: a picture in memory, a byte a pixel, which is the text screen until a program gives another. They are for programs and for NovaOS's apps, so that these look like NovaOS. The controls' colours are the theme's eight palette indices (`TH_TEXT`, `TH_TEXTDIM`, `TH_ACCENT`, `TH_ONACCENT`, `TH_BUTTON`, `TH_EDGE`, `TH_WINDOW`, `TH_SHADE` in `nova68.i`), NovaOS's by default: a program with its own palette gives its own with GuiTheme.
 - **WaitVbl** uses `STOP` and sets the interrupt mask to 0 until the call returns. It must not be called from an interrupt routine, and vblank must be enabled in IRQ_ENABLE.

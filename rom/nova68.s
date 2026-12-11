@@ -829,11 +829,30 @@ list_draw:
         movem.l (sp)+,d0-d7/a0
         rts
 
-; Loads an .n68 program (the same layout as a TOS PRG) to PROGRAM_BASE:
-; the text and data are read, the BSS is cleared and the addresses relocated.
-; In: A0 = path. Out: D0 = 0 or an error code, sv_progend set.
+; A0 = a program's path: loaded at PROGRAM_BASE → D0 = 0 or an error; sv_progend after it
 load_program:
-        movem.l d1-d7/a0-a2,-(sp)
+        move.l  a1,-(sp)
+        lea     PROGRAM_BASE,a1
+        move.l  d1,-(sp)
+        move.l  #PROGRAM_STACK-STACK_RESERVE-PROGRAM_BASE,d1
+        bsr.s   load_at
+        move.l  (sp)+,d1
+        tst.l   d0
+        bmi.s   .out
+        add.l   #PROGRAM_BASE+1,d0      ; first free address, even
+        and.b   #$FE,d0
+        move.l  d0,(sv_progend).w
+        moveq   #0,d0
+.out:   move.l  (sp)+,a1
+        rts
+
+; A0 = a program's path, A1 = where it goes (even), D1 = the room there: loaded, its BSS cleared,
+; and moved to that address (its relocation table read after it, in the room)
+; → D0 = how much of the room it takes (text, data and BSS), or an error
+load_at:
+        movem.l d1-d7/a0-a4,-(sp)
+        move.l  a1,a3                   ; where
+        move.l  d1,a4                   ; the room
         move.l  a0,d1
         moveq   #0,d2                   ; read mode
         moveq   #HOST_OPEN,d0
@@ -863,11 +882,11 @@ load_program:
         add.l   10(a2),d5
         bcs     .close
         moveq   #ERR_TOO_BIG,d7
-        cmp.l   #PROGRAM_STACK-STACK_RESERVE-PROGRAM_BASE,d5
+        cmp.l   a4,d5
         bhi     .close
 
         move.l  d6,d1                   ; text and data
-        move.l  #PROGRAM_BASE,d2
+        move.l  a3,d2
         move.l  d4,d3
         moveq   #HOST_READ,d0
         bsr     host_call
@@ -875,8 +894,7 @@ load_program:
         cmp.l   d4,d0
         bne     .close
 
-        lea     PROGRAM_BASE,a0         ; clear the BSS
-        add.l   d4,a0
+        lea     (a3,d4.l),a0            ; clear the BSS
         move.l  10(a2),d0
         move.l  d0,d1
         lsr.l   #2,d0
@@ -889,12 +907,7 @@ load_program:
 .bssb:  clr.b   (a0)+
 .bssb2: dbf     d1,.bssb
 
-        move.l  #PROGRAM_BASE+1,d0      ; first free address, even
-        add.l   d5,d0
-        and.b   #$FE,d0
-        move.l  d0,(sv_progend).w
-
-        moveq   #0,d7
+        move.l  d5,d7                   ; (what it takes: the answer, unless something fails)
         tst.w   26(a2)                  ; absolute program: no relocation
         bne     .close
 
@@ -903,20 +916,27 @@ load_program:
         moveq   #1,d3
         moveq   #HOST_SEEK,d0
         bsr     host_call
-        move.l  d0,d7
-        bmi     .close
+        tst.l   d0
+        bmi     .failed
 
-        ; The rest of the file is the relocation table. Read it after the BSS.
-        move.l  (sv_progend).w,a1
+        ; The rest of the file is the relocation table. Read it after the BSS, in the room.
+        lea     1(a3,d5.l),a1
+        move.l  a1,d0
+        and.b   #$FE,d0
+        move.l  d0,a1
+        move.l  a4,d3                   ; the room left, less the zero after it
+        sub.l   a1,d3
+        add.l   a3,d3
+        subq.l  #1,d3
+        moveq   #ERR_TOO_BIG,d0
+        cmp.l   #4,d3
+        blt     .failed
         move.l  d6,d1
         move.l  a1,d2
-        move.l  #PROGRAM_STACK-STACK_RESERVE,d3
-        sub.l   a1,d3
         moveq   #HOST_READ,d0
         bsr     host_call
-        move.l  d0,d7
-        bmi.s   .close
-        moveq   #0,d7
+        tst.l   d0
+        bmi.s   .failed
         cmp.l   #4,d0
         blo.s   .close                  ; no table
         clr.b   (a1,d0.l)               ; the table always ends with a zero
@@ -928,7 +948,7 @@ load_program:
         moveq   #ERR_NOT_PROGRAM,d7
         cmp.l   d4,d0
         bhs.s   .close
-        lea     PROGRAM_BASE,a0
+        move.l  a3,a0
         move.l  a0,d1                   ; the load address is added
         lea     -4(a0,d4.l),a2          ; the last address allowed
         add.l   d0,a0
@@ -945,14 +965,22 @@ load_program:
 .step:  add.l   d0,a0
         bra.s   .fix
 .reloc_ok:
-        moveq   #0,d7
+        move.l  d5,d7
+        bra.s   .close
+.failed:
+        move.l  d0,d7
 
 .close: move.l  d6,d1
         moveq   #HOST_CLOSE,d0
         bsr     host_call
         move.l  d7,d0
-.out:   movem.l (sp)+,d1-d7/a0-a2
+.out:   movem.l (sp)+,d1-d7/a0-a4
         rts
+
+; 39 LoadAt: A0 = a program's path, A1 = where (even), D1 = the room there → D0 = what it takes, or
+;   an error: a program loaded and moved to run there, as a part of the caller (an app in NovaOS)
+f_load_at:
+        bra     load_at
 
 ; Out: A0 = the text for error code D0.
 error_text:
@@ -1103,6 +1131,7 @@ functab:
         dc.w    f_gui_list_row-functab  ; 36 GuiListRow   A0 = text, D1 = x, D2 = y, D3 = w, D4 = h, D5 = kind
         dc.w    f_gui_stepper-functab   ; 37 GuiStepper   A0 = text, D1 = x, D2 = y, D3 = w, D4 = h
         dc.w    f_gui_hit-functab       ; 38 GuiHit       D1–D4 = a rectangle, D5, D6 = a point → 1 in it
+        dc.w    f_load_at-functab       ; 39 LoadAt       A0 = path, A1 = where, D1 = room → what it takes
 functab_end:
 
 f_version:
