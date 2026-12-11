@@ -1046,6 +1046,45 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void An_app_shows_its_own_icon_from_its_header_and_one_without_NovaOS_s()
+    {
+        var dir = DriveWith("x", []);
+        File.Delete(Path.Combine(dir, "x"));
+        try
+        {
+            // red.app: a red square for an icon (colour 19, C_RED); plain.app: none
+            foreach (var (name, icon) in new[] { ("red", "icon"), ("plain", "0") })
+            {
+                Build(Path.Combine(dir, name + ".s"), $"""
+                            include "nova68.i"
+                            text
+                            dc.l    "NAPP"
+                            dc.l    event
+                            dc.w    100,50
+                            dc.l    title
+                            dc.l    0,0
+                            dc.l    {icon}
+                    event:  moveq   #0,d0
+                            rts
+                            data
+                    title:  dc.b    "{name}",0
+                            even
+                    icon:   dcb.b   32*32,19
+                    """);
+                File.Delete(Path.Combine(dir, name + ".s"));
+                File.Move(Path.Combine(dir, name + ".n68"), Path.Combine(dir, name + ".app"));
+            }
+            using var m = Boot(dir);
+            // the drive's window: plain.app, red.app, system/ … as icons, folders first: system/ at 137, then
+            // plain.app at 221 and red.app at 305
+            bool Red(int x0) => Enumerable.Range(0, 32 * 32).Any(i => Pixel(m, x0 - 16 + i % 32, 60 + i / 32) == 0xFF6058);
+            Assert.False(Red(221));
+            Assert.True(Red(305));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Save_Desktop_keeps_the_windows_for_a_hard_reset_while_a_reset_keeps_them_as_they_were()
     {
         var dir = DriveWith("a.txt", "a"u8.ToArray());

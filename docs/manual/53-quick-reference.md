@@ -454,6 +454,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `APP_TITLE` | `12` | L  its name (UTF-8), for its window's title bar |
 | `APP_MEMORY` | `16` | L  memory it wants after its BSS (not cleared), or 0 |
 | `APP_TYPES` | `20` | L  the kinds of file it opens, or 0: their extensions in small letters, |
+| `APP_ICON` | `24` | L  its icon, or 0 (NovaOS's for apps): 32 × 32, a byte a pixel in |
 | `EV_OPEN` | `0` | its window opened |
 | `EV_DRAW` | `1` | draw your contents: D1 = width, D2 = height |
 | `EV_PRESS` | `2` | pressed: D1 = x, D2 = y in its contents |
