@@ -13877,6 +13877,7 @@ extensions:
         dc.b    "mod",0,I_MUSIC
         dc.b    "xm",0,I_MUSIC
         dc.b    "ym",0,I_MUSIC
+        dc.b    "sid",0,I_MUSIC
         dc.b    0
 
 txt_m_novaos:   dc.b    "NovaOS",0
@@ -14005,7 +14006,7 @@ txt_row:        dc.b    ", row ",0
 ext_png:        dc.b    "png",0
 ext_n68i:       dc.b    "n68i",0
 ext_n68s:       dc.b    "n68s",0
-song_exts:      dc.b    "n68s",0,"amostrk",0,"mod",0,"xm",0,"ym",0,0    ; the songs the player plays
+song_exts:      dc.b    "n68s",0,"amostrk",0,"mod",0,"xm",0,"ym",0,"sid",0,0    ; the songs the player plays
 txt_drive:      dc.b    "Nova HD",0
 txt_about_title:
                 dc.b    "About NovaOS",0
