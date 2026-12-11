@@ -15,7 +15,7 @@ public class NeonDriveTests
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (!File.Exists(Path.Combine(root!.FullName, "Nova68.slnx"))) root = root.Parent;
-        var dir = Path.Combine(root.FullName, "examples", "asm", "neondrive");
+        var dir = Path.Combine(root.FullName, "HD", "examples", "asm", "neondrive");
         var program = File.ReadAllBytes(Path.Combine(dir, "neondrive.n68"));
         uint Header(int at) => BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(at));
         var bss = 0x100000 + Header(2) + Header(6);

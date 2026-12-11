@@ -23,5 +23,5 @@ The source is kept in syntax that both rmac and vasm understand, so `dotnet buil
 - **Sections** are given with `text`, `data` and `bss`.
 - **Local labels** must not be named like size suffixes or short register names (`.b`, `.w`, `.l`, `.s`, `.r`, `.x` and the like).
 - **`*`** is not used in expressions in the ROM, since rmac does not allow it in absolute mode.
-- **Parentheses in expressions:** rmac evaluates expressions with symbols from left to right, so `A+B*4` becomes `(A+B)*4`. Put parentheses around what should be computed first. `python3 tools/rmac-precedence.py rom/*.s sdk/*.i examples/asm/*/*.s` finds expressions that need them.
+- **Parentheses in expressions:** rmac evaluates expressions with symbols from left to right, so `A+B*4` becomes `(A+B)*4`. Put parentheses around what should be computed first. `python3 tools/rmac-precedence.py rom/*.s sdk/*.i HD/examples/asm/*/*.s` finds expressions that need them.
 - **Single-operand FPU instructions** are written with two registers: `fsin.x fp1,fp1`.

@@ -544,17 +544,16 @@ public sealed class MainWindow : Window
         d.Margin.InvalidateVisual();
     }
 
-    /// <summary>The examples that come with Nova 68, found next to the editor or in the source tree.</summary>
     /// <summary>
     /// The examples that come with Nova 68, found next to the editor or in the source tree:
-    /// examples/asm/name/name.s and examples/basic/*.bas, grouped by language.
+    /// HD/examples/asm/name/name.s and HD/examples/basic/*.bas, grouped by language.
     /// </summary>
     private static List<(string Group, List<string> Files)> FindExamples()
     {
         var dir = AppContext.BaseDirectory;
         while (dir is not null)
         {
-            var ex = System.IO.Path.Combine(dir, "examples");
+            var ex = System.IO.Path.Combine(dir, "HD", "examples");
             if (Directory.Exists(ex))
             {
                 var groups = new List<(string, List<string>)>();

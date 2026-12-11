@@ -2,7 +2,7 @@
 
 ## In the browser
 
-Nova 68 runs in the browser at `mrskutt.github.io/Nova68`, with all the examples: start it, choose with Up and Down, start with Return. Your own programs (`.n68`, with the files they read) can be dropped on the page or opened with **Open program…**. The editor, the assembler and the debugger are in the downloaded Nova 68.
+Nova 68 runs in the browser at `mrskutt.github.io/Nova68`, with NovaOS and all the examples: start it, and double-click your way in (the examples are in `examples` on its drive). Your own programs (`.n68`, with the files they read) can be dropped on the page or opened with **Open program…**. The editor, the assembler and the debugger are in the downloaded Nova 68.
 
 ## Installing
 
@@ -118,7 +118,7 @@ Under the menus are buttons for the usual things: **New**, **Open**, **Folder** 
 - **Writing music:** **EDIT** (Space) turns typing on; Z–M and Q–P are the notes of two octaves (F1/F2 the octave), 1 lets a note go. F5 plays the song, F6 the pattern, F7 from the cursor's row, Esc stops; Help → Keys lists the rest (selecting, copying, transposing, rows in and out).
 - **ORDER** on the left is the order the patterns play in; a channel can have its own order, so a bass line repeats while the melody changes. **INSTRUMENTS** on the right, with **LIBRARY…** for 70 ready-made sounds by category and your own saved among them.
 - **The instrument page** (F4, or **EDIT INSTRUMENT**) is a synth's front panel. The sound goes from left to right: two oscillators (with the SID's combined waves, ring modulation and sync), the filter with its own envelope, the amp envelope (ADSR on faders, or points drawn as in FastTracker 2), pan and echo; under them the vibrato, two LFOs, a sample instead of oscillator 1, and the table, a step a tick. Every choice is a button with an LED, every value a knob (drag up or down, Shift for small steps, the wheel, or a double-click to type it). Play it with the note keys or the keyboard at the bottom; the scope shows the sound.
-- **Save as WAV…** writes the song as a sound file, played once by the ROM as fast as the machine can (muted channels left out). `examples/asm/music/neon_drive.amostrk`, an eighties synth song made with it, shows what the synth can do.
+- **Save as WAV…** writes the song as a sound file, played once by the ROM as fast as the machine can (muted channels left out). `HD/examples/asm/music/neon_drive.amostrk`, an eighties synth song made with it, shows what the synth can do.
 - **Save** writes the song (`.amostrk`) and beside it the `.n68s` that programs play: `TRACK LOAD "song.n68s"` in Basic, or `incbin` and `ROM_MUSICPLAY` in assembler (see [The tracker player](34-rom.md#the-tracker-player)).
 
 ![The instrument page: a synth's front panel.](../images/synth.jpg)
@@ -182,12 +182,12 @@ A recording keeps every frame the machine runs, 60 a second, with its sound exac
 
 Cmd+G (Ctrl+G) records an animated GIF instead, for a web page or a README: no sound, 30 pictures a second (every other frame), looping. A GIF has 256 colours, so it takes the machine's own pixels without the tube or the monitor, made larger by whole times to about 360 rows (a 320 × 180 picture becomes 640 × 360), which a web page shows as it is. A picture of at most 255 colours comes out exactly; with more (raster colours, 24-bit modes, Spectrum 512) the 255 that suit it best are chosen. Each picture holds only what changed, so a still title screen costs almost nothing, while a game that scrolls the whole screen takes about 0.8 MB a second: keep GIFs short.
 
-A program (`.n68`, `.s` or `.bas`) dropped on the window starts at once, with its folder as the drive. Started without a program (in the editor: **Build → Start the Machine**), the machine shows the system ROM's program list over the examples: choose with Up and Down and start with Return.
+A program (`.n68`, `.s` or `.bas`) dropped on the window starts at once, with its folder as the drive. Started without a program (in the editor: **Build → Start the Machine**), the machine starts NovaOS on its drive, the folder `HD` beside Nova 68 (see [NovaOS](#novaos)); with Shift held, the system ROM's program list: choose with Up and Down and start with Return.
 
 The machine can also be started on its own with a program, without the editor:
 
 ```text
-dotnet run --project src/Nova68.Host -- examples/asm/demo/demo.n68
+dotnet run --project src/Nova68.Host -- HD/examples/asm/demo/demo.n68
 ```
 
 A `.s` or `.bas` file given there is built first.
@@ -202,7 +202,7 @@ What is not in a state: the keys held now (they are as you hold them), and the f
 
 ## NovaOS
 
-Started without a program (the app on its own, or **Build → Start the Machine** in the editor), the machine starts NovaOS: a desktop over the examples, with a menu bar and a clock at the top, the drive *Nova HD* at the top right, and a window onto it. Hold Shift while it starts for the ROM's program list instead.
+Started without a program (the app on its own, or **Build → Start the Machine** in the editor), the machine starts NovaOS: a desktop over its drive, the folder `HD` beside Nova 68 (NovaOS itself in `HD/system`, the examples in `HD/examples`, and room for anything of your own), with a menu bar and a clock at the top, the drive *Nova HD* at the top right, and a window onto it. Hold Shift while it starts for the ROM's program list instead.
 
 - **Windows:** drag one by its title bar, size it from its bottom right corner, scroll it with the wheel or its scroll bar (drag the thumb, or click above or below it for a page, held for more), and close it with the red button (or Cmd/Ctrl+W). The green button, or a double-click on the title bar, makes it as large as the screen, and again back. A click brings it to the front; the one in front has the darker title bar.
 - **Opening:** a double-click on a folder shows it in the same window, and the back button at the left of the title bar (or Backspace) goes up again. With **View → Folders in New Windows** checked, each folder opens in a window of its own instead (one already open comes forward); Cmd, Ctrl or Alt held while double-clicking does the other of the two. The setting is kept. A double-click on a program (`.n68`) starts it, and one on a Basic program (`.bas`) or an assembler source (`.s`) builds it first, into the program beside it, when that is older than the source; with Cmd, Ctrl or Alt held, the source is shown as text instead. If it has errors, a window tells them, and *Show Line* opens the source at the first one, lit. *File → Build and Run* does the same for the one chosen. When the program ends, NovaOS comes back with its windows where they were. A game that never ends: F12 resets the machine, and NovaOS starts again.
@@ -217,7 +217,7 @@ Started without a program (the app on its own, or **Build → Start the Machine*
 - **Keys:** the arrows choose in the front window, Return opens, Backspace shows the folder above, Esc closes a menu.
 - **Menus:** *NovaOS* has About NovaOS, Control Panel, Empty Trash and Program List (the ROM's list); *File* has Open, Open as Text, Build and Run, Close Window, New Folder, Rename, Duplicate, Move to Trash, Use as Desktop Picture, Enclosing Folder and Nova HD; *View* as Icons, as List and Folders in New Windows; *Edit* Undo, Redo, Cut, Copy, Paste and Select All; *Source* New Basic Program, New Assembler Source, Assemble, Run, Save, Find, Find Next and Go to Line.
 
-NovaOS is a program on the drive (`examples/system/novaos.s`), in 68040 assembler. Each window keeps its own picture, drawn by the CPU when its contents change; the blitter puts the screen together from the desktop, the windows with their shadows and the menu bar whenever something moves, and the pointer is a sprite. It reads the screen's size from the video chip, so another mode is a change of one line. It starts programs with the ROM's Run call, which starts NovaOS again when they end; its windows are kept in `novaos.cfg` beside it. It unpacks PNG files itself, with an inflate in 68040 assembler after Mark Adler's *puff*, and the ROM's music player plays its songs.
+NovaOS is a program on the drive (`HD/system/novaos.s`), in 68040 assembler. Each window keeps its own picture, drawn by the CPU when its contents change; the blitter puts the screen together from the desktop, the windows with their shadows and the menu bar whenever something moves, and the pointer is a sprite. It reads the screen's size from the video chip, so another mode is a change of one line. It starts programs with the ROM's Run call, which starts NovaOS again when they end; its windows are kept in `novaos.cfg` beside it. It unpacks PNG files itself, with an inflate in 68040 assembler after Mark Adler's *puff*, and the ROM's music player plays its songs.
 
 ## The first program in assembler
 

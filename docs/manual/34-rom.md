@@ -18,7 +18,7 @@ It starts the machine, shows a text screen, loads and runs programs, plays track
 
 Without a start-up program the ROM lists the drive: its folders first, then its programs (`.n68`). Up and Down choose (also Page Up, Page Down, Home and End), Return starts a program or opens a folder, and Backspace or Esc goes back up. A program starts in its own folder (SETDIR), so it finds its files beside it, as when it is the start-up program. When it ends, or cannot be started, the list comes back and tells why.
 
-The machine started without a program mounts the examples as its drive, so the list shows them all.
+The machine started without a program mounts `HD` as its drive: NovaOS in `system`, the examples in `examples`.
 
 ## ROM header
 

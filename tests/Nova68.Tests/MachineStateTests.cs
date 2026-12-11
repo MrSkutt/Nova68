@@ -9,7 +9,7 @@ public class MachineStateTests
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (!File.Exists(Path.Combine(root!.FullName, "Nova68.slnx"))) root = root.Parent;
-        return Path.Combine(root.FullName, "examples", "asm", name);
+        return Path.Combine(root.FullName, "HD", "examples", "asm", name);
     }
 
     private static Machine Start(string name)
@@ -107,7 +107,7 @@ public class MachineStateTests
         // sounds in a machine of its own, while greenwood's CPU is lent out
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (!File.Exists(Path.Combine(root!.FullName, "Nova68.slnx"))) root = root.Parent;
-        var basic = Path.Combine(root.FullName, "examples", "basic");
+        var basic = Path.Combine(root.FullName, "HD", "examples", "basic");
         var temp = Path.Combine(Path.GetTempPath(), $"nova68-build-{Guid.NewGuid():N}");
         Directory.CreateDirectory(Path.Combine(temp, "blaster"));
         Directory.CreateDirectory(Path.Combine(temp, "sounds"));

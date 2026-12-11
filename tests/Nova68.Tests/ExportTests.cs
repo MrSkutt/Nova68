@@ -14,7 +14,7 @@ public class ExportTests
         try
         {
             // stars.bas reads its song while it runs; its source and pictures stay behind
-            var program = Path.Combine(Root, "examples/basic/stars.n68");
+            var program = Path.Combine(Root, "HD/examples/basic/stars.n68");
             var (app, data) = Exporter.Export(program, "Star Rain", dest);
 
             var programs = OperatingSystem.IsMacOS() ? Path.Combine(app, "Contents/MacOS") : app;

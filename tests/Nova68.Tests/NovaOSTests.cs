@@ -30,7 +30,7 @@ public class NovaOSTests
     [Fact]
     public void The_machine_without_a_program_starts_NovaOS_unless_Shift_is_held()
     {
-        var examples = Path.Combine(Root(), "examples");
+        var examples = Path.Combine(Root(), "HD");
         var cfg = Path.Combine(examples, "system", "novaos.cfg");
         var kept = File.Exists(cfg) ? File.ReadAllBytes(cfg) : null;
         File.Delete(cfg);
@@ -210,7 +210,7 @@ public class NovaOSTests
     {
         var dir = Path.Combine(Path.GetTempPath(), $"nova68-os-{Guid.NewGuid():N}");
         Directory.CreateDirectory(Path.Combine(dir, "system"));
-        File.Copy(Path.Combine(Root(), "examples", "system", "novaos.n68"), Path.Combine(dir, "system", "novaos.n68"));
+        File.Copy(Path.Combine(Root(), "HD", "system", "novaos.n68"), Path.Combine(dir, "system", "novaos.n68"));
         File.WriteAllBytes(Path.Combine(dir, name), data);
         return dir;
     }
@@ -488,7 +488,7 @@ public class NovaOSTests
     [Fact]
     public void NovaOS_plays_a_song_in_its_player()
     {
-        var dir = DriveWith("song.n68s", File.ReadAllBytes(Path.Combine(Root(), "examples", "asm", "music", "neon_drive.n68s")));
+        var dir = DriveWith("song.n68s", File.ReadAllBytes(Path.Combine(Root(), "HD", "examples", "asm", "music", "neon_drive.n68s")));
         try
         {
             using var m = Boot(dir);
@@ -594,7 +594,7 @@ public class NovaOSTests
     {
         var options = new AssemblerOptions();
         options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
-        var dir = Path.Combine(Root(), "examples", "system");
+        var dir = Path.Combine(Root(), "HD", "system");
         var r = M68kAssembler.AssembleFile(Path.Combine(dir, "novaos.s"), options);
         Assert.True(r.Success, string.Join("\n", r.Errors));
         Assert.Equal(File.ReadAllBytes(Path.Combine(dir, "novaos.n68")), r.Output);

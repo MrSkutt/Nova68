@@ -84,7 +84,7 @@ public class SpectrumTests
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (!File.Exists(Path.Combine(root!.FullName, "Nova68.slnx"))) root = root.Parent;
-        var dir = Path.Combine(root.FullName, "examples", "asm", "spectrum");
+        var dir = Path.Combine(root.FullName, "HD", "examples", "asm", "spectrum");
         var spectrum = Expected(File.ReadAllBytes(Path.Combine(dir, "spectrum.dat")), 32);
         var plain = Expected(File.ReadAllBytes(Path.Combine(dir, "plain.dat")), 0);
         Assert.True(spectrum.Distinct().Count() > 10000);

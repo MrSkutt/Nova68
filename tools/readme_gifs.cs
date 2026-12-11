@@ -16,9 +16,9 @@ var root = Path.GetFullPath(Path.Combine(AppContext.GetData("EntryPointFileDirec
 if (!File.Exists(Path.Combine(root, "README.md"))) root = Directory.GetCurrentDirectory();
 var images = Path.Combine(root, "docs", "images");
 
-Greenwood(Path.Combine(root, "examples", "asm", "greenwood", "greenwood.n68"), Path.Combine(images, "greenwood.gif"), 6.5);
-Overdrive(Path.Combine(root, "examples", "asm", "overdrive", "overdrive.n68"), Path.Combine(images, "overdrive.gif"));
-NeonDrive(Path.Combine(root, "examples", "asm", "neondrive", "neondrive.n68"), Path.Combine(images, "neondrive.gif"));
+Greenwood(Path.Combine(root, "HD", "examples", "asm", "greenwood", "greenwood.n68"), Path.Combine(images, "greenwood.gif"), 6.5);
+Overdrive(Path.Combine(root, "HD", "examples", "asm", "overdrive", "overdrive.n68"), Path.Combine(images, "overdrive.gif"));
+NeonDrive(Path.Combine(root, "HD", "examples", "asm", "neondrive", "neondrive.n68"), Path.Combine(images, "neondrive.gif"));
 
 static Machine Start(string program)
 {

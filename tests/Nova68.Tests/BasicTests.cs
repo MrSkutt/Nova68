@@ -946,7 +946,7 @@ public class BasicTests
     [Fact]
     public void Track_sfx_records_tracker_instruments()
     {
-        var bank = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../examples/basic/sounds/sfx.amostrk"));
+        var bank = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../HD/examples/basic/sounds/sfx.amostrk"));
         var dir = Directory.CreateTempSubdirectory("nova68-sfx").FullName;
         try
         {
@@ -994,7 +994,7 @@ public class BasicTests
     public void Nova_blaster_compiles_with_long_branches_and_runs()
     {
         // The game's code is longer than 32 KB, so the compiler makes it with 32-bit branches
-        var game = Path.Combine(Root, "examples/basic/blaster/blaster.bas");
+        var game = Path.Combine(Root, "HD/examples/basic/blaster/blaster.bas");
         var r = BasicCompiler.CompileFile(game, Options());
         Assert.True(r.Success, string.Join("\n", r.Errors));
         Assert.True(r.Assembly.TextSize > 32768);
@@ -1004,7 +1004,7 @@ public class BasicTests
         try
         {
             File.WriteAllBytes(Path.Combine(dir, "blaster.n68"), r.Assembly.Output);
-            File.Copy(Path.Combine(Root, "examples/basic/blaster/nova_rainbow.n68s"), Path.Combine(dir, "nova_rainbow.n68s"));
+            File.Copy(Path.Combine(Root, "HD/examples/basic/blaster/nova_rainbow.n68s"), Path.Combine(dir, "nova_rainbow.n68s"));
             using var m = new Machine();
             m.LoadRom(SystemRom.Load());
             m.Host.Mount(dir);

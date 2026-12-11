@@ -143,4 +143,4 @@ The program can play its own sound from a ring buffer in RAM, for example a soft
         or.l    #1<<IRQ_STREAM,SYS+SYS_IRQ_ENABLE
 ```
 
-See [examples/asm/stream](../../examples/asm/stream/stream.s) and [examples/asm/effects](../../examples/asm/effects/effects.s).
+See [HD/examples/asm/stream](../../HD/examples/asm/stream/stream.s) and [HD/examples/asm/effects](../../HD/examples/asm/effects/effects.s).

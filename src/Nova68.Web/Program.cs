@@ -15,7 +15,7 @@ namespace Nova68.Web;
 [System.Runtime.Versioning.SupportedOSPlatform("browser")]
 public static partial class Program
 {
-    private const string Examples = "/examples";   // the examples, the drive at the start
+    private const string Examples = "/hd";         // HD: NovaOS and the examples, the drive at the start
     private const string Dropped = "/dropped";     // programs the user opened
     private const string Sdk = "/sdk";             // the include files, for building sources
 
@@ -29,7 +29,7 @@ public static partial class Program
 
     // ── From the page ─────────────────────────────────────────────────
 
-    /// <summary>Starts the machine with the examples (a zip) as its drive, and the sound at this rate.</summary>
+    /// <summary>Starts the machine with HD (a zip: NovaOS and the examples) as its drive, and the sound at this rate.</summary>
     [JSExport]
     public static void Start(byte[] examples, byte[] sdk, int sampleRate)
     {
@@ -89,7 +89,7 @@ public static partial class Program
         }
     }
 
-    /// <summary>Back to the examples: the ROM's program list.</summary>
+    /// <summary>Back to HD: NovaOS, started again.</summary>
     [JSExport]
     public static void ShowExamples()
     {
@@ -99,12 +99,16 @@ public static partial class Program
         m.Reset();
     }
 
-    /// <summary>Runs one of the examples ("asm/overdrive/overdrive.n68"), in its own folder. False if there is no such.</summary>
+    /// <summary>
+    /// Runs a program on HD ("examples/asm/overdrive/overdrive.n68"), in its own folder; an older link
+    /// without the examples/ ("asm/overdrive/overdrive.n68") finds it there too. False if there is no such.
+    /// </summary>
     [JSExport]
     public static bool RunExample(string path)
     {
         if (s_machine is not { } m) return false;
         var full = Path.GetFullPath(Path.Combine(Examples, path.TrimStart('/')));
+        if (!File.Exists(full)) full = Path.GetFullPath(Path.Combine(Examples, "examples", path.TrimStart('/')));
         if (!full.StartsWith(Examples + "/", StringComparison.Ordinal) || !File.Exists(full)) return false;
         m.Host.Mount(Path.GetDirectoryName(full));
         m.Host.BootPath = Path.GetFileName(full);

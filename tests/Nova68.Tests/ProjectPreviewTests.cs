@@ -67,7 +67,7 @@ public class ProjectPreviewTests
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (!File.Exists(Path.Combine(root!.FullName, "Nova68.slnx"))) root = root.Parent;
-        var hello = File.ReadAllBytes(Path.Combine(root.FullName, "examples/asm/hello/hello.n68"));
+        var hello = File.ReadAllBytes(Path.Combine(root.FullName, "HD/examples/asm/hello/hello.n68"));
         var prg = ProgramInfo.Read(hello)!;
         Assert.True(prg.Text > 0);
         Assert.Null(ProgramInfo.Read([0x12, 0x34]));

@@ -54,8 +54,8 @@ public static class MachineRunner
         }
         else
         {
-            // No program: the examples are the drive, and the ROM lists them to choose from
-            machine.Host.Mount(FindExamples() ?? Environment.CurrentDirectory);
+            // No program: HD is the drive (NovaOS in HD/system, the examples in HD/examples)
+            machine.Host.Mount(FindDrive() ?? Environment.CurrentDirectory);
         }
         machine.Reset();
 
@@ -371,12 +371,12 @@ public static class MachineRunner
         return full;
     }
 
-    /// <summary>The examples folder beside Nova 68, or in a folder above it.</summary>
-    private static string? FindExamples()
+    /// <summary>The drive, HD, beside Nova 68 or in a folder above it.</summary>
+    private static string? FindDrive()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-            if (Directory.Exists(Path.Combine(dir.FullName, "examples")))
-                return Path.Combine(dir.FullName, "examples");
+            if (Directory.Exists(Path.Combine(dir.FullName, "HD")))
+                return Path.Combine(dir.FullName, "HD");
         return null;
     }
 }

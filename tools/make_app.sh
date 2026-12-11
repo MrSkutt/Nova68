@@ -1,7 +1,7 @@
 #!/bin/sh
 # Turns a published folder (the editor, nova68-asm and nova68-convert for osx-arm64)
-# into Nova68.app, with the icon. The examples go beside the app: the editor looks for
-# them in the folders above its own.
+# into Nova68.app, with the icon. The drive, HD (NovaOS and the examples), goes beside the
+# app: the editor and the machine look for it in the folders above their own.
 #   tools/make_app.sh <published folder> <folder for Nova68.app> <version>
 set -e
 src="$1"; out="$2"; version="$3"
