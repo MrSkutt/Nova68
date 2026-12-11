@@ -649,11 +649,10 @@ public sealed unsafe class MachineWindow : IDisposable
     {
         if (_fullscreen || Frame is not null || Scale == Scaling.Stretch || picW <= 0 || picH <= 0)
         {
-            SDL_SetWindowAspectRatio(_window, 0, 0);
+            SetAspect(0, 0);
             return;
         }
-        var aspect = picW / (float)picH;
-        SDL_SetWindowAspectRatio(_window, aspect, aspect);
+        SetAspect(picW, picH);
         if (Scale != Scaling.PixelPerfect) return;
         var density = SDL_GetWindowPixelDensity(_window);
         if (density <= 0) density = 1;
@@ -676,6 +675,45 @@ public sealed unsafe class MachineWindow : IDisposable
         x = Math.Clamp(x, usable.x + left, Math.Max(usable.x + left, usable.x + usable.w - right - nw));
         y = Math.Clamp(y, usable.y + top, Math.Max(usable.y + top, usable.y + usable.h - bottom - nh));
         SDL_SetWindowPosition(_window, x, y);
+    }
+
+    /// <summary>The window keeps the shape <paramref name="w"/> : <paramref name="h"/> when it is sized by hand, or any (0, 0).</summary>
+    private void SetAspect(int w, int h)
+    {
+        if (_aspect == (w, h)) return;
+        _aspect = (w, h);
+        // On macOS SDL takes the shape away by setting the window's aspect ratio to 0 : 0, which AppKit
+        // divides by as the window is sized (an exception that ends the program). So there the window is
+        // told itself: its aspect ratio, or resize increments of 1 × 1, which put an aspect ratio away.
+        if (OperatingSystem.IsMacOS())
+        {
+            var ns = SDL_GetPointerProperty(SDL_GetWindowProperties(_window), SDL_PROP_WINDOW_COCOA_WINDOW_POINTER, IntPtr.Zero);
+            if (ns != IntPtr.Zero)
+            {
+                if (w > 0 && h > 0) Cocoa.SendSize(ns, Cocoa.Selector("setContentAspectRatio:"), new Cocoa.Size(w, h));
+                else Cocoa.SendSize(ns, Cocoa.Selector("setContentResizeIncrements:"), new Cocoa.Size(1, 1));
+                return;
+            }
+        }
+        var aspect = w > 0 && h > 0 ? w / (float)h : 0;
+        SDL_SetWindowAspectRatio(_window, aspect, aspect);
+    }
+
+    private (int W, int H) _aspect;
+
+    private static class Cocoa
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        public struct Size(double width, double height)
+        {
+            public double Width = width, Height = height;
+        }
+
+        [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "sel_registerName")]
+        public static extern IntPtr Selector([MarshalAs(UnmanagedType.LPUTF8Str)] string name);
+
+        [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
+        public static extern void SendSize(IntPtr receiver, IntPtr selector, Size size);
     }
 
     private void ToggleFullscreen()
