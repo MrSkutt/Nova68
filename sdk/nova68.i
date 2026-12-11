@@ -74,6 +74,37 @@ TH_EDGE         equ     5               ; a button's edge
 TH_WINDOW       equ     6               ; a window's inside
 TH_SHADE        equ     7               ; lines, a field's edge
 
+; --- Keys: the codes INP_KEY gives (USB HID usage codes) for some of them -------
+KEY_SPACE       equ     $2C
+KEY_W           equ     $1A
+KEY_M           equ     $10
+KEY_LBRACKET    equ     $2F                     ; [ and ]: back and forward
+KEY_RBRACKET    equ     $30
+KEY_O           equ     $12
+KEY_RETURN      equ     $28
+KEY_ESC         equ     $29
+KEY_BACKSPACE   equ     $2A
+KEY_RIGHT       equ     $4F
+KEY_LEFT        equ     $50
+KEY_DOWN        equ     $51
+KEY_UP          equ     $52
+KEY_ENTER       equ     $58
+KEY_D           equ     $07
+KEY_N           equ     $11
+KEY_F2          equ     $3B
+KEY_DELETE      equ     $4C
+KEY_A           equ     $04
+KEY_B           equ     $05
+KEY_F           equ     $09
+KEY_G           equ     $0A
+KEY_S           equ     $16
+KEY_T           equ     $17
+KEY_X           equ     $1B
+KEY_Y           equ     $1C
+KEY_C           equ     $06
+KEY_V           equ     $19
+KEY_Z           equ     $1D
+
 ; --- An app (.app): a program NovaOS runs in a window of its own ------------------
 ; It starts with this header (its first bytes), then NovaOS calls its event routine with D0 =
 ; what happened, D1 and D2 its values; it answers in D0. It draws with the ROM's drawing
@@ -87,7 +118,8 @@ APP_TITLE       equ     12              ; L  its name (UTF-8), for its window's 
 EV_OPEN         equ     0               ; its window opened
 EV_DRAW         equ     1               ; draw your contents: D1 = width, D2 = height
 EV_PRESS        equ     2               ; pressed: D1 = x, D2 = y in its contents
-EV_KEY          equ     3               ; a key typed, its window in front: D1 = the character (later)
+EV_KEY          equ     3               ; its window in front: D1 = a character typed, or 0 and D2 = a key
+                                        ;   pressed without Cmd or Ctrl (KEY_…, those keep NovaOS's)
 EV_TICK         equ     4               ; once a frame
 EV_CLOSE        equ     5               ; its window closes
 ; Its answer (D0): bits

@@ -6,7 +6,7 @@ An app is a program that NovaOS runs in a window of its own, beside its other wi
 
 ## The header
 
-An app is built as any program (`rmac -p`, or nova68-asm), and starts with this header:
+An app is built as any program, and starts with this header. In NovaOS a double-click on its source builds it and opens it in its window (the program beside it is an app when it starts with `"NAPP"`); outside it, `rmac -p` or nova68-asm make it, and an app's file is named `.app` to be opened with a double-click.
 
 ```asm
         include "nova68.i"
@@ -26,7 +26,7 @@ NovaOS calls the event routine with D0 = what happened, D1 and D2 its values. Th
 | `EV_OPEN` (0) | Its window opened (also when NovaOS starts again with it) | – |
 | `EV_DRAW` (1) | Draw your contents | Their width, height |
 | `EV_PRESS` (2) | Pressed in its contents | x, y in them |
-| `EV_KEY` (3) | A key typed with its window in front (to come) | The character |
+| `EV_KEY` (3) | With its window in front: a character typed, or a key pressed | D1 = the character (Unicode), or 0 and D2 = the key (`KEY_…`: Return, the arrows, Backspace, Esc …) |
 | `EV_TICK` (4) | A frame has gone | – |
 | `EV_CLOSE` (5) | Its window closes | – |
 
@@ -65,5 +65,7 @@ event:  cmp.l   #EV_DRAW,d0
 .none:  moveq   #0,d0
         rts
 ```
+
+A key typed comes as a character (D1) and as the key (D2) too, so an app takes characters for what is typed and keys for Return, the arrows, Backspace and Esc. Keys with Cmd or Ctrl are NovaOS's: Cmd+W closes the window.
 
 An app's window keeps its size; it has no zoom button.

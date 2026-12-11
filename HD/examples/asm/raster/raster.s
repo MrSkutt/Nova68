@@ -17,9 +17,6 @@
         include "nova68.i"
 
 COLOUR0         equ     VID+VID_PALETTE         ; colour 0: the text screen's background
-KEY_SPACE       equ     $2C
-KEY_DOWN        equ     $51
-KEY_UP          equ     $52
 STEP            equ     5000                    ; Up and Down change the loop by this much
 MAX_COUNT       equ     600000
 

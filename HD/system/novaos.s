@@ -4846,6 +4846,24 @@ app_press:
 .done:  movem.l (sp)+,d0-d2
         rts
 
+; → A3 the front window and Z set if it is an app's (and no menu is open); D0 kept
+front_app:
+        movem.l d0/a0,-(sp)
+        tst.w   menu_open
+        bpl.s   .no
+        bsr     front
+        bmi.s   .no
+        bsr     win_ptr
+        cmp.w   #KIND_APP,W_KIND(a0)
+        bne.s   .no
+        move.l  a0,a3
+        movem.l (sp)+,d0/a0
+        ori.b   #4,ccr                          ; (Z set)
+        rts
+.no:    movem.l (sp)+,d0/a0
+        andi.b  #$FB,ccr                        ; (Z clear)
+        rts
+
 ; Each app told a frame has gone (EV_TICK)
 tick_apps:
         movem.l d0-d2/d7/a3,-(sp)
@@ -6979,34 +6997,7 @@ wheel:  movem.l d0-d2/a0/a3,-(sp)
 ; The keys
 ; ════════════════════════════════════════════════════════════════════════
 
-KEY_W           equ     $1A
-KEY_M           equ     $10
-KEY_LBRACKET    equ     $2F                     ; [ and ]: back and forward
-KEY_RBRACKET    equ     $30
-KEY_O           equ     $12
-KEY_RETURN      equ     $28
-KEY_ESC         equ     $29
-KEY_BACKSPACE   equ     $2A
-KEY_RIGHT       equ     $4F
-KEY_LEFT        equ     $50
-KEY_DOWN        equ     $51
-KEY_UP          equ     $52
-KEY_ENTER       equ     $58
-KEY_D           equ     $07
-KEY_N           equ     $11
-KEY_F2          equ     $3B
-KEY_DELETE      equ     $4C
-KEY_A           equ     $04
-KEY_B           equ     $05
-KEY_F           equ     $09
-KEY_G           equ     $0A
-KEY_S           equ     $16
-KEY_T           equ     $17
-KEY_X           equ     $1B
-KEY_Y           equ     $1C
-KEY_C           equ     $06
-KEY_V           equ     $19
-KEY_Z           equ     $1D
+; (their codes, KEY_…, are in nova68.i)
 
 handle_keys:
         movem.l d0-d3/a0/a3,-(sp)
@@ -7025,8 +7016,18 @@ handle_keys:
         move.l  a0,a3
         bsr     editor_keys
         bra     .done
-.drain: tst.l   INP+INP_CHAR                    ; typed text is not wanted
-        bne.s   .drain
+.drain: bsr     front_app                       ; an app in front: typed text is its
+        bne.s   .nochars
+        move.l  INP+INP_CHAR,d1
+        beq.s   .next
+        moveq   #EV_KEY,d0
+        moveq   #0,d2
+        bsr     app_event
+        bsr     app_answer
+        bra.s   .drain
+.nochars:
+        tst.l   INP+INP_CHAR                    ; otherwise not wanted
+        bne.s   .nochars
 .next:  move.l  INP+INP_KEY,d0
         beq     .done
         bpl.s   .next                           ; let go of
@@ -7093,7 +7094,16 @@ handle_keys:
         moveq   #ACT_OPEN,d0
         bsr     do_action
         bra     .next
-.plain: bsr     alert_keys                      ; Empty Trash asking: Return empties, Esc does not
+.plain: bsr     front_app                       ; an app in front: keys without Cmd or Ctrl are its
+        bne.s   .notappkey
+        move.l  d0,d2
+        moveq   #0,d1
+        moveq   #EV_KEY,d0
+        bsr     app_event
+        bsr     app_answer
+        bra     .next
+.notappkey:
+        bsr     alert_keys                      ; Empty Trash asking: Return empties, Esc does not
         beq     .next
         cmp.w   #KEY_F2,d0
         bne.s   .notf2
@@ -9540,6 +9550,22 @@ build_run:
         move.b  #'6',(a1)+
         move.b  #'8',(a1)+
         clr.b   (a1)
+        lea     app_path,a1                     ; an app ("NAPP" at its start): opened in a window
+        move.b  #'/',(a1)+
+        lea     path_buf,a0
+        bsr     copy_str
+        lea     app_path,a0
+        lea     app_peek,a1
+        moveq   #32,d1
+        rom     ROM_LOAD
+        cmp.l   #32,d0
+        bne.s   .program
+        cmp.l   #"NAPP",app_peek+28
+        bne.s   .program
+        lea     path_buf,a0
+        bsr     open_app
+        bra.s   .done
+.program:
         lea     path_buf,a0
         bsr     launch
 .done:  movem.l (sp)+,d0-d1/a0-a1
@@ -14522,6 +14548,7 @@ frame:      ds.l    1
 heap:       ds.l    1
 app_mem:    ds.l    1                           ; the apps' rooms, APP_ROOM for each window
 app_path:   ds.b    PATH_MAX+2
+app_peek:   ds.l    8                           ; a program's header and its first long: "NAPP"?
 heap_start: ds.l    1                           ; where the heap starts, when NovaOS starts again
 start_sp:   ds.l    1
 entry_kind: ds.l    1
