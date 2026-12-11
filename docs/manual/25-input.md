@@ -66,7 +66,7 @@ Each controller:
 - **Key events or characters?** Use INP_KEY or INP_KEYS for games (which key, held or not), and INP_CHAR for typing text (the host's keyboard layout, dead keys and Shift are already applied).
 - **A pointer of its own:** a program that draws the mouse pointer itself (a sprite, as NovaOS does) sets `INP_HIDEPOINTER`, and the machine's window and the web page hide the computer's pointer over the picture, so that only one shows. The ROM clears it before each program, and a reset does.
 - **The keyboard as controller 0:** while INP_CTRL bit 0 is set, the arrows give the d-pad, Z = A, X = B, A = X, S = Y, Return = Start and Tab = Back, on top of a real controller 0. Clear the bit to stop it.
-- **The host keeps** F12 (reset) and Cmd+Q / Ctrl+Q (quit). All other keys, Esc included, go to the machine.
+- **The host keeps** F12 (reset; Shift+F12 a hard reset) and Cmd+Q / Ctrl+Q (quit). All other keys, Esc included, go to the machine.
 
 ```asm
         lea     INP,a5

@@ -14,12 +14,13 @@ public sealed class SystemRegisters : IDevice
     public const uint TimerPeriod = 0x24; // L  RW  period in audio samples, 16.16
     public const uint TimerTicks = 0x28;  // L  R   ticks since the timer started
     public const uint TimerTempo = 0x2C;  // L  RW  ProTracker tempo, sets the period
+    public const uint ResetKind = 0x30;   // L  R   how the machine last started: 0 switched on (or a hard reset), 1 a reset
 
     public const int TimerLevel = 5;
 
     public const uint MachineId = 0x4E36_3801; // "N68" + version 1
 
-    private readonly byte[] _regs = new byte[0x30];
+    private readonly byte[] _regs = new byte[0x34];
     private uint _pending;
     private uint _enable;
 
@@ -32,6 +33,9 @@ public sealed class SystemRegisters : IDevice
     public SystemTimer Timer { get; } = new();
 
     public uint Frame { get; set; }
+
+    /// <summary>How the machine last started (<see cref="ResetKind"/>): 0 switched on or a hard reset, 1 a reset, the memory kept.</summary>
+    public uint LastReset { get; set; }
 
     /// <summary>The highest level that is both pending and enabled, 0 if none.</summary>
     public int ActiveLevel
@@ -70,6 +74,7 @@ public sealed class SystemRegisters : IDevice
         BigEndianMemory.Write(_regs, (int)TimerPeriod, Timer.Period, 4);
         BigEndianMemory.Write(_regs, (int)TimerTicks, Timer.Ticks, 4);
         BigEndianMemory.Write(_regs, (int)TimerTempo, Timer.Tempo, 4);
+        BigEndianMemory.Write(_regs, (int)ResetKind, LastReset, 4);
         return BigEndianMemory.Read(_regs, (int)offset, size);
     }
 

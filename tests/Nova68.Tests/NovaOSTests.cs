@@ -486,6 +486,41 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void Save_Desktop_keeps_the_windows_for_a_hard_reset_while_a_reset_keeps_them_as_they_were()
+    {
+        var dir = DriveWith("a.txt", "a"u8.ToArray());
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Click(int x, int y)
+            {
+                m.Input.MouseMove(x, y); Frames(2);
+                m.Input.MouseButton(0, true); Frames(2);
+                m.Input.MouseButton(0, false); Frames(3);
+            }
+            bool Open() => Pixel(m, 300, 200) == 0xFFFFFF;            // the drive's window, its white inside
+            Assert.True(Open());
+            Assert.Equal(0u, m.Bus.Read32(0xFF00_0030));               // SYS_RESET: switched on
+            Click(30, 8); Click(70, 62);                                // NovaOS → Save Desktop
+            Assert.True(File.Exists(Path.Combine(dir, "system", "desktop.inf")));
+            m.Input.KeyDown(0xE3); Frames(1);                           // Cmd+W: the window closed
+            m.Input.KeyDown(0x1A); Frames(2);
+            m.Input.KeyUp(0x1A); m.Input.KeyUp(0xE3); Frames(4);
+            Assert.False(Open());
+            m.Reset(soft: true);                                        // F12: as it was, no window
+            Frames(60);
+            Assert.Equal(1u, m.Bus.Read32(0xFF00_0030));
+            Assert.False(Open());
+            m.HardReset();                                              // Shift+F12: the desktop saved
+            Frames(60);
+            Assert.Equal(0u, m.Bus.Read32(0xFF00_0030));
+            Assert.True(Open());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void NovaOS_plays_a_song_in_its_player()
     {
         var dir = DriveWith("song.n68s", File.ReadAllBytes(Path.Combine(Root(), "HD", "examples", "asm", "music", "neon_drive.n68s")));

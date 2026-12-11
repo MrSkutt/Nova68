@@ -17,6 +17,7 @@ SYS_TIMER_CTRL  equ     $20             ; L  RW   TIMER_RUN | TIMER_SYNC | TIMER
 SYS_TIMER_PERIOD equ    $24             ; L  RW   period in audio samples, 16.16
 SYS_TIMER_TICKS equ     $28             ; L  R    ticks since the timer started
 SYS_TIMER_TEMPO equ     $2C             ; L  RW   ProTracker tempo: the period becomes rate / (tempo · 0.4)
+SYS_RESET       equ     $30             ; L  R    0 switched on (or a hard reset, Shift+F12), 1 a reset (F12)
 
 TIMER_RUN       equ     1               ; the timer runs (0 → 1 restarts the counter)
 TIMER_SYNC      equ     2               ; audio waits at the tick's sample until the interrupt is acknowledged

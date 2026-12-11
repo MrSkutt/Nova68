@@ -10,7 +10,8 @@ public enum WindowAction
 {
     None,
     Quit,
-    Reset,
+    Reset,      // F12: a reset (soft, the memory kept)
+    HardReset,  // Shift+F12: as switched on
     Drop,       // a file was dropped on the window: see DroppedFile
     Screenshot, // Cmd/Ctrl+S
     Record,     // Cmd/Ctrl+R: a recording starts or stops
@@ -25,7 +26,7 @@ public enum WindowAction
 /// mouse and game controllers on to the machine.
 /// </summary>
 /// <remarks>
-/// The host keeps some keys for itself: F12 resets, Cmd+F / F11 / Alt+Enter switch to full
+/// The host keeps some keys for itself: F12 resets (Shift+F12: a hard reset), Cmd+F / F11 / Alt+Enter switch to full
 /// screen, Cmd+P changes the scaling, Cmd+T the picture tube look, Cmd+B the monitor round the picture, Cmd+S saves a
 /// screenshot, Cmd+R starts and stops a recording, Cmd+G a GIF, F5 saves the machine's state and F9 loads it, and Cmd+Q (Ctrl+Q elsewhere), Esc (while
 /// <see cref="EscQuits"/> is on) or closing the window quits. The rest goes to the machine.
@@ -136,7 +137,8 @@ public sealed unsafe class MachineWindow : IDisposable
                     }
                     if (e.key.key == SDL_Keycode.SDLK_F12)
                     {
-                        if (!e.key.repeat) result = WindowAction.Reset;
+                        if (!e.key.repeat)
+                            result = (e.key.mod & SDL_Keymod.SDL_KMOD_SHIFT) != 0 ? WindowAction.HardReset : WindowAction.Reset;
                         break;
                     }
                     if (!e.key.repeat) input.KeyDown((int)e.key.scancode);

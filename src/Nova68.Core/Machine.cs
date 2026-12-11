@@ -85,8 +85,13 @@ public sealed partial class Machine : IDisposable
         Profiler = null;
     }
 
-    public void Reset()
+    /// <summary>
+    /// Starts the machine from its ROM, as when it was switched on; <paramref name="soft"/>: a reset,
+    /// as F12, which a program can tell (SYS_RESET = 1). The memory is kept either way.
+    /// </summary>
+    public void Reset(bool soft = false)
     {
+        System.LastReset = soft ? 1u : 0u;
         _inFrame = false;
         _stopped = false;
         _sampleBase = 0;
@@ -102,6 +107,13 @@ public sealed partial class Machine : IDisposable
         var ssp = BinaryPrimitives.ReadUInt32BigEndian(Bus.Rom.AsSpan(0));
         var pc = BinaryPrimitives.ReadUInt32BigEndian(Bus.Rom.AsSpan(4));
         Cpu.Reset(ssp, pc);
+    }
+
+    /// <summary>A hard reset (Shift+F12): the memory cleared and the machine started as when it was switched on.</summary>
+    public void HardReset()
+    {
+        Array.Clear(Bus.Ram);
+        Reset();
     }
 
     /// <summary>

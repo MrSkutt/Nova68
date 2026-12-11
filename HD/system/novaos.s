@@ -33,6 +33,10 @@
 ; have the same, and Source makes new Basic programs and sources that run. Unsaved changes are
 ; asked about when the window closes, and saved before a program runs.
 ;
+; Save Desktop (in the NovaOS menu) keeps the windows as they are in desktop.inf, as on the Atari:
+; switched on, or after a hard reset (Shift+F12), NovaOS opens them so. After a reset (F12) or a
+; program, the windows are as they were last (novaos.cfg, which also keeps the settings).
+;
 ; The Control Panel (in the NovaOS menu) sets the desktop's colours and a picture on it (dragged
 ; onto its little desktop, or File's Use as Desktop Picture), the accent colour, how quick a
 ; double-click is, the picture tube and monitor the host shows, and the screen's size, kept in
@@ -209,6 +213,7 @@ ACT_SELALL      equ     30
 ACT_NEWBAS      equ     31                      ; new sources
 ACT_NEWASM      equ     32
 ACT_DELLINE     equ     33                      ; (Ctrl+Y, no menu's)
+ACT_SAVEDESK    equ     34
 BACK_X          equ     46                      ; the back button in a folder window's title bar
 
 ; what the menu bar holds
@@ -252,12 +257,27 @@ again:  move.l  heap_start,heap                 ; (from here again in a new scre
         move.w  #-1,drop_win
         move.w  #-1,prompt_win
         bsr     check_trash
+        lea     txt_cfg,a0                      ; the settings, and the windows as they were …
+        moveq   #3,d0
+        tst.l   entry_kind
+        bne.s   .session
+        tst.l   SYS+SYS_RESET
+        bne.s   .session
+        moveq   #1,d0                           ; … but switched on, or after a hard reset, the
+        bsr     load_cfg                        ; windows of the desktop saved, if there is one
+        lea     txt_desktop,a0
+        moveq   #2,d0
         bsr     load_cfg
-        bsr     apply_settings
-        tst.w   zcount
-        bne.s   .shown
-        lea     empty,a0                        ; the first time: the drive's window
+        bne.s   .loaded
+        lea     txt_cfg,a0
+        moveq   #2,d0
+.session:
+        bsr     load_cfg
+        bne.s   .loaded
+        lea     empty,a0                        ; the first time (nothing kept): the drive's window
         bsr     open_window
+.loaded:
+        bsr     apply_settings
 .shown: cmp.l   #2,entry_kind                   ; the program could not start
         bne.s   .ok
         bsr     beep
@@ -279,7 +299,13 @@ main:   rom     ROM_WAITVBL
         bsr     handle_keys
         bsr     update_song
         bsr     update_edit
-        tst.w   dirty
+        tst.b   cfg_dirty                       ; the windows changed: novaos.cfg, the button up
+        beq.s   .kept
+        tst.w   buttons
+        bne.s   .kept
+        clr.b   cfg_dirty
+        bsr     save_cfg
+.kept:  tst.w   dirty
         beq.s   .still
         clr.w   dirty
         bsr     compose
@@ -1573,6 +1599,7 @@ free_window:
 
 ; Window D0, new, in front of the others: drawn, and the one that was in front drawn as behind
 push_front:
+        st      cfg_dirty                       ; (the windows changed: kept, soon)
         movem.l d0-d1/a0,-(sp)
         move.l  d0,d1
         bsr     front
@@ -1618,6 +1645,7 @@ to_front:
 
 ; Closes window D0
 close_window:
+        st      cfg_dirty
         movem.l d0-d2/a0,-(sp)
         cmp.w   playing,d0                      ; its song stops with it
         bne.s   .song
@@ -5006,6 +5034,7 @@ on_back:
 
 ; Window A3 shows the folder A0 instead (a path from the drive's top)
 go_into:
+        st      cfg_dirty
         movem.l d0/a0-a1,-(sp)
         lea     W_PATH(a3),a1
         moveq   #PATH_MAX-2,d0
@@ -5023,6 +5052,7 @@ go_into:
 
 ; Window A3 as large as the screen under the menu bar, or back to the size it had
 toggle_zoom:
+        st      cfg_dirty
         movem.l d0/a0,-(sp)
         cmp.w   #KIND_ABOUT,W_KIND(a3)
         beq     .done
@@ -5395,7 +5425,11 @@ release:
 .stay:  move.l  a3,a0
         bsr     render_window
         st      dirty
-.end:   clr.w   drag
+.end:   tst.w   drag                            ; (a window moved or sized: kept)
+        beq.s   .nodrag
+        st      cfg_dirty
+.nodrag:
+        clr.w   drag
         movem.l (sp)+,d0-d1/a0/a3
         rts
 
@@ -5657,8 +5691,15 @@ do_action:
         bsr     open_panel
         bra     .done
 .notpanel:
+        cmp.w   #ACT_SAVEDESK,d0                ; Save Desktop
+        bne.s   .notsavedesk
+        bsr     save_desktop
+        bra     .done
+.notsavedesk:
         cmp.w   #ACT_NEWBAS,d0                  ; a new source, in the folder in front
         blo.s   .notnewsrc
+        cmp.w   #ACT_NEWASM,d0
+        bhi.s   .notnewsrc
         bsr     new_source
         bra     .done
 .notnewsrc:
@@ -5711,6 +5752,7 @@ do_action:
         cmp.w   W_VIEW(a3),d0
         beq     .done
         move.w  d0,W_VIEW(a3)
+        st      cfg_dirty
         clr.l   W_SCROLL(a3)
         bsr     show_entry
         move.l  a3,a0
@@ -5872,7 +5914,8 @@ open_entry:
         rts
 
 ; Window A3 shows the folder above its own
-go_up:  movem.l d0/a0-a1,-(sp)
+go_up:  st      cfg_dirty
+        movem.l d0/a0-a1,-(sp)
         lea     W_PATH(a3),a0
         tst.b   (a0)
         beq.s   .done
@@ -7920,6 +7963,7 @@ restart:
         clr.w   busy
         clr.l   edit_pending
         move.w  #-1,prompt_win
+        move.l  #3,entry_kind                   ; (NovaOS again: the windows as they were)
         bra     again
 
 ; The desktop's picture (desk_pic) read into desk_pic_buf → desk_has, desk_pw, desk_ph; one that
@@ -10751,7 +10795,25 @@ tpl_asm:
 CFG_WIN         equ     (16+PATH_MAX)            ; kind, x, y, w, h, scroll.l, view; the path
 
 save_cfg:
-        movem.l d0-d3/a0-a3,-(sp)
+        move.l  a0,-(sp)
+        lea     txt_cfg,a0
+        bsr     write_cfg
+        move.l  (sp)+,a0
+        rts
+
+; Save Desktop: the windows kept in desktop.inf, for when NovaOS is switched on
+save_desktop:
+        move.l  a0,-(sp)
+        bsr     save_cfg                        ; (and as they are now)
+        lea     txt_desktop,a0
+        bsr     write_cfg
+        move.l  (sp)+,a0
+        rts
+
+; The settings and the windows written to the file A0 (in NovaOS's folder)
+write_cfg:
+        movem.l d0-d3/a0-a4,-(sp)
+        move.l  a0,a4
         lea     cfg_buf,a1
         move.l  #"NOS5",(a1)+
         move.w  new_windows,(a1)+
@@ -10784,7 +10846,7 @@ save_cfg:
 .path:  move.l  (a0)+,(a1)+
         dbf     d0,.path
 .next:  dbf     d3,.win
-        lea     txt_cfg,a0
+        move.l  a4,a0
         moveq   #MODE_WRITE,d1
         rom     ROM_OPEN
         tst.l   d0
@@ -10797,18 +10859,19 @@ save_cfg:
         rom     ROM_WRITE
         move.l  d3,d1
         rom     ROM_CLOSE
-.done:  movem.l (sp)+,d0-d3/a0-a3
+.done:  movem.l (sp)+,d0-d3/a0-a4
         rts
 
-; The windows as they were, each folder read again
+; The file A0 (novaos.cfg, desktop.inf) read: D0 bit 0 its settings, bit 1 its windows (each folder
+; read again) → Z clear if it was there
 load_cfg:
-        movem.l d0-d3/a0-a3,-(sp)
-        lea     txt_cfg,a0
+        movem.l d0-d4/a0-a3,-(sp)
+        move.l  d0,d4
         lea     cfg_buf,a1
         move.l  #CFG_SIZE,d1
         rom     ROM_LOAD
         cmp.l   #6,d0
-        blt     .done
+        blt     .none
         lea     cfg_buf,a1
         moveq   #0,d2                           ; NOS5: with the screen's size
         cmp.l   #"NOS5",(a1)
@@ -10816,12 +10879,19 @@ load_cfg:
         cmp.l   #"NOS4",(a1)
         beq.s   .four
         cmp.l   #"NOS3",(a1)+                   ; (before the Control Panel)
-        bne     .done
-        move.w  (a1)+,new_windows
+        bne     .none
+        move.w  (a1)+,d0
+        btst    #0,d4
+        beq.s   .wins
+        move.w  d0,new_windows
         bra.s   .wins
 .five:  moveq   #1,d2
 .four:  addq.l  #4,a1
-        move.w  (a1)+,new_windows
+        move.w  (a1)+,d0
+        btst    #0,d4
+        beq.s   .nonew
+        move.w  d0,new_windows
+.nonew:
         lea     theme,a0                        ; the settings, each within its choices
         moveq   #THEMES,d1
         bsr     .setting
@@ -10841,12 +10911,19 @@ load_cfg:
         beq.s   .noscreen
         addq.l  #2,a1                           ; (the screen's size: read at the start)
 .noscreen:
+        btst    #0,d4                           ; (the desktop's picture: a setting too)
+        bne.s   .takepic
+        lea     PATH_MAX(a1),a1
+        bra.s   .wins
+.takepic:
         lea     desk_pic,a0
         moveq   #PATH_MAX/4-1,d1
 .pic:   move.l  (a1)+,(a0)+
         dbf     d1,.pic
         clr.b   desk_pic+PATH_MAX-1
-.wins:  move.w  (a1)+,d3
+.wins:  btst    #1,d4                           ; the windows, if wanted
+        beq     .read
+        move.w  (a1)+,d3
         cmp.w   #MAX_WIN,d3
         bhi     .done
         bra     .next
@@ -10905,12 +10982,17 @@ load_cfg:
         move.b  d0,(a0,d1.w)
         addq.w  #1,zcount
 .next:  dbf     d3,.win
-.done:  movem.l (sp)+,d0-d3/a0-a3
+.read:  moveq   #1,d0                           ; (Z clear: it was there)
+        bra.s   .done
+.none:  moveq   #0,d0
+.done:  movem.l (sp)+,d0-d4/a0-a3
         rts
 
-; A setting from A1 into A0 if it is below D1
+; A setting from A1 into A0 if it is below D1 (and the settings are wanted)
 .setting:
         move.w  (a1)+,d0
+        btst    #0,d4
+        beq.s   .wrong
         cmp.w   d1,d0
         bhs.s   .wrong
         move.w  d0,(a0)
@@ -11020,6 +11102,8 @@ items_novaos:
         dc.l    txt_i_about
         dc.w    ACT_PANEL
         dc.l    txt_i_panel
+        dc.w    ACT_SAVEDESK
+        dc.l    txt_i_savedesk
         dc.w    0
         dc.l    0
         dc.w    ACT_EMPTY
@@ -11269,6 +11353,8 @@ txt_a2:         dc.b    "A desktop for Nova 68",0
 txt_a3:         dc.b    "68040 - 128 MB",0
 txt_ok:         dc.b    "OK",0
 txt_cfg:        dc.b    "novaos.cfg",0
+txt_desktop:    dc.b    "desktop.inf",0
+txt_i_savedesk: dc.b    "Save Desktop",0
 empty:          dc.b    0
         even
 
@@ -11406,6 +11492,7 @@ new_windows:
             ds.w    1                           ; 0: a folder opens in its window, 1: in a new one
 zcount:     ds.w    1
 zorder:     ds.b    MAX_WIN
+cfg_dirty:  ds.b    1                           ; the windows changed since novaos.cfg was written
 clock_text: ds.b    8
 line_buf:   ds.b    64
 title_buf:  ds.b    64

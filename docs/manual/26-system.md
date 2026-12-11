@@ -44,6 +44,7 @@ name:   dc.b    "level1.dat",0
 | $24 | TIMER_PERIOD | L | RW | The period in audio samples (48 kHz), 16.16 fixed point, at least 1. Applies from the next tick. 960 after reset |
 | $28 | TIMER_TICKS | L | R | Ticks since the timer was started |
 | $2C | TIMER_TEMPO | L | RW | ProTracker tempo (integer). Sets the period to the sample rate / (tempo · 0.4), computed exactly as AMOS Like Basic does. Reads as 0 when the period was written directly |
+| $30 | RESET | L | R | How the machine last started: 0 switched on, or a hard reset (Shift+F12, the memory cleared); 1 a reset (F12, the memory as it was). NovaOS opens its saved desktop at 0, and the windows as they were at 1 |
 
 #### The timer
 

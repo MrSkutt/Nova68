@@ -152,9 +152,10 @@ public static class MachineRunner
                 }
                 continue;
             }
-            if (action == WindowAction.Reset)
+            if (action is WindowAction.Reset or WindowAction.HardReset)
             {
-                machine.Reset();
+                if (action == WindowAction.HardReset) machine.HardReset();
+                else machine.Reset(soft: true);
                 clock.Restart();
                 framesRun = 0;
             }
@@ -169,7 +170,7 @@ public static class MachineRunner
                 }
                 if (paused)
                 {
-                    if (debugger.ScreenChanged || action == WindowAction.Reset)
+                    if (debugger.ScreenChanged || action is WindowAction.Reset or WindowAction.HardReset)
                     {
                         debugger.ScreenChanged = false;
                         window.Present(machine.Screen, machine.Video.ScreenWidth, machine.Video.ScreenHeight);
