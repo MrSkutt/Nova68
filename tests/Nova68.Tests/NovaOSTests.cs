@@ -731,6 +731,49 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void Files_are_cut_copied_and_pasted_and_a_folder_never_into_itself()
+    {
+        var dir = DriveWith("a.txt", "a"u8.ToArray());
+        Directory.CreateDirectory(Path.Combine(dir, "sub"));
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Click(int x, int y)
+            {
+                m.Input.MouseMove(x, y); Frames(40);
+                m.Input.MouseButton(0, true); Frames(2);
+                m.Input.MouseButton(0, false); Frames(4);
+            }
+            void Open(int x, int y) { Click(x, y); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(10); }
+            void Cmd(int key)
+            {
+                m.Input.KeyDown(0xE3); Frames(1);
+                m.Input.KeyDown(key); Frames(2);
+                m.Input.KeyUp(key); m.Input.KeyUp(0xE3); Frames(6);
+            }
+            const int X = 0x1B, C = 0x06, V = 0x19, Back = 0x2F, Forward = 0x30;
+            string[] In(string folder) => Directory.GetFiles(Path.Combine(dir, folder)).Select(Path.GetFileName).Order().ToArray()!;
+            // the drive's window: sub/, system/, a.txt
+            Click(305, 90); Cmd(C);                             // a.txt copied …
+            Open(137, 90); Cmd(V);                              // … into sub, and again: "a copy"
+            Cmd(V);
+            Assert.Equal(["a copy.txt", "a.txt"], In("sub"));
+            Assert.True(File.Exists(Path.Combine(dir, "a.txt")));
+            Cmd(Back); Click(305, 90); Cmd(X);                  // cut, and pasted in sub: moved there
+            Cmd(Forward); Cmd(V);
+            Assert.False(File.Exists(Path.Combine(dir, "a.txt")));
+            Assert.Equal(["a copy 2.txt", "a copy.txt", "a.txt"], In("sub"));
+            Cmd(V);                                             // moved: forgotten, nothing more
+            Assert.Equal(3, In("sub").Length);
+            Cmd(Back); Click(137, 90); Cmd(C);                  // sub copied, pasted into itself: no
+            Open(137, 90); Cmd(V);
+            Assert.False(Directory.Exists(Path.Combine(dir, "sub", "sub")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Save_Desktop_keeps_the_windows_for_a_hard_reset_while_a_reset_keeps_them_as_they_were()
     {
         var dir = DriveWith("a.txt", "a"u8.ToArray());

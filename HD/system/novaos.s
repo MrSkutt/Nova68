@@ -6214,7 +6214,20 @@ handle_keys:
         moveq   #ACT_FWD,d0
         bsr     do_action
         bra     .next
-.notrb: cmp.w   #KEY_O,d0
+.notrb: moveq   #ACT_CUT,d2                     ; Cmd+X, C, V: the files' Cut, Copy and Paste
+        cmp.w   #KEY_X,d0
+        beq.s   .clip
+        moveq   #ACT_COPY,d2
+        cmp.w   #KEY_C,d0
+        beq.s   .clip
+        moveq   #ACT_PASTE,d2
+        cmp.w   #KEY_V,d0
+        bne.s   .notclip
+.clip:  move.l  d2,d0
+        bsr     do_action
+        bra     .next
+.notclip:
+        cmp.w   #KEY_O,d0
         bne     .next
         moveq   #ACT_OPEN,d0
         bsr     do_action
@@ -6410,6 +6423,23 @@ do_action:
         bsr     go_fwd
         bra     .done
 .notway:
+        cmp.w   #ACT_CUT,d0                     ; Cut, Copy, Paste with a folder in front: files
+        blo.s   .notfiles
+        cmp.w   #ACT_PASTE,d0
+        bhi.s   .notfiles
+        move.w  d0,d2
+        bsr     front
+        bmi.s   .notfolder
+        bsr     win_ptr
+        cmp.w   #KIND_FOLDER,W_KIND(a0)
+        bne.s   .notfolder
+        move.l  a0,a3
+        move.w  d2,d0
+        bsr     file_clip
+        bra     .done
+.notfolder:
+        move.w  d2,d0
+.notfiles:
         cmp.w   #ACT_NEWBAS,d0                  ; a new source, in the folder in front
         blo.s   .notnewsrc
         cmp.w   #ACT_NEWASM,d0
@@ -7090,6 +7120,90 @@ duplicate:
         bsr     try_names
         tst.l   d0
         bne.s   .cannot
+        bsr     reload_folders
+        bsr     select_made
+        bra.s   .done
+.cannot:
+        bsr     beep
+.done:  movem.l (sp)+,d0-d3/a0-a1
+        rts
+
+; Cut, Copy or Paste (D0) of files in folder window A3. Cut and Copy keep its chosen file or folder in
+; mind, to be moved or copied; Paste puts it into this folder: copied (as "… copy" if the name is
+; taken), or moved, windows on it going with it, and then forgotten. A folder never into itself.
+file_clip:
+        movem.l d0-d3/a0-a1,-(sp)
+        cmp.w   #ACT_PASTE,d0
+        beq.s   .paste
+        move.w  d0,d2
+        move.w  W_SEL(a3),d0
+        bmi     .cannot
+        bsr     entry_source                    ; → src_buf, name_buf, D3
+        lea     src_buf,a0
+        lea     fclip_src,a1
+        bsr     copy_str
+        lea     name_buf,a0
+        lea     fclip_name,a1
+        bsr     copy_str
+        move.w  d3,fclip_dir
+        moveq   #0,d0
+        cmp.w   #ACT_CUT,d2
+        bne.s   .kept
+        moveq   #1,d0
+.kept:  move.w  d0,fclip_move
+        move.w  #1,fclip_has
+        bra     .done
+.paste: tst.w   fclip_has
+        beq     .cannot
+        lea     fclip_src,a0                    ; what was cut or copied, as entry_source had it
+        lea     src_buf,a1
+        bsr     copy_str
+        lea     fclip_name,a0
+        lea     name_buf,a1
+        bsr     copy_str
+        move.w  fclip_dir,d3
+        lea     dst_dir,a1                      ; to this folder
+        bsr     win_dir
+        tst.w   d3                              ; a folder: not into itself
+        beq.s   .notinside
+        lea     src_buf,a0
+        lea     dst_dir,a1
+.prefix:
+        move.b  (a0)+,d0
+        beq     .cannot
+        cmp.b   (a1)+,d0
+        beq.s   .prefix
+.notinside:
+        moveq   #HOST_COPY,d1
+        moveq   #0,d2
+        tst.w   fclip_move
+        beq.s   .go
+        lea     src_buf,a0                      ; moved where it is already: nothing
+        lea     path_tmp,a1
+        bsr     copy_str
+        subq.l  #1,a1                           ; (a folder's / at the end: not where it is)
+.cut:   cmp.l   #path_tmp,a1
+        bls.s   .cutdone
+        cmp.b   #'/',-1(a1)
+        beq.s   .cutdone
+        subq.l  #1,a1
+        bra.s   .cut
+.cutdone:
+        clr.b   (a1)
+        lea     path_tmp,a0
+        lea     dst_dir,a1
+        bsr     same_text
+        beq.s   .done
+        moveq   #HOST_RENAME,d1
+.go:    lea     name_buf,a0
+        bsr     try_names                       ; → D0
+        tst.l   d0
+        bne.s   .cannot
+        cmp.w   #HOST_RENAME,d1
+        bne.s   .copied
+        bsr     followed                        ; windows on what moved go with it
+        clr.w   fclip_has                       ; (moved: done; copied: again, if wanted)
+.copied:
         bsr     reload_folders
         bsr     select_made
         bra.s   .done
@@ -13100,6 +13214,12 @@ ctx_folder:
         dc.l    txt_i_duplicate
         dc.w    ACT_TRASH
         dc.l    txt_i_trash
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_CUT
+        dc.l    txt_i_cut
+        dc.w    ACT_COPY
+        dc.l    txt_i_copy
         dc.w    -1
 ctx_source:
         dc.w    ACT_ASTEXT
@@ -13114,6 +13234,12 @@ ctx_source:
         dc.l    txt_i_duplicate
         dc.w    ACT_TRASH
         dc.l    txt_i_trash
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_CUT
+        dc.l    txt_i_cut
+        dc.w    ACT_COPY
+        dc.l    txt_i_copy
         dc.w    -1
 ctx_picture:
         dc.w    ACT_OPEN
@@ -13128,6 +13254,12 @@ ctx_picture:
         dc.l    txt_i_duplicate
         dc.w    ACT_TRASH
         dc.l    txt_i_trash
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_CUT
+        dc.l    txt_i_cut
+        dc.w    ACT_COPY
+        dc.l    txt_i_copy
         dc.w    -1
 ctx_textfile:
         dc.w    ACT_OPEN
@@ -13142,6 +13274,12 @@ ctx_textfile:
         dc.l    txt_i_duplicate
         dc.w    ACT_TRASH
         dc.l    txt_i_trash
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_CUT
+        dc.l    txt_i_cut
+        dc.w    ACT_COPY
+        dc.l    txt_i_copy
         dc.w    -1
 ctx_plain:
         dc.w    ACT_OPEN
@@ -13154,6 +13292,12 @@ ctx_plain:
         dc.l    txt_i_duplicate
         dc.w    ACT_TRASH
         dc.l    txt_i_trash
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_CUT
+        dc.l    txt_i_cut
+        dc.w    ACT_COPY
+        dc.l    txt_i_copy
         dc.w    -1
 ctx_space:                                      ; a folder, where there is no icon
         dc.w    ACT_NEWFOLDER
@@ -13172,6 +13316,10 @@ ctx_space:                                      ; a folder, where there is no ic
         dc.l    0
         dc.w    ACT_UP
         dc.l    txt_i_up
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_PASTE
+        dc.l    txt_i_paste
         dc.w    -1
 ctx_text:                                       ; a text: the editor's
         dc.w    ACT_CUT
@@ -13466,6 +13614,11 @@ rbutton:    ds.w    1                           ; the right button, as it was
 ctx_held:   ds.w    1                           ; a menu at the pointer opened by a button held: 2 the right, 1 Ctrl+click
 ctx_items:  ds.l    1                           ; its items
 hist_tmp:   ds.b    PATH_MAX                    ; (a folder window's path, kept a moment)
+fclip_has:  ds.w    1                           ; a file cut or copied, to be pasted:
+fclip_move: ds.w    1                           ; (1 cut: moved)
+fclip_dir:  ds.w    1                           ; (1 a folder)
+fclip_src:  ds.b    PATH_MAX*2                  ; its path, as src_buf has it
+fclip_name: ds.b    80                          ; its name, as name_buf
 ctx_at_x:   ds.w    1                           ; where it opens: at the pointer, or under a box
 ctx_at_y:   ds.w    1
 ctx_flip:   ds.w    1                           ; (the box's height, to be above it instead)
