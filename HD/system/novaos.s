@@ -68,6 +68,12 @@ MAX_ENTRIES     equ     256
 ENTRY           equ     64                      ; as HOST_DIRINFO writes it: size.l, time.l, name
 PATH_MAX        equ     128
 HIST_MAX        equ     8                       ; a folder window's way, back and forward
+PL_MAX          equ     512                     ; the player's list: songs …
+PL_ROW          equ     14                      ; … a row each
+PLAYER_W        equ     360                     ; the player
+PLAYER_H        equ     300
+PL_BUTTONS      equ     (TITLE_H+64)            ; its buttons' row …
+PL_TOP          equ     (TITLE_H+98)            ; … and its list's first
 DOUBLE          equ     28                      ; frames between the clicks of a double-click
 MENU_BUF_W      equ     256
 MENU_BUF_H      equ     256
@@ -1629,7 +1635,7 @@ open_window:
         movem.l a1,-(sp)
         lea     W_PATH(a1),a0
         move.l  a2,a1
-        bsr     same_text
+        jsr     same_text
         movem.l (sp)+,a1                        ; (movem keeps the flags)
         bne.s   .nextfind
         bsr     to_front
@@ -4654,35 +4660,331 @@ plane_pixel:
 
 open_music:
         movem.l d0-d3/a0-a3,-(sp)
+        move.l  a0,a2
+        bsr     find_player                     ; → D0, A3: the player, if there is one
+        bpl.s   .there
         moveq   #KIND_MUSIC,d1
-        bsr     find_window
-        bmi.s   .new
-        bsr     to_front
-        cmp.w   playing,d0                      ; open but stopped: it plays again
-        beq.s   .done
-        bsr     win_ptr
-        move.l  a0,a3
-        bsr     play_song
-        move.l  a3,a0
-        bsr     render_window
-        st      dirty
-        bra.s   .done
-.new:   move.l  a0,a2
-        bsr     new_window
-        bmi.s   .done
-        move.w  #300,W_W(a3)
-        move.w  #134,W_H(a3)
-        bsr     load_song
-        bne.s   .cannot
+        bsr     new_window                      ; (its song A2)
+        bmi.s   .cannot
+        move.w  #PLAYER_W,W_W(a3)
+        move.w  #PLAYER_H,W_H(a3)
         move.w  #1,W_FLAGS(a3)
         bsr     push_front
-        bsr     play_song
-        move.l  a3,a0
-        bsr     render_window
+        bra.s   .list
+.there: bsr     to_front
+        lea     W_PATH(a3),a1                   ; the song, the player's now
+        moveq   #PATH_MAX-2,d1
+.copy:  move.b  (a2)+,(a1)+
+        dbeq    d1,.copy
+        clr.b   (a1)
+.list:  bsr     pl_from_song                    ; the songs in its folder, on the list
+        move.w  pl_cur,d0
+        bsr     pl_play
         bra.s   .done
 .cannot:
         bsr     beep
 .done:  movem.l (sp)+,d0-d3/a0-a3
+        rts
+
+; → D0 = the player's window number and A3 the window (N clear), or −1 (N set) if there is none
+find_player:
+        lea     wins,a3
+        moveq   #0,d0
+.find:  tst.w   W_FLAGS(a3)
+        beq.s   .next
+        cmp.w   #KIND_MUSIC,W_KIND(a3)
+        beq.s   .found
+.next:  lea     W_SIZE(a3),a3
+        addq.w  #1,d0
+        cmp.w   #MAX_WIN,d0
+        blo.s   .find
+        moveq   #-1,d0
+        rts
+.found: tst.l   d0
+        rts
+
+; The player's (A3) list: the songs in the folder of its song (W_PATH), that one where it is
+pl_from_song:
+        movem.l d0/a0-a1,-(sp)
+        clr.w   pl_count
+        clr.w   pl_cur
+        clr.w   pl_top
+        lea     W_PATH(a3),a0                   ; its folder: the path to its last /
+        lea     pl_dir,a1
+        bsr     copy_str
+        lea     pl_dir,a0
+        move.l  a0,a1
+.scan:  move.b  (a0)+,d0
+        beq.s   .cut
+        cmp.b   #'/',d0
+        bne.s   .scan
+        move.l  a0,a1
+        bra.s   .scan
+.cut:   clr.b   (a1)
+        lea     pl_dir,a0
+        bsr     pl_add_folder
+        lea     W_PATH(a3),a0
+        bsr     pl_find
+        bpl.s   .found
+        bsr     pl_add                          ; (not among them: after them)
+        move.w  pl_count,d0
+        subq.w  #1,d0
+        bpl.s   .found
+        moveq   #0,d0
+.found: move.w  d0,pl_cur
+        bsr     pl_show_cur
+        movem.l (sp)+,d0/a0-a1
+        rts
+
+; The songs in the folder A0 (from the drive's top, ending with /, or "" for the top) onto the list
+pl_add_folder:
+        movem.l d0-d2/a0-a2,-(sp)
+        move.l  a0,a2
+        moveq   #0,d2                           ; the entry
+.entry: move.l  a2,HOST+HOST_ARG0
+        move.l  d2,HOST+HOST_ARG1
+        move.l  #info_buf,HOST+HOST_ARG2
+        move.l  #HOST_DIRINFO,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        ble.s   .done
+        addq.l  #1,d2
+        cmp.l   #-1,info_buf                    ; a folder: not a song
+        beq.s   .entry
+        lea     info_buf+8,a0                   ; a song's name?
+        bsr     is_song_name
+        bne.s   .entry
+        move.l  a2,a0                           ; the folder and the name
+        lea     pl_tmp,a1
+        bsr     copy_str
+        lea     info_buf+8,a0
+        bsr     copy_str
+        lea     pl_tmp,a0
+        bsr     pl_add
+        beq.s   .entry
+.done:  movem.l (sp)+,d0-d2/a0-a2
+        rts
+
+; Z set if the name A0 is a song's: its extension one the player plays
+is_song_name:
+        movem.l d0/a1,-(sp)
+        lea     song_exts,a1
+.ext:   tst.b   (a1)
+        beq.s   .no
+        bsr     has_ext
+        beq.s   .yes
+.skip:  tst.b   (a1)+
+        bne.s   .skip
+        bra.s   .ext
+.no:    moveq   #1,d0
+        bra.s   .done
+.yes:   moveq   #0,d0
+.done:  movem.l (sp)+,d0/a1
+        rts
+
+; The song A0 (a path from the drive's top) at the end of the list → Z set, or Z clear if it is full
+pl_add:
+        movem.l d0-d1/a0-a1,-(sp)
+        move.w  pl_count,d0
+        cmp.w   #PL_MAX,d0
+        bhs.s   .full
+        mulu.w  #PATH_MAX,d0
+        lea     pl_paths,a1
+        add.l   d0,a1
+        moveq   #PATH_MAX-2,d1
+.copy:  move.b  (a0)+,(a1)+
+        dbeq    d1,.copy
+        clr.b   (a1)
+        addq.w  #1,pl_count
+        moveq   #0,d0
+        bra.s   .done
+.full:  moveq   #1,d0
+.done:  movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+; The song A0 on the list → D0 = its place (N clear), or −1 (N set)
+pl_find:
+        movem.l a1,-(sp)
+        lea     pl_paths,a1
+        moveq   #0,d0
+.next:  cmp.w   pl_count,d0
+        bhs.s   .none
+        bsr     same_text
+        beq.s   .found
+        lea     PATH_MAX(a1),a1
+        addq.w  #1,d0
+        bra.s   .next
+.none:  moveq   #-1,d0
+        bra.s   .done
+.found: tst.l   d0
+.done:  movem.l (sp)+,a1
+        rts
+
+; The player A3 plays its list's song D0 (once: then the next)
+pl_play:
+        movem.l d0-d1/a0-a1,-(sp)
+        tst.w   pl_count
+        beq.s   .done
+        move.w  d0,pl_cur
+        mulu.w  #PATH_MAX,d0
+        lea     pl_paths,a0
+        add.l   d0,a0
+        lea     W_PATH(a3),a1
+        moveq   #PATH_MAX-2,d1
+.copy:  move.b  (a0)+,(a1)+
+        dbeq    d1,.copy
+        clr.b   (a1)
+        bsr     pl_show_cur
+        st      cfg_dirty
+        bsr     load_song
+        bne.s   .cannot
+        bsr     win_num
+        bsr     play_song
+        bra.s   .shown
+.cannot:
+        bsr     stop_song
+        bsr     beep
+.shown: move.l  a3,a0
+        bsr     render_window
+        st      dirty
+.done:  movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+; The next song on the list, after the last the first; and the one before
+pl_next:
+        movem.l d0,-(sp)
+        move.w  pl_cur,d0
+        addq.w  #1,d0
+        cmp.w   pl_count,d0
+        blo.s   .play
+        moveq   #0,d0
+.play:  bsr     pl_play
+        movem.l (sp)+,d0
+        rts
+
+pl_prev:
+        movem.l d0,-(sp)
+        move.w  pl_cur,d0
+        subq.w  #1,d0
+        bpl.s   .play
+        move.w  pl_count,d0
+        subq.w  #1,d0
+        bpl.s   .play
+        moveq   #0,d0
+.play:  bsr     pl_play
+        movem.l (sp)+,d0
+        rts
+
+; → D0 = the rows of the list the player A3 shows
+pl_rows:
+        move.w  W_H(a3),d0
+        sub.w   #PL_TOP+8,d0
+        bpl.s   .some
+        moveq   #0,d0
+.some:  ext.l   d0
+        divu.w  #PL_ROW,d0
+        ext.l   d0
+        rts
+
+; The list scrolled so that the song it is at is seen
+pl_show_cur:
+        movem.l d0-d1,-(sp)
+        move.w  pl_cur,d1
+        cmp.w   pl_top,d1
+        bge.s   .below
+        move.w  d1,pl_top
+        bra.s   .done
+.below: bsr     pl_rows
+        add.w   pl_top,d0
+        cmp.w   d0,d1
+        blt.s   .done
+        sub.w   d0,d1
+        add.w   d1,pl_top
+        addq.w  #1,pl_top
+.done:  movem.l (sp)+,d0-d1
+        rts
+
+; A press in the player A3 (D0, D1 in it; D7 its number) → Z set if it was on its buttons or its list
+music_press:
+        movem.l d0-d5/a0,-(sp)
+        move.w  d0,d4
+        move.w  d1,d5
+        cmp.w   #PL_BUTTONS,d5                  ; the buttons: back, Play / Stop, forward
+        blt     .no
+        cmp.w   #PL_BUTTONS+22,d5
+        bge.s   .list
+        cmp.w   #56,d4
+        blt.s   .no
+        cmp.w   #92,d4
+        blt.s   .back
+        cmp.w   #98,d4
+        blt.s   .no
+        cmp.w   #174,d4
+        blt.s   .play
+        cmp.w   #180,d4
+        blt.s   .no
+        cmp.w   #216,d4
+        bge.s   .no
+        bsr     pl_next
+        bra.s   .yes
+.back:  bsr     pl_prev
+        bra.s   .yes
+.play:  move.w  d7,d0
+        cmp.w   playing,d0
+        bne.s   .start
+        bsr     stop_song
+        bra.s   .yes
+.start: move.w  pl_cur,d0
+        bsr     pl_play
+        bra.s   .yes
+.list:  sub.w   #PL_TOP,d5                      ; a row of the list: that song
+        bmi.s   .no
+        cmp.w   #6,d4
+        blt.s   .no
+        ext.l   d5
+        divu.w  #PL_ROW,d5
+        bsr     pl_rows
+        cmp.w   d0,d5
+        bhs.s   .no
+        move.w  pl_top,d0
+        add.w   d5,d0
+        cmp.w   pl_count,d0
+        bhs.s   .no
+        bsr     pl_play
+.yes:   moveq   #0,d0
+        bra.s   .out
+.no:    moveq   #1,d0
+.out:   movem.l (sp)+,d0-d5/a0
+        rts
+
+; A dragged icon let go on the player (D0): its song, or a folder's songs, on the list; played if none is
+pl_drop:
+        movem.l d0-d2/a0-a3,-(sp)
+        move.l  a0,a2
+        bsr     win_ptr
+        move.l  a0,a3
+        move.l  a2,a0
+        move.w  pl_count,d2                     ; where the new ones start
+        cmp.w   #I_FOLDER,d1
+        bne.s   .file
+        bsr     pl_add_folder
+        bra.s   .added
+.file:  bsr     is_song_name
+        bne.s   .cannot
+        bsr     pl_add
+.added: cmp.w   pl_count,d2
+        beq.s   .cannot
+        tst.w   playing
+        bpl.s   .shown
+        move.w  d2,d0
+        bsr     pl_play
+        bra.s   .done
+.shown: move.l  a3,a0
+        bsr     render_window
+        st      dirty
+        bra.s   .done
+.cannot:
+        bsr     beep
+.done:  movem.l (sp)+,d0-d2/a0-a3
         rts
 
 ; Window A3's song into its buffer → Z set if it is one
@@ -4720,7 +5022,7 @@ play_song:
         move.l  song_buf,a0
         bsr     is_song
         bne.s   .done
-        moveq   #1,d1                           ; round and round
+        moveq   #0,d1                           ; once: then the next on the list
         rom     ROM_MUSICPLAY
         tst.l   d0
         bne.s   .done
@@ -4774,9 +5076,19 @@ stop_song:
 
 ; Each frame: the playing song's window shows where it is and which channels sound
 update_song:
-        movem.l d0/a0,-(sp)
+        movem.l d0/a0/a3,-(sp)
         move.w  playing,d0
         bmi.s   .done
+        rom     ROM_MUSICPOS                    ; at its end by itself: the next on the list
+        tst.l   d0
+        bpl.s   .playing
+        move.w  playing,d0
+        move.w  #-1,playing
+        bsr     win_ptr
+        move.l  a0,a3
+        bsr     pl_next
+        bra.s   .done
+.playing:
         move.l  frame,d0
         and.w   #3,d0
         bne.s   .done
@@ -4784,16 +5096,7 @@ update_song:
         bsr     win_ptr
         bsr     render_window
         st      dirty
-.done:  movem.l (sp)+,d0/a0
-        rts
-
-; Window A3's Play / Stop button → D0–D3
-song_button:
-        moveq   #56,d0
-        move.w  W_H(a3),d1
-        sub.w   #32,d1
-        moveq   #76,d2
-        moveq   #22,d3
+.done:  movem.l (sp)+,d0/a0/a3
         rts
 
 ; The player: the song's name, where it is, a light for each channel, and Play or Stop
@@ -4895,7 +5198,30 @@ render_music:
         addq.w  #1,d6
         bra.s   .lights
 .button:
-        bsr     song_button
+        ; the buttons: back, Play or Stop, forward
+        moveq   #56,d0
+        moveq   #PL_BUTTONS,d1
+        moveq   #36,d2
+        moveq   #22,d3
+        moveq   #C_BUTTON,d4
+        bsr     button_box
+        addq.w  #6,d1
+        lea     txt_pl_back,a0
+        moveq   #C_TEXT,d5
+        moveq   #1,d3
+        bsr     centre_text
+        subq.w  #6,d1
+        move.w  #180,d0                         ; (the forward button: its box, then its arrows)
+        moveq   #22,d3
+        bsr     button_box
+        addq.w  #6,d1
+        lea     txt_pl_fwd,a0
+        moveq   #1,d3
+        bsr     centre_text
+        subq.w  #6,d1
+        moveq   #98,d0
+        moveq   #76,d2
+        moveq   #22,d3
         moveq   #C_ACCENT,d4
         bsr     fill_rect
         moveq   #C_WHITE,d4
@@ -4904,16 +5230,71 @@ render_music:
         cmp.w   playing,d7
         bne.s   .label
         lea     txt_stop,a0
-.label: moveq   #1,d3
-        move.w  d0,d4
-        bsr     text_width
-        neg.w   d0
-        add.w   #76,d0
-        asr.w   #1,d0
-        add.w   d4,d0
-        addq.w  #6,d1
-        moveq   #C_WHITE,d2
+.label: addq.w  #6,d1
+        moveq   #1,d3
+        moveq   #C_WHITE,d5
+        bsr     centre_text
+        ; the list: each song's name, the one it is at lit
+        moveq   #8,d0
+        move.w  #PL_TOP-6,d1
+        move.w  W_W(a3),d2
+        sub.w   #16,d2
+        moveq   #1,d3
+        moveq   #C_SEPARATOR,d4
+        bsr     fill_rect
+        tst.w   pl_count
+        bne.s   .songs
+        lea     txt_pl_empty,a0
+        moveq   #12,d0
+        move.w  #PL_TOP+2,d1
+        moveq   #C_TEXTDIM,d2
+        moveq   #0,d3
         bsr     draw_text
+        bra     .listed
+.songs: bsr     pl_rows
+        move.w  d0,d6                           ; the rows
+        moveq   #0,d5                           ; this one
+.row:   cmp.w   d6,d5
+        bhs     .listed
+        move.w  pl_top,d7
+        add.w   d5,d7                           ; its song
+        cmp.w   pl_count,d7
+        bhs.s   .listed
+        move.w  d5,d1
+        mulu.w  #PL_ROW,d1
+        add.w   #PL_TOP,d1
+        moveq   #C_TEXT,d2
+        cmp.w   pl_cur,d7
+        bne.s   .name
+        moveq   #6,d0                           ; the one it is at: on the accent
+        subq.w  #1,d1
+        move.w  W_W(a3),d2
+        sub.w   #12,d2
+        moveq   #PL_ROW,d3
+        moveq   #C_ACCENT,d4
+        bsr     fill_rect
+        addq.w  #1,d1
+        moveq   #C_WHITE,d2
+.name:  move.w  d7,d0
+        mulu.w  #PATH_MAX,d0
+        lea     pl_paths,a0
+        add.l   d0,a0
+        bsr     last_part                       ; → A0
+        movem.w d1-d2,-(sp)
+        lea     line_buf,a1
+        move.w  W_W(a3),d0
+        sub.w   #30,d0
+        moveq   #0,d3
+        bsr     fit_text
+        movem.w (sp)+,d1-d2
+        lea     line_buf,a0
+        moveq   #12,d0
+        addq.w  #2,d1
+        moveq   #0,d3
+        bsr     draw_text
+        addq.w  #1,d5
+        bra     .row
+.listed:
         movem.l (sp)+,d0-d7/a0-a2
         rts
 
@@ -5748,29 +6129,10 @@ press:  movem.l d0-d7/a0-a3,-(sp)
         bsr     close_window
         bra     .done
 .corner:
-        cmp.w   #KIND_MUSIC,W_KIND(a3)          ; a song: its Play / Stop button
+        cmp.w   #KIND_MUSIC,W_KIND(a3)          ; the player: its buttons and its list
         bne.s   .notsong
-        movem.w d0-d1,-(sp)
-        bsr     song_button
-        movem.w (sp)+,d4-d5
-        sub.w   d0,d4
-        bmi     .done
-        cmp.w   d2,d4
-        bge     .done
-        sub.w   d1,d5
-        bmi     .done
-        cmp.w   d3,d5
-        bge     .done
-        move.w  d7,d0
-        cmp.w   playing,d0
-        bne.s   .play
-        bsr     stop_song
-        bra.s   .shown
-.play:  bsr     play_song
-.shown: move.l  a3,a0
-        bsr     render_window
-        st      dirty
-        bra     .done
+        bsr     music_press
+        beq     .done
 .notsong:
         move.w  W_W(a3),d2                      ; the sizing corner
         sub.w   d0,d2
@@ -6132,9 +6494,30 @@ window_at:
 ; The wheel turned D2 steps over the pointer's window: its contents scroll
 wheel:  movem.l d0-d2/a0/a3,-(sp)
         bsr     window_at
-        bmi.s   .done
+        bmi     .done
         bsr     win_ptr
         move.l  a0,a3
+        cmp.w   #KIND_MUSIC,W_KIND(a3)          ; the player: its list, three rows a step
+        bne.s   .notplayer
+        muls.w  #-3,d2
+        add.w   pl_top,d2
+        bsr     pl_rows
+        neg.w   d0
+        add.w   pl_count,d0                     ; (the last row at the bottom, at most)
+        cmp.w   d0,d2
+        ble.s   .most
+        move.w  d0,d2
+.most:  tst.w   d2
+        bpl.s   .least
+        moveq   #0,d2
+.least: cmp.w   pl_top,d2
+        beq     .done
+        move.w  d2,pl_top
+        move.l  a3,a0
+        bsr     render_window
+        st      dirty
+        bra     .done
+.notplayer:
         moveq   #-24,d0                         ; a folder: 24 pixels a step, a text three lines
         cmp.w   #KIND_FOLDER,W_KIND(a3)
         beq.s   .step
@@ -7885,7 +8268,7 @@ drop_target:
         bra     .done
 .notdock:
         bsr     window_at
-        bmi.s   .desk
+        bmi     .desk
         move.l  d0,d1
         bsr     win_ptr
         move.l  a0,a3
@@ -7897,6 +8280,11 @@ drop_target:
         moveq   #5,d0
         bra.s   .done
 .notpanel:
+        cmp.w   #KIND_MUSIC,W_KIND(a3)          ; the player: on its list (7)
+        bne.s   .notplayer
+        moveq   #7,d0
+        bra.s   .done
+.notplayer:
         cmp.w   #KIND_FOLDER,W_KIND(a3)
         bne.s   .done
         move.w  mouse_x,d0
@@ -8078,6 +8466,19 @@ drop_icon:
         st      dirty
         tst.w   d4
         beq     .done
+        cmp.w   #7,d4                           ; onto the player: on its list
+        bne.s   .notplayer
+        move.w  drag_win,d0
+        bsr     win_ptr
+        move.l  a0,a3
+        move.w  drag_entry,d0
+        cmp.w   W_COUNT(a3),d0
+        bhs     .done
+        bsr     entry_path                      ; → A0, D1 its icon
+        move.w  d5,d0
+        bsr     pl_drop
+        bra     .done
+.notplayer:
         cmp.w   #6,d4                           ; onto the Dock: kept there
         bne.s   .notdock
         move.w  drag_win,d0
@@ -11942,7 +12343,7 @@ write_cfg:
 .list:  bra.s   .next
 .win:   moveq   #0,d0
         move.b  (a2)+,d0
-        bsr     win_ptr
+        jsr     win_ptr
         move.w  W_KIND(a0),(a1)+
         move.w  W_X(a0),(a1)+
         move.w  W_Y(a0),(a1)+
@@ -12055,9 +12456,9 @@ load_cfg:
         cmp.w   #MAX_WIN,d3
         bhi     .done
         bra     .next
-.win:   bsr     free_window
+.win:   jsr     free_window
         bmi     .done
-        bsr     win_ptr
+        jsr     win_ptr
         move.l  a0,a3
         move.w  #1,W_FLAGS(a3)
         move.w  (a1)+,W_KIND(a3)
@@ -12103,6 +12504,11 @@ load_cfg:
 .notpic:
         cmp.w   #KIND_MUSIC,W_KIND(a3)
         bne.s   .notsong
+        cmp.w   #PLAYER_H,W_H(a3)               ; (an older song window: the player's size)
+        bge.s   .tall
+        move.w  #PLAYER_W,W_W(a3)
+        move.w  #PLAYER_H,W_H(a3)
+.tall:  bsr     pl_from_song
         bsr     load_song
         beq.s   .front
         bra.s   .gone
@@ -12112,7 +12518,7 @@ load_cfg:
         cmp.w   #KIND_FOLDER,W_KIND(a3)
         bne     .front
         move.l  a3,a0
-        bsr     load_folder                     ; a folder that is gone: no window
+        jsr     load_folder                     ; a folder that is gone: no window
         bmi     .gone
         bsr     hist_start
 .front: tst.w   W_MINI(a3)                      ; in the Dock: there, with its picture made small
@@ -12123,7 +12529,7 @@ load_cfg:
         move.b  d0,(a0,d1.w)
         addq.w  #1,mini_count
         move.l  a3,a0
-        bsr     render_window
+        jsr     render_window
         bsr     make_thumb
         bra.s   .next
 .shownw:
@@ -12442,7 +12848,7 @@ render_dock:
         subq.w  #1,d1
         addq.w  #2,d2
         addq.w  #2,d3
-        bsr     round_corners
+        jsr     round_corners
         lea     dock_ix,a0                      ; the line after the favourites
         move.w  dock_nfav,d0
         add.w   d0,d0
@@ -12482,7 +12888,7 @@ render_dock:
         moveq   #C_GREY,d4
         jsr     fill_rect
         moveq   #C_TITLE,d4
-        bsr     round_corners_c
+        jsr     round_corners_c
         move.w  (sp)+,d4
 .unlit: move.w  dock_slot,d0                    ; its picture, in the middle of its room
         sub.w   #DOCK_ICON,d0
@@ -12592,7 +12998,7 @@ render_dock:
         moveq   #C_MENUBAR,d4
         jsr     fill_rect
         movem.w (sp)+,d0-d3
-        bsr     round_corners
+        jsr     round_corners
         addq.w  #6,d0
         addq.w  #3,d1
         moveq   #C_TEXT,d2
@@ -12621,7 +13027,7 @@ dock_name:
         move.l  d1,d0                           ; a window: its title
         jsr     win_ptr
         move.l  a0,a3
-        bsr     window_title
+        jsr     window_title
         bra.s   .done
 .fav:   move.w  d1,d0                           ; a favourite: the last part of its path
         mulu.w  #PATH_MAX,d0
@@ -13586,6 +13992,9 @@ txt_h_size:     dc.b    "Size",0
 txt_h_date:     dc.b    "Modified",0
 txt_dashes:     dc.b    "--",0
 txt_play:       dc.b    "Play",0
+txt_pl_back:    dc.b    "<<",0
+txt_pl_fwd:     dc.b    ">>",0
+txt_pl_empty:   dc.b    "Drag songs or a folder of them here",0
 txt_stop:       dc.b    "Stop",0
 txt_stopped:    dc.b    "Stopped",0
 txt_position:   dc.b    "Position ",0
@@ -13662,6 +14071,12 @@ ctx_held:   ds.w    1                           ; a menu at the pointer opened b
 ctx_items:  ds.l    1                           ; its items
 song_buf:   ds.l    1                           ; the song that plays
 hist_tmp:   ds.b    PATH_MAX                    ; (a folder window's path, kept a moment)
+pl_count:   ds.w    1                           ; the player's list: how many songs …
+pl_cur:     ds.w    1                           ; … the one it is at …
+pl_top:     ds.w    1                           ; … the first row shown …
+pl_tmp:     ds.b    PATH_MAX*2                  ; (a path being made)
+pl_dir:     ds.b    PATH_MAX                    ; (the folder they are taken from)
+pl_paths:   ds.b    PL_MAX*PATH_MAX             ; … and their paths
 fclip_has:  ds.w    1                           ; a file cut or copied, to be pasted:
 fclip_move: ds.w    1                           ; (1 cut: moved)
 fclip_dir:  ds.w    1                           ; (1 a folder)

@@ -830,6 +830,52 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void The_player_lists_its_songs_folder_goes_back_and_forward_plays_the_next_and_takes_dropped_songs()
+    {
+        var dir = DriveWith("x", []);
+        File.Delete(Path.Combine(dir, "x"));
+        foreach (var n in new[] { "alpha.mod", "beta.xm", "delta.mod", "epsilon.xm", "gamma.amostrk" })
+            ModuleTests.WriteSong(Path.Combine(dir, n));
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Drag(int x0, int y0, int x1, int y1)
+            {
+                m.Input.MouseMove(x0, y0); Frames(40);
+                m.Input.MouseButton(0, true); Frames(2);
+                m.Input.MouseMove((x0 + x1) / 2, (y0 + y1) / 2); Frames(2);
+                m.Input.MouseMove(x1, y1); Frames(2);
+                m.Input.MouseButton(0, false); Frames(6);
+            }
+            void Click(int x, int y) => Drag(x, y, x, y);
+            var px = 106;                                       // the player: cascaded after the drive's window
+            const int Py = 75, Top = Py + 22 + 98, Row = 14, Buttons = Py + 22 + 64 + 11;
+            bool Lit(int row) { m.Input.MouseMove(20, 340); Frames(2); return Pixel(m, px + 8, Top + row * Row + 5) == 0x3478F6; }
+            int At() => Enumerable.Range(0, 8).FirstOrDefault(Lit, -1);
+            OpenSecond(m);                                      // alpha.mod: the folder's five on its list
+            Frames(4);
+            Assert.Equal(0, At());
+            Click(px + 198, Buttons);                           // >>
+            Assert.Equal(1, At());
+            Click(px + 74, Buttons);                            // <<
+            Assert.Equal(0, At());
+            Click(px + 60, Top + 3 * Row + 5);                  // a row: that one
+            Assert.Equal(3, At());
+            Frames(60 * 9);                                     // (a pattern of 64 rows at speed 6: 7.7 s) then the next
+            Assert.Equal(4, At());
+            Drag(px + 150, Py + 11, px + 150 + 244, Py + 11);   // the player aside, and alpha.mod dropped on it
+            px += 244;
+            Drag(221, 90, px + 200, Top + 60);                  // (beside the drive's window, now in front)
+            Click(px + 200, Py + 11);                           // the player in front again
+            m.Input.MouseMove(20, 340); Frames(2);
+            var sixth = Enumerable.Range(px + 12, 60).Any(x => Pixel(m, x, Top + 5 * Row + 6) != 0xFFFFFF);
+            Assert.True(sixth, "a sixth song on the list");
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Save_Desktop_keeps_the_windows_for_a_hard_reset_while_a_reset_keeps_them_as_they_were()
     {
         var dir = DriveWith("a.txt", "a"u8.ToArray());
