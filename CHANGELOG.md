@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- NovaOS plays songs larger than 1 MB (samples from an XM, say): the song that plays is read whole into a buffer of its own, up to 32 MB. It read only the first megabyte, and such a song was silent.
 - NovaOS: files and folders are cut, copied and pasted: Cmd+X, Cmd+C and Cmd+V (the Edit menu, and Cut, Copy and Paste in the menus at the pointer) with a folder window in front. Pasted, a copy keeps its name, or gets "copy" where the name is taken; a cut one is moved and then forgotten; a folder never goes into itself.
 - NovaOS: folder windows have back and forward buttons (Cmd+[ and Cmd+], *File → Back* and *Forward*): each window keeps its way, eight folders long, and a new way forgets what was ahead. With nowhere to go back to, back goes up a folder as before.
 - The machine's window opens as it was last closed: its size, its place (when that is on a screen still) and its scaling, kept in `window.json` beside `crt.json`.
