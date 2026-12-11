@@ -921,6 +921,45 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void An_app_opens_in_a_window_of_its_own_and_its_controls_answer_presses()
+    {
+        var app = File.ReadAllBytes(Path.Combine(Root(), "HD", "examples", "apps", "controls", "controls.app"));
+        var dir = DriveWith("controls.app", app);
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Click(int x, int y)
+            {
+                m.Input.MouseMove(x, y); Frames(30);
+                m.Input.MouseButton(0, true); Frames(2);
+                m.Input.MouseButton(0, false); Frames(4);
+                m.Input.MouseMove(600, 300); Frames(4);
+            }
+            uint Pixel(int x, int y) => m.Screen[y * 640 + x] | 0xFF000000u;
+            foreach (var key in new[] { 0x4F, 0x4F, 0x28 })        // the drive's window: system/, controls.app
+            {
+                m.Input.KeyDown(key); Frames(2);
+                m.Input.KeyUp(key); Frames(2);
+            }
+            Frames(10);
+            // in the middle of the screen: 240 × 130 contents under its title bar, at 200, 134
+            const int X = 200, Y = 134;
+            var accent = Pixel(X + 20, Y + 36);                     // the default button's face
+            Assert.NotEqual(accent, Pixel(X + 127, Y + 41));        // the box: not ticked
+            Click(X + 127, Y + 41);
+            Assert.Equal(accent, Pixel(X + 127, Y + 41));           // ticked
+            var text = Enumerable.Range(0, 120 * 12).Select(i => Pixel(X + 16 + i % 120, Y + 12 + i / 120)).ToArray();
+            Click(X + 40, Y + 40);                                  // the button: "Pressed 1 times"
+            Assert.NotEqual(text, Enumerable.Range(0, 120 * 12).Select(i => Pixel(X + 16 + i % 120, Y + 12 + i / 120)).ToArray());
+            Assert.NotEqual(accent, Pixel(X + 140, Y + 68));        // the second segment chosen, not the third …
+            Click(X + 140, Y + 76);
+            Assert.Equal(accent, Pixel(X + 140, Y + 68));           // … until it is pressed
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Save_Desktop_keeps_the_windows_for_a_hard_reset_while_a_reset_keeps_them_as_they_were()
     {
         var dir = DriveWith("a.txt", "a"u8.ToArray());

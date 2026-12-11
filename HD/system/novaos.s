@@ -153,7 +153,8 @@ W_HN            equ     (W_CLINE+48)            ; W  a folder's way: the folders
 W_HI            equ     (W_CLINE+50)            ; W  … and which of them it shows
 W_HIST          equ     (W_CLINE+52)            ; HIST_MAX × PATH_MAX: their paths
 W_MARK          equ     (W_CLINE+52+(HIST_MAX*PATH_MAX))   ; MAX_ENTRIES bits: chosen too, with W_SEL
-W_SIZE          equ     (W_MARK+(MAX_ENTRIES/8))
+W_APP           equ     (W_MARK+(MAX_ENTRIES/8))   ; L  an app's window: where its app is (its header)
+W_SIZE          equ     (W_APP+4)
 KIND_FOLDER     equ     1
 KIND_ABOUT      equ     2
 KIND_TEXT       equ     3
@@ -161,6 +162,8 @@ KIND_PICTURE    equ     4
 KIND_MUSIC      equ     5
 KIND_ALERT      equ     6                       ; Empty Trash: asked first
 KIND_PANEL      equ     7                       ; the Control Panel
+KIND_APP        equ     8                       ; an app (.app): a program NovaOS calls, in this window
+APP_ROOM        equ     $100000                 ; each app window's room for its app: 1 MB
 STATUS_H        equ     16                      ; a text window's status line
 UNDO_MAX        equ     $20000                  ; a text's edits kept, to be undone
 CLIP_MAX        equ     $40000                  ; the clipboard
@@ -354,6 +357,7 @@ main:   rom     ROM_WAITVBL
         bsr     handle_keys
         jsr     dock_auto
         bsr     update_song
+        bsr     tick_apps
         bsr     update_edit
         tst.w   anim_win                        ; a window on its way into the Dock or out of it
         bmi.s   .still0
@@ -434,6 +438,8 @@ allocate:
         add.l   #TEXT_MAX,d0
         move.l  d0,song_buf                     ; the song that plays, all of it
         add.l   #SONG_MAX,d0
+        move.l  d0,app_mem                      ; a room for each window's app
+        add.l   #(MAX_WIN*APP_ROOM),d0
         move.l  d0,heap
         movem.l (sp)+,d0-d2/a0
         rts
@@ -1781,6 +1787,18 @@ to_front:
 close_window:
         st      cfg_dirty
         movem.l d0-d2/a0,-(sp)
+        bsr     win_ptr                         ; an app: told first
+        cmp.w   #KIND_APP,W_KIND(a0)
+        bne.s   .notapp
+        tst.w   W_FLAGS(a0)
+        beq.s   .notapp
+        move.l  a3,-(sp)
+        move.l  a0,a3
+        moveq   #EV_CLOSE,d0
+        bsr     app_event
+        move.l  (sp)+,a3
+        move.l  (sp),d0
+.notapp:
         cmp.w   playing,d0                      ; its song stops with it
         bne.s   .song
         bsr     stop_song
@@ -1942,6 +1960,8 @@ render_window:
         beq     .nozoom
         cmp.w   #KIND_MUSIC,W_KIND(a3)
         beq     .nozoom
+        cmp.w   #KIND_APP,W_KIND(a3)
+        beq     .nozoom
         lea     pictures+P_ZOOMOFF,a0
         bsr     is_front
         bne.s   .zoom
@@ -1986,7 +2006,10 @@ render_window:
         lea     line_buf,a1
         move.w  W_W(a3),d0
         sub.w   #200,d0                         ; (clear of the buttons at the left)
-        cmp.w   #40,d0
+        cmp.w   #KIND_APP,W_KIND(a3)            ; (an app's: two of them, no arrows)
+        bne.s   .twide
+        add.w   #100,d0
+.twide: cmp.w   #40,d0
         bge.s   .tw
         moveq   #40,d0
 .tw:    moveq   #1,d3
@@ -2028,6 +2051,11 @@ render_window:
         bsr     render_music
         bra     .done
 .notsong:
+        cmp.w   #KIND_APP,W_KIND(a3)
+        bne.s   .notapp
+        bsr     render_app
+        bra     .done
+.notapp:
         cmp.w   #KIND_TEXT,W_KIND(a3)
         bne.s   .files
         bsr     render_text
@@ -2172,6 +2200,12 @@ pix_addr:
 ; Window A3's title → A0: its folder's name, the drive's for the top
 window_title:
         movem.l d0/a1,-(sp)
+        cmp.w   #KIND_APP,W_KIND(a3)            ; an app: the name it gives
+        bne.s   .notapp
+        move.l  W_APP(a3),a0
+        move.l  APP_TITLE(a0),a0
+        bra     .done
+.notapp:
         lea     txt_about_title,a0
         cmp.w   #KIND_ABOUT,W_KIND(a3)
         beq     .done
@@ -4663,6 +4697,177 @@ plane_pixel:
         rts
 
 ; ════════════════════════════════════════════════════════════════════════
+; Apps: programs (.app) in a window of their own, which NovaOS calls with what happens to it
+; ════════════════════════════════════════════════════════════════════════
+
+; Opens the app A0 (from the drive's top) in a window of its own, in the middle of the screen
+open_app:
+        movem.l d0-d2/a0-a3,-(sp)
+        move.l  a0,a2
+        moveq   #KIND_APP,d1
+        bsr     new_window                      ; (its path A2)
+        bmi.s   .cannot
+        bsr     load_app
+        bne.s   .cannot
+        move.w  scr_w,d1                        ; (D0 its number, for push_front)
+        sub.w   W_W(a3),d1
+        asr.w   #1,d1
+        move.w  d1,W_X(a3)
+        move.w  scr_h,d1
+        sub.w   W_H(a3),d1
+        asr.w   #1,d1
+        add.w   #MENU_H/2,d1
+        move.w  d1,W_Y(a3)
+        move.w  #1,W_FLAGS(a3)
+        bsr     push_front
+        moveq   #EV_OPEN,d0
+        moveq   #0,d1
+        moveq   #0,d2
+        bsr     app_event
+        move.l  a3,a0
+        bsr     render_window
+        st      dirty
+        bra.s   .done
+.cannot:
+        bsr     beep
+.done:  movem.l (sp)+,d0-d2/a0-a3
+        rts
+
+; Window A3's app (W_PATH) loaded into the window's room → Z set if it is there; the window its
+; size then
+load_app:
+        movem.l d0-d1/d7/a0-a1,-(sp)
+        bsr     my_number                       ; → D7
+        lea     app_path,a1
+        move.b  #'/',(a1)+
+        lea     W_PATH(a3),a0
+        bsr     copy_str
+        moveq   #0,d0                           ; its room: APP_ROOM (1 MB) for each window
+        move.w  d7,d0
+        swap    d0
+        lsl.l   #4,d0
+        add.l   app_mem,d0
+        move.l  d0,a1
+        move.l  a1,W_APP(a3)
+        move.l  #APP_ROOM,d1
+        lea     app_path,a0
+        rom     ROM_LOADAT
+        tst.l   d0
+        bmi.s   .no
+        move.l  W_APP(a3),a0
+        cmp.l   #"NAPP",APP_MAGIC(a0)
+        bne.s   .no
+        move.w  APP_W(a0),W_W(a3)
+        move.w  APP_H(a0),d0
+        add.w   #TITLE_H+1,d0
+        move.w  d0,W_H(a3)
+        cmp.w   d0,d0
+        bra.s   .done
+.no:    moveq   #1,d0
+.done:  movem.l (sp)+,d0-d1/d7/a0-a1
+        rts
+
+; Window A3's app called: D0 = what happened (EV_…), D1, D2 its values → D0 = its answer (APP_…).
+; What it draws, it draws on its contents (the ROM's canvas), 0, 0 their top left
+app_event:
+        movem.l d1-d7/a0-a6,-(sp)
+        movem.l d0-d2,-(sp)
+        move.l  W_BUF(a3),a0
+        moveq   #0,d0
+        move.w  W_W(a3),d0
+        mulu.w  #TITLE_H,d0
+        add.l   d0,a0
+        moveq   #0,d1
+        move.w  W_W(a3),d1
+        move.l  d1,d2
+        moveq   #0,d3
+        move.w  W_H(a3),d3
+        sub.w   #TITLE_H+1,d3
+        rom     ROM_GFXCANVAS
+        movem.l (sp)+,d0-d2
+        move.l  W_APP(a3),a0
+        move.l  APP_EVENT(a0),a1
+        jsr     (a1)
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+; Its answer D0 for window A3: drawn again, or closed
+app_answer:
+        movem.l d0-d1/d7/a0,-(sp)
+        btst    #1,d0
+        beq.s   .open
+        bsr     my_number
+        move.l  d7,d0
+        bsr     close_window
+        bra.s   .done
+.open:  btst    #0,d0
+        beq.s   .done
+        move.l  a3,a0
+        bsr     render_window
+        st      dirty
+.done:  movem.l (sp)+,d0-d1/d7/a0
+        rts
+
+; App window A3's contents: the window's white, then what the app draws
+render_app:
+        movem.l d0-d4,-(sp)
+        moveq   #0,d0
+        moveq   #TITLE_H,d1
+        move.w  W_W(a3),d2
+        move.w  W_H(a3),d3
+        sub.w   #TITLE_H+1,d3
+        moveq   #C_WHITE,d4
+        bsr     fill_rect
+        moveq   #EV_DRAW,d0
+        moveq   #0,d1
+        move.w  W_W(a3),d1
+        moveq   #0,d2
+        move.w  d3,d2
+        bsr     app_event
+        movem.l (sp)+,d0-d4
+        rts
+
+; A press in app window A3 (D0, D1 in it) → Z set if it was in its contents (the app's)
+app_press:
+        movem.l d0-d2,-(sp)
+        cmp.w   #TITLE_H,d1
+        blt.s   .no
+        move.w  d0,d2
+        exg     d1,d2
+        sub.w   #TITLE_H,d2
+        ext.l   d1
+        ext.l   d2
+        moveq   #EV_PRESS,d0
+        bsr     app_event
+        bsr     app_answer
+        cmp.w   d0,d0
+        bra.s   .done
+.no:    moveq   #1,d0
+.done:  movem.l (sp)+,d0-d2
+        rts
+
+; Each app told a frame has gone (EV_TICK)
+tick_apps:
+        movem.l d0-d2/d7/a3,-(sp)
+        lea     wins,a3
+        moveq   #0,d7
+.each:  tst.w   W_FLAGS(a3)
+        beq.s   .next
+        cmp.w   #KIND_APP,W_KIND(a3)
+        bne.s   .next
+        moveq   #EV_TICK,d0
+        moveq   #0,d1
+        moveq   #0,d2
+        bsr     app_event
+        bsr     app_answer
+.next:  lea     W_SIZE(a3),a3
+        addq.w  #1,d7
+        cmp.w   #MAX_WIN,d7
+        blo.s   .each
+        movem.l (sp)+,d0-d2/d7/a3
+        rts
+
+; ════════════════════════════════════════════════════════════════════════
 ; Songs: a .n68s in a little player, played by the ROM
 ; ════════════════════════════════════════════════════════════════════════
 
@@ -5702,6 +5907,8 @@ on_zoom:
         beq.s   .no
         cmp.w   #KIND_MUSIC,W_KIND(a3)
         beq.s   .no
+        cmp.w   #KIND_APP,W_KIND(a3)
+        beq.s   .no
         move.w  mouse_x,d0
         sub.w   W_X(a3),d0
         sub.w   #ZOOM_X-2,d0
@@ -5926,10 +6133,12 @@ toggle_zoom:
         cmp.w   #KIND_ABOUT,W_KIND(a3)
         beq     .done
         cmp.w   #KIND_ALERT,W_KIND(a3)
-        beq.s   .done
+        beq     .done
         cmp.w   #KIND_PANEL,W_KIND(a3)
         beq.s   .done
         cmp.w   #KIND_MUSIC,W_KIND(a3)
+        beq.s   .done
+        cmp.w   #KIND_APP,W_KIND(a3)
         beq.s   .done
         tst.w   W_ZOOMED(a3)
         beq.s   .zoom
@@ -6144,6 +6353,11 @@ press:  movem.l d0-d7/a0-a3,-(sp)
         bsr     music_press
         beq     .done
 .notsong:
+        cmp.w   #KIND_APP,W_KIND(a3)            ; an app: all of its contents its own
+        bne.s   .notappw
+        bsr     app_press
+        beq     .done
+.notappw:
         move.w  W_W(a3),d2                      ; the sizing corner
         sub.w   d0,d2
         cmp.w   #GRIP,d2
@@ -7271,6 +7485,14 @@ open_file:
         movem.l d0-d1/a0-a2,-(sp)
         cmp.w   #I_APP,d0
         bne.s   .other
+        move.l  a2,a0                           ; an app (.app): in a window; a program: run
+        lea     ext_app,a1
+        bsr     has_ext
+        bne.s   .launch
+        lea     path_buf,a0
+        bsr     open_app
+        bra     .done
+.launch:
         lea     path_buf,a0
         bsr     launch
         bra     .done
@@ -12383,9 +12605,9 @@ new_source:
         lea     ext_dots,a3
 .kind:  lea     path_tmp,a1                     ; the folder
         clr.b   (a1)
-        bsr     front
+        jsr     front
         bmi.s   .folder
-        bsr     win_ptr
+        jsr     win_ptr
         cmp.w   #KIND_FOLDER,W_KIND(a0)
         beq.s   .copy
         cmp.w   #KIND_TEXT,W_KIND(a0)
@@ -12768,6 +12990,16 @@ load_cfg:
         beq.s   .front
         bra.s   .gone
 .notsong:
+        cmp.w   #KIND_APP,W_KIND(a3)            ; an app: loaded again, and opened
+        bne.s   .notapp
+        bsr     load_app
+        bne     .gone
+        moveq   #EV_OPEN,d0
+        moveq   #0,d1
+        moveq   #0,d2
+        bsr     app_event
+        bra     .front
+.notapp:
         cmp.w   #KIND_ALERT,W_KIND(a3)
         beq     .gone
         cmp.w   #KIND_FOLDER,W_KIND(a3)
@@ -13162,7 +13394,7 @@ render_dock:
         lea     dock_paths,a0
         add.l   d2,a0
         move.l  d0,-(sp)
-        bsr     icon_of
+        jsr     icon_of
         mulu.w  #1024,d0
         lea     icons,a0
         add.l   d0,a0
@@ -14109,6 +14341,7 @@ about_lines:
 ; the extensions and their icons: "name",0, the icon
 extensions:
         dc.b    "n68",0,I_APP
+        dc.b    "app",0,I_APP
         dc.b    "bas",0,I_BAS
         dc.b    "s",0,I_SRC
         dc.b    "i",0,I_SRC
@@ -14257,6 +14490,7 @@ txt_position:   dc.b    "Position ",0
 txt_of:         dc.b    " of ",0
 txt_row:        dc.b    ", row ",0
 ext_png:        dc.b    "png",0
+ext_app:        dc.b    "app",0
 ext_n68i:       dc.b    "n68i",0
 ext_n68s:       dc.b    "n68s",0
 song_exts:      dc.b    "n68s",0,"amostrk",0,"mod",0,"xm",0,"ym",0,"sid",0,0    ; the songs the player plays
@@ -14286,6 +14520,8 @@ dither:     incbin  "dither.bin"
 CFG_SIZE        equ     (8+12+2+PATH_MAX+2+((DOCK_FAVS-1)*PATH_MAX)+(MAX_WIN*(CFG_WIN+2)))
 frame:      ds.l    1
 heap:       ds.l    1
+app_mem:    ds.l    1                           ; the apps' rooms, APP_ROOM for each window
+app_path:   ds.b    PATH_MAX+2
 heap_start: ds.l    1                           ; where the heap starts, when NovaOS starts again
 start_sp:   ds.l    1
 entry_kind: ds.l    1

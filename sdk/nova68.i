@@ -57,6 +57,8 @@ ROM_GUIFIELD    equ     35              ; A0 = text, D1 = x, D2 = y, D3 = width,
 ROM_GUILISTROW  equ     36              ; A0 = text, D1 = x, D2 = y, D3 = width, D4 = height, D5 = 0, 1 chosen, 2 stripe
 ROM_GUISTEPPER  equ     37              ; A0 = text, D1 = x, D2 = y, D3 = width, D4 = height
 ROM_GUIHIT      equ     38              ; D1 = x, D2 = y, D3 = width, D4 = height, D5, D6 = a point → D0 = 1 in it
+ROM_LOADAT      equ     39              ; A0 = a program's path, A1 = where (even), D1 = the room there
+                                        ;   → D0 = what it takes (text, data, BSS) or an error; moved to run there
 
 ; Text styles (ROM_GFXTEXT)
 STYLE_BOLD      equ     1
@@ -71,6 +73,26 @@ TH_BUTTON       equ     4               ; a button's face
 TH_EDGE         equ     5               ; a button's edge
 TH_WINDOW       equ     6               ; a window's inside
 TH_SHADE        equ     7               ; lines, a field's edge
+
+; --- An app (.app): a program NovaOS runs in a window of its own ------------------
+; It starts with this header (its first bytes), then NovaOS calls its event routine with D0 =
+; what happened, D1 and D2 its values; it answers in D0. It draws with the ROM's drawing
+; calls on its window's contents, 0, 0 their top left, which NovaOS has made the canvas.
+APP_MAGIC       equ     0               ; L  "NAPP"
+APP_EVENT       equ     4               ; L  its event routine
+APP_W           equ     8               ; W  its contents' width …
+APP_H           equ     10              ; W  … and height
+APP_TITLE       equ     12              ; L  its name (UTF-8), for its window's title bar
+; What happened (D0)
+EV_OPEN         equ     0               ; its window opened
+EV_DRAW         equ     1               ; draw your contents: D1 = width, D2 = height
+EV_PRESS        equ     2               ; pressed: D1 = x, D2 = y in its contents
+EV_KEY          equ     3               ; a key typed, its window in front: D1 = the character (later)
+EV_TICK         equ     4               ; once a frame
+EV_CLOSE        equ     5               ; its window closes
+; Its answer (D0): bits
+APP_REDRAW      equ     1               ; draw me again (EV_DRAW)
+APP_CLOSE       equ     2               ; close my window
 
 ; Modes for ROM_OPEN
 MODE_READ       equ     0
