@@ -28,19 +28,18 @@
     {
       "Name": "Kick",
       "Wave": "Sine",
-      "Volume": 0.38,
+      "Volume": 0.5,
       "Attack": 0,
-      "Decay": 600,
+      "Decay": 320,
       "Sustain": 0,
-      "Release": 80,
+      "Release": 60,
       "Table": [
-        "+24",
-        "+14",
-        "+8",
-        "+4",
-        "+2",
-        "+1",
-        "0"
+        "TRIANGLE +3",
+        "SINE -7",
+        "-12",
+        "-15",
+        "-16.5",
+        "-17"
       ]
     },
     {
