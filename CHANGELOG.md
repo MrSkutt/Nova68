@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- C64 SID songs play too (`.sid`, PSID and most RSID, as HVSC has them): the host runs each song's own player on a 6502 of its own in as much of a C64 as such players use, and puts the SID's three voices on Nova's, made after them (waves and their combinations, ring and sync, ADSR, filter). A song is as long as HVSC's `Songlengths.md5` says, when it is there.
 - The sound comes back when its sound card goes away and another is there (a TV on an HDMI switch set to another input): a queue that has not been played for half a second is taken as a lost sound card, and the sound is opened again on the one there is then; without one, it is tried again each second. The tracker no longer hangs waiting for a queue that is never played.
 - NovaOS has one music player with a list: a double-click on a song plays it and puts the songs of its folder on the list, the next playing when one ends; << and >> go back and forward, a click on a name plays it, the wheel scrolls the list, and songs or folders dropped on the player are added to it. Every song plays once now, so that the list goes on.
 - YM songs from the Atari ST play too (`.ym`: YM2, YM3, YM5 and YM6, packed by LHA or not): the host makes each a register stream, the ROM player's new second kind of song, which writes Nova's voices frame by frame. The YM2149's channels become a square, a noise and a sample voice each; its envelope is followed, a buzzer becomes a saw or a triangle, and YM5/YM6's digidrums, SID voices and sync buzzers are played.

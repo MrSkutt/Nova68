@@ -359,7 +359,7 @@ HOST_BUILD      equ     15              ; ARG0 = a source (.bas, .s), ARG1 = a b
                                         ;   it is up to date, 1 being built (ask HOST_BUILT after a frame), or an error
 HOST_BUILT      equ     16              ; → 1 still being built, 0 built, ERR_BUILD: the first error's line.l (0 if
                                         ;   not in the source) and the errors (text, a line each) in the buffer
-HOST_SONG       equ     17              ; ARG0 = a song: .n68s, or a tracker song (.amostrk), a MOD, an XM or a YM
+HOST_SONG       equ     17              ; ARG0 = a song: .n68s, or a tracker song (.amostrk), MOD, XM, YM or SID
                                         ;   made one, ARG1 = a buffer, ARG2 = its size → the .n68s's length (as much
                                         ;   as fits copied: more than ARG2, it did not all), or ERR_NOT_SONG
 
