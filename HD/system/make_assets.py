@@ -370,14 +370,17 @@ def check(c='text'):
         p.put(x, y, c); p.put(x, y - 1, c)
     return p
 
-def back_button(down=False):
-    """A small rounded button with a chevron pointing left: up a folder."""
+def back_button(down=False, fwd=False, off=False):
+    """A small rounded button with a chevron pointing left (back) or right (forward); grey when there
+    is nowhere to go."""
     p = Pic(16, 13)
     p.rrect(0, 0, 16, 13, 3, 'buttonedge')
     p.rrect(1, 1, 14, 11, 2, 'grey' if down else 'button')
+    c = 'greydark' if off else 'text'
     for k in range(4):
-        p.put(6 + k, 6 - k, 'text'); p.put(6 + k, 6 + k, 'text')
-        p.put(7 + k, 6 - k, 'text'); p.put(7 + k, 6 + k, 'text')
+        for x in (6 + k, 7 + k):
+            if fwd: x = 15 - x
+            p.put(x, 6 - k, c); p.put(x, 6 + k, c)
     return p
 
 PICTURES = [('pointer', pointer()), ('back', back_button()), ('backdown', back_button(True)), ('busy', busy()), ('close', button('red', 'reddark')),
@@ -386,7 +389,9 @@ PICTURES = [('pointer', pointer()), ('back', back_button()), ('backdown', back_b
             ('zoomoff', button('grey', 'greydark')), ('check', check()), ('checkwhite', check('white')),
             ('star', star(14)), ('bigstar', star(48)),
             ('min', button('yellow', 'yellowdark')), ('mindown', button('yellowdark', 'yellowdark')),
-            ('minoff', button('grey', 'greydark'))]
+            ('minoff', button('grey', 'greydark')),
+            ('backoff', back_button(off=True)), ('fwd', back_button(fwd=True)),
+            ('fwddown', back_button(True, fwd=True)), ('fwdoff', back_button(fwd=True, off=True))]
 
 # ── Writing it out ───────────────────────────────────────────────────────────────
 def u32(v): return struct.pack('>I', v & 0xFFFFFFFF)

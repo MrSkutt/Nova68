@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- NovaOS: folder windows have back and forward buttons (Cmd+[ and Cmd+], *File → Back* and *Forward*): each window keeps its way, eight folders long, and a new way forgets what was ahead. With nowhere to go back to, back goes up a folder as before.
 - The machine's window opens as it was last closed: its size, its place (when that is on a screen still) and its scaling, kept in `window.json` beside `crt.json`.
 - The tracker library's **808 Kick** is one: on C-3 a short, hard start at 156 Hz falling within a tenth of a second to a 49 Hz boom, gone after about a third of a second (it rang at 131 Hz for over half a second, from 523 Hz, and sounded like a cowbell). *Acid Sunrise* plays it on C-3 (it was C-4) and *Neon Drive* a little louder; both songs, their `.n68s` and the Neon Drive game are made again.
 - NovaOS: in the Control Panel, a click on the picture tube's or the monitor's name opens a list of all of them, the one chosen checked; let go on one, or click it. The arrows still step.
