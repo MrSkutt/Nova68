@@ -83,6 +83,16 @@ ALERT_TRASH     equ     0                       ; an alert's kind, in W_VIEW
 ALERT_BUILD     equ     1
 HOST_BUILD_SIZE equ     256                     ; BUILD's buffer
 DRIVE_W         equ     64                      ; the drive's place on the desktop
+DOCK_ICON       equ     32                      ; the Dock: an icon
+DOCK_SLOT       equ     40                      ; an icon's room (less when there are many)
+DOCK_H          equ     42                      ; its height
+DOCK_GAP        equ     3                       ; below it, to the screen's bottom
+DOCK_LABEL      equ     20                      ; above it, room for the name of an icon pointed at
+DOCK_SEP        equ     13                      ; the line between the favourites and the rest
+DOCK_FAVS       equ     8                       ; favourites, the drive's included
+DOCK_ITEMS      equ     (DOCK_FAVS+MAX_WIN+2)        ; (the Trash, and one more: even)
+DOCK_BUF_H      equ     (DOCK_LABEL+DOCK_H)
+ANIM_FRAMES     equ     12                      ; a window on its way into the Dock or out of it
 
 ; a window
 W_FLAGS         equ     0                       ; W  1 = in use
@@ -123,7 +133,9 @@ W_UCUR          equ     (W_CLINE+30)            ; L  the end of those done …
 W_UTOP          equ     (W_CLINE+34)            ; L  … and of those undone, to be done again
 W_UGROUP        equ     (W_CLINE+38)            ; W  the edit's number: one undo undoes all of it
 W_UTYPE         equ     (W_CLINE+40)            ; W  what the last edit was (1 typing)
-W_SIZE          equ     (W_CLINE+42)
+W_MINI          equ     (W_CLINE+42)            ; W  put away in the Dock
+W_MPRESSED      equ     (W_CLINE+44)            ; W  its minimize button held down
+W_SIZE          equ     (W_CLINE+46)
 KIND_FOLDER     equ     1
 KIND_ABOUT      equ     2
 KIND_TEXT       equ     3
@@ -178,6 +190,8 @@ DRAG_THUMB      equ     6                       ; a scroll bar's thumb
 DRAG_PAGE       equ     7                       ; a scroll bar above or below its thumb, held
 DRAG_ICON       equ     8                       ; an entry pressed: dragged once it moves
 DRAG_TEXT       equ     9                       ; text chosen by dragging
+DRAG_MIN        equ     10                      ; the minimize button
+DRAG_DOCK       equ     11                      ; an icon in the Dock
 
 ; the menus' actions
 ACT_ABOUT       equ     1
@@ -215,7 +229,11 @@ ACT_NEWASM      equ     32
 ACT_DELLINE     equ     33                      ; (Ctrl+Y, no menu's)
 ACT_SAVEDESK    equ     34
 ACT_OPENDESK    equ     35                      ; (a menu at the pointer's) the drive or the Trash opened
-BACK_X          equ     46                      ; the back button in a folder window's title bar
+ACT_DOCKOPEN    equ     36                      ; (the Dock's menus) its icon opened
+ACT_DOCKREMOVE  equ     37                      ; a favourite taken out of it
+ACT_DOCKCLOSE   equ     38                      ; a window put away there closed
+ACT_MINIMIZE    equ     39                      ; the window in front put away into the Dock
+BACK_X          equ     64                      ; the back button in a folder window's title bar
 
 ; what the menu bar holds
 MENUS           equ     5
@@ -257,6 +275,10 @@ again:  move.l  heap_start,heap                 ; (from here again in a new scre
         move.w  #-1,edit_win
         move.w  #-1,drop_win
         move.w  #-1,prompt_win
+        move.w  #-1,anim_win
+        move.w  #-1,dock_hover
+        move.w  #-1,dock_press
+        move.w  #-1,dock_sel
         bsr     check_trash
         lea     txt_cfg,a0                      ; the settings, and the windows as they were …
         moveq   #3,d0
@@ -283,6 +305,7 @@ again:  move.l  heap_start,heap                 ; (from here again in a new scre
         bne.s   .ok
         bsr     beep
 .ok:    bsr     render_desktop
+        jsr     render_dock
         bsr     render_bar
         bsr     render_all
         bsr     compose
@@ -300,12 +323,22 @@ main:   rom     ROM_WAITVBL
         bsr     handle_keys
         bsr     update_song
         bsr     update_edit
+        tst.w   anim_win                        ; a window on its way into the Dock or out of it
+        bmi.s   .still0
+        addq.w  #1,anim_frame
+        st      dirty
+        cmp.w   #ANIM_FRAMES,anim_frame
+        blo.s   .still0
+        jsr     anim_end
+.still0:
         tst.b   cfg_dirty                       ; the windows changed: novaos.cfg, the button up
         beq.s   .kept
         tst.w   buttons
         bne.s   .kept
+        tst.w   anim_win                        ; (and none on its way)
+        bpl.s   .kept
         clr.b   cfg_dirty
-        bsr     save_cfg
+        jsr     save_cfg
 .kept:  tst.w   dirty
         beq.s   .still
         clr.w   dirty
@@ -337,6 +370,11 @@ allocate:
         add.l   d1,d0
         move.l  d0,menu_buf
         add.l   #MENU_BUF_W*MENU_BUF_H,d0
+        move.l  d0,dock_buf                     ; the Dock, and the name over it
+        moveq   #0,d1
+        move.w  scr_w,d1
+        mulu.w  #DOCK_BUF_H,d1
+        add.l   d1,d0
         lea     wins,a0
         moveq   #MAX_WIN-1,d2
 .win:   clr.w   W_FLAGS(a0)
@@ -492,6 +530,21 @@ compose:
         moveq   #BLT_MASK,d4
         bsr     screen_blit
 .next:  dbf     d7,.win
+        ; the Dock over them, and a window on its way into it or out of it
+        jsr     dock_top
+        move.w  d0,d1
+        sub.w   #DOCK_LABEL,d1
+        move.l  dock_buf,a1
+        moveq   #0,d0
+        move.w  scr_w,d2
+        moveq   #DOCK_BUF_H,d3
+        move.w  scr_w,d5
+        moveq   #BLT_MASK,d4
+        bsr     screen_blit
+        tst.w   anim_win
+        bmi.s   .noanim
+        jsr     draw_anim
+.noanim:
         ; the menu bar, and the menu open under it
         move.l  bar_buf,a1
         moveq   #0,d0
@@ -1004,14 +1057,6 @@ render_desktop:
         lea     txt_drive,a1
         moveq   #1,d6
         bsr     desk_icon
-        bsr     trash_place                     ; the Trash, at the bottom right
-        lea     icons+(I_TRASH*1024),a0
-        tst.w   trash_full
-        beq.s   .empty
-        lea     icons+(I_TRASHFULL*1024),a0
-.empty: lea     txt_trash,a1
-        moveq   #2,d6
-        bsr     desk_icon
         movem.l (sp)+,d0-d6/a0-a1
         rts
 
@@ -1075,23 +1120,11 @@ desk_icon:
         movem.l (sp)+,d0-d6/a0-a2
         rts
 
-; → D0, D1: the Trash's place on the desktop
-trash_place:
-        move.w  scr_w,d0
-        sub.w   #DRIVE_W+14,d0
-        move.w  scr_h,d1
-        sub.w   #62,d1
-        rts
-
 ; The desktop's icon under the pointer → D0 = 0 none, 1 the drive, 2 the Trash
 desk_at:
         movem.l d1-d3,-(sp)
         moveq   #1,d3
         bsr     drive_place
-        bsr.s   .hit
-        beq.s   .done
-        moveq   #2,d3
-        bsr     trash_place
         bsr.s   .hit
         beq.s   .done
         moveq   #0,d3
@@ -1635,7 +1668,9 @@ free_window:
         blo.s   .find
         moveq   #-1,d0
         bra.s   .done
-.found: tst.l   d0
+.found: clr.w   W_MINI(a0)
+        clr.w   W_MPRESSED(a0)
+        tst.l   d0
 .done:  movem.l (sp)+,d1/a0
         rts
 
@@ -1664,7 +1699,12 @@ push_front:
 to_front:
         movem.l d0-d2/a0,-(sp)
         move.l  d0,d2
-        bsr     front
+        bsr     win_ptr                         ; in the Dock: out of it, in front
+        tst.w   W_MINI(a0)
+        beq.s   .shown
+        bsr     restore
+        bra.s   .done
+.shown: bsr     front
         cmp.w   d0,d2
         beq.s   .done
         lea     zorder,a0                       ; taken out where it is …
@@ -1700,8 +1740,16 @@ close_window:
         bne.s   .notprompt
         move.w  #-1,prompt_win
 .notprompt:
+        cmp.w   anim_win,d0                     ; on its way into the Dock or out of it: no longer
+        bne.s   .notanim
+        move.w  #-1,anim_win
+.notanim:
         move.l  d0,d2
         bsr     win_ptr
+        tst.w   W_MINI(a0)                      ; in the Dock: out of it
+        beq.s   .notmini
+        bsr     unmini
+.notmini:
         clr.w   W_FLAGS(a0)
         lea     zorder,a0
         move.w  zcount,d1
@@ -1814,6 +1862,23 @@ render_window:
         moveq   #P_CLOSE_W,d2
         moveq   #P_CLOSE_H,d3
         bsr     draw_pic
+        cmp.w   #KIND_ABOUT,W_KIND(a3)          ; the minimize button
+        beq.s   .nomin
+        cmp.w   #KIND_ALERT,W_KIND(a3)
+        beq.s   .nomin
+        lea     pictures+P_MINOFF,a0
+        bsr     is_front
+        bne.s   .min
+        lea     pictures+P_MIN,a0
+        tst.w   W_MPRESSED(a3)
+        beq.s   .min
+        lea     pictures+P_MINDOWN,a0
+.min:   moveq   #MIN_X,d0
+        moveq   #(TITLE_H-P_MIN_H)/2,d1
+        moveq   #P_MIN_W,d2
+        moveq   #P_MIN_H,d3
+        bsr     draw_pic
+.nomin:
         cmp.w   #KIND_ABOUT,W_KIND(a3)          ; the zoom button
         beq.s   .nozoom
         cmp.w   #KIND_ALERT,W_KIND(a3)
@@ -1850,8 +1915,11 @@ render_window:
         bsr     window_title                    ; → A0
         lea     line_buf,a1
         move.w  W_W(a3),d0
-        sub.w   #70,d0
-        moveq   #1,d3
+        sub.w   #170,d0                         ; (clear of the buttons at the left)
+        cmp.w   #40,d0
+        bge.s   .tw
+        moveq   #40,d0
+.tw:    moveq   #1,d3
         bsr     fit_text
         lea     line_buf,a0
         bsr     text_width
@@ -4903,7 +4971,8 @@ handle_mouse:
         bsr     context_release
         bra.s   .hover
 .lrel:  bsr     release
-.hover: tst.w   menu_open                       ; a menu open: what is under the pointer
+.hover: bsr     dock_hover_check                ; over the Dock: the name of the icon
+        tst.w   menu_open                       ; a menu open: what is under the pointer
         bmi     .done
         bsr     menu_item_at
         cmp.w   menu_hover,d0
@@ -5020,6 +5089,20 @@ handle_mouse:
         st      dirty
         bra     .done
 .notzoom:
+        cmp.w   #DRAG_MIN,d4
+        bne.s   .notminb
+        move.w  drag_win,d0                     ; the minimize button down while the pointer is on it
+        bsr     win_ptr
+        move.l  a0,a3
+        bsr     on_min
+        cmp.w   W_MPRESSED(a3),d0
+        beq     .done
+        move.w  d0,W_MPRESSED(a3)
+        move.l  a3,a0
+        bsr     render_window
+        st      dirty
+        bra     .done
+.notminb:
         cmp.w   #DRAG_BACK,d4
         bne.s   .notbackb
         move.w  drag_win,d0                     ; the back button down while the pointer is on it
@@ -5049,7 +5132,27 @@ handle_mouse:
 .done:  movem.l (sp)+,d0-d7/a0-a3
         rts
 
-ZOOM_X          equ     27
+MIN_X           equ     27                      ; the minimize button
+ZOOM_X          equ     45
+
+; → D0 = 1 if the pointer is on window A3's minimize button, else 0
+on_min: cmp.w   #KIND_ABOUT,W_KIND(a3)
+        beq.s   .no
+        cmp.w   #KIND_ALERT,W_KIND(a3)
+        beq.s   .no
+        move.w  mouse_x,d0
+        sub.w   W_X(a3),d0
+        sub.w   #MIN_X-2,d0
+        cmp.w   #16,d0
+        bhs.s   .no
+        move.w  mouse_y,d0
+        sub.w   W_Y(a3),d0
+        cmp.w   #TITLE_H,d0
+        bhs.s   .no
+        moveq   #1,d0
+        rts
+.no:    moveq   #0,d0
+        rts
 
 ; → D0 = 1 if the pointer is on window A3's zoom button, else 0
 on_zoom:
@@ -5147,8 +5250,8 @@ toggle_zoom:
         clr.w   W_X(a3)
         move.w  #MENU_H,W_Y(a3)
         move.w  scr_w,W_W(a3)
-        move.w  scr_h,d0
-        sub.w   #MENU_H,d0
+        bsr     dock_top                        ; down to the Dock
+        sub.w   #MENU_H+2,d0
         move.w  d0,W_H(a3)
         move.w  #1,W_ZOOMED(a3)
 .shown: move.l  a3,a0
@@ -5221,7 +5324,16 @@ press:  movem.l d0-d7/a0-a3,-(sp)
         bmi     .done
         bsr     open_menu
         bra     .done
-.below: bsr     window_at                       ; → D0, the window, or −1
+.below: bsr     dock_item_at                    ; the Dock: its icon pressed, opened when let go
+        tst.w   d1
+        beq.s   .notdock
+        move.w  d0,dock_press
+        move.w  #DRAG_DOCK,drag
+        bsr     render_dock
+        st      dirty
+        bra     .done
+.notdock:
+        bsr     window_at                       ; → D0, the window, or −1
         bmi     .desktop
         move.w  d0,d7
         bsr     to_front
@@ -5244,6 +5356,17 @@ press:  movem.l d0-d7/a0-a3,-(sp)
         st      dirty
         bra     .done
 .notclose:
+        bsr     on_min
+        tst.w   d0
+        beq.s   .notmin
+        move.w  #DRAG_MIN,drag
+        move.w  d7,drag_win
+        move.w  #1,W_MPRESSED(a3)
+        move.l  a3,a0
+        bsr     render_window
+        st      dirty
+        bra     .done
+.notmin:
         bsr     on_zoom
         tst.w   d0
         beq.s   .title
@@ -5451,6 +5574,21 @@ context_press:
 .noprompt:
         cmp.w   #MENU_H,mouse_y                 ; on the bar: nothing
         blt     .done
+        bsr     dock_item_at                    ; the Dock: its icon's menu
+        tst.w   d1
+        beq.s   .notdock
+        tst.w   d0
+        bmi     .done
+        move.w  d0,dock_sel
+        lea     dock_kind,a0
+        moveq   #0,d1
+        move.b  (a0,d0.w),d1
+        add.w   d1,d1
+        add.w   d1,d1
+        lea     ctx_dock,a1
+        move.l  (a1,d1.w),a1
+        bra     .show
+.notdock:
         bsr     window_at                       ; → D0, the window, or −1
         bmi     .desktop
         move.w  d0,d7
@@ -5511,9 +5649,6 @@ context_press:
         tst.w   d0
         beq.s   .show
         lea     ctx_drive,a1
-        cmp.w   #2,d0
-        bne.s   .show
-        lea     ctx_trash,a1
 .show:  move.l  a1,ctx_items
         move.w  d6,ctx_held
         moveq   #MENUS,d0
@@ -5577,9 +5712,9 @@ release:
         clr.w   W_BPRESSED(a3)
         bsr     on_back
         tst.w   d0
-        beq.s   .stay
+        beq     .stay
         bsr     go_up
-        bra.s   .end
+        bra     .end
 .notback:
         cmp.w   #DRAG_ZOOM,drag
         bne.s   .notzoom
@@ -5591,10 +5726,28 @@ release:
         tst.w   d0
         beq.s   .stay
         bsr     toggle_zoom
-        bra.s   .end
+        bra     .end
 .notzoom:
+        cmp.w   #DRAG_MIN,drag                  ; the minimize button let go on it: into the Dock
+        bne.s   .notmin
+        move.w  drag_win,d0
+        bsr     win_ptr
+        move.l  a0,a3
+        clr.w   W_MPRESSED(a3)
+        bsr     on_min
+        tst.w   d0
+        beq     .stay
+        move.w  drag_win,d0
+        bsr     minimize
+        bra     .end
+.notmin:
+        cmp.w   #DRAG_DOCK,drag                 ; the Dock's icon let go on it: opened
+        bne.s   .notdock
+        bsr     dock_release
+        bra     .end
+.notdock:
         cmp.w   #DRAG_CLOSE,drag
-        bne.s   .end
+        bne     .end
         move.w  drag_win,d0
         bsr     win_ptr
         move.l  a0,a3
@@ -5673,6 +5826,7 @@ wheel:  movem.l d0-d2/a0/a3,-(sp)
 ; ════════════════════════════════════════════════════════════════════════
 
 KEY_W           equ     $1A
+KEY_M           equ     $10
 KEY_O           equ     $12
 KEY_RETURN      equ     $28
 KEY_ESC         equ     $29
@@ -5747,11 +5901,16 @@ handle_keys:
         moveq   #ACT_CLOSE,d0
         bsr     do_action
         bra.s   .next
-.notw:  cmp.w   #KEY_O,d0
+.notw:  cmp.w   #KEY_M,d0                       ; Cmd+M: into the Dock
+        bne.s   .notm
+        moveq   #ACT_MINIMIZE,d0
+        bsr     do_action
+        bra.s   .next
+.notm:  cmp.w   #KEY_O,d0
         bne.s   .next
         moveq   #ACT_OPEN,d0
         bsr     do_action
-        bra.s   .next
+        bra     .next
 .plain: bsr     alert_keys                      ; Empty Trash asking: Return empties, Esc does not
         beq     .next
         cmp.w   #KEY_F2,d0
@@ -5886,6 +6045,37 @@ do_action:
         bsr     open_desk
         bra     .done
 .notopendesk:
+        cmp.w   #ACT_DOCKOPEN,d0                ; the Dock's menus: its icon opened
+        bne.s   .notdockopen
+        move.w  dock_sel,d0
+        bsr     dock_open
+        bra     .done
+.notdockopen:
+        cmp.w   #ACT_DOCKREMOVE,d0              ; a favourite taken out of it
+        bne.s   .notdockrem
+        bsr     dock_remove
+        bra     .done
+.notdockrem:
+        cmp.w   #ACT_DOCKCLOSE,d0               ; a window put away there closed
+        bne.s   .notdockclose
+        moveq   #0,d0
+        move.w  dock_sel,d0
+        bmi     .done
+        lea     dock_kind,a0
+        cmp.b   #2,(a0,d0.w)
+        bne     .done
+        lea     dock_ref,a0
+        move.b  (a0,d0.w),d0
+        bsr     ask_close
+        bra     .done
+.notdockclose:
+        cmp.w   #ACT_MINIMIZE,d0                ; the window in front into the Dock
+        bne.s   .notmin
+        bsr     front
+        bmi     .done
+        bsr     minimize
+        bra     .done
+.notmin:
         cmp.w   #ACT_NEWBAS,d0                  ; a new source, in the folder in front
         blo.s   .notnewsrc
         cmp.w   #ACT_NEWASM,d0
@@ -6060,6 +6250,13 @@ open_entry:
 .here:  bsr     go_into
         bra     .done
 .notfolder:
+        bsr     open_file
+.done:  movem.l (sp)+,d0-d1/a0-a2
+        rts
+
+; The file path_buf opened as a double-click opens it: D0 its icon, A2 its name
+open_file:
+        movem.l d0-d1/a0-a2,-(sp)
         cmp.w   #I_APP,d0
         bne.s   .other
         lea     path_buf,a0
@@ -6100,6 +6297,33 @@ open_entry:
         bra.s   .done
 .cannot:
         bsr     beep
+.done:  movem.l (sp)+,d0-d1/a0-a2
+        rts
+
+; The file or folder A0 (from the drive's top) opened as a double-click opens it, a folder in a
+; window of its own (the Dock's favourites)
+open_path:
+        movem.l d0-d1/a0-a2,-(sp)
+        lea     path_buf,a1
+        bsr     copy_str
+        lea     path_buf,a0
+        bsr     icon_of
+        cmp.w   #I_FOLDER,d0
+        bne.s   .file
+        lea     path_buf,a0
+        bsr     open_window
+        bra.s   .done
+.file:  lea     path_buf,a2                     ; its name: after the last /
+        move.l  a2,a0
+.part:  move.b  (a0)+,d1
+        beq.s   .named
+        cmp.b   #'/',d1
+        bne.s   .part
+        move.l  a0,a2
+        bra.s   .part
+.named: move.l  a2,a0
+        bsr     icon_of
+        bsr     open_file
 .done:  movem.l (sp)+,d0-d1/a0-a2
         rts
 
@@ -6263,7 +6487,7 @@ check_trash:
         cmp.w   trash_full,d0
         beq.s   .same
         move.w  d0,trash_full
-        bsr     render_desktop
+        bsr     render_dock
         st      dirty
 .same:  movem.l (sp)+,d0
         rts
@@ -7150,6 +7374,20 @@ is_drop:
 ; is entry D2 of window D1, 3 the drive's top, 4 the Trash, 5 the Control Panel's desktop picture
 drop_target:
         movem.l d3/a0/a3,-(sp)
+        bsr     dock_item_at                    ; the Dock: its Trash 4, anywhere else on it 6
+        tst.w   d1
+        beq.s   .notdock
+        moveq   #6,d1
+        tst.w   d0
+        bmi.s   .indock
+        lea     dock_kind,a0
+        cmp.b   #3,(a0,d0.w)
+        bne.s   .indock
+        moveq   #4,d1
+.indock:
+        move.l  d1,d0
+        bra     .done
+.notdock:
         bsr     window_at
         bmi.s   .desk
         move.l  d0,d1
@@ -7245,11 +7483,10 @@ icon_held:
         clr.w   d0
         move.l  d0,SPR_Y(a0)
         bsr     drop_target                     ; → D0, D1, D2
-        moveq   #0,d3                           ; the desktop's icon lit: the drive 1, the Trash 2
+        moveq   #0,d3                           ; the desktop's drive lit
         cmp.w   #3,d0
-        blo.s   .nodesk
-        move.w  d0,d3
-        subq.w  #2,d3
+        bne.s   .nodesk
+        moveq   #1,d3
 .nodesk:
         cmp.w   desk_hover,d3
         beq.s   .samedesk
@@ -7257,6 +7494,21 @@ icon_held:
         bsr     render_desktop
         st      dirty
 .samedesk:
+        moveq   #0,d3                           ; the Dock lit: its Trash 1, itself 2
+        cmp.w   #4,d0
+        bne.s   .nodtrash
+        moveq   #1,d3
+.nodtrash:
+        cmp.w   #6,d0
+        bne.s   .nodock
+        moveq   #2,d3
+.nodock:
+        cmp.w   dock_lit,d3
+        beq.s   .samedock
+        move.w  d3,dock_lit
+        bsr     render_dock
+        st      dirty
+.samedock:
         moveq   #0,d3                           ; the Control Panel's little desktop lit
         cmp.w   #5,d0
         bne.s   .nowell
@@ -7322,9 +7574,26 @@ drop_icon:
         clr.w   panel_lit
         bsr     render_panels
 .unpanel:
+        tst.w   dock_lit
+        beq.s   .undock
+        clr.w   dock_lit
+        bsr     render_dock
+.undock:
         st      dirty
         tst.w   d4
         beq     .done
+        cmp.w   #6,d4                           ; onto the Dock: kept there
+        bne.s   .notdock
+        move.w  drag_win,d0
+        bsr     win_ptr
+        move.l  a0,a3
+        move.w  drag_entry,d0
+        cmp.w   W_COUNT(a3),d0
+        bhs     .done
+        bsr     entry_path                      ; → A0
+        bsr     dock_add
+        bra     .done
+.notdock:
         cmp.w   #5,d4                           ; onto the Control Panel: the desktop's picture
         bne.s   .notwell
         move.w  drag_win,d0
@@ -8134,6 +8403,7 @@ early_screen:
 ; NovaOS again from its start, in the screen's new size: its windows kept (novaos.cfg), and all
 ; that is made for the screen made again
 restart:
+        bsr     anim_end
         bsr     save_all
         bsr     save_cfg
         bsr     stop_song
@@ -8145,6 +8415,8 @@ restart:
         lea     W_SIZE(a0),a0
         dbf     d0,.gone
         clr.w   zcount
+        clr.w   mini_count
+        clr.w   dock_lit
         clr.w   drag
         clr.w   dragging
         clr.w   desk_sel
@@ -10770,7 +11042,13 @@ editor_keys:
         bsr     ask_close
         moveq   #0,d7
         bra     .out
-.notw:  lea     cmd_keys(pc),a0
+.notw:  cmp.w   #KEY_M,d0                       ; M: the text into the Dock
+        bne.s   .notm
+        moveq   #ACT_MINIMIZE,d0
+        bsr     do_action
+        moveq   #0,d7
+        bra     .out
+.notm:  lea     cmd_keys(pc),a0
 .cfind: move.w  (a0)+,d2
         beq     .keys
         move.w  (a0)+,d3
@@ -11008,7 +11286,7 @@ write_cfg:
         movem.l d0-d3/a0-a4,-(sp)
         move.l  a0,a4
         lea     cfg_buf,a1
-        move.l  #"NOS5",(a1)+
+        move.l  #"NOS6",(a1)+
         move.w  new_windows,(a1)+
         move.w  theme,(a1)+                     ; the Control Panel's settings
         move.w  accent,(a1)+
@@ -11020,25 +11298,24 @@ write_cfg:
         moveq   #PATH_MAX/4-1,d0
 .pic:   move.l  (a0)+,(a1)+
         dbf     d0,.pic
-        move.w  zcount,(a1)+
+        move.w  dock_favs,(a1)+                 ; the Dock's favourites
+        lea     dock_paths,a0
+        move.w  dock_favs,d0
+        mulu.w  #PATH_MAX/4,d0
+        bra.s   .fnext
+.fav:   move.l  (a0)+,(a1)+
+.fnext: dbf     d0,.fav
+        move.w  zcount,d0                       ; the windows: those shown, then those in the Dock
+        add.w   mini_count,d0
+        move.w  d0,(a1)+
         lea     zorder,a2
         move.w  zcount,d3
-        bra.s   .next
-.win:   moveq   #0,d0
-        move.b  (a2)+,d0
-        bsr     win_ptr
-        move.w  W_KIND(a0),(a1)+
-        move.w  W_X(a0),(a1)+
-        move.w  W_Y(a0),(a1)+
-        move.w  W_W(a0),(a1)+
-        move.w  W_H(a0),(a1)+
-        move.l  W_SCROLL(a0),(a1)+
-        move.w  W_VIEW(a0),(a1)+
-        lea     W_PATH(a0),a0
-        moveq   #PATH_MAX/4-1,d0
-.path:  move.l  (a0)+,(a1)+
-        dbf     d0,.path
-.next:  dbf     d3,.win
+        moveq   #0,d1
+        bsr.s   .list
+        lea     mini_order,a2
+        move.w  mini_count,d3
+        moveq   #1,d1
+        bsr.s   .list
         move.l  a4,a0
         moveq   #MODE_WRITE,d1
         rom     ROM_OPEN
@@ -11054,6 +11331,25 @@ write_cfg:
         rom     ROM_CLOSE
 .done:  movem.l (sp)+,d0-d3/a0-a4
         rts
+; The D3 windows listed at A2 written at A1, D1 = 1 if they are in the Dock
+.list:  bra.s   .next
+.win:   moveq   #0,d0
+        move.b  (a2)+,d0
+        bsr     win_ptr
+        move.w  W_KIND(a0),(a1)+
+        move.w  W_X(a0),(a1)+
+        move.w  W_Y(a0),(a1)+
+        move.w  W_W(a0),(a1)+
+        move.w  W_H(a0),(a1)+
+        move.l  W_SCROLL(a0),(a1)+
+        move.w  W_VIEW(a0),(a1)+
+        move.w  d1,(a1)+
+        lea     W_PATH(a0),a0
+        moveq   #PATH_MAX/4-1,d0
+.path:  move.l  (a0)+,(a1)+
+        dbf     d0,.path
+.next:  dbf     d3,.win
+        rts
 
 ; The file A0 (novaos.cfg, desktop.inf) read: D0 bit 0 its settings, bit 1 its windows (each folder
 ; read again) → Z clear if it was there
@@ -11066,6 +11362,9 @@ load_cfg:
         cmp.l   #6,d0
         blt     .none
         lea     cfg_buf,a1
+        moveq   #2,d2                           ; NOS6: with the Dock's favourites and windows
+        cmp.l   #"NOS6",(a1)
+        beq.s   .four
         moveq   #0,d2                           ; NOS5: with the screen's size
         cmp.l   #"NOS5",(a1)
         beq.s   .five
@@ -11075,9 +11374,9 @@ load_cfg:
         bne     .none
         move.w  (a1)+,d0
         btst    #0,d4
-        beq.s   .wins
+        beq     .wins
         move.w  d0,new_windows
-        bra.s   .wins
+        bra     .wins
 .five:  moveq   #1,d2
 .four:  addq.l  #4,a1
         move.w  (a1)+,d0
@@ -11107,13 +11406,31 @@ load_cfg:
         btst    #0,d4                           ; (the desktop's picture: a setting too)
         bne.s   .takepic
         lea     PATH_MAX(a1),a1
-        bra.s   .wins
+        bra.s   .dock
 .takepic:
         lea     desk_pic,a0
         moveq   #PATH_MAX/4-1,d1
 .pic:   move.l  (a1)+,(a0)+
         dbf     d1,.pic
         clr.b   desk_pic+PATH_MAX-1
+.dock:  cmp.w   #2,d2                           ; NOS6: the Dock's favourites, a setting too
+        bne.s   .wins
+        moveq   #0,d0
+        move.w  (a1)+,d0
+        cmp.w   #DOCK_FAVS-1,d0
+        bhi     .done
+        btst    #0,d4
+        bne.s   .takefavs
+        mulu.w  #PATH_MAX,d0
+        add.l   d0,a1
+        bra.s   .wins
+.takefavs:
+        move.w  d0,dock_favs
+        lea     dock_paths,a0
+        mulu.w  #PATH_MAX/4,d0
+        bra.s   .fnext
+.fav:   move.l  (a1)+,(a0)+
+.fnext: dbf     d0,.fav
 .wins:  btst    #1,d4                           ; the windows, if wanted
         beq     .read
         move.w  (a1)+,d3
@@ -11132,6 +11449,10 @@ load_cfg:
         move.w  (a1)+,W_H(a3)
         move.l  (a1)+,W_SCROLL(a3)
         move.w  (a1)+,W_VIEW(a3)
+        cmp.w   #2,d2                           ; NOS6: whether it is in the Dock
+        bne.s   .shownwin
+        move.w  (a1)+,W_MINI(a3)
+.shownwin:
         move.w  #-1,W_SEL(a3)
         clr.w   W_PRESSED(a3)
         clr.w   W_ZPRESSED(a3)
@@ -11170,7 +11491,19 @@ load_cfg:
         move.l  a3,a0
         bsr     load_folder                     ; a folder that is gone: no window
         bmi     .gone
-.front: lea     zorder,a0
+.front: tst.w   W_MINI(a3)                      ; in the Dock: there, with its picture made small
+        beq.s   .shownw
+        move.w  #1,W_MINI(a3)
+        lea     mini_order,a0
+        move.w  mini_count,d1
+        move.b  d0,(a0,d1.w)
+        addq.w  #1,mini_count
+        move.l  a3,a0
+        bsr     render_window
+        bsr     make_thumb
+        bra.s   .next
+.shownw:
+        lea     zorder,a0
         move.w  zcount,d1
         move.b  d0,(a0,d1.w)
         addq.w  #1,zcount
@@ -11283,6 +11616,839 @@ same_text:
         rts
 
 ; ════════════════════════════════════════════════════════════════════════
+; The Dock: the drive and the favourites, the windows put away, and the Trash
+; ════════════════════════════════════════════════════════════════════════
+
+; → D0 = the Dock's top on the screen
+dock_top:
+        move.w  scr_h,d0
+        sub.w   #DOCK_GAP+DOCK_H,d0
+        rts
+
+; Its icons laid out: what each is (dock_kind, dock_ref) and where (dock_ix), centred on the screen
+dock_layout:
+        movem.l d0-d3/a0-a2,-(sp)
+        lea     dock_kind,a0
+        lea     dock_ref,a1
+        clr.b   (a0)+                           ; the drive
+        clr.b   (a1)+
+        moveq   #1,d0
+        moveq   #0,d1
+        bra.s   .fnext
+.fav:   move.b  #1,(a0)+                        ; the favourites
+        move.b  d1,(a1)+
+        addq.w  #1,d0
+        addq.w  #1,d1
+.fnext: cmp.w   dock_favs,d1
+        blo.s   .fav
+        move.w  d0,dock_nfav
+        lea     mini_order,a2                   ; the windows put away
+        moveq   #0,d1
+        bra.s   .mnext
+.mini:  move.b  #2,(a0)+
+        move.b  (a2)+,(a1)+
+        addq.w  #1,d0
+        addq.w  #1,d1
+.mnext: cmp.w   mini_count,d1
+        blo.s   .mini
+        move.b  #3,(a0)+                        ; the Trash
+        clr.b   (a1)+
+        addq.w  #1,d0
+        move.w  d0,dock_n
+        moveq   #DOCK_SLOT,d1                   ; each icon's room: less if they would not fit
+        move.w  d0,d2
+        mulu.w  #DOCK_SLOT,d2
+        add.w   #DOCK_SEP+8+16,d2
+        cmp.w   scr_w,d2
+        bls.s   .room
+        moveq   #0,d1
+        move.w  scr_w,d1
+        sub.w   #DOCK_SEP+8+16,d1
+        divu.w  d0,d1
+.room:  move.w  d1,dock_slot
+        move.w  d0,d2                           ; its width, and its left
+        mulu.w  d1,d2
+        add.w   #DOCK_SEP+8,d2
+        move.w  d2,dock_w
+        move.w  scr_w,d3
+        sub.w   d2,d3
+        asr.w   #1,d3
+        move.w  d3,dock_x
+        lea     dock_ix,a0                      ; each icon's room's left
+        addq.w  #4,d3
+        moveq   #0,d2
+.pos:   cmp.w   dock_nfav,d2
+        bne.s   .noline
+        add.w   #DOCK_SEP,d3
+.noline:
+        move.w  d3,(a0)+
+        add.w   d1,d3
+        addq.w  #1,d2
+        cmp.w   d0,d2
+        blo.s   .pos
+        movem.l (sp)+,d0-d3/a0-a2
+        rts
+
+; → D0 = the Dock's icon under the pointer, or −1 (N set); D1 = 1 if the pointer is on the Dock
+dock_item_at:
+        movem.l d2-d3/a0,-(sp)
+        bsr     dock_top
+        move.w  mouse_y,d2
+        sub.w   d0,d2
+        moveq   #-1,d0
+        moveq   #0,d1
+        tst.w   d2
+        bmi.s   .done
+        cmp.w   #DOCK_H,d2
+        bge.s   .done
+        move.w  mouse_x,d2
+        sub.w   dock_x,d2
+        bmi.s   .done
+        cmp.w   dock_w,d2
+        bge.s   .done
+        moveq   #1,d1
+        lea     dock_ix,a0
+        moveq   #0,d3
+.item:  cmp.w   dock_n,d3
+        bhs.s   .done
+        move.w  mouse_x,d2
+        sub.w   (a0)+,d2
+        bmi.s   .other
+        cmp.w   dock_slot,d2
+        bge.s   .other
+        move.l  d3,d0
+        bra.s   .done
+.other: addq.w  #1,d3
+        bra.s   .item
+.done:  tst.w   d0
+        movem.l (sp)+,d2-d3/a0
+        rts
+
+; The Dock drawn into dock_buf: its panel, its icons (one pressed, or the Trash with an icon over
+; it, a little darker), and over it the name of the one pointed at
+render_dock:
+        movem.l d0-d7/a0-a3,-(sp)
+        jsr     blt_wait
+        bsr     dock_layout
+        move.l  dock_buf,a0
+        move.w  scr_w,d0
+        move.w  scr_w,d1
+        moveq   #DOCK_BUF_H,d2
+        jsr     use_canvas
+        moveq   #0,d0                           ; see-through, but for what is drawn
+        moveq   #0,d1
+        move.w  scr_w,d2
+        moveq   #DOCK_BUF_H,d3
+        moveq   #0,d4
+        jsr     fill_rect
+        move.w  dock_x,d0                       ; the panel, its edge lit while an icon would
+        moveq   #DOCK_LABEL,d1                  ; be kept there
+        move.w  dock_w,d2
+        moveq   #DOCK_H,d3
+        moveq   #C_BORDER,d4
+        cmp.w   #2,dock_lit
+        bne.s   .edge
+        moveq   #C_ACCENT,d4
+.edge:  jsr     fill_rect
+        addq.w  #1,d0
+        addq.w  #1,d1
+        subq.w  #2,d2
+        subq.w  #2,d3
+        moveq   #C_TITLE,d4
+        jsr     fill_rect
+        subq.w  #1,d0
+        subq.w  #1,d1
+        addq.w  #2,d2
+        addq.w  #2,d3
+        bsr     round_corners
+        lea     dock_ix,a0                      ; the line after the favourites
+        move.w  dock_nfav,d0
+        add.w   d0,d0
+        move.w  (a0,d0.w),d0
+        subq.w  #(DOCK_SEP/2)+1,d0
+        moveq   #DOCK_LABEL+6,d1
+        moveq   #1,d2
+        moveq   #DOCK_H-12,d3
+        moveq   #C_BORDER,d4
+        jsr     fill_rect
+        moveq   #0,d7                           ; the icons
+.item:  cmp.w   dock_n,d7
+        bhs     .items
+        lea     dock_ix,a0
+        move.w  d7,d0
+        add.w   d0,d0
+        move.w  (a0,d0.w),d5                    ; its room's left
+        lea     dock_ref,a0
+        moveq   #0,d6
+        move.b  (a0,d7.w),d6
+        lea     dock_kind,a0
+        moveq   #0,d4
+        move.b  (a0,d7.w),d4
+        cmp.w   dock_press,d7
+        beq.s   .lit
+        cmp.w   #3,d4
+        bne.s   .unlit
+        cmp.w   #1,dock_lit
+        bne.s   .unlit
+.lit:   move.w  d4,-(sp)
+        move.w  d5,d0
+        addq.w  #1,d0
+        moveq   #DOCK_LABEL+2,d1
+        move.w  dock_slot,d2
+        subq.w  #2,d2
+        moveq   #DOCK_H-4,d3
+        moveq   #C_GREY,d4
+        jsr     fill_rect
+        moveq   #C_TITLE,d4
+        bsr     round_corners_c
+        move.w  (sp)+,d4
+.unlit: move.w  dock_slot,d0                    ; its picture, in the middle of its room
+        sub.w   #DOCK_ICON,d0
+        asr.w   #1,d0
+        add.w   d5,d0
+        moveq   #DOCK_LABEL+((DOCK_H-DOCK_ICON)/2),d1
+        tst.w   d4
+        bne.s   .notdrive
+        lea     icons+(I_DRIVE*1024),a0
+        bra     .draw
+.notdrive:
+        cmp.w   #1,d4
+        bne.s   .notfav
+        move.w  d6,d2
+        mulu.w  #PATH_MAX,d2
+        lea     dock_paths,a0
+        add.l   d2,a0
+        move.l  d0,-(sp)
+        bsr     icon_of
+        mulu.w  #1024,d0
+        lea     icons,a0
+        add.l   d0,a0
+        move.l  (sp)+,d0
+        bra.s   .draw
+.notfav:
+        cmp.w   #2,d4
+        bne.s   .trash
+        cmp.w   anim_win,d6                     ; a window on its way in: there once it is
+        bne.s   .thumb
+        tst.w   anim_out
+        beq.s   .next
+.thumb: movem.l d0-d4/a0/a3,-(sp)               ; a thin edge round its small picture
+        move.l  d0,d4
+        move.l  d6,d0
+        bsr     win_ptr
+        move.l  a0,a3
+        bsr     thumb_size                      ; → D2, D3
+        moveq   #DOCK_ICON,d0
+        sub.w   d2,d0
+        asr.w   #1,d0
+        add.w   d4,d0
+        subq.w  #1,d0
+        moveq   #DOCK_ICON,d4
+        sub.w   d3,d4
+        asr.w   #1,d4
+        add.w   d4,d1
+        subq.w  #1,d1
+        addq.w  #2,d2
+        addq.w  #2,d3
+        moveq   #C_BORDERDARK,d4
+        jsr     fill_rect
+        movem.l (sp)+,d0-d4/a0/a3
+        move.w  d6,d2
+        mulu.w  #(DOCK_ICON*DOCK_ICON),d2
+        lea     thumbs,a0
+        add.l   d2,a0
+        bra.s   .draw
+.trash: lea     icons+(I_TRASH*1024),a0
+        tst.w   trash_full
+        beq.s   .draw
+        lea     icons+(I_TRASHFULL*1024),a0
+.draw:  moveq   #DOCK_ICON,d2
+        moveq   #DOCK_ICON,d3
+        jsr     draw_pic
+.next:  addq.w  #1,d7
+        bra     .item
+.items: move.w  dock_hover,d0                   ; the name of the one pointed at, above it
+        bmi     .done
+        cmp.w   dock_n,d0
+        bhs     .done
+        lea     dock_ix,a0
+        move.w  d0,d5
+        add.w   d5,d5
+        move.w  (a0,d5.w),d5
+        move.w  dock_slot,d1
+        lsr.w   #1,d1
+        add.w   d1,d5                           ; its middle
+        bsr     dock_name                       ; → A0
+        lea     line_buf,a1
+        move.w  #240,d0
+        moveq   #0,d3
+        jsr     fit_text
+        lea     line_buf,a0
+        jsr     text_width
+        add.w   #12,d0
+        move.w  d0,d2                           ; the label's width, its left
+        move.w  d5,d0
+        move.w  d2,d1
+        lsr.w   #1,d1
+        sub.w   d1,d0
+        bpl.s   .l0
+        moveq   #0,d0
+.l0:    move.w  scr_w,d1
+        sub.w   d2,d1
+        cmp.w   d1,d0
+        ble.s   .l1
+        move.w  d1,d0
+.l1:    moveq   #1,d1
+        moveq   #FONT_H+6,d3
+        moveq   #C_BORDER,d4
+        jsr     fill_rect
+        movem.w d0-d3,-(sp)
+        addq.w  #1,d0
+        addq.w  #1,d1
+        subq.w  #2,d2
+        subq.w  #2,d3
+        moveq   #C_MENUBAR,d4
+        jsr     fill_rect
+        movem.w (sp)+,d0-d3
+        bsr     round_corners
+        addq.w  #6,d0
+        addq.w  #3,d1
+        moveq   #C_TEXT,d2
+        moveq   #0,d3
+        lea     line_buf,a0
+        jsr     draw_text
+.done:  movem.l (sp)+,d0-d7/a0-a3
+        rts
+
+; The name of the Dock's icon D0 → A0
+dock_name:
+        movem.l d0-d1/a1/a3,-(sp)
+        and.l   #$FFFF,d0
+        lea     dock_ref,a0
+        moveq   #0,d1
+        move.b  (a0,d0.w),d1
+        lea     dock_kind,a0
+        move.b  (a0,d0.w),d0
+        lea     txt_drive,a0
+        beq.s   .done
+        lea     txt_trash,a0
+        cmp.b   #3,d0
+        beq.s   .done
+        cmp.b   #2,d0
+        bne.s   .fav
+        move.l  d1,d0                           ; a window: its title
+        bsr     win_ptr
+        move.l  a0,a3
+        bsr     window_title
+        bra.s   .done
+.fav:   move.w  d1,d0                           ; a favourite: the last part of its path
+        mulu.w  #PATH_MAX,d0
+        lea     dock_paths,a0
+        add.l   d0,a0
+        bsr     last_part
+.done:  movem.l (sp)+,d0-d1/a1/a3
+        rts
+
+; The last part of the path A0, without a / at its end → A0 (dock_namebuf)
+last_part:
+        movem.l d0/a1-a2,-(sp)
+        move.l  a0,a2
+        move.l  a0,a1
+.scan:  move.b  (a1)+,d0
+        beq.s   .end
+        cmp.b   #'/',d0
+        bne.s   .scan
+        tst.b   (a1)                            ; a / not at the end: the part after it
+        beq.s   .scan
+        move.l  a1,a2
+        bra.s   .scan
+.end:   lea     dock_namebuf,a1
+        moveq   #62,d0
+.copy:  move.b  (a2)+,(a1)
+        beq.s   .copied
+        cmp.b   #'/',(a1)
+        beq.s   .copied
+        addq.l  #1,a1
+        dbf     d0,.copy
+.copied:
+        clr.b   (a1)
+        lea     dock_namebuf,a0
+        movem.l (sp)+,d0/a1-a2
+        rts
+
+; The pointer moved: the name over the Dock's icon under it (none while a menu is open)
+dock_hover_check:
+        movem.l d0-d1,-(sp)
+        moveq   #-1,d0
+        tst.w   menu_open
+        bpl.s   .set
+        bsr     dock_item_at
+.set:   cmp.w   dock_hover,d0
+        beq.s   .same
+        move.w  d0,dock_hover
+        bsr     render_dock
+        st      dirty
+.same:  movem.l (sp)+,d0-d1
+        rts
+
+; The button let go after a press on the Dock: on the icon pressed, it is opened
+dock_release:
+        movem.l d0-d1,-(sp)
+        move.w  dock_press,d1
+        move.w  #-1,dock_press
+        bsr     render_dock
+        st      dirty
+        bsr     dock_item_at
+        bmi.s   .done
+        cmp.w   d1,d0
+        bne.s   .done
+        bsr     dock_open
+.done:  movem.l (sp)+,d0-d1
+        rts
+
+; The Dock's icon D0 opened: the drive, a favourite, a window put away (shown again), the Trash
+dock_open:
+        movem.l d0-d1/a0,-(sp)
+        and.l   #$FFFF,d0
+        cmp.w   dock_n,d0
+        bhs.s   .done
+        lea     dock_ref,a0
+        moveq   #0,d1
+        move.b  (a0,d0.w),d1
+        lea     dock_kind,a0
+        move.b  (a0,d0.w),d0
+        bne.s   .notdrive
+        lea     empty,a0
+        bsr     open_window
+        bra.s   .done
+.notdrive:
+        cmp.b   #1,d0
+        bne.s   .notfav
+        move.w  d1,d0
+        mulu.w  #PATH_MAX,d0
+        lea     dock_paths,a0
+        add.l   d0,a0
+        bsr     open_path
+        bra.s   .done
+.notfav:
+        cmp.b   #2,d0
+        bne.s   .trash
+        move.l  d1,d0
+        bsr     restore
+        bra.s   .done
+.trash: bsr     open_trash
+.done:  movem.l (sp)+,d0-d1/a0
+        rts
+
+; The file or folder A0 (from the drive's top) kept in the Dock, after the favourites there
+dock_add:
+        movem.l d0-d1/a0-a1,-(sp)
+        lea     dock_paths,a1                   ; there already: nothing
+        moveq   #0,d0
+.find:  cmp.w   dock_favs,d0
+        bhs.s   .new
+        bsr     same_text
+        beq.s   .done
+        lea     PATH_MAX(a1),a1
+        addq.w  #1,d0
+        bra.s   .find
+.new:   cmp.w   #DOCK_FAVS-1,d0
+        bhs.s   .full
+        moveq   #PATH_MAX-2,d1
+.copy:  move.b  (a0)+,(a1)+
+        dbeq    d1,.copy
+        clr.b   (a1)
+        addq.w  #1,dock_favs
+        bsr     render_dock
+        st      cfg_dirty
+        st      dirty
+        bra.s   .done
+.full:  bsr     beep
+.done:  movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+; The favourite the Dock's menu was for (dock_sel) taken out of it
+dock_remove:
+        movem.l d0-d1/a0-a2,-(sp)
+        move.w  dock_sel,d1
+        bmi.s   .done
+        cmp.w   dock_n,d1
+        bhs.s   .done
+        lea     dock_kind,a0
+        cmp.b   #1,(a0,d1.w)
+        bne.s   .done
+        lea     dock_ref,a0
+        moveq   #0,d0
+        move.b  (a0,d1.w),d0
+        mulu.w  #PATH_MAX,d0
+        lea     dock_paths,a1                   ; those after it moved down
+        add.l   d0,a1
+        lea     PATH_MAX(a1),a0
+        lea     dock_paths+((DOCK_FAVS-1)*PATH_MAX),a2
+.move:  cmp.l   a2,a0
+        bhs.s   .moved
+        move.b  (a0)+,(a1)+
+        bra.s   .move
+.moved: subq.w  #1,dock_favs
+        bsr     render_dock
+        st      cfg_dirty
+        st      dirty
+.done:  movem.l (sp)+,d0-d1/a0-a2
+        rts
+
+; Window D0 put away into the Dock (not an alert or the About box): made small there, and on its
+; way into it
+minimize:
+        movem.l d0-d2/a0-a1/a3,-(sp)
+        and.l   #$FF,d0
+        bsr     anim_end
+        bsr     win_ptr
+        move.l  a0,a3
+        tst.w   W_FLAGS(a3)
+        beq     .done
+        tst.w   W_MINI(a3)
+        bne     .done
+        cmp.w   #KIND_ALERT,W_KIND(a3)
+        beq     .cannot
+        cmp.w   #KIND_ABOUT,W_KIND(a3)
+        beq     .cannot
+        cmp.w   edit_win,d0                     ; a name edited in it: kept
+        bne.s   .noedit
+        move.l  d0,-(sp)
+        moveq   #1,d0
+        bsr     stop_edit
+        move.l  (sp)+,d0
+.noedit:
+        cmp.w   prompt_win,d0                   ; its status line's question: no longer
+        bne.s   .noprompt
+        bsr     end_prompt
+.noprompt:
+        clr.w   W_MPRESSED(a3)
+        move.l  a3,a0
+        bsr     render_window
+        bsr     make_thumb
+        bsr     unlist                          ; no longer shown …
+        move.w  #1,W_MINI(a3)                   ; … but in the Dock
+        lea     mini_order,a0
+        move.w  mini_count,d1
+        move.b  d0,(a0,d1.w)
+        addq.w  #1,mini_count
+        move.w  d0,anim_win                     ; on its way there, from where it was
+        clr.w   anim_frame
+        clr.w   anim_out
+        lea     anim_from,a1
+        bsr     win_rect
+        bsr     render_dock                     ; (its place laid out: the last before the Trash)
+        move.w  dock_n,d0
+        subq.w  #2,d0
+        lea     anim_to,a1
+        bsr     slot_rect
+        bsr     front                           ; the one now in front, drawn as such
+        bmi.s   .nofront
+        bsr     win_ptr
+        bsr     render_window
+.nofront:
+        st      cfg_dirty
+        st      dirty
+        bra.s   .done
+.cannot:
+        bsr     beep
+.done:  movem.l (sp)+,d0-d2/a0-a1/a3
+        rts
+
+; Window D0 taken out of the Dock and on its way back to where it was, then in front
+restore:
+        movem.l d0-d2/a0-a1/a3,-(sp)
+        and.l   #$FF,d0
+        bsr     anim_end
+        bsr     win_ptr
+        move.l  a0,a3
+        tst.w   W_MINI(a3)
+        beq.s   .done
+        lea     mini_order,a0                   ; where it is in the Dock: where it comes from
+        moveq   #0,d1
+.find:  cmp.w   mini_count,d1
+        bhs.s   .done
+        cmp.b   (a0,d1.w),d0
+        beq.s   .found
+        addq.w  #1,d1
+        bra.s   .find
+.found: move.l  d0,d2
+        move.w  dock_nfav,d0
+        add.w   d1,d0
+        lea     anim_from,a1
+        bsr     slot_rect
+        move.l  d2,d0
+        bsr     unmini                          ; (the Dock drawn without it)
+        lea     anim_to,a1
+        bsr     win_rect
+        move.w  d0,anim_win
+        clr.w   anim_frame
+        move.w  #1,anim_out
+        st      dirty
+.done:  movem.l (sp)+,d0-d2/a0-a1/a3
+        rts
+
+; Window D0 no longer in the Dock
+unmini:
+        movem.l d1/a0,-(sp)
+        lea     mini_order,a0
+        move.w  mini_count,d1
+        subq.w  #1,d1
+        bmi.s   .done
+.find:  cmp.b   (a0),d0
+        beq.s   .take
+        addq.l  #1,a0
+        dbf     d1,.find
+        bra.s   .done
+.take:  subq.w  #1,d1
+        bmi.s   .gone
+.shift: move.b  1(a0),(a0)+
+        dbf     d1,.shift
+.gone:  subq.w  #1,mini_count
+.done:  jsr     win_ptr
+        clr.w   W_MINI(a0)
+        bsr     render_dock
+        movem.l (sp)+,d1/a0
+        rts
+
+; Window D0 taken out of the windows shown (zorder), if it is there
+unlist:
+        movem.l d1-d2/a0,-(sp)
+        move.l  d0,d2
+        lea     zorder,a0
+        move.w  zcount,d1
+        subq.w  #1,d1
+        bmi.s   .done
+.find:  cmp.b   (a0),d2
+        beq.s   .take
+        addq.l  #1,a0
+        dbf     d1,.find
+        bra.s   .done
+.take:  subq.w  #1,d1
+        bmi.s   .gone
+.shift: move.b  1(a0),(a0)+
+        dbf     d1,.shift
+.gone:  subq.w  #1,zcount
+.done:  movem.l (sp)+,d1-d2/a0
+        rts
+
+; Window A3's picture made small, as the Dock shows it: its size → D2, D3 (32 its longer side)
+thumb_size:
+        movem.l d0-d1,-(sp)
+        moveq   #DOCK_ICON,d2
+        moveq   #DOCK_ICON,d3
+        move.w  W_W(a3),d0
+        move.w  W_H(a3),d1
+        cmp.w   d1,d0
+        blo.s   .tall
+        mulu.w  d1,d3
+        divu.w  d0,d3
+        bra.s   .sized
+.tall:  mulu.w  d0,d2
+        divu.w  d1,d2
+.sized: and.l   #$FFFF,d2
+        and.l   #$FFFF,d3
+        cmp.w   #2,d2
+        bhs.s   .wok
+        moveq   #2,d2
+.wok:   cmp.w   #2,d3
+        bhs.s   .hok
+        moveq   #2,d3
+.hok:   movem.l (sp)+,d0-d1
+        rts
+
+; Window D0's picture made small (by the blitter) into its square in thumbs, in the middle of it
+make_thumb:
+        movem.l d0-d3/a0-a3,-(sp)
+        jsr     win_ptr
+        move.l  a0,a3
+        lea     thumbs,a1
+        and.l   #$FF,d0
+        mulu.w  #(DOCK_ICON*DOCK_ICON),d0
+        add.l   d0,a1
+        move.l  a1,a0
+        move.w  #((DOCK_ICON*DOCK_ICON)/4)-1,d1
+.clr:   clr.l   (a0)+
+        dbf     d1,.clr
+        bsr     thumb_size                      ; → D2, D3
+        moveq   #DOCK_ICON,d0
+        sub.w   d2,d0
+        asr.w   #1,d0
+        ext.l   d0
+        add.l   d0,a1
+        moveq   #DOCK_ICON,d0
+        sub.w   d3,d0
+        asr.w   #1,d0
+        mulu.w  #DOCK_ICON,d0
+        add.l   d0,a1
+        jsr     blt_wait
+        lea     BLT,a2
+        move.l  W_BUF(a3),BLT_SRC(a2)
+        moveq   #0,d0
+        move.w  W_W(a3),d0
+        move.l  d0,BLT_SRC_STRIDE(a2)
+        move.l  a1,BLT_DST(a2)
+        move.l  #DOCK_ICON,BLT_DST_STRIDE(a2)
+        move.w  d2,BLT_W(a2)
+        move.w  d3,BLT_H(a2)
+        move.w  W_W(a3),BLT_SRC_W(a2)
+        move.w  W_H(a3),BLT_SRC_H(a2)
+        clr.w   BLT_FORMAT(a2)
+        clr.w   BLT_FLAGS(a2)                   ; (its corners' 0s stay see-through)
+        clr.l   BLT_MASK_COLOR(a2)
+        move.l  #BLT_COPY,BLT_CMD(a2)
+        jsr     blt_wait
+        movem.l (sp)+,d0-d3/a0-a3
+        rts
+
+; Window A3's place, cut to the screen → at A1: x, y, w, h
+win_rect:
+        movem.l d0-d3,-(sp)
+        move.w  W_X(a3),d0
+        move.w  W_Y(a3),d1
+        move.w  W_W(a3),d2
+        move.w  W_H(a3),d3
+        jsr     clip_screen
+        tst.w   d2
+        bgt.s   .wok
+        moveq   #1,d2
+.wok:   tst.w   d3
+        bgt.s   .hok
+        moveq   #1,d3
+.hok:   movem.w d0-d3,(a1)
+        movem.l (sp)+,d0-d3
+        rts
+
+; Where window A3's small picture is in the Dock as its icon D0 → at A1: x, y, w, h
+slot_rect:
+        movem.l d0-d4/a0,-(sp)
+        lea     dock_ix,a0
+        add.w   d0,d0
+        move.w  (a0,d0.w),d4
+        move.w  dock_slot,d0
+        sub.w   #DOCK_ICON,d0
+        asr.w   #1,d0
+        add.w   d0,d4                           ; its square's left
+        bsr     thumb_size                      ; → D2, D3
+        moveq   #DOCK_ICON,d0
+        sub.w   d2,d0
+        asr.w   #1,d0
+        add.w   d4,d0
+        move.w  d0,(a1)
+        bsr     dock_top
+        addq.w  #(DOCK_H-DOCK_ICON)/2,d0
+        moveq   #DOCK_ICON,d1
+        sub.w   d3,d1
+        asr.w   #1,d1
+        add.w   d1,d0
+        move.w  d0,2(a1)
+        move.w  d2,4(a1)
+        move.w  d3,6(a1)
+        movem.l (sp)+,d0-d4/a0
+        rts
+
+; The window on its way into the Dock or out of it there at once: out of it, in front
+anim_end:
+        movem.l d0/a0,-(sp)
+        moveq   #0,d0
+        move.w  anim_win,d0
+        bmi.s   .done
+        move.w  #-1,anim_win
+        tst.w   anim_out
+        beq.s   .in
+        jsr     push_front
+        bra.s   .shown
+.in:    bsr     render_dock                     ; its small picture there now
+.shown: st      dirty
+.done:  movem.l (sp)+,d0/a0
+        rts
+
+; The window on its way, scaled from anim_from to anim_to as far as it has come (anim_frame):
+; faster and faster into the Dock, slower and slower out of it
+draw_anim:
+        movem.l d0-d7/a0-a3,-(sp)
+        moveq   #0,d6
+        move.w  anim_frame,d6
+        lsl.l   #8,d6
+        divu.w  #ANIM_FRAMES,d6                 ; 0 – 256
+        and.l   #$FFFF,d6
+        tst.w   anim_out
+        bne.s   .out
+        mulu.w  d6,d6
+        lsr.l   #8,d6
+        bra.s   .eased
+.out:   move.w  #256,d5
+        sub.w   d6,d5
+        mulu.w  d5,d5
+        lsr.l   #8,d5
+        move.w  #256,d6
+        sub.w   d5,d6
+.eased: lea     anim_from,a0
+        lea     anim_to,a1
+        lea     anim_now,a2
+        moveq   #3,d7
+.part:  move.w  (a0)+,d0
+        move.w  (a1)+,d1
+        sub.w   d0,d1
+        muls.w  d6,d1
+        asr.l   #8,d1
+        add.w   d0,d1
+        move.w  d1,(a2)+
+        dbf     d7,.part
+        moveq   #0,d0
+        move.w  anim_win,d0
+        jsr     win_ptr
+        move.l  W_BUF(a0),a1
+        move.w  W_W(a0),d5
+        move.w  W_W(a0),d6
+        move.w  W_H(a0),d7
+        lea     anim_now,a2
+        move.w  (a2)+,d0
+        move.w  (a2)+,d1
+        move.w  (a2)+,d2
+        move.w  (a2)+,d3
+        tst.w   d2
+        bgt.s   .wok
+        moveq   #1,d2
+.wok:   tst.w   d3
+        bgt.s   .hok
+        moveq   #1,d3
+.hok:   bsr     screen_blit_scaled
+        movem.l (sp)+,d0-d7/a0-a3
+        rts
+
+; Picture A1 (D5 a line, D6 × D7) scaled into D0, D1, D2 × D3 on the screen being put together, its
+; 0s left out (all of it on the screen)
+screen_blit_scaled:
+        movem.l d0-d1/a0/a2,-(sp)
+        lea     BLT,a2
+        jsr     blt_wait
+        move.l  a1,BLT_SRC(a2)
+        move.l  cv_screen,a0
+        mulu.w  scr_w,d1
+        add.l   d1,a0
+        ext.l   d0
+        add.l   d0,a0
+        move.l  a0,BLT_DST(a2)
+        moveq   #0,d0
+        move.w  scr_w,d0
+        move.l  d0,BLT_DST_STRIDE(a2)
+        moveq   #0,d0
+        move.w  d5,d0
+        move.l  d0,BLT_SRC_STRIDE(a2)
+        move.w  d2,BLT_W(a2)
+        move.w  d3,BLT_H(a2)
+        move.w  d6,BLT_SRC_W(a2)
+        move.w  d7,BLT_SRC_H(a2)
+        clr.w   BLT_FORMAT(a2)
+        move.w  #BLT_MASK,BLT_FLAGS(a2)
+        clr.l   BLT_MASK_COLOR(a2)
+        move.l  #BLT_COPY,BLT_CMD(a2)
+        movem.l (sp)+,d0-d1/a0/a2
+        rts
+
+; ════════════════════════════════════════════════════════════════════════
 ; Texts and tables
 ; ════════════════════════════════════════════════════════════════════════
 
@@ -11315,6 +12481,8 @@ items_file:
         dc.l    txt_i_build
         dc.w    ACT_CLOSE
         dc.l    txt_i_close
+        dc.w    ACT_MINIMIZE
+        dc.l    txt_i_minimize
         dc.w    0
         dc.l    0
         dc.w    ACT_NEWFOLDER
@@ -11502,6 +12670,8 @@ ctx_text:                                       ; a text: the editor's
 ctx_window:                                     ; a window's title bar, and the other windows
         dc.w    ACT_CLOSE
         dc.l    txt_i_close
+        dc.w    ACT_MINIMIZE
+        dc.l    txt_i_minimize
         dc.w    -1
 ctx_desk:                                       ; the desktop
         dc.w    ACT_PANEL
@@ -11517,8 +12687,28 @@ ctx_drive:
         dc.w    ACT_OPENDESK
         dc.l    txt_i_open
         dc.w    -1
-ctx_trash:
-        dc.w    ACT_OPENDESK
+ctx_dock:                                       ; the Dock's icons, by their kind
+        dc.l    ctx_dockdrive,ctx_dockfav,ctx_dockwin,ctx_docktrash
+ctx_dockdrive:
+        dc.w    ACT_DOCKOPEN
+        dc.l    txt_i_open
+        dc.w    -1
+ctx_dockfav:
+        dc.w    ACT_DOCKOPEN
+        dc.l    txt_i_open
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_DOCKREMOVE
+        dc.l    txt_i_remove
+        dc.w    -1
+ctx_dockwin:
+        dc.w    ACT_DOCKOPEN
+        dc.l    txt_i_open
+        dc.w    ACT_DOCKCLOSE
+        dc.l    txt_i_close
+        dc.w    -1
+ctx_docktrash:
+        dc.w    ACT_DOCKOPEN
         dc.l    txt_i_open
         dc.w    0
         dc.l    0
@@ -11565,6 +12755,8 @@ txt_i_about:    dc.b    "About NovaOS",0
 txt_i_list:     dc.b    "Program List",0
 txt_i_open:     dc.b    "Open",0
 txt_i_close:    dc.b    "Close Window",9,"Cmd+W",0
+txt_i_minimize: dc.b    "Minimize",9,"Cmd+M",0
+txt_i_remove:   dc.b    "Remove from Dock",0
 txt_i_up:       dc.b    "Enclosing Folder",0
 txt_i_drive:    dc.b    "Nova HD",0
 txt_m_view:     dc.b    "View",0
@@ -11698,7 +12890,7 @@ dither:     incbin  "dither.bin"
         even
 
         bss
-CFG_SIZE        equ     (8+12+PATH_MAX+(MAX_WIN*CFG_WIN))
+CFG_SIZE        equ     (8+12+PATH_MAX+2+((DOCK_FAVS-1)*PATH_MAX)+(MAX_WIN*(CFG_WIN+2)))
 frame:      ds.l    1
 heap:       ds.l    1
 heap_start: ds.l    1                           ; where the heap starts, when NovaOS starts again
@@ -11826,6 +13018,31 @@ pic_cols:   ds.w    2048
 new_windows:
             ds.w    1                           ; 0: a folder opens in its window, 1: in a new one
 zcount:     ds.w    1
+mini_count: ds.w    1                           ; the windows put away in the Dock …
+mini_order: ds.b    MAX_WIN                     ; … in the order they went there
+dock_buf:   ds.l    1                           ; the Dock drawn, the name over it
+dock_favs:  ds.w    1                           ; its favourites after the drive …
+dock_paths: ds.b    (DOCK_FAVS-1)*PATH_MAX      ; … their paths
+dock_n:     ds.w    1                           ; its icons laid out
+dock_nfav:  ds.w    1                           ; (those before the line)
+dock_kind:  ds.b    DOCK_ITEMS                  ; 0 the drive, 1 a favourite, 2 a window, 3 the Trash
+dock_ref:   ds.b    DOCK_ITEMS                  ; the favourite's number, the window's
+dock_ix:    ds.w    DOCK_ITEMS                  ; each one's room: its left
+dock_x:     ds.w    1                           ; the Dock's left, width, and each icon's room
+dock_w:     ds.w    1
+dock_slot:  ds.w    1
+dock_hover: ds.w    1                           ; its icon pointed at, −1
+dock_press: ds.w    1                           ; pressed, −1
+dock_sel:   ds.w    1                           ; the one its menu is for
+dock_lit:   ds.w    1                           ; a dragged icon over its Trash (1) or over it (2)
+anim_win:   ds.w    1                           ; a window on its way into it or out of it, −1
+anim_frame: ds.w    1
+anim_out:   ds.w    1                           ; 1 out of it
+anim_from:  ds.w    4                           ; x, y, w, h
+anim_to:    ds.w    4
+anim_now:   ds.w    4
+dock_namebuf: ds.b  64
+thumbs:     ds.b    MAX_WIN*DOCK_ICON*DOCK_ICON ; the windows' small pictures, 32 × 32 each
 zorder:     ds.b    MAX_WIN
 cfg_dirty:  ds.b    1                           ; the windows changed since novaos.cfg was written
 clock_text: ds.b    8

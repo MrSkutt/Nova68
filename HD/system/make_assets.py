@@ -39,6 +39,8 @@ UI = [  # the interface's colours: their names are the assembler's C_… constan
     ('swatch4', (236, 122, 24)), ('swatch5', (204, 152, 0)), ('swatch6', (36, 160, 72)), ('swatch7', (112, 116, 130)),
     # a chosen icon's square on the desktop: like colours 0 and 1, set on every line, 3/4 of the desktop there
     ('desksel', (22, 36, 82)),
+    # the minimize button
+    ('yellow', (254, 188, 46)), ('yellowdark', (206, 146, 24)),
 ]
 for i, (n, c) in enumerate(UI): col(n, c, i)
 
@@ -382,7 +384,9 @@ PICTURES = [('pointer', pointer()), ('back', back_button()), ('backdown', back_b
             ('closedown', button('reddark', 'reddark')), ('closeoff', button('grey', 'greydark')),
             ('zoom', button('green', 'greendark')), ('zoomdown', button('greendark', 'greendark')),
             ('zoomoff', button('grey', 'greydark')), ('check', check()), ('checkwhite', check('white')),
-            ('star', star(14)), ('bigstar', star(48))]
+            ('star', star(14)), ('bigstar', star(48)),
+            ('min', button('yellow', 'yellowdark')), ('mindown', button('yellowdark', 'yellowdark')),
+            ('minoff', button('grey', 'greydark'))]
 
 # ── Writing it out ───────────────────────────────────────────────────────────────
 def u32(v): return struct.pack('>I', v & 0xFFFFFFFF)
