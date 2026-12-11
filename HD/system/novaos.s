@@ -64,7 +64,7 @@ MIN_H           equ     110
 CELL_W          equ     84                      ; an icon and its name in a window
 CELL_H          equ     62
 MAX_WIN         equ     12
-MAX_ENTRIES     equ     256
+MAX_ENTRIES     equ     1024                    ; (HVSC has folders of hundreds)
 ENTRY           equ     64                      ; as HOST_DIRINFO writes it: size.l, time.l, name
 PATH_MAX        equ     128
 HIST_MAX        equ     8                       ; a folder window's way, back and forward
