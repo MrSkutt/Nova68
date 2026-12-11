@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- YM songs from the Atari ST play too (`.ym`: YM2, YM3, YM5 and YM6, packed by LHA or not): the host makes each a register stream, the ROM player's new second kind of song, which writes Nova's voices frame by frame. The YM2149's channels become a square, a noise and a sample voice each; its envelope is followed, a buzzer becomes a saw or a triangle, and YM5/YM6's digidrums, SID voices and sync buzzers are played.
 - MOD and XM files play as they are, and tracker songs (`.amostrk`) without converting them first: a double-click in NovaOS, or `TRACK LOAD "song.xm"` in Basic. The host makes each an `.n68s` as it is loaded, through a new host command, SONG (17), which any program can use; the MOD and XM readers are AMOS Like Basic's, with the samples kept in memory.
 - NovaOS plays songs larger than 1 MB (samples from an XM, say): the song that plays is read whole into a buffer of its own, up to 32 MB. It read only the first megabyte, and such a song was silent.
 - NovaOS: files and folders are cut, copied and pasted: Cmd+X, Cmd+C and Cmd+V (the Edit menu, and Cut, Copy and Paste in the menus at the pointer) with a folder window in front. Pasted, a copy keeps its name, or gets "copy" where the name is taken; a cut one is moved and then forgotten; a folder never goes into itself.

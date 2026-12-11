@@ -1,7 +1,8 @@
 ; Nova 68 – the tracker player
 ;
 ; Plays songs in the .n68s format (docs/manual/35-songs.md), converted from the tracker in
-; AMOS Like Basic. The logic follows ChiptuneSynth.Tracker.cs in AMOS Like Basic
+; AMOS Like Basic, and register streams ("N68R"), the writes to the voices frame by frame that a
+; chip's song becomes (YM songs, made by the host). The logic follows ChiptuneSynth.Tracker.cs in AMOS Like Basic
 ; function by function: StartTrack, TrackTick, ReadRow, TickEffects,
 ; UpdateTrackVoice, TriggerTrackNote, SetVoiceFromInstrument and AdvanceRow.
 ;
@@ -43,6 +44,9 @@ m_rowptr        equ     MUS+$2C         ; L  first cell of the current row
 m_insts         equ     MUS+$30         ; L  the instruments
 m_orderlist     equ     MUS+$34         ; L  the order list
 m_pattab        equ     MUS+$38         ; L  the pattern table
+m_stream        equ     MUS+$3C         ; B  the song is a register stream
+m_sptr          equ     MUS+$40         ; L  the stream's next frame
+m_frame         equ     MUS+$44         ; L  its number
 
 MUS_CH          equ     MUS+$100        ; 32 channels of CH_SIZE bytes
 CH_SIZE         equ     128
@@ -125,6 +129,15 @@ IF_LFO2SYNC     equ     4
 IF_ECHOSYNC     equ     5
 
 SONG_MAGIC      equ     $4E363853       ; "N68S"
+STREAM_MAGIC    equ     $4E363852       ; "N68R": a register stream
+
+; A register stream's header (docs/manual/35-songs.md)
+R_VOICES        equ     $06             ; W  the voices it writes to (as H_CHANNELS)
+R_RATE          equ     $08             ; L  frames a second, 16.16
+R_FRAMES        equ     $10             ; L
+R_FIRST         equ     $14             ; L  the first frame's offset
+R_LOOP          equ     $18             ; L  the offset of the frame it goes round to, 0 = none
+R_LOOPFRAME     equ     $1C             ; L  that frame's number
 
 ; ============================================================================
 ; From TRAP #1
@@ -134,9 +147,12 @@ SONG_MAGIC      equ     $4E363853       ; "N68S"
 ; Out: D0 = 0 or ERR_NOT_SONG.
 music_play:
         movem.l d1-d7/a0-a6,-(sp)
+        cmp.l   #STREAM_MAGIC,(a0)
+        beq     .stream
         cmp.l   #SONG_MAGIC,(a0)
         bne     .bad
         bsr     music_halt
+        clr.b   (m_stream).w
         move.l  a0,a3
         move.l  a3,(m_song).w
         move.b  d1,(m_loop).w
@@ -201,6 +217,42 @@ music_play:
 .out:   movem.l (sp)+,d1-d7/a0-a6
         rts
 
+        ; A register stream: its voices silenced, its frames from the first, at its rate
+.stream:
+        bsr     music_halt
+        move.l  a0,(m_song).w
+        move.b  d1,(m_loop).w
+        move.w  R_VOICES(a0),(m_channels).w
+        st      (m_stream).w
+        clr.l   (m_frame).w
+        move.l  R_FIRST(a0),d0
+        add.l   a0,d0
+        move.l  d0,(m_sptr).w
+        lea     AUD,a4
+        moveq   #0,d7
+.svoice:
+        cmp.w   (m_channels).w,d7
+        bhs.s   .silent
+        move.l  #CMD_CUT,AUD_CMD(a4)
+        lea     AUD_VOICE(a4),a4
+        addq.w  #1,d7
+        bra.s   .svoice
+.silent:
+        st      (m_playing).w
+        lea     music_irq(pc),a1
+        move.l  a1,(VEC_LEVEL5).w
+        or.l    #1<<IRQ_TIMER,SYS+SYS_IRQ_ENABLE
+        fmove.x fp0,-(sp)                       ; the timer's period: the audio's rate over the
+        fmove.l AUD+AUD_GLOBAL+AUD_RATE,fp0     ; stream's, in samples, 16.16 (both rates are)
+        fmul.l  #65536,fp0
+        fmul.l  #65536,fp0
+        fdiv.l  R_RATE(a0),fp0
+        fmove.l fp0,SYS+SYS_TIMER_PERIOD
+        fmove.x (sp)+,fp0
+        move.l  #TIMER_RUN|TIMER_SYNC|TIMER_NOW,SYS+SYS_TIMER_CTRL
+        moveq   #0,d0
+        bra     .out
+
 ; Stops the song and releases its voices.
 music_halt:
         clr.l   SYS+SYS_TIMER_CTRL
@@ -225,10 +277,25 @@ music_position:
         moveq   #-1,d0
         tst.b   (m_playing).w
         beq.s   .done
+        tst.b   (m_stream).w
+        bne.s   .stream
         move.w  (m_posorder).w,d0
         swap    d0
         move.w  (m_posrow).w,d0
 .done:  rts
+.stream:                                        ; a stream: the second, and the frame in it
+        movem.l d1/a0,-(sp)
+        move.l  (m_song).w,a0
+        move.l  R_RATE(a0),d1
+        swap    d1
+        tst.w   d1
+        bne.s   .rate
+        moveq   #1,d1
+.rate:  move.l  (m_frame).w,d0
+        divu.w  d1,d0
+        swap    d0
+        movem.l (sp)+,d1/a0
+        rts
 
 ; ============================================================================
 ; The timer interrupt: one tick
@@ -260,6 +327,8 @@ music_irq:
 ; TrackTick. The subroutines may use D0–D6, A0–A2 and FP0–FP3, but
 ; preserve D7 (the channel), A3 (the song), A4 (the voice), A5 (the channel) and A6.
 music_tick:
+        tst.b   (m_stream).w
+        bne     stream_tick
         move.l  (m_song).w,a3
         tst.w   (m_tick).w
         bne.s   .effects
@@ -290,6 +359,43 @@ music_tick:
 .advance:
         clr.b   (m_repeatrow).w
         bra     advance_row
+
+; A register stream's frame: its writes to the voices (voice.b, register / 4.b with bit 7 set when the
+; value is an offset in the song, value.l), then the next frame's; at the end round to the loop's
+; frame, or the song is over.
+stream_tick:
+        move.l  (m_song).w,a3
+        move.l  (m_sptr).w,a0
+        move.w  (a0)+,d0
+        cmp.w   #$FFFF,d0
+        bne.s   .frame
+        tst.b   (m_loop).w
+        beq     music_halt
+        move.l  R_LOOP(a3),d1
+        beq     music_halt
+        lea     (a3,d1.l),a0
+        move.l  R_LOOPFRAME(a3),(m_frame).w
+        move.w  (a0)+,d0
+        cmp.w   #$FFFF,d0
+        beq     music_halt
+.frame: lea     AUD,a1
+        bra.s   .next
+.write: moveq   #0,d1
+        move.b  (a0)+,d1                        ; the voice
+        lsl.w   #8,d1                           ; (AUD_VOICE apart)
+        moveq   #0,d2
+        move.b  (a0)+,d2                        ; the register
+        move.l  (a0)+,d3
+        bclr    #7,d2
+        beq.s   .plain
+        add.l   a3,d3                           ; an address in the song
+.plain: lsl.w   #2,d2
+        add.w   d2,d1
+        move.l  d3,(a1,d1.w)
+.next:  dbf     d0,.write
+        move.l  a0,(m_sptr).w
+        addq.l  #1,(m_frame).w
+        rts
 
 ; Calls the routine A0 for each channel in the song.
 each_channel:

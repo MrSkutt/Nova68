@@ -48,7 +48,7 @@ It follows AMOS Like Basic, so its manual applies; this is a summary.
 | `INC v`, `DEC v`, `SWAP a, b` | |
 | `WAIT VBL`, `WAIT ms` | Waits for the next frame (and with `DOUBLE BUFFER` shows what has been drawn), or a time |
 | `RANDOMIZE n` | Starts the random numbers from n |
-| `TRACK LOAD "song.n68s"`, `TRACK PLAY`, `TRACK STOP`, `TRACK LOOP 0/1` | Plays a song with the ROM's player: an `.n68s`, or a tracker song (`.amostrk`), a MOD or an XM, which the host makes one as it loads it |
+| `TRACK LOAD "song.n68s"`, `TRACK PLAY`, `TRACK STOP`, `TRACK LOOP 0/1` | Plays a song with the ROM's player: an `.n68s`, or a tracker song (`.amostrk`), a MOD, an XM or a YM, which the host makes one as it loads it |
 | `PALETTE n, $RRGGBB`, `BACKDROP $RRGGBB` | Colours of the video chip |
 | `POKE a, v`, `DOKE`, `LOKE` | Writes a byte, word or long to memory |
 | `ASM` … `END ASM` | 68k assembler, as it is, in the middle of the program |

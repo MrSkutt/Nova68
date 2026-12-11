@@ -4698,7 +4698,7 @@ load_song:
         move.l  d1,d0
 .fits:  move.l  d0,W_TEXTLEN(a3)
         move.l  W_TEXT(a3),a0
-        cmp.l   #"N68S",(a0)
+        bsr     is_song                         ; (a tracker's song, or a register stream)
         bne.s   .fail
         moveq   #0,d0
         bra.s   .done
@@ -4718,7 +4718,7 @@ play_song:
         cmp.l   d1,d0                           ; (too large for it: not played)
         bhi.s   .done
         move.l  song_buf,a0
-        cmp.l   #"N68S",(a0)
+        bsr     is_song
         bne.s   .done
         moveq   #1,d1                           ; round and round
         rom     ROM_MUSICPLAY
@@ -4738,6 +4738,13 @@ read_song:
         move.l  #HOST_SONG,HOST+HOST_CMD
         move.l  HOST+HOST_RESULT,d0
         rts
+
+; Z set if A0 is a song the ROM plays: "N68S" (a tracker's), or "N68R" (a register stream: a YM's)
+is_song:
+        cmp.l   #"N68S",(a0)
+        beq.s   .yes
+        cmp.l   #"N68R",(a0)
+.yes:   rts
 
 ; Window A3's song's path into file_buf
 song_path:
@@ -13461,6 +13468,7 @@ extensions:
         dc.b    "wav",0,I_MUSIC
         dc.b    "mod",0,I_MUSIC
         dc.b    "xm",0,I_MUSIC
+        dc.b    "ym",0,I_MUSIC
         dc.b    0
 
 txt_m_novaos:   dc.b    "NovaOS",0
@@ -13586,7 +13594,7 @@ txt_row:        dc.b    ", row ",0
 ext_png:        dc.b    "png",0
 ext_n68i:       dc.b    "n68i",0
 ext_n68s:       dc.b    "n68s",0
-song_exts:      dc.b    "n68s",0,"amostrk",0,"mod",0,"xm",0,0   ; the songs the player plays
+song_exts:      dc.b    "n68s",0,"amostrk",0,"mod",0,"xm",0,"ym",0,0    ; the songs the player plays
 txt_drive:      dc.b    "Nova HD",0
 txt_about_title:
                 dc.b    "About NovaOS",0

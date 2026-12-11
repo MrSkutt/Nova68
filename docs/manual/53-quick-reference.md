@@ -337,7 +337,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_DELETE` | `14` | ARG0 = path, a folder with all in it, for good → 0 |
 | `HOST_BUILD` | `15` | ARG0 = a source (.bas, .s), ARG1 = a buffer (256 bytes) → 0 its .n68 beside |
 | `HOST_BUILT` | `16` | → 1 still being built, 0 built, ERR_BUILD: the first error's line.l (0 if |
-| `HOST_SONG` | `17` | ARG0 = a song: .n68s, or a tracker song (.amostrk), a MOD or an XM made |
+| `HOST_SONG` | `17` | ARG0 = a song: .n68s, or a tracker song (.amostrk), a MOD, an XM or a YM |
 | `ERR_NOT_FOUND` | `-1` |  |
 | `ERR_BAD_HANDLE` | `-2` |  |
 | `ERR_ACCESS` | `-3` |  |

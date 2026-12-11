@@ -1,0 +1,317 @@
+namespace Nova68.Music;
+
+/// <summary>
+/// Unpacks an LHA archive's first file, -lh5- (or -lh0-, stored), as YM songs are packed: the
+/// header (levels 0, 1 and 2), and the decoder after Haruhiko Okumura's ar002, the one LHA uses.
+/// The file's CRC-16 is checked.
+/// </summary>
+public static class Lha
+{
+    /// <summary>Whether the bytes start as an LHA archive does: "-lh?-" after the header's size.</summary>
+    public static bool IsLha(byte[] b) =>
+        b.Length > 22 && b[2] == '-' && b[3] == 'l' && b[4] == 'h' && b[6] == '-';
+
+    /// <summary>The archive's first file, unpacked.</summary>
+    /// <exception cref="InvalidDataException">Not an archive this reads, or its file is damaged.</exception>
+    public static byte[] Unpack(byte[] b)
+    {
+        if (!IsLha(b)) throw new InvalidDataException("not an LHA archive");
+        var method = (char)b[5];
+        var packed = U32(b, 7);
+        var size = U32(b, 11);
+        var level = b[20];
+        int data;
+        int crc;
+        switch (level)
+        {
+            case 0:
+            case 1:
+            {
+                var nameLength = b[21];
+                // A level 0 header is its fields and the name: so it is counted, not read (some copies
+                // have its size and the packed size worn away), and the packed part is what follows
+                var headerSize = level == 0 ? 24 + nameLength : b[0] + 2;
+                crc = U16(b, 22 + nameLength);
+                data = headerSize;
+                if (level == 0 && (packed < 0 || data + packed > b.Length)) packed = b.Length - data;
+                if (level == 1)
+                {
+                    // the extended headers follow, counted in the packed size
+                    var next = U16(b, headerSize - 2);
+                    while (next > 0)
+                    {
+                        if (data + next > b.Length) throw new InvalidDataException("the archive ends in its header");
+                        packed -= next;
+                        var size2 = next;
+                        next = U16(b, data + size2 - 2);
+                        data += size2;
+                    }
+                }
+                break;
+            }
+            case 2:
+            {
+                var headerSize = U16(b, 0);
+                crc = U16(b, 21);
+                data = headerSize;
+                break;
+            }
+            default:
+                throw new InvalidDataException($"an LHA header of level {level}");
+        }
+        if (data + packed > b.Length) throw new InvalidDataException("the archive is cut short");
+        byte[] output = method switch
+        {
+            '0' => b.AsSpan(data, size).ToArray(),
+            '5' => new Lh5(b, data, data + packed).Decode(size),
+            _ => throw new InvalidDataException($"-lh{method}- packing"),
+        };
+        if (Crc16(output) != crc) throw new InvalidDataException("the packed file is damaged (its CRC)");
+        return output;
+    }
+
+    private static int U16(byte[] b, int o) => b[o] | b[o + 1] << 8;
+    private static int U32(byte[] b, int o) => b[o] | b[o + 1] << 8 | b[o + 2] << 16 | b[o + 3] << 24;
+
+    /// <summary>LHA's CRC-16 (polynomial 0xA001, reflected, from 0).</summary>
+    public static int Crc16(byte[] data)
+    {
+        var crc = 0;
+        foreach (var x in data)
+        {
+            crc ^= x;
+            for (var k = 0; k < 8; k++) crc = (crc & 1) != 0 ? crc >> 1 ^ 0xA001 : crc >> 1;
+        }
+        return crc;
+    }
+
+    /// <summary>The -lh5- decoder: LZSS in an 8 KB window, its codes Huffman-coded in blocks.</summary>
+    private sealed class Lh5(byte[] input, int start, int end)
+    {
+        private const int DicBit = 13, DicSize = 1 << DicBit, MaxMatch = 256, Threshold = 3;
+        private const int NC = 255 + MaxMatch + 2 - Threshold, CBit = 9;
+        private const int NP = DicBit + 1, PBit = 4, NT = 16 + 3, TBit = 5, NPT = NT;
+
+        private int _pos = start;
+        private int _bitBuf, _subBitBuf, _bitCount;
+        private int _blockSize;
+        private readonly byte[] _cLen = new byte[NC], _ptLen = new byte[NPT];
+        private readonly int[] _cTable = new int[4096], _ptTable = new int[256];
+        private readonly int[] _left = new int[2 * NC - 1], _right = new int[2 * NC - 1];
+
+        public byte[] Decode(int size)
+        {
+            var output = new byte[size];
+            var window = new byte[DicSize];
+            var w = 0;
+            FillBuf(16);
+            for (var n = 0; n < size;)
+            {
+                var c = DecodeC();
+                if (c <= 255)
+                {
+                    window[w] = output[n++] = (byte)c;
+                    w = (w + 1) & (DicSize - 1);
+                }
+                else
+                {
+                    var length = c - (256 - Threshold);
+                    var from = (w - DecodeP() - 1) & (DicSize - 1);
+                    for (var k = 0; k < length && n < size; k++)
+                    {
+                        var x = window[from];
+                        from = (from + 1) & (DicSize - 1);
+                        window[w] = output[n++] = x;
+                        w = (w + 1) & (DicSize - 1);
+                    }
+                }
+            }
+            return output;
+        }
+
+        private int NextByte() => _pos < end ? input[_pos++] : 0;
+
+        private void FillBuf(int n)
+        {
+            _bitBuf = (_bitBuf << n) & 0xFFFF;
+            while (n > _bitCount)
+            {
+                n -= _bitCount;
+                _bitBuf |= (_subBitBuf << n) & 0xFFFF;
+                _subBitBuf = NextByte();
+                _bitCount = 8;
+            }
+            _bitCount -= n;
+            _bitBuf |= _subBitBuf >> _bitCount;
+            _subBitBuf &= (1 << _bitCount) - 1;
+        }
+
+        private int GetBits(int n)
+        {
+            var x = _bitBuf >> (16 - n);
+            FillBuf(n);
+            return x;
+        }
+
+        private int DecodeC()
+        {
+            if (_blockSize == 0)
+            {
+                _blockSize = GetBits(16);
+                ReadPtLen(NT, TBit, 3);
+                ReadCLen();
+                ReadPtLen(NP, PBit, -1);
+            }
+            _blockSize--;
+            var j = _cTable[_bitBuf >> 4];
+            if (j >= NC)
+            {
+                var mask = 1 << 3;
+                do
+                {
+                    j = (_bitBuf & mask) != 0 ? _right[j] : _left[j];
+                    mask >>= 1;
+                } while (j >= NC);
+            }
+            FillBuf(_cLen[j]);
+            return j;
+        }
+
+        private int DecodeP()
+        {
+            var j = _ptTable[_bitBuf >> 8];
+            if (j >= NP)
+            {
+                var mask = 1 << 7;
+                do
+                {
+                    j = (_bitBuf & mask) != 0 ? _right[j] : _left[j];
+                    mask >>= 1;
+                } while (j >= NP);
+            }
+            FillBuf(_ptLen[j]);
+            if (j != 0) j = (1 << (j - 1)) + GetBits(j - 1);
+            return j;
+        }
+
+        private void ReadPtLen(int nn, int nBit, int special)
+        {
+            var n = GetBits(nBit);
+            if (n == 0)
+            {
+                var c = GetBits(nBit);
+                Array.Clear(_ptLen, 0, nn);
+                Array.Fill(_ptTable, c);
+                return;
+            }
+            var i = 0;
+            while (i < n && i < NPT)
+            {
+                var c = _bitBuf >> 13;
+                if (c == 7)
+                {
+                    var mask = 1 << 12;
+                    while ((mask & _bitBuf) != 0) { mask >>= 1; c++; }
+                }
+                FillBuf(c < 7 ? 3 : c - 3);
+                _ptLen[i++] = (byte)c;
+                if (i == special)
+                {
+                    var zeros = GetBits(2);
+                    while (--zeros >= 0 && i < NPT) _ptLen[i++] = 0;
+                }
+            }
+            while (i < nn) _ptLen[i++] = 0;
+            MakeTable(nn, _ptLen, 8, _ptTable);
+        }
+
+        private void ReadCLen()
+        {
+            var n = GetBits(CBit);
+            if (n == 0)
+            {
+                var c = GetBits(CBit);
+                Array.Clear(_cLen);
+                Array.Fill(_cTable, c);
+                return;
+            }
+            var i = 0;
+            while (i < n && i < NC)
+            {
+                var c = _ptTable[_bitBuf >> 8];
+                if (c >= NT)
+                {
+                    var mask = 1 << 7;
+                    do
+                    {
+                        c = (_bitBuf & mask) != 0 ? _right[c] : _left[c];
+                        mask >>= 1;
+                    } while (c >= NT);
+                }
+                FillBuf(_ptLen[c]);
+                if (c <= 2)
+                {
+                    c = c == 0 ? 1 : c == 1 ? GetBits(4) + 3 : GetBits(CBit) + 20;
+                    while (--c >= 0 && i < NC) _cLen[i++] = 0;
+                }
+                else _cLen[i++] = (byte)(c - 2);
+            }
+            while (i < NC) _cLen[i++] = 0;
+            MakeTable(NC, _cLen, 12, _cTable);
+        }
+
+        /// <summary>The decoding table for the code lengths: short codes looked up, long ones by a tree.</summary>
+        private void MakeTable(int nChar, byte[] bitLen, int tableBits, int[] table)
+        {
+            var count = new int[17];
+            var weight = new int[17];
+            var startAt = new int[18];
+            for (var i = 0; i < nChar; i++)
+                if (bitLen[i] <= 16) count[bitLen[i]]++;
+            for (var i = 1; i <= 16; i++) startAt[i + 1] = startAt[i] + (count[i] << (16 - i));
+            if (startAt[17] != 1 << 16) throw new InvalidDataException("the packed file is damaged (a bad table)");
+            var jutBits = 16 - tableBits;
+            for (var i = 1; i <= tableBits; i++)
+            {
+                startAt[i] >>= jutBits;
+                weight[i] = 1 << (tableBits - i);
+            }
+            for (var i = tableBits + 1; i <= 16; i++) weight[i] = 1 << (16 - i);
+            var from = startAt[tableBits + 1] >> jutBits;
+            for (var k = from; k < 1 << tableBits; k++) table[k] = 0;
+            var avail = nChar;
+            var mask = 1 << (15 - tableBits);
+            for (var ch = 0; ch < nChar; ch++)
+            {
+                int len = bitLen[ch];
+                if (len == 0) continue;
+                var nextCode = startAt[len] + weight[len];
+                if (len <= tableBits)
+                {
+                    for (var i = startAt[len]; i < nextCode; i++) table[i] = ch;
+                }
+                else
+                {
+                    // the path through the tree: the slot is table[k >> jutBits], then left or right
+                    var k = startAt[len];
+                    var arr = table;
+                    var idx = k >> jutBits;
+                    for (var i = len - tableBits; i != 0; i--)
+                    {
+                        if (arr[idx] == 0)
+                        {
+                            _right[avail] = _left[avail] = 0;
+                            arr[idx] = avail++;
+                        }
+                        var node = arr[idx];
+                        if ((k & mask) != 0) { arr = _right; idx = node; }
+                        else { arr = _left; idx = node; }
+                        k <<= 1;
+                    }
+                    arr[idx] = ch;
+                }
+                startAt[len] = nextCode;
+            }
+        }
+    }
+}
