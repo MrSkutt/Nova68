@@ -1007,6 +1007,45 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void A_double_click_on_a_file_opens_the_app_in_system_apps_whose_header_lists_its_extension()
+    {
+        var dir = DriveWith("note.abc", "hello"u8.ToArray());
+        try
+        {
+            // an app for .abc and .def files: what it is given, at $200000
+            Build(Path.Combine(dir, "system", "apps", "abc.s"), """
+                        include "nova68.i"
+                        text
+                        dc.l    "NAPP"
+                        dc.l    event
+                        dc.w    120,60
+                        dc.l    title
+                        dc.l    0
+                        dc.l    types
+                event:  cmp.l   #EV_FILE,d0
+                        bne.s   .none
+                        move.l  d2,$200000
+                        move.l  d1,a0
+                        lea     $200004,a1
+                .copy:  move.b  (a0)+,(a1)+
+                        bne.s   .copy
+                .none:  moveq   #0,d0
+                        rts
+                        data
+                title:  dc.b    "ABC",0
+                types:  dc.b    "def",0,"abc",0,0
+                """);
+            File.Move(Path.Combine(dir, "system", "apps", "abc.n68"), Path.Combine(dir, "system", "apps", "abc.app"));
+            using var m = Boot(dir);
+            OpenSecond(m);                                      // note.abc, after system/
+            for (var i = 0; i < 10; i++) m.RunFrame();
+            Assert.Equal(0u, m.Bus.Read32(0x200000));           // opened with it
+            Assert.Equal("/note.abc", System.Text.Encoding.ASCII.GetString(m.Bus.Ram, 0x200004, 64).Split('\0')[0]);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Save_Desktop_keeps_the_windows_for_a_hard_reset_while_a_reset_keeps_them_as_they_were()
     {
         var dir = DriveWith("a.txt", "a"u8.ToArray());

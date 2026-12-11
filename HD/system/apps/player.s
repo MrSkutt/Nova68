@@ -1,8 +1,8 @@
 ; Player: NovaOS's music player, an app (see the manual's Apps).
 ;
 ; NovaOS opens it when a song is double-clicked (.n68s, a tracker song, a MOD, an XM, a YM or a
-; SID) and gives it the song (EV_FILE): the songs in its folder go on its list, that one plays,
-; then the next. Songs, or a folder of them, dropped on its window go on the list too. The host
+; SID: the kinds its header's APP_TYPES lists) and gives it the song (EV_FILE): the songs in its
+; folder go on its list, that one plays, then the next. Songs, or a folder of them, dropped on its window go on the list too. The host
 ; makes an .n68s of each song (HOST_SONG), and the ROM plays it (ROM_MUSICPLAY).
 ;
 ; Space plays or stops, ← and → play the song before and after, the wheel scrolls the list.
@@ -41,6 +41,7 @@ C_GREEN         equ     24                      ; … and on
         dc.w    W,H
         dc.l    title
         dc.l    SONG_MAX                        ; memory after its BSS: the song that plays
+        dc.l    song_exts                       ; the files it opens: songs
 
 ; D0 = what happened, D1, D2 its values → D0 = the answer
 event:  cmp.l   #EV_DRAW,d0
@@ -680,7 +681,7 @@ txt_position:   dc.b    "Position ",0
 txt_of:         dc.b    " of ",0
 txt_row:        dc.b    ", row ",0
 icons_path:     dc.b    "/system/icons.bin",0
-song_exts:      dc.b    "n68s",0,"amostrk",0,"mod",0,"xm",0,"ym",0,"sid",0,0
+song_exts:      dc.b    "n68s",0,"amostrk",0,"mod",0,"xm",0,"ym",0,"sid",0,0    ; (APP_TYPES)
         even
 
         bss

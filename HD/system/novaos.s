@@ -158,6 +158,7 @@ KIND_MUSIC      equ     5                       ; (the player before it was an a
 KIND_ALERT      equ     6                       ; Empty Trash: asked first
 KIND_PANEL      equ     7                       ; the Control Panel
 KIND_APP        equ     8                       ; an app (.app): a program NovaOS calls, in this window
+TYPES_MAX       equ     128                     ; an app's kinds of file (APP_TYPES): their bytes, at most
 APP_POOL        equ     $2C00000                ; the apps' rooms, each as large as its app takes: 44 MB
 STATUS_H        equ     16                      ; a text window's status line
 UNDO_MAX        equ     $20000                  ; a text's edits kept, to be undone
@@ -5010,6 +5011,97 @@ app_drop:
         movem.l (sp)+,d0-d2/a0-a3
         rts
 
+; The app in system/apps/ that opens the file A0 (its name, or its path): the first whose header's
+; APP_TYPES has its extension → A1 = its path from the drive's top, Z set; Z clear if none has it.
+; The folder is read each time, so an app put there opens its files at once
+app_for:
+        movem.l d0/d4/a0/a2,-(sp)
+        move.l  a0,a2
+        moveq   #0,d4                           ; the entry
+.entry: move.l  #apps_dir,HOST+HOST_ARG0
+        move.l  d4,HOST+HOST_ARG1
+        move.l  #types_info,HOST+HOST_ARG2
+        move.l  #HOST_DIRINFO,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        ble.s   .none
+        addq.l  #1,d4
+        cmp.l   #-1,types_info                  ; a folder: not an app
+        beq.s   .entry
+        lea     types_info+8,a0
+        lea     ext_app,a1
+        bsr     has_ext
+        bne.s   .entry
+        lea     app_found,a1                    ; "/system/apps/" and its name
+        move.b  #'/',(a1)+
+        lea     apps_dir,a0
+        bsr     copy_str
+        lea     types_info+8,a0
+        bsr     copy_str
+        bsr     read_types                      ; → types_buf
+        bne.s   .entry
+        lea     types_buf,a1
+.ext:   tst.b   (a1)
+        beq.s   .entry
+        move.l  a2,a0
+        bsr     has_ext
+        beq.s   .found
+.skip:  tst.b   (a1)+
+        bne.s   .skip
+        bra.s   .ext
+.found: lea     app_found+1,a1                  ; (from the drive's top, as windows have it)
+        moveq   #0,d0                           ; (Z set)
+        bra.s   .done
+.none:  moveq   #1,d0
+.done:  movem.l (sp)+,d0/d4/a0/a2               ; (the flags kept)
+        rts
+
+; The app app_found's kinds of file (APP_TYPES: extensions, each ending with 0, then an empty one)
+; into types_buf → Z set if it has some
+read_types:
+        movem.l d0-d4/a0,-(sp)
+        clr.w   types_buf
+        lea     app_found,a0
+        moveq   #MODE_READ,d1
+        rom     ROM_OPEN
+        tst.l   d0
+        bmi.s   .no
+        move.l  d0,d4
+        move.l  d4,d1
+        lea     app_peek,a0
+        moveq   #28+APP_TYPES+4,d2              ; its header, and the app's
+        rom     ROM_READ
+        cmp.l   d2,d0
+        bne.s   .close
+        cmp.w   #$601A,app_peek
+        bne.s   .close
+        cmp.l   #"NAPP",app_peek+28
+        bne.s   .close
+        move.l  app_peek+28+APP_TYPES,d2        ; where the list is, from its text's start
+        beq.s   .close
+        move.l  app_peek+2,d0                   ; (in its text or data)
+        add.l   app_peek+6,d0
+        cmp.l   d0,d2
+        bhs.s   .close
+        add.l   #28,d2
+        move.l  d4,d1
+        moveq   #SEEK_SET,d3
+        rom     ROM_SEEK
+        move.l  d4,d1
+        lea     types_buf,a0
+        move.l  #TYPES_MAX,d2
+        rom     ROM_READ
+        tst.l   d0
+        bmi.s   .close
+        clr.b   (a0,d0.l)                       ; (a list cut short still ends)
+        clr.b   1(a0,d0.l)
+.close: move.l  d4,d1
+        rom     ROM_CLOSE
+.no:    tst.b   types_buf
+        seq     d0                              ; (Z set if there are some)
+        tst.b   d0
+        movem.l (sp)+,d0-d4/a0
+        rts
+
 ; Each app told a frame has gone (EV_TICK)
 tick_apps:
         movem.l d0-d2/d7/a3,-(sp)
@@ -6986,7 +7078,14 @@ open_file:
         lea     path_buf,a0
         bsr     launch
         bra     .done
-.other: move.l  a2,a0                           ; Basic or assembler: built, if it has to be, and
+.other: move.l  a2,a0                           ; an app's kind of file (its APP_TYPES): opened
+        bsr     app_for                         ; with that app
+        bne.s   .builtin
+        lea     path_buf,a0
+        bsr     open_in_app
+        bra     .done
+.builtin:
+        move.l  a2,a0                           ; Basic or assembler: built, if it has to be, and
         bsr     is_source                       ; run; with Cmd, Ctrl or Alt, shown as text
         bne.s   .notbas
         move.w  INP+INP_MODS,d1
@@ -7008,22 +7107,8 @@ open_file:
         bsr     open_picture
         bra.s   .done
 .notpic:
-        cmp.w   #I_MUSIC,d0                     ; a song: .n68s, or one the host makes one (a tracker
-        bne.s   .text                           ; song, a MOD, an XM)
-        lea     song_exts,a1
-.songext:
-        tst.b   (a1)
+        cmp.w   #I_MUSIC,d0                     ; a song with no app to play it (the player gone)
         beq.s   .cannot
-        bsr     has_ext
-        beq.s   .song
-.nextext:
-        tst.b   (a1)+
-        bne.s   .nextext
-        bra.s   .songext
-.song:  lea     path_buf,a0                     ; played by the player, an app
-        lea     player_app,a1
-        bsr     open_in_app
-        bra.s   .done
 .text:  lea     path_buf,a0                     ; the rest as text
         bsr     open_text
         bra.s   .done
@@ -13982,8 +14067,7 @@ ext_png:        dc.b    "png",0
 ext_app:        dc.b    "app",0
 ext_n68i:       dc.b    "n68i",0
 ext_n68s:       dc.b    "n68s",0
-song_exts:      dc.b    "n68s",0,"amostrk",0,"mod",0,"xm",0,"ym",0,"sid",0,0    ; the songs the player plays
-player_app:     dc.b    "system/apps/player.app",0                              ; the player, an app
+apps_dir:       dc.b    "system/apps/",0        ; the apps that open files (APP_TYPES)
 txt_drive:      dc.b    "Nova HD",0
 txt_about_title:
                 dc.b    "About NovaOS",0
@@ -14012,8 +14096,11 @@ frame:      ds.l    1
 heap:       ds.l    1
 app_mem:    ds.l    1                           ; the apps' rooms (APP_POOL)
 app_path:   ds.b    PATH_MAX+2
-app_peek:   ds.l    12                          ; a program's header and its first long: "NAPP"?
+app_peek:   ds.l    16                          ; a program's header and its first long: "NAPP"?
 doc_path:   ds.b    PATH_MAX+2                  ; a file given to an app (EV_FILE)
+app_found:  ds.b    PATH_MAX+2                  ; the app that opens a file ("/system/apps/…")
+types_info: ds.b    ENTRY                       ; (an entry of system/apps/)
+types_buf:  ds.b    TYPES_MAX+2                 ; an app's kinds of file (APP_TYPES)
 heap_start: ds.l    1                           ; where the heap starts, when NovaOS starts again
 start_sp:   ds.l    1
 entry_kind: ds.l    1
