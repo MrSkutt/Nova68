@@ -29,7 +29,7 @@ def library(path, name, **changes):
 INSTRUMENTS = [
     library('Bass/Fat Saw Bass', 'Neon Bass', Volume=0.36, Decay=180, Sustain=55, Release=40, Cutoff=650,
             Resonance=42, FilterEnvDepth=1700, FilterEnvDecay=150),
-    library('Drums/808 Kick', 'Kick', Volume=0.38),
+    library('Drums/808 Kick', 'Kick', Volume=0.5),          # (played on C-3: down to 49 Hz)
     library('Drums/Snare', 'Snare', Volume=0.26, EchoMix=14, EchoTime=110, EchoFeedback=25),
     library('Drums/Clap', 'Clap', Volume=0.22),
     library('Drums/Closed Hihat', 'Hat', Volume=0.14),
