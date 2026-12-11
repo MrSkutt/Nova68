@@ -45,10 +45,20 @@ public sealed unsafe class MachineWindow : IDisposable
         if (!SDL_Init(SDL_InitFlags.SDL_INIT_VIDEO | SDL_InitFlags.SDL_INIT_GAMEPAD))
             throw new InvalidOperationException($"SDL_Init: {SDL_GetError()}");
 
+        // As it was when it was last closed: its size, its place (if that is on a screen still), its scaling
+        var kept = WindowSettings.Load();
+        if (kept is not null)
+        {
+            (width, height) = (kept.Width, kept.Height);
+            if (Enum.TryParse<Scaling>(kept.Scale, out var scale)) Scale = scale;
+        }
         _window = SDL_CreateWindow(title, width, height,
             SDL_WindowFlags.SDL_WINDOW_RESIZABLE | SDL_WindowFlags.SDL_WINDOW_HIGH_PIXEL_DENSITY);
         if (_window == null)
             throw new InvalidOperationException($"SDL_CreateWindow: {SDL_GetError()}");
+        if (kept is { X: { } x, Y: { } y } && OnAScreen(x, y, width, height))
+            SDL_SetWindowPosition(_window, x, y);
+        KeepPlace();
 
         SetIcon();
 
@@ -83,6 +93,11 @@ public sealed unsafe class MachineWindow : IDisposable
 
                 case SDL_EventType.SDL_EVENT_WINDOW_RESIZED:
                     if (Scale == Scaling.PixelPerfect) _snapAt = _clock.Elapsed.TotalSeconds + 0.4;
+                    KeepPlace();
+                    break;
+
+                case SDL_EventType.SDL_EVENT_WINDOW_MOVED:
+                    KeepPlace();
                     break;
 
                 case SDL_EventType.SDL_EVENT_DROP_FILE:
@@ -716,6 +731,31 @@ public sealed unsafe class MachineWindow : IDisposable
         public static extern void SendSize(IntPtr receiver, IntPtr selector, Size size);
     }
 
+    // ── Kept for the next start ──────────────────────────────────────
+
+    private (int X, int Y, int W, int H) _place;
+
+    /// <summary>The window's place and size as it is now, unless it fills the screen.</summary>
+    private void KeepPlace()
+    {
+        if (_fullscreen || (SDL_GetWindowFlags(_window) & SDL_WindowFlags.SDL_WINDOW_FULLSCREEN) != 0) return;
+        int x, y, w, h;
+        SDL_GetWindowPosition(_window, &x, &y);
+        SDL_GetWindowSize(_window, &w, &h);
+        if (w > 0 && h > 0) _place = (x, y, w, h);
+    }
+
+    /// <summary>Whether a window at <paramref name="x"/>, <paramref name="y"/> would have its title bar on a screen.</summary>
+    private static bool OnAScreen(int x, int y, int w, int h)
+    {
+        var rect = new SDL_Rect { x = x, y = y, w = w, h = h };
+        var display = SDL_GetDisplayForRect(&rect);
+        SDL_Rect usable;
+        if (display == 0 || !SDL_GetDisplayUsableBounds(display, &usable)) return false;
+        return x + 40 > usable.x && x + Math.Min(w, 200) - 40 < usable.x + usable.w
+            && y >= usable.y - 40 && y < usable.y + usable.h - 40;
+    }
+
     private void ToggleFullscreen()
     {
         _fullscreen = !_fullscreen;
@@ -724,6 +764,7 @@ public sealed unsafe class MachineWindow : IDisposable
 
     public void Dispose()
     {
+        if (_place.W > 0) WindowSettings.Save(new WindowSettings.Stored(_place.W, _place.H, _place.X, _place.Y, Scale.ToString()));
         if (_frameUnder != null) SDL_DestroyTexture(_frameUnder);
         if (_frameOver != null) SDL_DestroyTexture(_frameOver);
         foreach (var pad in _pads)
