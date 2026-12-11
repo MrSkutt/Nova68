@@ -109,8 +109,15 @@ hello:  dc.b    "Hello, world!",10,0
 | 29 | GfxPicture | A0 = the pixels (a byte each, 0 see-through), D1 = x, D2 = y, D3 = width, D4 = height | The picture drawn |
 | 30 | GuiButton | A0 = its label, D1 = x, D2 = y, D3 = width, D4 = height, D5 = 1 the default (or pressed), 0 not | NovaOS's button |
 | 31 | GuiTheme | A0 = eight colours, or 0 | D0 = the theme's address |
+| 32 | GuiSegments | A0 = the labels one after another (each ending with 0, an empty one after the last), D1 = x, D2 = y, D3 = each one's width, D4 = height, D5 = the one chosen (−1 none) | D0 = how many; the one at a point is (its x − x) / D3 |
+| 33 | GuiCheckbox | A0 = its label, D1 = x, D2 = y, D5 ≠ 0 ticked | D0 = its width with the label (a box 12 × 12, then the label) |
+| 34 | GuiSlider | D1 = x, D2 = y, D3 = width, D5 = its value 0–1000 | A track and a knob, 14 high; the value at a point is (its x − x − 5) × 1000 / (width − 10) |
+| 35 | GuiField | A0 = its text, D1 = x, D2 = y, D3 = width, D4 = height, D5 = the cursor before that letter (−1 none) | A field to type in, its text cut to it |
+| 36 | GuiListRow | A0 = its text, D1 = x, D2 = y, D3 = width, D4 = height, D5 = 0 plain, 1 chosen, 2 a stripe | A list's row |
+| 37 | GuiStepper | A0 = its text, D1 = x, D2 = y, D3 = width, D4 = height | The text between < and > (each end 14 wide, to press) |
+| 38 | GuiHit | D1 = x, D2 = y, D3 = width, D4 = height, D5, D6 = a point | D0 = 1 if the point is in the rectangle, 0 if not |
 
-- **Drawing and controls (23–31)** draw as NovaOS does, with its proportional font (10 rows a letter, UTF-8; style bit 0 bold, bit 1 each letter 6 wide), on a canvas: a picture in memory, a byte a pixel, which is the text screen until a program gives another. They are for programs and for NovaOS's apps, so that these look like NovaOS. The controls' colours are the theme's eight palette indices (`TH_TEXT`, `TH_TEXTDIM`, `TH_ACCENT`, `TH_ONACCENT`, `TH_BUTTON`, `TH_EDGE`, `TH_WINDOW`, `TH_SHADE` in `nova68.i`), NovaOS's by default: a program with its own palette gives its own with GuiTheme.
+- **Drawing and controls (23–38)** draw as NovaOS does, with its proportional font (10 rows a letter, UTF-8; style bit 0 bold, bit 1 each letter 6 wide), on a canvas: a picture in memory, a byte a pixel, which is the text screen until a program gives another. They are for programs and for NovaOS's apps, so that these look like NovaOS. The controls' colours are the theme's eight palette indices (`TH_TEXT`, `TH_TEXTDIM`, `TH_ACCENT`, `TH_ONACCENT`, `TH_BUTTON`, `TH_EDGE`, `TH_WINDOW`, `TH_SHADE` in `nova68.i`), NovaOS's by default: a program with its own palette gives its own with GuiTheme.
 - **WaitVbl** uses `STOP` and sets the interrupt mask to 0 until the call returns. It must not be called from an interrupt routine, and vblank must be enabled in IRQ_ENABLE.
 - **The file functions** go straight to the file interface. Modes and error codes are in [The system, the timer and files](26-system.md).
 - **SetVblHook:** the routine is called with `JSR` from the ROM's vblank routine after the interrupt has been acknowledged, and ends with `RTS`. All registers are saved around the call.
