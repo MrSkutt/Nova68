@@ -1085,6 +1085,31 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void A_click_on_the_menu_bar_right_of_the_last_menu_opens_none()
+    {
+        var dir = DriveWith("x", []);
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Click(int x, int y)
+            {
+                m.Input.MouseMove(x, y); Frames(4);
+                m.Input.MouseButton(0, true); Frames(2);
+                m.Input.MouseButton(0, false); Frames(4);
+            }
+            bool Open() => Enumerable.Range(150, 200).Any(x => Pixel(m, x, 2) == 0x3478F6);   // a menu's name lit
+            Click(400, 8);                                      // far right of Source
+            Assert.False(Open());
+            Click(560, 8);
+            Assert.False(Open());
+            Click(210, 8);                                      // Source itself
+            Assert.True(Open());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Save_Desktop_keeps_the_windows_for_a_hard_reset_while_a_reset_keeps_them_as_they_were()
     {
         var dir = DriveWith("a.txt", "a"u8.ToArray());

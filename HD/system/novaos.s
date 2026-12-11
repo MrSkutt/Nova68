@@ -1301,6 +1301,8 @@ layout_menus:
         addq.w  #1,d2
         cmp.w   #MENUS,d2
         blo.s   .menu
+        sub.w   #18-8,d1                        ; the last one's right edge, lit as it is when open
+        move.w  d1,menu_end
         movem.l (sp)+,d0-d3/a0-a2
         rts
 
@@ -1579,6 +1581,8 @@ menu_item_at:
 ; The menu whose name is at x D0 on the bar → D0, or −1
 menu_title_at:
         movem.l d1-d3/a0-a1,-(sp)
+        cmp.w   menu_end,d0                     ; right of the last: none
+        bge.s   .none
         lea     menu_x,a1
         moveq   #MENUS-1,d1
 .menu:  move.w  d1,d2
@@ -1588,7 +1592,7 @@ menu_title_at:
         cmp.w   d3,d0
         bge.s   .found
         dbf     d1,.menu
-        moveq   #-1,d0
+.none:  moveq   #-1,d0
         bra.s   .done
 .found: tst.w   d1
         bne.s   .ok
@@ -14328,6 +14332,7 @@ menu_hover: ds.w    1
 menu_mw:    ds.w    1
 menu_mh:    ds.w    1
 menu_x:     ds.w    MENUS
+menu_end:   ds.w    1                           ; where the last menu's name ends, lit
 list_size:  ds.w    1
 list_date:  ds.w    1
 clock:      ds.w    1
