@@ -39,6 +39,8 @@ In `HD/examples/apps`: programs that NovaOS runs in a window of their own ([Apps
 | [controls](../../HD/examples/apps/controls/controls.s) | The ROM's controls in an app's window: a button that counts, a box to tick, segments and a slider, each pressed |
 | [calculator](../../HD/examples/apps/calculator/calculator.s) | A calculator for whole numbers, pressed or typed (Return is =, Backspace takes a digit away, Esc clears): an app to start your own from |
 
+NovaOS's music player is an app as well, in `HD/system/apps`: [player](../../HD/system/apps/player.s), a list of songs from a folder or dropped on it, played one after the other, with the memory it asks for (`APP_MEMORY`) for the song.
+
 ## In Nova 68 Basic
 
 In `HD/examples/basic`, with their pictures in `pictures` and sounds in `sounds`:

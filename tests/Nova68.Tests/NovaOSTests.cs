@@ -212,6 +212,8 @@ public class NovaOSTests
         var dir = Path.Combine(Path.GetTempPath(), $"nova68-os-{Guid.NewGuid():N}");
         Directory.CreateDirectory(Path.Combine(dir, "system"));
         File.Copy(Path.Combine(Root(), "HD", "system", "novaos.n68"), Path.Combine(dir, "system", "novaos.n68"));
+        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));     // the player, an app
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "player.app"), Path.Combine(dir, "system", "apps", "player.app"));
         File.WriteAllBytes(Path.Combine(dir, name), data);
         return dir;
     }
@@ -849,8 +851,8 @@ public class NovaOSTests
                 m.Input.MouseButton(0, false); Frames(6);
             }
             void Click(int x, int y) => Drag(x, y, x, y);
-            var px = 106;                                       // the player: cascaded after the drive's window
-            const int Py = 75, Top = Py + 22 + 98, Row = 14, Buttons = Py + 22 + 64 + 11;
+            var px = 140;                                       // the player, an app: in the middle of the screen
+            const int Py = 39, Top = Py + 22 + 98, Row = 14, Buttons = Py + 22 + 64 + 11;
             bool Lit(int row) { m.Input.MouseMove(20, 340); Frames(2); return Pixel(m, px + 8, Top + row * Row + 5) == 0x3478F6; }
             int At() => Enumerable.Range(0, 8).FirstOrDefault(Lit, -1);
             OpenSecond(m);                                      // alpha.mod: the folder's five on its list

@@ -57,6 +57,8 @@ public class YmTests
         var dir = Path.Combine(Path.GetTempPath(), $"nova68-ym-{Guid.NewGuid():N}");
         Directory.CreateDirectory(Path.Combine(dir, "system"));
         File.Copy(Path.Combine(Root(), "HD", "system", "novaos.n68"), Path.Combine(dir, "system", "novaos.n68"));
+        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));     // the player, an app
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "player.app"), Path.Combine(dir, "system", "apps", "player.app"));
         File.WriteAllBytes(Path.Combine(dir, name), song);
         try
         {

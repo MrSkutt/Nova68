@@ -114,6 +114,7 @@ APP_EVENT       equ     4               ; L  its event routine
 APP_W           equ     8               ; W  its contents' width …
 APP_H           equ     10              ; W  … and height
 APP_TITLE       equ     12              ; L  its name (UTF-8), for its window's title bar
+APP_MEMORY      equ     16              ; L  memory it wants after its BSS (not cleared), or 0
 ; What happened (D0)
 EV_OPEN         equ     0               ; its window opened
 EV_DRAW         equ     1               ; draw your contents: D1 = width, D2 = height
@@ -122,6 +123,10 @@ EV_KEY          equ     3               ; its window in front: D1 = a character 
                                         ;   pressed without Cmd or Ctrl (KEY_…, those keep NovaOS's)
 EV_TICK         equ     4               ; once a frame
 EV_CLOSE        equ     5               ; its window closes
+EV_FILE         equ     6               ; a file given to it: D1 = its path ("/Music/song.mod"), D2 = 0 opened
+                                        ;   with it (a double-click), 1 dropped on its window (a folder's path
+                                        ;   ends with /)
+EV_SCROLL       equ     7               ; the wheel over its window: D1 = steps, > 0 down
 ; Its answer (D0): bits
 APP_REDRAW      equ     1               ; draw me again (EV_DRAW)
 APP_CLOSE       equ     2               ; close my window

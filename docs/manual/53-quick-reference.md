@@ -452,12 +452,15 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `APP_W` | `8` | W  its contents' width … |
 | `APP_H` | `10` | W  … and height |
 | `APP_TITLE` | `12` | L  its name (UTF-8), for its window's title bar |
+| `APP_MEMORY` | `16` | L  memory it wants after its BSS (not cleared), or 0 |
 | `EV_OPEN` | `0` | its window opened |
 | `EV_DRAW` | `1` | draw your contents: D1 = width, D2 = height |
 | `EV_PRESS` | `2` | pressed: D1 = x, D2 = y in its contents |
 | `EV_KEY` | `3` | its window in front: D1 = a character typed, or 0 and D2 = a key |
 | `EV_TICK` | `4` | once a frame |
 | `EV_CLOSE` | `5` | its window closes |
+| `EV_FILE` | `6` | a file given to it: D1 = its path ("/Music/song.mod"), D2 = 0 opened |
+| `EV_SCROLL` | `7` | the wheel over its window: D1 = steps, &gt; 0 down |
 | `APP_REDRAW` | `1` | draw me again (EV_DRAW) |
 | `APP_CLOSE` | `2` | close my window |
 | `MODE_READ` | `0` |  |
