@@ -39,11 +39,11 @@
     <NativeFileReference Include="$(NativeDir)/build/generated/m68kops.c" />
   </ItemGroup>
 
-  <!-- The examples' programs, songs, pictures and sources, the drive the page starts with (NovaOS
-       opens them all): examples.zip beside the page -->
+  <!-- HD, the drive the page starts with: NovaOS and the examples' programs, songs, pictures and
+       sources (NovaOS opens them all), as hd.zip beside the page -->
   <Target Name="PackExamples" AfterTargets="Publish">
     <PropertyGroup>
-      <ExamplesDir>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../examples'))</ExamplesDir>
+      <ExamplesDir>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../HD'))</ExamplesDir>
       <ExamplesStage>$(IntermediateOutputPath)examples-drive</ExamplesStage>
     </PropertyGroup>
     <ItemGroup>
@@ -51,7 +51,7 @@
     </ItemGroup>
     <RemoveDir Directories="$(ExamplesStage)" />
     <Copy SourceFiles="@(DriveFile)" DestinationFiles="@(DriveFile->'$(ExamplesStage)/%(RecursiveDir)%(Filename)%(Extension)')" />
-    <ZipDirectory SourceDirectory="$(ExamplesStage)" DestinationFile="$(PublishDir)wwwroot/examples.zip" Overwrite="true" />
+    <ZipDirectory SourceDirectory="$(ExamplesStage)" DestinationFile="$(PublishDir)wwwroot/hd.zip" Overwrite="true" />
     <!-- The include files, for building opened sources: sdk.zip -->
     <ItemGroup>
       <SdkFile Include="$(MSBuildThisFileDirectory)../../sdk/**/*.i;$(MSBuildThisFileDirectory)../../sdk/**/*.s" />

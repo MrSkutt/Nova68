@@ -490,8 +490,8 @@ $RECYCLE.BIN/
 native/build/
 native/bin/
 
-# Written by examples/basic/files.bas when it runs
-examples/basic/hiscore.txt
+# Written by HD/examples/basic/files.bas when it runs
+HD/examples/basic/hiscore.txt
 
 # The app icon (the "Icon" rule above is for macOS folder icons)
 !tools/icon/
@@ -499,15 +499,15 @@ examples/basic/hiscore.txt
 
 # The manual's HTML, made by tools/build_manual.py
 docs/manual/build/
-# Written by examples/basic/blaster when it runs
-examples/basic/blaster/blaster.hi
+# Written by HD/examples/basic/blaster when it runs
+HD/examples/basic/blaster/blaster.hi
 out/
 
 # made by make_assets.py, a look at the graphics
-examples/asm/greenwood/preview.png
+HD/examples/asm/greenwood/preview.png
 
 # the user's own experiments
 Test/
-examples/system/novaos.cfg
+HD/system/novaos.cfg
 # NovaOS's Trash, on whatever drive it runs from
 .trash/

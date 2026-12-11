@@ -1,11 +1,11 @@
 # Builds Nova 68 for the browser (WebAssembly) and publishes it on GitHub Pages:
-# the machine with the examples, at https://mrskutt.github.io/Nova68/
+# the machine with its drive (NovaOS and the examples), at https://mrskutt.github.io/Nova68/
 name: Web
 
 on:
   push:
     branches: [main]
-    paths: ["src/Nova68.Core/**", "src/Nova68.Web/**", "native/**", "rom/**", "examples/**", ".github/workflows/pages.yml"]
+    paths: ["src/Nova68.Core/**", "src/Nova68.Web/**", "native/**", "rom/**", "HD/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:

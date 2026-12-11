@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The cover picture of the manual: the ray-traced scene of examples/asm/spectrum, large.
+"""The cover picture of the manual: the ray-traced scene of HD/examples/asm/spectrum, large.
 
     python3 tools/make_cover.py      → docs/images/cover.png (1600 × 900; about a minute)
 
@@ -11,7 +11,7 @@ import sys
 import zlib
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-sys.path.insert(0, os.path.join(ROOT, "examples", "asm", "spectrum"))
+sys.path.insert(0, os.path.join(ROOT, "HD", "examples", "asm", "spectrum"))
 import make_picture as scene  # noqa: E402
 
 scene.W, scene.H = 1600, 900

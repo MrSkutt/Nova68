@@ -53,7 +53,7 @@ public static class Exporter
         {
             var rel = Path.GetRelativePath(here, file);
             var top = rel.Split(Path.DirectorySeparatorChar)[0];
-            if (top is "sdk" or "examples" || rel.EndsWith(".pdb", StringComparison.Ordinal)) continue;
+            if (top is "sdk" or "HD" or "examples" || rel.EndsWith(".pdb", StringComparison.Ordinal)) continue;
             if (EditorOnly.Any(p => Path.GetFileName(file).StartsWith(p, StringComparison.Ordinal))) continue;
             if (Path.GetFileName(file) == "Nova68" && !OperatingSystem.IsWindows()) continue;   // the editor's program
             var to = Path.Combine(programs, rel == hostExe ? (OperatingSystem.IsWindows() ? name + ".exe" : name) : rel);

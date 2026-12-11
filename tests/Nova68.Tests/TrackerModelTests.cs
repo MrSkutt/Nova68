@@ -13,10 +13,10 @@ public class TrackerModelTests
     }
 
     [Theory]
-    [InlineData("examples/asm/music/acid_sunrise.amostrk")]
-    [InlineData("examples/asm/overdrive/overdrive.amostrk")]
-    [InlineData("examples/asm/greenwood/greenwood.amostrk")]
-    [InlineData("examples/asm/demo/demo.amostrk")]
+    [InlineData("HD/examples/asm/music/acid_sunrise.amostrk")]
+    [InlineData("HD/examples/asm/overdrive/overdrive.amostrk")]
+    [InlineData("HD/examples/asm/greenwood/greenwood.amostrk")]
+    [InlineData("HD/examples/asm/demo/demo.amostrk")]
     public void A_song_saved_by_the_tracker_plays_the_same(string file)
     {
         var path = Path.Combine(Root(), file);

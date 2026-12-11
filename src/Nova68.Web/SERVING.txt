@@ -13,7 +13,7 @@ not load the WebAssembly from a file:// address).
   * .wasm files should be sent as application/wasm. nginx (mime.types) and Caddy do
     this already; for Apache add:   AddType application/wasm .wasm
 
-  * Links straight to an example:  index.html?run=asm/greenwood/greenwood.n68
+  * Links straight to an example:  index.html?run=examples/asm/greenwood/greenwood.n68
     and a picture tube look:        index.html?crt=Arcade%20monitor
     and a monitor round it:         index.html?frame=TV
 

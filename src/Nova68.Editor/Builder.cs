@@ -46,7 +46,7 @@ public sealed class MachineProcess : IDisposable
     public bool IsRunning => _process is { HasExited: false };
 
     /// <param name="debugEndpoint">The editor's debugger (host:port), or null.</param>
-    /// <param name="programPath">The program, or null for none: the ROM's program list over the examples.</param>
+    /// <param name="programPath">The program, or null for none: NovaOS on the drive, HD.</param>
     public void Start(string? programPath, string? debugEndpoint = null)
     {
         Stop();

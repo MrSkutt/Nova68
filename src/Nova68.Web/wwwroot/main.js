@@ -203,9 +203,9 @@ const { setModuleImports, getAssemblyExports, getConfig } = await dotnet.create(
 setModuleImports('main.js', { show, audio: sound, crt: programCrt, frame: programFrame, pointer });
 const nova = (await getAssemblyExports(getConfig().mainAssemblyName)).Nova68.Web.Program;
 const fetchBytes = async url => new Uint8Array(await (await fetch(url)).arrayBuffer());
-const [examples, sdk] = await Promise.all([fetchBytes('examples.zip'), fetchBytes('sdk.zip')]);
+const [examples, sdk] = await Promise.all([fetchBytes('hd.zip'), fetchBytes('sdk.zip')]);
 
-// ?run=asm/overdrive/overdrive.n68: a link straight to an example
+// ?run=examples/asm/overdrive/overdrive.n68: a link straight to a program on HD
 const params = new URLSearchParams(location.search);
 const example = params.get('run');
 

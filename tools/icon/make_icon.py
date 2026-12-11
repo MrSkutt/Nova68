@@ -9,7 +9,7 @@ N = 1024                 # the icon
 SS = 2                   # drawn at twice the size, for smooth edges
 S = N * SS
 
-# The letters, as lines on a 7 × 7 grid (from examples/asm/demo/make_font.py)
+# The letters, as lines on a 7 × 7 grid (from HD/examples/asm/demo/make_font.py)
 GLYPHS = {
     'N': [[(0, 6), (0, 0), (6, 6), (6, 0)]],
     'O': [[(1, 0), (5, 0), (6, 1), (6, 5), (5, 6), (1, 6), (0, 5), (0, 1), (1, 0)]],

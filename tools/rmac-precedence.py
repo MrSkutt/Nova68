@@ -4,7 +4,7 @@
 # The script looks for an operator with lower precedence before one with higher, at the same
 # parenthesis level, and says where parentheses are needed.
 #
-#   python3 tools/rmac-precedence.py rom/*.s sdk/*.i examples/asm/*/*.s
+#   python3 tools/rmac-precedence.py rom/*.s sdk/*.i HD/examples/asm/*/*.s
 import re, sys
 
 PREC = {'|': 1, '^': 1, '&': 2, '+': 3, '-': 3, '*': 4, '/': 4, '<<': 5, '>>': 5}
