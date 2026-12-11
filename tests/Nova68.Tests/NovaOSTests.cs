@@ -774,6 +774,37 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void NovaOS_plays_a_song_larger_than_a_text_window_holds()
+    {
+        // 2 MB: a long silent sample first, then the one played, after the first megabyte
+        const int Rate = 22050;
+        var silent = new float[1_000_000];
+        var tone = Enumerable.Range(0, Rate / 2).Select(i => MathF.Sin(i * MathF.Tau * 440 / Rate) * 0.8f).ToArray();
+        static string Inst(string name) =>
+            "{\"Name\":\"" + name + "\",\"Wave\":\"Sample\",\"Sample\":\"" + name + ".wav\",\"Volume\":1,\"SampleNote\":60,\"Sustain\":100}";
+        var json = "{\"Format\":\"AmosTracker\",\"Version\":1,\"Title\":\"Big\",\"Speed\":6,\"Tempo\":125,\"Channels\":1,"
+            + "\"Instruments\":[" + Inst("pad") + "," + Inst("tone") + "],"
+            + "\"Order\":[0],\"Patterns\":[[\"C-4 02 ...\"" + string.Concat(Enumerable.Repeat(",\"--- .. ...\"", 63)) + "]]}";
+        var song = Nova68.Music.TrackerSong.FromJson(json);
+        var bytes = Nova68.Music.SongWriter.Write(song, name => new Nova68.Music.SampleData(name.StartsWith("pad") ? silent : tone, Rate));
+        Assert.True(bytes.Length > 0x100000, $"the song is larger than 1 MB ({bytes.Length})");
+        var dir = DriveWith("song.n68s", bytes);
+        try
+        {
+            using var m = Boot(dir);
+            OpenSecond(m);
+            double sum = 0;
+            for (var i = 0; i < 60; i++)
+            {
+                m.RunFrame();
+                foreach (var v in m.Audio.FrameSamples) sum += v * v;
+            }
+            Assert.True(sum > 1, $"the sample after the first megabyte is heard ({sum:0.0})");
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Save_Desktop_keeps_the_windows_for_a_hard_reset_while_a_reset_keeps_them_as_they_were()
     {
         var dir = DriveWith("a.txt", "a"u8.ToArray());

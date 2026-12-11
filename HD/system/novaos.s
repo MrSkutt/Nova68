@@ -182,6 +182,7 @@ PIC_FILE_MAX    equ     $200000                 ; a picture's file, at most
 PIC_IDAT_MAX    equ     $200000                 ; its packed pixels
 PIC_RAW_MAX     equ     $800000                 ; and unpacked
 TEXT_MAX        equ     $100000                 ; a text window shows files up to 1 MB …
+SONG_MAX        equ     $2000000                ; the song that plays: up to 32 MB
 LINES_MAX       equ     32768                   ; … and lines
 TEXT_COLS       equ     200
 LINE_H          equ     11
@@ -420,6 +421,8 @@ allocate:
         add.l   #PIC_RAW_MAX,d0
         move.l  d0,desk_pic_buf
         add.l   #TEXT_MAX,d0
+        move.l  d0,song_buf                     ; the song that plays, all of it
+        add.l   #SONG_MAX,d0
         move.l  d0,heap
         movem.l (sp)+,d0-d2/a0
         rts
@@ -4685,11 +4688,7 @@ open_music:
 ; Window A3's song into its buffer → Z set if it is one
 load_song:
         movem.l d0-d1/a0-a1,-(sp)
-        lea     file_buf,a1
-        move.b  #'/',(a1)+
-        lea     W_PATH(a3),a0
-.path:  move.b  (a0)+,(a1)+
-        bne.s   .path
+        bsr     song_path
         lea     file_buf,a0
         move.l  W_TEXT(a3),a1
         move.l  #TEXT_MAX,d1
@@ -4708,16 +4707,36 @@ load_song:
 
 ; Window D0's song (A3) starts, any other stops
 play_song:
-        movem.l d0-d1/a0,-(sp)
+        movem.l d0-d1/a0-a1,-(sp)
         bsr     stop_song
-        move.l  W_TEXT(a3),a0
+        bsr     song_path                       ; all of it, into the buffer of the one that plays
+        lea     file_buf,a0                     ; (the window has as much as it shows)
+        move.l  song_buf,a1
+        move.l  #SONG_MAX,d1
+        rom     ROM_LOAD
+        tst.l   d0
+        ble.s   .done
+        move.l  song_buf,a0
+        cmp.l   #"N68S",(a0)
+        bne.s   .done
         moveq   #1,d1                           ; round and round
         rom     ROM_MUSICPLAY
         tst.l   d0
         bne.s   .done
         move.l  (sp),d0
         move.w  d0,playing
-.done:  movem.l (sp)+,d0-d1/a0
+.done:  movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+; Window A3's song's path into file_buf
+song_path:
+        movem.l a0-a1,-(sp)
+        lea     file_buf,a1
+        move.b  #'/',(a1)+
+        lea     W_PATH(a3),a0
+.path:  move.b  (a0)+,(a1)+
+        bne.s   .path
+        movem.l (sp)+,a0-a1
         rts
 
 stop_song:
@@ -13613,6 +13632,7 @@ buttons:    ds.w    1
 rbutton:    ds.w    1                           ; the right button, as it was
 ctx_held:   ds.w    1                           ; a menu at the pointer opened by a button held: 2 the right, 1 Ctrl+click
 ctx_items:  ds.l    1                           ; its items
+song_buf:   ds.l    1                           ; the song that plays
 hist_tmp:   ds.b    PATH_MAX                    ; (a folder window's path, kept a moment)
 fclip_has:  ds.w    1                           ; a file cut or copied, to be pasted:
 fclip_move: ds.w    1                           ; (1 cut: moved)
