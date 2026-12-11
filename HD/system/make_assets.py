@@ -37,6 +37,8 @@ UI = [  # the interface's colours: their names are the assembler's C_… constan
     # the accent colours the Control Panel offers (the accent itself is colour 9, its light 10)
     ('swatch0', (52, 120, 246)), ('swatch1', (136, 84, 224)), ('swatch2', (222, 72, 150)), ('swatch3', (220, 56, 60)),
     ('swatch4', (236, 122, 24)), ('swatch5', (204, 152, 0)), ('swatch6', (36, 160, 72)), ('swatch7', (112, 116, 130)),
+    # a chosen icon's square on the desktop: like colours 0 and 1, set on every line, 3/4 of the desktop there
+    ('desksel', (22, 36, 82)),
 ]
 for i, (n, c) in enumerate(UI): col(n, c, i)
 

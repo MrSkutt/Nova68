@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- NovaOS: an icon chosen on the desktop has a soft, rounded square behind it, a shade darker than the desktop there, instead of a near black one.
 - NovaOS: the right button (or Ctrl+click) opens a menu at the pointer for what is under it: a file's (Open, Open as Text, Build and Run for a source, Use as Desktop Picture for a picture, Rename, Duplicate, Move to Trash), a folder's empty space (New Folder, new sources, the views), a text's (Cut, Copy, Paste, Select All, Assemble, Run, Save), a title bar's, the desktop's and the Trash's. Pressed, moved and let go on an item, or let go in place and clicked.
 - The machine's window takes the picture's shape, 16:9 or 4:3, when the picture changes, and keeps it when it is sized by hand; pixel perfect, it becomes whole times the picture's size a moment after, so that no black is left round the picture. With a monitor round the picture, stretched, or in full screen, the window is free.
 - F12 resets softly (the memory kept) and Shift+F12 hard, as when the machine is switched on (the memory cleared); the web page's Reset button with Shift too. `SYS_RESET` ($FF00 0030) tells which: 0 switched on or a hard reset, 1 a reset. NovaOS has **Save Desktop**, as on the Atari: the windows kept in `desktop.inf`, opened so when the machine is switched on or reset hard; after F12 or a program they are as they were last, now kept whenever they change.
