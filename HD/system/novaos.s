@@ -8392,8 +8392,10 @@ early_screen:
         cmp.l   #18,d0
         blt.s   .done
         cmp.l   #"NOS5",cfg_buf
+        beq.s   .sized
+        cmp.l   #"NOS6",cfg_buf
         bne.s   .done
-        move.w  cfg_buf+16,d0
+.sized: move.w  cfg_buf+16,d0
         cmp.w   #SCREENS,d0
         bhs.s   .done
         move.w  d0,screen
