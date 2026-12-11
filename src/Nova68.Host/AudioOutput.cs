@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using SDL;
 using static SDL.SDL3;
 
@@ -6,58 +7,140 @@ namespace Nova68.Host;
 /// <summary>
 /// Sends the machine's sound to the sound card through an SDL3 audio stream. Each frame
 /// delivers a block of stereo samples. The queue is kept short, so that the sound does not lag behind
-/// the picture.
+/// the picture. A sound card that goes away (a TV on an HDMI switch set to another input) and leaves
+/// the stream with nothing to play to is noticed, as the queue stops being played, and the stream is
+/// opened again on the sound card there is then.
 /// </summary>
 public sealed unsafe class AudioOutput : IDisposable
 {
-    private readonly SDL_AudioStream* _stream;
+    private SDL_AudioStream* _stream;
+    private readonly SDL_AudioSpec _spec;
     private readonly int _maxQueuedBytes;
+    private readonly bool _audio;
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly StallWatch _watch = new();
+    private double _retryAt;
 
     public AudioOutput(int sampleRate, int samplesPerFrame)
     {
+        // At most six frames (100 ms) queued; more than that means we are ahead.
+        _maxQueuedBytes = samplesPerFrame * 2 * sizeof(float) * 6;
+        _spec = new SDL_AudioSpec { format = SDL_AUDIO_F32, channels = 2, freq = sampleRate };
         if (!SDL_InitSubSystem(SDL_InitFlags.SDL_INIT_AUDIO))
         {
             Console.Error.WriteLine($"No sound: {SDL_GetError()}");
             return;
         }
+        _audio = true;
+        Open();
+        if (_stream == null) Console.Error.WriteLine($"No sound: {SDL_GetError()}");
+    }
 
-        var spec = new SDL_AudioSpec { format = SDL_AUDIO_F32, channels = 2, freq = sampleRate };
+    private void Open()
+    {
+        var spec = _spec;
         _stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, null, IntPtr.Zero);
+        if (_stream != null) SDL_ResumeAudioStreamDevice(_stream);
+        _watch.Reset();
+    }
+
+    /// <summary>
+    /// The stream on the sound card there is now: when the queue has not been played for a while (its
+    /// sound card gone), or, without a stream, now and then until a sound card is there.
+    /// </summary>
+    private void Watch()
+    {
+        if (!_audio) return;
+        var now = _clock.Elapsed.TotalSeconds;
         if (_stream == null)
         {
-            Console.Error.WriteLine($"No sound: {SDL_GetError()}");
+            if (now < _retryAt) return;
+            _retryAt = now + 1;
+            Open();
+            if (_stream != null) Console.Error.WriteLine("Sound: a sound card again");
             return;
         }
-
-        // At most six frames (100 ms) queued; more than that means we are ahead.
-        _maxQueuedBytes = samplesPerFrame * 2 * sizeof(float) * 6;
-        SDL_ResumeAudioStreamDevice(_stream);
+        if (!_watch.Stalled(SDL_GetAudioStreamQueued(_stream), now)) return;
+        SDL_DestroyAudioStream(_stream);
+        _stream = null;
+        Open();
+        Console.Error.WriteLine(_stream != null ? "Sound: its sound card went away; opened on the one there is now" : "Sound: no sound card now");
+        _retryAt = now + 1;
     }
 
     /// <summary>Whether a sound card was found.</summary>
     public bool Working => _stream != null;
 
     /// <summary>The stereo samples (pairs) waiting to be played: what a caller that paces itself by the sound reads.</summary>
-    public int Queued => _stream == null ? 0 : SDL_GetAudioStreamQueued(_stream) / (2 * sizeof(float));
+    public int Queued
+    {
+        get
+        {
+            Watch();
+            return _stream == null ? 0 : SDL_GetAudioStreamQueued(_stream) / (2 * sizeof(float));
+        }
+    }
 
     /// <summary>Drops what is queued (a stop should be heard at once).</summary>
     public void Clear()
     {
-        if (_stream != null) SDL_ClearAudioStream(_stream);
+        if (_stream == null) return;
+        SDL_ClearAudioStream(_stream);
+        _watch.Reset();
     }
 
     public void Push(ReadOnlySpan<float> samples)
     {
+        Watch();
         if (_stream == null || SDL_GetAudioStreamQueued(_stream) > _maxQueuedBytes)
             return;
         fixed (float* p = samples)
             SDL_PutAudioStreamData(_stream, (IntPtr)p, samples.Length * sizeof(float));
+        _watch.Pushed(SDL_GetAudioStreamQueued(_stream));
     }
 
     public void Dispose()
     {
         if (_stream != null)
             SDL_DestroyAudioStream(_stream);
-        SDL_QuitSubSystem(SDL_InitFlags.SDL_INIT_AUDIO);
+        _stream = null;
+        if (_audio) SDL_QuitSubSystem(SDL_InitFlags.SDL_INIT_AUDIO);
+    }
+}
+
+/// <summary>
+/// Tells a stream that is no longer played from one that is: the queue's length right after each push,
+/// and then whether it has come down since. Sound waiting that has not been played for half a second
+/// means the sound card is gone.
+/// </summary>
+public sealed class StallWatch
+{
+    public const double Patience = 0.5;
+
+    private int _afterPush = -1;
+    private double _since = -1;
+
+    public void Reset()
+    {
+        _afterPush = -1;
+        _since = -1;
+    }
+
+    /// <summary>What was queued right after a push.</summary>
+    public void Pushed(int queued) => _afterPush = queued;
+
+    /// <summary>The queue now → whether it has waited, unplayed, longer than <see cref="Patience"/>.</summary>
+    public bool Stalled(int queued, double now)
+    {
+        if (queued == 0 || _afterPush < 0 || queued < _afterPush)
+        {
+            _since = -1;                                           // played (or nothing to play)
+            if (queued < _afterPush) _afterPush = queued;
+            return false;
+        }
+        if (_since < 0) _since = now;
+        if (now - _since < Patience) return false;
+        Reset();
+        return true;
     }
 }
