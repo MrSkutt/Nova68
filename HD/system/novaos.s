@@ -2024,7 +2024,8 @@ is_front:
 .done:  movem.l (sp)+,d0-d1/a0
         rts
 
-; The four corners of D0, D1, D2 × D3 rounded off: their pixels see-through (0)
+; The four corners of D0, D1, D2 × D3 rounded off: in each the corner pixel and the two beside it
+; see-through (0), and the one in from it the colour of the edge there, so that the edge goes round
 round_corners:
         movem.l d0-d7/a0-a1,-(sp)
         moveq   #0,d4
@@ -2034,49 +2035,83 @@ round_corners:
 round_corners_c:
         movem.l d0-d7/a0-a1,-(sp)
 corners:
-        move.w  d0,d5
-        move.w  d1,d6
-        move.w  d2,d7
-        move.w  d3,a0
+        cmp.w   #4,d2
+        blt.s   .done
+        cmp.w   #4,d3
+        blt.s   .done
+        move.w  d0,d5                           ; the left, the right, the top, the bottom
+        move.w  d0,d6
+        add.w   d2,d6
+        subq.w  #1,d6
+        move.w  d1,d7
+        add.w   d3,d1
+        subq.w  #1,d1
+        move.w  d1,a0
+        move.w  d5,d0                           ; each corner, and which way is in from it
+        move.w  d7,d1
         moveq   #1,d2
         moveq   #1,d3
-        lea     corner(pc),a1
-.next:  move.w  (a1)+,d0                        ; dx, dy from each corner: −1 ends
-        bmi.s   .done
-        move.w  (a1)+,d1
-        ; top left
-        movem.w d0-d1,-(sp)
-        add.w   d5,d0
-        add.w   d6,d1
-        bsr     fill_rect
-        movem.w (sp),d0-d1
-        neg.w   d0                              ; top right
-        add.w   d5,d0
-        add.w   d7,d0
-        subq.w  #1,d0
-        add.w   d6,d1
-        bsr     fill_rect
-        movem.w (sp),d0-d1
-        add.w   d5,d0                           ; bottom left
-        neg.w   d1
-        add.w   d6,d1
-        add.w   a0,d1
-        subq.w  #1,d1
-        bsr     fill_rect
-        movem.w (sp)+,d0-d1
-        neg.w   d0                              ; bottom right
-        add.w   d5,d0
-        add.w   d7,d0
-        subq.w  #1,d0
-        neg.w   d1
-        add.w   d6,d1
-        add.w   a0,d1
-        subq.w  #1,d1
-        bsr     fill_rect
-        bra.s   .next
+        bsr.s   .one
+        move.w  d6,d0
+        moveq   #-1,d2
+        bsr.s   .one
+        move.w  a0,d1
+        moveq   #-1,d3
+        bsr.s   .one
+        move.w  d5,d0
+        moveq   #1,d2
+        bsr.s   .one
 .done:  movem.l (sp)+,d0-d7/a0-a1
         rts
-corner: dc.w    0,0,1,0,2,0,0,1,0,2,-1
+; The corner at D0, D1, D2 and D3 in from it (±1), D4 round it
+.one:   movem.l d0-d1/d5/a1,-(sp)
+        move.w  d4,d5                           ; the edge's colour: two in along the side
+        add.w   d2,d0
+        add.w   d2,d0
+        bsr     pix_addr
+        beq.s   .noedge
+        move.b  (a1),d5
+.noedge:
+        movem.l (sp),d0-d1
+        bsr.s   .put                            ; the corner …
+        add.w   d2,d0
+        bsr.s   .put                            ; … the one beside it …
+        sub.w   d2,d0
+        add.w   d3,d1
+        bsr.s   .put                            ; … and the other
+        add.w   d2,d0
+        bsr     pix_addr                        ; the one in from it: the edge
+        beq.s   .out
+        move.b  d5,(a1)
+.out:   movem.l (sp)+,d0-d1/d5/a1
+        rts
+.put:   bsr     pix_addr
+        beq.s   .off
+        move.b  d4,(a1)
+.off:   rts
+
+; The canvas's pixel at D0, D1 → A1 (Z clear), or Z set if it is outside the clip
+pix_addr:
+        cmp.w   clip_x0,d0
+        blt.s   .outside
+        cmp.w   clip_x1,d0
+        bge.s   .outside
+        cmp.w   clip_y0,d1
+        blt.s   .outside
+        cmp.w   clip_y1,d1
+        bge.s   .outside
+        move.l  d1,-(sp)
+        mulu.w  cv_stride,d1
+        move.l  cv_buf,a1
+        add.l   d1,a1
+        move.l  (sp)+,d1
+        add.w   d0,a1
+        move.l  a1,-(sp)                        ; (a canvas is never at 0: Z clear)
+        tst.l   (sp)+
+        rts
+.outside:
+        cmp.w   d0,d0
+        rts
 
 ; Window A3's title → A0: its folder's name, the drive's for the top
 window_title:
@@ -8375,7 +8410,7 @@ draw_segments:
         move.w  seg_w,d2                        ; chosen: on the accent
         moveq   #22,d3
         moveq   #C_ACCENT,d4
-        bsr     button_box
+        bsr     fill_rect
         moveq   #C_WHITE,d5
         bra.s   .name
 .plain: tst.w   d6                              ; a line before it
@@ -8395,6 +8430,12 @@ draw_segments:
         addq.w  #1,d6
         cmp.w   seg_n,d6
         blo.s   .seg
+        move.w  d7,d0                           ; the row's ends rounded, as one button
+        move.w  seg_w,d2
+        mulu.w  seg_n,d2
+        moveq   #22,d3
+        moveq   #C_WHITE,d4
+        bsr     round_corners_c
         movem.l (sp)+,d0-d7/a0-a1
         rts
 
