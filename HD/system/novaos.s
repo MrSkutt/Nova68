@@ -4688,14 +4688,15 @@ open_music:
 ; Window A3's song into its buffer → Z set if it is one
 load_song:
         movem.l d0-d1/a0-a1,-(sp)
-        bsr     song_path
-        lea     file_buf,a0
+        bsr     song_path                       ; as much as the window shows: its start
         move.l  W_TEXT(a3),a1
         move.l  #TEXT_MAX,d1
-        rom     ROM_LOAD
-        tst.l   d0
+        bsr     read_song
         ble.s   .fail
-        move.l  d0,W_TEXTLEN(a3)
+        cmp.l   d1,d0
+        bls.s   .fits
+        move.l  d1,d0
+.fits:  move.l  d0,W_TEXTLEN(a3)
         move.l  W_TEXT(a3),a0
         cmp.l   #"N68S",(a0)
         bne.s   .fail
@@ -4710,12 +4711,12 @@ play_song:
         movem.l d0-d1/a0-a1,-(sp)
         bsr     stop_song
         bsr     song_path                       ; all of it, into the buffer of the one that plays
-        lea     file_buf,a0                     ; (the window has as much as it shows)
-        move.l  song_buf,a1
+        move.l  song_buf,a1                     ; (the window has as much as it shows)
         move.l  #SONG_MAX,d1
-        rom     ROM_LOAD
-        tst.l   d0
+        bsr     read_song
         ble.s   .done
+        cmp.l   d1,d0                           ; (too large for it: not played)
+        bhi.s   .done
         move.l  song_buf,a0
         cmp.l   #"N68S",(a0)
         bne.s   .done
@@ -4726,6 +4727,16 @@ play_song:
         move.l  (sp),d0
         move.w  d0,playing
 .done:  movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+; The song file_buf names as an .n68s (the host makes one of a tracker song, a MOD or an XM) into
+; A1, at most D1 bytes → D0 = its whole length (more than D1: not all of it there), or an error (N set)
+read_song:
+        move.l  #file_buf,HOST+HOST_ARG0
+        move.l  a1,HOST+HOST_ARG1
+        move.l  d1,HOST+HOST_ARG2
+        move.l  #HOST_SONG,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
         rts
 
 ; Window A3's song's path into file_buf
@@ -6644,7 +6655,7 @@ open_file:
         bne.s   .other
         lea     path_buf,a0
         bsr     launch
-        bra.s   .done
+        bra     .done
 .other: move.l  a2,a0                           ; Basic or assembler: built, if it has to be, and
         bsr     is_source                       ; run; with Cmd, Ctrl or Alt, shown as text
         bne.s   .notbas
@@ -6667,12 +6678,19 @@ open_file:
         bsr     open_picture
         bra.s   .done
 .notpic:
-        cmp.w   #I_MUSIC,d0                     ; a song: .n68s
-        bne.s   .text
-        lea     ext_n68s,a1
+        cmp.w   #I_MUSIC,d0                     ; a song: .n68s, or one the host makes one (a tracker
+        bne.s   .text                           ; song, a MOD, an XM)
+        lea     song_exts,a1
+.songext:
+        tst.b   (a1)
+        beq.s   .cannot
         bsr     has_ext
-        bne.s   .cannot
-        lea     path_buf,a0
+        beq.s   .song
+.nextext:
+        tst.b   (a1)+
+        bne.s   .nextext
+        bra.s   .songext
+.song:  lea     path_buf,a0
         bsr     open_music
         bra.s   .done
 .text:  lea     path_buf,a0                     ; the rest as text
@@ -13442,6 +13460,7 @@ extensions:
         dc.b    "amosinst",0,I_MUSIC
         dc.b    "wav",0,I_MUSIC
         dc.b    "mod",0,I_MUSIC
+        dc.b    "xm",0,I_MUSIC
         dc.b    0
 
 txt_m_novaos:   dc.b    "NovaOS",0
@@ -13567,6 +13586,7 @@ txt_row:        dc.b    ", row ",0
 ext_png:        dc.b    "png",0
 ext_n68i:       dc.b    "n68i",0
 ext_n68s:       dc.b    "n68s",0
+song_exts:      dc.b    "n68s",0,"amostrk",0,"mod",0,"xm",0,0   ; the songs the player plays
 txt_drive:      dc.b    "Nova HD",0
 txt_about_title:
                 dc.b    "About NovaOS",0

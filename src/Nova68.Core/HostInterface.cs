@@ -39,6 +39,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdBuild = 15;   // Arg0 = a source (.bas, .s), Arg1 = a buffer (BuildBufferSize) → 0 its program is up to date, 1 being built, or an error
     public const uint CmdBuilt = 16;   // → 1 still being built, 0 built, ErrBuild (what went wrong in the buffer)
     public const int BuildBufferSize = 256;
+    public const uint CmdSong = 17;    // Arg0 = a song (.n68s, .amostrk, .mod, .xm), Arg1 = a buffer, Arg2 = its size → the .n68s's length (as much as fits copied), or an error
 
     public const uint ModeRead = 0;
     public const uint ModeWrite = 1;     // create or empty
@@ -55,6 +56,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const int ErrBadCommand = -8;
     public const int ErrExists = -9;      // MKDIR, RENAME, COPY: something already has that name
     public const int ErrBuild = -10;      // BUILT: the source has errors
+    public const int ErrNotSong = -22;    // SONG: not a song that can be read (as the ROM's ERR_NOT_SONG)
 
     public const int MaxFiles = 16;
     private const int MaxPath = 1024;
@@ -80,6 +82,14 @@ public sealed class HostInterface : IDevice, IDisposable
     /// an unknown command.
     /// </summary>
     public Func<string, string, BuildFailure?>? Builder { get; set; }
+
+    /// <summary>
+    /// Makes a song file (its full path) into an .n68s for SONG: null if it is not one that can be read.
+    /// Set by the host, which has the converters; without it SONG gives an .n68s as it is, and no other.
+    /// </summary>
+    public Func<string, byte[]?>? SongReader { get; set; }
+
+    private (string Path, DateTime Time, byte[] Song)? _lastSong;
 
     /// <summary>A build waits: the machine runs it between time slices, with <see cref="RunPendingBuild"/>.</summary>
     public bool BuildPending => _buildState == 1 && _buildSource is not null;
@@ -153,6 +163,7 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdDelete => Delete(_arg0),
                 CmdBuild => Build(_arg0, _arg1),
                 CmdBuilt => _buildState,
+                CmdSong => Song(_arg0, _arg1, _arg2),
                 _ => ErrBadCommand,
             };
         }
@@ -298,6 +309,37 @@ public sealed class HostInterface : IDevice, IDisposable
         else if (System.IO.File.Exists(full)) System.IO.File.Delete(full);
         else return ErrNotFound;
         return 0;
+    }
+
+    /// <summary>
+    /// A song, any kind <see cref="SongReader"/> reads, as an .n68s into the buffer: as much of it as fits,
+    /// and its whole length as the answer, so that a program can tell whether it all did. The last one
+    /// made is kept, while its file stays the same: NovaOS asks for the start of a song, then all of it.
+    /// </summary>
+    private int Song(uint pathAddress, uint buffer, uint size)
+    {
+        if (_root is null) return ErrNoDrive;
+        if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
+        if (Resolve(path) is not { } full) return ErrAccess;
+        if (!System.IO.File.Exists(full)) return ErrNotFound;
+        if (buffer > _ram.Length || size > _ram.Length - buffer) return ErrBadArgument;
+        var time = System.IO.File.GetLastWriteTimeUtc(full);
+        byte[]? song;
+        if (_lastSong is { } last && last.Path == full && last.Time == time)
+            song = last.Song;
+        else
+        {
+            try
+            {
+                song = SongReader is not null ? SongReader(full)
+                    : System.IO.File.ReadAllBytes(full) is var b && b.Length >= 4 && b[0] == 'N' && b[1] == '6' && b[2] == '8' && b[3] == 'S' ? b : null;
+            }
+            catch (Exception e) when (e is FormatException or InvalidDataException or NotSupportedException) { song = null; }
+            if (song is null) return ErrNotSong;
+            _lastSong = (full, time, song);
+        }
+        Array.Copy(song, 0, _ram, buffer, Math.Min(song.Length, (int)size));
+        return song.Length;
     }
 
     /// <summary>

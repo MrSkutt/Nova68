@@ -1847,15 +1847,21 @@ rt_cstring:
         lea     rt_cbuf,a0
         rts
 
-; TRACK LOAD A0: loads a .n68s song into the free RAM.
+; TRACK LOAD A0: a song into the free RAM: an .n68s, or a tracker song (.amostrk), a MOD or an XM,
+; which the host makes one
 rt_track_load:
         bsr     rt_cstring
         move.l  rt_perm,a1
         move.l  #RT_HEAP_BASE,d1
         sub.l   a1,d1
-        rom     ROM_LOAD
-        tst.l   d0
+        move.l  a0,HOST+HOST_ARG0
+        move.l  a1,HOST+HOST_ARG1
+        move.l  d1,HOST+HOST_ARG2
+        move.l  #HOST_SONG,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
         bmi     rt_err_load
+        cmp.l   d1,d0                           ; (more than the memory free)
+        bhi     rt_err_load
         move.l  rt_perm,a0
         move.l  a0,rt_song
         add.l   d0,a0

@@ -18,6 +18,7 @@ public class NovaOSTests
         var m = new Machine();
         m.LoadRom(SystemRom.Load());
         m.Host.Mount(drive);
+        m.Host.SongReader = path => Nova68.Music.SongFiles.ToN68s(path);
         m.Host.BootPath = program;
         m.Reset();
         if (shift) m.Input.KeyDown(0xE1);
@@ -800,6 +801,30 @@ public class NovaOSTests
                 foreach (var v in m.Audio.FrameSamples) sum += v * v;
             }
             Assert.True(sum > 1, $"the sample after the first megabyte is heard ({sum:0.0})");
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Theory]
+    [InlineData("song.mod")]
+    [InlineData("song.xm")]
+    [InlineData("song.amostrk")]
+    public void NovaOS_plays_a_MOD_an_XM_and_a_tracker_song_as_they_are(string name)
+    {
+        var dir = DriveWith("x", []);
+        File.Delete(Path.Combine(dir, "x"));
+        ModuleTests.WriteSong(Path.Combine(dir, name));
+        try
+        {
+            using var m = Boot(dir);
+            OpenSecond(m);
+            double sum = 0;
+            for (var i = 0; i < 60; i++)
+            {
+                m.RunFrame();
+                foreach (var v in m.Audio.FrameSamples) sum += v * v;
+            }
+            Assert.True(sum > 1, $"the song is heard ({sum:0.0})");
         }
         finally { Directory.Delete(dir, true); }
     }
