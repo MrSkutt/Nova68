@@ -36,6 +36,8 @@ C_SWATCH5        equ     32
 C_SWATCH6        equ     33
 C_SWATCH7        equ     34
 C_DESKSEL        equ     35
+C_YELLOW         equ     36
+C_YELLOWDARK     equ     37
 CUBE            equ     76              ; pictures: 76 + r·30 + g·5 + b (r, g 0–5, b 0–4)
 
 FONT_H          equ     10
@@ -97,3 +99,12 @@ P_STAR_H         equ     14
 P_BIGSTAR        equ     2088
 P_BIGSTAR_W      equ     48
 P_BIGSTAR_H      equ     48
+P_MIN            equ     4392
+P_MIN_W          equ     12
+P_MIN_H          equ     12
+P_MINDOWN        equ     4536
+P_MINDOWN_W      equ     12
+P_MINDOWN_H      equ     12
+P_MINOFF         equ     4680
+P_MINOFF_W       equ     12
+P_MINOFF_H       equ     12

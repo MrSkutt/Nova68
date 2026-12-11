@@ -245,9 +245,10 @@ public class NovaOSTests
             using var m = Boot(dir);
             OpenSecond(m);
             for (var i = 0; i < 30; i++) m.RunFrame();
-            // the window: cascaded after the drive's, the picture 8 times larger inside it
+            // the window: cascaded after the drive's, the picture 8 times larger inside it (its bottom
+            // under the Dock, which starts 45 lines from the screen's bottom)
             int x0 = 80 + 26 + 1, y0 = 19 + 34 + 22 + 22;
-            for (var y = 0; y < H; y++)
+            for (var y = 0; y < H && y0 + y * 8 + 4 < 360 - 45; y++)
                 for (var x = 0; x < W; x++)
                 {
                     var shown = Pixel(m, x0 + x * 8 + 4, y0 + y * 8 + 4);
@@ -313,8 +314,9 @@ public class NovaOSTests
                 foreach (var c in codes.Reverse()) m.Input.KeyUp(c);
                 Frames(4);
             }
-            // the drive's window: system/, a.txt, b.txt in a row, their icons' middles 84 apart
-            const int System = 137, A = 221, Row = 90, TrashX = 594, TrashY = 315;
+            // the drive's window: system/, a.txt, b.txt in a row, their icons' middles 84 apart; the
+            // Dock: the drive, a line, the Trash
+            const int System = 137, A = 221, Row = 90, TrashX = 346, TrashY = 336;
             Drag(A, Row, TrashX, TrashY);                       // to the Trash: moved there
             Assert.True(File.Exists(Path.Combine(dir, ".trash", "a.txt")));
             Assert.False(File.Exists(Path.Combine(dir, "a.txt")));
@@ -515,16 +517,16 @@ public class NovaOSTests
             }
             // the drive's window: system/ and a.txt in a row. A menu at the pointer starts there, its
             // items 3 pixels down, 17 high, a line between 7: Open, Open as Text | Rename, Duplicate, Move to Trash
-            const int A = 221, Row = 90, TrashX = 594, TrashY = 315;
+            const int A = 221, Row = 90, TrashX = 346, TrashY = 336;          // (the Trash: in the Dock)
             Right(A, Row, A + 30, Row + 3 + 17 * 3 + 7 + 8);    // a.txt: Duplicate
             Assert.Equal("a", File.ReadAllText(Path.Combine(dir, "a copy.txt")));
             Right(A, Row, A + 30, Row + 3 + 17 * 4 + 7 + 8);    // "a copy.txt", now second: Move to Trash
             Assert.True(File.Exists(Path.Combine(dir, ".trash", "a copy.txt")));
             Assert.False(File.Exists(Path.Combine(dir, "a copy.txt")));
             m.Input.KeyDown(0xE0); Frames(1);                   // Ctrl+click on the Trash: its menu stays,
-            Click(TrashX, TrashY);                              // above the pointer (no room below) and left
-            m.Input.KeyUp(0xE0); Frames(1);                     // of it: Open | Empty Trash
-            Click(TrashX - 80, TrashY - (6 + 17 + 7 + 17) + 3 + 17 + 7 + 8);
+            Click(TrashX, TrashY);                              // above the pointer (no room below):
+            m.Input.KeyUp(0xE0); Frames(1);                     // Open | Empty Trash
+            Click(TrashX + 40, TrashY - (6 + 17 + 7 + 17) + 3 + 17 + 7 + 8);
             Keys(0x28);                                         // Empty Trash? Return
             Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(dir, ".trash")));
             Keys(0xE3, 0x1A);                                   // Cmd+W; the desktop: Control Panel, Save Desktop
@@ -534,6 +536,73 @@ public class NovaOSTests
             Assert.False(File.Exists(Path.Combine(dir, "system", "desktop.inf")));
             Click(330, 200 + 3 + 17 + 8);
             Assert.True(File.Exists(Path.Combine(dir, "system", "desktop.inf")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void The_Dock_takes_windows_put_away_keeps_favourites_and_both_are_kept_in_novaos_cfg()
+    {
+        var dir = DriveWith("a.txt", "a"u8.ToArray());
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Press(int button, int x, int y, int x1, int y1)
+            {
+                m.Input.MouseMove(x, y); Frames(40);                // (not the second click of a double-click)
+                m.Input.MouseButton(button, true); Frames(2);
+                m.Input.MouseMove((x + x1) / 2, (y + y1) / 2); Frames(2);
+                m.Input.MouseMove(x1, y1); Frames(2);
+                m.Input.MouseButton(button, false); Frames(20);     // (on its way into the Dock or out of it)
+            }
+            void Click(int x, int y) => Press(0, x, y, x, y);
+            void Keys(params int[] codes)
+            {
+                foreach (var c in codes) { m.Input.KeyDown(c); Frames(1); }
+                Frames(2);
+                foreach (var c in codes.Reverse()) m.Input.KeyUp(c);
+                Frames(20);
+            }
+            bool Shown() => Pixel(m, 300, 200) == 0xFFFFFF;          // the drive's window, its white inside
+            // novaos.cfg (NOS6): the Dock's favourites, and the windows, each with whether it is in the Dock
+            (List<string> Favourites, List<bool> InDock) Cfg()
+            {
+                var b = File.ReadAllBytes(Path.Combine(dir, "system", "novaos.cfg"));
+                Assert.Equal("NOS6"u8.ToArray(), b[..4]);
+                int Word(int at) => b[at] << 8 | b[at + 1];
+                string Text(int at) => System.Text.Encoding.UTF8.GetString(b, at, Array.IndexOf(b, (byte)0, at) - at);
+                var at = 4 + 7 * 2 + 128;
+                var favourites = Enumerable.Range(0, Word(at)).Select(i => Text(at + 2 + i * 128)).ToList();
+                at += 2 + favourites.Count * 128;
+                var windows = Enumerable.Range(0, Word(at)).Select(i => Word(at + 2 + i * 146 + 16) == 1).ToList();
+                return (favourites, windows);
+            }
+            // the Dock, centred at the bottom: the drive, a line, then the windows put away and the Trash
+            Assert.True(Shown());
+            Click(48 + 27 + 6, 43 + 11);                        // the yellow button: into the Dock
+            Assert.False(Shown());
+            Assert.Equal([true], Cfg().InDock);
+            m.Reset(soft: true);                                // a reset: still there, its picture small
+            Frames(60);
+            Assert.False(Shown());
+            Assert.Equal(0xFFFFFFu, Pixel(m, 326, 336));
+            Click(326, 336);                                    // clicked there: back
+            Assert.True(Shown());
+            Assert.Equal([false], Cfg().InDock);
+            Keys(0xE3, 0x10);                                   // Cmd+M: into it again, and back
+            Assert.False(Shown());
+            Click(326, 336);
+            Assert.True(Shown());
+            Press(0, 221, 90, 293, 336);                        // a.txt dragged onto the Dock: kept there
+            Assert.Equal(["a.txt"], Cfg().Favourites);
+            Press(1, 313, 336, 313, 336);                       // its menu: Open | Remove from Dock
+            Click(353, 336 - (6 + 17 + 7 + 17) + 3 + 17 + 7 + 8);
+            Assert.Empty(Cfg().Favourites);
+            Click(240, 54);                                     // the title clicked twice: zoomed, down to the Dock
+            m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(4);
+            Assert.Equal(0xFFFFFFu, Pixel(m, 20, 300));
+            Assert.NotEqual(0xFFFFFFu, Pixel(m, 20, 316));
         }
         finally { Directory.Delete(dir, true); }
     }
