@@ -151,7 +151,7 @@ The app is made for the computer the editor runs on. Exported from a downloaded 
 | F12 | Reset: the program starts again from the ROM, the memory as it was (`SYS_RESET` = 1) |
 | Shift+F12 | Hard reset: the memory cleared, as when the machine is switched on |
 | Cmd+F / Ctrl+F, F11 or Alt+Enter | Full screen |
-| Cmd+P / Ctrl+P | Scaling: pixel perfect, fit to the window, or stretched over all of it. The window takes the picture's shape (16:9 or 4:3) and keeps it when it is sized; pixel perfect, it becomes whole times the picture's size, so that no black is round it. With a monitor, stretched or in full screen it is free |
+| Cmd+P / Ctrl+P | Scaling: pixel perfect, fit to the window, or stretched over all of it. The window takes the picture's shape (16:9 or 4:3) and keeps it when it is sized; pixel perfect, it becomes whole times the picture's size, so that no black is round it. With a monitor, stretched or in full screen it is free. The window opens next time as it was closed: its size, place and scaling |
 | Cmd+T / Ctrl+T | The picture tube effect: its looks in turn, then off |
 | Cmd+B / Ctrl+B | A monitor round the picture: the C64's, the Atari's, a TV, a VGA monitor, then none |
 | Cmd+S / Ctrl+S | A screenshot: a PNG in *Pictures/Nova 68* |
