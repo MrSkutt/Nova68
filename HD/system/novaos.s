@@ -5170,7 +5170,7 @@ render_music:
         moveq   #C_TEXTDIM,d2
         moveq   #0,d3
         bsr     draw_text
-        ; a light for each channel: green while it sounds
+        ; a light for each channel (a voice): green while it is heard
         moveq   #0,d6
         move.w  $06(a2),d5
         cmp.w   #16,d5
@@ -5186,6 +5186,8 @@ render_music:
         move.w  d6,d0
         mulu.w  #AUD_VOICE,d0
         btst    #0,AUD_CMD+3(a0,d0.l)
+        beq.s   .light
+        tst.l   AUD_VOLUME(a0,d0.l)             ; (sounding, and loud enough to be heard)
         beq.s   .light
         moveq   #C_GREEN,d4
 .light: move.w  d6,d0
