@@ -642,6 +642,38 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void The_Control_Panels_picture_tube_and_monitor_open_a_list_of_their_choices_on_their_names()
+    {
+        var dir = DriveWith("a.txt", "a"u8.ToArray());
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Press(int x, int y, int x1, int y1)
+            {
+                m.Input.MouseMove(x, y); Frames(40);
+                m.Input.MouseButton(0, true); Frames(2);
+                m.Input.MouseMove(x1, y1); Frames(2);
+                m.Input.MouseButton(0, false); Frames(10);
+            }
+            void Click(int x, int y) => Press(x, y, x, y);
+            byte Kept(int at) => File.ReadAllBytes(Path.Combine(dir, "system", "novaos.cfg"))[at];
+            Click(30, 8); Click(70, 46);                        // NovaOS → Control Panel, at 110, 20
+            const int Box = 20 + 202 + 16;                      // the tube's and the monitor's boxes: their top
+            // the monitor's name clicked: its list, above it (no room below), stays; C64, the third, clicked
+            Click(110 + 230 + 90, Box + 11);
+            Click(110 + 230 + 90, Box - (6 + 6 * 17) + 3 + 2 * 17 + 8);
+            Assert.Equal((byte)2, Kept(15));
+            // the tube's name pressed, the pointer moved to the third choice and let go there
+            Press(110 + 20 + 90, Box + 11, 110 + 20 + 90, Box - (6 + 7 * 17) + 3 + 2 * 17 + 8);
+            Assert.Equal((byte)2, Kept(13));
+            Click(110 + 230 + 170, Box + 11);                   // the arrows still step: the monitor on
+            Assert.Equal((byte)3, Kept(15));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Save_Desktop_keeps_the_windows_for_a_hard_reset_while_a_reset_keeps_them_as_they_were()
     {
         var dir = DriveWith("a.txt", "a"u8.ToArray());

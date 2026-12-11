@@ -237,6 +237,8 @@ ACT_DOCKOPEN    equ     36                      ; (the Dock's menus) its icon op
 ACT_DOCKREMOVE  equ     37                      ; a favourite taken out of it
 ACT_DOCKCLOSE   equ     38                      ; a window put away there closed
 ACT_MINIMIZE    equ     39                      ; the window in front put away into the Dock
+ACT_TUBE0       equ     40                      ; the Control Panel's lists: a picture tube …
+ACT_MON0        equ     (ACT_TUBE0+TUBES)       ; … and a monitor
 BACK_X          equ     64                      ; the back button in a folder window's title bar
 
 ; what the menu bar holds
@@ -1344,7 +1346,7 @@ open_menu:
         bsr     measure_menu
         bra.s   .placed
 .popup: bsr     measure_menu                    ; one at the pointer (MENUS): below and right of
-        move.w  mouse_x,d0                      ; it, or above or left where there is no room
+        move.w  ctx_at_x,d0                     ; it, or above or left where there is no room
         move.w  d0,d1
         add.w   menu_mw,d1
         addq.w  #3,d1
@@ -1354,13 +1356,14 @@ open_menu:
         bpl.s   .xok
         moveq   #0,d0
 .xok:   move.w  d0,menu_left
-        move.w  mouse_y,d0
+        move.w  ctx_at_y,d0
         move.w  d0,d1
         add.w   menu_mh,d1
         addq.w  #4,d1
         cmp.w   scr_h,d1
         ble.s   .yok
         sub.w   menu_mh,d0
+        sub.w   ctx_flip,d0                     ; (a list: above its box)
         cmp.w   #MENU_H,d0
         bge.s   .yok
         moveq   #MENU_H,d0
@@ -1383,7 +1386,13 @@ measure_menu:
         lea     menu_items,a2
         move.l  (a2,d0.w),a2
 .popup: move.l  a2,a1
-        moveq   #120,d2                         ; the widest, at least 120
+        moveq   #120,d2                         ; the widest, at least 120 …
+        cmp.w   #MENUS,menu_open                ; … or, at the pointer, as wide as asked
+        blo.s   .wide
+        cmp.w   ctx_minw,d2
+        bhs.s   .wide
+        move.w  ctx_minw,d2
+.wide:
         moveq   #6,d1                           ; the height
 .item:  move.w  (a1)+,d0
         bmi.s   .done
@@ -1716,7 +1725,7 @@ to_front:
         bsr     win_ptr                         ; in the Dock: out of it, in front
         tst.w   W_MINI(a0)
         beq.s   .shown
-        bsr     restore
+        jsr     restore
         bra.s   .done
 .shown: bsr     front
         cmp.w   d0,d2
@@ -1762,7 +1771,7 @@ close_window:
         bsr     win_ptr
         tst.w   W_MINI(a0)                      ; in the Dock: out of it
         beq.s   .notmini
-        bsr     unmini
+        jsr     unmini
 .notmini:
         clr.w   W_FLAGS(a0)
         lea     zorder,a0
@@ -3221,6 +3230,18 @@ two_digits:
 ; D7 = a menu item: Z set if it is the View that the front window has
 checked:
         movem.l d0/a0,-(sp)
+        cmp.w   #ACT_TUBE0,d5                   ; the Control Panel's lists: the one chosen
+        blo.s   .notlist
+        cmp.w   #ACT_MON0+MONITORS,d5
+        bhs.s   .notlist
+        move.w  tube,d0
+        add.w   #ACT_TUBE0,d0
+        cmp.w   #ACT_MON0,d5
+        blo.s   .cmp
+        move.w  monitor,d0
+        add.w   #ACT_MON0,d0
+        bra.s   .cmp
+.notlist:
         cmp.w   #ACT_NEWWIN,d5                  ; folders in new windows
         bne.s   .notnew
         tst.w   new_windows
@@ -5701,6 +5722,10 @@ context_press:
         lea     ctx_drive,a1
 .show:  move.l  a1,ctx_items
         move.w  d6,ctx_held
+        move.w  mouse_x,ctx_at_x                ; at the pointer, as narrow as it may be
+        move.w  mouse_y,ctx_at_y
+        clr.w   ctx_flip
+        clr.w   ctx_minw
         moveq   #MENUS,d0
         bsr     open_menu
 .done:  movem.l (sp)+,d0-d7/a0-a3
@@ -6126,6 +6151,13 @@ do_action:
         bsr     minimize
         bra     .done
 .notmin:
+        cmp.w   #ACT_TUBE0,d0                   ; the Control Panel's lists: a tube, a monitor
+        blo.s   .notpanellist
+        cmp.w   #ACT_MON0+MONITORS,d0
+        bhs.s   .notpanellist
+        bsr     panel_choice
+        bra     .done
+.notpanellist:
         cmp.w   #ACT_NEWBAS,d0                  ; a new source, in the folder in front
         blo.s   .notnewsrc
         cmp.w   #ACT_NEWASM,d0
@@ -9223,6 +9255,18 @@ panel_press:
         moveq   #22,d5
         bsr     in_box
         bne.s   .nottube
+        move.w  d0,d6                           ; on its name: the list
+        sub.w   d2,d6
+        cmp.w   #22,d6
+        blo.s   .tubestep
+        cmp.w   #STEP_W-22,d6
+        bhs.s   .tubestep
+        lea     tube_names(pc),a0
+        moveq   #TUBES,d5
+        moveq   #ACT_TUBE0,d6
+        bsr     open_dropdown
+        bra     .done
+.tubestep:
         move.w  tube,d6
         moveq   #TUBES,d5
         moveq   #20,d2
@@ -9237,6 +9281,18 @@ panel_press:
         moveq   #22,d5
         bsr     in_box
         bne     .notmonitor
+        move.w  d0,d6                           ; on its name: the list
+        sub.w   d2,d6
+        cmp.w   #22,d6
+        blo.s   .monstep
+        cmp.w   #STEP_W-22,d6
+        bhs.s   .monstep
+        lea     monitor_names(pc),a0
+        moveq   #MONITORS,d5
+        moveq   #ACT_MON0,d6
+        bsr     open_dropdown
+        bra     .done
+.monstep:
         move.w  monitor,d6
         moveq   #MONITORS,d5
         move.w  #RIGHT_X,d2
@@ -9275,6 +9331,51 @@ panel_press:
         bsr     render_window
         st      dirty
 .done:  movem.l (sp)+,d0-d7/a0
+        rts
+
+; A list of choices under the box at D2, D3 of window A3 (STEP_W wide): D5 of them, named in the
+; table A0, their actions from D6 on, the one chosen checked. A menu: let go on a choice, or click it
+open_dropdown:
+        movem.l d0/d5-d6/a0-a1,-(sp)
+        lea     drop_items,a1
+        subq.w  #1,d5
+.item:  move.w  d6,(a1)+
+        move.l  (a0)+,(a1)+
+        addq.w  #1,d6
+        dbf     d5,.item
+        move.w  #-1,(a1)
+        move.l  #drop_items,ctx_items
+        move.w  W_X(a3),d0                      ; under the box, as wide; above it if no room
+        add.w   d2,d0
+        move.w  d0,ctx_at_x
+        move.w  W_Y(a3),d0
+        add.w   d3,d0
+        add.w   #22,d0
+        move.w  d0,ctx_at_y
+        move.w  #22,ctx_flip
+        move.w  #STEP_W,ctx_minw
+        move.w  #1,ctx_held                     ; (the button down: let go on a choice)
+        moveq   #MENUS,d0
+        bsr     open_menu
+        movem.l (sp)+,d0/d5-d6/a0-a1
+        rts
+
+; The Control Panel's list chose D0: a picture tube or a monitor, put into effect and kept
+panel_choice:
+        movem.l d0,-(sp)
+        sub.w   #ACT_TUBE0,d0
+        cmp.w   #TUBES,d0
+        bhs.s   .monitor
+        move.w  d0,tube
+        bra.s   .set
+.monitor:
+        sub.w   #TUBES,d0
+        move.w  d0,monitor
+.set:   bsr     apply_screen
+        bsr     save_cfg
+        bsr     render_panels
+        st      dirty
+        movem.l (sp)+,d0
         rts
 
 ; D6, one of D5, one on (a click on the stepper at D2's right half) or back (its left), round
@@ -12185,7 +12286,7 @@ dock_open:
         move.b  (a0,d0.w),d0
         bne.s   .notdrive
         lea     empty,a0
-        bsr     open_window
+        jsr     open_window
         bra.s   .done
 .notdrive:
         cmp.b   #1,d0
@@ -13101,6 +13202,11 @@ buttons:    ds.w    1
 rbutton:    ds.w    1                           ; the right button, as it was
 ctx_held:   ds.w    1                           ; a menu at the pointer opened by a button held: 2 the right, 1 Ctrl+click
 ctx_items:  ds.l    1                           ; its items
+ctx_at_x:   ds.w    1                           ; where it opens: at the pointer, or under a box
+ctx_at_y:   ds.w    1
+ctx_flip:   ds.w    1                           ; (the box's height, to be above it instead)
+ctx_minw:   ds.w    1                           ; as wide as the box, at least
+drop_items: ds.w    3*8+1                       ; a list's items, made
 menu_left:  ds.w    1                           ; where the open menu is
 menu_top:   ds.w    1
 drag:       ds.w    1
