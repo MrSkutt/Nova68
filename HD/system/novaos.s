@@ -92,6 +92,8 @@ DOCK_SEP        equ     13                      ; the line between the favourite
 DOCK_FAVS       equ     8                       ; favourites, the drive's included
 DOCK_ITEMS      equ     (DOCK_FAVS+MAX_WIN+2)        ; (the Trash, and one more: even)
 DOCK_BUF_H      equ     (DOCK_LABEL+DOCK_H)
+DOCK_HIDDEN     equ     (DOCK_H+DOCK_GAP)       ; how far down it is when it hides
+DOCK_STEP       equ     9                       ; lines a frame, out or away
 ANIM_FRAMES     equ     12                      ; a window on its way into the Dock or out of it
 
 ; a window
@@ -150,16 +152,16 @@ ALERT_SAVE      equ     2                       ; an alert: changes to be saved?
 SAVE_W          equ     420
 SAVE_H          equ     130
 PANEL_W         equ     420
-PANEL_H         equ     324
-PANEL_TOP       equ     32                      ; its places
-SWATCH_Y        equ     50
+PANEL_H         equ     292                     ; (above the Dock, on 640 × 360 too)
+PANEL_TOP       equ     30                      ; its places
+SWATCH_Y        equ     46
 WELL_X          equ     90
-WELL_Y          equ     94
+WELL_Y          equ     86
 WELL_W          equ     112
 WELL_H          equ     63
-NONE_Y          equ     126
-ROW2_Y          equ     172
-ROW3_Y          equ     222
+NONE_Y          equ     118
+ROW2_Y          equ     158
+ROW3_Y          equ     202
 RIGHT_X         equ     230
 SEG_W           equ     60
 STEP_W          equ     180
@@ -167,8 +169,10 @@ THEMES          equ     6
 TUBES           equ     7
 MONITORS        equ     6
 SCREENS         equ     3                       ; 640 × 360, 1280 × 720, 640 × 480
-ROW4_Y          equ     272
-SCREEN_SEG      equ     126
+ROW4_Y          equ     246
+SCREEN_SEG      equ     80
+DOCK_SEG_X      equ     290                     ; the Dock: always there, or hiding
+DOCK_SEG        equ     60
 PIC_FILE_MAX    equ     $200000                 ; a picture's file, at most
 PIC_IDAT_MAX    equ     $200000                 ; its packed pixels
 PIC_RAW_MAX     equ     $800000                 ; and unpacked
@@ -301,6 +305,11 @@ again:  move.l  heap_start,heap                 ; (from here again in a new scre
         bsr     open_window
 .loaded:
         bsr     apply_settings
+        clr.w   dock_off                        ; the Dock: out, or away if it hides
+        tst.w   dock_hide
+        beq.s   .docked
+        move.w  #DOCK_HIDDEN,dock_off
+.docked:
 .shown: cmp.l   #2,entry_kind                   ; the program could not start
         bne.s   .ok
         bsr     beep
@@ -321,6 +330,7 @@ main:   rom     ROM_WAITVBL
         bsr     update_clock
         bsr     handle_mouse
         bsr     handle_keys
+        jsr     dock_auto
         bsr     update_song
         bsr     update_edit
         tst.w   anim_win                        ; a window on its way into the Dock or out of it
@@ -344,7 +354,7 @@ main:   rom     ROM_WAITVBL
         clr.w   dirty
         bsr     compose
 .still: jsr     draw_pointer
-        bra.s   main
+        bra     main
 
 ; ════════════════════════════════════════════════════════════════════════
 ; Memory, the screens and the line list
@@ -530,10 +540,13 @@ compose:
         moveq   #BLT_MASK,d4
         bsr     screen_blit
 .next:  dbf     d7,.win
-        ; the Dock over them, and a window on its way into it or out of it
+        ; the Dock over them (unless it is away), and a window on its way into it or out of it
+        cmp.w   #DOCK_HIDDEN,dock_off
+        bhs.s   .nodock
         jsr     dock_top
         move.w  d0,d1
         sub.w   #DOCK_LABEL,d1
+        add.w   dock_off,d1
         move.l  dock_buf,a1
         moveq   #0,d0
         move.w  scr_w,d2
@@ -541,6 +554,7 @@ compose:
         move.w  scr_w,d5
         moveq   #BLT_MASK,d4
         bsr     screen_blit
+.nodock:
         tst.w   anim_win
         bmi.s   .noanim
         jsr     draw_anim
@@ -5250,8 +5264,8 @@ toggle_zoom:
         clr.w   W_X(a3)
         move.w  #MENU_H,W_Y(a3)
         move.w  scr_w,W_W(a3)
-        bsr     dock_top                        ; down to the Dock
-        sub.w   #MENU_H+2,d0
+        bsr     usable_bottom                   ; down to the Dock, unless it hides
+        sub.w   #MENU_H,d0
         move.w  d0,W_H(a3)
         move.w  #1,W_ZOOMED(a3)
 .shown: move.l  a3,a0
@@ -5580,6 +5594,7 @@ context_press:
         tst.w   d0
         bmi     .done
         move.w  d0,dock_sel
+        move.w  #1,dock_menu                    ; (out while its menu is open)
         lea     dock_kind,a0
         moveq   #0,d1
         move.b  (a0,d0.w),d1
@@ -8330,6 +8345,8 @@ monitor_names:
         dc.l    txt_s_default,txt_s_none,txt_s_c64,txt_s_atari,txt_s_tv,txt_s_vga
 dclick_names:
         dc.l    txt_s_slow,txt_s_medium,txt_s_fast
+dock_names:
+        dc.l    txt_s_always,txt_s_autohide
 screen_names:
         dc.l    txt_s_640,txt_s_1280,txt_s_480
 screen_modes:
@@ -8394,6 +8411,8 @@ early_screen:
         cmp.l   #"NOS5",cfg_buf
         beq.s   .sized
         cmp.l   #"NOS6",cfg_buf
+        beq.s   .sized
+        cmp.l   #"NOS7",cfg_buf
         bne.s   .done
 .sized: move.w  cfg_buf+16,d0
         cmp.w   #SCREENS,d0
@@ -8747,10 +8766,15 @@ open_panel:
         sub.w   #PANEL_W,d1
         asr.w   #1,d1
         move.w  d1,W_X(a0)
-        move.w  scr_h,d1
-        sub.w   #PANEL_H,d1
+        move.l  d0,-(sp)                        ; in the middle of the room for windows
+        bsr     usable_bottom
+        move.w  d0,d1
+        move.l  (sp)+,d0
+        sub.w   #MENU_H+PANEL_H,d1
         asr.w   #1,d1
-        add.w   #MENU_H/2,d1
+        bpl.s   .top
+        moveq   #0,d1
+.top:   add.w   #MENU_H,d1
         move.w  d1,W_Y(a0)
         clr.w   W_PRESSED(a0)
         clr.w   W_ZPRESSED(a0)
@@ -9009,6 +9033,19 @@ render_panel:
         move.w  screen,d4
         lea     screen_names(pc),a0
         bsr     draw_segments
+        lea     txt_p_dock,a0                   ; the Dock: always there, or hiding
+        move.w  #DOCK_SEG_X,d0
+        move.w  #ROW4_Y,d1
+        moveq   #C_TEXT,d2
+        moveq   #1,d3
+        bsr     draw_text
+        move.w  #DOCK_SEG_X,d0
+        move.w  #ROW4_Y+16,d1
+        moveq   #DOCK_SEG,d2
+        moveq   #2,d3
+        move.w  dock_hide,d4
+        lea     dock_names(pc),a0
+        bsr     draw_segments
         ; the picture tube and the monitor
         lea     txt_p_tube,a0
         moveq   #20,d0
@@ -9151,7 +9188,7 @@ panel_press:
         bsr     step_it
         move.w  d6,tube
         bsr     apply_screen
-        bra.s   .changed
+        bra     .changed
 .nottube:
         move.w  #RIGHT_X,d2                     ; the monitor?
         move.w  #ROW3_Y+16,d3
@@ -9172,7 +9209,7 @@ panel_press:
         move.w  #SCREENS*SCREEN_SEG,d4
         moveq   #22,d5
         bsr     in_box
-        bne.s   .done
+        bne.s   .notscreen
         sub.w   #20,d0
         ext.l   d0
         divu.w  #SCREEN_SEG,d0
@@ -9180,6 +9217,17 @@ panel_press:
         beq.s   .done
         move.w  d0,screen
         bra     restart
+.notscreen:
+        move.w  #DOCK_SEG_X,d2                  ; the Dock: always there, or hiding
+        move.w  #ROW4_Y+16,d3
+        move.w  #2*DOCK_SEG,d4
+        moveq   #22,d5
+        bsr     in_box
+        bne.s   .done
+        sub.w   #DOCK_SEG_X,d0
+        ext.l   d0
+        divu.w  #DOCK_SEG,d0
+        move.w  d0,dock_hide
 .changed:
         bsr     save_cfg
         move.l  a3,a0
@@ -11288,7 +11336,7 @@ write_cfg:
         movem.l d0-d3/a0-a4,-(sp)
         move.l  a0,a4
         lea     cfg_buf,a1
-        move.l  #"NOS6",(a1)+
+        move.l  #"NOS7",(a1)+
         move.w  new_windows,(a1)+
         move.w  theme,(a1)+                     ; the Control Panel's settings
         move.w  accent,(a1)+
@@ -11296,6 +11344,7 @@ write_cfg:
         move.w  tube,(a1)+
         move.w  monitor,(a1)+
         move.w  screen,(a1)+
+        move.w  dock_hide,(a1)+
         lea     desk_pic,a0
         moveq   #PATH_MAX/4-1,d0
 .pic:   move.l  (a0)+,(a1)+
@@ -11364,6 +11413,9 @@ load_cfg:
         cmp.l   #6,d0
         blt     .none
         lea     cfg_buf,a1
+        moveq   #3,d2                           ; NOS7: with the Dock hiding or not
+        cmp.l   #"NOS7",(a1)
+        beq.s   .four
         moveq   #2,d2                           ; NOS6: with the Dock's favourites and windows
         cmp.l   #"NOS6",(a1)
         beq.s   .four
@@ -11405,6 +11457,14 @@ load_cfg:
         beq.s   .noscreen
         addq.l  #2,a1                           ; (the screen's size: read at the start)
 .noscreen:
+        cmp.w   #3,d2                           ; NOS7: the Dock always there, or hiding
+        blo.s   .nohide
+        move.w  (a1)+,d0
+        btst    #0,d4
+        beq.s   .nohide
+        and.w   #1,d0
+        move.w  d0,dock_hide
+.nohide:
         btst    #0,d4                           ; (the desktop's picture: a setting too)
         bne.s   .takepic
         lea     PATH_MAX(a1),a1
@@ -11415,8 +11475,8 @@ load_cfg:
 .pic:   move.l  (a1)+,(a0)+
         dbf     d1,.pic
         clr.b   desk_pic+PATH_MAX-1
-.dock:  cmp.w   #2,d2                           ; NOS6: the Dock's favourites, a setting too
-        bne.s   .wins
+.dock:  cmp.w   #2,d2                           ; NOS6 on: the Dock's favourites, a setting too
+        blo.s   .wins
         moveq   #0,d0
         move.w  (a1)+,d0
         cmp.w   #DOCK_FAVS-1,d0
@@ -11451,8 +11511,8 @@ load_cfg:
         move.w  (a1)+,W_H(a3)
         move.l  (a1)+,W_SCROLL(a3)
         move.w  (a1)+,W_VIEW(a3)
-        cmp.w   #2,d2                           ; NOS6: whether it is in the Dock
-        bne.s   .shownwin
+        cmp.w   #2,d2                           ; NOS6 on: whether it is in the Dock
+        blo.s   .shownwin
         move.w  (a1)+,W_MINI(a3)
 .shownwin:
         move.w  #-1,W_SEL(a3)
@@ -11466,6 +11526,11 @@ load_cfg:
 .path:  move.l  (a1)+,(a0)+
         dbf     d1,.path
         clr.b   W_PATH+PATH_MAX-1(a3)
+        cmp.w   #KIND_PANEL,W_KIND(a3)          ; the Control Panel: its size, whatever was kept
+        bne.s   .notpanel
+        move.w  #PANEL_W,W_W(a3)
+        move.w  #PANEL_H,W_H(a3)
+.notpanel:
         bsr     fit_window
         cmp.w   #KIND_TEXT,W_KIND(a3)
         bne.s   .notext
@@ -11627,6 +11692,60 @@ dock_top:
         sub.w   #DOCK_GAP+DOCK_H,d0
         rts
 
+; → D0 = the bottom of the room for windows: above the Dock, or the screen's if the Dock hides
+usable_bottom:
+        tst.w   dock_hide
+        beq.s   .dock
+        move.w  scr_h,d0
+        rts
+.dock:  bsr     dock_top
+        subq.w  #2,d0
+        rts
+
+; Each frame, if the Dock hides: out when the pointer reaches the screen's bottom (or a window is on
+; its way into it or out of it, or it is pressed, or its menu is open), away again once the pointer
+; is above it; a few lines a frame
+dock_auto:
+        movem.l d0-d2,-(sp)
+        moveq   #0,d2                           ; where it should be: 0 out
+        tst.w   dock_hide
+        beq.s   .go
+        tst.w   anim_win
+        bpl.s   .go
+        cmp.w   #DRAG_DOCK,drag
+        beq.s   .go
+        tst.w   dock_menu
+        beq.s   .nomenu
+        tst.w   menu_open
+        bpl.s   .go
+        clr.w   dock_menu
+.nomenu:
+        bsr     dock_top                        ; out: while the pointer is on it …
+        tst.w   dock_off
+        beq.s   .on
+        move.w  scr_h,d0                        ; … away: once it is at the screen's bottom
+        subq.w  #2,d0
+.on:    cmp.w   mouse_y,d0
+        ble.s   .go
+        moveq   #DOCK_HIDDEN,d2
+.go:    move.w  dock_off,d0
+        cmp.w   d2,d0
+        beq.s   .done
+        blt.s   .down
+        sub.w   #DOCK_STEP,d0
+        cmp.w   d2,d0
+        bge.s   .moved
+        move.w  d2,d0
+        bra.s   .moved
+.down:  add.w   #DOCK_STEP,d0
+        cmp.w   d2,d0
+        ble.s   .moved
+        move.w  d2,d0
+.moved: move.w  d0,dock_off
+        st      dirty
+.done:  movem.l (sp)+,d0-d2
+        rts
+
 ; Its icons laid out: what each is (dock_kind, dock_ref) and where (dock_ix), centred on the screen
 dock_layout:
         movem.l d0-d3/a0-a2,-(sp)
@@ -11694,6 +11813,10 @@ dock_layout:
 ; → D0 = the Dock's icon under the pointer, or −1 (N set); D1 = 1 if the pointer is on the Dock
 dock_item_at:
         movem.l d2-d3/a0,-(sp)
+        moveq   #-1,d0                          ; (not while it is away, or on its way)
+        moveq   #0,d1
+        tst.w   dock_off
+        bne.s   .done
         bsr     dock_top
         move.w  mouse_y,d2
         sub.w   d0,d2
@@ -12104,7 +12227,7 @@ minimize:
         movem.l d0-d2/a0-a1/a3,-(sp)
         and.l   #$FF,d0
         bsr     anim_end
-        bsr     win_ptr
+        jsr     win_ptr
         move.l  a0,a3
         tst.w   W_FLAGS(a3)
         beq     .done
@@ -12145,9 +12268,9 @@ minimize:
         subq.w  #2,d0
         lea     anim_to,a1
         bsr     slot_rect
-        bsr     front                           ; the one now in front, drawn as such
+        jsr     front                           ; the one now in front, drawn as such
         bmi.s   .nofront
-        bsr     win_ptr
+        jsr     win_ptr
         bsr     render_window
 .nofront:
         st      cfg_dirty
@@ -12163,7 +12286,7 @@ restore:
         movem.l d0-d2/a0-a1/a3,-(sp)
         and.l   #$FF,d0
         bsr     anim_end
-        bsr     win_ptr
+        jsr     win_ptr
         move.l  a0,a3
         tst.w   W_MINI(a3)
         beq.s   .done
@@ -12819,6 +12942,9 @@ txt_p_dclick:   dc.b    "Double-Click Speed",0
 txt_p_tube:     dc.b    "Picture Tube",0
 txt_p_monitor:  dc.b    "Monitor",0
 txt_p_screen:   dc.b    "Screen",0
+txt_p_dock:     dc.b    "Dock",0
+txt_s_always:   dc.b    "Always",0
+txt_s_autohide: dc.b    "Auto-hide",0
 txt_s_640:      dc.b    "640 x 360",0
 txt_s_1280:     dc.b    "1280 x 720",0
 txt_s_480:      dc.b    "640 x 480 (4:3)",0
@@ -12892,7 +13018,7 @@ dither:     incbin  "dither.bin"
         even
 
         bss
-CFG_SIZE        equ     (8+12+PATH_MAX+2+((DOCK_FAVS-1)*PATH_MAX)+(MAX_WIN*(CFG_WIN+2)))
+CFG_SIZE        equ     (8+12+2+PATH_MAX+2+((DOCK_FAVS-1)*PATH_MAX)+(MAX_WIN*(CFG_WIN+2)))
 frame:      ds.l    1
 heap:       ds.l    1
 heap_start: ds.l    1                           ; where the heap starts, when NovaOS starts again
@@ -13037,6 +13163,9 @@ dock_hover: ds.w    1                           ; its icon pointed at, −1
 dock_press: ds.w    1                           ; pressed, −1
 dock_sel:   ds.w    1                           ; the one its menu is for
 dock_lit:   ds.w    1                           ; a dragged icon over its Trash (1) or over it (2)
+dock_hide:  ds.w    1                           ; it hides until the pointer is at the screen's bottom
+dock_off:   ds.w    1                           ; how far down it is now: 0 out, DOCK_HIDDEN away
+dock_menu:  ds.w    1                           ; the menu open is its
 anim_win:   ds.w    1                           ; a window on its way into it or out of it, −1
 anim_frame: ds.w    1
 anim_out:   ds.w    1                           ; 1 out of it

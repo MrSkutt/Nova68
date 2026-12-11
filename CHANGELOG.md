@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- NovaOS: the Dock can hide (*Dock: Auto-hide* in the Control Panel), sliding out when the pointer reaches the bottom of the screen, and while a window goes into it or its menu is open. The Control Panel is tighter and opens above the Dock, so that all of it can be reached on 640 × 360. `novaos.cfg` is NOS7.
 - NovaOS has a Dock, as on the Mac, at the bottom of the screen: the drive, favourites (drag a file or folder onto it; *Remove from Dock* in its menu), the windows put away and the Trash, which has moved there from the desktop. A window's new yellow button, Cmd+M or *File → Minimize* puts it away: it glides into the Dock, scaled by the blitter, and is shown there small; a click brings it back the same way. An icon's name shows above it when it is pointed at. Zoomed windows stop above the Dock. The favourites and the windows put away are kept in `novaos.cfg` (now NOS6; NOS5 is still read).
 - NovaOS: an icon chosen on the desktop has a soft, rounded square behind it, a shade darker than the desktop there, instead of a near black one.
 - NovaOS: the right button (or Ctrl+click) opens a menu at the pointer for what is under it: a file's (Open, Open as Text, Build and Run for a source, Use as Desktop Picture for a picture, Rename, Duplicate, Move to Trash), a folder's empty space (New Folder, new sources, the views), a text's (Cut, Copy, Paste, Select All, Assemble, Run, Save), a title bar's, the desktop's and the Trash's. Pressed, moved and let go on an item, or let go in place and clicked.
