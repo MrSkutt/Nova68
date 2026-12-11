@@ -565,14 +565,14 @@ public class NovaOSTests
                 Frames(20);
             }
             bool Shown() => Pixel(m, 300, 200) == 0xFFFFFF;          // the drive's window, its white inside
-            // novaos.cfg (NOS6): the Dock's favourites, and the windows, each with whether it is in the Dock
+            // novaos.cfg (NOS7): the Dock's favourites, and the windows, each with whether it is in the Dock
             (List<string> Favourites, List<bool> InDock) Cfg()
             {
                 var b = File.ReadAllBytes(Path.Combine(dir, "system", "novaos.cfg"));
-                Assert.Equal("NOS6"u8.ToArray(), b[..4]);
+                Assert.Equal("NOS7"u8.ToArray(), b[..4]);
                 int Word(int at) => b[at] << 8 | b[at + 1];
                 string Text(int at) => System.Text.Encoding.UTF8.GetString(b, at, Array.IndexOf(b, (byte)0, at) - at);
-                var at = 4 + 7 * 2 + 128;
+                var at = 4 + 8 * 2 + 128;
                 var favourites = Enumerable.Range(0, Word(at)).Select(i => Text(at + 2 + i * 128)).ToList();
                 at += 2 + favourites.Count * 128;
                 var windows = Enumerable.Range(0, Word(at)).Select(i => Word(at + 2 + i * 146 + 16) == 1).ToList();
@@ -603,6 +603,40 @@ public class NovaOSTests
             m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(4);
             Assert.Equal(0xFFFFFFu, Pixel(m, 20, 300));
             Assert.NotEqual(0xFFFFFFu, Pixel(m, 20, 316));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void The_screens_size_is_kept_both_ways_and_the_Dock_can_hide_until_the_pointer_is_at_the_bottom()
+    {
+        var dir = DriveWith("a.txt", "a"u8.ToArray());
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Click(int x, int y)
+            {
+                m.Input.MouseMove(x, y); Frames(40);
+                m.Input.MouseButton(0, true); Frames(2);
+                m.Input.MouseButton(0, false); Frames(60);      // (NovaOS may start again)
+            }
+            const uint Dock = 0xE8E9EE;                         // its panel, at its left inside
+            Click(30, 8); Click(70, 46);                        // NovaOS → Control Panel, above the Dock
+            const int Row = 20 + 246 + 16 + 11;                 // its last row: the screen's size, the Dock
+            Click(110 + 20 + 80 + 40, Row);                     // 1280 × 720: NovaOS again, in it
+            Assert.Equal(1280, m.Video.ScreenWidth);
+            Click(110 + 20 + 40, Row);                          // and back to 640 × 360
+            Assert.Equal(640, m.Video.ScreenWidth);
+            Assert.Equal(Dock, Pixel(m, 271, 336));
+            Click(110 + 290 + 60 + 30, Row);                    // the Dock: Auto-hide, so away
+            Assert.NotEqual(Dock, Pixel(m, 271, 336));
+            var cfg = File.ReadAllBytes(Path.Combine(dir, "system", "novaos.cfg"));
+            Assert.Equal((byte)1, cfg[19]);                     // (kept, after the screen's size)
+            m.Input.MouseMove(300, 359); Frames(10);            // the pointer at the bottom: out
+            Assert.Equal(Dock, Pixel(m, 271, 336));
+            m.Input.MouseMove(300, 200); Frames(10);            // above it: away again
+            Assert.NotEqual(Dock, Pixel(m, 271, 336));
         }
         finally { Directory.Delete(dir, true); }
     }
