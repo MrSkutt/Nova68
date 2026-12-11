@@ -16,6 +16,7 @@ An app is built as any program, and starts with this header. In NovaOS a double-
         dc.w    240,130         ; APP_W, APP_H: its contents' size
         dc.l    title           ; APP_TITLE: its name, for the title bar
         dc.l    0               ; APP_MEMORY: memory it wants after its BSS
+        dc.l    0               ; APP_TYPES: the kinds of file it opens, or 0
 ```
 
 The title is read each time the title bar is drawn, so an app may change it: the player shows the song that plays there.
@@ -83,7 +84,18 @@ event:  cmp.l   #EV_DRAW,d0
 
 ## Files
 
-A file or a folder dragged from a folder window and let go on an app's window is given to the app (`EV_FILE`, D2 = 1). NovaOS also opens some files with an app: a double-click on a song opens the player (`system/apps/player.app`), or brings its window to the front if it is open, and gives it the song (`EV_FILE`, D2 = 0). The app reads files with the ROM's calls (`ROM_OPEN`, `ROM_READ`, `ROM_LOAD`) and the host's (`HOST_DIRINFO` lists a folder, `HOST_SONG` makes a song an `.n68s`).
+A file or a folder dragged from a folder window and let go on an app's window is given to the app (`EV_FILE`, D2 = 1).
+
+An app says which files it opens with `APP_TYPES`: their extensions, in small letters, each ending with 0 and an empty one after the last. When a file is double-clicked, NovaOS looks through the apps in `system/apps/` for the first whose list has its extension, opens that app (or brings its window to the front, if it is open) and gives it the file (`EV_FILE`, D2 = 0). The folder is read at each double-click, so an app put there opens its files at once. Only a file with no such app is opened as NovaOS itself opens it: a program run, a source built, a picture shown, the rest as text. The player opens songs that way:
+
+```asm
+        dc.l    song_exts       ; APP_TYPES
+        …
+        data
+song_exts:
+        dc.b    "n68s",0,"amostrk",0,"mod",0,"xm",0,"ym",0,"sid",0,0
+```
+ The app reads files with the ROM's calls (`ROM_OPEN`, `ROM_READ`, `ROM_LOAD`) and the host's (`HOST_DIRINFO` lists a folder, `HOST_SONG` makes a song an `.n68s`).
 
 ## Keys
 

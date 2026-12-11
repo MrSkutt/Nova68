@@ -30,6 +30,7 @@ SLIDER_W        equ     208
         dc.w    W,H
         dc.l    title
         dc.l    0                               ; memory it wants after its BSS: none
+        dc.l    0                               ; the kinds of file it opens: none
 
 ; D0 = what happened, D1, D2 its values → D0 = the answer
 event:  cmp.l   #EV_DRAW,d0

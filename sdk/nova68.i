@@ -115,6 +115,9 @@ APP_W           equ     8               ; W  its contents' width …
 APP_H           equ     10              ; W  … and height
 APP_TITLE       equ     12              ; L  its name (UTF-8), for its window's title bar
 APP_MEMORY      equ     16              ; L  memory it wants after its BSS (not cleared), or 0
+APP_TYPES       equ     20              ; L  the kinds of file it opens, or 0: their extensions in small letters,
+                                        ;   each ending with 0, an empty one after the last ("mod",0,"xm",0,0);
+                                        ;   an app in system/apps/ opens them when they are double-clicked
 ; What happened (D0)
 EV_OPEN         equ     0               ; its window opened
 EV_DRAW         equ     1               ; draw your contents: D1 = width, D2 = height
