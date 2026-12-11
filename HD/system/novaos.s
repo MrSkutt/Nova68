@@ -214,6 +214,7 @@ ACT_NEWBAS      equ     31                      ; new sources
 ACT_NEWASM      equ     32
 ACT_DELLINE     equ     33                      ; (Ctrl+Y, no menu's)
 ACT_SAVEDESK    equ     34
+ACT_OPENDESK    equ     35                      ; (a menu at the pointer's) the drive or the Trash opened
 BACK_X          equ     46                      ; the back button in a folder window's title bar
 
 ; what the menu bar holds
@@ -264,15 +265,15 @@ again:  move.l  heap_start,heap                 ; (from here again in a new scre
         tst.l   SYS+SYS_RESET
         bne.s   .session
         moveq   #1,d0                           ; … but switched on, or after a hard reset, the
-        bsr     load_cfg                        ; windows of the desktop saved, if there is one
+        jsr     load_cfg                        ; windows of the desktop saved, if there is one
         lea     txt_desktop,a0
         moveq   #2,d0
-        bsr     load_cfg
+        jsr     load_cfg
         bne.s   .loaded
         lea     txt_cfg,a0
         moveq   #2,d0
 .session:
-        bsr     load_cfg
+        jsr     load_cfg
         bne.s   .loaded
         lea     empty,a0                        ; the first time (nothing kept): the drive's window
         bsr     open_window
@@ -309,7 +310,7 @@ main:   rom     ROM_WAITVBL
         beq.s   .still
         clr.w   dirty
         bsr     compose
-.still: bsr     draw_pointer
+.still: jsr     draw_pointer
         bra.s   main
 
 ; ════════════════════════════════════════════════════════════════════════
@@ -488,22 +489,19 @@ compose:
         move.w  scr_w,d5
         moveq   #0,d4
         bsr     screen_blit
-        move.w  menu_open,d0
+        tst.w   menu_open
         bmi.s   .flip
-        lea     menu_x,a0
-        add.w   d0,d0
-        move.w  (a0,d0.w),d0
-        subq.w  #8,d0
-        move.w  d0,d6
+        move.w  menu_left,d0
         addq.w  #3,d0
-        moveq   #MENU_H+3,d1
+        move.w  menu_top,d1
+        addq.w  #4,d1
         move.w  menu_mw,d2
         move.w  menu_mh,d3
         moveq   #C_DESKSHADOW,d4
         bsr     screen_fill
         move.l  menu_buf,a1
-        move.w  d6,d0
-        moveq   #MENU_H-1,d1
+        move.w  menu_left,d0
+        move.w  menu_top,d1
         move.w  menu_mw,d2
         move.w  menu_mh,d3
         move.w  #MENU_BUF_W,d5
@@ -1274,8 +1272,40 @@ open_menu:
         move.w  d0,menu_open
         move.w  #-1,menu_hover
         tst.w   d0
-        bmi.s   .shut
+        bmi     .shut
+        cmp.w   #MENUS,d0
+        bhs.s   .popup
+        add.w   d0,d0                           ; a menu of the bar: under its name
+        lea     menu_x,a0
+        move.w  (a0,d0.w),d0
+        subq.w  #8,d0
+        move.w  d0,menu_left
+        move.w  #MENU_H-1,menu_top
         bsr     measure_menu
+        bra.s   .placed
+.popup: bsr     measure_menu                    ; one at the pointer (MENUS): below and right of
+        move.w  mouse_x,d0                      ; it, or above or left where there is no room
+        move.w  d0,d1
+        add.w   menu_mw,d1
+        addq.w  #3,d1
+        cmp.w   scr_w,d1
+        ble.s   .xok
+        sub.w   menu_mw,d0
+        bpl.s   .xok
+        moveq   #0,d0
+.xok:   move.w  d0,menu_left
+        move.w  mouse_y,d0
+        move.w  d0,d1
+        add.w   menu_mh,d1
+        addq.w  #4,d1
+        cmp.w   scr_h,d1
+        ble.s   .yok
+        sub.w   menu_mh,d0
+        cmp.w   #MENU_H,d0
+        bge.s   .yok
+        moveq   #MENU_H,d0
+.yok:   move.w  d0,menu_top
+.placed:
         bsr     render_menu
 .shut:  bsr     render_bar
         st      dirty
@@ -1285,11 +1315,14 @@ open_menu:
 ; The open menu's items → A2; its size into menu_mw, menu_mh
 measure_menu:
         movem.l d0-d3/a0,-(sp)
+        move.l  ctx_items,a2                    ; a menu at the pointer: its items
         move.w  menu_open,d0
+        cmp.w   #MENUS,d0
+        bhs.s   .popup
         lsl.w   #2,d0
         lea     menu_items,a2
         move.l  (a2,d0.w),a2
-        move.l  a2,a1
+.popup: move.l  a2,a1
         moveq   #120,d2                         ; the widest, at least 120
         moveq   #6,d1                           ; the height
 .item:  move.w  (a1)+,d0
@@ -1424,16 +1457,12 @@ menu_item_at:
         move.w  d0,d4
         move.w  d1,d5
         bsr     measure_menu
-        move.w  menu_open,d0
-        add.w   d0,d0
-        lea     menu_x,a0
-        move.w  (a0,d0.w),d0
-        subq.w  #8,d0                           ; the menu's left edge
-        sub.w   d0,d4
+        sub.w   menu_left,d4
         bmi.s   .none
         cmp.w   menu_mw,d4
         bhs.s   .none
-        sub.w   #MENU_H-1+3,d5
+        sub.w   menu_top,d5
+        subq.w  #3,d5
         bmi.s   .none
         moveq   #0,d6                           ; the item
 .item:  move.w  (a2)+,d1
@@ -4819,6 +4848,25 @@ handle_mouse:
         beq.s   .nowheel
         bsr     wheel
 .nowheel:
+        move.w  INP_MOUSE_BTN(a0),d2            ; the right button: a menu of what is under it,
+        lsr.w   #1,d2                           ; an item chosen as it is let go there
+        and.w   #1,d2
+        move.w  rbutton,d3
+        move.w  d2,rbutton
+        cmp.w   d2,d3
+        beq.s   .rsame
+        tst.w   d2
+        beq.s   .rup
+        tst.w   buttons                         ; (not while the left is held)
+        bne.s   .rsame
+        moveq   #2,d0
+        bsr     context_press
+        bra.s   .rsame
+.rup:   cmp.w   #2,ctx_held
+        bne.s   .rsame
+        bsr     context_release
+.rsame: move.w  mouse_x,d0
+        move.w  mouse_y,d1
         move.w  INP_MOUSE_BTN(a0),d2
         and.w   #1,d2
         move.w  buttons,d3
@@ -4828,11 +4876,20 @@ handle_mouse:
         beq.s   .up
         tst.w   d3
         bne     .held
-        bsr     press
+        btst    #1,INP_MODS+1(a0)               ; Ctrl+click: as the right button, as on the Mac
+        beq.s   .left
+        moveq   #1,d0
+        bsr     context_press
+        bra     .done
+.left:  bsr     press
         bra     .done
 .up:    tst.w   d3
         beq.s   .hover
-        bsr     release
+        cmp.w   #1,ctx_held                     ; (a Ctrl+click's menu)
+        bne.s   .lrel
+        bsr     context_release
+        bra.s   .hover
+.lrel:  bsr     release
 .hover: tst.w   menu_open                       ; a menu open: what is under the pointer
         bmi     .done
         bsr     menu_item_at
@@ -5358,6 +5415,119 @@ press:  movem.l d0-d7/a0-a3,-(sp)
 .done:  movem.l (sp)+,d0-d7/a0-a3
         rts
 
+; The right button (D0 = 2), or a Ctrl+click (1), pressed: what is under the pointer chosen, and a
+; menu of what may be done with it opened there. Let go on an item, it is done; let go where it was
+; pressed, the menu stays, an item clicked as in any menu.
+context_press:
+        movem.l d0-d7/a0-a3,-(sp)
+        move.w  d0,d6
+        tst.w   menu_open                       ; a menu open: shut first
+        bmi.s   .nomenu
+        moveq   #-1,d0
+        bsr     open_menu
+.nomenu:
+        clr.w   ctx_held
+        tst.w   edit_win                        ; a name being edited: kept
+        bmi.s   .noedit
+        moveq   #1,d0
+        bsr     stop_edit
+.noedit:
+        tst.w   prompt_win
+        bmi.s   .noprompt
+        bsr     end_prompt
+.noprompt:
+        cmp.w   #MENU_H,mouse_y                 ; on the bar: nothing
+        blt     .done
+        bsr     window_at                       ; → D0, the window, or −1
+        bmi     .desktop
+        move.w  d0,d7
+        bsr     to_front
+        bsr     win_ptr
+        move.l  a0,a3
+        tst.w   desk_sel                        ; nothing on the desktop chosen now
+        beq.s   .nodesk
+        clr.w   desk_sel
+        bsr     render_desktop
+        st      dirty
+.nodesk:
+        move.w  mouse_x,d0
+        sub.w   W_X(a3),d0
+        move.w  mouse_y,d1
+        sub.w   W_Y(a3),d1
+        move.w  W_KIND(a3),d2
+        lea     ctx_window,a1
+        cmp.w   #KIND_ALERT,d2                  ; asked something: only its buttons
+        beq     .done
+        cmp.w   #KIND_ABOUT,d2
+        beq     .done
+        cmp.w   #TITLE_H,d1                     ; the title bar: Close
+        blt     .show
+        cmp.w   #KIND_TEXT,d2
+        bne.s   .nottext
+        lea     ctx_text,a1                     ; a text: the editor's
+        bra     .show
+.nottext:
+        cmp.w   #KIND_FOLDER,d2
+        bne     .show
+        bsr     entry_at                        ; a folder: the icon under the pointer chosen
+        move.w  d0,d5
+        cmp.w   W_SEL(a3),d5
+        beq.s   .same
+        move.w  d5,W_SEL(a3)
+        move.l  a3,a0
+        bsr     render_window
+        st      dirty
+.same:  lea     ctx_space,a1                    ; nothing there: the folder's
+        tst.w   d5
+        bmi.s   .show
+        move.w  d5,d0
+        bsr     entry_path                      ; → D1, its icon: what may be done with it
+        lea     ctx_icons,a1
+        add.w   d1,d1
+        add.w   d1,d1
+        move.l  (a1,d1.w),a1
+        bra.s   .show
+.desktop:
+        bsr     desk_at                         ; the drive (1), the Trash (2), or neither (0)
+        cmp.w   desk_sel,d0
+        beq.s   .dsame
+        move.w  d0,desk_sel
+        bsr     render_desktop
+        st      dirty
+.dsame: lea     ctx_desk,a1
+        tst.w   d0
+        beq.s   .show
+        lea     ctx_drive,a1
+        cmp.w   #2,d0
+        bne.s   .show
+        lea     ctx_trash,a1
+.show:  move.l  a1,ctx_items
+        move.w  d6,ctx_held
+        moveq   #MENUS,d0
+        bsr     open_menu
+.done:  movem.l (sp)+,d0-d7/a0-a3
+        rts
+
+; The button that opened a menu at the pointer let go: on one of its items, that is done
+context_release:
+        movem.l d0-d2,-(sp)
+        clr.w   ctx_held
+        tst.w   menu_open
+        bmi.s   .done
+        move.w  mouse_x,d0
+        move.w  mouse_y,d1
+        bsr     menu_item_at                    ; → D0 the item, D1 its action
+        tst.w   d0
+        bmi.s   .done
+        move.w  d1,d2
+        beq.s   .done
+        moveq   #-1,d0
+        bsr     open_menu
+        move.w  d2,d0
+        bsr     do_action
+.done:  movem.l (sp)+,d0-d2
+        rts
+
 ; A click on D0 (what it hit) → Z set if it is the second of a double-click
 clicked:
         movem.l d1,-(sp)
@@ -5696,6 +5866,13 @@ do_action:
         bsr     save_desktop
         bra     .done
 .notsavedesk:
+        cmp.w   #ACT_OPENDESK,d0                ; the drive or the Trash, chosen on the desktop
+        bne.s   .notopendesk
+        move.w  desk_sel,d0
+        beq     .done
+        bsr     open_desk
+        bra     .done
+.notopendesk:
         cmp.w   #ACT_NEWBAS,d0                  ; a new source, in the folder in front
         blo.s   .notnewsrc
         cmp.w   #ACT_NEWASM,d0
@@ -9872,6 +10049,9 @@ menu_label:
         bra.s   .done
 .keys:  clr.b   (a1)
         move.l  a0,a1
+        cmp.w   #MENUS,menu_open                ; (a menu at the pointer: without its keys)
+        blo.s   .done
+        sub.l   a1,a1
 .done:  movem.l (sp)+,d0/a0
         rts
 
@@ -11196,6 +11376,143 @@ items_view:
         dc.l    txt_i_newwin
         dc.w    -1
 
+; Menus at the pointer (the right button, or Ctrl+click), without their keys
+ctx_icons:                                      ; by the icon under the pointer
+        dc.l    ctx_plain,ctx_folder,ctx_plain,ctx_source,ctx_source,ctx_textfile,ctx_picture
+        dc.l    ctx_plain,ctx_textfile,ctx_plain,ctx_plain
+ctx_folder:
+        dc.w    ACT_OPEN
+        dc.l    txt_i_open
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_RENAME
+        dc.l    txt_i_rename
+        dc.w    ACT_DUPLICATE
+        dc.l    txt_i_duplicate
+        dc.w    ACT_TRASH
+        dc.l    txt_i_trash
+        dc.w    -1
+ctx_source:
+        dc.w    ACT_ASTEXT
+        dc.l    txt_i_astext
+        dc.w    ACT_BUILD
+        dc.l    txt_i_build
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_RENAME
+        dc.l    txt_i_rename
+        dc.w    ACT_DUPLICATE
+        dc.l    txt_i_duplicate
+        dc.w    ACT_TRASH
+        dc.l    txt_i_trash
+        dc.w    -1
+ctx_picture:
+        dc.w    ACT_OPEN
+        dc.l    txt_i_open
+        dc.w    ACT_DESKPIC
+        dc.l    txt_i_deskpic
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_RENAME
+        dc.l    txt_i_rename
+        dc.w    ACT_DUPLICATE
+        dc.l    txt_i_duplicate
+        dc.w    ACT_TRASH
+        dc.l    txt_i_trash
+        dc.w    -1
+ctx_textfile:
+        dc.w    ACT_OPEN
+        dc.l    txt_i_open
+        dc.w    ACT_ASTEXT
+        dc.l    txt_i_astext
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_RENAME
+        dc.l    txt_i_rename
+        dc.w    ACT_DUPLICATE
+        dc.l    txt_i_duplicate
+        dc.w    ACT_TRASH
+        dc.l    txt_i_trash
+        dc.w    -1
+ctx_plain:
+        dc.w    ACT_OPEN
+        dc.l    txt_i_open
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_RENAME
+        dc.l    txt_i_rename
+        dc.w    ACT_DUPLICATE
+        dc.l    txt_i_duplicate
+        dc.w    ACT_TRASH
+        dc.l    txt_i_trash
+        dc.w    -1
+ctx_space:                                      ; a folder, where there is no icon
+        dc.w    ACT_NEWFOLDER
+        dc.l    txt_i_newfolder
+        dc.w    ACT_NEWBAS
+        dc.l    txt_i_newbas
+        dc.w    ACT_NEWASM
+        dc.l    txt_i_newasm
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_ICONS
+        dc.l    txt_i_icons
+        dc.w    ACT_LISTV
+        dc.l    txt_i_listv
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_UP
+        dc.l    txt_i_up
+        dc.w    -1
+ctx_text:                                       ; a text: the editor's
+        dc.w    ACT_CUT
+        dc.l    txt_i_cut
+        dc.w    ACT_COPY
+        dc.l    txt_i_copy
+        dc.w    ACT_PASTE
+        dc.l    txt_i_paste
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_SELALL
+        dc.l    txt_i_selall
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_ASSEMBLE
+        dc.l    txt_i_assemble
+        dc.w    ACT_RUN
+        dc.l    txt_i_run
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_SAVE
+        dc.l    txt_i_save
+        dc.w    -1
+ctx_window:                                     ; a window's title bar, and the other windows
+        dc.w    ACT_CLOSE
+        dc.l    txt_i_close
+        dc.w    -1
+ctx_desk:                                       ; the desktop
+        dc.w    ACT_PANEL
+        dc.l    txt_i_panel
+        dc.w    ACT_SAVEDESK
+        dc.l    txt_i_savedesk
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_DRIVE
+        dc.l    txt_i_drive
+        dc.w    -1
+ctx_drive:
+        dc.w    ACT_OPENDESK
+        dc.l    txt_i_open
+        dc.w    -1
+ctx_trash:
+        dc.w    ACT_OPENDESK
+        dc.l    txt_i_open
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_EMPTY
+        dc.l    txt_i_empty
+        dc.w    -1
+
 about_lines:
         dc.l    txt_a1
         dc.w    1
@@ -11407,6 +11724,11 @@ clip_y1:    ds.w    1
 mouse_x:    ds.w    1
 mouse_y:    ds.w    1
 buttons:    ds.w    1
+rbutton:    ds.w    1                           ; the right button, as it was
+ctx_held:   ds.w    1                           ; a menu at the pointer opened by a button held: 2 the right, 1 Ctrl+click
+ctx_items:  ds.l    1                           ; its items
+menu_left:  ds.w    1                           ; where the open menu is
+menu_top:   ds.w    1
 drag:       ds.w    1
 drag_win:   ds.w    1
 drag_dx:    ds.w    1
