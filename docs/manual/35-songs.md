@@ -10,7 +10,7 @@ dotnet run --project src/Nova68.Convert -- song.amostrk [song.n68s] [--samples f
 - **Offsets:** all offsets count from the start of the file, so the player just adds the file's address.
 - **Instruments:** the instruments are precomputed the same way `CompileInstrument` in AMOS Like Basic does it. The player copies their register image to the sound chip's voice and only handles what happens per tick.
 
-YM songs (maxYMiser) cannot be converted, since Nova 68 has no YM2149 chip.
+MOD, XM and YM files, and `.amostrk` songs, need not be converted first: the host makes them `.n68s` as they are loaded (the SONG command in [The system](26-system.md), which NovaOS and Basic's `TRACK LOAD` use). A YM song becomes the player's second kind of song, a register stream (below).
 
 ## Header
 
@@ -110,3 +110,24 @@ The samples follow each other, each starting on an even address. The instrument'
 - **Missing files:** a sample that cannot be found becomes empty and silent, as in AMOS Like Basic, and the converter warns.
 
 **Where files are looked for:** an absolute path is used as it is. A relative path, for example `Sound/Samples/choir.wav`, is looked for in the song's folder and the folders above it, and then in the folders given with `--samples`.
+
+## Register streams
+
+A song that is a sound chip's registers rather than notes, a YM song from the Atari ST, is played as a register stream: for each frame the values written to Nova 68's voices, at the stream's frames a second. The player starts it as a song (MusicPlay), from the same file name `.n68s`, and writes each frame's values on the timer's tick.
+
+| Offset | Size | Contents |
+|--------|------|----------|
+| $00 | L | `N68R` |
+| $04 | W | Version: 1 |
+| $06 | W | The voices it writes to, from 0 (silenced when it starts and stops) |
+| $08 | L | Frames a second, 16.16 |
+| $0C | W | Its length in seconds (what NovaOS shows as positions) |
+| $10 | L | Number of frames |
+| $14 | L | Offset of the first frame |
+| $18 | L | Offset of the frame it goes round to when it loops (0 = it does not) |
+| $1C | L | That frame's number |
+| $28 | L | Offset of its title (zero-terminated) |
+
+Then its samples (signed 8 bits, each on an even address) and the frames. A frame is a word, the number of writes, and that many writes of six bytes: the voice, the register's offset divided by 4 (bit 7 set when the value is an offset in the song, such as a sample's address), and the value as the register takes it. A word $FFFF after the last frame ends the stream. MusicPos gives the second and the frame in it.
+
+**A YM song on Nova's voices.** The YM2149's three channels each get three voices: a square wave for the tone, a noise voice and a sample voice. The tone's and the noise's periods become pitches, and the 4-bit volumes the chip's levels, 3 dB a step. The envelope is followed frame by frame; repeating fast, as a buzzer, it is a waveform of its own (a saw or a triangle) at its rate, ring-modulated by the tone when that is on. The effects of YM5 and YM6: digidrums play as samples at the timer's rate, SID voices are a ring modulation at it, and a sync buzzer is a buzzer at it. YM2, YM3, YM3b, YM5 and YM6 files are read, packed by LHA (`-lh5-`, the file's CRC checked) or not. It is Nova's sound, not the chip's: close, as PlaySID was on the Amiga.

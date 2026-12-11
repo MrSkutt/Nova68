@@ -95,7 +95,7 @@ hello:  dc.b    "Hello, world!",10,0
 | 15 | Seek | D1 = handle, D2 = position, D3 = origin (0–2) | D0 = new position or error code |
 | 16 | Exit | D1 = exit code | Does not return. D0 = −1 if no program is running |
 | 17 | Load | A0 = path, A1 = buffer, D1 = at most this many bytes | D0 = bytes read or error code |
-| 18 | MusicPlay | A0 = .n68s song in RAM, D1 ≠ 0: start again at the end | D0 = 0, or −22 if it is not a song |
+| 18 | MusicPlay | A0 = .n68s song in RAM (a tracker's, or a register stream), D1 ≠ 0: start again at the end | D0 = 0, or −22 if it is not a song |
 | 19 | MusicStop | – | The song's voices are released |
 | 20 | MusicPos | – | D0 = position << 16 \| row, or −1 if no song is playing |
 | 21 | GetChar | D1 = 0: return at once, ≠ 0: wait for a key | D0 = the next typed character (Unicode), 0 = none |
