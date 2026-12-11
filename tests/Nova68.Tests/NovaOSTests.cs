@@ -486,6 +486,59 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void The_right_button_or_Ctrl_click_opens_a_menu_of_what_is_under_the_pointer()
+    {
+        var dir = DriveWith("a.txt", "a"u8.ToArray());
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Right(int x, int y, int x1, int y1)               // pressed at one place, let go at another
+            {
+                m.Input.MouseMove(x, y); Frames(2);
+                m.Input.MouseButton(1, true); Frames(2);
+                m.Input.MouseMove(x1, y1); Frames(2);
+                m.Input.MouseButton(1, false); Frames(4);
+            }
+            void Click(int x, int y)
+            {
+                m.Input.MouseMove(x, y); Frames(2);
+                m.Input.MouseButton(0, true); Frames(2);
+                m.Input.MouseButton(0, false); Frames(4);
+            }
+            void Keys(params int[] codes)
+            {
+                foreach (var c in codes) { m.Input.KeyDown(c); Frames(1); }
+                Frames(2);
+                foreach (var c in codes.Reverse()) m.Input.KeyUp(c);
+                Frames(4);
+            }
+            // the drive's window: system/ and a.txt in a row. A menu at the pointer starts there, its
+            // items 3 pixels down, 17 high, a line between 7: Open, Open as Text | Rename, Duplicate, Move to Trash
+            const int A = 221, Row = 90, TrashX = 594, TrashY = 315;
+            Right(A, Row, A + 30, Row + 3 + 17 * 3 + 7 + 8);    // a.txt: Duplicate
+            Assert.Equal("a", File.ReadAllText(Path.Combine(dir, "a copy.txt")));
+            Right(A, Row, A + 30, Row + 3 + 17 * 4 + 7 + 8);    // "a copy.txt", now second: Move to Trash
+            Assert.True(File.Exists(Path.Combine(dir, ".trash", "a copy.txt")));
+            Assert.False(File.Exists(Path.Combine(dir, "a copy.txt")));
+            m.Input.KeyDown(0xE0); Frames(1);                   // Ctrl+click on the Trash: its menu stays,
+            Click(TrashX, TrashY);                              // above the pointer (no room below) and left
+            m.Input.KeyUp(0xE0); Frames(1);                     // of it: Open | Empty Trash
+            Click(TrashX - 80, TrashY - (6 + 17 + 7 + 17) + 3 + 17 + 7 + 8);
+            Keys(0x28);                                         // Empty Trash? Return
+            Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(dir, ".trash")));
+            Keys(0xE3, 0x1A);                                   // Cmd+W; the desktop: Control Panel, Save Desktop
+            m.Input.MouseMove(300, 200); Frames(2);
+            m.Input.MouseButton(1, true); Frames(2);            // let go where it was pressed: the menu stays
+            m.Input.MouseButton(1, false); Frames(4);
+            Assert.False(File.Exists(Path.Combine(dir, "system", "desktop.inf")));
+            Click(330, 200 + 3 + 17 + 8);
+            Assert.True(File.Exists(Path.Combine(dir, "system", "desktop.inf")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Save_Desktop_keeps_the_windows_for_a_hard_reset_while_a_reset_keeps_them_as_they_were()
     {
         var dir = DriveWith("a.txt", "a"u8.ToArray());
