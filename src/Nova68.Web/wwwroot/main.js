@@ -4,6 +4,7 @@
 
 import { dotnet } from './_framework/dotnet.js';
 import { CrtView, LOOKS } from './crt.js';
+import { drawMonitor, MONITORS } from './monitor.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('screen');
@@ -38,6 +39,9 @@ function show(view, width, height) {
     image = ctx.createImageData(width, height);
     pixels = new Uint8Array(image.data.buffer);
     machineBox.classList.toggle('four-three', width * 3 === height * 4);
+    machineW = width;
+    machineH = height;
+    layoutMonitor();                                  // (the glass: the picture's new shape)
   }
   machineW = width;
   machineH = height;
@@ -136,6 +140,56 @@ function programCrt(mode, values) {
   refreshLook();
 }
 
+// ── The monitor round the picture: the user's (the button), or the program's wish (VID_FRAME) ──
+
+const frameUnder = $('frame-under'), frameOver = $('frame-over');
+let userMonitor = null;            // a name from MONITORS, or null
+let programMonitor = 0;            // VID_FRAME: 0 the user's, 1 none, 2 on the first of MONITORS
+
+function monitorName() {
+  if (programMonitor === 1) return null;
+  if (programMonitor >= 2) return MONITORS[programMonitor - 2] ?? null;
+  return userMonitor;
+}
+
+function layoutMonitor() {
+  const name = monitorName();
+  machineBox.classList.toggle('framed', !!name);
+  frameUnder.hidden = frameOver.hidden = !name;
+  for (const view of [canvas, tube]) Object.assign(view.style, { left: '', top: '', width: '', height: '' });
+  $('monitor').textContent = !name ? 'Monitor: none' : `Monitor: ${programMonitor >= 2 ? "the program's" : name}`;
+  if (!name) return;
+  const w = machineBox.clientWidth, h = machineBox.clientHeight, scale = window.devicePixelRatio || 1;
+  const layers = [frameUnder, frameOver].map(view => {
+    view.width = Math.round(w * scale);
+    view.height = Math.round(h * scale);
+    const c = view.getContext('2d');
+    c.setTransform(scale, 0, 0, scale, 0, 0);
+    return c;
+  });
+  const glass = drawMonitor(layers[0], layers[1], w, h, machineW / machineH, name);
+  for (const view of [canvas, tube])
+    Object.assign(view.style, { left: `${glass.left}px`, top: `${glass.top}px`, width: `${glass.width}px`, height: `${glass.height}px` });
+  if (look && crt) crt.draw(pixels, machineW, machineH, look);
+}
+new ResizeObserver(() => monitorName() && layoutMonitor()).observe(machineBox);
+
+// The button: none → C64 → Atari → TV → VGA → none
+$('monitor').addEventListener('click', () => {
+  const at = MONITORS.indexOf(userMonitor);
+  userMonitor = at + 1 < MONITORS.length ? MONITORS[at + 1] : null;
+  programMonitor = 0;
+  try { localStorage.setItem('nova68.monitor', userMonitor ?? ''); } catch { }
+  layoutMonitor();
+  focusScreen();
+});
+
+// Called from C#: what the program asks for in VID_FRAME (SCREEN FRAME)
+function programFrame(mode) {
+  programMonitor = mode;
+  layoutMonitor();
+}
+
 function sound(view) {
   if (!audio || !soundOn) return;
   const bytes = view.slice();                       // a copy: the view lives only during the call
@@ -146,7 +200,7 @@ function sound(view) {
 // ── Start ────────────────────────────────────────────────────────
 
 const { setModuleImports, getAssemblyExports, getConfig } = await dotnet.create();
-setModuleImports('main.js', { show, audio: sound, crt: programCrt, pointer });
+setModuleImports('main.js', { show, audio: sound, crt: programCrt, frame: programFrame, pointer });
 const nova = (await getAssemblyExports(getConfig().mainAssemblyName)).Nova68.Web.Program;
 const fetchBytes = async url => new Uint8Array(await (await fetch(url)).arrayBuffer());
 const [examples, sdk] = await Promise.all([fetchBytes('examples.zip'), fetchBytes('sdk.zip')]);
@@ -164,6 +218,13 @@ const asked = LOOKS.find(l => l.name.toLowerCase() === (params.get('crt') ?? '')
 if (asked) { userOn = true; userValues = percentOf(asked); }
 else if (params.get('crt') === 'off') userOn = false;
 refreshLook();
+
+// ?frame=TV: a monitor round the picture; otherwise the one chosen here last time
+try { userMonitor = MONITORS.find(m => m === localStorage.getItem('nova68.monitor')) ?? null; } catch { }
+const framed = MONITORS.find(m => m.toLowerCase() === (params.get('frame') ?? '').toLowerCase());
+if (framed) userMonitor = framed;
+else if (params.get('frame') === 'none') userMonitor = null;
+layoutMonitor();
 
 startButton.disabled = false;
 $('start-text').textContent = example ? `Start ${example.split('/').pop().replace(/\.n68$/i, '')}` : 'Start Nova 68';
