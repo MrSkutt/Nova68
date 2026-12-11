@@ -490,25 +490,21 @@ $RECYCLE.BIN/
 native/build/
 native/bin/
 
-# Written by HD/examples/basic/files.bas when it runs
-HD/examples/basic/hiscore.txt
-
 # The app icon (the "Icon" rule above is for macOS folder icons)
 !tools/icon/
 !tools/icon/**
 
 # The manual's HTML, made by tools/build_manual.py
 docs/manual/build/
-# Written by HD/examples/basic/blaster when it runs
-HD/examples/basic/blaster/blaster.hi
 out/
-
-# made by make_assets.py, a look at the graphics
-HD/examples/asm/greenwood/preview.png
 
 # the user's own experiments
 Test/
-HD/system/novaos.cfg
-HD/system/desktop.inf
 # NovaOS's Trash, on whatever drive it runs from
 .trash/
+
+# The machine's drive: what you make on it is your own. NovaOS (HD/system) and the examples
+# (HD/examples) are the repo's files, which git keeps following; anything new on the drive is
+# ignored (novaos.cfg, desktop.inf, high scores, your own folders and programs). A file that is
+# to be part of Nova 68 is added with: git add -f HD/…
+HD/**
