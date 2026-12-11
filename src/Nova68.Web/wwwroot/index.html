@@ -16,8 +16,10 @@
 
   <main>
     <div id="machine">
+      <canvas id="frame-under" aria-hidden="true" hidden></canvas>
       <canvas id="screen" width="640" height="360" tabindex="0" aria-label="The machine's screen"></canvas>
       <canvas id="tube" tabindex="0" aria-label="The machine's screen, as on a picture tube" hidden></canvas>
+      <canvas id="frame-over" aria-hidden="true" hidden></canvas>
       <button id="start" class="overlay" disabled>
         <span class="play" aria-hidden="true"></span>
         <span id="start-text">Loading…</span>
@@ -31,6 +33,7 @@
       <button id="reset" title="Reset the machine">Reset</button>
       <button id="sound" title="Sound on or off" aria-pressed="true">Sound on</button>
       <button id="crt" title="The picture as on a television or monitor of the time: through the looks, and off">CRT off</button>
+      <button id="monitor" title="A monitor of the time round the picture: the C64's, the Atari's, a TV, a VGA monitor, and none">Monitor: none</button>
       <button id="full" title="Full screen">Full screen</button>
       <input id="files" type="file" multiple hidden>
     </nav>

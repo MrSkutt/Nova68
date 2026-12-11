@@ -157,6 +157,7 @@ public static partial class Program
         {
             s_crtVersion = m.Video.CrtVersion;
             Crt(m.Video.CrtMode, m.Video.CrtPercent);
+            Frame(m.Video.FrameMode);
         }
         Present(m);
     }
@@ -199,6 +200,9 @@ public static partial class Program
     /// <summary>A frame's sound: stereo floats, as bytes (valid only during the call).</summary>
     [JSImport("crt", "main.js")]
     private static partial void Crt(int mode, [JSMarshalAs<JSType.Array<JSType.Number>>] int[] percent);
+
+    [JSImport("frame", "main.js")]
+    private static partial void Frame(int mode);
 
     [JSImport("pointer", "main.js")]
     private static partial void Pointer(bool hidden);
