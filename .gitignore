@@ -509,5 +509,6 @@ HD/examples/asm/greenwood/preview.png
 # the user's own experiments
 Test/
 HD/system/novaos.cfg
+HD/system/desktop.inf
 # NovaOS's Trash, on whatever drive it runs from
 .trash/

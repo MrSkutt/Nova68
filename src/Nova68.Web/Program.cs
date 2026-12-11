@@ -136,7 +136,11 @@ public static partial class Program
     }
 
     [JSExport]
-    public static void Reset() => s_machine?.Reset();
+    public static void Reset(bool hard)
+    {
+        if (hard) s_machine?.HardReset();
+        else s_machine?.Reset(soft: true);
+    }
 
     /// <summary>Runs frames; each one's sound goes to the page, then the last picture.</summary>
     [JSExport]

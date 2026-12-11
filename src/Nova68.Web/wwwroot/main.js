@@ -392,7 +392,7 @@ function pollPads() {
 // ── The buttons ──
 
 $('examples').addEventListener('click', () => { if (running) { nova.ShowExamples(); say(''); focusScreen(); } });
-$('reset').addEventListener('click', () => { if (running) { nova.Reset(); focusScreen(); } });
+$('reset').addEventListener('click', e => { if (running) { nova.Reset(e.shiftKey); focusScreen(); } });
 $('full').addEventListener('click', () => machineBox.requestFullscreen?.().then(() => focusScreen()));
 $('sound').addEventListener('click', e => {
   soundOn = !soundOn;
