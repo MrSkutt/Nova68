@@ -6,6 +6,7 @@
     font.bin       the system font: 95 widths (ASCII 32–126), then 10 rows a character, a byte a row
     icons.bin      the icons, 32 × 32 a byte a pixel (0 = see-through)
     apps/player_icon.bin   the player's icon, as its app has it (APP_ICON)
+    apps/editor_icon.bin   the editor's
     pictures.bin   the pointers, the window buttons and NovaOS's star
     assets.i       their numbers and places, for the assembler
 
@@ -293,6 +294,20 @@ def icon_player():
     p.poly([(13, 9), (24, 7), (24, 11), (13, 13)], 'white')
     return p.outline('appol')
 
+def icon_editor():
+    """The editor, an app: a page of code, its lines in the sources' green, and a pencil over it."""
+    p = page()
+    for y, x, w in ((10, 9, 8), (13, 12, 10), (16, 12, 7), (19, 9, 12), (22, 12, 9), (25, 12, 5)):
+        p.line(x, y, x + w, y, 'src')
+    for i in range(10):
+        x, y = 14 + i, 29 - i
+        p.put(x, y, 'bas'); p.put(x + 1, y, 'bas'); p.put(x + 2, y, 'bas'); p.put(x + 1, y - 1, 'bas')
+        p.put(x + 2, y - 1, 'ol')
+    for i in range(2):
+        p.put(24 + i, 19 - i, 'metal3'); p.put(25 + i, 19 - i, 'metal3'); p.put(25 + i, 18 - i, 'metal3')
+    p.put(13, 30, 'ol'); p.put(14, 30, 'ol'); p.put(13, 29, 'ol')
+    return p
+
 def icon_doc(kind):
     p = page()
     if kind == 'bas':
@@ -426,6 +441,7 @@ import os
 open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'rom', 'uifont.bin'), 'wb').write(
     bytes(widths) + bytes(FONT_ROWS - len(widths)) + bytes(rows))
 open(os.path.join('apps', 'player_icon.bin'), 'wb').write(icon_player().flat())
+open(os.path.join('apps', 'editor_icon.bin'), 'wb').write(icon_editor().flat())
 open('icons.bin', 'wb').write(b''.join(pic.flat() for _, pic in ICONS) + b''.join(small(pic).flat() for _, pic in ICONS))
 blob, offsets = b'', {}
 for name, pic in PICTURES:

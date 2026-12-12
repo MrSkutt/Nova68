@@ -362,6 +362,9 @@ HOST_BUILT      equ     16              ; → 1 still being built, 0 built, ERR_
 HOST_SONG       equ     17              ; ARG0 = a song: .n68s, or a tracker song (.amostrk), MOD, XM, YM or SID
                                         ;   made one, ARG1 = a buffer, ARG2 = its size → the .n68s's length (as much
                                         ;   as fits copied: more than ARG2, it did not all), or ERR_NOT_SONG
+HOST_CLIPPUT    equ     18              ; ARG0 = text, ARG1 = its length → 0: the host's clipboard, shared by all
+HOST_CLIPGET    equ     19              ; ARG0 = a buffer, ARG1 = its size → the clipboard's length (as much as
+                                        ;   fits copied)
 
 ERR_NOT_FOUND   equ     -1
 ERR_BAD_HANDLE  equ     -2

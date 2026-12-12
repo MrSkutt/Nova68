@@ -212,8 +212,9 @@ public class NovaOSTests
         var dir = Path.Combine(Path.GetTempPath(), $"nova68-os-{Guid.NewGuid():N}");
         Directory.CreateDirectory(Path.Combine(dir, "system"));
         File.Copy(Path.Combine(Root(), "HD", "system", "novaos.n68"), Path.Combine(dir, "system", "novaos.n68"));
-        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));     // the player, an app
-        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "player.app"), Path.Combine(dir, "system", "apps", "player.app"));
+        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));     // the player and the editor, apps
+        foreach (var app in new[] { "player.app", "editor.app" })
+            File.Copy(Path.Combine(Root(), "HD", "system", "apps", app), Path.Combine(dir, "system", "apps", app));
         File.WriteAllBytes(Path.Combine(dir, name), data);
         return dir;
     }
@@ -482,9 +483,9 @@ public class NovaOSTests
             Assert.Equal("xone\ntwo\nthree\none\ntwo\n", Saved());
             Keys(Cmd, Z); Keys(Cmd, Z);                             // the paste and the typing undone
             Assert.Equal("", Saved());
-            // Source → New Basic Program: untitled.bas, from a start that runs
-            m.Input.MouseMove(220, 8); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(2);
-            m.Input.MouseMove(250, 28); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(10);
+            // File → New Basic Program: untitled.bas, from a start that runs, beside the text in front
+            m.Input.MouseMove(100, 8); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(2);
+            m.Input.MouseMove(130, 18 + 3 + 5 * 17 + 7 + 17 + 8); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(10);
             Assert.Contains("PRINT \"Hello from a new program!\"", File.ReadAllText(Path.Combine(dir, "untitled.bas")));
         }
         finally { Directory.Delete(dir, true); }
@@ -568,11 +569,11 @@ public class NovaOSTests
                 Frames(20);
             }
             bool Shown() => Pixel(m, 300, 200) == 0xFFFFFF;          // the drive's window, its white inside
-            // novaos.cfg (NOS7): the Dock's favourites, and the windows, each with whether it is in the Dock
+            // novaos.cfg (NOS8): the Dock's favourites, and the windows, each with whether it is in the Dock
             (List<string> Favourites, List<bool> InDock) Cfg()
             {
                 var b = File.ReadAllBytes(Path.Combine(dir, "system", "novaos.cfg"));
-                Assert.Equal("NOS7"u8.ToArray(), b[..4]);
+                Assert.Equal("NOS8"u8.ToArray(), b[..4]);
                 int Word(int at) => b[at] << 8 | b[at + 1];
                 string Text(int at) => System.Text.Encoding.UTF8.GetString(b, at, Array.IndexOf(b, (byte)0, at) - at);
                 var at = 4 + 8 * 2 + 128;
@@ -1099,11 +1100,11 @@ public class NovaOSTests
                 m.Input.MouseButton(0, false); Frames(4);
             }
             bool Open() => Enumerable.Range(150, 200).Any(x => Pixel(m, x, 2) == 0x3478F6);   // a menu's name lit
-            Click(400, 8);                                      // far right of Source
+            Click(215, 8);                                      // right of View, the last
             Assert.False(Open());
             Click(560, 8);
             Assert.False(Open());
-            Click(210, 8);                                      // Source itself
+            Click(176, 8);                                      // View itself
             Assert.True(Open());
         }
         finally { Directory.Delete(dir, true); }

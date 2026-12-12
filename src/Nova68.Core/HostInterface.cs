@@ -40,6 +40,8 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdBuilt = 16;   // → 1 still being built, 0 built, ErrBuild (what went wrong in the buffer)
     public const int BuildBufferSize = 256;
     public const uint CmdSong = 17;    // Arg0 = a song (.n68s, .amostrk, .mod, .xm), Arg1 = a buffer, Arg2 = its size → the .n68s's length (as much as fits copied), or an error
+    public const uint CmdClipPut = 18; // Arg0 = text, Arg1 = its length → 0: the clipboard, shared by all the machine's programs
+    public const uint CmdClipGet = 19; // Arg0 = a buffer, Arg1 = its size → the clipboard's length (as much as fits copied)
 
     public const uint ModeRead = 0;
     public const uint ModeWrite = 1;     // create or empty
@@ -164,6 +166,8 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdBuild => Build(_arg0, _arg1),
                 CmdBuilt => _buildState,
                 CmdSong => Song(_arg0, _arg1, _arg2),
+                CmdClipPut => ClipPut(_arg0, _arg1),
+                CmdClipGet => ClipGet(_arg0, _arg1),
                 _ => ErrBadCommand,
             };
         }
@@ -316,6 +320,23 @@ public sealed class HostInterface : IDevice, IDisposable
     /// and its whole length as the answer, so that a program can tell whether it all did. The last one
     /// made is kept, while its file stays the same: NovaOS asks for the start of a song, then all of it.
     /// </summary>
+    /// <summary>The clipboard: what was last cut or copied, kept by the host (it outlives a reset).</summary>
+    public byte[] Clipboard { get; set; } = [];
+
+    private int ClipPut(uint text, uint length)
+    {
+        if (text > _ram.Length || length > _ram.Length - text) return ErrBadArgument;
+        Clipboard = _ram.AsSpan((int)text, (int)length).ToArray();
+        return 0;
+    }
+
+    private int ClipGet(uint buffer, uint size)
+    {
+        if (buffer > _ram.Length || size > _ram.Length - buffer) return ErrBadArgument;
+        Array.Copy(Clipboard, 0, _ram, buffer, Math.Min(Clipboard.Length, (int)size));
+        return Clipboard.Length;
+    }
+
     private int Song(uint pathAddress, uint buffer, uint size)
     {
         if (_root is null) return ErrNoDrive;

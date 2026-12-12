@@ -107,7 +107,7 @@ KEY_Z           equ     $1D
 
 ; --- An app (.app): a program NovaOS runs in a window of its own ------------------
 ; It starts with this header (its first bytes), then NovaOS calls its event routine with D0 =
-; what happened, D1 and D2 its values; it answers in D0. It draws with the ROM's drawing
+; what happened, D1, D2 and D3 its values; it answers in D0. It draws with the ROM's drawing
 ; calls on its window's contents, 0, 0 their top left, which NovaOS has made the canvas.
 APP_MAGIC       equ     0               ; L  "NAPP"
 APP_EVENT       equ     4               ; L  its event routine
@@ -120,21 +120,48 @@ APP_TYPES       equ     20              ; L  the kinds of file it opens, or 0: t
                                         ;   an app in system/apps/ opens them when they are double-clicked
 APP_ICON        equ     24              ; L  its icon, or 0 (NovaOS's for apps): 32 × 32, a byte a pixel in
                                         ;   NovaOS's palette, 0 see-through; NovaOS makes a small one of it
+APP_MENU        equ     28              ; L  its menu in the menu bar while its window is in front, or 0: its
+                                        ;   title.l, then items: id.w (1 on), text.l (a tab before its keys);
+                                        ;   0, 0 a line between; −1.w after the last (EV_MENU)
+APP_KEEP        equ     32              ; L  APP_KEEPSIZE bytes of its own that NovaOS keeps with its window
+                                        ;   (novaos.cfg) and puts back when it starts again (EV_OPEN, D1 = 1),
+                                        ;   or 0. They start with the file it shows ("/notes/a.txt"), or 0
+APP_FLAGS       equ     36              ; L  APPF_…
+APP_HEADER      equ     40              ; (the header's size)
+APP_KEEPSIZE    equ     256
+APPF_SIZE       equ     1               ; its window can be sized and zoomed (EV_DRAW gives its size)
+APPF_DOCS       equ     2               ; a window for each file: a file opened with it opens one of its own,
+                                        ;   or brings forward the one whose APP_KEEP names it
 ; What happened (D0)
-EV_OPEN         equ     0               ; its window opened
+EV_OPEN         equ     0               ; its window opened: D1 = 1 when NovaOS starts again with it, what
+                                        ;   it kept (APP_KEEP) back, 0 new
 EV_DRAW         equ     1               ; draw your contents: D1 = width, D2 = height
-EV_PRESS        equ     2               ; pressed: D1 = x, D2 = y in its contents
+EV_PRESS        equ     2               ; pressed: D1 = x, D2 = y in its contents, D3 = MOD_… (MOD_DOUBLE:
+                                        ;   the second click of a double-click)
 EV_KEY          equ     3               ; its window in front: D1 = a character typed, or 0 and D2 = a key
-                                        ;   pressed without Cmd or Ctrl (KEY_…, those keep NovaOS's)
-EV_TICK         equ     4               ; once a frame
-EV_CLOSE        equ     5               ; its window closes
+                                        ;   (KEY_…), D3 = MOD_…: Cmd+W and Cmd+M stay NovaOS's
+EV_TICK         equ     4               ; once a frame: D1 = 1 if its window is in front
+EV_CLOSE        equ     5               ; its window closes (it may answer APP_STAY, and ask first)
 EV_FILE         equ     6               ; a file given to it: D1 = its path ("/Music/song.mod"), D2 = 0 opened
                                         ;   with it (a double-click), 1 dropped on its window (a folder's path
-                                        ;   ends with /)
+                                        ;   ends with /), D3 = a line to show (1 the first), or 0
 EV_SCROLL       equ     7               ; the wheel over its window: D1 = steps, > 0 down
+EV_MENU         equ     8               ; an item of its menu (APP_MENU) chosen: D1 = its id
+EV_DRAG         equ     9               ; each frame the button is held after a press in it: D1 = x, D2 = y
+                                        ;   (outside its contents too)
+EV_LEAVE        equ     10              ; NovaOS makes way for a program, or starts again: save what must be
+; The keys held (D3)
+MOD_SHIFT       equ     1
+MOD_CTRL        equ     2
+MOD_ALT         equ     4
+MOD_CMD         equ     8
+MOD_DOUBLE      equ     16              ; (EV_PRESS) the second click of a double-click
 ; Its answer (D0): bits
 APP_REDRAW      equ     1               ; draw me again (EV_DRAW)
 APP_CLOSE       equ     2               ; close my window
+APP_STAY        equ     4               ; (to EV_CLOSE) not yet: my window stays open, in front
+APP_RUN         equ     8               ; run the program A0 (its path from the drive's top; a source is built
+                                        ;   first, if it has to be, and an app opened)
 
 ; Modes for ROM_OPEN
 MODE_READ       equ     0
