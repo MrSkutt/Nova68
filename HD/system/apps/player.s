@@ -43,6 +43,9 @@ C_GREEN         equ     24                      ; … and on
         dc.l    SONG_MAX                        ; memory after its BSS: the song that plays
         dc.l    song_exts                       ; the files it opens: songs
         dc.l    icon_pic                        ; its icon
+        dc.l    0                               ; no menu of its own
+        dc.l    0                               ; nothing kept for it
+        dc.l    0                               ; its window keeps its size
 
 ; D0 = what happened, D1, D2 its values → D0 = the answer
 event:  cmp.l   #EV_DRAW,d0

@@ -2,7 +2,7 @@
 
 An app is a program that NovaOS runs in a window of its own, beside its other windows, instead of a program that takes the machine over. Its file ends in `.app`, and a double-click opens it. NovaOS loads it into a room of its own, as large as it takes, moved there by the ROM (`ROM_LOADAT`), and calls it with what happens to its window: opened, to be drawn, pressed, a file given to it, a frame gone, closed. The app does its part and returns, so that NovaOS and the other windows go on. Each window has its own copy of the app, with its own variables.
 
-`HD/examples/apps/controls` is an example: a button that counts, a box to tick, segments and a slider. NovaOS's music player is an app too, `HD/system/apps/player.s`: a larger one, with a list, files given to it, and a song that plays.
+`HD/examples/apps/controls` is an example: a button that counts, a box to tick, segments and a slider. NovaOS's music player is an app too, `HD/system/apps/player.s`: a larger one, with a list, files given to it, and a song that plays. So is its editor, `HD/system/apps/editor.s`: a menu of its own, a window for each file that can be sized, keys with Cmd and Alt, dragging, and programs it builds and runs.
 
 ## The header
 
@@ -18,6 +18,9 @@ An app is built as any program, and starts with this header. In NovaOS a double-
         dc.l    0               ; APP_MEMORY: memory it wants after its BSS
         dc.l    0               ; APP_TYPES: the kinds of file it opens, or 0
         dc.l    0               ; APP_ICON: its icon, or 0 for NovaOS's
+        dc.l    0               ; APP_MENU: its menu in the menu bar, or 0
+        dc.l    0               ; APP_KEEP: what NovaOS keeps for it, or 0
+        dc.l    0               ; APP_FLAGS: APPF_SIZE, APPF_DOCS
 ```
 
 The title is read each time the title bar is drawn, so an app may change it: the player shows the song that plays there.
@@ -47,20 +50,33 @@ song:   ds.l    1               ; the last: APP_MEMORY bytes from here are the a
 
 ## Events
 
-NovaOS calls the event routine with D0 = what happened, D1 and D2 its values. The routine may change any register but the stack pointer, and returns with `RTS`, its answer in D0.
+NovaOS calls the event routine with D0 = what happened, D1, D2 and D3 its values. The routine may change any register but the stack pointer, and returns with `RTS`, its answer in D0.
 
 | D0 | What happened | D1, D2 |
 | --- | --- | --- |
-| `EV_OPEN` (0) | Its window opened (also when NovaOS starts again with it) | – |
+| `EV_OPEN` (0) | Its window opened | D1 = 1 when NovaOS starts again with it, what it kept back in its `APP_KEEP` |
 | `EV_DRAW` (1) | Draw your contents | Their width, height |
-| `EV_PRESS` (2) | Pressed in its contents | x, y in them |
-| `EV_KEY` (3) | With its window in front: a character typed, or a key pressed | D1 = the character (Unicode), or 0 and D2 = the key (`KEY_…`: Return, the arrows, Backspace, Esc …) |
-| `EV_TICK` (4) | A frame has gone | – |
-| `EV_CLOSE` (5) | Its window closes | – |
-| `EV_FILE` (6) | A file given to it | D1 = its path from the drive's top (`"/Music/song.mod"`), D2 = 0 opened with it, 1 dropped on its window (a folder's path ends with `/`) |
+| `EV_PRESS` (2) | Pressed in its contents | x, y in them; D3 = the keys held (`MOD_SHIFT`, `MOD_CTRL`, `MOD_ALT`, `MOD_CMD`) and `MOD_DOUBLE` for a double-click's second click |
+| `EV_KEY` (3) | With its window in front: a character typed, or a key pressed | D1 = the character (Unicode), or 0 and D2 = the key (`KEY_…`); D3 = the keys held. Cmd+W and Cmd+M stay NovaOS's |
+| `EV_TICK` (4) | A frame has gone | D1 = 1 if its window is in front |
+| `EV_CLOSE` (5) | Its window closes | – (answer `APP_STAY` to keep it open and ask first) |
+| `EV_FILE` (6) | A file given to it | D1 = its path from the drive's top (`"/Music/song.mod"`), D2 = 0 opened with it, 1 dropped on its window (a folder's path ends with `/`); D3 = a line to show (from 1), or 0 |
 | `EV_SCROLL` (7) | The wheel turned over its window | D1 = steps, more than 0 down |
+| `EV_MENU` (8) | An item of its menu chosen | D1 = the item's id |
+| `EV_DRAG` (9) | Each frame the button is held after a press in it | D1, D2 = the pointer (outside its contents too) |
+| `EV_LEAVE` (10) | NovaOS makes way for a program, or starts again | – (save what must be saved) |
 
-The answer is bits: `APP_REDRAW` (1) to be drawn again (an `EV_DRAW` follows), `APP_CLOSE` (2) to close its window, or 0.
+The answer is bits: `APP_REDRAW` (1) to be drawn again (an `EV_DRAW` follows), `APP_CLOSE` (2) to close its window, `APP_STAY` (4) to keep it open when it closes, `APP_RUN` (8) to run the program A0 names (a source is built first, an app opened), or 0.
+
+## Its menu, its size, what is kept
+
+`APP_MENU` points to a menu: its title, then its items as NovaOS's own are, an id word (1 on) and its text (a tab before its keys), a `0, 0` for a line, and `-1` after the last. NovaOS shows it after its own menus while the app's window is in front, and gives a choice as `EV_MENU`. NovaOS's Edit menu comes as keys: Cmd+Z, Shift+Cmd+Z, Cmd+X, C, V and A.
+
+With `APPF_SIZE` in `APP_FLAGS` its window can be sized and zoomed; `EV_DRAW` gives its size. With `APPF_DOCS` a file opened with it opens a window of its own, or brings forward the one that has it.
+
+`APP_KEEP` points to 256 bytes (`APP_KEEPSIZE`) that NovaOS keeps with its window in `novaos.cfg`, and puts back when it starts again, after a program, a reset or a new screen size (`EV_OPEN`, D1 = 1). They start with the file it shows (`"/notes/a.txt"`), so that NovaOS knows which window has a file.
+
+The host keeps a clipboard for every program: `HOST_CLIPPUT` and `HOST_CLIPGET`.
 
 ## Drawing
 
@@ -115,4 +131,4 @@ song_exts:
 
 A key typed comes as a character (D1) and as the key (D2) too, so an app takes characters for what is typed and keys for Return, the arrows, Backspace and Esc. Keys with Cmd or Ctrl are NovaOS's: Cmd+W closes the window.
 
-An app's window keeps its size; it has no zoom button.
+Without `APPF_SIZE` an app's window keeps its size; it has no zoom button.

@@ -32,6 +32,9 @@ SLIDER_W        equ     208
         dc.l    0                               ; memory it wants after its BSS: none
         dc.l    0                               ; the kinds of file it opens: none
         dc.l    0                               ; its icon: NovaOS's for apps
+        dc.l    0                               ; no menu of its own
+        dc.l    0                               ; nothing kept for it
+        dc.l    0                               ; its window keeps its size
 
 ; D0 = what happened, D1, D2 its values → D0 = the answer
 event:  cmp.l   #EV_DRAW,d0
