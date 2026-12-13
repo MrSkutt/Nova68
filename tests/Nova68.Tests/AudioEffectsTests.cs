@@ -41,6 +41,31 @@ public class AudioEffectsTests
     }
 
     [Fact]
+    public void What_is_heard_is_copied_into_a_ring_in_RAM_sample_for_sample()
+    {
+        var ram = new byte[0x10000];
+        var a = new Audio(ram);
+        GlobalInt(a, Audio.GTapAddr, 0x1000);
+        GlobalInt(a, Audio.GTapFrames, 1000);
+        Blip(a);
+        var heard = Frames(a, 2);                               // 2 × 800 samples: round the ring once
+        Assert.Equal(600u, a.Read(Audio.GlobalBase + Audio.GTapPos, 4));
+        for (var i = 0; i < 1000; i++)                          // the newest 1000: the ring, from 600 on
+        {
+            var at = 0x1000 + (600 + i) % 1000 * 2;
+            var s = (short)(ram[at] << 8 | ram[at + 1]);
+            var k = 600 + i;                                    // (sample k of the two frames)
+            Assert.Equal((heard[k * 2] + heard[k * 2 + 1]) * 0.5 * 32767, s, 1.0);
+        }
+        Assert.Contains(Enumerable.Range(0, 1000), i => ram[0x1000 + i * 2] != 0);
+        Assert.Equal(0, ram[0x1000 + 2000]);                    // nothing after it
+        GlobalInt(a, Audio.GTapAddr, 0);                        // off: left as it is
+        var before = ram.ToArray();
+        Frames(a, 1);
+        Assert.Equal(before, ram);
+    }
+
+    [Fact]
     public void Without_sends_the_effect_settings_change_nothing()
     {
         var plain = new Audio(new byte[16]);

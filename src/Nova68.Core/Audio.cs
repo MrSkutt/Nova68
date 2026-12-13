@@ -387,6 +387,7 @@ public sealed partial class Audio : IDevice
             RenderFrame(out var left, out var right);
             _buffer[_position * 2] = (float)SoftClip(left * _master);
             _buffer[_position * 2 + 1] = (float)SoftClip(right * _master);
+            Tap(_buffer[_position * 2], _buffer[_position * 2 + 1]);
         }
     }
 
