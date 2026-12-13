@@ -9,6 +9,7 @@
     apps/editor_icon.bin   the editor's
     apps/designer_icon.bin the form designer's
     apps/calculator_icon.bin the calculator's
+    apps/terminal_icon.bin   the terminal's
     pictures.bin   the pointers, the window buttons and NovaOS's star
     assets.i       their numbers and places, for the assembler
 
@@ -338,6 +339,18 @@ def icon_calculator():
             p.rect(9 + c * 5, 13 + r * 4, 4, 3, 'accent' if (r, c) == (3, 2) else 'white')
     return p.outline()
 
+def icon_terminal():
+    """The terminal, an app: a dark screen in a grey frame, a green prompt and its cursor on it."""
+    p = Pic(32, 32)
+    p.rrect(2, 4, 28, 24, 3, 'metal2')
+    p.rrect(3, 5, 26, 22, 2, 'ol')
+    p.rect(3, 5, 26, 3, 'metal1')
+    for i in range(4):
+        for dx in (0, 1):
+            p.put(7 + i + dx, 11 + i, 'led'); p.put(7 + i + dx, 17 - i, 'led')
+    p.rect(14, 17, 7, 2, 'led')
+    return p.outline()
+
 def icon_doc(kind):
     p = page()
     if kind == 'bas':
@@ -474,6 +487,7 @@ open(os.path.join('apps', 'player_icon.bin'), 'wb').write(icon_player().flat())
 open(os.path.join('apps', 'editor_icon.bin'), 'wb').write(icon_editor().flat())
 open(os.path.join('apps', 'designer_icon.bin'), 'wb').write(icon_designer().flat())
 open(os.path.join('apps', 'calculator_icon.bin'), 'wb').write(icon_calculator().flat())
+open(os.path.join('apps', 'terminal_icon.bin'), 'wb').write(icon_terminal().flat())
 open('icons.bin', 'wb').write(b''.join(pic.flat() for _, pic in ICONS) + b''.join(small(pic).flat() for _, pic in ICONS))
 blob, offsets = b'', {}
 for name, pic in PICTURES:

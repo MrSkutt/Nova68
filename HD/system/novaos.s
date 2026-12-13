@@ -4841,13 +4841,22 @@ app_event:
         movem.l (sp)+,d1-d7/a0-a6
         rts
 
-; Its answer D0 for window A3: the folders read again, a program run, closed, or drawn again
+; Its answer D0 for window A3: the folders read again, a file opened, a program run, closed, or
+; drawn again
 app_answer:
         movem.l d0-d1/d7/a0,-(sp)
         btst    #4,d0                           ; (files changed: the folders read again)
         beq.s   .same
         bsr     reload_folders
-.same:  btst    #3,d0
+.same:  btst    #5,d0                           ; (a file opened as a double-click opens it)
+        beq.s   .noopen
+        bsr     app_open
+.noopen:
+        btst    #6,d0                           ; (a file opened as text)
+        beq.s   .noedit
+        bsr     app_edit
+.noedit:
+        btst    #3,d0
         beq.s   .norun
         bsr     app_run
         bra.s   .done
@@ -4869,13 +4878,7 @@ app_answer:
 ; app opened, a program started
 app_run:
         movem.l d0-d1/a0-a1,-(sp)
-        move.l  app_a0,a0
-        cmp.b   #'/',(a0)
-        bne.s   .copy
-        addq.l  #1,a0
-.copy:  lea     run_path,a1
-        bsr     copy_str
-        lea     run_path,a0
+        bsr     app_named
         bsr     is_source
         bne.s   .program
         bsr     build_run
@@ -4889,6 +4892,39 @@ app_run:
 .launch:
         bsr     launch
 .done:  movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+; The path an app named (app_a0) into run_path, from the drive's top (without its /) → A0, A1 its end
+app_named:
+        move.l  app_a0,a0
+        cmp.b   #'/',(a0)
+        bne.s   .copy
+        addq.l  #1,a0
+.copy:  lea     run_path,a1
+        bsr     copy_str
+        lea     run_path,a0
+        rts
+
+; The file or folder an app named (APP_OPEN, app_a0) opened as a double-click opens it: a folder
+; in a window of its own (the drive's top for "/")
+app_open:
+        movem.l d0-d3/a0-a3,-(sp)
+        bsr     app_named
+        tst.b   (a0)
+        bne.s   .path
+        jsr     open_window
+        bra.s   .done
+.path:  jsr     open_path
+.done:  movem.l (sp)+,d0-d3/a0-a3
+        rts
+
+; The file an app named (APP_EDIT, app_a0) opened as text, in the app for texts
+app_edit:
+        movem.l d0-d3/a0-a3,-(sp)
+        bsr     app_named
+        moveq   #0,d3
+        jsr     open_text
+        movem.l (sp)+,d0-d3/a0-a3
         rts
 
 ; Window A3's app's flags (APP_FLAGS) → D0
@@ -11374,6 +11410,7 @@ load_cfg:
 .notpic:
         cmp.w   #KIND_APP,W_KIND(a3)            ; an app: loaded again, given what it kept, and
         bne.s   .notapp                         ; opened (EV_OPEN, D1 = 1)
+        movem.l d0-d2,-(sp)                     ; (the window's number, and the file's version)
         move.l  W_W(a3),-(sp)                   ; (its size, as it was: one that is sized keeps it)
         bsr     load_app
         bne     .appgone
@@ -11388,9 +11425,10 @@ load_cfg:
         moveq   #1,d1
         moveq   #0,d2
         bsr     app_event
+        movem.l (sp)+,d0-d2
         bra     .front
 .appgone:
-        addq.l  #4,sp
+        lea     16(sp),sp
         bra     .gone
 .notapp:
         cmp.w   #KIND_ALERT,W_KIND(a3)
