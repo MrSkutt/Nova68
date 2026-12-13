@@ -236,8 +236,12 @@ ACT_FWD         equ     (ACT_BACK+1)
 BACK_X          equ     64                      ; the back button in a folder window's title bar
 
 ; what the menu bar holds
-MENUS           equ     5                       ; NovaOS's four, and the one an app in front has
-APP_SLOT        equ     4                       ; (the app's: there when bar_menus is 5)
+MENUS           equ     6                       ; NovaOS's five, and the one an app in front has
+APPS_MENU       equ     4                       ; Apps: those in system/apps, read as it opens
+APP_SLOT        equ     5                       ; (the app's: there when bar_menus is 6)
+APPS_MAX        equ     20                      ; the apps the Apps menu lists, at most
+ACT_NOAPPS      equ     99                      ; (its item when there are none)
+ACT_APP0        equ     100                     ; its items: an app opened
 
         text
 start:  move.l  d0,entry_kind                   ; how the last program ended, if NovaOS is back
@@ -1362,6 +1366,10 @@ update_clock:
 ; Opens menu D0 (or closes the one open, with −1)
 open_menu:
         movem.l d0-d7/a0-a2,-(sp)
+        cmp.w   #APPS_MENU,d0                   ; Apps: those there now
+        bne.s   .notapps
+        bsr     read_apps
+.notapps:
         move.w  d0,menu_open
         move.w  #-1,menu_hover
         tst.w   d0
@@ -4449,6 +4457,100 @@ plane_pixel:
 ; Apps: programs (.app) in a window of their own, which NovaOS calls with what happens to it
 ; ════════════════════════════════════════════════════════════════════════
 
+; The Apps menu's items made: the apps in system/apps/ (their files' names, without .app, with a
+; capital), as the folder is now
+read_apps:
+        movem.l d0-d4/a0-a2,-(sp)
+        lea     apps_items,a2
+        moveq   #0,d3                           ; the apps found
+        moveq   #0,d4                           ; the entry
+.entry: cmp.w   #APPS_MAX,d3
+        bhs     .listed
+        move.l  #apps_dir,HOST+HOST_ARG0
+        move.l  d4,HOST+HOST_ARG1
+        move.l  #types_info,HOST+HOST_ARG2
+        move.l  #HOST_DIRINFO,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        ble     .listed
+        addq.l  #1,d4
+        cmp.l   #-1,types_info                  ; a folder: not an app
+        beq.s   .entry
+        lea     types_info+8,a0
+        lea     ext_app,a1
+        bsr     has_ext
+        bne.s   .entry
+        move.w  d3,d0                           ; its file's name …
+        mulu.w  #32,d0
+        lea     apps_files,a1
+        add.l   d0,a1
+        moveq   #30,d1
+.file:  move.b  (a0)+,(a1)+
+        dbeq    d1,.file
+        clr.b   (a1)
+        lea     types_info+8,a0                 ; … and its name: without .app, with a capital
+        lea     apps_names,a1
+        add.l   d0,a1
+        move.l  a1,d2
+        moveq   #26,d1
+.name:  move.b  (a0)+,d0
+        beq.s   .named
+        cmp.b   #'.',d0
+        bne.s   .letter
+        cmp.b   #'a',(a0)                       ; (".app" at the end)
+        bne.s   .letter
+        cmp.b   #'p',1(a0)
+        bne.s   .letter
+        cmp.b   #'p',2(a0)
+        bne.s   .letter
+        tst.b   3(a0)
+        beq.s   .named
+.letter:
+        move.b  d0,(a1)+
+        dbf     d1,.name
+.named: clr.b   (a1)
+        move.l  d2,a1
+        move.b  (a1),d0
+        cmp.b   #'a',d0
+        blo.s   .capital
+        cmp.b   #'z',d0
+        bhi.s   .capital
+        sub.b   #32,(a1)
+.capital:
+        move.w  d3,d0                           ; its item
+        add.w   #ACT_APP0,d0
+        move.w  d0,(a2)+
+        move.l  d2,(a2)+
+        addq.w  #1,d3
+        bra     .entry
+.listed:
+        tst.w   d3                              ; none: an item that says so
+        bne.s   .end
+        move.w  #ACT_NOAPPS,(a2)+
+        move.l  #txt_noapps,(a2)+
+.end:   move.w  #-1,(a2)
+        movem.l (sp)+,d0-d4/a0-a2
+        rts
+
+; The app D0 of the Apps menu: its window in front, if it is open, or opened
+open_listed_app:
+        movem.l d0/a0-a1/a3,-(sp)
+        lea     run_path,a1                     ; "system/apps/" and its file
+        lea     apps_dir,a0
+        bsr     copy_str
+        mulu.w  #32,d0
+        lea     apps_files,a0
+        add.l   d0,a0
+        bsr     copy_str
+        lea     run_path,a0
+        bsr     find_app                        ; → D0
+        bmi.s   .open
+        bsr     to_front
+        bra.s   .done
+.open:  lea     run_path,a0
+        bsr     open_app
+.done:  movem.l (sp)+,d0/a0-a1/a3
+        rts
+
 ; NovaOS switched on to open an app (the host's start-up program is an .app, as the editor runs one):
 ; it opened, unless it is open already
 boot_app:
@@ -5675,6 +5777,11 @@ handle_mouse:
         st      dirty
         bra     .done
 .held:  move.w  drag,d4
+        cmp.w   #DRAG_DOCK,d4
+        bne.s   .notdockheld
+        bsr     dock_held
+        bra     .done
+.notdockheld:
         cmp.w   #DRAG_BAND,d4
         bne.s   .notband
         bsr     band_held
@@ -6196,6 +6303,7 @@ press:  movem.l d0-d7/a0-a3,-(sp)
         tst.w   d1
         beq.s   .notdock
         move.w  d0,dock_press
+        clr.w   dock_moved
         move.w  #DRAG_DOCK,drag
         bsr     render_dock
         st      dirty
@@ -7348,6 +7456,14 @@ show_entry:
 ; Action D0 (ACT_…)
 do_action:
         movem.l d0-d3/a0/a3,-(sp)
+        cmp.w   #ACT_APP0,d0                    ; the Apps menu's: an app
+        blo.s   .notapp
+        cmp.w   #ACT_APP0+APPS_MAX,d0
+        bhs.s   .notapp
+        sub.w   #ACT_APP0,d0
+        bsr     open_listed_app
+        bra     .done
+.notapp:
         cmp.w   #ACT_EMPTY,d0
         bne.s   .notempty
         bsr     open_alert
@@ -11822,12 +11938,117 @@ dock_release:
         move.w  #-1,dock_press
         bsr     render_dock
         st      dirty
+        tst.w   dock_moved                      ; moved to another place: not opened
+        bne.s   .done
         bsr     dock_item_at
         bmi.s   .done
         cmp.w   d2,d0
         bne.s   .done
         bsr     dock_open
 .done:  movem.l (sp)+,d0-d2
+        rts
+
+; The button held on a Dock's icon: over another of its kind (a favourite, the drive not, or a window
+; put away), it goes to that one's place, the others between moving over
+dock_held:
+        movem.l d0-d3/a0,-(sp)
+        move.w  dock_press,d2
+        bmi.s   .done
+        bsr     dock_item_at                    ; → D0
+        bmi.s   .done
+        cmp.w   d2,d0
+        beq.s   .done
+        lea     dock_kind,a0
+        move.b  (a0,d2.w),d3
+        cmp.b   (a0,d0.w),d3                    ; (of its kind)
+        bne.s   .done
+        move.w  d0,d1                           ; D2 from, D1 to
+        cmp.b   #1,d3
+        bne.s   .notfav
+        move.w  d2,d0                           ; a favourite: among the favourites (from 1, the drive 0)
+        subq.w  #1,d0
+        subq.w  #1,d1
+        bsr     fav_move
+        addq.w  #1,d1
+        bra.s   .moved
+.notfav:
+        cmp.b   #2,d3
+        bne.s   .done
+        move.w  d2,d0                           ; a window put away: among them
+        sub.w   dock_nfav,d0
+        sub.w   dock_nfav,d1
+        bsr     mini_move
+        add.w   dock_nfav,d1
+.moved: move.w  d1,dock_press
+        move.w  #1,dock_moved
+        bsr     dock_layout
+        bsr     render_dock
+        st      dirty
+        st      cfg_dirty
+.done:  movem.l (sp)+,d0-d3/a0
+        rts
+
+; Favourite D0 to D1's place in dock_paths, those between moving over by one
+fav_move:
+        movem.l d0-d3/a0-a1,-(sp)
+        move.w  d0,d2
+        bsr.s   .at
+        lea     fav_tmp,a1
+        bsr.s   .copy                           ; (it, kept)
+.step:  cmp.w   d1,d2
+        beq.s   .put
+        move.w  d2,d3                           ; the next one towards D1 into its place
+        cmp.w   d1,d2
+        blo.s   .up
+        subq.w  #1,d3
+        bra.s   .next
+.up:    addq.w  #1,d3
+.next:  move.w  d3,d0
+        bsr.s   .at
+        move.l  a0,-(sp)
+        move.w  d2,d0
+        bsr.s   .at
+        move.l  a0,a1
+        move.l  (sp)+,a0
+        bsr.s   .copy
+        move.w  d3,d2
+        bra.s   .step
+.put:   move.w  d1,d0
+        bsr.s   .at
+        move.l  a0,a1
+        lea     fav_tmp,a0
+        bsr.s   .copy
+        movem.l (sp)+,d0-d3/a0-a1
+        rts
+.at:    mulu.w  #PATH_MAX,d0                    ; (favourite D0's path → A0)
+        lea     dock_paths,a0
+        add.l   d0,a0
+        rts
+.copy:  movem.l d0/a0-a1,-(sp)                  ; (PATH_MAX bytes from A0 to A1)
+        moveq   #(PATH_MAX/4)-1,d0
+.cp:    move.l  (a0)+,(a1)+
+        dbf     d0,.cp
+        movem.l (sp)+,d0/a0-a1
+        rts
+
+; The window put away D0 to D1's place in mini_order, those between moving over by one
+mini_move:
+        movem.l d0-d3/a0,-(sp)
+        lea     mini_order,a0
+        move.b  (a0,d0.w),d3                    ; (it)
+.step:  cmp.w   d1,d0
+        beq.s   .put
+        move.w  d0,d2
+        cmp.w   d1,d0
+        blo.s   .up
+        subq.w  #1,d2
+        bra.s   .next
+.up:    addq.w  #1,d2
+.next:  move.b  (a0,d2.w),(a0,d0.w)
+        move.w  d2,d0
+        bra.s   .step
+.put:   move.b  d3,(a0,d1.w)
+        movem.l (sp)+,d0-d3/a0
         rts
 
 ; The Dock's icon D0 opened: the drive, a favourite, a window put away (shown again), the Trash
@@ -12273,9 +12494,9 @@ screen_blit_scaled:
 ; ════════════════════════════════════════════════════════════════════════
 
 menu_titles:                                    ; (the last: the app's in front, if it has one)
-        dc.l    txt_m_novaos,txt_m_file,txt_m_edit,txt_m_view,0
+        dc.l    txt_m_novaos,txt_m_file,txt_m_edit,txt_m_view,txt_m_apps,0
 menu_items:
-        dc.l    items_novaos,items_file,items_edit,items_view,0
+        dc.l    items_novaos,items_file,items_edit,items_view,apps_items,0
 items_novaos:
         dc.w    ACT_ABOUT
         dc.l    txt_i_about
@@ -12586,6 +12807,8 @@ txt_i_back:     dc.b    "Back",9,"Cmd+[",0
 txt_i_fwd:      dc.b    "Forward",9,"Cmd+]",0
 txt_i_drive:    dc.b    "Nova HD",0
 txt_m_view:     dc.b    "View",0
+txt_m_apps:     dc.b    "Apps",0
+txt_noapps:     dc.b    "No apps in system/apps",0
 txt_i_icons:    dc.b    "as Icons",0
 txt_i_listv:    dc.b    "as List",0
 txt_i_newwin:   dc.b    "Folders in New Windows",0
@@ -12717,6 +12940,9 @@ bar_app:    ds.l    1                           ; the menu of the app in front i
 bar_menus:  ds.w    1                           ; the menus in the bar: NovaOS's 4, and the app's
 app_opened: ds.w    1                           ; the window open_app opened, or −1                  ; the app that opens a file ("/system/apps/…")
 types_info: ds.b    ENTRY                       ; (an entry of system/apps/)
+apps_items: ds.b    (APPS_MAX+1)*6+2            ; the Apps menu's items: action.w, text.l; −1 after
+apps_files: ds.b    APPS_MAX*32                 ; its apps' files …
+apps_names: ds.b    APPS_MAX*32                 ; … and their names, as it shows them
 icon_path:  ds.b    PATH_MAX+2                  ; (an app whose icon is wanted: "/…")
 ic_kind:    ds.b    ICONS_KEPT                  ; apps' icons kept: 0 none here, 1 an app without one, 2 its icon …
 ic_next:    ds.w    1                           ; … the place the next goes …
@@ -12872,6 +13098,8 @@ dock_w:     ds.w    1
 dock_slot:  ds.w    1
 dock_hover: ds.w    1                           ; its icon pointed at, −1
 dock_press: ds.w    1                           ; pressed, −1
+dock_moved: ds.w    1                           ; the one pressed moved to another place
+fav_tmp:    ds.b    PATH_MAX                    ; (a favourite's path, being moved)
 dock_sel:   ds.w    1                           ; the one its menu is for
 dock_lit:   ds.w    1                           ; a dragged icon over its Trash (1) or over it (2)
 dock_hide:  ds.w    1                           ; it hides until the pointer is at the screen's bottom
