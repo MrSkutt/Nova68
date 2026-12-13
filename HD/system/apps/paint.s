@@ -10,9 +10,11 @@
 ; Its Picture menu: Save (Cmd+S), Save As (Shift+Cmd+S), Open (Cmd+O) and Export PNG ask for a
 ; name in the status line, from the drive's top; New Picture and New Sprite of a few sizes; Zoom
 ; In and Out; Clear. A picture is a .n68i (IMGF_INDEXED, its palette NovaOS's), one with frames as
-; they are under each other; one made elsewhere gets the nearest of NovaOS's colours. A picture
-; dropped on its window opens in it. Export PNG writes a PNG any computer opens (its palette
-; NovaOS's, 0 see-through), not packed.
+; they are under each other; one made elsewhere gets the nearest of NovaOS's colours. A PNG opens
+; too (read by NovaOS's png.s: a colour NovaOS has stays itself, the others dithered in its cube,
+; half see-through or less see-through), and is saved as a PNG again. A picture dropped on its
+; window opens in it. Export PNG writes a PNG any computer opens (its palette NovaOS's, 0
+; see-through), not packed.
 ;
 ; It draws the picture with the blitter, zoomed, straight on its window (ROM_GFXCANVASGET).
 ;
@@ -38,13 +40,17 @@ PIC_MAXW        equ     640
 PIC_MAXH        equ     512
 PIC_MAX         equ     PIC_MAXW*PIC_MAXH
 UNDO_N          equ     12                      ; steps undone
-FILE_MAX        equ     400000                  ; a file read or written
+FILE_MAX        equ     $200000                 ; a file read or written
 STACK_MAX       equ     65536                   ; places a fill has still to look at
 CHECK_W         equ     1280                    ; the checks behind what is see-through: a band
 CHECK_H         equ     16
 PATH            equ     128
 NAME_MAX        equ     (PATH-8)
 FONT_H          equ     10
+PNG_MAXW        equ     PIC_MAXW                ; (png.s: the largest PNG read, and its room)
+PNG_MAXH        equ     PIC_MAXH
+PNG_PIXELS      equ     PIC_MAX
+PNG_RAW_MAX     equ     ((PIC_MAXW*8)+1)*PIC_MAXH
 ASK_W           equ     300                     ; the question when it closes with changes
 ASK_H           equ     92
 BTN_W           equ     82
@@ -110,7 +116,7 @@ KEY_PAGEDOWN    equ     $4E
         dc.l    event
         dc.w    W,H
         dc.l    title
-        dc.l    PIC_MAX+(UNDO_N*PIC_MAX)+FILE_MAX+(STACK_MAX*4)+(CHECK_W*CHECK_H)  ; memory after its BSS
+        dc.l    PIC_MAX+(UNDO_N*PIC_MAX)+FILE_MAX+(STACK_MAX*4)+(CHECK_W*CHECK_H)+PNG_RAW_MAX ; after its BSS
         dc.l    0                               ; (pictures are dropped on it, or opened by name)
         dc.l    icon_pic
         dc.l    menu
@@ -160,6 +166,8 @@ open:   move.l  d1,d7
         move.l  a0,stack
         add.l   #STACK_MAX*4,a0
         move.l  a0,checker
+        add.l   #CHECK_W*CHECK_H,a0
+        move.l  a0,png_raw
         move.w  #W,win_w
         move.w  #H,win_h
         bsr     make_checker
@@ -1928,6 +1936,8 @@ load_picture:
         blt     .no
         move.l  d0,d7                           ; its length
         move.l  fbuf,a2
+        cmp.l   #$89504E47,(a2)                 ; \x89 P N G
+        beq     .png
         cmp.l   #"N68I",IMG_MAGIC(a2)
         bne     .no
         move.l  #txt_notindexed,msg
@@ -1977,6 +1987,26 @@ load_picture:
         move.b  (a3,d0.w),(a1)+
         subq.l  #1,d4
         bne.s   .pixel
+        bsr     picture_new
+        clr.l   msg
+        moveq   #0,d0
+        bra.s   .done
+.png:   move.l  #txt_toolarge,msg               ; a PNG: its size (IHDR's) first
+        cmp.l   #PIC_MAXW,16(a2)
+        bhi.s   .no
+        cmp.l   #PIC_MAXH,20(a2)
+        bhi.s   .no
+        move.l  #txt_cannotopen,msg
+        move.l  a2,a0
+        move.l  d7,d0
+        move.l  pic,a1
+        bsr     png_decode
+        tst.l   d0
+        bmi.s   .no
+        move.w  d0,ph
+        swap    d0
+        move.w  d0,pw
+        move.w  #1,frames
         bsr     picture_new
         clr.l   msg
         moveq   #0,d0
@@ -2049,9 +2079,24 @@ map_colour:
 .done:  movem.l (sp)+,d1-d5/a0
         rts
 
+; The picture saved as the file A0: a PNG if its name ends in .png, else a .n68i → Z set if it
+; was (a beep, a message if not)
+save_picture:
+        movem.l d0/a0-a1,-(sp)
+        bsr     ext_at                          ; → A0 at its .
+        lea     txt_dotpng,a1
+        bsr     same_name
+        movem.l (sp)+,d0/a0-a1
+        bne.s   save_n68i
+        bsr     export_png
+        bne.s   .done
+        clr.w   modified
+        move.l  #txt_saved,msg
+.done:  rts
+
 ; The picture saved as the .n68i A0 (its palette NovaOS's) → Z set if it was (a beep, a message
 ; if not)
-save_picture:
+save_n68i:
         movem.l d1-d4/a0-a2,-(sp)
         move.l  a0,a2
         move.l  fbuf,a1                         ; its header
@@ -2511,6 +2556,9 @@ beep:   movem.l d0/a0,-(sp)
         movem.l (sp)+,d0/a0
         rts
 
+; PNG: png_decode, as NovaOS reads them
+        include "../png.s"
+
         data
 
 ; Its menu, in the menu bar while its window is in front
@@ -2610,6 +2658,7 @@ txt_dotn68i:    dc.b    ".n68i",0
 txt_dotpng:     dc.b    ".png",0
         even
 icon_pic:       incbin  "paint_icon.bin"
+dither:         incbin  "../dither.bin"         ; (png.s: the cube's parts for each place in a 4 × 4 matrix)
 tool_pics:      incbin  "paint_tools.bin"
 
         bss

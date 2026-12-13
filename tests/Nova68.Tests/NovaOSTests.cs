@@ -1672,7 +1672,7 @@ public class NovaOSTests
                     raw[row + 1 + x * 4 + c] = (byte)(v - predicted);
                 }
         }
-        return PngFile(w, h, 8, 6, raw, []);
+        return PngFile(w, h, 8, 6, raw, [], idat: 61);     // (its data in IDAT chunks of 61 bytes)
     }
 
     // A PNG of 4 bits a pixel from a palette (colour 0 see-through), unfiltered
@@ -1688,7 +1688,7 @@ public class NovaOSTests
         return PngFile(w, h, 4, 3, raw, [("PLTE", plte), ("tRNS", trns)]);
     }
 
-    private static byte[] PngFile(int w, int h, byte depth, byte type, byte[] raw, (string Type, byte[] Data)[] chunks)
+    private static byte[] PngFile(int w, int h, byte depth, byte type, byte[] raw, (string Type, byte[] Data)[] chunks, int idat = int.MaxValue)
     {
         var packed = new MemoryStream();
         using (var z = new System.IO.Compression.ZLibStream(packed, System.IO.Compression.CompressionLevel.Optimal, true))
@@ -1705,7 +1705,8 @@ public class NovaOSTests
         var header = BigEndian((uint)w).Concat(BigEndian((uint)h)).Concat(new byte[] { depth, type, 0, 0, 0 }).ToArray();
         Chunk("IHDR", header);
         foreach (var (type2, data) in chunks) Chunk(type2, data);
-        Chunk("IDAT", packed.ToArray());
+        var zlib = packed.ToArray();
+        for (var at = 0; at < zlib.Length; at += idat) Chunk("IDAT", zlib[at..Math.Min(zlib.Length, at + idat)]);
         Chunk("IEND", []);
         return png.ToArray();
     }
@@ -1943,6 +1944,75 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void Paint_opens_a_PNG_and_saves_it_as_a_PNG_again()
+    {
+        // 6 × 5 RGBA: two of NovaOS's greys, the cube's red, white, see-through, and a blue NovaOS has not
+        var palette = File.ReadAllBytes(Path.Combine(Root(), "HD", "system", "palette.bin"));
+        uint Nova(int i) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(palette.AsSpan(i * 4)) | 0xFF000000;
+        uint[] colours = [Nova(7), Nova(12), 0xFFFF0000, 0xFFFFFFFF, 0x00000000, 0xFF336699];
+        const int W = 6, H = 5;
+        var picture = Enumerable.Range(0, W * H).Select(i => colours[(i + i / W) % colours.Length]).ToArray();
+        var dir = DriveWith("photo.png", Png(picture, W, H));
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "paint.app"), Path.Combine(dir, "system", "apps", "paint.app"));
+        File.WriteAllBytes(Path.Combine(dir, "wide.png"), Png(new uint[700 * 2], 700, 2));
+        try
+        {
+            using var m = Boot(dir, "system/apps/paint.app");
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Keys(params int[] codes)
+            {
+                foreach (var c in codes) { m.Input.KeyDown(c); Frames(1); }
+                Frames(2);
+                foreach (var c in codes.Reverse()) m.Input.KeyUp(c);
+                Frames(6);
+            }
+            void Type(string text)
+            {
+                for (var i = 0; i < text.Length; i += 7) { m.Input.Text(text.Substring(i, Math.Min(7, text.Length - i))); Frames(12); }
+            }
+            const int Cmd = 0xE3, Return = 0x28, Backspace = 0x2A, S = 0x16, O = 0x12;
+            void Open(string name)
+            {
+                Keys(Cmd, O);
+                for (var i = 0; i < 20; i++) Keys(Backspace);
+                Type(name);
+                Keys(Return);
+            }
+            Open("/wide.png");                                  // larger than Paint's pictures: not opened
+            Open("/photo.png");
+            Keys(Cmd, S);                                       // saved as it was: a PNG
+            var png = File.ReadAllBytes(Path.Combine(dir, "photo.png"));
+            var chunks = new Dictionary<string, byte[]>();
+            var idat = new MemoryStream();
+            for (var at = 8; at < png.Length;)
+            {
+                var len = (int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(at));
+                var kind = System.Text.Encoding.ASCII.GetString(png, at + 4, 4);
+                chunks[kind] = png[(at + 8)..(at + 8 + len)];
+                if (kind == "IDAT") idat.Write(chunks[kind]);
+                at += 12 + len;
+            }
+            Assert.Equal(new byte[] { 0, 0, 0, W, 0, 0, 0, H, 8, 3 }, chunks["IHDR"][..10]);   // 8 bits from a palette
+            idat.Position = 0;
+            var raw = new MemoryStream();
+            using (var z = new System.IO.Compression.ZLibStream(idat, System.IO.Compression.CompressionMode.Decompress)) z.CopyTo(raw);
+            var rows = raw.ToArray();
+            uint Colour(int index) => 0xFF000000u | (uint)(chunks["PLTE"][index * 3] << 16 | chunks["PLTE"][index * 3 + 1] << 8 | chunks["PLTE"][index * 3 + 2]);
+            for (var y = 0; y < H; y++)
+                for (var x = 0; x < W; x++)
+                {
+                    var index = rows[y * (W + 1) + 1 + x];
+                    var want = picture[y * W + x];
+                    if (want == 0) Assert.Equal(0, index);                              // see-through
+                    else if (want == 0xFF336699) Assert.InRange(index, 76, 255);        // dithered in the cube
+                    else Assert.Equal(want, Colour(index));                             // NovaOS's own: itself
+                }
+            Assert.Contains(rows.Where((_, i) => i % (W + 1) != 0), i => i == 7);       // (its grey, not another's)
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Paint_is_byte_for_byte_the_app_rmac_builds()
     {
         var options = new AssemblerOptions();
@@ -1970,9 +2040,9 @@ public class NovaOSTests
             ClickAt(250, 8);                                    // Apps → Activity Monitor (the first): window 2
             ClickAt(270, 18 + 3 + 8);
             Frames(120);
-            // NovaOS's information: "NOSI", version 1, its 12 windows
+            // NovaOS's information: "NOSI", version 2, its 12 windows
             var ram = m.Bus.Ram;
-            byte[] magic = [(byte)'N', (byte)'O', (byte)'S', (byte)'I', 0, 1, 0, 12];
+            byte[] magic = [(byte)'N', (byte)'O', (byte)'S', (byte)'I', 0, 2, 0, 12];
             var info = Enumerable.Range(0x100000, 0x1000000).First(i => ram[i] == 'N' && ram.AsSpan(i, 8).SequenceEqual(magic));
             int W(int at) => System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(ram.AsSpan(info + at));
             uint L(int at) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(ram.AsSpan(info + at));
@@ -1984,7 +2054,8 @@ public class NovaOSTests
             Assert.Equal(128u * 1024 * 1024, L(140));
             Assert.True(L(160) > 100);                          // frames
             Assert.InRange(W(8), 1, 1000);                      // the CPU's share, tenths of a percent
-            Assert.Contains(Enumerable.Range(0, 128), k => ram[info + 12 + k] > 0);
+            Assert.Contains(Enumerable.Range(0, 128), k => ram[info + 12 + k] <= 100);    // the seconds so far …
+            Assert.Contains(Enumerable.Range(0, 128), k => ram[info + 12 + k] == 0xFF);   // … and those before
             Assert.Equal((1, 2, 2), (Kind(0), Kind(1), Kind(2)));    // a folder, two apps
             Assert.Equal(("Paint", "Activity Monitor"), (Name(1), Name(2)));
             Assert.True(L(164 + 48 + 8) > 4_000_000);           // Paint's room
@@ -2081,6 +2152,40 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void Find_in_Folder_on_a_folders_menu_looks_in_that_folder()
+    {
+        var dir = DriveWith("song three.mod", new byte[100]);
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "find.app"), Path.Combine(dir, "system", "apps", "find.app"));
+        Directory.CreateDirectory(Path.Combine(dir, "Music", "deep"));
+        File.WriteAllBytes(Path.Combine(dir, "Music", "song one.mod"), new byte[100]);
+        File.WriteAllBytes(Path.Combine(dir, "Music", "deep", "song two.xm"), new byte[100]);
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            bool Shows(string text)
+            {
+                var key = System.Text.Encoding.UTF8.GetBytes(text);
+                var ram = m.Bus.Ram;
+                for (var i = 0x100000; i < ram.Length - key.Length; i++)
+                    if (ram[i] == key[0] && ram.AsSpan(i, key.Length).SequenceEqual(key)) return true;
+                return false;
+            }
+            m.Input.MouseMove(136, 90); Frames(20);             // the drive's window: Music, its first icon,
+            m.Input.MouseButton(1, true); Frames(2);            // its menu (the right button)
+            m.Input.MouseButton(1, false); Frames(4);
+            m.Input.MouseMove(180, 117); Frames(10);            // Find in Folder, its second item
+            m.Input.MouseButton(0, true); Frames(2);
+            m.Input.MouseButton(0, false); Frames(30);
+            Assert.True(Shows("/Music/\0"));                    // Find, looking in it
+            m.Input.Text("song"); Frames(12);
+            m.Input.KeyDown(0x28); Frames(2); m.Input.KeyUp(0x28); Frames(90);
+            Assert.True(Shows("2 found in"));                   // not the drive's song three.mod
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Find_is_byte_for_byte_the_app_rmac_builds()
     {
         var options = new AssemblerOptions();
@@ -2107,7 +2212,7 @@ public class NovaOSTests
             void Key(int code) { m.Input.KeyDown(code); Frames(2); m.Input.KeyUp(code); Frames(8); }
             void ClickAt(int x, int y) { m.Input.MouseMove(x, y); Frames(30); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(8); }
             var ram = m.Bus.Ram;
-            byte[] magic = [(byte)'N', (byte)'O', (byte)'S', (byte)'I', 0, 1, 0, 12];
+            byte[] magic = [(byte)'N', (byte)'O', (byte)'S', (byte)'I', 0, 2, 0, 12];
             var info = Enumerable.Range(0x100000, 0x1000000).First(i => ram[i] == 'N' && ram.AsSpan(i, 8).SequenceEqual(magic));
             string Title() => System.Text.Encoding.UTF8.GetString(ram, info + 164 + 48 + 16, 32).Split('\0')[0];   // window 1's
             Assert.Equal("Contents", Title());

@@ -112,6 +112,9 @@ public sealed unsafe partial class Cpu : IDisposable
 
     public void ClearProfileSums() => Native.n68_profile_clear_sums();
 
+    /// <summary>The cycles of the last <see cref="Execute"/> the CPU spent waiting in STOP for an interrupt.</summary>
+    public int Waited => Native.n68_waited();
+
     /// <summary>Runs at least <paramref name="cycles"/> cycles. Returns the number of cycles run.</summary>
     public int Execute(int cycles) => Native.n68_execute(cycles);
 
@@ -219,6 +222,7 @@ public sealed unsafe partial class Cpu : IDisposable
         [LibraryImport(Lib)] public static partial int n68_execute(int cycles);
         [LibraryImport(Lib)] public static partial void n68_end_timeslice();
         [LibraryImport(Lib)] public static partial int n68_cycles_run();
+        [LibraryImport(Lib)] public static partial int n68_waited();
         [LibraryImport(Lib)] public static partial void n68_set_irq(uint level);
         [LibraryImport(Lib)] public static partial uint n68_get_reg(int reg);
         [LibraryImport(Lib)] public static partial void n68_set_reg(int reg, uint value);

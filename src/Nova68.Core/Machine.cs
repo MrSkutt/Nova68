@@ -192,6 +192,7 @@ public sealed partial class Machine : IDisposable
             var used = Cpu.Execute(limit - _frameCycles);
             _inExecute = false;
             _frameCycles += Math.Max(0, used);
+            System.Idle += (uint)Cpu.Waited;        // (those of them waited in STOP: IDLE_COUNT)
             if (Host.BuildPending)                  // a program asked for a build: done now, the CPU lent out
                 Cpu.Lend(Host.RunPendingBuild);
             if (Host.TakeStop())                    // an app loaded, and the debugger wants to know first

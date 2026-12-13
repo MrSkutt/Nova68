@@ -9,7 +9,8 @@
 ; in a folder opens it, and a line found in a text in the editor, at that line (APP_EDIT with
 ; APP_LINE); with Alt, the folder it is in. Tab changes between Names and Contents, Esc stops (and
 ; again empties the field), Up and Down choose, the wheel scrolls. A folder dropped on its window
-; is the one looked in (Esc with nothing typed: the whole drive again).
+; is the one looked in, as is one NovaOS gives it (Find in Folder, in a folder's menu) (Esc with
+; nothing typed: the whole drive again).
 ;
 ; Build:  rmac -p -m68040 -i../../../sdk -o find.app find.s
 
