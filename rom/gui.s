@@ -1,4 +1,4 @@
-; Nova 68 – system ROM: drawing, and the controls NovaOS draws, for programs and apps
+; Nova 68 – system ROM: drawing, the controls NovaOS draws, and forms of them, for programs and apps
 ;
 ; A canvas is a picture in memory, a byte a pixel (a palette index), a line of so many bytes;
 ; all drawing is cut to its clip. The text is NovaOS's: proportional, 10 rows a letter, UTF-8.
@@ -424,6 +424,283 @@ f_gui_hit:
         bge.s   .out
         moveq   #1,d0
 .out:   rts
+
+; ── Forms (.form): a window's controls, as a form designer lays them out ────
+
+; A form: its header, then its controls, then their texts
+FORM_MAGIC      equ     0                       ; L  "NFRM"
+FORM_VERSION    equ     4                       ; W  1
+FORM_W          equ     6                       ; W  its size: the window's contents
+FORM_H          equ     8
+FORM_COUNT      equ     10                      ; W  its controls
+FORM_TITLE      equ     12                      ; L  its title (from the form's start), or 0
+FORM_HEAD       equ     16                      ; (the first control)
+; A control
+CTL_KIND        equ     0                       ; B  FK_…
+CTL_FLAGS       equ     1                       ; B  FF_…
+CTL_ID          equ     2                       ; W  its number for the program (1 on), 0 none: not pressed
+CTL_X           equ     4                       ; W  its place and size
+CTL_Y           equ     6
+CTL_W           equ     8
+CTL_H           equ     10
+CTL_TEXT        equ     12                      ; L  its text (from the form's start), or 0
+CTL_NAME        equ     16                      ; L  its name, for the designer and the program, or 0
+CTL_SIZE        equ     20
+FK_LABEL        equ     1
+FK_BUTTON       equ     2
+FK_CHECKBOX     equ     3
+FK_SEGMENTS     equ     4
+FK_SLIDER       equ     5
+FK_FIELD        equ     6
+FK_STEPPER      equ     7
+FK_BOX          equ     8
+FF_BOLD         equ     1                       ; a label's text bold; a button: the default
+FF_DIM          equ     2                       ; a label's text less seen
+FF_RIGHT        equ     4                       ; a label's text at its right …
+FF_CENTRE       equ     8                       ; … or in its middle
+FF_FIXED        equ     16                      ; a label's letters each 6 wide
+
+; 40 FormDraw: A0 = a form, A1 = its values (a long for each id, from 1: a text, ticked, the
+;   segment chosen, the slider's 0–1000; 0 for a text: the form's) or 0, D1 = the id of the field
+;   with the cursor, or 0: each of its controls drawn → D0 = 0, or −1 if it is not a form
+f_form_draw:
+        cmp.l   #"NFRM",(a0)
+        bne     form_bad
+        move.l  a0,a2                           ; the form
+        move.l  a1,a3                           ; its values
+        move.l  d1,d6                           ; the field with the cursor
+        moveq   #0,d7
+        move.w  FORM_COUNT(a2),d7
+        lea     FORM_HEAD(a2),a4
+        bra.s   .next
+.ctl:   movem.l d6-d7/a2-a4,-(sp)
+        bsr     form_ctl
+        movem.l (sp)+,d6-d7/a2-a4
+        lea     CTL_SIZE(a4),a4
+.next:  dbf     d7,.ctl
+        moveq   #0,d0
+        rts
+form_bad:
+        moveq   #-1,d0
+        rts
+
+; Control A4 of form A2 drawn (A3 the values, D6 the field with the cursor)
+form_ctl:
+        bsr     form_value                      ; → D5
+        lea     form_empty,a0                   ; its text: the value's, or the form's
+        move.l  CTL_TEXT(a4),d0
+        beq.s   .text
+        lea     (a2,d0.l),a0
+.text:  moveq   #0,d0
+        move.b  CTL_KIND(a4),d0
+        cmp.b   #FK_CHECKBOX,d0                 ; (these take their value as a text)
+        beq.s   .kept
+        cmp.b   #FK_SEGMENTS,d0
+        beq.s   .kept
+        cmp.b   #FK_SLIDER,d0
+        beq.s   .kept
+        tst.l   d5
+        beq.s   .kept
+        move.l  d5,a0
+.kept:  movem.w CTL_X(a4),d1-d4
+        cmp.b   #FK_LABEL,d0
+        beq     .label
+        cmp.b   #FK_BUTTON,d0
+        bne.s   .notbutton
+        moveq   #0,d5
+        btst    #0,CTL_FLAGS(a4)
+        beq.s   .plain
+        moveq   #1,d5
+.plain: bra     f_gui_button
+.notbutton:
+        cmp.b   #FK_CHECKBOX,d0
+        beq     f_gui_checkbox
+        cmp.b   #FK_SLIDER,d0
+        beq     f_gui_slider
+        cmp.b   #FK_STEPPER,d0
+        beq     f_gui_stepper
+        cmp.b   #FK_SEGMENTS,d0
+        bne.s   .notseg
+        bsr     form_parts                      ; → D3 each one's width
+        bra     f_gui_segments
+.notseg:
+        cmp.b   #FK_FIELD,d0
+        bne.s   .notfield
+        moveq   #-1,d5                          ; the cursor after its letters, if it has it
+        tst.w   CTL_ID(a4)
+        beq.s   .nocursor
+        cmp.w   CTL_ID(a4),d6
+        bne.s   .nocursor
+        moveq   #0,d5
+        move.l  a0,a1
+.letter:
+        move.b  (a1)+,d0
+        beq.s   .nocursor
+        and.b   #$C0,d0
+        cmp.b   #$80,d0
+        beq.s   .letter
+        addq.l  #1,d5
+        bra.s   .letter
+.nocursor:
+        bra     f_gui_field
+.notfield:
+        cmp.b   #FK_BOX,d0
+        bne.s   .none
+        moveq   #0,d5
+        move.b  (sv_theme+TH_SHADE).w,d5
+        bra     f_gfx_frame
+.none:  rts
+.label: moveq   #0,d5                           ; its style …
+        btst    #0,CTL_FLAGS(a4)
+        beq.s   .notbold
+        moveq   #1,d5
+.notbold:
+        btst    #4,CTL_FLAGS(a4)
+        beq.s   .notfixed
+        or.w    #2,d5
+.notfixed:
+        movem.l d1-d5/a0,-(sp)                  ; … its width …
+        move.l  d5,d1
+        bsr     f_gfx_text_width
+        movem.l (sp)+,d1-d5/a0
+        btst    #2,CTL_FLAGS(a4)                ; … its place: at the left, the right or the middle
+        beq.s   .notright
+        add.w   d3,d1
+        sub.w   d0,d1
+        bra.s   .placed
+.notright:
+        btst    #3,CTL_FLAGS(a4)
+        beq.s   .placed
+        sub.w   d0,d3
+        asr.w   #1,d3
+        add.w   d3,d1
+.placed:
+        sub.w   #UI_FONT_H,d4                   ; in the middle of its height
+        asr.w   #1,d4
+        add.w   d4,d2
+        moveq   #0,d3
+        move.b  (sv_theme+TH_TEXT).w,d3
+        btst    #1,CTL_FLAGS(a4)
+        beq.s   .colour
+        move.b  (sv_theme+TH_TEXTDIM).w,d3
+.colour:
+        move.l  d5,d4
+        bra     f_gfx_text
+
+; Control A4's value (A3 the values) → D5, 0 if it has none
+form_value:
+        moveq   #0,d5
+        cmp.l   #0,a3
+        beq.s   .none
+        moveq   #0,d0
+        move.w  CTL_ID(a4),d0
+        beq.s   .none
+        subq.l  #1,d0
+        lsl.l   #2,d0
+        move.l  (a3,d0.l),d5
+.none:  rts
+
+; Segments A4, their labels A0 → D3 = each one's width (D0 kept), D7 = how many
+form_parts:
+        movem.l d0/a0,-(sp)
+        moveq   #0,d7
+.count: tst.b   (a0)
+        beq.s   .counted
+        addq.l  #1,d7
+.skip:  tst.b   (a0)+
+        bne.s   .skip
+        bra.s   .count
+.counted:
+        moveq   #0,d3
+        move.w  CTL_W(a4),d3
+        tst.l   d7
+        beq.s   .done
+        divu.w  d7,d3
+        and.l   #$FFFF,d3
+.done:  movem.l (sp)+,d0/a0
+        rts
+
+; 41 FormHit: A0 = a form, D1, D2 = a point → D0 = the id of the control there (the last of them,
+;   with an id), 0 none; in its upper word which segment, or the slider's value there (0–1000)
+f_form_hit:
+        cmp.l   #"NFRM",(a0)
+        bne     form_bad
+        move.l  a0,a2
+        move.w  d1,d5
+        move.w  d2,d6
+        moveq   #0,d7
+        move.w  FORM_COUNT(a2),d7
+        move.l  d7,d0
+        mulu.w  #CTL_SIZE,d0
+        lea     FORM_HEAD(a2,d0.l),a4           ; after the last: back from there
+        bra.s   .next
+.ctl:   lea     -CTL_SIZE(a4),a4
+        tst.w   CTL_ID(a4)
+        beq.s   .next
+        movem.w CTL_X(a4),d1-d4
+        movem.l d5-d6,-(sp)
+        bsr     f_gui_hit
+        movem.l (sp)+,d5-d6
+        tst.l   d0
+        bne.s   .hit
+.next:  dbf     d7,.ctl
+        moveq   #0,d0
+        rts
+.hit:   moveq   #0,d0                           ; (D1–D3: its x, its width)
+        cmp.b   #FK_SLIDER,CTL_KIND(a4)
+        bne.s   .notslider
+        move.w  d5,d0                           ; (x − its x − 5) × 1000 / (width − 10)
+        sub.w   d1,d0
+        subq.w  #5,d0
+        bpl.s   .low
+        moveq   #0,d0
+.low:   sub.w   #10,d3
+        ble.s   .part
+        mulu.w  #1000,d0
+        divu.w  d3,d0
+        and.l   #$FFFF,d0
+        cmp.l   #1000,d0
+        bls.s   .part
+        move.l  #1000,d0
+        bra.s   .part
+.notslider:
+        cmp.b   #FK_SEGMENTS,CTL_KIND(a4)
+        bne.s   .part
+        move.l  CTL_TEXT(a4),d0
+        beq.s   .part
+        lea     (a2,d0.l),a0
+        bsr     form_parts                      ; → D3
+        moveq   #0,d0
+        tst.w   d3
+        beq.s   .part
+        move.w  d5,d0
+        sub.w   d1,d0
+        divu.w  d3,d0
+        and.l   #$FFFF,d0
+.part:  swap    d0
+        move.w  CTL_ID(a4),d0
+        rts
+
+; 42 FormFind: A0 = a form, D1 = an id → D0 = its control (its record, CTL_…), or 0
+f_form_find:
+        cmp.l   #"NFRM",(a0)
+        bne.s   .none
+        moveq   #0,d7
+        move.w  FORM_COUNT(a0),d7
+        lea     FORM_HEAD(a0),a1
+        bra.s   .next
+.ctl:   cmp.w   CTL_ID(a1),d1
+        beq.s   .found
+        lea     CTL_SIZE(a1),a1
+.next:  dbf     d7,.ctl
+.none:  moveq   #0,d0
+        rts
+.found: move.l  a1,d0
+        rts
+
+form_empty:
+        dc.b    0
+        even
 
 ; ── Drawing (as NovaOS's) ───────────────────────────────────────────────────
 
