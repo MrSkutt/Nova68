@@ -175,6 +175,10 @@ public sealed class HostInterface : IDevice, IDisposable
 
     private int Execute(uint command)
     {
+        // what changes files: the folders listed are listed again
+        if (command is CmdWrite or CmdMakeDir or CmdRename or CmdCopy or CmdDelete or CmdBuild
+            || command == CmdOpen && _arg1 != 0)
+            _listed = null;
         try
         {
             return command switch
@@ -247,12 +251,7 @@ public sealed class HostInterface : IDevice, IDisposable
         if (folder is null) return ErrAccess;
         if (!Directory.Exists(folder)) return ErrNotFound;
         if (buffer > _ram.Length - DirEntrySize) return ErrBadArgument;
-        static bool Shown(string name) => !name.StartsWith('.') && name is not ("bin" or "obj");
-        var entries = new DirectoryInfo(folder).GetDirectories().Where(d => Shown(d.Name)).OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(d => (Name: d.Name + "/", Size: -1L, Time: d.LastWriteTimeUtc))
-            .Concat(new DirectoryInfo(folder).GetFiles().Where(f => Shown(f.Name)).OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
-                .Select(f => (f.Name, Size: f.Length, Time: f.LastWriteTimeUtc)))
-            .ToList();
+        var entries = Listed(folder);
         if (index < 0 || index >= entries.Count) return 0;
         var (name, size, time) = entries[index];
         while (Encoding.UTF8.GetByteCount(name) > DirEntrySize - 9) name = name.EndsWith('/') ? name[..^2] + "/" : name[..^1];
@@ -261,6 +260,29 @@ public sealed class HostInterface : IDevice, IDisposable
         var local = (long)(time.ToLocalTime() - DateTime.UnixEpoch).TotalSeconds;   // the clock on the wall, as TIME gives it
         BinaryPrimitives.WriteUInt32BigEndian(_ram.AsSpan(at + 4), (uint)Math.Clamp(local, 0, uint.MaxValue));
         return WriteString(name, buffer + 8, DirEntrySize - 8);
+    }
+
+    private (string Folder, DateTime Changed, long At, List<(string Name, long Size, DateTime Time)> Entries)? _listed;
+
+    /// <summary>
+    /// A folder's entries for DIRINFO, folders first, hidden ones and build folders left out. A program
+    /// asks for them one at a time, so the last folder listed is kept: for two seconds, while the
+    /// folder has not changed and nothing was written through this interface.
+    /// </summary>
+    private List<(string Name, long Size, DateTime Time)> Listed(string folder)
+    {
+        var changed = Directory.GetLastWriteTimeUtc(folder);
+        var now = Environment.TickCount64;
+        if (_listed is { } kept && kept.Folder == folder && kept.Changed == changed && now - kept.At < 2000)
+            return kept.Entries;
+        static bool Shown(string name) => !name.StartsWith('.') && name is not ("bin" or "obj");
+        var entries = new DirectoryInfo(folder).GetDirectories().Where(d => Shown(d.Name)).OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(d => (Name: d.Name + "/", Size: -1L, Time: d.LastWriteTimeUtc))
+            .Concat(new DirectoryInfo(folder).GetFiles().Where(f => Shown(f.Name)).OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(f => (f.Name, Size: f.Length, Time: f.LastWriteTimeUtc)))
+            .ToList();
+        _listed = (folder, changed, now, entries);
+        return entries;
     }
 
     /// <summary>The computer's clock, local time; the date in Arg0's buffer if it is given.</summary>

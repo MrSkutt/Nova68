@@ -1925,7 +1925,8 @@ public class NovaOSTests
             string Name(int win) => System.Text.Encoding.UTF8.GetString(ram, info + 164 + win * 48 + 16, 32).Split('\0')[0];
             int Kind(int win) => W(164 + win * 48);
             int Flags(int win) => W(164 + win * 48 + 2);
-            Assert.Equal(0x2C00000u, L(156));                   // the apps' pool, 44 MB
+            Assert.InRange(L(152) + L(156), 0x7F00000u - 15, 0x7F00000u);   // the apps' pool: to the stack's MB
+            Assert.True(L(156) > 80u * 1024 * 1024);
             Assert.Equal(128u * 1024 * 1024, L(140));
             Assert.True(L(160) > 100);                          // frames
             Assert.InRange(W(8), 1, 1000);                      // the CPU's share, tenths of a percent
@@ -1958,6 +1959,71 @@ public class NovaOSTests
         var r = M68kAssembler.AssembleFile(Path.Combine(dir, "monitor.s"), options);
         Assert.True(r.Success, string.Join("\n", r.Errors));
         Assert.Equal(File.ReadAllBytes(Path.Combine(dir, "monitor.app")), r.Output);
+    }
+
+    [Fact]
+    public void Find_finds_files_by_name_and_by_what_is_in_them_and_opens_a_line_in_the_editor()
+    {
+        var dir = DriveWith("readme.txt", "first line\nsay Hello there\nlast\n"u8.ToArray());
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "find.app"), Path.Combine(dir, "system", "apps", "find.app"));
+        Directory.CreateDirectory(Path.Combine(dir, "Music", "deep"));
+        Directory.CreateDirectory(Path.Combine(dir, "src"));
+        File.WriteAllBytes(Path.Combine(dir, "Music", "song one.mod"), new byte[100]);
+        File.WriteAllBytes(Path.Combine(dir, "Music", "deep", "song two.xm"), new byte[100]);
+        File.WriteAllText(Path.Combine(dir, "src", "hello.s"), "; HELLO world\n        moveq   #0,d0\n");
+        File.WriteAllText(Path.Combine(dir, "notes.md"), "nothing here\n");
+        try
+        {
+            using var m = Boot(dir, "system/apps/find.app");
+            var loaded = new List<string>();
+            m.Host.AppLoaded += (path, _) => loaded.Add(path);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Key(int code) { m.Input.KeyDown(code); Frames(2); m.Input.KeyUp(code); Frames(6); }
+            void Type(string text)
+            {
+                for (var i = 0; i < text.Length; i += 7) { m.Input.Text(text.Substring(i, Math.Min(7, text.Length - i))); Frames(12); }
+            }
+            bool Shows(string text)
+            {
+                var key = System.Text.Encoding.UTF8.GetBytes(text);
+                var ram = m.Bus.Ram;
+                for (var i = 0x100000; i < ram.Length - key.Length; i++)
+                    if (ram[i] == key[0] && ram.AsSpan(i, key.Length).SequenceEqual(key)) return true;
+                return false;
+            }
+            Type("song");
+            Key(0x28);                                          // Return: the drive looked through
+            Frames(90);
+            Assert.True(Shows("2 found in"));
+            for (var i = 0; i < 4; i++) Key(0x2A);
+            Type("*.xm");
+            Key(0x28);
+            Frames(90);
+            Assert.True(Shows("1 found in"));
+            for (var i = 0; i < 4; i++) Key(0x2A);
+            Type("hello");
+            m.Input.Char(9); Frames(6);                         // Tab: Contents
+            Key(0x28);
+            Frames(120);
+            Assert.True(Shows("2 found in"));                   // src/hello.s line 1, readme.txt line 2
+            Assert.True(Shows("say Hello there\0"));            // the line found, kept with it
+            Key(0x51);                                          // Down: the first, hello.s; Return opens it
+            Key(0x28);
+            Frames(30);
+            Assert.Contains("/system/apps/editor.app", loaded);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Find_is_byte_for_byte_the_app_rmac_builds()
+    {
+        var options = new AssemblerOptions();
+        options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
+        var dir = Path.Combine(Root(), "HD", "system", "apps");
+        var r = M68kAssembler.AssembleFile(Path.Combine(dir, "find.s"), options);
+        Assert.True(r.Success, string.Join("\n", r.Errors));
+        Assert.Equal(File.ReadAllBytes(Path.Combine(dir, "find.app")), r.Output);
     }
 
     [Fact]
