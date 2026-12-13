@@ -51,6 +51,14 @@ public class FormFileTests
         Assert.Equal(program + "\nPROC Name_Change\n  \nEND PROC\n", made);
         Assert.Equal("  ", made.Split('\n')[line - 1]);
 
+        Assert.Equal(["Change", "Enter", "Click"], Nova68.Editor.Forms.FormCode.Events(ControlKind.Field));     // the events
+        Assert.Equal(["Click"], Nova68.Editor.Forms.FormCode.Events(ControlKind.Slider));
+        Assert.True(Nova68.Editor.Forms.FormCode.HasProc(program, "hello_click"));                     // (any case)
+        Assert.False(Nova68.Editor.Forms.FormCode.HasProc(program, "Hello_Change"));
+        var (key, keyLine) = Nova68.Editor.Forms.FormCode.BasicHandler(program, "Key", Nova68.Editor.Forms.FormCode.Parameters(null, "Key"));
+        Assert.EndsWith("\nPROC Key(C%, K%)\n  \nEND PROC\n", key);                                       // the form's own, with its values
+        Assert.Equal("  ", key.Split('\n')[keyLine - 1]);
+
         var asm = File.ReadAllText(Path.Combine(apps, "controls", "controls.s"));
         var at = Nova68.Editor.Forms.FormCode.AssemblerLine(asm, new FormControl { Name = "Loud" });
         Assert.Contains("#ID_LOUD", asm.Split('\n')[at - 1]);

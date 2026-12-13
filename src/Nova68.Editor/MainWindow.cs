@@ -1167,7 +1167,10 @@ public sealed class MainWindow : Window
     /// <summary>Graphics → Form Designer: a form laid out; a double-click on a control goes to its code here.</summary>
     private void ShowFormDesigner(string? path)
     {
-        var designer = new Forms.FormDesignerWindow();
+        var designer = new Forms.FormDesignerWindow
+        {
+            SourceText = path => _docs.FirstOrDefault(d => d.Path == System.IO.Path.GetFullPath(path))?.Editor.Document.Text,
+        };
         designer.EditCode += EditFormCode;
         designer.Show(this);
         if (path is not null) designer.OpenForm(path);
@@ -1178,7 +1181,7 @@ public sealed class MainWindow : Window
     /// none), in Basic its PROC Name_Click (a field's Name_Change), made at the end if it is not there;
     /// in assembler the first line that uses its id.
     /// </summary>
-    private void EditFormCode(string formPath, Nova68.Core.FormControl c)
+    private void EditFormCode(string formPath, Nova68.Core.FormControl? c, string ev)
     {
         var formName = System.IO.Path.GetFileName(formPath);
         var source = Forms.FormCode.SourceOf(formPath);
@@ -1201,11 +1204,20 @@ public sealed class MainWindow : Window
         var text = doc.Editor.Document.Text;
         if (source.EndsWith(".bas", StringComparison.OrdinalIgnoreCase))
         {
-            var (changed, line) = Forms.FormCode.BasicHandler(text, c);
+            var (changed, line) = Forms.FormCode.BasicHandler(text, Forms.FormCode.ProcName(c, ev), Forms.FormCode.Parameters(c, ev));
             if (changed != text) doc.Editor.Document.Replace(0, doc.Editor.Document.TextLength, changed);
             GoTo(doc, line);
             var l = doc.Editor.Document.GetLineByNumber(Math.Clamp(line, 1, doc.Editor.Document.LineCount));
             doc.Editor.TextArea.Caret.Offset = l.EndOffset;
+        }
+        else if (c is null)
+        {
+            // the form's own: where the app's event routine takes EV_TICK or EV_KEY
+            var what = ev == "Tick" ? "EV_TICK" : "EV_KEY";
+            var lines = text.Split('\n');
+            var at = Array.FindIndex(lines, l => l.Contains(what, StringComparison.OrdinalIgnoreCase) && !l.TrimStart().StartsWith(';'));
+            if (at >= 0) GoTo(doc, at + 1);
+            AddMessage($"{ev} in assembler: NovaOS calls the event routine with D0 = {what}.", Msg.Dim);
         }
         else
         {
