@@ -146,7 +146,7 @@ KIND_APP        equ     8                       ; an app (.app): a program NovaO
 ICONS_KEPT      equ     16                      ; apps' icons kept, read from their files (ic_…)
 ICON_BYTES      equ     (1024+256)              ; each: 32 × 32, then 16 × 16
 TYPES_MAX       equ     128                     ; an app's kinds of file (APP_TYPES): their bytes, at most
-APP_POOL        equ     $2C00000                ; the apps' rooms, each as large as its app takes: 44 MB
+STACK_ROOM      equ     $100000                 ; the stack's, at the end of the RAM (the apps' rooms below it)
 PANEL_W         equ     420
 PANEL_H         equ     292                     ; (above the Dock, on 640 × 360 too)
 PANEL_TOP       equ     30                      ; its places
@@ -412,8 +412,12 @@ allocate:
         add.l   #PIC_RAW_MAX,d0
         move.l  d0,desk_pic_buf
         add.l   #TEXT_MAX,d0
-        move.l  d0,app_mem                      ; the apps' rooms
-        add.l   #APP_POOL,d0
+        move.l  d0,app_mem                      ; the apps' rooms: all the RAM left, but the stack's
+        move.l  #RAM_SIZE-STACK_ROOM,d1
+        sub.l   d0,d1
+        and.b   #$F0,d1
+        move.l  d1,app_pool
+        add.l   d1,d0
         move.l  d0,heap
         movem.l (sp)+,d0-d2/a0
         rts
@@ -4753,9 +4757,9 @@ app_needs:
         cmp.l   #"NAPP",app_peek+28             ; an app: the memory it asks for after them
         bne.s   .round
         move.l  app_peek+28+APP_MEMORY,d2
-        cmp.l   #APP_POOL,d2
+        cmp.l   app_pool,d2
         bls.s   .add
-        move.l  #APP_POOL,d2                    ; (more than there is: it cannot be opened)
+        move.l  app_pool,d2                     ; (more than there is: it cannot be opened)
 .add:   add.l   d2,d1
 .round:
         add.l   #31,d1
@@ -4764,7 +4768,7 @@ app_needs:
         tst.l   d1
         rts
 
-; → A1 = a room of D1 bytes among the apps' (APP_POOL) where no other app window's is (window A3's
+; → A1 = a room of D1 bytes among the apps' (app_pool) where no other app window's is (window A3's
 ; own not counted) (N set if there is none): at their start, or after one of theirs
 app_room:
         movem.l d0/d2-d3/d7/a0,-(sp)
@@ -4773,7 +4777,7 @@ app_room:
 .try:   move.l  a1,d2                           ; its end
         add.l   d1,d2
         move.l  app_mem,d3
-        add.l   #APP_POOL,d3
+        add.l   app_pool,d3
         cmp.l   d3,d2
         bhi.s   .next
         lea     wins,a0
@@ -4847,6 +4851,7 @@ app_event:
         move.l  APP_EVENT(a0),a1
         jsr     (a1)
         move.l  a0,app_a0
+        move.l  a1,app_a1
         move.l  d0,d4
         bsr     beam_clock
         sub.l   (sp)+,d0
@@ -4977,12 +4982,17 @@ app_open:
 .done:  movem.l (sp)+,d0-d3/a0-a3
         rts
 
-; The file an app named (APP_EDIT, app_a0) opened as text, in the app for texts
+; The file an app named (APP_EDIT, app_a0) opened as text, in the app for texts (with APP_LINE at
+; line app_a1)
 app_edit:
         movem.l d0-d3/a0-a3,-(sp)
         bsr     app_named
         moveq   #0,d3
-        jsr     open_text
+        move.l  (sp),d1                         ; (the answer)
+        btst    #9,d1
+        beq.s   .open
+        move.l  app_a1,d3
+.open:  jsr     open_text
         movem.l (sp)+,d0-d3/a0-a3
         rts
 
@@ -5020,12 +5030,11 @@ info_start:
         move.l  #RAM_SIZE,NI_RAM(a0)
         lea     start,a1
         move.l  a1,NI_SYSTEM(a0)
-        move.l  heap,d0
+        move.l  app_mem,d0
         sub.l   a1,d0
-        sub.l   #APP_POOL,d0
         move.l  d0,NI_SYSSIZE(a0)
         move.l  app_mem,NI_POOL(a0)
-        move.l  #APP_POOL,NI_POOLSIZE(a0)
+        move.l  app_pool,NI_POOLSIZE(a0)
         bsr     beam_clock
         move.l  d0,t_wake
         move.l  d0,sec_start
@@ -13233,11 +13242,13 @@ sec_start:  ds.l    1                           ; … and as this second did
 busy_sum:   ds.l    1                           ; the CPU's work this second
 nos_info:   ds.b    NI_LIST+(MAX_WIN*WI_SIZE)   ; NovaOS's information for apps (NI_…)
         even
-app_mem:    ds.l    1                           ; the apps' rooms (APP_POOL)
+app_mem:    ds.l    1                           ; the apps' rooms …
+app_pool:   ds.l    1                           ; … and their size: all the RAM NovaOS does not take
 app_path:   ds.b    PATH_MAX+2
 app_peek:   ds.l    16                          ; a program's header and its first long: "NAPP"?
 doc_path:   ds.b    PATH_MAX+2                  ; a file given to an app (EV_FILE)
 app_found:  ds.b    PATH_MAX+2
+app_a1:     ds.l    1                           ; an app's A1 as it answered (APP_LINE's line)
 run_path:   ds.b    PATH_MAX+2                  ; the program an app asked to be run (APP_RUN)
 keep_tmp:   ds.b    APP_KEEPSIZE                ; what an app kept, from novaos.cfg
 app_a0:     ds.l    1                           ; an app's A0 after its event routine

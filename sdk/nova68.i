@@ -209,6 +209,7 @@ APP_EDIT        equ     64              ; open the file A0 as text, in the app f
 APP_QUIT        equ     128             ; close window A0 (its number, NI_LIST's) as its close button does:
                                         ;   an app is asked first (EV_CLOSE)
 APP_FRONT       equ     256             ; bring window A0 (its number) to the front, out of the Dock
+APP_LINE        equ     512             ; (with APP_EDIT) A1 = the line to show, from 1
 
 ; NovaOS's information for apps: EV_OPEN gives its address (D2); NovaOS keeps it up to date, every
 ; frame, and its shares of the CPU every second
