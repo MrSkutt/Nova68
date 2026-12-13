@@ -70,7 +70,7 @@ The answer is bits: `APP_REDRAW` (1) to be drawn again (an `EV_DRAW` follows), `
 
 ## Forms
 
-An app's window can be laid out as a form: a file (`.form`) that holds its controls, each a kind (a label, a button, a box to tick, segments, a slider, a field, a stepper, a frame), a place and size, a text, a name and an id. The form designer makes it; until it is there, `tools/form.py` writes the forms of the apps there are and shows any form (`python3 tools/form.py x.form`). The app takes it in with `incbin`, and the ROM draws it and says what was pressed, so assembler and Basic use the same form:
+An app's window can be laid out as a form: a file (`.form`) that holds its controls, each a kind (a label, a button, a box to tick, segments, a slider, a field, a stepper, a frame), a place and size, a text, a name and an id. The form designer makes it (`HD/system/apps/designer.s`, an app): a double-click on a `.form` opens it, and File → New Form makes one in the folder in front. At its left the toolbox: pick a kind, then click on the form to put one there; Arrow chooses. A control is moved by dragging and sized by dragging its corner (the arrows step it, Shift with them sizes it, Delete takes it out, Cmd+D duplicates it); at the right its properties are typed (Name, Text, Id, X, Y, W, H; segments' texts as `One|Two|Three`) and its flags ticked, and with nothing chosen the form's title and size. Alt+S saves; the Form menu has Save, Duplicate, Delete, Bring to Front and Send to Back. `tools/form.py` shows any form (`python3 tools/form.py x.form`). The app takes it in with `incbin`, and the ROM draws it and says what was pressed, so assembler and Basic use the same form:
 
 ```asm
 draw:   lea     form,a0

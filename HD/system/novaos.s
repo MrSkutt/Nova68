@@ -221,6 +221,7 @@ ACT_PASTE       equ     29
 ACT_SELALL      equ     30
 ACT_NEWBAS      equ     31                      ; new sources
 ACT_NEWASM      equ     32
+ACT_NEWFORM     equ     33                      ; a new form, in the form designer
 ACT_SAVEDESK    equ     34
 ACT_OPENDESK    equ     35                      ; (a menu at the pointer's) the drive or the Trash opened
 ACT_DOCKOPEN    equ     36                      ; (the Dock's menus) its icon opened
@@ -7146,7 +7147,7 @@ do_action:
 .notfiles:
         cmp.w   #ACT_NEWBAS,d0                  ; a new source, in the folder in front
         blo.s   .notnewsrc
-        cmp.w   #ACT_NEWASM,d0
+        cmp.w   #ACT_NEWFORM,d0
         bhi.s   .notnewsrc
         bsr     new_source
         bra     .done
@@ -10455,12 +10456,17 @@ menu_label:
         rts
 
 ; A new source in the folder of the window in front (a folder's, or a text's own; the top
-; without one): "untitled.bas" (D0 = ACT_NEWBAS) or "untitled.s", from a start that runs, opened
+; without one): "untitled.bas" (D0 = ACT_NEWBAS) or "untitled.s", from a start that runs, or an
+; empty form, "untitled.form" (ACT_NEWFORM), opened
 new_source:
         movem.l d0-d4/a0-a3,-(sp)
         lea     tpl_bas,a2
         lea     ext_dotbas,a3
         cmp.w   #ACT_NEWBAS,d0
+        beq.s   .kind
+        lea     tpl_form,a2
+        lea     ext_dotform,a3
+        cmp.w   #ACT_NEWFORM,d0
         beq.s   .kind
         lea     tpl_asm,a2
         lea     ext_dots,a3
@@ -10543,6 +10549,9 @@ new_source:
         bmi.s   .cannot
         move.l  d0,d4
         move.l  a2,a0
+        move.l  #tpl_form_end-tpl_form,d2       ; (a form: so many bytes, zeros among them)
+        cmp.l   #tpl_form,a2
+        beq.s   .measured
         moveq   #0,d2
 .len:   tst.b   (a0)+
         beq.s   .measured
@@ -10555,15 +10564,28 @@ new_source:
         move.l  d4,d1
         rom     ROM_CLOSE
         bsr     reload_folders
-        lea     file_buf+1,a0                   ; opened in the app for texts
-        moveq   #0,d3
-        bsr     open_text
+        lea     file_buf+1,a0                   ; opened: a form in the app for forms, a source
+        moveq   #0,d3                           ; in the app for texts
+        cmp.l   #tpl_form,a2
+        bne.s   .text
+        bsr     app_for
+        bne.s   .cannot
+        bsr     open_in_app
+        bra.s   .done
+.text:  bsr     open_text
         bra.s   .done
 .cannot:
         bsr     beep
 .done:  movem.l (sp)+,d0-d4/a0-a3
         rts
 
+tpl_form:                                       ; an empty form, 240 × 160
+        dc.b    "NFRM"
+        dc.w    1,240,160,0
+        dc.l    16
+        dc.b    "Untitled",0
+tpl_form_end:
+        even
 tpl_bas:
         dc.b    "; A new program: Alt+X runs it, Alt+A only builds it.",10
         dc.b    10
@@ -11950,6 +11972,8 @@ items_file:
         dc.l    txt_i_newbas
         dc.w    ACT_NEWASM
         dc.l    txt_i_newasm
+        dc.w    ACT_NEWFORM
+        dc.l    txt_i_newform
         dc.w    ACT_RENAME
         dc.l    txt_i_rename
         dc.w    ACT_DUPLICATE
@@ -12107,6 +12131,8 @@ ctx_space:                                      ; a folder, where there is no ic
         dc.l    txt_i_newbas
         dc.w    ACT_NEWASM
         dc.l    txt_i_newasm
+        dc.w    ACT_NEWFORM
+        dc.l    txt_i_newform
         dc.w    0
         dc.l    0
         dc.w    ACT_ICONS
@@ -12239,10 +12265,12 @@ txt_i_paste:    dc.b    "Paste",9,"Cmd+V",0
 txt_i_selall:   dc.b    "Select All",9,"Cmd+A",0
 txt_i_newbas:   dc.b    "New Basic Program",0
 txt_i_newasm:   dc.b    "New Assembler Source",0
+txt_i_newform:  dc.b    "New Form",0
 txt_untitled_file:
                 dc.b    "untitled",0
 ext_dotbas:     dc.b    ".bas",0
 ext_dots:       dc.b    ".s",0
+ext_dotform:    dc.b    ".form",0
 ext_dotn68:     dc.b    ".n68",0
 txt_save:       dc.b    "Save",0
 txt_i_empty:    dc.b    "Empty Trash",0
