@@ -1231,6 +1231,37 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void A_band_dragged_round_icons_chooses_them_and_Move_to_Trash_takes_all_those_chosen()
+    {
+        var dir = DriveWith("a.txt", "a"u8.ToArray());
+        File.WriteAllText(Path.Combine(dir, "b.txt"), "b");
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Keys(params int[] codes)
+            {
+                foreach (var c in codes) { m.Input.KeyDown(c); Frames(1); }
+                Frames(2);
+                foreach (var c in codes.Reverse()) m.Input.KeyUp(c);
+                Frames(4);
+            }
+            // the drive's window: system/, a.txt, b.txt in a row; pressed under a.txt, dragged up past b.txt
+            m.Input.MouseMove(190, 150); Frames(2);
+            m.Input.MouseButton(0, true); Frames(2);
+            m.Input.MouseMove(260, 110); Frames(2);
+            m.Input.MouseMove(330, 80); Frames(2);
+            m.Input.MouseButton(0, false); Frames(4);
+            Keys(0xE3, 0x1B);                                   // Cmd+X: both cut, faded
+            Keys(0xE3, 0x2A);                                   // Cmd+Backspace: both to the Trash
+            Assert.True(File.Exists(Path.Combine(dir, ".trash", "a.txt")));
+            Assert.True(File.Exists(Path.Combine(dir, ".trash", "b.txt")));
+            Assert.True(Directory.Exists(Path.Combine(dir, "system")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void A_click_on_the_menu_bar_right_of_the_last_menu_opens_none()
     {
         var dir = DriveWith("x", []);

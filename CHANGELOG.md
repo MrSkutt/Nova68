@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- NovaOS: a band dragged from where there is no icon chooses those it takes in; files cut (Cmd+X) show faded until they are pasted; Move to Trash takes all those chosen; files dropped on an app are each given to it (the player takes them all).
 - Apps in Basic: `APP "x.form"` makes a program an app whose window is its form; its controls are constants (`ID_NAME`, read from the form), a press calls `PROC Name_Click`, `CONTROL TEXT`, `CONTROL VALUE` and `CONTROL(id)` change and read them, `PROC Tick` comes every frame, `END` closes the window. Its strings and arrays are in its own room, so several are open at once. `HD/examples/apps/counter` is one.
 - The form designer writes `x_form.i` beside `x.form` as it saves it: the controls' ids for assembler (`ID_PRESS equ 1`); the calculator, the controls example and the player take theirs in. The player plays the song chosen while another plays (it played the first).
 - The form designer, an app (`HD/system/apps/designer.s`): a toolbox of the kinds, the form as the ROM draws it, controls put, chosen, moved and sized with the mouse or the arrows, their properties typed and their flags ticked, saved as a `.form`. A double-click on a form opens it; File → New Form makes one.
