@@ -1496,6 +1496,26 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void Text_without_a_file_is_saved_in_a_new_one_when_NovaOS_makes_way_for_a_program()
+    {
+        var dir = DriveWith("untitled.txt", "old"u8.ToArray());     // (taken: the next name)
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Click(int x, int y) { m.Input.MouseMove(x, y); Frames(40); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6); }
+            Click(250, 8); Click(270, 18 + 3 + 17 + 8);         // Apps → Editor: no file
+            m.Input.Text("hi"); Frames(4);
+            Click(30, 8); Click(70, 18 + 3 + 3 * 17 + 7 + 17 + 7 + 8);   // NovaOS → Program List: the apps told first
+            Assert.Equal("old", File.ReadAllText(Path.Combine(dir, "untitled.txt")));
+            Assert.Equal("hi", File.ReadAllText(Path.Combine(dir, "untitled 2.txt")));
+            var cfg = File.ReadAllBytes(Path.Combine(dir, "system", "novaos.cfg"));    // the window kept with its file
+            Assert.True(cfg.AsSpan().IndexOf("/untitled 2.txt"u8) >= 0);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void A_click_on_the_menu_bar_right_of_the_last_menu_opens_none()
     {
         var dir = DriveWith("x", []);

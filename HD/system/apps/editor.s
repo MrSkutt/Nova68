@@ -15,7 +15,8 @@
 ;   Edit menu does the same. The Text menu in the menu bar has the rest.
 ;
 ; Unsaved changes are asked about when the window closes, and saved when NovaOS makes way for a
-; program. NovaOS keeps the file, the cursor and the scroll (APP_KEEP) with the window.
+; program (a text without a file in a new one at the drive's top, untitled.txt, untitled 2.txt …,
+; which the window has when it comes back). NovaOS keeps the file, the cursor and the scroll (APP_KEEP) with the window.
 ;
 ; Build:  rmac -p -m68040 -i../../../sdk -o editor.app editor.s
 
@@ -230,9 +231,47 @@ close:  tst.w   modified
 leave:  tst.w   modified
         beq     none
         tst.b   keep
+        bne.s   .save
+        tst.l   textlen                         ; no file: a new one, if there is text
+        beq     none
+        bsr     free_name                       ; → keep
+        tst.b   keep
         beq     none
         bsr     save_text
+        beq     none
+        clr.b   keep                            ; (not saved: no file after all)
         bra     none
+.save:  bsr     save_text
+        bra     none
+
+; keep: a name at the drive's top that no file has, /untitled.txt, /untitled 2.txt … (none, keep
+; empty, if they all are)
+free_name:
+        movem.l d0-d2/a0-a1,-(sp)
+        moveq   #1,d2
+.try:   lea     keep,a1
+        lea     txt_newname,a0
+        bsr     append
+        cmp.l   #1,d2
+        beq.s   .ext
+        move.b  #' ',(a1)+
+        move.l  d2,d0
+        bsr     number
+.ext:   lea     txt_dottxt,a0
+        bsr     append
+        lea     keep,a0
+        moveq   #MODE_READ,d1
+        rom     ROM_OPEN
+        tst.l   d0
+        bmi.s   .done
+        move.l  d0,d1
+        rom     ROM_CLOSE
+        addq.l  #1,d2
+        cmp.l   #100,d2
+        blo.s   .try
+        clr.b   keep
+.done:  movem.l (sp)+,d0-d2/a0-a1
+        rts
 
 ; Each frame: the cursor blinks in the window in front (D1 = 1)
 tick:   addq.l  #1,frames
@@ -2952,6 +2991,8 @@ txt_saveas:     dc.b    "Save as:",0
 txt_savehelp:   dc.b    "Return: save   Esc: not",0
 txt_exists:     dc.b    "There is one: Return replaces it",0
 txt_untitled:   dc.b    "untitled.txt",0
+txt_newname:    dc.b    "/untitled",0
+txt_dottxt:     dc.b    ".txt",0
 txt_m_assemble: dc.b    "Assemble",9,"Alt+A",0
 txt_m_run:      dc.b    "Run",9,"Alt+X",0
 txt_m_find:     dc.b    "Find",9,"Alt+F",0
