@@ -541,8 +541,10 @@ play:   movem.l d0-d1/a0,-(sp)
 
 stop:   tst.w   playing
         beq.s   .done
+        move.l  d0,-(sp)                        ; (D0 kept: play has the song's number in it)
         clr.w   playing
         rom     ROM_MUSICSTOP
+        move.l  (sp)+,d0
 .done:  rts
 
 ; The list scrolled so that the song it is at is seen

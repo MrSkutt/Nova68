@@ -1153,6 +1153,39 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void The_player_plays_the_song_chosen_while_another_plays()
+    {
+        // (stopping the one that played lost the number of the one chosen: the first was played)
+        var a = File.ReadAllBytes(Path.Combine(Root(), "HD", "examples", "asm", "music", "neon_drive.n68s"));
+        var b = File.ReadAllBytes(Path.Combine(Root(), "HD", "examples", "asm", "music", "acid_sunrise.n68s"));
+        var dir = DriveWith("a.n68s", a);
+        File.WriteAllBytes(Path.Combine(dir, "b.n68s"), b);
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            bool Loaded(byte[] song)                            // the song in the player's room
+            {
+                var ram = m.Bus.Ram;
+                var key = song.AsSpan(64, 48).ToArray();
+                for (var i = 0x1000000; i < ram.Length - 48; i += 2)
+                    if (ram.AsSpan(i, 48).SequenceEqual(key)) return true;
+                return false;
+            }
+            void Click(int x, int y) { m.Input.MouseMove(x, y); Frames(40); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(10); }
+            m.Input.MouseMove(221 + 84, 90); Frames(2);         // b double-clicked: it plays
+            for (var k = 0; k < 2; k++) { m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(2); }
+            Frames(30);
+            Assert.True(Loaded(b));
+            Click(140 + 50, 61 + 98 + 7);                       // the player in the middle: a, the first row
+            Assert.True(Loaded(a));
+            Click(140 + 198, 61 + 75);                          // >>: b
+            Assert.True(Loaded(b));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void A_click_on_the_menu_bar_right_of_the_last_menu_opens_none()
     {
         var dir = DriveWith("x", []);
