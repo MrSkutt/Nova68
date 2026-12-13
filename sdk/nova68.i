@@ -64,6 +64,8 @@ ROM_FORMDRAW    equ     40              ; A0 = a form (.form), A1 = its values (
 ROM_FORMHIT     equ     41              ; A0 = a form, D1, D2 = a point → D0 = the id there (0 none), in its upper
                                         ;   word which segment, or the slider's value there
 ROM_FORMFIND    equ     42              ; A0 = a form, D1 = an id → D0 = its control (CTL_…), or 0
+ROM_GFXCANVASGET equ    43              ; D1 = 0 → D0 = the canvas's pixels (its top left), 1 its bytes a line,
+                                        ;   2 its width, 3 its height: to draw on it directly, or with the blitter
 
 ; A form (.form): a window's controls, as the form designer lays them out (ROM_FORMDRAW)
 FORM_MAGIC      equ     0               ; L  "NFRM"

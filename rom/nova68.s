@@ -10,7 +10,7 @@
 
         include "hardware.i"
 
-ROM_VERSION     equ     $00000004       ; 0.4 (upper word = major, lower = minor)
+ROM_VERSION     equ     $00000005       ; 0.5 (upper word = major, lower = minor)
 
 ; --- RAM used by the ROM -----------------------------------------------------
 
@@ -1147,6 +1147,7 @@ functab:
         dc.w    f_form_draw-functab     ; 40 FormDraw     A0 = form, A1 = values, D1 = the field with the cursor
         dc.w    f_form_hit-functab      ; 41 FormHit      A0 = form, D1, D2 = a point → part << 16 | id
         dc.w    f_form_find-functab     ; 42 FormFind     A0 = form, D1 = id → its control, or 0
+        dc.w    f_gfx_canvas_get-functab ; 43 GfxCanvasGet D1 = 0 pixels, 1 bytes a line, 2 width, 3 height
 functab_end:
 
 f_version:

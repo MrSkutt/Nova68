@@ -10,6 +10,7 @@
     apps/designer_icon.bin the form designer's
     apps/calculator_icon.bin the calculator's
     apps/terminal_icon.bin   the terminal's
+    apps/paint_icon.bin      Paint's, and apps/paint_tools.bin its tools (16 × 16 each)
     pictures.bin   the pointers, the window buttons and NovaOS's star
     assets.i       their numbers and places, for the assembler
 
@@ -351,6 +352,65 @@ def icon_terminal():
     p.rect(14, 17, 7, 2, 'led')
     return p.outline()
 
+def icon_paint():
+    """Paint, an app: a little picture (sky, a hill, the sun) in a grey frame, and a brush over it."""
+    p = Pic(32, 32)
+    p.rrect(2, 3, 25, 22, 2, 'metal2')
+    p.rect(4, 5, 21, 18, 'sky')
+    p.poly([(4, 23), (4, 17), (11, 12), (18, 17), (25, 14), (25, 23)], 'hill')
+    p.disc(19.5, 9.5, 2.6, 'sun')
+    for i in range(9):
+        x, y = 17 + i, 29 - i
+        p.put(x, y, 'bas'); p.put(x + 1, y, 'bas'); p.put(x, y - 1, 'bas')
+    for i in range(9, 11):
+        x, y = 17 + i, 29 - i
+        p.put(x, y, 'metal1'); p.put(x + 1, y, 'metal1'); p.put(x, y - 1, 'metal1')
+    p.put(29, 17, 'red'); p.put(28, 17, 'red'); p.put(29, 16, 'red'); p.put(30, 16, 'red')
+    return p.outline()
+
+def paint_tools():
+    """Paint's tools, 16 × 16 each: pencil, line, rectangle, filled rectangle, oval, filled oval,
+    fill, picker."""
+    def pencil():
+        p = Pic(16, 16)
+        for t in range(2, 10):
+            p.put(3 + t, 12 - t, 'bas'); p.put(4 + t, 12 - t, 'bas'); p.put(3 + t, 13 - t, 'bas')
+        for t in range(10, 12):
+            p.put(3 + t, 12 - t, 'red'); p.put(4 + t, 12 - t, 'red'); p.put(3 + t, 13 - t, 'red')
+        p.put(3, 13, 'text'); p.put(4, 12, 'text'); p.put(3, 12, 'text'); p.put(4, 13, 'text'); p.put(2, 14, 'text')
+        return p
+    def line():
+        p = Pic(16, 16)
+        p.line(2, 13, 13, 2, 'text')
+        return p
+    def rect(filled):
+        p = Pic(16, 16)
+        if filled: p.rect(2, 3, 12, 10, 'spin0')
+        for x in range(2, 14): p.put(x, 3, 'text'); p.put(x, 12, 'text')
+        for y in range(3, 13): p.put(2, y, 'text'); p.put(13, y, 'text')
+        return p
+    def oval(filled):
+        p = Pic(16, 16)
+        p.disc(8, 8, 6.2, 'text')
+        p.disc(8, 8, 5.1, 'spin0' if filled else 0)
+        return p
+    def fill():
+        p = Pic(16, 16)
+        p.poly([(3, 6), (12, 6), (11, 14), (4, 14)], 'metal1')
+        p.line(3, 6, 12, 6, 'text'); p.line(3, 6, 4, 14, 'text'); p.line(12, 6, 11, 14, 'text'); p.line(4, 14, 11, 14, 'text')
+        p.line(5, 6, 6, 2, 'text'); p.line(10, 6, 9, 2, 'text'); p.line(6, 2, 9, 2, 'text')
+        p.rect(13, 8, 2, 4, 'spin0'); p.put(13, 12, 'spin0')
+        return p
+    def picker():
+        p = Pic(16, 16)
+        for t in range(0, 7):
+            p.put(3 + t, 12 - t, 'metal2'); p.put(4 + t, 12 - t, 'metal2')
+        p.put(2, 13, 'spin0'); p.put(3, 13, 'spin0'); p.put(2, 14, 'spin0')
+        p.rect(10, 3, 3, 3, 'text'); p.put(13, 2, 'text'); p.put(12, 2, 'text'); p.put(13, 3, 'text')
+        p.put(9, 6, 'text'); p.put(10, 7, 'text')
+        return p
+    return [pencil(), line(), rect(False), rect(True), oval(False), oval(True), fill(), picker()]
+
 def icon_doc(kind):
     p = page()
     if kind == 'bas':
@@ -488,6 +548,8 @@ open(os.path.join('apps', 'editor_icon.bin'), 'wb').write(icon_editor().flat())
 open(os.path.join('apps', 'designer_icon.bin'), 'wb').write(icon_designer().flat())
 open(os.path.join('apps', 'calculator_icon.bin'), 'wb').write(icon_calculator().flat())
 open(os.path.join('apps', 'terminal_icon.bin'), 'wb').write(icon_terminal().flat())
+open(os.path.join('apps', 'paint_icon.bin'), 'wb').write(icon_paint().flat())
+open(os.path.join('apps', 'paint_tools.bin'), 'wb').write(b''.join(t.flat() for t in paint_tools()))
 open('icons.bin', 'wb').write(b''.join(pic.flat() for _, pic in ICONS) + b''.join(small(pic).flat() for _, pic in ICONS))
 blob, offsets = b'', {}
 for name, pic in PICTURES:

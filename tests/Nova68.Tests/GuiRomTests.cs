@@ -56,6 +56,23 @@ public class GuiRomTests
     private static byte Pixel(Machine m, int x, int y) => m.Bus.Read8(Canvas + (uint)(y * Width + x));
 
     [Fact]
+    public void The_canvas_is_told_back_so_that_a_program_can_draw_on_it_itself()
+    {
+        // its address, line, width and height into $41 0000 …
+        using var m = Draw("""
+                    lea     $410000,a1
+                    moveq   #0,d1
+            .get:   rom     ROM_GFXCANVASGET
+                    move.l  d0,(a1)+
+                    addq.l  #1,d1
+                    cmp.l   #4,d1
+                    bne.s   .get
+            """);
+        uint L(uint at) => (uint)(m.Bus.Read8(at) << 24 | m.Bus.Read8(at + 1) << 16 | m.Bus.Read8(at + 2) << 8 | m.Bus.Read8(at + 3));
+        Assert.Equal((Canvas, Width, Width, 100u), (L(0x410000), L(0x410004), L(0x410008), L(0x41000C)));
+    }
+
+    [Fact]
     public void A_fill_is_where_it_is_said_and_cut_to_the_clip()
     {
         using var m = Draw("""

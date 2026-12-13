@@ -1,0 +1,2684 @@
+; Paint: NovaOS's picture editor, an app (see the manual's Apps).
+;
+; A picture of NovaOS's colours, a byte a pixel (0 see-through), drawn on with a pencil, lines,
+; rectangles and ovals (outlined or filled), filled where it is one colour, and its colours picked
+; up again. The tools are in the column at the left (or their keys: P, L, R, Shift+R, O, Shift+O,
+; F, I), the colours under the picture: see-through, NovaOS's greys and its colour cube. Alt with
+; a click picks up a colour with any tool. + and - (the wheel with Cmd or Ctrl) zoom, the wheel
+; and the arrows scroll (Shift: across). Cmd+Z undoes and Shift+Cmd+Z does again, twelve steps.
+;
+; Its Picture menu: Save (Cmd+S), Save As (Shift+Cmd+S), Open (Cmd+O) and Export PNG ask for a
+; name in the status line, from the drive's top; New Picture and New Sprite of a few sizes; Zoom
+; In and Out; Clear. A picture is a .n68i (IMGF_INDEXED, its palette NovaOS's), one with frames as
+; they are under each other; one made elsewhere gets the nearest of NovaOS's colours. A picture
+; dropped on its window opens in it. Export PNG writes a PNG any computer opens (its palette
+; NovaOS's, 0 see-through), not packed.
+;
+; It draws the picture with the blitter, zoomed, straight on its window (ROM_GFXCANVASGET).
+;
+; Build:  rmac -p -m68040 -i../../../sdk -o paint.app paint.s
+
+        include "nova68.i"
+
+W               equ     520                     ; its contents' size at first
+H               equ     268
+TOOLS_W         equ     52                      ; the tools' column: two of them a row
+TOOL_X          equ     3
+TOOL_W          equ     22
+TOOL_H          equ     22
+TOOL_STEP       equ     24
+NTOOLS          equ     8
+WELL_Y          equ     (8+((NTOOLS/2)*TOOL_STEP))  ; the colour chosen, under the tools
+WELL_W          equ     (TOOL_STEP+TOOL_W)
+PAL_H           equ     48                      ; the colours' strip
+STATUS_H        equ     16                      ; the status line
+SWATCH          equ     7
+NGREYS          equ     12
+PIC_MAXW        equ     640
+PIC_MAXH        equ     512
+PIC_MAX         equ     PIC_MAXW*PIC_MAXH
+UNDO_N          equ     12                      ; steps undone
+FILE_MAX        equ     400000                  ; a file read or written
+STACK_MAX       equ     65536                   ; places a fill has still to look at
+CHECK_W         equ     1280                    ; the checks behind what is see-through: a band
+CHECK_H         equ     16
+PATH            equ     128
+NAME_MAX        equ     (PATH-8)
+FONT_H          equ     10
+ASK_W           equ     300                     ; the question when it closes with changes
+ASK_H           equ     92
+BTN_W           equ     82
+BTN_H           equ     22
+FIELD_W         equ     200
+
+; NovaOS's palette (system/assets.i) and its colour cube
+C_WHITE         equ     2
+C_TITLEOFF      equ     4
+C_BORDER        equ     5
+C_TEXT          equ     7
+C_TEXTDIM       equ     8
+C_SEPARATOR     equ     12
+C_TRACK         equ     15
+C_STRIPE        equ     26
+CUBE            equ     76
+BLACK           equ     76                      ; (the cube's first)
+
+; The tools
+T_PENCIL        equ     0
+T_LINE          equ     1
+T_RECT          equ     2
+T_FRECT         equ     3
+T_OVAL          equ     4
+T_FOVAL         equ     5
+T_FILL          equ     6
+T_PICK          equ     7
+
+; Its menu's items
+M_SAVE          equ     1
+M_SAVEAS        equ     2
+M_OPEN          equ     3
+M_EXPORT        equ     4
+M_NEW1          equ     5                       ; … to M_NEW1+4
+M_ZOOMIN        equ     10
+M_ZOOMOUT       equ     11
+M_CLEAR         equ     12
+
+; The status line's field: what its name is for
+B_SAVE          equ     1
+B_OPEN          equ     2
+B_EXPORT        equ     3
+
+; What is done once the changes are saved, or not (the question)
+A_CLOSE         equ     1
+A_NEW           equ     2                       ; new_kind: which
+A_OPEN          equ     3
+
+; In the keep block (APP_KEEP): the file's path first, then
+K_ZOOM          equ     PATH                    ; W  the zoom's shift
+K_SX            equ     (PATH+2)                ; W  the scroll, in the picture's pixels
+K_SY            equ     (PATH+4)
+K_TOOL          equ     (PATH+6)
+K_COLOUR        equ     (PATH+8)
+
+KEY_PAGEUP      equ     $4B
+KEY_PAGEDOWN    equ     $4E
+
+        text
+
+; The header NovaOS reads
+        dc.l    "NAPP"
+        dc.l    event
+        dc.w    W,H
+        dc.l    title
+        dc.l    PIC_MAX+(UNDO_N*PIC_MAX)+FILE_MAX+(STACK_MAX*4)+(CHECK_W*CHECK_H)  ; memory after its BSS
+        dc.l    0                               ; (pictures are dropped on it, or opened by name)
+        dc.l    icon_pic
+        dc.l    menu
+        dc.l    keep
+        dc.l    APPF_SIZE|APPF_DOCS             ; sized; a window for each picture
+
+; D0 = what happened, D1, D2, D3 its values → D0 = the answer
+event:  cmp.l   #EV_DRAW,d0
+        beq     draw
+        cmp.l   #EV_TICK,d0
+        beq     tick
+        cmp.l   #EV_DRAG,d0
+        beq     drag
+        cmp.l   #EV_PRESS,d0
+        beq     press
+        cmp.l   #EV_KEY,d0
+        beq     key
+        cmp.l   #EV_SCROLL,d0
+        beq     wheel
+        cmp.l   #EV_MENU,d0
+        beq     menu_chosen
+        cmp.l   #EV_FILE,d0
+        beq     file
+        cmp.l   #EV_CLOSE,d0
+        beq     close
+        cmp.l   #EV_LEAVE,d0
+        beq     leave
+        cmp.l   #EV_OPEN,d0
+        beq     open
+none:   moveq   #0,d0
+        rts
+redraw: bsr     make_title
+        moveq   #APP_REDRAW,d0
+        rts
+
+; ── Opened, given a picture, closed ─────────────────────────────────────────
+
+; Opened: its memory shared out, a new picture; started again (D1 = 1), its file and view back
+open:   move.l  d1,d7
+        lea     room,a0                         ; (after its BSS: APP_MEMORY)
+        move.l  a0,pic
+        add.l   #PIC_MAX,a0
+        move.l  a0,undo_mem
+        add.l   #UNDO_N*PIC_MAX,a0
+        move.l  a0,fbuf
+        add.l   #FILE_MAX,a0
+        move.l  a0,stack
+        add.l   #STACK_MAX*4,a0
+        move.l  a0,checker
+        move.w  #W,win_w
+        move.w  #H,win_h
+        bsr     make_checker
+        bsr     make_crc_table
+        move.w  #T_PENCIL,tool
+        move.w  #BLACK,colour
+        moveq   #0,d0                           ; a new picture: 320 × 180, white
+        bsr     new_kind
+        tst.l   d7
+        beq.s   .fresh
+        tst.b   keep
+        beq.s   .fresh
+        lea     keep,a0
+        bsr     load_picture
+        bne.s   .gone
+        move.w  keep+K_ZOOM,d0                  ; the view as it was
+        cmp.w   #4,d0
+        bhi.s   .tool
+        move.w  d0,zs
+        move.w  keep+K_SX,sx
+        move.w  keep+K_SY,sy
+.tool:  move.w  keep+K_TOOL,d0
+        cmp.w   #NTOOLS,d0
+        bhs.s   .colour
+        move.w  d0,tool
+.colour:
+        move.w  keep+K_COLOUR,d0
+        cmp.w   #255,d0
+        bhi.s   .done
+        move.w  d0,colour
+        bra.s   .done
+.gone:  clr.b   keep                            ; (no longer there)
+.fresh: clr.b   keep
+.done:  bsr     make_title
+        bra     none
+
+; A picture given (D1 its path; D2 = 1 dropped on it)
+file:   move.l  d1,a2
+        tst.w   modified                        ; changes: kept, the picture not replaced
+        bne.s   .busy
+        move.l  a2,a0
+        bsr     open_path
+        bra     redraw
+.busy:  move.l  #txt_savefirst,msg
+        bsr     beep
+        bra     redraw
+
+; The picture A0 (a path) opened in this window, its path kept → Z set if it was
+open_path:
+        movem.l d0/a0-a1,-(sp)
+        move.l  a0,-(sp)
+        bsr     load_picture
+        move.l  (sp)+,a0
+        bne.s   .fail
+        lea     keep,a1
+        bsr     copy
+        clr.l   msg
+        moveq   #0,d0
+        bra.s   .done
+.fail:  bsr     beep
+        moveq   #1,d0
+.done:  movem.l (sp)+,d0/a0-a1
+        rts
+
+; Its window closes: with changes, asked first (and kept open)
+close:  tst.w   modified
+        beq     none
+        move.w  #A_CLOSE,after
+        move.w  #1,asking
+        clr.w   bar
+        moveq   #APP_STAY|APP_REDRAW,d0
+        rts
+
+; NovaOS makes way for a program: the changes saved (a picture without a file into a new one at
+; the drive's top, untitled.n68i …)
+leave:  tst.w   modified
+        beq     none
+        tst.b   keep
+        bne.s   .save
+        bsr     free_name
+        tst.b   keep
+        beq     none
+        lea     keep,a0
+        bsr     save_picture
+        beq     none
+        clr.b   keep                            ; (not saved: no file after all)
+        bra     none
+.save:  lea     keep,a0
+        bsr     save_picture
+        bra     none
+
+; keep: a name at the drive's top that no file has, /untitled.n68i, /untitled 2.n68i …
+free_name:
+        movem.l d0-d2/a0-a1,-(sp)
+        moveq   #1,d2
+.try:   lea     keep,a1
+        lea     txt_newname,a0
+        bsr     append
+        cmp.l   #1,d2
+        beq.s   .ext
+        move.b  #' ',(a1)+
+        move.l  d2,d0
+        bsr     number
+.ext:   lea     txt_dotn68i,a0
+        bsr     append
+        lea     keep,a0
+        bsr     exists
+        bne.s   .done
+        addq.l  #1,d2
+        cmp.l   #100,d2
+        blo.s   .try
+        clr.b   keep
+.done:  movem.l (sp)+,d0-d2/a0-a1
+        rts
+
+; ── The picture ─────────────────────────────────────────────────────────────
+
+; A new picture of kind D0 (0–4: as the menu's New items), untitled
+new_kind:
+        movem.l d0-d2/a0,-(sp)
+        lea     new_sizes,a0
+        lsl.w   #2,d0
+        moveq   #0,d1
+        move.w  2(a0,d0.w),d1                   ; its height
+        moveq   #C_WHITE,d2                     ; a picture white, a sprite see-through
+        cmp.w   #8,d0
+        blo.s   .white
+        moveq   #0,d2
+.white: move.w  (a0,d0.w),d0
+        bsr     new_picture
+        movem.l (sp)+,d0-d2/a0
+        rts
+
+; A new picture D0 × D1, each pixel D2
+new_picture:
+        movem.l d0-d1/a0,-(sp)
+        move.w  d0,pw
+        move.w  d1,ph
+        move.w  #1,frames
+        mulu.w  d1,d0
+        move.l  pic,a0
+.clear: move.b  d2,(a0)+
+        subq.l  #1,d0
+        bne.s   .clear
+        bsr     picture_new
+        movem.l (sp)+,d0-d1/a0
+        rts
+
+; A picture is new in the window: nothing to undo, no changes, zoomed to fit
+picture_new:
+        clr.w   ucount
+        clr.w   ubase
+        clr.w   uredo
+        clr.w   modified
+        clr.w   sx
+        clr.w   sy
+        clr.w   dragging
+        bra     fit_zoom
+
+; → D2, D3: the picture's area: the window without the tools, the colours and the status line
+area_size:
+        moveq   #0,d2
+        move.w  win_w,d2
+        sub.l   #TOOLS_W,d2
+        bpl.s   .wide
+        moveq   #0,d2
+.wide:  moveq   #0,d3
+        move.w  win_h,d3
+        sub.l   #PAL_H+STATUS_H,d3
+        bpl.s   .high
+        moveq   #0,d3
+.high:  rts
+
+; The zoom the picture fits in its area with (16 times at most)
+fit_zoom:
+        movem.l d0-d3,-(sp)
+        bsr     area_size
+        moveq   #4,d0
+.try:   tst.w   d0
+        beq.s   .set
+        moveq   #0,d1
+        move.w  pw,d1
+        lsl.l   d0,d1
+        cmp.l   d2,d1
+        bhi.s   .less
+        moveq   #0,d1
+        move.w  ph,d1
+        lsl.l   d0,d1
+        cmp.l   d3,d1
+        bls.s   .set
+.less:  subq.w  #1,d0
+        bra.s   .try
+.set:   move.w  d0,zs
+        movem.l (sp)+,d0-d3
+        rts
+
+; From the window's size, the zoom and the scroll: the part of the picture shown (src_x, src_y,
+; src_w, src_h, its pixels) and where (view_x, view_y, view_w, view_h); the scroll kept within it
+layout:
+        movem.l d0-d4,-(sp)
+        bsr     area_size
+        move.w  d2,area_w
+        move.w  d3,area_h
+        move.w  zs,d4
+        lsr.l   d4,d2                           ; the pixels there is room for, across
+        moveq   #0,d1
+        move.w  pw,d1
+        cmp.l   d1,d2
+        blo.s   .scrollx
+        clr.w   sx                              ; all of it, in the middle
+        clr.w   src_x
+        move.w  d1,src_w
+        lsl.l   d4,d1
+        move.w  d1,view_w
+        moveq   #0,d0
+        move.w  area_w,d0
+        sub.l   d1,d0
+        lsr.l   #1,d0
+        add.l   #TOOLS_W,d0
+        move.w  d0,view_x
+        bra.s   .down
+.scrollx:
+        move.w  d2,src_w                        ; a part of it, from sx
+        sub.l   d2,d1                           ; the furthest
+        move.w  sx,d0
+        ext.l   d0
+        bpl.s   .x0
+        moveq   #0,d0
+.x0:    cmp.l   d1,d0
+        ble.s   .x1
+        move.l  d1,d0
+.x1:    move.w  d0,sx
+        move.w  d0,src_x
+        lsl.l   d4,d2
+        move.w  d2,view_w
+        move.w  #TOOLS_W,view_x
+.down:  moveq   #0,d3
+        move.w  area_h,d3
+        lsr.l   d4,d3                           ; the pixels there is room for, down
+        moveq   #0,d1
+        move.w  ph,d1
+        cmp.l   d1,d3
+        blo.s   .scrolly
+        clr.w   sy
+        clr.w   src_y
+        move.w  d1,src_h
+        lsl.l   d4,d1
+        move.w  d1,view_h
+        moveq   #0,d0
+        move.w  area_h,d0
+        sub.l   d1,d0
+        lsr.l   #1,d0
+        move.w  d0,view_y
+        bra.s   .done
+.scrolly:
+        move.w  d3,src_h
+        sub.l   d3,d1
+        move.w  sy,d0
+        ext.l   d0
+        bpl.s   .y0
+        moveq   #0,d0
+.y0:    cmp.l   d1,d0
+        ble.s   .y1
+        move.l  d1,d0
+.y1:    move.w  d0,sy
+        move.w  d0,src_y
+        lsl.l   d4,d3
+        move.w  d3,view_h
+        clr.w   view_y
+.done:  movem.l (sp)+,d0-d4
+        rts
+
+; The point D5, D6 in the window → D0, D1 the picture's pixel there (perhaps outside it)
+to_picture:
+        move.w  zs,d1
+        move.l  d5,d0
+        sub.w   view_x,d0
+        ext.l   d0
+        asr.l   d1,d0
+        add.w   src_x,d0
+        ext.l   d0
+        move.l  d6,d2
+        sub.w   view_y,d2
+        ext.l   d2
+        asr.l   d1,d2
+        add.w   src_y,d2
+        ext.l   d2
+        move.l  d2,d1
+        rts
+
+; Z set if D0, D1 is a pixel of the picture
+inside: tst.l   d0
+        bmi.s   .no
+        tst.l   d1
+        bmi.s   .no
+        cmp.w   pw,d0
+        bhs.s   .no
+        cmp.w   ph,d1
+        bhs.s   .no
+        cmp.w   d0,d0
+        rts
+.no:    moveq   #1,d0                           ; (D0 changed: only when it is not)
+        rts
+
+; → A0: the address of pixel D0, D1 (inside the picture)
+pixel_at:
+        move.l  d1,-(sp)
+        mulu.w  pw,d1
+        add.l   d0,d1
+        move.l  pic,a0
+        add.l   d1,a0
+        move.l  (sp)+,d1
+        rts
+
+; ── Drawing on the picture ──────────────────────────────────────────────────
+
+; Pixel D0, D1 in the colour chosen, if it is in the picture
+plot:   movem.l d0-d1/a0,-(sp)
+        tst.l   d0
+        bmi.s   .out
+        tst.l   d1
+        bmi.s   .out
+        cmp.w   pw,d0
+        bhs.s   .out
+        cmp.w   ph,d1
+        bhs.s   .out
+        bsr     pixel_at
+        move.b  colour+1,(a0)
+.out:   movem.l (sp)+,d0-d1/a0
+        rts
+
+; The pixels from D0 to D2 on row D1, in the colour chosen (cut to the picture)
+span:   movem.l d0-d3/a0,-(sp)
+        tst.l   d1
+        bmi.s   .out
+        cmp.w   ph,d1
+        bhs.s   .out
+        cmp.l   d0,d2
+        bge.s   .order
+        exg     d0,d2
+.order: tst.l   d0
+        bpl.s   .left
+        moveq   #0,d0
+.left:  moveq   #0,d3
+        move.w  pw,d3
+        subq.l  #1,d3
+        cmp.l   d3,d2
+        ble.s   .right
+        move.l  d3,d2
+.right: sub.l   d0,d2                           ; (how many, less one)
+        bmi.s   .out
+        bsr     pixel_at
+        move.b  colour+1,d0
+.fill:  move.b  d0,(a0)+
+        dbf     d2,.fill
+.out:   movem.l (sp)+,d0-d3/a0
+        rts
+
+; A line from D0, D1 to D2, D3 (Bresenham's)
+line:   movem.l d0-d7,-(sp)
+        move.l  d2,line_tx
+        move.l  d3,line_ty
+        move.l  d2,d4
+        sub.l   d0,d4                           ; dx …
+        moveq   #1,d6                           ; … and its step
+        tst.l   d4
+        bpl.s   .dx
+        neg.l   d4
+        moveq   #-1,d6
+.dx:    move.l  d3,d5
+        sub.l   d1,d5                           ; −|dy| …
+        moveq   #1,d7
+        tst.l   d5
+        bpl.s   .dy
+        neg.l   d5
+        moveq   #-1,d7
+.dy:    neg.l   d5
+        move.l  d4,d2                           ; the error
+        add.l   d5,d2
+.step:  bsr     plot
+        cmp.l   line_tx,d0
+        bne.s   .on
+        cmp.l   line_ty,d1
+        beq.s   .done
+.on:    move.l  d2,d3
+        add.l   d3,d3
+        cmp.l   d5,d3
+        blt.s   .across
+        add.l   d5,d2
+        add.l   d6,d0
+.across:
+        cmp.l   d4,d3
+        bgt.s   .step
+        add.l   d4,d2
+        add.l   d7,d1
+        bra.s   .step
+.done:  movem.l (sp)+,d0-d7
+        rts
+
+; The shape being drawn (line, rectangle or oval) from shape_x0, shape_y0 to shape_x1, shape_y1
+draw_shape:
+        movem.l d0-d7,-(sp)
+        move.l  shape_x0,d0
+        move.l  shape_y0,d1
+        move.l  shape_x1,d2
+        move.l  shape_y1,d3
+        move.w  tool,d7
+        cmp.w   #T_LINE,d7
+        bne.s   .box
+        bsr     line
+        bra     .done
+.box:   cmp.l   d0,d2                           ; the box: left, top, right, bottom
+        bge.s   .xs
+        exg     d0,d2
+.xs:    cmp.l   d1,d3
+        bge.s   .ys
+        exg     d1,d3
+.ys:    move.l  d0,box_x0
+        move.l  d1,box_y0
+        move.l  d2,box_x1
+        move.l  d3,box_y1
+        cmp.w   #T_RECT,d7
+        bne.s   .notrect
+        move.l  d3,d4                           ; four sides
+        move.l  d1,d3
+        bsr     line                            ; (top: D0, D1 → D2, D1)
+        move.l  d4,d1
+        move.l  d4,d3
+        bsr     line                            ; (bottom)
+        move.l  box_y0,d1
+        move.l  d0,d2
+        bsr     line                            ; (left)
+        move.l  box_x1,d0
+        move.l  d0,d2
+        bsr     line                            ; (right)
+        bra.s   .done
+.notrect:
+        cmp.w   #T_FRECT,d7
+        bne.s   .oval
+        move.l  box_x0,d0
+        move.l  box_x1,d2
+        move.l  box_y0,d1
+.row:   bsr     span
+        addq.l  #1,d1
+        cmp.l   box_y1,d1
+        ble.s   .row
+        bra.s   .done
+.oval:  bsr     oval
+.done:  movem.l (sp)+,d0-d7
+        rts
+
+; The oval in the box (box_x0 … box_y1), filled if the tool is T_FOVAL: row by row, each row's
+; ends from the ellipse; outlined, each end drawn on to the narrower neighbour's: no gaps
+oval:   movem.l d0-d7,-(sp)
+        move.l  box_x0,d0                       ; its middle and its radii, in pixels' units
+        add.l   box_x1,d0
+        addq.l  #1,d0
+        fmove.l d0,fp0
+        fmul.d  #0.5,fp0
+        fmove.d fp0,oval_ex
+        move.l  box_x1,d0
+        sub.l   box_x0,d0
+        addq.l  #1,d0
+        fmove.l d0,fp0
+        fmul.d  #0.5,fp0
+        fmove.d fp0,oval_rx
+        move.l  box_y0,d0
+        add.l   box_y1,d0
+        addq.l  #1,d0
+        fmove.l d0,fp0
+        fmul.d  #0.5,fp0
+        fmove.d fp0,oval_ey
+        move.l  box_y1,d0
+        sub.l   box_y0,d0
+        addq.l  #1,d0
+        fmove.l d0,fp0
+        fmul.d  #0.5,fp0
+        fmove.d fp0,oval_ry
+        move.l  box_y0,d6                       ; the rows in the picture
+        bpl.s   .top
+        moveq   #0,d6
+.top:   move.l  box_y1,d7
+        moveq   #0,d0
+        move.w  ph,d0
+        subq.l  #1,d0
+        cmp.l   d0,d7
+        ble.s   .row
+        move.l  d0,d7
+.row:   cmp.l   d7,d6
+        bgt     .done
+        move.l  d6,d1
+        bsr     extent                          ; → D2, D3
+        move.l  d2,d0
+        move.l  d3,d2
+        cmp.w   #T_FOVAL,tool
+        beq.s   .whole
+        move.l  d0,d4                           ; (this row's ends)
+        move.l  d2,d5
+        move.l  d6,d1
+        subq.l  #1,d1
+        bsr     extent                          ; the row above …
+        bmi.s   .whole
+        move.l  d2,ext_al
+        move.l  d3,ext_ar
+        addq.l  #2,d1
+        bsr     extent                          ; … and the one below
+        bmi.s   .whole2
+        cmp.l   ext_al,d2                       ; the left end: to the narrower one's, less one
+        bge.s   .lmax
+        move.l  ext_al,d2
+.lmax:  subq.l  #1,d2
+        cmp.l   d4,d2
+        bge.s   .lend
+        move.l  d4,d2
+.lend:  move.l  d4,d0
+        move.l  d6,d1
+        bsr     span
+        cmp.l   ext_ar,d3                       ; the right end: from the narrower one's, and one
+        ble.s   .rmin
+        move.l  ext_ar,d3
+.rmin:  addq.l  #1,d3
+        cmp.l   d5,d3
+        ble.s   .rend
+        move.l  d5,d3
+.rend:  move.l  d3,d0
+        move.l  d5,d2
+        bsr     span
+        bra.s   .next
+.whole2:
+        move.l  d4,d0
+        move.l  d5,d2
+.whole: move.l  d6,d1
+        bsr     span
+.next:  addq.l  #1,d6
+        bra     .row
+.done:  movem.l (sp)+,d0-d7
+        rts
+
+; Row D1 of the oval → D2, D3 its first and last pixel (N set if the row is not in its box)
+extent: movem.l d0-d1,-(sp)
+        cmp.l   box_y0,d1
+        blt     .out
+        cmp.l   box_y1,d1
+        bgt     .out
+        fmove.l d1,fp0                          ; t = (y + ½ − its middle) / its radius
+        fadd.d  #0.5,fp0
+        fsub.d  oval_ey,fp0
+        fdiv.d  oval_ry,fp0
+        fmul.x  fp0,fp0
+        fmove.d #1.0,fp1
+        fsub.x  fp0,fp1
+        fsqrt.x fp1,fp1
+        fmul.d  oval_rx,fp1                     ; half its width there
+        fmove.d oval_ex,fp0                     ; the first: ⌈middle − half − ½⌉
+        fsub.x  fp1,fp0
+        fsub.d  #0.5,fp0
+        fneg.x  fp0,fp0
+        bsr     floor
+        neg.l   d0
+        move.l  d0,d2
+        fmove.d oval_ex,fp0                     ; the last: ⌊middle + half − ½⌋
+        fadd.x  fp1,fp0
+        fsub.d  #0.5,fp0
+        bsr     floor
+        move.l  d0,d3
+        cmp.l   d2,d3                           ; none: the middle one
+        bge.s   .in
+        fmove.d oval_ex,fp0
+        bsr     floor
+        move.l  d0,d2
+        move.l  d0,d3
+.in:    moveq   #0,d0                           ; (N clear)
+        bra.s   .done
+.out:   moveq   #-1,d0                          ; (N set)
+.done:  movem.l (sp)+,d0-d1                     ; (the flags kept)
+        rts
+
+; ⌊FP0⌋ → D0 (for −8192 < FP0)
+floor:  fadd.d  #8192.0,fp0
+        fintrz.x fp0,fp0
+        fmove.l fp0,d0
+        sub.l   #8192,d0
+        rts
+
+; Filled from pixel D0, D1: the part of one colour it is in, to its edges (a line at a time)
+flood:  movem.l d0-d7/a0-a3,-(sp)
+        bsr     pixel_at
+        move.b  (a0),d7                         ; the colour it replaces
+        cmp.b   colour+1,d7
+        beq     .done
+        move.l  stack,a2
+        move.l  a2,a3                           ; (its top)
+        bsr     .push
+.pop:   cmp.l   stack,a3
+        beq     .done
+        move.w  -(a3),d1
+        move.w  -(a3),d0
+        ext.l   d0
+        ext.l   d1
+        bsr     pixel_at
+        cmp.b   (a0),d7
+        bne.s   .pop
+        move.l  d0,d2                           ; its run: to the left …
+        move.l  a0,a1
+.left:  tst.l   d2
+        beq.s   .lefted
+        cmp.b   -1(a1),d7
+        bne.s   .lefted
+        subq.l  #1,a1
+        subq.l  #1,d2
+        bra.s   .left
+.lefted:
+        move.l  d0,d3                           ; … and to the right
+        moveq   #0,d4
+        move.w  pw,d4
+        subq.l  #1,d4
+.right: cmp.l   d4,d3
+        bhs.s   .righted
+        cmp.b   1(a0),d7
+        bne.s   .righted
+        addq.l  #1,a0
+        addq.l  #1,d3
+        bra.s   .right
+.righted:
+        move.l  d2,d0                           ; filled
+        exg     d2,d3                           ; (D2 its right end, D3 its left)
+        bsr     span
+        exg     d2,d3
+        move.l  d1,d5                           ; the rows above and below: a seed for each run
+        subq.l  #1,d1
+        bsr.s   .runs
+        move.l  d5,d1
+        addq.l  #1,d1
+        bsr.s   .runs
+        bra     .pop
+.done:  movem.l (sp)+,d0-d7/a0-a3
+        rts
+; Row D1 from D2 to D3: the first pixel of each run of the colour replaced pushed
+.runs:  tst.l   d1
+        bmi.s   .rdone
+        cmp.w   ph,d1
+        bhs.s   .rdone
+        move.l  d2,d0
+        bsr     pixel_at
+        moveq   #0,d6                           ; (in a run)
+.rpix:  cmp.l   d3,d0
+        bgt.s   .rdone
+        cmp.b   (a0)+,d7
+        bne.s   .rnot
+        tst.b   d6
+        bne.s   .rnext
+        moveq   #1,d6
+        bsr.s   .push
+        bra.s   .rnext
+.rnot:  moveq   #0,d6
+.rnext: addq.l  #1,d0
+        bra.s   .rpix
+.rdone: rts
+; D0, D1 pushed, if there is room
+.push:  move.l  a3,d4
+        sub.l   stack,d4
+        cmp.l   #(STACK_MAX-1)*4,d4
+        bhs.s   .full
+        move.w  d0,(a3)+
+        move.w  d1,(a3)+
+.full:  rts
+
+; ── Undoing ─────────────────────────────────────────────────────────────────
+
+; Before a change: the picture as it is kept, to be undone (the oldest forgotten), nothing to do
+; again
+begin_edit:
+        movem.l d0/a0-a1,-(sp)
+        move.w  ubase,d0
+        add.w   ucount,d0
+        bsr     slot
+        move.l  pic,a0
+        bsr     copy_picture
+        cmp.w   #UNDO_N,ucount
+        blo.s   .more
+        addq.w  #1,ubase
+        cmp.w   #UNDO_N,ubase
+        blo.s   .done
+        clr.w   ubase
+        bra.s   .done
+.more:  addq.w  #1,ucount
+.done:  clr.w   uredo
+        move.w  #1,modified
+        movem.l (sp)+,d0/a0-a1
+        rts
+
+; Slot D0 (any number: taken round) → A1
+slot:   move.l  d0,-(sp)
+        and.l   #$FFFF,d0
+        divu.w  #UNDO_N,d0
+        swap    d0
+        and.l   #$FFFF,d0
+        mulu.l  #PIC_MAX,d0
+        move.l  undo_mem,a1
+        add.l   d0,a1
+        move.l  (sp)+,d0
+        rts
+
+; The picture A0 copied to A1
+copy_picture:
+        movem.l d0/a0-a1,-(sp)
+        moveq   #0,d0
+        move.w  pw,d0
+        mulu.w  ph,d0
+        addq.l  #3,d0
+        lsr.l   #2,d0
+.cp:    move.l  (a0)+,(a1)+
+        subq.l  #1,d0
+        bne.s   .cp
+        movem.l (sp)+,d0/a0-a1
+        rts
+
+; The picture and slot A1 swapped
+swap_picture:
+        movem.l d0-d1/a0-a1,-(sp)
+        move.l  pic,a0
+        moveq   #0,d0
+        move.w  pw,d0
+        mulu.w  ph,d0
+        addq.l  #3,d0
+        lsr.l   #2,d0
+.sw:    move.l  (a0),d1
+        move.l  (a1),(a0)+
+        move.l  d1,(a1)+
+        subq.l  #1,d0
+        bne.s   .sw
+        movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+; The picture as it was before this change (while a shape is drawn)
+restore_last:
+        movem.l d0/a0-a1,-(sp)
+        move.w  ubase,d0
+        add.w   ucount,d0
+        subq.w  #1,d0
+        bsr     slot
+        move.l  a1,a0
+        move.l  pic,a1
+        bsr     copy_picture
+        movem.l (sp)+,d0/a0-a1
+        rts
+
+undo:   tst.w   ucount
+        beq     beep_none
+        move.w  ubase,d0
+        add.w   ucount,d0
+        subq.w  #1,d0
+        bsr     slot
+        bsr     swap_picture
+        subq.w  #1,ucount
+        addq.w  #1,uredo
+        move.w  #1,modified
+        bra     redraw
+
+redo:   tst.w   uredo
+        beq     beep_none
+        move.w  ubase,d0
+        add.w   ucount,d0
+        bsr     slot
+        bsr     swap_picture
+        addq.w  #1,ucount
+        subq.w  #1,uredo
+        move.w  #1,modified
+        bra     redraw
+
+; ── Drawn ───────────────────────────────────────────────────────────────────
+
+draw:   move.w  d1,win_w
+        move.w  d2,win_h
+        bsr     layout
+        moveq   #0,d1                           ; its canvas: the blitter draws on it
+        rom     ROM_GFXCANVASGET
+        move.l  d0,cv_addr
+        moveq   #1,d1
+        rom     ROM_GFXCANVASGET
+        move.l  d0,cv_stride
+        lea     BLT,a2
+        tst.w   area_w                          ; the area grey
+        beq     .parts
+        tst.w   area_h
+        beq     .parts
+        move.l  cv_addr,d0
+        add.l   #TOOLS_W,d0
+        move.l  d0,BLT_DST(a2)
+        move.l  cv_stride,BLT_DST_STRIDE(a2)
+        move.w  area_w,BLT_W(a2)
+        move.w  area_h,BLT_H(a2)
+        clr.w   BLT_FORMAT(a2)
+        clr.w   BLT_FLAGS(a2)
+        move.l  #C_TRACK,BLT_FILL_COLOR(a2)
+        move.l  #BLT_FILL,BLT_CMD(a2)
+        moveq   #0,d3                           ; the checks, a band at a time
+.band:  cmp.w   view_h,d3
+        bhs.s   .picture
+        moveq   #0,d4
+        move.w  view_h,d4
+        sub.l   d3,d4
+        cmp.l   #CHECK_H,d4
+        bls.s   .bh
+        moveq   #CHECK_H,d4
+.bh:    moveq   #0,d0
+        move.w  view_y,d0
+        add.l   d3,d0
+        mulu.l  cv_stride,d0
+        add.l   cv_addr,d0
+        moveq   #0,d1
+        move.w  view_x,d1
+        add.l   d1,d0
+        move.l  checker,BLT_SRC(a2)
+        move.l  #CHECK_W,BLT_SRC_STRIDE(a2)
+        move.l  d0,BLT_DST(a2)
+        move.w  view_w,BLT_W(a2)
+        move.w  d4,BLT_H(a2)
+        clr.l   BLT_SRC_W(a2)
+        clr.w   BLT_FLAGS(a2)
+        move.l  #BLT_COPY,BLT_CMD(a2)
+        add.l   #CHECK_H,d3
+        bra.s   .band
+.picture:
+        tst.w   view_w
+        beq     .wait
+        tst.w   view_h
+        beq     .wait
+        moveq   #0,d0                           ; the picture, zoomed, its see-through left out
+        move.w  src_y,d0
+        mulu.w  pw,d0
+        moveq   #0,d1
+        move.w  src_x,d1
+        add.l   d1,d0
+        add.l   pic,d0
+        move.l  d0,BLT_SRC(a2)
+        moveq   #0,d0
+        move.w  pw,d0
+        move.l  d0,BLT_SRC_STRIDE(a2)
+        moveq   #0,d0
+        move.w  view_y,d0
+        mulu.l  cv_stride,d0
+        add.l   cv_addr,d0
+        moveq   #0,d1
+        move.w  view_x,d1
+        add.l   d1,d0
+        move.l  d0,BLT_DST(a2)
+        move.w  view_w,BLT_W(a2)
+        move.w  view_h,BLT_H(a2)
+        move.w  src_w,BLT_SRC_W(a2)
+        move.w  src_h,BLT_SRC_H(a2)
+        move.w  #BLT_MASK,BLT_FLAGS(a2)
+        clr.l   BLT_MASK_COLOR(a2)
+        move.l  #BLT_COPY,BLT_CMD(a2)
+.wait:  btst    #0,BLT+BLT_CMD+3                ; done before the CPU draws beside it
+        bne.s   .wait
+.parts: bsr     draw_tools
+        bsr     draw_colours
+        bsr     draw_status
+        tst.w   asking
+        beq.s   .kept
+        bsr     draw_ask
+.kept:  move.w  zs,keep+K_ZOOM                  ; kept, as NovaOS keeps it
+        move.w  sx,keep+K_SX
+        move.w  sy,keep+K_SY
+        move.w  tool,keep+K_TOOL
+        move.w  colour,keep+K_COLOUR
+        bra     none
+
+; The tools, the one chosen lit, and the colour chosen under them
+draw_tools:
+        moveq   #TOOLS_W-1,d1                   ; a line at their right
+        moveq   #0,d2
+        moveq   #1,d3
+        moveq   #0,d4
+        move.w  win_h,d4
+        sub.l   #STATUS_H,d4
+        moveq   #C_SEPARATOR,d5
+        rom     ROM_GFXFILL
+        moveq   #0,d7
+.tool:  move.l  d7,d1                           ; two a row
+        and.l   #1,d1
+        mulu.w  #TOOL_STEP,d1
+        addq.l  #TOOL_X,d1
+        move.l  d7,d2
+        lsr.l   #1,d2
+        mulu.w  #TOOL_STEP,d2
+        addq.l  #4,d2
+        moveq   #TOOL_W,d3
+        moveq   #TOOL_H,d4
+        moveq   #0,d5
+        cmp.w   tool,d7
+        bne.s   .plain
+        moveq   #1,d5
+.plain: lea     txt_none,a0
+        rom     ROM_GUIBUTTON
+        lea     tool_pics,a0
+        move.l  d7,d0
+        lsl.l   #8,d0
+        add.l   d0,a0
+        addq.l  #(TOOL_W-16)/2,d1
+        addq.l  #(TOOL_H-16)/2,d2
+        moveq   #16,d3
+        moveq   #16,d4
+        rom     ROM_GFXPICTURE
+        addq.l  #1,d7
+        cmp.l   #NTOOLS,d7
+        blo.s   .tool
+        moveq   #TOOL_X,d1                      ; the colour chosen
+        move.l  #WELL_Y,d2
+        moveq   #WELL_W,d3
+        moveq   #TOOL_H,d4
+        move.w  colour,d5
+        bsr     swatch
+        rts
+
+; A swatch D1, D2, D3 × D4 of colour D5 (0: the checks of see-through), framed
+swatch: movem.l d0-d6,-(sp)
+        tst.w   d5
+        bne.s   .colour
+        move.l  d3,d6                           ; see-through: four squares
+        moveq   #C_WHITE,d5
+        rom     ROM_GFXFILL
+        lsr.l   #1,d3
+        lsr.l   #1,d4
+        moveq   #C_SEPARATOR,d5
+        rom     ROM_GFXFILL
+        add.l   d3,d1
+        add.l   d4,d2
+        rom     ROM_GFXFILL
+        movem.l (sp),d0-d6
+        bra.s   .frame
+.colour:
+        rom     ROM_GFXFILL
+.frame: moveq   #C_BORDER,d5
+        rom     ROM_GFXFRAME
+        movem.l (sp)+,d0-d6
+        rts
+
+; The colours: see-through, the greys and the cube, the one chosen framed
+draw_colours:
+        moveq   #0,d6
+.each:  move.l  d6,d0
+        bsr     swatch_place                    ; → D1 … D4, D5 its colour
+        tst.l   d6
+        bne.s   .fill
+        bsr     swatch                          ; (see-through: checked)
+        bra.s   .next
+.fill:  rom     ROM_GFXFILL
+.next:  addq.l  #1,d6
+        cmp.l   #1+NGREYS+180,d6
+        blo.s   .each
+        move.w  colour,d0                       ; the one chosen
+        bsr     swatch_of
+        bmi.s   .done
+        bsr     swatch_place
+        subq.l  #1,d1
+        subq.l  #1,d2
+        addq.l  #2,d3
+        addq.l  #2,d4
+        moveq   #C_TEXT,d5
+        rom     ROM_GFXFRAME
+        addq.l  #1,d1
+        addq.l  #1,d2
+        subq.l  #2,d3
+        subq.l  #2,d4
+        moveq   #C_WHITE,d5
+        rom     ROM_GFXFRAME
+.done:  rts
+
+; Swatch D0 (0 see-through, then the greys, then the cube) → D1, D2 its place, D3, D4 its size,
+; D5 its colour
+swatch_place:
+        movem.l d0/d6-d7,-(sp)
+        moveq   #TOOLS_W+4,d1
+        moveq   #0,d2
+        move.w  win_h,d2
+        sub.l   #STATUS_H+PAL_H-3,d2
+        moveq   #SWATCH,d3
+        moveq   #SWATCH,d4
+        tst.l   d0
+        bne.s   .grey
+        moveq   #SWATCH*2,d3                    ; see-through: two wide, six high
+        moveq   #SWATCH*6,d4
+        moveq   #0,d5
+        bra     .done
+.grey:  subq.l  #1,d0
+        cmp.l   #NGREYS,d0
+        bhs.s   .cube
+        lea     greys,a0
+        moveq   #0,d5
+        move.b  (a0,d0.w),d5
+        divu.w  #6,d0                           ; two columns of six
+        move.l  d0,d6
+        swap    d6
+        and.l   #$FFFF,d6                       ; (its row)
+        and.l   #$FFFF,d0
+        add.l   #(SWATCH*2)+2,d1
+        mulu.w  #SWATCH,d0
+        add.l   d0,d1
+        mulu.w  #SWATCH,d6
+        add.l   d6,d2
+        bra.s   .done
+.cube:  sub.l   #NGREYS,d0                      ; the cube: red's blocks across, green down,
+        move.l  d0,d5                           ; blue across in each block
+        add.l   #CUBE,d5
+        divu.w  #30,d0                          ; → red, and green · 5 + blue
+        moveq   #0,d6
+        move.w  d0,d6                           ; red
+        swap    d0
+        and.l   #$FFFF,d0
+        divu.w  #5,d0                           ; → green, blue
+        moveq   #0,d7
+        move.w  d0,d7                           ; green
+        swap    d0
+        and.l   #$FFFF,d0                       ; blue
+        mulu.w  #5,d6
+        add.l   d6,d0                           ; its column
+        mulu.w  #SWATCH,d0
+        add.l   d0,d1
+        add.l   #(SWATCH*4)+4,d1
+        mulu.w  #SWATCH,d7
+        add.l   d7,d2
+.done:  movem.l (sp)+,d0/d6-d7
+        rts
+
+; The colour D0 → D0 its swatch's number, N set if it has none
+swatch_of:
+        movem.l d1/a0,-(sp)
+        tst.w   d0
+        beq.s   .done
+        cmp.w   #CUBE,d0
+        blo.s   .greys
+        sub.w   #CUBE-1-NGREYS,d0
+        bra.s   .done
+.greys: lea     greys,a0
+        moveq   #NGREYS-1,d1
+.find:  cmp.b   (a0,d1.w),d0
+        beq.s   .found
+        dbf     d1,.find
+        moveq   #-1,d0
+        bra.s   .done
+.found: moveq   #1,d0
+        add.w   d1,d0
+.done:  ext.l   d0
+        movem.l (sp)+,d1/a0
+        rts
+
+; The colour of the swatch at D5, D6 → D0, N set if there is none there
+colour_at:
+        movem.l d1-d7,-(sp)
+        move.l  d5,hit_x
+        move.l  d6,hit_y
+        moveq   #0,d7
+.each:  move.l  d7,d0
+        bsr     swatch_place
+        move.l  hit_x,d5
+        move.l  hit_y,d6
+        rom     ROM_GUIHIT
+        tst.l   d0
+        bne.s   .hit
+        addq.l  #1,d7
+        cmp.l   #1+NGREYS+180,d7
+        blo.s   .each
+        moveq   #-1,d0
+        bra.s   .done
+.hit:   move.l  d7,d0
+        bsr     swatch_place
+        moveq   #0,d0
+        move.b  d5,d0
+.done:  movem.l (sp)+,d1-d7
+        tst.l   d0
+        rts
+
+; The status line: the picture's size, the zoom and the tool, or the field a name is typed in
+draw_status:
+        moveq   #0,d7
+        move.w  win_h,d7
+        sub.l   #STATUS_H,d7                    ; its top
+        moveq   #0,d1
+        move.l  d7,d2
+        moveq   #0,d3
+        move.w  win_w,d3
+        moveq   #1,d4
+        moveq   #C_SEPARATOR,d5
+        rom     ROM_GFXFILL
+        addq.l  #1,d2
+        moveq   #STATUS_H-1,d4
+        moveq   #C_TITLEOFF,d5
+        rom     ROM_GFXFILL
+        tst.w   bar
+        bne     .bar
+        lea     line_buf,a1                     ; "320 x 180   200 %   Pencil"
+        moveq   #0,d0
+        move.w  pw,d0
+        bsr     number
+        lea     txt_by,a0
+        bsr     append
+        moveq   #0,d0
+        move.w  ph,d0
+        bsr     number
+        lea     txt_gap,a0
+        bsr     append
+        moveq   #100,d0
+        move.w  zs,d1
+        lsl.l   d1,d0
+        bsr     number
+        lea     txt_percent,a0
+        bsr     append
+        lea     tool_names,a0
+        move.w  tool,d0
+        lsl.w   #2,d0
+        move.l  (a0,d0.w),a0
+        bsr     append
+        lea     line_buf,a0
+        moveq   #8,d1
+        move.l  d7,d2
+        add.l   #(STATUS_H-FONT_H)/2,d2
+        moveq   #C_TEXTDIM,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        move.l  msg,d0                          ; a message after it
+        beq.s   .done
+        move.l  d0,a0
+        move.l  #200,d1
+        moveq   #C_TEXT,d3
+        rom     ROM_GFXTEXT
+.done:  rts
+.bar:   move.l  d7,d6                           ; "Save as:" and the field
+        add.l   #(STATUS_H-FONT_H)/2,d7
+        lea     bar_labels-4,a0
+        move.w  bar,d0
+        lsl.w   #2,d0
+        move.l  (a0,d0.w),a0
+        moveq   #8,d1
+        move.l  d7,d2
+        moveq   #C_TEXT,d3
+        moveq   #STYLE_BOLD,d4
+        rom     ROM_GFXTEXT
+        move.l  d0,d1
+        addq.l  #8,d1
+        move.l  d1,d5
+        lea     field,a0
+        bsr     letters                         ; → D0
+        exg     d0,d5
+        move.l  d0,d1
+        lea     field,a0
+        move.l  d6,d2
+        addq.l  #1,d2
+        move.l  #FIELD_W,d3
+        moveq   #STATUS_H-1,d4
+        tst.w   infront
+        bne.s   .cursor
+        moveq   #-1,d5
+.cursor:
+        rom     ROM_GUIFIELD
+        add.l   #FIELD_W+10,d1
+        move.l  d7,d2
+        moveq   #C_TEXTDIM,d3
+        moveq   #0,d4
+        lea     txt_barhelp,a0
+        move.l  msg,d0
+        beq.s   .say
+        move.l  d0,a0
+        moveq   #C_TEXT,d3
+.say:   rom     ROM_GFXTEXT
+        rts
+
+; The question as it closes with changes: Save, Don't Save, Cancel
+draw_ask:
+        bsr     ask_box
+        movem.l d1-d2,-(sp)
+        move.l  #ASK_W,d3
+        move.l  #ASK_H,d4
+        moveq   #C_BORDER,d5
+        rom     ROM_GFXFRAME
+        addq.l  #1,d1
+        addq.l  #1,d2
+        subq.l  #2,d3
+        subq.l  #2,d4
+        moveq   #C_WHITE,d5
+        rom     ROM_GFXFILL
+        movem.l (sp),d1-d2
+        add.l   #16,d1
+        add.l   #14,d2
+        lea     txt_ask,a0
+        moveq   #C_TEXT,d3
+        moveq   #STYLE_BOLD,d4
+        rom     ROM_GFXTEXT
+        add.l   #16,d2
+        lea     title,a0
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        moveq   #2,d7
+.btn:   movem.l (sp),d1-d2
+        bsr     ask_button
+        moveq   #0,d5
+        cmp.w   #2,d7
+        bne.s   .plain
+        moveq   #1,d5
+.plain: rom     ROM_GUIBUTTON
+        dbf     d7,.btn
+        addq.l  #8,sp
+        rts
+
+; → D1, D2: the question's top left, in the middle of the window
+ask_box:
+        moveq   #0,d1
+        move.w  win_w,d1
+        sub.l   #ASK_W,d1
+        asr.l   #1,d1
+        moveq   #0,d2
+        move.w  win_h,d2
+        sub.l   #ASK_H,d2
+        asr.l   #1,d2
+        rts
+
+; Button D7 (0 Don't Save, 1 Cancel, 2 Save) of the question at D1, D2 → D1 … D4 its place, A0
+; its label
+ask_button:
+        add.l   #ASK_H-BTN_H-12,d2
+        move.l  #ASK_W-12-BTN_W,d0
+        lea     txt_save,a0
+        cmp.w   #2,d7
+        beq.s   .place
+        sub.l   #BTN_W+8,d0
+        lea     txt_cancel,a0
+        cmp.w   #1,d7
+        beq.s   .place
+        moveq   #12,d0
+        lea     txt_dontsave,a0
+.place: add.l   d0,d1
+        move.l  #BTN_W,d3
+        moveq   #BTN_H,d4
+        rts
+
+; The checks behind what is see-through: a band CHECK_W × CHECK_H, squares of eight
+make_checker:
+        movem.l d0-d3/a0,-(sp)
+        move.l  checker,a0
+        moveq   #0,d1
+.row:   moveq   #0,d0
+.pixel: move.l  d0,d2
+        eor.l   d1,d2
+        and.l   #8,d2
+        moveq   #C_WHITE,d3
+        tst.l   d2
+        beq.s   .put
+        moveq   #C_SEPARATOR,d3
+.put:   move.b  d3,(a0)+
+        addq.l  #1,d0
+        cmp.l   #CHECK_W,d0
+        blo.s   .pixel
+        addq.l  #1,d1
+        cmp.l   #CHECK_H,d1
+        blo.s   .row
+        movem.l (sp)+,d0-d3/a0
+        rts
+
+; ── Pressed, dragged ────────────────────────────────────────────────────────
+
+; Pressed at D1, D2 (D3: Alt, a double-click …)
+press:  move.l  d1,d5
+        move.l  d2,d6
+        move.l  d3,d4
+        tst.w   asking
+        bne     ask_press
+        tst.w   bar
+        bne     none
+        clr.l   msg
+        cmp.l   #TOOLS_W,d5
+        blt     .tools
+        bsr     colour_at                       ; → D0
+        bmi.s   .area
+        move.w  d0,colour
+        bra     redraw
+.area:  cmp.w   area_h,d6
+        bge     none
+        bsr     to_picture                      ; → D0, D1
+        btst    #2,d4                           ; Alt: the colour there taken up
+        bne.s   .pick
+        move.w  tool,d2
+        cmp.w   #T_PICK,d2
+        beq.s   .pick
+        cmp.w   #T_FILL,d2
+        beq.s   .fill
+        bsr     begin_edit
+        move.l  d0,shape_x0
+        move.l  d1,shape_y0
+        move.l  d0,shape_x1
+        move.l  d1,shape_y1
+        move.w  #1,dragging
+        cmp.w   #T_PENCIL,d2
+        bne.s   .shape
+        bsr     plot
+        bra     redraw
+.shape: bsr     draw_shape
+        bra     redraw
+.pick:  bsr     inside
+        bne     none
+        bsr     pixel_at
+        moveq   #0,d0
+        move.b  (a0),d0
+        move.w  d0,colour
+        bra     redraw
+.fill:  bsr     inside
+        bne     none
+        bsr     begin_edit
+        bsr     flood
+        bra     redraw
+.tools: move.l  d6,d0                           ; a tool: the one at the point
+        subq.l  #4,d0
+        bmi     none
+        divu.w  #TOOL_STEP,d0
+        cmp.w   #NTOOLS/2,d0
+        bhs     none
+        move.l  d0,d1
+        swap    d1
+        cmp.w   #TOOL_H,d1
+        bhs     none
+        move.l  d5,d1                           ; its column
+        subq.l  #TOOL_X,d1
+        bmi     none
+        divu.w  #TOOL_STEP,d1
+        cmp.w   #2,d1
+        bhs     none
+        add.w   d0,d0
+        add.w   d1,d0
+        move.w  d0,tool
+        bra     redraw
+
+; Each frame the button is held after a press: the pencil on to the pointer, the shape to it
+drag:   tst.w   dragging
+        beq     none
+        move.l  d1,d5
+        move.l  d2,d6
+        bsr     to_picture
+        cmp.l   shape_x1,d0
+        bne.s   .moved
+        cmp.l   shape_y1,d1
+        beq     none
+.moved: cmp.w   #T_PENCIL,tool
+        bne.s   .shape
+        move.l  d0,d2
+        move.l  d1,d3
+        move.l  shape_x1,d0
+        move.l  shape_y1,d1
+        bsr     line
+        move.l  d2,shape_x1
+        move.l  d3,shape_y1
+        bra     redraw
+.shape: move.l  d0,shape_x1
+        move.l  d1,shape_y1
+        bsr     restore_last
+        bsr     draw_shape
+        bra     redraw
+
+; Each frame: let go, the drawing done; the field's cursor blinks in the window in front
+tick:   move.w  d1,infront
+        tst.w   dragging
+        beq.s   .held
+        btst    #0,INP+INP_MOUSE_BTN+1
+        bne.s   .held
+        clr.w   dragging
+.held:  bra     none
+
+; The wheel: down (Shift: across); with Cmd or Ctrl the zoom
+wheel:  move.w  INP+INP_MODS,d0
+        and.w   #INP_CTRL_KEY|INP_GUI,d0
+        beq.s   .scroll
+        tst.l   d1
+        bmi     zoom_in
+        bra     zoom_out
+.scroll:
+        moveq   #24,d0                          ; 24 of the window's pixels a step
+        move.w  zs,d2
+        lsr.l   d2,d0
+        bne.s   .step
+        moveq   #1,d0
+.step:  muls.w  d0,d1
+        btst    #0,INP+INP_MODS+1
+        bne.s   .across
+        add.w   d1,sy
+        bra     redraw
+.across:
+        add.w   d1,sx
+        bra     redraw
+
+zoom_in:
+        cmp.w   #4,zs
+        bhs     beep_none
+        moveq   #1,d0
+        bra.s   zoom
+
+zoom_out:
+        tst.w   zs
+        beq     beep_none
+        moveq   #-1,d0
+
+; The zoom changed by D0 (a shift), the middle of what is shown kept there
+zoom:   add.w   d0,zs
+        bsr     area_size                       ; what fits now, half of it before the middle
+        move.w  zs,d0
+        lsr.l   d0,d2
+        lsr.l   d0,d3
+        lsr.l   #1,d2
+        lsr.l   #1,d3
+        moveq   #0,d0
+        move.w  src_w,d0
+        lsr.l   #1,d0
+        add.w   src_x,d0
+        sub.w   d2,d0
+        move.w  d0,sx
+        moveq   #0,d0
+        move.w  src_h,d0
+        lsr.l   #1,d0
+        add.w   src_y,d0
+        sub.w   d3,d0
+        move.w  d0,sy
+        bra     redraw
+
+; ── Keys ────────────────────────────────────────────────────────────────────
+
+; A character (D1), or a key (D1 = 0, D2), D3 the keys held
+key:    move.l  d3,d4
+        tst.w   asking
+        bne     ask_keys
+        tst.w   bar
+        bne     bar_keys
+        tst.l   d1
+        beq.s   .keys
+        btst    #3,d4                           ; a character: a tool, or the zoom
+        bne     none
+        btst    #1,d4
+        bne     none
+        lea     tool_keys,a0
+        moveq   #0,d0
+.find:  move.b  (a0)+,d2
+        beq.s   .zoom
+        cmp.b   d2,d1
+        beq.s   .tool
+        addq.w  #1,d0
+        bra.s   .find
+.tool:  move.w  d0,tool
+        clr.l   msg
+        bra     redraw
+.zoom:  cmp.b   #'+',d1
+        beq     zoom_in
+        cmp.b   #'=',d1
+        beq     zoom_in
+        cmp.b   #'-',d1
+        beq     zoom_out
+        bra     none
+.keys:  move.l  d2,d0
+        and.l   #$FFFF,d0
+        btst    #3,d4
+        bne.s   .cmd
+        btst    #1,d4
+        bne.s   .cmd
+        moveq   #16,d1                          ; the arrows scroll
+        cmp.w   #KEY_LEFT,d0
+        beq.s   .left
+        cmp.w   #KEY_RIGHT,d0
+        beq.s   .right
+        cmp.w   #KEY_UP,d0
+        beq.s   .up
+        cmp.w   #KEY_DOWN,d0
+        beq.s   .down
+        bra     none
+.left:  sub.w   d1,sx
+        bra     redraw
+.right: add.w   d1,sx
+        bra     redraw
+.up:    sub.w   d1,sy
+        bra     redraw
+.down:  add.w   d1,sy
+        bra     redraw
+.cmd:   cmp.w   #KEY_Z,d0                       ; Cmd: Z undoes (Shift: again), Y again, S saves
+        bne.s   .notz                           ; (Shift: as), O opens
+        btst    #0,d4
+        bne     redo
+        bra     undo
+.notz:  cmp.w   #KEY_Y,d0
+        beq     redo
+        moveq   #M_SAVE,d1
+        cmp.w   #KEY_S,d0
+        bne.s   .nots
+        btst    #0,d4
+        beq     menu_chosen
+        moveq   #M_SAVEAS,d1
+        bra     menu_chosen
+.nots:  moveq   #M_OPEN,d1
+        cmp.w   #KEY_O,d0
+        beq     menu_chosen
+        bra     none
+
+; The question's keys: Return saves, Esc cancels
+ask_keys:
+        tst.l   d1
+        bne     none
+        moveq   #2,d0
+        cmp.w   #KEY_RETURN,d2
+        beq     ask_answer
+        cmp.w   #KEY_ENTER,d2
+        beq     ask_answer
+        moveq   #1,d0
+        cmp.w   #KEY_ESC,d2
+        beq     ask_answer
+        bra     none
+
+; ── The question, and what is done after it ─────────────────────────────────
+
+ask_press:
+        moveq   #2,d7
+.btn:   bsr     ask_box
+        bsr     ask_button
+        rom     ROM_GUIHIT
+        tst.l   d0
+        bne.s   .hit
+        dbf     d7,.btn
+        bra     none
+.hit:   move.w  d7,d0
+
+; The question answered: D0 = 0 Don't Save, 1 Cancel, 2 Save
+ask_answer:
+        clr.w   asking
+        cmp.w   #1,d0
+        beq     redraw
+        tst.w   d0
+        beq.s   .after
+        tst.b   keep                            ; no file: its name asked, then what was to be done
+        bne.s   .save
+        move.w  #B_SAVE,d0
+        bra     open_bar
+.save:  lea     keep,a0
+        bsr     save_picture
+        bne     redraw
+.after: clr.w   modified
+        bra     do_after
+
+; What was to be done once the changes were saved, or not (after) → D0 the answer
+do_after:
+        move.w  after,d0
+        clr.w   after
+        cmp.w   #A_CLOSE,d0
+        bne.s   .notclose
+        moveq   #APP_CLOSE,d0
+        rts
+.notclose:
+        cmp.w   #A_NEW,d0
+        bne.s   .notnew
+        move.w  pending,d0
+        bsr     new_kind
+        clr.b   keep
+        bra     redraw
+.notnew:
+        cmp.w   #A_OPEN,d0
+        bne     redraw
+        move.w  #B_OPEN,d0
+        bra     open_bar
+
+; ── The menu ────────────────────────────────────────────────────────────────
+
+menu_chosen:
+        clr.l   msg
+        cmp.w   #M_SAVE,d1
+        bne.s   .notsave
+        tst.b   keep                            ; no file: its name asked
+        beq.s   .saveas
+        lea     keep,a0
+        bsr     save_picture
+        bne     redraw
+        bra     saved
+.notsave:
+        cmp.w   #M_SAVEAS,d1
+        bne.s   .notsaveas
+.saveas:
+        moveq   #B_SAVE,d0
+        bra     open_bar
+.notsaveas:
+        cmp.w   #M_EXPORT,d1
+        bne.s   .notexport
+        moveq   #B_EXPORT,d0
+        bra     open_bar
+.notexport:
+        cmp.w   #M_OPEN,d1
+        bne.s   .notopen
+        move.w  #A_OPEN,d0
+        bra.s   .ask
+.notopen:
+        cmp.w   #M_ZOOMIN,d1
+        beq     zoom_in
+        cmp.w   #M_ZOOMOUT,d1
+        beq     zoom_out
+        cmp.w   #M_CLEAR,d1
+        bne.s   .notclear
+        bsr     begin_edit                      ; all see-through
+        moveq   #0,d0
+        move.w  pw,d0
+        mulu.w  ph,d0
+        move.l  pic,a0
+.clear: clr.b   (a0)+
+        subq.l  #1,d0
+        bne.s   .clear
+        bra     redraw
+.notclear:
+        sub.w   #M_NEW1,d1                      ; New: a picture or a sprite
+        cmp.w   #4,d1
+        bhi     none
+        move.w  d1,pending
+        move.w  #A_NEW,d0
+.ask:   move.w  d0,after                        ; changes: asked about first
+        tst.w   modified
+        bne.s   .asking
+        bra     do_after
+.asking:
+        move.w  #1,asking
+        bra     redraw
+
+; ── The status line's field: a name typed ───────────────────────────────────
+
+; The field opened for D0 (B_SAVE, B_OPEN, B_EXPORT), with the file's name in it
+open_bar:
+        move.w  d0,bar
+        clr.w   replace
+        clr.l   msg
+        lea     keep,a0
+        lea     field,a1
+        bsr     copy
+        tst.b   field
+        bne.s   .named
+        lea     txt_untitled,a0
+        lea     field,a1
+        bsr     copy
+.named: cmp.w   #B_EXPORT,bar                   ; exported: its name with .png
+        bne     redraw
+        lea     field,a0
+        bsr     ext_at                          ; → A0 its . (or its end)
+        move.l  a0,a1
+        lea     txt_dotpng,a0
+        bsr     copy
+        bra     redraw
+
+; The field's keys: letters typed, Backspace, Return, Esc
+bar_keys:
+        tst.l   d1
+        beq.s   .key
+        btst    #3,d4
+        bne     none
+        cmp.l   #32,d1
+        blo     none
+        lea     field,a0                        ; a letter at its end (UTF-8)
+        bsr     length
+        cmp.l   #NAME_MAX-4,d0
+        bhs     beep_none
+        lea     (a0,d0.l),a1
+        move.l  d1,d0
+        bsr     utf8                            ; → A1 after it
+        clr.b   (a1)
+        clr.w   replace
+        clr.l   msg
+        bra     redraw
+.key:   cmp.w   #KEY_ESC,d2
+        bne.s   .notesc
+        clr.w   bar
+        clr.w   after
+        clr.l   msg
+        bra     redraw
+.notesc:
+        cmp.w   #KEY_BACKSPACE,d2
+        bne.s   .notbs
+        lea     field,a0                        ; the last letter out
+        bsr     length
+        tst.l   d0
+        beq     none
+.back:  subq.l  #1,d0
+        beq.s   .cut
+        move.b  (a0,d0.l),d1
+        and.b   #$C0,d1
+        cmp.b   #$80,d1
+        beq.s   .back
+.cut:   clr.b   (a0,d0.l)
+        clr.w   replace
+        bra     redraw
+.notbs: cmp.w   #KEY_RETURN,d2
+        beq.s   bar_done
+        cmp.w   #KEY_ENTER,d2
+        beq.s   bar_done
+        bra     none
+
+; Return in the field: the name made a path from the drive's top (its kind added if it has none),
+; and saved, opened or exported
+bar_done:
+        lea     new_path,a1
+        cmp.b   #'/',field
+        beq.s   .slash
+        move.b  #'/',(a1)+
+.slash: lea     field,a0
+        bsr     copy
+        lea     new_path,a0
+        bsr     ext_at
+        tst.b   (a0)
+        bne.s   .kind
+        move.l  a0,a1
+        lea     txt_dotn68i,a0
+        cmp.w   #B_EXPORT,bar
+        bne.s   .add
+        lea     txt_dotpng,a0
+.add:   bsr     copy
+.kind:  cmp.w   #B_OPEN,bar
+        beq     .open
+        tst.w   replace                         ; another file of that name: Return again replaces it
+        bne.s   .write
+        lea     new_path,a0
+        lea     keep,a1
+        bsr     same_name
+        beq.s   .write
+        lea     new_path,a0
+        bsr     exists
+        bne.s   .write
+        move.w  #1,replace
+        move.l  #txt_exists,msg
+        bsr     beep
+        bra     redraw
+.write: cmp.w   #B_EXPORT,bar
+        beq.s   .export
+        lea     new_path,a0
+        bsr     save_picture
+        bne     redraw
+        lea     new_path,a0
+        lea     keep,a1
+        bsr     copy
+        clr.w   bar
+        move.l  #txt_saved,msg
+        tst.w   after                           ; saved as it was to be closed, or replaced
+        bne     do_after
+        bra     saved
+.export:
+        lea     new_path,a0
+        bsr     export_png
+        bne     redraw
+        clr.w   bar
+        move.l  #txt_exported,msg
+        moveq   #APP_REDRAW|APP_RELOAD,d0
+        rts
+.open:  lea     new_path,a0
+        bsr     open_path
+        bne.s   .cannot
+        clr.w   bar
+        bra     redraw
+.cannot:
+        move.l  #txt_cannotopen,msg
+        bra     redraw
+
+; ── Files ───────────────────────────────────────────────────────────────────
+
+; The .n68i A0 read as the picture: a byte a pixel, its frames under each other, each colour the
+; same of NovaOS's or the nearest in its cube → Z set if it was (Z clear: msg says why)
+load_picture:
+        movem.l d1-d7/a0-a3,-(sp)
+        move.l  fbuf,a1
+        move.l  #FILE_MAX,d1
+        rom     ROM_LOAD
+        move.l  #txt_cannotopen,msg
+        cmp.l   #IMG_PALETTE,d0
+        blt     .no
+        move.l  d0,d7                           ; its length
+        move.l  fbuf,a2
+        cmp.l   #"N68I",IMG_MAGIC(a2)
+        bne     .no
+        move.l  #txt_notindexed,msg
+        cmp.w   #IMGF_INDEXED,IMG_FORMAT(a2)
+        bne     .no
+        move.l  #txt_toolarge,msg
+        moveq   #0,d1
+        move.w  IMG_W(a2),d1                    ; its width …
+        beq     .no
+        cmp.l   #PIC_MAXW,d1
+        bhi     .no
+        moveq   #0,d2
+        move.w  IMG_FRAMES(a2),d2
+        bne.s   .frames
+        moveq   #1,d2
+.frames:
+        moveq   #0,d3
+        move.w  IMG_H(a2),d3
+        mulu.l  d2,d3                           ; … and its height, all its frames
+        beq     .no
+        cmp.l   #PIC_MAXH,d3
+        bhi     .no
+        move.l  d1,d4
+        mulu.l  d3,d4                           ; its pixels
+        move.l  IMG_DATA(a2),d5
+        add.l   d4,d5
+        move.l  #txt_cannotopen,msg
+        cmp.l   d7,d5
+        bhi     .no
+        moveq   #0,d6                           ; its colours → NovaOS's: colour_map
+        lea     colour_map,a3
+.map:   move.l  d6,d0
+        bsr     map_colour
+        move.b  d0,(a3)+
+        addq.l  #1,d6
+        cmp.l   #256,d6
+        blo.s   .map
+        move.w  d1,pw
+        move.w  d3,ph
+        move.w  d2,frames
+        move.l  fbuf,a0                         ; its pixels, in NovaOS's colours
+        add.l   IMG_DATA(a2),a0
+        move.l  pic,a1
+        lea     colour_map,a3
+        moveq   #0,d0
+.pixel: move.b  (a0)+,d0
+        move.b  (a3,d0.w),(a1)+
+        subq.l  #1,d4
+        bne.s   .pixel
+        bsr     picture_new
+        clr.l   msg
+        moveq   #0,d0
+        bra.s   .done
+.no:    moveq   #1,d0
+.done:  movem.l (sp)+,d1-d7/a0-a3
+        rts
+
+; Colour D0 of the picture in fbuf → D0, NovaOS's: the same one if it has that colour there, or
+; the nearest in its cube; 0 and see-through ones 0
+map_colour:
+        movem.l d1-d5/a0,-(sp)
+        tst.l   d0
+        beq     .done
+        move.l  fbuf,a0
+        move.l  d0,d1
+        moveq   #0,d2
+        move.w  IMG_FIRST(a0),d2
+        sub.l   d2,d1                           ; its place in the palette
+        bmi     .own
+        moveq   #0,d2
+        move.w  IMG_COLOURS(a0),d2
+        cmp.l   d2,d1
+        bhs     .own
+        lsl.l   #2,d1
+        move.l  IMG_PALETTE(a0,d1.l),d1         ; $AARRGGBB
+        move.l  d1,d2
+        rol.l   #8,d2
+        tst.b   d2                              ; see-through
+        beq     .clear
+        cmp.l   #2,d0                           ; NovaOS has it there: itself
+        blo.s   .cube
+        lea     VID+VID_PALETTE,a0
+        move.l  d0,d2
+        lsl.l   #2,d2
+        move.l  (a0,d2.l),d2
+        eor.l   d1,d2
+        and.l   #$FFFFFF,d2
+        beq.s   .done
+.cube:  move.l  d1,d2                           ; the nearest in the cube: 76 + r·30 + g·5 + b
+        swap    d2
+        and.l   #$FF,d2
+        mulu.w  #5,d2
+        add.l   #127,d2
+        divu.w  #255,d2
+        and.l   #$FFFF,d2
+        mulu.w  #30,d2
+        move.l  d1,d3
+        lsr.l   #8,d3
+        and.l   #$FF,d3
+        mulu.w  #5,d3
+        add.l   #127,d3
+        divu.w  #255,d3
+        and.l   #$FFFF,d3
+        mulu.w  #5,d3
+        add.l   d3,d2
+        move.l  d1,d3
+        and.l   #$FF,d3
+        lsl.l   #2,d3
+        add.l   #127,d3
+        divu.w  #255,d3
+        and.l   #$FFFF,d3
+        add.l   d3,d2
+        add.l   #CUBE,d2
+        move.l  d2,d0
+        bra.s   .done
+.own:   cmp.l   #2,d0                           ; not in its palette: NovaOS's own
+        bhs.s   .done
+.clear: moveq   #0,d0
+.done:  movem.l (sp)+,d1-d5/a0
+        rts
+
+; The picture saved as the .n68i A0 (its palette NovaOS's) → Z set if it was (a beep, a message
+; if not)
+save_picture:
+        movem.l d1-d4/a0-a2,-(sp)
+        move.l  a0,a2
+        move.l  fbuf,a1                         ; its header
+        move.l  #"N68I",(a1)+
+        move.w  #1,(a1)+
+        move.w  #IMGF_INDEXED,(a1)+
+        move.w  pw,(a1)+
+        moveq   #0,d0
+        move.w  ph,d0
+        move.w  frames,d1                       ; its frames, if they still share its height
+        beq.s   .one
+        divu.w  d1,d0
+        swap    d0
+        tst.w   d0
+        beq.s   .shared
+.one:   moveq   #1,d1
+        move.w  ph,d0
+        swap    d0
+.shared:
+        swap    d0
+        move.w  d0,(a1)+                        ; a frame's height
+        move.w  d1,(a1)+                        ; its frames
+        clr.w   (a1)+                           ; (no planes)
+        clr.w   (a1)+                           ; its palette from 0 …
+        move.w  #256,(a1)+                      ; … all 256
+        move.l  #IMG_PALETTE+1024,(a1)+
+        moveq   #0,d2
+        move.w  pw,d2
+        mulu.w  ph,d2
+        move.l  d2,(a1)+                        ; its pixels' bytes
+        moveq   #0,d3
+        move.w  pw,d3
+        mulu.w  d0,d3
+        move.l  d3,(a1)+                        ; a frame's
+        bsr     put_palette                     ; NovaOS's colours
+        move.l  pic,a0
+        move.l  d2,d0
+.cp:    move.b  (a0)+,(a1)+
+        subq.l  #1,d0
+        bne.s   .cp
+        move.l  a1,d4
+        sub.l   fbuf,d4                         ; all of it
+        move.l  a2,a0
+        bsr     write_file
+        bne.s   .fail
+        clr.w   modified
+        move.l  #txt_saved,msg
+        moveq   #0,d0
+        bra.s   .done
+.fail:  bsr     beep
+        move.l  #txt_notsaved,msg
+        moveq   #1,d0
+.done:  movem.l (sp)+,d1-d4/a0-a2
+        rts
+
+; NovaOS's 256 colours at A1 ($AARRGGBB, 0 and 1 see-through), A1 after them
+put_palette:
+        movem.l d0-d1/a0,-(sp)
+        lea     VID+VID_PALETTE,a0
+        moveq   #0,d1
+.colour:
+        move.l  (a0)+,d0
+        or.l    #$FF000000,d0
+        cmp.l   #2,d1
+        bhs.s   .put
+        moveq   #0,d0
+.put:   move.l  d0,(a1)+
+        addq.l  #1,d1
+        cmp.l   #256,d1
+        blo.s   .colour
+        movem.l (sp)+,d0-d1/a0
+        rts
+
+; D4 bytes of fbuf written as the file A0 → Z set if they were
+write_file:
+        movem.l d1-d3/a0,-(sp)
+        moveq   #MODE_WRITE,d1
+        rom     ROM_OPEN
+        tst.l   d0
+        bmi.s   .fail
+        move.l  d0,d3
+        move.l  d3,d1
+        move.l  fbuf,a0
+        move.l  d4,d2
+        rom     ROM_WRITE
+        move.l  d0,d2
+        move.l  d3,d1
+        rom     ROM_CLOSE
+        cmp.l   d4,d2
+        bne.s   .fail
+        moveq   #0,d0
+        bra.s   .done
+.fail:  moveq   #1,d0
+.done:  movem.l (sp)+,d1-d3/a0
+        rts
+
+; The picture exported as the PNG A0: 8 bits a pixel from NovaOS's palette, 0 see-through, its
+; data stored in deflate's blocks without packing → Z set if it was
+export_png:
+        movem.l d1-d7/a0-a4,-(sp)
+        move.l  a0,a4
+        move.l  fbuf,a1
+        lea     png_sig,a0
+        moveq   #7,d0
+.sig:   move.b  (a0)+,(a1)+
+        dbf     d0,.sig
+        move.l  #"IHDR",d0                      ; its size, 8 bits, a palette
+        bsr     chunk_start
+        moveq   #0,d0
+        move.w  pw,d0
+        move.l  d0,(a1)+
+        move.w  ph,d0
+        move.l  d0,(a1)+
+        move.b  #8,(a1)+
+        move.b  #3,(a1)+
+        clr.b   (a1)+
+        clr.b   (a1)+
+        clr.b   (a1)+
+        bsr     chunk_end
+        move.l  #"PLTE",d0                      ; NovaOS's colours
+        bsr     chunk_start
+        lea     VID+VID_PALETTE,a0
+        move.w  #255,d1
+.pal:   move.l  (a0)+,d0
+        swap    d0
+        move.b  d0,(a1)+
+        rol.l   #8,d0
+        move.b  d0,(a1)+
+        rol.l   #8,d0
+        move.b  d0,(a1)+
+        dbf     d1,.pal
+        bsr     chunk_end
+        move.l  #"tRNS",d0                      ; 0 see-through
+        bsr     chunk_start
+        clr.b   (a1)+
+        bsr     chunk_end
+        move.l  #"IDAT",d0                      ; the rows, each after a 0 (no filter)
+        bsr     chunk_start
+        move.b  #$78,(a1)+
+        move.b  #$01,(a1)+
+        moveq   #0,d6                           ; all the bytes: (1 + width) · height
+        move.w  pw,d6
+        addq.l  #1,d6
+        mulu.w  ph,d6
+        moveq   #1,d4                           ; Adler-32: its two sums
+        moveq   #0,d5
+        moveq   #0,d7                           ; (left in this block)
+        move.l  pic,a2
+        moveq   #0,d3                           ; the row
+.row:   moveq   #0,d0                           ; its filter
+        bsr     .byte
+        moveq   #0,d2
+        move.w  pw,d2
+        subq.l  #1,d2
+.pixel: move.b  (a2)+,d0
+        bsr     .byte
+        dbf     d2,.pixel
+        addq.w  #1,d3
+        cmp.w   ph,d3
+        blo.s   .row
+        move.l  d5,d0                           ; the sums, high one first
+        swap    d0
+        move.w  d4,d0
+        move.l  d0,d1
+        rol.l   #8,d1
+        move.b  d1,(a1)+
+        rol.l   #8,d1
+        move.b  d1,(a1)+
+        rol.l   #8,d1
+        move.b  d1,(a1)+
+        rol.l   #8,d1
+        move.b  d1,(a1)+
+        bsr     chunk_end
+        move.l  #"IEND",d0
+        bsr     chunk_start
+        bsr     chunk_end
+        move.l  a1,d4
+        sub.l   fbuf,d4
+        move.l  a4,a0
+        bsr     write_file
+        beq.s   .done
+        bsr     beep
+        move.l  #txt_notsaved,msg
+        moveq   #1,d0
+.done:  movem.l (sp)+,d1-d7/a0-a4
+        rts
+; The byte D0 into the stored blocks (a block's header first when one is full), and the sums
+.byte:  tst.l   d7
+        bne.s   .room
+        move.l  d6,d7                           ; a new block: at most 65535 bytes
+        cmp.l   #65535,d7
+        bls.s   .last
+        move.l  #65535,d7
+        clr.b   (a1)+
+        bra.s   .len
+.last:  move.b  #1,(a1)+                        ; (the last)
+.len:   move.b  d7,(a1)+                        ; its length, low byte first, and its complement
+        move.w  d7,d1
+        lsr.w   #8,d1
+        move.b  d1,(a1)+
+        move.w  d7,d1
+        not.w   d1
+        move.b  d1,(a1)+
+        lsr.w   #8,d1
+        move.b  d1,(a1)+
+.room:  move.b  d0,(a1)+
+        subq.l  #1,d7
+        subq.l  #1,d6
+        and.l   #$FF,d0
+        add.l   d0,d4
+        cmp.l   #65521,d4
+        blo.s   .s1
+        sub.l   #65521,d4
+.s1:    add.l   d4,d5
+        cmp.l   #65521,d5
+        blo.s   .s2
+        sub.l   #65521,d5
+.s2:    rts
+
+; A PNG chunk of the kind D0 started at A1: its length to come, its kind
+chunk_start:
+        move.l  a1,chunk_at
+        clr.l   (a1)+
+        move.l  d0,(a1)+
+        rts
+
+; The chunk at chunk_at ended at A1: its length, and its CRC after it
+chunk_end:
+        movem.l d0-d3/a0/a2,-(sp)
+        move.l  chunk_at,a0
+        move.l  a1,d0
+        sub.l   a0,d0
+        subq.l  #8,d0
+        move.l  d0,(a0)+                        ; its length
+        addq.l  #4,d0                           ; the CRC: of its kind and its data
+        moveq   #-1,d1
+        lea     crc_table,a2
+.byte:  move.b  (a0)+,d2
+        eor.b   d1,d2
+        and.w   #$FF,d2
+        lsl.w   #2,d2
+        lsr.l   #8,d1
+        move.l  (a2,d2.w),d3
+        eor.l   d3,d1
+        subq.l  #1,d0
+        bne.s   .byte
+        not.l   d1
+        move.l  d1,(a1)+
+        movem.l (sp)+,d0-d3/a0/a2
+        rts
+
+; Z set if the file A0 is there
+exists: movem.l d0-d1,-(sp)
+        moveq   #MODE_READ,d1
+        rom     ROM_OPEN
+        tst.l   d0
+        bmi.s   .no
+        move.l  d0,d1
+        rom     ROM_CLOSE
+        moveq   #0,d0
+        bra.s   .done
+.no:    moveq   #1,d0
+.done:  movem.l (sp)+,d0-d1
+        rts
+
+; The CRC-32 table (the polynomial $EDB88320)
+make_crc_table:
+        movem.l d0-d2/a0,-(sp)
+        lea     crc_table,a0
+        moveq   #0,d0
+.entry: move.l  d0,d1
+        moveq   #7,d2
+.bit:   lsr.l   #1,d1
+        bcc.s   .even
+        eor.l   #$EDB88320,d1
+.even:  dbf     d2,.bit
+        move.l  d1,(a0)+
+        addq.l  #1,d0
+        cmp.l   #256,d0
+        blo.s   .entry
+        movem.l (sp)+,d0-d2/a0
+        rts
+
+; ── Small things ───────────────────────────────────────────────────────────
+
+; Its title: its file's name, a star after it when it has changes
+make_title:
+        movem.l d0/a0-a1,-(sp)
+        lea     keep,a0
+        move.l  a0,a1
+.find:  move.b  (a0)+,d0
+        beq.s   .found
+        cmp.b   #'/',d0
+        bne.s   .find
+        move.l  a0,a1
+        bra.s   .find
+.found: tst.b   (a1)
+        bne.s   .named
+        lea     txt_paint,a1
+.named: move.l  a1,a0
+        lea     title,a1
+        bsr     copy
+        tst.w   modified
+        beq.s   .done
+        lea     txt_star,a0
+        bsr     append
+.done:  movem.l (sp)+,d0/a0-a1
+        rts
+
+; → A0 at the . of the last part of the path A0 (its kind), or at its end if it has none
+ext_at: movem.l d0/a1,-(sp)
+        sub.l   a1,a1
+.find:  move.b  (a0)+,d0
+        beq.s   .end
+        cmp.b   #'/',d0
+        bne.s   .dot
+        sub.l   a1,a1
+.dot:   cmp.b   #'.',d0
+        bne.s   .find
+        lea     -1(a0),a1
+        bra.s   .find
+.end:   subq.l  #1,a0
+        move.l  a1,d0
+        beq.s   .done
+        move.l  a1,a0
+.done:  movem.l (sp)+,d0/a1
+        rts
+
+; The character D0 (Unicode) as UTF-8 at A1, A1 after it
+utf8:   cmp.l   #$80,d0
+        bhs.s   .two
+        move.b  d0,(a1)+
+        rts
+.two:   movem.l d0-d1,-(sp)
+        cmp.l   #$800,d0
+        bhs.s   .three
+        move.l  d0,d1
+        lsr.l   #6,d1
+        or.b    #$C0,d1
+        move.b  d1,(a1)+
+        bra.s   .last
+.three: move.l  d0,d1
+        lsr.l   #8,d1
+        lsr.l   #4,d1
+        or.b    #$E0,d1
+        move.b  d1,(a1)+
+        move.l  d0,d1
+        lsr.l   #6,d1
+        and.b   #$3F,d1
+        or.b    #$80,d1
+        move.b  d1,(a1)+
+.last:  and.b   #$3F,d0
+        or.b    #$80,d0
+        move.b  d0,(a1)+
+        movem.l (sp)+,d0-d1
+        rts
+
+; → D0: the letters (not bytes) of the text A0
+letters:
+        movem.l d1/a0,-(sp)
+        moveq   #0,d0
+.byte:  move.b  (a0)+,d1
+        beq.s   .done
+        and.b   #$C0,d1
+        cmp.b   #$80,d1
+        beq.s   .byte
+        addq.l  #1,d0
+        bra.s   .byte
+.done:  movem.l (sp)+,d1/a0
+        rts
+
+; → D0: the bytes of the text A0
+length: move.l  a0,-(sp)
+        moveq   #-1,d0
+.byte:  addq.l  #1,d0
+        tst.b   (a0)+
+        bne.s   .byte
+        move.l  (sp)+,a0
+        rts
+
+; Z set if the names A0 and A1 are the same, small and capital letters alike
+same_name:
+        movem.l d0-d1/a0-a1,-(sp)
+.cmp:   move.b  (a0)+,d0
+        bsr     lower
+        move.b  d0,d1
+        move.b  (a1)+,d0
+        bsr     lower
+        cmp.b   d0,d1
+        bne.s   .done
+        tst.b   d0
+        bne.s   .cmp
+.done:  movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+lower:  cmp.b   #'A',d0
+        blo.s   .done
+        cmp.b   #'Z',d0
+        bhi.s   .done
+        add.b   #32,d0
+.done:  rts
+
+; The text A0 into A1, PATH bytes at most: A1 left at its end (its 0)
+copy:   move.l  d0,-(sp)
+        move.l  #PATH-2,d0
+.cp:    move.b  (a0)+,(a1)+
+        dbeq    d0,.cp
+        clr.b   (a1)
+        tst.b   -1(a1)
+        bne.s   .done
+        subq.l  #1,a1
+.done:  move.l  (sp)+,d0
+        rts
+
+; The text A0 after A1: A1 left at its end
+append: move.b  (a0)+,(a1)+
+        bne.s   append
+        subq.l  #1,a1
+        rts
+
+; The number D0 after A1
+number: movem.l d0-d1/a0,-(sp)
+        lea     num_buf+12,a0
+        clr.b   (a0)
+.digit: divul.l #10,d1:d0
+        add.b   #'0',d1
+        move.b  d1,-(a0)
+        tst.l   d0
+        bne.s   .digit
+        bsr.s   append
+        movem.l (sp)+,d0-d1/a0
+        rts
+
+beep_none:
+        bsr     beep
+        bra     redraw
+
+; Saved: its title without the star, NovaOS's folders read again
+saved:  bsr     make_title
+        moveq   #APP_REDRAW|APP_RELOAD,d0
+        rts
+
+; A short sound: something cannot be done
+beep:   movem.l d0/a0,-(sp)
+        lea     AUD+(31*AUD_VOICE),a0
+        move.l  #CMD_CUT,AUD_CMD(a0)
+        move.l  #WAVE_TRIANGLE,AUD_WAVE(a0)
+        clr.l   AUD_OSC2(a0)
+        clr.l   AUD_FILTER(a0)
+        move.l  #64<<16,AUD_PITCH(a0)
+        move.l  #30<<16,AUD_VOLUME(a0)
+        clr.l   AUD_ATTACK(a0)
+        move.l  #180<<16,AUD_DECAY(a0)
+        clr.l   AUD_SUSTAIN(a0)
+        move.l  #60<<16,AUD_RELEASE(a0)
+        move.l  #CMD_KEYON,AUD_CMD(a0)
+        movem.l (sp)+,d0/a0
+        rts
+
+        data
+
+; Its menu, in the menu bar while its window is in front
+menu:   dc.l    txt_menu
+        dc.w    M_SAVE
+        dc.l    txt_m_save
+        dc.w    M_SAVEAS
+        dc.l    txt_m_saveas
+        dc.w    M_OPEN
+        dc.l    txt_m_open
+        dc.w    M_EXPORT
+        dc.l    txt_m_export
+        dc.w    0
+        dc.l    0
+        dc.w    M_NEW1
+        dc.l    txt_m_new1
+        dc.w    M_NEW1+1
+        dc.l    txt_m_new2
+        dc.w    M_NEW1+2
+        dc.l    txt_m_new3
+        dc.w    M_NEW1+3
+        dc.l    txt_m_new4
+        dc.w    M_NEW1+4
+        dc.l    txt_m_new5
+        dc.w    0
+        dc.l    0
+        dc.w    M_ZOOMIN
+        dc.l    txt_m_zoomin
+        dc.w    M_ZOOMOUT
+        dc.l    txt_m_zoomout
+        dc.w    M_CLEAR
+        dc.l    txt_m_clear
+        dc.w    -1
+
+; New's sizes: width, height (the first two pictures, white; the rest sprites, see-through)
+new_sizes:
+        dc.w    320,180,640,360,64,64,32,32,16,16
+
+tool_names:
+        dc.l    txt_t_pencil,txt_t_line,txt_t_rect,txt_t_frect,txt_t_oval,txt_t_foval,txt_t_fill,txt_t_pick
+bar_labels:
+        dc.l    txt_saveas,txt_open,txt_export
+
+; NovaOS's greys (and the cube's black), dark to light: two columns of six
+greys:  dc.b    76,7,40,6,23,22,18,5,16,21,12,2
+tool_keys:
+        dc.b    "plrRoOfi",0
+png_sig:
+        dc.b    $89,"PNG",13,10,26,10
+
+txt_menu:       dc.b    "Picture",0
+txt_m_save:     dc.b    "Save",9,"Cmd+S",0
+txt_m_saveas:   dc.b    "Save As",9,"Shift+Cmd+S",0
+txt_m_open:     dc.b    "Open",9,"Cmd+O",0
+txt_m_export:   dc.b    "Export PNG",0
+txt_m_new1:     dc.b    "New Picture 320 x 180",0
+txt_m_new2:     dc.b    "New Picture 640 x 360",0
+txt_m_new3:     dc.b    "New Sprite 64 x 64",0
+txt_m_new4:     dc.b    "New Sprite 32 x 32",0
+txt_m_new5:     dc.b    "New Sprite 16 x 16",0
+txt_m_zoomin:   dc.b    "Zoom In",9,"+",0
+txt_m_zoomout:  dc.b    "Zoom Out",9,"-",0
+txt_m_clear:    dc.b    "Clear",0
+txt_t_pencil:   dc.b    "Pencil",0
+txt_t_line:     dc.b    "Line",0
+txt_t_rect:     dc.b    "Rectangle",0
+txt_t_frect:    dc.b    "Filled rectangle",0
+txt_t_oval:     dc.b    "Oval",0
+txt_t_foval:    dc.b    "Filled oval",0
+txt_t_fill:     dc.b    "Fill",0
+txt_t_pick:     dc.b    "Picker",0
+txt_saveas:     dc.b    "Save as:",0
+txt_open:       dc.b    "Open:",0
+txt_export:     dc.b    "Export as:",0
+txt_barhelp:    dc.b    "Return: do it   Esc: not",0
+txt_exists:     dc.b    "There is one: Return replaces it",0
+txt_saved:      dc.b    "Saved",0
+txt_exported:   dc.b    "Exported",0
+txt_notsaved:   dc.b    "Could not be saved",0
+txt_cannotopen: dc.b    "Not a picture it can open",0
+txt_notindexed: dc.b    "Not a byte a pixel: it cannot be changed",0
+txt_toolarge:   dc.b    "Larger than 640 x 512",0
+txt_savefirst:  dc.b    "Save the changes first",0
+txt_ask:        dc.b    "Save the changes to the picture?",0
+txt_save:       dc.b    "Save",0
+txt_cancel:     dc.b    "Cancel",0
+txt_dontsave:   dc.b    "Don't Save",0
+txt_paint:      dc.b    "Paint",0
+txt_star:       dc.b    " *",0
+txt_by:         dc.b    " x ",0
+txt_gap:        dc.b    "   ",0
+txt_percent:    dc.b    " %   ",0
+txt_none:       dc.b    0
+txt_untitled:   dc.b    "untitled.n68i",0
+txt_newname:    dc.b    "/untitled",0
+txt_dotn68i:    dc.b    ".n68i",0
+txt_dotpng:     dc.b    ".png",0
+        even
+icon_pic:       incbin  "paint_icon.bin"
+tool_pics:      incbin  "paint_tools.bin"
+
+        bss
+
+keep:           ds.b    APP_KEEPSIZE            ; what NovaOS keeps: its file's path first, its view
+pic:            ds.l    1                       ; the picture (in room) …
+undo_mem:       ds.l    1                       ; … the steps to undo …
+fbuf:           ds.l    1                       ; … a file read or written …
+stack:          ds.l    1                       ; … a fill's places …
+checker:        ds.l    1                       ; … and the checks
+cv_addr:        ds.l    1                       ; its canvas: its pixels …
+cv_stride:      ds.l    1                       ; … and its bytes a line
+msg:            ds.l    1                       ; a message in the status line, or 0
+shape_x0:       ds.l    1                       ; the shape drawn: where it started …
+shape_y0:       ds.l    1
+shape_x1:       ds.l    1                       ; … and the pointer now
+shape_y1:       ds.l    1
+box_x0:         ds.l    1                       ; its box
+box_y0:         ds.l    1
+box_x1:         ds.l    1
+box_y1:         ds.l    1
+line_tx:        ds.l    1
+hit_x:          ds.l    1                       ; a press, to find the colour there
+hit_y:          ds.l    1
+line_ty:        ds.l    1
+ext_al:         ds.l    1
+ext_ar:         ds.l    1
+chunk_at:       ds.l    1
+oval_ex:        ds.l    2                       ; (doubles: ds.d is 16 bytes in rmac)
+oval_rx:        ds.l    2
+oval_ey:        ds.l    2
+oval_ry:        ds.l    2
+crc_table:      ds.l    256
+pw:             ds.w    1                       ; the picture's size
+ph:             ds.w    1
+frames:         ds.w    1                       ; its frames (under each other)
+zs:             ds.w    1                       ; the zoom: 1 << zs
+sx:             ds.w    1                       ; the scroll, in its pixels
+sy:             ds.w    1
+src_x:          ds.w    1                       ; shown: its part …
+src_y:          ds.w    1
+src_w:          ds.w    1
+src_h:          ds.w    1
+view_x:         ds.w    1                       ; … and where
+view_y:         ds.w    1
+view_w:         ds.w    1
+view_h:         ds.w    1
+area_w:         ds.w    1
+area_h:         ds.w    1
+win_w:          ds.w    1
+win_h:          ds.w    1
+tool:           ds.w    1
+colour:         ds.w    1
+ubase:          ds.w    1                       ; the oldest step kept …
+ucount:         ds.w    1                       ; … the steps to undo …
+uredo:          ds.w    1                       ; … and to do again
+modified:       ds.w    1
+dragging:       ds.w    1
+infront:        ds.w    1
+asking:         ds.w    1                       ; the question shown
+after:          ds.w    1                       ; what then (A_…)
+pending:        ds.w    1                       ; New's kind
+bar:            ds.w    1                       ; the field: B_…, 0 none
+replace:        ds.w    1                       ; the name is another file's: Return again replaces it
+title:          ds.b    PATH
+field:          ds.b    PATH+8
+new_path:       ds.b    PATH+16
+line_buf:       ds.b    PATH
+num_buf:        ds.b    16
+colour_map:     ds.b    256
+        even
+room:           ds.l    1                       ; the last: APP_MEMORY bytes from here are its
