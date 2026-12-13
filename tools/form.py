@@ -127,6 +127,14 @@ def apps(root):
         dict(kind='slider', id=7, name='Speed', x=16, y=110, w=208, h=14),
     ]))
 
+    write('HD/examples/apps/greeter/greeter.form', build('Greeter', 260, 120, [
+        dict(kind='label', text='Your name:', x=16, y=14, w=80, h=12),
+        dict(kind='field', id=1, name='Name', x=16, y=30, w=160, h=22),
+        dict(kind='button', id=2, name='Hello', text='Hello', flags=['default'], x=184, y=30, w=60, h=22),
+        dict(kind='label', id=3, name='Answer', text='Type your name, then Return', flags=['bold'], x=16, y=66, w=228, h=12),
+        dict(kind='label', id=4, name='Letters', text='', flags=['dim'], x=16, y=88, w=228, h=12),
+    ]))
+
     write('HD/system/apps/player.form', build('Player', 360, 277, [
         dict(kind='button', id=1, name='Back', text='<<', x=56, y=64, w=36, h=22),
         dict(kind='button', id=2, name='Play', text='Play', flags=['default'], x=98, y=64, w=76, h=22),
