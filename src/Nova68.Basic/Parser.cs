@@ -402,6 +402,16 @@ public sealed class Parser
                 _p++;
                 list.Add(new CommandStmt(line, "CLS", []));
                 break;
+            case "APP":
+                // APP "x.form": the program is an app, its window the form (CodeGen)
+                _p++;
+                list.Add(new CommandStmt(line, "APP", Arguments(null)));
+                break;
+            case "CONTROL" when Peek().Text is "TEXT" or "VALUE":
+                // CONTROL TEXT id, text$ / CONTROL VALUE id, n: a control of an app's form
+                _p++;
+                list.Add(new CommandStmt(line, "CONTROL " + Next().Text, Arguments(null)));
+                break;
             case "POINTER" when Peek().Text is "ON" or "OFF":
                 // POINTER OFF: the computer's pointer hidden (the program draws its own); ON: shown
                 _p++;

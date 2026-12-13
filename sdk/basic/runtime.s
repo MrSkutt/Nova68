@@ -12,11 +12,12 @@
 ;   compacted at statement boundaries: live strings are found through their owners.
 ; - Arrays and loaded files come from the free RAM after the program, upwards.
 
-RT_HEAP_BASE    equ     $05000000       ; strings: 32 MB
+RT_HEAP_BASE    equ     $05000000       ; strings: 32 MB (an app's: in its room, rt_heap_base …)
 RT_HEAP_END     equ     $07000000       ; below it the stack, from $08000000 down
 RT_GC_RESERVE   equ     1024*1024       ; compact when less than this is free
 RT_TAB          equ     14              ; PRINT's tab stops
 RT_CBUF         equ     512             ; text buffer for printing and paths
+RT_APP_TITLE    equ     120             ; an app's title, with its 0
 
         text
 
@@ -29,6 +30,8 @@ rt_init:
         and.b   #$FC,d0
         move.l  d0,rt_perm
         move.l  #RT_HEAP_BASE,rt_heap
+        move.l  #RT_HEAP_BASE,rt_heap_base
+        move.l  #RT_HEAP_END,rt_heap_end
         move.l  SYS+SYS_FRAME_COUNT,d0
         move.l  d0,rt_frame0
         eor.l   #$2545F491,d0
@@ -41,8 +44,11 @@ rt_init:
         bsr     rt_ginit
         bra     rt_cls
 
-; The end of the program: the screen stays as it is (stop or reset the machine to leave).
-rt_end: bsr     rt_show
+; The end of the program: the screen stays as it is (stop or reset the machine to leave). An app's
+; window closes instead (sdk/basic/app.s)
+rt_end: tst.l   rt_app
+        bne     rt_app_end
+        bsr     rt_show
 .wait:  rom     ROM_WAITVBL
         bra.s   .wait
 
@@ -67,7 +73,9 @@ rt_error:
         jmp     (a0)
 .next:  move.l  rt_errnext,a0
         jmp     (a0)
-.stop:  move.l  a0,-(sp)
+.stop:  tst.l   rt_app                  ; an app: the error in its title, and it stops
+        bne     rt_app_fail
+        move.l  a0,-(sp)
         move.l  #9,rt_fg                ; red
         tst.l   rt_ccol
         beq.s   .col
@@ -81,6 +89,44 @@ rt_error:
         move.l  (sp)+,a0
         bsr     rt_pcstr
         bra     rt_end
+
+; ── A program that is an app (APP, sdk/basic/app.s): END and errors go back to NovaOS ──
+
+; END: its window closes
+rt_app_end:
+        move.l  rt_app_sp,sp
+        moveq   #APP_CLOSE,d0
+        rts
+
+; An error (A0 its message): "Line 12: Division by zero" in its title, and nothing more is done
+rt_app_fail:
+        move.l  a0,a2
+        lea     rt_app_title,a1
+        lea     rt_app_txt_line,a0
+.cp1:   move.b  (a0)+,(a1)+
+        bne.s   .cp1
+        subq.l  #1,a1
+        move.l  rt_line,d0                      ; its line, in digits
+        lea     rt_app_title+96,a0
+        clr.b   -(a0)
+.digit: divul.l #10,d1:d0
+        add.b   #'0',d1
+        move.b  d1,-(a0)
+        tst.l   d0
+        bne.s   .digit
+.cp2:   move.b  (a0)+,(a1)+
+        bne.s   .cp2
+        subq.l  #1,a1
+        move.b  #':',(a1)+
+        move.b  #' ',(a1)+
+        moveq   #RT_APP_TITLE-24,d0
+.cp3:   move.b  (a2)+,(a1)+
+        dbeq    d0,.cp3
+        clr.b   (a1)
+        move.l  #1,rt_app_dead
+        move.l  rt_app_sp,sp
+        moveq   #APP_REDRAW,d0
+        rts
 
 rt_err_strings: lea     rt_e_strings,a0
         bra     rt_error
@@ -374,7 +420,7 @@ rt_alloc:
         move.l  rt_heap,a0
         add.l   a0,d1
         bcs     rt_err_strings
-        cmp.l   #RT_HEAP_END,d1
+        cmp.l   rt_heap_end,d1
         bhi     rt_err_strings
         move.l  d1,rt_heap
         clr.l   (a0)
@@ -382,7 +428,7 @@ rt_alloc:
         rts
 
 ; At a statement boundary: compacts the heap when it is nearly full.
-rt_gc:  move.l  #RT_HEAP_END,d0
+rt_gc:  move.l  rt_heap_end,d0
         sub.l   rt_heap,d0
         cmp.l   #RT_GC_RESERVE,d0
         bhs.s   .ok
@@ -393,7 +439,7 @@ rt_gc:  move.l  #RT_HEAP_END,d0
 ; still points at it; the owner is updated with the new address.
 rt_compact:
         movem.l d2-d3/a2-a4,-(sp)
-        move.l  #RT_HEAP_BASE,a2        ; reads
+        move.l  rt_heap_base,a2         ; reads
         move.l  a2,a3                   ; writes
         move.l  rt_heap,a4
 .next:  cmp.l   a4,a2
@@ -1721,7 +1767,7 @@ rt_dim: movem.l d3-d5,-(sp)
         move.l  a0,d0
         add.l   d5,d0
         bcs     rt_err_memory
-        cmp.l   #RT_HEAP_BASE,d0
+        cmp.l   rt_heap_base,d0
         bhi     rt_err_memory
         addq.l  #3,d0
         and.b   #$FC,d0
@@ -1852,7 +1898,7 @@ rt_cstring:
 rt_track_load:
         bsr     rt_cstring
         move.l  rt_perm,a1
-        move.l  #RT_HEAP_BASE,d1
+        move.l  rt_heap_base,d1
         sub.l   a1,d1
         move.l  a0,HOST+HOST_ARG0
         move.l  a1,HOST+HOST_ARG1
@@ -1911,6 +1957,8 @@ rt_track_where:
 
 rt_txt_error:   dc.b    10,"Error in line ",0
 rt_txt_colon:   dc.b    ": ",0
+rt_app_txt_line:
+        dc.b    "Line ",0
 rt_e_strings:   dc.b    "out of string space",0
 rt_e_index:     dc.b    "index outside the array",0
 rt_e_noarray:   dc.b    "the array has not been created with DIM",0
@@ -1952,6 +2000,12 @@ rt_txt_space:   dc.l    -1,1
 
 rt_perm:        ds.l    1
 rt_heap:        ds.l    1
+rt_heap_base:   ds.l    1               ; the string heap: where it starts …
+rt_heap_end:    ds.l    1               ; … and ends
+rt_app:         ds.l    1               ; 1: the program is an app (APP), NovaOS calls it
+rt_app_sp:      ds.l    1               ; NovaOS's stack when it called the app: END goes back to it
+rt_app_dead:    ds.l    1               ; an error: nothing more is done
+rt_app_title:   ds.b    RT_APP_TITLE    ; its window's title
 rt_line:        ds.l    1
 rt_seed:        ds.l    1
 rt_frame0:      ds.l    1

@@ -88,6 +88,29 @@ END ASM
 PRINT N%
 ```
 
+## Apps
+
+`APP "window.form"` makes the program an app: NovaOS runs it in a window of its own, beside its other windows, and the window is its form, as the form designer lays it out (see [Apps](36-apps.md)). A double-click on the program in NovaOS builds it into an `.app` and opens it.
+
+```basic
+APP "counter.form"
+N% = 0                         ' before the first PROC: runs when the window opens
+
+PROC Plus_Click                ' a press on the control named Plus
+  INC N%
+  CONTROL TEXT ID_COUNT, "Count: " & N%
+END PROC
+```
+
+- **Its controls:** each with a name in the form is a constant, `ID_` and its name in capitals (`ID_COUNT`), read from the form as the program is built, as the designer's `x_form.i` names them for assembler.
+- **Presses:** `PROC Name_Click` is called when the control named Name is pressed. A box to tick has been ticked (or not), segments have their new choice and a slider its new value before it is called; a slider held calls it again as it moves.
+- **`CONTROL TEXT id, text$`** changes a control's text (a label's, a button's, a field's); **`CONTROL VALUE id, n`** its value (a box ticked, the segment chosen, the slider's 0–1000); **`CONTROL(id)`** is its value. The window is drawn again when they have changed.
+- **`PROC Tick`**, if there is one, is called every frame.
+- **`END`** closes the window. An error shows in the window's title, with its line, and the app does no more.
+- What runs must come back: a loop that waits (`DO … LOOP`, `WAIT`) holds NovaOS up. The text screen, graphics and sprites are not the window's; an app draws with its form.
+
+`HD/examples/apps/counter` is one: `counter.bas` and its form.
+
 ## How it works
 
 - **Values** are computed into D0 (whole numbers), FP0 (decimal numbers) or A0 (strings); a value waiting for the other side of an operator goes on the stack.

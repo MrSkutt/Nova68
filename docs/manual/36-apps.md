@@ -86,7 +86,7 @@ form:   incbin  "controls.form"
 values: ds.l    5
 ```
 
-A control's value is the long for its id: a text in place of the form's for a label, a button, a field or a stepper (0: the form's), not 0 for a ticked box, the segment chosen, the slider's 0–1000. `ROM_FORMHIT` gives the segment pressed, or the slider's value at the point, in D0's upper word; `ROM_FORMFIND` gives a control's record, for its place. The calculator, the controls example and the player are laid out so.
+A control's value is the long for its id: a text in place of the form's for a label, a button, a field or a stepper (0: the form's), not 0 for a ticked box, the segment chosen, the slider's 0–1000. `ROM_FORMHIT` gives the segment pressed, or the slider's value at the point, in D0's upper word; `ROM_FORMFIND` gives a control's record, for its place. The calculator, the controls example and the player are laid out so. In Basic, `APP "x.form"` makes a program an app whose window is its form, and its controls call its PROCs ([Basic: Apps](41-basic.md)); `HD/examples/apps/counter` is one.
 
 The format, big-endian: `"NFRM"`, version (1), width, height, the controls' count (words), the title's place (a long, from the form's start); then each control in 20 bytes: kind and flags (bytes), id, x, y, width, height (words), the text's and the name's places (longs); then the texts, each ending with 0 (segments one after another, an empty one after the last). `nova68.i` names them: `FORM_…`, `CTL_…`, `FK_…` (the kinds), `FF_…` (the flags: bold or the default button, dim, at the right, in the middle, fixed letters).
 

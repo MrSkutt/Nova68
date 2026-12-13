@@ -1194,6 +1194,43 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void A_Basic_program_with_APP_is_an_app_its_window_its_form_its_PROCs_called_by_its_controls()
+    {
+        var folder = Path.Combine(Root(), "HD", "examples", "apps", "counter");
+        var dir = DriveWith("counter.bas", File.ReadAllBytes(Path.Combine(folder, "counter.bas")));
+        File.Copy(Path.Combine(folder, "counter.form"), Path.Combine(dir, "counter.form"));
+        try
+        {
+            using var m = Boot(dir);
+            m.Host.Builder = (src, prg) => Nova68.Basic.ProgramBuilder.Build(src, prg, [Path.Combine(Root(), "sdk")]);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Click(int x, int y) { m.Input.MouseMove(x, y); Frames(40); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(4); }
+            bool Shows(string text)                             // a control's text, in the app's room
+            {
+                var ram = m.Bus.Ram;
+                var key = System.Text.Encoding.ASCII.GetBytes(text + " ");
+                for (var i = 0x1000000; i < ram.Length - key.Length; i++)
+                    if (ram[i] == key[0] && ram.AsSpan(i, key.Length).SequenceEqual(key)) return true;
+                return false;
+            }
+            m.Input.MouseMove(221, 90); Frames(2);              // counter.bas double-clicked: built, opened
+            for (var k = 0; k < 2; k++) { m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(2); }
+            Frames(30);
+            Assert.True(File.Exists(Path.Combine(dir, "counter.app")));
+            // its window in the middle: 240 × 146 contents from 200, 126
+            Click(200 + 84, 126 + 45);                          // + twice
+            Click(200 + 84, 126 + 45);
+            Assert.True(Shows("Count: 2"));
+            Click(200 + 22, 126 + 74);                          // Steps of 10 ticked, then +
+            Click(200 + 84, 126 + 45);
+            Assert.True(Shows("Count: 12"));
+            Click(200 + 16 + 5 + 99, 126 + 116);                // the slider at a half … and a little more
+            Assert.True(Shows("Speed: 50%"));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void A_click_on_the_menu_bar_right_of_the_last_menu_opens_none()
     {
         var dir = DriveWith("x", []);
