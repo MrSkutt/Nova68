@@ -144,3 +144,15 @@ The program can play its own sound from a ring buffer in RAM, for example a soft
 ```
 
 See [HD/examples/asm/stream](../../HD/examples/asm/stream/stream.s) and [HD/examples/asm/effects](../../HD/examples/asm/effects/effects.s).
+
+### What is heard, in RAM
+
+The chip can copy what it plays, as it is heard (the voices, the stream and the effects, after the master volume), into a ring in RAM: a 16-bit sample (both sides together, big endian) for each of its samples. A program draws a scope from it, or a spectrum; NovaOS's player does both.
+
+| Offset | Name | Unit | Description | After reset |
+| --- | --- | --- | --- | --- |
+| $2060 | TAP_ADDR | integer | The ring in RAM, 0 = none | 0 |
+| $2064 | TAP_FRAMES | integer | Its length in samples | 0 |
+| $2068 | TAP_POS | integer | Where the next sample goes: the newest is just before it. Can be written | 0 |
+
+At 48 000 samples a second, a frame adds 800 samples: a ring of 2048 holds the last two and a half frames.

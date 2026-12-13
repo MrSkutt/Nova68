@@ -144,13 +144,13 @@ def apps(root):
         dict(kind='label', id=4, name='Letters', text='', flags=['dim'], x=16, y=88, w=228, h=12),
     ]))
 
-    write('HD/system/apps/player.form', build('Player', 360, 277, [
-        dict(kind='button', id=1, name='Back', text='<<', x=56, y=64, w=36, h=22),
-        dict(kind='button', id=2, name='Play', text='Play', flags=['default'], x=98, y=64, w=76, h=22),
-        dict(kind='button', id=3, name='Forward', text='>>', x=180, y=64, w=36, h=22),
-        dict(kind='segments', id=4, name='View', text=['List', 'Info'], x=232, y=64, w=112, h=22),
+    write('HD/system/apps/player.form', build('Player', 448, 277, [
+        dict(kind='button', id=1, name='Back', text='<<', x=8, y=66, w=36, h=22),
+        dict(kind='button', id=2, name='Play', text='Play', flags=['default'], x=48, y=66, w=64, h=22),
+        dict(kind='button', id=3, name='Forward', text='>>', x=116, y=66, w=36, h=22),
+        dict(kind='button', id=5, name='Add', text='Add...', x=160, y=66, w=60, h=22),
+        dict(kind='segments', id=4, name='View', text=['List', 'Info', 'Scope', 'Spectrum'], x=228, y=66, w=212, h=22),
     ]))
-
 
 if __name__ == '__main__':
     if sys.argv[1:] == ['--apps']:

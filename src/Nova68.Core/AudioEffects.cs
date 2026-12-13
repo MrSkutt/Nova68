@@ -28,12 +28,15 @@ public sealed partial class Audio
     public const uint GStreamPos = 0x4C;      // integer: the frame being played (read and write)
     public const uint GStreamRate = 0x50;     // integer: Hz, 0 = the chip's own rate
     public const uint GStreamVolume = 0x54;   // percent
+    public const uint GTapAddr = 0x60;        // integer: what is heard, copied into a ring in RAM (16 bits, mono), 0 = not
+    public const uint GTapFrames = 0x64;      // integer: the ring's length in samples
+    public const uint GTapPos = 0x68;         // integer: where the next sample goes (read and write)
 
     public const uint StreamOn = 1, StreamIrq = 4, StreamSecondHalf = 0x100;
     public const int StreamStereo16 = 0, StreamMono16 = 1, StreamMono8 = 2;
     public const int StreamLevel = 4;
 
-    private const int GlobalRegs = 0x60 / 4;
+    private const int GlobalRegs = 0x70 / 4;
     private readonly uint[] _global = new uint[GlobalRegs];
 
     /// <summary>The stream has played half of its buffer, or all of it (raised while rendering).</summary>
@@ -129,6 +132,7 @@ public sealed partial class Audio
         _sendingVoices = 0;
         _effectTail = 0;
         _streamPos = 0;
+        _tapPos = 0;
 
         Array.Clear(_global);
         SetGlobal(GMasterVolume, 100);
@@ -148,6 +152,7 @@ public sealed partial class Audio
     {
         if (reg == GRate) return (uint)_rate;
         if (reg == GStreamPos) return (uint)_streamPos;
+        if (reg == GTapPos) return (uint)_tapPos;
         if (reg == GStreamCtrl)
         {
             var frames = StreamFrames;
@@ -163,6 +168,11 @@ public sealed partial class Audio
         if (reg == GStreamPos)
         {
             _streamPos = StreamFrames > 0 ? full % (uint)StreamFrames : 0;
+            return;
+        }
+        if (reg == GTapPos)
+        {
+            _tapPos = TapFrames > 0 ? (int)(full % (uint)TapFrames) : 0;
             return;
         }
         if (reg == GStreamCtrl) full &= ~StreamSecondHalf;
@@ -206,6 +216,28 @@ public sealed partial class Audio
         _sendingVoices = 0;
         foreach (var v in _voices)
             if (v.ReverbSend > 0 || v.DelaySend > 0) _sendingVoices++;
+    }
+
+    private int _tapPos;
+    private int TapFrames => (int)Math.Min(_global[GTapFrames / 4], 1u << 24);
+
+    /// <summary>
+    /// The sample just made (as it is heard, both sides together) into the ring a program asked for
+    /// (GTapAddr): for a scope, or a spectrum, of what plays.
+    /// </summary>
+    private void Tap(double left, double right)
+    {
+        var addr = (long)_global[GTapAddr / 4];
+        var frames = TapFrames;
+        if (addr == 0 || frames <= 0) return;
+        var at = addr + _tapPos * 2L;
+        if (at >= 0 && at + 1 < _ram.Length)
+        {
+            var s = (short)Math.Clamp((int)Math.Round((left + right) * 0.5 * 32767), short.MinValue, short.MaxValue);
+            _ram[at] = (byte)(s >> 8);
+            _ram[at + 1] = (byte)s;
+        }
+        if (++_tapPos >= frames) _tapPos = 0;
     }
 
     private bool StreamPlaying => (_global[GStreamCtrl / 4] & StreamOn) != 0 && StreamFrames > 0;
