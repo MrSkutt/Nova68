@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The form designer writes `x_form.i` beside `x.form` as it saves it: the controls' ids for assembler (`ID_PRESS equ 1`); the calculator, the controls example and the player take theirs in. The player plays the song chosen while another plays (it played the first).
 - The form designer, an app (`HD/system/apps/designer.s`): a toolbox of the kinds, the form as the ROM draws it, controls put, chosen, moved and sized with the mouse or the arrows, their properties typed and their flags ticked, saved as a `.form`. A double-click on a form opens it; File → New Form makes one.
 - An app's source builds into an `.app` (the host names it so when the program starts with "NAPP"), which NovaOS opens; an `.app` newer than its source is up to date. A `.n68` built before that is an app opens as one.
 - Forms: a window's controls in a file (`.form`) that the ROM draws and says what was pressed in (ROM 0.4: FormDraw, FormHit, FormFind, calls 40–42), the same for assembler and Basic; the form designer will make them, and `tools/form.py` writes and shows them until then. The calculator, the controls example and the player are laid out by their forms.

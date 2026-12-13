@@ -8,7 +8,10 @@ The format (big-endian), as sdk/nova68.i and docs/manual/36-apps.md describe it:
 
   python3 tools/form.py x.form          shows a form
   python3 tools/form.py --apps          writes the forms of NovaOS's apps and the examples
-                                        (until the form designer makes them)
+                                        (as they were laid out by hand), each with its ids
+
+Beside a form x.form, the form designer writes x_form.i: its controls' ids for assembler, a line for
+each control with a name and an id ("ID_PRESS        equ     1"); ids_text makes the same.
 """
 import os
 import struct
@@ -42,6 +45,17 @@ def build(title, w, h, controls):
                             c['w'], c['h'], text(c.get('text')), text(c.get('name')))
     struct.pack_into('>I', out, 12, text(title))
     return bytes(out + body + texts)
+
+
+def ids_text(form_name, controls):
+    """x_form.i, as the form designer writes it when it saves x.form"""
+    out = f"; {form_name}: its controls' ids (the form designer writes this when it saves the form)\n\n"
+    for c in controls:
+        if not c.get('id') or not c.get('name'):
+            continue
+        name = 'ID_' + ''.join(ch if ch.isascii() and ch.isalnum() else '_' for ch in c['name'].upper())
+        out += f"{name:<16}equ     {c['id']}\n" if len(name) < 16 else f"{name} equ     {c['id']}\n"
+    return out
 
 
 def read(data):
@@ -81,7 +95,9 @@ def apps(root):
     """The forms of the apps there are, as they were laid out by hand."""
     def write(path, form):
         open(os.path.join(root, path), 'wb').write(form)
-        print('wrote', path)
+        ids = path[:-len('.form')] + '_form.i'
+        open(os.path.join(root, ids), 'w').write(ids_text(os.path.basename(path), read(form)['controls']))
+        print('wrote', path, 'and', ids)
 
     keys = '789/456x123-C0=+'
     names = {'/': 'Divide', 'x': 'Times', '-': 'Minus', '+': 'Plus', '=': 'Equals', 'C': 'Clear'}

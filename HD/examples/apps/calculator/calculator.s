@@ -12,7 +12,7 @@
 
 W               equ     178                     ; its contents' size (its form's)
 H               equ     198
-ID_SHOWN        equ     17                      ; the number shown; the buttons are 1–16
+        include "calculator_form.i"             ; its controls' ids: the buttons 1–16, ID_SHOWN
 
         text
 

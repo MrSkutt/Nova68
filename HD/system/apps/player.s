@@ -20,9 +20,7 @@ SONG_MAX        equ     $2000000                ; the song that plays: up to 32 
 NAME_X          equ     56                      ; the song's name, where it is, its channels
 BUTTONS_Y       equ     64                      ; the buttons: back, Play or Stop, forward
 BUTTON_H        equ     22                      ; (as its form, player.form, has them)
-ID_BACK         equ     1                       ; its form's buttons
-ID_PLAY         equ     2
-ID_FWD          equ     3
+        include "player_form.i"                 ; its form's buttons: ID_BACK, ID_PLAY, ID_FORWARD
 LIST_Y          equ     98                      ; the list: its first row …
 ROW_H           equ     14                      ; … each this high …
 ROWS            equ     12                      ; … as many as are seen
@@ -272,7 +270,7 @@ press:  move.l  d1,d4                           ; x
         beq     prev
         cmp.w   #ID_PLAY,d0
         beq.s   toggle
-        cmp.w   #ID_FWD,d0
+        cmp.w   #ID_FORWARD,d0
         beq     next
         bra     none
 .list:  sub.l   #LIST_Y-1,d5                    ; a row of the list: that song
@@ -679,7 +677,7 @@ form:           incbin  "player.form"           ; its buttons (the form designer
 
         bss
 
-values:         ds.l    ID_FWD                  ; its form's values: 2 Play or Stop
+values:         ds.l    ID_FORWARD                  ; its form's values: 2 Play or Stop
 
 theme:      ds.l    1                           ; the theme's colours
 count:      ds.w    1                           ; the list: how many songs …

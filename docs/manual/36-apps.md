@@ -70,7 +70,7 @@ The answer is bits: `APP_REDRAW` (1) to be drawn again (an `EV_DRAW` follows), `
 
 ## Forms
 
-An app's window can be laid out as a form: a file (`.form`) that holds its controls, each a kind (a label, a button, a box to tick, segments, a slider, a field, a stepper, a frame), a place and size, a text, a name and an id. The form designer makes it (`HD/system/apps/designer.s`, an app): a double-click on a `.form` opens it, and File → New Form makes one in the folder in front. At its left the toolbox: pick a kind, then click on the form to put one there; Arrow chooses. A control is moved by dragging and sized by dragging its corner (the arrows step it, Shift with them sizes it, Delete takes it out, Cmd+D duplicates it); at the right its properties are typed (Name, Text, Id, X, Y, W, H; segments' texts as `One|Two|Three`) and its flags ticked, and with nothing chosen the form's title and size. Alt+S saves; the Form menu has Save, Duplicate, Delete, Bring to Front and Send to Back. `tools/form.py` shows any form (`python3 tools/form.py x.form`). The app takes it in with `incbin`, and the ROM draws it and says what was pressed, so assembler and Basic use the same form:
+An app's window can be laid out as a form: a file (`.form`) that holds its controls, each a kind (a label, a button, a box to tick, segments, a slider, a field, a stepper, a frame), a place and size, a text, a name and an id. The form designer makes it (`HD/system/apps/designer.s`, an app): a double-click on a `.form` opens it, and File → New Form makes one in the folder in front. At its left the toolbox: pick a kind, then click on the form to put one there; Arrow chooses. A control is moved by dragging and sized by dragging its corner (the arrows step it, Shift with them sizes it, Delete takes it out, Cmd+D duplicates it); at the right its properties are typed (Name, Text, Id, X, Y, W, H; segments' texts as `One|Two|Three`) and its flags ticked, and with nothing chosen the form's title and size. Alt+S saves; the Form menu has Save, Duplicate, Delete, Bring to Front and Send to Back. Saving `x.form` also writes `x_form.i` beside it, its controls' ids for assembler, a line for each control with a name and an id (`ID_PRESS        equ     1`), so a program takes them in with `include "x_form.i"` and keeps up with the form. `tools/form.py` shows any form (`python3 tools/form.py x.form`). The app takes it in with `incbin`, and the ROM draws it and says what was pressed, so assembler and Basic use the same form:
 
 ```asm
 draw:   lea     form,a0
@@ -80,7 +80,7 @@ draw:   lea     form,a0
         …
 press:  lea     form,a0                 ; D1, D2 the point
         rom     ROM_FORMHIT             ; → D0 = the id, its upper word the part
-        cmp.w   #ID_PRESS,d0
+        cmp.w   #ID_PRESS,d0            ; (from controls_form.i)
         …
 form:   incbin  "controls.form"
 values: ds.l    5

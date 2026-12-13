@@ -12,11 +12,7 @@
 
 W               equ     240                     ; its contents' size (its form's)
 H               equ     130
-ID_PRESS        equ     1                       ; its controls' ids, as its form has them
-ID_LOUD         equ     2
-ID_CHOICE       equ     3
-ID_VOLUME       equ     4
-ID_COUNT        equ     5
+        include "controls_form.i"               ; its controls' ids (ID_PRESS …), as its form has them
 
         text
 
