@@ -51,6 +51,27 @@ f_gfx_canvas:
         moveq   #0,d0
         rts
 
+; 43 GfxCanvasGet: the canvas GfxCanvas set → D0 = its pixels' address (D1 = 0), its bytes a line
+; (D1 = 1), its width (2) or its height (3): a program may draw on it itself, or with the blitter
+f_gfx_canvas_get:
+        moveq   #0,d0
+        tst.l   d1
+        bne.s   .stride
+        move.l  (sv_cvbuf).w,d0
+        rts
+.stride:
+        cmp.l   #1,d1
+        bne.s   .width
+        move.w  (sv_cvstride).w,d0
+        rts
+.width: cmp.l   #2,d1
+        bne.s   .height
+        move.w  (sv_cvw).w,d0
+        rts
+.height:
+        move.w  (sv_cvh).w,d0
+        rts
+
 ; 24 GfxClip: D1, D2 = the top left, D3, D4 = the bottom right (not included), within the canvas
 f_gfx_clip:
         tst.w   d1

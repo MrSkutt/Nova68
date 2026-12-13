@@ -1784,6 +1784,122 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void Paint_draws_fills_undoes_saves_exports_and_opens_a_picture()
+    {
+        var dir = DriveWith("b.txt", "b"u8.ToArray());
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "paint.app"), Path.Combine(dir, "system", "apps", "paint.app"));
+        // a picture made elsewhere, 4 × 2: its own palette, 1 a red not quite NovaOS's, 0 see-through
+        var foreign = new byte[32 + 8 + 8];
+        "N68I"u8.CopyTo(foreign);
+        foreach (var (at, v) in new[] { (4, 1), (6, 1), (8, 4), (10, 2), (12, 1), (18, 2) })
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(foreign.AsSpan(at), (ushort)v);
+        foreach (var (at, v) in new[] { (20, 40u), (24, 8u), (28, 8u), (32, 0u), (36, 0xFFFA0A0Au) })
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(foreign.AsSpan(at), v);
+        new byte[] { 1, 0, 1, 0, 0, 1, 0, 1 }.CopyTo(foreign, 40);
+        File.WriteAllBytes(Path.Combine(dir, "foreign.n68i"), foreign);
+        try
+        {
+            using var m = Boot(dir, "system/apps/paint.app");
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            const int ox = 91, oy = 93;                         // its contents (520 × 219 here)
+            const int px = 126;                                 // the picture's left: 320 wide, in the middle
+            void ClickAt(int x, int y) { m.Input.MouseMove(x, y); Frames(30); m.Input.MouseButton(0, true); Frames(3); m.Input.MouseButton(0, false); Frames(6); }
+            void Click(int x, int y) => ClickAt(ox + x, oy + y);
+            void Drag(int x0, int y0, int x1, int y1)
+            {
+                m.Input.MouseMove(ox + x0, oy + y0); Frames(30); m.Input.MouseButton(0, true); Frames(3);
+                for (var k = 1; k <= 6; k++) { m.Input.MouseMove(ox + x0 + (x1 - x0) * k / 6, oy + y0 + (y1 - y0) * k / 6); Frames(2); }
+                Frames(3); m.Input.MouseButton(0, false); Frames(6);
+            }
+            void Keys(params int[] codes)
+            {
+                foreach (var c in codes) { m.Input.KeyDown(c); Frames(1); }
+                Frames(2);
+                foreach (var c in codes.Reverse()) m.Input.KeyUp(c);
+                Frames(6);
+            }
+            void Type(string text)
+            {
+                for (var i = 0; i < text.Length; i += 7) { m.Input.Text(text.Substring(i, Math.Min(7, text.Length - i))); Frames(12); }
+            }
+            const int Cmd = 0xE3, Shift = 0xE1, Return = 0x28, Backspace = 0x2A, S = 0x16, Z = 0x1D, O = 0x12;
+            byte[] Saved(string name) { Keys(Cmd, S); return File.ReadAllBytes(Path.Combine(dir, name)); }
+            static byte At(byte[] n68i, int x, int y) => n68i[1056 + y * 320 + x];
+
+            Click(88 + 25 * 7 + 3, 158 + 3);                    // the cube's red (5, 0, 0): colour 226
+            Type("R");                                          // a filled rectangle
+            Drag(px + 10, 10, px + 29, 19);
+            Keys(Cmd, S); Keys(Return);                         // no file yet: its name asked, untitled.n68i
+            var pic = File.ReadAllBytes(Path.Combine(dir, "untitled.n68i"));
+            Assert.Equal("N68I"u8.ToArray(), pic[..4]);
+            Assert.Equal((226, 226, 2, 2), (At(pic, 10, 10), At(pic, 29, 19), At(pic, 30, 15), At(pic, 5, 5)));
+            Assert.Equal(0xFFFF0000u, System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(pic.AsSpan(32 + 226 * 4)));
+
+            Click(88 + 3, 158 + 3);                             // black: a rectangle round, filled inside,
+            Type("r");                                          // and an oval round
+            Drag(px + 40, 40, px + 60, 60);
+            Type("f");
+            Click(px + 50, 50);
+            Type("o");
+            Drag(px + 100, 40, px + 140, 80);
+            Keys(Cmd, Z);                                       // the oval undone
+            pic = Saved("untitled.n68i");
+            Assert.Equal((76, 76, 76, 2, 2), (At(pic, 50, 50), At(pic, 40, 50), At(pic, 60, 60), At(pic, 70, 70), At(pic, 100, 60)));
+            Keys(Cmd, Shift, Z);                                // and done again: round, not filled
+            pic = Saved("untitled.n68i");
+            Assert.Equal((76, 76, 2), (At(pic, 100, 60), At(pic, 140, 60), At(pic, 120, 60)));
+            Assert.Equal((76, 76), (At(pic, 120, 40), At(pic, 120, 80)));
+
+            ClickAt(295, 8);                                    // Picture → Export PNG: untitled.png
+            ClickAt(300, 21 + 3 * 17 + 8);
+            Keys(Return);
+            var png = File.ReadAllBytes(Path.Combine(dir, "untitled.png"));
+            Assert.Equal(new byte[] { 0x89, 0x50, 0x4E, 0x47, 13, 10, 26, 10 }, png[..8]);
+            var chunks = new Dictionary<string, byte[]>();
+            var idat = new MemoryStream();
+            for (var at = 8; at < png.Length;)
+            {
+                var len = (int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(at));
+                var kind = System.Text.Encoding.ASCII.GetString(png, at + 4, 4);
+                Assert.Equal(Crc(png[(at + 4)..(at + 8 + len)]), System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(at + 8 + len)));
+                chunks[kind] = png[(at + 8)..(at + 8 + len)];
+                if (kind == "IDAT") idat.Write(chunks[kind]);
+                at += 12 + len;
+            }
+            Assert.Equal(new byte[] { 0, 0, 1, 64, 0, 0, 0, 180, 8, 3, 0, 0, 0 }, chunks["IHDR"]);
+            Assert.Equal(new byte[] { 255, 0, 0 }, chunks["PLTE"][(226 * 3)..(226 * 3 + 3)]);
+            Assert.Equal(new byte[] { 0 }, chunks["tRNS"]);
+            Assert.True(chunks.ContainsKey("IEND"));
+            idat.Position = 0;
+            var raw = new MemoryStream();
+            using (var z = new System.IO.Compression.ZLibStream(idat, System.IO.Compression.CompressionMode.Decompress)) z.CopyTo(raw);
+            var rows = raw.ToArray();
+            Assert.Equal(180 * 321, rows.Length);
+            Assert.Equal((0, 226, 76, 2), (rows[15 * 321], rows[15 * 321 + 1 + 15], rows[50 * 321 + 1 + 50], rows[5 * 321 + 1 + 5]));
+
+            Keys(Cmd, O);                                       // a picture made elsewhere opened by its name
+            for (var i = 0; i < "/untitled.n68i".Length; i++) Keys(Backspace);
+            Type("/foreign.n68i");
+            Keys(Return);
+            var opened = Saved("foreign.n68i");                 // saved again: NovaOS's colours, its red the cube's
+            Assert.Equal((4, 2), (opened[9], opened[11]));
+            Assert.Equal(new byte[] { 226, 0, 226, 0, 0, 226, 0, 226 }, opened[1056..1064]);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Paint_is_byte_for_byte_the_app_rmac_builds()
+    {
+        var options = new AssemblerOptions();
+        options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
+        var dir = Path.Combine(Root(), "HD", "system", "apps");
+        var r = M68kAssembler.AssembleFile(Path.Combine(dir, "paint.s"), options);
+        Assert.True(r.Success, string.Join("\n", r.Errors));
+        Assert.Equal(File.ReadAllBytes(Path.Combine(dir, "paint.app")), r.Output);
+    }
+
+    [Fact]
     public void The_terminal_is_byte_for_byte_the_app_rmac_builds()
     {
         var options = new AssemblerOptions();

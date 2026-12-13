@@ -405,6 +405,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `ROM_FORMDRAW` | `40` | A0 = a form (.form), A1 = its values (a long for each id, from 1) or 0, |
 | `ROM_FORMHIT` | `41` | A0 = a form, D1, D2 = a point → D0 = the id there (0 none), in its upper |
 | `ROM_FORMFIND` | `42` | A0 = a form, D1 = an id → D0 = its control (CTL_…), or 0 |
+| `ROM_GFXCANVASGET` | `43` | D1 = 0 → D0 = the canvas's pixels (its top left), 1 its bytes a line, |
 | `FORM_MAGIC` | `0` | L  "NFRM" |
 | `FORM_VERSION` | `4` | W  1 |
 | `FORM_W` | `6` | W  its size: the window's contents |
