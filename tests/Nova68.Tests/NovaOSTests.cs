@@ -484,9 +484,9 @@ public class NovaOSTests
             Assert.Equal("xone\ntwo\nthree\none\ntwo\n", Saved());
             Keys(Cmd, Z); Keys(Cmd, Z);                             // the paste and the typing undone
             Assert.Equal("", Saved());
-            // File → New Basic Program: untitled.bas, from a start that runs, beside the text in front
-            m.Input.MouseMove(100, 8); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(2);
-            m.Input.MouseMove(130, 18 + 3 + 5 * 17 + 7 + 17 + 8); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(10);
+            // New → Basic Program: untitled.bas, from a start that runs, beside the text in front
+            m.Input.MouseMove(138, 8); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(2);
+            m.Input.MouseMove(160, 18 + 3 + 17 + 7 + 8); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(10);
             Assert.Contains("PRINT \"Hello from a new program!\"", File.ReadAllText(Path.Combine(dir, "untitled.bas")));
         }
         finally { Directory.Delete(dir, true); }
@@ -1407,11 +1407,11 @@ public class NovaOSTests
             void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
             void Click(int x, int y) { m.Input.MouseMove(x, y); Frames(40); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6); }
             // Apps: Designer, Editor, Player (the drive's system/apps), an item 17 high from 3 under the bar
-            Click(215, 8);
-            Click(235, 18 + 3 + 2 * 17 + 8);                    // Player: opened
+            Click(250, 8);
+            Click(270, 18 + 3 + 2 * 17 + 8);                    // Player: opened
             Assert.Equal(["/system/apps/player.app"], loaded);
-            Click(215, 8);
-            Click(235, 18 + 3 + 2 * 17 + 8);                    // again: brought to the front, not opened again
+            Click(250, 8);
+            Click(270, 18 + 3 + 2 * 17 + 8);                    // again: brought to the front, not opened again
             Assert.Single(loaded);
         }
         finally { Directory.Delete(dir, true); }
@@ -1460,6 +1460,42 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void The_editor_without_a_file_is_typed_in_and_saved_under_a_name_it_asks_for()
+    {
+        var dir = DriveWith("a.txt", "a"u8.ToArray());
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Click(int x, int y) { m.Input.MouseMove(x, y); Frames(40); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6); }
+            void Keys(int mod, int key)
+            {
+                if (mod != 0) m.Input.KeyDown(mod);
+                m.Input.KeyDown(key); Frames(2); m.Input.KeyUp(key);
+                if (mod != 0) m.Input.KeyUp(mod);
+                Frames(4);
+            }
+            const int Alt = 0xE2, Shift = 0xE1, Return = 0x28, S = 0x16;
+            Click(250, 8); Click(270, 18 + 3 + 17 + 8);         // Apps → Editor: no file
+            m.Input.Text("hello"); Frames(4);
+            Keys(Alt, S);                                       // its name asked: untitled.txt, typed over
+            m.Input.Text("b.txt"); Frames(4);                       // (7 letters a burst at most)
+            Keys(0, Return);
+            Assert.Equal("hello", File.ReadAllText(Path.Combine(dir, "b.txt")));
+            m.Input.Text("!"); Frames(4);                       // then Alt+S saves it there
+            Keys(Alt, S);
+            Assert.Equal("hello!", File.ReadAllText(Path.Combine(dir, "b.txt")));
+            m.Input.KeyDown(Shift); Keys(Alt, S); m.Input.KeyUp(Shift);   // Save As onto a.txt: Return again replaces it
+            m.Input.Text("a.txt"); Frames(4);
+            Keys(0, Return);
+            Assert.Equal("a", File.ReadAllText(Path.Combine(dir, "a.txt")));
+            Keys(0, Return);
+            Assert.Equal("hello!", File.ReadAllText(Path.Combine(dir, "a.txt")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void A_click_on_the_menu_bar_right_of_the_last_menu_opens_none()
     {
         var dir = DriveWith("x", []);
@@ -1474,11 +1510,11 @@ public class NovaOSTests
                 m.Input.MouseButton(0, false); Frames(4);
             }
             bool Open() => Enumerable.Range(150, 200).Any(x => Pixel(m, x, 2) == 0x3478F6);   // a menu's name lit
-            Click(245, 8);                                      // right of Apps, the last
+            Click(280, 8);                                      // right of Apps, the last
             Assert.False(Open());
             Click(560, 8);
             Assert.False(Open());
-            Click(215, 8);                                      // Apps itself
+            Click(250, 8);                                      // Apps itself
             Assert.True(Open());
         }
         finally { Directory.Delete(dir, true); }

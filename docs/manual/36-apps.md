@@ -72,7 +72,7 @@ NovaOS calls the event routine with D0 = what happened, D1, D2 and D3 its values
 | `EV_DRAG` (9) | Each frame the button is held after a press in it | D1, D2 = the pointer (outside its contents too) |
 | `EV_LEAVE` (10) | NovaOS makes way for a program, or starts again | – (save what must be saved) |
 
-The answer is bits: `APP_REDRAW` (1) to be drawn again (an `EV_DRAW` follows), `APP_CLOSE` (2) to close its window, `APP_STAY` (4) to keep it open when it closes, `APP_RUN` (8) to run the program A0 names (a source is built first, an app opened), or 0.
+The answer is bits: `APP_REDRAW` (1) to be drawn again (an `EV_DRAW` follows), `APP_CLOSE` (2) to close its window, `APP_STAY` (4) to keep it open when it closes, `APP_RUN` (8) to run the program A0 names (a source is built first, an app opened), `APP_RELOAD` (16) when it has saved or made a file, so that NovaOS's folder windows read their folders again and show it, or 0.
 
 ## Forms
 

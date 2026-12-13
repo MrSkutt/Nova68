@@ -200,6 +200,7 @@ APP_CLOSE       equ     2               ; close my window
 APP_STAY        equ     4               ; (to EV_CLOSE) not yet: my window stays open, in front
 APP_RUN         equ     8               ; run the program A0 (its path from the drive's top; a source is built
                                         ;   first, if it has to be, and an app opened)
+APP_RELOAD      equ     16              ; files changed (one saved, made): NovaOS's folders read again
 
 ; Modes for ROM_OPEN
 MODE_READ       equ     0

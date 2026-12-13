@@ -5,7 +5,8 @@
 ; The lines are numbered; text is typed in, chosen by dragging, a double-click (a word), Shift with
 ; a click or the moving keys, and saved, built and run with Devpac's keys:
 ;
-;   Alt+S saves, Alt+A assembles (saved first, its first error shown at its line), Alt+X runs,
+;   Alt+S saves (a text without a file, or Shift+Alt+S: its name asked in the status line, from
+;   the drive's top; Return saves it, again if there is a file of that name), Alt+A assembles (saved first, its first error shown at its line), Alt+X runs,
 ;   Alt+F finds (a field in the status line: the text is found as it is typed, Return finds the
 ;   next, Shift+Return the one before, Esc is done, every place it is lit), Alt+N finds the next
 ;   again (Shift+Alt+N the one before), Alt+G goes to a line, Alt+T and Alt+B to the top and the
@@ -77,6 +78,8 @@ M_FIND          equ     4
 M_NEXT          equ     5
 M_PREV          equ     6
 M_GOTO          equ     7
+M_SAVEAS        equ     8
+NAME_MAX        equ     (PATH-2)                ; a name to save as, its bytes at most (/ before it)
 
         text
 
@@ -217,8 +220,6 @@ file:   move.l  d1,a2
 
 ; Its window closes: with changes, asked first (and kept open)
 close:  tst.w   modified
-        beq     none
-        tst.b   keep
         beq     none
         move.w  #1,asking
         clr.w   bar
@@ -413,10 +414,13 @@ status: bsr     text_box
         moveq   #C_TEXT,d3
         rom     ROM_GFXTEXT
 .done:  rts
-.bar:   move.l  d7,d6                           ; "Find:" or "Line:", the field after it
+.bar:   move.l  d7,d6                           ; "Find:", "Line:" or "Save as:", the field after it
         add.w   #(STATUS_H-FONT_H)/2,d7
         lea     txt_find,a0
         cmp.w   #1,bar
+        beq.s   .label
+        lea     txt_saveas,a0
+        cmp.w   #3,bar
         beq.s   .label
         lea     txt_goto,a0
 .label: moveq   #8,d1
@@ -446,6 +450,9 @@ status: bsr     text_box
         moveq   #0,d4
         lea     txt_findhelp,a0
         cmp.w   #1,bar
+        beq.s   .help
+        lea     txt_savehelp,a0
+        cmp.w   #3,bar
         beq.s   .help
         lea     txt_gotohelp,a0
 .help:  move.l  msg,d0
@@ -962,7 +969,13 @@ ask_answer:
         beq     redraw_only
         tst.w   d0
         beq.s   .close
-        bsr     save_text
+        tst.b   keep                            ; no file: its name asked, closed when it is saved
+        bne.s   .save
+        move.w  #1,closing
+        moveq   #3,d0
+        bsr     open_bar
+        bra     redraw_only
+.save:  bsr     save_text
         bne     redraw
 .close: clr.w   modified
         moveq   #APP_CLOSE,d0
@@ -1131,7 +1144,14 @@ alt_key:
         moveq   #1,d0
 .top:   bsr     ed_top_end
         bra     goal_kept
-.menu:  cmp.w   #M_NEXT,d3                      ; Shift+Alt+N: the one before
+.menu:  cmp.w   #M_SAVE,d3                      ; Shift+Alt+S: Save As
+        bne.s   .notsave
+        btst    #0,d4
+        beq.s   .do
+        moveq   #M_SAVEAS,d3
+        bra.s   .do
+.notsave:
+        cmp.w   #M_NEXT,d3                      ; Shift+Alt+N: the one before
         bne.s   .do
         btst    #0,d4
         beq.s   .do
@@ -1175,12 +1195,25 @@ ask_keys:
 
 ; ── The field in the status line: finding, going to a line ────────────────
 
-; Opened: D0 = 1 find (the text found last, all of it chosen), 2 a line
+; Opened: D0 = 1 find (the text found last, all of it chosen), 2 a line, 3 a name to save as (its
+; file's, or untitled.txt, all chosen)
 open_bar:
         move.w  d0,bar
         clr.l   msg
         clr.w   fresh
+        clr.w   replace
         clr.b   field
+        cmp.w   #3,d0
+        bne.s   .notname
+        lea     keep,a0
+        tst.b   (a0)
+        bne.s   .name
+        lea     txt_untitled,a0
+.name:  lea     field,a1
+        bsr     copy
+        move.w  #1,fresh
+        rts
+.notname:
         cmp.w   #1,d0
         bne.s   .done
         lea     find_text,a0
@@ -1207,6 +1240,11 @@ bar_keys:
         blo     none
         cmp.l   #127,d1
         beq     none
+        cmp.w   #3,bar                          ; a name: only ASCII
+        bne.s   .notname
+        cmp.l   #127,d1
+        bhi     none
+.notname:
         cmp.w   #2,bar                          ; a line: only its digits
         bne.s   .put
         cmp.l   #'0',d1
@@ -1226,7 +1264,11 @@ bar_keys:
         move.l  a1,d0
         sub.l   #field,d0
         add.l   d1,d0
-        cmp.l   #FIND_MAX,d0
+        moveq   #FIND_MAX,d2
+        cmp.w   #3,bar
+        bne.s   .max
+        moveq   #NAME_MAX,d2
+.max:   cmp.l   d2,d0
         bhi     none
         lea     utf_buf,a0
         subq.w  #1,d1
@@ -1238,6 +1280,7 @@ bar_keys:
         cmp.w   #KEY_ESC,d2
         bne.s   .notesc
         clr.w   bar
+        clr.w   closing
         clr.l   msg
         bra     redraw_only
 .notesc:
@@ -1259,7 +1302,9 @@ bar_keys:
         beq.s   .doit
         cmp.w   #KEY_ENTER,d2
         bne     none
-.doit:  cmp.w   #1,bar
+.doit:  cmp.w   #3,bar
+        beq     save_as
+        cmp.w   #1,bar
         bne.s   .line
         moveq   #1,d0                           ; the next (with Shift: the one before)
         btst    #0,d4
@@ -1285,8 +1330,63 @@ bar_keys:
         bsr     go_line
         bra     redraw
 
+; The name in the field (from the drive's top, as NovaOS's paths: / first): the text saved as it
+; (Return again when another file has that name), the window closed after it if it was closing
+save_as:
+        lea     field,a0
+.slash: cmp.b   #'/',(a0)                       ; (its own / first, whatever was typed)
+        bne.s   .named
+        addq.l  #1,a0
+        bra.s   .slash
+.named: tst.b   (a0)
+        beq     beep_none
+        lea     new_path,a1
+        move.b  #'/',(a1)+
+        bsr     copy
+        lea     new_path,a0
+        lea     keep,a1
+        bsr     same_text
+        beq.s   .write
+        tst.w   replace
+        bne.s   .write
+        lea     new_path,a0                     ; there already: asked
+        moveq   #MODE_READ,d1
+        rom     ROM_OPEN
+        tst.l   d0
+        bmi.s   .write
+        move.l  d0,d1
+        rom     ROM_CLOSE
+        move.w  #1,replace
+        bsr     beep
+        move.l  #txt_exists,msg
+        bra     redraw_only
+.write: lea     keep,a0                         ; (its own name kept, if it cannot be saved)
+        lea     old_path,a1
+        bsr     copy
+        lea     new_path,a0
+        lea     keep,a1
+        bsr     copy
+        bsr     save_text
+        beq.s   .saved
+        lea     old_path,a0
+        lea     keep,a1
+        bsr     copy
+        bsr     make_title
+        bra     redraw_only
+.saved: clr.w   bar
+        clr.w   replace
+        tst.w   closing
+        bne.s   .close
+        bsr     changed
+        moveq   #APP_REDRAW|APP_RELOAD,d0       ; (NovaOS's folders show it)
+        rts
+.close: clr.w   closing
+        moveq   #APP_CLOSE|APP_RELOAD,d0
+        rts
+
 ; The field changed: finding, the text found as it is typed, from where it started
 field_changed:
+        clr.w   replace
         clr.l   msg
         cmp.w   #1,bar
         bne     redraw_only
@@ -1446,11 +1546,19 @@ menu_chosen:
         clr.l   msg
         cmp.w   #M_SAVE,d1
         bne.s   .notsave
-        tst.b   keep
-        beq     beep_none
+        tst.b   keep                            ; no file: its name asked
+        beq.s   .saveas
         bsr     save_text
         bra     redraw
 .notsave:
+        cmp.w   #M_SAVEAS,d1
+        bne.s   .notsaveas
+.saveas:
+        clr.w   closing
+        moveq   #3,d0
+        bsr     open_bar
+        bra     redraw_only
+.notsaveas:
         cmp.w   #M_FIND,d1
         bne.s   .notfind
         moveq   #1,d0
@@ -1595,9 +1703,9 @@ load_text:
 .done:  movem.l (sp)+,d0-d1/a0-a1
         rts
 
-; The text saved → Z set if it was (a beep and a message if not)
+; The text saved → D0 = 0 and Z set if it was (−1, a beep and a message if not)
 save_text:
-        movem.l d0-d3/a0,-(sp)
+        movem.l d1-d3/a0,-(sp)
         lea     keep,a0
         moveq   #MODE_WRITE,d1
         rom     ROM_OPEN
@@ -1622,7 +1730,7 @@ save_text:
 .fail:  bsr     beep
         move.l  #txt_notsaved,msg
         moveq   #-1,d0
-.done:  movem.l (sp)+,d0-d3/a0
+.done:  movem.l (sp)+,d1-d3/a0
         tst.l   d0
         rts
 
@@ -1685,16 +1793,12 @@ ed_show:
         movem.l (sp)+,d0-d4
         rts
 
-; Z clear (and a beep, and why) if the text cannot be changed: too large, or no file
+; Z clear (and a beep, and why) if the text cannot be changed: too large
 locked: move.l  d0,-(sp)
-        tst.b   keep
-        bne.s   .file
-        move.l  #txt_nofile,msg
-        bra.s   .no
-.file:  tst.w   ro
+        tst.w   ro
         beq.s   .free
         move.l  #txt_toolarge,msg
-.no:    bsr     beep
+        bsr     beep
         move.l  (sp)+,d0
         andi.b  #$FB,ccr                        ; (Z clear)
         rts
@@ -2821,6 +2925,8 @@ beep:   movem.l d0/a0,-(sp)
 menu:   dc.l    txt_menu
         dc.w    M_SAVE
         dc.l    txt_m_save
+        dc.w    M_SAVEAS
+        dc.l    txt_m_saveas
         dc.w    0
         dc.l    0
         dc.w    M_ASSEMBLE
@@ -2841,6 +2947,11 @@ menu:   dc.l    txt_menu
 
 txt_menu:       dc.b    "Text",0
 txt_m_save:     dc.b    "Save",9,"Alt+S",0
+txt_m_saveas:   dc.b    "Save As",9,"Shift+Alt+S",0
+txt_saveas:     dc.b    "Save as:",0
+txt_savehelp:   dc.b    "Return: save   Esc: not",0
+txt_exists:     dc.b    "There is one: Return replaces it",0
+txt_untitled:   dc.b    "untitled.txt",0
 txt_m_assemble: dc.b    "Assemble",9,"Alt+A",0
 txt_m_run:      dc.b    "Run",9,"Alt+X",0
 txt_m_find:     dc.b    "Find",9,"Alt+F",0
@@ -2863,7 +2974,6 @@ txt_cannotbuild:
                 dc.b    "Could not be built",0
 txt_notfound:   dc.b    "Not found",0
 txt_toolarge:   dc.b    "Too large to be changed",0
-txt_nofile:     dc.b    "No file: open one from NovaOS, or drop it here",0
 txt_ask:        dc.b    "Save the changes before it closes?",0
 txt_save:       dc.b    "Save",0
 txt_cancel:     dc.b    "Cancel",0
@@ -2908,7 +3018,11 @@ blink:      ds.w    1
 dragging:   ds.w    1                           ; the button held: 1 choosing, 2 the thumb, 3 pages
 drag_dy:    ds.w    1
 page_dir:   ds.w    1
-bar:        ds.w    1                           ; the status line's field: 1 find, 2 a line, 0 none
+bar:        ds.w    1                           ; the status line's field: 1 find, 2 a line, 3 a name, 0 none
+replace:    ds.w    1                           ; the name is another file's: Return again replaces it
+closing:    ds.w    1                           ; its name asked as it closes: closed once saved
+new_path:   ds.b    PATH                        ; (the name to save as …
+old_path:   ds.b    PATH                        ; … and its own, kept if that fails)
 fresh:      ds.w    1                           ; its text all chosen: typing replaces it
 find_len:   ds.w    1
 asking:     ds.w    1                           ; closing: changes to be saved?
@@ -2918,7 +3032,7 @@ name_buf:   ds.b    PATH
 line_buf:   ds.b    PATH
 num_buf:    ds.b    12
 utf_buf:    ds.b    4
-field:      ds.b    FIND_MAX+4
+field:      ds.b    PATH+4
 find_text:  ds.b    FIND_MAX+4
 find_low:   ds.b    FIND_MAX+4
 ind_buf:    ds.b    80

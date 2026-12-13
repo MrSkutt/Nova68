@@ -236,9 +236,9 @@ ACT_FWD         equ     (ACT_BACK+1)
 BACK_X          equ     64                      ; the back button in a folder window's title bar
 
 ; what the menu bar holds
-MENUS           equ     6                       ; NovaOS's five, and the one an app in front has
-APPS_MENU       equ     4                       ; Apps: those in system/apps, read as it opens
-APP_SLOT        equ     5                       ; (the app's: there when bar_menus is 6)
+MENUS           equ     7                       ; NovaOS's six, and the one an app in front has
+APPS_MENU       equ     5                       ; Apps: those in system/apps, read as it opens
+APP_SLOT        equ     6                       ; (the app's: there when bar_menus is 7)
 APPS_MAX        equ     20                      ; the apps the Apps menu lists, at most
 ACT_NOAPPS      equ     99                      ; (its item when there are none)
 ACT_APP0        equ     100                     ; its items: an app opened
@@ -4841,10 +4841,13 @@ app_event:
         movem.l (sp)+,d1-d7/a0-a6
         rts
 
-; Its answer D0 for window A3: a program run, closed, or drawn again
+; Its answer D0 for window A3: the folders read again, a program run, closed, or drawn again
 app_answer:
         movem.l d0-d1/d7/a0,-(sp)
-        btst    #3,d0
+        btst    #4,d0                           ; (files changed: the folders read again)
+        beq.s   .same
+        bsr     reload_folders
+.same:  btst    #3,d0
         beq.s   .norun
         bsr     app_run
         bra.s   .done
@@ -12519,9 +12522,9 @@ screen_blit_scaled:
 ; ════════════════════════════════════════════════════════════════════════
 
 menu_titles:                                    ; (the last: the app's in front, if it has one)
-        dc.l    txt_m_novaos,txt_m_file,txt_m_edit,txt_m_view,txt_m_apps,0
+        dc.l    txt_m_novaos,txt_m_file,txt_m_new,txt_m_edit,txt_m_view,txt_m_apps,0
 menu_items:
-        dc.l    items_novaos,items_file,items_edit,items_view,apps_items,0
+        dc.l    items_novaos,items_file,items_new,items_edit,items_view,apps_items,0
 items_novaos:
         dc.w    ACT_ABOUT
         dc.l    txt_i_about
@@ -12551,14 +12554,6 @@ items_file:
         dc.l    txt_i_minimize
         dc.w    0
         dc.l    0
-        dc.w    ACT_NEWFOLDER
-        dc.l    txt_i_newfolder
-        dc.w    ACT_NEWBAS
-        dc.l    txt_i_newbas
-        dc.w    ACT_NEWASM
-        dc.l    txt_i_newasm
-        dc.w    ACT_NEWFORM
-        dc.l    txt_i_newform
         dc.w    ACT_RENAME
         dc.l    txt_i_rename
         dc.w    ACT_DUPLICATE
@@ -12579,6 +12574,18 @@ items_file:
         dc.l    txt_i_up
         dc.w    ACT_DRIVE
         dc.l    txt_i_drive
+        dc.w    -1
+items_new:                                      ; New: in the folder in front
+        dc.w    ACT_NEWFOLDER
+        dc.l    txt_n_folder
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_NEWBAS
+        dc.l    txt_n_bas
+        dc.w    ACT_NEWASM
+        dc.l    txt_n_asm
+        dc.w    ACT_NEWFORM
+        dc.l    txt_n_form
         dc.w    -1
 items_edit:
         dc.w    ACT_UNDO
@@ -12833,6 +12840,11 @@ txt_i_fwd:      dc.b    "Forward",9,"Cmd+]",0
 txt_i_drive:    dc.b    "Nova HD",0
 txt_m_view:     dc.b    "View",0
 txt_m_apps:     dc.b    "Apps",0
+txt_m_new:      dc.b    "New",0
+txt_n_folder:   dc.b    "Folder",9,"Shift+Cmd+N",0
+txt_n_bas:      dc.b    "Basic Program",0
+txt_n_asm:      dc.b    "Assembler Source",0
+txt_n_form:     dc.b    "Form",0
 txt_noapps:     dc.b    "No apps in system/apps",0
 txt_i_icons:    dc.b    "as Icons",0
 txt_i_listv:    dc.b    "as List",0
