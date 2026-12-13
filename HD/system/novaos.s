@@ -1283,9 +1283,9 @@ update_clock:
         movem.l d0-d3/a0,-(sp)
         move.l  frame,d0
         and.w   #31,d0
-        bne.s   .done
+        bne     .done
         lea     HOST,a0
-        clr.l   HOST_ARG0(a0)
+        move.l  #clock_date,HOST_ARG0(a0)       ; (and the date: year.w, month.b, day.b, weekday.b)
         move.l  #HOST_TIME,HOST_CMD(a0)
         move.l  HOST_RESULT(a0),d0
         move.w  d0,d1
@@ -1295,9 +1295,45 @@ update_clock:
         lsl.w   #8,d2
         or.w    d1,d2
         cmp.w   clock,d2
-        beq.s   .done
+        beq     .done
         move.w  d2,clock
-        lea     clock_text,a0
+        lea     clock_text,a0                   ; "Sat 13 Dec  15:27"
+        moveq   #0,d3
+        move.b  clock_date+4,d3                 ; the day of the week (0 Sunday)
+        cmp.w   #6,d3
+        bhi.s   .noday
+        mulu.w  #3,d3
+        lea     day_names,a1
+        add.l   d3,a1
+        move.b  (a1)+,(a0)+
+        move.b  (a1)+,(a0)+
+        move.b  (a1)+,(a0)+
+        move.b  #' ',(a0)+
+.noday: moveq   #0,d3                           ; the day of the month
+        move.b  clock_date+3,d3
+        divu.w  #10,d3
+        tst.w   d3
+        beq.s   .one
+        add.b   #'0',d3
+        move.b  d3,(a0)+
+.one:   swap    d3
+        add.b   #'0',d3
+        move.b  d3,(a0)+
+        move.b  #' ',(a0)+
+        moveq   #0,d3                           ; the month
+        move.b  clock_date+2,d3
+        subq.w  #1,d3
+        cmp.w   #11,d3
+        bhi.s   .nomonth
+        mulu.w  #3,d3
+        lea     month_names,a1
+        add.l   d3,a1
+        move.b  (a1)+,(a0)+
+        move.b  (a1)+,(a0)+
+        move.b  (a1)+,(a0)+
+.nomonth:
+        move.b  #' ',(a0)+
+        move.b  #' ',(a0)+
         and.l   #$FF,d0
         divu.w  #10,d0
         add.b   #'0',d0
@@ -12627,6 +12663,9 @@ txt_h_date:     dc.b    "Modified",0
 txt_dashes:     dc.b    "--",0
 ext_png:        dc.b    "png",0
 ext_app:        dc.b    "app",0
+day_names:      dc.b    "SunMonTueWedThuFriSat"
+month_names:    dc.b    "JanFebMarAprMayJunJulAugSepOctNovDec"
+        even
 ext_n68:        dc.b    "n68",0
 txt_textname:   dc.b    "a.txt",0               ; (its app opens texts)
 ext_n68i:       dc.b    "n68i",0
@@ -12840,7 +12879,8 @@ dock_namebuf: ds.b  64
 thumbs:     ds.b    MAX_WIN*DOCK_ICON*DOCK_ICON ; the windows' small pictures, 32 × 32 each
 zorder:     ds.b    MAX_WIN
 cfg_dirty:  ds.b    1                           ; the windows changed since novaos.cfg was written
-clock_text: ds.b    8
+clock_text: ds.b    24                          ; "Sat 13 Dec  15:27"
+clock_date: ds.b    6                           ; year.w, month.b, day.b, weekday.b (HOST_TIME)
 line_buf:   ds.b    64
 title_buf:  ds.b    64
 path_buf:   ds.b    PATH_MAX*2
