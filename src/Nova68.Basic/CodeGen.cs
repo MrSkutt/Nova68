@@ -213,14 +213,23 @@ public sealed class CodeGen
         tail.AppendLine($"nb_ctl_count equ {app.Ids}");
         tail.AppendLine($"nb_form: incbin \"{app.Path.Replace("\\", "/")}\"");
         tail.AppendLine("        even");
-        tail.Append("nb_clicks:");
-        for (var id = 1; id <= Math.Max(1, app.Ids); id++)
+        foreach (var (table, suffix) in new[] { ("nb_clicks", "_CLICK"), ("nb_changes", "_CHANGE"), ("nb_enters", "_ENTER") })
         {
-            var proc = app.Controls.Where(c => c.Id == id).Select(c => IdName(c.Name) + "_CLICK")
-                .FirstOrDefault(p => _procs.TryGetValue(p, out var d) && !d.IsFunction && d.Params.Count == 0);
-            tail.AppendLine($"        dc.l    {(proc is null ? "0" : ProcLabel(proc))}");
+            tail.Append(table + ":");
+            for (var id = 1; id <= Math.Max(1, app.Ids); id++)
+            {
+                var proc = app.Controls.Where(c => c.Id == id).Select(c => IdName(c.Name) + suffix)
+                    .FirstOrDefault(p => _procs.TryGetValue(p, out var d) && !d.IsFunction && d.Params.Count == 0);
+                tail.AppendLine($"        dc.l    {(proc is null ? "0" : ProcLabel(proc))}");
+            }
         }
         tail.AppendLine($"nb_tick: dc.l    {(_procs.TryGetValue("TICK", out var t) && !t.IsFunction && t.Params.Count == 0 ? ProcLabel("TICK") : "0")}");
+        // PROC Key(C%, K%): the character typed, or the key pressed (two whole numbers)
+        var key = _procs.TryGetValue("KEY", out var k) && !k.IsFunction && k.Params.Count == 2
+            && k.Params.All(p => TypeOfName(p) == BType.Int);
+        if (_procs.ContainsKey("KEY") && !key)
+            _errors.Add(new BasicError(k!.Line, "PROC Key takes two whole numbers: PROC Key(C%, K%)"));
+        tail.AppendLine($"nb_keyproc: dc.l    {(key ? ProcLabel("KEY") : "0")}");
     }
     private string Label() => $"nb_{++_unique}";
 
@@ -1691,7 +1700,8 @@ public sealed class CodeGen
         ["LEFT$"] = BType.Str, ["RIGHT$"] = BType.Str, ["MID$"] = BType.Str, ["CHR$"] = BType.Str, ["STR$"] = BType.Str,
         ["HEX$"] = BType.Str, ["HEX"] = BType.Str, ["UPPER$"] = BType.Str, ["LOWER$"] = BType.Str, ["SPACE$"] = BType.Str,
         ["STRING$"] = BType.Str, ["TRIM$"] = BType.Str, ["REPEAT$"] = BType.Str, ["REPLACE$"] = BType.Str,
-        ["WORD$"] = BType.Str, ["INKEY$"] = BType.Str, ["CONTROL"] = BType.Int,
+        ["WORD$"] = BType.Str, ["INKEY$"] = BType.Str, ["CONTROL"] = BType.Int, ["CONTROL$"] = BType.Str,
+        ["KEYCODE"] = BType.Int,
         ["KEYSTATE"] = BType.Int, ["JOYSTATE"] = BType.Int, ["JOYAXIS"] = BType.Int,
         ["MOUSEX"] = BType.Int, ["MOUSEY"] = BType.Int, ["MOUSEKEY"] = BType.Int, ["MOUSEWHEEL"] = BType.Int,
         ["POINT"] = BType.Int, ["HITBOX"] = BType.Int, ["HIT"] = BType.Int, ["HITCIRCLE"] = BType.Int,
@@ -2192,6 +2202,17 @@ public sealed class CodeGen
                 if (_app is null) Error(c.Line, "CONTROL is for an app: APP \"window.form\" first");
                 Args(c, (BType.Int, "d0"));
                 Emit("        bsr     rt_ctl_get");
+                return BType.Int;
+            case "CONTROL$":
+                if (_app is null) Error(c.Line, "CONTROL$ is for an app: APP \"window.form\" first");
+                Args(c, (BType.Int, "d0"));
+                Emit("        bsr     rt_ctl_gets");
+                return BType.Str;
+            case "KEYCODE":
+                // KEYCODE("Left"): the key's code, as PROC Key's K% has it
+                if (c.Args.Count != 1 || c.Args[0] is not StrExpr kn)
+                    throw new BasicError(c.Line, "KEYCODE takes the key's name in quotation marks, for example KEYCODE(\"Return\")");
+                Emit($"        move.l  #{Keys.Code(kn.Value) ?? throw new BasicError(c.Line, $"Unknown key \"{kn.Value}\" (see the key names in docs/manual/44-basic-input-files.md)")},d0");
                 return BType.Int;
             case "TRACKPOS" or "TRACKROW":
                 Emit($"        moveq   #{(name == "TRACKROW" ? 1 : 0)},d1");

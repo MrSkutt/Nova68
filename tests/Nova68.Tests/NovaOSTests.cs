@@ -1262,6 +1262,45 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void A_Basic_apps_field_is_typed_into_and_its_other_keys_come_to_PROC_Key()
+    {
+        var folder = Path.Combine(Root(), "HD", "examples", "apps", "greeter");
+        var dir = DriveWith("greeter.bas", File.ReadAllBytes(Path.Combine(folder, "greeter.bas")));
+        File.Copy(Path.Combine(folder, "greeter.form"), Path.Combine(dir, "greeter.form"));
+        try
+        {
+            using var m = Boot(dir);
+            m.Host.Builder = (src, prg) => Nova68.Basic.ProgramBuilder.Build(src, prg, [Path.Combine(Root(), "sdk")]);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Click(int x, int y) { m.Input.MouseMove(x, y); Frames(40); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(4); }
+            void Key(int code) { m.Input.KeyDown(code); Frames(2); m.Input.KeyUp(code); Frames(4); }
+            bool Shows(string text)
+            {
+                var ram = m.Bus.Ram;
+                var key = System.Text.Encoding.ASCII.GetBytes(text + " ");
+                for (var i = 0x1000000; i < ram.Length - key.Length; i++)
+                    if (ram[i] == key[0] && ram.AsSpan(i, key.Length).SequenceEqual(key)) return true;
+                return false;
+            }
+            m.Input.MouseMove(221, 90); Frames(2);              // greeter.bas double-clicked: built, opened
+            for (var k = 0; k < 2; k++) { m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(2); }
+            Frames(30);
+            // its window in the middle: 260 × 120 contents from 190, 139; its field pressed, typed into
+            Click(190 + 80, 139 + 41);
+            m.Input.Text("Adam"); Frames(4);
+            Assert.True(Shows("4 letters"));
+            Key(0x2A);                                          // Backspace
+            Assert.True(Shows("Ada"));
+            Assert.True(Shows("3 letters"));
+            Key(0x28);                                          // Return: PROC Name_Enter
+            Assert.True(Shows("Hello, Ada!"));
+            Key(0x29);                                          // Esc: PROC Key, END: closed
+            Assert.Equal(0xFFFFFFu, Pixel(m, 190 + 240, 139 + 110));   // the drive's window there again
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void A_click_on_the_menu_bar_right_of_the_last_menu_opens_none()
     {
         var dir = DriveWith("x", []);
