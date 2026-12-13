@@ -853,16 +853,16 @@ public class NovaOSTests
                 m.Input.MouseButton(0, false); Frames(6);
             }
             void Click(int x, int y) => Drag(x, y, x, y);
-            var px = 140;                                       // the player, an app: in the middle, above the Dock (its
-            const int Py = 19, Top = Py + 22 + 98, Row = 14, Buttons = Py + 22 + 64 + 11;    // top at the menu bar)
-            bool Lit(int row) { m.Input.MouseMove(20, 340); Frames(2); return Pixel(m, px + 8, Top + row * Row + 5) == 0x3478F6; }
+            var px = 96;                                        // the player, an app: in the middle, above the Dock (its
+            const int Py = 19, Top = Py + 22 + 98, Row = 14, Buttons = Py + 22 + 66 + 11;    // top at the menu bar)
+            bool Lit(int row) { m.Input.MouseMove(20, 340); Frames(2); return Pixel(m, px + 12, Top + row * Row + 5) == 0x3478F6; }
             int At() => Enumerable.Range(0, 8).FirstOrDefault(Lit, -1);
             OpenSecond(m);                                      // alpha.mod: the folder's five on its list
             Frames(4);
             Assert.Equal(0, At());
-            Click(px + 198, Buttons);                           // >>
+            Click(px + 134, Buttons);                           // >>
             Assert.Equal(1, At());
-            Click(px + 74, Buttons);                            // <<
+            Click(px + 26, Buttons);                            // <<
             Assert.Equal(0, At());
             Click(px + 60, Top + 3 * Row + 5);                  // a row: that one
             Assert.Equal(3, At());
@@ -875,6 +875,60 @@ public class NovaOSTests
             m.Input.MouseMove(20, 340); Frames(2);
             var sixth = Enumerable.Range(px + 12, 60).Any(x => Pixel(m, x, Top + 5 * Row + 6) != 0xFFFFFF);
             Assert.True(sixth, "a sixth song on the list");
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void The_player_adds_songs_from_its_browser_and_shows_a_scope_and_a_spectrum_of_what_is_heard()
+    {
+        var dir = DriveWith("x", []);
+        File.Delete(Path.Combine(dir, "x"));
+        File.Copy(Path.Combine(Root(), "HD", "system", "icons.bin"), Path.Combine(dir, "system", "icons.bin"));
+        Directory.CreateDirectory(Path.Combine(dir, "Music", "Mods"));
+        foreach (var n in new[] { "alpha.amostrk", "beta.mod" })     // (the first a synth's note that lasts)
+            ModuleTests.WriteSong(Path.Combine(dir, "Music", "Mods", n));
+        try
+        {
+            using var m = Boot(dir, "system/apps/player.app");
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            const int ox = 96, oy = 41;                         // its contents: in the middle, at the menu bar
+            void Click(int x, int y, int times = 1)
+            {
+                m.Input.MouseMove(ox + x, oy + y); Frames(30);
+                for (var k = 0; k < times; k++) { m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(3); }
+                Frames(6);
+            }
+            void Tab() { m.Input.Char(9); Frames(4); }
+            bool Shows(string text)
+            {
+                var key = System.Text.Encoding.UTF8.GetBytes(text);
+                var ram = m.Bus.Ram;
+                for (var i = 0x100000; i < ram.Length - key.Length; i++)
+                    if (ram[i] == key[0] && ram.AsSpan(i, key.Length).SequenceEqual(key)) return true;
+                return false;
+            }
+            uint Tap() => m.Audio.Read(Audio.GlobalBase + Audio.GTapAddr, 4);
+            bool Green(int y0, int y1) => Enumerable.Range(y0, y1 - y0).Any(y => Enumerable.Range(ox + 8, 432).Any(x => Pixel(m, x, oy + y) == 0x34C759));
+            Click(190, 77);                                     // Add...: /Music/, its folder above (..) and Mods
+            Click(100, 96 + 22 + 16 + 8, 2);                    // Mods, double-clicked: in it
+            Click(400, 106);                                    // Add All: its two songs, the first played
+            Frames(10);
+            Assert.True(Shows("/Music/Mods/alpha.amostrk\0"));
+            Assert.True(Shows("/Music/Mods/beta.mod\0"));
+            Click(190, 77);                                     // Done
+            Assert.Equal(0u, Tap());
+            Tab(); Tab();                                       // Info, then Scope: the chip copies what is heard
+            Frames(60);
+            var tap = (int)Tap();
+            Assert.NotEqual(0, tap);
+            Assert.Contains(Enumerable.Range(0, 2048), i => m.Bus.Ram[tap + i * 2] != 0 || m.Bus.Ram[tap + i * 2 + 1] != 0);
+            Assert.True(Green(96, 270));                        // its wave
+            Tab();                                              // Spectrum: lit blocks, green at the bottom
+            Frames(60);
+            Assert.True(Green(240, 270));
+            Tab();                                              // the list again: no longer copied
+            Assert.Equal(0u, Tap());
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -1218,9 +1272,9 @@ public class NovaOSTests
             for (var k = 0; k < 2; k++) { m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(2); }
             Frames(30);
             Assert.True(Loaded(b));
-            Click(140 + 50, 41 + 98 + 7);                       // the player above the Dock (its top at the menu bar): a, the first row
+            Click(96 + 50, 41 + 98 + 7);                        // the player above the Dock (its top at the menu bar): a, the first row
             Assert.True(Loaded(a));
-            Click(140 + 198, 41 + 75);                          // >>: b
+            Click(96 + 134, 41 + 77);                           // >>: b
             Assert.True(Loaded(b));
         }
         finally { Directory.Delete(dir, true); }
@@ -2016,6 +2070,17 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void The_player_is_byte_for_byte_the_app_rmac_builds()
+    {
+        var options = new AssemblerOptions();
+        options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
+        var dir = Path.Combine(Root(), "HD", "system", "apps");
+        var r = M68kAssembler.AssembleFile(Path.Combine(dir, "player.s"), options);
+        Assert.True(r.Success, string.Join("\n", r.Errors));
+        Assert.Equal(File.ReadAllBytes(Path.Combine(dir, "player.app")), r.Output);
+    }
+
+    [Fact]
     public void Find_is_byte_for_byte_the_app_rmac_builds()
     {
         var options = new AssemblerOptions();
@@ -2024,6 +2089,63 @@ public class NovaOSTests
         var r = M68kAssembler.AssembleFile(Path.Combine(dir, "find.s"), options);
         Assert.True(r.Success, string.Join("\n", r.Errors));
         Assert.Equal(File.ReadAllBytes(Path.Combine(dir, "find.app")), r.Output);
+    }
+
+    [Fact]
+    public void Help_reads_the_manual_a_chapter_at_a_time_and_follows_its_links()
+    {
+        var dir = DriveWith("x", []);
+        File.Delete(Path.Combine(dir, "x"));
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "help.app"), Path.Combine(dir, "system", "apps", "help.app"));
+        Directory.CreateDirectory(Path.Combine(dir, "system", "manual"));
+        foreach (var f in Directory.GetFiles(Path.Combine(Root(), "HD", "system", "manual")))
+            File.Copy(f, Path.Combine(dir, "system", "manual", Path.GetFileName(f)));
+        try
+        {
+            using var m = Boot(dir, "system/apps/help.app", frames: 90);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Key(int code) { m.Input.KeyDown(code); Frames(2); m.Input.KeyUp(code); Frames(8); }
+            void ClickAt(int x, int y) { m.Input.MouseMove(x, y); Frames(30); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(8); }
+            var ram = m.Bus.Ram;
+            byte[] magic = [(byte)'N', (byte)'O', (byte)'S', (byte)'I', 0, 1, 0, 12];
+            var info = Enumerable.Range(0x100000, 0x1000000).First(i => ram[i] == 'N' && ram.AsSpan(i, 8).SequenceEqual(magic));
+            string Title() => System.Text.Encoding.UTF8.GetString(ram, info + 164 + 48 + 16, 32).Split('\0')[0];   // window 1's
+            Assert.Equal("Contents", Title());
+            Key(0x4F);                                          // →: the first chapter, and the next
+            Assert.Equal("Welcome", Title());
+            Key(0x4F);
+            Assert.StartsWith("Part: Part 1", Title());
+            Key(0x2A);                                          // Backspace: back
+            Assert.Equal("Welcome", Title());
+            ClickAt(91 + 8 + 30, 93 + 11);                      // Contents (its button), then its first link
+            Assert.Equal("Contents", Title());
+            ClickAt(130, 194);
+            Assert.Equal("Welcome", Title());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void The_manual_on_the_drive_is_the_manual()
+    {
+        // tools/build_manual.py copies the chapters to HD/system/manual for Help
+        var src = Path.Combine(Root(), "docs", "manual");
+        var drive = Path.Combine(Root(), "HD", "system", "manual");
+        var names = Directory.GetFiles(src, "*.md").Select(Path.GetFileName).Where(n => n != "README.md").Order().ToList();
+        Assert.Equal(names, Directory.GetFiles(drive, "*.md").Select(Path.GetFileName).Order().ToList());
+        foreach (var n in names)
+            Assert.True(File.ReadAllBytes(Path.Combine(src, n!)).SequenceEqual(File.ReadAllBytes(Path.Combine(drive, n!))), $"{n} as on the drive");
+    }
+
+    [Fact]
+    public void Help_is_byte_for_byte_the_app_rmac_builds()
+    {
+        var options = new AssemblerOptions();
+        options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
+        var dir = Path.Combine(Root(), "HD", "system", "apps");
+        var r = M68kAssembler.AssembleFile(Path.Combine(dir, "help.s"), options);
+        Assert.True(r.Success, string.Join("\n", r.Errors));
+        Assert.Equal(File.ReadAllBytes(Path.Combine(dir, "help.app")), r.Output);
     }
 
     [Fact]

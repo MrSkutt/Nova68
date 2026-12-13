@@ -1,0 +1,164 @@
+# Apps
+
+An app is a program that NovaOS runs in a window of its own, beside its other windows, instead of a program that takes the machine over. Its file ends in `.app`, and a double-click opens it. NovaOS loads it into a room of its own, as large as it takes, moved there by the ROM (`ROM_LOADAT`), and calls it with what happens to its window: opened, to be drawn, pressed, a file given to it, a frame gone, closed. The app does its part and returns, so that NovaOS and the other windows go on. Each window has its own copy of the app, with its own variables.
+
+`HD/examples/apps/controls` is an example: a button that counts, a box to tick, segments and a slider. NovaOS's music player is an app too, `HD/system/apps/player.s`: a larger one, with a list, files given to it, and a song that plays. So is its editor, `HD/system/apps/editor.s`: a menu of its own, a window for each file that can be sized, keys with Cmd and Alt, dragging, and programs it builds and runs.
+
+## In the editor
+
+In the editor on the computer, Run (F5) builds an app's source, assembler or Basic, into an `.app` and starts the machine with NovaOS, which opens it; its folder is the drive, and when it has no `system` folder NovaOS comes from a copy of HD's, made for the run. NovaOS loads an app where it has room and tells the host where (`HOST_APPLOADED`): the machine stops there for a moment, the editor moves the app's lines to that address, sets its breakpoints, and goes on, so breakpoints, stepping and the variables work in the app as in any program.
+
+The editor has a form designer of its own, as Visual Basic has: Graphics → Form Designer, or a `.form` opened from the project folder. The toolbox puts a control where the form is clicked; a control is moved by dragging, sized by its corner, stepped with the arrows (Shift sizes), duplicated with Cmd+D, taken out with Delete, and Cmd+Z undoes; its properties are typed at the right. Saving writes the form and its ids beside it (`x_form.i`). Under the properties are its events (a field's Change, Enter and Click, the others' Click; with no control chosen the form's Tick and Key), a ✓ by those that have code: a double-click on one, or Code, goes to it, made if it is not there. A double-click on a control goes to its first event's code: in the Basic program whose `APP` is the form, its `PROC Name_Click` (a field's `PROC Name_Change`), made at the end if it is not there yet; in an assembler source that takes the form in, the first line that uses its id. With no program for the form yet, a new Basic program is made beside it.
+
+## The header
+
+An app is built as any program, and starts with this header. In NovaOS a double-click on its source builds it and opens it in its window (the program beside it is an app when it starts with `"NAPP"`); outside it, `rmac -p` or nova68-asm make it, and an app's file is named `.app` to be opened with a double-click.
+
+```asm
+        include "nova68.i"
+        text
+        dc.l    "NAPP"          ; APP_MAGIC
+        dc.l    event           ; APP_EVENT: its event routine
+        dc.w    240,130         ; APP_W, APP_H: its contents' size
+        dc.l    title           ; APP_TITLE: its name, for the title bar
+        dc.l    0               ; APP_MEMORY: memory it wants after its BSS
+        dc.l    0               ; APP_TYPES: the kinds of file it opens, or 0
+        dc.l    0               ; APP_ICON: its icon, or 0 for NovaOS's
+        dc.l    0               ; APP_MENU: its menu in the menu bar, or 0
+        dc.l    0               ; APP_KEEP: what NovaOS keeps for it, or 0
+        dc.l    0               ; APP_FLAGS: APPF_SIZE, APPF_DOCS
+```
+
+The title is read each time the title bar is drawn, so an app may change it: the player shows the song that plays there.
+
+## Its icon
+
+`APP_ICON` points to the app's icon: 32 × 32 pixels, a byte each, colours of NovaOS's palette (`HD/system/palette.bin`; `HD/system/assets.i` names the interface's, such as `C_RED` = 19), 0 see-through. NovaOS shows it for the app's file in folder windows, in the Dock and while it is dragged, and makes a small one of it for lists, each 2 × 2 of it a pixel. With 0 the app has NovaOS's icon for apps. NovaOS reads it from the file and keeps it, and reads it again when the folder is read again.
+
+```asm
+        dc.l    icon            ; APP_ICON
+        …
+        data
+icon:   incbin  "myapp_icon.bin"   ; 1024 bytes
+```
+
+The player's is drawn by `HD/system/make_assets.py`, as NovaOS's own icons are, into `HD/system/apps/player_icon.bin`.
+
+## Its room
+
+The room holds the app's text, data and BSS (cleared, as for any program), and after them as much memory as `APP_MEMORY` asks for, which is not cleared: a label at the end of its BSS is where that memory starts. It is for what is large and filled anyway, such as a file read into it; the player asks for 8 MB there for its song (the largest of a few hundred tried was 1.7 MB as an `.n68s`), so that opening it does not wait for them to be cleared. All the apps' rooms share the RAM NovaOS does not take itself, up to the stack's last megabyte: some 95 MB with the screen 640 × 360, 85 MB with 1280 × 720 (the activity monitor shows how much). An app that does not fit beside those open does not open.
+
+```asm
+        bss
+count:  ds.l    1
+song:   ds.l    1               ; the last: APP_MEMORY bytes from here are the app's
+```
+
+## Events
+
+NovaOS calls the event routine with D0 = what happened, D1, D2 and D3 its values. The routine may change any register but the stack pointer, and returns with `RTS`, its answer in D0.
+
+| D0 | What happened | D1, D2 |
+| --- | --- | --- |
+| `EV_OPEN` (0) | Its window opened | D1 = 1 when NovaOS starts again with it, what it kept back in its `APP_KEEP`; D2 = NovaOS's information (below) |
+| `EV_DRAW` (1) | Draw your contents | Their width, height |
+| `EV_PRESS` (2) | Pressed in its contents | x, y in them; D3 = the keys held (`MOD_SHIFT`, `MOD_CTRL`, `MOD_ALT`, `MOD_CMD`) and `MOD_DOUBLE` for a double-click's second click |
+| `EV_KEY` (3) | With its window in front: a character typed, or a key pressed | D1 = the character (Unicode), or 0 and D2 = the key (`KEY_…`); D3 = the keys held. Cmd+W and Cmd+M stay NovaOS's |
+| `EV_TICK` (4) | A frame has gone | D1 = 1 if its window is in front |
+| `EV_CLOSE` (5) | Its window closes | – (answer `APP_STAY` to keep it open and ask first) |
+| `EV_FILE` (6) | A file given to it | D1 = its path from the drive's top (`"/Music/song.mod"`), D2 = 0 opened with it, 1 dropped on its window (a folder's path ends with `/`); D3 = a line to show (from 1), or 0 |
+| `EV_SCROLL` (7) | The wheel turned over its window | D1 = steps, more than 0 down |
+| `EV_MENU` (8) | An item of its menu chosen | D1 = the item's id |
+| `EV_DRAG` (9) | Each frame the button is held after a press in it | D1, D2 = the pointer (outside its contents too) |
+| `EV_LEAVE` (10) | NovaOS makes way for a program, or starts again | – (save what must be saved) |
+
+The answer is bits: `APP_REDRAW` (1) to be drawn again (an `EV_DRAW` follows), `APP_CLOSE` (2) to close its window, `APP_STAY` (4) to keep it open when it closes, `APP_RUN` (8) to run the program A0 names (a source is built first, an app opened), `APP_RELOAD` (16) when it has saved or made a file, so that NovaOS's folder windows read their folders again and show it, `APP_OPEN` (32) to open the file or folder A0 names as a double-click would (a folder in a window of its own, `/` the drive's), `APP_EDIT` (64) to open the file A0 names as text, in the editor, `APP_QUIT` (128) to close window A0 (its number) as its close button does (an app is asked first, `EV_CLOSE`), `APP_FRONT` (256) to bring window A0 to the front, out of the Dock, `APP_LINE` (512) with `APP_EDIT` to show line A1 (from 1) of the text, or 0. The terminal (`system/apps/terminal.s`) answers so to its `run`, `open` and `edit`, the activity monitor to its Close and Show, Find to a line found in a text.
+
+**NovaOS's information.** `EV_OPEN` gives in D2 the address of what NovaOS tells about itself (`NI_…` in `nova68.i`), which it keeps up to date: `"NOSI"` and its version, the CPU's share of each of the last 128 frames (`NI_HISTORY`, a ring, `NI_HISTORY_AT` its newest) and of the last second (`NI_CPU`, in tenths of a percent), the RAM's size, NovaOS's memory and the apps' pool (`NI_SYSTEM`, `NI_SYSSIZE`, `NI_POOL`, `NI_POOLSIZE`), the frames it has drawn, and an entry for each window (`NI_LIST`, window *n* the *n*th, `WI_SIZE` each): its kind (`WK_FOLDER`, `WK_APP`, `WK_PICTURE`, `WK_OTHER`, 0 not open), whether it is in front or in the Dock (`WF_…`), an app's room and its size, its app's share of the CPU in the last second, and its title. NovaOS measures the time with the beam (`VID_BEAM`) and the frame counter: as it waits for each frame, and around each call of an app. The activity monitor (`system/apps/monitor.s`) shows it all.
+
+## Forms
+
+An app's window can be laid out as a form: a file (`.form`) that holds its controls, each a kind (a label, a button, a box to tick, segments, a slider, a field, a stepper, a frame), a place and size, a text, a name and an id. The form designer makes it (`HD/system/apps/designer.s`, an app): a double-click on a `.form` opens it, and File → New Form makes one in the folder in front. At its left the toolbox: pick a kind, then click on the form to put one there; Arrow chooses. A control is moved by dragging and sized by dragging its corner (the arrows step it, Shift with them sizes it, Delete takes it out, Cmd+D duplicates it); at the right its properties are typed (Name, Text, Id, X, Y, W, H; segments' texts as `One|Two|Three`) and its flags ticked, and with nothing chosen the form's title and size. Cmd+Z undoes (or the Edit menu's Undo), as far back as 32 changes, and Shift+Cmd+Z does it again. Alt+S saves; the Form menu has Save, Duplicate, Delete, Bring to Front and Send to Back. Saving `x.form` also writes `x_form.i` beside it, its controls' ids for assembler, a line for each control with a name and an id (`ID_PRESS        equ     1`), so a program takes them in with `include "x_form.i"` and keeps up with the form. `tools/form.py` shows any form (`python3 tools/form.py x.form`). The app takes it in with `incbin`, and the ROM draws it and says what was pressed, so assembler and Basic use the same form:
+
+```asm
+draw:   lea     form,a0
+        lea     values,a1               ; a long for each id, from 1
+        moveq   #0,d1                   ; (no field with the cursor)
+        rom     ROM_FORMDRAW
+        …
+press:  lea     form,a0                 ; D1, D2 the point
+        rom     ROM_FORMHIT             ; → D0 = the id, its upper word the part
+        cmp.w   #ID_PRESS,d0            ; (from controls_form.i)
+        …
+form:   incbin  "controls.form"
+values: ds.l    5
+```
+
+A control's value is the long for its id: a text in place of the form's for a label, a button, a field or a stepper (0: the form's), not 0 for a ticked box, the segment chosen, the slider's 0–1000. `ROM_FORMHIT` gives the segment pressed, or the slider's value at the point, in D0's upper word; `ROM_FORMFIND` gives a control's record, for its place. The calculator, the controls example and the player are laid out so. In Basic, `APP "x.form"` makes a program an app whose window is its form, and its controls call its PROCs ([Basic: Apps](41-basic.md)); `HD/examples/apps/counter` is one.
+
+The format, big-endian: `"NFRM"`, version (1), width, height, the controls' count (words), the title's place (a long, from the form's start); then each control in 20 bytes: kind and flags (bytes), id, x, y, width, height (words), the text's and the name's places (longs); then the texts, each ending with 0 (segments one after another, an empty one after the last). `nova68.i` names them: `FORM_…`, `CTL_…`, `FK_…` (the kinds), `FF_…` (the flags: bold or the default button, dim, at the right, in the middle, fixed letters).
+
+## Its menu, its size, what is kept
+
+`APP_MENU` points to a menu: its title, then its items as NovaOS's own are, an id word (1 on) and its text (a tab before its keys), a `0, 0` for a line, and `-1` after the last. NovaOS shows it after its own menus while the app's window is in front, and gives a choice as `EV_MENU`. NovaOS's Edit menu comes as keys: Cmd+Z, Shift+Cmd+Z, Cmd+X, C, V and A.
+
+With `APPF_SIZE` in `APP_FLAGS` its window can be sized and zoomed; `EV_DRAW` gives its size. With `APPF_DOCS` a file opened with it opens a window of its own, or brings forward the one that has it.
+
+`APP_KEEP` points to 256 bytes (`APP_KEEPSIZE`) that NovaOS keeps with its window in `novaos.cfg`, and puts back when it starts again, after a program, a reset or a new screen size (`EV_OPEN`, D1 = 1). They start with the file it shows (`"/notes/a.txt"`), so that NovaOS knows which window has a file.
+
+The host keeps a clipboard for every program: `HOST_CLIPPUT` and `HOST_CLIPGET`.
+
+## Drawing
+
+Before each call NovaOS makes its window's contents the ROM's canvas, 0, 0 their top left, white. The app draws with the ROM's drawing calls and controls ([The system ROM](34-rom.md), calls 23–38), which draw as NovaOS draws its own: `ROM_GUIBUTTON`, `ROM_GUICHECKBOX`, `ROM_GUISEGMENTS`, `ROM_GUISLIDER`, `ROM_GUIFIELD`, `ROM_GUILISTROW`, `ROM_GUISTEPPER`, with text by `ROM_GFXTEXT`. `ROM_GUIHIT` tells whether a press was on one of them. The theme's colours (`ROM_GUITHEME` with A0 = 0 gives where they are) are NovaOS's palette's. An app may also draw on its contents itself: `ROM_GFXCANVASGET` (43) gives the canvas's address and its bytes a line, and the blitter draws there as anywhere in memory. Paint (`system/apps/paint.s`) draws its picture so, zoomed by the blitter, its see-through pixels left out with the mask colour, on a band of checks; wait for the blitter (`BLT_CMD` bit 0) before the CPU draws over what it drew.
+
+```asm
+event:  cmp.l   #EV_DRAW,d0
+        bne.s   .press
+        lea     label,a0
+        moveq   #16,d1          ; x
+        moveq   #32,d2          ; y
+        moveq   #90,d3          ; width
+        moveq   #22,d4          ; height
+        moveq   #1,d5           ; the default button
+        rom     ROM_GUIBUTTON
+        moveq   #0,d0
+        rts
+.press: cmp.l   #EV_PRESS,d0
+        bne.s   .none
+        move.l  d1,d5           ; the point
+        move.l  d2,d6
+        moveq   #16,d1
+        moveq   #32,d2
+        moveq   #90,d3
+        moveq   #22,d4
+        rom     ROM_GUIHIT
+        tst.l   d0
+        beq.s   .none
+        addq.l  #1,count
+        moveq   #APP_REDRAW,d0  ; drawn again, the count new
+        rts
+.none:  moveq   #0,d0
+        rts
+```
+
+## Files
+
+A file or a folder dragged from a folder window and let go on an app's window is given to the app (`EV_FILE`, D2 = 1).
+
+An app says which files it opens with `APP_TYPES`: their extensions, in small letters, each ending with 0 and an empty one after the last. When a file is double-clicked, NovaOS looks through the apps in `system/apps/` for the first whose list has its extension, opens that app (or brings its window to the front, if it is open) and gives it the file (`EV_FILE`, D2 = 0). The folder is read at each double-click, so an app put there opens its files at once. Only a file with no such app is opened as NovaOS itself opens it: a program run, a source built, a picture shown, the rest as text. The player opens songs that way:
+
+```asm
+        dc.l    song_exts       ; APP_TYPES
+        …
+        data
+song_exts:
+        dc.b    "n68s",0,"amostrk",0,"mod",0,"xm",0,"ym",0,"sid",0,0
+```
+ The app reads files with the ROM's calls (`ROM_OPEN`, `ROM_READ`, `ROM_LOAD`) and the host's (`HOST_DIRINFO` lists a folder, `HOST_SONG` makes a song an `.n68s`).
+
+## Keys
+
+A key typed comes as a character (D1) and as the key (D2) too, so an app takes characters for what is typed and keys for Return, the arrows, Backspace and Esc. Keys with Cmd or Ctrl are NovaOS's: Cmd+W closes the window.
+
+Without `APPF_SIZE` an app's window keeps its size; it has no zoom button.

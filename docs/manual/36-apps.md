@@ -46,7 +46,7 @@ The player's is drawn by `HD/system/make_assets.py`, as NovaOS's own icons are, 
 
 ## Its room
 
-The room holds the app's text, data and BSS (cleared, as for any program), and after them as much memory as `APP_MEMORY` asks for, which is not cleared: a label at the end of its BSS is where that memory starts. It is for what is large and filled anyway, such as a file read into it; the player asks for 32 MB there for its song, so that opening it does not wait for 32 MB to be cleared. All the apps' rooms share the RAM NovaOS does not take itself, up to the stack's last megabyte: some 95 MB with the screen 640 × 360, 85 MB with 1280 × 720 (the activity monitor shows how much). An app that does not fit beside those open does not open.
+The room holds the app's text, data and BSS (cleared, as for any program), and after them as much memory as `APP_MEMORY` asks for, which is not cleared: a label at the end of its BSS is where that memory starts. It is for what is large and filled anyway, such as a file read into it; the player asks for 8 MB there for its song (the largest of a few hundred tried was 1.7 MB as an `.n68s`), so that opening it does not wait for them to be cleared. All the apps' rooms share the RAM NovaOS does not take itself, up to the stack's last megabyte: some 95 MB with the screen 640 × 360, 85 MB with 1280 × 720 (the activity monitor shows how much). An app that does not fit beside those open does not open.
 
 ```asm
         bss

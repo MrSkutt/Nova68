@@ -1,0 +1,221 @@
+# The system ROM
+
+The system ROM is at $F000 0000 and is written in 68k assembler (`rom/nova68.s`).
+It starts the machine, shows a text screen, loads and runs programs, plays tracker songs and offers a small API through `TRAP #1`.
+
+## Start-up
+
+1. The emulator reads the initial SSP and PC from the ROM header. The CPU starts in supervisor mode with SR = $2700.
+2. The ROM sets VBR = 0, clears its variables and fills the vector table in RAM.
+   All vectors from 2 upwards go to the error screen, except vblank (level 6, $78) and TRAP #1 ($84).
+3. Video is set to mode 1 (640 × 360) with the text screen as the bitmap, and the palette is filled in.
+4. Vblank is enabled, interrupts are let through (SR = $2000) and the start screen is shown.
+5. The ROM asks the file interface for a start-up program (BOOTPATH). If there is one, it is loaded and run, see [Programs](#programs).
+6. Otherwise, if the drive has `system/novaos.n68`, the ROM starts [NovaOS](11-getting-started.md#novaos), the desktop, unless Shift is held.
+7. Otherwise, and when the program has finished, the ROM shows the [program list](#the-program-list). Without a drive it idles with a blinking cursor and prints what is typed.
+
+## The program list
+
+Without a start-up program the ROM lists the drive: its folders first, then its programs (`.n68`). Up and Down choose (also Page Up, Page Down, Home and End), Return starts a program or opens a folder, and Backspace or Esc goes back up. A program starts in its own folder (SETDIR), so it finds its files beside it, as when it is the start-up program. When it ends, or cannot be started, the list comes back and tells why.
+
+The machine started without a program mounts `HD` as its drive: NovaOS in `system`, the examples in `examples`.
+
+## ROM header
+
+| Offset | Size | Contents |
+| --- | --- | --- |
+| $00 | L | Initial SSP ($0001 0000) |
+| $04 | L | Initial PC |
+| $08 | L | `N68R` |
+| $0C | L | Version: upper word = major, lower = minor. 0.1 = `$00000001` |
+| $10 | L | Address of the system font: 256 characters (Latin-1) × 8 bytes, bit 7 = leftmost pixel |
+| $14 | L | First RAM address the ROM does not use ($0010 0000) |
+| $18 | – | Reserved (zeros) up to $20 |
+
+## RAM used by the ROM
+
+| Address | Contents |
+| --- | --- |
+| $0000 0000 – $0000 03FF | The vector table |
+| $0000 0400 – $0000 0FFF | The ROM's variables and buffers (internal, may change between versions) |
+| $0000 1000 – $0000 20FF | The tracker player's state (internal) |
+| $0000 2100 – $0000 FFFF | The supervisor stack, growing down from $0001 0000 |
+| $0001 0000 – $0004 83FF | The text screen's frame buffer, 640 × 360 bytes |
+| $0010 0000 – | The program: text, data and BSS. Free after that |
+| – $07FF FFFF | The program's stack, growing down from $0800 0000 |
+
+## The text screen
+
+80 × 45 characters of 8 × 8 pixels in mode 1. Colours are palette indices, and the default is text 14 on background 0.
+
+- Text is written as UTF-8 and shown with the Latin-1 font, so characters like å, ä and ö just work. Characters outside Latin-1 become `?`.
+- Line wrapping is delayed: after the 80th character the cursor stays in column 80 until the next character is written.
+- When text goes past the last line, the screen scrolls up one line.
+- Control characters: 8 backspace, 9 tab (every 8th column), 10 new line, 12 clear screen, 13 carriage return. Others are ignored.
+
+## Palette
+
+| Index | Contents |
+| --- | --- |
+| 0–15 | Standard colours: 0 black, 1 dark blue, 2 blue, 3 light blue, 4 cyan, 5 dark green, 6 green, 7 yellow, 8 orange, 9 red, 10 pink, 11 purple, 12 brown, 13 grey, 14 light grey, 15 white |
+| 16–231 | A 6 × 6 × 6 colour cube: index = 16 + 36·r + 6·g + b, each step being 51 |
+| 232–255 | Grey scale from 8 to 238 in steps of 10 |
+
+## API – TRAP #1
+
+The function number goes in D0 and the result comes back in D0. All other registers are preserved.
+An unknown function number gives D0 = −1. Other functions give D0 = 0 unless stated otherwise.
+
+```asm
+        include "nova68.i"      ; from sdk/
+
+        lea     hello(pc),a0
+        rom     ROM_PRINT       ; moveq #ROM_PRINT,d0 + trap #1
+        ...
+hello:  dc.b    "Hello, world!",10,0
+```
+
+| D0 | Name | In | Out |
+| --- | --- | --- | --- |
+| 0 | Version | – | D0 = the ROM version |
+| 1 | PutChar | D1.L = Unicode character | – |
+| 2 | Print | A0 = zero-terminated UTF-8 string | – |
+| 3 | Locate | D1.W = column 0–79, D2.W = row 0–44 (clamped) | – |
+| 4 | Cls | – | The screen is cleared with the background colour and the cursor goes to 0, 0 |
+| 5 | SetColor | D1.B = text colour, D2.B = background colour | – |
+| 6 | WaitVbl | – | D0 = the vblank counter after the next vblank |
+| 7 | PrintHex | D1.L = value, D2 = number of digits 1–8 | – |
+| 8 | PrintDec | D1.L = signed number | – |
+| 9 | GetCursor | – | D0 = column << 16 \| row |
+| 10 | SetVblHook | A0 = routine or 0 | – |
+| 11 | Open | A0 = path, D1 = mode | D0 = handle or error code |
+| 12 | Close | D1 = handle | D0 = 0 or error code |
+| 13 | Read | D1 = handle, A0 = buffer, D2 = length | D0 = bytes or error code |
+| 14 | Write | D1 = handle, A0 = buffer, D2 = length | D0 = bytes or error code |
+| 15 | Seek | D1 = handle, D2 = position, D3 = origin (0–2) | D0 = new position or error code |
+| 16 | Exit | D1 = exit code | Does not return. D0 = −1 if no program is running |
+| 17 | Load | A0 = path, A1 = buffer, D1 = at most this many bytes | D0 = bytes read or error code |
+| 18 | MusicPlay | A0 = .n68s song in RAM (a tracker's, or a register stream), D1 ≠ 0: start again at the end | D0 = 0, or −22 if it is not a song |
+| 19 | MusicStop | – | The song's voices are released |
+| 20 | MusicPos | – | D0 = position << 16 \| row, or −1 if no song is playing |
+| 21 | GetChar | D1 = 0: return at once, ≠ 0: wait for a key | D0 = the next typed character (Unicode), 0 = none |
+| 22 | Run | A0 = a program's path from the drive's top | The program starts instead of the caller; returns only if it is not there (D0 = the error) |
+| 23 | GfxCanvas | A0 = the pixels (a byte each), D1 = bytes a line, D2 = width, D3 = height | What the drawing calls draw on; the clip all of it |
+| 24 | GfxClip | D1, D2 = the top left, D3, D4 = the bottom right (not included) | Drawing is cut to it (within the canvas) |
+| 25 | GfxFill | D1 = x, D2 = y, D3 = width, D4 = height, D5 = colour | A filled rectangle |
+| 26 | GfxFrame | The same | A frame a pixel wide |
+| 27 | GfxText | A0 = UTF-8 text, D1 = x, D2 = y (its letters' top), D3 = colour, D4 = style | D0 = x after it |
+| 28 | GfxTextWidth | A0 = UTF-8 text, D1 = style | D0 = its width in pixels |
+| 29 | GfxPicture | A0 = the pixels (a byte each, 0 see-through), D1 = x, D2 = y, D3 = width, D4 = height | The picture drawn |
+| 30 | GuiButton | A0 = its label, D1 = x, D2 = y, D3 = width, D4 = height, D5 = 1 the default (or pressed), 0 not | NovaOS's button |
+| 31 | GuiTheme | A0 = eight colours, or 0 | D0 = the theme's address |
+| 32 | GuiSegments | A0 = the labels one after another (each ending with 0, an empty one after the last), D1 = x, D2 = y, D3 = each one's width, D4 = height, D5 = the one chosen (−1 none) | D0 = how many; the one at a point is (its x − x) / D3 |
+| 33 | GuiCheckbox | A0 = its label, D1 = x, D2 = y, D5 ≠ 0 ticked | D0 = its width with the label (a box 12 × 12, then the label) |
+| 34 | GuiSlider | D1 = x, D2 = y, D3 = width, D5 = its value 0–1000 | A track and a knob, 14 high; the value at a point is (its x − x − 5) × 1000 / (width − 10) |
+| 35 | GuiField | A0 = its text, D1 = x, D2 = y, D3 = width, D4 = height, D5 = the cursor before that letter (−1 none) | A field to type in, its text cut to it |
+| 36 | GuiListRow | A0 = its text, D1 = x, D2 = y, D3 = width, D4 = height, D5 = 0 plain, 1 chosen, 2 a stripe | A list's row |
+| 37 | GuiStepper | A0 = its text, D1 = x, D2 = y, D3 = width, D4 = height | The text between < and > (each end 14 wide, to press) |
+| 38 | GuiHit | D1 = x, D2 = y, D3 = width, D4 = height, D5, D6 = a point | D0 = 1 if the point is in the rectangle, 0 if not |
+| 39 | LoadAt | A0 = a program's path, A1 = where (even), D1 = the room there | D0 = how much of the room it takes (text, data and BSS), or an error; the program moved to run there, as a part of the caller ([Apps](36-apps.md)) |
+| 40 | FormDraw | A0 = a form (`.form`), A1 = its values (a long for each control's id, from 1) or 0, D1 = the id of the field with the cursor, or 0 | Its controls drawn on the canvas, with their values: a text (0: the form's), ticked, the segment chosen, the slider's 0–1000 ([Apps](36-apps.md)) |
+| 41 | FormHit | A0 = a form, D1, D2 = a point | D0 = the id of the control there (the last, of those with an id), 0 none; in its upper word which segment, or the slider's value there |
+| 42 | FormFind | A0 = a form, D1 = an id | D0 = its control (its record: `CTL_X` …), or 0 |
+| 43 | GfxCanvasGet | D1 = 0, 1, 2 or 3 | D0 = the canvas's pixels (its top left), its bytes a line, its width or its height, as GfxCanvas set them: to draw on it directly, or with the blitter (an app's window, say) |
+
+- **Drawing and controls (23–38)** draw as NovaOS does, with its proportional font (10 rows a letter, UTF-8; style bit 0 bold, bit 1 each letter 6 wide), on a canvas: a picture in memory, a byte a pixel, which is the text screen until a program gives another. They are for programs and for NovaOS's apps, so that these look like NovaOS. The controls' colours are the theme's eight palette indices (`TH_TEXT`, `TH_TEXTDIM`, `TH_ACCENT`, `TH_ONACCENT`, `TH_BUTTON`, `TH_EDGE`, `TH_WINDOW`, `TH_SHADE` in `nova68.i`), NovaOS's by default: a program with its own palette gives its own with GuiTheme.
+- **WaitVbl** uses `STOP` and sets the interrupt mask to 0 until the call returns. It must not be called from an interrupt routine, and vblank must be enabled in IRQ_ENABLE.
+- **The file functions** go straight to the file interface. Modes and error codes are in [The system, the timer and files](26-system.md).
+- **SetVblHook:** the routine is called with `JSR` from the ROM's vblank routine after the interrupt has been acknowledged, and ends with `RTS`. All registers are saved around the call.
+
+## Programs
+
+A program is an `.n68` file with the same layout as an Atari TOS PRG. So rmac (`-p`), vasm (`-Ftos`), vlink, vbcc and gcc for the Atari can build programs directly:
+
+```sh
+rmac -p -m68040 -i sdk -o hello.n68 hello.s
+vasmm68k_mot -Ftos -m68040 -quiet -I sdk -o hello.n68 hello.s   # the same with vasm
+```
+
+| Offset | Size | Contents |
+| --- | --- | --- |
+| $00 | W | `$601A` |
+| $02 | L | Size of the text |
+| $06 | L | Size of the data |
+| $0A | L | Size of the BSS |
+| $0E | L | Size of the symbol table (skipped) |
+| $12 | 2 × L | Reserved |
+| $1A | W | 0 = there is a relocation table, otherwise the program runs without relocation |
+| $1C | – | Text, data, symbols and finally the relocation table |
+
+The relocation table starts with the offset of the first long to relocate (0 = none). Then there is one byte per long: the distance to the next one, where 1 means "move on 254 bytes" and 0 ends the table.
+
+**Loading.** Text and data are read to $0010 0000, the BSS is cleared and the table's longs get the load address added.
+
+**Start.** The program starts in supervisor mode with:
+
+| Register | Value |
+| --- | --- |
+| SR | $2000, interrupts enabled |
+| A0 | The load address, $0010 0000 |
+| A1 | The first free address after the BSS (even) |
+| SP | $0800 0000, the end of RAM |
+| D0–D7 | 0 |
+
+**End.** The program ends with `RTS` (exit code in D0) or with Exit (function 16). The ROM then restores the vectors, the video and the interrupts, clears the screen and prints "Program exited with code *n*."
+
+**Load errors** are shown on the text screen, for example "Could not start prog.n68: file not found". Two error codes come from the ROM itself: −20 not a Nova 68 program and −21 the program does not fit in RAM.
+
+**A program that starts another (Run).** Function 22 ends the program that calls it and starts the one at A0, in its own folder, as the program list would. The caller becomes the *shell*: when the other one ends, or cannot be started, the ROM loads the caller again and starts it with D0 = 1 and D1 = the other's exit code, or D0 = 2 and D1 = its load error. (Anything it wants to keep across must be in a file: it starts afresh.) This is how [NovaOS](11-getting-started.md#novaos) starts programs and comes back after them. The machine is reset between them, as after any program: no sprites, tile layers, line list or scroll are left over. If the shell itself ends, the ROM goes back to the program list.
+
+## The tracker player
+
+The ROM plays songs from the tracker in AMOS Like Basic, converted to `.n68s` (see [Songs and the tracker player](35-songs.md)). The song is read into RAM, for example with Load, and started with MusicPlay:
+
+```asm
+        lea     songfile,a0
+        move.l  a5,a1                   ; free RAM
+        move.l  #4*1024*1024,d1
+        rom     ROM_LOAD
+        move.l  a5,a0
+        moveq   #1,d1                   ; loop
+        rom     ROM_MUSICPLAY
+```
+
+**How it works.** The player is 68k code in `rom/music.s` and follows the tracker in AMOS Like Basic function by function:
+- **Timer:** it is run by the timer on level 5 at the song's tempo (TIMER_TEMPO) with audio sync, so everything it writes to the sound chip is heard on the tick's sample.
+- **Arithmetic:** pitch, volume, envelopes and pan are computed in the FPU, as AMOS Like Basic does with doubles.
+- **Voices:** channel *c* plays on the sound chip's voice *c*. Voices above the song's channels are free for the program.
+- **While the song plays** the player uses the timer, vector $74 and level 5 in IRQ_ENABLE. The program must not change them meanwhile.
+
+**Effects.** All the tracker's effects work:
+- **ProTracker:** 0–F, E0–EE.
+- **The tracker's own:** G, H, I, J, K, L, P, R, T, V and W.
+- **Also:** the volume column, wave tables, point envelopes for volume and pan, fade-out, and LFOs and echo in time with the song.
+
+**Not yet:** EFx (ProTracker's "invert loop") and the GHOST mode's Q.
+
+**Compared with AMOS Like Basic.** `tools/AlbCompare songs` plays all the songs from AMOS Like Basic in both and compares them sample by sample:
+- **Bit for bit:** songs and channels whose instruments have values that fit 16.16 exactly match bit for bit.
+- **The rest:** they differ by at most about 3·10⁻³. That comes from PWM and LFO rates such as 0.7 Hz being rounded in the registers.
+
+## The error screen
+
+An unhandled exception prints a line in white on red and stops the machine:
+
+```
+*** Exception 4 (illegal instruction) at $00100000 ***
+```
+
+Vectors 2–11 get names: bus error, address error, illegal instruction, zero divide, CHK, TRAPV, privilege violation, trace, line A and line F.
+
+## Building
+
+The ROM is built with rmac as part of `dotnet build` (Nova68.Core) when the source files have changed:
+
+```sh
+rmac -fr -m68040 -i../sdk -o nova68.rom nova68.s
+```
+
+- **Committed ROM:** the built `rom/nova68.rom` is committed, so an assembler is only needed when you change the ROM.
+- **If rmac is missing** the build gives a warning and uses the committed file.
+- **vasm:** the source also works with vasm, through `dotnet build -p:RomAssembler=vasm`.

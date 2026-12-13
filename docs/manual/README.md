@@ -1,6 +1,6 @@
 # The Nova 68 manual
 
-The chapters of the manual, which `tools/build_manual.py` builds into [Nova 68 - Manual.pdf](../Nova%2068%20-%20Manual.pdf): a book for A4, to print on both sides and bind. The figures are drawn by `tools/make_figures.py`, the cover picture by `tools/make_cover.py`.
+The chapters of the manual, which `tools/build_manual.py` builds into [Nova 68 - Manual.pdf](../Nova%2068%20-%20Manual.pdf): a book for A4, to print on both sides and bind. The figures are drawn by `tools/make_figures.py`, the cover picture by `tools/make_cover.py`. The script copies the chapters onto the drive too, into `HD/system/manual`, where NovaOS's Help reads them (a test checks that the two are the same).
 - [Welcome](00-welcome.md)
 
 **Part 1 – Getting started**

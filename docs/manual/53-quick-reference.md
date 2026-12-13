@@ -207,6 +207,9 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `AUD_STREAM_POS` | `$4C` | integer: the frame being played |
 | `AUD_STREAM_RATE` | `$50` | integer: Hz, 0 = the chip's rate |
 | `AUD_STREAM_VOLUME` | `$54` | percent (100) |
+| `AUD_TAP_ADDR` | `$60` | integer: what is heard, copied as it plays into a ring in RAM: |
+| `AUD_TAP_FRAMES` | `$64` | integer: the ring's length in samples |
+| `AUD_TAP_POS` | `$68` | integer: where the next sample goes (the newest is before it) |
 | `STREAM_ON` | `1` |  |
 | `STREAM_IRQ` | `4` | interrupt (level 4) at the middle and the end of the buffer |
 | `STREAM_STEREO16` | `$00` | format, bits 4–5: 16-bit stereo, left first |

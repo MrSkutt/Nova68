@@ -842,7 +842,20 @@ def print_pdf(chrome, html_path, pdf_path):
                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def copy_to_drive():
+    """The chapters (the Markdown files) onto the drive, HD/system/manual, for NovaOS's Help."""
+    drive = os.path.join(SRC, "..", "..", "HD", "system", "manual")
+    os.makedirs(drive, exist_ok=True)
+    for name in os.listdir(drive):
+        if name.endswith(".md") and not os.path.exists(os.path.join(SRC, name)):
+            os.remove(os.path.join(drive, name))
+    for name in sorted(os.listdir(SRC)):
+        if name.endswith(".md") and name != "README.md":
+            shutil.copyfile(os.path.join(SRC, name), os.path.join(drive, name))
+
+
 def build():
+    copy_to_drive()
     book, texts = read_book()
     os.makedirs(BUILD, exist_ok=True)
     html_path = os.path.join(BUILD, "manual.html")
