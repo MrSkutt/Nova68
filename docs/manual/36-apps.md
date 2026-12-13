@@ -8,6 +8,8 @@ An app is a program that NovaOS runs in a window of its own, beside its other wi
 
 In the editor on the computer, Run (F5) builds an app's source, assembler or Basic, into an `.app` and starts the machine with NovaOS, which opens it; its folder is the drive, and when it has no `system` folder NovaOS comes from a copy of HD's, made for the run. NovaOS loads an app where it has room and tells the host where (`HOST_APPLOADED`): the machine stops there for a moment, the editor moves the app's lines to that address, sets its breakpoints, and goes on, so breakpoints, stepping and the variables work in the app as in any program.
 
+The editor has a form designer of its own, as Visual Basic has: Graphics → Form Designer, or a `.form` opened from the project folder. The toolbox puts a control where the form is clicked; a control is moved by dragging, sized by its corner, stepped with the arrows (Shift sizes), duplicated with Cmd+D, taken out with Delete, and Cmd+Z undoes; its properties are typed at the right. Saving writes the form and its ids beside it (`x_form.i`). A double-click on a control (or its Code button) goes to its code: in the Basic program whose `APP` is the form, its `PROC Name_Click` (a field's `PROC Name_Change`), made at the end if it is not there yet; in an assembler source that takes the form in, the first line that uses its id. With no program for the form yet, a new Basic program is made beside it.
+
 ## The header
 
 An app is built as any program, and starts with this header. In NovaOS a double-click on its source builds it and opens it in its window (the program beside it is an app when it starts with `"NAPP"`); outside it, `rmac -p` or nova68-asm make it, and an app's file is named `.app` to be opened with a double-click.
