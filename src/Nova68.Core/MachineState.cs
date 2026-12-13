@@ -161,7 +161,8 @@ public sealed partial class Machine
 /// Writes and reads every field of an object, and of the objects and arrays it holds, in the
 /// order they are declared: numbers, enums, strings, arrays, lists, records and structs.
 /// Delegates are left out (they are the machine's wiring, not its state), and so are the
-/// arrays shared by all (the RAM and the ROM) and the open files (see HostInterface).
+/// arrays shared by all (the RAM and the ROM), the open files (see HostInterface) and the sounds the
+/// host decodes (HostSounds: a state loaded plays none).
 /// </summary>
 internal static class StateFields
 {
@@ -172,7 +173,7 @@ internal static class StateFields
 
     private static bool Skipped(Type t) =>
         typeof(Delegate).IsAssignableFrom(t) || t == typeof(FileStream) || t == typeof(FileStream[])
-        || t == typeof(Lock) || t == typeof(object);
+        || t == typeof(Lock) || t == typeof(object) || t == typeof(HostSounds);
 
     public static void Write(BinaryWriter w, object o, object[] shared)
     {

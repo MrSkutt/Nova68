@@ -53,6 +53,8 @@ public sealed partial class Machine : IDisposable
         Blitter.Finished += () => System.Raise(BlitterLevel);
         Input.Event += () => System.Raise(InputLevel);
         Audio.StreamInterrupt += () => System.Raise(StreamLevel);
+        Audio.StreamHalfPlayed += half => Host.Sounds.HalfPlayed(half);   // (a sound the host plays: its next frames)
+        Host.Sounds.Stream = () => (Audio.StreamOnStereo16, Audio.StreamAddress, Audio.StreamLength, Audio.StreamPosition);
         Bus.Attach(MemoryMap.SystemRegs, System);
         Bus.Attach(MemoryMap.VideoRegs, Video);
         Bus.Attach(MemoryMap.BlitterRegs, Blitter);

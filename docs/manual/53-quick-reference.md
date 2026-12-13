@@ -346,6 +346,9 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_CLIPGET` | `19` | ARG0 = a buffer, ARG1 = its size → the clipboard's length (as much as |
 | `HOST_APPLOADED` | `20` | ARG0 = an app's path, ARG1 = where it was loaded → 0: NovaOS tells it, so |
 | `HOST_SONGINFO` | `21` | ARG0 = a song, ARG1 = a buffer, ARG2 = its size → what the file says about |
+| `HOST_SOUNDPLAY` | `22` | ARG0 = a sound's "N68P" header (SONG gives one for an MP3), ARG1 = 1 to |
+| `HOST_SOUNDPOS` | `23` | ARG0 = its handle → the frame playing, from its start; −1 at its end |
+| `HOST_SOUNDSTOP` | `24` | ARG0 = its handle → 0: its ring no longer filled, its decoder closed |
 | `ERR_NOT_FOUND` | `-1` |  |
 | `ERR_BAD_HANDLE` | `-2` |  |
 | `ERR_ACCESS` | `-3` |  |

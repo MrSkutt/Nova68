@@ -47,6 +47,7 @@ m_pattab        equ     MUS+$38         ; L  the pattern table
 m_stream        equ     MUS+$3C         ; B  the song is a register stream
 m_sptr          equ     MUS+$40         ; L  the stream's next frame
 m_frame         equ     MUS+$44         ; L  its number
+m_sound         equ     MUS+$48         ; B  the song is a sound the host plays (N68P)
 
 MUS_CH          equ     MUS+$100        ; 32 channels of CH_SIZE bytes
 CH_SIZE         equ     128
@@ -130,6 +131,14 @@ IF_ECHOSYNC     equ     5
 
 SONG_MAGIC      equ     $4E363853       ; "N68S"
 STREAM_MAGIC    equ     $4E363852       ; "N68R": a register stream
+SOUND_MAGIC     equ     $4E363850       ; "N68P": a sound the host decodes and plays into the stream
+
+; A sound's header (HOST_SONG makes it: docs/manual/35-songs.md)
+P_HANDLE        equ     $04             ; L  the host's
+P_RATE          equ     $08             ; L  frames a second
+P_FRAMES        equ     $0C             ; L  its length (0: not known)
+P_RING          equ     $10             ; L  its ring's offset, the stream's buffer …
+P_RINGFRAMES    equ     $14             ; L  … and its frames (16-bit stereo)
 
 ; A register stream's header (docs/manual/35-songs.md)
 R_VOICES        equ     $06             ; W  the voices it writes to (as H_CHANNELS)
@@ -149,6 +158,8 @@ music_play:
         movem.l d1-d7/a0-a6,-(sp)
         cmp.l   #STREAM_MAGIC,(a0)
         beq     .stream
+        cmp.l   #SOUND_MAGIC,(a0)
+        beq     .sound
         cmp.l   #SONG_MAGIC,(a0)
         bne     .bad
         bsr     music_halt
@@ -253,12 +264,52 @@ music_play:
         moveq   #0,d0
         bra     .out
 
-; Stops the song and releases its voices.
+        ; A sound the host decodes: the stream on its ring, at its rate, the host filling it
+.sound: bsr     music_halt
+        move.l  a0,(m_song).w
+        move.b  d1,(m_loop).w
+        clr.w   (m_channels).w
+        clr.b   (m_stream).w
+        lea     AUD+AUD_GLOBAL,a1
+        clr.l   AUD_STREAM_CTRL(a1)
+        move.l  P_RING(a0),d0
+        add.l   a0,d0
+        move.l  d0,AUD_STREAM_ADDR(a1)
+        move.l  P_RINGFRAMES(a0),AUD_STREAM_FRAMES(a1)
+        move.l  P_RATE(a0),AUD_STREAM_RATE(a1)
+        move.l  d1,d2                           ; (to start again at its end)
+        and.l   #$FF,d2
+        sne     d2
+        and.l   #1,d2
+        move.l  a0,d1
+        moveq   #HOST_SOUNDPLAY,d0
+        bsr     host_call
+        tst.l   d0
+        bmi     .bad
+        move.l  #STREAM_ON|STREAM_STEREO16,AUD_STREAM_CTRL(a1)
+        st      (m_sound).w
+        st      (m_playing).w
+        moveq   #0,d0
+        bra     .out
+
+; Stops the song and releases its voices (a sound: the stream stopped, the host told).
 music_halt:
         clr.l   SYS+SYS_TIMER_CTRL
         tst.b   (m_playing).w
         beq.s   .done
         clr.b   (m_playing).w
+        tst.b   (m_sound).w
+        beq.s   .voices
+        clr.b   (m_sound).w
+        movem.l d0-d1/a0,-(sp)
+        clr.l   AUD+AUD_GLOBAL+AUD_STREAM_CTRL
+        move.l  (m_song).w,a0
+        move.l  P_HANDLE(a0),d1
+        moveq   #HOST_SOUNDSTOP,d0
+        bsr     host_call
+        movem.l (sp)+,d0-d1/a0
+        rts
+.voices:
         movem.l d0/d7/a4,-(sp)
         lea     AUD,a4
         moveq   #0,d7
@@ -277,6 +328,8 @@ music_position:
         moveq   #-1,d0
         tst.b   (m_playing).w
         beq.s   .done
+        tst.b   (m_sound).w
+        bne.s   .sound
         tst.b   (m_stream).w
         bne.s   .stream
         move.w  (m_posorder).w,d0
@@ -295,6 +348,26 @@ music_position:
         divu.w  d1,d0
         swap    d0
         movem.l (sp)+,d1/a0
+        rts
+.sound:                                         ; a sound: the second, and the frame in it, from the
+        movem.l d1-d3/a0,-(sp)                  ; host (at its end: stopped, −1)
+        move.l  (m_song).w,a0
+        move.l  P_HANDLE(a0),d1
+        moveq   #HOST_SOUNDPOS,d0
+        bsr     host_call
+        tst.l   d0
+        bpl.s   .playing
+        bsr     music_halt
+        moveq   #-1,d0
+        bra.s   .told
+.playing:
+        move.l  P_RATE(a0),d1
+        bne.s   .hz
+        moveq   #1,d1
+.hz:    divul.l d1,d2:d0                        ; (rates over 65535 too)
+        swap    d0
+        move.w  d2,d0
+.told:  movem.l (sp)+,d1-d3/a0
         rts
 
 ; ============================================================================

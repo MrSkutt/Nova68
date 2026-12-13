@@ -10,7 +10,7 @@
 
         include "hardware.i"
 
-ROM_VERSION     equ     $00000005       ; 0.5 (upper word = major, lower = minor)
+ROM_VERSION     equ     $00000006       ; 0.6 (upper word = major, lower = minor)
 
 ; --- RAM used by the ROM -----------------------------------------------------
 
@@ -352,6 +352,7 @@ run_program:
         dbeq    d0,.copy
         clr.b   (a1)
 .kept:  move.l  a0,a5
+        bsr     music_halt              ; (its song may be where the program goes)
         bsr     load_program
         tst.l   d0
         bmi.s   run_failed

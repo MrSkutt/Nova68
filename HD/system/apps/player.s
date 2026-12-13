@@ -1,11 +1,12 @@
 ; Player: NovaOS's music player, an app (see the manual's Apps).
 ;
-; NovaOS opens it when a song is double-clicked (.n68s, a tracker song, a MOD, an XM, a YM or a
-; SID: the kinds its header's APP_TYPES lists) and gives it the song (EV_FILE): the songs in its
+; NovaOS opens it when a song is double-clicked (.n68s, a tracker song, a MOD, an XM, a YM, a SID
+; or an MP3: the kinds its header's APP_TYPES lists) and gives it the song (EV_FILE): the songs in its
 ; folder go on its list, that one plays, then the next. Songs, or a folder of them, dropped on its
 ; window go on the list too, and Add... shows the drive's folders to choose them from (a double-click
 ; on a song adds it, Add All the folder's songs). The host makes an .n68s of each song (HOST_SONG),
-; and the ROM plays it (ROM_MUSICPLAY).
+; and the ROM plays it (ROM_MUSICPLAY); an MP3 the host decodes itself, and plays into the sound
+; chip's stream (an "N68P" header with its ring: the ROM tells the host, HOST_SOUNDPLAY).
 ;
 ; Its display shows the song, where it is, how long it has played and a light for each channel;
 ; under its buttons the list, what the song's file says about itself (Info), or what is heard: as
@@ -267,12 +268,14 @@ draw_display:
         rom     ROM_GFXTEXT
 .where: lea     txt_stopped,a0                  ; where it is: "Position 3 of 12, row 17"
         tst.w   playing
-        beq.s   .say
+        beq     .say
         rom     ROM_MUSICPOS
         tst.l   d0
         bmi.s   .say
         move.l  d0,d7
         lea     line,a1
+        cmp.l   #"N68S",song                    ; a stream or a sound: "1:23 of 4:56"
+        bne.s   .time
         lea     txt_position,a0
         bsr     append
         move.l  d7,d0
@@ -290,14 +293,26 @@ draw_display:
         moveq   #0,d0
         move.w  d7,d0
         bsr     number
-        lea     line,a0
+        bra.s   .said
+.time:  move.l  d7,d0
+        clr.w   d0
+        swap    d0
+        bsr     minutes
+        bsr     song_seconds                    ; → D0, or −1
+        bmi.s   .said
+        lea     txt_of,a0
+        bsr     append
+        bsr     minutes
+.said:  lea     line,a0
 .say:   moveq   #DISP_X+10,d1
         moveq   #DISP_Y+22,d2
         moveq   #C_GREY,d3
         moveq   #0,d4
         rom     ROM_GFXTEXT
         tst.w   loaded                          ; a light for each channel (a voice): green while it
-        beq.s   .done                           ; is heard
+        beq.s   .done                           ; is heard (a sound, an MP3: none, it is the stream)
+        cmp.l   #"N68P",song
+        beq.s   .done
         moveq   #0,d7
         move.w  song+$06,d6
         cmp.w   #LIGHTS,d6
@@ -1494,6 +1509,8 @@ play:   movem.l d0-d1/a0,-(sp)
         cmp.l   #"N68S",(a0)                    ; a tracker's song, or a register stream (a YM's)
         beq.s   .song
         cmp.l   #"N68R",(a0)
+        beq.s   .song
+        cmp.l   #"N68P",(a0)                    ; (a sound the host decodes: an MP3)
         bne.s   .done
 .song:  move.w  #1,loaded
         moveq   #0,d1
@@ -1503,6 +1520,49 @@ play:   movem.l d0-d1/a0,-(sp)
         move.w  #1,playing
         move.l  SYS+SYS_FRAME_COUNT,play_start
 .done:  movem.l (sp)+,d0-d1/a0
+        rts
+
+; D0 seconds as "m:ss" after A1
+minutes:
+        movem.l d0-d1/a0,-(sp)
+        divu.w  #60,d0
+        move.l  d0,d1
+        and.l   #$FFFF,d0
+        bsr     number
+        move.b  #':',(a1)+
+        swap    d1
+        cmp.w   #10,d1
+        bhs.s   .two
+        move.b  #'0',(a1)+
+.two:   moveq   #0,d0
+        move.w  d1,d0
+        bsr     number
+        clr.b   (a1)
+        movem.l (sp)+,d0-d1/a0
+        rts
+
+; → D0: the stream's or the sound's length in seconds, or −1 (N set) if it is not known
+song_seconds:
+        move.l  d1,-(sp)
+        cmp.l   #"N68P",song
+        bne.s   .stream
+        move.l  song+$0C,d0                     ; a sound: its frames over its rate
+        move.l  song+$08,d1
+        bra.s   .div
+.stream:
+        move.l  song+$10,d0                     ; a register stream: its frames over its rate (16.16)
+        move.l  song+$08,d1
+        swap    d1
+        and.l   #$FFFF,d1
+.div:   tst.l   d0
+        beq.s   .none
+        tst.l   d1
+        beq.s   .none
+        divul.l d1,d0
+        bra.s   .done
+.none:  moveq   #-1,d0
+.done:  move.l  (sp)+,d1
+        tst.l   d0
         rts
 
 stop:   tst.w   playing
@@ -1677,7 +1737,7 @@ txt_row:        dc.b    ", row ",0
 txt_music:      dc.b    "/Music/",0
 txt_top:        dc.b    "/",0
 icons_path:     dc.b    "/system/icons.bin",0
-song_exts:      dc.b    "n68s",0,"amostrk",0,"mod",0,"xm",0,"ym",0,"sid",0,0    ; (APP_TYPES)
+song_exts:      dc.b    "n68s",0,"amostrk",0,"mod",0,"xm",0,"ym",0,"sid",0,"mp3",0,0    ; (APP_TYPES)
 icon_pic:       incbin  "player_icon.bin"       ; 32 × 32 in NovaOS's palette (make_assets.py draws it)
         even
 form:           incbin  "player.form"           ; its buttons (the form designer's)

@@ -4,5 +4,8 @@
   <ItemGroup>
     <ProjectReference Include="..\Nova68.Core\Nova68.Core.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="NLayer" Version="3.0.1" />
+  </ItemGroup>
 
 </Project>

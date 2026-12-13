@@ -9,8 +9,9 @@
 ; arrows move it (with Shift: size it), Delete takes it out, Esc chooses none. At its right its
 ; properties: a click on one types it (Return or Tab keeps it, Esc does not), a click on a flag
 ; ticks it. With no control chosen, the form's own: its title and size. Cmd+Z undoes (NovaOS's Edit
-; menu too), Shift+Cmd+Z does again. Alt+S saves; the Form menu has Save, Delete, Duplicate (Cmd+D),
-; Bring to Front and Send to Back.
+; menu too), Shift+Cmd+Z does again. Alt+S saves; the Form menu has Open (Cmd+O) and Save As
+; (Shift+Alt+S, a form without a file too), each a sheet that comes down to choose a file (files.s),
+; Save, Delete, Duplicate (Cmd+D), Bring to Front and Send to Back.
 ;
 ; Build:  rmac -p -m68040 -i../../../sdk -o designer.app designer.s
 
@@ -72,6 +73,10 @@ M_DELETE        equ     2
 M_DUP           equ     3
 M_FRONT         equ     4
 M_BACK          equ     5
+M_OPEN          equ     6
+M_SAVEAS        equ     7
+S_OPEN          equ     1                       ; what the file sheet is for
+S_SAVE          equ     2
 
         text
 
@@ -88,7 +93,9 @@ M_BACK          equ     5
         dc.l    APPF_SIZE|APPF_DOCS             ; sized; a window for each form
 
 ; D0 = what happened, D1, D2, D3 its values → D0 = the answer
-event:  cmp.l   #EV_DRAW,d0
+event:  tst.w   fs_on                           ; the file sheet open: it first (files.s)
+        bne     fs_event
+fs_app: cmp.l   #EV_DRAW,d0
         beq     draw
         cmp.l   #EV_PRESS,d0
         beq     press
@@ -380,6 +387,44 @@ put_list:
         clr.b   (a1)+
         move.l  (sp)+,d2
 .done:  rts
+
+; The sheet's file chosen (A0, D1 what for): a form opened by NovaOS (as a double-click opens it,
+; in a window of its own), or this one saved as it, its file from now on
+fs_chosen:
+        cmp.w   #S_OPEN,d1
+        bne.s   .save
+        moveq   #APP_OPEN|APP_REDRAW,d0
+        rts
+.save:  move.l  a0,-(sp)
+        lea     keep,a0                         ; (its own kept, if it cannot be saved)
+        lea     old_keep,a1
+        bsr     fs_copy_keep
+        move.l  (sp)+,a0
+        lea     keep,a1
+        bsr     fs_copy_keep
+        bsr     save_form
+        beq.s   .saved
+        lea     old_keep,a0
+        lea     keep,a1
+        bsr     fs_copy_keep
+        bra     redraw
+.saved: bsr     make_title
+        moveq   #APP_REDRAW|APP_RELOAD,d0       ; (NovaOS's folders show it)
+        rts
+
+; The sheet cancelled
+fs_cancelled:
+        bra     redraw
+
+; The path A0 into A1 (PATH bytes at most)
+fs_copy_keep:
+        move.l  d0,-(sp)
+        move.w  #PATH-2,d0
+.cp:    move.b  (a0)+,(a1)+
+        dbeq    d0,.cp
+        clr.b   (a1)
+        move.l  (sp)+,d0
+        rts
 
 ; The form saved → Z set if it was
 save_form:
@@ -976,11 +1021,14 @@ key:    move.l  d3,d4
         bpl     edit_keys
         tst.l   d1                              ; (characters: only while typing)
         bne     none
-        btst    #2,d4                           ; Alt+S saves
+        btst    #2,d4                           ; Alt+S saves (with Shift: as)
         beq.s   .notalt
         cmp.w   #KEY_S,d2
         bne     none
         moveq   #M_SAVE,d1
+        btst    #0,d4
+        beq     menu_chosen
+        moveq   #M_SAVEAS,d1
         bra     menu_chosen
 .notalt:
         move.w  d4,d0                           ; Cmd+Z undoes (with Shift: again); Cmd+D duplicates
@@ -991,7 +1039,11 @@ key:    move.l  d3,d4
         btst    #0,d4
         bne     redo
         bra     undo
-.notz:  cmp.w   #KEY_D,d2
+.notz:  cmp.w   #KEY_O,d2                       ; Cmd+O: another form opened, in a sheet
+        bne.s   .noto
+        moveq   #M_OPEN,d1
+        bra     menu_chosen
+.noto:  cmp.w   #KEY_D,d2
         bne     none
         moveq   #M_DUP,d1
         bra     menu_chosen
@@ -1203,11 +1255,38 @@ menu_chosen:
         clr.l   msg
         cmp.w   #M_SAVE,d1
         bne.s   .notsave
-        tst.b   keep
-        beq     beep_none
+        tst.b   keep                            ; (no file: its name asked)
+        beq.s   .saveas
         bsr     save_form
         bra     redraw
 .notsave:
+        cmp.w   #M_SAVEAS,d1
+        bne.s   .notsaveas
+.saveas:
+        lea     keep,a0                         ; a sheet, at its file (none: untitled.form)
+        tst.b   (a0)
+        bne.s   .named
+        lea     txt_untitled_path,a0
+.named: moveq   #FS_SAVE,d0
+        moveq   #S_SAVE,d1
+        lea     form_kinds,a1
+        lea     txt_t_saveas,a2
+        bsr     fs_start
+        bra     redraw
+.notsaveas:
+        cmp.w   #M_OPEN,d1
+        bne.s   .notopen
+        lea     keep,a0                         ; a sheet, in its file's folder
+        tst.b   (a0)
+        bne.s   .there
+        sub.l   a0,a0
+.there: moveq   #FS_OPEN,d0
+        moveq   #S_OPEN,d1
+        lea     form_kinds,a1
+        lea     txt_t_open,a2
+        bsr     fs_start
+        bra     redraw
+.notopen:
         move.w  sel,d0                          ; the rest: on the control chosen
         bmi     beep_none
         bsr     remember
@@ -1606,8 +1685,7 @@ ask_press:
         bne.s   .hit
         dbf     d7,.btn
         bra     none
-.hit:   move.w  d7,d0
-        bra.s   ask_answer
+.hit:   move.w  d7,d0                           ; (on into ask_answer)
 
 ; D0 = 0 Don't Save, 1 Cancel, 2 Save
 ask_answer:
@@ -1765,12 +1843,20 @@ beep:   movem.l d0/a0,-(sp)
         movem.l (sp)+,d0/a0
         rts
 
+
+; Open and Save As: the file sheet
+        include "../files.s"
+
         data
 
 ; Its menu, in the menu bar while its window is in front
 menu:   dc.l    txt_menu
+        dc.w    M_OPEN
+        dc.l    txt_m_open
         dc.w    M_SAVE
         dc.l    txt_m_save
+        dc.w    M_SAVEAS
+        dc.l    txt_m_saveas
         dc.w    0
         dc.l    0
         dc.w    M_DUP
@@ -1805,6 +1891,13 @@ kinds:  dc.w    80,12
 
 txt_menu:       dc.b    "Form",0
 txt_m_save:     dc.b    "Save",9,"Alt+S",0
+txt_m_open:     dc.b    "Open",9,"Cmd+O",0
+txt_m_saveas:   dc.b    "Save As",9,"Shift+Alt+S",0
+txt_t_open:     dc.b    "Open a Form",0
+txt_t_saveas:   dc.b    "Save the Form As",0
+txt_untitled_path:
+                dc.b    "/untitled.form",0
+form_kinds:     dc.b    ".form",0,0
 txt_m_dup:      dc.b    "Duplicate",9,"Cmd+D",0
 txt_m_delete:   dc.b    "Delete",9,"Delete",0
 txt_m_front:    dc.b    "Bring to Front",0
@@ -1844,6 +1937,7 @@ txt_dontsave:   dc.b    "Don't Save",0
 icon_pic:       incbin  "designer_icon.bin"
 
         bss
+old_keep:       ds.b    PATH
 
 keep:       ds.b    APP_KEEPSIZE                ; what NovaOS keeps: its file's path first
 msg:        ds.l    1                           ; a message under the properties, or 0

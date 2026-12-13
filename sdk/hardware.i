@@ -376,6 +376,11 @@ HOST_APPLOADED  equ     20              ; ARG0 = an app's path, ARG1 = where it 
 HOST_SONGINFO   equ     21              ; ARG0 = a song, ARG1 = a buffer, ARG2 = its size → what the file says about
                                         ;   itself (title, author, comment … a line each, UTF-8) and its length, or
                                         ;   ERR_NOT_SONG
+HOST_SOUNDPLAY  equ     22              ; ARG0 = a sound's "N68P" header (SONG gives one for an MP3), ARG1 = 1 to
+                                        ;   start again at its end → 0: the host fills its ring (the chip's stream,
+                                        ;   set up first) and keeps it filled as it is played
+HOST_SOUNDPOS   equ     23              ; ARG0 = its handle → the frame playing, from its start; −1 at its end
+HOST_SOUNDSTOP  equ     24              ; ARG0 = its handle → 0: its ring no longer filled, its decoder closed
 
 ERR_NOT_FOUND   equ     -1
 ERR_BAD_HANDLE  equ     -2

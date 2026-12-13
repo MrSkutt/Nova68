@@ -5,7 +5,8 @@ namespace Nova68.Music;
 /// <summary>
 /// Any song file as the ROM plays it: an .n68s as it is, and a tracker song (.amostrk), a ProTracker
 /// module (.mod) or a FastTracker 2 module (.xm) made into one, and a YM or SID song made a register stream.
-/// This is what the host's SONG command gives a program, so that NovaOS and TRACK LOAD play them all.
+/// This is what the host's SONG command gives a program, so that NovaOS and TRACK LOAD play them all;
+/// an MP3 the host decodes itself (<see cref="SoundFiles"/>).
 /// </summary>
 public static class SongFiles
 {
@@ -63,7 +64,9 @@ public static class SongFiles
         }
         try
         {
-            if (bytes.Length >= 4 && Encoding.ASCII.GetString(bytes, 0, 4) == "N68S")
+            if (SoundFiles.IsMp3(path))
+                SoundFiles.Info(path, bytes, Add, lines);
+            else if (bytes.Length >= 4 && Encoding.ASCII.GetString(bytes, 0, 4) == "N68S")
                 lines.Add("Kind: a Nova 68 song (.n68s)");
             else if (XmImport.IsXm(bytes))
             {
