@@ -60,7 +60,7 @@ NovaOS calls the event routine with D0 = what happened, D1, D2 and D3 its values
 
 | D0 | What happened | D1, D2 |
 | --- | --- | --- |
-| `EV_OPEN` (0) | Its window opened | D1 = 1 when NovaOS starts again with it, what it kept back in its `APP_KEEP` |
+| `EV_OPEN` (0) | Its window opened | D1 = 1 when NovaOS starts again with it, what it kept back in its `APP_KEEP`; D2 = NovaOS's information (below) |
 | `EV_DRAW` (1) | Draw your contents | Their width, height |
 | `EV_PRESS` (2) | Pressed in its contents | x, y in them; D3 = the keys held (`MOD_SHIFT`, `MOD_CTRL`, `MOD_ALT`, `MOD_CMD`) and `MOD_DOUBLE` for a double-click's second click |
 | `EV_KEY` (3) | With its window in front: a character typed, or a key pressed | D1 = the character (Unicode), or 0 and D2 = the key (`KEY_…`); D3 = the keys held. Cmd+W and Cmd+M stay NovaOS's |
@@ -72,7 +72,9 @@ NovaOS calls the event routine with D0 = what happened, D1, D2 and D3 its values
 | `EV_DRAG` (9) | Each frame the button is held after a press in it | D1, D2 = the pointer (outside its contents too) |
 | `EV_LEAVE` (10) | NovaOS makes way for a program, or starts again | – (save what must be saved) |
 
-The answer is bits: `APP_REDRAW` (1) to be drawn again (an `EV_DRAW` follows), `APP_CLOSE` (2) to close its window, `APP_STAY` (4) to keep it open when it closes, `APP_RUN` (8) to run the program A0 names (a source is built first, an app opened), `APP_RELOAD` (16) when it has saved or made a file, so that NovaOS's folder windows read their folders again and show it, `APP_OPEN` (32) to open the file or folder A0 names as a double-click would (a folder in a window of its own, `/` the drive's), `APP_EDIT` (64) to open the file A0 names as text, in the editor, or 0. The terminal (`system/apps/terminal.s`) answers so to its `run`, `open` and `edit`.
+The answer is bits: `APP_REDRAW` (1) to be drawn again (an `EV_DRAW` follows), `APP_CLOSE` (2) to close its window, `APP_STAY` (4) to keep it open when it closes, `APP_RUN` (8) to run the program A0 names (a source is built first, an app opened), `APP_RELOAD` (16) when it has saved or made a file, so that NovaOS's folder windows read their folders again and show it, `APP_OPEN` (32) to open the file or folder A0 names as a double-click would (a folder in a window of its own, `/` the drive's), `APP_EDIT` (64) to open the file A0 names as text, in the editor, `APP_QUIT` (128) to close window A0 (its number) as its close button does (an app is asked first, `EV_CLOSE`), `APP_FRONT` (256) to bring window A0 to the front, out of the Dock, or 0. The terminal (`system/apps/terminal.s`) answers so to its `run`, `open` and `edit`, the activity monitor to its Close and Show.
+
+**NovaOS's information.** `EV_OPEN` gives in D2 the address of what NovaOS tells about itself (`NI_…` in `nova68.i`), which it keeps up to date: `"NOSI"` and its version, the CPU's share of each of the last 128 frames (`NI_HISTORY`, a ring, `NI_HISTORY_AT` its newest) and of the last second (`NI_CPU`, in tenths of a percent), the RAM's size, NovaOS's memory and the apps' pool (`NI_SYSTEM`, `NI_SYSSIZE`, `NI_POOL`, `NI_POOLSIZE`), the frames it has drawn, and an entry for each window (`NI_LIST`, window *n* the *n*th, `WI_SIZE` each): its kind (`WK_FOLDER`, `WK_APP`, `WK_PICTURE`, `WK_OTHER`, 0 not open), whether it is in front or in the Dock (`WF_…`), an app's room and its size, its app's share of the CPU in the last second, and its title. NovaOS measures the time with the beam (`VID_BEAM`) and the frame counter: as it waits for each frame, and around each call of an app. The activity monitor (`system/apps/monitor.s`) shows it all.
 
 ## Forms
 

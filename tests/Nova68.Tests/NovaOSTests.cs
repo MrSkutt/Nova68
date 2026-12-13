@@ -1900,6 +1900,67 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void The_activity_monitor_shows_what_NovaOS_tells_and_shows_or_closes_a_window()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-os-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));
+        File.Copy(Path.Combine(Root(), "HD", "system", "novaos.n68"), Path.Combine(dir, "system", "novaos.n68"));
+        foreach (var app in new[] { "monitor.app", "paint.app" })
+            File.Copy(Path.Combine(Root(), "HD", "system", "apps", app), Path.Combine(dir, "system", "apps", app));
+        try
+        {
+            using var m = Boot(dir, "system/apps/paint.app");   // the drive's window 0, Paint 1
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void ClickAt(int x, int y) { m.Input.MouseMove(x, y); Frames(30); m.Input.MouseButton(0, true); Frames(3); m.Input.MouseButton(0, false); Frames(6); }
+            void Key(int code) { m.Input.KeyDown(code); Frames(2); m.Input.KeyUp(code); Frames(6); }
+            ClickAt(250, 8);                                    // Apps → Activity Monitor (the first): window 2
+            ClickAt(270, 18 + 3 + 8);
+            Frames(120);
+            // NovaOS's information: "NOSI", version 1, its 12 windows
+            var ram = m.Bus.Ram;
+            byte[] magic = [(byte)'N', (byte)'O', (byte)'S', (byte)'I', 0, 1, 0, 12];
+            var info = Enumerable.Range(0x100000, 0x1000000).First(i => ram[i] == 'N' && ram.AsSpan(i, 8).SequenceEqual(magic));
+            int W(int at) => System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(ram.AsSpan(info + at));
+            uint L(int at) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(ram.AsSpan(info + at));
+            string Name(int win) => System.Text.Encoding.UTF8.GetString(ram, info + 164 + win * 48 + 16, 32).Split('\0')[0];
+            int Kind(int win) => W(164 + win * 48);
+            int Flags(int win) => W(164 + win * 48 + 2);
+            Assert.Equal(0x2C00000u, L(156));                   // the apps' pool, 44 MB
+            Assert.Equal(128u * 1024 * 1024, L(140));
+            Assert.True(L(160) > 100);                          // frames
+            Assert.InRange(W(8), 1, 1000);                      // the CPU's share, tenths of a percent
+            Assert.Contains(Enumerable.Range(0, 128), k => ram[info + 12 + k] > 0);
+            Assert.Equal((1, 2, 2), (Kind(0), Kind(1), Kind(2)));    // a folder, two apps
+            Assert.Equal(("Paint", "Activity Monitor"), (Name(1), Name(2)));
+            Assert.True(L(164 + 48 + 8) > 4_000_000);           // Paint's room
+            Assert.Equal(1, Flags(2) & 1);                      // the monitor in front
+            // Down three times: NovaOS, the drive's window, Paint; Delete closes it as its button does
+            Key(0x51); Key(0x51); Key(0x51);
+            Key(0x4C);
+            Frames(10);
+            Assert.Equal(0, Kind(1));
+            // nothing chosen now: Up from the last row (the monitor), again the drive's window; Return
+            // shows it, in front
+            Key(0x52); Key(0x52);
+            Key(0x28);
+            Frames(10);
+            Assert.Equal(1, Flags(0) & 1);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void The_activity_monitor_is_byte_for_byte_the_app_rmac_builds()
+    {
+        var options = new AssemblerOptions();
+        options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
+        var dir = Path.Combine(Root(), "HD", "system", "apps");
+        var r = M68kAssembler.AssembleFile(Path.Combine(dir, "monitor.s"), options);
+        Assert.True(r.Success, string.Join("\n", r.Errors));
+        Assert.Equal(File.ReadAllBytes(Path.Combine(dir, "monitor.app")), r.Output);
+    }
+
+    [Fact]
     public void The_terminal_is_byte_for_byte_the_app_rmac_builds()
     {
         var options = new AssemblerOptions();
