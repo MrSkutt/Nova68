@@ -116,7 +116,7 @@ def apps(root):
     calc += [dict(kind='field', x=12, y=10, w=186, h=40),
              dict(kind='label', id=len(calc) + 1, name='Pending', text='', flags=['dim'], x=17, y=13, w=176, h=10),
              dict(kind='label', id=len(calc) + 2, name='Shown', text='0', flags=['bold', 'right'], x=12, y=29, w=180, h=18)]
-    write('HD/examples/apps/calculator/calculator.form', build('Calculator', 210, 270, calc))
+    write('HD/system/apps/calculator.form', build('Calculator', 210, 270, calc))
 
     write('HD/examples/apps/controls/controls.form', build('Controls', 240, 130, [
         dict(kind='label', id=5, name='Count', text='Pressed 0 times', flags=['bold'], x=16, y=12, w=208, h=10),

@@ -13,7 +13,7 @@ public class FormFileTests
     }
 
     [Theory]
-    [InlineData("HD/examples/apps/calculator/calculator.form")]
+    [InlineData("HD/system/apps/calculator.form")]
     [InlineData("HD/examples/apps/controls/controls.form")]
     [InlineData("HD/examples/apps/greeter/greeter.form")]
     [InlineData("HD/system/apps/player.form")]
