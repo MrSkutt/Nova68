@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- NovaOS has a New menu after File: Folder, Basic Program, Assembler Source and Form, which File had (File is shorter). The editor without a file (opened from Apps) is typed in, and Alt+S asks for a name in the status line and saves it there; Shift+Alt+S (Save As) saves under another name, Return again when a file has it. An app can answer `APP_RELOAD` (16) when it has made a file, so the folders show it. The editor's Save in the question as it closes now closes it, and Alt+A with changes saves and assembles at once (save_text gave back the caller's D0, not its answer).
 - The Apps menu shows each app's icon before its name. The File menu is whole again: it had grown taller than the 256 lines NovaOS drew menus into, and its bottom showed whatever came after them (512 now).
 - NovaOS has an Apps menu: the apps in `system/apps`, read as it opens; one chosen opens, or its window comes to the front. A Dock icon dragged over another of its kind (a favourite, or a window put away) takes its place, kept in novaos.cfg.
 - The calculator is one of NovaOS's apps, in `HD/system/apps` with an icon of its own (from `HD/examples/apps/calculator`).
