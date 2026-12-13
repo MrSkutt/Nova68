@@ -6,7 +6,10 @@ namespace Nova68.Editor;
 
 public sealed record BuildResult(AssemblyResult Assembly, string? ProgramPath, TimeSpan Time);
 
-/// <summary>Assembles (.s) or compiles (.bas) a source file to a .n68 next to it, with the SDK that comes with the editor.</summary>
+/// <summary>
+/// Assembles (.s) or compiles (.bas) a source file to a .n68 next to it, with the SDK that comes with
+/// the editor; an app ("NAPP" first in its text) to an .app, which NovaOS opens.
+/// </summary>
 public static class Builder
 {
     public static string SdkPath => Path.Combine(AppContext.BaseDirectory, "sdk");
@@ -22,11 +25,16 @@ public static class Builder
         string? output = null;
         if (result.Success)
         {
-            output = Path.ChangeExtension(sourcePath, ".n68");
+            output = Path.ChangeExtension(sourcePath, IsApp(result.Output) ? ".app" : ".n68");
             File.WriteAllBytes(output, result.Output);
         }
         return new BuildResult(result, output, clock.Elapsed);
     }
+
+    /// <summary>A program that is an app: "NAPP" first in its text (after the .n68 header).</summary>
+    public static bool IsApp(byte[] program) =>
+        program.Length >= 32 && program[0] == 0x60 && program[1] == 0x1A
+        && program[28] == 'N' && program[29] == 'A' && program[30] == 'P' && program[31] == 'P';
 }
 
 /// <summary>

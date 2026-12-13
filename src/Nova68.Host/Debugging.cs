@@ -18,7 +18,7 @@ public sealed record DebugCommand(string Cmd, uint[]? Addresses = null, uint Add
 
 /// <summary>From the machine to the editor.</summary>
 /// <param name="Event">running, stopped, memory, video, profile (twice a second while profiling)</param>
-/// <param name="Reason">For stopped: start, pause, breakpoint, step, frame, reset</param>
+/// <param name="Reason">For stopped: start, pause, breakpoint, step, frame, reset; loaded (an app, at Address, its path in Data)</param>
 public sealed record DebugEvent(string Event, string? Reason = null, CpuState? State = null, uint Address = 0, string? Data = null,
     VideoState? Video = null, ProfileSample? Profile = null);
 
@@ -260,9 +260,24 @@ public sealed class MachineDebugger(Machine machine, DebugLink link)
         SendStopped("step");
     }
 
+    private (string Path, uint Address)? _loaded;
+
+    /// <summary>NovaOS loads apps where it has room: the machine stops as one is loaded, for the editor.</summary>
+    public void WatchApps()
+    {
+        machine.Host.StopOnAppLoad = true;
+        machine.Host.AppLoaded += (path, address) => _loaded = (path, address);
+    }
+
     private void Stopped()
     {
         Paused = true;
+        if (_loaded is { } app)
+        {
+            _loaded = null;
+            link.Send(new DebugEvent("stopped", "loaded", State(), app.Address, app.Path));
+            return;
+        }
         var reason = "breakpoint";
         if (_temporary is { } t)
         {

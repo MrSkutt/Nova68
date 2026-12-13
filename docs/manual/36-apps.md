@@ -4,6 +4,10 @@ An app is a program that NovaOS runs in a window of its own, beside its other wi
 
 `HD/examples/apps/controls` is an example: a button that counts, a box to tick, segments and a slider. NovaOS's music player is an app too, `HD/system/apps/player.s`: a larger one, with a list, files given to it, and a song that plays. So is its editor, `HD/system/apps/editor.s`: a menu of its own, a window for each file that can be sized, keys with Cmd and Alt, dragging, and programs it builds and runs.
 
+## In the editor
+
+In the editor on the computer, Run (F5) builds an app's source, assembler or Basic, into an `.app` and starts the machine with NovaOS, which opens it; its folder is the drive, and when it has no `system` folder NovaOS comes from a copy of HD's, made for the run. NovaOS loads an app where it has room and tells the host where (`HOST_APPLOADED`): the machine stops there for a moment, the editor moves the app's lines to that address, sets its breakpoints, and goes on, so breakpoints, stepping and the variables work in the app as in any program.
+
 ## The header
 
 An app is built as any program, and starts with this header. In NovaOS a double-click on its source builds it and opens it in its window (the program beside it is an app when it starts with `"NAPP"`); outside it, `rmac -p` or nova68-asm make it, and an app's file is named `.app` to be opened with a double-click.

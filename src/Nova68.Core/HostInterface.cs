@@ -42,6 +42,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdSong = 17;    // Arg0 = a song (.n68s, .amostrk, .mod, .xm), Arg1 = a buffer, Arg2 = its size → the .n68s's length (as much as fits copied), or an error
     public const uint CmdClipPut = 18; // Arg0 = text, Arg1 = its length → 0: the clipboard, shared by all the machine's programs
     public const uint CmdClipGet = 19; // Arg0 = a buffer, Arg1 = its size → the clipboard's length (as much as fits copied)
+    public const uint CmdAppLoaded = 20; // Arg0 = an app's path, Arg1 = where it was loaded → 0 (NovaOS tells it, for the debugger)
 
     public const uint ModeRead = 0;
     public const uint ModeWrite = 1;     // create or empty
@@ -168,6 +169,7 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdSong => Song(_arg0, _arg1, _arg2),
                 CmdClipPut => ClipPut(_arg0, _arg1),
                 CmdClipGet => ClipGet(_arg0, _arg1),
+                CmdAppLoaded => AppWasLoaded(_arg0, _arg1),
                 _ => ErrBadCommand,
             };
         }
@@ -320,6 +322,44 @@ public sealed class HostInterface : IDevice, IDisposable
     /// and its whole length as the answer, so that a program can tell whether it all did. The last one
     /// made is kept, while its file stays the same: NovaOS asks for the start of a song, then all of it.
     /// </summary>
+    /// <summary>
+    /// NovaOS has loaded an app (its path from the drive's top) to an address of its own: the editor's
+    /// debugger moves its lines and breakpoints there. With <see cref="StopOnAppLoad"/> the machine
+    /// stops just after it (<see cref="TakeStop"/>), before the app runs.
+    /// </summary>
+    public event Action<string, uint>? AppLoaded;
+
+    /// <summary>Stop the machine when an app is loaded (a debugger is there).</summary>
+    public bool StopOnAppLoad { get; set; }
+
+    private bool _stopRequested;
+
+    /// <summary>True once after an app was loaded with <see cref="StopOnAppLoad"/>.</summary>
+    public bool TakeStop()
+    {
+        var stop = _stopRequested;
+        _stopRequested = false;
+        return stop;
+    }
+
+    private int AppWasLoaded(uint path, uint address)
+    {
+        if (ReadString(path) is not { } p) return ErrBadArgument;
+        AppLoaded?.Invoke(p, address);
+        if (StopOnAppLoad)
+        {
+            _stopRequested = true;
+            BuildRequested?.Invoke();       // (the time slice ends: the machine stops after this)
+        }
+        return 0;
+    }
+
+    /// <summary>
+    /// Where the drive's system folder is when the drive has none: an app run from the editor gets
+    /// NovaOS from it (reading and writing), the drive itself the program's folder.
+    /// </summary>
+    public string? SystemFolder { get; set; }
+
     /// <summary>The clipboard: what was last cut or copied, kept by the host (it outlives a reset).</summary>
     public byte[] Clipboard { get; set; } = [];
 
@@ -518,6 +558,13 @@ public sealed class HostInterface : IDevice, IDisposable
         var fromTop = path[0] is '/' or '\\';
         var parts = (fromTop || _cwd.Length == 0 ? path : _cwd + "/" + path).Split('/', '\\', StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length == 0) return null;
+        if (SystemFolder is { } system && parts[0].Equals("system", StringComparison.OrdinalIgnoreCase)
+            && !Directory.Exists(Path.Combine(_root, parts[0])))
+        {
+            var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(system));
+            var inSystem = Path.GetFullPath(Path.Combine([root, .. parts[1..]]));
+            return inSystem == root || inSystem.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? inSystem : null;
+        }
         var full = Path.GetFullPath(Path.Combine([_root, .. parts]));
         return full.StartsWith(_root + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? full : null;
     }

@@ -98,6 +98,9 @@ public sealed class ProgramMap
     /// <summary>Where the ROM loads a program; the text section starts here.</summary>
     public const uint LoadAddress = 0x0010_0000;
 
+    /// <summary>Where this program's text starts: <see cref="LoadAddress"/>, or where NovaOS loaded an app.</summary>
+    public uint Base { get; }
+
     private readonly Dictionary<uint, LineAddress> _byAddress = [];
     private readonly Dictionary<string, SortedDictionary<int, uint>> _byLine = new(StringComparer.Ordinal);
     private readonly Dictionary<uint, string> _labels = [];
@@ -105,26 +108,27 @@ public sealed class ProgramMap
 
     public AssemblyResult Result { get; }
 
-    public ProgramMap(AssemblyResult result)
+    public ProgramMap(AssemblyResult result, uint baseAddress = LoadAddress)
     {
         Result = result;
+        Base = baseAddress;
         foreach (var l in result.Lines)
         {
             if (l.Address >= result.TextSize) continue; // code only
-            var address = LoadAddress + (uint)l.Address;
+            var address = Base + (uint)l.Address;
             _byAddress.TryAdd(address, l);
             if (!_byLine.TryGetValue(l.File, out var lines)) _byLine[l.File] = lines = [];
             lines.TryAdd(l.Line, address);
         }
         foreach (var name in result.Labels)
         {
-            var address = LoadAddress + (uint)result.Symbols[name];
+            var address = Base + (uint)result.Symbols[name];
             // Prefer the global label over a local one at the same address
             if (!_labels.TryGetValue(address, out var old) || old.Contains('.') && !name.Contains('.'))
                 _labels[address] = name;
         }
         _routines = result.Labels.Where(n => !n.Contains('.') && result.Symbols[n] < result.TextSize)
-            .Select(n => LoadAddress + (uint)result.Symbols[n]).Distinct().Order().ToArray();
+            .Select(n => Base + (uint)result.Symbols[n]).Distinct().Order().ToArray();
     }
 
     /// <summary>The routine an address is in: the global label at or before it, or null before the first.</summary>
@@ -150,7 +154,7 @@ public sealed class ProgramMap
 
     /// <summary>A symbol's address or value: labels are relocated to where the program is loaded.</summary>
     public uint? Symbol(string name) =>
-        Result.Symbols.TryGetValue(name, out var v) ? (uint)(Result.Labels.Contains(name) ? LoadAddress + v : v) : null;
+        Result.Symbols.TryGetValue(name, out var v) ? (uint)(Result.Labels.Contains(name) ? Base + v : v) : null;
 }
 
 /// <summary>The breakpoints of a document, kept on their lines while the text is edited.</summary>

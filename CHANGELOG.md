@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Apps in the editor on the computer: Run builds an app's source into an `.app` and starts NovaOS with it opened (the ROM starts NovaOS for an `.app`; NovaOS from a copy of HD's system folder when the app's folder has none); NovaOS tells the host where it loaded the app (HOST_APPLOADED, 20), and the debugger moves the app's lines and breakpoints there.
 - Basic apps are typed into: a field pressed has the cursor, PROC Name_Change after each change, PROC Name_Enter at Return, CONTROL$(id) its text; the other keys come to PROC Key(C%, K%), and KEYCODE("Esc") names a key. `HD/examples/apps/greeter` is one.
 - NovaOS: a band dragged from where there is no icon chooses those it takes in; files cut (Cmd+X) show faded until they are pasted; Move to Trash takes all those chosen; files dropped on an app are each given to it (the player takes them all).
 - Apps in Basic: `APP "x.form"` makes a program an app whose window is its form; its controls are constants (`ID_NAME`, read from the form), a press calls `PROC Name_Click`, `CONTROL TEXT`, `CONTROL VALUE` and `CONTROL(id)` change and read them, `PROC Tick` comes every frame, `END` closes the window. Its strings and arrays are in its own room, so several are open at once. `HD/examples/apps/counter` is one.

@@ -115,6 +115,17 @@ start:
         bsr     host_call
         tst.l   d0
         ble.s   .desktop
+        lea     (sv_path).w,a1          ; an app (.app): NovaOS, which opens it
+        bsr     str_end
+        cmp.l   #sv_path+4,a1
+        blo.s   .program
+        cmp.b   #'.',-4(a1)
+        bne.s   .program
+        move.l  -4(a1),d0
+        or.l    #$00202020,d0           ; (in small letters)
+        cmp.l   #".app",d0
+        beq.s   .novaos
+.program:
         lea     (sv_path).w,a0
         bsr     run_chain
         bra.s   .list
@@ -124,6 +135,7 @@ start:
         bne.s   .list
         btst    #5,INP+INP_KEYS+28      ; right Shift ($E5)
         bne.s   .list
+.novaos:
         lea     txt_novaos(pc),a0       ; its path, in RAM where the host reads it
         lea     (sv_runpath).w,a1
 .name:  move.b  (a0)+,(a1)+

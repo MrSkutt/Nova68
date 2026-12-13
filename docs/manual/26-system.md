@@ -95,6 +95,7 @@ A folder on the host computer is mounted as a drive. The program writes the argu
 | 17 | SONG | A song | Buffer | Its size | The song as an `.n68s`, the ROM player's format, into the buffer: an `.n68s` as it is, and a tracker song (`.amostrk`, its samples found beside it or in the folders above), a ProTracker module (`.mod`) or a FastTracker 2 module (`.xm`) made one, or a YM or SID song (`.ym`, `.sid`) made a register stream. As much as fits is copied; the answer is the whole length, so more than the size means it did not all fit. −22 if it is not a song that can be read. NovaOS's player and Basic's `TRACK LOAD` use it |
 | 18 | CLIPPUT | Text | Its length | – | Onto the clipboard, which the host keeps for every program (and through a reset): NovaOS's editor cuts and copies there |
 | 19 | CLIPGET | Buffer | Its size | – | The clipboard into the buffer, as much as fits; the answer is its whole length |
+| 20 | APPLOADED | An app's path | Where it was loaded | – | NovaOS tells the host where it has loaded an app, so that the editor's debugger finds the app's lines there (it may stop the machine just after, before the app runs). 0 |
 
 - **Modes:** 0 read, 1 write (creates or empties), 2 read and write (existing file), 3 append (creates the file if it is missing).
 - **Paths** are relative to the mounted folder. Both `/` and `\` work as separators, and a leading `/` means the drive's root. Paths that point out of the folder give an access error.

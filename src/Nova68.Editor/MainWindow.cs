@@ -72,6 +72,7 @@ public sealed class MainWindow : Window
     private readonly DebugPanel _debug = new() { IsVisible = false };
     private DebugSession? _session;
     private ProgramMap? _map;
+    private string? _appName;   // the program run is an app: NovaOS loads it, and says where (the map moves there)
     private bool _paused;
     private VideoWindow? _videoWindow;
     private ProfilerWindow? _profiler;
@@ -907,12 +908,14 @@ public sealed class MainWindow : Window
         {
             EndSession();
             _map = new ProgramMap(asm);
+            _appName = result.ProgramPath!.EndsWith(".app", StringComparison.OrdinalIgnoreCase) ? System.IO.Path.GetFileName(result.ProgramPath) : null;
             _session = new DebugSession();
             _session.Received += OnDebugEvent;
             _debug.Map = _map;
             _debug.IsVisible = true;
             _machine.Start(result.ProgramPath!, _session.Endpoint);
-            AddMessage("The machine is running. F12 resets it, Shift+F5 here stops it.", Msg.Dim);
+            AddMessage(_appName is null ? "The machine is running. F12 resets it, Shift+F5 here stops it."
+                : "NovaOS opens the app. F12 resets the machine, Shift+F5 here stops it.", Msg.Dim);
         }
         catch (Exception e)
         {
@@ -973,9 +976,23 @@ public sealed class MainWindow : Window
     {
         switch (e.Event)
         {
+            case "stopped" when e.Reason == "loaded":
+                // NovaOS loaded an app: ours, the lines and breakpoints move to where it is
+                if (_appName is not null && e.Data is { } loaded && _map is not null
+                    && System.IO.Path.GetFileName(loaded).Equals(_appName, StringComparison.OrdinalIgnoreCase))
+                {
+                    _map = new ProgramMap(_map.Result, e.Address);
+                    _debug.Map = _map;
+                    AddMessage($"{_appName} is at ${e.Address:X8}.", Msg.Dim);
+                    SendBreakpoints();
+                }
+                _session?.Send(new Nova68.Host.DebugCommand("continue"));
+                break;
             case "stopped" when e.Reason == "start":
-                // The machine waits for its breakpoints before the program runs
-                SendBreakpoints();
+                // The machine waits for its breakpoints before the program runs (an app's: when NovaOS
+                // has loaded it)
+                if (_appName is null) SendBreakpoints();
+                else _session?.Send(new Nova68.Host.DebugCommand("breakpoints", []));
                 if (_profiler is not null && _map is not null)
                 {
                     _profiler.Restart(_map);

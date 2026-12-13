@@ -52,6 +52,7 @@ public static class MachineRunner
             machine.Host.Mount(Path.GetDirectoryName(full));
             machine.Host.BootPath = Path.GetFileName(full);
             name = Path.GetFileNameWithoutExtension(full);
+            UseNovaOS(machine, full);
         }
         else
         {
@@ -62,6 +63,7 @@ public static class MachineRunner
 
         using var link = debugEndpoint is null ? null : DebugLink.Connect(debugEndpoint);
         var debugger = link is null ? null : new MachineDebugger(machine, link);
+        debugger?.WatchApps();
         debugger?.SendStopped("start");
 
         using var window = new MachineWindow(title, 1280, 720);
@@ -146,6 +148,7 @@ public static class MachineRunner
                 {
                     machine.Host.Mount(Path.GetDirectoryName(full));
                     machine.Host.BootPath = Path.GetFileName(full);
+                    UseNovaOS(machine, full);
                     name = Path.GetFileNameWithoutExtension(full);
                     machine.Reset();
                     clock.Restart();
@@ -341,6 +344,25 @@ public static class MachineRunner
     }
 
     /// <summary>A program to run: a .n68 as it is, a .s or .bas built to a .n68 beside it. Null if it cannot be.</summary>
+    /// <summary>
+    /// An app runs in NovaOS: the ROM starts NovaOS for an .app, and NovaOS opens it. Its folder is the
+    /// drive; when it has no system folder, NovaOS comes from a copy of HD's (its programs and apps), made
+    /// for this run, so that what NovaOS keeps stays out of HD.
+    /// </summary>
+    private static void UseNovaOS(Machine machine, string program)
+    {
+        machine.Host.SystemFolder = null;
+        if (!program.EndsWith(".app", StringComparison.OrdinalIgnoreCase)) return;
+        if (Directory.Exists(Path.Combine(Path.GetDirectoryName(program)!, "system"))) return;
+        if (FindDrive() is not { } drive || !File.Exists(Path.Combine(drive, "system", "novaos.n68"))) return;
+        var copy = Path.Combine(Path.GetTempPath(), $"nova68-system-{Environment.ProcessId}");
+        Directory.CreateDirectory(Path.Combine(copy, "apps"));
+        File.Copy(Path.Combine(drive, "system", "novaos.n68"), Path.Combine(copy, "novaos.n68"), overwrite: true);
+        foreach (var app in Directory.GetFiles(Path.Combine(drive, "system", "apps"), "*.app"))
+            File.Copy(app, Path.Combine(copy, "apps", Path.GetFileName(app)), overwrite: true);
+        machine.Host.SystemFolder = copy;
+    }
+
     private static string? Prepare(string programPath)
     {
         var full = Path.GetFullPath(programPath);
@@ -361,11 +383,13 @@ public static class MachineRunner
                 Console.Error.WriteLine(e);
             if (!result.Success)
                 return null;
-            full = Path.ChangeExtension(full, ".n68");
+            var app = result.Output.Length >= 32 && result.Output[28] == 'N' && result.Output[29] == 'A'
+                && result.Output[30] == 'P' && result.Output[31] == 'P';
+            full = Path.ChangeExtension(full, app ? ".app" : ".n68");
             File.WriteAllBytes(full, result.Output);
             Console.WriteLine($"{Path.GetFileName(full)}: text {result.TextSize}, data {result.DataSize}, bss {result.BssSize} bytes");
         }
-        else if (ext != ".n68")
+        else if (ext is not (".n68" or ".app"))
         {
             Console.Error.WriteLine($"Not a program: {full}");
             return null;
