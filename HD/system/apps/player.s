@@ -20,7 +20,8 @@ SONG_MAX        equ     $2000000                ; the song that plays: up to 32 
 NAME_X          equ     56                      ; the song's name, where it is, its channels
 BUTTONS_Y       equ     64                      ; the buttons: back, Play or Stop, forward
 BUTTON_H        equ     22                      ; (as its form, player.form, has them)
-        include "player_form.i"                 ; its form's buttons: ID_BACK, ID_PLAY, ID_FORWARD
+        include "player_form.i"                 ; its form's buttons: ID_BACK, ID_PLAY, ID_FORWARD; ID_VIEW
+INFO_MAX        equ     4096                    ; what a song's file says about itself, at most
 LIST_Y          equ     98                      ; the list: its first row …
 ROW_H           equ     14                      ; … each this high …
 ROWS            equ     12                      ; … as many as are seen
@@ -202,6 +203,8 @@ draw:   lea     icon,a0
         moveq   #0,d5
         move.b  TH_SHADE(a5),d5
         rom     ROM_GFXFILL
+        tst.l   values+((ID_VIEW-1)*4)          ; Info: what the song's file says, not the list
+        bne     draw_info
         tst.w   count
         bne.s   .songs
         lea     txt_empty,a0
@@ -235,6 +238,90 @@ draw:   lea     icon,a0
         cmp.w   #ROWS,d6
         blo.s   .row
         bra     none
+
+; The info: what the song's file says about itself, a line a row, from info_top, cut at the right
+draw_info:
+        moveq   #0,d1
+        moveq   #0,d2
+        move.l  #W-10,d3
+        move.l  #H,d4
+        rom     ROM_GFXCLIP
+        lea     song_info,a0
+        lea     txt_noinfo,a1
+        tst.b   (a0)
+        bne.s   .some
+        tst.w   count
+        beq.s   .say
+        move.l  a1,a0
+.say:   tst.w   count
+        bne.s   .some
+        lea     txt_none,a0
+.some:  move.w  info_top,d6                     ; (lines above, skipped)
+        bra.s   .skipgo
+.skip:  tst.b   (a0)
+        beq.s   .done
+.past:  move.b  (a0)+,d0
+        beq.s   .ended
+        cmp.b   #10,d0
+        bne.s   .past
+.skipgo:
+        dbf     d6,.skip
+        moveq   #0,d7                           ; the row
+.row:   tst.b   (a0)
+        beq.s   .done
+        lea     line,a1                         ; its line, as much as fits
+        moveq   #62,d0
+.cp:    move.b  (a0)+,d1
+        beq.s   .last
+        cmp.b   #10,d1
+        beq.s   .cut
+        move.b  d1,(a1)+
+        dbf     d0,.cp
+.long:  move.b  (a0)+,d1                        ; (the rest of a long line skipped)
+        beq.s   .last
+        cmp.b   #10,d1
+        bne.s   .long
+        bra.s   .cut
+.last:  subq.l  #1,a0                           ; (the end: stays on its 0)
+.cut:   clr.b   (a1)
+        move.l  a0,-(sp)
+        lea     line,a0
+        moveq   #12,d1
+        move.w  d7,d2
+        mulu.w  #ROW_H,d2
+        add.l   #LIST_Y+1,d2
+        moveq   #0,d3
+        move.b  TH_TEXT(a5),d3
+        moveq   #0,d4
+        cmp.b   #' ',(a0)                       ; (a heading's lines, under it: dim)
+        bne.s   .colour
+        move.b  TH_TEXTDIM(a5),d3
+.colour:
+        rom     ROM_GFXTEXT
+        move.l  (sp)+,a0
+        addq.w  #1,d7
+        cmp.w   #ROWS,d7
+        blo.s   .row
+.done:  bra     none
+.ended: subq.l  #1,a0
+        bra.s   .skipgo
+
+; → D0: the info's lines
+info_lines:
+        movem.l d1/a0,-(sp)
+        moveq   #0,d0
+        lea     song_info,a0
+        tst.b   (a0)
+        beq.s   .done
+        moveq   #1,d0
+.byte:  move.b  (a0)+,d1
+        beq.s   .done
+        cmp.b   #10,d1
+        bne.s   .byte
+        addq.w  #1,d0
+        bra.s   .byte
+.done:  movem.l (sp)+,d1/a0
+        rts
 
 ; → A0 = the name shown: the song's title, or its file's name
 shown_name:
@@ -272,8 +359,15 @@ press:  move.l  d1,d4                           ; x
         beq.s   toggle
         cmp.w   #ID_FORWARD,d0
         beq     next
-        bra     none
-.list:  sub.l   #LIST_Y-1,d5                    ; a row of the list: that song
+        cmp.w   #ID_VIEW,d0                     ; List or Info
+        bne     none
+        swap    d0
+        and.l   #$FFFF,d0
+        move.l  d0,values+((ID_VIEW-1)*4)
+        bra     redraw
+.list:  tst.l   values+((ID_VIEW-1)*4)          ; (the info shown: no rows to press)
+        bne     none
+        sub.l   #LIST_Y-1,d5                    ; a row of the list: that song
         bmi     none
         cmp.l   #6,d4
         blt     none
@@ -326,7 +420,24 @@ key:    cmp.l   #' ',d1                         ; Space: Play or Stop
         bra     none
 
 ; The wheel: three rows a step, the last at the bottom at most
-scroll: muls.w  #3,d1
+scroll: tst.l   values+((ID_VIEW-1)*4)          ; the info: its lines
+        beq.s   .list
+        muls.w  #3,d1
+        add.w   info_top,d1
+        bsr     info_lines                      ; → D0
+        sub.w   #ROWS,d0
+        cmp.w   d0,d1
+        ble.s   .imost
+        move.w  d0,d1
+.imost: tst.w   d1
+        bpl.s   .ileast
+        moveq   #0,d1
+.ileast:
+        cmp.w   info_top,d1
+        beq     none
+        move.w  d1,info_top
+        bra     redraw
+.list:  muls.w  #3,d1
         add.w   top,d1
         move.w  count,d0
         sub.w   #ROWS,d0
@@ -513,6 +624,14 @@ play:   movem.l d0-d1/a0,-(sp)
         clr.w   loaded
         bsr     path_of                         ; → A0
         move.l  a0,-(sp)
+        move.l  a0,HOST+HOST_ARG0               ; what its file says about itself (HOST_SONGINFO)
+        move.l  #song_info,HOST+HOST_ARG1
+        move.l  #INFO_MAX,HOST+HOST_ARG2
+        move.l  #HOST_SONGINFO,HOST+HOST_CMD
+        tst.l   HOST+HOST_RESULT
+        bgt.s   .told
+        clr.b   song_info
+.told:  clr.w   info_top
         bsr     last_part
         bsr     set_title                       ; the window: the song's file
         move.l  (sp)+,HOST+HOST_ARG0
@@ -661,6 +780,7 @@ load_icon:
 txt_player:     dc.b    "Player",0
 txt_none:       dc.b    "No song",0
 txt_empty:      dc.b    "Drag songs or a folder of them here",0
+txt_noinfo:     dc.b    "Its file tells no more about it",0
 txt_play:       dc.b    "Play",0
 txt_stop:       dc.b    "Stop",0
 txt_stopped:    dc.b    "Stopped",0
@@ -677,7 +797,9 @@ form:           incbin  "player.form"           ; its buttons (the form designer
 
         bss
 
-values:         ds.l    ID_FORWARD                  ; its form's values: 2 Play or Stop
+values:         ds.l    ID_VIEW                     ; its form's values: 2 Play or Stop, 4 List or Info
+info_top:       ds.w    1                           ; the info's first line seen
+song_info:      ds.b    INFO_MAX                    ; what the song's file says about itself
 
 theme:      ds.l    1                           ; the theme's colours
 count:      ds.w    1                           ; the list: how many songs …

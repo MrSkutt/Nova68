@@ -368,6 +368,9 @@ HOST_CLIPGET    equ     19              ; ARG0 = a buffer, ARG1 = its size → t
                                         ;   fits copied)
 HOST_APPLOADED  equ     20              ; ARG0 = an app's path, ARG1 = where it was loaded → 0: NovaOS tells it, so
                                         ;   that the editor's debugger finds the app's lines there
+HOST_SONGINFO   equ     21              ; ARG0 = a song, ARG1 = a buffer, ARG2 = its size → what the file says about
+                                        ;   itself (title, author, comment … a line each, UTF-8) and its length, or
+                                        ;   ERR_NOT_SONG
 
 ERR_NOT_FOUND   equ     -1
 ERR_BAD_HANDLE  equ     -2

@@ -54,6 +54,7 @@ public static partial class Program
         s_machine.LoadRom(SystemRom.Load());
         s_machine.Host.Builder = (source, program) => ProgramBuilder.Build(source, program, [Sdk]);   // NovaOS builds Basic programs
         s_machine.Host.SongReader = path => Nova68.Music.SongFiles.ToN68s(path);                   // and plays songs of any kind
+        s_machine.Host.SongInfoReader = Nova68.Music.SongFiles.Info;
     }
 
     /// <summary>
