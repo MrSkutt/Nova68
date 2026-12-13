@@ -117,6 +117,16 @@ def apps(root):
         dict(kind='slider', id=4, name='Volume', x=16, y=102, w=208, h=14),
     ]))
 
+    write('HD/examples/apps/counter/counter.form', build('Counter', 240, 146, [
+        dict(kind='label', id=1, name='Count', text='Count: 0', flags=['bold'], x=16, y=12, w=208, h=12),
+        dict(kind='button', id=2, name='Minus', text='-', x=16, y=34, w=40, h=22),
+        dict(kind='button', id=3, name='Plus', text='+', flags=['default'], x=64, y=34, w=40, h=22),
+        dict(kind='button', id=4, name='Reset', text='Reset', x=112, y=34, w=70, h=22),
+        dict(kind='checkbox', id=5, name='Ten', text='Steps of 10', x=16, y=68, w=110, h=12),
+        dict(kind='label', id=6, name='SpeedText', text='Speed: 50%', flags=['dim'], x=16, y=92, w=208, h=12),
+        dict(kind='slider', id=7, name='Speed', x=16, y=110, w=208, h=14),
+    ]))
+
     write('HD/system/apps/player.form', build('Player', 360, 277, [
         dict(kind='button', id=1, name='Back', text='<<', x=56, y=64, w=36, h=22),
         dict(kind='button', id=2, name='Play', text='Play', flags=['default'], x=98, y=64, w=76, h=22),

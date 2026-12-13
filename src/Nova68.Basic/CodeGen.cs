@@ -71,6 +71,14 @@ public sealed class CodeGen
         {
             if (!_procs.TryAdd(s.Name, s)) _errors.Add(new BasicError(s.Line, $"{s.Name} is defined twice"));
         }
+        try
+        {
+            ReadApp();
+        }
+        catch (BasicError e)
+        {
+            _errors.Add(e);
+        }
         Collect(_program.Statements, null);
         try
         {
@@ -84,19 +92,31 @@ public sealed class CodeGen
         Emit("        include \"nova68.i\"");
         Emit("        text");
         Emit("nb_start:");
-        Emit("        bsr     rt_init");
+        if (_app is not null)
+        {
+            // An app: NovaOS's header, then its main program, which runs as its window opens and returns
+            Emit("        dc.l    \"NAPP\"");
+            Emit("        dc.l    rt_app_event");
+            Emit($"        dc.w    {_app.W},{_app.H}");
+            Emit("        dc.l    rt_app_title");
+            Emit("        dc.l    RT_APP_MEMORY");
+            Emit("        dc.l    0,0,0,0,0");
+            Emit("nb_main:");
+        }
+        else Emit("        bsr     rt_init");
         Emit($"        move.l  #{(_dataStmts.Count > 0 ? "nb_data_0" : "nb_data_end")},rt_dptr");
-        if (_images.Entries.Count > 0)
+        if (_images.Entries.Count > 0 && _app is null)
         {
             Emit("        lea     nb_palette,a0");
             Emit("        bsr     rt_setpal");
         }
         Statements(_program.Statements.Where(s => s is not ProcDef));
-        Emit("        jmp     rt_end");
+        Emit(_app is not null ? "        rts" : "        jmp     rt_end");
 
         foreach (var p in _procs.Values) Procedure(p);
 
         Emit("        include \"basic/runtime.s\"");
+        if (_app is not null) Emit("        include \"basic/app.s\"");
 
         // Constants, DATA and variables
         var lines = new List<(string, int)>(_text);
@@ -108,11 +128,19 @@ public sealed class CodeGen
         tail.Append(table);
         Pictures(tail);
         tail.AppendLine("        even");
+        if (_app is not null) AppData(tail);
         tail.AppendLine("        bss");
         foreach (var (name, type) in _vars)
             tail.AppendLine($"{VarLabel(name)}: ds.l {(type == BType.Float ? 2 : 1)}");
         foreach (var name in _arrays.Keys)
             tail.AppendLine($"{ArrayLabel(name)}: ds.l 1");
+        if (_app is not null)
+        {
+            tail.AppendLine($"nb_values: ds.l {Math.Max(1, _app.Ids)}");
+            tail.AppendLine($"nb_texts: ds.b {Math.Max(1, _app.Ids) * 64}");
+            tail.AppendLine("        even");
+            tail.AppendLine("nb_room: ds.l 1");     // the last: its memory (APP_MEMORY) from here
+        }
         foreach (var l in tail.ToString().Split('\n'))
             lines.Add((l.TrimEnd('\r'), 0));
 
@@ -123,6 +151,77 @@ public sealed class CodeGen
     }
 
     private void Emit(string asm) => _text.Add((asm, _line));
+
+    // ── An app (APP "x.form") ────────────────────────────────────────
+    // The program is an app NovaOS runs in a window: its form is its window, read here as it is
+    // compiled. Each control with a name and an id is a constant, ID_NAME (as the form designer's
+    // x_form.i names it for assembler), and PROC Name_Click is called when it is pressed.
+
+    private sealed record AppForm(string Path, int W, int H, int Ids, List<(int Id, string Name)> Controls);
+    private AppForm? _app;
+
+    private static string IdName(string name) =>
+        string.Concat(name.ToUpperInvariant().Select(ch => char.IsAsciiLetterOrDigit(ch) ? ch : '_'));
+
+    private void ReadApp()
+    {
+        var apps = _program.Statements.OfType<CommandStmt>().Where(c => c.Name == "APP").ToList();
+        if (apps.Count == 0) return;
+        var a = apps[0];
+        if (apps.Count > 1) throw new BasicError(apps[1].Line, "A program has one APP");
+        if (a.Args.Count != 1 || a.Args[0] is not StrExpr file)
+            throw new BasicError(a.Line, "APP needs its form's file, for example APP \"window.form\"");
+        var path = System.IO.Path.Combine(_dir, file.Value);
+        byte[] f;
+        try
+        {
+            f = Options.ReadFile?.Invoke(path) ?? File.ReadAllBytes(path);
+        }
+        catch (IOException)
+        {
+            throw new BasicError(a.Line, $"{file.Value} could not be read");
+        }
+        catch (UnauthorizedAccessException)
+        {
+            throw new BasicError(a.Line, $"{file.Value} could not be read");
+        }
+        int W(int at) => f[at] << 8 | f[at + 1];
+        if (f.Length < 16 || f[0] != 'N' || f[1] != 'F' || f[2] != 'R' || f[3] != 'M')
+            throw new BasicError(a.Line, $"{file.Value} is not a form");
+        var controls = new List<(int, string)>();
+        var ids = 0;
+        for (var i = 0; i < W(10) && 16 + (i + 1) * 20 <= f.Length; i++)
+        {
+            var at = 16 + i * 20;
+            var id = W(at + 2);
+            var name = (int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(f.AsSpan(at + 16));
+            ids = Math.Max(ids, id);
+            if (id == 0 || name <= 0 || name >= f.Length) continue;
+            var end = Array.IndexOf(f, (byte)0, name);
+            var n = Encoding.UTF8.GetString(f, name, (end < 0 ? f.Length : end) - name);
+            if (n.Length == 0) continue;
+            controls.Add((id, n));
+            _program.Constants["ID_" + IdName(n)] = new NumExpr(a.Line, id, true);
+        }
+        _app = new AppForm(path, W(6), W(8), ids, controls);
+    }
+
+    /// <summary>An app's form, and for each id the PROC its press calls (Name_Click), and PROC Tick's.</summary>
+    private void AppData(StringBuilder tail)
+    {
+        var app = _app!;
+        tail.AppendLine($"nb_ctl_count equ {app.Ids}");
+        tail.AppendLine($"nb_form: incbin \"{app.Path.Replace("\\", "/")}\"");
+        tail.AppendLine("        even");
+        tail.Append("nb_clicks:");
+        for (var id = 1; id <= Math.Max(1, app.Ids); id++)
+        {
+            var proc = app.Controls.Where(c => c.Id == id).Select(c => IdName(c.Name) + "_CLICK")
+                .FirstOrDefault(p => _procs.TryGetValue(p, out var d) && !d.IsFunction && d.Params.Count == 0);
+            tail.AppendLine($"        dc.l    {(proc is null ? "0" : ProcLabel(proc))}");
+        }
+        tail.AppendLine($"nb_tick: dc.l    {(_procs.TryGetValue("TICK", out var t) && !t.IsFunction && t.Params.Count == 0 ? ProcLabel("TICK") : "0")}");
+    }
     private string Label() => $"nb_{++_unique}";
 
     private void Error(int line, string message) => throw new BasicError(line, message);
@@ -1202,6 +1301,27 @@ public sealed class CodeGen
                 Emit("        sub.l   a0,a0");
                 Emit("        bsr     rt_sfx_stop");
                 break;
+            case "APP":
+                break;
+            case "CONTROL TEXT":
+                if (_app is null) Error(c.Line, "CONTROL is for an app: APP \"window.form\" first");
+                Need(2);
+                ToInt(c.Args[0]);
+                Emit("        move.l  d0,-(sp)");
+                EvalAs(c.Args[1], BType.Str);
+                Emit("        move.l  (sp)+,d0");
+                Emit("        bsr     rt_ctl_text");
+                break;
+            case "CONTROL VALUE":
+                if (_app is null) Error(c.Line, "CONTROL is for an app: APP \"window.form\" first");
+                Need(2);
+                ToInt(c.Args[0]);
+                Emit("        move.l  d0,-(sp)");
+                ToInt(c.Args[1]);
+                Emit("        move.l  d0,d1");
+                Emit("        move.l  (sp)+,d0");
+                Emit("        bsr     rt_ctl_value");
+                break;
             case "TRACK LOAD":
                 Need(1);
                 EvalAs(c.Args[0], BType.Str);
@@ -1571,7 +1691,7 @@ public sealed class CodeGen
         ["LEFT$"] = BType.Str, ["RIGHT$"] = BType.Str, ["MID$"] = BType.Str, ["CHR$"] = BType.Str, ["STR$"] = BType.Str,
         ["HEX$"] = BType.Str, ["HEX"] = BType.Str, ["UPPER$"] = BType.Str, ["LOWER$"] = BType.Str, ["SPACE$"] = BType.Str,
         ["STRING$"] = BType.Str, ["TRIM$"] = BType.Str, ["REPEAT$"] = BType.Str, ["REPLACE$"] = BType.Str,
-        ["WORD$"] = BType.Str, ["INKEY$"] = BType.Str,
+        ["WORD$"] = BType.Str, ["INKEY$"] = BType.Str, ["CONTROL"] = BType.Int,
         ["KEYSTATE"] = BType.Int, ["JOYSTATE"] = BType.Int, ["JOYAXIS"] = BType.Int,
         ["MOUSEX"] = BType.Int, ["MOUSEY"] = BType.Int, ["MOUSEKEY"] = BType.Int, ["MOUSEWHEEL"] = BType.Int,
         ["POINT"] = BType.Int, ["HITBOX"] = BType.Int, ["HIT"] = BType.Int, ["HITCIRCLE"] = BType.Int,
@@ -2068,6 +2188,11 @@ public sealed class CodeGen
                 Emit("        bsr     rt_millis");
                 return BType.Int;
             case "TRACKPLAYING": Emit("        bsr     rt_track_playing"); return BType.Int;
+            case "CONTROL":
+                if (_app is null) Error(c.Line, "CONTROL is for an app: APP \"window.form\" first");
+                Args(c, (BType.Int, "d0"));
+                Emit("        bsr     rt_ctl_get");
+                return BType.Int;
             case "TRACKPOS" or "TRACKROW":
                 Emit($"        moveq   #{(name == "TRACKROW" ? 1 : 0)},d1");
                 Emit("        bsr     rt_track_where");

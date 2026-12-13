@@ -44,7 +44,7 @@ rt_palloc:
         move.l  d1,a0
         add.l   d0,d1
         bcs     rt_err_memory
-        cmp.l   #RT_HEAP_BASE,d1
+        cmp.l   rt_heap_base,d1
         bhi     rt_err_memory
         move.l  d1,rt_perm
         rts
