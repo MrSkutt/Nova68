@@ -36,7 +36,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdRename = 12;  // Arg0 = path, Arg1 = its new path (in another folder: moved there) → 0
     public const uint CmdCopy = 13;    // Arg0 = path, Arg1 = the copy's path; a folder with all in it → 0
     public const uint CmdDelete = 14;  // Arg0 = path; a folder with all in it → 0
-    public const uint CmdBuild = 15;   // Arg0 = a source (.bas, .s), Arg1 = a buffer (BuildBufferSize) → 0 its program is up to date, 1 being built, or an error
+    public const uint CmdBuild = 15;   // Arg0 = a source (.bas, .s), Arg1 = a buffer (BuildBufferSize) → 0 its program (.n68, or .app for an app) is up to date, 1 being built, or an error
     public const uint CmdBuilt = 16;   // → 1 still being built, 0 built, ErrBuild (what went wrong in the buffer)
     public const int BuildBufferSize = 256;
     public const uint CmdSong = 17;    // Arg0 = a song (.n68s, .amostrk, .mod, .xm), Arg1 = a buffer, Arg2 = its size → the .n68s's length (as much as fits copied), or an error
@@ -378,8 +378,10 @@ public sealed class HostInterface : IDevice, IDisposable
         if (!System.IO.File.Exists(full)) return ErrNotFound;
         if (Path.GetExtension(full).ToLowerInvariant() is not (".bas" or ".s")) return ErrBadArgument;
         var program = Path.ChangeExtension(full, ".n68");
-        if (System.IO.File.Exists(program) && System.IO.File.GetLastWriteTimeUtc(program) >= System.IO.File.GetLastWriteTimeUtc(full))
-            return _buildState = 0;
+        var changed = System.IO.File.GetLastWriteTimeUtc(full);
+        foreach (var built in new[] { program, Path.ChangeExtension(full, ".app") })    // a program, or an app
+            if (System.IO.File.Exists(built) && System.IO.File.GetLastWriteTimeUtc(built) >= changed)
+                return _buildState = 0;
         (_buildSource, _buildProgram, _buildBuffer, _buildState) = (full, program, buffer, 1);
         BuildRequested?.Invoke();
         return 1;
@@ -406,6 +408,7 @@ public sealed class HostInterface : IDevice, IDisposable
         }
         if (failure is null)
         {
+            AppBeside(program);
             _buildState = 0;
             return;
         }
@@ -415,6 +418,21 @@ public sealed class HostInterface : IDevice, IDisposable
         var text = failure.Text;
         while (Encoding.UTF8.GetByteCount(text) > BuildBufferSize - 5) text = text[..^1];
         WriteString(text.Length > 0 ? text : "?", _buildBuffer + 4, BuildBufferSize - 4);
+    }
+
+    /// <summary>
+    /// A program just built that is an app ("NAPP" first in its text) is named .app instead, as
+    /// NovaOS opens apps: the .n68 would not run.
+    /// </summary>
+    private static void AppBeside(string program)
+    {
+        if (!System.IO.File.Exists(program)) return;
+        var head = new byte[32];
+        using (var f = System.IO.File.OpenRead(program))
+            if (f.Read(head, 0, head.Length) < head.Length) return;
+        if (head[0] != 0x60 || head[1] != 0x1A || head[28] != 'N' || head[29] != 'A' || head[30] != 'P' || head[31] != 'P')
+            return;
+        System.IO.File.Move(program, Path.ChangeExtension(program, ".app"), overwrite: true);
     }
 
     /// <summary>The current folder: the ROM sets it to a program's folder before starting it.</summary>
