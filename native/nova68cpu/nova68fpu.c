@@ -6,6 +6,9 @@
 #include <string.h>
 #include "m68kcpu.h"
 
+/* 1 if the CPU waits in STOP for an interrupt (nova68cpu.c) */
+int n68_cpu_stopped(void) { return (m68ki_cpu.stopped & STOP_LEVEL_STOP) != 0; }
+
 #if defined(_WIN32)
 #define N68_API __declspec(dllexport)
 #else

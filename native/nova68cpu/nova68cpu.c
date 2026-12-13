@@ -117,12 +117,24 @@ N68_API void n68_reset(uint32_t ssp, uint32_t pc)
 
 static void profile_end_slice(int32_t run);
 
+int g_n68_stop_left;            /* set by STOP: the slice's cycles left when it started to wait */
+static int32_t g_waited;        /* the last slice's cycles waited in STOP */
+int n68_cpu_stopped(void);      /* (nova68fpu.c) */
+
 N68_API int32_t n68_execute(int32_t cycles)
 {
+    g_n68_stop_left = -1;
     int32_t run = m68k_execute(cycles);
+    if (g_n68_stop_left >= 0)
+        g_waited = g_n68_stop_left < run ? g_n68_stop_left : run;   /* it stopped in the slice: the rest */
+    else
+        g_waited = n68_cpu_stopped() ? run : 0;                     /* stopped all through, or not at all */
     profile_end_slice(run);
     return run;
 }
+
+/* The cycles of the last m68k_execute the CPU waited in STOP for an interrupt. */
+N68_API int32_t n68_waited(void) { return g_waited; }
 N68_API void n68_end_timeslice(void) { m68k_end_timeslice(); }
 N68_API int32_t n68_cycles_run(void) { return m68k_cycles_run(); }
 N68_API void n68_set_irq(uint32_t level) { m68k_set_irq(level); }

@@ -25,6 +25,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `SYS_TIMER_TICKS` | `$28` | L  R    ticks since the timer started |
 | `SYS_TIMER_TEMPO` | `$2C` | L  RW   ProTracker tempo: the period becomes rate / (tempo · 0.4) |
 | `SYS_RESET` | `$30` | L  R    0 switched on (or a hard reset, Shift+F12), 1 a reset (F12) |
+| `SYS_IDLE_COUNT` | `$34` | L  R    the CPU's cycles waited in STOP since reset (100 M a second) |
 | `TIMER_RUN` | `1` | the timer runs (0 → 1 restarts the counter) |
 | `TIMER_SYNC` | `2` | audio waits at the tick's sample until the interrupt is acknowledged |
 | `TIMER_NOW` | `4` | on start: the first tick at once, not after a period |
@@ -530,11 +531,11 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `APP_FRONT` | `256` | bring window A0 (its number) to the front, out of the Dock |
 | `APP_LINE` | `512` | (with APP_EDIT) A1 = the line to show, from 1 |
 | `NI_MAGIC` | `0` | L  "NOSI" |
-| `NI_VERSION` | `4` | W  1 |
+| `NI_VERSION` | `4` | W  2 |
 | `NI_WINDOWS` | `6` | W  the windows' entries at NI_LIST (window n is entry n) |
 | `NI_CPU` | `8` | W  the CPU's share used in the last second, in tenths of a percent |
 | `NI_HISTORY_AT` | `10` | W  the newest of NI_HISTORY's (a ring of 128) |
-| `NI_HISTORY` | `12` | 128 × B: each frame's share of the CPU, percent (0–100) |
+| `NI_HISTORY` | `12` | 128 × B: each second's share of the CPU, percent ($FF: before NovaOS) |
 | `NI_RAM` | `140` | L  the RAM's size |
 | `NI_SYSTEM` | `144` | L  NovaOS's memory: its start (its program) … |
 | `NI_SYSSIZE` | `148` | L  … and its size (its program, screens and buffers) |

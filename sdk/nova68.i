@@ -214,11 +214,12 @@ APP_LINE        equ     512             ; (with APP_EDIT) A1 = the line to show,
 ; NovaOS's information for apps: EV_OPEN gives its address (D2); NovaOS keeps it up to date, every
 ; frame, and its shares of the CPU every second
 NI_MAGIC        equ     0               ; L  "NOSI"
-NI_VERSION      equ     4               ; W  1
+NI_VERSION      equ     4               ; W  2
 NI_WINDOWS      equ     6               ; W  the windows' entries at NI_LIST (window n is entry n)
 NI_CPU          equ     8               ; W  the CPU's share used in the last second, in tenths of a percent
+                                        ;    (all it did, interrupts too: SYS_IDLE_COUNT)
 NI_HISTORY_AT   equ     10              ; W  the newest of NI_HISTORY's (a ring of 128)
-NI_HISTORY      equ     12              ; 128 × B: each frame's share of the CPU, percent (0–100)
+NI_HISTORY      equ     12              ; 128 × B: each second's share of the CPU, percent ($FF: before NovaOS)
 NI_RAM          equ     140             ; L  the RAM's size
 NI_SYSTEM       equ     144             ; L  NovaOS's memory: its start (its program) …
 NI_SYSSIZE      equ     148             ; L  … and its size (its program, screens and buffers)

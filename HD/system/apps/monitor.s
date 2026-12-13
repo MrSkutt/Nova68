@@ -1,16 +1,17 @@
 ; Activity Monitor: what NovaOS and its apps are doing, an app (see the manual's Apps).
 ;
-; The CPU: how much of each of the last 128 frames it was busy (a bar a frame, green, yellow over
-; 80 %, red when a frame was not enough), and its share of the last second, NovaOS's and the
-; apps'. Then NovaOS and its windows, each with its kind, its app's share of the CPU and the
+; The CPU: how much of it was used in each of the last 128 seconds, a graph drawn again each second
+; (all the CPU did: NovaOS, its apps and the interrupts, as the ROM's music player's), and its
+; share of the last second, the system's (NovaOS and the interrupts) and the apps'. Then NovaOS
+; and its windows, each with its kind, its app's share of the CPU and the
 ; memory its app has; Show brings the one chosen to the front (a double-click does too), Close
 ; closes it as its close button does (an app with changes asks first). At the bottom the memory:
 ; the ROM's, NovaOS's (its program, its screens and buffers), the apps' (each one's room in their
 ; pool) and the rest.
 ;
 ; NovaOS tells it all in its information (NI_…, nova68.i), whose address EV_OPEN gives in D2: the
-; times are measured with the beam (VID_BEAM) and the frame counter, as NovaOS waits for each frame
-; and around each call of an app.
+; CPU's share from the cycles it waited in STOP (SYS_IDLE_COUNT), the apps' from the time NovaOS
+; measures around each call of an app with the beam (VID_BEAM) and the frame counter.
 ;
 ; Build:  rmac -p -m68040 -i../../../sdk -o monitor.app monitor.s
 
@@ -19,7 +20,7 @@
 W               equ     460                     ; its contents' size, at first
 H               equ     300
 PAD             equ     8
-GRAPH_W         equ     256                     ; the CPU's frames: two pixels each
+GRAPH_W         equ     256                     ; the CPU's seconds: two pixels each
 GRAPH_H         equ     48
 NSAMPLES        equ     128
 ROW_H           equ     16
@@ -32,7 +33,6 @@ BTN_H           equ     22
 BAR_H           equ     14
 MAX_ROWS        equ     16
 FONT_H          equ     10
-REFRESH         equ     15                      ; frames between two drawings
 
 ; NovaOS's palette (system/assets.i)
 C_WHITE         equ     2
@@ -45,7 +45,7 @@ C_TRACK         equ     15
 C_RED           equ     19
 C_GREYDARK      equ     22
 C_GREEN         equ     24
-C_YELLOW        equ     36
+C_GREENDARK     equ     25
 C_GRID          equ     40                      ; (an icon's dark outline)
 
 KEY_HOME        equ     $4A
@@ -89,17 +89,22 @@ open:   clr.l   info
         beq.s   .none
         cmp.l   #"NOSI",NI_MAGIC(a0)
         bne.s   .none
+        cmp.w   #2,NI_VERSION(a0)               ; (1: its history was of frames)
+        blo.s   .none
         move.l  a0,info
 .none:  move.w  #W,win_w
         move.w  #H,win_h
         move.w  #-1,sel
         bra     none
 
-; Every frame: drawn again now and then
-tick:   addq.w  #1,ticks
-        cmp.w   #REFRESH,ticks
-        blo     none
-        clr.w   ticks
+; Every frame: drawn again when NovaOS has told another second
+tick:   move.l  info,d0
+        beq     none
+        move.l  d0,a0
+        move.w  NI_HISTORY_AT(a0),d0
+        cmp.w   seen_at,d0
+        beq     none
+        move.w  d0,seen_at
         bra     redraw
 
 ; ── Drawn ───────────────────────────────────────────────────────────────────
@@ -165,7 +170,8 @@ make_rows:
 .kept:  movem.l (sp)+,d0-d2/a0-a1
         rts
 
-; The CPU's last frames: a bar each, the oldest at the left
+; The CPU's last seconds: a line, the oldest at the left, filled under it; on a dark ground with a
+; line at each quarter
 draw_graph:
         moveq   #PAD-1,d1                       ; its frame, dark inside, lines at a quarter each
         moveq   #PAD-1,d2
@@ -189,36 +195,59 @@ draw_graph:
         add.l   #PAD,d2
         rom     ROM_GFXFILL
         dbf     d6,.grid
-        moveq   #0,d6                           ; the samples
-        move.w  NI_HISTORY_AT(a5),d7
-.bar:   move.w  d7,d0                           ; (oldest first)
+        moveq   #-1,d7                          ; the second before: its y (none yet)
+        moveq   #0,d6                           ; the seconds, the oldest first
+.second:
+        move.w  NI_HISTORY_AT(a5),d0
         sub.w   #NSAMPLES-1,d0
         add.w   d6,d0
         and.w   #NSAMPLES-1,d0
         moveq   #0,d4
         move.b  NI_HISTORY(a5,d0.w),d4
-        moveq   #C_GREEN,d5
-        cmp.w   #80,d4
-        bls.s   .high
-        moveq   #C_YELLOW,d5
-        cmp.w   #100,d4
-        blo.s   .high
-        moveq   #C_RED,d5
-        moveq   #100,d4
-.high:  mulu.w  #GRAPH_H,d4
+        cmp.w   #100,d4                         ; (before NovaOS started: nothing)
+        bhi     .next
+        mulu.w  #GRAPH_H,d4                     ; its height
+        add.l   #50,d4
         divu.w  #100,d4
         and.l   #$FFFF,d4
-        beq.s   .next
-        move.l  d6,d1
+        move.l  d6,d1                           ; under it: filled
         add.l   d1,d1
         add.l   #PAD,d1
         moveq   #PAD+GRAPH_H,d2
         sub.l   d4,d2
         moveq   #2,d3
+        moveq   #C_GREENDARK,d5
+        tst.l   d4
+        beq.s   .line
+        rom     ROM_GFXFILL
+.line:  move.l  d2,d0                           ; the line: from the second before's y to its own
+        cmp.w   #PAD+GRAPH_H-1,d0
+        ble.s   .in
+        moveq   #PAD+GRAPH_H-1,d0
+        move.l  d0,d2
+.in:    tst.l   d7
+        bpl.s   .from
+        move.l  d0,d7
+.from:  cmp.l   d7,d2                           ; D2 the top, D4 the height (2 at least)
+        ble.s   .top
+        move.l  d7,d2
+.top:   move.l  d0,d4
+        add.l   d7,d4
+        sub.l   d2,d4
+        sub.l   d2,d4
+        addq.l  #2,d4
+        move.l  d0,d7
+        move.l  #PAD+GRAPH_H,d3                 ; (not below the ground)
+        sub.l   d2,d3
+        cmp.l   d3,d4
+        ble.s   .high
+        move.l  d3,d4
+.high:  moveq   #2,d3
+        moveq   #C_GREEN,d5
         rom     ROM_GFXFILL
 .next:  addq.w  #1,d6
         cmp.w   #NSAMPLES,d6
-        blo.s   .bar
+        blo     .second
         rts
 
 ; Beside the graph: the CPU's share of the last second, NovaOS's and the apps'
@@ -236,7 +265,7 @@ draw_shares:
         moveq   #C_TEXT,d3
         moveq   #STYLE_BOLD,d4
         rom     ROM_GFXTEXT
-        lea     line_buf,a1                     ; "NovaOS  5.1 %"
+        lea     line_buf,a1                     ; "System  5.1 %"
         lea     txt_novaos_share,a0
         bsr     append
         moveq   #0,d0
@@ -881,7 +910,7 @@ title:          dc.b    "Activity Monitor",0
 txt_noinfo:     dc.b    "This NovaOS does not tell what it is doing.",0
 txt_inuse:      dc.b    "CPU in use  ",0
 txt_novaos_share:
-                dc.b    "NovaOS  ",0
+                dc.b    "System  ",0
 txt_apps_share: dc.b    "Apps  ",0
 txt_free_share: dc.b    "Free  ",0
 txt_h_name:     dc.b    "Window",0
@@ -914,7 +943,7 @@ info:           ds.l    1                       ; NovaOS's information (NI_…),
 rows:           ds.w    MAX_ROWS                ; the rows' windows (−2 NovaOS)
 nrows:          ds.w    1
 sel:            ds.w    1                       ; the window chosen (−2 NovaOS, −1 none)
-ticks:          ds.w    1
+seen_at:        ds.w    1                       ; the second last drawn
 win_w:          ds.w    1
 win_h:          ds.w    1
 buttons_y:      ds.w    1

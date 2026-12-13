@@ -15,12 +15,13 @@ public sealed class SystemRegisters : IDevice
     public const uint TimerTicks = 0x28;  // L  R   ticks since the timer started
     public const uint TimerTempo = 0x2C;  // L  RW  ProTracker tempo, sets the period
     public const uint ResetKind = 0x30;   // L  R   how the machine last started: 0 switched on (or a hard reset), 1 a reset
+    public const uint IdleCount = 0x34;   // L  R   the CPU's cycles waiting in STOP since reset (wrapping)
 
     public const int TimerLevel = 5;
 
     public const uint MachineId = 0x4E36_3801; // "N68" + version 1
 
-    private readonly byte[] _regs = new byte[0x34];
+    private readonly byte[] _regs = new byte[0x38];
     private uint _pending;
     private uint _enable;
 
@@ -33,6 +34,9 @@ public sealed class SystemRegisters : IDevice
     public SystemTimer Timer { get; } = new();
 
     public uint Frame { get; set; }
+
+    /// <summary>The CPU's cycles spent waiting in STOP since reset (<see cref="IdleCount"/>).</summary>
+    public uint Idle { get; set; }
 
     /// <summary>How the machine last started (<see cref="ResetKind"/>): 0 switched on or a hard reset, 1 a reset, the memory kept.</summary>
     public uint LastReset { get; set; }
@@ -52,6 +56,7 @@ public sealed class SystemRegisters : IDevice
         _pending = 0;
         _enable = 0;
         Frame = 0;
+        Idle = 0;
         Timer.Reset();
         IrqLevelChanged?.Invoke(0);
     }
@@ -75,6 +80,7 @@ public sealed class SystemRegisters : IDevice
         BigEndianMemory.Write(_regs, (int)TimerTicks, Timer.Ticks, 4);
         BigEndianMemory.Write(_regs, (int)TimerTempo, Timer.Tempo, 4);
         BigEndianMemory.Write(_regs, (int)ResetKind, LastReset, 4);
+        BigEndianMemory.Write(_regs, (int)IdleCount, Idle, 4);
         return BigEndianMemory.Read(_regs, (int)offset, size);
     }
 

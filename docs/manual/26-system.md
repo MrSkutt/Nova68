@@ -45,6 +45,7 @@ name:   dc.b    "level1.dat",0
 | $28 | TIMER_TICKS | L | R | Ticks since the timer was started |
 | $2C | TIMER_TEMPO | L | RW | ProTracker tempo (integer). Sets the period to the sample rate / (tempo · 0.4), computed exactly as AMOS Like Basic does. Reads as 0 when the period was written directly |
 | $30 | RESET | L | R | How the machine last started: 0 switched on, or a hard reset (Shift+F12, the memory cleared); 1 a reset (F12, the memory as it was). NovaOS opens its saved desktop at 0, and the windows as they were at 1 |
+| $34 | IDLE_COUNT | L | R | The CPU's cycles spent waiting in `STOP` for an interrupt since reset, counting on (it wraps after 43 seconds of waiting). The CPU runs 100 million cycles a second, so what it did in a time is that time's cycles less what this counted in it: interrupt routines included, wherever they came |
 
 #### The timer
 

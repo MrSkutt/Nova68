@@ -20,4 +20,11 @@ static inline int n68_instr_hook(unsigned int pc)
 
 #define M68K_INSTRUCTION_CALLBACK(pc) if (n68_instr_hook(pc)) break
 
+/*
+ * STOP (m68k_in.c) tells how many of the slice's cycles are left when the CPU starts to wait:
+ * Musashi ends the slice there and counts them as run, but they are waited (IDLE_COUNT).
+ */
+extern int g_n68_stop_left;
+#define N68_STOP_CALLBACK(left) (g_n68_stop_left = (left))
+
 #endif
