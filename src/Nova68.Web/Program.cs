@@ -25,16 +25,68 @@ public static partial class Program
     private static int s_crtVersion = -1;
     private static bool s_pointerHidden;
 
+    // The drive kept in the browser (IndexedDB, through the page): what differs from hd.zip
+    private static readonly HashSet<string> s_original = new(StringComparer.Ordinal);    // what hd.zip holds
+    private static Dictionary<string, (long Size, DateTime Time)>? s_kept;              // the drive as last kept
+    private static int s_changesSeen;                                                   // the machine's Host.Changes
+    private static long s_frames;
+    private static long s_keepAt;                                                       // the frame to keep it at; 0: nothing to keep
+
     public static void Main() { }
 
     // ── From the page ─────────────────────────────────────────────────
 
-    /// <summary>Starts the machine with HD (a zip: NovaOS and the examples) as its drive, and the sound at this rate.</summary>
+    /// <summary>
+    /// Unpacks HD (a zip: NovaOS and the examples) and the include files. Then the page gives back
+    /// what this browser kept of the drive (<see cref="Restore"/>), and starts the machine (<see cref="Start"/>).
+    /// </summary>
     [JSExport]
-    public static void Start(byte[] examples, byte[] sdk, int sampleRate)
+    public static void Unpack(byte[] examples, byte[] sdk)
     {
         Unzip(examples, Examples);
         Unzip(sdk, Sdk);
+        s_original.Clear();
+        s_original.UnionWith(Scan().Keys);
+    }
+
+    /// <summary>
+    /// One thing this browser kept of the drive, put back over HD: a file ("file", its bytes and
+    /// time in ms), a folder made ("dir", the path ending in /), or something of HD's that was
+    /// deleted ("gone"). The page gives the gone first, then the folders, then the files.
+    /// </summary>
+    [JSExport]
+    public static void Restore(string path, string kind, byte[] data, double time)
+    {
+        var full = Path.GetFullPath(Path.Combine(Examples, path));
+        if (!full.StartsWith(Examples + "/", StringComparison.Ordinal)) return;
+        try
+        {
+            switch (kind)
+            {
+                case "gone":
+                    if (Directory.Exists(full)) Directory.Delete(full, recursive: true);
+                    else if (File.Exists(full)) File.Delete(full);
+                    break;
+                case "dir":
+                    if (File.Exists(full.TrimEnd('/'))) File.Delete(full.TrimEnd('/'));
+                    Directory.CreateDirectory(full);
+                    break;
+                case "file":
+                    if (Directory.Exists(full)) Directory.Delete(full, recursive: true);
+                    Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+                    File.WriteAllBytes(full, data);
+                    File.SetLastWriteTimeUtc(full, DateTimeOffset.FromUnixTimeMilliseconds((long)time).UtcDateTime);
+                    break;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>Starts the machine, with the sound at this rate.</summary>
+    [JSExport]
+    public static void Start(int sampleRate)
+    {
+        s_kept = Scan();
         s_sampleRate = sampleRate;
         NewMachine();
         ShowExamples();
@@ -51,6 +103,7 @@ public static partial class Program
     {
         s_machine = new Machine(s_sampleRate);
         s_crtVersion = -1;
+        s_changesSeen = 0;
         s_machine.LoadRom(SystemRom.Load());
         s_machine.Host.Builder = (source, program) => ProgramBuilder.Build(source, program, [Sdk]);   // NovaOS builds Basic programs
         s_machine.Host.SongReader = path => Nova68.Music.SongFiles.ToN68s(path);                   // and plays songs of any kind
@@ -69,6 +122,11 @@ public static partial class Program
         var path = Path.Combine(Dropped, Path.GetFileName(source));
         var options = new AssemblerOptions();
         options.IncludePaths.Add(Sdk);
+        if (s_machine is { } old)
+        {
+            NoteChanges(old);
+            KeepDrive();
+        }
         s_machine?.Dispose();
         s_machine = null;
         try
@@ -153,6 +211,7 @@ public static partial class Program
         for (var i = 0; i < count; i++)
         {
             m.RunFrame();
+            s_frames++;
             // A writable view of the samples for the call (the page only reads them)
             var bytes = MemoryMarshal.AsBytes(m.Audio.FrameSamples);
             Audio(MemoryMarshal.CreateSpan(ref MemoryMarshal.GetReference(bytes), bytes.Length));
@@ -171,6 +230,90 @@ public static partial class Program
             Frame(m.Video.FrameMode);
         }
         Present(m);
+        NoteChanges(m);
+        if (s_keepAt != 0 && s_frames >= s_keepAt) KeepDrive();
+    }
+
+    // ── The drive kept in the browser ─────────────────────────────────
+
+    /// <summary>The drive changed: kept a second later (once a second at most, for a program that writes all the time).</summary>
+    private static void NoteChanges(Machine m)
+    {
+        if (m.Host.Changes == s_changesSeen) return;
+        s_changesSeen = m.Host.Changes;
+        if (s_keepAt == 0) s_keepAt = s_frames + 60;
+    }
+
+    /// <summary>
+    /// Keeps what changed on the drive since last time, if anything did (the page calls it too, when it
+    /// is hidden or left): the files written, the folders made, and what of HD's is gone, each given to
+    /// the page for IndexedDB; what was made and is gone again is forgotten.
+    /// </summary>
+    [JSExport]
+    public static void KeepDrive()
+    {
+        if (s_keepAt == 0 || s_kept is not { } kept) return;
+        s_keepAt = 0;
+        Dictionary<string, (long Size, DateTime Time)> now;
+        try
+        {
+            now = Scan();
+        }
+        catch (IOException)
+        {
+            return;
+        }
+        foreach (var (path, entry) in now)
+        {
+            if (kept.TryGetValue(path, out var was) && was == entry) continue;
+            if (path.EndsWith('/'))
+            {
+                if (s_original.Contains(path)) Forget(path);     // a folder of HD's made again: no longer gone
+                else Keep(path, "dir", [], 0);
+                continue;
+            }
+            byte[] data;
+            try
+            {
+                data = File.ReadAllBytes(Path.Combine(Examples, path));
+            }
+            catch (IOException)
+            {
+                now.Remove(path);                                // tried again next time
+                continue;
+            }
+            Keep(path, "file", data, new DateTimeOffset(entry.Time).ToUnixTimeMilliseconds());
+        }
+        foreach (var path in kept.Keys)
+        {
+            if (now.ContainsKey(path)) continue;
+            if (s_original.Contains(path)) Keep(path, "gone", [], 0);
+            else Forget(path);
+        }
+        s_kept = now;
+    }
+
+    /// <summary>The drive as it is: each file's size and time, each folder (its path ending in /), relative to HD.</summary>
+    private static Dictionary<string, (long Size, DateTime Time)> Scan()
+    {
+        var found = new Dictionary<string, (long Size, DateTime Time)>(StringComparer.Ordinal);
+        foreach (var info in new DirectoryInfo(Examples).EnumerateFileSystemInfos("*", SearchOption.AllDirectories))
+        {
+            var path = Path.GetRelativePath(Examples, info.FullName).Replace('\\', '/');
+            if (info is FileInfo file) found[path] = (file.Length, file.LastWriteTimeUtc);
+            else found[path + "/"] = (-1, default);
+        }
+        return found;
+    }
+
+    /// <summary>The whole drive as a zip, to download.</summary>
+    [JSExport]
+    public static byte[] DriveZip()
+    {
+        KeepDrive();
+        using var zip = new MemoryStream();
+        ZipFile.CreateFromDirectory(Examples, zip, CompressionLevel.Fastest, includeBaseDirectory: false);
+        return zip.ToArray();
     }
 
     [JSExport] public static void KeyDown(int code) => s_machine?.Input.KeyDown(code);
@@ -220,4 +363,12 @@ public static partial class Program
 
     [JSImport("audio", "main.js")]
     private static partial void Audio([JSMarshalAs<JSType.MemoryView>] Span<byte> samples);
+
+    /// <summary>Something of the drive for IndexedDB: "file" (its bytes, valid only during the call, and time), "dir" or "gone".</summary>
+    [JSImport("keep", "main.js")]
+    private static partial void Keep(string path, string kind, [JSMarshalAs<JSType.MemoryView>] Span<byte> data, double time);
+
+    /// <summary>Something of the drive IndexedDB no longer needs to keep.</summary>
+    [JSImport("forget", "main.js")]
+    private static partial void Forget(string path);
 }

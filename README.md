@@ -57,7 +57,7 @@ Ready-built packages for macOS (Apple Silicon), Windows and Linux are on the [re
 
 The packages are not signed. On macOS, remove the quarantine once after unpacking, giving the unpacked folder: `xattr -dr com.apple.quarantine ~/Downloads/Nova68-0.6.0-osx-arm64` (or type the command and drag the folder into the Terminal); keep the examples folder beside the app. On Windows, choose *More info → Run anyway* the first time. On Linux the editor needs the usual desktop libraries (X11 or Wayland, fontconfig).
 
-The web version is in the releases too, `Nova68-<version>-web.zip`: a folder to put on any web server, with nothing to run there. Sound needs HTTPS (or localhost); `SERVING.txt` in it shows how, with Caddy or nginx.
+The web version is in the releases too, `Nova68-<version>-web.zip`: a folder to put on any web server, with nothing to run there. Sound needs HTTPS (or localhost); `SERVING.txt` in it shows how, with Caddy or nginx. Or run it in Docker on a server of your own: `docker compose up -d` with this repository's `compose.yaml` (the image `ghcr.io/mrskutt/nova68`), then `http://<the server>:8068`. Each visitor's drive is kept in their own browser.
 
 What is new in each version is in [CHANGELOG.md](CHANGELOG.md).
 

@@ -4,6 +4,8 @@
 
 Nova 68 runs in the browser at `mrskutt.github.io/Nova68`, with NovaOS and all the examples: start it, and double-click your way in (the examples are in `examples` on its drive). Your own programs (`.n68`, with the files they read) can be dropped on the page or opened with **Open program…**. The editor, the assembler and the debugger are in the downloaded Nova 68.
 
+What you change on its drive, files saved, folders made, moved or deleted, NovaOS's settings and desktop, is kept in the browser and is there the next time. It stays in that browser on that computer: nothing is sent anywhere, and another browser has a drive of its own. **Your drive** under the machine downloads the drive as a `.zip`, or starts over with the drive Nova 68 comes with.
+
 ## Installing
 
 Ready-built packages for macOS (Apple Silicon), Windows and Linux are on the releases page, `github.com/MrSkutt/Nova68/releases`. They need nothing else installed.

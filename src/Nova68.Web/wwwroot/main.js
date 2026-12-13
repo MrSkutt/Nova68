@@ -5,6 +5,7 @@
 import { dotnet } from './_framework/dotnet.js';
 import { CrtView, LOOKS } from './crt.js';
 import { drawMonitor, MONITORS } from './monitor.js';
+import { openDrive, keep, forget, clearDrive } from './drive.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('screen');
@@ -22,6 +23,7 @@ let crt = null;            // the WebGL view, made the first time it is wanted
 let look = null;           // the picture tube look, or null
 let soundOn = true;
 let running = false;
+let leaving = false;       // the drive started over: nothing more kept
 
 const focusScreen = () => (look ? tube : canvas).focus();
 
@@ -39,6 +41,7 @@ function show(view, width, height) {
     image = ctx.createImageData(width, height);
     pixels = new Uint8Array(image.data.buffer);
     machineBox.classList.toggle('four-three', width * 3 === height * 4);
+    document.body.classList.toggle('wide', width >= 1280);   // 1280 × 720: the page as wide as the window
     machineW = width;
     machineH = height;
     layoutMonitor();                                  // (the glass: the picture's new shape)
@@ -200,10 +203,10 @@ function sound(view) {
 // ── Start ────────────────────────────────────────────────────────
 
 const { setModuleImports, getAssemblyExports, getConfig } = await dotnet.create();
-setModuleImports('main.js', { show, audio: sound, crt: programCrt, frame: programFrame, pointer });
+setModuleImports('main.js', { show, audio: sound, crt: programCrt, frame: programFrame, pointer, keep, forget });
 const nova = (await getAssemblyExports(getConfig().mainAssemblyName)).Nova68.Web.Program;
 const fetchBytes = async url => new Uint8Array(await (await fetch(url)).arrayBuffer());
-const [examples, sdk] = await Promise.all([fetchBytes('hd.zip'), fetchBytes('sdk.zip')]);
+const [examples, sdk, kept] = await Promise.all([fetchBytes('hd.zip'), fetchBytes('sdk.zip'), openDrive(text => say(text, true))]);
 
 // ?run=examples/asm/overdrive/overdrive.n68: a link straight to a program on HD
 const params = new URLSearchParams(location.search);
@@ -234,7 +237,9 @@ function startMachine() {
   starting ??= (async () => {
     startButton.hidden = true;
     const rate = await startAudio();
-    nova.Start(examples, sdk, rate);
+    nova.Unpack(examples, sdk);
+    for (const r of kept) nova.Restore(r.path, r.kind, r.data ?? new Uint8Array(0), r.time ?? 0);
+    nova.Start(rate);
     if (example && !nova.RunExample(example)) say(`There is no example ${example}: here is the list.`, true);
     running = true;
     focusScreen();
@@ -402,6 +407,29 @@ $('sound').addEventListener('click', e => {
 });
 $('open').addEventListener('click', () => $('files').click());
 $('files').addEventListener('change', e => { runFiles([...e.target.files]); e.target.value = ''; });
+
+// ── The drive: kept in this browser, downloaded, or started over ──
+
+// Kept now when the page is hidden or left (otherwise a second after a change)
+const keepNow = () => { if (running && !leaving) nova.KeepDrive(); };
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') keepNow(); });
+window.addEventListener('pagehide', keepNow);
+
+$('drive-download').addEventListener('click', async () => {
+  await startMachine();
+  const data = nova.DriveZip();
+  const url = URL.createObjectURL(new Blob([data], { type: 'application/zip' }));
+  Object.assign(document.createElement('a'), { href: url, download: 'Nova68-HD.zip' }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+});
+
+$('drive-reset').addEventListener('click', async () => {
+  if (!confirm('Start over with the drive Nova 68 comes with? All you changed on it in this browser is lost.')) return;
+  leaving = true;
+  running = false;
+  await clearDrive();
+  location.reload();
+});
 
 // ── Programs of one's own: opened or dropped, with the files they read ──
 

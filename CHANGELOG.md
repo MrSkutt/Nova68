@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### In the browser
+
+- The drive is kept in the browser (IndexedDB): files saved, folders made, moved or deleted, NovaOS's settings and desktop are there the next time. Only what differs from the drive Nova 68 comes with is kept, so a newer NovaOS still comes through. **Your drive** under the machine downloads the drive as a `.zip` or starts over. Nothing is sent anywhere; another browser has a drive of its own.
+- At 1280 × 720 the page is as wide as the window, and the picture as large as fits in it (it was at most 1248 pixels wide).
+- Docker: `Dockerfile` and `compose.yaml` serve Nova 68 for the browser with Caddy, on port 8068 (HTTPS by setting `NOVA68_ADDRESS`); GitHub builds the image `ghcr.io/mrskutt/nova68` (`latest` from main, a version's number when it is released).
+
 ## 0.6.0 (preview)
 
 NovaOS grows up: apps in windows of their own (the editor, the form designer, Paint, the terminal, Find, Help, the activity monitor, the calculator and the music player), the Dock, the Control Panel, a file sheet, files cut, copied and pasted; forms for assembler and Basic; MOD, XM, YM, SID and MP3 songs; a tracker in the editor; and Neon Drive.
