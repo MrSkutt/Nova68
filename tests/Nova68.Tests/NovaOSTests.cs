@@ -983,7 +983,7 @@ public class NovaOSTests
             Assert.Equal("system/novaos.n68", System.Text.Encoding.ASCII.GetString(m.Bus.Ram, 0xC80, 64).Split('\0')[0]);
             // the app in its room: "NAPP", then its event routine moved there (in its text); its number after its
             // text and data, and its form's values (17)
-            var program = File.ReadAllBytes(Path.Combine(dir, "calculator.n68"));
+            var program = File.ReadAllBytes(Path.Combine(dir, "calculator.app"));
             var size = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(program.AsSpan(2))
                      + System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(program.AsSpan(6));
             var ram = m.Bus.Ram;
@@ -1105,7 +1105,7 @@ public class NovaOSTests
             m.Input.KeyUp(0xE2); Frames(20);
             m.Input.KeyDown(0xE2); Frames(1); m.Input.KeyDown(0x1B); Frames(3);    // Alt+X: built and run
             m.Input.KeyUp(0x1B); m.Input.KeyUp(0xE2); Frames(60);
-            Assert.True(File.Exists(Path.Combine(dir, "calc.n68")));
+            Assert.True(File.Exists(Path.Combine(dir, "calc.app")));
             Assert.DoesNotContain(TextScreen.Read(m), l => l.Contains("Exception"));
             Assert.Contains(Enumerable.Range(230, 180), x => Pixel(m, x, 270) == 0x3478F6);    // its = key, on the accent
         }

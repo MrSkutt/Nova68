@@ -356,7 +356,8 @@ HOST_RENAME     equ     12              ; ARG0 = path, ARG1 = new path (another 
 HOST_COPY       equ     13              ; ARG0 = path, ARG1 = the copy's path, a folder with all in it → 0
 HOST_DELETE     equ     14              ; ARG0 = path, a folder with all in it, for good → 0
 HOST_BUILD      equ     15              ; ARG0 = a source (.bas, .s), ARG1 = a buffer (256 bytes) → 0 its .n68 beside
-                                        ;   it is up to date, 1 being built (ask HOST_BUILT after a frame), or an error
+                                        ;   it (an app's: .app) is up to date, 1 being built (ask HOST_BUILT after a
+                                        ;   frame), or an error
 HOST_BUILT      equ     16              ; → 1 still being built, 0 built, ERR_BUILD: the first error's line.l (0 if
                                         ;   not in the source) and the errors (text, a line each) in the buffer
 HOST_SONG       equ     17              ; ARG0 = a song: .n68s, or a tracker song (.amostrk), MOD, XM, YM or SID

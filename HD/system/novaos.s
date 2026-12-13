@@ -7333,8 +7333,11 @@ open_file:
         move.l  a2,a0                           ; an app (.app): in a window; a program: run
         lea     ext_app,a1
         bsr     has_ext
+        beq.s   .isapp
+        lea     path_buf,a0                     ; (a .n68 that is an app: built before apps were .app)
+        bsr     is_app_file
         bne.s   .launch
-        lea     path_buf,a0
+.isapp: lea     path_buf,a0
         bsr     open_app
         bra     .done
 .launch:
@@ -9254,35 +9257,54 @@ build_run:
         bsr     build_source
         tst.l   d0
         bne.s   .done
-        lea     build_src,a0                    ; its program: the same name, .n68
-        lea     path_buf,a1
-        bsr     copy_str
-.dot:   cmp.b   #'.',-(a1)
-        bne.s   .dot
-        addq.l  #1,a1
-        move.b  #'n',(a1)+
-        move.b  #'6',(a1)+
-        move.b  #'8',(a1)+
-        clr.b   (a1)
-        lea     app_path,a1                     ; an app ("NAPP" at its start): opened in a window
-        move.b  #'/',(a1)+
-        lea     path_buf,a0
-        bsr     copy_str
-        lea     app_path,a0
-        lea     app_peek,a1
-        moveq   #32,d1
-        rom     ROM_LOAD
-        cmp.l   #32,d0
+        lea     ext_app,a0                      ; an app (the host names it .app): in a window
+        bsr.s   .beside
+        bsr     is_app_file
+        beq.s   .app
+        lea     ext_n68,a0                      ; a program (.n68; an app built before, too)
+        bsr.s   .beside
+        bsr     is_app_file
         bne.s   .program
-        cmp.l   #"NAPP",app_peek+28
-        bne.s   .program
-        lea     path_buf,a0
+.app:   lea     path_buf,a0
         bsr     open_app
         bra.s   .done
 .program:
         lea     path_buf,a0
         bsr     launch
 .done:  movem.l (sp)+,d0-d1/a0-a1
+        rts
+; (the source's name with the extension A0, in path_buf → A0)
+.beside:
+        move.l  a0,-(sp)
+        lea     build_src,a0
+        lea     path_buf,a1
+        bsr     copy_str
+.dot:   cmp.b   #'.',-(a1)
+        bne.s   .dot
+        addq.l  #1,a1
+        move.l  (sp)+,a0
+        bsr     copy_str
+        lea     path_buf,a0
+        rts
+
+; Z set if the file A0 (from the drive's top) is an app: a program with "NAPP" first in its text
+is_app_file:
+        movem.l d0-d1/a0-a1,-(sp)
+        lea     app_path,a1
+        move.b  #'/',(a1)+
+        bsr     copy_str
+        lea     app_path,a0
+        lea     app_peek,a1
+        moveq   #32,d1
+        rom     ROM_LOAD
+        cmp.l   #32,d0
+        bne.s   .no
+        cmp.w   #$601A,app_peek
+        bne.s   .no
+        cmp.l   #"NAPP",app_peek+28             ; (Z: an app)
+        bra.s   .done
+.no:    moveq   #1,d0                           ; (Z clear)
+.done:  movem.l (sp)+,d0-d1/a0-a1               ; (the flags kept)
         rts
 
 ; The source A0 built into the program beside it, if that is older → D0 = 0 when it is, else an
@@ -12282,6 +12304,7 @@ txt_h_date:     dc.b    "Modified",0
 txt_dashes:     dc.b    "--",0
 ext_png:        dc.b    "png",0
 ext_app:        dc.b    "app",0
+ext_n68:        dc.b    "n68",0
 txt_textname:   dc.b    "a.txt",0               ; (its app opens texts)
 ext_n68i:       dc.b    "n68i",0
 ext_n68s:       dc.b    "n68s",0
