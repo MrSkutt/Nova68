@@ -8,8 +8,9 @@
 ; next. A control is chosen with a click, moved by dragging, sized by dragging its corner; the
 ; arrows move it (with Shift: size it), Delete takes it out, Esc chooses none. At its right its
 ; properties: a click on one types it (Return or Tab keeps it, Esc does not), a click on a flag
-; ticks it. With no control chosen, the form's own: its title and size. Alt+S saves; the Form
-; menu has Save, Delete, Duplicate (Cmd+D), Bring to Front and Send to Back.
+; ticks it. With no control chosen, the form's own: its title and size. Cmd+Z undoes (NovaOS's Edit
+; menu too), Shift+Cmd+Z does again. Alt+S saves; the Form menu has Save, Delete, Duplicate (Cmd+D),
+; Bring to Front and Send to Back.
 ;
 ; Build:  rmac -p -m68040 -i../../../sdk -o designer.app designer.s
 
@@ -33,6 +34,10 @@ M_H             equ     10
 M_TEXT          equ     12                      ; its text (segments: "One|Two|Three")
 M_NAME          equ     (M_TEXT+TEXT_MAX)
 M_SIZE          equ     (M_NAME+NAME_MAX)
+; undone and done again: the form as it was before each change, so many times
+SLOTS           equ     32
+SNAP            equ     (72+(MAX_CTL*M_SIZE)+8)    ; count, width, height, (a word), title, controls
+UNDO_MEMORY     equ     ((2*SLOTS)*SNAP)
 ; where things are
 TOOLS           equ     9                       ; Arrow, then a tool for each kind (FK_…)
 TOOL_X          equ     8
@@ -75,7 +80,7 @@ M_BACK          equ     5
         dc.l    event
         dc.w    W,H
         dc.l    title
-        dc.l    0                               ; memory after its BSS: none
+        dc.l    UNDO_MEMORY                     ; memory after its BSS: what is undone
         dc.l    form_exts                       ; the files it opens: forms
         dc.l    icon_pic                        ; its icon
         dc.l    menu                            ; its menu
@@ -111,6 +116,10 @@ redraw: bsr     make_title
 
 ; Opened: an empty form; with what NovaOS kept (D1 = 1), its file read again
 open:   move.l  d1,d7
+        lea     room,a0                         ; (after its BSS: the snapshots, undone and done again)
+        move.l  a0,undo_mem
+        add.l   #SLOTS*SNAP,a0
+        move.l  a0,redo_mem
         move.w  #W,win_w
         move.w  #H,win_h
         bsr     new_form
@@ -139,7 +148,10 @@ new_form:
         clr.w   tool
         clr.w   mode
         clr.w   modified
+        clr.w   pending
         clr.l   msg
+        clr.w   u_stack+2                       ; nothing to undo, or do again
+        clr.w   r_stack+2
         rts
 
 ; A file given (D1 its path, D2 = 1 dropped)
@@ -788,6 +800,7 @@ press:  move.l  d1,d5
         sub.l   #FORM_Y,d6
         move.w  tool,d0                         ; a tool: a control of its kind, there
         beq.s   .choose
+        bsr     remember
         bsr     add_ctl
         clr.w   tool
         move.w  #1,mode                         ; (dragged, it moves)
@@ -811,6 +824,7 @@ press:  move.l  d1,d5
         bsr     near
         bne.s   .hit
         move.w  #2,mode
+        move.w  #1,pending                      ; (kept to be undone when it changes)
         bra     redraw
 .hit:   bsr     ctl_at                          ; the one there: chosen, to be moved
         move.w  d0,sel
@@ -823,6 +837,7 @@ press:  move.l  d1,d5
         sub.w   M_Y(a4),d0
         move.w  d0,grab_y
         move.w  #1,mode
+        move.w  #1,pending
         bra     redraw
 
 ; Z set if D0 is within HANDLE of 0
@@ -867,6 +882,7 @@ prop_press:
         move.w  d7,edit_row
         bra     redraw
 .flag:  sub.w   d1,d7
+        bsr     remember
         bsr     ctl_ptr_sel
         bchg    d7,M_FLAGS(a4)
         move.w  #1,modified
@@ -895,7 +911,8 @@ drag:   tst.w   mode
         bne.s   .moved
         cmp.w   M_Y(a4),d2
         beq     none
-.moved: move.w  d1,M_X(a4)
+.moved: bsr     remember_drag
+        move.w  d1,M_X(a4)
         move.w  d2,M_Y(a4)
         bra.s   .changed
 .size:  add.w   grab_x,d1                       ; its new bottom right
@@ -919,7 +936,8 @@ drag:   tst.w   mode
         bne.s   .sized
         cmp.w   M_H(a4),d2
         beq     none
-.sized: move.w  d1,M_W(a4)
+.sized: bsr     remember_drag
+        move.w  d1,M_W(a4)
         move.w  d2,M_H(a4)
 .changed:
         move.w  #1,modified
@@ -965,10 +983,15 @@ key:    move.l  d3,d4
         moveq   #M_SAVE,d1
         bra     menu_chosen
 .notalt:
-        move.w  d4,d0                           ; Cmd+D duplicates
+        move.w  d4,d0                           ; Cmd+Z undoes (with Shift: again); Cmd+D duplicates
         and.w   #MOD_CMD|MOD_CTRL,d0
         beq.s   .plain
-        cmp.w   #KEY_D,d2
+        cmp.w   #KEY_Z,d2
+        bne.s   .notz
+        btst    #0,d4
+        bne     redo
+        bra     undo
+.notz:  cmp.w   #KEY_D,d2
         bne     none
         moveq   #M_DUP,d1
         bra     menu_chosen
@@ -1008,6 +1031,7 @@ key:    move.l  d3,d4
         exg     d0,d2
         bsr     ctl_ptr
         exg     d0,d2
+        bsr     remember
         lea     M_X(a4),a0
         btst    #0,d4
         beq.s   .step
@@ -1103,6 +1127,7 @@ commit_edit:
         movem.l d0-d1/a0-a1/a4,-(sp)
         move.w  edit_row,d0
         bmi     .done
+        bsr     remember
         move.w  #-1,edit_row
         move.w  #1,modified
         lea     edit_buf,a0
@@ -1185,6 +1210,7 @@ menu_chosen:
 .notsave:
         move.w  sel,d0                          ; the rest: on the control chosen
         bmi     beep_none
+        bsr     remember
         cmp.w   #M_DELETE,d1
         bne.s   .notdel
         bsr     delete_ctl
@@ -1216,6 +1242,135 @@ menu_chosen:
 .changed:
         move.w  #1,modified
         bra     redraw
+
+; ── Undone and done again ──────────────────────────────────────────────────
+
+; Before a change: the form as it is kept, to be undone (what was undone can no longer be done again)
+remember:
+        movem.l a2-a3,-(sp)
+        clr.w   r_stack+2
+        clr.w   pending
+        lea     u_stack,a3
+        move.l  undo_mem,a2
+        bsr     snap_push
+        movem.l (sp)+,a2-a3
+        rts
+
+; The first change while a control is dragged: the form kept as it was when it was pressed
+remember_drag:
+        tst.w   pending
+        beq.s   .done
+        bsr     remember
+.done:  rts
+
+; Cmd+Z: the form as it was before the last change (that kept, to be done again)
+undo:   tst.w   u_stack+2
+        beq     beep_none
+        lea     r_stack,a3
+        move.l  redo_mem,a2
+        bsr     snap_push
+        lea     u_stack,a3
+        move.l  undo_mem,a2
+        bsr     snap_pop
+        bra.s   undone
+
+; Shift+Cmd+Z: what was undone done again
+redo:   tst.w   r_stack+2
+        beq     beep_none
+        lea     u_stack,a3
+        move.l  undo_mem,a2
+        bsr     snap_push
+        lea     r_stack,a3
+        move.l  redo_mem,a2
+        bsr     snap_pop
+undone: move.w  #-1,edit_row
+        clr.w   mode
+        clr.w   pending
+        move.w  sel,d0                          ; (the one chosen, if it is still there)
+        cmp.w   count,d0
+        blt.s   .chosen
+        move.w  #-1,sel
+.chosen:
+        move.w  #1,modified
+        bra     redraw
+
+; The form pushed onto the stack A3 (its first slot.w, how many.w; its snapshots at A2), the oldest
+; forgotten when it is full
+snap_push:
+        movem.l d0/a1,-(sp)
+        cmp.w   #SLOTS,2(a3)
+        blo.s   .room
+        addq.w  #1,(a3)                         ; full: the oldest forgotten
+        cmp.w   #SLOTS,(a3)
+        blo.s   .first
+        clr.w   (a3)
+.first: subq.w  #1,2(a3)
+.room:  move.w  (a3),d0
+        add.w   2(a3),d0
+        cmp.w   #SLOTS,d0
+        blo.s   .in
+        sub.w   #SLOTS,d0
+.in:    mulu.w  #SNAP,d0
+        lea     (a2,d0.l),a1
+        bsr     snap_take
+        addq.w  #1,2(a3)
+        movem.l (sp)+,d0/a1
+        rts
+
+; The last pushed onto the stack A3 (its snapshots at A2) made the form again
+snap_pop:
+        movem.l d0/a0,-(sp)
+        subq.w  #1,2(a3)
+        move.w  (a3),d0
+        add.w   2(a3),d0
+        cmp.w   #SLOTS,d0
+        blo.s   .in
+        sub.w   #SLOTS,d0
+.in:    mulu.w  #SNAP,d0
+        lea     (a2,d0.l),a0
+        bsr     snap_put
+        movem.l (sp)+,d0/a0
+        rts
+
+; The form as it is → a snapshot at A1
+snap_take:
+        movem.l d0/a0-a1,-(sp)
+        move.w  count,(a1)+
+        move.w  f_w,(a1)+
+        move.w  f_h,(a1)+
+        addq.l  #2,a1
+        lea     f_title,a0
+        moveq   #(TEXT_MAX/4)-1,d0
+.title: move.l  (a0)+,(a1)+
+        dbf     d0,.title
+        lea     ctls,a0                         ; its controls, as many as it has
+        move.w  count,d0
+        mulu.w  #M_SIZE/4,d0
+        bra.s   .go
+.ctl:   move.l  (a0)+,(a1)+
+.go:    dbf     d0,.ctl
+        movem.l (sp)+,d0/a0-a1
+        rts
+
+; The form from the snapshot at A0
+snap_put:
+        movem.l d0/a0-a1,-(sp)
+        move.w  (a0)+,count
+        move.w  (a0)+,f_w
+        move.w  (a0)+,f_h
+        addq.l  #2,a0
+        lea     f_title,a1
+        moveq   #(TEXT_MAX/4)-1,d0
+.title: move.l  (a0)+,(a1)+
+        dbf     d0,.title
+        lea     ctls,a1
+        move.w  count,d0
+        mulu.w  #M_SIZE/4,d0
+        bra.s   .go
+.ctl:   move.l  (a0)+,(a1)+
+.go:    dbf     d0,.ctl
+        movem.l (sp)+,d0/a0-a1
+        rts
 
 ; ── Controls ────────────────────────────────────────────────────────────────
 
@@ -1716,3 +1871,10 @@ utf_buf:    ds.b    4
         even
 ctls:       ds.b    MAX_CTL*M_SIZE              ; its controls, in the order they are drawn
 filebuf:    ds.b    FILE_MAX                    ; the form as a file: read, drawn, saved
+undo_mem:   ds.l    1                           ; the snapshots to undo …
+redo_mem:   ds.l    1                           ; … and to do again (in its room, after its BSS)
+u_stack:    ds.w    2                           ; their first slot, how many
+r_stack:    ds.w    2
+pending:    ds.w    1                           ; a control pressed: kept to be undone when it changes
+        even
+room:       ds.l    1                           ; the last: APP_MEMORY bytes from here are its

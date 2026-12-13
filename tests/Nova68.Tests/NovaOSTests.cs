@@ -1156,6 +1156,24 @@ public class NovaOSTests
             Assert.Contains("ID_BUTTON18     equ     18", ids);
             Assert.Equal(File.ReadAllText(Path.Combine(Root(), "HD", "examples", "apps", "calculator", "calculator_form.i")).Replace("calculator.form", "calc.form"),
                 string.Join("\n", ids.Where(l => !l.Contains("BUTTON18"))) + "\n");    // as tools/form.py writes it
+            void Keys(params int[] codes)
+            {
+                foreach (var c in codes) { m.Input.KeyDown(c); Frames(1); }
+                Frames(2);
+                foreach (var c in codes.Reverse()) m.Input.KeyUp(c);
+                Frames(4);
+            }
+            int Count() => W(File.ReadAllBytes(Path.Combine(dir, "calc.form")), 10);
+            Keys(0xE3, 0x1D);                                   // Cmd+Z: the button undone
+            Keys(0xE2, 0x16);
+            Assert.Equal(18, Count());
+            Keys(0xE3, 0xE1, 0x1D);                             // Shift+Cmd+Z: done again
+            Keys(0xE2, 0x16);
+            Assert.Equal(19, Count());
+            Keys(0xE3, 0x1D);                                   // and undone twice: the second too far, a beep
+            Keys(0xE3, 0x1D);
+            Keys(0xE2, 0x16);
+            Assert.Equal(18, Count());
         }
         finally { Directory.Delete(dir, true); }
     }
