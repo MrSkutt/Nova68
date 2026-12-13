@@ -139,6 +139,7 @@ def apps(root):
         dict(kind='button', id=1, name='Back', text='<<', x=56, y=64, w=36, h=22),
         dict(kind='button', id=2, name='Play', text='Play', flags=['default'], x=98, y=64, w=76, h=22),
         dict(kind='button', id=3, name='Forward', text='>>', x=180, y=64, w=36, h=22),
+        dict(kind='segments', id=4, name='View', text=['List', 'Info'], x=232, y=64, w=112, h=22),
     ]))
 
 

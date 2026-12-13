@@ -96,6 +96,7 @@ A folder on the host computer is mounted as a drive. The program writes the argu
 | 18 | CLIPPUT | Text | Its length | – | Onto the clipboard, which the host keeps for every program (and through a reset): NovaOS's editor cuts and copies there |
 | 19 | CLIPGET | Buffer | Its size | – | The clipboard into the buffer, as much as fits; the answer is its whole length |
 | 20 | APPLOADED | An app's path | Where it was loaded | – | NovaOS tells the host where it has loaded an app, so that the editor's debugger finds the app's lines there (it may stop the machine just after, before the app runs). 0 |
+| 21 | SONGINFO | A song | Buffer | Its size | What the song's file says about itself, a line each (UTF-8): its kind, and its title, author, comment, year, the tracker it was made with, its instruments' or samples' names, as the file has them. The answer is its whole length; −22 if it is not a song. NovaOS's player shows it |
 
 - **Modes:** 0 read, 1 write (creates or empties), 2 read and write (existing file), 3 append (creates the file if it is missing).
 - **Paths** are relative to the mounted folder. Both `/` and `\` work as separators, and a leading `/` means the drive's root. Paths that point out of the folder give an access error.

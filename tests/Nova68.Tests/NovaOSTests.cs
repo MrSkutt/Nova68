@@ -19,6 +19,7 @@ public class NovaOSTests
         m.LoadRom(SystemRom.Load());
         m.Host.Mount(drive);
         m.Host.SongReader = path => Nova68.Music.SongFiles.ToN68s(path);
+        m.Host.SongInfoReader = Nova68.Music.SongFiles.Info;
         m.Host.BootPath = program;
         m.Reset();
         if (shift) m.Input.KeyDown(0xE1);
@@ -1359,6 +1360,25 @@ public class NovaOSTests
             Directory.Delete(dir, true);
             Directory.Delete(system, true);
         }
+    }
+
+    [Fact]
+    public void The_player_shows_what_the_songs_file_says_about_itself()
+    {
+        var dir = DriveWith("a.mod", Modules.Mod());
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            OpenSecond(m);                                      // a.mod: the player opens and plays it
+            Frames(20);
+            m.Input.MouseMove(140 + 316, 61 + 75); Frames(40);  // its Info
+            m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(4);
+            var ram = m.Bus.Ram;
+            var key = "Title: test mod"u8.ToArray();
+            Assert.Contains(Enumerable.Range(0x1000000, ram.Length - 0x1000000 - key.Length), i => ram[i] == key[0] && ram.AsSpan(i, key.Length).SequenceEqual(key));
+        }
+        finally { Directory.Delete(dir, true); }
     }
 
     [Fact]

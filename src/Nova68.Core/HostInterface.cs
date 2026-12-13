@@ -43,6 +43,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdClipPut = 18; // Arg0 = text, Arg1 = its length → 0: the clipboard, shared by all the machine's programs
     public const uint CmdClipGet = 19; // Arg0 = a buffer, Arg1 = its size → the clipboard's length (as much as fits copied)
     public const uint CmdAppLoaded = 20; // Arg0 = an app's path, Arg1 = where it was loaded → 0 (NovaOS tells it, for the debugger)
+    public const uint CmdSongInfo = 21;  // Arg0 = a song, Arg1 = a buffer, Arg2 = its size → the info's length (as much as fits copied), or an error
 
     public const uint ModeRead = 0;
     public const uint ModeWrite = 1;     // create or empty
@@ -91,6 +92,34 @@ public sealed class HostInterface : IDevice, IDisposable
     /// Set by the host, which has the converters; without it SONG gives an .n68s as it is, and no other.
     /// </summary>
     public Func<string, byte[]?>? SongReader { get; set; }
+
+    /// <summary>
+    /// What a song file (its full path) says about itself, a line each, for SONGINFO: null if it is not
+    /// one that can be read. Set by the host, which has the readers.
+    /// </summary>
+    public Func<string, string?>? SongInfoReader { get; set; }
+
+    private int SongInfo(uint pathAddress, uint buffer, uint size)
+    {
+        if (_root is null) return ErrNoDrive;
+        if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
+        if (Resolve(path) is not { } full) return ErrAccess;
+        if (!System.IO.File.Exists(full)) return ErrNotFound;
+        if (buffer > _ram.Length || size > _ram.Length - buffer || size == 0) return ErrBadArgument;
+        string? info;
+        try
+        {
+            info = SongInfoReader?.Invoke(full);
+        }
+        catch (Exception e) when (e is FormatException or InvalidDataException) { info = null; }
+        if (info is null) return ErrNotSong;
+        var bytes = Encoding.UTF8.GetBytes(info);
+        var n = (int)Math.Min(bytes.Length, size - 1);
+        while (n > 0 && n < bytes.Length && (bytes[n] & 0xC0) == 0x80) n--;      // (not inside a letter)
+        bytes.AsSpan(0, n).CopyTo(_ram.AsSpan((int)buffer));
+        _ram[buffer + n] = 0;
+        return bytes.Length;
+    }
 
     private (string Path, DateTime Time, byte[] Song)? _lastSong;
 
@@ -170,6 +199,7 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdClipPut => ClipPut(_arg0, _arg1),
                 CmdClipGet => ClipGet(_arg0, _arg1),
                 CmdAppLoaded => AppWasLoaded(_arg0, _arg1),
+                CmdSongInfo => SongInfo(_arg0, _arg1, _arg2),
                 _ => ErrBadCommand,
             };
         }

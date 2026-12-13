@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The player shows what a song's file says about itself (List | Info): its kind, title, author, comment, year, the tracker it was made with, its instruments' or samples' names. The host reads it (HOST_SONGINFO, 21; Nova68.Music.SongFiles.Info).
+- NovaOS's clock shows the date too: Sun 13 Dec  15:29.
 - NovaOS's form designer undoes (Cmd+Z, or the Edit menu) and does again (Shift+Cmd+Z), 32 changes back; a drag is one change.
 - The editor's form designer lists a control's events (a field's Change, Enter and Click; the form's Tick and Key), a ✓ by those with code; a double-click on one goes to its PROC, made if it is not there.
 - The editor on the computer has a form designer, as Visual Basic's: Graphics → Form Designer (or a `.form` from the project folder); a double-click on a control goes to its code, `PROC Name_Click` made in the Basic program whose window the form is. Forms are read and written by `Nova68.Core.FormFile`.

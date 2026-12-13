@@ -39,6 +39,85 @@ public static class SongFiles
         return null;
     }
 
+    /// <summary>
+    /// What a song file says about itself, a line each: its kind, and its title, author, comment, the
+    /// year, the tracker it was made with, its instruments' or samples' names (where messages are often
+    /// kept) as the file has them; null if it is none of these.
+    /// </summary>
+    public static string? Info(string path)
+    {
+        var bytes = File.ReadAllBytes(path);
+        var name = Path.GetFileNameWithoutExtension(path);
+        var lines = new List<string>();
+        void Add(string label, string? value)
+        {
+            if (!string.IsNullOrWhiteSpace(value)) lines.Add($"{label}: {value.Trim()}");
+        }
+        void Names(string heading, IEnumerable<string> names)
+        {
+            var list = names.Select(n => n.TrimEnd()).ToList();
+            while (list.Count > 0 && list[^1].Length == 0) list.RemoveAt(list.Count - 1);
+            if (list.All(n => n.Length == 0)) return;
+            lines.Add(heading + ":");
+            lines.AddRange(list.Select(n => "  " + n));
+        }
+        try
+        {
+            if (bytes.Length >= 4 && Encoding.ASCII.GetString(bytes, 0, 4) == "N68S")
+                lines.Add("Kind: a Nova 68 song (.n68s)");
+            else if (XmImport.IsXm(bytes))
+            {
+                var song = XmImport.Import(bytes, name).Song;
+                lines.Add("Kind: a FastTracker 2 module (XM)");
+                Add("Title", song.Title);
+                Add("Made with", ModImport.Text(bytes, 0x26, 20));
+                Add("Channels", song.Channels.ToString());
+                Names("Instruments", song.Instruments.Select(i => i.Name));
+            }
+            else if (YmFile.IsYm(bytes))
+            {
+                var ym = YmFile.Read(bytes, name);
+                lines.Add("Kind: an Atari ST song (YM)");
+                Add("Title", ym.Title);
+                Add("Author", ym.Author);
+                Add("Comment", ym.Comment);
+            }
+            else if (SidFile.IsSid(bytes))
+            {
+                var sid = SidFile.Read(bytes);
+                lines.Add("Kind: a Commodore 64 song (SID)");
+                Add("Title", sid.Name);
+                Add("Author", sid.Author);
+                Add("Released", sid.Released);
+                if (sid.Songs > 1) Add("Tunes", $"{sid.Songs} (the {sid.StartSong}. plays)");
+            }
+            else if (ModImport.IsMod(bytes))
+            {
+                var song = ModImport.Import(bytes, name).Song;
+                lines.Add("Kind: a ProTracker module (MOD)");
+                Add("Title", song.Title);
+                Add("Channels", song.Channels.ToString());
+                Names("Samples", song.Instruments.Select(i => i.Name.StartsWith("Sample ") ? "" : i.Name));
+            }
+            else if (Path.GetExtension(path).Equals(".amostrk", StringComparison.OrdinalIgnoreCase))
+            {
+                var song = TrackerSong.FromJson(Encoding.UTF8.GetString(bytes));
+                lines.Add("Kind: a tracker song (.amostrk)");
+                Add("Title", song.Title);
+                Add("Channels", song.Channels.ToString());
+                Add("Tempo", $"{song.Tempo}, speed {song.Speed}");
+                Names("Instruments", song.Instruments.Select(i => i.Name));
+            }
+            else return null;
+        }
+        catch (Exception e) when (e is InvalidDataException or FormatException or System.Text.Json.JsonException)
+        {
+            return null;
+        }
+        Add("File", $"{Path.GetFileName(path)}, {(bytes.Length + 1023) / 1024} KB");
+        return string.Join("\n", lines);
+    }
+
     private static byte[] Write(ImportedSong imported, ICollection<string>? warnings)
     {
         foreach (var note in imported.Notes) warnings?.Add(note);
