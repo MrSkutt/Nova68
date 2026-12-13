@@ -968,6 +968,7 @@ public class NovaOSTests
         var source = File.ReadAllBytes(Path.Combine(Root(), "HD", "examples", "apps", "calculator", "calculator.s"));
         var dir = DriveWith("calculator.s", source);
         File.Copy(Path.Combine(Root(), "HD", "examples", "apps", "calculator", "calculator.form"), Path.Combine(dir, "calculator.form"));   // its form, beside it
+        File.Copy(Path.Combine(Root(), "HD", "examples", "apps", "calculator", "calculator_form.i"), Path.Combine(dir, "calculator_form.i"));   // and its ids
         try
         {
             using var m = Boot(dir);
@@ -1094,6 +1095,7 @@ public class NovaOSTests
         var source = File.ReadAllBytes(Path.Combine(Root(), "HD", "examples", "apps", "calculator", "calculator.s"));
         var dir = DriveWith("calc.s", source);
         File.Copy(Path.Combine(Root(), "HD", "examples", "apps", "calculator", "calculator.form"), Path.Combine(dir, "calculator.form"));   // its form, beside it
+        File.Copy(Path.Combine(Root(), "HD", "examples", "apps", "calculator", "calculator_form.i"), Path.Combine(dir, "calculator_form.i"));   // and its ids
         try
         {
             using var m = Boot(dir);
@@ -1148,6 +1150,12 @@ public class NovaOSTests
             string Str(int at) => System.Text.Encoding.UTF8.GetString(saved, at, Array.IndexOf(saved, (byte)0, at) - at);
             Assert.Equal("Button18", Str(Text(last + 16)));
             Assert.Equal("Shown", Str(Text(16 + 17 * 20 + 16)));
+            var ids = File.ReadAllLines(Path.Combine(dir, "calc_form.i"));    // the ids, for assembler, beside it
+            Assert.Contains("ID_KEY7         equ     1", ids);
+            Assert.Contains("ID_SHOWN        equ     17", ids);
+            Assert.Contains("ID_BUTTON18     equ     18", ids);
+            Assert.Equal(File.ReadAllText(Path.Combine(Root(), "HD", "examples", "apps", "calculator", "calculator_form.i")).Replace("calculator.form", "calc.form"),
+                string.Join("\n", ids.Where(l => !l.Contains("BUTTON18"))) + "\n");    // as tools/form.py writes it
         }
         finally { Directory.Delete(dir, true); }
     }

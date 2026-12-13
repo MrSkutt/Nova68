@@ -390,6 +390,7 @@ save_form:
         rom     ROM_CLOSE
         cmp.l   d2,d5
         bne.s   .fail
+        bsr     save_ids
         clr.w   modified
         move.l  #txt_saved,msg
         moveq   #0,d0
@@ -399,6 +400,106 @@ save_form:
         moveq   #-1,d0
 .done:  movem.l (sp)+,d1-d5/a0
         tst.l   d0
+        rts
+
+; The ids of the form's controls for assembler, beside it: x.form's in x_form.i, a line for each
+; control with a name and an id ("ID_PRESS equ 1"), the name in capitals, _ for what is not a letter
+; or a digit
+save_ids:
+        movem.l d0-d4/a0-a4,-(sp)
+        bsr     make_title                      ; (name_buf: the form's name)
+        lea     keep,a0                         ; its path: ".form" → "_form.i"
+        lea     ids_path,a1
+        move.l  #PATH-8,d1
+        bsr     copy_max
+.end:   tst.b   (a1)+
+        bne.s   .end
+        subq.l  #1,a1
+        lea     -5(a1),a0
+        cmp.l   #ids_path,a0
+        blo.s   .named
+        lea     txt_dotform,a2
+        moveq   #4,d0
+.ext:   move.b  (a0)+,d1
+        cmp.b   (a2)+,d1
+        bne.s   .named
+        dbf     d0,.ext
+        subq.l  #5,a1
+.named: lea     txt_idsext,a0
+        bsr     append
+        lea     filebuf,a1                      ; the text
+        lea     txt_ids1,a0
+        bsr     append
+        lea     name_buf,a0
+        bsr     append
+        lea     txt_ids2,a0
+        bsr     append
+        moveq   #0,d3                           ; each control
+.ctl:   cmp.w   count,d3
+        bhs     .write
+        move.w  d3,d0
+        bsr     ctl_ptr
+        addq.w  #1,d3
+        tst.w   M_ID(a4)
+        beq.s   .ctl
+        tst.b   M_NAME(a4)
+        beq.s   .ctl
+        move.l  a1,a2                           ; (the line's start)
+        lea     txt_id,a0
+        bsr     append
+        lea     M_NAME(a4),a0
+.letter:
+        move.b  (a0)+,d0
+        beq.s   .pad
+        cmp.b   #'a',d0                         ; capitals
+        blo.s   .upper
+        cmp.b   #'z',d0
+        bhi.s   .upper
+        sub.b   #32,d0
+.upper: cmp.b   #'0',d0                         ; a letter or a digit, or _
+        blo.s   .under
+        cmp.b   #'9',d0
+        bls.s   .put
+        cmp.b   #'A',d0
+        blo.s   .under
+        cmp.b   #'Z',d0
+        bls.s   .put
+.under: moveq   #'_',d0
+.put:   move.b  d0,(a1)+
+        bra.s   .letter
+.pad:   move.b  #' ',(a1)+                      ; "equ" in the 17th column, or a space on
+        move.l  a1,d0
+        sub.l   a2,d0
+        cmp.l   #16,d0
+        blo.s   .pad
+        lea     txt_equ,a0
+        bsr     append
+        moveq   #0,d0
+        move.w  M_ID(a4),d0
+        bsr     number
+        move.b  #10,(a1)+
+        bra     .ctl
+.write: move.l  a1,d4
+        sub.l   #filebuf,d4
+        lea     ids_path,a0
+        moveq   #MODE_WRITE,d1
+        rom     ROM_OPEN
+        tst.l   d0
+        bmi.s   .done
+        move.l  d0,d3
+        move.l  d3,d1
+        lea     filebuf,a0
+        move.l  d4,d2
+        rom     ROM_WRITE
+        move.l  d3,d1
+        rom     ROM_CLOSE
+.done:  movem.l (sp)+,d0-d4/a0-a4
+        rts
+
+; The text A0 after A1: A1 left at its end (its 0)
+append: move.b  (a0)+,(a1)+
+        bne.s   append
+        subq.l  #1,a1
         rts
 
 ; Its title: its file's name, a star after it when it has changes; name_buf the name alone
@@ -1573,6 +1674,12 @@ txt_form:       dc.b    "Form",0
 txt_untitled:   dc.b    "Untitled",0
 txt_designer:   dc.b    "Designer",0
 txt_saved:      dc.b    "Saved",0
+txt_dotform:    dc.b    ".form"
+txt_idsext:     dc.b    "_form.i",0
+txt_ids1:       dc.b    "; ",0
+txt_ids2:       dc.b    ": its controls' ids (the form designer writes this when it saves the form)",10,10,0
+txt_id:         dc.b    "ID_",0
+txt_equ:        dc.b    "equ     ",0
 txt_notsaved:   dc.b    "Could not be saved",0
 txt_ask:        dc.b    "Save the changes before it closes?",0
 txt_save:       dc.b    "Save",0
@@ -1602,6 +1709,7 @@ title:      ds.b    PATH
 name_buf:   ds.b    PATH
 f_title:    ds.b    TEXT_MAX
 edit_buf:   ds.b    TEXT_MAX
+ids_path:   ds.b    PATH
 num_buf:    ds.b    12
 num_end:    ds.b    4
 utf_buf:    ds.b    4
