@@ -338,6 +338,10 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_BUILD` | `15` | ARG0 = a source (.bas, .s), ARG1 = a buffer (256 bytes) → 0 its .n68 beside |
 | `HOST_BUILT` | `16` | → 1 still being built, 0 built, ERR_BUILD: the first error's line.l (0 if |
 | `HOST_SONG` | `17` | ARG0 = a song: .n68s, or a tracker song (.amostrk), MOD, XM, YM or SID |
+| `HOST_CLIPPUT` | `18` | ARG0 = text, ARG1 = its length → 0: the host's clipboard, shared by all |
+| `HOST_CLIPGET` | `19` | ARG0 = a buffer, ARG1 = its size → the clipboard's length (as much as |
+| `HOST_APPLOADED` | `20` | ARG0 = an app's path, ARG1 = where it was loaded → 0: NovaOS tells it, so |
+| `HOST_SONGINFO` | `21` | ARG0 = a song, ARG1 = a buffer, ARG2 = its size → what the file says about |
 | `ERR_NOT_FOUND` | `-1` |  |
 | `ERR_BAD_HANDLE` | `-2` |  |
 | `ERR_ACCESS` | `-3` |  |
@@ -398,6 +402,39 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `ROM_GUISTEPPER` | `37` | A0 = text, D1 = x, D2 = y, D3 = width, D4 = height |
 | `ROM_GUIHIT` | `38` | D1 = x, D2 = y, D3 = width, D4 = height, D5, D6 = a point → D0 = 1 in it |
 | `ROM_LOADAT` | `39` | A0 = a program's path, A1 = where (even), D1 = the room there |
+| `ROM_FORMDRAW` | `40` | A0 = a form (.form), A1 = its values (a long for each id, from 1) or 0, |
+| `ROM_FORMHIT` | `41` | A0 = a form, D1, D2 = a point → D0 = the id there (0 none), in its upper |
+| `ROM_FORMFIND` | `42` | A0 = a form, D1 = an id → D0 = its control (CTL_…), or 0 |
+| `FORM_MAGIC` | `0` | L  "NFRM" |
+| `FORM_VERSION` | `4` | W  1 |
+| `FORM_W` | `6` | W  its size: the window's contents |
+| `FORM_H` | `8` |  |
+| `FORM_COUNT` | `10` | W  its controls, after the header |
+| `FORM_TITLE` | `12` | L  its title (from the form's start), or 0 |
+| `FORM_HEAD` | `16` |  |
+| `CTL_KIND` | `0` | B  FK_… |
+| `CTL_FLAGS` | `1` | B  FF_… |
+| `CTL_ID` | `2` | W  its number (1 on; its value is the id's long), 0: not pressed |
+| `CTL_X` | `4` | W  its place and size in the window's contents |
+| `CTL_Y` | `6` |  |
+| `CTL_W` | `8` |  |
+| `CTL_H` | `10` |  |
+| `CTL_TEXT` | `12` | L  its text (from the form's start; segments: one after another, |
+| `CTL_NAME` | `16` | L  its name (from the form's start), or 0 |
+| `CTL_SIZE` | `20` |  |
+| `FK_LABEL` | `1` | text; its value a text in place of the form's |
+| `FK_BUTTON` | `2` | its value a text in place of the form's |
+| `FK_CHECKBOX` | `3` | its value ≠ 0: ticked |
+| `FK_SEGMENTS` | `4` | its value: the one chosen |
+| `FK_SLIDER` | `5` | its value 0–1000 |
+| `FK_FIELD` | `6` | its value: its text |
+| `FK_STEPPER` | `7` | its value a text in place of the form's |
+| `FK_BOX` | `8` | a frame round others |
+| `FF_BOLD` | `1` | a label's text bold; a button: the default |
+| `FF_DIM` | `2` | a label's text less seen |
+| `FF_RIGHT` | `4` | a label's text at its right … |
+| `FF_CENTRE` | `8` | … or in its middle |
+| `FF_FIXED` | `16` | a label's letters each 6 wide |
 | `STYLE_BOLD` | `1` |  |
 | `STYLE_FIXED` | `2` | each letter 6 pixels wide |
 | `TH_TEXT` | `0` |  |
@@ -455,16 +492,36 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `APP_MEMORY` | `16` | L  memory it wants after its BSS (not cleared), or 0 |
 | `APP_TYPES` | `20` | L  the kinds of file it opens, or 0: their extensions in small letters, |
 | `APP_ICON` | `24` | L  its icon, or 0 (NovaOS's for apps): 32 × 32, a byte a pixel in |
-| `EV_OPEN` | `0` | its window opened |
+| `APP_MENU` | `28` | L  its menu in the menu bar while its window is in front, or 0: its |
+| `APP_KEEP` | `32` | L  APP_KEEPSIZE bytes of its own that NovaOS keeps with its window |
+| `APP_FLAGS` | `36` | L  APPF_… |
+| `APP_HEADER` | `40` | (the header's size) |
+| `APP_KEEPSIZE` | `256` |  |
+| `APPF_SIZE` | `1` | its window can be sized and zoomed (EV_DRAW gives its size) |
+| `APPF_DOCS` | `2` | a window for each file: a file opened with it opens one of its own, |
+| `EV_OPEN` | `0` | its window opened: D1 = 1 when NovaOS starts again with it, what |
 | `EV_DRAW` | `1` | draw your contents: D1 = width, D2 = height |
-| `EV_PRESS` | `2` | pressed: D1 = x, D2 = y in its contents |
+| `EV_PRESS` | `2` | pressed: D1 = x, D2 = y in its contents, D3 = MOD_… (MOD_DOUBLE: |
 | `EV_KEY` | `3` | its window in front: D1 = a character typed, or 0 and D2 = a key |
-| `EV_TICK` | `4` | once a frame |
-| `EV_CLOSE` | `5` | its window closes |
+| `EV_TICK` | `4` | once a frame: D1 = 1 if its window is in front |
+| `EV_CLOSE` | `5` | its window closes (it may answer APP_STAY, and ask first) |
 | `EV_FILE` | `6` | a file given to it: D1 = its path ("/Music/song.mod"), D2 = 0 opened |
 | `EV_SCROLL` | `7` | the wheel over its window: D1 = steps, &gt; 0 down |
+| `EV_MENU` | `8` | an item of its menu (APP_MENU) chosen: D1 = its id |
+| `EV_DRAG` | `9` | each frame the button is held after a press in it: D1 = x, D2 = y |
+| `EV_LEAVE` | `10` | NovaOS makes way for a program, or starts again: save what must be |
+| `MOD_SHIFT` | `1` |  |
+| `MOD_CTRL` | `2` |  |
+| `MOD_ALT` | `4` |  |
+| `MOD_CMD` | `8` |  |
+| `MOD_DOUBLE` | `16` | (EV_PRESS) the second click of a double-click |
 | `APP_REDRAW` | `1` | draw me again (EV_DRAW) |
 | `APP_CLOSE` | `2` | close my window |
+| `APP_STAY` | `4` | (to EV_CLOSE) not yet: my window stays open, in front |
+| `APP_RUN` | `8` | run the program A0 (its path from the drive's top; a source is built |
+| `APP_RELOAD` | `16` | files changed (one saved, made): NovaOS's folders read again |
+| `APP_OPEN` | `32` | open the file or folder A0 (its path from the drive's top) as a |
+| `APP_EDIT` | `64` | open the file A0 as text, in the app for texts (the editor) |
 | `MODE_READ` | `0` |  |
 | `MODE_WRITE` | `1` | create or empty |
 | `MODE_READWRITE` | `2` | existing file |

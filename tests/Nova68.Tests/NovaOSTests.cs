@@ -1680,6 +1680,121 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void The_terminal_lists_copies_moves_and_removes_files_as_a_shell_does()
+    {
+        var dir = DriveWith("a.txt", "hello\nworld\n"u8.ToArray());
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "terminal.app"), Path.Combine(dir, "system", "apps", "terminal.app"));
+        File.SetLastWriteTime(Path.Combine(dir, "a.txt"), new DateTime(2024, 2, 29, 13, 5, 0));
+        try
+        {
+            using var m = Boot(dir, "system/apps/terminal.app");
+            var loaded = new List<string>();
+            m.Host.AppLoaded += (path, _) => loaded.Add(path);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Key(int code) { m.Input.KeyDown(code); Frames(2); m.Input.KeyUp(code); Frames(3); }
+            void Type(string text)      // (each letter drawn takes about a frame)
+            {
+                for (var i = 0; i < text.Length; i += 7) { m.Input.Text(text.Substring(i, Math.Min(7, text.Length - i))); Frames(12); }
+            }
+            void Run(string line) { Type(line); Key(0x28); Frames(10); }
+            bool Shows(string text)     // in what it shows: the colours' codes are bytes 1–8
+            {
+                var ram = m.Bus.Ram;
+                var key = System.Text.Encoding.UTF8.GetBytes(text);
+                for (var i = 0x100000; i < ram.Length - key.Length; i++)
+                    if (ram[i] == key[0] && ram.AsSpan(i, key.Length).SequenceEqual(key)) return true;
+                return false;
+            }
+            string P(string name) => Path.Combine(dir, name);
+
+            Run("mkdir -p x/y");
+            Assert.True(Directory.Exists(P("x/y")));
+            Run("cp a.txt x/y");
+            Assert.Equal("hello\nworld\n", File.ReadAllText(P("x/y/a.txt")));
+            Run("mv a.txt b.txt");
+            Assert.False(File.Exists(P("a.txt")));
+            Assert.True(File.Exists(P("b.txt")));
+            Run("echo hi there > c.txt");
+            Run("echo more >> c.txt");
+            Assert.Equal("hi there\nmore\n", File.ReadAllText(P("c.txt")));
+            Run("grep -n wor b.txt");                           // its number green, what is found red
+            Assert.True(Shows("\u00032\u0001:\u0005wor\u0001ld"));
+            Run("ls -l");                                       // the date as the file has it
+            Assert.True(Shows("\u00072024-02-29 13:05\u0001"));
+            Run("cd x");
+            Run("ls");                                          // a folder's name blue, and the prompt in it
+            Assert.True(Shows("\u0004y/\u0001"));
+            Assert.True(Shows(":\u0004/x\u0001$ "));
+            Run("cd ..");
+            Run("touch long\\ name.txt");
+            Assert.True(File.Exists(P("long name.txt")));
+            Type("cat lo");
+            m.Input.Char(9);                                    // Tab: the name completed, its space kept
+            Frames(6);
+            Key(0x28);
+            Assert.True(Shows("cat long\\ name.txt "));
+            Run("rm *.txt");                                    // * matches them all
+            Assert.Empty(Directory.GetFiles(dir));
+            Run("rm x");
+            Assert.True(Shows("rm: x: Is a folder (rm -r removes it)"));
+            Run("rm -r x /system");                             // NovaOS's own folder is kept
+            Assert.False(Directory.Exists(P("x")));
+            Assert.True(Shows("rm: /system: Not to be removed"));
+            Assert.True(File.Exists(P("system/novaos.n68")));
+            Run("ls nothing");
+            Assert.True(Shows("ls: nothing: No such file or folder"));
+            Run("frobnicate");
+            Assert.True(Shows("frobnicate: Not a command"));
+            Run("history");
+            Assert.True(Shows("    1  mkdir -p x/y"));
+            Run("edit notes.txt");                              // made, and opened in the editor
+            Assert.True(File.Exists(P("notes.txt")));
+            Assert.Contains("/system/apps/editor.app", loaded);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void The_terminal_is_there_as_it_was_when_a_program_it_ran_ends()
+    {
+        // the terminal not the drive's window (the first): NovaOS lost such app windows as it started again
+        var dir = DriveWith("b.txt", "b"u8.ToArray());
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "terminal.app"), Path.Combine(dir, "system", "apps", "terminal.app"));
+        Directory.CreateDirectory(Path.Combine(dir, "sub"));
+        Build(Path.Combine(dir, "quit.s"), "        include \"nova68.i\"\n        text\n        moveq   #0,d1\n        rom     ROM_EXIT\n");
+        File.Delete(Path.Combine(dir, "quit.s"));
+        try
+        {
+            using var m = Boot(dir, "system/apps/terminal.app");
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Run(string line)
+            {
+                for (var i = 0; i < line.Length; i += 7) { m.Input.Text(line.Substring(i, Math.Min(7, line.Length - i))); Frames(12); }
+                m.Input.KeyDown(0x28); Frames(2); m.Input.KeyUp(0x28); Frames(10);
+            }
+            Run("cd sub");
+            Run("echo marker42");
+            Run("../quit.n68");                                 // NovaOS makes way for it, and comes back
+            Frames(200);
+            Assert.Contains("marker42", File.ReadAllText(Path.Combine(dir, "system", ".terminal")));
+            Run("echo back > r.txt");                           // in front again, in the folder it was in
+            Assert.Equal("back\n", File.ReadAllText(Path.Combine(dir, "sub", "r.txt")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void The_terminal_is_byte_for_byte_the_app_rmac_builds()
+    {
+        var options = new AssemblerOptions();
+        options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
+        var dir = Path.Combine(Root(), "HD", "system", "apps");
+        var r = M68kAssembler.AssembleFile(Path.Combine(dir, "terminal.s"), options);
+        Assert.True(r.Success, string.Join("\n", r.Errors));
+        Assert.Equal(File.ReadAllBytes(Path.Combine(dir, "terminal.app")), r.Output);
+    }
+
+    [Fact]
     public void NovaOS_is_byte_for_byte_the_program_rmac_builds()
     {
         var options = new AssemblerOptions();
