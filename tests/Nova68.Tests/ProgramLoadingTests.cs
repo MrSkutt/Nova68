@@ -239,6 +239,26 @@ public sealed class HostInterfaceTests : IDisposable
     }
 
     [Fact]
+    public void What_changes_the_drive_is_counted_and_reading_is_not()
+    {
+        File.WriteAllText(Path.Combine(_dir, "a.txt"), "x");
+        var h = (uint)Call(HostInterface.CmdOpen, Str(0x100, "a.txt"), HostInterface.ModeRead);
+        Call(HostInterface.CmdRead, h, 0x200, 1);
+        Call(HostInterface.CmdClose, h);
+        Assert.Equal(0, _host.Changes);
+
+        h = (uint)Call(HostInterface.CmdOpen, Str(0x100, "b.txt"), HostInterface.ModeWrite);
+        var opened = _host.Changes;
+        Assert.True(opened > 0);
+        Call(HostInterface.CmdClose, h);                        // closed: what was written is in the file
+        Assert.True(_host.Changes > opened);
+
+        var closed = _host.Changes;
+        Call(HostInterface.CmdMakeDir, Str(0x100, "folder"));
+        Assert.True(_host.Changes > closed);
+    }
+
+    [Fact]
     public void Boot_path_and_unmounted_drive()
     {
         _host.BootPath = "spel/start.n68";

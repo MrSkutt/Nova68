@@ -1,0 +1,16 @@
+# What the image is built from: the sources and the drive Nova 68 comes with, nothing built here
+# (a CMake cache from another computer would stop the build) and not the rest of one's own drive.
+.git
+.github
+**/bin
+**/obj
+out
+Test
+docs
+tests
+native/build
+HD/*
+!HD/system
+!HD/examples
+**/.DS_Store
+**/__pycache__

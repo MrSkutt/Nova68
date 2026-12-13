@@ -1,0 +1,17 @@
+# Nova 68 for the browser on a server of your own:  docker compose up -d
+# then http://<the server>:8068. The image is GitHub's (main, as built there); --build makes it
+# here from this folder instead. src/Nova68.Web/SERVING.txt tells more, HTTPS for the sound too.
+services:
+  nova68:
+    image: ghcr.io/mrskutt/nova68:latest
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8068:8068"
+    environment:
+      NOVA68_ADDRESS: ":8068"           # or https://<the server's address>:8068, or a domain (then 80 and 443)
+    volumes:
+      - caddy-data:/data                # Caddy's certificates, kept
+
+volumes:
+  caddy-data:

@@ -17,6 +17,11 @@ not load the WebAssembly from a file:// address).
     and a picture tube look:        index.html?crt=Arcade%20monitor
     and a monitor round it:         index.html?frame=TV
 
+Each visitor's drive is their own. The machine runs in the browser, and what is changed on
+its drive (files saved, folders made or deleted, NovaOS's settings) is kept in that browser
+(IndexedDB), on that computer, and nowhere else: the server only hands out these files, and
+nothing comes back to it. Under the machine, "Your drive" downloads it as a .zip or starts over.
+
 Trying it on the computer itself:
 
     cd Nova68-<version>-web
@@ -30,6 +35,16 @@ Caddy gives HTTPS by itself; a Caddyfile for a server of your own:
         root * /srv/nova68
         file_server
     }
+
+In Docker, with Caddy (Dockerfile and compose.yaml in the repository):
+
+    docker compose up -d                 the image GitHub builds, ghcr.io/mrskutt/nova68
+    docker compose up -d --build         or built from the repository's folder
+
+then http://<the server>:8068. For the sound from other computers, set NOVA68_ADDRESS in
+compose.yaml: https://<the server's address>:8068 gives HTTPS from Caddy's own authority (the
+browser warns about it once), a domain of your own with ports 80 and 443 open to it gives
+HTTPS from Let's Encrypt. Behind a proxy of your own that has HTTPS already, leave it as it is.
 
 nginx, with a certificate you already have:
 

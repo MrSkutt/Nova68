@@ -1,0 +1,11 @@
+# Nova 68 for the browser. NOVA68_ADDRESS is where it answers; by default port 8068, plain HTTP.
+#   nova68.example.org         a domain of your own, ports 80 and 443 open to it: HTTPS from
+#                              Let's Encrypt, by itself
+#   https://192.168.1.10:8068  the server's address at home: HTTPS from Caddy's own authority
+#                              (the browser warns about it once)
+# The sound needs HTTPS on any computer but the server itself.
+{$NOVA68_ADDRESS::8068} {
+	root * /srv/nova68
+	encode zstd gzip
+	file_server
+}

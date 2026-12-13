@@ -148,6 +148,12 @@ public sealed class HostInterface : IDevice, IDisposable
     /// <summary>The program the ROM starts at start-up, relative to <see cref="Root"/>.</summary>
     public string? BootPath { get; set; }
 
+    /// <summary>
+    /// Counts what changed the drive's files: written (and closed), folders made, renamed, copied,
+    /// deleted, built. The web page keeps the drive in the browser when it has gone up.
+    /// </summary>
+    public int Changes { get; private set; }
+
     public void Mount(string? folder)
     {
         CloseAll();
@@ -195,7 +201,10 @@ public sealed class HostInterface : IDevice, IDisposable
         // what changes files: the folders listed are listed again
         if (command is CmdWrite or CmdMakeDir or CmdRename or CmdCopy or CmdDelete or CmdBuild
             || command == CmdOpen && _arg1 != 0)
+        {
             _listed = null;
+            Changes++;
+        }
         try
         {
             return command switch
@@ -540,6 +549,7 @@ public sealed class HostInterface : IDevice, IDisposable
         {
             failure = new BuildFailure(0, e.Message);
         }
+        Changes++;
         if (failure is null)
         {
             AppBeside(program);
@@ -607,6 +617,7 @@ public sealed class HostInterface : IDevice, IDisposable
     private int Close(uint handle)
     {
         if (File(handle) is not { } f) return ErrBadHandle;
+        if (f.CanWrite) Changes++;                  // (what was written is in the file now)
         f.Dispose();
         _files[handle] = null;
         return 0;
