@@ -7,6 +7,7 @@
     icons.bin      the icons, 32 × 32 a byte a pixel (0 = see-through)
     apps/player_icon.bin   the player's icon, as its app has it (APP_ICON)
     apps/editor_icon.bin   the editor's
+    apps/designer_icon.bin the form designer's
     pictures.bin   the pointers, the window buttons and NovaOS's star
     assets.i       their numbers and places, for the assembler
 
@@ -308,6 +309,22 @@ def icon_editor():
     p.put(13, 30, 'ol'); p.put(14, 30, 'ol'); p.put(13, 29, 'ol')
     return p
 
+def icon_designer():
+    """The form designer, an app: a window with a button and a box ticked, on the apps' violet."""
+    p = Pic(32, 32)
+    for y in range(3, 29):
+        c = f'app{min(3, (y - 3) * 4 // 26)}'
+        for x in range(3, 29):
+            dx = max(9 - x - 0.5, 0, x + 0.5 - 23); dy = max(9 - y - 0.5, 0, y + 0.5 - 23)
+            if dx * dx + dy * dy <= 36: p.put(x, y, c)
+    p.line(6, 5, 25, 5, 'applight')
+    p.rect(7, 8, 18, 16, 'white')
+    p.rect(7, 8, 18, 3, 'line')
+    p.rect(9, 13, 9, 4, 'spin0')
+    p.rect(9, 19, 3, 3, 'src'); p.rect(13, 20, 8, 1, 'line')
+    p.line(23, 27, 26, 24, 'bas'); p.line(22, 27, 22, 27, 'ol')
+    return p.outline('appol')
+
 def icon_doc(kind):
     p = page()
     if kind == 'bas':
@@ -442,6 +459,7 @@ open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'rom',
     bytes(widths) + bytes(FONT_ROWS - len(widths)) + bytes(rows))
 open(os.path.join('apps', 'player_icon.bin'), 'wb').write(icon_player().flat())
 open(os.path.join('apps', 'editor_icon.bin'), 'wb').write(icon_editor().flat())
+open(os.path.join('apps', 'designer_icon.bin'), 'wb').write(icon_designer().flat())
 open('icons.bin', 'wb').write(b''.join(pic.flat() for _, pic in ICONS) + b''.join(small(pic).flat() for _, pic in ICONS))
 blob, offsets = b'', {}
 for name, pic in PICTURES:

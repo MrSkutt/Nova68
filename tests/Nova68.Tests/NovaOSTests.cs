@@ -212,8 +212,8 @@ public class NovaOSTests
         var dir = Path.Combine(Path.GetTempPath(), $"nova68-os-{Guid.NewGuid():N}");
         Directory.CreateDirectory(Path.Combine(dir, "system"));
         File.Copy(Path.Combine(Root(), "HD", "system", "novaos.n68"), Path.Combine(dir, "system", "novaos.n68"));
-        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));     // the player and the editor, apps
-        foreach (var app in new[] { "player.app", "editor.app" })
+        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));     // the player, the editor, the designer
+        foreach (var app in new[] { "player.app", "editor.app", "designer.app" })
             File.Copy(Path.Combine(Root(), "HD", "system", "apps", app), Path.Combine(dir, "system", "apps", app));
         File.WriteAllBytes(Path.Combine(dir, name), data);
         return dir;
@@ -1108,6 +1108,46 @@ public class NovaOSTests
             Assert.True(File.Exists(Path.Combine(dir, "calc.app")));
             Assert.DoesNotContain(TextScreen.Read(m), l => l.Contains("Exception"));
             Assert.Contains(Enumerable.Range(230, 180), x => Pixel(m, x, 270) == 0x3478F6);    // its = key, on the accent
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void The_designer_puts_a_control_on_a_form_and_saves_it_the_others_as_they_were()
+    {
+        var form = File.ReadAllBytes(Path.Combine(Root(), "HD", "examples", "apps", "calculator", "calculator.form"));
+        var dir = DriveWith("calc.form", form);
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Click(int x, int y)
+            {
+                m.Input.MouseMove(x, y); Frames(40);
+                m.Input.MouseButton(0, true); Frames(2);
+                m.Input.MouseButton(0, false); Frames(4);
+            }
+            m.Input.MouseMove(221, 90); Frames(2);              // a double-click on the form: the designer
+            for (var k = 0; k < 2; k++) { m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(2); }
+            Frames(20);
+            // its window cascaded at 90, 71: its contents from 91, 93; the toolbox's third (Button),
+            // then the form (at 94, 12 in them) clicked at 170, 20: a button there, as far right as fits
+            Click(91 + 40, 93 + 8 + 2 * 23 + 10);
+            Click(91 + 94 + 170, 93 + 12 + 20);
+            m.Input.KeyDown(0xE2); Frames(1); m.Input.KeyDown(0x16); Frames(3);    // Alt+S
+            m.Input.KeyUp(0x16); m.Input.KeyUp(0xE2); Frames(4);
+            var saved = File.ReadAllBytes(Path.Combine(dir, "calc.form"));
+            static int W(byte[] b, int at) => b[at] << 8 | b[at + 1];
+            Assert.Equal("NFRM"u8.ToArray(), saved[..4]);
+            Assert.Equal(19, W(saved, 10));
+            for (var i = 0; i < 18; i++)                        // kind, flags, id, x, y, w, h as they were
+                Assert.Equal(form.AsSpan(16 + i * 20, 12).ToArray(), saved.AsSpan(16 + i * 20, 12).ToArray());
+            var last = 16 + 18 * 20;
+            Assert.Equal((2, 18, 98, 20, 80, 22), (saved[last], W(saved, last + 2), W(saved, last + 4), W(saved, last + 6), W(saved, last + 8), W(saved, last + 10)));
+            int Text(int at) => System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(saved.AsSpan(at));
+            string Str(int at) => System.Text.Encoding.UTF8.GetString(saved, at, Array.IndexOf(saved, (byte)0, at) - at);
+            Assert.Equal("Button18", Str(Text(last + 16)));
+            Assert.Equal("Shown", Str(Text(16 + 17 * 20 + 16)));
         }
         finally { Directory.Delete(dir, true); }
     }
