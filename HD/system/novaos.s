@@ -5539,8 +5539,71 @@ go_back:
         subq.w  #1,d0
         bsr     hist_show
         bra.s   .done
-.up:    bsr     go_up
+.up:    bsr     back_up
 .done:  movem.l (sp)+,d0
+        rts
+
+; Window A3 back with nothing before it: up a folder, which goes before it on its way, so that back
+; goes on up and forward comes down again (Enclosing Folder goes up as forward: after it)
+back_up:
+        movem.l d0-d1/a0-a1,-(sp)
+        bsr     has_back                        ; (the drive's top, the Trash: nothing above)
+        bne.s   .done
+        tst.w   W_HN(a3)
+        bne.s   .onway
+        bsr     hist_start
+.onway: move.w  W_HN(a3),d0                     ; the way moved on one, its last gone if it is full
+        cmp.w   #HIST_MAX,d0
+        blo.s   .room
+        moveq   #HIST_MAX-1,d0
+.room:  move.w  d0,d1
+        addq.w  #1,d1
+        move.w  d1,W_HN(a3)
+        clr.w   W_HI(a3)
+        mulu.w  #PATH_MAX,d0
+        lea     W_HIST(a3),a0
+        add.l   d0,a0                           ; (from their end)
+        lea     PATH_MAX(a0),a1
+        lsr.l   #2,d0
+        bra.s   .go
+.move:  move.l  -(a0),-(a1)
+.go:    dbf     d0,.move
+        bsr     cut_path                        ; the folder above: first on it
+        lea     W_PATH(a3),a0
+        lea     W_HIST(a3),a1
+        moveq   #(PATH_MAX/4)-1,d0
+.cp:    move.l  (a0)+,(a1)+
+        dbf     d0,.cp
+        clr.l   W_SCROLL(a3)
+        move.w  #-1,W_SEL(a3)
+        st      cfg_dirty
+        move.l  a3,a0
+        bsr     load_folder
+        bsr     render_window
+        st      dirty
+.done:  movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+; Folder D0 of window A3's way taken off it (it is gone): those after it down one
+hist_drop:
+        movem.l d0-d1/a0-a1,-(sp)
+        move.w  W_HN(a3),d1
+        sub.w   d0,d1
+        subq.w  #1,d1                           ; (those after it)
+        bmi.s   .done
+        cmp.w   W_HI(a3),d0                     ; before the one shown: that one down one too
+        bhs.s   .after
+        subq.w  #1,W_HI(a3)
+.after: subq.w  #1,W_HN(a3)
+        mulu.w  #PATH_MAX,d0
+        lea     W_HIST(a3),a1
+        add.l   d0,a1
+        lea     PATH_MAX(a1),a0
+        mulu.w  #PATH_MAX/4,d1
+        bra.s   .go
+.down:  move.l  (a0)+,(a1)+
+.go:    dbf     d1,.down
+.done:  movem.l (sp)+,d0-d1/a0-a1
         rts
 
 ; Window A3 forward again, where it went before it went back
@@ -5583,6 +5646,7 @@ hist_show:
         move.l  a3,a0
         bsr     load_folder
         bsr     beep
+        bsr     hist_drop                       ; (off its way: the next press goes past it)
         bra.s   .shown
 .there: move.w  d0,W_HI(a3)
         clr.l   W_SCROLL(a3)
@@ -7262,7 +7326,22 @@ go_up:  st      cfg_dirty
         tst.w   W_HN(a3)                        ; (on its way: where it was, if it has none yet)
         bne.s   .onway
         bsr     hist_start
-.onway: move.l  a0,a1
+.onway: bsr     cut_path
+        bsr     hist_push
+        clr.l   W_SCROLL(a3)
+        move.w  #-1,W_SEL(a3)
+        move.l  a3,a0
+        bsr     load_folder
+        bsr     render_window
+        st      dirty
+.done:  movem.l (sp)+,d0/a0-a1
+        rts
+
+; Window A3's folder (W_PATH, not the drive's top) cut to the folder it is in
+cut_path:
+        movem.l a0-a1,-(sp)
+        lea     W_PATH(a3),a0
+        move.l  a0,a1
 .end:   tst.b   (a1)+
         bne.s   .end
         subq.l  #2,a1                           ; the last /
@@ -7273,14 +7352,7 @@ go_up:  st      cfg_dirty
         subq.l  #1,a1
         bra.s   .back
 .cut:   clr.b   (a1)
-        bsr     hist_push
-        clr.l   W_SCROLL(a3)
-        move.w  #-1,W_SEL(a3)
-        move.l  a3,a0
-        bsr     load_folder
-        bsr     render_window
-        st      dirty
-.done:  movem.l (sp)+,d0/a0-a1
+        movem.l (sp)+,a0-a1
         rts
 
 ; Starts the program A0 (a path from the drive's top): the windows kept, the busy pointer shown
@@ -7623,9 +7695,9 @@ followed:
         rts
 
 ; Windows on what moved follow it: a path that starts with the folder A0 (ending with /), or is the
-; file A0, starts with A1 instead (paths from the drive's top)
+; file A0, starts with A1 instead (paths from the drive's top); a folder window's way too
 move_paths:
-        movem.l d0-d2/a0-a4,-(sp)
+        movem.l d0-d3/a0-a4,-(sp)
         move.l  a0,a2
         move.l  a1,a4
         lea     wins,a3
@@ -7633,16 +7705,34 @@ move_paths:
 .win:   tst.w   W_FLAGS(a3)
         beq.s   .next
         lea     W_PATH(a3),a0
+        bsr     move_path
+        cmp.w   #KIND_FOLDER,W_KIND(a3)
+        bne.s   .next
+        lea     W_HIST(a3),a0
+        move.w  W_HN(a3),d3
+        bra.s   .way
+.each:  bsr     move_path
+        lea     PATH_MAX(a0),a0
+.way:   dbf     d3,.each
+.next:  lea     W_SIZE(a3),a3
+        dbf     d2,.win
+        movem.l (sp)+,d0-d3/a0-a4
+        rts
+
+; The path A0 (PATH_MAX bytes): if it starts with the folder A2 (ending with /), or is the file A2,
+; that part A4 instead
+move_path:
+        movem.l d0-d1/a0-a1,-(sp)
         move.l  a2,a1
 .cmp:   move.b  (a1)+,d0
         beq.s   .start
         cmp.b   (a0)+,d0
         beq.s   .cmp
-        bra.s   .next
+        bra.s   .done
 .start: cmp.b   #'/',-2(a1)                     ; a folder: anything in it
         beq.s   .moved
         tst.b   (a0)                            ; a file: only itself
-        bne.s   .next
+        bne.s   .done
 .moved: move.l  a0,d1                           ; the rest of its path
         lea     path_tmp,a1
         move.l  a4,a0
@@ -7652,13 +7742,11 @@ move_paths:
         move.l  a1,d0
         sub.l   #path_tmp,d0
         cmp.l   #PATH_MAX-1,d0
-        bhs.s   .next                           ; too long: left as it was
+        bhs.s   .done                           ; too long: left as it was
         lea     path_tmp,a0
-        lea     W_PATH(a3),a1
+        move.l  8(sp),a1                        ; (A0 as it was given)
         bsr     copy_str
-.next:  lea     W_SIZE(a3),a3
-        dbf     d2,.win
-        movem.l (sp)+,d0-d2/a0-a4
+.done:  movem.l (sp)+,d0-d1/a0-a1
         rts
 
 ; A new folder in window A3's, chosen, its name to be typed
@@ -10144,7 +10232,7 @@ panel_press:
         bsr     in_box
         bne.s   .nottheme
         move.w  d7,theme
-        bsr     build_list
+        jsr     build_list
         bra     .changed
 .nottheme:
         addq.w  #1,d7
@@ -12251,6 +12339,7 @@ extensions:
         dc.b    "amostrk",0,I_MUSIC
         dc.b    "amosinst",0,I_MUSIC
         dc.b    "wav",0,I_MUSIC
+        dc.b    "mp3",0,I_MUSIC
         dc.b    "mod",0,I_MUSIC
         dc.b    "xm",0,I_MUSIC
         dc.b    "ym",0,I_MUSIC

@@ -42,6 +42,18 @@ public sealed partial class Audio
     /// <summary>The stream has played half of its buffer, or all of it (raised while rendering).</summary>
     public event Action? StreamInterrupt;
 
+    /// <summary>
+    /// The stream has played a half of its buffer (0 the first, 1 the second), whether it interrupts or
+    /// not: the host fills it again with a sound it plays (HOST_SOUNDPLAY).
+    /// </summary>
+    public event Action<int>? StreamHalfPlayed;
+
+    /// <summary>The stream: on, its buffer, its length in frames (16-bit stereo), and the frame playing.</summary>
+    public bool StreamOnStereo16 => StreamPlaying && StreamFormat == StreamStereo16;
+    public uint StreamAddress => _global[GStreamAddr / 4];
+    public int StreamLength => StreamFrames;
+    public double StreamPosition => _streamPos;
+
     // ── Reverb (Freeverb by Jezar at Dreampoint, public domain) ──────
 
     private static readonly int[] CombTuning = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
@@ -320,10 +332,14 @@ public sealed partial class Audio
         {
             _streamPos -= frames;
             if (_streamPos >= frames) _streamPos %= frames;
+            StreamHalfPlayed?.Invoke(1);
             if (irq) StreamInterrupt?.Invoke();
         }
-        else if (before < half && _streamPos >= half && irq)
-            StreamInterrupt?.Invoke();
+        else if (before < half && _streamPos >= half)
+        {
+            StreamHalfPlayed?.Invoke(0);
+            if (irq) StreamInterrupt?.Invoke();
+        }
     }
 
     /// <summary>One frame of the stream, −1…1: 16-bit stereo, 16-bit mono or 8-bit mono, big endian, signed.</summary>

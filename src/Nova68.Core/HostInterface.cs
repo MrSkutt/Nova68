@@ -44,6 +44,9 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdClipGet = 19; // Arg0 = a buffer, Arg1 = its size → the clipboard's length (as much as fits copied)
     public const uint CmdAppLoaded = 20; // Arg0 = an app's path, Arg1 = where it was loaded → 0 (NovaOS tells it, for the debugger)
     public const uint CmdSongInfo = 21;  // Arg0 = a song, Arg1 = a buffer, Arg2 = its size → the info's length (as much as fits copied), or an error
+    public const uint CmdSoundPlay = 22; // Arg0 = a sound's "N68P" header (from SONG), Arg1 = 1 to start again at its end → 0: its ring filled, and kept filled as the chip plays it
+    public const uint CmdSoundPos = 23;  // Arg0 = its handle → the frame playing, from its start, or −1 when it has ended
+    public const uint CmdSoundStop = 24; // Arg0 = its handle → 0: its ring no longer filled, its decoder closed
 
     public const uint ModeRead = 0;
     public const uint ModeWrite = 1;     // create or empty
@@ -75,7 +78,11 @@ public sealed class HostInterface : IDevice, IDisposable
     private uint _buildBuffer;
     private int _buildState;           // BUILT's answer: 1 while it waits to be built
 
-    public HostInterface(byte[] ram) => _ram = ram;
+    public HostInterface(byte[] ram)
+    {
+        _ram = ram;
+        Sounds = new HostSounds(ram);
+    }
 
     /// <summary>The folder mounted as a drive, or null.</summary>
     public string? Root => _root;
@@ -92,6 +99,15 @@ public sealed class HostInterface : IDevice, IDisposable
     /// Set by the host, which has the converters; without it SONG gives an .n68s as it is, and no other.
     /// </summary>
     public Func<string, byte[]?>? SongReader { get; set; }
+
+    /// <summary>
+    /// Sounds the host decodes itself (an MP3 …), for SONG when <see cref="SongReader"/> reads none:
+    /// the program gets an "N68P" header and plays it (HOST_SOUNDPLAY) through the sound chip's stream.
+    /// </summary>
+    public Func<string, ISoundSource?>? SoundReader { get; set; }
+
+    /// <summary>The sounds playing into the chip's stream (the machine tells them where it is).</summary>
+    public HostSounds Sounds { get; }
 
     /// <summary>
     /// What a song file (its full path) says about itself, a line each, for SONGINFO: null if it is not
@@ -142,6 +158,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public void Reset()
     {
         CloseAll();
+        Sounds.Reset();
         _cwd = "";
         _arg0 = _arg1 = _arg2 = 0;
         _result = 0;
@@ -204,6 +221,9 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdClipGet => ClipGet(_arg0, _arg1),
                 CmdAppLoaded => AppWasLoaded(_arg0, _arg1),
                 CmdSongInfo => SongInfo(_arg0, _arg1, _arg2),
+                CmdSoundPlay => Sounds.Play(_arg0, _arg1 != 0),
+                CmdSoundPos => Sounds.Position((int)_arg0),
+                CmdSoundStop => Sounds.Stop((int)_arg0),
                 _ => ErrBadCommand,
             };
         }
@@ -448,11 +468,33 @@ public sealed class HostInterface : IDevice, IDisposable
                     : System.IO.File.ReadAllBytes(full) is var b && b.Length >= 4 && b[0] == 'N' && b[1] == '6' && b[2] == '8' && b[3] == 'S' ? b : null;
             }
             catch (Exception e) when (e is FormatException or InvalidDataException or NotSupportedException) { song = null; }
-            if (song is null) return ErrNotSong;
+            if (song is null) return Sound(full, buffer, size);
             _lastSong = (full, time, song);
         }
         Array.Copy(song, 0, _ram, buffer, Math.Min(song.Length, (int)size));
         return song.Length;
+    }
+
+    /// <summary>
+    /// A sound the host decodes (<see cref="SoundReader"/>) for SONG: its "N68P" header and room for its
+    /// ring (zeros), opened only when it all fits, so that asking for its length opens nothing.
+    /// </summary>
+    private int Sound(string full, uint buffer, uint size)
+    {
+        if (SoundReader is null) return ErrNotSong;
+        const int total = HostSounds.HeaderSize + HostSounds.RingFrames * 4;
+        ISoundSource? source;
+        try { source = SoundReader(full); }
+        catch (Exception e) when (e is FormatException or InvalidDataException or NotSupportedException or EndOfStreamException) { return ErrNotSong; }
+        if (source is null) return ErrNotSong;
+        if (size < total)
+        {
+            source.Dispose();
+            return total;
+        }
+        Sounds.Open(source, _ram.AsSpan((int)buffer, HostSounds.HeaderSize));
+        Array.Clear(_ram, (int)buffer + HostSounds.HeaderSize, total - HostSounds.HeaderSize);
+        return total;
     }
 
     /// <summary>
@@ -699,7 +741,11 @@ public sealed class HostInterface : IDevice, IDisposable
         }
     }
 
-    public void Dispose() => CloseAll();
+    public void Dispose()
+    {
+        CloseAll();
+        Sounds.Reset();
+    }
 }
 
 /// <summary>Why a source could not be built: the first error's line in it (0 if elsewhere), and the errors, a line each.</summary>

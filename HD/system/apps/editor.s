@@ -5,8 +5,9 @@
 ; The lines are numbered; text is typed in, chosen by dragging, a double-click (a word), Shift with
 ; a click or the moving keys, and saved, built and run with Devpac's keys:
 ;
-;   Alt+S saves (a text without a file, or Shift+Alt+S: its name asked in the status line, from
-;   the drive's top; Return saves it, again if there is a file of that name), Alt+A assembles (saved first, its first error shown at its line), Alt+X runs,
+;   Alt+S saves (a text without a file, or Shift+Alt+S: a sheet comes down to name it and choose
+;   its folder, files.s), Cmd+O opens another in a sheet, Alt+A assembles (saved first, its first
+;   error shown at its line), Alt+X runs,
 ;   Alt+F finds (a field in the status line: the text is found as it is typed, Return finds the
 ;   next, Shift+Return the one before, Esc is done, every place it is lit), Alt+N finds the next
 ;   again (Shift+Alt+N the one before), Alt+G goes to a line, Alt+T and Alt+B to the top and the
@@ -80,7 +81,10 @@ M_NEXT          equ     5
 M_PREV          equ     6
 M_GOTO          equ     7
 M_SAVEAS        equ     8
+M_OPEN          equ     9
 NAME_MAX        equ     (PATH-2)                ; a name to save as, its bytes at most (/ before it)
+S_OPEN          equ     1                       ; what the file sheet is for
+S_SAVE          equ     2
 
         text
 
@@ -97,7 +101,9 @@ NAME_MAX        equ     (PATH-2)                ; a name to save as, its bytes a
         dc.l    APPF_SIZE|APPF_DOCS             ; sized; a window for each file
 
 ; D0 = what happened, D1, D2, D3 its values → D0 = the answer
-event:  cmp.l   #EV_DRAW,d0
+event:  tst.w   fs_on                           ; the file sheet open: it first (files.s)
+        bne     fs_event
+fs_app: cmp.l   #EV_DRAW,d0
         beq     draw
         cmp.l   #EV_TICK,d0
         beq     tick
@@ -1011,9 +1017,7 @@ ask_answer:
         tst.b   keep                            ; no file: its name asked, closed when it is saved
         bne.s   .save
         move.w  #1,closing
-        moveq   #3,d0
-        bsr     open_bar
-        bra     redraw_only
+        bra     save_sheet
 .save:  bsr     save_text
         bne     redraw
 .close: clr.w   modified
@@ -1124,6 +1128,8 @@ keys:   move.l  d2,d0
 
 ; Cmd or Ctrl: Z undoes (with Shift: again); X, C, V the clipboard; A all; Y a line out
 cmd_key:
+        cmp.w   #KEY_O,d0                       ; O: another text opened, in a sheet
+        beq     open_sheet
         moveq   #2,d1
         bsr     ed_group
         cmp.w   #KEY_Z,d0
@@ -1369,6 +1375,54 @@ bar_keys:
         bsr     go_line
         bra     redraw
 
+; ── The file sheet (files.s) ───────────────────────────────────────────────────
+
+; Save As: a sheet, at its file (none: untitled.txt at the drive's top)
+save_sheet:
+        clr.w   bar
+        clr.l   msg
+        lea     keep,a0
+        tst.b   (a0)
+        bne.s   .file
+        lea     txt_untitled_path,a0
+.file:  moveq   #FS_SAVE,d0
+        moveq   #S_SAVE,d1
+        sub.l   a1,a1
+        lea     txt_t_saveas,a2
+        bsr     fs_start
+        bra     redraw_only
+
+; Open: a sheet, in its file's folder (another text opened: in a window of its own)
+open_sheet:
+        clr.w   bar
+        clr.l   msg
+        lea     keep,a0
+        tst.b   (a0)
+        bne.s   .file
+        sub.l   a0,a0
+.file:  moveq   #FS_OPEN,d0
+        moveq   #S_OPEN,d1
+        sub.l   a1,a1
+        lea     txt_t_open,a2
+        bsr     fs_start
+        bra     redraw_only
+
+; The sheet's file chosen (A0, D1 what for): opened by NovaOS, in its own window; or the text
+; saved as it (the sheet asked before replacing one)
+fs_chosen:
+        cmp.w   #S_OPEN,d1
+        bne.s   .save
+        moveq   #APP_EDIT|APP_REDRAW,d0
+        rts
+.save:  lea     new_path,a1
+        bsr     copy
+        bra     save_to
+
+; The sheet cancelled: not closed after all
+fs_cancelled:
+        clr.w   closing
+        bra     redraw_only
+
 ; The name in the field (from the drive's top, as NovaOS's paths: / first): the text saved as it
 ; (Return again when another file has that name), the window closed after it if it was closing
 save_as:
@@ -1385,21 +1439,23 @@ save_as:
         lea     new_path,a0
         lea     keep,a1
         bsr     same_text
-        beq.s   .write
+        beq     save_to
         tst.w   replace
-        bne.s   .write
+        bne     save_to
         lea     new_path,a0                     ; there already: asked
         moveq   #MODE_READ,d1
         rom     ROM_OPEN
         tst.l   d0
-        bmi.s   .write
+        bmi     save_to
         move.l  d0,d1
         rom     ROM_CLOSE
         move.w  #1,replace
         bsr     beep
         move.l  #txt_exists,msg
         bra     redraw_only
-.write: lea     keep,a0                         ; (its own name kept, if it cannot be saved)
+; The text saved as new_path, its file from now on (or the one it had, if it cannot be)
+save_to:
+        lea     keep,a0                         ; (its own name kept, if it cannot be saved)
         lea     old_path,a1
         bsr     copy
         lea     new_path,a0
@@ -1594,10 +1650,10 @@ menu_chosen:
         bne.s   .notsaveas
 .saveas:
         clr.w   closing
-        moveq   #3,d0
-        bsr     open_bar
-        bra     redraw_only
+        bra     save_sheet
 .notsaveas:
+        cmp.w   #M_OPEN,d1
+        beq     open_sheet
         cmp.w   #M_FIND,d1
         bne.s   .notfind
         moveq   #1,d0
@@ -2958,10 +3014,16 @@ beep:   movem.l d0/a0,-(sp)
         movem.l (sp)+,d0/a0
         rts
 
+
+; Open and Save As: the file sheet
+        include "../files.s"
+
         data
 
 ; Its menu, in the menu bar while its window is in front
 menu:   dc.l    txt_menu
+        dc.w    M_OPEN
+        dc.l    txt_m_open
         dc.w    M_SAVE
         dc.l    txt_m_save
         dc.w    M_SAVEAS
@@ -2991,6 +3053,11 @@ txt_saveas:     dc.b    "Save as:",0
 txt_savehelp:   dc.b    "Return: save   Esc: not",0
 txt_exists:     dc.b    "There is one: Return replaces it",0
 txt_untitled:   dc.b    "untitled.txt",0
+txt_untitled_path:
+                dc.b    "/untitled.txt",0
+txt_t_open:     dc.b    "Open a Text",0
+txt_t_saveas:   dc.b    "Save the Text As",0
+txt_m_open:     dc.b    "Open",9,"Cmd+O",0
 txt_newname:    dc.b    "/untitled",0
 txt_dottxt:     dc.b    ".txt",0
 txt_m_assemble: dc.b    "Assemble",9,"Alt+A",0

@@ -10,7 +10,7 @@ dotnet run --project src/Nova68.Convert -- song.amostrk [song.n68s] [--samples f
 - **Offsets:** all offsets count from the start of the file, so the player just adds the file's address.
 - **Instruments:** the instruments are precomputed the same way `CompileInstrument` in AMOS Like Basic does it. The player copies their register image to the sound chip's voice and only handles what happens per tick.
 
-MOD, XM, YM and SID files, and `.amostrk` songs, need not be converted first: the host makes them `.n68s` as they are loaded (the SONG command in [The system](26-system.md), which NovaOS and Basic's `TRACK LOAD` use). A YM or a SID song becomes the player's second kind of song, a register stream (below).
+MOD, XM, YM and SID files, and `.amostrk` songs, need not be converted first: the host makes them `.n68s` as they are loaded (the SONG command in [The system](26-system.md), which NovaOS and Basic's `TRACK LOAD` use). A YM or a SID song becomes the player's second kind of song, a register stream (below); an MP3 the third, a sound the host decodes (below).
 
 ## Header
 
@@ -129,6 +129,21 @@ A song that is a sound chip's registers rather than notes, a YM song from the At
 | $28 | L | Offset of its title (zero-terminated) |
 
 Then its samples (signed 8 bits, each on an even address) and the frames. A frame is a word, the number of writes, and that many writes of six bytes: the voice, the register's offset divided by 4 (bit 7 set when the value is an offset in the song, such as a sample's address), and the value as the register takes it. A word $FFFF after the last frame ends the stream. MusicPos gives the second and the frame in it.
+
+## Sounds the host decodes: MP3
+
+An MP3 is not played by the CPU at all: the host decodes it (with NLayer) and hands the sound chip its frames, 16-bit stereo at the MP3's rate, through the chip's stream (see [Sound](24-sound.md)). SONG gives a program an `N68P` header with a ring of 8192 frames after it; MusicPlay sets the stream on that ring and asks the host to play it (SOUNDPLAY), and from then on the host fills each half of the ring as the chip finishes playing it. MusicPos asks the host where it is (SOUNDPOS: the second and the frame in it), and at its end the song stops, as any song does; MusicStop stops it. A program that starts stops it too, as the ring is in memory the program may take.
+
+| Offset | Size | Contents |
+|--------|------|----------|
+| $00 | L | `N68P` |
+| $04 | L | The host's handle for it |
+| $08 | L | Frames a second |
+| $0C | L | Its length in frames (0 if not known) |
+| $10 | L | Offset of its ring (64) |
+| $14 | L | The ring's frames (8192) |
+
+It is a cheat, as the computers of the time could not have done it: a 68040 at 100 MHz could decode an MP3 itself, but at a good part of its time.
 
 **A YM song on Nova's voices.** The YM2149's three channels each get three voices: a square wave for the tone, a noise voice and a sample voice. The tone's and the noise's periods become pitches, and the 4-bit volumes the chip's levels, 3 dB a step. The envelope is followed frame by frame; repeating fast, as a buzzer, it is a waveform of its own (a saw or a triangle) at its rate, ring-modulated by the tone when that is on. The effects of YM5 and YM6: digidrums play as samples at the timer's rate, SID voices are a ring modulation at it, and a sync buzzer is a buzzer at it. YM2, YM3, YM3b, YM5 and YM6 files are read, packed by LHA (`-lh5-`, the file's CRC checked) or not. It is Nova's sound, not the chip's: close, as PlaySID was on the Amiga.
 

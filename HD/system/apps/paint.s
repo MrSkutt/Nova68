@@ -45,7 +45,6 @@ STACK_MAX       equ     65536                   ; places a fill has still to loo
 CHECK_W         equ     1280                    ; the checks behind what is see-through: a band
 CHECK_H         equ     16
 PATH            equ     128
-NAME_MAX        equ     (PATH-8)
 FONT_H          equ     10
 PNG_MAXW        equ     PIC_MAXW                ; (png.s: the largest PNG read, and its room)
 PNG_MAXH        equ     PIC_MAXH
@@ -55,7 +54,6 @@ ASK_W           equ     300                     ; the question when it closes wi
 ASK_H           equ     92
 BTN_W           equ     82
 BTN_H           equ     22
-FIELD_W         equ     200
 
 ; NovaOS's palette (system/assets.i) and its colour cube
 C_WHITE         equ     2
@@ -89,7 +87,7 @@ M_ZOOMIN        equ     10
 M_ZOOMOUT       equ     11
 M_CLEAR         equ     12
 
-; The status line's field: what its name is for
+; The file sheet (files.s): what it is for
 B_SAVE          equ     1
 B_OPEN          equ     2
 B_EXPORT        equ     3
@@ -124,7 +122,9 @@ KEY_PAGEDOWN    equ     $4E
         dc.l    APPF_SIZE|APPF_DOCS             ; sized; a window for each picture
 
 ; D0 = what happened, D1, D2, D3 its values → D0 = the answer
-event:  cmp.l   #EV_DRAW,d0
+event:  tst.w   fs_on                           ; the file sheet open: it first (files.s)
+        bne     fs_event
+fs_app: cmp.l   #EV_DRAW,d0
         beq     draw
         cmp.l   #EV_TICK,d0
         beq     tick
@@ -237,7 +237,6 @@ close:  tst.w   modified
         beq     none
         move.w  #A_CLOSE,after
         move.w  #1,asking
-        clr.w   bar
         moveq   #APP_STAY|APP_REDRAW,d0
         rts
 
@@ -1258,8 +1257,6 @@ draw_status:
         moveq   #STATUS_H-1,d4
         moveq   #C_TITLEOFF,d5
         rom     ROM_GFXFILL
-        tst.w   bar
-        bne     .bar
         lea     line_buf,a1                     ; "320 x 180   200 %   Pencil"
         moveq   #0,d0
         move.w  pw,d0
@@ -1296,45 +1293,6 @@ draw_status:
         moveq   #C_TEXT,d3
         rom     ROM_GFXTEXT
 .done:  rts
-.bar:   move.l  d7,d6                           ; "Save as:" and the field
-        add.l   #(STATUS_H-FONT_H)/2,d7
-        lea     bar_labels-4,a0
-        move.w  bar,d0
-        lsl.w   #2,d0
-        move.l  (a0,d0.w),a0
-        moveq   #8,d1
-        move.l  d7,d2
-        moveq   #C_TEXT,d3
-        moveq   #STYLE_BOLD,d4
-        rom     ROM_GFXTEXT
-        move.l  d0,d1
-        addq.l  #8,d1
-        move.l  d1,d5
-        lea     field,a0
-        bsr     letters                         ; → D0
-        exg     d0,d5
-        move.l  d0,d1
-        lea     field,a0
-        move.l  d6,d2
-        addq.l  #1,d2
-        move.l  #FIELD_W,d3
-        moveq   #STATUS_H-1,d4
-        tst.w   infront
-        bne.s   .cursor
-        moveq   #-1,d5
-.cursor:
-        rom     ROM_GUIFIELD
-        add.l   #FIELD_W+10,d1
-        move.l  d7,d2
-        moveq   #C_TEXTDIM,d3
-        moveq   #0,d4
-        lea     txt_barhelp,a0
-        move.l  msg,d0
-        beq.s   .say
-        move.l  d0,a0
-        moveq   #C_TEXT,d3
-.say:   rom     ROM_GFXTEXT
-        rts
 
 ; The question as it closes with changes: Save, Don't Save, Cancel
 draw_ask:
@@ -1435,8 +1393,6 @@ press:  move.l  d1,d5
         move.l  d3,d4
         tst.w   asking
         bne     ask_press
-        tst.w   bar
-        bne     none
         clr.l   msg
         cmp.l   #TOOLS_W,d5
         blt     .tools
@@ -1595,8 +1551,6 @@ zoom:   add.w   d0,zs
 key:    move.l  d3,d4
         tst.w   asking
         bne     ask_keys
-        tst.w   bar
-        bne     bar_keys
         tst.l   d1
         beq.s   .keys
         btst    #3,d4                           ; a character: a tool, or the zoom
@@ -1787,112 +1741,48 @@ menu_chosen:
         move.w  #1,asking
         bra     redraw
 
-; ── The status line's field: a name typed ───────────────────────────────────
+; ── The file sheet (files.s): a file chosen ─────────────────────────────────
 
-; The field opened for D0 (B_SAVE, B_OPEN, B_EXPORT), with the file's name in it
+; The sheet opened for D0 (B_SAVE, B_OPEN, B_EXPORT), at the picture's file (none: untitled.n68i
+; at the drive's top; exported: its name with .png)
 open_bar:
-        move.w  d0,bar
-        clr.w   replace
+        move.w  d0,d1
         clr.l   msg
         lea     keep,a0
-        lea     field,a1
-        bsr     copy
-        tst.b   field
-        bne.s   .named
+        tst.b   (a0)
+        bne.s   .file
         lea     txt_untitled,a0
-        lea     field,a1
+.file:  lea     new_path,a1
         bsr     copy
-.named: cmp.w   #B_EXPORT,bar                   ; exported: its name with .png
-        bne     redraw
-        lea     field,a0
+        lea     kinds_pic,a1
+        lea     txt_t_saveas,a2
+        moveq   #FS_SAVE,d0
+        cmp.w   #B_OPEN,d1
+        bne.s   .save
+        moveq   #FS_OPEN,d0
+        lea     txt_t_open,a2
+.save:  cmp.w   #B_EXPORT,d1
+        bne.s   .start
+        movem.l d0/a1,-(sp)
+        lea     new_path,a0
         bsr     ext_at                          ; → A0 its . (or its end)
         move.l  a0,a1
         lea     txt_dotpng,a0
         bsr     copy
+        movem.l (sp)+,d0/a1
+        lea     kinds_png,a1
+        lea     txt_t_export,a2
+.start: lea     new_path,a0
+        bsr     fs_start
         bra     redraw
 
-; The field's keys: letters typed, Backspace, Return, Esc
-bar_keys:
-        tst.l   d1
-        beq.s   .key
-        btst    #3,d4
-        bne     none
-        cmp.l   #32,d1
-        blo     none
-        lea     field,a0                        ; a letter at its end (UTF-8)
-        bsr     length
-        cmp.l   #NAME_MAX-4,d0
-        bhs     beep_none
-        lea     (a0,d0.l),a1
-        move.l  d1,d0
-        bsr     utf8                            ; → A1 after it
-        clr.b   (a1)
-        clr.w   replace
-        clr.l   msg
-        bra     redraw
-.key:   cmp.w   #KEY_ESC,d2
-        bne.s   .notesc
-        clr.w   bar
-        clr.w   after
-        clr.l   msg
-        bra     redraw
-.notesc:
-        cmp.w   #KEY_BACKSPACE,d2
-        bne.s   .notbs
-        lea     field,a0                        ; the last letter out
-        bsr     length
-        tst.l   d0
-        beq     none
-.back:  subq.l  #1,d0
-        beq.s   .cut
-        move.b  (a0,d0.l),d1
-        and.b   #$C0,d1
-        cmp.b   #$80,d1
-        beq.s   .back
-.cut:   clr.b   (a0,d0.l)
-        clr.w   replace
-        bra     redraw
-.notbs: cmp.w   #KEY_RETURN,d2
-        beq.s   bar_done
-        cmp.w   #KEY_ENTER,d2
-        beq.s   bar_done
-        bra     none
-
-; Return in the field: the name made a path from the drive's top (its kind added if it has none),
-; and saved, opened or exported
-bar_done:
+; The sheet's file chosen (A0, D1 what for): opened, saved (its file now) or exported
+fs_chosen:
         lea     new_path,a1
-        cmp.b   #'/',field
-        beq.s   .slash
-        move.b  #'/',(a1)+
-.slash: lea     field,a0
         bsr     copy
-        lea     new_path,a0
-        bsr     ext_at
-        tst.b   (a0)
-        bne.s   .kind
-        move.l  a0,a1
-        lea     txt_dotn68i,a0
-        cmp.w   #B_EXPORT,bar
-        bne.s   .add
-        lea     txt_dotpng,a0
-.add:   bsr     copy
-.kind:  cmp.w   #B_OPEN,bar
-        beq     .open
-        tst.w   replace                         ; another file of that name: Return again replaces it
-        bne.s   .write
-        lea     new_path,a0
-        lea     keep,a1
-        bsr     same_name
-        beq.s   .write
-        lea     new_path,a0
-        bsr     exists
-        bne.s   .write
-        move.w  #1,replace
-        move.l  #txt_exists,msg
-        bsr     beep
-        bra     redraw
-.write: cmp.w   #B_EXPORT,bar
+        cmp.w   #B_OPEN,d1
+        beq.s   .open
+        cmp.w   #B_EXPORT,d1
         beq.s   .export
         lea     new_path,a0
         bsr     save_picture
@@ -1900,7 +1790,6 @@ bar_done:
         lea     new_path,a0
         lea     keep,a1
         bsr     copy
-        clr.w   bar
         move.l  #txt_saved,msg
         tst.w   after                           ; saved as it was to be closed, or replaced
         bne     do_after
@@ -1909,17 +1798,16 @@ bar_done:
         lea     new_path,a0
         bsr     export_png
         bne     redraw
-        clr.w   bar
         move.l  #txt_exported,msg
         moveq   #APP_REDRAW|APP_RELOAD,d0
         rts
 .open:  lea     new_path,a0
-        bsr     open_path
-        bne.s   .cannot
-        clr.w   bar
+        bsr     open_path                       ; (not: load_picture said why)
         bra     redraw
-.cannot:
-        move.l  #txt_cannotopen,msg
+
+; The sheet cancelled: what was to be done after it neither
+fs_cancelled:
+        clr.w   after
         bra     redraw
 
 ; ── Files ───────────────────────────────────────────────────────────────────
@@ -2425,58 +2313,6 @@ ext_at: movem.l d0/a1,-(sp)
 .done:  movem.l (sp)+,d0/a1
         rts
 
-; The character D0 (Unicode) as UTF-8 at A1, A1 after it
-utf8:   cmp.l   #$80,d0
-        bhs.s   .two
-        move.b  d0,(a1)+
-        rts
-.two:   movem.l d0-d1,-(sp)
-        cmp.l   #$800,d0
-        bhs.s   .three
-        move.l  d0,d1
-        lsr.l   #6,d1
-        or.b    #$C0,d1
-        move.b  d1,(a1)+
-        bra.s   .last
-.three: move.l  d0,d1
-        lsr.l   #8,d1
-        lsr.l   #4,d1
-        or.b    #$E0,d1
-        move.b  d1,(a1)+
-        move.l  d0,d1
-        lsr.l   #6,d1
-        and.b   #$3F,d1
-        or.b    #$80,d1
-        move.b  d1,(a1)+
-.last:  and.b   #$3F,d0
-        or.b    #$80,d0
-        move.b  d0,(a1)+
-        movem.l (sp)+,d0-d1
-        rts
-
-; → D0: the letters (not bytes) of the text A0
-letters:
-        movem.l d1/a0,-(sp)
-        moveq   #0,d0
-.byte:  move.b  (a0)+,d1
-        beq.s   .done
-        and.b   #$C0,d1
-        cmp.b   #$80,d1
-        beq.s   .byte
-        addq.l  #1,d0
-        bra.s   .byte
-.done:  movem.l (sp)+,d1/a0
-        rts
-
-; → D0: the bytes of the text A0
-length: move.l  a0,-(sp)
-        moveq   #-1,d0
-.byte:  addq.l  #1,d0
-        tst.b   (a0)+
-        bne.s   .byte
-        move.l  (sp)+,a0
-        rts
-
 ; Z set if the names A0 and A1 are the same, small and capital letters alike
 same_name:
         movem.l d0-d1/a0-a1,-(sp)
@@ -2559,6 +2395,9 @@ beep:   movem.l d0/a0,-(sp)
 ; PNG: png_decode, as NovaOS reads them
         include "../png.s"
 
+; Open, Save As and Export PNG: the file sheet
+        include "../files.s"
+
         data
 
 ; Its menu, in the menu bar while its window is in front
@@ -2599,8 +2438,6 @@ new_sizes:
 
 tool_names:
         dc.l    txt_t_pencil,txt_t_line,txt_t_rect,txt_t_frect,txt_t_oval,txt_t_foval,txt_t_fill,txt_t_pick
-bar_labels:
-        dc.l    txt_saveas,txt_open,txt_export
 
 ; NovaOS's greys (and the cube's black), dark to light: two columns of six
 greys:  dc.b    76,7,40,6,23,22,18,5,16,21,12,2
@@ -2630,11 +2467,6 @@ txt_t_oval:     dc.b    "Oval",0
 txt_t_foval:    dc.b    "Filled oval",0
 txt_t_fill:     dc.b    "Fill",0
 txt_t_pick:     dc.b    "Picker",0
-txt_saveas:     dc.b    "Save as:",0
-txt_open:       dc.b    "Open:",0
-txt_export:     dc.b    "Export as:",0
-txt_barhelp:    dc.b    "Return: do it   Esc: not",0
-txt_exists:     dc.b    "There is one: Return replaces it",0
 txt_saved:      dc.b    "Saved",0
 txt_exported:   dc.b    "Exported",0
 txt_notsaved:   dc.b    "Could not be saved",0
@@ -2652,7 +2484,12 @@ txt_by:         dc.b    " x ",0
 txt_gap:        dc.b    "   ",0
 txt_percent:    dc.b    " %   ",0
 txt_none:       dc.b    0
-txt_untitled:   dc.b    "untitled.n68i",0
+txt_untitled:   dc.b    "/untitled.n68i",0
+txt_t_open:     dc.b    "Open a Picture",0
+txt_t_saveas:   dc.b    "Save the Picture As",0
+txt_t_export:   dc.b    "Export as PNG",0
+kinds_pic:      dc.b    ".n68i",0,".png",0,0
+kinds_png:      dc.b    ".png",0,0
 txt_newname:    dc.b    "/untitled",0
 txt_dotn68i:    dc.b    ".n68i",0
 txt_dotpng:     dc.b    ".png",0
@@ -2721,10 +2558,7 @@ infront:        ds.w    1
 asking:         ds.w    1                       ; the question shown
 after:          ds.w    1                       ; what then (A_…)
 pending:        ds.w    1                       ; New's kind
-bar:            ds.w    1                       ; the field: B_…, 0 none
-replace:        ds.w    1                       ; the name is another file's: Return again replaces it
 title:          ds.b    PATH
-field:          ds.b    PATH+8
 new_path:       ds.b    PATH+16
 line_buf:       ds.b    PATH
 num_buf:        ds.b    16

@@ -19,6 +19,7 @@ public class NovaOSTests
         m.LoadRom(SystemRom.Load());
         m.Host.Mount(drive);
         m.Host.SongReader = path => Nova68.Music.SongFiles.ToN68s(path);
+        m.Host.SoundReader = Nova68.Music.SoundFiles.Open;
         m.Host.SongInfoReader = Nova68.Music.SongFiles.Info;
         m.Host.BootPath = program;
         m.Reset();
@@ -736,6 +737,65 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void A_folder_windows_way_goes_up_after_a_reset_and_follows_a_folder_renamed()
+    {
+        var dir = DriveWith("a.txt", "a"u8.ToArray());
+        Directory.CreateDirectory(Path.Combine(dir, "sub", "inner"));
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Click(int x, int y)
+            {
+                m.Input.MouseMove(x, y); Frames(40);
+                m.Input.MouseButton(0, true); Frames(2);
+                m.Input.MouseButton(0, false); Frames(4);
+            }
+            void Open(int x, int y) { Click(x, y); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(10); }
+            void Look() { m.Input.MouseMove(400, 250); Frames(2); }
+            void Keys(params int[] codes)
+            {
+                foreach (var c in codes) { m.Input.KeyDown(c); Frames(1); }
+                Frames(2);
+                foreach (var c in codes.Reverse()) m.Input.KeyUp(c);
+                Frames(6);
+            }
+            const uint White = 0xFFFFFF;
+            string Where() { Look(); return Pixel(m, 137, 90) == White ? "inner" : Pixel(m, 221, 90) == White ? "sub" : "top"; }
+            const int Back = 48 + 64 + 8, Forward = 48 + 82 + 8, Buttons = 43 + 11;
+            Open(137, 90);
+            Open(137, 90);
+            Assert.Equal("inner", Where());
+            Frames(60);
+            m.Reset(soft: true);                                // a reset: the window where it was, its way
+            Frames(60);                                         // only that folder
+            Assert.Equal("inner", Where());
+            Click(Back, Buttons);                               // back: up, and up again
+            Assert.Equal("sub", Where());
+            Click(Back, Buttons);
+            Assert.Equal("top", Where());
+            Click(Forward, Buttons);                            // forward: down again, the way it came
+            Assert.Equal("sub", Where());
+            Click(Forward, Buttons);
+            Assert.Equal("inner", Where());
+            Click(Back, Buttons);
+            Click(Back, Buttons);
+            Assert.Equal("top", Where());
+            Click(137, 90);                                     // sub renamed dub: the way follows it
+            Keys(0x3B);
+            m.Input.Text("dub"); Frames(12);
+            Keys(0x28);
+            Frames(10);
+            Assert.True(Directory.Exists(Path.Combine(dir, "dub", "inner")));
+            Click(Forward, Buttons);
+            Assert.Equal("sub", Where());
+            Click(Forward, Buttons);
+            Assert.Equal("inner", Where());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Files_are_cut_copied_and_pasted_and_a_folder_never_into_itself()
     {
         var dir = DriveWith("a.txt", "a"u8.ToArray());
@@ -875,6 +935,72 @@ public class NovaOSTests
             m.Input.MouseMove(20, 340); Frames(2);
             var sixth = Enumerable.Range(px + 12, 60).Any(x => Pixel(m, x, Top + 5 * Row + 6) != 0xFFFFFF);
             Assert.True(sixth, "a sixth song on the list");
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    /// <summary>A sound the host "decodes": a tone, left 440 Hz and right 660 Hz, at half strength.</summary>
+    private sealed class Tone(int rate, int frames) : ISoundSource
+    {
+        private int _at;
+        public int Rate => rate;
+        public long Frames => frames;
+        public bool Disposed { get; private set; }
+        public int Read(short[] stereo, int count)
+        {
+            var n = Math.Min(count, frames - _at);
+            for (var i = 0; i < n; i++, _at++)
+            {
+                stereo[i * 2] = (short)(16000 * Math.Sin(2 * Math.PI * 440 * _at / rate));
+                stereo[i * 2 + 1] = (short)(16000 * Math.Sin(2 * Math.PI * 660 * _at / rate));
+            }
+            return n;
+        }
+        public void Rewind() => _at = 0;
+        public void Dispose() => Disposed = true;
+    }
+
+    [Fact]
+    public void The_player_plays_an_MP3_the_host_decodes_through_the_sound_chips_stream()
+    {
+        var dir = DriveWith("tone.mp3", new byte[16]);
+        try
+        {
+            using var m = Boot(dir);
+            var tones = new List<Tone>();
+            m.Host.SoundReader = p => p.EndsWith(".mp3") ? new Tone(32000, 64000) is var t && tones.Count < 99 ? Add(t) : null : null;
+            Tone Add(Tone t) { tones.Add(t); return t; }
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            bool Shows(string text)
+            {
+                var key = System.Text.Encoding.UTF8.GetBytes(text);
+                var ram = m.Bus.Ram;
+                for (var i = 0x100000; i < ram.Length - key.Length; i++)
+                    if (ram[i] == key[0] && ram.AsSpan(i, key.Length).SequenceEqual(key)) return true;
+                return false;
+            }
+            double Loudest(int frames)
+            {
+                double peak = 0;
+                for (var f = 0; f < frames; f++)
+                {
+                    m.RunFrame();
+                    foreach (var x in m.Audio.FrameSamples) peak = Math.Max(peak, Math.Abs(x));
+                }
+                return peak;
+            }
+            m.Input.MouseMove(221, 90); Frames(20);             // tone.mp3, after system/: a double-click
+            m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(3);
+            m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false);
+            Frames(40);
+            Assert.True(m.Audio.StreamOnStereo16);              // the chip's stream, on the ring the host fills
+            Assert.InRange(Loudest(30), 0.3, 1.0);              // the tone, heard
+            Assert.True(Shows("0:01 of 0:02"));                 // where it is, of its length
+            var first = tones[^1];
+            Frames(90);                                         // past its two seconds: ended, its decoder closed,
+            Assert.True(first.Disposed);                        // and the list's next (itself again) playing
+            Assert.True(tones.Count >= 2 && !tones[^1].Disposed);
+            Assert.True(m.Audio.StreamOnStereo16);
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -1550,6 +1676,65 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void The_editor_opens_a_text_and_the_designer_saves_a_form_in_the_file_sheet()
+    {
+        var dir = DriveWith("a.txt", "a"u8.ToArray());
+        Directory.CreateDirectory(Path.Combine(dir, "Notes"));
+        File.WriteAllText(Path.Combine(dir, "Notes", "plan.txt"), "the plan, word for word");
+        File.Copy(Path.Combine(Root(), "HD", "system", "icons.bin"), Path.Combine(dir, "system", "icons.bin"));
+        try
+        {
+            using var m = Boot(dir, "system/apps/editor.app");
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Keys(params int[] codes)
+            {
+                foreach (var c in codes) { m.Input.KeyDown(c); Frames(1); }
+                Frames(2);
+                foreach (var c in codes.Reverse()) m.Input.KeyUp(c);
+                Frames(6);
+            }
+            bool Shows(string text)
+            {
+                var key = System.Text.Encoding.UTF8.GetBytes(text);
+                var ram = m.Bus.Ram;
+                for (var i = 0x100000; i < ram.Length - key.Length; i++)
+                    if (ram[i] == key[0] && ram.AsSpan(i, key.Length).SequenceEqual(key)) return true;
+                return false;
+            }
+            const int Cmd = 0xE3, Alt = 0xE2, Return = 0x28, Down = 0x51, O = 0x12, S = 0x16;
+            Assert.False(Shows("the plan, word for word"));
+            Keys(Cmd, O);                                       // the sheet: the drive's top; Notes, the first,
+            Keys(Down);                                         // chosen and opened; in it plan.txt: opened
+            Keys(Return);                                       // in a window of its own
+            Keys(Down);
+            Keys(Return);
+            Frames(30);
+            Assert.True(Shows("the plan, word for word"));
+            m.Input.MouseMove(250, 8); Frames(30); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(8);
+            m.Input.MouseMove(270, 18 + 3 + 8); Frames(30); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(30);
+            Keys(Alt, S);                                       // Apps → Designer (the first): no file, Alt+S
+            m.Input.Text("panel"); Frames(12);                  // its name typed over untitled.form, .form added
+            Keys(Return);
+            Assert.True(File.Exists(Path.Combine(dir, "panel.form")));
+            Assert.True(File.Exists(Path.Combine(dir, "panel_form.i")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Theory]
+    [InlineData("editor")]
+    [InlineData("designer")]
+    public void The_apps_with_the_file_sheet_are_byte_for_byte_what_rmac_builds(string app)
+    {
+        var options = new AssemblerOptions();
+        options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
+        var dir = Path.Combine(Root(), "HD", "system", "apps");
+        var r = M68kAssembler.AssembleFile(Path.Combine(dir, app + ".s"), options);
+        Assert.True(r.Success, string.Join("\n", r.Errors));
+        Assert.Equal(File.ReadAllBytes(Path.Combine(dir, app + ".app")), r.Output);
+    }
+
+    [Fact]
     public void Text_without_a_file_is_saved_in_a_new_one_when_NovaOS_makes_way_for_a_program()
     {
         var dir = DriveWith("untitled.txt", "old"u8.ToArray());     // (taken: the next name)
@@ -1932,9 +2117,8 @@ public class NovaOSTests
             Assert.Equal(180 * 321, rows.Length);
             Assert.Equal((0, 226, 76, 2), (rows[15 * 321], rows[15 * 321 + 1 + 15], rows[50 * 321 + 1 + 50], rows[5 * 321 + 1 + 5]));
 
-            Keys(Cmd, O);                                       // a picture made elsewhere opened by its name
-            for (var i = 0; i < "/untitled.n68i".Length; i++) Keys(Backspace);
-            Type("/foreign.n68i");
+            Keys(Cmd, O);                                       // a picture made elsewhere opened: the sheet,
+            Type("foreign");                                    // its name begun, chosen
             Keys(Return);
             var opened = Saved("foreign.n68i");                 // saved again: NovaOS's colours, its red the cube's
             Assert.Equal((4, 2), (opened[9], opened[11]));
@@ -1971,15 +2155,14 @@ public class NovaOSTests
                 for (var i = 0; i < text.Length; i += 7) { m.Input.Text(text.Substring(i, Math.Min(7, text.Length - i))); Frames(12); }
             }
             const int Cmd = 0xE3, Return = 0x28, Backspace = 0x2A, S = 0x16, O = 0x12;
-            void Open(string name)
+            void Open(string name)                              // the sheet: the name begun, chosen
             {
                 Keys(Cmd, O);
-                for (var i = 0; i < 20; i++) Keys(Backspace);
                 Type(name);
                 Keys(Return);
             }
-            Open("/wide.png");                                  // larger than Paint's pictures: not opened
-            Open("/photo.png");
+            Open("wide");                                       // larger than Paint's pictures: not opened
+            Open("photo");
             Keys(Cmd, S);                                       // saved as it was: a PNG
             var png = File.ReadAllBytes(Path.Combine(dir, "photo.png"));
             var chunks = new Dictionary<string, byte[]>();
