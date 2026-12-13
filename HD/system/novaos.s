@@ -4521,6 +4521,14 @@ open_app:
         asr.w   #1,d1
         add.w   #MENU_H/2,d1
         move.w  d1,W_Y(a3)
+        bsr     usable_bottom                   ; (above the Dock, unless it hides, as far as it goes)
+        sub.w   W_H(a3),d0
+        cmp.w   W_Y(a3),d0
+        bge.s   .placed
+        cmp.w   #MENU_H,d0
+        bge.s   .up
+        moveq   #MENU_H,d0
+.up:    move.w  d0,W_Y(a3)
 .placed:
         bsr     my_number
         move.l  d7,d0                           ; (its number, for push_front)

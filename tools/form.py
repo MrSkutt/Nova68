@@ -99,15 +99,24 @@ def apps(root):
         open(os.path.join(root, ids), 'w').write(ids_text(os.path.basename(path), read(form)['controls']))
         print('wrote', path, 'and', ids)
 
-    keys = '789/456x123-C0=+'
-    names = {'/': 'Divide', 'x': 'Times', '-': 'Minus', '+': 'Plus', '=': 'Equals', 'C': 'Clear'}
-    calc = [dict(kind='field', x=12, y=12, w=154, h=30),
-            dict(kind='label', id=17, name='Shown', text='0', flags=['bold', 'right'], x=12, y=12, w=146, h=30)]
-    for i, k in enumerate(keys):
-        calc.insert(i, dict(kind='button', id=i + 1, name=names.get(k, 'Key' + k), text=k,
-                            flags=['default'] if k == '=' else [],
-                            x=12 + (i % 4) * 40, y=56 + (i // 4) * 34, w=34, h=28))
-    write('HD/examples/apps/calculator/calculator.form', build('Calculator', 178, 198, calc))
+    # the calculator: its display (the number, and what waits above it), then its buttons a row at a time
+    rows = [[('MC', 'MemClear'), ('MR', 'MemRead'), ('M+', 'MemPlus'), ('M-', 'MemMinus')],
+            [('%', 'Percent'), ('sqrt', 'Root'), ('x^2', 'Square'), ('1/x', 'Inverse')],
+            [('C', 'Clear'), ('CE', 'ClearEntry'), ('<-', 'Back'), ('/', 'Divide')],
+            [('7', 'Key7'), ('8', 'Key8'), ('9', 'Key9'), ('x', 'Times')],
+            [('4', 'Key4'), ('5', 'Key5'), ('6', 'Key6'), ('-', 'Minus')],
+            [('1', 'Key1'), ('2', 'Key2'), ('3', 'Key3'), ('+', 'Plus')],
+            [('+/-', 'Sign'), ('0', 'Key0'), ('.', 'Point'), ('=', 'Equals')]]
+    calc = []
+    for r, row in enumerate(rows):
+        for c, (label, name) in enumerate(row):
+            calc.append(dict(kind='button', id=len(calc) + 1, name=name, text=label,
+                             flags=['default'] if name == 'Equals' else [],
+                             x=12 + c * 48, y=58 if r == 0 else 84 + (r - 1) * 30, w=42, h=20 if r == 0 else 26))
+    calc += [dict(kind='field', x=12, y=10, w=186, h=40),
+             dict(kind='label', id=len(calc) + 1, name='Pending', text='', flags=['dim'], x=17, y=13, w=176, h=10),
+             dict(kind='label', id=len(calc) + 2, name='Shown', text='0', flags=['bold', 'right'], x=12, y=29, w=180, h=18)]
+    write('HD/examples/apps/calculator/calculator.form', build('Calculator', 210, 270, calc))
 
     write('HD/examples/apps/controls/controls.form', build('Controls', 240, 130, [
         dict(kind='label', id=5, name='Count', text='Pressed 0 times', flags=['bold'], x=16, y=12, w=208, h=10),

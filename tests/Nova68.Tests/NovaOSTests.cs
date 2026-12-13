@@ -853,8 +853,8 @@ public class NovaOSTests
                 m.Input.MouseButton(0, false); Frames(6);
             }
             void Click(int x, int y) => Drag(x, y, x, y);
-            var px = 140;                                       // the player, an app: in the middle of the screen
-            const int Py = 39, Top = Py + 22 + 98, Row = 14, Buttons = Py + 22 + 64 + 11;
+            var px = 140;                                       // the player, an app: in the middle, above the Dock (its
+            const int Py = 19, Top = Py + 22 + 98, Row = 14, Buttons = Py + 22 + 64 + 11;    // top at the menu bar)
             bool Lit(int row) { m.Input.MouseMove(20, 340); Frames(2); return Pixel(m, px + 8, Top + row * Row + 5) == 0x3478F6; }
             int At() => Enumerable.Range(0, 8).FirstOrDefault(Lit, -1);
             OpenSecond(m);                                      // alpha.mod: the folder's five on its list
@@ -983,8 +983,8 @@ public class NovaOSTests
             }
             Frames(30);
             Assert.Equal("system/novaos.n68", System.Text.Encoding.ASCII.GetString(m.Bus.Ram, 0xC80, 64).Split('\0')[0]);
-            // the app in its room: "NAPP", then its event routine moved there (in its text); its number after its
-            // text and data, and its form's values (17)
+            // the app in its room: "NAPP", then its event routine moved there (in its text); the number it shows,
+            // as text, after its text and data (the first of its BSS)
             var program = File.ReadAllBytes(Path.Combine(dir, "calculator.app"));
             var size = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(program.AsSpan(2))
                      + System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(program.AsSpan(6));
@@ -992,20 +992,32 @@ public class NovaOSTests
             var at = Enumerable.Range(0, ram.Length / 2 - 4).Select(i => i * 2).First(i =>
                 ram[i] == 'N' && ram[i + 1] == 'A' && ram[i + 2] == 'P' && ram[i + 3] == 'P'
                 && System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(ram.AsSpan(i + 4)) - (uint)i is >= 16 and var d && d < (uint)size);
-            int Value() => System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(ram.AsSpan(at + size + 17 * 4));
-            m.Input.Text("12*3=");
-            Frames(4);
-            Assert.Equal(36, Value());
-            m.Input.KeyDown(0x29); Frames(2); m.Input.KeyUp(0x29); Frames(2);      // Esc: cleared
-            Assert.Equal(0, Value());
-            m.Input.Text("7-10=");
-            Frames(4);
-            Assert.Equal(-3, Value());
-            // its window in the middle: 178 × 198 contents at 231, 100; the button 9 is the third of the first row
-            m.Input.MouseMove(231 + 12 + 80 + 17, 100 + 56 + 14); Frames(30);
+            string Shown() => System.Text.Encoding.ASCII.GetString(ram, at + size, 32).Split('\0')[0];
+            void Type(string text) { m.Input.Text(text); Frames(4); }
+            void Key(int code) { m.Input.KeyDown(code); Frames(2); m.Input.KeyUp(code); Frames(2); }
+            Type("12*3=");
+            Assert.Equal("36", Shown());
+            Key(0x29);                                          // Esc: cleared
+            Assert.Equal("0", Shown());
+            Type("7-10=");
+            Assert.Equal("-3", Shown());
+            Type("0.1+"); Type("0.2=");                         // decimals (in bits: the keyboard's queue holds 7)
+            Assert.Equal("0.3", Shown());
+            Type("10/4=");
+            Assert.Equal("2.5", Shown());
+            Type("=");                                          // = again: ÷ 4 once more
+            Assert.Equal("0.625", Shown());
+            Type("2,5");                                        // a comma as the point; Backspace takes a digit away
+            Key(0x2A);
+            Assert.Equal("2.", Shown());
+            Type("1/0=");
+            Assert.Equal("Error", Shown());
+            // its window in the middle, above the Dock: 210 × 270 contents at 215, 42; the button 9 is the third of the
+            // fourth row
+            m.Input.MouseMove(215 + 12 + 2 * 48 + 21, 42 + 84 + 2 * 30 + 13); Frames(30);
             m.Input.MouseButton(0, true); Frames(2);
             m.Input.MouseButton(0, false); Frames(4);
-            Assert.Equal(9, Value());
+            Assert.Equal("9", Shown());
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -1110,7 +1122,7 @@ public class NovaOSTests
             m.Input.KeyUp(0x1B); m.Input.KeyUp(0xE2); Frames(60);
             Assert.True(File.Exists(Path.Combine(dir, "calc.app")));
             Assert.DoesNotContain(TextScreen.Read(m), l => l.Contains("Exception"));
-            Assert.Contains(Enumerable.Range(230, 180), x => Pixel(m, x, 270) == 0x3478F6);    // its = key, on the accent
+            Assert.Contains(Enumerable.Range(215 + 156, 42), x => Pixel(m, x, 42 + 234 + 13) == 0x3478F6);    // its = key, on the accent
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -1134,7 +1146,7 @@ public class NovaOSTests
             for (var k = 0; k < 2; k++) { m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(2); }
             Frames(20);
             // its window cascaded at 90, 71: its contents from 91, 93; the toolbox's third (Button),
-            // then the form (at 94, 12 in them) clicked at 170, 20: a button there, as far right as fits
+            // then the form (at 94, 12 in them) clicked at 170, 20: a button there, as far right as fits (130)
             Click(91 + 40, 93 + 8 + 2 * 23 + 10);
             Click(91 + 94 + 170, 93 + 12 + 20);
             m.Input.KeyDown(0xE2); Frames(1); m.Input.KeyDown(0x16); Frames(3);    // Alt+S
@@ -1142,21 +1154,21 @@ public class NovaOSTests
             var saved = File.ReadAllBytes(Path.Combine(dir, "calc.form"));
             static int W(byte[] b, int at) => b[at] << 8 | b[at + 1];
             Assert.Equal("NFRM"u8.ToArray(), saved[..4]);
-            Assert.Equal(19, W(saved, 10));
-            for (var i = 0; i < 18; i++)                        // kind, flags, id, x, y, w, h as they were
+            Assert.Equal(32, W(saved, 10));
+            for (var i = 0; i < 31; i++)                        // kind, flags, id, x, y, w, h as they were
                 Assert.Equal(form.AsSpan(16 + i * 20, 12).ToArray(), saved.AsSpan(16 + i * 20, 12).ToArray());
-            var last = 16 + 18 * 20;
-            Assert.Equal((2, 18, 98, 20, 80, 22), (saved[last], W(saved, last + 2), W(saved, last + 4), W(saved, last + 6), W(saved, last + 8), W(saved, last + 10)));
+            var last = 16 + 31 * 20;
+            Assert.Equal((2, 31, 130, 20, 80, 22), (saved[last], W(saved, last + 2), W(saved, last + 4), W(saved, last + 6), W(saved, last + 8), W(saved, last + 10)));
             int Text(int at) => System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(saved.AsSpan(at));
             string Str(int at) => System.Text.Encoding.UTF8.GetString(saved, at, Array.IndexOf(saved, (byte)0, at) - at);
-            Assert.Equal("Button18", Str(Text(last + 16)));
-            Assert.Equal("Shown", Str(Text(16 + 17 * 20 + 16)));
+            Assert.Equal("Button31", Str(Text(last + 16)));
+            Assert.Equal("Shown", Str(Text(16 + 30 * 20 + 16)));
             var ids = File.ReadAllLines(Path.Combine(dir, "calc_form.i"));    // the ids, for assembler, beside it
-            Assert.Contains("ID_KEY7         equ     1", ids);
-            Assert.Contains("ID_SHOWN        equ     17", ids);
-            Assert.Contains("ID_BUTTON18     equ     18", ids);
+            Assert.Contains("ID_KEY7         equ     13", ids);
+            Assert.Contains("ID_SHOWN        equ     30", ids);
+            Assert.Contains("ID_BUTTON31     equ     31", ids);
             Assert.Equal(File.ReadAllText(Path.Combine(Root(), "HD", "examples", "apps", "calculator", "calculator_form.i")).Replace("calculator.form", "calc.form"),
-                string.Join("\n", ids.Where(l => !l.Contains("BUTTON18"))) + "\n");    // as tools/form.py writes it
+                string.Join("\n", ids.Where(l => !l.Contains("BUTTON31"))) + "\n");    // as tools/form.py writes it
             void Keys(params int[] codes)
             {
                 foreach (var c in codes) { m.Input.KeyDown(c); Frames(1); }
@@ -1167,14 +1179,14 @@ public class NovaOSTests
             int Count() => W(File.ReadAllBytes(Path.Combine(dir, "calc.form")), 10);
             Keys(0xE3, 0x1D);                                   // Cmd+Z: the button undone
             Keys(0xE2, 0x16);
-            Assert.Equal(18, Count());
+            Assert.Equal(31, Count());
             Keys(0xE3, 0xE1, 0x1D);                             // Shift+Cmd+Z: done again
             Keys(0xE2, 0x16);
-            Assert.Equal(19, Count());
+            Assert.Equal(32, Count());
             Keys(0xE3, 0x1D);                                   // and undone twice: the second too far, a beep
             Keys(0xE3, 0x1D);
             Keys(0xE2, 0x16);
-            Assert.Equal(18, Count());
+            Assert.Equal(31, Count());
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -1204,9 +1216,9 @@ public class NovaOSTests
             for (var k = 0; k < 2; k++) { m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(2); }
             Frames(30);
             Assert.True(Loaded(b));
-            Click(140 + 50, 61 + 98 + 7);                       // the player in the middle: a, the first row
+            Click(140 + 50, 41 + 98 + 7);                       // the player above the Dock (its top at the menu bar): a, the first row
             Assert.True(Loaded(a));
-            Click(140 + 198, 61 + 75);                          // >>: b
+            Click(140 + 198, 41 + 75);                          // >>: b
             Assert.True(Loaded(b));
         }
         finally { Directory.Delete(dir, true); }
@@ -1344,7 +1356,7 @@ public class NovaOSTests
             Assert.NotNull(loaded);
             Assert.Equal("/calc.app", loaded.Value.Path);
             Assert.Equal("NAPP"u8.ToArray(), m.Bus.Ram.AsSpan((int)loaded.Value.Address, 4).ToArray());
-            Assert.Contains(Enumerable.Range(230, 180), x => Pixel(m, x, 270) == 0x3478F6);    // its = key, on the accent
+            Assert.Contains(Enumerable.Range(215 + 156, 42), x => Pixel(m, x, 42 + 234 + 13) == 0x3478F6);    // its = key, on the accent
             Assert.True(File.Exists(Path.Combine(system, "novaos.cfg")));                     // NovaOS's own, in that folder
             // with a debugger: the machine stops as it is loaded, before it runs (the editor moves its lines there)
             loaded = null;
@@ -1372,7 +1384,7 @@ public class NovaOSTests
             void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
             OpenSecond(m);                                      // a.mod: the player opens and plays it
             Frames(20);
-            m.Input.MouseMove(140 + 316, 61 + 75); Frames(40);  // its Info
+            m.Input.MouseMove(140 + 316, 41 + 75); Frames(40);  // its Info
             m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(4);
             var ram = m.Bus.Ram;
             var key = "Title: test mod"u8.ToArray();
