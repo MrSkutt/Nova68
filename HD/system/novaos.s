@@ -4585,8 +4585,7 @@ app_room:
 .none:  moveq   #-1,d0                          ; (N set)
 .done:  movem.l (sp)+,d0/d2-d3/d7/a0            ; (the flags kept)
         rts
-.room:  moveq   #0,d3                           ; window A0's room → D3 its end, Z set if it has none
-        tst.w   W_FLAGS(a0)
+.room:  tst.w   W_FLAGS(a0)                     ; window A0's room → D3 its end, Z set if it has none
         beq.s   .noroom
         cmp.w   #KIND_APP,W_KIND(a0)
         bne.s   .noroom
@@ -4594,8 +4593,10 @@ app_room:
         beq.s   .noroom
         move.l  W_APPLEN(a0),d3
         beq.s   .noroom
-        add.l   W_APP(a0),d3
+        add.l   W_APP(a0),d3                    ; (Z clear: never 0)
+        rts
 .noroom:
+        moveq   #0,d3                           ; (Z set, whatever said there was none)
         rts
 
 ; Window A3's app called: D0 = what happened (EV_…), D1, D2, D3 its values → D0 = its answer

@@ -1086,6 +1086,31 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void Run_in_the_editor_opens_an_apps_source_as_an_app_beside_it()
+    {
+        // two apps at once: the editor's room first among the apps', the calculator's after it
+        // (it went to address 0 when a window that is not an app came before the editor's)
+        var source = File.ReadAllBytes(Path.Combine(Root(), "HD", "examples", "apps", "calculator", "calculator.s"));
+        var dir = DriveWith("calc.s", source);
+        try
+        {
+            using var m = Boot(dir);
+            m.Host.Builder = (src, prg) => Nova68.Basic.ProgramBuilder.Build(src, prg, [Path.Combine(Root(), "sdk")]);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            m.Input.MouseMove(221, 90); Frames(2);
+            m.Input.KeyDown(0xE2); Frames(1);                   // Alt with the double-click: in the editor
+            for (var k = 0; k < 2; k++) { m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(2); }
+            m.Input.KeyUp(0xE2); Frames(20);
+            m.Input.KeyDown(0xE2); Frames(1); m.Input.KeyDown(0x1B); Frames(3);    // Alt+X: built and run
+            m.Input.KeyUp(0x1B); m.Input.KeyUp(0xE2); Frames(60);
+            Assert.True(File.Exists(Path.Combine(dir, "calc.n68")));
+            Assert.DoesNotContain(TextScreen.Read(m), l => l.Contains("Exception"));
+            Assert.Contains(Enumerable.Range(230, 180), x => Pixel(m, x, 270) == 0x3478F6);    // its = key, on the accent
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void A_click_on_the_menu_bar_right_of_the_last_menu_opens_none()
     {
         var dir = DriveWith("x", []);
