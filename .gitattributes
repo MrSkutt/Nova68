@@ -1,0 +1,24 @@
+# Text is kept with LF line endings, in a Windows checkout too: the machine's drive (HD) is the same
+# on every computer, and the tests compare what is made with the files byte for byte (a form's ids,
+# x_form.i, the manual on the drive).
+* text=auto eol=lf
+
+# The machine's binary files, whatever is in them
+*.bin binary
+*.n68 binary
+*.app binary
+*.n68s binary
+*.n68i binary
+*.rom binary
+*.form binary
+*.dat binary
+*.rgba binary
+*.png binary
+*.jpg binary
+*.gif binary
+*.ico binary
+*.icns binary
+*.wav binary
+*.ttf binary
+*.pdf binary
+*.o binary
