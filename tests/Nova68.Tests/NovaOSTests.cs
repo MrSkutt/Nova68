@@ -966,10 +966,11 @@ public class NovaOSTests
     [Fact]
     public void An_apps_source_is_built_and_opened_as_an_app_which_takes_typing_keys_and_presses()
     {
-        var source = File.ReadAllBytes(Path.Combine(Root(), "HD", "examples", "apps", "calculator", "calculator.s"));
+        var source = File.ReadAllBytes(Path.Combine(Root(), "HD", "system", "apps", "calculator.s"));
         var dir = DriveWith("calculator.s", source);
-        File.Copy(Path.Combine(Root(), "HD", "examples", "apps", "calculator", "calculator.form"), Path.Combine(dir, "calculator.form"));   // its form, beside it
-        File.Copy(Path.Combine(Root(), "HD", "examples", "apps", "calculator", "calculator_form.i"), Path.Combine(dir, "calculator_form.i"));   // and its ids
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "calculator.form"), Path.Combine(dir, "calculator.form"));   // its form, beside it
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "calculator_form.i"), Path.Combine(dir, "calculator_form.i"));   // and its ids
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "calculator_icon.bin"), Path.Combine(dir, "calculator_icon.bin"));   // and its icon
         try
         {
             using var m = Boot(dir);
@@ -1105,10 +1106,11 @@ public class NovaOSTests
     {
         // two apps at once: the editor's room first among the apps', the calculator's after it
         // (it went to address 0 when a window that is not an app came before the editor's)
-        var source = File.ReadAllBytes(Path.Combine(Root(), "HD", "examples", "apps", "calculator", "calculator.s"));
+        var source = File.ReadAllBytes(Path.Combine(Root(), "HD", "system", "apps", "calculator.s"));
         var dir = DriveWith("calc.s", source);
-        File.Copy(Path.Combine(Root(), "HD", "examples", "apps", "calculator", "calculator.form"), Path.Combine(dir, "calculator.form"));   // its form, beside it
-        File.Copy(Path.Combine(Root(), "HD", "examples", "apps", "calculator", "calculator_form.i"), Path.Combine(dir, "calculator_form.i"));   // and its ids
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "calculator.form"), Path.Combine(dir, "calculator.form"));   // its form, beside it
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "calculator_form.i"), Path.Combine(dir, "calculator_form.i"));   // and its ids
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "calculator_icon.bin"), Path.Combine(dir, "calculator_icon.bin"));   // and its icon
         try
         {
             using var m = Boot(dir);
@@ -1130,7 +1132,7 @@ public class NovaOSTests
     [Fact]
     public void The_designer_puts_a_control_on_a_form_and_saves_it_the_others_as_they_were()
     {
-        var form = File.ReadAllBytes(Path.Combine(Root(), "HD", "examples", "apps", "calculator", "calculator.form"));
+        var form = File.ReadAllBytes(Path.Combine(Root(), "HD", "system", "apps", "calculator.form"));
         var dir = DriveWith("calc.form", form);
         try
         {
@@ -1167,7 +1169,7 @@ public class NovaOSTests
             Assert.Contains("ID_KEY7         equ     13", ids);
             Assert.Contains("ID_SHOWN        equ     30", ids);
             Assert.Contains("ID_BUTTON31     equ     31", ids);
-            Assert.Equal(File.ReadAllText(Path.Combine(Root(), "HD", "examples", "apps", "calculator", "calculator_form.i")).Replace("calculator.form", "calc.form"),
+            Assert.Equal(File.ReadAllText(Path.Combine(Root(), "HD", "system", "apps", "calculator_form.i")).Replace("calculator.form", "calc.form"),
                 string.Join("\n", ids.Where(l => !l.Contains("BUTTON31"))) + "\n");    // as tools/form.py writes it
             void Keys(params int[] codes)
             {
@@ -1339,7 +1341,7 @@ public class NovaOSTests
         var system = Path.Combine(Path.GetTempPath(), $"nova68-sys-{Guid.NewGuid():N}");
         Directory.CreateDirectory(dir);
         Directory.CreateDirectory(Path.Combine(system, "apps"));
-        File.Copy(Path.Combine(Root(), "HD", "examples", "apps", "calculator", "calculator.app"), Path.Combine(dir, "calc.app"));
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "calculator.app"), Path.Combine(dir, "calc.app"));
         File.Copy(Path.Combine(Root(), "HD", "system", "novaos.n68"), Path.Combine(system, "novaos.n68"));
         try
         {

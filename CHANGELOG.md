@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The calculator is one of NovaOS's apps, in `HD/system/apps` with an icon of its own (from `HD/examples/apps/calculator`).
 - The calculator is one to use: decimal numbers (the FPU's, twelve digits shown, powers of ten for the very large and small), + − × ÷ and = again, %, √, x², 1/x, +/−, a memory (MC, MR, M+, M−), C, CE and <-, what waits shown above the number, typed or pressed, Cmd+C and Cmd+V. NovaOS opens an app's window above the Dock (as high as it goes).
 - The player shows what a song's file says about itself (List | Info): its kind, title, author, comment, year, the tracker it was made with, its instruments' or samples' names. The host reads it (HOST_SONGINFO, 21; Nova68.Music.SongFiles.Info).
 - NovaOS's clock shows the date too: Sun 13 Dec  15:29.

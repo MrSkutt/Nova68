@@ -8,6 +8,7 @@
     apps/player_icon.bin   the player's icon, as its app has it (APP_ICON)
     apps/editor_icon.bin   the editor's
     apps/designer_icon.bin the form designer's
+    apps/calculator_icon.bin the calculator's
     pictures.bin   the pointers, the window buttons and NovaOS's star
     assets.i       their numbers and places, for the assembler
 
@@ -325,6 +326,18 @@ def icon_designer():
     p.line(23, 27, 26, 24, 'bas'); p.line(22, 27, 22, 27, 'ol')
     return p.outline('appol')
 
+def icon_calculator():
+    """The calculator, an app: a grey calculator, its display green, its keys white, = on the accent."""
+    p = Pic(32, 32)
+    p.rrect(6, 2, 20, 28, 3, 'metal2')
+    p.rrect(7, 3, 18, 26, 2, 'metal1')
+    p.rect(9, 5, 14, 6, 'ol')
+    p.rect(17, 7, 4, 2, 'led'); p.rect(12, 7, 3, 2, 'led')
+    for r in range(4):
+        for c in range(3):
+            p.rect(9 + c * 5, 13 + r * 4, 4, 3, 'accent' if (r, c) == (3, 2) else 'white')
+    return p.outline()
+
 def icon_doc(kind):
     p = page()
     if kind == 'bas':
@@ -460,6 +473,7 @@ open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'rom',
 open(os.path.join('apps', 'player_icon.bin'), 'wb').write(icon_player().flat())
 open(os.path.join('apps', 'editor_icon.bin'), 'wb').write(icon_editor().flat())
 open(os.path.join('apps', 'designer_icon.bin'), 'wb').write(icon_designer().flat())
+open(os.path.join('apps', 'calculator_icon.bin'), 'wb').write(icon_calculator().flat())
 open('icons.bin', 'wb').write(b''.join(pic.flat() for _, pic in ICONS) + b''.join(small(pic).flat() for _, pic in ICONS))
 blob, offsets = b'', {}
 for name, pic in PICTURES:

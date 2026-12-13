@@ -10,8 +10,10 @@
 ; (the number, what waits above it) and says which button was pressed; calculator_form.i names
 ; the buttons' ids.
 ;
+; NovaOS's calculator, in system/apps: a double-click on it, or on it in the Dock (drag it there).
+;
 ; Build:  double-click calculator.s in NovaOS (built and opened), or
-;         rmac -p -m68040 -i../../../../sdk -o calculator.app calculator.s
+;         rmac -p -m68040 -i../../../sdk -o calculator.app calculator.s
 
         include "nova68.i"
         include "calculator_form.i"             ; its controls' ids: ID_KEY7 … ID_SHOWN
@@ -30,7 +32,7 @@ ENTRY_MAX       equ     DIGITS+3                ; a number typed: its digits, a 
         dc.l    title
         dc.l    0                               ; memory it wants after its BSS: none
         dc.l    0                               ; the kinds of file it opens: none
-        dc.l    0                               ; its icon: NovaOS's for apps
+        dc.l    icon_pic                        ; its icon (make_assets.py draws it)
         dc.l    0                               ; no menu of its own
         dc.l    0                               ; nothing kept for it
         dc.l    0                               ; its window keeps its size
@@ -709,6 +711,7 @@ routines:   dc.l    point,operator,equals,percent,root,square,inverse
             dc.l    clear,clear_entry,back,negate,mem_clear,mem_read,mem_plus,mem_minus
 form:       incbin  "calculator.form"           ; its controls (the form designer's)
             even
+icon_pic:   incbin  "calculator_icon.bin"       ; 32 × 32 in NovaOS's palette
 
         bss
 

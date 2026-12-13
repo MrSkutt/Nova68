@@ -37,9 +37,8 @@ In `HD/examples/apps`: programs that NovaOS runs in a window of their own ([Apps
 | Example | Shows |
 | --- | --- |
 | [controls](../../HD/examples/apps/controls/controls.s) | The ROM's controls in an app's window: a button that counts, a box to tick, segments and a slider, each pressed |
-| [calculator](../../HD/examples/apps/calculator/calculator.s) | A calculator to use: decimal numbers (the FPU's), + − × ÷ and = again, %, √, x², 1/x, +/−, a memory, C, CE and <-, pressed or typed (Return is =, Backspace takes a digit away, Esc clears), Cmd+C and Cmd+V for the number; its window is its form |
 
-NovaOS's music player is an app as well, in `HD/system/apps`: [player](../../HD/system/apps/player.s), a list of songs from a folder or dropped on it, played one after the other, with the memory it asks for (`APP_MEMORY`) for the song.
+NovaOS's own apps are in `HD/system/apps`, their sources beside them: [player](../../HD/system/apps/player.s), a list of songs from a folder or dropped on it, played one after the other, with the memory it asks for (`APP_MEMORY`) for the song; [calculator](../../HD/system/apps/calculator.s), a calculator to use: decimal numbers (the FPU's), + − × ÷ and = again, %, √, x², 1/x, +/−, a memory, C, CE and <-, pressed or typed (Return is =, Backspace takes a digit away, Esc clears), Cmd+C and Cmd+V for the number, its window its form; [editor](../../HD/system/apps/editor.s) and [designer](../../HD/system/apps/designer.s), the form designer.
 
 ## In Nova 68 Basic
 
