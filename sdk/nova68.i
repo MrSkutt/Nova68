@@ -174,7 +174,7 @@ APPF_DOCS       equ     2               ; a window for each file: a file opened 
                                         ;   or brings forward the one whose APP_KEEP names it
 ; What happened (D0)
 EV_OPEN         equ     0               ; its window opened: D1 = 1 when NovaOS starts again with it, what
-                                        ;   it kept (APP_KEEP) back, 0 new
+                                        ;   it kept (APP_KEEP) back, 0 new; D2 = NovaOS's information (NI_…)
 EV_DRAW         equ     1               ; draw your contents: D1 = width, D2 = height
 EV_PRESS        equ     2               ; pressed: D1 = x, D2 = y in its contents, D3 = MOD_… (MOD_DOUBLE:
                                         ;   the second click of a double-click)
@@ -206,6 +206,38 @@ APP_RELOAD      equ     16              ; files changed (one saved, made): NovaO
 APP_OPEN        equ     32              ; open the file or folder A0 (its path from the drive's top) as a
                                         ;   double-click opens it (a folder in a window of its own)
 APP_EDIT        equ     64              ; open the file A0 as text, in the app for texts (the editor)
+APP_QUIT        equ     128             ; close window A0 (its number, NI_LIST's) as its close button does:
+                                        ;   an app is asked first (EV_CLOSE)
+APP_FRONT       equ     256             ; bring window A0 (its number) to the front, out of the Dock
+
+; NovaOS's information for apps: EV_OPEN gives its address (D2); NovaOS keeps it up to date, every
+; frame, and its shares of the CPU every second
+NI_MAGIC        equ     0               ; L  "NOSI"
+NI_VERSION      equ     4               ; W  1
+NI_WINDOWS      equ     6               ; W  the windows' entries at NI_LIST (window n is entry n)
+NI_CPU          equ     8               ; W  the CPU's share used in the last second, in tenths of a percent
+NI_HISTORY_AT   equ     10              ; W  the newest of NI_HISTORY's (a ring of 128)
+NI_HISTORY      equ     12              ; 128 × B: each frame's share of the CPU, percent (0–100)
+NI_RAM          equ     140             ; L  the RAM's size
+NI_SYSTEM       equ     144             ; L  NovaOS's memory: its start (its program) …
+NI_SYSSIZE      equ     148             ; L  … and its size (its program, screens and buffers)
+NI_POOL         equ     152             ; L  the apps' memory: its start …
+NI_POOLSIZE     equ     156             ; L  … and its size
+NI_FRAMES       equ     160             ; L  frames NovaOS has drawn
+NI_LIST         equ     164             ; NI_WINDOWS × WI_SIZE: its windows
+WI_KIND         equ     0               ; W  0 not open, or WK_…
+WI_FLAGS        equ     2               ; W  WF_…
+WI_ROOM         equ     4               ; L  an app's memory: its start …
+WI_ROOMSIZE     equ     8               ; L  … and its bytes (0: not an app)
+WI_CPU          equ     12              ; W  its app's share of the CPU in the last second, tenths of a percent
+WI_NAME         equ     16              ; 32 B: its title (UTF-8, ending with 0)
+WI_SIZE         equ     48
+WK_FOLDER       equ     1
+WK_APP          equ     2
+WK_PICTURE      equ     3
+WK_OTHER        equ     4               ; About, the Control Panel, a question
+WF_FRONT        equ     1               ; in front
+WF_DOCK         equ     2               ; put away in the Dock
 
 ; Modes for ROM_OPEN
 MODE_READ       equ     0

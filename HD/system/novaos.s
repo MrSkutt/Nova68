@@ -133,7 +133,8 @@ W_HIST          equ     (W_MINI+10)             ; HIST_MAX × PATH_MAX: their pa
 W_MARK          equ     (W_MINI+10+(HIST_MAX*PATH_MAX))    ; MAX_ENTRIES bits: chosen too, with W_SEL
 W_APP           equ     (W_MARK+(MAX_ENTRIES/8))   ; L  an app's window: where its app is (its header) …
 W_APPLEN        equ     (W_APP+4)               ; L  … and its room's size (0: none)
-W_SIZE          equ     (W_APP+8)
+W_CPU           equ     (W_APP+8)               ; L  the time its app took this second (the clock's)
+W_SIZE          equ     (W_APP+12)
 KIND_FOLDER     equ     1
 KIND_ABOUT      equ     2
 KIND_TEXT       equ     3                       ; (texts before the editor was an app: gone)
@@ -268,6 +269,7 @@ again:  move.l  heap_start,heap                 ; (from here again in a new scre
 .pal:   move.l  (a0)+,(a1)+
         dbf     d0,.pal
         bsr     allocate
+        bsr     info_start
         move.w  #1,dclick                       ; (medium, until novaos.cfg says)
         bsr     build_list
         jsr     clear_sprites                   ; (far: rmac cannot bsr.l)
@@ -327,7 +329,10 @@ again:  move.l  heap_start,heap                 ; (from here again in a new scre
 ; The main loop: wait for the frame, look at the mouse and the keys, draw what changed
 ; ════════════════════════════════════════════════════════════════════════
 
-main:   rom     ROM_WAITVBL
+main:   bsr     cpu_sleep                       ; (the frame's work done: how long it took)
+        rom     ROM_WAITVBL
+        bsr     beam_clock
+        move.l  d0,t_wake
         addq.l  #1,frame
         bsr     update_clock
         bsr     handle_mouse
@@ -4664,7 +4669,7 @@ open_app:
         bsr     push_front
         moveq   #EV_OPEN,d0
         moveq   #0,d1
-        moveq   #0,d2
+        move.l  #nos_info,d2                    ; (NovaOS's information)
         moveq   #0,d3
         bsr     app_event
         move.l  a3,a0
@@ -4834,10 +4839,20 @@ app_event:
         sub.w   #TITLE_H+1,d3
         rom     ROM_GFXCANVAS
         movem.l (sp)+,d0-d3
+        move.l  d0,d4
+        bsr     beam_clock                      ; (the time it takes: its window's)
+        move.l  d0,-(sp)
+        move.l  d4,d0
         move.l  W_APP(a3),a0
         move.l  APP_EVENT(a0),a1
         jsr     (a1)
         move.l  a0,app_a0
+        move.l  d0,d4
+        bsr     beam_clock
+        sub.l   (sp)+,d0
+        move.l  40(sp),a3                       ; (its window: A3 as it was, saved above)
+        add.l   d0,W_CPU(a3)
+        move.l  d4,d0
         movem.l (sp)+,d1-d7/a0-a6
         rts
 
@@ -4856,6 +4871,14 @@ app_answer:
         beq.s   .noedit
         bsr     app_edit
 .noedit:
+        btst    #8,d0                           ; (a window brought to the front)
+        beq.s   .nofront
+        bsr     app_front
+.nofront:
+        btst    #7,d0                           ; (a window closed, as its close button closes it)
+        beq.s   .noquit
+        bsr     app_quit
+.noquit:
         btst    #3,d0
         beq.s   .norun
         bsr     app_run
@@ -4867,6 +4890,8 @@ app_answer:
         bsr     close_window
         bra.s   .done
 .open:  btst    #0,d0
+        beq.s   .done
+        tst.w   W_FLAGS(a3)                     ; (its window still there)
         beq.s   .done
         move.l  a3,a0
         bsr     render_window
@@ -4892,6 +4917,40 @@ app_run:
 .launch:
         bsr     launch
 .done:  movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+; Window app_a0 (its number) → D0, Z set if it is open
+app_window:
+        move.l  a0,-(sp)
+        move.l  app_a0,d0
+        cmp.l   #MAX_WIN,d0
+        bhs.s   .no
+        bsr     win_ptr
+        tst.w   W_FLAGS(a0)
+        beq.s   .no
+        move.l  (sp)+,a0
+        cmp.w   d0,d0
+        rts
+.no:    move.l  (sp)+,a0
+        moveq   #1,d0                           ; (Z clear)
+        rts
+
+; The window an app named (APP_FRONT, app_a0 its number) brought to the front
+app_front:
+        movem.l d0/a0,-(sp)
+        bsr     app_window
+        bne.s   .done
+        bsr     to_front
+.done:  movem.l (sp)+,d0/a0
+        rts
+
+; The window an app named (APP_QUIT, app_a0 its number) closed as its close button closes it
+app_quit:
+        movem.l d0/a0,-(sp)
+        bsr     app_window
+        bne.s   .done
+        bsr     ask_close
+.done:  movem.l (sp)+,d0/a0
         rts
 
 ; The path an app named (app_a0) into run_path, from the drive's top (without its /) → A0, A1 its end
@@ -4924,6 +4983,172 @@ app_edit:
         bsr     app_named
         moveq   #0,d3
         jsr     open_text
+        movem.l (sp)+,d0-d3/a0-a3
+        rts
+
+; ════════════════════════════════════════════════════════════════════════
+; The CPU's time, and NovaOS's information for apps (NI_…, in nova68.i)
+; ════════════════════════════════════════════════════════════════════════
+
+; → D0: now, in the beam's pixels (the frames since the machine started × the screen's pixels,
+; and where the beam is in this one): the difference of two is a time
+beam_clock:
+        movem.l d1-d2,-(sp)
+.again: move.l  SYS+SYS_FRAME_COUNT,d2
+        move.l  VID+VID_BEAM,d1                 ; its line << 16 | where on it
+        moveq   #0,d0
+        swap    d1
+        move.w  d1,d0
+        mulu.w  scr_w,d0
+        swap    d1
+        and.l   #$FFFF,d1
+        add.l   d1,d0
+        cmp.l   SYS+SYS_FRAME_COUNT,d2
+        bne.s   .again
+        mulu.l  scr_size,d2
+        add.l   d2,d0
+        movem.l (sp)+,d1-d2
+        rts
+
+; The information's lasting parts: what it is, the memory's
+info_start:
+        movem.l d0/a0-a1,-(sp)
+        lea     nos_info,a0
+        move.l  #"NOSI",NI_MAGIC(a0)
+        move.w  #1,NI_VERSION(a0)
+        move.w  #MAX_WIN,NI_WINDOWS(a0)
+        move.l  #RAM_SIZE,NI_RAM(a0)
+        lea     start,a1
+        move.l  a1,NI_SYSTEM(a0)
+        move.l  heap,d0
+        sub.l   a1,d0
+        sub.l   #APP_POOL,d0
+        move.l  d0,NI_SYSSIZE(a0)
+        move.l  app_mem,NI_POOL(a0)
+        move.l  #APP_POOL,NI_POOLSIZE(a0)
+        bsr     beam_clock
+        move.l  d0,t_wake
+        move.l  d0,sec_start
+        clr.l   busy_sum
+        movem.l (sp)+,d0/a0-a1
+        rts
+
+; The frame's work done (NovaOS waits for the next): its share of the frame into the history; each
+; second the CPU's share, and each app's, into the information; the windows into it
+cpu_sleep:
+        movem.l d0-d4/a0-a1,-(sp)
+        bsr     beam_clock
+        move.l  d0,d3                           ; now
+        sub.l   t_wake,d0                       ; the frame's work
+        add.l   d0,busy_sum
+        moveq   #100,d1                         ; its share, percent (all of it if it took longer)
+        cmp.l   scr_size,d0
+        bhs.s   .full
+        mulu.l  #100,d0
+        divu.l  scr_size,d0
+        move.l  d0,d1
+.full:  lea     nos_info,a0
+        move.w  NI_HISTORY_AT(a0),d2
+        addq.w  #1,d2
+        and.w   #127,d2
+        move.w  d2,NI_HISTORY_AT(a0)
+        move.b  d1,NI_HISTORY(a0,d2.w)
+        addq.l  #1,NI_FRAMES(a0)
+        move.l  d3,d0                           ; a second gone: the shares of it
+        sub.l   sec_start,d0
+        move.l  scr_size,d1
+        mulu.l  #60,d1
+        cmp.l   d1,d0
+        blo.s   .windows
+        divu.l  #1000,d0                        ; (a thousandth of it)
+        move.l  d0,d4
+        move.l  busy_sum,d1
+        divu.l  d4,d1
+        cmp.l   #1000,d1
+        bls.s   .cpu
+        move.l  #1000,d1
+.cpu:   move.w  d1,NI_CPU(a0)
+        clr.l   busy_sum
+        move.l  d3,sec_start
+        lea     wins,a1
+        lea     NI_LIST(a0),a0
+        moveq   #MAX_WIN-1,d2
+.app:   move.l  W_CPU(a1),d1
+        clr.l   W_CPU(a1)
+        divu.l  d4,d1
+        cmp.l   #1000,d1
+        bls.s   .share
+        move.l  #1000,d1
+.share: move.w  d1,WI_CPU(a0)
+        lea     W_SIZE(a1),a1
+        lea     WI_SIZE(a0),a0
+        dbf     d2,.app
+.windows:
+        bsr     publish_windows
+        movem.l (sp)+,d0-d4/a0-a1
+        rts
+
+; The windows into the information: each one's kind, place, memory and title
+publish_windows:
+        movem.l d0-d3/a0-a3,-(sp)
+        bsr     front                           ; → D0
+        move.l  d0,d3
+        lea     wins,a3
+        lea     nos_info+NI_LIST,a2
+        moveq   #0,d2
+.each:  clr.w   WI_KIND(a2)
+        tst.w   W_FLAGS(a3)
+        beq     .next
+        move.w  W_KIND(a3),d1
+        moveq   #WK_FOLDER,d0
+        cmp.w   #KIND_FOLDER,d1
+        beq.s   .kind
+        moveq   #WK_APP,d0
+        cmp.w   #KIND_APP,d1
+        beq.s   .kind
+        moveq   #WK_PICTURE,d0
+        cmp.w   #KIND_PICTURE,d1
+        beq.s   .kind
+        moveq   #WK_OTHER,d0
+.kind:  move.w  d0,WI_KIND(a2)
+        moveq   #0,d0
+        cmp.w   d3,d2
+        bne.s   .back
+        moveq   #WF_FRONT,d0
+.back:  tst.w   W_MINI(a3)
+        beq.s   .shown
+        moveq   #WF_DOCK,d0
+.shown: move.w  d0,WI_FLAGS(a2)
+        clr.l   WI_ROOM(a2)
+        clr.l   WI_ROOMSIZE(a2)
+        clr.b   WI_NAME(a2)
+        cmp.w   #KIND_APP,d1
+        bne.s   .title
+        move.l  W_APPLEN(a3),d0                 ; an app: its room (none: no title either)
+        beq.s   .next
+        move.l  W_APP(a3),WI_ROOM(a2)
+        move.l  d0,WI_ROOMSIZE(a2)
+.title: bsr     window_title                    ; → A0
+        lea     WI_NAME(a2),a1
+        moveq   #30,d1
+.cp:    move.b  (a0)+,d0
+        beq.s   .cut
+        move.b  d0,(a1)+
+        dbf     d1,.cp
+        move.b  (a0),d0                         ; cut inside a letter: all of it out
+        and.b   #$C0,d0
+        cmp.b   #$80,d0
+        bne.s   .cut
+.lead:  move.b  -(a1),d0
+        and.b   #$C0,d0
+        cmp.b   #$80,d0
+        beq.s   .lead
+.cut:   clr.b   (a1)
+.next:  lea     W_SIZE(a3),a3
+        lea     WI_SIZE(a2),a2
+        addq.w  #1,d2
+        cmp.w   #MAX_WIN,d2
+        blo     .each
         movem.l (sp)+,d0-d3/a0-a3
         rts
 
@@ -11423,7 +11648,7 @@ load_cfg:
         bsr     put_keep
         moveq   #EV_OPEN,d0
         moveq   #1,d1
-        moveq   #0,d2
+        move.l  #nos_info,d2
         bsr     app_event
         movem.l (sp)+,d0-d2
         bra     .front
@@ -13003,6 +13228,11 @@ dither:     incbin  "dither.bin"
 CFG_SIZE        equ     (8+12+2+PATH_MAX+2+((DOCK_FAVS-1)*PATH_MAX)+(MAX_WIN*(CFG_WIN+2+APP_KEEPSIZE)))
 frame:      ds.l    1
 heap:       ds.l    1
+t_wake:     ds.l    1                           ; the clock as the frame's work started …
+sec_start:  ds.l    1                           ; … and as this second did
+busy_sum:   ds.l    1                           ; the CPU's work this second
+nos_info:   ds.b    NI_LIST+(MAX_WIN*WI_SIZE)   ; NovaOS's information for apps (NI_…)
+        even
 app_mem:    ds.l    1                           ; the apps' rooms (APP_POOL)
 app_path:   ds.b    PATH_MAX+2
 app_peek:   ds.l    16                          ; a program's header and its first long: "NAPP"?

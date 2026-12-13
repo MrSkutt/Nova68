@@ -523,6 +523,34 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `APP_RELOAD` | `16` | files changed (one saved, made): NovaOS's folders read again |
 | `APP_OPEN` | `32` | open the file or folder A0 (its path from the drive's top) as a |
 | `APP_EDIT` | `64` | open the file A0 as text, in the app for texts (the editor) |
+| `APP_QUIT` | `128` | close window A0 (its number, NI_LIST's) as its close button does: |
+| `APP_FRONT` | `256` | bring window A0 (its number) to the front, out of the Dock |
+| `NI_MAGIC` | `0` | L  "NOSI" |
+| `NI_VERSION` | `4` | W  1 |
+| `NI_WINDOWS` | `6` | W  the windows' entries at NI_LIST (window n is entry n) |
+| `NI_CPU` | `8` | W  the CPU's share used in the last second, in tenths of a percent |
+| `NI_HISTORY_AT` | `10` | W  the newest of NI_HISTORY's (a ring of 128) |
+| `NI_HISTORY` | `12` | 128 × B: each frame's share of the CPU, percent (0–100) |
+| `NI_RAM` | `140` | L  the RAM's size |
+| `NI_SYSTEM` | `144` | L  NovaOS's memory: its start (its program) … |
+| `NI_SYSSIZE` | `148` | L  … and its size (its program, screens and buffers) |
+| `NI_POOL` | `152` | L  the apps' memory: its start … |
+| `NI_POOLSIZE` | `156` | L  … and its size |
+| `NI_FRAMES` | `160` | L  frames NovaOS has drawn |
+| `NI_LIST` | `164` | NI_WINDOWS × WI_SIZE: its windows |
+| `WI_KIND` | `0` | W  0 not open, or WK_… |
+| `WI_FLAGS` | `2` | W  WF_… |
+| `WI_ROOM` | `4` | L  an app's memory: its start … |
+| `WI_ROOMSIZE` | `8` | L  … and its bytes (0: not an app) |
+| `WI_CPU` | `12` | W  its app's share of the CPU in the last second, tenths of a percent |
+| `WI_NAME` | `16` | 32 B: its title (UTF-8, ending with 0) |
+| `WI_SIZE` | `48` |  |
+| `WK_FOLDER` | `1` |  |
+| `WK_APP` | `2` |  |
+| `WK_PICTURE` | `3` |  |
+| `WK_OTHER` | `4` | About, the Control Panel, a question |
+| `WF_FRONT` | `1` | in front |
+| `WF_DOCK` | `2` | put away in the Dock |
 | `MODE_READ` | `0` |  |
 | `MODE_WRITE` | `1` | create or empty |
 | `MODE_READWRITE` | `2` | existing file |

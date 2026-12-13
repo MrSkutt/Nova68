@@ -11,6 +11,7 @@
     apps/calculator_icon.bin the calculator's
     apps/terminal_icon.bin   the terminal's
     apps/paint_icon.bin      Paint's, and apps/paint_tools.bin its tools (16 × 16 each)
+    apps/monitor_icon.bin    the activity monitor's
     pictures.bin   the pointers, the window buttons and NovaOS's star
     assets.i       their numbers and places, for the assembler
 
@@ -368,6 +369,16 @@ def icon_paint():
     p.put(29, 17, 'red'); p.put(28, 17, 'red'); p.put(29, 16, 'red'); p.put(30, 16, 'red')
     return p.outline()
 
+def icon_monitor():
+    """The activity monitor, an app: a dark screen, the CPU's bars on it in green, the highest yellow."""
+    p = Pic(32, 32)
+    p.rrect(2, 4, 28, 24, 3, 'metal2')
+    p.rrect(3, 5, 26, 22, 2, 'ol')
+    for x in range(5, 28, 2): p.put(x, 11, 'metal4'); p.put(x, 17, 'metal4')
+    for i, h in enumerate([5, 8, 6, 11, 9, 14, 10, 17, 12, 7, 9, 13]):
+        p.rect(5 + i * 2, 24 - h, 1, h, 'sun' if h > 15 else 'led')
+    return p.outline()
+
 def paint_tools():
     """Paint's tools, 16 × 16 each: pencil, line, rectangle, filled rectangle, oval, filled oval,
     fill, picker."""
@@ -549,6 +560,7 @@ open(os.path.join('apps', 'designer_icon.bin'), 'wb').write(icon_designer().flat
 open(os.path.join('apps', 'calculator_icon.bin'), 'wb').write(icon_calculator().flat())
 open(os.path.join('apps', 'terminal_icon.bin'), 'wb').write(icon_terminal().flat())
 open(os.path.join('apps', 'paint_icon.bin'), 'wb').write(icon_paint().flat())
+open(os.path.join('apps', 'monitor_icon.bin'), 'wb').write(icon_monitor().flat())
 open(os.path.join('apps', 'paint_tools.bin'), 'wb').write(b''.join(t.flat() for t in paint_tools()))
 open('icons.bin', 'wb').write(b''.join(pic.flat() for _, pic in ICONS) + b''.join(small(pic).flat() for _, pic in ICONS))
 blob, offsets = b'', {}
