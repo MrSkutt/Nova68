@@ -967,12 +967,13 @@ public class NovaOSTests
     {
         var source = File.ReadAllBytes(Path.Combine(Root(), "HD", "examples", "apps", "calculator", "calculator.s"));
         var dir = DriveWith("calculator.s", source);
+        File.Copy(Path.Combine(Root(), "HD", "examples", "apps", "calculator", "calculator.form"), Path.Combine(dir, "calculator.form"));   // its form, beside it
         try
         {
             using var m = Boot(dir);
             m.Host.Builder = (src, program) => Nova68.Basic.ProgramBuilder.Build(src, program, [Path.Combine(Root(), "sdk")]);
             void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
-            m.Input.MouseMove(221, 90);                             // the source, after system/
+            m.Input.MouseMove(221 + 84, 90);                        // the source, after system/ and its form
             for (var i = 0; i < 2; i++)
             {
                 m.Input.MouseButton(0, true); Frames(2);
@@ -981,7 +982,7 @@ public class NovaOSTests
             Frames(30);
             Assert.Equal("system/novaos.n68", System.Text.Encoding.ASCII.GetString(m.Bus.Ram, 0xC80, 64).Split('\0')[0]);
             // the app in its room: "NAPP", then its event routine moved there (in its text); its number after its
-            // text and data
+            // text and data, and its form's values (17)
             var program = File.ReadAllBytes(Path.Combine(dir, "calculator.n68"));
             var size = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(program.AsSpan(2))
                      + System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(program.AsSpan(6));
@@ -989,7 +990,7 @@ public class NovaOSTests
             var at = Enumerable.Range(0, ram.Length / 2 - 4).Select(i => i * 2).First(i =>
                 ram[i] == 'N' && ram[i + 1] == 'A' && ram[i + 2] == 'P' && ram[i + 3] == 'P'
                 && System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(ram.AsSpan(i + 4)) - (uint)i is >= 16 and var d && d < (uint)size);
-            int Value() => System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(ram.AsSpan(at + size + 4));
+            int Value() => System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(ram.AsSpan(at + size + 17 * 4));
             m.Input.Text("12*3=");
             Frames(4);
             Assert.Equal(36, Value());
@@ -1092,6 +1093,7 @@ public class NovaOSTests
         // (it went to address 0 when a window that is not an app came before the editor's)
         var source = File.ReadAllBytes(Path.Combine(Root(), "HD", "examples", "apps", "calculator", "calculator.s"));
         var dir = DriveWith("calc.s", source);
+        File.Copy(Path.Combine(Root(), "HD", "examples", "apps", "calculator", "calculator.form"), Path.Combine(dir, "calculator.form"));   // its form, beside it
         try
         {
             using var m = Boot(dir);

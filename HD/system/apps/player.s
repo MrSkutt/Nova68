@@ -19,12 +19,10 @@ LIST_MAX        equ     512                     ; the songs on the list, at most
 SONG_MAX        equ     $2000000                ; the song that plays: up to 32 MB
 NAME_X          equ     56                      ; the song's name, where it is, its channels
 BUTTONS_Y       equ     64                      ; the buttons: back, Play or Stop, forward
-BACK_X          equ     56
-PLAY_X          equ     98
-FWD_X           equ     180
-SMALL_W         equ     36
-PLAY_W          equ     76
-BUTTON_H        equ     22
+BUTTON_H        equ     22                      ; (as its form, player.form, has them)
+ID_BACK         equ     1                       ; its form's buttons
+ID_PLAY         equ     2
+ID_FWD          equ     3
 LIST_Y          equ     98                      ; the list: its first row …
 ROW_H           equ     14                      ; … each this high …
 ROWS            equ     12                      ; … as many as are seen
@@ -186,26 +184,17 @@ draw:   lea     icon,a0
         addq.w  #1,d7
         bra.s   .light
 
-        ; the buttons: back, Play or Stop, forward
+        ; the buttons: back, Play or Stop, forward (its form, player.form)
 .button:
-        lea     txt_back,a0
-        moveq   #BACK_X,d1
-        moveq   #BUTTONS_Y,d2
-        moveq   #SMALL_W,d3
-        moveq   #BUTTON_H,d4
-        moveq   #0,d5
-        rom     ROM_GUIBUTTON
-        lea     txt_fwd,a0
-        move.l  #FWD_X,d1
-        rom     ROM_GUIBUTTON
         lea     txt_play,a0
         tst.w   playing
         beq.s   .label
         lea     txt_stop,a0
-.label: moveq   #PLAY_X,d1
-        moveq   #PLAY_W,d3
-        moveq   #1,d5
-        rom     ROM_GUIBUTTON
+.label: move.l  a0,values+((ID_PLAY-1)*4)
+        lea     form,a0
+        lea     values,a1
+        moveq   #0,d1
+        rom     ROM_FORMDRAW
 
         ; the list: each song's name, the one it is at chosen
         moveq   #8,d1
@@ -277,18 +266,14 @@ press:  move.l  d1,d4                           ; x
         blt     none
         cmp.l   #BUTTONS_Y+BUTTON_H,d5
         bge.s   .list
-        cmp.l   #BACK_X,d4
-        blt     none
-        cmp.l   #BACK_X+SMALL_W,d4
-        blt     prev
-        cmp.l   #PLAY_X,d4
-        blt     none
-        cmp.l   #PLAY_X+PLAY_W,d4
-        blt.s   toggle
-        cmp.l   #FWD_X,d4
-        blt     none
-        cmp.l   #FWD_X+SMALL_W,d4
-        blt     next
+        lea     form,a0                         ; a button of its form
+        rom     ROM_FORMHIT
+        cmp.w   #ID_BACK,d0
+        beq     prev
+        cmp.w   #ID_PLAY,d0
+        beq.s   toggle
+        cmp.w   #ID_FWD,d0
+        beq     next
         bra     none
 .list:  sub.l   #LIST_Y-1,d5                    ; a row of the list: that song
         bmi     none
@@ -678,8 +663,6 @@ txt_none:       dc.b    "No song",0
 txt_empty:      dc.b    "Drag songs or a folder of them here",0
 txt_play:       dc.b    "Play",0
 txt_stop:       dc.b    "Stop",0
-txt_back:       dc.b    "<<",0
-txt_fwd:        dc.b    ">>",0
 txt_stopped:    dc.b    "Stopped",0
 txt_position:   dc.b    "Position ",0
 txt_of:         dc.b    " of ",0
@@ -688,8 +671,13 @@ icons_path:     dc.b    "/system/icons.bin",0
 song_exts:      dc.b    "n68s",0,"amostrk",0,"mod",0,"xm",0,"ym",0,"sid",0,0    ; (APP_TYPES)
 icon_pic:       incbin  "player_icon.bin"       ; 32 × 32 in NovaOS's palette (make_assets.py draws it)
         even
+form:           incbin  "player.form"           ; its buttons (the form designer's)
+        even
+        even
 
         bss
+
+values:         ds.l    ID_FWD                  ; its form's values: 2 Play or Stop
 
 theme:      ds.l    1                           ; the theme's colours
 count:      ds.w    1                           ; the list: how many songs …

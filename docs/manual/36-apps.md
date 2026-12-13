@@ -68,6 +68,28 @@ NovaOS calls the event routine with D0 = what happened, D1, D2 and D3 its values
 
 The answer is bits: `APP_REDRAW` (1) to be drawn again (an `EV_DRAW` follows), `APP_CLOSE` (2) to close its window, `APP_STAY` (4) to keep it open when it closes, `APP_RUN` (8) to run the program A0 names (a source is built first, an app opened), or 0.
 
+## Forms
+
+An app's window can be laid out as a form: a file (`.form`) that holds its controls, each a kind (a label, a button, a box to tick, segments, a slider, a field, a stepper, a frame), a place and size, a text, a name and an id. The form designer makes it; until it is there, `tools/form.py` writes the forms of the apps there are and shows any form (`python3 tools/form.py x.form`). The app takes it in with `incbin`, and the ROM draws it and says what was pressed, so assembler and Basic use the same form:
+
+```asm
+draw:   lea     form,a0
+        lea     values,a1               ; a long for each id, from 1
+        moveq   #0,d1                   ; (no field with the cursor)
+        rom     ROM_FORMDRAW
+        …
+press:  lea     form,a0                 ; D1, D2 the point
+        rom     ROM_FORMHIT             ; → D0 = the id, its upper word the part
+        cmp.w   #ID_PRESS,d0
+        …
+form:   incbin  "controls.form"
+values: ds.l    5
+```
+
+A control's value is the long for its id: a text in place of the form's for a label, a button, a field or a stepper (0: the form's), not 0 for a ticked box, the segment chosen, the slider's 0–1000. `ROM_FORMHIT` gives the segment pressed, or the slider's value at the point, in D0's upper word; `ROM_FORMFIND` gives a control's record, for its place. The calculator, the controls example and the player are laid out so.
+
+The format, big-endian: `"NFRM"`, version (1), width, height, the controls' count (words), the title's place (a long, from the form's start); then each control in 20 bytes: kind and flags (bytes), id, x, y, width, height (words), the text's and the name's places (longs); then the texts, each ending with 0 (segments one after another, an empty one after the last). `nova68.i` names them: `FORM_…`, `CTL_…`, `FK_…` (the kinds), `FF_…` (the flags: bold or the default button, dim, at the right, in the middle, fixed letters).
+
 ## Its menu, its size, what is kept
 
 `APP_MENU` points to a menu: its title, then its items as NovaOS's own are, an id word (1 on) and its text (a tab before its keys), a `0, 0` for a line, and `-1` after the last. NovaOS shows it after its own menus while the app's window is in front, and gives a choice as `EV_MENU`. NovaOS's Edit menu comes as keys: Cmd+Z, Shift+Cmd+Z, Cmd+X, C, V and A.

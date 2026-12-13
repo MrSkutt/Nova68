@@ -2,25 +2,17 @@
 ;
 ; Whole numbers, + − × ÷, pressed or typed: the digits, + - * x / and =, Return for =,
 ; Backspace takes the last digit away, Esc or C clears. A small app to start your own from:
-; its header, its event routine, drawing with the ROM's controls, presses and keys.
+; its header, its event routine, its form (calculator.form, as the form designer lays it out:
+; the ROM draws it and says which button was pressed), presses and keys.
 ;
 ; Build:  double-click calculator.s in NovaOS (built and opened), or
 ;         rmac -p -m68040 -i../../../../sdk -o calculator.app calculator.s
 
         include "nova68.i"
 
-W               equ     178                     ; its contents' size
+W               equ     178                     ; its contents' size (its form's)
 H               equ     198
-SHOW_X          equ     12                      ; the number shown
-SHOW_Y          equ     12
-SHOW_W          equ     154
-SHOW_H          equ     30
-KEYS_X          equ     12                      ; the buttons: 4 × 4 …
-KEYS_Y          equ     56
-BUTTON_W        equ     34                      ; … each this large …
-BUTTON_H        equ     28
-STEP_X          equ     40                      ; … this far apart
-STEP_Y          equ     34
+ID_SHOWN        equ     17                      ; the number shown; the buttons are 1–16
 
         text
 
@@ -45,87 +37,35 @@ event:  cmp.l   #EV_DRAW,d0
         beq     key
         cmp.l   #EV_OPEN,d0
         bne.s   .none
-        sub.l   a0,a0                           ; opened: the theme's colours, and 0
-        rom     ROM_GUITHEME
-        move.l  d0,theme
-        bsr     clear
+        bsr     clear                           ; opened: 0
 .none:  moveq   #0,d0
         rts
 
 ; ── Drawn ───────────────────────────────────────────────────────────────────
 
-draw:   lea     empty,a0                        ; the number, at the right of a field
-        moveq   #SHOW_X,d1
-        moveq   #SHOW_Y,d2
-        move.l  #SHOW_W,d3
-        moveq   #SHOW_H,d4
-        moveq   #-1,d5
-        rom     ROM_GUIFIELD
-        bsr     shown                           ; → A0
-        moveq   #STYLE_BOLD,d1
-        rom     ROM_GFXTEXTW
-        move.l  #SHOW_X+SHOW_W-8,d1
-        sub.l   d0,d1
-        moveq   #SHOW_Y+10,d2
-        move.l  theme,a1
-        moveq   #0,d3
-        move.b  TH_TEXT(a1),d3
-        moveq   #STYLE_BOLD,d4
-        rom     ROM_GFXTEXT
-
-        moveq   #0,d7                           ; the buttons
-.button:
-        move.l  d7,d0
-        bsr     place                           ; → D1, D2
-        moveq   #BUTTON_W,d3
-        moveq   #BUTTON_H,d4
-        lea     labels,a0
-        move.l  d7,d0
-        add.l   d0,d0
-        add.l   d0,a0
-        moveq   #0,d5
-        cmp.b   #'=',(a0)                       ; = on the accent
-        bne.s   .plain
-        moveq   #1,d5
-.plain: rom     ROM_GUIBUTTON
-        addq.l  #1,d7
-        cmp.l   #16,d7
-        blo.s   .button
+draw:   bsr     shown                           ; the number, as the label's text
+        move.l  a0,values+((ID_SHOWN-1)*4)
+        lea     form,a0
+        lea     values,a1
+        moveq   #0,d1
+        rom     ROM_FORMDRAW
         moveq   #0,d0
-        rts
-
-; Button D0 (0–15) → D1, D2: its top left
-place:  move.l  d0,d1
-        and.l   #3,d1
-        mulu.w  #STEP_X,d1
-        add.l   #KEYS_X,d1
-        move.l  d0,d2
-        lsr.l   #2,d2
-        mulu.w  #STEP_Y,d2
-        add.l   #KEYS_Y,d2
         rts
 
 ; ── Pressed, and typed ──────────────────────────────────────────────────────
 
-press:  move.l  d1,d5                           ; the button there, if one is
-        move.l  d2,d6
-        moveq   #0,d7
-.find:  move.l  d7,d0
-        bsr     place
-        moveq   #BUTTON_W,d3
-        moveq   #BUTTON_H,d4
-        rom     ROM_GUIHIT
-        tst.l   d0
-        bne.s   .hit
-        addq.l  #1,d7
-        cmp.l   #16,d7
-        blo.s   .find
-        moveq   #0,d0
-        rts
-.hit:   lea     actions,a0
+press:  lea     form,a0                         ; the button there, if one is
+        rom     ROM_FORMHIT
+        tst.w   d0
+        beq.s   .none
+        cmp.w   #16,d0
+        bhi.s   .none
+        lea     actions-1,a0                    ; (its id from 1)
         moveq   #0,d1
-        move.b  (a0,d7.l),d1
+        move.b  (a0,d0.w),d1
         bra     act
+.none:  moveq   #0,d0
+        rts
 
 key:    tst.l   d1                              ; a character: as its button
         bne     act
@@ -283,18 +223,15 @@ shown:  lea     txt_error,a0
         data
 
 title:      dc.b    "Calculator",0
-empty:      dc.b    0
 txt_error:  dc.b    "Error",0
-labels:     dc.b    "7",0,"8",0,"9",0,"/",0
-            dc.b    "4",0,"5",0,"6",0,"x",0
-            dc.b    "1",0,"2",0,"3",0,"-",0
-            dc.b    "C",0,"0",0,"=",0,"+",0
-actions:    dc.b    "789/456*123-C0=+"
+actions:    dc.b    "789/456*123-C0=+"          ; the buttons' ids 1–16: what each does
+            even
+form:       incbin  "calculator.form"           ; its controls (the form designer's)
             even
 
         bss
 
-theme:      ds.l    1                           ; the theme's colours
+values:     ds.l    ID_SHOWN                    ; a long for each id: 17 the number's text
 value:      ds.l    1                           ; the number shown
 sum:        ds.l    1                           ; the one before it
 op:         ds.l    1                           ; what is done with them: + - * /, or 0

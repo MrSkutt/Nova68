@@ -212,4 +212,62 @@ public class GuiRomTests
         Assert.Contains(dim, x => x < 14);
         Assert.Contains(dim, x => x >= 66);
     }
+
+    [Fact]
+    public void A_form_is_drawn_with_its_values_and_says_which_control_and_part_is_at_a_point()
+    {
+        using var m = Draw("""
+                    bra     go
+            form:   dc.b    "NFRM"
+                    dc.w    1,100,100,3
+                    dc.l    0
+                    dc.b    FK_BUTTON,FF_BOLD
+                    dc.w    1,0,0,40,20
+                    dc.l    t_ok-form,0
+                    dc.b    FK_SEGMENTS,0
+                    dc.w    2,0,30,60,20
+                    dc.l    t_abc-form,0
+                    dc.b    FK_SLIDER,0
+                    dc.w    3,0,60,100,14
+                    dc.l    0,0
+            t_ok:   dc.b    "OK",0
+            t_abc:  dc.b    "A",0,"B",0,"C",0,0
+                    even
+            values: dc.l    0,1,500
+            go:     lea     form(pc),a0
+                    lea     values(pc),a1
+                    moveq   #0,d1
+                    rom     ROM_FORMDRAW
+                    lea     form(pc),a0
+                    moveq   #10,d1
+                    moveq   #10,d2
+                    rom     ROM_FORMHIT
+                    move.l  d0,$200000
+                    moveq   #45,d1
+                    moveq   #40,d2
+                    rom     ROM_FORMHIT
+                    move.l  d0,$200004
+                    moveq   #50,d1
+                    moveq   #65,d2
+                    rom     ROM_FORMHIT
+                    move.l  d0,$200008
+                    moveq   #90,d1
+                    moveq   #90,d2
+                    rom     ROM_FORMHIT
+                    move.l  d0,$20000C
+                    moveq   #3,d1
+                    rom     ROM_FORMFIND
+                    lea     form(pc),a1
+                    sub.l   a1,d0
+                    move.l  d0,$200010
+            """);
+        Assert.Equal(1u, m.Bus.Read32(0x200000));                      // the button
+        Assert.Equal((2u << 16) | 2, m.Bus.Read32(0x200004));          // the segments: C, the third
+        Assert.Equal((500u << 16) | 3, m.Bus.Read32(0x200008));        // the slider: half way
+        Assert.Equal(0u, m.Bus.Read32(0x20000C));                      // nothing there
+        Assert.Equal(16u + 2 * 20, m.Bus.Read32(0x200010));            // the slider's control
+        Assert.Equal(9, Pixel(m, 4, 10));                               // the default button, on the accent
+        Assert.Equal(9, Pixel(m, 22, 33));                              // B chosen, on the accent
+        Assert.NotEqual(9, Pixel(m, 2, 33));
+    }
 }

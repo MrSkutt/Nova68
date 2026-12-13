@@ -10,7 +10,7 @@
 
         include "hardware.i"
 
-ROM_VERSION     equ     $00000003       ; 0.3 (upper word = major, lower = minor)
+ROM_VERSION     equ     $00000004       ; 0.4 (upper word = major, lower = minor)
 
 ; --- RAM used by the ROM -----------------------------------------------------
 
@@ -1132,6 +1132,9 @@ functab:
         dc.w    f_gui_stepper-functab   ; 37 GuiStepper   A0 = text, D1 = x, D2 = y, D3 = w, D4 = h
         dc.w    f_gui_hit-functab       ; 38 GuiHit       D1–D4 = a rectangle, D5, D6 = a point → 1 in it
         dc.w    f_load_at-functab       ; 39 LoadAt       A0 = path, A1 = where, D1 = room → what it takes
+        dc.w    f_form_draw-functab     ; 40 FormDraw     A0 = form, A1 = values, D1 = the field with the cursor
+        dc.w    f_form_hit-functab      ; 41 FormHit      A0 = form, D1, D2 = a point → part << 16 | id
+        dc.w    f_form_find-functab     ; 42 FormFind     A0 = form, D1 = id → its control, or 0
 functab_end:
 
 f_version:

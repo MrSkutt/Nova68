@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Nova 68 forms (.form): a window's controls, as the form designer lays them out.
+
+The format (big-endian), as sdk/nova68.i and docs/manual/36-apps.md describe it:
+  header   "NFRM", version.w (1), width.w, height.w, count.w, title.l (from the form's start, or 0)
+  controls count × 20 bytes: kind.b, flags.b, id.w, x.w, y.w, w.w, h.w, text.l, name.l
+  texts    UTF-8, each ending with 0 (segments: one after another, an empty one after the last)
+
+  python3 tools/form.py x.form          shows a form
+  python3 tools/form.py --apps          writes the forms of NovaOS's apps and the examples
+                                        (until the form designer makes them)
+"""
+import os
+import struct
+import sys
+
+KINDS = {'label': 1, 'button': 2, 'checkbox': 3, 'segments': 4, 'slider': 5, 'field': 6,
+         'stepper': 7, 'box': 8}
+FLAGS = {'bold': 1, 'default': 1, 'dim': 2, 'right': 4, 'centre': 8, 'fixed': 16}
+HEAD, CONTROL = 16, 20
+
+
+def build(title, w, h, controls):
+    """controls: dicts of kind, x, y, w, h and, as wanted, id, text (a list for segments), flags, name"""
+    texts = bytearray()
+    places = {}
+
+    def text(t):
+        if t is None:
+            return 0
+        raw = b''.join(s.encode() + b'\0' for s in t) + b'\0' if isinstance(t, list) else t.encode() + b'\0'
+        if raw not in places:
+            places[raw] = HEAD + CONTROL * len(controls) + len(texts)
+            texts.extend(raw)
+        return places[raw]
+
+    out = bytearray(b'NFRM' + struct.pack('>HHHHI', 1, w, h, len(controls), 0))
+    body = bytearray()
+    for c in controls:
+        flags = sum(FLAGS[f] for f in c.get('flags', []))
+        body += struct.pack('>BBHhhHHII', KINDS[c['kind']], flags, c.get('id', 0), c['x'], c['y'],
+                            c['w'], c['h'], text(c.get('text')), text(c.get('name')))
+    struct.pack_into('>I', out, 12, text(title))
+    return bytes(out + body + texts)
+
+
+def read(data):
+    assert data[:4] == b'NFRM', 'not a form'
+    version, w, h, count, title = struct.unpack_from('>HHHHI', data, 4)
+
+    def text(at, many=False):
+        if not at:
+            return None
+        if many:
+            parts = []
+            while data[at]:
+                end = data.index(0, at)
+                parts.append(data[at:end].decode())
+                at = end + 1
+            return parts
+        return data[at:data.index(0, at)].decode()
+
+    kinds = {v: k for k, v in KINDS.items()}
+    controls = []
+    for i in range(count):
+        kind, flags, cid, x, y, cw, ch, t, n = struct.unpack_from('>BBHhhHHII', data, HEAD + CONTROL * i)
+        controls.append(dict(kind=kinds.get(kind, kind), flags=flags, id=cid, x=x, y=y, w=cw, h=ch,
+                             text=text(t, kind == KINDS['segments']), name=text(n)))
+    return dict(version=version, w=w, h=h, title=text(title), controls=controls)
+
+
+def show(path):
+    f = read(open(path, 'rb').read())
+    print(f"{path}: {f['title']!r}, {f['w']} × {f['h']}, {len(f['controls'])} controls")
+    for c in f['controls']:
+        print(f"  {c['id']:3} {c['kind']:<9} {c['x']:4},{c['y']:<4} {c['w']:4} × {c['h']:<4} "
+              f"flags {c['flags']:2}  {c['name'] or '':<10} {c['text']!r}")
+
+
+def apps(root):
+    """The forms of the apps there are, as they were laid out by hand."""
+    def write(path, form):
+        open(os.path.join(root, path), 'wb').write(form)
+        print('wrote', path)
+
+    keys = '789/456x123-C0=+'
+    names = {'/': 'Divide', 'x': 'Times', '-': 'Minus', '+': 'Plus', '=': 'Equals', 'C': 'Clear'}
+    calc = [dict(kind='field', x=12, y=12, w=154, h=30),
+            dict(kind='label', id=17, name='Shown', text='0', flags=['bold', 'right'], x=12, y=12, w=146, h=30)]
+    for i, k in enumerate(keys):
+        calc.insert(i, dict(kind='button', id=i + 1, name=names.get(k, 'Key' + k), text=k,
+                            flags=['default'] if k == '=' else [],
+                            x=12 + (i % 4) * 40, y=56 + (i // 4) * 34, w=34, h=28))
+    write('HD/examples/apps/calculator/calculator.form', build('Calculator', 178, 198, calc))
+
+    write('HD/examples/apps/controls/controls.form', build('Controls', 240, 130, [
+        dict(kind='label', id=5, name='Count', text='Pressed 0 times', flags=['bold'], x=16, y=12, w=208, h=10),
+        dict(kind='button', id=1, name='Press', text='Press me', flags=['default'], x=16, y=32, w=90, h=22),
+        dict(kind='checkbox', id=2, name='Loud', text='Loud', x=124, y=37, w=60, h=12),
+        dict(kind='segments', id=3, name='Choice', text=['One', 'Two', 'Three'], x=16, y=66, w=180, h=22),
+        dict(kind='slider', id=4, name='Volume', x=16, y=102, w=208, h=14),
+    ]))
+
+    write('HD/system/apps/player.form', build('Player', 360, 277, [
+        dict(kind='button', id=1, name='Back', text='<<', x=56, y=64, w=36, h=22),
+        dict(kind='button', id=2, name='Play', text='Play', flags=['default'], x=98, y=64, w=76, h=22),
+        dict(kind='button', id=3, name='Forward', text='>>', x=180, y=64, w=36, h=22),
+    ]))
+
+
+if __name__ == '__main__':
+    if sys.argv[1:] == ['--apps']:
+        apps(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+    elif len(sys.argv) == 2:
+        show(sys.argv[1])
+    else:
+        print(__doc__)

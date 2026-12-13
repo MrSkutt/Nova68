@@ -59,6 +59,44 @@ ROM_GUISTEPPER  equ     37              ; A0 = text, D1 = x, D2 = y, D3 = width,
 ROM_GUIHIT      equ     38              ; D1 = x, D2 = y, D3 = width, D4 = height, D5, D6 = a point → D0 = 1 in it
 ROM_LOADAT      equ     39              ; A0 = a program's path, A1 = where (even), D1 = the room there
                                         ;   → D0 = what it takes (text, data, BSS) or an error; moved to run there
+ROM_FORMDRAW    equ     40              ; A0 = a form (.form), A1 = its values (a long for each id, from 1) or 0,
+                                        ;   D1 = the id of the field with the cursor, or 0: its controls drawn
+ROM_FORMHIT     equ     41              ; A0 = a form, D1, D2 = a point → D0 = the id there (0 none), in its upper
+                                        ;   word which segment, or the slider's value there
+ROM_FORMFIND    equ     42              ; A0 = a form, D1 = an id → D0 = its control (CTL_…), or 0
+
+; A form (.form): a window's controls, as the form designer lays them out (ROM_FORMDRAW)
+FORM_MAGIC      equ     0               ; L  "NFRM"
+FORM_VERSION    equ     4               ; W  1
+FORM_W          equ     6               ; W  its size: the window's contents
+FORM_H          equ     8
+FORM_COUNT      equ     10              ; W  its controls, after the header
+FORM_TITLE      equ     12              ; L  its title (from the form's start), or 0
+FORM_HEAD       equ     16
+CTL_KIND        equ     0               ; B  FK_…
+CTL_FLAGS       equ     1               ; B  FF_…
+CTL_ID          equ     2               ; W  its number (1 on; its value is the id's long), 0: not pressed
+CTL_X           equ     4               ; W  its place and size in the window's contents
+CTL_Y           equ     6
+CTL_W           equ     8
+CTL_H           equ     10
+CTL_TEXT        equ     12              ; L  its text (from the form's start; segments: one after another,
+                                        ;   an empty one after the last), or 0
+CTL_NAME        equ     16              ; L  its name (from the form's start), or 0
+CTL_SIZE        equ     20
+FK_LABEL        equ     1               ; text; its value a text in place of the form's
+FK_BUTTON       equ     2               ; its value a text in place of the form's
+FK_CHECKBOX     equ     3               ; its value ≠ 0: ticked
+FK_SEGMENTS     equ     4               ; its value: the one chosen
+FK_SLIDER       equ     5               ; its value 0–1000
+FK_FIELD        equ     6               ; its value: its text
+FK_STEPPER      equ     7               ; its value a text in place of the form's
+FK_BOX          equ     8               ; a frame round others
+FF_BOLD         equ     1               ; a label's text bold; a button: the default
+FF_DIM          equ     2               ; a label's text less seen
+FF_RIGHT        equ     4               ; a label's text at its right …
+FF_CENTRE       equ     8               ; … or in its middle
+FF_FIXED        equ     16              ; a label's letters each 6 wide
 
 ; Text styles (ROM_GFXTEXT)
 STYLE_BOLD      equ     1
