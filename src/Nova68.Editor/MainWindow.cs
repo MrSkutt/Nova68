@@ -339,6 +339,7 @@ public sealed class MainWindow : Window
                     {
                         Item("_Sprite Editor…", ShowSpriteEditor, Key.E, _cmd | KeyModifiers.Shift),
                         Item("_Map Editor…", ShowMapEditor, Key.M, _cmd | KeyModifiers.Shift),
+                        Item("_Form Designer…", () => ShowFormDesigner(null)),
                     },
                 },
                 new MenuItem
@@ -1103,6 +1104,11 @@ public sealed class MainWindow : Window
             ShowTracker(path);
             return;
         }
+        if (System.IO.Path.GetExtension(path).Equals(".form", StringComparison.OrdinalIgnoreCase))
+        {
+            ShowFormDesigner(path);
+            return;
+        }
         if (Project.FileKinds.IsText(path))
         {
             Open(path);
@@ -1157,6 +1163,57 @@ public sealed class MainWindow : Window
     private void ShowSpriteEditor() => new Graphics.SpriteEditorWindow(ActiveProgram).Show(this);
 
     private void ShowMapEditor() => new Graphics.MapEditorWindow(ActiveProgram).Show(this);
+
+    /// <summary>Graphics → Form Designer: a form laid out; a double-click on a control goes to its code here.</summary>
+    private void ShowFormDesigner(string? path)
+    {
+        var designer = new Forms.FormDesignerWindow();
+        designer.EditCode += EditFormCode;
+        designer.Show(this);
+        if (path is not null) designer.OpenForm(path);
+    }
+
+    /// <summary>
+    /// A control's code: the program whose window the form is (a new Basic program for it if there is
+    /// none), in Basic its PROC Name_Click (a field's Name_Change), made at the end if it is not there;
+    /// in assembler the first line that uses its id.
+    /// </summary>
+    private void EditFormCode(string formPath, Nova68.Core.FormControl c)
+    {
+        var formName = System.IO.Path.GetFileName(formPath);
+        var source = Forms.FormCode.SourceOf(formPath);
+        if (source is null)
+        {
+            source = System.IO.Path.ChangeExtension(formPath, ".bas");
+            if (File.Exists(source))
+            {
+                Open(source);
+                AddMessage($"{System.IO.Path.GetFileName(source)} does not take {formName} as its window: APP \"{formName}\" does.", Msg.Error);
+                return;
+            }
+            File.WriteAllText(source, Forms.FormCode.NewProgram(formPath));
+            AddMessage($"{System.IO.Path.GetFileName(source)}: a new Basic program, its window {formName}.", Msg.Ok);
+        }
+        source = System.IO.Path.GetFullPath(source);
+        Open(source);
+        Activate();
+        if (Active is not { } doc || doc.Path != source) return;
+        var text = doc.Editor.Document.Text;
+        if (source.EndsWith(".bas", StringComparison.OrdinalIgnoreCase))
+        {
+            var (changed, line) = Forms.FormCode.BasicHandler(text, c);
+            if (changed != text) doc.Editor.Document.Replace(0, doc.Editor.Document.TextLength, changed);
+            GoTo(doc, line);
+            var l = doc.Editor.Document.GetLineByNumber(Math.Clamp(line, 1, doc.Editor.Document.LineCount));
+            doc.Editor.TextArea.Caret.Offset = l.EndOffset;
+        }
+        else
+        {
+            var line = Forms.FormCode.AssemblerLine(text, c);
+            if (line > 0) GoTo(doc, line);
+            AddMessage($"ID_{Nova68.Core.FormFile.IdName(c.Name)}: a press on {c.Name} is ROM_FORMHIT's answer (cmp.w #ID_{Nova68.Core.FormFile.IdName(c.Name)},d0).", Msg.Dim);
+        }
+    }
 
     // ── The tracker: one window, as it has the one sound engine ─────────
 

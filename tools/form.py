@@ -29,7 +29,7 @@ def build(title, w, h, controls):
     places = {}
 
     def text(t):
-        if t is None:
+        if not t:
             return 0
         raw = b''.join(s.encode() + b'\0' for s in t) + b'\0' if isinstance(t, list) else t.encode() + b'\0'
         if raw not in places:

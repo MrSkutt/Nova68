@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The editor on the computer has a form designer, as Visual Basic's: Graphics → Form Designer (or a `.form` from the project folder); a double-click on a control goes to its code, `PROC Name_Click` made in the Basic program whose window the form is. Forms are read and written by `Nova68.Core.FormFile`.
 - Basic apps: a control's text and value by its name, `Answer.Text = "Hello"`, `IF Loud.Value THEN …` (as CONTROL TEXT, CONTROL VALUE and CONTROL(id)).
 - Apps in the editor on the computer: Run builds an app's source into an `.app` and starts NovaOS with it opened (the ROM starts NovaOS for an `.app`; NovaOS from a copy of HD's system folder when the app's folder has none); NovaOS tells the host where it loaded the app (HOST_APPLOADED, 20), and the debugger moves the app's lines and breakpoints there.
 - Basic apps are typed into: a field pressed has the cursor, PROC Name_Change after each change, PROC Name_Enter at Return, CONTROL$(id) its text; the other keys come to PROC Key(C%, K%), and KEYCODE("Esc") names a key. `HD/examples/apps/greeter` is one.
