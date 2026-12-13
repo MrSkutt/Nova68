@@ -31,8 +31,14 @@ public sealed class FormDesignerWindow : Window
     private readonly TextBlock _status = new() { Margin = new Thickness(10, 4), FontSize = 12 };
     private bool _loading;
 
-    /// <summary>A control's code wanted (a double-click on it, or its Code button): the form's path, the control.</summary>
-    public event Action<string, FormControl>? EditCode;
+    /// <summary>
+    /// An event's code wanted (a double-click on a control, or on an event in the list): the form's
+    /// path, the control (null: the form's own event), the event (Click, Change, Enter, Tick, Key).
+    /// </summary>
+    public event Action<string, FormControl?, string>? EditCode;
+
+    /// <summary>A source's text as the editor has it (an open file's, changes and all), or null: from the disk.</summary>
+    public Func<string, string?>? SourceText { get; set; }
 
     public FormDesignerWindow()
     {
@@ -76,6 +82,11 @@ public sealed class FormDesignerWindow : Window
         Content = main;
         ShowProperties();
         ShowStatus();
+        Activated += (_, _) =>                          // (back from the code: its ✓s again)
+        {
+            _codeAt = default;
+            ShowProperties();
+        };
         Closing += async (_, e) =>
         {
             if (!_dirty || _closeAnyway) return;
@@ -224,9 +235,9 @@ public sealed class FormDesignerWindow : Window
         _arrow.IsChecked = true;
     }
 
-    internal void WantCode(FormControl c)
+    internal void WantCode(FormControl? c, string ev)
     {
-        if (c.Name.Length == 0)
+        if (c is not null && c.Name.Length == 0)
         {
             ShowStatus("Give the control a name first: its code goes by it.");
             return;
@@ -239,7 +250,7 @@ public sealed class FormDesignerWindow : Window
         if (_dirty) _form.Save(_path);
         _dirty = false;
         Changed(false);
-        EditCode?.Invoke(_path, c);
+        EditCode?.Invoke(_path, c, ev);
     }
 
     internal void ShowStatus(string? message = null) =>
@@ -259,6 +270,7 @@ public sealed class FormDesignerWindow : Window
             Field("Title", _form.Title, t => _form.Title = t);
             Field("Width", _form.W.ToString(CultureInfo.InvariantCulture), t => { if (Number(t, 16, 1024) is { } n) _form.W = n; });
             Field("Height", _form.H.ToString(CultureInfo.InvariantCulture), t => { if (Number(t, 16, 1024) is { } n) _form.H = n; });
+            EventList(null);
         }
         else
         {
@@ -275,12 +287,56 @@ public sealed class FormDesignerWindow : Window
             Flag(c, ControlFlags.Right, "Right");
             Flag(c, ControlFlags.Centre, "Centre");
             Flag(c, ControlFlags.Fixed, "Fixed letters");
-            var code = new Button { Content = $"Code: {(c.Name.Length > 0 ? c.Name : "…")}_{FormFile.DefaultEvent(c.Kind)}", Margin = new Thickness(0, 8, 0, 0) };
-            code.Click += (_, _) => WantCode(c);
-            _props.Children.Add(code);
+            EventList(c);
         }
         _loading = false;
     }
+
+    /// <summary>
+    /// The events of the control (or of the form, null) in Basic, a ✓ by those that have their PROC
+    /// already: a double-click on one, or Code, goes to it (made if it is not there).
+    /// </summary>
+    private void EventList(FormControl? c)
+    {
+        _props.Children.Add(new TextBlock { Text = "Events", FontWeight = FontWeight.Bold, Margin = new Thickness(0, 12, 0, 2) });
+        var code = Code();
+        var list = new ListBox { MaxHeight = 120 };
+        foreach (var ev in c is null ? FormCode.FormEvents : FormCode.Events(c.Kind))
+        {
+            var proc = FormCode.ProcName(c, ev);
+            var has = code is not null && FormCode.HasProc(code, proc);
+            var name = c is null || c.Name.Length > 0 ? proc : $"…_{ev}";
+            list.Items.Add(new ListBoxItem { Content = $"{(has ? "✓" : "  ")} {name}{FormCode.Parameters(c, ev)}", Tag = ev });
+        }
+        list.SelectedIndex = 0;
+        string Chosen() => (list.SelectedItem as ListBoxItem)?.Tag as string ?? (c is null ? "Tick" : FormFile.DefaultEvent(c.Kind));
+        list.DoubleTapped += (_, _) => WantCode(c, Chosen());
+        var go = new Button { Content = "Code", Margin = new Thickness(0, 4, 0, 0) };
+        go.Click += (_, _) => WantCode(c, Chosen());
+        _props.Children.Add(list);
+        _props.Children.Add(go);
+    }
+
+    /// <summary>The Basic program whose window the form is, as the editor has it, or null.</summary>
+    private string? Code()
+    {
+        if (DateTime.UtcNow - _codeAt < TimeSpan.FromSeconds(1)) return _code;     // (while a control is dragged)
+        _codeAt = DateTime.UtcNow;
+        _code = null;
+        if (_path is null || FormCode.SourceOf(_path) is not { } source || !source.EndsWith(".bas", StringComparison.OrdinalIgnoreCase))
+            return null;
+        try
+        {
+            return _code = SourceText?.Invoke(source) ?? File.ReadAllText(source);
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+    }
+
+    private string? _code;
+    private DateTime _codeAt;
 
     private void Heading(string text) =>
         _props.Children.Add(new TextBlock { Text = text, FontWeight = FontWeight.Bold, Margin = new Thickness(0, 0, 0, 6) });
@@ -484,7 +540,7 @@ public sealed class FormCanvas : Control
         {
             if (e.ClickCount >= 2)
             {
-                _owner.WantCode(hit);
+                _owner.WantCode(hit, FormFile.DefaultEvent(hit.Kind));
                 return;
             }
             _owner.Before();
