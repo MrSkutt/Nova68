@@ -192,6 +192,7 @@ DRAG_APP        equ     9                       ; pressed in an app's contents: 
 DRAG_MIN        equ     10                      ; the minimize button
 DRAG_DOCK       equ     11                      ; an icon in the Dock
 DRAG_FWD        equ     12                      ; the forward button
+DRAG_BAND       equ     13                      ; a band dragged in a folder: those in it chosen
 
 ; the menus' actions
 ACT_ABOUT       equ     1
@@ -2293,7 +2294,10 @@ render_folder:
         moveq   #32,d2
         moveq   #32,d3
         bsr     draw_pic
-        bsr     editing                         ; its name being edited: in a box instead
+        bsr     is_cut                          ; cut, not yet pasted: faded
+        bne.s   .whole
+        bsr     fade_rect
+.whole: bsr     editing                         ; its name being edited: in a box instead
         bne.s   .label
         movem.w (sp)+,d0-d1
         add.w   #CELL_W/2,d0
@@ -2323,7 +2327,10 @@ render_folder:
         asr.w   #1,d4
         add.w   d4,d0
         moveq   #C_TEXT,d2
-        bsr     is_chosen                       
+        bsr     is_cut                          ; (cut: dim)
+        bne.s   .uncut
+        moveq   #C_TEXTDIM,d2
+.uncut: bsr     is_chosen
         bne.s   .name
         movem.w d0-d1,-(sp)
         subq.w  #3,d0
@@ -2751,7 +2758,11 @@ render_list:
         bsr     draw_pic
         moveq   #C_TEXT,d5                      ; the colours: white on the accent
         moveq   #C_TEXTDIM,d4
-        bsr     is_chosen                       
+        bsr     is_cut                          ; cut, not yet pasted: faded, dim
+        bne.s   .uncut
+        bsr     fade_rect
+        moveq   #C_TEXTDIM,d5
+.uncut: bsr     is_chosen
         bne.s   .colours
         moveq   #C_WHITE,d5
         moveq   #C_WHITE,d4
@@ -5589,6 +5600,11 @@ handle_mouse:
         st      dirty
         bra     .done
 .held:  move.w  drag,d4
+        cmp.w   #DRAG_BAND,d4
+        bne.s   .notband
+        bsr     band_held
+        bra     .done
+.notband:
         cmp.w   #DRAG_APP,d4
         bne.s   .notapp
         bsr     app_drag
@@ -6282,7 +6298,21 @@ press:  movem.l d0-d7/a0-a3,-(sp)
         bsr     render_window
         st      dirty
 .same:  tst.w   d6
-        bmi     .nodouble
+        bpl.s   .onicon
+        cmp.w   #KIND_FOLDER,W_KIND(a3)         ; no icon there: a band, to choose those it takes in
+        bne     .nodouble
+        move.w  #DRAG_BAND,drag
+        move.w  d7,drag_win
+        move.w  mouse_x,d0
+        sub.w   W_X(a3),d0
+        move.w  d0,band_x
+        move.w  mouse_y,d0
+        sub.w   W_Y(a3),d0
+        add.w   W_SCROLL+2(a3),d0
+        move.w  d0,band_y
+        move.l  #-1,band_last
+        bra     .nodouble
+.onicon:
         move.w  #DRAG_ICON,drag                 ; it may be dragged from here
         move.w  d7,drag_win
         move.w  d6,drag_entry
@@ -6592,6 +6622,190 @@ first_mark:
 .done:  movem.l (sp)+,d1/a0
         rts
 
+; The band held (DRAG_BAND): from where it was pressed to the pointer (within the contents), those
+; icons or rows it takes in chosen, and it drawn over them
+band_held:
+        movem.l d0-d7/a0/a3,-(sp)
+        move.w  drag_win,d0
+        bsr     win_ptr
+        move.l  a0,a3
+        tst.w   W_FLAGS(a3)
+        beq     .done
+        bsr     content_box                     ; the pointer, within the contents
+        move.w  mouse_x,d4
+        sub.w   W_X(a3),d4
+        cmp.w   d0,d4
+        bge.s   .x0
+        move.w  d0,d4
+.x0:    move.w  d0,d6
+        add.w   d2,d6
+        subq.w  #1,d6
+        cmp.w   d6,d4
+        ble.s   .x1
+        move.w  d6,d4
+.x1:    move.w  mouse_y,d5
+        sub.w   W_Y(a3),d5
+        cmp.w   d1,d5
+        bge.s   .y0
+        move.w  d1,d5
+.y0:    move.w  d1,d6
+        add.w   d3,d6
+        subq.w  #1,d6
+        cmp.w   d6,d5
+        ble.s   .y1
+        move.w  d6,d5
+.y1:    add.w   W_SCROLL+2(a3),d5               ; (in all the contents, as band_y)
+        move.w  d4,d0                           ; as it was: nothing to do
+        swap    d0
+        move.w  d5,d0
+        cmp.l   band_last,d0
+        beq     .done
+        move.l  d0,band_last
+        move.w  band_x,d6                       ; the band: left, top, right, bottom
+        cmp.w   d4,d6
+        bge.s   .xs
+        exg     d4,d6
+.xs:    move.w  band_y,d7
+        cmp.w   d5,d7
+        bge.s   .ys
+        exg     d5,d7
+.ys:    movem.w d4-d7,band_box
+        bsr     clear_marks                     ; those in it chosen, the first W_SEL
+        move.w  #-1,W_SEL(a3)
+        moveq   #0,d7
+.entry: cmp.w   W_COUNT(a3),d7
+        bhs     .marked
+        bsr     cell_place                      ; → D0, D1
+        add.w   W_SCROLL+2(a3),d1
+        move.w  #CELL_W,d2
+        move.w  #CELL_H-8,d3
+        tst.w   W_VIEW(a3)
+        beq.s   .size
+        movem.l d0-d1,-(sp)                     ; a list: its row, the contents' width
+        bsr     content_box
+        move.w  d2,d4
+        movem.l (sp)+,d0-d1
+        move.w  d4,d2
+        moveq   #LIST_ROW,d3
+.size:  cmp.w   band_box+4,d0                   ; within the band?
+        bgt.s   .next
+        move.w  d0,d4
+        add.w   d2,d4
+        cmp.w   band_box,d4
+        blt.s   .next
+        cmp.w   band_box+6,d1
+        bgt.s   .next
+        move.w  d1,d4
+        add.w   d3,d4
+        cmp.w   band_box+2,d4
+        blt.s   .next
+        move.w  d7,d0
+        bsr     set_mark
+        tst.w   W_SEL(a3)
+        bpl.s   .next
+        move.w  d7,W_SEL(a3)
+.next:  addq.w  #1,d7
+        bra     .entry
+.marked:
+        move.l  a3,a0
+        bsr     render_window
+        bsr     content_box                     ; the band over it, cut to the contents
+        add.w   d0,d2
+        add.w   d1,d3
+        bsr     set_clip
+        move.w  W_SCROLL+2(a3),d6
+        move.w  band_box,d0
+        move.w  band_box+2,d1
+        sub.w   d6,d1
+        move.w  band_box+4,d2
+        sub.w   d0,d2
+        addq.w  #1,d2
+        moveq   #1,d3
+        moveq   #C_ACCENT,d4
+        bsr     fill_rect                       ; its top …
+        move.w  band_box+6,d1
+        sub.w   d6,d1
+        bsr     fill_rect                       ; … its bottom …
+        move.w  band_box+2,d1
+        sub.w   d6,d1
+        move.w  band_box+6,d3
+        sub.w   band_box+2,d3
+        addq.w  #1,d3
+        moveq   #1,d2
+        bsr     fill_rect                       ; … its left …
+        move.w  band_box+4,d0
+        bsr     fill_rect                       ; … and its right
+        st      dirty
+.done:  movem.l (sp)+,d0-d7/a0/a3
+        rts
+
+; Z set if entry D7 of window A3 has been cut (Cmd+X) and not yet pasted
+is_cut: movem.l d0-d1/a0-a1,-(sp)
+        tst.w   fclip_has
+        beq.s   .no
+        tst.w   fclip_move
+        beq.s   .no
+        move.w  d7,d0                           ; its path, as the list of those cut has it
+        bsr     entry_name
+        move.l  a0,-(sp)
+        lea     cut_buf,a1
+        bsr     win_dir
+        move.l  (sp)+,a0
+        bsr     copy_str
+        moveq   #0,d1
+.each:  cmp.w   clip_list,d1
+        bhs.s   .no
+        move.w  d1,d0
+        mulu.w  #FL_ITEM,d0
+        lea     clip_list+2,a0
+        add.l   d0,a0
+        lea     cut_buf,a1
+        bsr     same_text
+        beq.s   .yes
+        addq.w  #1,d1
+        bra.s   .each
+.no:    moveq   #1,d0                           ; (Z clear)
+.yes:   movem.l (sp)+,d0-d1/a0-a1               ; (the flags kept)
+        rts
+
+; D0, D1, D2 × D3 on the canvas faded: every other pixel the window's white (a file cut)
+fade_rect:
+        movem.l d0-d7/a0,-(sp)
+        move.w  d1,d5                           ; the row
+        add.w   d1,d3                           ; (the bottom)
+        add.w   d0,d2                           ; (the right)
+.row:   cmp.w   d3,d5
+        bge.s   .done
+        cmp.w   clip_y0,d5
+        blt.s   .nextrow
+        cmp.w   clip_y1,d5
+        bge.s   .done
+        move.l  cv_buf,a0
+        moveq   #0,d6
+        move.w  d5,d6
+        mulu.w  cv_stride,d6
+        add.l   d6,a0
+        move.w  d0,d4                           ; every other pixel, the next row the others
+        move.w  d5,d6
+        eor.w   d4,d6
+        btst    #0,d6
+        beq.s   .col
+        addq.w  #1,d4
+.col:   cmp.w   d2,d4
+        bge.s   .nextrow
+        cmp.w   clip_x0,d4
+        blt.s   .skip
+        cmp.w   clip_x1,d4
+        bge.s   .nextrow
+        move.b  #C_WHITE,(a0,d4.w)
+.skip:  addq.w  #2,d4
+        bra.s   .col
+.nextrow:
+        addq.w  #1,d5
+        bra.s   .row
+.done:  movem.l (sp)+,d0-d7/a0
+        rts
+
 ; Into the list A1: window A3's entry D0 alone, or (D0 −1, or D0 one of them) all those chosen
 gather:
         movem.l d0-d7/a0-a2,-(sp)
@@ -6670,6 +6884,16 @@ clicked:
 ; The button let go
 release:
         movem.l d0-d1/a0/a3,-(sp)
+        cmp.w   #DRAG_BAND,drag                 ; a band let go: those in it stay chosen, it goes
+        bne.s   .notband
+        move.w  drag_win,d0
+        bsr     win_ptr
+        tst.w   W_FLAGS(a0)
+        beq     .end
+        bsr     render_window
+        st      dirty
+        bra     .end
+.notband:
         cmp.w   #DRAG_ICON,drag                 ; an icon let go: where it went
         bne.s   .noticon
         tst.w   dragging
@@ -7658,6 +7882,21 @@ try_names:
         rts
 
 ; Every folder window read again, each keeping its choice by name; one whose folder is gone closes
+; Every folder window drawn again, as it is
+render_folders:
+        movem.l d0/a0,-(sp)
+        moveq   #MAX_WIN-1,d0
+.win:   bsr     win_ptr
+        tst.w   W_FLAGS(a0)
+        beq.s   .next
+        cmp.w   #KIND_FOLDER,W_KIND(a0)
+        bne.s   .next
+        bsr     render_window
+.next:  dbf     d0,.win
+        st      dirty
+        movem.l (sp)+,d0/a0
+        rts
+
 reload_folders:
         movem.l d0-d2/a0-a3,-(sp)
         moveq   #0,d2
@@ -7882,6 +8121,7 @@ file_clip:
         moveq   #1,d0
 .kept:  move.w  d0,fclip_move
         move.w  #1,fclip_has
+        bsr     render_folders                  ; (those cut faded, those before no longer)
         bra     .done
 .paste: tst.w   fclip_has
         beq     .cannot
@@ -7951,14 +8191,22 @@ file_clip:
 
 ; Window A3's chosen entry moved to the Trash, and the one that takes its place chosen
 to_trash:
-        movem.l d0-d4/a0-a1,-(sp)
+        movem.l d0-d4/d7/a0-a1,-(sp)
         bsr     is_trash
         beq.s   .cannot
         move.w  W_SEL(a3),d4
         bmi.s   .cannot
-        move.w  d4,d0
-        bsr     entry_source
+        moveq   #-1,d0                          ; all those chosen
+        lea     drag_list,a1
+        bsr     gather
         bsr     make_trash
+        moveq   #0,d7
+.each:  cmp.w   drag_list,d7
+        bhs.s   .moved
+        move.w  d7,d0
+        lea     drag_list,a1
+        bsr     take                            ; → src_buf, name_buf, D3
+        addq.w  #1,d7
         lea     dst_dir,a1
         lea     txt_trash_top,a0
         bsr     copy_str
@@ -7967,9 +8215,10 @@ to_trash:
         moveq   #1,d2
         bsr     try_names
         tst.l   d0
-        bne.s   .cannot
+        bne.s   .each                           ; (one that cannot be moved: the others are)
         bsr     followed                        ; windows on it go with it into the Trash
-        bsr     reload_folders
+        bra.s   .each
+.moved: bsr     reload_folders
         move.w  W_COUNT(a3),d0
         cmp.w   d0,d4
         blo.s   .keep
@@ -7982,7 +8231,7 @@ to_trash:
         bra.s   .done
 .cannot:
         bsr     beep
-.done:  movem.l (sp)+,d0-d4/a0-a1
+.done:  movem.l (sp)+,d0-d4/d7/a0-a1
         rts
 
 ; ── A name edited where it is ─────────────────────────────────────────────
@@ -8759,15 +9008,30 @@ drop_icon:
         st      dirty
         tst.w   d4
         beq     .done
-        cmp.w   #7,d4                           ; onto an app's window: given to it
-        bne.s   .notplayer
+        cmp.w   #7,d4                           ; onto an app's window: given to it, the one
+        bne.s   .notplayer                      ; pressed, or all those chosen if it is one of them
         move.w  drag_win,d0
         bsr     win_ptr
         move.l  a0,a3
-        move.w  drag_entry,d0
-        cmp.w   W_COUNT(a3),d0
+        move.w  drag_entry,d7
+        cmp.w   W_COUNT(a3),d7
         bhs     .done
-        bsr     entry_path                      ; → A0, D1 its icon
+        bsr     is_chosen
+        bne.s   .lone
+        moveq   #0,d7
+.give:  cmp.w   W_COUNT(a3),d7
+        bhs     .done
+        bsr     is_chosen
+        bne.s   .notgiven
+        move.w  d7,d0
+        bsr     entry_path                      ; → A0
+        move.w  d5,d0
+        bsr     app_drop
+.notgiven:
+        addq.w  #1,d7
+        bra.s   .give
+.lone:  move.w  d7,d0
+        bsr     entry_path
         move.w  d5,d0
         bsr     app_drop
         bra     .done
@@ -12423,6 +12687,11 @@ fclip_has:  ds.w    1                           ; a file cut or copied, to be pa
 fclip_move: ds.w    1                           ; (1 cut: moved)
 drag_list:  ds.w    1                           ; the files dragged: how many, and each
             ds.b    FL_MAX*FL_ITEM
+band_last:  ds.l    1                           ; the band: the pointer when it was drawn last
+band_x:     ds.w    1                           ; where it was pressed (y in all the contents)
+band_y:     ds.w    1
+band_box:   ds.w    4                           ; left, top, right, bottom
+cut_buf:    ds.b    PATH_MAX*2                  ; an entry's path, to find it among those cut
 clip_list:  ds.w    1                           ; the files cut or copied
             ds.b    FL_MAX*FL_ITEM
 ctx_at_x:   ds.w    1                           ; where it opens: at the pointer, or under a box
