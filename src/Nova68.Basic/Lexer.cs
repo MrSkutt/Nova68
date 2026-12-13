@@ -72,7 +72,13 @@ public static class Lexer
             {
                 var start = p;
                 while (p < s.Length && (char.IsAsciiLetterOrDigit(s[p]) || s[p] == '_')) p++;
-                if (p < s.Length && s[p] is '$' or '%' or '#') p++;
+                // A control's property in an app: Name.Text, Name.Value (one name, a dot in it)
+                if (p + 1 < s.Length && s[p] == '.' && char.IsAsciiLetter(s[p + 1]))
+                {
+                    p++;
+                    while (p < s.Length && (char.IsAsciiLetterOrDigit(s[p]) || s[p] == '_')) p++;
+                }
+                else if (p < s.Length && s[p] is '$' or '%' or '#') p++;
                 var word = s[start..p].ToUpperInvariant();
                 if (word == "REM") return;
                 // &H hex is handled below; here only names

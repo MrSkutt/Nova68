@@ -104,6 +104,7 @@ END PROC
 
 - **Its controls:** each with a name in the form is a constant, `ID_` and its name in capitals (`ID_COUNT`), read from the form as the program is built, as the designer's `x_form.i` names them for assembler.
 - **Presses:** `PROC Name_Click` is called when the control named Name is pressed. A box to tick has been ticked (or not), segments have their new choice and a slider its new value before it is called; a slider held calls it again as it moves.
+- **`Name.Text` and `Name.Value`** are a control's text and value, by its name: `Answer.Text = "Hello, " & Name.Text`, `IF Loud.Value THEN …`, `Speed.Value = 500`. They are the same as the ways below.
 - **`CONTROL TEXT id, text$`** changes a control's text (a label's, a button's, a field's); **`CONTROL VALUE id, n`** its value (a box ticked, the segment chosen, the slider's 0–1000); **`CONTROL(id)`** is its value. The window is drawn again when they have changed.
 - **Fields:** a field pressed has the cursor, and what is typed goes into it (Backspace takes a letter away). `PROC Name_Change` is called after each change, `PROC Name_Enter` at Return; **`CONTROL$(id)`** is a control's text.
 - **Keys:** those that do not go into a field come to **`PROC Key(C%, K%)`**: once for the character typed (C% it, K% 0) and once for the key (C% 0, K% its code). **`KEYCODE("Esc")`** is a key's code, by the names `KEYSTATE` knows.

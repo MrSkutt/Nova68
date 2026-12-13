@@ -252,7 +252,26 @@ public sealed class CodeGen
 
     private void Var(string name)
     {
-        if (!_program.Constants.ContainsKey(name)) _vars.TryAdd(name, TypeOfName(name));
+        if (!_program.Constants.ContainsKey(name) && !name.Contains('.')) _vars.TryAdd(name, TypeOfName(name));
+    }
+
+    /// <summary>
+    /// Name.Text or Name.Value in an app: the control of its form named so (its id), and the property's
+    /// type: Text a text, Value a whole number (a box ticked, the segment chosen, the slider's 0–1000).
+    /// </summary>
+    private (int Id, BType Type) Property(string name, int line)
+    {
+        var dot = name.IndexOf('.');
+        var (control, property) = (name[..dot], name[(dot + 1)..]);
+        if (_app is null) throw new BasicError(line, $"{name}: a control's property is for an app (APP \"window.form\" first)");
+        var c = _app.Controls.Where(c => IdName(c.Name) == control).Select(c => (int?)c.Id).FirstOrDefault()
+            ?? throw new BasicError(line, $"The form has no control named {control}");
+        return property switch
+        {
+            "TEXT" => (c, BType.Str),
+            "VALUE" => (c, BType.Int),
+            _ => throw new BasicError(line, $"A control has .Text and .Value, not .{property}"),
+        };
     }
 
     /// <summary>Variables, arrays, labels and DATA, through the whole program.</summary>
@@ -1527,6 +1546,7 @@ public sealed class CodeGen
     private BType TargetType(Expr target) => target switch
     {
         VarExpr v when _program.Constants.ContainsKey(v.Name) => throw new BasicError(v.Line, $"{v.Name} is a CONST and cannot change"),
+        VarExpr v when v.Name.Contains('.') => Property(v.Name, v.Line).Type,
         VarExpr v => TypeOfName(v.Name),
         CallExpr c when _arrays.TryGetValue(c.Name, out var a) => a.Type,
         CallExpr c => throw new BasicError(c.Line, $"{c.Name} is not an array (create it with DIM)"),
@@ -1566,6 +1586,23 @@ public sealed class CodeGen
     /// <summary>Stores the value in D0/FP0/A0 (already of the target's type).</summary>
     private void StoreResult(Expr target, BType type)
     {
+        if (target is VarExpr p && p.Name.Contains('.'))
+        {
+            // A control's property: CONTROL TEXT / CONTROL VALUE
+            var (id, _) = Property(p.Name, p.Line);
+            if (type == BType.Str)
+            {
+                Emit($"        move.l  #{id},d0");
+                Emit("        bsr     rt_ctl_text");
+            }
+            else
+            {
+                Emit("        move.l  d0,d1");
+                Emit($"        move.l  #{id},d0");
+                Emit("        bsr     rt_ctl_value");
+            }
+            return;
+        }
         if (target is VarExpr v)
         {
             StoreReg(VarLabel(v.Name), type);
@@ -1723,6 +1760,7 @@ public sealed class CodeGen
             case StrExpr: return BType.Str;
             case VarExpr v when _program.Constants.TryGetValue(v.Name, out var c): return TypeOf(c);
             case VarExpr v when IsBuiltinName(v.Name): return BuiltinTypes[v.Name];
+            case VarExpr v when v.Name.Contains('.'): return Property(v.Name, v.Line).Type;
             case VarExpr v: return TypeOfName(v.Name);
             case CallExpr c when _arrays.TryGetValue(c.Name, out var a): return a.Type;
             case CallExpr c when _procs.ContainsKey(c.Name): return TypeOfName(c.Name);
@@ -1784,6 +1822,13 @@ public sealed class CodeGen
                 return Eval(c);
             case VarExpr v when IsBuiltinName(v.Name):
                 return Builtin(new CallExpr(v.Line, v.Name, []));
+            case VarExpr v when v.Name.Contains('.'):
+            {
+                var (id, type) = Property(v.Name, v.Line);
+                Emit($"        move.l  #{id},d0");
+                Emit(type == BType.Str ? "        bsr     rt_ctl_gets" : "        bsr     rt_ctl_get");
+                return type;
+            }
             case VarExpr v:
             {
                 var type = TypeOfName(v.Name);
