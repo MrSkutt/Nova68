@@ -1,0 +1,104 @@
+# The system, the timer and files
+
+## Interrupts and the frame counter
+
+The system registers turn interrupts on and off and count frames. A program that wants its own vblank routine puts it at vector `$78` and sets bit 6 of `SYS_IRQ_ENABLE`; one that is happy with the ROM's gives it a hook instead:
+
+```asm
+        lea     every_frame,a0
+        rom     ROM_SETVBLHOOK                  ; called on each vertical blank
+        ; …
+every_frame:
+        addq.l  #1,ticks                        ; keep every register it uses
+        rts
+```
+
+## The timer
+
+The timer interrupts on level 5 with a period counted in audio samples, so music driven by it stays exactly in time with the sound. With `TIMER_SYNC` the sound waits at the tick's sample until the interrupt is acknowledged, so what the routine writes to the sound chip is heard right on the tick. `SYS_TIMER_TEMPO` sets the period from a ProTracker tempo. The tracker player uses it; while a song plays, it is the player's.
+
+## Files
+
+The drive is the program's folder on the computer. The ROM's file calls (`ROM_OPEN`, `ROM_READ`, `ROM_WRITE`, `ROM_SEEK`, `ROM_CLOSE`, `ROM_LOAD`) are the easy way to it; they use the host interface underneath.
+
+```asm
+        lea     name,a0
+        lea     buffer,a1
+        move.l  #65536,d1                       ; at most
+        rom     ROM_LOAD                        ; → D0 = bytes, or a negative error
+        tst.l   d0
+        bmi     not_found
+        ; …
+name:   dc.b    "level1.dat",0
+```
+
+### System registers – $FF00 0000
+
+| Offset | Name | Size | Access | Description |
+| --- | --- | --- | --- | --- |
+| $00 | SYS_ID | L | R | `$4E363801`: "N68" + version 1 |
+| $10 | IRQ_PENDING | L | R / W1C | Bit *n* = an interrupt on level *n* is pending. Write 1 to a bit to acknowledge it |
+| $14 | IRQ_ENABLE | L | RW | Bit *n* = level *n* may reach the CPU. Bit 0 is unused |
+| $18 | FRAME_COUNT | L | R | Frames since reset |
+| $20 | TIMER_CTRL | L | RW | Bit 0 = timer running, bit 1 = audio sync, bit 2 = first tick at once on start. When bit 0 goes from 0 to 1 the counter restarts |
+| $24 | TIMER_PERIOD | L | RW | The period in audio samples (48 kHz), 16.16 fixed point, at least 1. Applies from the next tick. 960 after reset |
+| $28 | TIMER_TICKS | L | R | Ticks since the timer was started |
+| $2C | TIMER_TEMPO | L | RW | ProTracker tempo (integer). Sets the period to the sample rate / (tempo · 0.4), computed exactly as AMOS Like Basic does. Reads as 0 when the period was written directly |
+| $30 | RESET | L | R | How the machine last started: 0 switched on, or a hard reset (Shift+F12, the memory cleared); 1 a reset (F12, the memory as it was). NovaOS opens its saved desktop at 0, and the windows as they were at 1 |
+
+#### The timer
+
+The timer interrupts on level 5 (vector $74). It counts in audio samples rather than CPU cycles, so music played from the timer stays exactly in time with the sound.
+
+- **The tick counter** works like the tracker in AMOS Like Basic: for each sample a counter goes down by 1, and when it reaches 0 or below there is a tick and the period is added.
+- **The first tick** therefore comes ⌈period⌉ − 1 samples after the start, and tick *k* comes ⌈*k* · period⌉ − 1 samples after the start.
+- **Fractional periods** keep time without drifting. ProTracker tempo *T* gives *T* · 0.4 ticks per second, i.e. a period of 120 000 / *T* samples. Tempo 125 gives 960 and tempo 128 gives 937.5.
+- **Audio sync (bit 1):** when the timer ticks, audio rendering stops at the tick's sample until level 5 is acknowledged in IRQ_PENDING. Everything the interrupt routine writes to the sound chip before the acknowledgement is heard exactly on the tick's sample, however long the routine takes. So acknowledge last in the routine.
+
+Interrupts are level triggered. An interrupt stays pending until it is acknowledged in IRQ_PENDING, so an interrupt routine must acknowledge before `rte`:
+
+```asm
+vbl:    move.l  #$40,$ff000010      ; acknowledge level 6
+        rte
+```
+
+### File and host interface – $FF05 0000
+
+A folder on the host computer is mounted as a drive. The program writes the arguments and then the command, and the result is in HOST_RESULT straight away. Negative results are error codes.
+
+| Offset | Name | Size | Access | Description |
+| --- | --- | --- | --- | --- |
+| $00 | HOST_CMD | L | W | The command. It runs when the register is written |
+| $04 | HOST_ARG0 | L | RW | Argument 0 |
+| $08 | HOST_ARG1 | L | RW | Argument 1 |
+| $0C | HOST_ARG2 | L | RW | Argument 2 |
+| $10 | HOST_RESULT | L | R | Result of the last command |
+
+| Command | Name | ARG0 | ARG1 | ARG2 | Result |
+| --- | --- | --- | --- | --- | --- |
+| 1 | OPEN | Path (UTF-8, zero-terminated) | Mode | – | Handle 1–16 |
+| 2 | CLOSE | Handle | – | – | 0 |
+| 3 | READ | Handle | Buffer | Length | Bytes read, 0 at end of file |
+| 4 | WRITE | Handle | Buffer | Length | Bytes written |
+| 5 | SEEK | Handle | Position (signed) | 0 start, 1 current, 2 end | New position |
+| 6 | BOOTPATH | Buffer | Buffer size | – | Length of the start-up program's path, 0 = none |
+| 7 | DIRENTRY | Folder ("" = the top) | Index | Buffer (64 bytes) | Entry n of a folder on the drive: the folders first (`name/`), then the `.n68` programs, each in alphabetical order; hidden entries and `bin`/`obj` are left out. The length, 0 when there are no more |
+| 8 | SETDIR | Folder ("" = the top) | – | – | The current folder: relative paths start there, paths starting with `/` at the top. 0, or an error if it is not a folder. The ROM sets it to a program's folder before starting it, so a program finds its files beside it |
+| 9 | DIRINFO | Folder ("" = the top) | Index | Buffer (64 bytes) | Entry n of a folder, every file in it, for a file manager: the folders first (`name/`), then the files, each in alphabetical order; hidden entries and `bin`/`obj` left out. The buffer: the size (long, −1 for a folder), the time it was last changed (long, local time as seconds since 1970), then the name, UTF-8 and zero-terminated, at most 55 bytes. The name's length, 0 when there are no more |
+| 10 | TIME | 0, or a buffer (5 bytes) | – | – | The computer's clock, the local time: hours << 16 \| minutes << 8 \| seconds. With a buffer, the date in it: the year (word), the month, the day and the day of the week (0 = Sunday) |
+| 11 | MKDIR | Path | – | – | A new folder, in a folder that is there. 0 |
+| 12 | RENAME | Path | New path | – | A file or a folder renamed, or moved when the new path is in another folder. Nothing is replaced: a new path that is taken gives −9. 0 |
+| 13 | COPY | Path | The copy's path | – | A file copied, or a folder with everything in it. Nothing is replaced (−9), and a folder cannot be copied into itself (−6). 0 |
+| 14 | DELETE | Path | – | – | A file, or a folder with everything in it, deleted for good (NovaOS moves things to its Trash, the hidden folder `.trash` at the top, and only deletes when it is emptied). 0 |
+| 15 | BUILD | A source (`.bas` or `.s`) | Buffer (256 bytes) | – | The program beside it (the same name, `.n68`) built from it, unless it is newer than the source: 0 when it is ready, 1 while it is being built. The build happens as the frame goes on, so a program waits a frame (`ROM_WAITVBL`) and asks BUILT |
+| 16 | BUILT | – | – | – | The last BUILD: 1 while it is being built, 0 when it is built, −10 when the source has errors. Then the buffer holds the first error's line (long, 0 if it is not in the source itself) and the errors as text, a line each (`Line 12: …`), zero-terminated |
+| 17 | SONG | A song | Buffer | Its size | The song as an `.n68s`, the ROM player's format, into the buffer: an `.n68s` as it is, and a tracker song (`.amostrk`, its samples found beside it or in the folders above), a ProTracker module (`.mod`) or a FastTracker 2 module (`.xm`) made one, or a YM or SID song (`.ym`, `.sid`) made a register stream. As much as fits is copied; the answer is the whole length, so more than the size means it did not all fit. −22 if it is not a song that can be read. NovaOS's player and Basic's `TRACK LOAD` use it |
+| 18 | CLIPPUT | Text | Its length | – | Onto the clipboard, which the host keeps for every program (and through a reset): NovaOS's editor cuts and copies there |
+| 19 | CLIPGET | Buffer | Its size | – | The clipboard into the buffer, as much as fits; the answer is its whole length |
+| 20 | APPLOADED | An app's path | Where it was loaded | – | NovaOS tells the host where it has loaded an app, so that the editor's debugger finds the app's lines there (it may stop the machine just after, before the app runs). 0 |
+| 21 | SONGINFO | A song | Buffer | Its size | What the song's file says about itself, a line each (UTF-8): its kind, and its title, author, comment, year, the tracker it was made with, its instruments' or samples' names, as the file has them. The answer is its whole length; −22 if it is not a song. NovaOS's player shows it |
+
+- **Modes:** 0 read, 1 write (creates or empties), 2 read and write (existing file), 3 append (creates the file if it is missing).
+- **Paths** are relative to the mounted folder. Both `/` and `\` work as separators, and a leading `/` means the drive's root. Paths that point out of the folder give an access error.
+- **Buffers** must lie entirely in RAM.
+- **Error codes:** −1 not found, −2 bad handle, −3 access denied, −4 too many open files, −5 I/O error, −6 bad argument, −7 no drive mounted, −8 unknown command, −9 the name is taken, −10 the source has errors, −22 not a song (SONG).

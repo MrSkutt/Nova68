@@ -13,6 +13,7 @@
     apps/paint_icon.bin      Paint's, and apps/paint_tools.bin its tools (16 × 16 each)
     apps/monitor_icon.bin    the activity monitor's
     apps/find_icon.bin       Find's
+    apps/help_icon.bin       Help's
     pictures.bin   the pointers, the window buttons and NovaOS's star
     assets.i       their numbers and places, for the assembler
 
@@ -391,6 +392,22 @@ def icon_find():
         p.put(20 + i, 22 + i, 'bas'); p.put(21 + i, 22 + i, 'bas'); p.put(20 + i, 23 + i, 'bas')
     return p.outline()
 
+def icon_help():
+    """Help, an app: the manual, a blue book, its pages at the right, a ? on its cover."""
+    p = Pic(32, 32)
+    p.rect(8, 4, 19, 25, 'page')
+    p.line(26, 4, 26, 28, 'pageol')
+    for y in range(6, 28, 3): p.line(24, y, 25, y, 'line')
+    p.rrect(5, 3, 18, 26, 2, 'spin0')
+    p.rect(5, 3, 3, 26, 'fold2')
+    q = ['.###.', '#...#', '....#', '...#.', '..#..', '.....', '..#..']
+    for j, r in enumerate(q):
+        for i, b in enumerate(r):
+            if b == '#':
+                p.put(11 + i, 9 + j * 2, 'white'); p.put(12 + i, 9 + j * 2, 'white')
+                p.put(11 + i, 10 + j * 2, 'white'); p.put(12 + i, 10 + j * 2, 'white')
+    return p.outline()
+
 def paint_tools():
     """Paint's tools, 16 × 16 each: pencil, line, rectangle, filled rectangle, oval, filled oval,
     fill, picker."""
@@ -574,6 +591,7 @@ open(os.path.join('apps', 'terminal_icon.bin'), 'wb').write(icon_terminal().flat
 open(os.path.join('apps', 'paint_icon.bin'), 'wb').write(icon_paint().flat())
 open(os.path.join('apps', 'monitor_icon.bin'), 'wb').write(icon_monitor().flat())
 open(os.path.join('apps', 'find_icon.bin'), 'wb').write(icon_find().flat())
+open(os.path.join('apps', 'help_icon.bin'), 'wb').write(icon_help().flat())
 open(os.path.join('apps', 'paint_tools.bin'), 'wb').write(b''.join(t.flat() for t in paint_tools()))
 open('icons.bin', 'wb').write(b''.join(pic.flat() for _, pic in ICONS) + b''.join(small(pic).flat() for _, pic in ICONS))
 blob, offsets = b'', {}
