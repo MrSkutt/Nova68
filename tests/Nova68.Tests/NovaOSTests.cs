@@ -1396,6 +1396,70 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void The_Apps_menu_lists_system_apps_and_opens_one_or_brings_it_to_the_front()
+    {
+        var dir = DriveWith("a.txt", "a"u8.ToArray());
+        try
+        {
+            using var m = Boot(dir);
+            var loaded = new List<string>();
+            m.Host.AppLoaded += (path, _) => loaded.Add(path);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Click(int x, int y) { m.Input.MouseMove(x, y); Frames(40); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6); }
+            // Apps: Designer, Editor, Player (the drive's system/apps), an item 17 high from 3 under the bar
+            Click(215, 8);
+            Click(235, 18 + 3 + 2 * 17 + 8);                    // Player: opened
+            Assert.Equal(["/system/apps/player.app"], loaded);
+            Click(215, 8);
+            Click(235, 18 + 3 + 2 * 17 + 8);                    // again: brought to the front, not opened again
+            Assert.Single(loaded);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_Dock_icon_dragged_over_another_of_its_kind_changes_places_with_it()
+    {
+        var dir = DriveWith("a.txt", "a"u8.ToArray());
+        File.WriteAllText(Path.Combine(dir, "b.txt"), "b");
+        var cfg = new List<byte>("NOS8"u8.ToArray());           // the Dock: the drive, a.txt, b.txt; no windows
+        void Word(int v) { cfg.Add((byte)(v >> 8)); cfg.Add((byte)v); }
+        foreach (var v in new[] { 0, 0, 0, 1, 0, 0, 0, 0 }) Word(v);
+        cfg.AddRange(new byte[128]);
+        Word(2);
+        foreach (var name in new[] { "a.txt", "b.txt" })
+        {
+            var path = new byte[128];
+            System.Text.Encoding.ASCII.GetBytes(name).CopyTo(path, 0);
+            cfg.AddRange(path);
+        }
+        Word(0);
+        File.WriteAllBytes(Path.Combine(dir, "system", "novaos.cfg"), [.. cfg]);
+        try
+        {
+            using var m = Boot(dir);
+            var loaded = new List<string>();
+            m.Host.AppLoaded += (path, _) => loaded.Add(path);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            List<string> Favourites()
+            {
+                var b = File.ReadAllBytes(Path.Combine(dir, "system", "novaos.cfg"));
+                var at = 4 + 8 * 2 + 128;
+                return Enumerable.Range(0, b[at] << 8 | b[at + 1]).Select(i => System.Text.Encoding.ASCII.GetString(b, at + 2 + i * 128, 128).Split('\0')[0]).ToList();
+            }
+            // the Dock, centred: four icons 40 apart from 233 (a.txt at 273, b.txt at 313), its top at 315
+            m.Input.MouseMove(293, 335); Frames(40);
+            m.Input.MouseButton(0, true); Frames(2);
+            m.Input.MouseMove(313, 335); Frames(2);
+            m.Input.MouseMove(333, 335); Frames(2);             // over b.txt: a.txt there
+            m.Input.MouseButton(0, false); Frames(20);
+            Assert.Equal(["b.txt", "a.txt"], Favourites());
+            Assert.Empty(loaded);                               // (not opened as it was let go)
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void A_click_on_the_menu_bar_right_of_the_last_menu_opens_none()
     {
         var dir = DriveWith("x", []);
@@ -1410,11 +1474,11 @@ public class NovaOSTests
                 m.Input.MouseButton(0, false); Frames(4);
             }
             bool Open() => Enumerable.Range(150, 200).Any(x => Pixel(m, x, 2) == 0x3478F6);   // a menu's name lit
-            Click(215, 8);                                      // right of View, the last
+            Click(245, 8);                                      // right of Apps, the last
             Assert.False(Open());
             Click(560, 8);
             Assert.False(Open());
-            Click(176, 8);                                      // View itself
+            Click(215, 8);                                      // Apps itself
             Assert.True(Open());
         }
         finally { Directory.Delete(dir, true); }
