@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The Apps menu shows each app's icon before its name. The File menu is whole again: it had grown taller than the 256 lines NovaOS drew menus into, and its bottom showed whatever came after them (512 now).
 - NovaOS has an Apps menu: the apps in `system/apps`, read as it opens; one chosen opens, or its window comes to the front. A Dock icon dragged over another of its kind (a favourite, or a window put away) takes its place, kept in novaos.cfg.
 - The calculator is one of NovaOS's apps, in `HD/system/apps` with an icon of its own (from `HD/examples/apps/calculator`).
 - The calculator is one to use: decimal numbers (the FPU's, twelve digits shown, powers of ten for the very large and small), + − × ÷ and = again, %, √, x², 1/x, +/−, a memory (MC, MR, M+, M−), C, CE and <-, what waits shown above the number, typed or pressed, Cmd+C and Cmd+V. NovaOS opens an app's window above the Dock (as high as it goes).

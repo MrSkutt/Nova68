@@ -73,7 +73,7 @@ FL_DIR          equ     (FL_NAME+80)            ; … and whether it is a folder
 FL_ITEM         equ     (FL_DIR+2)
 DOUBLE          equ     28                      ; frames between the clicks of a double-click
 MENU_BUF_W      equ     256
-MENU_BUF_H      equ     256
+MENU_BUF_H      equ     512                     ; (File's is taller than 256)
 ITEM_H          equ     17
 SEP_H           equ     7
 SPR_POINTER     equ     255
@@ -1447,6 +1447,10 @@ measure_menu:
         lea     line_buf,a0
         bsr     text_width
         add.w   #30,d0
+        cmp.w   #APPS_MENU,menu_open            ; (Apps: an icon before it)
+        bne.s   .wider
+        add.w   #14,d0
+.wider:
         cmp.l   #0,a1
         beq.s   .nokeys
         move.w  d0,-(sp)
@@ -1533,10 +1537,31 @@ render_menu:
 .tick:  bsr     draw_pic
         movem.l (sp)+,d2/a0
 .unchecked:
+        moveq   #14,d4                          ; (its name's x)
+        cmp.w   #APPS_MENU,menu_open            ; Apps: each app's small icon before its name
+        bne.s   .noicon
+        cmp.w   #ACT_APP0,d5
+        blo.s   .noicon
+        movem.l d0-d3/a0-a1,-(sp)
+        move.w  d5,d0
+        sub.w   #ACT_APP0,d0
+        mulu.w  #32,d0
+        lea     apps_files,a0
+        add.l   d0,a0
+        lea     apps_dir,a1
+        bsr     file_icon_small                 ; → A0
+        moveq   #6,d0
+        move.w  d6,d1
+        moveq   #16,d2
+        moveq   #16,d3
+        bsr     draw_pic
+        movem.l (sp)+,d0-d3/a0-a1
+        moveq   #28,d4
+.noicon:
         move.l  a1,-(sp)
         bsr     menu_label                      ; its name, and its keys at the right
         lea     line_buf,a0
-        moveq   #14,d0
+        move.w  d4,d0
         move.w  d6,d1
         addq.w  #(ITEM_H-FONT_H)/2,d1
         moveq   #0,d3
