@@ -301,6 +301,7 @@ again:  move.l  heap_start,heap                 ; (from here again in a new scre
         lea     empty,a0                        ; the first time (nothing kept): the drive's window
         bsr     open_window
 .loaded:
+        bsr     boot_app                        ; (started for an app: it opened)
         bsr     apply_settings
         clr.w   dock_off                        ; the Dock: out, or away if it hides
         tst.w   dock_hide
@@ -4412,6 +4413,33 @@ plane_pixel:
 ; Apps: programs (.app) in a window of their own, which NovaOS calls with what happens to it
 ; ════════════════════════════════════════════════════════════════════════
 
+; NovaOS switched on to open an app (the host's start-up program is an .app, as the editor runs one):
+; it opened, unless it is open already
+boot_app:
+        movem.l d0/a0-a1/a3,-(sp)
+        tst.l   entry_kind                      ; (only when switched on, not after a program)
+        bne.s   .done
+        move.l  #run_path,HOST+HOST_ARG0
+        move.l  #PATH_MAX,HOST+HOST_ARG1
+        move.l  #HOST_BOOTPATH,HOST+HOST_CMD
+        tst.l   HOST+HOST_RESULT
+        ble.s   .done
+        lea     run_path,a0
+        cmp.b   #'/',(a0)
+        bne.s   .path
+        addq.l  #1,a0
+.path:  lea     ext_app,a1
+        bsr     has_ext
+        bne.s   .done
+        move.l  a0,-(sp)
+        bsr     find_app
+        move.l  (sp)+,a0
+        tst.l   d0
+        bpl.s   .done
+        bsr     open_app
+.done:  movem.l (sp)+,d0/a0-a1/a3
+        rts
+
 ; Opens the app A0 (from the drive's top) in a window of its own: in the middle of the screen, or,
 ; one that is sized, cascaded as folders are → app_opened = its number, or −1
 open_app:
@@ -4498,6 +4526,9 @@ load_app:
         move.l  W_APP(a3),a0
         cmp.l   #"NAPP",APP_MAGIC(a0)
         bne.s   .no
+        move.l  #app_path,HOST+HOST_ARG0        ; where it is, told to the host (the editor's debugger)
+        move.l  a0,HOST+HOST_ARG1
+        move.l  #HOST_APPLOADED,HOST+HOST_CMD
         move.l  d1,W_APPLEN(a3)
         move.w  APP_W(a0),d0
         addq.w  #2,d0

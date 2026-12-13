@@ -1301,6 +1301,49 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void An_app_as_the_start_up_program_opens_in_NovaOS_which_tells_where_it_is()
+    {
+        // as the editor runs an app: its folder the drive, NovaOS from a system folder beside it
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-app-{Guid.NewGuid():N}");
+        var system = Path.Combine(Path.GetTempPath(), $"nova68-sys-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        Directory.CreateDirectory(Path.Combine(system, "apps"));
+        File.Copy(Path.Combine(Root(), "HD", "examples", "apps", "calculator", "calculator.app"), Path.Combine(dir, "calc.app"));
+        File.Copy(Path.Combine(Root(), "HD", "system", "novaos.n68"), Path.Combine(system, "novaos.n68"));
+        try
+        {
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.SystemFolder = system;
+            m.Host.BootPath = "calc.app";
+            (string Path, uint Address)? loaded = null;
+            m.Host.AppLoaded += (path, address) => loaded = (path, address);
+            m.Reset();
+            for (var i = 0; i < 60; i++) m.RunFrame();
+            Assert.Equal("system/novaos.n68", System.Text.Encoding.ASCII.GetString(m.Bus.Ram, 0xC80, 64).Split('\0')[0]);
+            Assert.NotNull(loaded);
+            Assert.Equal("/calc.app", loaded.Value.Path);
+            Assert.Equal("NAPP"u8.ToArray(), m.Bus.Ram.AsSpan((int)loaded.Value.Address, 4).ToArray());
+            Assert.Contains(Enumerable.Range(230, 180), x => Pixel(m, x, 270) == 0x3478F6);    // its = key, on the accent
+            Assert.True(File.Exists(Path.Combine(system, "novaos.cfg")));                     // NovaOS's own, in that folder
+            // with a debugger: the machine stops as it is loaded, before it runs (the editor moves its lines there)
+            loaded = null;
+            m.Host.StopOnAppLoad = true;
+            m.Reset();
+            var stopped = false;
+            for (var i = 0; i < 120 && !stopped; i++) stopped = m.Run();
+            Assert.True(stopped);
+            Assert.NotNull(loaded);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+            Directory.Delete(system, true);
+        }
+    }
+
+    [Fact]
     public void A_click_on_the_menu_bar_right_of_the_last_menu_opens_none()
     {
         var dir = DriveWith("x", []);
