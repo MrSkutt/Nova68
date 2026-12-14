@@ -10,8 +10,8 @@
 ;   - music from the tracker in AMOS Like Basic, played by the ROM
 ;
 ; Everything is drawn in the back buffer and shown at the vertical blank, with a
-; line list for each buffer. make_data.py makes font.bin and tables.i from font.png,
-; and make_song.py the song (converted with nova68-convert).
+; line list for each buffer. make_data.py (in tools/assets/examples/asm/demo) makes font.bin and
+; tables.i from font.png, and make_song.py the song (converted with nova68-convert).
 ;
 ; Build:  rmac -p -m68040 -i../../../../sdk -o demo.n68 demo.s
 ; Run:    dotnet run --project ../../../../src/Nova68.Host -- demo.n68

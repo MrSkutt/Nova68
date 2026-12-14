@@ -42,7 +42,7 @@ The title is read each time the title bar is drawn, so an app may change it: the
 icon:   incbin  "myapp_icon.bin"   ; 1024 bytes
 ```
 
-The player's is drawn by `HD/system/make_assets.py`, as NovaOS's own icons are, into `HD/system/apps/player_icon.bin`.
+The player's is drawn by `tools/assets/system/make_assets.py`, as NovaOS's own icons are, into `HD/system/apps/player_icon.bin`.
 
 ## Its room
 

@@ -48,7 +48,7 @@
 ; The screen's size is the Control Panel's: 640 × 360, 1280 × 720 or 640 × 480. Everything is
 ; laid out from the video chip's size; a new size starts NovaOS again, its windows kept.
 ;
-; Build:  python3 make_assets.py   (the pictures, already made)
+; Build:  python3 tools/assets/system/make_assets.py   (the pictures, already made)
 ;         rmac -p -m68040 -i../../sdk -o novaos.n68 novaos.s
 
         include "nova68.i"
@@ -147,7 +147,11 @@ W_MAIN          equ     (W_APP+20)              ; L  … its app's first window 
 W_SUBTITLE      equ     (W_APP+24)              ; L  … a later one's title (the app's text), or 0 …
 W_FRESH         equ     (W_APP+28)              ; W  … opened while its app was called: drawn next …
 W_SHUT          equ     (W_APP+30)              ; W  … closed by its app: closed next
-W_SIZE          equ     (W_APP+32)
+W_SORT          equ     (W_APP+32)              ; W  a folder's order: SORT_NAME, SORT_SIZE, SORT_DATE
+W_SIZE          equ     (W_APP+34)
+SORT_NAME       equ     0                       ; by name (the drive's order), folders first
+SORT_SIZE       equ     1                       ; the largest first, folders first
+SORT_DATE       equ     2                       ; the newest first, folders first
 KIND_FOLDER     equ     1
 KIND_ABOUT      equ     2
 KIND_TEXT       equ     3                       ; (texts before the editor was an app: gone)
@@ -247,12 +251,16 @@ ACT_MON0        equ     (ACT_TUBE0+TUBES)       ; … and a monitor
 ACT_BACK        equ     (ACT_MON0+MONITORS)     ; back and forward in the folder in front
 ACT_FWD         equ     (ACT_BACK+1)
 ACT_FIND        equ     (ACT_FWD+1)             ; (a menu at the pointer's) Find, in a folder
+ACT_SORTNAME    equ     (ACT_FIND+1)            ; the folder in front by name, size or date
+ACT_SORTSIZE    equ     (ACT_FIND+2)
+ACT_SORTDATE    equ     (ACT_FIND+3)
 BACK_X          equ     64                      ; the back button in a folder window's title bar
 
 ; what the menu bar holds
 MENUS           equ     7                       ; NovaOS's six, and the one an app in front has
 APPS_MENU       equ     5                       ; Apps: those in system/apps, read as it opens
 APP_SLOT        equ     6                       ; (the app's: there when bar_menus is 7)
+APP_GAP         equ     16                      ; the room between NovaOS's menus and the app's
 APPS_MAX        equ     20                      ; the apps the Apps menu lists, at most
 ACT_NOAPPS      equ     99                      ; (its item when there are none)
 ACT_APP0        equ     100                     ; its items: an app opened
@@ -438,8 +446,8 @@ allocate:
         movem.l (sp)+,d0-d2/a0
         rts
 
-; The line list: on every line colour 0, the desktop, 1 its shadow, and the square behind an icon
-; chosen on it: a gradient down the screen, the theme's
+; The line list: on every line colour 0, the desktop, 1 its shadow, the square behind an icon
+; chosen on it, and the logo's light and its edge: a gradient down the screen, the theme's
 build_list:
         movem.l d0-d7/a0-a1,-(sp)
         lea     themes,a1
@@ -453,13 +461,13 @@ build_list:
         lsl.l   #8,d6
         divu.w  scr_h,d6
         moveq   #0,d0
-        bsr.s   .part
+        bsr     .part
         move.l  d1,d3
         moveq   #1,d0
-        bsr.s   .part
+        bsr     .part
         move.l  d1,d4
         moveq   #2,d0
-        bsr.s   .part
+        bsr     .part
         move.l  d1,d5
         move.l  d3,d0                           ; the desktop: $FF, red, green, blue
         swap    d0
@@ -477,6 +485,12 @@ build_list:
         moveq   #6,d0                           ; a chosen icon's square: 3/4, a little darker
         moveq   #C_DESKSEL,d1
         bsr.s   .shade
+        moveq   #3,d0                           ; the logo: 3/8 of the way to white, its edge 1/8
+        moveq   #C_DESKLIGHT,d1
+        bsr     .tint
+        moveq   #1,d0
+        moveq   #C_DESKGLOW,d1
+        bsr     .tint
         addq.w  #1,d7
         cmp.w   scr_h,d7
         blo.s   .line
@@ -503,6 +517,37 @@ build_list:
         move.w  d1,(a0)+
         move.l  d2,(a0)+
         movem.l (sp)+,d1-d5
+        rts
+; Colour D1 on this line (D7): the desktop's D3, D4, D5 (red, green, blue) D0 eighths of the way
+; to white
+.tint:  movem.l d1-d6,-(sp)
+        move.l  #255,d6
+        sub.l   d3,d6
+        mulu.w  d0,d6
+        lsr.l   #3,d6
+        add.l   d6,d3
+        move.l  #255,d6
+        sub.l   d4,d6
+        mulu.w  d0,d6
+        lsr.l   #3,d6
+        add.l   d6,d4
+        move.l  #255,d6
+        sub.l   d5,d6
+        mulu.w  d0,d6
+        lsr.l   #3,d6
+        add.l   d6,d5
+        move.l  d3,d2
+        swap    d2
+        lsl.l   #8,d4
+        or.l    d4,d2
+        or.l    d5,d2
+        or.l    #$FF000000,d2
+        move.w  d7,(a0)+
+        lsl.w   #2,d1
+        add.w   #VID_PALETTE,d1
+        move.w  d1,(a0)+
+        move.l  d2,(a0)+
+        movem.l (sp)+,d1-d6
         rts
 ; Part D0 (red, green, blue) of the theme at D6 / 256 down → D1
 .part:  moveq   #0,d1
@@ -1111,7 +1156,17 @@ render_desktop:
         move.w  scr_w,d2
         move.w  scr_h,d3
         bsr     draw_desk_pic
-        bsr     drive_place                     ; the drive, at the top right
+        tst.w   desk_has                        ; no picture: NovaOS's logo, at the bottom right
+        bne.s   .pic
+        lea     pictures+P_LOGO,a0
+        move.w  scr_w,d0
+        sub.w   #P_LOGO_W+22,d0
+        move.w  scr_h,d1
+        sub.w   #P_LOGO_H+18,d1
+        move.w  #P_LOGO_W,d2
+        moveq   #P_LOGO_H,d3
+        bsr     draw_pic
+.pic:   bsr     drive_place                     ; the drive, at the top right
         lea     icons+(I_DRIVE*1024),a0
         lea     txt_drive,a1
         moveq   #1,d6
@@ -1291,6 +1346,16 @@ render_bar:
         addq.w  #1,d7
         cmp.w   bar_menus,d7
         blo.s   .menu
+        cmp.w   #APP_SLOT,bar_menus             ; an app's menu: a line before it
+        bls.s   .clock
+        move.w  menu_x+(APP_SLOT*2),d0
+        sub.w   #APP_GAP/2+9,d0
+        moveq   #5,d1
+        moveq   #1,d2
+        moveq   #MENU_H-11,d3
+        moveq   #C_BORDER,d4
+        bsr     fill_rect
+.clock:
         ; the clock
         lea     clock_text,a0
         moveq   #0,d3
@@ -1311,7 +1376,10 @@ layout_menus:
         lea     menu_x,a2
         moveq   #34,d1                          ; after the star
         moveq   #0,d2
-.menu:  move.w  d1,(a2)+
+.menu:  cmp.w   #APP_SLOT,d2                    ; (the app's: apart from NovaOS's, a line between)
+        bne.s   .place
+        add.w   #APP_GAP,d1
+.place: move.w  d1,(a2)+
         move.l  (a1)+,a0
         moveq   #0,d3
         tst.w   d2
@@ -1605,7 +1673,7 @@ render_menu:
         moveq   #28,d4
 .noicon:
         move.l  a1,-(sp)
-        bsr     menu_label                      ; its name, and its keys at the right
+        jsr     menu_label                      ; its name, and its keys at the right
         lea     line_buf,a0
         move.w  d4,d0
         move.w  d6,d1
@@ -1971,8 +2039,84 @@ load_folder:
         cmp.w   #MAX_ENTRIES,d2
         blo.s   .entry
 .done:  move.w  d2,W_COUNT(a0)
+        bsr     sort_entries
         tst.l   d0                              ; N: not there
         movem.l (sp)+,d0-d2/a1-a2
+        rts
+
+; Window A0's entries in its order (W_SORT): by name as the drive gives them, or the largest or the
+; newest first; folders first, each kind as it was among equals (it moves an entry only past those
+; it goes before)
+sort_entries:
+        movem.l d0-d7/a1-a4,-(sp)
+        move.w  W_SORT(a0),d7
+        beq     .done
+        move.l  W_ENT(a0),a1
+        move.w  W_COUNT(a0),d6
+        moveq   #1,d5                           ; this one: in among those before it
+.outer: cmp.w   d6,d5
+        bhs     .done
+        moveq   #0,d0
+        move.w  d5,d0
+        lsl.l   #6,d0                           ; (ENTRY bytes each)
+        lea     (a1,d0.l),a2
+        lea     sort_tmp,a3
+        moveq   #ENTRY/4-1,d0
+.keep:  move.l  (a2)+,(a3)+
+        dbf     d0,.keep
+        move.w  d5,d4                           ; where it goes
+.inner: tst.w   d4
+        beq     .place
+        moveq   #0,d0
+        move.w  d4,d0
+        subq.l  #1,d0
+        lsl.l   #6,d0
+        lea     (a1,d0.l),a2                    ; the one before
+        move.l  sort_tmp,d1                     ; sizes (−1 a folder)
+        move.l  (a2),d2
+        tst.l   d2
+        bmi     .place                          ; (a folder before it: stays)
+        tst.l   d1
+        bmi     .before                         ; (a folder after a file: before it)
+        cmp.w   #SORT_SIZE,d7
+        beq     .size
+        move.l  sort_tmp+4,d1                   ; (by date: their times)
+        move.l  4(a2),d2
+.size:  cmp.l   d2,d1
+        bls     .place
+.before:
+        lea     ENTRY(a2),a4                    ; the one before one further on
+        moveq   #ENTRY/4-1,d0
+.move:  move.l  (a2)+,(a4)+
+        dbf     d0,.move
+        subq.w  #1,d4
+        bra     .inner
+.place: moveq   #0,d0
+        move.w  d4,d0
+        lsl.l   #6,d0
+        lea     (a1,d0.l),a2
+        lea     sort_tmp,a3
+        moveq   #ENTRY/4-1,d0
+.put:   move.l  (a3)+,(a2)+
+        dbf     d0,.put
+        addq.w  #1,d5
+        bra     .outer
+.done:  movem.l (sp)+,d0-d7/a1-a4
+        rts
+
+; Window A3, a folder, in order D0 (SORT_…): read again in it, drawn
+sort_folder:
+        movem.l d0/a0,-(sp)
+        cmp.w   W_SORT(a3),d0
+        beq.s   .done
+        move.w  d0,W_SORT(a3)
+        st      cfg_dirty
+        move.l  a3,a0
+        bsr     load_folder
+        move.w  #-1,W_SEL(a3)
+        bsr     render_window
+        st      dirty
+.done:  movem.l (sp)+,d0/a0
         rts
 
 ; Window A0 drawn into its picture: its frame, title bar, close button, contents and sizing corner
@@ -2688,6 +2832,39 @@ content_box:
         sub.w   #TITLE_H+1,d3
         rts
 
+; A press at D0, D1 in window A3: on a folder's list's header, the folder in that column's order
+; (Z set); else Z clear
+head_press:
+        movem.l d0-d5,-(sp)
+        cmp.w   #KIND_FOLDER,W_KIND(a3)
+        bne.s   .no
+        tst.w   W_VIEW(a3)
+        beq.s   .no
+        move.w  d0,d4
+        move.w  d1,d5
+        bsr     content_box
+        sub.w   d1,d5
+        bmi.s   .no
+        cmp.w   #LIST_HEAD,d5
+        bge.s   .no
+        moveq   #SORT_DATE,d0                   ; its column: the date's, the size's, the name's
+        move.w  list_date,d1
+        subq.w  #4,d1
+        cmp.w   d1,d4
+        bge.s   .sort
+        moveq   #SORT_SIZE,d0
+        move.w  list_size,d1
+        sub.w   #50,d1
+        cmp.w   d1,d4
+        bge.s   .sort
+        moveq   #SORT_NAME,d0
+.sort:  bsr     sort_folder
+        cmp.w   d0,d0                           ; (Z set)
+        bra.s   .done
+.no:    moveq   #1,d0                           ; (Z clear)
+.done:  movem.l (sp)+,d0-d5
+        rts
+
 ; Entry D7's cell in window A3 → D0, D1 (its top left in the window)
 cell_place:
         movem.l d2-d5,-(sp)
@@ -2983,22 +3160,36 @@ render_list:
         bsr     fill_rect
         movem.w (sp),d0-d1
         addq.w  #4,d1
-        moveq   #C_TEXTDIM,d2
-        moveq   #0,d3
         add.w   #28,d0
         lea     txt_h_name,a0
+        moveq   #SORT_NAME,d3
+        bsr     .head
         bsr     draw_text
         lea     txt_h_size,a0
+        moveq   #SORT_SIZE,d3
+        bsr     .head
         bsr     text_width
         neg.w   d0
         add.w   list_size,d0
         bsr     draw_text
         lea     txt_h_date,a0
         move.w  list_date,d0
+        moveq   #SORT_DATE,d3
+        bsr     .head
         bsr     draw_text
         addq.l  #8,sp
         bsr     scroll_bar
         movem.l (sp)+,d0-d7/a0-a2
+        rts
+; The header's column D3 (SORT_…): dark and bold when the folder is in its order → D2 its colour,
+; D3 its style
+.head:  cmp.w   W_SORT(a3),d3
+        bne.s   .dim
+        moveq   #C_TEXT,d2
+        moveq   #1,d3
+        rts
+.dim:   moveq   #C_TEXTDIM,d2
+        moveq   #0,d3
         rts
 
 ; The size D0 (−1 a folder) as text into A1: "--", "512 B", "12 KB", "1.4 MB"
@@ -3269,6 +3460,7 @@ new_window:
         clr.w   W_BPRESSED(a3)
         clr.w   W_ZOOMED(a3)
         clr.w   W_VIEW(a3)
+        clr.w   W_SORT(a3)
         clr.w   W_COUNT(a3)
         bsr     first_window
         tst.l   d0
@@ -6645,6 +6837,8 @@ press:  movem.l d0-d7/a0-a3,-(sp)
 .content:
         bsr     bar_press
         bne     .done
+        bsr     head_press                      ; (a list's header: in that column's order)
+        beq     .done
         bsr     entry_at
         move.w  d0,d6
         bmi.s   .plain
@@ -7808,6 +8002,17 @@ do_action:
         bmi     .nowin
         bsr     win_ptr
         move.l  a0,a3
+        cmp.w   #ACT_SORTNAME,d2                ; the front folder in another order
+        blo.s   .notsort
+        cmp.w   #ACT_SORTDATE,d2
+        bhi.s   .notsort
+        cmp.w   #KIND_FOLDER,W_KIND(a3)
+        bne     .done
+        move.w  d2,d0
+        sub.w   #ACT_SORTNAME,d0
+        bsr     sort_folder
+        bra     .done
+.notsort:
         cmp.w   #ACT_ICONS,d2                   ; the front folder as icons or as a list
         beq.s   .view
         cmp.w   #ACT_LISTV,d2
@@ -10100,7 +10305,7 @@ show_error:
 
 ; Every setting put into effect: at the start, after novaos.cfg
 apply_settings:
-        bsr     build_list                      ; the desktop's colours
+        jsr     build_list                      ; the desktop's colours
         bsr     apply_accent
         bsr     apply_dclick
         bsr     apply_screen
@@ -11448,7 +11653,8 @@ write_cfg:
         move.w  W_W(a0),(a1)+
         move.w  W_H(a0),(a1)+
         move.l  W_SCROLL(a0),(a1)+
-        move.w  W_VIEW(a0),(a1)+
+        move.b  W_SORT+1(a0),(a1)+              ; (a folder's order, in its view's upper byte)
+        move.b  W_VIEW+1(a0),(a1)+
         move.w  d1,(a1)+
         move.l  a0,-(sp)
         lea     W_PATH(a0),a0
@@ -11661,7 +11867,10 @@ load_cfg:
         move.w  (a1)+,W_W(a3)
         move.w  (a1)+,W_H(a3)
         move.l  (a1)+,W_SCROLL(a3)
-        move.w  (a1)+,W_VIEW(a3)
+        clr.b   W_SORT(a3)                      ; (a folder's order, in its view's upper byte)
+        move.b  (a1)+,W_SORT+1(a3)
+        clr.b   W_VIEW(a3)
+        move.b  (a1)+,W_VIEW+1(a3)
         cmp.w   #2,d2                           ; NOS6 on: whether it is in the Dock
         blo.s   .shownwin
         move.w  (a1)+,W_MINI(a3)
@@ -12956,6 +13165,14 @@ items_view:
         dc.l    txt_i_listv
         dc.w    0
         dc.l    0
+        dc.w    ACT_SORTNAME
+        dc.l    txt_i_byname
+        dc.w    ACT_SORTSIZE
+        dc.l    txt_i_bysize
+        dc.w    ACT_SORTDATE
+        dc.l    txt_i_bydate
+        dc.w    0
+        dc.l    0
         dc.w    ACT_NEWWIN
         dc.l    txt_i_newwin
         dc.w    -1
@@ -13079,6 +13296,14 @@ ctx_space:                                      ; a folder, where there is no ic
         dc.l    txt_i_listv
         dc.w    0
         dc.l    0
+        dc.w    ACT_SORTNAME
+        dc.l    txt_i_byname
+        dc.w    ACT_SORTSIZE
+        dc.l    txt_i_bysize
+        dc.w    ACT_SORTDATE
+        dc.l    txt_i_bydate
+        dc.w    0
+        dc.l    0
         dc.w    ACT_UP
         dc.l    txt_i_up
         dc.w    ACT_FIND
@@ -13199,6 +13424,9 @@ txt_n_form:     dc.b    "Form",0
 txt_noapps:     dc.b    "No apps in system/apps",0
 txt_i_icons:    dc.b    "as Icons",0
 txt_i_listv:    dc.b    "as List",0
+txt_i_byname:   dc.b    "by Name",0
+txt_i_bysize:   dc.b    "by Size",0
+txt_i_bydate:   dc.b    "by Date Modified",0
 txt_i_newwin:   dc.b    "Folders in New Windows",0
 txt_i_newfolder:
                 dc.b    "New Folder",9,"Shift+Cmd+N",0
@@ -13397,6 +13625,8 @@ band_x:     ds.w    1                           ; where it was pressed (y in all
 band_y:     ds.w    1
 band_box:   ds.w    4                           ; left, top, right, bottom
 cut_buf:    ds.b    PATH_MAX*2                  ; an entry's path, to find it among those cut
+        even
+sort_tmp:   ds.b    ENTRY                       ; an entry being put in its place (sort_entries)
 clip_list:  ds.w    1                           ; the files cut or copied
             ds.b    FL_MAX*FL_ITEM
 ctx_at_x:   ds.w    1                           ; where it opens: at the pointer, or under a box
@@ -13524,4 +13754,4 @@ file_buf:   ds.b    PATH_MAX+2
 wins:       ds.b    MAX_WIN*W_SIZE
 cfg_buf:    ds.b    CFG_SIZE
         even
-list:       ds.l    (720*6)+1                   ; three colours a line, up to 720 lines
+list:       ds.l    (720*10)+1                  ; five colours a line, up to 720 lines

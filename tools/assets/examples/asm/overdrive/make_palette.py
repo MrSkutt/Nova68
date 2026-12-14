@@ -1,9 +1,10 @@
-# Writes calm.i and tube.i:  python3 make_palette.py
+# Writes calm.i and tube.i:  python3 tools/assets/examples/asm/overdrive/make_palette.py
 #
 # calm.i, the rotozoomer's colours: a closed loop of 256 calm, muted colours that
 # the texture's colours 128–255 run along (the plasma keeps the rainbow), and calm_font,
 # the colours of the letters in the texture.
-#   python3 make_palette.py
+#   python3 tools/assets/examples/asm/overdrive/make_palette.py
+import os; os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '..', '..', 'HD', 'examples', 'asm', 'overdrive'))  # writes beside its data, in HD/examples/asm/overdrive
 import math
 
 # deep navy, teal, sage, warm sand, dusty rose, muted plum: and round again

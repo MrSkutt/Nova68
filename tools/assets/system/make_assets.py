@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws NovaOS's pictures:  python3 make_assets.py [preview-folder]
+"""Draws NovaOS's pictures:  python3 tools/assets/system/make_assets.py [preview-folder]
 
     palette.bin    256 colours ($AARRGGBB): the window's greys, the accent, and the icons' colours
                    (0 and 1, the desktop and its shadow, are set on every line by the line list)
@@ -20,6 +20,7 @@
 
 All drawn here, pixel by pixel.
 """
+import os; os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'HD', 'system'))  # writes beside its data, in HD/system
 import math, struct, sys, zlib
 
 # ── The palette ──────────────────────────────────────────────────────────────────
@@ -51,6 +52,9 @@ UI = [  # the interface's colours: their names are the assembler's C_… constan
     ('desksel', (22, 36, 82)),
     # the minimize button
     ('yellow', (254, 188, 46)), ('yellowdark', (206, 146, 24)),
+    # the logo on the desktop: like colours 0 and 1, set on every line, three eighths and an eighth
+    # of the way from the desktop there to white
+    ('desklight', (114, 125, 164)), ('deskglow', (58, 74, 128)),
 ]
 for i, (n, c) in enumerate(UI): col(n, c, i)
 
@@ -575,6 +579,73 @@ def back_button(down=False, fwd=False, off=False):
             p.put(x, 6 - k, c); p.put(x, 6 + k, c)
     return p
 
+# The logo on the desktop, at its bottom right: NovaOS's star in its colours, and "NOVAOS" in the
+# line letters of Nova 68's icon, pressed into the desktop: light, with a shadow under them (the
+# desktop's own colours a line at a time, so that it suits every theme). Drawn four times as large,
+# then each pixel the colour most of it is
+LETTERS = {
+    'N': [[(0, 6), (0, 0), (6, 6), (6, 0)]],
+    'O': [[(1, 0), (5, 0), (6, 1), (6, 5), (5, 6), (1, 6), (0, 5), (0, 1), (1, 0)]],
+    'V': [[(0, 0), (0, 3), (3, 6), (6, 3), (6, 0)]],
+    'A': [[(0, 6), (0, 2), (2, 0), (4, 0), (6, 2), (6, 6)], [(0, 3.5), (6, 3.5)]],
+    'S': [[(6, 0), (1, 0), (0, 1), (0, 2), (1, 3), (5, 3), (6, 4), (6, 5), (5, 6), (0, 6)]],
+}
+
+def logo():
+    SS, STAR, UNIT, GAP, R = 4, 44, 2.6, 5, 1.45
+    word = 'NOVAOS'
+    text_w = len(word) * 6 * UNIT + (len(word) - 1) * GAP
+    w, h = int(STAR + 12 + text_w + 4), STAR + 4
+    W, H = w * SS, h * SS
+    body = bytearray(W * H)                              # the letters
+    star_m = bytearray(W * H)                            # the star
+    def seg(mask, a, b, r):
+        (x0, y0), (x1, y1) = a, b
+        minx, maxx = int(min(x0, x1) - r) - 1, int(max(x0, x1) + r) + 2
+        miny, maxy = int(min(y0, y1) - r) - 1, int(max(y0, y1) + r) + 2
+        for y in range(max(0, miny), min(H, maxy)):
+            for x in range(max(0, minx), min(W, maxx)):
+                px, py = x + 0.5, y + 0.5
+                # a square brush swept along the line (as the icon's letters)
+                dx, dy = x1 - x0, y1 - y0
+                l2 = dx * dx + dy * dy
+                t = 0 if l2 == 0 else max(0, min(1, ((px - x0) * dx + (py - y0) * dy) / l2))
+                cx, cy = x0 + t * dx, y0 + t * dy
+                if abs(px - cx) <= r and abs(py - cy) <= r: mask[y * W + x] = 1
+    tx, ty = (STAR + 12) * SS, (h - 6 * UNIT) / 2 * SS
+    for i, ch in enumerate(word):
+        ox = tx + i * (6 * UNIT + GAP) * SS
+        for line in LETTERS[ch]:
+            pts = [(ox + x * UNIT * SS, ty + y * UNIT * SS) for x, y in line]
+            for a, b in zip(pts, pts[1:]): seg(body, a, b, R * SS)
+    m = STAR * SS / 2
+    for y in range(STAR * SS):
+        for x in range(STAR * SS):
+            dx, dy = abs(x + 0.5 - m) / m, abs(y + 0.5 - m) / m
+            if dx ** 0.55 + dy ** 0.55 < 1.0: star_m[(y + 2 * SS) * W + x] = 1
+    def cover(mask, X, Y, ox=0, oy=0):
+        n = 0
+        for j in range(SS):
+            for i in range(SS):
+                x, y = X * SS + i - ox, Y * SS + j - oy
+                if 0 <= x < W and 0 <= y < H: n += mask[y * W + x]
+        return n / (SS * SS)
+    p = Pic(w, h)
+    for Y in range(h):
+        for X in range(w):
+            st = cover(star_m, X, Y)
+            if st >= 0.5:                                # the star: its colours, from top left to bottom right
+                t = (X + Y - 2) / (2 * STAR)
+                p.put(X, Y, f'star{max(0, min(4, int(t * 5)))}')
+                continue
+            b = cover(body, X, Y)
+            if b >= 0.6: p.put(X, Y, 'desklight'); continue
+            sh = max(cover(body, X, Y, 2 * SS, 2 * SS), cover(star_m, X, Y, 3 * SS, 3 * SS))
+            if b >= 0.2: p.put(X, Y, 'deskglow')
+            elif sh >= 0.5: p.put(X, Y, 'deskshadow')
+            elif sh >= 0.15: p.put(X, Y, 'desksel')
+    return p
+
 PICTURES = [('pointer', pointer()), ('back', back_button()), ('backdown', back_button(True)), ('busy', busy()), ('close', button('red', 'reddark')),
             ('closedown', button('reddark', 'reddark')), ('closeoff', button('grey', 'greydark')),
             ('zoom', button('green', 'greendark')), ('zoomdown', button('greendark', 'greendark')),
@@ -583,7 +654,8 @@ PICTURES = [('pointer', pointer()), ('back', back_button()), ('backdown', back_b
             ('min', button('yellow', 'yellowdark')), ('mindown', button('yellowdark', 'yellowdark')),
             ('minoff', button('grey', 'greydark')),
             ('backoff', back_button(off=True)), ('fwd', back_button(fwd=True)),
-            ('fwddown', back_button(True, fwd=True)), ('fwdoff', back_button(fwd=True, off=True))]
+            ('fwddown', back_button(True, fwd=True)), ('fwdoff', back_button(fwd=True, off=True)),
+            ('logo', logo())]
 
 # ── Writing it out ───────────────────────────────────────────────────────────────
 def u32(v): return struct.pack('>I', v & 0xFFFFFFFF)
@@ -599,7 +671,7 @@ FONT_ROWS = (len(widths) + 1) & ~1
 open('font.bin', 'wb').write(bytes(widths) + bytes(FONT_ROWS - len(widths)) + bytes(rows))
 # the ROM draws NovaOS's text for programs and apps too (rom/gui.s): the same font there
 import os
-open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'rom', 'uifont.bin'), 'wb').write(
+open(os.path.join('..', '..', 'rom', 'uifont.bin'), 'wb').write(
     bytes(widths) + bytes(FONT_ROWS - len(widths)) + bytes(rows))
 open(os.path.join('apps', 'player_icon.bin'), 'wb').write(icon_player().flat())
 open(os.path.join('apps', 'editor_icon.bin'), 'wb').write(icon_editor().flat())
@@ -642,7 +714,7 @@ if len(sys.argv) > 1:
         def chunk(t, d): return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d))
         open(os.path.join(sys.argv[1], name), 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', len(rows_[0]), len(rows_), 8, 2, 0, 0, 0))
                                                            + chunk(b'IDAT', zlib.compress(raw, 9)) + chunk(b'IEND', b''))
-    sheet = Pic(40 * len(ICONS), 140)
+    sheet = Pic(max(40 * len(ICONS), sum(pic.w + 6 for _, pic in PICTURES)), 140)
     for i, (_, pic) in enumerate(ICONS):
         sp = small(pic)
         for y in range(16):

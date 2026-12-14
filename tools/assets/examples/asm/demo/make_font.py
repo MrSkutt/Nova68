@@ -2,6 +2,7 @@
 # layout make_data.py reads. Each character is lines on a 7 × 7 grid, drawn with a square
 # brush: a red core (colour 7, which gets the rainbow) inside a blue bevel (colours 1–6,
 # light towards the top left, dark towards the bottom right).
+import os; os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '..', '..', 'HD', 'examples', 'asm', 'demo'))  # writes beside its data, in HD/examples/asm/demo
 import math, struct, zlib
 
 CW, CH = 32, 25
@@ -135,4 +136,4 @@ raw = b''.join(b'\0' + bytes((row[x] << 4) | row[x + 1] for x in range(0, W, 2))
 png = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', W, H, 4, 3, 0, 0, 0))
        + chunk(b'PLTE', bytes(v for c in PALETTE for v in c)) + chunk(b'IDAT', zlib.compress(raw, 9)) + chunk(b'IEND', b''))
 open('nova_font.png', 'wb').write(png)
-print('nova_font.png written (python3 make_data.py nova_font.png puts it in the demos)')
+print('nova_font.png written (python3 tools/assets/examples/asm/demo/make_data.py nova_font.png puts it in the demos)')

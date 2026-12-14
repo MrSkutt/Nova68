@@ -38,6 +38,8 @@ C_SWATCH7        equ     34
 C_DESKSEL        equ     35
 C_YELLOW         equ     36
 C_YELLOWDARK     equ     37
+C_DESKLIGHT      equ     38
+C_DESKGLOW       equ     39
 CUBE            equ     76              ; pictures: 76 + r·30 + g·5 + b (r, g 0–5, b 0–4)
 
 FONT_H          equ     10
@@ -120,3 +122,6 @@ P_FWDDOWN_H      equ     13
 P_FWDOFF         equ     5448
 P_FWDOFF_W       equ     16
 P_FWDOFF_H       equ     13
+P_LOGO           equ     5656
+P_LOGO_W         equ     178
+P_LOGO_H         equ     48
