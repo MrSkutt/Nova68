@@ -408,7 +408,8 @@ draw_list:
         move.l  #CPU_R,d1
         bsr     right
         lea     line_buf,a1
-        move.l  WI_ROOMSIZE(a4),d0
+        move.l  WI_ROOMSIZE(a4),d0              ; (its room and what it asked for since)
+        add.l   WI_BLOCKS(a4),d0
         bsr     size_text
         lea     line_buf,a0
         bsr     memory_r
@@ -623,7 +624,17 @@ draw_memory:
         lea     WI_SIZE(a4),a4
         addq.w  #1,d6
         bra.s   .app
-.apps:  moveq   #PAD-1,d1                       ; framed
+.apps:  move.l  NI_BLOCKS(a5),a4                ; … and the blocks they asked for
+        move.w  NI_BLOCKCOUNT(a5),d6
+        bra.s   .nextblock
+.block: move.l  BI_ADDR(a4),d0
+        move.l  BI_LEN(a4),d1
+        moveq   #C_GREEN,d5
+        bsr     segment
+        lea     BI_SIZE(a4),a4
+.nextblock:
+        dbf     d6,.block
+        moveq   #PAD-1,d1                       ; framed
         move.l  d7,d2
         subq.l  #1,d2
         bsr     bar_w
@@ -707,6 +718,7 @@ used_by_apps:
 .each:  cmp.w   NI_WINDOWS(a5),d1
         bhs.s   .done
         add.l   WI_ROOMSIZE(a0),d0
+        add.l   WI_BLOCKS(a0),d0
         lea     WI_SIZE(a0),a0
         addq.w  #1,d1
         bra.s   .each

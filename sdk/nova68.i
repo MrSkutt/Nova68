@@ -247,7 +247,7 @@ APP_LINE        equ     512             ; (with APP_EDIT) A1 = the line to show,
 ; NovaOS's information for apps: EV_OPEN gives its address (D2); NovaOS keeps it up to date, every
 ; frame, and its shares of the CPU every second
 NI_MAGIC        equ     0               ; L  "NOSI"
-NI_VERSION      equ     4               ; W  2
+NI_VERSION      equ     4               ; W  3
 NI_WINDOWS      equ     6               ; W  the windows' entries at NI_LIST (window n is entry n)
 NI_CPU          equ     8               ; W  the CPU's share used in the last second, in tenths of a percent
                                         ;    (all it did, interrupts too: SYS_IDLE_COUNT)
@@ -259,14 +259,20 @@ NI_SYSSIZE      equ     148             ; L  … and its size (its program, scre
 NI_POOL         equ     152             ; L  the apps' memory: its start …
 NI_POOLSIZE     equ     156             ; L  … and its size
 NI_FRAMES       equ     160             ; L  frames NovaOS has drawn
-NI_LIST         equ     164             ; NI_WINDOWS × WI_SIZE: its windows
+NI_BLOCKS       equ     164             ; L  the apps' blocks (ROM_MEMALLOC): where their list is …
+NI_BLOCKCOUNT   equ     168             ; W  … and how many (BI_SIZE each)
+NI_LIST         equ     172             ; NI_WINDOWS × WI_SIZE: its windows
 WI_KIND         equ     0               ; W  0 not open, or WK_…
 WI_FLAGS        equ     2               ; W  WF_…
 WI_ROOM         equ     4               ; L  an app's memory: its start …
 WI_ROOMSIZE     equ     8               ; L  … and its bytes (0: not an app)
 WI_CPU          equ     12              ; W  its app's share of the CPU in the last second, tenths of a percent
 WI_NAME         equ     16              ; 32 B: its title (UTF-8, ending with 0)
-WI_SIZE         equ     48
+WI_BLOCKS       equ     48              ; L  its app's blocks (ROM_MEMALLOC): their bytes
+WI_SIZE         equ     52
+BI_ADDR         equ     0               ; L  a block in NI_BLOCKS's list: where it is …
+BI_LEN          equ     4               ; L  … and its bytes
+BI_SIZE         equ     12
 WK_FOLDER       equ     1
 WK_APP          equ     2
 WK_PICTURE      equ     3

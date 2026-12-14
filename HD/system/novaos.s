@@ -258,7 +258,7 @@ start:  move.l  d0,entry_kind                   ; how the last program ended, if
         move.l  sp,start_sp
 again:  move.l  heap_start,heap                 ; (from here again in a new screen size)
         or.w    #INP_HIDEPOINTER,INP+INP_CTRL   ; NovaOS draws its own pointer
-        bsr     early_screen                    ; the screen's size, as the Control Panel has it
+        jsr     early_screen                    ; the screen's size, as the Control Panel has it
         lea     VID,a5
         move.w  screen,d0
         add.w   d0,d0
@@ -4160,6 +4160,21 @@ blk_drop:
         movem.l (sp)+,d0/a0
         rts
 
+; → D0: the bytes in window A3's blocks (MemAlloc)
+blk_bytes:
+        movem.l d1/a1,-(sp)
+        moveq   #0,d0
+        lea     blks,a1
+        move.w  blk_count,d1
+        bra.s   .next
+.each:  cmp.l   BLK_OWNER(a1),a3
+        bne.s   .other
+        add.l   BLK_LEN(a1),d0
+.other: lea     BLK_SIZE(a1),a1
+.next:  dbf     d1,.each
+        movem.l (sp)+,d1/a1
+        rts
+
 ; Window A3's blocks (MemAlloc) freed: its app's gone
 blk_free_all:
         movem.l d0/a1,-(sp)
@@ -4555,7 +4570,8 @@ info_start:
         movem.l d0/a0-a1,-(sp)
         lea     nos_info,a0
         move.l  #"NOSI",NI_MAGIC(a0)
-        move.w  #2,NI_VERSION(a0)
+        move.w  #3,NI_VERSION(a0)
+        move.l  #blks,NI_BLOCKS(a0)
         move.w  #MAX_WIN,NI_WINDOWS(a0)
         move.l  #RAM_SIZE,NI_RAM(a0)
         lea     start,a1
@@ -4644,8 +4660,10 @@ publish_windows:
         move.l  d0,d3
         lea     wins,a3
         lea     nos_info+NI_LIST,a2
+        move.w  blk_count,nos_info+NI_BLOCKCOUNT
         moveq   #0,d2
 .each:  clr.w   WI_KIND(a2)
+        clr.l   WI_BLOCKS(a2)
         tst.w   W_FLAGS(a3)
         beq     .next
         move.w  W_KIND(a3),d1
@@ -4677,6 +4695,8 @@ publish_windows:
         beq.s   .next
         move.l  W_APP(a3),WI_ROOM(a2)
         move.l  d0,WI_ROOMSIZE(a2)
+        bsr     blk_bytes                       ; and its blocks
+        move.l  d0,WI_BLOCKS(a2)
 .title: bsr     window_title                    ; → A0
         lea     WI_NAME(a2),a1
         moveq   #30,d1
@@ -10458,7 +10478,7 @@ render_panel:
         moveq   #WELL_W+4,d2
         moveq   #WELL_H+4,d3
         moveq   #C_ACCENT,d4
-.well:  bsr     fill_rect
+.well:  jsr     fill_rect
         moveq   #WELL_X,d0
         moveq   #WELL_Y,d1
         moveq   #WELL_W,d2
@@ -10568,7 +10588,7 @@ render_panel:
         move.w  #ROW4_Y,d1
         moveq   #C_TEXT,d2
         moveq   #1,d3
-        bsr     draw_text
+        jsr     draw_text
         moveq   #20,d0
         move.w  #ROW4_Y+16,d1
         moveq   #SCREEN_SEG,d2
