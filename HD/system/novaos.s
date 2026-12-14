@@ -85,6 +85,7 @@ ERRORS_W        equ     440                     ; a build's errors
 ERRORS_H        equ     140
 ALERT_TRASH     equ     0                       ; an alert's kind, in W_VIEW
 ALERT_BUILD     equ     1
+ALERT_APP       equ     2                       ; an app's (ROM_ALERT): the ROM's layout, drawn by the ROM
 HOST_BUILD_SIZE equ     256                     ; BUILD's buffer
 DRIVE_W         equ     64                      ; the drive's place on the desktop
 DOCK_ICON       equ     32                      ; the Dock: an icon
@@ -318,7 +319,9 @@ again:  move.l  heap_start,heap                 ; (from here again in a new scre
 .shown: cmp.l   #2,entry_kind                   ; the program could not start
         bne.s   .ok
         bsr     beep
-.ok:    bsr     render_desktop
+.ok:    lea     nos_alert,a0                    ; the apps' alerts in windows of NovaOS's
+        rom     ROM_ALERTHOOK
+        bsr     render_desktop
         jsr     render_dock
         bsr     render_bar
         bsr     render_all
@@ -2284,6 +2287,11 @@ window_title:
         lea     txt_empty_title,a0
         cmp.w   #KIND_ALERT,W_KIND(a3)
         bne.s   .notalert
+        cmp.w   #ALERT_APP,W_VIEW(a3)            ; an app's: its name
+        bne.s   .notapp_alert
+        move.l  alert_title,a0
+        bra     .done
+.notapp_alert:
         cmp.w   #ALERT_BUILD,W_VIEW(a3)
         bne     .done
         lea     txt_build_title,a0
@@ -3977,7 +3985,30 @@ app_room:
 ; window's frame, under its title bar), 0, 0 their top left
 app_event:
         movem.l d1-d7/a0-a6,-(sp)
-        movem.l d0-d3,-(sp)
+        bsr     app_canvas
+        move.l  d0,d4
+        bsr     beam_clock                      ; (the time it takes: its window's)
+        move.l  d0,-(sp)
+        move.l  d4,d0
+        move.l  W_APP(a3),a0
+        move.l  APP_EVENT(a0),a1
+        move.l  a3,calling                      ; (its alerts are its window's)
+        jsr     (a1)
+        clr.l   calling
+        move.l  a0,app_a0
+        move.l  a1,app_a1
+        move.l  d0,d4
+        bsr     beam_clock
+        sub.l   (sp)+,d0
+        move.l  40(sp),a3                       ; (its window: A3 as it was, saved above)
+        add.l   d0,W_CPU(a3)
+        move.l  d4,d0
+        movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+; The ROM's canvas: window A3's inside, under its title bar
+app_canvas:
+        movem.l d0-d3/a0,-(sp)
         move.l  W_BUF(a3),a0
         moveq   #0,d0
         move.w  W_W(a3),d0
@@ -3992,23 +4023,139 @@ app_event:
         move.w  W_H(a3),d3
         sub.w   #TITLE_H+1,d3
         rom     ROM_GFXCANVAS
-        movem.l (sp)+,d0-d3
-        move.l  d0,d4
-        bsr     beam_clock                      ; (the time it takes: its window's)
-        move.l  d0,-(sp)
-        move.l  d4,d0
-        move.l  W_APP(a3),a0
-        move.l  APP_EVENT(a0),a1
-        jsr     (a1)
-        move.l  a0,app_a0
-        move.l  a1,app_a1
-        move.l  d0,d4
-        bsr     beam_clock
-        sub.l   (sp)+,d0
-        move.l  40(sp),a3                       ; (its window: A3 as it was, saved above)
-        add.l   d0,W_CPU(a3)
-        move.l  d4,d0
+        movem.l (sp)+,d0-d3/a0
+        rts
+
+; An app's alert (ROM_ALERT, through AlertHook: A0 = the ROM's layout of it) in a window of its own,
+; in the middle of the screen, its app's name its title. The app waits: NovaOS only follows the
+; pointer and draws until it is answered (a click on a button, Return the default, Esc the last)
+; → D0 = the button. Its app's canvas as it was after, the click the alert's.
+nos_alert:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  a0,a2                           ; the layout
+        lea     txt_blank,a1                    ; the title: the app's name
+        move.l  calling,d0
+        beq.s   .titled
+        move.l  d0,a3
+        move.l  W_APP(a3),a1
+        move.l  APP_TITLE(a1),a1
+.titled:
+        move.l  a1,alert_title
+        clr.w   alert_pressed
+        moveq   #ALERT_APP,d1
+        move.w  AL_W(a2),d2
+        addq.w  #2,d2
+        move.w  AL_H(a2),d3
+        add.w   #TITLE_H+1,d3
+        bsr     new_alert                       ; (in front, any other alert closed)
+        bsr     front
+        bmi     .none
+        bsr     win_ptr
+        move.l  a0,a4                           ; its window
+        bsr     render_window
+        st      dirty
+.drain: tst.l   INP+INP_KEY                     ; (keys pressed before it: not its answer)
+        bne.s   .drain
+        moveq   #1,d6                           ; the mouse's button: let go first
+        moveq   #0,d7                           ; the answer
+.loop:  rom     ROM_WAITVBL
+        addq.l  #1,frame
+        bsr     mouse_place
+.chars: tst.l   INP+INP_CHAR                    ; (typed: not the app's)
+        bne.s   .chars
+.key:   move.l  INP+INP_KEY,d0
+        beq.s   .mouse
+        bpl.s   .key                            ; (let go: no matter)
+        and.l   #$FFFF,d0
+        moveq   #1,d7
+        cmp.w   #KEY_RETURN,d0
+        beq     .answered
+        cmp.w   #KEY_ENTER,d0
+        beq     .answered
+        move.w  AL_COUNT(a2),d7
+        cmp.w   #KEY_ESC,d0
+        beq     .answered
+        moveq   #0,d7
+        bra.s   .key
+.mouse: move.w  mouse_x,d1                      ; the pointer in the alert's box
+        sub.w   W_X(a4),d1
+        subq.w  #1,d1
+        move.w  mouse_y,d2
+        sub.w   W_Y(a4),d2
+        sub.w   #TITLE_H,d2
+        btst    #0,INP+INP_MOUSE_BTN+1
+        beq.s   .up
+        tst.w   d6
+        bne.s   .shown                          ; (held: the press was before)
+        moveq   #1,d6
+        rom     ROM_ALERTHIT
+        move.w  d0,alert_pressed
+        beq.s   .shown
+        bsr.s   .redraw
+        bra.s   .shown
+.up:    tst.w   d6
+        beq.s   .shown
+        moveq   #0,d6
+        tst.w   alert_pressed
+        beq.s   .shown
+        rom     ROM_ALERTHIT                    ; let go over it: its answer
+        move.w  d0,d7
+        cmp.w   alert_pressed,d0
+        beq.s   .answered
+        moveq   #0,d7
+        clr.w   alert_pressed                   ; (elsewhere: not pressed after all)
+        bsr.s   .redraw
+.shown: tst.w   dirty
+        beq.s   .still
+        clr.w   dirty
+        bsr     compose
+.still: jsr     draw_pointer
+        bra     .loop
+.redraw:
+        move.l  a4,a0
+        bsr     render_window
+        st      dirty
+        rts
+.answered:
+        move.l  a3,-(sp)                        ; closed, the screen without it
+        move.l  a4,a3
+        bsr     win_num
+        bsr     close_window
+        move.l  (sp)+,a3
+        clr.w   dirty
+        bsr     compose
+        jsr     draw_pointer
+        clr.w   buttons                         ; (the click was the alert's)
+.none:  move.l  calling,d0                      ; the app's canvas as it was
+        beq.s   .out
+        move.l  d0,a3
+        bsr     app_canvas
+.out:   moveq   #0,d0
+        move.w  d7,d0
         movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+; The mouse's place on the screen → mouse_x, mouse_y (on it)
+mouse_place:
+        movem.l d0-d1/a0,-(sp)
+        lea     INP,a0
+        move.w  INP_MOUSE_X(a0),d0
+        bpl.s   .x0
+        moveq   #0,d0
+.x0:    cmp.w   scr_w,d0
+        blt.s   .x1
+        move.w  scr_w,d0
+        subq.w  #1,d0
+.x1:    move.w  INP_MOUSE_Y(a0),d1
+        bpl.s   .y0
+        moveq   #0,d1
+.y0:    cmp.w   scr_h,d1
+        blt.s   .y1
+        move.w  scr_h,d1
+        subq.w  #1,d1
+.y1:    move.w  d0,mouse_x
+        move.w  d1,mouse_y
+        movem.l (sp)+,d0-d1/a0
         rts
 
 ; Its answer D0 for window A3: the folders read again, a file opened, a program run, closed, or
@@ -5205,22 +5352,9 @@ open_about:
 handle_mouse:
         movem.l d0-d7/a0-a3,-(sp)
         lea     INP,a0
-        move.w  INP_MOUSE_X(a0),d0
-        bpl.s   .x0
-        moveq   #0,d0
-.x0:    cmp.w   scr_w,d0
-        blt.s   .x1
-        move.w  scr_w,d0
-        subq.w  #1,d0
-.x1:    move.w  INP_MOUSE_Y(a0),d1
-        bpl.s   .y0
-        moveq   #0,d1
-.y0:    cmp.w   scr_h,d1
-        blt.s   .y1
-        move.w  scr_h,d1
-        subq.w  #1,d1
-.y1:    move.w  d0,mouse_x
-        move.w  d1,mouse_y
+        bsr     mouse_place
+        move.w  mouse_x,d0
+        move.w  mouse_y,d1
         move.w  INP_MOUSE_WHEEL(a0),d2
         beq.s   .nowheel
         bsr     wheel
@@ -9011,7 +9145,18 @@ new_alert:
 ; source, what went wrong), and its buttons
 render_alert:
         movem.l d0-d7/a0-a2,-(sp)
-        moveq   #0,d0
+        cmp.w   #ALERT_APP,W_VIEW(a3)
+        bne.s   .ours
+        bsr     app_canvas                      ; an app's: the ROM's alert, on its window's inside
+        moveq   #0,d1
+        moveq   #0,d2
+        moveq   #0,d3
+        move.w  alert_pressed,d3
+        moveq   #1,d4                           ; (no edge: the window has one)
+        rom     ROM_ALERTDRAW
+        movem.l (sp)+,d0-d7/a0-a2
+        rts
+.ours:  moveq   #0,d0
         moveq   #TITLE_H,d1
         move.w  W_W(a3),d2
         move.w  W_H(a3),d3
@@ -12537,6 +12682,7 @@ txt_trash_dir:  dc.b    ".trash/",0
 txt_trash_top:  dc.b    "/.trash/",0
 txt_untitled:   dc.b    "untitled folder",0
 txt_copy:       dc.b    " copy",0
+txt_blank:      dc.b    0
 txt_empty_title:
                 dc.b    "Empty Trash",0
 txt_ask1:       dc.b    "Empty the Trash?",0
@@ -12641,6 +12787,9 @@ clip_x0:    ds.w    1
 clip_y0:    ds.w    1
 clip_x1:    ds.w    1
 clip_y1:    ds.w    1
+calling:    ds.l    1                           ; the window whose app is being called (app_event)
+alert_title: ds.l   1                           ; an app's alert: its title (its app's name) …
+alert_pressed: ds.w 1                           ; … and its button held down (0 none)
 mouse_x:    ds.w    1
 mouse_y:    ds.w    1
 buttons:    ds.w    1

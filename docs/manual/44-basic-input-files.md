@@ -24,6 +24,26 @@ The keyboard also plays controller 1: the arrow keys are its d-pad, and Z, X, A,
 | controller buttons | `A`, `B`, `X`, `Y`, `LB`, `RB`, `Start`, `Select` (`Back`), `Up`, `Down`, `Left`, `Right`, `LeftStick`, `RightStick`, `Guide` |
 | controller axes | `LeftX`, `LeftY`, `RightX`, `RightY`, `LT`, `RT` |
 
+## Message boxes
+
+`MSGBOX` shows a message box and waits, as Visual Basic's: the message (`CHR$(10)` starts a new line, a long line is wrapped), and if you like the buttons, a title and an icon. The buttons are given as `"Yes|No|Cancel"`; the first is the default (Return), Esc answers the last. As a function it gives the button pressed, 1 the first.
+
+```basic
+MSGBOX "Saved."
+answer = MSGBOX("Save the changes?", "Save|Don't Save|Cancel", "Notes", 2)
+IF answer = 1 THEN PROC Save
+```
+
+| Icon | |
+|---|---|
+| 0 | none |
+| 1 | information |
+| 2 | warning |
+| 3 | question |
+| 4 | error |
+
+In a program it is drawn on the screen shown, what was under it put back after; in an app (`APP`) NovaOS shows it in a window of its own.
+
 ## Files
 
 Files are on the machine's drive, which is the program's folder.

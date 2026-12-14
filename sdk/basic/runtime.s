@@ -1876,6 +1876,57 @@ rt_read_str:
         move.l  a1,rt_dptr
         rts
 
+; ── An alert ──────────────────────────────────────────────────────
+
+; MSGBOX: A0 = the message, A1 = the buttons ("" OK), A2 = the title ("" none), D0 = the icon (0–4)
+; → D0 = the button pressed (1 the first). In a program the ROM draws it; in an app, NovaOS.
+rt_msgbox:
+        movem.l d1/a1-a4,-(sp)
+        move.l  d0,-(sp)
+        move.l  a1,a3
+        move.l  a2,a4
+        lea     rt_mbuf,a1                      ; each with a zero at its end
+        bsr.s   .copy
+        move.l  a3,a0
+        lea     rt_mbuf+RT_CBUF,a1
+        bsr.s   .copy
+        move.l  a4,a0
+        lea     rt_mbuf+2*RT_CBUF,a1
+        bsr.s   .copy
+        lea     rt_mbuf,a0
+        lea     rt_mbuf+RT_CBUF,a1
+        lea     rt_mbuf+2*RT_CBUF,a2
+        tst.b   (a2)
+        bne.s   .titled
+        sub.l   a2,a2
+.titled:
+        tst.l   rt_app                          ; a program: on the screen shown (an app's: NovaOS's)
+        bne.s   .shown
+        movem.l d1-d3/a0,-(sp)
+        move.l  rt_front,a0
+        move.l  rt_gw,d1
+        move.l  d1,d2
+        move.l  rt_gh,d3
+        rom     ROM_GFXCANVAS
+        movem.l (sp)+,d1-d3/a0
+.shown: move.l  (sp)+,d1
+        rom     ROM_ALERT
+        movem.l (sp)+,d1/a1-a4
+        rts
+; The string A0 into A1, as much of it as fits, a zero after it
+.copy:  move.l  a1,-(sp)
+        bsr     rt_bytes
+        move.l  (sp)+,a1
+        cmp.l   #RT_CBUF-1,d0
+        bls.s   .t
+        move.l  #RT_CBUF-1,d0
+        bra.s   .t
+.l:     move.b  (a2)+,(a1)+
+.t:     subq.l  #1,d0
+        bpl.s   .l
+        clr.b   (a1)
+        rts
+
 ; ── Music ─────────────────────────────────────────────────────────
 
 ; Copies the string at A0 to rt_cbuf with a zero at the end. Out: A0 = rt_cbuf.
@@ -2016,6 +2067,7 @@ rt_song:        ds.l    1
 rt_loop:        ds.l    1
 rt_digits:      ds.b    24
 rt_cbuf:        ds.b    RT_CBUF
+rt_mbuf:        ds.b    3*RT_CBUF               ; MSGBOX's message, buttons and title
 rt_ibuf:        ds.b    RT_CBUF
         even
 

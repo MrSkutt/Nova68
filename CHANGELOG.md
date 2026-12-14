@@ -34,6 +34,8 @@
 - An app is told once that its window closes (`EV_CLOSE` came twice).
 - The player: a SID song's other tunes. ↑ and ↓, or a click on *◀ Tune 2 of 19 ▶* in the display, play the one before or after (SONG's new fourth argument, `HOST_ARG3`; the register stream says its tune and how many at $20 and $22).
 
+- Message boxes. ROM 0.9's Alert (call 46): a message, wrapped to its box, a title, an icon (information, warning, question, error) and up to four buttons, `"Save|Don't Save|Cancel"`, the first the default (Return), Esc the last; it waits and answers the button. A program's is drawn on the canvas, what was under it put back. NovaOS shows an app's in a window of its own (AlertHook, AlertDraw, AlertHit: calls 47–49), the app waiting. Basic: `MSGBOX "text"`, and `answer = MSGBOX("text", "Yes|No", "Title", icon)`.
+
 ### Music and sound
 
 - A YM2149 in the sound chip, the Atari ST's: three tones, a noise and the 32-step envelope at its own clock (2 MHz), its levels 1.5 dB apart and never below 0 (a level written fast is a sample), a capacitor taking the DC away, mixed with the voices; its registers at `AUD + AUD_YM` ($FF03 3000), with its clock, volume and each channel's pan. The timer effects of ST music, SID voices, digidrums and sync buzzers, the chip does itself (`AUD_YM_FX`). YM songs now play on it, the chip itself rather than Nova's voices (the register stream's flag at $24; ROM 0.8 silences the YM when such a song stops).

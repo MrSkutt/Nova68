@@ -1199,6 +1199,9 @@ public sealed class CodeGen
                 Emit("        lea     AUD+AUD_YM,a0");
                 Emit("        move.l  d0,(a0,d1.l)");
                 break;
+            case "MSGBOX":
+                MsgBox(c.Line, c.Args, "MSGBOX");
+                break;
             case "YM VOLUME":
                 Need(1);
                 EvalAs(c.Args[0], BType.Float);
@@ -1767,7 +1770,7 @@ public sealed class CodeGen
         ["LOG10"] = BType.Float, ["LOG2"] = BType.Float, ["MIN"] = BType.Float, ["MAX"] = BType.Float, ["RND"] = BType.Float,
         ["LEN"] = BType.Int, ["ASC"] = BType.Int, ["VAL"] = BType.Float, ["INSTR"] = BType.Int, ["FIND"] = BType.Int,
         ["FINDLAST"] = BType.Int, ["INC"] = BType.Float, ["DEC"] = BType.Float, ["PEEK"] = BType.Int, ["DEEK"] = BType.Int,
-        ["LEEK"] = BType.Int, ["YM"] = BType.Int, ["MILLIS"] = BType.Int, ["TICKS"] = BType.Int, ["TIMER"] = BType.Int,
+        ["LEEK"] = BType.Int, ["YM"] = BType.Int, ["MSGBOX"] = BType.Int, ["MILLIS"] = BType.Int, ["TICKS"] = BType.Int, ["TIMER"] = BType.Int,
         ["TRACKPLAYING"] = BType.Int, ["TRACKPOS"] = BType.Int, ["TRACKROW"] = BType.Int, ["PI"] = BType.Float,
         ["LEFT$"] = BType.Str, ["RIGHT$"] = BType.Str, ["MID$"] = BType.Str, ["CHR$"] = BType.Str, ["STR$"] = BType.Str,
         ["HEX$"] = BType.Str, ["HEX"] = BType.Str, ["UPPER$"] = BType.Str, ["LOWER$"] = BType.Str, ["SPACE$"] = BType.Str,
@@ -2120,6 +2123,22 @@ public sealed class CodeGen
         Emit("        and.l   #1,d0");
     }
 
+    /// <summary>
+    /// MSGBOX message$ [, buttons$ [, title$ [, icon]]] (a statement, or a function: the button pressed,
+    /// 1 the first): the ROM's alert, its message's lines wrapped, "Yes|No" its buttons, the first the default.
+    /// </summary>
+    private void MsgBox(int line, List<Expr> args, string name)
+    {
+        if (args.Count is < 1 or > 4)
+            Error(line, $"{name} takes the message, and if you like the buttons (\"Yes|No\"), a title and an icon (0–4)");
+        var all = new List<Expr>(args);
+        if (all.Count < 2) all.Add(new StrExpr(line, ""));
+        if (all.Count < 3) all.Add(new StrExpr(line, ""));
+        if (all.Count < 4) all.Add(new NumExpr(line, 0, true));
+        Args(new CallExpr(line, name, all), (BType.Str, "a0"), (BType.Str, "a1"), (BType.Str, "a2"), (BType.Int, "d0"));
+        Emit("        bsr     rt_msgbox");
+    }
+
     // ── Built-in functions ───────────────────────────────────────────
 
     private void Args(CommandStmt c, params (BType Type, string Reg)[] regs) =>
@@ -2273,6 +2292,7 @@ public sealed class CodeGen
                     Emit(name == "PEEK" ? "        move.b  (a0),d0" : "        move.w  (a0),d0");
                 }
                 return BType.Int;
+            case "MSGBOX": MsgBox(c.Line, c.Args, name); return BType.Int;
             case "YM":
                 // YM(register): what the YM2149's register 0–15 holds
                 Args(c, (BType.Int, "d0"));

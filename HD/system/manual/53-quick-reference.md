@@ -439,6 +439,10 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `ROM_GFXCANVASGET` | `43` | D1 = 0 → D0 = the canvas's pixels (its top left), 1 its bytes a line, |
 | `ROM_MUSICMUTE` | `44` | D1 = the channels the song plays not heard (bit n: channel n), 0 all |
 | `ROM_MUSICSPEED` | `45` | D1 = the song's speed 1–31, D2 = its tempo 32–255 (0: as it is), from |
+| `ROM_ALERT` | `46` | A0 = the message (UTF-8, a line feed a new line, long lines wrapped), |
+| `ROM_ALERTDRAW` | `47` | D1, D2 = where on the canvas, D3 = the button pressed (0 none), D4 = 1 |
+| `ROM_ALERTHIT` | `48` | D1, D2 = a point in the last alert's box → D0 = its button there, or 0 |
+| `ROM_ALERTHOOK` | `49` | A0 = what shows alerts instead of the ROM (NovaOS), 0 none: called with |
 | `FORM_MAGIC` | `0` | L  "NFRM" |
 | `FORM_VERSION` | `4` | W  1 |
 | `FORM_W` | `6` | W  its size: the window's contents |
@@ -490,6 +494,14 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `KEY_LBRACKET` | `$2F` | [ and ]: back and forward |
 | `KEY_RBRACKET` | `$30` |  |
 | `KEY_O` | `$12` |  |
+| `ALERT_NONE` | `0` |  |
+| `ALERT_INFO` | `1` |  |
+| `ALERT_WARNING` | `2` |  |
+| `ALERT_QUESTION` | `3` |  |
+| `ALERT_ERROR` | `4` |  |
+| `AL_W` | `0` | W  the alert's box: its width … |
+| `AL_H` | `2` | W  … and its height |
+| `AL_COUNT` | `6` | W  its buttons (Esc answers the last) |
 | `KEY_RETURN` | `$28` |  |
 | `KEY_ESC` | `$29` |  |
 | `KEY_BACKSPACE` | `$2A` |  |

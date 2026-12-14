@@ -41,6 +41,7 @@ The machine started without a program mounts `HD` as its drive: NovaOS in `syste
 | $0000 1000 – $0000 20FF | The tracker player's state (internal) |
 | $0000 2100 – $0000 FFFF | The supervisor stack, growing down from $0001 0000 |
 | $0001 0000 – $0004 83FF | The text screen's frame buffer, 640 × 360 bytes |
+| $0005 0000 – $0009 1FFF | An alert's layout, and what was under a program's (internal) |
 | $0010 0000 – | The program: text, data and BSS. Free after that |
 | – $07FF FFFF | The program's stack, growing down from $0800 0000 |
 
@@ -123,11 +124,16 @@ hello:  dc.b    "Hello, world!",10,0
 | 43 | GfxCanvasGet | D1 = 0, 1, 2 or 3 | D0 = the canvas's pixels (its top left), its bytes a line, its width or its height, as GfxCanvas set them: to draw on it directly, or with the blitter (an app's window, say) |
 | 44 | MusicMute | D1 = the channels not heard (bit *n*: channel *n*), 0 all | The song plays on, those channels silent (their volume 0) from the next tick; it lasts while songs are played, until a program starts. NovaOS's tracker mutes and solos so. D0 = 0 |
 | 45 | MusicSpeed | D1 = speed 1–31, D2 = tempo 32–255 (0: as it is) | The song playing (a tracker's) goes on at them from the next tick, as the effect Fxx sets them. NovaOS's tracker's Speed and Tempo do it while it plays. D0 = 0 |
+| 46 | Alert | A0 = the message, A1 = the buttons, A2 = a title or 0, D1 = the icon | A message box, waited on (below). D0 = the button pressed, 1 the first |
+| 47 | AlertDraw | D1, D2 = where, D3 = the button pressed (0 none), D4 = 1 without its edge | The last alert's box drawn on the canvas, for what shows alerts instead (AlertHook). D0 = 0 |
+| 48 | AlertHit | D1, D2 = a point in the last alert's box | D0 = its button there, 0 none |
+| 49 | AlertHook | A0 = a routine, or 0 | Alerts shown by it instead of the ROM: it is called with A0 = the alert's layout (`AL_W`, `AL_H` its box, `AL_COUNT` its buttons) and answers D0 = the button. NovaOS's shows its apps' alerts in windows; a program started clears it |
 
 - **Drawing and controls (23–38)** draw as NovaOS does, with its proportional font (10 rows a letter, UTF-8; style bit 0 bold, bit 1 each letter 6 wide), on a canvas: a picture in memory, a byte a pixel, which is the text screen until a program gives another. They are for programs and for NovaOS's apps, so that these look like NovaOS. The controls' colours are the theme's eight palette indices (`TH_TEXT`, `TH_TEXTDIM`, `TH_ACCENT`, `TH_ONACCENT`, `TH_BUTTON`, `TH_EDGE`, `TH_WINDOW`, `TH_SHADE` in `nova68.i`), NovaOS's by default: a program with its own palette gives its own with GuiTheme.
 - **WaitVbl** uses `STOP` and sets the interrupt mask to 0 until the call returns. It must not be called from an interrupt routine, and vblank must be enabled in IRQ_ENABLE.
 - **The file functions** go straight to the file interface. Modes and error codes are in [The system, the timer and files](26-system.md).
 - **SetVblHook:** the routine is called with `JSR` from the ROM's vblank routine after the interrupt has been acknowledged, and ends with `RTS`. All registers are saved around the call.
+- **Alert** is a message box, as NovaOS draws its own: the message (UTF-8; a line feed starts a new line, a line too wide for the box is wrapped at a space), a title in bold above it, an icon at the left (`ALERT_INFO`, `ALERT_WARNING`, `ALERT_QUESTION`, `ALERT_ERROR`, or `ALERT_NONE`), and up to four buttons at the bottom right, given as `"Save|Don't Save|Cancel"` (0 or `""`: OK). The first is the default, at the right, on the accent; Return answers it, Esc the last, a click any. The call waits until one is chosen. A program's is drawn in the middle of the canvas (the text screen, unless it gave another), what was under it put back after; with no theme of its own given, in the ROM's palette's colours. In NovaOS an app's is a window of NovaOS's, its app's name its title, while the app waits (see [Apps](36-apps.md)).
 
 ## Programs
 

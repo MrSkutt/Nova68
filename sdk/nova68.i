@@ -69,6 +69,17 @@ ROM_GFXCANVASGET equ    43              ; D1 = 0 → D0 = the canvas's pixels (i
 ROM_MUSICMUTE   equ     44              ; D1 = the channels the song plays not heard (bit n: channel n), 0 all
 ROM_MUSICSPEED  equ     45              ; D1 = the song's speed 1–31, D2 = its tempo 32–255 (0: as it is), from
                                         ;   the next tick
+ROM_ALERT       equ     46              ; A0 = the message (UTF-8, a line feed a new line, long lines wrapped),
+                                        ;   A1 = the buttons ("Save|Don't Save|Cancel", 0 or "" is OK), A2 = a
+                                        ;   title or 0, D1 = ALERT_… → D0 = the button pressed (1 the first, the
+                                        ;   default: Return; Esc the last). It waits: in a program on the canvas,
+                                        ;   what was under it put back; in NovaOS in a window of its own
+ROM_ALERTDRAW   equ     47              ; D1, D2 = where on the canvas, D3 = the button pressed (0 none), D4 = 1
+                                        ;   without its edge: the last alert's box drawn (for what shows alerts
+                                        ;   instead, AlertHook)
+ROM_ALERTHIT    equ     48              ; D1, D2 = a point in the last alert's box → D0 = its button there, or 0
+ROM_ALERTHOOK   equ     49              ; A0 = what shows alerts instead of the ROM (NovaOS), 0 none: called with
+                                        ;   A0 = the alert's layout (AL_W, AL_H its size), it answers D0
 
 ; A form (.form): a window's controls, as the form designer lays them out (ROM_FORMDRAW)
 FORM_MAGIC      equ     0               ; L  "NFRM"
@@ -124,6 +135,16 @@ KEY_M           equ     $10
 KEY_LBRACKET    equ     $2F                     ; [ and ]: back and forward
 KEY_RBRACKET    equ     $30
 KEY_O           equ     $12
+; ROM_ALERT's icons, and its layout's size (what AlertHook's routine gets in A0)
+ALERT_NONE      equ     0
+ALERT_INFO      equ     1
+ALERT_WARNING   equ     2
+ALERT_QUESTION  equ     3
+ALERT_ERROR     equ     4
+AL_W            equ     0               ; W  the alert's box: its width …
+AL_H            equ     2               ; W  … and its height
+AL_COUNT        equ     6               ; W  its buttons (Esc answers the last)
+
 KEY_RETURN      equ     $28
 KEY_ESC         equ     $29
 KEY_BACKSPACE   equ     $2A
