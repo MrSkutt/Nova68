@@ -450,7 +450,23 @@ function pollPads() {
 
 $('examples').addEventListener('click', () => { if (running) { nova.ShowExamples(); say(''); focusScreen(); } });
 $('reset').addEventListener('click', e => { if (running) { nova.Reset(e.shiftKey); focusScreen(); } });
-$('full').addEventListener('click', () => machineBox.requestFullscreen?.().then(() => focusScreen()));
+// Full screen. A computer and an iPad have the Fullscreen API; iPhone Safari gives a web page none,
+// so there the machine fills the screen by itself (pseudo-full) and a corner ✕ leaves it, since
+// there is no Esc on a touch screen. The ✕ shows in the real full screen too, for a touch iPad.
+const fullExit = $('full-exit');
+const pseudoFull = on => { machineBox.classList.toggle('pseudo-full', on); fullExit.hidden = !on; focusScreen(); };
+const inFull = () => document.fullscreenElement || machineBox.classList.contains('pseudo-full');
+function enterFull() {
+  if (machineBox.requestFullscreen) machineBox.requestFullscreen().then(focusScreen).catch(() => pseudoFull(true));
+  else pseudoFull(true);
+}
+function exitFull() {
+  if (document.fullscreenElement) document.exitFullscreen();   // fires fullscreenchange below
+  else pseudoFull(false);
+}
+$('full').addEventListener('click', () => inFull() ? exitFull() : enterFull());
+fullExit.addEventListener('click', exitFull);
+document.addEventListener('fullscreenchange', () => { fullExit.hidden = !document.fullscreenElement; focusScreen(); });
 $('sound').addEventListener('click', e => {
   soundOn = !soundOn;
   e.target.setAttribute('aria-pressed', soundOn);

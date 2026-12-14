@@ -2,10 +2,17 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Nova 68</title>
   <meta name="description" content="Nova 68, a fantasy 68040 computer, running in your browser.">
   <link rel="icon" href="icon.png">
+  <!-- Added to the Home Screen it opens with no Safari chrome: real full screen on an iPhone,
+       where a web page cannot ask for full screen the way it can on a computer -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="Nova 68">
+  <link rel="apple-touch-icon" href="icon.png">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -25,6 +32,7 @@
         <span id="start-text">Loading…</span>
       </button>
       <div id="drop" class="overlay" hidden>Drop a program (.n68, .s or .bas) and the files it reads</div>
+      <button id="full-exit" title="Leave full screen" aria-label="Leave full screen" hidden>✕</button>
     </div>
 
     <nav id="tools" aria-label="The machine">

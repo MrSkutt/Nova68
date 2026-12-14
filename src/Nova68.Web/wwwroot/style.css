@@ -152,6 +152,25 @@ a { color: var(--accent); }
 
 :fullscreen #machine, #machine:fullscreen { border: 0; border-radius: 0; aspect-ratio: auto; height: 100vh; max-width: none; }
 
+/* iPhone Safari gives a web page no way to ask for full screen, so the machine fills the screen by
+   itself instead. 100dvh is the part in sight as the toolbars come and go; the picture (contain)
+   fits within it. On a computer and an iPad the real full screen above is used. */
+#machine.pseudo-full {
+  position: fixed; inset: 0; z-index: 1000;
+  width: 100vw; height: 100dvh; max-width: none;
+  margin: 0; border: 0; border-radius: 0; aspect-ratio: auto;
+}
+
+/* The way out of either full screen with no keyboard: a corner button, clear of the notch */
+#full-exit {
+  position: absolute; z-index: 1001;
+  top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right));
+  width: 40px; height: 40px; padding: 0;
+  border: 0; border-radius: 50%;
+  background: rgba(4, 8, 18, 0.55); color: var(--text);
+  font: 600 18px/40px system-ui, sans-serif; text-align: center; cursor: pointer;
+}
+
 #crt-panel, #drive-panel {
   margin-top: 8px;
   padding: 8px 16px;
