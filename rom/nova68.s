@@ -1151,6 +1151,7 @@ functab:
         dc.w    f_form_find-functab     ; 42 FormFind     A0 = form, D1 = id → its control, or 0
         dc.w    f_gfx_canvas_get-functab ; 43 GfxCanvasGet D1 = 0 pixels, 1 bytes a line, 2 width, 3 height
         dc.w    f_music_mute-functab    ; 44 MusicMute    D1 = the channels not heard (bit n: channel n)
+        dc.w    f_music_speed-functab   ; 45 MusicSpeed   D1 = speed, D2 = tempo (0: as they are)
 functab_end:
 
 f_version:
@@ -1248,6 +1249,8 @@ f_music_mute:
         move.l  d1,(m_mute).w
         moveq   #0,d0
         rts
+f_music_speed:
+        bra     music_speed
 f_get_char:
         move.l  INP+INP_CHAR,d0
         bne.s   .done

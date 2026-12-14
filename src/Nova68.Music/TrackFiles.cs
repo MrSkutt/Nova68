@@ -343,8 +343,8 @@ public sealed class TrackFiles : ITrackFiles
                     break;
             }
         }
-        var newName = TextAt(block.Slice(NameAt, BlockName));
-        if (newName.Length > 0 && newName != (node.Deserialize<TrackerInstrument>(ReadOptions)?.Name ?? "")[..Math.Min(newName.Length, BlockName)])
+        var newName = TextAt(block.Slice(NameAt, BlockName));     // (its name as the block had it: kept whole)
+        if (newName != Cut(node.Deserialize<TrackerInstrument>(ReadOptions)?.Name ?? "", BlockName))
             Put(node, "Name", newName);
         SetRest(room, rest);
         return number;
@@ -493,6 +493,14 @@ public sealed class TrackFiles : ITrackFiles
         while (n > 0 && n < bytes.Length && (bytes[n] & 0xC0) == 0x80) n--;
         bytes.AsSpan(0, n).CopyTo(room);
         room[n..].Clear();
+    }
+
+    // A text as Text puts it in a room of that many bytes
+    private static string Cut(string text, int room)
+    {
+        var bytes = new byte[room];
+        Text(bytes, text);
+        return TextAt(bytes);
     }
 
     private static string TextAt(ReadOnlySpan<byte> s)

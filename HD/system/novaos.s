@@ -3785,12 +3785,12 @@ open_app:
         mulu.w  #22,d2
         add.w   #MENU_H+30,d2
         move.w  d2,W_Y(a3)
-        bsr     fit_window
-        move.w  scr_w,d1
-        sub.w   W_X(a3),d1
-        cmp.w   W_W(a3),d1
+        bsr     fit_window                      ; (as wide as the screen at most)
+        move.w  scr_w,d1                        ; too wide where it would be: moved left, its size kept
+        sub.w   W_W(a3),d1
+        cmp.w   W_X(a3),d1
         bge.s   .fitw
-        move.w  d1,W_W(a3)
+        move.w  d1,W_X(a3)
 .fitw:  bsr     usable_bottom
         sub.w   W_Y(a3),d0
         cmp.w   W_H(a3),d0

@@ -2472,6 +2472,25 @@ public class NovaOSTests
         return dir;
     }
 
+    // NovaOS's symbols (its window table and the like), as its source has them
+    private static readonly Lazy<IReadOnlyDictionary<string, long>> NovaSymbols = new(() =>
+    {
+        var options = new AssemblerOptions();
+        options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
+        return M68kAssembler.AssembleFile(Path.Combine(Root(), "HD", "system", "novaos.s"), options).Symbols;
+    });
+
+    // The window in front's contents' top left, from NovaOS's window table
+    private static (int Top, int Left) TrackerOrigin(Machine m)
+    {
+        var sym = NovaSymbols.Value;
+        uint At(string name) => 0x100000 + (uint)sym[name];
+        var front = m.Bus.Read8(At("zorder") + m.Bus.Read16(At("zcount")) - 1u);
+        var w = At("wins") + front * (uint)sym["W_SIZE"];
+        int Field(string f) => (short)m.Bus.Read16(w + (uint)sym[f]);
+        return (Field("W_Y") + (int)sym["TITLE_H"], Field("W_X") + 1);
+    }
+
     // The tracker's song in the machine's memory (the image, "N68T" version 1)
     private static int TrackerImage(Machine m)
     {
@@ -2588,8 +2607,7 @@ public class NovaOSTests
             }
             const int Shift = 0xE1, Return = 0x28, Esc = 0x29, Z = 0x1D, F3 = 0x3C, Right = 0x4F;
             // the window's contents: the order list's dark ground is 50 under their top
-            var top = Enumerable.Range(40, 200).First(y => Pixel(m, 330, y) == 0x181820) - 50;
-            var left = Enumerable.Range(0, 300).First(x => Pixel(m, x, top + 120) == 0x181820);
+            var (top, left) = TrackerOrigin(m);
             var image = TrackerImage(m);
             var song = image + 0x1102800;                       // what is heard, after the image
             uint Song32(int at) => m.Bus.Read32((uint)(song + at));
@@ -2632,8 +2650,7 @@ public class NovaOSTests
                 Frames(4);
             }
             const int Shift = 0xE1, Return = 0x28, Up = 0x52, Down = 0x51, Right = 0x4F, Z = 0x1D, F3 = 0x3C;
-            var top = Enumerable.Range(40, 200).First(y => Pixel(m, 330, y) == 0x181820) - 50;
-            var left = Enumerable.Range(0, 300).First(x => Pixel(m, x, top + 120) == 0x181820);
+            var (top, left) = TrackerOrigin(m);
             var image = TrackerImage(m);
             var song = image + 0x1102800;
             Keys(F3);                                           // an instrument, then a note of it in row 0
@@ -2655,6 +2672,51 @@ public class NovaOSTests
             var inst = (int)m.Bus.Read32((uint)(song + 0x1C));
             Assert.Equal(0.31, BitConverter.Int64BitsToDouble((long)m.Bus.Read32((uint)(song + inst + 4)) << 32
                                                               | m.Bus.Read32((uint)(song + inst + 8))), 6);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void The_trackers_speed_is_heard_as_it_plays_its_channels_added_and_an_instrument_named()
+    {
+        var dir = TrackerDrive();
+        try
+        {
+            using var m = Boot(dir, "system/apps/tracker.app", frames: 90);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Keys(params int[] codes)
+            {
+                foreach (var c in codes) { m.Input.KeyDown(c); Frames(1); }
+                Frames(2);
+                foreach (var c in codes.Reverse()) m.Input.KeyUp(c);
+                Frames(4);
+            }
+            void Click(int x, int y)
+            {
+                m.Input.MouseMove(x, y); Frames(3);
+                m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(4);
+            }
+            const int Shift = 0xE1, Return = 0x28, Backspace = 0x2A, F3 = 0x3C;
+            var (top, left) = TrackerOrigin(m);
+            var image = TrackerImage(m);
+            Keys(Shift, Return);                                // the pattern plays
+            Frames(20);
+            var row = m.Bus.Read16(0x1024);                     // (the ROM's player: the row heard)
+            Click(left + 240 + 78 - 7, top + 15);               // Speed's >: 7, heard at once
+            Assert.Equal(7, m.Bus.Read16(0x1016));
+            Assert.Equal(7, m.Bus.Read16((uint)(image + 8)));
+            Assert.NotEqual(0, m.Bus.Read8(0x1004));            // still playing, on from where it was
+            Assert.True(m.Bus.Read16(0x1024) >= row);
+            Click(left + 494 + 62 - 7, top + 15);               // the channels' >: 5
+            Assert.Equal(5, m.Bus.Read16((uint)(image + 6)));
+
+            Keys(F3);                                           // an instrument, named Lead in its field
+            Click(left + 560 - 110 - 10 + 50, top + 65);
+            Click(left + 53 + 90 + 40, top + 65);
+            for (var i = 0; i < 12; i++) Keys(Backspace);       // ("Instrument 1" out)
+            foreach (var c in "Lead") { m.Input.Char(c); Frames(3); }
+            Keys(Return);
+            Assert.Equal("Lead\0", System.Text.Encoding.UTF8.GetString(m.Bus.Ram, image + 0x600, 5));
         }
         finally { Directory.Delete(dir, true); }
     }

@@ -305,6 +305,29 @@ music_play:
         moveq   #0,d0
         bra     .out
 
+; The song playing (a tracker's) at speed D1 (1–31) and tempo D2 (32–255) from the next tick, as
+; Fxx sets them; 0 keeps one as it is. → D0 = 0
+music_speed:
+        tst.b   (m_playing).w
+        beq.s   .done
+        tst.b   (m_stream).w
+        bne.s   .done
+        tst.b   (m_sound).w
+        bne.s   .done
+        move.l  d1,d0
+        subq.l  #1,d0
+        cmp.l   #31,d0
+        bhs.s   .tempo
+        move.w  d1,(m_speed).w
+.tempo: move.l  d2,d0
+        sub.l   #32,d0
+        cmp.l   #255-32+1,d0
+        bhs.s   .done
+        move.w  d2,(m_tempo).w
+        move.l  d2,SYS+SYS_TIMER_TEMPO
+.done:  moveq   #0,d0
+        rts
+
 ; Stops the song and releases its voices (a sound: the stream stopped, the host told).
 music_halt:
         clr.l   SYS+SYS_TIMER_CTRL
