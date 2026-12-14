@@ -793,7 +793,7 @@ g_clip_in:
 
 ; D0 = x, D1 = y, D2 = w, D3 = h, D4 = colour
 g_fill:
-        movem.l d0-d6/a0,-(sp)
+        movem.l d0-d6/a0-a1,-(sp)
         move.w  d0,d5
         add.w   d2,d5                           ; the right edge
         cmp.w   (sv_clipx0).w,d0
@@ -803,7 +803,7 @@ g_fill:
         ble.s   .cr
         move.w  (sv_clipx1).w,d5
 .cr:     sub.w   d0,d5                           ; the width
-        ble.s   .done
+        ble     .done
         move.w  d1,d6
         add.w   d3,d6
         cmp.w   (sv_clipy0).w,d1
@@ -830,19 +830,40 @@ g_fill:
         move.l  d4,d0
         swap    d0
         or.l    d0,d4
-.row:   move.w  d5,d3                           ; a long at a time, then the bytes left
-        lsr.w   #2,d3
-        bra.s   .lgo
-.lng:   move.l  d4,(a0)+
-.lgo:   dbf     d3,.lng
-        move.w  d5,d3
+        move.w  d5,d1                           ; the longs left after the rounds of eight: jumped
+        lsr.w   #2,d1                           ; into the eight that far from their end
+        and.w   #7,d1
+        neg.w   d1
+        add.w   d1,d1
+        lea     .tail(pc,d1.w),a1
+.row:   move.w  d5,d3                           ; eight longs at a time, then the longs and bytes left
+        lsr.w   #5,d3
+        bra.s   .go8
+.lng8:  move.l  d4,(a0)+
+        move.l  d4,(a0)+
+        move.l  d4,(a0)+
+        move.l  d4,(a0)+
+        move.l  d4,(a0)+
+        move.l  d4,(a0)+
+        move.l  d4,(a0)+
+        move.l  d4,(a0)+
+.go8:   dbf     d3,.lng8
+        jmp     (a1)
+        move.l  d4,(a0)+
+        move.l  d4,(a0)+
+        move.l  d4,(a0)+
+        move.l  d4,(a0)+
+        move.l  d4,(a0)+
+        move.l  d4,(a0)+
+        move.l  d4,(a0)+
+.tail:  move.w  d5,d3
         and.w   #3,d3
         bra.s   .bgo
 .byt:   move.b  d4,(a0)+
 .bgo:   dbf     d3,.byt
         add.l   d2,a0
         dbf     d6,.row
-.done:  movem.l (sp)+,d0-d6/a0
+.done:  movem.l (sp)+,d0-d6/a0-a1
         rts
 
 ; A frame round D0, D1, D2 × D3 in colour D4, a pixel wide

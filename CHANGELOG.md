@@ -16,6 +16,7 @@
 
 ### NovaOS and its apps
 
+- NovaOS draws less and faster: when an app asks to be drawn again, only its contents are, not its window's frame and title bar too (unless its title changed), and they are made white once instead of twice; NovaOS and the ROM fill eight longs a round. A key typed in the editor costs a quarter of a frame instead of more than half, the terminal a third of what it did, and sizing a large window at 1280 × 720 half. `APPF_FILLS` tells NovaOS that an app fills all its contents itself (the terminal does), so they are not made white first.
 - The editor's scroll bar shows (it was drawn outside the text's clip, so never), and a click above or below its thumb pages up or down without jumping back to the cursor, and the thumb drags (a click anywhere on it paged down).
 - The editor: a line of four-byte letters (emoji), or a binary file's bytes, no longer writes over the text; a text over 1 MB, of which only the first is read, is not saved over its file; what would make more than 32,768 lines is refused, instead of the text being locked for good.
 - Paint: Undo and Redo wait while a shape is being dragged.
