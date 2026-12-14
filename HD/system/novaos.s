@@ -256,6 +256,13 @@ ACT_SORTNAME    equ     (ACT_FIND+1)            ; the folder in front by name, s
 ACT_SORTSIZE    equ     (ACT_FIND+2)
 ACT_SORTDATE    equ     (ACT_FIND+3)
 ACT_SORTREV     equ     (ACT_FIND+4)            ; … or in its order the other way round
+ACT_VOLUME      equ     90                      ; the volume's menu: its slider (the master's fader) …
+ACT_MUTE        equ     91                      ; … all of it muted …
+ACT_MIXER       equ     92                      ; … and the mixer opened
+DRAG_VOLUME     equ     14                      ; the volume's slider held
+VOL_W           equ     16                      ; the speaker in the menu bar
+VOL_MENU_W      equ     170                     ; its menu
+MIX_CFG         equ     (8+(MIX_STRIPS*8))       ; the mixer in novaos.cfg: the master's, then each strip's fader and flags
 BACK_X          equ     64                      ; the back button in a folder window's title bar
 
 ; what the menu bar holds
@@ -332,6 +339,7 @@ again:  move.l  heap_start,heap                 ; (from here again in a new scre
 .loaded:
         bsr     boot_app                        ; (started for an app: it opened)
         jsr     apply_settings
+        jsr     mix_seen_now                    ; (the mixer as novaos.cfg had it: not changed)
         clr.w   dock_off                        ; the Dock: out, or away if it hides
         tst.w   dock_hide
         beq.s   .docked
@@ -362,6 +370,7 @@ main:   bsr     cpu_sleep                       ; (the frame's work done: each s
         rom     ROM_WAITVBL
         addq.l  #1,frame
         bsr     update_clock
+        jsr     mix_watch
         bsr     handle_mouse
         bsr     handle_keys
         jsr     dock_auto
@@ -1157,7 +1166,7 @@ render_desktop:
         moveq   #0,d1
         move.w  scr_w,d2
         move.w  scr_h,d3
-        bsr     draw_desk_pic
+        jsr     draw_desk_pic
         tst.w   desk_has                        ; no picture: NovaOS's logo, at the bottom right
         bne.s   .pic
         lea     pictures+P_LOGO,a0
@@ -1365,9 +1374,14 @@ render_bar:
         neg.w   d0
         add.w   scr_w,d0
         sub.w   #14,d0
+        move.w  d0,-(sp)
         moveq   #(MENU_H-FONT_H)/2,d1
         moveq   #C_TEXT,d2
         bsr     draw_text
+        move.w  (sp)+,d0                        ; the speaker before it
+        sub.w   #VOL_W+12,d0
+        move.w  d0,vol_x
+        jsr     draw_speaker
         movem.l (sp)+,d0-d7/a0-a1
         rts
 
@@ -1482,6 +1496,7 @@ update_clock:
 ; Opens menu D0 (or closes the one open, with −1)
 open_menu:
         movem.l d0-d7/a0-a2,-(sp)
+        clr.w   vol_open
         cmp.w   #APPS_MENU,d0                   ; Apps: those there now
         bne.s   .notapps
         bsr     read_apps
@@ -1625,7 +1640,14 @@ render_menu:
         addq.w  #SEP_H,d6
         addq.w  #1,d7
         bra.s   .item
-.text:  moveq   #C_TEXT,d2
+.text:  cmp.w   #ACT_VOLUME,d5                  ; the volume's slider: drawn as one
+        bne.s   .notslider
+        jsr     draw_vol_slider
+        add.w   #ITEM_H,d6
+        addq.w  #1,d7
+        bra     .item
+.notslider:
+        moveq   #C_TEXT,d2
         cmp.w   menu_hover,d7
         bne.s   .plain
         moveq   #4,d0                           ; under the pointer: on the accent
@@ -1763,6 +1785,314 @@ menu_title_at:
 .ok:    move.w  d1,d0
 .done:  movem.l (sp)+,d1-d3/a0-a1
         rts
+
+; ════════════════════════════════════════════════════════════════════════
+; The volume: the speaker in the menu bar, and its menu (the sound chip's mixer's master)
+; ════════════════════════════════════════════════════════════════════════
+
+; The speaker at x D0 of the bar: its waves as loud as the master is, a cross when all is muted; on
+; the accent when its menu is open
+draw_speaker:
+        movem.l d0-d7,-(sp)
+        move.w  d0,d7
+        moveq   #C_TEXT,d6
+        tst.w   vol_open
+        beq.s   .plain
+        subq.w  #4,d0
+        moveq   #0,d1
+        moveq   #VOL_W+8,d2
+        moveq   #MENU_H-1,d3
+        moveq   #C_ACCENT,d4
+        bsr     fill_rect
+        moveq   #C_WHITE,d6
+.plain: move.w  d6,d4
+        move.w  d7,d0                           ; its box …
+        moveq   #8,d1
+        moveq   #3,d2
+        moveq   #5,d3
+        bsr     fill_rect
+        moveq   #0,d5                           ; … and its cone, a pixel taller each way a column
+.cone:  move.w  d7,d0
+        addq.w  #3,d0
+        add.w   d5,d0
+        moveq   #8,d1
+        sub.w   d5,d1
+        moveq   #1,d2
+        moveq   #5,d3
+        add.w   d5,d3
+        add.w   d5,d3
+        bsr     fill_rect
+        addq.w  #1,d5
+        cmp.w   #4,d5
+        blo.s   .cone
+        move.l  AUD+AUD_GLOBAL+AUD_MIX_MASTER_FLAGS,d0
+        btst    #0,d0
+        bne.s   .muted
+        move.l  AUD+AUD_GLOBAL+AUD_MIX_MASTER,d5
+        swap    d5                              ; (whole percent)
+        moveq   #1,d2
+        tst.w   d5
+        beq.s   .done
+        move.w  d7,d0                           ; a wave for some, two for more, three for most
+        add.w   #9,d0
+        moveq   #8,d1
+        moveq   #5,d3
+        bsr     fill_rect
+        cmp.w   #34,d5
+        blo.s   .done
+        addq.w  #2,d0
+        moveq   #6,d1
+        moveq   #9,d3
+        bsr     fill_rect
+        cmp.w   #67,d5
+        blo.s   .done
+        addq.w  #2,d0
+        moveq   #4,d1
+        moveq   #13,d3
+        bsr     fill_rect
+        bra.s   .done
+.muted: tst.w   vol_open                        ; a cross
+        bne.s   .white
+        moveq   #C_RED,d4
+.white: moveq   #1,d2
+        moveq   #1,d3
+        moveq   #0,d5
+.cross: move.w  d7,d0
+        add.w   #9,d0
+        add.w   d5,d0
+        moveq   #8,d1
+        add.w   d5,d1
+        subq.w  #1,d1
+        bsr     fill_rect
+        move.w  d7,d0
+        add.w   #14,d0
+        sub.w   d5,d0
+        bsr     fill_rect
+        addq.w  #1,d5
+        cmp.w   #6,d5
+        blo.s   .cross
+.done:  movem.l (sp)+,d0-d7
+        rts
+
+; Is x D0 on the bar the speaker? → Z set if so
+speaker_at:
+        movem.l d0-d1,-(sp)
+        move.w  vol_x,d1
+        subq.w  #4,d1
+        cmp.w   d1,d0
+        blt.s   .no
+        add.w   #VOL_W+8,d1
+        cmp.w   d1,d0
+        bge.s   .no
+        cmp.w   d0,d0
+        bra.s   .done
+.no:    moveq   #1,d0                           ; (Z clear)
+.done:  movem.l (sp)+,d0-d1
+        rts
+
+; The volume's menu, under the speaker: its slider, Mute, the mixer
+open_volume:
+        move.l  d0,-(sp)
+        move.l  #vol_items,ctx_items
+        move.w  vol_x,d0
+        add.w   #VOL_W+4-VOL_MENU_W,d0
+        move.w  d0,ctx_at_x
+        move.w  #MENU_H-1,ctx_at_y
+        clr.w   ctx_flip
+        move.w  #VOL_MENU_W,ctx_minw
+        clr.w   ctx_held
+        moveq   #MENUS,d0
+        jsr     open_menu
+        move.w  #1,vol_open
+        bsr     render_bar
+        st      dirty
+        move.l  (sp)+,d0
+        rts
+
+; The slider in the volume's menu, in the row at D6 of the menu's canvas: its track, lit as far as
+; the master's fader, and its knob there
+draw_vol_slider:
+        movem.l d0-d7,-(sp)
+        move.w  d6,d7
+        moveq   #14,d0                          ; the track
+        move.w  d7,d1
+        addq.w  #ITEM_H/2-1,d1
+        move.w  menu_mw,d2
+        sub.w   #28,d2
+        move.w  d2,d6                           ; (its length)
+        moveq   #3,d3
+        moveq   #C_TRACK,d4
+        bsr     fill_rect
+        move.l  AUD+AUD_GLOBAL+AUD_MIX_MASTER,d0
+        bsr     fader_pos                       ; → D0, 0–1000
+        mulu.w  d6,d0
+        divu.w  #1000,d0
+        move.w  d0,d5                           ; the knob's place on it
+        moveq   #14,d0                          ; lit up to it
+        move.w  d5,d2
+        moveq   #C_ACCENT,d4
+        bsr     fill_rect
+        moveq   #14-5,d0                        ; the knob: a box with an edge
+        add.w   d5,d0
+        move.w  d7,d1
+        addq.w  #2,d1
+        moveq   #10,d2
+        moveq   #ITEM_H-4,d3
+        moveq   #C_BORDER,d4
+        bsr     fill_rect
+        addq.w  #1,d0
+        addq.w  #1,d1
+        subq.w  #2,d2
+        subq.w  #2,d3
+        moveq   #C_WHITE,d4
+        bsr     fill_rect
+        movem.l (sp)+,d0-d7
+        rts
+
+; The volume's slider pressed or held: the master's fader where the pointer is on it
+volume_at_pointer:
+        movem.l d0-d2/a2,-(sp)
+        bsr     measure_menu
+        move.w  mouse_x,d0
+        sub.w   menu_left,d0
+        sub.w   #14,d0
+        bpl.s   .left
+        moveq   #0,d0
+.left:  move.w  menu_mw,d1
+        sub.w   #28,d1
+        cmp.w   d1,d0
+        ble.s   .right
+        move.w  d1,d0
+.right: mulu.w  #1000,d0
+        divu.w  d1,d0
+        and.l   #$FFFF,d0
+        bsr     fader_gain                      ; → D0
+        move.l  d0,AUD+AUD_GLOBAL+AUD_MIX_MASTER
+        bsr     render_menu
+        bsr     render_bar
+        st      dirty
+        movem.l (sp)+,d0-d2/a2
+        rts
+
+; A fader's place D0 (0–1000) → D0 its gain, percent in 16.16, as a real fader's: the square of its
+; place, so the quiet end has room
+fader_gain:
+        mulu.l  d0,d0                           ; ≤ 1 000 000
+        lsl.l   #8,d0                           ; × 256 …
+        divu.l  #625,d0                         ; … / 625, × 16: (place / 1000)² × 100 << 16
+        lsl.l   #4,d0
+        rts
+
+; A gain D0 (percent in 16.16) → D0 its fader's place, 0–1000
+fader_pos:
+        movem.l d1-d3,-(sp)
+        cmp.l   #100<<16,d0
+        bls.s   .in
+        move.l  #100<<16,d0
+.in:    lsr.l   #4,d0                           ; (place / 1000)² = gain / 100: place² = gain × 625 / 4096
+        mulu.l  #625,d0
+        lsr.l   #8,d0
+        moveq   #0,d1                           ; its square root, a bit at a time
+        move.l  #1<<30,d2
+.bit:   cmp.l   d0,d2
+        bls.s   .go
+        lsr.l   #2,d2
+        bne.s   .bit
+        bra.s   .root
+.go:    move.l  d1,d3
+        add.l   d2,d3
+        cmp.l   d3,d0
+        blo.s   .no
+        sub.l   d3,d0
+        lsr.l   #1,d1
+        add.l   d2,d1
+        bra.s   .next
+.no:    lsr.l   #1,d1
+.next:  lsr.l   #2,d2
+        bne.s   .go
+.root:  move.l  d1,d0
+        cmp.l   #1000,d0
+        bls.s   .done
+        move.l  #1000,d0
+.done:  movem.l (sp)+,d1-d3
+        rts
+
+; ── The mixer in novaos.cfg ──────────────────────────────────────────────
+
+; Its master's fader and flags, then each strip's, written at A1 (moved on)
+mix_save:
+        movem.l d0/a0,-(sp)
+        lea     AUD+AUD_GLOBAL,a0
+        move.l  AUD_MIX_MASTER(a0),(a1)+
+        move.l  AUD_MIX_MASTER_FLAGS(a0),(a1)+
+        lea     AUD_MIX_STRIP(a0),a0
+        moveq   #MIX_STRIPS-1,d0
+.strip: move.l  MIX_GAIN(a0),(a1)+
+        move.l  MIX_FLAGS(a0),(a1)+
+        lea     MIX_STRIP_SIZE(a0),a0
+        dbf     d0,.strip
+        movem.l (sp)+,d0/a0
+        rts
+
+; … read from A1 (moved on) into the mixer
+mix_load:
+        movem.l d0/a0,-(sp)
+        lea     AUD+AUD_GLOBAL,a0
+        move.l  (a1)+,AUD_MIX_MASTER(a0)
+        move.l  (a1)+,AUD_MIX_MASTER_FLAGS(a0)
+        lea     AUD_MIX_STRIP(a0),a0
+        moveq   #MIX_STRIPS-1,d0
+.strip: move.l  (a1)+,MIX_GAIN(a0)
+        move.l  (a1)+,MIX_FLAGS(a0)
+        lea     MIX_STRIP_SIZE(a0),a0
+        dbf     d0,.strip
+        movem.l (sp)+,d0/a0
+        rts
+
+; The mixer as it is now: what novaos.cfg has (mix_seen)
+mix_seen_now:
+        move.l  a1,-(sp)
+        lea     mix_seen,a1
+        bsr     mix_save
+        move.l  (sp)+,a1
+        rts
+
+; Twice a second: the mixer changed (here, or by the mixer, or a program) → novaos.cfg written again,
+; and the speaker drawn as it is
+mix_watch:
+        movem.l d0-d1/a0-a1,-(sp)
+        move.l  frame,d0
+        and.w   #31,d0
+        bne.s   .done
+        lea     mix_now,a1                      ; (as it is now, beside what was kept)
+        bsr     mix_save
+        lea     mix_now,a0
+        lea     mix_seen,a1
+        move.w  #MIX_CFG/4-1,d0
+.cmp:   cmpm.l  (a0)+,(a1)+
+        bne.s   .changed
+        dbf     d0,.cmp
+        bra.s   .done
+.changed:
+        bsr     mix_seen_now
+        st      cfg_dirty
+        bsr     render_bar
+        st      dirty
+.done:  movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+        data
+vol_items:
+        dc.w    ACT_VOLUME
+        dc.l    empty
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_MUTE
+        dc.l    txt_mute
+        dc.w    ACT_MIXER
+        dc.l    txt_mixer
+        dc.w    -1
+        text
 
 ; ════════════════════════════════════════════════════════════════════════
 ; Windows
@@ -3474,6 +3804,14 @@ two_digits:
 ; D7 = a menu item: Z set if it is the View that the front window has
 checked:
         movem.l d0/a0,-(sp)
+        cmp.w   #ACT_MUTE,d5                    ; the volume's Mute: all of it muted
+        bne.s   .notmute
+        move.l  AUD+AUD_GLOBAL+AUD_MIX_MASTER_FLAGS,d0
+        btst    #0,d0
+        beq     .no
+        cmp.w   d0,d0
+        bra     .done
+.notmute:
         cmp.w   #ACT_TUBE0,d5                   ; the Control Panel's lists: the one chosen
         blo.s   .notlist
         cmp.w   #ACT_MON0+MONITORS,d5
@@ -6205,6 +6543,11 @@ handle_mouse:
         st      dirty
         bra     .done
 .held:  move.w  drag,d4
+        cmp.w   #DRAG_VOLUME,d4
+        bne.s   .notvolheld
+        jsr     volume_at_pointer
+        bra     .done
+.notvolheld:
         cmp.w   #DRAG_DOCK,d4
         bne.s   .notdockheld
         bsr     dock_held
@@ -6769,6 +7112,12 @@ press:  movem.l d0-d7/a0-a3,-(sp)
         bra     .done
 .inmenu:
         bsr     menu_item_at
+        cmp.w   #ACT_VOLUME,d1                  ; the volume's slider: set, and held
+        bne.s   .notvolume
+        jsr     volume_at_pointer
+        move.w  #DRAG_VOLUME,drag
+        bra     .done
+.notvolume:
         move.w  d1,d2
         move.w  menu_open,d3
         moveq   #-1,d0
@@ -6789,6 +7138,11 @@ press:  movem.l d0-d7/a0-a3,-(sp)
 .nomenu:
         cmp.w   #MENU_H,d1
         bge.s   .below
+        jsr     speaker_at                      ; the speaker: the volume's menu
+        bne.s   .notspeaker
+        jsr     open_volume
+        bra     .done
+.notspeaker:
         bsr     menu_title_at
         tst.w   d0
         bmi     .done
@@ -7968,6 +8322,25 @@ show_entry:
 ; Action D0 (ACT_…)
 do_action:
         movem.l d0-d3/a0/a3,-(sp)
+        cmp.w   #ACT_MUTE,d0                    ; the volume's: all of it muted, or heard again
+        bne.s   .notmute
+        eor.l   #MIX_MUTED,AUD+AUD_GLOBAL+AUD_MIX_MASTER_FLAGS
+        bsr     render_bar
+        st      dirty
+        bra     .done
+.notmute:
+        cmp.w   #ACT_MIXER,d0                   ; the mixer, an app
+        bne.s   .notmixer
+        lea     mixer_path,a0
+        bsr     find_app                        ; → D0
+        bmi.s   .openmixer
+        bsr     to_front
+        bra     .done
+.openmixer:
+        lea     mixer_path,a0
+        bsr     open_app
+        bra     .done
+.notmixer:
         cmp.w   #ACT_APP0,d0                    ; the Apps menu's: an app
         blo.s   .notapp
         cmp.w   #ACT_APP0+APPS_MAX,d0
@@ -10539,7 +10912,7 @@ draw_segments:
         move.w  seg_w,d2                        ; chosen: on the accent
         moveq   #22,d3
         moveq   #C_ACCENT,d4
-        bsr     fill_rect
+        jsr     fill_rect
         moveq   #C_WHITE,d5
         bra.s   .name
 .plain: tst.w   d6                              ; a line before it
@@ -10547,7 +10920,7 @@ draw_segments:
         moveq   #1,d2
         moveq   #22,d3
         moveq   #C_BUTTONEDGE,d4
-        bsr     fill_rect
+        jsr     fill_rect
 .name:  move.w  d6,d2
         lsl.w   #2,d2
         move.l  (a1,d2.w),a0
@@ -10585,6 +10958,8 @@ early_screen:
         cmp.l   #"NOS7",cfg_buf
         beq.s   .sized
         cmp.l   #"NOS8",cfg_buf
+        beq.s   .sized
+        cmp.l   #"NOS9",cfg_buf
         bne.s   .done
 .sized: move.w  cfg_buf+16,d0
         cmp.w   #SCREENS,d0
@@ -11709,7 +12084,7 @@ write_cfg:
         movem.l d0-d3/a0-a4,-(sp)
         move.l  a0,a4
         lea     cfg_buf,a1
-        move.l  #"NOS8",(a1)+
+        move.l  #"NOS9",(a1)+
         move.w  new_windows,(a1)+
         move.w  theme,(a1)+                     ; the Control Panel's settings
         move.w  accent,(a1)+
@@ -11718,6 +12093,7 @@ write_cfg:
         move.w  monitor,(a1)+
         move.w  screen,(a1)+
         move.w  dock_hide,(a1)+
+        jsr     mix_save                        ; NOS9: the mixer
         lea     desk_pic,a0
         moveq   #PATH_MAX/4-1,d0
 .pic:   move.l  (a0)+,(a1)+
@@ -11886,6 +12262,9 @@ load_cfg:
         cmp.l   #6,d0
         blt     .none
         lea     cfg_buf,a1
+        moveq   #5,d2                           ; NOS9: with the mixer
+        cmp.l   #"NOS9",(a1)
+        beq.s   .four
         moveq   #4,d2                           ; NOS8: with what apps keep
         cmp.l   #"NOS8",(a1)
         beq.s   .four
@@ -11941,6 +12320,15 @@ load_cfg:
         and.w   #1,d0
         move.w  d0,dock_hide
 .nohide:
+        cmp.w   #5,d2                           ; NOS9: the mixer, a setting
+        blo.s   .nomix
+        btst    #0,d4
+        beq.s   .skipmix
+        jsr     mix_load
+        bra.s   .nomix
+.skipmix:
+        lea     MIX_CFG(a1),a1
+.nomix:
         btst    #0,d4                           ; (the desktop's picture: a setting too)
         bne.s   .takepic
         lea     PATH_MAX(a1),a1
@@ -13652,6 +14040,9 @@ txt_a2:         dc.b    "A desktop for Nova 68",0
 txt_a3:         dc.b    "68040 - 128 MB",0
 txt_ok:         dc.b    "OK",0
 txt_cfg:        dc.b    "novaos.cfg",0
+mixer_path:     dc.b    "system/apps/mixer.app",0
+txt_mute:       dc.b    "Mute",0
+txt_mixer:      dc.b    "Mixer...",0
 txt_desktop:    dc.b    "desktop.inf",0
 txt_i_savedesk: dc.b    "Save Desktop",0
 empty:          dc.b    0
@@ -13667,7 +14058,7 @@ dither:     incbin  "dither.bin"
         even
 
         bss
-CFG_SIZE        equ     (8+12+2+PATH_MAX+2+((DOCK_FAVS-1)*PATH_MAX)+(MAX_WIN*(CFG_WIN+2+APP_KEEPSIZE)))
+CFG_SIZE        equ     (8+12+2+MIX_CFG+PATH_MAX+2+((DOCK_FAVS-1)*PATH_MAX)+(MAX_WIN*(CFG_WIN+2+APP_KEEPSIZE)))
 frame:      ds.l    1
 heap:       ds.l    1
 sec_start:  ds.l    1                           ; the clock as this second started …
@@ -13848,6 +14239,10 @@ anim_now:   ds.w    4
 dock_namebuf: ds.b  64
 thumbs:     ds.b    MAX_WIN*DOCK_ICON*DOCK_ICON ; the windows' small pictures, 32 × 32 each
 zorder:     ds.b    MAX_WIN
+vol_x:      ds.w    1                           ; the speaker in the menu bar
+vol_open:   ds.w    1                           ; its menu is the one open
+mix_seen:   ds.b    MIX_CFG                     ; the mixer as novaos.cfg has it …
+mix_now:    ds.b    MIX_CFG                     ; … and as it is
 cfg_dirty:  ds.b    1                           ; the windows changed since novaos.cfg was written
 clock_text: ds.b    24                          ; "Sat 13 Dec  15:27"
 clock_date: ds.b    6                           ; year.w, month.b, day.b, weekday.b (HOST_TIME)

@@ -286,8 +286,11 @@ public sealed partial class Audio
             }
             foreach (var a in _allpassL) outL = a.Process(outL);
             foreach (var a in _allpassR) outR = a.Process(outR);
-            left += outL * _reverbLevel;
-            right += outR * _reverbLevel;
+            outL *= _reverbLevel * Mix(MixReverb);
+            outR *= _reverbLevel * Mix(MixReverb);
+            Meter(MixReverb, Math.Max(Math.Abs(outL), Math.Abs(outR)));
+            left += outL;
+            right += outR;
 
             // Delay, with a gentle low-pass on the repeats
             var read = _delayPos - _delaySamples;
@@ -306,8 +309,10 @@ public sealed partial class Audio
                 _delayR[_delayPos] = (float)(sendDelR + _delayToneR * _delayFeedback);
             }
             if (++_delayPos >= _delayL.Length) _delayPos = 0;
-            left += dl * _delayLevel;
-            right += dr * _delayLevel;
+            var delayGain = _delayLevel * Mix(MixDelay);
+            Meter(MixDelay, Math.Max(Math.Abs(dl), Math.Abs(dr)) * delayGain);
+            left += dl * delayGain;
+            right += dr * delayGain;
         }
 
         if (StreamPlaying) Stream(ref left, ref right);
@@ -321,8 +326,12 @@ public sealed partial class Audio
         var frac = _streamPos - i;
         var (l0, r0) = StreamFrame(i, format);
         var (l1, r1) = StreamFrame(i + 1 < frames ? i + 1 : 0, format);
-        left += (l0 + (l1 - l0) * frac) * _streamVolume;
-        right += (r0 + (r1 - r0) * frac) * _streamVolume;
+        var gain = _streamVolume * Mix(MixStream);
+        var sl = (l0 + (l1 - l0) * frac) * gain;
+        var sr = (r0 + (r1 - r0) * frac) * gain;
+        Meter(MixStream, Math.Max(Math.Abs(sl), Math.Abs(sr)));
+        left += sl;
+        right += sr;
 
         var before = _streamPos;
         _streamPos += _streamStep;

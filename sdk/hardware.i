@@ -239,6 +239,25 @@ AUD_TAP_ADDR    equ     $60             ; integer: what is heard, copied as it p
 AUD_TAP_FRAMES  equ     $64             ; integer: the ring's length in samples
 AUD_TAP_POS     equ     $68             ; integer: where the next sample goes (the newest is before it)
 
+; The mixer: the machine's own faders, after what programs set (NovaOS's mixer). A reset leaves them.
+AUD_MIX_MASTER  equ     $100            ; percent (100): all that is heard
+AUD_MIX_MASTER_FLAGS equ $104           ; integer: MIX_MUTED
+AUD_MIX_LEVEL_L equ     $108            ; R: the loudest since the last read, percent of full scale
+AUD_MIX_LEVEL_R equ     $10C            ;   (reading starts it again from 0)
+AUD_MIX_STRIP   equ     $200            ; + strip * MIX_STRIP_SIZE: a source's strip
+MIX_GAIN        equ     $0              ;   percent (100), its fader
+MIX_FLAGS       equ     $4              ;   integer: MIX_MUTED, MIX_SOLO
+MIX_LEVEL       equ     $8              ;   R: the loudest since the last read (after its fader), percent
+MIX_STRIP_SIZE  equ     $10
+MIX_MUTED       equ     1
+MIX_SOLO        equ     2               ; any strip solo: only the solo ones heard
+MIX_VOICE       equ     0               ; the strips: the voices 0–31, …
+MIX_YM          equ     32              ; … the YM's A, B and C, …
+MIX_STREAM      equ     35              ; … the stream, …
+MIX_REVERB      equ     36              ; … the reverb's and …
+MIX_DELAY       equ     37              ; … the delay's returns
+MIX_STRIPS      equ     38
+
 STREAM_ON       equ     1
 STREAM_IRQ      equ     4               ; interrupt (level 4) at the middle and the end of the buffer
 STREAM_STEREO16 equ     $00             ; format, bits 4–5: 16-bit stereo, left first

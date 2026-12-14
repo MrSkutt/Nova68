@@ -158,6 +158,24 @@ The chip can copy what it plays, as it is heard (the voices, the stream and the 
 
 At 48 000 samples a second, a frame adds 800 samples: a ring of 2048 holds the last two and a half frames.
 
+### The mixer
+
+After everything a program sets, the chip has a mixer of its own, as a real mixing desk sits after the instruments: a strip for each source with its fader, its mute and solo buttons and a meter of what comes through it, and the master's fader and mute after them all, with a meter for each side. It is for the one listening: NovaOS's volume in the menu bar is the master's fader, and its mixer (*Apps → Mixer*) has all the strips. Programs set their voices' and the chips' volumes as before, and a reset leaves the mixer as it was, as a real mixer's knobs stay where they were. When a strip is solo, only the solo strips are heard.
+
+The strips, in the order they come: the 32 voices (`MIX_VOICE`, 0–31), the YM's A, B and C (`MIX_YM`, 32–34), the stream (`MIX_STREAM`, 35), and the reverb's and the delay's returns (`MIX_REVERB`, `MIX_DELAY`, 36 and 37). A voice's sends to the effects come after its fader.
+
+| Offset | Name | Unit | Description | At first |
+| --- | --- | --- | --- | --- |
+| $2100 | MIX_MASTER | percent | The master's fader: all that is heard | 100 |
+| $2104 | MIX_MASTER_FLAGS | integer | `MIX_MUTED` (1): nothing heard | 0 |
+| $2108 | MIX_LEVEL_L | percent (R) | The loudest the left side has been since it was last read, of full scale; reading starts it again from 0 | |
+| $210C | MIX_LEVEL_R | percent (R) | The same, the right side | |
+| $2200 + strip × $10 | MIX_GAIN | percent | The strip's fader | 100 |
+| + $4 | MIX_FLAGS | integer | `MIX_MUTED` (1), `MIX_SOLO` (2) | 0 |
+| + $8 | MIX_LEVEL | percent (R) | The loudest since it was last read, after the fader | |
+
+A meter read each frame, as NovaOS's mixer reads them, shows the frame's loudest: its LEDs light up to it, and fall slowly back.
+
 ## The YM2149
 
 Beside its voices the sound chip has a YM2149, the Atari ST's sound chip (General Instrument's AY-3-8910 as Yamaha made it), as the ST has it: three square waves, a noise and an envelope, each channel at one of 16 levels or at the envelope's (32 steps, 1.5 dB apart), its tone and the noise mixed in or not. It runs at its own clock, 2 MHz as on the ST, and is mixed with the voices after them; like the real one, what it puts out never goes below 0, so that a level written fast is heard as a sample (as the ST's digitized sound was), and a capacitor takes the DC away. YM songs play on it ([Songs](35-songs.md)).
