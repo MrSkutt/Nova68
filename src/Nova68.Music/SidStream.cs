@@ -20,6 +20,7 @@ public static class SidStream
     private static readonly double[] AttackMs = [2, 8, 16, 24, 38, 56, 68, 80, 100, 250, 500, 800, 1000, 3000, 5000, 8000];
     private static readonly double[] DecayMs = [6, 24, 48, 72, 114, 168, 204, 240, 300, 750, 1500, 2400, 3000, 9000, 15000, 24000];
     private static readonly double[] Pan = [-20, 0, 20];
+    private const double HeldMs = 30_000;
 
     /// <summary>A typical 6581's filter: its cut-off in Hz at these 11-bit settings, in between along a line.</summary>
     private static readonly (int Setting, double Hz)[] Cutoff6581 =
@@ -57,8 +58,8 @@ public static class SidStream
         var stream = new RegisterStream { Title = title, Voices = 3, Rate = player.Rate, LoopFrame = 0, Tune = song, Tunes = sid.Songs };
         var frames = (int)Math.Ceiling(Math.Clamp(seconds, 1, MostSeconds) * player.Rate);
         var written = new Dictionary<(int, uint), uint>();
-        var gate = new bool[3];
 
+        var letGo = new bool[3];
         var lost = 0;
         for (var f = 0; f < frames; f++)
         {
@@ -131,9 +132,11 @@ public static class SidStream
                 Set(v, Audio.VPulseWidth, Fixed(Math.Clamp(pw / 40.96, 1, 99)));
                 Set(v, Audio.VVolume, Fixed(heard ? master * Gain : 0));
                 Set(v, Audio.VAttack, Fixed(AttackMs[s[b + 5] >> 4]));
-                Set(v, Audio.VDecay, Fixed(DecayMs[s[b + 5] & 15]));
+                // (the chip's delay: a decay or release whose counter must wrap round first holds the level)
+                var held = player.Envelopes[v].Held;
+                Set(v, Audio.VDecay, Fixed(held ? HeldMs : DecayMs[s[b + 5] & 15]));
                 Set(v, Audio.VSustain, Fixed((s[b + 6] >> 4) / 15.0 * 100));
-                Set(v, Audio.VRelease, Fixed(DecayMs[s[b + 6] & 15]));
+                Set(v, Audio.VRelease, Fixed(held ? HeldMs : DecayMs[s[b + 6] & 15]));
                 // ring modulation (on the triangle) and sync, both from the voice before: 1 from 3, 2 from 1, 3 from 2
                 var before = (uint)((v + 2) % 3 + 1);
                 var ring = (control & 4) != 0 && (waves & 1) != 0 ? before : 0;
@@ -145,16 +148,24 @@ public static class SidStream
                     Set(v, Audio.VCutoff, Fixed(cutoff));
                     Set(v, Audio.VResonance, Fixed(resonance));
                 }
-                // the gate: set (from clear, also again in this frame) is a key on; cleared, a key off
-                var now = (control & 1) != 0;
-                var on = player.GateSet[v] || now && !gate[v];
-                if (on)
+                // a key on where the chip's envelope first rose after its gate was set, a key off where it
+                // first fell after it was cleared: as late as the chip's delay makes them, or never
+                var env = player.Envelopes[v];
+                var (rose, fell) = (env.RoseAt, env.FellAt);
+                if (letGo[v])
                 {
-                    writes.Add(new(v, Audio.VCmd, 1));
-                    if (!now) writes.Add(new(v, Audio.VCmd, 2));
+                    writes.Add(new(v, Audio.VCmd, 2));                 // (a note let go last frame, as soon as it rose)
+                    letGo[v] = false;
                 }
-                else if (gate[v] && !now) writes.Add(new(v, Audio.VCmd, 2));
-                gate[v] = now;
+                if (fell >= 0 && (rose < 0 || fell <= rose)) writes.Add(new(v, Audio.VCmd, 2));
+                if (rose >= 0)
+                {
+                    // heard; let go in the same frame (or as it starts, wrapped round in the release): let go
+                    // in the next, so that it sounds for a frame
+                    writes.Add(new(v, Audio.VCmd, 1));
+                    if (env.RoseLetGo || fell > rose) letGo[v] = true;
+                }
+                env.Take();
             }
             stream.Frames.Add(writes);
         }

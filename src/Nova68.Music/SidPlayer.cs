@@ -5,7 +5,8 @@ namespace Nova68.Music;
 /// registers (written, and voice 3's oscillator and envelope read), the first CIA's timer A, the
 /// VIC's raster line, and the kernal's interrupt routines as small stubs. Each frame its play
 /// routine is called (or its interrupt, for a song that sets its own), and the SID's registers are
-/// what it left there, with the gate bits it set and cleared on the way.
+/// what it left there. Each voice's envelope is followed as the chip makes it (<see cref="SidEnvelope"/>),
+/// in the C64's time: the frames a frame's cycles apart, the writes at their cycle in the frame.
 /// </summary>
 public sealed class SidPlayer
 {
@@ -17,8 +18,14 @@ public sealed class SidPlayer
 
     /// <summary>The SID's registers as written.</summary>
     public readonly byte[] Sid = new byte[32];
-    /// <summary>In the frame just played: whether each voice's gate was set (from clear), and cleared (from set).</summary>
-    public readonly bool[] GateSet = new bool[3], GateCleared = new bool[3];
+    /// <summary>Each voice's envelope, as the chip's: when a note was heard to start and to be let go.</summary>
+    public readonly SidEnvelope[] Envelopes = [new(), new(), new()];
+
+    private long _base, _frameTime, _cpuAtFrame;
+    private int _frames;
+
+    /// <summary>The C64's time now, in its cycles: the frame's start and the cycles played into it.</summary>
+    private long Now => _frameTime + (_cpu.Cycles - _cpuAtFrame);
 
     public double Clock { get; }
     /// <summary>Its frames a second: once a screen (50 or 60), or the CIA timer's rate.</summary>
@@ -55,6 +62,8 @@ public sealed class SidPlayer
         _cpu.WriteIo = WriteIo;
 
         _cpu.Call(sid.Init, (byte)(song - 1), 2_000_000);
+        _base = _frameTime = _cpu.Cycles;
+        _cpuAtFrame = _cpu.Cycles;
         _jsr = sid.Play != 0 && !sid.Rsid;
         var screen = sid.Ntsc ? 59.826 : 50.125;
         if (_jsr)
@@ -70,8 +79,10 @@ public sealed class SidPlayer
     /// <summary>One frame: the play routine (or the interrupt) run; Sid and the gates as it left them → whether it returned.</summary>
     public bool PlayFrame()
     {
-        Array.Clear(GateSet);
-        Array.Clear(GateCleared);
+        var period = Clock / Rate;
+        _frameTime = _base + (long)Math.Round(_frames * period);
+        _cpuAtFrame = _cpu.Cycles;
+        _frames++;
         var s = _cpu.S;
         bool done;
         if (_jsr)
@@ -83,6 +94,8 @@ public sealed class SidPlayer
             done = _cpu.Call(vector, _cpu.A, MostCycles, interrupt: true);
         }
         if (!done) _cpu.S = s;                                     // (it ran away: its stack as it was)
+        // the envelopes on to the middle of the frame: what starts or ends by then is this frame's, the rest the next's
+        foreach (var e in Envelopes) e.ClockTo(_frameTime + (long)(period / 2));
         return done;
     }
 
@@ -98,8 +111,9 @@ public sealed class SidPlayer
                 return 0x81;
             case 0xD41B:                                           // voice 3's oscillator, its top 8 bits
                 return Osc3();
-            case 0xD41C:                                           // voice 3's envelope: up while its gate is set
-                return (byte)((Sid[0x12] & 1) != 0 ? 0xFF : 0);
+            case 0xD41C:                                           // voice 3's envelope, as the chip's is now
+                Envelopes[2].ClockTo(Now);
+                return (byte)Envelopes[2].Level;
             case 0xDC04: return (byte)TimerCount();
             case 0xDC05: return (byte)(TimerCount() >> 8);
             case 0xDC0D: return 0x81;                              // (timer A's interrupt, read in its handler)
@@ -116,14 +130,7 @@ public sealed class SidPlayer
         if (a is >= 0xD400 and <= 0xD41F)
         {
             var r = a & 0x1F;
-            if (r is 4 or 11 or 18)
-            {
-                var voice = r / 7;
-                var was = (Sid[r] & 1) != 0;
-                var now = (v & 1) != 0;
-                if (!was && now) GateSet[voice] = true;
-                if (was && !now) GateCleared[voice] = true;
-            }
+            if (r < 21 && r % 7 >= 4) Envelopes[r / 7].Write(r % 7, v, Now);
             Sid[r] = v;
             return;
         }

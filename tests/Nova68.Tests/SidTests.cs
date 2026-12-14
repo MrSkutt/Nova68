@@ -240,6 +240,55 @@ public class SidTests
     }
 
     [Fact]
+    public void The_SIDs_envelope_starts_a_note_late_when_its_counter_must_wrap_round_first()
+    {
+        // attack 0 (a step every 9 cycles) from a release at C (3907): with the counter below 9 the
+        // note rises at once; with it past 9 it waits for the 15-bit counter to wrap round (≈ 32 768 cycles)
+        long Rise(long gateAt)
+        {
+            var e = new SidEnvelope();
+            e.Write(6, 0xFC, 0);                                    // sustain F, release C
+            e.Write(4, 0x00, 0);
+            e.Write(4, 0x01, gateAt);                               // the gate set
+            e.ClockTo(gateAt + 40_000);
+            Assert.True(e.Level > 0);
+            return e.RoseAt - gateAt;
+        }
+        Assert.InRange(Rise(3907 * 10 + 3), 1, 9);                  // the counter at 3 when it is set: 6 cycles on
+        Assert.InRange(Rise(3907 * 10 + 2000), 30_000, 32_768);     // at 2000: on to 0x8000, then up to 9
+
+        // a gate cleared before the attack's first step: the release wraps the level round to 255
+        var drum = new SidEnvelope();
+        drum.Write(6, 0x09, 0);
+        drum.Write(4, 0x01, 5000);
+        drum.Write(4, 0x00, 5050);                                  // (the attack still waiting for the wrap)
+        drum.ClockTo(60_000);
+        Assert.True(drum.RoseLetGo && drum.Level > 150, $"level {drum.Level}");   // (and falling at release 9)
+
+        // a long stretch in one step is the same as many small ones
+        var whole = new SidEnvelope();
+        var steps = new SidEnvelope();
+        foreach (var e in new[] { whole, steps })
+        {
+            e.Write(5, 0x29, 0);                                    // attack 2, decay 9
+            e.Write(6, 0x8A, 0);                                    // sustain 8, release A
+            e.Write(4, 0x01, 100);
+        }
+        whole.ClockTo(1_000_000);
+        for (long t = 100; t <= 1_000_000; t += 997) steps.ClockTo(t);
+        steps.ClockTo(1_000_000);
+        Assert.Equal(0x88, whole.Level);
+        Assert.Equal(whole.Level, steps.Level);
+        whole.Write(4, 0x00, 1_000_000);
+        steps.Write(4, 0x00, 1_000_000);
+        whole.ClockTo(1_400_000);
+        for (long t = 1_000_000; t <= 1_400_000; t += 333) steps.ClockTo(t);
+        steps.ClockTo(1_400_000);
+        Assert.Equal(whole.Level, steps.Level);
+        Assert.InRange(whole.Level, 1, 0x87);                       // (falling, not yet silent)
+    }
+
+    [Fact]
     public void HVSCs_song_lengths_are_found_by_the_songs_MD5_in_a_DOCUMENTS_folder_above_it()
     {
         var dir = Path.Combine(Path.GetTempPath(), $"nova68-hvsc-{Guid.NewGuid():N}");
