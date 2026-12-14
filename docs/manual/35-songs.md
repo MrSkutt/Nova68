@@ -134,7 +134,7 @@ Then its samples (signed 8 bits, each on an even address) and the frames. A fram
 
 ## NovaOS's tracker: the image
 
-NovaOS's tracker (*Apps → Tracker*, `HD/system/apps/tracker.s`) edits `.amostrk` songs in the machine, but has no JSON reader, and no instrument compiler: the host reads a song into an image that the 68k code edits as it is (TRACKREAD), writes it back into the file (TRACKWRITE), and makes what is to be heard of it an `.n68s` (TRACKSONG; see [The system](26-system.md)). Every pattern has a place of its own, so nothing is moved in memory as patterns grow, are made, or are copied. What the image does not hold, the instruments above all, comes after the patterns as the song's JSON, and goes back into the file as it was: the instruments are made and changed in the editor's tracker. `nova68.i` names its parts `TRK_…`.
+NovaOS's tracker (*Apps → Tracker*, `HD/system/apps/tracker.s`) edits `.amostrk` songs in the machine, but has no JSON reader, and no instrument compiler: the host reads a song into an image that the 68k code edits as it is (TRACKREAD), writes it back into the file (TRACKWRITE), and makes what is to be heard of it an `.n68s` (TRACKSONG; see [The system](26-system.md)). Every pattern has a place of its own, so nothing is moved in memory as patterns grow, are made, or are copied. What the image does not hold, the instruments above all, comes after the patterns as the song's JSON, and goes back into the file as it was, but for what the tracker changes in an instrument (TRACKINSTGET and TRACKINSTSET give and take its parameters in a block, `IP_…`). `nova68.i` names its parts `TRK_…`.
 
 | Offset | Size | Contents |
 | --- | --- | --- |

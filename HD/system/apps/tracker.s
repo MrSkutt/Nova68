@@ -43,7 +43,9 @@ IP_ROW_H        equ     17
 IP_COL_W        equ     166
 IP_LABEL_W      equ     62                      ; … each a label, then a stepper
 IP_STEP_W       equ     100
-SEG_W           equ     46
+SEG_W           equ     44
+PAGES           equ     7
+IP_TOP          equ     28                      ; the parameters' first row
 NEWI_W          equ     44                      ; its New Instrument button
 ; a parameter's entry in ip_table
 IPT_AT          equ     0                       ; W  its place in the block (IP_…)
@@ -51,7 +53,10 @@ IPT_MIN         equ     2
 IPT_MAX         equ     4
 IPT_STEP        equ     6                       ; W  a press …
 IPT_BIG         equ     8                       ; W  … with Shift
-IPT_KIND        equ     10                      ; W  0 whole, 1 tenths, 2 a choice, 3 hundredths
+IPT_KIND        equ     10                      ; W  0 whole, 1 tenths, 2 a choice, 3 hundredths, 4 a point
+                                                ;    (P1 …) or Off, 5 a step or Stay, 6 semitones (in
+                                                ;    hundredths), 7 a width or Same, 8 semitones or Same;
+                                                ;    IPK_… with it
 IPT_LABEL       equ     12                      ; L
 IPT_UNIT        equ     16                      ; L  its unit, or the choices one after another
 IPT_SIZE        equ     20
@@ -126,10 +131,20 @@ ID_NEWPAT       equ     12
 ID_ROWS         equ     13
 ID_STEP         equ     14
 ID_CHANS        equ     15
-NAME_X          equ     98                      ; the instrument's name, a field on its page
-NAME_W          equ     118
+NAME_X          equ     30                      ; the instrument's name, a field on its page
+NAME_W          equ     100
 NAME_MAX        equ     23                      ; its bytes at most (IP_NAME's room, its 0 after)
-SEG_X           equ     (ORD_W+NAME_X+NAME_W+6) ; its pages' segments: Sound, LFO 1, LFO 2, Echo
+SEG_X           equ     (ORD_W+NAME_X+NAME_W+6) ; its pages' segments: Sound, LFO 1, LFO 2, Echo,
+                                                ;   its envelope, its pan envelope, its table
+PG_PLAIN        equ     0                       ; a page's kind: parameters only …
+PG_ENV          equ     1                       ; … the volume envelope's graph with them …
+PG_PANENV       equ     2                       ; … the pan envelope's …
+PG_TABLE        equ     3                       ; … the table's steps
+IPK_STEP        equ     $100                    ; a parameter of the table's step chosen
+IPK_OWN         equ     $200                    ; the tracker's own (not given to the host)
+TSEL            equ     IP_SIZE                 ; the table's step chosen: after iblock's parameters
+GR_X            equ     (ORD_W+10+IP_COL_W+4)   ; the graph, the steps' list: right of the parameters
+GR_Y            equ     (TOP_H+IP_TOP)
 
 ; its menu's items
 M_NEW           equ     1
@@ -1404,6 +1419,8 @@ press:  move.l  d1,d5
 ; The button held: the block to where it is
 drag:   tst.w   dragging
         beq     none
+        cmp.w   #2,dragging                     ; (2: an envelope's point)
+        beq     env_drag
         move.l  d1,d5
         move.l  d2,d6
         bsr     grid_at
@@ -2806,6 +2823,7 @@ show_page:
         bsr     name_commit
         move.w  d0,ip_page
         clr.w   ip_sel
+        move.w  #-1,env_pt
         bra     redraw
 
 toggle_view:
@@ -2864,9 +2882,7 @@ draw_inst:
         moveq   #0,d5
         move.w  ip_page,d5
         rom     ROM_GUISEGMENTS
-        lea     lbl_buf,a1                      ; "Instrument 01", then its name in a field
-        lea     txt_instno,a0
-        bsr     append
+        lea     lbl_buf,a1                      ; its number, then its name in a field
         moveq   #0,d0
         move.w  inst,d0
         bsr     hex2
@@ -2893,6 +2909,7 @@ draw_inst:
         addq.l  #1,d5
         bra.s   .count
 .field: rom     ROM_GUIFIELD
+        bsr     tsel_fix
         moveq   #0,d7                           ; each parameter: its label, its value in a stepper
 .param: bsr     ip_place                        ; → D1, D2, A2
         move.l  IPT_LABEL(a2),a0
@@ -2914,6 +2931,11 @@ draw_inst:
         bsr     page_table
         cmp.w   d0,d7
         blo.s   .param
+        bsr     page_kind                       ; the page's graph, or its steps
+        cmp.w   #PG_TABLE,d0
+        beq     draw_steps
+        tst.w   d0
+        bne     draw_env
         rts
 .none:  lea     txt_noinsts,a0
         moveq   #ORD_W+10,d1
@@ -2940,7 +2962,7 @@ ip_place:
         moveq   #0,d2
         move.w  d0,d2
         mulu.w  #IP_ROW_H,d2
-        add.l   #TOP_H+28,d2
+        add.l   #TOP_H+IP_TOP,d2
         bsr     page_table                      ; → A2, D0 its parameters
         moveq   #0,d0
         move.w  d7,d0
@@ -2979,29 +3001,77 @@ newi_place:
         moveq   #20,d4
         rts
 
+; Parameter A2's word in iblock → A1 (a step's: in the table's step chosen)
+ip_field:
+        move.l  d0,-(sp)
+        lea     iblock,a1
+        add.w   IPT_AT(a2),a1
+        btst    #0,IPT_KIND(a2)                 ; (IPK_STEP)
+        beq.s   .done
+        moveq   #0,d0
+        move.w  iblock+TSEL,d0
+        lsl.l   #3,d0
+        add.l   d0,a1
+        add.w   #IP_STEPS,a1
+.done:  move.l  (sp)+,d0
+        rts
+
 ; The value of the parameter A2 (in iblock) as text → A0: its number and unit, or its choice
 ip_value:
         movem.l d0-d2/a1,-(sp)
+        bsr     ip_field
+        move.w  (a1),d0
         lea     lbl_buf,a1
-        move.w  IPT_AT(a2),d0
-        lea     iblock,a0
-        move.w  (a0,d0.w),d0
-        cmp.w   #2,IPT_KIND(a2)
+        move.b  IPT_KIND+1(a2),d2               ; its kind
+        cmp.b   #2,d2
         bne.s   .number
         move.l  IPT_UNIT(a2),a0                 ; a choice: its name, after those before it
         bra.s   .find
 .skip:  tst.b   (a0)+
         bne.s   .skip
 .find:  dbf     d0,.skip
-        bsr     append
-        bra.s   .made
+.word:  bsr     append
+        bra     .made
 .number:
         ext.l   d0
+        cmp.b   #4,d2                           ; a point (P1 the first), or Off
+        bne.s   .step
+        lea     txt_off,a0
+        tst.l   d0
+        bmi.s   .word
+        move.b  #'P',(a1)+
+        addq.l  #1,d0
+        moveq   #1,d1
+        bsr     decimal
+        bra     .made
+.step:  cmp.b   #5,d2                           ; a step, or Stay
+        bne.s   .width
+        lea     txt_stay,a0
+        tst.l   d0
+        bmi.s   .word
+        bra.s   .plus
+.width: cmp.b   #7,d2                           ; a width, or Same
+        bne.s   .osc2
+        lea     txt_same,a0
+        tst.l   d0
+        beq.s   .word
+        bra.s   .plus
+.osc2:  cmp.b   #8,d2                           ; osc 2's semitones, or Same
+        bne.s   .semi
+        lea     txt_same,a0
+        cmp.l   #-9600,d0
+        blt.s   .word
+        bra.s   .semis
+.semi:  cmp.b   #6,d2
+        bne.s   .sign
+.semis: bsr     semitones
+        bra.s   .made
+.sign:  tst.l   d0
         bpl.s   .plus
         move.b  #'-',(a1)+
         neg.l   d0
 .plus:  moveq   #1,d1
-        cmp.w   #3,IPT_KIND(a2)
+        cmp.b   #3,d2
         bne.s   .tenths
         divu.w  #100,d0                         ; hundredths
         bsr     decimal
@@ -3011,7 +3081,7 @@ ip_value:
         bsr     decimal
         bra.s   .unit
 .tenths:
-        cmp.w   #1,IPT_KIND(a2)
+        cmp.b   #1,d2
         bne.s   .whole
         divu.w  #10,d0                          ; tenths
         bsr     decimal
@@ -3027,6 +3097,37 @@ ip_value:
         movem.l (sp)+,d0-d2/a1
         rts
 
+; D0 (semitones in hundredths, signed) at A1: +12, -16.5, 0, +0.25 (A1 after it)
+semitones:
+        movem.l d0-d1,-(sp)
+        tst.l   d0
+        bne.s   .sign
+        move.b  #'0',(a1)+
+        bra.s   .done
+.sign:  move.b  #'+',(a1)+
+        tst.l   d0
+        bpl.s   .up
+        move.b  #'-',-1(a1)
+        neg.l   d0
+.up:    divu.w  #100,d0                         ; whole, the hundredths in the upper word
+        moveq   #1,d1
+        bsr     decimal
+        swap    d0
+        tst.w   d0
+        beq.s   .done
+        move.b  #'.',(a1)+
+        and.l   #$FFFF,d0
+        divu.w  #10,d0                          ; tenths, hundredths
+        add.b   #'0',d0
+        move.b  d0,(a1)+
+        swap    d0
+        tst.w   d0
+        beq.s   .done
+        add.b   #'0',d0
+        move.b  d0,(a1)+
+.done:  movem.l (sp)+,d0-d1
+        rts
+
 ; A press on the page (D5, D6; D4 the keys held): New Instrument, or a parameter's stepper
 inst_press:
         move.l  d4,-(sp)
@@ -3038,7 +3139,7 @@ inst_press:
         bra     name_start
 .notname:
         bsr     seg_place                       ; a page chosen
-        move.l  #SEG_W*4,d3
+        move.l  #SEG_W*PAGES,d3
         rom     ROM_GUIHIT
         tst.l   d0
         beq.s   .notseg
@@ -3064,7 +3165,12 @@ inst_press:
         bsr     page_table
         cmp.w   d0,d7
         blo.s   .param
-        addq.l  #4,sp
+        move.l  (sp)+,d4                        ; the page's graph, or its steps
+        bsr     page_kind
+        cmp.w   #PG_TABLE,d0
+        beq     steps_press
+        tst.w   d0
+        bne     env_press
         bra     none
 .new:   addq.l  #4,sp
         bra     new_inst
@@ -3091,7 +3197,12 @@ inst_keys:
         btst    #0,d4
         beq.s   .page
         subq.w  #2,d0
-.page:  and.w   #3,d0
+.page:  tst.w   d0
+        bpl.s   .pg
+        moveq   #PAGES-1,d0
+.pg:    cmp.w   #PAGES,d0
+        blo     show_page
+        moveq   #0,d0
         bra     show_page
 .up:    cmp.w   #KEY_UP,d0
         bne.s   .down
@@ -3140,7 +3251,29 @@ inst_keys:
         moveq   #8,d2
         bsr     step_word
         bra     redraw
-.piano: cmp.w   #128,d0
+.piano: move.w  d0,d7                           ; the table's page: steps put in, taken out, chosen
+        bsr     page_kind
+        exg     d0,d7
+        cmp.w   #PG_TABLE,d7
+        bne.s   .envk
+        cmp.w   #KEY_INSERT,d0
+        beq     ins_step
+        cmp.w   #KEY_BACKSPACE,d0
+        beq     del_step
+        cmp.w   #KEY_DELETE,d0
+        beq     del_step
+        cmp.w   #KEY_PAGEUP,d0
+        beq     step_up
+        cmp.w   #KEY_PAGEDOWN,d0
+        beq     step_down
+        bra.s   .notes
+.envk:  tst.w   d7                              ; an envelope's: its point chosen taken away
+        beq.s   .notes
+        cmp.w   #KEY_BACKSPACE,d0
+        beq     env_del
+        cmp.w   #KEY_DELETE,d0
+        beq     env_del
+.notes: cmp.w   #128,d0
         bhs     none
         lea     piano,a0
         moveq   #0,d1
@@ -3168,12 +3301,26 @@ change_param:
         beq.s   .small
         move.w  IPT_BIG(a2),d1
 .small: muls.w  d1,d6
-        lea     iblock,a1
-        add.w   IPT_AT(a2),a1
+        bsr     ip_field                        ; → A1
         move.w  (a1),d0
         ext.l   d0
-        add.l   d6,d0
-        move.w  IPT_MIN(a2),d1
+        move.b  IPT_KIND+1(a2),d1               ; from Same, up: a width of 50, osc 2 at the note
+        tst.l   d6
+        ble.s   .add
+        cmp.b   #7,d1
+        bne.s   .osc2
+        tst.l   d0
+        bne.s   .add
+        moveq   #50,d0
+        bra.s   .clamp
+.osc2:  cmp.b   #8,d1
+        bne.s   .add
+        cmp.l   #-9600,d0
+        bge.s   .add
+        moveq   #0,d0
+        bra.s   .clamp
+.add:   add.l   d6,d0
+.clamp: move.w  IPT_MIN(a2),d1
         ext.l   d1
         cmp.l   d1,d0
         bge.s   .low
@@ -3186,21 +3333,915 @@ change_param:
 .high:  cmp.w   (a1),d0
         beq     redraw
         move.w  d0,(a1)
+        btst    #1,IPT_KIND(a2)                 ; the tracker's own (the step chosen): kept here
+        beq.s   .host
+        bsr     tsel_fix
+        bra     redraw
+.host:  btst    #0,IPT_KIND(a2)                 ; a step's: the table as long as it needs to be
+        beq.s   .give
+        move.w  iblock+TSEL,d0
+        cmp.w   iblock+IP_TABLE,d0
+        blo.s   .give
+        addq.w  #1,d0
+        move.w  d0,iblock+IP_TABLE
+.give:  bsr     give_inst
+        bra     redraw
+
+; The instrument given iblock's parameters (iblock read again from the host, as it has them now),
+; heard as the song plays on
+give_inst:
+        move.l  d0,-(sp)
         move.l  image,HOST+HOST_ARG0
         moveq   #0,d0
         move.w  inst,d0
         move.l  d0,HOST+HOST_ARG1
         move.l  #iblock,HOST+HOST_ARG2
         move.l  #HOST_TRACKINSTSET,HOST+HOST_CMD
-        clr.w   iblock_for                      ; (read again, as the host has it now)
+        clr.w   iblock_for
         tst.l   HOST+HOST_RESULT
         bmi.s   .fail
         bsr     changed
-        cmp.w   #2,relive                       ; heard as it plays on (unless it starts again anyway)
-        beq     redraw
+        cmp.w   #2,relive                       ; (unless it starts again anyway)
+        beq.s   .done
         move.w  #3,relive
-        bra     redraw
+.done:  move.l  (sp)+,d0
+        rts
 .fail:  move.l  #txt_cantchange,msg
+        bra.s   .done
+
+; ── The envelopes' graphs and the table's steps ────────────────────────────
+
+; The page shown's kind → D0 (PG_…)
+page_kind:
+        move.l  a0,-(sp)
+        lea     pages,a0
+        moveq   #0,d0
+        move.w  ip_page,d0
+        lsl.w   #3,d0
+        move.w  6(a0,d0.w),d0
+        move.l  (sp)+,a0
+        rts
+
+; The envelope the page shows → A3 (its part of iblock, IPE_…)
+env_base:
+        move.l  d0,-(sp)
+        lea     iblock+IP_ENV,a3
+        bsr     page_kind
+        cmp.w   #PG_PANENV,d0
+        bne.s   .vol
+        lea     iblock+IP_PANENV,a3
+.vol:   move.l  (sp)+,d0
+        rts
+
+; The graph's (and the steps' list's) size: gr_w, gr_h
+graph_size:
+        move.l  d0,-(sp)
+        moveq   #0,d0
+        move.w  win_w,d0
+        sub.l   #GR_X+10,d0
+        cmp.l   #40,d0
+        bge.s   .wide
+        moveq   #40,d0
+.wide:  move.w  d0,gr_w
+        moveq   #0,d0
+        move.w  win_h,d0
+        sub.l   #GR_Y+STATUS_H+18,d0
+        cmp.l   #24,d0
+        bge.s   .high
+        moveq   #24,d0
+.high:  move.w  d0,gr_h
+        move.l  (sp)+,d0
+        rts
+
+; Its size, and the ticks envelope A3's graph shows across (gr_span): its last point's and a
+; little more, 32 at least
+graph_calc:
+        movem.l d0-d1,-(sp)
+        bsr     graph_size
+        moveq   #0,d0
+        move.w  IPE_COUNT(a3),d0
+        beq.s   .span
+        subq.w  #1,d0
+        lsl.w   #2,d0
+        move.w  IPE_POINTS(a3,d0.w),d0
+.span:  move.l  d0,d1                           ; · 1.15, and 4
+        mulu.w  #3,d1
+        divu.w  #20,d1
+        and.l   #$FFFF,d1
+        add.l   d1,d0
+        addq.l  #4,d0
+        cmp.l   #32,d0
+        bhs.s   .most
+        moveq   #32,d0
+.most:  move.l  d0,gr_span
+        movem.l (sp)+,d0-d1
+        rts
+
+; The graph's place → D1 – D4
+graph_place:
+        move.l  #GR_X,d1
+        move.l  #GR_Y,d2
+        moveq   #0,d3
+        move.w  gr_w,d3
+        moveq   #0,d4
+        move.w  gr_h,d4
+        rts
+
+; A tick D0 → its x, D1
+tick_x: move.l  d0,-(sp)
+        and.l   #$FFFF,d0
+        moveq   #0,d1
+        move.w  gr_w,d1
+        subq.l  #1,d1
+        mulu.l  d1,d0
+        divu.l  gr_span,d0
+        add.l   #GR_X,d0
+        move.l  d0,d1
+        move.l  (sp)+,d0
+        rts
+
+; A level D0 (0 – 64) → its y, D2
+level_y:
+        move.l  d0,-(sp)
+        and.l   #$FFFF,d0
+        moveq   #0,d2
+        move.w  gr_h,d2
+        subq.l  #1,d2
+        mulu.w  d2,d0
+        lsr.l   #6,d0
+        neg.l   d0
+        add.l   d2,d0
+        add.l   #GR_Y,d0
+        move.l  d0,d2
+        move.l  (sp)+,d0
+        rts
+
+; Point D0 of envelope A3 → D1, D2 where it is drawn
+point_xy:
+        movem.l d0/d3,-(sp)
+        move.w  d0,d3
+        lsl.w   #2,d3
+        move.w  IPE_POINTS(a3,d3.w),d0
+        bsr     tick_x
+        move.w  IPE_POINTS+2(a3,d3.w),d0
+        bsr     level_y
+        movem.l (sp)+,d0/d3
+        rts
+
+; The place D5, D6 on the graph → D0 its tick (9999 at most), D1 its level (0 – 64)
+point_at:
+        movem.l d2-d3,-(sp)
+        move.l  d5,d0
+        sub.l   #GR_X,d0
+        bpl.s   .across
+        moveq   #0,d0
+.across:
+        mulu.l  gr_span,d0
+        moveq   #0,d2
+        move.w  gr_w,d2
+        subq.l  #1,d2
+        move.l  d2,d3
+        lsr.l   #1,d3
+        add.l   d3,d0                           ; (to the nearest)
+        divu.l  d2,d0
+        cmp.l   #9999,d0
+        bls.s   .level
+        move.l  #9999,d0
+.level: moveq   #0,d2
+        move.w  gr_h,d2
+        subq.l  #1,d2
+        move.l  d2,d1                           ; its level: up from the bottom
+        add.l   #GR_Y,d1
+        sub.l   d6,d1
+        bpl.s   .up
+        moveq   #0,d1
+.up:    lsl.l   #6,d1
+        move.l  d2,d3
+        lsr.l   #1,d3
+        add.l   d3,d1
+        divu.l  d2,d1
+        cmp.l   #64,d1
+        bls.s   .done
+        moveq   #64,d1
+.done:  movem.l (sp)+,d2-d3
+        rts
+
+; A line from D1, D2 to D3, D4 in colour D5, on the canvas (what is outside it not drawn)
+line:   movem.l d0-d7/a0-a2,-(sp)
+        move.w  #1,a1                           ; across: which way, how far
+        move.l  d3,d6
+        sub.l   d1,d6
+        bpl.s   .dx
+        neg.l   d6
+        move.w  #-1,a1
+.dx:    move.w  #1,a2                           ; up or down (negative: how far)
+        move.l  d2,d7
+        sub.l   d4,d7
+        bmi.s   .dy
+        neg.l   d7
+        move.w  #-1,a2
+.dy:    move.l  d6,d0
+        add.l   d7,d0
+.plot:  bsr     plot
+        cmp.l   d1,d3
+        bne.s   .on
+        cmp.l   d2,d4
+        beq.s   .done
+.on:    move.l  d0,a0
+        add.l   a0,a0
+        cmpa.l  d7,a0
+        blt.s   .ny
+        add.l   d7,d0
+        add.l   a1,d1
+.ny:    cmpa.l  d6,a0
+        bgt.s   .plot
+        add.l   d6,d0
+        add.l   a2,d2
+        bra.s   .plot
+.done:  movem.l (sp)+,d0-d7/a0-a2
+        rts
+
+; The pixel D1, D2 in colour D5, on the canvas (not outside it)
+plot:   movem.l d0/a0,-(sp)
+        cmp.l   cv_w,d1
+        bhs.s   .out
+        cmp.l   cv_h,d2
+        bhs.s   .out
+        move.l  d2,d0
+        mulu.l  cv_stride,d0
+        add.l   d1,d0
+        move.l  cv_addr,a0
+        move.b  d5,(a0,d0.l)
+.out:   movem.l (sp)+,d0/a0
+        rts
+
+; Two lines of help, A0 and A1, under the page's parameters (if there is room)
+hints:  bsr     page_table                      ; → D0 how many
+        moveq   #0,d2
+        move.w  d0,d2
+        mulu.w  #IP_ROW_H,d2
+        add.l   #TOP_H+IP_TOP+4,d2
+        moveq   #0,d0
+        move.w  win_h,d0
+        sub.l   #STATUS_H+26,d0
+        cmp.l   d0,d2
+        bgt.s   .done
+        move.l  #ORD_W+10,d1
+        moveq   #C_TEXTDIM,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        move.l  a1,a0
+        add.l   #13,d2
+        rom     ROM_GFXTEXT
+.done:  rts
+
+; The envelope's graph: its loop shaded, its sustain point marked, its points joined, the one chosen
+; filled; under it, the point chosen (or how many there are)
+draw_env:
+        bsr     env_base
+        tst.w   IPE_ON(a3)                      ; (drawn with points: how)
+        beq.s   .graph
+        lea     txt_hint_env1,a0
+        lea     txt_hint_env2,a1
+        bsr     hints
+.graph: bsr     graph_calc
+        moveq   #0,d1                           ; the canvas, to draw lines on
+        rom     ROM_GFXCANVASGET
+        move.l  d0,cv_addr
+        moveq   #1,d1
+        rom     ROM_GFXCANVASGET
+        move.l  d0,cv_stride
+        moveq   #2,d1
+        rom     ROM_GFXCANVASGET
+        move.l  d0,cv_w
+        moveq   #3,d1
+        rom     ROM_GFXCANVASGET
+        move.l  d0,cv_h
+        bsr     graph_place
+        moveq   #C_GROUND,d5
+        rom     ROM_GFXFILL
+        moveq   #16,d7                          ; levels 16, 32 and 48 across
+.grid:  move.l  d7,d0
+        bsr     level_y
+        move.l  #GR_X,d1
+        moveq   #0,d3
+        move.w  gr_w,d3
+        moveq   #1,d4
+        moveq   #C_EMPTY,d5
+        rom     ROM_GFXFILL
+        add.w   #16,d7
+        cmp.w   #64,d7
+        blo.s   .grid
+        bsr     page_kind                       ; pan: right at the top, left at the bottom
+        cmp.w   #PG_PANENV,d0
+        bne.s   .on
+        moveq   #0,d1
+        move.w  gr_w,d1
+        add.l   #GR_X-10,d1
+        move.l  #GR_Y+2,d2
+        moveq   #C_TEXTDIM,d3
+        moveq   #0,d4
+        lea     txt_r,a0
+        rom     ROM_GFXTEXT
+        moveq   #0,d2
+        move.w  gr_h,d2
+        add.l   #GR_Y-13,d2
+        lea     txt_l,a0
+        rom     ROM_GFXTEXT
+.on:    tst.w   IPE_ON(a3)
+        beq     .off
+        move.w  IPE_COUNT(a3),d6
+        move.w  IPE_LOOPSTART(a3),d0            ; the loop shaded
+        bmi.s   .sus
+        move.w  IPE_LOOPEND(a3),d7
+        cmp.w   d0,d7
+        blt.s   .sus
+        cmp.w   d6,d7
+        bhs.s   .sus
+        bsr     point_xy
+        move.l  d1,-(sp)
+        move.w  d7,d0
+        bsr     point_xy
+        move.l  d1,d3
+        move.l  (sp)+,d1
+        sub.l   d1,d3
+        cmp.l   #2,d3
+        bge.s   .wide
+        moveq   #2,d3
+.wide:  move.l  #GR_Y,d2
+        moveq   #0,d4
+        move.w  gr_h,d4
+        moveq   #C_BEAT,d5
+        rom     ROM_GFXFILL
+.sus:   move.w  IPE_SUSTAIN(a3),d0              ; the sustain point: a line, an S
+        bmi.s   .lines
+        cmp.w   d6,d0
+        bhs.s   .lines
+        bsr     point_xy
+        move.l  #GR_Y,d2
+        moveq   #1,d3
+        moveq   #0,d4
+        move.w  gr_h,d4
+        moveq   #C_TEXTDIM,d5
+        rom     ROM_GFXFILL
+        lea     txt_s,a0
+        addq.l  #3,d1
+        addq.l  #1,d2
+        moveq   #C_TEXTDIM,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+.lines: moveq   #0,d0                           ; the points joined
+        bsr     point_xy
+        moveq   #1,d7
+.join:  cmp.w   d6,d7
+        bhs.s   .marks
+        move.l  d1,a1
+        move.l  d2,a2
+        move.w  d7,d0
+        bsr     point_xy
+        move.l  d1,d3
+        move.l  d2,d4
+        move.l  a1,d1
+        move.l  a2,d2
+        moveq   #C_VOL,d5
+        bsr     line
+        move.l  d3,d1
+        move.l  d4,d2
+        addq.w  #1,d7
+        bra.s   .join
+.marks: moveq   #0,d7                           ; each point a small square, the one chosen filled
+.mark:  cmp.w   d6,d7
+        bhs.s   .info
+        move.w  d7,d0
+        bsr     point_xy
+        subq.l  #2,d1
+        subq.l  #2,d2
+        moveq   #5,d3
+        moveq   #5,d4
+        moveq   #C_NOTE,d5
+        cmp.w   env_pt,d7
+        beq.s   .chosen
+        rom     ROM_GFXFRAME
+        bra.s   .next
+.chosen:
+        subq.l  #1,d1
+        subq.l  #1,d2
+        moveq   #7,d3
+        moveq   #7,d4
+        rom     ROM_GFXFILL
+.next:  addq.w  #1,d7
+        bra.s   .mark
+.info:  lea     lbl_buf,a1                      ; under it: the point chosen, or them all
+        move.w  env_pt,d7
+        bmi.s   .all
+        cmp.w   d6,d7
+        bhs.s   .all
+        lea     txt_point,a0
+        bsr     append
+        moveq   #0,d0
+        move.w  d7,d0
+        addq.l  #1,d0
+        moveq   #1,d1
+        bsr     decimal
+        lea     txt_attick,a0
+        bsr     append
+        lsl.w   #2,d7
+        move.w  IPE_POINTS(a3,d7.w),d0
+        bsr     decimal
+        lea     txt_atlevel,a0
+        bsr     append
+        move.w  IPE_POINTS+2(a3,d7.w),d0
+        bsr     decimal
+        bra.s   .say
+.all:   moveq   #0,d0
+        move.w  d6,d0
+        moveq   #1,d1
+        bsr     decimal
+        lea     txt_points,a0
+        bsr     append
+        move.w  d6,d0
+        subq.w  #1,d0
+        lsl.w   #2,d0
+        move.w  IPE_POINTS(a3,d0.w),d0
+        bsr     decimal
+        lea     txt_ticks,a0
+        bsr     append
+.say:   clr.b   (a1)
+        lea     lbl_buf,a0
+        move.l  #GR_X,d1
+        moveq   #0,d2
+        move.w  gr_h,d2
+        add.l   #GR_Y+4,d2
+        moveq   #C_TEXTDIM,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        rts
+.off:   lea     txt_envoff,a0                   ; not drawn with points
+        bsr     page_kind
+        cmp.w   #PG_PANENV,d0
+        bne.s   .say_off
+        lea     txt_panoff,a0
+.say_off:
+        move.l  #GR_X+8,d1
+        move.l  #GR_Y+8,d2
+        moveq   #C_NOTE,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        rts
+
+; A press on the envelope's graph: on a point, that one chosen and dragged (Alt: taken away);
+; elsewhere a new point there (not on another's tick)
+env_press:
+        move.w  d4,held
+        bsr     load_iblock
+        bne     none
+        bsr     env_base
+        tst.w   IPE_ON(a3)
+        beq     none
+        bsr     graph_calc
+        bsr     graph_place
+        subq.l  #4,d1                           ; (its points on its edges too)
+        subq.l  #4,d2
+        addq.l  #8,d3
+        addq.l  #8,d4
+        rom     ROM_GUIHIT
+        tst.l   d0
+        beq     none
+        moveq   #0,d7
+.hit:   cmp.w   IPE_COUNT(a3),d7
+        bhs.s   .new
+        move.w  d7,d0
+        bsr     point_xy
+        sub.l   d5,d1
+        bpl.s   .ax
+        neg.l   d1
+.ax:    cmp.l   #4,d1
+        bgt.s   .miss
+        sub.l   d6,d2
+        bpl.s   .ay
+        neg.l   d2
+.ay:    cmp.l   #4,d2
+        ble.s   .on
+.miss:  addq.w  #1,d7
+        bra.s   .hit
+.on:    move.w  d7,env_pt
+        btst    #2,held+1                       ; (MOD_ALT)
+        bne     env_remove
+        move.w  #2,dragging
+        bra     redraw
+.new:   cmp.w   #IPE_MAX,IPE_COUNT(a3)
+        bhs     none
+        bsr     point_at                        ; → D0 tick, D1 level
+        moveq   #0,d7                           ; its place: before the first with a tick not less
+.find:  cmp.w   IPE_COUNT(a3),d7
+        bhs.s   .put
+        move.w  d7,d2
+        lsl.w   #2,d2
+        cmp.w   IPE_POINTS(a3,d2.w),d0
+        beq     none                            ; (its tick taken)
+        blo.s   .put
+        addq.w  #1,d7
+        bra.s   .find
+.put:   move.w  IPE_COUNT(a3),d2                ; those from there one further on
+.move:  cmp.w   d7,d2
+        bls.s   .in
+        subq.w  #1,d2
+        move.w  d2,d3
+        lsl.w   #2,d3
+        move.l  IPE_POINTS(a3,d3.w),IPE_POINTS+4(a3,d3.w)
+        bra.s   .move
+.in:    move.w  d7,d3
+        lsl.w   #2,d3
+        move.w  d0,IPE_POINTS(a3,d3.w)
+        move.w  d1,IPE_POINTS+2(a3,d3.w)
+        addq.w  #1,IPE_COUNT(a3)
+        move.w  d7,d0
+        moveq   #1,d1
+        bsr     env_moved
+        move.w  d7,env_pt
+        move.w  #2,dragging
+        bsr     give_inst
+        bra     redraw
+
+; The point being dragged to D1, D2: between its neighbours' ticks (the first stays at 0)
+env_drag:
+        move.l  d1,d5
+        move.l  d2,d6
+        bsr     load_iblock
+        bne     none
+        bsr     env_base
+        tst.w   IPE_ON(a3)
+        beq     none
+        move.w  env_pt,d7
+        bmi     none
+        cmp.w   IPE_COUNT(a3),d7
+        bhs     none
+        bsr     graph_calc
+        bsr     point_at                        ; → D0 tick, D1 level
+        move.w  d7,d3
+        lsl.w   #2,d3
+        tst.w   d7
+        bne.s   .lo
+        moveq   #0,d0
+        bra.s   .put
+.lo:    moveq   #0,d2                           ; after the one before …
+        move.w  IPE_POINTS-4(a3,d3.w),d2
+        addq.l  #1,d2
+        cmp.l   d2,d0
+        bge.s   .hi
+        move.l  d2,d0
+.hi:    move.w  d7,d2                           ; … before the one after (the last: on as far as it goes)
+        addq.w  #1,d2
+        cmp.w   IPE_COUNT(a3),d2
+        bhs.s   .put
+        moveq   #0,d2
+        move.w  IPE_POINTS+4(a3,d3.w),d2
+        subq.l  #1,d2
+        cmp.l   d2,d0
+        ble.s   .put
+        move.l  d2,d0
+.put:   cmp.w   IPE_POINTS(a3,d3.w),d0
+        bne.s   .moved
+        cmp.w   IPE_POINTS+2(a3,d3.w),d1
+        beq     none
+.moved: move.w  d0,IPE_POINTS(a3,d3.w)
+        move.w  d1,IPE_POINTS+2(a3,d3.w)
+        bsr     give_inst
+        bra     redraw
+
+; Envelope A3's sustain and loop points follow theirs: a point put in at D0 (D1 = 1), or the one
+; there taken away (D1 = −1: one on it is then on the one after, or the last)
+env_moved:
+        movem.l d2-d3/a0,-(sp)
+        lea     IPE_SUSTAIN(a3),a0
+        moveq   #2,d2
+.each:  move.w  (a0),d3
+        bmi.s   .next
+        cmp.w   d0,d3
+        blt.s   .next
+        bgt.s   .move
+        tst.w   d1
+        bmi.s   .last
+.move:  add.w   d1,d3
+.last:  cmp.w   IPE_COUNT(a3),d3
+        blo.s   .put
+        move.w  IPE_COUNT(a3),d3
+        subq.w  #1,d3
+.put:   move.w  d3,(a0)
+.next:  addq.l  #2,a0
+        dbf     d2,.each
+        movem.l (sp)+,d2-d3/a0
+        rts
+
+; The point chosen of envelope A3 taken away (not the first; two stay)
+env_remove:
+        move.w  env_pt,d7
+        ble     none
+        cmp.w   #2,IPE_COUNT(a3)
+        bls     none
+        cmp.w   IPE_COUNT(a3),d7
+        bhs     none
+        move.w  d7,d2
+.down:  addq.w  #1,d2
+        cmp.w   IPE_COUNT(a3),d2
+        bhs.s   .out
+        move.w  d2,d3
+        lsl.w   #2,d3
+        move.l  IPE_POINTS(a3,d3.w),IPE_POINTS-4(a3,d3.w)
+        bra.s   .down
+.out:   subq.w  #1,IPE_COUNT(a3)
+        move.w  d7,d0
+        moveq   #-1,d1
+        bsr     env_moved
+        move.w  #-1,env_pt
+        bsr     give_inst
+        bra     redraw
+
+; Backspace on an envelope's page: its point chosen taken away
+env_del:
+        bsr     load_iblock
+        bne     none
+        bsr     env_base
+        tst.w   IPE_ON(a3)
+        beq     none
+        bra     env_remove
+
+; The table's step chosen: no further than its last (0 with none)
+tsel_fix:
+        move.l  d0,-(sp)
+        move.w  iblock+IP_TABLE,d0
+        beq.s   .zero
+        subq.w  #1,d0
+        cmp.w   iblock+TSEL,d0
+        bhs.s   .done
+        move.w  d0,iblock+TSEL
+        bra.s   .done
+.zero:  clr.w   iblock+TSEL
+.done:  move.l  (sp)+,d0
+        rts
+
+; Spaces at A1 up to column D0 of lbl_buf
+pad_to: move.l  a0,-(sp)
+        lea     lbl_buf,a0
+        add.w   d0,a0
+.sp:    cmp.l   a0,a1
+        bhs.s   .done
+        move.b  #' ',(a1)+
+        bra.s   .sp
+.done:  move.l  (sp)+,a0
+        rts
+
+; Step D5 of the table as a line of its list → lbl_buf: its number, wave, semitones, width, osc 2's
+step_text:
+        movem.l d0-d1/a0-a2,-(sp)
+        lea     iblock+IP_STEPS,a2
+        moveq   #0,d0
+        move.w  d5,d0
+        lsl.l   #3,d0
+        add.l   d0,a2
+        lea     lbl_buf,a1
+        moveq   #0,d0
+        move.w  d5,d0
+        moveq   #2,d1
+        bsr     decimal
+        moveq   #4,d0
+        bsr     pad_to
+        lea     txt_dash,a0
+        move.w  IPS_WAVE(a2),d0
+        beq.s   .wave
+        lea     ch_stepwaves,a0
+        bra.s   .find
+.skip:  tst.b   (a0)+
+        bne.s   .skip
+.find:  dbf     d0,.skip
+.wave:  bsr     append
+        moveq   #16,d0
+        bsr     pad_to
+        move.w  IPS_SEMI(a2),d0
+        ext.l   d0
+        bsr     semitones
+        moveq   #24,d0
+        bsr     pad_to
+        moveq   #0,d0
+        move.w  IPS_WIDTH(a2),d0
+        bne.s   .width
+        lea     txt_dash,a0
+        bsr     append
+        bra.s   .osc2
+.width: moveq   #1,d1
+        bsr     decimal
+.osc2:  moveq   #30,d0
+        bsr     pad_to
+        move.w  IPS_OSC2(a2),d0
+        ext.l   d0
+        cmp.l   #-9600,d0
+        bge.s   .semis
+        lea     txt_dash,a0
+        bsr     append
+        bra.s   .close
+.semis: bsr     semitones
+.close: clr.b   (a1)
+        movem.l (sp)+,d0-d1/a0-a2
+        rts
+
+; The table's steps in a list: the one chosen marked, those it goes on again from with a bar
+draw_steps:
+        lea     txt_hint_tab1,a0
+        lea     txt_hint_tab2,a1
+        bsr     hints
+        bsr     graph_size
+        bsr     graph_place
+        moveq   #C_GROUND,d5
+        rom     ROM_GFXFILL
+        lea     txt_stephead,a0
+        move.l  #GR_X+4,d1
+        move.l  #GR_Y+2,d2
+        moveq   #C_TEXTDIM,d3
+        moveq   #STYLE_FIXED,d4
+        rom     ROM_GFXTEXT
+        lea     iblock,a3
+        moveq   #0,d6                           ; the rows there is room for
+        move.w  gr_h,d6
+        sub.w   #LINE_H+4,d6
+        divu.w  #LINE_H,d6
+        tst.w   d6
+        bne.s   .rows
+        moveq   #1,d6
+.rows:  move.w  TSEL(a3),d0                     ; the step chosen among them
+        cmp.w   st_top,d0
+        bhs.s   .below
+        move.w  d0,st_top
+.below: move.w  st_top,d1
+        add.w   d6,d1
+        cmp.w   d1,d0
+        blo.s   .shown
+        sub.w   d6,d0
+        addq.w  #1,d0
+        move.w  d0,st_top
+.shown: move.w  IP_TABLE(a3),d0                 ; (none hidden below the last)
+        sub.w   d6,d0
+        bpl.s   .most
+        moveq   #0,d0
+.most:  cmp.w   st_top,d0
+        bhs.s   .top
+        move.w  d0,st_top
+.top:   tst.w   IP_TABLE(a3)
+        beq     .none
+        moveq   #0,d7
+.step:  cmp.w   d6,d7
+        bhs     .done
+        move.w  st_top,d5
+        add.w   d7,d5                           ; its step
+        cmp.w   IP_TABLE(a3),d5
+        bhs     .done
+        moveq   #0,d2
+        move.w  d7,d2
+        mulu.w  #LINE_H,d2
+        add.l   #GR_Y+3+LINE_H,d2               ; its top
+        cmp.w   TSEL(a3),d5
+        bne.s   .bar
+        movem.l d2/d5,-(sp)
+        move.l  #GR_X,d1
+        subq.l  #1,d2
+        moveq   #0,d3
+        move.w  gr_w,d3
+        moveq   #LINE_H,d4
+        moveq   #C_CURROW,d5
+        rom     ROM_GFXFILL
+        movem.l (sp)+,d2/d5
+.bar:   move.w  IP_TLOOP(a3),d0                 ; in the loop: a bar before it
+        bmi.s   .words
+        cmp.w   d0,d5
+        blt.s   .words
+        movem.l d2/d5,-(sp)
+        move.l  #GR_X,d1
+        subq.l  #1,d2
+        moveq   #2,d3
+        moveq   #LINE_H,d4
+        moveq   #C_VOL,d5
+        rom     ROM_GFXFILL
+        movem.l (sp)+,d2/d5
+.words: bsr     step_text
+        lea     lbl_buf,a0
+        move.l  #GR_X+4,d1
+        moveq   #C_NOTE,d3
+        moveq   #STYLE_FIXED,d4
+        rom     ROM_GFXTEXT
+        addq.w  #1,d7
+        bra     .step
+.none:  lea     txt_nosteps,a0
+        move.l  #GR_X+4,d1
+        move.l  #GR_Y+3+LINE_H,d2
+        moveq   #C_NOTE,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+.done:  rts
+
+; A press on the table's list: the step there chosen
+steps_press:
+        bsr     load_iblock
+        bne     none
+        bsr     graph_size
+        move.l  d5,d0
+        sub.l   #GR_X,d0
+        bmi     none
+        cmp.w   gr_w,d0
+        bhs     none
+        move.l  d6,d0
+        sub.l   #GR_Y+2+LINE_H,d0
+        bmi     none
+        divu.w  #LINE_H,d0
+        add.w   st_top,d0
+        cmp.w   iblock+IP_TABLE,d0
+        bhs     none
+        move.w  d0,iblock+TSEL
+        bra     redraw
+
+; Insert: a new step before the one chosen (one that changes nothing; the loop from the same step)
+ins_step:
+        bsr     load_iblock
+        bne     none
+        lea     iblock,a3
+        move.w  IP_TABLE(a3),d2
+        cmp.w   #IPS_MAX,d2
+        bhs     none
+        move.w  TSEL(a3),d7
+        cmp.w   d2,d7
+        bls.s   .from
+        move.w  d2,d7
+.from:  lea     IP_STEPS(a3),a0                 ; those from there one further on
+.move:  cmp.w   d7,d2
+        bls.s   .in
+        subq.w  #1,d2
+        move.w  d2,d3
+        lsl.w   #3,d3
+        move.l  (a0,d3.w),IPS_SIZE(a0,d3.w)
+        move.l  4(a0,d3.w),IPS_SIZE+4(a0,d3.w)
+        bra.s   .move
+.in:    move.w  d7,d3
+        lsl.w   #3,d3
+        clr.l   IPS_WAVE(a0,d3.w)
+        clr.w   IPS_WIDTH(a0,d3.w)
+        move.w  #IPS_NOOSC2,IPS_OSC2(a0,d3.w)
+        addq.w  #1,IP_TABLE(a3)
+        move.w  IP_TLOOP(a3),d0
+        bmi.s   .give
+        cmp.w   d7,d0
+        blo.s   .give
+        addq.w  #1,IP_TLOOP(a3)
+.give:  move.w  d7,TSEL(a3)
+        bsr     give_inst
+        bra     redraw
+
+; Backspace: the step chosen taken out (the loop from the same step, or the last there is)
+del_step:
+        bsr     load_iblock
+        bne     none
+        lea     iblock,a3
+        move.w  TSEL(a3),d7
+        cmp.w   IP_TABLE(a3),d7
+        bhs     none
+        lea     IP_STEPS(a3),a0
+        move.w  d7,d2
+.move:  addq.w  #1,d2
+        cmp.w   IP_TABLE(a3),d2
+        bhs.s   .out
+        move.w  d2,d3
+        lsl.w   #3,d3
+        move.l  (a0,d3.w),-IPS_SIZE(a0,d3.w)
+        move.l  4(a0,d3.w),-IPS_SIZE+4(a0,d3.w)
+        bra.s   .move
+.out:   subq.w  #1,IP_TABLE(a3)
+        move.w  IP_TLOOP(a3),d0
+        bmi.s   .give
+        cmp.w   d7,d0
+        bls.s   .last
+        subq.w  #1,d0
+.last:  cmp.w   IP_TABLE(a3),d0
+        blt.s   .put
+        move.w  IP_TABLE(a3),d0
+        subq.w  #1,d0
+.put:   move.w  d0,IP_TLOOP(a3)
+.give:  bsr     tsel_fix
+        bsr     give_inst
+        bra     redraw
+
+; Page Up and Down: the step before, or after
+step_up:
+        bsr     load_iblock
+        bne     none
+        tst.w   iblock+TSEL
+        beq     none
+        subq.w  #1,iblock+TSEL
+        bra     redraw
+step_down:
+        bsr     load_iblock
+        bne     none
+        move.w  iblock+TSEL,d0
+        addq.w  #1,d0
+        cmp.w   iblock+IP_TABLE,d0
+        bhs     none
+        move.w  d0,iblock+TSEL
         bra     redraw
 
 ; A new instrument after the last (as the editor's tracker makes one), chosen, its page shown
@@ -3624,13 +4665,55 @@ col_w:  dc.w    18,6,6,6,6,6,6,6
 
 ; The instrument's pages: their parameters, how many
 pages:  dc.l    ip_table
-        dc.w    19,0
+        dc.w    19,PG_PLAIN
         dc.l    ip_lfo1
-        dc.w    7,0
+        dc.w    7,PG_PLAIN
         dc.l    ip_lfo2
-        dc.w    7,0
+        dc.w    7,PG_PLAIN
         dc.l    ip_echo
-        dc.w    4,0
+        dc.w    4,PG_PLAIN
+        dc.l    ip_env
+        dc.w    5,PG_ENV
+        dc.l    ip_panenv
+        dc.w    4,PG_PANENV
+        dc.l    ip_steps
+        dc.w    7,PG_TABLE
+
+; Its envelopes and table, as their pages show them
+ip_env: dc.w    IP_ENV+IPE_ON,0,1,1,1,2
+        dc.l    txt_ip_envelope,ch_envkind
+        dc.w    IP_ENV+IPE_SUSTAIN,-1,IPE_MAX-1,1,1,4
+        dc.l    txt_ip_sustain,txt_u_none
+        dc.w    IP_ENV+IPE_LOOPSTART,-1,IPE_MAX-1,1,1,4
+        dc.l    txt_ip_loopfrom,txt_u_none
+        dc.w    IP_ENV+IPE_LOOPEND,-1,IPE_MAX-1,1,1,4
+        dc.l    txt_ip_loopto,txt_u_none
+        dc.w    IP_FADEOUT,0,20000,10,100,0
+        dc.l    txt_ip_fadeout,txt_u_ms
+ip_panenv:
+        dc.w    IP_PANENV+IPE_ON,0,1,1,1,2
+        dc.l    txt_ip_envelope,ch_pankind
+        dc.w    IP_PANENV+IPE_SUSTAIN,-1,IPE_MAX-1,1,1,4
+        dc.l    txt_ip_sustain,txt_u_none
+        dc.w    IP_PANENV+IPE_LOOPSTART,-1,IPE_MAX-1,1,1,4
+        dc.l    txt_ip_loopfrom,txt_u_none
+        dc.w    IP_PANENV+IPE_LOOPEND,-1,IPE_MAX-1,1,1,4
+        dc.l    txt_ip_loopto,txt_u_none
+ip_steps:
+        dc.w    IP_TABLE,0,IPS_MAX,1,8,0
+        dc.l    txt_ip_steps,txt_u_none
+        dc.w    IP_TLOOP,-1,IPS_MAX-1,1,8,5
+        dc.l    txt_ip_loopfrom,txt_u_none
+        dc.w    TSEL,0,IPS_MAX-1,1,8,IPK_OWN
+        dc.l    txt_ip_step,txt_u_none
+        dc.w    IPS_WAVE,0,10,1,1,IPK_STEP|2
+        dc.l    txt_ip_wave,ch_stepwaves
+        dc.w    IPS_SEMI,-9600,9600,100,1200,IPK_STEP|6
+        dc.l    txt_ip_semi,txt_u_none
+        dc.w    IPS_WIDTH,0,99,1,10,IPK_STEP|7
+        dc.l    txt_ip_width,txt_u_pc
+        dc.w    IPS_OSC2,IPS_NOOSC2,9600,100,1200,IPK_STEP|8
+        dc.l    txt_ip_osc2,txt_u_none
 
 ; Its LFOs and echo, as their pages show them
 ip_lfo1:
@@ -3860,7 +4943,6 @@ txt_taken:      dc.b    "The instruments taken",0
 txt_muted:      dc.b    " muted",0
 txt_cantchange: dc.b    "Could not be changed",0
 txt_newinst:    dc.b    "New Instrument",0
-txt_instno:     dc.b    "Instrument ",0
 txt_noinsts:    dc.b    "No instruments yet: New Instrument makes one, or the Song menu's",0
 txt_noinsts2:   dc.b    "Take the Instruments From takes another song's.",0
 txt_ip_wave:    dc.b    "Wave",0
@@ -3895,7 +4977,37 @@ ch_targets:     dc.b    "Off",0,"Pitch",0,"Volume",0,"Cutoff",0,"Resonance",0,"P
                 dc.b    "Osc 2 pitch",0,"Osc 2 mix",0,"Pan",0
 ch_shapes:      dc.b    "Sine",0,"Triangle",0,"Square",0,"Saw up",0,"Saw down",0,"Random",0
 ch_noyes:       dc.b    "No",0,"Yes",0
-txt_pages:      dc.b    "Sound",0,"LFO 1",0,"LFO 2",0,"Echo",0,0
+txt_pages:      dc.b    "Sound",0,"LFO 1",0,"LFO 2",0,"Echo",0,"Env",0,"Pan",0,"Table",0,0
+ch_envkind:     dc.b    "ADSR",0,"Points",0
+ch_pankind:     dc.b    "Off",0,"Points",0
+ch_stepwaves:   dc.b    "Same",0,"Pulse",0,"Square",0,"Triangle",0,"Sawtooth",0,"Sine",0,"Noise",0
+                dc.b    "PulseSaw",0,"PulseTri",0,"SawTri",0,"PulseSawTri",0
+txt_ip_envelope: dc.b   "Envelope",0
+txt_ip_loopfrom: dc.b   "Loop from",0
+txt_ip_loopto:  dc.b    "Loop to",0
+txt_ip_fadeout: dc.b    "Fade out",0
+txt_ip_steps:   dc.b    "Steps",0
+txt_ip_step:    dc.b    "Step",0
+txt_off:        dc.b    "Off",0
+txt_stay:       dc.b    "Stay",0
+txt_same:       dc.b    "Same",0
+txt_dash:       dc.b    "-",0
+txt_s:          dc.b    "S",0
+txt_l:          dc.b    "L",0
+txt_r:          dc.b    "R",0
+txt_point:      dc.b    "Point ",0
+txt_attick:     dc.b    ": tick ",0
+txt_atlevel:    dc.b    ", level ",0
+txt_points:     dc.b    " points, the last at tick ",0
+txt_ticks:      dc.b    0
+txt_envoff:     dc.b    "ADSR: the Sound page's Attack, Decay, Sustain, Release",0
+txt_panoff:     dc.b    "Off: the pan stays where the Sound page puts it",0
+txt_hint_env1:  dc.b    "Click: a new point, to drag",0
+txt_hint_env2:  dc.b    "Alt+click, Backspace: away",0
+txt_hint_tab1:  dc.b    "One step a tick. Insert,",0
+txt_hint_tab2:  dc.b    "Backspace; Page Up, Down",0
+txt_stephead:   dc.b    "    Wave        Semi    Width Osc 2",0
+txt_nosteps:    dc.b    "No steps: Steps or Insert makes one",0
 txt_new:        dc.b    "New",0
 txt_ip_moves:   dc.b    "Moves",0
 txt_ip_depth:   dc.b    "Depth",0
@@ -3916,7 +5028,8 @@ pend:       ds.b    PATH                        ; a song to open, after the ques
 lbl_buf:    ds.b    96
 num_buf:    ds.b    8
 cell_txt:   ds.b    8
-iblock:     ds.b    IP_SIZE                     ; the instrument's parameters (HOST_TRACKINSTGET)
+iblock:     ds.b    IP_SIZE+2                   ; the instrument's parameters (HOST_TRACKINSTGET),
+                                                ;   then the table's step chosen (TSEL)
 name_buf:   ds.b    NAME_MAX+1                  ; its name as it is typed
 utf_buf:    ds.b    8
         even
@@ -3963,6 +5076,16 @@ ip_sel:     ds.w    1                           ; its parameter chosen
 iblock_for: ds.w    1                           ; the instrument whose parameters iblock has (0 none)
 naming:     ds.w    1                           ; its name being typed
 ip_page:    ds.w    1                           ; the instrument's page shown
+env_pt:     ds.w    1                           ; an envelope's point chosen (−1 none)
+st_top:     ds.w    1                           ; the table's first step shown
+held:       ds.w    1                           ; the keys held at a press
+gr_w:       ds.w    1                           ; the graph's (or the steps' list's) size
+gr_h:       ds.w    1
+gr_span:    ds.l    1                           ; the ticks across the graph
+cv_addr:    ds.l    1                           ; the canvas, to draw lines on: its pixels …
+cv_stride:  ds.l    1                           ; … its bytes a line …
+cv_w:       ds.l    1                           ; … and its size
+cv_h:       ds.l    1
 asking:     ds.w    1
 ask_then:   ds.w    1
         even

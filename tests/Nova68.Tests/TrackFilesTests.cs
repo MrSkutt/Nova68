@@ -157,4 +157,74 @@ public class TrackFilesTests
         }
         finally { File.Delete(file); File.Delete(Path.ChangeExtension(file, ".n68s")); }
     }
+    [Fact]
+    public void An_instruments_table_and_envelopes_are_changed_in_its_block_and_only_where_they_changed()
+    {
+        var tracks = new TrackFiles();
+        var room = new byte[TrackFiles.RestAt + TrackFiles.RestMax];
+        tracks.Read(null, "")!.CopyTo(room, 0);
+        var acid = Path.Combine(Root(), "HD", "examples", "asm", "music", "acid_sunrise.amostrk");
+        tracks.TakeInstruments(room, acid);
+        var theirs = TrackerSong.Load(acid).Instruments;
+        var kick = theirs.FindIndex(i => i.Name == "808 Kick") + 1;
+        Assert.True(kick > 0);
+        var block = new byte[TrackFiles.InstBlock];
+        int Get(int at) => BinaryPrimitives.ReadInt16BigEndian(block.AsSpan(at));
+        void Set(int at, int value) => BinaryPrimitives.WriteInt16BigEndian(block.AsSpan(at), (short)value);
+        int Step(int k, int part) => TrackFiles.StepsAt + k * TrackFiles.StepSize + part;
+
+        // The kick's table: TRIANGLE +3, SINE -7, -12, -15, -16.5, -17
+        tracks.GetInstrument(room, kick, block);
+        Assert.Equal((6, -1), (Get(TrackFiles.TableAt), Get(TrackFiles.TableLoopAt)));
+        Assert.Equal((3, 300, 0, TrackFiles.NoOsc2), (Get(Step(0, 0)), Get(Step(0, 2)), Get(Step(0, 4)), Get(Step(0, 6))));
+        Assert.Equal((5, -700), (Get(Step(1, 0)), Get(Step(1, 2))));
+        Assert.Equal((0, -1650), (Get(Step(4, 0)), Get(Step(4, 2))));
+        Assert.Equal((0, 0, 0, TrackFiles.NoOsc2), (Get(Step(6, 0)), Get(Step(6, 2)), Get(Step(6, 4)), Get(Step(6, 6))));
+        Set(Step(2, 2), -1100);                                 // a step changed, one added, the loop from 2
+        Set(TrackFiles.TableAt, 8);
+        Set(Step(6, 4), 30);
+        Set(Step(7, 0), 6); Set(Step(7, 2), 25); Set(Step(7, 6), -1200);
+        Set(TrackFiles.TableLoopAt, 2);
+        // Its volume envelope drawn with points (made from its ADSR), its pan envelope too
+        Assert.Equal(0, Get(TrackFiles.EnvAt));
+        Set(TrackFiles.EnvAt, 1);
+        Set(TrackFiles.PanEnvAt, 1);
+        tracks.SetInstrument(room, kick, block);
+        tracks.GetInstrument(room, kick, block);
+        Assert.Equal((1, 4, 2, -1, -1), (Get(TrackFiles.EnvAt), Get(TrackFiles.EnvAt + 2), Get(TrackFiles.EnvAt + 4), Get(TrackFiles.EnvAt + 6), Get(TrackFiles.EnvAt + 8)));
+        Assert.Equal((0, 0, 64), (Get(TrackFiles.EnvAt + 10), Get(TrackFiles.EnvAt + 12), Get(TrackFiles.EnvAt + 16)));
+        Assert.Equal((1, 4, 0, 3), (Get(TrackFiles.PanEnvAt), Get(TrackFiles.PanEnvAt + 2), Get(TrackFiles.PanEnvAt + 6), Get(TrackFiles.PanEnvAt + 8)));
+        // A point put in after the first, the loop from it (its end follows), the pan envelope off again
+        var at = TrackFiles.EnvAt + 10;
+        Array.Copy(block, at + 4, block, at + 8, 12);
+        Set(at + 4, 1); Set(at + 6, 40);
+        Set(TrackFiles.EnvAt + 2, 5);
+        Set(TrackFiles.EnvAt + 4, 3);
+        Set(TrackFiles.EnvAt + 6, 1);
+        Set(TrackFiles.PanEnvAt, 0);
+        tracks.SetInstrument(room, kick, block);
+
+        var file = Temp();
+        try
+        {
+            tracks.Write(room, file);
+            var mine = TrackerSong.Load(file).Instruments;
+            var k = mine[kick - 1];
+            Assert.Equal(["TRIANGLE +3", "SINE -7", "-11", "-15", "-16.5", "-17", "P30", "NOISE +0.25 O-12"], k.Table);
+            Assert.Equal(2, k.TableLoop);
+            Assert.Equal(5, k.Envelope!.Count);
+            Assert.Equal((1, 40), (k.Envelope[1].Tick, k.Envelope[1].Level));
+            Assert.Equal((3, 1, 1), (k.EnvelopeSustain, k.EnvelopeLoopStart, k.EnvelopeLoopEnd));
+            Assert.Empty(k.PanEnvelope!);
+            Assert.Equal((-1, -1, -1), (k.PanEnvelopeSustain, k.PanEnvelopeLoopStart, k.PanEnvelopeLoopEnd));
+            var compiled = InstrumentCompiler.Compile(k, kick, _ => null);
+            Assert.Equal(8, compiled.Table.Length);
+            Assert.NotNull(compiled.VolumeEnvelope);
+            // The others, and the rest of the kick, as they were
+            k.Table = theirs[kick - 1].Table; k.TableLoop = -1;
+            k.Envelope = []; k.EnvelopeSustain = k.EnvelopeLoopStart = k.EnvelopeLoopEnd = -1;
+            Assert.Equal(System.Text.Json.JsonSerializer.Serialize(theirs), System.Text.Json.JsonSerializer.Serialize(mine));
+        }
+        finally { File.Delete(file); File.Delete(Path.ChangeExtension(file, ".n68s")); }
+    }
 }

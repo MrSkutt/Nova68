@@ -312,7 +312,13 @@ IP_ECHOMIX      equ     92              ; its echo: how much of it, percent …
 IP_ECHOTIME     equ     94              ; … its time, ms 10–2000 …
 IP_ECHOFB       equ     96              ; … its feedback, percent 0–90 …
 IP_ECHOROWS     equ     98              ; … or its time in the song's rows (0: the time)
-IP_SIZE         equ     128
+IP_FADEOUT      equ     100             ; ms 0–20000 a note let go fades out in (0: as its envelope goes)
+IP_ENV          equ     128             ; its volume envelope drawn with points (IPE_…) …
+IP_PANENV       equ     240             ; … and its pan envelope (levels: 0 left, 32 the middle, 64 right)
+IP_TABLE        equ     352             ; its table: how many steps (one a tick) 0–64 …
+IP_TLOOP        equ     354             ; … the step it goes on again from (−1: it stays at the last) …
+IP_STEPS        equ     356             ; … and its steps, IPS_SIZE each
+IP_SIZE         equ     1024
 IPL_TARGET      equ     0               ; 0 Off, Pitch, Volume, Cutoff, Resonance, Pulse width, Osc 2 pitch,
                                         ;   Osc 2 mix, 8 Pan
 IPL_SHAPE       equ     2               ; 0 Sine, Triangle, Square, Saw up, Saw down, 5 Random
@@ -321,6 +327,21 @@ IPL_RATE        equ     6               ; hundredths of Hz 5–5000 …
 IPL_ROWS        equ     8               ; … or a turn in so many of the song's rows (0: the rate)
 IPL_DELAY       equ     10              ; ms before it starts
 IPL_RESTART     equ     12              ; 1: from its start at each note
+IPE_ON          equ     0               ; 1: drawn with points (made from the ADSR when it is turned on), 0 not
+IPE_COUNT       equ     2               ; its points 2–25 …
+IPE_SUSTAIN     equ     4               ; … the one a held note stays at (−1 none) …
+IPE_LOOPSTART   equ     6               ; … the loop's first and last (−1 none)
+IPE_LOOPEND     equ     8
+IPE_POINTS      equ     10              ; each point: its tick (the first's 0), its level 0–64
+IPE_MAX         equ     25
+IPS_WAVE        equ     0               ; 0 as it was, 1 Pulse, Square, Triangle, Sawtooth, Sine, Noise,
+                                        ;   PulseSaw, PulseTri, SawTri, 10 PulseSawTri
+IPS_SEMI        equ     2               ; semitones from the note, hundredths −9600 – 9600
+IPS_WIDTH       equ     4               ; the pulse's width 1–99 (0: as it was)
+IPS_OSC2        equ     6               ; osc 2's semitones, hundredths (IPS_NOOSC2: as they were)
+IPS_SIZE        equ     8
+IPS_MAX         equ     64
+IPS_NOOSC2      equ     -9700
 
 ; Modes for ROM_OPEN
 MODE_READ       equ     0
