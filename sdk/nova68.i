@@ -66,6 +66,7 @@ ROM_FORMHIT     equ     41              ; A0 = a form, D1, D2 = a point → D0 =
 ROM_FORMFIND    equ     42              ; A0 = a form, D1 = an id → D0 = its control (CTL_…), or 0
 ROM_GFXCANVASGET equ    43              ; D1 = 0 → D0 = the canvas's pixels (its top left), 1 its bytes a line,
                                         ;   2 its width, 3 its height: to draw on it directly, or with the blitter
+ROM_MUSICMUTE   equ     44              ; D1 = the channels the song plays not heard (bit n: channel n), 0 all
 
 ; A form (.form): a window's controls, as the form designer lays them out (ROM_FORMDRAW)
 FORM_MAGIC      equ     0               ; L  "NFRM"
@@ -277,6 +278,30 @@ TRKF_YM         equ     2               ; for the Atari's YM chip: not played he
 TRK_PLAYSONG    equ     0
 TRK_PLAYPATTERN equ     1               ; looped
 TRK_PLAYNOTE    equ     2               ; on the first channel, let go after 4 rows
+
+; An instrument's parameters as HOST_TRACKINSTGET gives them (words, signed; a choice by its number)
+IP_WAVE         equ     0               ; 0 Pulse, Square, Triangle, Sawtooth, Sine, Noise, Sample, PulseSaw,
+                                        ;   PulseTri, SawTri, 10 PulseSawTri
+IP_VOLUME       equ     2               ; percent
+IP_WIDTH        equ     4               ; the pulse's width, percent 1–99
+IP_PWM          equ     6               ; its modulation, percent 0–49 …
+IP_PWMRATE      equ     8               ; … at tenths of Hz
+IP_ATTACK       equ     10              ; ms 1–5000
+IP_DECAY        equ     12              ; ms
+IP_SUSTAIN      equ     14              ; percent
+IP_RELEASE      equ     16              ; ms
+IP_FILTER       equ     18              ; 0 Off, Low, High, 3 Band
+IP_CUTOFF       equ     20              ; Hz 20–18000
+IP_RESONANCE    equ     22              ; percent
+IP_VIBRATO      equ     24              ; cents 0–200 …
+IP_VIBRATE      equ     26              ; … at tenths of Hz
+IP_PAN          equ     28              ; −100 left – 100 right
+IP_OSC2         equ     30              ; the second oscillator: 0 Off, Pulse, Square, Triangle, Sawtooth, Sine, 6 Noise
+IP_SEMI         equ     32              ; its semitones −24 – 24
+IP_DETUNE       equ     34              ; its cents −100 – 100
+IP_MIX          equ     36              ; its part in the sound, percent
+IP_NAME         equ     40              ; 24 B: the instrument's name (UTF-8, ending with 0)
+IP_SIZE         equ     64
 
 ; Modes for ROM_OPEN
 MODE_READ       equ     0

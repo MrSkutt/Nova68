@@ -121,6 +121,7 @@ hello:  dc.b    "Hello, world!",10,0
 | 41 | FormHit | A0 = a form, D1, D2 = a point | D0 = the id of the control there (the last, of those with an id), 0 none; in its upper word which segment, or the slider's value there |
 | 42 | FormFind | A0 = a form, D1 = an id | D0 = its control (its record: `CTL_X` …), or 0 |
 | 43 | GfxCanvasGet | D1 = 0, 1, 2 or 3 | D0 = the canvas's pixels (its top left), its bytes a line, its width or its height, as GfxCanvas set them: to draw on it directly, or with the blitter (an app's window, say) |
+| 44 | MusicMute | D1 = the channels not heard (bit *n*: channel *n*), 0 all | The song plays on, those channels silent (their volume 0) from the next tick; it lasts while songs are played, until a program starts. NovaOS's tracker mutes and solos so. D0 = 0 |
 
 - **Drawing and controls (23–38)** draw as NovaOS does, with its proportional font (10 rows a letter, UTF-8; style bit 0 bold, bit 1 each letter 6 wide), on a canvas: a picture in memory, a byte a pixel, which is the text screen until a program gives another. They are for programs and for NovaOS's apps, so that these look like NovaOS. The controls' colours are the theme's eight palette indices (`TH_TEXT`, `TH_TEXTDIM`, `TH_ACCENT`, `TH_ONACCENT`, `TH_BUTTON`, `TH_EDGE`, `TH_WINDOW`, `TH_SHADE` in `nova68.i`), NovaOS's by default: a program with its own palette gives its own with GuiTheme.
 - **WaitVbl** uses `STOP` and sets the interrupt mask to 0 until the call returns. It must not be called from an interrupt routine, and vblank must be enabled in IRQ_ENABLE.
@@ -186,6 +187,7 @@ The ROM plays songs from the tracker in AMOS Like Basic, converted to `.n68s` (s
 - **Arithmetic:** pitch, volume, envelopes and pan are computed in the FPU, as AMOS Like Basic does with doubles.
 - **Voices:** channel *c* plays on the sound chip's voice *c*. Voices above the song's channels are free for the program.
 - **While the song plays** the player uses the timer, vector $74 and level 5 in IRQ_ENABLE. The program must not change them meanwhile.
+- **Where it starts:** at the position and row the song's header says ($2C and $2E, 0 and 0 in a song as it is converted); NovaOS's tracker plays from its cursor so, the whole song in memory. The song is read as it plays, so a pattern's cells changed in memory are heard the next time the player reaches them.
 
 **Effects.** All the tracker's effects work:
 - **ProTracker:** 0–F, E0–EE.

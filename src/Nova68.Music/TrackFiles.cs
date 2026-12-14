@@ -228,29 +228,16 @@ public sealed class TrackFiles : ITrackFiles
 
         var a = R16(image, HPlayA);
         var b = R16(image, HPlayB);
+        var start = (Position: 0, Row: 0);
         switch (R16(image, HPlay))
         {
-            case PlaySong:
-            {
-                var from = Math.Clamp(a, 0, song.Order.Count - 1);
-                var first = song.Composed(from);                // (each channel's own pattern, if it has one)
-                song.Order = [.. song.Order.Skip(from)];
-                song.ChannelOrder = [.. song.ChannelOrder.Skip(from)];
-                if (b > 0 && b < first.GetLength(0))            // from a row: what is left of the first
-                {
-                    var left = new TrackerCell[first.GetLength(0) - b, TrackerSong.MaxChannels];
-                    for (var r = 0; r < left.GetLength(0); r++)
-                    for (var c = 0; c < TrackerSong.MaxChannels; c++)
-                        left[r, c] = first[r + b, c];
-                    song.Patterns.Add(left);
-                    song.Order[0] = song.Patterns.Count - 1;
-                    if (song.ChannelOrder.Count > 0) song.ChannelOrder[0] = null;
-                }
+            case PlaySong:                                      // all of it, from a position and a row
+                start = (Math.Clamp(a, 0, song.Order.Count - 1), b);
                 break;
-            }
-            case PlayPattern:
+            case PlayPattern:                                   // the one, from a row, again and again
                 song.Order = [Math.Clamp(a, 0, song.Patterns.Count - 1)];
                 song.ChannelOrder = [];
+                start = (0, b);
                 break;
             case PlayNote:                                      // a note on the first channel, let go after 4 rows
             {
@@ -275,7 +262,148 @@ public sealed class TrackFiles : ITrackFiles
                 _finders[songFolder] = finder = new SampleFinder(Path.Combine(songFolder, "song.amostrk"));
             samples = finder.Load;
         }
-        return SongWriter.Write(song, samples);
+        var n68s = SongWriter.Write(song, samples);
+        W16(n68s, StartAt, start.Position);                     // where the ROM's player starts it
+        W16(n68s, StartAt + 2, start.Row);
+        return n68s;
+    }
+
+    /// <summary>Where an .n68s's player starts: a position, then its row (both words).</summary>
+    public const int StartAt = 0x2C;
+
+    // ── Instruments ──────────────────────────────────────────────────────
+
+    public int TakeInstruments(Span<byte> room, string fullPath)
+    {
+        var other = JsonNode.Parse(File.ReadAllText(fullPath), documentOptions: DocumentOptions) as JsonObject
+                    ?? throw new FormatException("The song file is not a JSON object");
+        TrackerSong.FromJson(other.ToJsonString());             // (a song that can be read)
+        var rest = Rest(room);
+        Put(rest, "Instruments", Get(other, "Instruments")?.DeepClone() ?? new JsonArray());
+        return SetRest(room, rest);
+    }
+
+    /// <summary>The parameters' block (IP_…): its size, and the name's place in it.</summary>
+    public const int InstBlock = 64, NameAt = 40, BlockName = 24;
+
+    private static readonly string[] Waves = ["Pulse", "Square", "Triangle", "Sawtooth", "Sine", "Noise", "Sample",
+        "PulseSaw", "PulseTri", "SawTri", "PulseSawTri"];
+    private static readonly string[] Filters = ["Off", "Low", "High", "Band"];
+    private static readonly string[] Osc2Waves = ["Off", "Pulse", "Square", "Triangle", "Sawtooth", "Sine", "Noise"];
+
+    // A number's place in the block, its property, and its scale (the block has it · scale, whole)
+    private static readonly (int At, string Name, double Scale, int Min, int Max)[] Numbers =
+    [
+        (2, "Volume", 100, 0, 100), (4, "PulseWidth", 1, 1, 99), (6, "PwmDepth", 1, 0, 49), (8, "PwmRate", 10, 0, 200),
+        (10, "Attack", 1, 1, 5000), (12, "Decay", 1, 1, 5000), (14, "Sustain", 1, 0, 100), (16, "Release", 1, 1, 5000),
+        (20, "Cutoff", 1, 20, 18000), (22, "Resonance", 1, 0, 100), (24, "Vibrato", 1, 0, 200), (26, "VibratoRate", 10, 0, 300),
+        (28, "Pan", 1, -100, 100), (32, "Osc2Semitones", 1, -24, 24), (34, "Osc2Detune", 1, -100, 100), (36, "Osc2Mix", 1, 0, 100),
+    ];
+
+    public void GetInstrument(ReadOnlySpan<byte> image, int number, Span<byte> block)
+    {
+        var list = Get(Rest(image), "Instruments") as JsonArray ?? [];
+        if (number < 1 || number > list.Count) throw new ArgumentException("No such instrument");
+        var inst = list[number - 1]?.Deserialize<TrackerInstrument>(ReadOptions) ?? new TrackerInstrument();
+        block.Clear();
+        foreach (var (at, value) in Values(inst)) W16(block, at, value);
+        Text(block.Slice(NameAt, BlockName), inst.Name);
+    }
+
+    public int SetInstrument(Span<byte> room, int number, ReadOnlySpan<byte> block)
+    {
+        var rest = Rest(room);
+        if (Get(rest, "Instruments") is not JsonArray list)
+            Put(rest, "Instruments", list = []);
+        if (number == 0)                                        // a new one, as the editor's tracker makes it
+        {                                                       // (the block not looked at)
+            if (list.Count >= MaxInstruments) throw new ArgumentException("No room for another instrument");
+            list.Add(JsonSerializer.SerializeToNode(new TrackerInstrument { Name = $"Instrument {list.Count + 1}" }));
+            SetRest(room, rest);
+            return list.Count;
+        }
+        if (number < 1 || number > list.Count || list[number - 1] is not JsonObject node)
+            throw new ArgumentException("No such instrument");
+        var had = Values(node.Deserialize<TrackerInstrument>(ReadOptions) ?? new TrackerInstrument()).ToDictionary();
+        var given16 = new short[InstBlock / 2];
+        for (var i = 0; i < given16.Length; i++) given16[i] = (short)R16(block, i * 2);
+        string Choice(string[] names, int at) => names[Math.Clamp((int)given16[at / 2], 0, names.Length - 1)];
+        foreach (var (at, value) in had)
+        {
+            var given = given16[at / 2];
+            if (given == value) continue;                       // (as it was: its own value kept exactly)
+            switch (at)
+            {
+                case 0: Put(node, "Wave", Choice(Waves, at)); break;
+                case 18: Put(node, "Filter", Choice(Filters, at)); break;
+                case 30: Put(node, "Osc2Wave", Choice(Osc2Waves, at)); break;
+                default:
+                    var (_, name, scale, min, max) = Numbers.First(n => n.At == at);
+                    Put(node, name, Math.Clamp(given, min, max) / scale);
+                    break;
+            }
+        }
+        var newName = TextAt(block.Slice(NameAt, BlockName));
+        if (newName.Length > 0 && newName != (node.Deserialize<TrackerInstrument>(ReadOptions)?.Name ?? "")[..Math.Min(newName.Length, BlockName)])
+            Put(node, "Name", newName);
+        SetRest(room, rest);
+        return number;
+    }
+
+    // An instrument's values in the block: its place, then the value
+    private static IEnumerable<(int, short)> Values(TrackerInstrument inst)
+    {
+        static int Index(string[] names, string? name, Func<string, int>? same = null) =>
+            Math.Max(0, Array.FindIndex(names, n => n.Equals(name ?? "", StringComparison.OrdinalIgnoreCase)
+                || same != null && name is not null && !name.Equals("Sample", StringComparison.OrdinalIgnoreCase)
+                   && !n.Equals("Sample") && same(n) == same(name)));
+        yield return (0, (short)Index(Waves, inst.Wave, InstrumentCompiler.ParseWave));
+        yield return (18, (short)Index(Filters, inst.Filter));
+        yield return (30, (short)(string.Equals(inst.Osc2Wave, "Off", StringComparison.OrdinalIgnoreCase) || string.IsNullOrEmpty(inst.Osc2Wave)
+            ? 0 : Index(Osc2Waves, inst.Osc2Wave, InstrumentCompiler.ParseWave)));
+        var values = new Dictionary<string, double>
+        {
+            ["Volume"] = inst.Volume, ["PulseWidth"] = inst.PulseWidth, ["PwmDepth"] = inst.PwmDepth, ["PwmRate"] = inst.PwmRate,
+            ["Attack"] = inst.Attack, ["Decay"] = inst.Decay, ["Sustain"] = inst.Sustain, ["Release"] = inst.Release,
+            ["Cutoff"] = inst.Cutoff, ["Resonance"] = inst.Resonance, ["Vibrato"] = inst.Vibrato, ["VibratoRate"] = inst.VibratoRate,
+            ["Pan"] = inst.Pan, ["Osc2Semitones"] = inst.Osc2Semitones, ["Osc2Detune"] = inst.Osc2Detune, ["Osc2Mix"] = inst.Osc2Mix,
+        };
+        foreach (var (at, name, scale, min, max) in Numbers)
+            yield return (at, (short)Math.Clamp((int)Math.Round(values[name] * scale), min, max));
+    }
+
+    // The rest of the image's song (its JSON)
+    private static JsonObject Rest(ReadOnlySpan<byte> image)
+    {
+        if (image.Length < RestAt || BinaryPrimitives.ReadUInt32BigEndian(image) != Magic)
+            throw new FormatException("Not a tracker image");
+        return JsonNode.Parse(TextAt(image[RestAt..]), documentOptions: DocumentOptions) as JsonObject
+               ?? throw new FormatException("The image's rest is not a JSON object");
+    }
+
+    // The rest put in the image, its instruments' names and count with it → the image's length
+    private static int SetRest(Span<byte> room, JsonObject rest)
+    {
+        var bytes = Encoding.UTF8.GetBytes(rest.ToJsonString());
+        if (bytes.Length + 1 > RestMax || room.Length < RestAt + bytes.Length + 1)
+            throw new FormatException("The song's instruments take too much room");
+        bytes.CopyTo(room[RestAt..]);
+        room[RestAt + bytes.Length] = 0;
+        BinaryPrimitives.WriteInt32BigEndian(room[HRestLength..], bytes.Length + 1);
+        var list = Get(rest, "Instruments") as JsonArray ?? [];
+        var count = Math.Min(list.Count, MaxInstruments);
+        W16(room, HInstruments, count);
+        room.Slice(NamesAt, MaxInstruments * NameSize).Clear();
+        for (var i = 0; i < count; i++)
+            Text(room.Slice(NamesAt + i * NameSize, NameSize), (string?)Get(list[i] as JsonObject ?? [], "Name") ?? "");
+        return RestAt + bytes.Length + 1;
+    }
+
+    // A property set, by the name it has in any case, or this one
+    private static void Put(JsonObject o, string name, JsonNode? value)
+    {
+        var key = o.Select(kv => kv.Key).FirstOrDefault(k => k.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? name;
+        o[key] = value;
     }
 
     // ── Pieces ────────────────────────────────────────────────────────

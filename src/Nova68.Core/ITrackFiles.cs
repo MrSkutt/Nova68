@@ -20,4 +20,15 @@ public interface ITrackFiles
 
     /// <summary>The image's length, from its header (0 if it is not one).</summary>
     int Length(ReadOnlySpan<byte> header);
+
+    /// <summary>The instruments of the song at a full path put in the image's (its room all an image
+    /// can take) → the image's new length.</summary>
+    int TakeInstruments(Span<byte> room, string fullPath);
+
+    /// <summary>Instrument <paramref name="number"/>'s parameters (IP_… in nova68.i) into the block.</summary>
+    void GetInstrument(ReadOnlySpan<byte> image, int number, Span<byte> block);
+
+    /// <summary>Instrument <paramref name="number"/> given the block's parameters, those that differ from
+    /// what it has (0: a new one after the last, as the editor's tracker makes it) → its number.</summary>
+    int SetInstrument(Span<byte> room, int number, ReadOnlySpan<byte> block);
 }
