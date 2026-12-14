@@ -407,6 +407,7 @@ ERR_NO_DRIVE    equ     -7
 ERR_BAD_CMD     equ     -8
 ERR_EXISTS      equ     -9              ; MKDIR, RENAME, COPY: the new path is taken
 ERR_BUILD       equ     -10             ; HOST_BUILT: the source has errors
+ERR_NOT_SAME    equ     -11             ; HOST_TRACKSONG in place: the song there is laid out otherwise
 ERR_NOT_PROGRAM equ     -20             ; from the ROM: not a runnable .n68 program
 ERR_TOO_BIG     equ     -21             ; from the ROM: the program does not fit in RAM
 ERR_NOT_SONG    equ     -22             ; from the ROM, and HOST_SONG: not a song that can be played

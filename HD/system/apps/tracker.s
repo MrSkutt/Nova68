@@ -2622,16 +2622,38 @@ tick:   tst.w   relive
         bra     redraw
 
 ; What was changed heard while the song or a pattern plays: the pattern's cells put into the song
-; playing (relive 1), or the song made again from the row after the one heard (2: its rows, the
-; order, the speed, the instruments … changed)
+; playing (relive 1); the song made again over it, as it plays on (3: an instrument changed, heard
+; from its next note), or (2: its rows, the order, the speed … changed, or not laid out the same)
+; from the row after the one heard
 live:   movem.l d0-d3/a0,-(sp)
         move.w  relive,d3
         clr.w   relive
         cmp.w   #PL_SONG,playing
         beq.s   .on
         cmp.w   #PL_PATTERN,playing
-        bne.s   .done
-.on:    cmp.w   #1,d3
+        bne     .done
+.on:    cmp.w   #3,d3
+        bne.s   .cells
+        move.l  image,a0                        ; made again in place
+        moveq   #TRK_PLAYSONG,d0
+        move.w  playpos,d1
+        cmp.w   #PL_PATTERN,playing
+        bne.s   .what
+        moveq   #TRK_PLAYPATTERN,d0
+        move.w  playpat,d1
+.what:  move.w  d0,TRK_PLAY(a0)
+        move.w  d1,TRK_PLAYA(a0)
+        clr.w   TRK_PLAYB(a0)
+        move.w  #1,TRK_PLAYFLAGS(a0)
+        move.l  a0,HOST+HOST_ARG0
+        move.l  song,HOST+HOST_ARG1
+        move.l  #SONG_MAX,HOST+HOST_ARG2
+        move.l  #HOST_TRACKSONG,HOST+HOST_CMD
+        clr.w   TRK_PLAYFLAGS(a0)
+        tst.l   HOST+HOST_RESULT
+        bpl.s   .done
+        bra.s   .again
+.cells: cmp.w   #1,d3
         bne.s   .again
         move.l  image,a0
         btst    #0,TRK_FLAGS+1(a0)              ; (channels with orders of their own: made again)
@@ -3058,7 +3080,9 @@ change_param:
         tst.l   HOST+HOST_RESULT
         bmi.s   .fail
         bsr     changed
-        bsr     restructured
+        cmp.w   #2,relive                       ; heard as it plays on (unless it starts again anyway)
+        beq     redraw
+        move.w  #3,relive
         bra     redraw
 .fail:  move.l  #txt_cantchange,msg
         bra     redraw

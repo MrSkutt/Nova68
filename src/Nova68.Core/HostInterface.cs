@@ -69,6 +69,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const int ErrBadCommand = -8;
     public const int ErrExists = -9;      // MKDIR, RENAME, COPY: something already has that name
     public const int ErrBuild = -10;      // BUILT: the source has errors
+    public const int ErrNotSame = -11;    // TRACKSONG in place: the song there is laid out otherwise
     public const int ErrNotSong = -22;    // SONG: not a song that can be read (as the ROM's ERR_NOT_SONG)
 
     public const int MaxFiles = 16;
@@ -182,9 +183,17 @@ public sealed class HostInterface : IDevice, IDisposable
         try { song = Tracks!.Compile(image, folder); }
         catch (Exception e) when (e is FormatException or InvalidDataException or NotSupportedException or System.Text.Json.JsonException) { song = null; }
         if (song is null) return ErrNotSong;
+        // In place (TRK_PLAYFLAGS bit 0): over the song playing there, only if it is laid out the same
+        // (its header the same up to where it starts), so that the player reads on as it was: an
+        // instrument changed is heard from its next note
+        if ((BinaryPrimitives.ReadUInt16BigEndian(image[TrackPlayFlagsAt..]) & 1) != 0
+            && (song.Length > size || !song.AsSpan(0, TrackSameHeader).SequenceEqual(_ram.AsSpan((int)buffer, TrackSameHeader))))
+            return ErrNotSame;
         Array.Copy(song, 0, _ram, buffer, Math.Min(song.Length, (int)size));
         return song.Length;
     }
+
+    private const int TrackPlayFlagsAt = 0x1E, TrackSameHeader = 0x2C;
 
     // An image's room, as much as the largest takes (TrackRoom): not all in RAM, or not an image → 0
     private const int TrackRoom = 0x1002800 + 0x100000, InstBlock = 64;

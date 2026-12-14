@@ -2617,6 +2617,49 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void An_instrument_changed_while_its_note_plays_is_put_into_the_song_without_starting_it_again()
+    {
+        var dir = TrackerDrive();
+        try
+        {
+            using var m = Boot(dir, "system/apps/tracker.app", frames: 90);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Keys(params int[] codes)
+            {
+                foreach (var c in codes) { m.Input.KeyDown(c); Frames(1); }
+                Frames(2);
+                foreach (var c in codes.Reverse()) m.Input.KeyUp(c);
+                Frames(4);
+            }
+            const int Shift = 0xE1, Return = 0x28, Up = 0x52, Down = 0x51, Right = 0x4F, Z = 0x1D, F3 = 0x3C;
+            var top = Enumerable.Range(40, 200).First(y => Pixel(m, 330, y) == 0x181820) - 50;
+            var left = Enumerable.Range(0, 300).First(x => Pixel(m, x, top + 120) == 0x181820);
+            var image = TrackerImage(m);
+            var song = image + 0x1102800;
+            Keys(F3);                                           // an instrument, then a note of it in row 0
+            m.Input.MouseMove(left + 560 - 110 - 10 + 50, top + 65); Frames(3);
+            m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(4);
+            Keys(F3);
+            Keys(Z);
+            Keys(Up);
+            Keys(Shift, Return);                                // the pattern plays: the note held
+            Frames(30);
+            uint Ticks() => m.Bus.Read32(0x1100 + 68);          // the ROM's channel 0: ticks since its note
+            var before = Ticks();
+            Assert.True(before > 0);
+            Keys(F3);                                           // its volume: 30 % to 31 %
+            Keys(Down);
+            Keys(Right);
+            Frames(2);
+            Assert.True(Ticks() > before);                      // the note still sounding: not started again
+            var inst = (int)m.Bus.Read32((uint)(song + 0x1C));
+            Assert.Equal(0.31, BitConverter.Int64BitsToDouble((long)m.Bus.Read32((uint)(song + inst + 4)) << 32
+                                                              | m.Bus.Read32((uint)(song + inst + 8))), 6);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void The_tracker_is_byte_for_byte_the_app_rmac_builds()
     {
         var options = new AssemblerOptions();
