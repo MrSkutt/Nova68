@@ -243,6 +243,41 @@ WK_OTHER        equ     4               ; About, the Control Panel, a question
 WF_FRONT        equ     1               ; in front
 WF_DOCK         equ     2               ; put away in the Dock
 
+; A tracker song as NovaOS's tracker edits it (HOST_TRACKREAD …, "N68T"): every pattern at a place of
+; its own, 256 rows of 32 cells (a cell as in an .n68s); what it does not edit (the instruments …)
+; after them as JSON, given back as it is
+TRK_MAGIC       equ     0               ; L  "N68T"
+TRK_VERSION     equ     4               ; W  1
+TRK_CHANNELS    equ     6               ; W  3–32
+TRK_SPEED       equ     8               ; W  ticks a row, 1–31
+TRK_TEMPO       equ     10              ; W  32–255
+TRK_NPOS        equ     12              ; W  positions in the order list, 1–256
+TRK_NPAT        equ     14              ; W  patterns, 1–256
+TRK_NINST       equ     16              ; W  instruments (their names at TRK_NAMES)
+TRK_FLAGS       equ     18              ; W  TRKF_…
+TRK_RESTLEN     equ     20              ; L  the JSON's length (with its 0)
+TRK_PLAY        equ     24              ; W  what HOST_TRACKSONG makes: TRK_PLAYSONG, …PATTERN or …NOTE
+TRK_PLAYA       equ     26              ; W  the song from position …, the pattern …, the note … (MIDI)
+TRK_PLAYB       equ     28              ; W  … and row …, –, … with instrument
+TRK_TITLE       equ     $20             ; 64 B: the song's title (UTF-8, ending with 0)
+TRK_PATH        equ     $100            ; 256 B: its file on the drive ("/Music/a.amostrk"), "" none yet
+TRK_ORDER       equ     $200            ; 256 × W: the order list, each a pattern
+TRK_ROWS        equ     $400            ; 256 × W: each pattern's rows, 1–256
+TRK_NAMES       equ     $600            ; 255 × 32 B: the instruments' names (UTF-8, ending with 0)
+TRK_PAT         equ     $2800           ; 256 × TRK_PATSIZE: the patterns
+TRK_REST        equ     $1002800        ; the rest, JSON, ending with 0
+TRK_PATSIZE     equ     $10000          ; a pattern: 256 rows …
+TRK_ROWSIZE     equ     256             ; … of 32 cells …
+TRK_CELL        equ     8               ; … of 8 bytes: note (0 none, $FF let go, MIDI), instrument,
+                                        ;   volume ($FF none, 0–64), effect, its value, effect 2, its value, 0
+TRK_RESTMAX     equ     $100000
+TRK_SIZE        equ     (TRK_REST+TRK_RESTMAX)  ; an image, at most
+TRKF_OWNORDER   equ     1               ; its channels have orders of their own (played, not shown)
+TRKF_YM         equ     2               ; for the Atari's YM chip: not played here
+TRK_PLAYSONG    equ     0
+TRK_PLAYPATTERN equ     1               ; looped
+TRK_PLAYNOTE    equ     2               ; on the first channel, let go after 4 rows
+
 ; Modes for ROM_OPEN
 MODE_READ       equ     0
 MODE_WRITE      equ     1               ; create or empty

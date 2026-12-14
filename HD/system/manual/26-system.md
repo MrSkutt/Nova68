@@ -101,6 +101,9 @@ A folder on the host computer is mounted as a drive. The program writes the argu
 | 22 | SOUNDPLAY | A sound's `N68P` header | 1: start again at its end | – | The host plays the sound into the sound chip's stream, which the program has set up on its ring first (16-bit stereo, at its rate): it fills the ring now, and each half again as soon as the chip has played it, with no work for the CPU. 0. The ROM's MusicPlay does it all |
 | 23 | SOUNDPOS | Its handle | – | – | The frame playing, from its start; −1 once it has ended (not to start again) |
 | 24 | SOUNDSTOP | Its handle | – | – | Its ring no longer filled, its decoder closed. 0. MusicStop, and a program started, do it |
+| 25 | TRACKREAD | A tracker song (`.amostrk`), or "" for a new one | Buffer | Its size | The song as the image NovaOS's tracker edits (`N68T`, see [Songs](35-songs.md#novaoss-tracker-the-image)), as much as fits; the answer is its whole length (about 17 MB at most: `TRK_SIZE`), −22 if it is not a tracker song that can be read |
+| 26 | TRACKWRITE | A path | An image | – | The image's song saved there as an `.amostrk`: its title, speed, tempo, channels, order list and patterns from the image, all the rest (its instruments …) as the song had it; beside it the `.n68s` for programs, as the editor's tracker writes it. 0 |
+| 27 | TRACKSONG | An image | Buffer | Its size | What the image asks to be heard (`TRK_PLAY`: the song from a position and a row, a pattern, or a note) as an `.n68s` for MusicPlay, its samples found beside the image's file; the answer is its whole length, −22 if it cannot be played here (a song for the YM chip) |
 
 - **Modes:** 0 read, 1 write (creates or empties), 2 read and write (existing file), 3 append (creates the file if it is missing).
 - **Paths** are relative to the mounted folder. Both `/` and `\` work as separators, and a leading `/` means the drive's root. Paths that point out of the folder give an access error.

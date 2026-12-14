@@ -130,6 +130,33 @@ A song that is a sound chip's registers rather than notes, a YM song from the At
 
 Then its samples (signed 8 bits, each on an even address) and the frames. A frame is a word, the number of writes, and that many writes of six bytes: the voice, the register's offset divided by 4 (bit 7 set when the value is an offset in the song, such as a sample's address), and the value as the register takes it. A word $FFFF after the last frame ends the stream. MusicPos gives the second and the frame in it.
 
+## NovaOS's tracker: the image
+
+NovaOS's tracker (*Apps → Tracker*, `HD/system/apps/tracker.s`) edits `.amostrk` songs in the machine, but has no JSON reader, and no instrument compiler: the host reads a song into an image that the 68k code edits as it is (TRACKREAD), writes it back into the file (TRACKWRITE), and makes what is to be heard of it an `.n68s` (TRACKSONG; see [The system](26-system.md)). Every pattern has a place of its own, so nothing is moved in memory as patterns grow, are made, or are copied. What the image does not hold, the instruments above all, comes after the patterns as the song's JSON, and goes back into the file as it was: the instruments are made and changed in the editor's tracker. `nova68.i` names its parts `TRK_…`.
+
+| Offset | Size | Contents |
+| --- | --- | --- |
+| $00 | L | `N68T` |
+| $04 | W | Version, 1 |
+| $06 | W | Channels, 3–32 |
+| $08 | W | Speed, 1–31 |
+| $0A | W | Tempo, 32–255 |
+| $0C | W | Positions in the order list, 1–256 |
+| $0E | W | Patterns, 1–256 |
+| $10 | W | Instruments (their names at $600) |
+| $12 | W | Flags: bit 0 the channels have orders of their own (played as the song has them; the tracker shows a position's own pattern), bit 1 a song for the YM chip (not played here) |
+| $14 | L | The JSON's length, with its 0 |
+| $18 | W | What TRACKSONG makes: 0 the song, 1 a pattern (looped), 2 a note |
+| $1A | W | The song from this position, the pattern, the note (MIDI, on the first channel, let go after four rows) |
+| $1C | W | … from this row, –, with this instrument |
+| $20 | 64 B | The title, UTF-8, ending with 0 |
+| $100 | 256 B | The song's file on the drive (`/Music/a.amostrk`), empty for one not saved yet; its samples are looked for from there |
+| $200 | 256 × W | The order list: a pattern for each position |
+| $400 | 256 × W | Each pattern's rows, 1–256 |
+| $600 | 255 × 32 B | The instruments' names, UTF-8, ending with 0 |
+| $2800 | 256 × 64 KB | The patterns: each 256 rows of 32 cells, a cell as in an `.n68s` (8 bytes) |
+| $1002800 | – | The JSON of the rest, ending with 0 (at most 1 MB) |
+
 ## Sounds the host decodes: MP3
 
 An MP3 is not played by the CPU at all: the host decodes it (with NLayer) and hands the sound chip its frames, 16-bit stereo at the MP3's rate, through the chip's stream (see [Sound](24-sound.md)). SONG gives a program an `N68P` header with a ring of 8192 frames after it; MusicPlay sets the stream on that ring and asks the host to play it (SOUNDPLAY), and from then on the host fills each half of the ring as the chip finishes playing it. MusicPos asks the host where it is (SOUNDPOS: the second and the frame in it), and at its end the song stops, as any song does; MusicStop stops it. A program that starts stops it too, as the ring is in memory the program may take.

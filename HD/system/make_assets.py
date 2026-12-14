@@ -14,6 +14,7 @@
     apps/monitor_icon.bin    the activity monitor's
     apps/find_icon.bin       Find's
     apps/help_icon.bin       Help's
+    apps/tracker_icon.bin    the tracker's
     pictures.bin   the pointers, the window buttons and NovaOS's star
     assets.i       their numbers and places, for the assembler
 
@@ -392,6 +393,23 @@ def icon_find():
         p.put(20 + i, 22 + i, 'bas'); p.put(21 + i, 22 + i, 'bas'); p.put(20 + i, 23 + i, 'bas')
     return p.outline()
 
+def icon_tracker():
+    """The tracker, an app: a dark screen of a pattern's rows, the notes white, the instruments blue,
+    the effects yellow, the cursor's row lit."""
+    p = Pic(32, 32)
+    p.rrect(2, 4, 28, 24, 3, 'metal2')
+    p.rrect(3, 5, 26, 22, 2, 'ol')
+    p.rect(4, 15, 24, 3, 'accent')
+    for i, y in enumerate(range(7, 26, 3)):
+        if i % 2 == 0 or y == 16:
+            p.rect(6, y, 5, 1, 'white'); p.rect(12, y, 2, 1, 'sky')
+        else:
+            p.rect(6, y, 5, 1, 'metal4')
+        if i in (1, 3, 5): p.rect(16, y, 3, 1, 'sun')
+        if i in (0, 2, 4, 6) or y == 16:
+            p.rect(21, y, 5, 1, 'white' if y == 16 else 'metal4')
+    return p.outline()
+
 def icon_help():
     """Help, an app: the manual, a blue book, its pages at the right, a ? on its cover."""
     p = Pic(32, 32)
@@ -592,6 +610,7 @@ open(os.path.join('apps', 'paint_icon.bin'), 'wb').write(icon_paint().flat())
 open(os.path.join('apps', 'monitor_icon.bin'), 'wb').write(icon_monitor().flat())
 open(os.path.join('apps', 'find_icon.bin'), 'wb').write(icon_find().flat())
 open(os.path.join('apps', 'help_icon.bin'), 'wb').write(icon_help().flat())
+open(os.path.join('apps', 'tracker_icon.bin'), 'wb').write(icon_tracker().flat())
 open(os.path.join('apps', 'paint_tools.bin'), 'wb').write(b''.join(t.flat() for t in paint_tools()))
 open('icons.bin', 'wb').write(b''.join(pic.flat() for _, pic in ICONS) + b''.join(small(pic).flat() for _, pic in ICONS))
 blob, offsets = b'', {}

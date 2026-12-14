@@ -21,6 +21,7 @@ public class NovaOSTests
         m.Host.SongReader = path => Nova68.Music.SongFiles.ToN68s(path);
         m.Host.SoundReader = Nova68.Music.SoundFiles.Open;
         m.Host.SongInfoReader = Nova68.Music.SongFiles.Info;
+        m.Host.Tracks = new Nova68.Music.TrackFiles();
         m.Host.BootPath = program;
         m.Reset();
         if (shift) m.Input.KeyDown(0xE1);
@@ -2456,6 +2457,124 @@ public class NovaOSTests
         var r = M68kAssembler.AssembleFile(Path.Combine(dir, "novaos.s"), options);
         Assert.True(r.Success, string.Join("\n", r.Errors));
         Assert.Equal(File.ReadAllBytes(Path.Combine(dir, "novaos.n68")), r.Output);
+    }
+
+    // A drive with NovaOS, its icons, the tracker and the song from Neon Drive in /Music
+    private static string TrackerDrive()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-os-{Guid.NewGuid():N}");
+        var sys = Path.Combine(Root(), "HD", "system");
+        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));
+        foreach (var f in new[] { "novaos.n68", "icons.bin" }) File.Copy(Path.Combine(sys, f), Path.Combine(dir, "system", f));
+        File.Copy(Path.Combine(sys, "apps", "tracker.app"), Path.Combine(dir, "system", "apps", "tracker.app"));
+        Directory.CreateDirectory(Path.Combine(dir, "Music"));
+        File.Copy(Path.Combine(Root(), "HD", "examples", "asm", "music", "neon_drive.amostrk"), Path.Combine(dir, "Music", "neon.amostrk"));
+        return dir;
+    }
+
+    // The tracker's song in the machine's memory (the image, "N68T" version 1)
+    private static int TrackerImage(Machine m)
+    {
+        var ram = m.Bus.Ram;
+        for (var i = 0x100000; i < ram.Length - 6; i += 2)
+            if (ram[i] == 'N' && ram[i + 1] == '6' && ram[i + 2] == '8' && ram[i + 3] == 'T' && ram[i + 4] == 0 && ram[i + 5] == 1)
+                return i;
+        return -1;
+    }
+
+    [Fact]
+    public void The_tracker_opens_a_song_and_saves_the_notes_typed_with_its_instruments_as_they_were()
+    {
+        var dir = TrackerDrive();
+        try
+        {
+            using var m = Boot(dir, "system/apps/tracker.app", frames: 90);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Keys(params int[] codes)
+            {
+                foreach (var c in codes) { m.Input.KeyDown(c); Frames(1); }
+                Frames(2);
+                foreach (var c in codes.Reverse()) m.Input.KeyUp(c);
+                Frames(4);
+            }
+            const int Cmd = 0xE3, Alt = 0xE2, Return = 0x28, Down = 0x51, Right = 0x4F, Z = 0x1D, Q = 0x14, A = 0x04, Four = 0x21;
+            Keys(Cmd, 0x12);                                    // Cmd+O: the sheet; Music, then neon.amostrk
+            m.Input.Char('M'); Frames(4); Keys(Return); Frames(10);
+            m.Input.Char('n'); Frames(4); Keys(Return); Frames(20);
+            Keys(Down); Keys(Down);                             // row 2: C-3 with the first instrument
+            Keys(Z);
+            Keys(Q);                                            // row 3: C-4
+            Keys(Right); Keys(Right); Keys(Right);              // the volume's high digit, row 4: 40, then 4 again
+            Keys(Four);
+            Keys(Right); Keys(Right); Keys(A);                  // the effect: A, its value 04 … row 6
+            Keys(Alt, 0x16);                                    // Alt+S: saved
+            Frames(10);
+            var before = Nova68.Music.TrackerSong.Load(Path.Combine(Root(), "HD", "examples", "asm", "music", "neon_drive.amostrk"));
+            var after = Nova68.Music.TrackerSong.Load(Path.Combine(dir, "Music", "neon.amostrk"));
+            var p = after.Patterns[after.Order[0]];
+            Assert.Equal(new Nova68.Music.TrackerCell(48, 1, '\0', 0, -1, '\0', 0), p[2, 0]);
+            Assert.Equal(60, p[3, 0].Note);
+            Assert.Equal(0x40, p[4, 0].Volume);
+            Assert.Equal('A', p[5, 0].Effect);
+            Assert.Equal(before.Order, after.Order);
+            Assert.Equal(System.Text.Json.JsonSerializer.Serialize(before.Instruments), System.Text.Json.JsonSerializer.Serialize(after.Instruments));
+            for (var r = 6; r < p.GetLength(0); r++)                // the rest of the pattern as it was
+                Assert.Equal(before.Patterns[before.Order[0]][r, 0], p[r, 0]);
+            Assert.Equal(Nova68.Music.SongFiles.ToN68s(Path.Combine(dir, "Music", "neon.amostrk")),
+                File.ReadAllBytes(Path.Combine(dir, "Music", "neon.n68s")));   // and for programs, beside it
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void The_trackers_notes_are_undone_and_redone_and_the_song_plays_its_row_lit()
+    {
+        var dir = TrackerDrive();
+        try
+        {
+            using var m = Boot(dir, "system/apps/tracker.app", frames: 90);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Keys(params int[] codes)
+            {
+                foreach (var c in codes) { m.Input.KeyDown(c); Frames(1); }
+                Frames(2);
+                foreach (var c in codes.Reverse()) m.Input.KeyUp(c);
+                Frames(4);
+            }
+            const int Cmd = 0xE3, Shift = 0xE1, Z = 0x1D, X = 0x1B, Return = 0x28, Esc = 0x29;
+            var image = TrackerImage(m);
+            Assert.True(image > 0);
+            int Note(int row) => m.Bus.Ram[image + 0x2800 + row * 256];
+            Keys(Z); Keys(X);                                   // C-3, D-3 in rows 0 and 1
+            Assert.Equal((48, 50), (Note(0), Note(1)));
+            Keys(Cmd, Z);                                       // undone: D-3, then C-3
+            Assert.Equal((48, 0), (Note(0), Note(1)));
+            Keys(Cmd, Z);
+            Assert.Equal((0, 0), (Note(0), Note(1)));
+            Keys(Cmd, Shift, Z);                                // redone
+            Assert.Equal((48, 0), (Note(0), Note(1)));
+            Keys(Cmd, Shift, Z);
+            Assert.Equal((48, 50), (Note(0), Note(1)));
+            Keys(Return);                                       // the song: its row lit green as it goes
+            Frames(40);
+            bool Lit() => Enumerable.Range(0, m.Video.ScreenHeight).Any(y => Pixel(m, 300, y) == 0x208C3C);
+            Assert.True(Lit());
+            Keys(Esc);
+            Frames(4);
+            Assert.False(Lit());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void The_tracker_is_byte_for_byte_the_app_rmac_builds()
+    {
+        var options = new AssemblerOptions();
+        options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
+        var dir = Path.Combine(Root(), "HD", "system", "apps");
+        var r = M68kAssembler.AssembleFile(Path.Combine(dir, "tracker.s"), options);
+        Assert.True(r.Success, string.Join("\n", r.Errors));
+        Assert.Equal(File.ReadAllBytes(Path.Combine(dir, "tracker.app")), r.Output);
     }
 
     [Fact]

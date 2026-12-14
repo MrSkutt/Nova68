@@ -47,6 +47,9 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdSoundPlay = 22; // Arg0 = a sound's "N68P" header (from SONG), Arg1 = 1 to start again at its end → 0: its ring filled, and kept filled as the chip plays it
     public const uint CmdSoundPos = 23;  // Arg0 = its handle → the frame playing, from its start, or −1 when it has ended
     public const uint CmdSoundStop = 24; // Arg0 = its handle → 0: its ring no longer filled, its decoder closed
+    public const uint CmdTrackRead = 25;  // Arg0 = a tracker song (.amostrk), "" a new one, Arg1 = a buffer, Arg2 = its size → the image's length (as much as fits copied), or an error
+    public const uint CmdTrackWrite = 26; // Arg0 = a path, Arg1 = an image → 0: its song saved there as an .amostrk
+    public const uint CmdTrackSong = 27;  // Arg0 = an image, Arg1 = a buffer, Arg2 = its size → what it asks to be played as an .n68s's length (as much as fits copied), or an error
 
     public const uint ModeRead = 0;
     public const uint ModeWrite = 1;     // create or empty
@@ -114,6 +117,71 @@ public sealed class HostInterface : IDevice, IDisposable
     /// one that can be read. Set by the host, which has the readers.
     /// </summary>
     public Func<string, string?>? SongInfoReader { get; set; }
+
+    /// <summary>Tracker songs as NovaOS's tracker edits them (TRACKREAD, TRACKWRITE, TRACKSONG).</summary>
+    public ITrackFiles? Tracks { get; set; }
+
+    // The image's path on the drive (at TrackPath in it): where its samples are looked for
+    private const int TrackPathAt = 0x100, TrackPathSize = 256;
+
+    private int TrackRead(uint pathAddress, uint buffer, uint size)
+    {
+        if (Tracks is null) return ErrNotSong;
+        if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
+        if (buffer > _ram.Length || size > _ram.Length - buffer) return ErrBadArgument;
+        string? full = null;
+        if (path.Length > 0)
+        {
+            if (_root is null) return ErrNoDrive;
+            if (Resolve(path) is not { } f) return ErrAccess;
+            if (!System.IO.File.Exists(f)) return ErrNotFound;
+            full = f;
+        }
+        byte[]? image;
+        try { image = Tracks.Read(full, path); }
+        catch (Exception e) when (e is FormatException or InvalidDataException or System.Text.Json.JsonException) { image = null; }
+        if (image is null) return ErrNotSong;
+        Array.Copy(image, 0, _ram, buffer, Math.Min(image.Length, (int)size));
+        return image.Length;
+    }
+
+    // The image at an address: its length, as its header says (0: not one, or not all in RAM)
+    private int TrackLength(uint address)
+    {
+        if (Tracks is null || address > _ram.Length - 64u) return 0;
+        var length = Tracks.Length(_ram.AsSpan((int)address, 64));
+        return length > 0 && length <= _ram.Length - address ? length : 0;
+    }
+
+    private int TrackWrite(uint pathAddress, uint imageAddress)
+    {
+        if (_root is null) return ErrNoDrive;
+        if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
+        if (Resolve(path) is not { } full) return ErrAccess;
+        if (Directory.Exists(full)) return ErrExists;
+        if (TrackLength(imageAddress) is var length && length == 0) return ErrBadArgument;
+        try { Tracks!.Write(_ram.AsSpan((int)imageAddress, length), full); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ErrIo; }
+        catch (Exception e) when (e is FormatException or System.Text.Json.JsonException) { return ErrBadArgument; }
+        return 0;
+    }
+
+    private int TrackSong(uint imageAddress, uint buffer, uint size)
+    {
+        if (buffer > _ram.Length || size > _ram.Length - buffer) return ErrBadArgument;
+        if (TrackLength(imageAddress) is var length && length == 0) return ErrBadArgument;
+        var image = _ram.AsSpan((int)imageAddress, length);
+        var pathBytes = image.Slice(TrackPathAt, TrackPathSize);
+        var end = pathBytes.IndexOf((byte)0);
+        var path = Encoding.UTF8.GetString(end < 0 ? pathBytes : pathBytes[..end]);
+        string? folder = path.Length > 0 && _root is not null && Resolve(path) is { } full ? Path.GetDirectoryName(full) : null;
+        byte[]? song;
+        try { song = Tracks!.Compile(image, folder); }
+        catch (Exception e) when (e is FormatException or InvalidDataException or NotSupportedException or System.Text.Json.JsonException) { song = null; }
+        if (song is null) return ErrNotSong;
+        Array.Copy(song, 0, _ram, buffer, Math.Min(song.Length, (int)size));
+        return song.Length;
+    }
 
     private int SongInfo(uint pathAddress, uint buffer, uint size)
     {
@@ -199,7 +267,7 @@ public sealed class HostInterface : IDevice, IDisposable
     private int Execute(uint command)
     {
         // what changes files: the folders listed are listed again
-        if (command is CmdWrite or CmdMakeDir or CmdRename or CmdCopy or CmdDelete or CmdBuild
+        if (command is CmdWrite or CmdMakeDir or CmdRename or CmdCopy or CmdDelete or CmdBuild or CmdTrackWrite
             || command == CmdOpen && _arg1 != 0)
         {
             _listed = null;
@@ -233,6 +301,9 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdSoundPlay => Sounds.Play(_arg0, _arg1 != 0),
                 CmdSoundPos => Sounds.Position((int)_arg0),
                 CmdSoundStop => Sounds.Stop((int)_arg0),
+                CmdTrackRead => TrackRead(_arg0, _arg1, _arg2),
+                CmdTrackWrite => TrackWrite(_arg0, _arg1),
+                CmdTrackSong => TrackSong(_arg0, _arg1, _arg2),
                 _ => ErrBadCommand,
             };
         }

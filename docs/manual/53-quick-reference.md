@@ -349,6 +349,9 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_SOUNDPLAY` | `22` | ARG0 = a sound's "N68P" header (SONG gives one for an MP3), ARG1 = 1 to |
 | `HOST_SOUNDPOS` | `23` | ARG0 = its handle → the frame playing, from its start; −1 at its end |
 | `HOST_SOUNDSTOP` | `24` | ARG0 = its handle → 0: its ring no longer filled, its decoder closed |
+| `HOST_TRACKREAD` | `25` | ARG0 = a tracker song (.amostrk), "" a new one, ARG1 = a buffer, ARG2 = |
+| `HOST_TRACKWRITE` | `26` | ARG0 = a path, ARG1 = an image → 0: its song saved there (.amostrk) |
+| `HOST_TRACKSONG` | `27` | ARG0 = an image, ARG1 = a buffer, ARG2 = its size → what the image asks to |
 | `ERR_NOT_FOUND` | `-1` |  |
 | `ERR_BAD_HANDLE` | `-2` |  |
 | `ERR_ACCESS` | `-3` |  |
@@ -560,6 +563,36 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `WK_OTHER` | `4` | About, the Control Panel, a question |
 | `WF_FRONT` | `1` | in front |
 | `WF_DOCK` | `2` | put away in the Dock |
+| `TRK_MAGIC` | `0` | L  "N68T" |
+| `TRK_VERSION` | `4` | W  1 |
+| `TRK_CHANNELS` | `6` | W  3–32 |
+| `TRK_SPEED` | `8` | W  ticks a row, 1–31 |
+| `TRK_TEMPO` | `10` | W  32–255 |
+| `TRK_NPOS` | `12` | W  positions in the order list, 1–256 |
+| `TRK_NPAT` | `14` | W  patterns, 1–256 |
+| `TRK_NINST` | `16` | W  instruments (their names at TRK_NAMES) |
+| `TRK_FLAGS` | `18` | W  TRKF_… |
+| `TRK_RESTLEN` | `20` | L  the JSON's length (with its 0) |
+| `TRK_PLAY` | `24` | W  what HOST_TRACKSONG makes: TRK_PLAYSONG, …PATTERN or …NOTE |
+| `TRK_PLAYA` | `26` | W  the song from position …, the pattern …, the note … (MIDI) |
+| `TRK_PLAYB` | `28` | W  … and row …, –, … with instrument |
+| `TRK_TITLE` | `$20` | 64 B: the song's title (UTF-8, ending with 0) |
+| `TRK_PATH` | `$100` | 256 B: its file on the drive ("/Music/a.amostrk"), "" none yet |
+| `TRK_ORDER` | `$200` | 256 × W: the order list, each a pattern |
+| `TRK_ROWS` | `$400` | 256 × W: each pattern's rows, 1–256 |
+| `TRK_NAMES` | `$600` | 255 × 32 B: the instruments' names (UTF-8, ending with 0) |
+| `TRK_PAT` | `$2800` | 256 × TRK_PATSIZE: the patterns |
+| `TRK_REST` | `$1002800` | the rest, JSON, ending with 0 |
+| `TRK_PATSIZE` | `$10000` | a pattern: 256 rows … |
+| `TRK_ROWSIZE` | `256` | … of 32 cells … |
+| `TRK_CELL` | `8` | … of 8 bytes: note (0 none, $FF let go, MIDI), instrument, |
+| `TRK_RESTMAX` | `$100000` |  |
+| `TRK_SIZE` | `(TRK_REST+TRK_RESTMAX)` | an image, at most |
+| `TRKF_OWNORDER` | `1` | its channels have orders of their own (played, not shown) |
+| `TRKF_YM` | `2` | for the Atari's YM chip: not played here |
+| `TRK_PLAYSONG` | `0` |  |
+| `TRK_PLAYPATTERN` | `1` | looped |
+| `TRK_PLAYNOTE` | `2` | on the first channel, let go after 4 rows |
 | `MODE_READ` | `0` |  |
 | `MODE_WRITE` | `1` | create or empty |
 | `MODE_READWRITE` | `2` | existing file |

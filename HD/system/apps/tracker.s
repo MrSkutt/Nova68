@@ -1,0 +1,2917 @@
+; Tracker: NovaOS's tracker, an app (see the manual's Apps and Songs).
+;
+; It edits the tracker songs of the editor's tracker and AMOS Like Basic (.amostrk): the host reads
+; one into an image (HOST_TRACKREAD, TRK_… in nova68.i) whose patterns are edited here, writes it
+; back into the file with all the rest as it was (HOST_TRACKWRITE: the instruments are made and
+; changed in the editor's tracker), and makes what is to be heard of it an .n68s for the ROM's
+; player (HOST_TRACKSONG).
+;
+; The keys are the editor's tracker's: the piano's on the letters (Z S X D C V … the octave chosen,
+; Q 2 W 3 E … the one above), 1 lets go of a note; hex digits in the instrument, volume and effect
+; columns (letters, too, for the effect); the arrows move (Shift chooses a block), Tab to the next
+; channel, Space turns editing on and off, Delete or Backspace clears; F1 and F2 the octave; Return
+; plays the song (F5 is the machine's own), F6 the pattern, F7 from the cursor, Esc stops.
+; Cmd+Z, Shift+Cmd+Z undo and redo, Cmd+X, C, V and A the block, Cmd+Up and Down transpose (Shift:
+; an octave), Cmd+I puts a row in, Cmd+Backspace takes one out (Shift: in every channel). Alt+S
+; saves (Shift: as), Cmd+O opens.
+;
+; Build:  rmac -p -m68040 -i../../../sdk -o tracker.app tracker.s
+
+        include "nova68.i"
+
+W               equ     560                     ; its contents' size, at first
+H               equ     300
+PATH            equ     128
+SONG_MAX        equ     $800000                 ; what is heard, as an .n68s
+UNDO_N          equ     24                      ; edits kept to be undone
+UNDO_SLOT       equ     (TRK_PATSIZE+16)        ; each: the pattern's number and rows, its cells
+LINE_H          equ     11
+MONO_W          equ     6
+TOP_H           equ     50                      ; the controls
+STATUS_H        equ     16
+ORD_W           equ     52                      ; the order list
+HEAD_H          equ     14                      ; the channels' numbers over them
+NUM_W           equ     26                      ; the rows' numbers
+CH_W            equ     84                      ; a channel: 13 letters and a gap
+ASK_W           equ     300
+ASK_H           equ     92
+BTN_W           equ     82
+BTN_H           equ     22
+NOTE_TOP        equ     119                     ; the highest note the keys play (B-8)
+
+; the place in the keep block (APP_KEEP) of what NovaOS keeps: the file's path first, then
+K_POS           equ     PATH                    ; W  the position
+K_ROW           equ     (PATH+2)                ; W  the row
+K_CHAN          equ     (PATH+4)                ; W  the channel
+K_COL           equ     (PATH+6)                ; W  the column
+K_OCTAVE        equ     (PATH+8)                ; W
+K_INST          equ     (PATH+10)               ; W
+
+; NovaOS's palette (system/assets.i)
+C_WHITE         equ     2
+C_PANEL         equ     4
+C_BORDER        equ     5
+C_BORDERDARK    equ     6
+C_TEXT          equ     7
+C_TEXTDIM       equ     8
+C_ACCENT        equ     9
+C_SEPARATOR     equ     12
+C_RED           equ     19
+C_GREY          equ     21
+C_GROUND        equ     7                       ; the patterns' (the text's colour: dark)
+C_BEAT          equ     40                      ; every fourth row
+C_CURROW        equ     35                      ; the cursor's row
+C_PLAYROW       equ     25                      ; the row playing
+C_SEL           equ     65                      ; a block chosen
+C_EMPTY         equ     34
+C_NOTE          equ     2
+C_INST          equ     58
+C_VOL           equ     46
+C_FX            equ     60
+
+; the keys it uses beyond nova68.i's
+KEY_TAB         equ     $2B
+KEY_F1          equ     $3A
+KEY_F6          equ     $3F
+KEY_F7          equ     $40
+KEY_F8          equ     $41
+KEY_I           equ     $0C
+KEY_HOME        equ     $4A
+KEY_PAGEUP      equ     $4B
+KEY_END         equ     $4D
+KEY_PAGEDOWN    equ     $4E
+KEY_INSERT      equ     $49
+KEY_1           equ     $1E
+KEY_EQUALS      equ     $2E
+
+; what plays (playing)
+PL_SONG         equ     1
+PL_PATTERN      equ     2
+PL_NOTE         equ     3
+
+; its controls (the table ctls)
+CT_BUTTON       equ     0
+CT_STEPPER      equ     1
+CT_TOGGLE       equ     2
+ID_PLAY         equ     1
+ID_PATTERN      equ     2
+ID_STOP         equ     3
+ID_EDIT         equ     4
+ID_SPEED        equ     5
+ID_TEMPO        equ     6
+ID_OCTAVE       equ     7
+ID_INST         equ     8
+ID_PAT          equ     9
+ID_INSPOS       equ     10
+ID_DELPOS       equ     11
+ID_NEWPAT       equ     12
+ID_ROWS         equ     13
+ID_STEP         equ     14
+
+; its menu's items
+M_NEW           equ     1
+M_OPEN          equ     2
+M_SAVE          equ     3
+M_SAVEAS        equ     4
+M_PLAY          equ     5
+M_PLAYPAT       equ     6
+M_PLAYCUR       equ     7
+M_STOP          equ     8
+M_EDIT          equ     9
+M_INSPOS        equ     10
+M_DELPOS        equ     11
+M_NEWPAT        equ     12
+M_CLONE         equ     13
+M_UP            equ     14
+M_DOWN          equ     15
+M_INSROW        equ     16
+M_DELROW        equ     17
+
+; what the file sheet is for, and what comes after the question about changes
+S_OPEN          equ     1
+S_SAVE          equ     2
+ASK_CLOSE       equ     0
+ASK_OPEN        equ     1
+ASK_NEW         equ     2
+
+        text
+
+; The header NovaOS reads
+        dc.l    "NAPP"
+        dc.l    event
+        dc.w    W,H
+        dc.l    title
+        dc.l    TRK_SIZE+SONG_MAX+(UNDO_N*UNDO_SLOT)+TRK_PATSIZE    ; memory after its BSS
+        dc.l    0                               ; (songs: the player's, on a double-click)
+        dc.l    icon_pic                        ; its icon
+        dc.l    menu                            ; its menu
+        dc.l    keep                            ; what NovaOS keeps for it
+        dc.l    APPF_SIZE|APPF_FILLS            ; sized; all it shows its own
+
+; D0 = what happened, D1, D2, D3 its values → D0 = the answer
+event:  tst.w   fs_on                           ; the file sheet open: it first (files.s)
+        bne     fs_event
+fs_app: cmp.l   #EV_DRAW,d0
+        beq     draw
+        cmp.l   #EV_TICK,d0
+        beq     tick
+        cmp.l   #EV_KEY,d0
+        beq     key
+        cmp.l   #EV_PRESS,d0
+        beq     press
+        cmp.l   #EV_DRAG,d0
+        beq     drag
+        cmp.l   #EV_SCROLL,d0
+        beq     wheel
+        cmp.l   #EV_MENU,d0
+        beq     menu_chosen
+        cmp.l   #EV_FILE,d0
+        beq     file
+        cmp.l   #EV_CLOSE,d0
+        beq     close
+        cmp.l   #EV_LEAVE,d0
+        beq     leave
+        cmp.l   #EV_OPEN,d0
+        beq     open
+none:   moveq   #0,d0
+        rts
+redraw: moveq   #APP_REDRAW,d0
+        rts
+
+; ── Opened, a song read, saved ─────────────────────────────────────────────
+
+; Opened: its memory shared out; with what NovaOS kept (D1 = 1), its song read again
+open:   move.l  d1,d7
+        lea     room,a0                         ; (after its BSS: APP_MEMORY)
+        move.l  a0,image
+        add.l   #TRK_SIZE,a0
+        move.l  a0,song
+        add.l   #SONG_MAX,a0
+        move.l  a0,undo
+        add.l   #(UNDO_N*UNDO_SLOT),a0
+        move.l  a0,clip
+        move.w  #W,win_w
+        move.w  #H,win_h
+        move.w  #3,octave
+        move.w  #1,step
+        move.w  #1,inst
+        move.w  #1,edit
+        tst.l   d7
+        beq.s   .new
+        tst.b   keep
+        beq.s   .new
+        lea     keep,a0
+        bsr     read_song
+        bne.s   .gone
+        move.w  keep+K_POS,pos                  ; where it was
+        move.w  keep+K_ROW,row
+        move.w  keep+K_CHAN,chan
+        move.w  keep+K_COL,col
+        move.w  keep+K_OCTAVE,octave
+        move.w  keep+K_INST,inst
+        bsr     tidy
+        bra.s   .done
+.gone:  clr.b   keep                            ; (no longer there)
+.new:   bsr     new_song
+.done:  bsr     make_title
+        bra     none
+
+; A new song (the host's: four channels, a pattern of 64 rows, no instruments), no file
+new_song:
+        lea     empty,a0
+        bsr     read_song
+        clr.b   keep
+        rts
+
+; The song A0 ("" a new one) read into the image → Z set if it was (the one there kept if not)
+read_song:
+        movem.l d1/a0,-(sp)
+        move.l  a0,HOST+HOST_ARG0
+        move.l  image,HOST+HOST_ARG1
+        move.l  #TRK_SIZE,HOST+HOST_ARG2
+        move.l  #HOST_TRACKREAD,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        bmi.s   .no
+        cmp.l   #TRK_SIZE,d0
+        bhi.s   .no
+        bsr     stop
+        clr.w   pos
+        clr.w   row
+        clr.w   chan
+        clr.w   col
+        clr.w   top_row
+        clr.w   left_ch
+        clr.w   ord_top
+        clr.w   sel_on
+        clr.w   modified
+        clr.w   ucount
+        clr.w   rcount
+        clr.w   upos
+        clr.l   msg
+        bsr     tidy
+        moveq   #0,d0
+        bra.s   .done
+.no:    moveq   #-1,d0
+.done:  movem.l (sp)+,d1/a0
+        tst.l   d0
+        rts
+
+; The song saved to its file (keep) → the answer; without one, the sheet asks for a name
+save:   tst.b   keep
+        beq     save_as
+save_keep:
+        lea     keep,a0
+        move.l  a0,HOST+HOST_ARG0
+        move.l  image,HOST+HOST_ARG1
+        move.l  #HOST_TRACKWRITE,HOST+HOST_CMD
+        tst.l   HOST+HOST_RESULT
+        bne.s   .fail
+        lea     keep,a0                         ; (its samples looked for beside it now)
+        move.l  image,a1
+        lea     TRK_PATH(a1),a1
+        bsr     copy
+        clr.w   modified
+        bsr     make_title
+        move.l  #txt_saved,msg
+        moveq   #APP_REDRAW|APP_RELOAD,d0
+        rts
+.fail:  move.l  #txt_notsaved,msg
+        bra     redraw
+
+; The sheet, to save as a name chosen
+save_as:
+        moveq   #FS_SAVE,d0
+        moveq   #S_SAVE,d1
+        lea     keep,a0
+        tst.b   (a0)
+        bne.s   .named
+        lea     txt_newname,a0
+.named: lea     kinds,a1
+        lea     txt_saveas,a2
+        bsr     fs_start
+        bra     redraw
+
+; The sheet, to open another
+open_sheet:
+        moveq   #FS_OPEN,d0
+        moveq   #S_OPEN,d1
+        lea     keep,a0
+        tst.b   (a0)
+        bne.s   .named
+        sub.l   a0,a0
+.named: lea     kinds,a1
+        lea     txt_opensong,a2
+        bsr     fs_start
+        bra     redraw
+
+; The sheet chose A0 (D1 what for)
+fs_chosen:
+        cmp.w   #S_OPEN,d1
+        bne.s   .save
+        lea     pend,a1
+        bsr     copy
+        tst.w   modified
+        beq     open_pend
+        move.w  #ASK_OPEN,ask_then
+        move.w  #1,asking
+        bra     redraw
+.save:  lea     keep,a1
+        bsr     copy
+        bra     save_keep
+
+; The song in pend opened
+open_pend:
+        lea     pend,a0
+        bsr     read_song
+        bne.s   .no
+        lea     pend,a0
+        lea     keep,a1
+        bsr     copy
+        bsr     make_title
+        bra     redraw
+.no:    move.l  #txt_notsong,msg
+        bra     redraw
+
+; A file given (D1 its path, D2 = 1 dropped): a tracker song opened, asked first with changes
+file:   move.l  d1,a0
+        bsr     is_song
+        bne.s   .not
+        lea     pend,a1
+        bsr     copy
+        tst.w   modified
+        beq     open_pend
+        move.w  #ASK_OPEN,ask_then
+        move.w  #1,asking
+        bra     redraw
+.not:   move.l  #txt_notsong,msg
+        bra     redraw
+
+; Z set if the path A0 ends with .amostrk
+is_song:
+        movem.l d0/a0-a1,-(sp)
+.eos:   tst.b   (a0)+
+        bne.s   .eos
+        subq.l  #1,a0
+        lea     ext_song_end,a1
+        moveq   #8,d0                           ; ".amostrk"
+.cmp:   subq.l  #1,a0
+        subq.l  #1,a1
+        move.b  (a0),d1
+        cmp.b   #'A',d1
+        blo.s   .low
+        cmp.b   #'Z',d1
+        bhi.s   .low
+        add.b   #32,d1
+.low:   cmp.b   (a1),d1
+        bne.s   .done
+        subq.w  #1,d0
+        bne.s   .cmp
+.done:  movem.l (sp)+,d0/a0-a1
+        rts
+
+; Its window closes: with changes, asked first (and kept open)
+close:  tst.w   modified
+        bne.s   .ask
+        bsr     stop
+        bra     none
+.ask:   move.w  #ASK_CLOSE,ask_then
+        move.w  #1,asking
+        moveq   #APP_STAY|APP_REDRAW,d0
+        rts
+
+; NovaOS makes way for a program: the changes saved (a song without a file in a new one at the
+; drive's top), where it was kept
+leave:  move.w  pos,keep+K_POS
+        move.w  row,keep+K_ROW
+        move.w  chan,keep+K_CHAN
+        move.w  col,keep+K_COL
+        move.w  octave,keep+K_OCTAVE
+        move.w  inst,keep+K_INST
+        tst.w   modified
+        beq     none
+        tst.b   keep
+        bne.s   .save
+        bsr     free_name                       ; → keep
+        tst.b   keep
+        beq     none
+.save:  bsr     save_keep
+        bra     none
+
+; keep: a name at the drive's top that no file has, /untitled.amostrk, /untitled 2.amostrk … (none,
+; keep empty, if they all are)
+free_name:
+        movem.l d0-d2/a0-a1,-(sp)
+        moveq   #1,d2
+.try:   lea     keep,a1
+        lea     txt_untitled,a0
+        bsr     append
+        cmp.l   #1,d2
+        beq.s   .ext
+        move.b  #' ',(a1)+
+        move.l  d2,d0
+        moveq   #1,d1
+        bsr     decimal
+.ext:   lea     ext_song,a0
+        bsr     append
+        lea     keep,a0
+        moveq   #MODE_READ,d1
+        rom     ROM_OPEN
+        tst.l   d0
+        bmi.s   .done
+        move.l  d0,d1
+        rom     ROM_CLOSE
+        addq.l  #1,d2
+        cmp.l   #100,d2
+        blo.s   .try
+        clr.b   keep
+.done:  movem.l (sp)+,d0-d2/a0-a1
+        rts
+
+; Its title: its file's name, a star after it when it has changes
+make_title:
+        movem.l d0/a0-a1,-(sp)
+        lea     keep,a0
+        tst.b   (a0)
+        bne.s   .named
+        lea     txt_tracker,a0
+        bra.s   .put
+.named: move.l  a0,a1                           ; the part after the last /
+.last:  move.b  (a1)+,d0
+        beq.s   .put
+        cmp.b   #'/',d0
+        bne.s   .last
+        move.l  a1,a0
+        bra.s   .last
+.put:   lea     title,a1
+        moveq   #60,d0
+.cp:    move.b  (a0)+,(a1)+
+        dbeq    d0,.cp
+        subq.l  #1,a1
+        clr.b   (a1)
+        tst.w   modified
+        beq.s   .done
+        lea     txt_star,a0
+        bsr     append
+.done:  movem.l (sp)+,d0/a0-a1
+        rts
+
+; Changed: a star in its title
+changed:
+        tst.w   modified
+        bne.s   .done
+        move.w  #1,modified
+        bsr     make_title
+.done:  rts
+
+; ── The song's parts ───────────────────────────────────────────────────────
+
+; → A0 the image (its header's fields at TRK_…)
+img:    move.l  image,a0
+        rts
+
+; The pattern at the position → D0
+cur_pat:
+        move.l  a0,-(sp)
+        move.l  image,a0
+        lea     TRK_ORDER(a0),a0
+        moveq   #0,d0
+        move.w  pos,d0
+        add.w   d0,d0
+        move.w  (a0,d0.w),d0
+        move.l  (sp)+,a0
+        rts
+
+; Pattern D0's rows → D0
+rows_of:
+        move.l  a0,-(sp)
+        and.l   #$FF,d0
+        move.l  image,a0
+        lea     TRK_ROWS(a0),a0
+        add.w   d0,d0
+        move.w  (a0,d0.w),d0
+        move.l  (sp)+,a0
+        rts
+
+; The pattern at the position's rows → D0
+cur_rows:
+        bsr     cur_pat
+        bra     rows_of
+
+; Pattern D0's cells → A1
+pat_addr:
+        move.l  d0,-(sp)
+        and.l   #$FF,d0
+        swap    d0
+        move.l  image,a1
+        add.l   #TRK_PAT,a1
+        add.l   d0,a1
+        move.l  (sp)+,d0
+        rts
+
+; The cell at row D0, channel D1 of the pattern at the position → A1
+cell_at:
+        movem.l d0-d2,-(sp)
+        move.l  d0,d2
+        bsr     cur_pat
+        bsr     pat_addr
+        and.l   #$FF,d2
+        lsl.l   #8,d2
+        add.l   d2,a1
+        and.l   #$1F,d1
+        lsl.l   #3,d1
+        add.l   d1,a1
+        movem.l (sp)+,d0-d2
+        rts
+
+; The song's channels → D0
+channels:
+        move.l  a0,-(sp)
+        move.l  image,a0
+        moveq   #0,d0
+        move.w  TRK_CHANNELS(a0),d0
+        move.l  (sp)+,a0
+        rts
+
+; The cursor and the views kept within the song
+tidy:   movem.l d0-d1/a0,-(sp)
+        move.l  image,a0
+        move.w  TRK_NPOS(a0),d1
+        cmp.w   pos,d1
+        bhi.s   .pos
+        subq.w  #1,d1
+        move.w  d1,pos
+.pos:   bsr     cur_rows
+        cmp.w   row,d0
+        bhi.s   .row
+        subq.w  #1,d0
+        move.w  d0,row
+.row:   bsr     channels
+        cmp.w   chan,d0
+        bhi.s   .chan
+        subq.w  #1,d0
+        move.w  d0,chan
+.chan:  cmp.w   #8,col
+        blo.s   .col
+        clr.w   col
+.col:   move.w  octave,d0
+        cmp.w   #8,d0
+        bls.s   .oct
+        move.w  #3,octave
+.oct:   move.w  TRK_NINST(a0),d0
+        beq.s   .noinst
+        cmp.w   inst,d0
+        bhs.s   .inst
+        move.w  d0,inst
+.inst:  tst.w   inst
+        bne.s   .done
+.noinst:
+        move.w  #1,inst
+.done:  movem.l (sp)+,d0-d1/a0
+        rts
+
+; ── Drawn ───────────────────────────────────────────────────────────────────
+
+draw:   move.w  d1,win_w
+        move.w  d2,win_h
+        bsr     layout
+        moveq   #0,d1
+        moveq   #0,d2
+        moveq   #0,d3
+        move.w  win_w,d3
+        moveq   #0,d4
+        move.w  win_h,d4
+        rom     ROM_GFXCLIP
+        bsr     draw_top
+        bsr     draw_order
+        bsr     draw_pattern
+        bsr     draw_status
+        tst.w   asking
+        beq     none
+        bsr     draw_ask
+        bra     none
+
+; How many rows and channels are shown, and which: the cursor's among them
+layout: movem.l d0-d2,-(sp)
+        moveq   #0,d0                           ; the rows: under the channels' numbers
+        move.w  win_h,d0
+        sub.w   #TOP_H+HEAD_H+STATUS_H+2,d0
+        bpl.s   .rh
+        moveq   #0,d0
+.rh:    divu.w  #LINE_H,d0
+        tst.w   d0
+        bne.s   .rh1
+        moveq   #1,d0
+.rh1:   move.w  d0,shown_rows
+        moveq   #0,d0                           ; the channels: as many as are whole
+        move.w  win_w,d0
+        sub.w   #ORD_W+1+NUM_W+4,d0
+        bpl.s   .cw
+        moveq   #0,d0
+.cw:    divu.w  #CH_W,d0
+        tst.w   d0
+        bne.s   .cw1
+        moveq   #1,d0
+.cw1:   move.w  d0,shown_chans
+        move.w  row,d0                          ; the cursor's row among those shown
+        cmp.w   top_row,d0
+        bhs.s   .below
+        move.w  d0,top_row
+.below: move.w  top_row,d1
+        add.w   shown_rows,d1
+        cmp.w   d1,d0
+        blo.s   .rowok
+        sub.w   shown_rows,d0
+        addq.w  #1,d0
+        move.w  d0,top_row
+.rowok: bsr     cur_rows                        ; (no rows hidden below the last)
+        sub.w   shown_rows,d0
+        bpl.s   .most
+        moveq   #0,d0
+.most:  cmp.w   top_row,d0
+        bhs.s   .top
+        move.w  d0,top_row
+.top:   move.w  chan,d0                         ; the cursor's channel
+        cmp.w   left_ch,d0
+        bhs.s   .right
+        move.w  d0,left_ch
+.right: move.w  left_ch,d1
+        add.w   shown_chans,d1
+        cmp.w   d1,d0
+        blo.s   .chok
+        sub.w   shown_chans,d0
+        addq.w  #1,d0
+        move.w  d0,left_ch
+.chok:  moveq   #0,d0                           ; the order list: the position among those shown
+        move.w  win_h,d0
+        sub.w   #TOP_H+STATUS_H+4,d0
+        divu.w  #LINE_H,d0
+        tst.w   d0
+        bne.s   .o1
+        moveq   #1,d0
+.o1:    move.w  d0,shown_ord
+        move.w  pos,d0
+        cmp.w   ord_top,d0
+        bhs.s   .obelow
+        move.w  d0,ord_top
+.obelow:
+        move.w  ord_top,d1
+        add.w   shown_ord,d1
+        cmp.w   d1,d0
+        blo.s   .done
+        sub.w   shown_ord,d0
+        addq.w  #1,d0
+        move.w  d0,ord_top
+.done:  movem.l (sp)+,d0-d2
+        rts
+
+; The controls at the top
+draw_top:
+        moveq   #0,d1
+        moveq   #0,d2
+        moveq   #0,d3
+        move.w  win_w,d3
+        moveq   #TOP_H-1,d4
+        moveq   #C_PANEL,d5
+        rom     ROM_GFXFILL
+        moveq   #TOP_H-1,d2
+        moveq   #1,d4
+        moveq   #C_SEPARATOR,d5
+        rom     ROM_GFXFILL
+        lea     ctls,a2
+.ctl:   move.w  (a2),d6                         ; kind, −1 after the last
+        bmi.s   .done
+        move.w  10(a2),d0                       ; its label → A0
+        bsr     label
+        moveq   #0,d1
+        move.w  2(a2),d1
+        moveq   #0,d2
+        move.w  4(a2),d2
+        moveq   #0,d3
+        move.w  6(a2),d3
+        moveq   #0,d4
+        move.w  8(a2),d4
+        cmp.w   #CT_STEPPER,d6
+        bne.s   .button
+        rom     ROM_GUISTEPPER
+        bra.s   .next
+.button:
+        move.w  10(a2),d0                       ; a button on (lit): editing, what plays
+        bsr     lit_control
+        move.l  d0,d5
+        rom     ROM_GUIBUTTON
+.next:  lea     12(a2),a2
+        bra.s   .ctl
+.done:  rts
+
+; Control D0 lit → D0 = 1, or 0
+lit_control:
+        cmp.w   #ID_EDIT,d0
+        bne.s   .play
+        moveq   #0,d0
+        move.w  edit,d0
+        rts
+.play:  cmp.w   #ID_PLAY,d0
+        bne.s   .patt
+        cmp.w   #PL_SONG,playing
+        seq     d0
+        and.l   #1,d0
+        rts
+.patt:  cmp.w   #ID_PATTERN,d0
+        bne.s   .off
+        cmp.w   #PL_PATTERN,playing
+        seq     d0
+        and.l   #1,d0
+        rts
+.off:   moveq   #0,d0
+        rts
+
+; Control D0's label → A0 (in lbl_buf when it has a number)
+label:  movem.l d0-d2/a1,-(sp)
+        lea     lbl_buf,a1
+        move.l  image,a0
+        cmp.w   #ID_SPEED,d0
+        bne.s   .tempo
+        moveq   #0,d0
+        move.w  TRK_SPEED(a0),d0
+        lea     txt_l_speed,a0
+        bra     .num
+.tempo: cmp.w   #ID_TEMPO,d0
+        bne.s   .oct
+        moveq   #0,d0
+        move.w  TRK_TEMPO(a0),d0
+        lea     txt_l_tempo,a0
+        bra     .num
+.oct:   cmp.w   #ID_OCTAVE,d0
+        bne.s   .rows
+        moveq   #0,d0
+        move.w  octave,d0
+        lea     txt_l_octave,a0
+        bra     .num
+.rows:  cmp.w   #ID_ROWS,d0
+        bne.s   .step
+        bsr     cur_rows
+        lea     txt_l_rows,a0
+        bra     .num
+.step:  cmp.w   #ID_STEP,d0
+        bne.s   .pat
+        moveq   #0,d0
+        move.w  step,d0
+        lea     txt_l_step,a0
+        bra     .num
+.pat:   cmp.w   #ID_PAT,d0
+        bne.s   .inst
+        bsr     cur_pat
+        lea     txt_l_pattern,a0
+        bsr     append
+        moveq   #2,d1
+        bsr     decimal
+        bra     .made
+.inst:  cmp.w   #ID_INST,d0
+        bne.s   .fixed
+        tst.w   TRK_NINST(a0)
+        bne.s   .named
+        lea     txt_noinst,a0
+        bra     .done
+.named: moveq   #0,d0                           ; its number in hex, then its name
+        move.w  inst,d0
+        bsr     hex2
+        move.b  #' ',(a1)+
+        move.w  inst,d0
+        subq.w  #1,d0
+        mulu.w  #32,d0
+        lea     TRK_NAMES(a0),a0
+        add.l   d0,a0
+        moveq   #19,d0                          ; (cut to fit)
+.name:  move.b  (a0)+,(a1)+
+        dbeq    d0,.name
+        subq.l  #1,a1
+        bra.s   .made
+.fixed: lea     labels,a0                       ; a button's own
+        subq.w  #1,d0
+        lsl.w   #2,d0
+        move.l  (a0,d0.w),a0
+        bra.s   .done
+.num:   bsr     append                          ; A0 its name, D0 its number
+        moveq   #1,d1
+        bsr     decimal
+.made:  clr.b   (a1)
+        lea     lbl_buf,a0
+.done:  movem.l (sp)+,d0-d2/a1
+        rts
+
+; The order list, at the left
+draw_order:
+        moveq   #0,d1
+        moveq   #TOP_H,d2
+        moveq   #ORD_W,d3
+        moveq   #0,d4
+        move.w  win_h,d4
+        sub.w   #TOP_H+STATUS_H,d4
+        moveq   #C_GROUND,d5
+        rom     ROM_GFXFILL
+        moveq   #ORD_W,d1
+        moveq   #1,d3
+        moveq   #C_BORDERDARK,d5
+        rom     ROM_GFXFILL
+        move.l  image,a3
+        moveq   #0,d7
+        move.w  ord_top,d7                      ; each position shown
+        moveq   #0,d6                           ; its line
+.line:  cmp.w   TRK_NPOS(a3),d7
+        bhs     .done
+        cmp.w   shown_ord,d6
+        bhs     .done
+        move.l  d6,d2
+        mulu.w  #LINE_H,d2
+        add.l   #TOP_H+3,d2
+        cmp.w   pos,d7                          ; the position: lit
+        bne.s   .plain
+        moveq   #0,d1
+        subq.l  #1,d2
+        moveq   #ORD_W,d3
+        moveq   #LINE_H,d4
+        moveq   #C_ACCENT,d5
+        rom     ROM_GFXFILL
+        addq.l  #1,d2
+.plain: lea     lbl_buf,a1                      ; "position pattern"
+        move.l  d7,d0
+        moveq   #3,d1
+        bsr     decimal
+        move.b  #' ',(a1)+
+        lea     TRK_ORDER(a3),a0
+        move.l  d7,d0
+        add.w   d0,d0
+        move.w  (a0,d0.w),d0
+        moveq   #3,d1
+        bsr     decimal
+        clr.b   (a1)
+        lea     lbl_buf,a0
+        moveq   #4,d1
+        moveq   #C_GREY,d3
+        cmp.w   playpos,d7                      ; the one playing: green
+        bne.s   .colour
+        cmp.w   #PL_SONG,playing
+        bne.s   .colour
+        moveq   #C_VOL,d3
+.colour:
+        cmp.w   pos,d7
+        bne.s   .t2
+        moveq   #C_WHITE,d3
+.t2:    moveq   #STYLE_FIXED,d4
+        rom     ROM_GFXTEXT
+        addq.w  #1,d7
+        addq.w  #1,d6
+        bra     .line
+.done:  rts
+
+; The pattern at the position: the channels' numbers, then its rows
+draw_pattern:
+        moveq   #ORD_W+1,d1
+        moveq   #TOP_H,d2
+        moveq   #0,d3
+        move.w  win_w,d3
+        sub.l   d1,d3
+        moveq   #0,d4
+        move.w  win_h,d4
+        sub.w   #TOP_H+STATUS_H,d4
+        moveq   #C_GROUND,d5
+        rom     ROM_GFXFILL
+        bsr     channels
+        move.l  d0,d6                           ; the song's channels
+        moveq   #0,d7                           ; the channels' numbers
+.head:  move.w  left_ch,d0
+        add.w   d7,d0
+        cmp.w   d6,d0
+        bhs.s   .rows
+        cmp.w   shown_chans,d7
+        bhs.s   .rows
+        addq.w  #1,d0
+        lea     lbl_buf,a1
+        moveq   #1,d1
+        bsr     decimal
+        clr.b   (a1)
+        lea     lbl_buf,a0
+        bsr     chan_x                          ; → D1
+        moveq   #TOP_H+3,d2
+        moveq   #C_TEXTDIM,d3
+        moveq   #STYLE_FIXED,d4
+        rom     ROM_GFXTEXT
+        addq.w  #1,d7
+        bra.s   .head
+.rows:  bsr     cur_rows
+        move.w  d0,d5                           ; its rows
+        moveq   #0,d7                           ; each row shown
+.row:   move.w  top_row,d0
+        add.w   d7,d0
+        cmp.w   d5,d0
+        bhs     .done
+        cmp.w   shown_rows,d7
+        bhs     .done
+        move.w  d0,d4
+        bsr     draw_row
+        addq.w  #1,d7
+        bra.s   .row
+.done:  rts
+
+; Channel D7's (of those shown) x → D1
+chan_x: moveq   #0,d1
+        move.w  d7,d1
+        mulu.w  #CH_W,d1
+        add.l   #ORD_W+1+NUM_W+4,d1
+        rts
+
+; Row D4 (D7 of those shown, D6 the song's channels) drawn
+draw_row:
+        movem.l d0-d7/a0-a3,-(sp)
+        moveq   #0,d2                           ; its y
+        move.w  d7,d2
+        mulu.w  #LINE_H,d2
+        add.l   #TOP_H+HEAD_H,d2
+        move.l  d2,a3
+        moveq   #0,d5                           ; its stripe: playing, the cursor's, a beat
+        bsr     play_here
+        tst.l   d0
+        bne.s   .notplay
+        moveq   #C_PLAYROW,d5
+        bra.s   .stripe
+.notplay:
+        cmp.w   row,d4
+        bne.s   .notcur
+        moveq   #C_CURROW,d5
+        bra.s   .stripe
+.notcur:
+        move.w  d4,d0
+        and.w   #3,d0
+        bne.s   .nostripe
+        moveq   #C_BEAT,d5
+.stripe:
+        moveq   #ORD_W+1,d1
+        moveq   #0,d3
+        move.w  win_w,d3
+        sub.l   d1,d3
+        move.l  d4,-(sp)
+        moveq   #LINE_H,d4
+        rom     ROM_GFXFILL
+        move.l  (sp)+,d4
+.nostripe:
+        tst.w   sel_on                          ; the block chosen, on this row
+        beq.s   .nosel
+        bsr     block                           ; → D0 – D3: rows, channels
+        cmp.w   d0,d4
+        blo.s   .nosel
+        cmp.w   d1,d4
+        bhi.s   .nosel
+        move.w  d2,d0                           ; its channels among those shown
+        sub.w   left_ch,d0
+        bpl.s   .sfirst
+        moveq   #0,d0
+.sfirst:
+        move.w  d3,d1
+        sub.w   left_ch,d1
+        bmi.s   .nosel
+        cmp.w   shown_chans,d1
+        blo.s   .slast
+        move.w  shown_chans,d1
+        subq.w  #1,d1
+.slast: cmp.w   d0,d1
+        blt.s   .nosel
+        sub.w   d0,d1
+        addq.w  #1,d1
+        mulu.w  #CH_W,d1
+        move.l  d1,d3
+        move.l  d7,-(sp)
+        move.w  d0,d7
+        bsr     chan_x
+        move.l  (sp)+,d7
+        subq.l  #3,d1
+        move.l  a3,d2
+        move.l  d4,-(sp)
+        moveq   #LINE_H,d4
+        moveq   #C_SEL,d5
+        rom     ROM_GFXFILL
+        move.l  (sp)+,d4
+.nosel: lea     lbl_buf,a1                      ; its number
+        moveq   #0,d0
+        move.w  d4,d0
+        moveq   #3,d1
+        bsr     decimal
+        clr.b   (a1)
+        lea     lbl_buf,a0
+        moveq   #ORD_W+4,d1
+        move.l  a3,d2
+        addq.l  #1,d2
+        moveq   #C_TEXTDIM,d3
+        move.l  d4,-(sp)
+        moveq   #STYLE_FIXED,d4
+        rom     ROM_GFXTEXT
+        move.l  (sp)+,d4
+        moveq   #0,d7                           ; its cells
+.cell:  move.w  left_ch,d1
+        add.w   d7,d1
+        cmp.w   d6,d1
+        bhs.s   .done
+        cmp.w   shown_chans,d7
+        bhs.s   .done
+        move.w  d4,d0
+        bsr     cell_at                         ; → A1
+        move.l  d1,-(sp)
+        bsr     chan_x
+        move.l  d1,d0                           ; (its x)
+        move.l  (sp)+,d1
+        cmp.w   row,d4                          ; the cursor: its column lit
+        bne.s   .drawcell
+        cmp.w   chan,d1
+        bne.s   .drawcell
+        movem.l d0-d5,-(sp)
+        move.w  col,d2
+        add.w   d2,d2
+        lea     col_x,a0
+        moveq   #0,d1
+        move.w  (a0,d2.w),d1
+        add.l   d0,d1
+        subq.l  #1,d1
+        lea     col_w,a0
+        moveq   #0,d3
+        move.w  (a0,d2.w),d3
+        addq.l  #2,d3
+        move.l  a3,d2
+        moveq   #LINE_H,d4
+        moveq   #C_ACCENT,d5
+        tst.w   edit
+        bne.s   .lit
+        moveq   #C_BORDERDARK,d5
+.lit:   rom     ROM_GFXFILL
+        movem.l (sp)+,d0-d5
+.drawcell:
+        move.l  d0,d1
+        move.l  a3,d2
+        addq.l  #1,d2
+        bsr     draw_cell
+        addq.w  #1,d7
+        bra     .cell
+.done:  movem.l (sp)+,d0-d7/a0-a3
+        rts
+
+; Row D4 of the pattern shown: the one playing → D0 = 0
+play_here:
+        moveq   #1,d0
+        tst.w   playing
+        beq.s   .done
+        cmp.w   #PL_NOTE,playing
+        beq.s   .done
+        move.w  playpos,d0
+        cmp.w   pos,d0
+        bne.s   .no
+        moveq   #0,d0
+        cmp.w   playrow,d4
+        beq.s   .done
+.no:    moveq   #1,d0
+.done:  rts
+
+; The cell A1 at D1, D2: "C-4 01 40 A04", what is empty dim
+draw_cell:
+        movem.l d0-d4/a0-a2,-(sp)
+        moveq   #STYLE_FIXED,d4
+        lea     cell_txt,a2
+        moveq   #0,d0                           ; the note
+        move.b  (a1),d0
+        bne.s   .note
+        move.l  #$2D2D2D00,(a2)
+        moveq   #C_EMPTY,d3
+        bra.s   .put
+.note:  cmp.b   #$FF,d0
+        bne.s   .named
+        move.l  #$3D3D3D00,(a2)
+        moveq   #C_GREY,d3
+        bra.s   .put
+.named: divu.w  #12,d0                          ; its name, then its octave
+        move.l  d0,d3
+        swap    d3
+        add.w   d3,d3
+        lea     note_names,a0
+        move.b  (a0,d3.w),(a2)
+        move.b  1(a0,d3.w),1(a2)
+        subq.w  #1,d0
+        add.b   #'0',d0
+        move.b  d0,2(a2)
+        clr.b   3(a2)
+        moveq   #C_NOTE,d3
+.put:   move.l  a2,a0
+        rom     ROM_GFXTEXT
+        add.l   #4*MONO_W,d1
+        move.b  1(a1),d0                        ; the instrument
+        moveq   #C_INST,d3
+        bsr     .hex
+        add.l   #3*MONO_W,d1
+        move.b  2(a1),d0                        ; the volume
+        cmp.b   #$FF,d0
+        bne.s   .vol
+        moveq   #0,d0
+        bra.s   .vol0
+.vol:   addq.b  #1,d0                           ; (0 shows as 00, none as ..)
+.vol0:  moveq   #C_VOL,d3
+        bsr     .hexv
+        add.l   #3*MONO_W,d1
+        move.b  3(a1),d0                        ; the effect
+        bne.s   .fx
+        move.l  #$2E2E2E00,(a2)
+        moveq   #C_EMPTY,d3
+        bra.s   .fxput
+.fx:    move.b  d0,(a2)
+        lea     1(a2),a0
+        moveq   #0,d0
+        move.b  4(a1),d0
+        bsr     hex_at
+        clr.b   3(a2)
+        moveq   #C_FX,d3
+.fxput: move.l  a2,a0
+        rom     ROM_GFXTEXT
+        movem.l (sp)+,d0-d4/a0-a2
+        rts
+; Two hex digits of D0 in colour D3, ".." for 0
+.hex:   tst.b   d0
+        bne.s   .digits
+        move.l  #$2E2E0000,(a2)
+        move.l  d3,-(sp)
+        moveq   #C_EMPTY,d3
+        move.l  a2,a0
+        rom     ROM_GFXTEXT
+        move.l  (sp)+,d3
+        rts
+.digits:
+        move.l  a2,a0
+        and.l   #$FF,d0
+        bsr     hex_at
+        clr.b   2(a2)
+        rom     ROM_GFXTEXT
+        rts
+; The volume: D0 = 0 none, otherwise one more than it
+.hexv:  tst.b   d0
+        beq.s   .hex
+        subq.b  #1,d0
+        bra.s   .digits
+
+; The line at the bottom: editing, where the cursor is, a message
+draw_status:
+        moveq   #0,d1
+        moveq   #0,d2
+        move.w  win_h,d2
+        sub.w   #STATUS_H,d2
+        moveq   #0,d3
+        move.w  win_w,d3
+        moveq   #STATUS_H,d4
+        moveq   #C_PANEL,d5
+        rom     ROM_GFXFILL
+        moveq   #1,d4
+        moveq   #C_SEPARATOR,d5
+        rom     ROM_GFXFILL
+        addq.l  #4,d2
+        moveq   #8,d1
+        lea     txt_editing,a0
+        moveq   #C_RED,d3
+        tst.w   edit
+        bne.s   .ed
+        lea     txt_playing,a0
+        moveq   #C_TEXTDIM,d3
+.ed:    moveq   #STYLE_BOLD,d4
+        rom     ROM_GFXTEXT
+        moveq   #60,d1
+        lea     lbl_buf,a1                      ; "Position 3 of 12 · Row 12 · Channel 2"
+        lea     txt_s_pos,a0
+        bsr     append
+        moveq   #0,d0
+        move.w  pos,d0
+        moveq   #1,d1
+        bsr     decimal
+        lea     txt_s_of,a0
+        bsr     append
+        move.l  image,a0
+        move.w  TRK_NPOS(a0),d0
+        bsr     decimal
+        lea     txt_s_row,a0
+        bsr     append
+        move.w  row,d0
+        bsr     decimal
+        lea     txt_s_chan,a0
+        bsr     append
+        move.w  chan,d0
+        addq.w  #1,d0
+        bsr     decimal
+        clr.b   (a1)
+        lea     lbl_buf,a0
+        moveq   #60,d1
+        moveq   #C_TEXT,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        move.l  d0,d1                           ; then the message
+        add.l   #16,d1
+        move.l  msg,d0
+        beq.s   .done
+        move.l  d0,a0
+        moveq   #C_TEXTDIM,d3
+        rom     ROM_GFXTEXT
+.done:  rts
+
+; The question when it closes (or opens another) with changes
+draw_ask:
+        bsr     ask_box                         ; → D1, D2 its top left
+        movem.l d1-d2,-(sp)
+        move.l  #ASK_W,d3
+        move.l  #ASK_H,d4
+        moveq   #C_BORDER,d5
+        rom     ROM_GFXFRAME
+        addq.l  #1,d1
+        addq.l  #1,d2
+        subq.l  #2,d3
+        subq.l  #2,d4
+        moveq   #C_WHITE,d5
+        rom     ROM_GFXFILL
+        movem.l (sp),d1-d2
+        add.l   #16,d1
+        add.l   #14,d2
+        lea     txt_ask,a0
+        moveq   #C_TEXT,d3
+        moveq   #STYLE_BOLD,d4
+        rom     ROM_GFXTEXT
+        add.l   #16,d2
+        lea     title,a0
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        moveq   #2,d7                           ; the buttons
+.btn:   movem.l (sp),d1-d2
+        bsr     ask_button                      ; → D1 … D4, A0
+        moveq   #0,d5
+        cmp.w   #2,d7
+        bne.s   .plain
+        moveq   #1,d5
+.plain: rom     ROM_GUIBUTTON
+        dbf     d7,.btn
+        addq.l  #8,sp
+        rts
+
+; → D1, D2: the question's top left, in the middle of the window
+ask_box:
+        moveq   #0,d1
+        move.w  win_w,d1
+        sub.l   #ASK_W,d1
+        asr.l   #1,d1
+        moveq   #0,d2
+        move.w  win_h,d2
+        sub.l   #ASK_H,d2
+        asr.l   #1,d2
+        rts
+
+; Button D7 (0 Don't Save, 1 Cancel, 2 Save) of the question at D1, D2 → D1 … D4 its place, A0
+; its label
+ask_button:
+        add.l   #ASK_H-BTN_H-12,d2
+        move.l  #ASK_W-12-BTN_W,d0
+        lea     txt_save,a0
+        cmp.w   #2,d7
+        beq.s   .place
+        sub.l   #BTN_W+8,d0
+        lea     txt_cancel,a0
+        cmp.w   #1,d7
+        beq.s   .place
+        moveq   #12,d0
+        lea     txt_dontsave,a0
+.place: add.l   d0,d1
+        move.l  #BTN_W,d3
+        moveq   #BTN_H,d4
+        rts
+
+; ── Pressed, dragged, scrolled ─────────────────────────────────────────────
+
+; Pressed at D1, D2 (D3: Shift …)
+press:  move.l  d1,d5
+        move.l  d2,d6
+        move.l  d3,d4
+        clr.w   dragging
+        tst.w   asking
+        bne     ask_press
+        cmp.l   #TOP_H,d6                       ; the controls
+        blt     press_ctl
+        moveq   #0,d0
+        move.w  win_h,d0
+        sub.w   #STATUS_H,d0
+        cmp.l   d0,d6
+        bge     none
+        cmp.l   #ORD_W,d5                       ; the order list: a position chosen
+        bge.s   .grid
+        move.l  d6,d0
+        sub.l   #TOP_H+2,d0
+        bmi     none
+        divu.w  #LINE_H,d0
+        add.w   ord_top,d0
+        move.l  image,a0
+        cmp.w   TRK_NPOS(a0),d0
+        bhs     none
+        move.w  d0,pos
+        clr.w   sel_on
+        bsr     tidy
+        bra     redraw
+.grid:  bsr     grid_at                         ; → D0 row, D1 channel, D2 column; N none
+        bmi     none
+        btst    #0,d4                           ; Shift: the block to there
+        beq.s   .place
+        tst.w   sel_on
+        bne.s   .to
+        move.w  row,sel_row
+        move.w  chan,sel_chan
+        move.w  #1,sel_on
+.to:    move.w  d0,row
+        move.w  d1,chan
+        bra     redraw
+.place: move.w  d0,row
+        move.w  d1,chan
+        move.w  d2,col
+        clr.w   sel_on
+        move.w  d0,sel_row                      ; (dragged: a block from here)
+        move.w  d1,sel_chan
+        move.w  #1,dragging
+        bra     redraw
+
+; The button held: the block to where it is
+drag:   tst.w   dragging
+        beq     none
+        move.l  d1,d5
+        move.l  d2,d6
+        bsr     grid_at
+        bmi     none
+        cmp.w   row,d0
+        bne.s   .moved
+        cmp.w   chan,d1
+        beq     none
+.moved: move.w  d0,row
+        move.w  d1,chan
+        move.w  #1,sel_on
+        bra     redraw
+
+; The cell at D5, D6 → D0 row, D1 channel, D2 column (N set if not on one; the nearest row)
+grid_at:
+        move.l  d6,d0
+        sub.l   #TOP_H+HEAD_H,d0
+        bpl.s   .y
+        moveq   #0,d0
+.y:     divu.w  #LINE_H,d0
+        and.l   #$FFFF,d0
+        add.w   top_row,d0
+        move.l  d0,-(sp)
+        bsr     cur_rows
+        move.l  d0,d1
+        move.l  (sp)+,d0
+        cmp.w   d1,d0
+        blo.s   .rowok
+        move.w  d1,d0
+        subq.w  #1,d0
+.rowok: move.l  d5,d1
+        sub.l   #ORD_W+1+NUM_W+4-3,d1
+        bmi.s   .no
+        divu.w  #CH_W,d1
+        move.l  d1,d2                           ; (in it: the remainder)
+        swap    d2
+        and.l   #$FFFF,d1
+        cmp.w   shown_chans,d1
+        bhs.s   .no
+        add.w   left_ch,d1
+        move.l  d0,d3
+        bsr     channels
+        cmp.w   d0,d1
+        bhs.s   .no
+        move.l  d3,d0
+        and.l   #$FFFF,d2                       ; the column: the last that starts before it
+        subq.w  #3,d2
+        lea     col_x,a0
+        moveq   #7,d3
+.col:   move.w  d3,d7
+        add.w   d7,d7
+        cmp.w   (a0,d7.w),d2
+        bge.s   .found
+        subq.w  #1,d3
+        bne.s   .col
+.found: move.l  d3,d2
+        moveq   #0,d3                           ; (N clear)
+        rts
+.no:    moveq   #-1,d3
+        rts
+
+; The wheel: the cursor's row moved
+wheel:  move.l  d1,d0
+        muls.w  #2,d0
+        add.w   row,d0
+        bpl.s   .top
+        moveq   #0,d0
+.top:   move.w  d0,row
+        bsr     clamp_row
+        bra     redraw
+
+; The cursor's row within the pattern
+clamp_row:
+        move.l  d0,-(sp)
+        bsr     cur_rows
+        cmp.w   row,d0
+        bhi.s   .ok
+        subq.w  #1,d0
+        move.w  d0,row
+.ok:    move.l  (sp)+,d0
+        rts
+
+; A press among the controls (D5, D6; D4 the keys held)
+press_ctl:
+        lea     ctls,a2
+.ctl:   move.w  (a2),d7
+        bmi     none
+        moveq   #0,d1
+        move.w  2(a2),d1
+        moveq   #0,d2
+        move.w  4(a2),d2
+        moveq   #0,d3
+        move.w  6(a2),d3
+        moveq   #0,d0
+        move.w  8(a2),d0
+        move.l  d4,-(sp)
+        move.l  d0,d4
+        rom     ROM_GUIHIT                      ; (D5, D6 the point)
+        move.l  (sp)+,d4
+        tst.l   d0
+        bne.s   .hit
+        lea     12(a2),a2
+        bra.s   .ctl
+.hit:   moveq   #0,d0                           ; a stepper: which end (−1, +1, 0 the middle)
+        cmp.w   #CT_STEPPER,d7
+        bne.s   .act
+        move.l  d5,d0
+        sub.l   d1,d0
+        cmp.l   #14,d0
+        blt.s   .less
+        add.l   d1,d3
+        sub.l   #14,d3
+        cmp.l   d3,d5
+        blt     none
+        moveq   #1,d0
+        bra.s   .act
+.less:  moveq   #-1,d0
+.act:   moveq   #1,d2                           ; (with Shift: ten or 16 at a time)
+        btst    #0,d4
+        beq.s   .one
+        moveq   #10,d2
+.one:   muls.w  d2,d0
+        move.w  10(a2),d1
+        bra     control
+
+; Control D1 used (D0: a stepper's change; ±10 with Shift)
+control:
+        move.l  image,a0
+        cmp.w   #ID_PLAY,d1
+        beq     play_song
+        cmp.w   #ID_PATTERN,d1
+        beq     play_pattern
+        cmp.w   #ID_STOP,d1
+        beq     stop_now
+        cmp.w   #ID_EDIT,d1
+        beq     toggle_edit
+        cmp.w   #ID_INSPOS,d1
+        beq     ins_pos
+        cmp.w   #ID_DELPOS,d1
+        beq     del_pos
+        cmp.w   #ID_NEWPAT,d1
+        beq     new_pat
+        cmp.w   #ID_SPEED,d1
+        bne.s   .tempo
+        lea     TRK_SPEED(a0),a1
+        moveq   #1,d1
+        moveq   #31,d2
+        bra     .song
+.tempo: cmp.w   #ID_TEMPO,d1
+        bne.s   .oct
+        lea     TRK_TEMPO(a0),a1
+        moveq   #32,d1
+        move.l  #255,d2
+        bra     .song
+.oct:   cmp.w   #ID_OCTAVE,d1
+        bne.s   .step
+        lea     octave,a1
+        moveq   #0,d1
+        moveq   #8,d2
+        bra     .own
+.step:  cmp.w   #ID_STEP,d1
+        bne.s   .inst
+        lea     step,a1
+        moveq   #0,d1
+        moveq   #16,d2
+        bra     .own
+.inst:  cmp.w   #ID_INST,d1
+        bne.s   .pat
+        lea     inst,a1
+        moveq   #1,d1
+        moveq   #0,d2
+        move.w  TRK_NINST(a0),d2
+        bne.s   .own
+        moveq   #1,d2
+        bra.s   .own
+.pat:   cmp.w   #ID_PAT,d1
+        bne.s   .rows
+        lea     TRK_ORDER(a0),a1
+        moveq   #0,d1
+        move.w  pos,d1
+        add.l   d1,a1
+        add.l   d1,a1
+        moveq   #0,d1
+        moveq   #0,d2
+        move.w  TRK_NPAT(a0),d2
+        subq.w  #1,d2
+        bra.s   .song
+.rows:  cmp.w   #ID_ROWS,d1
+        bne     none
+        move.l  d0,-(sp)                        ; (undone as an edit of the pattern)
+        bsr     cur_pat
+        bsr     keep_undo
+        lea     TRK_ROWS(a0),a1
+        add.l   d0,a1
+        add.l   d0,a1
+        move.l  (sp)+,d0
+        moveq   #1,d1
+        move.l  #256,d2
+        bsr     step_word
+        bsr     clamp_row
+        bsr     changed
+        bra     redraw
+.song:  bsr     step_word                       ; the song's: a change
+        bsr     changed
+        bra     redraw
+.own:   bsr     step_word
+        bra     redraw
+
+; The word at A1 changed by D0, kept within D1 – D2
+step_word:
+        move.l  d3,-(sp)
+        move.w  (a1),d3
+        ext.l   d3
+        add.l   d0,d3
+        cmp.l   d1,d3
+        bge.s   .low
+        move.l  d1,d3
+.low:   cmp.l   d2,d3
+        ble.s   .high
+        move.l  d2,d3
+.high:  move.w  d3,(a1)
+        move.l  (sp)+,d3
+        rts
+
+; ── Keys ────────────────────────────────────────────────────────────────────
+
+; A key (D2, D3 the keys held); typed characters are not wanted
+key:    move.l  d3,d4
+        tst.w   asking
+        bne     ask_keys
+        tst.l   d1
+        bne     none
+        move.l  d2,d0
+        and.l   #$FFFF,d0
+        clr.l   msg
+        move.w  d4,d1
+        and.w   #MOD_CMD|MOD_CTRL,d1
+        bne     cmd_keys
+        btst    #2,d4                           ; Alt: saving
+        bne     alt_keys
+        cmp.w   #KEY_UP,d0
+        bne.s   .down
+        moveq   #-1,d1
+        bra     move_rows
+.down:  cmp.w   #KEY_DOWN,d0
+        bne.s   .pgup
+        moveq   #1,d1
+        bra     move_rows
+.pgup:  cmp.w   #KEY_PAGEUP,d0
+        bne.s   .pgdn
+        moveq   #-16,d1
+        bra     move_rows
+.pgdn:  cmp.w   #KEY_PAGEDOWN,d0
+        bne.s   .home
+        moveq   #16,d1
+        bra     move_rows
+.home:  cmp.w   #KEY_HOME,d0
+        bne.s   .endk
+        move.w  #-256,d1
+        bra     move_rows
+.endk:  cmp.w   #KEY_END,d0
+        bne.s   .left
+        move.w  #256,d1
+        bra     move_rows
+.left:  cmp.w   #KEY_LEFT,d0
+        bne.s   .right
+        btst    #0,d4
+        bne     chan_left
+        tst.w   col
+        beq.s   .prevch
+        subq.w  #1,col
+        clr.w   sel_on
+        bra     redraw
+.prevch:
+        move.w  #7,col
+        bra     chan_left
+.right: cmp.w   #KEY_RIGHT,d0
+        bne.s   .tab
+        btst    #0,d4
+        bne     chan_right
+        cmp.w   #7,col
+        beq.s   .nextch
+        addq.w  #1,col
+        clr.w   sel_on
+        bra     redraw
+.nextch:
+        clr.w   col
+        bra     chan_right
+.tab:   cmp.w   #KEY_TAB,d0
+        bne.s   .f1
+        clr.w   col
+        btst    #0,d4
+        bne     chan_left
+        bra     chan_right
+.f1:    cmp.w   #KEY_F1,d0
+        bne.s   .f2
+        lea     octave,a1
+        moveq   #-1,d0
+        bra.s   .octave
+.f2:    cmp.w   #KEY_F2,d0
+        bne.s   .f6
+        lea     octave,a1
+        moveq   #1,d0
+.octave:
+        moveq   #0,d1
+        moveq   #8,d2
+        bsr     step_word
+        bra     redraw
+.f6:    cmp.w   #KEY_F6,d0
+        beq     play_pattern
+        cmp.w   #KEY_F7,d0
+        beq     play_cursor
+        cmp.w   #KEY_F8,d0
+        beq     play_song
+        cmp.w   #KEY_RETURN,d0
+        bne.s   .esc
+        btst    #0,d4
+        bne     play_pattern
+        bra     play_song
+.esc:   cmp.w   #KEY_ESC,d0
+        beq     stop_now
+        cmp.w   #KEY_SPACE,d0
+        beq     toggle_edit
+        cmp.w   #KEY_DELETE,d0
+        beq.s   .clear
+        cmp.w   #KEY_BACKSPACE,d0
+        bne.s   .ins
+.clear: tst.w   sel_on
+        bne     clear_block
+        tst.w   edit
+        beq     none
+        bsr     clear_field
+        bra     advance
+.ins:   cmp.w   #KEY_INSERT,d0
+        bne.s   .typed
+        tst.w   edit
+        beq     none
+        bra     ins_row
+.typed: cmp.w   #128,d0                         ; the rest: notes, digits, effects
+        bhs     none
+        tst.w   col
+        bne     digit_key
+        cmp.w   #KEY_1,d0                       ; 1 or =: the note let go
+        beq.s   .off
+        cmp.w   #KEY_EQUALS,d0
+        bne.s   .piano
+.off:   tst.w   edit
+        beq     none
+        moveq   #-1,d0
+        bra     put_note
+.piano: lea     piano,a0
+        moveq   #0,d1
+        move.b  (a0,d0.w),d1
+        beq     none
+        subq.w  #1,d1                           ; its semitone in the octaves from the one chosen
+        move.w  octave,d0
+        addq.w  #1,d0
+        mulu.w  #12,d0
+        add.w   d1,d0
+        cmp.w   #NOTE_TOP,d0
+        bhi     none
+        bsr     hear_note
+        tst.w   edit
+        beq     none
+        bra     put_note
+
+; Key D0 in the instrument, volume or effect columns: a hex digit, or the effect's letter
+digit_key:
+        tst.w   edit
+        beq     none
+        cmp.w   #5,col
+        bne.s   .hex
+        lea     fx_keys,a0                      ; the effect: a digit or a letter
+        move.b  (a0,d0.w),d1
+        beq     none
+        moveq   #0,d0
+        move.w  row,d0
+        move.l  d1,-(sp)
+        move.w  chan,d1
+        bsr     cell_at
+        move.l  (sp)+,d1
+        bsr     edit_cell
+        move.b  d1,3(a1)
+        bra     advance
+.hex:   lea     hex_keys,a0
+        moveq   #0,d1
+        move.b  (a0,d0.w),d1
+        beq     none
+        subq.w  #1,d1                           ; the digit
+        moveq   #0,d0
+        move.w  row,d0
+        move.l  d1,-(sp)
+        move.w  chan,d1
+        bsr     cell_at
+        move.l  (sp)+,d1
+        bsr     edit_cell
+        move.w  col,d0
+        cmp.w   #1,d0
+        bne.s   .ilo
+        move.b  1(a1),d2                        ; the instrument's high digit
+        and.b   #$0F,d2
+        lsl.b   #4,d1
+        or.b    d1,d2
+        move.b  d2,1(a1)
+        bra     advance
+.ilo:   cmp.w   #2,d0
+        bne.s   .vhi
+        move.b  1(a1),d2
+        and.b   #$F0,d2
+        or.b    d1,d2
+        move.b  d2,1(a1)
+        bra     advance
+.vhi:   cmp.w   #3,d0                           ; the volume: up to 40 (hex), a high digit above 4
+        bne.s   .vlo                            ; taken as 4
+        moveq   #0,d2
+        cmp.w   #4,d1
+        blo.s   .v4
+        moveq   #4,d1
+        bra.s   .vput
+.v4:    move.b  2(a1),d2
+        cmp.b   #$FF,d2
+        bne.s   .vkeep
+        moveq   #0,d2
+.vkeep: and.b   #$0F,d2
+.vput:  lsl.b   #4,d1
+        or.b    d1,d2
+        bra.s   .vmax
+.vlo:   cmp.w   #4,d0
+        bne.s   .phi
+        move.b  2(a1),d2
+        cmp.b   #$FF,d2
+        bne.s   .vlkeep
+        moveq   #0,d2
+.vlkeep:
+        and.b   #$F0,d2
+        or.b    d1,d2
+.vmax:  cmp.b   #64,d2
+        bls.s   .vok
+        moveq   #64,d2
+.vok:   move.b  d2,2(a1)
+        bra     advance
+.phi:   tst.b   3(a1)                           ; the effect's value: the effect 0 if it had none
+        bne.s   .hasfx
+        move.b  #'0',3(a1)
+.hasfx: cmp.w   #6,d0
+        bne.s   .plo
+        move.b  4(a1),d2
+        and.b   #$0F,d2
+        lsl.b   #4,d1
+        or.b    d1,d2
+        move.b  d2,4(a1)
+        bra     advance
+.plo:   move.b  4(a1),d2
+        and.b   #$F0,d2
+        or.b    d1,d2
+        move.b  d2,4(a1)
+        bra     advance
+
+; Note D0 (−1: let go) in the cursor's cell, with the instrument chosen
+put_note:
+        move.l  d0,d2
+        moveq   #0,d0
+        move.w  row,d0
+        moveq   #0,d1
+        move.w  chan,d1
+        bsr     cell_at
+        bsr     edit_cell
+        tst.l   d2
+        bpl.s   .note
+        move.b  #$FF,(a1)
+        bra     advance
+.note:  move.b  d2,(a1)
+        move.b  inst+1,1(a1)
+        bra     advance
+
+; The cursor down by the step
+advance:
+        bsr     changed
+        move.w  row,d0
+        add.w   step,d0
+        move.w  d0,row
+        bsr     clamp_row
+        bra     redraw
+
+; The field at the cursor cleared
+clear_field:
+        moveq   #0,d0
+        move.w  row,d0
+        moveq   #0,d1
+        move.w  chan,d1
+        bsr     cell_at
+        bsr     edit_cell
+        move.w  col,d0
+        bne.s   .inst
+        clr.w   (a1)                            ; the note, and its instrument
+        rts
+.inst:  cmp.w   #2,d0
+        bhi.s   .vol
+        clr.b   1(a1)
+        rts
+.vol:   cmp.w   #4,d0
+        bhi.s   .fx
+        move.b  #$FF,2(a1)
+        rts
+.fx:    clr.w   3(a1)
+        rts
+
+; Before the cell A1 (of the pattern at the position) is changed: the pattern kept to be undone,
+; unless the last edit was of this cell too (typing in it is undone at once)
+edit_cell:
+        movem.l d0,-(sp)
+        cmp.l   last_cell,a1
+        bne.s   .keep
+        tst.w   rcount
+        bne.s   .keep
+        tst.w   ucount
+        bne.s   .done
+.keep:  bsr     cur_pat
+        bsr     keep_undo
+        move.l  a1,last_cell
+.done:  movem.l (sp)+,d0
+        rts
+
+; Rows moved by D1 (with Shift: the block to there)
+move_rows:
+        btst    #0,d4
+        beq.s   .plain
+        bsr     sel_start
+        bra.s   .move
+.plain: clr.w   sel_on
+.move:  move.w  row,d0
+        add.w   d1,d0
+        bpl.s   .top
+        moveq   #0,d0
+.top:   move.w  d0,row
+        bsr     clamp_row
+        bra     redraw
+
+; A block starts at the cursor, unless one is chosen
+sel_start:
+        tst.w   sel_on
+        bne.s   .done
+        move.w  row,sel_row
+        move.w  chan,sel_chan
+        move.w  #1,sel_on
+.done:  rts
+
+; The channel to the left (Shift: the block to there) or the right
+chan_left:
+        btst    #0,d4
+        beq.s   .plain
+        bsr     sel_start
+        bra.s   .move
+.plain: clr.w   sel_on
+.move:  move.w  chan,d0
+        bne.s   .one
+        bsr     channels
+.one:   subq.w  #1,d0
+        move.w  d0,chan
+        bra     redraw
+chan_right:
+        btst    #0,d4
+        beq.s   .plain
+        bsr     sel_start
+        bra.s   .move
+.plain: clr.w   sel_on
+.move:  move.w  chan,d1
+        addq.w  #1,d1
+        bsr     channels
+        cmp.w   d0,d1
+        blo.s   .in
+        moveq   #0,d1
+.in:    move.w  d1,chan
+        bra     redraw
+
+toggle_edit:
+        eor.w   #1,edit
+        bra     redraw
+
+; With Cmd or Ctrl: undo, the block, transposing, rows in and out, opening
+cmd_keys:
+        cmp.w   #KEY_Z,d0
+        bne.s   .redo
+        btst    #0,d4
+        bne     redo
+        bra     undo_edit
+.redo:  cmp.w   #KEY_Y,d0
+        beq     redo
+        cmp.w   #KEY_C,d0
+        beq     copy_block
+        cmp.w   #KEY_X,d0
+        bne.s   .paste
+        bsr     copy_clip
+        bra     clear_block
+.paste: cmp.w   #KEY_V,d0
+        beq     paste
+        cmp.w   #KEY_A,d0
+        beq     select_all
+        cmp.w   #KEY_O,d0
+        beq     open_sheet
+        cmp.w   #KEY_UP,d0
+        bne.s   .dn
+        moveq   #1,d5
+        bra.s   .tr
+.dn:    cmp.w   #KEY_DOWN,d0
+        bne.s   .insrow
+        moveq   #-1,d5
+.tr:    btst    #0,d4
+        beq     transpose
+        muls.w  #12,d5
+        bra     transpose
+.insrow:
+        cmp.w   #KEY_I,d0
+        beq     ins_row
+        cmp.w   #KEY_BACKSPACE,d0
+        beq     del_row
+        cmp.w   #KEY_LEFT,d0                    ; the position before or after
+        bne.s   .after
+        tst.w   pos
+        beq     none
+        subq.w  #1,pos
+        bra.s   .moved
+.after: cmp.w   #KEY_RIGHT,d0
+        bne     none
+        move.w  pos,d0
+        addq.w  #1,d0
+        move.l  image,a0
+        cmp.w   TRK_NPOS(a0),d0
+        bhs     none
+        move.w  d0,pos
+.moved: clr.w   sel_on
+        bsr     tidy
+        bra     redraw
+
+; With Alt: Alt+S saves, Shift+Alt+S as
+alt_keys:
+        cmp.w   #KEY_S,d0
+        bne     none
+        btst    #0,d4
+        bne     save_as
+        bra     save
+
+; ── The block ───────────────────────────────────────────────────────────────
+
+; The block (or the cursor's cell) → D0, D1 its first and last rows, D2, D3 its channels
+block:  move.w  row,d0
+        move.w  d0,d1
+        move.w  chan,d2
+        move.w  d2,d3
+        tst.w   sel_on
+        beq.s   .done
+        cmp.w   sel_row,d0
+        bls.s   .rlo
+        move.w  sel_row,d0
+.rlo:   cmp.w   sel_row,d1
+        bhs.s   .rhi
+        move.w  sel_row,d1
+.rhi:   cmp.w   sel_chan,d2
+        bls.s   .clo
+        move.w  sel_chan,d2
+.clo:   cmp.w   sel_chan,d3
+        bhs.s   .done
+        move.w  sel_chan,d3
+.done:  and.l   #$FFFF,d0
+        and.l   #$FFFF,d1
+        and.l   #$FFFF,d2
+        and.l   #$FFFF,d3
+        rts
+
+select_all:
+        clr.w   sel_row
+        clr.w   sel_chan
+        bsr     cur_rows
+        subq.w  #1,d0
+        move.w  d0,row
+        bsr     channels
+        subq.w  #1,d0
+        move.w  d0,chan
+        move.w  #1,sel_on
+        bra     redraw
+
+copy_block:
+        bsr     copy_clip
+        move.l  #txt_copied,msg
+        bra     redraw
+
+; The block into the clipboard
+copy_clip:
+        movem.l d0-d7/a0-a2,-(sp)
+        bsr     block
+        move.w  d1,d6
+        sub.w   d0,d6
+        addq.w  #1,d6
+        move.w  d6,clip_rows
+        move.w  d3,d7
+        sub.w   d2,d7
+        addq.w  #1,d7
+        move.w  d7,clip_chans
+        move.l  clip,a2
+        move.w  d0,d4                           ; each row of it
+.row:   move.w  d2,d5
+.cell:  move.l  d4,d0
+        move.l  d5,d1
+        bsr     cell_at
+        move.l  (a1)+,(a2)+
+        move.l  (a1)+,(a2)+
+        addq.w  #1,d5
+        cmp.w   d3,d5
+        bls.s   .cell
+        addq.w  #1,d4
+        cmp.w   d1,d4
+        bls.s   .row
+        movem.l (sp)+,d0-d7/a0-a2
+        rts
+
+; The block's cells emptied
+clear_block:
+        bsr     cur_pat
+        bsr     keep_undo
+        bsr     block
+        move.w  d0,d4
+.row:   move.w  d2,d5
+.cell:  move.l  d4,d0
+        move.l  d5,d1
+        bsr     cell_at
+        bsr     empty_cell
+        addq.w  #1,d5
+        cmp.w   d3,d5
+        bls.s   .cell
+        addq.w  #1,d4
+        bsr     block
+        cmp.w   d1,d4
+        bls.s   .row
+        bsr     changed
+        bra     redraw
+
+; The cell A1 emptied
+empty_cell:
+        move.l  #$0000FF00,(a1)
+        clr.l   4(a1)
+        rts
+
+; The clipboard at the cursor (as much as fits)
+paste:  tst.w   clip_rows
+        beq     none
+        bsr     cur_pat
+        bsr     keep_undo
+        bsr     cur_rows
+        move.w  d0,d6                           ; the pattern's rows
+        bsr     channels
+        move.w  d0,d7                           ; its channels
+        move.l  clip,a2
+        moveq   #0,d4
+.row:   moveq   #0,d5
+.cell:  move.w  row,d0
+        add.w   d4,d0
+        move.w  chan,d1
+        add.w   d5,d1
+        cmp.w   d6,d0
+        bhs.s   .skip
+        cmp.w   d7,d1
+        bhs.s   .skip
+        bsr     cell_at
+        move.l  (a2),(a1)
+        move.l  4(a2),4(a1)
+.skip:  addq.l  #8,a2
+        addq.w  #1,d5
+        cmp.w   clip_chans,d5
+        blo.s   .cell
+        addq.w  #1,d4
+        cmp.w   clip_rows,d4
+        blo.s   .row
+        clr.w   sel_on
+        bsr     changed
+        bra     redraw
+
+; The block's notes moved by D5 semitones (kept within C-0 – B-9)
+transpose:
+        bsr     cur_pat
+        bsr     keep_undo
+        bsr     block
+        move.w  d0,d4
+        move.w  d1,d7
+.row:   move.w  d2,d6
+.cell:  move.l  d4,d0
+        move.l  d6,d1
+        bsr     cell_at
+        moveq   #0,d0
+        move.b  (a1),d0
+        beq.s   .next
+        cmp.b   #$FF,d0
+        beq.s   .next
+        add.w   d5,d0
+        cmp.w   #12,d0
+        bge.s   .low
+        moveq   #12,d0
+.low:   cmp.w   #131,d0
+        ble.s   .high
+        move.w  #131,d0
+.high:  move.b  d0,(a1)
+.next:  addq.w  #1,d6
+        cmp.w   d3,d6
+        bls.s   .cell
+        addq.w  #1,d4
+        cmp.w   d7,d4
+        bls.s   .row
+        bsr     changed
+        bra     redraw
+
+; A row put in at the cursor, the rest down a row (with Shift in every channel), or taken out
+ins_row:
+        moveq   #0,d7
+        bra.s   rows_shift
+del_row:
+        moveq   #1,d7
+rows_shift:
+        bsr     cur_pat
+        bsr     keep_undo
+        move.w  chan,d2                         ; its channels
+        move.w  d2,d3
+        btst    #0,d4
+        beq.s   .chans
+        moveq   #0,d2
+        bsr     channels
+        move.w  d0,d3
+        subq.w  #1,d3
+.chans: bsr     cur_rows
+        move.w  d0,d6                           ; the rows
+        move.w  d2,d5
+.chan:  tst.w   d7
+        bne.s   .out
+        move.w  d6,d4                           ; in: from the last down to the cursor's
+        subq.w  #1,d4
+.down:  cmp.w   row,d4
+        bls.s   .clear
+        move.l  d4,d0
+        subq.w  #1,d0
+        move.l  d5,d1
+        bsr     cell_at
+        move.l  a1,a2
+        move.l  d4,d0
+        bsr     cell_at
+        move.l  (a2),(a1)
+        move.l  4(a2),4(a1)
+        subq.w  #1,d4
+        bra.s   .down
+.clear: move.w  row,d0
+        move.l  d5,d1
+        bsr     cell_at
+        bsr     empty_cell
+        bra.s   .nextch
+.out:   move.w  row,d4                          ; out: from the cursor's up
+.up:    move.l  d4,d0
+        addq.w  #1,d0
+        cmp.w   d6,d0
+        bhs.s   .last
+        move.l  d5,d1
+        bsr     cell_at
+        move.l  a1,a2
+        move.l  d4,d0
+        bsr     cell_at
+        move.l  (a2),(a1)
+        move.l  4(a2),4(a1)
+        addq.w  #1,d4
+        bra.s   .up
+.last:  move.l  d4,d0
+        move.l  d5,d1
+        bsr     cell_at
+        bsr     empty_cell
+.nextch:
+        addq.w  #1,d5
+        cmp.w   d3,d5
+        bls.s   .chan
+        bsr     changed
+        bra     redraw
+
+; ── The order list and the patterns ────────────────────────────────────────
+
+; A position put in after the cursor's, playing the same pattern
+ins_pos:
+        move.l  image,a0
+        move.w  TRK_NPOS(a0),d1
+        cmp.w   #256,d1
+        bhs     none
+        lea     TRK_ORDER(a0),a1
+        move.w  d1,d0                           ; from the last down
+.move:  cmp.w   pos,d0
+        bls.s   .put
+        move.w  d0,d2
+        add.w   d2,d2
+        move.w  -2(a1,d2.w),(a1,d2.w)
+        subq.w  #1,d0
+        bra.s   .move
+.put:   addq.w  #1,TRK_NPOS(a0)
+        addq.w  #1,pos
+        bsr     changed
+        bsr     tidy
+        bra     redraw
+
+; The cursor's position taken out
+del_pos:
+        move.l  image,a0
+        move.w  TRK_NPOS(a0),d1
+        cmp.w   #1,d1
+        bls     none
+        lea     TRK_ORDER(a0),a1
+        move.w  pos,d0
+.move:  addq.w  #1,d0
+        cmp.w   d1,d0
+        bhs.s   .done
+        move.w  d0,d2
+        add.w   d2,d2
+        move.w  (a1,d2.w),-2(a1,d2.w)
+        bra.s   .move
+.done:  subq.w  #1,TRK_NPOS(a0)
+        bsr     changed
+        bsr     tidy
+        bra     redraw
+
+; A new pattern, empty, of 64 rows (D7 = 1: a copy of the one at the position), played there
+new_pat:
+        moveq   #0,d7
+        bra.s   make_pat
+clone_pat:
+        moveq   #1,d7
+make_pat:
+        move.l  image,a0
+        moveq   #0,d6
+        move.w  TRK_NPAT(a0),d6
+        cmp.w   #256,d6
+        bhs     none
+        bsr     cur_pat
+        move.l  d0,d5                           ; the one there
+        move.l  d6,d0
+        bsr     pat_addr
+        move.l  a1,a2                           ; the new one's cells
+        lea     TRK_ROWS(a0),a3
+        add.l   d6,a3
+        add.l   d6,a3
+        tst.w   d7
+        bne.s   .copy
+        move.w  #64,(a3)
+        move.w  #(TRK_PATSIZE/8)-1,d1
+.empty: move.l  a2,a1
+        bsr     empty_cell
+        addq.l  #8,a2
+        dbf     d1,.empty
+        bra.s   .made
+.copy:  move.l  d5,d0
+        bsr     rows_of
+        move.w  d0,(a3)
+        move.l  d5,d0
+        bsr     pat_addr
+        move.w  #(TRK_PATSIZE/4)-1,d1
+.cp:    move.l  (a1)+,(a2)+
+        dbf     d1,.cp
+.made:  addq.w  #1,TRK_NPAT(a0)
+        lea     TRK_ORDER(a0),a1
+        moveq   #0,d0
+        move.w  pos,d0
+        add.w   d0,d0
+        move.w  d6,(a1,d0.w)
+        bsr     changed
+        bsr     tidy
+        bra     redraw
+
+; ── Undone ──────────────────────────────────────────────────────────────────
+
+; Pattern D0 kept as it is, to be undone (redone no more)
+keep_undo:
+        movem.l d0-d1/a0-a2,-(sp)
+        moveq   #0,d1
+        move.w  upos,d1
+        mulu.l  #UNDO_SLOT,d1
+        move.l  undo,a2
+        add.l   d1,a2
+        move.w  d0,(a2)
+        move.l  d0,-(sp)
+        bsr     rows_of
+        move.w  d0,2(a2)
+        move.l  (sp)+,d0
+        bsr     pat_addr
+        lea     16(a2),a2
+        move.w  #(TRK_PATSIZE/4)-1,d1
+.cp:    move.l  (a1)+,(a2)+
+        dbf     d1,.cp
+        move.w  upos,d0
+        addq.w  #1,d0
+        cmp.w   #UNDO_N,d0
+        blo.s   .wrap
+        moveq   #0,d0
+.wrap:  move.w  d0,upos
+        cmp.w   #UNDO_N,ucount
+        bhs.s   .full
+        addq.w  #1,ucount
+.full:  clr.w   rcount
+        clr.l   last_cell
+        movem.l (sp)+,d0-d1/a0-a2
+        rts
+
+undo_edit:
+        tst.w   ucount
+        beq     none
+        move.w  upos,d0
+        bne.s   .back
+        moveq   #UNDO_N,d0
+.back:  subq.w  #1,d0
+        move.w  d0,upos
+        bsr     swap_undo
+        subq.w  #1,ucount
+        addq.w  #1,rcount
+        bra.s   undone
+
+redo:   tst.w   rcount
+        beq     none
+        bsr     swap_undo
+        move.w  upos,d0
+        addq.w  #1,d0
+        cmp.w   #UNDO_N,d0
+        blo.s   .wrap
+        moveq   #0,d0
+.wrap:  move.w  d0,upos
+        subq.w  #1,rcount
+        addq.w  #1,ucount
+undone: clr.l   last_cell
+        clr.w   sel_on
+        bsr     changed
+        bsr     tidy
+        bra     redraw
+
+; The kept pattern at upos and the song's swapped (what it was ↔ what it is); shown
+swap_undo:
+        moveq   #0,d1
+        move.w  upos,d1
+        mulu.l  #UNDO_SLOT,d1
+        move.l  undo,a2
+        add.l   d1,a2
+        moveq   #0,d0
+        move.w  (a2),d0                         ; its pattern
+        move.l  image,a0
+        lea     TRK_ROWS(a0),a1
+        add.l   d0,a1
+        add.l   d0,a1
+        move.w  (a1),d1
+        move.w  2(a2),(a1)
+        move.w  d1,2(a2)
+        bsr     pat_addr
+        lea     16(a2),a2
+        move.w  #(TRK_PATSIZE/4)-1,d1
+.sw:    move.l  (a1),d2
+        move.l  (a2),(a1)+
+        move.l  d2,(a2)+
+        dbf     d1,.sw
+        move.l  d0,d1                           ; shown: at a position that plays it
+        bsr     cur_pat
+        cmp.w   d0,d1
+        beq.s   .done
+        lea     TRK_ORDER(a0),a1
+        moveq   #0,d2
+.find:  cmp.w   TRK_NPOS(a0),d2
+        bhs.s   .done
+        cmp.w   (a1)+,d1
+        beq.s   .there
+        addq.w  #1,d2
+        bra.s   .find
+.there: move.w  d2,pos
+.done:  rts
+
+; ── Heard ───────────────────────────────────────────────────────────────────
+
+play_song:
+        moveq   #TRK_PLAYSONG,d0
+        moveq   #0,d1
+        move.w  pos,d1
+        moveq   #0,d2
+        moveq   #PL_SONG,d3
+        bra.s   play
+play_cursor:
+        moveq   #TRK_PLAYSONG,d0
+        moveq   #0,d1
+        move.w  pos,d1
+        moveq   #0,d2
+        move.w  row,d2
+        moveq   #PL_SONG,d3
+        bra.s   play
+play_pattern:
+        bsr     cur_pat
+        move.l  d0,d1
+        moveq   #TRK_PLAYPATTERN,d0
+        moveq   #0,d2
+        moveq   #PL_PATTERN,d3
+
+; What the host makes of the image (TRK_PLAY D0, D1, D2) played (D3 what: PL_…)
+play:   bsr     start
+        bra     redraw
+
+; The same, as a routine → Z set if it plays
+start:  movem.l d0-d3/a0,-(sp)
+        move.l  image,a0
+        move.w  d0,TRK_PLAY(a0)
+        move.w  d1,TRK_PLAYA(a0)
+        move.w  d2,TRK_PLAYB(a0)
+        move.l  a0,HOST+HOST_ARG0
+        move.l  song,HOST+HOST_ARG1
+        move.l  #SONG_MAX,HOST+HOST_ARG2
+        move.l  #HOST_TRACKSONG,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        bmi.s   .cannot
+        cmp.l   #SONG_MAX,d0
+        bhi.s   .cannot
+        move.l  song,a0
+        moveq   #1,d1                           ; (again at the end, but a note)
+        cmp.w   #PL_NOTE,d3
+        bne.s   .loop
+        moveq   #0,d1
+.loop:  rom     ROM_MUSICPLAY
+        tst.l   d0
+        bne.s   .cannot
+        movem.l (sp),d0-d3
+        move.w  d3,playing
+        move.w  pos,playpos
+        move.w  d2,playfrom                     ; (the first row heard)
+        move.w  pos,playfrompos
+        move.w  #-1,playrow
+        moveq   #0,d0
+        bra.s   .done
+.cannot:
+        move.l  #txt_cantplay,msg
+        moveq   #-1,d0
+.done:  movem.l (sp)+,d0-d3/a0
+        tst.l   d0
+        rts
+
+; Note D0 heard with the instrument chosen, unless a song or a pattern plays
+hear_note:
+        movem.l d0-d3,-(sp)
+        cmp.w   #PL_SONG,playing
+        beq.s   .done
+        cmp.w   #PL_PATTERN,playing
+        beq.s   .done
+        move.l  d0,d1
+        moveq   #0,d2
+        move.w  inst,d2
+        moveq   #TRK_PLAYNOTE,d0
+        moveq   #PL_NOTE,d3
+        bsr     start
+.done:  movem.l (sp)+,d0-d3
+        rts
+
+stop_now:
+        bsr     stop
+        bra     redraw
+
+; What plays stopped
+stop:   tst.w   playing
+        beq.s   .done
+        rom     ROM_MUSICSTOP
+        clr.w   playing
+.done:  rts
+
+; Each frame: where the song is; the cursor follows it while not editing
+tick:   tst.w   playing
+        beq     none
+        rom     ROM_MUSICPOS
+        tst.l   d0
+        bmi     .ended
+        cmp.w   #PL_NOTE,playing
+        beq     none
+        move.l  d0,d1
+        swap    d1                              ; the position heard, from the first played
+        cmp.w   #PL_PATTERN,playing
+        bne.s   .song
+        move.w  playfrompos,d1
+        bra.s   .row
+.song:  tst.w   d1
+        bne.s   .later
+        add.w   playfrom,d0                     ; (the first started at a row)
+.later: add.w   playfrompos,d1
+.row:   cmp.w   playpos,d1
+        bne.s   .moved
+        cmp.w   playrow,d0
+        beq     none
+.moved: move.w  d1,playpos
+        move.w  d0,playrow
+        tst.w   edit
+        bne     redraw
+        move.l  image,a0                        ; not editing: the cursor with it
+        cmp.w   TRK_NPOS(a0),d1
+        bhs     redraw
+        move.w  d1,pos
+        move.w  d0,row
+        clr.w   sel_on
+        bsr     tidy
+        bra     redraw
+.ended: clr.w   playing
+        bra     redraw
+
+; ── The menu ────────────────────────────────────────────────────────────────
+
+menu_chosen:
+        moveq   #0,d4                           ; (no keys held)
+        cmp.w   #M_NEW,d1
+        bne.s   .open
+        tst.w   modified
+        beq.s   .new
+        move.w  #ASK_NEW,ask_then
+        move.w  #1,asking
+        bra     redraw
+.new:   bsr     new_song
+        bsr     make_title
+        bra     redraw
+.open:  cmp.w   #M_OPEN,d1
+        beq     open_sheet
+        cmp.w   #M_SAVE,d1
+        beq     save
+        cmp.w   #M_SAVEAS,d1
+        beq     save_as
+        cmp.w   #M_PLAY,d1
+        beq     play_song
+        cmp.w   #M_PLAYPAT,d1
+        beq     play_pattern
+        cmp.w   #M_PLAYCUR,d1
+        beq     play_cursor
+        cmp.w   #M_STOP,d1
+        beq     stop_now
+        cmp.w   #M_EDIT,d1
+        beq     toggle_edit
+        cmp.w   #M_INSPOS,d1
+        beq     ins_pos
+        cmp.w   #M_DELPOS,d1
+        beq     del_pos
+        cmp.w   #M_NEWPAT,d1
+        beq     new_pat
+        cmp.w   #M_CLONE,d1
+        beq     clone_pat
+        cmp.w   #M_UP,d1
+        bne.s   .down
+        moveq   #1,d5
+        bra     transpose
+.down:  cmp.w   #M_DOWN,d1
+        bne.s   .ins
+        moveq   #-1,d5
+        bra     transpose
+.ins:   cmp.w   #M_INSROW,d1
+        beq     ins_row
+        cmp.w   #M_DELROW,d1
+        beq     del_row
+        bra     none
+
+; ── The question about changes ──────────────────────────────────────────────
+
+; Pressed while asking: one of its buttons
+ask_press:
+        moveq   #2,d7
+.btn:   bsr     ask_box
+        bsr     ask_button
+        move.l  d4,-(sp)
+        rom     ROM_GUIHIT                      ; (D5, D6 the point)
+        move.l  (sp)+,d4
+        tst.l   d0
+        bne.s   .hit
+        dbf     d7,.btn
+        bra     none
+.hit:   move.w  d7,d0
+        bra.s   ask_answer
+
+; Return saves, Esc cancels, D doesn't save
+ask_keys:
+        tst.l   d1
+        bne     none
+        moveq   #2,d0
+        cmp.w   #KEY_RETURN,d2
+        beq.s   ask_answer
+        moveq   #1,d0
+        cmp.w   #KEY_ESC,d2
+        beq.s   ask_answer
+        moveq   #0,d0
+        cmp.w   #KEY_D,d2
+        beq.s   ask_answer
+        bra     none
+
+; Answer D0: 0 don't save, 1 cancel, 2 save; then what was asked for
+ask_answer:
+        clr.w   asking
+        cmp.w   #1,d0
+        beq     redraw
+        cmp.w   #2,d0
+        bne.s   .then
+        tst.b   keep                            ; saved first (without a file: the sheet, and
+        beq     save_as                         ; what was asked for no more)
+        bsr     save_keep
+        tst.w   modified
+        bne     redraw
+.then:  clr.w   modified
+        move.w  ask_then,d0
+        cmp.w   #ASK_OPEN,d0
+        beq     open_pend
+        cmp.w   #ASK_NEW,d0
+        bne.s   .close
+        bsr     new_song
+        bsr     make_title
+        bra     redraw
+.close: bsr     stop
+        moveq   #APP_CLOSE|APP_RELOAD,d0
+        rts
+
+; ── Pieces ──────────────────────────────────────────────────────────────────
+
+; A0 copied to A1 (with its 0), at most PATH bytes
+copy:   movem.l d0/a0-a1,-(sp)
+        move.w  #PATH-2,d0
+.cp:    move.b  (a0)+,(a1)+
+        dbeq    d0,.cp
+        clr.b   -1(a1)
+        movem.l (sp)+,d0/a0-a1
+        rts
+
+; A0 put at A1 (A1 after it, no 0 written)
+append: move.l  a0,-(sp)
+.cp:    move.b  (a0)+,(a1)+
+        bne.s   .cp
+        subq.l  #1,a1
+        move.l  (sp)+,a0
+        rts
+
+; D0 in decimal at A1, at least D1 digits (A1 after it)
+decimal:
+        movem.l d0-d2/a0,-(sp)
+        and.l   #$FFFF,d0
+        lea     num_buf+8,a0
+        moveq   #0,d2
+.dig:   divu.w  #10,d0
+        swap    d0
+        add.b   #'0',d0
+        move.b  d0,-(a0)
+        clr.w   d0
+        swap    d0
+        addq.w  #1,d2
+        tst.l   d0
+        bne.s   .dig
+.pad:   cmp.w   d1,d2
+        bhs.s   .cp
+        move.b  #'0',-(a0)
+        addq.w  #1,d2
+        bra.s   .pad
+.cp:    subq.w  #1,d2
+.c2:    move.b  (a0)+,(a1)+
+        dbf     d2,.c2
+        movem.l (sp)+,d0-d2/a0
+        rts
+
+; D0's two hex digits at A1 (A1 after them)
+hex2:   move.l  a0,-(sp)
+        move.l  a1,a0
+        bsr     hex_at
+        addq.l  #2,a1
+        move.l  (sp)+,a0
+        rts
+
+; D0's two hex digits at A0
+hex_at: movem.l d0-d1/a1,-(sp)
+        lea     hex_digits,a1
+        move.w  d0,d1
+        lsr.w   #4,d1
+        and.w   #$0F,d1
+        move.b  (a1,d1.w),(a0)
+        and.w   #$0F,d0
+        move.b  (a1,d0.w),1(a0)
+        movem.l (sp)+,d0-d1/a1
+        rts
+
+        include "../files.s"
+
+        data
+
+; The controls: kind, x, y, width, height, id
+ctls:   dc.w    CT_BUTTON,8,5,52,20,ID_PLAY
+        dc.w    CT_BUTTON,64,5,64,20,ID_PATTERN
+        dc.w    CT_BUTTON,132,5,48,20,ID_STOP
+        dc.w    CT_TOGGLE,184,5,48,20,ID_EDIT
+        dc.w    CT_STEPPER,240,6,86,18,ID_SPEED
+        dc.w    CT_STEPPER,332,6,96,18,ID_TEMPO
+        dc.w    CT_STEPPER,434,6,86,18,ID_OCTAVE
+        dc.w    CT_STEPPER,8,28,170,18,ID_INST
+        dc.w    CT_STEPPER,182,28,92,18,ID_PAT
+        dc.w    CT_BUTTON,278,27,36,20,ID_INSPOS
+        dc.w    CT_BUTTON,318,27,36,20,ID_DELPOS
+        dc.w    CT_BUTTON,358,27,40,20,ID_NEWPAT
+        dc.w    CT_STEPPER,402,28,80,18,ID_ROWS
+        dc.w    CT_STEPPER,486,28,60,18,ID_STEP
+        dc.w    -1
+
+; The buttons' labels, by id
+labels: dc.l    txt_b_play,txt_b_pattern,txt_b_stop,txt_b_edit,0,0,0,0,0
+        dc.l    txt_b_ins,txt_b_del,txt_b_new,0,0
+
+; Where each column of a cell starts, and how wide it is
+col_x:  dc.w    0,24,30,42,48,60,66,72
+col_w:  dc.w    18,6,6,6,6,6,6,6
+
+menu:   dc.l    txt_menu
+        dc.w    M_NEW
+        dc.l    txt_m_new
+        dc.w    M_OPEN
+        dc.l    txt_m_open
+        dc.w    M_SAVE
+        dc.l    txt_m_save
+        dc.w    M_SAVEAS
+        dc.l    txt_m_saveas
+        dc.w    0
+        dc.l    0
+        dc.w    M_PLAY
+        dc.l    txt_m_play
+        dc.w    M_PLAYPAT
+        dc.l    txt_m_playpat
+        dc.w    M_PLAYCUR
+        dc.l    txt_m_playcur
+        dc.w    M_STOP
+        dc.l    txt_m_stop
+        dc.w    M_EDIT
+        dc.l    txt_m_edit
+        dc.w    0
+        dc.l    0
+        dc.w    M_INSPOS
+        dc.l    txt_m_inspos
+        dc.w    M_DELPOS
+        dc.l    txt_m_delpos
+        dc.w    M_NEWPAT
+        dc.l    txt_m_newpat
+        dc.w    M_CLONE
+        dc.l    txt_m_clone
+        dc.w    0
+        dc.l    0
+        dc.w    M_UP
+        dc.l    txt_m_up
+        dc.w    M_DOWN
+        dc.l    txt_m_down
+        dc.w    M_INSROW
+        dc.l    txt_m_insrow
+        dc.w    M_DELROW
+        dc.l    txt_m_delrow
+        dc.w    -1
+
+; The piano's keys (by key code): the semitone from the octave chosen, plus 1 (0: not one)
+piano:  dc.b    0,0,0,0                         ; $00 – $03
+        dc.b    0,8,5,4,17,0,7,9,25,11,0,14     ; A B C D E F G H I J K L
+        dc.b    12,10,27,29,13,18,2,20,24,6,15,3,22,1  ; M N O P Q R S T U V W X Y Z
+        dc.b    0,14,16,0,19,21,23,0,26,28      ; 1 – 0
+        dc.b    0,0,0,0,0,0,0,0,0,0,0,0,0,0     ; $28 – $35
+        dc.b    13,15                           ; , and .
+        dcb.b   72,0
+; Hex digits (by key code), plus 1
+hex_keys:
+        dc.b    0,0,0,0
+        dc.b    11,12,13,14,15,16               ; A – F
+        dcb.b   20,0                            ; G – Z
+        dc.b    2,3,4,5,6,7,8,9,10,1            ; 1 – 0
+        dcb.b   49,0                            ; $28 – $58
+        dc.b    2,3,4,5,6,7,8,9,10,1            ; the keypad's 1 – 0
+        dcb.b   30,0
+; The effect's letter (by key code), or 0
+fx_keys:
+        dc.b    0,0,0,0
+        dc.b    "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        dc.b    "1234567890"
+        dcb.b   49,0
+        dc.b    "1234567890"
+        dcb.b   30,0
+
+note_names:     dc.b    "C-C#D-D#E-F-F#G-G#A-A#B-"
+hex_digits:     dc.b    "0123456789ABCDEF"
+kinds:          dc.b    ".amostrk",0,0
+ext_song:       dc.b    ".amostrk",0
+ext_song_end    equ     ext_song+8
+empty:          dc.b    0
+txt_tracker:    dc.b    "Tracker",0
+txt_star:       dc.b    " *",0
+txt_untitled:   dc.b    "/untitled",0
+txt_newname:    dc.b    "/untitled.amostrk",0
+txt_saveas:     dc.b    "Save the song as",0
+txt_opensong:   dc.b    "Open a song",0
+txt_saved:      dc.b    "Saved",0
+txt_notsaved:   dc.b    "Could not be saved",0
+txt_notsong:    dc.b    "Not a tracker song (.amostrk) that can be read",0
+txt_cantplay:   dc.b    "Cannot be played here",0
+txt_copied:     dc.b    "Copied",0
+txt_noinst:     dc.b    "No instruments",0
+txt_editing:    dc.b    "EDIT",0
+txt_playing:    dc.b    "PLAY",0
+txt_s_pos:      dc.b    "Position ",0
+txt_s_of:       dc.b    " of ",0
+txt_s_row:      dc.b    "   Row ",0
+txt_s_chan:     dc.b    "   Channel ",0
+txt_l_speed:    dc.b    "Speed ",0
+txt_l_tempo:    dc.b    "Tempo ",0
+txt_l_octave:   dc.b    "Octave ",0
+txt_l_rows:     dc.b    "Rows ",0
+txt_l_step:     dc.b    "Step ",0
+txt_l_pattern:  dc.b    "Pattern ",0
+txt_b_play:     dc.b    "Play",0
+txt_b_pattern:  dc.b    "Pattern",0
+txt_b_stop:     dc.b    "Stop",0
+txt_b_edit:     dc.b    "Edit",0
+txt_b_ins:      dc.b    "Ins",0
+txt_b_del:      dc.b    "Del",0
+txt_b_new:      dc.b    "New",0
+txt_ask:        dc.b    "Save the changes to the song?",0
+txt_save:       dc.b    "Save",0
+txt_cancel:     dc.b    "Cancel",0
+txt_dontsave:   dc.b    "Don't Save",0
+txt_menu:       dc.b    "Song",0
+txt_m_new:      dc.b    "New Song",0
+txt_m_open:     dc.b    "Open",9,"Cmd+O",0
+txt_m_save:     dc.b    "Save",9,"Alt+S",0
+txt_m_saveas:   dc.b    "Save As",9,"Shift+Alt+S",0
+txt_m_play:     dc.b    "Play the Song",9,"Return",0
+txt_m_playpat:  dc.b    "Play the Pattern",9,"F6",0
+txt_m_playcur:  dc.b    "Play from the Cursor",9,"F7",0
+txt_m_stop:     dc.b    "Stop",9,"Esc",0
+txt_m_edit:     dc.b    "Edit",9,"Space",0
+txt_m_inspos:   dc.b    "Insert a Position",0
+txt_m_delpos:   dc.b    "Delete the Position",0
+txt_m_newpat:   dc.b    "New Pattern",0
+txt_m_clone:    dc.b    "Copy the Pattern as New",0
+txt_m_up:       dc.b    "Transpose Up",9,"Cmd+Up",0
+txt_m_down:     dc.b    "Transpose Down",9,"Cmd+Down",0
+txt_m_insrow:   dc.b    "Insert a Row",9,"Cmd+I",0
+txt_m_delrow:   dc.b    "Delete the Row",9,"Cmd+Backspace",0
+        even
+icon_pic:       incbin  "tracker_icon.bin"
+
+        bss
+
+keep:       ds.b    APP_KEEPSIZE                ; what NovaOS keeps: its file's path first
+title:      ds.b    PATH
+pend:       ds.b    PATH                        ; a song to open, after the question
+lbl_buf:    ds.b    96
+num_buf:    ds.b    8
+cell_txt:   ds.b    8
+        even
+image:      ds.l    1                           ; the song (in room) …
+song:       ds.l    1                           ; … what is heard …
+undo:       ds.l    1                           ; … the edits kept …
+clip:       ds.l    1                           ; … and the clipboard
+msg:        ds.l    1                           ; a message in the status line, or 0
+last_cell:  ds.l    1                           ; the cell edited last (its typing undone at once)
+win_w:      ds.w    1
+win_h:      ds.w    1
+pos:        ds.w    1                           ; the cursor: the position, its row, channel, column
+row:        ds.w    1
+chan:       ds.w    1
+col:        ds.w    1
+top_row:    ds.w    1                           ; the first row shown, channel, position
+left_ch:    ds.w    1
+ord_top:    ds.w    1
+shown_rows: ds.w    1
+shown_chans: ds.w   1
+shown_ord:  ds.w    1
+octave:     ds.w    1
+step:       ds.w    1
+inst:       ds.w    1
+edit:       ds.w    1                           ; editing (notes typed go in)
+modified:   ds.w    1
+sel_on:     ds.w    1                           ; a block: from sel_row, sel_chan to the cursor
+sel_row:    ds.w    1
+sel_chan:   ds.w    1
+dragging:   ds.w    1
+clip_rows:  ds.w    1
+clip_chans: ds.w    1
+upos:       ds.w    1                           ; the edits kept: the next one's place …
+ucount:     ds.w    1                           ; … how many can be undone …
+rcount:     ds.w    1                           ; … and redone
+playing:    ds.w    1                           ; PL_…, 0 nothing
+playpos:    ds.w    1                           ; where it is heard
+playrow:    ds.w    1
+playfrompos: ds.w   1                           ; where it started
+playfrom:   ds.w    1
+asking:     ds.w    1
+ask_then:   ds.w    1
+        even
+room:       ds.b    16                          ; (APP_MEMORY follows)
