@@ -206,8 +206,29 @@ function sound(view) {
 const { setModuleImports, getAssemblyExports, getConfig } = await dotnet.create();
 setModuleImports('main.js', { show, audio: sound, crt: programCrt, frame: programFrame, pointer, keep, forget });
 const nova = (await getAssemblyExports(getConfig().mainAssemblyName)).Nova68.Web.Program;
-const fetchBytes = async url => new Uint8Array(await (await fetch(url)).arrayBuffer());
-let [examples, sdk, kept] = await Promise.all([fetchBytes('hd.zip'), fetchBytes('sdk.zip'), openDrive(text => say(text, true))]);
+// A zip, or what came instead said: a firewall or web filter on the way (at work, say) may answer
+// for the server with a page of its own, or cut the file short
+async function fetchZip(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`${url} could not be fetched: ${response.status} ${response.statusText}`.trim());
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  // A zip starts with PK 3 4 and ends with its directory's end, PK 5 6 (then at most a comment)
+  let end = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557) && end < 0; i--)
+    if (bytes[i] === 0x50 && bytes[i + 1] === 0x4B && bytes[i + 2] === 5 && bytes[i + 3] === 6) end = i;
+  if (bytes[0] !== 0x50 || bytes[1] !== 0x4B || end < 0)
+    throw new Error(`${url} came as ${bytes.length.toLocaleString('en')} bytes of ${response.headers.get('content-type') ?? 'something'}, not the drive: `
+      + 'something on the way, such as a firewall or web filter at work, stopped or changed it. At home it works; '
+      + 'elsewhere the network\'s owner can let it through.');
+  return bytes;
+}
+let examples, sdk, kept;
+try {
+  [examples, sdk, kept] = await Promise.all([fetchZip('hd.zip'), fetchZip('sdk.zip'), openDrive(text => say(text, true))]);
+} catch (e) {
+  say(e.message ?? String(e), true);                // the Start button stays off
+  throw e;
+}
 
 // ?run=examples/asm/overdrive/overdrive.n68: a link straight to a program on HD
 const params = new URLSearchParams(location.search);
