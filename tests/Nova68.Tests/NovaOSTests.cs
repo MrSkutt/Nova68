@@ -2814,6 +2814,71 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void The_trackers_instrument_is_given_a_sample_from_the_drive_and_its_loop()
+    {
+        var dir = TrackerDrive();
+        try
+        {
+            TrackFilesTests.WriteWav(Path.Combine(dir, "Music", "ramp.wav"), 4000, 22050);
+            using var m = Boot(dir, "system/apps/tracker.app", frames: 90);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Keys(params int[] codes)
+            {
+                foreach (var c in codes) { m.Input.KeyDown(c); Frames(1); }
+                Frames(2);
+                foreach (var c in codes.Reverse()) m.Input.KeyUp(c);
+                Frames(4);
+            }
+            void Click(int x, int y)
+            {
+                m.Input.MouseMove(x, y); Frames(3);
+                m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6);
+            }
+            const int Cmd = 0xE3, Alt = 0xE2, Return = 0x28, Tab = 0x2B, F3 = 0x3C;
+            Keys(Cmd, 0x12);                                    // neon.amostrk opened
+            m.Input.Char('M'); Frames(4); Keys(Return); Frames(10);
+            m.Input.Char('n'); Frames(4); Keys(Return); Frames(20);
+            var (top, left) = TrackerOrigin(m);
+            var image = TrackerImage(m);
+            var block = new byte[Nova68.Music.TrackFiles.InstBlock];
+            void Get()
+            {
+                var length = (int)(0x1002800 + m.Bus.Read32((uint)(image + 20)));
+                new Nova68.Music.TrackFiles().GetInstrument(m.Bus.Ram.AsSpan(image, length), 1, block,
+                    Path.Combine(dir, "Music"), dir);
+            }
+            int Word(int at) => (short)(block[at] << 8 | block[at + 1]);
+
+            Keys(F3);                                           // its sample's page: Choose…, ramp.wav in the sheet
+            for (var i = 0; i < 7; i++) Keys(Tab);
+            Click(left + 62 + 50, top + 50 + 28 + 51 + 2 + 10);
+            m.Input.Char('r'); Frames(4); Keys(Return); Frames(10);
+            Get();
+            Assert.Equal("/Music/ramp.wav", System.Text.Encoding.UTF8.GetString(block, 1024, 15));
+            Assert.Equal((6, 4000), (Word(0), (int)System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(block.AsSpan(1160))));
+
+            // Its loop: from a quarter (the start, the nearer end) to three quarters (the end, dragged)
+            int gx = left + 232, gy = top + 78 + 30, w = 317;
+            Click(gx + w / 4, gy);
+            m.Input.MouseMove(gx + w - 2, gy); Frames(3);
+            m.Input.MouseButton(0, true); Frames(2);
+            for (var k = 1; k <= 5; k++) { m.Input.MouseMove(gx + w - 2 - (w / 4 - 2) * k / 5, gy); Frames(2); }
+            m.Input.MouseButton(0, false); Frames(6);
+            Get();
+            Assert.InRange(Word(1154), 245, 255);
+            Assert.InRange(Word(1156), 745, 755);
+
+            Keys(Alt, 0x16);                                    // Alt+S: saved
+            Frames(10);
+            var inst = Nova68.Music.TrackerSong.Load(Path.Combine(dir, "Music", "neon.amostrk")).Instruments[0];
+            Assert.Equal(("Sample", "Music/ramp.wav"), (inst.Wave, inst.Sample));
+            Assert.InRange(inst.LoopStart, 980, 1020);
+            Assert.InRange(inst.LoopEnd, 2980, 3020);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void The_tracker_is_byte_for_byte_the_app_rmac_builds()
     {
         var options = new AssemblerOptions();

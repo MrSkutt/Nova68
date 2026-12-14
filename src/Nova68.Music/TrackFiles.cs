@@ -255,13 +255,7 @@ public sealed class TrackFiles : ITrackFiles
             default:
                 return null;
         }
-        Func<string, SampleData?> samples = _ => null;
-        if (songFolder is not null)
-        {
-            if (!_finders.TryGetValue(songFolder, out var finder))
-                _finders[songFolder] = finder = new SampleFinder(Path.Combine(songFolder, "song.amostrk"));
-            samples = finder.Load;
-        }
+        Func<string, SampleData?> samples = Finder(songFolder) is { } finder ? finder.Load : _ => null;
         var n68s = SongWriter.Write(song, samples);
         W16(n68s, StartAt, start.Position);                     // where the ROM's player starts it
         W16(n68s, StartAt + 2, start.Row);
@@ -284,7 +278,7 @@ public sealed class TrackFiles : ITrackFiles
     }
 
     /// <summary>The parameters' block (IP_…): its size, and the name's place in it.</summary>
-    public const int InstBlock = 1024, NameAt = 40, BlockName = 24;
+    public const int InstBlock = 2048, NameAt = 40, BlockName = 24;
 
     /// <summary>Its envelopes in the block (IPE_… from each): drawn with points or not, how many, the
     /// sustain point, the loop's first and last (−1 none), then each point's tick and level.</summary>
@@ -294,6 +288,12 @@ public sealed class TrackFiles : ITrackFiles
     /// (IPS_…): its wave (0 as it was), semitones in hundredths, pulse width (0 as it was), osc 2's
     /// semitones in hundredths (NoOsc2: as they were).</summary>
     public const int TableAt = 352, TableLoopAt = 354, StepsAt = 356, StepSize = 8, MaxSteps = 64, NoOsc2 = -9700;
+
+    /// <summary>Its sample in the block: its file (a path on the drive, "/…", or as the song has it),
+    /// the note it sounds at, its loop's start and end in tenths of a percent of it (the end 0: played
+    /// once), and as the host found it: its frames, its rate, and how loud each 512th of it is (0–255).</summary>
+    public const int SampleAt = 1024, SampleSize = 128, SampleNoteAt = 1152, LoopStartAt = 1154, LoopEndAt = 1156,
+        FramesAt = 1160, RateAt = 1164, PeaksAt = 1168, Peaks = 512;
 
     private static readonly string[] Waves = ["Pulse", "Square", "Triangle", "Sawtooth", "Sine", "Noise", "Sample",
         "PulseSaw", "PulseTri", "SawTri", "PulseSawTri"];
@@ -324,7 +324,7 @@ public sealed class TrackFiles : ITrackFiles
         .. Lfo(64, "Lfo1"), .. Lfo(78, "Lfo2"),
         new(92, "EchoMix", Kind.Number, 1, 0, 100), new(94, "EchoTime", Kind.Number, 1, 10, 2000),
         new(96, "EchoFeedback", Kind.Number, 1, 0, 90), new(98, "EchoSyncRows", Kind.Number, 1, 0, 16),
-        new(100, "FadeOut", Kind.Number, 1, 0, 20000),
+        new(100, "FadeOut", Kind.Number, 1, 0, 20000), new(SampleNoteAt, "SampleNote", Kind.Number, 1, 0, 119),
     ];
 
     private static Field[] Lfo(int at, string name) =>
@@ -335,7 +335,7 @@ public sealed class TrackFiles : ITrackFiles
         new(at + 12, name + ".Retrigger", Kind.Flag),
     ];
 
-    public void GetInstrument(ReadOnlySpan<byte> image, int number, Span<byte> block)
+    public void GetInstrument(ReadOnlySpan<byte> image, int number, Span<byte> block, string? songFolder = null, string? driveRoot = null)
     {
         var list = Get(Rest(image), "Instruments") as JsonArray ?? [];
         if (number < 1 || number > list.Count) throw new ArgumentException("No such instrument");
@@ -346,9 +346,10 @@ public sealed class TrackFiles : ITrackFiles
         PutEnvelope(block[EnvAt..], inst, "Envelope");
         PutEnvelope(block[PanEnvAt..], inst, "PanEnvelope");
         PutTable(block, inst);
+        PutSample(block, inst, songFolder, driveRoot);
     }
 
-    public int SetInstrument(Span<byte> room, int number, ReadOnlySpan<byte> block)
+    public int SetInstrument(Span<byte> room, int number, ReadOnlySpan<byte> block, string? songFolder = null, string? driveRoot = null)
     {
         var rest = Rest(room);
         if (Get(rest, "Instruments") is not JsonArray list)
@@ -382,8 +383,76 @@ public sealed class TrackFiles : ITrackFiles
         SetEnvelope(node, block[EnvAt..], had, "Envelope", tempo);
         SetEnvelope(node, block[PanEnvAt..], had, "PanEnvelope", tempo);
         SetTable(node, block, had);
+        SetSample(node, block, had, songFolder, driveRoot);
         SetRest(room, rest);
         return number;
+    }
+
+    // ── Its sample ──
+
+    // The samples, found from a song's folder (and the folders above it)
+    private SampleFinder? Finder(string? folder)
+    {
+        if (folder is null) return null;
+        if (!_finders.TryGetValue(folder, out var finder))
+            _finders[folder] = finder = new SampleFinder(Path.Combine(folder, "song.amostrk"));
+        return finder;
+    }
+
+    // The sample's file as the tracker sees it: on the drive ("/Sound/a.wav") if it is found there,
+    // else as the song has it
+    private string SamplePath(string? stored, string? folder, string? root)
+    {
+        if (string.IsNullOrEmpty(stored)) return "";
+        if (root is not null && Finder(folder)?.Find(stored) is { } full)
+        {
+            var inside = Path.GetRelativePath(root, full);
+            if (inside != ".." && !inside.StartsWith(".." + Path.DirectorySeparatorChar) && !Path.IsPathRooted(inside))
+                return "/" + inside.Replace('\\', '/');
+        }
+        return stored;
+    }
+
+    private static int Tenths(int frame, int frames) =>
+        frames == 0 ? 0 : (int)Math.Clamp(Math.Round(frame * 1000.0 / frames), 0, 1000);
+
+    private void PutSample(Span<byte> block, TrackerInstrument inst, string? folder, string? root)
+    {
+        Text(block.Slice(SampleAt, SampleSize), SamplePath(inst.Sample, folder, root));
+        var data = string.IsNullOrEmpty(inst.Sample) ? null : Finder(folder)?.Load(inst.Sample);
+        var frames = data?.Frames ?? [];
+        BinaryPrimitives.WriteInt32BigEndian(block[FramesAt..], frames.Length);
+        BinaryPrimitives.WriteInt32BigEndian(block[RateAt..], data?.Rate ?? 0);
+        W16(block, LoopStartAt, Tenths(inst.LoopStart, frames.Length));
+        W16(block, LoopEndAt, inst.LoopEnd <= 0 ? 0 : Math.Max(1, Tenths(inst.LoopEnd, frames.Length)));
+        for (var k = 0; k < Peaks && frames.Length > 0; k++)
+        {
+            int from = (int)((long)k * frames.Length / Peaks), to = Math.Max(from + 1, (int)((long)(k + 1) * frames.Length / Peaks));
+            var peak = 0f;
+            for (var f = from; f < to && f < frames.Length; f++) peak = Math.Max(peak, Math.Abs(frames[f]));
+            block[PeaksAt + k] = (byte)Math.Clamp((int)Math.Round(peak * 255), 0, 255);
+        }
+    }
+
+    // A new sample chosen (its loop from its start, none, as the editor's tracker does), or its loop moved
+    private void SetSample(JsonObject node, ReadOnlySpan<byte> block, TrackerInstrument had, string? folder, string? root)
+    {
+        var given = TextAt(block.Slice(SampleAt, SampleSize));
+        if (given != Cut(SamplePath(had.Sample, folder, root), SampleSize))
+        {
+            Put(node, "Sample", root is not null && given.StartsWith('/') ? given[1..] : given);
+            if (had.LoopStart != 0) Put(node, "LoopStart", 0);
+            if (had.LoopEnd != 0) Put(node, "LoopEnd", 0);
+            return;
+        }
+        var frames = string.IsNullOrEmpty(had.Sample) ? 0 : Finder(folder)?.Load(had.Sample)?.Frames.Length ?? 0;
+        if (frames == 0) return;
+        var start = Math.Clamp(S16(block, LoopStartAt), 0, 1000);
+        var end = Math.Clamp(S16(block, LoopEndAt), 0, 1000);
+        if (start != Tenths(had.LoopStart, frames))
+            Put(node, "LoopStart", Math.Clamp((int)Math.Round(start * frames / 1000.0), 0, frames - 1));
+        if (end != (had.LoopEnd <= 0 ? 0 : Math.Max(1, Tenths(had.LoopEnd, frames))))
+            Put(node, "LoopEnd", end == 0 ? 0 : Math.Clamp((int)Math.Round(end * frames / 1000.0), 1, frames));
     }
 
     // ── Its envelopes drawn with points ──
