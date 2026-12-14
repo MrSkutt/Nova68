@@ -259,7 +259,10 @@ TRK_FLAGS       equ     18              ; W  TRKF_…
 TRK_RESTLEN     equ     20              ; L  the JSON's length (with its 0)
 TRK_PLAY        equ     24              ; W  what HOST_TRACKSONG makes: TRK_PLAYSONG, …PATTERN or …NOTE
 TRK_PLAYA       equ     26              ; W  the song from position …, the pattern …, the note … (MIDI)
-TRK_PLAYB       equ     28              ; W  … and row …, –, … with instrument
+TRK_PLAYB       equ     28              ; W  … and row …, … from row …, … with instrument
+TRK_PLAYFLAGS   equ     30              ; W  bit 0: in place, over the song in the buffer (playing), only if it
+                                        ;   is laid out the same (else ERR_NOT_SAME): what was changed heard
+                                        ;   without starting again
 TRK_TITLE       equ     $20             ; 64 B: the song's title (UTF-8, ending with 0)
 TRK_PATH        equ     $100            ; 256 B: its file on the drive ("/Music/a.amostrk"), "" none yet
 TRK_ORDER       equ     $200            ; 256 × W: the order list, each a pattern

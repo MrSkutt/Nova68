@@ -365,6 +365,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `ERR_BAD_CMD` | `-8` |  |
 | `ERR_EXISTS` | `-9` | MKDIR, RENAME, COPY: the new path is taken |
 | `ERR_BUILD` | `-10` | HOST_BUILT: the source has errors |
+| `ERR_NOT_SAME` | `-11` | HOST_TRACKSONG in place: the song there is laid out otherwise |
 | `ERR_NOT_PROGRAM` | `-20` | from the ROM: not a runnable .n68 program |
 | `ERR_TOO_BIG` | `-21` | from the ROM: the program does not fit in RAM |
 | `ERR_NOT_SONG` | `-22` | from the ROM, and HOST_SONG: not a song that can be played |
@@ -579,7 +580,8 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `TRK_RESTLEN` | `20` | L  the JSON's length (with its 0) |
 | `TRK_PLAY` | `24` | W  what HOST_TRACKSONG makes: TRK_PLAYSONG, …PATTERN or …NOTE |
 | `TRK_PLAYA` | `26` | W  the song from position …, the pattern …, the note … (MIDI) |
-| `TRK_PLAYB` | `28` | W  … and row …, –, … with instrument |
+| `TRK_PLAYB` | `28` | W  … and row …, … from row …, … with instrument |
+| `TRK_PLAYFLAGS` | `30` | W  bit 0: in place, over the song in the buffer (playing), only if it |
 | `TRK_TITLE` | `$20` | 64 B: the song's title (UTF-8, ending with 0) |
 | `TRK_PATH` | `$100` | 256 B: its file on the drive ("/Music/a.amostrk"), "" none yet |
 | `TRK_ORDER` | `$200` | 256 × W: the order list, each a pattern |
