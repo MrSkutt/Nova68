@@ -156,6 +156,12 @@ public sealed class Ym2149
     public int EnvelopeLevel => _envStep ^ _envAttack;
 
     /// <summary>One sample at the sound chip's rate: its ticks since the last averaged, panned, the DC taken away.</summary>
+    /// <summary>The sound chip's mixer's faders for A, B and C (1 all of it).</summary>
+    public readonly double[] ChannelGain = [1, 1, 1];
+
+    /// <summary>The loudest each channel has been (after its fader) since the sound chip's mixer last took it.</summary>
+    public readonly double[] ChannelPeak = new double[3];
+
     public void Next(out double left, out double right)
     {
         left = right = 0;
@@ -177,7 +183,9 @@ public sealed class Ym2149
                 var tone = _toneOut[c] || (mixer >> c & 1) != 0;
                 var noise = _noiseOut || (mixer >> (c + 3) & 1) != 0;
                 if (!(tone && noise)) continue;
-                var amp = Level(c);
+                var amp = Level(c) * ChannelGain[c];
+                var heard = amp * Gain * _volume;
+                if (heard > ChannelPeak[c]) ChannelPeak[c] = heard;
                 sumL += amp * _panL[c];
                 sumR += amp * _panR[c];
             }

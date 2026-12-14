@@ -29,6 +29,9 @@ public class NovaOSTests
         return m;
     }
 
+    // novaos.cfg's mixer (NOS9, after the settings): the master's fader and flags, then each strip's
+    private const int MixerCfg = 8 + Nova68.Core.Audio.MixStrips * 8;
+
     private static uint Pixel(Machine m, int x, int y) => m.Screen[y * m.Video.ScreenWidth + x] & 0xFF_FFFF;
 
     [Fact]
@@ -572,14 +575,14 @@ public class NovaOSTests
                 Frames(20);
             }
             bool Shown() => Pixel(m, 300, 200) == 0xFFFFFF;          // the drive's window, its white inside
-            // novaos.cfg (NOS8): the Dock's favourites, and the windows, each with whether it is in the Dock
+            // novaos.cfg (NOS9): the Dock's favourites, and the windows, each with whether it is in the Dock
             (List<string> Favourites, List<bool> InDock) Cfg()
             {
                 var b = File.ReadAllBytes(Path.Combine(dir, "system", "novaos.cfg"));
-                Assert.Equal("NOS8"u8.ToArray(), b[..4]);
+                Assert.Equal("NOS9"u8.ToArray(), b[..4]);
                 int Word(int at) => b[at] << 8 | b[at + 1];
                 string Text(int at) => System.Text.Encoding.UTF8.GetString(b, at, Array.IndexOf(b, (byte)0, at) - at);
-                var at = 4 + 8 * 2 + 128;
+                var at = 4 + 8 * 2 + MixerCfg + 128;
                 var favourites = Enumerable.Range(0, Word(at)).Select(i => Text(at + 2 + i * 128)).ToList();
                 at += 2 + favourites.Count * 128;
                 var windows = Enumerable.Range(0, Word(at)).Select(i => Word(at + 2 + i * 146 + 16) == 1).ToList();
@@ -1604,7 +1607,8 @@ public class NovaOSTests
     {
         var dir = DriveWith("a.txt", "a"u8.ToArray());
         File.WriteAllText(Path.Combine(dir, "b.txt"), "b");
-        var cfg = new List<byte>("NOS8"u8.ToArray());           // the Dock: the drive, a.txt, b.txt; no windows
+        var cfg = new List<byte>("NOS8"u8.ToArray());           // the Dock: the drive, a.txt, b.txt; no windows (an older
+                                                                // novaos.cfg, read as it was; written again as NOS9)
         void Word(int v) { cfg.Add((byte)(v >> 8)); cfg.Add((byte)v); }
         foreach (var v in new[] { 0, 0, 0, 1, 0, 0, 0, 0 }) Word(v);
         cfg.AddRange(new byte[128]);
@@ -1626,7 +1630,7 @@ public class NovaOSTests
             List<string> Favourites()
             {
                 var b = File.ReadAllBytes(Path.Combine(dir, "system", "novaos.cfg"));
-                var at = 4 + 8 * 2 + 128;
+                var at = 4 + 8 * 2 + MixerCfg + 128;
                 return Enumerable.Range(0, b[at] << 8 | b[at + 1]).Select(i => System.Text.Encoding.ASCII.GetString(b, at + 2 + i * 128, 128).Split('\0')[0]).ToList();
             }
             // the Dock, centred: four icons 40 apart from 233 (a.txt at 273, b.txt at 313), its top at 315
@@ -2673,6 +2677,99 @@ public class NovaOSTests
             Frames(10);
             Assert.NotEqual(moving, Picture());
             Assert.NotEqual(0xFFFFFFu, Pixel(m, left + 18, top + 239)); // the form drawn after it: its slider
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void The_mixer_shows_each_strips_level_on_its_LEDs_and_its_faders_and_buttons_set_the_chips_mixer()
+    {
+        var dir = DriveWith("readme.txt", "x"u8.ToArray());
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "mixer.app"), Path.Combine(dir, "mixer.app"));
+        try
+        {
+            var m = Boot(dir, "mixer.app", frames: 120);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            uint Fixed(double x) => (uint)(int)Math.Round(x * 65536);
+            uint Mix(uint reg) => m.Audio.Read(Nova68.Core.Audio.GlobalBase + reg, 4);
+            uint Strip(int n, uint field) => Nova68.Core.Audio.GMixStrip + (uint)n * Nova68.Core.Audio.MixStripSize + field;
+            // voice 1 plays a loud square, the others nothing
+            void Set(uint reg, double v) => m.Audio.Write(reg, Fixed(v), 4);
+            m.Audio.Write(Nova68.Core.Audio.VWave, (uint)Nova68.Core.Audio.Wave.Square, 4);
+            Set(Nova68.Core.Audio.VPitch, 57); Set(Nova68.Core.Audio.VAttack, 0); Set(Nova68.Core.Audio.VDecay, 0);
+            Set(Nova68.Core.Audio.VSustain, 100); Set(Nova68.Core.Audio.VVolume, 60);
+            m.Audio.Write(Nova68.Core.Audio.VCmd, Nova68.Core.Audio.CmdKeyOn, 4);
+            Frames(10);
+            var sym = NovaSymbols.Value;
+            uint At(string name) => 0x100000 + (uint)sym[name];
+            int Field(uint w, string f) => (short)m.Bus.Read16(w + (uint)sym[f]);
+            var (top, left) = (0, 0);
+            for (var i = 0u; i < (uint)sym["MAX_WIN"]; i++)                // the mixer's window: its contents' top left
+            {
+                var w = At("wins") + i * (uint)sym["W_SIZE"];
+                if (Field(w, "W_FLAGS") != 0 && Field(w, "W_KIND") == sym["KIND_APP"])
+                    (top, left) = (Field(w, "W_Y") + (int)sym["TITLE_H"], Field(w, "W_X") + 1);
+            }
+            const int Fy = 68, Fh = 150, Green = 0x34C759;
+            void Click(int x, int y, int frames = 6)
+            {
+                m.Input.MouseMove(left + x, top + y); Frames(10);
+                m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(frames);
+            }
+            // a strip's lowest LED (slot k: x = 8 + k·24), lit green or not
+            bool Lit(int slot) => Pixel(m, left + 8 + slot * 24 + 18, top + Fy + Fh - 10 + 4) == Green;
+            Assert.True(Lit(0), "voice 1's LEDs");
+            Assert.False(Lit(1), "voice 2's: nothing");
+            Assert.Equal(Green, (int)Pixel(m, left + 552 + 28, top + Fy + Fh - 6));     // the master's left side
+
+            Click(8 + 8, Fy + Fh - 4);                                   // voice 1's fader to the bottom
+            Assert.Equal(0u, Mix(Strip(0, Nova68.Core.Audio.MixGain)));
+            Frames(60);
+            Assert.False(Lit(0), "after its fader: nothing comes through");
+            Click(8 + 8, Fy + 40);                                       // a little way down: less than all, more than nothing
+            var some = Mix(Strip(0, Nova68.Core.Audio.MixGain));
+            Assert.InRange(some, Fixed(30), Fixed(90));
+            m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6);
+            Assert.Equal(Fixed(100), Mix(Strip(0, Nova68.Core.Audio.MixGain)));        // a double-click: at the top
+
+            Click(8 + 24 + 5, 54);                                       // voice 2's M, voice 1's S
+            Assert.Equal(Nova68.Core.Audio.MixMuted, Mix(Strip(1, Nova68.Core.Audio.MixFlags)));
+            Click(8 + 16, 54);
+            Assert.Equal(Nova68.Core.Audio.MixSolo, Mix(Strip(0, Nova68.Core.Audio.MixFlags)));
+            Click(8 + 56 + 20, 16);                                      // 17–32: voice 17's strip where voice 1's was
+            Click(8 + 5, 54);
+            Assert.Equal(Nova68.Core.Audio.MixMuted, Mix(Strip(16, Nova68.Core.Audio.MixFlags)));
+            Click(552 + 5, 54);                                          // the master's M
+            Assert.Equal(Nova68.Core.Audio.MixMuted, Mix(Nova68.Core.Audio.GMixMasterFlags));
+            Click(600 - 8 - 30, 16);                                     // Reset: all at the top, none muted or solo
+            Assert.Equal(0u, Mix(Nova68.Core.Audio.GMixMasterFlags));
+            Assert.Equal(0u, Mix(Strip(0, Nova68.Core.Audio.MixFlags)) | Mix(Strip(1, Nova68.Core.Audio.MixFlags)) | Mix(Strip(16, Nova68.Core.Audio.MixFlags)));
+
+            // The speaker in the menu bar: its menu's slider at its left end is nothing, Mute mutes
+            var volX = (short)m.Bus.Read16(0x100000 + (uint)sym["vol_x"]);
+            m.Input.MouseMove(volX + 8, 9); Frames(10);
+            m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6);
+            var menuLeft = (short)m.Bus.Read16(0x100000 + (uint)sym["menu_left"]);
+            var menuTop = (short)m.Bus.Read16(0x100000 + (uint)sym["menu_top"]);
+            m.Input.MouseMove(menuLeft + 10, menuTop + 3 + 8); Frames(10);
+            m.Input.MouseButton(0, true); Frames(2);
+            Assert.Equal(0u, Mix(Nova68.Core.Audio.GMixMaster));
+            m.Input.MouseMove(menuLeft + 300, menuTop + 3 + 8); Frames(4);          // dragged past its right end: all
+            m.Input.MouseButton(0, false); Frames(6);
+            Assert.Equal(Fixed(100), Mix(Nova68.Core.Audio.GMixMaster));
+            m.Input.MouseMove(menuLeft + 20, menuTop + 3 + 17 + 7 + 8); Frames(10);   // Mute (after the slider and a line)
+            m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6);
+            Assert.Equal(Nova68.Core.Audio.MixMuted, Mix(Nova68.Core.Audio.GMixMasterFlags));
+
+            // Kept in novaos.cfg, and there again when NovaOS starts next time
+            m.Audio.Write(Nova68.Core.Audio.GlobalBase + Strip(5, Nova68.Core.Audio.MixGain), Fixed(25), 4);
+            Frames(80);
+            Assert.Equal("NOS9"u8.ToArray(), File.ReadAllBytes(Path.Combine(dir, "system", "novaos.cfg"))[..4]);
+            m.Dispose();
+            m = Boot(dir, frames: 90);
+            Assert.Equal(Fixed(25), Mix(Strip(5, Nova68.Core.Audio.MixGain)));
+            Assert.Equal(Nova68.Core.Audio.MixMuted, Mix(Nova68.Core.Audio.GMixMasterFlags));
+            m.Dispose();
         }
         finally { Directory.Delete(dir, true); }
     }

@@ -131,6 +131,7 @@ public sealed partial class Audio : IDevice
         for (var i = 0; i < Voices; i++)
             _voices[i] = new Voice(_maxEcho);
         _ym = new Ym2149(ram, sampleRate);
+        InitMixer();
         InitEffects();
         Reset();
     }
@@ -170,6 +171,11 @@ public sealed partial class Audio : IDevice
         {
             CatchUp();
             value = _ym.Regs[(reg - YmBase) / 4];
+        }
+        else if (reg >= GlobalBase && IsMixer(reg - GlobalBase))
+        {
+            CatchUp();
+            value = ReadMixer(reg - GlobalBase);
         }
         else if (reg < GlobalBase)
         {
@@ -214,6 +220,7 @@ public sealed partial class Audio : IDevice
             v.Regs[r / 4] = full;
             Apply(v, r, full);
         }
+        else if (IsMixer(reg - GlobalBase)) WriteMixer(reg - GlobalBase, offset, value, size);
         else WriteGlobal(reg - GlobalBase, offset, value, size);
     }
 
@@ -415,8 +422,10 @@ public sealed partial class Audio : IDevice
         for (; _position < target; _position++)
         {
             RenderFrame(out var left, out var right);
-            _buffer[_position * 2] = (float)SoftClip(left * _master);
-            _buffer[_position * 2 + 1] = (float)SoftClip(right * _master);
+            _buffer[_position * 2] = (float)SoftClip(left * _master * _mixMaster);
+            _buffer[_position * 2 + 1] = (float)SoftClip(right * _master * _mixMaster);
+            if (Math.Abs(_buffer[_position * 2]) > _mixPeakL) _mixPeakL = Math.Abs(_buffer[_position * 2]);
+            if (Math.Abs(_buffer[_position * 2 + 1]) > _mixPeakR) _mixPeakR = Math.Abs(_buffer[_position * 2 + 1]);
             Tap(_buffer[_position * 2], _buffer[_position * 2 + 1]);
         }
     }
@@ -433,13 +442,16 @@ public sealed partial class Audio : IDevice
     {
         left = right = 0;
         double revL = 0, revR = 0, delL = 0, delR = 0;
-        foreach (var v in _voices)
+        for (var i = 0; i < _voices.Length; i++)
         {
+            var v = _voices[i];
             var s = RenderVoice(v);
             var level = Math.Abs(s);
             if (level > v.Peak) v.Peak = level;
             v.Scope[v.ScopeAt] = (float)s;
             v.ScopeAt = (v.ScopeAt + 1) & (ScopeLength - 1);
+            s *= Mix(i);                                    // the mixer's fader (its sends after it, too)
+            Meter(i, s);
             // In the centre as loud on both sides as in mono; towards a side the other side fades out
             var pan = v.PanNow;
             var l = pan > 0 ? s * (1 - pan) : s;
@@ -460,6 +472,11 @@ public sealed partial class Audio : IDevice
         _ym.Next(out var ymLeft, out var ymRight);
         left += ymLeft;
         right += ymRight;
+        for (var c = 0; c < 3; c++)
+        {
+            Meter(MixYm + c, _ym.ChannelPeak[c]);
+            _ym.ChannelPeak[c] = 0;
+        }
         if (_sendingVoices > 0 || _effectTail > 0 || StreamPlaying)
             Effects(ref left, ref right, revL, revR, delL, delR);
     }

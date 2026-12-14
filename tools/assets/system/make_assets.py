@@ -13,6 +13,7 @@
     apps/paint_icon.bin      Paint's, and apps/paint_tools.bin its tools (16 × 16 each)
     apps/monitor_icon.bin    the activity monitor's
     apps/find_icon.bin       Find's
+    apps/mixer_icon.bin      the mixer's
     apps/help_icon.bin       Help's
     apps/tracker_icon.bin    the tracker's
     pictures.bin   the pointers, the window buttons and NovaOS's star
@@ -386,6 +387,23 @@ def icon_monitor():
         p.rect(5 + i * 2, 24 - h, 1, h, 'sun' if h > 15 else 'led')
     return p.outline()
 
+def icon_mixer():
+    """The mixer, an app: a dark desk, three faders at different heights, each with its LEDs beside it,
+    green, the loudest yellow and red."""
+    p = Pic(32, 32)
+    p.rrect(2, 3, 28, 26, 3, 'metal2')
+    p.rrect(3, 4, 26, 24, 2, 'ol')
+    for i, (cap, lit) in enumerate([(12, 6), (19, 4), (9, 8)]):
+        x = 5 + i * 8
+        p.rect(x + 1, 7, 1, 19, 'metal4')                 # its slot
+        p.rect(x - 1, cap, 5, 3, 'metal1')                # its cap
+        p.rect(x - 1, cap + 1, 5, 1, 'white')
+        for j in range(8):                                # its LEDs, from the bottom
+            y = 24 - j * 2
+            c = ('red' if j == 7 else 'sun' if j >= 5 else 'led') if j < lit else 'metal4'
+            p.put(x + 5, y, c)
+    return p.outline()
+
 def icon_find():
     """Find, an app: a magnifying glass over a page."""
     p = page()
@@ -681,6 +699,7 @@ open(os.path.join('apps', 'terminal_icon.bin'), 'wb').write(icon_terminal().flat
 open(os.path.join('apps', 'paint_icon.bin'), 'wb').write(icon_paint().flat())
 open(os.path.join('apps', 'monitor_icon.bin'), 'wb').write(icon_monitor().flat())
 open(os.path.join('apps', 'find_icon.bin'), 'wb').write(icon_find().flat())
+open(os.path.join('apps', 'mixer_icon.bin'), 'wb').write(icon_mixer().flat())
 open(os.path.join('apps', 'help_icon.bin'), 'wb').write(icon_help().flat())
 open(os.path.join('apps', 'tracker_icon.bin'), 'wb').write(icon_tracker().flat())
 open(os.path.join('apps', 'paint_tools.bin'), 'wb').write(b''.join(t.flat() for t in paint_tools()))

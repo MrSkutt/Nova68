@@ -224,6 +224,23 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `AUD_TAP_ADDR` | `$60` | integer: what is heard, copied as it plays into a ring in RAM: |
 | `AUD_TAP_FRAMES` | `$64` | integer: the ring's length in samples |
 | `AUD_TAP_POS` | `$68` | integer: where the next sample goes (the newest is before it) |
+| `AUD_MIX_MASTER` | `$100` | percent (100): all that is heard |
+| `AUD_MIX_MASTER_FLAGS` | `$104` | integer: MIX_MUTED |
+| `AUD_MIX_LEVEL_L` | `$108` | R: the loudest since the last read, percent of full scale |
+| `AUD_MIX_LEVEL_R` | `$10C` | (reading starts it again from 0) |
+| `AUD_MIX_STRIP` | `$200` | + strip * MIX_STRIP_SIZE: a source's strip |
+| `MIX_GAIN` | `$0` | percent (100), its fader |
+| `MIX_FLAGS` | `$4` | integer: MIX_MUTED, MIX_SOLO |
+| `MIX_LEVEL` | `$8` | R: the loudest since the last read (after its fader), percent |
+| `MIX_STRIP_SIZE` | `$10` |  |
+| `MIX_MUTED` | `1` |  |
+| `MIX_SOLO` | `2` | any strip solo: only the solo ones heard |
+| `MIX_VOICE` | `0` | the strips: the voices 0–31, … |
+| `MIX_YM` | `32` | … the YM's A, B and C, … |
+| `MIX_STREAM` | `35` | … the stream, … |
+| `MIX_REVERB` | `36` | … the reverb's and … |
+| `MIX_DELAY` | `37` | … the delay's returns |
+| `MIX_STRIPS` | `38` |  |
 | `STREAM_ON` | `1` |  |
 | `STREAM_IRQ` | `4` | interrupt (level 4) at the middle and the end of the buffer |
 | `STREAM_STEREO16` | `$00` | format, bits 4–5: 16-bit stereo, left first |
