@@ -80,6 +80,13 @@ ROM_ALERTDRAW   equ     47              ; D1, D2 = where on the canvas, D3 = the
 ROM_ALERTHIT    equ     48              ; D1, D2 = a point in the last alert's box → D0 = its button there, or 0
 ROM_ALERTHOOK   equ     49              ; A0 = what shows alerts instead of the ROM (NovaOS), 0 none: called with
                                         ;   A0 = the alert's layout (AL_W, AL_H its size), it answers D0
+ROM_MEMALLOC    equ     50              ; D1 = bytes (−1: → D0 the most there is in one block), D2 = MEM_CLEAR or 0
+                                        ;   → D0 = a block of them (on 16 bytes), 0 if there is not room. A
+                                        ;   program's from its free RAM's top down; in NovaOS an app's from the
+                                        ;   apps' memory, freed when its window closes
+ROM_MEMFREE     equ     51              ; A0 = a block MemAlloc gave → D0 = 0, −1 if it is not one
+ROM_MEMHOOK     equ     52              ; A0 = what gives memory instead of the ROM (NovaOS's), or 0
+MEM_CLEAR       equ     1               ; (MemAlloc) the block cleared to 0
 
 ; A form (.form): a window's controls, as the form designer lays them out (ROM_FORMDRAW)
 FORM_MAGIC      equ     0               ; L  "NFRM"

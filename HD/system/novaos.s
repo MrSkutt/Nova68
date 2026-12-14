@@ -63,6 +63,11 @@ MIN_H           equ     110
 CELL_W          equ     84                      ; an icon and its name in a window
 CELL_H          equ     62
 MAX_WIN         equ     12
+MAX_BLK         equ     256                     ; the apps' blocks (MemAlloc)
+BLK_ADDR        equ     0                       ; L  a block: where it is …
+BLK_LEN         equ     4                       ; L  … its size …
+BLK_OWNER       equ     8                       ; L  … and its window (0: none)
+BLK_SIZE        equ     12
 MAX_ENTRIES     equ     1024                    ; (HVSC has folders of hundreds)
 ENTRY           equ     64                      ; as HOST_DIRINFO writes it: size.l, time.l, name
 PATH_MAX        equ     128
@@ -321,6 +326,8 @@ again:  move.l  heap_start,heap                 ; (from here again in a new scre
         bsr     beep
 .ok:    lea     nos_alert,a0                    ; the apps' alerts in windows of NovaOS's
         rom     ROM_ALERTHOOK
+        lea     nos_mem,a0                      ; their memory from theirs
+        rom     ROM_MEMHOOK
         bsr     render_desktop
         jsr     render_dock
         bsr     render_bar
@@ -1887,6 +1894,10 @@ close_window:
         beq.s   .notmini
         jsr     unmini
 .notmini:
+        move.l  a3,-(sp)                        ; (its app's blocks: free)
+        move.l  a0,a3
+        bsr     blk_free_all
+        move.l  (sp)+,a3
         clr.w   W_FLAGS(a0)
         lea     zorder,a0
         move.w  zcount,d1
@@ -3847,7 +3858,8 @@ open_app:
 ; there; the window its size then: its contents and its frame
 load_app:
         movem.l d0-d1/a0-a1,-(sp)
-        clr.l   W_APPLEN(a3)                    ; (a room it had before: free)
+        clr.l   W_APPLEN(a3)                    ; (a room it had before: free, its blocks too)
+        bsr     blk_free_all
         lea     app_path,a1
         move.b  #'/',(a1)+
         lea     W_PATH(a3),a0
@@ -3926,58 +3938,243 @@ app_needs:
         tst.l   d1
         rts
 
-; → A1 = a room of D1 bytes among the apps' (app_pool) where no other app window's is (window A3's
-; own not counted) (N set if there is none): at their start, or after one of theirs
+; → A1 = a room of D1 bytes among the apps' (app_pool) where nothing else is (window A3's own room
+; not counted) (N set if there is none): the lowest there is
 app_room:
-        movem.l d0/d2-d3/d7/a0,-(sp)
+        movem.l d0/d2-d4,-(sp)
         move.l  app_mem,a1
-        moveq   #-1,d7                          ; (after window D7's room next)
 .try:   move.l  a1,d2                           ; its end
         add.l   d1,d2
         move.l  app_mem,d3
         add.l   app_pool,d3
         cmp.l   d3,d2
-        bhi.s   .next
-        lea     wins,a0
-        moveq   #MAX_WIN-1,d0
-.each:  bsr.s   .room                           ; → D3 its room's end (Z set if none)
-        beq.s   .clear
-        cmp.l   a1,d3                           ; on this one's?
-        bls.s   .clear
-        cmp.l   W_APP(a0),d2
-        bhi.s   .next
-.clear: lea     W_SIZE(a0),a0
-        dbf     d0,.each
-        moveq   #0,d0                           ; (N clear)
-        bra.s   .done
-.next:  addq.w  #1,d7
-        cmp.w   #MAX_WIN,d7
-        bhs.s   .none
-        move.w  d7,d0
-        mulu.w  #W_SIZE,d0
-        lea     wins,a0
-        add.l   d0,a0
-        bsr.s   .room
-        beq.s   .next
-        add.l   #15,d3
-        and.b   #$F0,d3
-        move.l  d3,a1
+        bhi.s   .none
+        bsr     pool_taken                      ; on another's: after it
+        beq.s   .found
+        add.l   #15,d4
+        and.b   #$F0,d4
+        move.l  d4,a1
         bra.s   .try
+.found: moveq   #0,d0                           ; (N clear)
+        bra.s   .done
 .none:  moveq   #-1,d0                          ; (N set)
-.done:  movem.l (sp)+,d0/d2-d3/d7/a0            ; (the flags kept)
+.done:  movem.l (sp)+,d0/d2-d4                  ; (the flags kept)
         rts
-.room:  tst.w   W_FLAGS(a0)                     ; window A0's room → D3 its end, Z set if it has none
-        beq.s   .noroom
+
+; → A1 = a block of D1 bytes (on 16) among the apps' where nothing else is (N set if there is none):
+; the highest there is, so that the apps' rooms below keep together
+pool_top:
+        movem.l d0/d2-d4,-(sp)
+        move.l  app_mem,d2                      ; its end
+        add.l   app_pool,d2
+        and.b   #$F0,d2
+.try:   move.l  d2,a1
+        sub.l   d1,a1
+        cmp.l   app_mem,a1
+        blt.s   .none
+        bsr     pool_taken                      ; on another's: under it
+        beq.s   .found
+        move.l  d3,d2
+        and.b   #$F0,d2
+        bra.s   .try
+.found: moveq   #0,d0
+        bra.s   .done
+.none:  moveq   #-1,d0
+.done:  movem.l (sp)+,d0/d2-d4
+        rts
+
+; → D0 = the most there is in one block among the apps' (on 16)
+pool_most:
+        movem.l d1-d6/a1,-(sp)
+        moveq   #0,d0
+        moveq   #-1,d6                          ; from the pool's start, then from each one's end
+        move.l  app_mem,a1
+.from:  move.l  a1,d2                           ; (in one: no gap there)
+        add.l   #16,d2
+        bsr     pool_taken
+        bne.s   .next
+        move.l  app_mem,d2                      ; up to the nearest above it, or the pool's end
+        add.l   app_pool,d2
+        and.b   #$F0,d2
+        moveq   #0,d5
+.near:  bsr     occupant
+        beq.s   .far
+        cmp.l   a1,d3
+        blo.s   .far
+        cmp.l   d2,d3
+        bhs.s   .far
+        move.l  d3,d2
+.far:   addq.w  #1,d5
+        move.w  blk_count,d4
+        add.w   #MAX_WIN,d4
+        cmp.w   d4,d5
+        blo.s   .near
+        sub.l   a1,d2
+        cmp.l   d0,d2
+        ble.s   .next
+        move.l  d2,d0
+.next:  addq.w  #1,d6
+        move.w  blk_count,d4
+        add.w   #MAX_WIN,d4
+        cmp.w   d4,d6
+        bhs.s   .done
+        move.w  d6,d5
+        bsr     occupant
+        beq.s   .next
+        add.l   #15,d4
+        and.b   #$F0,d4
+        move.l  d4,a1
+        bra.s   .from
+.done:  and.b   #$F0,d0
+        movem.l (sp)+,d1-d6/a1
+        rts
+
+; Is anything in A1 … D2 (not included) among the apps'? → Z clear if so: D3 its start, D4 its end
+pool_taken:
+        move.l  d5,-(sp)
+        moveq   #0,d5
+.each:  bsr.s   occupant
+        beq.s   .next
+        cmp.l   a1,d4                           ; its end after the start …
+        bls.s   .next
+        cmp.l   d2,d3                           ; … its start before the end: on it
+        bhs.s   .next
+        move.l  (sp)+,d5
+        tst.l   d4                              ; (Z clear: never 0)
+        rts
+.next:  addq.w  #1,d5
+        move.w  blk_count,d3
+        add.w   #MAX_WIN,d3
+        cmp.w   d3,d5
+        blo.s   .each
+        move.l  (sp)+,d5
+        moveq   #0,d4                           ; (Z set)
+        rts
+
+; What is among the apps': D5 = 0 … MAX_WIN−1 window D5's app's room (window A3's not), then the
+; blocks MemAlloc gave → D3 its start, D4 its end, Z set if it is nothing
+occupant:
+        move.l  a0,-(sp)
+        cmp.w   #MAX_WIN,d5
+        bhs.s   .block
+        move.w  d5,d3
+        mulu.w  #W_SIZE,d3
+        lea     wins,a0
+        add.l   d3,a0
+        tst.w   W_FLAGS(a0)
+        beq.s   .none
         cmp.w   #KIND_APP,W_KIND(a0)
-        bne.s   .noroom
+        bne.s   .none
         cmp.l   a0,a3
-        beq.s   .noroom
-        move.l  W_APPLEN(a0),d3
-        beq.s   .noroom
-        add.l   W_APP(a0),d3                    ; (Z clear: never 0)
+        beq.s   .none
+        move.l  W_APP(a0),d3
+        move.l  W_APPLEN(a0),d4
+        beq.s   .out                            ; (Z set)
+        add.l   d3,d4                           ; (Z clear: never 0)
+.out:   move.l  (sp)+,a0                        ; (the flags kept)
         rts
-.noroom:
-        moveq   #0,d3                           ; (Z set, whatever said there was none)
+.block: move.w  d5,d3
+        sub.w   #MAX_WIN,d3
+        cmp.w   blk_count,d3
+        bhs.s   .none
+        mulu.w  #BLK_SIZE,d3
+        lea     blks,a0
+        add.l   d3,a0
+        move.l  BLK_ADDR(a0),d3
+        move.l  BLK_LEN(a0),d4
+        add.l   d3,d4
+        bra.s   .out
+.none:  moveq   #0,d4
+        bra.s   .out
+
+; MemAlloc and MemFree for the apps (MemHook): D0 = 0 a block of D1 bytes (−1: → D0 the most there
+; is in one) among the apps' memory, D2 bit 0 cleared → D0 its address or 0; D0 = 1 block A0 freed
+; → D0 = 0 or −1. An app's blocks are its window's, freed when the window closes
+nos_mem:
+        movem.l d1-d7/a0-a6,-(sp)
+        sub.l   a3,a3                           ; (every app's room taken, the caller's too)
+        tst.l   d0
+        bne.s   .free
+        cmp.l   #-1,d1
+        bne.s   .size
+        bsr     pool_most
+        bra     .out
+.size:  add.l   #15,d1
+        and.b   #$F0,d1
+        tst.l   d1
+        bne.s   .some
+        moveq   #16,d1
+.some:  cmp.w   #MAX_BLK,blk_count
+        bhs.s   .no
+        bsr     pool_top                        ; → A1
+        bmi.s   .no
+        move.w  blk_count,d0                    ; its window's
+        mulu.w  #BLK_SIZE,d0
+        lea     blks,a0
+        add.l   d0,a0
+        move.l  a1,BLK_ADDR(a0)
+        move.l  d1,BLK_LEN(a0)
+        move.l  calling,BLK_OWNER(a0)
+        addq.w  #1,blk_count
+        btst    #0,d2
+        beq.s   .given
+        move.l  a1,a0                           ; cleared
+        move.l  d1,d0
+        lsr.l   #4,d0
+        bra.s   .ct
+.clear: clr.l   (a0)+
+        clr.l   (a0)+
+        clr.l   (a0)+
+        clr.l   (a0)+
+.ct:    subq.l  #1,d0
+        bpl.s   .clear
+.given: move.l  a1,d0
+        bra.s   .out
+.no:    moveq   #0,d0
+        bra.s   .out
+.free:  lea     blks,a1
+        move.w  blk_count,d1
+        bra.s   .next
+.find:  cmp.l   BLK_ADDR(a1),a0
+        beq.s   .found
+        lea     BLK_SIZE(a1),a1
+.next:  dbf     d1,.find
+        moveq   #-1,d0
+        bra.s   .out
+.found: bsr.s   blk_drop
+        moveq   #0,d0
+.out:   movem.l (sp)+,d1-d7/a0-a6
+        rts
+
+; The block at A1 in blks out of it: the last in its place
+blk_drop:
+        movem.l d0/a0,-(sp)
+        subq.w  #1,blk_count
+        move.w  blk_count,d0
+        mulu.w  #BLK_SIZE,d0
+        lea     blks,a0
+        add.l   d0,a0
+        move.l  BLK_ADDR(a0),BLK_ADDR(a1)
+        move.l  BLK_LEN(a0),BLK_LEN(a1)
+        move.l  BLK_OWNER(a0),BLK_OWNER(a1)
+        movem.l (sp)+,d0/a0
+        rts
+
+; Window A3's blocks (MemAlloc) freed: its app's gone
+blk_free_all:
+        movem.l d0/a1,-(sp)
+        lea     blks,a1
+        moveq   #0,d0
+.each:  cmp.w   blk_count,d0
+        bhs.s   .done
+        cmp.l   BLK_OWNER(a1),a3
+        bne.s   .next
+        bsr.s   blk_drop                        ; (the last now here: looked at again)
+        bra.s   .each
+.next:  addq.w  #1,d0
+        lea     BLK_SIZE(a1),a1
+        bra.s   .each
+.done:  movem.l (sp)+,d0/a1
         rts
 
 ; Window A3's app called: D0 = what happened (EV_…), D1, D2, D3 its values → D0 = its answer
@@ -3992,9 +4189,10 @@ app_event:
         move.l  d4,d0
         move.l  W_APP(a3),a0
         move.l  APP_EVENT(a0),a1
-        move.l  a3,calling                      ; (its alerts are its window's)
+        move.l  calling,-(sp)
+        move.l  a3,calling                      ; (its alerts and memory are its window's)
         jsr     (a1)
-        clr.l   calling
+        move.l  (sp)+,calling
         move.l  a0,app_a0
         move.l  a1,app_a1
         move.l  d0,d4
@@ -9792,7 +9990,7 @@ restart:
         clr.w   busy
         clr.l   edit_pending
         move.l  #3,entry_kind                   ; (NovaOS again: the windows as they were)
-        bra     again
+        jmp     again
 
 ; The desktop's picture (desk_pic) read into desk_pic_buf → desk_has, desk_pw, desk_ph; one that
 ; cannot be read is forgotten
@@ -10333,19 +10531,19 @@ render_panel:
         moveq   #24,d2
         moveq   #24,d3
         moveq   #C_TEXTDIM,d4
-        bsr     fill_rect
+        jsr     fill_rect
         addq.w  #1,d0
         addq.w  #1,d1
         subq.w  #2,d2
         subq.w  #2,d3
         moveq   #C_WHITE,d4
-        bsr     fill_rect
+        jsr     fill_rect
         movem.w (sp)+,d0-d1
 .plain: moveq   #18,d2
         moveq   #18,d3
         move.w  d7,d4
         add.w   #C_SWATCH0,d4
-        bsr     fill_rect
+        jsr     fill_rect
         moveq   #C_WHITE,d4
         bsr     round_corners_c
         addq.w  #1,d7
@@ -10383,7 +10581,7 @@ render_panel:
         move.w  #ROW4_Y,d1
         moveq   #C_TEXT,d2
         moveq   #1,d3
-        bsr     draw_text
+        jsr     draw_text
         move.w  #DOCK_SEG_X,d0
         move.w  #ROW4_Y+16,d1
         moveq   #DOCK_SEG,d2
@@ -10397,7 +10595,7 @@ render_panel:
         move.w  #ROW3_Y,d1
         moveq   #C_TEXT,d2
         moveq   #1,d3
-        bsr     draw_text
+        jsr     draw_text
         move.w  tube,d0
         lsl.w   #2,d0
         lea     tube_names(pc),a0
@@ -10410,7 +10608,7 @@ render_panel:
         move.w  #ROW3_Y,d1
         moveq   #C_TEXT,d2
         moveq   #1,d3
-        bsr     draw_text
+        jsr     draw_text
         move.w  monitor,d0
         lsl.w   #2,d0
         lea     monitor_names(pc),a0
@@ -12788,6 +12986,8 @@ clip_y0:    ds.w    1
 clip_x1:    ds.w    1
 clip_y1:    ds.w    1
 calling:    ds.l    1                           ; the window whose app is being called (app_event)
+blk_count:  ds.w    1                           ; the apps' blocks (MemAlloc) …
+blks:       ds.b    MAX_BLK*BLK_SIZE            ; … in no order
 alert_title: ds.l   1                           ; an app's alert: its title (its app's name) …
 alert_pressed: ds.w 1                           ; … and its button held down (0 none)
 mouse_x:    ds.w    1

@@ -41,6 +41,7 @@ The machine started without a program mounts `HD` as its drive: NovaOS in `syste
 | $0000 1000 – $0000 20FF | The tracker player's state (internal) |
 | $0000 2100 – $0000 FFFF | The supervisor stack, growing down from $0001 0000 |
 | $0001 0000 – $0004 83FF | The text screen's frame buffer, 640 × 360 bytes |
+| $0004 9000 – $0004 9FFF | The program's blocks from MemAlloc (internal) |
 | $0005 0000 – $0009 1FFF | An alert's layout, and what was under a program's (internal) |
 | $0010 0000 – | The program: text, data and BSS. Free after that |
 | – $07FF FFFF | The program's stack, growing down from $0800 0000 |
@@ -128,12 +129,16 @@ hello:  dc.b    "Hello, world!",10,0
 | 47 | AlertDraw | D1, D2 = where, D3 = the button pressed (0 none), D4 = 1 without its edge | The last alert's box drawn on the canvas, for what shows alerts instead (AlertHook). D0 = 0 |
 | 48 | AlertHit | D1, D2 = a point in the last alert's box | D0 = its button there, 0 none |
 | 49 | AlertHook | A0 = a routine, or 0 | Alerts shown by it instead of the ROM: it is called with A0 = the alert's layout (`AL_W`, `AL_H` its box, `AL_COUNT` its buttons) and answers D0 = the button. NovaOS's shows its apps' alerts in windows; a program started clears it |
+| 50 | MemAlloc | D1 = bytes (−1: the most there is), D2 = `MEM_CLEAR` or 0 | A block of memory (below). D0 = its address, on 16 bytes, or 0 if there is not room; with D1 = −1 the most there is in one block |
+| 51 | MemFree | A0 = a block MemAlloc gave | Its memory free again. D0 = 0, or −1 if it is not one |
+| 52 | MemHook | A0 = a routine, or 0 | Memory given by it instead of the ROM: it is called with D0 = 0 for MemAlloc (D1, D2) and 1 for MemFree (A0), and answers as they do. NovaOS's gives its apps theirs; a program started clears it |
 
 - **Drawing and controls (23–38)** draw as NovaOS does, with its proportional font (10 rows a letter, UTF-8; style bit 0 bold, bit 1 each letter 6 wide), on a canvas: a picture in memory, a byte a pixel, which is the text screen until a program gives another. They are for programs and for NovaOS's apps, so that these look like NovaOS. The controls' colours are the theme's eight palette indices (`TH_TEXT`, `TH_TEXTDIM`, `TH_ACCENT`, `TH_ONACCENT`, `TH_BUTTON`, `TH_EDGE`, `TH_WINDOW`, `TH_SHADE` in `nova68.i`), NovaOS's by default: a program with its own palette gives its own with GuiTheme.
 - **WaitVbl** uses `STOP` and sets the interrupt mask to 0 until the call returns. It must not be called from an interrupt routine, and vblank must be enabled in IRQ_ENABLE.
 - **The file functions** go straight to the file interface. Modes and error codes are in [The system, the timer and files](26-system.md).
 - **SetVblHook:** the routine is called with `JSR` from the ROM's vblank routine after the interrupt has been acknowledged, and ends with `RTS`. All registers are saved around the call.
 - **Alert** is a message box, as NovaOS draws its own: the message (UTF-8; a line feed starts a new line, a line too wide for the box is wrapped at a space), a title in bold above it, an icon at the left (`ALERT_INFO`, `ALERT_WARNING`, `ALERT_QUESTION`, `ALERT_ERROR`, or `ALERT_NONE`), and up to four buttons at the bottom right, given as `"Save|Don't Save|Cancel"` (0 or `""`: OK). The first is the default, at the right, on the accent; Return answers it, Esc the last, a click any. The call waits until one is chosen. A program's is drawn in the middle of the canvas (the text screen, unless it gave another), what was under it put back after; with no theme of its own given, in the ROM's palette's colours. In NovaOS an app's is a window of NovaOS's, its app's name its title, while the app waits (see [Apps](36-apps.md)).
+- **MemAlloc** gives a program memory while it runs, so that it need not lay out its free RAM itself: a block from the top of its free RAM down, under the stack's last megabyte, so that the RAM right after its BSS stays as free to use as before (a program that uses both keeps what it takes there below the blocks). Freed blocks are given again; up to 512 at once. Its blocks are gone when it ends, a program started has none. In NovaOS an app's come from the apps' memory, and are freed when its window closes (see [Apps](36-apps.md)).
 
 ## Programs
 
