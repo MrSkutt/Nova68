@@ -43,8 +43,11 @@
   </ItemGroup>
 
   <!-- HD, the drive the page starts with: NovaOS (all of system: its apps, icons, manual, sources)
-       and the examples, every file of them, as hd.zip beside the page; not what a drive keeps of its
-       own (novaos.cfg, the desktop saved, a Mac's .DS_Store, Python's caches) -->
+       and the examples, every file of them, as hd.dat beside the page; not what a drive keeps of its
+       own (novaos.cfg, the desktop saved, a Mac's .DS_Store, Python's caches).
+       The .dat files are zips with every byte XOR $68: a web filter at work can stop a file served
+       as a zip (by its name, its type, or its first bytes PK), and these look like nothing in
+       particular; main.js turns them back into the zip before reading them -->
   <Target Name="PackExamples" AfterTargets="Publish">
     <PropertyGroup>
       <ExamplesDir>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../HD'))</ExamplesDir>
@@ -60,14 +63,31 @@
     <RemoveDir Directories="$(ExamplesStage)" />
     <Copy SourceFiles="@(SystemFile)" DestinationFiles="@(SystemFile->'$(ExamplesStage)/system/%(RecursiveDir)%(Filename)%(Extension)')" />
     <Copy SourceFiles="@(ExampleFile)" DestinationFiles="@(ExampleFile->'$(ExamplesStage)/examples/%(RecursiveDir)%(Filename)%(Extension)')" />
-    <ZipDirectory SourceDirectory="$(ExamplesStage)" DestinationFile="$(PublishDir)wwwroot/hd.zip" Overwrite="true" />
-    <!-- The include files, for building opened sources: sdk.zip -->
+    <ZipDirectory SourceDirectory="$(ExamplesStage)" DestinationFile="$(IntermediateOutputPath)hd.zip" Overwrite="true" />
+    <Scramble Source="$(IntermediateOutputPath)hd.zip" Destination="$(PublishDir)wwwroot/hd.dat" />
+    <!-- The include files, for building opened sources: sdk.dat -->
     <ItemGroup>
       <SdkFile Include="$(MSBuildThisFileDirectory)../../sdk/**/*.i;$(MSBuildThisFileDirectory)../../sdk/**/*.s" />
     </ItemGroup>
     <RemoveDir Directories="$(IntermediateOutputPath)sdk-files" />
     <Copy SourceFiles="@(SdkFile)" DestinationFiles="@(SdkFile->'$(IntermediateOutputPath)sdk-files/%(RecursiveDir)%(Filename)%(Extension)')" />
-    <ZipDirectory SourceDirectory="$(IntermediateOutputPath)sdk-files" DestinationFile="$(PublishDir)wwwroot/sdk.zip" Overwrite="true" />
+    <ZipDirectory SourceDirectory="$(IntermediateOutputPath)sdk-files" DestinationFile="$(IntermediateOutputPath)sdk.zip" Overwrite="true" />
+    <Scramble Source="$(IntermediateOutputPath)sdk.zip" Destination="$(PublishDir)wwwroot/sdk.dat" />
   </Target>
+
+  <!-- Writes the source file out again with every byte XOR $68 (main.js does the same to read it) -->
+  <UsingTask TaskName="Scramble" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Source ParameterType="System.String" Required="true" />
+      <Destination ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var bytes = System.IO.File.ReadAllBytes(Source);
+        for (int i = 0; i < bytes.Length; i++) bytes[i] ^= 0x68;
+        System.IO.File.WriteAllBytes(Destination, bytes);
+      ]]></Code>
+    </Task>
+  </UsingTask>
 
 </Project>

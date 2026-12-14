@@ -25,8 +25,8 @@ public static partial class Program
     private static int s_crtVersion = -1;
     private static bool s_pointerHidden;
 
-    // The drive kept in the browser (IndexedDB, through the page): what differs from hd.zip
-    private static readonly HashSet<string> s_original = new(StringComparer.Ordinal);    // what hd.zip holds
+    // The drive kept in the browser (IndexedDB, through the page): what differs from hd.dat
+    private static readonly HashSet<string> s_original = new(StringComparer.Ordinal);    // what hd.dat holds
     private static Dictionary<string, (long Size, DateTime Time)>? s_kept;              // the drive as last kept
     private static int s_changesSeen;                                                   // the machine's Host.Changes
     private static long s_frames;
