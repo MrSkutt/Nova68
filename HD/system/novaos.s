@@ -4718,7 +4718,9 @@ publish_windows:
         lea     nos_info+NI_LIST,a2
         move.w  blk_count,nos_info+NI_BLOCKCOUNT
         moveq   #0,d2
-.each:  clr.w   WI_KIND(a2)
+.each:  clr.w   WI_KIND(a2)                     ; (a window closed: no memory either)
+        clr.l   WI_ROOM(a2)
+        clr.l   WI_ROOMSIZE(a2)
         clr.l   WI_BLOCKS(a2)
         tst.w   W_FLAGS(a3)
         beq     .next

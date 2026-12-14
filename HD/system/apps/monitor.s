@@ -615,6 +615,8 @@ draw_memory:
         moveq   #0,d6
 .app:   cmp.w   NI_WINDOWS(a5),d6
         bhs.s   .apps
+        tst.w   WI_KIND(a4)                     ; (its window open)
+        beq.s   .nextapp
         move.l  WI_ROOMSIZE(a4),d1
         beq.s   .nextapp
         move.l  WI_ROOM(a4),d0
@@ -634,6 +636,14 @@ draw_memory:
         lea     BI_SIZE(a4),a4
 .nextblock:
         dbf     d6,.block
+        move.l  NI_POOL(a5),d0                  ; after the pool: the stack's, the system's
+        add.l   NI_POOLSIZE(a5),d0
+        move.l  NI_RAM(a5),d1
+        sub.l   d0,d1
+        ble.s   .framed
+        moveq   #C_GREYDARK,d5
+        bsr     segment
+.framed:
         moveq   #PAD-1,d1                       ; framed
         move.l  d7,d2
         subq.l  #1,d2
@@ -652,11 +662,11 @@ draw_memory:
         lea     txt_m_apps,a0
         bsr     used_by_apps                    ; → D0
         bsr     legend
-        moveq   #C_WHITE,d5
+        moveq   #C_TRACK,d5                     ; free: what the apps have not of their pool
         lea     txt_m_free,a0
-        move.l  NI_RAM(a5),d0
-        sub.l   NI_POOL(a5),d0
-        sub.l   NI_POOLSIZE(a5),d0
+        bsr     used_by_apps
+        neg.l   d0
+        add.l   NI_POOLSIZE(a5),d0
         bra     legend
 
 ; The bytes from D0, D1 of them, as a part of the bar (whose top is D7) in colour D5
@@ -717,8 +727,11 @@ used_by_apps:
         moveq   #0,d1
 .each:  cmp.w   NI_WINDOWS(a5),d1
         bhs.s   .done
+        tst.w   WI_KIND(a0)                     ; (its window open)
+        beq.s   .closed
         add.l   WI_ROOMSIZE(a0),d0
         add.l   WI_BLOCKS(a0),d0
+.closed:
         lea     WI_SIZE(a0),a0
         addq.w  #1,d1
         bra.s   .each

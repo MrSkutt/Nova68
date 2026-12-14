@@ -158,6 +158,7 @@ public class MemoryTests
             m.Input.KeyDown(0x1A); Frames(2);
             m.Input.KeyUp(0x1A); m.Input.KeyUp(0xE3); Frames(10);
             Assert.Equal(0, m.Bus.Read16(info + 168));                          // none now
+            Assert.Equal((0u, 0u), (m.Bus.Read32(info + 172 + 52 + 8), m.Bus.Read32(info + 172 + 52 + 48)));   // its window's room and blocks gone too
             Open();
             Assert.Equal(2u, L(2));
             Assert.Equal((block, most), (L(0), L(1)));                          // the same again: none left behind
