@@ -50,6 +50,9 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdTrackRead = 25;  // Arg0 = a tracker song (.amostrk), "" a new one, Arg1 = a buffer, Arg2 = its size → the image's length (as much as fits copied), or an error
     public const uint CmdTrackWrite = 26; // Arg0 = a path, Arg1 = an image → 0: its song saved there as an .amostrk
     public const uint CmdTrackSong = 27;  // Arg0 = an image, Arg1 = a buffer, Arg2 = its size → what it asks to be played as an .n68s's length (as much as fits copied), or an error
+    public const uint CmdTrackInsts = 28; // Arg0 = an image (room for the largest), Arg1 = a tracker song → its instruments the image's: its new length, or an error
+    public const uint CmdTrackInstGet = 29; // Arg0 = an image, Arg1 = an instrument (from 1), Arg2 = a block (64 bytes) → 0: its parameters there
+    public const uint CmdTrackInstSet = 30; // Arg0 = an image (room for the largest), Arg1 = an instrument (0: a new one), Arg2 = a block → its number: the parameters given it
 
     public const uint ModeRead = 0;
     public const uint ModeWrite = 1;     // create or empty
@@ -183,6 +186,43 @@ public sealed class HostInterface : IDevice, IDisposable
         return song.Length;
     }
 
+    // An image's room, as much as the largest takes (TrackRoom): not all in RAM, or not an image → 0
+    private const int TrackRoom = 0x1002800 + 0x100000, InstBlock = 64;
+    private bool TrackRoomAt(uint address) =>
+        TrackLength(address) > 0 && address <= _ram.Length - (uint)TrackRoom;
+
+    private int TrackInsts(uint imageAddress, uint pathAddress)
+    {
+        if (_root is null) return ErrNoDrive;
+        if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
+        if (Resolve(path) is not { } full) return ErrAccess;
+        if (!System.IO.File.Exists(full)) return ErrNotFound;
+        if (!TrackRoomAt(imageAddress)) return ErrBadArgument;
+        try { return Tracks!.TakeInstruments(_ram.AsSpan((int)imageAddress, TrackRoom), full); }
+        catch (Exception e) when (e is FormatException or IOException or System.Text.Json.JsonException) { return ErrNotSong; }
+    }
+
+    private int TrackInstGet(uint imageAddress, uint number, uint block)
+    {
+        if (TrackLength(imageAddress) is var length && length == 0) return ErrBadArgument;
+        if (block > _ram.Length - (uint)InstBlock) return ErrBadArgument;
+        try { Tracks!.GetInstrument(_ram.AsSpan((int)imageAddress, length), (int)number, _ram.AsSpan((int)block, InstBlock)); }
+        catch (Exception e) when (e is FormatException or ArgumentException or System.Text.Json.JsonException) { return ErrBadArgument; }
+        return 0;
+    }
+
+    private int TrackInstSet(uint imageAddress, uint number, uint block)
+    {
+        if (!TrackRoomAt(imageAddress)) return ErrBadArgument;
+        if (block > _ram.Length - (uint)InstBlock) return ErrBadArgument;
+        try
+        {
+            var settings = _ram.AsSpan((int)block, InstBlock).ToArray();      // (the block may lie in the image's room)
+            return Tracks!.SetInstrument(_ram.AsSpan((int)imageAddress, TrackRoom), (int)number, settings);
+        }
+        catch (Exception e) when (e is FormatException or ArgumentException or System.Text.Json.JsonException) { return ErrBadArgument; }
+    }
+
     private int SongInfo(uint pathAddress, uint buffer, uint size)
     {
         if (_root is null) return ErrNoDrive;
@@ -304,6 +344,9 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdTrackRead => TrackRead(_arg0, _arg1, _arg2),
                 CmdTrackWrite => TrackWrite(_arg0, _arg1),
                 CmdTrackSong => TrackSong(_arg0, _arg1, _arg2),
+                CmdTrackInsts => TrackInsts(_arg0, _arg1),
+                CmdTrackInstGet => TrackInstGet(_arg0, _arg1, _arg2),
+                CmdTrackInstSet => TrackInstSet(_arg0, _arg1, _arg2),
                 _ => ErrBadCommand,
             };
         }

@@ -92,14 +92,55 @@ public class TrackFilesTests
             Assert.Equal(TrackerCell.NoteOff, song.Patterns[1][0, 0].Note);
             Assert.Contains("\"--- .. .. ...|C#4 01 20 A04|--- .. .. ...|--- .. .. ...\"", File.ReadAllText(file));
 
-            // From position 0, row 5: the first pattern from its sixth row, then pattern 1
+            // From position 0, row 5: all of it, the ROM's player starting there
             BinaryPrimitives.WriteUInt16BigEndian(image.AsSpan(TrackFiles.HPlayB), 5);
             var n68s = tracks.Compile(image, null)!;
-            Assert.Equal(2, BinaryPrimitives.ReadUInt16BigEndian(n68s.AsSpan(0x0C)));          // two positions
-            var first = (int)BinaryPrimitives.ReadUInt32BigEndian(n68s.AsSpan((int)BinaryPrimitives.ReadUInt32BigEndian(n68s.AsSpan(0x18))
-                + 4 * BinaryPrimitives.ReadUInt16BigEndian(n68s.AsSpan((int)BinaryPrimitives.ReadUInt32BigEndian(n68s.AsSpan(0x14))))));
-            Assert.Equal(59, BinaryPrimitives.ReadUInt16BigEndian(n68s.AsSpan(first)));      // 64 − 5 rows
-            Assert.Equal(61, n68s[first + 2 + 1 * 8]);                                        // its first row: the note
+            int R16(int at) => BinaryPrimitives.ReadUInt16BigEndian(n68s.AsSpan(at));
+            Assert.Equal(2, R16(0x0C));                                                     // two positions
+            Assert.Equal((0, 5), (R16(TrackFiles.StartAt), R16(TrackFiles.StartAt + 2)));
+            var table = (int)BinaryPrimitives.ReadUInt32BigEndian(n68s.AsSpan(0x18));
+            var first = (int)BinaryPrimitives.ReadUInt32BigEndian(n68s.AsSpan(table));     // pattern 0, as it is
+            Assert.Equal(64, R16(first));
+            Assert.Equal(61, n68s[first + 2 + (5 * 4 + 1) * 8]);                            // row 5, channel 2
+        }
+        finally { File.Delete(file); File.Delete(Path.ChangeExtension(file, ".n68s")); }
+    }
+
+    [Fact]
+    public void A_new_song_takes_another_songs_instruments_and_one_is_changed_where_it_was_changed()
+    {
+        var tracks = new TrackFiles();
+        var room = new byte[TrackFiles.RestAt + TrackFiles.RestMax];
+        tracks.Read(null, "")!.CopyTo(room, 0);
+        Assert.Equal(0, BinaryPrimitives.ReadUInt16BigEndian(room.AsSpan(TrackFiles.HInstruments)));
+        var neon = Path.Combine(Root(), "HD", "examples", "asm", "music", "neon_drive.amostrk");
+        var length = tracks.TakeInstruments(room, neon);
+        Assert.Equal(length, tracks.Length(room));
+        var theirs = TrackerSong.Load(neon).Instruments;
+        Assert.Equal(theirs.Count, BinaryPrimitives.ReadUInt16BigEndian(room.AsSpan(TrackFiles.HInstruments)));
+        Assert.Equal(theirs[0].Name, System.Text.Encoding.UTF8.GetString(room, TrackFiles.NamesAt, theirs[0].Name.Length));
+
+        // Instrument 1's parameters, its volume and attack changed: only they, the rest as they were
+        var block = new byte[TrackFiles.InstBlock];
+        tracks.GetInstrument(room, 1, block);
+        int Value(int at) => (short)BinaryPrimitives.ReadUInt16BigEndian(block.AsSpan(at));
+        Assert.Equal((int)Math.Round(theirs[0].Volume * 100), Value(2));
+        Assert.Equal((int)Math.Round(theirs[0].Attack), Value(10));
+        BinaryPrimitives.WriteInt16BigEndian(block.AsSpan(2), 77);
+        BinaryPrimitives.WriteInt16BigEndian(block.AsSpan(10), 250);
+        BinaryPrimitives.WriteInt16BigEndian(block.AsSpan(0), 4);                       // a sine
+        Assert.Equal(1, tracks.SetInstrument(room, 1, block));
+        Assert.Equal(theirs.Count + 1, tracks.SetInstrument(room, 0, block));            // and a new one after them
+        var file = Temp();
+        try
+        {
+            tracks.Write(room, file);
+            var mine = TrackerSong.Load(file).Instruments;
+            Assert.Equal(theirs.Count + 1, mine.Count);
+            Assert.Equal((0.77, 250.0, "Sine"), (mine[0].Volume, mine[0].Attack, mine[0].Wave));
+            mine[0].Volume = theirs[0].Volume; mine[0].Attack = theirs[0].Attack; mine[0].Wave = theirs[0].Wave;
+            Assert.Equal(System.Text.Json.JsonSerializer.Serialize(theirs[0]), System.Text.Json.JsonSerializer.Serialize(mine[0]));
+            Assert.Equal(System.Text.Json.JsonSerializer.Serialize(theirs.Skip(1)), System.Text.Json.JsonSerializer.Serialize(mine.Skip(1).Take(theirs.Count - 1)));
         }
         finally { File.Delete(file); File.Delete(Path.ChangeExtension(file, ".n68s")); }
     }

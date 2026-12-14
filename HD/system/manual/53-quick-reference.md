@@ -352,6 +352,9 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_TRACKREAD` | `25` | ARG0 = a tracker song (.amostrk), "" a new one, ARG1 = a buffer, ARG2 = |
 | `HOST_TRACKWRITE` | `26` | ARG0 = a path, ARG1 = an image → 0: its song saved there (.amostrk) |
 | `HOST_TRACKSONG` | `27` | ARG0 = an image, ARG1 = a buffer, ARG2 = its size → what the image asks to |
+| `HOST_TRACKINSTS` | `28` | ARG0 = an image (TRK_SIZE of room), ARG1 = a tracker song → its instruments |
+| `HOST_TRACKINSTGET` | `29` | ARG0 = an image, ARG1 = an instrument (from 1), ARG2 = a block (IP_SIZE) |
+| `HOST_TRACKINSTSET` | `30` | ARG0 = an image (TRK_SIZE of room), ARG1 = an instrument (0: a new one |
 | `ERR_NOT_FOUND` | `-1` |  |
 | `ERR_BAD_HANDLE` | `-2` |  |
 | `ERR_ACCESS` | `-3` |  |
@@ -416,6 +419,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `ROM_FORMHIT` | `41` | A0 = a form, D1, D2 = a point → D0 = the id there (0 none), in its upper |
 | `ROM_FORMFIND` | `42` | A0 = a form, D1 = an id → D0 = its control (CTL_…), or 0 |
 | `ROM_GFXCANVASGET` | `43` | D1 = 0 → D0 = the canvas's pixels (its top left), 1 its bytes a line, |
+| `ROM_MUSICMUTE` | `44` | D1 = the channels the song plays not heard (bit n: channel n), 0 all |
 | `FORM_MAGIC` | `0` | L  "NFRM" |
 | `FORM_VERSION` | `4` | W  1 |
 | `FORM_W` | `6` | W  its size: the window's contents |
@@ -593,6 +597,27 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `TRK_PLAYSONG` | `0` |  |
 | `TRK_PLAYPATTERN` | `1` | looped |
 | `TRK_PLAYNOTE` | `2` | on the first channel, let go after 4 rows |
+| `IP_WAVE` | `0` | 0 Pulse, Square, Triangle, Sawtooth, Sine, Noise, Sample, PulseSaw, |
+| `IP_VOLUME` | `2` | percent |
+| `IP_WIDTH` | `4` | the pulse's width, percent 1–99 |
+| `IP_PWM` | `6` | its modulation, percent 0–49 … |
+| `IP_PWMRATE` | `8` | … at tenths of Hz |
+| `IP_ATTACK` | `10` | ms 1–5000 |
+| `IP_DECAY` | `12` | ms |
+| `IP_SUSTAIN` | `14` | percent |
+| `IP_RELEASE` | `16` | ms |
+| `IP_FILTER` | `18` | 0 Off, Low, High, 3 Band |
+| `IP_CUTOFF` | `20` | Hz 20–18000 |
+| `IP_RESONANCE` | `22` | percent |
+| `IP_VIBRATO` | `24` | cents 0–200 … |
+| `IP_VIBRATE` | `26` | … at tenths of Hz |
+| `IP_PAN` | `28` | −100 left – 100 right |
+| `IP_OSC2` | `30` | the second oscillator: 0 Off, Pulse, Square, Triangle, Sawtooth, Sine, 6 Noise |
+| `IP_SEMI` | `32` | its semitones −24 – 24 |
+| `IP_DETUNE` | `34` | its cents −100 – 100 |
+| `IP_MIX` | `36` | its part in the sound, percent |
+| `IP_NAME` | `40` | 24 B: the instrument's name (UTF-8, ending with 0) |
+| `IP_SIZE` | `64` |  |
 | `MODE_READ` | `0` |  |
 | `MODE_WRITE` | `1` | create or empty |
 | `MODE_READWRITE` | `2` | existing file |

@@ -38,6 +38,23 @@ ASK_H           equ     92
 BTN_W           equ     82
 BTN_H           equ     22
 NOTE_TOP        equ     119                     ; the highest note the keys play (B-8)
+IP_ROWS         equ     7                       ; the instrument's page: its parameters in three columns …
+IP_ROW_H        equ     17
+IP_COL_W        equ     166
+IP_LABEL_W      equ     62                      ; … each a label, then a stepper
+IP_STEP_W       equ     100
+IP_COUNT        equ     19
+NEWI_W          equ     110                     ; its New Instrument button
+; a parameter's entry in ip_table
+IPT_AT          equ     0                       ; W  its place in the block (IP_…)
+IPT_MIN         equ     2
+IPT_MAX         equ     4
+IPT_STEP        equ     6                       ; W  a press …
+IPT_BIG         equ     8                       ; W  … with Shift
+IPT_KIND        equ     10                      ; W  0 whole, 1 tenths, 2 a choice
+IPT_LABEL       equ     12                      ; L
+IPT_UNIT        equ     16                      ; L  its unit, or the choices one after another
+IPT_SIZE        equ     20
 
 ; the place in the keep block (APP_KEEP) of what NovaOS keeps: the file's path first, then
 K_POS           equ     PATH                    ; W  the position
@@ -72,6 +89,7 @@ C_FX            equ     60
 ; the keys it uses beyond nova68.i's
 KEY_TAB         equ     $2B
 KEY_F1          equ     $3A
+KEY_F3          equ     $3C
 KEY_F6          equ     $3F
 KEY_F7          equ     $40
 KEY_F8          equ     $41
@@ -126,10 +144,14 @@ M_UP            equ     14
 M_DOWN          equ     15
 M_INSROW        equ     16
 M_DELROW        equ     17
+M_TAKEINST      equ     18
+M_INSTVIEW      equ     19
+M_NEWINST       equ     20
 
 ; what the file sheet is for, and what comes after the question about changes
 S_OPEN          equ     1
 S_SAVE          equ     2
+S_INSTS         equ     3
 ASK_CLOSE       equ     0
 ASK_OPEN        equ     1
 ASK_NEW         equ     2
@@ -248,6 +270,7 @@ read_song:
         clr.w   rcount
         clr.w   upos
         clr.l   msg
+        clr.w   iblock_for
         bsr     tidy
         moveq   #0,d0
         bra.s   .done
@@ -306,6 +329,8 @@ open_sheet:
 
 ; The sheet chose A0 (D1 what for)
 fs_chosen:
+        cmp.w   #S_INSTS,d1
+        beq     take_insts
         cmp.w   #S_OPEN,d1
         bne.s   .save
         lea     pend,a1
@@ -373,6 +398,7 @@ is_song:
 close:  tst.w   modified
         bne.s   .ask
         bsr     stop
+        bsr     unmute
         bra     none
 .ask:   move.w  #ASK_CLOSE,ask_then
         move.w  #1,asking
@@ -381,7 +407,8 @@ close:  tst.w   modified
 
 ; NovaOS makes way for a program: the changes saved (a song without a file in a new one at the
 ; drive's top), where it was kept
-leave:  move.w  pos,keep+K_POS
+leave:  bsr     unmute
+        move.w  pos,keep+K_POS
         move.w  row,keep+K_ROW
         move.w  chan,keep+K_CHAN
         move.w  col,keep+K_COL
@@ -583,7 +610,12 @@ draw:   move.w  d1,win_w
         rom     ROM_GFXCLIP
         bsr     draw_top
         bsr     draw_order
+        tst.w   view
+        bne.s   .inst
         bsr     draw_pattern
+        bra.s   .status
+.inst:  bsr     draw_inst
+.status:
         bsr     draw_status
         tst.w   asking
         beq     none
@@ -890,10 +922,19 @@ draw_pattern:
         moveq   #1,d1
         bsr     decimal
         clr.b   (a1)
-        lea     lbl_buf,a0
+        moveq   #C_TEXTDIM,d3                   ; muted: red, and said
+        move.w  left_ch,d2
+        add.w   d7,d2
+        move.l  mute,d1
+        btst    d2,d1
+        beq.s   .heard
+        lea     txt_muted,a0
+        bsr     append
+        clr.b   (a1)
+        moveq   #C_RED,d3
+.heard: lea     lbl_buf,a0
         bsr     chan_x                          ; → D1
         moveq   #TOP_H+3,d2
-        moveq   #C_TEXTDIM,d3
         moveq   #STYLE_FIXED,d4
         rom     ROM_GFXTEXT
         addq.w  #1,d7
@@ -1059,9 +1100,16 @@ play_here:
         beq.s   .done
         cmp.w   #PL_NOTE,playing
         beq.s   .done
-        move.w  playpos,d0
+        cmp.w   #PL_PATTERN,playing
+        bne.s   .song
+        bsr     cur_pat
+        cmp.w   playpat,d0
+        bne.s   .no
+        bra.s   .row
+.song:  move.w  playpos,d0
         cmp.w   pos,d0
         bne.s   .no
+.row:
         moveq   #0,d0
         cmp.w   playrow,d4
         beq.s   .done
@@ -1297,7 +1345,14 @@ press:  move.l  d1,d5
         cmp.l   d0,d6
         bge     none
         cmp.l   #ORD_W,d5                       ; the order list: a position chosen
-        bge.s   .grid
+        bge.s   .right
+        bra.s   .order
+.right: tst.w   view                            ; the instrument's page
+        bne     inst_press
+        cmp.l   #TOP_H+HEAD_H,d6                ; a channel's number: muted, or alone (Shift)
+        blt     mute_press
+        bra     .grid
+.order:
         move.l  d6,d0
         sub.l   #TOP_H+2,d0
         bmi     none
@@ -1447,7 +1502,11 @@ press_ctl:
         add.l   d1,d3
         sub.l   #14,d3
         cmp.l   d3,d5
-        blt     none
+        bge.s   .more
+        cmp.w   #ID_INST,10(a2)                 ; the instrument's name: its page
+        beq     toggle_view
+        bra     none
+.more:
         moveq   #1,d0
         bra.s   .act
 .less:  moveq   #-1,d0
@@ -1535,11 +1594,14 @@ control:
         bsr     step_word
         bsr     clamp_row
         bsr     changed
+        bsr     restructured
         bra     redraw
 .song:  bsr     step_word                       ; the song's: a change
         bsr     changed
+        bsr     restructured
         bra     redraw
 .own:   bsr     step_word
+        clr.w   iblock_for                      ; (another instrument: its page read again)
         bra     redraw
 
 ; The word at A1 changed by D0, kept within D1 – D2
@@ -1574,6 +1636,10 @@ key:    move.l  d3,d4
         bne     cmd_keys
         btst    #2,d4                           ; Alt: saving
         bne     alt_keys
+        cmp.w   #KEY_F3,d0                      ; F3: the instrument's page, or the pattern again
+        beq     toggle_view
+        tst.w   view
+        bne     inst_keys
         cmp.w   #KEY_UP,d0
         bne.s   .down
         moveq   #-1,d1
@@ -2230,6 +2296,7 @@ ins_pos:
 .put:   addq.w  #1,TRK_NPOS(a0)
         addq.w  #1,pos
         bsr     changed
+        bsr     restructured
         bsr     tidy
         bra     redraw
 
@@ -2250,6 +2317,7 @@ del_pos:
         bra.s   .move
 .done:  subq.w  #1,TRK_NPOS(a0)
         bsr     changed
+        bsr     restructured
         bsr     tidy
         bra     redraw
 
@@ -2297,6 +2365,7 @@ make_pat:
         add.w   d0,d0
         move.w  d6,(a1,d0.w)
         bsr     changed
+        bsr     restructured
         bsr     tidy
         bra     redraw
 
@@ -2331,6 +2400,10 @@ keep_undo:
         addq.w  #1,ucount
 .full:  clr.w   rcount
         clr.l   last_cell
+        tst.w   relive                          ; (heard while it plays)
+        bne.s   .heard
+        move.w  #1,relive
+.heard:
         movem.l (sp)+,d0-d1/a0-a2
         rts
 
@@ -2361,6 +2434,7 @@ redo:   tst.w   rcount
 undone: clr.l   last_cell
         clr.w   sel_on
         bsr     changed
+        move.w  #1,relive                       ; (its rows the same: its cells heard)
         bsr     tidy
         bra     redraw
 
@@ -2444,6 +2518,11 @@ start:  movem.l d0-d3/a0,-(sp)
         bmi.s   .cannot
         cmp.l   #SONG_MAX,d0
         bhi.s   .cannot
+        move.l  mute,d1                         ; the channels muted, but for a note
+        cmp.w   #PL_NOTE,d3
+        bne.s   .muted
+        moveq   #0,d1
+.muted: rom     ROM_MUSICMUTE
         move.l  song,a0
         moveq   #1,d1                           ; (again at the end, but a note)
         cmp.w   #PL_NOTE,d3
@@ -2454,10 +2533,10 @@ start:  movem.l d0-d3/a0,-(sp)
         bne.s   .cannot
         movem.l (sp),d0-d3
         move.w  d3,playing
-        move.w  pos,playpos
-        move.w  d2,playfrom                     ; (the first row heard)
-        move.w  pos,playfrompos
+        move.w  d1,playpos                      ; (the song's: its position; a pattern's: which)
+        move.w  d1,playpat
         move.w  #-1,playrow
+        clr.w   relive
         moveq   #0,d0
         bra.s   .done
 .cannot:
@@ -2492,10 +2571,14 @@ stop:   tst.w   playing
         beq.s   .done
         rom     ROM_MUSICSTOP
         clr.w   playing
+        bsr     unmute                          ; (another's song all heard)
 .done:  rts
 
-; Each frame: where the song is; the cursor follows it while not editing
-tick:   tst.w   playing
+; Each frame: what was changed heard, where the song is; the cursor follows it while not editing
+tick:   tst.w   relive
+        beq.s   .where
+        bsr     live
+.where: tst.w   playing
         beq     none
         rom     ROM_MUSICPOS
         tst.l   d0
@@ -2503,15 +2586,10 @@ tick:   tst.w   playing
         cmp.w   #PL_NOTE,playing
         beq     none
         move.l  d0,d1
-        swap    d1                              ; the position heard, from the first played
+        swap    d1                              ; the position heard (a pattern's: the one it is)
         cmp.w   #PL_PATTERN,playing
-        bne.s   .song
-        move.w  playfrompos,d1
-        bra.s   .row
-.song:  tst.w   d1
-        bne.s   .later
-        add.w   playfrom,d0                     ; (the first started at a row)
-.later: add.w   playfrompos,d1
+        bne.s   .row
+        move.w  playpat,d1
 .row:   cmp.w   playpos,d1
         bne.s   .moved
         cmp.w   playrow,d0
@@ -2520,15 +2598,516 @@ tick:   tst.w   playing
         move.w  d0,playrow
         tst.w   edit
         bne     redraw
-        move.l  image,a0                        ; not editing: the cursor with it
+        tst.w   view
+        bne     redraw
+        cmp.w   #PL_PATTERN,playing             ; not editing: the cursor with it (a pattern's: shown)
+        bne.s   .follow
+        bsr     cur_pat
+        cmp.w   playpat,d0
+        bne     redraw
+        move.w  playrow,row
+        bsr     clamp_row
+        bra     redraw
+.follow:
+        move.l  image,a0
         cmp.w   TRK_NPOS(a0),d1
         bhs     redraw
         move.w  d1,pos
-        move.w  d0,row
+        move.w  playrow,row
         clr.w   sel_on
         bsr     tidy
         bra     redraw
 .ended: clr.w   playing
+        bsr     unmute
+        bra     redraw
+
+; What was changed heard while the song or a pattern plays: the pattern's cells put into the song
+; playing (relive 1), or the song made again from the row after the one heard (2: its rows, the
+; order, the speed, the instruments … changed)
+live:   movem.l d0-d3/a0,-(sp)
+        move.w  relive,d3
+        clr.w   relive
+        cmp.w   #PL_SONG,playing
+        beq.s   .on
+        cmp.w   #PL_PATTERN,playing
+        bne.s   .done
+.on:    cmp.w   #1,d3
+        bne.s   .again
+        move.l  image,a0
+        btst    #0,TRK_FLAGS+1(a0)              ; (channels with orders of their own: made again)
+        bne.s   .again
+        bsr     cur_pat
+        bsr     patch_pattern
+        beq.s   .done
+.again: moveq   #0,d2
+        move.w  playrow,d2
+        addq.w  #1,d2
+        cmp.w   #PL_PATTERN,playing
+        beq.s   .pattern
+        moveq   #TRK_PLAYSONG,d0
+        moveq   #0,d1
+        move.w  playpos,d1
+        moveq   #PL_SONG,d3
+        bra.s   .start
+.pattern:
+        moveq   #TRK_PLAYPATTERN,d0
+        moveq   #0,d1
+        move.w  playpat,d1
+        moveq   #PL_PATTERN,d3
+.start: bsr     start
+.done:  movem.l (sp)+,d0-d3/a0
+        rts
+
+; Pattern D0's cells into the song playing (its .n68s: as many rows, its channels) → Z set if they
+; were (not: its rows differ)
+patch_pattern:
+        movem.l d1-d7/a0-a2,-(sp)
+        moveq   #0,d7
+        move.b  d0,d7
+        move.l  song,a2
+        cmp.w   $0E(a2),d7                      ; (a pattern the song has)
+        bhs.s   .no
+        move.l  $18(a2),d1                      ; its place, by the pattern table
+        move.l  d7,d2
+        lsl.l   #2,d2
+        add.l   d2,d1
+        move.l  (a2,d1.l),d1
+        lea     (a2,d1.l),a0
+        move.l  d7,d0
+        bsr     rows_of
+        cmp.w   (a0)+,d0
+        bne.s   .no
+        move.w  d0,d6
+        subq.w  #1,d6
+        moveq   #0,d5
+        move.w  6(a2),d5                        ; its channels
+        subq.w  #1,d5
+        move.l  d7,d0
+        bsr     pat_addr
+.row:   move.l  a1,a2
+        move.w  d5,d4
+.cell:  move.l  (a2)+,(a0)+
+        move.l  (a2)+,(a0)+
+        dbf     d4,.cell
+        lea     TRK_ROWSIZE(a1),a1
+        dbf     d6,.row
+        moveq   #0,d0
+        bra.s   .done
+.no:    moveq   #1,d0
+.done:  movem.l (sp)+,d1-d7/a0-a2
+        tst.l   d0
+        rts
+
+; Changed what the song plays (not only a pattern's cells): heard made again
+restructured:
+        move.w  #2,relive
+        rts
+
+; ── Muted, alone ────────────────────────────────────────────────────────────
+
+; A press on a channel's number (D5; D4 the keys held): muted, or heard again; with Shift it alone
+; (all heard again, if it was)
+mute_press:
+        move.l  d5,d1
+        sub.l   #ORD_W+1+NUM_W+4-3,d1
+        bmi     none
+        divu.w  #CH_W,d1
+        and.l   #$FFFF,d1
+        cmp.w   shown_chans,d1
+        bhs     none
+        add.w   left_ch,d1
+        bsr     channels
+        cmp.w   d0,d1
+        bhs     none
+        moveq   #0,d2
+        bset    d1,d2                           ; its bit
+        btst    #0,d4
+        bne.s   .alone
+        move.l  mute,d0
+        eor.l   d2,d0
+        bra.s   .set
+.alone: move.l  d2,d0                           ; all but it muted, or all heard if they were
+        not.l   d0
+        cmp.l   mute,d0
+        bne.s   .set
+        moveq   #0,d0
+.set:   move.l  d0,mute
+        cmp.w   #PL_SONG,playing                ; heard at once while the song or a pattern plays
+        beq.s   .now
+        cmp.w   #PL_PATTERN,playing
+        bne     redraw
+.now:   move.l  d0,d1
+        rom     ROM_MUSICMUTE
+        bra     redraw
+
+; All channels heard (stopped, the window closes, NovaOS makes way): another's song is not muted
+unmute: movem.l d0-d1,-(sp)
+        moveq   #0,d1
+        rom     ROM_MUSICMUTE
+        movem.l (sp)+,d0-d1
+        rts
+
+; ── The instrument's page ───────────────────────────────────────────────────
+
+toggle_view:
+        eor.w   #1,view
+        clr.w   iblock_for
+        clr.w   sel_on
+        bra     redraw
+
+; The instrument chosen's parameters in iblock (if they are not there yet) → D0 = 0 if it has
+; them (Z set), not 0 if the song has no instruments
+load_iblock:
+        move.l  a0,-(sp)
+        move.l  image,a0
+        tst.w   TRK_NINST(a0)
+        beq.s   .none
+        move.w  inst,d0
+        cmp.w   iblock_for,d0
+        beq.s   .have
+        move.l  a0,HOST+HOST_ARG0
+        moveq   #0,d0
+        move.w  inst,d0
+        move.l  d0,HOST+HOST_ARG1
+        move.l  #iblock,HOST+HOST_ARG2
+        move.l  #HOST_TRACKINSTGET,HOST+HOST_CMD
+        tst.l   HOST+HOST_RESULT
+        bne.s   .none
+        move.w  inst,iblock_for
+.have:  moveq   #0,d0
+        bra.s   .done
+.none:  moveq   #1,d0
+.done:  move.l  (sp)+,a0
+        tst.l   d0
+        rts
+
+; The page: the instrument's number and name, New Instrument, its parameters in two columns
+draw_inst:
+        moveq   #ORD_W+1,d1
+        moveq   #TOP_H,d2
+        moveq   #0,d3
+        move.w  win_w,d3
+        sub.l   d1,d3
+        moveq   #0,d4
+        move.w  win_h,d4
+        sub.w   #TOP_H+STATUS_H,d4
+        moveq   #C_PANEL,d5
+        rom     ROM_GFXFILL
+        bsr     newi_place
+        lea     txt_newinst,a0
+        moveq   #0,d5
+        rom     ROM_GUIBUTTON
+        bsr     load_iblock
+        bne     .none
+        lea     lbl_buf,a1                      ; "Instrument 01  its name"
+        lea     txt_instno,a0
+        bsr     append
+        moveq   #0,d0
+        move.w  inst,d0
+        bsr     hex2
+        move.b  #' ',(a1)+
+        move.b  #' ',(a1)+
+        lea     iblock+IP_NAME,a0
+        bsr     append
+        clr.b   (a1)
+        lea     lbl_buf,a0
+        moveq   #ORD_W+10,d1
+        moveq   #TOP_H+9,d2
+        moveq   #C_TEXT,d3
+        moveq   #STYLE_BOLD,d4
+        rom     ROM_GFXTEXT
+        moveq   #0,d7                           ; each parameter: its label, its value in a stepper
+.param: bsr     ip_place                        ; → D1, D2, A2
+        move.l  IPT_LABEL(a2),a0
+        moveq   #C_TEXT,d3
+        moveq   #0,d4
+        cmp.w   ip_sel,d7
+        bne.s   .plain
+        moveq   #C_ACCENT,d3
+        moveq   #STYLE_BOLD,d4
+.plain: addq.l  #3,d2
+        rom     ROM_GFXTEXT
+        subq.l  #3,d2
+        bsr     ip_value                        ; → A0
+        add.l   #IP_LABEL_W,d1
+        move.l  #IP_STEP_W,d3
+        moveq   #16,d4
+        rom     ROM_GUISTEPPER
+        addq.w  #1,d7
+        cmp.w   #IP_COUNT,d7
+        blo.s   .param
+        rts
+.none:  lea     txt_noinsts,a0
+        moveq   #ORD_W+10,d1
+        moveq   #TOP_H+40,d2
+        moveq   #C_TEXTDIM,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        lea     txt_noinsts2,a0
+        add.l   #14,d2
+        rom     ROM_GFXTEXT
+        rts
+
+; Parameter D7's place → D1, D2 its label's top left, A2 its entry in ip_table
+ip_place:
+        move.l  d0,-(sp)
+        moveq   #0,d0
+        move.w  d7,d0
+        divu.w  #IP_ROWS,d0                     ; its column, its row in the upper word
+        moveq   #0,d1
+        move.w  d0,d1
+        mulu.w  #IP_COL_W,d1
+        add.l   #ORD_W+10,d1
+        swap    d0
+        moveq   #0,d2
+        move.w  d0,d2
+        mulu.w  #IP_ROW_H,d2
+        add.l   #TOP_H+28,d2
+        lea     ip_table,a2
+        moveq   #0,d0
+        move.w  d7,d0
+        mulu.w  #IPT_SIZE,d0
+        add.l   d0,a2
+        move.l  (sp)+,d0
+        rts
+
+; New Instrument's place → D1 – D4
+newi_place:
+        moveq   #0,d1
+        move.w  win_w,d1
+        sub.l   #NEWI_W+10,d1
+        moveq   #TOP_H+5,d2
+        moveq   #NEWI_W,d3
+        moveq   #20,d4
+        rts
+
+; The value of the parameter A2 (in iblock) as text → A0: its number and unit, or its choice
+ip_value:
+        movem.l d0-d2/a1,-(sp)
+        lea     lbl_buf,a1
+        move.w  IPT_AT(a2),d0
+        lea     iblock,a0
+        move.w  (a0,d0.w),d0
+        cmp.w   #2,IPT_KIND(a2)
+        bne.s   .number
+        move.l  IPT_UNIT(a2),a0                 ; a choice: its name, after those before it
+        bra.s   .find
+.skip:  tst.b   (a0)+
+        bne.s   .skip
+.find:  dbf     d0,.skip
+        bsr     append
+        bra.s   .made
+.number:
+        ext.l   d0
+        bpl.s   .plus
+        move.b  #'-',(a1)+
+        neg.l   d0
+.plus:  moveq   #1,d1
+        cmp.w   #1,IPT_KIND(a2)
+        bne.s   .whole
+        divu.w  #10,d0                          ; tenths
+        bsr     decimal
+        move.b  #'.',(a1)+
+        swap    d0
+        bsr     decimal
+        bra.s   .unit
+.whole: bsr     decimal
+.unit:  move.l  IPT_UNIT(a2),a0
+        bsr     append
+.made:  clr.b   (a1)
+        lea     lbl_buf,a0
+        movem.l (sp)+,d0-d2/a1
+        rts
+
+; A press on the page (D5, D6; D4 the keys held): New Instrument, or a parameter's stepper
+inst_press:
+        move.l  d4,-(sp)
+        bsr     newi_place
+        rom     ROM_GUIHIT
+        tst.l   d0
+        bne.s   .new
+        moveq   #0,d7
+.param: bsr     ip_place
+        add.l   #IP_LABEL_W,d1
+        move.l  #IP_STEP_W,d3
+        moveq   #16,d4
+        rom     ROM_GUIHIT
+        tst.l   d0
+        bne.s   .hit
+        addq.w  #1,d7
+        cmp.w   #IP_COUNT,d7
+        blo.s   .param
+        addq.l  #4,sp
+        bra     none
+.new:   addq.l  #4,sp
+        bra     new_inst
+.hit:   move.w  d7,ip_sel                       ; chosen; at an end of its stepper changed
+        move.l  (sp)+,d4
+        move.l  d5,d2
+        sub.l   d1,d2
+        cmp.l   #14,d2
+        blt.s   .less
+        cmp.l   #IP_STEP_W-14,d2
+        blt     redraw
+        moveq   #1,d0
+        bra     change_param
+.less:  moveq   #-1,d0
+        bra     change_param
+
+; Keys on the page: Up and Down choose a parameter, Left and Right change it (Shift: more), the
+; piano's keys try the instrument, the playing keys play
+inst_keys:
+        cmp.w   #KEY_UP,d0
+        bne.s   .down
+        tst.w   ip_sel
+        beq     none
+        subq.w  #1,ip_sel
+        bra     redraw
+.down:  cmp.w   #KEY_DOWN,d0
+        bne.s   .left
+        cmp.w   #IP_COUNT-1,ip_sel
+        bhs     none
+        addq.w  #1,ip_sel
+        bra     redraw
+.left:  cmp.w   #KEY_LEFT,d0
+        bne.s   .right
+        moveq   #-1,d0
+        bra     change_param
+.right: cmp.w   #KEY_RIGHT,d0
+        bne.s   .ret
+        moveq   #1,d0
+        bra     change_param
+.ret:   cmp.w   #KEY_RETURN,d0
+        bne.s   .f6
+        btst    #0,d4
+        bne     play_pattern
+        bra     play_song
+.f6:    cmp.w   #KEY_F6,d0
+        beq     play_pattern
+        cmp.w   #KEY_F7,d0
+        beq     play_cursor
+        cmp.w   #KEY_F8,d0
+        beq     play_song
+        cmp.w   #KEY_ESC,d0
+        beq     stop_now
+        cmp.w   #KEY_F1,d0
+        bne.s   .f2
+        moveq   #-1,d0
+        bra.s   .oct
+.f2:    cmp.w   #KEY_F2,d0
+        bne.s   .piano
+        moveq   #1,d0
+.oct:   lea     octave,a1
+        moveq   #0,d1
+        moveq   #8,d2
+        bsr     step_word
+        bra     redraw
+.piano: cmp.w   #128,d0
+        bhs     none
+        lea     piano,a0
+        moveq   #0,d1
+        move.b  (a0,d0.w),d1
+        beq     none
+        subq.w  #1,d1
+        move.w  octave,d0
+        addq.w  #1,d0
+        mulu.w  #12,d0
+        add.w   d1,d0
+        cmp.w   #NOTE_TOP,d0
+        bhi     none
+        bsr     hear_note
+        bra     none
+
+; The parameter chosen changed by D0 steps (D4: with Shift the large ones), the instrument given it
+change_param:
+        move.l  d0,d6
+        bsr     load_iblock
+        bne     none
+        move.w  ip_sel,d7
+        bsr     ip_place                        ; → A2
+        move.w  IPT_STEP(a2),d1
+        btst    #0,d4
+        beq.s   .small
+        move.w  IPT_BIG(a2),d1
+.small: muls.w  d1,d6
+        lea     iblock,a1
+        add.w   IPT_AT(a2),a1
+        move.w  (a1),d0
+        ext.l   d0
+        add.l   d6,d0
+        move.w  IPT_MIN(a2),d1
+        ext.l   d1
+        cmp.l   d1,d0
+        bge.s   .low
+        move.l  d1,d0
+.low:   move.w  IPT_MAX(a2),d1
+        ext.l   d1
+        cmp.l   d1,d0
+        ble.s   .high
+        move.l  d1,d0
+.high:  cmp.w   (a1),d0
+        beq     redraw
+        move.w  d0,(a1)
+        move.l  image,HOST+HOST_ARG0
+        moveq   #0,d0
+        move.w  inst,d0
+        move.l  d0,HOST+HOST_ARG1
+        move.l  #iblock,HOST+HOST_ARG2
+        move.l  #HOST_TRACKINSTSET,HOST+HOST_CMD
+        clr.w   iblock_for                      ; (read again, as the host has it now)
+        tst.l   HOST+HOST_RESULT
+        bmi.s   .fail
+        bsr     changed
+        bsr     restructured
+        bra     redraw
+.fail:  move.l  #txt_cantchange,msg
+        bra     redraw
+
+; A new instrument after the last (as the editor's tracker makes one), chosen, its page shown
+new_inst:
+        move.l  image,a0
+        cmp.w   #255,TRK_NINST(a0)
+        bhs     none
+        move.l  a0,HOST+HOST_ARG0
+        clr.l   HOST+HOST_ARG1
+        move.l  #iblock,HOST+HOST_ARG2
+        move.l  #HOST_TRACKINSTSET,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        bmi     none
+        move.w  d0,inst
+        clr.w   iblock_for
+        move.w  #1,view
+        bsr     changed
+        bsr     restructured
+        bra     redraw
+
+; The sheet, to take another song's instruments
+take_sheet:
+        moveq   #FS_OPEN,d0
+        moveq   #S_INSTS,d1
+        lea     keep,a0
+        tst.b   (a0)
+        bne.s   .named
+        sub.l   a0,a0
+.named: lea     kinds,a1
+        lea     txt_takefrom,a2
+        bsr     fs_start
+        bra     redraw
+
+; The song A0's instruments taken for this one's
+take_insts:
+        move.l  image,HOST+HOST_ARG0
+        move.l  a0,HOST+HOST_ARG1
+        move.l  #HOST_TRACKINSTS,HOST+HOST_CMD
+        tst.l   HOST+HOST_RESULT
+        bmi.s   .not
+        clr.w   iblock_for
+        move.l  #txt_taken,msg
+        bsr     changed
+        bsr     restructured
+        bsr     tidy
+        bra     redraw
+.not:   move.l  #txt_notsong,msg
         bra     redraw
 
 ; ── The menu ────────────────────────────────────────────────────────────────
@@ -2581,6 +3160,12 @@ menu_chosen:
         beq     ins_row
         cmp.w   #M_DELROW,d1
         beq     del_row
+        cmp.w   #M_TAKEINST,d1
+        beq     take_sheet
+        cmp.w   #M_INSTVIEW,d1
+        beq     toggle_view
+        cmp.w   #M_NEWINST,d1
+        beq     new_inst
         bra     none
 
 ; ── The question about changes ──────────────────────────────────────────────
@@ -2637,6 +3222,7 @@ ask_answer:
         bsr     make_title
         bra     redraw
 .close: bsr     stop
+        bsr     unmute
         moveq   #APP_CLOSE|APP_RELOAD,d0
         rts
 
@@ -2734,6 +3320,48 @@ labels: dc.l    txt_b_play,txt_b_pattern,txt_b_stop,txt_b_edit,0,0,0,0,0
 col_x:  dc.w    0,24,30,42,48,60,66,72
 col_w:  dc.w    18,6,6,6,6,6,6,6
 
+; The instrument's parameters, as its page shows them: place, least, most, a step, with Shift,
+; kind, label, unit (or choices)
+ip_table:
+        dc.w    IP_WAVE,0,10,1,1,2              ; the sound
+        dc.l    txt_ip_wave,ch_waves
+        dc.w    IP_VOLUME,0,100,1,10,0
+        dc.l    txt_ip_volume,txt_u_pc
+        dc.w    IP_WIDTH,1,99,1,10,0
+        dc.l    txt_ip_width,txt_u_pc
+        dc.w    IP_PWM,0,49,1,10,0
+        dc.l    txt_ip_pwm,txt_u_pc
+        dc.w    IP_PWMRATE,0,200,1,10,1
+        dc.l    txt_ip_pwmrate,txt_u_hz
+        dc.w    IP_PAN,-100,100,1,10,0
+        dc.l    txt_ip_pan,txt_u_none
+        dc.w    IP_VIBRATO,0,200,1,10,0
+        dc.l    txt_ip_vibrato,txt_u_c
+        dc.w    IP_ATTACK,1,5000,10,100,0       ; its envelope and filter
+        dc.l    txt_ip_attack,txt_u_ms
+        dc.w    IP_DECAY,1,5000,10,100,0
+        dc.l    txt_ip_decay,txt_u_ms
+        dc.w    IP_SUSTAIN,0,100,1,10,0
+        dc.l    txt_ip_sustain,txt_u_pc
+        dc.w    IP_RELEASE,1,5000,10,100,0
+        dc.l    txt_ip_release,txt_u_ms
+        dc.w    IP_FILTER,0,3,1,1,2
+        dc.l    txt_ip_filter,ch_filters
+        dc.w    IP_CUTOFF,20,18000,50,500,0
+        dc.l    txt_ip_cutoff,txt_u_hz
+        dc.w    IP_RESONANCE,0,100,1,10,0
+        dc.l    txt_ip_reso,txt_u_pc
+        dc.w    IP_VIBRATE,0,300,1,10,1         ; the vibrato's rate, the second oscillator
+        dc.l    txt_ip_vibrate,txt_u_hz
+        dc.w    IP_OSC2,0,6,1,1,2
+        dc.l    txt_ip_osc2,ch_osc2
+        dc.w    IP_SEMI,-24,24,1,12,0
+        dc.l    txt_ip_semi,txt_u_none
+        dc.w    IP_DETUNE,-100,100,1,10,0
+        dc.l    txt_ip_detune,txt_u_c
+        dc.w    IP_MIX,0,100,1,10,0
+        dc.l    txt_ip_mix,txt_u_pc
+
 menu:   dc.l    txt_menu
         dc.w    M_NEW
         dc.l    txt_m_new
@@ -2775,6 +3403,14 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_insrow
         dc.w    M_DELROW
         dc.l    txt_m_delrow
+        dc.w    0
+        dc.l    0
+        dc.w    M_INSTVIEW
+        dc.l    txt_m_instview
+        dc.w    M_NEWINST
+        dc.l    txt_m_newinst
+        dc.w    M_TAKEINST
+        dc.l    txt_m_takeinst
         dc.w    -1
 
 ; The piano's keys (by key code): the semitone from the octave chosen, plus 1 (0: not one)
@@ -2862,6 +3498,45 @@ txt_m_up:       dc.b    "Transpose Up",9,"Cmd+Up",0
 txt_m_down:     dc.b    "Transpose Down",9,"Cmd+Down",0
 txt_m_insrow:   dc.b    "Insert a Row",9,"Cmd+I",0
 txt_m_delrow:   dc.b    "Delete the Row",9,"Cmd+Backspace",0
+txt_m_instview: dc.b    "The Instrument",9,"F3",0
+txt_m_newinst:  dc.b    "New Instrument",0
+txt_m_takeinst: dc.b    "Take the Instruments From",0
+txt_takefrom:   dc.b    "Take the instruments of",0
+txt_taken:      dc.b    "The instruments taken",0
+txt_muted:      dc.b    " muted",0
+txt_cantchange: dc.b    "Could not be changed",0
+txt_newinst:    dc.b    "New Instrument",0
+txt_instno:     dc.b    "Instrument ",0
+txt_noinsts:    dc.b    "No instruments yet: New Instrument makes one, or the Song menu's",0
+txt_noinsts2:   dc.b    "Take the Instruments From takes another song's.",0
+txt_ip_wave:    dc.b    "Wave",0
+txt_ip_volume:  dc.b    "Volume",0
+txt_ip_width:   dc.b    "Width",0
+txt_ip_pwm:     dc.b    "PWM",0
+txt_ip_pwmrate: dc.b    "PWM rate",0
+txt_ip_attack:  dc.b    "Attack",0
+txt_ip_decay:   dc.b    "Decay",0
+txt_ip_sustain: dc.b    "Sustain",0
+txt_ip_release: dc.b    "Release",0
+txt_ip_pan:     dc.b    "Pan",0
+txt_ip_filter:  dc.b    "Filter",0
+txt_ip_cutoff:  dc.b    "Cutoff",0
+txt_ip_reso:    dc.b    "Reso",0
+txt_ip_vibrato: dc.b    "Vibrato",0
+txt_ip_vibrate: dc.b    "Vib rate",0
+txt_ip_osc2:    dc.b    "Osc 2",0
+txt_ip_semi:    dc.b    "Semi",0
+txt_ip_detune:  dc.b    "Detune",0
+txt_ip_mix:     dc.b    "Mix",0
+txt_u_pc:       dc.b    " %",0
+txt_u_hz:       dc.b    " Hz",0
+txt_u_ms:       dc.b    " ms",0
+txt_u_c:        dc.b    " c",0
+txt_u_none:     dc.b    0
+ch_waves:       dc.b    "Pulse",0,"Square",0,"Triangle",0,"Sawtooth",0,"Sine",0,"Noise",0,"Sample",0
+                dc.b    "PulseSaw",0,"PulseTri",0,"SawTri",0,"PulseSawTri",0
+ch_filters:     dc.b    "Off",0,"Low",0,"High",0,"Band",0
+ch_osc2:        dc.b    "Off",0,"Pulse",0,"Square",0,"Triangle",0,"Sawtooth",0,"Sine",0,"Noise",0
         even
 icon_pic:       incbin  "tracker_icon.bin"
 
@@ -2873,6 +3548,7 @@ pend:       ds.b    PATH                        ; a song to open, after the ques
 lbl_buf:    ds.b    96
 num_buf:    ds.b    8
 cell_txt:   ds.b    8
+iblock:     ds.b    IP_SIZE                     ; the instrument's parameters (HOST_TRACKINSTGET)
         even
 image:      ds.l    1                           ; the song (in room) …
 song:       ds.l    1                           ; … what is heard …
@@ -2880,6 +3556,7 @@ undo:       ds.l    1                           ; … the edits kept …
 clip:       ds.l    1                           ; … and the clipboard
 msg:        ds.l    1                           ; a message in the status line, or 0
 last_cell:  ds.l    1                           ; the cell edited last (its typing undone at once)
+mute:       ds.l    1                           ; the channels not heard (bit n: channel n)
 win_w:      ds.w    1
 win_h:      ds.w    1
 pos:        ds.w    1                           ; the cursor: the position, its row, channel, column
@@ -2909,8 +3586,11 @@ rcount:     ds.w    1                           ; … and redone
 playing:    ds.w    1                           ; PL_…, 0 nothing
 playpos:    ds.w    1                           ; where it is heard
 playrow:    ds.w    1
-playfrompos: ds.w   1                           ; where it started
-playfrom:   ds.w    1
+playpat:    ds.w    1                           ; the pattern playing (PL_PATTERN)
+relive:     ds.w    1                           ; changed while it plays: 1 a pattern's cells, 2 more
+view:       ds.w    1                           ; 1: the instrument's page
+ip_sel:     ds.w    1                           ; its parameter chosen
+iblock_for: ds.w    1                           ; the instrument whose parameters iblock has (0 none)
 asking:     ds.w    1
 ask_then:   ds.w    1
         even

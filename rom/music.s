@@ -48,6 +48,7 @@ m_stream        equ     MUS+$3C         ; B  the song is a register stream
 m_sptr          equ     MUS+$40         ; L  the stream's next frame
 m_frame         equ     MUS+$44         ; L  its number
 m_sound         equ     MUS+$48         ; B  the song is a sound the host plays (N68P)
+m_mute          equ     MUS+$4C         ; L  the channels not heard (bit n: channel n), MusicMute
 
 MUS_CH          equ     MUS+$100        ; 32 channels of CH_SIZE bytes
 CH_SIZE         equ     128
@@ -105,6 +106,8 @@ H_INSTCOUNT     equ     $10
 H_ORDER         equ     $14
 H_PATTAB        equ     $18
 H_INSTS         equ     $1C
+H_START         equ     $2C             ; W  the position it starts at (0 the first) …
+H_STARTROW      equ     $2E             ; W  … and its row
 
 I_FLAGS         equ     $00             ; W
 I_DEFVOL        equ     $02             ; W
@@ -207,12 +210,22 @@ music_play:
         clr.b   (m_led).w
         clr.b   (m_jump).w
         clr.b   (m_repeatrow).w
-        clr.w   (m_order).w
+        clr.w   (m_order).w                     ; from where the song says (the start, in most)
         clr.w   (m_row).w
-        clr.w   (m_tick).w
+        move.w  H_START(a3),d0
+        cmp.w   (m_ordercount).w,d0
+        bhs.s   .first
+        move.w  d0,(m_order).w
+        move.w  H_STARTROW(a3),(m_row).w
+.first: clr.w   (m_tick).w
         clr.w   (m_rowdelay).w
         bsr     set_row
-        st      (m_playing).w
+        move.w  (m_row).w,d0                    ; (a row the pattern has)
+        cmp.w   (m_rows).w,d0
+        blo.s   .rowok
+        clr.w   (m_row).w
+        bsr     set_row
+.rowok: st      (m_playing).w
 
         ; The timer: tempo as in the song, the first tick at once, audio sync
         lea     music_irq(pc),a0
@@ -1519,7 +1532,14 @@ update_voice:
         fdiv.l  #64,fp0
         fmul.l  #100,fp0
         bsr     to_fixed
-        move.l  d0,AUD_VOLUME(a4)
+        move.l  a5,d1                           ; a channel muted: not heard
+        sub.l   #MUS_CH,d1
+        lsr.l   #7,d1
+        move.l  (m_mute).w,d2
+        btst    d1,d2
+        beq.s   .heard
+        moveq   #0,d0
+.heard: move.l  d0,AUD_VOLUME(a4)
 .done:  rts
 
 ; The vibrato's and tremolo's wave at phase D1.L (64 per turn), D0.W = kind:

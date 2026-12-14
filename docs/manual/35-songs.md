@@ -31,7 +31,9 @@ MOD, XM, YM and SID files, and `.amostrk` songs, need not be converted first: th
 | $20 | L | Offset of the samples |
 | $24 | L | Size of the samples in bytes |
 | $28 | L | Offset of the title, UTF-8, zero-terminated |
-| $2C | – | Reserved up to $40 |
+| $2C | W | The position the player starts at (0: the first) |
+| $2E | W | … and the row in its pattern (0); see MusicPlay |
+| $30 | – | Reserved up to $40 |
 
 If the song has its own order per channel ("channel order"), the patterns are already composed, one per unique position in the order list, just as AMOS Like Basic does before playing.
 

@@ -388,6 +388,14 @@ HOST_TRACKWRITE equ     26              ; ARG0 = a path, ARG1 = an image → 0: 
 HOST_TRACKSONG  equ     27              ; ARG0 = an image, ARG1 = a buffer, ARG2 = its size → what the image asks to
                                         ;   hear (TRK_PLAY …) as an .n68s's length (as much as fits copied), or
                                         ;   ERR_NOT_SONG
+HOST_TRACKINSTS equ     28              ; ARG0 = an image (TRK_SIZE of room), ARG1 = a tracker song → its instruments
+                                        ;   the image's: the image's new length, or ERR_NOT_SONG
+HOST_TRACKINSTGET equ   29              ; ARG0 = an image, ARG1 = an instrument (from 1), ARG2 = a block (IP_SIZE)
+                                        ;   → 0: its parameters there
+HOST_TRACKINSTSET equ   30              ; ARG0 = an image (TRK_SIZE of room), ARG1 = an instrument (0: a new one
+                                        ;   after the last, the block not looked at), ARG2 = a block → its
+                                        ;   number: those of the block's parameters that differ from what it
+                                        ;   has given it
 
 ERR_NOT_FOUND   equ     -1
 ERR_BAD_HANDLE  equ     -2

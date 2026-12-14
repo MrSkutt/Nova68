@@ -10,7 +10,7 @@
 
         include "hardware.i"
 
-ROM_VERSION     equ     $00000006       ; 0.6 (upper word = major, lower = minor)
+ROM_VERSION     equ     $00000007       ; 0.7 (upper word = major, lower = minor)
 
 ; --- RAM used by the ROM -----------------------------------------------------
 
@@ -353,6 +353,7 @@ run_program:
         clr.b   (a1)
 .kept:  move.l  a0,a5
         bsr     music_halt              ; (its song may be where the program goes)
+        clr.l   (m_mute).w              ; (and its channels all heard)
         bsr     load_program
         tst.l   d0
         bmi.s   run_failed
@@ -1149,6 +1150,7 @@ functab:
         dc.w    f_form_hit-functab      ; 41 FormHit      A0 = form, D1, D2 = a point → part << 16 | id
         dc.w    f_form_find-functab     ; 42 FormFind     A0 = form, D1 = id → its control, or 0
         dc.w    f_gfx_canvas_get-functab ; 43 GfxCanvasGet D1 = 0 pixels, 1 bytes a line, 2 width, 3 height
+        dc.w    f_music_mute-functab    ; 44 MusicMute    D1 = the channels not heard (bit n: channel n)
 functab_end:
 
 f_version:
@@ -1242,6 +1244,10 @@ f_music_stop:
         rts
 f_music_pos:
         bra     music_position
+f_music_mute:
+        move.l  d1,(m_mute).w
+        moveq   #0,d0
+        rts
 f_get_char:
         move.l  INP+INP_CHAR,d0
         bne.s   .done

@@ -2567,6 +2567,56 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void The_tracker_mutes_a_channel_puts_a_note_typed_into_the_pattern_playing_and_makes_an_instrument()
+    {
+        var dir = TrackerDrive();
+        try
+        {
+            using var m = Boot(dir, "system/apps/tracker.app", frames: 90);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Keys(params int[] codes)
+            {
+                foreach (var c in codes) { m.Input.KeyDown(c); Frames(1); }
+                Frames(2);
+                foreach (var c in codes.Reverse()) m.Input.KeyUp(c);
+                Frames(4);
+            }
+            void Click(int x, int y)
+            {
+                m.Input.MouseMove(x, y); Frames(3);
+                m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(4);
+            }
+            const int Shift = 0xE1, Return = 0x28, Esc = 0x29, Z = 0x1D, F3 = 0x3C, Right = 0x4F;
+            // the window's contents: the order list's dark ground is 50 under their top
+            var top = Enumerable.Range(40, 200).First(y => Pixel(m, 330, y) == 0x181820) - 50;
+            var left = Enumerable.Range(0, 300).First(x => Pixel(m, x, top + 120) == 0x181820);
+            var image = TrackerImage(m);
+            var song = image + 0x1102800;                       // what is heard, after the image
+            uint Song32(int at) => m.Bus.Read32((uint)(song + at));
+
+            Keys(Shift, Return);                                // the pattern, again and again
+            Frames(10);
+            Assert.NotEqual(0, m.Bus.Read8(0x1004));            // (the ROM's player: playing)
+            Click(left + 53 + 30 + 84 + 4, top + 56);           // channel 2's number: muted
+            Assert.Equal(2u, m.Bus.Read32(0x104C));
+            Keys(Z);                                            // C-3 in row 0 as it plays: into the song heard
+            Frames(2);
+            var cells = (int)Song32((int)Song32(0x18)) + 2;
+            Assert.Equal(48, m.Bus.Ram[song + cells]);
+            Keys(Esc);                                          // stopped: all heard again
+            Assert.Equal(0u, m.Bus.Read32(0x104C));
+
+            Keys(F3);                                           // the instrument's page: none yet; New Instrument
+            Click(left + 560 - 110 - 10 + 50, top + 50 + 15);
+            Assert.Equal(1, m.Bus.Read16((uint)(image + 16)));
+            Keys(Right);                                        // its wave: Pulse to Square
+            var rest = System.Text.Encoding.UTF8.GetString(m.Bus.Ram, image + 0x1002800, 4000);
+            Assert.Contains("\"Wave\":\"Square\"", rest);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void The_tracker_is_byte_for_byte_the_app_rmac_builds()
     {
         var options = new AssemblerOptions();
