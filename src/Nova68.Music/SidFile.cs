@@ -18,6 +18,8 @@ public sealed class SidFile
     public bool Ntsc;
     /// <summary>Made for the later SID, the 8580 (its filter's cut-off goes up evenly), rather than the 6581.</summary>
     public bool Mos8580;
+    /// <summary>Memory the song leaves free for its player's driver (PSID v2): its first page and how many (0: not said).</summary>
+    public int FreePage, FreePages;
     /// <summary>The program, to be put at <see cref="Load"/>.</summary>
     public byte[] Data = [];
 
@@ -47,6 +49,7 @@ public sealed class SidFile
         {
             sid.Ntsc = (U16(b, 0x76) >> 2 & 3) == 2;
             sid.Mos8580 = (U16(b, 0x76) >> 4 & 3) == 2;
+            if (b.Length > 0x79) (sid.FreePage, sid.FreePages) = (b[0x78], b[0x79]);
         }
         if (dataOffset >= b.Length) throw new InvalidDataException("the SID song has no program");
         var data = b.AsSpan(dataOffset);

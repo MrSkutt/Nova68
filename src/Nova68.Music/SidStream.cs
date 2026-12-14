@@ -10,8 +10,9 @@ namespace Nova68.Music;
 /// them: the same four waves and their combinations, ring modulation and sync from the voice before,
 /// the ADSR envelope with the SID's own times (its gate a key on and off), the filter on the voices
 /// routed to it (the outputs its mode bits name added together, its cut-off as the 6581's or the
-/// 8580's goes), the envelope's decay and release falling as the SID's do. Nova's sound, not the
-/// SID's: as PlaySID did on the Amiga.
+/// 8580's goes), the envelope's decay and release falling as the SID's do. Digitized sound, the volume
+/// register written thousands of times a second, is a sample of its own on a fourth voice. Nova's
+/// sound, not the SID's: as PlaySID did on the Amiga.
 /// </summary>
 public static class SidStream
 {
@@ -61,12 +62,21 @@ public static class SidStream
 
         var letGo = new bool[3];
         var lost = 0;
+        var volumeAt = 0;
+        var digiFrames = 0;
+        var period = player.Clock / player.Rate;
         for (var f = 0; f < frames; f++)
         {
             // a player that does not return, frame after frame, needs more of a C64 than there is: the song ends
             lost = player.PlayFrame() ? 0 : lost + 1;
             if (lost > 50) break;
             var s = player.Sid;
+            // the volume register written this often in the frame: digitized sound, its voices at full volume
+            var frameEnd = player.Start + (long)((f + 1) * period);
+            var volumes = 0;
+            while (volumeAt < player.VolumeWrites.Count && player.VolumeWrites[volumeAt].Time < frameEnd) { volumeAt++; volumes++; }
+            var digi = volumes >= DigiWrites;
+            if (digi) digiFrames++;
             var writes = new List<RegisterStream.Write>();
             void Set(int voice, uint reg, uint value)
             {
@@ -93,7 +103,7 @@ public static class SidStream
                                 _ => 0,
                             });
 
-            var master = (s[0x18] & 15) / 15.0;
+            var master = digi ? 1 : (s[0x18] & 15) / 15.0;
             var mode = s[0x18] >> 4 & 7;
             var voice3Off = (s[0x18] & 0x80) != 0;
             var routed = s[0x17] & 7;
@@ -169,7 +179,63 @@ public static class SidStream
             }
             stream.Frames.Add(writes);
         }
+        if (stream.Frames.Count > 0 && digiFrames * 20 >= stream.Frames.Count) AddDigi(stream, player);
         return stream;
+    }
+
+    // ── Digitized sound ──────────────────────────────────────────────
+
+    /// <summary>A frame with this many writes to the volume register is digitized sound.</summary>
+    private const int DigiWrites = 8;
+    private const int DigiRate = 16_000;
+    private const int DigiVoice = 3;
+
+    /// <summary>
+    /// The volume register's 4 bits as they were written, held between writes, at <see cref="DigiRate"/>
+    /// from the first frame's play, the DC taken away (the C64's output has a capacitor too): a sample
+    /// played on a fourth voice from the first frame, at its own rate.
+    /// </summary>
+    private static void AddDigi(RegisterStream stream, SidPlayer player)
+    {
+        var writes = player.VolumeWrites;
+        var length = (int)(stream.Frames.Count / player.Rate * DigiRate);
+        var samples = new sbyte[length];
+        var perSample = player.Clock / DigiRate;
+        var w = 0;
+        var level = 15.0;
+        while (w < writes.Count && writes[w].Time <= player.Start) level = writes[w++].Value & 15;
+        double dc = level / 15, pole = Math.Exp(-2 * Math.PI * 20.0 / DigiRate);
+        for (var i = 0; i < length; i++)
+        {
+            var at = player.Start + (long)(i * perSample);
+            while (w < writes.Count && writes[w].Time <= at) level = writes[w++].Value & 15;
+            var x = level / 15;
+            dc = x + (dc - x) * pole;
+            samples[i] = (sbyte)Math.Clamp(Math.Round((x - dc) * 200), -127, 127);
+        }
+        stream.Samples.Add(samples);
+        stream.Voices = DigiVoice + 1;
+        var first = stream.Frames[0];
+        uint Fx(double x) => Fixed(x);
+        first.AddRange(
+        [
+            new(DigiVoice, Audio.VSampleAddr, 0, stream.Samples.Count - 1),
+            new(DigiVoice, Audio.VSampleLength, (uint)length),
+            new(DigiVoice, Audio.VLoopStart, 0),
+            new(DigiVoice, Audio.VLoopEnd, 0),
+            new(DigiVoice, Audio.VSampleRate, DigiRate),
+            new(DigiVoice, Audio.VSampleNote, Fx(60)),
+            new(DigiVoice, Audio.VPitch, Fx(60)),
+            new(DigiVoice, Audio.VSampleFormat, 1),
+            new(DigiVoice, Audio.VVolume, Fx(Gain)),
+            new(DigiVoice, Audio.VPan, Fx(0)),
+            new(DigiVoice, Audio.VAttack, Fx(0)),
+            new(DigiVoice, Audio.VDecay, Fx(0)),
+            new(DigiVoice, Audio.VSustain, Fx(100)),
+            new(DigiVoice, Audio.VRelease, Fx(5)),
+            new(DigiVoice, Audio.VFilter, 0),
+            new(DigiVoice, Audio.VCmd, Audio.CmdKeyOn),
+        ]);
     }
 
     // ── HVSC's lengths ───────────────────────────────────────────────

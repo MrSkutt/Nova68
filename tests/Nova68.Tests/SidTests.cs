@@ -288,6 +288,86 @@ public class SidTests
         Assert.InRange(whole.Level, 1, 0x87);                       // (falling, not yet silent)
     }
 
+    /// <summary>A SID song (PSID, or RSID with its load address in its data) of a program loaded at $1000, init there, no play routine.</summary>
+    private static byte[] Program(bool rsid, params byte[] program)
+    {
+        var header = new byte[0x7C];
+        (rsid ? "RSID"u8 : "PSID"u8).CopyTo(header);
+        header[5] = 2; header[7] = 0x7C;
+        if (!rsid) header[8] = 0x10;                             // (an RSID says where in its data)
+        header[10] = 0x10;                                      // init $1000, play 0: its own interrupts
+        header[15] = 1; header[17] = 1;
+        header[0x77] = 1 << 2;
+        return rsid ? [.. header, 0x00, 0x10, .. program] : [.. header, .. program];
+    }
+
+    [Fact]
+    public void A_SID_song_whose_init_sets_its_own_interrupt_plays_from_CIA_1s_timer()
+    {
+        // init: a saw on voice 1, then CIA 1's timer at 50 Hz (19 704 + 1 cycles) and the kernal's IRQ
+        // vector to a handler that sets and clears the gate in turn: a note every second interrupt
+        byte[] code =
+        [
+            0x78,                                               // SEI
+            0xA9, 0x0F, 0x8D, 0x18, 0xD4,                       // volume 15
+            0xA9, 0x00, 0x8D, 0x05, 0xD4, 0xA9, 0xF0, 0x8D, 0x06, 0xD4,
+            0xA9, 0x45, 0x8D, 0x00, 0xD4, 0xA9, 0x1D, 0x8D, 0x01, 0xD4,
+            0xA9, 0x40, 0x8D, 0x14, 0x03, 0xA9, 0x10, 0x8D, 0x15, 0x03,   // $0314 → $1040
+            0xA9, 0xF8, 0x8D, 0x04, 0xDC, 0xA9, 0x4C, 0x8D, 0x05, 0xDC,   // CIA 1's latch $4CF8
+            0xA9, 0x11, 0x8D, 0x0E, 0xDC,                       // started, loaded
+            0x58, 0x60,                                         // CLI, RTS
+        ];
+        var handler = new byte[]
+        {
+            0xAD, 0x0D, 0xDC,                                   // LDA $DC0D: acknowledged
+            0xAD, 0x60, 0x10, 0x49, 0x01, 0x8D, 0x60, 0x10,     // the gate in turn
+            0x09, 0x20, 0x8D, 0x04, 0xD4,                       // a saw
+            0x4C, 0x81, 0xEA,                                   // JMP $EA81: the kernal's end
+        };
+        var program = new byte[0x61];
+        code.CopyTo(program, 0);
+        handler.CopyTo(program, 0x40);
+        var stream = SidStream.From(SidFile.Read(Program(false, program)), 0, 4);
+        Assert.InRange(stream.Rate, 49.9, 50.1);
+        var notes = stream.Frames.Sum(f => f.Count(w => w is { Voice: 0, Register: Audio.VCmd, Value: Audio.CmdKeyOn }));
+        Assert.InRange(notes, 95, 101);                         // 4 s, a note every 40 ms
+    }
+
+    [Fact]
+    public void An_RSIDs_digitized_sound_from_CIA_2s_NMIs_plays_as_a_sample_on_a_fourth_voice()
+    {
+        // init: the NMI vector ($0318, through the kernal's) to a handler that flips the volume between
+        // 0 and 15, CIA 2's timer A at 125 cycles: 7882 NMIs a second, a square at 3941 Hz
+        byte[] code =
+        [
+            0x78,
+            0xA9, 0x30, 0x8D, 0x18, 0x03, 0xA9, 0x10, 0x8D, 0x19, 0x03,   // $0318 → $1030
+            0xA9, 0x7C, 0x8D, 0x04, 0xDD, 0xA9, 0x00, 0x8D, 0x05, 0xDD,
+            0xA9, 0x81, 0x8D, 0x0D, 0xDD,                       // timer A's NMI
+            0xA9, 0x11, 0x8D, 0x0E, 0xDD,                       // started
+            0x58, 0x60,
+        ];
+        var handler = new byte[]
+        {
+            0x48, 0xAD, 0x0D, 0xDD,                             // PHA, LDA $DD0D: acknowledged
+            0xAD, 0x50, 0x10, 0x49, 0x0F, 0x8D, 0x50, 0x10,     // the level flipped
+            0x8D, 0x18, 0xD4, 0x68, 0x40,                       // into the volume; PLA, RTI
+        };
+        var program = new byte[0x51];
+        code.CopyTo(program, 0);
+        handler.CopyTo(program, 0x30);
+        var sid = SidFile.Read(Program(true, program));
+        Assert.True(sid.Rsid);
+        var stream = SidStream.From(sid, 0, 3);
+        Assert.Equal(4, stream.Voices);
+        var digi = Assert.Single(stream.Samples);
+        var second = digi.AsSpan(16_000, 16_000);
+        var crossings = 0;
+        for (var i = 1; i < second.Length; i++) if ((second[i - 1] < 0) != (second[i] < 0)) crossings++;
+        Assert.InRange(crossings, 7500, 8300);                  // twice a turn of 3941 Hz
+        Assert.Contains(stream.Frames[0], w => w is { Voice: 3, Register: Audio.VCmd, Value: Audio.CmdKeyOn });
+    }
+
     [Fact]
     public void HVSCs_song_lengths_are_found_by_the_songs_MD5_in_a_DOCUMENTS_folder_above_it()
     {
