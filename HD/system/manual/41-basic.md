@@ -103,16 +103,18 @@ END PROC
 ```
 
 - **Its controls:** each with a name in the form is a constant, `ID_` and its name in capitals (`ID_COUNT`), read from the form as the program is built, as the designer's `x_form.i` names them for assembler.
-- **Presses:** `PROC Name_Click` is called when the control named Name is pressed. A box to tick has been ticked (or not), segments have their new choice and a slider its new value before it is called; a slider held calls it again as it moves.
+- **Presses:** `PROC Name_Click` is called when the control named Name is pressed. A box to tick has been ticked (or not), segments and options have their new choice, a slider its new value, a list or a popup the item chosen before it is called; a slider held calls it again as it moves. A stepper calls `PROC Name_Down` for its < and `PROC Name_Up` for its > first, then Name_Click.
+- **Lists and popups:** a list shows as many items as fit, a scroll bar beside them when there are more; the wheel scrolls the list under the pointer. A popup pressed opens its menu, and an item chosen in it closes it; a press anywhere else closes it too.
+- **Items:** for segments, options, a list or a popup, `Name.Value` is the one chosen (from 0; a list with none chosen −1) and `Name.Text` its text; `Name.Text = "Red|Green|Blue"` gives it items (a line each, with `CHR$(10)`, as well), in place of its form's.
 - **`Name.Text` and `Name.Value`** are a control's text and value, by its name: `Answer.Text = "Hello, " & Name.Text`, `IF Loud.Value THEN …`, `Speed.Value = 500`. They are the same as the ways below.
-- **`CONTROL TEXT id, text$`** changes a control's text (a label's, a button's, a field's); **`CONTROL VALUE id, n`** its value (a box ticked, the segment chosen, the slider's 0–1000); **`CONTROL(id)`** is its value. The window is drawn again when they have changed.
+- **`CONTROL TEXT id, text$`** changes a control's text (a label's, a button's, a field's, a stepper's; the items of segments, options, a list or a popup); **`CONTROL VALUE id, n`** its value (a box ticked, the one chosen, the slider's or a bar's 0–1000); **`CONTROL(id)`** is its value. The window is drawn again when they have changed.
 - **Fields:** a field pressed has the cursor, and what is typed goes into it (Backspace takes a letter away). `PROC Name_Change` is called after each change, `PROC Name_Enter` at Return; **`CONTROL$(id)`** is a control's text.
 - **Keys:** those that do not go into a field come to **`PROC Key(C%, K%)`**: once for the character typed (C% it, K% 0) and once for the key (C% 0, K% its code). **`KEYCODE("Esc")`** is a key's code, by the names `KEYSTATE` knows.
 - **`PROC Tick`**, if there is one, is called every frame.
 - **`END`** closes the window. An error shows in the window's title, with its line, and the app does no more.
 - What runs must come back: a loop that waits (`DO … LOOP`, `WAIT`) holds NovaOS up. The text screen, graphics and sprites are not the window's; an app draws with its form.
 
-`HD/examples/apps/counter` is one: `counter.bas` and its form; `HD/examples/apps/greeter` is typed into.
+`HD/examples/apps/counter` is one: `counter.bas` and its form; `HD/examples/apps/greeter` is typed into; `HD/examples/apps/gallery` has one of each kind of control (`gallery.bas`, and the same in assembler, `gallery_asm.s`).
 
 ## How it works
 

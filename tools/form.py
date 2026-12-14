@@ -4,11 +4,13 @@
 The format (big-endian), as sdk/nova68.i and docs/manual/36-apps.md describe it:
   header   "NFRM", version.w (1), width.w, height.w, count.w, title.l (from the form's start, or 0)
   controls count × 20 bytes: kind.b, flags.b, id.w, x.w, y.w, w.w, h.w, text.l, name.l
-  texts    UTF-8, each ending with 0 (segments: one after another, an empty one after the last)
+  texts    UTF-8, each ending with 0 (segments', options', a list's, a popup's items: one after another,
+           an empty one after the last)
 
   python3 tools/form.py x.form          shows a form
   python3 tools/form.py --apps          writes the forms of NovaOS's apps and the examples
                                         (as they were laid out by hand), each with its ids
+  python3 tools/form.py --gallery       writes only the gallery example's form, and its ids
 
 Beside a form x.form, the form designer writes x_form.i: its controls' ids for assembler, a line for
 each control with a name and an id ("ID_PRESS        equ     1"); ids_text makes the same.
@@ -18,7 +20,8 @@ import struct
 import sys
 
 KINDS = {'label': 1, 'button': 2, 'checkbox': 3, 'segments': 4, 'slider': 5, 'field': 6,
-         'stepper': 7, 'box': 8}
+         'stepper': 7, 'box': 8, 'radio': 9, 'list': 10, 'popup': 11, 'progress': 12}
+ITEMS = {KINDS['segments'], KINDS['radio'], KINDS['list'], KINDS['popup']}   # their text: items
 FLAGS = {'bold': 1, 'default': 1, 'dim': 2, 'right': 4, 'centre': 8, 'fixed': 16}
 HEAD, CONTROL = 16, 20
 
@@ -79,7 +82,7 @@ def read(data):
     for i in range(count):
         kind, flags, cid, x, y, cw, ch, t, n = struct.unpack_from('>BBHhhHHII', data, HEAD + CONTROL * i)
         controls.append(dict(kind=kinds.get(kind, kind), flags=flags, id=cid, x=x, y=y, w=cw, h=ch,
-                             text=text(t, kind == KINDS['segments']), name=text(n)))
+                             text=text(t, kind in ITEMS), name=text(n)))
     return dict(version=version, w=w, h=h, title=text(title), controls=controls)
 
 
@@ -144,6 +147,9 @@ def apps(root):
         dict(kind='label', id=4, name='Letters', text='', flags=['dim'], x=16, y=88, w=228, h=12),
     ]))
 
+    # every kind of control there is, for HD/examples/apps/gallery (gallery.bas and gallery_asm.s)
+    write('HD/examples/apps/gallery/gallery.form', gallery())
+
     write('HD/system/apps/player.form', build('Player', 448, 277, [
         dict(kind='button', id=1, name='Back', text='<<', x=8, y=66, w=36, h=22),
         dict(kind='button', id=2, name='Play', text='Play', flags=['default'], x=48, y=66, w=64, h=22),
@@ -152,8 +158,37 @@ def apps(root):
         dict(kind='segments', id=4, name='View', text=['List', 'Info', 'Scope', 'Spectrum'], x=228, y=66, w=212, h=22),
     ]))
 
+def gallery():
+    """The gallery's form: one of each kind of control"""
+    return build('Gallery', 400, 262, [
+        dict(kind='label', text='One of each kind of control', flags=['bold'], x=16, y=8, w=368, h=12),
+        dict(kind='label', text='Name:', x=16, y=35, w=44, h=12),
+        dict(kind='field', id=1, name='Name', x=64, y=30, w=128, h=22),
+        dict(kind='button', id=2, name='Hello', text='Say Hello', flags=['default'], x=16, y=62, w=88, h=22),
+        dict(kind='checkbox', id=3, name='Loud', text='Loud', x=116, y=67, w=70, h=12),
+        dict(kind='segments', id=4, name='Size', text=['Small', 'Medium', 'Large'], x=16, y=96, w=176, h=22),
+        dict(kind='radio', id=5, name='Colour', text=['Red', 'Green', 'Blue'], x=16, y=126, w=100, h=54),
+        dict(kind='stepper', id=6, name='Count', text='Count: 0', x=16, y=188, w=176, h=22),
+        dict(kind='label', text='Fruit:', x=208, y=35, w=50, h=12),
+        dict(kind='popup', id=7, name='Fruit', text=['Apple', 'Banana', 'Cherry', 'Date', 'Elderberry'],
+             x=264, y=30, w=120, h=22),
+        dict(kind='list', id=8, name='Planets', text=['(filled by the program)'], x=208, y=62, w=176, h=98),
+        dict(kind='slider', id=9, name='Volume', x=208, y=172, w=176, h=14),
+        dict(kind='progress', id=10, name='Level', x=208, y=194, w=176, h=12),
+        dict(kind='box', x=8, y=222, w=384, h=32),
+        dict(kind='label', id=11, name='Status', text='Press, choose or type something', x=16, y=232, w=368, h=12),
+    ])
+
+
 if __name__ == '__main__':
-    if sys.argv[1:] == ['--apps']:
+    if sys.argv[1:] == ['--gallery']:
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
+        path = 'HD/examples/apps/gallery/gallery.form'
+        form = gallery()
+        open(os.path.join(root, path), 'wb').write(form)
+        open(os.path.join(root, path[:-5] + '_form.i'), 'w').write(ids_text('gallery.form', read(form)['controls']))
+        print('wrote', path)
+    elif sys.argv[1:] == ['--apps']:
         apps(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
     elif len(sys.argv) == 2:
         show(sys.argv[1])

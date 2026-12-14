@@ -60,9 +60,13 @@ ROM_GUIHIT      equ     38              ; D1 = x, D2 = y, D3 = width, D4 = heigh
 ROM_LOADAT      equ     39              ; A0 = a program's path, A1 = where (even), D1 = the room there
                                         ;   → D0 = what it takes (text, data, BSS) or an error; moved to run there
 ROM_FORMDRAW    equ     40              ; A0 = a form (.form), A1 = its values (a long for each id, from 1) or 0,
-                                        ;   D1 = the id of the field with the cursor, or 0: its controls drawn
-ROM_FORMHIT     equ     41              ; A0 = a form, D1, D2 = a point → D0 = the id there (0 none), in its upper
-                                        ;   word which segment, or the slider's value there
+                                        ;   D1 = the id of the field with the cursor, or 0: its controls drawn, an
+                                        ;   open popup's menu over them
+ROM_FORMHIT     equ     41              ; A0 = a form, A1 = its values, D1, D2 = a point → D0 = the id there (0
+                                        ;   none), in its upper word the part: the segment or option, the slider's
+                                        ;   value there, a stepper's side ($FFFF <, 1 >), a list's item (from 0,
+                                        ;   $FFFF none; $8000 + the first to show on its scroll bar), a popup's
+                                        ;   item in its open menu ($FFFF the popup itself)
 ROM_FORMFIND    equ     42              ; A0 = a form, D1 = an id → D0 = its control (CTL_…), or 0
 ROM_GFXCANVASGET equ    43              ; D1 = 0 → D0 = the canvas's pixels (its top left), 1 its bytes a line,
                                         ;   2 its width, 3 its height: to draw on it directly, or with the blitter
@@ -87,6 +91,12 @@ ROM_MEMALLOC    equ     50              ; D1 = bytes (−1: → D0 the most ther
 ROM_MEMFREE     equ     51              ; A0 = a block MemAlloc gave → D0 = 0, −1 if it is not one
 ROM_MEMHOOK     equ     52              ; A0 = what gives memory instead of the ROM (NovaOS's), or 0
 MEM_CLEAR       equ     1               ; (MemAlloc) the block cleared to 0
+ROM_FORMTEXT    equ     53              ; A0 = a form, D1 = an id, A1 = a text in place of that control's (for
+                                        ;   segments, options, a list or a popup: its items, each ending with 0,
+                                        ;   an empty one after the last; not copied) → D0 = 0, −1 no such id
+ROM_GUIRADIO    equ     54              ; A0 = label, D1 = x, D2 = y, D5 ≠ 0 chosen → D0 = its width with the label
+ROM_GUIPOPUP    equ     55              ; A0 = the text chosen, D1 = x, D2 = y, D3 = width, D4 = height: a popup
+ROM_GUIPROGRESS equ     56              ; D1 = x, D2 = y, D3 = width, D4 = height, D5 = how far, 0–1000
 
 ; A form (.form): a window's controls, as the form designer lays them out (ROM_FORMDRAW)
 FORM_MAGIC      equ     0               ; L  "NFRM"
@@ -115,6 +125,11 @@ FK_SLIDER       equ     5               ; its value 0–1000
 FK_FIELD        equ     6               ; its value: its text
 FK_STEPPER      equ     7               ; its value a text in place of the form's
 FK_BOX          equ     8               ; a frame round others
+FK_RADIO        equ     9               ; options, one under another: its value the one chosen
+FK_LIST         equ     10              ; a list: its value the one chosen (low word, $FFFF none), the first shown
+                                        ;   (upper word)
+FK_POPUP        equ     11              ; a popup: its value the one chosen (low word), its menu open (upper ≠ 0)
+FK_PROGRESS     equ     12              ; a bar: its value how far, 0–1000
 FF_BOLD         equ     1               ; a label's text bold; a button: the default
 FF_DIM          equ     2               ; a label's text less seen
 FF_RIGHT        equ     4               ; a label's text at its right …
@@ -218,7 +233,7 @@ EV_CLOSE        equ     5               ; its window closes (it may answer APP_S
 EV_FILE         equ     6               ; a file given to it: D1 = its path ("/Music/song.mod"), D2 = 0 opened
                                         ;   with it (a double-click), 1 dropped on its window (a folder's path
                                         ;   ends with /), D3 = a line to show (1 the first), or 0
-EV_SCROLL       equ     7               ; the wheel over its window: D1 = steps, > 0 down
+EV_SCROLL       equ     7               ; the wheel over its window: D1 = steps, > 0 down; D2, D3 = the pointer
 EV_MENU         equ     8               ; an item of its menu (APP_MENU) chosen: D1 = its id
 EV_DRAG         equ     9               ; each frame the button is held after a press in it: D1 = x, D2 = y
                                         ;   (outside its contents too)

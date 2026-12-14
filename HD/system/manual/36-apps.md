@@ -81,7 +81,7 @@ NovaOS calls the event routine with D0 = what happened, D1, D2 and D3 its values
 | `EV_TICK` (4) | A frame has gone | D1 = 1 if its window is in front |
 | `EV_CLOSE` (5) | Its window closes | – (answer `APP_STAY` to keep it open and ask first) |
 | `EV_FILE` (6) | A file given to it | D1 = its path from the drive's top (`"/Music/song.mod"`), D2 = 0 opened with it, 1 dropped on its window (a folder's path ends with `/`); D3 = a line to show (from 1), or 0 |
-| `EV_SCROLL` (7) | The wheel turned over its window | D1 = steps, more than 0 down |
+| `EV_SCROLL` (7) | The wheel turned over its window | D1 = steps, more than 0 down; D2, D3 = the pointer in its contents |
 | `EV_MENU` (8) | An item of its menu chosen | D1 = the item's id |
 | `EV_DRAG` (9) | Each frame the button is held after a press in it | D1, D2 = the pointer (outside its contents too) |
 | `EV_LEAVE` (10) | NovaOS makes way for a program, or starts again | – (save what must be saved) |
@@ -92,7 +92,7 @@ The answer is bits: `APP_REDRAW` (1) to be drawn again (an `EV_DRAW` follows), `
 
 ## Forms
 
-An app's window can be laid out as a form: a file (`.form`) that holds its controls, each a kind (a label, a button, a box to tick, segments, a slider, a field, a stepper, a frame), a place and size, a text, a name and an id. The form designer makes it (`HD/system/apps/designer.s`, an app): a double-click on a `.form` opens it, and File → New Form makes one in the folder in front. At its left the toolbox: pick a kind, then click on the form to put one there; Arrow chooses. A control is moved by dragging and sized by dragging its corner (the arrows step it, Shift with them sizes it, Delete takes it out, Cmd+D duplicates it); at the right its properties are typed (Name, Text, Id, X, Y, W, H; segments' texts as `One|Two|Three`) and its flags ticked, and with nothing chosen the form's title and size. Cmd+Z undoes (or the Edit menu's Undo), as far back as 32 changes, and Shift+Cmd+Z does it again. Alt+S saves; the Form menu has Open (Cmd+O) and Save As (Shift+Alt+S), each in the file sheet ([Getting started](11-getting-started.md)), Save, Duplicate, Delete, Bring to Front and Send to Back; a form without a file asks for its name when it is saved. Saving `x.form` also writes `x_form.i` beside it, its controls' ids for assembler, a line for each control with a name and an id (`ID_PRESS        equ     1`), so a program takes them in with `include "x_form.i"` and keeps up with the form. `tools/form.py` shows any form (`python3 tools/form.py x.form`). The app takes it in with `incbin`, and the ROM draws it and says what was pressed, so assembler and Basic use the same form:
+An app's window can be laid out as a form: a file (`.form`) that holds its controls, each a kind (a label, a button, a box to tick, segments, a slider, a field, a stepper, a frame, options, a list, a popup, a bar), a place and size, a text, a name and an id. The form designer makes it (`HD/system/apps/designer.s`, an app): a double-click on a `.form` opens it, and File → New Form makes one in the folder in front. At its left the toolbox: pick a kind, then click on the form to put one there; Arrow chooses. A control is moved by dragging and sized by dragging its corner (the arrows step it, Shift with them sizes it, Delete takes it out, Cmd+D duplicates it); at the right its properties are typed (Name, Text, Id, X, Y, W, H; the items of segments, options, a list or a popup as `One|Two|Three`) and its flags ticked, and with nothing chosen the form's title and size. Cmd+Z undoes (or the Edit menu's Undo), as far back as 32 changes, and Shift+Cmd+Z does it again. Alt+S saves; the Form menu has Open (Cmd+O) and Save As (Shift+Alt+S), each in the file sheet ([Getting started](11-getting-started.md)), Save, Duplicate, Delete, Bring to Front and Send to Back; a form without a file asks for its name when it is saved. Saving `x.form` also writes `x_form.i` beside it, its controls' ids for assembler, a line for each control with a name and an id (`ID_PRESS        equ     1`), so a program takes them in with `include "x_form.i"` and keeps up with the form. `tools/form.py` shows any form (`python3 tools/form.py x.form`). The app takes it in with `incbin`, and the ROM draws it and says what was pressed, so assembler and Basic use the same form:
 
 ```asm
 draw:   lea     form,a0
@@ -101,6 +101,7 @@ draw:   lea     form,a0
         rom     ROM_FORMDRAW
         …
 press:  lea     form,a0                 ; D1, D2 the point
+        lea     values,a1               ; (for its lists and popups)
         rom     ROM_FORMHIT             ; → D0 = the id, its upper word the part
         cmp.w   #ID_PRESS,d0            ; (from controls_form.i)
         …
@@ -108,9 +109,23 @@ form:   incbin  "controls.form"
 values: ds.l    5
 ```
 
-A control's value is the long for its id: a text in place of the form's for a label, a button, a field or a stepper (0: the form's), not 0 for a ticked box, the segment chosen, the slider's 0–1000. `ROM_FORMHIT` gives the segment pressed, or the slider's value at the point, in D0's upper word; `ROM_FORMFIND` gives a control's record, for its place. The calculator, the controls example and the player are laid out so. In Basic, `APP "x.form"` makes a program an app whose window is its form, and its controls call its PROCs ([Basic: Apps](41-basic.md)); `HD/examples/apps/counter` is one.
+A control's value is the long for its id, and `ROM_FORMHIT` gives the part of it pressed in D0's upper word. What a press does to the value is the app's to do:
 
-The format, big-endian: `"NFRM"`, version (1), width, height, the controls' count (words), the title's place (a long, from the form's start); then each control in 20 bytes: kind and flags (bytes), id, x, y, width, height (words), the text's and the name's places (longs); then the texts, each ending with 0 (segments one after another, an empty one after the last). `nova68.i` names them: `FORM_…`, `CTL_…`, `FK_…` (the kinds), `FF_…` (the flags: bold or the default button, dim, at the right, in the middle, fixed letters).
+| Kind | Its value | The part pressed |
+| --- | --- | --- |
+| label, button, field | a text in place of the form's (0: the form's) | – |
+| box to tick | not 0: ticked | – |
+| segments, options | the one chosen, from 0 | the one there |
+| slider | 0–1000 | the value there (held, `EV_DRAG` goes on with it) |
+| stepper | a text in place of the form's | $FFFF its <, 1 its > |
+| list | the one chosen in its low word ($FFFF none), the first shown in its upper | the item there ($FFFF none); on its scroll bar $8000 + the first to show |
+| popup | the one chosen in its low word, its menu open while its upper word is not 0 | itself $FFFF (open or close its menu); in its open menu the item there |
+| bar | how far, 0–1000 | – |
+| frame | – | – |
+
+The items of segments, options, a list or a popup are the form's, or the program's: `ROM_FORMTEXT` points a control at a text of the program's (each item ending with 0, an empty one after the last), which is read where it is each time the form is drawn. An open popup's menu is drawn over the rest, under the popup or over it if the form has not room under it, and `ROM_FORMHIT` gives it first; a press elsewhere should close it. A list shows as many rows as fit, 16 high, and a scroll bar when there are more; the ROM keeps its first shown as far as it can go when it draws, and `EV_SCROLL` gives the pointer, so that the wheel can scroll the list under it. `ROM_FORMFIND` gives a control's record, for its place. The calculator, the player and the examples `controls` and `gallery` are laid out so: `HD/examples/apps/gallery` has one of each kind, the same app in assembler (`gallery_asm.s`) and in Basic (`gallery.bas`). In Basic, `APP "x.form"` makes a program an app whose window is its form, and its controls call its PROCs ([Basic: Apps](41-basic.md)); `HD/examples/apps/counter` is one.
+
+The format, big-endian: `"NFRM"`, version (1), width, height, the controls' count (words), the title's place (a long, from the form's start); then each control in 20 bytes: kind and flags (bytes), id, x, y, width, height (words), the text's and the name's places (longs); then the texts, each ending with 0 (the items of segments, options, a list or a popup one after another, an empty one after the last). `nova68.i` names them: `FORM_…`, `CTL_…`, `FK_…` (the kinds), `FF_…` (the flags: bold or the default button, dim, at the right, in the middle, fixed letters).
 
 ## Its menu, its size, what is kept
 

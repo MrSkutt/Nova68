@@ -432,6 +432,141 @@ txt_lt: dc.b    "<",0
 txt_gt: dc.b    ">",0
         even
 
+; 54 GuiRadio: A0 = its label, D1 = x, D2 = y, D5 ≠ 0 chosen: a round button 12 × 12 and the label
+;   after it → D0 = the width of both (to press)
+f_gui_radio:
+        move.l  d5,d7
+        move.w  d1,d6                           ; its left and top
+        move.w  d2,d5
+        moveq   #0,d2                           ; its colours: the edge, the face, the dot
+        moveq   #0,d3
+        moveq   #0,d4
+        move.b  (sv_theme+TH_EDGE).w,d2
+        move.b  (sv_theme+TH_WINDOW).w,d3
+        move.b  d3,d4
+        tst.l   d7
+        beq     .plain
+        move.b  (sv_theme+TH_ACCENT).w,d2
+        move.b  d2,d3
+        move.b  (sv_theme+TH_ONACCENT).w,d4
+.plain: lea     radio_dots,a2
+        move.w  d5,d1
+        move.w  d5,a3
+        add.w   #12,a3
+.row:   move.w  d6,d0
+        move.w  d6,a4
+        add.w   #12,a4
+.col:   move.b  (a2)+,d7
+        beq     .skip
+        bsr     g_pix_addr
+        beq     .skip
+        cmp.b   #1,d7
+        bne     .face
+        move.b  d2,(a1)
+        bra     .skip
+.face:  cmp.b   #2,d7
+        bne     .dot
+        move.b  d3,(a1)
+        bra     .skip
+.dot:   move.b  d4,(a1)
+.skip:  addq.w  #1,d0
+        cmp.w   a4,d0
+        blt     .col
+        addq.w  #1,d1
+        cmp.w   a3,d1
+        blt     .row
+        move.w  d6,d0                           ; the label
+        add.w   #17,d0
+        move.w  d5,d1
+        addq.w  #1,d1
+        moveq   #0,d2
+        move.b  (sv_theme+TH_TEXT).w,d2
+        moveq   #0,d3
+        bsr     g_text
+        sub.w   d6,d0
+        ext.l   d0
+        rts
+; 12 × 12: 1 its edge, 2 its face, 3 the dot when chosen
+radio_dots:
+        dc.b    0,0,0,0,1,1,1,1,0,0,0,0
+        dc.b    0,0,1,1,2,2,2,2,1,1,0,0
+        dc.b    0,1,2,2,2,2,2,2,2,2,1,0
+        dc.b    0,1,2,2,2,2,2,2,2,2,1,0
+        dc.b    1,2,2,2,2,3,3,2,2,2,2,1
+        dc.b    1,2,2,2,3,3,3,3,2,2,2,1
+        dc.b    1,2,2,2,3,3,3,3,2,2,2,1
+        dc.b    1,2,2,2,2,3,3,2,2,2,2,1
+        dc.b    0,1,2,2,2,2,2,2,2,2,1,0
+        dc.b    0,1,2,2,2,2,2,2,2,2,1,0
+        dc.b    0,0,1,1,2,2,2,2,1,1,0,0
+        dc.b    0,0,0,0,1,1,1,1,0,0,0,0
+
+; 55 GuiPopup: A0 = the text chosen, D1 = x, D2 = y, D3 = w, D4 = h: a button that opens a menu,
+;   the text at its left and ▾ at its right
+f_gui_popup:
+        bsr     gfx_args
+        moveq   #0,d4
+        move.b  (sv_theme+TH_BUTTON).w,d4
+        bsr     g_box
+        move.l  (sv_clipx0).w,-(sp)
+        move.l  (sv_clipx1).w,-(sp)
+        movem.l d0-d3,-(sp)
+        sub.w   #20,d2                          ; the text, cut before ▾
+        bsr     g_clip_in
+        addq.w  #8,d0
+        sub.w   #UI_FONT_H,d3
+        asr.w   #1,d3
+        add.w   d3,d1
+        moveq   #0,d2
+        move.b  (sv_theme+TH_TEXT).w,d2
+        moveq   #0,d3
+        bsr     g_text
+        movem.l (sp)+,d0-d3
+        move.l  (sp)+,(sv_clipx1).w
+        move.l  (sp)+,(sv_clipx0).w
+        add.w   d2,d0                           ; ▾: rows 7, 5, 3 and 1 wide
+        sub.w   #14,d0
+        sub.w   #4,d3
+        asr.w   #1,d3
+        add.w   d3,d1
+        moveq   #0,d4
+        move.b  (sv_theme+TH_TEXT).w,d4
+        moveq   #7,d2
+        moveq   #1,d3
+.tri:   bsr     g_fill
+        addq.w  #1,d0
+        addq.w  #1,d1
+        subq.w  #2,d2
+        bgt     .tri
+        moveq   #0,d0
+        rts
+
+; 56 GuiProgress: D1 = x, D2 = y, D3 = w, D4 = h, D5 = how far, 0–1000: a bar filled so far
+f_gui_progress:
+        tst.l   d5
+        bpl     .low
+        moveq   #0,d5
+.low:   cmp.l   #1000,d5
+        ble     .high
+        move.l  #1000,d5
+.high:  move.l  d5,d6
+        bsr     gfx_args
+        moveq   #0,d4
+        move.b  (sv_theme+TH_BUTTON).w,d4
+        bsr     g_box
+        addq.w  #1,d0                           ; filled so far, inside its edge
+        addq.w  #1,d1
+        subq.w  #2,d2
+        subq.w  #2,d3
+        mulu.w  d6,d2
+        divu.w  #1000,d2
+        tst.w   d2
+        beq     .none
+        move.b  (sv_theme+TH_ACCENT).w,d4
+        bsr     g_fill
+.none:  moveq   #0,d0
+        rts
+
 ; 38 GuiHit: D1 = x, D2 = y, D3 = w, D4 = h, D5, D6 = a point → D0 = 1 if it is in it, 0 if not
 f_gui_hit:
         moveq   #0,d0
@@ -475,6 +610,13 @@ FK_SLIDER       equ     5
 FK_FIELD        equ     6
 FK_STEPPER      equ     7
 FK_BOX          equ     8
+FK_RADIO        equ     9
+FK_LIST         equ     10
+FK_POPUP        equ     11
+FK_PROGRESS     equ     12
+FK_NUMBERS      equ     (1<<FK_CHECKBOX)|(1<<FK_SEGMENTS)|(1<<FK_SLIDER)|(1<<FK_RADIO)|(1<<FK_LIST)|(1<<FK_POPUP)|(1<<FK_PROGRESS)
+LIST_ROW_H      equ     16                      ; a list's rows, a popup's menu's
+LIST_BAR        equ     8                       ; a list's scroll bar
 FF_BOLD         equ     1                       ; a label's text bold; a button: the default
 FF_DIM          equ     2                       ; a label's text less seen
 FF_RIGHT        equ     4                       ; a label's text at its right …
@@ -482,8 +624,9 @@ FF_CENTRE       equ     8                       ; … or in its middle
 FF_FIXED        equ     16                      ; a label's letters each 6 wide
 
 ; 40 FormDraw: A0 = a form, A1 = its values (a long for each id, from 1: a text, ticked, the
-;   segment chosen, the slider's 0–1000; 0 for a text: the form's) or 0, D1 = the id of the field
-;   with the cursor, or 0: each of its controls drawn → D0 = 0, or −1 if it is not a form
+;   segment or option chosen, the slider's 0–1000; 0 for a text: the form's) or 0, D1 = the id of the
+;   field with the cursor, or 0: each of its controls drawn, then the menus of its popups that are
+;   open over them → D0 = 0, or −1 if it is not a form
 f_form_draw:
         cmp.l   #"NFRM",(a0)
         bne     form_bad
@@ -493,12 +636,28 @@ f_form_draw:
         moveq   #0,d7
         move.w  FORM_COUNT(a2),d7
         lea     FORM_HEAD(a2),a4
-        bra.s   .next
+        bra     .next
 .ctl:   movem.l d6-d7/a2-a4,-(sp)
         bsr     form_ctl
         movem.l (sp)+,d6-d7/a2-a4
         lea     CTL_SIZE(a4),a4
 .next:  dbf     d7,.ctl
+        move.w  FORM_COUNT(a2),d7               ; the popups open: their menus over all else
+        lea     FORM_HEAD(a2),a4
+        bra     .mnext
+.menu:  cmp.b   #FK_POPUP,CTL_KIND(a4)
+        bne     .mskip
+        bsr     ctl_value
+        swap    d0
+        tst.w   d0
+        beq     .mskip
+        swap    d0
+        move.l  d0,d5
+        movem.l d7/a2-a4,-(sp)
+        bsr     form_menu
+        movem.l (sp)+,d7/a2-a4
+.mskip: lea     CTL_SIZE(a4),a4
+.mnext: dbf     d7,.menu
         moveq   #0,d0
         rts
 form_bad:
@@ -514,14 +673,11 @@ form_ctl:
         lea     (a2,d0.l),a0
 .text:  moveq   #0,d0
         move.b  CTL_KIND(a4),d0
-        cmp.b   #FK_CHECKBOX,d0                 ; (these take their value as a text)
-        beq.s   .kept
-        cmp.b   #FK_SEGMENTS,d0
-        beq.s   .kept
-        cmp.b   #FK_SLIDER,d0
-        beq.s   .kept
+        move.l  #FK_NUMBERS,d1                  ; (the others take their value as a text)
+        btst    d0,d1
+        bne     .kept
         tst.l   d5
-        beq.s   .kept
+        beq     .kept
         move.l  d5,a0
 .kept:  movem.w CTL_X(a4),d1-d4
         cmp.b   #FK_LABEL,d0
@@ -565,6 +721,23 @@ form_ctl:
 .nocursor:
         bra     f_gui_field
 .notfield:
+        cmp.b   #FK_RADIO,d0
+        beq     form_radio
+        cmp.b   #FK_LIST,d0
+        beq     form_list
+        cmp.b   #FK_PROGRESS,d0
+        beq     f_gui_progress
+        cmp.b   #FK_POPUP,d0
+        bne     .notpopup
+        move.w  d5,d0                           ; the one chosen ($FFFF none: nothing)
+        ext.l   d0
+        bpl     .chosen
+        lea     form_empty,a0
+        bra     f_gui_popup
+.chosen:
+        bsr     item_at
+        bra     f_gui_popup
+.notpopup:
         cmp.b   #FK_BOX,d0
         bne.s   .none
         moveq   #0,d5
@@ -610,16 +783,293 @@ form_ctl:
 
 ; Control A4's value (A3 the values) → D5, 0 if it has none
 form_value:
-        moveq   #0,d5
-        cmp.l   #0,a3
-        beq.s   .none
+        bsr     ctl_value
+        move.l  d0,d5
+        rts
+
+; Control A4's value (A3 the values, or 0) → D0, 0 if it has none; the rest kept
+ctl_value:
+        move.l  d1,-(sp)
         moveq   #0,d0
-        move.w  CTL_ID(a4),d0
-        beq.s   .none
-        subq.l  #1,d0
-        lsl.l   #2,d0
-        move.l  (a3,d0.l),d5
-.none:  rts
+        cmp.w   #0,a3
+        beq     .none
+        moveq   #0,d1
+        move.w  CTL_ID(a4),d1
+        beq     .none
+        subq.l  #1,d1
+        lsl.l   #2,d1
+        move.l  (a3,d1.l),d0
+.none:  move.l  (sp)+,d1
+        rts
+
+; Control A4's text (form A2) → A0: its items, for segments, options, a list or a popup
+ctl_text:
+        move.l  d0,-(sp)
+        lea     form_empty,a0
+        move.l  CTL_TEXT(a4),d0
+        beq     .none
+        lea     (a2,d0.l),a0
+.none:  move.l  (sp)+,d0
+        rts
+
+; The items at A0 (each ending with 0, an empty one after the last) → D0, how many (A0 kept)
+item_count:
+        move.l  a0,-(sp)
+        moveq   #0,d0
+.count: tst.b   (a0)
+        beq     .done
+        addq.l  #1,d0
+.skip:  tst.b   (a0)+
+        bne     .skip
+        bra     .count
+.done:  move.l  (sp)+,a0
+        rts
+
+; The items at A0, D0 = which (from 0) → A0 at it (past the last: at the empty one)
+item_at:
+        move.l  d0,-(sp)
+        bra     .next
+.item:  tst.b   (a0)
+        beq     .done
+.skip:  tst.b   (a0)+
+        bne     .skip
+.next:  subq.l  #1,d0
+        bpl     .item
+.done:  move.l  (sp)+,d0
+        rts
+
+; Options A4 at D1–D4 (their texts A0, the one chosen D5): one under another, each H / their count
+form_radio:
+        move.l  d5,d7
+        bsr     item_count
+        move.l  d0,d6
+        beq     .done
+        moveq   #0,d5                           ; each one's height
+        move.w  d4,d5
+        divu.w  d6,d5
+        and.l   #$FFFF,d5
+        moveq   #0,d0                           ; this one
+.one:   movem.l d0-d7/a0,-(sp)
+        move.w  d5,d3                           ; its button in the middle of its row
+        sub.w   #12,d3
+        asr.w   #1,d3
+        add.w   d3,d2
+        mulu.w  d0,d5
+        add.w   d5,d2
+        moveq   #0,d5
+        cmp.w   d7,d0
+        bne     .plain
+        moveq   #1,d5
+.plain: bsr     f_gui_radio
+        movem.l (sp)+,d0-d7/a0
+.skip:  tst.b   (a0)+
+        bne     .skip
+        addq.l  #1,d0
+        cmp.l   d6,d0
+        blo     .one
+.done:  rts
+
+; List A4 (A3 the values) with D0 items → D0 = the first shown (as far as it can go), D1 = the
+; rows shown whole; the rest kept
+list_view:
+        movem.l d2-d3,-(sp)
+        move.l  d0,d3
+        moveq   #0,d1
+        move.w  CTL_H(a4),d1
+        subq.l  #2,d1
+        bpl     .high
+        moveq   #0,d1
+.high:  divu.w  #LIST_ROW_H,d1
+        and.l   #$FFFF,d1
+        bsr     ctl_value                       ; its upper word: the first shown
+        swap    d0
+        ext.l   d0
+        move.l  d3,d2
+        sub.l   d1,d2
+        bpl     .most
+        moveq   #0,d2
+.most:  cmp.l   d2,d0
+        ble     .low
+        move.l  d2,d0
+.low:   tst.l   d0
+        bpl     .done
+        moveq   #0,d0
+.done:  movem.l (sp)+,d2-d3
+        rts
+
+; List A4 at D1–D4 (its items A0, its value D5: the one chosen in its low word, $FFFF none, the
+; first shown in its upper; A3 the values, where the first shown is kept as far as it can go)
+form_list:
+        link    a6,#-20
+        movem.w d1-d4,-8(a6)                    ; -8 x, -6 y, -4 w, -2 h
+        move.l  d5,-12(a6)                      ; its value
+        move.l  a0,-16(a6)                      ; its items
+        move.w  d1,d0                           ; its edge and inside
+        move.w  d2,d1
+        move.w  d3,d2
+        move.w  d4,d3
+        moveq   #0,d4
+        move.b  (sv_theme+TH_SHADE).w,d4
+        bsr     g_frame
+        addq.w  #1,d0
+        addq.w  #1,d1
+        subq.w  #2,d2
+        subq.w  #2,d3
+        move.b  (sv_theme+TH_WINDOW).w,d4
+        bsr     g_fill
+        move.l  (sv_clipx0).w,-(sp)
+        move.l  (sv_clipx1).w,-(sp)
+        bsr     g_clip_in                       ; (its rows cut to its inside)
+        move.l  -16(a6),a0
+        bsr     item_count
+        move.l  d0,d6                           ; how many
+        bsr     list_view                       ; → D0 the first shown, D1 those shown whole
+        move.l  d1,d7
+        move.l  d0,-20(a6)
+        cmp.w   #0,a3                           ; (kept in its value)
+        beq     .kept
+        moveq   #0,d1
+        move.w  CTL_ID(a4),d1
+        beq     .kept
+        subq.l  #1,d1
+        lsl.l   #2,d1
+        move.w  d0,(a3,d1.l)
+.kept:  move.l  -20(a6),d0
+        bsr     item_at                         ; → A0 the first shown
+        move.l  d0,d5                           ; this one
+        moveq   #0,d4                           ; the scroll bar's width, if there are more than fit
+        cmp.l   d7,d6
+        bls     .nobar
+        moveq   #LIST_BAR,d4
+.nobar: move.w  -6(a6),a5                       ; this row's top
+        addq.w  #1,a5
+.row:   tst.b   (a0)
+        beq     .rows
+        move.w  -6(a6),d0                       ; (below its inside: no more)
+        add.w   -2(a6),d0
+        subq.w  #1,d0
+        cmp.w   a5,d0
+        ble     .rows
+        movem.l d4-d7/a0/a5,-(sp)
+        moveq   #0,d1
+        move.w  -8(a6),d1
+        addq.w  #1,d1
+        move.w  a5,d2
+        move.w  -4(a6),d3
+        subq.w  #2,d3
+        sub.w   d4,d3
+        moveq   #LIST_ROW_H,d4
+        move.w  -10(a6),d0                      ; chosen?
+        cmp.w   d0,d5
+        seq     d5
+        and.l   #1,d5
+        bsr     f_gui_list_row
+        movem.l (sp)+,d4-d7/a0/a5
+.next:  tst.b   (a0)+
+        bne     .next
+        addq.l  #1,d5
+        add.w   #LIST_ROW_H,a5
+        bra     .row
+.rows:  tst.w   d4                              ; the scroll bar: its track, and its thumb
+        beq     .done
+        move.w  -8(a6),d0
+        add.w   -4(a6),d0
+        sub.w   #1+LIST_BAR,d0
+        move.w  -6(a6),d1
+        addq.w  #1,d1
+        moveq   #LIST_BAR,d2
+        move.w  -2(a6),d3
+        subq.w  #2,d3
+        moveq   #0,d4
+        move.b  (sv_theme+TH_BUTTON).w,d4
+        bsr     g_fill
+        move.w  d3,d2                           ; the thumb: as tall as the part shown, at least 10
+        mulu.w  d7,d2
+        divu.w  d6,d2
+        cmp.w   #10,d2
+        bge     .tall
+        moveq   #10,d2
+.tall:  move.w  d3,d4                           ; its place: the first shown of as far as it goes
+        sub.w   d2,d4
+        mulu.w  -18(a6),d4
+        move.w  d6,d5
+        sub.w   d7,d5
+        divu.w  d5,d4
+        add.w   d4,d1
+        move.w  d2,d3
+        addq.w  #1,d0
+        moveq   #LIST_BAR-2,d2
+        moveq   #0,d4
+        move.b  (sv_theme+TH_EDGE).w,d4
+        bsr     g_fill
+.done:  move.l  (sp)+,(sv_clipx1).w
+        move.l  (sp)+,(sv_clipx0).w
+        unlk    a6
+        rts
+
+; Popup A4's menu (form A2), D0 items → D1 x, D2 y, D3 width, D4 height: under it, or over it if
+; the form has not room for it under it
+menu_place:
+        moveq   #0,d1
+        moveq   #0,d2
+        moveq   #0,d3
+        moveq   #0,d4
+        move.w  CTL_X(a4),d1
+        move.w  CTL_W(a4),d3
+        move.w  d0,d4
+        mulu.w  #LIST_ROW_H,d4
+        addq.w  #2,d4
+        move.w  CTL_Y(a4),d2
+        add.w   CTL_H(a4),d2
+        subq.w  #1,d2
+        move.l  d2,-(sp)
+        add.w   d4,d2                           ; (its bottom past the form's?)
+        cmp.w   FORM_H(a2),d2
+        movem.l (sp)+,d2                        ; (the flags kept)
+        bls     .done
+        move.w  CTL_Y(a4),d2
+        sub.w   d4,d2
+        addq.w  #1,d2
+        bpl     .done
+        moveq   #0,d2
+.done:  rts
+
+; Popup A4's menu (form A2, its value D5: the one chosen in its low word), over the rest
+form_menu:
+        bsr     ctl_text                        ; → A0 its items
+        bsr     item_count
+        move.l  d0,d6
+        beq     .done
+        bsr     menu_place                      ; → D1–D4
+        move.l  d5,d7
+        movem.l d1-d4,-(sp)
+        move.w  d1,d0                           ; its edge and inside
+        move.w  d2,d1
+        move.w  d3,d2
+        move.w  d4,d3
+        moveq   #0,d4
+        move.b  (sv_theme+TH_EDGE).w,d4
+        bsr     g_frame
+        movem.l (sp)+,d1-d4
+        addq.w  #1,d1                           ; its rows
+        addq.w  #1,d2
+        subq.w  #2,d3
+        moveq   #LIST_ROW_H,d4
+        moveq   #0,d0
+.row:   movem.l d0-d4/d6-d7/a0,-(sp)
+        moveq   #0,d5
+        cmp.w   d7,d0
+        bne     .plain
+        moveq   #1,d5
+.plain: bsr     f_gui_list_row
+        movem.l (sp)+,d0-d4/d6-d7/a0
+.skip:  tst.b   (a0)+
+        bne     .skip
+        add.w   #LIST_ROW_H,d2
+        addq.l  #1,d0
+        cmp.l   d6,d0
+        blo     .row
+.done:  rts
 
 ; Segments A4, their labels A0 → D3 = each one's width (D0 kept), D7 = how many
 form_parts:
@@ -641,14 +1091,60 @@ form_parts:
 .done:  movem.l (sp)+,d0/a0
         rts
 
-; 41 FormHit: A0 = a form, D1, D2 = a point → D0 = the id of the control there (the last of them,
-;   with an id), 0 none; in its upper word which segment, or the slider's value there (0–1000)
+; 41 FormHit: A0 = a form, A1 = its values (for its lists and popups), D1, D2 = a point → D0 = the id
+;   of the control there (the last of them, with an id; an open popup's menu first), 0 none; in its
+;   upper word the part: which segment or option, the slider's value there (0–1000), a stepper's
+;   side ($FFFF its <, 1 its >), a list's item (from 0; $FFFF none there; $8000 + the first to show
+;   when on its scroll bar), a popup's item in its menu ($FFFF: the popup itself)
 f_form_hit:
         cmp.l   #"NFRM",(a0)
         bne     form_bad
         move.l  a0,a2
+        move.l  a1,a3
         move.w  d1,d5
         move.w  d2,d6
+        cmp.w   #0,a3                           ; an open popup's menu first: it is over the rest
+        beq     .controls
+        moveq   #0,d7
+        move.w  FORM_COUNT(a2),d7
+        lea     FORM_HEAD(a2),a4
+        bra     .mnext
+.menu:  cmp.b   #FK_POPUP,CTL_KIND(a4)
+        bne     .mskip
+        tst.w   CTL_ID(a4)
+        beq     .mskip
+        bsr     ctl_value
+        swap    d0
+        tst.w   d0
+        beq     .mskip
+        bsr     ctl_text
+        bsr     item_count
+        move.l  d0,-(sp)
+        bsr     menu_place                      ; → D1–D4
+        movem.l d5-d6,-(sp)
+        bsr     f_gui_hit
+        move.w  d6,d1                           ; (in it: from its top)
+        movem.l (sp)+,d5-d6
+        move.l  (sp)+,d2
+        tst.l   d0
+        beq     .mskip
+        moveq   #0,d0                           ; its item: (from its top − 1) / a row, within them
+        subq.w  #1,d1
+        bmi     .mfirst
+        move.w  d1,d0
+        divu.w  #LIST_ROW_H,d0
+        and.l   #$FFFF,d0
+.mfirst:
+        cmp.l   d2,d0
+        blo     .mitem
+        move.l  d2,d0
+        subq.l  #1,d0
+.mitem: swap    d0
+        move.w  CTL_ID(a4),d0
+        rts
+.mskip: lea     CTL_SIZE(a4),a4
+.mnext: dbf     d7,.menu
+.controls:
         moveq   #0,d7
         move.w  FORM_COUNT(a2),d7
         move.l  d7,d0
@@ -667,7 +1163,52 @@ f_form_hit:
 .next:  dbf     d7,.ctl
         moveq   #0,d0
         rts
-.hit:   moveq   #0,d0                           ; (D1–D3: its x, its width)
+.hit:   moveq   #0,d0                           ; (D1–D4: its place and size)
+        cmp.b   #FK_STEPPER,CTL_KIND(a4)        ; a stepper: which side
+        bne     .notstep
+        move.w  #$FFFF,d0
+        move.w  d5,d7
+        sub.w   d1,d7
+        add.w   d7,d7
+        cmp.w   d3,d7
+        blt     .part
+        moveq   #1,d0
+        bra     .part
+.notstep:
+        cmp.b   #FK_POPUP,CTL_KIND(a4)          ; a popup: itself
+        bne     .notpop
+        move.w  #$FFFF,d0
+        bra     .part
+.notpop:
+        cmp.b   #FK_RADIO,CTL_KIND(a4)          ; options: which, each H / their count
+        bne     .notradio
+        bsr     ctl_text
+        bsr     item_count
+        move.l  d0,d7
+        moveq   #0,d0
+        tst.l   d7
+        beq     .part
+        move.w  d4,d3
+        and.l   #$FFFF,d3
+        divu.w  d7,d3
+        tst.w   d3
+        beq     .part
+        move.w  d6,d0
+        sub.w   d2,d0
+        and.l   #$FFFF,d0
+        divu.w  d3,d0
+        and.l   #$FFFF,d0
+        cmp.l   d7,d0
+        blo     .part
+        move.l  d7,d0
+        subq.l  #1,d0
+        bra     .part
+.notradio:
+        cmp.b   #FK_LIST,CTL_KIND(a4)
+        bne     .notlist
+        bsr     list_hit
+        bra     .part
+.notlist:
         cmp.b   #FK_SLIDER,CTL_KIND(a4)
         bne.s   .notslider
         move.w  d5,d0                           ; (x − its x − 5) × 1000 / (width − 10)
@@ -700,6 +1241,80 @@ f_form_hit:
         and.l   #$FFFF,d0
 .part:  swap    d0
         move.w  CTL_ID(a4),d0
+        rts
+
+; List A4 (A3 the values, A2 the form) at D1–D4, pressed at D5, D6 → D0 = the part: its item there,
+; $FFFF none, or on its scroll bar $8000 + the first to show
+list_hit:
+        movem.l d1-d7,-(sp)
+        bsr     ctl_text
+        bsr     item_count
+        move.l  d0,d7                           ; how many
+        bsr     list_view                       ; → D0 the first shown, D1 those shown whole
+        move.l  d1,a1
+        movem.l (sp),d1-d4                      ; (its place again)
+        cmp.l   a1,d7                           ; on its scroll bar?
+        bls     .rows
+        move.w  d1,a0
+        add.w   d3,a0
+        sub.w   #1+LIST_BAR,a0
+        cmp.w   a0,d5
+        blt     .rows
+        move.l  d7,d0                           ; as far as it goes, + 1, over its height
+        sub.l   a1,d0
+        move.l  d0,a0
+        addq.l  #1,d0
+        move.w  d6,d5
+        sub.w   d2,d5
+        subq.w  #1,d5
+        bpl     .in
+        moveq   #0,d5
+.in:    mulu.w  d5,d0
+        subq.w  #2,d4
+        ble     .first
+        divu.w  d4,d0
+        and.l   #$FFFF,d0
+        cmp.l   a0,d0
+        bls     .bar
+        move.l  a0,d0
+        bra     .bar
+.first: moveq   #0,d0
+.bar:   or.w    #$8000,d0
+        bra     .done
+.rows:  move.w  d6,d5                           ; its item: (from its top − 1) / a row, + the first
+        sub.w   d2,d5
+        subq.w  #1,d5
+        bpl     .row
+        moveq   #0,d5
+.row:   and.l   #$FFFF,d5
+        divu.w  #LIST_ROW_H,d5
+        and.l   #$FFFF,d5
+        add.l   d5,d0
+        cmp.l   d7,d0
+        blo     .done
+        move.w  #$FFFF,d0
+.done:  and.l   #$FFFF,d0
+        movem.l (sp)+,d1-d7
+        rts
+
+; 53 FormText: A0 = a form, D1 = an id, A1 = a text in place of its control's (segments', options',
+;   a list's or a popup's items one after another, each ending with 0, an empty one after the last)
+;   → D0 = 0, or −1 if the form has no control with that id. The text is not copied: it stays where
+;   it is, and is read where it is each time the form is drawn
+f_form_text:
+        move.l  a1,-(sp)
+        bsr     f_form_find
+        move.l  (sp)+,a1
+        tst.l   d0
+        beq     .none
+        move.l  d0,a2
+        move.l  a1,d0
+        beq     .put
+        sub.l   a0,d0
+.put:   move.l  d0,CTL_TEXT(a2)
+        moveq   #0,d0
+        rts
+.none:  moveq   #-1,d0
         rts
 
 ; 42 FormFind: A0 = a form, D1 = an id → D0 = its control (its record, CTL_…), or 0

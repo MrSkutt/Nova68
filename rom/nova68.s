@@ -10,7 +10,7 @@
 
         include "hardware.i"
 
-ROM_VERSION     equ     $0000000A       ; 0.10 (upper word = major, lower = minor)
+ROM_VERSION     equ     $0000000B       ; 0.11 (upper word = major, lower = minor)
 
 ; --- RAM used by the ROM -----------------------------------------------------
 
@@ -1168,6 +1168,10 @@ functab:
         dc.w    f_mem_alloc-functab     ; 50 MemAlloc     D1 = bytes (−1 the most), D2 bit 0 cleared → D0
         dc.w    f_mem_free-functab      ; 51 MemFree      A0 = a block MemAlloc gave
         dc.w    f_mem_hook-functab      ; 52 MemHook      A0 = what gives memory instead, or 0
+        dc.w    f_form_text-functab     ; 53 FormText     A0 = a form, D1 = an id, A1 = its text
+        dc.w    f_gui_radio-functab     ; 54 GuiRadio     A0 = label, D1, D2 = place, D5 chosen
+        dc.w    f_gui_popup-functab     ; 55 GuiPopup     A0 = text, D1–D4 = place and size
+        dc.w    f_gui_progress-functab  ; 56 GuiProgress  D1–D4 = place and size, D5 = 0–1000
 functab_end:
 
 f_version:
@@ -1605,7 +1609,7 @@ exc_names:
 txt_novaos:     dc.b    "system/novaos.n68",0
 txt_title:      dc.b    "N O V A   6 8",0
 txt_machine:    dc.b    "68040 · 100 MHz · 128 MB RAM",0
-txt_rom:        dc.b    "System ROM 0.3",0
+txt_rom:        dc.b    "System ROM 0.11",0
 txt_ready:      dc.b    "Ready.",0
 txt_drive:      dc.b    "The drive: /",0
 txt_keys:       dc.b    "Up/Down choose · Return starts or opens · Backspace goes back",0

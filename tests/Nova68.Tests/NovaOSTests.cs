@@ -1328,10 +1328,11 @@ public class NovaOSTests
             m.Input.MouseMove(221, 90); Frames(2);              // a double-click on the form: the designer
             for (var k = 0; k < 2; k++) { m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(2); }
             Frames(20);
-            // its window cascaded at 90, 71: its contents from 91, 93; the toolbox's third (Button),
-            // then the form (at 94, 12 in them) clicked at 170, 20: a button there, as far right as fits (130)
-            Click(91 + 40, 93 + 8 + 2 * 23 + 10);
-            Click(91 + 94 + 170, 93 + 12 + 20);
+            // its window cascaded at 90, 71: its contents from 91, 93; the toolbox's third (Button, the
+            // first of its second row), then the form (at 142, 12 in them) clicked at 170, 20: a button
+            // there, as far right as fits (130)
+            Click(91 + 8 + 20, 93 + 8 + 23 + 10);
+            Click(91 + 142 + 170, 93 + 12 + 20);
             m.Input.KeyDown(0xE2); Frames(1); m.Input.KeyDown(0x16); Frames(3);    // Alt+S
             m.Input.KeyUp(0x16); m.Input.KeyUp(0xE2); Frames(4);
             var saved = File.ReadAllBytes(Path.Combine(dir, "calc.form"));
@@ -2470,6 +2471,91 @@ public class NovaOSTests
         Directory.CreateDirectory(Path.Combine(dir, "Music"));
         File.Copy(Path.Combine(Root(), "HD", "examples", "asm", "music", "neon_drive.amostrk"), Path.Combine(dir, "Music", "neon.amostrk"));
         return dir;
+    }
+
+    [Theory]
+    [InlineData("gallery_asm.app")]
+    [InlineData("gallery.app")]
+    public void The_gallerys_controls_each_do_what_they_say_in_assembler_and_in_Basic(string app)
+    {
+        var folder = Path.Combine(Root(), "HD", "examples", "apps", "gallery");
+        var dir = DriveWith("gallery.form", File.ReadAllBytes(Path.Combine(folder, "gallery.form")));
+        if (app == "gallery.app")                                       // Basic's: built from gallery.bas
+        {
+            File.Copy(Path.Combine(folder, "gallery.bas"), Path.Combine(dir, "gallery.bas"));
+            Assert.Null(Nova68.Basic.ProgramBuilder.Build(Path.Combine(dir, "gallery.bas"), Path.Combine(dir, app), [Path.Combine(Root(), "sdk")]));
+        }
+        else File.Copy(Path.Combine(folder, app), Path.Combine(dir, app));
+        try
+        {
+            using var m = Boot(dir, app, frames: 90);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            var (top, left) = TrackerOrigin(m);                         // its contents' top left
+            void Click(int x, int y)
+            {
+                m.Input.MouseMove(left + x, top + y); Frames(20);
+                m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(4);
+            }
+            void Key(int code) { m.Input.KeyDown(code); Frames(2); m.Input.KeyUp(code); Frames(4); }
+            bool Shows(string text)                                     // the status line's text, in its room
+            {
+                var ram = m.Bus.Ram;
+                var key = System.Text.Encoding.ASCII.GetBytes(text + "\0");
+                for (var i = 0x100000; i < ram.Length - key.Length; i++)
+                    if (ram[i] == key[0] && ram.AsSpan(i, key.Length).SequenceEqual(key)) return true;
+                return false;
+            }
+            Click(324, 41);                                             // the popup: its menu open over the list …
+            Click(300, 51 + 1 + 16 + 8);                                // … its second: Banana
+            Assert.True(Shows("Fruit: Banana"), "popup");
+            Click(260, 62 + 1 + 3 * 16 + 8);                            // the list's fourth row
+            Assert.True(Shows("Planet 4: Mars"), "list");
+            m.Input.MouseMove(left + 260, top + 80); Frames(4);         // the wheel over it: two down
+            m.Input.Wheel(-2); Frames(6);
+            Click(260, 62 + 1 + 8);                                     // its first row shown: the third
+            Assert.True(Shows("Planet 3: Earth"), "the wheel");
+            Click(22, 126 + 36 + 9);                                    // the options' third
+            Assert.True(Shows("Colour: Blue"), "options");
+            Click(160, 107);                                            // the segments' third
+            Assert.True(Shows("Size: Large"), "segments");
+            Click(24, 199);                                             // the stepper's <: none below 0
+            Assert.True(Shows("Counted to 0"), "stepper <");
+            Click(184, 199); Click(184, 199);                           // its > twice
+            Assert.True(Shows("Counted to 2"), "stepper >");
+            var (filled, empty) = (Pixel(m, left + 208 + 80, top + 200), Pixel(m, left + 208 + 150, top + 200));
+            Assert.Equal(filled, empty);                                // the bar at 30 %
+            Click(208 + 5 + 83, 179);                                   // the slider at a half
+            Assert.True(Shows("Volume: 50%"), "slider");
+            Assert.NotEqual(Pixel(m, left + 208 + 80, top + 200), Pixel(m, left + 208 + 150, top + 200));   // the bar too
+            Click(122, 73);                                             // the box ticked
+            Assert.True(Shows("Loud"), "box");
+            Click(100, 41);                                             // the field typed into, then Return
+            m.Input.Text("Ada"); Frames(6);
+            Key(0x28);
+            Assert.True(Shows("HELLO, ADA!"), "field and button");
+            Click(324, 41);                                             // the popup open again …
+            Click(324, 41);                                             // … and closed: its menu gone
+            Assert.True(Shows("HELLO, ADA!"));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void The_gallerys_apps_are_the_ones_their_sources_build()
+    {
+        var folder = Path.Combine(Root(), "HD", "examples", "apps", "gallery");
+        var options = new AssemblerOptions();
+        options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
+        var asm = M68kAssembler.AssembleFile(Path.Combine(folder, "gallery_asm.s"), options);
+        Assert.True(asm.Success, string.Join("\n", asm.Errors));
+        Assert.Equal(File.ReadAllBytes(Path.Combine(folder, "gallery_asm.app")), asm.Output);
+        var built = Path.Combine(Path.GetTempPath(), $"nova68-gallery-{Guid.NewGuid():N}.app");
+        try
+        {
+            Assert.Null(Nova68.Basic.ProgramBuilder.Build(Path.Combine(folder, "gallery.bas"), built, [Path.Combine(Root(), "sdk")]));
+            Assert.Equal(File.ReadAllBytes(Path.Combine(folder, "gallery.app")), File.ReadAllBytes(built));
+        }
+        finally { File.Delete(built); }
     }
 
     // NovaOS's symbols (its window table and the like), as its source has them

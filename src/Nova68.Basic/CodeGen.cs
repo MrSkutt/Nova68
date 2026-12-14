@@ -206,14 +206,18 @@ public sealed class CodeGen
         _app = new AppForm(path, W(6), W(8), ids, controls);
     }
 
-    /// <summary>An app's form, and for each id the PROC its press calls (Name_Click), and PROC Tick's.</summary>
+    /// <summary>
+    /// An app's form, and for each id the PROCs it calls: its press's (Name_Click), a field's change and
+    /// Return (Name_Change, Name_Enter), a stepper's sides (Name_Up, Name_Down); and PROC Tick's.
+    /// </summary>
     private void AppData(StringBuilder tail)
     {
         var app = _app!;
         tail.AppendLine($"nb_ctl_count equ {app.Ids}");
         tail.AppendLine($"nb_form: incbin \"{app.Path.Replace("\\", "/")}\"");
         tail.AppendLine("        even");
-        foreach (var (table, suffix) in new[] { ("nb_clicks", "_CLICK"), ("nb_changes", "_CHANGE"), ("nb_enters", "_ENTER") })
+        foreach (var (table, suffix) in new[] { ("nb_clicks", "_CLICK"), ("nb_changes", "_CHANGE"), ("nb_enters", "_ENTER"),
+                     ("nb_ups", "_UP"), ("nb_downs", "_DOWN") })
         {
             tail.Append(table + ":");
             for (var id = 1; id <= Math.Max(1, app.Ids); id++)
