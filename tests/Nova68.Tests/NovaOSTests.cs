@@ -2224,15 +2224,15 @@ public class NovaOSTests
             ClickAt(250, 8);                                    // Apps → Activity Monitor (the first): window 2
             ClickAt(270, 18 + 3 + 8);
             Frames(120);
-            // NovaOS's information: "NOSI", version 2, its 12 windows
+            // NovaOS's information: "NOSI", version 3, its 12 windows
             var ram = m.Bus.Ram;
-            byte[] magic = [(byte)'N', (byte)'O', (byte)'S', (byte)'I', 0, 2, 0, 12];
+            byte[] magic = [(byte)'N', (byte)'O', (byte)'S', (byte)'I', 0, 3, 0, 12];
             var info = Enumerable.Range(0x100000, 0x1000000).First(i => ram[i] == 'N' && ram.AsSpan(i, 8).SequenceEqual(magic));
             int W(int at) => System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(ram.AsSpan(info + at));
             uint L(int at) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(ram.AsSpan(info + at));
-            string Name(int win) => System.Text.Encoding.UTF8.GetString(ram, info + 164 + win * 48 + 16, 32).Split('\0')[0];
-            int Kind(int win) => W(164 + win * 48);
-            int Flags(int win) => W(164 + win * 48 + 2);
+            string Name(int win) => System.Text.Encoding.UTF8.GetString(ram, info + 172 + win * 52 + 16, 32).Split('\0')[0];
+            int Kind(int win) => W(172 + win * 52);
+            int Flags(int win) => W(172 + win * 52 + 2);
             Assert.InRange(L(152) + L(156), 0x7F00000u - 15, 0x7F00000u);   // the apps' pool: to the stack's MB
             Assert.True(L(156) > 80u * 1024 * 1024);
             Assert.Equal(128u * 1024 * 1024, L(140));
@@ -2242,7 +2242,7 @@ public class NovaOSTests
             Assert.Contains(Enumerable.Range(0, 128), k => ram[info + 12 + k] == 0xFF);   // … and those before
             Assert.Equal((1, 2, 2), (Kind(0), Kind(1), Kind(2)));    // a folder, two apps
             Assert.Equal(("Paint", "Activity Monitor"), (Name(1), Name(2)));
-            Assert.True(L(164 + 48 + 8) > 4_000_000);           // Paint's room
+            Assert.True(L(172 + 52 + 8) > 4_000_000);           // Paint's room
             Assert.Equal(1, Flags(2) & 1);                      // the monitor in front
             // Down three times: NovaOS, the drive's window, Paint; Delete closes it as its button does
             Key(0x51); Key(0x51); Key(0x51);
@@ -2396,9 +2396,9 @@ public class NovaOSTests
             void Key(int code) { m.Input.KeyDown(code); Frames(2); m.Input.KeyUp(code); Frames(8); }
             void ClickAt(int x, int y) { m.Input.MouseMove(x, y); Frames(30); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(8); }
             var ram = m.Bus.Ram;
-            byte[] magic = [(byte)'N', (byte)'O', (byte)'S', (byte)'I', 0, 2, 0, 12];
+            byte[] magic = [(byte)'N', (byte)'O', (byte)'S', (byte)'I', 0, 3, 0, 12];
             var info = Enumerable.Range(0x100000, 0x1000000).First(i => ram[i] == 'N' && ram.AsSpan(i, 8).SequenceEqual(magic));
-            string Title() => System.Text.Encoding.UTF8.GetString(ram, info + 164 + 48 + 16, 32).Split('\0')[0];   // window 1's
+            string Title() => System.Text.Encoding.UTF8.GetString(ram, info + 172 + 52 + 16, 32).Split('\0')[0];   // window 1's
             Assert.Equal("Contents", Title());
             Key(0x4F);                                          // →: the first chapter, and the next
             Assert.Equal("Welcome", Title());

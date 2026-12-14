@@ -577,7 +577,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `APP_FRONT` | `256` | bring window A0 (its number) to the front, out of the Dock |
 | `APP_LINE` | `512` | (with APP_EDIT) A1 = the line to show, from 1 |
 | `NI_MAGIC` | `0` | L  "NOSI" |
-| `NI_VERSION` | `4` | W  2 |
+| `NI_VERSION` | `4` | W  3 |
 | `NI_WINDOWS` | `6` | W  the windows' entries at NI_LIST (window n is entry n) |
 | `NI_CPU` | `8` | W  the CPU's share used in the last second, in tenths of a percent |
 | `NI_HISTORY_AT` | `10` | W  the newest of NI_HISTORY's (a ring of 128) |
@@ -588,14 +588,20 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `NI_POOL` | `152` | L  the apps' memory: its start … |
 | `NI_POOLSIZE` | `156` | L  … and its size |
 | `NI_FRAMES` | `160` | L  frames NovaOS has drawn |
-| `NI_LIST` | `164` | NI_WINDOWS × WI_SIZE: its windows |
+| `NI_BLOCKS` | `164` | L  the apps' blocks (ROM_MEMALLOC): where their list is … |
+| `NI_BLOCKCOUNT` | `168` | W  … and how many (BI_SIZE each) |
+| `NI_LIST` | `172` | NI_WINDOWS × WI_SIZE: its windows |
 | `WI_KIND` | `0` | W  0 not open, or WK_… |
 | `WI_FLAGS` | `2` | W  WF_… |
 | `WI_ROOM` | `4` | L  an app's memory: its start … |
 | `WI_ROOMSIZE` | `8` | L  … and its bytes (0: not an app) |
 | `WI_CPU` | `12` | W  its app's share of the CPU in the last second, tenths of a percent |
 | `WI_NAME` | `16` | 32 B: its title (UTF-8, ending with 0) |
-| `WI_SIZE` | `48` |  |
+| `WI_BLOCKS` | `48` | L  its app's blocks (ROM_MEMALLOC): their bytes |
+| `WI_SIZE` | `52` |  |
+| `BI_ADDR` | `0` | L  a block in NI_BLOCKS's list: where it is … |
+| `BI_LEN` | `4` | L  … and its bytes |
+| `BI_SIZE` | `12` |  |
 | `WK_FOLDER` | `1` |  |
 | `WK_APP` | `2` |  |
 | `WK_PICTURE` | `3` |  |

@@ -35,6 +35,7 @@
 - The player: a SID song's other tunes. ↑ and ↓, or a click on *◀ Tune 2 of 19 ▶* in the display, play the one before or after (SONG's new fourth argument, `HOST_ARG3`; the register stream says its tune and how many at $20 and $22).
 
 - Memory asked for while running. ROM 0.10's MemAlloc and MemFree (calls 50, 51): a block of any size, on 16 bytes, cleared if asked, or the most there is in one; a program's from the top of its free RAM down, under the stack's room, so that the RAM after its BSS stays its own. NovaOS gives its apps theirs from the apps' memory (MemHook, 52), where no app's room is, and frees them when the app's window closes; apps' rooms now keep clear of the blocks.
+- The activity monitor counts an app's blocks in its memory, and shows them in the bar among the apps'. NovaOS's information is version 3: `WI_BLOCKS` (each window's blocks' bytes, `WI_SIZE` now 52), and `NI_BLOCKS`, `NI_BLOCKCOUNT` for the blocks themselves (`BI_ADDR`, `BI_LEN`); `NI_LIST` moved to 172.
 - Message boxes. ROM 0.9's Alert (call 46): a message, wrapped to its box, a title, an icon (information, warning, question, error) and up to four buttons, `"Save|Don't Save|Cancel"`, the first the default (Return), Esc the last; it waits and answers the button. A program's is drawn on the canvas, what was under it put back. NovaOS shows an app's in a window of its own (AlertHook, AlertDraw, AlertHit: calls 47–49), the app waiting. Basic: `MSGBOX "text"`, and `answer = MSGBOX("text", "Yes|No", "Title", icon)`.
 
 ### Music and sound
