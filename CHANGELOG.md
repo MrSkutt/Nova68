@@ -36,6 +36,7 @@
 
 ### Music and sound
 
+- A YM2149 in the sound chip, the Atari ST's: three tones, a noise and the 32-step envelope at its own clock (2 MHz), its levels 1.5 dB apart and never below 0 (a level written fast is a sample), a capacitor taking the DC away, mixed with the voices; its registers at `AUD + AUD_YM` ($FF03 3000), with its clock, volume and each channel's pan. The timer effects of ST music, SID voices, digidrums and sync buzzers, the chip does itself (`AUD_YM_FX`). YM songs now play on it, the chip itself rather than Nova's voices (the register stream's flag at $24; ROM 0.8 silences the YM when such a song stops).
 - SID songs sound more as they did. Decay and release fall as the SID's do, fast at first and then ever slower: a short note no longer rings on for most of its decay (`AUD_ENV_CURVE`, a voice's new register; against a cycle-exact model of the SID's envelope, the difference fell from 0.128 to 0.062, the rest the SID's own delay bug). The filter's cut-off follows the 6581's curve (slowly, then steeply) unless the song says it was made for the 8580; its outputs are added as the SID's mode bits name them (low and band, a notch …: the filter's new bits 4–6, `FILTER_LOWOUT`, `FILTER_BANDOUT`, `FILTER_HIGHOUT`), and its resonance is the SID's Q. A voice that syncs or rings another runs on while it is silent, as the SID's do (a sync from a voice never keyed on was lost), and noise with another wave is silent.
 
 ### The editor on the computer

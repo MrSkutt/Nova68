@@ -150,6 +150,8 @@ R_FRAMES        equ     $10             ; L
 R_FIRST         equ     $14             ; L  the first frame's offset
 R_LOOP          equ     $18             ; L  the offset of the frame it goes round to, 0 = none
 R_LOOPFRAME     equ     $1C             ; L  that frame's number
+R_TUNE          equ     $20             ; W  which of its file's tunes (a SID's), from 1; $22 W of how many
+R_FLAGS         equ     $24             ; W  bit 0: it plays on the YM2149 (silenced when it stops)
 
 ; ============================================================================
 ; From TRAP #1
@@ -332,7 +334,7 @@ music_speed:
 music_halt:
         clr.l   SYS+SYS_TIMER_CTRL
         tst.b   (m_playing).w
-        beq.s   .done
+        beq     .done
         clr.b   (m_playing).w
         tst.b   (m_sound).w
         beq.s   .voices
@@ -347,7 +349,20 @@ music_halt:
         rts
 .voices:
         movem.l d0/d7/a4,-(sp)
-        lea     AUD,a4
+        tst.b   (m_stream).w                    ; a stream on the YM: the YM silent, its levels 0,
+        beq.s   .noym                           ; its tone and noise off, no effect
+        move.l  (m_song).w,a4
+        btst    #0,R_FLAGS+1(a4)
+        beq.s   .noym
+        lea     AUD+AUD_YM,a4
+        clr.l   8*4(a4)
+        clr.l   9*4(a4)
+        clr.l   10*4(a4)
+        move.l  #$3F,7*4(a4)
+        clr.l   AUD_YM_FX-AUD_YM(a4)
+        clr.l   AUD_YM_FX-AUD_YM+$10(a4)
+        clr.l   AUD_YM_FX-AUD_YM+$20(a4)
+.noym:  lea     AUD,a4
         moveq   #0,d7
 .voice: cmp.w   (m_channels).w,d7
         bhs.s   .released
