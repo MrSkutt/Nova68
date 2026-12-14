@@ -116,7 +116,7 @@ END PROC
 - **`END`** closes the window. An error shows in the window's title, with its line, and the app does no more.
 - What runs must come back: a loop that waits (`DO … LOOP`, `WAIT`) holds NovaOS up. The text screen, graphics and sprites are not the window's; an app draws with its form.
 
-`HD/examples/apps/counter` is one: `counter.bas` and its form; `HD/examples/apps/greeter` is typed into; `HD/examples/apps/gallery` has one of each kind of control (`gallery.bas`, and the same in assembler, `gallery_asm.s`); `HD/examples/apps/pages` has three forms, a menu and a tool on each of the others; `HD/examples/apps/notes` opens a dialog and a window beside its own.
+`HD/examples/apps/counter` is one: `counter.bas` and its form; `HD/examples/apps/greeter` is typed into; `HD/examples/apps/gallery` has one of each kind of control (`gallery.bas`, and the same in assembler, `gallery_asm.s`); `HD/examples/apps/pages` has three forms, a menu and a tool on each of the others; `HD/examples/apps/notes` opens a dialog and a window beside its own (and `notes_asm.s` is the same app in assembler).
 
 ## How it works
 
