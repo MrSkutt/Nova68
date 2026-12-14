@@ -5,7 +5,7 @@
 ; names) a descriptor in nb_fds (FD_…): the form, its values (a long for each id), room for their
 ; texts, how many ids there are, for each id the PROC its click calls or 0, a field's change and
 ; Return, a stepper's > and <, the form's file name, and for each name more than one form has its id
-; in this one. Then PROC Tick's (nb_tick) and PROC Key's (nb_keyproc). It includes this file after
+; in this one. Then PROC Tick's (nb_tick), PROC Key's (nb_keyproc) and PROC Draw's (nb_drawproc). It includes this file after
 ; the runtime.
 ;
 ; NovaOS calls rt_app_event with what happens: the form shown (rt_fd) is drawn as the ROM draws it,
@@ -13,7 +13,8 @@
 ; slider's, a list's or a popup's item) and calls its PROC Name_Click (a stepper's Name_Down or
 ; Name_Up first); the slider held goes on so, and a list's scroll bar; the wheel scrolls the list
 ; under the pointer; a popup pressed opens its menu, a press elsewhere closes it; PROC Tick each
-; frame. A field pressed has the cursor: what is typed goes into it (PROC Name_Change after each
+; frame. PROC Draw draws on the window's contents before its form is drawn over them (FORM REDRAW
+; asks for it again). A field pressed has the cursor: what is typed goes into it (PROC Name_Change after each
 ; change, PROC Name_Enter at Return), other keys to PROC Key(C%, K%). Whatever the program changes
 ; (CONTROL TEXT, CONTROL VALUE) is drawn again; FORM shows another form, the window its size.
 ;
@@ -52,6 +53,7 @@ RT_WTITLE       equ     64                      ; a later window's title, with i
 rt_app_event:
         move.l  sp,rt_app_sp                    ; (END and errors come back to here)
         clr.l   rt_app_dirty
+        bsr     rt_app_nocanvas                 ; (drawing is for PROC Draw only)
         cmp.l   #EV_OPEN,d0
         beq     .open
         cmp.l   #RT_WINS,d4                     ; the window it happened in: the form it shows
@@ -82,7 +84,16 @@ rt_app_event:
         beq     .scroll
 .none:  moveq   #0,d0
         rts
-.draw:  bsr     rt_cform                        ; its form, with its values, the field's cursor
+.draw:  tst.l   rt_app_dead                     ; PROC Draw: on the window's contents, under its form
+        bne     .form
+        move.l  nb_drawproc,d0
+        beq     .form
+        bsr     rt_app_canvas
+        move.l  nb_drawproc,a0
+        jsr     (a0)
+        bsr     rt_app_nocanvas
+        clr.l   rt_app_dirty                    ; (drawn now: what it changed is in this drawing)
+.form:  bsr     rt_cform                        ; its form, with its values, the field's cursor
         moveq   #0,d1
         move.w  FD_FOCUS(a1),d1
         move.l  FD_VALUES(a1),a1
@@ -197,6 +208,36 @@ rt_app_answer:
         move.l  FD_FORM(a1),a1
         move.l  FORM_W(a1),a1
 .done:  rts
+
+; PROC Draw's drawing (PLOT, LINE, BOX, BAR, CIRCLE, FILL, TEXT, CLSG …) goes to the window's contents,
+; 0, 0 their top left, clipped to them; SCREEN WIDTH and SCREEN HEIGHT are their size
+rt_app_canvas:
+        movem.l d0-d1,-(sp)
+        moveq   #0,d1
+        rom     ROM_GFXCANVASGET
+        move.l  d0,rt_gscr
+        moveq   #1,d1
+        rom     ROM_GFXCANVASGET
+        move.l  d0,rt_gstride
+        moveq   #2,d1
+        rom     ROM_GFXCANVASGET
+        move.l  d0,rt_gw
+        moveq   #3,d1
+        rom     ROM_GFXCANVASGET
+        move.l  d0,rt_gh
+        movem.l (sp)+,d0-d1
+        rts
+
+; Outside PROC Draw there is nothing to draw on: all of it is outside
+rt_app_nocanvas:
+        clr.l   rt_gw
+        clr.l   rt_gh
+        rts
+
+; FORM REDRAW: its windows drawn again after this event (PROC Draw called), as for a control changed
+rt_app_redraw:
+        move.l  #1,rt_app_dirty
+        rts
 
 ; → A0: the form of the form dealt with (rt_cfd), A1 its descriptor
 rt_cform:
@@ -714,6 +755,8 @@ rt_app_init:
         moveq   #1,d0
 .seed:  move.l  d0,rt_seed
         move.l  #14,rt_fg
+        move.l  #7,rt_inkg                      ; PROC Draw: NovaOS's text colour, on its white (CLSG)
+        move.l  #2,rt_bg
         move.l  #1,rt_loop
         lea     nb_fds,a0
         move.l  a0,rt_fd

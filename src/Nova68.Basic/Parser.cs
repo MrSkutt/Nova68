@@ -411,11 +411,12 @@ public sealed class Parser
             {
                 // FORM "y.form": another of the app's forms shown in the window; FORM OPEN "y.form" in a
                 // window of its own, FORM DIALOG "y.form" the same, the app's others waiting; FORM CLOSE
-                // ["y.form"] its window closed (none: the window whose control called)
-                var sub = Peek().Text is "OPEN" or "DIALOG" or "CLOSE" ? Peek().Text : null;
+                // ["y.form"] its window closed (none: the window whose control called); FORM REDRAW its
+                // windows drawn again (PROC Draw)
+                var sub = Peek().Text is "OPEN" or "DIALOG" or "CLOSE" or "REDRAW" ? Peek().Text : null;
                 _p += sub is null ? 1 : 2;
                 var name = sub is null ? "FORM" : "FORM " + sub;
-                list.Add(new CommandStmt(line, name, sub == "CLOSE" && AtEnd ? [] : Arguments(null)));
+                list.Add(new CommandStmt(line, name, sub == "REDRAW" || sub == "CLOSE" && AtEnd ? [] : Arguments(null)));
                 break;
             }
             case "CONTROL" when Peek().Text is "TEXT" or "VALUE":

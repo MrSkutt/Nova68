@@ -326,6 +326,11 @@ public sealed class CodeGen
         if (_procs.ContainsKey("KEY") && !key)
             _errors.Add(new BasicError(k2!.Line, "PROC Key takes two whole numbers: PROC Key(C%, K%)"));
         tail.AppendLine($"nb_keyproc: dc.l    {(key ? ProcLabel("KEY") : "0")}");
+        // PROC Draw: on the window's contents each time they are drawn, before its form
+        var draw = _procs.TryGetValue("DRAW", out var d2) && !d2.IsFunction && d2.Params.Count == 0;
+        if (_procs.ContainsKey("DRAW") && !draw)
+            _errors.Add(new BasicError(d2!.Line, "PROC Draw takes nothing: PROC Draw"));
+        tail.AppendLine($"nb_drawproc: dc.l    {(draw ? ProcLabel("DRAW") : "0")}");
     }
     private string Label() => $"nb_{++_unique}";
 
@@ -910,7 +915,9 @@ public sealed class CodeGen
     private void Select(SelectStmt sel)
     {
         var type = TypeOf(sel.Value);
-        var hidden = $"nb_sel_{++_unique}";
+        // (its name's ending its type, as Store and the comparisons go by the name: no ending would
+        // be a decimal number's 8 bytes stored into a whole number's 4, over the variable after it)
+        var hidden = $"nb_sel_{++_unique}" + (type == BType.Int ? "%" : type == BType.Str ? "$" : "");
         _vars[hidden] = type;
         var selVar = new VarExpr(sel.Line, hidden);
         Store(selVar, sel.Value);
@@ -1483,6 +1490,11 @@ public sealed class CodeGen
                     Emit($"        moveq   #{(c.Name == "FORM DIALOG" ? 1 : 0)},d1");
                     Emit("        bsr     rt_form_open");
                 }
+                break;
+            case "FORM REDRAW":
+                // FORM REDRAW: the app's windows drawn again when this event is done (PROC Draw called)
+                if (_app is null) Error(c.Line, "FORM REDRAW is for an app: APP \"window.form\" first");
+                Emit("        bsr     rt_app_redraw");
                 break;
             case "FORM CLOSE":
                 // FORM CLOSE ["about.form"]: its window closed (none: the window whose control called)

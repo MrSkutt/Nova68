@@ -27,6 +27,7 @@ rt_ginit:
         moveq   #0,d0
         move.w  VID+VID_WIDTH,d0
         move.l  d0,rt_gw
+        move.l  d0,rt_gstride
         move.w  VID+VID_HEIGHT,d0
         move.l  d0,rt_gh
         move.l  #15,rt_inkg
@@ -66,6 +67,7 @@ rt_screen:
 .found:
         ext.l   d3
         move.l  d0,rt_gw
+        move.l  d0,rt_gstride
         move.l  d1,rt_gh
         mulu.l  d1,d0
         move.l  d0,d4                   ; the size
@@ -163,9 +165,9 @@ rt_blit_screen:
 .busy:  btst    #0,BLT_CMD+3(a0)
         bne.s   .busy
         move.l  a1,BLT_SRC(a0)
-        move.l  rt_gw,BLT_SRC_STRIDE(a0)
+        move.l  rt_gstride,BLT_SRC_STRIDE(a0)
         move.l  rt_gscr,BLT_DST(a0)
-        move.l  rt_gw,BLT_DST_STRIDE(a0)
+        move.l  rt_gstride,BLT_DST_STRIDE(a0)
         move.w  rt_gw+2,BLT_W(a0)
         move.w  rt_gh+2,BLT_H(a0)
         clr.w   BLT_SRC_W(a0)
@@ -218,7 +220,7 @@ rt_putc:
         lea     (a1,d0.l*8),a1          ; the glyph
         move.l  rt_crow,d1
         lsl.l   #3,d1
-        mulu.l  rt_gw,d1
+        mulu.l  rt_gstride,d1
         move.l  rt_ccol,d2
         lsl.l   #3,d2
         add.l   d2,d1
@@ -237,7 +239,7 @@ rt_putc:
         bra.s   .rend
 .bg:    move.b  d4,(a0)+
         dbf     d1,.px
-.rend:  add.l   rt_gw,a0
+.rend:  add.l   rt_gstride,a0
         subq.l  #8,a0
         dbf     d5,.row
         movem.l (sp)+,d3-d5
@@ -259,14 +261,14 @@ rt_cscroll:
         lea     BLT,a0
 .busy:  btst    #0,BLT_CMD+3(a0)
         bne.s   .busy
-        move.l  rt_gw,d0
+        move.l  rt_gstride,d0
         move.l  rt_gscr,a1
         move.l  a1,BLT_DST(a0)
         lsl.l   #3,d0
         add.l   d0,a1
         move.l  a1,BLT_SRC(a0)
-        move.l  rt_gw,BLT_SRC_STRIDE(a0)
-        move.l  rt_gw,BLT_DST_STRIDE(a0)
+        move.l  rt_gstride,BLT_SRC_STRIDE(a0)
+        move.l  rt_gstride,BLT_DST_STRIDE(a0)
         move.w  rt_gw+2,BLT_W(a0)
         move.l  rt_gh,d0
         subq.l  #8,d0
@@ -279,7 +281,7 @@ rt_cscroll:
 .wait:  btst    #0,BLT_CMD+3(a0)
         bne.s   .wait
         ; the bottom line in the PAPER colour
-        mulu.l  rt_gw,d0
+        mulu.l  rt_gstride,d0
         add.l   rt_gscr,d0
         move.l  d0,BLT_DST(a0)
         move.w  #8,BLT_H(a0)
@@ -312,7 +314,7 @@ rt_plot:
         bhs.s   .out
         move.l  rt_gscr,a0
         move.l  d1,d2
-        mulu.l  rt_gw,d2
+        mulu.l  rt_gstride,d2
         add.l   d2,a0
         move.b  rt_inkg+3,(a0,d0.l)
 .out:   rts
@@ -324,7 +326,7 @@ rt_point:
         cmp.l   rt_gh,d1
         bhs.s   .out
         move.l  rt_gscr,a0
-        mulu.l  rt_gw,d1
+        mulu.l  rt_gstride,d1
         add.l   d1,a0
         move.b  (a0,d0.l),d1
         moveq   #0,d0
@@ -350,7 +352,7 @@ rt_hline:
 .r:     sub.l   d0,d1                   ; the count − 1
         bmi.s   .out
         move.l  rt_gscr,a0
-        mulu.l  rt_gw,d2
+        mulu.l  rt_gstride,d2
         add.l   d2,a0
         add.l   d0,a0
         move.b  rt_inkg+3,d0
@@ -471,11 +473,11 @@ rt_bar: movem.l d3-d4,-(sp)
 .busy:  btst    #0,BLT_CMD+3(a1)
         bne.s   .busy
         move.l  rt_gscr,a0
-        mulu.l  rt_gw,d1
+        mulu.l  rt_gstride,d1
         add.l   d1,a0
         add.l   d0,a0
         move.l  a0,BLT_DST(a1)
-        move.l  rt_gw,BLT_DST_STRIDE(a1)
+        move.l  rt_gstride,BLT_DST_STRIDE(a1)
         addq.l  #1,d2
         addq.l  #1,d3
         move.w  d2,BLT_W(a1)
@@ -617,7 +619,7 @@ rt_fill:
         ext.l   d4
         ; the row's address
         move.l  d5,d0
-        mulu.l  rt_gw,d0
+        mulu.l  rt_gstride,d0
         lea     (a3,d0.l),a0
         cmp.b   (a0,d4.l),d7
         bne.s   .pop
@@ -652,7 +654,7 @@ rt_fill:
         cmp.l   rt_gh,d1
         bhs.s   .nextrow
         move.l  d1,d0
-        mulu.l  rt_gw,d0
+        mulu.l  rt_gstride,d0
         lea     (a3,d0.l),a1
         move.l  d2,d0
         moveq   #0,d4                   ; in a run?
@@ -1341,7 +1343,7 @@ rt_imgplace:
         mulu.l  d6,d7
         add.l   d5,d7
         add.l   d7,a0
-        mulu.l  rt_gw,d1
+        mulu.l  rt_gstride,d1
         add.l   d0,d1
         move.l  rt_gscr,a1
         add.l   d1,a1
@@ -1362,7 +1364,7 @@ rt_paste:
         tst.l   d7
         bmi.s   .out
         bsr     rt_imgplace
-        move.l  rt_gw,d1
+        move.l  rt_gstride,d1
         moveq   #BLT_MASK,d4
         bsr     rt_blit8
 .out:   movem.l (sp)+,d3-d7
@@ -1394,11 +1396,11 @@ rt_getimg:
         clr.w   6(a0)
         move.l  a0,-(sp)
         lea     8(a0),a1
-        mulu.l  rt_gw,d1
+        mulu.l  rt_gstride,d1
         add.l   d0,d1
         move.l  rt_gscr,a0
         add.l   d1,a0
-        move.l  rt_gw,d0
+        move.l  rt_gstride,d0
         move.l  d2,d1
         moveq   #0,d4
         bsr     rt_blit8
@@ -1503,7 +1505,7 @@ rt_bob_restore:
         moveq   #0,d3
         move.w  6(a4),d3
         move.l  d2,d0
-        move.l  rt_gw,d1
+        move.l  rt_gstride,d1
         moveq   #0,d4
         bsr     rt_blit8
         subq.l  #1,d6
@@ -1548,7 +1550,7 @@ rt_bob_draw:
         movem.l a0-a1,-(sp)
         move.l  a1,a0                   ; keep what is under it
         move.l  a5,a1
-        move.l  rt_gw,d0
+        move.l  rt_gstride,d0
         move.l  d2,d1
         moveq   #0,d4
         bsr     rt_blit8
@@ -1557,7 +1559,7 @@ rt_bob_draw:
         add.l   d0,a5
         movem.l (sp)+,a0-a1
         move.l  (sp)+,d0
-        move.l  rt_gw,d1
+        move.l  rt_gstride,d1
         moveq   #BLT_MASK,d4
         bsr     rt_blit8
         bra.s   .skip
@@ -2118,6 +2120,7 @@ rt_crow:        ds.l    1
 rt_ccols:       ds.l    1
 rt_crows:       ds.l    1
 rt_gw:          ds.l    1
+rt_gstride:     ds.l    1               ; the bitmap's bytes a line (an app's window: its canvas's)
 rt_gh:          ds.l    1
 rt_inkg:        ds.l    1
 rt_spr:         ds.b    256*RT_SPR_SIZE
