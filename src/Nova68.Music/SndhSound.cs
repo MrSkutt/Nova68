@@ -10,8 +10,11 @@ namespace Nova68.Music;
 /// uses. 4 MB of RAM with its 24-bit addresses, the YM2149 at $FF8800 (the same chip as Nova's,
 /// <see cref="Ym2149"/>), the MFP's timers and their interrupts (<see cref="Mfp68901"/>: SID voices and
 /// digidrums made with them), a VBL 50 times a second, and of TOS what such players call: Super,
-/// Supexec, Giaccess, Xbtimer, Mfpint, Jenabint, Jdisint and Setexc. Init is called with the tune, then
-/// play at the song's rate; the YM's sound is what is heard, at the sound chip's rate.
+/// Supexec, Giaccess, Xbtimer, Mfpint, Jenabint, Jdisint and Setexc. It is an STE (its cookies say so):
+/// its DMA sound plays 8-bit samples from RAM at $FF8900 (mono or stereo, 6–50 kHz, a frame looped or
+/// not, each frame's end counted by timer A in its event mode), and the Microwire sets the volumes and
+/// how the YM is mixed in. Init is called with the tune, then play at the song's rate; what the YM and
+/// the DMA put out is what is heard, at the sound chip's rate.
 /// </summary>
 public sealed unsafe partial class SndhSound : ISoundSource, ISoundTunes
 {
@@ -35,6 +38,13 @@ public sealed unsafe partial class SndhSound : ISoundSource, ISoundTunes
     private double _now, _nextPlay, _nextVbl;
     private bool _nmi, _vbl, _jammed;
     private long _frame;
+    // The STE's DMA sound: its registers, the frame playing and where it is; the Microwire's volumes
+    private readonly byte[] _dma = new byte[0x40];
+    private uint _dmaStart, _dmaEnd, _dmaAt;
+    private double _dmaStep;
+    private int _mwData, _mwMask;
+    private double _mwMaster, _mwLeft, _mwRight, _ymMix;
+    private static readonly int[] DmaRates = [6258, 12517, 25033, 50066];
 
     private static SndhSound? s_current;
     private static readonly Lock s_lock = new();
@@ -78,6 +88,12 @@ public sealed unsafe partial class SndhSound : ISoundSource, ISoundTunes
         _now = 0;
         _frame = 0;
         _nmi = _vbl = _jammed = false;
+        Array.Clear(_dma);
+        _dmaStart = _dmaEnd = _dmaAt = 0;
+        _dmaStep = 0;
+        _mwData = 0;
+        _mwMask = 0x07FF;
+        _mwMaster = _mwLeft = _mwRight = _ymMix = 1;
         var code = _sndh.Code;
         code.AsSpan(0, Math.Min(code.Length, RamSize - (int)CodeAt - 16)).CopyTo(_ram.AsSpan((int)CodeAt));
 
@@ -91,6 +107,10 @@ public sealed unsafe partial class SndhSound : ISoundSource, ISoundTunes
         Long(0xB8, Trap14);
         Long(0x44E, 0x78000);                                   // _v_bas_ad: where the screen would be
         Word(0x454, 1);                                         // nvbls, and the rest of TOS's variables 0
+        Long(0x5A0, 0x600);                                     // the cookie jar: an STE with its DMA sound
+        Long(0x600, 0x5F4D4348); Long(0x604, 0x00010000);       // _MCH
+        Long(0x608, 0x5F534E44); Long(0x60C, 3);                // _SND: the YM and 8-bit DMA
+        Long(0x610, 0); Long(0x614, 8);
 
         // idle: stop #$2300, bra idle. rte. play: movem.l d0-a6,-(sp), jsr play, movem.l (sp)+,d0-a6, rte
         Code(Idle, 0x4E72, 0x2300, 0x60FA, 0x4E73);
@@ -178,6 +198,11 @@ public sealed unsafe partial class SndhSound : ISoundSource, ISoundTunes
                 }
                 if (_jammed) _now = until;
                 _ym.Next(out var left, out var right);
+                left *= _ymMix;
+                right *= _ymMix;
+                if ((_dma[1] & 1) != 0) Dma(ref left, ref right);
+                left *= _mwMaster * _mwLeft;
+                right *= _mwMaster * _mwRight;
                 stereo[i * 2] = (short)Math.Clamp(Math.Round(left * 32767), short.MinValue, short.MaxValue);
                 stereo[i * 2 + 1] = (short)Math.Clamp(Math.Round(right * 32767), short.MinValue, short.MaxValue);
             }
@@ -224,6 +249,96 @@ public sealed unsafe partial class SndhSound : ISoundSource, ISoundTunes
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int OnAck(int level) => s_current?.Acknowledge(level) ?? -1;
 
+    // ── The STE's DMA sound and Microwire ─────────────────────────────
+
+    /// <summary>The DMA's sample now into the sound, and on: at a frame's end timer A counts it, and the frame starts again (looped) or the DMA stops.</summary>
+    private void Dma(ref double left, ref double right)
+    {
+        var mono = (_dma[0x21] & 0x80) != 0;
+        if (_dmaAt + (mono ? 1u : 2u) <= RamSize)
+        {
+            var l = (sbyte)_ram[_dmaAt] / 128.0;
+            var r = mono ? l : (sbyte)_ram[_dmaAt + 1] / 128.0;
+            left += l * 0.5;
+            right += r * 0.5;
+        }
+        _dmaStep += DmaRates[_dma[0x21] & 3] / (double)Rate48;
+        while (_dmaStep >= 1)
+        {
+            _dmaStep -= 1;
+            _dmaAt += mono ? 1u : 2u;
+            if (_dmaAt < _dmaEnd) continue;
+            _mfp.TimerAEvent(_now);
+            Line();
+            if ((_dma[1] & 2) != 0) DmaFrame();
+            else
+            {
+                _dma[1] &= 0xFE;                                    // played once: stopped
+                break;
+            }
+        }
+    }
+
+    /// <summary>A frame starts: its start and end as the registers say now.</summary>
+    private void DmaFrame()
+    {
+        _dmaStart = (uint)(_dma[3] << 16 | _dma[5] << 8 | _dma[7] & 0xFE);
+        _dmaEnd = (uint)(_dma[0x0F] << 16 | _dma[0x11] << 8 | _dma[0x13] & 0xFE);
+        _dmaAt = _dmaStart;
+        if (_dmaEnd <= _dmaStart) _dmaEnd = _dmaStart + 2;
+    }
+
+    private byte DmaRead(int r) => r switch
+    {
+        0x09 => (byte)(_dmaAt >> 16), 0x0B => (byte)(_dmaAt >> 8), 0x0D => (byte)_dmaAt,
+        0x22 => (byte)(_mwData >> 8), 0x23 => (byte)_mwData,
+        0x24 => (byte)(_mwMask >> 8), 0x25 => (byte)_mwMask,       // (shifted out at once: the mask as it was)
+        _ => _dma[r],
+    };
+
+    private void DmaWrite(int r, byte v)
+    {
+        switch (r)
+        {
+            case 0x01:
+                var was = _dma[1] & 1;
+                _dma[1] = (byte)(v & 3);
+                if (was == 0 && (v & 1) != 0)
+                {
+                    DmaFrame();
+                    _dmaStep = 0;
+                }
+                return;
+            case 0x22: _mwData = v << 8 | _mwData & 0xFF; return;
+            case 0x23: _mwData = _mwData & 0xFF00 | v; Microwire(); return;
+            case 0x24: _mwMask = v << 8 | _mwMask & 0xFF; return;
+            case 0x25: _mwMask = _mwMask & 0xFF00 | v; return;
+        }
+        _dma[r] = v;
+    }
+
+    /// <summary>
+    /// The Microwire's word to the LMC1992 (the data's bits where the mask has them, the first the
+    /// highest): its address (2), a command and a value: the master volume (2 dB steps from −80), left
+    /// and right (from −40), and how the YM is mixed in (−12 dB, as it is, or not at all).
+    /// </summary>
+    private void Microwire()
+    {
+        var bits = 0;
+        for (var b = 15; b >= 0; b--)
+            if ((_mwMask >> b & 1) != 0) bits = bits << 1 | (_mwData >> b & 1);
+        if ((bits >> 9 & 3) != 2) return;
+        var value = bits & 63;
+        double Db(double db) => Math.Pow(10, db / 20);
+        switch (bits >> 6 & 7)
+        {
+            case 3: _mwMaster = Db(-80 + 2 * Math.Min(value, 40)); break;
+            case 5: _mwLeft = Db(-40 + 2 * Math.Min(value, 20)); break;
+            case 4: _mwRight = Db(-40 + 2 * Math.Min(value, 20)); break;
+            case 0: _ymMix = (value & 3) switch { 0 => Db(-12), 1 => 1, _ => 0 }; break;
+        }
+    }
+
     private uint IoRead(uint a, int size)
     {
         if (a == HostPort) return _hostResult;
@@ -235,6 +350,7 @@ public sealed unsafe partial class SndhSound : ISoundSource, ISoundTunes
     private byte ReadByte(uint a)
     {
         if (a >= 0xFF8800 && a < 0xFF8900) return (a & 2) == 0 ? (byte)_ym.Regs[_ymSelect] : (byte)0xFF;
+        if (a >= 0xFF8900 && a < 0xFF8940) return DmaRead((int)(a - 0xFF8900));
         if (a >= 0xFFFA00 && a < 0xFFFA40) return _mfp.Read((int)(a - 0xFFFA00), _now + Native.st68_cycles_run());
         return 0;
     }
@@ -256,6 +372,11 @@ public sealed unsafe partial class SndhSound : ISoundSource, ISoundTunes
             // the YM: a register chosen at $FF8800, written at $FF8802 (and every 4 bytes on)
             if ((a & 3) == 0) _ymSelect = v & 15;
             else if ((a & 3) == 2) _ym.Write((uint)_ymSelect * 4, v);
+            return;
+        }
+        if (a >= 0xFF8900 && a < 0xFF8940)
+        {
+            DmaWrite((int)(a - 0xFF8900), v);
             return;
         }
         if (a >= 0xFFFA00 && a < 0xFFFA40)
