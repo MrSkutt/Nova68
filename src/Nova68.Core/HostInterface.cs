@@ -51,7 +51,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdTrackWrite = 26; // Arg0 = a path, Arg1 = an image → 0: its song saved there as an .amostrk
     public const uint CmdTrackSong = 27;  // Arg0 = an image, Arg1 = a buffer, Arg2 = its size → what it asks to be played as an .n68s's length (as much as fits copied), or an error
     public const uint CmdTrackInsts = 28; // Arg0 = an image (room for the largest), Arg1 = a tracker song → its instruments the image's: its new length, or an error
-    public const uint CmdTrackInstGet = 29; // Arg0 = an image, Arg1 = an instrument (from 1), Arg2 = a block (IP_SIZE, 1024 bytes) → 0: its parameters there
+    public const uint CmdTrackInstGet = 29; // Arg0 = an image, Arg1 = an instrument (from 1), Arg2 = a block (IP_SIZE, 2048 bytes) → 0: its parameters there
     public const uint CmdTrackInstSet = 30; // Arg0 = an image (room for the largest), Arg1 = an instrument (0: a new one), Arg2 = a block → its number: the parameters given it
 
     public const uint ModeRead = 0;
@@ -175,10 +175,7 @@ public sealed class HostInterface : IDevice, IDisposable
         if (buffer > _ram.Length || size > _ram.Length - buffer) return ErrBadArgument;
         if (TrackLength(imageAddress) is var length && length == 0) return ErrBadArgument;
         var image = _ram.AsSpan((int)imageAddress, length);
-        var pathBytes = image.Slice(TrackPathAt, TrackPathSize);
-        var end = pathBytes.IndexOf((byte)0);
-        var path = Encoding.UTF8.GetString(end < 0 ? pathBytes : pathBytes[..end]);
-        string? folder = path.Length > 0 && _root is not null && Resolve(path) is { } full ? Path.GetDirectoryName(full) : null;
+        var folder = TrackFolder(image);
         byte[]? song;
         try { song = Tracks!.Compile(image, folder); }
         catch (Exception e) when (e is FormatException or InvalidDataException or NotSupportedException or System.Text.Json.JsonException) { song = null; }
@@ -196,7 +193,7 @@ public sealed class HostInterface : IDevice, IDisposable
     private const int TrackPlayFlagsAt = 0x1E, TrackSameHeader = 0x2C;
 
     // An image's room, as much as the largest takes (TrackRoom): not all in RAM, or not an image → 0
-    private const int TrackRoom = 0x1002800 + 0x100000, InstBlock = 1024;
+    private const int TrackRoom = 0x1002800 + 0x100000, InstBlock = 2048;
     private bool TrackRoomAt(uint address) =>
         TrackLength(address) > 0 && address <= _ram.Length - (uint)TrackRoom;
 
@@ -211,11 +208,23 @@ public sealed class HostInterface : IDevice, IDisposable
         catch (Exception e) when (e is FormatException or IOException or System.Text.Json.JsonException) { return ErrNotSong; }
     }
 
+    // Where an image's samples are looked for from: its song's folder, or the drive's top for a song
+    // not saved yet (a sample's path from the drive's top is found from either)
+    private string? TrackFolder(ReadOnlySpan<byte> image)
+    {
+        var pathBytes = image.Slice(TrackPathAt, TrackPathSize);
+        var end = pathBytes.IndexOf((byte)0);
+        var path = Encoding.UTF8.GetString(end < 0 ? pathBytes : pathBytes[..end]);
+        if (_root is null) return null;
+        return path.Length > 0 && Resolve(path) is { } full ? Path.GetDirectoryName(full) : _root;
+    }
+
     private int TrackInstGet(uint imageAddress, uint number, uint block)
     {
         if (TrackLength(imageAddress) is var length && length == 0) return ErrBadArgument;
         if (block > _ram.Length - (uint)InstBlock) return ErrBadArgument;
-        try { Tracks!.GetInstrument(_ram.AsSpan((int)imageAddress, length), (int)number, _ram.AsSpan((int)block, InstBlock)); }
+        var image = _ram.AsSpan((int)imageAddress, length);
+        try { Tracks!.GetInstrument(image, (int)number, _ram.AsSpan((int)block, InstBlock), TrackFolder(image), _root); }
         catch (Exception e) when (e is FormatException or ArgumentException or System.Text.Json.JsonException) { return ErrBadArgument; }
         return 0;
     }
@@ -227,7 +236,8 @@ public sealed class HostInterface : IDevice, IDisposable
         try
         {
             var settings = _ram.AsSpan((int)block, InstBlock).ToArray();      // (the block may lie in the image's room)
-            return Tracks!.SetInstrument(_ram.AsSpan((int)imageAddress, TrackRoom), (int)number, settings);
+            var room = _ram.AsSpan((int)imageAddress, TrackRoom);
+            return Tracks!.SetInstrument(room, (int)number, settings, TrackFolder(room), _root);
         }
         catch (Exception e) when (e is FormatException or ArgumentException or System.Text.Json.JsonException) { return ErrBadArgument; }
     }

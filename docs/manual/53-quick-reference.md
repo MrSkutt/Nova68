@@ -632,7 +632,14 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `IP_TABLE` | `352` | its table: how many steps (one a tick) 0–64 … |
 | `IP_TLOOP` | `354` | … the step it goes on again from (−1: it stays at the last) … |
 | `IP_STEPS` | `356` | … and its steps, IPS_SIZE each |
-| `IP_SIZE` | `1024` |  |
+| `IP_SAMPLE` | `1024` | 128 B: its sample's file (a path on the drive, or as the song has it) … |
+| `IP_SNOTE` | `1152` | … the note it sounds at as it was recorded (60: C-4) … |
+| `IP_SLOOP` | `1154` | … its loop's start and end, tenths of a percent of it (the end |
+| `IP_SLOOPEND` | `1156` | 0: it is played once) … |
+| `IP_SFRAMES` | `1160` | … L its frames (0: none, or not found) … |
+| `IP_SRATE` | `1164` | … L its frames a second … |
+| `IP_SPEAKS` | `1168` | … and 512 B: how loud each 512th of it is, 0–255 |
+| `IP_SIZE` | `2048` |  |
 | `IPL_TARGET` | `0` | 0 Off, Pitch, Volume, Cutoff, Resonance, Pulse width, Osc 2 pitch, |
 | `IPL_SHAPE` | `2` | 0 Sine, Triangle, Square, Saw up, Saw down, 5 Random |
 | `IPL_DEPTH` | `4` | −1200 – 1200: cents (pitch), semitones (cutoff), percent |

@@ -227,4 +227,69 @@ public class TrackFilesTests
         }
         finally { File.Delete(file); File.Delete(Path.ChangeExtension(file, ".n68s")); }
     }
+
+    // A WAV file: 16-bit mono, a ramp from silence to full and back
+    public static void WriteWav(string path, int frames, int rate)
+    {
+        var data = new byte[frames * 2];
+        for (var f = 0; f < frames; f++)
+            BinaryPrimitives.WriteInt16LittleEndian(data.AsSpan(f * 2), (short)(32767 * (f < frames / 2 ? f : frames - f) / (frames / 2)));
+        using var w = new BinaryWriter(File.Create(path));
+        w.Write("RIFF"u8); w.Write(36 + data.Length); w.Write("WAVE"u8);
+        w.Write("fmt "u8); w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(rate); w.Write(rate * 2); w.Write((short)2); w.Write((short)16);
+        w.Write("data"u8); w.Write(data.Length); w.Write(data);
+    }
+
+    [Fact]
+    public void An_instrument_is_given_a_sample_on_the_drive_and_its_loop()
+    {
+        var drive = Path.Combine(Path.GetTempPath(), $"nova68-drive-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(drive, "Sound"));
+        Directory.CreateDirectory(Path.Combine(drive, "Music"));
+        try
+        {
+            WriteWav(Path.Combine(drive, "Sound", "ramp.wav"), 1000, 22050);
+            var tracks = new TrackFiles();
+            var room = new byte[TrackFiles.RestAt + TrackFiles.RestMax];
+            tracks.Read(null, "")!.CopyTo(room, 0);
+            var block = new byte[TrackFiles.InstBlock];
+            var music = Path.Combine(drive, "Music");
+            Assert.Equal(1, tracks.SetInstrument(room, 0, block, music, drive));
+            int Get(int at) => BinaryPrimitives.ReadInt16BigEndian(block.AsSpan(at));
+            void Set(int at, int value) => BinaryPrimitives.WriteInt16BigEndian(block.AsSpan(at), (short)value);
+            tracks.GetInstrument(room, 1, block, music, drive);
+            Assert.Equal((0, 0), (block[TrackFiles.SampleAt], BinaryPrimitives.ReadInt32BigEndian(block.AsSpan(TrackFiles.FramesAt))));
+            Assert.Equal(60, Get(TrackFiles.SampleNoteAt));
+
+            // The sample chosen as NovaOS names it, its wave Sample
+            System.Text.Encoding.UTF8.GetBytes("/Sound/ramp.wav\0").CopyTo(block, TrackFiles.SampleAt);
+            Set(0, 6);
+            tracks.SetInstrument(room, 1, block, music, drive);
+            tracks.GetInstrument(room, 1, block, music, drive);
+            Assert.Equal("/Sound/ramp.wav\0", System.Text.Encoding.UTF8.GetString(block, TrackFiles.SampleAt, 16));
+            Assert.Equal((1000, 22050), (BinaryPrimitives.ReadInt32BigEndian(block.AsSpan(TrackFiles.FramesAt)),
+                BinaryPrimitives.ReadInt32BigEndian(block.AsSpan(TrackFiles.RateAt))));
+            Assert.InRange(block[TrackFiles.PeaksAt], 0, 5);                                   // silence, full, silence
+            Assert.InRange(block[TrackFiles.PeaksAt + 255], 250, 255);
+            Assert.InRange(block[TrackFiles.PeaksAt + 511], 0, 5);
+
+            // Its loop from 25 % to 75 %, its note A-4
+            Set(TrackFiles.LoopStartAt, 250);
+            Set(TrackFiles.LoopEndAt, 750);
+            Set(TrackFiles.SampleNoteAt, 69);
+            tracks.SetInstrument(room, 1, block, music, drive);
+            tracks.GetInstrument(room, 1, block, music, drive);
+            Assert.Equal((250, 750), (Get(TrackFiles.LoopStartAt), Get(TrackFiles.LoopEndAt)));
+
+            var file = Path.Combine(music, "song.amostrk");
+            tracks.Write(room, file);
+            var inst = TrackerSong.Load(file).Instruments[0];
+            Assert.Equal(("Sample", "Sound/ramp.wav", 250, 750, 69), (inst.Wave, inst.Sample, inst.LoopStart, inst.LoopEnd, inst.SampleNote));
+            var song = tracks.Compile(room, music);
+            Assert.NotNull(song);
+            Assert.True(song!.Length > 2000);                                                  // (its frames in it)
+            Assert.True(tracks.Compile(room, drive)!.Length > 2000);                           // (a song not saved: from the drive's top)
+        }
+        finally { Directory.Delete(drive, true); }
+    }
 }

@@ -43,8 +43,8 @@ IP_ROW_H        equ     17
 IP_COL_W        equ     166
 IP_LABEL_W      equ     62                      ; … each a label, then a stepper
 IP_STEP_W       equ     100
-SEG_W           equ     44
-PAGES           equ     7
+SEG_W           equ     41
+PAGES           equ     8
 IP_TOP          equ     28                      ; the parameters' first row
 NEWI_W          equ     44                      ; its New Instrument button
 ; a parameter's entry in ip_table
@@ -55,7 +55,8 @@ IPT_STEP        equ     6                       ; W  a press …
 IPT_BIG         equ     8                       ; W  … with Shift
 IPT_KIND        equ     10                      ; W  0 whole, 1 tenths, 2 a choice, 3 hundredths, 4 a point
                                                 ;    (P1 …) or Off, 5 a step or Stay, 6 semitones (in
-                                                ;    hundredths), 7 a width or Same, 8 semitones or Same;
+                                                ;    hundredths), 7 a width or Same, 8 semitones or Same,
+                                                ;    9 a note, 10 tenths of a percent or Once;
                                                 ;    IPK_… with it
 IPT_LABEL       equ     12                      ; L
 IPT_UNIT        equ     16                      ; L  its unit, or the choices one after another
@@ -132,14 +133,15 @@ ID_ROWS         equ     13
 ID_STEP         equ     14
 ID_CHANS        equ     15
 NAME_X          equ     30                      ; the instrument's name, a field on its page
-NAME_W          equ     100
+NAME_W          equ     80
 NAME_MAX        equ     23                      ; its bytes at most (IP_NAME's room, its 0 after)
 SEG_X           equ     (ORD_W+NAME_X+NAME_W+6) ; its pages' segments: Sound, LFO 1, LFO 2, Echo,
-                                                ;   its envelope, its pan envelope, its table
+                                                ;   its envelope, its pan envelope, its table, its sample
 PG_PLAIN        equ     0                       ; a page's kind: parameters only …
 PG_ENV          equ     1                       ; … the volume envelope's graph with them …
 PG_PANENV       equ     2                       ; … the pan envelope's …
-PG_TABLE        equ     3                       ; … the table's steps
+PG_TABLE        equ     3                       ; … the table's steps …
+PG_SAMPLE       equ     4                       ; … its sample's waves
 IPK_STEP        equ     $100                    ; a parameter of the table's step chosen
 IPK_OWN         equ     $200                    ; the tracker's own (not given to the host)
 TSEL            equ     IP_SIZE                 ; the table's step chosen: after iblock's parameters
@@ -172,6 +174,7 @@ M_NEWINST       equ     20
 S_OPEN          equ     1
 S_SAVE          equ     2
 S_INSTS         equ     3
+S_SAMPLE        equ     4
 ASK_CLOSE       equ     0
 ASK_OPEN        equ     1
 ASK_NEW         equ     2
@@ -351,6 +354,8 @@ open_sheet:
 fs_chosen:
         cmp.w   #S_INSTS,d1
         beq     take_insts
+        cmp.w   #S_SAMPLE,d1
+        beq     sample_chosen
         cmp.w   #S_OPEN,d1
         bne.s   .save
         lea     pend,a1
@@ -1419,8 +1424,10 @@ press:  move.l  d1,d5
 ; The button held: the block to where it is
 drag:   tst.w   dragging
         beq     none
-        cmp.w   #2,dragging                     ; (2: an envelope's point)
+        cmp.w   #2,dragging                     ; (2: an envelope's point, 3 a sample's loop)
         beq     env_drag
+        cmp.w   #3,dragging
+        beq     sample_drag
         move.l  d1,d5
         move.l  d2,d6
         bsr     grid_at
@@ -2931,9 +2938,11 @@ draw_inst:
         bsr     page_table
         cmp.w   d0,d7
         blo.s   .param
-        bsr     page_kind                       ; the page's graph, or its steps
+        bsr     page_kind                       ; the page's graph, its steps, its sample
         cmp.w   #PG_TABLE,d0
         beq     draw_steps
+        cmp.w   #PG_SAMPLE,d0
+        beq     draw_sample
         tst.w   d0
         bne     draw_env
         rts
@@ -3034,11 +3043,32 @@ ip_value:
         bra     .made
 .number:
         ext.l   d0
-        cmp.b   #4,d2                           ; a point (P1 the first), or Off
+        cmp.b   #9,d2                           ; a note: C-4
+        bne.s   .once
+        divu.w  #12,d0                          ; its octave (+1), its semitone in the upper word
+        move.l  d0,d1
+        swap    d1
+        add.w   d1,d1
+        lea     note_names,a0
+        move.b  (a0,d1.w),(a1)+
+        move.b  1(a0,d1.w),(a1)+
+        subq.w  #1,d0
+        and.l   #$FFFF,d0
+        moveq   #1,d1
+        bsr     decimal
+        bra     .made
+.once:  cmp.b   #10,d2                          ; tenths of a percent, or Once
+        bne.s   .point
+        lea     txt_once,a0
+        tst.l   d0
+        beq     .word
+        moveq   #1,d2
+        bra     .plus
+.point: cmp.b   #4,d2                           ; a point (P1 the first), or Off
         bne.s   .step
         lea     txt_off,a0
         tst.l   d0
-        bmi.s   .word
+        bmi     .word
         move.b  #'P',(a1)+
         addq.l  #1,d0
         moveq   #1,d1
@@ -3048,19 +3078,19 @@ ip_value:
         bne.s   .width
         lea     txt_stay,a0
         tst.l   d0
-        bmi.s   .word
+        bmi     .word
         bra.s   .plus
 .width: cmp.b   #7,d2                           ; a width, or Same
         bne.s   .osc2
         lea     txt_same,a0
         tst.l   d0
-        beq.s   .word
+        beq     .word
         bra.s   .plus
 .osc2:  cmp.b   #8,d2                           ; osc 2's semitones, or Same
         bne.s   .semi
         lea     txt_same,a0
         cmp.l   #-9600,d0
-        blt.s   .word
+        blt     .word
         bra.s   .semis
 .semi:  cmp.b   #6,d2
         bne.s   .sign
@@ -3165,10 +3195,12 @@ inst_press:
         bsr     page_table
         cmp.w   d0,d7
         blo.s   .param
-        move.l  (sp)+,d4                        ; the page's graph, or its steps
+        move.l  (sp)+,d4                        ; the page's graph, its steps, its sample
         bsr     page_kind
         cmp.w   #PG_TABLE,d0
         beq     steps_press
+        cmp.w   #PG_SAMPLE,d0
+        beq     sample_press
         tst.w   d0
         bne     env_press
         bra     none
@@ -3254,6 +3286,8 @@ inst_keys:
 .piano: move.w  d0,d7                           ; the table's page: steps put in, taken out, chosen
         bsr     page_kind
         exg     d0,d7
+        cmp.w   #PG_SAMPLE,d7
+        beq.s   .notes
         cmp.w   #PG_TABLE,d7
         bne.s   .envk
         cmp.w   #KEY_INSERT,d0
@@ -4244,6 +4278,305 @@ step_down:
         move.w  d0,iblock+TSEL
         bra     redraw
 
+; Choose…'s place on the sample's page → D1 – D4
+choose_place:
+        moveq   #ORD_W+10,d1
+        move.l  #TOP_H+IP_TOP+(3*IP_ROW_H)+2,d2
+        moveq   #100,d3
+        moveq   #20,d4
+        rts
+
+; Tenths of a percent of the sample at D1 = 0 – 1000 → its x, D1
+tenths_x:
+        move.l  d0,-(sp)
+        moveq   #0,d0
+        move.w  gr_w,d0
+        subq.l  #1,d0
+        mulu.w  d1,d0
+        divu.w  #1000,d0
+        and.l   #$FFFF,d0
+        add.l   #GR_X,d0
+        move.l  d0,d1
+        move.l  (sp)+,d0
+        rts
+
+; The sample's page: Choose…, its waves (each 512th's loudness, up and down from the middle), its loop
+; shaded between its ends; under them its file, length and rate
+draw_sample:
+        bsr     choose_place
+        lea     txt_choose,a0
+        moveq   #0,d5
+        rom     ROM_GUIBUTTON
+        lea     iblock,a3
+        tst.l   IP_SFRAMES(a3)
+        beq.s   .graph
+        lea     txt_hint_smp1,a0
+        lea     txt_hint_smp2,a1
+        moveq   #ORD_W+10,d1
+        move.l  #TOP_H+IP_TOP+(3*IP_ROW_H)+30,d2
+        moveq   #C_TEXTDIM,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        move.l  a1,a0
+        add.l   #13,d2
+        rom     ROM_GFXTEXT
+.graph: bsr     graph_size
+        bsr     graph_place
+        moveq   #C_GROUND,d5
+        rom     ROM_GFXFILL
+        tst.l   IP_SFRAMES(a3)
+        beq     .none
+        move.w  IP_SLOOPEND(a3),d1              ; the loop shaded, its ends marked
+        beq.s   .start
+        bsr     tenths_x
+        move.l  d1,d3
+        move.w  IP_SLOOP(a3),d1
+        bsr     tenths_x
+        sub.l   d1,d3
+        ble.s   .start
+        move.l  #GR_Y,d2
+        moveq   #0,d4
+        move.w  gr_h,d4
+        moveq   #C_BEAT,d5
+        rom     ROM_GFXFILL
+        move.w  IP_SLOOPEND(a3),d1
+        bsr     tenths_x
+        moveq   #1,d3
+        moveq   #C_TEXTDIM,d5
+        rom     ROM_GFXFILL
+.start: move.w  IP_SLOOP(a3),d1
+        bne.s   .mark
+        tst.w   IP_SLOOPEND(a3)
+        beq.s   .waves
+.mark:  bsr     tenths_x
+        move.l  #GR_Y,d2
+        moveq   #1,d3
+        moveq   #0,d4
+        move.w  gr_h,d4
+        moveq   #C_TEXTDIM,d5
+        rom     ROM_GFXFILL
+.waves: lea     IP_SPEAKS(a3),a2
+        moveq   #0,d6                           ; the middle, and how far up a full one goes
+        move.w  gr_h,d6
+        lsr.w   #1,d6
+        moveq   #0,d7                           ; each column: its 512th
+.col:   cmp.w   gr_w,d7
+        bhs.s   .info
+        moveq   #0,d0
+        move.w  d7,d0
+        lsl.l   #8,d0
+        add.l   d0,d0
+        divu.w  gr_w,d0
+        moveq   #0,d4
+        move.b  (a2,d0.w),d4
+        move.l  d6,d0
+        subq.l  #2,d0
+        mulu.w  d0,d4
+        divu.w  #255,d4
+        and.l   #$FFFF,d4                       ; half its height
+        move.l  #GR_Y,d2
+        add.l   d6,d2
+        sub.l   d4,d2
+        add.l   d4,d4
+        addq.l  #1,d4
+        moveq   #0,d1
+        move.w  d7,d1
+        add.l   #GR_X,d1
+        moveq   #1,d3
+        moveq   #C_VOL,d5
+        rom     ROM_GFXFILL
+        addq.w  #1,d7
+        bra.s   .col
+.info:  lea     lbl_buf,a1                      ; its file's name, its length, its rate
+        bsr     sample_name
+        lea     txt_comma,a0
+        bsr     append
+        move.l  IP_SFRAMES(a3),d0               ; seconds, to hundredths
+        moveq   #100,d1
+        mulu.l  d1,d0
+        divu.l  IP_SRATE(a3),d0
+        divu.w  #100,d0
+        moveq   #1,d1
+        bsr     decimal
+        move.b  #'.',(a1)+
+        swap    d0
+        moveq   #2,d1
+        bsr     decimal
+        lea     txt_seconds,a0
+        bsr     append
+        move.l  IP_SRATE(a3),d0
+        moveq   #1,d1
+        cmp.l   #$FFFF,d0
+        bhi.s   .say
+        bsr     decimal
+        lea     txt_hz,a0
+        bsr     append
+        bra.s   .say
+.none:  lea     lbl_buf,a1                      ; none, or not found
+        lea     txt_nosample,a0
+        tst.b   IP_SAMPLE(a3)
+        beq.s   .what
+        lea     txt_notfound,a0
+        bsr     append
+        bsr     sample_name
+        bra.s   .say
+.what:  bsr     append
+.say:   clr.b   (a1)
+        lea     lbl_buf,a0
+        move.l  #GR_X,d1
+        moveq   #0,d2
+        move.w  gr_h,d2
+        add.l   #GR_Y+4,d2
+        moveq   #C_TEXTDIM,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        rts
+
+; The sample's file's name (after its last /), 48 letters at most, at A1 (A1 after it)
+sample_name:
+        movem.l d0/a0,-(sp)
+        lea     iblock+IP_SAMPLE,a0
+        move.l  a0,d0
+.last:  tst.b   (a0)
+        beq.s   .from
+        cmp.b   #'/',(a0)+
+        bne.s   .last
+        move.l  a0,d0
+        bra.s   .last
+.from:  move.l  d0,a0
+        moveq   #47,d0
+.cp:    move.b  (a0)+,(a1)+
+        dbeq    d0,.cp
+        bne.s   .done
+        subq.l  #1,a1
+.done:  movem.l (sp)+,d0/a0
+        rts
+
+; A press on the sample's page: Choose…, or in its waves the nearer end of its loop (with none, its
+; end at the right) to there, and dragged
+sample_press:
+        bsr     load_iblock
+        bne     none
+        bsr     choose_place
+        rom     ROM_GUIHIT
+        tst.l   d0
+        bne     sample_sheet
+        lea     iblock,a3
+        tst.l   IP_SFRAMES(a3)
+        beq     none
+        bsr     graph_size
+        bsr     graph_place
+        rom     ROM_GUIHIT
+        tst.l   d0
+        beq     none
+        bsr     sample_at                       ; → D0
+        move.w  IP_SLOOP(a3),d1                 ; the nearer end
+        sub.w   d0,d1
+        bpl.s   .tostart
+        neg.w   d1
+.tostart:
+        move.w  IP_SLOOPEND(a3),d2
+        bne.s   .toend
+        move.w  #1000,d2
+.toend: sub.w   d0,d2
+        bpl.s   .near
+        neg.w   d2
+.near:  clr.w   smark
+        cmp.w   d1,d2
+        bhs.s   .start
+        move.w  #1,smark
+.start: move.w  #3,dragging
+        bra     sample_move
+
+; The button held on the sample's waves: the loop's end chosen to there
+sample_drag:
+        move.l  d1,d5
+        move.l  d2,d6
+        bsr     load_iblock
+        bne     none
+        lea     iblock,a3
+        tst.l   IP_SFRAMES(a3)
+        beq     none
+        bsr     graph_size
+        bsr     sample_at
+        ; (falls through)
+
+; The loop's end smark to D0 (tenths of a percent): its start before its end, its end after its start
+sample_move:
+        tst.w   smark
+        bne.s   .end
+        move.w  IP_SLOOPEND(a3),d1
+        beq.s   .put0
+        subq.w  #1,d1
+        cmp.w   d1,d0
+        bls.s   .put0
+        move.w  d1,d0
+.put0:  cmp.w   IP_SLOOP(a3),d0
+        beq     none
+        move.w  d0,IP_SLOOP(a3)
+        bra.s   .give
+.end:   move.w  IP_SLOOP(a3),d1
+        addq.w  #1,d1
+        cmp.w   d1,d0
+        bhs.s   .put1
+        move.w  d1,d0
+.put1:  cmp.w   #1000,d0
+        bls.s   .put
+        move.w  #1000,d0
+.put:   cmp.w   IP_SLOOPEND(a3),d0
+        beq     none
+        move.w  d0,IP_SLOOPEND(a3)
+.give:  bsr     give_inst
+        bra     redraw
+
+; The place D5 across the waves → D0 tenths of a percent of the sample (0 – 1000)
+sample_at:
+        move.l  d1,-(sp)
+        move.l  d5,d0
+        sub.l   #GR_X,d0
+        bpl.s   .in
+        moveq   #0,d0
+.in:    mulu.w  #1000,d0
+        moveq   #0,d1
+        move.w  gr_w,d1
+        subq.l  #1,d1
+        divu.l  d1,d0
+        cmp.l   #1000,d0
+        bls.s   .done
+        move.l  #1000,d0
+.done:  move.l  (sp)+,d1
+        rts
+
+; Choose…: the sheet, to choose a WAV file (from the sample's folder, or the song's)
+sample_sheet:
+        moveq   #FS_OPEN,d0
+        moveq   #S_SAMPLE,d1
+        lea     iblock+IP_SAMPLE,a0
+        cmp.b   #'/',(a0)
+        beq.s   .from
+        lea     keep,a0
+        tst.b   (a0)
+        bne.s   .from
+        sub.l   a0,a0
+.from:  lea     kinds_wav,a1
+        lea     txt_choosesample,a2
+        bsr     fs_start
+        bra     redraw
+
+; The WAV file A0 the instrument's sample: its wave Sample, its loop none, from its start
+sample_chosen:
+        move.l  a0,-(sp)
+        bsr     load_iblock
+        move.l  (sp)+,a0
+        bne     redraw
+        lea     iblock+IP_SAMPLE,a1
+        bsr     copy
+        move.w  #6,iblock+IP_WAVE               ; (Sample)
+        clr.w   iblock+IP_SLOOP
+        clr.w   iblock+IP_SLOOPEND
+        bsr     give_inst
+        bra     redraw
+
 ; A new instrument after the last (as the editor's tracker makes one), chosen, its page shown
 new_inst:
         move.l  image,a0
@@ -4678,6 +5011,8 @@ pages:  dc.l    ip_table
         dc.w    4,PG_PANENV
         dc.l    ip_steps
         dc.w    7,PG_TABLE
+        dc.l    ip_sample
+        dc.w    3,PG_SAMPLE
 
 ; Its envelopes and table, as their pages show them
 ip_env: dc.w    IP_ENV+IPE_ON,0,1,1,1,2
@@ -4699,6 +5034,13 @@ ip_panenv:
         dc.l    txt_ip_loopfrom,txt_u_none
         dc.w    IP_PANENV+IPE_LOOPEND,-1,IPE_MAX-1,1,1,4
         dc.l    txt_ip_loopto,txt_u_none
+ip_sample:
+        dc.w    IP_SNOTE,12,119,1,12,9
+        dc.l    txt_ip_note,txt_u_none
+        dc.w    IP_SLOOP,0,1000,1,10,1
+        dc.l    txt_ip_loopfrom,txt_u_pc
+        dc.w    IP_SLOOPEND,0,1000,1,10,10
+        dc.l    txt_ip_loopto,txt_u_pc
 ip_steps:
         dc.w    IP_TABLE,0,IPS_MAX,1,8,0
         dc.l    txt_ip_steps,txt_u_none
@@ -4977,7 +5319,19 @@ ch_targets:     dc.b    "Off",0,"Pitch",0,"Volume",0,"Cutoff",0,"Resonance",0,"P
                 dc.b    "Osc 2 pitch",0,"Osc 2 mix",0,"Pan",0
 ch_shapes:      dc.b    "Sine",0,"Triangle",0,"Square",0,"Saw up",0,"Saw down",0,"Random",0
 ch_noyes:       dc.b    "No",0,"Yes",0
-txt_pages:      dc.b    "Sound",0,"LFO 1",0,"LFO 2",0,"Echo",0,"Env",0,"Pan",0,"Table",0,0
+txt_pages:      dc.b    "Sound",0,"LFO 1",0,"LFO 2",0,"Echo",0,"Env",0,"Pan",0,"Table",0,"Sample",0,0
+txt_ip_note:    dc.b    "Note",0
+txt_once:       dc.b    "Once",0
+txt_choose:     dc.b    "Choose...",0
+txt_choosesample: dc.b  "Choose a sample (WAV)",0
+txt_nosample:   dc.b    "No sample: Choose... takes a WAV file from the drive",0
+txt_notfound:   dc.b    "Not found: ",0
+txt_seconds:    dc.b    " s, ",0
+txt_hz:         dc.b    " Hz",0
+txt_comma:      dc.b    ", ",0
+txt_hint_smp1:  dc.b    "Drag in the waves: where",0
+txt_hint_smp2:  dc.b    "its loop starts and ends",0
+kinds_wav:      dc.b    ".wav",0,0
 ch_envkind:     dc.b    "ADSR",0,"Points",0
 ch_pankind:     dc.b    "Off",0,"Points",0
 ch_stepwaves:   dc.b    "Same",0,"Pulse",0,"Square",0,"Triangle",0,"Sawtooth",0,"Sine",0,"Noise",0
@@ -5079,6 +5433,7 @@ ip_page:    ds.w    1                           ; the instrument's page shown
 env_pt:     ds.w    1                           ; an envelope's point chosen (−1 none)
 st_top:     ds.w    1                           ; the table's first step shown
 held:       ds.w    1                           ; the keys held at a press
+smark:      ds.w    1                           ; the sample's loop end being dragged: 0 start, 1 end
 gr_w:       ds.w    1                           ; the graph's (or the steps' list's) size
 gr_h:       ds.w    1
 gr_span:    ds.l    1                           ; the ticks across the graph

@@ -25,10 +25,12 @@ public interface ITrackFiles
     /// can take) → the image's new length.</summary>
     int TakeInstruments(Span<byte> room, string fullPath);
 
-    /// <summary>Instrument <paramref name="number"/>'s parameters (IP_… in nova68.i) into the block.</summary>
-    void GetInstrument(ReadOnlySpan<byte> image, int number, Span<byte> block);
+    /// <summary>Instrument <paramref name="number"/>'s parameters (IP_… in nova68.i) into the block; its
+    /// sample looked for from <paramref name="songFolder"/>, its path given as on the drive at
+    /// <paramref name="driveRoot"/>.</summary>
+    void GetInstrument(ReadOnlySpan<byte> image, int number, Span<byte> block, string? songFolder = null, string? driveRoot = null);
 
     /// <summary>Instrument <paramref name="number"/> given the block's parameters, those that differ from
     /// what it has (0: a new one after the last, as the editor's tracker makes it) → its number.</summary>
-    int SetInstrument(Span<byte> room, int number, ReadOnlySpan<byte> block);
+    int SetInstrument(Span<byte> room, int number, ReadOnlySpan<byte> block, string? songFolder = null, string? driveRoot = null);
 }
