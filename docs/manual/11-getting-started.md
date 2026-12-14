@@ -40,6 +40,8 @@ The editor is where you write and run programs. **File → New** starts an assem
 | Cmd+F (Ctrl+F) | Find; Cmd+Alt+F (Ctrl+H) replaces |
 | Cmd+L (Ctrl+L) | Go to a line |
 
+NovaOS's editor's keys, which are Devpac's, work here too, so the fingers are the same in both: **Alt+A** builds, **Alt+X** builds and runs, **Alt+S** saves (**Shift+Alt+S** as), **Alt+F** finds, **Alt+N** the next (**Shift+Alt+N** the one before), **Alt+G** goes to a line, **Alt+T** and **Alt+B** to the top and the end, and on a Mac **Ctrl+Y** takes the line out. Tab is a tab, as in NovaOS's editor, shown eight columns wide.
+
 **View → Theme** chooses between the themes of AMOS Like Basic, among them the Amiga's Workbench with the Topaz font and the C64.
 
 ### Help in the code

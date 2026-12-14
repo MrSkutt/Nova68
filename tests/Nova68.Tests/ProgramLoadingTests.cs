@@ -259,6 +259,44 @@ public sealed class HostInterfaceTests : IDisposable
     }
 
     [Fact]
+    public void A_file_still_open_is_flushed_and_closing_it_at_a_reset_is_a_change()
+    {
+        var h = (uint)Call(HostInterface.CmdOpen, Str(0x100, "save.dat"), HostInterface.ModeWrite);
+        Encoding.ASCII.GetBytes("level 7").CopyTo(_ram, 0x200);
+        Call(HostInterface.CmdWrite, h, 0x200, 7);
+        _host.Flush();                                          // as the web page does before it keeps the drive
+        Assert.Equal("level 7", File.ReadAllText(Path.Combine(_dir, "save.dat")));
+
+        var before = _host.Changes;
+        _host.Reset();                                          // the files closed: what was written is in them
+        Assert.True(_host.Changes > before);
+
+        before = _host.Changes;
+        _host.Reset();                                          // nothing open: nothing changed
+        Assert.Equal(before, _host.Changes);
+    }
+
+    [Fact]
+    public void A_rename_of_only_the_case_onto_another_file_of_that_name_is_refused()
+    {
+        File.WriteAllText(Path.Combine(_dir, "Readme"), "one");
+        File.WriteAllText(Path.Combine(_dir, "readme"), "two");
+        var caseCounts = Directory.GetFiles(_dir).Length == 2;  // (on a Mac or Windows they are the same file)
+
+        var result = Call(HostInterface.CmdRename, Str(0x100, "Readme"), Str(0x200, "readme"));
+        if (caseCounts)
+        {
+            Assert.Equal(HostInterface.ErrExists, result);
+            Assert.Equal(["Readme", "readme"], Directory.GetFiles(_dir).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        }
+        else
+        {
+            Assert.Equal(0, result);                            // the one file, its name's case changed
+            Assert.Equal(["readme"], Directory.GetFiles(_dir).Select(Path.GetFileName));
+        }
+    }
+
+    [Fact]
     public void Boot_path_and_unmounted_drive()
     {
         _host.BootPath = "spel/start.n68";

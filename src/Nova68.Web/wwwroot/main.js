@@ -5,7 +5,7 @@
 import { dotnet } from './_framework/dotnet.js';
 import { CrtView, LOOKS } from './crt.js';
 import { drawMonitor, MONITORS } from './monitor.js';
-import { openDrive, keep, forget, clearDrive } from './drive.js';
+import { openDrive, keep, forget, retry, clearDrive } from './drive.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('screen');
@@ -23,6 +23,7 @@ let crt = null;            // the WebGL view, made the first time it is wanted
 let look = null;           // the picture tube look, or null
 let soundOn = true;
 let running = false;
+let started = false;       // the machine was started (it may have stopped since): its drive is kept
 let leaving = false;       // the drive started over: nothing more kept
 
 const focusScreen = () => (look ? tube : canvas).focus();
@@ -206,7 +207,7 @@ const { setModuleImports, getAssemblyExports, getConfig } = await dotnet.create(
 setModuleImports('main.js', { show, audio: sound, crt: programCrt, frame: programFrame, pointer, keep, forget });
 const nova = (await getAssemblyExports(getConfig().mainAssemblyName)).Nova68.Web.Program;
 const fetchBytes = async url => new Uint8Array(await (await fetch(url)).arrayBuffer());
-const [examples, sdk, kept] = await Promise.all([fetchBytes('hd.zip'), fetchBytes('sdk.zip'), openDrive(text => say(text, true))]);
+let [examples, sdk, kept] = await Promise.all([fetchBytes('hd.zip'), fetchBytes('sdk.zip'), openDrive(text => say(text, true))]);
 
 // ?run=examples/asm/overdrive/overdrive.n68: a link straight to a program on HD
 const params = new URLSearchParams(location.search);
@@ -238,8 +239,15 @@ function startMachine() {
     startButton.hidden = true;
     const rate = await startAudio();
     nova.Unpack(examples, sdk);
-    for (const r of kept) nova.Restore(r.path, r.kind, r.data ?? new Uint8Array(0), r.time ?? 0);
+    let lost = 0;
+    for (const r of kept) {
+      try { nova.Restore(String(r.path), String(r.kind), r.data instanceof Uint8Array ? r.data : new Uint8Array(0), Number(r.time) || 0); }
+      catch (e) { lost++; console.error(e); }
+    }
+    if (lost > 0) say(`${lost} of what this browser kept of the drive could not be put back.`, true);
+    examples = sdk = kept = null;                     // (in the drive now: not held twice)
     nova.Start(rate);
+    started = true;
     if (example && !nova.RunExample(example)) say(`There is no example ${example}: here is the list.`, true);
     running = true;
     focusScreen();
@@ -282,6 +290,7 @@ function tick(now) {
   } catch (e) {
     running = false;
     say(`The machine stopped: ${e.message ?? e}`, true);
+    try { nova.KeepDrive(); } catch { }               // what it had changed is kept all the same
     console.error(e);
     return;
   }
@@ -318,19 +327,39 @@ for (let i = 1; i <= 12; i++) hid['F' + i] = 57 + i;
 
 const control = { Enter: 10, NumpadEnter: 10, Backspace: 8, Tab: 9, Escape: 27 };
 
+// Cmd with these is NovaOS's (Undo, Cut, Copy, Paste, Select All, Open, Duplicate, to the Trash);
+// the browser keeps the rest of its Cmd keys
+const cmdKeys = new Set(['KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyA', 'KeyO', 'KeyD', 'Backspace']);
+const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+const modifier = new Set(['Meta', 'Shift', 'Alt', 'Control']);
+
 function forMachine(e) {
-  // The browser keeps its own shortcuts (Cmd/Ctrl with a key), and the page its buttons
-  return running && !(e.metaKey || e.ctrlKey && e.key.length === 1) && !(e.target instanceof HTMLButtonElement);
+  if (!running || e.target instanceof HTMLButtonElement) return false;   // the page keeps its buttons
+  if (modifier.has(e.key)) return true;                 // held, so that the machine knows which are, Cmd too
+  if (e.metaKey) return cmdKeys.has(e.code);
+  // Ctrl with a key is the browser's on Windows and Linux (but AltGr, which is Ctrl+Alt there, types);
+  // on a Mac, where the browser's are Cmd's, the machine's
+  return mac || altGr(e) || !(e.ctrlKey && e.key.length === 1);
 }
+
+const altGr = e => e.getModifierState?.('AltGraph') === true;
+
+// What a key types: not with Ctrl (but AltGr), and with Alt only on a Mac, where Option types
+// ($, @, [ …; with a letter its é and å, which NovaOS takes as a command); elsewhere Alt is only a command
+const types = e => e.key.length === 1 && (altGr(e) || !e.ctrlKey && (mac || !e.altKey));
 
 window.addEventListener('keydown', e => {
   if (!forMachine(e)) return;
   const code = hid[e.code];
   if (code === undefined) return;
-  e.preventDefault();
+  if (e.key !== 'Meta') e.preventDefault();
   if (!e.repeat) nova.KeyDown(code);
+  if (e.metaKey && !modifier.has(e.key)) {
+    nova.KeyUp(code);         // a Mac's browser sends no keyup for a key let go while Cmd is held
+    return;
+  }
   if (control[e.code]) nova.Char(control[e.code]);
-  else if (e.key.length === 1 && !e.ctrlKey) nova.Text(e.key);
+  else if (types(e)) nova.Text(e.key);
 });
 
 window.addEventListener('keyup', e => {
@@ -411,7 +440,7 @@ $('files').addEventListener('change', e => { runFiles([...e.target.files]); e.ta
 // ── The drive: kept in this browser, downloaded, or started over ──
 
 // Kept now when the page is hidden or left (otherwise a second after a change)
-const keepNow = () => { if (running && !leaving) nova.KeepDrive(); };
+const keepNow = () => { if (started && !leaving) { try { nova.KeepDrive(); } catch { } retry(); } };
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') keepNow(); });
 window.addEventListener('pagehide', keepNow);
 
@@ -427,8 +456,13 @@ $('drive-reset').addEventListener('click', async () => {
   if (!confirm('Start over with the drive Nova 68 comes with? All you changed on it in this browser is lost.')) return;
   leaving = true;
   running = false;
-  await clearDrive();
-  location.reload();
+  try {
+    await clearDrive();
+  } catch (e) {
+    console.error(e);                                 // (the page starts again all the same)
+  } finally {
+    location.reload();
+  }
 });
 
 // ── Programs of one's own: opened or dropped, with the files they read ──
