@@ -2557,9 +2557,13 @@ public class NovaOSTests
         var folder = Path.Combine(Root(), "HD", "examples", "apps", "gallery");
         var options = new AssemblerOptions();
         options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
-        var asm = M68kAssembler.AssembleFile(Path.Combine(folder, "gallery_asm.s"), options);
-        Assert.True(asm.Success, string.Join("\n", asm.Errors));
-        Assert.Equal(File.ReadAllBytes(Path.Combine(folder, "gallery_asm.app")), asm.Output);
+        foreach (var (where, name) in new[] { ("gallery", "gallery_asm"), ("notes", "notes_asm") })
+        {
+            var source = Path.Combine(Root(), "HD", "examples", "apps", where, name + ".s");
+            var asm = M68kAssembler.AssembleFile(source, options);
+            Assert.True(asm.Success, string.Join("\n", asm.Errors));
+            Assert.Equal(File.ReadAllBytes(Path.ChangeExtension(source, ".app")), asm.Output);
+        }
         var built = Path.Combine(Path.GetTempPath(), $"nova68-gallery-{Guid.NewGuid():N}.app");
         try
         {
@@ -2628,17 +2632,21 @@ public class NovaOSTests
         finally { Directory.Delete(dir, true); }
     }
 
-    [Fact]
-    public void A_Basic_apps_forms_open_in_windows_of_their_own_a_dialog_keeping_the_others_waiting()
+    [Theory]
+    [InlineData("notes.app", 1)]                                        // Basic's: About the first free number
+    [InlineData("notes_asm.app", 2)]                                    // the assembler's: its own numbers
+    public void An_apps_forms_open_in_windows_of_their_own_a_dialog_keeping_the_others_waiting(string app, int about)
     {
         var folder = Path.Combine(Root(), "HD", "examples", "apps", "notes");
         var dir = DriveWith("notes.bas", File.ReadAllBytes(Path.Combine(folder, "notes.bas")));
         foreach (var form in new[] { "notes.form", "note.form", "about.form" })
             File.Copy(Path.Combine(folder, form), Path.Combine(dir, form));
-        Assert.Null(Nova68.Basic.ProgramBuilder.Build(Path.Combine(dir, "notes.bas"), Path.Combine(dir, "notes.app"), [Path.Combine(Root(), "sdk")]));
+        if (app == "notes.app")
+            Assert.Null(Nova68.Basic.ProgramBuilder.Build(Path.Combine(dir, "notes.bas"), Path.Combine(dir, app), [Path.Combine(Root(), "sdk")]));
+        else File.Copy(Path.Combine(folder, app), Path.Combine(dir, app));
         try
         {
-            using var m = Boot(dir, "notes.app", frames: 90);
+            using var m = Boot(dir, app, frames: 90);
             void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
             var sym = NovaSymbols.Value;
             uint At(string name) => 0x100000 + (uint)sym[name];
@@ -2686,13 +2694,13 @@ public class NovaOSTests
             Assert.True(Shows("1 notes"), "the first window's label, from the dialog's PROC");
             Assert.True(Shows("Milk"), "the list's item");
             Click(0, 156, 152);                                         // About: beside it
-            Assert.Equal((250, 100), (Window(1)!.Value.W, Window(1)!.Value.H));
+            Assert.Equal((250, 100), (Window(about)!.Value.W, Window(about)!.Value.H));
             Click(0, 100, 16);                                          // not a dialog: the first in front again (above it)
             Assert.Equal(0, Front());
             Click(0, 156, 152);                                         // About again: the same window in front again
-            Assert.Equal(1, Front());
-            Click(1, 198, 74);                                          // its Close
-            Assert.Null(Window(1));
+            Assert.Equal(about, Front());
+            Click(about, 198, 74);                                      // its Close
+            Assert.Null(Window(about));
             Assert.NotNull(Window(0));
         }
         finally { Directory.Delete(dir, true); }

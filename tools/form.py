@@ -12,7 +12,7 @@ The format (big-endian), as sdk/nova68.i and docs/manual/36-apps.md describe it:
                                         (as they were laid out by hand), each with its ids
   python3 tools/form.py --gallery       writes only the gallery example's form, and its ids
   python3 tools/form.py --pages         writes only the pages example's forms
-  python3 tools/form.py --notes         writes only the notes example's forms
+  python3 tools/form.py --notes         writes only the notes example's forms, and their ids
 
 Beside a form x.form, the form designer writes x_form.i: its controls' ids for assembler, a line for
 each control with a name and an id ("ID_PRESS        equ     1"); ids_text makes the same.
@@ -238,6 +238,8 @@ if __name__ == '__main__':
         for name, form in (pages() if example == 'pages' else notes()).items():
             path = f'HD/examples/apps/{example}/' + name
             open(os.path.join(root, path), 'wb').write(form)
+            if example == 'notes':                        # (its ids, for notes_asm.s)
+                open(os.path.join(root, path[:-5] + '_form.i'), 'w').write(ids_text(name, read(form)['controls']))
             print('wrote', path)
     elif sys.argv[1:] == ['--gallery']:
         root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')

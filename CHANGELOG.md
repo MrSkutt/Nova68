@@ -34,6 +34,7 @@
 - An app is told once that its window closes (`EV_CLOSE` came twice).
 - The player: a SID song's other tunes. ↑ and ↓, or a click on *◀ Tune 2 of 19 ▶* in the display, play the one before or after (SONG's new fourth argument, `HOST_ARG3`; the register stream says its tune and how many at $20 and $22).
 
+- `HD/examples/apps/notes/notes_asm.s`: the notes app in assembler, its forms in windows of their own as in Basic (ROM_APPWINDOW with a dialog's D4, ROM_APPWINCLOSE, each event's window in D4, APP_REDRAWALL).
 - A folder's order turns the other way round: *Reverse Order* in View, or its header clicked again, an arrow beside the header saying which way. The folders are ordered too: by date among themselves (they stayed by name, so a folder of folders did not change).
 - NovaOS orders a folder by name, size or date: View's *by Name*, *by Size* (the largest first) and *by Date Modified* (the newest first), or a click on a list's column header (the one it is ordered by drawn dark and bold); folders stay first, each window keeps its order, in `novaos.cfg` too.
 - NovaOS's desktop has its logo at the bottom right: the star in its colours and "NOVAOS" in the line letters of Nova 68's icon, pressed into the desktop, light with a shadow, in the desktop's own colours a line at a time (two more of them in the line list), so it suits every theme; not over a picture of one's own.

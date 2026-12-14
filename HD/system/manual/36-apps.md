@@ -149,6 +149,8 @@ event:  tst.l   d4                      ; which window: 0 the first, 1 settings
         bne     settings
 ```
 
+`HD/examples/apps/notes/notes_asm.s` is an app so: its first window a list of notes, New Note… a dialog in a window of its own (its field typed into by the app), About a window beside it, each window drawn and pressed with its own form, and the dialog's Add answering `APP_REDRAWALL`, as the list in the first window has changed; `notes.bas` is the same app in Basic.
+
 The format, big-endian: `"NFRM"`, version (1), width, height, the controls' count (words), the title's place (a long, from the form's start); then each control in 20 bytes: kind and flags (bytes), id, x, y, width, height (words), the text's and the name's places (longs); then the texts, each ending with 0 (the items of segments, options, a list or a popup one after another, an empty one after the last). `nova68.i` names them: `FORM_…`, `CTL_…`, `FK_…` (the kinds), `FF_…` (the flags: bold or the default button, dim, at the right, in the middle, fixed letters).
 
 ## Its menu, its size, what is kept
