@@ -19,7 +19,8 @@
 ; holding it on a mushroom bounces higher.
 ; Every 20 acorns give back a heart; a lantern you pass is where you start again.
 ;
-; Build:  python3 make_assets.py && python3 make_song.py   (the data, already made)
+; Build:  python3 tools/assets/examples/asm/greenwood/make_assets.py && python3 tools/assets/examples/asm/greenwood/make_song.py
+;         (the data, already made)
 ;         rmac -p -m68040 -i../../../../sdk -o greenwood.n68 greenwood.s
 
         include "nova68.i"

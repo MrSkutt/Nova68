@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes "Neon Drive", an eighties synth song for the tracker:  python3 make_neon.py
+"""Writes "Neon Drive", an eighties synth song for the tracker:  python3 tools/assets/examples/asm/music/make_neon.py
 
     neon_drive.amostrk   the song: open it in the editor's tracker (Music → Tracker…)
 
@@ -9,10 +9,11 @@ three voices over a warm pad, a high arpeggio with a dotted echo, a supersaw lea
 chorus and a sync lead for the solo. The instruments come from the tracker's library.
 Verse and solo go Am – F – C – G, the chorus F – G – Em – Am.
 """
+import os; os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '..', '..', 'HD', 'examples', 'asm', 'music'))  # writes beside its data, in HD/examples/asm/music
 import json
 import os
 
-LIB = os.path.join(os.path.dirname(__file__), '..', '..', '..', '..', 'src', 'Nova68.Editor', 'Assets', 'Instruments')
+LIB = os.path.join('..', '..', '..', '..', 'src', 'Nova68.Editor', 'Assets', 'Instruments')
 ROWS = 64                       # a pattern: four bars of sixteen sixteenths
 CH = 10
 BASS, KICK, SNARE, HAT, STR1, STR2, STR3, PAD, LEAD, ARP = range(CH)
@@ -277,7 +278,7 @@ song = {
     'Format': 'AmosTracker', 'Version': 1, 'Title': 'Neon Drive', 'Speed': 6, 'Tempo': 112, 'Channels': CH,
     'Instruments': INSTRUMENTS, 'Order': ORDER, 'Patterns': [rows_of(p) for p in PARTS],
 }
-out = os.path.join(os.path.dirname(__file__) or '.', 'neon_drive.amostrk')
+out = 'neon_drive.amostrk'
 with open(out, 'w', encoding='utf-8') as f:
     json.dump(song, f, indent=2, ensure_ascii=False)
 seconds = len(ORDER) * ROWS * 6 / (112 * 0.4)

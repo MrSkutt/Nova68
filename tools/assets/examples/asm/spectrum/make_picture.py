@@ -6,9 +6,10 @@ under an evening sky, as Nova 68 bitplanes (320 x 180) in two ways:
                 colours ($AARRGGBB): one for each 32-pixel segment of each line, in order
   plain.dat     four planes, then one palette of 16 colours for the whole picture
 
-Run it in this folder: python3 make_picture.py [preview.ppm]
+Run it in this folder: python3 tools/assets/examples/asm/spectrum/make_picture.py [preview.ppm]
 (with a name, it also writes the picture as the trick shows it, to look at).
 """
+import os; os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '..', '..', 'HD', 'examples', 'asm', 'spectrum'))  # writes beside its data, in HD/examples/asm/spectrum
 import math
 import struct
 import sys

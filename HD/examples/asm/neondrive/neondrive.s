@@ -22,7 +22,7 @@
 ; The arrow keys or a controller steer; Up, Z or Space (A) accelerates, Down or X (B) brakes.
 ; The music is "Neon Drive" (../music/neon_drive.n68s), played by the ROM.
 ;
-; Build:  python3 make_assets.py   (the data, already made)
+; Build:  python3 tools/assets/examples/asm/neondrive/make_assets.py   (the data, already made)
 ;         rmac -p -m68040 -i../../../../sdk -o neondrive.n68 neondrive.s
 
         include "nova68.i"

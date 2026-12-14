@@ -1,4 +1,4 @@
-# Makes Greenwood's graphics, level and tables:  python3 make_assets.py
+# Makes Greenwood's graphics, level and tables:  python3 tools/assets/examples/asm/greenwood/make_assets.py
 #
 #   palette.bin   256 colours, $AARRGGBB
 #   far.bin       three strips for the bitmap, 640 wide (a 320-pixel period, drawn twice):
@@ -15,6 +15,7 @@
 #
 # Everything is drawn here, with shapes and a little noise; the characters get a dark
 # outline added around them so they read against the busy forest.
+import os; os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '..', '..', 'HD', 'examples', 'asm', 'greenwood'))  # writes beside its data, in HD/examples/asm/greenwood
 import math, random, struct, zlib
 
 random.seed(68)

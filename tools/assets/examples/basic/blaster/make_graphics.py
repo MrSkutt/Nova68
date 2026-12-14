@@ -1,4 +1,5 @@
 # Draws Nova Blaster's pictures as PNG files (run once; the compiler reads the PNGs).
+import os; os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '..', '..', 'HD', 'examples', 'basic', 'blaster'))  # writes beside its data, in HD/examples/basic/blaster
 import math, random, struct, zlib
 random.seed(1987)
 
@@ -132,7 +133,7 @@ print('pictures written')
 # The title's letters from the demo's font (examples/asm/demo/font.png): "NOVA BLASTER",
 # twelve frames of 32 × 25 that the title shows as sprites, waving
 # (the demo's PNG reader, without running the rest of make_data.py)
-_src = open('../../asm/demo/make_data.py').read()
+_src = open('../../../../tools/assets/examples/asm/demo/make_data.py').read()
 exec(_src[_src.index('def read_png'):_src.index('pal, px = read_png')])
 pal, fpx = read_png('../../asm/demo/font.png')
 cells = {chr(ord('A') + i): (i // 10, i % 10) for i in range(26)}

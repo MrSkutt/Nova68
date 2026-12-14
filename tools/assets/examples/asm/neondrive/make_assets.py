@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws Neon Drive's pictures and lays out its road:  python3 make_assets.py [preview-folder]
+"""Draws Neon Drive's pictures and lays out its road:  python3 tools/assets/examples/asm/neondrive/make_assets.py [preview-folder]
 
     palette.bin    256 colours ($AARRGGBB); 1–5 are the road's, which the line list sets line by line
     sky.bin        the sky and the far ground, 1024 × 180 bytes, the same every 512 pixels across
@@ -12,6 +12,7 @@
 
 All drawn here, pixel by pixel, in the colours of a synthwave evening.
 """
+import os; os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '..', '..', 'HD', 'examples', 'asm', 'neondrive'))  # writes beside its data, in HD/examples/asm/neondrive
 import math, random, struct, sys, zlib
 
 random.seed(1988)

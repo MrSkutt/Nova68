@@ -2698,6 +2698,50 @@ public class NovaOSTests
         finally { Directory.Delete(dir, true); }
     }
 
+    [Fact]
+    public void A_folders_list_is_ordered_by_name_size_or_date_as_its_header_is_pressed()
+    {
+        var dir = DriveWith("a.txt", new byte[10]);
+        File.WriteAllBytes(Path.Combine(dir, "big.bin"), new byte[5000]);
+        File.WriteAllBytes(Path.Combine(dir, "mid.bin"), new byte[500]);
+        File.SetLastWriteTime(Path.Combine(dir, "big.bin"), new DateTime(2025, 1, 1));
+        File.SetLastWriteTime(Path.Combine(dir, "a.txt"), new DateTime(2026, 1, 1));
+        File.SetLastWriteTime(Path.Combine(dir, "mid.bin"), new DateTime(2026, 6, 1));
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Click(int x, int y) { m.Input.MouseMove(x, y); Frames(20); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6); }
+            var sym = NovaSymbols.Value;
+            uint At(string name) => 0x100000 + (uint)sym[name];
+            uint Front() => At("wins") + m.Bus.Read8(At("zorder") + m.Bus.Read16(At("zcount")) - 1u) * (uint)sym["W_SIZE"];
+            int Field(string f) => (short)m.Bus.Read16(Front() + (uint)sym[f]);
+            string[] Names()
+            {
+                var ent = m.Bus.Read32(Front() + (uint)sym["W_ENT"]);
+                return Enumerable.Range(0, Field("W_COUNT")).Select(i =>
+                    System.Text.Encoding.ASCII.GetString(m.Bus.Ram, (int)ent + i * 64 + 8, 48).Split('\0')[0]).ToArray();
+            }
+            var view = m.Bus.Read16(At("menu_x") + 4 * 2);              // View → as List
+            Click(view + 4, 8);
+            Click(view + 20, (int)sym["MENU_H"] + 3 + 17 + 8);
+            Assert.Equal(1, Field("W_VIEW"));
+            Assert.Equal(["system/", "a.txt", "big.bin", "mid.bin"], Names());
+            int Header(string column) => (short)m.Bus.Read16(At(column));
+            var y = Field("W_Y") + (int)sym["TITLE_H"] + 8;
+            Click(Field("W_X") + Header("list_size") - 10, y);          // Size: the largest first
+            Assert.Equal(["system/", "big.bin", "mid.bin", "a.txt"], Names());
+            Click(Field("W_X") + Header("list_date") + 10, y);          // Modified: the newest first
+            Assert.Equal(["system/", "mid.bin", "a.txt", "big.bin"], Names());
+            Click(Field("W_X") + 60, y);                                // Name again
+            Assert.Equal(["system/", "a.txt", "big.bin", "mid.bin"], Names());
+            Click(view + 4, 8);                                         // View → by Size, as the header
+            Click(view + 20, (int)sym["MENU_H"] + 3 + 2 * 17 + 7 + 17 + 8);
+            Assert.Equal(["system/", "big.bin", "mid.bin", "a.txt"], Names());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     // NovaOS's symbols (its window table and the like), as its source has them
     private static readonly Lazy<IReadOnlyDictionary<string, long>> NovaSymbols = new(() =>
     {

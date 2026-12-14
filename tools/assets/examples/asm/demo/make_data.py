@@ -1,8 +1,9 @@
 # Makes the demo's data from font.png (320 × 200, 16 colours, 32 × 25 characters), or the
-# font given: python3 make_data.py nova_font.png for the one drawn by make_font.py.
+# font given: python3 tools/assets/examples/asm/demo/make_data.py nova_font.png for the one drawn by make_font.py.
 #   font.bin   64 characters, ASCII 32–95, 32 × 25 bytes each; the font's colours 1–7
 #              become palette colours 17–23 (23 is the red that gets the rainbow)
 #   tables.i   the palette, a sine table, the rainbow, the sky and the raster bars
+import os; os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '..', '..', 'HD', 'examples', 'asm', 'demo'))  # writes beside its data, in HD/examples/asm/demo
 import colorsys, math, struct, sys, zlib
 
 def read_png(path):

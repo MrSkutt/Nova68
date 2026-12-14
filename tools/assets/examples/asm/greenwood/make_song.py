@@ -1,7 +1,8 @@
 # Writes greenwood.amostrk, the game's tune, in AMOS Like Basic's tracker format, and the
-# converted greenwood.n68s:  python3 make_song.py
+# converted greenwood.n68s:  python3 tools/assets/examples/asm/greenwood/make_song.py
 # A light walk through the forest in G major: plucked chords, a wooden flute, a soft bass
 # and brushed drums. G – Em – C – D, 16 rows a chord.
+import os; os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '..', '..', 'HD', 'examples', 'asm', 'greenwood'))  # writes beside its data, in HD/examples/asm/greenwood
 import json, os, subprocess
 
 NOTES = ['C-', 'C#', 'D-', 'D#', 'E-', 'F-', 'F#', 'G-', 'G#', 'A-', 'A#', 'B-']
@@ -82,7 +83,7 @@ json.dump(song, open('greenwood.amostrk', 'w'), indent=1)
 print('greenwood.amostrk written')
 
 # Converted with nova68-convert from the source tree, if it is there
-here = os.path.dirname(os.path.abspath(__file__))
+here = os.getcwd()
 convert = os.path.join(here, '../../../../src/Nova68.Convert')
 if os.path.isdir(convert):
     subprocess.run(['dotnet', 'run', '--project', convert, '--', 'greenwood.amostrk', 'greenwood.n68s'], check=True, cwd=here)

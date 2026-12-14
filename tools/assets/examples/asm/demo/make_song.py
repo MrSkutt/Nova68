@@ -1,5 +1,6 @@
 # Writes demo.amostrk, the demo's song, in AMOS Like Basic's tracker format.
 # Convert it with: nova68-convert demo.amostrk demo.n68s
+import os; os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '..', '..', 'HD', 'examples', 'asm', 'demo'))  # writes beside its data, in HD/examples/asm/demo
 import json
 
 NOTES = ['C-', 'C#', 'D-', 'D#', 'E-', 'F-', 'F#', 'G-', 'G#', 'A-', 'A#', 'B-']

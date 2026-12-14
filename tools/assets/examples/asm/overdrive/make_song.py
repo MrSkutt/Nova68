@@ -1,5 +1,6 @@
 # Writes overdrive.amostrk, the demo's song, in AMOS Like Basic's tracker format, and the
-# converted overdrive.n68s:  python3 make_song.py  (then nova68-convert, see the end)
+# converted overdrive.n68s:  python3 tools/assets/examples/asm/overdrive/make_song.py  (then nova68-convert, see the end)
+import os; os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '..', '..', 'HD', 'examples', 'asm', 'overdrive'))  # writes beside its data, in HD/examples/asm/overdrive
 import json, subprocess, os
 
 NOTES = ['C-', 'C#', 'D-', 'D#', 'E-', 'F-', 'F#', 'G-', 'G#', 'A-', 'A#', 'B-']
