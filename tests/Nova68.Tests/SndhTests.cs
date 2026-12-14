@@ -181,7 +181,7 @@ public class SndhTests
         Assert.Equal((1, 4, 7 * 48_000L), (one.Tune, one.Tunes, one.Frames));
         var a4 = Play(one, 24_000);
         Assert.InRange(Hz(a4, 4800), 435, 445);
-        Assert.InRange(a4.Skip(9600).Max(x => (int)x), 7000, 9000); // ±0.25 at its loudest (the capacitor charged)
+        Assert.InRange(a4.Skip(9600).Max(x => (int)x), 5000, 6500); // ±0.175 at its loudest (70 %, the capacitor charged)
 
         using var two = new SndhSound(sndh, 2);                     // play, 100 times a second
         Assert.InRange(Hz(Play(two, 48_000), 4800), 48, 52);
