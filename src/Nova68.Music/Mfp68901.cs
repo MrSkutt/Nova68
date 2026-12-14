@@ -40,6 +40,20 @@ public sealed class Mfp68901
     /// <summary>Whether timer <paramref name="t"/> counts down (the delay mode, 1–7: its pre-divider).</summary>
     private bool Running(int t) => Mode(t) is >= 1 and <= 7;
 
+    /// <summary>
+    /// An event on timer A's input (on the STE: the DMA sound's frame ends): in the event mode (8) it
+    /// counts down, at 0 asking for its interrupt and starting again from its data.
+    /// </summary>
+    public void TimerAEvent(double now)
+    {
+        if (Mode(0) != 8) return;
+        Advance(now);
+        if (--_counter[0] > 0) return;
+        _counter[0] = _data[0];
+        var bit = 1 << Channel[0];
+        if ((_ier & bit) != 0) _ipr |= bit;
+    }
+
     private double Period(int t) => PreDivide[Mode(t)] * (double)_data[t] * _cpuPerTick;
 
     /// <summary>When the next timer reaches 0 (the CPU's cycles), or never.</summary>
