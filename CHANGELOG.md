@@ -14,7 +14,17 @@
 - Docker: Caddy asks the browser to check each file again (`Cache-Control: no-cache`), so an update never mixes an old `main.js` or `hd.zip` with the new WebAssembly.
 - Cmd reaches the machine: Cmd+Z, X, C, V, A, O, D and Cmd+Backspace are NovaOS's (its Edit keys, Open, Duplicate, to the Trash), and a Cmd held changes a click or a drag as on the computer; the browser keeps its other Cmd keys. On a Mac, Ctrl with a letter is the machine's too (the editor's Ctrl+Y).
 
-### The editor
+### NovaOS and its apps
+
+- The editor's scroll bar shows (it was drawn outside the text's clip, so never), and a click above or below its thumb pages up or down without jumping back to the cursor, and the thumb drags (a click anywhere on it paged down).
+- The editor: a line of four-byte letters (emoji), or a binary file's bytes, no longer writes over the text; a text over 1 MB, of which only the first is read, is not saved over its file; what would make more than 32,768 lines is refused, instead of the text being locked for good.
+- Paint: Undo and Redo wait while a shape is being dragged.
+- A window partly off the screen's left edge can no longer be sized wider than the screen (which wrote over its files' names).
+- Folders moved together onto a folder in the same window all go into it (the second went to whatever came next in the window).
+- A very tall or wide picture is shown smaller, instead of being drawn over memory, and a damaged PNG is refused instead of hanging NovaOS; Paint reads PNGs the same way.
+- An app is told once that its window closes (`EV_CLOSE` came twice).
+
+### The editor on the computer
 
 - NovaOS's editor's keys (Devpac's) work in the editor on the computer too: Alt+A builds, Alt+X runs, Alt+S saves (Shift: as), Alt+F finds, Alt+N the next (Shift: the one before), Alt+G goes to a line, Alt+T and Alt+B to the top and the end, and on a Mac Ctrl+Y takes the line out. Help → Keyboard Shortcuts lists them.
 - Tab is a tab, as in NovaOS's editor, not eight spaces: a file is the same whichever of the two wrote it.
@@ -167,7 +177,7 @@ Colours along the line and Spectrum 512, 24-bit colour and bitplanes, a picture 
 - The `.n68i` picture: a header (format, size, frames, the palette's first colour and count, where the pixels are), the palette, and the frames in the machine's own format: a byte a pixel, bitplanes, RGB565 or RGB888. `nova68.i` names its fields (`IMG_*`, `IMGF_*`), so `incbin` and a few lines show it.
 - The sprite editor opens and saves it, the preview shows it, Basic's SPRITE/IMAGE/TILE LOAD read it, the sprite editor finds a program's `incbin "….n68i"`, and `nova68-convert picture.png --format 8|planes|16|24` makes one.
 
-### The editor
+### The editor on the computer
 
 - A toolbar: New, Open, Folder, Save; Run (Continue), Build, Stop; Pause, Step, Over, Frame, Break; the sprite and map editors, the palette and the profiler. The buttons that do nothing right now are greyed out.
 - A project folder (File → Open Folder…): its files as a tree on the left, remembered. Source and text open in tabs; the rest in a preview: pictures (with zoom), Markdown drawn, a PDF's first page, a WAV's wave, a program's sizes with Run, a map with Open in the Map Editor, and other files as text or hex.
@@ -221,7 +231,7 @@ Nova 68 runs in the browser, the editor shows where a program spends its frame, 
 - Links straight to an example: `?run=asm/overdrive/overdrive.n68`.
 - `tools/serve_web.sh` builds it and serves it locally; a workflow publishes it on GitHub Pages.
 
-### The editor
+### The editor on the computer
 
 - A profiler (Debug → Profiler…, Shift+Cmd+R): the frame split between the program, the ROM and the time left to wait; the cycles per frame of each routine and each source line (Basic lines in Basic), live; and the busy lines tinted in the code. The machine counts the cycles of every instruction.
 
@@ -243,7 +253,7 @@ Nova 68 runs in the browser, the editor shows where a program spends its frame, 
 
 The editor helps in the code, programs become apps, the ROM lists the drive, and there is a whole game, a demo that pushes the machine, and a manual.
 
-### The editor
+### The editor on the computer
 
 - Completion: after two letters a list shows what fits, with what each does, in assembler and in Basic.
 - Hover help: the word under the pointer described: an instruction with its syntax and 68040 cycles (as Nova 68 counts them), a register of the hardware or a ROM call, a Basic command or function, or the program's own name. F1 shows the same for the word at the caret.

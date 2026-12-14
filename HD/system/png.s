@@ -32,6 +32,10 @@ png_decode:
         bhi     .fail
         move.l  (a0)+,d1                        ; its length
         move.l  (a0)+,d2                        ; its type
+        move.l  a6,d3                           ; (past the file's end, or so long that it would
+        sub.l   a0,d3                           ; wrap round: not a PNG)
+        cmp.l   d3,d1
+        bhi     .fail
         lea     (a0,d1.l),a1                    ; its end
         cmp.l   a6,a1
         bhi     .fail
@@ -50,7 +54,10 @@ png_decode:
 .notihdr:
         cmp.l   #"PLTE",d2
         bne.s   .notplte
-        divu.w  #3,d1
+        cmp.l   #256*3,d1                       ; at most 256 colours
+        bls.s   .pal
+        move.l  #256*3,d1
+.pal:   divu.w  #3,d1
         subq.w  #1,d1
         bmi     .nextchunk
         lea     png_pal,a3
@@ -71,6 +78,10 @@ png_decode:
         bne.s   .nottrns
         cmp.w   #3,png_ctype
         bne     .nextchunk
+        cmp.l   #256,d1                         ; at most one for each colour
+        bls.s   .alphas
+        move.l  #256,d1
+.alphas:
         subq.w  #1,d1
         bmi     .nextchunk
         lea     png_pal,a3
@@ -106,6 +117,30 @@ png_decode:
         ; its pixels: unpacked (after zlib's two bytes), unfiltered, then into the cube
 .data:  tst.l   png_w
         beq     .fail
+        tst.l   png_h
+        beq     .fail
+        move.w  png_depth,d0                    ; 1, 2, 4, 8 or 16 bits
+        beq     .fail
+        cmp.w   #16,d0
+        bhi     .fail
+        move.w  d0,d1
+        subq.w  #1,d1
+        and.w   d0,d1
+        bne     .fail
+        move.w  png_ctype,d1                    ; a kind there is: grey (any depth), a palette's
+        cmp.w   #6,d1                           ; (at most 8), with colour or alpha (8 or 16)
+        bhi     .fail
+        cmp.w   #3,d1
+        bne.s   .notpal
+        cmp.w   #8,d0
+        bhi     .fail
+        bra.s   .kind
+.notpal:
+        tst.w   d1
+        beq.s   .kind
+        cmp.w   #8,d0
+        blo     .fail
+.kind:
         move.l  a2,d0                           ; (no IDAT)
         beq     .fail
         move.l  png_w,d0                        ; at most what it has room for

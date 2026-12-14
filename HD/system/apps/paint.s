@@ -914,7 +914,9 @@ restore_last:
         movem.l (sp)+,d0/a0-a1
         rts
 
-undo:   tst.w   ucount
+undo:   tst.w   dragging                        ; not while the button draws: its shape goes
+        bne     beep_none                       ; back to the last step as it is dragged
+        tst.w   ucount
         beq     beep_none
         move.w  ubase,d0
         add.w   ucount,d0
@@ -926,7 +928,9 @@ undo:   tst.w   ucount
         move.w  #1,modified
         bra     redraw
 
-redo:   tst.w   uredo
+redo:   tst.w   dragging
+        bne     beep_none
+        tst.w   uredo
         beq     beep_none
         move.w  ubase,d0
         add.w   ucount,d0

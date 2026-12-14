@@ -31,6 +31,7 @@ LINES_MAX       equ     32768                   ; … and so many lines
 UNDO_MAX        equ     $20000                  ; its edits kept, to be undone
 CLIP_MAX        equ     $40000                  ; the clipboard, as much as is pasted
 TEXT_COLS       equ     200                     ; a line's columns shown
+TEXT_BUF        equ     (TEXT_COLS*4)+16        ; … as bytes: four a column at most, a tab's spaces, the 0
 LINE_H          equ     11
 MONO_W          equ     6                       ; a letter (STYLE_FIXED)
 FONT_H          equ     10
@@ -190,6 +191,7 @@ empty:  clr.l   textlen
         clr.l   utop
         clr.w   utype
         clr.w   ro
+        clr.w   cut
         clr.w   crlf
         rts
 
@@ -522,8 +524,15 @@ field_letters:
 .done:  movem.l (sp)+,d1/a0
         rts
 
-; The scroll bar, at the text's right
+; The scroll bar, at the text's right (outside the text's clip: the whole window's)
 scroll_bar:
+        moveq   #0,d1
+        moveq   #0,d2
+        moveq   #0,d3
+        move.w  win_w,d3
+        moveq   #0,d4
+        move.w  win_h,d4
+        rom     ROM_GFXCLIP
         bsr     text_box
         move.l  d3,d1
         moveq   #0,d2
@@ -618,6 +627,8 @@ text_line:
         bhs.s   .end
         cmp.w   #TEXT_COLS,d2
         bhs.s   .end
+        cmp.l   #text_buf+(TEXT_COLS*4)+4,a0    ; (bytes that take no column, as a binary file's, never
+        bhs.s   .end                            ; past its end)
         move.b  (a1)+,d0
         cmp.b   #10,d0
         beq.s   .end
@@ -853,9 +864,9 @@ press:  move.l  d1,d5
 
 ; On the scroll bar (D6 its y): the thumb dragged, a page above or below it, again while held
 bar_press:
+        move.l  d6,d5                           ; the pointer's y (thumb_place gives D6 another)
         bsr     thumb_place                     ; → D2 its top, D4 its height
         beq     none
-        move.l  d6,d5
         sub.l   d2,d5
         bmi.s   .above
         cmp.l   d4,d5
@@ -872,7 +883,7 @@ bar_press:
         move.l  frames,d0
         add.l   #REPEAT_FIRST,d0
         move.l  d0,repeat_at
-        bra     redraw
+        bra     redraw_only                     ; (not scrolled back to the cursor)
 
 ; A page up (page_dir −1) or down (1)
 page_scroll:
@@ -1787,8 +1798,9 @@ load_text:
         bmi.s   .fail
         move.l  d0,textlen
         cmp.l   #TEXT_MAX,d0                    ; (as large as there is room for: perhaps cut off,
-        blo.s   .room                           ; not to be changed)
+        blo.s   .room                           ; not to be changed, nor saved over the file)
         move.w  #1,ro
+        move.w  #1,cut
 .room:  bsr     scan_lines
         move.w  #-1,lit
         clr.l   msg
@@ -1801,6 +1813,8 @@ load_text:
 ; The text saved → D0 = 0 and Z set if it was (−1, a beep and a message if not)
 save_text:
         movem.l d1-d3/a0,-(sp)
+        tst.w   cut                             ; only its first part read: the file is more
+        bne.s   .cut
         lea     keep,a0
         moveq   #MODE_WRITE,d1
         rom     ROM_OPEN
@@ -1821,6 +1835,10 @@ save_text:
         move.l  #txt_saved,msg
         bsr     make_title
         moveq   #0,d0
+        bra.s   .done
+.cut:   bsr     beep
+        move.l  #txt_cut,msg
+        moveq   #-1,d0
         bra.s   .done
 .fail:  bsr     beep
         move.l  #txt_notsaved,msg
@@ -2176,6 +2194,18 @@ ed_insert:
         move.l  textlen,d1
         add.l   d4,d1
         cmp.l   #TEXT_MAX,d1
+        bhi     .full
+        move.l  a0,a1                           ; nor more lines than there is room for (a text
+        move.l  d4,d1                           ; with too many cannot be changed, and an undo
+        moveq   #0,d2                           ; would be lost)
+        move.w  count,d2
+        bra.s   .lfgo
+.lfc:   cmp.b   #10,(a1)+
+        bne.s   .lfgo
+        addq.l  #1,d2
+.lfgo:  subq.l  #1,d1
+        bpl.s   .lfc
+        cmp.l   #LINES_MAX,d2
         bhi     .full
         move.l  a0,a2                           ; the bytes
         bsr     cur_offset
@@ -3082,6 +3112,7 @@ txt_cannotbuild:
                 dc.b    "Could not be built",0
 txt_notfound:   dc.b    "Not found",0
 txt_toolarge:   dc.b    "Too large to be changed",0
+txt_cut:        dc.b    "Only its first megabyte is here: not saved",0
 txt_ask:        dc.b    "Save the changes before it closes?",0
 txt_save:       dc.b    "Save",0
 txt_cancel:     dc.b    "Cancel",0
@@ -3110,6 +3141,7 @@ t0:         ds.l    1                           ; its last change: the cursor sh
 repeat_at:  ds.l    1                           ; a held scroll bar: its next page
 find_from:  ds.l    1                           ; where finding started
 count:      ds.w    1                           ; its lines
+cut:        ds.w    1                           ; only its first TEXT_MAX bytes read
 goal:       ds.w    1                           ; the column up and down keep to
 modified:   ds.w    1
 crlf:       ds.w    1                           ; its lines end with CR LF
@@ -3146,6 +3178,6 @@ find_low:   ds.b    FIND_MAX+4
 ind_buf:    ds.b    80
 err_buf:    ds.b    96
 build_msg:  ds.b    256
-text_buf:   ds.b    (TEXT_COLS*3)+8
+text_buf:   ds.b    TEXT_BUF
         even
 room:       ds.l    1                           ; the last: APP_MEMORY bytes from here are its
