@@ -89,6 +89,18 @@ public static class SongFiles
                 Add("Author", ym.Author);
                 Add("Comment", ym.Comment);
             }
+            else if (SndhFile.IsSndh(bytes))
+            {
+                var sndh = SndhFile.Read(bytes);
+                lines.Add("Kind: an Atari ST song (SNDH)");
+                Add("Title", sndh.Title);
+                Add("Composer", sndh.Composer);
+                Add("Year", sndh.Year);
+                Add("Ripped by", sndh.Ripper);
+                Add("Converted by", sndh.Converter);
+                if (sndh.Tunes > 1) Add("Tunes", $"{sndh.Tunes} (the {sndh.StartTune}. plays)");
+                Add("Played", $"{sndh.Rate:0.##} times a second");
+            }
             else if (SidFile.IsSid(bytes))
             {
                 var sid = SidFile.Read(bytes);

@@ -6,15 +6,25 @@ namespace Nova68.Music;
 
 /// <summary>
 /// Sounds the host decodes itself and the machine only plays (HOST_SONG gives an "N68P" header for
-/// them): an MP3, decoded by NLayer, as 16-bit stereo at its own rate.
+/// them): an MP3, decoded by NLayer, as 16-bit stereo at its own rate; an SNDH, its own code run on an
+/// Atari ST of the host's (<see cref="SndhSound"/>).
 /// </summary>
 public static class SoundFiles
 {
-    /// <summary>The sound at <paramref name="path"/>, or null if it is none of these.</summary>
+    /// <summary>The sound at <paramref name="path"/> (of an SNDH, tune <paramref name="tune"/>: 0 its own), or null if it is none of these.</summary>
     /// <exception cref="FormatException">It is one, but cannot be read.</exception>
-    public static ISoundSource? Open(string path)
+    public static ISoundSource? Open(string path, int tune = 0)
     {
-        if (!IsMp3(path)) return null;
+        if (!IsMp3(path))
+        {
+            // an SNDH, by its first bytes ("ICE!", or "SNDH" at 12): the rest read only then
+            if (!File.Exists(path)) return null;
+            var start = new byte[20];
+            using (var f = File.OpenRead(path)) f.ReadAtLeast(start, start.Length, throwOnEndOfStream: false);
+            if (!SndhFile.IsSndh(start)) return null;
+            try { return new SndhSound(SndhFile.Read(File.ReadAllBytes(path)), tune); }
+            catch (InvalidDataException e) { throw new FormatException(e.Message, e); }
+        }
         MpegFile file;
         try { file = new MpegFile(path); }
         catch (Exception e) when (e is InvalidDataException or IndexOutOfRangeException or ArgumentException) { throw new FormatException(e.Message, e); }

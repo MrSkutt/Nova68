@@ -37,6 +37,9 @@
     <NativeFileReference Include="$(NativeDir)/musashi/m68kdasm.c" />
     <NativeFileReference Include="$(NativeDir)/musashi/softfloat/softfloat.c" />
     <NativeFileReference Include="$(NativeDir)/build/generated/m68kops.c" />
+    <NativeFileReference Include="$(NativeDir)/st68/st68.c" />
+    <NativeFileReference Include="$(NativeDir)/st68/st68cpu.c" />
+    <NativeFileReference Include="$(NativeDir)/st68/st68ops.c" />
   </ItemGroup>
 
   <!-- HD, the drive the page starts with: NovaOS (all of system: its apps, icons, manual, sources)

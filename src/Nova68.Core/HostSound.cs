@@ -19,6 +19,13 @@ public interface ISoundSource : IDisposable
     void Rewind();
 }
 
+/// <summary>A sound that is one of its file's tunes (an SNDH's): which, from 1, and how many (in its "N68P" header at $20 and $22).</summary>
+public interface ISoundTunes
+{
+    int Tune { get; }
+    int Tunes { get; }
+}
+
 /// <summary>
 /// The sounds the host plays into the sound chip's stream (HOST_SONG gives a program an "N68P" header
 /// with a ring after it; HOST_SOUNDPLAY, HOST_SOUNDPOS and HOST_SOUNDSTOP). Each time the chip has
@@ -33,6 +40,8 @@ public sealed class HostSounds
     public const int MaxOpen = 4;              // sounds open at once (the oldest closed for another)
     // The header: magic, handle, rate, frames (0: not known), the ring's offset, its frames
     public const int PHandle = 4, PRate = 8, PFrames = 12, PRing = 16, PRingFrames = 20;
+    /// <summary>The tune (a word) and how many there are (a word after it), as a register stream has them.</summary>
+    public const int PTune = 0x20;
 
     private sealed class Sound(int handle, ISoundSource source)
     {
@@ -73,6 +82,8 @@ public sealed class HostSounds
         Put(header, PFrames, (uint)Math.Min(source.Frames, uint.MaxValue));
         Put(header, PRing, HeaderSize);
         Put(header, PRingFrames, RingFrames);
+        if (source is ISoundTunes tunes)
+            Put(header, PTune, (uint)(tunes.Tune << 16 | tunes.Tunes & 0xFFFF));
     }
 
     /// <summary>The sound whose header is at <paramref name="header"/> played into its ring (the chip's stream) → 0.</summary>

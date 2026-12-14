@@ -1,0 +1,66 @@
+/*
+ * The names a second Musashi takes, so that it can live beside Nova 68's own in one library: every
+ * symbol m68kcpu.c (with m68kfpu.c) and the generated m68kops.c define, and the memory functions
+ * they call, with "st68_" before it. Made from the objects' symbols (nm -g); a newer Musashi may
+ * need more (the linker says which: "duplicate symbol").
+ */
+#ifndef ST68PREFIX_H
+#define ST68PREFIX_H
+#define m68040_fpu_op0 st68_m68040_fpu_op0
+#define m68040_fpu_op1 st68_m68040_fpu_op1
+#define m68881_mmu_ops st68_m68881_mmu_ops
+#define m68k_context_size st68_m68k_context_size
+#define m68k_cycles_remaining st68_m68k_cycles_remaining
+#define m68k_cycles_run st68_m68k_cycles_run
+#define m68k_end_timeslice st68_m68k_end_timeslice
+#define m68k_execute st68_m68k_execute
+#define m68k_get_context st68_m68k_get_context
+#define m68k_get_reg st68_m68k_get_reg
+#define m68k_get_virq st68_m68k_get_virq
+#define m68k_init st68_m68k_init
+#define m68k_modify_timeslice st68_m68k_modify_timeslice
+#define m68k_pulse_bus_error st68_m68k_pulse_bus_error
+#define m68k_pulse_halt st68_m68k_pulse_halt
+#define m68k_pulse_reset st68_m68k_pulse_reset
+#define m68k_read_memory_16 st68_m68k_read_memory_16
+#define m68k_read_memory_32 st68_m68k_read_memory_32
+#define m68k_read_memory_8 st68_m68k_read_memory_8
+#define m68k_set_bkpt_ack_callback st68_m68k_set_bkpt_ack_callback
+#define m68k_set_cmpild_instr_callback st68_m68k_set_cmpild_instr_callback
+#define m68k_set_context st68_m68k_set_context
+#define m68k_set_cpu_type st68_m68k_set_cpu_type
+#define m68k_set_fc_callback st68_m68k_set_fc_callback
+#define m68k_set_illg_instr_callback st68_m68k_set_illg_instr_callback
+#define m68k_set_instr_hook_callback st68_m68k_set_instr_hook_callback
+#define m68k_set_int_ack_callback st68_m68k_set_int_ack_callback
+#define m68k_set_irq st68_m68k_set_irq
+#define m68k_set_pc_changed_callback st68_m68k_set_pc_changed_callback
+#define m68k_set_reg st68_m68k_set_reg
+#define m68k_set_reset_instr_callback st68_m68k_set_reset_instr_callback
+#define m68k_set_rte_instr_callback st68_m68k_set_rte_instr_callback
+#define m68k_set_tas_instr_callback st68_m68k_set_tas_instr_callback
+#define m68k_set_trap_instr_callback st68_m68k_set_trap_instr_callback
+#define m68k_set_virq st68_m68k_set_virq
+#define m68k_write_memory_16 st68_m68k_write_memory_16
+#define m68k_write_memory_32 st68_m68k_write_memory_32
+#define m68k_write_memory_8 st68_m68k_write_memory_8
+#define m68ki_address_space st68_m68ki_address_space
+#define m68ki_aerr_address st68_m68ki_aerr_address
+#define m68ki_aerr_fc st68_m68ki_aerr_fc
+#define m68ki_aerr_write_mode st68_m68ki_aerr_write_mode
+#define m68ki_build_opcode_table st68_m68ki_build_opcode_table
+#define m68ki_bus_error_jmp_buf st68_m68ki_bus_error_jmp_buf
+#define m68ki_cpu st68_m68ki_cpu
+#define m68ki_cpu_names st68_m68ki_cpu_names
+#define m68ki_cycles st68_m68ki_cycles
+#define m68ki_ea_idx_cycle_table st68_m68ki_ea_idx_cycle_table
+#define m68ki_exception_cycle_table st68_m68ki_exception_cycle_table
+#define m68ki_initial_cycles st68_m68ki_initial_cycles
+#define m68ki_instruction_jump_table st68_m68ki_instruction_jump_table
+#define m68ki_remaining_cycles st68_m68ki_remaining_cycles
+#define m68ki_shift_16_table st68_m68ki_shift_16_table
+#define m68ki_shift_32_table st68_m68ki_shift_32_table
+#define m68ki_shift_8_table st68_m68ki_shift_8_table
+#define m68ki_tracing st68_m68ki_tracing
+#define pmmu_translate_addr st68_pmmu_translate_addr
+#endif

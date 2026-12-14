@@ -109,10 +109,11 @@ public sealed class HostInterface : IDevice, IDisposable
     public Func<string, int, byte[]?>? SongReader { get; set; }
 
     /// <summary>
-    /// Sounds the host decodes itself (an MP3 …), for SONG when <see cref="SongReader"/> reads none:
-    /// the program gets an "N68P" header and plays it (HOST_SOUNDPLAY) through the sound chip's stream.
+    /// Sounds the host decodes itself (an MP3, an SNDH …), for SONG when <see cref="SongReader"/> reads none:
+    /// the program gets an "N68P" header and plays it (HOST_SOUNDPLAY) through the sound chip's stream; of a
+    /// file with several tunes, the one asked for (from 1; 0 its own).
     /// </summary>
-    public Func<string, ISoundSource?>? SoundReader { get; set; }
+    public Func<string, int, ISoundSource?>? SoundReader { get; set; }
 
     /// <summary>The sounds playing into the chip's stream (the machine tells them where it is).</summary>
     public HostSounds Sounds { get; }
@@ -621,7 +622,7 @@ public sealed class HostInterface : IDevice, IDisposable
                     : System.IO.File.ReadAllBytes(full) is var b && b.Length >= 4 && b[0] == 'N' && b[1] == '6' && b[2] == '8' && b[3] == 'S' ? b : null;
             }
             catch (Exception e) when (e is FormatException or InvalidDataException or NotSupportedException) { song = null; }
-            if (song is null) return Sound(full, buffer, size);
+            if (song is null) return Sound(full, buffer, size, tune);
             _lastSong = (full, time, tune, song);
         }
         Array.Copy(song, 0, _ram, buffer, Math.Min(song.Length, (int)size));
@@ -632,12 +633,12 @@ public sealed class HostInterface : IDevice, IDisposable
     /// A sound the host decodes (<see cref="SoundReader"/>) for SONG: its "N68P" header and room for its
     /// ring (zeros), opened only when it all fits, so that asking for its length opens nothing.
     /// </summary>
-    private int Sound(string full, uint buffer, uint size)
+    private int Sound(string full, uint buffer, uint size, int tune)
     {
         if (SoundReader is null) return ErrNotSong;
         const int total = HostSounds.HeaderSize + HostSounds.RingFrames * 4;
         ISoundSource? source;
-        try { source = SoundReader(full); }
+        try { source = SoundReader(full, tune); }
         catch (Exception e) when (e is FormatException or InvalidDataException or NotSupportedException or EndOfStreamException) { return ErrNotSong; }
         if (source is null) return ErrNotSong;
         if (size < total)

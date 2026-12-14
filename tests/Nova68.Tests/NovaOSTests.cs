@@ -19,7 +19,7 @@ public class NovaOSTests
         m.LoadRom(SystemRom.Load());
         m.Host.Mount(drive);
         m.Host.SongReader = (path, tune) => Nova68.Music.SongFiles.ToN68s(path, tune);
-        m.Host.SoundReader = Nova68.Music.SoundFiles.Open;
+        m.Host.SoundReader = (path, tune) => Nova68.Music.SoundFiles.Open(path, tune);
         m.Host.SongInfoReader = Nova68.Music.SongFiles.Info;
         m.Host.Tracks = new Nova68.Music.TrackFiles();
         m.Host.BootPath = program;
@@ -969,7 +969,7 @@ public class NovaOSTests
         {
             using var m = Boot(dir);
             var tones = new List<Tone>();
-            m.Host.SoundReader = p => p.EndsWith(".mp3") ? new Tone(32000, 64000) is var t && tones.Count < 99 ? Add(t) : null : null;
+            m.Host.SoundReader = (p, _) => p.EndsWith(".mp3") ? new Tone(32000, 64000) is var t && tones.Count < 99 ? Add(t) : null : null;
             Tone Add(Tone t) { tones.Add(t); return t; }
             void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
             bool Shows(string text)

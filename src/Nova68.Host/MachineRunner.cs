@@ -37,7 +37,7 @@ public static class MachineRunner
         var sdk = Path.Combine(AppContext.BaseDirectory, "sdk");        // a program may ask for a source to be built (NovaOS does)
         machine.Host.Builder = (source, program) => Nova68.Basic.ProgramBuilder.Build(source, program, [sdk]);
         machine.Host.SongReader = (path, tune) => Nova68.Music.SongFiles.ToN68s(path, tune);   // songs of any kind, as .n68s
-        machine.Host.SoundReader = Nova68.Music.SoundFiles.Open;                   // and MP3s, decoded here
+        machine.Host.SoundReader = (path, tune) => Nova68.Music.SoundFiles.Open(path, tune);                   // and MP3s, decoded here
         machine.Host.SongInfoReader = Nova68.Music.SongFiles.Info;
         machine.Host.Tracks = new Nova68.Music.TrackFiles();                      // tracker songs for NovaOS's tracker
         var title = "Nova 68";
