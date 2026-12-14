@@ -4,7 +4,8 @@ using Nova68.Assembler;
 
 namespace Nova68.Editor;
 
-public sealed record BuildResult(AssemblyResult Assembly, string? ProgramPath, TimeSpan Time);
+/// <param name="Variables">A Basic program's variables (addresses from its start), for the debugger; empty for assembler.</param>
+public sealed record BuildResult(AssemblyResult Assembly, string? ProgramPath, TimeSpan Time, IReadOnlyList<Nova68.Basic.BasicVariable> Variables);
 
 /// <summary>
 /// Assembles (.s) or compiles (.bas) a source file to a .n68 next to it, with the SDK that comes with
@@ -19,16 +20,22 @@ public static class Builder
         var clock = Stopwatch.StartNew();
         var options = new AssemblerOptions();
         options.IncludePaths.Add(SdkPath);
-        var result = Path.GetExtension(sourcePath).Equals(".bas", StringComparison.OrdinalIgnoreCase)
-            ? Nova68.Basic.BasicCompiler.CompileFile(sourcePath, options).Assembly
-            : M68kAssembler.AssembleFile(sourcePath, options);
+        IReadOnlyList<Nova68.Basic.BasicVariable> variables = [];
+        AssemblyResult result;
+        if (Path.GetExtension(sourcePath).Equals(".bas", StringComparison.OrdinalIgnoreCase))
+        {
+            var basic = Nova68.Basic.BasicCompiler.CompileFile(sourcePath, options);
+            result = basic.Assembly;
+            variables = basic.Variables;
+        }
+        else result = M68kAssembler.AssembleFile(sourcePath, options);
         string? output = null;
         if (result.Success)
         {
             output = Path.ChangeExtension(sourcePath, IsApp(result.Output) ? ".app" : ".n68");
             File.WriteAllBytes(output, result.Output);
         }
-        return new BuildResult(result, output, clock.Elapsed);
+        return new BuildResult(result, output, clock.Elapsed, variables);
     }
 
     /// <summary>A program that is an app: "NAPP" first in its text (after the .n68 header).</summary>

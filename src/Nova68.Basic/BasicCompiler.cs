@@ -7,7 +7,18 @@ public sealed record BasicResult(AssemblyResult Assembly, string Asm)
 {
     public bool Success => Assembly.Success;
     public IReadOnlyList<Diagnostic> Errors => Assembly.Errors;
+
+    /// <summary>The program's variables and arrays, for the debugger to show.</summary>
+    public IReadOnlyList<BasicVariable> Variables { get; init; } = [];
 }
+
+/// <summary>A variable or an array of a Basic program: its name as the program first spells it, where it is
+/// (<paramref name="Address"/> from the program's start: its value, or for an array, or a text, where it is),
+/// its type, and an array's dimensions (0: a plain variable).</summary>
+/// <remarks>In memory: a whole number is a long, a decimal number a double (8 bytes), a text a pointer
+/// to [owner.l][bytes.l][UTF-8] or 0 for "", an array a pointer to [dimensions.l][element size.l]
+/// [count per dimension.l …][elements, the last index counting fastest] or 0 before DIM.</remarks>
+public sealed record BasicVariable(string Name, uint Address, BType Type, int Dims);
 
 /// <summary>
 /// Nova 68 Basic: compiles a program in the dialect of AMOS Like Basic to 68k code.
@@ -36,6 +47,7 @@ public static class BasicCompiler
         var culture = System.Globalization.CultureInfo.CurrentCulture;
         string asmPath = path + ".s";   // next to the program, so include and incbin find their files there
         AssemblyResult result = new();
+        List<(string Name, string Label, BType Type, int Dims)> found = [];
         // A program whose code is longer than a 16-bit branch reaches is made again with 32-bit branches
         foreach (var longBranches in new[] { false, true })
         {
@@ -46,6 +58,7 @@ public static class BasicCompiler
                 var gen = new CodeGen(program, Path.GetDirectoryName(path)!) { Options = options, LongBranches = longBranches };
                 (asm, lineMap) = gen.Generate();
                 files = gen.Files;
+                found = gen.Variables.ToList();
                 if (gen.Errors.Count > 0)
                     return Failed(gen.Errors.OrderBy(e => e.Line).Select(e => new Diagnostic(path, e.Line, e.Message)), "");
             }
@@ -90,7 +103,28 @@ public static class BasicCompiler
             Output = result.Output, Errors = errors, Symbols = result.Symbols, Labels = result.Labels, Lines = lines,
             TextSize = result.TextSize, DataSize = result.DataSize, BssSize = result.BssSize,
         };
-        return new BasicResult(mapped, asm);
+        var spelled = Spellings(source);
+        var variables = result.Success
+            ? found.Where(v => result.Symbols.ContainsKey(v.Label))
+                .Select(v => new BasicVariable(spelled.GetValueOrDefault(v.Name, v.Name), (uint)result.Symbols[v.Label], v.Type, v.Dims))
+                .OrderBy(v => v.Name, StringComparer.OrdinalIgnoreCase).ToList()
+            : [];
+        return new BasicResult(mapped, asm) { Variables = variables };
+    }
+
+    /// <summary>Each name in capitals → as the program first spells it (Score% for SCORE%), outside texts and comments.</summary>
+    private static Dictionary<string, string> Spellings(string source)
+    {
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var raw in source.Split('\n'))
+        {
+            var line = System.Text.RegularExpressions.Regex.Replace(raw, "\"[^\"]*(\"|$)", " ");
+            var comment = System.Text.RegularExpressions.Regex.Match(line, "(^|\\s)(;|')|^\\s*REM\\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (comment.Success) line = line[..comment.Index];
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(line, "[A-Za-z_][A-Za-z0-9_]*[%$#]?"))
+                names.TryAdd(m.Value.ToUpperInvariant(), m.Value);
+        }
+        return names;
     }
 
     private static BasicResult Failed(IEnumerable<Diagnostic> errors, string asm) =>

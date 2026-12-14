@@ -78,6 +78,10 @@ public sealed class MainWindow : Window
     private VideoWindow? _videoWindow;
     private ProfilerWindow? _profiler;
     private readonly DispatcherTimer _videoTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private IReadOnlyList<Nova68.Basic.BasicVariable> _variables = [];   // the Basic program's, from its start
+    private string? _runSource;                                          // the source of the program running
+    private readonly List<ArrayWindow> _arrayWindows = [];
+    private readonly DispatcherTimer _variablesTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
 
     public MainWindow(string[] args)
     {
@@ -101,6 +105,10 @@ public sealed class MainWindow : Window
         };
         _debug.MemoryRequested += address => _session?.Send(new Nova68.Host.DebugCommand("memory", Address: address, Length: 256));
         _debug.Edit += cmd => _session?.Send(cmd);
+        _debug.ArrayRequested += ShowArray;
+        // A Basic program's variables follow it while it runs, twice a second (and each time it stops)
+        _variablesTimer.Tick += (_, _) => { if (!_paused) RequestVariables(withArrays: false); };
+        _variablesTimer.Start();
 
         Content = Layout();
         ApplyTheme(Themes.ByName(_settings.Theme));
@@ -625,7 +633,10 @@ public sealed class MainWindow : Window
         var margin = new BreakpointMargin(breakpoints);
         editor.TextArea.LeftMargins.Insert(0, margin);
         var doc = new EditorDocument { Path = path, Editor = editor, Tab = tab, Title = title, Breakpoints = breakpoints, Margin = margin, Basic = IsBasic(path) };
-        doc.Assist = new CodeAssist(editor, () => doc.Basic);
+        doc.Assist = new CodeAssist(editor, () => doc.Basic)
+        {
+            ValueOf = name => _session is { Connected: true } && doc.Path is { } p && p == _runSource ? _debug.ValueOf(name) : null,
+        };
         breakpoints.Changed += SendBreakpoints;
         ThemeDocument(doc);
         editor.TextArea.TextView.BackgroundRenderers.Add(doc.Heat);
@@ -957,7 +968,11 @@ public sealed class MainWindow : Window
         {
             EndSession();
             _map = new ProgramMap(asm);
+            _variables = result.Variables;
+            _runSource = path;
+            foreach (var w in _arrayWindows.ToList()) w.Close();
             _appName = result.ProgramPath!.EndsWith(".app", StringComparison.OrdinalIgnoreCase) ? System.IO.Path.GetFileName(result.ProgramPath) : null;
+            _debug.Variables = _appName is null ? Relocated(_map.Base) : [];     // an app's: once NovaOS says where it is
             _session = new DebugSession();
             _session.Received += OnDebugEvent;
             _debug.Map = _map;
@@ -1032,6 +1047,8 @@ public sealed class MainWindow : Window
                 {
                     _map = new ProgramMap(_map.Result, e.Address);
                     _debug.Map = _map;
+                    _debug.Variables = Relocated(_map.Base);
+                    foreach (var w in _arrayWindows) w.Variable = Relocate(w.Variable, _map.Base);
                     AddMessage($"{_appName} is at ${e.Address:X8}.", Msg.Dim);
                     SendBreakpoints();
                 }
@@ -1054,16 +1071,26 @@ public sealed class MainWindow : Window
                 _debug.ShowStopped(e.Reason ?? "", state);
                 ShowExecution(state.Pc);
                 _session?.Send(new Nova68.Host.DebugCommand("memory", Address: _debug.MemoryAddress, Length: 256));
+                RequestVariables(withArrays: true);
+                foreach (var w in _arrayWindows) w.PausedChanged();
                 UpdateState();
                 break;
             case "running":
                 _paused = false;
+                foreach (var w in _arrayWindows) w.PausedChanged();
                 _debug.ShowRunning();
                 ShowExecution(null);
                 UpdateState();
                 break;
             case "video" when e.Video is not null:
                 _videoWindow?.Show(e.Video);
+                break;
+            case "variables" when e.Data is not null:
+                if (Nova68.Host.DebugJson.Read<List<Nova68.Host.WatchValue>>(e.Data) is { } values) _debug.ShowVariables(values);
+                break;
+            case "array":
+                if (_arrayWindows.FirstOrDefault(w => w.Variable.Name == e.Reason) is { } shown)
+                    shown.Show(e.Data is null ? null : Nova68.Host.DebugJson.Read<Nova68.Host.WatchArray>(e.Data));
                 break;
             case "memory" when e.Data is not null:
                 _debug.ShowMemory(e.Address, Convert.FromHexString(e.Data));
@@ -1389,6 +1416,43 @@ public sealed class MainWindow : Window
         foreach (var d in _docs)
             foreach (var line in d.Breakpoints.Lines.ToList())
                 d.Breakpoints.Toggle(line);
+    }
+
+    // ── A Basic program's variables ──────────────────────────────────
+
+    private static Nova68.Basic.BasicVariable Relocate(Nova68.Basic.BasicVariable v, uint baseAddress) =>
+        v with { Address = baseAddress + v.Address };
+
+    /// <summary>The variables, their addresses where the program is loaded.</summary>
+    private List<Nova68.Basic.BasicVariable> Relocated(uint baseAddress) => [.. _variables.Select(v => Relocate(v, baseAddress))];
+
+    private void RequestVariables(bool withArrays)
+    {
+        if (_session is not { Connected: true } || _debug.Variables.Count == 0 || !_debug.IsVisible) return;
+        _session.Send(new Nova68.Host.DebugCommand("variables", Data: Nova68.Host.DebugJson.Write(_debug.Variables)));
+        if (withArrays)
+            foreach (var w in _arrayWindows) RequestArray(w);
+    }
+
+    private void RequestArray(ArrayWindow w) =>
+        _session?.Send(new Nova68.Host.DebugCommand("array", Data: Nova68.Host.DebugJson.Write(w.Variable)));
+
+    /// <summary>An array double-clicked among the variables: its elements in a window of their own.</summary>
+    private void ShowArray(Nova68.Basic.BasicVariable variable)
+    {
+        if (_arrayWindows.FirstOrDefault(w => w.Variable.Name == variable.Name) is { } open)
+        {
+            open.Activate();
+            RequestArray(open);
+            return;
+        }
+        var window = new ArrayWindow(variable) { Paused = () => _paused };
+        window.RefreshRequested += RequestArray;
+        window.Edit += cmd => _session?.Send(cmd);
+        window.Closed += (_, _) => _arrayWindows.Remove(window);
+        _arrayWindows.Add(window);
+        window.Show(this);
+        RequestArray(window);
     }
 
     private void EndSession()

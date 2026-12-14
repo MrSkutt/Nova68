@@ -48,6 +48,9 @@ public sealed class CodeAssist
 
     private bool Basic => _isBasic();
 
+    /// <summary>A Basic variable's value while the program runs in the debugger (the name as written), or null.</summary>
+    public Func<string, string?>? ValueOf { get; set; }
+
     // ── Words ────────────────────────────────────────────────────────
 
     private bool IsWordChar(char c) => char.IsLetterOrDigit(c) || c == '_' || (Basic ? c is '$' or '%' or '#' : c == '.');
@@ -107,6 +110,8 @@ public sealed class CodeAssist
         if (word.Length == 0 || char.IsDigit(word[0])) return;
 
         var parts = new List<Control>();
+        if (Basic && ValueOf?.Invoke(word) is { } value)
+            parts.Add(TipText($"{word} = {value}", mono: true, bold: true));
         if (Describe(word, start, next) is { } help)
         {
             if (help.Syntax.Length > 0) parts.Add(TipText(help.Syntax, mono: true, bold: true));
