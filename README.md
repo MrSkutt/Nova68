@@ -2,7 +2,7 @@
 
 **A made-up home computer with a real 68040, for writing assembler the way it felt on the Atari ST and the Amiga, without their limits and hassle.**
 
-Nova 68 is an emulator for a computer that never existed. It has a real 68040 CPU with an FPU, 128 MB of flat RAM, tile layers, 256 hardware sprites, a "copper" line list, a 32-voice synth sound chip and a small system ROM. Everything is memory-mapped, documented and predictable, so you write 68k code with the built-in assembler (or rmac or vasm), run it, and see and hear the result straight away. Without a program it starts NovaOS, its own desktop in 68040 assembler, with windows, a Dock and apps: an editor, Paint, a terminal, a form designer, a music player and more.
+Nova 68 is an emulator for a computer that never existed. It has a real 68040 CPU with an FPU, 128 MB of flat RAM, tile layers, 256 hardware sprites, a "copper" line list, a 32-voice synth sound chip and a small system ROM. Everything is memory-mapped, documented and predictable, so you write 68k code with the built-in assembler (or rmac or vasm), run it, and see and hear the result straight away. Without a program it starts NovaOS, its own desktop in 68040 assembler, with windows, a Dock and apps: an editor, Paint, a terminal, a tracker, a form designer, a music player and more.
 
 ![Greenwood, a platform game in assembler: Pip the gnome runs through a forest of many layers, gathering acorns and jumping beetles and pits](docs/images/greenwood.gif)
 
@@ -72,6 +72,7 @@ Its apps, each in windows of its own beside the others ([HD/system/apps](HD/syst
 | Terminal | A shell as on Linux: `ls`, `cd`, `cp`, `mv`, `rm`, `grep`, `cat` and more, `*` and `?`, `>` into a file, Tab to complete and a history; a program's name runs it |
 | Find | Files found by their names, or by the words in the texts, shown as they are found |
 | Help | The manual, read in NovaOS, with its links |
+| Tracker | Music in the tracker's songs (`.amostrk`, the editor's and AMOS Like Basic's): notes from the letters as a piano, heard as they are typed, effects, blocks, transposing, undo; played from the song, the pattern or the cursor |
 | Music player | A list of songs (MOD, XM, YM, SID, MP3, the tracker's and `.n68s`), what each file says about itself, a scope and a spectrum |
 | Activity monitor | The CPU's share over the last 128 seconds, and each window's app with its share and memory |
 | Calculator | Decimal numbers on the FPU, with a memory, typed or pressed |
