@@ -29,6 +29,12 @@ public sealed class CodeGen
 
     public IReadOnlyList<BasicError> Errors => _errors;
 
+    /// <summary>The program's variables and arrays (not the hidden ones the code made), for the debugger:
+    /// each name in capitals as the program has it, its label, its type and its dimensions (0: not an array).</summary>
+    public IEnumerable<(string Name, string Label, BType Type, int Dims)> Variables =>
+        _vars.Where(v => !v.Key.StartsWith("nb_", StringComparison.Ordinal)).Select(v => (v.Key, VarLabel(v.Key), v.Value, 0))
+            .Concat(_arrays.Select(a => (a.Key, ArrayLabel(a.Key), a.Value.Type, a.Value.Dims)));
+
     private readonly string _dir;
     private readonly ImageSet _images = new();
     private readonly SoundSet _sounds = new();

@@ -39,6 +39,34 @@ public sealed class DebugPanel : Border
     /// <summary>The memory view wants 256 bytes from this address.</summary>
     public event Action<uint>? MemoryRequested;
 
+    /// <summary>An array's elements are to be shown (it was double-clicked).</summary>
+    public event Action<Nova68.Basic.BasicVariable>? ArrayRequested;
+
+    // ── A Basic program's variables ─────────────────────────────────
+    private readonly TextBlock _varsHeading;
+    private readonly TextBox _varsFilter = new() { FontSize = 12, Watermark = "Filter by name or value", Margin = new Thickness(0, 0, 0, 4) };
+    private readonly StackPanel _varsList = new();
+    private readonly StackPanel _varsSection = new() { IsVisible = false };
+    private IReadOnlyList<Nova68.Basic.BasicVariable> _variables = [];
+    private List<WatchValue>? _lastValues;
+    private Dictionary<string, string> _previousValues = new(StringComparer.Ordinal);
+    private Dictionary<string, string> _shownValues = new(StringComparer.Ordinal);
+
+    /// <summary>The Basic program's variables, their addresses where it is loaded (none: assembler, the section hidden).</summary>
+    public IReadOnlyList<Nova68.Basic.BasicVariable> Variables
+    {
+        get => _variables;
+        set
+        {
+            _variables = value;
+            _varsSection.IsVisible = value.Count > 0;
+            _lastValues = null;
+            _previousValues.Clear();
+            _shownValues.Clear();
+            _varsList.Children.Clear();
+        }
+    }
+
     public ProgramMap? Map { get; set; }
     public uint MemoryAddress { get; private set; } = ProgramMap.LoadAddress;
 
@@ -82,8 +110,14 @@ public sealed class DebugPanel : Border
             SetValue();
             e.Handled = true;
         };
-        ToolTip.SetTip(_target, "A register (D0–D7, A0–A7, SP, PC, SR, USP, SSP), or an address or symbol with .b, .w or .l (.l if none). Double-click a register or an address to fill it in");
+        ToolTip.SetTip(_target, "A register (D0–D7, A0–A7, SP, PC, SR, USP, SSP), an address or symbol with .b, .w or .l (.l if none), or a Basic variable. Double-click a register, an address or a variable to fill it in");
         ToolTip.SetTip(_value, "The new value: $1F, %101, 42 or -1");
+        _varsHeading = Heading("Basic variables");
+        _varsSection.Children.Add(_varsHeading);
+        _varsSection.Children.Add(_varsFilter);
+        _varsSection.Children.Add(_varsList);
+        _varsFilter.TextChanged += (_, _) => { if (_lastValues is not null) ShowVariables(_lastValues, keepChanges: true); };
+        ToolTip.SetTip(_varsFilter, "Double-click a variable to change it (paused), an array to see its elements");
         _registers.DoubleTapped += (_, _) => PickRegister();
         _memory.DoubleTapped += (_, _) => PickAddress();
 
@@ -96,6 +130,7 @@ public sealed class DebugPanel : Border
                 Children =
                 {
                     buttons, _status,
+                    _varsSection,
                     Heading("Registers"), _registers,
                     new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0), Children = { _target, new TextBlock { Text = " = ", VerticalAlignment = VerticalAlignment.Center }, _value, set } },
                     _editError,
@@ -137,6 +172,8 @@ public sealed class DebugPanel : Border
             t.FontFamily = Palette.Mono;
             t.Foreground = Normal;
         }
+        _varsFilter.FontFamily = Palette.Mono;
+        if (_lastValues is not null) ShowVariables(_lastValues, keepChanges: true);
         _address.FontFamily = Palette.Mono;
         _target.FontFamily = Palette.Mono;
         _value.FontFamily = Palette.Mono;
@@ -260,6 +297,81 @@ public sealed class DebugPanel : Border
         _disassembly.Inlines = inl;
     }
 
+    /// <summary>The variables' values as the machine read them; those changed since the last are marked.</summary>
+    public void ShowVariables(List<WatchValue> values, bool keepChanges = false)
+    {
+        if (!keepChanges)
+        {
+            _previousValues = _shownValues;
+            _shownValues = values.ToDictionary(v => v.Name, v => v.Value, StringComparer.Ordinal);
+        }
+        _lastValues = values;
+        var filter = (_varsFilter.Text ?? "").Trim();
+        _varsList.Children.Clear();
+        foreach (var v in values)
+        {
+            if (filter.Length > 0 && !v.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)
+                && !v.Value.Contains(filter, StringComparison.OrdinalIgnoreCase)) continue;
+            var changed = _previousValues.TryGetValue(v.Name, out var old) && old != v.Value;
+            var row = new TextBlock { FontFamily = Palette.Mono, FontSize = 12, TextWrapping = TextWrapping.NoWrap, Cursor = new Cursor(StandardCursorType.Hand) };
+            row.Inlines = new InlineCollection
+            {
+                new Run(v.Name) { Foreground = Label },
+                new Run(v.Sizes is null ? " = " : " ") { Foreground = Dim },
+                new Run(v.Value) { Foreground = changed ? Changed : v.Sizes is null && v.Value == "not DIMmed yet" ? Dim : Normal },
+            };
+            var name = v.Name;
+            row.DoubleTapped += (_, _) => PickVariable(name);
+            ToolTip.SetTip(row, v.Sizes is not null ? "Double-click to see its elements"
+                : v.Type == (int)Nova68.Basic.BType.Str ? "A text: shown, not changed here" : "Double-click to change it (paused)");
+            _varsList.Children.Add(row);
+        }
+        if (_varsList.Children.Count == 0)
+            _varsList.Children.Add(new TextBlock { Text = values.Count == 0 ? "No variables" : "None matches", Foreground = Dim, FontSize = 12 });
+    }
+
+    /// <summary>A variable's value as last read (its name in any case), or null: none such, or not running.</summary>
+    public string? ValueOf(string name) =>
+        _variables.FirstOrDefault(v => v.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } v
+            ? _shownValues.GetValueOrDefault(v.Name) : null;
+
+    /// <summary>A variable double-clicked: an array's elements shown, a number into the change row.</summary>
+    private void PickVariable(string name)
+    {
+        if (_variables.FirstOrDefault(v => v.Name == name) is not { } variable) return;
+        if (variable.Dims > 0)
+        {
+            ArrayRequested?.Invoke(variable);
+            return;
+        }
+        _target.Text = name;
+        _value.Text = _shownValues.GetValueOrDefault(name, "");
+        _value.Focus();
+        _value.SelectAll();
+    }
+
+    /// <summary>The writes that give a Basic number variable (or an array's element at <paramref name="at"/>) a new
+    /// value typed as Basic writes numbers; an error instead for a text or something not a number.</summary>
+    public static (List<DebugCommand>? Writes, string? Error) WritesFor(Nova68.Basic.BType type, uint at, string? typed)
+    {
+        var text = (typed ?? "").Trim();
+        if (type == Nova68.Basic.BType.Str) return (null, "A text cannot be changed here: only whole and decimal numbers.");
+        if (type == Nova68.Basic.BType.Int)
+        {
+            if (ParseNumber(text) is { } whole) return ([new DebugCommand("writeMemory", Address: at, Length: 4, Value: whole)], null);
+            if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && d is >= int.MinValue and <= int.MaxValue)
+                return ([new DebugCommand("writeMemory", Address: at, Length: 4, Value: unchecked((uint)(int)Math.Truncate(d)))], null);
+            return (null, $"\"{text}\" is not a whole number.");
+        }
+        double value;
+        if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var f)) value = f;
+        else if (ParseNumber(text) is { } n) value = text.StartsWith('-') ? (int)n : n;
+        else return (null, $"\"{text}\" is not a number.");
+        var bits = BitConverter.DoubleToUInt64Bits(value);
+        return ([new DebugCommand("writeMemory", Address: at, Length: 4, Value: (uint)(bits >> 32)),
+                 new DebugCommand("writeMemory", Address: at + 4, Length: 4, Value: (uint)bits)], null);
+    }
+
     // ── Changing registers and memory ───────────────────────────────
 
     private void SetValue()
@@ -271,6 +383,19 @@ public sealed class DebugPanel : Border
             return;
         }
         var target = (_target.Text ?? "").Trim();
+        // A Basic variable, by its name
+        if (_variables.FirstOrDefault(v => v.Name.Equals(target, StringComparison.OrdinalIgnoreCase)) is { } variable)
+        {
+            if (variable.Dims > 0)
+            {
+                _editError.Text = $"{variable.Name} is an array: double-click it to change its elements.";
+                return;
+            }
+            var (writes, error) = WritesFor(variable.Type, variable.Address, _value.Text);
+            if (error is not null) _editError.Text = error;
+            else foreach (var w in writes!) Edit?.Invoke(w);
+            return;
+        }
         if (ParseNumber(_value.Text) is not { } value)
         {
             _editError.Text = "The value is a number: $1F, %101, 42 or -1.";
@@ -299,7 +424,7 @@ public sealed class DebugPanel : Border
     }
 
     /// <summary>$hex, 0xhex, %binary or decimal, also negative.</summary>
-    private static uint? ParseNumber(string? text)
+    public static uint? ParseNumber(string? text)
     {
         var t = (text ?? "").Trim().Replace("_", "");
         var negative = t.StartsWith('-');

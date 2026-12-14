@@ -62,6 +62,7 @@
 
 ### The editor on the computer
 
+- The debugger shows a Basic program's variables by their names, as AMOS Like Basic does: whole and decimal numbers, texts, and arrays with their sizes, followed twice a second while the program runs and read again when it stops, those changed marked, filtered by name or value; the pointer resting on a variable in the program shows its value. While paused, a number is changed by a double-click on it; an array's elements open in a window of their own (indices, filter, Refresh), where a number element is changed. The compiler tells the debugger where the variables are (`BasicResult.Variables`), and the machine reads them for it (`variables` and `array` in the debugger's protocol).
 - NovaOS's editor's keys (Devpac's) work in the editor on the computer too: Alt+A builds, Alt+X runs, Alt+S saves (Shift: as), Alt+F finds, Alt+N the next (Shift: the one before), Alt+G goes to a line, Alt+T and Alt+B to the top and the end, and on a Mac Ctrl+Y takes the line out. Help → Keyboard Shortcuts lists them.
 - Tab is a tab, as in NovaOS's editor, not eight spaces: a file is the same whichever of the two wrote it.
 

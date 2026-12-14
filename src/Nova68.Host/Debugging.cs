@@ -10,14 +10,17 @@ namespace Nova68.Host;
 
 /// <summary>From the editor to the machine.</summary>
 /// <param name="Cmd">breakpoints, continue, pause, step, stepOver, stepFrame, reset, memory, video,
-/// profile (Address = the code's start, Length = its size; 0 stops)</param>
+/// profile (Address = the code's start, Length = its size; 0 stops), variables (a Basic program's, Data
+/// = them as JSON, BasicVariable's, their addresses where it is loaded), array (Data = one of them)</param>
 /// <param name="Register">setRegister: D0–D7, A0–A7, SP, PC, SR, USP or SSP</param>
 /// <param name="Value">setRegister and writeMemory: the new value</param>
-/// <param name="Length">memory: how many bytes; writeMemory: 1, 2 or 4</param>
-public sealed record DebugCommand(string Cmd, uint[]? Addresses = null, uint Address = 0, int Length = 0, string? Register = null, uint Value = 0);
+/// <param name="Length">memory: how many bytes; writeMemory: 1, 2 or 4; array: how many elements at most</param>
+public sealed record DebugCommand(string Cmd, uint[]? Addresses = null, uint Address = 0, int Length = 0, string? Register = null, uint Value = 0,
+    string? Data = null);
 
 /// <summary>From the machine to the editor.</summary>
-/// <param name="Event">running, stopped, memory, video, profile (twice a second while profiling)</param>
+/// <param name="Event">running, stopped, memory, video, profile (twice a second while profiling), variables
+/// (Data = WatchValue's as JSON), array (Reason = its name, Data = a WatchArray as JSON, or null before DIM)</param>
 /// <param name="Reason">For stopped: start, pause, breakpoint, step, frame, reset; loaded (an app, at Address, its path in Data)</param>
 public sealed record DebugEvent(string Event, string? Reason = null, CpuState? State = null, uint Address = 0, string? Data = null,
     VideoState? Video = null, ProfileSample? Profile = null);
@@ -222,6 +225,14 @@ public sealed class MachineDebugger(Machine machine, DebugLink link)
                 break;
             case "memory":
                 link.Send(new DebugEvent("memory", Address: cmd.Address, Data: Convert.ToHexString(Peek(cmd.Address, Math.Clamp(cmd.Length, 0, 65536)))));
+                break;
+            case "variables" when cmd.Data is not null:
+                if (DebugJson.Read<List<Nova68.Basic.BasicVariable>>(cmd.Data) is { } vars)
+                    link.Send(new DebugEvent("variables", Data: DebugJson.Write(BasicWatch.Read(Peek, vars))));
+                break;
+            case "array" when cmd.Data is not null:
+                if (DebugJson.Read<Nova68.Basic.BasicVariable>(cmd.Data) is { } array)
+                    link.Send(new DebugEvent("array", Reason: array.Name, Data: DebugJson.Write(BasicWatch.ReadArray(Peek, array, cmd.Length > 0 ? cmd.Length : 65536))));
                 break;
             case "setRegister" when Paused && RegisterOf(cmd.Register) is { } reg:
                 machine.Cpu[reg] = cmd.Value;
