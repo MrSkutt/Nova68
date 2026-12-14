@@ -30,7 +30,7 @@ public sealed class Parser
         "LOKE", "PALETTE", "BACKDROP", "RANDOMIZE", "ASM", "AT",
         "PLOT", "LINE", "BOX", "BAR", "CIRCLE", "CIRCLEF", "ELLIPSE", "FILL", "CLSG", "INKG", "TEXT", "SPRITE", "IMAGE",
         "SCREEN", "DOUBLE", "TILE", "SCROLL", "MAP", "BOB", "PASTE", "GET", "PLAY", "SAM",
-        "OPEN", "CLOSE", "RESUME", "YM", "MSGBOX",
+        "OPEN", "CLOSE", "RESUME", "YM", "MSGBOX", "FORM",
     ];
 
     private static readonly HashSet<string> SpriteCommands =
@@ -406,6 +406,11 @@ public sealed class Parser
                 // APP "x.form": the program is an app, its window the form (CodeGen)
                 _p++;
                 list.Add(new CommandStmt(line, "APP", Arguments(null)));
+                break;
+            case "FORM":
+                // FORM "y.form": another of the app's forms shown in its window
+                _p++;
+                list.Add(new CommandStmt(line, "FORM", Arguments(null)));
                 break;
             case "CONTROL" when Peek().Text is "TEXT" or "VALUE":
                 // CONTROL TEXT id, text$ / CONTROL VALUE id, n: a control of an app's form

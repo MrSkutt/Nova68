@@ -258,6 +258,8 @@ APP_QUIT        equ     128             ; close window A0 (its number, NI_LIST's
                                         ;   an app is asked first (EV_CLOSE)
 APP_FRONT       equ     256             ; bring window A0 (its number) to the front, out of the Dock
 APP_LINE        equ     512             ; (with APP_EDIT) A1 = the line to show, from 1
+APP_RESIZE      equ     1024            ; my window's contents this size: A1 = the width in its upper word, the
+                                        ;   height in its lower (to EV_OPEN too); drawn whole
 
 ; NovaOS's information for apps: EV_OPEN gives its address (D2); NovaOS keeps it up to date, every
 ; frame, and its shares of the CPU every second

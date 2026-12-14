@@ -4,8 +4,8 @@ using Nova68.Core;
 namespace Nova68.Editor.Forms;
 
 /// <summary>
-/// A form's code: the program beside it whose window it is (Basic's APP "x.form", or an assembler
-/// source's incbin "x.form"), and in Basic the PROC a control's press calls, found or made.
+/// A form's code: the program beside it whose window it is (Basic's APP "x.form" or FORM "x.form", or
+/// an assembler source's incbin "x.form"), and in Basic the PROC a control's press calls, found or made.
 /// </summary>
 public static class FormCode
 {
@@ -14,7 +14,7 @@ public static class FormCode
     {
         var dir = Path.GetDirectoryName(Path.GetFullPath(formPath))!;
         var name = Regex.Escape(Path.GetFileName(formPath));
-        var uses = new Regex($@"^\s*(APP\s+""{name}""|\S*\s*incbin\s+""{name}"")", RegexOptions.IgnoreCase | RegexOptions.Multiline);
+        var uses = new Regex($@"^\s*(APP\s+""{name}""|\S*\s*incbin\s+""{name}"")|\bFORM\s+""{name}""", RegexOptions.IgnoreCase | RegexOptions.Multiline);
         foreach (var file in Directory.GetFiles(dir, "*.bas").Concat(Directory.GetFiles(dir, "*.s")).Order(StringComparer.Ordinal))
             if (uses.IsMatch(File.ReadAllText(file))) return file;
         return null;

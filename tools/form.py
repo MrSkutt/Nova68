@@ -11,6 +11,7 @@ The format (big-endian), as sdk/nova68.i and docs/manual/36-apps.md describe it:
   python3 tools/form.py --apps          writes the forms of NovaOS's apps and the examples
                                         (as they were laid out by hand), each with its ids
   python3 tools/form.py --gallery       writes only the gallery example's form, and its ids
+  python3 tools/form.py --pages         writes only the pages example's forms
 
 Beside a form x.form, the form designer writes x_form.i: its controls' ids for assembler, a line for
 each control with a name and an id ("ID_PRESS        equ     1"); ids_text makes the same.
@@ -180,8 +181,40 @@ def gallery():
     ])
 
 
+def pages():
+    """The pages example's forms: a menu, and a tool in each of the others (FORM shows them in turn)"""
+    return {
+        'pages.form': build('Tools', 240, 132, [
+            dict(kind='label', text='Pick a tool', flags=['bold'], x=16, y=12, w=208, h=12),
+            dict(kind='button', id=1, name='Converter', text='Converter', flags=['default'], x=16, y=36, w=100, h=24),
+            dict(kind='button', id=2, name='Dice', text='Dice', x=124, y=36, w=100, h=24),
+            dict(kind='box', x=8, y=76, w=224, h=44),
+            dict(kind='label', id=3, name='Status', text='No tool used yet', flags=['dim'], x=16, y=84, w=208, h=12),
+            dict(kind='label', id=4, name='Rolls', text='', flags=['dim'], x=16, y=100, w=208, h=12),
+        ]),
+        'converter.form': build('Converter', 280, 120, [
+            dict(kind='label', text='Celsius:', x=16, y=19, w=60, h=12),
+            dict(kind='field', id=1, name='Celsius', x=80, y=14, w=100, h=22),
+            dict(kind='label', id=2, name='Result', text='Type a temperature', flags=['bold'], x=16, y=50, w=248, h=12),
+            dict(kind='button', id=3, name='Back', text='Back', x=196, y=84, w=72, h=22),
+        ]),
+        'dice.form': build('Dice', 220, 200, [
+            dict(kind='button', id=1, name='Roll', text='Roll', flags=['default'], x=16, y=14, w=88, h=24),
+            dict(kind='label', id=2, name='Rolled', text='Roll the dice', flags=['bold'], x=116, y=20, w=96, h=12),
+            dict(kind='list', id=3, name='History', text=[], x=16, y=48, w=188, h=98),
+            dict(kind='button', id=4, name='Back', text='Back', x=132, y=162, w=72, h=22),
+        ]),
+    }
+
+
 if __name__ == '__main__':
-    if sys.argv[1:] == ['--gallery']:
+    if sys.argv[1:] == ['--pages']:
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
+        for name, form in pages().items():
+            path = 'HD/examples/apps/pages/' + name
+            open(os.path.join(root, path), 'wb').write(form)
+            print('wrote', path)
+    elif sys.argv[1:] == ['--gallery']:
         root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
         path = 'HD/examples/apps/gallery/gallery.form'
         form = gallery()

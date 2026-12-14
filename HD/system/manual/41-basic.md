@@ -110,11 +110,12 @@ END PROC
 - **`CONTROL TEXT id, text$`** changes a control's text (a label's, a button's, a field's, a stepper's; the items of segments, options, a list or a popup); **`CONTROL VALUE id, n`** its value (a box ticked, the one chosen, the slider's or a bar's 0–1000); **`CONTROL(id)`** is its value. The window is drawn again when they have changed.
 - **Fields:** a field pressed has the cursor, and what is typed goes into it (Backspace takes a letter away). `PROC Name_Change` is called after each change, `PROC Name_Enter` at Return; **`CONTROL$(id)`** is a control's text.
 - **Keys:** those that do not go into a field come to **`PROC Key(C%, K%)`**: once for the character typed (C% it, K% 0) and once for the key (C% 0, K% its code). **`KEYCODE("Esc")`** is a key's code, by the names `KEYSTATE` knows.
+- **More than one form:** `FORM "settings.form"` shows another form in the window in place of the one there, the window its size and its title the form's; `FORM "window.form"` the first again. Each form the program names so is read as it is compiled, and keeps its controls' values while another is shown. The names of all its forms' controls can be used whichever form is shown (`ID_NAME` has the form's number in its upper word, 0 the first). A name that more than one form has, such as a Back button on each, is the control in the form shown, and its PROCs (`PROC Back_Click`) are called by each of them. **`FORM$`** is the file of the form shown.
 - **`PROC Tick`**, if there is one, is called every frame.
 - **`END`** closes the window. An error shows in the window's title, with its line, and the app does no more.
 - What runs must come back: a loop that waits (`DO … LOOP`, `WAIT`) holds NovaOS up. The text screen, graphics and sprites are not the window's; an app draws with its form.
 
-`HD/examples/apps/counter` is one: `counter.bas` and its form; `HD/examples/apps/greeter` is typed into; `HD/examples/apps/gallery` has one of each kind of control (`gallery.bas`, and the same in assembler, `gallery_asm.s`).
+`HD/examples/apps/counter` is one: `counter.bas` and its form; `HD/examples/apps/greeter` is typed into; `HD/examples/apps/gallery` has one of each kind of control (`gallery.bas`, and the same in assembler, `gallery_asm.s`); `HD/examples/apps/pages` has three forms, a menu and a tool on each of the others.
 
 ## How it works
 
