@@ -172,6 +172,42 @@ public sealed class Cpu6502
         return true;
     }
 
+    /// <summary>The RTIs run: an interrupt's end (the C64 counts them against the interrupts it gave).</summary>
+    public long Returns;
+
+    /// <summary>An interrupt taken: the return and the flags pushed (B clear), I set, on from the vector at <paramref name="vector"/> (IRQ $FFFE, NMI $FFFA).</summary>
+    public void Interrupt(int vector)
+    {
+        Push((byte)(PC >> 8));
+        Push((byte)PC);
+        Push((byte)((P | U) & ~B));
+        P |= I;
+        PC = (ushort)(Read(vector) | Read(vector + 1) << 8);
+        Cycles += 7;
+    }
+
+    /// <summary>As an interrupt, but on at <paramref name="address"/> (a player's own call, made as an interrupt is).</summary>
+    public void InterruptTo(int address)
+    {
+        Push((byte)(PC >> 8));
+        Push((byte)PC);
+        Push((byte)((P | U) & ~B));
+        P |= I;
+        PC = (ushort)address;
+        Cycles += 7;
+    }
+
+    /// <summary>A subroutine call to <paramref name="address"/> made now, its return to <paramref name="returnTo"/>.</summary>
+    public void Jsr(int address, int returnTo)
+    {
+        Push((byte)((returnTo - 1) >> 8));
+        Push((byte)(returnTo - 1));
+        PC = (ushort)address;
+    }
+
+    /// <summary>Whether interrupts are held off (the I flag).</summary>
+    public bool IrqMasked => (P & I) != 0;
+
     private void SetNZ(int v)
     {
         P = (byte)(P & ~(N | Z) | (v & 0x80) | ((v & 0xFF) == 0 ? Z : 0));
@@ -249,7 +285,7 @@ public sealed class Cpu6502
                 PC = (ushort)addr;
                 break;
             case O.RTS: { var lo = Pull(); PC = (ushort)((lo | Pull() << 8) + 1); break; }
-            case O.RTI: { P = (byte)(Pull() | U); var lo = Pull(); PC = (ushort)(lo | Pull() << 8); break; }
+            case O.RTI: { P = (byte)(Pull() | U); var lo = Pull(); PC = (ushort)(lo | Pull() << 8); Returns++; break; }
             case O.BRK:
                 PC++;
                 Push((byte)(PC >> 8)); Push((byte)PC);
