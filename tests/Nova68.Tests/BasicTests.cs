@@ -94,6 +94,20 @@ public class BasicTests
         Assert.Equal(["1", "3", "1"], lines.Where(l => l.Length > 0).Take(3));
     }
 
+    [Fact]
+    public void YM_writes_and_reads_the_YM2149s_registers_and_sets_its_volume_and_clock()
+    {
+        var lines = Run("""
+            YM 0, 284 : YM 1, 1 : YM 7, $3E : YM 8, 15
+            YM VOLUME 50 : YM CLOCK 1000000
+            PRINT YM(0); " "; YM(1); " "; YM(7); " "; YM(8); " "; YM(16 + 0)
+            PRINT LEEK($FF033044) / 65536; " "; LEEK($FF033040)
+            YM OFF
+            PRINT YM(7); " "; YM(8)
+            """);
+        Assert.Equal(["28 1 62 15 28", "50 1000000", "63 0"], lines.Where(l => l.Length > 0).Take(3));
+    }
+
     /// <summary>Compiles and runs a program, and returns the text screen's lines without trailing spaces.</summary>
     private static string[] Run(string source, int frames = 30, string? typed = null)
     {

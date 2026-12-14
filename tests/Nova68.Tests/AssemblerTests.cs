@@ -51,6 +51,7 @@ public class AssemblerTests
     [InlineData("input")]
     [InlineData("stream")]
     [InlineData("effects")]
+    [InlineData("ym")]
     [InlineData("demo")]
     [InlineData("overdrive")]
     [InlineData("greenwood")]

@@ -71,3 +71,25 @@ They are the commands without the channel and the quotation marks: `WAVE`, `VOLU
 | `{ARPRATE steps}` | The arpeggio's steps a second |
 
 What an effect sets stays after the melody, as with the command, so a looping melody best sets its sound at its start.
+
+## The YM2149
+
+The sound chip's YM2149, the Atari ST's chip ([Sound](24-sound.md#the-ym2149)), is played through its registers, as on the ST: the tones' periods (the frequency is 2 000 000 / (16 · period)), the noise's, the mixer, the levels and the envelope.
+
+```basic
+YM 0, 28 : YM 1, 1         ' channel A: period 256 + 28 = 284, 440 Hz
+YM 7, $3E                  ' only A's tone
+YM 8, 15                   ' at its loudest
+WAIT 1000
+YM OFF
+```
+
+| Command | Does |
+|---|---|
+| `YM register, value` | Writes the chip's register 0–15 (13, the envelope's shape, starts it again even when it is the same) |
+| `YM(register)` | What the register holds |
+| `YM VOLUME percent` | Its level in the mix (100 to start with) |
+| `YM CLOCK Hz` | Its clock: 2 000 000 as on the ST, 1 000 000 as on the Amstrad CPC |
+| `YM OFF` | Silent: the levels 0, the tones and the noise off, no effect |
+
+The timer effects (a SID voice, a digidrum, a sync buzzer) and each channel's place are registers of their own, for `LOKE` (`AUD_YM_FX` and `AUD_YM_PAN` in [Sound](24-sound.md#the-ym2149)).
