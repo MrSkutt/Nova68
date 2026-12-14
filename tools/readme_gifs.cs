@@ -1,5 +1,7 @@
 #:project ../src/Nova68.Host/Nova68.Host.csproj
-// Records the README's GIFs, as Cmd+G in the machine's window would:  dotnet run tools/readme_gifs.cs
+// Records the README's GIFs, as Cmd+G in the machine's window would, and its picture of NovaOS:
+//   dotnet run tools/readme_gifs.cs            all of them
+//   dotnet run tools/readme_gifs.cs novaos     those named (greenwood, overdrive, neondrive, novaos)
 //
 //   docs/images/greenwood.gif   Greenwood's first level, played by a bot: right held, and the jumps
 //                               that bring Pip through unhurt (found by trying, since the machine
@@ -8,6 +10,10 @@
 //                               and the rotozoomer, which change every pixel, shorter and at 20 a second
 //   docs/images/neondrive.gif   Neon Drive raced by a bot: the gas held, steering back to the middle
 //                               of the road, over the hills and through the checkpoint halfway
+//   docs/images/novaos.png      NovaOS at 640 × 360, its pixels doubled: the editor, the terminal and
+//                               the calculator, opened and laid out with the mouse and the keys, the
+//                               drive's window and the music player (playing) put away in the Dock
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Nova68.Core;
 using Nova68.Host;
@@ -16,9 +22,11 @@ var root = Path.GetFullPath(Path.Combine(AppContext.GetData("EntryPointFileDirec
 if (!File.Exists(Path.Combine(root, "README.md"))) root = Directory.GetCurrentDirectory();
 var images = Path.Combine(root, "docs", "images");
 
-Greenwood(Path.Combine(root, "HD", "examples", "asm", "greenwood", "greenwood.n68"), Path.Combine(images, "greenwood.gif"), 6.5);
-Overdrive(Path.Combine(root, "HD", "examples", "asm", "overdrive", "overdrive.n68"), Path.Combine(images, "overdrive.gif"));
-NeonDrive(Path.Combine(root, "HD", "examples", "asm", "neondrive", "neondrive.n68"), Path.Combine(images, "neondrive.gif"));
+bool Wanted(string name) => args.Length == 0 || args.Contains(name, StringComparer.OrdinalIgnoreCase);
+if (Wanted("greenwood")) Greenwood(Path.Combine(root, "HD", "examples", "asm", "greenwood", "greenwood.n68"), Path.Combine(images, "greenwood.gif"), 6.5);
+if (Wanted("overdrive")) Overdrive(Path.Combine(root, "HD", "examples", "asm", "overdrive", "overdrive.n68"), Path.Combine(images, "overdrive.gif"));
+if (Wanted("neondrive")) NeonDrive(Path.Combine(root, "HD", "examples", "asm", "neondrive", "neondrive.n68"), Path.Combine(images, "neondrive.gif"));
+if (Wanted("novaos")) NovaOS(root, Path.Combine(images, "novaos.png"));
 
 static Machine Start(string program)
 {
@@ -158,4 +166,80 @@ static void NeonDrive(string program, string gifPath)
     }
     gif.StopAsync().GetAwaiter().GetResult();
     Report(gifPath, gif.Pictures);
+}
+
+// ── NovaOS ───────────────────────────────────────────────────────────
+
+static void NovaOS(string root, string pngPath)
+{
+    // A drive of HD's own files, as git has them: no one's desktop or settings
+    var drive = Path.Combine(Path.GetTempPath(), $"nova68-novaos-{Guid.NewGuid():N}");
+    var git = Process.Start(new ProcessStartInfo("git", "ls-files -z HD") { WorkingDirectory = root, RedirectStandardOutput = true })!;
+    foreach (var f in git.StandardOutput.ReadToEnd().Split('\0', StringSplitOptions.RemoveEmptyEntries))
+    {
+        var to = Path.Combine(drive, Path.GetRelativePath("HD", f));
+        Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+        File.Copy(Path.Combine(root, f), to);
+    }
+    git.WaitForExit();
+    try
+    {
+        using var m = new Machine();
+        m.LoadRom(SystemRom.Load());
+        m.Host.Mount(drive);
+        m.Host.SongReader = path => Nova68.Music.SongFiles.ToN68s(path);
+        m.Host.SoundReader = Nova68.Music.SoundFiles.Open;
+        m.Host.SongInfoReader = Nova68.Music.SongFiles.Info;
+        m.Host.BootPath = "system/apps/terminal.app";      // NovaOS, with the terminal open
+        m.Reset();
+        void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+        void Key(int code) { m.Input.KeyDown(code); Frames(2); m.Input.KeyUp(code); Frames(3); }
+        void Type(string text)                              // (a letter drawn takes about a frame)
+        {
+            for (var i = 0; i < text.Length; i += 7) { m.Input.Text(text.Substring(i, Math.Min(7, text.Length - i))); Frames(12); }
+        }
+        void Run(string line) { Type(line); Key(0x28); Frames(20); }
+        void Mouse(int x, int y, bool? down = null) { m.Input.MouseMove(x, y); if (down is { } d) m.Input.MouseButton(0, d); Frames(3); }
+        void Click(int x, int y) { Mouse(x, y); Frames(30); Mouse(x, y, true); Mouse(x, y, false); Frames(5); }
+        void Drag(int x0, int y0, int x1, int y1)
+        {
+            Mouse(x0, y0); Frames(30);
+            Mouse(x0, y0, true); Mouse((x0 + x1) / 2, (y0 + y1) / 2); Mouse(x1, y1); Mouse(x1, y1, false);
+            Frames(5);
+        }
+
+        Frames(120);
+        Click(81, 54);                                      // the drive's window into the Dock
+        Frames(60);
+        Run("cd /examples/asm/greenwood");
+        Run("open /examples/basic/acid_sunrise.n68s");      // the player, playing, into the Dock too
+        Frames(120);
+        Click(128, 30);
+        Frames(60);
+        Run("edit greenwood.s");                            // the editor, over the terminal (90, 71, 501 × 241)
+        Frames(30);
+        Drag(380, 81, 294, 32);                             // to the top left, smaller
+        Drag(500, 258, 410, 238);
+        Click(500, 81);                                     // the terminal: smaller, below it
+        Drag(574, 306, 404, 206);
+        Drag(250, 81, 280, 180);
+        Run("calculator");                                  // the calculator at the right, a sum done
+        Frames(30);
+        Drag(320, 30, 533, 30);
+        Type("1280*720=");
+        Frames(30);
+        Click(360, 180);                                    // the terminal: the Basic examples, in their colours
+        Run("clear");
+        Run("ls /examples/basic");
+        Mouse(604, 289);                                    // the pointer on the calculator's =
+        Frames(30);
+
+        int w = m.Video.ScreenWidth, h = m.Video.ScreenHeight;
+        var pixels = m.Screen.ToArray().Select(p => 0xFF00_0000 | (p & 0xFF_FFFF)).ToArray();
+        using var composer = new PictureComposer();
+        var (sw, sh) = PictureComposer.SizeFor(w, h, false, 720);
+        File.WriteAllBytes(pngPath, PictureComposer.Png(composer.Compose(pixels, w, h, null, null, sw, sh)));
+        Console.WriteLine($"{Path.GetFileName(pngPath)}: {sw} × {sh}, {new FileInfo(pngPath).Length / 1e3:0} kB");
+    }
+    finally { Directory.Delete(drive, true); }
 }

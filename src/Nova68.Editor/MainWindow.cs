@@ -359,7 +359,7 @@ public sealed class MainWindow : Window
                         Item("_Assemble", () => _ = Build(run: false), Key.F7),
                         Item("_Stop the Machine", StopMachine, Key.F5, KeyModifiers.Shift),
                         new Separator(),
-                        Item("Start the Machine (the _Program List)", StartBareMachine),
+                        Item("Start the Machine (_NovaOS)", StartBareMachine),
                     },
                 },
                 new MenuItem
@@ -981,7 +981,7 @@ public sealed class MainWindow : Window
         {
             EndSession();
             _machine.Start(null);
-            AddMessage("The machine is running its program list. Up and Down choose, Return starts.", Msg.Dim);
+            AddMessage("The machine starts NovaOS on its drive, HD (with Shift held as it starts, the ROM's program list).", Msg.Dim);
         }
         catch (Exception e)
         {
