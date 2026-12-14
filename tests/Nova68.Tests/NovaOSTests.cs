@@ -2632,6 +2632,51 @@ public class NovaOSTests
         finally { Directory.Delete(dir, true); }
     }
 
+    [Fact]
+    public void A_Basic_apps_PROC_Draw_draws_on_its_window_under_its_form_again_at_FORM_REDRAW()
+    {
+        var folder = Path.Combine(Root(), "HD", "examples", "apps", "wave");
+        var dir = DriveWith("wave.bas", File.ReadAllBytes(Path.Combine(folder, "wave.bas")));
+        File.Copy(Path.Combine(folder, "wave.form"), Path.Combine(dir, "wave.form"));
+        Assert.Null(Nova68.Basic.ProgramBuilder.Build(Path.Combine(dir, "wave.bas"), Path.Combine(dir, "wave.app"), [Path.Combine(Root(), "sdk")]));
+        try
+        {
+            using var m = Boot(dir, "wave.app", frames: 90);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            var (top, left) = TrackerOrigin(m);
+            void Click(int x, int y)
+            {
+                m.Input.MouseMove(left + x, top + y); Frames(20);
+                m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6);
+            }
+            uint[] Picture() => [.. Enumerable.Range(8, 160).SelectMany(y => Enumerable.Range(8, 304).Select(x => Pixel(m, left + x, top + y)))];
+            var ground = Pixel(m, left + 12, top + 164);                // PROC Draw's background, not NovaOS's white
+            Assert.NotEqual(0xFFFFFFu, ground);
+            Assert.Equal(ground, Pixel(m, left + 300, top + 30));
+            Assert.Equal(0xFFFFFFu, Pixel(m, left + 4, top + 100));     // outside what it drew: white
+            Assert.NotEqual(0xFFFFFFu, Pixel(m, left + 7, top + 100));  // its box's edge
+            var sine = Picture();
+            Assert.Contains(sine, p => p != ground && p != 0xFFFFFF);   // the wave, the grid
+            bool Low() => Enumerable.Range(146, 10).Any(y => Pixel(m, left + 10, top + y) != ground);
+            Assert.False(Low());                                        // a sine starts in the middle …
+            Click(156, 191);                                            // Saw: drawn again
+            var saw = Picture();
+            Assert.NotEqual(sine, saw);
+            Assert.True(Low());                                         // … a saw at the bottom
+            Click(212, 191);                                            // the grid off
+            Assert.NotEqual(saw, Picture());
+            var still = Picture();
+            Frames(10);
+            Assert.Equal(still, Picture());                             // nothing moves …
+            Click(258, 191);                                            // … until Moving: PROC Tick's FORM REDRAW
+            var moving = Picture();
+            Frames(10);
+            Assert.NotEqual(moving, Picture());
+            Assert.NotEqual(0xFFFFFFu, Pixel(m, left + 18, top + 239)); // the form drawn after it: its slider
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     [Theory]
     [InlineData("notes.app", 1)]                                        // Basic's: About the first free number
     [InlineData("notes_asm.app", 2)]                                    // the assembler's: its own numbers

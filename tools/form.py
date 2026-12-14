@@ -13,6 +13,7 @@ The format (big-endian), as sdk/nova68.i and docs/manual/36-apps.md describe it:
   python3 tools/form.py --gallery       writes only the gallery example's form, and its ids
   python3 tools/form.py --pages         writes only the pages example's forms
   python3 tools/form.py --notes         writes only the notes example's forms, and their ids
+  python3 tools/form.py --wave          writes only the wave example's form (PROC Draw draws above it)
 
 Beside a form x.form, the form designer writes x_form.i: its controls' ids for assembler, a line for
 each control with a name and an id ("ID_PRESS        equ     1"); ids_text makes the same.
@@ -182,6 +183,17 @@ def gallery():
     ])
 
 
+def wave():
+    """The wave example's form: its controls under the picture PROC Draw draws (0, 0 to 320, 170)"""
+    return build('Wave', 320, 262, [
+        dict(kind='segments', id=1, name='Shape', text=['Sine', 'Square', 'Saw'], x=16, y=180, w=168, h=22),
+        dict(kind='checkbox', id=2, name='Grid', text='Grid', x=200, y=185, w=50, h=12),
+        dict(kind='checkbox', id=3, name='Moving', text='Moving', x=252, y=185, w=60, h=12),
+        dict(kind='label', id=4, name='FreqText', text='Waves: 3', flags=['dim'], x=16, y=214, w=288, h=12),
+        dict(kind='slider', id=5, name='Freq', x=16, y=232, w=288, h=14),
+    ])
+
+
 def pages():
     """The pages example's forms: a menu, and a tool in each of the others (FORM shows them in turn)"""
     return {
@@ -241,6 +253,11 @@ if __name__ == '__main__':
             if example == 'notes':                        # (its ids, for notes_asm.s)
                 open(os.path.join(root, path[:-5] + '_form.i'), 'w').write(ids_text(name, read(form)['controls']))
             print('wrote', path)
+    elif sys.argv[1:] == ['--wave']:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'HD/examples/apps/wave/wave.form')
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        open(path, 'wb').write(wave())
+        print('wrote', path)
     elif sys.argv[1:] == ['--gallery']:
         root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
         path = 'HD/examples/apps/gallery/gallery.form'

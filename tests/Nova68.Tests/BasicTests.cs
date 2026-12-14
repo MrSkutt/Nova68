@@ -205,6 +205,22 @@ public class BasicTests
     }
 
     [Fact]
+    public void SELECT_CASE_on_a_whole_number_leaves_the_variables_after_it_alone()
+    {
+        // its hidden copy of the value was a decimal number's 8 bytes in a whole number's 4, over
+        // what came after it: here the array's place
+        Assert.Equal("two 7", Screen("""
+            N% = 2
+            DIM A%(3)
+            A%(1) = 7
+            SELECT CASE N%
+              CASE 2 : PRINT "two";
+            END SELECT
+            PRINT " "; A%(1)
+            """));
+    }
+
+    [Fact]
     public void Variables_and_operators()
     {
         Assert.Equal("""
