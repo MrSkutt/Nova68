@@ -626,7 +626,13 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `IP_ECHOTIME` | `94` | … its time, ms 10–2000 … |
 | `IP_ECHOFB` | `96` | … its feedback, percent 0–90 … |
 | `IP_ECHOROWS` | `98` | … or its time in the song's rows (0: the time) |
-| `IP_SIZE` | `128` |  |
+| `IP_FADEOUT` | `100` | ms 0–20000 a note let go fades out in (0: as its envelope goes) |
+| `IP_ENV` | `128` | its volume envelope drawn with points (IPE_…) … |
+| `IP_PANENV` | `240` | … and its pan envelope (levels: 0 left, 32 the middle, 64 right) |
+| `IP_TABLE` | `352` | its table: how many steps (one a tick) 0–64 … |
+| `IP_TLOOP` | `354` | … the step it goes on again from (−1: it stays at the last) … |
+| `IP_STEPS` | `356` | … and its steps, IPS_SIZE each |
+| `IP_SIZE` | `1024` |  |
 | `IPL_TARGET` | `0` | 0 Off, Pitch, Volume, Cutoff, Resonance, Pulse width, Osc 2 pitch, |
 | `IPL_SHAPE` | `2` | 0 Sine, Triangle, Square, Saw up, Saw down, 5 Random |
 | `IPL_DEPTH` | `4` | −1200 – 1200: cents (pitch), semitones (cutoff), percent |
@@ -634,6 +640,20 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `IPL_ROWS` | `8` | … or a turn in so many of the song's rows (0: the rate) |
 | `IPL_DELAY` | `10` | ms before it starts |
 | `IPL_RESTART` | `12` | 1: from its start at each note |
+| `IPE_ON` | `0` | 1: drawn with points (made from the ADSR when it is turned on), 0 not |
+| `IPE_COUNT` | `2` | its points 2–25 … |
+| `IPE_SUSTAIN` | `4` | … the one a held note stays at (−1 none) … |
+| `IPE_LOOPSTART` | `6` | … the loop's first and last (−1 none) |
+| `IPE_LOOPEND` | `8` |  |
+| `IPE_POINTS` | `10` | each point: its tick (the first's 0), its level 0–64 |
+| `IPE_MAX` | `25` |  |
+| `IPS_WAVE` | `0` | 0 as it was, 1 Pulse, Square, Triangle, Sawtooth, Sine, Noise, |
+| `IPS_SEMI` | `2` | semitones from the note, hundredths −9600 – 9600 |
+| `IPS_WIDTH` | `4` | the pulse's width 1–99 (0: as it was) |
+| `IPS_OSC2` | `6` | osc 2's semitones, hundredths (IPS_NOOSC2: as they were) |
+| `IPS_SIZE` | `8` |  |
+| `IPS_MAX` | `64` |  |
+| `IPS_NOOSC2` | `-9700` |  |
 | `MODE_READ` | `0` |  |
 | `MODE_WRITE` | `1` | create or empty |
 | `MODE_READWRITE` | `2` | existing file |

@@ -284,7 +284,16 @@ public sealed class TrackFiles : ITrackFiles
     }
 
     /// <summary>The parameters' block (IP_…): its size, and the name's place in it.</summary>
-    public const int InstBlock = 128, NameAt = 40, BlockName = 24;
+    public const int InstBlock = 1024, NameAt = 40, BlockName = 24;
+
+    /// <summary>Its envelopes in the block (IPE_… from each): drawn with points or not, how many, the
+    /// sustain point, the loop's first and last (−1 none), then each point's tick and level.</summary>
+    public const int EnvAt = 128, PanEnvAt = 240, EnvSize = 112, EnvPointsAt = 10, EnvPoints = 25;
+
+    /// <summary>Its table in the block: how many steps, the step it loops from (−1 none), then each step
+    /// (IPS_…): its wave (0 as it was), semitones in hundredths, pulse width (0 as it was), osc 2's
+    /// semitones in hundredths (NoOsc2: as they were).</summary>
+    public const int TableAt = 352, TableLoopAt = 354, StepsAt = 356, StepSize = 8, MaxSteps = 64, NoOsc2 = -9700;
 
     private static readonly string[] Waves = ["Pulse", "Square", "Triangle", "Sawtooth", "Sine", "Noise", "Sample",
         "PulseSaw", "PulseTri", "SawTri", "PulseSawTri"];
@@ -315,6 +324,7 @@ public sealed class TrackFiles : ITrackFiles
         .. Lfo(64, "Lfo1"), .. Lfo(78, "Lfo2"),
         new(92, "EchoMix", Kind.Number, 1, 0, 100), new(94, "EchoTime", Kind.Number, 1, 10, 2000),
         new(96, "EchoFeedback", Kind.Number, 1, 0, 90), new(98, "EchoSyncRows", Kind.Number, 1, 0, 16),
+        new(100, "FadeOut", Kind.Number, 1, 0, 20000),
     ];
 
     private static Field[] Lfo(int at, string name) =>
@@ -333,6 +343,9 @@ public sealed class TrackFiles : ITrackFiles
         block[..InstBlock].Clear();
         foreach (var f in Fields) W16(block, f.At, Value(inst, f));
         Text(block.Slice(NameAt, BlockName), inst.Name);
+        PutEnvelope(block[EnvAt..], inst, "Envelope");
+        PutEnvelope(block[PanEnvAt..], inst, "PanEnvelope");
+        PutTable(block, inst);
     }
 
     public int SetInstrument(Span<byte> room, int number, ReadOnlySpan<byte> block)
@@ -365,8 +378,174 @@ public sealed class TrackFiles : ITrackFiles
         var newName = TextAt(block.Slice(NameAt, BlockName));     // (its name as the block had it: kept whole)
         if (newName != Cut(had.Name ?? "", BlockName))
             Put(node, "Name", newName);
+        var tempo = Math.Clamp(R16(room, HTempo), 32, 255);
+        SetEnvelope(node, block[EnvAt..], had, "Envelope", tempo);
+        SetEnvelope(node, block[PanEnvAt..], had, "PanEnvelope", tempo);
+        SetTable(node, block, had);
         SetRest(room, rest);
         return number;
+    }
+
+    // ── Its envelopes drawn with points ──
+
+    private static List<TrackerEnvelopePoint> Points(TrackerInstrument inst, string name) =>
+        ((typeof(TrackerInstrument).GetProperty(name)!.GetValue(inst) as List<TrackerEnvelopePoint>) ?? [])
+        .Where(p => p != null).ToList();
+
+    private static int Index(TrackerInstrument inst, string name) =>
+        Math.Clamp((int)typeof(TrackerInstrument).GetProperty(name)!.GetValue(inst)!, -1, EnvPoints - 1);
+
+    // The envelope Envelope or PanEnvelope in the block at its place
+    private static void PutEnvelope(Span<byte> at, TrackerInstrument inst, string name)
+    {
+        var points = Points(inst, name);
+        var n = Math.Min(points.Count, EnvPoints);
+        at[..EnvSize].Clear();
+        W16(at, 0, points.Count >= 2 ? 1 : 0);
+        W16(at, 2, n);
+        W16(at, 4, Index(inst, name + "Sustain"));
+        W16(at, 6, Index(inst, name + "LoopStart"));
+        W16(at, 8, Index(inst, name + "LoopEnd"));
+        for (var k = 0; k < n; k++)
+        {
+            W16(at, EnvPointsAt + k * 4, Math.Clamp(points[k].Tick, 0, 65535));
+            W16(at, EnvPointsAt + k * 4 + 2, Math.Clamp(points[k].Level, 0, 64));
+        }
+    }
+
+    // The envelope as the block has it, if it changed there: off, on (one made as the editor's tracker
+    // makes it), its points, sustain and loop (the loop's ends kept in order, as the editor's knobs do)
+    private static void SetEnvelope(JsonObject node, ReadOnlySpan<byte> block, TrackerInstrument had, string name, int tempo)
+    {
+        var given = block[..EnvSize].ToArray();
+        var was = new byte[EnvSize];
+        PutEnvelope(was, had, name);
+        if (given.AsSpan().SequenceEqual(was)) return;
+        var hadPoints = Points(had, name);
+        int Was(int at) => S16(was, at);
+        void Mark(string part, int value, int at)
+        {
+            if (value != Was(at)) Put(node, name + part, value);
+        }
+        void Make(params (int Tick, int Level)[] points)
+        {
+            Put(node, name, new JsonArray(points.Select(p => (JsonNode)new JsonObject { ["Tick"] = p.Tick, ["Level"] = p.Level }).ToArray()));
+        }
+
+        if (R16(given, 0) == 0)                                 // off: its points gone
+        {
+            if (hadPoints.Count < 2) return;
+            Put(node, name, new JsonArray());
+            Mark("Sustain", -1, 4); Mark("LoopStart", -1, 6); Mark("LoopEnd", -1, 8);
+            return;
+        }
+        if (hadPoints.Count < 2)                                // on: points to start from
+        {
+            if (name == "PanEnvelope")
+            {
+                Make((0, 32), (12, 64), (36, 0), (48, 32));
+                Mark("Sustain", -1, 4); Mark("LoopStart", 0, 6); Mark("LoopEnd", 3, 8);
+                return;
+            }
+            var tickMs = 2500.0 / tempo;                        // (the ADSR's, in ticks at the song's tempo)
+            int Ticks(double ms) => Math.Max(1, (int)Math.Round(ms / tickMs));
+            int a = Ticks(had.Attack), d = a + Ticks(had.Decay), r = d + Ticks(had.Release);
+            var s = (int)Math.Round(Math.Clamp(had.Sustain, 0, 100) / 100 * 64);
+            Make((0, 0), (a, 64), (d, s), (r, 0));
+            Mark("Sustain", 2, 4); Mark("LoopStart", -1, 6); Mark("LoopEnd", -1, 8);
+            return;
+        }
+
+        var n = Math.Clamp(S16(given, 2), 2, EnvPoints);
+        if (!given.AsSpan(2, 2).SequenceEqual(was.AsSpan(2, 2)) || !given.AsSpan(EnvPointsAt, EnvPoints * 4).SequenceEqual(was.AsSpan(EnvPointsAt, EnvPoints * 4)))
+        {
+            var points = new (int, int)[n];                     // (the first at tick 0, each after the one before)
+            var last = -1;
+            for (var k = 0; k < n; k++)
+            {
+                var tick = k == 0 ? 0 : Math.Clamp(R16(given, EnvPointsAt + k * 4), last + 1, 65535);
+                points[k] = (tick, Math.Clamp(S16(given, EnvPointsAt + k * 4 + 2), 0, 64));
+                last = tick;
+            }
+            Make(points);
+        }
+        int Given(int at) => Math.Clamp(S16(given, at), -1, n - 1);
+        int start = Given(6), end = Given(8);
+        if (start != Was(6))
+        {
+            if (start < 0) end = -1;
+            else if (end < start) end = start;
+        }
+        else if (end != Was(8))
+        {
+            if (end < 0) start = -1;
+            else if (start < 0 || start > end) start = end;
+        }
+        Mark("Sustain", Given(4), 4); Mark("LoopStart", start, 6); Mark("LoopEnd", end, 8);
+    }
+
+    // ── Its table ──
+
+    private static readonly string[] StepWaves = ["PULSE", "SQUARE", "TRIANGLE", "SAWTOOTH", "SINE", "NOISE",
+        "PULSESAW", "PULSETRI", "SAWTRI", "PULSESAWTRI"];
+
+    private static void PutTable(Span<byte> block, TrackerInstrument inst)
+    {
+        var steps = inst.Table ?? [];
+        W16(block, TableAt, Math.Min(steps.Count, MaxSteps));
+        W16(block, TableLoopAt, Math.Clamp(inst.TableLoop, -1, MaxSteps - 1));
+        for (var k = 0; k < MaxSteps; k++)                      // (the rest as a new step is)
+            PutStep(block.Slice(StepsAt + k * StepSize, StepSize), k < steps.Count ? steps[k] : null);
+    }
+
+    // A step ("NOISE +24 P30 O-12") in the block (one that cannot be read as a step that changes nothing)
+    private static void PutStep(Span<byte> at, string? text)
+    {
+        TableStep step;
+        try { step = InstrumentCompiler.ParseTableStep(text ?? "", 0); }
+        catch (FormatException) { step = new TableStep(null, 0, null, null); }
+        W16(at, 0, step.Wave is { } wave ? Array.FindIndex(StepWaves, w => InstrumentCompiler.ParseWave(w) == wave) + 1 : 0);
+        W16(at, 2, (int)Math.Round(step.Offset * 100));
+        W16(at, 4, step.PulseWidth is { } width ? Math.Clamp((int)Math.Round(width), 1, 99) : 0);
+        W16(at, 6, step.Osc2 is { } osc2 ? (int)Math.Round(osc2 * 100) : NoOsc2);
+    }
+
+    // A step from the block as the editor's tracker writes one
+    private static string StepText(ReadOnlySpan<byte> at)
+    {
+        static string Semitones(int hundredths) => hundredths == 0 ? "0"
+            : (hundredths > 0 ? "+" : "-") + (Math.Abs(hundredths) / 100.0).ToString("0.##", CultureInfo.InvariantCulture);
+        var parts = new List<string>();
+        var wave = S16(at, 0);
+        int semi = Math.Clamp(S16(at, 2), -9600, 9600), width = S16(at, 4), osc2 = S16(at, 6);
+        if (wave >= 1 && wave <= StepWaves.Length) parts.Add(StepWaves[wave - 1]);
+        if (semi != 0 || (parts.Count == 0 && width <= 0 && osc2 < -9600)) parts.Add(Semitones(semi));
+        if (width > 0) parts.Add("P" + Math.Min(width, 99));
+        if (osc2 >= -9600) parts.Add("O" + Semitones(Math.Min(osc2, 9600)));
+        return string.Join(" ", parts);
+    }
+
+    // The table as the block has it: each step that changed written again, the others kept as they were
+    private static void SetTable(JsonObject node, ReadOnlySpan<byte> block, TrackerInstrument had)
+    {
+        var was = new byte[InstBlock];
+        PutTable(was, had);
+        var hadSteps = had.Table ?? [];
+        var count = Math.Clamp(S16(block, TableAt), 0, MaxSteps);
+        var steps = new List<string>();
+        for (var k = 0; k < count; k++)
+        {
+            var given = block.Slice(StepsAt + k * StepSize, StepSize);
+            steps.Add(k < hadSteps.Count && given.SequenceEqual(was.AsSpan(StepsAt + k * StepSize, StepSize))
+                ? hadSteps[k] : StepText(given));
+        }
+        if (count == MaxSteps) steps.AddRange(hadSteps.Skip(MaxSteps));     // (more than the block holds: kept)
+        var changed = !steps.SequenceEqual(hadSteps);
+        if (changed) Put(node, "Table", new JsonArray(steps.Select(s => (JsonNode)s).ToArray()));
+        var loop = S16(block, TableLoopAt);
+        if (loop == S16(was, TableLoopAt) && !changed) return;
+        loop = Math.Clamp(loop, -1, steps.Count - 1);
+        if (loop != had.TableLoop) Put(node, "TableLoop", loop);
     }
 
     // A parameter's value in the block
@@ -524,6 +703,7 @@ public sealed class TrackFiles : ITrackFiles
     }
 
     private static int R16(ReadOnlySpan<byte> s, int at) => BinaryPrimitives.ReadUInt16BigEndian(s[at..]);
+    private static int S16(ReadOnlySpan<byte> s, int at) => BinaryPrimitives.ReadInt16BigEndian(s[at..]);
     private static void W16(Span<byte> s, int at, int value) => BinaryPrimitives.WriteUInt16BigEndian(s[at..], (ushort)value);
 
     // UTF-8 text, zero-terminated, cut to the room (between letters)

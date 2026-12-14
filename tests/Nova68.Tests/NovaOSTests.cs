@@ -2712,7 +2712,7 @@ public class NovaOSTests
 
             Keys(F3);                                           // an instrument, named Lead in its field
             Click(left + 560 - 44 - 10 + 22, top + 65);
-            Click(left + 53 + 90 + 40, top + 65);
+            Click(left + 52 + 30 + 40, top + 65);
             for (var i = 0; i < 12; i++) Keys(Backspace);       // ("Instrument 1" out)
             foreach (var c in "Lead") { m.Input.Char(c); Frames(3); }
             Keys(Return);
@@ -2726,6 +2726,89 @@ public class NovaOSTests
             var length = (int)(0x1002800 + m.Bus.Read32((uint)(image + 20)));
             new Nova68.Music.TrackFiles().GetInstrument(m.Bus.Ram.AsSpan(image, length), 1, block);
             Assert.Equal((1, 10), (block[64] << 8 | block[65], block[68] << 8 | block[69]));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void The_trackers_instrument_gets_envelopes_drawn_with_points_and_a_table()
+    {
+        var dir = TrackerDrive();
+        try
+        {
+            using var m = Boot(dir, "system/apps/tracker.app", frames: 90);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Keys(params int[] codes)
+            {
+                foreach (var c in codes) { m.Input.KeyDown(c); Frames(1); }
+                Frames(2);
+                foreach (var c in codes.Reverse()) m.Input.KeyUp(c);
+                Frames(4);
+            }
+            void Press(int x, int y, int key = 0)
+            {
+                m.Input.MouseMove(x, y); Frames(3);
+                if (key != 0) m.Input.KeyDown(key);
+                m.Input.MouseButton(0, true); Frames(2);
+            }
+            void Release(int key = 0)
+            {
+                m.Input.MouseButton(0, false); Frames(4);
+                if (key != 0) m.Input.KeyUp(key);
+                Frames(2);
+            }
+            const int Cmd = 0xE3, Alt = 0xE2, Shift = 0xE1, Return = 0x28, Right = 0x4F, Down = 0x51, Tab = 0x2B,
+                F3 = 0x3C, Insert = 0x49;
+            Keys(Cmd, 0x12);                                    // neon.amostrk opened
+            m.Input.Char('M'); Frames(4); Keys(Return); Frames(10);
+            m.Input.Char('n'); Frames(4); Keys(Return); Frames(20);
+            var (top, left) = TrackerOrigin(m);
+            var image = TrackerImage(m);
+            var block = new byte[Nova68.Music.TrackFiles.InstBlock];
+            int Get(int at)
+            {
+                var length = (int)(0x1002800 + m.Bus.Read32((uint)(image + 20)));
+                new Nova68.Music.TrackFiles().GetInstrument(m.Bus.Ram.AsSpan(image, length), 1, block);
+                return (short)(block[at] << 8 | block[at + 1]);
+            }
+            const int Env = 128, Pan = 240, Points = 10;
+
+            // Its envelope drawn with points: made from its ADSR (0, 1, 9, 11 at tempo 112), the sustain on the third
+            Keys(F3);
+            Keys(Tab); Keys(Tab); Keys(Tab); Keys(Tab);
+            Keys(Right);
+            Assert.Equal((1, 4, 2), (Get(Env), Get(Env + 2), Get(Env + 4)));
+            Assert.Equal((1, 9, 11), (Get(Env + Points + 4), Get(Env + Points + 8), Get(Env + Points + 12)));
+            // A point put in at tick 5 (the graph 32 ticks across, from x 232 of 318), dragged down, then taken away
+            int gx = left + 232, gy = top + 78;
+            Press(gx + 50, gy + 20); Release();
+            Assert.Equal((5, 5, 3), (Get(Env + 2), Get(Env + Points + 8), Get(Env + 4)));
+            var level = Get(Env + Points + 10);
+            Assert.InRange(level, 40, 60);
+            Press(gx + 50, gy + 20);
+            for (var y = 20; y <= 60; y += 10) { m.Input.MouseMove(gx + 50, gy + y); Frames(2); }
+            Release();
+            Assert.Equal(5, Get(Env + Points + 8));
+            Assert.InRange(Get(Env + Points + 10), 10, level - 15);
+            Press(gx + 50, gy + 60, Alt); Release(Alt);
+            Assert.Equal((4, 9, 2), (Get(Env + 2), Get(Env + Points + 8), Get(Env + 4)));
+
+            Keys(Tab); Keys(Right);                             // its pan envelope: from the middle, right, left and back
+            Assert.Equal((1, 4, 0, 3), (Get(Pan), Get(Pan + 2), Get(Pan + 6), Get(Pan + 8)));
+
+            Keys(Tab);                                          // its table: two steps, the first a noise an octave up
+            Keys(Insert); Keys(Insert);
+            Keys(Down); Keys(Down); Keys(Down);
+            for (var i = 0; i < 6; i++) Keys(Right);
+            Keys(Down); Keys(Shift, Right);
+            Keys(Alt, 0x16);                                    // Alt+S: saved
+            Frames(10);
+            var inst = Nova68.Music.TrackerSong.Load(Path.Combine(dir, "Music", "neon.amostrk")).Instruments[0];
+            Assert.Equal(["NOISE +12", "0"], inst.Table);
+            Assert.Equal(4, inst.Envelope!.Count);
+            Assert.Equal(2, inst.EnvelopeSustain);
+            Assert.Equal(4, inst.PanEnvelope!.Count);
+            Assert.True(File.Exists(Path.Combine(dir, "Music", "neon.n68s")));
         }
         finally { Directory.Delete(dir, true); }
     }

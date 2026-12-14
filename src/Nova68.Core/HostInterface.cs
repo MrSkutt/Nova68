@@ -51,7 +51,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdTrackWrite = 26; // Arg0 = a path, Arg1 = an image → 0: its song saved there as an .amostrk
     public const uint CmdTrackSong = 27;  // Arg0 = an image, Arg1 = a buffer, Arg2 = its size → what it asks to be played as an .n68s's length (as much as fits copied), or an error
     public const uint CmdTrackInsts = 28; // Arg0 = an image (room for the largest), Arg1 = a tracker song → its instruments the image's: its new length, or an error
-    public const uint CmdTrackInstGet = 29; // Arg0 = an image, Arg1 = an instrument (from 1), Arg2 = a block (64 bytes) → 0: its parameters there
+    public const uint CmdTrackInstGet = 29; // Arg0 = an image, Arg1 = an instrument (from 1), Arg2 = a block (IP_SIZE, 1024 bytes) → 0: its parameters there
     public const uint CmdTrackInstSet = 30; // Arg0 = an image (room for the largest), Arg1 = an instrument (0: a new one), Arg2 = a block → its number: the parameters given it
 
     public const uint ModeRead = 0;
@@ -196,7 +196,7 @@ public sealed class HostInterface : IDevice, IDisposable
     private const int TrackPlayFlagsAt = 0x1E, TrackSameHeader = 0x2C;
 
     // An image's room, as much as the largest takes (TrackRoom): not all in RAM, or not an image → 0
-    private const int TrackRoom = 0x1002800 + 0x100000, InstBlock = 128;
+    private const int TrackRoom = 0x1002800 + 0x100000, InstBlock = 1024;
     private bool TrackRoomAt(uint address) =>
         TrackLength(address) > 0 && address <= _ram.Length - (uint)TrackRoom;
 

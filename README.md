@@ -72,7 +72,7 @@ Its apps, each in windows of its own beside the others ([HD/system/apps](HD/syst
 | Terminal | A shell as on Linux: `ls`, `cd`, `cp`, `mv`, `rm`, `grep`, `cat` and more, `*` and `?`, `>` into a file, Tab to complete and a history; a program's name runs it |
 | Find | Files found by their names, or by the words in the texts, shown as they are found |
 | Help | The manual, read in NovaOS, with its links |
-| Tracker | Music in the tracker's songs (`.amostrk`, the editor's and AMOS Like Basic's): notes from the letters as a piano, heard as they are typed, effects, blocks, transposing, undo; played from the song, the pattern or the cursor |
+| Tracker | Music in the tracker's songs (`.amostrk`, the editor's and AMOS Like Basic's): notes from the letters as a piano, heard as they are typed, effects, blocks, transposing, undo; played from the song, the pattern or the cursor; instruments with LFOs, echo, envelopes drawn with points and tables |
 | Music player | A list of songs (MOD, XM, YM, SID, MP3, the tracker's and `.n68s`), what each file says about itself, a scope and a spectrum |
 | Activity monitor | The CPU's share over the last 128 seconds, and each window's app with its share and memory |
 | Calculator | Decimal numbers on the FPU, with a memory, typed or pressed |
