@@ -32,6 +32,11 @@
 - Folders moved together onto a folder in the same window all go into it (the second went to whatever came next in the window).
 - A very tall or wide picture is shown smaller, instead of being drawn over memory, and a damaged PNG is refused instead of hanging NovaOS; Paint reads PNGs the same way.
 - An app is told once that its window closes (`EV_CLOSE` came twice).
+- The player: a SID song's other tunes. ↑ and ↓, or a click on *◀ Tune 2 of 19 ▶* in the display, play the one before or after (SONG's new fourth argument, `HOST_ARG3`; the register stream says its tune and how many at $20 and $22).
+
+### Music and sound
+
+- SID songs sound more as they did. Decay and release fall as the SID's do, fast at first and then ever slower: a short note no longer rings on for most of its decay (`AUD_ENV_CURVE`, a voice's new register; against a cycle-exact model of the SID's envelope, the difference fell from 0.128 to 0.062, the rest the SID's own delay bug). The filter's cut-off follows the 6581's curve (slowly, then steeply) unless the song says it was made for the 8580; its outputs are added as the SID's mode bits name them (low and band, a notch …: the filter's new bits 4–6, `FILTER_LOWOUT`, `FILTER_BANDOUT`, `FILTER_HIGHOUT`), and its resonance is the SID's Q. A voice that syncs or rings another runs on while it is silent, as the SID's do (a sync from a voice never keyed on was lost), and noise with another wave is silent.
 
 ### The editor on the computer
 

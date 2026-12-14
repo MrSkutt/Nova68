@@ -187,7 +187,7 @@ static void NovaOS(string root, string pngPath)
         using var m = new Machine();
         m.LoadRom(SystemRom.Load());
         m.Host.Mount(drive);
-        m.Host.SongReader = path => Nova68.Music.SongFiles.ToN68s(path);
+        m.Host.SongReader = (path, tune) => Nova68.Music.SongFiles.ToN68s(path, tune);
         m.Host.SoundReader = Nova68.Music.SoundFiles.Open;
         m.Host.SongInfoReader = Nova68.Music.SongFiles.Info;
         m.Host.BootPath = "system/apps/terminal.app";      // NovaOS, with the terminal open

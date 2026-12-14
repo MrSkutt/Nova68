@@ -10,9 +10,12 @@ namespace Nova68.Music;
 /// </summary>
 public static class SongFiles
 {
-    /// <summary>The song at <paramref name="path"/> as an .n68s, or null if it is none of these.</summary>
+    /// <summary>
+    /// The song at <paramref name="path"/> as an .n68s, or null if it is none of these; of a file with
+    /// several tunes (a SID), tune <paramref name="tune"/> (from 1; 0, or one it does not have: its own first).
+    /// </summary>
     /// <exception cref="FormatException">It is one, but cannot be read.</exception>
-    public static byte[]? ToN68s(string path, ICollection<string>? warnings = null)
+    public static byte[]? ToN68s(string path, int tune = 0, ICollection<string>? warnings = null)
     {
         var bytes = File.ReadAllBytes(path);
         if (bytes.Length >= 4 && Encoding.ASCII.GetString(bytes, 0, 4) == "N68S") return bytes;
@@ -22,11 +25,12 @@ public static class SongFiles
             if (YmFile.IsYm(bytes)) return YmStream.From(YmFile.Read(bytes, Path.GetFileNameWithoutExtension(path))).ToBytes();
             if (SidFile.IsSid(bytes))
             {
-                // its first tune, as long as HVSC says (or three minutes)
+                // the tune asked for, or its own first, as long as HVSC says (or three minutes)
                 var sid = SidFile.Read(bytes);
+                if (tune < 1 || tune > sid.Songs) tune = sid.StartSong;
                 var lengths = SidStream.SongLengths(path, bytes);
-                var seconds = lengths is { } l && sid.StartSong - 1 < l.Length ? l[sid.StartSong - 1] : SidStream.DefaultSeconds;
-                return SidStream.From(sid, 0, seconds).ToBytes();
+                var seconds = lengths is { } l && tune - 1 < l.Length ? l[tune - 1] : SidStream.DefaultSeconds;
+                return SidStream.From(sid, tune, seconds).ToBytes();
             }
             if (ModImport.IsMod(bytes)) return Write(ModImport.Import(bytes, Path.GetFileNameWithoutExtension(path)), warnings);
         }

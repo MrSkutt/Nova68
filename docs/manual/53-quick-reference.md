@@ -192,6 +192,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `AUD_LFO2_DELAY` | `$AC` |  |
 | `AUD_REVERB_SEND` | `$B0` | percent of the voice sent to the reverb |
 | `AUD_DELAY_SEND` | `$B4` | percent of the voice sent to the delay |
+| `AUD_ENV_CURVE` | `$B8` | 0 decay and release straight, 1 as the SID's (fast, then slower) |
 | `AUD_GLOBAL` | `$2000` |  |
 | `AUD_RATE` | `$00` | R: sample rate, Hz (integer) |
 | `AUD_MASTER` | `$04` | percent |
@@ -239,6 +240,9 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `FILTER_HIGH` | `2` |  |
 | `FILTER_BAND` | `3` |  |
 | `FILTER_LED` | `$100` |  |
+| `FILTER_LOWOUT` | `$10` | bits 4–6: the outputs added, as the SID's mode bits (instead of |
+| `FILTER_BANDOUT` | `$20` | bits 0–1 when any is set; low and high: a notch) |
+| `FILTER_HIGHOUT` | `$40` |  |
 | `LFO_SINE` | `0` |  |
 | `LFO_TRIANGLE` | `1` |  |
 | `LFO_SQUARE` | `2` |  |
@@ -325,6 +329,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_ARG1` | `$08` | L  RW |
 | `HOST_ARG2` | `$0C` | L  RW |
 | `HOST_RESULT` | `$10` | L  R    result, negative = error |
+| `HOST_ARG3` | `$14` | L  RW   a fourth argument (HOST_SONG's tune), 0 again after every command |
 | `HOST_OPEN` | `1` | ARG0 = path, ARG1 = mode → handle |
 | `HOST_CLOSE` | `2` | ARG0 = handle |
 | `HOST_READ` | `3` | ARG0 = handle, ARG1 = buffer, ARG2 = length → bytes |

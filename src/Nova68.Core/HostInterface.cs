@@ -20,6 +20,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint Arg1 = 0x08;    // L  RW
     public const uint Arg2 = 0x0C;    // L  RW
     public const uint Result = 0x10;  // L  R   result, negative = error
+    public const uint Arg3 = 0x14;    // L  RW  a fourth argument, for the commands that take one (0 again after every command)
 
     public const uint CmdOpen = 1;     // Arg0 = path, Arg1 = mode → handle
     public const uint CmdClose = 2;    // Arg0 = handle
@@ -39,7 +40,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdBuild = 15;   // Arg0 = a source (.bas, .s), Arg1 = a buffer (BuildBufferSize) → 0 its program (.n68, or .app for an app) is up to date, 1 being built, or an error
     public const uint CmdBuilt = 16;   // → 1 still being built, 0 built, ErrBuild (what went wrong in the buffer)
     public const int BuildBufferSize = 256;
-    public const uint CmdSong = 17;    // Arg0 = a song (.n68s, .amostrk, .mod, .xm), Arg1 = a buffer, Arg2 = its size → the .n68s's length (as much as fits copied), or an error
+    public const uint CmdSong = 17;    // Arg0 = a song (.n68s, .amostrk, .mod, .xm, .ym, .sid), Arg1 = a buffer, Arg2 = its size, Arg3 = the tune (a SID's, from 1; 0 its own) → the .n68s's length (as much as fits copied), or an error
     public const uint CmdClipPut = 18; // Arg0 = text, Arg1 = its length → 0: the clipboard, shared by all the machine's programs
     public const uint CmdClipGet = 19; // Arg0 = a buffer, Arg1 = its size → the clipboard's length (as much as fits copied)
     public const uint CmdAppLoaded = 20; // Arg0 = an app's path, Arg1 = where it was loaded → 0 (NovaOS tells it, for the debugger)
@@ -77,7 +78,7 @@ public sealed class HostInterface : IDevice, IDisposable
 
     private readonly byte[] _ram;
     private readonly FileStream?[] _files = new FileStream?[MaxFiles + 1]; // handles 1–16
-    private uint _arg0, _arg1, _arg2;
+    private uint _arg0, _arg1, _arg2, _arg3;
     private int _result;
     private string? _root;
     private string _cwd = "";          // the current folder on the drive, "" = the top
@@ -105,7 +106,7 @@ public sealed class HostInterface : IDevice, IDisposable
     /// Makes a song file (its full path) into an .n68s for SONG: null if it is not one that can be read.
     /// Set by the host, which has the converters; without it SONG gives an .n68s as it is, and no other.
     /// </summary>
-    public Func<string, byte[]?>? SongReader { get; set; }
+    public Func<string, int, byte[]?>? SongReader { get; set; }
 
     /// <summary>
     /// Sounds the host decodes itself (an MP3 …), for SONG when <see cref="SongReader"/> reads none:
@@ -264,7 +265,7 @@ public sealed class HostInterface : IDevice, IDisposable
         return bytes.Length;
     }
 
-    private (string Path, DateTime Time, byte[] Song)? _lastSong;
+    private (string Path, DateTime Time, int Tune, byte[] Song)? _lastSong;
 
     /// <summary>A build waits: the machine runs it between time slices, with <see cref="RunPendingBuild"/>.</summary>
     public bool BuildPending => _buildState == 1 && _buildSource is not null;
@@ -293,7 +294,7 @@ public sealed class HostInterface : IDevice, IDisposable
         CloseAll();
         Sounds.Reset();
         _cwd = "";
-        _arg0 = _arg1 = _arg2 = 0;
+        _arg0 = _arg1 = _arg2 = _arg3 = 0;
         _result = 0;
     }
 
@@ -305,6 +306,7 @@ public sealed class HostInterface : IDevice, IDisposable
             Arg0 => _arg0,
             Arg1 => _arg1,
             Arg2 => _arg2,
+            Arg3 => _arg3,
             Result => (uint)_result,
             _ => 0,
         };
@@ -319,7 +321,11 @@ public sealed class HostInterface : IDevice, IDisposable
             case Arg0: _arg0 = Merge(_arg0, offset, value, size); break;
             case Arg1: _arg1 = Merge(_arg1, offset, value, size); break;
             case Arg2: _arg2 = Merge(_arg2, offset, value, size); break;
-            case Command: _result = Execute(Merge(0, offset, value, size)); break;
+            case Arg3: _arg3 = Merge(_arg3, offset, value, size); break;
+            case Command:
+                _result = Execute(Merge(0, offset, value, size));
+                _arg3 = 0;                                          // (most commands take three: the ROM sets those)
+                break;
         }
     }
 
@@ -603,19 +609,20 @@ public sealed class HostInterface : IDevice, IDisposable
         if (!System.IO.File.Exists(full)) return ErrNotFound;
         if (buffer > _ram.Length || size > _ram.Length - buffer) return ErrBadArgument;
         var time = System.IO.File.GetLastWriteTimeUtc(full);
+        var tune = (int)Math.Min(_arg3, 65535);
         byte[]? song;
-        if (_lastSong is { } last && last.Path == full && last.Time == time)
+        if (_lastSong is { } last && last.Path == full && last.Time == time && last.Tune == tune)
             song = last.Song;
         else
         {
             try
             {
-                song = SongReader is not null ? SongReader(full)
+                song = SongReader is not null ? SongReader(full, tune)
                     : System.IO.File.ReadAllBytes(full) is var b && b.Length >= 4 && b[0] == 'N' && b[1] == '6' && b[2] == '8' && b[3] == 'S' ? b : null;
             }
             catch (Exception e) when (e is FormatException or InvalidDataException or NotSupportedException) { song = null; }
             if (song is null) return Sound(full, buffer, size);
-            _lastSong = (full, time, song);
+            _lastSong = (full, time, tune, song);
         }
         Array.Copy(song, 0, _ram, buffer, Math.Min(song.Length, (int)size));
         return song.Length;

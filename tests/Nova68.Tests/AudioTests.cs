@@ -155,6 +155,82 @@ public class AudioTests
         var pos = a.Read(Audio.VSamplePos, 4);
         Assert.InRange(pos, 20u, 40u);
     }
+
+    /// <summary>The loudest sample of a sine voice in each frame after key on, for <paramref name="frames"/> frames.</summary>
+    private static double[] Levels(Audio a, int frames)
+    {
+        var levels = new double[frames];
+        for (var f = 0; f < frames; f++) levels[f] = Frame(a).L.Max(Math.Abs);
+        return levels;
+    }
+
+    [Fact]
+    public void The_SIDs_envelope_curve_falls_fast_at_first_and_then_ever_slower()
+    {
+        // decay 300 ms to sustain 0. Straight, it is half way after 150 ms; as the SID's (756 steps
+        // from full to silent, each step down from 93, 54, 26, 14 and 6 of 255 taking 2, 4, 8, 16 and
+        // 30 times as long), it is at 93 after 162 of them (64 ms) and near 23 after 150 ms
+        double[] Decay(uint curve)
+        {
+            var a = new Audio(new byte[16]);
+            Organ(a, 0, (int)Audio.Wave.Sine, 69);
+            Set(a, 0, Audio.VVolume, 100);
+            Set(a, 0, Audio.VDecay, 300);
+            Set(a, 0, Audio.VSustain, 0);
+            SetInt(a, 0, Audio.VEnvCurve, curve);
+            Assert.Equal(curve, a.Read(Audio.VEnvCurve, 4));
+            SetInt(a, 0, Audio.VCmd, Audio.CmdKeyOn);
+            var l = new List<float>();
+            for (var f = 0; f < 24; f++) l.AddRange(Frame(a).L);
+            // the loudest of each ms and the 1.5 after it (a little more than a 440 Hz sine's turn)
+            return Enumerable.Range(0, 380).Select(ms => (double)l.Skip(ms * 48).Take(120).Max(Math.Abs)).ToArray();
+        }
+        var straight = Decay(0);
+        var sid = Decay(1);
+        Assert.InRange(straight[150], 0.47, 0.53);
+        Assert.InRange(sid[64], 0.33, 0.40);
+        Assert.InRange(sid[150], 0.06, 0.12);
+        Assert.InRange(sid[250], 0.005, 0.04);                     // the last of it slowest
+        Assert.True(sid[310] < 0.002, "silent after the 300 ms");
+    }
+
+    [Fact]
+    public void The_filters_outputs_added_as_the_SIDs_low_and_high_make_a_notch()
+    {
+        // a sine at the cut-off: low-pass alone lets some through, low and high together (a notch) almost none
+        double Through(uint filter)
+        {
+            var a = new Audio(new byte[16]);
+            Organ(a, 0, (int)Audio.Wave.Sine, 69);
+            SetInt(a, 0, Audio.VFilter, filter);
+            Set(a, 0, Audio.VCutoff, 440);
+            SetInt(a, 0, Audio.VCmd, Audio.CmdKeyOn);
+            Levels(a, 6);
+            return Levels(a, 2).Max();
+        }
+        var low = Through((uint)Audio.FilterMode.Low);
+        Assert.Equal(low, Through(Audio.FilterLowOut), 6);          // bit 4 alone: the low-pass, as mode 1
+        Assert.InRange(Through(Audio.FilterLowOut | Audio.FilterHighOut), 0, low / 10);
+        Assert.InRange(Through(Audio.FilterLowOut | Audio.FilterBandOut), low, 1);
+    }
+
+    [Fact]
+    public void A_silent_voice_that_syncs_another_runs_on()
+    {
+        // voice 1, never keyed on, syncs voice 0 at D4 (294 Hz): its oscillator still goes round, so
+        // voice 0's saw (A4) starts again at each of its turns too: its own drop and the sync's, twice
+        // a turn of voice 1's, rather than once a turn of its own (440 Hz)
+        var a = new Audio(new byte[16]);
+        Organ(a, 0, (int)Audio.Wave.Sawtooth, 69);
+        Set(a, 1, Audio.VPitch, 62);
+        SetInt(a, 0, Audio.VModSource, 2u << 8);
+        SetInt(a, 0, Audio.VCmd, Audio.CmdKeyOn);
+        var l = Frame(a).L.Concat(Frame(a).L).Concat(Frame(a).L).ToArray();
+        var drops = 0;                                              // (a drop smoothed over two samples once)
+        for (var i = 2; i < l.Length; i++) if (l[i] - l[i - 1] < -0.1 && l[i - 1] - l[i - 2] >= -0.1) drops++;
+        Assert.InRange(drops * (double)Audio.DefaultSampleRate / l.Length, 570, 605);
+        Assert.Equal(0u, a.Read(Audio.VoiceStride + Audio.VCmd, 4) & 1);   // (voice 1 is silent)
+    }
 }
 
 [Collection(nameof(CpuCollection))]

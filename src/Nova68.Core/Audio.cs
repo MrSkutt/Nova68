@@ -68,6 +68,7 @@ public sealed partial class Audio : IDevice
     public const uint VLfo2Rate = 0xA4;
     public const uint VLfo2Depth = 0xA8;
     public const uint VLfo2Delay = 0xAC;
+    public const uint VEnvCurve = 0xB8;     // 0 straight, 1 the SID's: decay and release fall fast at first, then ever slower
 
     // Global registers, offset from GlobalBase
     public const uint GRate = 0x00;         // R: the sample rate in Hz (integer)
@@ -77,6 +78,9 @@ public sealed partial class Audio : IDevice
     public const uint CmdKeyOff = 2;
     public const uint CmdCut = 3;
     public const uint CmdClearEcho = 4;
+
+    /// <summary>FILTER's bits 4–6: the filter's outputs added together, as the SID's mode bits (low, band, high).</summary>
+    public const uint FilterLowOut = 0x10, FilterBandOut = 0x20, FilterHighOut = 0x40;
 
     public const int DefaultSampleRate = 48_000;
     public const double MaxEchoSeconds = 2.0;
@@ -257,6 +261,7 @@ public sealed partial class Audio : IDevice
             case VRelease: v.Release = Math.Max(0, x) / 1000.0; break;
             case VFilter:
                 v.Filter = (FilterMode)(raw & 3);
+                v.FilterOuts = (int)(raw >> 4 & 7);
                 v.LedFilter = (raw & 0x100) != 0;
                 break;
             case VCutoff: v.Cutoff = Math.Clamp(x, 20, 18000); break;
@@ -269,7 +274,14 @@ public sealed partial class Audio : IDevice
             case VModSource:
                 v.RingSource = Source(raw & 0xFF);
                 v.SyncSource = Source((raw >> 8) & 0xFF);
+                foreach (var each in _voices) each.Modulates = false;
+                foreach (var each in _voices)
+                {
+                    if (each.RingSource >= 0) _voices[each.RingSource].Modulates = true;
+                    if (each.SyncSource >= 0) _voices[each.SyncSource].Modulates = true;
+                }
                 break;
+            case VEnvCurve: v.SidCurve = (raw & 1) != 0; break;
             case VEchoTime: v.EchoTime = Math.Clamp(x, 1, MaxEchoSeconds * 1000) / 1000.0; break;
             case VEchoFeedback: v.EchoFeedback = Math.Clamp(x / 100.0, 0, 0.9); break;
             case VEchoMix:
@@ -457,7 +469,14 @@ public sealed partial class Audio : IDevice
     {
         if (v.Stage == EnvStage.Idle)
         {
+            // silent, but its oscillator runs on while it rings or syncs another voice, as the SID's do
             v.Wrapped = false;
+            if (v.Modulates)
+            {
+                v.Phase += Math.Min(v.Freq * _dt, 0.5);
+                v.Wrapped = v.Phase >= 1.0;
+                if (v.Wrapped) v.Phase -= 1.0;
+            }
             return 0;
         }
 
@@ -528,7 +547,7 @@ public sealed partial class Audio : IDevice
 
         sample *= NextEnvelope(v, dt) * v.Gain * mod.Volume;
         if (v.LedFilter) sample = Led(v, sample);
-        if (v.Filter != FilterMode.Off)
+        if (v.Filter != FilterMode.Off || v.FilterOuts != 0)
             sample = ApplyFilter(v, sample, NextFilterEnvelope(v, dt), mod.Cutoff, mod.Resonance);
         return sample;
     }
@@ -656,18 +675,30 @@ public sealed partial class Audio : IDevice
                 if (v.Env >= 1) { v.Env = 1; v.Stage = EnvStage.Decay; }
                 break;
             case EnvStage.Decay:
-                v.Env -= v.Decay > 0 ? dt / v.Decay * (1 - v.Sustain) : 1;
+                v.Env -= v.Decay <= 0 ? 1 : v.SidCurve ? dt / v.Decay * SidSlope(v.Env) : dt / v.Decay * (1 - v.Sustain);
                 if (v.Env <= v.Sustain) { v.Env = v.Sustain; v.Stage = EnvStage.Sustain; }
                 break;
             case EnvStage.Sustain:
                 v.Env += (v.Sustain - v.Env) * _sustainSmooth;
                 break;
             case EnvStage.Release:
-                v.Env -= v.Release > 0 ? dt / v.Release : 1;
+                v.Env -= v.Release <= 0 ? 1 : v.SidCurve ? dt / v.Release * SidSlope(v.Env) : dt / v.Release;
                 if (v.Env <= 0) { v.Env = 0; v.Stage = EnvStage.Idle; }
                 break;
         }
         return v.Env;
+    }
+
+    /// <summary>
+    /// The SID's decay and release: a step down each time its rate's counter goes round, but at levels
+    /// below 94, 55, 27, 15 and 7 (of 255) only every 2nd, 4th, 8th, 16th and 30th time. From full to
+    /// silent is 756 rounds, the time set; this is how much of full it falls in that time at <paramref name="env"/>.
+    /// </summary>
+    private static double SidSlope(double env)
+    {
+        var level = env * 255;
+        var every = level > 93 ? 1 : level > 54 ? 2 : level > 26 ? 4 : level > 14 ? 8 : level > 6 ? 16 : 30;
+        return 756.0 / 255 / every;
     }
 
     private static double NextFilterEnvelope(Voice v, double dt)
@@ -698,6 +729,9 @@ public sealed partial class Audio : IDevice
         var v2 = v.Ic2 + a2 * v.Ic1 + a3 * v3;
         v.Ic1 = 2 * v1 - v.Ic1;
         v.Ic2 = 2 * v2 - v.Ic2;
+        if (v.FilterOuts != 0)
+            return ((v.FilterOuts & 1) != 0 ? v2 : 0) + ((v.FilterOuts & 2) != 0 ? v1 : 0)
+                 + ((v.FilterOuts & 4) != 0 ? x - k * v1 - v2 : 0);
         return v.Filter switch
         {
             FilterMode.Low => v2,
@@ -798,7 +832,8 @@ public sealed partial class Audio : IDevice
         public double Freq, Volume, Pan, PulseWidth, PwmDepth, PwmRate;
         public double Attack, Decay, Sustain, Release;
         public FilterMode Filter;
-        public bool LedFilter;
+        public int FilterOuts;
+        public bool LedFilter, SidCurve;
         public double Cutoff, Resonance, FilterEnvDepth, FilterEnvAttack, FilterEnvDecay;
         public double VibratoDepth, VibratoRate;
         public int RingSource, SyncSource;
@@ -814,7 +849,7 @@ public sealed partial class Audio : IDevice
 
         // State
         public double Phase;
-        public bool Wrapped;
+        public bool Wrapped, Modulates;
         public int Lfsr, Lfsr2;
         public double NoiseClock, NoiseOut, NoiseClock2, NoiseOut2;
         public EnvStage Stage;
@@ -841,7 +876,7 @@ public sealed partial class Audio : IDevice
 
             Wave = Wave.Square; Freq = NoteFrequency(60); Volume = 0.3; Pan = 0; PulseWidth = 0.25; PwmDepth = PwmRate = 0;
             Attack = 0.02; Decay = 0.05; Sustain = 0.7; Release = 0.1;
-            Filter = FilterMode.Off; LedFilter = false; Cutoff = 2000; Resonance = 0;
+            Filter = FilterMode.Off; FilterOuts = 0; LedFilter = SidCurve = false; Cutoff = 2000; Resonance = 0;
             FilterEnvDepth = 0; FilterEnvAttack = 0.005; FilterEnvDecay = 0.2;
             VibratoDepth = 0; VibratoRate = 6; RingSource = SyncSource = -1;
             Osc2Wave = null; Osc2Ratio = 1; Osc2Mix = 0.5; Osc2Mode = Osc2Mode.Mix;
@@ -851,7 +886,7 @@ public sealed partial class Audio : IDevice
             SampleRate = 44_100; SampleBaseFreq = NoteFrequency(60);
             ReverbSend = DelaySend = 0;
 
-            Phase = 0; Wrapped = false; Lfsr = Lfsr2 = 1;
+            Phase = 0; Wrapped = Modulates = false; Lfsr = Lfsr2 = 1;
             NoiseClock = NoiseClock2 = 0; NoiseOut = NoiseOut2 = 1;
             Stage = EnvStage.Idle; Env = 0; Gain = 0.3;
             LfoPhase = PwmPhase = Osc2Phase = 0;

@@ -16,6 +16,8 @@ public sealed class SidFile
     public uint Speed;
     public string Name = "", Author = "", Released = "";
     public bool Ntsc;
+    /// <summary>Made for the later SID, the 8580 (its filter's cut-off goes up evenly), rather than the 6581.</summary>
+    public bool Mos8580;
     /// <summary>The program, to be put at <see cref="Load"/>.</summary>
     public byte[] Data = [];
 
@@ -41,7 +43,11 @@ public sealed class SidFile
             Released = Text(b, 0x56),
         };
         var dataOffset = U16(b, 6);
-        if (sid.Version >= 2 && b.Length > 0x77) sid.Ntsc = (U16(b, 0x76) >> 2 & 3) == 2;
+        if (sid.Version >= 2 && b.Length > 0x77)
+        {
+            sid.Ntsc = (U16(b, 0x76) >> 2 & 3) == 2;
+            sid.Mos8580 = (U16(b, 0x76) >> 4 & 3) == 2;
+        }
         if (dataOffset >= b.Length) throw new InvalidDataException("the SID song has no program");
         var data = b.AsSpan(dataOffset);
         if (sid.Load == 0)

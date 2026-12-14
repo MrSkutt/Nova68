@@ -61,7 +61,7 @@ Voice *n* is at $FF03 0000 + *n* · $100. All registers are longs.
 | $30 | DECAY | ms | | 50 |
 | $34 | SUSTAIN | percent | | 70 |
 | $38 | RELEASE | ms | | 100 |
-| $3C | FILTER | integer | Bits 0–1: 0 off, 1 low-pass, 2 high-pass, 3 band-pass. Bit 8: the Amiga's "LED" filter (low-pass at 3.3 kHz) | 0 |
+| $3C | FILTER | integer | Bits 0–1: 0 off, 1 low-pass, 2 high-pass, 3 band-pass. Bits 4–6, as the SID's mode bits: the low-pass, band-pass and high-pass outputs added together (low and high: a notch), used instead of bits 0–1 when any is set. Bit 8: the Amiga's "LED" filter (low-pass at 3.3 kHz) | 0 |
 | $40 | CUTOFF | Hz | Cut-off frequency 20–18 000 | 2000 |
 | $44 | RESONANCE | percent | 0–98 | 0 |
 | $48 | FENV_DEPTH | Hz | Depth of the filter envelope, ±18 000 | 0 |
@@ -69,7 +69,7 @@ Voice *n* is at $FF03 0000 + *n* · $100. All registers are longs.
 | $50 | FENV_DECAY | ms | and then falls exponentially | 200 |
 | $54 | VIB_DEPTH | cents | Vibrato | 0 |
 | $58 | VIB_RATE | Hz | | 6 |
-| $5C | MOD_SOURCE | integer | Bits 0–7: voice + 1 that ring-modulates this one, bits 8–15: voice + 1 that syncs it. 0 = none | 0 |
+| $5C | MOD_SOURCE | integer | Bits 0–7: voice + 1 that ring-modulates this one, bits 8–15: voice + 1 that syncs it. 0 = none. A voice that rings or syncs another keeps its oscillator going while it is silent, as the SID's do | 0 |
 | $60 | ECHO_TIME | ms | 1–2000 | 300 |
 | $64 | ECHO_FB | percent | How much of the echo comes back, 0–90 | 40 |
 | $68 | ECHO_MIX | percent | Echo level, 0 = off. The echo is cleared when it is turned on | 0 |
@@ -86,6 +86,7 @@ Voice *n* is at $FF03 0000 + *n* · $100. All registers are longs.
 | $98 | LFO1_DEPTH | see text | Cents for pitch, semitones for cut-off, otherwise percent | 0 |
 | $9C | LFO1_DELAY | ms | Time until the LFO reaches full depth after key on | 0 |
 | $A0–$AC | LFO2… | | Like LFO1 | |
+| $B8 | ENV_CURVE | integer | 0: decay and release fall in a straight line, as in AMOS Like Basic. 1: they fall as the SID's do, fast at first and then ever slower (a step down from 93, 54, 26, 14 and 6 of 255 takes 2, 4, 8, 16 and 30 times as long); DECAY and RELEASE are then the time from full to silent, as the SID's are | 0 |
 
 **Key on** starts the envelope from its current level (without a click) and restarts the filter envelope, the vibrato, the LFOs' delay and LFOs with bit 16. The sample also restarts. The oscillators' phase carries on where it was.
 

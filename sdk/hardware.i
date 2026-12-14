@@ -201,6 +201,7 @@ AUD_LFO2_DEPTH  equ     $A8
 AUD_LFO2_DELAY  equ     $AC
 AUD_REVERB_SEND equ     $B0             ; percent of the voice sent to the reverb
 AUD_DELAY_SEND  equ     $B4             ; percent of the voice sent to the delay
+AUD_ENV_CURVE   equ     $B8             ; 0 decay and release straight, 1 as the SID's (fast, then slower)
 
 AUD_GLOBAL      equ     $2000
 AUD_RATE        equ     $00             ; R: sample rate, Hz (integer)
@@ -255,6 +256,9 @@ FILTER_LOW      equ     1
 FILTER_HIGH     equ     2
 FILTER_BAND     equ     3
 FILTER_LED      equ     $100
+FILTER_LOWOUT   equ     $10             ; bits 4–6: the outputs added, as the SID's mode bits (instead of
+FILTER_BANDOUT  equ     $20             ;   bits 0–1 when any is set; low and high: a notch)
+FILTER_HIGHOUT  equ     $40
 
 LFO_SINE        equ     0
 LFO_TRIANGLE    equ     1
@@ -341,6 +345,7 @@ HOST_ARG0       equ     $04             ; L  RW
 HOST_ARG1       equ     $08             ; L  RW
 HOST_ARG2       equ     $0C             ; L  RW
 HOST_RESULT     equ     $10             ; L  R    result, negative = error
+HOST_ARG3       equ     $14             ; L  RW   a fourth argument (HOST_SONG's tune), 0 again after every command
 
 HOST_OPEN       equ     1               ; ARG0 = path, ARG1 = mode → handle
 HOST_CLOSE      equ     2               ; ARG0 = handle
@@ -366,7 +371,8 @@ HOST_BUILD      equ     15              ; ARG0 = a source (.bas, .s), ARG1 = a b
 HOST_BUILT      equ     16              ; → 1 still being built, 0 built, ERR_BUILD: the first error's line.l (0 if
                                         ;   not in the source) and the errors (text, a line each) in the buffer
 HOST_SONG       equ     17              ; ARG0 = a song: .n68s, or a tracker song (.amostrk), MOD, XM, YM or SID
-                                        ;   made one, ARG1 = a buffer, ARG2 = its size → the .n68s's length (as much
+                                        ;   made one, ARG1 = a buffer, ARG2 = its size, ARG3 = the tune of a SID
+                                        ;   with several (from 1; 0 its own first) → the .n68s's length (as much
                                         ;   as fits copied: more than ARG2, it did not all), or ERR_NOT_SONG
 HOST_CLIPPUT    equ     18              ; ARG0 = text, ARG1 = its length → 0: the host's clipboard, shared by all
 HOST_CLIPGET    equ     19              ; ARG0 = a buffer, ARG1 = its size → the clipboard's length (as much as
