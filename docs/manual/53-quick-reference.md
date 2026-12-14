@@ -620,7 +620,20 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `IP_DETUNE` | `34` | its cents −100 – 100 |
 | `IP_MIX` | `36` | its part in the sound, percent |
 | `IP_NAME` | `40` | 24 B: the instrument's name (UTF-8, ending with 0) |
-| `IP_SIZE` | `64` |  |
+| `IP_LFO1` | `64` | its LFOs, IPL_… from each |
+| `IP_LFO2` | `78` |  |
+| `IP_ECHOMIX` | `92` | its echo: how much of it, percent … |
+| `IP_ECHOTIME` | `94` | … its time, ms 10–2000 … |
+| `IP_ECHOFB` | `96` | … its feedback, percent 0–90 … |
+| `IP_ECHOROWS` | `98` | … or its time in the song's rows (0: the time) |
+| `IP_SIZE` | `128` |  |
+| `IPL_TARGET` | `0` | 0 Off, Pitch, Volume, Cutoff, Resonance, Pulse width, Osc 2 pitch, |
+| `IPL_SHAPE` | `2` | 0 Sine, Triangle, Square, Saw up, Saw down, 5 Random |
+| `IPL_DEPTH` | `4` | −1200 – 1200: cents (pitch), semitones (cutoff), percent |
+| `IPL_RATE` | `6` | hundredths of Hz 5–5000 … |
+| `IPL_ROWS` | `8` | … or a turn in so many of the song's rows (0: the rate) |
+| `IPL_DELAY` | `10` | ms before it starts |
+| `IPL_RESTART` | `12` | 1: from its start at each note |
 | `MODE_READ` | `0` |  |
 | `MODE_WRITE` | `1` | create or empty |
 | `MODE_READWRITE` | `2` | existing file |

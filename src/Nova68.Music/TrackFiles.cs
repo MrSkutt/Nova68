@@ -284,20 +284,45 @@ public sealed class TrackFiles : ITrackFiles
     }
 
     /// <summary>The parameters' block (IP_…): its size, and the name's place in it.</summary>
-    public const int InstBlock = 64, NameAt = 40, BlockName = 24;
+    public const int InstBlock = 128, NameAt = 40, BlockName = 24;
 
     private static readonly string[] Waves = ["Pulse", "Square", "Triangle", "Sawtooth", "Sine", "Noise", "Sample",
         "PulseSaw", "PulseTri", "SawTri", "PulseSawTri"];
     private static readonly string[] Filters = ["Off", "Low", "High", "Band"];
     private static readonly string[] Osc2Waves = ["Off", "Pulse", "Square", "Triangle", "Sawtooth", "Sine", "Noise"];
+    private static readonly string[] LfoTargets = ["Off", "Pitch", "Volume", "Cutoff", "Resonance", "Pulse width",
+        "Osc 2 pitch", "Osc 2 mix", "Pan"];
+    private static readonly string[] LfoShapes = ["Sine", "Triangle", "Square", "Saw up", "Saw down", "Random"];
 
-    // A number's place in the block, its property, and its scale (the block has it · scale, whole)
-    private static readonly (int At, string Name, double Scale, int Min, int Max)[] Numbers =
+    private enum Kind { Number, Choice, Flag }
+
+    // A parameter's place in the block, its property (Lfo1.Depth: in the instrument's Lfo1), its kind,
+    // its scale (a number is in the block · scale, whole), its range, and a choice's names
+    private sealed record Field(int At, string Path, Kind Kind, double Scale = 1, int Min = 0, int Max = 0, string[]? Names = null);
+
+    private static readonly Field[] Fields =
     [
-        (2, "Volume", 100, 0, 100), (4, "PulseWidth", 1, 1, 99), (6, "PwmDepth", 1, 0, 49), (8, "PwmRate", 10, 0, 200),
-        (10, "Attack", 1, 1, 5000), (12, "Decay", 1, 1, 5000), (14, "Sustain", 1, 0, 100), (16, "Release", 1, 1, 5000),
-        (20, "Cutoff", 1, 20, 18000), (22, "Resonance", 1, 0, 100), (24, "Vibrato", 1, 0, 200), (26, "VibratoRate", 10, 0, 300),
-        (28, "Pan", 1, -100, 100), (32, "Osc2Semitones", 1, -24, 24), (34, "Osc2Detune", 1, -100, 100), (36, "Osc2Mix", 1, 0, 100),
+        new(0, "Wave", Kind.Choice, Names: Waves), new(18, "Filter", Kind.Choice, Names: Filters),
+        new(30, "Osc2Wave", Kind.Choice, Names: Osc2Waves),
+        new(2, "Volume", Kind.Number, 100, 0, 100), new(4, "PulseWidth", Kind.Number, 1, 1, 99),
+        new(6, "PwmDepth", Kind.Number, 1, 0, 49), new(8, "PwmRate", Kind.Number, 10, 0, 200),
+        new(10, "Attack", Kind.Number, 1, 1, 5000), new(12, "Decay", Kind.Number, 1, 1, 5000),
+        new(14, "Sustain", Kind.Number, 1, 0, 100), new(16, "Release", Kind.Number, 1, 1, 5000),
+        new(20, "Cutoff", Kind.Number, 1, 20, 18000), new(22, "Resonance", Kind.Number, 1, 0, 100),
+        new(24, "Vibrato", Kind.Number, 1, 0, 200), new(26, "VibratoRate", Kind.Number, 10, 0, 300),
+        new(28, "Pan", Kind.Number, 1, -100, 100), new(32, "Osc2Semitones", Kind.Number, 1, -24, 24),
+        new(34, "Osc2Detune", Kind.Number, 1, -100, 100), new(36, "Osc2Mix", Kind.Number, 1, 0, 100),
+        .. Lfo(64, "Lfo1"), .. Lfo(78, "Lfo2"),
+        new(92, "EchoMix", Kind.Number, 1, 0, 100), new(94, "EchoTime", Kind.Number, 1, 10, 2000),
+        new(96, "EchoFeedback", Kind.Number, 1, 0, 90), new(98, "EchoSyncRows", Kind.Number, 1, 0, 16),
+    ];
+
+    private static Field[] Lfo(int at, string name) =>
+    [
+        new(at, name + ".Target", Kind.Choice, Names: LfoTargets), new(at + 2, name + ".Shape", Kind.Choice, Names: LfoShapes),
+        new(at + 4, name + ".Depth", Kind.Number, 1, -1200, 1200), new(at + 6, name + ".Rate", Kind.Number, 100, 5, 5000),
+        new(at + 8, name + ".SyncRows", Kind.Number, 1, 0, 64), new(at + 10, name + ".Delay", Kind.Number, 1, 0, 5000),
+        new(at + 12, name + ".Retrigger", Kind.Flag),
     ];
 
     public void GetInstrument(ReadOnlySpan<byte> image, int number, Span<byte> block)
@@ -305,8 +330,8 @@ public sealed class TrackFiles : ITrackFiles
         var list = Get(Rest(image), "Instruments") as JsonArray ?? [];
         if (number < 1 || number > list.Count) throw new ArgumentException("No such instrument");
         var inst = list[number - 1]?.Deserialize<TrackerInstrument>(ReadOptions) ?? new TrackerInstrument();
-        block.Clear();
-        foreach (var (at, value) in Values(inst)) W16(block, at, value);
+        block[..InstBlock].Clear();
+        foreach (var f in Fields) W16(block, f.At, Value(inst, f));
         Text(block.Slice(NameAt, BlockName), inst.Name);
     }
 
@@ -324,52 +349,68 @@ public sealed class TrackFiles : ITrackFiles
         }
         if (number < 1 || number > list.Count || list[number - 1] is not JsonObject node)
             throw new ArgumentException("No such instrument");
-        var had = Values(node.Deserialize<TrackerInstrument>(ReadOptions) ?? new TrackerInstrument()).ToDictionary();
-        var given16 = new short[InstBlock / 2];
-        for (var i = 0; i < given16.Length; i++) given16[i] = (short)R16(block, i * 2);
-        string Choice(string[] names, int at) => names[Math.Clamp((int)given16[at / 2], 0, names.Length - 1)];
-        foreach (var (at, value) in had)
+        var had = node.Deserialize<TrackerInstrument>(ReadOptions) ?? new TrackerInstrument();
+        foreach (var f in Fields)
         {
-            var given = given16[at / 2];
-            if (given == value) continue;                       // (as it was: its own value kept exactly)
-            switch (at)
+            var given = (short)R16(block, f.At);
+            if (given == Value(had, f)) continue;               // (as it was: its own value kept exactly)
+            JsonNode value = f.Kind switch
             {
-                case 0: Put(node, "Wave", Choice(Waves, at)); break;
-                case 18: Put(node, "Filter", Choice(Filters, at)); break;
-                case 30: Put(node, "Osc2Wave", Choice(Osc2Waves, at)); break;
-                default:
-                    var (_, name, scale, min, max) = Numbers.First(n => n.At == at);
-                    Put(node, name, Math.Clamp(given, min, max) / scale);
-                    break;
-            }
+                Kind.Choice => f.Names![Math.Clamp((int)given, 0, f.Names.Length - 1)],
+                Kind.Flag => given != 0,
+                _ => Math.Clamp((int)given, f.Min, f.Max) / f.Scale,
+            };
+            PutPath(node, f.Path, value);
         }
         var newName = TextAt(block.Slice(NameAt, BlockName));     // (its name as the block had it: kept whole)
-        if (newName != Cut(node.Deserialize<TrackerInstrument>(ReadOptions)?.Name ?? "", BlockName))
+        if (newName != Cut(had.Name ?? "", BlockName))
             Put(node, "Name", newName);
         SetRest(room, rest);
         return number;
     }
 
-    // An instrument's values in the block: its place, then the value
-    private static IEnumerable<(int, short)> Values(TrackerInstrument inst)
+    // A parameter's value in the block
+    private static short Value(TrackerInstrument inst, Field f)
     {
-        static int Index(string[] names, string? name, Func<string, int>? same = null) =>
-            Math.Max(0, Array.FindIndex(names, n => n.Equals(name ?? "", StringComparison.OrdinalIgnoreCase)
-                || same != null && name is not null && !name.Equals("Sample", StringComparison.OrdinalIgnoreCase)
-                   && !n.Equals("Sample") && same(n) == same(name)));
-        yield return (0, (short)Index(Waves, inst.Wave, InstrumentCompiler.ParseWave));
-        yield return (18, (short)Index(Filters, inst.Filter));
-        yield return (30, (short)(string.Equals(inst.Osc2Wave, "Off", StringComparison.OrdinalIgnoreCase) || string.IsNullOrEmpty(inst.Osc2Wave)
-            ? 0 : Index(Osc2Waves, inst.Osc2Wave, InstrumentCompiler.ParseWave)));
-        var values = new Dictionary<string, double>
+        var parts = f.Path.Split('.');
+        object? o = inst;
+        foreach (var part in parts)
         {
-            ["Volume"] = inst.Volume, ["PulseWidth"] = inst.PulseWidth, ["PwmDepth"] = inst.PwmDepth, ["PwmRate"] = inst.PwmRate,
-            ["Attack"] = inst.Attack, ["Decay"] = inst.Decay, ["Sustain"] = inst.Sustain, ["Release"] = inst.Release,
-            ["Cutoff"] = inst.Cutoff, ["Resonance"] = inst.Resonance, ["Vibrato"] = inst.Vibrato, ["VibratoRate"] = inst.VibratoRate,
-            ["Pan"] = inst.Pan, ["Osc2Semitones"] = inst.Osc2Semitones, ["Osc2Detune"] = inst.Osc2Detune, ["Osc2Mix"] = inst.Osc2Mix,
-        };
-        foreach (var (at, name, scale, min, max) in Numbers)
-            yield return (at, (short)Math.Clamp((int)Math.Round(values[name] * scale), min, max));
+            var property = o?.GetType().GetProperty(part);
+            o = property?.GetValue(o) ?? (part.StartsWith("Lfo") ? new TrackerLfo() : null);
+        }
+        switch (f.Kind)
+        {
+            case Kind.Flag:
+                return (short)(o is true ? 1 : 0);
+            case Kind.Choice:
+                var name = o as string ?? "";
+                static string Plain(string n) => n.Replace(" ", "").ToUpperInvariant();
+                if (f.Names == Waves || f.Names == Osc2Waves)   // (a wave by what it plays: "Saw" is Sawtooth)
+                {
+                    if (f.Names == Osc2Waves && (name.Length == 0 || Plain(name) == "OFF")) return 0;
+                    if (Plain(name) == "SAMPLE") return (short)Array.IndexOf(Waves, "Sample");
+                    var wave = InstrumentCompiler.ParseWave(name);
+                    return (short)Math.Max(0, Array.FindIndex(f.Names, n => n != "Off" && n != "Sample" && InstrumentCompiler.ParseWave(n) == wave));
+                }
+                var plain = Plain(name) == "SAW" ? "SAWUP" : Plain(name);
+                return (short)Math.Max(0, Array.FindIndex(f.Names!, n => Plain(n) == plain));
+            default:
+                return (short)Math.Clamp((int)Math.Round(Convert.ToDouble(o ?? 0) * f.Scale), f.Min, f.Max);
+        }
+    }
+
+    // A property set by its path (Lfo1.Depth: the instrument's Lfo1 made if it has none)
+    private static void PutPath(JsonObject node, string path, JsonNode value)
+    {
+        var parts = path.Split('.');
+        for (var i = 0; i < parts.Length - 1; i++)
+        {
+            if (Get(node, parts[i]) is not JsonObject inner)
+                Put(node, parts[i], inner = []);
+            node = inner;
+        }
+        Put(node, parts[^1], value);
     }
 
     // The rest of the image's song (its JSON)

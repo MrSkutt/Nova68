@@ -129,6 +129,10 @@ public class TrackFilesTests
         BinaryPrimitives.WriteInt16BigEndian(block.AsSpan(2), 77);
         BinaryPrimitives.WriteInt16BigEndian(block.AsSpan(10), 250);
         BinaryPrimitives.WriteInt16BigEndian(block.AsSpan(0), 4);                       // a sine
+        var lfo2 = theirs[0].Lfo2 ?? new TrackerLfo();
+        Assert.Equal((int)Math.Round(lfo2.Rate * 100), Value(78 + 6));
+        BinaryPrimitives.WriteInt16BigEndian(block.AsSpan(78), 2);                      // its LFO 2 moves the volume
+        BinaryPrimitives.WriteInt16BigEndian(block.AsSpan(92), 35);                     // and its echo's mix 35 %
         Assert.Equal(1, tracks.SetInstrument(room, 1, block));
         tracks.GetInstrument(room, 2, block);                                            // a name shortened to its start
         var two = theirs[1].Name;
@@ -143,6 +147,8 @@ public class TrackFilesTests
             var mine = TrackerSong.Load(file).Instruments;
             Assert.Equal(theirs.Count + 1, mine.Count);
             Assert.Equal((0.77, 250.0, "Sine"), (mine[0].Volume, mine[0].Attack, mine[0].Wave));
+            Assert.Equal(("Volume", lfo2.Rate, lfo2.Depth, 35.0), (mine[0].Lfo2!.Target, mine[0].Lfo2!.Rate, mine[0].Lfo2!.Depth, mine[0].EchoMix));
+            mine[0].Lfo2!.Target = lfo2.Target; mine[0].EchoMix = theirs[0].EchoMix;
             mine[0].Volume = theirs[0].Volume; mine[0].Attack = theirs[0].Attack; mine[0].Wave = theirs[0].Wave;
             Assert.Equal(System.Text.Json.JsonSerializer.Serialize(theirs[0]), System.Text.Json.JsonSerializer.Serialize(mine[0]));
             Assert.Equal(two[..2], mine[1].Name);
