@@ -287,4 +287,93 @@ public class GuiRomTests
         Assert.Equal(9, Pixel(m, 22, 33));                              // B chosen, on the accent
         Assert.NotEqual(9, Pixel(m, 2, 33));
     }
+
+    [Fact]
+    public void Options_lists_popups_and_progress_are_drawn_and_say_their_parts()
+    {
+        using var m = Draw("""
+                    bra     go
+            form:   dc.b    "NFRM"
+                    dc.w    1,100,100,5
+                    dc.l    0
+                    dc.b    FK_RADIO,0
+                    dc.w    1,0,0,60,36
+                    dc.l    t_abc-form,0
+                    dc.b    FK_STEPPER,0
+                    dc.w    2,0,40,60,20
+                    dc.l    t_ok-form,0
+                    dc.b    FK_LIST,0
+                    dc.w    3,62,0,38,50
+                    dc.l    t_list-form,0
+                    dc.b    FK_POPUP,0
+                    dc.w    4,0,64,60,20
+                    dc.l    t_xyz-form,0
+                    dc.b    FK_PROGRESS,0
+                    dc.w    5,62,60,38,10
+                    dc.l    0,0
+            t_ok:   dc.b    "OK",0
+            t_abc:  dc.b    "A",0,"B",0,"C",0,0
+            t_list: dc.b    "1",0,"2",0,"3",0,"4",0,"5",0,"6",0,"7",0,"8",0,0
+            t_xyz:  dc.b    "X",0,"Y",0,"Z",0,0
+            t_pq:   dc.b    "P",0,"Q",0,0
+                    even
+            values: dc.l    0,0,$00020003,$00010000,500
+            hit:    lea     values(pc),a1
+            hit0:   lea     form(pc),a0
+                    rom     ROM_FORMHIT
+                    move.l  d0,(a5)+
+                    rts
+            go:     lea     form(pc),a0
+                    lea     values(pc),a1
+                    moveq   #0,d1
+                    rom     ROM_FORMDRAW
+                    lea     $200000,a5
+                    sub.l   a1,a1                       ; (no values: no menu open)
+                    moveq   #5,d1                       ; the options' third
+                    moveq   #30,d2
+                    bsr     hit0
+                    sub.l   a1,a1
+                    moveq   #5,d1                       ; the stepper's <, its >
+                    moveq   #45,d2
+                    bsr     hit0
+                    sub.l   a1,a1
+                    moveq   #55,d1
+                    moveq   #45,d2
+                    bsr     hit0
+                    moveq   #65,d1                      ; the list's first row shown: its third
+                    moveq   #3,d2
+                    bsr     hit
+                    moveq   #95,d1                      ; its scroll bar, half way down
+                    moveq   #25,d2
+                    bsr     hit
+                    moveq   #10,d1                      ; the popup's menu, open over the options
+                    moveq   #53,d2
+                    bsr     hit
+                    moveq   #10,d1                      ; the popup itself
+                    moveq   #75,d2
+                    bsr     hit
+                    lea     form(pc),a0                 ; the list's items another's: two, all shown
+                    moveq   #3,d1
+                    lea     t_pq(pc),a1
+                    rom     ROM_FORMTEXT
+                    move.l  d0,(a5)+
+                    moveq   #65,d1
+                    moveq   #3,d2
+                    bsr     hit
+            """);
+        uint R(int i) => m.Bus.Read32(0x200000 + (uint)i * 4);
+        Assert.Equal((2u << 16) | 1, R(0));                             // C
+        Assert.Equal((0xFFFFu << 16) | 2, R(1));                        // <
+        Assert.Equal((1u << 16) | 2, R(2));                             // >
+        Assert.Equal((2u << 16) | 3, R(3));                             // the third item, shown first
+        Assert.Equal((0x8003u << 16) | 3, R(4));                        // its bar: show from the fourth
+        Assert.Equal((2u << 16) | 4, R(5));                             // Z, in the menu over the options
+        Assert.Equal((0xFFFFu << 16) | 4, R(6));                        // the popup
+        Assert.Equal(0u, R(7));                                         // FormText
+        Assert.Equal(3u, R(8));                                         // P: the first, none above it now
+        Assert.Equal((9, 2, 9, 0), (Pixel(m, 2, 4), Pixel(m, 5, 5), Pixel(m, 0, 4), Pixel(m, 0, 0)));   // A chosen: face, dot, edge; round
+        Assert.Equal(9, Pixel(m, 85, 25));                              // the fourth item chosen, the second row
+        Assert.Equal(9, Pixel(m, 50, 20));                              // X chosen, in the menu over the options
+        Assert.Equal((9, 17), (Pixel(m, 65, 64), Pixel(m, 97, 64)));    // half way
+    }
 }

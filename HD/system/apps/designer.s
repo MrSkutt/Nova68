@@ -40,13 +40,14 @@ SLOTS           equ     32
 SNAP            equ     (72+(MAX_CTL*M_SIZE)+8)    ; count, width, height, (a word), title, controls
 UNDO_MEMORY     equ     ((2*SLOTS)*SNAP)
 ; where things are
-TOOLS           equ     9                       ; Arrow, then a tool for each kind (FK_…)
+TOOLS           equ     13                      ; Arrow, then a tool for each kind (FK_…), two a row
 TOOL_X          equ     8
 TOOL_Y          equ     8
-TOOL_W          equ     64
+TOOL_W          equ     54
 TOOL_H          equ     20
-TOOL_STEP       equ     23
-AREA_X          equ     82                      ; the form's area
+TOOL_STEP       equ     23                      ; a row's
+TOOL_COL        equ     (TOOL_W+4)              ; the second's place in its row
+AREA_X          equ     (2*TOOL_COL+TOOL_X+6)   ; the form's area (rmac: left to right)
 FORM_X          equ     (AREA_X+12)             ; the form in it
 FORM_Y          equ     12
 PROP_W          equ     190                     ; the properties, at the right
@@ -246,8 +247,8 @@ load_form:
         move.l  CTL_TEXT(a3),d0
         lea     M_TEXT(a4),a1
         moveq   #TEXT_MAX,d1
-        cmp.b   #FK_SEGMENTS,M_KIND(a4)
-        bne.s   .plain
+        bsr     has_items
+        beq.s   .plain
         bsr     take_list
         bra.s   .named
 .plain: bsr     take_text
@@ -339,8 +340,8 @@ serialize:
         add.w   d4,CTL_X(a3)
         add.w   d5,CTL_Y(a3)
         lea     M_TEXT(a4),a0
-        cmp.b   #FK_SEGMENTS,M_KIND(a4)
-        bne.s   .plain
+        bsr     has_items
+        beq.s   .plain
         bsr     put_list
         bra.s   .texted
 .plain: bsr     put_text
@@ -600,10 +601,15 @@ draw:   move.w  d1,win_w
 .tool:  lea     tool_names,a0
         move.l  d7,d0
         bsr     nth_text
-        moveq   #TOOL_X,d1
+        moveq   #TOOL_X,d1                      ; two a row
         move.l  d7,d2
+        lsr.l   #1,d2
         mulu.w  #TOOL_STEP,d2
         addq.l  #TOOL_Y,d2
+        btst    #0,d7
+        beq     .left
+        add.l   #TOOL_COL,d1
+.left:
         moveq   #TOOL_W,d3
         moveq   #TOOL_H,d4
         moveq   #0,d5
@@ -901,7 +907,11 @@ tool_press:
         sub.l   #TOOL_Y,d0
         bmi     none
         divu.w  #TOOL_STEP,d0
-        cmp.w   #TOOLS,d0
+        add.w   d0,d0                           ; its row, two a row
+        cmp.l   #TOOL_X+TOOL_COL,d5
+        blt     .first
+        addq.w  #1,d0
+.first: cmp.w   #TOOLS,d0
         bhs     none
         move.w  d0,tool
         move.w  #-1,sel
@@ -1871,6 +1881,16 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_back
         dc.w    -1
 
+; Is control A4's text items ("One|Two|Three": segments, options, a list, a popup)? → Z clear if so
+has_items:
+        movem.l d0-d1,-(sp)
+        moveq   #0,d0
+        move.b  M_KIND(a4),d0
+        move.l  #(1<<FK_SEGMENTS)|(1<<FK_RADIO)|(1<<FK_LIST)|(1<<FK_POPUP),d1
+        btst    d0,d1
+        movem.l (sp)+,d0-d1                     ; (the flags kept)
+        rts
+
 ; Each kind as it starts (FK_ 1 on): width.w, height.w, its text, its name
 kinds:  dc.w    80,12
         dc.l    txt_label,txt_label
@@ -1888,6 +1908,14 @@ kinds:  dc.w    80,12
         dc.l    txt_value,txt_stepper
         dc.w    120,80
         dc.l    txt_empty,txt_box
+        dc.w    100,54
+        dc.l    txt_segs,txt_radio
+        dc.w    140,82
+        dc.l    txt_segs,txt_list
+        dc.w    120,22
+        dc.l    txt_segs,txt_popup
+        dc.w    120,12
+        dc.l    txt_empty,txt_progress
 
 txt_menu:       dc.b    "Form",0
 txt_m_save:     dc.b    "Save",9,"Alt+S",0
@@ -1912,6 +1940,10 @@ txt_slider:     dc.b    "Slider",0
 txt_field:      dc.b    "Field",0
 txt_stepper:    dc.b    "Stepper",0
 txt_box:        dc.b    "Box",0
+txt_radio:      dc.b    "Radio",0
+txt_list:       dc.b    "List",0
+txt_popup:      dc.b    "Popup",0
+txt_progress:   dc.b    "Progress",0
 form_rows:      dc.b    "Title",0,"Width",0,"Height",0
 ctl_rows:       dc.b    "Name",0,"Text",0,"Id",0,"X",0,"Y",0,"W",0,"H",0
 flag_names:     dc.b    "Bold, default",0,"Dim",0,"Right",0,"Centre",0,"Fixed",0

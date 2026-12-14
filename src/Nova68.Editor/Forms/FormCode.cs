@@ -27,11 +27,16 @@ public static class FormCode
 
     /// <summary>
     /// The events a control's kind has in Basic, the one a double-click goes to first: Click for every
-    /// kind (a box ticked, a segment or the slider's value set before it), and a field's Change (after
-    /// each change typed) and Enter (at Return).
+    /// kind (a box ticked, a segment, an option, an item or the slider's value set before it), a field's
+    /// Change (after each change typed) and Enter (at Return), and a stepper's Up (its &gt;) and Down (its &lt;).
     /// </summary>
     public static IReadOnlyList<string> Events(ControlKind kind) =>
-        kind == ControlKind.Field ? ["Change", "Enter", "Click"] : ["Click"];
+        kind switch
+        {
+            ControlKind.Field => ["Change", "Enter", "Click"],
+            ControlKind.Stepper => ["Click", "Up", "Down"],
+            _ => ["Click"],
+        };
 
     /// <summary>The form's own events in Basic: Tick (every frame) and Key (the keys no field takes).</summary>
     public static IReadOnlyList<string> FormEvents { get; } = ["Tick", "Key"];

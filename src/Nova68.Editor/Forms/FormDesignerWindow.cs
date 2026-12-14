@@ -276,7 +276,7 @@ public sealed class FormDesignerWindow : Window
         {
             Heading(c.Kind == ControlKind.Checkbox ? "Check" : c.Kind.ToString());
             Field("Name", c.Name, t => c.Name = t);
-            Field(c.Kind == ControlKind.Segments ? "Texts (a|b)" : "Text", c.Text, t => c.Text = t);
+            Field(FormControl.HasItems(c.Kind) ? "Texts (a|b)" : "Text", c.Text, t => c.Text = t);
             Field("Id", c.Id.ToString(CultureInfo.InvariantCulture), t => { if (Number(t, 0, 9999) is { } n) c.Id = n; });
             Field("X", c.X.ToString(CultureInfo.InvariantCulture), t => { if (Number(t, -999, 9999) is { } n) c.X = n; });
             Field("Y", c.Y.ToString(CultureInfo.InvariantCulture), t => { if (Number(t, -999, 9999) is { } n) c.Y = n; });
@@ -497,6 +497,48 @@ public sealed class FormCanvas : Control
             case ControlKind.Box:
                 context.DrawRectangle(null, new Pen(Shade, 1), r.Deflate(0.5));
                 break;
+            case ControlKind.Radio:
+            {
+                var parts = c.Text.Split('|');
+                var h = (double)c.H / Math.Max(1, parts.Length);
+                for (var i = 0; i < parts.Length; i++)
+                {
+                    var top = c.Y + i * h + (h - 12) / 2;
+                    context.DrawEllipse(i == 0 ? Accent : White, new Pen(i == 0 ? Accent : Edge, 1), new Point(c.X + 6, top + 6), 5.5, 5.5);
+                    if (i == 0) context.DrawEllipse(White, null, new Point(c.X + 6, top + 6), 2, 2);
+                    context.DrawText(Letters(parts[i], false, false, Text), new Point(c.X + 17, top - 1));
+                }
+                break;
+            }
+            case ControlKind.List:
+            {
+                context.DrawRectangle(White, new Pen(Shade, 1), r.Deflate(0.5));
+                using (context.PushClip(r.Deflate(1)))
+                {
+                    var parts = c.Text.Split('|');
+                    for (var i = 0; i < parts.Length; i++)
+                    {
+                        var row = new Rect(c.X + 1, c.Y + 1 + i * 16, c.W - 2, 16);
+                        if (i == 0) context.FillRectangle(Accent, row);
+                        var t = Letters(parts[i], false, false, i == 0 ? White : Text);
+                        context.DrawText(t, new Point(row.X + 6, row.Y + (16 - t.Height) / 2));
+                    }
+                }
+                break;
+            }
+            case ControlKind.Popup:
+            {
+                context.DrawRectangle(Face, new Pen(Edge, 1), r.Deflate(0.5), 3, 3);
+                var t = Letters(c.Text.Split('|')[0], false, false, Text);
+                using (context.PushClip(new Rect(c.X, c.Y, Math.Max(0, c.W - 20), c.H)))
+                    context.DrawText(t, new Point(c.X + 8, c.Y + (c.H - t.Height) / 2));
+                Centred(context, "▾", new Rect(c.X + c.W - 18, c.Y, 14, c.H), Text);
+                break;
+            }
+            case ControlKind.Progress:
+                context.DrawRectangle(Face, new Pen(Edge, 1), r.Deflate(0.5), 3, 3);
+                context.FillRectangle(Accent, new Rect(c.X + 1, c.Y + 1, Math.Max(0, (c.W - 2) / 2.0), Math.Max(0, c.H - 2)));
+                break;
         }
     }
 
@@ -644,6 +686,10 @@ public sealed class FormCanvas : Control
             ControlKind.Slider => (120, 14, ""),
             ControlKind.Field => (120, 22, ""),
             ControlKind.Stepper => (120, 22, "Value"),
+            ControlKind.Radio => (100, 54, "One|Two|Three"),
+            ControlKind.List => (140, 82, "One|Two|Three"),
+            ControlKind.Popup => (120, 22, "One|Two|Three"),
+            ControlKind.Progress => (120, 12, ""),
             _ => (120, 80, ""),
         };
         return new FormControl { Kind = kind, Id = id, W = w, H = h, Text = text, Name = KindName(kind) + id };

@@ -7120,16 +7120,25 @@ window_at:
         rts
 
 ; The wheel turned D2 steps over the pointer's window: its contents scroll
-wheel:  movem.l d0-d2/a0/a3,-(sp)
+wheel:  movem.l d0-d3/a0/a3,-(sp)
         bsr     window_at
         bmi     .done
         bsr     win_ptr
         move.l  a0,a3
-        cmp.w   #KIND_APP,W_KIND(a3)            ; an app: told (EV_SCROLL, D1 > 0 down)
-        bne.s   .notapp
+        cmp.w   #KIND_APP,W_KIND(a3)            ; an app: told (EV_SCROLL, D1 > 0 down, D2, D3 the
+        bne.s   .notapp                         ; pointer in its contents)
         moveq   #0,d1
         sub.w   d2,d1
         ext.l   d1
+        move.w  mouse_x,d2
+        sub.w   W_X(a3),d2
+        subq.w  #1,d2
+        ext.l   d2
+        moveq   #0,d3
+        move.w  mouse_y,d3
+        sub.w   W_Y(a3),d3
+        sub.w   #TITLE_H,d3
+        ext.l   d3
         moveq   #EV_SCROLL,d0
         bsr     app_event
         bsr     app_answer
@@ -7148,7 +7157,7 @@ wheel:  movem.l d0-d2/a0/a3,-(sp)
         move.l  a3,a0
         bsr     render_window
         st      dirty
-.done:  movem.l (sp)+,d0-d2/a0/a3
+.done:  movem.l (sp)+,d0-d3/a0/a3
         rts
 
 ; ════════════════════════════════════════════════════════════════════════
@@ -10443,13 +10452,13 @@ render_panel:
         moveq   #56+6,d2
         moveq   #30+6,d3
         moveq   #C_ACCENT,d4
-        bsr     fill_rect
+        jsr     fill_rect
         addq.w  #2,d0
         addq.w  #2,d1
         subq.w  #4,d2
         subq.w  #4,d3
         moveq   #C_WHITE,d4
-        bsr     fill_rect
+        jsr     fill_rect
         movem.w (sp)+,d0-d1
 .unchosen:
         moveq   #56,d2
@@ -10575,7 +10584,7 @@ render_panel:
         move.w  #ROW2_Y,d1
         moveq   #C_TEXT,d2
         moveq   #1,d3
-        bsr     draw_text
+        jsr     draw_text
         move.w  #RIGHT_X,d0
         move.w  #ROW2_Y+16,d1
         moveq   #SEG_W,d2

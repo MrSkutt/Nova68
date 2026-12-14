@@ -4,7 +4,7 @@ using System.Text;
 namespace Nova68.Core;
 
 /// <summary>The kinds of control in a form (FK_ in sdk/nova68.i).</summary>
-public enum ControlKind : byte { Label = 1, Button, Checkbox, Segments, Slider, Field, Stepper, Box }
+public enum ControlKind : byte { Label = 1, Button, Checkbox, Segments, Slider, Field, Stepper, Box, Radio, List, Popup, Progress }
 
 /// <summary>A control's flags (FF_ in sdk/nova68.i).</summary>
 [Flags]
@@ -20,11 +20,15 @@ public sealed class FormControl
     public int Y { get; set; }
     public int W { get; set; } = 80;
     public int H { get; set; } = 22;
-    /// <summary>Its text; segments' as "One|Two|Three".</summary>
+    /// <summary>Its text; segments', options', a list's and a popup's items as "One|Two|Three".</summary>
     public string Text { get; set; } = "";
     public string Name { get; set; } = "";
 
     public FormControl Copy() => (FormControl)MemberwiseClone();
+
+    /// <summary>Whether a kind's text is items, one after another in the file (segments, options, a list, a popup).</summary>
+    public static bool HasItems(ControlKind kind) =>
+        kind is ControlKind.Segments or ControlKind.Radio or ControlKind.List or ControlKind.Popup;
 }
 
 /// <summary>
@@ -32,7 +36,7 @@ public sealed class FormControl
 /// editor's), which the ROM draws and says what was pressed in (ROM_FORMDRAW, ROM_FORMHIT). Big-endian:
 /// "NFRM", version.w (1), width.w, height.w, count.w, title.l; then each control in 20 bytes: kind.b,
 /// flags.b, id.w, x.w, y.w, w.w, h.w, text.l, name.l (from the form's start, 0 none); then the texts,
-/// each ending with 0 (segments one after another, an empty one after the last).
+/// each ending with 0 (items one after another, an empty one after the last).
 /// </summary>
 public sealed class FormFile
 {
@@ -70,7 +74,7 @@ public sealed class FormFile
             {
                 Kind = kind, Flags = (ControlFlags)f[at + 1], Id = W16(at + 2),
                 X = (short)W16(at + 4), Y = (short)W16(at + 6), W = W16(at + 8), H = W16(at + 10),
-                Text = Text((int)BinaryPrimitives.ReadUInt32BigEndian(f.AsSpan(at + 12)), kind == ControlKind.Segments),
+                Text = Text((int)BinaryPrimitives.ReadUInt32BigEndian(f.AsSpan(at + 12)), FormControl.HasItems(kind)),
                 Name = Text((int)BinaryPrimitives.ReadUInt32BigEndian(f.AsSpan(at + 16)), false),
             });
         }
@@ -114,7 +118,7 @@ public sealed class FormFile
             BinaryPrimitives.WriteInt16BigEndian(out_.AsSpan(at + 6), (short)c.Y);
             BinaryPrimitives.WriteUInt16BigEndian(out_.AsSpan(at + 8), (ushort)c.W);
             BinaryPrimitives.WriteUInt16BigEndian(out_.AsSpan(at + 10), (ushort)c.H);
-            BinaryPrimitives.WriteUInt32BigEndian(out_.AsSpan(at + 12), (uint)Place(c.Text, c.Kind == ControlKind.Segments));
+            BinaryPrimitives.WriteUInt32BigEndian(out_.AsSpan(at + 12), (uint)Place(c.Text, FormControl.HasItems(c.Kind)));
             BinaryPrimitives.WriteUInt32BigEndian(out_.AsSpan(at + 16), (uint)Place(c.Name, false));
         }
         BinaryPrimitives.WriteUInt32BigEndian(out_.AsSpan(12), (uint)Place(Title, false));

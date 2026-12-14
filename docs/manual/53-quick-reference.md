@@ -434,7 +434,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `ROM_GUIHIT` | `38` | D1 = x, D2 = y, D3 = width, D4 = height, D5, D6 = a point → D0 = 1 in it |
 | `ROM_LOADAT` | `39` | A0 = a program's path, A1 = where (even), D1 = the room there |
 | `ROM_FORMDRAW` | `40` | A0 = a form (.form), A1 = its values (a long for each id, from 1) or 0, |
-| `ROM_FORMHIT` | `41` | A0 = a form, D1, D2 = a point → D0 = the id there (0 none), in its upper |
+| `ROM_FORMHIT` | `41` | A0 = a form, A1 = its values, D1, D2 = a point → D0 = the id there (0 |
 | `ROM_FORMFIND` | `42` | A0 = a form, D1 = an id → D0 = its control (CTL_…), or 0 |
 | `ROM_GFXCANVASGET` | `43` | D1 = 0 → D0 = the canvas's pixels (its top left), 1 its bytes a line, |
 | `ROM_MUSICMUTE` | `44` | D1 = the channels the song plays not heard (bit n: channel n), 0 all |
@@ -447,6 +447,10 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `ROM_MEMFREE` | `51` | A0 = a block MemAlloc gave → D0 = 0, −1 if it is not one |
 | `ROM_MEMHOOK` | `52` | A0 = what gives memory instead of the ROM (NovaOS's), or 0 |
 | `MEM_CLEAR` | `1` | (MemAlloc) the block cleared to 0 |
+| `ROM_FORMTEXT` | `53` | A0 = a form, D1 = an id, A1 = a text in place of that control's (for |
+| `ROM_GUIRADIO` | `54` | A0 = label, D1 = x, D2 = y, D5 ≠ 0 chosen → D0 = its width with the label |
+| `ROM_GUIPOPUP` | `55` | A0 = the text chosen, D1 = x, D2 = y, D3 = width, D4 = height: a popup |
+| `ROM_GUIPROGRESS` | `56` | D1 = x, D2 = y, D3 = width, D4 = height, D5 = how far, 0–1000 |
 | `FORM_MAGIC` | `0` | L  "NFRM" |
 | `FORM_VERSION` | `4` | W  1 |
 | `FORM_W` | `6` | W  its size: the window's contents |
@@ -472,6 +476,10 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `FK_FIELD` | `6` | its value: its text |
 | `FK_STEPPER` | `7` | its value a text in place of the form's |
 | `FK_BOX` | `8` | a frame round others |
+| `FK_RADIO` | `9` | options, one under another: its value the one chosen |
+| `FK_LIST` | `10` | a list: its value the one chosen (low word, $FFFF none), the first shown |
+| `FK_POPUP` | `11` | a popup: its value the one chosen (low word), its menu open (upper ≠ 0) |
+| `FK_PROGRESS` | `12` | a bar: its value how far, 0–1000 |
 | `FF_BOLD` | `1` | a label's text bold; a button: the default |
 | `FF_DIM` | `2` | a label's text less seen |
 | `FF_RIGHT` | `4` | a label's text at its right … |
@@ -557,7 +565,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `EV_TICK` | `4` | once a frame: D1 = 1 if its window is in front |
 | `EV_CLOSE` | `5` | its window closes (it may answer APP_STAY, and ask first) |
 | `EV_FILE` | `6` | a file given to it: D1 = its path ("/Music/song.mod"), D2 = 0 opened |
-| `EV_SCROLL` | `7` | the wheel over its window: D1 = steps, &gt; 0 down |
+| `EV_SCROLL` | `7` | the wheel over its window: D1 = steps, &gt; 0 down; D2, D3 = the pointer |
 | `EV_MENU` | `8` | an item of its menu (APP_MENU) chosen: D1 = its id |
 | `EV_DRAG` | `9` | each frame the button is held after a press in it: D1 = x, D2 = y |
 | `EV_LEAVE` | `10` | NovaOS makes way for a program, or starts again: save what must be |
