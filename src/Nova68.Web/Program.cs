@@ -115,7 +115,7 @@ public static partial class Program
         s_changesSeen = 0;
         s_machine.LoadRom(SystemRom.Load());
         s_machine.Host.Builder = (source, program) => ProgramBuilder.Build(source, program, [Sdk]);   // NovaOS builds Basic programs
-        s_machine.Host.SongReader = path => Nova68.Music.SongFiles.ToN68s(path);                   // and plays songs of any kind
+        s_machine.Host.SongReader = (path, tune) => Nova68.Music.SongFiles.ToN68s(path, tune);                   // and plays songs of any kind
         s_machine.Host.SoundReader = Nova68.Music.SoundFiles.Open;                                    // and MP3s, decoded here
         s_machine.Host.SongInfoReader = Nova68.Music.SongFiles.Info;
         s_machine.Host.Tracks = new Nova68.Music.TrackFiles();                                       // tracker songs for NovaOS's tracker

@@ -103,7 +103,7 @@ public class SidTests
             using var m = new Machine();
             m.LoadRom(SystemRom.Load());
             m.Host.Mount(dir);
-            m.Host.SongReader = path => SongFiles.ToN68s(path);
+            m.Host.SongReader = (path, tune) => SongFiles.ToN68s(path, tune);
             m.Reset();
             for (var i = 0; i < 60; i++) m.RunFrame();
             foreach (var key in new[] { 0x4F, 0x4F, 0x28 })
@@ -125,6 +125,118 @@ public class SidTests
             Assert.True(left.Max(Math.Abs) > 0.05f, "it is heard");
         }
         finally { Directory.Delete(dir, true); }
+    }
+
+    /// <summary>A PSID of three tunes: a saw at 220, 440 and 880 Hz, chosen by the tune's number its init is given.</summary>
+    internal static byte[] Tunes()
+    {
+        var song = Psid();
+        song[15] = 3;                                           // three tunes, the first plays
+        song[13] = 0x40;                                        // play $1040 (after the init and its tables)
+        Encoding.ASCII.GetBytes("Tunes test").CopyTo(song, 0x16);
+        var init = new byte[]
+        {
+            0xAA,                                               // TAX: the tune, from 0
+            0xA9, 0x0F, 0x8D, 0x18, 0xD4,                       // volume 15
+            0xA9, 0x00, 0x8D, 0x05, 0xD4,                       // attack and decay 0
+            0xA9, 0xF0, 0x8D, 0x06, 0xD4,                       // sustain 15
+            0xBD, 0x30, 0x10, 0x8D, 0x00, 0xD4,                 // LDA lows,X
+            0xBD, 0x33, 0x10, 0x8D, 0x01, 0xD4,                 // LDA highs,X
+            0xA9, 0x21, 0x8D, 0x04, 0xD4,                       // a saw, gate on
+            0x60,
+        };
+        var program = new byte[0x41];
+        init.CopyTo(program, 0);
+        program[0x40] = 0x60;                                   // play: RTS
+        int[] fn = [3746, 7493, 14986];                         // 220, 440 and 880 Hz × 2²⁴ / 985 248
+        for (var i = 0; i < 3; i++) { program[0x30 + i] = (byte)fn[i]; program[0x33 + i] = (byte)(fn[i] >> 8); }
+        return [.. song.AsSpan(0, 0x7C), .. program];
+    }
+
+    [Fact]
+    public void A_SIDs_tunes_are_chosen_with_SONGs_fourth_argument_and_the_players_arrows()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-tunes-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));
+        File.Copy(Path.Combine(Root(), "HD", "system", "novaos.n68"), Path.Combine(dir, "system", "novaos.n68"));
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "player.app"), Path.Combine(dir, "system", "apps", "player.app"));
+        var path = Path.Combine(dir, "saw.sid");
+        File.WriteAllBytes(path, Tunes());
+        try
+        {
+            // the stream says which tune it is, of how many; one it has not is its own first
+            foreach (var (asked, played) in new[] { (0, 1), (2, 2), (3, 3), (9, 1) })
+            {
+                var n68r = SongFiles.ToN68s(path, asked)!;
+                Assert.Equal((played, 3), (n68r[0x20] << 8 | n68r[0x21], n68r[0x22] << 8 | n68r[0x23]));
+            }
+
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.SongReader = (p, tune) => SongFiles.ToN68s(p, tune);
+            m.Reset();
+            for (var i = 0; i < 60; i++) m.RunFrame();
+            void Key(int key)
+            {
+                m.Input.KeyDown(key); m.RunFrame(); m.RunFrame();
+                m.Input.KeyUp(key); m.RunFrame(); m.RunFrame();
+            }
+            double Pitch()
+            {
+                for (var i = 0; i < 10; i++) m.RunFrame();
+                var left = new List<float>();
+                for (var i = 0; i < 30; i++)
+                {
+                    m.RunFrame();
+                    var s = m.Audio.FrameSamples;
+                    for (var k = 0; k < s.Length; k += 2) left.Add(s[k]);
+                }
+                var ups = 0;
+                for (var i = 1; i < left.Count; i++) if (left[i - 1] < 0 && left[i] >= 0) ups++;
+                return ups * (double)m.Audio.SampleRate / left.Count;
+            }
+            foreach (var key in new[] { 0x4F, 0x4F, 0x28 }) Key(key);   // the song opened: the player plays it
+            Assert.InRange(Pitch(), 210, 230);
+            Key(0x51);                                                  // ↓ the next tune
+            Assert.InRange(Pitch(), 430, 450);
+            Key(0x52); Key(0x52);                                       // ↑ ↑: before the first, the last
+            Assert.InRange(Pitch(), 860, 900);
+
+            // the fourth argument is 0 again after every command (the ROM's calls set only three)
+            m.Host.Write(HostInterface.Arg3, 2, 4);
+            Assert.Equal(2u, m.Host.Read(HostInterface.Arg3, 4));
+            m.Host.Write(HostInterface.Command, 999, 4);
+            Assert.Equal(0u, m.Host.Read(HostInterface.Arg3, 4));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_6581s_filter_opens_slowly_then_steeply_and_an_8580s_evenly()
+    {
+        Assert.Equal(220, SidStream.CutoffHz(0, false));
+        Assert.InRange(SidStream.CutoffHz(512, false), 400, 440);   // the 8580's is 3 kHz there
+        Assert.InRange(SidStream.CutoffHz(896, false), 3100, 3300);
+        Assert.Equal(18000, SidStream.CutoffHz(2047, false));
+        Assert.Equal(30 + 512 * 5.8, SidStream.CutoffHz(512, true), 6);
+
+        // a voice routed to the filter, low and band: both outputs, its cut-off the 6581's; and every
+        // voice's decay and release as the SID's
+        // play: low and band, volume 15; voice 1 routed; cut-off $40 << 3
+        byte[] play = [0xA9, 0x3F, 0x8D, 0x18, 0xD4, 0xA9, 0x01, 0x8D, 0x17, 0xD4, 0xA9, 0x40, 0x8D, 0x16, 0xD4, 0x60];
+        byte[] sid = [.. Psid().AsSpan(0, 0x7C + 0x20), .. play];
+        sid[0x77] |= 1 << 4;                                        // made for the 6581
+        var file = SidFile.Read(sid);
+        Assert.False(file.Mos8580);
+        sid[0x77] ^= 3 << 4;
+        Assert.True(SidFile.Read(sid).Mos8580);                     // (for the 8580)
+        var stream = SidStream.From(file, 0, 1);
+        var writes = stream.Frames.SelectMany(f => f).ToList();
+        Assert.Contains(writes, w => w is { Voice: 0, Register: Audio.VFilter, Value: Audio.FilterLowOut | Audio.FilterBandOut });
+        var cutoff = writes.Last(w => w is { Voice: 0, Register: Audio.VCutoff }).Value / 65536.0;
+        Assert.InRange(cutoff, 410, 430);
+        Assert.All(new[] { 0, 1, 2 }, v => Assert.Contains(writes, w => w.Voice == v && w.Register == Audio.VEnvCurve && w.Value == 1));
     }
 
     [Fact]

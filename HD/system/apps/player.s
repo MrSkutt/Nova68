@@ -14,6 +14,9 @@
 ; FFT of the last samples, its window Hann's). The sound chip copies what is heard into a ring here
 ; (AUD_TAP_…) while the scope or the spectrum is shown.
 ;
+; A SID with several tunes plays its own first; ↑ and ↓ (or a press on the display's "◀ Tune 3 of
+; 12 ▶") play the one before and after (HOST_SONG's ARG3).
+;
 ; Space plays or stops, ← and → play the song before and after, Tab shows the next view, the wheel
 ; scrolls the list.
 ;
@@ -309,6 +312,7 @@ draw_display:
         moveq   #C_GREY,d3
         moveq   #0,d4
         rom     ROM_GFXTEXT
+        bsr     draw_tunes
         tst.w   loaded                          ; a light for each channel (a voice): green while it
         beq.s   .done                           ; is heard (a sound, an MP3: none, it is the stream)
         cmp.l   #"N68P",song
@@ -341,6 +345,61 @@ draw_display:
         addq.w  #1,d7
         bra.s   .light
 .done:  rts
+
+; "◀ Tune 3 of 12 ▶" at the display's right, for a SID with several tunes (tune_x: where it starts,
+; 0 when it is not there)
+draw_tunes:
+        movem.l d0-d7/a0-a1,-(sp)
+        clr.w   tune_x
+        tst.w   loaded
+        beq     .done
+        cmp.l   #"N68R",song
+        bne     .done
+        cmp.w   #1,song+$22
+        bls     .done
+        lea     line,a1
+        lea     txt_tune,a0
+        bsr     append
+        moveq   #0,d0
+        move.w  song+$20,d0
+        bsr     number
+        lea     txt_of,a0
+        bsr     append
+        moveq   #0,d0
+        move.w  song+$22,d0
+        bsr     number
+        lea     line,a0
+        moveq   #0,d1
+        rom     ROM_GFXTEXTW                    ; → D0, its width
+        move.l  #DISP_X+DISP_W-10-5-6,d1
+        sub.l   d0,d1
+        move.l  d1,d6                           ; (where it starts)
+        moveq   #DISP_Y+22,d2
+        moveq   #C_GREY,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        moveq   #C_WHITE,d5                     ; ▶ after it and ◀ before it: a column a pixel,
+        moveq   #0,d7                           ; shorter by two each
+.arrow: move.l  #DISP_X+DISP_W-10-5,d1
+        add.l   d7,d1
+        moveq   #DISP_Y+23,d2
+        add.l   d7,d2
+        moveq   #1,d3
+        moveq   #9,d4
+        sub.l   d7,d4
+        sub.l   d7,d4
+        rom     ROM_GFXFILL
+        move.l  d6,d1
+        sub.l   #6+5-4,d1
+        sub.l   d7,d1
+        rom     ROM_GFXFILL
+        addq.l  #1,d7
+        cmp.l   #5,d7
+        blo.s   .arrow
+        sub.l   #6+5,d6
+        move.w  d6,tune_x
+.done:  movem.l (sp)+,d0-d7/a0-a1
+        rts
 
 ; The info: what the song's file says about itself, a line a row, from info_top, cut at the right
 draw_info:
@@ -1080,7 +1139,7 @@ add_all:
 press:  move.l  d1,d4                           ; x
         move.l  d2,d5                           ; y
         cmp.l   #BUTTONS_Y,d5
-        blt     none
+        blt     .display
         cmp.l   #BUTTONS_Y+BUTTON_H,d5
         bge.s   .below
         lea     form,a0                         ; a button of its form
@@ -1122,6 +1181,25 @@ press:  move.l  d1,d4                           ; x
         bhs     none
         bsr     play
         bra     redraw
+.display:                                       ; "◀ Tune 3 of 12 ▶": its left half the tune
+        moveq   #0,d0                           ; before, its right the one after
+        move.w  tune_x,d0
+        beq     none
+        cmp.l   #DISP_Y+18,d5
+        blt     none
+        cmp.l   #DISP_Y+34,d5
+        bge     none
+        cmp.l   d0,d4
+        blt     none
+        add.l   #DISP_X+DISP_W-10,d0
+        lsr.l   #1,d0
+        cmp.l   d0,d4
+        blt.s   .before
+        moveq   #1,d0
+        bra     tune_step
+.before:
+        moveq   #-1,d0
+        bra     tune_step
 
 ; The view D0 shown (the browser closed): the chip copies what is heard for the scope and the
 ; spectrum
@@ -1140,7 +1218,27 @@ toggle: tst.w   playing
         bsr     stop
         bra     redraw
 .start: move.w  cur,d0
-        bsr     play
+        bsr     replay                          ; (the tune it was at)
+        bra     redraw
+
+; The tune D0 (1 or −1) after or before the one of the SID that is loaded, round: played
+tune_step:
+        tst.w   loaded
+        beq     none
+        cmp.l   #"N68R",song
+        bne     none
+        move.w  song+$22,d1                     ; its tunes
+        cmp.w   #1,d1
+        bls     none
+        add.w   song+$20,d0
+        bgt.s   .low
+        move.w  d1,d0                           ; (before the first: the last)
+.low:   cmp.w   d1,d0
+        bls.s   .play
+        moveq   #1,d0                           ; (after the last: the first)
+.play:  move.w  d0,tune
+        move.w  cur,d0
+        bsr     replay
         bra     redraw
 
 ; The next song on the list, after the last the first; and the one before
@@ -1182,6 +1280,12 @@ key:    move.l  d3,d4
         beq     prev
         cmp.l   #KEY_RIGHT,d2
         beq     next
+        moveq   #-1,d0                          ; ↑ ↓ the tune before and after
+        cmp.l   #KEY_UP,d2
+        beq     tune_step
+        moveq   #1,d0
+        cmp.l   #KEY_DOWN,d2
+        beq     tune_step
         bra     none
 .browser:
         tst.l   d1
@@ -1477,8 +1581,10 @@ is_song_name:
 
 ; ── Played ──────────────────────────────────────────────────────────────────
 
-; Song D0 of the list made an .n68s by the host and played by the ROM (once: then the next)
-play:   movem.l d0-d1/a0,-(sp)
+; Song D0 of the list made an .n68s by the host and played by the ROM (once: then the next): its
+; own first tune; replay: the tune chosen (tune, 0 its own first)
+play:   clr.w   tune
+replay: movem.l d0-d1/a0,-(sp)
         tst.w   count
         beq     .done
         move.w  d0,cur
@@ -1500,6 +1606,9 @@ play:   movem.l d0-d1/a0,-(sp)
         move.l  (sp)+,HOST+HOST_ARG0
         move.l  #song,HOST+HOST_ARG1
         move.l  #SONG_MAX,HOST+HOST_ARG2
+        moveq   #0,d1
+        move.w  tune,d1
+        move.l  d1,HOST+HOST_ARG3
         move.l  #HOST_SONG,HOST+HOST_CMD
         move.l  HOST+HOST_RESULT,d0
         ble.s   .done
@@ -1733,6 +1842,7 @@ txt_blank:      dc.b    0
 txt_stopped:    dc.b    "Stopped",0
 txt_position:   dc.b    "Position ",0
 txt_of:         dc.b    " of ",0
+txt_tune:       dc.b    "Tune ",0
 txt_row:        dc.b    ", row ",0
 txt_music:      dc.b    "/Music/",0
 txt_top:        dc.b    "/",0
@@ -1759,6 +1869,8 @@ count:      ds.w    1                           ; the list: how many songs …
 cur:        ds.w    1                           ; … the one it is at …
 top:        ds.w    1                           ; … the first row seen
 playing:    ds.w    1                           ; 1: its song plays
+tune:       ds.w    1                           ; the tune asked for (a SID's, from 1; 0 its own first) …
+tune_x:     ds.w    1                           ; … and where "◀ Tune 3 of 12 ▶" starts (0 not shown)
 loaded:     ds.w    1                           ; 1: a song is in song (its title, its channels)
 ticks:      ds.w    1
 view:       ds.w    1                           ; V_…

@@ -144,7 +144,7 @@ public class ModuleTests
             File.WriteAllText(Path.Combine(dir, "notes.txt"), "not a song");
             using var m = new Machine();
             m.Host.Mount(dir);
-            m.Host.SongReader = path => SongFiles.ToN68s(path);
+            m.Host.SongReader = (path, tune) => SongFiles.ToN68s(path, tune);
             "song.xm\0"u8.CopyTo(m.Bus.Ram.AsSpan(0x1000));
             "notes.txt\0"u8.CopyTo(m.Bus.Ram.AsSpan(0x1100));
             int Song(uint path, uint size)
@@ -185,7 +185,7 @@ public class ModuleTests
             using var m = new Machine();
             m.LoadRom(SystemRom.Load());
             m.Host.Mount(dir);
-            m.Host.SongReader = p => SongFiles.ToN68s(p);
+            m.Host.SongReader = (p, tune) => SongFiles.ToN68s(p, tune);
             m.Host.BootPath = "play.n68";
             m.Reset();
             double sum = 0;

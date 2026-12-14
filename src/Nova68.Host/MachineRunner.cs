@@ -36,7 +36,7 @@ public static class MachineRunner
         machine.LoadRom(romPath is null ? SystemRom.Load() : File.ReadAllBytes(romPath));
         var sdk = Path.Combine(AppContext.BaseDirectory, "sdk");        // a program may ask for a source to be built (NovaOS does)
         machine.Host.Builder = (source, program) => Nova68.Basic.ProgramBuilder.Build(source, program, [sdk]);
-        machine.Host.SongReader = path => Nova68.Music.SongFiles.ToN68s(path);   // songs of any kind, as .n68s
+        machine.Host.SongReader = (path, tune) => Nova68.Music.SongFiles.ToN68s(path, tune);   // songs of any kind, as .n68s
         machine.Host.SoundReader = Nova68.Music.SoundFiles.Open;                   // and MP3s, decoded here
         machine.Host.SongInfoReader = Nova68.Music.SongFiles.Info;
         machine.Host.Tracks = new Nova68.Music.TrackFiles();                      // tracker songs for NovaOS's tracker

@@ -9,7 +9,9 @@ namespace Nova68.Music;
 /// (<see cref="SidPlayer"/>), and the SID's three voices each on one of Nova's, which were made after
 /// them: the same four waves and their combinations, ring modulation and sync from the voice before,
 /// the ADSR envelope with the SID's own times (its gate a key on and off), the filter on the voices
-/// routed to it. Nova's sound, not the SID's: as PlaySID did on the Amiga.
+/// routed to it (the outputs its mode bits name added together, its cut-off as the 6581's or the
+/// 8580's goes), the envelope's decay and release falling as the SID's do. Nova's sound, not the
+/// SID's: as PlaySID did on the Amiga.
 /// </summary>
 public static class SidStream
 {
@@ -18,6 +20,26 @@ public static class SidStream
     private static readonly double[] AttackMs = [2, 8, 16, 24, 38, 56, 68, 80, 100, 250, 500, 800, 1000, 3000, 5000, 8000];
     private static readonly double[] DecayMs = [6, 24, 48, 72, 114, 168, 204, 240, 300, 750, 1500, 2400, 3000, 9000, 15000, 24000];
     private static readonly double[] Pan = [-20, 0, 20];
+
+    /// <summary>A typical 6581's filter: its cut-off in Hz at these 11-bit settings, in between along a line.</summary>
+    private static readonly (int Setting, double Hz)[] Cutoff6581 =
+    [
+        (0, 220), (128, 230), (256, 250), (384, 300), (512, 420), (640, 780), (768, 1600), (832, 2300),
+        (896, 3200), (960, 4300), (992, 5000), (1008, 5400), (1016, 5700), (1023, 6000), (1024, 4600),
+        (1032, 4800), (1056, 5300), (1088, 6000), (1120, 6600), (1152, 7200), (1280, 9500), (1408, 12000),
+        (1536, 14500), (1664, 16000), (1792, 17100), (1920, 17700), (2047, 18000),
+    ];
+
+    /// <summary>The cut-off of the 11-bit setting <paramref name="fc"/>: the 8580's goes up evenly, the 6581's slowly, then steeply.</summary>
+    public static double CutoffHz(int fc, bool mos8580)
+    {
+        if (mos8580) return 30 + fc * 5.8;
+        var i = 1;
+        while (i < Cutoff6581.Length - 1 && Cutoff6581[i].Setting < fc) i++;
+        var (s0, f0) = Cutoff6581[i - 1];
+        var (s1, f1) = Cutoff6581[i];
+        return s1 == s0 ? f1 : f0 + (f1 - f0) * Math.Clamp((fc - s0) / (double)(s1 - s0), 0, 1);
+    }
 
     /// <summary>A song played this long when HVSC's list of lengths does not know it.</summary>
     public const double DefaultSeconds = 180, MostSeconds = 600;
@@ -32,7 +54,7 @@ public static class SidStream
         var player = new SidPlayer(sid, song);
         var title = sid.Author.Length > 0 ? $"{sid.Name} – {sid.Author}" : sid.Name;
         if (sid.Songs > 1) title += $" ({song}/{sid.Songs})";
-        var stream = new RegisterStream { Title = title, Voices = 3, Rate = player.Rate, LoopFrame = 0 };
+        var stream = new RegisterStream { Title = title, Voices = 3, Rate = player.Rate, LoopFrame = 0, Tune = song, Tunes = sid.Songs };
         var frames = (int)Math.Ceiling(Math.Clamp(seconds, 1, MostSeconds) * player.Rate);
         var written = new Dictionary<(int, uint), uint>();
         var gate = new bool[3];
@@ -53,7 +75,7 @@ public static class SidStream
             }
             if (f == 0)
                 for (var v = 0; v < 3; v++)
-                    for (var reg = Audio.VPitch; reg <= Audio.VLfo2Delay + 8; reg += 4)
+                    for (var reg = Audio.VPitch; reg <= Audio.VEnvCurve; reg += 4)
                         if (reg != Audio.VSamplePos + 4)
                             Set(v, reg, reg switch
                             {
@@ -66,6 +88,7 @@ public static class SidStream
                                 Audio.VEchoTime => Fixed(300),
                                 Audio.VSampleNote => Fixed(60),
                                 Audio.VSampleRate => 44100,
+                                Audio.VEnvCurve => 1,
                                 _ => 0,
                             });
 
@@ -73,9 +96,9 @@ public static class SidStream
             var mode = s[0x18] >> 4 & 7;
             var voice3Off = (s[0x18] & 0x80) != 0;
             var routed = s[0x17] & 7;
-            var cutoff = 30 + ((s[0x16] << 3) | (s[0x15] & 7)) * 5.8;
-            var resonance = (s[0x17] >> 4) / 15.0 * 70;
-            var filterMode = (mode & 1) != 0 ? 1u : (mode & 2) != 0 ? 3u : (mode & 4) != 0 ? 2u : 0u;   // low, band, high
+            var cutoff = CutoffHz((s[0x16] << 3) | (s[0x15] & 7), sid.Mos8580);
+            // its Q from 0.707 to 1.707, as Nova's resonance (k = 1 / Q = 2 − 2 · resonance)
+            var resonance = 100 * (1 - 0.5 / (0.707 + (s[0x17] >> 4) / 15.0));
 
             for (var v = 0; v < 3; v++)
             {
@@ -96,11 +119,12 @@ public static class SidStream
                     7 => Audio.Wave.PulseSawTriangle,
                     _ => Audio.Wave.Noise,
                 };
+                // noise with another wave: their bits ANDed, and the noise's own soon all clear: silent
                 var filtered = (routed >> v & 1) != 0;
-                var heard = waves != 0 && freq != 0 && !test
+                var heard = waves != 0 && freq != 0 && !test && waves <= 8
                     && !(waves == 4 && (pw == 0 || pw >= 4095))    // a pulse always high or low: no sound
                     && !(v == 2 && voice3Off && !filtered)
-                    && !(filtered && filterMode == 0);             // routed to the filter, with no mode: silent
+                    && !(filtered && mode == 0);                   // routed to the filter, with no mode: silent
 
                 Set(v, Audio.VWave, (uint)wave);
                 Set(v, Audio.VPitch, Fixed(Semitones(freq * player.Clock / 16777216.0)));
@@ -115,7 +139,7 @@ public static class SidStream
                 var ring = (control & 4) != 0 && (waves & 1) != 0 ? before : 0;
                 var sync = (control & 2) != 0 ? before : 0;
                 Set(v, Audio.VModSource, ring | sync << 8);
-                Set(v, Audio.VFilter, filtered ? filterMode : 0);
+                Set(v, Audio.VFilter, filtered ? (uint)mode << 4 : 0);   // its low, band and high outputs
                 if (filtered)
                 {
                     Set(v, Audio.VCutoff, Fixed(cutoff));

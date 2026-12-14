@@ -65,7 +65,7 @@ public class YmTests
             using var m = new Machine();
             m.LoadRom(SystemRom.Load());
             m.Host.Mount(dir);
-            m.Host.SongReader = path => SongFiles.ToN68s(path);
+            m.Host.SongReader = (path, tune) => SongFiles.ToN68s(path, tune);
             m.Reset();
             for (var i = 0; i < 60; i++) m.RunFrame();
             foreach (var key in new[] { 0x4F, 0x4F, 0x28 })    // the second icon, opened
