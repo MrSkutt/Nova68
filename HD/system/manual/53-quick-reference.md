@@ -584,6 +584,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `APP_QUIT` | `128` | close window A0 (its number, NI_LIST's) as its close button does: |
 | `APP_FRONT` | `256` | bring window A0 (its number) to the front, out of the Dock |
 | `APP_LINE` | `512` | (with APP_EDIT) A1 = the line to show, from 1 |
+| `APP_RESIZE` | `1024` | my window's contents this size: A1 = the width in its upper word, the |
 | `NI_MAGIC` | `0` | L  "NOSI" |
 | `NI_VERSION` | `4` | W  3 |
 | `NI_WINDOWS` | `6` | W  the windows' entries at NI_LIST (window n is entry n) |

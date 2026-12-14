@@ -2541,8 +2541,16 @@ public class NovaOSTests
     }
 
     [Fact]
-    public void The_gallerys_apps_are_the_ones_their_sources_build()
+    public void The_example_apps_are_the_ones_their_sources_build()
     {
+        var pages = Path.Combine(Root(), "HD", "examples", "apps", "pages");
+        var pagesBuilt = Path.Combine(Path.GetTempPath(), $"nova68-pages-{Guid.NewGuid():N}.app");
+        try
+        {
+            Assert.Null(Nova68.Basic.ProgramBuilder.Build(Path.Combine(pages, "pages.bas"), pagesBuilt, [Path.Combine(Root(), "sdk")]));
+            Assert.Equal(File.ReadAllBytes(Path.Combine(pages, "pages.app")), File.ReadAllBytes(pagesBuilt));
+        }
+        finally { File.Delete(pagesBuilt); }
         var folder = Path.Combine(Root(), "HD", "examples", "apps", "gallery");
         var options = new AssemblerOptions();
         options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
@@ -2556,6 +2564,65 @@ public class NovaOSTests
             Assert.Equal(File.ReadAllBytes(Path.Combine(folder, "gallery.app")), File.ReadAllBytes(built));
         }
         finally { File.Delete(built); }
+    }
+
+    [Fact]
+    public void A_Basic_app_shows_its_other_forms_with_FORM_each_keeping_its_values_the_window_their_size()
+    {
+        var folder = Path.Combine(Root(), "HD", "examples", "apps", "pages");
+        var dir = DriveWith("pages.bas", File.ReadAllBytes(Path.Combine(folder, "pages.bas")));
+        foreach (var form in new[] { "pages.form", "converter.form", "dice.form" })
+            File.Copy(Path.Combine(folder, form), Path.Combine(dir, form));
+        Assert.Null(Nova68.Basic.ProgramBuilder.Build(Path.Combine(dir, "pages.bas"), Path.Combine(dir, "pages.app"), [Path.Combine(Root(), "sdk")]));
+        try
+        {
+            using var m = Boot(dir, "pages.app", frames: 90);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Click(int x, int y)
+            {
+                var (top, left) = TrackerOrigin(m);
+                m.Input.MouseMove(left + x, top + y); Frames(20);
+                m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6);
+            }
+            (int W, int H) Size()                                       // the window in front's contents
+            {
+                var sym = NovaSymbols.Value;
+                uint At(string name) => 0x100000 + (uint)sym[name];
+                var front = m.Bus.Read8(At("zorder") + m.Bus.Read16(At("zcount")) - 1u);
+                var w = At("wins") + front * (uint)sym["W_SIZE"];
+                return (m.Bus.Read16(w + (uint)sym["W_W"]) - 2, m.Bus.Read16(w + (uint)sym["W_H"]) - (int)sym["TITLE_H"] - 1);
+            }
+            bool Shows(string text)
+            {
+                var ram = m.Bus.Ram;
+                var key = System.Text.Encoding.ASCII.GetBytes(text + "\0");
+                for (var i = 0x100000; i < ram.Length - key.Length; i++)
+                    if (ram[i] == key[0] && ram.AsSpan(i, key.Length).SequenceEqual(key)) return true;
+                return false;
+            }
+            Assert.Equal((240, 132), Size());                           // the menu
+            Click(66, 48);                                              // Converter: its form, the window its size
+            Assert.Equal((280, 120), Size());
+            Click(130, 25);                                             // its field typed into
+            m.Input.Text("100"); Frames(6);
+            Assert.True(Shows("100 C is 212 F"), "converted");
+            Click(232, 95);                                             // Back: the menu again, told where it was
+            Assert.Equal((240, 132), Size());
+            Assert.True(Shows("Last used: converter.form"), "FORM$");
+            Click(66, 48);                                              // the converter again: its field as it was
+            Click(130, 25);
+            m.Input.Text("0"); Frames(6);
+            Assert.True(Shows("1000 C is 1832 F"), "kept");
+            Click(232, 95);
+            Click(174, 48);                                             // Dice: rolled, and the menu's label told
+            Assert.Equal((220, 200), Size());
+            Click(60, 26);
+            Assert.True(Shows("1 rolls of the dice"), "another form's control");
+            Click(168, 173);                                            // its Back: the same PROC
+            Assert.Equal((240, 132), Size());
+            Assert.True(Shows("Last used: dice.form"), "shared Back");
+        }
+        finally { Directory.Delete(dir, true); }
     }
 
     // NovaOS's symbols (its window table and the like), as its source has them

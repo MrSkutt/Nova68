@@ -97,7 +97,7 @@ public sealed class CodeGen
             // An app: NovaOS's header, then its main program, which runs as its window opens and returns
             Emit("        dc.l    \"NAPP\"");
             Emit("        dc.l    rt_app_event");
-            Emit($"        dc.w    {_app.W},{_app.H}");
+            Emit($"        dc.w    {_app.First.W},{_app.First.H}");
             Emit("        dc.l    rt_app_title");
             Emit("        dc.l    RT_APP_MEMORY");
             Emit("        dc.l    0,0,0,0,0");
@@ -136,8 +136,11 @@ public sealed class CodeGen
             tail.AppendLine($"{ArrayLabel(name)}: ds.l 1");
         if (_app is not null)
         {
-            tail.AppendLine($"nb_values: ds.l {Math.Max(1, _app.Ids)}");
-            tail.AppendLine($"nb_texts: ds.b {Math.Max(1, _app.Ids) * 64}");
+            for (var k = 0; k < _app.Forms.Count; k++)
+            {
+                tail.AppendLine($"nb_values_{k}: ds.l {Math.Max(1, _app.Forms[k].Ids)}");
+                tail.AppendLine($"nb_texts_{k}: ds.b {Math.Max(1, _app.Forms[k].Ids) * 64}");
+            }
             tail.AppendLine("        even");
             tail.AppendLine("nb_room: ds.l 1");     // the last: its memory (APP_MEMORY) from here
         }
@@ -153,25 +156,95 @@ public sealed class CodeGen
     private void Emit(string asm) => _text.Add((asm, _line));
 
     // ── An app (APP "x.form") ────────────────────────────────────────
-    // The program is an app NovaOS runs in a window: its form is its window, read here as it is
-    // compiled. Each control with a name and an id is a constant, ID_NAME (as the form designer's
-    // x_form.i names it for assembler), and PROC Name_Click is called when it is pressed.
+    // The program is an app NovaOS runs in a window: its window is its form, read here as it is
+    // compiled, and FORM "y.form" shows another of its forms there (each FORM's form is read too).
+    // Each control with a name is a constant, ID_NAME (as the form designer's x_form.i names it for
+    // assembler; a later form's number in its upper word), and PROC Name_Click is called when it is
+    // pressed. A name more than one form has is the control of that name in the form shown: ID_NAME
+    // has $FFFF in its upper word and the name's number in its lower, and its PROCs are shared.
 
-    private sealed record AppForm(string Path, int W, int H, int Ids, List<(int Id, string Name)> Controls);
-    private AppForm? _app;
+    private sealed record AppForm(string Path, string File, int W, int H, int Ids, List<(int Id, string Name)> Controls);
+
+    private sealed class AppForms
+    {
+        public List<AppForm> Forms { get; } = [];
+        public Dictionary<string, int> Ids { get; } = [];    // a control's name (as IdName has it) → its id, as the program has it
+        public List<string> Shared { get; } = [];            // the names more than one form has
+        public AppForm First => Forms[0];
+    }
+
+    private AppForms? _app;
 
     private static string IdName(string name) =>
         string.Concat(name.ToUpperInvariant().Select(ch => char.IsAsciiLetterOrDigit(ch) ? ch : '_'));
 
+    /// <summary>Every statement, those in PROCs and in blocks too.</summary>
+    private static IEnumerable<Stmt> AllStatements(IEnumerable<Stmt> stmts)
+    {
+        foreach (var s in stmts)
+        {
+            yield return s;
+            IEnumerable<List<Stmt>> bodies = s is ProcDef p ? [p.Body] : BodiesOf(s);
+            foreach (var body in bodies)
+                foreach (var t in AllStatements(body)) yield return t;
+        }
+    }
+
     private void ReadApp()
     {
         var apps = _program.Statements.OfType<CommandStmt>().Where(c => c.Name == "APP").ToList();
-        if (apps.Count == 0) return;
+        var forms = AllStatements(_program.Statements).OfType<CommandStmt>().Where(c => c.Name == "FORM").ToList();
+        if (apps.Count == 0)
+        {
+            if (forms.Count > 0) throw new BasicError(forms[0].Line, "FORM is for an app: APP \"window.form\" first");
+            return;
+        }
         var a = apps[0];
         if (apps.Count > 1) throw new BasicError(apps[1].Line, "A program has one APP");
         if (a.Args.Count != 1 || a.Args[0] is not StrExpr file)
             throw new BasicError(a.Line, "APP needs its form's file, for example APP \"window.form\"");
-        var path = System.IO.Path.Combine(_dir, file.Value);
+        _app = new AppForms();
+        _app.Forms.Add(ReadForm(a.Line, file.Value));
+        foreach (var f in forms)
+        {
+            if (f.Args.Count != 1 || f.Args[0] is not StrExpr other)
+                throw new BasicError(f.Line, "FORM needs a form's file, for example FORM \"settings.form\"");
+            if (FormIndex(f.Line, other.Value) < 0) _app.Forms.Add(ReadForm(f.Line, other.Value));
+        }
+        // each name: its form and id, or, in more than one form, the one in the form shown
+        var where = new Dictionary<string, List<(int Form, int Id)>>();
+        for (var k = 0; k < _app.Forms.Count; k++)
+            foreach (var (id, name) in _app.Forms[k].Controls)
+            {
+                var key = IdName(name);
+                if (!where.TryGetValue(key, out var list)) where[key] = list = [];
+                if (list.All(w => w.Form != k)) list.Add((k, id));
+            }
+        foreach (var (key, list) in where)
+        {
+            int id;
+            if (list.Count == 1) id = list[0].Form << 16 | list[0].Id;
+            else
+            {
+                id = unchecked((int)0xFFFF0000) | _app.Shared.Count;
+                _app.Shared.Add(key);
+            }
+            _app.Ids[key] = id;
+            _program.Constants["ID_" + key] = new NumExpr(a.Line, id, true);
+        }
+    }
+
+    /// <summary>The app's form of that file's number among its forms, or −1.</summary>
+    private int FormIndex(int line, string file)
+    {
+        var path = System.IO.Path.GetFullPath(System.IO.Path.Combine(_dir, file));
+        return _app!.Forms.FindIndex(f => string.Equals(f.Path, path, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>A form of the app's, read: its size, its ids, its controls with names.</summary>
+    private AppForm ReadForm(int line, string file)
+    {
+        var path = System.IO.Path.GetFullPath(System.IO.Path.Combine(_dir, file));
         byte[] f;
         try
         {
@@ -179,15 +252,15 @@ public sealed class CodeGen
         }
         catch (IOException)
         {
-            throw new BasicError(a.Line, $"{file.Value} could not be read");
+            throw new BasicError(line, $"{file} could not be read");
         }
         catch (UnauthorizedAccessException)
         {
-            throw new BasicError(a.Line, $"{file.Value} could not be read");
+            throw new BasicError(line, $"{file} could not be read");
         }
         int W(int at) => f[at] << 8 | f[at + 1];
         if (f.Length < 16 || f[0] != 'N' || f[1] != 'F' || f[2] != 'R' || f[3] != 'M')
-            throw new BasicError(a.Line, $"{file.Value} is not a form");
+            throw new BasicError(line, $"{file} is not a form");
         var controls = new List<(int, string)>();
         var ids = 0;
         for (var i = 0; i < W(10) && 16 + (i + 1) * 20 <= f.Length; i++)
@@ -201,38 +274,53 @@ public sealed class CodeGen
             var n = Encoding.UTF8.GetString(f, name, (end < 0 ? f.Length : end) - name);
             if (n.Length == 0) continue;
             controls.Add((id, n));
-            _program.Constants["ID_" + IdName(n)] = new NumExpr(a.Line, id, true);
         }
-        _app = new AppForm(path, W(6), W(8), ids, controls);
+        return new AppForm(path, file, W(6), W(8), ids, controls);
     }
 
     /// <summary>
-    /// An app's form, and for each id the PROCs it calls: its press's (Name_Click), a field's change and
-    /// Return (Name_Change, Name_Enter), a stepper's sides (Name_Up, Name_Down); and PROC Tick's.
+    /// The app's forms, each with its descriptor (nb_fds, FD_… in basic/app.s): the form, its values and
+    /// texts, its ids, for each id the PROCs it calls (its press's Name_Click, a field's change and Return,
+    /// a stepper's sides Name_Up and Name_Down), its file's name, and for each name more than one form
+    /// has its id in it; then PROC Tick's and PROC Key's.
     /// </summary>
     private void AppData(StringBuilder tail)
     {
         var app = _app!;
-        tail.AppendLine($"nb_ctl_count equ {app.Ids}");
-        tail.AppendLine($"nb_form: incbin \"{app.Path.Replace("\\", "/")}\"");
-        tail.AppendLine("        even");
-        foreach (var (table, suffix) in new[] { ("nb_clicks", "_CLICK"), ("nb_changes", "_CHANGE"), ("nb_enters", "_ENTER"),
-                     ("nb_ups", "_UP"), ("nb_downs", "_DOWN") })
+        tail.AppendLine($"nb_form_count equ {app.Forms.Count}");
+        tail.AppendLine($"nb_shared_count equ {app.Shared.Count}");
+        tail.AppendLine("nb_fds:");
+        for (var k = 0; k < app.Forms.Count; k++)
+            tail.AppendLine($"        dc.l    nb_form_{k},nb_values_{k},nb_texts_{k},{app.Forms[k].Ids},nb_clicks_{k},nb_changes_{k},nb_enters_{k},nb_ups_{k},nb_downs_{k},nb_fname_{k},nb_shared_{k}");
+        for (var k = 0; k < app.Forms.Count; k++)
         {
-            tail.Append(table + ":");
-            for (var id = 1; id <= Math.Max(1, app.Ids); id++)
+            var form = app.Forms[k];
+            tail.AppendLine($"nb_form_{k}: incbin \"{form.Path.Replace("\\", "/")}\"");
+            tail.AppendLine("        even");
+            foreach (var (table, suffix) in new[] { ("nb_clicks", "_CLICK"), ("nb_changes", "_CHANGE"), ("nb_enters", "_ENTER"),
+                         ("nb_ups", "_UP"), ("nb_downs", "_DOWN") })
             {
-                var proc = app.Controls.Where(c => c.Id == id).Select(c => IdName(c.Name) + suffix)
-                    .FirstOrDefault(p => _procs.TryGetValue(p, out var d) && !d.IsFunction && d.Params.Count == 0);
-                tail.AppendLine($"        dc.l    {(proc is null ? "0" : ProcLabel(proc))}");
+                tail.Append($"{table}_{k}:");
+                for (var id = 1; id <= Math.Max(1, form.Ids); id++)
+                {
+                    var proc = form.Controls.Where(c => c.Id == id).Select(c => IdName(c.Name) + suffix)
+                        .FirstOrDefault(p => _procs.TryGetValue(p, out var d) && !d.IsFunction && d.Params.Count == 0);
+                    tail.AppendLine($"        dc.l    {(proc is null ? "0" : ProcLabel(proc))}");
+                }
             }
+            tail.Append($"nb_shared_{k}:");
+            if (app.Shared.Count == 0) tail.AppendLine("        dc.w    0");
+            foreach (var name in app.Shared)
+                tail.AppendLine($"        dc.w    {form.Controls.Where(c => IdName(c.Name) == name).Select(c => c.Id).FirstOrDefault()}");
+            tail.AppendLine($"nb_fname_{k}: dc.b    \"{System.IO.Path.GetFileName(form.File).Replace("\"", "")}\",0");
+            tail.AppendLine("        even");
         }
         tail.AppendLine($"nb_tick: dc.l    {(_procs.TryGetValue("TICK", out var t) && !t.IsFunction && t.Params.Count == 0 ? ProcLabel("TICK") : "0")}");
         // PROC Key(C%, K%): the character typed, or the key pressed (two whole numbers)
-        var key = _procs.TryGetValue("KEY", out var k) && !k.IsFunction && k.Params.Count == 2
-            && k.Params.All(p => TypeOfName(p) == BType.Int);
+        var key = _procs.TryGetValue("KEY", out var k2) && !k2.IsFunction && k2.Params.Count == 2
+            && k2.Params.All(p => TypeOfName(p) == BType.Int);
         if (_procs.ContainsKey("KEY") && !key)
-            _errors.Add(new BasicError(k!.Line, "PROC Key takes two whole numbers: PROC Key(C%, K%)"));
+            _errors.Add(new BasicError(k2!.Line, "PROC Key takes two whole numbers: PROC Key(C%, K%)"));
         tail.AppendLine($"nb_keyproc: dc.l    {(key ? ProcLabel("KEY") : "0")}");
     }
     private string Label() => $"nb_{++_unique}";
@@ -268,8 +356,8 @@ public sealed class CodeGen
         var dot = name.IndexOf('.');
         var (control, property) = (name[..dot], name[(dot + 1)..]);
         if (_app is null) throw new BasicError(line, $"{name}: a control's property is for an app (APP \"window.form\" first)");
-        var c = _app.Controls.Where(c => IdName(c.Name) == control).Select(c => (int?)c.Id).FirstOrDefault()
-            ?? throw new BasicError(line, $"The form has no control named {control}");
+        if (!_app.Ids.TryGetValue(control, out var c))
+            throw new BasicError(line, _app.Forms.Count == 1 ? $"The form has no control named {control}" : $"No form of the app has a control named {control}");
         return property switch
         {
             "TEXT" => (c, BType.Str),
@@ -1373,6 +1461,15 @@ public sealed class CodeGen
                 break;
             case "APP":
                 break;
+            case "FORM":
+                // FORM "settings.form": another of the app's forms in its window (read as it is compiled)
+                if (_app is null || c.Args is not [StrExpr shown]) Error(c.Line, "FORM needs a form's file, for example FORM \"settings.form\", in an app");
+                else
+                {
+                    Emit($"        move.l  #{FormIndex(c.Line, shown.Value)},d0");
+                    Emit("        bsr     rt_form_show");
+                }
+                break;
             case "CONTROL TEXT":
                 if (_app is null) Error(c.Line, "CONTROL is for an app: APP \"window.form\" first");
                 Need(2);
@@ -1779,7 +1876,7 @@ public sealed class CodeGen
         ["LEFT$"] = BType.Str, ["RIGHT$"] = BType.Str, ["MID$"] = BType.Str, ["CHR$"] = BType.Str, ["STR$"] = BType.Str,
         ["HEX$"] = BType.Str, ["HEX"] = BType.Str, ["UPPER$"] = BType.Str, ["LOWER$"] = BType.Str, ["SPACE$"] = BType.Str,
         ["STRING$"] = BType.Str, ["TRIM$"] = BType.Str, ["REPEAT$"] = BType.Str, ["REPLACE$"] = BType.Str,
-        ["WORD$"] = BType.Str, ["INKEY$"] = BType.Str, ["CONTROL"] = BType.Int, ["CONTROL$"] = BType.Str,
+        ["WORD$"] = BType.Str, ["INKEY$"] = BType.Str, ["CONTROL"] = BType.Int, ["CONTROL$"] = BType.Str, ["FORM$"] = BType.Str,
         ["KEYCODE"] = BType.Int,
         ["KEYSTATE"] = BType.Int, ["JOYSTATE"] = BType.Int, ["JOYAXIS"] = BType.Int,
         ["MOUSEX"] = BType.Int, ["MOUSEY"] = BType.Int, ["MOUSEKEY"] = BType.Int, ["MOUSEWHEEL"] = BType.Int,
@@ -1792,7 +1889,7 @@ public sealed class CodeGen
     /// <summary>Built-ins that are used without brackets.</summary>
     private static bool IsBuiltinName(string name) =>
         name is "INKEY$" or "MILLIS" or "TICKS" or "TIMER" or "TRACKPLAYING" or "TRACKPOS" or "TRACKROW" or "PI"
-            or "MOUSEX" or "MOUSEY" or "MOUSEKEY" or "MOUSEWHEEL" or "ERR$" or "ERL";
+            or "MOUSEX" or "MOUSEY" or "MOUSEKEY" or "MOUSEWHEEL" or "ERR$" or "ERL" or "FORM$";
 
     public BType TypeOf(Expr e)
     {
@@ -2316,6 +2413,11 @@ public sealed class CodeGen
                 Args(c, (BType.Int, "d0"));
                 Emit("        bsr     rt_ctl_get");
                 return BType.Int;
+            case "FORM$":
+                if (_app is null) Error(c.Line, "FORM$ is for an app: APP \"window.form\" first");
+                if (c.Args.Count > 0) Error(c.Line, "FORM$ takes no values");
+                Emit("        bsr     rt_form_name");
+                return BType.Str;
             case "CONTROL$":
                 if (_app is null) Error(c.Line, "CONTROL$ is for an app: APP \"window.form\" first");
                 Args(c, (BType.Int, "d0"));

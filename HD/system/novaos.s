@@ -262,7 +262,7 @@ again:  move.l  heap_start,heap                 ; (from here again in a new scre
         lea     VID,a5
         move.w  screen,d0
         add.w   d0,d0
-        lea     screen_modes(pc),a0
+        lea     screen_modes,a0
         move.w  (a0,d0.w),VID_MODE(a5)
         move.w  VID_WIDTH(a5),scr_w
         move.w  VID_HEIGHT(a5),scr_h
@@ -3845,7 +3845,10 @@ open_app:
         move.l  #nos_info,d2                    ; (NovaOS's information)
         moveq   #0,d3
         bsr     app_event
-        move.l  a3,a0
+        btst    #10,d0                          ; (another size asked for: APP_RESIZE)
+        beq.s   .sized
+        bsr     app_resize
+.sized: move.l  a3,a0
         bsr     render_window
         st      dirty
         bra.s   .done
@@ -4394,6 +4397,16 @@ app_answer:
         beq.s   .noquit
         bsr     app_quit
 .noquit:
+        btst    #10,d0                          ; (its window another size: drawn whole)
+        beq.s   .nosize
+        tst.w   W_FLAGS(a3)
+        beq.s   .nosize
+        bsr     app_resize
+        move.l  a3,a0
+        bsr     render_window
+        st      dirty
+        bclr    #0,d0                           ; (no need to draw it again)
+.nosize:
         btst    #3,d0
         beq.s   .norun
         bsr     app_run
@@ -4411,6 +4424,49 @@ app_answer:
         bsr     redraw_app
         st      dirty
 .done:  movem.l (sp)+,d0-d1/d7/a0
+        rts
+
+; App window A3's contents the size it asked for (APP_RESIZE, app_a1: the width in its upper word,
+; the height in its lower), as large as the screen has room for, its place moved so that all of it
+; is on the screen; not drawn
+app_resize:
+        movem.l d0-d1,-(sp)
+        move.l  app_a1,d0
+        swap    d0
+        addq.w  #2,d0                           ; its frame's width
+        cmp.w   scr_w,d0
+        ble.s   .fitw
+        move.w  scr_w,d0
+.fitw:  move.w  d0,W_W(a3)
+        move.l  app_a1,d0
+        add.w   #TITLE_H+1,d0                   ; its title bar, its edge
+        bsr     usable_bottom_d1
+        sub.w   #MENU_H,d1
+        cmp.w   d1,d0
+        ble.s   .fith
+        move.w  d1,d0
+.fith:  move.w  d0,W_H(a3)
+        move.w  scr_w,d0                        ; on the screen: as far left …
+        sub.w   W_W(a3),d0
+        cmp.w   W_X(a3),d0
+        bge.s   .fitx
+        move.w  d0,W_X(a3)
+.fitx:  bsr     usable_bottom_d1                ; … and up as it must
+        sub.w   W_H(a3),d1
+        cmp.w   W_Y(a3),d1
+        bge.s   .fity
+        cmp.w   #MENU_H,d1
+        bge.s   .up
+        moveq   #MENU_H,d1
+.up:    move.w  d1,W_Y(a3)
+.fity:  clr.w   W_ZOOMED(a3)
+        movem.l (sp)+,d0-d1
+        rts
+usable_bottom_d1:
+        move.l  d0,-(sp)
+        bsr     usable_bottom
+        move.w  d0,d1
+        move.l  (sp)+,d0
         rts
 
 ; App window A3 drawn again as it asked (APP_REDRAW): its contents only, the frame and the title
@@ -10403,9 +10459,9 @@ draw_stepper:
         add.w   #22,d0                          ; its two lines
         moveq   #1,d2
         moveq   #C_BUTTONEDGE,d4
-        bsr     fill_rect
+        jsr     fill_rect
         add.w   #STEP_W-44,d0
-        bsr     fill_rect
+        jsr     fill_rect
         movem.w (sp),d0-d1
         addq.w  #6,d1
         moveq   #C_TEXT,d5
@@ -10431,7 +10487,7 @@ render_panel:
         moveq   #TITLE_H,d1
         move.w  W_W(a3),d2
         move.w  W_H(a3),d3
-        bsr     set_clip
+        jsr     set_clip
         ; the desktop: its themes
         lea     txt_p_desktop,a0
         moveq   #20,d0
@@ -10526,7 +10582,7 @@ render_panel:
         move.w  #WELL_X+WELL_W+16,d0
         moveq   #WELL_Y+8,d1
         moveq   #C_TEXT,d2
-        bsr     draw_text
+        jsr     draw_text
         move.w  #WELL_X+WELL_W+16,d0
         moveq   #NONE_Y,d1
         moveq   #70,d2
@@ -10545,7 +10601,7 @@ render_panel:
         move.w  #ROW2_Y,d1
         moveq   #C_TEXT,d2
         moveq   #1,d3
-        bsr     draw_text
+        jsr     draw_text
         moveq   #0,d7
 .swatch:
         move.w  d7,d0
@@ -10715,7 +10771,7 @@ panel_press:
         bne.s   .notnone
         clr.w   desk_has
         clr.b   desk_pic
-        bsr     render_desktop
+        jsr     render_desktop
         bra     .changed
 .notnone:
         moveq   #0,d7                           ; an accent?
@@ -11349,7 +11405,7 @@ load_cfg:
         cmp.w   #KIND_PICTURE,W_KIND(a3)
         bne.s   .notpic
         bsr     load_picture
-        beq.s   .front
+        beq     .front
         bra.s   .gone
 .notpic:
         cmp.w   #KIND_APP,W_KIND(a3)            ; an app: loaded again, given what it kept, and
@@ -11369,7 +11425,10 @@ load_cfg:
         moveq   #1,d1
         move.l  #nos_info,d2
         bsr     app_event
-        movem.l (sp)+,d0-d2
+        btst    #10,d0                          ; (another size asked for: APP_RESIZE)
+        beq.s   .kept
+        bsr     app_resize
+.kept:  movem.l (sp)+,d0-d2
         bra     .front
 .appgone:
         lea     16(sp),sp
