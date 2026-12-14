@@ -1,7 +1,7 @@
 ; Player: NovaOS's music player, an app (see the manual's Apps).
 ;
-; NovaOS opens it when a song is double-clicked (.n68s, a tracker song, a MOD, an XM, a YM, a SID
-; or an MP3: the kinds its header's APP_TYPES lists) and gives it the song (EV_FILE): the songs in its
+; NovaOS opens it when a song is double-clicked (.n68s, a tracker song, a MOD, an XM, a YM, a SID,
+; an SNDH or an MP3: the kinds its header's APP_TYPES lists) and gives it the song (EV_FILE): the songs in its
 ; folder go on its list, that one plays, then the next. Songs, or a folder of them, dropped on its
 ; window go on the list too, and Add... shows the drive's folders to choose them from (a double-click
 ; on a song adds it, Add All the folder's songs). The host makes an .n68s of each song (HOST_SONG),
@@ -14,8 +14,8 @@
 ; FFT of the last samples, its window Hann's). The sound chip copies what is heard into a ring here
 ; (AUD_TAP_…) while the scope or the spectrum is shown.
 ;
-; A SID with several tunes plays its own first; ↑ and ↓ (or a press on the display's "◀ Tune 3 of
-; 12 ▶") play the one before and after (HOST_SONG's ARG3).
+; A SID or an SNDH with several tunes plays its own first; ↑ and ↓ (or a press on the display's
+; "◀ Tune 3 of 12 ▶") play the one before and after (HOST_SONG's ARG3).
 ;
 ; Space plays or stops, ← and → play the song before and after, Tab shows the next view, the wheel
 ; scrolls the list.
@@ -372,7 +372,7 @@ draw_tunes:
         clr.w   tune_x
         tst.w   loaded
         beq     .done
-        cmp.l   #"N68R",song
+        bsr     has_tunes
         bne     .done
         cmp.w   #1,song+$22
         bls     .done
@@ -419,6 +419,14 @@ draw_tunes:
         move.w  d6,tune_x
 .done:  movem.l (sp)+,d0-d7/a0-a1
         rts
+
+; Z set if the song loaded says which of its file's tunes it is (a stream's, a SID's, or a sound's, an
+; SNDH's: at $20, of $22)
+has_tunes:
+        cmp.l   #"N68R",song
+        beq.s   .yes
+        cmp.l   #"N68P",song
+.yes:   rts
 
 ; The info: what the song's file says about itself, a line a row, from info_top, cut at the right
 draw_info:
@@ -1244,7 +1252,7 @@ toggle: tst.w   playing
 tune_step:
         tst.w   loaded
         beq     none
-        cmp.l   #"N68R",song
+        bsr     has_tunes
         bne     none
         move.w  song+$22,d1                     ; its tunes
         cmp.w   #1,d1
@@ -1866,7 +1874,7 @@ txt_row:        dc.b    ", row ",0
 txt_music:      dc.b    "/Music/",0
 txt_top:        dc.b    "/",0
 icons_path:     dc.b    "/system/icons.bin",0
-song_exts:      dc.b    "n68s",0,"amostrk",0,"mod",0,"xm",0,"ym",0,"sid",0,"mp3",0,0    ; (APP_TYPES)
+song_exts:      dc.b    "n68s",0,"amostrk",0,"mod",0,"xm",0,"ym",0,"sid",0,"sndh",0,"mp3",0,0  ; (APP_TYPES)
 icon_pic:       incbin  "player_icon.bin"       ; 32 × 32 in NovaOS's palette (make_assets.py draws it)
         even
 form:           incbin  "player.form"           ; its buttons (the form designer's)

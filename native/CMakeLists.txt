@@ -26,7 +26,11 @@ add_library(nova68cpu SHARED
   ${MUSASHI_DIR}/m68kcpu.c
   ${MUSASHI_DIR}/m68kdasm.c
   ${MUSASHI_DIR}/softfloat/softfloat.c
-  ${GEN_DIR}/m68kops.c)
+  ${GEN_DIR}/m68kops.c
+  # a second Musashi, the Atari ST's 68000, for the host's SNDH player (st68/st68conf.h)
+  st68/st68.c
+  st68/st68cpu.c
+  st68/st68ops.c)
 
 target_include_directories(nova68cpu PRIVATE ${MUSASHI_DIR} ${GEN_DIR})
 

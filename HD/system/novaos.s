@@ -12439,6 +12439,7 @@ extensions:
         dc.b    "xm",0,I_MUSIC
         dc.b    "ym",0,I_MUSIC
         dc.b    "sid",0,I_MUSIC
+        dc.b    "sndh",0,I_MUSIC
         dc.b    0
 
 txt_m_novaos:   dc.b    "NovaOS",0

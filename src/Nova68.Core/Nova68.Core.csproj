@@ -30,7 +30,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <NativeSource Include="$(NativeDir)/CMakeLists.txt;$(NativeDir)/nova68cpu/**;$(NativeDir)/musashi/**" />
+    <NativeSource Include="$(NativeDir)/CMakeLists.txt;$(NativeDir)/nova68cpu/**;$(NativeDir)/musashi/**;$(NativeDir)/st68/**" />
     <None Include="$(NativeLibPath)" Link="$(NativeLibName)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
 
