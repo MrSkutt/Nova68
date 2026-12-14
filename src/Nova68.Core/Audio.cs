@@ -23,6 +23,8 @@ public sealed partial class Audio : IDevice
     public const int Voices = 32;
     public const uint VoiceStride = 0x100;
     public const uint GlobalBase = 0x2000;
+    /// <summary>The YM2149's registers (<see cref="Ym2149"/>): in the sound chip's block, so a register stream reaches them as voice $30's.</summary>
+    public const uint YmBase = 0x3000;
 
     // Voice registers, offset within the voice
     public const uint VCmd = 0x00;          // W: 1 key on, 2 key off, 3 silence, 4 clear the echo. R: status
@@ -95,6 +97,7 @@ public sealed partial class Audio : IDevice
 
     private readonly byte[] _ram;
     private readonly Voice[] _voices;
+    private readonly Ym2149 _ym;
     private readonly int _rate;
     private readonly double _dt;
     private readonly int _maxEcho;
@@ -127,11 +130,15 @@ public sealed partial class Audio : IDevice
         _voices = new Voice[Voices];
         for (var i = 0; i < Voices; i++)
             _voices[i] = new Voice(_maxEcho);
+        _ym = new Ym2149(ram, sampleRate);
         InitEffects();
         Reset();
     }
 
     public int SampleRate => _rate;
+
+    /// <summary>The YM2149 in the sound chip (its registers at <see cref="YmBase"/>).</summary>
+    public Ym2149 Ym => _ym;
     public int SamplesPerFrame { get; }
 
     /// <summary>The last frame's sound: <see cref="SamplesPerFrame"/> stereo pairs, left first.</summary>
@@ -144,6 +151,7 @@ public sealed partial class Audio : IDevice
     {
         foreach (var v in _voices)
             v.Reset();
+        _ym.Reset();
         _masterReg = Percent100;
         _master = 1;
         ResetEffects();
@@ -158,7 +166,12 @@ public sealed partial class Audio : IDevice
     {
         var reg = offset & ~3u;
         uint value;
-        if (reg < GlobalBase)
+        if (reg - YmBase < Ym2149.Size)
+        {
+            CatchUp();
+            value = _ym.Regs[(reg - YmBase) / 4];
+        }
+        else if (reg < GlobalBase)
         {
             var voice = (int)(reg / VoiceStride);
             var r = reg % VoiceStride;
@@ -183,6 +196,11 @@ public sealed partial class Audio : IDevice
     {
         var reg = offset & ~3u;
         CatchUp();
+        if (reg - YmBase < Ym2149.Size)
+        {
+            _ym.Write(reg - YmBase, Merge(_ym.Regs[(reg - YmBase) / 4], offset, value, size));
+            return;
+        }
         if (reg < GlobalBase)
         {
             var v = _voices[reg / VoiceStride];
@@ -439,6 +457,9 @@ public sealed partial class Audio : IDevice
                 delR += r * v.DelaySend;
             }
         }
+        _ym.Next(out var ymLeft, out var ymRight);
+        left += ymLeft;
+        right += ymRight;
         if (_sendingVoices > 0 || _effectTail > 0 || StreamPlaying)
             Effects(ref left, ref right, revL, revR, delL, delR);
     }

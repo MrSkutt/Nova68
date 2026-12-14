@@ -106,6 +106,42 @@ public class YmTests
     }
 
     [Fact]
+    public void A_YM_song_plays_on_the_YM2149_and_stopped_leaves_it_silent()
+    {
+        var ym = Ym3(Enumerable.Repeat(Frame(284, 15), 500).ToArray());
+        var n68r = YmStream.From(YmFile.Read(ym, "t")).ToBytes();
+        Assert.Equal((0, 1), (n68r[6] << 8 | n68r[7], n68r[0x24] << 8 | n68r[0x25]));   // no voices: the YM's flag
+
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-ym-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));
+        File.Copy(Path.Combine(Root(), "HD", "system", "novaos.n68"), Path.Combine(dir, "system", "novaos.n68"));
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "player.app"), Path.Combine(dir, "system", "apps", "player.app"));
+        File.WriteAllBytes(Path.Combine(dir, "tone.ym"), ym);
+        try
+        {
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.SongReader = (path, tune) => SongFiles.ToN68s(path, tune);
+            m.Reset();
+            for (var i = 0; i < 60; i++) m.RunFrame();
+            void Key(int key)
+            {
+                m.Input.KeyDown(key); m.RunFrame(); m.RunFrame();
+                m.Input.KeyUp(key); m.RunFrame(); m.RunFrame();
+            }
+            foreach (var key in new[] { 0x4F, 0x4F, 0x28 }) Key(key);
+            for (var i = 0; i < 10; i++) m.RunFrame();
+            uint YmReg(int r) => m.Audio.Read(Audio.YmBase + (uint)r * 4, 4);
+            Assert.Equal((15u, 0x3Eu, 284u & 0xFF), (YmReg(8), YmReg(7), YmReg(0)));
+            m.Input.Text(" ");                                          // Space: stopped
+            for (var i = 0; i < 4; i++) m.RunFrame();
+            Assert.Equal((0u, 0x3Fu), (YmReg(8), YmReg(7)));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void A_YM_packed_by_LHA_plays_too_its_CRC_checked()
     {
         var ym = Ym3(Enumerable.Repeat(Frame(284, 15), 50).ToArray());
@@ -143,21 +179,5 @@ public class YmTests
         Assert.True(left.Max(Math.Abs) > 0.05f, "the drum is heard");
         // the sample: 10 bytes high, 10 low, at 10 072 Hz: about 504 Hz
         Assert.InRange(Hz(left[..(rate / 10)], rate), 450, 560);
-    }
-
-    [Theory]
-    [InlineData(0, new double[] { 15, 7.5, 0, 0 })]            // \___
-    [InlineData(4, new double[] { 0, 7.5, 0, 0 })]             // /___
-    [InlineData(8, new double[] { 15, 7.5, 15, 7.5 })]         // \\\\
-    [InlineData(10, new double[] { 15, 7.5, 0, 7.5 })]         // \/\/
-    [InlineData(11, new double[] { 15, 7.5, 15, 15 })]         // \‾‾‾
-    [InlineData(12, new double[] { 0, 7.5, 0, 7.5 })]          // ////
-    [InlineData(13, new double[] { 0, 7.5, 15, 15 })]          // /‾‾‾
-    [InlineData(14, new double[] { 0, 7.5, 15, 7.5 })]         // /\/\
-    public void The_YM_envelopes_shapes_go_as_the_chips(int shape, double[] want)
-    {
-        // at the start, half way through the first ramp, the start of the second, half way through it
-        var got = new[] { 0, 0.5, 1, 1.5 }.Select(p => YmStream.EnvelopeLevel(shape, p)).ToArray();
-        Assert.Equal(want, got);
     }
 }

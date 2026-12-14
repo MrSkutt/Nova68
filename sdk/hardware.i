@@ -203,6 +203,21 @@ AUD_REVERB_SEND equ     $B0             ; percent of the voice sent to the rever
 AUD_DELAY_SEND  equ     $B4             ; percent of the voice sent to the delay
 AUD_ENV_CURVE   equ     $B8             ; 0 decay and release straight, 1 as the SID's (fast, then slower)
 
+; The YM2149 (the Atari ST's chip), in the sound chip's block at AUD + AUD_YM. All registers are longs.
+AUD_YM          equ     $3000           ; + n * 4: the chip's register n (0–15), bits 0–7 (R13: the
+                                        ;   envelope starts again whenever it is written)
+AUD_YM_CLOCK    equ     $3040           ; Hz (integer), 2000000 (the ST's) after reset
+AUD_YM_VOLUME   equ     $3044           ; percent, 100
+AUD_YM_PAN      equ     $3048           ; percent, -100 left – 100 right: A, B and C a long each (0)
+AUD_YM_FX       equ     $3060           ; + channel * $10: YMFX_* (integer; a digidrum written starts again)
+AUD_YM_FX_RATE  equ     $3064           ;   its rate, Hz (the MFP timer's that ST players used)
+AUD_YM_FX_ADDR  equ     $3068           ;   a digidrum: its address in RAM (signed 8 bits) …
+AUD_YM_FX_LEN   equ     $306C           ;   … and its length in bytes
+YMFX_NONE       equ     0
+YMFX_SID        equ     1               ; a SID voice: the channel's level on and off at the rate
+YMFX_DRUM       equ     2               ; a digidrum: the channel's level a sample at the rate, once
+YMFX_SYNC       equ     3               ; a sync buzzer: the envelope starts again at the rate
+
 AUD_GLOBAL      equ     $2000
 AUD_RATE        equ     $00             ; R: sample rate, Hz (integer)
 AUD_MASTER      equ     $04             ; percent

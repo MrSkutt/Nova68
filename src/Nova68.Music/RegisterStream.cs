@@ -19,6 +19,8 @@ public sealed class RegisterStream
     public int LoopFrame;
     /// <summary>Which of its file's tunes it is (from 1), and how many there are: a SID's (0, 0: a file of one).</summary>
     public int Tune, Tunes;
+    /// <summary>It plays on the YM2149 (its writes to voice $30's place): its flag at $24.</summary>
+    public bool Ym;
     public readonly List<List<Write>> Frames = [];
     /// <summary>8-bit signed samples the writes may name (Write.Sample), put in the song.</summary>
     public readonly List<sbyte[]> Samples = [];
@@ -46,6 +48,7 @@ public sealed class RegisterStream
         U32(Math.Clamp(LoopFrame, 0, Math.Max(0, Frames.Count - 1)));
         U16(Tune);                                                 // $20 the tune, of $22 its file's
         U16(Tunes);
+        U16(Ym ? 1 : 0);                                           // $24 flags: bit 0 the YM
         while (w.Count < 0x28) w.Add(0);
         U32(HeaderSize);                                           // $28 the title
         while (w.Count < HeaderSize) w.Add(0);

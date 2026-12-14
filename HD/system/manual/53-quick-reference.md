@@ -193,6 +193,18 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `AUD_REVERB_SEND` | `$B0` | percent of the voice sent to the reverb |
 | `AUD_DELAY_SEND` | `$B4` | percent of the voice sent to the delay |
 | `AUD_ENV_CURVE` | `$B8` | 0 decay and release straight, 1 as the SID's (fast, then slower) |
+| `AUD_YM` | `$3000` | + n * 4: the chip's register n (0–15), bits 0–7 (R13: the |
+| `AUD_YM_CLOCK` | `$3040` | Hz (integer), 2000000 (the ST's) after reset |
+| `AUD_YM_VOLUME` | `$3044` | percent, 100 |
+| `AUD_YM_PAN` | `$3048` | percent, -100 left – 100 right: A, B and C a long each (0) |
+| `AUD_YM_FX` | `$3060` | + channel * $10: YMFX_* (integer; a digidrum written starts again) |
+| `AUD_YM_FX_RATE` | `$3064` | its rate, Hz (the MFP timer's that ST players used) |
+| `AUD_YM_FX_ADDR` | `$3068` | a digidrum: its address in RAM (signed 8 bits) … |
+| `AUD_YM_FX_LEN` | `$306C` | … and its length in bytes |
+| `YMFX_NONE` | `0` |  |
+| `YMFX_SID` | `1` | a SID voice: the channel's level on and off at the rate |
+| `YMFX_DRUM` | `2` | a digidrum: the channel's level a sample at the rate, once |
+| `YMFX_SYNC` | `3` | a sync buzzer: the envelope starts again at the rate |
 | `AUD_GLOBAL` | `$2000` |  |
 | `AUD_RATE` | `$00` | R: sample rate, Hz (integer) |
 | `AUD_MASTER` | `$04` | percent |

@@ -157,3 +157,30 @@ The chip can copy what it plays, as it is heard (the voices, the stream and the 
 | $2068 | TAP_POS | integer | Where the next sample goes: the newest is just before it. Can be written | 0 |
 
 At 48 000 samples a second, a frame adds 800 samples: a ring of 2048 holds the last two and a half frames.
+
+## The YM2149
+
+Beside its voices the sound chip has a YM2149, the Atari ST's sound chip (General Instrument's AY-3-8910 as Yamaha made it), as the ST has it: three square waves, a noise and an envelope, each channel at one of 16 levels or at the envelope's (32 steps, 1.5 dB apart), its tone and the noise mixed in or not. It runs at its own clock, 2 MHz as on the ST, and is mixed with the voices after them; like the real one, what it puts out never goes below 0, so that a level written fast is heard as a sample (as the ST's digitized sound was), and a capacitor takes the DC away. YM songs play on it ([Songs](35-songs.md)).
+
+Its registers are in the sound chip's block, at `AUD + AUD_YM` ($FF03 3000). All are longs; the chip's own sixteen take bits 0–7.
+
+| Offset | Name | Unit | Description | After reset |
+| --- | --- | --- | --- | --- |
+| $3000 + *n* · 4 | YM *n* | integer | The chip's register *n*, 0–15, as on the ST: 0–5 the tones' periods (12 bits, the frequency is the clock / (16 · period)), 6 the noise's (5 bits), 7 the mixer (a bit set turns a tone, 0–2, or the noise on a channel, 3–5, off), 8–10 the channels' levels (0–15; bit 4: the envelope's), 11–12 the envelope's period (the clock / (256 · period) ramps a second), 13 its shape (0–15; written, even as it was, it starts again), 14–15 the ports, kept | 0, $3F in 7 |
+| $3040 | YM_CLOCK | integer | The chip's clock in Hz: 2 000 000 on the ST, 1 000 000 on the Amstrad CPC, 1 773 400 on the ZX Spectrum | 2 000 000 |
+| $3044 | YM_VOLUME | percent | Its level in the mix, 0–200. At 100 a channel at its loudest is ±0.25 (a voice at its reset volume is ±0.3) | 100 |
+| $3048–$3050 | YM_PAN | percent | Each channel's place, A, B and C a long each: −100 left, 0 both sides (the ST is mono) – 100 right | 0 |
+| $3060 + *c* · $10 | YM_FX | integer | The timer effect on channel *c* that ST players made with the MFP's timers, done by the chip: 0 none, 1 a SID voice (the channel's level on and off at the rate), 2 a digidrum (the channel's level a sample at the rate, from its start each time this is written, then its own level again), 3 a sync buzzer (the envelope starting again at the rate) | 0 |
+| $3064 + *c* · $10 | YM_FX_RATE | Hz | The effect's rate | 0 |
+| $3068 + *c* · $10 | YM_FX_ADDR | integer | A digidrum's sample in RAM: signed 8 bits, −128 silent, 127 the loudest level | 0 |
+| $306C + *c* · $10 | YM_FX_LEN | integer | Its length in bytes | 0 |
+
+```asm
+        lea     AUD+AUD_YM,a0                   ; channel A: A4, its tone only, at its loudest
+        move.l  #284&$FF,0*4(a0)                ; 2 MHz / 16 / 284 = 440 Hz
+        move.l  #284>>8,1*4(a0)
+        move.l  #$3E,7*4(a0)
+        move.l  #15,8*4(a0)
+```
+
+The ROM's player silences it when a song that plays on it stops.

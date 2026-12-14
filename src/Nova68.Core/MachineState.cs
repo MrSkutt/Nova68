@@ -187,7 +187,7 @@ internal static class StateFields
         {
             var old = f.GetValue(o);
             if (old is not null && shared.Any(s => ReferenceEquals(s, old))) continue;
-            var value = ReadValue(r, f.FieldType, old);
+            var value = ReadValue(r, f.FieldType, old, shared);
             if (!ReferenceEquals(value, old) || f.FieldType.IsValueType) f.SetValue(o, value);
         }
     }
@@ -252,10 +252,10 @@ internal static class StateFields
             WriteValue(w, f.FieldType, f.GetValue(v), shared);
     }
 
-    private static object? ReadValue(BinaryReader r, Type t, object? old)
+    private static object? ReadValue(BinaryReader r, Type t, object? old, object[] shared)
     {
         if (Nullable.GetUnderlyingType(t) is { } inner)
-            return r.ReadBoolean() ? ReadValue(r, inner, null) : null;
+            return r.ReadBoolean() ? ReadValue(r, inner, null, shared) : null;
         if (t.IsEnum) return Enum.ToObject(t, r.ReadInt64());
         if (t == typeof(bool)) return r.ReadBoolean();
         if (t == typeof(byte)) return r.ReadByte();
@@ -278,7 +278,7 @@ internal static class StateFields
             if (IsBlittable(element))
                 r.BaseStream.ReadExactly(MemoryMarshal.AsBytes(AsSpan(array)));
             else
-                for (var i = 0; i < length; i++) array.SetValue(ReadValue(r, element, array.GetValue(i)), i);
+                for (var i = 0; i < length; i++) array.SetValue(ReadValue(r, element, array.GetValue(i), shared), i);
             return array;
         }
         if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(List<>))
@@ -286,15 +286,17 @@ internal static class StateFields
             var list = (IList)(old ?? Activator.CreateInstance(t)!);
             list.Clear();
             var element = t.GetGenericArguments()[0];
-            for (var n = r.ReadInt32(); n > 0; n--) list.Add(ReadValue(r, element, null));
+            for (var n = r.ReadInt32(); n > 0; n--) list.Add(ReadValue(r, element, null, shared));
             return list;
         }
-        // a struct, a record or an object: into the one there is, or a new one
+        // a struct, a record or an object: into the one there is, or a new one (what it shares, such as
+        // the RAM a chip of a chip reads, as it was: not written either)
         var target = old ?? RuntimeHelpers.GetUninitializedObject(t);
         foreach (var f in Fields(t))
         {
             var before = f.GetValue(target);
-            var value = ReadValue(r, f.FieldType, before);
+            if (before is not null && shared.Any(s => ReferenceEquals(s, before))) continue;
+            var value = ReadValue(r, f.FieldType, before, shared);
             if (!ReferenceEquals(value, before) || f.FieldType.IsValueType) f.SetValue(target, value);
         }
         return target;

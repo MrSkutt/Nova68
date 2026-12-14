@@ -2,7 +2,7 @@
 
 **A made-up home computer with a real 68040, for writing assembler the way it felt on the Atari ST and the Amiga, without their limits and hassle.**
 
-Nova 68 is an emulator for a computer that never existed. It has a real 68040 CPU with an FPU, 128 MB of flat RAM, tile layers, 256 hardware sprites, a "copper" line list, a 32-voice synth sound chip and a small system ROM. Everything is memory-mapped, documented and predictable, so you write 68k code with the built-in assembler (or rmac or vasm), run it, and see and hear the result straight away. Without a program it starts NovaOS, its own desktop in 68040 assembler, with windows, a Dock and apps: an editor, Paint, a terminal, a tracker, a form designer, a music player and more.
+Nova 68 is an emulator for a computer that never existed. It has a real 68040 CPU with an FPU, 128 MB of flat RAM, tile layers, 256 hardware sprites, a "copper" line list, a 32-voice synth sound chip with a YM2149 beside it, and a small system ROM. Everything is memory-mapped, documented and predictable, so you write 68k code with the built-in assembler (or rmac or vasm), run it, and see and hear the result straight away. Without a program it starts NovaOS, its own desktop in 68040 assembler, with windows, a Dock and apps: an editor, Paint, a terminal, a tracker, a form designer, a music player and more.
 
 ![Greenwood, a platform game in assembler: Pip the gnome runs through a forest of many layers, gathering acorns and jumping beetles and pits](docs/images/greenwood.gif)
 
@@ -25,7 +25,7 @@ Nova 68 is an emulator for a computer that never existed. It has a real 68040 CP
   - a resonant filter with its own envelope, ADSR, two LFOs, vibrato and echo
   - optional sample playback from RAM in place of oscillator 1
 
-  The voices are mixed to 48 kHz stereo, with a global reverb and delay that each voice can send to, and a ring buffer in RAM for the program's own streamed sound. A programmable timer clocked by the audio keeps music sample-exact.
+  Beside them a YM2149, the Atari ST's chip, with the timer effects of ST music (SID voices, digidrums, sync buzzers) done by the chip itself. The voices are mixed to 48 kHz stereo, with a global reverb and delay that each voice can send to, and a ring buffer in RAM for the program's own streamed sound. A programmable timer clocked by the audio keeps music sample-exact.
 - **System ROM** (in 68k assembler), with an API through `TRAP #1`:
   - text output with UTF-8
   - file access to a folder on the host
@@ -42,7 +42,7 @@ Nova 68 is an emulator for a computer that never existed. It has a real 68040 CP
   - apps in NovaOS's windows, laid out as forms with the form designer (`APP`)
 
   The debugger steps through the Basic lines.
-- **Music:** the ROM's 68k player plays `.n68s` songs, and the host makes them as songs are loaded: from the tracker in AMOS Like Basic (and the editor's own tracker), and from MOD and XM files. Atari ST YM songs are played register by register; C64 SID tunes run their own player on a 6502 of their own, their three voices played on Nova's; MP3s are decoded by the host into the sound chip's stream. `nova68-convert` converts songs on the command line, and a comparison tool plays every bundled tracker song both here and in AMOS Like Basic, sample by sample: some match bit for bit and the rest differ by at most about −50 dB.
+- **Music:** the ROM's 68k player plays `.n68s` songs, and the host makes them as songs are loaded: from the tracker in AMOS Like Basic (and the editor's own tracker), and from MOD and XM files. Atari ST YM songs are played register by register on the YM2149; C64 SID tunes run their own player on a 6502 of their own, their three voices played on Nova's; MP3s are decoded by the host into the sound chip's stream. `nova68-convert` converts songs on the command line, and a comparison tool plays every bundled tracker song both here and in AMOS Like Basic, sample by sample: some match bit for bit and the rest differ by at most about −50 dB.
 
 ![Overdrive, a demo in five parts: 4096 stars in 3D, a plasma under all 256 sprites, a rotozoomer, a shaded icosahedron with a sine scroller, and a scroller rolled round a tube of rasters](docs/images/overdrive.gif)
 

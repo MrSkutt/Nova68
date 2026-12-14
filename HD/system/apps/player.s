@@ -314,12 +314,19 @@ draw_display:
         rom     ROM_GFXTEXT
         bsr     draw_tunes
         tst.w   loaded                          ; a light for each channel (a voice): green while it
-        beq.s   .done                           ; is heard (a sound, an MP3: none, it is the stream)
+        beq     .done                           ; is heard (a sound, an MP3: none, it is the stream)
         cmp.l   #"N68P",song
-        beq.s   .done
+        beq     .done
         moveq   #0,d7
         move.w  song+$06,d6
-        cmp.w   #LIGHTS,d6
+        clr.w   ym_lights
+        cmp.l   #"N68R",song                    ; a stream on the YM: its three channels
+        bne.s   .count
+        btst    #0,song+$25
+        beq.s   .count
+        move.w  #1,ym_lights
+        moveq   #3,d6
+.count: cmp.w   #LIGHTS,d6
         bls.s   .light
         moveq   #LIGHTS,d6
 .light: cmp.w   d6,d7
@@ -327,6 +334,8 @@ draw_display:
         moveq   #C_DARK,d5
         tst.w   playing
         beq.s   .fill
+        tst.w   ym_lights
+        bne.s   .ym
         lea     AUD,a0
         move.w  d7,d0
         mulu.w  #AUD_VOICE,d0
@@ -334,7 +343,17 @@ draw_display:
         beq.s   .fill
         tst.l   AUD_VOLUME(a0,d0.l)             ; (sounding, and loud enough to be heard)
         beq.s   .fill
-        moveq   #C_GREEN,d5
+        bra.s   .lit
+.ym:    lea     AUD+AUD_YM,a0                   ; a YM channel: a level (or the envelope's), or
+        move.w  d7,d0                           ; an effect
+        lsl.w   #2,d0
+        moveq   #$1F,d1
+        and.l   8*4(a0,d0.w),d1
+        bne.s   .lit
+        lsl.w   #2,d0
+        tst.l   AUD_YM_FX-AUD_YM(a0,d0.w)
+        beq.s   .fill
+.lit:   moveq   #C_GREEN,d5
 .fill:  move.w  d7,d1
         mulu.w  #9,d1
         add.l   #DISP_X+10,d1
@@ -1871,6 +1890,7 @@ top:        ds.w    1                           ; … the first row seen
 playing:    ds.w    1                           ; 1: its song plays
 tune:       ds.w    1                           ; the tune asked for (a SID's, from 1; 0 its own first) …
 tune_x:     ds.w    1                           ; … and where "◀ Tune 3 of 12 ▶" starts (0 not shown)
+ym_lights:  ds.w    1                           ; 1: the lights are the YM's channels
 loaded:     ds.w    1                           ; 1: a song is in song (its title, its channels)
 ticks:      ds.w    1
 view:       ds.w    1                           ; V_…
