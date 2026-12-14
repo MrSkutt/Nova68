@@ -99,7 +99,7 @@ ARG_OP          equ     1                       ; it is > or >>
         dc.l    icon_pic                        ; its icon
         dc.l    menu                            ; its menu
         dc.l    keep                            ; what NovaOS keeps for it: the folder it is in
-        dc.l    APPF_SIZE                       ; sized and zoomed
+        dc.l    APPF_SIZE|APPF_FILLS            ; sized and zoomed; its dark contents its own
 
 ; D0 = what happened, D1, D2, D3 its values → D0 = the answer (A0 the path it names)
 event:  cmp.l   #EV_DRAW,d0

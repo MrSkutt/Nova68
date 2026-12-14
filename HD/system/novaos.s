@@ -134,7 +134,8 @@ W_MARK          equ     (W_MINI+10+(HIST_MAX*PATH_MAX))    ; MAX_ENTRIES bits: c
 W_APP           equ     (W_MARK+(MAX_ENTRIES/8))   ; L  an app's window: where its app is (its header) …
 W_APPLEN        equ     (W_APP+4)               ; L  … and its room's size (0: none)
 W_CPU           equ     (W_APP+8)               ; L  the time its app took this second (the clock's)
-W_SIZE          equ     (W_APP+12)
+W_TSUM          equ     (W_APP+12)              ; L  its title as last drawn, summed (title_sum)
+W_SIZE          equ     (W_APP+16)
 KIND_FOLDER     equ     1
 KIND_ABOUT      equ     2
 KIND_TEXT       equ     3                       ; (texts before the editor was an app: gone)
@@ -741,7 +742,7 @@ set_clip:
 
 ; D0 = x, D1 = y, D2 = w, D3 = h, D4 = colour
 fill_rect:
-        movem.l d0-d6/a0,-(sp)
+        movem.l d0-d6/a0-a1,-(sp)
         move.w  d0,d5
         add.w   d2,d5                           ; the right edge
         cmp.w   clip_x0,d0
@@ -751,7 +752,7 @@ fill_rect:
         ble.s   .cr
         move.w  clip_x1,d5
 .cr:     sub.w   d0,d5                           ; the width
-        ble.s   .done
+        ble     .done
         move.w  d1,d6
         add.w   d3,d6
         cmp.w   clip_y0,d1
@@ -778,19 +779,40 @@ fill_rect:
         move.l  d4,d0
         swap    d0
         or.l    d0,d4
-.row:   move.w  d5,d3                           ; a long at a time, then the bytes left
-        lsr.w   #2,d3
-        bra.s   .lgo
-.lng:   move.l  d4,(a0)+
-.lgo:   dbf     d3,.lng
-        move.w  d5,d3
+        move.w  d5,d1                           ; the longs left after the rounds of eight: jumped
+        lsr.w   #2,d1                           ; into the eight that far from their end
+        and.w   #7,d1
+        neg.w   d1
+        add.w   d1,d1
+        lea     .tail(pc,d1.w),a1
+.row:   move.w  d5,d3                           ; eight longs at a time, then the longs and bytes left
+        lsr.w   #5,d3
+        bra.s   .go8
+.lng8:  move.l  d4,(a0)+
+        move.l  d4,(a0)+
+        move.l  d4,(a0)+
+        move.l  d4,(a0)+
+        move.l  d4,(a0)+
+        move.l  d4,(a0)+
+        move.l  d4,(a0)+
+        move.l  d4,(a0)+
+.go8:   dbf     d3,.lng8
+        jmp     (a1)
+        move.l  d4,(a0)+
+        move.l  d4,(a0)+
+        move.l  d4,(a0)+
+        move.l  d4,(a0)+
+        move.l  d4,(a0)+
+        move.l  d4,(a0)+
+        move.l  d4,(a0)+
+.tail:  move.w  d5,d3
         and.w   #3,d3
         bra.s   .bgo
 .byt:   move.b  d4,(a0)+
 .bgo:   dbf     d3,.byt
         add.l   d2,a0
         dbf     d6,.row
-.done:  movem.l (sp)+,d0-d6/a0
+.done:  movem.l (sp)+,d0-d6/a0-a1
         rts
 
 ; A frame round D0, D1, D2 × D3 in colour D4, a pixel wide
@@ -1950,7 +1972,10 @@ render_window:
         subq.w  #2,d2
         subq.w  #2,d3
         moveq   #C_WHITE,d4
+        cmp.w   #KIND_APP,W_KIND(a3)            ; (an app's: its contents made white as it draws)
+        beq.s   .white
         bsr     fill_rect
+.white:
         ; the title bar: darker on the window in front
         moveq   #C_TITLEOFF,d4
         bsr     is_front
@@ -2048,6 +2073,8 @@ render_window:
 .nozoom:
         ; the title, centred
         bsr     window_title                    ; → A0
+        bsr     title_sum                       ; (kept: an app's own drawing again needs it no more,
+        move.l  d0,W_TSUM(a3)                   ; unless it changed)
         lea     line_buf,a1
         move.w  W_W(a3),d0
         sub.w   #200,d0                         ; (clear of the buttons at the left)
@@ -2104,9 +2131,15 @@ render_window:
         bsr     render_list
         bra.s   .grip
 .icons: bsr     render_folder
-        ; the sizing corner: three short diagonals
 .grip:  cmp.w   #KIND_ABOUT,W_KIND(a3)
         beq.s   .done
+        bsr     draw_grip
+.done:  movem.l (sp)+,d0-d7/a0-a3
+        rts
+
+; Window A3's sizing corner, on its picture (the canvas): three short diagonals
+draw_grip:
+        movem.l d0-d7,-(sp)
         moveq   #0,d0
         moveq   #0,d1
         move.w  W_W(a3),d2
@@ -2132,7 +2165,7 @@ render_window:
         cmp.w   d5,d7
         blo.s   .dot
         dbf     d6,.diag
-.done:  movem.l (sp)+,d0-d7/a0-a3
+        movem.l (sp)+,d0-d7
         rts
 
 ; Z set if window A3 is the one in front
@@ -4015,10 +4048,45 @@ app_answer:
         beq.s   .done
         tst.w   W_FLAGS(a3)                     ; (its window still there)
         beq.s   .done
-        move.l  a3,a0
-        bsr     render_window
+        bsr     redraw_app
         st      dirty
 .done:  movem.l (sp)+,d0-d1/d7/a0
+        rts
+
+; App window A3 drawn again as it asked (APP_REDRAW): its contents only, the frame and the title
+; bar as they are, unless its title changed
+redraw_app:
+        movem.l d0-d7/a0-a3,-(sp)
+        bsr     window_title
+        bsr     title_sum
+        cmp.l   W_TSUM(a3),d0
+        beq.s   .same
+        move.l  a3,a0
+        bsr     render_window
+        bra.s   .done
+.same:  bsr     blt_wait
+        move.l  W_BUF(a3),a0
+        move.w  W_W(a3),d0
+        move.w  W_W(a3),d1
+        move.w  W_H(a3),d2
+        bsr     use_canvas
+        bsr     render_app
+        bsr     app_flags                       ; (one that is sized: its corner)
+        btst    #0,d0
+        beq.s   .done
+        bsr     draw_grip
+.done:  movem.l (sp)+,d0-d7/a0-a3
+        rts
+
+; The title A0 summed → D0 (whether it changed)
+title_sum:
+        move.l  a0,-(sp)
+        moveq   #0,d0
+.ch:    rol.l   #5,d0
+        add.b   (a0),d0
+        tst.b   (a0)+
+        bne.s   .ch
+        move.l  (sp)+,a0
         rts
 
 ; The program an app asked for (APP_RUN, app_a0 its path) run: a source built first and run, an
@@ -4344,7 +4412,8 @@ put_keep:
 .done:  movem.l (sp)+,d0/a0-a1
         rts
 
-; App window A3's contents: the window's white, then what the app draws
+; App window A3's contents: the window's white (unless the app fills them: APPF_FILLS), then what
+; the app draws
 render_app:
         movem.l d0-d4,-(sp)
         moveq   #1,d0
@@ -4353,8 +4422,14 @@ render_app:
         subq.w  #2,d2
         move.w  W_H(a3),d3
         sub.w   #TITLE_H+1,d3
+        move.l  d0,d4
+        bsr     app_flags
+        exg     d0,d4
+        btst    #2,d4
+        bne.s   .filled
         moveq   #C_WHITE,d4
         bsr     fill_rect
+.filled:
         moveq   #EV_DRAW,d0
         moveq   #0,d1
         move.w  d2,d1

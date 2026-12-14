@@ -26,7 +26,7 @@ An app is built as any program, and starts with this header. In NovaOS a double-
         dc.l    0               ; APP_ICON: its icon, or 0 for NovaOS's
         dc.l    0               ; APP_MENU: its menu in the menu bar, or 0
         dc.l    0               ; APP_KEEP: what NovaOS keeps for it, or 0
-        dc.l    0               ; APP_FLAGS: APPF_SIZE, APPF_DOCS
+        dc.l    0               ; APP_FLAGS: APPF_SIZE, APPF_DOCS, APPF_FILLS
 ```
 
 The title is read each time the title bar is drawn, so an app may change it: the player shows the song that plays there.
@@ -102,7 +102,7 @@ The format, big-endian: `"NFRM"`, version (1), width, height, the controls' coun
 
 `APP_MENU` points to a menu: its title, then its items as NovaOS's own are, an id word (1 on) and its text (a tab before its keys), a `0, 0` for a line, and `-1` after the last. NovaOS shows it after its own menus while the app's window is in front, and gives a choice as `EV_MENU`. NovaOS's Edit menu comes as keys: Cmd+Z, Shift+Cmd+Z, Cmd+X, C, V and A.
 
-With `APPF_SIZE` in `APP_FLAGS` its window can be sized and zoomed; `EV_DRAW` gives its size. With `APPF_DOCS` a file opened with it opens a window of its own, or brings forward the one that has it.
+With `APPF_SIZE` in `APP_FLAGS` its window can be sized and zoomed; `EV_DRAW` gives its size. With `APPF_DOCS` a file opened with it opens a window of its own, or brings forward the one that has it. With `APPF_FILLS` the app fills all its contents itself when it draws (the terminal's are dark), and NovaOS does not make them white first.
 
 `APP_KEEP` points to 256 bytes (`APP_KEEPSIZE`) that NovaOS keeps with its window in `novaos.cfg`, and puts back when it starts again, after a program, a reset or a new screen size (`EV_OPEN`, D1 = 1). They start with the file it shows (`"/notes/a.txt"`), so that NovaOS knows which window has a file.
 
@@ -110,7 +110,7 @@ The host keeps a clipboard for every program: `HOST_CLIPPUT` and `HOST_CLIPGET`.
 
 ## Drawing
 
-Before each call NovaOS makes its window's contents the ROM's canvas, 0, 0 their top left, white. The app draws with the ROM's drawing calls and controls ([The system ROM](34-rom.md), calls 23–38), which draw as NovaOS draws its own: `ROM_GUIBUTTON`, `ROM_GUICHECKBOX`, `ROM_GUISEGMENTS`, `ROM_GUISLIDER`, `ROM_GUIFIELD`, `ROM_GUILISTROW`, `ROM_GUISTEPPER`, with text by `ROM_GFXTEXT`. `ROM_GUIHIT` tells whether a press was on one of them. The theme's colours (`ROM_GUITHEME` with A0 = 0 gives where they are) are NovaOS's palette's. An app may also draw on its contents itself: `ROM_GFXCANVASGET` (43) gives the canvas's address and its bytes a line, and the blitter draws there as anywhere in memory. Paint (`system/apps/paint.s`) draws its picture so, zoomed by the blitter, its see-through pixels left out with the mask colour, on a band of checks; wait for the blitter (`BLT_CMD` bit 0) before the CPU draws over what it drew.
+Before each call NovaOS makes its window's contents the ROM's canvas, 0, 0 their top left, white. At `APP_REDRAW` NovaOS draws only the contents again (white, then `EV_DRAW`); the window's frame and title bar stay as they are, unless the app's title changed. The app draws with the ROM's drawing calls and controls ([The system ROM](34-rom.md), calls 23–38), which draw as NovaOS draws its own: `ROM_GUIBUTTON`, `ROM_GUICHECKBOX`, `ROM_GUISEGMENTS`, `ROM_GUISLIDER`, `ROM_GUIFIELD`, `ROM_GUILISTROW`, `ROM_GUISTEPPER`, with text by `ROM_GFXTEXT`. `ROM_GUIHIT` tells whether a press was on one of them. The theme's colours (`ROM_GUITHEME` with A0 = 0 gives where they are) are NovaOS's palette's. An app may also draw on its contents itself: `ROM_GFXCANVASGET` (43) gives the canvas's address and its bytes a line, and the blitter draws there as anywhere in memory. Paint (`system/apps/paint.s`) draws its picture so, zoomed by the blitter, its see-through pixels left out with the mask colour, on a band of checks; wait for the blitter (`BLT_CMD` bit 0) before the CPU draws over what it drew.
 
 ```asm
 event:  cmp.l   #EV_DRAW,d0

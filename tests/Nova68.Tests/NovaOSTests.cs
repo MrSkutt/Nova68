@@ -2458,6 +2458,26 @@ public class NovaOSTests
         Assert.Equal(File.ReadAllBytes(Path.Combine(dir, "novaos.n68")), r.Output);
     }
 
+    [Fact]
+    public void A_key_typed_in_the_editor_costs_less_than_a_third_of_a_frame()
+    {
+        // An app's APP_REDRAW draws its contents again, not its frame and title bar too, and the
+        // contents are made white once (it was twice, by the CPU a long at a time): 0.6 of a frame
+        var dir = DriveWith("x", []);
+        try
+        {
+            using var m = Boot(dir, "system/apps/editor.app", frames: 90);
+            var profiler = m.StartProfiler(0x100000, 2);
+            for (var i = 0; i < 40; i++) { m.Input.Text("a"); for (var k = 0; k < 3; k++) m.RunFrame(); }
+            var s = profiler.Take();
+            Assert.Equal(120, s.Frames);
+            var perKey = (double)(s.Total - s.Wait) / 40 / Timing.CyclesPerFrame;
+            Assert.InRange(perKey, 0.05, 1.0 / 3);                  // (and it typed: more than nothing)
+            Assert.Contains("aaaa", System.Text.Encoding.Latin1.GetString(m.Bus.Ram, 0x100000, 0x4000000));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     // A text opened in the editor: a double-click on the file after system/ in the drive's window
     private static void OpenInEditor(Machine m)
     {

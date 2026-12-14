@@ -507,6 +507,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `APP_KEEPSIZE` | `256` |  |
 | `APPF_SIZE` | `1` | its window can be sized and zoomed (EV_DRAW gives its size) |
 | `APPF_DOCS` | `2` | a window for each file: a file opened with it opens one of its own, |
+| `APPF_FILLS` | `4` | it fills all its contents itself (EV_DRAW): NovaOS does not make |
 | `EV_OPEN` | `0` | its window opened: D1 = 1 when NovaOS starts again with it, what |
 | `EV_DRAW` | `1` | draw your contents: D1 = width, D2 = height |
 | `EV_PRESS` | `2` | pressed: D1 = x, D2 = y in its contents, D3 = MOD_… (MOD_DOUBLE: |

@@ -172,6 +172,8 @@ APP_KEEPSIZE    equ     256
 APPF_SIZE       equ     1               ; its window can be sized and zoomed (EV_DRAW gives its size)
 APPF_DOCS       equ     2               ; a window for each file: a file opened with it opens one of its own,
                                         ;   or brings forward the one whose APP_KEEP names it
+APPF_FILLS      equ     4               ; it fills all its contents itself (EV_DRAW): NovaOS does not make
+                                        ;   them white first
 ; What happened (D0)
 EV_OPEN         equ     0               ; its window opened: D1 = 1 when NovaOS starts again with it, what
                                         ;   it kept (APP_KEEP) back, 0 new; D2 = NovaOS's information (NI_…)
