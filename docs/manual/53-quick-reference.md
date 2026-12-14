@@ -421,6 +421,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `ROM_FORMFIND` | `42` | A0 = a form, D1 = an id → D0 = its control (CTL_…), or 0 |
 | `ROM_GFXCANVASGET` | `43` | D1 = 0 → D0 = the canvas's pixels (its top left), 1 its bytes a line, |
 | `ROM_MUSICMUTE` | `44` | D1 = the channels the song plays not heard (bit n: channel n), 0 all |
+| `ROM_MUSICSPEED` | `45` | D1 = the song's speed 1–31, D2 = its tempo 32–255 (0: as it is), from |
 | `FORM_MAGIC` | `0` | L  "NFRM" |
 | `FORM_VERSION` | `4` | W  1 |
 | `FORM_W` | `6` | W  its size: the window's contents |

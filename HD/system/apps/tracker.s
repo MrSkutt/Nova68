@@ -125,6 +125,10 @@ ID_DELPOS       equ     11
 ID_NEWPAT       equ     12
 ID_ROWS         equ     13
 ID_STEP         equ     14
+ID_CHANS        equ     15
+NAME_X          equ     90                      ; the instrument's name, a field on its page
+NAME_W          equ     170
+NAME_MAX        equ     23                      ; its bytes at most (IP_NAME's room, its 0 after)
 
 ; its menu's items
 M_NEW           equ     1
@@ -780,10 +784,19 @@ label:  movem.l d0-d2/a1,-(sp)
         lea     txt_l_octave,a0
         bra     .num
 .rows:  cmp.w   #ID_ROWS,d0
-        bne.s   .step
+        bne.s   .chans
         bsr     cur_rows
         lea     txt_l_rows,a0
         bra     .num
+.chans: cmp.w   #ID_CHANS,d0                    ; the channels: "4 ch"
+        bne.s   .step
+        moveq   #0,d0
+        move.w  TRK_CHANNELS(a0),d0
+        moveq   #1,d1
+        bsr     decimal
+        lea     txt_l_ch,a0
+        bsr     append
+        bra     .made
 .step:  cmp.w   #ID_STEP,d0
         bne.s   .pat
         moveq   #0,d0
@@ -1337,6 +1350,7 @@ press:  move.l  d1,d5
         clr.w   dragging
         tst.w   asking
         bne     ask_press
+        bsr     name_commit                     ; (a name being typed: given first)
         cmp.l   #TOP_H,d6                       ; the controls
         blt     press_ctl
         moveq   #0,d0
@@ -1540,13 +1554,26 @@ control:
         lea     TRK_SPEED(a0),a1
         moveq   #1,d1
         moveq   #31,d2
-        bra     .song
+        bra.s   .speed
 .tempo: cmp.w   #ID_TEMPO,d1
-        bne.s   .oct
+        bne.s   .chans
         lea     TRK_TEMPO(a0),a1
         moveq   #32,d1
         move.l  #255,d2
-        bra     .song
+.speed: bsr     step_word                       ; heard at once, the song playing on
+        bsr     changed
+        bsr     live_speed
+        bra     redraw
+.chans: cmp.w   #ID_CHANS,d1
+        bne.s   .oct
+        lea     TRK_CHANNELS(a0),a1
+        moveq   #3,d1
+        moveq   #32,d2
+        bsr     step_word
+        bsr     changed
+        bsr     restructured
+        bsr     tidy
+        bra     redraw
 .oct:   cmp.w   #ID_OCTAVE,d1
         bne.s   .step
         lea     octave,a1
@@ -1626,6 +1653,8 @@ step_word:
 key:    move.l  d3,d4
         tst.w   asking
         bne     ask_keys
+        tst.w   naming
+        bne     name_keys
         tst.l   d1
         bne     none
         move.l  d2,d0
@@ -2772,6 +2801,7 @@ unmute: movem.l d0-d1,-(sp)
 ; ── The instrument's page ───────────────────────────────────────────────────
 
 toggle_view:
+        bsr     name_commit
         eor.w   #1,view
         clr.w   iblock_for
         clr.w   sel_on
@@ -2821,23 +2851,35 @@ draw_inst:
         rom     ROM_GUIBUTTON
         bsr     load_iblock
         bne     .none
-        lea     lbl_buf,a1                      ; "Instrument 01  its name"
+        lea     lbl_buf,a1                      ; "Instrument 01", then its name in a field
         lea     txt_instno,a0
         bsr     append
         moveq   #0,d0
         move.w  inst,d0
         bsr     hex2
-        move.b  #' ',(a1)+
-        move.b  #' ',(a1)+
-        lea     iblock+IP_NAME,a0
-        bsr     append
         clr.b   (a1)
         lea     lbl_buf,a0
         moveq   #ORD_W+10,d1
-        moveq   #TOP_H+9,d2
+        moveq   #TOP_H+10,d2
         moveq   #C_TEXT,d3
         moveq   #STYLE_BOLD,d4
         rom     ROM_GFXTEXT
+        bsr     name_place
+        lea     iblock+IP_NAME,a0
+        moveq   #-1,d5
+        tst.w   naming
+        beq.s   .field
+        lea     name_buf,a0                     ; (being typed: the cursor after its last letter)
+        moveq   #0,d5
+        move.l  a0,a1
+.count: move.b  (a1)+,d0
+        beq.s   .field
+        and.b   #$C0,d0
+        cmp.b   #$80,d0
+        beq.s   .count
+        addq.l  #1,d5
+        bra.s   .count
+.field: rom     ROM_GUIFIELD
         moveq   #0,d7                           ; each parameter: its label, its value in a stepper
 .param: bsr     ip_place                        ; → D1, D2, A2
         move.l  IPT_LABEL(a2),a0
@@ -2944,6 +2986,13 @@ ip_value:
 ; A press on the page (D5, D6; D4 the keys held): New Instrument, or a parameter's stepper
 inst_press:
         move.l  d4,-(sp)
+        bsr     name_place                      ; its name: to be typed
+        rom     ROM_GUIHIT
+        tst.l   d0
+        beq.s   .notname
+        addq.l  #4,sp
+        bra     name_start
+.notname:
         bsr     newi_place
         rom     ROM_GUIHIT
         tst.l   d0
@@ -3133,6 +3182,167 @@ take_insts:
         bra     redraw
 .not:   move.l  #txt_notsong,msg
         bra     redraw
+
+; The speed and tempo heard at once while the song or a pattern plays (MusicSpeed), and kept in the
+; song playing (so that it is still laid out as the image's)
+live_speed:
+        cmp.w   #PL_SONG,playing
+        beq.s   .on
+        cmp.w   #PL_PATTERN,playing
+        bne.s   .done
+.on:    move.l  image,a0
+        move.l  song,a1
+        moveq   #0,d1
+        move.w  TRK_SPEED(a0),d1
+        move.w  d1,8(a1)
+        moveq   #0,d2
+        move.w  TRK_TEMPO(a0),d2
+        move.w  d2,10(a1)
+        rom     ROM_MUSICSPEED
+.done:  rts
+
+; ── The instrument's name ───────────────────────────────────────────────────
+
+; Its field's place → D1 – D4
+name_place:
+        move.l  #ORD_W+NAME_X,d1                ; (more than moveq takes)
+        moveq   #TOP_H+5,d2
+        move.l  #NAME_W,d3
+        moveq   #20,d4
+        rts
+
+; A press on the field: the name to be typed, its cursor at its end
+name_start:
+        bsr     load_iblock
+        bne     none
+        lea     iblock+IP_NAME,a0
+        lea     name_buf,a1
+        moveq   #NAME_MAX,d0
+.cp:    move.b  (a0)+,(a1)+
+        dbeq    d0,.cp
+        clr.b   -1(a1)
+        move.w  #1,naming
+        bra     redraw
+
+; Keys while the name is typed: letters into it, Backspace takes the last out, Return gives it the
+; instrument, Esc leaves it as it was
+name_keys:
+        tst.l   d1
+        bne.s   .char
+        cmp.w   #KEY_RETURN,d2
+        bne.s   .esc
+        bsr     name_commit
+        bra     redraw
+.esc:   cmp.w   #KEY_ESC,d2
+        bne.s   .bs
+        clr.w   naming
+        bra     redraw
+.bs:    cmp.w   #KEY_BACKSPACE,d2
+        bne     none
+        lea     name_buf,a0                     ; its last letter (and the bytes after its first)
+        move.l  a0,a1
+.eos:   tst.b   (a1)+
+        bne.s   .eos
+        subq.l  #1,a1
+.back:  cmp.l   a0,a1
+        beq     redraw
+        subq.l  #1,a1
+        move.b  (a1),d0
+        clr.b   (a1)
+        and.b   #$C0,d0
+        cmp.b   #$80,d0
+        beq.s   .back
+        bra     redraw
+.char:  move.l  d3,d0                           ; (with Cmd or Ctrl: not typed)
+        and.w   #MOD_CMD|MOD_CTRL,d0
+        bne     none
+        cmp.l   #32,d1
+        blo     none
+        cmp.l   #127,d1
+        beq     none
+        lea     utf_buf,a1                      ; the letter as UTF-8
+        cmp.l   #$80,d1
+        bhs.s   .two
+        move.b  d1,(a1)+
+        bra.s   .made
+.two:   cmp.l   #$800,d1
+        bhs.s   .three
+        move.l  d1,d0
+        lsr.l   #6,d0
+        or.b    #$C0,d0
+        move.b  d0,(a1)+
+        bra.s   .last
+.three: cmp.l   #$10000,d1
+        bhs.s   .four
+        move.l  d1,d0
+        lsr.l   #8,d0
+        lsr.l   #4,d0
+        or.b    #$E0,d0
+        move.b  d0,(a1)+
+        bra.s   .mid
+.four:  move.l  d1,d0
+        lsr.l   #8,d0
+        lsr.l   #8,d0
+        lsr.l   #2,d0
+        or.b    #$F0,d0
+        move.b  d0,(a1)+
+        move.l  d1,d0
+        lsr.l   #8,d0
+        lsr.l   #4,d0
+        and.b   #$3F,d0
+        or.b    #$80,d0
+        move.b  d0,(a1)+
+.mid:   move.l  d1,d0
+        lsr.l   #6,d0
+        and.b   #$3F,d0
+        or.b    #$80,d0
+        move.b  d0,(a1)+
+.last:  move.l  d1,d0
+        and.b   #$3F,d0
+        or.b    #$80,d0
+        move.b  d0,(a1)+
+.made:  clr.b   (a1)
+        move.l  a1,d0                           ; its bytes …
+        sub.l   #utf_buf,d0
+        lea     name_buf,a0                     ; … after the name's, if they fit
+        move.l  a0,a1
+.end2:  tst.b   (a1)+
+        bne.s   .end2
+        subq.l  #1,a1
+        move.l  a1,d1
+        sub.l   a0,d1
+        add.l   d0,d1
+        cmp.l   #NAME_MAX,d1
+        bhi     none
+        lea     utf_buf,a0
+.put:   move.b  (a0)+,(a1)+
+        bne.s   .put
+        bra     redraw
+
+; The name typed given to the instrument (if it is being typed)
+name_commit:
+        tst.w   naming
+        beq.s   .done
+        clr.w   naming
+        bsr     load_iblock
+        bne.s   .done
+        lea     name_buf,a0
+        lea     iblock+IP_NAME,a1
+        moveq   #NAME_MAX,d0
+.cp:    move.b  (a0)+,(a1)+
+        dbeq    d0,.cp
+        clr.b   -1(a1)
+        move.l  image,HOST+HOST_ARG0
+        moveq   #0,d0
+        move.w  inst,d0
+        move.l  d0,HOST+HOST_ARG1
+        move.l  #iblock,HOST+HOST_ARG2
+        move.l  #HOST_TRACKINSTSET,HOST+HOST_CMD
+        clr.w   iblock_for
+        tst.l   HOST+HOST_RESULT
+        bmi.s   .done
+        bsr     changed
+.done:  rts
 
 ; ── The menu ────────────────────────────────────────────────────────────────
 
@@ -3324,9 +3534,10 @@ ctls:   dc.w    CT_BUTTON,8,5,52,20,ID_PLAY
         dc.w    CT_BUTTON,64,5,64,20,ID_PATTERN
         dc.w    CT_BUTTON,132,5,48,20,ID_STOP
         dc.w    CT_TOGGLE,184,5,48,20,ID_EDIT
-        dc.w    CT_STEPPER,240,6,86,18,ID_SPEED
-        dc.w    CT_STEPPER,332,6,96,18,ID_TEMPO
-        dc.w    CT_STEPPER,434,6,86,18,ID_OCTAVE
+        dc.w    CT_STEPPER,240,6,78,18,ID_SPEED
+        dc.w    CT_STEPPER,322,6,88,18,ID_TEMPO
+        dc.w    CT_STEPPER,414,6,76,18,ID_OCTAVE
+        dc.w    CT_STEPPER,494,6,62,18,ID_CHANS
         dc.w    CT_STEPPER,8,28,170,18,ID_INST
         dc.w    CT_STEPPER,182,28,92,18,ID_PAT
         dc.w    CT_BUTTON,278,27,36,20,ID_INSPOS
@@ -3338,7 +3549,7 @@ ctls:   dc.w    CT_BUTTON,8,5,52,20,ID_PLAY
 
 ; The buttons' labels, by id
 labels: dc.l    txt_b_play,txt_b_pattern,txt_b_stop,txt_b_edit,0,0,0,0,0
-        dc.l    txt_b_ins,txt_b_del,txt_b_new,0,0
+        dc.l    txt_b_ins,txt_b_del,txt_b_new,0,0,0
 
 ; Where each column of a cell starts, and how wide it is
 col_x:  dc.w    0,24,30,42,48,60,66,72
@@ -3492,6 +3703,7 @@ txt_l_tempo:    dc.b    "Tempo ",0
 txt_l_octave:   dc.b    "Octave ",0
 txt_l_rows:     dc.b    "Rows ",0
 txt_l_step:     dc.b    "Step ",0
+txt_l_ch:       dc.b    " ch",0
 txt_l_pattern:  dc.b    "Pattern ",0
 txt_b_play:     dc.b    "Play",0
 txt_b_pattern:  dc.b    "Pattern",0
@@ -3573,6 +3785,8 @@ lbl_buf:    ds.b    96
 num_buf:    ds.b    8
 cell_txt:   ds.b    8
 iblock:     ds.b    IP_SIZE                     ; the instrument's parameters (HOST_TRACKINSTGET)
+name_buf:   ds.b    NAME_MAX+1                  ; its name as it is typed
+utf_buf:    ds.b    8
         even
 image:      ds.l    1                           ; the song (in room) …
 song:       ds.l    1                           ; … what is heard …
@@ -3615,6 +3829,7 @@ relive:     ds.w    1                           ; changed while it plays: 1 a pa
 view:       ds.w    1                           ; 1: the instrument's page
 ip_sel:     ds.w    1                           ; its parameter chosen
 iblock_for: ds.w    1                           ; the instrument whose parameters iblock has (0 none)
+naming:     ds.w    1                           ; its name being typed
 asking:     ds.w    1
 ask_then:   ds.w    1
         even

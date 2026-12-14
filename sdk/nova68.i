@@ -67,6 +67,8 @@ ROM_FORMFIND    equ     42              ; A0 = a form, D1 = an id → D0 = its c
 ROM_GFXCANVASGET equ    43              ; D1 = 0 → D0 = the canvas's pixels (its top left), 1 its bytes a line,
                                         ;   2 its width, 3 its height: to draw on it directly, or with the blitter
 ROM_MUSICMUTE   equ     44              ; D1 = the channels the song plays not heard (bit n: channel n), 0 all
+ROM_MUSICSPEED  equ     45              ; D1 = the song's speed 1–31, D2 = its tempo 32–255 (0: as it is), from
+                                        ;   the next tick
 
 ; A form (.form): a window's controls, as the form designer lays them out (ROM_FORMDRAW)
 FORM_MAGIC      equ     0               ; L  "NFRM"

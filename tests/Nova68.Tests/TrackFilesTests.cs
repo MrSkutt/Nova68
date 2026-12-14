@@ -130,6 +130,11 @@ public class TrackFilesTests
         BinaryPrimitives.WriteInt16BigEndian(block.AsSpan(10), 250);
         BinaryPrimitives.WriteInt16BigEndian(block.AsSpan(0), 4);                       // a sine
         Assert.Equal(1, tracks.SetInstrument(room, 1, block));
+        tracks.GetInstrument(room, 2, block);                                            // a name shortened to its start
+        var two = theirs[1].Name;
+        System.Text.Encoding.UTF8.GetBytes(two[..2] + "\0").CopyTo(block, TrackFiles.NameAt);
+        tracks.SetInstrument(room, 2, block);
+        tracks.GetInstrument(room, 1, block);
         Assert.Equal(theirs.Count + 1, tracks.SetInstrument(room, 0, block));            // and a new one after them
         var file = Temp();
         try
@@ -140,6 +145,8 @@ public class TrackFilesTests
             Assert.Equal((0.77, 250.0, "Sine"), (mine[0].Volume, mine[0].Attack, mine[0].Wave));
             mine[0].Volume = theirs[0].Volume; mine[0].Attack = theirs[0].Attack; mine[0].Wave = theirs[0].Wave;
             Assert.Equal(System.Text.Json.JsonSerializer.Serialize(theirs[0]), System.Text.Json.JsonSerializer.Serialize(mine[0]));
+            Assert.Equal(two[..2], mine[1].Name);
+            mine[1].Name = two;
             Assert.Equal(System.Text.Json.JsonSerializer.Serialize(theirs.Skip(1)), System.Text.Json.JsonSerializer.Serialize(mine.Skip(1).Take(theirs.Count - 1)));
         }
         finally { File.Delete(file); File.Delete(Path.ChangeExtension(file, ".n68s")); }
