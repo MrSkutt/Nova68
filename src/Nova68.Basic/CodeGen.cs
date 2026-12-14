@@ -1186,6 +1186,41 @@ public sealed class CodeGen
                 ToInt(c.Args[0]);
                 Emit("        bsr     rt_wait");
                 break;
+            case "YM":
+                // a register of the YM2149 (0–15), at AUD + AUD_YM, a long each
+                Need(2);
+                ToInt(c.Args[0]);
+                Emit("        moveq   #15,d1");
+                Emit("        and.l   d0,d1");
+                Emit("        lsl.l   #2,d1");
+                Emit("        move.l  d1,-(sp)");
+                ToInt(c.Args[1]);
+                Emit("        move.l  (sp)+,d1");
+                Emit("        lea     AUD+AUD_YM,a0");
+                Emit("        move.l  d0,(a0,d1.l)");
+                break;
+            case "YM VOLUME":
+                Need(1);
+                EvalAs(c.Args[0], BType.Float);
+                Emit("        fmul.d  #65536,fp0");
+                Emit("        fmove.l fp0,AUD+AUD_YM_VOLUME");
+                break;
+            case "YM CLOCK":
+                Need(1);
+                ToInt(c.Args[0]);
+                Emit("        move.l  d0,AUD+AUD_YM_CLOCK");
+                break;
+            case "YM OFF":
+                // its levels 0, its tone and noise off, no effect
+                Emit("        lea     AUD+AUD_YM,a0");
+                Emit("        move.l  #$3F,7*4(a0)");
+                Emit("        clr.l   8*4(a0)");
+                Emit("        clr.l   9*4(a0)");
+                Emit("        clr.l   10*4(a0)");
+                Emit("        clr.l   AUD_YM_FX-AUD_YM(a0)");
+                Emit("        clr.l   AUD_YM_FX-AUD_YM+$10(a0)");
+                Emit("        clr.l   AUD_YM_FX-AUD_YM+$20(a0)");
+                break;
             case "POKE" or "DOKE" or "LOKE":
                 Need(2);
                 ToInt(c.Args[0]);
@@ -1732,7 +1767,7 @@ public sealed class CodeGen
         ["LOG10"] = BType.Float, ["LOG2"] = BType.Float, ["MIN"] = BType.Float, ["MAX"] = BType.Float, ["RND"] = BType.Float,
         ["LEN"] = BType.Int, ["ASC"] = BType.Int, ["VAL"] = BType.Float, ["INSTR"] = BType.Int, ["FIND"] = BType.Int,
         ["FINDLAST"] = BType.Int, ["INC"] = BType.Float, ["DEC"] = BType.Float, ["PEEK"] = BType.Int, ["DEEK"] = BType.Int,
-        ["LEEK"] = BType.Int, ["MILLIS"] = BType.Int, ["TICKS"] = BType.Int, ["TIMER"] = BType.Int,
+        ["LEEK"] = BType.Int, ["YM"] = BType.Int, ["MILLIS"] = BType.Int, ["TICKS"] = BType.Int, ["TIMER"] = BType.Int,
         ["TRACKPLAYING"] = BType.Int, ["TRACKPOS"] = BType.Int, ["TRACKROW"] = BType.Int, ["PI"] = BType.Float,
         ["LEFT$"] = BType.Str, ["RIGHT$"] = BType.Str, ["MID$"] = BType.Str, ["CHR$"] = BType.Str, ["STR$"] = BType.Str,
         ["HEX$"] = BType.Str, ["HEX"] = BType.Str, ["UPPER$"] = BType.Str, ["LOWER$"] = BType.Str, ["SPACE$"] = BType.Str,
@@ -2237,6 +2272,15 @@ public sealed class CodeGen
                     Emit("        moveq   #0,d0");
                     Emit(name == "PEEK" ? "        move.b  (a0),d0" : "        move.w  (a0),d0");
                 }
+                return BType.Int;
+            case "YM":
+                // YM(register): what the YM2149's register 0–15 holds
+                Args(c, (BType.Int, "d0"));
+                Emit("        moveq   #15,d1");
+                Emit("        and.l   d0,d1");
+                Emit("        lsl.l   #2,d1");
+                Emit("        lea     AUD+AUD_YM,a0");
+                Emit("        move.l  (a0,d1.l),d0");
                 return BType.Int;
             case "MILLIS" or "TICKS" or "TIMER":
                 if (c.Args.Count > 0) Error(c.Line, $"{name} takes no values");
