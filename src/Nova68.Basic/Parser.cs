@@ -30,7 +30,7 @@ public sealed class Parser
         "LOKE", "PALETTE", "BACKDROP", "RANDOMIZE", "ASM", "AT",
         "PLOT", "LINE", "BOX", "BAR", "CIRCLE", "CIRCLEF", "ELLIPSE", "FILL", "CLSG", "INKG", "TEXT", "SPRITE", "IMAGE",
         "SCREEN", "DOUBLE", "TILE", "SCROLL", "MAP", "BOB", "PASTE", "GET", "PLAY", "SAM",
-        "OPEN", "CLOSE", "RESUME", "YM",
+        "OPEN", "CLOSE", "RESUME", "YM", "MSGBOX",
     ];
 
     private static readonly HashSet<string> SpriteCommands =
@@ -426,6 +426,11 @@ public sealed class Parser
                     list.Add(new CommandStmt(line, "YM " + what, what == "OFF" ? [] : Arguments(null)));
                 }
                 else list.Add(new CommandStmt(line, "YM", Arguments(null)));
+                break;
+            case "MSGBOX":
+                // MSGBOX message$ [, buttons$ [, title$ [, icon]]]: an alert, waited on
+                _p++;
+                list.Add(new CommandStmt(line, "MSGBOX", Arguments(null)));
                 break;
             case "LOCATE" or "INK" or "PAPER" or "RANDOMIZE" or "POKE" or "DOKE" or "LOKE" or "PALETTE" or "BACKDROP":
                 _p++;
@@ -936,7 +941,7 @@ public sealed class Parser
                 Expect("(");
                 return new CallExpr(t.Line, name, Arguments(")"));
             }
-            case Tok.Ident when !Keywords.Contains(t.Text) || t.Text is "INC" or "DEC" or "YM":
+            case Tok.Ident when !Keywords.Contains(t.Text) || t.Text is "INC" or "DEC" or "YM" or "MSGBOX":
             {
                 _p++;
                 if (Accept("(")) return new CallExpr(t.Line, t.Text, Arguments(")"));

@@ -142,6 +142,18 @@ event:  cmp.l   #EV_DRAW,d0
         rts
 ```
 
+## Alerts
+
+An app asks with `ROM_ALERT` ([The system ROM](34-rom.md)), as a program does: a message, buttons, a title and an icon, and it waits for the answer. NovaOS shows it in a window of its own in the middle of the screen, its app's name its title, the ROM drawing its box; until it is answered (a click on a button, Return the default, Esc the last) the app waits, NovaOS only following the pointer and drawing, and the click that answers it is the alert's. The app's canvas is as it was after. Not from `EV_DRAW`.
+
+```asm
+        lea     ask(pc),a0              ; "Keep the picture?"
+        lea     buttons(pc),a1          ; "Keep|Throw Away"
+        sub.l   a2,a2                   ; no title
+        moveq   #ALERT_QUESTION,d1
+        rom     ROM_ALERT               ; → D0 = 1 Keep, 2 Throw Away
+```
+
 ## Files
 
 A file or a folder dragged from a folder window and let go on an app's window is given to the app (`EV_FILE`, D2 = 1).

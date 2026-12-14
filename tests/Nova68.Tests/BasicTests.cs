@@ -108,8 +108,23 @@ public class BasicTests
         Assert.Equal(["28 1 62 15 28", "50 1000000", "63 0"], lines.Where(l => l.Length > 0).Take(3));
     }
 
+    [Fact]
+    public void MSGBOX_asks_and_the_button_pressed_is_its_answer()
+    {
+        // Esc: the last button; Return: the first (the default); as a statement it only waits
+        var lines = Run("""
+            a = MSGBOX("Delete the file?" + CHR$(10) + "It cannot be brought back.", "Delete|Keep", "Delete", 2)
+            PRINT "A"; a
+            b = MSGBOX("Again?", "Yes|No|Later")
+            PRINT "B"; b
+            MSGBOX "Done"
+            PRINT "C"
+            """, frames: 60, typed: null, keys: [0x29, 0x28, 0x28]);
+        Assert.Equal(["A2", "B1", "C"], lines.Where(l => l.Length > 0).Take(3));
+    }
+
     /// <summary>Compiles and runs a program, and returns the text screen's lines without trailing spaces.</summary>
-    private static string[] Run(string source, int frames = 30, string? typed = null)
+    private static string[] Run(string source, int frames = 30, string? typed = null, int[]? keys = null)
     {
         var dir = Directory.CreateTempSubdirectory("nova68-basic").FullName;
         try
@@ -134,6 +149,10 @@ public class BasicTests
                     m.Input.Text(typed);
                     m.Input.Char(10);
                 }
+                if (keys is not null && i >= 10 && (i - 10) % 8 == 0 && (i - 10) / 8 < keys.Length)
+                    m.Input.KeyDown(keys[(i - 10) / 8]);                 // (a key a few frames apart, let go at once)
+                if (keys is not null && i >= 11 && (i - 11) % 8 == 0 && (i - 11) / 8 < keys.Length)
+                    m.Input.KeyUp(keys[(i - 11) / 8]);
                 m.RunFrame();
             }
             return TextScreen.Read(m).Select(l => l.TrimEnd()).ToArray();

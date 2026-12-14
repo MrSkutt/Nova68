@@ -10,7 +10,7 @@
 
         include "hardware.i"
 
-ROM_VERSION     equ     $00000008       ; 0.8 (upper word = major, lower = minor)
+ROM_VERSION     equ     $00000009       ; 0.9 (upper word = major, lower = minor)
 
 ; --- RAM used by the ROM -----------------------------------------------------
 
@@ -66,6 +66,7 @@ sv_clipy0       equ     $0D9C           ; W
 sv_clipx1       equ     $0D9E           ; W
 sv_clipy1       equ     $0DA0           ; W
 sv_theme        equ     $0DA4           ; 8 bytes: the controls' colours
+sv_alerthook    equ     $0DAC           ; L  what shows alerts instead of the ROM (NovaOS's), 0 none
 SV_END          equ     $1000
 
 ; Standard colours (palette indices)
@@ -197,6 +198,7 @@ init_system:
         lea     trap1(pc),a1
         move.l  a1,(VEC_TRAP1).w
         clr.l   (sv_vblhook).w
+        clr.l   (sv_alerthook).w
         bsr     gui_init
 
         ; Video: mode 1 with the text screen as the bitmap; no sprites, tile layers, scroll
@@ -354,6 +356,7 @@ run_program:
 .kept:  move.l  a0,a5
         bsr     music_halt              ; (its song may be where the program goes)
         clr.l   (m_mute).w              ; (and its channels all heard)
+        clr.l   (sv_alerthook).w        ; (its alerts the ROM's, until it says otherwise)
         bsr     load_program
         tst.l   d0
         bmi.s   run_failed
@@ -1152,6 +1155,10 @@ functab:
         dc.w    f_gfx_canvas_get-functab ; 43 GfxCanvasGet D1 = 0 pixels, 1 bytes a line, 2 width, 3 height
         dc.w    f_music_mute-functab    ; 44 MusicMute    D1 = the channels not heard (bit n: channel n)
         dc.w    f_music_speed-functab   ; 45 MusicSpeed   D1 = speed, D2 = tempo (0: as they are)
+        dc.w    f_alert-functab         ; 46 Alert        A0 = message, A1 = buttons, A2 = title, D1 = icon → button
+        dc.w    f_alert_draw-functab    ; 47 AlertDraw    D1, D2 = where, D3 = the button pressed
+        dc.w    f_alert_hit-functab     ; 48 AlertHit     D1, D2 = a point in the box → its button
+        dc.w    f_alert_hook-functab    ; 49 AlertHook    A0 = what shows alerts instead, or 0
 functab_end:
 
 f_version:
@@ -1627,6 +1634,7 @@ txt_err_unknown:
 
         include "music.s"
         include "gui.s"
+        include "alert.s"
 
 ; The system font: 256 characters (Latin-1) × 8 bytes, bit 7 = leftmost pixel.
 font:
