@@ -22,27 +22,35 @@ public sealed unsafe partial class SndhSound : ISoundSource, ISoundTunes
     public const double DefaultSeconds = 180;
     private const int RamSize = 4 << 20;
     private const int Rate48 = Audio.DefaultSampleRate;
-    // Where things are in its RAM
-    private const uint Idle = 0x800, RteStub = 0x806, PlayStub = 0x808, Trap1 = 0x820, Trap13 = 0x830, Trap14 = 0x840, Jam = 0x860;
+    // Where things are in its RAM: the host's few routines and an OS header at its very top,
+    // above the screen and _memtop (players take what TOS says is free, from _membot, and clear it, and
+    // use the vectors' unused places too)
+    private const uint Top = 0x3FFF00;
+    private const uint Idle = Top, RteStub = Top + 6, PlayStub = Top + 8, Trap1 = Top + 0x18, Trap13 = Top + 0x26,
+        Trap14 = Top + 0x34, Jam = Top + 0x52, TimerC = Top + 0x58, OsHeader = Top + 0x80, Screen = 0x3F8000;
+    /// <summary>The cookie jar low in memory, as TOS has it: players read its pointer ($5A0) as a word.</summary>
+    private const uint CookieJar = 0x600;
     private const uint StackTop = 0x1FFF0, UserStack = 0x1E000, CodeAt = 0x20000;
-    private const uint HostPort = 0xFFFB00;                     // (nothing of the ST's there)
+    private const uint HostPort = 0xFFFB00;                     // (nothing of the ST's there: GEMDOS, BIOS and XBIOS asked at +0, +4 and +8)
 
     private readonly SndhFile _sndh;
     private readonly int _tune;
     private readonly byte[] _ram = GC.AllocateArray<byte>(RamSize, pinned: true);
     private readonly byte[] _context;
     private readonly Ym2149 _ym;
-    private readonly Mfp68901 _mfp = new(CpuClock);
+    private Mfp68901 _mfp = new(CpuClock);
     private int _ymSelect;
     private uint _hostResult;
     private double _now, _nextPlay, _nextVbl;
     private bool _nmi, _vbl, _jammed;
     private long _frame;
+    private uint _heap;
     // The STE's DMA sound: its registers, the frame playing and where it is; the Microwire's volumes
     private readonly byte[] _dma = new byte[0x40];
     private uint _dmaStart, _dmaEnd, _dmaAt;
     private double _dmaStep;
     private int _mwData, _mwMask;
+    private double _mwShifted;                                  // (when the Microwire's shift began)
     private double _mwMaster, _mwLeft, _mwRight, _ymMix;
     private static readonly int[] DmaRates = [6258, 12517, 25033, 50066];
 
@@ -84,6 +92,12 @@ public sealed unsafe partial class SndhSound : ISoundSource, ISoundTunes
     {
         Array.Clear(_ram);
         _ym.Reset();
+        _ym.Write(Ym2149.VolumeReg, 70 << 16);                  // (room left: an ST's music is loud, its digis on all three)
+        _mfp = new Mfp68901(CpuClock);
+        _mfp.Write(0x23, 192, 0);                               // TOS's timer C: 2 457 600 / 64 / 192 = 200 Hz
+        _mfp.Write(0x1D, 0x50, 0);
+        _mfp.Write(0x09, 0x20, 0);                              // its interrupt enabled and unmasked
+        _mfp.Write(0x15, 0x20, 0);
         _ymSelect = 0;
         _now = 0;
         _frame = 0;
@@ -93,6 +107,7 @@ public sealed unsafe partial class SndhSound : ISoundSource, ISoundTunes
         _dmaStep = 0;
         _mwData = 0;
         _mwMask = 0x07FF;
+        _mwShifted = -1000;
         _mwMaster = _mwLeft = _mwRight = _ymMix = 1;
         var code = _sndh.Code;
         code.AsSpan(0, Math.Min(code.Length, RamSize - (int)CodeAt - 16)).CopyTo(_ram.AsSpan((int)CodeAt));
@@ -105,25 +120,38 @@ public sealed unsafe partial class SndhSound : ISoundSource, ISoundTunes
         Long(0x84, Trap1);
         Long(0xB4, Trap13);
         Long(0xB8, Trap14);
-        Long(0x44E, 0x78000);                                   // _v_bas_ad: where the screen would be
-        Word(0x454, 1);                                         // nvbls, and the rest of TOS's variables 0
-        Long(0x5A0, 0x600);                                     // the cookie jar: an STE with its DMA sound
-        Long(0x600, 0x5F4D4348); Long(0x604, 0x00010000);       // _MCH
-        Long(0x608, 0x5F534E44); Long(0x60C, 3);                // _SND: the YM and 8-bit DMA
-        Long(0x610, 0); Long(0x614, 8);
+        // TOS's variables a player may read: its memory (4 MB, the screen at its top, free from after the
+        // song), the VBLs, its OS header (TOS 2.06, an STE's) and the cookie jar (an STE with its DMA sound)
+        var free = (CodeAt + (uint)code.Length + 0xFFF) & ~0xFFFu;
+        _heap = free;
+        Long(0x42E, RamSize);                                   // phystop
+        Long(0x432, free);                                      // _membot
+        Long(0x436, Screen);                                    // _memtop
+        Long(0x44E, Screen);                                    // _v_bas_ad
+        Word(0x454, 1);                                         // nvbls
+        Long(0x4F2, OsHeader);                                  // _sysbase
+        Long(0x5A0, CookieJar);
+        Code(OsHeader, 0x6000, 0x0206);                         // os_entry, os_version
+        Long(OsHeader + 4, 0xE00000); Long(OsHeader + 8, 0xE00000); Long(OsHeader + 12, 0);
+        Long(CookieJar, 0x5F4D4348); Long(CookieJar + 4, 0x00010000);       // _MCH
+        Long(CookieJar + 8, 0x5F534E44); Long(CookieJar + 12, 3);           // _SND: the YM and 8-bit DMA
+        Long(CookieJar + 16, 0); Long(CookieJar + 20, 4);
 
         // idle: stop #$2300, bra idle. rte. play: movem.l d0-a6,-(sp), jsr play, movem.l (sp)+,d0-a6, rte
         Code(Idle, 0x4E72, 0x2300, 0x60FA, 0x4E73);
         Code(PlayStub, 0x48E7, 0xFFFE, 0x4EB9);
         Long(PlayStub + 6, CodeAt + 8);
         Code(PlayStub + 10, 0x4CDF, 0x7FFF, 0x4E73);
-        // GEMDOS (Super, and anything else): 0
-        Code(Trap1, 0x7000, 0x4E73);
-        // BIOS and XBIOS: Supexec here, the rest asked of the host through its port
-        Code(Trap13, 0x23CF, 0x00FF, 0xFB00, 0x2039, 0x00FF, 0xFB00, 0x4E73);
-        Code(Jam, 0x4E72, 0x2700, 0x60FA);                      // stop #$2700, for good
+        // GEMDOS, BIOS and XBIOS: asked of the host through its port (move.l sp,port; move.l port,d0; rte),
+        // but Supexec, which calls its routine here
+        Code(Trap1, 0x23CF, 0x00FF, 0xFB00, 0x2039, 0x00FF, 0xFB00, 0x4E73);
+        Code(Trap13, 0x23CF, 0x00FF, 0xFB04, 0x2039, 0x00FF, 0xFB00, 0x4E73);
         Code(Trap14, 0x0C6F, 0x0026, 0x0006, 0x6608, 0x206F, 0x0008, 0x4E90, 0x4E73,
-             0x23CF, 0x00FF, 0xFB00, 0x2039, 0x00FF, 0xFB00, 0x4E73);
+             0x23CF, 0x00FF, 0xFB08, 0x2039, 0x00FF, 0xFB00, 0x4E73);
+        Code(Jam, 0x4E72, 0x2700, 0x60FA);                      // stop #$2700, for good
+        // TOS's 200 Hz: timer C (÷64, 192) counting _hz_200, its interrupt ended in ISRB
+        Code(TimerC, 0x52B8, 0x04BA, 0x08B8, 0x0005, 0xFA11, 0x4E73);
+        Long(0x114, TimerC);
 
         lock (s_lock)
         {
@@ -137,16 +165,14 @@ public sealed unsafe partial class SndhSound : ISoundSource, ISoundTunes
             Native.st68_set_reg(RegSp, sp);
             Native.st68_set_reg(RegD0, (uint)_tune);
             Native.st68_set_irq(0);
+            // init, while the ST runs on as it does (its VBL, TOS's 200 Hz timer: a player may count them)
+            _nextVbl = CpuClock / 50;
+            _nextPlay = double.MaxValue;
             for (var run = 0; run < 400 && !IsIdle && !_jammed; run++)   // (at most 5 seconds of the ST's)
-            {
-                Run(100_000);
-                _mfp.Advance(_now);
-                Line();
-            }
+                RunUntil(_now + 100_000);
             Leave();
         }
         _nextPlay = _now;
-        _nextVbl = _now + CpuClock / 50;
     }
 
     private const int RegD0 = 0, RegPc = 16, RegSr = 17, RegSp = 18, RegUsp = 19;
@@ -173,29 +199,7 @@ public sealed unsafe partial class SndhSound : ISoundSource, ISoundTunes
             for (var i = 0; i < n; i++)
             {
                 var until = _now + perSample;
-                while (_now < until && !_jammed)
-                {
-                    // play when it is due and the ST is idle (never in the middle of an interrupt)
-                    if (_now >= _nextPlay && !_nmi && IsIdle)
-                    {
-                        _nmi = true;
-                        _nextPlay += playEvery;
-                        if (_nextPlay < _now) _nextPlay = _now + playEvery;
-                        Line();
-                    }
-                    if (_now >= _nextVbl)
-                    {
-                        _vbl = true;
-                        _nextVbl += CpuClock / 50;
-                        Long(0x462, Long(0x462) + 1);           // _vbclock and _frclock, as TOS counts them
-                        Long(0x466, Long(0x466) + 1);
-                        Line();
-                    }
-                    var next = Math.Min(until, Math.Min(_mfp.NextEvent, Math.Min(_nextVbl, _nextPlay > _now ? _nextPlay : until)));
-                    Run(Math.Max(1, (int)Math.Ceiling(next - _now)));
-                    _mfp.Advance(_now);
-                    Line();
-                }
+                RunUntil(until, playEvery);
                 if (_jammed) _now = until;
                 _ym.Next(out var left, out var right);
                 left *= _ymMix;
@@ -210,6 +214,37 @@ public sealed unsafe partial class SndhSound : ISoundSource, ISoundTunes
         }
         _frame += n;
         return n;
+    }
+
+    /// <summary>
+    /// The ST on to cycle <paramref name="until"/>: its VBL, the MFP's timers and their interrupts, and
+    /// play when it is due (every <paramref name="playEvery"/> cycles; 0: not yet) and the ST is idle.
+    /// </summary>
+    private void RunUntil(double until, double playEvery = 0)
+    {
+        while (_now < until && !_jammed)
+        {
+            // play when it is due and the ST is idle (never in the middle of an interrupt)
+            if (playEvery > 0 && _now >= _nextPlay && !_nmi && IsIdle)
+            {
+                _nmi = true;
+                _nextPlay += playEvery;
+                if (_nextPlay < _now) _nextPlay = _now + playEvery;
+                Line();
+            }
+            if (_now >= _nextVbl)
+            {
+                _vbl = true;
+                _nextVbl += CpuClock / 50;
+                Long(0x462, Long(0x462) + 1);                       // _vbclock and _frclock, as TOS counts them
+                Long(0x466, Long(0x466) + 1);
+                Line();
+            }
+            var next = Math.Min(until, Math.Min(_mfp.NextEvent, Math.Min(_nextVbl, playEvery > 0 && _nextPlay > _now ? _nextPlay : until)));
+            Run(Math.Max(1, (int)Math.Ceiling(next - _now)));
+            _mfp.Advance(_now);
+            Line();
+        }
     }
 
     private void Run(int cycles)
@@ -259,8 +294,8 @@ public sealed unsafe partial class SndhSound : ISoundSource, ISoundTunes
         {
             var l = (sbyte)_ram[_dmaAt] / 128.0;
             var r = mono ? l : (sbyte)_ram[_dmaAt + 1] / 128.0;
-            left += l * 0.5;
-            right += r * 0.5;
+            left += l * 0.35;
+            right += r * 0.35;
         }
         _dmaStep += DmaRates[_dma[0x21] & 3] / (double)Rate48;
         while (_dmaStep >= 1)
@@ -292,9 +327,18 @@ public sealed unsafe partial class SndhSound : ISoundSource, ISoundTunes
     {
         0x09 => (byte)(_dmaAt >> 16), 0x0B => (byte)(_dmaAt >> 8), 0x0D => (byte)_dmaAt,
         0x22 => (byte)(_mwData >> 8), 0x23 => (byte)_mwData,
-        0x24 => (byte)(_mwMask >> 8), 0x25 => (byte)_mwMask,       // (shifted out at once: the mask as it was)
+        0x24 => (byte)(MicrowireMask() >> 8), 0x25 => (byte)MicrowireMask(),
         _ => _dma[r],
     };
+
+    /// <summary>The mask as it reads: turning round a bit a µs while its 16 bits are shifted out (players wait for that), then as it was.</summary>
+    private int MicrowireMask()
+    {
+        var bits = (int)((_now + Native.st68_cycles_run() - _mwShifted) / 8);
+        if (bits < 0 || bits >= 16) return _mwMask;
+        var n = bits + 1;
+        return (_mwMask << n | _mwMask >> (16 - n)) & 0xFFFF;
+    }
 
     private void DmaWrite(int r, byte v)
     {
@@ -310,7 +354,11 @@ public sealed unsafe partial class SndhSound : ISoundSource, ISoundTunes
                 }
                 return;
             case 0x22: _mwData = v << 8 | _mwData & 0xFF; return;
-            case 0x23: _mwData = _mwData & 0xFF00 | v; Microwire(); return;
+            case 0x23:
+                _mwData = _mwData & 0xFF00 | v;
+                _mwShifted = _now + Native.st68_cycles_run();
+                Microwire();
+                return;
             case 0x24: _mwMask = v << 8 | _mwMask & 0xFF; return;
             case 0x25: _mwMask = _mwMask & 0xFF00 | v; return;
         }
@@ -357,23 +405,30 @@ public sealed unsafe partial class SndhSound : ISoundSource, ISoundTunes
 
     private void IoWrite(uint a, uint v, int size)
     {
-        if (a == HostPort && size == 4)
+        if (a is HostPort or HostPort + 4 or HostPort + 8 && size == 4)
         {
-            _hostResult = Tos(v & 0xFFFFFF);
+            _hostResult = Tos((int)(a - HostPort) / 4, v & 0xFFFFFF);
+            return;
+        }
+        if (a >= 0xFF8800 && a < 0xFF8900)
+        {
+            // the YM is on the upper half of the data bus: a byte written (the 68000 puts it on both
+            // halves) reaches it at an odd address too; of a word, only its upper byte
+            if (size == 1) YmByte(a, (byte)v);
+            else for (var w = 0; w < size; w += 2) YmByte(a + (uint)w, (byte)(v >> (8 * (size - 1 - w))));
             return;
         }
         for (var i = 0; i < size; i++) WriteByte(a + (uint)i, (byte)(v >> (8 * (size - 1 - i))));
     }
 
+    private void YmByte(uint a, byte v)
+    {
+        if ((a & 2) == 0) _ymSelect = v & 15;                       // $FF8800: the register chosen
+        else _ym.Write((uint)_ymSelect * 4, v);                      // $FF8802: written
+    }
+
     private void WriteByte(uint a, byte v)
     {
-        if (a >= 0xFF8800 && a < 0xFF8900)
-        {
-            // the YM: a register chosen at $FF8800, written at $FF8802 (and every 4 bytes on)
-            if ((a & 3) == 0) _ymSelect = v & 15;
-            else if ((a & 3) == 2) _ym.Write((uint)_ymSelect * 4, v);
-            return;
-        }
         if (a >= 0xFF8900 && a < 0xFF8940)
         {
             DmaWrite((int)(a - 0xFF8900), v);
@@ -400,13 +455,34 @@ public sealed unsafe partial class SndhSound : ISoundSource, ISoundTunes
         return vector;
     }
 
-    /// <summary>BIOS and XBIOS for the trap at <paramref name="sp"/>: the function's number at sp + 6, its arguments after it.</summary>
-    private uint Tos(uint sp)
+    /// <summary>
+    /// GEMDOS (<paramref name="os"/> 0), BIOS (1) or XBIOS (2) for the trap whose stack is at
+    /// <paramref name="sp"/>: the function's number at sp + 6, its arguments after it.
+    /// </summary>
+    private uint Tos(int os, uint sp)
     {
-        var trap13 = (Native.st68_get_reg(RegPc) & 0xFFFFFF) < Trap14;
         var f = Word(sp + 6);
         var now = _now + Native.st68_cycles_run();
-        if (trap13)
+        if (os == 0)
+        {
+            switch (f)
+            {
+                case 0x20: return sp;                           // Super: (it is already) the stack
+                case 0x30: return 0x1900;                       // Sversion
+                case 0x44:                                      // Mxalloc and Malloc: from _membot up, 16 bytes
+                case 0x48:                                      // at a time; −1: how much is free
+                {
+                    var amount = Long(sp + 8);
+                    if (amount == 0xFFFFFFFF) return Screen - _heap;
+                    if (amount > Screen - _heap) return 0;
+                    var at = _heap;
+                    _heap = (_heap + amount + 15) & ~15u;
+                    return at;
+                }
+                default: return 0;                              // Mfree, Mshrink and the rest: done
+            }
+        }
+        if (os == 1)
         {
             if (f == 5)                                         // Setexc(vector, address): the old one
             {
