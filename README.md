@@ -54,6 +54,10 @@ Nova 68 is an emulator for a computer that never existed. It has a real 68040 CP
 
 Started without a program, the machine runs NovaOS, a desktop of its own in 68040 assembler ([HD/system](HD/system)); hold Shift for the ROM's program list instead.
 
+![NovaOS: Greenwood's source in the editor, the Basic examples listed in the terminal, the calculator, and the drive's window and the music player put away in the Dock](docs/images/novaos.png)
+
+*`dotnet run tools/readme_gifs.cs novaos` makes it again, with the mouse and the keys.*
+
 - **The desktop:** a menu bar with a clock, windows onto the drive's folders (as icons, or as a list with sizes and dates) that are dragged, sized, zoomed and scrolled and go back and forward, a Dock with favourites and the windows put away, and a Trash. Files and folders are made, renamed, duplicated, copied, moved, cut and pasted, chosen together and dragged; the right button opens a menu for what is under it.
 - **A double-click** opens a folder, shows a picture (a PNG, unpacked by NovaOS's own inflate, or a `.n68i`), plays a song, opens a text in the editor, or starts a program. A Basic program or an assembler source is built first, and its errors are shown at their lines. When a program ends, NovaOS comes back with its windows as they were.
 - **The Control Panel:** the desktop's colours and picture, the accent colour, the double-click's speed, the picture tube and the monitor round the picture, whether the Dock hides, and the screen's size: 640 × 360, 1280 × 720 or 640 × 480.
