@@ -43,15 +43,15 @@ IP_ROW_H        equ     17
 IP_COL_W        equ     166
 IP_LABEL_W      equ     62                      ; … each a label, then a stepper
 IP_STEP_W       equ     100
-IP_COUNT        equ     19
-NEWI_W          equ     110                     ; its New Instrument button
+SEG_W           equ     46
+NEWI_W          equ     44                      ; its New Instrument button
 ; a parameter's entry in ip_table
 IPT_AT          equ     0                       ; W  its place in the block (IP_…)
 IPT_MIN         equ     2
 IPT_MAX         equ     4
 IPT_STEP        equ     6                       ; W  a press …
 IPT_BIG         equ     8                       ; W  … with Shift
-IPT_KIND        equ     10                      ; W  0 whole, 1 tenths, 2 a choice
+IPT_KIND        equ     10                      ; W  0 whole, 1 tenths, 2 a choice, 3 hundredths
 IPT_LABEL       equ     12                      ; L
 IPT_UNIT        equ     16                      ; L  its unit, or the choices one after another
 IPT_SIZE        equ     20
@@ -126,9 +126,10 @@ ID_NEWPAT       equ     12
 ID_ROWS         equ     13
 ID_STEP         equ     14
 ID_CHANS        equ     15
-NAME_X          equ     90                      ; the instrument's name, a field on its page
-NAME_W          equ     170
+NAME_X          equ     98                      ; the instrument's name, a field on its page
+NAME_W          equ     118
 NAME_MAX        equ     23                      ; its bytes at most (IP_NAME's room, its 0 after)
+SEG_X           equ     (ORD_W+NAME_X+NAME_W+6) ; its pages' segments: Sound, LFO 1, LFO 2, Echo
 
 ; its menu's items
 M_NEW           equ     1
@@ -2800,6 +2801,13 @@ unmute: movem.l d0-d1,-(sp)
 
 ; ── The instrument's page ───────────────────────────────────────────────────
 
+; Page D0 of the instrument's shown (0 its sound, 1 LFO 1, 2 LFO 2, 3 its echo)
+show_page:
+        bsr     name_commit
+        move.w  d0,ip_page
+        clr.w   ip_sel
+        bra     redraw
+
 toggle_view:
         bsr     name_commit
         eor.w   #1,view
@@ -2846,11 +2854,16 @@ draw_inst:
         moveq   #C_PANEL,d5
         rom     ROM_GFXFILL
         bsr     newi_place
-        lea     txt_newinst,a0
+        lea     txt_new,a0
         moveq   #0,d5
         rom     ROM_GUIBUTTON
         bsr     load_iblock
         bne     .none
+        bsr     seg_place                       ; its pages
+        lea     txt_pages,a0
+        moveq   #0,d5
+        move.w  ip_page,d5
+        rom     ROM_GUISEGMENTS
         lea     lbl_buf,a1                      ; "Instrument 01", then its name in a field
         lea     txt_instno,a0
         bsr     append
@@ -2898,7 +2911,8 @@ draw_inst:
         moveq   #16,d4
         rom     ROM_GUISTEPPER
         addq.w  #1,d7
-        cmp.w   #IP_COUNT,d7
+        bsr     page_table
+        cmp.w   d0,d7
         blo.s   .param
         rts
 .none:  lea     txt_noinsts,a0
@@ -2927,12 +2941,32 @@ ip_place:
         move.w  d0,d2
         mulu.w  #IP_ROW_H,d2
         add.l   #TOP_H+28,d2
-        lea     ip_table,a2
+        bsr     page_table                      ; → A2, D0 its parameters
         moveq   #0,d0
         move.w  d7,d0
         mulu.w  #IPT_SIZE,d0
         add.l   d0,a2
         move.l  (sp)+,d0
+        rts
+
+; The page shown's parameters → A2 their table, D0 how many
+page_table:
+        move.l  a0,-(sp)
+        lea     pages,a0
+        moveq   #0,d0
+        move.w  ip_page,d0
+        lsl.w   #3,d0
+        move.l  (a0,d0.w),a2
+        move.w  4(a0,d0.w),d0
+        move.l  (sp)+,a0
+        rts
+
+; The pages' segments' place → D1 – D4 (each D3 wide)
+seg_place:
+        move.l  #SEG_X,d1
+        moveq   #TOP_H+5,d2
+        moveq   #SEG_W,d3
+        moveq   #20,d4
         rts
 
 ; New Instrument's place → D1 – D4
@@ -2967,6 +3001,16 @@ ip_value:
         move.b  #'-',(a1)+
         neg.l   d0
 .plus:  moveq   #1,d1
+        cmp.w   #3,IPT_KIND(a2)
+        bne.s   .tenths
+        divu.w  #100,d0                         ; hundredths
+        bsr     decimal
+        move.b  #'.',(a1)+
+        swap    d0
+        moveq   #2,d1
+        bsr     decimal
+        bra.s   .unit
+.tenths:
         cmp.w   #1,IPT_KIND(a2)
         bne.s   .whole
         divu.w  #10,d0                          ; tenths
@@ -2993,6 +3037,17 @@ inst_press:
         addq.l  #4,sp
         bra     name_start
 .notname:
+        bsr     seg_place                       ; a page chosen
+        move.l  #SEG_W*4,d3
+        rom     ROM_GUIHIT
+        tst.l   d0
+        beq.s   .notseg
+        addq.l  #4,sp
+        move.l  d5,d0
+        sub.l   d1,d0
+        divu.w  #SEG_W,d0
+        bra     show_page
+.notseg:
         bsr     newi_place
         rom     ROM_GUIHIT
         tst.l   d0
@@ -3006,7 +3061,8 @@ inst_press:
         tst.l   d0
         bne.s   .hit
         addq.w  #1,d7
-        cmp.w   #IP_COUNT,d7
+        bsr     page_table
+        cmp.w   d0,d7
         blo.s   .param
         addq.l  #4,sp
         bra     none
@@ -3028,7 +3084,16 @@ inst_press:
 ; Keys on the page: Up and Down choose a parameter, Left and Right change it (Shift: more), the
 ; piano's keys try the instrument, the playing keys play
 inst_keys:
-        cmp.w   #KEY_UP,d0
+        cmp.w   #KEY_TAB,d0                     ; Tab: the next page (Shift: the one before)
+        bne.s   .up
+        move.w  ip_page,d0
+        addq.w  #1,d0
+        btst    #0,d4
+        beq.s   .page
+        subq.w  #2,d0
+.page:  and.w   #3,d0
+        bra     show_page
+.up:    cmp.w   #KEY_UP,d0
         bne.s   .down
         tst.w   ip_sel
         beq     none
@@ -3036,8 +3101,10 @@ inst_keys:
         bra     redraw
 .down:  cmp.w   #KEY_DOWN,d0
         bne.s   .left
-        cmp.w   #IP_COUNT-1,ip_sel
-        bhs     none
+        bsr     page_table
+        subq.w  #1,d0
+        cmp.w   ip_sel,d0
+        bls     none
         addq.w  #1,ip_sel
         bra     redraw
 .left:  cmp.w   #KEY_LEFT,d0
@@ -3555,7 +3622,58 @@ labels: dc.l    txt_b_play,txt_b_pattern,txt_b_stop,txt_b_edit,0,0,0,0,0
 col_x:  dc.w    0,24,30,42,48,60,66,72
 col_w:  dc.w    18,6,6,6,6,6,6,6
 
-; The instrument's parameters, as its page shows them: place, least, most, a step, with Shift,
+; The instrument's pages: their parameters, how many
+pages:  dc.l    ip_table
+        dc.w    19,0
+        dc.l    ip_lfo1
+        dc.w    7,0
+        dc.l    ip_lfo2
+        dc.w    7,0
+        dc.l    ip_echo
+        dc.w    4,0
+
+; Its LFOs and echo, as their pages show them
+ip_lfo1:
+        dc.w    IP_LFO1+IPL_TARGET,0,8,1,1,2
+        dc.l    txt_ip_moves,ch_targets
+        dc.w    IP_LFO1+IPL_SHAPE,0,5,1,1,2
+        dc.l    txt_ip_wave,ch_shapes
+        dc.w    IP_LFO1+IPL_DEPTH,-1200,1200,1,10,0
+        dc.l    txt_ip_depth,txt_u_none
+        dc.w    IP_LFO1+IPL_RATE,5,5000,10,100,3
+        dc.l    txt_ip_rate,txt_u_hz
+        dc.w    IP_LFO1+IPL_ROWS,0,64,1,4,0
+        dc.l    txt_ip_rows,txt_u_none
+        dc.w    IP_LFO1+IPL_DELAY,0,5000,10,100,0
+        dc.l    txt_ip_delay,txt_u_ms
+        dc.w    IP_LFO1+IPL_RESTART,0,1,1,1,2
+        dc.l    txt_ip_restart,ch_noyes
+ip_lfo2:
+        dc.w    IP_LFO2+IPL_TARGET,0,8,1,1,2
+        dc.l    txt_ip_moves,ch_targets
+        dc.w    IP_LFO2+IPL_SHAPE,0,5,1,1,2
+        dc.l    txt_ip_wave,ch_shapes
+        dc.w    IP_LFO2+IPL_DEPTH,-1200,1200,1,10,0
+        dc.l    txt_ip_depth,txt_u_none
+        dc.w    IP_LFO2+IPL_RATE,5,5000,10,100,3
+        dc.l    txt_ip_rate,txt_u_hz
+        dc.w    IP_LFO2+IPL_ROWS,0,64,1,4,0
+        dc.l    txt_ip_rows,txt_u_none
+        dc.w    IP_LFO2+IPL_DELAY,0,5000,10,100,0
+        dc.l    txt_ip_delay,txt_u_ms
+        dc.w    IP_LFO2+IPL_RESTART,0,1,1,1,2
+        dc.l    txt_ip_restart,ch_noyes
+ip_echo:
+        dc.w    IP_ECHOMIX,0,100,1,10,0
+        dc.l    txt_ip_mix,txt_u_pc
+        dc.w    IP_ECHOTIME,10,2000,10,100,0
+        dc.l    txt_ip_time,txt_u_ms
+        dc.w    IP_ECHOFB,0,90,1,10,0
+        dc.l    txt_ip_feedback,txt_u_pc
+        dc.w    IP_ECHOROWS,0,16,1,4,0
+        dc.l    txt_ip_rows,txt_u_none
+
+; The instrument's sound, as its first page shows it: place, least, most, a step, with Shift,
 ; kind, label, unit (or choices)
 ip_table:
         dc.w    IP_WAVE,0,10,1,1,2              ; the sound
@@ -3773,6 +3891,20 @@ ch_waves:       dc.b    "Pulse",0,"Square",0,"Triangle",0,"Sawtooth",0,"Sine",0,
                 dc.b    "PulseSaw",0,"PulseTri",0,"SawTri",0,"PulseSawTri",0
 ch_filters:     dc.b    "Off",0,"Low",0,"High",0,"Band",0
 ch_osc2:        dc.b    "Off",0,"Pulse",0,"Square",0,"Triangle",0,"Sawtooth",0,"Sine",0,"Noise",0
+ch_targets:     dc.b    "Off",0,"Pitch",0,"Volume",0,"Cutoff",0,"Resonance",0,"Pulse width",0
+                dc.b    "Osc 2 pitch",0,"Osc 2 mix",0,"Pan",0
+ch_shapes:      dc.b    "Sine",0,"Triangle",0,"Square",0,"Saw up",0,"Saw down",0,"Random",0
+ch_noyes:       dc.b    "No",0,"Yes",0
+txt_pages:      dc.b    "Sound",0,"LFO 1",0,"LFO 2",0,"Echo",0,0
+txt_new:        dc.b    "New",0
+txt_ip_moves:   dc.b    "Moves",0
+txt_ip_depth:   dc.b    "Depth",0
+txt_ip_rate:    dc.b    "Rate",0
+txt_ip_rows:    dc.b    "Rows",0
+txt_ip_delay:   dc.b    "Delay",0
+txt_ip_restart: dc.b    "Restart",0
+txt_ip_time:    dc.b    "Time",0
+txt_ip_feedback: dc.b   "Feedback",0
         even
 icon_pic:       incbin  "tracker_icon.bin"
 
@@ -3830,6 +3962,7 @@ view:       ds.w    1                           ; 1: the instrument's page
 ip_sel:     ds.w    1                           ; its parameter chosen
 iblock_for: ds.w    1                           ; the instrument whose parameters iblock has (0 none)
 naming:     ds.w    1                           ; its name being typed
+ip_page:    ds.w    1                           ; the instrument's page shown
 asking:     ds.w    1
 ask_then:   ds.w    1
         even

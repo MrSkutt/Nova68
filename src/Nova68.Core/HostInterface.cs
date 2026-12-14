@@ -196,7 +196,7 @@ public sealed class HostInterface : IDevice, IDisposable
     private const int TrackPlayFlagsAt = 0x1E, TrackSameHeader = 0x2C;
 
     // An image's room, as much as the largest takes (TrackRoom): not all in RAM, or not an image → 0
-    private const int TrackRoom = 0x1002800 + 0x100000, InstBlock = 64;
+    private const int TrackRoom = 0x1002800 + 0x100000, InstBlock = 128;
     private bool TrackRoomAt(uint address) =>
         TrackLength(address) > 0 && address <= _ram.Length - (uint)TrackRoom;
 

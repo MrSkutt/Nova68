@@ -2625,7 +2625,7 @@ public class NovaOSTests
             Assert.Equal(0u, m.Bus.Read32(0x104C));
 
             Keys(F3);                                           // the instrument's page: none yet; New Instrument
-            Click(left + 560 - 110 - 10 + 50, top + 50 + 15);
+            Click(left + 560 - 44 - 10 + 22, top + 50 + 15);
             Assert.Equal(1, m.Bus.Read16((uint)(image + 16)));
             Keys(Right);                                        // its wave: Pulse to Square
             var rest = System.Text.Encoding.UTF8.GetString(m.Bus.Ram, image + 0x1002800, 4000);
@@ -2654,7 +2654,7 @@ public class NovaOSTests
             var image = TrackerImage(m);
             var song = image + 0x1102800;
             Keys(F3);                                           // an instrument, then a note of it in row 0
-            m.Input.MouseMove(left + 560 - 110 - 10 + 50, top + 65); Frames(3);
+            m.Input.MouseMove(left + 560 - 44 - 10 + 22, top + 65); Frames(3);
             m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(4);
             Keys(F3);
             Keys(Z);
@@ -2711,12 +2711,21 @@ public class NovaOSTests
             Assert.Equal(5, m.Bus.Read16((uint)(image + 6)));
 
             Keys(F3);                                           // an instrument, named Lead in its field
-            Click(left + 560 - 110 - 10 + 50, top + 65);
+            Click(left + 560 - 44 - 10 + 22, top + 65);
             Click(left + 53 + 90 + 40, top + 65);
             for (var i = 0; i < 12; i++) Keys(Backspace);       // ("Instrument 1" out)
             foreach (var c in "Lead") { m.Input.Char(c); Frames(3); }
             Keys(Return);
             Assert.Equal("Lead\0", System.Text.Encoding.UTF8.GetString(m.Bus.Ram, image + 0x600, 5));
+
+            Keys(0x2B);                                         // Tab: its LFO 1: moving the pitch, 10 cents deep
+            Keys(0x4F);
+            Keys(0x51); Keys(0x51);
+            Keys(Shift, 0x4F);
+            var block = new byte[Nova68.Music.TrackFiles.InstBlock];
+            var length = (int)(0x1002800 + m.Bus.Read32((uint)(image + 20)));
+            new Nova68.Music.TrackFiles().GetInstrument(m.Bus.Ram.AsSpan(image, length), 1, block);
+            Assert.Equal((1, 10), (block[64] << 8 | block[65], block[68] << 8 | block[69]));
         }
         finally { Directory.Delete(dir, true); }
     }

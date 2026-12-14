@@ -306,7 +306,21 @@ IP_SEMI         equ     32              ; its semitones −24 – 24
 IP_DETUNE       equ     34              ; its cents −100 – 100
 IP_MIX          equ     36              ; its part in the sound, percent
 IP_NAME         equ     40              ; 24 B: the instrument's name (UTF-8, ending with 0)
-IP_SIZE         equ     64
+IP_LFO1         equ     64              ; its LFOs, IPL_… from each
+IP_LFO2         equ     78
+IP_ECHOMIX      equ     92              ; its echo: how much of it, percent …
+IP_ECHOTIME     equ     94              ; … its time, ms 10–2000 …
+IP_ECHOFB       equ     96              ; … its feedback, percent 0–90 …
+IP_ECHOROWS     equ     98              ; … or its time in the song's rows (0: the time)
+IP_SIZE         equ     128
+IPL_TARGET      equ     0               ; 0 Off, Pitch, Volume, Cutoff, Resonance, Pulse width, Osc 2 pitch,
+                                        ;   Osc 2 mix, 8 Pan
+IPL_SHAPE       equ     2               ; 0 Sine, Triangle, Square, Saw up, Saw down, 5 Random
+IPL_DEPTH       equ     4               ; −1200 – 1200: cents (pitch), semitones (cutoff), percent
+IPL_RATE        equ     6               ; hundredths of Hz 5–5000 …
+IPL_ROWS        equ     8               ; … or a turn in so many of the song's rows (0: the rate)
+IPL_DELAY       equ     10              ; ms before it starts
+IPL_RESTART     equ     12              ; 1: from its start at each note
 
 ; Modes for ROM_OPEN
 MODE_READ       equ     0
