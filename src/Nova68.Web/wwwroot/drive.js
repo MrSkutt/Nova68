@@ -4,8 +4,12 @@
 // (something of HD's deleted). Nothing of it leaves the browser.
 
 const NAME = 'nova68', STORE = 'hd';
+const WAIT = 8000;                  // ms: a browser that does not open it by then keeps nothing
 let db = null;
 let queue = [];
+let failed = new Map();             // path → what could not be written: tried again with the next
+let batches = 0;
+const newest = new Map();           // path → the last batch it went in
 let report = () => { };
 
 const done = r => new Promise((resolve, reject) => {
@@ -19,7 +23,15 @@ export async function openDrive(onError) {
   try {
     const opening = indexedDB.open(NAME, 1);
     opening.onupgradeneeded = () => opening.result.createObjectStore(STORE, { keyPath: 'path' });
-    db = await done(opening);
+    let timer;
+    const late = new Promise(resolve => timer = setTimeout(resolve, WAIT, null));
+    const opened = await Promise.race([done(opening), late]);
+    clearTimeout(timer);
+    if (!opened) {
+      opening.onsuccess = () => opening.result.close();         // if it opens after all: not used
+      throw new Error('the browser did not open its store in time');
+    }
+    db = opened;
     const records = await done(db.transaction(STORE).objectStore(STORE).getAll());
     const rank = { gone: 0, dir: 1, file: 2 };
     return records.sort((a, b) => rank[a.kind] - rank[b.kind] || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
@@ -41,23 +53,38 @@ export function forget(path) {
   if (queue.length === 1) queueMicrotask(flush);
 }
 
+/** What could not be written, tried again (when the page is hidden or left). */
+export function retry() {
+  if (failed.size > 0 && queue.length === 0) flush();
+}
+
 function flush() {
-  const ops = queue;
+  const ops = [...failed.values(), ...queue];          // the later for a path last: it wins
   queue = [];
-  if (!db) return;
+  failed = new Map();
+  if (!db || ops.length === 0) return;
+  const batch = ++batches;
+  for (const op of ops) newest.set(op.path, batch);
+  const notWritten = why => {
+    // Tried again with the next: each path's last, unless a later batch has written it since
+    for (const op of ops) if (newest.get(op.path) === batch) failed.set(op.path, op);
+    report(`The drive could not be kept in this browser: ${why}`);
+  };
   try {
     const tx = db.transaction(STORE, 'readwrite');
     const store = tx.objectStore(STORE);
     for (const op of ops) op.forget ? store.delete(op.path) : store.put(op);
-    tx.onabort = () => report(`The drive could not be kept in this browser: ${tx.error?.message ?? 'no room'}`);
+    tx.onabort = () => notWritten(tx.error?.message ?? 'no room');
+    tx.commit?.();                                     // at once: the page may be on its way out
   } catch (e) {
-    report(`The drive could not be kept in this browser: ${e?.message ?? e}`);
+    notWritten(e?.message ?? e);
   }
 }
 
 /** Forgets all of it: the drive is the one Nova 68 comes with again, at the next start. */
 export async function clearDrive() {
   queue = [];
+  failed = new Map();
   const store = db;
   db = null;                                          // nothing kept after this
   if (store) await done(store.transaction(STORE, 'readwrite').objectStore(STORE).clear());

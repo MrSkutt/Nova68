@@ -7,6 +7,16 @@
 - The drive is kept in the browser (IndexedDB): files saved, folders made, moved or deleted, NovaOS's settings and desktop are there the next time. Only what differs from the drive Nova 68 comes with is kept, so a newer NovaOS still comes through. **Your drive** under the machine downloads the drive as a `.zip` or starts over. Nothing is sent anywhere; another browser has a drive of its own.
 - At 1280 × 720 the page is as wide as the window, and the picture as large as fits in it (it was at most 1248 pixels wide).
 - Docker: `Dockerfile` and `compose.yaml` serve Nova 68 for the browser with Caddy, on port 8068 (HTTPS by setting `NOVA68_ADDRESS`); GitHub builds the image `ghcr.io/mrskutt/nova68` (`latest` from main, a version's number when it is released).
+- The kept drive holds more surely: a file a program still has open is kept as far as it is written, and one closed by a reset counts as a change; what is written when the page is left is committed at once; the drive is kept after the machine stopped on an error too; what IndexedDB could not write is tried again; a file that could not be read keeps its record; a record that is not as it should be is passed over, and the page still starts; a browser whose IndexedDB never answers starts without it after 8 seconds.
+- The drive's times: a zip's times are its maker's clock, which west of it lay ahead of now, so a program looked newer than its source changed after it and the old one ran. They are moved back as much, the newest now.
+- Renaming only the case of a name ("Readme" to "readme") where both are there, in the browser or on Linux, says the name is taken, instead of leaving the file as "readme.renaming-…".
+- Docker: Caddy asks the browser to check each file again (`Cache-Control: no-cache`), so an update never mixes an old `main.js` or `hd.zip` with the new WebAssembly.
+- Cmd reaches the machine: Cmd+Z, X, C, V, A, O, D and Cmd+Backspace are NovaOS's (its Edit keys, Open, Duplicate, to the Trash), and a Cmd held changes a click or a drag as on the computer; the browser keeps its other Cmd keys. On a Mac, Ctrl with a letter is the machine's too (the editor's Ctrl+Y).
+
+### The editor
+
+- NovaOS's editor's keys (Devpac's) work in the editor on the computer too: Alt+A builds, Alt+X runs, Alt+S saves (Shift: as), Alt+F finds, Alt+N the next (Shift: the one before), Alt+G goes to a line, Alt+T and Alt+B to the top and the end, and on a Mac Ctrl+Y takes the line out. Help → Keyboard Shortcuts lists them.
+- Tab is a tab, as in NovaOS's editor, not eight spaces: a file is the same whichever of the two wrote it.
 
 ## 0.6.0 (preview)
 

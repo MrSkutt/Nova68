@@ -356,6 +356,10 @@ public sealed class HostInterface : IDevice, IDisposable
         if (string.Equals(from, to, StringComparison.Ordinal)) return copy ? ErrExists : 0;
         var caseOnly = !copy && string.Equals(from, to, StringComparison.OrdinalIgnoreCase);
         if (!caseOnly && (System.IO.File.Exists(to) || Directory.Exists(to))) return ErrExists;
+        // Where case counts (Linux, the browser), "readme" may be there beside "Readme"
+        if (caseOnly && Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(to)!)
+                .Any(e => string.Equals(Path.GetFileName(e), Path.GetFileName(to), StringComparison.Ordinal)))
+            return ErrExists;
         if (isFolder && to.StartsWith(from + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return ErrBadArgument;
         if (copy)
         {
@@ -747,8 +751,23 @@ public sealed class HostInterface : IDevice, IDisposable
     {
         for (var i = 0; i < _files.Length; i++)
         {
+            if (_files[i] is { CanWrite: true }) Changes++;  // (what was written is in the file now)
             _files[i]?.Dispose();
             _files[i] = null;
+        }
+    }
+
+    /// <summary>What programs have written to the files they still have open, into the files.</summary>
+    public void Flush()
+    {
+        foreach (var f in _files)
+        {
+            if (f is not { CanWrite: true }) continue;
+            try
+            {
+                f.Flush();
+            }
+            catch (IOException) { }
         }
     }
 

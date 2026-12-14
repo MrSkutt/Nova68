@@ -57,10 +57,10 @@ public static partial class Program
     [JSExport]
     public static void Restore(string path, string kind, byte[] data, double time)
     {
-        var full = Path.GetFullPath(Path.Combine(Examples, path));
-        if (!full.StartsWith(Examples + "/", StringComparison.Ordinal)) return;
         try
         {
+            var full = Path.GetFullPath(Path.Combine(Examples, path));
+            if (!full.StartsWith(Examples + "/", StringComparison.Ordinal)) return;
             switch (kind)
             {
                 case "gone":
@@ -79,7 +79,8 @@ public static partial class Program
                     break;
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        // (a record that is not as it should be is passed over: the rest still comes back)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { }
     }
 
     /// <summary>Starts the machine, with the sound at this rate.</summary>
@@ -97,6 +98,14 @@ public static partial class Program
         Directory.CreateDirectory(folder);
         using var zip = new ZipArchive(new MemoryStream(data), ZipArchiveMode.Read);
         zip.ExtractToDirectory(folder, overwriteFiles: true);
+
+        // A zip's times are its maker's clock, which is read here as this browser's own: west of where
+        // it was made they are ahead of now, and a program would look newer than its source changed
+        // after it (and the old program run). Then all go back as much, the newest now.
+        var files = new DirectoryInfo(folder).GetFiles("*", SearchOption.AllDirectories);
+        var ahead = files.Length == 0 ? TimeSpan.Zero : files.Max(f => f.LastWriteTimeUtc) - DateTime.UtcNow;
+        if (ahead > TimeSpan.Zero)
+            foreach (var f in files) f.LastWriteTimeUtc -= ahead;
     }
 
     private static void NewMachine()
@@ -122,13 +131,9 @@ public static partial class Program
         var path = Path.Combine(Dropped, Path.GetFileName(source));
         var options = new AssemblerOptions();
         options.IncludePaths.Add(Sdk);
-        if (s_machine is { } old)
-        {
-            NoteChanges(old);
-            KeepDrive();
-        }
-        s_machine?.Dispose();
+        s_machine?.Dispose();             // (its files closed, what was written in them there)
         s_machine = null;
+        KeepDrive();
         try
         {
             var result = Path.GetExtension(path).Equals(".bas", StringComparison.OrdinalIgnoreCase)
@@ -245,15 +250,17 @@ public static partial class Program
     }
 
     /// <summary>
-    /// Keeps what changed on the drive since last time, if anything did (the page calls it too, when it
-    /// is hidden or left): the files written, the folders made, and what of HD's is gone, each given to
-    /// the page for IndexedDB; what was made and is gone again is forgotten.
+    /// Keeps what changed on the drive since last time (a second after the machine changed it, and
+    /// when the page is hidden or left, or a program is built): the files written, the folders made,
+    /// and what of HD's is gone, each given to the page for IndexedDB; what was made and is gone
+    /// again is forgotten. A file a program has open is kept as far as it has written it.
     /// </summary>
     [JSExport]
     public static void KeepDrive()
     {
-        if (s_keepAt == 0 || s_kept is not { } kept) return;
+        if (s_kept is not { } kept) return;
         s_keepAt = 0;
+        s_machine?.Host.Flush();
         Dictionary<string, (long Size, DateTime Time)> now;
         try
         {
@@ -261,8 +268,10 @@ public static partial class Program
         }
         catch (IOException)
         {
+            s_keepAt = s_frames + 60;                            // tried again a second later
             return;
         }
+        List<string>? unread = null;
         foreach (var (path, entry) in now)
         {
             if (kept.TryGetValue(path, out var was) && was == entry) continue;
@@ -277,9 +286,9 @@ public static partial class Program
             {
                 data = File.ReadAllBytes(Path.Combine(Examples, path));
             }
-            catch (IOException)
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                now.Remove(path);                                // tried again next time
+                (unread ??= []).Add(path);
                 continue;
             }
             Keep(path, "file", data, new DateTimeOffset(entry.Time).ToUnixTimeMilliseconds());
@@ -289,6 +298,14 @@ public static partial class Program
             if (now.ContainsKey(path)) continue;
             if (s_original.Contains(path)) Keep(path, "gone", [], 0);
             else Forget(path);
+        }
+        if (unread is not null)
+        {
+            // A file that could not be read: as it was kept before, and tried again a second later
+            foreach (var path in unread)
+                if (kept.TryGetValue(path, out var was)) now[path] = was;
+                else now.Remove(path);
+            s_keepAt = s_frames + 60;
         }
         s_kept = now;
     }

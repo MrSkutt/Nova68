@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
@@ -171,6 +172,8 @@ public sealed class MainWindow : Window
 
         var grid = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto") };
         var menu = _menu = Menu();
+        AddHandler(KeyDownEvent, DevpacKey, RoutingStrategies.Tunnel);
+        AddHandler(TextInputEvent, (_, e) => { if (_swallowText) e.Handled = true; }, RoutingStrategies.Tunnel);
         var toolbar = Toolbar();
         Grid.SetRow(menu, 0);
         Grid.SetRow(toolbar, 1);
@@ -448,6 +451,14 @@ public sealed class MainWindow : Window
               {cmd}+L             go to a line
               {cmd}+Shift+N       a new Basic program
 
+            NovaOS's editor's keys (Devpac's) too
+              Alt+S              save (Shift: save as)
+              Alt+A / Alt+X      build / build and run
+              Alt+F              find
+              Alt+N              the next (Shift: the one before)
+              Alt+G              go to a line
+              Alt+T / Alt+B      the top / the end{(OperatingSystem.IsMacOS() ? "\n  Ctrl+Y             take the line out" : "")}
+
             Debugging
               F9                 a breakpoint on the line
               F6                 pause
@@ -589,7 +600,7 @@ public sealed class MainWindow : Window
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             Padding = new Thickness(4, 2),
         };
-        editor.Options.ConvertTabsToSpaces = true;
+        editor.Options.ConvertTabsToSpaces = false;    // a tab, as NovaOS's editor and Devpac write it
         editor.Options.IndentationSize = 8;
         editor.Options.HighlightCurrentLine = true;
         editor.Options.EnableHyperlinks = false;
@@ -797,6 +808,43 @@ public sealed class MainWindow : Window
     }
 
     // ── Editing ──────────────────────────────────────────────────────
+
+    private bool _swallowText;   // a Devpac key was pressed: what Alt with it would type is not typed
+
+    /// <summary>
+    /// The keys of NovaOS's editor, which are Devpac's, beside the Mac's own: Alt+S saves (Shift: as),
+    /// Alt+A assembles, Alt+X runs, Alt+F finds, Alt+N the next (Shift: the one before), Alt+G goes
+    /// to a line, Alt+T and Alt+B to the top and the end; on a Mac, Ctrl+Y takes the line out.
+    /// </summary>
+    private void DevpacKey(object? sender, KeyEventArgs e)
+    {
+        const KeyModifiers alt = KeyModifiers.Alt, shiftAlt = KeyModifiers.Alt | KeyModifiers.Shift;
+        var mods = e.KeyModifiers & (KeyModifiers.Alt | KeyModifiers.Shift | KeyModifiers.Control | KeyModifiers.Meta);
+        Action? run = (mods, e.Key) switch
+        {
+            (alt, Key.S) => () => _ = Save(Active),
+            (shiftAlt, Key.S) => () => _ = SaveAs(Active),
+            (alt, Key.A) => () => _ = Build(run: false),
+            (alt, Key.X) => RunOrContinue,
+            (alt, Key.F) => () => Find(false),
+            (alt, Key.N) => () => Active?.Editor.SearchPanel.FindNext(1),
+            (shiftAlt, Key.N) => () => Active?.Editor.SearchPanel.FindPrevious(),
+            (alt, Key.G) => () => _ = GoToLineDialog(),
+            (alt, Key.T) => () => InEditor(EditingCommands.MoveToDocumentStart),
+            (alt, Key.B) => () => InEditor(EditingCommands.MoveToDocumentEnd),
+            (KeyModifiers.Control, Key.Y) when OperatingSystem.IsMacOS() => () => InEditor(AvaloniaEditCommands.DeleteLine),
+            _ => null,
+        };
+        _swallowText = run is not null;
+        if (run is null) return;
+        e.Handled = true;
+        run();
+    }
+
+    private void InEditor(RoutedCommand command)
+    {
+        if (Active?.Editor.TextArea is { } area) command.Execute(null, area);
+    }
 
     private void Find(bool replace)
     {
