@@ -451,6 +451,9 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `ROM_GUIRADIO` | `54` | A0 = label, D1 = x, D2 = y, D5 ≠ 0 chosen → D0 = its width with the label |
 | `ROM_GUIPOPUP` | `55` | A0 = the text chosen, D1 = x, D2 = y, D3 = width, D4 = height: a popup |
 | `ROM_GUIPROGRESS` | `56` | D1 = x, D2 = y, D3 = width, D4 = height, D5 = how far, 0–1000 |
+| `ROM_APPWINDOW` | `57` | (an app, in NovaOS) D1 = a window's number of its own (1–15), D2 × D3 its |
+| `ROM_APPWINCLOSE` | `58` | D1 = a window's number of its own (0: all of them, the app ends) → D0 |
+| `ROM_APPWINHOOK` | `59` | A0 = what opens an app's own windows instead (NovaOS's), or 0 |
 | `FORM_MAGIC` | `0` | L  "NFRM" |
 | `FORM_VERSION` | `4` | W  1 |
 | `FORM_W` | `6` | W  its size: the window's contents |
@@ -585,6 +588,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `APP_FRONT` | `256` | bring window A0 (its number) to the front, out of the Dock |
 | `APP_LINE` | `512` | (with APP_EDIT) A1 = the line to show, from 1 |
 | `APP_RESIZE` | `1024` | my window's contents this size: A1 = the width in its upper word, the |
+| `APP_REDRAWALL` | `4096` | all my windows drawn again (EV_DRAW, each its D4) |
 | `NI_MAGIC` | `0` | L  "NOSI" |
 | `NI_VERSION` | `4` | W  3 |
 | `NI_WINDOWS` | `6` | W  the windows' entries at NI_LIST (window n is entry n) |

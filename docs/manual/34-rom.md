@@ -136,6 +136,9 @@ hello:  dc.b    "Hello, world!",10,0
 | 54 | GuiRadio | A0 = its label, D1 = x, D2 = y, D5 ≠ 0 chosen | D0 = its width with the label (a round button 12 × 12, then the label) |
 | 55 | GuiPopup | A0 = the text chosen, D1 = x, D2 = y, D3 = width, D4 = height | A popup: a button with the text at its left and ▾ at its right |
 | 56 | GuiProgress | D1 = x, D2 = y, D3 = width, D4 = height, D5 = how far, 0–1000 | A bar, filled so far |
+| 57 | AppWindow | D1 = a window's number of the app's own (1–15), D2 × D3 = its contents' size, A0 = its title (the app's text, read each time it is drawn) or 0, D4 = 1 the app's other windows wait while it is open | In NovaOS, for an app: a window of its own, in front (in front again, as it is asked now, if it is open). D0 = 0, −1 without NovaOS or a window free ([Apps](36-apps.md)) |
+| 58 | AppWinClose | D1 = a window's number of the app's own, 0: all of them | That window closed (0: the app ends). D0 = 0, −1 if it has none so |
+| 59 | AppWinHook | A0 = a routine, or 0 | An app's own windows opened by it: called with D0 = 0 for AppWindow (D1–D4, A0) and 1 for AppWinClose (D1). NovaOS's; a program started clears it |
 
 - **Drawing and controls (23–38, 54–56)** draw as NovaOS does, with its proportional font (10 rows a letter, UTF-8; style bit 0 bold, bit 1 each letter 6 wide), on a canvas: a picture in memory, a byte a pixel, which is the text screen until a program gives another. They are for programs and for NovaOS's apps, so that these look like NovaOS. The controls' colours are the theme's eight palette indices (`TH_TEXT`, `TH_TEXTDIM`, `TH_ACCENT`, `TH_ONACCENT`, `TH_BUTTON`, `TH_EDGE`, `TH_WINDOW`, `TH_SHADE` in `nova68.i`), NovaOS's by default: a program with its own palette gives its own with GuiTheme.
 - **WaitVbl** uses `STOP` and sets the interrupt mask to 0 until the call returns. It must not be called from an interrupt routine, and vblank must be enabled in IRQ_ENABLE.

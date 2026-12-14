@@ -12,6 +12,7 @@ The format (big-endian), as sdk/nova68.i and docs/manual/36-apps.md describe it:
                                         (as they were laid out by hand), each with its ids
   python3 tools/form.py --gallery       writes only the gallery example's form, and its ids
   python3 tools/form.py --pages         writes only the pages example's forms
+  python3 tools/form.py --notes         writes only the notes example's forms
 
 Beside a form x.form, the form designer writes x_form.i: its controls' ids for assembler, a line for
 each control with a name and an id ("ID_PRESS        equ     1"); ids_text makes the same.
@@ -207,11 +208,35 @@ def pages():
     }
 
 
+def notes():
+    """The notes example's forms: its window, a dialog (FORM DIALOG) and a window beside it (FORM OPEN)"""
+    return {
+        'notes.form': build('Notes', 260, 186, [
+            dict(kind='list', id=1, name='Notes', text=[], x=16, y=14, w=228, h=114),
+            dict(kind='button', id=2, name='Add', text='New Note...', flags=['default'], x=16, y=140, w=100, h=24),
+            dict(kind='button', id=3, name='About', text='About', x=124, y=140, w=64, h=24),
+            dict(kind='label', id=4, name='Count', text='No notes yet', flags=['dim'], x=16, y=170, w=228, h=12),
+        ]),
+        'note.form': build('New Note', 280, 104, [
+            dict(kind='label', text='Note:', x=16, y=19, w=40, h=12),
+            dict(kind='field', id=1, name='Text', x=60, y=14, w=204, h=22),
+            dict(kind='button', id=2, name='Cancel', text='Cancel', x=112, y=66, w=72, h=24),
+            dict(kind='button', id=3, name='Ok', text='Add', flags=['default'], x=192, y=66, w=72, h=24),
+        ]),
+        'about.form': build('About Notes', 250, 100, [
+            dict(kind='label', text='Notes', flags=['bold'], x=16, y=14, w=218, h=12),
+            dict(kind='label', text='Three forms: two in windows of their own', flags=['dim'], x=16, y=34, w=218, h=12),
+            dict(kind='button', id=1, name='Close', text='Close', x=162, y=62, w=72, h=24),
+        ]),
+    }
+
+
 if __name__ == '__main__':
-    if sys.argv[1:] == ['--pages']:
+    if sys.argv[1:] in (['--pages'], ['--notes']):
         root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
-        for name, form in pages().items():
-            path = 'HD/examples/apps/pages/' + name
+        example = sys.argv[1][2:]
+        for name, form in (pages() if example == 'pages' else notes()).items():
+            path = f'HD/examples/apps/{example}/' + name
             open(os.path.join(root, path), 'wb').write(form)
             print('wrote', path)
     elif sys.argv[1:] == ['--gallery']:

@@ -92,10 +92,16 @@ rt_error:
 
 ; ── A program that is an app (APP, sdk/basic/app.s): END and errors go back to NovaOS ──
 
-; END: its window closes
+; END: its window closes (from another of its windows: all of them, ROM_APPWINCLOSE 0)
 rt_app_end:
         move.l  rt_app_sp,sp
-        moveq   #APP_CLOSE,d0
+        tst.w   rt_curwin
+        beq.s   .first
+        moveq   #0,d1
+        rom     ROM_APPWINCLOSE
+        moveq   #0,d0
+        rts
+.first: moveq   #APP_CLOSE,d0
         rts
 
 ; An error (A0 its message): "Line 12: Division by zero" in its title, and nothing more is done
@@ -125,7 +131,7 @@ rt_app_fail:
         clr.b   (a1)
         move.l  #1,rt_app_dead
         move.l  rt_app_sp,sp
-        moveq   #APP_REDRAW,d0
+        move.l  #APP_REDRAW|APP_REDRAWALL,d0    ; (the title in its first window)
         rts
 
 rt_err_strings: lea     rt_e_strings,a0
@@ -2056,6 +2062,8 @@ rt_heap_end:    ds.l    1               ; … and ends
 rt_app:         ds.l    1               ; 1: the program is an app (APP), NovaOS calls it
 rt_app_sp:      ds.l    1               ; NovaOS's stack when it called the app: END goes back to it
 rt_app_dead:    ds.l    1               ; an error: nothing more is done
+rt_curwin:      ds.w    1               ; an app: the window whose event it is (0 its first)
+        even
 rt_app_title:   ds.b    RT_APP_TITLE    ; its window's title
 rt_line:        ds.l    1
 rt_seed:        ds.l    1

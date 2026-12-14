@@ -20,6 +20,10 @@
 ; A control as the program has it (ID_NAME): its id, its form's number in the upper word (0 the
 ; first); $FFFF there for a name more than one form has, its number in the lower word: the control
 ; of that name in the form shown. rt_cfd is the form whose control is dealt with.
+;
+; Its windows: NovaOS's, its first, and those it opens (FORM OPEN, FORM DIALOG: ROM_APPWINDOW), each
+; event's in D4 (rt_curwin); rt_win the form each shows (rt_fd the one whose event it is), each form
+; in one window at most (FD_WIN).
 
 RT_APP_PERM     equ     $100000                 ; arrays and loaded files: 1 MB …
 RT_APP_HEAP     equ     $200000                 ; … and strings, 2 MB, in its room (APP_MEMORY)
@@ -37,17 +41,33 @@ FD_UPS          equ     28                      ; L  … a stepper's > …
 FD_DOWNS        equ     32                      ; L  … and its <
 FD_NAME         equ     36                      ; L  its file's name ("settings.form")
 FD_SHARED       equ     40                      ; L  for each name more than one form has, its id here (W), 0 none
-FD_SIZE         equ     44
+FD_FOCUS        equ     44                      ; W  the field with the cursor, 0 none
+FD_POPUP        equ     46                      ; W  the popup whose menu is open, 0 none
+FD_WIN          equ     48                      ; W  the window it is shown in (0 the first), −1 none
+FD_SIZE         equ     52
+RT_WINS         equ     16                      ; the app's windows: its first, and 15 of its own
+RT_WTITLE       equ     64                      ; a later window's title, with its 0
 
 ; D0 = what happened (EV_…), D1, D2, D3 its values → D0 = the answer
 rt_app_event:
         move.l  sp,rt_app_sp                    ; (END and errors come back to here)
         clr.l   rt_app_dirty
-        move.l  rt_fd,rt_cfd                    ; (the form shown's controls)
-        cmp.l   #EV_DRAW,d0
-        beq     .draw
         cmp.l   #EV_OPEN,d0
         beq     .open
+        cmp.l   #RT_WINS,d4                     ; the window it happened in: the form it shows
+        bhs     .none
+        move.w  d4,rt_curwin
+        lea     rt_win,a0
+        move.l  d4,d5
+        lsl.l   #2,d5
+        move.l  (a0,d5.l),d5
+        beq     .none                           ; (one closed: no more)
+        move.l  d5,rt_fd
+        move.l  d5,rt_cfd                       ; (its controls)
+        cmp.l   #EV_DRAW,d0
+        beq     .draw
+        cmp.l   #EV_CLOSE,d0
+        beq     .close
         tst.l   rt_app_dead
         bne     .none
         cmp.l   #EV_PRESS,d0
@@ -63,10 +83,15 @@ rt_app_event:
 .none:  moveq   #0,d0
         rts
 .draw:  bsr     rt_cform                        ; its form, with its values, the field's cursor
-        move.l  FD_VALUES(a1),a1
         moveq   #0,d1
-        move.w  rt_app_focus,d1
+        move.w  FD_FOCUS(a1),d1
+        move.l  FD_VALUES(a1),a1
         rom     ROM_FORMDRAW
+        bra     .none
+.close: moveq   #0,d0                           ; one of its own closed (its close button): no form there
+        move.w  rt_curwin,d0
+        beq     .none
+        bsr     rt_win_gone
         bra     .none
 .open:  bsr     rt_app_init                     ; its main program
         jsr     nb_main
@@ -75,7 +100,8 @@ rt_app_event:
         move.l  FD_VALUES(a1),a1
         rom     ROM_FORMHIT
         move.w  d0,rt_app_held
-        move.w  rt_app_popup,d1                 ; a popup's menu open: a press elsewhere closes it
+        move.l  rt_fd,a0
+        move.w  FD_POPUP(a0),d1                 ; a popup's menu open: a press elsewhere closes it
         beq     .nopop
         cmp.w   d0,d1
         beq     .nopop
@@ -84,9 +110,9 @@ rt_app_event:
         bra     rt_app_answer
 .nopop: tst.w   d0                              ; (none: no field has the cursor)
         bne     .hit
-        tst.w   rt_app_focus
+        tst.w   FD_FOCUS(a0)
         beq     .none
-        clr.w   rt_app_focus
+        clr.w   FD_FOCUS(a0)
         move.l  #1,rt_app_dirty
 .hit:
         bsr     rt_app_click
@@ -155,13 +181,14 @@ rt_app_event:
         jsr     (a0)
         ; (on)
 
-; → D0: drawn again if anything changed; the window the form's size if another is shown
-; (APP_RESIZE, A1 its size: its width in the upper word, its height in the lower)
+; → D0: drawn again if anything changed (all its windows: a control of another may have); the
+; window the form's size if another is shown (APP_RESIZE, A1 its size: its width in the upper word,
+; its height in the lower)
 rt_app_answer:
         moveq   #0,d0
         tst.l   rt_app_dirty
         beq     .size
-        moveq   #APP_REDRAW,d0
+        move.w  #APP_REDRAW|APP_REDRAWALL,d0
 .size:  tst.l   rt_app_resize
         beq     .done
         clr.l   rt_app_resize
@@ -200,9 +227,10 @@ rt_app_click:
         cmp.b   #FK_FIELD,CTL_KIND(a2)
         bne     .focus
         move.w  d1,d0
-.focus: cmp.w   rt_app_focus,d0
+.focus: move.l  rt_cfd,a0
+        cmp.w   FD_FOCUS(a0),d0
         beq     .focused
-        move.w  d0,rt_app_focus
+        move.w  d0,FD_FOCUS(a0)
         move.l  #1,rt_app_dirty
 .focused:
         move.b  CTL_KIND(a2),d0
@@ -245,14 +273,16 @@ rt_app_click:
         bne     .shut
         bsr     rt_popup_close                  ; (another's closed)
         move.w  #1,(a1)
-        move.w  d1,rt_app_popup
+        move.l  rt_fd,a0
+        move.w  d1,FD_POPUP(a0)
         move.l  #1,rt_app_dirty
         bra     .done
 .shut:  bsr     rt_popup_close
         bra     .done
 .pick:  move.w  d2,2(a1)                        ; an item in its menu: chosen, the menu closed
         clr.w   (a1)
-        clr.w   rt_app_popup
+        move.l  rt_fd,a0
+        clr.w   FD_POPUP(a0)
         bra     .changed
 .stepper:
         move.l  rt_cfd,a0                       ; a stepper: PROC Name_Down (<) or Name_Up (>) first
@@ -284,17 +314,18 @@ rt_app_click:
         jsr     (a0)
 .done:  rts
 
-; The popup whose menu is open (in the form shown): closed
+; The popup whose menu is open (in the form rt_fd): closed
 rt_popup_close:
         movem.l d0/a1,-(sp)
         move.l  rt_cfd,-(sp)
         move.l  rt_fd,rt_cfd
+        move.l  rt_fd,a1
         moveq   #0,d0
-        move.w  rt_app_popup,d0
+        move.w  FD_POPUP(a1),d0
         beq     .done
+        clr.w   FD_POPUP(a1)
         bsr     rt_app_value_at
         clr.w   (a1)
-        clr.w   rt_app_popup
         move.l  #1,rt_app_dirty
 .done:  move.l  (sp)+,rt_cfd
         movem.l (sp)+,d0/a1
@@ -339,7 +370,8 @@ rt_app_key:
         beq     .none
 .notctl:
         moveq   #0,d0
-        move.w  rt_app_focus,d0
+        move.l  rt_fd,a0
+        move.w  FD_FOCUS(a0),d0
         beq     .tokey
         btst    #3,d3                           ; (with Cmd, or Ctrl alone: not typed)
         bne     .tokey
@@ -356,16 +388,16 @@ rt_app_key:
         bne     .notbs
         bsr     rt_field_back
 .changed:
-        move.w  rt_app_focus,d0                 ; PROC Name_Change
-        move.l  rt_cfd,a0
+        move.l  rt_cfd,a0                       ; PROC Name_Change
+        move.w  FD_FOCUS(a0),d0
         move.l  FD_CHANGES(a0),a0
         bra     .call
 .notbs: cmp.w   #KEY_RETURN,d6
         beq     .enter
         cmp.w   #KEY_ENTER,d6
         bne     .tokey
-.enter: move.w  rt_app_focus,d0                 ; PROC Name_Enter
-        move.l  rt_cfd,a0
+.enter: move.l  rt_cfd,a0                       ; PROC Name_Enter
+        move.w  FD_FOCUS(a0),d0
         move.l  FD_ENTERS(a0),a0
 .call:  and.l   #$FFFF,d0
         subq.l  #1,d0
@@ -686,44 +718,168 @@ rt_app_init:
         lea     nb_fds,a0
         move.l  a0,rt_fd
         move.l  a0,rt_cfd
+        move.l  a0,rt_win                       ; its first window: its first form
+        clr.w   FD_WIN(a0)
+        clr.w   rt_curwin
+        moveq   #0,d0
         ; (on)
 
-; The window's title: the form shown's
+; Window D0's title: the form it shows's (the first's the app's title, NovaOS reads it)
 rt_app_titled:
-        movem.l d0/a0-a1,-(sp)
-        move.l  rt_fd,a0
-        move.l  FD_FORM(a0),a0
+        movem.l d0-d2/a0-a1,-(sp)
+        moveq   #0,d2
+        move.w  d0,d2                           ; the window
         lea     rt_app_title,a1
+        moveq   #RT_APP_TITLE-2,d1
+        tst.w   d2
+        beq     .place
+        lea     rt_wtitle,a1
+        move.l  d2,d0
+        mulu.w  #RT_WTITLE,d0
+        add.l   d0,a1
+        moveq   #RT_WTITLE-2,d1
+.place: lea     rt_win,a0
+        lsl.l   #2,d2
+        move.l  (a0,d2.l),d0
+        beq     .done
+        move.l  d0,a0
+        move.l  FD_FORM(a0),a0
         clr.b   (a1)
         move.l  FORM_TITLE(a0),d0
         beq     .done
         add.l   d0,a0
-        moveq   #RT_APP_TITLE-2,d0
 .cp:    move.b  (a0)+,(a1)+
-        dbeq    d0,.cp
+        dbeq    d1,.cp
         clr.b   (a1)
-.done:  movem.l (sp)+,d0/a0-a1
+.done:  movem.l (sp)+,d0-d2/a0-a1
         rts
 
-; FORM: form D0 (its number) shown in the window, the window its size (APP_RESIZE), its title the
-; form's; the one shown before keeps its values, its popup's menu closed
-rt_form_show:
-        movem.l d0-d1/a0-a1,-(sp)
+; Form D0 (its number) → A0 its descriptor (Z set if there is none)
+rt_form_at:
+        move.l  d0,-(sp)
+        sub.l   a0,a0
         cmp.l   #nb_form_count,d0
-        bhs     .done
-        bsr     rt_popup_close
-        clr.w   rt_app_focus
-        clr.w   rt_app_held
+        bhs     .none
         mulu.w  #FD_SIZE,d0
         lea     nb_fds,a0
         add.l   d0,a0
+.none:  move.l  (sp)+,d0
+        cmp.w   #0,a0
+        rts
+
+; Window D0 closed: no form there (its form in none)
+rt_win_gone:
+        movem.l d0/a0-a1,-(sp)
+        lea     rt_win,a0
+        and.l   #$FFFF,d0
+        lsl.l   #2,d0
+        add.l   d0,a0
+        move.l  (a0),d0
+        beq     .done
+        clr.l   (a0)
+        move.l  d0,a1
+        move.w  #-1,FD_WIN(a1)
+        clr.w   FD_FOCUS(a1)
+        clr.w   FD_POPUP(a1)
+.done:  movem.l (sp)+,d0/a0-a1
+        rts
+
+; FORM: form D0 (its number) shown in the window whose event it is, the window its size (APP_RESIZE),
+; its title the form's; the one shown before keeps its values, its popup's menu closed. One shown in
+; another window already stays there
+rt_form_show:
+        movem.l d0-d1/a0-a1,-(sp)
+        bsr     rt_form_at                      ; → A0
+        beq     .done
         cmp.l   rt_fd,a0
         beq     .done
+        tst.w   FD_WIN(a0)
+        bpl     .done
+        bsr     rt_popup_close
+        clr.w   rt_app_held
+        move.l  rt_fd,a1                        ; the one before: in no window
+        move.w  #-1,FD_WIN(a1)
+        clr.w   FD_FOCUS(a1)
         move.l  a0,rt_fd
+        moveq   #0,d0
+        move.w  rt_curwin,d0
+        move.w  d0,FD_WIN(a0)
+        lea     rt_win,a1
+        lsl.l   #2,d0
+        move.l  a0,(a1,d0.l)
         move.l  #1,rt_app_resize
         move.l  #1,rt_app_dirty
+        move.w  rt_curwin,d0
         bsr     rt_app_titled
 .done:  movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+; FORM OPEN (D1 = 0) or FORM DIALOG (D1 = 1): form D0 in a window of its own, in front (in front
+; again, if it is shown in one already); a dialog's: the app's other windows wait while it is open
+rt_form_open:
+        movem.l d0-d5/a0-a2,-(sp)
+        move.l  d1,d4
+        bsr     rt_form_at                      ; → A0
+        beq     .done
+        move.l  a0,a2
+        moveq   #0,d1
+        move.w  FD_WIN(a2),d1
+        bmi     .free
+        beq     .done                           ; (in its first window: there already)
+        bra     .window
+.free:  moveq   #1,d1                           ; a window number free
+        lea     rt_win+4,a1
+.find:  tst.l   (a1)+
+        beq     .found
+        addq.l  #1,d1
+        cmp.l   #RT_WINS,d1
+        blo     .find
+        bra     .done
+.found: move.l  a2,-4(a1)
+        move.w  d1,FD_WIN(a2)
+        clr.w   FD_FOCUS(a2)
+        clr.w   FD_POPUP(a2)
+        move.l  d1,d0
+        bsr     rt_app_titled
+.window:
+        move.l  d1,d5                           ; NovaOS's window: its size the form's, its title
+        move.l  FD_FORM(a2),a0
+        moveq   #0,d2
+        moveq   #0,d3
+        move.w  FORM_W(a0),d2
+        move.w  FORM_H(a0),d3
+        lea     rt_wtitle,a0
+        move.l  d1,d0
+        mulu.w  #RT_WTITLE,d0
+        add.l   d0,a0
+        rom     ROM_APPWINDOW
+        tst.l   d0
+        bpl     .done
+        move.l  d5,d0                           ; (none: no window)
+        bsr     rt_win_gone
+.done:  movem.l (sp)+,d0-d5/a0-a2
+        rts
+
+; FORM CLOSE: form D0's window closed (−1: the window whose event it is); the first: the app ends
+rt_form_close:
+        movem.l d0-d1/a0,-(sp)
+        tst.l   d0
+        bmi     .this
+        bsr     rt_form_at
+        beq     .done
+        moveq   #0,d0
+        move.w  FD_WIN(a0),d0
+        bmi     .done
+        bra     .shut
+.this:  moveq   #0,d0
+        move.w  rt_curwin,d0
+.shut:  tst.l   d0
+        beq     rt_app_end                      ; (its first: all of them, END)
+        move.l  d0,d1
+        rom     ROM_APPWINCLOSE
+        move.l  d1,d0
+        bsr     rt_win_gone
+.done:  movem.l (sp)+,d0-d1/a0
         rts
 
 ; FORM$: the file name of the form shown → A0, a string
@@ -815,14 +971,14 @@ rt_ctl_get:
         rts
 
         data
-rt_fd:          dc.l    nb_fds                  ; the form shown
+rt_fd:          dc.l    nb_fds                  ; the form shown in the window whose event it is
 rt_cfd:         dc.l    nb_fds                  ; the form whose control is dealt with
         bss
+rt_win:         ds.l    RT_WINS                 ; the form each window shows, 0 none
+rt_wtitle:      ds.b    RT_WINS*RT_WTITLE       ; its own windows' titles (its first's: rt_app_title)
 rt_app_dirty:   ds.l    1                       ; something changed: drawn again
 rt_app_resize:  ds.l    1                       ; another form shown: the window its size
 rt_app_held:    ds.w    1                       ; the control pressed
-rt_app_focus:   ds.w    1                       ; the field with the cursor, 0 none
-rt_app_popup:   ds.w    1                       ; the popup whose menu is open, 0 none
 rt_app_utf:     ds.b    4
         even
         text

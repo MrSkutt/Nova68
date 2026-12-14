@@ -2543,14 +2543,17 @@ public class NovaOSTests
     [Fact]
     public void The_example_apps_are_the_ones_their_sources_build()
     {
-        var pages = Path.Combine(Root(), "HD", "examples", "apps", "pages");
-        var pagesBuilt = Path.Combine(Path.GetTempPath(), $"nova68-pages-{Guid.NewGuid():N}.app");
-        try
+        foreach (var name in new[] { "pages", "notes", "counter", "greeter" })
         {
-            Assert.Null(Nova68.Basic.ProgramBuilder.Build(Path.Combine(pages, "pages.bas"), pagesBuilt, [Path.Combine(Root(), "sdk")]));
-            Assert.Equal(File.ReadAllBytes(Path.Combine(pages, "pages.app")), File.ReadAllBytes(pagesBuilt));
+            var example = Path.Combine(Root(), "HD", "examples", "apps", name);
+            var made = Path.Combine(Path.GetTempPath(), $"nova68-{name}-{Guid.NewGuid():N}.app");
+            try
+            {
+                Assert.Null(Nova68.Basic.ProgramBuilder.Build(Path.Combine(example, name + ".bas"), made, [Path.Combine(Root(), "sdk")]));
+                Assert.Equal(File.ReadAllBytes(Path.Combine(example, name + ".app")), File.ReadAllBytes(made));
+            }
+            finally { File.Delete(made); }
         }
-        finally { File.Delete(pagesBuilt); }
         var folder = Path.Combine(Root(), "HD", "examples", "apps", "gallery");
         var options = new AssemblerOptions();
         options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
@@ -2621,6 +2624,76 @@ public class NovaOSTests
             Click(168, 173);                                            // its Back: the same PROC
             Assert.Equal((240, 132), Size());
             Assert.True(Shows("Last used: dice.form"), "shared Back");
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_Basic_apps_forms_open_in_windows_of_their_own_a_dialog_keeping_the_others_waiting()
+    {
+        var folder = Path.Combine(Root(), "HD", "examples", "apps", "notes");
+        var dir = DriveWith("notes.bas", File.ReadAllBytes(Path.Combine(folder, "notes.bas")));
+        foreach (var form in new[] { "notes.form", "note.form", "about.form" })
+            File.Copy(Path.Combine(folder, form), Path.Combine(dir, form));
+        Assert.Null(Nova68.Basic.ProgramBuilder.Build(Path.Combine(dir, "notes.bas"), Path.Combine(dir, "notes.app"), [Path.Combine(Root(), "sdk")]));
+        try
+        {
+            using var m = Boot(dir, "notes.app", frames: 90);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            var sym = NovaSymbols.Value;
+            uint At(string name) => 0x100000 + (uint)sym[name];
+            int Field(uint w, string f) => (short)m.Bus.Read16(w + (uint)sym[f]);
+            // the app's window D4 = n: its contents' top left and size (null: not open)
+            (int Top, int Left, int W, int H)? Window(int n)
+            {
+                for (var i = 0u; i < (uint)sym["MAX_WIN"]; i++)
+                {
+                    var w = At("wins") + i * (uint)sym["W_SIZE"];
+                    if (Field(w, "W_FLAGS") != 0 && Field(w, "W_KIND") == sym["KIND_APP"] && Field(w, "W_SUB") == n)
+                        return (Field(w, "W_Y") + (int)sym["TITLE_H"], Field(w, "W_X") + 1, Field(w, "W_W") - 2, Field(w, "W_H") - (int)sym["TITLE_H"] - 1);
+                }
+                return null;
+            }
+            int Front()                                                 // the window in front: its number in the app
+            {
+                var front = m.Bus.Read8(At("zorder") + m.Bus.Read16(At("zcount")) - 1u);
+                return Field(At("wins") + front * (uint)sym["W_SIZE"], "W_SUB");
+            }
+            void Click(int n, int x, int y)
+            {
+                var (top, left, _, _) = Window(n)!.Value;
+                m.Input.MouseMove(left + x, top + y); Frames(20);
+                m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6);
+            }
+            bool Shows(string text)
+            {
+                var ram = m.Bus.Ram;
+                var key = System.Text.Encoding.ASCII.GetBytes(text + "\0");
+                for (var i = 0x100000; i < ram.Length - key.Length; i++)
+                    if (ram[i] == key[0] && ram.AsSpan(i, key.Length).SequenceEqual(key)) return true;
+                return false;
+            }
+            Assert.Null(Window(1));
+            Click(0, 66, 152);                                          // New Note…: the dialog, in front
+            Assert.Equal((280, 104), (Window(1)!.Value.W, Window(1)!.Value.H));
+            Assert.Equal(1, Front());
+            Click(0, 100, 60);                                          // the first window waits: the dialog stays in front
+            Assert.Equal(1, Front());
+            Click(1, 110, 25);                                          // its field typed into, then Return: added, closed
+            m.Input.Text("Milk"); Frames(6);
+            m.Input.KeyDown(0x28); Frames(2); m.Input.KeyUp(0x28); Frames(8);
+            Assert.Null(Window(1));
+            Assert.True(Shows("1 notes"), "the first window's label, from the dialog's PROC");
+            Assert.True(Shows("Milk"), "the list's item");
+            Click(0, 156, 152);                                         // About: beside it
+            Assert.Equal((250, 100), (Window(1)!.Value.W, Window(1)!.Value.H));
+            Click(0, 100, 16);                                          // not a dialog: the first in front again (above it)
+            Assert.Equal(0, Front());
+            Click(0, 156, 152);                                         // About again: the same window in front again
+            Assert.Equal(1, Front());
+            Click(1, 198, 74);                                          // its Close
+            Assert.Null(Window(1));
+            Assert.NotNull(Window(0));
         }
         finally { Directory.Delete(dir, true); }
     }

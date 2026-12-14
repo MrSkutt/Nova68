@@ -141,7 +141,13 @@ W_APP           equ     (W_MARK+(MAX_ENTRIES/8))   ; L  an app's window: where i
 W_APPLEN        equ     (W_APP+4)               ; L  … and its room's size (0: none)
 W_CPU           equ     (W_APP+8)               ; L  the time its app took this second (the clock's)
 W_TSUM          equ     (W_APP+12)              ; L  its title as last drawn, summed (title_sum)
-W_SIZE          equ     (W_APP+16)
+W_SUB           equ     (W_APP+16)              ; W  an app's window: its number in its app (0 its first) …
+W_MODAL         equ     (W_APP+18)              ; W  … the app's other windows wait while it is open …
+W_MAIN          equ     (W_APP+20)              ; L  … its app's first window (its own, for the first) …
+W_SUBTITLE      equ     (W_APP+24)              ; L  … a later one's title (the app's text), or 0 …
+W_FRESH         equ     (W_APP+28)              ; W  … opened while its app was called: drawn next …
+W_SHUT          equ     (W_APP+30)              ; W  … closed by its app: closed next
+W_SIZE          equ     (W_APP+32)
 KIND_FOLDER     equ     1
 KIND_ABOUT      equ     2
 KIND_TEXT       equ     3                       ; (texts before the editor was an app: gone)
@@ -315,7 +321,7 @@ again:  move.l  heap_start,heap                 ; (from here again in a new scre
         bsr     open_window
 .loaded:
         bsr     boot_app                        ; (started for an app: it opened)
-        bsr     apply_settings
+        jsr     apply_settings
         clr.w   dock_off                        ; the Dock: out, or away if it hides
         tst.w   dock_hide
         beq.s   .docked
@@ -328,6 +334,8 @@ again:  move.l  heap_start,heap                 ; (from here again in a new scre
         rom     ROM_ALERTHOOK
         lea     nos_mem,a0                      ; their memory from theirs
         rom     ROM_MEMHOOK
+        lea     nos_appwin,a0                   ; and windows of their own
+        rom     ROM_APPWINHOOK
         bsr     render_desktop
         jsr     render_dock
         bsr     render_bar
@@ -348,6 +356,7 @@ main:   bsr     cpu_sleep                       ; (the frame's work done: each s
         bsr     handle_keys
         jsr     dock_auto
         bsr     tick_apps
+        bsr     app_windows
         bsr     check_bar
         bsr     update_edit
         tst.w   anim_win                        ; a window on its way into the Dock or out of it
@@ -1480,7 +1489,7 @@ measure_menu:
 .text:  add.w   #ITEM_H,d1
         moveq   #0,d3
         movem.l a0-a1,-(sp)                     ; its name, and its keys after a gap
-        bsr     menu_label
+        jsr     menu_label
         lea     line_buf,a0
         bsr     text_width
         add.w   #30,d0
@@ -1897,6 +1906,7 @@ close_window:
         move.l  a3,-(sp)                        ; (its app's blocks: free)
         move.l  a0,a3
         bsr     blk_free_all
+        jsr     close_later                     ; (an app's first: its other windows too)
         move.l  (sp)+,a3
         clr.w   W_FLAGS(a0)
         lea     zorder,a0
@@ -2286,8 +2296,14 @@ pix_addr:
 ; Window A3's title → A0: its folder's name, the drive's for the top
 window_title:
         movem.l d0/a1,-(sp)
-        cmp.w   #KIND_APP,W_KIND(a3)            ; an app: the name it gives
+        cmp.w   #KIND_APP,W_KIND(a3)            ; an app: the name it gives (a later window: its own)
         bne.s   .notapp
+        move.l  W_SUBTITLE(a3),a0
+        tst.w   W_SUB(a3)
+        beq.s   .apptitle
+        cmp.w   #0,a0
+        bne     .done
+.apptitle:
         move.l  W_APP(a3),a0
         move.l  APP_TITLE(a0),a0
         bra     .done
@@ -3254,8 +3270,19 @@ new_window:
         clr.w   W_ZOOMED(a3)
         clr.w   W_VIEW(a3)
         clr.w   W_COUNT(a3)
+        bsr     first_window
         tst.l   d0
 .done:  movem.l (sp)+,d1-d2/a0/a2
+        rts
+
+; Window A3 a first window, not one of an app's later ones
+first_window:
+        clr.w   W_SUB(a3)
+        clr.w   W_MODAL(a3)
+        move.l  a3,W_MAIN(a3)
+        clr.l   W_SUBTITLE(a3)
+        clr.w   W_FRESH(a3)
+        clr.w   W_SHUT(a3)
         rts
 
 ; Z set if the name A0 has the extension A1 (lower case, without its .)
@@ -3861,6 +3888,7 @@ open_app:
 ; there; the window its size then: its contents and its frame
 load_app:
         movem.l d0-d1/a0-a1,-(sp)
+        bsr     first_window
         clr.l   W_APPLEN(a3)                    ; (a room it had before: free, its blocks too)
         bsr     blk_free_all
         lea     app_path,a1
@@ -4068,6 +4096,8 @@ occupant:
         beq.s   .none
         cmp.w   #KIND_APP,W_KIND(a0)
         bne.s   .none
+        tst.w   W_SUB(a0)                       ; (its first window's: the room)
+        bne.s   .none
         cmp.l   a0,a3
         beq.s   .none
         move.l  W_APP(a0),d3
@@ -4205,10 +4235,12 @@ app_event:
         bsr     beam_clock                      ; (the time it takes: its window's)
         move.l  d0,-(sp)
         move.l  d4,d0
+        moveq   #0,d4                           ; D4: the window's number in its app (0 its first)
+        move.w  W_SUB(a3),d4
         move.l  W_APP(a3),a0
         move.l  APP_EVENT(a0),a1
         move.l  calling,-(sp)
-        move.l  a3,calling                      ; (its alerts and memory are its window's)
+        move.l  W_MAIN(a3),calling              ; (its alerts and memory are its app's)
         jsr     (a1)
         move.l  (sp)+,calling
         move.l  a0,app_a0
@@ -4216,7 +4248,8 @@ app_event:
         move.l  d0,d4
         bsr     beam_clock
         sub.l   (sp)+,d0
-        move.l  40(sp),a3                       ; (its window: A3 as it was, saved above)
+        move.l  40(sp),a3                       ; (its window: A3 as it was, saved above; the time
+        move.l  W_MAIN(a3),a3                   ; its app's, in its first window)
         add.l   d0,W_CPU(a3)
         move.l  d4,d0
         movem.l (sp)+,d1-d7/a0-a6
@@ -4351,6 +4384,149 @@ nos_alert:
         movem.l (sp)+,d1-d7/a0-a6
         rts
 
+; An app's own windows (ROM_APPWINDOW, ROM_APPWINCLOSE through AppWinHook), of the app being called:
+; D0 = 0: its window D1 (1–15) opened, its contents D2 × D3, in the middle of its first, A0 its title
+; (the app's text, read each time it is drawn; 0 its name), D4 = 1 the app's other windows wait while
+; it is open (modal); in front if it is open. D0 = 1: its window D1 closed, without asking it (0: all
+; of them, the app ends). → D0 = 0, or −1. Drawn or closed after the call (app_windows)
+nos_appwin:
+        movem.l d1-d7/a0-a6,-(sp)
+        move.l  calling,d5
+        beq     .no
+        move.l  d5,a1                           ; the app's first window
+        move.l  d1,d6                           ; the number
+        cmp.l   #15,d6
+        bhi     .no
+        tst.l   d0
+        bne     .close
+        tst.l   d6
+        beq     .no
+        bsr     .find                           ; open already: in front, as it is asked now
+        bne     .new
+        move.l  a0,W_SUBTITLE(a3)
+        cmp.w   #2,W_FRESH(a3)                  ; (not shown yet: it will be, new)
+        beq     .sized
+        move.w  #1,W_FRESH(a3)
+        bra     .sized
+.new:   move.l  a0,-(sp)
+        lea     W_PATH(a1),a2
+        move.l  d1,-(sp)
+        moveq   #KIND_APP,d1
+        bsr     new_window                      ; → D0, A3
+        move.l  (sp)+,d1
+        move.l  (sp)+,a0
+        tst.l   d0
+        bmi     .no
+        move.l  d0,d7
+        move.l  W_APP(a1),W_APP(a3)             ; its app's, in its app's room
+        move.l  W_APPLEN(a1),W_APPLEN(a3)
+        move.w  d6,W_SUB(a3)
+        move.l  a1,W_MAIN(a3)
+        move.l  a0,W_SUBTITLE(a3)
+        clr.l   W_CPU(a3)
+        clr.l   W_TSUM(a3)
+        clr.w   W_MINI(a3)
+        move.w  W_W(a1),d0                      ; in the middle of its app's first window
+        sub.w   d2,d0
+        asr.w   #1,d0
+        add.w   W_X(a1),d0
+        move.w  d0,W_X(a3)
+        move.w  W_H(a1),d0
+        sub.w   d3,d0
+        sub.w   #TITLE_H,d0
+        asr.w   #1,d0
+        add.w   W_Y(a1),d0
+        cmp.w   #MENU_H,d0
+        bge.s   .top
+        moveq   #MENU_H,d0
+.top:   move.w  d0,W_Y(a3)
+        move.w  #1,W_FLAGS(a3)
+        move.w  #2,W_FRESH(a3)                  ; (in front, drawn, after the call)
+.sized: move.w  d4,W_MODAL(a3)
+        move.w  d2,d0                           ; its size, on the screen
+        swap    d0
+        move.w  d3,d0
+        move.l  d0,app_a1
+        bsr     app_resize
+        st      dirty
+        moveq   #0,d0
+        bra     .out
+.close: tst.l   d6                              ; all of them: its first closed
+        bne.s   .later
+        move.w  #1,W_SHUT(a1)
+        moveq   #0,d0
+        bra     .out
+.later: bsr     .find
+        bne     .no
+        move.w  #1,W_SHUT(a3)
+        moveq   #0,d0
+        bra     .out
+.no:    moveq   #-1,d0
+.out:   movem.l (sp)+,d1-d7/a0-a6
+        rts
+; The app A1's window D6 → A3, D7 its number (Z set), or Z clear if it has none
+.find:  move.l  a0,-(sp)
+        lea     wins,a3
+        moveq   #0,d7
+.each:  tst.w   W_FLAGS(a3)
+        beq.s   .next
+        cmp.w   #KIND_APP,W_KIND(a3)
+        bne.s   .next
+        cmp.l   W_MAIN(a3),a1
+        bne.s   .next
+        cmp.w   W_SUB(a3),d6
+        bne.s   .next
+        tst.w   W_SHUT(a3)
+        bne.s   .next
+        move.l  (sp)+,a0
+        cmp.w   d0,d0                           ; (Z set)
+        rts
+.next:  lea     W_SIZE(a3),a3
+        addq.w  #1,d7
+        cmp.w   #MAX_WIN,d7
+        blo.s   .each
+        move.l  (sp)+,a0
+        moveq   #1,d7                           ; (Z clear)
+        rts
+
+; The windows apps opened (W_FRESH 2: in front now, drawn; 1: open already, in front again, drawn
+; as it is now) or closed (W_SHUT: closed now, the app not asked) as they were called
+app_windows:
+        movem.l d0-d1/a0/a3,-(sp)
+        lea     wins,a3
+        moveq   #0,d1
+.each:  tst.w   W_FLAGS(a3)
+        beq.s   .next
+        cmp.w   #KIND_APP,W_KIND(a3)
+        bne.s   .next
+        tst.w   W_SHUT(a3)
+        beq.s   .fresh
+        clr.w   W_SHUT(a3)
+        move.w  #1,app_told
+        move.l  d1,d0
+        bsr     close_window
+        st      dirty
+        bra.s   .next
+.fresh: move.w  W_FRESH(a3),d0
+        beq.s   .next
+        clr.w   W_FRESH(a3)
+        cmp.w   #2,d0
+        bne.s   .front
+        move.l  d1,d0                           ; new: in front of the others, drawn
+        bsr     push_front
+        bra.s   .next
+.front: move.l  d1,d0                           ; open already: in front, drawn as it is now
+        bsr     to_front
+        move.l  a3,a0
+        bsr     render_window
+        st      dirty
+.next:  lea     W_SIZE(a3),a3
+        addq.w  #1,d1
+        cmp.w   #MAX_WIN,d1
+        blo.s   .each
+        movem.l (sp)+,d0-d1/a0/a3
+        rts
+
 ; The mouse's place on the screen → mouse_x, mouse_y (on it)
 mouse_place:
         movem.l d0-d1/a0,-(sp)
@@ -4417,13 +4593,38 @@ app_answer:
         move.l  d7,d0
         bsr     close_window
         bra.s   .done
-.open:  btst    #0,d0
+.open:  btst    #12,d0                          ; (all its app's windows drawn again)
+        beq.s   .one
+        bsr     redraw_all
+        bra.s   .done
+.one:   btst    #0,d0
         beq.s   .done
         tst.w   W_FLAGS(a3)                     ; (its window still there)
         beq.s   .done
         bsr     redraw_app
         st      dirty
 .done:  movem.l (sp)+,d0-d1/d7/a0
+        rts
+
+; Each window of window A3's app drawn again (APP_REDRAWALL)
+redraw_all:
+        movem.l d0/a1/a3,-(sp)
+        move.l  W_MAIN(a3),a1
+        lea     wins,a3
+        moveq   #MAX_WIN-1,d0
+.each:  tst.w   W_FLAGS(a3)
+        beq.s   .next
+        cmp.w   #KIND_APP,W_KIND(a3)
+        bne.s   .next
+        cmp.l   W_MAIN(a3),a1
+        bne.s   .next
+        tst.w   W_FRESH(a3)                     ; (not drawn yet: it is, next)
+        bne.s   .next
+        bsr     redraw_app
+.next:  lea     W_SIZE(a3),a3
+        dbf     d0,.each
+        st      dirty
+        movem.l (sp)+,d0/a1/a3
         rts
 
 ; App window A3's contents the size it asked for (APP_RESIZE, app_a1: the width in its upper word,
@@ -4749,6 +4950,8 @@ publish_windows:
         clr.b   WI_NAME(a2)
         cmp.w   #KIND_APP,d1
         bne.s   .title
+        tst.w   W_SUB(a3)                       ; (an app's later window: no room of its own)
+        bne.s   .title
         move.l  W_APPLEN(a3),d0                 ; an app: its room (none: no title either)
         beq.s   .next
         move.l  W_APP(a3),WI_ROOM(a2)
@@ -4965,6 +5168,8 @@ leave_apps:
         bne.s   .next
         tst.l   W_APPLEN(a3)
         beq.s   .next
+        tst.w   W_SUB(a3)
+        bne.s   .next
         moveq   #EV_LEAVE,d0
         moveq   #0,d1
         moveq   #0,d2
@@ -5080,6 +5285,8 @@ find_app:
         beq.s   .next
         cmp.w   #KIND_APP,W_KIND(a3)
         bne.s   .next
+        tst.w   W_SUB(a3)                       ; (its first window)
+        bne.s   .next
         lea     W_PATH(a3),a1
         bsr     same_text
         beq.s   .found
@@ -5106,6 +5313,8 @@ find_doc:
         bne.s   .next
         tst.l   W_APPLEN(a3)
         beq.s   .next
+        tst.w   W_SUB(a3)
+        bne.s   .next
         lea     W_PATH(a3),a1
         move.l  a2,a0
         bsr     same_text
@@ -5325,6 +5534,8 @@ tick_apps:
 .each:  tst.w   W_FLAGS(a3)
         beq.s   .next
         cmp.w   #KIND_APP,W_KIND(a3)
+        bne.s   .next
+        tst.w   W_SUB(a3)                       ; (once for each app: its first window)
         bne.s   .next
         bsr     is_front                        ; (D1 = 1: its window in front)
         seq     d1
@@ -6290,6 +6501,12 @@ press:  movem.l d0-d7/a0-a3,-(sp)
         bsr     window_at                       ; → D0, the window, or −1
         bmi     .desktop
         move.w  d0,d7
+        bsr     modal_for                       ; (another of its app's windows waited for: that one)
+        bmi.s   .free
+        bsr     to_front
+        bsr     beep
+        bra     .done
+.free:  move.w  d7,d0
         bsr     to_front
         bsr     win_ptr
         move.l  a0,a3
@@ -10420,13 +10637,13 @@ button_box:
         movem.l d0-d4,-(sp)
         move.l  d4,-(sp)
         moveq   #C_BUTTONEDGE,d4
-        bsr     fill_rect
+        jsr     fill_rect
         move.l  (sp)+,d4
         addq.w  #1,d0
         addq.w  #1,d1
         subq.w  #2,d2
         subq.w  #2,d3
-        bsr     fill_rect
+        jsr     fill_rect
         subq.w  #1,d0
         subq.w  #1,d1
         addq.w  #2,d2
@@ -10440,13 +10657,13 @@ button_box:
 centre_text:
         movem.l d0-d5,-(sp)
         move.w  d0,d4
-        bsr     text_width
+        jsr     text_width
         neg.w   d0
         add.w   d2,d0
         asr.w   #1,d0
         add.w   d4,d0
         move.w  d5,d2
-        bsr     draw_text
+        jsr     draw_text
         movem.l (sp)+,d0-d5
         rts
 
@@ -10496,7 +10713,7 @@ render_panel:
         moveq   #PANEL_TOP,d1
         moveq   #C_TEXT,d2
         moveq   #1,d3
-        bsr     draw_text
+        jsr     draw_text
         moveq   #0,d7
 .theme: move.w  d7,d0
         mulu.w  #64,d0
@@ -10532,7 +10749,7 @@ render_panel:
         moveq   #WELL_Y+24,d1
         moveq   #C_TEXTDIM,d2
         moveq   #0,d3
-        bsr     draw_text
+        jsr     draw_text
         moveq   #WELL_X-1,d0
         moveq   #WELL_Y-1,d1
         moveq   #WELL_W+2,d2
@@ -10560,11 +10777,11 @@ render_panel:
         moveq   #WELL_Y+12,d1
         moveq   #C_TEXTDIM,d2
         moveq   #0,d3
-        bsr     draw_text
+        jsr     draw_text
         lea     txt_p_drag2,a0
         move.w  #WELL_X+WELL_W+16,d0
         moveq   #WELL_Y+26,d1
-        bsr     draw_text
+        jsr     draw_text
         bra.s   .accent
 .named: lea     desk_pic,a0                     ; its name, and None
         move.l  a0,a2
@@ -10579,7 +10796,7 @@ render_panel:
         lea     line_buf,a1
         move.w  #PANEL_W-WELL_X-WELL_W-32,d0
         moveq   #0,d3
-        bsr     fit_text
+        jsr     fit_text
         lea     line_buf,a0
         move.w  #WELL_X+WELL_W+16,d0
         moveq   #WELL_Y+8,d1
@@ -10913,7 +11130,7 @@ open_dropdown:
         move.w  #STEP_W,ctx_minw
         move.w  #1,ctx_held                     ; (the button down: let go on a choice)
         moveq   #MENUS,d0
-        bsr     open_menu
+        jsr     open_menu
         movem.l (sp)+,d0/d5-d6/a0-a1
         rts
 
@@ -11190,6 +11407,8 @@ write_cfg:
 .fnext: dbf     d0,.fav
         move.w  zcount,d0                       ; the windows: those shown, then those in the Dock
         add.w   mini_count,d0
+        bsr     later_windows                   ; (not an app's later ones: it opens them again)
+        sub.w   d1,d0
         move.w  d0,(a1)+
         lea     zorder,a2
         move.w  zcount,d3
@@ -11219,7 +11438,11 @@ write_cfg:
 .win:   moveq   #0,d0
         move.b  (a2)+,d0
         jsr     win_ptr
-        move.w  W_KIND(a0),(a1)+
+        cmp.w   #KIND_APP,W_KIND(a0)
+        bne.s   .kept
+        tst.w   W_SUB(a0)
+        bne     .next
+.kept:  move.w  W_KIND(a0),(a1)+
         move.w  W_X(a0),(a1)+
         move.w  W_Y(a0),(a1)+
         move.w  W_W(a0),(a1)+
@@ -11247,6 +11470,84 @@ write_cfg:
         clr.l   (a1)+
         dbf     d0,.nokeep
 .next:  dbf     d3,.win
+        rts
+
+; Window D0 an app's while another of its windows is modal → D0 = that one's number (N clear), or
+; −1 (N set)
+modal_for:
+        movem.l d1/a0-a2,-(sp)
+        move.l  d0,d1
+        jsr     win_ptr
+        cmp.w   #KIND_APP,W_KIND(a0)
+        bne.s   .none
+        move.l  W_MAIN(a0),a1
+        lea     wins,a2
+        moveq   #0,d0
+.each:  tst.w   W_FLAGS(a2)
+        beq.s   .next
+        cmp.w   #KIND_APP,W_KIND(a2)
+        bne.s   .next
+        tst.w   W_MODAL(a2)
+        beq.s   .next
+        tst.w   W_SHUT(a2)
+        bne.s   .next
+        cmp.l   W_MAIN(a2),a1
+        bne.s   .next
+        cmp.w   d1,d0
+        beq.s   .next
+        tst.l   d0                              ; (N clear)
+        bra.s   .done
+.next:  lea     W_SIZE(a2),a2
+        addq.w  #1,d0
+        cmp.w   #MAX_WIN,d0
+        blo.s   .each
+.none:  moveq   #-1,d0                          ; (N set)
+.done:  movem.l (sp)+,d1/a0-a2
+        rts
+
+; Window A3 an app's first: its later windows closed, the app not asked
+close_later:
+        movem.l d0-d1/a0,-(sp)
+        cmp.w   #KIND_APP,W_KIND(a3)
+        bne.s   .done
+        tst.w   W_SUB(a3)
+        bne.s   .done
+        lea     wins,a0
+        moveq   #0,d1
+.each:  tst.w   W_FLAGS(a0)
+        beq.s   .next
+        cmp.w   #KIND_APP,W_KIND(a0)
+        bne.s   .next
+        tst.w   W_SUB(a0)
+        beq.s   .next
+        cmp.l   W_MAIN(a0),a3
+        bne.s   .next
+        move.w  #1,app_told
+        move.l  d1,d0
+        jsr     close_window
+.next:  lea     W_SIZE(a0),a0
+        addq.w  #1,d1
+        cmp.w   #MAX_WIN,d1
+        blo.s   .each
+.done:  movem.l (sp)+,d0-d1/a0
+        rts
+
+; → D1: the apps' later windows open (W_SUB)
+later_windows:
+        movem.l d0/a0,-(sp)
+        moveq   #0,d1
+        lea     wins,a0
+        moveq   #MAX_WIN-1,d0
+.each:  tst.w   W_FLAGS(a0)
+        beq.s   .next
+        cmp.w   #KIND_APP,W_KIND(a0)
+        bne.s   .next
+        tst.w   W_SUB(a0)
+        beq.s   .next
+        addq.w  #1,d1
+.next:  lea     W_SIZE(a0),a0
+        dbf     d0,.each
+        movem.l (sp)+,d0/a0
         rts
 
 ; The file A0 (novaos.cfg, desktop.inf) read: D0 bit 0 its settings, bit 1 its windows (each folder
