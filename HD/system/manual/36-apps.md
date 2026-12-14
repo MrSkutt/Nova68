@@ -54,6 +54,20 @@ count:  ds.l    1
 song:   ds.l    1               ; the last: APP_MEMORY bytes from here are the app's
 ```
 
+What it needs only now and then, or more of as it goes, an app asks for while it runs: `ROM_MEMALLOC` gives a block of the apps' memory (from its top down, where no app's room or other block is), `ROM_MEMFREE` gives it back, and NovaOS frees what is left of an app's when its window closes. With D1 = −1 it tells the most there is in one block. A block is not kept when NovaOS starts again after a program: the app asks again at `EV_OPEN`.
+
+```asm
+        move.l  #640*360,d1             ; a picture's bytes
+        moveq   #MEM_CLEAR,d2           ; cleared (0: as it is)
+        rom     ROM_MEMALLOC            ; → D0 = the block, 0 if there is not room
+        tst.l   d0
+        beq     no_room
+        move.l  d0,picture
+        …
+        move.l  picture,a0              ; done with it
+        rom     ROM_MEMFREE
+```
+
 ## Events
 
 NovaOS calls the event routine with D0 = what happened, D1, D2 and D3 its values. The routine may change any register but the stack pointer, and returns with `RTS`, its answer in D0.
