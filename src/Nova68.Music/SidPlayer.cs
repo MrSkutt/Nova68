@@ -6,8 +6,9 @@ namespace Nova68.Music;
 /// from NMIs plays), the VIC's raster line and its interrupt, the SID's registers (voice 3's oscillator
 /// and envelope read back), and the kernal's interrupt entries and exits as stubs. Init runs first (an
 /// RSID song's may never return: it is the program); a PSID song's play routine is then called at its
-/// rate, made an interrupt as its driver would make it, whenever the C64 waits in its idle loop (never in
-/// the middle of another interrupt). Each frame the SID's registers are taken half way between two
+/// rate, as its driver would call it, whenever the C64 waits (never in the middle of an interrupt). The
+/// driver has no code in the C64: waiting is a return to $0000, where nothing runs, and its interrupts
+/// return there too. Each frame the SID's registers are taken half way between two
 /// calls; each voice's envelope is followed cycle by cycle (<see cref="SidEnvelope"/>), and every write to
 /// the volume register is kept with its cycle (digitized sound is made with it).
 /// </summary>
@@ -40,10 +41,11 @@ public sealed class SidPlayer
     private bool _nmi, _lastNmiLine;
     private int _lfsr = 0x7FFFF8;
     private readonly bool _psidPlay;
-    private readonly int _idle, _idleJmp, _playStub;
+    private const int Idle = 0x0000;                                  // (a return here: the C64 waits)
     private double _period;
     private long _nextPlay = long.MaxValue, _nextEvent;
-    private bool _playPending;
+    private bool _playPending, _playRunsOn;
+    private long _playCalled;
     private int _missed, _frames;
     private long _interrupts;
 
@@ -74,20 +76,11 @@ public sealed class SidPlayer
         Put(0x0318, 0x47, 0xFE);
         ram[0] = 0x2F;
         ram[1] = 0x37;
-        // The driver's own: idle (CLI, JMP to itself) and a call of play made as an interrupt
-        var at = FreeArea(sid, end, 20);
-        _idle = at;
-        _idleJmp = at + 1;
-        _playStub = at + 4;
-        ram[at] = 0x58;
-        ram[at + 1] = 0x4C; ram[at + 2] = (byte)(_idleJmp & 0xFF); ram[at + 3] = (byte)(_idleJmp >> 8);
-        new byte[] { 0x48, 0x8A, 0x48, 0x98, 0x48, 0x20, (byte)(sid.Play & 0xFF), (byte)(sid.Play >> 8), 0x68, 0xA8, 0x68, 0xAA, 0x68, 0x40 }
-            .CopyTo(ram, _playStub);
         _cpu.ReadIo = ReadIo;
         _cpu.WriteIo = WriteIo;
 
         // The C64 as the kernal leaves it: CIA 1's timer A at 60 Hz, giving its IRQ; then init (SEI, JSR
-        // init, CLI, idle), A the tune. A PSID's play is called by the driver instead of that IRQ.
+        // init, CLI, wait), A the tune. A PSID's play is called by the driver instead of that IRQ.
         _psidPlay = sid.Play != 0 && !sid.Rsid;
         _cia1.Write(0x04, (byte)(sid.Ntsc ? 0x95 : 0x25), 0);
         _cia1.Write(0x05, (byte)(sid.Ntsc ? 0x42 : 0x40), 0);
@@ -95,12 +88,13 @@ public sealed class SidPlayer
         _cia1.Write(0x0E, 0x11, 0);
         _rasterLine = 0x137 % _lines;
         _cpu.S = 0xFF;
-        _cpu.Jsr(sid.Init, _idle);
+        _cpu.Jsr(sid.Init, Idle);
         _cpu.A = (byte)(song - 1);
         _cpu.P |= 0x04;
         _nextEvent = 0;
         var waitInit = sid.Rsid ? 200_000 : 2_000_000;           // (an RSID's init may be the program)
-        while (_cpu.PC != _idleJmp && _cpu.Cycles < waitInit && !_cpu.Jammed) RunTo(Math.Min(waitInit, _cpu.Cycles + 1000));
+        while (_cpu.PC != Idle && _cpu.Cycles < waitInit && !_cpu.Jammed) RunTo(Math.Min(waitInit, _cpu.Cycles + 1000));
+        if (_cpu.PC == Idle) _cpu.P &= 0xFB;                       // (CLI: its interrupts from here)
         Start = _cpu.Cycles;
 
         var screen = sid.Ntsc ? 59.826 : 50.125;
@@ -112,17 +106,6 @@ public sealed class SidPlayer
         _period = Clock / Rate;
         if (_psidPlay) _nextPlay = Start;
         _nextEvent = 0;
-    }
-
-    /// <summary>Where the driver's few bytes go: the pages the song says are free, or a place of the usual ones it does not use.</summary>
-    private static int FreeArea(SidFile sid, int end, int length)
-    {
-        var candidates = new List<int>();
-        if (sid.FreePage is > 0 and < 0xFF && sid.FreePages > 0) candidates.Add(sid.FreePage << 8);
-        candidates.AddRange([0x0334, 0x02A7, 0xCFC0, 0x8000, 0x4000, 0x1000, 0xF000]);
-        foreach (var at in candidates)
-            if (at + length <= sid.Load || at >= end) return at;
-        return 0x0334;
     }
 
     /// <summary>A play routine's cycles at most: two frames' (it takes a small part of one).</summary>
@@ -138,7 +121,7 @@ public sealed class SidPlayer
         _frames++;
         RunTo(sampleAt);
         var limit = sampleAt + (long)_period;
-        while (_interrupts > _cpu.Returns && _cpu.Cycles < limit && !_cpu.Jammed) RunTo(_cpu.Cycles + 1);
+        while (InInterrupt && _cpu.Cycles < limit && !_cpu.Jammed) RunTo(_cpu.Cycles + 1);
         if (_interrupts > _cpu.Returns) _interrupts = _cpu.Returns;    // (an interrupt left without an RTI: counted out)
         foreach (var e in Envelopes) e.ClockTo(_cpu.Cycles);
         if (_cpu.Jammed) return false;
@@ -152,7 +135,15 @@ public sealed class SidPlayer
 
     // ── The C64 running ──────────────────────────────────────────────
 
-    private bool IrqLine => _cia1.Irq || (_vicFlags & _vicEnabled & 0x0F) != 0;
+    /// <summary>
+    /// The IRQ line: CIA 1 or the VIC asking. A PSID song with a play routine gets none (its driver's call
+    /// of play is its interrupt; what its init turns on besides, a raster interrupt never acknowledged,
+    /// would only run away).
+    /// </summary>
+    private bool IrqLine => !_psidPlay && (_cia1.Irq || (_vicFlags & _vicEnabled & 0x0F) != 0);
+
+    /// <summary>In an interrupt (or a PSID's play): its registers being written.</summary>
+    private bool InInterrupt => _psidPlay ? !_playRunsOn && _cpu.PC != Idle : _interrupts > _cpu.Returns;
 
     private void RunTo(long until)
     {
@@ -174,21 +165,23 @@ public sealed class SidPlayer
                 continue;
             }
             var pc = _cpu.PC;
-            if (_playPending && pc == _idleJmp)
+            if (_playPending && pc == Idle)
             {
+                // the driver's call: play as an interrupt would call it, its return to waiting
                 _playPending = false;
-                _cpu.InterruptTo(_playStub);
-                _interrupts++;
+                _cpu.Jsr(_sid.Play, Idle);
+                _cpu.P |= 0x04;
+                _cpu.Cycles += 7;
+                _playCalled = _cpu.Cycles;
                 continue;
             }
-            // a loop that jumps to itself waits: on to whatever happens next
-            if (_cpu.Ram[pc] == 0x4C && _cpu.Ram[(pc + 1) & 0xFFFF] == (pc & 0xFF) && _cpu.Ram[(pc + 2) & 0xFFFF] == pc >> 8
-                && !(IrqLine && !_cpu.IrqMasked))
+            // waiting, or a loop that jumps to itself: on to whatever happens next
+            if (pc == Idle || _cpu.Ram[pc] == 0x4C && _cpu.Ram[(pc + 1) & 0xFFFF] == (pc & 0xFF) && _cpu.Ram[(pc + 2) & 0xFFFF] == pc >> 8)
             {
                 var next = Math.Min(until, _nextEvent);
-                if (next > now)
+                if (next > now || pc == Idle)
                 {
-                    _cpu.Cycles = next;
+                    _cpu.Cycles = Math.Max(next, now + 1);          // (nothing runs at $0000)
                     continue;
                 }
             }
@@ -206,6 +199,15 @@ public sealed class SidPlayer
         {
             _vicFlags |= 1;
             _rasterDue = NextRaster(_rasterDue + 1);
+        }
+        // a play that has not returned in half a second is the program now (its own loops its timing), as on
+        // the C64, where it would run on in its interrupt
+        if (_psidPlay && !_playRunsOn && _cpu.PC != Idle && now - _playCalled > Clock / 2 && _playCalled > 0)
+        {
+            _playRunsOn = true;
+            _playPending = false;
+            _missed = 0;
+            _nextPlay = long.MaxValue;
         }
         while (_nextPlay <= now)
         {
