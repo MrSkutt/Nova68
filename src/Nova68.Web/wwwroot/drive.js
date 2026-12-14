@@ -1,5 +1,5 @@
 // The drive kept in this browser (IndexedDB): only what differs from the drive Nova 68 comes
-// with (hd.zip), so a newer NovaOS still comes through. A record for each: { path, kind, data,
+// with (hd.dat), so a newer NovaOS still comes through. A record for each: { path, kind, data,
 // time }, kind "file" (its bytes and time), "dir" (a folder made; the path ends in /) or "gone"
 // (something of HD's deleted). Nothing of it leaves the browser.
 

@@ -10,8 +10,8 @@
 - The kept drive holds more surely: a file a program still has open is kept as far as it is written, and one closed by a reset counts as a change; what is written when the page is left is committed at once; the drive is kept after the machine stopped on an error too; what IndexedDB could not write is tried again; a file that could not be read keeps its record; a record that is not as it should be is passed over, and the page still starts; a browser whose IndexedDB never answers starts without it after 8 seconds.
 - The drive's times: a zip's times are its maker's clock, which west of it lay ahead of now, so a program looked newer than its source changed after it and the old one ran. They are moved back as much, the newest now.
 - Renaming only the case of a name ("Readme" to "readme") where both are there, in the browser or on Linux, says the name is taken, instead of leaving the file as "readme.renaming-…".
-- When the drive does not come as a zip (a firewall or web filter at work may answer for the server, or cut it short), the page says so, instead of `EOCDNotFound` when Start is pressed.
-- Docker: Caddy asks the browser to check each file again (`Cache-Control: no-cache`), so an update never mixes an old `main.js` or `hd.zip` with the new WebAssembly.
+- The drive and the include files are served as `hd.dat` and `sdk.dat`, zips with every byte XOR `$68`, so a firewall or web filter at work that stops a file served as a zip lets them through; the page turns them back before reading them. (When one still does not come as a zip — a filter answering for the server, or cutting it short — the page says so, instead of `EOCDNotFound` when Start is pressed.)
+- Docker: Caddy asks the browser to check each file again (`Cache-Control: no-cache`), so an update never mixes an old `main.js` or `hd.dat` with the new WebAssembly.
 - Cmd reaches the machine: Cmd+Z, X, C, V, A, O, D and Cmd+Backspace are NovaOS's (its Edit keys, Open, Duplicate, to the Trash), and a Cmd held changes a click or a drag as on the computer; the browser keeps its other Cmd keys. On a Mac, Ctrl with a letter is the machine's too (the editor's Ctrl+Y).
 
 ### NovaOS and its apps

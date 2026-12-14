@@ -8,7 +8,7 @@
 	root * /srv/nova68
 	encode zstd gzip
 	# Asked again each time (an answer of "not changed" if it is not): after an update no browser
-	# puts an old main.js or hd.zip together with the new WebAssembly
+	# puts an old main.js or hd.dat together with the new WebAssembly
 	header Cache-Control no-cache
 	file_server
 }

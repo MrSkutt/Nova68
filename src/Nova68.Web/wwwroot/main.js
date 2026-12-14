@@ -206,12 +206,14 @@ function sound(view) {
 const { setModuleImports, getAssemblyExports, getConfig } = await dotnet.create();
 setModuleImports('main.js', { show, audio: sound, crt: programCrt, frame: programFrame, pointer, keep, forget });
 const nova = (await getAssemblyExports(getConfig().mainAssemblyName)).Nova68.Web.Program;
-// A zip, or what came instead said: a firewall or web filter on the way (at work, say) may answer
-// for the server with a page of its own, or cut the file short
+// The drive comes as .dat, a zip with every byte XOR $68: a firewall or web filter on the way (at
+// work, say) can stop what is served as a zip, so it is sent as nothing in particular and turned
+// back here. Such a filter may still answer for the server with a page of its own, or cut it short
 async function fetchZip(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`${url} could not be fetched: ${response.status} ${response.statusText}`.trim());
   const bytes = new Uint8Array(await response.arrayBuffer());
+  for (let i = 0; i < bytes.length; i++) bytes[i] ^= 0x68;   // back into the zip
   // A zip starts with PK 3 4 and ends with its directory's end, PK 5 6 (then at most a comment)
   let end = -1;
   for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557) && end < 0; i--)
@@ -224,7 +226,7 @@ async function fetchZip(url) {
 }
 let examples, sdk, kept;
 try {
-  [examples, sdk, kept] = await Promise.all([fetchZip('hd.zip'), fetchZip('sdk.zip'), openDrive(text => say(text, true))]);
+  [examples, sdk, kept] = await Promise.all([fetchZip('hd.dat'), fetchZip('sdk.dat'), openDrive(text => say(text, true))]);
 } catch (e) {
   say(e.message ?? String(e), true);                // the Start button stays off
   throw e;
