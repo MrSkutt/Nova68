@@ -193,7 +193,8 @@ public sealed class CodeGen
     private void ReadApp()
     {
         var apps = _program.Statements.OfType<CommandStmt>().Where(c => c.Name == "APP").ToList();
-        var forms = AllStatements(_program.Statements).OfType<CommandStmt>().Where(c => c.Name == "FORM").ToList();
+        var forms = AllStatements(_program.Statements).OfType<CommandStmt>()
+            .Where(c => c.Name is "FORM" or "FORM OPEN" or "FORM DIALOG" || c is { Name: "FORM CLOSE", Args.Count: > 0 }).ToList();
         if (apps.Count == 0)
         {
             if (forms.Count > 0) throw new BasicError(forms[0].Line, "FORM is for an app: APP \"window.form\" first");
@@ -208,7 +209,7 @@ public sealed class CodeGen
         foreach (var f in forms)
         {
             if (f.Args.Count != 1 || f.Args[0] is not StrExpr other)
-                throw new BasicError(f.Line, "FORM needs a form's file, for example FORM \"settings.form\"");
+                throw new BasicError(f.Line, $"{f.Name} needs a form's file, for example {f.Name} \"settings.form\"");
             if (FormIndex(f.Line, other.Value) < 0) _app.Forms.Add(ReadForm(f.Line, other.Value));
         }
         // each name: its form and id, or, in more than one form, the one in the form shown
@@ -291,7 +292,10 @@ public sealed class CodeGen
         tail.AppendLine($"nb_shared_count equ {app.Shared.Count}");
         tail.AppendLine("nb_fds:");
         for (var k = 0; k < app.Forms.Count; k++)
+        {
             tail.AppendLine($"        dc.l    nb_form_{k},nb_values_{k},nb_texts_{k},{app.Forms[k].Ids},nb_clicks_{k},nb_changes_{k},nb_enters_{k},nb_ups_{k},nb_downs_{k},nb_fname_{k},nb_shared_{k}");
+            tail.AppendLine("        dc.w    0,0,-1,0");     // its field with the cursor, its popup open, its window (none yet)
+        }
         for (var k = 0; k < app.Forms.Count; k++)
         {
             var form = app.Forms[k];
@@ -1469,6 +1473,24 @@ public sealed class CodeGen
                     Emit($"        move.l  #{FormIndex(c.Line, shown.Value)},d0");
                     Emit("        bsr     rt_form_show");
                 }
+                break;
+            case "FORM OPEN" or "FORM DIALOG":
+                // FORM OPEN "about.form": in a window of its own; FORM DIALOG: the app's others wait
+                if (_app is null || c.Args is not [StrExpr opened]) Error(c.Line, $"{c.Name} needs a form's file, for example {c.Name} \"settings.form\", in an app");
+                else
+                {
+                    Emit($"        move.l  #{FormIndex(c.Line, opened.Value)},d0");
+                    Emit($"        moveq   #{(c.Name == "FORM DIALOG" ? 1 : 0)},d1");
+                    Emit("        bsr     rt_form_open");
+                }
+                break;
+            case "FORM CLOSE":
+                // FORM CLOSE ["about.form"]: its window closed (none: the window whose control called)
+                if (_app is null) Error(c.Line, "FORM CLOSE is for an app: APP \"window.form\" first");
+                else if (c.Args is [StrExpr closed]) Emit($"        move.l  #{FormIndex(c.Line, closed.Value)},d0");
+                else if (c.Args.Count == 0) Emit("        moveq   #-1,d0");
+                else Error(c.Line, "FORM CLOSE takes a form's file, for example FORM CLOSE \"settings.form\", or nothing: its own window");
+                Emit("        bsr     rt_form_close");
                 break;
             case "CONTROL TEXT":
                 if (_app is null) Error(c.Line, "CONTROL is for an app: APP \"window.form\" first");

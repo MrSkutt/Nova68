@@ -10,7 +10,7 @@
 
         include "hardware.i"
 
-ROM_VERSION     equ     $0000000B       ; 0.11 (upper word = major, lower = minor)
+ROM_VERSION     equ     $0000000C       ; 0.12 (upper word = major, lower = minor)
 
 ; --- RAM used by the ROM -----------------------------------------------------
 
@@ -69,6 +69,7 @@ sv_theme        equ     $0DA4           ; 8 bytes: the controls' colours
 sv_alerthook    equ     $0DAC           ; L  what shows alerts instead of the ROM (NovaOS's), 0 none
 sv_memcount     equ     $0DB0           ; W  the program's blocks (MemAlloc) in AM_TABLE
 sv_memhook      equ     $0DB4           ; L  what gives memory instead of the ROM (NovaOS's), 0 none
+sv_appwinhook   equ     $0DB8           ; L  what opens an app's own windows (NovaOS), 0 none
 SV_END          equ     $1000
 
 ; Standard colours (palette indices)
@@ -203,6 +204,7 @@ init_system:
         clr.l   (sv_alerthook).w
         clr.l   (sv_memhook).w
         clr.w   (sv_memcount).w
+        clr.l   (sv_appwinhook).w
         bsr     gui_init
 
         ; Video: mode 1 with the text screen as the bitmap; no sprites, tile layers, scroll
@@ -363,6 +365,7 @@ run_program:
         clr.l   (sv_alerthook).w        ; (its alerts the ROM's, until it says otherwise)
         clr.l   (sv_memhook).w          ; (its memory the ROM's, none given yet)
         clr.w   (sv_memcount).w
+        clr.l   (sv_appwinhook).w       ; (no windows of its own: NovaOS gives those)
         bsr     load_program
         tst.l   d0
         bmi.s   run_failed
@@ -1172,6 +1175,9 @@ functab:
         dc.w    f_gui_radio-functab     ; 54 GuiRadio     A0 = label, D1, D2 = place, D5 chosen
         dc.w    f_gui_popup-functab     ; 55 GuiPopup     A0 = text, D1–D4 = place and size
         dc.w    f_gui_progress-functab  ; 56 GuiProgress  D1–D4 = place and size, D5 = 0–1000
+        dc.w    f_app_window-functab    ; 57 AppWindow    D1 = its number, D2 × D3, A0 = title, D4 modal
+        dc.w    f_app_winclose-functab  ; 58 AppWinClose  D1 = its number (0: all, the app ends)
+        dc.w    f_app_winhook-functab   ; 59 AppWinHook   A0 = what opens them, or 0
 functab_end:
 
 f_version:
@@ -1609,7 +1615,7 @@ exc_names:
 txt_novaos:     dc.b    "system/novaos.n68",0
 txt_title:      dc.b    "N O V A   6 8",0
 txt_machine:    dc.b    "68040 · 100 MHz · 128 MB RAM",0
-txt_rom:        dc.b    "System ROM 0.11",0
+txt_rom:        dc.b    "System ROM 0.12",0
 txt_ready:      dc.b    "Ready.",0
 txt_drive:      dc.b    "The drive: /",0
 txt_keys:       dc.b    "Up/Down choose · Return starts or opens · Backspace goes back",0

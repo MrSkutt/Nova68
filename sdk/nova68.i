@@ -97,6 +97,11 @@ ROM_FORMTEXT    equ     53              ; A0 = a form, D1 = an id, A1 = a text i
 ROM_GUIRADIO    equ     54              ; A0 = label, D1 = x, D2 = y, D5 ≠ 0 chosen → D0 = its width with the label
 ROM_GUIPOPUP    equ     55              ; A0 = the text chosen, D1 = x, D2 = y, D3 = width, D4 = height: a popup
 ROM_GUIPROGRESS equ     56              ; D1 = x, D2 = y, D3 = width, D4 = height, D5 = how far, 0–1000
+ROM_APPWINDOW   equ     57              ; (an app, in NovaOS) D1 = a window's number of its own (1–15), D2 × D3 its
+                                        ;   contents' size, A0 its title (yours, read each time) or 0, D4 = 1 your
+                                        ;   other windows wait while it is open → D0 = 0, −1; in front if open
+ROM_APPWINCLOSE equ     58              ; D1 = a window's number of its own (0: all of them, the app ends) → D0
+ROM_APPWINHOOK  equ     59              ; A0 = what opens an app's own windows instead (NovaOS's), or 0
 
 ; A form (.form): a window's controls, as the form designer lays them out (ROM_FORMDRAW)
 FORM_MAGIC      equ     0               ; L  "NFRM"
@@ -220,7 +225,8 @@ APPF_DOCS       equ     2               ; a window for each file: a file opened 
                                         ;   or brings forward the one whose APP_KEEP names it
 APPF_FILLS      equ     4               ; it fills all its contents itself (EV_DRAW): NovaOS does not make
                                         ;   them white first
-; What happened (D0)
+; What happened (D0); D4 = the window it happened in: its number in the app, 0 its first (an app may
+; open more of its own, ROM_APPWINDOW)
 EV_OPEN         equ     0               ; its window opened: D1 = 1 when NovaOS starts again with it, what
                                         ;   it kept (APP_KEEP) back, 0 new; D2 = NovaOS's information (NI_…)
 EV_DRAW         equ     1               ; draw your contents: D1 = width, D2 = height
@@ -260,6 +266,7 @@ APP_FRONT       equ     256             ; bring window A0 (its number) to the fr
 APP_LINE        equ     512             ; (with APP_EDIT) A1 = the line to show, from 1
 APP_RESIZE      equ     1024            ; my window's contents this size: A1 = the width in its upper word, the
                                         ;   height in its lower (to EV_OPEN too); drawn whole
+APP_REDRAWALL   equ     4096            ; all my windows drawn again (EV_DRAW, each its D4)
 
 ; NovaOS's information for apps: EV_OPEN gives its address (D2); NovaOS keeps it up to date, every
 ; frame, and its shares of the CPU every second

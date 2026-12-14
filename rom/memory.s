@@ -129,3 +129,30 @@ f_mem_hook:
         move.l  a0,(sv_memhook).w
         moveq   #0,d0
         rts
+
+; ── An app's own windows: NovaOS's (AppWinHook), none without it ─────────────
+
+; 57 AppWindow: D1 = the window's number in the app (1–15; 0 is its first), D2 × D3 = its contents'
+;   size, A0 = its title (the app's text, read each time it is drawn; 0: the app's name), D4 = 1 the
+;   app's other windows wait while it is open → D0 = 0, −1 if it cannot (no NovaOS, no window free)
+f_app_window:
+        moveq   #0,d0
+        bra     app_win
+
+; 58 AppWinClose: D1 = the window's number in the app (0: all of them, the app ends) → D0 = 0 or −1
+f_app_winclose:
+        moveq   #1,d0
+app_win:
+        move.l  (sv_appwinhook).w,d5
+        beq     .none
+        move.l  d5,a1
+        jmp     (a1)
+.none:  moveq   #-1,d0
+        rts
+
+; 59 AppWinHook: A0 = what opens and closes an app's own windows (NovaOS's), 0 none: called with
+;   D0 = 0 for AppWindow (D1–D4, A0) and 1 for AppWinClose (D1), it answers as they do
+f_app_winhook:
+        move.l  a0,(sv_appwinhook).w
+        moveq   #0,d0
+        rts
