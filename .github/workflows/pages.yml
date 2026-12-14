@@ -5,7 +5,11 @@ name: Web
 on:
   push:
     branches: [main]
-    paths: ["src/Nova68.Core/**", "src/Nova68.Web/**", "native/**", "rom/**", "HD/**", ".github/workflows/pages.yml"]
+    # what the page is built from: the machine, the assembler, Basic, the song readers, the ROM, the
+    # include files (sdk.zip) and the drive
+    paths: ["src/Nova68.Core/**", "src/Nova68.Web/**", "src/Nova68.Assembler/**", "src/Nova68.Basic/**",
+            "src/Nova68.Music/**", "native/**", "rom/**", "sdk/**", "HD/**", "Directory.Build.props",
+            ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
