@@ -149,9 +149,10 @@ W_FRESH         equ     (W_APP+28)              ; W  … opened while its app wa
 W_SHUT          equ     (W_APP+30)              ; W  … closed by its app: closed next
 W_SORT          equ     (W_APP+32)              ; W  a folder's order: SORT_NAME, SORT_SIZE, SORT_DATE
 W_SIZE          equ     (W_APP+34)
-SORT_NAME       equ     0                       ; by name (the drive's order), folders first
-SORT_SIZE       equ     1                       ; the largest first, folders first
+SORT_NAME       equ     0                       ; by name (the drive's order, A first), folders first
+SORT_SIZE       equ     1                       ; the largest first (the folders by name), folders first
 SORT_DATE       equ     2                       ; the newest first, folders first
+SORT_REVERSE    equ     4                       ; (with one of them) the other way round
 KIND_FOLDER     equ     1
 KIND_ABOUT      equ     2
 KIND_TEXT       equ     3                       ; (texts before the editor was an app: gone)
@@ -254,6 +255,7 @@ ACT_FIND        equ     (ACT_FWD+1)             ; (a menu at the pointer's) Find
 ACT_SORTNAME    equ     (ACT_FIND+1)            ; the folder in front by name, size or date
 ACT_SORTSIZE    equ     (ACT_FIND+2)
 ACT_SORTDATE    equ     (ACT_FIND+3)
+ACT_SORTREV     equ     (ACT_FIND+4)            ; … or in its order the other way round
 BACK_X          equ     64                      ; the back button in a folder window's title bar
 
 ; what the menu bar holds
@@ -2044,64 +2046,127 @@ load_folder:
         movem.l (sp)+,d0-d2/a1-a2
         rts
 
-; Window A0's entries in its order (W_SORT): by name as the drive gives them, or the largest or the
-; newest first; folders first, each kind as it was among equals (it moves an entry only past those
-; it goes before)
+; Window A0's entries in its order (W_SORT): the folders first, then the files, each in the drive's
+; order (by name, A first), the largest first or the newest first (the folders by name when by
+; size); SORT_REVERSE each the other way round. Equals stay as they were
 sort_entries:
         movem.l d0-d7/a1-a4,-(sp)
-        move.w  W_SORT(a0),d7
-        beq     .done
         move.l  W_ENT(a0),a1
+        moveq   #0,d6
         move.w  W_COUNT(a0),d6
-        moveq   #1,d5                           ; this one: in among those before it
-.outer: cmp.w   d6,d5
-        bhs     .done
-        moveq   #0,d0
-        move.w  d5,d0
+        moveq   #0,d7                           ; the folders, first: how many
+.folders:
+        cmp.l   d6,d7
+        bhs.s   .counted
+        move.l  d7,d0
         lsl.l   #6,d0                           ; (ENTRY bytes each)
+        tst.l   (a1,d0.l)
+        bpl.s   .counted
+        addq.l  #1,d7
+        bra.s   .folders
+.counted:
+        move.w  W_SORT(a0),d5
+        moveq   #0,d2                           ; the folders: by date, or by name
+        move.l  d7,d3
+        moveq   #4,d4                           ; (their times)
+        moveq   #3,d0
+        and.w   d5,d0
+        cmp.w   #SORT_DATE,d0
+        beq.s   .fdate
+        btst    #2,d5
+        beq.s   .files
+        bsr     reverse_range
+        bra.s   .files
+.fdate: bsr     sort_range
+.files: move.l  d7,d2                           ; the files: by name, size or date
+        move.l  d6,d3
+        moveq   #3,d0
+        and.w   d5,d0
+        bne.s   .bykey
+        btst    #2,d5
+        beq.s   .done
+        bsr     reverse_range
+        bra.s   .done
+.bykey: moveq   #0,d4                           ; (their sizes, or their times)
+        cmp.w   #SORT_SIZE,d0
+        beq.s   .sized
+        moveq   #4,d4
+.sized: bsr     sort_range
+.done:  movem.l (sp)+,d0-d7/a1-a4
+        rts
+
+; Entries D2 up to D3 of A1 in the order of their long at D4 (their size 0, their time 4): the largest
+; first, or with D5 bit 2 (SORT_REVERSE) the smallest; equals stay as they were
+sort_range:
+        movem.l d0-d7/a2-a4,-(sp)
+        move.l  d2,d7                           ; the first
+        move.l  d2,d6
+        addq.l  #1,d6                           ; this one: in among those before it
+.outer: cmp.l   d3,d6
+        bhs     .done
+        move.l  d6,d0
+        lsl.l   #6,d0
         lea     (a1,d0.l),a2
         lea     sort_tmp,a3
         moveq   #ENTRY/4-1,d0
 .keep:  move.l  (a2)+,(a3)+
         dbf     d0,.keep
-        move.w  d5,d4                           ; where it goes
-.inner: tst.w   d4
-        beq     .place
-        moveq   #0,d0
-        move.w  d4,d0
+        lea     sort_tmp,a3
+        move.l  (a3,d4.w),d1                    ; its key
+        move.l  d6,d2                           ; where it goes
+.inner: cmp.l   d7,d2
+        bls     .place
+        move.l  d2,d0
         subq.l  #1,d0
         lsl.l   #6,d0
-        lea     (a1,d0.l),a2                    ; the one before
-        move.l  sort_tmp,d1                     ; sizes (−1 a folder)
-        move.l  (a2),d2
-        tst.l   d2
-        bmi     .place                          ; (a folder before it: stays)
-        tst.l   d1
-        bmi     .before                         ; (a folder after a file: before it)
-        cmp.w   #SORT_SIZE,d7
-        beq     .size
-        move.l  sort_tmp+4,d1                   ; (by date: their times)
-        move.l  4(a2),d2
-.size:  cmp.l   d2,d1
+        lea     (a1,d0.l),a2                    ; the one before it
+        move.l  (a2,d4.w),d0
+        btst    #2,d5
+        bne.s   .up
+        cmp.l   d0,d1                           ; the largest first: past it if larger
         bls     .place
-.before:
-        lea     ENTRY(a2),a4                    ; the one before one further on
+        bra.s   .past
+.up:    cmp.l   d0,d1                           ; the smallest first: past it if smaller
+        bhs     .place
+.past:  lea     ENTRY(a2),a4                    ; the one before it one further on
         moveq   #ENTRY/4-1,d0
 .move:  move.l  (a2)+,(a4)+
         dbf     d0,.move
-        subq.w  #1,d4
+        subq.l  #1,d2
         bra     .inner
-.place: moveq   #0,d0
-        move.w  d4,d0
+.place: move.l  d2,d0
         lsl.l   #6,d0
         lea     (a1,d0.l),a2
         lea     sort_tmp,a3
         moveq   #ENTRY/4-1,d0
 .put:   move.l  (a3)+,(a2)+
         dbf     d0,.put
-        addq.w  #1,d5
+        addq.l  #1,d6
         bra     .outer
-.done:  movem.l (sp)+,d0-d7/a1-a4
+.done:  movem.l (sp)+,d0-d7/a2-a4
+        rts
+
+; Entries D2 up to D3 of A1 the other way round
+reverse_range:
+        movem.l d0-d3/a2-a3,-(sp)
+        subq.l  #1,d3                           ; the last
+.swap:  cmp.l   d3,d2
+        bge.s   .done
+        move.l  d2,d0
+        lsl.l   #6,d0
+        lea     (a1,d0.l),a2
+        move.l  d3,d0
+        lsl.l   #6,d0
+        lea     (a1,d0.l),a3
+        moveq   #ENTRY/4-1,d1
+.sw:    move.l  (a2),d0
+        move.l  (a3),(a2)+
+        move.l  d0,(a3)+
+        dbf     d1,.sw
+        addq.l  #1,d2
+        subq.l  #1,d3
+        bra.s   .swap
+.done:  movem.l (sp)+,d0-d3/a2-a3
         rts
 
 ; Window A3, a folder, in order D0 (SORT_…): read again in it, drawn
@@ -2858,7 +2923,13 @@ head_press:
         cmp.w   d1,d4
         bge.s   .sort
         moveq   #SORT_NAME,d0
-.sort:  bsr     sort_folder
+.sort:  moveq   #3,d1                           ; (its column already: the other way round)
+        and.w   W_SORT(a3),d1
+        cmp.w   d1,d0
+        bne.s   .order
+        move.w  W_SORT(a3),d0
+        eor.w   #SORT_REVERSE,d0
+.order: bsr     sort_folder
         cmp.w   d0,d0                           ; (Z set)
         bra.s   .done
 .no:    moveq   #1,d0                           ; (Z clear)
@@ -3165,6 +3236,7 @@ render_list:
         moveq   #SORT_NAME,d3
         bsr     .head
         bsr     draw_text
+        bsr     .arrow
         lea     txt_h_size,a0
         moveq   #SORT_SIZE,d3
         bsr     .head
@@ -3172,24 +3244,66 @@ render_list:
         neg.w   d0
         add.w   list_size,d0
         bsr     draw_text
+        bsr     .arrow
         lea     txt_h_date,a0
         move.w  list_date,d0
         moveq   #SORT_DATE,d3
         bsr     .head
         bsr     draw_text
+        bsr     .arrow
         addq.l  #8,sp
         bsr     scroll_bar
         movem.l (sp)+,d0-d7/a0-a2
         rts
 ; The header's column D3 (SORT_…): dark and bold when the folder is in its order → D2 its colour,
 ; D3 its style
-.head:  cmp.w   W_SORT(a3),d3
+.head:  move.w  d3,d2
+        moveq   #3,d3
+        and.w   W_SORT(a3),d3
+        cmp.w   d3,d2
         bne.s   .dim
         moveq   #C_TEXT,d2
         moveq   #1,d3
         rts
 .dim:   moveq   #C_TEXTDIM,d2
         moveq   #0,d3
+        rts
+; After the header's text (D0, D1, D3 its style): if it is the column, an arrow: up when the least
+; (A, the smallest, the oldest) is at the top, down when the most is
+.arrow: tst.w   d3
+        beq.s   .noarrow
+        movem.l d0-d5,-(sp)
+        moveq   #0,d5                           ; down: by size, by date …
+        move.w  W_SORT(a3),d2
+        and.w   #3,d2
+        bne.s   .way
+        moveq   #1,d5                           ; … up: by name
+.way:   btst    #2,W_SORT+1(a3)                 ; (the other way round)
+        beq.s   .rows
+        eor.w   #1,d5
+.rows:  addq.w  #5,d0
+        addq.w  #3,d1
+        moveq   #7,d2                           ; its rows: 7, 5, 3, 1 wide (down), or 1, 3, 5, 7 (up)
+        moveq   #1,d3
+        moveq   #C_TEXT,d4
+        tst.w   d5
+        beq.s   .tri
+        addq.w  #3,d0                           ; (up: its point at the top)
+        moveq   #1,d2
+.tri:   bsr     fill_rect
+        addq.w  #1,d1
+        tst.w   d5
+        bne.s   .wider
+        addq.w  #1,d0
+        subq.w  #2,d2
+        bgt.s   .tri
+        bra.s   .drawn
+.wider: subq.w  #1,d0
+        addq.w  #2,d2
+        cmp.w   #7,d2
+        ble.s   .tri
+.drawn: movem.l (sp)+,d0-d5
+.noarrow:
         rts
 
 ; The size D0 (−1 a folder) as text into A1: "--", "512 B", "12 KB", "1.4 MB"
@@ -8004,12 +8118,17 @@ do_action:
         move.l  a0,a3
         cmp.w   #ACT_SORTNAME,d2                ; the front folder in another order
         blo.s   .notsort
-        cmp.w   #ACT_SORTDATE,d2
+        cmp.w   #ACT_SORTREV,d2
         bhi.s   .notsort
         cmp.w   #KIND_FOLDER,W_KIND(a3)
         bne     .done
-        move.w  d2,d0
+        move.w  W_SORT(a3),d0                   ; the other way round
+        eor.w   #SORT_REVERSE,d0
+        cmp.w   #ACT_SORTREV,d2
+        beq.s   .sorted
+        move.w  d2,d0                           ; by name, size or date, the right way round
         sub.w   #ACT_SORTNAME,d0
+.sorted:
         bsr     sort_folder
         bra     .done
 .notsort:
@@ -10765,7 +10884,7 @@ set_desk_pic:
         bsr     draw_pointer
         tst.w   desk_has
         beq.s   .cannot
-        bsr     render_desktop
+        jsr     render_desktop
         bsr     render_panels
         bsr     save_cfg
         st      dirty
@@ -13171,6 +13290,8 @@ items_view:
         dc.l    txt_i_bysize
         dc.w    ACT_SORTDATE
         dc.l    txt_i_bydate
+        dc.w    ACT_SORTREV
+        dc.l    txt_i_reverse
         dc.w    0
         dc.l    0
         dc.w    ACT_NEWWIN
@@ -13302,6 +13423,8 @@ ctx_space:                                      ; a folder, where there is no ic
         dc.l    txt_i_bysize
         dc.w    ACT_SORTDATE
         dc.l    txt_i_bydate
+        dc.w    ACT_SORTREV
+        dc.l    txt_i_reverse
         dc.w    0
         dc.l    0
         dc.w    ACT_UP
@@ -13427,6 +13550,7 @@ txt_i_listv:    dc.b    "as List",0
 txt_i_byname:   dc.b    "by Name",0
 txt_i_bysize:   dc.b    "by Size",0
 txt_i_bydate:   dc.b    "by Date Modified",0
+txt_i_reverse:  dc.b    "Reverse Order",0
 txt_i_newwin:   dc.b    "Folders in New Windows",0
 txt_i_newfolder:
                 dc.b    "New Folder",9,"Shift+Cmd+N",0
