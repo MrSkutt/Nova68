@@ -2457,4 +2457,170 @@ public class NovaOSTests
         Assert.True(r.Success, string.Join("\n", r.Errors));
         Assert.Equal(File.ReadAllBytes(Path.Combine(dir, "novaos.n68")), r.Output);
     }
+
+    // A text opened in the editor: a double-click on the file after system/ in the drive's window
+    private static void OpenInEditor(Machine m)
+    {
+        void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+        m.Input.MouseMove(221, 90); Frames(2);
+        for (var k = 0; k < 2; k++) { m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(2); }
+        Frames(20);
+    }
+
+    [Fact]
+    public void The_editors_scroll_bar_shows_and_pages_both_ways_and_its_thumb_drags()
+    {
+        var text = string.Join("\n", Enumerable.Range(1, 120).Select(i => $"line {i}")) + "\n";
+        var dir = DriveWith("long.txt", System.Text.Encoding.UTF8.GetBytes(text));
+        try
+        {
+            using var m = Boot(dir);
+            OpenInEditor(m);
+            void Mouse(int x, int y, bool? down = null)
+            {
+                m.Input.MouseMove(x, y);
+                if (down is { } d) m.Input.MouseButton(0, d);
+                for (var i = 0; i < 3; i++) m.RunFrame();
+            }
+            // the line numbers shown (the text beside them has the cursor, which blinks)
+            uint[] Text() => [.. Enumerable.Range(95, 195).SelectMany(y => Enumerable.Range(92, 36).Select(x => Pixel(m, x, y)))];
+            const uint Thumb = 0xBEC0CA;
+            // the editor's window: its text from x 91 and y 92, its scroll bar the 10 pixels at its right
+            Assert.Equal(Thumb, Pixel(m, 586, 100));                // the thumb shows, at the top
+            var top = Text();
+            Mouse(586, 260, true);                                  // below the thumb: a page down
+            Mouse(586, 260, false);
+            var paged = Text();
+            Assert.False(top.SequenceEqual(paged), "a click below the thumb pages down");
+            Assert.NotEqual(Thumb, Pixel(m, 586, 100));
+            Mouse(586, 96, true);                                   // above it: a page up, to the top again
+            Mouse(586, 96, false);
+            Assert.True(top.SequenceEqual(Text()), "a click above the thumb pages up");
+            Mouse(586, 100, true);                                  // the thumb dragged to the bottom: the end
+            Mouse(586, 200);
+            Mouse(586, 320);
+            Mouse(586, 320, false);
+            var end = Text();
+            Assert.False(end.SequenceEqual(top) || end.SequenceEqual(paged), "the thumb dragged down shows the end");
+            Assert.Equal(Thumb, Pixel(m, 586, 290));
+            Mouse(586, 290, true);                                  // and back to the top
+            Mouse(586, 150);
+            Mouse(586, 40);
+            Mouse(586, 40, false);
+            Assert.True(top.SequenceEqual(Text()), "the thumb dragged up shows the top");
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void The_editor_keeps_a_line_of_four_byte_letters_and_does_not_save_a_text_it_read_only_part_of()
+    {
+        // 300 four-byte letters on a line: more bytes than columns shown (each a column)
+        var emoji = string.Concat(Enumerable.Repeat("\U0001F600", 300));
+        var text = emoji + "\nend\n";
+        var dir = DriveWith("smile.txt", System.Text.Encoding.UTF8.GetBytes(text));
+        var big = new string('x', 99) + "\n";                       // 1.2 MB: more than the editor reads
+        File.WriteAllText(Path.Combine(dir, "zbig.txt"), string.Concat(Enumerable.Repeat(big, 12_000)));
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Keys(params int[] codes)
+            {
+                foreach (var c in codes) { m.Input.KeyDown(c); Frames(1); }
+                Frames(2);
+                foreach (var c in codes.Reverse()) m.Input.KeyUp(c);
+                Frames(3);
+            }
+            const int Alt = 0xE2, Cmd = 0xE3, S = 0x16, W = 0x1A;
+            OpenInEditor(m);
+            Frames(10);                                             // drawn a few times
+            m.Input.Text("x"); Frames(3);
+            Keys(Alt, S);
+            Assert.Equal("x" + text, File.ReadAllText(Path.Combine(dir, "smile.txt")));
+            Keys(Cmd, W); Frames(10);                               // its window closed
+
+            m.Input.MouseMove(305, 90); Frames(2);                  // zbig.txt: read only in part
+            for (var k = 0; k < 2; k++) { m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(2); }
+            Frames(30);
+            Keys(Alt, S);
+            Assert.Equal(1_200_000, new FileInfo(Path.Combine(dir, "zbig.txt")).Length);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Folders_moved_together_onto_a_folder_in_the_same_window_all_go_into_it()
+    {
+        var dir = DriveWith("a.txt", "a"u8.ToArray());
+        foreach (var f in new[] { "alpha", "beta", "zeta" }) Directory.CreateDirectory(Path.Combine(dir, f));
+        File.WriteAllText(Path.Combine(dir, "alpha", "in.txt"), "in");
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Click(int x, int y, int modifier = 0)
+            {
+                m.Input.MouseMove(x, y); Frames(40);
+                if (modifier != 0) { m.Input.KeyDown(modifier); Frames(1); }
+                m.Input.MouseButton(0, true); Frames(2);
+                m.Input.MouseButton(0, false); Frames(4);
+                if (modifier != 0) { m.Input.KeyUp(modifier); Frames(1); }
+                Frames(4);
+            }
+            const int CmdKey = 0xE3, Alpha = 137, Beta = 221, Zeta = 389, Row = 90;
+            // the drive's window: alpha/, beta/, system/, zeta/, a.txt
+            Click(Alpha, Row); Click(Beta, Row, CmdKey);            // alpha, and with Cmd beta
+            m.Input.MouseMove(Alpha, Row); Frames(40);              // both dragged onto zeta, Cmd held
+            m.Input.MouseButton(0, true); Frames(2);                // as the button goes up: moved
+            m.Input.MouseMove(300, Row); Frames(2);
+            m.Input.MouseMove(Zeta, Row); Frames(2);
+            m.Input.KeyDown(CmdKey); Frames(2);
+            m.Input.MouseButton(0, false); Frames(4);
+            m.Input.KeyUp(CmdKey); Frames(10);
+            Assert.Equal(["alpha", "beta"], Directory.GetDirectories(Path.Combine(dir, "zeta")).Select(Path.GetFileName).Order());
+            Assert.True(File.Exists(Path.Combine(dir, "zeta", "alpha", "in.txt")));
+            Assert.False(Directory.Exists(Path.Combine(dir, "alpha")) || Directory.Exists(Path.Combine(dir, "beta")));
+            Assert.True(File.Exists(Path.Combine(dir, "a.txt")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    public static TheoryData<string> Pictures => ["tall", "depth 0", "height 0", "a chunk too long", "a palette too long", "a kind there is not"];
+
+    [Theory]
+    [MemberData(nameof(Pictures))]
+    public void A_very_tall_picture_is_shown_smaller_and_a_damaged_PNG_is_refused_and_NovaOS_goes_on(string kind)
+    {
+        var grey = new byte[9 * 8];                                 // 8 × 8, 8 bits of grey a pixel
+        var png = kind switch
+        {
+            "tall" => PngFile(64, 5000, 8, 0, new byte[65 * 5000], []),
+            "depth 0" => PngFile(8, 8, 0, 0, grey, []),
+            "height 0" => PngFile(8, 0, 8, 0, [], []),
+            "a palette too long" => PngFile(8, 8, 8, 3, grey, [("PLTE", new byte[3 * 4000])]),
+            "a kind there is not" => PngFile(8, 8, 8, 7, grey, []),
+            _ => PngFile(8, 8, 8, 0, grey, []),
+        };
+        if (kind == "a chunk too long")                             // after IHDR: a length that wraps round
+            png = [.. png[..33], 0xFF, 0xFF, 0xFF, 0xF4, (byte)'t', (byte)'E', (byte)'X', (byte)'t', .. png[33..]];
+        var dir = DriveWith("pic.png", png);
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            OpenSecond(m);
+            Frames(kind == "tall" ? 600 : 60);                      // (a tall one takes a while to unpack)
+            // NovaOS goes on: its File menu opens
+            uint[] Under() => [.. Enumerable.Range(22, 60).SelectMany(y => Enumerable.Range(92, 100).Select(x => Pixel(m, x, y)))];
+            var before = Under();
+            m.Input.MouseMove(101, 8); Frames(3);
+            m.Input.MouseButton(0, true); Frames(3);
+            m.Input.MouseButton(0, false); Frames(5);
+            Assert.False(before.SequenceEqual(Under()), "NovaOS answers: its File menu opens");
+            if (kind == "tall")                                     // its window: the grey picture in it, smaller
+                Assert.Contains(Enumerable.Range(100, 200).SelectMany(y => Enumerable.Range(80, 480).Select(x => Pixel(m, x, y))), p => p == 0);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

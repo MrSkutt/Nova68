@@ -1833,11 +1833,13 @@ to_front:
 close_window:
         st      cfg_dirty
         movem.l d0-d2/a0,-(sp)
-        bsr     win_ptr                         ; an app: told first
+        bsr     win_ptr                         ; an app: told first, unless ask_close has
         cmp.w   #KIND_APP,W_KIND(a0)
         bne.s   .notapp
         tst.w   W_FLAGS(a0)
         beq.s   .notapp
+        tst.w   app_told
+        bne.s   .notapp
         move.l  a3,-(sp)
         move.l  a0,a3
         moveq   #EV_CLOSE,d0
@@ -1845,6 +1847,7 @@ close_window:
         move.l  (sp)+,a3
         move.l  (sp),d0
 .notapp:
+        clr.w   app_told
         cmp.w   edit_win,d0                     ; a name edited in it: no longer
         bne.s   .notedit
         move.w  #-1,edit_win
@@ -3335,15 +3338,17 @@ size_for_picture:
 ; A picture D4 × D5 in a room D2 × D3 → D0 × D1: whole times larger (up to 8) if it fits, else smaller
 fit_size:
         movem.l d2-d7,-(sp)
+        and.l   #$FFFF,d2                       ; (the room as longs: a picture's size times
+        and.l   #$FFFF,d3                       ; eight may be more than a word holds)
         moveq   #8,d6
 .zoom:  move.l  d4,d0
         mulu.w  d6,d0
         move.l  d5,d1
         mulu.w  d6,d1
-        cmp.w   d2,d0
-        bgt.s   .less
-        cmp.w   d3,d1
-        ble.s   .done
+        cmp.l   d2,d0
+        bhi.s   .less
+        cmp.l   d3,d1
+        bls.s   .done
 .less:  subq.w  #1,d6
         bne.s   .zoom
         move.l  d4,d0                           ; too large: smaller, its shape kept
@@ -4436,7 +4441,7 @@ ask_close:
         move.l  d0,d1
         move.l  (sp)+,d0
         btst    #2,d1
-        beq.s   .close
+        beq.s   .told
         bsr     to_front                        ; (out of the Dock, too)
         move.l  d1,d0
         and.l   #APP_REDRAW,d0
@@ -4445,6 +4450,7 @@ ask_close:
         bsr     render_window
         st      dirty
         bra.s   .done
+.told:  move.w  #1,app_told                     ; (told already: close_window tells it no more)
 .close: bsr     close_window
 .done:  movem.l (sp)+,d0-d3/a0/a3
         rts
@@ -5274,7 +5280,10 @@ handle_mouse:
         move.w  #MIN_W,d1
 .wmin:  move.w  scr_w,d2
         sub.w   W_X(a3),d2
-        cmp.w   d2,d1
+        cmp.w   scr_w,d2                        ; (partly off the left: still no wider than the
+        ble.s   .wscr                           ; screen, which its picture's memory holds)
+        move.w  scr_w,d2
+.wscr:  cmp.w   d2,d1
         ble.s   .wmax
         move.w  d2,d1
 .wmax:  move.w  mouse_y,d2
@@ -8770,7 +8779,19 @@ drop_icon:
         bhs     .done
         lea     drag_list,a1
         bsr     gather
-        moveq   #0,d7
+        cmp.w   #2,d4                           ; into a folder: its name, now (a folder moved
+        bne.s   .named                          ; before it changes where it is in its window)
+        move.l  a3,-(sp)
+        moveq   #0,d0
+        move.w  d5,d0
+        bsr     win_ptr
+        move.l  a0,a3
+        move.w  d6,d0
+        bsr     entry_name
+        lea     drop_name,a1
+        bsr     copy_str
+        move.l  (sp)+,a3
+.named: moveq   #0,d7
 .each:  cmp.w   drag_list,d7
         bhs     .done
         move.w  drag_win,d0                     ; (its window: A3 again)
@@ -8801,8 +8822,7 @@ drop_icon:
         bsr     win_dir
         cmp.w   #2,d4                           ; into a folder in it
         bne.s   .wdir
-        move.w  d6,d0
-        bsr     entry_name
+        lea     drop_name,a0
         bsr     copy_str
 .wdir:  move.l  (sp)+,a3
 .where: lea     path_tmp,a1                     ; where it is already: nothing
@@ -12667,6 +12687,9 @@ path_buf:   ds.b    PATH_MAX*2
 src_buf:    ds.b    PATH_MAX*2                  ; file operations: the path from …
 dst_buf:    ds.b    PATH_MAX*2                  ; … the path to …
 dst_dir:    ds.b    PATH_MAX*2                  ; … in this folder
+drop_name:  ds.b    ENTRY                       ; the folder files are dropped into, its name
+        even
+app_told:   ds.w    1                           ; the app whose window closes was asked (EV_CLOSE)
 path_tmp:   ds.b    PATH_MAX*2
 op_name:    ds.b    80                          ; the name it got
 name_buf:   ds.b    80
