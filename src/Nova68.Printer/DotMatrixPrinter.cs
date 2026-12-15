@@ -8,16 +8,19 @@ public sealed class DotMatrixPrinter : IPrinter
     /// <summary>The PDF's pixels an inch.</summary>
     public const float Dpi = 200;
 
-    public int Pages(ReadOnlySpan<byte> data) => PrintJob.Print(data).Pages;
+    public int Pages(ReadOnlySpan<byte> data) => PrintJob.Print(data, Landscape).Pages;
 
-    public IPrintout Open(ReadOnlySpan<byte> data) => new Printout(PrintJob.Print(data)) { Paper = (PaperKind)Paper };
+    /// <summary>Sideways (PRNPAPER's 16): each page laid out turned, its PDF shown turned too.</summary>
+    public bool Landscape { get; set; }
+
+    public IPrintout Open(ReadOnlySpan<byte> data) => new Printout(PrintJob.Print(data, Landscape)) { Paper = (PaperKind)Paper };
 
     /// <summary>The paper printed on (PRNPAPER): <see cref="PaperKind"/>'s number.</summary>
     public int Paper { get; set; }
 
     public byte[] Pdf(ReadOnlySpan<byte> data)
     {
-        var job = PrintJob.Print(data);
+        var job = PrintJob.Print(data, Landscape);
         var kind = (PaperKind)Paper;
         var laser = kind == PaperKind.Laser;
         var width = laser ? Nova68.Printer.Paper.LaserWidth : PrintJob.PaperWidth;
@@ -27,6 +30,6 @@ public sealed class DotMatrixPrinter : IPrinter
         var pages = new byte[job.Pages][];
         Parallel.For(0, job.Pages, p => pages[p] = Nova68.Printer.Paper.Render(job, left, p * PrintJob.PageHeight, w, h, Dpi,
             behind: (behind, behind, laser ? (byte)246 : (byte)232), kind: kind));
-        return PdfWriter.Write(pages, w, h, width, PrintJob.PageHeight);
+        return PdfWriter.Write(pages, w, h, width, PrintJob.PageHeight, Landscape ? 90 : 0);
     }
 }

@@ -111,7 +111,53 @@ public sealed class Printout(PrintJob job) : IPrintout
         Fill(hx - hw / 2, headLine - 0.16f * dpi, hx + hw / 2, body + 0.12f * dpi, Head);
         Fill(hx - hw / 2, headLine - 0.16f * dpi, hx + hw / 2, headLine - 0.12f * dpi, HeadLight);
         Fill(hx - 1, headLine - 0.02f * dpi, hx + 1, headLine + 0.06f * dpi, (210, 210, 220));
+        Knob(rgb, w, h, body, dpi, y);
         ToNovaColours(rgb, pixels, w, h);
+    }
+
+    /// <summary>
+    /// The platen's knob at the printer's right side, turned as far as the paper has gone (Y, inches:
+    /// the platen some 1.2 inches across, so the knob turns once for each 3.8 inches): knurled at its
+    /// rim, a dimple to turn it by. Where it is, for an app to turn it: <see cref="KnobPlace"/>.
+    /// </summary>
+    private static void Knob(byte[] rgb, int w, int h, float body, float dpi, float y)
+    {
+        var (cx, cy, r) = KnobPlace(w, h);
+        var turned = y / 0.6f;                                      // (radians)
+        for (var py = (int)(cy - r - 1); py <= (int)(cy + r + 1); py++)
+            for (var px = (int)(cx - r - 1); px <= (int)(cx + r + 1); px++)
+            {
+                if (px < 0 || py < 0 || px >= w || py >= h) continue;
+                float dx = px + 0.5f - cx, dy = py + 0.5f - cy;
+                var d = MathF.Sqrt(dx * dx + dy * dy);
+                if (d > r) continue;
+                (byte, byte, byte) c;
+                if (d > r * 0.7f)                                   // the knurled rim: ridges going round
+                {
+                    var a = MathF.Atan2(dy, dx) - turned;
+                    var ridge = (int)MathF.Floor(a / (MathF.PI * 2 / 24) + 1000) % 2 == 0;
+                    var lit = dy < 0 ? 20 : 0;                      // (lit from above)
+                    c = ridge ? ((byte)(150 + lit), (byte)(150 + lit), (byte)(160 + lit)) : ((byte)70, (byte)70, (byte)80);
+                }
+                else
+                {
+                    var dimple = new System.Numerics.Vector2(MathF.Cos(turned), MathF.Sin(turned)) * r * 0.42f;
+                    var e = new System.Numerics.Vector2(dx, dy) - dimple;
+                    c = e.Length() < r * 0.16f ? ((byte)60, (byte)60, (byte)70)
+                        : dy < -r * 0.25f ? ((byte)170, (byte)170, (byte)182) : ((byte)125, (byte)125, (byte)138);
+                }
+                var o = (py * w + px) * 3;
+                rgb[o] = c.Item1; rgb[o + 1] = c.Item2; rgb[o + 2] = c.Item3;
+            }
+    }
+
+    /// <summary>The knob's centre and radius in a view W × H (pixels).</summary>
+    public static (float X, float Y, float R) KnobPlace(int w, int h)
+    {
+        var dpi = w / PrintJob.PaperWidth;
+        var body = h * 0.7f + 0.1f * dpi;
+        var r = MathF.Min(0.34f * dpi, (h - body) / 2 - 4);
+        return (w - 0.45f * dpi, body + (h - body) / 2, r);
     }
 
     // NovaOS's colour cube (76 + r·30 + g·5 + b: r, g 0–5, b 0–4), each pixel dithered into it

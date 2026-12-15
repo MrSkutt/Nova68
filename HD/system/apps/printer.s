@@ -8,7 +8,8 @@
 ; already; this is to watch. A printout opened waits for Print (the paper chosen first: its PDF
 ; written again on it); Finish shows it all at once (its last lines), Print prints it again,
 ; and once printed the wheel, the arrows, Page Up/Down, Home and End pull the paper back to read
-; it all (HOST_PRNSCROLL),
+; it all (HOST_PRNSCROLL), as does the platen's knob at the printer's side, dragged (it turns as
+; the paper goes); Landscape prints the pages turned, sideways (with the paper: PRN_LANDSCAPE),
 ; Sound turns the sound off and on; Green bar, White and Laser choose the paper printed on from now
 ; (HOST_PRNPAPER: kept on the drive), the printout shown on it at once.
 ;
@@ -19,7 +20,7 @@
 PAD             equ     8
 BAR_H           equ     32
 STATUS_H        equ     18
-VIEW_W          equ     520
+VIEW_W          equ     600
 VIEW_H          equ     228
 W               equ     VIEW_W
 H               equ     (BAR_H+VIEW_H+STATUS_H)
@@ -31,8 +32,12 @@ KEY_HOME        equ     $4A
 KEY_END         equ     $4D
 LINE            equ     12                      ; (1/72 inch: a line of text, the wheel's step)
 PAGE            equ     144                     ; (… and Page Up/Down's, two inches)
-SEG_X           equ     240                     ; the paper: Green bar, White, Laser
-SEG_W           equ     90
+SEG_X           equ     232                     ; the paper: Green bar, White, Laser
+SEG_W           equ     80
+LAND_X          equ     480                     ; Landscape (a box to tick)
+LAND_W          equ     110
+KNOB_X          equ     VIEW_W-56               ; the knob (pressed there and dragged: the paper turned)
+KNOB_Y          equ     BAR_H+168
 
 ; NovaOS's palette (system/assets.i)
 C_WHITE         equ     2
@@ -83,7 +88,12 @@ open:   move.l  #-1,HOST+HOST_ARG0               ; the paper the printer has
         move.l  HOST+HOST_RESULT,d0
         bpl.s   .paper
         moveq   #0,d0
-.paper: move.w  d0,paper
+.paper: move.w  d0,d1
+        and.w   #15,d1
+        move.w  d1,paper
+        lsr.w   #4,d0
+        and.w   #1,d0
+        move.w  d0,landscape
         move.w  #1,sound
         clr.b   path
         clr.w   printing
@@ -94,6 +104,11 @@ open:   move.l  #-1,HOST+HOST_ARG0               ; the paper the printer has
 file:   move.l  d1,a0
         lea     path,a1
         bsr     copy_str
+        bsr     load
+        bra     redraw
+
+; The printout (path) opened as the printer prints it now (its paper, upright or sideways), waiting
+load:   move.l  d0,-(sp)
         bsr     stop_sound
         move.l  #path,HOST+HOST_ARG0
         clr.l   HOST+HOST_ARG1
@@ -106,10 +121,12 @@ file:   move.l  d1,a0
         clr.w   printing
         clr.l   back
         clr.l   now
-        bra     redraw
+        move.l  (sp)+,d0
+        rts
 .fail:  clr.w   loaded
         clr.w   ready
-        bra     redraw
+        move.l  (sp)+,d0
+        rts
 
 ; The window closed, or NovaOS making way: its sound stopped
 quiet:  bsr     stop_sound
@@ -155,11 +172,28 @@ stop_sound:
         tst.w   playing
         beq.s   .done
         clr.w   playing
+        move.l  d0,-(sp)                        ; (the ROM's call takes D0: kept, the end's moment in it)
         rom     ROM_MUSICSTOP
+        move.l  (sp)+,d0
 .done:  rts
 
 ; Each frame while it prints: the moment (the sound's, or the frames since it started), drawn again
-tick:   tst.w   printing
+tick:   tst.w   turning                         ; the knob dragged: the paper with it
+        beq.s   .print
+        btst    #0,INP+INP_MOUSE_BTN+1
+        bne.s   .turn
+        clr.w   turning
+        bra     none
+.turn:  move.w  INP+INP_MOUSE_Y,d1
+        move.w  d1,d0
+        sub.w   turned_y,d0
+        beq     none
+        move.w  d1,turned_y
+        ext.l   d0                              ; (its rim: some 2/72 inch a pixel)
+        add.l   d0,d0
+        add.l   back,d0
+        bra     pull
+.print: tst.w   printing
         beq     none
         tst.w   playing
         beq.s   .frames
@@ -209,6 +243,14 @@ draw:   moveq   #0,d1                           ; the bar: Again, Finish, Sound;
         moveq   #0,d5
         move.w  paper,d5
         rom     ROM_GUISEGMENTS
+        move.l  #LAND_X,d1                      ; Landscape
+        moveq   #5,d2
+        moveq   #LAND_W,d3
+        moveq   #22,d4
+        moveq   #0,d5
+        move.w  landscape,d5
+        lea     txt_landscape,a0
+        rom     ROM_GUICHECKBOX
         moveq   #0,d1
         moveq   #BAR_H-1,d2
         move.l  #W,d3
@@ -316,7 +358,7 @@ press:  move.l  d1,d5
 .btn:   bsr     button_place
         rom     ROM_GUIHIT
         tst.l   d0
-        bne.s   .hit
+        bne     .hit
         dbf     d7,.btn
         moveq   #2,d7                           ; the paper: chosen, the printout shown on it
 .seg:   move.l  d7,d1
@@ -329,10 +371,39 @@ press:  move.l  d1,d5
         tst.l   d0
         bne.s   .paper
         dbf     d7,.seg
+        move.l  #LAND_X,d1                      ; Landscape: turned, or upright again
+        moveq   #5,d2
+        moveq   #LAND_W,d3
+        moveq   #22,d4
+        rom     ROM_GUIHIT
+        tst.l   d0
+        bne.s   .land
+        cmp.l   #KNOB_X,d5                      ; the knob: dragged, once it is printed
+        blo     none
+        cmp.l   #KNOB_Y,d6
+        blo     none
+        tst.w   loaded
+        beq     none
+        tst.w   printing
+        bne     none
+        move.w  #1,turning
+        move.w  INP+INP_MOUSE_Y,turned_y
         bra     none
+.land:  eor.w   #1,landscape
+        bra.s   .chosen
 .paper: move.w  d7,paper
-        move.l  d7,HOST+HOST_ARG0
+.chosen:
+        moveq   #0,d0                           ; the paper, upright or sideways, for the printer …
+        move.w  landscape,d0
+        lsl.w   #4,d0
+        or.w    paper,d0
+        move.l  d0,HOST+HOST_ARG0
         move.l  #HOST_PRNPAPER,HOST+HOST_CMD
+        tst.b   path                            ; … and the printout opened again on it
+        beq     redraw
+        tst.w   loaded
+        beq     redraw
+        bsr     load
         bra     redraw
 .hit:   tst.w   d7
         bne.s   .notagain
@@ -465,6 +536,7 @@ types:          dc.b    "prn",0,0
 txt_again:      dc.b    "Print",0
 txt_finish:     dc.b    "Finish",0
 txt_sound:      dc.b    "Sound",0
+txt_landscape:  dc.b    "Landscape",0
 txt_papers:     dc.b    "Green bar",0,"White",0,"Laser",0,0
 txt_printing:   dc.b    "Printing ",0
 txt_printed:    dc.b    "Printed ",0
@@ -485,6 +557,9 @@ sheet:          ds.l    1
 sound:          ds.w    1                       ; heard (1) or not
 ready:          ds.w    1                       ; opened, waiting for Print
 back:           ds.l    1                       ; the paper pulled back (1/72 inch)
+landscape:      ds.w    1                       ; printed sideways (1) or upright
+turning:        ds.w    1                       ; the knob dragged …
+turned_y:       ds.w    1                       ; … the pointer's y where it was
 paper:          ds.w    1                       ; the paper (HOST_PRNPAPER's)
 playing:        ds.w    1                       ; its sound playing now
 printing:       ds.w    1

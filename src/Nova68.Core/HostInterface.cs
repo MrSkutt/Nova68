@@ -65,7 +65,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdPrnEnd = 38;     // Arg0 = the printout's name or 0, Arg1 = a buffer (256) for its PDF's path → its pages: /Printouts/name.pdf (and .prn)
     public const uint CmdPrnOpen = 39;    // Arg0 = a printout's .prn, Arg1 = a buffer for its sound (N68P header and ring) or 0 → its length in ms: it is watched (PRNVIEW)
     public const uint CmdPrnView = 40;    // Arg0 = pixels, Arg1 = width << 16 | height, Arg2 = the moment (ms), Arg3 = a line's bytes (0: the width) → its sheet (from 1) << 16, 0x8000 when it is all printed
-    public const uint CmdPrnPaper = 41;   // Arg0 = the paper: 0 green-bar, 1 white fan-fold, 2 laser sheets, or −1 to ask → the paper (kept in /system/printer.cfg)
+    public const uint CmdPrnPaper = 41;   // Arg0 = the paper: 0 green-bar, 1 white fan-fold, 2 laser sheets, + 16 sideways (landscape), or −1 to ask → the paper (kept in /system/printer.cfg)
     public const uint CmdPrnScroll = 42;  // Arg0 = how far the paper is pulled back (1/72 inch, from the view's own), Arg1 = width << 16 | height, Arg2 = the moment (ms) → as far as it went
     public const int ArcEntrySize = 128;  // size.l (−1 a folder), time.l (as DIRINFO's), packed.l, 0.l, then its path (UTF-8, "/" between its folders, 111 bytes at most)
 
@@ -204,8 +204,11 @@ public sealed class HostInterface : IDevice, IDisposable
         try
         {
             if (Resolve("/system/printer.cfg") is { } cfg && System.IO.File.Exists(cfg)
-                && int.TryParse(System.IO.File.ReadAllText(cfg).Trim(), out var kind) && kind is >= 0 and <= 2)
-                Printer.Paper = kind;
+                && int.TryParse(System.IO.File.ReadAllText(cfg).Trim(), out var kind) && kind >= 0 && (kind & 15) <= 2)
+            {
+                Printer.Paper = kind & 15;
+                Printer.Landscape = (kind & 16) != 0;
+            }
         }
         catch (IOException) { }
     }
@@ -214,10 +217,11 @@ public sealed class HostInterface : IDevice, IDisposable
     {
         if (Printer is null) return ErrBadCommand;
         ReadPaper();
-        if (kind == 0xFFFF_FFFF) return Printer.Paper;
-        if (kind > 2) return ErrBadArgument;
-        Printer.Paper = (int)kind;
-        if (_printout is not null) _printout.Paper = (int)kind;
+        if (kind == 0xFFFF_FFFF) return Printer.Paper | (Printer.Landscape ? 16 : 0);
+        if ((kind & ~16u) > 2) return ErrBadArgument;
+        Printer.Paper = (int)(kind & 15);
+        Printer.Landscape = (kind & 16) != 0;
+        if (_printout is not null) _printout.Paper = Printer.Paper;
         if (_printoutPath is not null)                  // the printout opened: its PDF written again on it
             try
             {
@@ -266,8 +270,9 @@ public sealed class HostInterface : IDevice, IDisposable
         var view = new byte[w * h];
         printout.View(view, w, h, t);
         for (var y = 0; y < h; y++) view.AsSpan(y * w, w).CopyTo(_ram.AsSpan((int)pixels + y * line));
-        var sheet = printout.Scroll > 0 ? printout.SheetInView(w, h, t) : printout.PageAt(t);
-        return sheet << 16 | (t >= printout.Duration - 0.005 ? 0x8000 : 0);
+        var done = t >= printout.Duration - 0.005;
+        var sheet = printout.Scroll > 0 ? printout.SheetInView(w, h, t) : done ? printout.Pages : printout.PageAt(t);
+        return sheet << 16 | (done ? 0x8000 : 0);
     }
 
     private int PrnScroll(int back, uint size, uint ms)

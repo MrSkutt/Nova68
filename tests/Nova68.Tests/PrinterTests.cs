@@ -103,7 +103,7 @@ public class PrinterTests
             Assert.Equal(0, m.Bus.Read16(At("printing")));
             var (top, left) = NovaOSTests.FrontOrigin(m);
             void Click(int x) { m.Input.MouseMove(left + x, top + 5 + 11); Frames(20); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6); }
-            Click(240 + 2 * 90 + 45);                                   // Laser: the paper, chosen first
+            Click(232 + 2 * 80 + 40);                                   // Laser: the paper, chosen first
             Assert.Equal("2", File.ReadAllText(Path.Combine(dir, "system", "printer.cfg")));
             Assert.Equal(2, m.Host.Printer!.Paper);
             var pdf = Encoding.Latin1.GetString(File.ReadAllBytes(Path.Combine(dir, "test.pdf")));
@@ -134,6 +134,23 @@ public class PrinterTests
             Assert.Equal(start - 12, Back());
             Key(0x4D);                                                  // End: its end
             Assert.Equal(0u, Back());
+            m.Input.MouseMove(left + 600 - 26, top + 229); Frames(10);   // the knob, dragged down: the paper back with it
+            m.Input.MouseButton(0, true); Frames(3);
+            m.Input.MouseMove(left + 600 - 26, top + 249); Frames(6);
+            m.Input.MouseButton(0, false); Frames(4);
+            Assert.Equal(40u, Back());                                  // (20 pixels: 2/72 inch each)
+            Assert.Equal(0, m.Bus.Read16(At("turning")));
+            Click(480 + 20);                                            // Landscape: sideways, opened again on it
+            Assert.Equal("18", File.ReadAllText(Path.Combine(dir, "system", "printer.cfg")));
+            Assert.True(m.Host.Printer!.Landscape);
+            Assert.Equal(1, m.Bus.Read16(At("ready")));
+            Assert.NotEqual(length, m.Bus.Read32(At("length")));
+            Assert.Contains("/Rotate 90", Encoding.Latin1.GetString(File.ReadAllBytes(Path.Combine(dir, "test.pdf"))));
+            Click(8 + 30);                                              // printed sideways, to its end by itself
+            length = m.Bus.Read32(At("length"));
+            Frames((int)(length * 60 / 1000) + 60);
+            Assert.Equal(0, m.Bus.Read16(At("printing")));
+            Assert.Equal(length, m.Bus.Read32(At("now")));              // (its end shown, not its start)
         }
         finally { Directory.Delete(dir, true); }
     }
