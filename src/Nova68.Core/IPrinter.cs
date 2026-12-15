@@ -15,6 +15,9 @@ public interface IPrinter
     /// <summary>The paper it prints on: 0 green-bar fan-fold, 1 white fan-fold, 2 a laser printer's sheets.</summary>
     int Paper { get; set; }
 
+    /// <summary>Sideways: each page laid out turned a quarter (landscape) and printed so.</summary>
+    bool Landscape { get; set; }
+
     /// <summary>What the printer was sent, to be watched as it prints (PRNOPEN, PRNVIEW) and heard.</summary>
     IPrintout Open(ReadOnlySpan<byte> data);
 }

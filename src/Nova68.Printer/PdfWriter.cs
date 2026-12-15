@@ -7,7 +7,7 @@ namespace Nova68.Printer;
 public static class PdfWriter
 {
     /// <summary>The pages (each its pixels, RGB, w × h) as a PDF, each page <paramref name="widthInches"/> × <paramref name="heightInches"/>.</summary>
-    public static byte[] Write(IReadOnlyList<byte[]> pages, int w, int h, float widthInches, float heightInches)
+    public static byte[] Write(IReadOnlyList<byte[]> pages, int w, int h, float widthInches, float heightInches, int rotate = 0)
     {
         var o = new MemoryStream();
         var offsets = new List<long>();
@@ -24,7 +24,7 @@ public static class PdfWriter
         for (var i = 0; i < pages.Count; i++)
         {
             var page = 3 + i * 3;
-            Obj(() => Text(string.Format(inv, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {0:0.##} {1:0.##}] /Contents {2} 0 R /Resources << /XObject << /P {3} 0 R >> >> >>",
+            Obj(() => Text(string.Format(inv, "<< /Type /Page /Parent 2 0 R" + (rotate != 0 ? " /Rotate " + rotate : "") + " /MediaBox [0 0 {0:0.##} {1:0.##}] /Contents {2} 0 R /Resources << /XObject << /P {3} 0 R >> >> >>",
                 pw, ph, page + 1, page + 2)));
             var content = string.Format(inv, "q {0:0.##} 0 0 {1:0.##} 0 0 cm /P Do Q", pw, ph);
             Obj(() => { Text($"<< /Length {content.Length} >>\nstream\n{content}\nendstream"); });

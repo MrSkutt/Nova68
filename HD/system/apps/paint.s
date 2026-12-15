@@ -90,6 +90,8 @@ M_PRINT         equ     13                      ; … to M_PRINT+3: bit 0 colour
 KEY_P           equ     $13
 PRN_W           equ     576                     ; the printer's line: 8 inches at 72 dots an inch
 FULL_H          equ     680                     ; … and a page's height, under the name (9.4 inches)
+LAND_W          equ     720                     ; … sideways (landscape): 10 inches of line …
+LAND_H          equ     540                     ; … and 7.5 of page under the name
 
 ; The file sheet (files.s): what it is for
 B_SAVE          equ     1
@@ -2293,7 +2295,8 @@ make_crc_table:
 ; each ink's amount (its CMY, the black under them taken out as K) dithered, the pattern shifted for
 ; each. Its size its own (every second pixel … if wider than the line), or the full page: as large
 ; as the line and the page let it, either way. Its name bold above it; the printout opened in the
-; Printer. print_mode: bit 0 colour, bit 1 the full page
+; Printer. Sideways (the Printer's Landscape) the line is 10 inches, the page 7.5 under the name.
+; print_mode: bit 0 colour, bit 1 the full page
 print_picture:
         movem.l d1-d7/a0-a5,-(sp)
         lea     VID+VID_PALETTE,a0              ; each colour's inks: yellow, magenta, cyan, black
@@ -2343,6 +2346,17 @@ print_picture:
         addq.w  #1,d7
         cmp.w   #256,d7
         blo     .ink
+        move.l  #PRN_W,prn_w                    ; the line and the page: upright, or sideways
+        move.l  #FULL_H,full_h
+        move.l  #-1,HOST+HOST_ARG0
+        move.l  #HOST_PRNPAPER,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        bmi.s   .upright
+        btst    #4,d0
+        beq.s   .upright
+        move.l  #LAND_W,prn_w
+        move.l  #LAND_H,full_h
+.upright:
         moveq   #0,d4                           ; its size printed, and the step through it (16.16)
         move.w  pw,d4
         moveq   #0,d5
@@ -2351,7 +2365,7 @@ print_picture:
         bne.s   .full
         move.l  d4,d0                           ; its own: every pixel, or every second …
         subq.l  #1,d0
-        divu.w  #PRN_W,d0
+        divu.w  prn_w+2,d0
         addq.w  #1,d0
         and.l   #$FFFF,d0
         move.l  d4,d1
@@ -2367,32 +2381,32 @@ print_picture:
         move.l  d0,pstep
         bra.s   .sized
 .full:  move.l  d4,d0                           ; the full page: the line's width, or the page's height
-        mulu.w  #FULL_H,d0
+        mulu.w  full_h+2,d0
         move.l  d5,d1
-        mulu.w  #PRN_W,d1
+        mulu.w  prn_w+2,d1
         cmp.l   d1,d0
         blo.s   .tall
-        move.l  #PRN_W,out_w
+        move.l  prn_w,out_w
         move.l  d4,d0
         swap    d0
-        divu.l  #PRN_W,d0
+        divu.l  prn_w,d0
         move.l  d0,pstep
         move.l  d5,d1
         swap    d1
         divu.l  d0,d1
         move.l  d1,out_h
         bra.s   .sized
-.tall:  move.l  #FULL_H,out_h
+.tall:  move.l  full_h,out_h
         move.l  d5,d0
         swap    d0
-        divu.l  #FULL_H,d0
+        divu.l  full_h,d0
         move.l  d0,pstep
         move.l  d4,d1
         swap    d1
         divu.l  d0,d1
-        cmp.l   #PRN_W,d1
+        cmp.l   prn_w,d1
         bls.s   .wok
-        move.l  #PRN_W,d1
+        move.l  prn_w,d1
 .wok:   move.l  d1,out_w
 .sized: move.l  fbuf,a1                         ; its name, bold, above it
         lea     prn_head,a0
@@ -2813,6 +2827,8 @@ out_h:          ds.l    1
 pstep:          ds.l    1                       ; … the step through the picture, 16.16 …
 rowptr:         ds.l    8                       ; … a band's rows …
 any:            ds.w    1                       ; … and whether a pass has dots)
+prn_w:          ds.l    1                       ; (the line printed on, dots …
+full_h:         ds.l    1                       ; … and the page's height under the name)
 print_mode:     ds.w    1                       ; how it is printed: bit 0 colour, bit 1 the full page
 pic:            ds.l    1                       ; the picture (in room) …
 undo_mem:       ds.l    1                       ; … the steps to undo …

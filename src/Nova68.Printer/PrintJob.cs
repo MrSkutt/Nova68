@@ -68,15 +68,74 @@ public sealed class PrintJob
 
     // Where it is: the line being gathered (each column of dots at its place), the paper, the head
     private readonly List<(float X, int Pins)> _columns = [];
-    private float _x = LeftMargin, _y = TopMargin, _head = LeftMargin, _time;
+    // The page as it is laid out: upright, the paper's own; landscape (sideways), turned a quarter
+    // to the right: 10 inches of line (90 columns of the turned letters, 8 dots of 1/72 inch each)
+    // and 8 of page, printed as dots across the paper as the program Sideways did
+    private readonly bool _landscape;
+    private readonly float _left = LeftMargin, _width = LineWidth, _top = TopMargin, _bottom = BottomMargin, _page = PageHeight;
+    private float _x, _y, _head, _time;
+
+    private PrintJob(bool landscape = false)
+    {
+        _landscape = landscape;
+        if (landscape) (_left, _width, _top, _bottom, _page) = (0.5f, 10f, LeftMargin, LeftMargin, PaperWidth);
+        _x = _head = _left;
+        _y = _top;
+    }
+
+    /// <summary>Whether it was printed sideways.</summary>
+    public bool Landscape => _landscape;
     private bool _forward = true;
 
     /// <summary>What the printer was sent, printed.</summary>
-    public static PrintJob Print(ReadOnlySpan<byte> data)
+    public static PrintJob Print(ReadOnlySpan<byte> data, bool landscape = false)
     {
-        var job = new PrintJob();
+        var job = new PrintJob(landscape);
         job.Run(data);
+        if (landscape) job.Turn();
         return job;
+    }
+
+    // Sideways: the page laid out turned onto the paper (its lines down the paper from the bottom of
+    // each sheet, its top at the paper's left), each dot on a row of pins, and printed again as the
+    // printer would: a band of 8 rows a pass, left to right, the paper fed between them
+    private void Turn()
+    {
+        var dots = Dots.Select(d =>
+        {
+            var sheet = MathF.Floor(d.Y / _page);
+            var x = d.Y - sheet * _page;
+            var y = sheet * PageHeight + PageHeight - d.X;
+            return (X: x, Row: (int)MathF.Round(y / PinPitch), d.Colour);
+        }).OrderBy(d => d.Row).ThenBy(d => d.Colour).ThenBy(d => d.X).ToList();
+        Dots.Clear(); Passes.Clear(); Feeds.Clear(); Returns.Clear();
+        _x = _head = LeftMargin;
+        _y = TopMargin;
+        _time = 0;
+        _colour = 0;
+        for (var i = 0; i < dots.Count;)
+        {
+            var row = dots[i].Row;                                       // a band: these 8 rows
+            var band = dots.Skip(i).TakeWhile(d => d.Row < row + 8).ToList();
+            i += band.Count;
+            var y = row * PinPitch;
+            if (y > _y + 0.0001f) Feed(y);
+            foreach (var ink in band.GroupBy(d => d.Colour))               // (a pass for each ink)
+            {
+                _colour = ink.Key;
+                foreach (var column in ink.GroupBy(d => MathF.Round(d.X * 1000)))
+                {
+                    var pins = 0;
+                    foreach (var d in column) pins |= 0x80 >> (d.Row - row);
+                    _columns.Add((column.First().X, pins));
+                }
+                PrintLine();
+            }
+        }
+        var last = (int)(_y / PageHeight);
+        Feed((last + 1) * PageHeight + TopMargin);
+        Duration = _time;
+        Pages = Dots.Count == 0 ? 1 : (int)(Dots.Max(d => d.Y) / PageHeight) + 1;
     }
 
     private void Run(ReadOnlySpan<byte> d)
@@ -86,14 +145,14 @@ public sealed class PrintJob
             var b = d[i];
             switch (b)
             {
-                case 13: PrintLine(); _x = LeftMargin; break;                                // CR
-                case 10: PrintLine(); _x = LeftMargin; LineFeed(_lineSpacing); _wideLine = false; break;
-                case 12: PrintLine(); _x = LeftMargin; FormFeed(); break;                    // FF
+                case 13: PrintLine(); _x = _left; break;                                // CR
+                case 10: PrintLine(); _x = _left; LineFeed(_lineSpacing); _wideLine = false; break;
+                case 12: PrintLine(); _x = _left; FormFeed(); break;                    // FF
                 case 9:                                                                         // TAB: every 8 columns
-                    var col = (int)MathF.Round((_x - LeftMargin) * _cpi);
-                    _x = LeftMargin + (col / 8 + 1) * 8 / _cpi;
+                    var col = (int)MathF.Round((_x - _left) * _cpi);
+                    _x = _left + (col / 8 + 1) * 8 / _cpi;
                     break;
-                case 8: _x = MathF.Max(LeftMargin, _x - CharWidth()); break;                  // BS
+                case 8: _x = MathF.Max(_left, _x - CharWidth()); break;                  // BS
                 case 14: _wideLine = true; break;                                               // SO: wide to the line's end
                 case 20: _wideLine = false; break;                                              // DC4
                 case 15: _condensed = true; break;                                              // SI: condensed
@@ -112,7 +171,7 @@ public sealed class PrintJob
         }
         PrintLine();
         Duration = _time;
-        Pages = Dots.Count == 0 ? 1 : (int)(Dots.Max(d => d.Y) / PageHeight) + 1;
+        Pages = Dots.Count == 0 ? 1 : (int)(Dots.Max(d => d.Y) / _page) + 1;
     }
 
     // ESC and what follows it from D[i] → the index after it
@@ -158,7 +217,7 @@ public sealed class PrintJob
         i += 2;
         for (var c = 0; c < n && i < d.Length; c++, i++)
         {
-            if (_x > LeftMargin + LineWidth) continue;
+            if (_x > _left + _width) continue;
             _columns.Add((_x, d[i]));
             _x += 1f / dpi;
         }
@@ -168,6 +227,7 @@ public sealed class PrintJob
     private float CharWidth()
     {
         var w = 1f / (_condensed ? 17.1f : _cpi);
+        if (_landscape) w *= 8 * PinPitch * 10;                         // (sideways: a dot of a letter a row of pins)
         return _wide || _wideLine ? w * 2 : w;
     }
 
@@ -175,10 +235,10 @@ public sealed class PrintJob
     private void Char(int code)
     {
         var w = CharWidth();
-        if (_x + w > LeftMargin + LineWidth + 0.001f)
+        if (_x + w > _left + _width + 0.001f)
         {
             PrintLine();
-            _x = LeftMargin;
+            _x = _left;
             LineFeed(_lineSpacing);
         }
         var glyph = Font.AsSpan((code & 0xFF) * 8, 8);
@@ -248,18 +308,18 @@ public sealed class PrintJob
     private void LineFeed(float inches)
     {
         var y = _y + inches;
-        var page = (int)(_y / PageHeight);
-        if (y > (page + 1) * PageHeight - BottomMargin)                  // (over the fold: the next page's top)
+        var page = (int)(_y / _page);
+        if (y > (page + 1) * _page - _bottom)                  // (over the fold: the next page's top)
         {
-            y = (page + 1) * PageHeight + TopMargin;
+            y = (page + 1) * _page + _top;
         }
         Feed(y);
     }
 
     private void FormFeed()
     {
-        var page = (int)(_y / PageHeight);
-        Feed((page + 1) * PageHeight + TopMargin);
+        var page = (int)(_y / _page);
+        Feed((page + 1) * _page + _top);
     }
 
     private void Feed(float y)
