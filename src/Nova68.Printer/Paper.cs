@@ -87,7 +87,8 @@ public static class Paper
             if (d.Y > y0 + h / dpi + 0.3f) break;
             var cx = (d.X - x0) * dpi;
             var cy = (d.Y - y0) * dpi;
-            Disc(rgb, w, h, cx, cy, r, Ink);
+            if (d.Colour == 0) Disc(rgb, w, h, cx, cy, r, Ink);
+            else Disc(rgb, w, h, cx, cy, r, Inks[d.Colour], true);
         }
         return rgb;
     }
@@ -104,8 +105,13 @@ public static class Paper
         return lo;
     }
 
-    // A dot of ink: its edge soft, darker where dots overlap
-    private static void Disc(byte[] rgb, int w, int h, float cx, float cy, float r, (byte R, byte G, byte B) Ink)
+    /// <summary>A colour ribbon's inks (ESC r's numbers; black is the paper's own ink).</summary>
+    private static readonly (byte R, byte G, byte B)[] Inks =
+        [(40, 40, 52), (226, 40, 140), (20, 160, 226), (110, 60, 170), (250, 220, 30), (245, 130, 30), (40, 160, 70)];
+
+    // A dot of ink: its edge soft, darker where dots overlap (a colour's laid over what is under it,
+    // as inks are: yellow over cyan green)
+    private static void Disc(byte[] rgb, int w, int h, float cx, float cy, float r, (byte R, byte G, byte B) Ink, bool over = false)
     {
         int x0 = (int)MathF.Floor(cx - r - 1), x1 = (int)MathF.Ceiling(cx + r + 1);
         int y0 = (int)MathF.Floor(cy - r - 1), y1 = (int)MathF.Ceiling(cy + r + 1);
@@ -117,6 +123,13 @@ public static class Paper
                 var a = Math.Clamp(r - MathF.Sqrt(dx * dx + dy * dy) + 0.5f, 0, 1) * 0.85f;
                 if (a <= 0) continue;
                 var o = (y * w + x) * 3;
+                if (over)
+                {
+                    rgb[o] = (byte)(rgb[o] * (1 - a + a * Ink.R / 255f));
+                    rgb[o + 1] = (byte)(rgb[o + 1] * (1 - a + a * Ink.G / 255f));
+                    rgb[o + 2] = (byte)(rgb[o + 2] * (1 - a + a * Ink.B / 255f));
+                    continue;
+                }
                 rgb[o] = (byte)(rgb[o] + (Ink.R - rgb[o]) * a);
                 rgb[o + 1] = (byte)(rgb[o + 1] + (Ink.G - rgb[o + 1]) * a);
                 rgb[o + 2] = (byte)(rgb[o + 2] + (Ink.B - rgb[o + 2]) * a);

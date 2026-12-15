@@ -86,9 +86,10 @@ M_NEW1          equ     5                       ; … to M_NEW1+4
 M_ZOOMIN        equ     10
 M_ZOOMOUT       equ     11
 M_CLEAR         equ     12
-M_PRINT         equ     13
+M_PRINT         equ     13                      ; … to M_PRINT+3: bit 0 colour, bit 1 the full page
 KEY_P           equ     $13
 PRN_W           equ     576                     ; the printer's line: 8 inches at 72 dots an inch
+FULL_H          equ     680                     ; … and a page's height, under the name (9.4 inches)
 
 ; The file sheet (files.s): what it is for
 B_SAVE          equ     1
@@ -1623,7 +1624,7 @@ key:    move.l  d3,d4
 .nots:  moveq   #M_OPEN,d1
         cmp.w   #KEY_O,d0
         beq     menu_chosen
-        cmp.w   #KEY_P,d0                       ; P: printed
+        cmp.w   #KEY_P,d0                       ; P: printed (as it was last)
         beq     print_picture
         bra     none
 
@@ -1716,8 +1717,13 @@ menu_chosen:
         moveq   #B_EXPORT,d0
         bra     open_bar
 .notexport:
-        cmp.w   #M_PRINT,d1
-        beq     print_picture
+        move.w  d1,d0                           ; Print's: how
+        sub.w   #M_PRINT,d0
+        cmp.w   #3,d0
+        bhi.s   .notprint
+        move.w  d0,print_mode
+        bra     print_picture
+.notprint:
         cmp.w   #M_OPEN,d1
         bne.s   .notopen
         move.w  #A_OPEN,d0
@@ -2281,102 +2287,195 @@ make_crc_table:
 
 ; ── Small things ───────────────────────────────────────────────────────────
 
-; Print: the picture on the machine's printer, as its dots: a 4 × 4 ordered dither of its lightness
-; (the see-through as white), 72 dots an inch either way (ESC * 5), a band of 8 rows a line; every
-; second pixel (or third …) if it is wider than the line. Its name bold above it. The printout is
-; opened, so that the Printer shows it printed
+; Print: the picture on the machine's printer as its dots, 72 an inch either way (ESC * 5), a band
+; of 8 rows a line. Black and white: each colour's lightness dithered (4 × 4, ordered); colour (as
+; a colour ribbon prints it, ESC r): each band printed four times, yellow, magenta, cyan and black,
+; each ink's amount (its CMY, the black under them taken out as K) dithered, the pattern shifted for
+; each. Its size its own (every second pixel … if wider than the line), or the full page: as large
+; as the line and the page let it, either way. Its name bold above it; the printout opened in the
+; Printer. print_mode: bit 0 colour, bit 1 the full page
 print_picture:
-        movem.l d1-d7/a0-a4,-(sp)
-        lea     VID+VID_PALETTE,a0              ; each colour's lightness (77 R + 150 G + 29 B)
-        lea     lum,a1
+        movem.l d1-d7/a0-a5,-(sp)
+        lea     VID+VID_PALETTE,a0              ; each colour's inks: yellow, magenta, cyan, black
+        lea     inks,a1
         moveq   #0,d7
-.lum:   move.l  (a0)+,d0
+.ink:   move.l  (a0)+,d0
+        clr.l   (a1)
         tst.w   d7
-        bne.s   .colour
-        move.b  #255,(a1)+                      ; (0: see-through, white)
-        bra.s   .nextc
-.colour:
-        moveq   #0,d1
-        move.b  d0,d1
-        mulu.w  #29,d1
-        move.l  d1,d2
+        beq     .nexti                          ; (0: see-through, none)
+        moveq   #0,d4                           ; B, G, R
+        move.b  d0,d4
+        lsr.l   #8,d0
+        moveq   #0,d5
+        move.b  d0,d5
         lsr.l   #8,d0
         moveq   #0,d1
         move.b  d0,d1
-        mulu.w  #150,d1
-        add.l   d1,d2
-        lsr.l   #8,d0
-        moveq   #0,d1
-        move.b  d0,d1
-        mulu.w  #77,d1
-        add.l   d1,d2
-        lsr.l   #8,d2
-        move.b  d2,(a1)+
-.nextc: addq.w  #1,d7
+        btst    #0,print_mode+1
+        bne.s   .cmyk
+        mulu.w  #77,d1                          ; black and white: 255 − its lightness
+        mulu.w  #150,d5
+        mulu.w  #29,d4
+        add.l   d5,d1
+        add.l   d4,d1
+        lsr.l   #8,d1
+        not.b   d1
+        move.b  d1,3(a1)
+        bra.s   .nexti
+.cmyk:  not.b   d1                              ; C, M, Y; the least of them black
+        not.b   d5
+        not.b   d4
+        move.b  d1,d0
+        cmp.b   d5,d0
+        bls.s   .k1
+        move.b  d5,d0
+.k1:    cmp.b   d4,d0
+        bls.s   .k2
+        move.b  d4,d0
+.k2:    sub.b   d0,d1
+        sub.b   d0,d5
+        sub.b   d0,d4
+        move.b  d4,(a1)
+        move.b  d5,1(a1)
+        move.b  d1,2(a1)
+        move.b  d0,3(a1)
+.nexti: addq.l  #4,a1
+        addq.w  #1,d7
         cmp.w   #256,d7
-        blo.s   .lum
-        moveq   #0,d6                           ; the step: 1 + (width − 1) / the line
-        move.w  pw,d6
-        subq.l  #1,d6
-        divu.w  #PRN_W,d6
-        addq.w  #1,d6
-        and.l   #$FFFF,d6
-        moveq   #0,d0                           ; what is printed: its width and height
-        move.w  pw,d0
-        divu.w  d6,d0
+        blo     .ink
+        moveq   #0,d4                           ; its size printed, and the step through it (16.16)
+        move.w  pw,d4
+        moveq   #0,d5
+        move.w  ph,d5
+        btst    #1,print_mode+1
+        bne.s   .full
+        move.l  d4,d0                           ; its own: every pixel, or every second …
+        subq.l  #1,d0
+        divu.w  #PRN_W,d0
+        addq.w  #1,d0
         and.l   #$FFFF,d0
-        move.l  d0,out_w
-        moveq   #0,d0
-        move.w  ph,d0
-        divu.w  d6,d0
-        and.l   #$FFFF,d0
-        move.l  d0,out_h
-        move.l  fbuf,a1                         ; its name, bold, above it
+        move.l  d4,d1
+        divu.w  d0,d1
+        and.l   #$FFFF,d1
+        move.l  d1,out_w
+        move.l  d5,d1
+        divu.w  d0,d1
+        and.l   #$FFFF,d1
+        move.l  d1,out_h
+        swap    d0
+        clr.w   d0
+        move.l  d0,pstep
+        bra.s   .sized
+.full:  move.l  d4,d0                           ; the full page: the line's width, or the page's height
+        mulu.w  #FULL_H,d0
+        move.l  d5,d1
+        mulu.w  #PRN_W,d1
+        cmp.l   d1,d0
+        blo.s   .tall
+        move.l  #PRN_W,out_w
+        move.l  d4,d0
+        swap    d0
+        divu.l  #PRN_W,d0
+        move.l  d0,pstep
+        move.l  d5,d1
+        swap    d1
+        divu.l  d0,d1
+        move.l  d1,out_h
+        bra.s   .sized
+.tall:  move.l  #FULL_H,out_h
+        move.l  d5,d0
+        swap    d0
+        divu.l  #FULL_H,d0
+        move.l  d0,pstep
+        move.l  d4,d1
+        swap    d1
+        divu.l  d0,d1
+        cmp.l   #PRN_W,d1
+        bls.s   .wok
+        move.l  #PRN_W,d1
+.wok:   move.l  d1,out_w
+.sized: move.l  fbuf,a1                         ; its name, bold, above it
         lea     prn_head,a0
         bsr     copy
         bsr     print_name                      ; → A0
         bsr     copy
         lea     prn_title,a0
         bsr     copy
-        move.l  pic,a2
-        lea     lum,a3
         moveq   #0,d3                           ; the band's first row
 .band:  cmp.l   out_h,d3
         bhs     .bands
-        lea     prn_band,a0                     ; ESC * 5 and its columns
+        lea     rowptr,a2                       ; its 8 rows' pixels (0: below the picture)
+        moveq   #0,d1
+.rp:    move.l  d3,d0
+        add.l   d1,d0
+        cmp.l   out_h,d0
+        bhs.s   .rpnone
+        mulu.l  pstep,d0
+        clr.w   d0
+        swap    d0
+        mulu.w  pw,d0
+        add.l   pic,d0
+        move.l  d0,(a2)+
+        bra.s   .rpn
+.rpnone:
+        clr.l   (a2)+
+.rpn:   addq.w  #1,d1
+        cmp.w   #8,d1
+        blo.s   .rp
+        moveq   #0,d6                           ; its passes: an ink each (black and white: black)
+        btst    #0,print_mode+1
+        bne.s   .pass
+        moveq   #3,d6
+.pass:  move.l  a1,a5                           ; (where it starts: an empty one not sent)
+        btst    #0,print_mode+1
+        beq.s   .nor
+        move.b  #27,(a1)+                       ; ESC r: the ink
+        move.b  #'r',(a1)+
+        lea     ribbon,a0
+        move.b  (a0,d6.w),(a1)+
+.nor:   lea     prn_band,a0                     ; ESC * 5 and its columns
         bsr     copy
         move.l  out_w,d0
         move.b  d0,(a1)+
         lsr.w   #8,d0
         move.b  d0,(a1)+
+        clr.w   any
         moveq   #0,d2                           ; the column
-        sub.l   a4,a4                           ; (its x in the picture)
+        sub.l   a4,a4                           ; (its x in the picture, 16.16)
 .col:   cmp.l   out_w,d2
-        bhs.s   .colsdone
+        bhs     .colsdone
+        move.l  a4,d7
+        clr.w   d7
+        swap    d7
+        move.l  d7,a3
         moveq   #0,d0                           ; its 8 pins, the top bit 7
         moveq   #0,d1
-.row:   move.l  d3,d7
-        add.l   d1,d7
-        cmp.l   out_h,d7
-        bhs.s   .blank
-        mulu.l  d6,d7                           ; (its row in the picture)
-        mulu.w  pw,d7
-        lea     (a2,d7.l),a0
-        add.l   a4,a0
+        lea     rowptr,a2
+.row:   move.l  (a2)+,d4
+        beq.s   .blank
+        move.l  d4,a0
         moveq   #0,d4
-        move.b  (a0),d4
-        move.b  (a3,d4.w),d4                    ; its lightness …
-        move.l  d1,d5
-        and.w   #3,d5
-        lsl.w   #2,d5
+        move.b  (a0,a3.l),d4                    ; its colour …
+        lsl.w   #2,d4
+        add.w   d6,d4
+        lea     inks,a0
+        moveq   #0,d5
+        move.b  (a0,d4.w),d5                    ; … its ink's amount …
+        beq.s   .blank
+        move.l  d1,d4                           ; … over its threshold: a dot
+        add.w   d6,d4
+        add.w   d6,d4
+        and.w   #3,d4
+        lsl.w   #2,d4
         move.l  d2,d7
+        add.w   d6,d7
         and.w   #3,d7
-        add.w   d7,d5
+        add.w   d7,d4
         lea     bayer,a0
         moveq   #0,d7
-        move.b  (a0,d5.w),d7
-        cmp.w   d7,d4                           ; … under its threshold: a dot
-        bhs.s   .blank
+        move.b  (a0,d4.w),d7
+        cmp.w   d7,d5
+        bls.s   .blank
         moveq   #7,d7
         sub.w   d1,d7
         bset    d7,d0
@@ -2384,11 +2483,21 @@ print_picture:
         cmp.w   #8,d1
         blo.s   .row
         move.b  d0,(a1)+
-        addq.l  #1,d2
-        add.l   d6,a4
-        bra.s   .col
+        beq.s   .nodot
+        move.w  #1,any
+.nodot: addq.l  #1,d2
+        add.l   pstep,a4
+        bra     .col
 .colsdone:
-        move.b  #13,(a1)+
+        tst.w   any
+        bne.s   .sent
+        move.l  a5,a1                           ; (nothing: not sent)
+        bra.s   .passed
+.sent:  move.b  #13,(a1)+
+.passed:
+        addq.w  #1,d6
+        cmp.w   #4,d6
+        blo     .pass
         move.b  #10,(a1)+
         addq.l  #8,d3
         bra     .band
@@ -2411,12 +2520,11 @@ print_picture:
         move.b  #'n',-2(a0)
         move.b  #'r',-3(a0)
         move.b  #'p',-4(a0)
-        lea     prn_path,a0
-        movem.l (sp)+,d1-d7/a0-a4
+        movem.l (sp)+,d1-d7/a0-a5
         lea     prn_path,a0
         move.l  #APP_OPEN|APP_RELOAD|APP_REDRAW,d0
         rts
-.none:  movem.l (sp)+,d1-d7/a0-a4
+.none:  movem.l (sp)+,d1-d7/a0-a5
         bra     redraw
 
 ; → A0: the picture's name (its file's, or "Picture")
@@ -2577,8 +2685,8 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_open
         dc.w    M_EXPORT
         dc.l    txt_m_export
-        dc.w    M_PRINT
-        dc.l    txt_m_print
+        dc.w    MENU_SUB
+        dc.l    print_menu
         dc.w    0
         dc.l    0
         dc.w    M_NEW1
@@ -2601,6 +2709,21 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_clear
         dc.w    -1
 
+; Print's submenu
+print_menu:
+        dc.l    txt_m_print
+        dc.w    M_PRINT
+        dc.l    txt_p_bw
+        dc.w    M_PRINT+1
+        dc.l    txt_p_colour
+        dc.w    0
+        dc.l    0
+        dc.w    M_PRINT+2
+        dc.l    txt_p_bwfull
+        dc.w    M_PRINT+3
+        dc.l    txt_p_colourfull
+        dc.w    -1
+
 ; New's sizes: width, height (the first two pictures, white; the rest sprites, see-through)
 new_sizes:
         dc.w    320,180,640,360,64,64,32,32,16,16
@@ -2620,7 +2743,12 @@ txt_m_save:     dc.b    "Save",9,"Cmd+S",0
 txt_m_saveas:   dc.b    "Save As",9,"Shift+Cmd+S",0
 txt_m_open:     dc.b    "Open",9,"Cmd+O",0
 txt_m_export:   dc.b    "Export PNG",0
-txt_m_print:    dc.b    "Print",9,"Cmd+P",0
+txt_m_print:    dc.b    "Print",0
+txt_p_bw:       dc.b    "Black and White",0
+txt_p_colour:   dc.b    "Colour",0
+txt_p_bwfull:   dc.b    "Black and White, Full Page",0
+txt_p_colourfull: dc.b  "Colour, Full Page",0
+ribbon:         dc.b    4,1,2,0                 ; the passes' inks (ESC r): yellow, magenta, cyan, black
 txt_picture_name: dc.b  "Picture",0
 prn_head:       dc.b    27,"@",27,"E",0
 prn_title:      dc.b    27,"F",13,10,13,10,27,"3",24,0          ; (bands 8/72 inch apart)
@@ -2679,9 +2807,13 @@ tool_pics:      incbin  "paint_tools.bin"
 
 keep:           ds.b    APP_KEEPSIZE            ; what NovaOS keeps: its file's path first, its view
 prn_path:       ds.b    264                     ; its printout's path
-lum:            ds.b    256                     ; (printing: each colour's lightness)
-out_w:          ds.l    1                       ; (… and what is printed: its width, height)
+inks:           ds.l    256                     ; (printing: each colour's inks, Y M C K)
+out_w:          ds.l    1                       ; (… what is printed: its width, height, …
 out_h:          ds.l    1
+pstep:          ds.l    1                       ; … the step through the picture, 16.16 …
+rowptr:         ds.l    8                       ; … a band's rows …
+any:            ds.w    1                       ; … and whether a pass has dots)
+print_mode:     ds.w    1                       ; how it is printed: bit 0 colour, bit 1 the full page
 pic:            ds.l    1                       ; the picture (in room) …
 undo_mem:       ds.l    1                       ; … the steps to undo …
 fbuf:           ds.l    1                       ; … a file read or written …
