@@ -11,7 +11,7 @@ public static class BasicSyntax
 
     private static readonly HashSet<string> Words = new(StringComparer.OrdinalIgnoreCase)
     {
-        "PRINT", "IF", "THEN", "ELSE", "ELSEIF", "ENDIF", "END", "FOR", "TO", "STEP", "NEXT", "WHILE", "WEND", "REPEAT",
+        "PRINT", "LPRINT", "IF", "THEN", "ELSE", "ELSEIF", "ENDIF", "END", "FOR", "TO", "STEP", "NEXT", "WHILE", "WEND", "REPEAT",
         "UNTIL", "DO", "LOOP", "EXIT", "GOTO", "GOSUB", "RETURN", "ON", "PROC", "FUNCTION", "LOCAL", "DIM", "CONST",
         "SELECT", "CASE", "IS", "DEFAULT", "INC", "DEC", "SWAP", "DATA", "READ", "RESTORE", "INPUT", "LET", "AND",
         "OR", "XOR", "NOT", "MOD", "DIV", "CLS", "LOCATE", "INK", "PAPER", "WAIT", "VBL", "TRACK", "LOAD", "PLAY",

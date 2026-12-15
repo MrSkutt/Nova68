@@ -83,6 +83,8 @@ M_PREV          equ     6
 M_GOTO          equ     7
 M_SAVEAS        equ     8
 M_OPEN          equ     9
+M_PRINT         equ     10
+KEY_P           equ     $13
 NAME_MAX        equ     (PATH-2)                ; a name to save as, its bytes at most (/ before it)
 S_OPEN          equ     1                       ; what the file sheet is for
 S_SAVE          equ     2
@@ -1141,6 +1143,8 @@ keys:   move.l  d2,d0
 cmd_key:
         cmp.w   #KEY_O,d0                       ; O: another text opened, in a sheet
         beq     open_sheet
+        cmp.w   #KEY_P,d0                       ; P: printed
+        beq     print_text
         moveq   #2,d1
         bsr     ed_group
         cmp.w   #KEY_Z,d0
@@ -1648,6 +1652,63 @@ go_line:
 ; ── The menu ────────────────────────────────────────────────────────────────
 
 ; Its item D1 chosen (or its key pressed)
+; Print: the text on the machine's printer (its name bold at the top, its long lines broken by the
+; printer, the page fed out at the end): a PDF in /Printouts; the printout opened, so that the
+; Printer shows it printed
+print_text:
+        lea     prn_head,a0
+        bsr     prn_str
+        lea     keep,a0                         ; its name
+        tst.b   (a0)
+        bne.s   .named
+        lea     txt_untitled,a0                  ; ("untitled.txt": the printout untitled)
+.named: move.l  a0,a2
+.last:  tst.b   (a0)
+        beq.s   .name
+        cmp.b   #'/',(a0)+
+        bne.s   .last
+        move.l  a0,a2
+        bra.s   .last
+.name:  move.l  a2,a0
+        bsr     prn_str
+        lea     prn_title,a0
+        bsr     prn_str
+        move.l  text,HOST+HOST_ARG0             ; the text, as it is (UTF-8: the printer takes it)
+        move.l  textlen,HOST+HOST_ARG1
+        move.l  #HOST_PRNWRITE,HOST+HOST_CMD
+        lea     prn_end,a0
+        bsr     prn_str
+        move.l  a2,HOST+HOST_ARG0               ; printed under its name
+        move.l  #prn_path,HOST+HOST_ARG1
+        move.l  #HOST_PRNEND,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        bmi.s   .none
+        lea     prn_path,a0                     ; its .prn beside the PDF: opened, in the Printer
+.end:   tst.b   (a0)+
+        bne.s   .end
+        move.b  #'n',-2(a0)
+        move.b  #'r',-3(a0)
+        move.b  #'p',-4(a0)
+        lea     prn_path,a0
+        move.l  #APP_OPEN|APP_RELOAD|APP_REDRAW,d0
+        rts
+.none:  move.l  #txt_noprinter,msg
+        bra     redraw
+
+; The text A0 (zero-terminated) to the printer
+prn_str:
+        movem.l d0/a0-a1,-(sp)
+        move.l  a0,a1
+.len:   tst.b   (a1)+
+        bne.s   .len
+        sub.l   a0,a1
+        subq.l  #1,a1
+        move.l  a0,HOST+HOST_ARG0
+        move.l  a1,HOST+HOST_ARG1
+        move.l  #HOST_PRNWRITE,HOST+HOST_CMD
+        movem.l (sp)+,d0/a0-a1
+        rts
+
 menu_chosen:
         clr.l   msg
         cmp.w   #M_SAVE,d1
@@ -1665,6 +1726,8 @@ menu_chosen:
 .notsaveas:
         cmp.w   #M_OPEN,d1
         beq     open_sheet
+        cmp.w   #M_PRINT,d1
+        beq     print_text
         cmp.w   #M_FIND,d1
         bne.s   .notfind
         moveq   #1,d0
@@ -3058,6 +3121,8 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_save
         dc.w    M_SAVEAS
         dc.l    txt_m_saveas
+        dc.w    M_PRINT
+        dc.l    txt_m_print
         dc.w    0
         dc.l    0
         dc.w    M_ASSEMBLE
@@ -3088,6 +3153,11 @@ txt_untitled_path:
 txt_t_open:     dc.b    "Open a Text",0
 txt_t_saveas:   dc.b    "Save the Text As",0
 txt_m_open:     dc.b    "Open",9,"Cmd+O",0
+txt_m_print:    dc.b    "Print",9,"Cmd+P",0
+txt_noprinter:  dc.b    "No printer here",0
+prn_head:       dc.b    27,"@",27,"E",0                 ; (its name bold at the top …
+prn_title:      dc.b    27,"F",13,10,13,10,0            ; … a line under it)
+prn_end:        dc.b    13,10,12,0                      ; (the page fed out)
 txt_newname:    dc.b    "/untitled",0
 txt_dottxt:     dc.b    ".txt",0
 txt_m_assemble: dc.b    "Assemble",9,"Alt+A",0
@@ -3124,6 +3194,7 @@ icon_pic:       incbin  "editor_icon.bin"
         bss
 
 keep:       ds.b    APP_KEEPSIZE                ; what NovaOS keeps: its file's path first
+prn_path:   ds.b    264                         ; a printout's path
 text:       ds.l    1                           ; the text (in room) …
 lines:      ds.l    1                           ; … where each line starts …
 undo:       ds.l    1                           ; … its edits …

@@ -58,6 +58,23 @@ Files are on the machine's drive, which is the program's folder.
 | `EOF(n)` | True at the end of a file being read |
 | `CLOSE n`, `CLOSE` | Closes a channel, or all of them |
 
+## The printer
+
+The machine has a 9-pin dot matrix printer (see System: HOST_PRNWRITE). Its printouts are PDFs in `/Printouts`, on green-bar fan-fold paper, and the Printer app shows them printed and heard.
+
+| Statement | What it does |
+|---|---|
+| `LPRINT …` | Prints on the printer, as `PRINT` does on the screen; `,` a tab, `;` none after it. `CHR$(27)` sends the printer's codes: `LPRINT CHR$(27); "E"; "bold"; CHR$(27); "F"` |
+| `LPRINT END ["name"]` | What `LPRINT` has sent printed now, as `/Printouts/name.pdf` (`Printout` without one; `name 2` … if it is there). The program's end does it too |
+
+```
+LPRINT CHR$(27); "W1"; "SCORES"; CHR$(27); "W0"
+FOR I = 1 TO 10
+  LPRINT I; ". "; NAME$(I), SCORE(I)
+NEXT
+LPRINT END "Scores"
+```
+
 ## Errors
 
 Without `ON ERROR` an error stops the program with its line. With it the program can handle them:

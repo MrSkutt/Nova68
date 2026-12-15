@@ -23,7 +23,7 @@ public sealed class Parser
 
     private static readonly HashSet<string> Keywords =
     [
-        "PRINT", "IF", "THEN", "ELSE", "ELSEIF", "ENDIF", "END", "FOR", "TO", "STEP", "NEXT", "WHILE", "WEND", "REPEAT",
+        "PRINT", "LPRINT", "IF", "THEN", "ELSE", "ELSEIF", "ENDIF", "END", "FOR", "TO", "STEP", "NEXT", "WHILE", "WEND", "REPEAT",
         "UNTIL", "DO", "LOOP", "EXIT", "GOTO", "GOSUB", "RETURN", "ON", "PROC", "FUNCTION", "LOCAL", "DIM", "CONST",
         "SELECT", "CASE", "IS", "DEFAULT", "INC", "DEC", "SWAP", "DATA", "READ", "RESTORE", "INPUT", "LET", "AND",
         "OR", "XOR", "NOT", "MOD", "DIV", "CLS", "LOCATE", "INK", "PAPER", "WAIT", "VBL", "TRACK", "POKE", "DOKE",
@@ -151,6 +151,12 @@ public sealed class Parser
             case "PRINT":
                 _p++;
                 list.Add(Print(line));
+                break;
+            case "LPRINT":
+                _p++;
+                if (Accept("END"))                                      // LPRINT END ["name"]: the printout printed now
+                    list.Add(new CommandStmt(line, "LPRINT END", AtEnd || At("ELSE") ? [] : Arguments(null)));
+                else list.Add(Print(line) with { Printer = true });
                 break;
             case "IF":
                 _p++;
