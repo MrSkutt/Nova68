@@ -18,6 +18,13 @@
 ; to undo after), Shift+J copies it there. M shows the picture magnified beside it (four times
 ; more, round the pixel under the pointer; the arrows move it), each view drawn in.
 ;
+; W draws a polygon: its corners clicked, closed by the first again (or a double-click on the
+; last), Shift+W filled (each row between its edges); V a curve: a line dragged, then bent so its
+; middle is at the pointer, a click draws it; T text: typed where it was clicked, in NovaOS's
+; font (the ROM draws on the picture), Return done, Esc not. G puts the points on a grid of 8
+; (shown where it is 8 or more of the window's pixels), / draws mirrored too, left to right. Esc
+; leaves a polygon or a curve undrawn.
+;
 ; Its Picture menu: Save (Cmd+S), Save As (Shift+Cmd+S), Open (Cmd+O) and Export PNG ask for a
 ; name in the status line, from the drive's top; New Picture and New Sprite of a few sizes; Zoom
 ; In and Out; Clear. A picture is a .n68i (IMGF_INDEXED, its palette NovaOS's), one with frames as
@@ -42,7 +49,7 @@ TOOL_X          equ     3
 TOOL_W          equ     22
 TOOL_H          equ     22
 TOOL_STEP       equ     24
-NTOOLS          equ     10
+NTOOLS          equ     14
 WELL_Y          equ     (8+((NTOOLS/2)*TOOL_STEP))  ; the colour chosen, under the tools
 WELL_W          equ     (TOOL_STEP+TOOL_W)
 PAL_H           equ     48                      ; the colours' strip
@@ -91,6 +98,12 @@ T_FILL          equ     6
 T_PICK          equ     7
 T_SPRAY         equ     8                       ; dots about the pointer while it is held
 T_BRUSH         equ     9                       ; a part of the picture taken as the brush
+T_POLY          equ     10                      ; a polygon: its corners clicked …
+T_FPOLY         equ     11                      ; … filled
+T_CURVE         equ     12                      ; a line dragged, then bent to the pointer
+T_TEXT          equ     13                      ; text typed where it was clicked
+POLY_MAX        equ     64                      ; a polygon's corners, at most
+TEXT_LEN        equ     80                      ; the text's bytes, at most
 SPRAY_R         equ     8                       ; the spray's reach, in pixels
 SPRAY_N         equ     6                       ; its dots a frame
 VIEW_SIZE       equ     26                      ; a view: zs, sx, sy, src_…, view_…, part_left, part_w
@@ -120,6 +133,8 @@ M_DOT           equ     45                      ; … a pixel again
 M_SWAP          equ     46                      ; the spare page swapped with this one …
 M_TOSPARE       equ     47                      ; … this one copied to it
 M_MAGNIFY       equ     48                      ; the picture magnified beside it, or not
+M_GRID          equ     49                      ; points on a grid of 8, or not
+M_MIRROR        equ     50                      ; drawn mirrored too, left to right, or not
 KEY_P           equ     $13
 PRN_W           equ     576                     ; the printer's line: 8 inches at 72 dots an inch
 FULL_H          equ     680                     ; … and a page's height, under the name (9.4 inches)
@@ -217,6 +232,11 @@ open:   move.l  d1,d7
         clr.w   spare_w
         clr.w   grabbing
         clr.w   magnify
+        clr.w   grid
+        clr.w   mirror
+        clr.w   poly_n
+        clr.w   curve_stage
+        clr.w   text_on
         move.l  #-1,ghost_x
         move.l  #-1,ghost_y
         move.w  #W,win_w
@@ -644,6 +664,25 @@ to_picture:
         add.w   src_y,d2
         ext.l   d2
         move.l  d2,d1
+        tst.w   grid                            ; on the grid: the nearest of its points
+        beq.s   .done
+        bsr     snap
+        exg     d0,d1
+        bsr     snap
+        exg     d0,d1
+.done:  rts
+
+; D0 → the nearest point of the grid (none below 0)
+snap:   move.l  d2,-(sp)
+        tst.l   d0
+        bmi.s   .done
+        moveq   #0,d2
+        move.w  grid,d2
+        lsr.l   #1,d2
+        add.l   d2,d0
+        divu.w  grid,d0
+        mulu.w  grid,d0
+.done:  move.l  (sp)+,d2
         rts
 
 ; Z set if D0, D1 is a pixel of the picture
@@ -673,7 +712,28 @@ pixel_at:
 ; ── Drawing on the picture ──────────────────────────────────────────────────
 
 ; Pixel D0, D1 in the colour chosen, if it is in the picture
-plot:   tst.w   brush_w                         ; a brush taken: it, its middle there
+plot:   bsr.s   plot_one                        ; (mirrored: at the other side too)
+        tst.w   mirror
+        beq.s   .done
+        move.l  d0,-(sp)
+        bsr     mirror_x
+        bsr.s   plot_one
+        move.l  (sp)+,d0
+.done:  rts
+
+; D0 → the column mirroring it: pw − 1 − D0
+mirror_x:
+        move.l  d1,-(sp)
+        neg.l   d0
+        moveq   #0,d1
+        move.w  pw,d1
+        subq.l  #1,d1
+        add.l   d1,d0
+        move.l  (sp)+,d1
+        rts
+
+plot_one:
+        tst.w   brush_w                         ; a brush taken: it, its middle there
         bne     stamp
         movem.l d0-d1/a0,-(sp)
         tst.l   d0
@@ -1029,6 +1089,435 @@ toggle_magnify:
 .done:  movem.l (sp)+,d0-d1
         rts
 
+; ── Polygons, curves, text ─────────────────────────────────────────────────
+
+; A polygon's corner pressed at D0, D1 (D4 the keys held): the first starts it; the first again
+; (or a double-click on the last) closes it, drawn
+poly_press:
+        tst.w   poly_n
+        bne.s   .more
+        bsr     begin_edit
+        clr.w   poly_n
+        bsr     poly_add
+        move.l  #txt_polyhow,msg
+        bra     redraw
+.more:  btst    #4,d4                           ; a double-click on the last corner: done
+        beq.s   .first
+        moveq   #0,d3
+        move.w  poly_n,d3
+        subq.l  #1,d3
+        lsl.l   #2,d3
+        lea     poly_x,a0
+        move.l  (a0,d3.l),d2
+        sub.l   d0,d2
+        bpl.s   .lx
+        neg.l   d2
+.lx:    cmp.l   #2,d2
+        bgt.s   .first
+        lea     poly_y,a0
+        move.l  (a0,d3.l),d2
+        sub.l   d1,d2
+        bpl.s   .ly
+        neg.l   d2
+.ly:    cmp.l   #2,d2
+        ble     .close
+.first: move.l  poly_x,d2                       ; the first again (within 2): done
+        sub.l   d0,d2
+        bpl.s   .dx
+        neg.l   d2
+.dx:    cmp.l   #2,d2
+        bgt.s   .add
+        move.l  poly_y,d2
+        sub.l   d1,d2
+        bpl.s   .dy
+        neg.l   d2
+.dy:    cmp.l   #2,d2
+        ble.s   .close
+.add:   bsr     poly_add
+        bsr     preview
+        bra     redraw
+.close: bsr     restore_last
+        bsr     poly_draw
+        clr.w   poly_n
+        clr.l   msg
+        bra     redraw
+
+; Corner D0, D1 added (as many as there is room for)
+poly_add:
+        movem.l d2/a0,-(sp)
+        moveq   #0,d2
+        move.w  poly_n,d2
+        cmp.w   #POLY_MAX,d2
+        bhs.s   .done
+        lsl.l   #2,d2
+        lea     poly_x,a0
+        move.l  d0,(a0,d2.l)
+        lea     poly_y,a0
+        move.l  d1,(a0,d2.l)
+        addq.w  #1,poly_n
+.done:  movem.l (sp)+,d2/a0
+        rts
+
+; The polygon drawn: filled (T_FPOLY), each row's spans between its edges, and its outline
+poly_draw:
+        movem.l d0-d7/a0-a2,-(sp)
+        moveq   #0,d7
+        move.w  poly_n,d7
+        cmp.w   #T_FPOLY,tool
+        bne     .outline
+        cmp.w   #3,d7
+        blo     .outline
+        lea     poly_y,a0                       ; its rows: from its top to its bottom
+        move.l  (a0),d5
+        move.l  d5,d6
+        moveq   #1,d0
+.ext:   move.l  (a0,d0.l*4),d1
+        cmp.l   d5,d1
+        bge.s   .notop
+        move.l  d1,d5
+.notop: cmp.l   d6,d1
+        ble.s   .nobot
+        move.l  d1,d6
+.nobot: addq.l  #1,d0
+        cmp.l   d7,d0
+        blo.s   .ext
+.row:   cmp.l   d6,d5                           ; row D5: where each edge crosses it
+        bgt     .outline
+        lea     xs,a2
+        moveq   #0,d4                           ; (how many)
+        moveq   #0,d0                           ; edge D0 → D0 + 1
+.edge:  move.l  d0,d1
+        addq.l  #1,d1
+        cmp.l   d7,d1
+        blo.s   .wrap
+        moveq   #0,d1
+.wrap:  lea     poly_y,a0
+        move.l  (a0,d0.l*4),d2                  ; its ends' rows
+        move.l  (a0,d1.l*4),d3
+        cmp.l   d2,d3
+        beq.s   .next                           ; (flat: none)
+        movem.l d0-d1,-(sp)
+        lea     poly_x,a1
+        move.l  (a1,d0.l*4),d0
+        move.l  (a1,d1.l*4),d1
+        cmp.l   d2,d3                           ; x0, y0 its upper end, x1, y1 its lower
+        bgt.s   .down
+        exg     d0,d1
+        exg     d2,d3
+.down:  cmp.l   d2,d5                           ; crossed if y0 <= row < y1
+        blt.s   .miss
+        cmp.l   d3,d5
+        bge.s   .miss
+        sub.l   d0,d1                           ; x = x0 + (row − y0) × (x1 − x0) / (y1 − y0)
+        sub.l   d2,d3
+        neg.l   d2
+        add.l   d5,d2
+        muls.l  d1,d2
+        divs.l  d3,d2
+        add.l   d0,d2
+        move.l  d2,(a2,d4.l*4)
+        addq.l  #1,d4
+.miss:  movem.l (sp)+,d0-d1
+.next:  addq.l  #1,d0
+        cmp.l   d7,d0
+        blo.s   .edge
+        moveq   #1,d0                           ; the crossings in order (insertion)
+.sort:  cmp.l   d4,d0
+        bhs.s   .sorted
+        move.l  (a2,d0.l*4),d1
+        move.l  d0,d2
+.ins:   tst.l   d2
+        beq.s   .put
+        move.l  -4(a2,d2.l*4),d3
+        cmp.l   d1,d3
+        ble.s   .put
+        move.l  d3,(a2,d2.l*4)
+        subq.l  #1,d2
+        bra.s   .ins
+.put:   move.l  d1,(a2,d2.l*4)
+        addq.l  #1,d0
+        bra.s   .sort
+.sorted:
+        moveq   #0,d3                           ; between each pair, filled
+.pair:  move.l  d3,d0
+        addq.l  #1,d0
+        cmp.l   d4,d0
+        bhs.s   .rowdone
+        move.l  (a2,d3.l*4),d0
+        move.l  4(a2,d3.l*4),d2
+        move.l  d5,d1
+        bsr     span
+        addq.l  #2,d3
+        bra.s   .pair
+.rowdone:
+        addq.l  #1,d5
+        bra     .row
+.outline:
+        moveq   #0,d6                           ; its edges, the last back to the first
+.side:  cmp.l   d7,d6
+        bhs.s   .done
+        lea     poly_x,a0
+        lea     poly_y,a1
+        move.l  (a0,d6.l*4),d0
+        move.l  (a1,d6.l*4),d1
+        move.l  d6,d5
+        addq.l  #1,d5
+        cmp.l   d7,d5
+        blo.s   .to
+        moveq   #0,d5
+.to:    move.l  (a0,d5.l*4),d2
+        move.l  (a1,d5.l*4),d3
+        bsr     line
+        addq.l  #1,d6
+        bra.s   .side
+.done:  movem.l (sp)+,d0-d7/a0-a2
+        rts
+
+; The drawing being made, again to the pointer (mouse_px, mouse_py): a polygon's edges and its
+; last corner to it, or the curve bent to it
+preview:
+        movem.l d0-d7/a0-a1,-(sp)
+        bsr     restore_last
+        tst.w   poly_n
+        beq.s   .curve
+        moveq   #0,d7                           ; its edges so far
+        move.w  poly_n,d7
+        moveq   #0,d6
+.side:  move.l  d6,d5
+        addq.l  #1,d5
+        lea     poly_x,a0
+        lea     poly_y,a1
+        move.l  (a0,d6.l*4),d0
+        move.l  (a1,d6.l*4),d1
+        cmp.l   d7,d5
+        blo.s   .corner
+        move.l  mouse_px,d2                     ; (the last: to the pointer)
+        move.l  mouse_py,d3
+        tst.l   d2
+        bmi.s   .done
+        bra.s   .draw
+.corner:
+        move.l  (a0,d5.l*4),d2
+        move.l  (a1,d5.l*4),d3
+.draw:  bsr     line
+        addq.l  #1,d6
+        cmp.l   d7,d6
+        blo.s   .side
+        bra.s   .done
+.curve: cmp.w   #2,curve_stage
+        bne.s   .done
+        move.l  mouse_px,d4
+        bmi.s   .done
+        move.l  mouse_py,d5
+        bsr     bezier
+.done:  movem.l (sp)+,d0-d7/a0-a1
+        rts
+
+; The curve from shape_x0, shape_y0 to shape_x1, shape_y1, its middle at D4, D5 (quadratic: its
+; control point 2M − (P0 + P1) / 2), in short lines
+bezier: movem.l d0-d7/a0-a3,-(sp)
+        move.l  d4,d0                           ; C = 2M − (P0 + P1) / 2
+        add.l   d0,d0
+        move.l  shape_x0,d1
+        add.l   shape_x1,d1
+        asr.l   #1,d1
+        sub.l   d1,d0
+        move.l  d0,a2                           ; (cx)
+        move.l  d5,d0
+        add.l   d0,d0
+        move.l  shape_y0,d1
+        add.l   shape_y1,d1
+        asr.l   #1,d1
+        sub.l   d1,d0
+        move.l  d0,a3                           ; (cy)
+        move.l  shape_x0,d6                     ; the last point: the start
+        move.l  shape_y0,d7
+        moveq   #1,d4                           ; i = 1 … 32
+.step:  moveq   #32,d5
+        sub.l   d4,d5                           ; (32 − i)
+        move.l  d5,d0                           ; x = ((32−i)² x0 + 2 (32−i) i cx + i² x1) / 1024
+        mulu.w  d5,d0
+        muls.l  shape_x0,d0
+        move.l  d5,d1
+        mulu.w  d4,d1
+        add.l   d1,d1
+        move.l  a2,d2
+        muls.l  d2,d1
+        add.l   d1,d0
+        move.l  d4,d1
+        mulu.w  d4,d1
+        muls.l  shape_x1,d1
+        add.l   d1,d0
+        add.l   #512,d0
+        asr.l   #8,d0
+        asr.l   #2,d0
+        move.l  d0,a0                           ; (x)
+        move.l  d5,d0                           ; y the same
+        mulu.w  d5,d0
+        muls.l  shape_y0,d0
+        move.l  d5,d1
+        mulu.w  d4,d1
+        add.l   d1,d1
+        move.l  a3,d2
+        muls.l  d2,d1
+        add.l   d1,d0
+        move.l  d4,d1
+        mulu.w  d4,d1
+        muls.l  shape_y1,d1
+        add.l   d1,d0
+        add.l   #512,d0
+        asr.l   #8,d0
+        asr.l   #2,d0
+        move.l  d0,d3
+        move.l  a0,d2
+        move.l  d6,d0
+        move.l  d7,d1
+        bsr     line
+        move.l  d2,d6
+        move.l  d3,d7
+        addq.l  #1,d4
+        cmp.l   #32,d4
+        bls     .step
+        movem.l (sp)+,d0-d7/a0-a3
+        rts
+
+; The curve pressed again: drawn as it is bent (at D0, D1 now)
+curve_done:
+        move.l  d0,mouse_px
+        move.l  d1,mouse_py
+        bsr     preview
+        clr.w   curve_stage
+        clr.l   msg
+        bra     redraw
+
+; Text pressed at D0, D1: typed there (the text before it kept as it is)
+text_press:
+        bsr     begin_edit
+        move.l  d0,text_x
+        move.l  d1,text_y
+        clr.w   text_len
+        clr.b   text_buf
+        move.w  #1,text_on
+        move.l  #txt_typing,msg
+        bra     redraw
+
+; A key while text is typed (D1 a character, or 0 and D2 a key): into it; Backspace takes the last
+; letter out, Return is done, Esc takes it all away
+text_key:
+        tst.l   d1
+        bne.s   .char
+        move.l  d2,d0
+        and.l   #$FFFF,d0
+        cmp.w   #KEY_RETURN,d0
+        beq.s   .done
+        cmp.w   #KEY_ESC,d0
+        bne.s   .notesc
+        bsr     restore_last
+.done:  clr.w   text_on
+        clr.l   msg
+        bra     redraw
+.notesc:
+        cmp.w   #KEY_BACKSPACE,d0
+        bne     none
+        moveq   #0,d0
+        move.w  text_len,d0
+        beq     none
+        lea     text_buf,a0
+.back:  subq.l  #1,d0                           ; (a whole letter of UTF-8)
+        beq.s   .cut
+        move.b  (a0,d0.l),d1
+        and.b   #$C0,d1
+        cmp.b   #$80,d1
+        beq.s   .back
+.cut:   clr.b   (a0,d0.l)
+        move.w  d0,text_len
+        bra.s   .draw
+.char:  btst    #3,d4                           ; (with Cmd: not typed)
+        bne     none
+        cmp.l   #32,d1
+        blo     none
+        moveq   #0,d0
+        move.w  text_len,d0
+        cmp.w   #TEXT_LEN-3,d0
+        bhs     none
+        lea     text_buf,a0
+        add.l   d0,a0
+        cmp.l   #$80,d1                         ; UTF-8
+        bhs.s   .two
+        move.b  d1,(a0)+
+        bra.s   .end
+.two:   cmp.l   #$800,d1
+        bhs     none
+        move.l  d1,d0
+        lsr.l   #6,d0
+        or.b    #$C0,d0
+        move.b  d0,(a0)+
+        and.b   #$3F,d1
+        or.b    #$80,d1
+        move.b  d1,(a0)+
+.end:   clr.b   (a0)
+        sub.l   #text_buf,a0
+        move.w  a0,text_len
+.draw:  bsr     restore_last                    ; drawn into the picture, the ROM's font
+        bsr     text_draw
+        bra     redraw
+
+; text_buf drawn at text_x, text_y in the colour chosen: the ROM draws on the picture a moment
+text_draw:
+        movem.l d0-d4/a0,-(sp)
+        moveq   #0,d1                           ; the window's canvas, kept
+        rom     ROM_GFXCANVASGET
+        move.l  d0,canvas_save
+        moveq   #1,d1
+        rom     ROM_GFXCANVASGET
+        move.l  d0,canvas_save+4
+        moveq   #2,d1
+        rom     ROM_GFXCANVASGET
+        move.l  d0,canvas_save+8
+        moveq   #3,d1
+        rom     ROM_GFXCANVASGET
+        move.l  d0,canvas_save+12
+        move.l  pic,a0                          ; the picture's
+        moveq   #0,d1
+        move.w  pw,d1
+        move.l  d1,d2
+        moveq   #0,d3
+        move.w  ph,d3
+        rom     ROM_GFXCANVAS
+        lea     text_buf,a0
+        move.l  text_x,d1
+        move.l  text_y,d2
+        moveq   #0,d3
+        move.w  colour,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        move.l  canvas_save,a0                  ; the window's again
+        move.l  canvas_save+4,d1
+        move.l  canvas_save+8,d2
+        move.l  canvas_save+12,d3
+        rom     ROM_GFXCANVAS
+        movem.l (sp)+,d0-d4/a0
+        rts
+
+; What is being made settled before the tool changes: text kept, a polygon or a curve not drawn
+settle: tst.w   text_on
+        beq.s   cancel_modes
+        clr.w   text_on
+        clr.l   msg
+        rts
+
+; A polygon, a curve not drawn: the picture as it was before them
+cancel_modes:
+        tst.w   poly_n
+        bne.s   .back
+        tst.w   curve_stage
+        beq.s   .done
+.back:  bsr     restore_last
+        clr.w   poly_n
+        clr.w   curve_stage
+        clr.l   msg
+.done:  rts
+
 ; ── The spare page ──────────────────────────────────────────────────────────
 
 ; This page and the spare swapped: their pixels, sizes, names, views and changes (a new spare,
@@ -1098,8 +1587,20 @@ to_spare:
         movem.l (sp)+,d0/a0-a1
         rts
 
-; The pixels from D0 to D2 on row D1, in the colour chosen (cut to the picture)
-span:   movem.l d0-d3/a0,-(sp)
+; The pixels from D0 to D2 on row D1, in the colour chosen (cut to the picture; mirrored too)
+span:   bsr.s   span_one
+        tst.w   mirror
+        beq.s   .done
+        movem.l d0/d2,-(sp)
+        bsr     mirror_x
+        exg     d0,d2
+        bsr     mirror_x
+        bsr.s   span_one
+        movem.l (sp)+,d0/d2
+.done:  rts
+
+span_one:
+        movem.l d0-d3/a0,-(sp)
         tst.l   d1
         bmi.s   .out
         cmp.w   ph,d1
@@ -1174,8 +1675,11 @@ draw_shape:
         move.l  shape_x1,d2
         move.l  shape_y1,d3
         move.w  tool,d7
+        cmp.w   #T_CURVE,d7                     ; (the curve: a line first)
+        beq.s   .line
         cmp.w   #T_LINE,d7
         bne.s   .box
+.line:
         bsr     line
         bra     .done
 .box:   cmp.l   d0,d2                           ; the box: left, top, right, bottom
@@ -1568,12 +2072,14 @@ draw:   move.w  d1,win_w
         move.l  #C_TRACK,BLT_FILL_COLOR(a2)
         move.l  #BLT_FILL,BLT_CMD(a2)
         bsr     draw_view                       ; the picture …
+        bsr     draw_grid
         bsr     draw_ghost
         bsr     draw_grab
         tst.w   magnify                         ; … and magnified beside it
         beq.s   .parts
         bsr     swap_view
         bsr     draw_view
+        bsr     draw_grid
         bsr     draw_ghost
         bsr     draw_grab
         bsr     swap_view
@@ -1598,6 +2104,75 @@ draw:   move.w  d1,win_w
         move.w  tool,keep+K_TOOL
         move.w  colour,keep+K_COLOUR
         bra     none
+
+; The grid over the view (its lines where they are 8 or more of the window's pixels apart)
+draw_grid:
+        tst.w   grid
+        beq     .none
+        movem.l d0-d7,-(sp)
+        moveq   #0,d7
+        move.w  grid,d7
+        move.w  zs,d0
+        lsl.l   d0,d7                           ; its step in the window
+        cmp.l   #8,d7
+        blt     .done
+        moveq   #0,d0                           ; the first line at or after the view's left …
+        move.w  src_x,d0
+        add.w   grid,d0
+        subq.w  #1,d0
+        divu.w  grid,d0
+        mulu.w  grid,d0
+        sub.w   src_x,d0
+        move.w  zs,d1
+        lsl.l   d1,d0
+        add.w   view_x,d0
+        moveq   #0,d6
+        move.w  view_x,d6
+        add.w   view_w,d6                       ; (its right)
+.across:
+        cmp.l   d6,d0
+        bge.s   .rows
+        move.l  d0,-(sp)
+        move.l  d0,d1
+        moveq   #0,d2
+        move.w  view_y,d2
+        moveq   #1,d3
+        moveq   #0,d4
+        move.w  view_h,d4
+        moveq   #C_TRACK,d5
+        rom     ROM_GFXFILL
+        move.l  (sp)+,d0
+        add.l   d7,d0
+        bra.s   .across
+.rows:  moveq   #0,d0                           ; … and down
+        move.w  src_y,d0
+        add.w   grid,d0
+        subq.w  #1,d0
+        divu.w  grid,d0
+        mulu.w  grid,d0
+        sub.w   src_y,d0
+        move.w  zs,d1
+        lsl.l   d1,d0
+        add.w   view_y,d0
+        moveq   #0,d6
+        move.w  view_y,d6
+        add.w   view_h,d6
+.down:  cmp.l   d6,d0
+        bge.s   .done
+        move.l  d0,-(sp)
+        move.l  d0,d2
+        moveq   #0,d1
+        move.w  view_x,d1
+        moveq   #0,d3
+        move.w  view_w,d3
+        moveq   #1,d4
+        moveq   #C_TRACK,d5
+        rom     ROM_GFXFILL
+        move.l  (sp)+,d0
+        add.l   d7,d0
+        bra.s   .down
+.done:  movem.l (sp)+,d0-d7
+.none:  rts
 
 ; The view (zs … part_w): its checks where it is see-through, and its part of the picture, zoomed
 ; by the blitter, its see-through left out
@@ -2068,6 +2643,16 @@ draw_status:
         lsl.w   #2,d0
         move.l  (a0,d0.w),a0
         bsr     append
+        tst.w   grid                            ; (on the grid, mirrored)
+        beq.s   .nogrid
+        lea     txt_ongrid,a0
+        bsr     append
+.nogrid:
+        tst.w   mirror
+        beq.s   .nomirror
+        lea     txt_mirrored,a0
+        bsr     append
+.nomirror:
         lea     line_buf,a0
         moveq   #8,d1
         move.l  d7,d2
@@ -2202,6 +2787,18 @@ press:  move.l  d1,d5
         beq     .pick
         cmp.w   #T_FILL,d2
         beq     .fill
+        cmp.w   #T_POLY,d2                      ; a polygon's corner
+        beq     poly_press
+        cmp.w   #T_FPOLY,d2
+        beq     poly_press
+        cmp.w   #T_TEXT,d2                      ; text: typed from here
+        beq     text_press
+        cmp.w   #T_CURVE,d2                     ; the curve bent: drawn so
+        bne.s   .notcurve
+        tst.w   curve_stage
+        bne     curve_done
+        move.w  #1,curve_stage
+.notcurve:
         cmp.w   #T_BRUSH,d2                     ; the brush: a box drawn round it, taken when let go
         bne.s   .notgrab
         move.l  d0,grab_x0
@@ -2262,6 +2859,7 @@ press:  move.l  d1,d5
         bhs     none
         add.w   d0,d0
         add.w   d1,d0
+        bsr     settle
         move.w  d0,tool
         bra     redraw
 
@@ -2332,6 +2930,12 @@ tick:   move.w  d1,infront
         btst    #0,INP+INP_MOUSE_BTN+1
         bne.s   .held
         clr.w   dragging
+        cmp.w   #1,curve_stage                  ; the curve's line let go: bent to the pointer next
+        bne.s   .notcurve
+        move.w  #2,curve_stage
+        move.l  #-1,mouse_px
+        bra     redraw
+.notcurve:
         tst.w   grabbing                        ; the brush's box let go: taken, drawn with
         beq.s   .held
         clr.w   grabbing
@@ -2343,7 +2947,25 @@ tick:   move.w  d1,infront
 ; Not drawing: the brush shown at the pointer (D2, D3) while it is over the picture, drawn again
 ; when it moves
 ghost_tick:
-        moveq   #-1,d0                          ; (none)
+        tst.w   poly_n                          ; a polygon, a curve being made: drawn to the pointer
+        bne.s   .follow
+        cmp.w   #2,curve_stage
+        bne.s   .ghost
+.follow:
+        tst.w   infront
+        beq     none
+        move.l  d2,d5
+        move.l  d3,d6
+        bsr     point_to_picture
+        cmp.l   mouse_px,d0
+        bne.s   .new
+        cmp.l   mouse_py,d1
+        beq     none
+.new:   move.l  d0,mouse_px
+        move.l  d1,mouse_py
+        bsr     preview
+        bra     redraw
+.ghost: moveq   #-1,d0                          ; (none)
         moveq   #-1,d1
         tst.w   infront
         beq.s   .where
@@ -2435,6 +3057,8 @@ zoom:   add.w   d0,zs
 key:    move.l  d3,d4
         tst.w   asking
         bne     ask_keys
+        tst.w   text_on                         ; text being typed: it
+        bne     text_key
         tst.l   d1
         beq.s   .keys
         btst    #3,d4                           ; a character: a tool, or the zoom
@@ -2459,7 +3083,8 @@ key:    move.l  d3,d4
         beq.s   .tool
         addq.w  #1,d0
         bra.s   .find
-.tool:  move.w  d0,tool
+.tool:  bsr     settle
+        move.w  d0,tool
         clr.l   msg
         bra     redraw
 .zoom:  cmp.b   #'+',d1
@@ -2471,6 +3096,11 @@ key:    move.l  d3,d4
         bra     none
 .keys:  move.l  d2,d0
         and.l   #$FFFF,d0
+        cmp.w   #KEY_ESC,d0                     ; Esc: a polygon, a curve not drawn
+        bne.s   .notesc
+        bsr     cancel_modes
+        bra     redraw
+.notesc:
         btst    #3,d4
         bne     .cmd
         btst    #1,d4
@@ -2615,6 +3245,7 @@ menu_chosen:
         sub.w   #M_TOOL,d0
         cmp.w   #NTOOLS,d0
         bhs.s   .brush
+        bsr     settle
         move.w  d0,tool
         bra     redraw
 .brush: cmp.w   #M_FLIPX,d1                     ; the brush turned over, round, larger, smaller, none
@@ -2653,6 +3284,19 @@ menu_chosen:
         bsr     swap_page
         bra     redraw
 .notswap:
+        cmp.w   #M_GRID,d1
+        bne.s   .notgrid
+        tst.w   grid
+        seq     d0
+        and.w   #8,d0
+        move.w  d0,grid
+        bra     redraw
+.notgrid:
+        cmp.w   #M_MIRROR,d1
+        bne.s   .notmirror
+        eor.w   #1,mirror
+        bra     redraw
+.notmirror:
         cmp.w   #M_MAGNIFY,d1
         bne.s   .notmag
         bsr     toggle_magnify
@@ -3694,6 +4338,10 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_zoomout
         dc.w    M_MAGNIFY
         dc.l    txt_m_magnify
+        dc.w    M_GRID
+        dc.l    txt_m_grid
+        dc.w    M_MIRROR
+        dc.l    txt_m_mirror
         dc.w    M_CLEAR
         dc.l    txt_m_clear
         dc.w    0
@@ -3773,6 +4421,14 @@ tool_menu:
         dc.l    txt_m_spray
         dc.w    M_TOOL+9
         dc.l    txt_m_grab
+        dc.w    M_TOOL+10
+        dc.l    txt_m_poly
+        dc.w    M_TOOL+11
+        dc.l    txt_m_fpoly
+        dc.w    M_TOOL+12
+        dc.l    txt_m_curve
+        dc.w    M_TOOL+13
+        dc.l    txt_m_text
         dc.w    -1
 
 ; Print's submenu
@@ -3796,14 +4452,14 @@ new_sizes:
 
 tool_names:
         dc.l    txt_t_pencil,txt_t_line,txt_t_rect,txt_t_frect,txt_t_oval,txt_t_foval,txt_t_fill,txt_t_pick
-        dc.l    txt_t_spray,txt_t_brush
+        dc.l    txt_t_spray,txt_t_brush,txt_t_poly,txt_t_fpoly,txt_t_curve,txt_t_text
 
 ; NovaOS's greys (and the cube's black), dark to light: two columns of six
 greys:  dc.b    76,7,40,6,23,22,18,5,16,21,12,2
 tool_keys:
-        dc.b    "plrRoOfisb",0
-brush_keys:                                     ; (M_FLIPX on: x y z H h . j J m)
-        dc.b    "xyzHh.jJm",0
+        dc.b    "plrRoOfisbwWvt",0
+brush_keys:                                     ; (M_FLIPX on: x y z H h . j J m g /)
+        dc.b    "xyzHh.jJmg/",0
 png_sig:
         dc.b    $89,"PNG",13,10,26,10
 
@@ -3865,6 +4521,21 @@ txt_m_double:   dc.b    "Double",9,"Shift+H",0
 txt_m_halve:    dc.b    "Halve",9,"H",0
 txt_m_dot:      dc.b    "A Pixel Again",9,".",0
 txt_m_magnify:  dc.b    "Magnify",9,"M",0
+txt_m_grid:     dc.b    "Grid",9,"G",0
+txt_ongrid:     dc.b    ", grid",0
+txt_mirrored:   dc.b    ", mirrored",0
+txt_m_mirror:   dc.b    "Mirror",9,"/",0
+txt_m_poly:     dc.b    "Polygon",9,"W",0
+txt_m_fpoly:    dc.b    "Filled Polygon",9,"Shift+W",0
+txt_m_curve:    dc.b    "Curve",9,"V",0
+txt_m_text:     dc.b    "Text",9,"T",0
+txt_t_poly:     dc.b    "Polygon",0
+txt_t_fpoly:    dc.b    "Filled polygon",0
+txt_t_curve:    dc.b    "Curve",0
+txt_t_text:     dc.b    "Text",0
+txt_typing:     dc.b    "Type; Return when done, Esc not",0
+txt_polyhow:    dc.b    "Its corners; the first again, or a double-click, closes it",0
+txt_bend:       dc.b    "Bend it to the pointer; a click draws it",0
 txt_m_swap:     dc.b    "Swap with the Spare Page",9,"J",0
 txt_m_tospare:  dc.b    "Copy to the Spare Page",9,"Shift+J",0
 txt_copied:     dc.b    "Copied to the spare page",0
@@ -3966,6 +4637,21 @@ mag_view:       ds.b    VIEW_SIZE               ; the magnified view, as zs … 
 magnify:        ds.w    1                       ; … shown beside the picture …
 mag_cx:         ds.w    1                       ; … round this pixel
 mag_cy:         ds.w    1
+grid:           ds.w    1                       ; points on a grid this far apart (0: none)
+mirror:         ds.w    1                       ; drawn mirrored too, left to right
+poly_n:         ds.w    1                       ; a polygon being made: its corners so far …
+poly_x:         ds.l    POLY_MAX                ; … where they are
+poly_y:         ds.l    POLY_MAX
+xs:             ds.l    POLY_MAX                ; (a row's crossings of its edges)
+curve_stage:    ds.w    1                       ; a curve: 1 its line dragged, 2 being bent
+mouse_px:       ds.l    1                       ; the pointer's pixel, last seen (a polygon, a curve)
+mouse_py:       ds.l    1
+text_on:        ds.w    1                       ; text being typed …
+text_x:         ds.l    1                       ; … from here …
+text_y:         ds.l    1
+text_len:       ds.w    1                       ; … its bytes …
+text_buf:       ds.b    TEXT_LEN+8              ; … and them (UTF-8)
+canvas_save:    ds.l    4                       ; (the window's canvas while the picture is drawn on)
 drag_view:      ds.w    1                       ; the view pressed in (1: the magnified) …
 last_view:      ds.w    1                       ; … the one a point was last in
 brush:          ds.l    1                       ; the brush (in room): brush_w × brush_h, 0 see-through …

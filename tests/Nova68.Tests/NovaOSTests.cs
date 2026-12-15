@@ -2987,6 +2987,9 @@ public class NovaOSTests
     // The window in front's contents' top left, from NovaOS's window table
     internal static (int Top, int Left) FrontOrigin(Machine m) => TrackerOrigin(m);
 
+    // A word of NovaOS's (its variable of that name)
+    internal static int NovaWord(Machine m, string name) => (short)m.Bus.Read16(0x100000 + (uint)NovaSymbols.Value[name]);
+
     // Apps → the kind's submenu (its place among those there) → its app (its place in it)
     private static void AppsMenu(Machine m, int kind, int app)
     {

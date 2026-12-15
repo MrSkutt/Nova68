@@ -105,4 +105,71 @@ public class PaintTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void Polygons_curves_text_the_mirror_and_the_grid_draw_where_they_should()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-os-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));
+        foreach (var f in new[] { "novaos.n68", "icons.bin" }) File.Copy(Path.Combine(Root(), "HD", "system", f), Path.Combine(dir, "system", f));
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "paint.app"), Path.Combine(dir, "system", "apps", "paint.app"));
+        try
+        {
+            using var m = new Machine();
+            uint app = 0;
+            m.Host.AppLoaded += (_, a) => { if (app == 0) app = a; };
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.BootPath = "system/apps/paint.app";
+            m.Reset();
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            Frames(90);
+            uint At(string n) => app + (uint)Symbols.Value[n];
+            int pw = m.Bus.Read16(At("pw"));
+            byte Pixel(int x, int y) => m.Bus.Read8(m.Bus.Read32(At("pic")) + (uint)(y * pw + x));
+            const byte Red = 76 + 150, Blue = 76 + 4, Black = 76, White = 2;
+            var (top, left) = NovaOSTests.FrontOrigin(m);
+            int vx = m.Bus.Read16(At("view_x")), vy = m.Bus.Read16(At("view_y")), zs = m.Bus.Read16(At("zs"));
+            (int X, int Y) W(int px, int py) => (left + vx + (px << zs) + (1 << zs) / 2, top + vy + (py << zs) + (1 << zs) / 2);
+            void Type(string t) { m.Input.Text(t); Frames(6); }
+            void Click((int X, int Y) a) { m.Input.MouseMove(a.X, a.Y); Frames(8); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(30); }
+            void Drag((int X, int Y) a, (int X, int Y) b) { m.Input.MouseMove(a.X, a.Y); Frames(8); m.Input.MouseButton(0, true); Frames(2); for (var i = 1; i <= 8; i++) { m.Input.MouseMove(a.X + (b.X - a.X) * i / 8, a.Y + (b.Y - a.Y) * i / 8); Frames(2); } m.Input.MouseButton(0, false); Frames(6); }
+            void Colour(byte c) => m.Bus.Write16(At("colour"), c);
+
+            Colour(Red);                                        // Shift+W: a filled polygon, closed on its first corner
+            Type("W"); Click(W(20, 20)); Click(W(80, 20)); Click(W(50, 70)); Click(W(20, 20));
+            Assert.Equal(0, m.Bus.Read16(At("poly_n")));
+            Assert.Equal((Red, Red, White), (Pixel(50, 30), Pixel(50, 60), Pixel(20, 60)));
+            Type("w"); Click(W(100, 20)); Click(W(140, 20)); Click(W(120, 50));   // W: its outline; Esc: not drawn
+            Assert.Equal(3, m.Bus.Read16(At("poly_n")));
+            m.Input.KeyDown(0x29); Frames(2); m.Input.KeyUp(0x29); Frames(6);
+            Assert.Equal((0, White), (m.Bus.Read16(At("poly_n")), Pixel(120, 20)));
+
+            Colour(Blue);                                       // V: a line dragged, bent to the pointer: its middle there
+            Type("v"); Drag(W(160, 80), W(240, 80));
+            m.Input.MouseMove(W(200, 40).X, W(200, 40).Y); Frames(10);
+            Click(W(200, 40));
+            Assert.Equal(0, m.Bus.Read16(At("curve_stage")));
+            Assert.True(Enumerable.Range(38, 5).Any(y => Pixel(200, y) == Blue), "the curve through its middle");
+            Assert.Equal(White, Pixel(200, 80));                // (not the line it was first)
+
+            Colour(Black);                                      // T: text, typed where it was pressed; Return is done
+            Type("t"); Click(W(20, 100));
+            Type("Nova"); m.Input.KeyDown(0x28); Frames(2); m.Input.KeyUp(0x28); Frames(6);
+            Assert.Equal(0, m.Bus.Read16(At("text_on")));
+            var inked = 0;
+            for (var y = 100; y < 110; y++) for (var x = 20; x < 50; x++) if (Pixel(x, y) == Black) inked++;
+            Assert.InRange(inked, 20, 200);
+
+            Type("/"); Type("p");                               // /: mirrored too, left to right
+            Click(W(10, 150));
+            Assert.Equal((Black, Black), (Pixel(10, 150), Pixel(pw - 1 - 10, 150)));
+            Type("/");
+            Type("g");                                          // G: points on a grid of 8
+            Click(W(43, 123));                                  // (to the grid's 40, 120)
+            Assert.Equal(Black, Pixel(40, 120));
+            Assert.Equal(White, Pixel(43, 123));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }
