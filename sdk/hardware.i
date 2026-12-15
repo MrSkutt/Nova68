@@ -436,7 +436,7 @@ HOST_TRACKINSTSET equ   30              ; ARG0 = an image (TRK_SIZE of room), AR
                                         ;   after the last, the block not looked at), ARG2 = a block → its
                                         ;   number: those of the block's parameters that differ from what it
                                         ;   has given it
-HOST_NETGET     equ     31              ; ARG0 = an address (gemini://…, gopher://…) in NET_URL bytes, ARG1 = a
+HOST_NETGET     equ     31              ; ARG0 = an address (gemini://, gopher://, ftp://) in NET_URL bytes, ARG1 = a
                                         ;   buffer, ARG2 = its size, ARG3 = a search's text or 0 → 1: fetched
                                         ;   while the program goes on (HOST_NETDONE), or ERR_NO_NET
 HOST_NETDONE    equ     32              ; → 1 still being fetched, 0 there: the page as Markdown in the buffer

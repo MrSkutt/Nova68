@@ -84,6 +84,89 @@ public class BrowserTests
         Assert.Equal("+--+\n|  |\n+--+", NetPages.Fit("┌──┐\n│  │\n└──┘"));
     }
 
+    // A server that speaks just enough FTP: a folder /pub with a text and a file in it
+    private static async Task FakeFtp(System.Net.Sockets.TcpListener listener, CancellationToken cancel)
+    {
+        using var client = await listener.AcceptTcpClientAsync(cancel);
+        var stream = client.GetStream();
+        var reader = new StreamReader(stream, Encoding.ASCII);
+        async Task Say(string line) => await stream.WriteAsync(Encoding.ASCII.GetBytes(line + "\r\n"), cancel);
+        System.Net.Sockets.TcpListener? passive = null;
+        var cwd = "/";
+        await Say("220-Welcome");
+        await Say("220 ready");
+        while (await reader.ReadLineAsync(cancel) is { } line)
+        {
+            var (verb, arg) = line.IndexOf(' ') is var i and >= 0 ? (line[..i], line[(i + 1)..]) : (line, "");
+            async Task Send(byte[] bytes)
+            {
+                await Say("150 here it comes");
+                using (var data = await passive!.AcceptTcpClientAsync(cancel)) await data.GetStream().WriteAsync(bytes, cancel);
+                passive.Stop();
+                await Say("226 done");
+            }
+            switch (verb)
+            {
+                case "USER": await Say("331 password"); break;
+                case "PASS": await Say("230 in"); break;
+                case "CWD":
+                    if (arg is "/pub" or "/pub/" or "/") { cwd = arg.TrimEnd('/'); await Say("250 ok"); }
+                    else await Say("550 no such folder");
+                    break;
+                case "EPSV":
+                    passive = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+                    passive.Start();
+                    await Say($"229 Entering Extended Passive Mode (|||{((System.Net.IPEndPoint)passive.LocalEndpoint).Port}|)");
+                    break;
+                case "MLSD":
+                    await Send(Encoding.UTF8.GetBytes(cwd == "/pub"
+                        ? "type=cdir; .\r\ntype=file;size=12; read me.txt\r\ntype=file;size=3000; tune.mod\r\ntype=dir; more\r\n"
+                        : "type=dir; pub\r\n"));
+                    break;
+                case "RETR":
+                    if (arg == "/pub/read me.txt") await Send(Encoding.UTF8.GetBytes("Hello there."));
+                    else if (arg == "/pub/tune.mod") await Send(new byte[3000]);
+                    else await Say("550 no such file");
+                    break;
+                case "QUIT": await Say("221 bye"); return;
+                default: await Say("200 ok"); break;
+            }
+        }
+    }
+
+    [Fact]
+    public async Task An_FTP_folder_is_listed_as_links_a_text_shown_and_another_file_fetched()
+    {
+        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var net = new NetPages();
+        try
+        {
+            var server = FakeFtp(listener, stop.Token);
+            var page = await net.FetchAsync($"ftp://127.0.0.1:{port}/pub", null, stop.Token);
+            await server;
+            Assert.Equal(NetPageKind.Page, page.Kind);
+            Assert.Equal($"ftp://127.0.0.1:{port}/pub/", page.Url);
+            Assert.Contains($"- [..](ftp://127.0.0.1:{port}/)\n", page.Markdown);
+            Assert.Contains($"- [more/](ftp://127.0.0.1:{port}/pub/more/)\n- [read me.txt (12 bytes)](ftp://127.0.0.1:{port}/pub/read%20me.txt)\n"
+                + $"- [tune.mod (2.9 KB)](ftp://127.0.0.1:{port}/pub/tune.mod)\n", page.Markdown);
+
+            server = FakeFtp(listener, stop.Token);
+            page = await net.FetchAsync($"ftp://127.0.0.1:{port}/pub/read%20me.txt", null, stop.Token);
+            await server;
+            Assert.Equal(NetPageKind.Page, page.Kind);
+            Assert.Contains("```\nHello there.\n```", page.Markdown);
+
+            server = FakeFtp(listener, stop.Token);
+            page = await net.FetchAsync($"ftp://127.0.0.1:{port}/pub/tune.mod", null, stop.Token);
+            await server;
+            Assert.Equal((NetPageKind.File, 3000, "tune.mod"), (page.Kind, page.Bytes!.Length, page.FileName));
+        }
+        finally { listener.Stop(); }
+    }
+
     // ── The host: NETGET and NETDONE ─────────────────────────────────────────
 
     private sealed class FakeNet : INetPages

@@ -1,12 +1,12 @@
-; Browser: Gemini and Gopher pages, read in NovaOS, an app (see the manual's Apps).
+; Browser: Gemini and Gopher pages and FTP folders, read in NovaOS, an app (see the manual's Apps).
 ;
 ; The computer Nova 68 runs on fetches the pages (HOST_NETGET, HOST_NETDONE) and makes them the
-; Markdown Help lays out (system/markdown.s): Gemtext's lines, a Gopher menu's items, each link a
-; whole address. While a page comes the window goes on; it shows the page when it is there.
+; Markdown Help lays out (system/markdown.s): Gemtext's lines, a Gopher menu's items, an FTP
+; folder's files, each link a whole address. While a page comes the window goes on; it shows the page when it is there.
 ;
 ; At the top: Home (its own page of places to start), Back, Reload and the address. A press on the
 ; address, Cmd+L or a letter typed edits it; Return goes there, Esc leaves it as it was. An address
-; without gemini:// or gopher:// is taken as Gemini's. A page that asks for a text (a search) has
+; without gemini://, gopher:// or ftp:// is taken as Gemini's. A page that asks for a text (a search) has
 ; the address field ask for it, Return sends it. A link pressed goes there; one to a file that is
 ; no page saves it in /Downloads, and the page says where (pressed: opened). Backspace and Cmd+[
 ; go back, Cmd+R again, Cmd+V pastes into the address; the wheel, the arrows, Page Up and Down,
@@ -719,12 +719,12 @@ txt_loading:    dc.b    "Loading...",0
 txt_b_home:     dc.b    "Home",0
 txt_b_back:     dc.b    "Back",0
 txt_b_reload:   dc.b    "Reload",0
-txt_hint_url:   dc.b    "An address: gemini://... or gopher://...",0
+txt_hint_url:   dc.b    "An address: gemini://..., gopher://... or ftp://...",0
 txt_hint_query: dc.b    "What to look for, then Return",0
 txt_home:       dc.b    "# Browser",10,10
-                dc.b    "Pages from **Gemini** and **Gopher**, the small webs of text, fetched by the computer "
-                dc.b    "Nova 68 runs on. Type an address at the top (without gemini:// or gopher:// it is "
-                dc.b    "taken as Gemini's), or start here:",10,10
+                dc.b    "Pages from **Gemini** and **Gopher**, the small webs of text, and **FTP** folders, "
+                dc.b    "fetched by the computer Nova 68 runs on. Type an address at the top (without a "
+                dc.b    "gemini://, gopher:// or ftp:// it is taken as Gemini's), or start here:",10,10
                 dc.b    "## Gemini",10,10
                 dc.b    "- [Project Gemini](gemini://geminiprotocol.net/)",10
                 dc.b    "- [Kennedy: search Geminispace](gemini://kennedy.gemi.dev/)",10
@@ -733,13 +733,17 @@ txt_home:       dc.b    "# Browser",10,10
                 dc.b    "- [Floodgap](gopher://gopher.floodgap.com/)",10
                 dc.b    "- [Veronica-2: search Gopherspace](gopher://gopher.floodgap.com/7/v2/vs)",10
                 dc.b    "- [SDF](gopher://sdf.org/)",10,10
+                dc.b    "## FTP",10,10
+                dc.b    "- [Aminet: the Amiga's archive](ftp://ftp.aminet.net/)",10
+                dc.b    "- [Aminet's modules](ftp://ftp.aminet.net/mods/)",10
+                dc.b    "- [scene.org: demos, music, parties](ftp://ftp.scene.org/pub/)",10,10
                 dc.b    "## Keys",10,10
                 dc.b    "- Cmd+L, or a letter typed: the address; Return goes there, Esc leaves it",10
                 dc.b    "- Backspace or Cmd+[ back, Cmd+R again, Cmd+V pastes an address",10
                 dc.b    "- A link to a file that is no page saves it in /Downloads",10,0
 txt_nonet:      dc.b    "# No net here",10,10
                 dc.b    "The browser's pages are fetched by the computer Nova 68 runs on, and a web browser "
-                dc.b    "cannot reach Gemini's and Gopher's servers. Run Nova 68 on a Mac, Windows or Linux "
+                dc.b    "cannot reach Gemini's, Gopher's and FTP's servers. Run Nova 68 on a Mac, Windows or Linux "
                 dc.b    "to read them.",10,0
 txt_bad:        dc.b    "# Not fetched",10,10
                 dc.b    "That address could not be asked for.",10,0

@@ -389,7 +389,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_TRACKINSTS` | `28` | ARG0 = an image (TRK_SIZE of room), ARG1 = a tracker song → its instruments |
 | `HOST_TRACKINSTGET` | `29` | ARG0 = an image, ARG1 = an instrument (from 1), ARG2 = a block (IP_SIZE) |
 | `HOST_TRACKINSTSET` | `30` | ARG0 = an image (TRK_SIZE of room), ARG1 = an instrument (0: a new one |
-| `HOST_NETGET` | `31` | ARG0 = an address (gemini://…, gopher://…) in NET_URL bytes, ARG1 = a |
+| `HOST_NETGET` | `31` | ARG0 = an address (gemini://, gopher://, ftp://) in NET_URL bytes, ARG1 = a |
 | `HOST_NETDONE` | `32` | → 1 still being fetched, 0 there: the page as Markdown in the buffer |
 | `NET_URL` | `512` |  |
 | `ERR_NOT_FOUND` | `-1` |  |
