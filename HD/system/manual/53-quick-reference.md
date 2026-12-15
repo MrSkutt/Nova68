@@ -617,7 +617,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `EV_DRAW` | `1` | draw your contents: D1 = width, D2 = height |
 | `EV_PRESS` | `2` | pressed: D1 = x, D2 = y in its contents, D3 = MOD_… (MOD_DOUBLE: |
 | `EV_KEY` | `3` | its window in front: D1 = a character typed, or 0 and D2 = a key |
-| `EV_TICK` | `4` | once a frame: D1 = 1 if its window is in front |
+| `EV_TICK` | `4` | once a frame: D1 = 1 if its window is in front, D2, D3 = the |
 | `EV_CLOSE` | `5` | its window closes (it may answer APP_STAY, and ask first) |
 | `EV_FILE` | `6` | a file given to it: D1 = its path ("/Music/song.mod"), D2 = 0 opened |
 | `EV_SCROLL` | `7` | the wheel over its window: D1 = steps, &gt; 0 down; D2, D3 = the pointer |
