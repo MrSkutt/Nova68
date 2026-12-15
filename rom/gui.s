@@ -408,22 +408,33 @@ f_gui_list_row:
         moveq   #0,d0
         rts
 
-; 37 GuiStepper: A0 = its text, D1 = x, D2 = y, D3 = w, D4 = h: the text between < and >
+; 37 GuiStepper: A0 = its text, D1 = x, D2 = y, D3 = w, D4 = h: the text between < and >, each
+;   end as wide as it is high, a line inside it (NovaOS's Control Panel's)
 f_gui_stepper:
         bsr     gfx_args
         moveq   #0,d4
         move.b  (sv_theme+TH_BUTTON).w,d4
         bsr     g_box
+        move.w  d2,d6                           ; (its width)
+        movem.w d0/d2,-(sp)                     ; a line inside each end
+        move.b  (sv_theme+TH_EDGE).w,d4
+        add.w   d0,d2
+        sub.w   d3,d2
+        add.w   d3,d0
+        move.w  d2,-(sp)
+        moveq   #1,d2
+        bsr     g_fill
+        move.w  (sp)+,d0
+        bsr     g_fill
+        movem.w (sp)+,d0/d2
         moveq   #0,d5
         move.b  (sv_theme+TH_TEXT).w,d5
         bsr     g_centre
-        move.b  (sv_theme+TH_TEXTDIM).w,d5
-        move.w  d2,d6
-        moveq   #14,d2
+        move.w  d3,d2                           ; < and >, each in its end
         lea     txt_lt,a0
         bsr     g_centre
         add.w   d6,d0
-        sub.w   #14,d0
+        sub.w   d3,d0
         lea     txt_gt,a0
         bsr     g_centre
         moveq   #0,d0

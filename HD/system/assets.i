@@ -43,8 +43,6 @@ C_DESKGLOW       equ     39
 CUBE            equ     76              ; pictures: 76 + r·30 + g·5 + b (r, g 0–5, b 0–4)
 
 FONT_H          equ     10
-FONT_ROWS       equ     104             ; where the rows start in font.bin
-FONT_GLYPHS     equ     103             ; ASCII 32–126, then äåöÄÅÖéü
 DESK_TOP        equ     $1E306E
 I_DRIVE          equ     0
 I_FOLDER         equ     1

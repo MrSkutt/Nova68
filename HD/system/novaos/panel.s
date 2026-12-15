@@ -97,55 +97,25 @@ screen_modes:
         dc.w    1,3,5                           ; the video chip's modes for them
 
 ; Segments, one chosen: D0, D1 their left top, D2 each one's width, D3 how many, D4 the one
-; chosen, A0 their names (a table)
+; chosen, A0 their names (a table): the ROM's (ROM_GUISEGMENTS), the names one after another
 draw_segments:
-        movem.l d0-d7/a0-a1,-(sp)
-        move.l  a0,a1
-        move.w  d2,seg_w
-        move.w  d3,seg_n
-        move.w  d4,seg_c
-        mulu.w  d3,d2                           ; all of them: a button
-        moveq   #22,d3
-        moveq   #C_BUTTON,d4
-        bsr     button_box
-        move.w  d0,d7                           ; the left
-        moveq   #0,d6
-.seg:   move.w  d6,d0
-        mulu.w  seg_w,d0
-        add.w   d7,d0                           ; this one's
-        moveq   #C_TEXT,d5
-        cmp.w   seg_c,d6
-        bne.s   .plain
-        move.w  seg_w,d2                        ; chosen: on the accent
-        moveq   #22,d3
-        moveq   #C_ACCENT,d4
-        jsr     fill_rect
-        moveq   #C_WHITE,d5
-        bra.s   .name
-.plain: tst.w   d6                              ; a line before it
-        beq.s   .name
-        moveq   #1,d2
-        moveq   #22,d3
-        moveq   #C_BUTTONEDGE,d4
-        jsr     fill_rect
-.name:  move.w  d6,d2
-        lsl.w   #2,d2
-        move.l  (a1,d2.w),a0
-        move.w  seg_w,d2
-        addq.w  #6,d1
-        moveq   #0,d3
-        bsr     centre_text
-        subq.w  #6,d1
-        addq.w  #1,d6
-        cmp.w   seg_n,d6
-        blo.s   .seg
-        move.w  d7,d0                           ; the row's ends rounded, as one button
-        move.w  seg_w,d2
-        mulu.w  seg_n,d2
-        moveq   #22,d3
-        moveq   #C_WHITE,d4
-        bsr     round_corners_c
-        movem.l (sp)+,d0-d7/a0-a1
+        movem.l d0-d5/a0-a2,-(sp)
+        lea     line_buf,a1
+        subq.w  #1,d3
+.name:  move.l  (a0)+,a2
+.copy:  move.b  (a2)+,(a1)+
+        bne.s   .copy
+        dbf     d3,.name
+        clr.b   (a1)
+        lea     line_buf,a0
+        move.w  d4,d5
+        ext.l   d5
+        move.w  d2,d3
+        moveq   #22,d4
+        move.w  d1,d2
+        move.w  d0,d1
+        rom     ROM_GUISEGMENTS
+        movem.l (sp)+,d0-d5/a0-a2
         rts
 
 ; The screen's size from novaos.cfg, before anything is made for it
@@ -538,71 +508,15 @@ open_panel:
 .done:  movem.l (sp)+,d0-d1/a0-a1
         rts
 
-; A button's box: D0, D1, D2 × D3, its edge and face D4, the window's white at its corners
-button_box:
-        movem.l d0-d4,-(sp)
-        move.l  d4,-(sp)
-        moveq   #C_BUTTONEDGE,d4
-        jsr     fill_rect
-        move.l  (sp)+,d4
-        addq.w  #1,d0
-        addq.w  #1,d1
-        subq.w  #2,d2
-        subq.w  #2,d3
-        jsr     fill_rect
-        subq.w  #1,d0
-        subq.w  #1,d1
-        addq.w  #2,d2
-        addq.w  #2,d3
-        moveq   #C_WHITE,d4
-        bsr     round_corners_c
-        movem.l (sp)+,d0-d4
-        rts
-
-; The text A0 centred in D0 … D0 + D2 at D1, in colour D5 (D3: bold)
-centre_text:
-        movem.l d0-d5,-(sp)
-        move.w  d0,d4
-        jsr     text_width
-        neg.w   d0
-        add.w   d2,d0
-        asr.w   #1,d0
-        add.w   d4,d0
-        move.w  d5,d2
-        jsr     draw_text
-        movem.l (sp)+,d0-d5
-        rts
-
-; A stepper: the name A0 between < and >, at D0, D1 (STEP_W × 22)
+; A stepper: the name A0 between < and >, at D0, D1 (STEP_W × 22): the ROM's (ROM_GUISTEPPER)
 draw_stepper:
-        movem.l d0-d5/a0,-(sp)
-        move.w  #STEP_W,d2
-        moveq   #22,d3
-        moveq   #C_BUTTON,d4
-        bsr     button_box
-        movem.w d0-d1,-(sp)
-        add.w   #22,d0                          ; its two lines
-        moveq   #1,d2
-        moveq   #C_BUTTONEDGE,d4
-        jsr     fill_rect
-        add.w   #STEP_W-44,d0
-        jsr     fill_rect
-        movem.w (sp),d0-d1
-        addq.w  #6,d1
-        moveq   #C_TEXT,d5
-        moveq   #0,d3
-        add.w   #22,d0
-        move.w  #STEP_W-44,d2
-        bsr     centre_text                     ; its name
-        movem.w (sp)+,d0-d1
-        addq.w  #6,d1
-        lea     txt_left,a0
-        moveq   #22,d2
-        bsr     centre_text
-        add.w   #STEP_W-22,d0
-        lea     txt_right,a0
-        bsr     centre_text
-        movem.l (sp)+,d0-d5/a0
+        movem.l d0-d4,-(sp)
+        move.w  d1,d2
+        move.w  d0,d1
+        move.w  #STEP_W,d3
+        moveq   #22,d4
+        rom     ROM_GUISTEPPER
+        movem.l (sp)+,d0-d4
         rts
 
 ; The Control Panel drawn
@@ -712,13 +626,9 @@ render_panel:
         moveq   #NONE_Y,d1
         moveq   #70,d2
         moveq   #22,d3
-        moveq   #C_BUTTON,d4
-        bsr     button_box
-        addq.w  #6,d1
         lea     txt_s_none,a0
-        moveq   #C_TEXT,d5
-        moveq   #0,d3
-        bsr     centre_text
+        moveq   #0,d5
+        jsr     draw_button
         ; the accent colour
 .accent:
         lea     txt_p_accent,a0
@@ -937,7 +847,7 @@ panel_press:
         bne.s   .nottube
         move.w  d0,d6                           ; on its name: the list
         sub.w   d2,d6
-        cmp.w   #22,d6
+        cmp.w   #22,d6                          ; (its ends as wide as it is high, as the ROM draws them)
         blo.s   .tubestep
         cmp.w   #STEP_W-22,d6
         bhs.s   .tubestep
@@ -963,7 +873,7 @@ panel_press:
         bne     .notmonitor
         move.w  d0,d6                           ; on its name: the list
         sub.w   d2,d6
-        cmp.w   #22,d6
+        cmp.w   #22,d6                          ; (its ends as wide as it is high, as the ROM draws them)
         blo.s   .monstep
         cmp.w   #STEP_W-22,d6
         bhs.s   .monstep

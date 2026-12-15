@@ -125,41 +125,18 @@ open_volume:
 ; The slider in the volume's menu, in the row at D6 of the menu's canvas: its track, lit as far as
 ; the master's fader, and its knob there
 draw_vol_slider:
-        movem.l d0-d7,-(sp)
-        move.w  d6,d7
-        moveq   #14,d0                          ; the track
-        move.w  d7,d1
-        addq.w  #ITEM_H/2-1,d1
-        move.w  menu_mw,d2
-        sub.w   #28,d2
-        move.w  d2,d6                           ; (its length)
-        moveq   #3,d3
-        moveq   #C_TRACK,d4
-        bsr     fill_rect
+        movem.l d0-d5,-(sp)
+        move.w  d6,d2                           ; its top: the ROM's slider (ROM_GUISLIDER), 14 high
+        addq.w  #(ITEM_H-14)/2,d2
+        ext.l   d2
+        moveq   #14-5,d1                        ; the knob's middle on the track from 14 on
+        move.w  menu_mw,d3
+        sub.w   #28-10,d3
         move.l  AUD+AUD_GLOBAL+AUD_MIX_MASTER,d0
         bsr     fader_pos                       ; → D0, 0–1000
-        mulu.w  d6,d0
-        divu.w  #1000,d0
-        move.w  d0,d5                           ; the knob's place on it
-        moveq   #14,d0                          ; lit up to it
-        move.w  d5,d2
-        moveq   #C_ACCENT,d4
-        bsr     fill_rect
-        moveq   #14-5,d0                        ; the knob: a box with an edge
-        add.w   d5,d0
-        move.w  d7,d1
-        addq.w  #2,d1
-        moveq   #10,d2
-        moveq   #ITEM_H-4,d3
-        moveq   #C_BORDER,d4
-        bsr     fill_rect
-        addq.w  #1,d0
-        addq.w  #1,d1
-        subq.w  #2,d2
-        subq.w  #2,d3
-        moveq   #C_WHITE,d4
-        bsr     fill_rect
-        movem.l (sp)+,d0-d7
+        move.l  d0,d5
+        rom     ROM_GUISLIDER
+        movem.l (sp)+,d0-d5
         rts
 
 ; The volume's slider pressed or held: the master's fader where the pointer is on it

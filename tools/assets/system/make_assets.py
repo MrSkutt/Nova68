@@ -3,7 +3,8 @@
 
     palette.bin    256 colours ($AARRGGBB): the window's greys, the accent, and the icons' colours
                    (0 and 1, the desktop and its shadow, are set on every line by the line list)
-    font.bin       the system font: 95 widths (ASCII 32–126), then 10 rows a character, a byte a row
+    ../../rom/uifont.bin  the system font: its widths, then 10 rows a character, a byte a row (the ROM
+                   draws NovaOS's text, and programs' and apps')
     icons.bin      the icons, 32 × 32 a byte a pixel (0 = see-through)
     apps/player_icon.bin   the player's icon, as its app has it (APP_ICON)
     apps/editor_icon.bin   the editor's
@@ -774,8 +775,7 @@ open('dither.bin', 'wb').write(bytes(CUBE + level(v, 6, BAYER[k]) * 30 for k in 
                                + bytes(level(v, 5, BAYER[k]) for k in range(16) for v in range(256)))
 open('palette.bin', 'wb').write(b''.join(u32(0xFF000000 | r << 16 | g << 8 | b) for r, g, b in PAL))
 FONT_ROWS = (len(widths) + 1) & ~1
-open('font.bin', 'wb').write(bytes(widths) + bytes(FONT_ROWS - len(widths)) + bytes(rows))
-# the ROM draws NovaOS's text for programs and apps too (rom/gui.s): the same font there
+# the ROM draws NovaOS's text, and programs' and apps' (rom/gui.s): the font is there
 import os
 open(os.path.join('..', '..', 'rom', 'uifont.bin'), 'wb').write(
     bytes(widths) + bytes(FONT_ROWS - len(widths)) + bytes(rows))
@@ -808,8 +808,7 @@ with open('assets.i', 'w') as f:
     f.write('; Made by make_assets.py\n\n')
     for name, _ in UI: f.write(f'C_{name.upper():<14} equ     {NAME[name]}\n')
     f.write(f'CUBE            equ     {CUBE}              ; pictures: 76 + r·30 + g·5 + b (r, g 0–5, b 0–4)\n')
-    f.write(f'\nFONT_H          equ     {FONT_H}\nFONT_ROWS       equ     {FONT_ROWS}             ; where the rows start in font.bin\n')
-    f.write(f'FONT_GLYPHS     equ     {GLYPH_COUNT}             ; ASCII 32–126, then {"".join(c for c, _ in EXTRA)}\n')
+    f.write(f'\nFONT_H          equ     {FONT_H}\n')
     f.write(f'DESK_TOP        equ     ${PAL[0][0]:02X}{PAL[0][1]:02X}{PAL[0][2]:02X}\n')
     for i, (name, _) in enumerate(ICONS): f.write(f'I_{name.upper():<14} equ     {i}\n')
     f.write(f'ICONS           equ     {len(ICONS)}\nSMALL_ICONS     equ     {len(ICONS) * 1024}           ; the 16 × 16 ones, after the others\n')

@@ -225,9 +225,10 @@ public class GuiRomTests
         Assert.True(Cursor(c));
         Assert.Equal((12, 2), (Pixel(c, 0, 0), Pixel(c, 58, 8)));
         Assert.Equal((9, 12, 17), (Pixel(c, 10, 26), Pixel(c, 80, 26), Pixel(c, 49, 27)));   // the accent up to the knob at 45
-        var dim = Enumerable.Range(50, 22).SelectMany(y => Enumerable.Range(0, 80).Where(x => Pixel(c, x, y) == 8)).ToList();
-        Assert.Contains(dim, x => x < 14);
-        Assert.Contains(dim, x => x >= 66);
+        var text = Enumerable.Range(50, 22).SelectMany(y => Enumerable.Range(0, 80).Where(x => Pixel(c, x, y) == 7)).ToList();
+        Assert.Contains(text, x => x < 21);                                     // < and >, each in its end (as wide as it is high) …
+        Assert.Contains(text, x => x > 58);
+        Assert.Equal((18, 18), (Pixel(c, 22, 60), Pixel(c, 58, 60)));          // … a line inside it
     }
 
     [Fact]
