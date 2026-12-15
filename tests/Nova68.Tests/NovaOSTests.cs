@@ -1584,6 +1584,36 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void Letters_typed_in_a_folder_choose_the_first_entry_whose_name_starts_with_them()
+    {
+        var dir = DriveWith("apple.txt", "a"u8.ToArray());
+        foreach (var name in new[] { "Banana.txt", "blue.txt", "cherry.txt" }) File.WriteAllText(Path.Combine(dir, name), "x");
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            var sym = NovaSymbols.Value;
+            uint At(string name) => 0x100000 + (uint)sym[name];
+            int Chosen()
+            {
+                var front = m.Bus.Read8(At("zorder") + m.Bus.Read16(At("zcount")) - 1u);
+                return (short)m.Bus.Read16(At("wins") + front * (uint)sym["W_SIZE"] + (uint)sym["W_SEL"]);
+            }
+            // the drive's window: system/, apple.txt, Banana.txt, blue.txt, cherry.txt
+            m.Input.Text("b"); Frames(3);
+            Assert.Equal(2, Chosen());                          // Banana (capitals as small letters)
+            m.Input.Text("l"); Frames(3);
+            Assert.Equal(3, Chosen());                          // "bl": blue
+            Frames(70);
+            m.Input.Text("c"); Frames(3);                       // a second later: from the start
+            Assert.Equal(4, Chosen());
+            m.Input.Text("z"); Frames(3);                       // none starts so: as it was
+            Assert.Equal(4, Chosen());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void The_Apps_menu_lists_system_apps_and_opens_one_or_brings_it_to_the_front()
     {
         var dir = DriveWith("a.txt", "a"u8.ToArray());
