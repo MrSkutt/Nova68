@@ -93,24 +93,6 @@ public static class Dms
         return crc;
     }
 
-    // The tables of LZHUF's positions: the upper 6 bits from the first 8, and how many bits it took
-    // (DCode: so many values, each so many times over; DLength: so many times, each length)
-    private static readonly byte[] DCode = Table([(32, 1), (16, 3), (8, 8), (4, 12), (2, 24), (1, 16)], code: true);
-    private static readonly byte[] DLength = Table([(32, 3), (48, 4), (64, 5), (48, 6), (48, 7), (16, 8)], code: false);
-
-    private static byte[] Table((int Each, int Count)[] runs, bool code)
-    {
-        var t = new List<byte>();
-        var value = 0;
-        foreach (var (each, count) in runs)
-            if (code)
-                for (var c = 0; c < count; c++, value++)
-                    for (var k = 0; k < each; k++) t.Add((byte)value);
-            else
-                for (var k = 0; k < each; k++) t.Add((byte)count);
-        return [.. t];
-    }
-
     // What the decrunchers keep from track to track (xDMS's globals), and each of them
     private sealed class Decoder
     {
@@ -239,14 +221,7 @@ public static class Dms
         }
 
         // An LZHUF position: its upper bits from a table, its lower read
-        private int Position()
-        {
-            var i = Bits(8);
-            var c = DCode[i] << 8;
-            var j = DLength[i];
-            i = ((i << j) | Bits(j)) & 0xFF;
-            return c | i;
-        }
+        private int Position() => LzHuf.Position(Bits, 8);
 
         private byte[] Medium(byte[] input, int size)
         {
@@ -259,11 +234,11 @@ public static class Dms
                 else
                 {
                     var c = Bits(8);
-                    var j = DCode[c] + 3;
-                    var u = DLength[c];
+                    var j = LzHuf.Code[c] + 3;
+                    var u = LzHuf.Length[c];
                     c = ((c << u) | Bits(u)) & 0xFF;
-                    u = DLength[c];
-                    c = (DCode[c] << 8) | (((c << u) | Bits(u)) & 0xFF);
+                    u = LzHuf.Length[c];
+                    c = (LzHuf.Code[c] << 8) | (((c << u) | Bits(u)) & 0xFF);
                     var i = _mediumLoc - c - 1;
                     while (j-- > 0) { var v = _text[_mediumLoc++ & 0x3FFF] = _text[i++ & 0x3FFF]; if (p < o.Length) o[p] = v; p++; }
                 }
@@ -272,110 +247,32 @@ public static class Dms
             return o;
         }
 
-        // ── DEEP: LZHUF's adaptive Huffman tree (Okumura and Yoshizaki's) ──
-        private const int F = 60, Threshold = 2, NChar = 256 - Threshold + F, T = NChar * 2 - 1, R = T - 1, MaxFreq = 0x8000;
-        private readonly ushort[] _freq = new ushort[T + 1];
-        private readonly ushort[] _prnt = new ushort[T + NChar];
-        private readonly ushort[] _son = new ushort[T];
-
-        private void DeepTables()
-        {
-            for (var i = 0; i < NChar; i++)
-            {
-                _freq[i] = 1;
-                _son[i] = (ushort)(i + T);
-                _prnt[i + T] = (ushort)i;
-            }
-            for (int i = 0, j = NChar; j <= R; i += 2, j++)
-            {
-                _freq[j] = (ushort)(_freq[i] + _freq[i + 1]);
-                _son[j] = (ushort)i;
-                _prnt[i] = _prnt[i + 1] = (ushort)j;
-            }
-            _freq[T] = 0xFFFF;
-            _prnt[R] = 0;
-            _deepTables = false;
-        }
+        // ── DEEP: LZHUF (its tree kept from track to track while a track's flag says so) ──
+        private readonly LzHuf _deep = new();
 
         private byte[] Deep(byte[] input, int size)
         {
             Start(input);
-            if (_deepTables) DeepTables();
+            if (_deepTables)
+            {
+                _deep.Start();
+                _deepTables = false;
+            }
             var o = new byte[size + Overrun];
             var p = 0;
             while (p < size)
             {
-                int c = _son[R];
-                while (c < T) c = _son[c + Bits(1)];
-                c -= T;
-                Update(c);
+                var c = _deep.Symbol(() => Bits(1));
                 if (c < 256) o[p++] = _text[_deepLoc++ & 0x3FFF] = (byte)c;
                 else
                 {
-                    var j = c - 255 + Threshold;
+                    var j = c - 255 + LzHuf.Threshold;
                     var i = _deepLoc - Position() - 1;
                     while (j-- > 0) { var v = _text[_deepLoc++ & 0x3FFF] = _text[i++ & 0x3FFF]; if (p < o.Length) o[p] = v; p++; }
                 }
             }
             _deepLoc = (_deepLoc + 60) & 0x3FFF;
             return o;
-        }
-
-        private void Reconstruct()
-        {
-            var j = 0;
-            for (var i = 0; i < T; i++)
-                if (_son[i] >= T)
-                {
-                    _freq[j] = (ushort)((_freq[i] + 1) / 2);
-                    _son[j] = _son[i];
-                    j++;
-                }
-            for (int i = 0, k2 = NChar; k2 < T; i += 2, k2++)
-            {
-                var f = _freq[k2] = (ushort)(_freq[i] + _freq[i + 1]);
-                var k = k2 - 1;
-                while (f < _freq[k]) k--;
-                k++;
-                var l = k2 - k;
-                Array.Copy(_freq, k, _freq, k + 1, l);
-                _freq[k] = f;
-                Array.Copy(_son, k, _son, k + 1, l);
-                _son[k] = (ushort)i;
-            }
-            for (var i = 0; i < T; i++)
-            {
-                var k = _son[i];
-                if (k >= T) _prnt[k] = (ushort)i;
-                else _prnt[k] = _prnt[k + 1] = (ushort)i;
-            }
-        }
-
-        private void Update(int c)
-        {
-            if (_freq[R] == MaxFreq) Reconstruct();
-            c = _prnt[c + T];
-            do
-            {
-                var k = ++_freq[c];
-                var l = c + 1;
-                if (k > _freq[l])
-                {
-                    while (k > _freq[++l]) { }
-                    l--;
-                    _freq[c] = _freq[l];
-                    _freq[l] = k;
-                    int i = _son[c];
-                    _prnt[i] = (ushort)l;
-                    if (i < T) _prnt[i + 1] = (ushort)l;
-                    int j = _son[l];
-                    _son[l] = (ushort)i;
-                    _prnt[j] = (ushort)c;
-                    if (j < T) _prnt[j + 1] = (ushort)c;
-                    _son[c] = (ushort)j;
-                    c = l;
-                }
-            } while ((c = _prnt[c]) != 0);
         }
 
         // ── HEAVY: LZH, its trees in the track (or the last track's kept) ──

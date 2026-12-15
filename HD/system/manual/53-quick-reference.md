@@ -402,6 +402,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_PRNVIEW` | `40` | ARG0 = pixels (a byte each, NovaOS's colours), ARG1 = width &lt;&lt; 16 \| |
 | `HOST_PRNPAPER` | `41` | ARG0 = the paper printed on: 0 green-bar fan-fold, 1 white |
 | `HOST_PRNSCROLL` | `42` | ARG0 = how far the paper watched is pulled back (1/72 inch, from |
+| `HOST_PICREAD` | `43` | ARG0 = a picture of the Atari ST's or the Amiga's (DEGAS .pi1–.pi3, |
 | `PRN_LANDSCAPE` | `16` | (HOST_PRNPAPER: its pages turned, landscape) |
 | `PRN_SOUND` | `(64+(8192*4))` |  |
 | `ARC_ENTRY` | `128` | an entry: size.l (−1 a folder), time.l (as DIRINFO's), packed.l, |
@@ -426,6 +427,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `ERR_NOT_SONG` | `-22` | from the ROM, and HOST_SONG: not a song that can be played |
 | `ERR_NOT_ARCHIVE` | `-23` | HOST_ARCLIST, ARCEXTRACT: not an archive that can be read |
 | `ERR_DAMAGED` | `-24` | HOST_ARCEXTRACT: damaged, or packed in a way that cannot be read |
+| `ERR_NOT_PICTURE` | `-25` | HOST_PICREAD: not one of the old computers' pictures |
 
 ## The system ROM and the SDK
 

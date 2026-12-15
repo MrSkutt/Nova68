@@ -14,7 +14,9 @@
 ; In and Out; Clear. A picture is a .n68i (IMGF_INDEXED, its palette NovaOS's), one with frames as
 ; they are under each other; one made elsewhere gets the nearest of NovaOS's colours. A PNG opens
 ; too (read by NovaOS's png.s: a colour NovaOS has stays itself, the others dithered in its cube,
-; half see-through or less see-through), and is saved as a PNG again. A picture dropped on its
+; half see-through or less see-through), and is saved as a PNG again; so do the Atari ST's and the
+; Amiga's (DEGAS, NEOchrome, Spectrum 512, Deluxe Paint's IFF), a PNG the host makes of each
+; (HOST_PICREAD), saved as a .n68i or a PNG. A picture dropped on its
 ; window opens in it. Export PNG writes a PNG any computer opens (its palette NovaOS's, 0
 ; see-through), not packed.
 ;
@@ -236,6 +238,7 @@ open_path:
         bne.s   .fail
         lea     keep,a1
         bsr     copy
+        bsr     as_n68i
         clr.l   msg
         moveq   #0,d0
         bra.s   .done
@@ -269,6 +272,58 @@ leave:  tst.w   modified
 .save:  lea     keep,a0
         bsr     save_picture
         bra     none
+
+; keep's ending: a picture of the ST's or the Amiga's (the host made a PNG of it) is saved beside
+; it as a .n68i, never over it; a PNG and a .n68i stay as they are
+as_n68i:
+        movem.l d0/a0-a1,-(sp)
+        lea     keep,a0
+        sub.l   a1,a1
+.find:  move.b  (a0)+,d0                        ; after its last .
+        beq.s   .found
+        cmp.b   #'/',d0
+        bne.s   .dot
+        sub.l   a1,a1
+.dot:   cmp.b   #'.',d0
+        bne.s   .find
+        move.l  a0,a1
+        bra.s   .find
+.found: cmp.l   #0,a1
+        beq.s   .done
+        move.b  (a1),d0                         ; png?
+        or.b    #$20,d0
+        cmp.b   #'p',d0
+        bne.s   .n68i
+        move.b  1(a1),d0
+        or.b    #$20,d0
+        cmp.b   #'n',d0
+        bne.s   .other
+        move.b  2(a1),d0
+        or.b    #$20,d0
+        cmp.b   #'g',d0
+        bne.s   .other
+        tst.b   3(a1)
+        beq.s   .done
+        bra.s   .other
+.n68i:  cmp.b   #'n',d0                         ; n68i?
+        bne.s   .other
+        cmp.b   #'6',1(a1)
+        bne.s   .other
+        cmp.b   #'8',2(a1)
+        bne.s   .other
+        move.b  3(a1),d0
+        or.b    #$20,d0
+        cmp.b   #'i',d0
+        bne.s   .other
+        tst.b   4(a1)
+        beq.s   .done
+.other: move.b  #'n',(a1)+
+        move.b  #'6',(a1)+
+        move.b  #'8',(a1)+
+        move.b  #'i',(a1)+
+        clr.b   (a1)
+.done:  movem.l (sp)+,d0/a0-a1
+        rts
 
 ; keep: a name at the drive's top that no file has, /untitled.n68i, /untitled 2.n68i …
 free_name:
@@ -1884,7 +1939,15 @@ load_picture:
         movem.l d1-d7/a0-a3,-(sp)
         move.l  fbuf,a1
         move.l  #FILE_MAX,d1
+        move.l  a0,HOST+HOST_ARG0               ; the Atari ST's or the Amiga's: a PNG of it (HOST_PICREAD)
+        move.l  a1,HOST+HOST_ARG1
+        move.l  d1,HOST+HOST_ARG2
+        move.l  #HOST_PICREAD,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        cmp.l   #ERR_NOT_PICTURE,d0
+        bne.s   .read
         rom     ROM_LOAD
+.read:
         move.l  #txt_cannotopen,msg
         cmp.l   #IMG_PALETTE,d0
         blt     .no

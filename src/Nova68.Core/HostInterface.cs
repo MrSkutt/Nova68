@@ -67,6 +67,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdPrnView = 40;    // Arg0 = pixels, Arg1 = width << 16 | height, Arg2 = the moment (ms), Arg3 = a line's bytes (0: the width) → its sheet (from 1) << 16, 0x8000 when it is all printed
     public const uint CmdPrnPaper = 41;   // Arg0 = the paper: 0 green-bar, 1 white fan-fold, 2 laser sheets, + 16 sideways (landscape), or −1 to ask → the paper (kept in /system/printer.cfg)
     public const uint CmdPrnScroll = 42;  // Arg0 = how far the paper is pulled back (1/72 inch, from the view's own), Arg1 = width << 16 | height, Arg2 = the moment (ms) → as far as it went
+    public const uint CmdPicRead = 43;    // Arg0 = a picture of the Atari ST's or the Amiga's (DEGAS, NEOchrome, Spectrum 512, IFF), Arg1 = a buffer, Arg2 = its size → it as a PNG (as much as fits), its whole length
     public const int ArcEntrySize = 128;  // size.l (−1 a folder), time.l (as DIRINFO's), packed.l, 0.l, then its path (UTF-8, "/" between its folders, 111 bytes at most)
 
     public const uint ModeRead = 0;
@@ -88,6 +89,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const int ErrNoNet = -12;      // NETGET: this computer reaches no net (in a browser)
     public const int ErrNotSong = -22;
     public const int ErrNotArchive = -23; // ARCLIST, ARCEXTRACT: not an archive that can be read
+    public const int ErrNotPicture = -25; // PICREAD: not one of the old computers' pictures (or damaged)
     public const int ErrDamaged = -24;    // ARCEXTRACT: the archive is damaged, or packed in a way that cannot be read    // SONG: not a song that can be read (as the ROM's ERR_NOT_SONG)
 
     public const int MaxFiles = 16;
@@ -545,6 +547,22 @@ public sealed class HostInterface : IDevice, IDisposable
         return image.Length;
     }
 
+    // An old picture (OldPictures) as a PNG into the buffer: as much as fits, its whole length
+    private int PicRead(uint pathAddress, uint buffer, uint size)
+    {
+        if (_root is null) return ErrNoDrive;
+        if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
+        if (!OldPictures.Known(path)) return ErrNotPicture;
+        if (buffer > _ram.Length || size > _ram.Length - buffer) return ErrBadArgument;
+        if (Resolve(path) is not { } full) return ErrAccess;
+        if (!System.IO.File.Exists(full)) return ErrNotFound;
+        byte[] png;
+        try { png = OldPictures.Png(OldPictures.Read(System.IO.File.ReadAllBytes(full), full)); }
+        catch (Exception e) when (e is InvalidDataException or IndexOutOfRangeException or ArgumentException) { return ErrNotPicture; }
+        Array.Copy(png, 0, _ram, buffer, Math.Min(png.Length, (int)size));
+        return png.Length;
+    }
+
     // The image at an address: its length, as its header says (0: not one, or not all in RAM)
     private int TrackLength(uint address)
     {
@@ -763,6 +781,7 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdSoundPos => Sounds.Position((int)_arg0),
                 CmdSoundStop => Sounds.Stop((int)_arg0),
                 CmdTrackRead => TrackRead(_arg0, _arg1, _arg2),
+                CmdPicRead => PicRead(_arg0, _arg1, _arg2),
                 CmdTrackWrite => TrackWrite(_arg0, _arg1),
                 CmdTrackSong => TrackSong(_arg0, _arg1, _arg2),
                 CmdTrackInsts => TrackInsts(_arg0, _arg1),

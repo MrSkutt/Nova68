@@ -59,9 +59,45 @@ read_file:
         lea     file_buf,a0
         move.l  png_file,a1
         move.l  #PIC_FILE_MAX,d1
-        rom     ROM_LOAD
+        bsr     picture_load
         movem.l (sp)+,d1/a0-a1
         tst.l   d0
+        rts
+
+; The picture A0 (a path) into A1, D1 bytes at most → D0 = its length, or an error: one of the
+; Atari ST's or the Amiga's (DEGAS, NEOchrome, Spectrum 512, IFF) as a PNG the host makes of it
+; (HOST_PICREAD), any other as it is
+picture_load:
+        move.l  a0,HOST+HOST_ARG0
+        move.l  a1,HOST+HOST_ARG1
+        move.l  d1,HOST+HOST_ARG2
+        move.l  #HOST_PICREAD,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        cmp.l   #ERR_NOT_PICTURE,d0
+        bne.s   .done
+        rom     ROM_LOAD
+.done:  rts
+
+; Z set if the file A0 (its name or its path) is a picture NovaOS shows: PNG, .n68i, or one of the
+; old computers' the host reads (its kinds in old_pics)
+is_picture:
+        movem.l d0/a1,-(sp)
+        lea     ext_png,a1
+        bsr     has_ext
+        beq.s   .done
+        lea     ext_n68i,a1
+        bsr     has_ext
+        beq.s   .done
+        lea     old_pics,a1
+.old:   tst.b   (a1)
+        beq.s   .no
+        bsr     has_ext
+        beq.s   .done
+.skip:  tst.b   (a1)+
+        bne.s   .skip
+        bra.s   .old
+.no:    moveq   #1,d0                           ; (Z clear)
+.done:  movem.l (sp)+,d0/a1
         rts
 
 ; Window A3 sized for its picture: as many times larger as fit, up to 4, or smaller to fit; kept on the screen

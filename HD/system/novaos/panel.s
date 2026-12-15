@@ -186,7 +186,7 @@ load_desk_pic:
         lea     file_buf,a0
         move.l  png_file,a1
         move.l  #PIC_FILE_MAX,d1
-        rom     ROM_LOAD
+        bsr     picture_load
         tst.l   d0
         ble.s   .fail
         move.l  png_file,a0
@@ -414,14 +414,10 @@ themes: dc.b    30,48,110,122,70,150            ; twilight
         dc.b    6,8,22,44,34,86                 ; midnight
         even
 
-; The picture A0 (a path from the drive's top, PNG or .n68i) on the desktop, kept
+; The picture A0 (a path from the drive's top: PNG, .n68i, or the ST's or the Amiga's) on the desktop, kept
 set_desk_pic:
         movem.l d0/a0-a1,-(sp)
-        lea     ext_png,a1
-        bsr     has_ext
-        beq.s   .pic
-        lea     ext_n68i,a1
-        bsr     has_ext
+        bsr     is_picture
         bne.s   .cannot
 .pic:   lea     desk_pic,a1
         moveq   #PATH_MAX-2,d0

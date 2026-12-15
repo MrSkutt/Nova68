@@ -8,8 +8,8 @@ public sealed record LhaEntry(string Path, char Method, int Size, int Packed, Da
 /// <summary>
 /// LHA archives, as the Amiga's Aminet and YM songs have them: every file in one, its header of level
 /// 0, 1 or 2 (its folders' names and its time from the extended headers), unpacked from -lh0-
-/// (stored) or -lh4- to -lh7- (Haruhiko Okumura's ar002 decoder, the one LHA uses, in a 4 to 64 KB
-/// window). Each file's CRC-16 is checked.
+/// (stored), -lh1- (LHarc 1.x's LZHUF, the Atari ST's archives) or -lh4- to -lh7- (Haruhiko
+/// Okumura's ar002 decoder, the one LHA uses, in a 4 to 64 KB window). Each file's CRC-16 is checked.
 /// </summary>
 public static class Lha
 {
@@ -51,9 +51,12 @@ public static class Lha
                     var nameLength = b[at + 21];
                     name = Encoding.Latin1.GetString(b, at + 22, nameLength);
                     time = DosTime(U32(b, at + 15));
-                    // A level 0 header is its fields and the name: counted, not read (some copies
-                    // have its size and the packed size worn away), the packed part what follows
-                    var headerSize = level == 0 ? 24 + nameLength : b[at] + 2;
+                    // A level 0 header is its fields and the name, and what an LHarc put after them (the
+                    // Atari ST's: a note, the file's attributes): its size byte says, when it is sense;
+                    // else counted (some copies have its size and the packed size worn away)
+                    var counted = 24 + nameLength;
+                    var headerSize = level == 0 ? b[at] + 2 is var said && said >= counted && said <= counted + 128 && at + said <= b.Length ? said : counted
+                        : b[at] + 2;
                     crc = U16(b, at + 22 + nameLength);
                     data = at + headerSize;
                     if (level == 0 && (packed < 0 || data + packed > b.Length)) packed = b.Length - data;
@@ -133,6 +136,7 @@ public static class Lha
         byte[] output = e.Method switch
         {
             '0' => b.AsSpan(e.Data, Math.Min(e.Size, e.Packed)).ToArray(),
+            '1' => Lh1(b, e.Data, e.Data + e.Packed, e.Size),
             '4' => new Decoder(b, e.Data, e.Data + e.Packed, 12, 14, 4).Decode(e.Size),
             '5' => new Decoder(b, e.Data, e.Data + e.Packed, 13, 14, 4).Decode(e.Size),
             '6' => new Decoder(b, e.Data, e.Data + e.Packed, 15, 16, 5).Decode(e.Size),
@@ -141,6 +145,50 @@ public static class Lha
             _ => throw new InvalidDataException($"-lh{e.Method}- packing, which this does not read"),
         };
         if (Crc16(output) != e.Crc) throw new InvalidDataException("the packed file is damaged (its CRC)");
+        return output;
+    }
+
+    // -lh1- (LHarc 1.x's): LZHUF, its letters and lengths in an adaptive tree, its positions 12 bits
+    // back in a fixed code; the window of 4 KB filled with spaces to start, written from 60 before its end
+    private static byte[] Lh1(byte[] b, int start, int end, int size)
+    {
+        var output = new byte[size];
+        var window = new byte[4096];
+        Array.Fill(window, (byte)' ');
+        var w = 4096 - LzHuf.F;
+        var tree = new LzHuf();
+        int at = start, buffer = 0, count = 0;
+        int Bits(int n)
+        {
+            while (count < n)
+            {
+                buffer = buffer << 8 | (at < end ? b[at] : 0);
+                at++;
+                count += 8;
+            }
+            count -= n;
+            return (buffer >> count) & ((1 << n) - 1);
+        }
+        for (var n = 0; n < size;)
+        {
+            if (at > end + 4) throw new InvalidDataException("the packed file is damaged (it ends too soon)");
+            var c = tree.Symbol(() => Bits(1));
+            if (c < 256)
+            {
+                window[w] = output[n++] = (byte)c;
+                w = (w + 1) & 4095;
+                continue;
+            }
+            var length = c - 255 + LzHuf.Threshold;
+            var from = (w - LzHuf.Position(Bits, 6) - 1) & 4095;
+            for (var k = 0; k < length && n < size; k++)
+            {
+                var x = window[from];
+                from = (from + 1) & 4095;
+                window[w] = output[n++] = x;
+                w = (w + 1) & 4095;
+            }
+        }
         return output;
     }
 
