@@ -2,8 +2,12 @@ using System.Text;
 
 namespace Nova68.Printer;
 
-/// <summary>A dot struck on the paper: where (inches from the left edge and from the first page's top) and when (seconds).</summary>
-public readonly record struct Dot(float X, float Y, float Time);
+/// <summary>
+/// A dot struck on the paper: where (inches from the left edge and from the first page's top), when
+/// (seconds), and in which of a colour ribbon's inks (ESC r: 0 black, 1 magenta, 2 cyan, 3 violet,
+/// 4 yellow, 5 orange, 6 green).
+/// </summary>
+public readonly record struct Dot(float X, float Y, float Time, byte Colour = 0);
 
 /// <summary>The head's way across a line: from X0 to X1 between T0 and T1 (its row at Y).</summary>
 public readonly record struct HeadPass(float T0, float T1, float X0, float X1, float Y, int Dots);
@@ -60,6 +64,7 @@ public sealed class PrintJob
     // What the printer is set to
     private float _cpi = 10, _lineSpacing = 1f / 6;
     private bool _bold, _italic, _underline, _wide, _wideLine, _condensed;
+    private byte _colour;
 
     // Where it is: the line being gathered (each column of dots at its place), the paper, the head
     private readonly List<(float X, int Pins)> _columns = [];
@@ -118,7 +123,7 @@ public sealed class PrintJob
         static bool On(int n) => n is 1 or '1';
         switch ((char)d[i])
         {
-            case '@': _cpi = 10; _lineSpacing = 1f / 6; _bold = _italic = _underline = _wide = _wideLine = _condensed = false; return i + 1;
+            case '@': PrintLine(); _colour = 0; _cpi = 10; _lineSpacing = 1f / 6; _bold = _italic = _underline = _wide = _wideLine = _condensed = false; return i + 1;
             case 'E' or 'G': _bold = true; return i + 1;
             case 'F' or 'H': _bold = false; return i + 1;
             case '4': _italic = true; return i + 1;
@@ -132,6 +137,7 @@ public sealed class PrintJob
             case '3': _lineSpacing = arg1 / 216f; return i + 2;
             case 'A': _lineSpacing = arg1 / 72f; return i + 2;
             case 'J': PrintLine(); LineFeed(arg1 / 216f); return i + 2;
+            case 'r': PrintLine(); _colour = (byte)(arg1 % 7); return i + 2;               // the ribbon's colour (what is gathered printed first)
             case 'x' or 'l' or 'Q' or 'C' or 'N' or 'R' or 't': return i + 2;           // (NLQ, margins, page length …: taken, not done)
             case 'K': return Graphics(d, i + 1, 60);
             case 'L': return Graphics(d, i + 1, 120);
@@ -229,7 +235,7 @@ public sealed class PrintJob
             {
                 if ((pins & 1 << p) == 0) continue;
                 var row = nine ? 8 - p : 7 - p;
-                Dots.Add(new Dot(x, _y + row * PinPitch, t));
+                Dots.Add(new Dot(x, _y + row * PinPitch, t, _colour));
                 dots++;
             }
         }

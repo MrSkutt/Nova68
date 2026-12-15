@@ -99,6 +99,16 @@ public class PrinterTests
             options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
             var sym = Nova68.Assembler.M68kAssembler.AssembleFile(Path.Combine(Root(), "HD", "system", "apps", "printer.s"), options).Symbols;
             uint At(string name) => app + (uint)sym[name];
+            Assert.Equal(1, m.Bus.Read16(At("ready")));                 // opened: waiting for Print
+            Assert.Equal(0, m.Bus.Read16(At("printing")));
+            var (top, left) = NovaOSTests.FrontOrigin(m);
+            void Click(int x) { m.Input.MouseMove(left + x, top + 5 + 11); Frames(20); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6); }
+            Click(240 + 2 * 90 + 45);                                   // Laser: the paper, chosen first
+            Assert.Equal("2", File.ReadAllText(Path.Combine(dir, "system", "printer.cfg")));
+            Assert.Equal(2, m.Host.Printer!.Paper);
+            var pdf = Encoding.Latin1.GetString(File.ReadAllBytes(Path.Combine(dir, "test.pdf")));
+            Assert.Contains("/MediaBox [0 0 612 792]", pdf);            // its PDF on it: 8.5 × 11 inches
+            Click(8 + 30);                                              // Print
             Assert.Equal(1, m.Bus.Read16(At("printing")));
             Assert.Equal(1, m.Bus.Read16(At("playing")));               // its sound: the clock
             var length = m.Bus.Read32(At("length"));
@@ -108,21 +118,10 @@ public class PrinterTests
             var after = m.Bus.Read32(At("now"));
             Assert.InRange(after - before, 700u, 1300u);                // a second on
             Frames(60);
-            var (top, left) = NovaOSTests.FrontOrigin(m);
-            m.Input.MouseMove(left + 8 + 72 + 30, top + 5 + 11); Frames(20);     // Finish
-            m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6);
+            Click(8 + 72 + 30);                                         // Finish
             Assert.Equal(0, m.Bus.Read16(At("printing")));
             Assert.Equal(0, m.Bus.Read16(At("playing")));
             Assert.Equal(length, m.Bus.Read32(At("now")));
-            void Shot(string name) { using var o = File.Create("/tmp/claude-501/-Users-mattias-RiderProjects-Nova-68/80a7fff2-2366-44fd-8381-1a1f28ddbcea/scratchpad/" + name + ".rgb"); foreach (var px in m.Screen.AsSpan(0, 640 * 360)) { o.WriteByte((byte)(px >> 16)); o.WriteByte((byte)(px >> 8)); o.WriteByte((byte)px); } }
-            Shot("finished");
-            m.Input.MouseMove(left + 240 + 2 * 90 + 45, top + 5 + 11); Frames(20);     // Laser: the paper from now on
-            m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6);
-            Assert.Equal("2", File.ReadAllText(Path.Combine(dir, "system", "printer.cfg")));
-            Assert.Equal(2, m.Host.Printer!.Paper);
-            Shot("laser");
-            var pdf = Encoding.Latin1.GetString(m.Host.Printer.Pdf(PrintJob.FromText("x")));
-            Assert.Contains("/MediaBox [0 0 612 792]", pdf);                          // 8.5 × 11 inches
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -189,6 +188,27 @@ public class PrinterTests
             Assert.Equal(40 * 20, dots.Count);                          // black: every dot, the white none
             Assert.Equal(39 / 72f, dots.Max(d => d.X) - dots.Min(d => d.X), 3);
             Assert.Equal(19 / 72f, dots.Max(d => d.Y) - dots.Min(d => d.Y), 3);
+            Assert.All(dots, d => Assert.Equal(0, d.Colour));
+
+            Directory.Delete(dir, true);                                // (a new drive: NovaOS would bring the Printer back in front)
+            dir = Drive(["paint", "printer"]);
+            app = 0;
+            using (var m = Boot(dir, "system/apps/paint.app", loaded, a => { if (app == 0) app = a; }))
+            {
+                var options = new Nova68.Assembler.AssemblerOptions();
+                options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
+                var sym = Nova68.Assembler.M68kAssembler.AssembleFile(Path.Combine(Root(), "HD", "system", "apps", "paint.s"), options).Symbols;
+                var pic = m.Bus.Read32(app + (uint)sym["pic"]);
+                for (var y = 0; y < 20; y++)                            // a red block (the cube's 5, 0, 0)
+                    for (var x = 0; x < 40; x++) m.Bus.Write8(pic + (uint)((4 + y) * 320 + 10 + x), 76 + 150);
+                m.Bus.Write16(app + (uint)sym["print_mode"], 3);        // in colour, the full page
+                CmdP(m);
+            }
+            job = PrintJob.Print(File.ReadAllBytes(Path.Combine(dir, "Printouts", "Picture.prn")));
+            dots = job.Dots.Where(d => d.Y > 0.7f).ToList();
+            Assert.Equal([1, 4], dots.Select(d => (int)d.Colour).Distinct().Order());   // red: magenta and yellow
+            var scale = 576f / 320;                                     // 320 wide: the line's 8 inches
+            Assert.InRange(dots.Max(d => d.X) - dots.Min(d => d.X), 40 * scale / 72 - 0.05f, 40 * scale / 72 + 0.02f);
         }
         finally { Directory.Delete(dir, true); }
     }

@@ -5,7 +5,8 @@
 ; here) is printed again as it was: the paper comes up out of the printer as far as it is printed,
 ; the head printing each line left to right, the carriage brought back by its stepper motor, and the printer heard (the host
 ; makes its sound from the same moments: HOST_PRNOPEN, HOST_PRNVIEW). The PDF is in /Printouts
-; already; this is to watch. Finish shows it all at once (its last lines), Again prints it again,
+; already; this is to watch. A printout opened waits for Print (the paper chosen first: its PDF
+; written again on it); Finish shows it all at once (its last lines), Print prints it again,
 ; Sound turns the sound off and on; Green bar, White and Laser choose the paper printed on from now
 ; (HOST_PRNPAPER: kept on the drive), the printout shown on it at once.
 ;
@@ -77,11 +78,24 @@ open:   move.l  #-1,HOST+HOST_ARG0               ; the paper the printer has
         clr.w   loaded
         bra     none
 
-; A printout given to it (D1 its path): printed again from its start
+; A printout given to it (D1 its path): ready, its paper to choose, printed when Print is pressed
 file:   move.l  d1,a0
         lea     path,a1
         bsr     copy_str
-        bsr     start
+        bsr     stop_sound
+        move.l  #path,HOST+HOST_ARG0
+        clr.l   HOST+HOST_ARG1
+        move.l  #HOST_PRNOPEN,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        bmi.s   .fail
+        move.l  d0,length
+        move.w  #1,loaded
+        move.w  #1,ready
+        clr.w   printing
+        clr.l   now
+        bra     redraw
+.fail:  clr.w   loaded
+        clr.w   ready
         bra     redraw
 
 ; The window closed, or NovaOS making way: its sound stopped
@@ -105,6 +119,7 @@ start:  movem.l d0-d1/a0,-(sp)
         move.l  d0,length
         move.w  #1,loaded
         move.w  #1,printing
+        clr.w   ready
         clr.l   now
         move.l  SYS+SYS_FRAME_COUNT,started
         tst.w   sound
@@ -259,6 +274,9 @@ draw_status:
         lea     txt_printing,a0
         tst.w   printing
         bne.s   .what
+        lea     txt_ready,a0
+        tst.w   ready
+        bne.s   .what
         lea     txt_printed,a0
 .what:  bsr     copy_str
         lea     path,a0
@@ -304,7 +322,7 @@ press:  move.l  d1,d5
         bra     redraw
 .hit:   tst.w   d7
         bne.s   .notagain
-        tst.b   path                            ; Again
+        tst.b   path                            ; Print: from its start
         beq     none
         bsr     start
         bra     redraw
@@ -313,6 +331,7 @@ press:  move.l  d1,d5
         bne.s   .sound
         tst.w   loaded                          ; Finish: all of it at once
         beq     none
+        clr.w   ready
         move.l  length,now
         clr.w   printing
         bsr     stop_sound
@@ -369,12 +388,13 @@ buttons:
 
 title:          dc.b    "Printer",0
 types:          dc.b    "prn",0,0
-txt_again:      dc.b    "Again",0
+txt_again:      dc.b    "Print",0
 txt_finish:     dc.b    "Finish",0
 txt_sound:      dc.b    "Sound",0
 txt_papers:     dc.b    "Green bar",0,"White",0,"Laser",0,0
 txt_printing:   dc.b    "Printing ",0
 txt_printed:    dc.b    "Printed ",0
+txt_ready:      dc.b    "Ready (choose the paper, then Print): ",0
 txt_sheet:      dc.b    "  -  sheet ",0
 txt_hint1:      dc.b    "Nothing printed yet",0
 txt_hint2:      dc.b    "Print from the editor or To Do (File > Print), the terminal (lpr),",0
@@ -389,6 +409,7 @@ now:            ds.l    1                       ; the moment shown (ms)
 started:        ds.l    1                       ; (the frame it started at, without its sound)
 sheet:          ds.l    1
 sound:          ds.w    1                       ; heard (1) or not
+ready:          ds.w    1                       ; opened, waiting for Print
 paper:          ds.w    1                       ; the paper (HOST_PRNPAPER's)
 playing:        ds.w    1                       ; its sound playing now
 printing:       ds.w    1

@@ -192,7 +192,8 @@ public sealed class HostInterface : IDevice, IDisposable
     }
 
     private IPrintout? _printout;
-    private string? _paperRead;                         // the drive whose printer.cfg was read
+    private string? _paperRead;
+    private string? _printoutPath;                      // (its .prn)                         // the drive whose printer.cfg was read
 
     // The paper the drive's printer is set to (/system/printer.cfg: its number), read once for each drive
     private void ReadPaper()
@@ -216,6 +217,13 @@ public sealed class HostInterface : IDevice, IDisposable
         if (kind > 2) return ErrBadArgument;
         Printer.Paper = (int)kind;
         if (_printout is not null) _printout.Paper = (int)kind;
+        if (_printoutPath is not null)                  // the printout opened: its PDF written again on it
+            try
+            {
+                var pdf = Path.ChangeExtension(_printoutPath, ".pdf");
+                if (!InRemote(pdf)) System.IO.File.WriteAllBytes(pdf, Printer.Pdf(System.IO.File.ReadAllBytes(_printoutPath)));
+            }
+            catch (IOException) { }
         try
         {
             if (Resolve("/system/printer.cfg") is { } cfg && Directory.Exists(Path.GetDirectoryName(cfg)) && !InRemote(cfg))
@@ -236,6 +244,7 @@ public sealed class HostInterface : IDevice, IDisposable
         if (!System.IO.File.Exists(full)) return ErrNotFound;
         ReadPaper();
         _printout = Printer.Open(System.IO.File.ReadAllBytes(full));
+        _printoutPath = full;
         if (soundBuffer != 0)
         {
             const int total = HostSounds.HeaderSize + HostSounds.RingFrames * 4;
