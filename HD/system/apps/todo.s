@@ -1,7 +1,7 @@
 ; To Do: a list of things to do, ticked off as they are done, an app (see the manual's Apps).
 ;
 ; The list is a text file, as Markdown writes one ("# A heading", "- [ ] to do", "- [x] done"), so
-; that the editor, Help and anyone else can read it and write in it too: /To Do.todo, or one
+; that the editor, Help and anyone else can read it and write in it too: /system/To Do.todo, or one
 ; opened (a double-click on a .todo). It is read again when the window comes to the front, and
 ; each second while it is in front if it changed on the drive (nothing being typed), and saved at
 ; each change.
@@ -88,21 +88,39 @@ none:   moveq   #0,d0
 redraw: moveq   #APP_REDRAW,d0
         rts
 
-; Opened: its list read (the one it had, kept with the window, or /To Do.todo)
+; Opened: its list read (the one it had, kept with the window, or /system/To Do.todo)
 open:   move.w  #W,win_w
         move.w  #H,win_h
         move.w  #-1,sel
         move.w  #-1,editing
         clr.b   field
+        bsr     move_old
         tst.l   d1
         beq.s   .new
         tst.b   keep
+        beq.s   .new
+        lea     keep,a0                         ; (the list at the drive's top, as it was: moved)
+        lea     txt_oldtodo,a1
+.same:  move.b  (a0)+,d0
+        cmp.b   (a1)+,d0
         bne.s   .read
+        tst.b   d0
+        bne.s   .same
 .new:   lea     txt_default,a0
         lea     keep,a1
         bsr     copy_str
 .read:  bsr     load
         bra     none
+
+; The list that was at the drive's top before 0.8 moved into /system (there, they are not
+; thrown away by mistake); one already there kept as it is
+move_old:
+        movem.l d0,-(sp)
+        move.l  #txt_oldtodo,HOST+HOST_ARG0
+        move.l  #txt_default,HOST+HOST_ARG1
+        move.l  #HOST_RENAME,HOST+HOST_CMD
+        movem.l (sp)+,d0
+        rts
 
 ; A file opened with it: that list
 file:   move.l  d1,a0
@@ -1209,7 +1227,8 @@ length: move.l  a0,-(sp)
 title:          dc.b    "To Do",0
                 ds.b    64
 types:          dc.b    "todo",0,0
-txt_default:    dc.b    "/To Do.todo",0
+txt_default:    dc.b    "/system/To Do.todo",0
+txt_oldtodo:    dc.b    "/To Do.todo",0
 txt_hint:       dc.b    "Something to do (# a heading), then Return",0
 txt_hint_edit:  dc.b    "Its text, then Return (Esc: as it was)",0
 txt_add:        dc.b    "Add",0

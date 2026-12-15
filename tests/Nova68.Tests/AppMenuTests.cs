@@ -147,11 +147,11 @@ public class AppMenuTests
     [Fact]
     public void To_Do_s_menu_ticks_moves_and_deletes_the_row_pressed()
     {
-        var dir = Drive(["todo"], ("To Do.todo", "# A\n- [ ] One\n- [ ] Two\n"));
+        var dir = Drive(["todo"], ("system/To Do.todo", "# A\n- [ ] One\n- [ ] Two\n"));
         try
         {
             using var s = new Session(dir, "system/apps/todo.app");
-            string Saved() => File.ReadAllText(Path.Combine(dir, "To Do.todo"));
+            string Saved() => File.ReadAllText(Path.Combine(dir, "system", "To Do.todo"));
             int Row(int n) => 36 + 2 + n * 18 + 9;
             s.Choose(120, Row(1), 0, 0);                                // One: Mark Done
             Assert.Equal("# A\n- [x] One\n- [ ] Two\n", Saved());
@@ -170,11 +170,11 @@ public class AppMenuTests
     [Fact]
     public void The_calendar_s_menu_adds_an_event_on_the_day_pressed_and_removes_it()
     {
-        var dir = Drive(["calendar"], ("Calendar.cal", "# Days\n"));
+        var dir = Drive(["calendar"], ("system/Calendar.cal", "# Days\n"));
         try
         {
             using var s = new Session(dir, "system/apps/calendar.app");
-            string Saved() => File.ReadAllText(Path.Combine(dir, "Calendar.cal"));
+            string Saved() => File.ReadAllText(Path.Combine(dir, "system", "Calendar.cal"));
             s.Choose(38 + 2 * 40 + 20, 56 + 2 * 28 + 14, 0, 0);       // a day: New Event, typed, Return
             s.M.Input.Text("Swim"); s.Frames(12);
             s.M.Input.KeyDown(0x28); s.Frames(2); s.M.Input.KeyUp(0x28); s.Frames(6);
