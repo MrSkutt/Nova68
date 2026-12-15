@@ -191,7 +191,7 @@ ASK_NEW         equ     2
         dc.l    icon_pic                        ; its icon
         dc.l    menu                            ; its menu
         dc.l    keep                            ; what NovaOS keeps for it
-        dc.l    APPF_SIZE|APPF_FILLS            ; sized; all it shows its own
+        dc.l    APPF_SIZE|APPF_FILLS|APPK_MUSIC            ; sized; all it shows its own
 
 ; D0 = what happened, D1, D2, D3 its values → D0 = the answer
 event:  tst.w   fs_on                           ; the file sheet open: it first (files.s)

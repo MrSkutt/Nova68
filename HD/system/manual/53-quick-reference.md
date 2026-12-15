@@ -586,12 +586,21 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `APP_TYPES` | `20` | L  the kinds of file it opens, or 0: their extensions in small letters, |
 | `APP_ICON` | `24` | L  its icon, or 0 (NovaOS's for apps): 32 × 32, a byte a pixel in |
 | `APP_MENU` | `28` | L  its menu in the menu bar while its window is in front, or 0: its |
+| `MENU_SUB` | `$7FFE` | (an item's id) a submenu: its text.l a menu, as APP_MENU's |
 | `APP_KEEP` | `32` | L  APP_KEEPSIZE bytes of its own that NovaOS keeps with its window |
 | `APP_FLAGS` | `36` | L  APPF_… |
 | `APP_HEADER` | `40` | (the header's size) |
 | `APP_KEEPSIZE` | `256` |  |
 | `APPF_SIZE` | `1` | its window can be sized and zoomed (EV_DRAW gives its size) |
 | `APPF_DOCS` | `2` | a window for each file: a file opened with it opens one of its own, |
+| `APPF_KIND` | `$F00` | its kind: where the Apps menu lists it (none: at its foot) |
+| `APPK_DEVELOP` | `$100` | Development |
+| `APPK_GRAPHICS` | `$200` | Graphics |
+| `APPK_MUSIC` | `$300` | Music |
+| `APPK_INTERNET` | `$400` | Internet |
+| `APPK_GAMES` | `$500` | Games |
+| `APPK_TOOLS` | `$600` | Tools |
+| `APPK_SYSTEM` | `$700` | System |
 | `APPF_RIGHT` | `8` | the right button (and Ctrl+click) in its contents is its own: |
 | `APPF_FILLS` | `4` | it fills all its contents itself (EV_DRAW): NovaOS does not make |
 | `EV_OPEN` | `0` | its window opened: D1 = 1 when NovaOS starts again with it, what |

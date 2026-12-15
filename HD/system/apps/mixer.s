@@ -82,7 +82,7 @@ C_LABEL         equ     (76+120+20+4)           ; the strips' names
         dc.l    icon_pic
         dc.l    0
         dc.l    0
-        dc.l    APPF_FILLS
+        dc.l    APPF_FILLS|APPK_MUSIC
 
 ; D0 = what happened, D1, D2, D3 its values → D0 = the answer
 event:  cmp.l   #EV_DRAW,d0

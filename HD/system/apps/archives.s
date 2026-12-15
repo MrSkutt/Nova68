@@ -61,7 +61,7 @@ KEY_PAGEDOWN    equ     $4E
         dc.l    icon_pic
         dc.l    0
         dc.l    0
-        dc.l    APPF_SIZE|APPF_DOCS
+        dc.l    APPF_SIZE|APPF_DOCS|APPK_TOOLS
 
 ; D0 = what happened, D1, D2, D3 its values → D0 = the answer (A0 a path)
 event:  cmp.l   #EV_DRAW,d0

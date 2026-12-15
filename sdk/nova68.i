@@ -213,7 +213,9 @@ APP_ICON        equ     24              ; L  its icon, or 0 (NovaOS's for apps):
                                         ;   NovaOS's palette, 0 see-through; NovaOS makes a small one of it
 APP_MENU        equ     28              ; L  its menu in the menu bar while its window is in front, or 0: its
                                         ;   title.l, then items: id.w (1 on), text.l (a tab before its keys);
-                                        ;   0, 0 a line between; −1.w after the last (EV_MENU)
+                                        ;   0, 0 a line between; −1.w after the last (EV_MENU); MENU_SUB,
+                                        ;   a menu (title.l, items …) a submenu beside it
+MENU_SUB        equ     $7FFE           ; (an item's id) a submenu: its text.l a menu, as APP_MENU's
 APP_KEEP        equ     32              ; L  APP_KEEPSIZE bytes of its own that NovaOS keeps with its window
                                         ;   (novaos.cfg) and puts back when it starts again (EV_OPEN, D1 = 1),
                                         ;   or 0. They start with the file it shows ("/notes/a.txt"), or 0
@@ -223,6 +225,14 @@ APP_KEEPSIZE    equ     256
 APPF_SIZE       equ     1               ; its window can be sized and zoomed (EV_DRAW gives its size)
 APPF_DOCS       equ     2               ; a window for each file: a file opened with it opens one of its own,
                                         ;   or brings forward the one whose APP_KEEP names it
+APPF_KIND       equ     $F00            ; its kind: where the Apps menu lists it (none: at its foot)
+APPK_DEVELOP    equ     $100            ;   Development
+APPK_GRAPHICS   equ     $200            ;   Graphics
+APPK_MUSIC      equ     $300            ;   Music
+APPK_INTERNET   equ     $400            ;   Internet
+APPK_GAMES      equ     $500            ;   Games
+APPK_TOOLS      equ     $600            ;   Tools
+APPK_SYSTEM     equ     $700            ;   System
 APPF_RIGHT      equ     8               ; the right button (and Ctrl+click) in its contents is its own:
                                         ;   EV_PRESS with MOD_RIGHT (without it, NovaOS's window menu)
 APPF_FILLS      equ     4               ; it fills all its contents itself (EV_DRAW): NovaOS does not make

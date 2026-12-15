@@ -119,7 +119,7 @@ KEY_PAGEDOWN    equ     $4E
         dc.l    icon_pic
         dc.l    menu
         dc.l    keep
-        dc.l    APPF_SIZE|APPF_DOCS             ; sized; a window for each picture
+        dc.l    APPF_SIZE|APPF_DOCS|APPK_GRAPHICS             ; sized; a window for each picture
 
 ; D0 = what happened, D1, D2, D3 its values → D0 = the answer
 event:  tst.w   fs_on                           ; the file sheet open: it first (files.s)

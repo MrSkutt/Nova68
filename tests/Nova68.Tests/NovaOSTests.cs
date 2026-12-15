@@ -1594,13 +1594,23 @@ public class NovaOSTests
             m.Host.AppLoaded += (path, _) => loaded.Add(path);
             void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
             void Click(int x, int y) { m.Input.MouseMove(x, y); Frames(40); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6); }
-            // Apps: Designer, Editor, Player (the drive's system/apps), an item 17 high from 3 under the bar
-            Click(250, 8);
-            Click(270, 18 + 3 + 2 * 17 + 8);                    // Player: opened
+            // Apps: Development (Designer, Editor) and Music (Player), submenus by their kinds (APPF_KIND),
+            // an item 17 high from 3 under the bar; a submenu opens beside its item as the pointer is on it
+            var sym = NovaSymbols.Value;
+            uint At(string name) => 0x100000 + (uint)sym[name];
+            void Player()
+            {
+                Click(250, 8);
+                m.Input.MouseMove(270, 18 + 3 + 17 + 8); Frames(20);       // Music: its submenu
+                Assert.Equal(1, (short)m.Bus.Read16(At("sub_open")));
+                int left = (short)m.Bus.Read16(At("sub_left")), top = (short)m.Bus.Read16(At("sub_top"));
+                Click(left + 30, top + 3 + 8);                              // Player
+            }
+            Player();
             Assert.Equal(["/system/apps/player.app"], loaded);
-            Click(250, 8);
-            Click(270, 18 + 3 + 2 * 17 + 8);                    // again: brought to the front, not opened again
+            Player();                                                       // again: brought to the front, not opened again
             Assert.Single(loaded);
+            Assert.Equal(-1, (short)m.Bus.Read16(At("sub_open")));        // (shut with its menu)
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -1665,7 +1675,7 @@ public class NovaOSTests
                 Frames(4);
             }
             const int Alt = 0xE2, Shift = 0xE1, Return = 0x28, S = 0x16;
-            Click(250, 8); Click(270, 18 + 3 + 17 + 8);         // Apps → Editor: no file
+            AppsMenu(m, 0, 1);                                  // Apps → Development → Editor: no file
             m.Input.Text("hello"); Frames(4);
             Keys(Alt, S);                                       // its name asked: untitled.txt, typed over
             m.Input.Text("b.txt"); Frames(4);                       // (7 letters a burst at most)
@@ -1719,9 +1729,9 @@ public class NovaOSTests
             Keys(Return);
             Frames(30);
             Assert.True(Shows("the plan, word for word"));
-            m.Input.MouseMove(250, 8); Frames(30); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(8);
-            m.Input.MouseMove(270, 18 + 3 + 8); Frames(30); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(30);
-            Keys(Alt, S);                                       // Apps → Designer (the first): no file, Alt+S
+            AppsMenu(m, 0, 0);                                  // Apps → Development → Designer: no file, Alt+S
+            Frames(22);
+            Keys(Alt, S);
             m.Input.Text("panel"); Frames(12);                  // its name typed over untitled.form, .form added
             Keys(Return);
             Assert.True(File.Exists(Path.Combine(dir, "panel.form")));
@@ -1752,7 +1762,7 @@ public class NovaOSTests
             using var m = Boot(dir);
             void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
             void Click(int x, int y) { m.Input.MouseMove(x, y); Frames(40); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6); }
-            Click(250, 8); Click(270, 18 + 3 + 17 + 8);         // Apps → Editor: no file
+            AppsMenu(m, 0, 1);                                  // Apps → Development → Editor: no file
             m.Input.Text("hi"); Frames(4);
             Click(30, 8); Click(70, 18 + 3 + 3 * 17 + 7 + 17 + 7 + 8);   // NovaOS → Program List: the apps told first
             Assert.Equal("old", File.ReadAllText(Path.Combine(dir, "untitled.txt")));
@@ -2229,8 +2239,7 @@ public class NovaOSTests
             void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
             void ClickAt(int x, int y) { m.Input.MouseMove(x, y); Frames(30); m.Input.MouseButton(0, true); Frames(3); m.Input.MouseButton(0, false); Frames(6); }
             void Key(int code) { m.Input.KeyDown(code); Frames(2); m.Input.KeyUp(code); Frames(6); }
-            ClickAt(250, 8);                                    // Apps → Activity Monitor (the first): window 2
-            ClickAt(270, 18 + 3 + 8);
+            AppsMenu(m, 1, 0);                                  // Apps → System → Activity Monitor: window 2
             Frames(120);
             // NovaOS's information: "NOSI", version 3, its 12 windows
             var ram = m.Bus.Ram;
@@ -2915,6 +2924,19 @@ public class NovaOSTests
 
     // The window in front's contents' top left, from NovaOS's window table
     internal static (int Top, int Left) FrontOrigin(Machine m) => TrackerOrigin(m);
+
+    // Apps → the kind's submenu (its place among those there) → its app (its place in it)
+    private static void AppsMenu(Machine m, int kind, int app)
+    {
+        void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+        void Click(int x, int y) { m.Input.MouseMove(x, y); Frames(30); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(8); }
+        var sym = NovaSymbols.Value;
+        uint At(string name) => 0x100000 + (uint)sym[name];
+        Click(250, 8);
+        m.Input.MouseMove(270, 18 + 3 + kind * 17 + 8); Frames(20);
+        int left = (short)m.Bus.Read16(At("sub_left")), top = (short)m.Bus.Read16(At("sub_top"));
+        Click(left + 30, top + 3 + app * 17 + 8);
+    }
 
     private static (int Top, int Left) TrackerOrigin(Machine m)
     {
