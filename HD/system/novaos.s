@@ -8520,8 +8520,10 @@ handle_keys:
         bsr     app_answer
         bra.s   .drain
 .nochars:
-        tst.l   INP+INP_CHAR                    ; otherwise not wanted
-        bne.s   .nochars
+        move.l  INP+INP_CHAR,d1                 ; otherwise a folder's: its first entry with that
+        beq.s   .next                           ; name's start chosen
+        bsr     type_select
+        bra.s   .nochars
 .next:  move.l  INP+INP_KEY,d0
         beq     .done
         bpl.s   .next                           ; let go of
@@ -8681,6 +8683,94 @@ handle_keys:
         st      dirty
         bra     .next
 .done:  movem.l (sp)+,d0-d3/a0/a3
+        rts
+
+; A character D1 typed in the folder window in front: added to those typed in the last second
+; (else they start again with it), and the first entry whose name starts with them chosen, as
+; the arrows choose one (capitals and small letters alike)
+type_select:
+        movem.l d0-d3/a0-a3,-(sp)
+        cmp.l   #' ',d1
+        bls     .done
+        move.w  INP+INP_MODS,d0                 ; (with Cmd or Ctrl: not typed)
+        and.w   #INP_CTRL_KEY|INP_GUI,d0
+        bne     .done
+        bsr     front
+        bmi     .done
+        bsr     win_ptr
+        move.l  a0,a3
+        cmp.w   #KIND_FOLDER,W_KIND(a3)
+        bne     .done
+        move.l  SYS+SYS_FRAME_COUNT,d0          ; a second since the last: from the start
+        move.l  d0,d2
+        sub.l   type_time,d2
+        move.l  d0,type_time
+        cmp.l   #60,d2
+        bls.s   .more
+        clr.w   type_len
+.more:  move.w  type_len,d0
+        cmp.w   #TYPE_MAX-4,d0
+        bhs     .done
+        lea     type_buf,a1                     ; the character, UTF-8
+        add.w   d0,a1
+        move.l  d1,d0
+        cmp.l   #$80,d0
+        bhs.s   .two
+        move.b  d0,(a1)+
+        bra.s   .typed
+.two:   cmp.l   #$800,d0
+        bhs.s   .three
+        lsr.l   #6,d0
+        or.b    #$C0,d0
+        move.b  d0,(a1)+
+        bra.s   .last
+.three: lsr.l   #8,d0
+        lsr.l   #4,d0
+        or.b    #$E0,d0
+        move.b  d0,(a1)+
+        move.l  d1,d0
+        lsr.l   #6,d0
+        and.b   #$3F,d0
+        or.b    #$80,d0
+        move.b  d0,(a1)+
+.last:  move.l  d1,d0
+        and.b   #$3F,d0
+        or.b    #$80,d0
+        move.b  d0,(a1)+
+.typed: clr.b   (a1)
+        sub.l   #type_buf,a1
+        move.w  a1,type_len
+        move.l  W_ENT(a3),a2                    ; the first that starts so
+        moveq   #0,d3
+.each:  cmp.w   W_COUNT(a3),d3
+        bhs.s   .done
+        lea     8(a2),a0
+        lea     type_buf,a1
+.cmp:   move.b  (a1)+,d1
+        beq.s   .found
+        move.b  (a0)+,d2
+        cmp.b   #'A',d1                         ; (capitals as small letters)
+        blo.s   .lc1
+        cmp.b   #'Z',d1
+        bhi.s   .lc1
+        add.b   #32,d1
+.lc1:   cmp.b   #'A',d2
+        blo.s   .lc2
+        cmp.b   #'Z',d2
+        bhi.s   .lc2
+        add.b   #32,d2
+.lc2:   cmp.b   d1,d2
+        beq.s   .cmp
+        lea     ENTRY(a2),a2
+        addq.w  #1,d3
+        bra.s   .each
+.found: bsr     clear_marks
+        move.w  d3,W_SEL(a3)
+        bsr     show_entry
+        move.l  a3,a0
+        bsr     render_window
+        st      dirty
+.done:  movem.l (sp)+,d0-d3/a0-a3
         rts
 
 ; Scrolls window A3 so that its chosen entry shows
@@ -10813,7 +10903,7 @@ render_alert:
         move.w  W_W(a3),d0
         sub.w   #70+16,d0
         moveq   #1,d3
-        bsr     fit_text
+        jsr     fit_text
         lea     line_buf,a0
         moveq   #70,d0
         moveq   #TITLE_H+16,d1
@@ -10839,7 +10929,7 @@ render_alert:
         move.w  W_W(a3),d0
         sub.w   #70+16,d0
         moveq   #0,d3
-        bsr     fit_text
+        jsr     fit_text
         lea     line_buf,a0
         moveq   #70,d0
         move.w  d7,d1
@@ -14496,6 +14586,10 @@ kind_menus: ds.b    (KINDS+1)*KIND_MENU         ; a submenu for each kind: its t
 sub_buf:    ds.l    1                           ; a submenu open beside the menu: drawn here …
 sub_items:  ds.l    1                           ; … its items …
 menu_list:  ds.l    1                           ; (while it is drawn or looked at: its items)
+TYPE_MAX    equ     32
+type_time:  ds.l    1                           ; a name's start typed in a folder: when last …
+type_len:   ds.w    1                           ; … and what
+type_buf:   ds.b    TYPE_MAX
 sub_open:   ds.w    1                           ; … the menu's item it is for (−1 none) …
 sub_left:   ds.w    1                           ; … its place and size …
 sub_top:    ds.w    1

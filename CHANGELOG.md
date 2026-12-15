@@ -18,6 +18,7 @@
 
 ### NovaOS and its apps
 
+- Letters typed in a folder's window choose the first file or folder whose name starts with them, as in the Finder: typed within a second they go on ("tr" for tracker), later they start again; capitals and small letters alike.
 - Submenus: an item `MENU_SUB` in any menu (NovaOS's, an app's `APP_MENU` or `APP_POPUP`) opens a menu beside it when the pointer is on it. The Apps menu sorts the apps into Development, Graphics, Music, Internet, Games, Tools and System by `APPF_KIND` in their headers; an app of no kind is listed under them. The Apps menu lists 40 apps (it was 20).
 - Deep Field, a game (*Apps → Deep Field*): black holes hidden in a field of stars, found by the numbers of the sectors scanned round them; the right button sets beacons. Three sizes, best times kept, the first scan always safe.
 - The right button for apps: with `APPF_RIGHT` an app gets the right button (and Ctrl+click) in its contents as `EV_PRESS` with `MOD_RIGHT`, and to any event it may answer `APP_POPUP` with a menu's items, which NovaOS opens at the pointer, the item chosen coming as `EV_MENU`. Apps without the flag keep NovaOS's window menu. The browser's links have Open, Download As… and Copy Address on it, its pages Back, Reload and Copy Page Address.
