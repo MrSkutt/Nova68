@@ -1,8 +1,10 @@
 ; Archives: what is in an archive, unpacked, and files packed into a zip, an app (see the manual's
 ; Apps).
 ;
-; The host reads and makes the archives (HOST_ARCLIST, ARCEXTRACT, ARCCREATE): zip, lha, tar, tgz,
-; gz, 7z, rar, bz2, xz, arc, arj … An archive opened (a double-click on one, or dropped on the
+; The host reads and makes the archives (HOST_ARCLIST, ARCEXTRACT, ARCCREATE): zip, lha, lzx, zoo,
+; tar, tgz, gz, 7z, rar, bz2, xz, arc, arj …, and the old computers' disks: the Amiga's ADF (and
+; .adz) and DMS, the Atari ST's .ST and .MSA (a packed disk's files, and the whole disk beside them).
+; An archive opened (a double-click on one, or dropped on the
 ; window) is listed: each file's path, size and date. Extract All unpacks it beside the archive,
 ; in a folder of its own named as it (unless all in it is in one folder already), Extract only the
 ; rows chosen; the folder is opened when it is done. A click chooses a row, Cmd+click one more,
@@ -1120,7 +1122,8 @@ popup_pack:
 txt_m_choose:   dc.b    "Select All",0
 txt_title:      dc.b    "Archives",0
 types:          dc.b    "zip",0,"lha",0,"lzh",0,"tar",0,"tgz",0,"gz",0,"bz2",0,"tbz",0,"tbz2",0
-                dc.b    "xz",0,"txz",0,"7z",0,"rar",0,"arc",0,"arj",0,"ace",0,"lz",0,"zst",0,"z",0,0
+                dc.b    "xz",0,"txz",0,"7z",0,"rar",0,"arc",0,"arj",0,"ace",0,"lz",0,"zst",0,"z",0
+                dc.b    "lzx",0,"zoo",0,"adf",0,"adz",0,"dms",0,"st",0,"msa",0,0
 txt_b_all:      dc.b    "Extract All",0
 txt_b_one:      dc.b    "Extract",0
 txt_b_zip:      dc.b    "Make Zip",0
@@ -1129,7 +1132,7 @@ txt_h_name:     dc.b    "Name",0
 txt_h_size:     dc.b    "Size",0
 txt_h_date:     dc.b    "Date",0
 txt_hint1:      dc.b    "Open an archive, or drop one here",0
-txt_hint2:      dc.b    "zip, lha, tar, tgz, gz, 7z, rar, bz2, xz, arc, arj ...: its files listed and unpacked.",0
+txt_hint2:      dc.b    "zip, lha, lzx, zoo, 7z, rar, tar, gz ..., Amiga and ST disks (adf, dms, st, msa).",0
 txt_hint3:      dc.b    "Files and folders dropped here are gathered, and Make Zip packs them.",0
 txt_files:      dc.b    " files, ",0
 txt_topack:     dc.b    " to pack",0
