@@ -1534,12 +1534,12 @@ press_ctl:
 .hit:   moveq   #0,d0                           ; a stepper: which end (−1, +1, 0 the middle)
         cmp.w   #CT_STEPPER,d7
         bne.s   .act
-        move.l  d5,d0
+        move.l  d5,d0                           ; (its ends as wide as it is high)
         sub.l   d1,d0
-        cmp.l   #14,d0
+        cmp.w   8(a2),d0
         blt.s   .less
         add.l   d1,d3
-        sub.l   #14,d3
+        sub.w   8(a2),d3
         cmp.l   d3,d5
         bge.s   .more
         cmp.w   #ID_INST,10(a2)                 ; the instrument's name: its page

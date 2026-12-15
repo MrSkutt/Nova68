@@ -436,7 +436,6 @@ main:   bsr     cpu_sleep                       ; (the frame's work done: each s
         include "novaos/texts.s"                   ; texts, menus and tables
         data
 palette:    incbin  "palette.bin"
-font:       incbin  "font.bin"
         even
 icons:      incbin  "icons.bin"
 pictures:   incbin  "pictures.bin"

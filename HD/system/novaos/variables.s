@@ -137,9 +137,6 @@ dclick:     ds.w    1                           ; the picture tube (0 the user's
 tube:       ds.w    1                           ; and the monitor (0 the user's, 1 none, 2– one)
 monitor:    ds.w    1
 screen:     ds.w    1                           ; the screen's size: 0 640 × 360, 1 1280 × 720, 2 640 × 480
-seg_w:      ds.w    1
-seg_n:      ds.w    1
-seg_c:      ds.w    1
 desk_has:   ds.w    1                           ; the desktop's picture: read, its size,
 desk_pw:    ds.w    1
 desk_ph:    ds.w    1

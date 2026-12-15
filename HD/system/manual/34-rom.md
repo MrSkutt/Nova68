@@ -116,7 +116,7 @@ hello:  dc.b    "Hello, world!",10,0
 | 34 | GuiSlider | D1 = x, D2 = y, D3 = width, D5 = its value 0–1000 | A track and a knob, 14 high; the value at a point is (its x − x − 5) × 1000 / (width − 10) |
 | 35 | GuiField | A0 = its text, D1 = x, D2 = y, D3 = width, D4 = height, D5 = the cursor before that letter (−1 none) | A field to type in, its text cut to it |
 | 36 | GuiListRow | A0 = its text, D1 = x, D2 = y, D3 = width, D4 = height, D5 = 0 plain, 1 chosen, 2 a stripe | A list's row |
-| 37 | GuiStepper | A0 = its text, D1 = x, D2 = y, D3 = width, D4 = height | The text between < and > (each end 14 wide, to press) |
+| 37 | GuiStepper | A0 = its text, D1 = x, D2 = y, D3 = width, D4 = height | The text between < and > (each end as wide as it is high, a line inside it, to press) |
 | 38 | GuiHit | D1 = x, D2 = y, D3 = width, D4 = height, D5, D6 = a point | D0 = 1 if the point is in the rectangle, 0 if not |
 | 39 | LoadAt | A0 = a program's path, A1 = where (even), D1 = the room there | D0 = how much of the room it takes (text, data and BSS), or an error; the program moved to run there, as a part of the caller ([Apps](36-apps.md)) |
 | 40 | FormDraw | A0 = a form (`.form`), A1 = its values (a long for each control's id, from 1) or 0, D1 = the id of the field with the cursor, or 0 | Its controls drawn on the canvas, with their values: a text (0: the form's), ticked, the segment or option chosen, the slider's 0–1000, a list's or a popup's (below); then the menus of the popups that are open, over the rest ([Apps](36-apps.md)) |

@@ -954,30 +954,9 @@ render_about:
         bra.s   .line
 .button:
         bsr     ok_button                       ; → D0–D3
-        moveq   #C_BUTTONEDGE,d4
-        bsr     fill_rect
-        addq.w  #1,d0
-        addq.w  #1,d1
-        subq.w  #2,d2
-        subq.w  #2,d3
-        moveq   #C_ACCENT,d4
-        bsr     fill_rect
-        subq.w  #1,d0
-        subq.w  #1,d1
-        addq.w  #2,d2
-        addq.w  #2,d3
-        bsr     round_corners
         lea     txt_ok,a0
-        moveq   #1,d3
-        move.w  d0,d4
-        bsr     text_width
-        neg.w   d0
-        add.w   #70,d0
-        asr.w   #1,d0
-        add.w   d4,d0
-        addq.w  #6,d1
-        moveq   #C_WHITE,d2
-        bsr     draw_text
+        moveq   #1,d5                           ; (the default)
+        bsr     draw_button
         movem.l (sp)+,d0-d4/a0
         rts
 

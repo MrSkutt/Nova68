@@ -1668,27 +1668,10 @@ alert_place:
 .done:  move.l  (sp)+,d4
         rts
 
-; Button D5 of the question drawn
+; Button D5 of the question drawn (1: the default, on the accent)
 alert_button:
-        movem.l d0-d4/a0,-(sp)
+        movem.l d0-d3/a0,-(sp)
         bsr     alert_place
-        moveq   #C_BUTTONEDGE,d4
-        jsr     fill_rect
-        addq.w  #1,d0
-        addq.w  #1,d1
-        subq.w  #2,d2
-        subq.w  #2,d3
-        moveq   #C_BUTTON,d4
-        cmp.w   #1,d5
-        bne.s   .face
-        moveq   #C_ACCENT,d4
-.face:  jsr     fill_rect
-        subq.w  #1,d0
-        subq.w  #1,d1
-        addq.w  #2,d2
-        addq.w  #2,d3
-        moveq   #C_WHITE,d4
-        bsr     round_corners_c
         lea     txt_cancel,a0
         cmp.w   #ALERT_BUILD,W_VIEW(a3)
         bne.s   .trash
@@ -1700,24 +1683,8 @@ alert_button:
 .trash: tst.w   d5
         beq.s   .label
         lea     txt_empty_title,a0
-.label: move.w  d2,d4                           ; its name, centred
-        move.w  d0,-(sp)
-        moveq   #0,d3
-        cmp.w   #1,d5
-        bne.s   .plain
-        moveq   #1,d3
-.plain: jsr     text_width
-        neg.w   d0
-        add.w   d4,d0
-        asr.w   #1,d0
-        add.w   (sp)+,d0
-        addq.w  #6,d1
-        moveq   #C_TEXT,d2
-        cmp.w   #1,d5
-        bne.s   .col
-        moveq   #C_WHITE,d2
-.col:   jsr     draw_text
-        movem.l (sp)+,d0-d4/a0
+.label: jsr     draw_button
+        movem.l (sp)+,d0-d3/a0
         rts
 
 ; A click at D0, D1 in the question (window A3): Cancel closes it, Empty Trash empties the Trash
