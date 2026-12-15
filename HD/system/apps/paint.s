@@ -7,7 +7,15 @@
 ; a click picks up a colour with any tool. + and - (the wheel with Cmd or Ctrl) zoom, the wheel
 ; and the arrows scroll (Shift: across). Cmd+Z undoes and Shift+Cmd+Z does again, twelve steps.
 ; The right button (or Ctrl+click) has a menu: Undo, Redo, Take This Colour (the one under the
-; pointer), the tools and the zoom.
+; pointer), the tools, the brush and the zoom.
+;
+; As Deluxe Paint has it: B (the last tool) takes a brush, a box drawn round a part of the
+; picture; the pencil, the lines, the shapes' outlines and the spray then draw with it (its middle
+; at the pointer, see-through where the picture was), and it is shown at the pointer (EV_TICK's).
+; X and Y turn it over, Z turns it a quarter round, Shift+H makes it twice as large, H half, and .
+; a pixel again. S sprays dots about the pointer while the button is held. J swaps the picture with
+; the spare page (white and as large the first time; each its own name, view and changes, nothing
+; to undo after), Shift+J copies it there.
 ;
 ; Its Picture menu: Save (Cmd+S), Save As (Shift+Cmd+S), Open (Cmd+O) and Export PNG ask for a
 ; name in the status line, from the drive's top; New Picture and New Sprite of a few sizes; Zoom
@@ -33,7 +41,7 @@ TOOL_X          equ     3
 TOOL_W          equ     22
 TOOL_H          equ     22
 TOOL_STEP       equ     24
-NTOOLS          equ     8
+NTOOLS          equ     10
 WELL_Y          equ     (8+((NTOOLS/2)*TOOL_STEP))  ; the colour chosen, under the tools
 WELL_W          equ     (TOOL_STEP+TOOL_W)
 PAL_H           equ     48                      ; the colours' strip
@@ -80,6 +88,10 @@ T_OVAL          equ     4
 T_FOVAL         equ     5
 T_FILL          equ     6
 T_PICK          equ     7
+T_SPRAY         equ     8                       ; dots about the pointer while it is held
+T_BRUSH         equ     9                       ; a part of the picture taken as the brush
+SPRAY_R         equ     8                       ; the spray's reach, in pixels
+SPRAY_N         equ     6                       ; its dots a frame
 
 ; Its menu's items
 M_SAVE          equ     1
@@ -94,7 +106,15 @@ M_PRINT         equ     13                      ; … to M_PRINT+3: bit 0 colour
 M_UNDO          equ     20                      ; (its menu at the pointer)
 M_REDO          equ     21
 M_TAKE          equ     22                      ; the colour where it was pressed
-M_TOOL          equ     24                      ; … to M_TOOL+7: a tool
+M_TOOL          equ     24                      ; … to M_TOOL+9: a tool
+M_FLIPX         equ     40                      ; the brush: turned over left to right …
+M_FLIPY         equ     41                      ; … top to bottom …
+M_ROTATE        equ     42                      ; … a quarter round …
+M_DOUBLE        equ     43                      ; … twice as large …
+M_HALVE         equ     44                      ; … half …
+M_DOT           equ     45                      ; … a pixel again
+M_SWAP          equ     46                      ; the spare page swapped with this one …
+M_TOSPARE       equ     47                      ; … this one copied to it
 KEY_P           equ     $13
 PRN_W           equ     576                     ; the printer's line: 8 inches at 72 dots an inch
 FULL_H          equ     680                     ; … and a page's height, under the name (9.4 inches)
@@ -128,7 +148,7 @@ KEY_PAGEDOWN    equ     $4E
         dc.l    event
         dc.w    W,H
         dc.l    title
-        dc.l    PIC_MAX+(UNDO_N*PIC_MAX)+FILE_MAX+(STACK_MAX*4)+(CHECK_W*CHECK_H)+PNG_RAW_MAX ; after its BSS
+        dc.l    (4*PIC_MAX)+(UNDO_N*PIC_MAX)+FILE_MAX+(STACK_MAX*4)+(CHECK_W*CHECK_H)+PNG_RAW_MAX ; after its BSS
         dc.l    0                               ; (pictures are dropped on it, or opened by name)
         dc.l    icon_pic
         dc.l    menu
@@ -182,6 +202,17 @@ open:   move.l  d1,d7
         move.l  a0,checker
         add.l   #CHECK_W*CHECK_H,a0
         move.l  a0,png_raw
+        add.l   #PNG_RAW_MAX,a0
+        move.l  a0,brush                        ; the brush, its room to be turned in, the spare page
+        add.l   #PIC_MAX,a0
+        move.l  a0,brush_tmp
+        add.l   #PIC_MAX,a0
+        move.l  a0,spare
+        clr.w   brush_w
+        clr.w   spare_w
+        clr.w   grabbing
+        move.l  #-1,ghost_x
+        move.l  #-1,ghost_y
         move.w  #W,win_w
         move.w  #H,win_h
         bsr     make_checker
@@ -551,7 +582,9 @@ pixel_at:
 ; ── Drawing on the picture ──────────────────────────────────────────────────
 
 ; Pixel D0, D1 in the colour chosen, if it is in the picture
-plot:   movem.l d0-d1/a0,-(sp)
+plot:   tst.w   brush_w                         ; a brush taken: it, its middle there
+        bne     stamp
+        movem.l d0-d1/a0,-(sp)
         tst.l   d0
         bmi.s   .out
         tst.l   d1
@@ -563,6 +596,386 @@ plot:   movem.l d0-d1/a0,-(sp)
         bsr     pixel_at
         move.b  colour+1,(a0)
 .out:   movem.l (sp)+,d0-d1/a0
+        rts
+
+; The brush at D0, D1 (its middle there): its pixels but the see-through ones, cut to the picture
+stamp:  movem.l d0-d7/a0-a1,-(sp)
+        moveq   #0,d4
+        move.w  brush_w,d4
+        moveq   #0,d5
+        move.w  brush_h,d5
+        move.l  d4,d2
+        lsr.l   #1,d2
+        sub.l   d2,d0                           ; its left
+        move.l  d5,d2
+        lsr.l   #1,d2
+        sub.l   d2,d1                           ; its top
+        move.l  brush,a1
+        moveq   #0,d7
+.row:   move.l  d1,d3
+        add.l   d7,d3                           ; its row in the picture
+        bmi.s   .skip
+        moveq   #0,d2
+        move.w  ph,d2
+        cmp.l   d2,d3
+        bge.s   .skip
+        move.w  pw,d2
+        mulu.l  d2,d3
+        move.l  pic,a0
+        add.l   d3,a0
+        moveq   #0,d6
+.px:    move.l  d0,d3
+        add.l   d6,d3                           ; its column
+        bmi.s   .next
+        cmp.l   d2,d3
+        bge.s   .next
+        tst.b   (a1,d6.l)
+        beq.s   .next
+        move.b  (a1,d6.l),(a0,d3.l)
+.next:  addq.l  #1,d6
+        cmp.l   d4,d6
+        blo.s   .px
+.skip:  add.l   d4,a1
+        addq.l  #1,d7
+        cmp.l   d5,d7
+        blo.s   .row
+        movem.l (sp)+,d0-d7/a0-a1
+        rts
+
+; The spray at D0, D1: SPRAY_N dots (or the brush) in the round SPRAY_R about it
+spray:  movem.l d0-d4,-(sp)
+        move.l  d0,d3
+        move.l  d1,d4
+        moveq   #SPRAY_N-1,d2
+.dot:   bsr     random                          ; a place in the square, kept if in the round
+        divu.w  #SPRAY_R*2+1,d0
+        swap    d0
+        ext.l   d0
+        sub.l   #SPRAY_R,d0
+        move.l  d0,d1
+        bsr     random
+        divu.w  #SPRAY_R*2+1,d0
+        swap    d0
+        ext.l   d0
+        sub.l   #SPRAY_R,d0
+        exg     d0,d1
+        movem.l d0-d1,-(sp)
+        muls.w  d0,d0
+        muls.w  d1,d1
+        add.l   d1,d0
+        cmp.l   #SPRAY_R*SPRAY_R,d0
+        movem.l (sp)+,d0-d1
+        bgt.s   .next
+        add.l   d3,d0
+        add.l   d4,d1
+        bsr     plot
+.next:  dbf     d2,.dot
+        movem.l (sp)+,d0-d4
+        rts
+
+; → D0: a random number of 16 bits (a step of a linear congruential generator)
+random: move.l  seed,d0
+        mulu.l  #1103515245,d0
+        add.l   #12345,d0
+        move.l  d0,seed
+        swap    d0
+        and.l   #$7FFF,d0
+        rts
+
+; ── The brush ───────────────────────────────────────────────────────────────
+
+; The part of the picture from grab_x0, grab_y0 to grab_x1, grab_y1 (cut to it) taken as the brush
+take_brush:
+        movem.l d0-d5/a0-a1,-(sp)
+        move.l  grab_x0,d0
+        move.l  grab_y0,d1
+        move.l  grab_x1,d2
+        move.l  grab_y1,d3
+        cmp.l   d0,d2
+        bge.s   .xs
+        exg     d0,d2
+.xs:    cmp.l   d1,d3
+        bge.s   .ys
+        exg     d1,d3
+.ys:    tst.l   d0                              ; cut to the picture
+        bpl.s   .cl
+        moveq   #0,d0
+.cl:   tst.l   d1
+        bpl.s   .ct
+        moveq   #0,d1
+.ct:   moveq   #0,d4
+        move.w  pw,d4
+        subq.l  #1,d4
+        cmp.l   d4,d2
+        ble.s   .cr
+        move.l  d4,d2
+.cr:   moveq   #0,d4
+        move.w  ph,d4
+        subq.l  #1,d4
+        cmp.l   d4,d3
+        ble.s   .cb
+        move.l  d4,d3
+.cb:   sub.l   d0,d2
+        bmi.s   .none
+        sub.l   d1,d3
+        bmi.s   .none
+        addq.l  #1,d2                           ; its size
+        addq.l  #1,d3
+        move.w  d2,brush_w
+        move.w  d3,brush_h
+        move.l  brush,a1
+        subq.l  #1,d3
+.row:   bsr     pixel_at                        ; (D0, D1: its row's start)
+        move.l  d2,d4
+        subq.l  #1,d4
+.px:    move.b  (a0)+,(a1)+
+        dbf     d4,.px
+        addq.l  #1,d1
+        dbf     d3,.row
+        bra.s   .done
+.none:  clr.w   brush_w
+.done:  movem.l (sp)+,d0-d5/a0-a1
+        rts
+
+; The brush turned over left to right (D0 = 0) or top to bottom (1)
+flip_brush:
+        movem.l d0-d5/a0-a1,-(sp)
+        moveq   #0,d4
+        move.w  brush_w,d4
+        beq.s   .done
+        moveq   #0,d5
+        move.w  brush_h,d5
+        tst.l   d0
+        bne.s   .vertical
+        move.l  brush,a0                        ; each row back to front
+        subq.l  #1,d5
+.row:   lea     (a0,d4.l),a1
+        move.l  a0,d1
+        move.l  d4,d2
+        lsr.l   #1,d2
+        bra.s   .test
+.swap:  move.b  (a0),d3
+        move.b  -(a1),(a0)+
+        move.b  d3,(a1)
+.test:  dbf     d2,.swap
+        move.l  d1,a0
+        add.l   d4,a0
+        dbf     d5,.row
+        bra.s   .done
+.vertical:
+        move.l  brush,a0                        ; the rows, the top with the bottom
+        move.l  d5,d1
+        subq.l  #1,d1
+        mulu.l  d4,d1
+        move.l  brush,a1
+        add.l   d1,a1
+        lsr.l   #1,d5
+        bra.s   .vtest
+.vrow:  move.l  d4,d2
+        subq.l  #1,d2
+.vpx:   move.b  (a0),d3
+        move.b  (a1),(a0)+
+        move.b  d3,(a1)+
+        dbf     d2,.vpx
+        sub.l   d4,a1
+        sub.l   d4,a1
+.vtest: dbf     d5,.vrow
+.done:  movem.l (sp)+,d0-d5/a0-a1
+        rts
+
+; The brush turned a quarter round, clockwise: its rows its columns, from the right
+rotate_brush:
+        movem.l d0-d7/a0-a1,-(sp)
+        moveq   #0,d4
+        move.w  brush_w,d4
+        beq.s   .done
+        moveq   #0,d5
+        move.w  brush_h,d5
+        move.l  brush,a0
+        move.l  brush_tmp,a1
+        moveq   #0,d1                           ; y
+.row:   moveq   #0,d0                           ; x
+.px:    move.l  d0,d2                           ; to x × h + (h − 1 − y)
+        mulu.l  d5,d2
+        add.l   d5,d2
+        subq.l  #1,d2
+        sub.l   d1,d2
+        move.b  (a0)+,(a1,d2.l)
+        addq.l  #1,d0
+        cmp.l   d4,d0
+        blo.s   .px
+        addq.l  #1,d1
+        cmp.l   d5,d1
+        blo.s   .row
+        move.w  d5,brush_w
+        move.w  d4,brush_h
+        bsr     brush_back
+.done:  movem.l (sp)+,d0-d7/a0-a1
+        rts
+
+; brush_tmp copied to the brush (as large as brush_w × brush_h)
+brush_back:
+        movem.l d0/a0-a1,-(sp)
+        moveq   #0,d0
+        move.w  brush_w,d0
+        mulu.w  brush_h,d0
+        move.l  brush_tmp,a0
+        move.l  brush,a1
+        bra.s   .test
+.cp:    move.b  (a0)+,(a1)+
+.test:  subq.l  #1,d0
+        bpl.s   .cp
+        movem.l (sp)+,d0/a0-a1
+        rts
+
+; The brush twice as large (if it still fits) → Z set if it was
+double_brush:
+        movem.l d0-d7/a0-a1,-(sp)
+        moveq   #0,d4
+        move.w  brush_w,d4
+        beq.s   .no
+        moveq   #0,d5
+        move.w  brush_h,d5
+        move.l  d4,d6
+        add.l   d6,d6                           ; its new width
+        cmp.l   #PIC_MAXW,d6
+        bhi.s   .no
+        move.l  d5,d7
+        add.l   d7,d7
+        cmp.l   #PIC_MAXH,d7
+        bhi.s   .no
+        move.l  brush,a0
+        move.l  brush_tmp,a1
+        moveq   #0,d1
+.row:   moveq   #0,d0
+.px:    move.b  (a0)+,d2
+        move.l  d1,d3                           ; to (2y) × 2w + 2x, and beside and under it
+        add.l   d3,d3
+        mulu.l  d6,d3
+        add.l   d0,d3
+        add.l   d0,d3
+        move.b  d2,(a1,d3.l)
+        move.b  d2,1(a1,d3.l)
+        add.l   d6,d3
+        move.b  d2,(a1,d3.l)
+        move.b  d2,1(a1,d3.l)
+        addq.l  #1,d0
+        cmp.l   d4,d0
+        blo.s   .px
+        addq.l  #1,d1
+        cmp.l   d5,d1
+        blo.s   .row
+        move.w  d6,brush_w
+        move.w  d7,brush_h
+        bsr     brush_back
+        moveq   #0,d0
+        bra.s   .done
+.no:    moveq   #1,d0
+.done:  movem.l (sp)+,d0-d7/a0-a1
+        rts
+
+; The brush half as large (every other pixel of every other row)
+halve_brush:
+        movem.l d0-d7/a0-a1,-(sp)
+        moveq   #0,d4
+        move.w  brush_w,d4
+        beq.s   .done
+        moveq   #0,d5
+        move.w  brush_h,d5
+        move.l  d4,d6
+        addq.l  #1,d6
+        lsr.l   #1,d6                           ; its new size
+        move.l  d5,d7
+        addq.l  #1,d7
+        lsr.l   #1,d7
+        move.l  brush,a1
+        moveq   #0,d1
+.row:   moveq   #0,d0
+        move.l  d1,d2                           ; from (2y) × w
+        add.l   d2,d2
+        mulu.l  d4,d2
+        move.l  brush,a0
+        add.l   d2,a0
+.px:    move.b  (a0),(a1)+
+        addq.l  #2,a0
+        addq.l  #1,d0
+        cmp.l   d6,d0
+        blo.s   .px
+        addq.l  #1,d1
+        cmp.l   d7,d1
+        blo.s   .row
+        move.w  d6,brush_w
+        move.w  d7,brush_h
+.done:  movem.l (sp)+,d0-d7/a0-a1
+        rts
+
+; ── The spare page ──────────────────────────────────────────────────────────
+
+; This page and the spare swapped: their pixels, sizes, names, views and changes (a new spare,
+; the first time, white and as large); nothing to undo then
+swap_page:
+        movem.l d0-d2/a0-a1,-(sp)
+        move.l  pic,d0
+        move.l  spare,pic
+        move.l  d0,spare
+        move.w  pw,d0
+        move.w  spare_w,pw
+        move.w  d0,spare_w
+        move.w  ph,d0
+        move.w  spare_h,ph
+        move.w  d0,spare_h
+        move.w  frames,d0
+        move.w  spare_frames,frames
+        move.w  d0,spare_frames
+        move.w  modified,d0
+        move.w  spare_mod,modified
+        move.w  d0,spare_mod
+        move.w  zs,d0
+        move.w  spare_zs,zs
+        move.w  d0,spare_zs
+        move.w  sx,d0
+        move.w  spare_sx,sx
+        move.w  d0,spare_sx
+        move.w  sy,d0
+        move.w  spare_sy,sy
+        move.w  d0,spare_sy
+        lea     keep,a0                         ; (its name: its file's path)
+        lea     spare_keep,a1
+        move.w  #PATH-1,d0
+.name:  move.b  (a0),d1
+        move.b  (a1),(a0)+
+        move.b  d1,(a1)+
+        dbf     d0,.name
+        tst.w   pw
+        bne.s   .there
+        moveq   #0,d0                           ; the first time: white, as large
+        move.w  spare_w,d0
+        moveq   #0,d1
+        move.w  spare_h,d1
+        moveq   #C_WHITE,d2
+        bsr     new_picture
+.there: clr.w   ucount
+        clr.w   ubase
+        clr.w   uredo
+        clr.w   dragging
+        movem.l (sp)+,d0-d2/a0-a1
+        rts
+
+; This page copied to the spare (as it is, its name none)
+to_spare:
+        movem.l d0/a0-a1,-(sp)
+        move.l  pic,a0
+        move.l  spare,a1
+        bsr     copy_picture
+        move.w  pw,spare_w
+        move.w  ph,spare_h
+        move.w  frames,spare_frames
+        move.w  #1,spare_mod
+        move.w  zs,spare_zs
+        move.w  sx,spare_sx
+        move.w  sy,spare_sy
+        clr.b   spare_keep
+        movem.l (sp)+,d0/a0-a1
         rts
 
 ; The pixels from D0 to D2 on row D1, in the colour chosen (cut to the picture)
@@ -1094,7 +1507,9 @@ draw:   move.w  d1,win_w
         move.l  #BLT_COPY,BLT_CMD(a2)
 .wait:  btst    #0,BLT+BLT_CMD+3                ; done before the CPU draws beside it
         bne.s   .wait
-.parts: bsr     draw_tools
+.parts: bsr     draw_ghost
+        bsr     draw_grab
+        bsr     draw_tools
         bsr     draw_colours
         bsr     draw_status
         tst.w   asking
@@ -1106,6 +1521,162 @@ draw:   move.w  d1,win_w
         move.w  tool,keep+K_TOOL
         move.w  colour,keep+K_COLOUR
         bra     none
+
+; The brush at the pointer (ghost_x, ghost_y; −1: none), as it would be drawn there, cut to the
+; picture's area
+draw_ghost:
+        tst.l   ghost_x
+        bmi     .done
+        tst.w   brush_w
+        beq     .done
+        tst.w   dragging
+        bne     .done
+        movem.l d0-d7/a0,-(sp)
+        moveq   #TOOLS_W,d1                     ; cut to the picture's area
+        moveq   #0,d2
+        moveq   #0,d3
+        move.w  area_w,d3
+        add.l   #TOOLS_W,d3
+        moveq   #0,d4
+        move.w  area_h,d4
+        rom     ROM_GFXCLIP
+        moveq   #0,d6
+        move.w  brush_w,d6
+        moveq   #0,d7
+        move.w  brush_h,d7
+        move.l  ghost_x,d0                      ; its top left, in the picture
+        move.l  d6,d1
+        lsr.l   #1,d1
+        sub.l   d1,d0
+        move.l  ghost_y,d1
+        move.l  d7,d2
+        lsr.l   #1,d2
+        sub.l   d2,d1
+        move.w  src_x,d2
+        ext.l   d2
+        sub.l   d2,d0
+        move.w  src_y,d2
+        ext.l   d2
+        sub.l   d2,d1
+        move.w  zs,d2
+        asl.l   d2,d0
+        asl.l   d2,d1
+        move.w  view_x,d2
+        ext.l   d2
+        add.l   d2,d0
+        move.w  view_y,d2
+        ext.l   d2
+        add.l   d2,d1
+        move.l  d0,ghost_left                   ; (its top left in the window)
+        move.l  brush,a0
+        moveq   #0,d2                           ; its row
+.row:   moveq   #0,d4                           ; its column
+.px:    moveq   #0,d5
+        move.b  (a0)+,d5
+        beq.s   .next
+        movem.l d0-d4,-(sp)
+        move.w  zs,d3
+        move.l  d4,d0                           ; x = left + column << zs
+        asl.l   d3,d0
+        add.l   ghost_left,d0
+        move.l  d2,d4
+        asl.l   d3,d4
+        add.l   d4,d1                           ; y = top + row << zs
+        moveq   #1,d4
+        lsl.l   d3,d4
+        move.l  d4,d3                           ; a pixel's size
+        exg     d0,d1                           ; (x D1, y D2)
+        move.l  d0,d2
+        rom     ROM_GFXFILL
+        movem.l (sp)+,d0-d4
+.next:  addq.l  #1,d4
+        cmp.l   d6,d4
+        blo.s   .px
+        addq.l  #1,d2
+        cmp.l   d7,d2
+        blo.s   .row
+        moveq   #0,d1                           ; the clip all of it again
+        moveq   #0,d2
+        moveq   #0,d3
+        move.w  win_w,d3
+        moveq   #0,d4
+        move.w  win_h,d4
+        rom     ROM_GFXCLIP
+        movem.l (sp)+,d0-d7/a0
+.done:  rts
+
+; The box round the brush being taken, where the picture shows (white, black inside it), cut to
+; the picture's area
+draw_grab:
+        tst.w   grabbing
+        beq     .done
+        movem.l d0-d7,-(sp)
+        move.l  grab_x0,d0
+        move.l  grab_x1,d2
+        cmp.l   d0,d2
+        bge.s   .xs
+        exg     d0,d2
+.xs:    move.l  grab_y0,d1
+        move.l  grab_y1,d3
+        cmp.l   d1,d3
+        bge.s   .ys
+        exg     d1,d3
+.ys:    addq.l  #1,d2                           ; (to the far side of the last pixel)
+        addq.l  #1,d3
+        move.w  zs,d7
+        move.w  src_x,d6
+        ext.l   d6
+        sub.l   d6,d0
+        sub.l   d6,d2
+        asl.l   d7,d0
+        asl.l   d7,d2
+        move.w  view_x,d6
+        ext.l   d6
+        add.l   d6,d0
+        add.l   d6,d2
+        move.w  src_y,d6
+        ext.l   d6
+        sub.l   d6,d1
+        sub.l   d6,d3
+        asl.l   d7,d1
+        asl.l   d7,d3
+        move.w  view_y,d6
+        ext.l   d6
+        add.l   d6,d1
+        add.l   d6,d3
+        sub.l   d0,d2                           ; its size
+        sub.l   d1,d3
+        movem.l d0-d3,-(sp)
+        moveq   #TOOLS_W,d1                     ; cut to the picture's area
+        moveq   #0,d2
+        moveq   #0,d3
+        move.w  area_w,d3
+        add.l   #TOOLS_W,d3
+        moveq   #0,d4
+        move.w  area_h,d4
+        rom     ROM_GFXCLIP
+        movem.l (sp)+,d0-d3
+        move.l  d3,d4                           ; x, y, w, h: D1–D4
+        move.l  d2,d3
+        move.l  d1,d2
+        move.l  d0,d1
+        moveq   #C_WHITE,d5
+        rom     ROM_GFXFRAME
+        addq.l  #1,d1
+        addq.l  #1,d2
+        subq.l  #2,d3
+        subq.l  #2,d4
+        move.l  #BLACK,d5
+        rom     ROM_GFXFRAME
+        moveq   #0,d1                           ; the clip all of it again
+        moveq   #0,d2
+        moveq   #0,d3
+        move.w  win_w,d3
+        moveq   #0,d4
+        move.w  win_h,d4
+        rom     ROM_GFXCLIP
+        movem.l (sp)+,d0-d7
+.done:  rts
 
 ; The tools, the one chosen lit, and the colour chosen under them
 draw_tools:
@@ -1470,20 +2041,38 @@ press:  move.l  d1,d5
         cmp.l   #TOOLS_W,d5
         blt     .tools
         bsr     colour_at                       ; → D0
-        bmi.s   .area
+        bmi     .area
         move.w  d0,colour
         bra     redraw
 .area:  cmp.w   area_h,d6
         bge     none
         bsr     to_picture                      ; → D0, D1
         btst    #2,d4                           ; Alt: the colour there taken up
-        bne.s   .pick
+        bne     .pick
         move.w  tool,d2
         cmp.w   #T_PICK,d2
-        beq.s   .pick
+        beq     .pick
         cmp.w   #T_FILL,d2
-        beq.s   .fill
+        beq     .fill
+        cmp.w   #T_BRUSH,d2                     ; the brush: a box drawn round it, taken when let go
+        bne.s   .notgrab
+        move.l  d0,grab_x0
+        move.l  d1,grab_y0
+        move.l  d0,grab_x1
+        move.l  d1,grab_y1
+        move.w  #1,grabbing
+        move.w  #1,dragging
+        bra     redraw
+.notgrab:
         bsr     begin_edit
+        cmp.w   #T_SPRAY,d2
+        bne.s   .notspray
+        move.l  d0,shape_x1
+        move.l  d1,shape_y1
+        move.w  #1,dragging
+        bsr     spray
+        bra     redraw
+.notspray:
         move.l  d0,shape_x0
         move.l  d1,shape_y0
         move.l  d0,shape_x1
@@ -1555,6 +2144,19 @@ drag:   tst.w   dragging
         move.l  d1,d5
         move.l  d2,d6
         bsr     to_picture
+        tst.w   grabbing                        ; the brush's box: to the pointer
+        beq.s   .notgrab
+        move.l  d0,grab_x1
+        move.l  d1,grab_y1
+        bra     redraw
+.notgrab:
+        cmp.w   #T_SPRAY,tool                   ; the spray: each frame, moved or not
+        bne.s   .notspray
+        move.l  d0,shape_x1
+        move.l  d1,shape_y1
+        bsr     spray
+        bra     redraw
+.notspray:
         cmp.l   shape_x1,d0
         bne.s   .moved
         cmp.l   shape_y1,d1
@@ -1578,11 +2180,51 @@ drag:   tst.w   dragging
 ; Each frame: let go, the drawing done; the field's cursor blinks in the window in front
 tick:   move.w  d1,infront
         tst.w   dragging
-        beq.s   .held
+        beq     ghost_tick
         btst    #0,INP+INP_MOUSE_BTN+1
         bne.s   .held
         clr.w   dragging
+        tst.w   grabbing                        ; the brush's box let go: taken, drawn with
+        beq.s   .held
+        clr.w   grabbing
+        bsr     take_brush
+        move.w  #T_PENCIL,tool
+        bra     redraw
 .held:  bra     none
+
+; Not drawing: the brush shown at the pointer (D2, D3) while it is over the picture, drawn again
+; when it moves
+ghost_tick:
+        moveq   #-1,d0                          ; (none)
+        moveq   #-1,d1
+        tst.w   infront
+        beq.s   .where
+        tst.w   asking
+        bne.s   .where
+        tst.w   brush_w
+        beq.s   .where
+        move.w  tool,d4                         ; (the tools that draw with it)
+        cmp.w   #T_FILL,d4
+        beq.s   .where
+        cmp.w   #T_PICK,d4
+        beq.s   .where
+        cmp.w   #T_BRUSH,d4
+        beq.s   .where
+        move.l  d2,d5
+        move.l  d3,d6
+        cmp.l   #TOOLS_W,d5
+        blt.s   .where
+        cmp.w   area_h,d6
+        bge.s   .where
+        bsr     to_picture
+.where: cmp.l   ghost_x,d0
+        bne.s   .moved
+        cmp.l   ghost_y,d1
+        beq     none
+.moved: move.l  d0,ghost_x
+        move.l  d1,ghost_y
+        moveq   #APP_REDRAW,d0                  ; (not the title: nothing changed)
+        rts
 
 ; The wheel: down (Shift: across); with Cmd or Ctrl the zoom
 wheel:  move.w  INP+INP_MODS,d0
@@ -1651,7 +2293,17 @@ key:    move.l  d3,d4
         bne     none
         btst    #1,d4
         bne     none
-        lea     tool_keys,a0
+        lea     brush_keys,a0                   ; the brush's and the spare page's (DPaint's keys)
+        moveq   #M_FLIPX,d0
+.bkey:  move.b  (a0)+,d2
+        beq.s   .tools
+        cmp.b   d2,d1
+        beq.s   .brush
+        addq.w  #1,d0
+        bra.s   .bkey
+.brush: move.w  d0,d1
+        bra     menu_chosen
+.tools: lea     tool_keys,a0
         moveq   #0,d0
 .find:  move.b  (a0)+,d2
         beq.s   .zoom
@@ -1797,8 +2449,49 @@ menu_chosen:
         move.w  d1,d0
         sub.w   #M_TOOL,d0
         cmp.w   #NTOOLS,d0
-        bhs.s   .bar
+        bhs.s   .brush
         move.w  d0,tool
+        bra     redraw
+.brush: cmp.w   #M_FLIPX,d1                     ; the brush turned over, round, larger, smaller, none
+        bne.s   .notfx
+        moveq   #0,d0
+        bsr     flip_brush
+        bra     redraw
+.notfx: cmp.w   #M_FLIPY,d1
+        bne.s   .notfy
+        moveq   #1,d0
+        bsr     flip_brush
+        bra     redraw
+.notfy: cmp.w   #M_ROTATE,d1
+        bne.s   .notrot
+        bsr     rotate_brush
+        bra     redraw
+.notrot:
+        cmp.w   #M_DOUBLE,d1
+        bne.s   .notdbl
+        bsr     double_brush
+        bne     beep_none
+        bra     redraw
+.notdbl:
+        cmp.w   #M_HALVE,d1
+        bne.s   .nothalf
+        bsr     halve_brush
+        bra     redraw
+.nothalf:
+        cmp.w   #M_DOT,d1
+        bne.s   .notdot
+        clr.w   brush_w
+        bra     redraw
+.notdot:
+        cmp.w   #M_SWAP,d1                      ; the spare page
+        bne.s   .notswap
+        bsr     swap_page
+        bra     redraw
+.notswap:
+        cmp.w   #M_TOSPARE,d1
+        bne.s   .bar
+        bsr     to_spare
+        move.l  #txt_copied,msg
         bra     redraw
 .bar:
         cmp.w   #M_SAVE,d1
@@ -2831,6 +3524,37 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_zoomout
         dc.w    M_CLEAR
         dc.l    txt_m_clear
+        dc.w    0
+        dc.l    0
+        dc.w    MENU_SUB
+        dc.l    brush_menu
+        dc.w    M_SWAP
+        dc.l    txt_m_swap
+        dc.w    M_TOSPARE
+        dc.l    txt_m_tospare
+        dc.w    -1
+
+; The brush's submenu
+brush_menu:
+        dc.l    txt_m_brush
+        dc.w    M_TOOL+T_BRUSH
+        dc.l    txt_m_grab
+        dc.w    0
+        dc.l    0
+        dc.w    M_FLIPX
+        dc.l    txt_m_flipx
+        dc.w    M_FLIPY
+        dc.l    txt_m_flipy
+        dc.w    M_ROTATE
+        dc.l    txt_m_rotate
+        dc.w    M_DOUBLE
+        dc.l    txt_m_double
+        dc.w    M_HALVE
+        dc.l    txt_m_halve
+        dc.w    0
+        dc.l    0
+        dc.w    M_DOT
+        dc.l    txt_m_dot
         dc.w    -1
 
 ; Its menu at the pointer (APP_POPUP)
@@ -2844,6 +3568,8 @@ popup:  dc.w    M_UNDO
         dc.l    txt_m_take
         dc.w    MENU_SUB
         dc.l    tool_menu
+        dc.w    MENU_SUB
+        dc.l    brush_menu
         dc.w    0
         dc.l    0
         dc.w    M_ZOOMIN
@@ -2871,6 +3597,10 @@ tool_menu:
         dc.l    txt_m_fill
         dc.w    M_TOOL+7
         dc.l    txt_m_pick
+        dc.w    M_TOOL+8
+        dc.l    txt_m_spray
+        dc.w    M_TOOL+9
+        dc.l    txt_m_grab
         dc.w    -1
 
 ; Print's submenu
@@ -2894,11 +3624,14 @@ new_sizes:
 
 tool_names:
         dc.l    txt_t_pencil,txt_t_line,txt_t_rect,txt_t_frect,txt_t_oval,txt_t_foval,txt_t_fill,txt_t_pick
+        dc.l    txt_t_spray,txt_t_brush
 
 ; NovaOS's greys (and the cube's black), dark to light: two columns of six
 greys:  dc.b    76,7,40,6,23,22,18,5,16,21,12,2
 tool_keys:
-        dc.b    "plrRoOfi",0
+        dc.b    "plrRoOfisb",0
+brush_keys:                                     ; (M_FLIPX on: x y z H h . j J)
+        dc.b    "xyzHh.jJ",0
 png_sig:
         dc.b    $89,"PNG",13,10,26,10
 
@@ -2948,6 +3681,20 @@ txt_t_oval:     dc.b    "Oval",0
 txt_t_foval:    dc.b    "Filled oval",0
 txt_t_fill:     dc.b    "Fill",0
 txt_t_pick:     dc.b    "Picker",0
+txt_t_spray:    dc.b    "Spray",0
+txt_t_brush:    dc.b    "Take a brush",0
+txt_m_spray:    dc.b    "Spray",9,"S",0
+txt_m_grab:     dc.b    "Take a Brush",9,"B",0
+txt_m_brush:    dc.b    "Brush",0
+txt_m_flipx:    dc.b    "Flip Horizontally",9,"X",0
+txt_m_flipy:    dc.b    "Flip Vertically",9,"Y",0
+txt_m_rotate:   dc.b    "Rotate 90",$C2,$B0,9,"Z",0
+txt_m_double:   dc.b    "Double",9,"Shift+H",0
+txt_m_halve:    dc.b    "Halve",9,"H",0
+txt_m_dot:      dc.b    "A Pixel Again",9,".",0
+txt_m_swap:     dc.b    "Swap with the Spare Page",9,"J",0
+txt_m_tospare:  dc.b    "Copy to the Spare Page",9,"Shift+J",0
+txt_copied:     dc.b    "Copied to the spare page",0
 txt_saved:      dc.b    "Saved",0
 txt_exported:   dc.b    "Exported",0
 txt_notsaved:   dc.b    "Could not be saved",0
@@ -3040,6 +3787,28 @@ area_h:         ds.w    1
 win_w:          ds.w    1
 win_h:          ds.w    1
 tool:           ds.w    1
+brush:          ds.l    1                       ; the brush (in room): brush_w × brush_h, 0 see-through …
+brush_tmp:      ds.l    1                       ; … room to turn it in …
+brush_w:        ds.w    1                       ; … its size (0: a pixel, no brush)
+brush_h:        ds.w    1
+grabbing:       ds.w    1                       ; a box drawn round the brush to be taken …
+grab_x0:        ds.l    1                       ; … from …
+grab_y0:        ds.l    1
+grab_x1:        ds.l    1                       ; … to
+grab_y1:        ds.l    1
+seed:           ds.l    1                       ; the spray's
+ghost_x:        ds.l    1                       ; the pixel the brush is shown at (−1: none) …
+ghost_y:        ds.l    1
+ghost_left:     ds.l    1                       ; … its left in the window
+spare:          ds.l    1                       ; the spare page (in room): its pixels …
+spare_w:        ds.w    1                       ; … its size (0: none yet) …
+spare_h:        ds.w    1
+spare_frames:   ds.w    1
+spare_mod:      ds.w    1                       ; … its changes …
+spare_zs:       ds.w    1                       ; … its view …
+spare_sx:       ds.w    1
+spare_sy:       ds.w    1
+spare_keep:     ds.b    PATH                    ; … and its file's path
 colour:         ds.w    1
 ubase:          ds.w    1                       ; the oldest step kept …
 ucount:         ds.w    1                       ; … the steps to undo …

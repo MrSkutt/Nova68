@@ -741,8 +741,14 @@ tick_apps:
         seq     d1
         and.l   #1,d1
         moveq   #EV_TICK,d0
-        moveq   #0,d2
-        moveq   #0,d3
+        move.w  mouse_x,d2                      ; the pointer, in its contents (perhaps outside them)
+        sub.w   W_X(a3),d2
+        subq.w  #1,d2
+        ext.l   d2
+        move.w  mouse_y,d3
+        sub.w   W_Y(a3),d3
+        sub.w   #TITLE_H,d3
+        ext.l   d3
         bsr     app_event
         bsr     app_answer
 .next:  lea     W_SIZE(a3),a3

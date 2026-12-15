@@ -111,7 +111,7 @@ public class AppMenuTests
             s.Choose(150, 60, 2, 1);                                    // Take This Colour
             Assert.Equal(76 + 150, s.M.Bus.Read16(s.App + (uint)sym["colour"]));
             var (top, left) = NovaOSTests.FrontOrigin(s.M);             // Tool → Fill, in its submenu
-            int x = left + 150, y = top + 60;
+            int x = left + 150, y = top + 12;                           // (high enough for its 10 tools below it)
             s.M.Input.MouseMove(x, y); s.Frames(30);
             s.M.Input.MouseButton(1, true); s.Frames(3);
             s.M.Input.MouseButton(1, false); s.Frames(5);

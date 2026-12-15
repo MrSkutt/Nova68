@@ -246,7 +246,8 @@ EV_PRESS        equ     2               ; pressed: D1 = x, D2 = y in its content
                                         ;   the second click of a double-click)
 EV_KEY          equ     3               ; its window in front: D1 = a character typed, or 0 and D2 = a key
                                         ;   (KEY_…), D3 = MOD_…: Cmd+W and Cmd+M stay NovaOS's
-EV_TICK         equ     4               ; once a frame: D1 = 1 if its window is in front
+EV_TICK         equ     4               ; once a frame: D1 = 1 if its window is in front, D2, D3 = the
+                                        ;   pointer in its contents (its first window's; perhaps outside them)
 EV_CLOSE        equ     5               ; its window closes (it may answer APP_STAY, and ask first)
 EV_FILE         equ     6               ; a file given to it: D1 = its path ("/Music/song.mod"), D2 = 0 opened
                                         ;   with it (a double-click), 1 dropped on its window (a folder's path

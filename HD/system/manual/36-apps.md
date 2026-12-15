@@ -78,7 +78,7 @@ NovaOS calls the event routine with D0 = what happened, D1, D2 and D3 its values
 | `EV_DRAW` (1) | Draw your contents | Their width, height |
 | `EV_PRESS` (2) | Pressed in its contents | x, y in them; D3 = the keys held (`MOD_SHIFT`, `MOD_CTRL`, `MOD_ALT`, `MOD_CMD`) and `MOD_DOUBLE` for a double-click's second click; `MOD_RIGHT` for the right button or a Ctrl+click (with `APPF_RIGHT`) |
 | `EV_KEY` (3) | With its window in front: a character typed, or a key pressed | D1 = the character (Unicode), or 0 and D2 = the key (`KEY_…`); D3 = the keys held. Cmd+W and Cmd+M stay NovaOS's |
-| `EV_TICK` (4) | A frame has gone | D1 = 1 if its window is in front |
+| `EV_TICK` (4) | A frame has gone | D1 = 1 if its window is in front; D2, D3 = the pointer in its contents (perhaps outside them): Paint shows its brush there |
 | `EV_CLOSE` (5) | Its window closes | – (answer `APP_STAY` to keep it open and ask first) |
 | `EV_FILE` (6) | A file given to it | D1 = its path from the drive's top (`"/Music/song.mod"`), D2 = 0 opened with it, 1 dropped on its window (a folder's path ends with `/`); D3 = a line to show (from 1), or 0 |
 | `EV_SCROLL` (7) | The wheel turned over its window | D1 = steps, more than 0 down; D2, D3 = the pointer in its contents |

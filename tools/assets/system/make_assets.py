@@ -539,7 +539,7 @@ def icon_printer():
 
 def paint_tools():
     """Paint's tools, 16 × 16 each: pencil, line, rectangle, filled rectangle, oval, filled oval,
-    fill, picker."""
+    fill, picker, spray, the brush taken from the picture."""
     def pencil():
         p = Pic(16, 16)
         for t in range(2, 10):
@@ -578,7 +578,21 @@ def paint_tools():
         p.rect(10, 3, 3, 3, 'text'); p.put(13, 2, 'text'); p.put(12, 2, 'text'); p.put(13, 3, 'text')
         p.put(9, 6, 'text'); p.put(10, 7, 'text')
         return p
-    return [pencil(), line(), rect(False), rect(True), oval(False), oval(True), fill(), picker()]
+    def spray():
+        p = Pic(16, 16)
+        p.rect(3, 7, 6, 8, 'metal1')
+        p.line(3, 7, 3, 14, 'text'); p.line(8, 7, 8, 14, 'text'); p.line(3, 14, 8, 14, 'text')
+        p.rect(4, 5, 4, 2, 'text'); p.put(5, 4, 'text')
+        for x, y in ((11, 2), (13, 4), (10, 5), (14, 7), (12, 6), (11, 9), (13, 10), (14, 3)): p.put(x, y, 'spin0')
+        return p
+    def brush():
+        p = Pic(16, 16)
+        p.rect(4, 5, 8, 6, 'spin0')
+        p.disc(8, 8, 2.2, 'sun')
+        for t in range(1, 15, 2):
+            p.put(t, 1, 'text'); p.put(t + 1, 14, 'text'); p.put(1, t + 1, 'text'); p.put(14, t, 'text')
+        return p
+    return [pencil(), line(), rect(False), rect(True), oval(False), oval(True), fill(), picker(), spray(), brush()]
 
 def icon_doc(kind):
     p = page()
