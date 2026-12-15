@@ -342,6 +342,15 @@ public class BrowserTests
             Assert.Equal(("a.b/x", (string?)null), net.Asked[^1]);
             Assert.Equal("First", Title());
 
+            // The right button on a link: its menu (APP_POPUP), Copy Address chosen (EV_MENU)
+            int lx = left + 35, ly = top + 32 + 34 + 5;
+            m.Input.MouseMove(lx, ly); Frames(30);
+            m.Input.MouseButton(1, true); Frames(3);
+            m.Input.MouseButton(1, false); Frames(5);               // (let go where pressed: it stays)
+            Click(lx + 20, ly + 3 + 17 + 17 + 7 + 8);               // Open, Download As..., a line, Copy Address
+            Assert.Equal("gemini://a.b/next", Encoding.UTF8.GetString(m.Host.Clipboard));
+            Assert.Equal("First", Title());
+
             Click(left + 35, top + 32 + 34 + 5);                    // its first link
             Frames(10);
             Assert.Equal("Second", Title());

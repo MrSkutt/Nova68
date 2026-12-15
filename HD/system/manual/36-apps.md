@@ -26,7 +26,7 @@ An app is built as any program, and starts with this header. In NovaOS a double-
         dc.l    0               ; APP_ICON: its icon, or 0 for NovaOS's
         dc.l    0               ; APP_MENU: its menu in the menu bar, or 0
         dc.l    0               ; APP_KEEP: what NovaOS keeps for it, or 0
-        dc.l    0               ; APP_FLAGS: APPF_SIZE, APPF_DOCS, APPF_FILLS
+        dc.l    0               ; APP_FLAGS: APPF_SIZE, APPF_DOCS, APPF_FILLS, APPF_RIGHT
 ```
 
 The title is read each time the title bar is drawn, so an app may change it: the player shows the song that plays there.
@@ -76,7 +76,7 @@ NovaOS calls the event routine with D0 = what happened, D1, D2 and D3 its values
 | --- | --- | --- |
 | `EV_OPEN` (0) | Its window opened | D1 = 1 when NovaOS starts again with it, what it kept back in its `APP_KEEP`; D2 = NovaOS's information (below) |
 | `EV_DRAW` (1) | Draw your contents | Their width, height |
-| `EV_PRESS` (2) | Pressed in its contents | x, y in them; D3 = the keys held (`MOD_SHIFT`, `MOD_CTRL`, `MOD_ALT`, `MOD_CMD`) and `MOD_DOUBLE` for a double-click's second click |
+| `EV_PRESS` (2) | Pressed in its contents | x, y in them; D3 = the keys held (`MOD_SHIFT`, `MOD_CTRL`, `MOD_ALT`, `MOD_CMD`) and `MOD_DOUBLE` for a double-click's second click; `MOD_RIGHT` for the right button or a Ctrl+click (with `APPF_RIGHT`) |
 | `EV_KEY` (3) | With its window in front: a character typed, or a key pressed | D1 = the character (Unicode), or 0 and D2 = the key (`KEY_…`); D3 = the keys held. Cmd+W and Cmd+M stay NovaOS's |
 | `EV_TICK` (4) | A frame has gone | D1 = 1 if its window is in front |
 | `EV_CLOSE` (5) | Its window closes | – (answer `APP_STAY` to keep it open and ask first) |
@@ -86,7 +86,7 @@ NovaOS calls the event routine with D0 = what happened, D1, D2 and D3 its values
 | `EV_DRAG` (9) | Each frame the button is held after a press in it | D1, D2 = the pointer (outside its contents too) |
 | `EV_LEAVE` (10) | NovaOS makes way for a program, or starts again | – (save what must be saved) |
 
-The answer is bits: `APP_REDRAW` (1) to be drawn again (an `EV_DRAW` follows), `APP_CLOSE` (2) to close its window, `APP_STAY` (4) to keep it open when it closes, `APP_RUN` (8) to run the program A0 names (a source is built first, an app opened), `APP_RELOAD` (16) when it has saved or made a file, so that NovaOS's folder windows read their folders again and show it, `APP_OPEN` (32) to open the file or folder A0 names as a double-click would (a folder in a window of its own, `/` the drive's), `APP_EDIT` (64) to open the file A0 names as text, in the editor, `APP_QUIT` (128) to close window A0 (its number) as its close button does (an app is asked first, `EV_CLOSE`), `APP_FRONT` (256) to bring window A0 to the front, out of the Dock, `APP_LINE` (512) with `APP_EDIT` to show line A1 (from 1) of the text, or 0, `APP_REDRAWALL` (4096) for all its windows to be drawn again, `APP_RESIZE` (1024) for its window's contents to be the size A1 tells (its width in the upper word, its height in the lower; as large as the screen has room for, the window moved so that all of it is on the screen), drawn whole; this one an app may also answer to `EV_OPEN`. The terminal (`system/apps/terminal.s`) answers so to its `run`, `open` and `edit`, the activity monitor to its Close and Show, Find to a line found in a text.
+The answer is bits: `APP_REDRAW` (1) to be drawn again (an `EV_DRAW` follows), `APP_CLOSE` (2) to close its window, `APP_STAY` (4) to keep it open when it closes, `APP_RUN` (8) to run the program A0 names (a source is built first, an app opened), `APP_RELOAD` (16) when it has saved or made a file, so that NovaOS's folder windows read their folders again and show it, `APP_OPEN` (32) to open the file or folder A0 names as a double-click would (a folder in a window of its own, `/` the drive's), `APP_EDIT` (64) to open the file A0 names as text, in the editor, `APP_QUIT` (128) to close window A0 (its number) as its close button does (an app is asked first, `EV_CLOSE`), `APP_FRONT` (256) to bring window A0 to the front, out of the Dock, `APP_LINE` (512) with `APP_EDIT` to show line A1 (from 1) of the text, or 0, `APP_REDRAWALL` (4096) for all its windows to be drawn again, `APP_POPUP` (2048) for a menu at the pointer (see below), `APP_RESIZE` (1024) for its window's contents to be the size A1 tells (its width in the upper word, its height in the lower; as large as the screen has room for, the window moved so that all of it is on the screen), drawn whole; this one an app may also answer to `EV_OPEN`. The terminal (`system/apps/terminal.s`) answers so to its `run`, `open` and `edit`, the activity monitor to its Close and Show, Find to a line found in a text.
 
 **NovaOS's information.** `EV_OPEN` gives in D2 the address of what NovaOS tells about itself (`NI_…` in `nova68.i`), which it keeps up to date: `"NOSI"` and its version (3), the CPU's share of each of the last 128 seconds (`NI_HISTORY`, a ring, `NI_HISTORY_AT` its newest, $FF for the seconds before NovaOS started) and of the last second (`NI_CPU`, in tenths of a percent: all the CPU did, interrupts too, from the cycles it waited in `STOP`, `SYS_IDLE_COUNT`), the RAM's size, NovaOS's memory and the apps' pool (`NI_SYSTEM`, `NI_SYSSIZE`, `NI_POOL`, `NI_POOLSIZE`), the frames it has drawn, and an entry for each window (`NI_LIST`, window *n* the *n*th, `WI_SIZE` each): its kind (`WK_FOLDER`, `WK_APP`, `WK_PICTURE`, `WK_OTHER`, 0 not open), whether it is in front or in the Dock (`WF_…`), an app's room and its size, the bytes of the blocks it asked for (`WI_BLOCKS`), its app's share of the CPU in the last second, and its title; and the apps' blocks, where each is (`NI_BLOCKS`, `NI_BLOCKCOUNT` of them, `BI_ADDR` and `BI_LEN`). An app's share NovaOS measures with the beam (`VID_BEAM`) and the frame counter, around each call of it. The activity monitor (`system/apps/monitor.s`) shows it all.
 
@@ -158,6 +158,21 @@ The format, big-endian: `"NFRM"`, version (1), width, height, the controls' coun
 `APP_MENU` points to a menu: its title, then its items as NovaOS's own are, an id word (1 on) and its text (a tab before its keys), a `0, 0` for a line, and `-1` after the last. NovaOS shows it after its own menus while the app's window is in front, and gives a choice as `EV_MENU`. NovaOS's Edit menu comes as keys: Cmd+Z, Shift+Cmd+Z, Cmd+X, C, V and A.
 
 With `APPF_SIZE` in `APP_FLAGS` its window can be sized and zoomed; `EV_DRAW` gives its size. With `APPF_DOCS` a file opened with it opens a window of its own, or brings forward the one that has it. With `APPF_FILLS` the app fills all its contents itself when it draws (the terminal's are dark), and NovaOS does not make them white first.
+
+**The right button.** With `APPF_RIGHT` the right button (and a Ctrl+click) in the app's contents is the app's own: it comes as `EV_PRESS` with `MOD_RIGHT` in D3 (without it, NovaOS shows its window menu, Close and Minimize). To any event an app may answer `APP_POPUP` with A0 = a menu's items, as `APP_MENU`'s are after its title (id, text …, `-1`): NovaOS opens it at the pointer, and an item chosen comes as `EV_MENU`, as from its menu in the bar. Opened from a right press, the item the button is let go on is chosen, as NovaOS's own menus are; let go where it was pressed, the menu stays to be clicked. The browser does so: a link's menu has Open, Download As… and Copy Address, the page's Back, Reload and Copy Page Address.
+
+```
+press:  btst    #5,d3                   ; MOD_RIGHT
+        beq.s   .left
+        lea     my_popup,a0
+        move.l  #APP_POPUP,d0
+        rts
+…
+my_popup:
+        dc.w    1
+        dc.l    txt_copy
+        dc.w    -1
+```
 
 `APP_KEEP` points to 256 bytes (`APP_KEEPSIZE`) that NovaOS keeps with its window in `novaos.cfg`, and puts back when it starts again, after a program, a reset or a new screen size (`EV_OPEN`, D1 = 1). They start with the file it shows (`"/notes/a.txt"`), so that NovaOS knows which window has a file.
 

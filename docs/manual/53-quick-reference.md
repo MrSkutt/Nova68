@@ -592,6 +592,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `APP_KEEPSIZE` | `256` |  |
 | `APPF_SIZE` | `1` | its window can be sized and zoomed (EV_DRAW gives its size) |
 | `APPF_DOCS` | `2` | a window for each file: a file opened with it opens one of its own, |
+| `APPF_RIGHT` | `8` | the right button (and Ctrl+click) in its contents is its own: |
 | `APPF_FILLS` | `4` | it fills all its contents itself (EV_DRAW): NovaOS does not make |
 | `EV_OPEN` | `0` | its window opened: D1 = 1 when NovaOS starts again with it, what |
 | `EV_DRAW` | `1` | draw your contents: D1 = width, D2 = height |
@@ -609,6 +610,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `MOD_ALT` | `4` |  |
 | `MOD_CMD` | `8` |  |
 | `MOD_DOUBLE` | `16` | (EV_PRESS) the second click of a double-click |
+| `MOD_RIGHT` | `32` | (EV_PRESS) the right button, or a Ctrl+click (APPF_RIGHT) |
 | `APP_REDRAW` | `1` | draw me again (EV_DRAW) |
 | `APP_CLOSE` | `2` | close my window |
 | `APP_STAY` | `4` | (to EV_CLOSE) not yet: my window stays open, in front |
@@ -620,6 +622,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `APP_FRONT` | `256` | bring window A0 (its number) to the front, out of the Dock |
 | `APP_LINE` | `512` | (with APP_EDIT) A1 = the line to show, from 1 |
 | `APP_RESIZE` | `1024` | my window's contents this size: A1 = the width in its upper word, the |
+| `APP_POPUP` | `2048` | a menu at the pointer: A0 = its items, as APP_MENU's after its title |
 | `APP_REDRAWALL` | `4096` | all my windows drawn again (EV_DRAW, each its D4) |
 | `NI_MAGIC` | `0` | L  "NOSI" |
 | `NI_VERSION` | `4` | W  3 |

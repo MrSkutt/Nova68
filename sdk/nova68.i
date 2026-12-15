@@ -223,6 +223,8 @@ APP_KEEPSIZE    equ     256
 APPF_SIZE       equ     1               ; its window can be sized and zoomed (EV_DRAW gives its size)
 APPF_DOCS       equ     2               ; a window for each file: a file opened with it opens one of its own,
                                         ;   or brings forward the one whose APP_KEEP names it
+APPF_RIGHT      equ     8               ; the right button (and Ctrl+click) in its contents is its own:
+                                        ;   EV_PRESS with MOD_RIGHT (without it, NovaOS's window menu)
 APPF_FILLS      equ     4               ; it fills all its contents itself (EV_DRAW): NovaOS does not make
                                         ;   them white first
 ; What happened (D0); D4 = the window it happened in: its number in the app, 0 its first (an app may
@@ -250,6 +252,7 @@ MOD_CTRL        equ     2
 MOD_ALT         equ     4
 MOD_CMD         equ     8
 MOD_DOUBLE      equ     16              ; (EV_PRESS) the second click of a double-click
+MOD_RIGHT       equ     32              ; (EV_PRESS) the right button, or a Ctrl+click (APPF_RIGHT)
 ; Its answer (D0): bits
 APP_REDRAW      equ     1               ; draw me again (EV_DRAW)
 APP_CLOSE       equ     2               ; close my window
@@ -266,6 +269,9 @@ APP_FRONT       equ     256             ; bring window A0 (its number) to the fr
 APP_LINE        equ     512             ; (with APP_EDIT) A1 = the line to show, from 1
 APP_RESIZE      equ     1024            ; my window's contents this size: A1 = the width in its upper word, the
                                         ;   height in its lower (to EV_OPEN too); drawn whole
+APP_POPUP       equ     2048            ; a menu at the pointer: A0 = its items, as APP_MENU's after its title
+                                        ;   (id.w, text.l …, −1.w); the one chosen comes as EV_MENU. Held
+                                        ;   from a right press, an item let go on is chosen
 APP_REDRAWALL   equ     4096            ; all my windows drawn again (EV_DRAW, each its D4)
 
 ; NovaOS's information for apps: EV_OPEN gives its address (D2); NovaOS keeps it up to date, every

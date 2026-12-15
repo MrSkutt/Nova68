@@ -1901,6 +1901,7 @@ open_volume:
         clr.w   ctx_flip
         move.w  #VOL_MENU_W,ctx_minw
         clr.w   ctx_held
+        clr.w   ctx_app
         moveq   #MENUS,d0
         jsr     open_menu
         move.w  #1,vol_open
@@ -5247,7 +5248,57 @@ app_answer:
         beq.s   .done
         bsr     redraw_app
         st      dirty
-.done:  movem.l (sp)+,d0-d1/d7/a0
+.done:  btst    #11,d0                          ; (a menu at the pointer, over what it drew: APP_POPUP)
+        beq.s   .out
+        tst.w   W_FLAGS(a3)
+        beq.s   .out
+        bsr     app_popup
+.out:   movem.l (sp)+,d0-d1/d7/a0
+        rts
+
+; The menu an app asked for (APP_POPUP, app_a0 its items, as its menu's) opened at the pointer: an
+; item chosen is given to it (EV_MENU)
+app_popup:
+        movem.l d0,-(sp)
+        tst.w   menu_open                       ; (one open: shut first)
+        bmi.s   .open
+        moveq   #-1,d0
+        bsr     open_menu
+.open:  move.l  app_a0,ctx_items
+        move.w  mouse_x,ctx_at_x
+        move.w  mouse_y,ctx_at_y
+        clr.w   ctx_flip
+        clr.w   ctx_minw
+        clr.w   ctx_held
+        move.w  #1,ctx_app
+        moveq   #MENUS,d0
+        bsr     open_menu
+        st      dirty
+        movem.l (sp)+,d0
+        rts
+
+; App window A3 pressed with the right button, or a Ctrl+click, at D0, D1 (from the window's top
+; left), D6 which: EV_PRESS with MOD_RIGHT; a menu it asks for (APP_POPUP) held as the button is
+app_rpress:
+        movem.l d0-d3,-(sp)
+        moveq   #15,d3
+        and.w   INP+INP_MODS,d3
+        or.w    #MOD_RIGHT,d3
+        subq.w  #1,d0                           ; in its contents
+        sub.w   #TITLE_H,d1
+        ext.l   d0
+        ext.l   d1
+        move.l  d1,d2
+        move.l  d0,d1
+        moveq   #EV_PRESS,d0
+        bsr     app_event
+        bsr     app_answer
+        cmp.w   #MENUS,menu_open
+        bne.s   .done
+        tst.w   ctx_app
+        beq.s   .done
+        move.w  d6,ctx_held
+.done:  movem.l (sp)+,d0-d3
         rts
 
 ; Each window of window A3's app drawn again (APP_REDRAWALL)
@@ -7127,6 +7178,11 @@ press:  movem.l d0-d7/a0-a3,-(sp)
         move.w  d2,d0
         cmp.w   #APP_SLOT,d3                    ; the app's menu: its item given to it
         beq.s   .appmenu
+        cmp.w   #MENUS,d3                       ; (and one it asked for at the pointer)
+        bne.s   .action
+        tst.w   ctx_app
+        bne.s   .appmenu
+.action:
         bsr     do_action
         bra     .done
 .appmenu:
@@ -7458,6 +7514,7 @@ press:  movem.l d0-d7/a0-a3,-(sp)
 context_press:
         movem.l d0-d7/a0-a3,-(sp)
         move.w  d0,d6
+        clr.w   ctx_app
         tst.w   menu_open                       ; a menu open: shut first
         bmi.s   .nomenu
         moveq   #-1,d0
@@ -7511,6 +7568,16 @@ context_press:
         beq     .done
         cmp.w   #TITLE_H,d1                     ; the title bar: Close
         blt     .show
+        cmp.w   #KIND_APP,d2                    ; an app that takes the right button (APPF_RIGHT):
+        bne.s   .notapp                         ; the press its own, a menu if it asks for one
+        move.l  d0,d4
+        bsr     app_flags
+        exg     d0,d4
+        btst    #3,d4
+        beq     .show
+        bsr     app_rpress
+        bra     .done
+.notapp:
         cmp.w   #KIND_FOLDER,d2
         bne     .show
         bsr     entry_at                        ; a folder: the icon under the pointer chosen
@@ -7569,7 +7636,11 @@ context_release:
         moveq   #-1,d0
         bsr     open_menu
         move.w  d2,d0
+        tst.w   ctx_app                         ; (an app's menu: its item given to it)
+        bne.s   .app
         bsr     do_action
+        bra.s   .done
+.app:   bsr     app_menu_event
 .done:  movem.l (sp)+,d0-d2
         rts
 
@@ -14130,6 +14201,7 @@ buttons:    ds.w    1
 rbutton:    ds.w    1                           ; the right button, as it was
 ctx_held:   ds.w    1                           ; a menu at the pointer opened by a button held: 2 the right, 1 Ctrl+click
 ctx_items:  ds.l    1                           ; its items
+ctx_app:    ds.w    1                           ; its items an app's (APP_POPUP): given to it
 hist_tmp:   ds.b    PATH_MAX                    ; (a folder window's path, kept a moment)
 fclip_has:  ds.w    1                           ; a file cut or copied, to be pasted:
 fclip_move: ds.w    1                           ; (1 cut: moved)
