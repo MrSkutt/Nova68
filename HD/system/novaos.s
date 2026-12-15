@@ -280,8 +280,9 @@ APP_GAP         equ     16                      ; the room between NovaOS's menu
 APPS_MAX        equ     64                      ; the apps the Apps menu lists, at most
 KINDS           equ     7                       ; the kinds it sorts them into (APPF_KIND: 1–7) …
 KIND_BASIC      equ     8                       ; … and Basic's apps (/examples/apps/) …
-KIND_DEMOS      equ     9                       ; … and the demos (/examples/demos.txt)
-KINDS_ALL       equ     9
+KIND_BASICPRG   equ     9                       ; … Basic's programs (/examples/basic/) …
+KIND_DEMOS      equ     10                      ; … and the demos (/examples/demos.txt)
+KINDS_ALL       equ     10
 DEMOS_MAX       equ     2048                    ; demos.txt, at most
 ACT_NOAPPS      equ     99                      ; (its item when there are none)
 ACT_APP0        equ     100                     ; its items: an app opened
