@@ -65,7 +65,7 @@ The machine has a 9-pin dot matrix printer (see System: HOST_PRNWRITE). Its prin
 | Statement | What it does |
 |---|---|
 | `LPRINT …` | Prints on the printer, as `PRINT` does on the screen; `,` a tab, `;` none after it. `CHR$(27)` sends the printer's codes: `LPRINT CHR$(27); "E"; "bold"; CHR$(27); "F"` |
-| `LPRINT END ["name"]` | What `LPRINT` has sent printed now, as `/Printouts/name.pdf` (`Printout` without one; `name 2` … if it is there). The program's end does it too |
+| `LPRINT END ["name"]` | What `LPRINT` has sent printed now, as `/Printouts/name.pdf` (`Printout` without one; `name 2` … if it is there). The program's end does it too. In an app (`APP`) the printout is named as its window without a name, and opens in the Printer to be watched, as the editor's do |
 
 ```
 LPRINT CHR$(27); "W1"; "SCORES"; CHR$(27); "W0"

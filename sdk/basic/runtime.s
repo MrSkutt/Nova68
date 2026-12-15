@@ -350,9 +350,26 @@ rt_lprint_end:
         tst.l   rt_lprinted
         beq.s   .none
         clr.l   rt_lprinted
-        move.l  a0,HOST+HOST_ARG0
         clr.l   HOST+HOST_ARG1
+        tst.l   rt_app                  ; an app: named as its window (without a name), and watched
+        beq.s   .end                    ; in the Printer after this event (rt_app_answer)
+        cmpa.l  #0,a0
+        bne.s   .named
+        lea     rt_app_title,a0
+.named: move.l  #rt_lprn_path,HOST+HOST_ARG1
+.end:   move.l  a0,HOST+HOST_ARG0
         move.l  #HOST_PRNEND,HOST+HOST_CMD
+        tst.l   rt_app
+        beq.s   .none
+        tst.l   HOST+HOST_RESULT
+        bmi.s   .none
+        lea     rt_lprn_path,a0         ; (its .prn beside the PDF)
+.find:  tst.b   (a0)+
+        bne.s   .find
+        move.b  #'p',-4(a0)
+        move.b  #'r',-3(a0)
+        move.b  #'n',-2(a0)
+        move.l  #1,rt_lprn_open
 .none:  rts
 
 ; The character D0 (0–255) into the file of PRINT #
@@ -360,7 +377,7 @@ rt_fputc:
         lea     rt_fbyte,a2
         move.b  d0,(a2)
         moveq   #1,d0
-        bra.s   rt_fbytes
+        bra     rt_fbytes
 
 ; A4 = an entry → D0 = its next byte, or −1 at the end
 rt_fgetc:
