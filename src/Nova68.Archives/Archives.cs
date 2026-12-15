@@ -13,9 +13,13 @@ using SharpCompress.Readers;
 namespace Nova68.Archives;
 
 /// <summary>
-/// NovaOS's archives: LHA read here (<see cref="Lha"/>), zip, 7z, rar, tar (also .gz, .bz2, .xz,
-/// .lz, .zst), gz, arc, arj and ace by SharpCompress, and a file packed alone in bzip2, xz, lzip or
-/// compress (.Z). Made: zip, tar, tar.gz and gz. A Mac's own files (__MACOSX, ._…) are left out.
+/// NovaOS's archives: LHA, LZX, zoo and the old computers' disks read here (<see cref="Lha"/>,
+/// <see cref="Lzx"/>, <see cref="Zoo"/>; the Amiga's ADF and DMS, <see cref="Adf"/> and
+/// <see cref="Dms"/>; the Atari ST's .ST and .MSA, <see cref="AtariDisk"/>), zip, 7z, rar, tar (also
+/// .gz, .bz2, .xz, .lz, .zst), gz, arc, arj and ace by SharpCompress, and a file packed alone in
+/// bzip2, xz, lzip or compress (.Z). A packed disk (DMS, MSA) shows its files and the whole disk
+/// beside them, unpacked (.adf, .st). Made: zip, tar, tar.gz and gz. A Mac's own files (__MACOSX,
+/// ._…) are left out.
 /// </summary>
 public sealed class Archives : IArchives
 {
@@ -30,6 +34,7 @@ public sealed class Archives : IArchives
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
         Directory.CreateDirectory(root);
         var written = 0;
+        InvalidDataException? damaged = null;
         var ok = Walk(fullPath, (entry, open) =>
         {
             if (wanted is not null && !wanted(entry.Path)) return true;
@@ -42,14 +47,22 @@ public sealed class Archives : IArchives
             }
             if (Directory.Exists(target) || File.Exists(target) && !replace) return true;
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            Stream from;
+            try { from = open!(); }
+            catch (InvalidDataException e)                      // (one that cannot be read: the rest still)
+            {
+                damaged ??= e;
+                return true;
+            }
+            using (from)
             using (var to = File.Create(target))
-            using (var from = open!())
                 from.CopyTo(to);
             if (entry.Time > DateTime.UnixEpoch) File.SetLastWriteTimeUtc(target, entry.Time);
             written++;
             return true;
         }, open: true);
         if (!ok) throw new InvalidDataException("not an archive this reads");
+        if (damaged is not null) throw damaged;
         return written;
     }
 
@@ -72,6 +85,17 @@ public sealed class Archives : IArchives
             return true;
         }
 
+        // LZX, zoo and the disks: read here, whole
+        if (OldFiles(fullPath, head) is { } old)
+        {
+            foreach (var f in old)
+            {
+                var entry = new ArchiveEntry(f.Path, f.Size, f.Time, f.IsFolder, f.Packed);
+                if (!see(entry, open && !f.IsFolder ? () => new MemoryStream(f.Bytes()) : null)) break;
+            }
+            return true;
+        }
+
         // Read where it pleases (zip, 7z, rar, gz, tar), or else from start to end (a tar packed, arc …)
         try
         {
@@ -80,6 +104,8 @@ public sealed class Archives : IArchives
             {
                 // (a .gz made with no name in it: the file's own, without .gz)
                 var key = string.IsNullOrEmpty(e.Key) && archive.Entries.Count() == 1 ? Path.GetFileNameWithoutExtension(fullPath) : e.Key;
+                if (key == Path.GetFileNameWithoutExtension(fullPath) && Path.GetExtension(fullPath).Equals(".adz", StringComparison.OrdinalIgnoreCase))
+                    key += ".adf";                                  // (an .adz: an Amiga disk, gzipped)
                 if (Name(key) is not { } name) continue;
                 var entry = new ArchiveEntry(name, e.Size, e.LastModifiedTime?.ToUniversalTime() ?? default, e.IsDirectory, e.CompressedSize);
                 if (!see(entry, open && !e.IsDirectory ? () => e.OpenEntryStream() : null)) break;
@@ -125,6 +151,47 @@ public sealed class Archives : IArchives
         see(new ArchiveEntry(inner, size, File.GetLastWriteTimeUtc(fullPath), false, new FileInfo(fullPath).Length),
             open ? () => unpacker(File.OpenRead(fullPath)) : null);
         return true;
+    }
+
+    // The files of an LZX or zoo archive, or of a disk (ADF, DMS, ST, MSA); null if it is none of them.
+    // Known by what it starts with, a disk by its name's ending too
+    private static List<PackedFile>? OldFiles(string fullPath, byte[] head)
+    {
+        var ext = Path.GetExtension(fullPath).ToLowerInvariant();
+        var name = Path.GetFileNameWithoutExtension(fullPath);
+        if (Lzx.IsLzx(head) && ext == ".lzx" || Zoo.IsZoo(head) || Dms.IsDms(head))
+        {
+            var bytes = File.ReadAllBytes(fullPath);
+            if (Lzx.IsLzx(bytes)) return Lzx.Files(bytes);
+            if (Zoo.IsZoo(bytes)) return Zoo.Files(bytes);
+            var (disk, diz, time) = Dms.Unpack(bytes);
+            var files = Adf.IsDos(disk) ? Adf.Files(disk) : [];
+            files.Add(new PackedFile(name + ".adf", disk.Length, time, bytes.Length, () => disk));
+            if (diz is not null) files.Add(new PackedFile("FILE_ID.DIZ", diz.Length, time, diz.Length, () => diz));
+            return files;
+        }
+        if (ext == ".adf")
+        {
+            var disk = File.ReadAllBytes(fullPath);
+            return Adf.IsDos(disk) ? Adf.Files(disk) : null;        // (a disk that boots its own way: none)
+        }
+        if (ext == ".st")
+        {
+            try { return AtariDisk.Files(File.ReadAllBytes(fullPath)); }
+            catch (InvalidDataException) { return null; }           // (a disk that loads its own way: none)
+        }
+        if (ext == ".msa" && AtariDisk.IsMsa(head))
+        {
+            var bytes = File.ReadAllBytes(fullPath);
+            var disk = AtariDisk.FromMsa(bytes);
+            var time = File.GetLastWriteTimeUtc(fullPath);
+            List<PackedFile> files;
+            try { files = AtariDisk.Files(disk); }
+            catch (InvalidDataException) { files = []; }           // (a disk of its own: the disk only)
+            files.Add(new PackedFile(name + ".st", disk.Length, time, bytes.Length, () => disk));
+            return files;
+        }
+        return null;
     }
 
     // A path in an archive as NovaOS has it: "/" between its folders, none first; a Mac's own files none
