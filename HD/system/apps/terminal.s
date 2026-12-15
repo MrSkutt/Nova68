@@ -13,7 +13,7 @@
 ; before, Ctrl+C drops the line, Ctrl+L (or Cmd+K) clears the window, Ctrl+U and Ctrl+K take out
 ; what is before and after the cursor, Ctrl+A and Ctrl+E go to its start and end, Cmd+V pastes,
 ; and the wheel, Page Up and Page Down scroll back. A file dropped on its window is typed as its
-; path.
+; path. The right button (or Ctrl+click) has a menu: Paste, Clear and Commands.
 ;
 ; The folder it is in is kept with its window (APP_KEEP), and what it shows is saved in
 ; /system/.terminal when NovaOS makes way for a program, to be there again when NovaOS comes back.
@@ -72,6 +72,7 @@ K_CWD           equ     4                       ; in the keep block: the folder 
 ; Its menu's items
 M_CLEAR         equ     1
 M_HELP          equ     2
+M_PASTE         equ     3                       ; (its menu at the pointer)
 
 ; The options' bits: a letter's place in the alphabet
 OPT_C           equ     2
@@ -103,7 +104,7 @@ ARG_OP          equ     1                       ; it is > or >>
         dc.l    icon_pic                        ; its icon
         dc.l    menu                            ; its menu
         dc.l    keep                            ; what NovaOS keeps for it: the folder it is in
-        dc.l    APPF_SIZE|APPF_FILLS|APPK_SYSTEM            ; sized and zoomed; its dark contents its own
+        dc.l    APPF_SIZE|APPF_FILLS|APPF_RIGHT|APPK_SYSTEM ; sized and zoomed; its dark contents its own
 
 ; D0 = what happened, D1, D2, D3 its values → D0 = the answer (A0 the path it names)
 event:  cmp.l   #EV_DRAW,d0
@@ -116,6 +117,8 @@ event:  cmp.l   #EV_DRAW,d0
         beq     wheel
         cmp.l   #EV_MENU,d0
         beq     menu_chosen
+        cmp.l   #EV_PRESS,d0
+        beq     press
         cmp.l   #EV_FILE,d0
         beq     file
         cmp.l   #EV_LEAVE,d0
@@ -1056,7 +1059,16 @@ file:   move.l  d1,a0
         bsr     insert_text
         bra     typed
 
+; Pressed (D3 the keys held): the right button (or Ctrl+click) has a menu, Paste, Clear, Commands
+press:  btst    #5,d3
+        beq     none
+        lea     popup,a0
+        move.l  #APP_POPUP,d0
+        rts
+
 menu_chosen:
+        cmp.w   #M_PASTE,d1
+        beq     paste
         cmp.w   #M_CLEAR,d1
         beq     clear_key
         cmp.w   #M_HELP,d1
@@ -4124,6 +4136,17 @@ commands:
         dc.l    txt_c_zip,cmd_pack
         dc.l    0
 
+; Its menu at the pointer (APP_POPUP)
+popup:  dc.w    M_PASTE
+        dc.l    txt_m_paste
+        dc.w    0
+        dc.l    0
+        dc.w    M_CLEAR
+        dc.l    txt_m_clear
+        dc.w    M_HELP
+        dc.l    txt_m_help
+        dc.w    -1
+
 ; Its menu, in the menu bar while its window is in front
 menu:   dc.l    txt_menu
         dc.w    M_CLEAR
@@ -4149,6 +4172,7 @@ title:          dc.b    "Terminal",0
 txt_menu:       dc.b    "Shell",0
 txt_m_clear:    dc.b    "Clear",9,"Ctrl+L",0
 txt_m_help:     dc.b    "Commands",0
+txt_m_paste:    dc.b    "Paste",9,"Cmd+V",0
 txt_shell:      dc.b    "nova",0
 txt_dollar:     dc.b    "$ ",0
 txt_colon:      dc.b    ": ",0

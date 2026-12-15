@@ -12,6 +12,8 @@
 ; chosen's, with To Do's unticked tasks that have a date in them ("- [ ] Pay rent 2027-01-01").
 ; Add (or Return in the field) adds what is typed on the day chosen (Yearly: every year), Remove
 ; or Backspace the event chosen (To Do's are ticked in To Do). The file is read again each minute.
+; The right button (or Ctrl+click) on a day chooses it and has a menu: New Event (the field, to
+; type it in) and Go to Today; on an event, Remove.
 ;
 ; Build:  rmac -p -m68040 -i../../../sdk -o calendar.app calendar.s
 
@@ -75,7 +77,7 @@ KEY_HOME        equ     $4A
         dc.l    icon_pic
         dc.l    0
         dc.l    0
-        dc.l    APPK_TOOLS
+        dc.l    APPF_RIGHT|APPK_TOOLS
 
 ; D0 = what happened, D1, D2, D3 its values → D0 = the answer
 event:  cmp.l   #EV_DRAW,d0
@@ -92,6 +94,8 @@ event:  cmp.l   #EV_DRAW,d0
         beq     open
         cmp.l   #EV_FILE,d0
         beq     file
+        cmp.l   #EV_MENU,d0
+        beq     menu_chosen
 none:   moveq   #0,d0
         rts
 redraw: moveq   #APP_REDRAW,d0
@@ -602,9 +606,11 @@ draw_foot:
 
 ; ── Pressed, typed, turned ──────────────────────────────────────────────────
 
-; Pressed at D1, D2: <, >, Today, or a day
+; Pressed at D1, D2 (D5, D6 too): <, >, Today, or a day
 press:  move.l  d1,d5
         move.l  d2,d6
+        btst    #5,d3                           ; the right button (MOD_RIGHT): its menu
+        bne     right_press
         cmp.l   #PANEL_X,d5
         bhs     press_panel
         clr.w   focus                           ; (the field's cursor gone)
@@ -653,6 +659,50 @@ press:  move.l  d1,d5
         ext.l   d6
         add.l   d6,d0
         move.l  d0,chosen
+        bra     redraw
+
+; The right button (or Ctrl+click): on a day, it chosen and its menu (New Event, Today); on an
+; event, it chosen and Remove
+right_press:
+        cmp.l   #PANEL_X,d5
+        bhs.s   .panel
+        lea     popup_day,a0
+        cmp.l   #GRID_Y,d6                      ; (above the days: the menu as it is)
+        blt.s   .popup
+        bclr    #5,d3
+        bsr     press                           ; (as a click: the day chosen)
+        lea     popup_day,a0
+        bra.s   .popup
+.panel: move.l  d6,d0                           ; an event's row
+        sub.l   #LIST_Y,d0
+        bmi     none
+        divu.w  #ROW_H,d0
+        cmp.w   #ROWS,d0
+        bhs     none
+        move.w  d0,d7
+        move.l  chosen,d0
+        bsr     day_events
+        cmp.w   n_shown,d7
+        bhs     none
+        move.w  d7,sel
+        lea     popup_event,a0
+.popup: move.l  #APP_POPUP|APP_REDRAW,d0
+        rts
+
+; An item of its menu chosen (D1)
+menu_chosen:
+        cmp.w   #M_REMOVE,d1
+        beq     remove_event
+        cmp.w   #M_TODAY,d1
+        bne.s   .nottoday
+        bsr     read_today
+        move.l  today,chosen
+        bra     redraw
+.nottoday:
+        cmp.w   #M_NEW,d1                       ; New Event: the field, empty, to type in
+        bne     none
+        clr.b   field
+        move.w  #1,focus
         bra     redraw
 
 ; The wheel: a month a step
@@ -1389,6 +1439,26 @@ wd7:    dc.b    "Sunday",0
         even
 days_short:                                     ; four bytes each
         dc.b    "Mon",0,"Tue",0,"Wed",0,"Thu",0,"Fri",0,"Sat",0,"Sun",0
+; Its menus at the pointer (APP_POPUP)
+M_NEW           equ     1
+M_TODAY         equ     2
+M_REMOVE        equ     3
+        even
+popup_day:
+        dc.w    M_NEW
+        dc.l    txt_m_new
+        dc.w    0
+        dc.l    0
+        dc.w    M_TODAY
+        dc.l    txt_m_today
+        dc.w    -1
+popup_event:
+        dc.w    M_REMOVE
+        dc.l    txt_m_remove
+        dc.w    -1
+txt_m_new:      dc.b    "New Event",0
+txt_m_today:    dc.b    "Go to Today",0
+txt_m_remove:   dc.b    "Remove",0
 title:          dc.b    "Calendar",0
 types:          dc.b    "cal",0,0
 txt_calfile:    dc.b    "/Calendar.cal",0

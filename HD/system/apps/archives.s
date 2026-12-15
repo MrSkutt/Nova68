@@ -7,7 +7,9 @@
 ; in a folder of its own named as it (unless all in it is in one folder already), Extract only the
 ; rows chosen; the folder is opened when it is done. A click chooses a row, Cmd+click one more,
 ; Shift+click all between; Up and Down move, Cmd+A chooses all, Return extracts what is chosen, a
-; double-click too.
+; double-click too. The right button (or Ctrl+click) on a row chooses it (unless it is chosen
+; already) and has a menu: Extract, Extract All and Select All; with files gathered, Make Zip and
+; Clear.
 ;
 ; Files and folders dropped on a window with no archive in it are gathered to be packed: Make Zip
 ; makes Archive.zip of them (named as the one, if it is one) in the folder of the first, and shows
@@ -61,7 +63,7 @@ KEY_PAGEDOWN    equ     $4E
         dc.l    icon_pic
         dc.l    0
         dc.l    0
-        dc.l    APPF_SIZE|APPF_DOCS|APPK_TOOLS
+        dc.l    APPF_SIZE|APPF_DOCS|APPF_RIGHT|APPK_TOOLS
 
 ; D0 = what happened, D1, D2, D3 its values → D0 = the answer (A0 a path)
 event:  cmp.l   #EV_DRAW,d0
@@ -74,6 +76,8 @@ event:  cmp.l   #EV_DRAW,d0
         beq     key
         cmp.l   #EV_FILE,d0
         beq     file
+        cmp.l   #EV_MENU,d0
+        beq     menu_chosen
         cmp.l   #EV_OPEN,d0
         beq     open
 none:   moveq   #0,d0
@@ -714,6 +718,8 @@ draw_status:
 press:  move.l  d1,d5
         move.l  d2,d6
         move.w  d3,mods
+        btst    #5,d3                           ; the right button (MOD_RIGHT): its menu
+        bne     right_press
         cmp.l   #BAR_H,d6
         bge.s   .row
         moveq   #1,d7
@@ -772,6 +778,53 @@ press:  move.l  d1,d5
 .one:   bsr     choose_none
         st      (a0,d6.l)
         move.w  d6,anchor
+        bra     redraw
+
+; The right button (or Ctrl+click): on a row not chosen, it alone chosen; the menu Extract,
+; Extract All, Select All (files gathered to pack: Make Zip, Clear)
+right_press:
+        tst.b   arc_path
+        bne.s   .arc
+        lea     popup_pack,a0
+        tst.w   n_pack
+        bne.s   .popup
+        bra     none
+.arc:   sub.l   #LIST_Y,d6
+        bmi.s   .menu
+        divu.w  #ROW_H,d6
+        ext.l   d6
+        add.w   top,d6
+        cmp.w   n_ents,d6
+        bhs.s   .menu
+        move.l  chosen,a0
+        tst.b   (a0,d6.l)
+        bne.s   .menu
+        bsr     choose_none
+        st      (a0,d6.l)
+        move.w  d6,anchor
+.menu:  lea     popup_arc,a0
+.popup: move.l  #APP_POPUP|APP_REDRAW,d0
+        rts
+
+; An item of its menu chosen (D1)
+menu_chosen:
+        moveq   #1,d7
+        cmp.w   #M_EXTRACT,d1
+        beq     extract
+        moveq   #0,d7
+        cmp.w   #M_ALL,d1
+        beq     extract
+        cmp.w   #M_ZIP,d1
+        beq     make_zip
+        cmp.w   #M_CLEAR,d1
+        beq     clear_pack
+        cmp.w   #M_CHOOSE,d1
+        bne     none
+        move.l  chosen,a0                       ; Select All
+        move.w  n_ents,d0
+        bra.s   .test
+.all:   st      (a0)+
+.test:  dbf     d0,.all
         bra     redraw
 
 ; The wheel: three rows a step
@@ -1041,6 +1094,30 @@ beep:   movem.l d0/a0,-(sp)
 
 title:          dc.b    "Archives",0
                 ds.b    64
+; Its menus at the pointer (APP_POPUP)
+M_EXTRACT       equ     1
+M_ALL           equ     2
+M_CHOOSE        equ     3
+M_ZIP           equ     4
+M_CLEAR         equ     5
+        even
+popup_arc:
+        dc.w    M_EXTRACT
+        dc.l    txt_b_one
+        dc.w    M_ALL
+        dc.l    txt_b_all
+        dc.w    0
+        dc.l    0
+        dc.w    M_CHOOSE
+        dc.l    txt_m_choose
+        dc.w    -1
+popup_pack:
+        dc.w    M_ZIP
+        dc.l    txt_b_zip
+        dc.w    M_CLEAR
+        dc.l    txt_b_clear
+        dc.w    -1
+txt_m_choose:   dc.b    "Select All",0
 txt_title:      dc.b    "Archives",0
 types:          dc.b    "zip",0,"lha",0,"lzh",0,"tar",0,"tgz",0,"gz",0,"bz2",0,"tbz",0,"tbz2",0
                 dc.b    "xz",0,"txz",0,"7z",0,"rar",0,"arc",0,"arj",0,"ace",0,"lz",0,"zst",0,"z",0,0

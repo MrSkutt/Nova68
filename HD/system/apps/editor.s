@@ -13,7 +13,8 @@
 ;   again (Shift+Alt+N the one before), Alt+G goes to a line, Alt+T and Alt+B to the top and the
 ;   end, Ctrl+Y takes a line out. Cmd+X, C and V cut, copy and paste (the clipboard is the host's,
 ;   shared by every window), Cmd+A chooses all, Cmd+Z undoes and Shift+Cmd+Z does again; NovaOS's
-;   Edit menu does the same. The Text menu in the menu bar has the rest.
+;   Edit menu does the same, and so does the right button (or Ctrl+click) on the text: its menu
+;   has Undo, Redo, Cut, Copy, Paste, Select All and Find. The Text menu in the menu bar has the rest.
 ;
 ; Unsaved changes are asked about when the window closes, and saved when NovaOS makes way for a
 ; program (a text without a file in a new one at the drive's top, untitled.txt, untitled 2.txt …,
@@ -84,6 +85,12 @@ M_GOTO          equ     7
 M_SAVEAS        equ     8
 M_OPEN          equ     9
 M_PRINT         equ     10
+M_UNDO          equ     11                      ; (its menu at the pointer)
+M_REDO          equ     12
+M_CUT           equ     13
+M_COPY          equ     14
+M_PASTE         equ     15
+M_ALL           equ     16
 KEY_P           equ     $13
 NAME_MAX        equ     (PATH-2)                ; a name to save as, its bytes at most (/ before it)
 S_OPEN          equ     1                       ; what the file sheet is for
@@ -101,7 +108,7 @@ S_SAVE          equ     2
         dc.l    icon_pic                        ; its icon
         dc.l    menu                            ; its menu
         dc.l    keep                            ; what NovaOS keeps for it
-        dc.l    APPF_SIZE|APPF_DOCS|APPK_DEVELOP             ; sized; a window for each file
+        dc.l    APPF_SIZE|APPF_DOCS|APPF_RIGHT|APPK_DEVELOP  ; sized; a window for each file; the right button
 
 ; D0 = what happened, D1, D2, D3 its values → D0 = the answer
 event:  tst.w   fs_on                           ; the file sheet open: it first (files.s)
@@ -838,6 +845,8 @@ press:  move.l  d1,d5
         bsr     text_box
         cmp.l   d4,d6                           ; the status line: the field stays as it is
         bge     none
+        btst    #5,d7                           ; the right button (MOD_RIGHT): its menu
+        bne     right_press
         clr.w   bar
         cmp.l   d3,d5                           ; the scroll bar
         bge     bar_press
@@ -863,6 +872,36 @@ press:  move.l  d1,d5
 .drag:  move.w  #1,dragging
         bsr     sel_tidy
         bra     redraw
+
+; The right button (or Ctrl+click) on the text: the cursor there unless on what is chosen, then
+; the menu: Undo, Redo, Cut, Copy, Paste, Select All, Find
+right_press:
+        cmp.l   d3,d5                           ; (not on the scroll bar)
+        bge     none
+        clr.w   dragging
+        bsr     cur_offset
+        move.l  d0,d4                           ; where the cursor was
+        move.l  d5,d0
+        move.l  d6,d1
+        bsr     text_pos
+        bsr     sel_range                       ; something chosen: kept if pressed on it
+        beq.s   .moved
+        move.l  d0,d2
+        bsr     cur_offset
+        cmp.l   d2,d0
+        blo.s   .out
+        cmp.l   d1,d0
+        bhi.s   .out
+        move.l  d4,d0                           ; on it: the cursor back
+        bsr     set_cursor
+        bra.s   .menu
+.out:   clr.w   hassel
+.moved: bsr     cursor_col
+        move.w  d0,goal
+.menu:  bsr     changed
+        lea     popup,a0
+        move.l  #APP_POPUP|APP_REDRAW,d0       ; (the cursor drawn where it is now)
+        rts
 
 ; On the scroll bar (D6 its y): the thumb dragged, a page above or below it, again while held
 bar_press:
@@ -1711,6 +1750,18 @@ prn_str:
 
 menu_chosen:
         clr.l   msg
+        cmp.w   #M_UNDO,d1                      ; the menu at the pointer: as Cmd and its key
+        blo.s   .bar
+        lea     popup_keys,a0
+        add.w   d1,d1
+        move.w  -2*M_UNDO(a0,d1.w),d0
+        moveq   #MOD_CMD,d4
+        cmp.w   #M_REDO*2,d1
+        bne.s   .key
+        moveq   #MOD_CMD|MOD_SHIFT,d4
+.key:   moveq   #0,d6
+        bra     cmd_key
+.bar:
         cmp.w   #M_SAVE,d1
         bne.s   .notsave
         tst.b   keep                            ; no file: its name asked
@@ -3108,6 +3159,10 @@ beep:   movem.l d0/a0,-(sp)
         rts
 
 
+; The keys the items of its menu at the pointer are (from M_UNDO on)
+popup_keys:
+        dc.w    KEY_Z,KEY_Z,KEY_X,KEY_C,KEY_V,KEY_A
+
 ; Open and Save As: the file sheet
         include "../files.s"
 
@@ -3141,6 +3196,33 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_goto
         dc.w    -1
 
+; Its menu at the pointer (APP_POPUP)
+popup:  dc.w    M_UNDO
+        dc.l    txt_m_undo
+        dc.w    M_REDO
+        dc.l    txt_m_redo
+        dc.w    0
+        dc.l    0
+        dc.w    M_CUT
+        dc.l    txt_m_cut
+        dc.w    M_COPY
+        dc.l    txt_m_copy
+        dc.w    M_PASTE
+        dc.l    txt_m_paste
+        dc.w    0
+        dc.l    0
+        dc.w    M_ALL
+        dc.l    txt_m_all
+        dc.w    M_FIND
+        dc.l    txt_m_find
+        dc.w    -1
+
+txt_m_undo:     dc.b    "Undo",9,"Cmd+Z",0
+txt_m_redo:     dc.b    "Redo",9,"Shift+Cmd+Z",0
+txt_m_cut:      dc.b    "Cut",9,"Cmd+X",0
+txt_m_copy:     dc.b    "Copy",9,"Cmd+C",0
+txt_m_paste:    dc.b    "Paste",9,"Cmd+V",0
+txt_m_all:      dc.b    "Select All",9,"Cmd+A",0
 txt_menu:       dc.b    "Text",0
 txt_m_save:     dc.b    "Save",9,"Alt+S",0
 txt_m_saveas:   dc.b    "Save As",9,"Shift+Alt+S",0
