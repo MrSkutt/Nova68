@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Nova68.Core\Nova68.Core.csproj" />
+    <ProjectReference Include="..\..\src\Nova68.Printer\Nova68.Printer.csproj" />
     <ProjectReference Include="..\..\src\Nova68.Assembler\Nova68.Assembler.csproj" />
     <ProjectReference Include="..\..\src\Nova68.Editor\Nova68.Editor.csproj" />
     <ProjectReference Include="..\..\src\Nova68.Basic\Nova68.Basic.csproj" />

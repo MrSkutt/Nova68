@@ -25,6 +25,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../Nova68.Core/Nova68.Core.csproj" />
+    <ProjectReference Include="../Nova68.Printer/Nova68.Printer.csproj" />
     <ProjectReference Include="../Nova68.Basic/Nova68.Basic.csproj" />
     <TrimmerRootAssembly Include="Nova68.Music" />
   </ItemGroup>

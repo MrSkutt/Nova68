@@ -137,6 +137,7 @@ public static partial class Program
         s_machine.Host.SongInfoReader = Nova68.Music.SongFiles.Info;
         s_machine.Host.Tracks = new Nova68.Music.TrackFiles();                                       // tracker songs for NovaOS's tracker
         s_machine.Host.Archives = new Nova68.Archives.Archives();                                    // zip, lha, tar … for NovaOS
+        s_machine.Host.Printer = new Nova68.Printer.DotMatrixPrinter();                              // printouts as PDF
         s_machine.Host.Remote = s_server;                                                            // the server's drive
     }
 

@@ -18,6 +18,7 @@
 
 ### NovaOS and its apps
 
+- A printer: the machine has a 9-pin dot matrix printer (HOST_PRNWRITE, HOST_PRNEND) that takes ESC/P as an Epson FX does — text, bold, italic, underlined, wide, condensed and elite, line spacing, graphics — and prints on green-bar fan-fold paper with its tractor holes and perforations, each dot round, into `/Printouts` as a PDF (and the bytes as `.prn`). Its letters are the ROM's, struck as a 9-pin head strikes them. `src/Nova68.Printer` (the PDF written by itself); the example `HD/examples/asm/printer`.
 - NovaOS's source is in parts: `HD/system/novaos.s` keeps its sizes, its start and its main loop, and includes the rest from `HD/system/novaos/`, a file for each part (memory, compose, canvas, desktop, menus, volume, windows, list_view, apps, mouse, keys, actions, file_ops, dock, panel, config …). The program is byte for byte as it was.
 - Calendar (*Apps → Tools*): a month at a time from Monday, the weeks' numbers (ISO 8601), today marked, a day chosen with a click or the arrows, months with < and >, Page Up and Down or the wheel; the date and week of the day chosen at its foot.
 - To Do (*Apps → Tools*): a list of things to do as a Markdown file (`- [ ]`, `- [x]`, `# headings`), `/To Do.todo` or any `.todo`; tasks ticked, added, edited, moved and taken away, Clear Done, saved at each change and read again when its window comes to the front.
