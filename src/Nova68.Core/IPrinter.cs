@@ -12,6 +12,9 @@ public interface IPrinter
     /// <summary>The sheets it takes.</summary>
     int Pages(ReadOnlySpan<byte> data);
 
+    /// <summary>The paper it prints on: 0 green-bar fan-fold, 1 white fan-fold, 2 a laser printer's sheets.</summary>
+    int Paper { get; set; }
+
     /// <summary>What the printer was sent, to be watched as it prints (PRNOPEN, PRNVIEW) and heard.</summary>
     IPrintout Open(ReadOnlySpan<byte> data);
 }
@@ -24,6 +27,9 @@ public interface IPrintout
 
     /// <summary>Its sheets.</summary>
     int Pages { get; }
+
+    /// <summary>The paper it is shown on (as <see cref="IPrinter.Paper"/>).</summary>
+    int Paper { get; set; }
 
     /// <summary>The sheet the head is on at <paramref name="seconds"/> (from 1).</summary>
     int PageAt(double seconds);

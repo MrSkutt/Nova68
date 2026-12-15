@@ -114,6 +114,15 @@ public class PrinterTests
             Assert.Equal(0, m.Bus.Read16(At("printing")));
             Assert.Equal(0, m.Bus.Read16(At("playing")));
             Assert.Equal(length, m.Bus.Read32(At("now")));
+            void Shot(string name) { using var o = File.Create("/tmp/claude-501/-Users-mattias-RiderProjects-Nova-68/80a7fff2-2366-44fd-8381-1a1f28ddbcea/scratchpad/" + name + ".rgb"); foreach (var px in m.Screen.AsSpan(0, 640 * 360)) { o.WriteByte((byte)(px >> 16)); o.WriteByte((byte)(px >> 8)); o.WriteByte((byte)px); } }
+            Shot("finished");
+            m.Input.MouseMove(left + 240 + 2 * 90 + 45, top + 5 + 11); Frames(20);     // Laser: the paper from now on
+            m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6);
+            Assert.Equal("2", File.ReadAllText(Path.Combine(dir, "system", "printer.cfg")));
+            Assert.Equal(2, m.Host.Printer!.Paper);
+            Shot("laser");
+            var pdf = Encoding.Latin1.GetString(m.Host.Printer.Pdf(PrintJob.FromText("x")));
+            Assert.Contains("/MediaBox [0 0 612 792]", pdf);                          // 8.5 × 11 inches
         }
         finally { Directory.Delete(dir, true); }
     }

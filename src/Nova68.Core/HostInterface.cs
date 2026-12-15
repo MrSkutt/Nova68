@@ -65,6 +65,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdPrnEnd = 38;     // Arg0 = the printout's name or 0, Arg1 = a buffer (256) for its PDF's path → its pages: /Printouts/name.pdf (and .prn)
     public const uint CmdPrnOpen = 39;    // Arg0 = a printout's .prn, Arg1 = a buffer for its sound (N68P header and ring) or 0 → its length in ms: it is watched (PRNVIEW)
     public const uint CmdPrnView = 40;    // Arg0 = pixels, Arg1 = width << 16 | height, Arg2 = the moment (ms), Arg3 = a line's bytes (0: the width) → its sheet (from 1) << 16, 0x8000 when it is all printed
+    public const uint CmdPrnPaper = 41;   // Arg0 = the paper: 0 green-bar, 1 white fan-fold, 2 laser sheets, or −1 to ask → the paper (kept in /system/printer.cfg)
     public const int ArcEntrySize = 128;  // size.l (−1 a folder), time.l (as DIRINFO's), packed.l, 0.l, then its path (UTF-8, "/" between its folders, 111 bytes at most)
 
     public const uint ModeRead = 0;
@@ -174,6 +175,7 @@ public sealed class HostInterface : IDevice, IDisposable
             .Select(c => Path.GetInvalidFileNameChars().Contains(c) || c is ':' or '/' or '\\' ? '_' : c));
         var data = _printing.ToArray();
         _printing.SetLength(0);
+        ReadPaper();
         if (data.Length == 0) return 0;
         var folder = Path.Combine(_root, "Printouts");
         if (InRemote(folder)) return ErrAccess;
@@ -190,6 +192,38 @@ public sealed class HostInterface : IDevice, IDisposable
     }
 
     private IPrintout? _printout;
+    private string? _paperRead;                         // the drive whose printer.cfg was read
+
+    // The paper the drive's printer is set to (/system/printer.cfg: its number), read once for each drive
+    private void ReadPaper()
+    {
+        if (Printer is null || _root is null || _paperRead == _root) return;
+        _paperRead = _root;
+        try
+        {
+            if (Resolve("/system/printer.cfg") is { } cfg && System.IO.File.Exists(cfg)
+                && int.TryParse(System.IO.File.ReadAllText(cfg).Trim(), out var kind) && kind is >= 0 and <= 2)
+                Printer.Paper = kind;
+        }
+        catch (IOException) { }
+    }
+
+    private int PrnPaper(uint kind)
+    {
+        if (Printer is null) return ErrBadCommand;
+        ReadPaper();
+        if (kind == 0xFFFF_FFFF) return Printer.Paper;
+        if (kind > 2) return ErrBadArgument;
+        Printer.Paper = (int)kind;
+        if (_printout is not null) _printout.Paper = (int)kind;
+        try
+        {
+            if (Resolve("/system/printer.cfg") is { } cfg && Directory.Exists(Path.GetDirectoryName(cfg)) && !InRemote(cfg))
+                System.IO.File.WriteAllText(cfg, kind.ToString());
+        }
+        catch (IOException) { }
+        return (int)kind;
+    }
 
     /// <summary>A printout (its .prn) to be watched as it prints → its length in ms; its sound opened into the buffer
     /// (an "N68P" header and its ring, for MusicPlay; HostSounds.HeaderSize + RingFrames · 4 bytes).</summary>
@@ -200,6 +234,7 @@ public sealed class HostInterface : IDevice, IDisposable
         if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
         if (Resolve(path) is not { } full) return ErrAccess;
         if (!System.IO.File.Exists(full)) return ErrNotFound;
+        ReadPaper();
         _printout = Printer.Open(System.IO.File.ReadAllBytes(full));
         if (soundBuffer != 0)
         {
@@ -221,7 +256,7 @@ public sealed class HostInterface : IDevice, IDisposable
         var view = new byte[w * h];
         printout.View(view, w, h, t);
         for (var y = 0; y < h; y++) view.AsSpan(y * w, w).CopyTo(_ram.AsSpan((int)pixels + y * line));
-        return printout.PageAt(t) << 16 | (t >= printout.Duration ? 0x8000 : 0);
+        return printout.PageAt(t) << 16 | (t >= printout.Duration - 0.005 ? 0x8000 : 0);
     }
 
     /// <summary>Archives (ARCLIST, ARCEXTRACT, ARCCREATE): zip, LHA, tar and the rest; null: none can be read.</summary>
@@ -714,6 +749,7 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdPrnEnd => PrnEnd(_arg0, _arg1),
                 CmdPrnOpen => PrnOpen(_arg0, _arg1),
                 CmdPrnView => PrnView(_arg0, _arg1, _arg2, _arg3),
+                CmdPrnPaper => PrnPaper(_arg0),
                 CmdArcList => ArcList(_arg0, _arg1, _arg2),
                 CmdArcExtract => ArcExtract(_arg0, _arg1, _arg2, _arg3),
                 CmdArcCreate => ArcCreate(_arg0, _arg1),

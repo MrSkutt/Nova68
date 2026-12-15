@@ -8,6 +8,11 @@ namespace Nova68.Printer;
 /// </summary>
 public sealed class Printout(PrintJob job) : IPrintout
 {
+    /// <summary>The paper it is printed on (PRNPAPER).</summary>
+    public PaperKind Paper { get; set; }
+
+    int IPrintout.Paper { get => (int)Paper; set => Paper = (PaperKind)value; }
+
     public PrintJob Job { get; } = job;
     public double Duration => Job.Duration;
     public int Pages => Job.Pages;
@@ -54,9 +59,12 @@ public sealed class Printout(PrintJob job) : IPrintout
     {
         var dpi = w / PrintJob.PaperWidth;
         var headLine = h * 0.7f;                                    // the pins' line on the screen
-        var y = PaperY(seconds) + 4 * PrintJob.PinPitch;
+        // printed: the last lines in sight above the printer (not the paper fed on after them)
+        var done = seconds >= Duration - 0.005;                    // (the app's clock in whole milliseconds)
+        if (done) seconds = Duration;
+        var y = (done && Job.Dots.Count > 0 ? Job.Dots.Max(d => d.Y) + 0.3f : PaperY(seconds)) + 4 * PrintJob.PinPitch;
         var top = y - headLine / dpi;
-        var rgb = Paper.Render(Job, 0, top, w, h, dpi, (float)seconds, (51, 51, 64), Paper.Screen);
+        var rgb = global::Nova68.Printer.Paper.Render(Job, 0, top, w, h, dpi, (float)seconds, (51, 51, 64), global::Nova68.Printer.Paper.Screen, Paper);
         void Fill(float x0, float y0, float x1, float y1, (byte R, byte G, byte B) c)
         {
             for (var py = Math.Max(0, (int)y0); py < Math.Min(h, (int)y1); py++)
@@ -115,20 +123,21 @@ public sealed class PrinterSound : ISoundSource
         var rng = new Random(68);
         float Noise() => (float)(rng.NextDouble() * 2 - 1);
 
-        // A pin's tick: noise rung through resonances at 2.6, 3.5 and 4.1 kHz (and a little at 6 k),
-        // gone in some 4 ms; a few of them, each a little other, so that no two sound the same
-        var ticks = new float[8][];
+        // A column's tick: its pins' blow rung bright (2.6–8 kHz), a millisecond or two; the same tick
+        // each time (two, in turn), struck exactly as the head goes: some 700 a second, a bright screech
+        var ticks = new float[2][];
         for (var v = 0; v < ticks.Length; v++)
         {
-            var k = new float[200];
-            var res = new[] { (2650f, 0.35f), (3500f, 0.55f), (4125f, 1f), (5200f, 0.85f), (6500f, 0.8f), (8000f, 0.55f) }
-                .Select(r => new Resonator(r.Item1 * (1 + 0.03f * Noise()), 0.9965f, r.Item2)).ToArray();
+            var k = new float[110];
+            var res = new[] { (2650f, 0.4f), (3500f, 0.6f), (4125f, 1f), (5200f, 0.8f), (6500f, 0.6f) }
+                .Select(r => new Resonator(r.Item1 * (v == 0 ? 1 : 1.02f), 0.996f, r.Item2)).ToArray();
+            var noise = new Random(7 + v);
             for (var i = 0; i < k.Length; i++)
             {
-                var e = i < 6 ? Noise() * (1 - i / 6f) : 0;                 // (the needle's blow)
+                var e = i < 5 ? (float)(noise.NextDouble() * 2 - 1) * (1 - i / 5f) : 0;
                 var o = 0f;
                 foreach (var r in res) o += r.Step(e);
-                k[i] = o * MathF.Exp(-i / 70f) + e * 0.25f;
+                k[i] = o * MathF.Exp(-i / 32f);
             }
             var peak = k.Max(MathF.Abs);
             for (var i = 0; i < k.Length; i++) k[i] /= peak;
@@ -138,19 +147,14 @@ public sealed class PrinterSound : ISoundSource
         {
             for (var i = 0; i < k.Length && at + i < mix.Length; i++) if (at + i >= 0) mix[at + i] += k[i] * gain;
         }
-        // the pins: each its tick, those of a column a little apart (the head's pins fire in two rows)
         var dots = job.Dots;
+        var column = 0;
         for (var i = 0; i < dots.Count;)
         {
             var t = dots[i].Time;
-            var pin = 0;
-            while (i < dots.Count && dots[i].Time == t)
-            {
-                var at = (int)(t * SampleRate) + (pin % 2) * 9 + rng.Next(4);
-                Add(at, ticks[rng.Next(ticks.Length)], 0.42f);
-                pin++;
-                i++;
-            }
+            var pins = 0;
+            while (i < dots.Count && dots[i].Time == t) { pins++; i++; }
+            Add((int)(t * SampleRate), ticks[column++ & 1], 0.36f + 0.1f * pins);
         }
         // the head's carriage while it prints: a quiet whir under the clatter
         foreach (var p in job.Passes)
@@ -179,40 +183,40 @@ public sealed class PrinterSound : ISoundSource
     }
 
     /// <summary>
-    /// A stepper motor from sample a to b: a step every 1/<paramref name="steps"/> s, each a knock rung
-    /// at its body's tones and at the case's 1.45 kHz, the four phases each a little other (the motor's
-    /// hum a quarter of the steps' rate, its overtones strong); it starts and stops in a few milliseconds.
+    /// A stepper motor from sample a to b: a short metal tick each step, rung at the case's 1.45, 2 and
+    /// 2.9 kHz (no low, voice-like ringing: that sounded like a throat); the steps quicken from a
+    /// third of <paramref name="steps"/> to all of it and slow again at the end, so that it whines up
+    /// and down as a stepper does.
     /// </summary>
     private static void Stepper(float[] mix, int a, int b, float steps, float gain, Random rng)
     {
         if (b <= a) return;
-        var body = new Resonator(211, 0.9975f, 1f);
-        var body2 = new Resonator(281, 0.997f, 0.7f);
-        var body3 = new Resonator(352, 0.996f, 0.45f);
-        var ring = new Resonator(1450, 0.9985f, 1.6f);
-        var ring2 = new Resonator(1990, 0.998f, 1.0f);
-        var ring3 = new Resonator(2900, 0.997f, 1.0f);
-        var rattle = 0;
-        var phase = new[] { 1f, 0.55f, 0.8f, 0.5f };
-        var period = SampleRate / steps;
+        var ring = new Resonator(1450, 0.9975f, 1.0f);
+        var ring2 = new Resonator(1990, 0.997f, 0.8f);
+        var ring3 = new Resonator(2900, 0.996f, 0.6f);
+        var length = b - a;
+        var ramp = Math.Min(length / 3, (int)(0.06f * SampleRate));    // (up to speed and down in 60 ms)
         var next = 0f;
-        var step = 0;
-        var tail = (int)(0.03f * SampleRate);
+        var tick = 0;
+        var tail = (int)(0.02f * SampleRate);
         for (var s = a; s < Math.Min(mix.Length, b + tail); s++)
         {
             var i = s - a;
             var e = 0f;
             if (s < b && i >= next)
             {
-                e = phase[step % 4] * (1 + 0.1f * (float)(rng.NextDouble() * 2 - 1));
-                step++;
-                next += period;
-                rattle = 40;
+                var speed = i < ramp ? 0.35f + 0.65f * i / ramp : i > length - ramp ? 0.35f + 0.65f * (length - i) / ramp : 1f;
+                next += SampleRate / (steps * speed);
+                tick = 14;
             }
-            var n = rattle-- > 0 ? (float)(rng.NextDouble() * 2 - 1) * 0.5f : 0;     // (the rattle of each step)
-            var o = body.Step(e) + body2.Step(e) + body3.Step(e) + ring.Step(e + n) + ring2.Step(e + n) + ring3.Step(n) + n * 0.6f;
-            var ramp = Math.Min(1f, i / (0.008f * SampleRate)) * (s < b ? 1 : MathF.Exp(-(s - b) / (0.006f * SampleRate)));
-            mix[s] += o * gain * ramp * 0.06f;
+            if (tick > 0)                                               // (the tick: a few samples of noise)
+            {
+                e = (float)(rng.NextDouble() * 2 - 1) * tick / 14f;
+                tick--;
+            }
+            var o = ring.Step(e) + ring2.Step(e) + ring3.Step(e) + e * 0.3f;
+            var fade = s < b ? 1 : MathF.Exp(-(s - b) / (0.004f * SampleRate));
+            mix[s] += o * gain * fade * 0.25f;
         }
     }
 

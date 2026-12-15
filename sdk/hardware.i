@@ -475,6 +475,9 @@ HOST_PRNVIEW    equ     40              ; ARG0 = pixels (a byte each, NovaOS's c
                                         ;   width; an app's canvas: ROM_GFXCANVASGET's) → the printer then:
                                         ;   the paper out of it as far as printed, its head; its sheet << 16,
                                         ;   $8000 at the end
+HOST_PRNPAPER   equ     41              ; ARG0 = the paper printed on: 0 green-bar fan-fold, 1 white
+                                        ;   fan-fold, 2 a laser printer's sheets; −1 asks → the paper (kept
+                                        ;   in /system/printer.cfg)
 PRN_SOUND       equ     (64+(8192*4))
 ARC_ENTRY       equ     128             ; an entry: size.l (−1 a folder), time.l (as DIRINFO's), packed.l,
 ARC_SIZE        equ     0               ;   0.l, its path from 16 (UTF-8, "/" between its folders)
