@@ -40,6 +40,7 @@ public static class MachineRunner
         machine.Host.SoundReader = (path, tune) => Nova68.Music.SoundFiles.Open(path, tune);                   // and MP3s, decoded here
         machine.Host.SongInfoReader = Nova68.Music.SongFiles.Info;
         machine.Host.Tracks = new Nova68.Music.TrackFiles();                      // tracker songs for NovaOS's tracker
+        machine.Host.Net = new NetPages();                                        // Gemini and Gopher pages for NovaOS's browser
         var title = "Nova 68";
         var name = title;       // the screenshots' and recordings' names start with it
         // An exported app: the game beside the machine starts at once

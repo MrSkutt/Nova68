@@ -224,6 +224,23 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `AUD_TAP_ADDR` | `$60` | integer: what is heard, copied as it plays into a ring in RAM: |
 | `AUD_TAP_FRAMES` | `$64` | integer: the ring's length in samples |
 | `AUD_TAP_POS` | `$68` | integer: where the next sample goes (the newest is before it) |
+| `AUD_MIX_MASTER` | `$100` | percent (100): all that is heard |
+| `AUD_MIX_MASTER_FLAGS` | `$104` | integer: MIX_MUTED |
+| `AUD_MIX_LEVEL_L` | `$108` | R: the loudest since the last read, percent of full scale |
+| `AUD_MIX_LEVEL_R` | `$10C` | (reading starts it again from 0) |
+| `AUD_MIX_STRIP` | `$200` | + strip * MIX_STRIP_SIZE: a source's strip |
+| `MIX_GAIN` | `$0` | percent (100), its fader |
+| `MIX_FLAGS` | `$4` | integer: MIX_MUTED, MIX_SOLO |
+| `MIX_LEVEL` | `$8` | R: the loudest since the last read (after its fader), percent |
+| `MIX_STRIP_SIZE` | `$10` |  |
+| `MIX_MUTED` | `1` |  |
+| `MIX_SOLO` | `2` | any strip solo: only the solo ones heard |
+| `MIX_VOICE` | `0` | the strips: the voices 0–31, … |
+| `MIX_YM` | `32` | … the YM's A, B and C, … |
+| `MIX_STREAM` | `35` | … the stream, … |
+| `MIX_REVERB` | `36` | … the reverb's and … |
+| `MIX_DELAY` | `37` | … the delay's returns |
+| `MIX_STRIPS` | `38` |  |
 | `STREAM_ON` | `1` |  |
 | `STREAM_IRQ` | `4` | interrupt (level 4) at the middle and the end of the buffer |
 | `STREAM_STEREO16` | `$00` | format, bits 4–5: 16-bit stereo, left first |
@@ -372,6 +389,9 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_TRACKINSTS` | `28` | ARG0 = an image (TRK_SIZE of room), ARG1 = a tracker song → its instruments |
 | `HOST_TRACKINSTGET` | `29` | ARG0 = an image, ARG1 = an instrument (from 1), ARG2 = a block (IP_SIZE) |
 | `HOST_TRACKINSTSET` | `30` | ARG0 = an image (TRK_SIZE of room), ARG1 = an instrument (0: a new one |
+| `HOST_NETGET` | `31` | ARG0 = an address (gemini://…, gopher://…) in NET_URL bytes, ARG1 = a |
+| `HOST_NETDONE` | `32` | → 1 still being fetched, 0 there: the page as Markdown in the buffer |
+| `NET_URL` | `512` |  |
 | `ERR_NOT_FOUND` | `-1` |  |
 | `ERR_BAD_HANDLE` | `-2` |  |
 | `ERR_ACCESS` | `-3` |  |
@@ -383,6 +403,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `ERR_EXISTS` | `-9` | MKDIR, RENAME, COPY: the new path is taken |
 | `ERR_BUILD` | `-10` | HOST_BUILT: the source has errors |
 | `ERR_NOT_SAME` | `-11` | HOST_TRACKSONG in place: the song there is laid out otherwise |
+| `ERR_NO_NET` | `-12` | HOST_NETGET: no net to reach from here (in a web browser) |
 | `ERR_NOT_PROGRAM` | `-20` | from the ROM: not a runnable .n68 program |
 | `ERR_TOO_BIG` | `-21` | from the ROM: the program does not fit in RAM |
 | `ERR_NOT_SONG` | `-22` | from the ROM, and HOST_SONG: not a song that can be played |
