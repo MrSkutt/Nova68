@@ -18,6 +18,7 @@
 
 ### NovaOS and its apps
 
+- Stardust, a game (*Apps → Games*): blocks of star dust falling into a well, rows filled flaring and gone, a comet every twelfth piece that bursts its row, levels, the next piece, where it lands outlined, the best score kept. Deep Field asked the host for the time without clearing its buffer's address first: fixed.
 - Letters typed in a folder's window choose the first file or folder whose name starts with them, as in the Finder: typed within a second they go on ("tr" for tracker), later they start again; capitals and small letters alike.
 - Submenus: an item `MENU_SUB` in any menu (NovaOS's, an app's `APP_MENU` or `APP_POPUP`) opens a menu beside it when the pointer is on it. The Apps menu sorts the apps into Development, Graphics, Music, Internet, Games, Tools and System by `APPF_KIND` in their headers; an app of no kind is listed under them. The Apps menu lists 40 apps (it was 20).
 - Deep Field, a game (*Apps → Deep Field*): black holes hidden in a field of stars, found by the numbers of the sectors scanned round them; the right button sets beacons. Three sizes, best times kept, the first scan always safe.

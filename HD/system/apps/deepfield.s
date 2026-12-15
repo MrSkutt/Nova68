@@ -96,8 +96,7 @@ open:   tst.l   d1
         blo.s   .level
         moveq   #0,d0
 .level: move.l  SYS+SYS_FRAME_COUNT,seed        ; (each field another)
-        moveq   #0,d1
-        move.l  d1,a0
+        clr.l   HOST+HOST_ARG0                  ; (the time only)
         move.l  #HOST_TIME,HOST+HOST_CMD
         move.l  HOST+HOST_RESULT,d1
         eor.l   d1,seed
