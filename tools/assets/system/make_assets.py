@@ -17,6 +17,7 @@
     apps/help_icon.bin       Help's
     apps/browser_icon.bin    the browser's
     apps/archives_icon.bin   Archives'
+    apps/deepfield_icon.bin  Deep Field's
     apps/tracker_icon.bin    the tracker's
     pictures.bin   the pointers, the window buttons and NovaOS's star
     assets.i       their numbers and places, for the assembler
@@ -475,6 +476,17 @@ def icon_archives():
     p.line(4, 21, 27, 21, 'fold2')
     return p.outline()
 
+def icon_deepfield():
+    """Deep Field, a game: a dark field of sectors, a black hole's ring, a yellow beacon."""
+    p = Pic(32, 32)
+    p.rrect(2, 2, 28, 28, 3, 'black')
+    for (x, y) in ((6, 6), (24, 5), (8, 22), (26, 25), (19, 12)): p.put(x, y, 'white')
+    p.disc(12.5, 18.5, 7.5, 'sun')
+    p.disc(12.5, 18.5, 4.6, 'black')
+    p.line(22, 6, 22, 18, 'white')
+    for i in range(5): p.line(23, 6 + i, 27 - i, 6 + i, 'sun')
+    return p.outline()
+
 def paint_tools():
     """Paint's tools, 16 × 16 each: pencil, line, rectangle, filled rectangle, oval, filled oval,
     fill, picker."""
@@ -730,6 +742,7 @@ open(os.path.join('apps', 'mixer_icon.bin'), 'wb').write(icon_mixer().flat())
 open(os.path.join('apps', 'help_icon.bin'), 'wb').write(icon_help().flat())
 open(os.path.join('apps', 'browser_icon.bin'), 'wb').write(icon_browser().flat())
 open(os.path.join('apps', 'archives_icon.bin'), 'wb').write(icon_archives().flat())
+open(os.path.join('apps', 'deepfield_icon.bin'), 'wb').write(icon_deepfield().flat())
 open(os.path.join('apps', 'tracker_icon.bin'), 'wb').write(icon_tracker().flat())
 open(os.path.join('apps', 'paint_tools.bin'), 'wb').write(b''.join(t.flat() for t in paint_tools()))
 open('icons.bin', 'wb').write(b''.join(pic.flat() for _, pic in ICONS) + b''.join(small(pic).flat() for _, pic in ICONS))
