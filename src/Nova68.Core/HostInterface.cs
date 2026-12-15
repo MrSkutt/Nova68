@@ -63,6 +63,8 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdArcCreate = 35;  // Arg0 = a new archive (.zip, .tar, .tar.gz, .tgz, .gz), Arg1 = the files and folders (paths one after the other, "" after the last) → the files in it
     public const uint CmdPrnWrite = 37;   // Arg0 = bytes for the printer (text, ESC/P), Arg1 = how many → how many it took
     public const uint CmdPrnEnd = 38;     // Arg0 = the printout's name or 0, Arg1 = a buffer (256) for its PDF's path → its pages: /Printouts/name.pdf (and .prn)
+    public const uint CmdPrnOpen = 39;    // Arg0 = a printout's .prn, Arg1 = a buffer for its sound (N68P header and ring) or 0 → its length in ms: it is watched (PRNVIEW)
+    public const uint CmdPrnView = 40;    // Arg0 = pixels, Arg1 = width << 16 | height, Arg2 = the moment (ms), Arg3 = a line's bytes (0: the width) → its sheet (from 1) << 16, 0x8000 when it is all printed
     public const int ArcEntrySize = 128;  // size.l (−1 a folder), time.l (as DIRINFO's), packed.l, 0.l, then its path (UTF-8, "/" between its folders, 111 bytes at most)
 
     public const uint ModeRead = 0;
@@ -185,6 +187,41 @@ public sealed class HostInterface : IDevice, IDisposable
         Changes++;
         if (pathBuffer != 0) WriteString("/Printouts/" + Path.GetFileName(pdf), pathBuffer, 256);
         return Printer.Pages(data);
+    }
+
+    private IPrintout? _printout;
+
+    /// <summary>A printout (its .prn) to be watched as it prints → its length in ms; its sound opened into the buffer
+    /// (an "N68P" header and its ring, for MusicPlay; HostSounds.HeaderSize + RingFrames · 4 bytes).</summary>
+    private int PrnOpen(uint pathAddress, uint soundBuffer)
+    {
+        if (Printer is null) return ErrBadCommand;
+        if (_root is null) return ErrNoDrive;
+        if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
+        if (Resolve(path) is not { } full) return ErrAccess;
+        if (!System.IO.File.Exists(full)) return ErrNotFound;
+        _printout = Printer.Open(System.IO.File.ReadAllBytes(full));
+        if (soundBuffer != 0)
+        {
+            const int total = HostSounds.HeaderSize + HostSounds.RingFrames * 4;
+            if (soundBuffer > _ram.Length - total) return ErrBadArgument;
+            Sounds.Open(_printout.Sound(), _ram.AsSpan((int)soundBuffer, HostSounds.HeaderSize));
+            Array.Clear(_ram, (int)soundBuffer + HostSounds.HeaderSize, total - HostSounds.HeaderSize);
+        }
+        return (int)Math.Min(_printout.Duration * 1000, int.MaxValue);
+    }
+
+    private int PrnView(uint pixels, uint size, uint ms, uint stride)
+    {
+        if (_printout is not { } printout) return ErrNotFound;
+        int w = (int)(size >> 16), h = (int)(size & 0xFFFF);
+        var line = stride == 0 ? w : (int)stride;
+        if (w < 16 || h < 16 || line < w || pixels > _ram.Length || (long)line * (h - 1) + w > _ram.Length - pixels) return ErrBadArgument;
+        var t = ms / 1000.0;
+        var view = new byte[w * h];
+        printout.View(view, w, h, t);
+        for (var y = 0; y < h; y++) view.AsSpan(y * w, w).CopyTo(_ram.AsSpan((int)pixels + y * line));
+        return printout.PageAt(t) << 16 | (t >= printout.Duration ? 0x8000 : 0);
     }
 
     /// <summary>Archives (ARCLIST, ARCEXTRACT, ARCCREATE): zip, LHA, tar and the rest; null: none can be read.</summary>
@@ -675,6 +712,8 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdNetSave => NetSave(_arg0, _arg1, _arg2, _arg3),
                 CmdPrnWrite => PrnWrite(_arg0, _arg1),
                 CmdPrnEnd => PrnEnd(_arg0, _arg1),
+                CmdPrnOpen => PrnOpen(_arg0, _arg1),
+                CmdPrnView => PrnView(_arg0, _arg1, _arg2, _arg3),
                 CmdArcList => ArcList(_arg0, _arg1, _arg2),
                 CmdArcExtract => ArcExtract(_arg0, _arg1, _arg2, _arg3),
                 CmdArcCreate => ArcCreate(_arg0, _arg1),

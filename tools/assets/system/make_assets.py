@@ -21,6 +21,7 @@
     apps/stardust_icon.bin   Stardust's
     apps/todo_icon.bin       To Do's
     apps/calendar_icon.bin   the calendar's
+    apps/printer_icon.bin    the printer's
     apps/tracker_icon.bin    the tracker's
     pictures.bin   the pointers, the window buttons and NovaOS's star
     assets.i       their numbers and places, for the assembler
@@ -522,6 +523,19 @@ def icon_calendar():
             p.rect(x, y, 3, 2, 'spin0' if (row, col) == (2, 3) else 'line')
     return p.outline()
 
+def icon_printer():
+    """The printer, an app: a dot matrix printer, green-bar paper coming up out of it."""
+    p = Pic(32, 32)
+    p.rect(8, 2, 16, 16, 'page')
+    for y in (4, 10): p.rect(8, y, 16, 3, 'hill')
+    for y in (5, 8, 11, 14): p.line(10, y, 21, y, 'line')
+    for y in range(3, 17, 3): p.put(9, y, 'pageol'); p.put(22, y, 'pageol')
+    p.rrect(3, 16, 26, 12, 2, 'metal3')
+    p.rect(3, 16, 26, 3, 'fold2')
+    p.rect(6, 22, 20, 2, 'black')
+    p.rect(22, 25, 3, 2, 'led')
+    return p.outline()
+
 def paint_tools():
     """Paint's tools, 16 × 16 each: pencil, line, rectangle, filled rectangle, oval, filled oval,
     fill, picker."""
@@ -781,6 +795,7 @@ open(os.path.join('apps', 'deepfield_icon.bin'), 'wb').write(icon_deepfield().fl
 open(os.path.join('apps', 'stardust_icon.bin'), 'wb').write(icon_stardust().flat())
 open(os.path.join('apps', 'todo_icon.bin'), 'wb').write(icon_todo().flat())
 open(os.path.join('apps', 'calendar_icon.bin'), 'wb').write(icon_calendar().flat())
+open(os.path.join('apps', 'printer_icon.bin'), 'wb').write(icon_printer().flat())
 open(os.path.join('apps', 'tracker_icon.bin'), 'wb').write(icon_tracker().flat())
 open(os.path.join('apps', 'paint_tools.bin'), 'wb').write(b''.join(t.flat() for t in paint_tools()))
 open('icons.bin', 'wb').write(b''.join(pic.flat() for _, pic in ICONS) + b''.join(small(pic).flat() for _, pic in ICONS))

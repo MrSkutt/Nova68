@@ -467,6 +467,15 @@ HOST_PRNWRITE   equ     37              ; ARG0 = bytes for the printer, ARG1 = h
 HOST_PRNEND     equ     38              ; ARG0 = the printout's name or 0, ARG1 = a buffer (256) or 0 → its
                                         ;   pages: printed as /Printouts/name.pdf on green-bar paper (and the
                                         ;   bytes as name.prn), its path written into the buffer
+HOST_PRNOPEN    equ     39              ; ARG0 = a printout's .prn, ARG1 = a buffer for its sound or 0 (as
+                                        ;   HOST_SONG's: an N68P header and its ring, PRN_SOUND bytes, for
+                                        ;   ROM_MUSICPLAY) → its length in ms: watched with HOST_PRNVIEW
+HOST_PRNVIEW    equ     40              ; ARG0 = pixels (a byte each, NovaOS's colours), ARG1 = width << 16 |
+                                        ;   height, ARG2 = the moment (ms), ARG3 = a line's bytes (0: the
+                                        ;   width; an app's canvas: ROM_GFXCANVASGET's) → the printer then:
+                                        ;   the paper out of it as far as printed, its head; its sheet << 16,
+                                        ;   $8000 at the end
+PRN_SOUND       equ     (64+(8192*4))
 ARC_ENTRY       equ     128             ; an entry: size.l (−1 a folder), time.l (as DIRINFO's), packed.l,
 ARC_SIZE        equ     0               ;   0.l, its path from 16 (UTF-8, "/" between its folders)
 ARC_TIME        equ     4

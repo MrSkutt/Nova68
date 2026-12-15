@@ -10,6 +10,8 @@ public sealed class DotMatrixPrinter : IPrinter
 
     public int Pages(ReadOnlySpan<byte> data) => PrintJob.Print(data).Pages;
 
+    public IPrintout Open(ReadOnlySpan<byte> data) => new Printout(PrintJob.Print(data));
+
     public byte[] Pdf(ReadOnlySpan<byte> data)
     {
         var job = PrintJob.Print(data);

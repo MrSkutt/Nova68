@@ -10,8 +10,17 @@ public static class Paper
     private const float HoleRadius = 0.078f, HolePitch = 0.5f, BarHeight = 0.5f;
     private const float DotRadius = 0.0072f;
 
-    public static readonly (byte R, byte G, byte B) White = (252, 252, 246), Green = (214, 236, 214),
-        Ink = (40, 40, 52), Perforation = (196, 196, 190), Behind = (60, 60, 66);
+    /// <summary>The paper's colours: its white, its green bars, the ink, the perforations.</summary>
+    public sealed record Colours((byte R, byte G, byte B) White, (byte R, byte G, byte B) Green,
+        (byte R, byte G, byte B) Ink, (byte R, byte G, byte B) Perforation);
+
+    /// <summary>As they are (a PDF's) …</summary>
+    public static readonly Colours Print = new((252, 252, 246), (214, 236, 214), (40, 40, 52), (196, 196, 190));
+
+    /// <summary>… and as NovaOS's colour cube has them, so that only the ink's edges are dithered.</summary>
+    public static readonly Colours Screen = new((255, 255, 255), (204, 255, 191), (51, 51, 64), (204, 204, 191));
+
+    public static readonly (byte R, byte G, byte B) Behind = (60, 60, 66);
 
     /// <summary>
     /// RGB, 3 bytes a pixel: the paper from (x0, y0) inches (y from the first page's top), w × h pixels at
@@ -19,9 +28,10 @@ public static class Paper
     /// <paramref name="behind"/>.
     /// </summary>
     public static byte[] Render(PrintJob job, float x0, float y0, int w, int h, float dpi, float until = float.MaxValue,
-        (byte R, byte G, byte B)? behind = null)
+        (byte R, byte G, byte B)? behind = null, Colours? colours = null)
     {
         var back = behind ?? Behind;
+        var (White, Green, Ink, Perforation) = colours ?? Print;
         var rgb = new byte[w * h * 3];
         for (var py = 0; py < h; py++)
         {
@@ -65,7 +75,7 @@ public static class Paper
             if (d.Y > y0 + h / dpi + 0.3f) break;
             var cx = (d.X - x0) * dpi;
             var cy = (d.Y - y0) * dpi;
-            Disc(rgb, w, h, cx, cy, r);
+            Disc(rgb, w, h, cx, cy, r, Ink);
         }
         return rgb;
     }
@@ -83,7 +93,7 @@ public static class Paper
     }
 
     // A dot of ink: its edge soft, darker where dots overlap
-    private static void Disc(byte[] rgb, int w, int h, float cx, float cy, float r)
+    private static void Disc(byte[] rgb, int w, int h, float cx, float cy, float r, (byte R, byte G, byte B) Ink)
     {
         int x0 = (int)MathF.Floor(cx - r - 1), x1 = (int)MathF.Ceiling(cx + r + 1);
         int y0 = (int)MathF.Floor(cy - r - 1), y1 = (int)MathF.Ceiling(cy + r + 1);
