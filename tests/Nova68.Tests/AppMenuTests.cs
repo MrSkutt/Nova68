@@ -4,6 +4,7 @@ using Nova68.Core;
 namespace Nova68.Tests;
 
 // The apps' menus at the pointer: the right button (APPF_RIGHT), its menu (APP_POPUP), an item chosen
+[Collection(nameof(CpuCollection))]
 public class AppMenuTests
 {
     private static string Root()
