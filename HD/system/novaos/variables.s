@@ -1,0 +1,240 @@
+        bss
+CFG_SIZE        equ     (8+12+2+MIX_CFG+PATH_MAX+2+((DOCK_FAVS-1)*PATH_MAX)+(MAX_WIN*(CFG_WIN+2+APP_KEEPSIZE)))
+frame:      ds.l    1
+heap:       ds.l    1
+sec_start:  ds.l    1                           ; the clock as this second started …
+idle_start: ds.l    1                           ; … and IDLE_COUNT
+nos_info:   ds.b    NI_LIST+(MAX_WIN*WI_SIZE)   ; NovaOS's information for apps (NI_…)
+        even
+app_mem:    ds.l    1                           ; the apps' rooms …
+app_pool:   ds.l    1                           ; … and their size: all the RAM NovaOS does not take
+app_path:   ds.b    PATH_MAX+2
+app_peek:   ds.l    18                          ; a program's header and the app's to its flags
+doc_path:   ds.b    PATH_MAX+2                  ; a file given to an app (EV_FILE)
+app_found:  ds.b    PATH_MAX+2
+app_a1:     ds.l    1                           ; an app's A1 as it answered (APP_LINE's line)
+run_path:   ds.b    PATH_MAX+2                  ; the program an app asked to be run (APP_RUN)
+keep_tmp:   ds.b    APP_KEEPSIZE                ; what an app kept, from novaos.cfg
+app_a0:     ds.l    1                           ; an app's A0 after its event routine
+bar_app:    ds.l    1                           ; the menu of the app in front in the bar, or 0
+bar_menus:  ds.w    1                           ; the menus in the bar: NovaOS's 4, and the app's
+app_opened: ds.w    1                           ; the window open_app opened, or −1                  ; the app that opens a file ("/system/apps/…")
+types_info: ds.b    ENTRY                       ; (an entry of system/apps/)
+apps_items: ds.b    (APPS_MAX+KINDS+2)*6+2      ; the Apps menu's items: action.w, text.l; −1 after
+apps_kinds: ds.b    APPS_MAX                    ; each app's kind (APPF_KIND), 0 none
+KIND_MENU   equ     4+(APPS_MAX*6)+2
+kind_menus: ds.b    (KINDS+1)*KIND_MENU         ; a submenu for each kind: its title, its apps
+        even
+sub_buf:    ds.l    1                           ; a submenu open beside the menu: drawn here …
+sub_items:  ds.l    1                           ; … its items …
+menu_list:  ds.l    1                           ; (while it is drawn or looked at: its items)
+TYPE_MAX    equ     32
+REP_DELAY   equ     24                          ; a key held: again after so many frames …
+REP_EVERY   equ     2                           ; … then every so many
+rep_key:    ds.w    1                           ; the key held that repeats (0 none) …
+rep_t:      ds.w    1                           ; … its frames held …
+rep_due:    ds.w    1                           ; … and pressed again this frame
+type_time:  ds.l    1                           ; a name's start typed in a folder: when last …
+type_len:   ds.w    1                           ; … and what
+type_buf:   ds.b    TYPE_MAX
+sub_open:   ds.w    1                           ; … the menu's item it is for (−1 none) …
+sub_left:   ds.w    1                           ; … its place and size …
+sub_top:    ds.w    1
+sub_mw:     ds.w    1
+sub_mh:     ds.w    1
+sub_hover:  ds.w    1                           ; … and its item under the pointer
+apps_files: ds.b    APPS_MAX*32                 ; its apps' files …
+apps_names: ds.b    APPS_MAX*32                 ; … and their names, as it shows them
+icon_path:  ds.b    PATH_MAX+2                  ; (an app whose icon is wanted: "/…")
+ic_kind:    ds.b    ICONS_KEPT                  ; apps' icons kept: 0 none here, 1 an app without one, 2 its icon …
+ic_next:    ds.w    1                           ; … the place the next goes …
+ic_paths:   ds.b    ICONS_KEPT*PATH_MAX         ; … whose …
+ic_pics:    ds.b    ICONS_KEPT*ICON_BYTES       ; … and the icons
+types_buf:  ds.b    TYPES_MAX+2                 ; an app's kinds of file (APP_TYPES)
+heap_start: ds.l    1                           ; where the heap starts, when NovaOS starts again
+start_sp:   ds.l    1
+entry_kind: ds.l    1
+entry_code: ds.l    1
+scr_size:   ds.l    1
+screens:    ds.l    2
+desk_buf:   ds.l    1
+bar_buf:    ds.l    1
+menu_buf:   ds.l    1
+cv_buf:     ds.l    1
+cv_screen:  ds.l    1
+click_time: ds.l    1
+repeat_at:  ds.l    1
+edit_pending:
+            ds.l    1                           ; a slow second click on a name: renamed at this frame
+edit_t0:    ds.l    1                           ; the edit's last change: its cursor shows from then
+double_time:
+            ds.l    1
+desk_pic_buf:
+            ds.l    1                           ; the desktop's picture, its pixels
+click_target:
+            ds.l    1
+scr_w:      ds.w    1
+scr_h:      ds.w    1
+back:       ds.w    1
+dirty:      ds.w    1
+cv_stride:  ds.w    1
+clip_x0:    ds.w    1
+clip_y0:    ds.w    1
+clip_x1:    ds.w    1
+clip_y1:    ds.w    1
+calling:    ds.l    1                           ; the window whose app is being called (app_event)
+blk_count:  ds.w    1                           ; the apps' blocks (MemAlloc) …
+blks:       ds.b    MAX_BLK*BLK_SIZE            ; … in no order
+alert_title: ds.l   1                           ; an app's alert: its title (its app's name) …
+alert_pressed: ds.w 1                           ; … and its button held down (0 none)
+mouse_x:    ds.w    1
+mouse_y:    ds.w    1
+buttons:    ds.w    1
+rbutton:    ds.w    1                           ; the right button, as it was
+ctx_held:   ds.w    1                           ; a menu at the pointer opened by a button held: 2 the right, 1 Ctrl+click
+ctx_items:  ds.l    1                           ; its items
+ctx_app:    ds.w    1                           ; its items an app's (APP_POPUP): given to it
+hist_tmp:   ds.b    PATH_MAX                    ; (a folder window's path, kept a moment)
+fclip_has:  ds.w    1                           ; a file cut or copied, to be pasted:
+fclip_move: ds.w    1                           ; (1 cut: moved)
+drag_list:  ds.w    1                           ; the files dragged: how many, and each
+            ds.b    FL_MAX*FL_ITEM
+band_last:  ds.l    1                           ; the band: the pointer when it was drawn last
+band_x:     ds.w    1                           ; where it was pressed (y in all the contents)
+band_y:     ds.w    1
+band_box:   ds.w    4                           ; left, top, right, bottom
+cut_buf:    ds.b    PATH_MAX*2                  ; an entry's path, to find it among those cut
+        even
+sort_tmp:   ds.b    ENTRY                       ; an entry being put in its place (sort_entries)
+clip_list:  ds.w    1                           ; the files cut or copied
+            ds.b    FL_MAX*FL_ITEM
+ctx_at_x:   ds.w    1                           ; where it opens: at the pointer, or under a box
+ctx_at_y:   ds.w    1
+ctx_flip:   ds.w    1                           ; (the box's height, to be above it instead)
+ctx_minw:   ds.w    1                           ; as wide as the box, at least
+drop_items: ds.w    3*8+1                       ; a list's items, made
+menu_left:  ds.w    1                           ; where the open menu is
+menu_top:   ds.w    1
+drag:       ds.w    1
+drag_win:   ds.w    1
+drag_dx:    ds.w    1
+drag_dy:    ds.w    1
+desk_sel:   ds.w    1
+menu_open:  ds.w    1
+menu_hover: ds.w    1
+menu_mw:    ds.w    1
+menu_mh:    ds.w    1
+menu_x:     ds.w    MENUS
+menu_end:   ds.w    1                           ; where the last menu's name ends, lit
+list_size:  ds.w    1
+list_date:  ds.w    1
+clock:      ds.w    1
+busy:       ds.w    1
+trash_full: ds.w    1
+theme:      ds.w    1                           ; the Control Panel's settings: the desktop's colours,
+accent:     ds.w    1                           ; the accent, the double-click (0 slow – 2 fast),
+dclick:     ds.w    1                           ; the picture tube (0 the user's, 1 off, 2– a look)
+tube:       ds.w    1                           ; and the monitor (0 the user's, 1 none, 2– one)
+monitor:    ds.w    1
+screen:     ds.w    1                           ; the screen's size: 0 640 × 360, 1 1280 × 720, 2 640 × 480
+seg_w:      ds.w    1
+seg_n:      ds.w    1
+seg_c:      ds.w    1
+desk_has:   ds.w    1                           ; the desktop's picture: read, its size,
+desk_pw:    ds.w    1
+desk_ph:    ds.w    1
+desk_tiled: ds.w    1                           ; small: tiled; or as large as covers the screen,
+cov_w:      ds.w    1                           ; cut off as much at the left and the top
+cov_h:      ds.w    1
+cov_x:      ds.w    1
+cov_y:      ds.w    1
+panel_lit:  ds.w    1                           ; a picture dragged over the Control Panel's desktop
+desk_hover: ds.w    1                           ; a dragged icon over the drive (1) or the Trash (2)
+drag_entry: ds.w    1
+dragging:   ds.w    1
+press_x:    ds.w    1
+press_y:    ds.w    1
+drop_win:   ds.w    1                           ; a folder a dragged icon would go into: lit
+drop_entry: ds.w    1
+edit_win:   ds.w    1                           ; the window whose entry's name is edited, −1 = none
+edit_entry: ds.w    1
+edit_len:   ds.w    1                           ; its bytes
+edit_cur:   ds.w    1                           ; the cursor, a byte
+edit_all:   ds.w    1                           ; all of it chosen: typing replaces it
+edit_blink: ds.w    1
+edit_box:   ds.w    4                           ; where its box is, in the window
+edit_pend_win:
+            ds.w    1
+edit_pend_entry:
+            ds.w    1
+png_file:   ds.l    1
+pic_cols:   ds.w    2048
+new_windows:
+            ds.w    1                           ; 0: a folder opens in its window, 1: in a new one
+zcount:     ds.w    1
+mini_count: ds.w    1                           ; the windows put away in the Dock …
+mini_order: ds.b    MAX_WIN                     ; … in the order they went there
+dock_buf:   ds.l    1                           ; the Dock drawn, the name over it
+dock_favs:  ds.w    1                           ; its favourites after the drive …
+dock_paths: ds.b    (DOCK_FAVS-1)*PATH_MAX      ; … their paths
+dock_n:     ds.w    1                           ; its icons laid out
+dock_nfav:  ds.w    1                           ; (those before the line)
+dock_kind:  ds.b    DOCK_ITEMS                  ; 0 the drive, 1 a favourite, 2 a window, 3 the Trash
+dock_ref:   ds.b    DOCK_ITEMS                  ; the favourite's number, the window's
+dock_ix:    ds.w    DOCK_ITEMS                  ; each one's room: its left
+dock_x:     ds.w    1                           ; the Dock's left, width, and each icon's room
+dock_w:     ds.w    1
+dock_slot:  ds.w    1
+dock_hover: ds.w    1                           ; its icon pointed at, −1
+dock_press: ds.w    1                           ; pressed, −1
+dock_moved: ds.w    1                           ; the one pressed moved to another place
+fav_tmp:    ds.b    PATH_MAX                    ; (a favourite's path, being moved)
+dock_sel:   ds.w    1                           ; the one its menu is for
+dock_lit:   ds.w    1                           ; a dragged icon over its Trash (1) or over it (2)
+dock_hide:  ds.w    1                           ; it hides until the pointer is at the screen's bottom
+dock_off:   ds.w    1                           ; how far down it is now: 0 out, DOCK_HIDDEN away
+dock_menu:  ds.w    1                           ; the menu open is its
+anim_win:   ds.w    1                           ; a window on its way into it or out of it, −1
+anim_frame: ds.w    1
+anim_out:   ds.w    1                           ; 1 out of it
+anim_from:  ds.w    4                           ; x, y, w, h
+anim_to:    ds.w    4
+anim_now:   ds.w    4
+dock_namebuf: ds.b  64
+thumbs:     ds.b    MAX_WIN*DOCK_ICON*DOCK_ICON ; the windows' small pictures, 32 × 32 each
+zorder:     ds.b    MAX_WIN
+vol_x:      ds.w    1                           ; the speaker in the menu bar
+vol_open:   ds.w    1                           ; its menu is the one open
+mix_seen:   ds.b    MIX_CFG                     ; the mixer as novaos.cfg has it …
+mix_now:    ds.b    MIX_CFG                     ; … and as it is
+cfg_dirty:  ds.b    1                           ; the windows changed since novaos.cfg was written
+clock_text: ds.b    24                          ; "Sat 13 Dec  15:27"
+clock_date: ds.b    6                           ; year.w, month.b, day.b, weekday.b (HOST_TIME)
+line_buf:   ds.b    64
+title_buf:  ds.b    64
+path_buf:   ds.b    PATH_MAX*2
+src_buf:    ds.b    PATH_MAX*2                  ; file operations: the path from …
+dst_buf:    ds.b    PATH_MAX*2                  ; … the path to …
+dst_dir:    ds.b    PATH_MAX*2                  ; … in this folder
+drop_name:  ds.b    ENTRY                       ; the folder files are dropped into, its name
+        even
+app_told:   ds.w    1                           ; the app whose window closes was asked (EV_CLOSE)
+path_tmp:   ds.b    PATH_MAX*2
+op_name:    ds.b    80                          ; the name it got
+name_buf:   ds.b    80
+sel_name:   ds.b    80
+edit_buf:   ds.b    64
+edit_old:   ds.b    64
+info_buf:   ds.b    ENTRY
+utf_buf:    ds.b    4
+grad4:      ds.b    4
+desk_pic:   ds.b    PATH_MAX                    ; the desktop's picture, from the drive's top
+build_src:  ds.b    PATH_MAX                    ; the source built last (from the drive's top)
+        even
+build_msg:  ds.b    HOST_BUILD_SIZE             ; its errors: the line.l, then the text
+file_buf:   ds.b    PATH_MAX+2
+        even
+wins:       ds.b    MAX_WIN*W_SIZE
+cfg_buf:    ds.b    CFG_SIZE
+        even
+list:       ds.l    (720*10)+1                  ; five colours a line, up to 720 lines
