@@ -105,10 +105,9 @@ public sealed class Printout(PrintJob job) : IPrintout
 
 /// <summary>
 /// A dot matrix printer's sound, made from its job (and from listening to one): each pin a bright
-/// clattering tick that rings for some milliseconds (most of it between 2.5 and 5 kHz), struck a
-/// little apart from the others of its column, some 700 columns a second — the clatter; the carriage
-/// brought back by a stepper motor, its steps in a pattern of four (70 Hz, its overtones at 140, 210,
-/// 280 and 350 Hz strong) with a ring of the case at 1.45 kHz; the paper fed by a smaller stepper.
+/// tick for each column of pins (2.6–8 kHz, short and hard), struck exactly as the head goes, some
+/// 700 a second — the screech; the carriage brought back by a stepper motor, a closed hum at 140 Hz
+/// ("mmm"); the paper fed by a smaller one, lower.
 /// </summary>
 public sealed class PrinterSound : ISoundSource
 {
@@ -129,15 +128,15 @@ public sealed class PrinterSound : ISoundSource
         for (var v = 0; v < ticks.Length; v++)
         {
             var k = new float[110];
-            var res = new[] { (2650f, 0.4f), (3500f, 0.6f), (4125f, 1f), (5200f, 0.8f), (6500f, 0.6f) }
-                .Select(r => new Resonator(r.Item1 * (v == 0 ? 1 : 1.02f), 0.996f, r.Item2)).ToArray();
+            var res = new[] { (2650f, 0.3f), (3500f, 0.5f), (4125f, 1f), (5200f, 0.9f), (6500f, 0.8f), (8200f, 0.6f) }
+                .Select(r => new Resonator(r.Item1 * (v == 0 ? 1 : 1.02f), 0.993f, r.Item2)).ToArray();
             var noise = new Random(7 + v);
             for (var i = 0; i < k.Length; i++)
             {
-                var e = i < 5 ? (float)(noise.NextDouble() * 2 - 1) * (1 - i / 5f) : 0;
+                var e = i < 3 ? (float)(noise.NextDouble() * 2 - 1) * (1 - i / 3f) : 0;     // (a hard, short blow)
                 var o = 0f;
                 foreach (var r in res) o += r.Step(e);
-                k[i] = o * MathF.Exp(-i / 32f);
+                k[i] = o * MathF.Exp(-i / 18f) + e * 0.5f;
             }
             var peak = k.Max(MathF.Abs);
             for (var i = 0; i < k.Length; i++) k[i] /= peak;
@@ -154,13 +153,13 @@ public sealed class PrinterSound : ISoundSource
             var t = dots[i].Time;
             var pins = 0;
             while (i < dots.Count && dots[i].Time == t) { pins++; i++; }
-            Add((int)(t * SampleRate), ticks[column++ & 1], 0.36f + 0.1f * pins);
+            Add((int)(t * SampleRate), ticks[column++ & 1], 0.45f + 0.12f * pins);
         }
         // the head's carriage while it prints: a quiet whir under the clatter
         foreach (var p in job.Passes)
         {
             int a = (int)(p.T0 * SampleRate), b = (int)(p.T1 * SampleRate);
-            Stepper(mix, a, b, 4 * 70f, 0.006f, rng);
+            Stepper(mix, a, b, 140f, 0.01f, rng);
         }
         // the carriage brought back: its stepper, loud and quick, then a knock
         var knock = new float[1800];
@@ -169,54 +168,43 @@ public sealed class PrinterSound : ISoundSource
         foreach (var r in job.Returns)
         {
             int a = (int)(r.T0 * SampleRate), b = (int)(r.T1 * SampleRate);
-            Stepper(mix, a, b, 4 * 70f, 0.068f, rng);
+            Stepper(mix, a, b, 140f, 0.22f, rng);
             Add(b, knock, 0.12f);
         }
         // the paper: its own, smaller stepper
         foreach (var f in job.Feeds)
         {
             int a = (int)(f.T0 * SampleRate), b = (int)(f.T1 * SampleRate);
-            Stepper(mix, a, b, 4 * 95f, 0.07f, rng);
+            Stepper(mix, a, b, 110f, 0.16f, rng);
         }
         _pcm = new short[mix.Length];
         for (var s = 0; s < mix.Length; s++) _pcm[s] = (short)Math.Clamp(mix[s] * 22000, -32000, 32000);
     }
 
     /// <summary>
-    /// A stepper motor from sample a to b: a short metal tick each step, rung at the case's 1.45, 2 and
-    /// 2.9 kHz (no low, voice-like ringing: that sounded like a throat); the steps quicken from a
-    /// third of <paramref name="steps"/> to all of it and slow again at the end, so that it whines up
-    /// and down as a stepper does.
+    /// A stepper motor from sample a to b: a closed hum ("mmm", not "ooo"): a buzz at <paramref name="hum"/> Hz with
+    /// its overtones falling off as a sawtooth's, softened above some 900 Hz and with no ringing peaks
+    /// (those sounded like a throat, or a whistle); its pitch a little lower as it starts and stops.
     /// </summary>
-    private static void Stepper(float[] mix, int a, int b, float steps, float gain, Random rng)
+    private static void Stepper(float[] mix, int a, int b, float hum, float gain, Random rng)
     {
         if (b <= a) return;
-        var ring = new Resonator(1450, 0.9975f, 1.0f);
-        var ring2 = new Resonator(1990, 0.997f, 0.8f);
-        var ring3 = new Resonator(2900, 0.996f, 0.6f);
         var length = b - a;
-        var ramp = Math.Min(length / 3, (int)(0.06f * SampleRate));    // (up to speed and down in 60 ms)
-        var next = 0f;
-        var tick = 0;
-        var tail = (int)(0.02f * SampleRate);
+        var ramp = Math.Min(length / 3, (int)(0.05f * SampleRate));
+        double phase = 0;
+        float low = 0, low2 = 0;
+        var tail = (int)(0.015f * SampleRate);
         for (var s = a; s < Math.Min(mix.Length, b + tail); s++)
         {
             var i = s - a;
-            var e = 0f;
-            if (s < b && i >= next)
-            {
-                var speed = i < ramp ? 0.35f + 0.65f * i / ramp : i > length - ramp ? 0.35f + 0.65f * (length - i) / ramp : 1f;
-                next += SampleRate / (steps * speed);
-                tick = 14;
-            }
-            if (tick > 0)                                               // (the tick: a few samples of noise)
-            {
-                e = (float)(rng.NextDouble() * 2 - 1) * tick / 14f;
-                tick--;
-            }
-            var o = ring.Step(e) + ring2.Step(e) + ring3.Step(e) + e * 0.3f;
-            var fade = s < b ? 1 : MathF.Exp(-(s - b) / (0.004f * SampleRate));
-            mix[s] += o * gain * fade * 0.25f;
+            var speed = i < ramp ? 0.75f + 0.25f * i / ramp : i > length - ramp ? 0.75f + 0.25f * Math.Max(0, length - i) / ramp : 1f;
+            phase += hum * speed / SampleRate;
+            phase -= Math.Floor(phase);
+            var saw = (float)(phase * 2 - 1) + (float)(rng.NextDouble() * 2 - 1) * 0.08f;
+            low += (saw - low) * 0.12f;                                 // (softened twice: closed, as a hum is)
+            low2 += (low - low2) * 0.12f;
+            var level = Math.Min(1f, i / (0.006f * SampleRate)) * (s < b ? 1 : MathF.Exp(-(s - b) / (0.004f * SampleRate)));
+            mix[s] += low2 * gain * level;
         }
     }
 
