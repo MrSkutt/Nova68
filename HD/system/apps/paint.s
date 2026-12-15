@@ -15,7 +15,8 @@
 ; X and Y turn it over, Z turns it a quarter round, Shift+H makes it twice as large, H half, and .
 ; a pixel again. S sprays dots about the pointer while the button is held. J swaps the picture with
 ; the spare page (white and as large the first time; each its own name, view and changes, nothing
-; to undo after), Shift+J copies it there.
+; to undo after), Shift+J copies it there. M shows the picture magnified beside it (four times
+; more, round the pixel under the pointer; the arrows move it), each view drawn in.
 ;
 ; Its Picture menu: Save (Cmd+S), Save As (Shift+Cmd+S), Open (Cmd+O) and Export PNG ask for a
 ; name in the status line, from the drive's top; New Picture and New Sprite of a few sizes; Zoom
@@ -92,6 +93,9 @@ T_SPRAY         equ     8                       ; dots about the pointer while i
 T_BRUSH         equ     9                       ; a part of the picture taken as the brush
 SPRAY_R         equ     8                       ; the spray's reach, in pixels
 SPRAY_N         equ     6                       ; its dots a frame
+VIEW_SIZE       equ     26                      ; a view: zs, sx, sy, src_…, view_…, part_left, part_w
+MAG_GAP         equ     4                       ; the line between the picture and it magnified
+MAG_MORE        equ     2                       ; the magnified view: so many zoom steps more (4 times)
 
 ; Its menu's items
 M_SAVE          equ     1
@@ -115,6 +119,7 @@ M_HALVE         equ     44                      ; … half …
 M_DOT           equ     45                      ; … a pixel again
 M_SWAP          equ     46                      ; the spare page swapped with this one …
 M_TOSPARE       equ     47                      ; … this one copied to it
+M_MAGNIFY       equ     48                      ; the picture magnified beside it, or not
 KEY_P           equ     $13
 PRN_W           equ     576                     ; the printer's line: 8 inches at 72 dots an inch
 FULL_H          equ     680                     ; … and a page's height, under the name (9.4 inches)
@@ -211,6 +216,7 @@ open:   move.l  d1,d7
         clr.w   brush_w
         clr.w   spare_w
         clr.w   grabbing
+        clr.w   magnify
         move.l  #-1,ghost_x
         move.l  #-1,ghost_y
         move.w  #W,win_w
@@ -461,13 +467,98 @@ fit_zoom:
         movem.l (sp)+,d0-d3
         rts
 
-; From the window's size, the zoom and the scroll: the part of the picture shown (src_x, src_y,
-; src_w, src_h, its pixels) and where (view_x, view_y, view_w, view_h); the scroll kept within it
+; The views from the window's size: the picture's, and beside it magnified (M)
 layout:
         movem.l d0-d4,-(sp)
         bsr     area_size
         move.w  d2,area_w
         move.w  d3,area_h
+        tst.w   magnify
+        bne.s   .two
+        move.w  #TOOLS_W,part_left              ; one view: all of the area
+        move.w  d2,part_w
+        bsr     layout_view
+        bra.s   .done
+.two:   move.w  #TOOLS_W,part_left              ; the picture at the left, half the area …
+        sub.l   #MAG_GAP,d2
+        lsr.l   #1,d2
+        move.w  d2,part_w
+        bsr     layout_view
+        add.l   #TOOLS_W+MAG_GAP,d2             ; … magnified at the right, the rest
+        moveq   #0,d0
+        move.w  area_w,d0
+        add.l   #TOOLS_W,d0
+        sub.l   d2,d0
+        bsr     swap_view
+        move.w  d2,part_left
+        move.w  d0,part_w
+        move.w  zs,d4                           ; round mag_cx, mag_cy
+        lsr.l   d4,d0
+        lsr.l   #1,d0
+        move.w  mag_cx,d1
+        sub.w   d0,d1
+        move.w  d1,sx
+        moveq   #0,d0
+        move.w  area_h,d0
+        lsr.l   d4,d0
+        lsr.l   #1,d0
+        move.w  mag_cy,d1
+        sub.w   d0,d1
+        move.w  d1,sy
+        bsr     layout_view
+        bsr     swap_view
+.done:  movem.l (sp)+,d0-d4
+        rts
+
+; The view (zs … part_w) and the magnified (mag_view) swapped
+swap_view:
+        movem.l d0/a0-a1,-(sp)
+        lea     zs,a0
+        lea     mag_view,a1
+        moveq   #VIEW_SIZE/2-1,d0
+.word:  move.w  (a0),-(sp)
+        move.w  (a1),(a0)+
+        move.w  (sp)+,(a1)+
+        dbf     d0,.word
+        movem.l (sp)+,d0/a0-a1
+        rts
+
+; The point D5, D6 in the window → D0, D1 the picture's pixel there, through the view it is in
+; (while the button is held, the one it was pressed in)
+point_to_picture:
+        tst.w   magnify
+        beq     to_picture
+        movem.l d2-d3,-(sp)
+        moveq   #0,d2
+        tst.w   dragging
+        beq.s   .by
+        move.w  drag_view,d2
+        bra.s   .view
+.by:    move.w  mag_view+VIEW_SIZE-4,d3         ; (the magnified view's left)
+        ext.l   d3
+        cmp.l   d3,d5
+        blt.s   .view
+        moveq   #1,d2
+.view:  move.w  d2,last_view
+        tst.w   d2
+        beq.s   .main
+        bsr     swap_view
+        bsr     to_picture
+        bsr     swap_view
+        bra.s   .done
+.main:  bsr     to_picture
+.done:  movem.l (sp)+,d2-d3
+        rts
+
+; From the view's part of the area (part_left, part_w), its zoom and its scroll: the part of the
+; picture it shows (src_x, src_y, src_w, src_h, its pixels) and where (view_x, view_y, view_w,
+; view_h); the scroll kept within it
+layout_view:
+        movem.l d0-d4,-(sp)
+        moveq   #0,d2
+        move.w  part_w,d2
+        moveq   #0,d3
+        move.w  area_h,d3
         move.w  zs,d4
         lsr.l   d4,d2                           ; the pixels there is room for, across
         moveq   #0,d1
@@ -480,10 +571,10 @@ layout:
         lsl.l   d4,d1
         move.w  d1,view_w
         moveq   #0,d0
-        move.w  area_w,d0
+        move.w  part_w,d0
         sub.l   d1,d0
         lsr.l   #1,d0
-        add.l   #TOOLS_W,d0
+        add.w   part_left,d0
         move.w  d0,view_x
         bra.s   .down
 .scrollx:
@@ -500,7 +591,7 @@ layout:
         move.w  d0,src_x
         lsl.l   d4,d2
         move.w  d2,view_w
-        move.w  #TOOLS_W,view_x
+        move.w  part_left,view_x
 .down:  moveq   #0,d3
         move.w  area_h,d3
         lsr.l   d4,d3                           ; the pixels there is room for, down
@@ -907,6 +998,35 @@ halve_brush:
         move.w  d6,brush_w
         move.w  d7,brush_h
 .done:  movem.l (sp)+,d0-d7/a0-a1
+        rts
+
+; The picture magnified beside it (MAG_MORE zoom steps more, 16 times at most), round the pixel
+; under the pointer (or the middle of what shows), or not
+toggle_magnify:
+        movem.l d0-d1,-(sp)
+        eor.w   #1,magnify
+        beq.s   .done
+        move.w  zs,d0
+        addq.w  #MAG_MORE,d0
+        cmp.w   #4,d0
+        bls.s   .zoom
+        moveq   #4,d0
+.zoom:  move.w  d0,mag_view                     ; (its zs)
+        move.l  ghost_x,d0
+        bmi.s   .middle
+        move.w  d0,mag_cx
+        move.w  ghost_y+2,mag_cy
+        bra.s   .done
+.middle:
+        move.w  src_w,d0
+        lsr.w   #1,d0
+        add.w   src_x,d0
+        move.w  d0,mag_cx
+        move.w  src_h,d0
+        lsr.w   #1,d0
+        add.w   src_y,d0
+        move.w  d0,mag_cy
+.done:  movem.l (sp)+,d0-d1
         rts
 
 ; ── The spare page ──────────────────────────────────────────────────────────
@@ -1447,6 +1567,43 @@ draw:   move.w  d1,win_w
         clr.w   BLT_FLAGS(a2)
         move.l  #C_TRACK,BLT_FILL_COLOR(a2)
         move.l  #BLT_FILL,BLT_CMD(a2)
+        bsr     draw_view                       ; the picture …
+        bsr     draw_ghost
+        bsr     draw_grab
+        tst.w   magnify                         ; … and magnified beside it
+        beq.s   .parts
+        bsr     swap_view
+        bsr     draw_view
+        bsr     draw_ghost
+        bsr     draw_grab
+        bsr     swap_view
+        moveq   #0,d1                           ; (the line between them)
+        move.w  mag_view+VIEW_SIZE-4,d1
+        sub.l   #MAG_GAP,d1
+        moveq   #0,d2
+        moveq   #MAG_GAP,d3
+        moveq   #0,d4
+        move.w  area_h,d4
+        moveq   #C_SEPARATOR,d5
+        rom     ROM_GFXFILL
+.parts: bsr     draw_tools
+        bsr     draw_colours
+        bsr     draw_status
+        tst.w   asking
+        beq.s   .kept
+        bsr     draw_ask
+.kept:  move.w  zs,keep+K_ZOOM                  ; kept, as NovaOS keeps it
+        move.w  sx,keep+K_SX
+        move.w  sy,keep+K_SY
+        move.w  tool,keep+K_TOOL
+        move.w  colour,keep+K_COLOUR
+        bra     none
+
+; The view (zs … part_w): its checks where it is see-through, and its part of the picture, zoomed
+; by the blitter, its see-through left out
+draw_view:
+        movem.l d0-d4/a2,-(sp)
+        lea     BLT,a2
         moveq   #0,d3                           ; the checks, a band at a time
 .band:  cmp.w   view_h,d3
         bhs.s   .picture
@@ -1507,23 +1664,11 @@ draw:   move.w  d1,win_w
         move.l  #BLT_COPY,BLT_CMD(a2)
 .wait:  btst    #0,BLT+BLT_CMD+3                ; done before the CPU draws beside it
         bne.s   .wait
-.parts: bsr     draw_ghost
-        bsr     draw_grab
-        bsr     draw_tools
-        bsr     draw_colours
-        bsr     draw_status
-        tst.w   asking
-        beq.s   .kept
-        bsr     draw_ask
-.kept:  move.w  zs,keep+K_ZOOM                  ; kept, as NovaOS keeps it
-        move.w  sx,keep+K_SX
-        move.w  sy,keep+K_SY
-        move.w  tool,keep+K_TOOL
-        move.w  colour,keep+K_COLOUR
-        bra     none
+        movem.l (sp)+,d0-d4/a2
+        rts
 
 ; The brush at the pointer (ghost_x, ghost_y; −1: none), as it would be drawn there, cut to the
-; picture's area
+; view's part
 draw_ghost:
         tst.l   ghost_x
         bmi     .done
@@ -1532,11 +1677,12 @@ draw_ghost:
         tst.w   dragging
         bne     .done
         movem.l d0-d7/a0,-(sp)
-        moveq   #TOOLS_W,d1                     ; cut to the picture's area
+        moveq   #0,d1                           ; cut to the view's part of the area
+        move.w  part_left,d1
         moveq   #0,d2
         moveq   #0,d3
-        move.w  area_w,d3
-        add.l   #TOOLS_W,d3
+        move.w  part_w,d3
+        add.l   d1,d3
         moveq   #0,d4
         move.w  area_h,d4
         rom     ROM_GFXCLIP
@@ -1647,11 +1793,12 @@ draw_grab:
         sub.l   d0,d2                           ; its size
         sub.l   d1,d3
         movem.l d0-d3,-(sp)
-        moveq   #TOOLS_W,d1                     ; cut to the picture's area
+        moveq   #0,d1                           ; cut to the view's part of the area
+        move.w  part_left,d1
         moveq   #0,d2
         moveq   #0,d3
-        move.w  area_w,d3
-        add.l   #TOOLS_W,d3
+        move.w  part_w,d3
+        add.l   d1,d3
         moveq   #0,d4
         move.w  area_h,d4
         rom     ROM_GFXCLIP
@@ -2046,7 +2193,8 @@ press:  move.l  d1,d5
         bra     redraw
 .area:  cmp.w   area_h,d6
         bge     none
-        bsr     to_picture                      ; → D0, D1
+        bsr     point_to_picture                ; → D0, D1 (through the view pressed)
+        move.w  last_view,drag_view
         btst    #2,d4                           ; Alt: the colour there taken up
         bne     .pick
         move.w  tool,d2
@@ -2127,7 +2275,7 @@ right_press:
         bpl.s   .take
         cmp.w   area_h,d6
         bge.s   .menu
-        bsr     to_picture
+        bsr     point_to_picture
         bsr     inside
         bne.s   .menu
         bsr     pixel_at
@@ -2143,7 +2291,7 @@ drag:   tst.w   dragging
         beq     none
         move.l  d1,d5
         move.l  d2,d6
-        bsr     to_picture
+        bsr     point_to_picture
         tst.w   grabbing                        ; the brush's box: to the pointer
         beq.s   .notgrab
         move.l  d0,grab_x1
@@ -2216,7 +2364,7 @@ ghost_tick:
         blt.s   .where
         cmp.w   area_h,d6
         bge.s   .where
-        bsr     to_picture
+        bsr     point_to_picture
 .where: cmp.l   ghost_x,d0
         bne.s   .moved
         cmp.l   ghost_y,d1
@@ -2324,9 +2472,9 @@ key:    move.l  d3,d4
 .keys:  move.l  d2,d0
         and.l   #$FFFF,d0
         btst    #3,d4
-        bne.s   .cmd
+        bne     .cmd
         btst    #1,d4
-        bne.s   .cmd
+        bne     .cmd
         moveq   #16,d1                          ; the arrows scroll
         cmp.w   #KEY_LEFT,d0
         beq.s   .left
@@ -2337,13 +2485,30 @@ key:    move.l  d3,d4
         cmp.w   #KEY_DOWN,d0
         beq.s   .down
         bra     none
-.left:  sub.w   d1,sx
+.left:  tst.w   magnify                         ; (magnified: that view moves)
+        bne.s   .mleft
+        sub.w   d1,sx
         bra     redraw
-.right: add.w   d1,sx
+.mleft: sub.w   #4,mag_cx
         bra     redraw
-.up:    sub.w   d1,sy
+.right: tst.w   magnify
+        bne.s   .mright
+        add.w   d1,sx
         bra     redraw
-.down:  add.w   d1,sy
+.mright:
+        add.w   #4,mag_cx
+        bra     redraw
+.up:    tst.w   magnify
+        bne.s   .mup
+        sub.w   d1,sy
+        bra     redraw
+.mup:   sub.w   #4,mag_cy
+        bra     redraw
+.down:  tst.w   magnify
+        bne.s   .mdown
+        add.w   d1,sy
+        bra     redraw
+.mdown: add.w   #4,mag_cy
         bra     redraw
 .cmd:   cmp.w   #KEY_Z,d0                       ; Cmd: Z undoes (Shift: again), Y again, S saves
         bne.s   .notz                           ; (Shift: as), O opens
@@ -2488,6 +2653,11 @@ menu_chosen:
         bsr     swap_page
         bra     redraw
 .notswap:
+        cmp.w   #M_MAGNIFY,d1
+        bne.s   .notmag
+        bsr     toggle_magnify
+        bra     redraw
+.notmag:
         cmp.w   #M_TOSPARE,d1
         bne.s   .bar
         bsr     to_spare
@@ -3522,6 +3692,8 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_zoomin
         dc.w    M_ZOOMOUT
         dc.l    txt_m_zoomout
+        dc.w    M_MAGNIFY
+        dc.l    txt_m_magnify
         dc.w    M_CLEAR
         dc.l    txt_m_clear
         dc.w    0
@@ -3630,8 +3802,8 @@ tool_names:
 greys:  dc.b    76,7,40,6,23,22,18,5,16,21,12,2
 tool_keys:
         dc.b    "plrRoOfisb",0
-brush_keys:                                     ; (M_FLIPX on: x y z H h . j J)
-        dc.b    "xyzHh.jJ",0
+brush_keys:                                     ; (M_FLIPX on: x y z H h . j J m)
+        dc.b    "xyzHh.jJm",0
 png_sig:
         dc.b    $89,"PNG",13,10,26,10
 
@@ -3692,6 +3864,7 @@ txt_m_rotate:   dc.b    "Rotate 90",$C2,$B0,9,"Z",0
 txt_m_double:   dc.b    "Double",9,"Shift+H",0
 txt_m_halve:    dc.b    "Halve",9,"H",0
 txt_m_dot:      dc.b    "A Pixel Again",9,".",0
+txt_m_magnify:  dc.b    "Magnify",9,"M",0
 txt_m_swap:     dc.b    "Swap with the Spare Page",9,"J",0
 txt_m_tospare:  dc.b    "Copy to the Spare Page",9,"Shift+J",0
 txt_copied:     dc.b    "Copied to the spare page",0
@@ -3782,11 +3955,19 @@ view_x:         ds.w    1                       ; … and where
 view_y:         ds.w    1
 view_w:         ds.w    1
 view_h:         ds.w    1
+part_left:      ds.w    1                       ; … in the part of the area it has (zs … part_w: a view,
+part_w:         ds.w    1                       ;   VIEW_SIZE bytes, swapped with mag_view)
 area_w:         ds.w    1
 area_h:         ds.w    1
 win_w:          ds.w    1
 win_h:          ds.w    1
 tool:           ds.w    1
+mag_view:       ds.b    VIEW_SIZE               ; the magnified view, as zs … part_w …
+magnify:        ds.w    1                       ; … shown beside the picture …
+mag_cx:         ds.w    1                       ; … round this pixel
+mag_cy:         ds.w    1
+drag_view:      ds.w    1                       ; the view pressed in (1: the magnified) …
+last_view:      ds.w    1                       ; … the one a point was last in
 brush:          ds.l    1                       ; the brush (in room): brush_w × brush_h, 0 see-through …
 brush_tmp:      ds.l    1                       ; … room to turn it in …
 brush_w:        ds.w    1                       ; … its size (0: a pixel, no brush)
