@@ -62,7 +62,7 @@ public sealed class Printout(PrintJob job) : IPrintout
     // and the view's top (before it is pulled back)
     private (float Y, float Top, bool Done) Place(int w, int h, double seconds)
     {
-        var dpi = w / PrintJob.PaperWidth;
+        var dpi = w / ViewInches;
         var headLine = h * 0.7f;                                    // the pins' line on the screen
         // printed: the last lines in sight above the printer (not the paper fed on after them)
         var done = seconds >= Duration - 0.005;                    // (the app's clock in whole milliseconds)
@@ -83,15 +83,25 @@ public sealed class Printout(PrintJob job) : IPrintout
         return Math.Clamp((int)(middle / PrintJob.PageHeight) + 1, 1, Pages);
     }
 
+    /// <summary>The view's width, inches: the paper and the printer's case either side of it, its knob at the right.</summary>
+    public const float ViewInches = 11.3f;
+
+    /// <summary>Where the paper's left edge is in the view (inches from the view's left; the knob's room at the right).</summary>
+    public const float PaperLeft = 0.45f;
+
+    // The case's ends and the knob's (inches, as the paper's x), the case's top under the pins' line
+    private const float CaseLeft = -0.3f, CaseRight = PrintJob.PaperWidth + 0.3f, KnobRight = PrintJob.PaperWidth + 1.05f;
+
     public void View(Span<byte> pixels, int w, int h, double seconds)
     {
-        var dpi = w / PrintJob.PaperWidth;
+        var dpi = w / ViewInches;
         var headLine = h * 0.7f;
         var (y, top, done) = Place(w, h, seconds);
         if (done) seconds = Duration;
         y -= (float)Scroll;
         top -= (float)Scroll;
-        var rgb = global::Nova68.Printer.Paper.Render(Job, 0, top, w, h, dpi, (float)seconds, (51, 51, 64), global::Nova68.Printer.Paper.Screen, Paper);
+        var rgb = global::Nova68.Printer.Paper.Render(Job, -PaperLeft, top, w, h, dpi, (float)seconds, (51, 51, 64), global::Nova68.Printer.Paper.Screen, Paper);
+        float X(float inches) => (inches + PaperLeft) * dpi;          // (the paper's x on the screen)
         void Fill(float x0, float y0, float x1, float y1, (byte R, byte G, byte B) c)
         {
             for (var py = Math.Max(0, (int)y0); py < Math.Min(h, (int)y1); py++)
@@ -102,62 +112,106 @@ public sealed class Printout(PrintJob job) : IPrintout
                 }
         }
         var body = headLine + 0.1f * dpi;                           // the printer: its case over the paper below the line
-        Fill(0, body, w, h, Case);
-        Fill(0, body, w, body + 2, Slot);
-        Fill(0, h - 3, w, h, CaseDark);
-        Fill(0.5f * dpi, headLine + 0.04f * dpi, (PrintJob.PaperWidth - 0.5f) * dpi, body, Ribbon);
-        var hx = HeadX(seconds) * dpi;                              // the head, on the ribbon
+        Fill(X(CaseLeft), body, X(CaseRight), h, Case);
+        Fill(X(CaseLeft), body, X(CaseRight), body + 2, Slot);
+        Fill(X(CaseLeft), h - 3, X(CaseRight), h, CaseDark);
+        Fill(X(0.5f), headLine + 0.04f * dpi, X(PrintJob.PaperWidth - 0.5f), body, Ribbon);
+        var hx = X(HeadX(seconds));                                 // the head, on the ribbon
         var hw = 0.5f * dpi;
         Fill(hx - hw / 2, headLine - 0.16f * dpi, hx + hw / 2, body + 0.12f * dpi, Head);
         Fill(hx - hw / 2, headLine - 0.16f * dpi, hx + hw / 2, headLine - 0.12f * dpi, HeadLight);
         Fill(hx - 1, headLine - 0.02f * dpi, hx + 1, headLine + 0.06f * dpi, (210, 210, 220));
-        Knob(rgb, w, h, body, dpi, y);
+
+        // Its badge at the left of the case: NOVA on a dark plate, the model beside it
+        var badgeY = body + (h - body) * 0.5f - 11;
+        Fill(X(0.1f), badgeY, X(0.1f) + 78, badgeY + 22, Slot);
+        Fill(X(0.1f), badgeY, X(0.1f) + 78, badgeY + 1, (102, 102, 128));
+        Text(rgb, w, h, "NOVA", (int)X(0.1f) + 7, (int)badgeY + 3, 2, (204, 204, 191), true);
+        Text(rgb, w, h, "DMP-68", (int)X(0.1f) + 88, (int)badgeY + 2, 1, (51, 51, 64), true);
+        Text(rgb, w, h, "9-PIN DOT MATRIX", (int)X(0.1f) + 88, (int)badgeY + 13, 1, (102, 102, 128), false);
+
+        // Its lamps at the right: POWER always, ON LINE while it prints
+        var lampY = (int)(body + (h - body) * 0.5f - 3);
+        var printing = !done && seconds > 0;
+        Lamp(X(PrintJob.PaperWidth - 2.3f), "POWER", true);
+        Lamp(X(PrintJob.PaperWidth - 1.15f), "ON LINE", printing);
+        void Lamp(float x, string label, bool lit)
+        {
+            Fill(x, lampY, x + 7, lampY + 5, lit ? ((byte)51, (byte)255, (byte)64) : ((byte)51, (byte)102, (byte)64));
+            Text(rgb, w, h, label, (int)x + 11, lampY - 2, 1, (102, 102, 128), false);
+        }
+
+        Knob(rgb, w, h, dpi, headLine, X(CaseRight), X(KnobRight), y);
         ToNovaColours(rgb, pixels, w, h);
     }
 
-    /// <summary>
-    /// The platen's knob at the printer's right side, turned as far as the paper has gone (Y, inches:
-    /// the platen some 1.2 inches across, so the knob turns once for each 3.8 inches): knurled at its
-    /// rim, a dimple to turn it by. Where it is, for an app to turn it: <see cref="KnobPlace"/>.
-    /// </summary>
-    private static void Knob(byte[] rgb, int w, int h, float body, float dpi, float y)
+    // Text in the ROM's letters (the printer's own), each pixel SCALE × SCALE, bold: each column twice
+    private static void Text(byte[] rgb, int w, int h, string text, int x, int y, int scale, (byte R, byte G, byte B) c, bool bold)
     {
-        var (cx, cy, r) = KnobPlace(w, h);
-        var turned = y / 0.6f;                                      // (radians)
-        for (var py = (int)(cy - r - 1); py <= (int)(cy + r + 1); py++)
-            for (var px = (int)(cx - r - 1); px <= (int)(cx + r + 1); px++)
-            {
-                if (px < 0 || py < 0 || px >= w || py >= h) continue;
-                float dx = px + 0.5f - cx, dy = py + 0.5f - cy;
-                var d = MathF.Sqrt(dx * dx + dy * dy);
-                if (d > r) continue;
-                (byte, byte, byte) c;
-                if (d > r * 0.7f)                                   // the knurled rim: ridges going round
+        foreach (var ch in text)
+        {
+            var glyph = PrintJob.Glyph(ch);
+            for (var r = 0; r < 8; r++)
+                for (var col = 0; col < 8; col++)
                 {
-                    var a = MathF.Atan2(dy, dx) - turned;
-                    var ridge = (int)MathF.Floor(a / (MathF.PI * 2 / 24) + 1000) % 2 == 0;
-                    var lit = dy < 0 ? 20 : 0;                      // (lit from above)
-                    c = ridge ? ((byte)(150 + lit), (byte)(150 + lit), (byte)(160 + lit)) : ((byte)70, (byte)70, (byte)80);
+                    if ((glyph[r] & (0x80 >> col)) == 0) continue;
+                    for (var b = 0; b < (bold ? 2 : 1); b++)
+                        for (var sy = 0; sy < scale; sy++)
+                            for (var sx = 0; sx < scale; sx++)
+                            {
+                                int px = x + (col + b) * scale + sx, py = y + r * scale + sy;
+                                if (px < 0 || py < 0 || px >= w || py >= h) continue;
+                                var o = (py * w + px) * 3;
+                                rgb[o] = c.R; rgb[o + 1] = c.G; rgb[o + 2] = c.B;
+                            }
                 }
-                else
-                {
-                    var dimple = new System.Numerics.Vector2(MathF.Cos(turned), MathF.Sin(turned)) * r * 0.42f;
-                    var e = new System.Numerics.Vector2(dx, dy) - dimple;
-                    c = e.Length() < r * 0.16f ? ((byte)60, (byte)60, (byte)70)
-                        : dy < -r * 0.25f ? ((byte)170, (byte)170, (byte)182) : ((byte)125, (byte)125, (byte)138);
-                }
-                var o = (py * w + px) * 3;
-                rgb[o] = c.Item1; rgb[o + 1] = c.Item2; rgb[o + 2] = c.Item3;
-            }
+            x += (bold ? 8 : 7) * scale;
+        }
     }
 
-    /// <summary>The knob's centre and radius in a view W × H (pixels).</summary>
-    public static (float X, float Y, float R) KnobPlace(int w, int h)
+    /// <summary>
+    /// The platen's knob, seen from the front as on the real ones: a short ribbed cylinder out of the
+    /// case's right side on the platen's axis (the pins' line), round with light and shade, its ribs
+    /// running round it, so that as the paper goes (Y, inches: the platen some 1.2 inches across) they
+    /// roll past, up or down. Where it is, for an app to turn it: <see cref="KnobPlace"/>.
+    /// </summary>
+    private static void Knob(byte[] rgb, int w, int h, float dpi, float headLine, float x0, float x1, float y)
     {
-        var dpi = w / PrintJob.PaperWidth;
-        var body = h * 0.7f + 0.1f * dpi;
-        var r = MathF.Min(0.34f * dpi, (h - body) / 2 - 4);
-        return (w - 0.45f * dpi, body + (h - body) / 2, r);
+        var r = 0.8f * dpi;                                         // its radius on the screen
+        var turned = y / 0.6f;                                      // (radians)
+        const int ribs = 20;
+        for (var py = (int)(headLine - r); py <= (int)(headLine + r); py++)
+        {
+            if (py < 0 || py >= h) continue;
+            var v = (py + 0.5f - headLine) / r;                     // −1 its top … 1 its bottom
+            if (v is < -1 or > 1) continue;
+            var a = MathF.Asin(v);                                  // the angle round it this row shows
+            var light = 0.55f + 0.45f * MathF.Cos(a) - 0.25f * v;  // (lit from above and in front)
+            var phase = (a + turned) / (MathF.PI * 2) * ribs;
+            var rib = phase - MathF.Floor(phase) < 0.5f;           // ribs and grooves round it
+            var edgeShade = MathF.Abs(v) > 0.93f ? 0.6f : 1f;
+            for (var px = (int)x0; px < (int)x1; px++)
+            {
+                if (px < 0 || px >= w) continue;
+                var u = (px - x0) / (x1 - x0);                      // along it: the case's side … its end
+                var end = u > 0.86f ? 0.8f : 1f;                    // (its end rounded off, a little darker)
+                var collar = u < 0.12f ? 0.75f : 1f;                // (a collar where it leaves the case)
+                var k = Math.Clamp(light * edgeShade * end * collar * (rib ? 1f : 0.35f), 0, 1);
+                var (cr, cg, cb) = KnobShades[Math.Clamp((int)MathF.Round(k * (KnobShades.Length - 1)), 0, KnobShades.Length - 1)];
+                var o = (py * w + px) * 3;                          // (the cube's own greys: sharp, not dithered)
+                rgb[o] = cr; rgb[o + 1] = cg; rgb[o + 2] = cb;
+            }
+        }
+    }
+
+    private static readonly (byte, byte, byte)[] KnobShades = [(0, 0, 0), (51, 51, 64), (102, 102, 128), (153, 153, 191), (204, 204, 255)];
+
+    /// <summary>The knob in a view W × H (pixels): its left, top, right and bottom.</summary>
+    public static (float Left, float Top, float Right, float Bottom) KnobPlace(int w, int h)
+    {
+        var dpi = w / ViewInches;
+        var r = 0.8f * dpi;
+        return ((CaseRight + PaperLeft) * dpi, h * 0.7f - r, (KnobRight + PaperLeft) * dpi, h * 0.7f + r);
     }
 
     // NovaOS's colour cube (76 + r·30 + g·5 + b: r, g 0–5, b 0–4), each pixel dithered into it

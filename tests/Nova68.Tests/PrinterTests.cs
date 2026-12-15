@@ -134,7 +134,10 @@ public class PrinterTests
             Assert.Equal(start - 12, Back());
             Key(0x4D);                                                  // End: its end
             Assert.Equal(0u, Back());
-            m.Input.MouseMove(left + 600 - 26, top + 229); Frames(10);   // the knob, dragged down: the paper back with it
+            var knob = Printout.KnobPlace(600, 228);                    // the knob (at the printer's right), dragged down: the paper back with it
+            Assert.InRange(knob.Left, 544, 560);                        // (where the app takes it: KNOB_X, KNOB_Y)
+            Assert.InRange(knob.Top, 116, 125);
+            m.Input.MouseMove(left + 600 - 26, top + 229); Frames(10);
             m.Input.MouseButton(0, true); Frames(3);
             m.Input.MouseMove(left + 600 - 26, top + 249); Frames(6);
             m.Input.MouseButton(0, false); Frames(4);

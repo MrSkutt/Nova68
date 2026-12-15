@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### NovaOS and its apps
+
+- The Printer looks like a printer: the platen's knob seen from the front as on the real ones, a ribbed cylinder out of the case's right side whose ribs roll past as the paper goes (and that is dragged to pull the paper back); the case narrower than the view, with a NOVA DMP-68 badge and POWER and ON LINE lamps, ON LINE lit while it prints.
+- To Do sees its file changed on the drive while its window is in front (each second, nothing being typed) and reads it again, instead of writing its old list over it later; a task added with no row chosen goes at the end of the first part.
+
 ## 0.7.0 (preview)
 
 A printer, watched and heard: a 9-pin dot matrix printer that prints into PDFs on green-bar, white or laser paper, upright or sideways, from the editor, To Do, the terminal, Paint (in colour too), Basic and its apps, its paper coming up out of it in the Printer with its sound after a real one's. A browser for Gemini, Gopher and FTP, archives, a mixer, a tracker in NovaOS, a To Do list and a calendar with events, two games, the YM2149 and SNDH songs, SID songs closer to the chip, and a server drive for the browser version.

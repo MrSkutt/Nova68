@@ -37,7 +37,7 @@ SEG_W           equ     80
 LAND_X          equ     480                     ; Landscape (a box to tick)
 LAND_W          equ     110
 KNOB_X          equ     VIEW_W-56               ; the knob (pressed there and dragged: the paper turned)
-KNOB_Y          equ     BAR_H+168
+KNOB_Y          equ     BAR_H+116                ; (Printout.KnobPlace: its top, at this size)
 
 ; NovaOS's palette (system/assets.i)
 C_WHITE         equ     2
