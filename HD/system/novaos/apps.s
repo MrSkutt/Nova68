@@ -4,11 +4,13 @@
 
 ; The Apps menu's items made, as the folders are now: the apps in system/apps/ (their files'
 ; names, without .app, with a capital), in submenus by their kind (APPF_KIND); then Basic Apps, the
-; app in each of /examples/apps/'s folders named as it (notes/notes.app), and Demos, the programs /examples/demos.txt lists
+; app in each of /examples/apps/'s folders named as it (notes/notes.app), Basic Programs, those in
+; /examples/basic/ (chosen, built if they must be and run), and Demos, the programs /examples/demos.txt lists
 read_apps:
         movem.l d0-d7/a0-a4,-(sp)
         moveq   #0,d3                           ; the apps found
         lea     apps_dir,a3                     ; system/apps/: each one's kind from its header
+        lea     ext_app,a2
         moveq   #-1,d5
         bsr     scan_apps
         moveq   #0,d6                           ; examples/apps/: each folder's app, Basic's
@@ -59,7 +61,11 @@ read_apps:
         moveq   #KIND_BASIC,d5
         bsr     add_app
         bra     .folder
-.demos: bsr     read_demos
+.demos: lea     ex_basic_dir,a3                 ; examples/basic/: Basic's programs (.bas)
+        lea     ext_bas,a2
+        moveq   #KIND_BASICPRG,d5
+        bsr     scan_apps
+        bsr     read_demos
         lea     apps_items,a2
         tst.w   d3                              ; none: an item that says so
         bne.s   .some
@@ -132,8 +138,8 @@ read_apps:
         movem.l (sp)+,d0-d7/a0-a4
         rts
 
-; The .app files in the folder A3 (from the drive's top, ending with /) listed, of kind D5 (−1:
-; as each one's header says); D3 the apps listed so far, on
+; The files in the folder A3 (from the drive's top, ending with /) whose extension is A2's listed,
+; of kind D5 (−1: as each one's header says); D3 the apps listed so far, on
 scan_apps:
         movem.l d0/d4/a0,-(sp)
         moveq   #0,d4                           ; the entry
@@ -147,7 +153,7 @@ scan_apps:
         cmp.l   #-1,types_info                  ; a folder: not an app
         beq.s   .entry
         lea     types_info+8,a0
-        lea     ext_app,a1
+        move.l  a2,a1
         bsr     has_ext
         bne.s   .entry
         sub.l   a4,a4                           ; (its name from its file's)

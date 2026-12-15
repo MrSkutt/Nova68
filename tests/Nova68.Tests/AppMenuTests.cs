@@ -247,7 +247,7 @@ public class AppMenuTests
     }
 
     [Fact]
-    public void The_Apps_menu_has_Basic_Apps_and_Demos_and_opens_and_runs_them()
+    public void The_Apps_menu_has_Basic_Apps_Basic_Programs_and_Demos_and_opens_and_runs_them()
     {
         var dir = Drive([]);
         try
@@ -278,10 +278,13 @@ public class AppMenuTests
             Assert.True(built.Success, string.Join("\n", built.Errors));
             File.WriteAllBytes(Path.Combine(dir, "t", "ran.n68"), built.Output);
             File.WriteAllText(Path.Combine(dir, "examples", "demos.txt"), "# a note\nIt Ran=/t/ran.n68\n");
+            Directory.CreateDirectory(Path.Combine(dir, "examples", "basic"));   // Basic's programs: built, run
+            File.WriteAllText(Path.Combine(dir, "examples", "basic", "hi.bas"), "OPEN OUT 1, \"/hi.txt\"\nCLOSE 1\nDO : WAIT VBL : LOOP\n");
 
             var loaded = new List<string>();
             using var s = new Session(dir, null);
             s.M.Host.AppLoaded += (path, _) => loaded.Add(path);
+            s.M.Host.Builder = (src, prg) => Nova68.Basic.ProgramBuilder.Build(src, prg, [Path.Combine(Root(), "sdk")]);
             int Item(int n, int lines) => 18 + 3 + 17 * n + 7 * lines + 8;
             void Open(int sub, int item)
             {
@@ -294,7 +297,13 @@ public class AppMenuTests
             Open(0, 1);                                                         // Basic Apps → Notes (Counter first)
             s.Frames(30);
             Assert.Contains(loaded, p => p.EndsWith("examples/apps/notes/notes.app"));
-            Open(1, 0);                                                         // Demos → It Ran
+            Open(1, 0);                                                         // Basic Programs → Hi
+            s.Frames(90);
+            Assert.True(File.Exists(Path.Combine(dir, "examples", "basic", "hi.n68")));
+            Assert.True(File.Exists(Path.Combine(dir, "hi.txt")));
+            s.M.Reset();                                                        // (NovaOS again)
+            s.Frames(120);
+            Open(2, 0);                                                         // Demos → It Ran
             s.Frames(60);
             Assert.True(File.Exists(Path.Combine(dir, "ran.txt")));
         }
