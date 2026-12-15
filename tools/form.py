@@ -227,6 +227,7 @@ def notes():
             dict(kind='list', id=1, name='Notes', text=[], x=16, y=14, w=228, h=114),
             dict(kind='button', id=2, name='Add', text='New Note...', flags=['default'], x=16, y=140, w=100, h=24),
             dict(kind='button', id=3, name='About', text='About', x=124, y=140, w=64, h=24),
+            dict(kind='button', id=5, name='Print', text='Print', x=196, y=140, w=48, h=24),
             dict(kind='label', id=4, name='Count', text='No notes yet', flags=['dim'], x=16, y=170, w=228, h=12),
         ]),
         'note.form': build('New Note', 280, 104, [

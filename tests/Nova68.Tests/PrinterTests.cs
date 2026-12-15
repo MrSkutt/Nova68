@@ -243,6 +243,33 @@ public class PrinterTests
     }
 
     [Fact]
+    public void A_Basic_app_prints_with_LPRINT_and_the_Printer_shows_it()
+    {
+        var dir = Drive(["printer"]);
+        var notes = Path.Combine(dir, "notes");
+        Directory.CreateDirectory(notes);
+        foreach (var f in Directory.GetFiles(Path.Combine(Root(), "HD", "examples", "apps", "notes")))
+            File.Copy(f, Path.Combine(notes, Path.GetFileName(f)));
+        try
+        {
+            var loaded = new List<string>();
+            using (var m = Boot(dir, "notes/notes.app", loaded))
+            {
+                var (top, left) = NovaOSTests.FrontOrigin(m);
+                m.Input.MouseMove(left + 196 + 24, top + 140 + 12); for (var i = 0; i < 10; i++) m.RunFrame();
+                m.Input.MouseButton(0, true); m.RunFrame(); m.RunFrame(); m.Input.MouseButton(0, false);
+                for (var i = 0; i < 30; i++) m.RunFrame();
+            }
+            var prn = Encoding.Latin1.GetString(File.ReadAllBytes(Path.Combine(dir, "Printouts", "Notes.prn")));  // (named as its window)
+            Assert.Contains("\u001bENotes\u001bF", prn);
+            Assert.Contains("(none yet)", prn);
+            Assert.True(File.Exists(Path.Combine(dir, "Printouts", "Notes.pdf")));
+            Assert.Contains("/system/apps/printer.app", loaded);       // watched in the Printer
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void The_editor_To_Do_and_the_terminal_print_and_the_Printer_shows_it_printed()
     {
         var dir = Drive(["editor", "todo", "terminal", "printer"], ("a.txt", "Hello from the editor\nå ä ö\n"),

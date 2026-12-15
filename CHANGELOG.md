@@ -20,6 +20,7 @@
 
 - Paint prints (*Picture → Print*, a submenu; Cmd+P as last): the picture as the printer's dots (ESC * 5, 72 an inch either way), its name above it; black and white (a 4 × 4 ordered dither of its lightness) or colour (ESC r, a colour ribbon: each band in yellow, magenta, cyan and black, the black under the colours taken out), at its own size or the full page.
 - The printer takes ESC r (a colour ribbon's ink: 0 black, 1 magenta, 2 cyan, 3 violet, 4 yellow, 5 orange, 6 green), its colours laid over each other as inks are.
+- Basic apps print: `LPRINT END` in an app names the printout as its window (without a name) and opens it in the Printer; the Notes example has a Print button.
 - The Printer's paper pulled back to read a printout once it is printed: the wheel, the arrows, Page Up/Down, Home and End (HOST_PRNSCROLL), or the platen's knob at its side, dragged; the knob turns as the paper goes.
 - Landscape: printouts laid out turned (10 × 8 inches, 90 columns) and printed sideways, as the program Sideways did, their PDFs shown turned; chosen in the Printer with the paper (`PRN_LANDSCAPE`), and Paint's pictures fill the wider line.
 - Fixed: a printout that printed to its end by itself was shown at its start (the ROM's call that stopped its sound took the moment in D0).

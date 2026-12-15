@@ -197,9 +197,14 @@ rt_app_event:
 ; its height in the lower)
 rt_app_answer:
         moveq   #0,d0
-        tst.l   rt_app_dirty
+        tst.l   rt_lprn_open                    ; LPRINT END: the printout watched in the Printer
+        beq     .dirty
+        clr.l   rt_lprn_open
+        move.l  #APP_OPEN|APP_RELOAD,d0
+        lea     rt_lprn_path,a0
+.dirty: tst.l   rt_app_dirty
         beq     .size
-        move.w  #APP_REDRAW|APP_REDRAWALL,d0
+        or.w    #APP_REDRAW|APP_REDRAWALL,d0
 .size:  tst.l   rt_app_resize
         beq     .done
         clr.l   rt_app_resize
