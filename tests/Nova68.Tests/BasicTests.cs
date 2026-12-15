@@ -827,6 +827,27 @@ public class BasicTests
     }
 
     [Fact]
+    public void LPRINT_prints_on_the_machines_printer_LPRINT_END_and_the_programs_end_finish_the_printout()
+    {
+        var (m, dir) = Start("""
+            LPRINT "HELLO"
+            LPRINT 12; "x"
+            LPRINT END "first"
+            LPRINT "TWO"
+            """);
+        using var _ = m;
+        m.Host.Printer = new Nova68.Printer.DotMatrixPrinter();
+        for (var i = 0; i < 30; i++) m.RunFrame();
+        var first = File.ReadAllText(Path.Combine(dir, "Printouts", "first.prn"));
+        var second = File.ReadAllText(Path.Combine(dir, "Printouts", "Printout.prn"));
+        var pdf = File.Exists(Path.Combine(dir, "Printouts", "first.pdf"));
+        Directory.Delete(dir, true);
+        Assert.Equal("HELLO\n12x\n", first);
+        Assert.Equal("TWO\n", second);                     // (the program's end printed it)
+        Assert.True(pdf);
+    }
+
+    [Fact]
     public void On_error_goto_resume_and_resume_next()
     {
         var (m, dir) = Start($"""

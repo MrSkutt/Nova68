@@ -1063,6 +1063,15 @@ public sealed class CodeGen
 
     private void Print(PrintStmt p)
     {
+        if (p.Printer)
+        {
+            // LPRINT: the printing goes to the machine's printer until the statement ends
+            Emit("        moveq   #-1,d0");
+            Emit("        move.l  d0,rt_outh");
+            Print(p with { Printer = false });
+            Emit("        clr.l   rt_outh");
+            return;
+        }
         if (p.Channel is not null)
         {
             // PRINT #: the printing goes to the file until the statement ends
@@ -1169,6 +1178,15 @@ public sealed class CodeGen
                 Emit("        move.l  (sp)+,a0");
                 Emit($"        moveq   #{(c.Name == "OPEN IN" ? 0 : c.Name == "OPEN OUT" ? 1 : 3)},d1");
                 Emit("        bsr     rt_open");
+                break;
+            case "LPRINT END":
+                if (c.Args.Count > 0)
+                {
+                    EvalAs(c.Args[0], BType.Str);
+                    Emit("        bsr     rt_cstring");
+                }
+                else Emit("        sub.l   a0,a0");
+                Emit("        bsr     rt_lprint_end");
                 break;
             case "CLOSE":
                 if (c.Args.Count == 0) Emit("        moveq   #-1,d0");

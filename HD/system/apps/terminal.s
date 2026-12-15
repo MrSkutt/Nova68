@@ -3818,6 +3818,61 @@ cmd_open:
 .ask:   or.l    #APP_OPEN,answer
         rts
 
+; lpr file...: each printed on the machine's printer (/Printouts/file.pdf); the last opened in the
+; Printer, to be watched as it prints
+cmd_lpr:
+        lea     txt_o_none,a0
+        bsr     options
+        bne     cmd_done
+        tst.w   opc
+        beq     missing
+        moveq   #0,d6
+        clr.w   lpr_done
+.each:  cmp.w   opc,d6
+        bhs     .shown
+        bsr     load_op                         ; → D0 its length (in fbuf)
+        bne     .next
+        move.l  fbuf,HOST+HOST_ARG0
+        move.l  d0,HOST+HOST_ARG1
+        move.l  #HOST_PRNWRITE,HOST+HOST_CMD
+        move.l  #txt_ff,HOST+HOST_ARG0          ; (the page fed out)
+        moveq   #1,d0
+        move.l  d0,HOST+HOST_ARG1
+        move.l  #HOST_PRNWRITE,HOST+HOST_CMD
+        move.l  #path1,HOST+HOST_ARG0           ; printed under its name
+        move.l  #arc_dest,HOST+HOST_ARG1
+        move.l  #HOST_PRNEND,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        bmi.s   .fail
+        bsr     changed
+        moveq   #0,d1                           ; "1 sheet: /Printouts/x.pdf"
+        bsr     out_num
+        lea     txt_l_sheets,a0
+        bsr     out_str
+        lea     arc_dest,a0
+        bsr     out_str
+        bsr     out_nl
+        lea     arc_dest,a0                     ; (kept for the Printer)
+        lea     run_path,a1
+        bsr     copy_str
+        move.w  #1,lpr_done
+        bra.s   .next
+.fail:  move.l  a4,a1
+        lea     txt_e_noprinter,a2
+        bsr     fail
+.next:  addq.w  #1,d6
+        bra     .each
+.shown: tst.w   lpr_done                        ; the last: its .prn in the Printer
+        beq     cmd_done
+        lea     run_path,a0
+.end:   tst.b   (a0)+
+        bne.s   .end
+        move.b  #'n',-2(a0)
+        move.b  #'r',-3(a0)
+        move.b  #'p',-4(a0)
+        or.l    #APP_OPEN,answer
+        rts
+
 ; edit file: opened in the editor (an empty one made if it is not there)
 cmd_edit:
         lea     txt_o_none,a0
@@ -4049,6 +4104,7 @@ commands:
         dc.l    txt_c_head,cmd_head
         dc.l    txt_c_help,cmd_help
         dc.l    txt_c_history,cmd_history
+        dc.l    txt_c_lpr,cmd_lpr
         dc.l    txt_c_ls,cmd_ls
         dc.l    txt_c_mkdir,cmd_mkdir
         dc.l    txt_c_mv,cmd_mv
@@ -4138,6 +4194,7 @@ txt_c_gzip:     dc.b    "gzip",0
 txt_c_head:     dc.b    "head",0
 txt_c_help:     dc.b    "help",0
 txt_c_history:  dc.b    "history",0
+txt_c_lpr:      dc.b    "lpr",0
 txt_c_ls:       dc.b    "ls",0
 txt_c_mkdir:    dc.b    "mkdir",0
 txt_c_mv:       dc.b    "mv",0
@@ -4184,6 +4241,9 @@ txt_e_notarc:   dc.b    "Not an archive that can be read",0
 txt_e_damaged:  dc.b    "Damaged, or packed in a way that cannot be read",0
 txt_e_kind:     dc.b    "Packed as .zip, .tar, .tar.gz, .tgz or .gz (one file)",0
 txt_e_tar:      dc.b    "-t lists, -x unpacks, -c makes",0
+txt_e_noprinter: dc.b   "No printer here",0
+txt_l_sheets:   dc.b    " sheet(s): ",0
+txt_ff:         dc.b    12,0
 txt_a_unpacked: dc.b    " files unpacked into ",0
 txt_a_packed:   dc.b    " files packed into ",0
 txt_a_files:    dc.b    " files, ",0
@@ -4220,6 +4280,8 @@ txt_help:
         dc.b    K_GREEN,"  pack archive path...  ",K_NORMAL,"a new .zip, .tar, .tar.gz or .tgz (zip the same)",10
         dc.b    K_GREEN,"  gzip file...          ",K_NORMAL,"each packed beside it as file.gz",10
         dc.b    K_GREEN,"  tar -t|-x|-c archive [path...]",K_NORMAL," listed, unpacked here, or made",10
+        dc.b    K_BRIGHT,"Printing",K_NORMAL,10
+        dc.b    K_GREEN,"  lpr file...           ",K_NORMAL,"printed: /Printouts/file.pdf; the last watched",10
         dc.b    K_BRIGHT,"NovaOS",K_NORMAL,10
         dc.b    K_GREEN,"  open [path]           ",K_NORMAL,"opened as a double-click opens it",10
         dc.b    K_GREEN,"  edit file             ",K_NORMAL,"opened in the editor (made if it is not there)",10
@@ -4301,6 +4363,7 @@ path1:          ds.b    PATH+16
 path2:          ds.b    PATH+16
 path3:          ds.b    PATH+16
 arc_dest:       ds.b    264                     ; an archive's folder (HOST_ARCEXTRACT writes back 256)
+lpr_done:       ds.w    1                       ; lpr printed something
 tmp_path:       ds.b    PATH+16
 glob_dir:       ds.b    PATH+16
 redir_path:     ds.b    PATH+16

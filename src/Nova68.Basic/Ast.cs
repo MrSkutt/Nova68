@@ -18,7 +18,7 @@ public sealed record BinaryExpr(int Line, string Op, Expr Left, Expr Right) : Ex
 public abstract record Stmt(int Line);
 public sealed record AssignStmt(int Line, Expr Target, Expr Value) : Stmt(Line);
 public sealed record PrintItem(Expr? Value, string? Separator);
-public sealed record PrintStmt(int Line, Expr? Row, Expr? Col, List<PrintItem> Items, Expr? Channel = null) : Stmt(Line);
+public sealed record PrintStmt(int Line, Expr? Row, Expr? Col, List<PrintItem> Items, Expr? Channel = null, bool Printer = false) : Stmt(Line);
 public sealed record IfStmt(int Line, List<(Expr Cond, List<Stmt> Body)> Branches, List<Stmt>? Else) : Stmt(Line);
 public sealed record ForStmt(int Line, Expr Var, Expr From, Expr To, Expr? Step, List<Stmt> Body) : Stmt(Line);
 public sealed record WhileStmt(int Line, Expr Cond, List<Stmt> Body) : Stmt(Line);

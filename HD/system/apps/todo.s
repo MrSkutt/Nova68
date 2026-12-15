@@ -36,6 +36,7 @@ K_TASK          equ     1
 K_HEAD          equ     2
 K_NOTE          equ     3
 FILE_MAX        equ     $10000
+KEY_P           equ     $13
 PATH            equ     192
 
 ; NovaOS's palette (system/assets.i)
@@ -58,7 +59,7 @@ C_GREEN         equ     24
         dc.l    0
         dc.l    types
         dc.l    icon_pic
-        dc.l    0
+        dc.l    menu
         dc.l    keep
         dc.l    APPF_SIZE|APPF_DOCS|APPK_TOOLS
 
@@ -73,6 +74,8 @@ event:  cmp.l   #EV_DRAW,d0
         beq     key
         cmp.l   #EV_SCROLL,d0
         beq     wheel
+        cmp.l   #EV_MENU,d0
+        beq     print_list
         cmp.l   #EV_FILE,d0
         beq     file
         cmp.l   #EV_OPEN,d0
@@ -827,7 +830,11 @@ key:    tst.l   d1
         bsr     utf8
         clr.b   (a1)
         bra     redraw
-.key:   cmp.w   #KEY_RETURN,d2
+.key:   cmp.w   #KEY_P,d2                       ; Cmd+P: printed
+        bne.s   .notp
+        btst    #3,d3
+        bne     print_list
+.notp:  cmp.w   #KEY_RETURN,d2
         beq.s   .return
         cmp.w   #KEY_ENTER,d2
         bne.s   .notret
@@ -908,6 +915,69 @@ key:    tst.l   d1
 .moved: bsr     show_sel
         bsr     save
         bra     redraw
+
+; ── Printed ─────────────────────────────────────────────────────────────────
+
+; The list on the machine's printer: its name wide at the top, its headings bold, its tasks [ ] and
+; [x]; the printout opened, so that the Printer shows it printed
+print_list:
+        lea     fbuf,a1
+        lea     prn_head,a0
+        bsr     copy_str
+        lea     title,a0
+        bsr     copy_str
+        lea     prn_title,a0
+        bsr     copy_str
+        moveq   #0,d2
+.each:  cmp.w   n_items,d2
+        bhs.s   .sent
+        move.w  d2,d0
+        bsr     item_ptr
+        move.b  I_KIND(a3),d0
+        lea     prn_note,a0
+        cmp.b   #K_HEAD,d0
+        bne.s   .nothead
+        lea     prn_headon,a0
+        bsr     copy_str
+        lea     I_TEXT(a3),a0
+        bsr     copy_str
+        lea     prn_headoff,a0
+        bra.s   .put
+.nothead:
+        cmp.b   #K_TASK,d0
+        bne.s   .text
+        lea     prn_open,a0
+        tst.b   I_DONE(a3)
+        beq.s   .text
+        lea     prn_ticked,a0
+.text:  bsr     copy_str
+        lea     I_TEXT(a3),a0
+        bsr     copy_str
+        lea     prn_nl,a0
+.put:   bsr     copy_str
+        addq.w  #1,d2
+        bra.s   .each
+.sent:  lea     prn_end,a0
+        bsr     copy_str
+        move.l  #fbuf,HOST+HOST_ARG0
+        move.l  a1,d0
+        sub.l   #fbuf,d0
+        move.l  d0,HOST+HOST_ARG1
+        move.l  #HOST_PRNWRITE,HOST+HOST_CMD
+        move.l  #title,HOST+HOST_ARG0           ; printed under its name
+        move.l  #prn_path,HOST+HOST_ARG1
+        move.l  #HOST_PRNEND,HOST+HOST_CMD
+        tst.l   HOST+HOST_RESULT
+        bmi     none
+        lea     prn_path,a0                     ; its .prn beside the PDF: opened, in the Printer
+.end:   tst.b   (a0)+
+        bne.s   .end
+        move.b  #'n',-2(a0)
+        move.b  #'r',-3(a0)
+        move.b  #'p',-4(a0)
+        lea     prn_path,a0
+        move.l  #APP_OPEN|APP_RELOAD|APP_REDRAW,d0
+        rts
 
 ; ── Small things ────────────────────────────────────────────────────────────
 
@@ -1026,12 +1096,29 @@ txt_hash:       dc.b    "# ",0
 txt_open:       dc.b    "- [ ] ",0
 txt_ticked:     dc.b    "- [x] ",0
 txt_none:       dc.b    0
+prn_head:       dc.b    27,"@",27,"W1",27,"E",0
+prn_title:      dc.b    27,"F",27,"W0",13,10,13,10,0
+prn_headon:     dc.b    13,10,27,"E",0
+prn_headoff:    dc.b    27,"F",13,10,0
+prn_open:       dc.b    "  [ ] ",0
+prn_ticked:     dc.b    "  [x] ",0
+prn_note:       dc.b    "  ",0
+prn_nl:         dc.b    13,10,0
+prn_end:        dc.b    12,0
+        even
+menu:   dc.l    txt_menu
+        dc.w    1
+        dc.l    txt_m_print
+        dc.w    -1
+txt_menu:       dc.b    "List",0
+txt_m_print:    dc.b    "Print",9,"Cmd+P",0
         even
 icon_pic:       incbin  "todo_icon.bin"
 
         bss
 
 keep:           ds.b    APP_KEEPSIZE            ; what NovaOS keeps: its file's path
+prn_path:       ds.b    264                     ; its printout's path
 n_items:        ds.w    1
 sel:            ds.w    1                       ; the row chosen (−1 none)
 editing:        ds.w    1                       ; the row whose text is in the field (−1 none)

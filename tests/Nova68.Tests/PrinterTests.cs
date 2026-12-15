@@ -116,4 +116,75 @@ public class PrinterTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    // A drive with NovaOS, its icons and the apps named; the files given
+    private static string Drive(string[] apps, params (string Name, string Text)[] files)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-os-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));
+        foreach (var f in new[] { "novaos.n68", "icons.bin" })
+            File.Copy(Path.Combine(Root(), "HD", "system", f), Path.Combine(dir, "system", f));
+        foreach (var app in apps)
+            File.Copy(Path.Combine(Root(), "HD", "system", "apps", app + ".app"), Path.Combine(dir, "system", "apps", app + ".app"));
+        foreach (var (name, text) in files) File.WriteAllText(Path.Combine(dir, name), text);
+        return dir;
+    }
+
+    private static Machine Boot(string dir, string? program, List<string> loaded)
+    {
+        var m = new Machine();
+        m.LoadRom(SystemRom.Load());
+        m.Host.Mount(dir);
+        m.Host.Printer = new DotMatrixPrinter();
+        m.Host.BootPath = program;
+        m.Host.AppLoaded += (path, _) => loaded.Add(path);
+        m.Reset();
+        for (var i = 0; i < 90; i++) m.RunFrame();
+        return m;
+    }
+
+    private static void CmdP(Machine m)
+    {
+        void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+        m.Input.KeyDown(0xE3); Frames(2); m.Input.KeyDown(0x13); Frames(3); m.Input.KeyUp(0x13); Frames(2); m.Input.KeyUp(0xE3);
+        Frames(30);
+    }
+
+    [Fact]
+    public void The_editor_To_Do_and_the_terminal_print_and_the_Printer_shows_it_printed()
+    {
+        var dir = Drive(["editor", "todo", "terminal", "printer"], ("a.txt", "Hello from the editor\nå ä ö\n"),
+            ("To Do.todo", "# Next\n- [ ] Print\n- [x] Calendar\n"), ("notes.txt", "Some notes\n"));
+        try
+        {
+            var loaded = new List<string>();
+            using (var m = Boot(dir, null, loaded))                     // the editor: a.txt opened, Cmd+P
+            {
+                NovaOSTests.OpenSecondOf(m);
+                for (var i = 0; i < 20; i++) m.RunFrame();
+                CmdP(m);
+            }
+            var a = Encoding.UTF8.GetString(File.ReadAllBytes(Path.Combine(dir, "Printouts", "a.prn")));
+            Assert.Contains("a.txt", a);                               // its name bold at the top
+            Assert.Contains("Hello from the editor\nå ä ö\n", a);
+            Assert.True(File.Exists(Path.Combine(dir, "Printouts", "a.pdf")));
+            Assert.Contains("/system/apps/printer.app", loaded);       // and watched in the Printer
+
+            using (var m = Boot(dir, "system/apps/todo.app", loaded))   // To Do: Cmd+P
+                CmdP(m);
+            var todo = Encoding.Latin1.GetString(File.ReadAllBytes(Path.Combine(dir, "Printouts", "To Do.prn")));
+            Assert.Contains("Next", todo);
+            Assert.Contains("  [ ] Print\r\n  [x] Calendar\r\n", todo);
+
+            using (var m = Boot(dir, "system/apps/terminal.app", loaded))   // the terminal: lpr
+            {
+                m.Input.Text("lpr not"); for (var i = 0; i < 12; i++) m.RunFrame();
+                m.Input.Text("es.txt"); for (var i = 0; i < 12; i++) m.RunFrame();
+                m.Input.KeyDown(0x28); m.RunFrame(); m.RunFrame(); m.Input.KeyUp(0x28);
+                for (var i = 0; i < 30; i++) m.RunFrame();
+            }
+            Assert.Equal("Some notes\n\f", File.ReadAllText(Path.Combine(dir, "Printouts", "notes.prn")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

@@ -46,7 +46,9 @@ rt_init:
 
 ; The end of the program: the screen stays as it is (stop or reset the machine to leave). An app's
 ; window closes instead (sdk/basic/app.s)
-rt_end: tst.l   rt_app
+rt_end: sub.l   a0,a0                   ; (what LPRINT sent: printed)
+        bsr     rt_lprint_end
+        tst.l   rt_app
         bne     rt_app_end
         bsr     rt_show
 .wait:  rom     ROM_WAITVBL
@@ -327,12 +329,30 @@ rt_pfile:
 rt_fbytes:
         move.l  d0,d2
         beq.s   .none
+        cmp.l   #-1,rt_outh                     ; LPRINT: to the printer
+        beq.s   .printer
         move.l  a2,a0
         move.l  rt_outh,d1
         subq.l  #1,d1
         rom     ROM_WRITE
         tst.l   d0
         bmi     rt_err_fio
+.none:  rts
+.printer:
+        move.l  a2,HOST+HOST_ARG0
+        move.l  d2,HOST+HOST_ARG1
+        move.l  #HOST_PRNWRITE,HOST+HOST_CMD
+        move.l  #1,rt_lprinted
+        rts
+
+; LPRINT END: what LPRINT sent printed (/Printouts/name.pdf), A0 its name or 0 ("Printout"); the program's end does it too
+rt_lprint_end:
+        tst.l   rt_lprinted
+        beq.s   .none
+        clr.l   rt_lprinted
+        move.l  a0,HOST+HOST_ARG0
+        clr.l   HOST+HOST_ARG1
+        move.l  #HOST_PRNEND,HOST+HOST_CMD
 .none:  rts
 
 ; The character D0 (0–255) into the file of PRINT #

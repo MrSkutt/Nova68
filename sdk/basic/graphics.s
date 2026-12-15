@@ -2100,6 +2100,7 @@ rt_grpkey:      ds.l    4
 rt_groups:      ds.b    RT_GROUPS*RT_GRP_SIZE
 rt_files:       ds.b    RT_FILES*12
 rt_fbyte:       ds.l    1
+rt_lprinted:    ds.l    1               ; LPRINT has sent something (not yet printed)
 rt_outh:        ds.l    1               ; PRINT #: the handle + 1, 0 = the screen
 rt_errmode:     ds.l    1
 rt_onerr:       ds.l    1
