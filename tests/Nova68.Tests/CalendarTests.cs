@@ -72,7 +72,7 @@ public class CalendarTests
             File.Copy(Path.Combine(Root(), "HD", "system", f), Path.Combine(dir, "system", f));
         File.Copy(Path.Combine(Root(), "HD", "system", "apps", "calendar.app"), Path.Combine(dir, "system", "apps", "calendar.app"));
         File.WriteAllText(Path.Combine(dir, "Calendar.cal"), "# Our days\n2026-12-24 Christmas Eve\n12-31 New Year's Eve\n");
-        File.WriteAllText(Path.Combine(dir, "To Do.todo"), "# Next\n- [ ] Pay rent 2027-01-01\n- [x] Done 2027-01-01\n- [ ] No date\n");
+        File.WriteAllText(Path.Combine(dir, "system", "To Do.todo"), "# Next\n- [ ] Pay rent 2027-01-01\n- [x] Done 2027-01-01\n- [ ] No date\n");
         try
         {
             using var m = new Machine();
@@ -105,13 +105,13 @@ public class CalendarTests
             m.Input.Text("Dentis"); Frames(12); m.Input.Text("t"); Frames(12);
             Key(0x28);
             Assert.Equal(1, m.Bus.Read16(At("n_shown")));
-            var cal = File.ReadAllText(Path.Combine(dir, "Calendar.cal"));
+            var cal = File.ReadAllText(Path.Combine(dir, "system", "Calendar.cal"));
             Assert.Equal("# Our days\n2026-12-24 Christmas Eve\n12-31 New Year's Eve\n2027-01-05 Dentist\n", cal);
             Key(0x29);                                              // Esc: out of the field
             Click(panel + 30, list + 9);                            // the event chosen, Backspace removes it
             Assert.Equal(0, m.Bus.Read16(At("sel")));
             Key(0x2A);
-            Assert.Equal("# Our days\n2026-12-24 Christmas Eve\n12-31 New Year's Eve\n", File.ReadAllText(Path.Combine(dir, "Calendar.cal")));
+            Assert.Equal("# Our days\n2026-12-24 Christmas Eve\n12-31 New Year's Eve\n", File.ReadAllText(Path.Combine(dir, "system", "Calendar.cal")));
             Assert.Equal(1, Shown(Days(2027, 1, 1)));               // To Do's stays (ticked in To Do)
             Click(panel + 30, list + 9);
             Key(0x2A);
@@ -120,7 +120,7 @@ public class CalendarTests
             Click(panel + 8 + 20, field + 11);
             m.Input.Text("Party"); Frames(12);
             Click(panel + 8 + 20, 8 + 11);
-            Assert.EndsWith("01-01 Party\n", File.ReadAllText(Path.Combine(dir, "Calendar.cal")));
+            Assert.EndsWith("01-01 Party\n", File.ReadAllText(Path.Combine(dir, "system", "Calendar.cal")));
             Assert.Equal(1, Shown(Days(2030, 1, 1)));               // (every year)
             Assert.Equal(2, Shown(Days(2027, 1, 1)));               // (with To Do's)
 

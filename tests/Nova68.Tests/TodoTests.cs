@@ -21,8 +21,8 @@ public class TodoTests
         foreach (var f in new[] { "novaos.n68", "icons.bin" })
             File.Copy(Path.Combine(Root(), "HD", "system", f), Path.Combine(dir, "system", f));
         File.Copy(Path.Combine(Root(), "HD", "system", "apps", "todo.app"), Path.Combine(dir, "system", "apps", "todo.app"));
-        var list = Path.Combine(dir, "To Do.todo");
-        File.WriteAllText(list, "# Nova 68\n- [ ] A calendar\n- [x] The browser\n\n# Games\n* [ ] Pulsar\nA note\n");
+        var list = Path.Combine(dir, "system", "To Do.todo");
+        File.WriteAllText(Path.Combine(dir, "To Do.todo"), "# Nova 68\n- [ ] A calendar\n- [x] The browser\n\n# Games\n* [ ] Pulsar\nA note\n");   // (where it was before 0.8: moved into /system)
         try
         {
             using var m = new Machine();

@@ -7,7 +7,7 @@
 ; Page Down a month, T today. At the foot the day chosen: its weekday, date and week. At
 ; midnight today moves on by itself.
 ;
-; Events: /Calendar.cal, a line each, "2026-12-24 Christmas Eve", or "12-24 Christmas Eve" for
+; Events: /system/Calendar.cal, a line each, "2026-12-24 Christmas Eve", or "12-24 Christmas Eve" for
 ; every year (other lines kept as they are). A day with events has a dot; at the right the day
 ; chosen's, with To Do's unticked tasks that have a date in them ("- [ ] Pay rent 2027-01-01").
 ; Add (or Return in the field) adds what is typed on the day chosen (Yearly: every year), Remove
@@ -102,13 +102,27 @@ redraw: moveq   #APP_REDRAW,d0
         rts
 
 ; Opened: today, chosen
-open:   bsr     read_today
+open:   bsr     move_old
+        bsr     read_today
         move.l  today,chosen
         move.w  #-1,sel
         clr.w   focus
         clr.b   field
         bsr     load_events
         bra     none
+
+; The lists that were at the drive's top before 0.8 moved into /system (there, they are not
+; thrown away by mistake); one already there kept as it is
+move_old:
+        movem.l d0,-(sp)
+        move.l  #txt_oldtodo,HOST+HOST_ARG0
+        move.l  #txt_todofile,HOST+HOST_ARG1
+        move.l  #HOST_RENAME,HOST+HOST_CMD
+        move.l  #txt_oldcal,HOST+HOST_ARG0
+        move.l  #txt_calfile,HOST+HOST_ARG1
+        move.l  #HOST_RENAME,HOST+HOST_CMD
+        movem.l (sp)+,d0
+        rts
 
 ; Calendar.cal given to it: read again
 file:   bsr     load_events
@@ -769,7 +783,7 @@ key:    tst.w   focus                           ; typing in the field (the arrow
 
 ; ── Events ──────────────────────────────────────────────────────────────────
 
-; Read: /Calendar.cal's lines, then /To Do.todo's unticked tasks with a date in them
+; Read: /system/Calendar.cal's lines, then /system/To Do.todo's unticked tasks with a date in them
 load_events:
         movem.l d0-d7/a0-a4,-(sp)
         clr.w   n_events
@@ -1461,8 +1475,10 @@ txt_m_today:    dc.b    "Go to Today",0
 txt_m_remove:   dc.b    "Remove",0
 title:          dc.b    "Calendar",0
 types:          dc.b    "cal",0,0
-txt_calfile:    dc.b    "/Calendar.cal",0
-txt_todofile:   dc.b    "/To Do.todo",0
+txt_calfile:    dc.b    "/system/Calendar.cal",0
+txt_todofile:   dc.b    "/system/To Do.todo",0
+txt_oldcal:     dc.b    "/Calendar.cal",0
+txt_oldtodo:    dc.b    "/To Do.todo",0
 txt_task:       dc.b    "- [ ] ",0
 txt_add:        dc.b    "Add",0
 txt_remove:     dc.b    "Remove",0
