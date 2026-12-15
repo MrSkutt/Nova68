@@ -39,6 +39,7 @@ public sealed class TrackFiles : ITrackFiles
     private static readonly JsonSerializerOptions WriteOptions = new()
     {
         WriteIndented = true,
+        NewLine = "\n",                                 // (on Windows too: the drive's files are LF)
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 

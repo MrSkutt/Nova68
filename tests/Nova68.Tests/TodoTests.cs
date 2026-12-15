@@ -66,6 +66,14 @@ public class TodoTests
             m.Input.MouseMove(left + w - 8 - 48, top + h - 32 + 5 + 11); Frames(20);
             m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6);
             Assert.Equal("# Nova 68\n\n# Games\n- [ ] Pulsar\n- [ ] Comet Trail\nA note\n", Saved());
+
+            File.WriteAllText(list, "# Next\n- [ ] Release\n\n# Done today\n- [x] Printer\n");   // written by someone else
+            Frames(70);                                         // (in front: seen within a second)
+            Assert.Equal(4, m.Bus.Read16(app + (uint)sym["n_items"]));
+            m.Bus.Write16(app + (uint)sym["sel"], 0xFFFF);      // none chosen: a new task at the end of the first part
+            Type("Calendar");
+            Key(0x28);
+            Assert.Equal("# Next\n- [ ] Release\n- [ ] Calendar\n\n# Done today\n- [x] Printer\n", Saved());
         }
         finally { Directory.Delete(dir, true); }
     }

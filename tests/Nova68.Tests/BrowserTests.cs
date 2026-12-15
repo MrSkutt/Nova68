@@ -333,14 +333,15 @@ public class BrowserTests
             byte[] magic = [(byte)'N', (byte)'O', (byte)'S', (byte)'I', 0, 3, 0, 12];
             var info = Enumerable.Range(0x100000, 0x1000000).First(i => ram[i] == 'N' && ram.AsSpan(i, 8).SequenceEqual(magic));
             string Title() => Encoding.UTF8.GetString(ram, info + 172 + 52 + 16, 32).Split('\0')[0];   // window 1's
+            void Until(string title) { for (var i = 0; i < 600 && Title() != title; i++) m.RunFrame(); Assert.Equal(title, Title()); }   // (a page comes when it comes)
             var (top, left) = NovaOSTests.FrontOrigin(m);
 
-            Assert.Equal("Browser", Title());                       // its own page
+            Until("Browser");                       // its own page
             Type("a.b/x");                                          // a letter: the address, typed
             Key(0x28);
             Frames(10);
             Assert.Equal(("a.b/x", (string?)null), net.Asked[^1]);
-            Assert.Equal("First", Title());
+            Until("First");
 
             // The right button on a link: its menu (APP_POPUP), Copy Address chosen (EV_MENU)
             int lx = left + 35, ly = top + 32 + 34 + 5;
@@ -349,35 +350,35 @@ public class BrowserTests
             m.Input.MouseButton(1, false); Frames(5);               // (let go where pressed: it stays)
             Click(lx + 20, ly + 3 + 17 + 17 + 7 + 8);               // Open, Download As..., a line, Copy Address
             Assert.Equal("gemini://a.b/next", Encoding.UTF8.GetString(m.Host.Clipboard));
-            Assert.Equal("First", Title());
+            Until("First");
 
             Click(left + 35, top + 32 + 34 + 5);                    // its first link
             Frames(10);
-            Assert.Equal("Second", Title());
+            Until("Second");
             Key(0x2A);                                              // Backspace: back
             Frames(10);
-            Assert.Equal("First", Title());
+            Until("First");
 
             Click(left + 35, top + 32 + 34 + 13 + 5);               // the search: it asks for a text
             Frames(10);
-            Assert.Equal("a.b", Title());
+            Until("a.b");
             Type("Nova");
             Key(0x28);
             Frames(10);
             Assert.Equal(("gemini://a.b/q", "Nova"), net.Asked[^1]);
-            Assert.Equal("Hello Nova", Title());
+            Until("Hello Nova");
 
             Click(left + 8 + 20, top + 5 + 11);                     // Home
-            Assert.Equal("Browser", Title());
+            Until("Browser");
 
             // A file that is no page: asked about, downloaded, unpacked beside it
             Type("a.b/z");
             Key(0x28);
             Frames(10);
-            Assert.Equal("A file", Title());
+            Until("A file");
             Assert.False(Directory.Exists(Path.Combine(dir, "Downloads")));
             Click(left + 35, top + 32 + 53 + 5);                    // Download
-            Assert.Equal("Saved", Title());
+            Until("Saved");
             Assert.True(File.Exists(Path.Combine(dir, "Downloads", "songs.zip")));
             Click(left + 35, top + 32 + 53 + 13 + 5);               // Unpack: beside it, a folder of its own
             Assert.Equal("A", File.ReadAllText(Path.Combine(dir, "Downloads", "songs", "a.mod")));
@@ -391,7 +392,7 @@ public class BrowserTests
             Type("x.zip");                                          // (the first letter replaces the name)
             Key(0x28);
             Frames(10);
-            Assert.Equal("Saved", Title());
+            Until("Saved");
             Assert.True(File.Exists(Path.Combine(dir, "Downloads", "x.zip")));
         }
         finally { Directory.Delete(dir, true); }
