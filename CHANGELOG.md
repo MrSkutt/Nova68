@@ -18,6 +18,7 @@
 
 ### NovaOS and its apps
 
+- NovaOS's source is in parts: `HD/system/novaos.s` keeps its sizes, its start and its main loop, and includes the rest from `HD/system/novaos/`, a file for each part (memory, compose, canvas, desktop, menus, volume, windows, list_view, apps, mouse, keys, actions, file_ops, dock, panel, config …). The program is byte for byte as it was.
 - Calendar (*Apps → Tools*): a month at a time from Monday, the weeks' numbers (ISO 8601), today marked, a day chosen with a click or the arrows, months with < and >, Page Up and Down or the wheel; the date and week of the day chosen at its foot.
 - To Do (*Apps → Tools*): a list of things to do as a Markdown file (`- [ ]`, `- [x]`, `# headings`), `/To Do.todo` or any `.todo`; tasks ticked, added, edited, moved and taken away, Clear Done, saved at each change and read again when its window comes to the front.
 - Keys held repeat in NovaOS and its apps: the arrows, Backspace, Delete, Tab, Page Up and Page Down, again after 0.4 s and then 30 times a second, as an OS does it (the keyboard tells each press once, as it did: programs that read it themselves see no repeats). Letters repeated already, as the computer types them.

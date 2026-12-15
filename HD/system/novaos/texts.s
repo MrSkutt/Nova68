@@ -1,0 +1,482 @@
+; ════════════════════════════════════════════════════════════════════════
+; Texts and tables
+; ════════════════════════════════════════════════════════════════════════
+
+menu_titles:                                    ; (the last: the app's in front, if it has one)
+        dc.l    txt_m_novaos,txt_m_file,txt_m_new,txt_m_edit,txt_m_view,txt_m_apps,0
+menu_items:
+        dc.l    items_novaos,items_file,items_new,items_edit,items_view,apps_items,0
+items_novaos:
+        dc.w    ACT_ABOUT
+        dc.l    txt_i_about
+        dc.w    ACT_PANEL
+        dc.l    txt_i_panel
+        dc.w    ACT_SAVEDESK
+        dc.l    txt_i_savedesk
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_EMPTY
+        dc.l    txt_i_empty
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_LIST
+        dc.l    txt_i_list
+        dc.w    -1
+items_file:
+        dc.w    ACT_OPEN
+        dc.l    txt_i_open
+        dc.w    ACT_ASTEXT
+        dc.l    txt_i_astext
+        dc.w    ACT_BUILD
+        dc.l    txt_i_build
+        dc.w    ACT_CLOSE
+        dc.l    txt_i_close
+        dc.w    ACT_MINIMIZE
+        dc.l    txt_i_minimize
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_RENAME
+        dc.l    txt_i_rename
+        dc.w    ACT_DUPLICATE
+        dc.l    txt_i_duplicate
+        dc.w    ACT_TRASH
+        dc.l    txt_i_trash
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_DESKPIC
+        dc.l    txt_i_deskpic
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_BACK
+        dc.l    txt_i_back
+        dc.w    ACT_FWD
+        dc.l    txt_i_fwd
+        dc.w    ACT_UP
+        dc.l    txt_i_up
+        dc.w    ACT_DRIVE
+        dc.l    txt_i_drive
+        dc.w    -1
+items_new:                                      ; New: in the folder in front
+        dc.w    ACT_NEWFOLDER
+        dc.l    txt_n_folder
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_NEWBAS
+        dc.l    txt_n_bas
+        dc.w    ACT_NEWASM
+        dc.l    txt_n_asm
+        dc.w    ACT_NEWFORM
+        dc.l    txt_n_form
+        dc.w    -1
+items_edit:
+        dc.w    ACT_UNDO
+        dc.l    txt_i_undo
+        dc.w    ACT_REDO
+        dc.l    txt_i_redo
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_CUT
+        dc.l    txt_i_cut
+        dc.w    ACT_COPY
+        dc.l    txt_i_copy
+        dc.w    ACT_PASTE
+        dc.l    txt_i_paste
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_SELALL
+        dc.l    txt_i_selall
+        dc.w    -1
+items_view:
+        dc.w    ACT_ICONS
+        dc.l    txt_i_icons
+        dc.w    ACT_LISTV
+        dc.l    txt_i_listv
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_SORTNAME
+        dc.l    txt_i_byname
+        dc.w    ACT_SORTSIZE
+        dc.l    txt_i_bysize
+        dc.w    ACT_SORTDATE
+        dc.l    txt_i_bydate
+        dc.w    ACT_SORTREV
+        dc.l    txt_i_reverse
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_NEWWIN
+        dc.l    txt_i_newwin
+        dc.w    -1
+
+; Menus at the pointer (the right button, or Ctrl+click), without their keys
+ctx_icons:                                      ; by the icon under the pointer
+        dc.l    ctx_plain,ctx_folder,ctx_plain,ctx_source,ctx_source,ctx_textfile,ctx_picture
+        dc.l    ctx_plain,ctx_textfile,ctx_plain,ctx_plain
+ctx_folder:
+        dc.w    ACT_OPEN
+        dc.l    txt_i_open
+        dc.w    ACT_FIND
+        dc.l    txt_i_find
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_RENAME
+        dc.l    txt_i_rename
+        dc.w    ACT_DUPLICATE
+        dc.l    txt_i_duplicate
+        dc.w    ACT_TRASH
+        dc.l    txt_i_trash
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_CUT
+        dc.l    txt_i_cut
+        dc.w    ACT_COPY
+        dc.l    txt_i_copy
+        dc.w    -1
+ctx_source:
+        dc.w    ACT_ASTEXT
+        dc.l    txt_i_astext
+        dc.w    ACT_BUILD
+        dc.l    txt_i_build
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_RENAME
+        dc.l    txt_i_rename
+        dc.w    ACT_DUPLICATE
+        dc.l    txt_i_duplicate
+        dc.w    ACT_TRASH
+        dc.l    txt_i_trash
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_CUT
+        dc.l    txt_i_cut
+        dc.w    ACT_COPY
+        dc.l    txt_i_copy
+        dc.w    -1
+ctx_picture:
+        dc.w    ACT_OPEN
+        dc.l    txt_i_open
+        dc.w    ACT_DESKPIC
+        dc.l    txt_i_deskpic
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_RENAME
+        dc.l    txt_i_rename
+        dc.w    ACT_DUPLICATE
+        dc.l    txt_i_duplicate
+        dc.w    ACT_TRASH
+        dc.l    txt_i_trash
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_CUT
+        dc.l    txt_i_cut
+        dc.w    ACT_COPY
+        dc.l    txt_i_copy
+        dc.w    -1
+ctx_textfile:
+        dc.w    ACT_OPEN
+        dc.l    txt_i_open
+        dc.w    ACT_ASTEXT
+        dc.l    txt_i_astext
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_RENAME
+        dc.l    txt_i_rename
+        dc.w    ACT_DUPLICATE
+        dc.l    txt_i_duplicate
+        dc.w    ACT_TRASH
+        dc.l    txt_i_trash
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_CUT
+        dc.l    txt_i_cut
+        dc.w    ACT_COPY
+        dc.l    txt_i_copy
+        dc.w    -1
+ctx_plain:
+        dc.w    ACT_OPEN
+        dc.l    txt_i_open
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_RENAME
+        dc.l    txt_i_rename
+        dc.w    ACT_DUPLICATE
+        dc.l    txt_i_duplicate
+        dc.w    ACT_TRASH
+        dc.l    txt_i_trash
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_CUT
+        dc.l    txt_i_cut
+        dc.w    ACT_COPY
+        dc.l    txt_i_copy
+        dc.w    -1
+ctx_space:                                      ; a folder, where there is no icon
+        dc.w    ACT_NEWFOLDER
+        dc.l    txt_i_newfolder
+        dc.w    ACT_NEWBAS
+        dc.l    txt_i_newbas
+        dc.w    ACT_NEWASM
+        dc.l    txt_i_newasm
+        dc.w    ACT_NEWFORM
+        dc.l    txt_i_newform
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_ICONS
+        dc.l    txt_i_icons
+        dc.w    ACT_LISTV
+        dc.l    txt_i_listv
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_SORTNAME
+        dc.l    txt_i_byname
+        dc.w    ACT_SORTSIZE
+        dc.l    txt_i_bysize
+        dc.w    ACT_SORTDATE
+        dc.l    txt_i_bydate
+        dc.w    ACT_SORTREV
+        dc.l    txt_i_reverse
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_UP
+        dc.l    txt_i_up
+        dc.w    ACT_FIND
+        dc.l    txt_i_find
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_PASTE
+        dc.l    txt_i_paste
+        dc.w    -1
+ctx_window:                                     ; a window's title bar, and the other windows
+        dc.w    ACT_CLOSE
+        dc.l    txt_i_close
+        dc.w    ACT_MINIMIZE
+        dc.l    txt_i_minimize
+        dc.w    -1
+ctx_desk:                                       ; the desktop
+        dc.w    ACT_PANEL
+        dc.l    txt_i_panel
+        dc.w    ACT_SAVEDESK
+        dc.l    txt_i_savedesk
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_DRIVE
+        dc.l    txt_i_drive
+        dc.w    -1
+ctx_drive:
+        dc.w    ACT_OPENDESK
+        dc.l    txt_i_open
+        dc.w    -1
+ctx_dock:                                       ; the Dock's icons, by their kind
+        dc.l    ctx_dockdrive,ctx_dockfav,ctx_dockwin,ctx_docktrash
+ctx_dockdrive:
+        dc.w    ACT_DOCKOPEN
+        dc.l    txt_i_open
+        dc.w    -1
+ctx_dockfav:
+        dc.w    ACT_DOCKOPEN
+        dc.l    txt_i_open
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_DOCKREMOVE
+        dc.l    txt_i_remove
+        dc.w    -1
+ctx_dockwin:
+        dc.w    ACT_DOCKOPEN
+        dc.l    txt_i_open
+        dc.w    ACT_DOCKCLOSE
+        dc.l    txt_i_close
+        dc.w    -1
+ctx_docktrash:
+        dc.w    ACT_DOCKOPEN
+        dc.l    txt_i_open
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_EMPTY
+        dc.l    txt_i_empty
+        dc.w    -1
+
+about_lines:
+        dc.l    txt_a1
+        dc.w    1
+        dc.l    txt_a2
+        dc.w    0
+        dc.l    txt_a3
+        dc.w    0
+        dc.l    0
+
+; the extensions and their icons: "name",0, the icon
+extensions:
+        dc.b    "n68",0,I_APP
+        dc.b    "app",0,I_APP
+        dc.b    "bas",0,I_BAS
+        dc.b    "s",0,I_SRC
+        dc.b    "i",0,I_SRC
+        dc.b    "asm",0,I_SRC
+        dc.b    "py",0,I_SRC
+        dc.b    "cs",0,I_SRC
+        dc.b    "txt",0,I_TEXT
+        dc.b    "md",0,I_TEXT
+        dc.b    "cfg",0,I_TEXT
+        dc.b    "png",0,I_PIC
+        dc.b    "jpg",0,I_PIC
+        dc.b    "n68i",0,I_PIC
+        dc.b    "svg",0,I_PIC
+        dc.b    "gif",0,I_PIC
+        dc.b    "n68s",0,I_MUSIC
+        dc.b    "amostrk",0,I_MUSIC
+        dc.b    "amosinst",0,I_MUSIC
+        dc.b    "wav",0,I_MUSIC
+        dc.b    "mp3",0,I_MUSIC
+        dc.b    "mod",0,I_MUSIC
+        dc.b    "xm",0,I_MUSIC
+        dc.b    "ym",0,I_MUSIC
+        dc.b    "sid",0,I_MUSIC
+        dc.b    "sndh",0,I_MUSIC
+        dc.b    0
+
+txt_m_novaos:   dc.b    "NovaOS",0
+txt_m_file:     dc.b    "File",0
+txt_i_about:    dc.b    "About NovaOS",0
+txt_i_list:     dc.b    "Program List",0
+txt_i_open:     dc.b    "Open",0
+txt_i_close:    dc.b    "Close Window",9,"Cmd+W",0
+txt_i_minimize: dc.b    "Minimize",9,"Cmd+M",0
+txt_i_remove:   dc.b    "Remove from Dock",0
+txt_i_up:       dc.b    "Enclosing Folder",0
+txt_i_find:     dc.b    "Find in Folder",0
+txt_i_back:     dc.b    "Back",9,"Cmd+[",0
+txt_i_fwd:      dc.b    "Forward",9,"Cmd+]",0
+txt_i_drive:    dc.b    "Nova HD",0
+txt_m_view:     dc.b    "View",0
+txt_m_apps:     dc.b    "Apps",0
+txt_m_new:      dc.b    "New",0
+txt_n_folder:   dc.b    "Folder",9,"Shift+Cmd+N",0
+txt_n_bas:      dc.b    "Basic Program",0
+txt_n_asm:      dc.b    "Assembler Source",0
+txt_n_form:     dc.b    "Form",0
+txt_noapps:     dc.b    "No apps in system/apps",0
+txt_i_icons:    dc.b    "as Icons",0
+txt_i_listv:    dc.b    "as List",0
+txt_i_byname:   dc.b    "by Name",0
+txt_i_bysize:   dc.b    "by Size",0
+txt_i_bydate:   dc.b    "by Date Modified",0
+txt_i_reverse:  dc.b    "Reverse Order",0
+txt_i_newwin:   dc.b    "Folders in New Windows",0
+txt_i_newfolder:
+                dc.b    "New Folder",9,"Shift+Cmd+N",0
+txt_i_rename:   dc.b    "Rename",9,"F2",0
+txt_i_duplicate:
+                dc.b    "Duplicate",9,"Cmd+D",0
+txt_i_trash:    dc.b    "Move to Trash",9,"Cmd+Backspace",0
+txt_m_edit:     dc.b    "Edit",0
+txt_i_undo:     dc.b    "Undo",9,"Cmd+Z",0
+txt_i_redo:     dc.b    "Redo",9,"Shift+Cmd+Z",0
+txt_i_cut:      dc.b    "Cut",9,"Cmd+X",0
+txt_i_copy:     dc.b    "Copy",9,"Cmd+C",0
+txt_i_paste:    dc.b    "Paste",9,"Cmd+V",0
+txt_i_selall:   dc.b    "Select All",9,"Cmd+A",0
+txt_i_newbas:   dc.b    "New Basic Program",0
+txt_i_newasm:   dc.b    "New Assembler Source",0
+txt_i_newform:  dc.b    "New Form",0
+txt_untitled_file:
+                dc.b    "untitled",0
+ext_dotbas:     dc.b    ".bas",0
+ext_dots:       dc.b    ".s",0
+ext_dotform:    dc.b    ".form",0
+ext_dotn68:     dc.b    ".n68",0
+txt_save:       dc.b    "Save",0
+txt_i_empty:    dc.b    "Empty Trash",0
+txt_i_astext:   dc.b    "Open as Text",0
+txt_i_panel:    dc.b    "Control Panel",0
+txt_i_deskpic:  dc.b    "Use as Desktop Picture",0
+txt_p_desktop:  dc.b    "Desktop",0
+txt_p_picture:  dc.b    "Picture",0
+txt_p_drag:     dc.b    "Drag a picture here:",0
+txt_p_drag2:    dc.b    "a PNG or a .n68i",0
+txt_p_accent:   dc.b    "Accent Colour",0
+txt_p_dclick:   dc.b    "Double-Click Speed",0
+txt_p_tube:     dc.b    "Picture Tube",0
+txt_p_monitor:  dc.b    "Monitor",0
+txt_p_screen:   dc.b    "Screen",0
+txt_p_dock:     dc.b    "Dock",0
+txt_s_always:   dc.b    "Always",0
+txt_s_autohide: dc.b    "Auto-hide",0
+txt_s_640:      dc.b    "640 x 360",0
+txt_s_1280:     dc.b    "1280 x 720",0
+txt_s_480:      dc.b    "640 x 480 (4:3)",0
+txt_s_default:  dc.b    "Default",0
+txt_s_off:      dc.b    "Off",0
+txt_s_standard: dc.b    "Standard",0
+txt_s_subtle:   dc.b    "Subtle",0
+txt_s_arcade:   dc.b    "Arcade",0
+txt_s_oldtv:    dc.b    "Old TV",0
+txt_s_sharp:    dc.b    "Sharp",0
+txt_s_none:     dc.b    "None",0
+txt_s_c64:      dc.b    "C64",0
+txt_s_atari:    dc.b    "Atari",0
+txt_s_tv:       dc.b    "TV",0
+txt_s_vga:      dc.b    "VGA",0
+txt_s_slow:     dc.b    "Slow",0
+txt_s_medium:   dc.b    "Medium",0
+txt_s_fast:     dc.b    "Fast",0
+txt_left:       dc.b    "<",0
+txt_right:      dc.b    ">",0
+txt_i_build:    dc.b    "Build and Run",0
+txt_build_title:
+                dc.b    "Build Errors",0
+txt_not_built:  dc.b    " could not be built",0
+txt_show:       dc.b    "Show Line",0
+ext_bas:        dc.b    "bas",0
+ext_s:          dc.b    "s",0
+txt_trash:      dc.b    "Trash",0
+txt_trash_dir:  dc.b    ".trash/",0
+txt_trash_top:  dc.b    "/.trash/",0
+txt_untitled:   dc.b    "untitled folder",0
+txt_copy:       dc.b    " copy",0
+txt_blank:      dc.b    0
+txt_empty_title:
+                dc.b    "Empty Trash",0
+txt_ask1:       dc.b    "Empty the Trash?",0
+txt_ask2:       dc.b    "What is in it is erased for good.",0
+txt_cancel:     dc.b    "Cancel",0
+txt_h_name:     dc.b    "Name",0
+txt_h_size:     dc.b    "Size",0
+txt_h_date:     dc.b    "Modified",0
+txt_dashes:     dc.b    "--",0
+ext_png:        dc.b    "png",0
+ext_app:        dc.b    "app",0
+day_names:      dc.b    "SunMonTueWedThuFriSat"
+month_names:    dc.b    "JanFebMarAprMayJunJulAugSepOctNovDec"
+        even
+ext_n68:        dc.b    "n68",0
+txt_textname:   dc.b    "a.txt",0               ; (its app opens texts)
+ext_n68i:       dc.b    "n68i",0
+ext_n68s:       dc.b    "n68s",0
+apps_dir:       dc.b    "system/apps/",0        ; the apps that open files (APP_TYPES)
+txt_subarrow:   dc.b    ">",0
+repeat_keys:    dc.b    KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN,KEY_BACKSPACE,KEY_DELETE,$2B,$4B,$4E,0
+txt_k_develop:  dc.b    "Development",0         ; the Apps menu's kinds (APPF_KIND 1–7)
+txt_k_graphics: dc.b    "Graphics",0
+txt_k_music:    dc.b    "Music",0
+txt_k_internet: dc.b    "Internet",0
+txt_k_games:    dc.b    "Games",0
+txt_k_tools:    dc.b    "Tools",0
+txt_k_system:   dc.b    "System",0
+        even
+kind_titles:    dc.l    txt_k_develop,txt_k_graphics,txt_k_music,txt_k_internet,txt_k_games
+                dc.l    txt_k_tools,txt_k_system
+find_app_path:  dc.b    "system/apps/find.app",0
+txt_drive:      dc.b    "Nova HD",0
+txt_about_title:
+                dc.b    "About NovaOS",0
+txt_a1:         dc.b    "NovaOS 0.3",0
+txt_a2:         dc.b    "A desktop for Nova 68",0
+txt_a3:         dc.b    "68040 - 128 MB",0
+txt_ok:         dc.b    "OK",0
+txt_cfg:        dc.b    "novaos.cfg",0
+mixer_path:     dc.b    "system/apps/mixer.app",0
+txt_mute:       dc.b    "Mute",0
+txt_mixer:      dc.b    "Mixer...",0
+txt_desktop:    dc.b    "desktop.inf",0
+txt_i_savedesk: dc.b    "Save Desktop",0
+empty:          dc.b    0
+        even
