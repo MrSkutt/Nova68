@@ -3,8 +3,20 @@ using System.Text;
 
 namespace Nova68.Core;
 
-/// <summary>A picture of the old computers', read: its size and its pixels ($RRGGBB, a row after another).</summary>
-public sealed record OldPicture(int Width, int Height, uint[] Pixels, string Kind);
+/// <summary>
+/// A picture of the old computers', read: its size and its pixels ($RRGGBB, a row after another);
+/// one of a palette also its colours and each pixel's (<see cref="Palette"/>, <see cref="Indices"/>)
+/// and the ranges its program cycled (<see cref="Ranges"/>).
+/// </summary>
+public sealed record OldPicture(int Width, int Height, uint[] Pixels, string Kind)
+{
+    public uint[]? Palette { get; init; }
+    public byte[]? Indices { get; init; }
+    public IReadOnlyList<CycleRange> Ranges { get; init; } = [];
+}
+
+/// <summary>Colours cycled, as Deluxe Paint's CRNG has them: from Low to High, Rate 16384 = 60 steps a second, Reverse the other way.</summary>
+public sealed record CycleRange(int Low, int High, int Rate, bool Active, bool Reverse);
 
 /// <summary>
 /// The Atari ST's and the Amiga's pictures, read for NovaOS (HOST_PICREAD) as PNGs: DEGAS and DEGAS
@@ -37,6 +49,52 @@ public static class OldPictures
             ".spc" => Spc(b),
             _ => throw new InvalidDataException("not a picture this reads"),
         };
+    }
+
+    /// <summary>
+    /// The picture as an .n68i of its own palette, as Paint keeps one: a byte a pixel, its colour
+    /// + 1 (0 see-through), its palette from 0 (0 see-through) with the colours it uses (255 at most:
+    /// those it uses, if it has more), a CRNG block after it (its ranges); null if it has no palette.
+    /// </summary>
+    public static byte[]? N68i(OldPicture p)
+    {
+        if (p.Palette is null || p.Indices is null) return null;
+        var palette = p.Palette;
+        var indices = p.Indices;
+        var ranges = p.Ranges;
+        if (palette.Length > 255)                               // (more: those it uses, in order)
+        {
+            var used = indices.Distinct().Order().ToArray();
+            if (used.Length > 255) return null;
+            var to = new byte[256];
+            for (var i = 0; i < used.Length; i++) to[used[i]] = (byte)i;
+            palette = [.. used.Select(u => p.Palette[u])];
+            indices = [.. indices.Select(v => to[v])];
+            ranges = [];
+        }
+        var o = new MemoryStream();
+        void W16(int v) { o.WriteByte((byte)(v >> 8)); o.WriteByte((byte)v); }
+        void W32(uint v) { W16((int)(v >> 16)); W16((int)(v & 0xFFFF)); }
+        var colours = palette.Length + 1;
+        var crng = 6 + ranges.Count * 6;
+        var data = 32 + colours * 4 + crng;
+        data += data & 1;
+        o.Write("N68I"u8);
+        W16(1); W16(1);                                         // (version 1, IMGF_INDEXED)
+        W16(p.Width); W16(p.Height); W16(1); W16(0); W16(0); W16(colours);
+        W32((uint)data); W32((uint)indices.Length); W32((uint)indices.Length);
+        W32(0);                                                 // (colour 0: see-through)
+        foreach (var c in palette) W32(0xFF000000 | c);
+        o.Write("CRNG"u8);
+        W16(ranges.Count);
+        foreach (var r in ranges)
+        {
+            o.WriteByte((byte)(r.Low + 1)); o.WriteByte((byte)(r.High + 1));
+            W16(r.Rate); W16((r.Active ? 1 : 0) | (r.Reverse ? 2 : 0));
+        }
+        while (o.Length < data) o.WriteByte(0);
+        foreach (var v in indices) o.WriteByte((byte)(v + 1));
+        return o.ToArray();
     }
 
     /// <summary>The picture as a PNG (8-bit RGB, unfiltered).</summary>
@@ -94,6 +152,8 @@ public static class OldPictures
         var (w, h, planes) = resolution switch { 0 => (320, 200, 4), 1 => (640, 200, 2), _ => (640, 400, 1) };
         var tall = resolution == 1 ? 2 : 1;                     // (medium: each line twice, for its pixels' shape)
         var pixels = new uint[w * h * tall];
+        var indices = new byte[w * h * tall];
+        if (planes == 1) palette = [0xFFFFFF, 0x000000];
         var lineBytes = w / 16 * planes * 2;
         for (var y = 0; y < h; y++)
             for (var x = 0; x < w; x++)
@@ -108,10 +168,14 @@ public static class OldPictures
                     var word = screen[at] << 8 | screen[at + 1];
                     c |= (word >> bit & 1) << p;
                 }
-                var rgb = planes == 1 ? (c == 0 ? 0xFFFFFFu : 0u) : palette[c];
-                for (var k = 0; k < tall; k++) pixels[(y * tall + k) * w + x] = rgb;
+                var rgb = palette[c];
+                for (var k = 0; k < tall; k++)
+                {
+                    pixels[(y * tall + k) * w + x] = rgb;
+                    indices[(y * tall + k) * w + x] = (byte)c;
+                }
             }
-        return new OldPicture(w, h * tall, pixels, kind);
+        return new OldPicture(w, h * tall, pixels, kind) { Palette = palette[..(1 << planes)], Indices = indices };
     }
 
     private static OldPicture Degas(byte[] b)
@@ -136,7 +200,23 @@ public static class OldPictures
             var lines = PackBits(b, 34, rows * planes * planeBytes);
             screen = Interleave(lines, rows, planes, planeBytes);
         }
-        return StScreen(screen, resolution, palette, "DEGAS");
+        return StScreen(screen, resolution, palette, "DEGAS") with { Ranges = DegasRanges(b, (word & 0x8000) == 0 ? 32034 : b.Length - 32) };
+    }
+
+    // DEGAS Elite's colour animation (32 bytes at its end, if it has them): 4 channels' left and
+    // right colours, direction (0 left, 1 off, 2 right) and 128 − its delay in 1/60 s
+    private static IReadOnlyList<CycleRange> DegasRanges(byte[] b, int at)
+    {
+        if (at < 34 || at + 32 > b.Length) return [];
+        int W(int i) => b[at + i * 2] << 8 | b[at + i * 2 + 1];
+        var ranges = new List<CycleRange>();
+        for (var c = 0; c < 4; c++)
+        {
+            int low = W(c) & 15, high = W(4 + c) & 15, direction = W(8 + c), delay = 128 - W(12 + c);
+            if (high <= low || direction > 2) continue;
+            ranges.Add(new CycleRange(low, high, 16384 / Math.Clamp(delay, 1, 128), direction != 1, direction == 0));
+        }
+        return ranges;
     }
 
     // Lines of planes one after another (each plane's bytes of a line together) → the ST's screen
@@ -160,7 +240,11 @@ public static class OldPictures
         if (b.Length < 32128) throw new InvalidDataException("a NEOchrome picture cut short");
         var resolution = (b[2] << 8 | b[3]) & 3;
         if (resolution == 3) throw new InvalidDataException("not a NEOchrome picture (its resolution)");
-        return StScreen(b[128..32128], resolution, StPalette(b, 4), "NEOchrome");
+        var neo = StScreen(b[128..32128], resolution, StPalette(b, 4), "NEOchrome");
+        int limits = b[48] << 8 | b[49], speed = b[50] << 8 | b[51];
+        if ((limits & 0x8000) == 0) return neo;
+        int left = limits >> 4 & 15, right = limits & 15, vblanks = Math.Max(1, Math.Abs((sbyte)(speed & 0xFF)) - 1);
+        return right > left ? neo with { Ranges = [new CycleRange(left, right, 16384 / vblanks, (speed & 0x8000) != 0, (sbyte)(speed & 0xFF) < 0)] } : neo;
     }
 
     // Spectrum 512: 199 lines (the first not shown), 48 colours each (three palettes), the colour of
@@ -278,6 +362,7 @@ public static class OldPictures
         }
         byte[]? header = null, map = null, body = null;
         uint modes = 0;
+        var ranges = new List<CycleRange>();
         for (var at = 12; at + 8 <= b.Length;)
         {
             var id = Ascii(b, at, 4);
@@ -289,6 +374,10 @@ public static class OldPictures
                 case "CMAP": map = data; break;
                 case "CAMG" when size >= 4: modes = Be32(data, 0); break;
                 case "BODY": body = data; break;
+                case "CRNG" when size >= 8:                     // Deluxe Paint's colour cycling
+                    int rate = data[2] << 8 | data[3], flags = data[4] << 8 | data[5];
+                    if (data[7] > data[6]) ranges.Add(new CycleRange(data[6], data[7], rate, (flags & 1) != 0 && rate > 0, (flags & 2) != 0));
+                    break;
             }
             at += 8 + size + (size & 1);
         }
@@ -303,9 +392,10 @@ public static class OldPictures
         {
             var rowBytes = w + (w & 1);
             var rows = compression == 1 ? PackBits(body, 0, rowBytes * h) : Pad(body, rowBytes * h);
+            var pbmIndices = new byte[w * h];
             for (var y = 0; y < h; y++)
-                for (var x = 0; x < w; x++) pixels[y * w + x] = palette[rows[y * rowBytes + x]];
-            return new OldPicture(w, h, pixels, "Deluxe Paint (PBM)");
+                for (var x = 0; x < w; x++) pixels[y * w + x] = palette[pbmIndices[y * w + x] = rows[y * rowBytes + x]];
+            return new OldPicture(w, h, pixels, "Deluxe Paint (PBM)") { Palette = palette, Indices = pbmIndices, Ranges = ranges };
         }
         var ham = (modes & 0x800) != 0 && planes is 6 or 8;
         var ehb = !ham && planes == 6 && ((modes & 0x80) != 0 || map is null || map.Length / 3 <= 32);
@@ -314,6 +404,8 @@ public static class OldPictures
         var bytesPerPlane = (w + 15) / 16 * 2;
         var planesInRow = planes + (masking == 1 ? 1 : 0);
         var data2 = compression == 1 ? PackBits(body, 0, bytesPerPlane * planesInRow * h) : Pad(body, bytesPerPlane * planesInRow * h);
+        var indexed = planes <= 8 && !ham;
+        var ilbmIndices = indexed ? new byte[w * h] : null;
         for (var y = 0; y < h; y++)
         {
             var row = y * bytesPerPlane * planesInRow;
@@ -339,12 +431,21 @@ public static class OldPictures
                         _ => previous & 0xFF00FF | level << 8,            // green
                     };
                 }
-                else rgb = palette[value];
+                else
+                {
+                    rgb = palette[value];
+                    if (ilbmIndices is not null) ilbmIndices[y * w + x] = (byte)value;
+                }
                 pixels[y * w + x] = previous = rgb;
             }
         }
         var what = planes == 24 ? "Deluxe Paint (24-bit)" : ham ? $"Deluxe Paint (HAM{planes})" : ehb ? "Deluxe Paint (Extra Half-Brite)" : "Deluxe Paint";
-        return new OldPicture(w, h, pixels, what);
+        return new OldPicture(w, h, pixels, what) with
+        {
+            Palette = indexed ? palette[..(ehb ? 64 : 1 << planes)] : null,
+            Indices = ilbmIndices,
+            Ranges = indexed ? ranges : [],
+        };
     }
 
     // CMAP's colours (256 places: those it has not, black; none at all, greys); a palette of 4 bits a

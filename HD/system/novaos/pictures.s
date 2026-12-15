@@ -71,6 +71,7 @@ picture_load:
         move.l  a0,HOST+HOST_ARG0
         move.l  a1,HOST+HOST_ARG1
         move.l  d1,HOST+HOST_ARG2
+        clr.l   HOST+HOST_ARG3                  ; (a PNG)
         move.l  #HOST_PICREAD,HOST+HOST_CMD
         move.l  HOST+HOST_RESULT,d0
         cmp.l   #ERR_NOT_PICTURE,d0
