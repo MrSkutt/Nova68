@@ -106,7 +106,7 @@ public sealed class Printout(PrintJob job) : IPrintout
 /// <summary>
 /// A dot matrix printer's sound, made from its job (and from listening to one): each pin a bright
 /// tick for each column of pins (2.6–8 kHz, short and hard), struck exactly as the head goes, some
-/// 700 a second — the screech; the carriage brought back by a stepper motor, a closed hum at 140 Hz
+/// 700 a second — the screech; the carriage brought back by a stepper motor, a closed hum at 280 Hz
 /// ("mmm"); the paper fed by a smaller one, lower.
 /// </summary>
 public sealed class PrinterSound : ISoundSource
@@ -159,7 +159,7 @@ public sealed class PrinterSound : ISoundSource
         foreach (var p in job.Passes)
         {
             int a = (int)(p.T0 * SampleRate), b = (int)(p.T1 * SampleRate);
-            Stepper(mix, a, b, 140f, 0.01f, rng);
+            Stepper(mix, a, b, 280f, 0.01f, rng);
         }
         // the carriage brought back: its stepper, loud and quick, then a knock
         var knock = new float[1800];
@@ -168,14 +168,14 @@ public sealed class PrinterSound : ISoundSource
         foreach (var r in job.Returns)
         {
             int a = (int)(r.T0 * SampleRate), b = (int)(r.T1 * SampleRate);
-            Stepper(mix, a, b, 140f, 0.22f, rng);
+            Stepper(mix, a, b, 280f, 0.2f, rng);
             Add(b, knock, 0.12f);
         }
         // the paper: its own, smaller stepper
         foreach (var f in job.Feeds)
         {
             int a = (int)(f.T0 * SampleRate), b = (int)(f.T1 * SampleRate);
-            Stepper(mix, a, b, 110f, 0.16f, rng);
+            Stepper(mix, a, b, 220f, 0.15f, rng);
         }
         _pcm = new short[mix.Length];
         for (var s = 0; s < mix.Length; s++) _pcm[s] = (short)Math.Clamp(mix[s] * 22000, -32000, 32000);
@@ -183,7 +183,7 @@ public sealed class PrinterSound : ISoundSource
 
     /// <summary>
     /// A stepper motor from sample a to b: a closed hum ("mmm", not "ooo"): a buzz at <paramref name="hum"/> Hz with
-    /// its overtones falling off as a sawtooth's, softened above some 900 Hz and with no ringing peaks
+    /// its overtones falling off as a sawtooth's, softened above some 1.5 kHz and with no ringing peaks
     /// (those sounded like a throat, or a whistle); its pitch a little lower as it starts and stops.
     /// </summary>
     private static void Stepper(float[] mix, int a, int b, float hum, float gain, Random rng)
@@ -201,8 +201,8 @@ public sealed class PrinterSound : ISoundSource
             phase += hum * speed / SampleRate;
             phase -= Math.Floor(phase);
             var saw = (float)(phase * 2 - 1) + (float)(rng.NextDouble() * 2 - 1) * 0.08f;
-            low += (saw - low) * 0.12f;                                 // (softened twice: closed, as a hum is)
-            low2 += (low - low2) * 0.12f;
+            low += (saw - low) * 0.2f;                                 // (softened twice: closed, as a hum is)
+            low2 += (low - low2) * 0.2f;
             var level = Math.Min(1f, i / (0.006f * SampleRate)) * (s < b ? 1 : MathF.Exp(-(s - b) / (0.004f * SampleRate)));
             mix[s] += low2 * gain * level;
         }
