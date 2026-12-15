@@ -10,7 +10,8 @@
 ; the address field ask for it, Return sends it. A link pressed goes there. A file that is no page
 ; is asked about first: Download (into /Downloads), Download As... (the file sheet, files.s) or
 ; Cancel; then Open, Unpack (an archive, beside it) and Show in Folder. Backspace and Cmd+[
-; go back, Cmd+R again, Cmd+V pastes into the address; the wheel, the arrows, Page Up and Down,
+; go back, Cmd+R again, Cmd+V pastes into the address; the right button (or Ctrl+click) on a link
+; has Open, Download As... and Copy Address, elsewhere Back, Reload and Copy Page Address; the wheel, the arrows, Page Up and Down,
 ; Home, End and Space scroll. The address shown is kept with the window.
 ;
 ; Build:  rmac -p -m68040 -i../../../sdk -o browser.app browser.s
@@ -42,7 +43,7 @@ K_URL           equ     4                       ; in the keep block: the address
         dc.l    icon_pic
         dc.l    0
         dc.l    keep
-        dc.l    APPF_SIZE
+        dc.l    APPF_SIZE|APPF_RIGHT
 
 ; D0 = what happened, D1, D2, D3 its values → D0 = the answer
 event:  tst.w   fs_on                           ; the file sheet open: it first (files.s)
@@ -57,6 +58,8 @@ fs_app: cmp.l   #EV_TICK,d0
         beq     wheel
         cmp.l   #EV_KEY,d0
         beq     key
+        cmp.l   #EV_MENU,d0
+        beq     menu_chosen
         cmp.l   #EV_OPEN,d0
         beq     open
 none:   moveq   #0,d0
@@ -167,8 +170,12 @@ tick:   tst.w   loading
         bne.s   .page
         lea     txt_t_file,a0
         bsr     set_title
-        bra     redraw
-.page:  cmp.l   #2,d7                           ; it asks for a text: the field asks for it
+        tst.w   save_as                         ; (Download As... from the link's menu: the sheet)
+        beq     redraw
+        clr.w   save_as
+        bra     save_as_sheet
+.page:  clr.w   save_as
+        cmp.l   #2,d7                           ; it asks for a text: the field asks for it
         bne     redraw
         move.w  #2,editing
         clr.b   field
@@ -316,6 +323,7 @@ own_link:
         moveq   #2,d1
         bra     save_file
 .saveas:
+save_as_sheet:
         lea     txt_downloads,a0                ; where it would go, its name in the sheet
         lea     saved_path,a1
         bsr     copy_str
@@ -565,9 +573,11 @@ button_place:
 
 ; ── Pressed, typed, scrolled ───────────────────────────────────────────────
 
-; Pressed at D1, D2: a button, the address, or a link
+; Pressed at D1, D2 (D3 the keys held): a button, the address, or a link; the right button a menu
 press:  move.l  d1,d5
         move.l  d2,d6
+        btst    #5,d3                           ; (MOD_RIGHT)
+        bne     right_press
         cmp.l   #BAR_H,d6
         bge.s   .link
         moveq   #2,d7
@@ -599,6 +609,46 @@ press:  move.l  d1,d5
         bne     none
         clr.w   editing
         bra     redraw
+
+; The right button (or Ctrl+click): a link's menu (Open, Download As..., Copy Address), or the page's
+right_press:
+        bsr     md_link_at                      ; → D0
+        move.w  d0,menu_link
+        lea     popup_link,a0
+        tst.l   d0
+        bpl.s   .popup
+        lea     popup_page,a0
+.popup: move.l  #APP_POPUP,d0
+        rts
+
+; An item of its menu chosen (D1)
+menu_chosen:
+        move.w  menu_link,d0
+        cmp.w   #M_OPEN,d1
+        beq     follow
+        cmp.w   #M_SAVEAS,d1                    ; Download As...: fetched, then the sheet at once
+        bne.s   .notsave
+        move.w  #1,save_as
+        bra     follow
+.notsave:
+        cmp.w   #M_BACK,d1
+        beq     back
+        cmp.w   #M_RELOAD,d1
+        beq     reload
+        lea     url,a0                          ; Copy Address: the page's …
+        cmp.w   #M_COPYPAGE,d1
+        beq.s   .copy
+        cmp.w   #M_COPY,d1
+        bne     none
+        ext.l   d0                              ; … or the link's
+        mulu.w  #LINK_SIZE,d0
+        move.l  links,a0
+        add.l   d0,a0
+.copy:  bsr     length
+        move.l  a0,HOST+HOST_ARG0
+        move.l  d0,HOST+HOST_ARG1
+        move.l  #HOST_CLIPPUT,HOST+HOST_CMD
+        bra     none
 
 ; The address edited, from what it is
 edit_url:
@@ -823,6 +873,35 @@ beep:   movem.l d0/a0,-(sp)
 
         data
 
+; Its menus at the pointer (APP_POPUP): id.w, text.l …, −1.w
+M_OPEN          equ     1
+M_SAVEAS        equ     2
+M_COPY          equ     3
+M_BACK          equ     4
+M_RELOAD        equ     5
+M_COPYPAGE      equ     6
+        even
+popup_link:
+        dc.w    M_OPEN
+        dc.l    txt_m_open
+        dc.w    M_SAVEAS
+        dc.l    txt_m_saveas
+        dc.w    0
+        dc.l    0
+        dc.w    M_COPY
+        dc.l    txt_m_copy
+        dc.w    -1
+popup_page:
+        dc.w    M_BACK
+        dc.l    txt_m_back
+        dc.w    M_RELOAD
+        dc.l    txt_m_reload
+        dc.w    0
+        dc.l    0
+        dc.w    M_COPYPAGE
+        dc.l    txt_m_copypage
+        dc.w    -1
+
 ; Its buttons: x.w, width.w, label.l
 buttons:
         dc.w    8,56
@@ -866,6 +945,12 @@ txt_nonet:      dc.b    "# No net here",10,10
                 dc.b    "cannot reach Gemini's, Gopher's and FTP's servers. Run Nova 68 on a Mac, Windows or Linux "
                 dc.b    "to read them.",10,0
 txt_nova:       dc.b    "nova:",0
+txt_m_open:     dc.b    "Open",0
+txt_m_saveas:   dc.b    "Download As...",0
+txt_m_copy:     dc.b    "Copy Address",0
+txt_m_back:     dc.b    "Back",0
+txt_m_reload:   dc.b    "Reload",0
+txt_m_copypage: dc.b    "Copy Page Address",0
 txt_l_download: dc.b    "download",0
 txt_l_saveas:   dc.b    "saveas",0
 txt_l_cancel:   dc.b    "cancel",0
@@ -884,6 +969,8 @@ icon_pic:       incbin  "browser_icon.bin"
 loading:        ds.w    1                       ; a page asked for, not yet there
 editing:        ds.w    1                       ; 1 the address, 2 a search's text typed
 hist_n:         ds.w    1
+menu_link:      ds.w    1                       ; the link its menu is for
+save_as:        ds.w    1                       ; the file coming to be saved where the sheet says
 want_scroll:    ds.l    1                       ; the scroll the page coming is shown at
 url:            ds.b    NET_URL                 ; the page's address ("": its own)
 field:          ds.b    NET_URL                 ; what is typed
