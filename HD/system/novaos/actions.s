@@ -367,13 +367,9 @@ open_file:
         bsr     build_run
         bra     .done
 .notbas:
-        cmp.w   #I_PIC,d0                       ; a picture: PNG or .n68i
+        cmp.w   #I_PIC,d0                       ; a picture: PNG, .n68i, the ST's or the Amiga's
         bne.s   .notpic
-        lea     ext_png,a1
-        bsr     has_ext
-        beq.s   .pic
-        lea     ext_n68i,a1
-        bsr     has_ext
+        bsr     is_picture
         bne.s   .cannot
 .pic:   lea     path_buf,a0
         bsr     open_picture
