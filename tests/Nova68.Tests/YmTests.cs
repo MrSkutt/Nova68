@@ -1,6 +1,7 @@
 using System.Text;
 using Nova68.Core;
 using Nova68.Music;
+using Nova68.Archives;
 
 namespace Nova68.Tests;
 

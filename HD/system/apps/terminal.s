@@ -2,7 +2,8 @@
 ;
 ; Commands typed as in a Unix shell, on the drive's files: ls, cd, pwd, mkdir, rmdir, rm, cp, mv,
 ; touch, cat, head, tail, grep, wc, echo, open, edit, run, date, history, clear, help and exit
-; (help lists them). A path starts in the folder the prompt shows, or at the drive's top with /
+; (help lists them); archives unpacked, listed and made by the host: unpack (unzip, unlha,
+; gunzip), pack (zip), gzip and tar. A path starts in the folder the prompt shows, or at the drive's top with /
 ; (~ is the top too); . and .. are the folder and the one above it. * and ? in a name stand for
 ; any letters and for one; "...", '...' or a \ keep a space in a name; > file writes what a
 ; command writes into a file, >> after its end. A program's name runs it: name.app, .n68, .bas or
@@ -82,6 +83,9 @@ OPT_P           equ     15
 OPT_R           equ     17
 OPT_V           equ     21
 OPT_W           equ     22
+OPT_T           equ     19
+OPT_O           equ     14
+OPT_X           equ     23
 
 ; A word's flags, as it is read
 ARG_GLOB        equ     0                       ; it has * or ? to be looked up
@@ -2606,6 +2610,231 @@ cmd_exit:
         or.l    #APP_CLOSE,answer
         rts
 
+; ── Archives ────────────────────────────────────────────────────────────────
+; The host reads them (HOST_ARCLIST, ARCEXTRACT) and makes them (ARCCREATE): zip, lha, tar, tgz,
+; gz, 7z, rar, bz2, xz, arc, arj …
+
+; unpack [-l] [-f] archive [folder] (unzip, unlha, gunzip): its files written into the folder;
+; none given: here, in a folder of its own unless all in it is in one; -f replaces files there;
+; -l lists it instead
+cmd_unpack:
+        lea     txt_o_unpack,a0
+        bsr     options
+        bne     cmd_done
+        tst.w   opc
+        beq     missing
+        cmp.w   #2,opc
+        bhi     too_many
+        moveq   #2,d7                           ; a folder of its own, here …
+        lea     keep+K_CWD,a0
+        cmp.w   #2,opc
+        blo.s   .dest
+        moveq   #1,d6                           ; … or the folder given
+        bsr     op_path
+        bne     cmd_done
+        moveq   #0,d7
+        lea     path1,a0
+.dest:  lea     arc_dest,a1
+        bsr     copy_str
+        moveq   #0,d6
+        bsr     op_path                         ; path1: the archive (A4 as typed)
+        bne     cmd_done
+        move.l  opts,d0
+        btst    #OPT_L,d0
+        bne     arc_list
+        btst    #OPT_F,d0                       ; (-f, -o: files there replaced)
+        bne.s   .over
+        btst    #OPT_O,d0
+        beq     arc_extract
+.over:  or.l    #1,d7
+        bra     arc_extract
+
+; path1 (A4 as typed) unpacked into arc_dest, D7 HOST_ARCEXTRACT's flags: how many, and where
+arc_extract:
+        move.l  #path1,HOST+HOST_ARG0
+        move.l  #arc_dest,HOST+HOST_ARG1
+        clr.l   HOST+HOST_ARG2
+        move.l  d7,HOST+HOST_ARG3
+        move.l  #HOST_ARCEXTRACT,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        bmi     arc_fail
+        bsr     changed
+        moveq   #0,d1
+        bsr     out_num
+        lea     txt_a_unpacked,a0
+        bsr     out_str
+        lea     arc_dest,a0
+        bsr     out_str
+        bra     out_nl
+
+; What went wrong with the archive A4: D0 the host's error
+arc_fail:
+        move.l  a4,a1
+        lea     txt_e_notarc,a2
+        cmp.l   #ERR_NOT_ARCHIVE,d0
+        beq     fail
+        lea     txt_e_damaged,a2
+        cmp.l   #ERR_DAMAGED,d0
+        beq     fail
+        lea     txt_e_kind,a2
+        cmp.l   #ERR_BAD_ARG,d0
+        beq     fail
+        bra     fail_err
+
+; path1 (A4 as typed) listed: each entry's size, date and path, then how many and how large
+arc_list:
+        move.l  #path1,HOST+HOST_ARG0
+        move.l  fbuf,HOST+HOST_ARG1
+        move.l  #FILE_MAX,HOST+HOST_ARG2
+        move.l  #HOST_ARCLIST,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        bmi.s   arc_fail
+        move.l  d0,d5
+        cmp.l   #FILE_MAX/ARC_ENTRY,d5
+        bls.s   .counted
+        move.l  #FILE_MAX/ARC_ENTRY,d5
+.counted:
+        move.l  fbuf,a3
+        moveq   #0,d6                           ; its files …
+        moveq   #0,d7                           ; … and their bytes
+        bra.s   .test
+.entry: move.l  ARC_SIZE(a3),d0
+        bpl.s   .size
+        lea     txt_a_folder,a0
+        bsr     out_str
+        bra.s   .date
+.size:  addq.l  #1,d6
+        add.l   d0,d7
+        moveq   #10,d1
+        bsr     out_num
+.date:  lea     txt_two,a0
+        bsr     out_str
+        move.l  ARC_TIME(a3),d0
+        bsr     out_date
+        lea     txt_two,a0
+        bsr     out_str
+        lea     ARC_NAME(a3),a0
+        bsr     out_str
+        tst.l   ARC_SIZE(a3)
+        bpl.s   .line
+        moveq   #'/',d0
+        bsr     out_char
+.line:  bsr     out_nl
+        lea     ARC_ENTRY(a3),a3
+.test:  dbf     d5,.entry
+        move.l  d6,d0
+        moveq   #0,d1
+        bsr     out_num
+        lea     txt_a_files,a0
+        bsr     out_str
+        move.l  d7,d0
+        bsr     out_num
+        lea     txt_a_bytes,a0
+        bsr     out_str
+        bra     out_nl
+
+; pack archive path... (zip): a new archive of the files and folders (.zip, .tar, .tar.gz, .tgz, .gz)
+cmd_pack:
+        lea     txt_o_none,a0
+        bsr     options
+        bne     cmd_done
+pack_ops:
+        cmp.w   #2,opc
+        blo     missing
+        moveq   #0,d6
+        bsr     op_path
+        bne     cmd_done
+        move.l  a4,a5                           ; (the archive as typed)
+        lea     path1,a0
+        lea     arc_dest,a1
+        bsr     copy_str
+        move.l  fbuf,a3                         ; the paths, one after the other
+        moveq   #1,d6
+.each:  cmp.w   opc,d6
+        bhs.s   .listed
+        bsr     op_path
+        bne     cmd_done
+        lea     path1,a0
+        move.l  a3,a1
+        bsr     copy_str
+        lea     1(a1),a3
+        addq.w  #1,d6
+        bra.s   .each
+.listed:
+        clr.b   (a3)
+        move.l  a5,a4
+; arc_dest made an archive of the paths in fbuf (A4 its name as typed)
+arc_create:
+        move.l  #arc_dest,HOST+HOST_ARG0
+        move.l  fbuf,HOST+HOST_ARG1
+        move.l  #HOST_ARCCREATE,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        bmi     arc_fail
+        bsr     changed
+        moveq   #0,d1
+        bsr     out_num
+        lea     txt_a_packed,a0
+        bsr     out_str
+        lea     arc_dest,a0
+        bsr     out_str
+        bra     out_nl
+
+; gzip file...: each packed beside it, as file.gz (kept as it was)
+cmd_gzip:
+        lea     txt_o_none,a0
+        bsr     options
+        bne     cmd_done
+        tst.w   opc
+        beq     missing
+        moveq   #0,d6
+.each:  cmp.w   opc,d6
+        bhs     cmd_done
+        bsr     op_path
+        bne.s   .next
+        lea     path1,a0
+        move.l  fbuf,a1
+        bsr     copy_str
+        clr.b   1(a1)
+        lea     path1,a0
+        lea     arc_dest,a1
+        bsr     copy_str
+        lea     txt_a_gz,a0
+        bsr     copy_str
+        move.w  d6,-(sp)
+        bsr     arc_create
+        move.w  (sp)+,d6
+.next:  addq.w  #1,d6
+        bra.s   .each
+
+; tar -t|-x|-c [-zvf] archive [path...]: listed, unpacked here (files there replaced), or made
+cmd_tar:
+        lea     txt_o_tar,a0
+        bsr     options
+        bne     cmd_done
+        tst.w   opc
+        beq     missing
+        move.l  opts,d0
+        btst    #OPT_C,d0
+        bne     pack_ops
+        moveq   #0,d6
+        bsr     op_path
+        bne     cmd_done
+        move.l  opts,d0
+        btst    #OPT_T,d0
+        bne     arc_list
+        btst    #OPT_X,d0
+        beq.s   .what
+        cmp.w   #1,opc
+        bhi     too_many
+        lea     keep+K_CWD,a0
+        lea     arc_dest,a1
+        bsr     copy_str
+        moveq   #1,d7
+        bra     arc_extract
+.what:  sub.l   a1,a1
+        lea     txt_e_tar,a2
+        bra     fail
+
 ; cd [folder]: into it (none: the top, -: the one before)
 cmd_cd: lea     txt_o_none,a0
         bsr     options
@@ -3815,6 +4044,8 @@ commands:
         dc.l    txt_c_edit,cmd_edit
         dc.l    txt_c_exit,cmd_exit
         dc.l    txt_c_grep,cmd_grep
+        dc.l    txt_c_gunzip,cmd_unpack
+        dc.l    txt_c_gzip,cmd_gzip
         dc.l    txt_c_head,cmd_head
         dc.l    txt_c_help,cmd_help
         dc.l    txt_c_history,cmd_history
@@ -3822,13 +4053,19 @@ commands:
         dc.l    txt_c_mkdir,cmd_mkdir
         dc.l    txt_c_mv,cmd_mv
         dc.l    txt_c_open,cmd_open
+        dc.l    txt_c_pack,cmd_pack
         dc.l    txt_c_pwd,cmd_pwd
         dc.l    txt_c_rm,cmd_rm
         dc.l    txt_c_rmdir,cmd_rmdir
         dc.l    txt_c_run,cmd_run
         dc.l    txt_c_tail,cmd_tail
+        dc.l    txt_c_tar,cmd_tar
         dc.l    txt_c_touch,cmd_touch
+        dc.l    txt_c_unlha,cmd_unpack
+        dc.l    txt_c_unpack,cmd_unpack
+        dc.l    txt_c_unzip,cmd_unpack
         dc.l    txt_c_wc,cmd_wc
+        dc.l    txt_c_zip,cmd_pack
         dc.l    0
 
 ; Its menu, in the menu bar while its window is in front
@@ -3884,6 +4121,8 @@ txt_o_cp:       dc.b    "rRf",0
 txt_o_mv:       dc.b    "f",0
 txt_o_wc:       dc.b    "lwc",0
 txt_o_grep:     dc.b    "inv",0
+txt_o_unpack:   dc.b    "lfo",0
+txt_o_tar:      dc.b    "txczvfj",0
 
 txt_c_cat:      dc.b    "cat",0
 txt_c_cd:       dc.b    "cd",0
@@ -3894,6 +4133,8 @@ txt_c_echo:     dc.b    "echo",0
 txt_c_edit:     dc.b    "edit",0
 txt_c_exit:     dc.b    "exit",0
 txt_c_grep:     dc.b    "grep",0
+txt_c_gunzip:   dc.b    "gunzip",0
+txt_c_gzip:     dc.b    "gzip",0
 txt_c_head:     dc.b    "head",0
 txt_c_help:     dc.b    "help",0
 txt_c_history:  dc.b    "history",0
@@ -3901,13 +4142,19 @@ txt_c_ls:       dc.b    "ls",0
 txt_c_mkdir:    dc.b    "mkdir",0
 txt_c_mv:       dc.b    "mv",0
 txt_c_open:     dc.b    "open",0
+txt_c_pack:     dc.b    "pack",0
 txt_c_pwd:      dc.b    "pwd",0
 txt_c_rm:       dc.b    "rm",0
 txt_c_rmdir:    dc.b    "rmdir",0
 txt_c_run:      dc.b    "run",0
 txt_c_tail:     dc.b    "tail",0
+txt_c_tar:      dc.b    "tar",0
 txt_c_touch:    dc.b    "touch",0
+txt_c_unlha:    dc.b    "unlha",0
+txt_c_unpack:   dc.b    "unpack",0
+txt_c_unzip:    dc.b    "unzip",0
 txt_c_wc:       dc.b    "wc",0
+txt_c_zip:      dc.b    "zip",0
 
 txt_e_nofile:   dc.b    "No such file or folder",0
 txt_e_isdir:    dc.b    "Is a folder",0
@@ -3933,6 +4180,16 @@ txt_e_binary:   dc.b    "Not a text",0
 txt_e_redirect: dc.b    "A file's name is missing after >",0
 txt_e_noold:    dc.b    "No folder before this one",0
 txt_e_number:   dc.b    "Not a number of lines",0
+txt_e_notarc:   dc.b    "Not an archive that can be read",0
+txt_e_damaged:  dc.b    "Damaged, or packed in a way that cannot be read",0
+txt_e_kind:     dc.b    "Packed as .zip, .tar, .tar.gz, .tgz or .gz (one file)",0
+txt_e_tar:      dc.b    "-t lists, -x unpacks, -c makes",0
+txt_a_unpacked: dc.b    " files unpacked into ",0
+txt_a_packed:   dc.b    " files packed into ",0
+txt_a_files:    dc.b    " files, ",0
+txt_a_bytes:    dc.b    " bytes",0
+txt_a_folder:   dc.b    "         -",0
+txt_a_gz:       dc.b    ".gz",0
 
 txt_banner:     dc.b    K_DIM,"NovaOS terminal. Type help for the commands.",K_NORMAL,10,0
 
@@ -3956,6 +4213,13 @@ txt_help:
         dc.b    K_GREEN,"  wc [-lwc] file...     ",K_NORMAL,"their lines, words and bytes",10
         dc.b    K_GREEN,"  echo text...          ",K_NORMAL,"the text written",10
         dc.b    "  ...",K_GREEN," > file",K_NORMAL," writes into a file what a command writes,",K_GREEN," >> file",K_NORMAL," after its end",10
+        dc.b    K_BRIGHT,"Archives",K_NORMAL," (zip, lha, tar, tgz, gz, 7z, rar, bz2, xz, arc, arj ...)",10
+        dc.b    K_GREEN,"  unpack [-lf] archive [folder]",K_NORMAL," unpacked: here, in a folder of its own",10
+        dc.b    "                        unless all is in one; -f replaces files, -l lists",10
+        dc.b    "                        (unzip, unlha, gunzip the same)",10
+        dc.b    K_GREEN,"  pack archive path...  ",K_NORMAL,"a new .zip, .tar, .tar.gz or .tgz (zip the same)",10
+        dc.b    K_GREEN,"  gzip file...          ",K_NORMAL,"each packed beside it as file.gz",10
+        dc.b    K_GREEN,"  tar -t|-x|-c archive [path...]",K_NORMAL," listed, unpacked here, or made",10
         dc.b    K_BRIGHT,"NovaOS",K_NORMAL,10
         dc.b    K_GREEN,"  open [path]           ",K_NORMAL,"opened as a double-click opens it",10
         dc.b    K_GREEN,"  edit file             ",K_NORMAL,"opened in the editor (made if it is not there)",10
@@ -4036,6 +4300,7 @@ gargbuf:        ds.b    GARG_SIZE
 path1:          ds.b    PATH+16
 path2:          ds.b    PATH+16
 path3:          ds.b    PATH+16
+arc_dest:       ds.b    264                     ; an archive's folder (HOST_ARCEXTRACT writes back 256)
 tmp_path:       ds.b    PATH+16
 glob_dir:       ds.b    PATH+16
 redir_path:     ds.b    PATH+16

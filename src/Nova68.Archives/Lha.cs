@@ -1,72 +1,146 @@
-namespace Nova68.Music;
+using System.Text;
+
+namespace Nova68.Archives;
+
+/// <summary>A file (or a folder) in an LHA archive: its path ("/" between folders), how it is packed and where.</summary>
+public sealed record LhaEntry(string Path, char Method, int Size, int Packed, DateTime Time, int Data, int Crc, bool IsFolder);
 
 /// <summary>
-/// Unpacks an LHA archive's first file, -lh5- (or -lh0-, stored), as YM songs are packed: the
-/// header (levels 0, 1 and 2), and the decoder after Haruhiko Okumura's ar002, the one LHA uses.
-/// The file's CRC-16 is checked.
+/// LHA archives, as the Amiga's Aminet and YM songs have them: every file in one, its header of level
+/// 0, 1 or 2 (its folders' names and its time from the extended headers), unpacked from -lh0-
+/// (stored) or -lh4- to -lh7- (Haruhiko Okumura's ar002 decoder, the one LHA uses, in a 4 to 64 KB
+/// window). Each file's CRC-16 is checked.
 /// </summary>
 public static class Lha
 {
-    /// <summary>Whether the bytes start as an LHA archive does: "-lh?-" after the header's size.</summary>
+    /// <summary>Whether the bytes start as an LHA archive does: "-l??-" after the header's size.</summary>
     public static bool IsLha(byte[] b) =>
-        b.Length > 22 && b[2] == '-' && b[3] == 'l' && b[4] == 'h' && b[6] == '-';
+        b.Length > 22 && b[2] == '-' && b[3] == 'l' && (b[4] == 'h' || b[4] == 'z') && b[6] == '-';
 
     /// <summary>The archive's first file, unpacked.</summary>
     /// <exception cref="InvalidDataException">Not an archive this reads, or its file is damaged.</exception>
     public static byte[] Unpack(byte[] b)
     {
         if (!IsLha(b)) throw new InvalidDataException("not an LHA archive");
-        var method = (char)b[5];
-        var packed = U32(b, 7);
-        var size = U32(b, 11);
-        var level = b[20];
-        int data;
-        int crc;
-        switch (level)
+        var first = Entries(b).FirstOrDefault(e => !e.IsFolder) ?? throw new InvalidDataException("an LHA archive with no file");
+        return Unpack(b, first);
+    }
+
+    /// <summary>The archive's files and folders, in its order.</summary>
+    /// <exception cref="InvalidDataException">Not an archive this reads.</exception>
+    public static List<LhaEntry> Entries(byte[] b)
+    {
+        var found = new List<LhaEntry>();
+        var at = 0;
+        while (at + 22 <= b.Length && b[at] != 0)
         {
-            case 0:
-            case 1:
+            if (b[at + 2] != '-' || b[at + 6] != '-') throw new InvalidDataException("the archive is damaged (a header)");
+            var method = (char)b[at + 5];
+            var methodName = Encoding.ASCII.GetString(b, at + 2, 5);
+            var packed = U32(b, at + 7);
+            var size = U32(b, at + 11);
+            var level = b[at + 20];
+            string name = "", folder = "";
+            DateTime time;
+            int data, crc;
+            switch (level)
             {
-                var nameLength = b[21];
-                // A level 0 header is its fields and the name: so it is counted, not read (some copies
-                // have its size and the packed size worn away), and the packed part is what follows
-                var headerSize = level == 0 ? 24 + nameLength : b[0] + 2;
-                crc = U16(b, 22 + nameLength);
-                data = headerSize;
-                if (level == 0 && (packed < 0 || data + packed > b.Length)) packed = b.Length - data;
-                if (level == 1)
+                case 0:
+                case 1:
                 {
-                    // the extended headers follow, counted in the packed size
-                    var next = U16(b, headerSize - 2);
-                    while (next > 0)
+                    var nameLength = b[at + 21];
+                    name = Encoding.Latin1.GetString(b, at + 22, nameLength);
+                    time = DosTime(U32(b, at + 15));
+                    // A level 0 header is its fields and the name: counted, not read (some copies
+                    // have its size and the packed size worn away), the packed part what follows
+                    var headerSize = level == 0 ? 24 + nameLength : b[at] + 2;
+                    crc = U16(b, at + 22 + nameLength);
+                    data = at + headerSize;
+                    if (level == 0 && (packed < 0 || data + packed > b.Length)) packed = b.Length - data;
+                    if (level == 1)
                     {
-                        if (data + next > b.Length) throw new InvalidDataException("the archive ends in its header");
-                        packed -= next;
-                        var size2 = next;
-                        next = U16(b, data + size2 - 2);
-                        data += size2;
+                        // the extended headers follow, counted in the packed size
+                        var next = U16(b, at + headerSize - 2);
+                        while (next > 0)
+                        {
+                            if (data + next > b.Length) throw new InvalidDataException("the archive ends in its header");
+                            Extended(b, data, next, ref name, ref folder, ref time);
+                            packed -= next;
+                            var size2 = next;
+                            next = U16(b, data + size2 - 2);
+                            data += size2;
+                        }
                     }
+                    break;
                 }
-                break;
+                case 2:
+                {
+                    var headerSize = U16(b, at);
+                    crc = U16(b, at + 21);
+                    time = DateTime.UnixEpoch.AddSeconds((uint)U32(b, at + 15));
+                    var ext = at + 26;
+                    var next = U16(b, at + 24);
+                    while (next > 0 && ext + next <= at + headerSize)
+                    {
+                        Extended(b, ext, next, ref name, ref folder, ref time);
+                        ext += next;
+                        next = U16(b, ext - 2);
+                    }
+                    data = at + headerSize;
+                    break;
+                }
+                default:
+                    throw new InvalidDataException($"an LHA header of level {level}");
             }
-            case 2:
-            {
-                var headerSize = U16(b, 0);
-                crc = U16(b, 21);
-                data = headerSize;
-                break;
-            }
-            default:
-                throw new InvalidDataException($"an LHA header of level {level}");
+            if (data + packed > b.Length) throw new InvalidDataException("the archive is cut short");
+            var path = ((folder.Length > 0 ? folder.TrimEnd('/') + "/" : "") + name).Replace('\\', '/').Trim('/');
+            var isFolder = methodName == "-lhd-";
+            if (path.Length > 0) found.Add(new LhaEntry(path, methodName[3] == 'z' ? (method == '4' ? 'S' : 'X') : method, size, packed, time, data, crc, isFolder));
+            at = data + packed;
         }
-        if (data + packed > b.Length) throw new InvalidDataException("the archive is cut short");
-        byte[] output = method switch
+        return found;
+    }
+
+    // An extended header (its type the first byte, its size given): a name, a folder, a time
+    private static void Extended(byte[] b, int at, int size, ref string name, ref string folder, ref DateTime time)
+    {
+        var length = size - 3;
+        if (length < 0) return;
+        switch (b[at])
         {
-            '0' => b.AsSpan(data, size).ToArray(),
-            '5' => new Lh5(b, data, data + packed).Decode(size),
-            _ => throw new InvalidDataException($"-lh{method}- packing"),
+            case 0x01: name = Encoding.Latin1.GetString(b, at + 1, length); break;
+            case 0x02: folder = Encoding.Latin1.GetString(b, at + 1, length).Replace('\xFF', '/'); break;
+            case 0x54 when length >= 4: time = DateTime.UnixEpoch.AddSeconds((uint)U32(b, at + 1)); break;
+        }
+    }
+
+    private static DateTime DosTime(int v)
+    {
+        try
+        {
+            var date = v >> 16;
+            return new DateTime(1980 + (date >> 9 & 0x7F), Math.Max(1, date >> 5 & 15), Math.Max(1, date & 31),
+                v >> 11 & 31, v >> 5 & 63, (v & 31) * 2, DateTimeKind.Local).ToUniversalTime();
+        }
+        catch (ArgumentOutOfRangeException) { return DateTime.UnixEpoch; }
+    }
+
+    /// <summary>A file of the archive, unpacked.</summary>
+    /// <exception cref="InvalidDataException">Packed in a way this does not read, or damaged.</exception>
+    public static byte[] Unpack(byte[] b, LhaEntry e)
+    {
+        if (e.IsFolder) return [];
+        byte[] output = e.Method switch
+        {
+            '0' => b.AsSpan(e.Data, Math.Min(e.Size, e.Packed)).ToArray(),
+            '4' => new Decoder(b, e.Data, e.Data + e.Packed, 12, 14, 4).Decode(e.Size),
+            '5' => new Decoder(b, e.Data, e.Data + e.Packed, 13, 14, 4).Decode(e.Size),
+            '6' => new Decoder(b, e.Data, e.Data + e.Packed, 15, 16, 5).Decode(e.Size),
+            '7' => new Decoder(b, e.Data, e.Data + e.Packed, 16, 17, 5).Decode(e.Size),
+            'S' when e.Packed == e.Size => b.AsSpan(e.Data, e.Size).ToArray(),     // -lz4-: stored
+            _ => throw new InvalidDataException($"-lh{e.Method}- packing, which this does not read"),
         };
-        if (Crc16(output) != crc) throw new InvalidDataException("the packed file is damaged (its CRC)");
+        if (Crc16(output) != e.Crc) throw new InvalidDataException("the packed file is damaged (its CRC)");
         return output;
     }
 
@@ -85,12 +159,13 @@ public static class Lha
         return crc;
     }
 
-    /// <summary>The -lh5- decoder: LZSS in an 8 KB window, its codes Huffman-coded in blocks.</summary>
-    private sealed class Lh5(byte[] input, int start, int end)
+    /// <summary>The -lh4- to -lh7- decoder: LZSS in a window of 2^dicBit bytes, its codes Huffman-coded in blocks.</summary>
+    private sealed class Decoder(byte[] input, int start, int end, int dicBit, int np, int pBit)
     {
-        private const int DicBit = 13, DicSize = 1 << DicBit, MaxMatch = 256, Threshold = 3;
+        private const int MaxMatch = 256, Threshold = 3;
         private const int NC = 255 + MaxMatch + 2 - Threshold, CBit = 9;
-        private const int NP = DicBit + 1, PBit = 4, NT = 16 + 3, TBit = 5, NPT = NT;
+        private const int NT = 16 + 3, TBit = 5, NPT = NT;
+        private readonly int DicSize = 1 << dicBit, NP = np, PBit = pBit;
 
         private int _pos = start;
         private int _bitBuf, _subBitBuf, _bitCount;

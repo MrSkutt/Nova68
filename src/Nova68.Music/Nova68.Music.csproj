@@ -3,6 +3,7 @@
   <!-- Songs from the tracker in AMOS Like Basic: reading .amostrk and converting to .n68s. -->
   <ItemGroup>
     <ProjectReference Include="..\Nova68.Core\Nova68.Core.csproj" />
+    <ProjectReference Include="..\Nova68.Archives\Nova68.Archives.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="NLayer" Version="3.0.1" />

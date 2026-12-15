@@ -16,6 +16,7 @@
     apps/mixer_icon.bin      the mixer's
     apps/help_icon.bin       Help's
     apps/browser_icon.bin    the browser's
+    apps/archives_icon.bin   Archives'
     apps/tracker_icon.bin    the tracker's
     pictures.bin   the pointers, the window buttons and NovaOS's star
     assets.i       their numbers and places, for the assembler
@@ -463,6 +464,17 @@ def icon_browser():
             if abs(abs(dx) - 6.8 * math.sqrt(max(0, 1 - (dy / 12.6) ** 2))) < 0.55: p.put(x, y, 'white')
     return p.outline()
 
+def icon_archives():
+    """Archives, an app: a cardboard box, a band of tape over its top, files coming out."""
+    p = Pic(32, 32)
+    p.rect(10, 3, 12, 14, 'page')
+    for y in (6, 9, 12): p.line(12, y, 19, y, 'line')
+    p.rect(4, 13, 24, 16, 'fold1')
+    p.rect(4, 13, 24, 3, 'fold2')
+    p.rect(13, 13, 6, 16, 'fold0')
+    p.line(4, 21, 27, 21, 'fold2')
+    return p.outline()
+
 def paint_tools():
     """Paint's tools, 16 × 16 each: pencil, line, rectangle, filled rectangle, oval, filled oval,
     fill, picker."""
@@ -717,6 +729,7 @@ open(os.path.join('apps', 'find_icon.bin'), 'wb').write(icon_find().flat())
 open(os.path.join('apps', 'mixer_icon.bin'), 'wb').write(icon_mixer().flat())
 open(os.path.join('apps', 'help_icon.bin'), 'wb').write(icon_help().flat())
 open(os.path.join('apps', 'browser_icon.bin'), 'wb').write(icon_browser().flat())
+open(os.path.join('apps', 'archives_icon.bin'), 'wb').write(icon_archives().flat())
 open(os.path.join('apps', 'tracker_icon.bin'), 'wb').write(icon_tracker().flat())
 open(os.path.join('apps', 'paint_tools.bin'), 'wb').write(b''.join(t.flat() for t in paint_tools()))
 open('icons.bin', 'wb').write(b''.join(pic.flat() for _, pic in ICONS) + b''.join(small(pic).flat() for _, pic in ICONS))

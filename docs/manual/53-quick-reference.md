@@ -392,6 +392,14 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_NETGET` | `31` | ARG0 = an address (gemini://, gopher://, ftp://) in NET_URL bytes, ARG1 = a |
 | `HOST_NETDONE` | `32` | → 1 still being fetched, 0 there: the page as Markdown in the buffer |
 | `NET_URL` | `512` |  |
+| `HOST_ARCLIST` | `33` | ARG0 = an archive (zip, lha, tar, tgz, gz, 7z, rar, arc, arj …), ARG1 = a |
+| `HOST_ARCEXTRACT` | `34` | ARG0 = an archive, ARG1 = a folder (made), ARG2 = the entries to take |
+| `HOST_ARCCREATE` | `35` | ARG0 = a new archive (.zip, .tar, .tar.gz, .tgz, .gz), ARG1 = files |
+| `ARC_ENTRY` | `128` | an entry: size.l (−1 a folder), time.l (as DIRINFO's), packed.l, |
+| `ARC_SIZE` | `0` | 0.l, its path from 16 (UTF-8, "/" between its folders) |
+| `ARC_TIME` | `4` |  |
+| `ARC_PACKED` | `8` |  |
+| `ARC_NAME` | `16` |  |
 | `ERR_NOT_FOUND` | `-1` |  |
 | `ERR_BAD_HANDLE` | `-2` |  |
 | `ERR_ACCESS` | `-3` |  |
@@ -407,6 +415,8 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `ERR_NOT_PROGRAM` | `-20` | from the ROM: not a runnable .n68 program |
 | `ERR_TOO_BIG` | `-21` | from the ROM: the program does not fit in RAM |
 | `ERR_NOT_SONG` | `-22` | from the ROM, and HOST_SONG: not a song that can be played |
+| `ERR_NOT_ARCHIVE` | `-23` | HOST_ARCLIST, ARCEXTRACT: not an archive that can be read |
+| `ERR_DAMAGED` | `-24` | HOST_ARCEXTRACT: damaged, or packed in a way that cannot be read |
 
 ## The system ROM and the SDK
 

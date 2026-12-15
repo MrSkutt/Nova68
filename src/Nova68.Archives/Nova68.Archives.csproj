@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Archives for NovaOS (HOST_ARCLIST, ARCEXTRACT, ARCCREATE): LHA of its own, the rest SharpCompress's. -->
+  <ItemGroup>
+    <ProjectReference Include="..\Nova68.Core\Nova68.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="SharpCompress" Version="0.50.12" />
+  </ItemGroup>
+
+</Project>

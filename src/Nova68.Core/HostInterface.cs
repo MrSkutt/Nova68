@@ -57,6 +57,10 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdNetGet = 31;  // Arg0 = an address (gemini://, gopher://; NetUrlSize bytes: the page's own written back), Arg1 = a buffer, Arg2 = its size, Arg3 = a search's text or 0 → 1 being fetched, or an error
     public const uint CmdNetDone = 32; // → 1 still being fetched, 0 a page (its Markdown in the buffer), 2 it asks for a text (what for, in the buffer), or an error
     public const int NetUrlSize = 512;
+    public const uint CmdArcList = 33;    // Arg0 = an archive, Arg1 = a buffer, Arg2 = its size → its entries (as many as fit, ArcEntrySize each), or an error
+    public const uint CmdArcExtract = 34; // Arg0 = an archive, Arg1 = a folder, Arg2 = the entries (names one after the other, "" after the last) or 0 all, Arg3 = 1 replace, 2 a folder of its own (written back over Arg1's, 256 bytes) unless all is in one at its top → the files written
+    public const uint CmdArcCreate = 35;  // Arg0 = a new archive (.zip, .tar, .tar.gz, .tgz, .gz), Arg1 = the files and folders (paths one after the other, "" after the last) → the files in it
+    public const int ArcEntrySize = 128;  // size.l (−1 a folder), time.l (as DIRINFO's), packed.l, 0.l, then its path (UTF-8, "/" between its folders, 111 bytes at most)
 
     public const uint ModeRead = 0;
     public const uint ModeWrite = 1;     // create or empty
@@ -75,7 +79,9 @@ public sealed class HostInterface : IDevice, IDisposable
     public const int ErrBuild = -10;      // BUILT: the source has errors
     public const int ErrNotSame = -11;    // TRACKSONG in place: the song there is laid out otherwise
     public const int ErrNoNet = -12;      // NETGET: this computer reaches no net (in a browser)
-    public const int ErrNotSong = -22;    // SONG: not a song that can be read (as the ROM's ERR_NOT_SONG)
+    public const int ErrNotSong = -22;
+    public const int ErrNotArchive = -23; // ARCLIST, ARCEXTRACT: not an archive that can be read
+    public const int ErrDamaged = -24;    // ARCEXTRACT: the archive is damaged, or packed in a way that cannot be read    // SONG: not a song that can be read (as the ROM's ERR_NOT_SONG)
 
     public const int MaxFiles = 16;
     private const int MaxPath = 1024;
@@ -136,6 +142,126 @@ public sealed class HostInterface : IDevice, IDisposable
 
     private bool InRemote(string full) =>
         Remote is { } remote && (full == remote.Root || full.StartsWith(remote.Root + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+
+    /// <summary>Archives (ARCLIST, ARCEXTRACT, ARCCREATE): zip, LHA, tar and the rest; null: none can be read.</summary>
+    public IArchives? Archives { get; set; }
+
+    private int ArcList(uint pathAddress, uint buffer, uint size)
+    {
+        if (_root is null) return ErrNoDrive;
+        if (Archives is null) return ErrBadCommand;
+        if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
+        if (buffer > _ram.Length || size > _ram.Length - buffer) return ErrBadArgument;
+        if (Resolve(path) is not { } full) return ErrAccess;
+        if (!System.IO.File.Exists(full)) return ErrNotFound;
+        IReadOnlyList<ArchiveEntry>? entries;
+        try { entries = Archives.List(full); }
+        catch (Exception e) when (e is InvalidDataException or FormatException or NotSupportedException or IndexOutOfRangeException or ArgumentException) { return ErrDamaged; }
+        if (entries is null) return ErrNotArchive;
+        for (var i = 0; i < entries.Count && (i + 1) * ArcEntrySize <= size; i++)
+        {
+            var e = entries[i];
+            var at = (int)buffer + i * ArcEntrySize;
+            _ram.AsSpan(at, ArcEntrySize).Clear();
+            BinaryPrimitives.WriteInt32BigEndian(_ram.AsSpan(at), e.IsFolder ? -1 : (int)Math.Clamp(e.Size, -1, int.MaxValue));
+            var local = e.Time > DateTime.UnixEpoch ? (long)(e.Time.ToLocalTime() - DateTime.UnixEpoch).TotalSeconds : 0;
+            BinaryPrimitives.WriteUInt32BigEndian(_ram.AsSpan(at + 4), (uint)Math.Clamp(local, 0, uint.MaxValue));
+            BinaryPrimitives.WriteInt32BigEndian(_ram.AsSpan(at + 8), (int)Math.Clamp(e.Packed, 0, int.MaxValue));
+            var name = e.Path;
+            while (Encoding.UTF8.GetByteCount(name) > ArcEntrySize - 17) name = name[..^1];
+            WriteString(name, (uint)at + 16, ArcEntrySize - 16);
+        }
+        return entries.Count;
+    }
+
+    private int ArcExtract(uint pathAddress, uint folderAddress, uint namesAddress, uint flags)
+    {
+        if (_root is null) return ErrNoDrive;
+        if (Archives is null) return ErrBadCommand;
+        if (ReadString(pathAddress) is not { } path || ReadString(folderAddress) is not { } folderPath) return ErrBadArgument;
+        var folder = folderPath.Trim('/', '\\').Length == 0 ? _root : Resolve(folderPath);     // ("/": the drive's top)
+        if (Resolve(path) is not { } full || folder is null) return ErrAccess;
+        if (InRemote(folder)) return ErrAccess;
+        if (!System.IO.File.Exists(full)) return ErrNotFound;
+        if (System.IO.File.Exists(folder)) return ErrExists;
+        Func<string, bool>? wanted = null;
+        if (namesAddress != 0)
+        {
+            if (ReadList(namesAddress) is not { } names) return ErrBadArgument;
+            wanted = n => names.Any(w => n == w.TrimEnd('/') || n.StartsWith(w.TrimEnd('/') + "/", StringComparison.Ordinal));
+        }
+        try
+        {
+            if ((flags & 2) != 0)
+            {
+                // Its own folder, named as it is, unless all in it is in one folder (or it is one file)
+                var entries = Archives.List(full);
+                if (entries is null) return ErrNotArchive;
+                var tops = entries.Select(e => e.Path.Split('/')[0]).Distinct(StringComparer.Ordinal).ToList();
+                if (tops.Count != 1)
+                {
+                    var stem = Path.GetFileName(full);
+                    foreach (var ext in new[] { ".tar.gz", ".tar.bz2", ".tar.xz" })
+                        if (stem.EndsWith(ext, StringComparison.OrdinalIgnoreCase)) stem = stem[..^ext.Length] + ".x";
+                    stem = Path.GetFileNameWithoutExtension(stem);
+                    if (stem.Length == 0) stem = "Unpacked";
+                    var own = Path.Combine(folder, stem);
+                    for (var n = 2; System.IO.File.Exists(own) || Directory.Exists(own); n++) own = Path.Combine(folder, $"{stem} {n}");
+                    folder = own;
+                }
+                var drivePath = "/" + Path.GetRelativePath(_root, folder).Replace(Path.DirectorySeparatorChar, '/');
+                if (drivePath == "/.") drivePath = "/";
+                if (WriteString(drivePath, folderAddress, 256) < 0) return ErrBadArgument;
+            }
+            return Archives.Extract(full, folder, wanted, (flags & 1) != 0);
+        }
+        catch (Exception e) when (e is InvalidDataException or FormatException or NotSupportedException or IndexOutOfRangeException or ArgumentException)
+        {
+            return e.Message.StartsWith("not an archive") ? ErrNotArchive : ErrDamaged;
+        }
+    }
+
+    private int ArcCreate(uint pathAddress, uint itemsAddress)
+    {
+        if (_root is null) return ErrNoDrive;
+        if (Archives is null) return ErrBadCommand;
+        if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
+        if (ReadList(itemsAddress) is not { Count: > 0 } items) return ErrBadArgument;
+        if (Resolve(path) is not { } full) return ErrAccess;
+        if (InRemote(full)) return ErrAccess;
+        if (System.IO.File.Exists(full) || Directory.Exists(full)) return ErrExists;
+        if (!Directory.Exists(Path.GetDirectoryName(full))) return ErrNotFound;
+        var fulls = new List<string>();
+        foreach (var item in items)
+        {
+            if (Resolve(item) is not { } f) return ErrAccess;
+            if (!System.IO.File.Exists(f) && !Directory.Exists(f)) return ErrNotFound;
+            if (f == full) return ErrBadArgument;
+            if (InRemote(f)) Remote!.Fetch(f, all: true);
+            fulls.Add(f);
+        }
+        try { return Archives.Create(full, fulls); }
+        catch (ArgumentException)
+        {
+            System.IO.File.Delete(full);
+            return ErrBadArgument;
+        }
+    }
+
+    // Texts one after the other, each ending in 0, "" after the last (64 KB at most)
+    private List<string>? ReadList(uint address)
+    {
+        var list = new List<string>();
+        var end = (uint)Math.Min(_ram.Length, (long)address + 65536);
+        while (address < end)
+        {
+            if (ReadString(address) is not { } item) return null;
+            if (item.Length == 0) return list;
+            list.Add(item);
+            address += (uint)Encoding.UTF8.GetByteCount(item) + 1;
+        }
+        return null;
+    }
 
     /// <summary>Pages from the net for NovaOS's browser (NETGET, NETDONE); null where there is no net to reach.</summary>
     public INetPages? Net { get; set; }
@@ -417,7 +543,7 @@ public sealed class HostInterface : IDevice, IDisposable
     private int Execute(uint command)
     {
         // what changes files: the folders listed are listed again
-        if (command is CmdWrite or CmdMakeDir or CmdRename or CmdCopy or CmdDelete or CmdBuild or CmdTrackWrite
+        if (command is CmdWrite or CmdMakeDir or CmdRename or CmdCopy or CmdDelete or CmdBuild or CmdTrackWrite or CmdArcExtract or CmdArcCreate
             || command == CmdOpen && _arg1 != 0)
         {
             _listed = null;
@@ -459,6 +585,9 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdTrackInstSet => TrackInstSet(_arg0, _arg1, _arg2),
                 CmdNetGet => NetGet(_arg0, _arg1, _arg2, _arg3),
                 CmdNetDone => NetDone(),
+                CmdArcList => ArcList(_arg0, _arg1, _arg2),
+                CmdArcExtract => ArcExtract(_arg0, _arg1, _arg2, _arg3),
+                CmdArcCreate => ArcCreate(_arg0, _arg1),
                 _ => ErrBadCommand,
             };
         }

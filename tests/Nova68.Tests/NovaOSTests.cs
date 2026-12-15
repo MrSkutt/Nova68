@@ -22,6 +22,7 @@ public class NovaOSTests
         m.Host.SoundReader = (path, tune) => Nova68.Music.SoundFiles.Open(path, tune);
         m.Host.SongInfoReader = Nova68.Music.SongFiles.Info;
         m.Host.Tracks = new Nova68.Music.TrackFiles();
+        m.Host.Archives = new Nova68.Archives.Archives();
         m.Host.BootPath = program;
         m.Reset();
         if (shift) m.Input.KeyDown(0xE1);
@@ -226,6 +227,8 @@ public class NovaOSTests
     }
 
     // The drive's window: the arrow to the file after system/, and Return
+    internal static void OpenSecondOf(Machine m) => OpenSecond(m);
+
     private static void OpenSecond(Machine m)
     {
         foreach (var key in new[] { 0x4F, 0x4F, 0x28 })
