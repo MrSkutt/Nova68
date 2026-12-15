@@ -66,8 +66,10 @@ public sealed class NetPages : INetPages
                         return GeminiPage(uri, status, meta, body);
                     case "gopher":
                         return GopherPage(uri, await Gopher(uri, timeout.Token));
+                    case "ftp":
+                        return await Ftp(uri, timeout.Token);
                     default:
-                        return Problem(url, "Not here", $"Only **gemini://** and **gopher://** pages can be read here, not {uri.Scheme}:// ones.\n\n```\n{url}\n```");
+                        return Problem(url, "Not here", $"Only **gemini://**, **gopher://** and **ftp://** pages can be read here, not {uri.Scheme}:// ones.\n\n```\n{url}\n```");
                 }
             }
         }
@@ -276,6 +278,170 @@ public sealed class NetPages : INetPages
         var end = lines.IndexOf(".");
         if (end >= 0) lines.RemoveRange(end, lines.Count - end);
         return string.Join('\n', lines.Select(l => l.StartsWith("..") ? l[1..] : l));
+    }
+
+    // ── FTP ──────────────────────────────────────────────────────────────────
+
+    private static readonly string[] TextKinds = [".txt", ".md", ".gmi", ".nfo", ".diz", ".readme", ".asc", ".s", ".asm", ".bas", ".i", ".log", ".me", ".1st"];
+
+    /// <summary>
+    /// An FTP address: a folder (the server goes into it) listed as links, folders first; a text shown;
+    /// another file fetched, to be saved. Anonymous unless the address has a name and a password.
+    /// </summary>
+    private static async Task<NetPage> Ftp(Uri uri, CancellationToken cancel)
+    {
+        using var ftp = new FtpClient();
+        await ftp.Connect(uri, cancel);
+        var path = Uri.UnescapeDataString(uri.AbsolutePath);
+        var name = path.TrimEnd('/');
+        var leaf = name[(name.LastIndexOf('/') + 1)..];
+        if (path.EndsWith('/') || await ftp.Command("CWD " + (path.Length == 0 ? "/" : path), cancel) / 100 == 2)
+        {
+            if (path.EndsWith('/') && path != "/" && await ftp.Command("CWD " + path, cancel) / 100 != 2)
+                return Problem(uri.AbsoluteUri, "Not there", Escape(ftp.Last));
+            var entries = await ftp.List(cancel);
+            var folder = uri.GetLeftPart(UriPartial.Path);
+            if (!folder.EndsWith('/')) folder += "/";
+            return new NetPage(folder, NetPageKind.Page, FtpListing(new Uri(folder), entries));
+        }
+        var bytes = await ftp.Retrieve(path, cancel);
+        if (bytes is null) return Problem(uri.AbsoluteUri, "Not fetched", Escape(ftp.Last));
+        if (TextKinds.Contains(Path.GetExtension(leaf).ToLowerInvariant()) || leaf.StartsWith("readme", StringComparison.OrdinalIgnoreCase))
+            return new NetPage(uri.AbsoluteUri, NetPageKind.Page, "# " + Escape(leaf) + "\n\n" + Plain(Decode(bytes, null)));
+        return new NetPage(uri.AbsoluteUri, NetPageKind.File, "", bytes, FileNameOf(uri, null));
+    }
+
+    /// <summary>An FTP folder's entries made Markdown: up, then its folders, then its files with their sizes.</summary>
+    public static string FtpListing(Uri folder, IEnumerable<(string Name, bool IsDir, long Size)> entries)
+    {
+        var md = new StringBuilder("# " + Escape(folder.Host + Uri.UnescapeDataString(folder.AbsolutePath)) + "\n\n");
+        if (folder.AbsolutePath != "/") md.Append(Link("..", new Uri(folder, "..").AbsoluteUri)).Append('\n');
+        foreach (var (name, isDir, size) in entries.Where(e => e.Name is not ("." or "..")).OrderBy(e => !e.IsDir).ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            var target = new Uri(folder, Uri.EscapeDataString(name) + (isDir ? "/" : "")).AbsoluteUri;
+            md.Append(Link(isDir ? name + "/" : name, target, isDir ? "" : $" ({Size(size)})")).Append('\n');
+        }
+        return md.ToString();
+    }
+
+    private static string Size(long bytes) => bytes switch
+    {
+        < 1024 => $"{bytes} bytes",
+        < 1024 * 1024 => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{bytes / 1024.0:0.#} KB"),
+        _ => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{bytes / (1024.0 * 1024):0.#} MB"),
+    };
+
+    /// <summary>Just enough of FTP: logged in, passive data connections (EPSV, else PASV), MLSD or LIST, RETR.</summary>
+    private sealed class FtpClient : IDisposable
+    {
+        private TcpClient? _control;
+        private StreamReader? _reader;
+        private Stream? _stream;
+        private string _host = "";
+        public string Last { get; private set; } = "";
+
+        public async Task Connect(Uri uri, CancellationToken cancel)
+        {
+            _host = uri.Host;
+            _control = new TcpClient();
+            await _control.ConnectAsync(uri.Host, uri.Port > 0 ? uri.Port : 21, cancel);
+            _stream = _control.GetStream();
+            _reader = new StreamReader(_stream, Encoding.Latin1);
+            if (await Reply(cancel) / 100 != 2) throw new IOException("The server did not greet: " + Last);
+            var (user, password) = ("anonymous", "nova68@");
+            if (uri.UserInfo.Length > 0)
+            {
+                var parts = uri.UserInfo.Split(':', 2);
+                user = Uri.UnescapeDataString(parts[0]);
+                password = parts.Length > 1 ? Uri.UnescapeDataString(parts[1]) : "";
+            }
+            var code = await Command("USER " + user, cancel);
+            if (code / 100 == 3) code = await Command("PASS " + password, cancel);
+            if (code / 100 != 2) throw new IOException("Not logged in: " + Last);
+            await Command("TYPE I", cancel);
+            await Command("OPTS UTF8 ON", cancel);
+        }
+
+        public async Task<int> Command(string line, CancellationToken cancel)
+        {
+            await _stream!.WriteAsync(Encoding.UTF8.GetBytes(line + "\r\n"), cancel);
+            return await Reply(cancel);
+        }
+
+        // A reply: its code, its text in Last (a reply of many lines read to its last, "123 …")
+        private async Task<int> Reply(CancellationToken cancel)
+        {
+            var line = await _reader!.ReadLineAsync(cancel) ?? throw new IOException("The server closed the connection");
+            Last = line.Length > 4 ? line[4..] : line;
+            if (line.Length < 3 || !int.TryParse(line[..3], out var code)) return 0;
+            if (line.Length > 3 && line[3] == '-')
+            {
+                var end = line[..3] + " ";
+                while ((line = await _reader.ReadLineAsync(cancel)) is not null && !line.StartsWith(end)) { }
+                if (line is not null) Last = line.Length > 4 ? line[4..] : line;
+            }
+            return code;
+        }
+
+        // A passive data connection, then the command that sends on it → what came, or null
+        private async Task<byte[]?> Data(string command, CancellationToken cancel)
+        {
+            int port;
+            if (await Command("EPSV", cancel) == 229 && Last.Split('|') is { Length: >= 4 } e && int.TryParse(e[3], out port)) { }
+            else if (await Command("PASV", cancel) == 227 && System.Text.RegularExpressions.Regex.Match(Last, @"(\d+),(\d+),(\d+),(\d+),(\d+),(\d+)") is { Success: true } m)
+                port = int.Parse(m.Groups[5].Value) * 256 + int.Parse(m.Groups[6].Value);       // (its address: the server's own, as NAT may lie)
+            else return null;
+            using var data = new TcpClient();
+            await data.ConnectAsync(_host, port, cancel);
+            var code = await Command(command, cancel);
+            if (code / 100 != 1 && code / 100 != 2) return null;
+            var bytes = await ReadAll(data.GetStream(), cancel);
+            data.Close();
+            if (code / 100 == 1 && await Reply(cancel) / 100 != 2) return null;
+            return bytes;
+        }
+
+        public Task<byte[]?> Retrieve(string path, CancellationToken cancel) => Data("RETR " + path, cancel);
+
+        public async Task<List<(string Name, bool IsDir, long Size)>> List(CancellationToken cancel)
+        {
+            var found = new List<(string, bool, long)>();
+            if (await Data("MLSD", cancel) is { } mlsd)
+            {
+                foreach (var line in Lines(mlsd))
+                {
+                    var space = line.IndexOf(' ');
+                    if (space < 0) continue;
+                    var facts = line[..space].Split(';', StringSplitOptions.RemoveEmptyEntries)
+                        .Select(f => f.Split('=', 2)).Where(f => f.Length == 2).ToDictionary(f => f[0].ToLowerInvariant(), f => f[1].ToLowerInvariant());
+                    var type = facts.GetValueOrDefault("type", "file");
+                    if (type is "cdir" or "pdir") continue;
+                    found.Add((line[(space + 1)..], type is "dir" || type.StartsWith("os.unix=slink"), long.TryParse(facts.GetValueOrDefault("size"), out var size) ? size : 0));
+                }
+                return found;
+            }
+            if (await Data("LIST", cancel) is not { } list) throw new IOException("The folder could not be listed: " + Last);
+            foreach (var line in Lines(list))
+            {
+                // drwxr-xr-x  2 owner group  4096 Jan  1 12:00 name  (a link: name -> where)
+                var f = line.Split(' ', 9, StringSplitOptions.RemoveEmptyEntries);
+                if (f.Length < 9 || line.StartsWith("total")) continue;
+                var name = f[8];
+                var arrow = name.IndexOf(" -> ", StringComparison.Ordinal);
+                if (arrow >= 0) name = name[..arrow];
+                found.Add((name, line[0] is 'd' or 'l', long.TryParse(f[4], out var size) ? size : 0));
+            }
+            return found;
+        }
+
+        private static IEnumerable<string> Lines(byte[] bytes) =>
+            Decode(bytes, null).Replace("\r", "").Split('\n', StringSplitOptions.RemoveEmptyEntries);
+
+        public void Dispose()
+        {
+            try { _stream?.Write(Encoding.ASCII.GetBytes("QUIT\r\n")); } catch { }
+            _control?.Dispose();
+        }
     }
 
     // ── Both ─────────────────────────────────────────────────────────────────
