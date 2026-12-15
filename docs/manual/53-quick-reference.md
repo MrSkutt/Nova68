@@ -398,6 +398,9 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_ARCCREATE` | `35` | ARG0 = a new archive (.zip, .tar, .tar.gz, .tgz, .gz), ARG1 = files |
 | `HOST_PRNWRITE` | `37` | ARG0 = bytes for the printer, ARG1 = how many → how many it took: a |
 | `HOST_PRNEND` | `38` | ARG0 = the printout's name or 0, ARG1 = a buffer (256) or 0 → its |
+| `HOST_PRNOPEN` | `39` | ARG0 = a printout's .prn, ARG1 = a buffer for its sound or 0 (as |
+| `HOST_PRNVIEW` | `40` | ARG0 = pixels (a byte each, NovaOS's colours), ARG1 = width &lt;&lt; 16 \| |
+| `PRN_SOUND` | `(64+(8192*4))` |  |
 | `ARC_ENTRY` | `128` | an entry: size.l (−1 a folder), time.l (as DIRINFO's), packed.l, |
 | `ARC_SIZE` | `0` | 0.l, its path from 16 (UTF-8, "/" between its folders) |
 | `ARC_TIME` | `4` |  |

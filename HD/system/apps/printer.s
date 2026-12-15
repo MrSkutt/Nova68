@@ -1,0 +1,366 @@
+; Printer: a printout watched as the machine's dot matrix printer prints it, and heard, an app (see
+; the manual's Apps).
+;
+; A printout (a .prn in /Printouts, which the editor's, To Do's and the terminal's printing open
+; here) is printed again as it was: the paper comes up out of the printer as far as it is printed,
+; the head going along each line, one way and then the other, and the printer is heard (the host
+; makes its sound from the same moments: HOST_PRNOPEN, HOST_PRNVIEW). The PDF is in /Printouts
+; already; this is to watch. Finish shows it all at once, Again prints it again, Sound turns the
+; sound off and on.
+;
+; Build:  rmac -p -m68040 -i../../../sdk -o printer.app printer.s
+
+        include "nova68.i"
+
+PAD             equ     8
+BAR_H           equ     32
+STATUS_H        equ     18
+VIEW_W          equ     520
+VIEW_H          equ     228
+W               equ     VIEW_W
+H               equ     (BAR_H+VIEW_H+STATUS_H)
+PATH            equ     200
+SOUND_RATE      equ     44100
+
+; NovaOS's palette (system/assets.i)
+C_WHITE         equ     2
+C_TEXT          equ     7
+C_TEXTDIM       equ     8
+C_SEPARATOR     equ     12
+
+        text
+
+; The header NovaOS reads
+        dc.l    "NAPP"
+        dc.l    event
+        dc.w    W,H
+        dc.l    title
+        dc.l    PRN_SOUND+16
+        dc.l    types
+        dc.l    icon_pic
+        dc.l    0
+        dc.l    0
+        dc.l    APPK_TOOLS
+
+; D0 = what happened, D1, D2, D3 its values → D0 = the answer
+event:  cmp.l   #EV_TICK,d0
+        beq     tick
+        cmp.l   #EV_DRAW,d0
+        beq     draw
+        cmp.l   #EV_PRESS,d0
+        beq     press
+        cmp.l   #EV_FILE,d0
+        beq     file
+        cmp.l   #EV_CLOSE,d0
+        beq     quiet
+        cmp.l   #EV_LEAVE,d0
+        beq     quiet
+        cmp.l   #EV_OPEN,d0
+        beq     open
+none:   moveq   #0,d0
+        rts
+redraw: moveq   #APP_REDRAW,d0
+        rts
+
+open:   move.w  #1,sound
+        clr.b   path
+        clr.w   printing
+        clr.w   loaded
+        bra     none
+
+; A printout given to it (D1 its path): printed again from its start
+file:   move.l  d1,a0
+        lea     path,a1
+        bsr     copy_str
+        bsr     start
+        bra     redraw
+
+; The window closed, or NovaOS making way: its sound stopped
+quiet:  bsr     stop_sound
+        bra     none
+
+; ── Printing ────────────────────────────────────────────────────────────────
+
+; The printout (path) from its start: its sound playing (if it is wanted), the clock from now
+start:  movem.l d0-d1/a0,-(sp)
+        bsr     stop_sound
+        move.l  #path,HOST+HOST_ARG0
+        clr.l   HOST+HOST_ARG1
+        tst.w   sound
+        beq.s   .open
+        lea     room,a0
+        move.l  a0,HOST+HOST_ARG1
+.open:  move.l  #HOST_PRNOPEN,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        bmi.s   .fail
+        move.l  d0,length
+        move.w  #1,loaded
+        move.w  #1,printing
+        clr.l   now
+        move.l  SYS+SYS_FRAME_COUNT,started
+        tst.w   sound
+        beq.s   .done
+        lea     room,a0                         ; its sound: the stream, as a song the host plays
+        moveq   #0,d1
+        rom     ROM_MUSICPLAY
+        tst.l   d0
+        bmi.s   .done
+        move.w  #1,playing
+        bra.s   .done
+.fail:  clr.w   loaded
+        clr.w   printing
+.done:  movem.l (sp)+,d0-d1/a0
+        rts
+
+; Its sound stopped, if it plays
+stop_sound:
+        tst.w   playing
+        beq.s   .done
+        clr.w   playing
+        rom     ROM_MUSICSTOP
+.done:  rts
+
+; Each frame while it prints: the moment (the sound's, or the frames since it started), drawn again
+tick:   tst.w   printing
+        beq     none
+        tst.w   playing
+        beq.s   .frames
+        move.l  room+4,HOST+HOST_ARG0           ; (the sound's handle, in its header)
+        move.l  #HOST_SOUNDPOS,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        bmi.s   .end
+        mulu.l  #1000,d0
+        divu.l  #SOUND_RATE,d0
+        bra.s   .at
+.frames:
+        move.l  SYS+SYS_FRAME_COUNT,d0
+        sub.l   started,d0
+        mulu.l  #1000,d0
+        divu.l  #60,d0
+.at:    cmp.l   length,d0
+        blo.s   .set
+.end:   move.l  length,d0                       ; the end: all of it, and quiet
+        clr.w   printing
+        bsr     stop_sound
+.set:   move.l  d0,now
+        bra     redraw
+
+; ── Drawn ───────────────────────────────────────────────────────────────────
+
+draw:   moveq   #0,d1                           ; the bar: Again, Finish, Sound; the sheet at the right
+        moveq   #0,d2
+        move.l  #W,d3
+        moveq   #BAR_H,d4
+        moveq   #C_WHITE,d5
+        rom     ROM_GFXFILL
+        moveq   #2,d7
+.btn:   bsr     button_place                    ; → D1 … D4, A0
+        moveq   #0,d5
+        cmp.w   #2,d7
+        beq.s   .check
+        rom     ROM_GUIBUTTON
+        bra.s   .next
+.check: move.w  sound,d5
+        rom     ROM_GUICHECKBOX
+.next:  dbf     d7,.btn
+        moveq   #0,d1
+        moveq   #BAR_H-1,d2
+        move.l  #W,d3
+        moveq   #1,d4
+        moveq   #C_SEPARATOR,d5
+        rom     ROM_GFXFILL
+        tst.w   loaded
+        beq.s   .empty
+        moveq   #0,d1                           ; the printer, drawn by the host into the canvas
+        rom     ROM_GFXCANVASGET
+        move.l  d0,a0
+        moveq   #1,d1
+        rom     ROM_GFXCANVASGET
+        move.l  d0,d6                           ; (its bytes a line)
+        mulu.l  #BAR_H,d0
+        add.l   d0,a0
+        move.l  a0,HOST+HOST_ARG0
+        move.l  #(VIEW_W<<16)|VIEW_H,HOST+HOST_ARG1
+        move.l  now,HOST+HOST_ARG2
+        move.l  d6,HOST+HOST_ARG3
+        move.l  #HOST_PRNVIEW,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        bmi.s   .status
+        swap    d0
+        and.l   #$7FFF,d0
+        move.l  d0,sheet
+        bra.s   .status
+.empty: moveq   #0,d1                           ; nothing yet: how to print
+        move.l  #BAR_H,d2
+        move.l  #W,d3
+        move.l  #VIEW_H,d4
+        moveq   #C_WHITE,d5
+        rom     ROM_GFXFILL
+        lea     txt_hint1,a0
+        moveq   #PAD*2,d1
+        move.l  #BAR_H+40,d2
+        moveq   #C_TEXT,d3
+        moveq   #STYLE_BOLD,d4
+        rom     ROM_GFXTEXT
+        lea     txt_hint2,a0
+        move.l  #BAR_H+60,d2
+        moveq   #C_TEXTDIM,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        lea     txt_hint3,a0
+        move.l  #BAR_H+76,d2
+        rom     ROM_GFXTEXT
+.status:
+        bsr     draw_status
+        bra     none
+
+; Button D7 (0 Again, 1 Finish, 2 Sound) → D1 … D4 its place, A0 its label
+button_place:
+        lea     buttons,a0
+        move.w  d7,d0
+        lsl.w   #3,d0
+        moveq   #0,d1
+        move.w  (a0,d0.w),d1
+        moveq   #5,d2
+        moveq   #0,d3
+        move.w  2(a0,d0.w),d3
+        moveq   #22,d4
+        move.l  4(a0,d0.w),a0
+        rts
+
+; Under it: what it prints, and how far
+draw_status:
+        moveq   #0,d1
+        move.l  #H-STATUS_H,d2
+        move.l  #W,d3
+        moveq   #STATUS_H,d4
+        moveq   #C_WHITE,d5
+        rom     ROM_GFXFILL
+        lea     line_buf,a1
+        tst.w   loaded
+        beq.s   .say
+        lea     txt_printing,a0
+        tst.w   printing
+        bne.s   .what
+        lea     txt_printed,a0
+.what:  bsr     copy_str
+        lea     path,a0
+        bsr     copy_str
+        lea     txt_sheet,a0
+        bsr     copy_str
+        move.l  sheet,d0
+        bsr     put_num
+.say:   clr.b   (a1)
+        lea     line_buf,a0
+        moveq   #PAD,d1
+        move.l  #H-STATUS_H+4,d2
+        moveq   #C_TEXTDIM,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        rts
+
+; ── Pressed ─────────────────────────────────────────────────────────────────
+
+press:  move.l  d1,d5
+        move.l  d2,d6
+        moveq   #2,d7
+.btn:   bsr     button_place
+        rom     ROM_GUIHIT
+        tst.l   d0
+        bne.s   .hit
+        dbf     d7,.btn
+        bra     none
+.hit:   tst.w   d7
+        bne.s   .notagain
+        tst.b   path                            ; Again
+        beq     none
+        bsr     start
+        bra     redraw
+.notagain:
+        cmp.w   #1,d7
+        bne.s   .sound
+        tst.w   loaded                          ; Finish: all of it at once
+        beq     none
+        move.l  length,now
+        clr.w   printing
+        bsr     stop_sound
+        bra     redraw
+.sound: eor.w   #1,sound                        ; Sound: off (now quiet), or on from the next
+        tst.w   sound
+        bne     redraw
+        tst.w   playing
+        beq     redraw
+        move.l  now,d0                          ; (the clock goes on from the frames)
+        mulu.l  #60,d0
+        divu.l  #1000,d0
+        move.l  SYS+SYS_FRAME_COUNT,d1
+        sub.l   d0,d1
+        move.l  d1,started
+        bsr     stop_sound
+        bra     redraw
+
+; ── Small things ────────────────────────────────────────────────────────────
+
+; The number D0 (unsigned) at A1, A1 after it
+put_num:
+        movem.l d0-d2/a0,-(sp)
+        lea     num_buf+12,a0
+        clr.b   (a0)
+.digit: divul.l #10,d2:d0
+        add.b   #'0',d2
+        move.b  d2,-(a0)
+        tst.l   d0
+        bne.s   .digit
+.copy:  move.b  (a0)+,(a1)+
+        bne.s   .copy
+        subq.l  #1,a1
+        movem.l (sp)+,d0-d2/a0
+        rts
+
+; The text A0 into A1, A1 left at its 0
+copy_str:
+        move.b  (a0)+,(a1)+
+        bne.s   copy_str
+        subq.l  #1,a1
+        rts
+
+        data
+
+; Its buttons: x.w, width.w, label.l (Sound a box to tick)
+buttons:
+        dc.w    PAD,64
+        dc.l    txt_again
+        dc.w    PAD+72,64
+        dc.l    txt_finish
+        dc.w    PAD+150,70
+        dc.l    txt_sound
+
+title:          dc.b    "Printer",0
+types:          dc.b    "prn",0,0
+txt_again:      dc.b    "Again",0
+txt_finish:     dc.b    "Finish",0
+txt_sound:      dc.b    "Sound",0
+txt_printing:   dc.b    "Printing ",0
+txt_printed:    dc.b    "Printed ",0
+txt_sheet:      dc.b    "  -  sheet ",0
+txt_hint1:      dc.b    "Nothing printed yet",0
+txt_hint2:      dc.b    "Print from the editor or To Do (File > Print), the terminal (lpr),",0
+txt_hint3:      dc.b    "or open a printout (.prn) in /Printouts to watch it printed again.",0
+        even
+icon_pic:       incbin  "printer_icon.bin"
+
+        bss
+
+length:         ds.l    1                       ; how long it takes (ms)
+now:            ds.l    1                       ; the moment shown (ms)
+started:        ds.l    1                       ; (the frame it started at, without its sound)
+sheet:          ds.l    1
+sound:          ds.w    1                       ; heard (1) or not
+playing:        ds.w    1                       ; its sound playing now
+printing:       ds.w    1
+loaded:         ds.w    1
+path:           ds.b    PATH
+num_buf:        ds.b    16
+line_buf:       ds.b    PATH+64
+        even
+room:           ds.l    1                       ; the last: APP_MEMORY bytes from here (its sound's header and ring)

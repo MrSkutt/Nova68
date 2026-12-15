@@ -70,4 +70,50 @@ public class PrinterTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void The_Printer_app_prints_a_printout_again_as_its_sound_plays_and_finishes_it_at_once()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-os-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));
+        foreach (var f in new[] { "novaos.n68", "icons.bin" })
+            File.Copy(Path.Combine(Root(), "HD", "system", f), Path.Combine(dir, "system", f));
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "printer.app"), Path.Combine(dir, "system", "apps", "printer.app"));
+        File.WriteAllBytes(Path.Combine(dir, "test.prn"), PrintJob.FromText("Line one\nLine two\nLine three"));
+        try
+        {
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.Printer = new DotMatrixPrinter();
+            uint app = 0;
+            m.Host.AppLoaded += (_, at) => app = at;
+            m.Reset();
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            Frames(60);
+            NovaOSTests.OpenSecondOf(m);                                // test.prn: opened in the Printer, its types say
+            Frames(10);
+            Assert.NotEqual(0u, app);
+            var options = new Nova68.Assembler.AssemblerOptions();
+            options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
+            var sym = Nova68.Assembler.M68kAssembler.AssembleFile(Path.Combine(Root(), "HD", "system", "apps", "printer.s"), options).Symbols;
+            uint At(string name) => app + (uint)sym[name];
+            Assert.Equal(1, m.Bus.Read16(At("printing")));
+            Assert.Equal(1, m.Bus.Read16(At("playing")));               // its sound: the clock
+            var length = m.Bus.Read32(At("length"));
+            Assert.InRange(length, 1000u, 20000u);
+            var before = m.Bus.Read32(At("now"));
+            Frames(60);
+            var after = m.Bus.Read32(At("now"));
+            Assert.InRange(after - before, 700u, 1300u);                // a second on
+            Frames(60);
+            var (top, left) = NovaOSTests.FrontOrigin(m);
+            m.Input.MouseMove(left + 8 + 72 + 30, top + 5 + 11); Frames(20);     // Finish
+            m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6);
+            Assert.Equal(0, m.Bus.Read16(At("printing")));
+            Assert.Equal(0, m.Bus.Read16(At("playing")));
+            Assert.Equal(length, m.Bus.Read32(At("now")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

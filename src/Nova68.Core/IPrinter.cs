@@ -11,4 +11,27 @@ public interface IPrinter
 
     /// <summary>The sheets it takes.</summary>
     int Pages(ReadOnlySpan<byte> data);
+
+    /// <summary>What the printer was sent, to be watched as it prints (PRNOPEN, PRNVIEW) and heard.</summary>
+    IPrintout Open(ReadOnlySpan<byte> data);
+}
+
+/// <summary>A printout watched as it prints: its paper, head and sound at each moment.</summary>
+public interface IPrintout
+{
+    /// <summary>How long it takes to print, in seconds.</summary>
+    double Duration { get; }
+
+    /// <summary>Its sheets.</summary>
+    int Pages { get; }
+
+    /// <summary>The sheet the head is on at <paramref name="seconds"/> (from 1).</summary>
+    int PageAt(double seconds);
+
+    /// <summary>The printer's sound as it prints: the pins striking, the head's motor, the paper fed.</summary>
+    ISoundSource Sound();
+
+    /// <summary>The printer seen at <paramref name="seconds"/>: the paper as far as it is printed coming up out of it,
+    /// the head on its line; into <paramref name="pixels"/> (a byte a pixel, NovaOS's colours), w × h.</summary>
+    void View(Span<byte> pixels, int w, int h, double seconds);
 }
