@@ -45,6 +45,9 @@ public sealed class PrintJob
     /// <summary>The printer's letters: the ROM's 8×8 font (Latin-1), 8 bytes each, bit 7 the leftmost.</summary>
     private static readonly byte[] Font = LoadFont();
 
+    /// <summary>A letter of the printer's (the ROM's) font: 8 rows, bit 7 the leftmost.</summary>
+    internal static ReadOnlySpan<byte> Glyph(int code) => Font.AsSpan((code & 0xFF) * 8, 8);
+
     private static byte[] LoadFont()
     {
         using var s = typeof(PrintJob).Assembly.GetManifestResourceStream("Nova68.PrinterFont")!;
