@@ -217,10 +217,13 @@ render_menu:
         movem.l d0-d3/a0-a1,-(sp)
         move.w  d5,d0
         sub.w   #ACT_APP0,d0
+        move.w  d0,d1
+        mulu.w  #64,d1
+        lea     apps_dirs,a1                    ; (its folder)
+        add.l   d1,a1
         mulu.w  #32,d0
         lea     apps_files,a0
         add.l   d0,a0
-        lea     apps_dir,a1
         bsr     file_icon_small                 ; → A0
         moveq   #6,d0
         move.w  d6,d1

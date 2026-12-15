@@ -106,7 +106,9 @@ public sealed class CodeGen
             Emit($"        dc.w    {_app.First.W},{_app.First.H}");
             Emit("        dc.l    rt_app_title");
             Emit("        dc.l    RT_APP_MEMORY");
-            Emit("        dc.l    0,0,0,0,0");
+            // (its types, icon, menu and keep none; the right button its own if it has PROC Press)
+            Emit("        dc.l    0,0,0,0");
+            Emit($"        dc.l    {(_procs.ContainsKey("PRESS") ? "APPF_RIGHT" : "0")}");
             Emit("nb_main:");
         }
         else Emit("        bsr     rt_init");
@@ -337,6 +339,21 @@ public sealed class CodeGen
         if (_procs.ContainsKey("DRAW") && !draw)
             _errors.Add(new BasicError(d2!.Line, "PROC Draw takes nothing: PROC Draw"));
         tail.AppendLine($"nb_drawproc: dc.l    {(draw ? ProcLabel("DRAW") : "0")}");
+        // PROC Press(X%, Y%, B%): a press on no control (B% 1, 5 a double-click) or the right button
+        // anywhere (2); PROC Drag(X%, Y%) each frame the button is held after one on no control;
+        // PROC Menu(N%): POPUP's item N% chosen
+        tail.AppendLine($"nb_pressproc: dc.l    {AppProc("PRESS", 3, "PROC Press takes three whole numbers: PROC Press(X%, Y%, B%)")}");
+        tail.AppendLine($"nb_dragproc: dc.l    {AppProc("DRAG", 2, "PROC Drag takes two whole numbers: PROC Drag(X%, Y%)")}");
+        tail.AppendLine($"nb_menuproc: dc.l    {AppProc("MENU", 1, "PROC Menu takes a whole number: PROC Menu(N%)")}");
+    }
+
+    /// <summary>An app's PROC NAME of so many whole numbers: its label, or 0 (none, or wrong: an error).</summary>
+    private string AppProc(string name, int count, string wrong)
+    {
+        if (!_procs.TryGetValue(name, out var p)) return "0";
+        if (!p.IsFunction && p.Params.Count == count && p.Params.All(q => TypeOfName(q) == BType.Int)) return ProcLabel(name);
+        _errors.Add(new BasicError(p.Line, wrong));
+        return "0";
     }
     private string Label() => $"nb_{++_unique}";
 
@@ -1115,6 +1132,17 @@ public sealed class CodeGen
         {
             case "CLS":
                 Emit("        bsr     rt_cls");
+                break;
+            case "POPUP":
+                // POPUP "Open", "-", "Delete": its menu at the pointer when the event is done (PROC Menu)
+                if (_app is null) Error(c.Line, "POPUP is for an app: APP \"window.form\" first");
+                if (c.Args.Count == 0) Error(c.Line, "POPUP needs its items, for example POPUP \"Open\", \"-\", \"Delete\"");
+                Emit("        bsr     rt_menu_new");
+                foreach (var item in c.Args)
+                {
+                    EvalAs(item, BType.Str);
+                    Emit("        bsr     rt_menu_add");
+                }
                 break;
             case "POINTER OFF":
                 // The computer's pointer hidden over the picture, for a program that draws its own

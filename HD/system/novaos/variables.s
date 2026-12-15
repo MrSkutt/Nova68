@@ -20,10 +20,10 @@ bar_app:    ds.l    1                           ; the menu of the app in front i
 bar_menus:  ds.w    1                           ; the menus in the bar: NovaOS's 4, and the app's
 app_opened: ds.w    1                           ; the window open_app opened, or −1                  ; the app that opens a file ("/system/apps/…")
 types_info: ds.b    ENTRY                       ; (an entry of system/apps/)
-apps_items: ds.b    (APPS_MAX+KINDS+2)*6+2      ; the Apps menu's items: action.w, text.l; −1 after
+apps_items: ds.b    (APPS_MAX+KINDS_ALL+3)*6+2  ; the Apps menu's items: action.w, text.l; −1 after
 apps_kinds: ds.b    APPS_MAX                    ; each app's kind (APPF_KIND), 0 none
 KIND_MENU   equ     4+(APPS_MAX*6)+2
-kind_menus: ds.b    (KINDS+1)*KIND_MENU         ; a submenu for each kind: its title, its apps
+kind_menus: ds.b    (KINDS_ALL+1)*KIND_MENU         ; a submenu for each kind: its title, its apps
         even
 sub_buf:    ds.l    1                           ; a submenu open beside the menu: drawn here …
 sub_items:  ds.l    1                           ; … its items …
@@ -44,7 +44,11 @@ sub_mw:     ds.w    1
 sub_mh:     ds.w    1
 sub_hover:  ds.w    1                           ; … and its item under the pointer
 apps_files: ds.b    APPS_MAX*32                 ; its apps' files …
-apps_names: ds.b    APPS_MAX*32                 ; … and their names, as it shows them
+apps_names: ds.b    APPS_MAX*32                 ; … their names, as it shows them …
+apps_dirs:  ds.b    APPS_MAX*64                 ; … and their folders, from the drive's top (with /)
+app_dir:    ds.b    PATH_MAX+2                  ; (a folder looked in for them …
+app_name:   ds.b    40                          ; … and its app's name)
+demos_buf:  ds.b    DEMOS_MAX                   ; (/examples/demos.txt)
 icon_path:  ds.b    PATH_MAX+2                  ; (an app whose icon is wanted: "/…")
 ic_kind:    ds.b    ICONS_KEPT                  ; apps' icons kept: 0 none here, 1 an app without one, 2 its icon …
 ic_next:    ds.w    1                           ; … the place the next goes …

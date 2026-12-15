@@ -277,8 +277,12 @@ MENUS           equ     7                       ; NovaOS's six, and the one an a
 APPS_MENU       equ     5                       ; Apps: those in system/apps, read as it opens
 APP_SLOT        equ     6                       ; (the app's: there when bar_menus is 7)
 APP_GAP         equ     16                      ; the room between NovaOS's menus and the app's
-APPS_MAX        equ     40                      ; the apps the Apps menu lists, at most
-KINDS           equ     7                       ; the kinds it sorts them into (APPF_KIND: 1–7)
+APPS_MAX        equ     64                      ; the apps the Apps menu lists, at most
+KINDS           equ     7                       ; the kinds it sorts them into (APPF_KIND: 1–7) …
+KIND_BASIC      equ     8                       ; … and Basic's apps (/examples/apps/) …
+KIND_DEMOS      equ     9                       ; … and the demos (/examples/demos.txt)
+KINDS_ALL       equ     9
+DEMOS_MAX       equ     2048                    ; demos.txt, at most
 ACT_NOAPPS      equ     99                      ; (its item when there are none)
 ACT_APP0        equ     100                     ; its items: an app opened
 

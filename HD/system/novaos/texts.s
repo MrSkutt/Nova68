@@ -383,6 +383,7 @@ ext_dotbas:     dc.b    ".bas",0
 ext_dots:       dc.b    ".s",0
 ext_dotform:    dc.b    ".form",0
 ext_dotn68:     dc.b    ".n68",0
+txt_dotapp:     dc.b    ".app",0
 txt_save:       dc.b    "Save",0
 txt_i_empty:    dc.b    "Empty Trash",0
 txt_i_astext:   dc.b    "Open as Text",0
@@ -461,9 +462,13 @@ txt_k_internet: dc.b    "Internet",0
 txt_k_games:    dc.b    "Games",0
 txt_k_tools:    dc.b    "Tools",0
 txt_k_system:   dc.b    "System",0
+txt_k_basic:    dc.b    "Basic Apps",0
+txt_k_demos:    dc.b    "Demos",0
+ex_apps_dir:    dc.b    "examples/apps/",0      ; Basic's apps, a folder each
+txt_demos_file: dc.b    "/examples/demos.txt",0 ; the demos the Apps menu lists
         even
 kind_titles:    dc.l    txt_k_develop,txt_k_graphics,txt_k_music,txt_k_internet,txt_k_games
-                dc.l    txt_k_tools,txt_k_system
+                dc.l    txt_k_tools,txt_k_system,txt_k_basic,txt_k_demos
 find_app_path:  dc.b    "system/apps/find.app",0
 txt_drive:      dc.b    "Nova HD",0
 txt_about_title:

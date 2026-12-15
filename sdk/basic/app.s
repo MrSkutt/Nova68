@@ -48,11 +48,14 @@ FD_WIN          equ     48                      ; W  the window it is shown in (
 FD_SIZE         equ     52
 RT_WINS         equ     16                      ; the app's windows: its first, and 15 of its own
 RT_WTITLE       equ     64                      ; a later window's title, with its 0
+RT_MENU_MAX     equ     20                      ; POPUP's items and lines, at most …
+RT_MENU_TEXT    equ     40                      ; … each one's text, with its 0
 
 ; D0 = what happened (EV_…), D1, D2, D3 its values → D0 = the answer
 rt_app_event:
         move.l  sp,rt_app_sp                    ; (END and errors come back to here)
         clr.l   rt_app_dirty
+        clr.w   rt_menu_n                       ; (POPUP's items: none yet)
         bsr     rt_app_nocanvas                 ; (drawing is for PROC Draw only)
         cmp.l   #EV_OPEN,d0
         beq     .open
@@ -76,6 +79,8 @@ rt_app_event:
         beq     .press
         cmp.l   #EV_DRAG,d0
         beq     .drag
+        cmp.l   #EV_MENU,d0
+        beq     .menu
         cmp.l   #EV_TICK,d0
         beq     .tick
         cmp.l   #EV_KEY,d0
@@ -107,7 +112,15 @@ rt_app_event:
 .open:  bsr     rt_app_init                     ; its main program
         jsr     nb_main
         bra     rt_app_answer
-.press: bsr     rt_cform                        ; the control pressed
+.press: clr.w   rt_app_free
+        move.l  d1,rt_app_x                     ; (the point, for PROC Press)
+        move.l  d2,rt_app_y
+        btst    #5,d3                           ; the right button (or Ctrl+click): PROC Press, B% 2
+        beq     .left
+        clr.w   rt_app_held
+        moveq   #2,d0
+        bra     .pressproc
+.left:  bsr     rt_cform                        ; the control pressed
         move.l  FD_VALUES(a1),a1
         rom     ROM_FORMHIT
         move.w  d0,rt_app_held
@@ -122,13 +135,46 @@ rt_app_event:
 .nopop: tst.w   d0                              ; (none: no field has the cursor)
         bne     .hit
         tst.w   FD_FOCUS(a0)
-        beq     .none
+        beq     .free
         clr.w   FD_FOCUS(a0)
         move.l  #1,rt_app_dirty
+.free:  move.w  #1,rt_app_free                  ; on no control: PROC Press, B% 1 (5 a double-click)
+        moveq   #1,d0
+        btst    #4,d3
+        beq     .pressproc
+        moveq   #5,d0
+.pressproc:
+        move.l  nb_pressproc,d4                 ; PROC Press(X%, Y%, B%)
+        beq     rt_app_answer
+        move.l  d4,a0
+        move.l  rt_app_x,-(sp)
+        move.l  rt_app_y,-(sp)
+        move.l  d0,-(sp)
+        jsr     (a0)
+        lea     12(sp),sp
+        bra     rt_app_answer
 .hit:
         bsr     rt_app_click
         bra     rt_app_answer
-.drag:  bsr     rt_cform                        ; the slider held: its value follows the pointer
+.menu:  move.l  nb_menuproc,d0                  ; an item of POPUP's menu: PROC Menu(N%)
+        beq     .none
+        move.l  d0,a0
+        and.l   #$FFFF,d1
+        move.l  d1,-(sp)
+        jsr     (a0)
+        addq.l  #4,sp
+        bra     rt_app_answer
+.drag:  tst.w   rt_app_free                     ; pressed on no control: PROC Drag(X%, Y%) while held
+        beq     .ctl
+        move.l  nb_dragproc,d0
+        beq     .none
+        move.l  d0,a0
+        move.l  d1,-(sp)
+        move.l  d2,-(sp)
+        jsr     (a0)
+        addq.l  #8,sp
+        bra     rt_app_answer
+.ctl:   bsr     rt_cform                        ; the slider held: its value follows the pointer
         move.l  FD_VALUES(a1),a1
         rom     ROM_FORMHIT
         tst.w   d0
@@ -198,10 +244,14 @@ rt_app_event:
 rt_app_answer:
         moveq   #0,d0
         tst.l   rt_lprn_open                    ; LPRINT END: the printout watched in the Printer
-        beq     .dirty
+        beq     .menu
         clr.l   rt_lprn_open
         move.l  #APP_OPEN|APP_RELOAD,d0
         lea     rt_lprn_path,a0
+.menu:  tst.w   rt_menu_n                       ; POPUP: its menu at the pointer
+        beq     .dirty
+        or.w    #APP_POPUP,d0
+        lea     rt_menu,a0
 .dirty: tst.l   rt_app_dirty
         beq     .size
         or.w    #APP_REDRAW|APP_REDRAWALL,d0
@@ -462,6 +512,55 @@ rt_app_key:
         addq.l  #8,sp
         bra     rt_app_answer
 .none:  moveq   #0,d0
+        rts
+
+; POPUP's item A0 (a string; "-" a line between): added to its menu, its number (from 1, the
+; lines not counted) what PROC Menu(N%) is given
+rt_menu_add:
+        movem.l d0-d2/a1-a2,-(sp)
+        moveq   #0,d0
+        move.w  rt_menu_n,d0
+        cmp.w   #RT_MENU_MAX,d0
+        bhs     .done
+        lea     rt_menu,a1                      ; its place: id.w, text.l
+        move.l  d0,d1
+        mulu.w  #6,d1
+        add.l   d1,a1
+        lea     rt_menu_text,a2                 ; its text's
+        move.l  d0,d1
+        mulu.w  #RT_MENU_TEXT,d1
+        add.l   d1,a2
+        moveq   #0,d1
+        cmp.l   #0,a0
+        beq     .empty
+        move.l  4(a0),d1
+        lea     8(a0),a0
+.empty: cmp.l   #1,d1                           ; "-": a line
+        bne     .item
+        cmp.b   #'-',(a0)
+        bne     .item
+        clr.w   (a1)+
+        clr.l   (a1)+
+        bra     .end
+.item:  addq.w  #1,rt_menu_id
+        move.w  rt_menu_id,(a1)+
+        move.l  a2,(a1)+
+        cmp.l   #RT_MENU_TEXT-1,d1
+        bls     .copy
+        moveq   #RT_MENU_TEXT-1,d1
+        bra     .copy
+.cp:    move.b  (a0)+,(a2)+
+.copy:  dbf     d1,.cp
+        clr.b   (a2)
+.end:   move.w  #-1,(a1)
+        addq.w  #1,rt_menu_n
+.done:  movem.l (sp)+,d0-d2/a1-a2
+        rts
+
+; POPUP begun: its items so far forgotten
+rt_menu_new:
+        clr.w   rt_menu_n
+        clr.w   rt_menu_id
         rts
 
 ; Control D0's text place (its form's room for texts) → A2
@@ -1027,6 +1126,13 @@ rt_wtitle:      ds.b    RT_WINS*RT_WTITLE       ; its own windows' titles (its f
 rt_app_dirty:   ds.l    1                       ; something changed: drawn again
 rt_app_resize:  ds.l    1                       ; another form shown: the window its size
 rt_app_held:    ds.w    1                       ; the control pressed
+rt_app_free:    ds.w    1                       ; pressed on no control: PROC Drag while held
+rt_app_x:       ds.l    1                       ; where it was pressed
+rt_app_y:       ds.l    1
+rt_menu_n:      ds.w    1                       ; POPUP's menu: its items and lines …
+rt_menu_id:     ds.w    1                       ; … the last item's number …
+rt_menu:        ds.b    (RT_MENU_MAX*6)+2       ; … as NovaOS takes them (APP_POPUP) …
+rt_menu_text:   ds.b    RT_MENU_MAX*RT_MENU_TEXT ; … and their texts
 rt_app_utf:     ds.b    4
         even
         text
