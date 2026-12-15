@@ -55,15 +55,42 @@ public sealed class Printout(PrintJob job) : IPrintout
     private static readonly (byte R, byte G, byte B) Case = (204, 204, 191), CaseDark = (153, 153, 128), Slot = (51, 51, 64),
         Ribbon = (51, 51, 64), Head = (102, 102, 128), HeadLight = (153, 153, 191);
 
-    public void View(Span<byte> pixels, int w, int h, double seconds)
+    /// <summary>How far the paper is pulled back to look at what was printed before (inches; 0 none).</summary>
+    public double Scroll { get; set; }
+
+    // Where the paper is in a view W × H at a moment: the paper's place at the pins' line (inches),
+    // and the view's top (before it is pulled back)
+    private (float Y, float Top, bool Done) Place(int w, int h, double seconds)
     {
         var dpi = w / PrintJob.PaperWidth;
         var headLine = h * 0.7f;                                    // the pins' line on the screen
         // printed: the last lines in sight above the printer (not the paper fed on after them)
         var done = seconds >= Duration - 0.005;                    // (the app's clock in whole milliseconds)
+        var y = (done && Job.Dots.Count > 0 ? _lastY + 0.3f : PaperY(done ? Duration : seconds)) + 4 * PrintJob.PinPitch;
+        return (y, y - headLine / dpi, done);
+    }
+
+    private readonly float _lastY = job.Dots.Count > 0 ? job.Dots.Max(d => d.Y) : 0;
+
+    /// <summary>As far as the paper can be pulled back in such a view: its start at the view's top.</summary>
+    public double ScrollLimit(int w, int h, double seconds) => Math.Max(0, Place(w, h, seconds).Top + 0.25);
+
+    /// <summary>The sheet in the middle of the view, the paper pulled back as it is.</summary>
+    public int SheetInView(int w, int h, double seconds)
+    {
+        var (y, top, _) = Place(w, h, seconds);
+        var middle = (top + y) / 2 - (float)Scroll;
+        return Math.Clamp((int)(middle / PrintJob.PageHeight) + 1, 1, Pages);
+    }
+
+    public void View(Span<byte> pixels, int w, int h, double seconds)
+    {
+        var dpi = w / PrintJob.PaperWidth;
+        var headLine = h * 0.7f;
+        var (y, top, done) = Place(w, h, seconds);
         if (done) seconds = Duration;
-        var y = (done && Job.Dots.Count > 0 ? Job.Dots.Max(d => d.Y) + 0.3f : PaperY(seconds)) + 4 * PrintJob.PinPitch;
-        var top = y - headLine / dpi;
+        y -= (float)Scroll;
+        top -= (float)Scroll;
         var rgb = global::Nova68.Printer.Paper.Render(Job, 0, top, w, h, dpi, (float)seconds, (51, 51, 64), global::Nova68.Printer.Paper.Screen, Paper);
         void Fill(float x0, float y0, float x1, float y1, (byte R, byte G, byte B) c)
         {
