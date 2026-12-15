@@ -5,8 +5,9 @@
 ; here) is printed again as it was: the paper comes up out of the printer as far as it is printed,
 ; the head printing each line left to right, the carriage brought back by its stepper motor, and the printer heard (the host
 ; makes its sound from the same moments: HOST_PRNOPEN, HOST_PRNVIEW). The PDF is in /Printouts
-; already; this is to watch. Finish shows it all at once, Again prints it again, Sound turns the
-; sound off and on.
+; already; this is to watch. Finish shows it all at once (its last lines), Again prints it again,
+; Sound turns the sound off and on; Green bar, White and Laser choose the paper printed on from now
+; (HOST_PRNPAPER: kept on the drive), the printout shown on it at once.
 ;
 ; Build:  rmac -p -m68040 -i../../../sdk -o printer.app printer.s
 
@@ -21,6 +22,8 @@ W               equ     VIEW_W
 H               equ     (BAR_H+VIEW_H+STATUS_H)
 PATH            equ     200
 SOUND_RATE      equ     44100
+SEG_X           equ     240                     ; the paper: Green bar, White, Laser
+SEG_W           equ     90
 
 ; NovaOS's palette (system/assets.i)
 C_WHITE         equ     2
@@ -62,7 +65,13 @@ none:   moveq   #0,d0
 redraw: moveq   #APP_REDRAW,d0
         rts
 
-open:   move.w  #1,sound
+open:   move.l  #-1,HOST+HOST_ARG0               ; the paper the printer has
+        move.l  #HOST_PRNPAPER,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        bpl.s   .paper
+        moveq   #0,d0
+.paper: move.w  d0,paper
+        move.w  #1,sound
         clr.b   path
         clr.w   printing
         clr.w   loaded
@@ -163,6 +172,14 @@ draw:   moveq   #0,d1                           ; the bar: Again, Finish, Sound;
 .check: move.w  sound,d5
         rom     ROM_GUICHECKBOX
 .next:  dbf     d7,.btn
+        lea     txt_papers,a0                   ; the paper
+        move.l  #SEG_X,d1
+        moveq   #5,d2
+        moveq   #SEG_W,d3
+        moveq   #22,d4
+        moveq   #0,d5
+        move.w  paper,d5
+        rom     ROM_GUISEGMENTS
         moveq   #0,d1
         moveq   #BAR_H-1,d2
         move.l  #W,d3
@@ -269,7 +286,22 @@ press:  move.l  d1,d5
         tst.l   d0
         bne.s   .hit
         dbf     d7,.btn
+        moveq   #2,d7                           ; the paper: chosen, the printout shown on it
+.seg:   move.l  d7,d1
+        mulu.w  #SEG_W,d1
+        add.l   #SEG_X,d1
+        moveq   #5,d2
+        moveq   #SEG_W,d3
+        moveq   #22,d4
+        rom     ROM_GUIHIT
+        tst.l   d0
+        bne.s   .paper
+        dbf     d7,.seg
         bra     none
+.paper: move.w  d7,paper
+        move.l  d7,HOST+HOST_ARG0
+        move.l  #HOST_PRNPAPER,HOST+HOST_CMD
+        bra     redraw
 .hit:   tst.w   d7
         bne.s   .notagain
         tst.b   path                            ; Again
@@ -340,6 +372,7 @@ types:          dc.b    "prn",0,0
 txt_again:      dc.b    "Again",0
 txt_finish:     dc.b    "Finish",0
 txt_sound:      dc.b    "Sound",0
+txt_papers:     dc.b    "Green bar",0,"White",0,"Laser",0,0
 txt_printing:   dc.b    "Printing ",0
 txt_printed:    dc.b    "Printed ",0
 txt_sheet:      dc.b    "  -  sheet ",0
@@ -356,6 +389,7 @@ now:            ds.l    1                       ; the moment shown (ms)
 started:        ds.l    1                       ; (the frame it started at, without its sound)
 sheet:          ds.l    1
 sound:          ds.w    1                       ; heard (1) or not
+paper:          ds.w    1                       ; the paper (HOST_PRNPAPER's)
 playing:        ds.w    1                       ; its sound playing now
 printing:       ds.w    1
 loaded:         ds.w    1

@@ -1,5 +1,8 @@
 namespace Nova68.Printer;
 
+/// <summary>The paper printed on: green-bar fan-fold, white fan-fold, or a laser printer's sheets (8.5 × 11 inches).</summary>
+public enum PaperKind { GreenBar, White, Laser }
+
 /// <summary>
 /// A print job's paper drawn: fan-fold, green and white bars half an inch high between the tractor
 /// strips, their holes, the perforations along the strips and between the pages, and the dots struck,
@@ -9,6 +12,9 @@ public static class Paper
 {
     private const float HoleRadius = 0.078f, HolePitch = 0.5f, BarHeight = 0.5f;
     private const float DotRadius = 0.0072f;
+
+    /// <summary>A laser printer's sheet: where it lies under the head (its left edge) and how wide.</summary>
+    public const float LaserLeft = 0.5f, LaserWidth = 8.5f;
 
     /// <summary>The paper's colours: its white, its green bars, the ink, the perforations.</summary>
     public sealed record Colours((byte R, byte G, byte B) White, (byte R, byte G, byte B) Green,
@@ -28,8 +34,9 @@ public static class Paper
     /// <paramref name="behind"/>.
     /// </summary>
     public static byte[] Render(PrintJob job, float x0, float y0, int w, int h, float dpi, float until = float.MaxValue,
-        (byte R, byte G, byte B)? behind = null, Colours? colours = null)
+        (byte R, byte G, byte B)? behind = null, Colours? colours = null, PaperKind kind = PaperKind.GreenBar)
     {
+        var laser = kind == PaperKind.Laser;
         var back = behind ?? Behind;
         var (White, Green, Ink, Perforation) = colours ?? Print;
         var rgb = new byte[w * h * 3];
@@ -38,13 +45,18 @@ public static class Paper
             var y = y0 + (py + 0.5f) / dpi;
             var inPage = y - MathF.Floor(y / PrintJob.PageHeight) * PrintJob.PageHeight;
             var fold = MathF.Abs(inPage) < 0.6f / dpi || MathF.Abs(inPage - PrintJob.PageHeight) < 0.6f / dpi;
-            var bar = inPage >= PrintJob.TopMargin && (int)((inPage - PrintJob.TopMargin) / BarHeight) % 2 == 0;
+            var bar = kind == PaperKind.GreenBar && inPage >= PrintJob.TopMargin && (int)((inPage - PrintJob.TopMargin) / BarHeight) % 2 == 0;
+            var between = laser && (inPage < 0.05f || inPage > PrintJob.PageHeight - 0.05f);     // (sheets: a gap between them)
             var holeY = MathF.Floor(inPage / HolePitch) * HolePitch + HolePitch / 2;
             for (var px = 0; px < w; px++)
             {
                 var x = x0 + (px + 0.5f) / dpi;
                 var c = White;
                 if (x < 0 || x > PrintJob.PaperWidth || y < 0) c = back;
+                else if (laser)
+                {
+                    if (x < LaserLeft || x > LaserLeft + LaserWidth || between) c = back;
+                }
                 else
                 {
                     var strip = x < 0.5f || x > PrintJob.PaperWidth - 0.5f;
