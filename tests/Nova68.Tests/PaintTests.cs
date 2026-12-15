@@ -172,4 +172,84 @@ public class PaintTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void A_picture_of_its_own_colours_opens_with_them_changes_them_cycles_them_and_saves_them()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-os-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));
+        foreach (var f in new[] { "novaos.n68", "icons.bin" }) File.Copy(Path.Combine(Root(), "HD", "system", f), Path.Combine(dir, "system", f));
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "paint.app"), Path.Combine(dir, "system", "apps", "paint.app"));
+        // a DEGAS Elite picture: 16 colours (5 used, bars), colours 1 to 4 cycled
+        var screen = new byte[32000];
+        for (var y = 0; y < 200; y++)
+            for (var x = 0; x < 320; x++)
+            {
+                var c = x / 64;
+                for (var p = 0; p < 4; p++)
+                    if ((c >> p & 1) != 0) screen[y * 160 + x / 16 * 8 + p * 2 + (x & 15) / 8] |= (byte)(0x80 >> (x & 7));
+            }
+        var palette = new byte[32];
+        int[] words = [0x000, 0x700, 0x070, 0x007, 0x777];
+        for (var i = 0; i < words.Length; i++) { palette[i * 2] = (byte)(words[i] >> 8); palette[i * 2 + 1] = (byte)words[i]; }
+        byte[] anim = [0, 1, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 1, 0, 1, 0, 120, 0, 0, 0, 0, 0, 0];
+        File.WriteAllBytes(Path.Combine(dir, "bars.pi1"), [0, 0, .. palette, .. screen, .. anim]);
+        try
+        {
+            using var m = new Machine();
+            uint app = 0;
+            m.Host.AppLoaded += (_, a) => { if (app == 0) app = a; };
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.BootPath = "system/apps/paint.app";
+            m.Reset();
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            Frames(90);
+            uint At(string n) => app + (uint)Symbols.Value[n];
+            void Type(string t) { m.Input.Text(t); Frames(6); }
+            uint Pal(int i) => m.Bus.Read32(At("pal") + (uint)(i * 4)) & 0xFFFFFF;
+            m.Input.MouseMove(250, 53); Frames(20);             // bars.pi1 dropped on Paint
+            m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(10);
+            m.Input.MouseMove(226, 93); Frames(20);
+            m.Input.MouseButton(0, true); Frames(3);
+            for (var i = 1; i <= 10; i++) { m.Input.MouseMove(226 + i * 32, 93 + i * 9); Frames(2); }
+            Frames(10);
+            m.Input.MouseButton(0, false); Frames(60);
+            m.Input.MouseMove(560, 81); Frames(10);             // (Paint in front)
+            m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(10);
+
+            Assert.Equal((1, 16), (m.Bus.Read16(At("own_pal")), m.Bus.Read16(At("pal_n"))));   // its own: 16 colours
+            Assert.Equal((0x000000u, 0xFF0000u, 0xFFFFFFu), (Pal(1), Pal(2), Pal(5)));          // (colour + 1: 0 see-through)
+            var pic = m.Bus.Read32(At("pic"));
+            Assert.Equal((1, 2, 5), (m.Bus.Read8(pic + 10), m.Bus.Read8(pic + 70), m.Bus.Read8(pic + 300)));
+            Assert.Equal((2, 5, 1), (m.Bus.Read16(At("ranges")), m.Bus.Read16(At("ranges") + 2), m.Bus.Read16(At("ranges") + 6)));   // its animation: a range
+
+            m.Bus.Write16(At("colour"), 2);                     // E: red's sliders; its green pulled up
+            Type("e");
+            var (top, left) = NovaOSTests.FrontOrigin(m);
+            int winH = m.Bus.Read16(At("win_h"));
+            int gx = left + 132 + 20 + 8 + 5 + 100, gy = top + winH - 16 + 8;
+            m.Input.MouseMove(gx, gy); Frames(8);
+            m.Input.MouseButton(0, true); Frames(3); m.Input.MouseButton(0, false); Frames(6);
+            Assert.Equal(0xFFFF00u, Pal(2) & 0xFFFF00);         // red with green: yellow
+            Type("e");
+
+            Type("\t");                                         // Tab: its range turns, as shown
+            int Shown(int i) => m.Bus.Read8(At("disp_map") + (uint)i);
+            var before = Enumerable.Range(2, 4).Select(Shown).ToArray();
+            var turned = false;
+            for (var f = 0; f < 30 && !turned; f++) { Frames(1); turned = !before.SequenceEqual(Enumerable.Range(2, 4).Select(Shown)); }
+            Assert.True(turned);
+            Assert.Equal(Pal(2), m.Bus.Read32(At("pal") + 8) & 0xFFFFFF);   // (its colours as they were: only shown so)
+            Type("\t");
+
+            m.Input.KeyDown(0xE3); Frames(2); m.Input.KeyDown(0x16); Frames(3); m.Input.KeyUp(0x16); Frames(2); m.Input.KeyUp(0xE3); Frames(30);   // Cmd+S
+            var saved = File.ReadAllBytes(Path.Combine(dir, "bars.n68i"));   // beside it: its own colours and its range
+            Assert.Equal(17, saved[18] << 8 | saved[19]);
+            Assert.Equal("CRNG", System.Text.Encoding.ASCII.GetString(saved, 32 + 17 * 4, 4));
+            Assert.Equal((2, 5), (saved[32 + 17 * 4 + 6], saved[32 + 17 * 4 + 7]));
+
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

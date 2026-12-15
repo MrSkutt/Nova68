@@ -2201,9 +2201,13 @@ public class NovaOSTests
             Keys(Cmd, O);                                       // a picture made elsewhere opened: the sheet,
             Type("foreign");                                    // its name begun, chosen
             Keys(Return);
-            var opened = Saved("foreign.n68i");                 // saved again: NovaOS's colours, its red the cube's
+            var opened = Saved("foreign.n68i");                 // saved again: its own colours kept, its red as it was
             Assert.Equal((4, 2), (opened[9], opened[11]));
-            Assert.Equal(new byte[] { 226, 0, 226, 0, 0, 226, 0, 226 }, opened[1056..1064]);
+            Assert.Equal(2, opened[18] << 8 | opened[19]);
+            Assert.Equal(0xFFFA0A0Au, System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(opened.AsSpan(36)));
+            Assert.Equal("CRNG", System.Text.Encoding.ASCII.GetString(opened, 40, 4));
+            var data = (int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(opened.AsSpan(20));
+            Assert.Equal(new byte[] { 1, 0, 1, 0, 0, 1, 0, 1 }, opened[data..(data + 8)]);
         }
         finally { Directory.Delete(dir, true); }
     }

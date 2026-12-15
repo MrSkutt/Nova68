@@ -109,6 +109,12 @@ SPRAY_N         equ     6                       ; its dots a frame
 VIEW_SIZE       equ     26                      ; a view: zs, sx, sy, src_…, view_…, part_left, part_w
 MAG_GAP         equ     4                       ; the line between the picture and it magnified
 MAG_MORE        equ     2                       ; the magnified view: so many zoom steps more (4 times)
+CYCLES          equ     4                       ; colour cycling: ranges (Deluxe Paint's CRNG) …
+CYCLE_RATE      equ     2185                    ; … a new one's speed (16384: 60 steps a second; this 8)
+PAGE_SIZE       equ     (4+(CYCLES*8)+1024)     ; a page's colours: own_pal … pal (swapped with the spare)
+EDIT_STEP       equ     132                     ; the colour's sliders in the status line: each so far on …
+EDIT_X          equ     20                      ; … from its letter …
+EDIT_W          equ     110                     ; … so wide
 
 ; Its menu's items
 M_SAVE          equ     1
@@ -135,6 +141,13 @@ M_TOSPARE       equ     47                      ; … this one copied to it
 M_MAGNIFY       equ     48                      ; the picture magnified beside it, or not
 M_GRID          equ     49                      ; points on a grid of 8, or not
 M_MIRROR        equ     50                      ; drawn mirrored too, left to right, or not
+M_OWNPAL        equ     51                      ; its own colours (those it uses) …
+M_NOVAPAL       equ     52                      ; … NovaOS's again
+M_EDITCOL       equ     53                      ; the colour chosen: its red, green and blue
+M_NEWCOL        equ     54                      ; a new colour of its own
+M_RANGE         equ     55                      ; the colours from the last chosen to this cycled
+M_CYCLE         equ     56                      ; the ranges turning, or not (Tab)
+M_NORANGES      equ     57                      ; no ranges
 KEY_P           equ     $13
 PRN_W           equ     576                     ; the printer's line: 8 inches at 72 dots an inch
 FULL_H          equ     680                     ; … and a page's height, under the name (9.4 inches)
@@ -168,7 +181,7 @@ KEY_PAGEDOWN    equ     $4E
         dc.l    event
         dc.w    W,H
         dc.l    title
-        dc.l    (4*PIC_MAX)+(UNDO_N*PIC_MAX)+FILE_MAX+(STACK_MAX*4)+(CHECK_W*CHECK_H)+PNG_RAW_MAX ; after its BSS
+        dc.l    (5*PIC_MAX)+(UNDO_N*PIC_MAX)+FILE_MAX+(STACK_MAX*4)+(CHECK_W*CHECK_H)+PNG_RAW_MAX ; after its BSS
         dc.l    0                               ; (pictures are dropped on it, or opened by name)
         dc.l    icon_pic
         dc.l    menu
@@ -228,6 +241,10 @@ open:   move.l  d1,d7
         move.l  a0,brush_tmp
         add.l   #PIC_MAX,a0
         move.l  a0,spare
+        add.l   #PIC_MAX,a0
+        move.l  a0,disp                         ; (a picture of its own colours, as shown)
+        clr.w   cycling
+        bsr     novaos_palette
         clr.w   brush_w
         clr.w   spare_w
         clr.w   grabbing
@@ -426,6 +443,7 @@ new_kind:
 
 ; A new picture D0 × D1, each pixel D2
 new_picture:
+        bsr     novaos_palette
         movem.l d0-d1/a0,-(sp)
         move.w  d0,pw
         move.w  d1,ph
@@ -1518,6 +1536,408 @@ cancel_modes:
         clr.l   msg
 .done:  rts
 
+; ── Its colours: NovaOS's, or its own (cycled) ───────────────────────────────
+
+; NovaOS's colours for the picture (pal a copy of them), no ranges
+novaos_palette:
+        movem.l d0/a0-a1,-(sp)
+        clr.w   own_pal
+        move.w  #255,pal_n
+        lea     VID+VID_PALETTE,a0
+        lea     pal,a1
+        move.w  #255,d0
+.cp:    move.l  (a0)+,(a1)+
+        dbf     d0,.cp
+        bsr     clear_ranges
+        movem.l (sp)+,d0/a0-a1
+        rts
+
+clear_ranges:
+        movem.l d0/a0,-(sp)
+        lea     ranges,a0
+        moveq   #CYCLES*8/4-1,d0
+.clr:   clr.l   (a0)+
+        dbf     d0,.clr
+        bsr     reset_phases
+        movem.l (sp)+,d0/a0
+        rts
+
+reset_phases:
+        movem.l d0/a0,-(sp)
+        lea     phase,a0
+        moveq   #CYCLES-1,d0
+.clr:   clr.w   (a0)+
+        dbf     d0,.clr
+        lea     phase_acc,a0
+        moveq   #CYCLES-1,d0
+.acc:   clr.l   (a0)+
+        dbf     d0,.acc
+        bsr     make_map
+        movem.l (sp)+,d0/a0
+        rts
+
+; disp_map: each colour as shown (NovaOS's: itself; its own: NovaOS's nearest of the colour that
+; shows there, its range turned as far as it has)
+make_map:
+        movem.l d0-d7/a0-a2,-(sp)
+        lea     disp_map,a0
+        moveq   #0,d0
+        tst.w   own_pal
+        bne.s   .own
+.id:    move.b  d0,(a0)+
+        addq.w  #1,d0
+        cmp.w   #256,d0
+        blo.s   .id
+        bra     .done
+.own:   clr.b   (a0)+                           ; (see-through)
+        moveq   #1,d7
+.each:  move.l  d7,d6                           ; the colour shown at D7: its range turned
+        lea     ranges,a1
+        lea     phase,a2
+        moveq   #CYCLES-1,d5
+.range: move.w  (a1),d2                         ; low, high
+        move.w  2(a1),d3
+        cmp.w   d2,d3
+        bls.s   .nextr
+        cmp.w   d2,d7
+        blo.s   .nextr
+        cmp.w   d3,d7
+        bhi.s   .nextr
+        sub.w   d2,d3
+        addq.w  #1,d3                           ; its length
+        move.w  d7,d4
+        sub.w   d2,d4                           ; its place in it …
+        move.w  (a2),d1
+        btst    #1,7(a1)                        ; … the other way: on; else back
+        bne.s   .fwd
+        neg.w   d1
+.fwd:   add.w   d1,d4
+        ext.l   d4
+        divs.w  d3,d4
+        swap    d4
+        tst.w   d4
+        bpl.s   .pos
+        add.w   d3,d4
+.pos:   add.w   d2,d4
+        moveq   #0,d6
+        move.w  d4,d6
+        bra.s   .found
+.nextr: addq.l  #8,a1
+        addq.l  #2,a2
+        dbf     d5,.range
+.found: lea     pal,a1
+        move.l  (a1,d6.l*4),d1
+        bsr     nearest
+        move.b  d0,(a0)+
+        addq.w  #1,d7
+        cmp.w   pal_n,d7
+        bls.s   .each
+.rest:  cmp.l   #disp_map+256,a0
+        bhs.s   .done
+        clr.b   (a0)+
+        bra.s   .rest
+.done:  movem.l (sp)+,d0-d7/a0-a2
+        rts
+
+; The colour D1 ($RRGGBB) → D0: NovaOS's that is it, or the nearest in its cube
+nearest:
+        movem.l d1-d3/a0,-(sp)
+        and.l   #$FFFFFF,d1
+        lea     VID+VID_PALETTE+8,a0
+        moveq   #2,d0
+.find:  move.l  (a0)+,d2
+        and.l   #$FFFFFF,d2
+        cmp.l   d1,d2
+        beq.s   .done
+        addq.w  #1,d0
+        cmp.w   #256,d0
+        blo.s   .find
+        move.l  d1,d2                           ; 76 + r·30 + g·5 + b
+        swap    d2
+        and.l   #$FF,d2
+        mulu.w  #5,d2
+        add.l   #127,d2
+        divu.w  #255,d2
+        and.l   #$FFFF,d2
+        mulu.w  #30,d2
+        move.l  d1,d3
+        lsr.l   #8,d3
+        and.l   #$FF,d3
+        mulu.w  #5,d3
+        add.l   #127,d3
+        divu.w  #255,d3
+        and.l   #$FFFF,d3
+        mulu.w  #5,d3
+        add.l   d3,d2
+        move.l  d1,d3
+        and.l   #$FF,d3
+        lsl.l   #2,d3
+        add.l   #127,d3
+        divu.w  #255,d3
+        and.l   #$FFFF,d3
+        add.l   d3,d2
+        add.l   #CUBE,d2
+        move.l  d2,d0
+.done:  movem.l (sp)+,d1-d3/a0
+        rts
+
+; disp: the rows the views show of the picture, each pixel as shown (disp_map)
+build_disp:
+        movem.l d0-d4/a0-a2,-(sp)
+        moveq   #0,d0
+        move.w  src_y,d0                        ; the rows: the picture's view's …
+        moveq   #0,d1
+        move.w  src_h,d1
+        add.l   d0,d1
+        tst.w   magnify                         ; … and the magnified's
+        beq.s   .rows
+        moveq   #0,d2
+        move.w  mag_view+8,d2
+        cmp.l   d0,d2
+        bhs.s   .top
+        move.l  d2,d0
+.top:   add.w   mag_view+12,d2
+        cmp.l   d1,d2
+        bls.s   .rows
+        move.l  d2,d1
+.rows:  moveq   #0,d2
+        move.w  ph,d2
+        cmp.l   d2,d1
+        bls.s   .in
+        move.l  d2,d1
+.in:    sub.l   d0,d1
+        ble.s   .done
+        moveq   #0,d2
+        move.w  pw,d2
+        mulu.l  d2,d0
+        mulu.l  d2,d1                           ; (its bytes)
+        move.l  pic,a0
+        add.l   d0,a0
+        move.l  disp,a1
+        add.l   d0,a1
+        lea     disp_map,a2
+        moveq   #0,d0
+        subq.l  #1,d1
+.px:    move.b  (a0)+,d0
+        move.b  (a2,d0.w),(a1)+
+        subq.l  #1,d1
+        bpl.s   .px
+.done:  movem.l (sp)+,d0-d4/a0-a2
+        rts
+
+; Each range on (cycling) turned on by its rate (16384: a step a frame) → Z clear if one moved
+cycle_step:
+        movem.l d0-d4/a0-a2,-(sp)
+        moveq   #0,d4                           ; (moved)
+        lea     ranges,a0
+        lea     phase,a1
+        lea     phase_acc,a2
+        moveq   #CYCLES-1,d3
+.range: move.w  (a0),d0
+        move.w  2(a0),d1
+        cmp.w   d0,d1
+        bls.s   .next
+        btst    #0,7(a0)
+        beq.s   .next
+        moveq   #0,d2
+        move.w  4(a0),d2
+        add.l   (a2),d2
+        move.l  d2,d0
+        and.l   #$3FFF,d2
+        move.l  d2,(a2)
+        moveq   #14,d2
+        lsr.l   d2,d0                           ; (its steps now)
+        beq.s   .next
+        add.w   d0,(a1)
+        sub.w   (a0),d1
+        addq.w  #1,d1
+        move.w  (a1),d0
+        ext.l   d0
+        divu.w  d1,d0
+        swap    d0
+        move.w  d0,(a1)
+        moveq   #1,d4
+.next:  addq.l  #8,a0
+        addq.l  #2,a1
+        addq.l  #4,a2
+        dbf     d3,.range
+        tst.l   d4
+        beq.s   .done
+        bsr     make_map
+.done:  tst.l   d4
+        movem.l (sp)+,d0-d4/a0-a2
+        rts
+
+; The picture (and the brush) to its own colours: those it uses, and the one chosen; nothing to
+; undo then
+to_own:
+        movem.l d0-d3/a0-a2,-(sp)
+        tst.w   own_pal
+        bne     .done
+        lea     used,a0                         ; the colours used
+        moveq   #256/4-1,d0
+.clr:   clr.l   (a0)+
+        dbf     d0,.clr
+        lea     used,a2
+        move.l  pic,a0
+        moveq   #0,d1
+        move.w  pw,d1
+        mulu.w  ph,d1
+        moveq   #0,d0
+        bra.s   .mtest
+.mark:  move.b  (a0)+,d0
+        st      (a2,d0.w)
+.mtest: subq.l  #1,d1
+        bpl.s   .mark
+        move.l  brush,a0
+        moveq   #0,d1
+        move.w  brush_w,d1
+        mulu.w  brush_h,d1
+        bra.s   .btest
+.bmark: move.b  (a0)+,d0
+        st      (a2,d0.w)
+.btest: subq.l  #1,d1
+        bpl.s   .bmark
+        move.w  colour,d0
+        st      (a2,d0.w)
+        clr.b   (a2)                            ; (0 and 1 see-through)
+        clr.b   1(a2)
+        lea     pal,a1                          ; each used one: its own, from 1 (used: its new number)
+        moveq   #0,d2
+        moveq   #2,d0
+.each:  tst.b   (a2,d0.w)
+        beq.s   .skip
+        addq.w  #1,d2
+        move.b  d2,(a2,d0.w)
+        move.l  d0,d3
+        lsl.l   #2,d3
+        lea     VID+VID_PALETTE,a0
+        move.l  (a0,d3.l),d3
+        and.l   #$FFFFFF,d3
+        move.l  d3,(a1,d2.l*4)
+.skip:  addq.w  #1,d0
+        cmp.w   #256,d0
+        blo.s   .each
+        clr.l   (a1)
+        move.w  d2,pal_n
+        bsr     remap                           ; (used: the new numbers)
+        move.w  #1,own_pal
+        bsr     clear_ranges
+.done:  movem.l (sp)+,d0-d3/a0-a2
+        rts
+
+; The picture, the brush and the colours chosen renumbered by the table used (frames and all); nothing
+; to undo then
+remap:  movem.l d0-d1/a0/a2,-(sp)
+        lea     used,a2
+        move.l  pic,a0
+        moveq   #0,d1
+        move.w  pw,d1
+        mulu.w  ph,d1
+        moveq   #0,d0
+        bra.s   .ptest
+.pic:   move.b  (a0),d0
+        move.b  (a2,d0.w),(a0)+
+.ptest: subq.l  #1,d1
+        bpl.s   .pic
+        move.l  brush,a0
+        moveq   #0,d1
+        move.w  brush_w,d1
+        mulu.w  brush_h,d1
+        bra.s   .btest
+.br:    move.b  (a0),d0
+        move.b  (a2,d0.w),(a0)+
+.btest: subq.l  #1,d1
+        bpl.s   .br
+        move.w  colour,d0
+        move.b  (a2,d0.w),d0
+        move.w  d0,colour
+        move.w  prev_colour,d0
+        move.b  (a2,d0.w),d0
+        move.w  d0,prev_colour
+        clr.w   ucount
+        clr.w   ubase
+        clr.w   uredo
+        move.w  #1,modified
+        movem.l (sp)+,d0-d1/a0/a2
+        rts
+
+; The picture (and the brush) to NovaOS's colours: each of its own NovaOS's nearest
+to_novaos:
+        movem.l d0-d1/a0-a1,-(sp)
+        tst.w   own_pal
+        beq.s   .done
+        lea     used,a0
+        clr.b   (a0)
+        lea     pal,a1
+        moveq   #1,d0
+.each:  move.l  (a1,d0.l*4),d1
+        movem.l d0,-(sp)
+        bsr     nearest
+        move.b  d0,d1
+        movem.l (sp)+,d0
+        move.b  d1,(a0,d0.w)
+        addq.w  #1,d0
+        cmp.w   #256,d0
+        blo.s   .each
+        bsr     remap
+        bsr     novaos_palette
+.done:  movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+; A range of the colours chosen before and now (its own colours made first), turned at CYCLE_RATE:
+; in the first place free (or the last's) → Z set if it was (two the same: none)
+add_range:
+        movem.l d0-d3/a0,-(sp)
+        bsr     to_own
+        move.w  prev_colour,d0
+        move.w  colour,d1
+        cmp.w   d0,d1
+        beq.s   .no
+        bhi.s   .order
+        exg     d0,d1
+.order: tst.w   d0
+        beq.s   .no
+        lea     ranges,a0
+        moveq   #CYCLES-2,d2
+.free:  move.w  2(a0),d3
+        cmp.w   (a0),d3
+        bls.s   .here
+        addq.l  #8,a0
+        dbf     d2,.free
+.here:  move.w  d0,(a0)+
+        move.w  d1,(a0)+
+        move.w  #CYCLE_RATE,(a0)+
+        move.w  #1,(a0)+
+        bsr     reset_phases
+        move.w  #1,modified
+        moveq   #0,d0
+        bra.s   .done
+.no:    moveq   #1,d0
+.done:  movem.l (sp)+,d0-d3/a0
+        rts
+
+; A new colour of its own, as the one chosen, chosen (its own colours made first) → Z set if there was room
+new_colour:
+        movem.l d0-d1/a0,-(sp)
+        bsr     to_own
+        move.w  pal_n,d0
+        cmp.w   #255,d0
+        bhs.s   .full
+        addq.w  #1,d0
+        move.w  d0,pal_n
+        lea     pal,a0
+        move.w  colour,d1
+        move.l  (a0,d1.w*4),(a0,d0.w*4)
+        move.w  colour,prev_colour
+        move.w  d0,colour
+        bsr     make_map
+        moveq   #0,d0
+        bra.s   .done
+.full:  moveq   #1,d0
+.done:  movem.l (sp)+,d0-d1/a0
+        rts
+
 ; ── The spare page ──────────────────────────────────────────────────────────
 
 ; This page and the spare swapped: their pixels, sizes, names, views and changes (a new spare,
@@ -1555,6 +1975,15 @@ swap_page:
         move.b  (a1),(a0)+
         move.b  d1,(a1)+
         dbf     d0,.name
+        lea     page,a0                         ; (its colours)
+        lea     spare_page,a1
+        move.w  #PAGE_SIZE-1,d0
+.colours:
+        move.b  (a0),d1
+        move.b  (a1),(a0)+
+        move.b  d1,(a1)+
+        dbf     d0,.colours
+        bsr     reset_phases
         tst.w   pw
         bne.s   .there
         moveq   #0,d0                           ; the first time: white, as large
@@ -1584,6 +2013,12 @@ to_spare:
         move.w  sx,spare_sx
         move.w  sy,spare_sy
         clr.b   spare_keep
+        lea     page,a0                         ; (its colours)
+        lea     spare_page,a1
+        move.w  #PAGE_SIZE-1,d0
+.colours:
+        move.b  (a0)+,(a1)+
+        dbf     d0,.colours
         movem.l (sp)+,d0/a0-a1
         rts
 
@@ -2050,6 +2485,10 @@ redo:   tst.w   dragging
 draw:   move.w  d1,win_w
         move.w  d2,win_h
         bsr     layout
+        tst.w   own_pal                         ; its own colours: as NovaOS shows them
+        beq.s   .novaos
+        bsr     build_disp
+.novaos:
         moveq   #0,d1                           ; its canvas: the blitter draws on it
         rom     ROM_GFXCANVASGET
         move.l  d0,cv_addr
@@ -2217,7 +2656,11 @@ draw_view:
         moveq   #0,d1
         move.w  src_x,d1
         add.l   d1,d0
-        add.l   pic,d0
+        move.l  pic,d1                          ; (its own colours: as shown)
+        tst.w   own_pal
+        beq.s   .src
+        move.l  disp,d1
+.src:   add.l   d1,d0
         move.l  d0,BLT_SRC(a2)
         moveq   #0,d0
         move.w  pw,d0
@@ -2251,7 +2694,8 @@ draw_ghost:
         beq     .done
         tst.w   dragging
         bne     .done
-        movem.l d0-d7/a0,-(sp)
+        movem.l d0-d7/a0-a1,-(sp)
+        lea     disp_map,a1
         moveq   #0,d1                           ; cut to the view's part of the area
         move.w  part_left,d1
         moveq   #0,d2
@@ -2295,6 +2739,7 @@ draw_ghost:
 .px:    moveq   #0,d5
         move.b  (a0)+,d5
         beq.s   .next
+        move.b  (a1,d5.w),d5                    ; (as shown)
         movem.l d0-d4,-(sp)
         move.w  zs,d3
         move.l  d4,d0                           ; x = left + column << zs
@@ -2323,7 +2768,7 @@ draw_ghost:
         moveq   #0,d4
         move.w  win_h,d4
         rom     ROM_GFXCLIP
-        movem.l (sp)+,d0-d7/a0
+        movem.l (sp)+,d0-d7/a0-a1
 .done:  rts
 
 ; The box round the brush being taken, where the picture shows (white, black inside it), cut to
@@ -2443,7 +2888,10 @@ draw_tools:
         move.l  #WELL_Y,d2
         moveq   #WELL_W,d3
         moveq   #TOOL_H,d4
+        moveq   #0,d5
         move.w  colour,d5
+        lea     disp_map,a0                     ; (as shown)
+        move.b  (a0,d5.w),d5
         bsr     swatch
         rts
 
@@ -2470,7 +2918,16 @@ swatch: movem.l d0-d6,-(sp)
         movem.l (sp)+,d0-d6
         rts
 
-; The colours: see-through, the greys and the cube, the one chosen framed
+; → D0: the swatches: see-through, the greys and the cube; or see-through and its own colours
+swatches:
+        move.l  #1+NGREYS+180,d0
+        tst.w   own_pal
+        beq.s   .done
+        moveq   #1,d0
+        add.w   pal_n,d0
+.done:  rts
+
+; The colours: see-through, the greys and the cube (or its own), the one chosen framed
 draw_colours:
         moveq   #0,d6
 .each:  move.l  d6,d0
@@ -2481,7 +2938,8 @@ draw_colours:
         bra.s   .next
 .fill:  rom     ROM_GFXFILL
 .next:  addq.l  #1,d6
-        cmp.l   #1+NGREYS+180,d6
+        bsr     swatches
+        cmp.l   d0,d6
         blo.s   .each
         move.w  colour,d0                       ; the one chosen
         bsr     swatch_of
@@ -2512,6 +2970,25 @@ swatch_place:
         moveq   #SWATCH,d3
         moveq   #SWATCH,d4
         tst.l   d0
+        beq.s   .clear
+        tst.w   own_pal                         ; its own: six a column after see-through
+        beq.s   .grey
+        lea     disp_map,a0
+        moveq   #0,d5
+        move.b  (a0,d0.w),d5
+        subq.l  #1,d0
+        divu.w  #6,d0
+        moveq   #0,d6
+        move.w  d0,d6                           ; (its column)
+        swap    d0
+        and.l   #$FFFF,d0                       ; (its row)
+        add.l   #(SWATCH*2)+2,d1
+        mulu.w  #SWATCH,d6
+        add.l   d6,d1
+        mulu.w  #SWATCH,d0
+        add.l   d0,d2
+        bra     .done
+.clear: tst.l   d0
         bne.s   .grey
         moveq   #SWATCH*2,d3                    ; see-through: two wide, six high
         moveq   #SWATCH*6,d4
@@ -2562,6 +3039,13 @@ swatch_of:
         movem.l d1/a0,-(sp)
         tst.w   d0
         beq.s   .done
+        tst.w   own_pal                         ; its own: the swatch is the colour
+        beq.s   .novaos
+        cmp.w   pal_n,d0
+        bls.s   .done
+        moveq   #-1,d0
+        bra.s   .done
+.novaos:
         cmp.w   #CUBE,d0
         blo.s   .greys
         sub.w   #CUBE-1-NGREYS,d0
@@ -2593,11 +3077,14 @@ colour_at:
         tst.l   d0
         bne.s   .hit
         addq.l  #1,d7
-        cmp.l   #1+NGREYS+180,d7
+        bsr     swatches
+        cmp.l   d0,d7
         blo.s   .each
         moveq   #-1,d0
         bra.s   .done
-.hit:   move.l  d7,d0
+.hit:   move.l  d7,d0                           ; (its own: the swatch is the colour)
+        tst.w   own_pal
+        bne.s   .done
         bsr     swatch_place
         moveq   #0,d0
         move.b  d5,d0
@@ -2621,6 +3108,8 @@ draw_status:
         moveq   #STATUS_H-1,d4
         moveq   #C_TITLEOFF,d5
         rom     ROM_GFXFILL
+        tst.w   editing_colour                  ; the colour being changed: its sliders
+        bne     draw_editor
         lea     line_buf,a1                     ; "320 x 180   200 %   Pencil"
         moveq   #0,d0
         move.w  pw,d0
@@ -2667,6 +3156,141 @@ draw_status:
         moveq   #C_TEXT,d3
         rom     ROM_GFXTEXT
 .done:  rts
+
+; The colour chosen being changed: its red, green and blue sliders, and it as #RRGGBB
+draw_editor:
+        movem.l d0-d4/a0-a1,-(sp)
+        moveq   #0,d0
+        bsr     draw_channel
+        moveq   #1,d0
+        bsr     draw_channel
+        moveq   #2,d0
+        bsr     draw_channel
+        lea     line_buf,a1
+        move.b  #'#',(a1)+
+        lea     pal,a0
+        moveq   #0,d0
+        move.w  colour,d0
+        move.l  (a0,d0.w*4),d0
+        lsl.l   #8,d0
+        moveq   #5,d2
+.digit: rol.l   #4,d0
+        move.l  d0,d1
+        and.l   #15,d1
+        move.b  hex_digits(pc,d1.w),(a1)+
+        dbf     d2,.digit
+        clr.b   (a1)
+        lea     line_buf,a0
+        move.l  #EDIT_STEP*3+8,d1
+        moveq   #0,d2
+        move.w  win_h,d2
+        sub.l   #STATUS_H-3,d2
+        moveq   #C_TEXT,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        movem.l (sp)+,d0-d4/a0-a1
+        rts
+hex_digits:
+        dc.b    "0123456789ABCDEF"
+        even
+
+; Its slider D0 (0 red, 1 green, 2 blue): its letter, and it at the colour's
+draw_channel:
+        movem.l d0-d7/a0,-(sp)
+        move.l  d0,d7
+        moveq   #0,d6
+        move.w  win_h,d6
+        sub.l   #STATUS_H,d6                    ; (the status line's top)
+        move.l  d7,d1
+        mulu.w  #EDIT_STEP,d1
+        addq.l  #8,d1
+        move.l  d6,d2
+        addq.l  #3,d2
+        lea     txt_rgb,a0
+        add.l   d7,a0
+        add.l   d7,a0
+        moveq   #C_TEXT,d3
+        moveq   #1,d4
+        rom     ROM_GFXTEXT
+        bsr     channel_value                   ; → D0, 0–255: the slider's 0–1000
+        mulu.w  #1000,d0
+        divu.w  #255,d0
+        and.l   #$FFFF,d0
+        move.l  d0,d5
+        move.l  d7,d1
+        mulu.w  #EDIT_STEP,d1
+        add.l   #EDIT_X+8,d1
+        move.l  d6,d2
+        addq.l  #1,d2
+        move.l  #EDIT_W,d3
+        rom     ROM_GUISLIDER
+        movem.l (sp)+,d0-d7/a0
+        rts
+
+; Channel D7 (0 red, 1 green, 2 blue) of the colour chosen → D0, 0–255
+channel_value:
+        movem.l d1/a0,-(sp)
+        moveq   #0,d0
+        move.w  colour,d0
+        lea     pal,a0
+        move.l  (a0,d0.w*4),d0
+        moveq   #2,d1
+        sub.l   d7,d1
+        lsl.l   #3,d1
+        lsr.l   d1,d0
+        and.l   #$FF,d0
+        movem.l (sp)+,d1/a0
+        rts
+
+; Pressed in the status line while the colour is changed (D5 its x): a slider, held
+edit_press:
+        tst.w   colour                          ; (see-through: no colour to change)
+        beq     none
+        move.l  d5,d0
+        subq.l  #8,d0
+        bmi     none
+        divu.w  #EDIT_STEP,d0
+        cmp.w   #3,d0
+        bhs     none
+        move.w  d0,edit_slider
+        move.w  #5,dragging
+        bra.s   edit_set
+
+; Held on a slider (D1 its x)
+edit_drag:
+        move.l  d1,d5
+; The slider edit_slider set to the point D5 → its channel of the colour chosen
+edit_set:
+        moveq   #0,d7
+        move.w  edit_slider,d7
+        move.l  d7,d0
+        mulu.w  #EDIT_STEP,d0
+        add.l   #EDIT_X+8+5,d0
+        move.l  d5,d1
+        sub.l   d0,d1                           ; (from its track's start)
+        bpl.s   .min
+        moveq   #0,d1
+.min:   mulu.w  #255,d1
+        divu.w  #EDIT_W-10,d1
+        and.l   #$FFFF,d1
+        cmp.l   #255,d1
+        bls.s   .max
+        move.l  #255,d1
+.max:   moveq   #2,d2                           ; into its channel
+        sub.l   d7,d2
+        lsl.l   #3,d2
+        lsl.l   d2,d1
+        move.l  #$FF,d3
+        lsl.l   d2,d3
+        not.l   d3
+        moveq   #0,d0
+        move.w  colour,d0
+        lea     pal,a0
+        and.l   d3,(a0,d0.w*4)
+        or.l    d1,(a0,d0.w*4)
+        bsr     make_map
+        move.w  #1,modified
+        bra     redraw
 
 ; The question as it closes with changes: Save, Don't Save, Cancel
 draw_ask:
@@ -2770,10 +3394,19 @@ press:  move.l  d1,d5
         clr.l   msg
         btst    #5,d4                           ; the right button (MOD_RIGHT): its menu
         bne     right_press
+        tst.w   editing_colour                  ; the colour's sliders
+        beq.s   .noedit
+        moveq   #0,d0
+        move.w  win_h,d0
+        sub.l   #STATUS_H,d0
+        cmp.l   d0,d6
+        bge     edit_press
+.noedit:
         cmp.l   #TOOLS_W,d5
         blt     .tools
         bsr     colour_at                       ; → D0
         bmi     .area
+        move.w  colour,prev_colour
         move.w  d0,colour
         bra     redraw
 .area:  cmp.w   area_h,d6
@@ -2834,6 +3467,7 @@ press:  move.l  d1,d5
         bsr     pixel_at
         moveq   #0,d0
         move.b  (a0),d0
+        move.w  colour,prev_colour
         move.w  d0,colour
         bra     redraw
 .fill:  bsr     inside
@@ -2887,6 +3521,8 @@ right_press:
 ; Each frame the button is held after a press: the pencil on to the pointer, the shape to it
 drag:   tst.w   dragging
         beq     none
+        cmp.w   #5,dragging                     ; a slider of the colour's
+        beq     edit_drag
         move.l  d1,d5
         move.l  d2,d6
         bsr     point_to_picture
@@ -2925,7 +3561,13 @@ drag:   tst.w   dragging
 
 ; Each frame: let go, the drawing done; the field's cursor blinks in the window in front
 tick:   move.w  d1,infront
+        tst.w   cycling                         ; its ranges turning: shown so
+        beq.s   .still
         tst.w   dragging
+        bne.s   .still
+        bsr     cycle_step
+        bne     redraw
+.still: tst.w   dragging
         beq     ghost_tick
         btst    #0,INP+INP_MOUSE_BTN+1
         bne.s   .held
@@ -3098,6 +3740,7 @@ key:    move.l  d3,d4
         and.l   #$FFFF,d0
         cmp.w   #KEY_ESC,d0                     ; Esc: a polygon, a curve not drawn
         bne.s   .notesc
+        clr.w   editing_colour
         bsr     cancel_modes
         bra     redraw
 .notesc:
@@ -3284,6 +3927,49 @@ menu_chosen:
         bsr     swap_page
         bra     redraw
 .notswap:
+        cmp.w   #M_OWNPAL,d1                    ; its colours
+        bne.s   .notown
+        bsr     to_own
+        bra     redraw
+.notown:
+        cmp.w   #M_NOVAPAL,d1
+        bne.s   .notnova
+        clr.w   editing_colour
+        clr.w   cycling
+        bsr     to_novaos
+        bra     redraw
+.notnova:
+        cmp.w   #M_EDITCOL,d1
+        bne.s   .notedit
+        eor.w   #1,editing_colour
+        beq     redraw
+        bsr     to_own
+        bra     redraw
+.notedit:
+        cmp.w   #M_NEWCOL,d1
+        bne.s   .notnew
+        bsr     new_colour
+        bne     beep_none
+        bra     redraw
+.notnew:
+        cmp.w   #M_RANGE,d1
+        bne.s   .notrange
+        bsr     add_range
+        bne     beep_none
+        move.l  #txt_ranged,msg
+        bra     redraw
+.notrange:
+        cmp.w   #M_CYCLE,d1
+        bne.s   .notcycle
+        eor.w   #1,cycling
+        bsr     reset_phases
+        bra     redraw
+.notcycle:
+        cmp.w   #M_NORANGES,d1
+        bne.s   .notnone
+        bsr     clear_ranges
+        bra     redraw
+.notnone:
         cmp.w   #M_GRID,d1
         bne.s   .notgrid
         tst.w   grid
@@ -3449,6 +4135,7 @@ load_picture:
         move.l  a0,HOST+HOST_ARG0               ; the Atari ST's or the Amiga's: a PNG of it (HOST_PICREAD)
         move.l  a1,HOST+HOST_ARG1
         move.l  d1,HOST+HOST_ARG2
+        move.l  #1,HOST+HOST_ARG3               ; (an .n68i of its own palette, if it has one)
         move.l  #HOST_PICREAD,HOST+HOST_CMD
         move.l  HOST+HOST_RESULT,d0
         cmp.l   #ERR_NOT_PICTURE,d0
@@ -3491,6 +4178,8 @@ load_picture:
         move.l  #txt_cannotopen,msg
         cmp.l   d7,d5
         bhi     .no
+        bsr     palette_is_novaos               ; NovaOS's colours: each the same, or the nearest
+        bne.s   .ownmap
         moveq   #0,d6                           ; its colours → NovaOS's: colour_map
         lea     colour_map,a3
 .map:   move.l  d6,d0
@@ -3499,6 +4188,15 @@ load_picture:
         addq.l  #1,d6
         cmp.l   #256,d6
         blo.s   .map
+        bra.s   .mapped
+.ownmap:
+        moveq   #0,d6                           ; its own: kept as they are
+        lea     colour_map,a3
+.idmap: move.b  d6,(a3)+
+        addq.l  #1,d6
+        cmp.l   #256,d6
+        blo.s   .idmap
+.mapped:
         move.w  d1,pw
         move.w  d3,ph
         move.w  d2,frames
@@ -3512,9 +4210,15 @@ load_picture:
         subq.l  #1,d4
         bne.s   .pixel
         bsr     picture_new
+        bsr     palette_is_novaos               ; its colours: NovaOS's, or its own (and its ranges)
+        bne.s   .own
+        bsr     novaos_palette
+        bra.s   .colours
+.own:   bsr     take_palette
+.colours:
         clr.l   msg
         moveq   #0,d0
-        bra.s   .done
+        bra     .done
 .png:   move.l  #txt_toolarge,msg               ; a PNG: its size (IHDR's) first
         cmp.l   #PIC_MAXW,16(a2)
         bhi.s   .no
@@ -3532,11 +4236,99 @@ load_picture:
         move.w  d0,pw
         move.w  #1,frames
         bsr     picture_new
+        bsr     novaos_palette
         clr.l   msg
         moveq   #0,d0
         bra.s   .done
 .no:    moveq   #1,d0
 .done:  movem.l (sp)+,d1-d7/a0-a3
+        rts
+
+; Z set if the .n68i in fbuf has NovaOS's colours: all 256, from 0, the same as NovaOS's
+palette_is_novaos:
+        movem.l d0-d2/a0-a1,-(sp)
+        move.l  fbuf,a0
+        tst.w   IMG_FIRST(a0)
+        bne.s   .done
+        cmp.w   #256,IMG_COLOURS(a0)
+        bne.s   .done
+        lea     IMG_PALETTE+8(a0),a0
+        lea     VID+VID_PALETTE+8,a1
+        move.w  #253,d0
+.cmp:   move.l  (a0)+,d1
+        move.l  (a1)+,d2
+        eor.l   d1,d2
+        and.l   #$FFFFFF,d2
+        dbne    d0,.cmp
+.done:  movem.l (sp)+,d0-d2/a0-a1
+        rts
+
+; The .n68i in fbuf's own colours (255 at most) and its ranges (a CRNG block after its palette)
+take_palette:
+        movem.l d0-d3/a0-a1,-(sp)
+        move.l  fbuf,a0
+        lea     pal,a1
+        move.w  #255,d0
+.clr:   clr.l   (a1)+
+        dbf     d0,.clr
+        moveq   #0,d0
+        move.w  IMG_FIRST(a0),d0
+        moveq   #0,d1
+        move.w  IMG_COLOURS(a0),d1
+        lea     pal,a1
+        lea     IMG_PALETTE(a0),a0
+        move.l  d0,d2
+        add.l   d1,d2
+        subq.l  #1,d2
+        cmp.l   #255,d2
+        bls.s   .n
+        move.l  #255,d2
+.n:     move.w  d2,pal_n
+        bra.s   .test
+.col:   cmp.w   #256,d0
+        bhs.s   .test
+        move.l  (a0)+,d3
+        and.l   #$FFFFFF,d3
+        move.l  d3,(a1,d0.w*4)
+        addq.w  #1,d0
+.test:  subq.l  #1,d1
+        bpl.s   .col
+        clr.l   pal
+        move.w  #1,own_pal
+        bsr     clear_ranges
+        move.l  fbuf,a1                         ; its ranges: "CRNG", how many, low.b, high.b, rate.w,
+        move.l  a1,d0                           ;   flags.w each (before its pixels)
+        add.l   IMG_DATA(a1),d0
+        subq.l  #6,d0
+        cmp.l   a0,d0
+        blo.s   .done
+        cmp.l   #"CRNG",(a0)+
+        bne.s   .done
+        move.w  (a0)+,d1
+        cmp.w   #CYCLES,d1
+        bls.s   .count
+        moveq   #CYCLES,d1
+.count: lea     ranges,a1
+        bra.s   .rtest
+.range: moveq   #0,d0
+        move.b  (a0)+,d0
+        move.w  d0,(a1)+
+        move.b  (a0)+,d0
+        move.w  d0,(a1)+
+        move.w  (a0)+,(a1)+
+        move.w  (a0)+,(a1)+
+.rtest: dbf     d1,.range
+        bsr     reset_phases
+.done:  move.w  pal_n,d0                        ; (the colours chosen: among its own)
+        cmp.w   colour,d0
+        bhs.s   .chosen
+        move.w  #1,colour
+.chosen:
+        cmp.w   prev_colour,d0
+        bhs.s   .prev
+        move.w  #1,prev_colour
+.prev:  bsr     make_map
+        movem.l (sp)+,d0-d3/a0-a1
         rts
 
 ; Colour D0 of the picture in fbuf → D0, NovaOS's: the same one if it has that colour there, or
@@ -3621,7 +4413,7 @@ save_picture:
 ; The picture saved as the .n68i A0 (its palette NovaOS's) → Z set if it was (a beep, a message
 ; if not)
 save_n68i:
-        movem.l d1-d4/a0-a2,-(sp)
+        movem.l d1-d6/a0-a2,-(sp)
         move.l  a0,a2
         move.l  fbuf,a1                         ; its header
         move.l  #"N68I",(a1)+
@@ -3645,8 +4437,9 @@ save_n68i:
         move.w  d1,(a1)+                        ; its frames
         clr.w   (a1)+                           ; (no planes)
         clr.w   (a1)+                           ; its palette from 0 …
-        move.w  #256,(a1)+                      ; … all 256
-        move.l  #IMG_PALETTE+1024,(a1)+
+        bsr     saved_colours                   ; … so many (D5), its pixels after them (D6)
+        move.w  d5,(a1)+
+        move.l  d6,(a1)+
         moveq   #0,d2
         move.w  pw,d2
         mulu.w  ph,d2
@@ -3655,7 +4448,7 @@ save_n68i:
         move.w  pw,d3
         mulu.w  d0,d3
         move.l  d3,(a1)+                        ; a frame's
-        bsr     put_palette                     ; NovaOS's colours
+        bsr     put_colours                     ; NovaOS's colours, or its own and its ranges
         move.l  pic,a0
         move.l  d2,d0
 .cp:    move.b  (a0)+,(a1)+
@@ -3673,7 +4466,83 @@ save_n68i:
 .fail:  bsr     beep
         move.l  #txt_notsaved,msg
         moveq   #1,d0
-.done:  movem.l (sp)+,d1-d4/a0-a2
+.done:  movem.l (sp)+,d1-d6/a0-a2
+        rts
+
+; → D5: the colours its palette has (NovaOS's 256, or its own and see-through), D6: where its
+; pixels start (after them, and its ranges' CRNG)
+saved_colours:
+        movem.l d0/a0,-(sp)
+        move.l  #256,d5
+        move.l  #IMG_PALETTE+1024,d6
+        tst.w   own_pal
+        beq.s   .done
+        moveq   #1,d5
+        add.w   pal_n,d5
+        bsr     range_count
+        move.l  d0,d6
+        mulu.w  #6,d6
+        add.l   #IMG_PALETTE+6,d6
+        move.l  d5,d0
+        lsl.l   #2,d0
+        add.l   d0,d6
+        addq.l  #1,d6
+        and.l   #-2,d6
+.done:  movem.l (sp)+,d0/a0
+        rts
+
+; → D0: the ranges it has
+range_count:
+        movem.l d1-d2/a0,-(sp)
+        moveq   #0,d0
+        lea     ranges,a0
+        moveq   #CYCLES-1,d1
+.each:  move.w  (a0),d2                         ; (low below high: one)
+        cmp.w   2(a0),d2
+        bhs.s   .next
+        addq.l  #1,d0
+.next:  addq.l  #8,a0
+        dbf     d1,.each
+        movem.l (sp)+,d1-d2/a0
+        rts
+
+; Its colours at A1 (A1 after them): NovaOS's (put_palette), or its own (0 see-through) and a CRNG
+; block of its ranges, to D6 from fbuf
+put_colours:
+        tst.w   own_pal
+        beq     put_palette
+        movem.l d0-d2/a0,-(sp)
+        clr.l   (a1)+                           ; (see-through)
+        lea     pal+4,a0
+        moveq   #0,d1
+        move.w  pal_n,d1
+        bra.s   .test
+.col:   move.l  (a0)+,d0
+        or.l    #$FF000000,d0
+        move.l  d0,(a1)+
+.test:  subq.l  #1,d1
+        bpl.s   .col
+        move.l  #"CRNG",(a1)+
+        bsr     range_count
+        move.w  d0,(a1)+
+        lea     ranges,a0
+        moveq   #CYCLES-1,d1
+.range: move.w  (a0),d0
+        cmp.w   2(a0),d0
+        bhs.s   .next
+        move.b  1(a0),(a1)+
+        move.b  3(a0),(a1)+
+        move.w  4(a0),(a1)+
+        move.w  6(a0),(a1)+
+.next:  addq.l  #8,a0
+        dbf     d1,.range
+        move.l  fbuf,d0
+        add.l   d6,d0
+.pad:   cmp.l   d0,a1
+        bhs.s   .done
+        clr.b   (a1)+
+        bra.s   .pad
+.done:  movem.l (sp)+,d0-d2/a0
         rts
 
 ; NovaOS's 256 colours at A1 ($AARRGGBB, 0 and 1 see-through), A1 after them
@@ -3740,9 +4609,9 @@ export_png:
         clr.b   (a1)+
         clr.b   (a1)+
         bsr     chunk_end
-        move.l  #"PLTE",d0                      ; NovaOS's colours
+        move.l  #"PLTE",d0                      ; its colours (NovaOS's, or its own)
         bsr     chunk_start
-        lea     VID+VID_PALETTE,a0
+        lea     pal,a0
         move.w  #255,d1
 .pal:   move.l  (a0)+,d0
         swap    d0
@@ -3916,7 +4785,7 @@ make_crc_table:
 ; print_mode: bit 0 colour, bit 1 the full page
 print_picture:
         movem.l d1-d7/a0-a5,-(sp)
-        lea     VID+VID_PALETTE,a0              ; each colour's inks: yellow, magenta, cyan, black
+        lea     pal,a0                          ; each colour's inks: yellow, magenta, cyan, black
         lea     inks,a1
         moveq   #0,d7
 .ink:   move.l  (a0)+,d0
@@ -4348,10 +5217,35 @@ menu:   dc.l    txt_menu
         dc.l    0
         dc.w    MENU_SUB
         dc.l    brush_menu
+        dc.w    MENU_SUB
+        dc.l    colour_menu
         dc.w    M_SWAP
         dc.l    txt_m_swap
         dc.w    M_TOSPARE
         dc.l    txt_m_tospare
+        dc.w    -1
+
+; The colours' submenu
+colour_menu:
+        dc.l    txt_m_colours
+        dc.w    M_OWNPAL
+        dc.l    txt_m_ownpal
+        dc.w    M_NOVAPAL
+        dc.l    txt_m_novapal
+        dc.w    0
+        dc.l    0
+        dc.w    M_EDITCOL
+        dc.l    txt_m_editcol
+        dc.w    M_NEWCOL
+        dc.l    txt_m_newcol
+        dc.w    0
+        dc.l    0
+        dc.w    M_RANGE
+        dc.l    txt_m_range
+        dc.w    M_CYCLE
+        dc.l    txt_m_cycle
+        dc.w    M_NORANGES
+        dc.l    txt_m_noranges
         dc.w    -1
 
 ; The brush's submenu
@@ -4458,8 +5352,8 @@ tool_names:
 greys:  dc.b    76,7,40,6,23,22,18,5,16,21,12,2
 tool_keys:
         dc.b    "plrRoOfisbwWvt",0
-brush_keys:                                     ; (M_FLIPX on: x y z H h . j J m g /)
-        dc.b    "xyzHh.jJmg/",0
+brush_keys:                                     ; (M_FLIPX on: x y z H h . j J m g /, then
+        dc.b    "xyzHh.jJmg/",1,1,"e",1,"c",9,1,0  ;   M_EDITCOL e, M_RANGE c, M_CYCLE Tab; 1: none)
 png_sig:
         dc.b    $89,"PNG",13,10,26,10
 
@@ -4522,6 +5416,16 @@ txt_m_halve:    dc.b    "Halve",9,"H",0
 txt_m_dot:      dc.b    "A Pixel Again",9,".",0
 txt_m_magnify:  dc.b    "Magnify",9,"M",0
 txt_m_grid:     dc.b    "Grid",9,"G",0
+txt_m_colours:  dc.b    "Colours",0
+txt_m_ownpal:   dc.b    "Its Own Colours",0
+txt_m_novapal:  dc.b    "NovaOS's Colours",0
+txt_m_editcol:  dc.b    "Change This Colour",9,"E",0
+txt_m_newcol:   dc.b    "A New Colour",0
+txt_m_range:    dc.b    "Cycle From the Last Colour",9,"C",0
+txt_m_cycle:    dc.b    "Cycling",9,"Tab",0
+txt_m_noranges: dc.b    "No Cycling Ranges",0
+txt_ranged:     dc.b    "A range: Tab turns it",0
+txt_rgb:        dc.b    "R",0,"G",0,"B",0
 txt_ongrid:     dc.b    ", grid",0
 txt_mirrored:   dc.b    ", mirrored",0
 txt_m_mirror:   dc.b    "Mirror",9,"/",0
@@ -4637,6 +5541,23 @@ mag_view:       ds.b    VIEW_SIZE               ; the magnified view, as zs … 
 magnify:        ds.w    1                       ; … shown beside the picture …
 mag_cx:         ds.w    1                       ; … round this pixel
 mag_cy:         ds.w    1
+        even
+page:                                           ; each page's colours (swapped with spare_page):
+own_pal:        ds.w    1                       ; 1: its own (pal_n of them), 0: NovaOS's …
+pal_n:          ds.w    1                       ; … its colours, pal[1 … pal_n] (0 see-through) …
+ranges:         ds.b    CYCLES*8                ; … the ranges cycled: low.w, high.w, rate.w, flags.w (1 on,
+                                                ;   2 the other way) …
+pal:            ds.l    256                     ; … and them, $RRGGBB (NovaOS's own, copied, when not its own)
+spare_page:     ds.b    PAGE_SIZE
+disp:           ds.l    1                       ; the picture as shown: each of its own colours NovaOS's nearest
+disp_map:       ds.b    256                     ; (each colour's, as shown: cycled)
+used:           ds.b    256                     ; (the colours a picture uses)
+phase:          ds.w    CYCLES                  ; each range: how far it has turned …
+phase_acc:      ds.l    CYCLES                  ; … and its next step's part
+cycling:        ds.w    1                       ; the ranges turning (Tab)
+prev_colour:    ds.w    1                       ; the colour chosen before this one (a range's other end)
+editing_colour: ds.w    1                       ; its red, green and blue being changed …
+edit_slider:    ds.w    1                       ; … the one held (0–2)
 grid:           ds.w    1                       ; points on a grid this far apart (0: none)
 mirror:         ds.w    1                       ; drawn mirrored too, left to right
 poly_n:         ds.w    1                       ; a polygon being made: its corners so far …
