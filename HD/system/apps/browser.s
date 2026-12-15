@@ -7,8 +7,9 @@
 ; At the top: Home (its own page of places to start), Back, Reload and the address. A press on the
 ; address, Cmd+L or a letter typed edits it; Return goes there, Esc leaves it as it was. An address
 ; without gemini://, gopher:// or ftp:// is taken as Gemini's. A page that asks for a text (a search) has
-; the address field ask for it, Return sends it. A link pressed goes there; one to a file that is
-; no page saves it in /Downloads, and the page says where (pressed: opened). Backspace and Cmd+[
+; the address field ask for it, Return sends it. A link pressed goes there. A file that is no page
+; is asked about first: Download (into /Downloads), Download As... (the file sheet, files.s) or
+; Cancel; then Open, Unpack (an archive, beside it) and Show in Folder. Backspace and Cmd+[
 ; go back, Cmd+R again, Cmd+V pastes into the address; the wheel, the arrows, Page Up and Down,
 ; Home, End and Space scroll. The address shown is kept with the window.
 ;
@@ -44,7 +45,9 @@ K_URL           equ     4                       ; in the keep block: the address
         dc.l    APPF_SIZE
 
 ; D0 = what happened, D1, D2, D3 its values → D0 = the answer
-event:  cmp.l   #EV_TICK,d0
+event:  tst.w   fs_on                           ; the file sheet open: it first (files.s)
+        bne     fs_event
+fs_app: cmp.l   #EV_TICK,d0
         beq     tick
         cmp.l   #EV_DRAW,d0
         beq     draw
@@ -160,7 +163,12 @@ tick:   tst.w   loading
         bhs.s   .kept
         lea     keep+K_URL,a1
         bsr     copy_str
-.kept:  cmp.l   #2,d7                           ; it asks for a text: the field asks for it
+.kept:  cmp.l   #3,d7                           ; a file, kept by the host: its page asks what to do
+        bne.s   .page
+        lea     txt_t_file,a0
+        bsr     set_title
+        bra     redraw
+.page:  cmp.l   #2,d7                           ; it asks for a text: the field asks for it
         bne     redraw
         move.w  #2,editing
         clr.b   field
@@ -245,7 +253,8 @@ reload: clr.w   editing
         bsr     fetch
         bra     redraw
 
-; Link D0 followed: a page's address, or a file saved on the drive ("/Downloads/…": opened)
+; Link D0 followed: a page's address, the browser's own (nova:…), or a file or folder on the
+; drive ("/Downloads/…": opened)
 follow: move.l  d0,d1
         mulu.w  #LINK_SIZE,d1
         move.l  links,a0
@@ -253,6 +262,9 @@ follow: move.l  d0,d1
         clr.w   editing
         cmp.b   #'/',(a0)
         beq.s   .file
+        lea     txt_nova,a1
+        bsr     starts
+        beq     own_link
         sub.l   a1,a1
         bsr     go_to
         bra     redraw
@@ -270,8 +282,115 @@ follow: move.l  d0,d1
 .put:   move.b  d0,(a1)+
         bra.s   .unesc
 .open:  clr.b   (a1)
+        cmp.b   #'/',-1(a1)                     ; (a folder: without its last /)
+        bne.s   .opened
+        cmp.l   #path_buf+1,a1
+        bls.s   .opened
+        clr.b   -1(a1)
+.opened:
         lea     path_buf,a0
         move.l  #APP_OPEN|APP_REDRAW,d0
+        rts
+
+; The browser's own links (A0 after nova:): what to do with a file the host keeps
+own_link:
+        lea     txt_l_download,a1
+        bsr     starts
+        beq.s   .download
+        lea     txt_l_saveas,a1
+        bsr     starts
+        beq.s   .saveas
+        lea     txt_l_unpack,a1
+        bsr     starts
+        beq     unpack
+        lea     txt_l_cancel,a1                 ; Cancel: forgotten, and back
+        bsr     starts
+        bne     none
+        clr.l   HOST+HOST_ARG0
+        move.l  #HOST_NETSAVE,HOST+HOST_CMD
+        bra     back
+.download:                                      ; into /Downloads, a name of its own
+        lea     txt_downloads,a0
+        lea     saved_path,a1
+        bsr     copy_str
+        moveq   #2,d1
+        bra     save_file
+.saveas:
+        lea     txt_downloads,a0                ; where it would go, its name in the sheet
+        lea     saved_path,a1
+        bsr     copy_str
+        move.l  #saved_path,HOST+HOST_ARG0
+        clr.l   HOST+HOST_ARG1
+        clr.l   HOST+HOST_ARG2
+        move.l  #4,HOST+HOST_ARG3
+        move.l  #HOST_NETSAVE,HOST+HOST_CMD
+        tst.l   HOST+HOST_RESULT
+        bmi     beep_none
+        moveq   #FS_SAVE,d0
+        moveq   #1,d1
+        lea     saved_path,a0
+        sub.l   a1,a1
+        lea     txt_t_saveas,a2
+        bsr     fs_start
+        bra     redraw
+
+; The sheet's place chosen (A0): the file saved there (over one there: the sheet asked)
+fs_chosen:
+        lea     saved_path,a1
+        bsr     copy_str
+        moveq   #1,d1
+        bra     save_file
+
+fs_cancelled:
+        bra     redraw
+
+; The file the host keeps saved at saved_path (D1 HOST_NETSAVE's flags): the page after it shown
+save_file:
+        move.l  #saved_path,HOST+HOST_ARG0
+        move.l  fbuf,HOST+HOST_ARG1
+        move.l  #FILE_MAX,HOST+HOST_ARG2
+        move.l  d1,HOST+HOST_ARG3
+        move.l  #HOST_NETSAVE,HOST+HOST_CMD
+        tst.l   HOST+HOST_RESULT
+        bmi     beep_none
+        bsr     layout
+        clr.l   scroll
+        lea     txt_t_saved,a0
+        bsr     set_title
+        move.l  #APP_RELOAD|APP_REDRAW,d0
+        rts
+
+; The file just saved unpacked beside it, in a folder of its own: the folder opened
+unpack: lea     saved_path,a0
+        lea     path_buf,a1
+        bsr     copy_str
+.back:  cmp.b   #'/',-(a1)                      ; (its folder)
+        bne.s   .back
+        clr.b   1(a1)
+        cmp.l   #path_buf,a1
+        beq.s   .top
+        clr.b   (a1)
+.top:   move.l  #saved_path,HOST+HOST_ARG0
+        move.l  #path_buf,HOST+HOST_ARG1
+        clr.l   HOST+HOST_ARG2
+        move.l  #2,HOST+HOST_ARG3
+        move.l  #HOST_ARCEXTRACT,HOST+HOST_CMD
+        tst.l   HOST+HOST_RESULT
+        bmi     beep_none
+        lea     path_buf,a0
+        move.l  #APP_OPEN|APP_RELOAD|APP_REDRAW,d0
+        rts
+
+; Z set if the text A0 starts with A1 → A0 after it if it does
+starts: movem.l d0/a1-a2,-(sp)
+        move.l  a0,a2
+.cmp:   move.b  (a1)+,d0
+        beq.s   .yes
+        cmp.b   (a2)+,d0
+        beq.s   .cmp
+        bra.s   .done
+.yes:   move.l  a2,a0
+.done:  movem.l (sp)+,d0/a1-a2
         rts
 
 ; The window's title: the page's first heading, or its address without its scheme
@@ -700,6 +819,7 @@ beep:   movem.l d0/a0,-(sp)
         rts
 
         include "../markdown.s"
+        include "../files.s"
 
         data
 
@@ -740,11 +860,20 @@ txt_home:       dc.b    "# Browser",10,10
                 dc.b    "## Keys",10,10
                 dc.b    "- Cmd+L, or a letter typed: the address; Return goes there, Esc leaves it",10
                 dc.b    "- Backspace or Cmd+[ back, Cmd+R again, Cmd+V pastes an address",10
-                dc.b    "- A link to a file that is no page saves it in /Downloads",10,0
+                dc.b    "- A link to a file that is no page asks first: Download, Download As..., Cancel",10,0
 txt_nonet:      dc.b    "# No net here",10,10
                 dc.b    "The browser's pages are fetched by the computer Nova 68 runs on, and a web browser "
                 dc.b    "cannot reach Gemini's, Gopher's and FTP's servers. Run Nova 68 on a Mac, Windows or Linux "
                 dc.b    "to read them.",10,0
+txt_nova:       dc.b    "nova:",0
+txt_l_download: dc.b    "download",0
+txt_l_saveas:   dc.b    "saveas",0
+txt_l_cancel:   dc.b    "cancel",0
+txt_l_unpack:   dc.b    "unpack",0
+txt_downloads:  dc.b    "/Downloads/",0
+txt_t_file:     dc.b    "A file",0
+txt_t_saved:    dc.b    "Saved",0
+txt_t_saveas:   dc.b    "Download As",0
 txt_bad:        dc.b    "# Not fetched",10,10
                 dc.b    "That address could not be asked for.",10,0
         even
@@ -758,7 +887,8 @@ hist_n:         ds.w    1
 want_scroll:    ds.l    1                       ; the scroll the page coming is shown at
 url:            ds.b    NET_URL                 ; the page's address ("": its own)
 field:          ds.b    NET_URL                 ; what is typed
-path_buf:       ds.b    LINK_SIZE
+path_buf:       ds.b    LINK_SIZE+8
+saved_path:     ds.b    264                     ; the file the host keeps: where it is saved
 keep:           ds.b    APP_KEEPSIZE            ; what NovaOS keeps: no file, then the address
 hist:           ds.b    HIST_N*HIST_SIZE
         even
