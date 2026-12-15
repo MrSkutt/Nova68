@@ -242,19 +242,58 @@ public class BrowserTests
             Assert.Equal(("gemini://a.b/q", "Nova"), net.Asked[^1]);
 
             net.Answer = (u, q) => new NetPage(u, NetPageKind.File, "", [1, 2, 3], "pic.png");
+            int Save(string? path, uint flags)
+            {
+                if (path is not null) Encoding.UTF8.GetBytes(path + "\0").CopyTo(m.Bus.Ram, 0x200800);
+                m.Bus.Write32(HostBase + 4, path is null ? 0u : 0x200800);
+                m.Bus.Write32(HostBase + 8, 0x210000);
+                m.Bus.Write32(HostBase + 12, 0x1000);
+                m.Bus.Write32(HostBase + 0x14, flags);
+                m.Bus.Write32(HostBase, HostInterface.CmdNetSave);
+                return (int)m.Bus.Read32(HostBase + 0x10);
+            }
             for (var i = 0; i < 2; i++)
             {
                 Assert.Equal(1, NetGet(m, "gemini://a.b/pic.png"));
-                Assert.Equal(0, NetDone(m));
+                Assert.Equal(3, NetDone(m));                                            // a file: kept, its page asks
+                Assert.Contains("[Download](nova:download)", Str(m, 0x210000));
+                Assert.False(File.Exists(Path.Combine(dir, "Downloads", i == 0 ? "pic.png" : "pic 2.png")));
+                Assert.Equal(0, Save("/Downloads/", 2));                                // a name of its own
             }
             Assert.Equal([1, 2, 3], File.ReadAllBytes(Path.Combine(dir, "Downloads", "pic.png")));
-            Assert.True(File.Exists(Path.Combine(dir, "Downloads", "pic 2.png")));      // never over another
-            Assert.Contains("[/Downloads/pic 2.png](/Downloads/pic%202.png)", Str(m, 0x210000));
+            Assert.Equal("/Downloads/pic 2.png", Str(m, 0x200800));                     // never over another
+            Assert.Contains("[Open](/Downloads/pic%202.png)", Str(m, 0x210000));
+            Assert.Contains("[Show in Folder](/Downloads/)", Str(m, 0x210000));
+            Assert.Equal(HostInterface.ErrNotFound, Save("/x.png", 0));                 // (none kept now)
+
+            NetGet(m, "gemini://a.b/pic.png");
+            NetDone(m);
+            Assert.Equal(0, Save("/Downloads/", 4));                                    // only where it would go
+            Assert.Equal("/Downloads/pic.png", Str(m, 0x200800));
+            Assert.Equal(HostInterface.ErrExists, Save("/Downloads/pic.png", 0));
+            File.WriteAllBytes(Path.Combine(dir, "Downloads", "pic.png"), [9]);
+            Assert.Equal(0, Save("/Downloads/pic.png", 1));                             // over it (the sheet asked)
+            Assert.Equal([1, 2, 3], File.ReadAllBytes(Path.Combine(dir, "Downloads", "pic.png")));
+            NetGet(m, "gemini://a.b/pic.png");
+            NetDone(m);
+            Assert.Equal(0, Save(null, 0));                                             // Cancel: forgotten
+            Assert.Equal(HostInterface.ErrNotFound, Save("/Downloads/", 2));
         }
         finally { Directory.Delete(dir, true); }
     }
 
     // ── The app ──────────────────────────────────────────────────────────────
+
+    private static byte[] Zip()
+    {
+        var o = new MemoryStream();
+        using (var z = new System.IO.Compression.ZipArchive(o, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using (var w = new StreamWriter(z.CreateEntry("a.mod").Open())) w.Write("A");
+            using (var w = new StreamWriter(z.CreateEntry("b.mod").Open())) w.Write("B");
+        }
+        return o.ToArray();
+    }
 
     [Fact]
     public void The_browser_goes_to_an_address_typed_follows_links_goes_back_and_sends_a_search()
@@ -272,6 +311,7 @@ public class BrowserTests
                 ("gemini://a.b/next", _) => new NetPage(u, NetPageKind.Page, "# Second\n\nText.\n"),
                 ("gemini://a.b/q", null) => new NetPage(u, NetPageKind.Input, "# a.b\n\nYour name?\n"),
                 ("gemini://a.b/q", { } name) => new NetPage(u, NetPageKind.Page, "# Hello " + name + "\n"),
+                ("a.b/z", _) => new NetPage("gemini://a.b/z", NetPageKind.File, "", Zip(), "songs.zip"),
                 _ => new NetPage(u, NetPageKind.Page, "# Unknown\n"),
             },
         };
@@ -281,6 +321,7 @@ public class BrowserTests
             m.LoadRom(SystemRom.Load());
             m.Host.Mount(dir);
             m.Host.Net = net;
+            m.Host.Archives = new Nova68.Archives.Archives();
             m.Host.BootPath = "system/apps/browser.app";
             m.Reset();
             void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
@@ -319,6 +360,30 @@ public class BrowserTests
 
             Click(left + 8 + 20, top + 5 + 11);                     // Home
             Assert.Equal("Browser", Title());
+
+            // A file that is no page: asked about, downloaded, unpacked beside it
+            Type("a.b/z");
+            Key(0x28);
+            Frames(10);
+            Assert.Equal("A file", Title());
+            Assert.False(Directory.Exists(Path.Combine(dir, "Downloads")));
+            Click(left + 35, top + 32 + 53 + 5);                    // Download
+            Assert.Equal("Saved", Title());
+            Assert.True(File.Exists(Path.Combine(dir, "Downloads", "songs.zip")));
+            Click(left + 35, top + 32 + 53 + 13 + 5);               // Unpack: beside it, a folder of its own
+            Assert.Equal("A", File.ReadAllText(Path.Combine(dir, "Downloads", "songs", "a.mod")));
+
+            // Download As...: the file sheet, its name given; a new name typed, Return saves it there
+            Type("a.b/z");
+            Key(0x28);
+            Frames(10);
+            Click(left + 35, top + 32 + 53 + 13 + 5);               // Download As...
+            Frames(10);
+            Type("x.zip");                                          // (the first letter replaces the name)
+            Key(0x28);
+            Frames(10);
+            Assert.Equal("Saved", Title());
+            Assert.True(File.Exists(Path.Combine(dir, "Downloads", "x.zip")));
         }
         finally { Directory.Delete(dir, true); }
     }

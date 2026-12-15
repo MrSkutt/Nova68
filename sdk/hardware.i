@@ -440,10 +440,16 @@ HOST_NETGET     equ     31              ; ARG0 = an address (gemini://, gopher:/
                                         ;   buffer, ARG2 = its size, ARG3 = a search's text or 0 → 1: fetched
                                         ;   while the program goes on (HOST_NETDONE), or ERR_NO_NET
 HOST_NETDONE    equ     32              ; → 1 still being fetched, 0 there: the page as Markdown in the buffer
-                                        ;   (what went wrong a page too; a file saved in /Downloads, the page
-                                        ;   says where), 2 it asks for a text (what for, in the buffer): the
-                                        ;   page's own address written back over ARG0's
+                                        ;   (what went wrong a page too), 2 it asks for a text (what for, in
+                                        ;   the buffer), 3 a
+                                        ;   file that is no page, kept for HOST_NETSAVE (its page in the
+                                        ;   buffer): the page's own address written back over ARG0's
 NET_URL         equ     512
+HOST_NETSAVE    equ     36              ; ARG0 = a path (a folder's, ending in /: the file's own name there;
+                                        ;   the path used written back, 256 bytes) or 0: the file NETDONE
+                                        ;   kept (3) saved or forgotten; ARG1 = a buffer, ARG2 = its size:
+                                        ;   the page after it; ARG3 = 1 over a file there, 2 a name of its
+                                        ;   own (name 2 …), 4 only the path written back → 0, or an error
 HOST_ARCLIST    equ     33              ; ARG0 = an archive (zip, lha, tar, tgz, gz, 7z, rar, arc, arj …), ARG1 = a
                                         ;   buffer, ARG2 = its size → its entries (ARC_ENTRY bytes each, as
                                         ;   many as fit), or ERR_NOT_ARCHIVE

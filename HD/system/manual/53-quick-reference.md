@@ -392,6 +392,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_NETGET` | `31` | ARG0 = an address (gemini://, gopher://, ftp://) in NET_URL bytes, ARG1 = a |
 | `HOST_NETDONE` | `32` | → 1 still being fetched, 0 there: the page as Markdown in the buffer |
 | `NET_URL` | `512` |  |
+| `HOST_NETSAVE` | `36` | ARG0 = a path (a folder's, ending in /: the file's own name there; |
 | `HOST_ARCLIST` | `33` | ARG0 = an archive (zip, lha, tar, tgz, gz, 7z, rar, arc, arj …), ARG1 = a |
 | `HOST_ARCEXTRACT` | `34` | ARG0 = an archive, ARG1 = a folder (made), ARG2 = the entries to take |
 | `HOST_ARCCREATE` | `35` | ARG0 = a new archive (.zip, .tar, .tar.gz, .tgz, .gz), ARG1 = files |

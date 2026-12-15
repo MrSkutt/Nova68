@@ -55,8 +55,9 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdTrackInstGet = 29; // Arg0 = an image, Arg1 = an instrument (from 1), Arg2 = a block (IP_SIZE, 2048 bytes) → 0: its parameters there
     public const uint CmdTrackInstSet = 30; // Arg0 = an image (room for the largest), Arg1 = an instrument (0: a new one), Arg2 = a block → its number: the parameters given it
     public const uint CmdNetGet = 31;  // Arg0 = an address (gemini://, gopher://; NetUrlSize bytes: the page's own written back), Arg1 = a buffer, Arg2 = its size, Arg3 = a search's text or 0 → 1 being fetched, or an error
-    public const uint CmdNetDone = 32; // → 1 still being fetched, 0 a page (its Markdown in the buffer), 2 it asks for a text (what for, in the buffer), or an error
+    public const uint CmdNetDone = 32; // → 1 still being fetched, 0 a page (its Markdown in the buffer), 2 it asks for a text (what for, in the buffer), 3 a file that is no page, kept (NETSAVE), its page in the buffer, or an error
     public const int NetUrlSize = 512;
+    public const uint CmdNetSave = 36;    // Arg0 = a path (a folder's ending in /: the file's own name there; written back) or 0 forgotten, Arg1 = a buffer, Arg2 = its size, Arg3 = 1 replace, 2 a name of its own, 4 the path only → 0, the page after it in the buffer
     public const uint CmdArcList = 33;    // Arg0 = an archive, Arg1 = a buffer, Arg2 = its size → its entries (as many as fit, ArcEntrySize each), or an error
     public const uint CmdArcExtract = 34; // Arg0 = an archive, Arg1 = a folder, Arg2 = the entries (names one after the other, "" after the last) or 0 all, Arg3 = 1 replace, 2 a folder of its own (written back over Arg1's, 256 bytes) unless all is in one at its top → the files written
     public const uint CmdArcCreate = 35;  // Arg0 = a new archive (.zip, .tar, .tar.gz, .tgz, .gz), Arg1 = the files and folders (paths one after the other, "" after the last) → the files in it
@@ -298,8 +299,12 @@ public sealed class HostInterface : IDevice, IDisposable
         try { page = task.GetAwaiter().GetResult(); }
         catch (Exception e) { page = new NetPage(ReadString(_netUrl) ?? "", NetPageKind.Page, "# Could not fetch it\n\n" + e.Message + "\n"); }
         var markdown = page.Markdown;
+        _netFile = null;
         if (page.Kind == NetPageKind.File)
-            markdown = SaveDownload(page);
+        {
+            _netFile = page;
+            markdown = FilePage(page);
+        }
         var url = page.Url;
         while (Encoding.UTF8.GetByteCount(url) > NetUrlSize - 1) url = url[..^1];
         WriteString(url, _netUrl, NetUrlSize);
@@ -314,23 +319,62 @@ public sealed class HostInterface : IDevice, IDisposable
         }
         bytes.CopyTo(_ram.AsSpan((int)_netBuffer));
         _ram[_netBuffer + bytes.Length] = 0;
-        return page.Kind == NetPageKind.Input ? 2 : 0;
+        return page.Kind switch { NetPageKind.Input => 2, NetPageKind.File => 3, _ => 0 };
     }
 
-    private string SaveDownload(NetPage page)
+    private NetPage? _netFile;          // a file fetched that is no page: kept until NETSAVE says where
+
+    // The page for a file that is no page: what it is, and what to do with it (the browser's own links)
+    private static string FilePage(NetPage page) =>
+        $"# {NetPages.Escape(page.FileName ?? "A file")}\n\nA file, not a page: {NetPages.SizeText(page.Bytes?.Length ?? 0)}. Save it on the drive?\n\n"
+        + "- [Download](nova:download) into /Downloads\n- [Download As...](nova:saveas)\n- [Cancel](nova:cancel)\n";
+
+    /// <summary>
+    /// The file NETDONE kept saved at a path from the drive's top (a folder's, ending in /: under its own
+    /// name there), flags 1 over a file there, 2 under a name of its own (name 2 …), 4 only the path it
+    /// would have written back; or (no path) forgotten. The page after it into the buffer.
+    /// </summary>
+    private int NetSave(uint pathAddress, uint buffer, uint size, uint flags)
     {
-        if (_root is null) return "# Not saved\n\nThere is no drive to save it on.\n";
-        var folder = Path.Combine(_root, "Downloads");
-        Directory.CreateDirectory(folder);
-        var name = page.FileName ?? "download";
-        var (stem, ext) = (Path.GetFileNameWithoutExtension(name), Path.GetExtension(name));
-        var path = Path.Combine(folder, name);
-        for (var n = 2; System.IO.File.Exists(path); n++) path = Path.Combine(folder, $"{stem} {n}{ext}");
-        System.IO.File.WriteAllBytes(path, page.Bytes ?? []);
+        if (_netFile is not { } file) return ErrNotFound;
+        if (pathAddress == 0)
+        {
+            _netFile = null;
+            return 0;
+        }
+        if (_root is null) return ErrNoDrive;
+        if (ReadString(pathAddress) is not { } path || path.Length == 0) return ErrBadArgument;
+        var name = file.FileName ?? "download";
+        if (path.EndsWith('/')) path += name;
+        if (Resolve(path) is not { } full) return ErrAccess;
+        if (InRemote(full)) return ErrAccess;
+        if (Directory.Exists(full)) return ErrExists;
+        if ((flags & 2) != 0)
+        {
+            var (folder, stem, ext) = (Path.GetDirectoryName(full)!, Path.GetFileNameWithoutExtension(full), Path.GetExtension(full));
+            for (var n = 2; System.IO.File.Exists(full); n++) full = Path.Combine(folder, $"{stem} {n}{ext}");
+        }
+        var drivePath = "/" + Path.GetRelativePath(_root, full).Replace(Path.DirectorySeparatorChar, '/');
+        if (WriteString(drivePath, pathAddress, 256) < 0) return ErrBadArgument;
+        if ((flags & 4) != 0) return 0;
+        if (System.IO.File.Exists(full) && (flags & 1) == 0) return ErrExists;
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        System.IO.File.WriteAllBytes(full, file.Bytes ?? []);
+        _netFile = null;
         _listed = null;
         Changes++;
-        var drivePath = "/Downloads/" + Path.GetFileName(path);
-        return $"# Saved\n\nIt is a file, not a page: {page.Bytes?.Length ?? 0} bytes, saved on the drive as\n\n- [{drivePath}]({drivePath.Replace(" ", "%20")})\n";
+        var folderPath = drivePath[..(drivePath.LastIndexOf('/') + 1)];
+        var link = drivePath.Replace(" ", "%20");
+        var isArchive = false;
+        try { isArchive = Archives?.List(full) is { Count: > 0 }; } catch (Exception) { }
+        var md = $"# Saved\n\n{NetPages.Escape(Path.GetFileName(full))}, {NetPages.SizeText(file.Bytes?.Length ?? 0)}, is on the drive as {NetPages.Escape(drivePath)}.\n\n"
+            + $"- [Open]({link})\n" + (isArchive ? "- [Unpack](nova:unpack) beside it, in a folder of its own\n" : "")
+            + $"- [Show in Folder]({folderPath.Replace(" ", "%20")})\n";
+        var bytes = Encoding.UTF8.GetBytes(md);
+        if (buffer > _ram.Length || size < bytes.Length + 1 || size > _ram.Length - buffer) return 0;
+        bytes.CopyTo(_ram.AsSpan((int)buffer));
+        _ram[buffer + bytes.Length] = 0;
+        return 0;
     }
 
     /// <summary>Tracker songs as NovaOS's tracker edits them (TRACKREAD, TRACKWRITE, TRACKSONG).</summary>
@@ -543,7 +587,7 @@ public sealed class HostInterface : IDevice, IDisposable
     private int Execute(uint command)
     {
         // what changes files: the folders listed are listed again
-        if (command is CmdWrite or CmdMakeDir or CmdRename or CmdCopy or CmdDelete or CmdBuild or CmdTrackWrite or CmdArcExtract or CmdArcCreate
+        if (command is CmdWrite or CmdMakeDir or CmdRename or CmdCopy or CmdDelete or CmdBuild or CmdTrackWrite or CmdArcExtract or CmdArcCreate or CmdNetSave
             || command == CmdOpen && _arg1 != 0)
         {
             _listed = null;
@@ -585,6 +629,7 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdTrackInstSet => TrackInstSet(_arg0, _arg1, _arg2),
                 CmdNetGet => NetGet(_arg0, _arg1, _arg2, _arg3),
                 CmdNetDone => NetDone(),
+                CmdNetSave => NetSave(_arg0, _arg1, _arg2, _arg3),
                 CmdArcList => ArcList(_arg0, _arg1, _arg2),
                 CmdArcExtract => ArcExtract(_arg0, _arg1, _arg2, _arg3),
                 CmdArcCreate => ArcCreate(_arg0, _arg1),

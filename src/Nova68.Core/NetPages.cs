@@ -324,6 +324,9 @@ public sealed class NetPages : INetPages
         return md.ToString();
     }
 
+    /// <summary>A size as people say it: 983 bytes, 12.4 KB, 3.1 MB.</summary>
+    public static string SizeText(long bytes) => Size(bytes);
+
     private static string Size(long bytes) => bytes switch
     {
         < 1024 => $"{bytes} bytes",
