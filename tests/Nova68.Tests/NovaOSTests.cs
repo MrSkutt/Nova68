@@ -2911,6 +2911,8 @@ public class NovaOSTests
     });
 
     // The window in front's contents' top left, from NovaOS's window table
+    internal static (int Top, int Left) FrontOrigin(Machine m) => TrackerOrigin(m);
+
     private static (int Top, int Left) TrackerOrigin(Machine m)
     {
         var sym = NovaSymbols.Value;

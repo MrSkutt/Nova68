@@ -389,6 +389,9 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_TRACKINSTS` | `28` | ARG0 = an image (TRK_SIZE of room), ARG1 = a tracker song → its instruments |
 | `HOST_TRACKINSTGET` | `29` | ARG0 = an image, ARG1 = an instrument (from 1), ARG2 = a block (IP_SIZE) |
 | `HOST_TRACKINSTSET` | `30` | ARG0 = an image (TRK_SIZE of room), ARG1 = an instrument (0: a new one |
+| `HOST_NETGET` | `31` | ARG0 = an address (gemini://…, gopher://…) in NET_URL bytes, ARG1 = a |
+| `HOST_NETDONE` | `32` | → 1 still being fetched, 0 there: the page as Markdown in the buffer |
+| `NET_URL` | `512` |  |
 | `ERR_NOT_FOUND` | `-1` |  |
 | `ERR_BAD_HANDLE` | `-2` |  |
 | `ERR_ACCESS` | `-3` |  |
@@ -400,6 +403,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `ERR_EXISTS` | `-9` | MKDIR, RENAME, COPY: the new path is taken |
 | `ERR_BUILD` | `-10` | HOST_BUILT: the source has errors |
 | `ERR_NOT_SAME` | `-11` | HOST_TRACKSONG in place: the song there is laid out otherwise |
+| `ERR_NO_NET` | `-12` | HOST_NETGET: no net to reach from here (in a web browser) |
 | `ERR_NOT_PROGRAM` | `-20` | from the ROM: not a runnable .n68 program |
 | `ERR_TOO_BIG` | `-21` | from the ROM: the program does not fit in RAM |
 | `ERR_NOT_SONG` | `-22` | from the ROM, and HOST_SONG: not a song that can be played |

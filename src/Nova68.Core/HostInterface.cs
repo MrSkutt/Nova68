@@ -54,6 +54,9 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdTrackInsts = 28; // Arg0 = an image (room for the largest), Arg1 = a tracker song → its instruments the image's: its new length, or an error
     public const uint CmdTrackInstGet = 29; // Arg0 = an image, Arg1 = an instrument (from 1), Arg2 = a block (IP_SIZE, 2048 bytes) → 0: its parameters there
     public const uint CmdTrackInstSet = 30; // Arg0 = an image (room for the largest), Arg1 = an instrument (0: a new one), Arg2 = a block → its number: the parameters given it
+    public const uint CmdNetGet = 31;  // Arg0 = an address (gemini://, gopher://; NetUrlSize bytes: the page's own written back), Arg1 = a buffer, Arg2 = its size, Arg3 = a search's text or 0 → 1 being fetched, or an error
+    public const uint CmdNetDone = 32; // → 1 still being fetched, 0 a page (its Markdown in the buffer), 2 it asks for a text (what for, in the buffer), or an error
+    public const int NetUrlSize = 512;
 
     public const uint ModeRead = 0;
     public const uint ModeWrite = 1;     // create or empty
@@ -71,6 +74,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const int ErrExists = -9;      // MKDIR, RENAME, COPY: something already has that name
     public const int ErrBuild = -10;      // BUILT: the source has errors
     public const int ErrNotSame = -11;    // TRACKSONG in place: the song there is laid out otherwise
+    public const int ErrNoNet = -12;      // NETGET: this computer reaches no net (in a browser)
     public const int ErrNotSong = -22;    // SONG: not a song that can be read (as the ROM's ERR_NOT_SONG)
 
     public const int MaxFiles = 16;
@@ -123,6 +127,76 @@ public sealed class HostInterface : IDevice, IDisposable
     /// one that can be read. Set by the host, which has the readers.
     /// </summary>
     public Func<string, string?>? SongInfoReader { get; set; }
+
+    /// <summary>Pages from the net for NovaOS's browser (NETGET, NETDONE); null where there is no net to reach.</summary>
+    public INetPages? Net { get; set; }
+
+    private Task<NetPage>? _netTask;
+    private CancellationTokenSource? _netCancel;
+    private uint _netUrl, _netBuffer, _netSize;
+
+    private int NetGet(uint urlAddress, uint buffer, uint size, uint queryAddress)
+    {
+        if (Net is null) return ErrNoNet;
+        if (ReadString(urlAddress) is not { } url || url.Length == 0) return ErrBadArgument;
+        string? query = null;
+        if (queryAddress != 0 && (query = ReadString(queryAddress)) is null) return ErrBadArgument;
+        if (size < 64 || buffer > _ram.Length || size > _ram.Length - buffer || urlAddress > _ram.Length - NetUrlSize) return ErrBadArgument;
+        _netCancel?.Cancel();
+        _netCancel = new CancellationTokenSource();
+        (_netUrl, _netBuffer, _netSize) = (urlAddress, buffer, size);
+        var net = Net;
+        var cancel = _netCancel.Token;
+        _netTask = Task.Run(() => net.FetchAsync(url, query, cancel), cancel);
+        return 1;
+    }
+
+    /// <summary>The page fetched, once it is there: its Markdown into the buffer (cut to fit), its address
+    /// into the program's; a file is saved in the drive's Downloads folder, and the page says where.</summary>
+    private int NetDone()
+    {
+        if (_netTask is null) return ErrBadArgument;
+        if (!_netTask.IsCompleted) return 1;
+        var task = _netTask;
+        _netTask = null;
+        NetPage page;
+        try { page = task.GetAwaiter().GetResult(); }
+        catch (Exception e) { page = new NetPage(ReadString(_netUrl) ?? "", NetPageKind.Page, "# Could not fetch it\n\n" + e.Message + "\n"); }
+        var markdown = page.Markdown;
+        if (page.Kind == NetPageKind.File)
+            markdown = SaveDownload(page);
+        var url = page.Url;
+        while (Encoding.UTF8.GetByteCount(url) > NetUrlSize - 1) url = url[..^1];
+        WriteString(url, _netUrl, NetUrlSize);
+        var bytes = Encoding.UTF8.GetBytes(markdown);
+        var room = (int)_netSize - 1;
+        if (bytes.Length > room)
+        {
+            var note = Encoding.UTF8.GetBytes("\n\n*(The rest is left out: the page is too long.)*\n");
+            var cut = Array.LastIndexOf(bytes, (byte)'\n', room - note.Length - 1);
+            if (cut < 0) cut = room - note.Length;
+            bytes = [.. bytes.AsSpan(0, cut), .. note];
+        }
+        bytes.CopyTo(_ram.AsSpan((int)_netBuffer));
+        _ram[_netBuffer + bytes.Length] = 0;
+        return page.Kind == NetPageKind.Input ? 2 : 0;
+    }
+
+    private string SaveDownload(NetPage page)
+    {
+        if (_root is null) return "# Not saved\n\nThere is no drive to save it on.\n";
+        var folder = Path.Combine(_root, "Downloads");
+        Directory.CreateDirectory(folder);
+        var name = page.FileName ?? "download";
+        var (stem, ext) = (Path.GetFileNameWithoutExtension(name), Path.GetExtension(name));
+        var path = Path.Combine(folder, name);
+        for (var n = 2; System.IO.File.Exists(path); n++) path = Path.Combine(folder, $"{stem} {n}{ext}");
+        System.IO.File.WriteAllBytes(path, page.Bytes ?? []);
+        _listed = null;
+        Changes++;
+        var drivePath = "/Downloads/" + Path.GetFileName(path);
+        return $"# Saved\n\nIt is a file, not a page: {page.Bytes?.Length ?? 0} bytes, saved on the drive as\n\n- [{drivePath}]({drivePath.Replace(" ", "%20")})\n";
+    }
 
     /// <summary>Tracker songs as NovaOS's tracker edits them (TRACKREAD, TRACKWRITE, TRACKSONG).</summary>
     public ITrackFiles? Tracks { get; set; }
@@ -373,6 +447,8 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdTrackInsts => TrackInsts(_arg0, _arg1),
                 CmdTrackInstGet => TrackInstGet(_arg0, _arg1, _arg2),
                 CmdTrackInstSet => TrackInstSet(_arg0, _arg1, _arg2),
+                CmdNetGet => NetGet(_arg0, _arg1, _arg2, _arg3),
+                CmdNetDone => NetDone(),
                 _ => ErrBadCommand,
             };
         }

@@ -1,0 +1,761 @@
+; Browser: Gemini and Gopher pages, read in NovaOS, an app (see the manual's Apps).
+;
+; The computer Nova 68 runs on fetches the pages (HOST_NETGET, HOST_NETDONE) and makes them the
+; Markdown Help lays out (system/markdown.s): Gemtext's lines, a Gopher menu's items, each link a
+; whole address. While a page comes the window goes on; it shows the page when it is there.
+;
+; At the top: Home (its own page of places to start), Back, Reload and the address. A press on the
+; address, Cmd+L or a letter typed edits it; Return goes there, Esc leaves it as it was. An address
+; without gemini:// or gopher:// is taken as Gemini's. A page that asks for a text (a search) has
+; the address field ask for it, Return sends it. A link pressed goes there; one to a file that is
+; no page saves it in /Downloads, and the page says where (pressed: opened). Backspace and Cmd+[
+; go back, Cmd+R again, Cmd+V pastes into the address; the wheel, the arrows, Page Up and Down,
+; Home, End and Space scroll. The address shown is kept with the window.
+;
+; Build:  rmac -p -m68040 -i../../../sdk -o browser.app browser.s
+
+        include "nova68.i"
+        include "../markdown.i"
+
+W               equ     600                     ; its contents' size, at first
+H               equ     380
+BAR_H           equ     32                      ; its buttons and the address
+BTN_Y           equ     5
+BTN_H           equ     22
+FIELD_X         equ     186
+FILE_MAX        equ     $200000                 ; a page's Markdown, at most
+HIST_N          equ     32                      ; the way back: each an address and its scroll
+HIST_SIZE       equ     (NET_URL+4)
+QUERY_MAX       equ     400
+K_URL           equ     4                       ; in the keep block: the address (no file before)
+
+        text
+
+; The header NovaOS reads
+        dc.l    "NAPP"
+        dc.l    event
+        dc.w    W,H
+        dc.l    title
+        dc.l    (FILE_MAX+16)+MD_MEMORY
+        dc.l    0
+        dc.l    icon_pic
+        dc.l    0
+        dc.l    keep
+        dc.l    APPF_SIZE
+
+; D0 = what happened, D1, D2, D3 its values → D0 = the answer
+event:  cmp.l   #EV_TICK,d0
+        beq     tick
+        cmp.l   #EV_DRAW,d0
+        beq     draw
+        cmp.l   #EV_PRESS,d0
+        beq     press
+        cmp.l   #EV_SCROLL,d0
+        beq     wheel
+        cmp.l   #EV_KEY,d0
+        beq     key
+        cmp.l   #EV_OPEN,d0
+        beq     open
+none:   moveq   #0,d0
+        rts
+redraw: moveq   #APP_REDRAW,d0
+        rts
+
+; Opened: its memory shared out, its own page shown, or (NovaOS starting again) the page it had
+open:   move.l  d1,d7
+        lea     room,a0
+        move.l  a0,fbuf
+        add.l   #FILE_MAX+16,a0
+        bsr     md_init
+        move.w  #W,win_w
+        move.w  #H,win_h
+        clr.w   hist_n
+        clr.w   editing
+        clr.w   loading
+        tst.l   d7
+        beq.s   .home
+        tst.b   keep+K_URL
+        beq.s   .home
+        lea     keep+K_URL,a0
+        lea     url,a1
+        bsr     copy_str
+        clr.b   keep                            ; (no file)
+        clr.l   want_scroll
+        sub.l   a1,a1
+        bsr     fetch
+        bra     none
+.home:  clr.b   keep
+        clr.b   keep+K_URL
+        bsr     show_home
+        bra     none
+
+; ── Pages ───────────────────────────────────────────────────────────────────
+
+; Its own page: where to start
+show_home:
+        movem.l a0-a1,-(sp)
+        clr.b   url
+        lea     txt_home,a0
+        bsr     show_text
+        lea     txt_title,a0
+        bsr     set_title
+        movem.l (sp)+,a0-a1
+        rts
+
+; The Markdown A0 shown (copied into fbuf), from its top
+show_text:
+        movem.l a0-a1,-(sp)
+        move.l  fbuf,a1
+        bsr     copy_str
+        clr.b   (a1)
+        clr.w   loading
+        bsr     layout
+        clr.l   scroll
+        movem.l (sp)+,a0-a1
+        rts
+
+; The page at url fetched, with the search's text A1 (or 0): the host fetches it while NovaOS goes on
+fetch:  movem.l d0/a0,-(sp)
+        move.l  #url,HOST+HOST_ARG0
+        move.l  fbuf,HOST+HOST_ARG1
+        move.l  #FILE_MAX,HOST+HOST_ARG2
+        move.l  a1,HOST+HOST_ARG3
+        move.l  #HOST_NETGET,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        cmp.l   #1,d0
+        beq.s   .started
+        lea     txt_nonet,a0                    ; no net here (a web browser), or not an address
+        cmp.l   #ERR_NO_NET,d0
+        beq.s   .shown
+        lea     txt_bad,a0
+.shown: bsr     show_text
+        lea     txt_title,a0
+        bsr     set_title
+        bra.s   .done
+.started:
+        move.w  #1,loading
+        lea     txt_loading,a0
+        bsr     set_title
+.done:  movem.l (sp)+,d0/a0
+        rts
+
+; Each frame: the page asked for, if it is there
+tick:   tst.w   loading
+        beq     none
+        move.l  #HOST_NETDONE,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        cmp.l   #1,d0
+        beq     none                            ; (still coming)
+        clr.w   loading
+        tst.l   d0
+        bmi.s   .fail
+        move.l  d0,d7
+        bsr     layout
+        move.l  want_scroll,scroll
+        bsr     page_title
+        lea     url,a0                          ; its address kept with the window, if it fits
+        bsr     length
+        clr.b   keep+K_URL
+        cmp.l   #APP_KEEPSIZE-K_URL-1,d0
+        bhs.s   .kept
+        lea     keep+K_URL,a1
+        bsr     copy_str
+.kept:  cmp.l   #2,d7                           ; it asks for a text: the field asks for it
+        bne     redraw
+        move.w  #2,editing
+        clr.b   field
+        bra     redraw
+.fail:  lea     txt_bad,a0
+        bsr     show_text
+        bra     redraw
+
+; To the address A0 (from a link, or typed), with the search's text A1 (or 0): where it was kept to
+; come back to
+go_to:  movem.l a0-a1,-(sp)
+        bsr     hist_push
+        movem.l (sp),a0-a1
+        cmp.l   #url,a0
+        beq.s   .same
+        move.l  a1,-(sp)
+        lea     url,a1
+        bsr     copy_str
+        move.l  (sp)+,a1
+.same:  clr.l   want_scroll
+        bsr     fetch
+        movem.l (sp)+,a0-a1
+        rts
+
+; Home: its own page, where it was kept to come back to
+go_home:
+        bsr     hist_push
+        bsr     show_home
+        bra     redraw
+
+; The way back: the address now (none: its own page) and the scroll kept
+hist_push:
+        movem.l d0/a0-a1,-(sp)
+        cmp.w   #HIST_N,hist_n
+        blo.s   .room
+        lea     hist,a1                         ; (full: the oldest forgotten)
+        lea     HIST_SIZE(a1),a0
+        move.w  #((HIST_N-1)*HIST_SIZE)/4-1,d0
+.down:  move.l  (a0)+,(a1)+
+        dbf     d0,.down
+        subq.w  #1,hist_n
+.room:  move.w  hist_n,d0
+        mulu.w  #HIST_SIZE,d0
+        lea     hist,a1
+        add.l   d0,a1
+        move.l  scroll,(a1)+
+        lea     url,a0
+        bsr     copy_str
+        addq.w  #1,hist_n
+        movem.l (sp)+,d0/a0-a1
+        rts
+
+; Back: where it was before, fetched again at the scroll it had
+back:   tst.w   hist_n
+        beq     beep_none
+        clr.w   editing
+        subq.w  #1,hist_n
+        move.w  hist_n,d0
+        mulu.w  #HIST_SIZE,d0
+        lea     hist,a0
+        add.l   d0,a0
+        move.l  (a0)+,want_scroll
+        tst.b   (a0)
+        bne.s   .page
+        bsr     show_home
+        move.l  want_scroll,scroll
+        bra     redraw
+.page:  lea     url,a1
+        bsr     copy_str
+        sub.l   a1,a1
+        bsr     fetch
+        bra     redraw
+
+; Reload: the page fetched again, at the scroll it has
+reload: clr.w   editing
+        tst.b   url
+        bne.s   .page
+        bsr     show_home
+        bra     redraw
+.page:  move.l  scroll,want_scroll
+        sub.l   a1,a1
+        bsr     fetch
+        bra     redraw
+
+; Link D0 followed: a page's address, or a file saved on the drive ("/Downloads/…": opened)
+follow: move.l  d0,d1
+        mulu.w  #LINK_SIZE,d1
+        move.l  links,a0
+        add.l   d1,a0
+        clr.w   editing
+        cmp.b   #'/',(a0)
+        beq.s   .file
+        sub.l   a1,a1
+        bsr     go_to
+        bra     redraw
+.file:  lea     path_buf,a1                     ; (its %20s spaces again)
+.unesc: move.b  (a0)+,d0
+        beq.s   .open
+        cmp.b   #'%',d0
+        bne.s   .put
+        cmp.b   #'2',(a0)
+        bne.s   .put
+        cmp.b   #'0',1(a0)
+        bne.s   .put
+        addq.l  #2,a0
+        moveq   #' ',d0
+.put:   move.b  d0,(a1)+
+        bra.s   .unesc
+.open:  clr.b   (a1)
+        lea     path_buf,a0
+        move.l  #APP_OPEN|APP_REDRAW,d0
+        rts
+
+; The window's title: the page's first heading, or its address without its scheme
+page_title:
+        movem.l d0-d1/a0-a1,-(sp)
+        move.l  fbuf,a0
+        moveq   #40,d1                          ; (looked for in its first lines)
+.line:  cmp.b   #10,(a0)
+        bne.s   .text
+        addq.l  #1,a0
+        bra.s   .line
+.text:  cmp.b   #'#',(a0)
+        beq.s   .head
+.skip:  move.b  (a0)+,d0                        ; the next line
+        beq.s   .url
+        cmp.b   #10,d0
+        bne.s   .skip
+        dbf     d1,.line
+        bra.s   .url
+.head:  cmp.b   #'#',(a0)
+        bne.s   .sp
+        addq.l  #1,a0
+        bra.s   .head
+.sp:    cmp.b   #' ',(a0)
+        bne.s   .copy
+        addq.l  #1,a0
+        bra.s   .sp
+.copy:  lea     title,a1
+        moveq   #59,d1
+.ch:    move.b  (a0)+,d0
+        beq.s   .end
+        cmp.b   #10,d0
+        beq.s   .end
+        cmp.b   #92,d0                          ; (its \s left out)
+        beq.s   .ch
+        move.b  d0,(a1)+
+        dbf     d1,.ch
+.end:   clr.b   (a1)
+        cmp.l   #title,a1
+        bne.s   .done
+.url:   lea     url,a0
+.scheme:
+        move.b  (a0)+,d0                        ; after ://
+        beq.s   .whole
+        cmp.b   #':',d0
+        bne.s   .scheme
+        cmp.b   #'/',(a0)
+        bne.s   .scheme
+        addq.l  #2,a0
+        bra.s   .set
+.whole: lea     url,a0
+.set:   bsr     set_title
+.done:  movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+; ── Drawn ───────────────────────────────────────────────────────────────────
+
+draw:   bsr     md_size                         ; (another width: laid out again, at the same row)
+        bsr     draw_bar
+        bsr     md_draw
+        tst.w   loading
+        beq     none
+        moveq   #0,d1                           ; Loading…: at the top right of the page
+        move.w  win_w,d1
+        sub.l   #SB_W+86,d1
+        moveq   #BAR_H+6,d2
+        moveq   #76,d3
+        moveq   #18,d4
+        moveq   #C_ACCENT,d5
+        rom     ROM_GFXFILL
+        lea     txt_loading,a0
+        addq.l  #8,d1
+        addq.l  #4,d2
+        moveq   #C_WHITE,d3
+        moveq   #STYLE_BOLD,d4
+        rom     ROM_GFXTEXT
+        bra     none
+
+; Its buttons, the address (or what is typed), a line under them
+draw_bar:
+        moveq   #2,d7
+.btn:   bsr     button_place                    ; → D1 … D4, A0
+        moveq   #0,d5
+        rom     ROM_GUIBUTTON
+        dbf     d7,.btn
+        lea     url,a0                          ; the address, or what is typed: as much of its end
+        moveq   #-1,d6                          ; as fits
+        tst.w   editing
+        beq.s   .shown
+        lea     field,a0
+        moveq   #0,d6
+.shown: bsr     field_w                         ; → D3
+        move.l  d3,d2
+        sub.l   #12,d2
+.fit:   moveq   #0,d1
+        rom     ROM_GFXTEXTW
+        cmp.l   d2,d0
+        ble.s   .fits
+.next:  addq.l  #1,a0                           ; (a letter, not part of one)
+        move.b  (a0),d0
+        and.b   #$C0,d0
+        cmp.b   #$80,d0
+        beq.s   .next
+        bra.s   .fit
+.fits:  move.l  #FIELD_X,d1
+        moveq   #BTN_Y,d2
+        moveq   #BTN_H,d4
+        move.l  d6,d5
+        bmi.s   .nocur
+        bsr     letters                         ; → D0
+        move.l  d0,d5
+.nocur: rom     ROM_GUIFIELD
+        bsr     hint                            ; → A0, or 0: nothing typed, what to type
+        cmp.l   #0,a0
+        beq.s   .line
+        move.l  #FIELD_X+6,d1
+        moveq   #BTN_Y+6,d2
+        tst.w   editing
+        beq.s   .at
+        add.l   #4,d1
+.at:    moveq   #C_TEXTDIM,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+.line:  moveq   #0,d1
+        moveq   #BAR_H-1,d2
+        moveq   #0,d3
+        move.w  win_w,d3
+        moveq   #1,d4
+        moveq   #C_SEPARATOR,d5
+        rom     ROM_GFXFILL
+        rts
+
+; → A0: what to type, dim in the empty field (0: something is in it)
+hint:   sub.l   a0,a0
+        cmp.w   #2,editing
+        bne.s   .addr
+        tst.b   field
+        bne.s   .done
+        lea     txt_hint_query,a0
+        rts
+.addr:  tst.w   editing
+        beq.s   .url
+        tst.b   field
+        bne.s   .done
+        lea     txt_hint_url,a0
+        rts
+.url:   tst.b   url
+        bne.s   .done
+        lea     txt_hint_url,a0
+.done:  rts
+
+; → D3: the address field's width
+field_w:
+        moveq   #0,d3
+        move.w  win_w,d3
+        sub.l   #FIELD_X+8,d3
+        rts
+
+; Button D7 (0 Home, 1 Back, 2 Reload) → D1 … D4 its place, A0 its label
+button_place:
+        lea     buttons,a0
+        move.w  d7,d0
+        lsl.w   #3,d0
+        moveq   #0,d1
+        move.w  (a0,d0.w),d1
+        moveq   #BTN_Y,d2
+        moveq   #0,d3
+        move.w  2(a0,d0.w),d3
+        moveq   #BTN_H,d4
+        move.l  4(a0,d0.w),a0
+        rts
+
+; ── Pressed, typed, scrolled ───────────────────────────────────────────────
+
+; Pressed at D1, D2: a button, the address, or a link
+press:  move.l  d1,d5
+        move.l  d2,d6
+        cmp.l   #BAR_H,d6
+        bge.s   .link
+        moveq   #2,d7
+.btn:   bsr     button_place
+        rom     ROM_GUIHIT
+        tst.l   d0
+        bne.s   .button
+        dbf     d7,.btn
+        move.l  #FIELD_X,d1                     ; the address: edited
+        moveq   #BTN_Y,d2
+        bsr     field_w
+        moveq   #BTN_H,d4
+        rom     ROM_GUIHIT
+        tst.l   d0
+        beq     none
+        tst.w   editing
+        bne     none
+        bra     edit_url
+.button:
+        tst.w   d7
+        beq     go_home
+        cmp.w   #1,d7
+        beq     back
+        bra     reload
+.link:  bsr     md_link_at
+        tst.l   d0
+        bpl     follow
+        cmp.w   #1,editing                      ; (elsewhere: the address left as it was)
+        bne     none
+        clr.w   editing
+        bra     redraw
+
+; The address edited, from what it is
+edit_url:
+        lea     url,a0
+        lea     field,a1
+        bsr     copy_str
+        move.w  #1,editing
+        bra     redraw
+
+; The wheel
+wheel:  bsr     md_wheel
+        bra     redraw
+
+; A character (D1), or a key (D1 = 0, D2), D3 the keys held
+key:    btst    #3,d3                           ; with Cmd: L the address, V pasted, [ back, R again
+        beq.s   .plain
+        move.l  d1,d0
+        or.b    #$20,d0
+        cmp.b   #'l',d0
+        beq     edit_url
+        cmp.b   #'r',d0
+        beq     reload
+        cmp.b   #'[',d1
+        beq     back
+        cmp.b   #'v',d0
+        bne     none
+        tst.w   editing
+        beq     none
+        bra     paste
+.plain: tst.w   editing
+        bne.s   .typed
+        bsr     md_key                          ; not editing: the keys that scroll …
+        tst.l   d0
+        bne     redraw
+        tst.l   d1
+        bne.s   .char
+        cmp.w   #KEY_BACKSPACE,d2               ; … Backspace back
+        beq     back
+        bra     none
+.char:  cmp.l   #32,d1                          ; … a letter: an address typed afresh
+        bls     none
+        clr.b   field
+        move.w  #1,editing
+.typed: tst.l   d1
+        beq.s   .key
+        cmp.l   #32,d1
+        blo     none
+        lea     field,a0                        ; a letter at its end (UTF-8)
+        bsr     length
+        cmp.l   #QUERY_MAX,d0
+        bhs     beep_none
+        lea     (a0,d0.l),a1
+        move.l  d1,d0
+        bsr     utf8
+        clr.b   (a1)
+        bra     redraw
+.key:   cmp.w   #KEY_BACKSPACE,d2
+        bne.s   .notbs
+        lea     field,a0                        ; the last letter out
+        bsr     length
+        tst.l   d0
+        beq     none
+.back:  subq.l  #1,d0
+        beq.s   .cut
+        move.b  (a0,d0.l),d1
+        and.b   #$C0,d1
+        cmp.b   #$80,d1
+        beq.s   .back
+.cut:   clr.b   (a0,d0.l)
+        bra     redraw
+.notbs: cmp.w   #KEY_ESC,d2                     ; Esc: the address as it was
+        bne.s   .notesc
+        clr.w   editing
+        bra     redraw
+.notesc:
+        cmp.w   #KEY_RETURN,d2
+        beq.s   .return
+        cmp.w   #KEY_ENTER,d2
+        bne.s   .scroll
+.return:
+        move.w  editing,d0
+        clr.w   editing
+        cmp.w   #2,d0                           ; a search's text: sent to the page that asked
+        beq.s   .query
+        tst.b   field                           ; an address: gone to
+        beq     redraw
+        lea     field,a0
+        sub.l   a1,a1
+        bsr     go_to
+        bra     redraw
+.query: lea     url,a0
+        lea     field,a1
+        bsr     go_to
+        bra     redraw
+.scroll:
+        moveq   #0,d1                           ; (the others scroll)
+        bsr     md_key
+        tst.l   d0
+        bne     redraw
+        bra     none
+
+; The clipboard's text (its first line) after what is typed
+paste:  lea     field,a0
+        bsr     length
+        lea     (a0,d0.l),a1
+        move.l  #QUERY_MAX,d1
+        sub.l   d0,d1
+        ble     beep_none
+        move.l  a1,HOST+HOST_ARG0
+        move.l  d1,HOST+HOST_ARG1
+        move.l  #HOST_CLIPGET,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        ble     none
+        cmp.l   d1,d0
+        bls.s   .fits
+        move.l  d1,d0
+.fits:  clr.b   (a1,d0.l)
+.line:  move.b  (a1)+,d0                        ; (to its first line's end)
+        beq     redraw
+        cmp.b   #10,d0
+        beq.s   .end
+        cmp.b   #13,d0
+        bne.s   .line
+.end:   clr.b   -1(a1)
+        bra     redraw
+
+; ── Small things ────────────────────────────────────────────────────────────
+
+; → D0: the letters (not bytes) of the UTF-8 text A0
+letters:
+        movem.l d1/a0,-(sp)
+        moveq   #0,d0
+.byte:  move.b  (a0)+,d1
+        beq.s   .done
+        and.b   #$C0,d1
+        cmp.b   #$80,d1
+        beq.s   .byte
+        addq.l  #1,d0
+        bra.s   .byte
+.done:  movem.l (sp)+,d1/a0
+        rts
+
+; The character D0 as UTF-8 at A1, A1 after it
+utf8:   cmp.l   #$80,d0
+        bhs.s   .two
+        move.b  d0,(a1)+
+        rts
+.two:   movem.l d0-d1,-(sp)
+        cmp.l   #$800,d0
+        bhs.s   .three
+        move.l  d0,d1
+        lsr.l   #6,d1
+        or.b    #$C0,d1
+        move.b  d1,(a1)+
+        bra.s   .last
+.three: move.l  d0,d1
+        lsr.l   #8,d1
+        lsr.l   #4,d1
+        or.b    #$E0,d1
+        move.b  d1,(a1)+
+        move.l  d0,d1
+        lsr.l   #6,d1
+        and.b   #$3F,d1
+        or.b    #$80,d1
+        move.b  d1,(a1)+
+.last:  and.b   #$3F,d0
+        or.b    #$80,d0
+        move.b  d0,(a1)+
+        movem.l (sp)+,d0-d1
+        rts
+
+; The window's title: A0, 60 bytes at most
+set_title:
+        movem.l d0/a0-a1,-(sp)
+        lea     title,a1
+        moveq   #59,d0
+.copy:  move.b  (a0)+,(a1)+
+        dbeq    d0,.copy
+        clr.b   (a1)
+        movem.l (sp)+,d0/a0-a1
+        rts
+
+; The text A0 into A1, A1 left at its 0
+copy_str:
+        move.b  (a0)+,(a1)+
+        bne.s   copy_str
+        subq.l  #1,a1
+        rts
+
+; → D0: the bytes of the text A0
+length: move.l  a0,-(sp)
+        moveq   #-1,d0
+.byte:  addq.l  #1,d0
+        tst.b   (a0)+
+        bne.s   .byte
+        move.l  (sp)+,a0
+        rts
+
+beep_none:
+        bsr     beep
+        bra     redraw
+
+; A short sound: something cannot be done
+beep:   movem.l d0/a0,-(sp)
+        lea     AUD+(31*AUD_VOICE),a0
+        move.l  #CMD_CUT,AUD_CMD(a0)
+        move.l  #WAVE_TRIANGLE,AUD_WAVE(a0)
+        clr.l   AUD_OSC2(a0)
+        clr.l   AUD_FILTER(a0)
+        move.l  #64<<16,AUD_PITCH(a0)
+        move.l  #30<<16,AUD_VOLUME(a0)
+        clr.l   AUD_ATTACK(a0)
+        move.l  #180<<16,AUD_DECAY(a0)
+        clr.l   AUD_SUSTAIN(a0)
+        move.l  #60<<16,AUD_RELEASE(a0)
+        move.l  #CMD_KEYON,AUD_CMD(a0)
+        movem.l (sp)+,d0/a0
+        rts
+
+        include "../markdown.s"
+
+        data
+
+; Its buttons: x.w, width.w, label.l
+buttons:
+        dc.w    8,56
+        dc.l    txt_b_home
+        dc.w    68,52
+        dc.l    txt_b_back
+        dc.w    124,56
+        dc.l    txt_b_reload
+
+title:          dc.b    "Browser",0
+                ds.b    64
+txt_title:      dc.b    "Browser",0
+txt_loading:    dc.b    "Loading...",0
+txt_b_home:     dc.b    "Home",0
+txt_b_back:     dc.b    "Back",0
+txt_b_reload:   dc.b    "Reload",0
+txt_hint_url:   dc.b    "An address: gemini://... or gopher://...",0
+txt_hint_query: dc.b    "What to look for, then Return",0
+txt_home:       dc.b    "# Browser",10,10
+                dc.b    "Pages from **Gemini** and **Gopher**, the small webs of text, fetched by the computer "
+                dc.b    "Nova 68 runs on. Type an address at the top (without gemini:// or gopher:// it is "
+                dc.b    "taken as Gemini's), or start here:",10,10
+                dc.b    "## Gemini",10,10
+                dc.b    "- [Project Gemini](gemini://geminiprotocol.net/)",10
+                dc.b    "- [Kennedy: search Geminispace](gemini://kennedy.gemi.dev/)",10
+                dc.b    "- [Antenna: what is new](gemini://warmedal.se/~antenna/)",10,10
+                dc.b    "## Gopher",10,10
+                dc.b    "- [Floodgap](gopher://gopher.floodgap.com/)",10
+                dc.b    "- [Veronica-2: search Gopherspace](gopher://gopher.floodgap.com/7/v2/vs)",10
+                dc.b    "- [SDF](gopher://sdf.org/)",10,10
+                dc.b    "## Keys",10,10
+                dc.b    "- Cmd+L, or a letter typed: the address; Return goes there, Esc leaves it",10
+                dc.b    "- Backspace or Cmd+[ back, Cmd+R again, Cmd+V pastes an address",10
+                dc.b    "- A link to a file that is no page saves it in /Downloads",10,0
+txt_nonet:      dc.b    "# No net here",10,10
+                dc.b    "The browser's pages are fetched by the computer Nova 68 runs on, and a web browser "
+                dc.b    "cannot reach Gemini's and Gopher's servers. Run Nova 68 on a Mac, Windows or Linux "
+                dc.b    "to read them.",10,0
+txt_bad:        dc.b    "# Not fetched",10,10
+                dc.b    "That address could not be asked for.",10,0
+        even
+icon_pic:       incbin  "browser_icon.bin"
+
+        bss
+
+loading:        ds.w    1                       ; a page asked for, not yet there
+editing:        ds.w    1                       ; 1 the address, 2 a search's text typed
+hist_n:         ds.w    1
+want_scroll:    ds.l    1                       ; the scroll the page coming is shown at
+url:            ds.b    NET_URL                 ; the page's address ("": its own)
+field:          ds.b    NET_URL                 ; what is typed
+path_buf:       ds.b    LINK_SIZE
+keep:           ds.b    APP_KEEPSIZE            ; what NovaOS keeps: no file, then the address
+hist:           ds.b    HIST_N*HIST_SIZE
+        even
+room:           ds.l    1                       ; the last: APP_MEMORY bytes from here are its

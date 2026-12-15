@@ -436,6 +436,14 @@ HOST_TRACKINSTSET equ   30              ; ARG0 = an image (TRK_SIZE of room), AR
                                         ;   after the last, the block not looked at), ARG2 = a block → its
                                         ;   number: those of the block's parameters that differ from what it
                                         ;   has given it
+HOST_NETGET     equ     31              ; ARG0 = an address (gemini://…, gopher://…) in NET_URL bytes, ARG1 = a
+                                        ;   buffer, ARG2 = its size, ARG3 = a search's text or 0 → 1: fetched
+                                        ;   while the program goes on (HOST_NETDONE), or ERR_NO_NET
+HOST_NETDONE    equ     32              ; → 1 still being fetched, 0 there: the page as Markdown in the buffer
+                                        ;   (what went wrong a page too; a file saved in /Downloads, the page
+                                        ;   says where), 2 it asks for a text (what for, in the buffer): the
+                                        ;   page's own address written back over ARG0's
+NET_URL         equ     512
 
 ERR_NOT_FOUND   equ     -1
 ERR_BAD_HANDLE  equ     -2
@@ -448,6 +456,7 @@ ERR_BAD_CMD     equ     -8
 ERR_EXISTS      equ     -9              ; MKDIR, RENAME, COPY: the new path is taken
 ERR_BUILD       equ     -10             ; HOST_BUILT: the source has errors
 ERR_NOT_SAME    equ     -11             ; HOST_TRACKSONG in place: the song there is laid out otherwise
+ERR_NO_NET      equ     -12             ; HOST_NETGET: no net to reach from here (in a web browser)
 ERR_NOT_PROGRAM equ     -20             ; from the ROM: not a runnable .n68 program
 ERR_TOO_BIG     equ     -21             ; from the ROM: the program does not fit in RAM
 ERR_NOT_SONG    equ     -22             ; from the ROM, and HOST_SONG: not a song that can be played
