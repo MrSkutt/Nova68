@@ -96,9 +96,11 @@ public sealed class Printout(PrintJob job) : IPrintout
 }
 
 /// <summary>
-/// A dot matrix printer's sound, made from its job: each column of pins struck a click as strong as
-/// the pins in it (some 700 a second: the screech), the head's motor humming as it moves, a knock
-/// where it turns, and the paper's ratchet as it is fed.
+/// A dot matrix printer's sound, made from its job (and from listening to one): each pin a bright
+/// clattering tick that rings for some milliseconds (most of it between 2.5 and 5 kHz), struck a
+/// little apart from the others of its column, some 700 columns a second — the clatter; the carriage
+/// brought back by a stepper motor, its steps in a pattern of four (70 Hz, its overtones at 140, 210,
+/// 280 and 350 Hz strong) with a ring of the case at 1.45 kHz; the paper fed by a smaller stepper.
 /// </summary>
 public sealed class PrinterSound : ISoundSource
 {
@@ -108,62 +110,123 @@ public sealed class PrinterSound : ISoundSource
 
     public PrinterSound(PrintJob job)
     {
-        var length = (int)Math.Min((job.Duration + 0.5) * SampleRate, SampleRate * 900.0);
+        var length = (int)Math.Min((job.Duration + 0.6) * SampleRate, SampleRate * 900.0);
         var mix = new float[length];
         var rng = new Random(68);
-        // a pin's click: a metal tick, a little noise, gone in two milliseconds
-        var click = new float[96];
-        for (var i = 0; i < click.Length; i++)
+        float Noise() => (float)(rng.NextDouble() * 2 - 1);
+
+        // A pin's tick: noise rung through resonances at 2.6, 3.5 and 4.1 kHz (and a little at 6 k),
+        // gone in some 4 ms; a few of them, each a little other, so that no two sound the same
+        var ticks = new float[8][];
+        for (var v = 0; v < ticks.Length; v++)
         {
-            var e = MathF.Exp(-i / 14f);
-            click[i] = e * (0.55f * MathF.Sin(i * 2 * MathF.PI * 2900 / SampleRate) + 0.45f * (float)(rng.NextDouble() * 2 - 1));
+            var k = new float[200];
+            var res = new[] { (2650f, 0.35f), (3500f, 0.55f), (4125f, 1f), (5200f, 0.85f), (6500f, 0.8f), (8000f, 0.55f) }
+                .Select(r => new Resonator(r.Item1 * (1 + 0.03f * Noise()), 0.9965f, r.Item2)).ToArray();
+            for (var i = 0; i < k.Length; i++)
+            {
+                var e = i < 6 ? Noise() * (1 - i / 6f) : 0;                 // (the needle's blow)
+                var o = 0f;
+                foreach (var r in res) o += r.Step(e);
+                k[i] = o * MathF.Exp(-i / 70f) + e * 0.25f;
+            }
+            var peak = k.Max(MathF.Abs);
+            for (var i = 0; i < k.Length; i++) k[i] /= peak;
+            ticks[v] = k;
         }
         void Add(int at, float[] k, float gain)
         {
             for (var i = 0; i < k.Length && at + i < mix.Length; i++) if (at + i >= 0) mix[at + i] += k[i] * gain;
         }
-        // the pins: a click for each column struck, as strong as its dots
+        // the pins: each its tick, those of a column a little apart (the head's pins fire in two rows)
         var dots = job.Dots;
         for (var i = 0; i < dots.Count;)
         {
             var t = dots[i].Time;
-            var n = 0;
-            while (i < dots.Count && dots[i].Time == t) { n++; i++; }
-            Add((int)(t * SampleRate), click, 0.10f + 0.035f * n);
+            var pin = 0;
+            while (i < dots.Count && dots[i].Time == t)
+            {
+                var at = (int)(t * SampleRate) + (pin % 2) * 9 + rng.Next(4);
+                Add(at, ticks[rng.Next(ticks.Length)], 0.42f);
+                pin++;
+                i++;
+            }
         }
-        // the head's motor as it moves along a line, and a knock where it turns
-        var knock = new float[1600];
-        for (var i = 0; i < knock.Length; i++)
-            knock[i] = MathF.Exp(-i / 260f) * (MathF.Sin(i * 2 * MathF.PI * 70 / SampleRate) * 0.8f + (float)(rng.NextDouble() * 2 - 1) * 0.15f);
+        // the head's carriage while it prints: a quiet whir under the clatter
         foreach (var p in job.Passes)
         {
             int a = (int)(p.T0 * SampleRate), b = (int)(p.T1 * SampleRate);
-            for (var s = Math.Max(0, a); s < Math.Min(mix.Length, b); s++)
-            {
-                var phase = s * 180f / SampleRate % 1f;
-                mix[s] += 0.05f * (phase * 2 - 1) + 0.025f * (float)(rng.NextDouble() * 2 - 1);
-            }
-            Add(b, knock, 0.35f);
+            Stepper(mix, a, b, 4 * 70f, 0.006f, rng);
         }
-        // the paper: the platen's ratchet, a tick for each 1/72 inch, and its motor
-        var tick = new float[300];
-        for (var i = 0; i < tick.Length; i++)
-            tick[i] = MathF.Exp(-i / 50f) * (MathF.Sin(i * 2 * MathF.PI * 1300 / SampleRate) * 0.6f + (float)(rng.NextDouble() * 2 - 1) * 0.4f);
+        // the carriage brought back: its stepper, loud and quick, then a knock
+        var knock = new float[1800];
+        for (var i = 0; i < knock.Length; i++)
+            knock[i] = MathF.Exp(-i / 300f) * (MathF.Sin(i * 2 * MathF.PI * 95 / SampleRate) * 0.8f + Noise() * 0.12f);
+        foreach (var r in job.Returns)
+        {
+            int a = (int)(r.T0 * SampleRate), b = (int)(r.T1 * SampleRate);
+            Stepper(mix, a, b, 4 * 70f, 0.068f, rng);
+            Add(b, knock, 0.12f);
+        }
+        // the paper: its own, smaller stepper
         foreach (var f in job.Feeds)
         {
-            var steps = Math.Max(1, (int)((f.Y1 - f.Y0) * 72));
-            for (var k = 0; k < steps; k++) Add((int)((f.T0 + (f.T1 - f.T0) * k / steps) * SampleRate), tick, 0.22f);
             int a = (int)(f.T0 * SampleRate), b = (int)(f.T1 * SampleRate);
-            for (var s = Math.Max(0, a); s < Math.Min(mix.Length, b); s++)
-                mix[s] += 0.04f * MathF.Sin(s * 2 * MathF.PI * 110 / SampleRate);
+            Stepper(mix, a, b, 4 * 95f, 0.07f, rng);
         }
-        // a little room, then into 16 bits
         _pcm = new short[mix.Length];
-        float low = 0;
-        for (var s = 0; s < mix.Length; s++)
+        for (var s = 0; s < mix.Length; s++) _pcm[s] = (short)Math.Clamp(mix[s] * 22000, -32000, 32000);
+    }
+
+    /// <summary>
+    /// A stepper motor from sample a to b: a step every 1/<paramref name="steps"/> s, each a knock rung
+    /// at its body's tones and at the case's 1.45 kHz, the four phases each a little other (the motor's
+    /// hum a quarter of the steps' rate, its overtones strong); it starts and stops in a few milliseconds.
+    /// </summary>
+    private static void Stepper(float[] mix, int a, int b, float steps, float gain, Random rng)
+    {
+        if (b <= a) return;
+        var body = new Resonator(211, 0.9975f, 1f);
+        var body2 = new Resonator(281, 0.997f, 0.7f);
+        var body3 = new Resonator(352, 0.996f, 0.45f);
+        var ring = new Resonator(1450, 0.9985f, 1.6f);
+        var ring2 = new Resonator(1990, 0.998f, 1.0f);
+        var ring3 = new Resonator(2900, 0.997f, 1.0f);
+        var rattle = 0;
+        var phase = new[] { 1f, 0.55f, 0.8f, 0.5f };
+        var period = SampleRate / steps;
+        var next = 0f;
+        var step = 0;
+        var tail = (int)(0.03f * SampleRate);
+        for (var s = a; s < Math.Min(mix.Length, b + tail); s++)
         {
-            low += (mix[s] - low) * 0.35f;                          // (its edge softened, as through the case)
-            _pcm[s] = (short)Math.Clamp(low * 20000, -32000, 32000);
+            var i = s - a;
+            var e = 0f;
+            if (s < b && i >= next)
+            {
+                e = phase[step % 4] * (1 + 0.1f * (float)(rng.NextDouble() * 2 - 1));
+                step++;
+                next += period;
+                rattle = 40;
+            }
+            var n = rattle-- > 0 ? (float)(rng.NextDouble() * 2 - 1) * 0.5f : 0;     // (the rattle of each step)
+            var o = body.Step(e) + body2.Step(e) + body3.Step(e) + ring.Step(e + n) + ring2.Step(e + n) + ring3.Step(n) + n * 0.6f;
+            var ramp = Math.Min(1f, i / (0.008f * SampleRate)) * (s < b ? 1 : MathF.Exp(-(s - b) / (0.006f * SampleRate)));
+            mix[s] += o * gain * ramp * 0.06f;
+        }
+    }
+
+    /// <summary>A two-pole resonator: an impulse into it rings at its frequency, dying by <paramref name="r"/> a sample.</summary>
+    private sealed class Resonator(float frequency, float r, float gain)
+    {
+        private readonly float _a1 = 2 * r * MathF.Cos(2 * MathF.PI * frequency / SampleRate), _a2 = -r * r;
+        private float _y1, _y2;
+        public float Step(float x)
+        {
+            var y = x * gain + _a1 * _y1 + _a2 * _y2;
+            _y2 = _y1;
+            _y1 = y;
+            return y;
         }
     }
 

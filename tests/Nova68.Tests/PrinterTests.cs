@@ -17,12 +17,13 @@ public class PrinterTests
     private static PrintJob Print(string text) => PrintJob.Print(Encoding.Latin1.GetBytes(text));
 
     [Fact]
-    public void The_printer_strikes_letters_line_by_line_both_ways_at_its_speed_and_feeds_its_pages()
+    public void The_printer_strikes_letters_line_by_line_brings_its_carriage_back_at_its_speed_and_feeds_its_pages()
     {
         var job = Print("HELLO\r\nWORLD\r\n");
         Assert.Equal(2, job.Passes.Count);
-        Assert.True(job.Passes[0].X1 > job.Passes[0].X0);                      // left to right …
-        Assert.True(job.Passes[1].X1 < job.Passes[1].X0);                      // … and back
+        Assert.All(job.Passes, p => Assert.True(p.X1 > p.X0));                 // each left to right …
+        Assert.Single(job.Returns);                                             // … the carriage brought back between
+        Assert.InRange(job.Returns[0].T0, job.Passes[0].T1 - 0.001f, job.Passes[1].T0);
         Assert.All(job.Dots, d => Assert.InRange(d.X, PrintJob.LeftMargin - 0.01f, PrintJob.LeftMargin + 0.5f));
         var line = job.Passes[0];                                               // 80 characters a second
         Assert.InRange(line.T1 - line.T0, 0.4f / PrintJob.HeadSpeed, 0.5f / PrintJob.HeadSpeed);
