@@ -66,7 +66,7 @@ C_RING          equ     241                     ; (5, 3, 0)
         dc.l    icon_pic
         dc.l    0
         dc.l    keep
-        dc.l    APPF_RIGHT
+        dc.l    APPF_RIGHT|APPK_GAMES
 
 ; D0 = what happened, D1, D2, D3 its values → D0 = the answer
 event:  cmp.l   #EV_TICK,d0

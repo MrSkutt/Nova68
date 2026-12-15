@@ -64,7 +64,7 @@ C_SEPARATOR     equ     12
         dc.l    icon_pic
         dc.l    0
         dc.l    0
-        dc.l    APPF_SIZE
+        dc.l    APPF_SIZE|APPK_TOOLS
 
 ; D0 = what happened, D1, D2, D3 its values → D0 = the answer (A0 a path, A1 a line)
 event:  cmp.l   #EV_DRAW,d0

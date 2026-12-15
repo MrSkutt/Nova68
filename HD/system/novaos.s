@@ -270,7 +270,8 @@ MENUS           equ     7                       ; NovaOS's six, and the one an a
 APPS_MENU       equ     5                       ; Apps: those in system/apps, read as it opens
 APP_SLOT        equ     6                       ; (the app's: there when bar_menus is 7)
 APP_GAP         equ     16                      ; the room between NovaOS's menus and the app's
-APPS_MAX        equ     20                      ; the apps the Apps menu lists, at most
+APPS_MAX        equ     40                      ; the apps the Apps menu lists, at most
+KINDS           equ     7                       ; the kinds it sorts them into (APPF_KIND: 1–7)
 ACT_NOAPPS      equ     99                      ; (its item when there are none)
 ACT_APP0        equ     100                     ; its items: an app opened
 
@@ -424,6 +425,8 @@ allocate:
         mulu.w  #MENU_H,d1
         add.l   d1,d0
         move.l  d0,menu_buf
+        add.l   #MENU_BUF_W*MENU_BUF_H,d0
+        move.l  d0,sub_buf                      ; (a submenu beside it)
         add.l   #MENU_BUF_W*MENU_BUF_H,d0
         move.l  d0,dock_buf                     ; the Dock, and the name over it
         moveq   #0,d1
@@ -649,7 +652,7 @@ compose:
         moveq   #0,d4
         bsr     screen_blit
         tst.w   menu_open
-        bmi.s   .flip
+        bmi     .flip
         move.w  menu_left,d0
         addq.w  #3,d0
         move.w  menu_top,d1
@@ -663,6 +666,24 @@ compose:
         move.w  menu_top,d1
         move.w  menu_mw,d2
         move.w  menu_mh,d3
+        move.w  #MENU_BUF_W,d5
+        moveq   #BLT_MASK,d4
+        bsr     screen_blit
+        tst.w   sub_open                        ; its submenu beside it
+        bmi.s   .flip
+        move.w  sub_left,d0
+        addq.w  #3,d0
+        move.w  sub_top,d1
+        addq.w  #4,d1
+        move.w  sub_mw,d2
+        move.w  sub_mh,d3
+        moveq   #C_DESKSHADOW,d4
+        bsr     screen_fill
+        move.l  sub_buf,a1
+        move.w  sub_left,d0
+        move.w  sub_top,d1
+        move.w  sub_mw,d2
+        move.w  sub_mh,d3
         move.w  #MENU_BUF_W,d5
         moveq   #BLT_MASK,d4
         bsr     screen_blit
@@ -1497,6 +1518,7 @@ update_clock:
 open_menu:
         movem.l d0-d7/a0-a2,-(sp)
         clr.w   vol_open
+        move.w  #-1,sub_open                    ; (its submenu shut)
         cmp.w   #APPS_MENU,d0                   ; Apps: those there now
         bne.s   .notapps
         bsr     read_apps
@@ -1548,6 +1570,9 @@ open_menu:
 ; The open menu's items → A2; its size into menu_mw, menu_mh
 measure_menu:
         movem.l d0-d3/a0,-(sp)
+        move.l  menu_list,a2                    ; a submenu's items (sub_measure …)
+        tst.l   a2
+        bne.s   .popup
         move.l  ctx_items,a2                    ; a menu at the pointer: its items
         move.w  menu_open,d0
         cmp.w   #MENUS,d0
@@ -1573,11 +1598,16 @@ measure_menu:
         bra.s   .item
 .text:  add.w   #ITEM_H,d1
         moveq   #0,d3
-        movem.l a0-a1,-(sp)                     ; its name, and its keys after a gap
+        cmp.w   #MENU_SUB,d0                    ; (a submenu: its title, an arrow after it)
+        bne.s   .label
+        move.l  (a0),a0
+        moveq   #16,d3
+.label: movem.l a0-a1,-(sp)                     ; its name, and its keys after a gap
         jsr     menu_label
         lea     line_buf,a0
         bsr     text_width
         add.w   #30,d0
+        add.w   d3,d0
         cmp.w   #APPS_MENU,menu_open            ; (Apps: an icon before it)
         bne.s   .wider
         add.w   #14,d0
@@ -1658,7 +1688,21 @@ render_menu:
         moveq   #C_ACCENT,d4
         bsr     fill_rect
         moveq   #C_WHITE,d2
-.plain: cmp.w   #APP_SLOT,menu_open             ; (an app's items: none)
+.plain: cmp.w   #MENU_SUB,d5                    ; a submenu: its title, an arrow at the right
+        bne.s   .notsub
+        move.l  (a0),a0
+        movem.l d2/a0,-(sp)
+        lea     txt_subarrow,a0
+        move.w  menu_mw,d0
+        sub.w   #18,d0
+        move.w  d6,d1
+        addq.w  #(ITEM_H-FONT_H)/2,d1
+        moveq   #0,d3
+        bsr     draw_text
+        movem.l (sp)+,d2/a0
+        bra.s   .unchecked
+.notsub:
+        cmp.w   #APP_SLOT,menu_open             ; (an app's items: none)
         beq.s   .unchecked
         bsr     checked                         ; the view the front window has: a check by it
         bne.s   .unchecked
@@ -1680,6 +1724,8 @@ render_menu:
         bne.s   .noicon
         cmp.w   #ACT_APP0,d5
         blo.s   .noicon
+        cmp.w   #ACT_APP0+APPS_MAX,d5           ; (a submenu of them: none)
+        bhs.s   .noicon
         movem.l d0-d3/a0-a1,-(sp)
         move.w  d5,d0
         sub.w   #ACT_APP0,d0
@@ -1722,6 +1768,165 @@ render_menu:
         addq.w  #1,d7
         bra     .item
 .done:  movem.l (sp)+,d0-d7/a0-a2
+        rts
+
+; ── Submenus: an item MENU_SUB, its text a menu (its title, its items), opens one beside it ──
+
+; The open menu's item D0 (D1 its action, from menu_item_at): a submenu's opens it beside it, another
+; shuts the one open (none: kept, the pointer on its way to it)
+sub_follow:
+        movem.l d0-d7/a0-a2,-(sp)
+        tst.w   d0
+        bmi     .done
+        cmp.w   #MENU_SUB,d1
+        beq.s   .open
+        tst.w   sub_open
+        bmi     .done
+        move.w  #-1,sub_open
+        st      dirty
+        bra     .done
+.open:  cmp.w   sub_open,d0
+        beq     .done
+        move.w  d0,d7
+        bsr     measure_menu                    ; → A2: the item's place, its menu
+        moveq   #3,d6
+        moveq   #0,d5
+.walk:  move.w  (a2)+,d1
+        move.l  (a2)+,a0
+        cmp.w   d7,d5
+        beq.s   .found
+        moveq   #SEP_H,d2
+        tst.w   d1
+        beq.s   .next
+        moveq   #ITEM_H,d2
+.next:  add.w   d2,d6
+        addq.w  #1,d5
+        bra.s   .walk
+.found: addq.l  #4,a0                           ; (after its title)
+        move.l  a0,sub_items
+        move.w  d7,sub_open
+        move.w  #-1,sub_hover
+        bsr     sub_render                      ; (its size too)
+        move.w  menu_left,d0                    ; at the menu's right, or its left where there is
+        add.w   menu_mw,d0                      ; no room
+        subq.w  #4,d0
+        move.w  d0,d1
+        add.w   sub_mw,d1
+        addq.w  #3,d1
+        cmp.w   scr_w,d1
+        ble.s   .xok
+        move.w  menu_left,d0
+        sub.w   sub_mw,d0
+        addq.w  #4,d0
+        bpl.s   .xok
+        moveq   #0,d0
+.xok:   move.w  d0,sub_left
+        move.w  menu_top,d0                     ; level with its item
+        add.w   d6,d0
+        subq.w  #3,d0
+        move.w  d0,d1
+        add.w   sub_mh,d1
+        addq.w  #4,d1
+        cmp.w   scr_h,d1
+        ble.s   .yok
+        move.w  scr_h,d0
+        sub.w   sub_mh,d0
+        subq.w  #4,d0
+        cmp.w   #MENU_H,d0
+        bge.s   .yok
+        moveq   #MENU_H,d0
+.yok:   move.w  d0,sub_top
+        st      dirty
+.done:  movem.l (sp)+,d0-d7/a0-a2
+        rts
+
+; Z set if the pointer (mouse_x, mouse_y) is on the open submenu
+in_sub: movem.l d0-d1,-(sp)
+        tst.w   sub_open
+        bmi.s   .no
+        move.w  mouse_x,d0
+        sub.w   sub_left,d0
+        bmi.s   .no
+        cmp.w   sub_mw,d0
+        bhs.s   .no
+        move.w  mouse_y,d1
+        sub.w   sub_top,d1
+        bmi.s   .no
+        cmp.w   sub_mh,d1
+        bhs.s   .no
+        cmp.w   d0,d0
+        bra.s   .done
+.no:    moveq   #1,d0
+.done:  movem.l (sp)+,d0-d1
+        rts
+
+; The pointer on the submenu: its item under it lit (and its own in the menu) → Z set; Z clear if
+; it is not on it
+sub_hover_check:
+        bsr     in_sub
+        bne.s   .out
+        movem.l d0-d1,-(sp)
+        bsr     sub_item_at
+        cmp.w   sub_hover,d0
+        beq.s   .lit
+        move.w  d0,sub_hover
+        bsr     sub_render
+        st      dirty
+.lit:   move.w  sub_open,d0                     ; (its item in the menu kept lit)
+        cmp.w   menu_hover,d0
+        beq.s   .same
+        move.w  d0,menu_hover
+        bsr     render_menu
+        st      dirty
+.same:  movem.l (sp)+,d0-d1
+        cmp.w   d0,d0                           ; (Z set)
+.out:   rts
+
+; The submenu's item at the pointer → D0 its index (−1 none), D1 its action
+sub_item_at:
+        movem.l d2-d3,-(sp)
+        bsr     sub_swap
+        move.w  mouse_x,d0
+        move.w  mouse_y,d1
+        bsr     menu_item_at
+        bsr     sub_swap
+        movem.l (sp)+,d2-d3
+        rts
+
+; The submenu drawn into sub_buf (its size into sub_mw, sub_mh)
+sub_render:
+        bsr     sub_swap
+        bsr     render_menu
+        bra     sub_swap
+
+; The menu's place, size, buffer and item lit swapped with the submenu's, its items made those
+; measure_menu reads (and back again)
+sub_swap:
+        movem.l d0,-(sp)
+        move.l  menu_buf,d0
+        move.l  sub_buf,menu_buf
+        move.l  d0,sub_buf
+        move.w  menu_left,d0
+        move.w  sub_left,menu_left
+        move.w  d0,sub_left
+        move.w  menu_top,d0
+        move.w  sub_top,menu_top
+        move.w  d0,sub_top
+        move.w  menu_mw,d0
+        move.w  sub_mw,menu_mw
+        move.w  d0,sub_mw
+        move.w  menu_mh,d0
+        move.w  sub_mh,menu_mh
+        move.w  d0,sub_mh
+        move.w  menu_hover,d0
+        move.w  sub_hover,menu_hover
+        move.w  d0,sub_hover
+        tst.l   menu_list
+        bne.s   .back
+        move.l  sub_items,menu_list
+        bra.s   .done
+.back:  clr.l   menu_list
+.done:  movem.l (sp)+,d0
         rts
 
 ; The item of the open menu at the mouse (D0, D1 on the screen) → D0 = its index, or −1; D1 = its action
@@ -4391,19 +4596,126 @@ read_apps:
         bhi.s   .capital
         sub.b   #32,(a1)
 .capital:
-        move.w  d3,d0                           ; its item
-        add.w   #ACT_APP0,d0
-        move.w  d0,(a2)+
-        move.l  d2,(a2)+
+        bsr     app_kind                        ; its kind (APPF_KIND), from its header
+        lea     apps_kinds,a1
+        move.b  d0,(a1,d3.w)
         addq.w  #1,d3
         bra     .entry
 .listed:
         tst.w   d3                              ; none: an item that says so
-        bne.s   .end
+        bne.s   .some
         move.w  #ACT_NOAPPS,(a2)+
         move.l  #txt_noapps,(a2)+
+        bra     .end
+.some:  moveq   #1,d4                           ; each kind with apps: a submenu of them
+.kind:  lea     kind_menus,a1
+        move.w  d4,d0
+        mulu.w  #KIND_MENU,d0
+        add.l   d0,a1
+        move.l  a1,a0
+        move.w  d4,d0
+        subq.w  #1,d0
+        lsl.w   #2,d0
+        lea     kind_titles,a1
+        move.l  (a1,d0.w),(a0)+                 ; its title
+        moveq   #0,d1
+        moveq   #0,d2                           ; (how many in it)
+.app:   cmp.w   d3,d1
+        bhs.s   .kinded
+        lea     apps_kinds,a1
+        cmp.b   (a1,d1.w),d4
+        bne.s   .other
+        bsr     app_item                        ; app D1 at A0
+        addq.w  #1,d2
+.other: addq.w  #1,d1
+        bra.s   .app
+.kinded:
+        move.w  #-1,(a0)
+        tst.w   d2
+        beq.s   .nokind
+        move.w  #MENU_SUB,(a2)+
+        lea     kind_menus,a1
+        move.w  d4,d0
+        mulu.w  #KIND_MENU,d0
+        add.l   d0,a1
+        move.l  a1,(a2)+
+.nokind:
+        addq.w  #1,d4
+        cmp.w   #KINDS,d4
+        bls.s   .kind
+        moveq   #0,d1                           ; those of no kind: after them, a line between
+        moveq   #0,d2
+.loose: cmp.w   d3,d1
+        bhs.s   .end
+        lea     apps_kinds,a1
+        tst.b   (a1,d1.w)
+        bne.s   .nextloose
+        tst.w   d2
+        bne.s   .item
+        cmp.l   #apps_items,a2                  ; (a line, if there are submenus above)
+        beq.s   .item
+        clr.w   (a2)+
+        clr.l   (a2)+
+.item:  move.l  a2,a0
+        bsr     app_item
+        move.l  a0,a2
+        addq.w  #1,d2
+.nextloose:
+        addq.w  #1,d1
+        bra.s   .loose
 .end:   move.w  #-1,(a2)
         movem.l (sp)+,d0-d4/a0-a2
+        rts
+
+; App D1 of the Apps menu as an item at A0 (A0 after it)
+app_item:
+        move.l  d0,-(sp)
+        move.w  d1,d0
+        add.w   #ACT_APP0,d0
+        move.w  d0,(a0)+
+        move.w  d1,d0
+        mulu.w  #32,d0
+        add.l   #apps_names,d0
+        move.l  d0,(a0)+
+        move.l  (sp)+,d0
+        rts
+
+; → D0: the kind of the app types_info+8 names (in system/apps/), APPF_KIND's 1–7, 0 none
+app_kind:
+        movem.l d1-d4/a0-a1,-(sp)
+        lea     app_found,a1                    ; its path, from the drive's top
+        move.b  #'/',(a1)+
+        lea     apps_dir,a0
+        bsr     copy_str
+        lea     types_info+8,a0
+        bsr     copy_str
+        moveq   #0,d3
+        lea     app_found,a0
+        moveq   #MODE_READ,d1
+        rom     ROM_OPEN
+        tst.l   d0
+        bmi.s   .done
+        move.l  d0,d4
+        move.l  d4,d1
+        lea     app_peek,a0
+        moveq   #28+APP_FLAGS+4,d2              ; its header, and the app's
+        rom     ROM_READ
+        cmp.l   d2,d0
+        bne.s   .close
+        cmp.w   #$601A,app_peek
+        bne.s   .close
+        cmp.l   #"NAPP",app_peek+28
+        bne.s   .close
+        move.l  app_peek+28+APP_FLAGS,d3
+        lsr.l   #8,d3
+        and.l   #15,d3
+        cmp.l   #KINDS,d3
+        bls.s   .close
+        moveq   #0,d3
+.close: move.l  d4,d1
+        rom     ROM_CLOSE
+.done:  move.l  d3,d0
+        movem.l (sp)+,d1-d4/a0-a1
         rts
 
 ; The app D0 of the Apps menu: its window in front, if it is open, or opened
@@ -6586,7 +6898,10 @@ handle_mouse:
 .hover: bsr     dock_hover_check                ; over the Dock: the name of the icon
         tst.w   menu_open                       ; a menu open: what is under the pointer
         bmi     .done
+        bsr     sub_hover_check                 ; (in its submenu: that one's)
+        beq     .done
         bsr     menu_item_at
+        bsr     sub_follow                      ; (a submenu's item: it opens beside it)
         cmp.w   menu_hover,d0
         beq     .done
         move.w  d0,menu_hover
@@ -7151,7 +7466,7 @@ press:  movem.l d0-d7/a0-a3,-(sp)
         move.w  mouse_y,d1
         ; a menu open: an item does its work, anywhere else closes it
         tst.w   menu_open
-        bmi.s   .nomenu
+        bmi     .nomenu
         cmp.w   #MENU_H,d1
         bge.s   .inmenu
         bsr     menu_title_at
@@ -7162,7 +7477,13 @@ press:  movem.l d0-d7/a0-a3,-(sp)
         bsr     open_menu
         bra     .done
 .inmenu:
-        bsr     menu_item_at
+        bsr     in_sub                          ; in the submenu: its item
+        bne.s   .main
+        bsr     sub_item_at
+        bra.s   .notvolume
+.main:  bsr     menu_item_at
+        cmp.w   #MENU_SUB,d1                    ; a submenu's own item: it stays open
+        beq     .done
         cmp.w   #ACT_VOLUME,d1                  ; the volume's slider: set, and held
         bne.s   .notvolume
         jsr     volume_at_pointer
@@ -7628,8 +7949,14 @@ context_release:
         bmi.s   .done
         move.w  mouse_x,d0
         move.w  mouse_y,d1
-        bsr     menu_item_at                    ; → D0 the item, D1 its action
-        tst.w   d0
+        bsr     in_sub                          ; (in its submenu: that one's item)
+        bne.s   .main
+        bsr     sub_item_at
+        bra.s   .item
+.main:  bsr     menu_item_at                    ; → D0 the item, D1 its action
+        cmp.w   #MENU_SUB,d1
+        beq.s   .done
+.item:  tst.w   d0
         bmi.s   .done
         move.w  d1,d2
         beq.s   .done
@@ -10430,7 +10757,7 @@ render_alert:
         moveq   #TITLE_H,d1
         move.w  W_W(a3),d2
         move.w  W_H(a3),d3
-        bsr     set_clip
+        jsr     set_clip
         cmp.w   #ALERT_BUILD,W_VIEW(a3)
         beq     .build
         lea     icons+(I_TRASHFULL*1024),a0
@@ -10438,19 +10765,19 @@ render_alert:
         moveq   #TITLE_H+14,d1
         moveq   #32,d2
         moveq   #32,d3
-        bsr     draw_pic
+        jsr     draw_pic
         lea     txt_ask1,a0
         moveq   #70,d0
         moveq   #TITLE_H+16,d1
         moveq   #C_TEXT,d2
         moveq   #1,d3
-        bsr     draw_text
+        jsr     draw_text
         lea     txt_ask2,a0
         moveq   #70,d0
         moveq   #TITLE_H+32,d1
         moveq   #C_TEXTDIM,d2
         moveq   #0,d3
-        bsr     draw_text
+        jsr     draw_text
 .buttons:
         moveq   #0,d5                           ; Cancel or Show Line, plain
         bsr     alert_button
@@ -10467,7 +10794,7 @@ render_alert:
         moveq   #TITLE_H+14,d1
         moveq   #32,d2
         moveq   #32,d3
-        bsr     draw_pic
+        jsr     draw_pic
         lea     build_src,a0                    ; "name could not be built"
         move.l  a0,a2
 .last:  move.b  (a0)+,d0
@@ -10491,7 +10818,7 @@ render_alert:
         moveq   #70,d0
         moveq   #TITLE_H+16,d1
         moveq   #C_TEXT,d2
-        bsr     draw_text
+        jsr     draw_text
         lea     build_msg+4,a2                  ; the errors, a line each, as many as there is room for
         moveq   #TITLE_H+34,d7
         moveq   #3,d6
@@ -10517,7 +10844,7 @@ render_alert:
         moveq   #70,d0
         move.w  d7,d1
         moveq   #C_TEXTDIM,d2
-        bsr     draw_text
+        jsr     draw_text
         add.w   #14,d7
         subq.w  #1,d6
         bne.s   .error
@@ -10549,7 +10876,7 @@ alert_button:
         movem.l d0-d4/a0,-(sp)
         bsr     alert_place
         moveq   #C_BUTTONEDGE,d4
-        bsr     fill_rect
+        jsr     fill_rect
         addq.w  #1,d0
         addq.w  #1,d1
         subq.w  #2,d2
@@ -10558,7 +10885,7 @@ alert_button:
         cmp.w   #1,d5
         bne.s   .face
         moveq   #C_ACCENT,d4
-.face:  bsr     fill_rect
+.face:  jsr     fill_rect
         subq.w  #1,d0
         subq.w  #1,d1
         addq.w  #2,d2
@@ -10582,7 +10909,7 @@ alert_button:
         cmp.w   #1,d5
         bne.s   .plain
         moveq   #1,d3
-.plain: bsr     text_width
+.plain: jsr     text_width
         neg.w   d0
         add.w   d4,d0
         asr.w   #1,d0
@@ -10592,7 +10919,7 @@ alert_button:
         cmp.w   #1,d5
         bne.s   .col
         moveq   #C_WHITE,d2
-.col:   bsr     draw_text
+.col:   jsr     draw_text
         movem.l (sp)+,d0-d4/a0
         rts
 
@@ -14102,6 +14429,17 @@ txt_textname:   dc.b    "a.txt",0               ; (its app opens texts)
 ext_n68i:       dc.b    "n68i",0
 ext_n68s:       dc.b    "n68s",0
 apps_dir:       dc.b    "system/apps/",0        ; the apps that open files (APP_TYPES)
+txt_subarrow:   dc.b    ">",0
+txt_k_develop:  dc.b    "Development",0         ; the Apps menu's kinds (APPF_KIND 1–7)
+txt_k_graphics: dc.b    "Graphics",0
+txt_k_music:    dc.b    "Music",0
+txt_k_internet: dc.b    "Internet",0
+txt_k_games:    dc.b    "Games",0
+txt_k_tools:    dc.b    "Tools",0
+txt_k_system:   dc.b    "System",0
+        even
+kind_titles:    dc.l    txt_k_develop,txt_k_graphics,txt_k_music,txt_k_internet,txt_k_games
+                dc.l    txt_k_tools,txt_k_system
 find_app_path:  dc.b    "system/apps/find.app",0
 txt_drive:      dc.b    "Nova HD",0
 txt_about_title:
@@ -14139,7 +14477,7 @@ nos_info:   ds.b    NI_LIST+(MAX_WIN*WI_SIZE)   ; NovaOS's information for apps 
 app_mem:    ds.l    1                           ; the apps' rooms …
 app_pool:   ds.l    1                           ; … and their size: all the RAM NovaOS does not take
 app_path:   ds.b    PATH_MAX+2
-app_peek:   ds.l    16                          ; a program's header and its first long: "NAPP"?
+app_peek:   ds.l    18                          ; a program's header and the app's to its flags
 doc_path:   ds.b    PATH_MAX+2                  ; a file given to an app (EV_FILE)
 app_found:  ds.b    PATH_MAX+2
 app_a1:     ds.l    1                           ; an app's A1 as it answered (APP_LINE's line)
@@ -14150,7 +14488,20 @@ bar_app:    ds.l    1                           ; the menu of the app in front i
 bar_menus:  ds.w    1                           ; the menus in the bar: NovaOS's 4, and the app's
 app_opened: ds.w    1                           ; the window open_app opened, or −1                  ; the app that opens a file ("/system/apps/…")
 types_info: ds.b    ENTRY                       ; (an entry of system/apps/)
-apps_items: ds.b    (APPS_MAX+1)*6+2            ; the Apps menu's items: action.w, text.l; −1 after
+apps_items: ds.b    (APPS_MAX+KINDS+2)*6+2      ; the Apps menu's items: action.w, text.l; −1 after
+apps_kinds: ds.b    APPS_MAX                    ; each app's kind (APPF_KIND), 0 none
+KIND_MENU   equ     4+(APPS_MAX*6)+2
+kind_menus: ds.b    (KINDS+1)*KIND_MENU         ; a submenu for each kind: its title, its apps
+        even
+sub_buf:    ds.l    1                           ; a submenu open beside the menu: drawn here …
+sub_items:  ds.l    1                           ; … its items …
+menu_list:  ds.l    1                           ; (while it is drawn or looked at: its items)
+sub_open:   ds.w    1                           ; … the menu's item it is for (−1 none) …
+sub_left:   ds.w    1                           ; … its place and size …
+sub_top:    ds.w    1
+sub_mw:     ds.w    1
+sub_mh:     ds.w    1
+sub_hover:  ds.w    1                           ; … and its item under the pointer
 apps_files: ds.b    APPS_MAX*32                 ; its apps' files …
 apps_names: ds.b    APPS_MAX*32                 ; … and their names, as it shows them
 icon_path:  ds.b    PATH_MAX+2                  ; (an app whose icon is wanted: "/…")

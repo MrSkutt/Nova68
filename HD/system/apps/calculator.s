@@ -35,7 +35,7 @@ ENTRY_MAX       equ     DIGITS+3                ; a number typed: its digits, a 
         dc.l    icon_pic                        ; its icon (make_assets.py draws it)
         dc.l    0                               ; no menu of its own
         dc.l    0                               ; nothing kept for it
-        dc.l    0                               ; its window keeps its size
+        dc.l    APPK_TOOLS                               ; its window keeps its size
 
 ; D0 = what happened, D1, D2, D3 its values → D0 = the answer
 event:  cmp.l   #EV_DRAW,d0

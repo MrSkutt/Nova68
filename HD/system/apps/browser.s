@@ -43,7 +43,7 @@ K_URL           equ     4                       ; in the keep block: the address
         dc.l    icon_pic
         dc.l    0
         dc.l    keep
-        dc.l    APPF_SIZE|APPF_RIGHT
+        dc.l    APPF_SIZE|APPF_RIGHT|APPK_INTERNET
 
 ; D0 = what happened, D1, D2, D3 its values → D0 = the answer
 event:  tst.w   fs_on                           ; the file sheet open: it first (files.s)
