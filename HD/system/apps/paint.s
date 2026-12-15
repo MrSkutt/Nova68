@@ -86,6 +86,9 @@ M_NEW1          equ     5                       ; … to M_NEW1+4
 M_ZOOMIN        equ     10
 M_ZOOMOUT       equ     11
 M_CLEAR         equ     12
+M_PRINT         equ     13
+KEY_P           equ     $13
+PRN_W           equ     576                     ; the printer's line: 8 inches at 72 dots an inch
 
 ; The file sheet (files.s): what it is for
 B_SAVE          equ     1
@@ -1620,6 +1623,8 @@ key:    move.l  d3,d4
 .nots:  moveq   #M_OPEN,d1
         cmp.w   #KEY_O,d0
         beq     menu_chosen
+        cmp.w   #KEY_P,d0                       ; P: printed
+        beq     print_picture
         bra     none
 
 ; The question's keys: Return saves, Esc cancels
@@ -1711,6 +1716,8 @@ menu_chosen:
         moveq   #B_EXPORT,d0
         bra     open_bar
 .notexport:
+        cmp.w   #M_PRINT,d1
+        beq     print_picture
         cmp.w   #M_OPEN,d1
         bne.s   .notopen
         move.w  #A_OPEN,d0
@@ -2274,6 +2281,162 @@ make_crc_table:
 
 ; ── Small things ───────────────────────────────────────────────────────────
 
+; Print: the picture on the machine's printer, as its dots: a 4 × 4 ordered dither of its lightness
+; (the see-through as white), 72 dots an inch either way (ESC * 5), a band of 8 rows a line; every
+; second pixel (or third …) if it is wider than the line. Its name bold above it. The printout is
+; opened, so that the Printer shows it printed
+print_picture:
+        movem.l d1-d7/a0-a4,-(sp)
+        lea     VID+VID_PALETTE,a0              ; each colour's lightness (77 R + 150 G + 29 B)
+        lea     lum,a1
+        moveq   #0,d7
+.lum:   move.l  (a0)+,d0
+        tst.w   d7
+        bne.s   .colour
+        move.b  #255,(a1)+                      ; (0: see-through, white)
+        bra.s   .nextc
+.colour:
+        moveq   #0,d1
+        move.b  d0,d1
+        mulu.w  #29,d1
+        move.l  d1,d2
+        lsr.l   #8,d0
+        moveq   #0,d1
+        move.b  d0,d1
+        mulu.w  #150,d1
+        add.l   d1,d2
+        lsr.l   #8,d0
+        moveq   #0,d1
+        move.b  d0,d1
+        mulu.w  #77,d1
+        add.l   d1,d2
+        lsr.l   #8,d2
+        move.b  d2,(a1)+
+.nextc: addq.w  #1,d7
+        cmp.w   #256,d7
+        blo.s   .lum
+        moveq   #0,d6                           ; the step: 1 + (width − 1) / the line
+        move.w  pw,d6
+        subq.l  #1,d6
+        divu.w  #PRN_W,d6
+        addq.w  #1,d6
+        and.l   #$FFFF,d6
+        moveq   #0,d0                           ; what is printed: its width and height
+        move.w  pw,d0
+        divu.w  d6,d0
+        and.l   #$FFFF,d0
+        move.l  d0,out_w
+        moveq   #0,d0
+        move.w  ph,d0
+        divu.w  d6,d0
+        and.l   #$FFFF,d0
+        move.l  d0,out_h
+        move.l  fbuf,a1                         ; its name, bold, above it
+        lea     prn_head,a0
+        bsr     copy
+        bsr     print_name                      ; → A0
+        bsr     copy
+        lea     prn_title,a0
+        bsr     copy
+        move.l  pic,a2
+        lea     lum,a3
+        moveq   #0,d3                           ; the band's first row
+.band:  cmp.l   out_h,d3
+        bhs     .bands
+        lea     prn_band,a0                     ; ESC * 5 and its columns
+        bsr     copy
+        move.l  out_w,d0
+        move.b  d0,(a1)+
+        lsr.w   #8,d0
+        move.b  d0,(a1)+
+        moveq   #0,d2                           ; the column
+        sub.l   a4,a4                           ; (its x in the picture)
+.col:   cmp.l   out_w,d2
+        bhs.s   .colsdone
+        moveq   #0,d0                           ; its 8 pins, the top bit 7
+        moveq   #0,d1
+.row:   move.l  d3,d7
+        add.l   d1,d7
+        cmp.l   out_h,d7
+        bhs.s   .blank
+        mulu.l  d6,d7                           ; (its row in the picture)
+        mulu.w  pw,d7
+        lea     (a2,d7.l),a0
+        add.l   a4,a0
+        moveq   #0,d4
+        move.b  (a0),d4
+        move.b  (a3,d4.w),d4                    ; its lightness …
+        move.l  d1,d5
+        and.w   #3,d5
+        lsl.w   #2,d5
+        move.l  d2,d7
+        and.w   #3,d7
+        add.w   d7,d5
+        lea     bayer,a0
+        moveq   #0,d7
+        move.b  (a0,d5.w),d7
+        cmp.w   d7,d4                           ; … under its threshold: a dot
+        bhs.s   .blank
+        moveq   #7,d7
+        sub.w   d1,d7
+        bset    d7,d0
+.blank: addq.w  #1,d1
+        cmp.w   #8,d1
+        blo.s   .row
+        move.b  d0,(a1)+
+        addq.l  #1,d2
+        add.l   d6,a4
+        bra.s   .col
+.colsdone:
+        move.b  #13,(a1)+
+        move.b  #10,(a1)+
+        addq.l  #8,d3
+        bra     .band
+.bands: lea     prn_tail,a0
+        bsr     copy
+        move.l  fbuf,HOST+HOST_ARG0
+        move.l  a1,d0
+        sub.l   fbuf,d0
+        move.l  d0,HOST+HOST_ARG1
+        move.l  #HOST_PRNWRITE,HOST+HOST_CMD
+        bsr     print_name
+        move.l  a0,HOST+HOST_ARG0               ; printed under its name
+        move.l  #prn_path,HOST+HOST_ARG1
+        move.l  #HOST_PRNEND,HOST+HOST_CMD
+        tst.l   HOST+HOST_RESULT
+        bmi.s   .none
+        lea     prn_path,a0                     ; its .prn beside the PDF: opened, in the Printer
+.end:   tst.b   (a0)+
+        bne.s   .end
+        move.b  #'n',-2(a0)
+        move.b  #'r',-3(a0)
+        move.b  #'p',-4(a0)
+        lea     prn_path,a0
+        movem.l (sp)+,d1-d7/a0-a4
+        lea     prn_path,a0
+        move.l  #APP_OPEN|APP_RELOAD|APP_REDRAW,d0
+        rts
+.none:  movem.l (sp)+,d1-d7/a0-a4
+        bra     redraw
+
+; → A0: the picture's name (its file's, or "Picture")
+print_name:
+        lea     keep,a0
+        move.l  a1,-(sp)
+        move.l  a0,a1
+.find:  tst.b   (a0)
+        beq.s   .found
+        cmp.b   #'/',(a0)+
+        bne.s   .find
+        move.l  a0,a1
+        bra.s   .find
+.found: move.l  a1,a0
+        move.l  (sp)+,a1
+        tst.b   (a0)
+        bne.s   .done
+        lea     txt_picture_name,a0
+.done:  rts
+
 ; Its title: its file's name, a star after it when it has changes
 make_title:
         movem.l d0/a0-a1,-(sp)
@@ -2414,6 +2577,8 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_open
         dc.w    M_EXPORT
         dc.l    txt_m_export
+        dc.w    M_PRINT
+        dc.l    txt_m_print
         dc.w    0
         dc.l    0
         dc.w    M_NEW1
@@ -2455,6 +2620,14 @@ txt_m_save:     dc.b    "Save",9,"Cmd+S",0
 txt_m_saveas:   dc.b    "Save As",9,"Shift+Cmd+S",0
 txt_m_open:     dc.b    "Open",9,"Cmd+O",0
 txt_m_export:   dc.b    "Export PNG",0
+txt_m_print:    dc.b    "Print",9,"Cmd+P",0
+txt_picture_name: dc.b  "Picture",0
+prn_head:       dc.b    27,"@",27,"E",0
+prn_title:      dc.b    27,"F",13,10,13,10,27,"3",24,0          ; (bands 8/72 inch apart)
+prn_band:       dc.b    27,"*",5,0                              ; (72 dots an inch, 8 pins)
+prn_tail:       dc.b    27,"2",13,10,12,0
+; The thresholds of a 4 × 4 ordered dither (Bayer's), as lightness 0–255
+bayer:          dc.b    8,136,40,168,200,72,232,104,56,184,24,152,248,120,216,88
 txt_m_new1:     dc.b    "New Picture 320 x 180",0
 txt_m_new2:     dc.b    "New Picture 640 x 360",0
 txt_m_new3:     dc.b    "New Sprite 64 x 64",0
@@ -2505,6 +2678,10 @@ tool_pics:      incbin  "paint_tools.bin"
         bss
 
 keep:           ds.b    APP_KEEPSIZE            ; what NovaOS keeps: its file's path first, its view
+prn_path:       ds.b    264                     ; its printout's path
+lum:            ds.b    256                     ; (printing: each colour's lightness)
+out_w:          ds.l    1                       ; (… and what is printed: its width, height)
+out_h:          ds.l    1
 pic:            ds.l    1                       ; the picture (in room) …
 undo_mem:       ds.l    1                       ; … the steps to undo …
 fbuf:           ds.l    1                       ; … a file read or written …

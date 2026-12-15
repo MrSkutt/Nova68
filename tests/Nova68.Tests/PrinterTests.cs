@@ -140,14 +140,14 @@ public class PrinterTests
         return dir;
     }
 
-    private static Machine Boot(string dir, string? program, List<string> loaded)
+    private static Machine Boot(string dir, string? program, List<string> loaded, Action<uint>? at = null)
     {
         var m = new Machine();
         m.LoadRom(SystemRom.Load());
         m.Host.Mount(dir);
         m.Host.Printer = new DotMatrixPrinter();
         m.Host.BootPath = program;
-        m.Host.AppLoaded += (path, _) => loaded.Add(path);
+        m.Host.AppLoaded += (path, where) => { loaded.Add(path); at?.Invoke(where); };
         m.Reset();
         for (var i = 0; i < 90; i++) m.RunFrame();
         return m;
@@ -158,6 +158,39 @@ public class PrinterTests
         void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
         m.Input.KeyDown(0xE3); Frames(2); m.Input.KeyDown(0x13); Frames(3); m.Input.KeyUp(0x13); Frames(2); m.Input.KeyUp(0xE3);
         Frames(30);
+    }
+
+    [Fact]
+    public void Paint_prints_its_picture_as_dots_dithered_72_an_inch()
+    {
+        var dir = Drive(["paint", "printer"]);
+        try
+        {
+            var loaded = new List<string>();
+            uint app = 0;
+            using (var m = Boot(dir, "system/apps/paint.app", loaded, a => { if (app == 0) app = a; }))
+            {
+                var options = new Nova68.Assembler.AssemblerOptions();
+                options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
+                var sym = Nova68.Assembler.M68kAssembler.AssembleFile(Path.Combine(Root(), "HD", "system", "apps", "paint.s"), options).Symbols;
+                var pic = m.Bus.Read32(app + (uint)sym["pic"]);
+                var w = m.Bus.Read16(app + (uint)sym["pw"]);
+                Assert.Equal(320, w);
+                for (var y = 0; y < 20; y++)                            // a black block, 40 × 20, at 10,4
+                    for (var x = 0; x < 40; x++) m.Bus.Write8(pic + (uint)((4 + y) * w + 10 + x), 76);
+                CmdP(m);
+            }
+            var prn = File.ReadAllBytes(Path.Combine(dir, "Printouts", "Picture.prn"));
+            Assert.Contains("Picture", Encoding.Latin1.GetString(prn));
+            Assert.True(File.Exists(Path.Combine(dir, "Printouts", "Picture.pdf")));
+            Assert.Contains("/system/apps/printer.app", loaded);
+            var job = PrintJob.Print(prn);
+            var dots = job.Dots.Where(d => d.Y > 0.7f).ToList();       // (below its name)
+            Assert.Equal(40 * 20, dots.Count);                          // black: every dot, the white none
+            Assert.Equal(39 / 72f, dots.Max(d => d.X) - dots.Min(d => d.X), 3);
+            Assert.Equal(19 / 72f, dots.Max(d => d.Y) - dots.Min(d => d.Y), 3);
+        }
+        finally { Directory.Delete(dir, true); }
     }
 
     [Fact]

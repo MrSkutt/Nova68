@@ -138,7 +138,7 @@ public sealed class PrintJob
             case 'Y': return Graphics(d, i + 1, 120);
             case 'Z': return Graphics(d, i + 1, 240);
             case '*':
-                var dpi = arg1 switch { 0 => 60, 1 or 2 => 120, 3 => 240, 4 => 80, 6 => 90, _ => 60 };
+                var dpi = arg1 switch { 0 => 60, 1 or 2 => 120, 3 => 240, 4 => 80, 5 => 72, 6 => 90, _ => 60 };
                 return Graphics(d, i + 2, dpi);
             default: return i + 1;
         }
