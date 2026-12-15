@@ -5,6 +5,8 @@
 ### NovaOS and its apps
 
 - The Printer looks like a printer: the platen's knob seen from the front as on the real ones, a ribbed cylinder out of the case's right side whose ribs roll past as the paper goes (and that is dragged to pull the paper back); the case narrower than the view, with a NOVA DMP-68 badge and POWER and ON LINE lamps, ON LINE lit while it prints.
+- The right button (or Ctrl+click) in more apps, a menu at the pointer: the editor (Undo, Redo, Cut, Copy, Paste, Select All, Find; the cursor put where it is pressed), Paint (Undo, Redo, Take This Colour, a Tool submenu, Zoom In and Out), Archives (Extract, Extract All, Select All; Make Zip and Clear for files gathered), To Do (Mark Done or Not Done, Edit, Move Up and Down, Delete; Clear Done and Print below the rows), the Calendar (New Event and Go to Today on a day, Remove on an event) and the terminal (Paste, Clear, Commands).
+- NovaOS: an app's `APP_POPUP|APP_REDRAW` opens its menu: drawing the window again no longer lost the menu's items.
 - To Do sees its file changed on the drive while its window is in front (each second, nothing being typed) and reads it again, instead of writing its old list over it later; a task added with no row chosen goes at the end of the first part.
 
 ## 0.7.0 (preview)

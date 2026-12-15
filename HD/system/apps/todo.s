@@ -10,7 +10,9 @@
 ; the end of the first part, before its second heading), "# …" as a heading. A click on a task's box ticks it; a click on a row chooses it, Up
 ; and Down too; a double-click (or Return with nothing typed) edits its text in the field, Return
 ; keeps it, Esc not. Space ticks the row chosen, Backspace (nothing typed) takes it away, Cmd+Up
-; and Cmd+Down move it. Clear Done takes away the tasks done.
+; and Cmd+Down move it. Clear Done takes away the tasks done. The right button (or Ctrl+click) on
+; a row chooses it and has a menu: Mark Done (or Not Done), Edit, Move Up, Move Down and Delete;
+; below the rows, Clear Done and Print.
 ;
 ; Build:  rmac -p -m68040 -i../../../sdk -o todo.app todo.s
 
@@ -62,7 +64,7 @@ C_GREEN         equ     24
         dc.l    icon_pic
         dc.l    menu
         dc.l    keep
-        dc.l    APPF_SIZE|APPF_DOCS|APPK_TOOLS
+        dc.l    APPF_SIZE|APPF_DOCS|APPF_RIGHT|APPK_TOOLS
 
 ; D0 = what happened, D1, D2, D3 its values → D0 = the answer
 event:  cmp.l   #EV_DRAW,d0
@@ -76,7 +78,7 @@ event:  cmp.l   #EV_DRAW,d0
         cmp.l   #EV_SCROLL,d0
         beq     wheel
         cmp.l   #EV_MENU,d0
-        beq     print_list
+        beq     menu_chosen
         cmp.l   #EV_FILE,d0
         beq     file
         cmp.l   #EV_OPEN,d0
@@ -781,6 +783,8 @@ clear_place:
 press:  move.l  d1,d5
         move.l  d2,d6
         move.w  d3,mods
+        btst    #5,d3                           ; the right button (MOD_RIGHT): its menu
+        bne     right_press
         bsr     add_place
         rom     ROM_GUIHIT
         tst.l   d0
@@ -830,6 +834,78 @@ press:  move.l  d1,d5
 .nothing:
         move.w  #-1,sel                         ; (below the last: none chosen)
         bra     redraw
+
+; The right button (or Ctrl+click): on a row, it chosen and its menu (Mark Done or Not Done, Edit,
+; Move Up and Down, Delete); below them the list's (Clear Done, Print)
+right_press:
+        lea     popup_list,a0
+        move.l  d6,d1
+        sub.l   #BAR_H+2,d1
+        bmi.s   .popup
+        divu.w  #ROW_H,d1
+        bsr     room_rows                       ; → D0
+        cmp.w   d0,d1
+        bhs.s   .popup
+        add.w   top,d1
+        cmp.w   n_items,d1
+        bhs.s   .popup
+        move.w  d1,sel
+        move.w  d1,d0
+        bsr     item_ptr
+        lea     popup_head,a0
+        cmp.b   #K_TASK,I_KIND(a3)
+        bne.s   .popup
+        lea     popup_open,a0
+        tst.b   I_DONE(a3)
+        beq.s   .popup
+        lea     popup_done,a0
+.popup: move.l  #APP_POPUP|APP_REDRAW,d0
+        rts
+
+; An item of a menu chosen (D1): Print the menu bar's, the rest those at the pointer
+menu_chosen:
+        cmp.w   #M_PRINT,d1
+        beq     print_list
+        cmp.w   #M_CLEAR,d1
+        bne.s   .notclear
+        bsr     clear_done
+        bra     redraw
+.notclear:
+        move.w  sel,d0
+        bmi     none
+        bsr     item_ptr
+        cmp.w   #M_TICK,d1
+        bne.s   .nottick
+        not.b   I_DONE(a3)
+        and.b   #1,I_DONE(a3)
+        bsr     save
+        bra     redraw
+.nottick:
+        cmp.w   #M_EDIT,d1
+        bne.s   .notedit
+        clr.b   field
+        bsr     edit_row
+        bra     redraw
+.notedit:
+        cmp.w   #M_DELETE,d1
+        bne.s   .notdel
+        move.w  #-1,editing
+        clr.b   field
+        bsr     remove
+        move.w  n_items,d1
+        cmp.w   sel,d1
+        bgt.s   .still
+        subq.w  #1,sel
+.still: bsr     save
+        bra     redraw
+.notdel:
+        move.l  #KEY_UP,d2                      ; Move Up and Down: as Cmd+Up and Cmd+Down
+        cmp.w   #M_UP,d1
+        beq.s   .move
+        move.l  #KEY_DOWN,d2
+.move:  moveq   #0,d1
+        moveq   #MOD_CMD,d3
+        bra     key
 
 wheel:  muls.w  #3,d1
         add.w   d1,top
@@ -1156,10 +1232,63 @@ prn_note:       dc.b    "  ",0
 prn_nl:         dc.b    13,10,0
 prn_end:        dc.b    12,0
         even
+; Its menus: in the menu bar, and at the pointer (APP_POPUP)
+M_PRINT         equ     1
+M_TICK          equ     2
+M_EDIT          equ     3
+M_UP            equ     4
+M_DOWN          equ     5
+M_DELETE        equ     6
+M_CLEAR         equ     7
 menu:   dc.l    txt_menu
-        dc.w    1
+        dc.w    M_PRINT
         dc.l    txt_m_print
         dc.w    -1
+popup_open:
+        dc.w    M_TICK
+        dc.l    txt_m_tick
+        dc.w    0
+        dc.l    0
+popup_head:
+        dc.w    M_EDIT
+        dc.l    txt_m_edit
+        dc.w    M_UP
+        dc.l    txt_m_up
+        dc.w    M_DOWN
+        dc.l    txt_m_down
+        dc.w    0
+        dc.l    0
+        dc.w    M_DELETE
+        dc.l    txt_m_delete
+        dc.w    -1
+popup_done:
+        dc.w    M_TICK
+        dc.l    txt_m_untick
+        dc.w    0
+        dc.l    0
+        dc.w    M_EDIT
+        dc.l    txt_m_edit
+        dc.w    M_UP
+        dc.l    txt_m_up
+        dc.w    M_DOWN
+        dc.l    txt_m_down
+        dc.w    0
+        dc.l    0
+        dc.w    M_DELETE
+        dc.l    txt_m_delete
+        dc.w    -1
+popup_list:
+        dc.w    M_CLEAR
+        dc.l    txt_clear
+        dc.w    M_PRINT
+        dc.l    txt_m_print
+        dc.w    -1
+txt_m_tick:     dc.b    "Mark Done",0
+txt_m_untick:   dc.b    "Mark Not Done",0
+txt_m_edit:     dc.b    "Edit",0
+txt_m_up:       dc.b    "Move Up",0
+txt_m_down:     dc.b    "Move Down",0
+txt_m_delete:   dc.b    "Delete",0
 txt_menu:       dc.b    "List",0
 txt_m_print:    dc.b    "Print",9,"Cmd+P",0
         even

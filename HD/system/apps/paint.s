@@ -6,6 +6,8 @@
 ; F, I), the colours under the picture: see-through, NovaOS's greys and its colour cube. Alt with
 ; a click picks up a colour with any tool. + and - (the wheel with Cmd or Ctrl) zoom, the wheel
 ; and the arrows scroll (Shift: across). Cmd+Z undoes and Shift+Cmd+Z does again, twelve steps.
+; The right button (or Ctrl+click) has a menu: Undo, Redo, Take This Colour (the one under the
+; pointer), the tools and the zoom.
 ;
 ; Its Picture menu: Save (Cmd+S), Save As (Shift+Cmd+S), Open (Cmd+O) and Export PNG ask for a
 ; name in the status line, from the drive's top; New Picture and New Sprite of a few sizes; Zoom
@@ -87,6 +89,10 @@ M_ZOOMIN        equ     10
 M_ZOOMOUT       equ     11
 M_CLEAR         equ     12
 M_PRINT         equ     13                      ; … to M_PRINT+3: bit 0 colour, bit 1 the full page
+M_UNDO          equ     20                      ; (its menu at the pointer)
+M_REDO          equ     21
+M_TAKE          equ     22                      ; the colour where it was pressed
+M_TOOL          equ     24                      ; … to M_TOOL+7: a tool
 KEY_P           equ     $13
 PRN_W           equ     576                     ; the printer's line: 8 inches at 72 dots an inch
 FULL_H          equ     680                     ; … and a page's height, under the name (9.4 inches)
@@ -125,7 +131,7 @@ KEY_PAGEDOWN    equ     $4E
         dc.l    icon_pic
         dc.l    menu
         dc.l    keep
-        dc.l    APPF_SIZE|APPF_DOCS|APPK_GRAPHICS             ; sized; a window for each picture
+        dc.l    APPF_SIZE|APPF_DOCS|APPF_RIGHT|APPK_GRAPHICS  ; sized; a window for each picture; the right button
 
 ; D0 = what happened, D1, D2, D3 its values → D0 = the answer
 event:  tst.w   fs_on                           ; the file sheet open: it first (files.s)
@@ -1404,6 +1410,8 @@ press:  move.l  d1,d5
         tst.w   asking
         bne     ask_press
         clr.l   msg
+        btst    #5,d4                           ; the right button (MOD_RIGHT): its menu
+        bne     right_press
         cmp.l   #TOOLS_W,d5
         blt     .tools
         bsr     colour_at                       ; → D0
@@ -1464,6 +1472,27 @@ press:  move.l  d1,d5
         add.w   d1,d0
         move.w  d0,tool
         bra     redraw
+
+; The right button (or Ctrl+click): its menu (Undo, Redo, Take This Colour, Tool, Zoom In and
+; Out), the colour under the pointer kept for Take This Colour (−1: none there)
+right_press:
+        move.w  #-1,taken
+        cmp.l   #TOOLS_W,d5
+        blt.s   .menu
+        bsr     colour_at                       ; (on the colours: that one)
+        bpl.s   .take
+        cmp.w   area_h,d6
+        bge.s   .menu
+        bsr     to_picture
+        bsr     inside
+        bne.s   .menu
+        bsr     pixel_at
+        moveq   #0,d0
+        move.b  (a0),d0
+.take:  move.w  d0,taken
+.menu:  lea     popup,a0
+        move.l  #APP_POPUP,d0
+        rts
 
 ; Each frame the button is held after a press: the pencil on to the pointer, the shape to it
 drag:   tst.w   dragging
@@ -1699,6 +1728,24 @@ do_after:
 
 menu_chosen:
         clr.l   msg
+        cmp.w   #M_UNDO,d1                      ; its menu at the pointer
+        beq     undo
+        cmp.w   #M_REDO,d1
+        beq     redo
+        cmp.w   #M_TAKE,d1
+        bne.s   .nottake
+        move.w  taken,d0
+        bmi     beep_none
+        move.w  d0,colour
+        bra     redraw
+.nottake:
+        move.w  d1,d0
+        sub.w   #M_TOOL,d0
+        cmp.w   #NTOOLS,d0
+        bhs.s   .bar
+        move.w  d0,tool
+        bra     redraw
+.bar:
         cmp.w   #M_SAVE,d1
         bne.s   .notsave
         tst.b   keep                            ; no file: its name asked
@@ -2723,6 +2770,46 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_clear
         dc.w    -1
 
+; Its menu at the pointer (APP_POPUP)
+popup:  dc.w    M_UNDO
+        dc.l    txt_m_undo
+        dc.w    M_REDO
+        dc.l    txt_m_redo
+        dc.w    0
+        dc.l    0
+        dc.w    M_TAKE
+        dc.l    txt_m_take
+        dc.w    MENU_SUB
+        dc.l    tool_menu
+        dc.w    0
+        dc.l    0
+        dc.w    M_ZOOMIN
+        dc.l    txt_m_zoomin
+        dc.w    M_ZOOMOUT
+        dc.l    txt_m_zoomout
+        dc.w    -1
+
+; … its Tool submenu
+tool_menu:
+        dc.l    txt_m_tool
+        dc.w    M_TOOL
+        dc.l    txt_m_pencil
+        dc.w    M_TOOL+1
+        dc.l    txt_m_line
+        dc.w    M_TOOL+2
+        dc.l    txt_m_rect
+        dc.w    M_TOOL+3
+        dc.l    txt_m_frect
+        dc.w    M_TOOL+4
+        dc.l    txt_m_oval
+        dc.w    M_TOOL+5
+        dc.l    txt_m_foval
+        dc.w    M_TOOL+6
+        dc.l    txt_m_fill
+        dc.w    M_TOOL+7
+        dc.l    txt_m_pick
+        dc.w    -1
+
 ; Print's submenu
 print_menu:
         dc.l    txt_m_print
@@ -2778,6 +2865,18 @@ txt_m_new5:     dc.b    "New Sprite 16 x 16",0
 txt_m_zoomin:   dc.b    "Zoom In",9,"+",0
 txt_m_zoomout:  dc.b    "Zoom Out",9,"-",0
 txt_m_clear:    dc.b    "Clear",0
+txt_m_undo:     dc.b    "Undo",9,"Cmd+Z",0
+txt_m_redo:     dc.b    "Redo",9,"Shift+Cmd+Z",0
+txt_m_take:     dc.b    "Take This Colour",9,"Alt+click",0
+txt_m_tool:     dc.b    "Tool",0
+txt_m_pencil:   dc.b    "Pencil",9,"P",0
+txt_m_line:     dc.b    "Line",9,"L",0
+txt_m_rect:     dc.b    "Rectangle",9,"R",0
+txt_m_frect:    dc.b    "Filled Rectangle",9,"Shift+R",0
+txt_m_oval:     dc.b    "Oval",9,"O",0
+txt_m_foval:    dc.b    "Filled Oval",9,"Shift+O",0
+txt_m_fill:     dc.b    "Fill",9,"F",0
+txt_m_pick:     dc.b    "Picker",9,"I",0
 txt_t_pencil:   dc.b    "Pencil",0
 txt_t_line:     dc.b    "Line",0
 txt_t_rect:     dc.b    "Rectangle",0
@@ -2831,6 +2930,7 @@ prn_w:          ds.l    1                       ; (the line printed on, dots …
 full_h:         ds.l    1                       ; … and the page's height under the name)
 print_mode:     ds.w    1                       ; how it is printed: bit 0 colour, bit 1 the full page
 pic:            ds.l    1                       ; the picture (in room) …
+taken:          ds.w    1                       ; the colour where its menu was opened (−1 none)
 undo_mem:       ds.l    1                       ; … the steps to undo …
 fbuf:           ds.l    1                       ; … a file read or written …
 stack:          ds.l    1                       ; … a fill's places …

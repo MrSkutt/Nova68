@@ -976,6 +976,7 @@ mouse_place:
 ; drawn again
 app_answer:
         movem.l d0-d1/d7/a0,-(sp)
+        move.l  app_a0,-(sp)                    ; (a menu's items, kept while it is drawn again)
         btst    #4,d0                           ; (files changed: the folders read again)
         beq.s   .same
         bsr     reload_folders
@@ -1025,7 +1026,8 @@ app_answer:
         beq.s   .done
         bsr     redraw_app
         st      dirty
-.done:  btst    #11,d0                          ; (a menu at the pointer, over what it drew: APP_POPUP)
+.done:  move.l  (sp)+,app_a0
+        btst    #11,d0                          ; (a menu at the pointer, over what it drew: APP_POPUP)
         beq.s   .out
         tst.w   W_FLAGS(a3)
         beq.s   .out
