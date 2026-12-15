@@ -3,7 +3,7 @@ using Nova68.Core;
 namespace Nova68.Tests;
 
 // Paint as Deluxe Paint has it: a brush taken from the picture and drawn with (turned over, round,
-// larger), the spray, and the spare page
+// larger), the spray, the picture magnified beside it, and the spare page
 [Collection(nameof(CpuCollection))]
 public class PaintTests
 {
@@ -22,7 +22,7 @@ public class PaintTests
     });
 
     [Fact]
-    public void A_brush_is_taken_drawn_with_turned_over_round_and_larger_the_spray_sprays_and_the_spare_page_swaps()
+    public void A_brush_is_taken_and_drawn_with_the_spray_sprays_the_magnified_view_draws_and_the_spare_page_swaps()
     {
         var dir = Path.Combine(Path.GetTempPath(), $"nova68-os-{Guid.NewGuid():N}");
         Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));
@@ -81,6 +81,20 @@ public class PaintTests
             for (var y = 92; y <= 108; y++) for (var x = 242; x <= 258; x++) if (Pixel(x, y) == Red) dots++;
             Assert.InRange(dots, 20, 289);
             Assert.Equal(White, Pixel(250 + 9, 100));           // (none further than its reach)
+
+            Type("m");                                          // M: magnified beside it; a press there draws its pixel
+            Assert.Equal(1, m.Bus.Read16(At("magnify")));
+            uint mv = At("mag_view");
+            int mzs = (short)m.Bus.Read16(mv), msx = (short)m.Bus.Read16(mv + 6), msy = (short)m.Bus.Read16(mv + 8);
+            int mvx = (short)m.Bus.Read16(mv + 14), mvy = (short)m.Bus.Read16(mv + 16);
+            Assert.Equal(zs + 2, mzs);                          // (four times as large)
+            int px = msx + 3, py = msy + 2;
+            m.Bus.Write16(At("colour"), Blue);
+            Type("p");
+            Press((left + mvx + ((px - msx) << mzs) + (1 << mzs) / 2, top + mvy + ((py - msy) << mzs) + (1 << mzs) / 2)); Up();
+            Assert.Equal(Blue, Pixel(px, py));
+            Type("m");
+            Assert.Equal(0, m.Bus.Read16(At("magnify")));
 
             Type("j");                                          // J: the spare page, white; J again: this one back
             Assert.Equal(White, Pixel(97, 48));
