@@ -5,10 +5,22 @@
 #                              (the browser warns about it once)
 # The sound needs HTTPS on any computer but the server itself.
 {$NOVA68_ADDRESS::8068} {
-	root * /srv/nova68
 	encode zstd gzip
 	# Asked again each time (an answer of "not changed" if it is not): after an update no browser
 	# puts an old main.js or hd.dat together with the new WebAssembly
 	header Cache-Control no-cache
-	file_server
+
+	# The server's drive: a folder mounted at /drive (compose.yaml) is the Server folder in NovaOS,
+	# read only, its folders listed as JSON for the machine. None mounted: none there
+	handle_path /drive/* {
+		root * /drive
+		file_server browse {
+			hide .*
+		}
+	}
+
+	handle {
+		root * /srv/nova68
+		file_server
+	}
 }
