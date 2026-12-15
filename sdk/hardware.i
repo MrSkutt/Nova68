@@ -444,6 +444,23 @@ HOST_NETDONE    equ     32              ; → 1 still being fetched, 0 there: th
                                         ;   says where), 2 it asks for a text (what for, in the buffer): the
                                         ;   page's own address written back over ARG0's
 NET_URL         equ     512
+HOST_ARCLIST    equ     33              ; ARG0 = an archive (zip, lha, tar, tgz, gz, 7z, rar, arc, arj …), ARG1 = a
+                                        ;   buffer, ARG2 = its size → its entries (ARC_ENTRY bytes each, as
+                                        ;   many as fit), or ERR_NOT_ARCHIVE
+HOST_ARCEXTRACT equ     34              ; ARG0 = an archive, ARG1 = a folder (made), ARG2 = the entries to take
+                                        ;   (paths one after the other, "" after the last; a folder's all in
+                                        ;   it) or 0 all, ARG3 = 1 replace files there, 2 a folder of its
+                                        ;   own named as it (unless all in it is in one folder, or it is one
+                                        ;   file), its path written back over ARG1's (256 bytes) → the files
+                                        ;   written
+HOST_ARCCREATE  equ     35              ; ARG0 = a new archive (.zip, .tar, .tar.gz, .tgz, .gz), ARG1 = files
+                                        ;   and folders (paths one after the other, "" after the last) → the
+                                        ;   files in it
+ARC_ENTRY       equ     128             ; an entry: size.l (−1 a folder), time.l (as DIRINFO's), packed.l,
+ARC_SIZE        equ     0               ;   0.l, its path from 16 (UTF-8, "/" between its folders)
+ARC_TIME        equ     4
+ARC_PACKED      equ     8
+ARC_NAME        equ     16
 
 ERR_NOT_FOUND   equ     -1
 ERR_BAD_HANDLE  equ     -2
@@ -460,3 +477,5 @@ ERR_NO_NET      equ     -12             ; HOST_NETGET: no net to reach from here
 ERR_NOT_PROGRAM equ     -20             ; from the ROM: not a runnable .n68 program
 ERR_TOO_BIG     equ     -21             ; from the ROM: the program does not fit in RAM
 ERR_NOT_SONG    equ     -22             ; from the ROM, and HOST_SONG: not a song that can be played
+ERR_NOT_ARCHIVE equ     -23             ; HOST_ARCLIST, ARCEXTRACT: not an archive that can be read
+ERR_DAMAGED     equ     -24             ; HOST_ARCEXTRACT: damaged, or packed in a way that cannot be read

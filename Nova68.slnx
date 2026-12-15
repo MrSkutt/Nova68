@@ -13,6 +13,7 @@
     <Project Path="src/Nova68.Asm/Nova68.Asm.csproj" />
     <Project Path="src/Nova68.Basic/Nova68.Basic.csproj" />
     <Project Path="src/Nova68.Music/Nova68.Music.csproj" />
+    <Project Path="src/Nova68.Archives/Nova68.Archives.csproj" />
     <Project Path="src/Nova68.Convert/Nova68.Convert.csproj" />
   </Folder>
   <Folder Name="/tests/">

@@ -8,4 +8,5 @@ Nova 68 is MIT licensed (see [LICENSE](LICENSE)). These parts keep their own lic
 - **src/Nova68.Editor/Assets/Fonts:** retro fonts for the editor's themes. Topaz and TopazPlus by dMG/t!s^dS! under GPL with the font exception, and C64 Pro Mono by Style, which may be included unmodified in software given away for free. See [LICENSES.md](src/Nova68.Editor/Assets/Fonts/LICENSES.md).
 - **Avalonia and AvaloniaEdit** (the editor), MIT licence, and **SDL3** (the machine window), zlib licence, come as NuGet packages.
 - **NLayer** (the MP3 decoder the host plays MP3s with), MIT licence, comes as a NuGet package.
+- **SharpCompress** (the archives NovaOS reads and makes: zip, 7z, rar, tar, gz, bz2, xz, arc, arj …), MIT licence, comes as a NuGet package. LHA is read by Nova 68's own `src/Nova68.Archives/Lha.cs`, after Haruhiko Okumura's ar002.
 - Musashi's `m68k_in.c` has one more line in STOP, which tells the host how many cycles the CPU waits there (`SYS_IDLE_COUNT`).
