@@ -40,4 +40,13 @@ public interface IPrintout
     /// <summary>The printer seen at <paramref name="seconds"/>: the paper as far as it is printed coming up out of it,
     /// the head on its line; into <paramref name="pixels"/> (a byte a pixel, NovaOS's colours), w × h.</summary>
     void View(Span<byte> pixels, int w, int h, double seconds);
+
+    /// <summary>How far the paper is pulled back to look at what was printed before (inches).</summary>
+    double Scroll { get; set; }
+
+    /// <summary>As far as it can be pulled back in a view W × H at a moment.</summary>
+    double ScrollLimit(int w, int h, double seconds);
+
+    /// <summary>The sheet in the middle of such a view, pulled back as it is.</summary>
+    int SheetInView(int w, int h, double seconds);
 }

@@ -7,6 +7,8 @@
 ; makes its sound from the same moments: HOST_PRNOPEN, HOST_PRNVIEW). The PDF is in /Printouts
 ; already; this is to watch. A printout opened waits for Print (the paper chosen first: its PDF
 ; written again on it); Finish shows it all at once (its last lines), Print prints it again,
+; and once printed the wheel, the arrows, Page Up/Down, Home and End pull the paper back to read
+; it all (HOST_PRNSCROLL),
 ; Sound turns the sound off and on; Green bar, White and Laser choose the paper printed on from now
 ; (HOST_PRNPAPER: kept on the drive), the printout shown on it at once.
 ;
@@ -23,6 +25,12 @@ W               equ     VIEW_W
 H               equ     (BAR_H+VIEW_H+STATUS_H)
 PATH            equ     200
 SOUND_RATE      equ     44100
+KEY_PAGEUP      equ     $4B
+KEY_PAGEDOWN    equ     $4E
+KEY_HOME        equ     $4A
+KEY_END         equ     $4D
+LINE            equ     12                      ; (1/72 inch: a line of text, the wheel's step)
+PAGE            equ     144                     ; (… and Page Up/Down's, two inches)
 SEG_X           equ     240                     ; the paper: Green bar, White, Laser
 SEG_W           equ     90
 
@@ -61,6 +69,10 @@ event:  cmp.l   #EV_TICK,d0
         beq     quiet
         cmp.l   #EV_OPEN,d0
         beq     open
+        cmp.l   #EV_SCROLL,d0
+        beq     wheel
+        cmp.l   #EV_KEY,d0
+        beq     key
 none:   moveq   #0,d0
         rts
 redraw: moveq   #APP_REDRAW,d0
@@ -92,6 +104,7 @@ file:   move.l  d1,a0
         move.w  #1,loaded
         move.w  #1,ready
         clr.w   printing
+        clr.l   back
         clr.l   now
         bra     redraw
 .fail:  clr.w   loaded
@@ -120,6 +133,7 @@ start:  movem.l d0-d1/a0,-(sp)
         move.w  #1,loaded
         move.w  #1,printing
         clr.w   ready
+        clr.l   back
         clr.l   now
         move.l  SYS+SYS_FRAME_COUNT,started
         tst.w   sound
@@ -350,6 +364,66 @@ press:  move.l  d1,d5
         bsr     stop_sound
         bra     redraw
 
+; ── The paper pulled back ───────────────────────────────────────────────────
+
+; The wheel (D1 steps, down > 0): up pulls the paper back to what was printed before, down brings
+; it on again
+wheel:  muls.w  #LINE,d1
+        move.l  back,d0
+        sub.l   d1,d0
+        bra.s   pull
+
+; Up, Down, Page Up, Page Down, Home (its start), End (its end)
+key:    tst.l   d1
+        bne     none
+        move.l  back,d0
+        cmp.w   #KEY_UP,d2
+        bne.s   .notup
+        add.l   #LINE,d0
+        bra.s   pull
+.notup: cmp.w   #KEY_DOWN,d2
+        bne.s   .notdown
+        sub.l   #LINE,d0
+        bra.s   pull
+.notdown:
+        cmp.w   #KEY_PAGEUP,d2
+        bne.s   .notpgup
+        add.l   #PAGE,d0
+        bra.s   pull
+.notpgup:
+        cmp.w   #KEY_PAGEDOWN,d2
+        bne.s   .notpgdn
+        sub.l   #PAGE,d0
+        bra.s   pull
+.notpgdn:
+        cmp.w   #KEY_HOME,d2
+        bne.s   .nothome
+        move.l  #$100000,d0
+        bra.s   pull
+.nothome:
+        cmp.w   #KEY_END,d2
+        bne     none
+        moveq   #0,d0
+
+; The paper pulled back D0 (1/72 inch; the host keeps it within the paper), once it is printed
+pull:   tst.w   loaded
+        beq     none
+        tst.w   printing
+        bne     none
+        tst.l   d0
+        bpl.s   .ok
+        moveq   #0,d0
+.ok:    move.l  d0,HOST+HOST_ARG0
+        move.l  #(VIEW_W<<16)|VIEW_H,HOST+HOST_ARG1
+        move.l  now,HOST+HOST_ARG2
+        move.l  #HOST_PRNSCROLL,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        bmi     none
+        cmp.l   back,d0
+        beq     none
+        move.l  d0,back
+        bra     redraw
+
 ; ── Small things ────────────────────────────────────────────────────────────
 
 ; The number D0 (unsigned) at A1, A1 after it
@@ -410,6 +484,7 @@ started:        ds.l    1                       ; (the frame it started at, with
 sheet:          ds.l    1
 sound:          ds.w    1                       ; heard (1) or not
 ready:          ds.w    1                       ; opened, waiting for Print
+back:           ds.l    1                       ; the paper pulled back (1/72 inch)
 paper:          ds.w    1                       ; the paper (HOST_PRNPAPER's)
 playing:        ds.w    1                       ; its sound playing now
 printing:       ds.w    1

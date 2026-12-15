@@ -80,7 +80,7 @@ public class PrinterTests
         foreach (var f in new[] { "novaos.n68", "icons.bin" })
             File.Copy(Path.Combine(Root(), "HD", "system", f), Path.Combine(dir, "system", f));
         File.Copy(Path.Combine(Root(), "HD", "system", "apps", "printer.app"), Path.Combine(dir, "system", "apps", "printer.app"));
-        File.WriteAllBytes(Path.Combine(dir, "test.prn"), PrintJob.FromText("Line one\nLine two\nLine three"));
+        File.WriteAllBytes(Path.Combine(dir, "test.prn"), PrintJob.FromText(string.Join("\n", Enumerable.Range(1, 30).Select(i => $"Line {i}"))));
         try
         {
             using var m = new Machine();
@@ -122,6 +122,18 @@ public class PrinterTests
             Assert.Equal(0, m.Bus.Read16(At("printing")));
             Assert.Equal(0, m.Bus.Read16(At("playing")));
             Assert.Equal(length, m.Bus.Read32(At("now")));
+            uint Back() => m.Bus.Read32(At("back"));
+            void Key(int code) { m.Input.KeyDown(code); Frames(2); m.Input.KeyUp(code); Frames(2); }
+            Assert.Equal(0u, Back());                                   // printed: the paper pulled back to read it
+            Key(0x4A);                                                  // Home: its start
+            var start = Back();
+            Assert.InRange(start, 72u * 3, 72u * 8);                    // (30 lines: some 5 inches, less what is in sight)
+            m.Input.Wheel(-2); Frames(4);                               // the wheel down: on again, a line a step
+            Assert.Equal(start - 24, Back());
+            Key(0x52);                                                  // Up: a line back again
+            Assert.Equal(start - 12, Back());
+            Key(0x4D);                                                  // End: its end
+            Assert.Equal(0u, Back());
         }
         finally { Directory.Delete(dir, true); }
     }

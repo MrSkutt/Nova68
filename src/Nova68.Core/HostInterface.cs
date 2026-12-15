@@ -66,6 +66,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdPrnOpen = 39;    // Arg0 = a printout's .prn, Arg1 = a buffer for its sound (N68P header and ring) or 0 → its length in ms: it is watched (PRNVIEW)
     public const uint CmdPrnView = 40;    // Arg0 = pixels, Arg1 = width << 16 | height, Arg2 = the moment (ms), Arg3 = a line's bytes (0: the width) → its sheet (from 1) << 16, 0x8000 when it is all printed
     public const uint CmdPrnPaper = 41;   // Arg0 = the paper: 0 green-bar, 1 white fan-fold, 2 laser sheets, or −1 to ask → the paper (kept in /system/printer.cfg)
+    public const uint CmdPrnScroll = 42;  // Arg0 = how far the paper is pulled back (1/72 inch, from the view's own), Arg1 = width << 16 | height, Arg2 = the moment (ms) → as far as it went
     public const int ArcEntrySize = 128;  // size.l (−1 a folder), time.l (as DIRINFO's), packed.l, 0.l, then its path (UTF-8, "/" between its folders, 111 bytes at most)
 
     public const uint ModeRead = 0;
@@ -265,7 +266,18 @@ public sealed class HostInterface : IDevice, IDisposable
         var view = new byte[w * h];
         printout.View(view, w, h, t);
         for (var y = 0; y < h; y++) view.AsSpan(y * w, w).CopyTo(_ram.AsSpan((int)pixels + y * line));
-        return printout.PageAt(t) << 16 | (t >= printout.Duration - 0.005 ? 0x8000 : 0);
+        var sheet = printout.Scroll > 0 ? printout.SheetInView(w, h, t) : printout.PageAt(t);
+        return sheet << 16 | (t >= printout.Duration - 0.005 ? 0x8000 : 0);
+    }
+
+    private int PrnScroll(int back, uint size, uint ms)
+    {
+        if (_printout is not { } printout) return ErrNotFound;
+        int w = (int)(size >> 16), h = (int)(size & 0xFFFF);
+        if (w < 16 || h < 16) return ErrBadArgument;
+        var limit = printout.ScrollLimit(w, h, ms / 1000.0);
+        printout.Scroll = Math.Clamp(back / 72.0, 0, limit);
+        return (int)Math.Round(printout.Scroll * 72);
     }
 
     /// <summary>Archives (ARCLIST, ARCEXTRACT, ARCCREATE): zip, LHA, tar and the rest; null: none can be read.</summary>
@@ -759,6 +771,7 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdPrnOpen => PrnOpen(_arg0, _arg1),
                 CmdPrnView => PrnView(_arg0, _arg1, _arg2, _arg3),
                 CmdPrnPaper => PrnPaper(_arg0),
+                CmdPrnScroll => PrnScroll((int)_arg0, _arg1, _arg2),
                 CmdArcList => ArcList(_arg0, _arg1, _arg2),
                 CmdArcExtract => ArcExtract(_arg0, _arg1, _arg2, _arg3),
                 CmdArcCreate => ArcCreate(_arg0, _arg1),

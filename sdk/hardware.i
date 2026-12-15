@@ -478,6 +478,9 @@ HOST_PRNVIEW    equ     40              ; ARG0 = pixels (a byte each, NovaOS's c
 HOST_PRNPAPER   equ     41              ; ARG0 = the paper printed on: 0 green-bar fan-fold, 1 white
                                         ;   fan-fold, 2 a laser printer's sheets; −1 asks → the paper (kept
                                         ;   in /system/printer.cfg)
+HOST_PRNSCROLL  equ     42              ; ARG0 = how far the paper watched is pulled back (1/72 inch, from
+                                        ;   the view's own), ARG1 = width << 16 | height, ARG2 = the moment
+                                        ;   (ms) → as far as it went (kept within the paper)
 PRN_SOUND       equ     (64+(8192*4))
 ARC_ENTRY       equ     128             ; an entry: size.l (−1 a folder), time.l (as DIRINFO's), packed.l,
 ARC_SIZE        equ     0               ;   0.l, its path from 16 (UTF-8, "/" between its folders)
