@@ -46,6 +46,19 @@ compose.yaml: https://<the server's address>:8068 gives HTTPS from Caddy's own a
 browser warns about it once), a domain of your own with ports 80 and 443 open to it gives
 HTTPS from Let's Encrypt. Behind a proxy of your own that has HTTPS already, leave it as it is.
 
+A drive of the server's own (shared by everyone who opens the page): mount a folder at /drive
+in compose.yaml, read only,
+
+      - /srv/nova68-drive:/drive:ro
+
+and it is NovaOS's Server folder: music, programs, pictures, a whole HVSC. The machine lists a
+folder when it opens it and fetches a file when it is used (nothing more is sent to it), and
+writes nothing there: a file copied out of it to the rest of the drive is the visitor's own.
+Copy new files into the folder on the server; the machine sees them when it lists the folder
+again. Another server than Caddy: serve the folder at drive/ beside index.html, its folders
+listed as Caddy's file_server browse lists them when asked for JSON (an array of { name, size,
+mod_time, is_dir }).
+
 nginx, with a certificate you already have:
 
     server {

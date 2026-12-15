@@ -201,10 +201,35 @@ function sound(view) {
   audio.node.port.postMessage(samples, [samples.buffer]);
 }
 
+// ── The server's drive ───────────────────────────────────────────
+
+// A server with a drive of its own (Docker, a folder mounted at /drive) lists its folders as JSON.
+// The machine asks for its folders and files as it uses them, and waits for them: a request that
+// waits, made here (the machine runs on the page's own thread)
+async function serverDrive() {
+  try {
+    const r = await fetch('drive/', { headers: { Accept: 'application/json' } });
+    return r.ok && (r.headers.get('content-type') ?? '').includes('json') && Array.isArray(await r.json());
+  } catch { return false; }
+}
+
+function fetchSync(url, listing) {
+  const x = new XMLHttpRequest();
+  x.open('GET', url, false);
+  if (listing) x.setRequestHeader('Accept', 'application/json');
+  x.overrideMimeType('text/plain; charset=x-user-defined');     // (its bytes as they are)
+  try { x.send(); } catch { return null; }
+  if (x.status !== 200) return null;
+  const text = x.responseText;
+  const bytes = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i) & 0xFF;
+  return bytes;
+}
+
 // ── Start ────────────────────────────────────────────────────────
 
 const { setModuleImports, getAssemblyExports, getConfig } = await dotnet.create();
-setModuleImports('main.js', { show, audio: sound, crt: programCrt, frame: programFrame, pointer, keep, forget });
+setModuleImports('main.js', { show, audio: sound, crt: programCrt, frame: programFrame, pointer, keep, forget, fetchSync });
 const nova = (await getAssemblyExports(getConfig().mainAssemblyName)).Nova68.Web.Program;
 // The drive comes as .dat, a zip with every byte XOR $68: a firewall or web filter on the way (at
 // work, say) can stop what is served as a zip, so it is sent as nothing in particular and turned
@@ -224,9 +249,9 @@ async function fetchZip(url) {
       + 'elsewhere the network\'s owner can let it through.');
   return bytes;
 }
-let examples, sdk, kept;
+let examples, sdk, kept, server;
 try {
-  [examples, sdk, kept] = await Promise.all([fetchZip('hd.dat'), fetchZip('sdk.dat'), openDrive(text => say(text, true))]);
+  [examples, sdk, kept, server] = await Promise.all([fetchZip('hd.dat'), fetchZip('sdk.dat'), openDrive(text => say(text, true)), serverDrive()]);
 } catch (e) {
   say(e.message ?? String(e), true);                // the Start button stays off
   throw e;
@@ -269,6 +294,10 @@ function startMachine() {
     }
     if (lost > 0) say(`${lost} of what this browser kept of the drive could not be put back.`, true);
     examples = sdk = kept = null;                     // (in the drive now: not held twice)
+    if (server) {
+      try { nova.UseServer('drive/'); }
+      catch (e) { say(`The server's drive could not be read: ${e.message ?? e}`, true); }
+    }
     nova.Start(rate);
     started = true;
     if (example && !nova.RunExample(example)) say(`There is no example ${example}: here is the list.`, true);

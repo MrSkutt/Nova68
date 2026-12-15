@@ -4,6 +4,7 @@
 
 ### In the browser
 
+- A drive of the server's own: in Docker, a folder mounted at `/drive` (see `compose.yaml`) is NovaOS's **Server** folder, shared by everyone who opens the page. Caddy lists its folders as JSON (`file_server browse`); the machine lists a folder when it opens it and fetches a file when it is used, so a whole HVSC costs nothing until a song is played. It is read only (writing, a new folder, deleting or moving there say no access; copying out of it fetches all of a folder), it is not kept in the browser, and new files on the server are seen when a folder is listed again. Underneath, the host has `IRemoteFolder` and `ServerFolder`, which any host could use.
 - The drive is kept in the browser (IndexedDB): files saved, folders made, moved or deleted, NovaOS's settings and desktop are there the next time. Only what differs from the drive Nova 68 comes with is kept, so a newer NovaOS still comes through. **Your drive** under the machine downloads the drive as a `.zip` or starts over. Nothing is sent anywhere; another browser has a drive of its own.
 - At 1280 × 720 the page is as wide as the window, and the picture as large as fits in it (it was at most 1248 pixels wide).
 - Full screen works on an iPhone: Safari there gives a web page no way to ask for full screen, so the machine fills the screen by itself, with a corner ✕ to leave it (there is no Esc on a touch screen). A computer and an iPad use the real full screen as before. Added to the Home Screen the page opens with no Safari chrome at all — real full screen on an iPhone.

@@ -12,6 +12,10 @@ services:
       NOVA68_ADDRESS: ":8068"           # or https://<the server's address>:8068, or a domain (then 80 and 443)
     volumes:
       - caddy-data:/data                # Caddy's certificates, kept
+      # A drive of the server's own, shared by everyone who opens the page: the folder (music,
+      # programs, pictures …) is NovaOS's Server folder, read only. Copy files into it on the
+      # server; the machine sees them when it lists the folder again.
+      # - /srv/nova68-drive:/drive:ro
 
 volumes:
   caddy-data:

@@ -128,6 +128,15 @@ public sealed class HostInterface : IDevice, IDisposable
     /// </summary>
     public Func<string, string?>? SongInfoReader { get; set; }
 
+    /// <summary>
+    /// A folder of the drive that is another computer's (the web version's server drive): fetched as
+    /// it is used, and read only here. Null: none.
+    /// </summary>
+    public IRemoteFolder? Remote { get; set; }
+
+    private bool InRemote(string full) =>
+        Remote is { } remote && (full == remote.Root || full.StartsWith(remote.Root + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+
     /// <summary>Pages from the net for NovaOS's browser (NETGET, NETDONE); null where there is no net to reach.</summary>
     public INetPages? Net { get; set; }
 
@@ -238,6 +247,7 @@ public sealed class HostInterface : IDevice, IDisposable
         if (_root is null) return ErrNoDrive;
         if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
         if (Resolve(path) is not { } full) return ErrAccess;
+        if (InRemote(full)) return ErrAccess;
         if (Directory.Exists(full)) return ErrExists;
         if (TrackLength(imageAddress) is var length && length == 0) return ErrBadArgument;
         try { Tracks!.Write(_ram.AsSpan((int)imageAddress, length), full); }
@@ -524,7 +534,7 @@ public sealed class HostInterface : IDevice, IDisposable
         var entries = new DirectoryInfo(folder).GetDirectories().Where(d => Shown(d.Name)).OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
             .Select(d => (Name: d.Name + "/", Size: -1L, Time: d.LastWriteTimeUtc))
             .Concat(new DirectoryInfo(folder).GetFiles().Where(f => Shown(f.Name)).OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
-                .Select(f => (f.Name, Size: f.Length, Time: f.LastWriteTimeUtc)))
+                .Select(f => (f.Name, Size: Remote?.SizeOf(f.FullName) ?? f.Length, Time: f.LastWriteTimeUtc)))
             .ToList();
         _listed = (folder, changed, now, entries);
         return entries;
@@ -550,6 +560,7 @@ public sealed class HostInterface : IDevice, IDisposable
         if (_root is null) return ErrNoDrive;
         if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
         if (Resolve(path) is not { } full) return ErrAccess;
+        if (InRemote(full)) return ErrAccess;
         if (System.IO.File.Exists(full) || Directory.Exists(full)) return ErrExists;
         if (!Directory.Exists(Path.GetDirectoryName(full))) return ErrNotFound;
         Directory.CreateDirectory(full);
@@ -566,6 +577,8 @@ public sealed class HostInterface : IDevice, IDisposable
         if (_root is null) return ErrNoDrive;
         if (ReadString(fromAddress) is not { } fromPath || ReadString(toAddress) is not { } toPath) return ErrBadArgument;
         if (Resolve(fromPath) is not { } from || Resolve(toPath) is not { } to) return ErrAccess;
+        if (InRemote(to) || !copy && InRemote(from)) return ErrAccess;
+        if (copy && InRemote(from)) Remote!.Fetch(from, all: true);         // (a folder of the server's: all in it)
         var isFolder = Directory.Exists(from);
         if (!isFolder && !System.IO.File.Exists(from)) return ErrNotFound;
         if (!Directory.Exists(Path.GetDirectoryName(to))) return ErrNotFound;
@@ -612,6 +625,7 @@ public sealed class HostInterface : IDevice, IDisposable
         if (_root is null) return ErrNoDrive;
         if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
         if (Resolve(path) is not { } full) return ErrAccess;
+        if (InRemote(full)) return ErrAccess;
         if (Directory.Exists(full)) Directory.Delete(full, recursive: true);
         else if (System.IO.File.Exists(full)) System.IO.File.Delete(full);
         else return ErrNotFound;
@@ -746,6 +760,7 @@ public sealed class HostInterface : IDevice, IDisposable
         foreach (var built in new[] { program, Path.ChangeExtension(full, ".app") })    // a program, or an app
             if (System.IO.File.Exists(built) && System.IO.File.GetLastWriteTimeUtc(built) >= changed)
                 return _buildState = 0;
+        if (InRemote(full)) return ErrAccess;                               // (it would be written there)
         (_buildSource, _buildProgram, _buildBuffer, _buildState) = (full, program, buffer, 1);
         BuildRequested?.Invoke();
         return 1;
@@ -820,6 +835,7 @@ public sealed class HostInterface : IDevice, IDisposable
         if (_root is null) return ErrNoDrive;
         if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
         if (Resolve(path) is not { } full) return ErrAccess;
+        if (mode != ModeRead && InRemote(full)) return ErrAccess;
 
         var handle = Array.FindIndex(_files, 1, f => f is null);
         if (handle < 0) return ErrTooManyFiles;
@@ -892,7 +908,9 @@ public sealed class HostInterface : IDevice, IDisposable
             return inSystem == root || inSystem.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? inSystem : null;
         }
         var full = Path.GetFullPath(Path.Combine([_root, .. parts]));
-        return full.StartsWith(_root + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? full : null;
+        if (!full.StartsWith(_root + Path.DirectorySeparatorChar, StringComparison.Ordinal)) return null;
+        if (InRemote(full)) Remote!.Fetch(full);           // (the server's: there before it is used)
+        return full;
     }
 
     private string? ReadString(uint address)

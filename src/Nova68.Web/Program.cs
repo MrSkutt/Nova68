@@ -18,6 +18,9 @@ public static partial class Program
     private const string Examples = "/hd";         // HD: NovaOS and the examples, the drive at the start
     private const string Dropped = "/dropped";     // programs the user opened
     private const string Sdk = "/sdk";             // the include files, for building sources
+    private const string Server = "Server";        // the server's drive, in HD's top (when the server has one)
+
+    private static ServerFolder? s_server;
 
     private static Machine? s_machine;
     private static int s_sampleRate;
@@ -61,6 +64,7 @@ public static partial class Program
         {
             var full = Path.GetFullPath(Path.Combine(Examples, path));
             if (!full.StartsWith(Examples + "/", StringComparison.Ordinal)) return;
+            if (path == Server || path.StartsWith(Server + "/", StringComparison.Ordinal)) return;    // (the server's, if it has one)
             switch (kind)
             {
                 case "gone":
@@ -81,6 +85,19 @@ public static partial class Program
         }
         // (a record that is not as it should be is passed over: the rest still comes back)
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { }
+    }
+
+    /// <summary>
+    /// The server has a drive of its own (at <paramref name="url"/>, listed by Caddy's browse): it is a
+    /// folder of HD, Server, fetched as it is used and read only. Not kept in the browser.
+    /// </summary>
+    [JSExport]
+    public static void UseServer(string url)
+    {
+        var root = Path.Combine(Examples, Server);
+        if (Directory.Exists(root)) Directory.Delete(root, recursive: true);      // (one this browser made itself: the server's wins)
+        s_server = new ServerFolder(root, url, FetchSync);
+        s_server.Fetch(root);
     }
 
     /// <summary>Starts the machine, with the sound at this rate.</summary>
@@ -119,6 +136,7 @@ public static partial class Program
         s_machine.Host.SoundReader = (path, tune) => Nova68.Music.SoundFiles.Open(path, tune);                                    // and MP3s, decoded here
         s_machine.Host.SongInfoReader = Nova68.Music.SongFiles.Info;
         s_machine.Host.Tracks = new Nova68.Music.TrackFiles();                                       // tracker songs for NovaOS's tracker
+        s_machine.Host.Remote = s_server;                                                            // the server's drive
     }
 
     /// <summary>
@@ -311,16 +329,25 @@ public static partial class Program
         s_kept = now;
     }
 
-    /// <summary>The drive as it is: each file's size and time, each folder (its path ending in /), relative to HD.</summary>
+    /// <summary>The drive as it is: each file's size and time, each folder (its path ending in /), relative to HD;
+    /// the server's drive left out (it is the server's to keep).</summary>
     private static Dictionary<string, (long Size, DateTime Time)> Scan()
     {
         var found = new Dictionary<string, (long Size, DateTime Time)>(StringComparer.Ordinal);
-        foreach (var info in new DirectoryInfo(Examples).EnumerateFileSystemInfos("*", SearchOption.AllDirectories))
+        void Walk(DirectoryInfo folder)
         {
-            var path = Path.GetRelativePath(Examples, info.FullName).Replace('\\', '/');
-            if (info is FileInfo file) found[path] = (file.Length, file.LastWriteTimeUtc);
-            else found[path + "/"] = (-1, default);
+            foreach (var info in folder.EnumerateFileSystemInfos())
+            {
+                var path = Path.GetRelativePath(Examples, info.FullName).Replace('\\', '/');
+                if (info is FileInfo file) found[path] = (file.Length, file.LastWriteTimeUtc);
+                else if (s_server is null || path != Server)
+                {
+                    found[path + "/"] = (-1, default);
+                    Walk((DirectoryInfo)info);
+                }
+            }
         }
+        Walk(new DirectoryInfo(Examples));
         return found;
     }
 
@@ -330,7 +357,10 @@ public static partial class Program
     {
         KeepDrive();
         using var zip = new MemoryStream();
-        ZipFile.CreateFromDirectory(Examples, zip, CompressionLevel.Fastest, includeBaseDirectory: false);
+        using (var archive = new ZipArchive(zip, ZipArchiveMode.Create, leaveOpen: true))
+            foreach (var path in Scan().Keys.Order(StringComparer.Ordinal))              // (not the server's drive)
+                if (path.EndsWith('/')) archive.CreateEntry(path);
+                else archive.CreateEntryFromFile(Path.Combine(Examples, path), path, CompressionLevel.Fastest);
         return zip.ToArray();
     }
 
@@ -385,6 +415,11 @@ public static partial class Program
     /// <summary>Something of the drive for IndexedDB: "file" (its bytes, valid only during the call, and time), "dir" or "gone".</summary>
     [JSImport("keep", "main.js")]
     private static partial void Keep(string path, string kind, [JSMarshalAs<JSType.MemoryView>] Span<byte> data, double time);
+
+    /// <summary>A URL fetched while the machine waits (the server's drive): a folder's listing as JSON, or a file's bytes; null if there is none.</summary>
+    [JSImport("fetchSync", "main.js")]
+    [return: JSMarshalAs<JSType.Array<JSType.Number>>]
+    private static partial byte[]? FetchSync(string url, bool listing);
 
     /// <summary>Something of the drive IndexedDB no longer needs to keep.</summary>
     [JSImport("forget", "main.js")]
