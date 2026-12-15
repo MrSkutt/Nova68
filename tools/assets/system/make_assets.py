@@ -539,7 +539,7 @@ def icon_printer():
 
 def paint_tools():
     """Paint's tools, 16 × 16 each: pencil, line, rectangle, filled rectangle, oval, filled oval,
-    fill, picker, spray, the brush taken from the picture."""
+    fill, picker, spray, the brush taken from the picture, a polygon and a filled one, a curve, text."""
     def pencil():
         p = Pic(16, 16)
         for t in range(2, 10):
@@ -592,7 +592,30 @@ def paint_tools():
         for t in range(1, 15, 2):
             p.put(t, 1, 'text'); p.put(t + 1, 14, 'text'); p.put(1, t + 1, 'text'); p.put(14, t, 'text')
         return p
-    return [pencil(), line(), rect(False), rect(True), oval(False), oval(True), fill(), picker(), spray(), brush()]
+    def polygon(filled):
+        p = Pic(16, 16)
+        pts = [(2, 12), (6, 2), (13, 5), (11, 13)]
+        if filled: p.poly([(x + 0.5, y + 0.5) for x, y in pts], 'spin0')
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1]): p.line(x0, y0, x1, y1, 'text')
+        return p
+    def curve():
+        p = Pic(16, 16)
+        prev = None
+        for i in range(0, 21):
+            t = i / 20
+            x = (1 - t) ** 2 * 2 + 2 * (1 - t) * t * 8 + t * t * 13
+            y = (1 - t) ** 2 * 13 + 2 * (1 - t) * t * -6 + t * t * 13
+            if prev: p.line(round(prev[0]), round(prev[1]), round(x), round(y), 'text')
+            prev = (x, y)
+        return p
+    def text():
+        p = Pic(16, 16)
+        p.line(3, 13, 8, 2, 'text'); p.line(4, 13, 8, 3, 'text')
+        p.line(8, 2, 13, 13, 'text'); p.line(8, 3, 12, 13, 'text')
+        p.line(5, 9, 11, 9, 'text')
+        return p
+    return [pencil(), line(), rect(False), rect(True), oval(False), oval(True), fill(), picker(), spray(), brush(),
+            polygon(False), polygon(True), curve(), text()]
 
 def icon_doc(kind):
     p = page()
