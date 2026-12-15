@@ -8,13 +8,16 @@ public readonly record struct Dot(float X, float Y, float Time);
 /// <summary>The head's way across a line: from X0 to X1 between T0 and T1 (its row at Y).</summary>
 public readonly record struct HeadPass(float T0, float T1, float X0, float X1, float Y, int Dots);
 
+/// <summary>The carriage brought back to where the next line starts, between T0 and T1 (its stepper motor heard).</summary>
+public readonly record struct Return(float T0, float T1, float X0, float X1);
+
 /// <summary>The paper fed: from line Y0 to Y1 between T0 and T1.</summary>
 public readonly record struct Feed(float T0, float T1, float Y0, float Y1);
 
 /// <summary>
 /// What a 9-pin dot matrix printer does with what it is sent (ESC/P, as an Epson FX does it): each dot
-/// it strikes, when and where, its head's passes along the lines (both ways, as it prints text) and
-/// the paper fed. The paper is fan-fold, 9.5 inches wide (half an inch of tractor holes at each
+/// it strikes, when and where, its head's passes along the lines (left to right, the carriage brought
+/// back by its stepper motor for the next, as most did) and the paper fed. The paper is fan-fold, 9.5 inches wide (half an inch of tractor holes at each
 /// side) and 11 inches a page.
 /// </summary>
 public sealed class PrintJob
@@ -25,12 +28,13 @@ public sealed class PrintJob
     public const float TopMargin = 0.5f, BottomMargin = 0.5f;
     public const float PinPitch = 1f / 72f;             // the pins' rows
     public const float HeadSpeed = 8f;                  // inches a second (80 characters of pica)
-    public const float ReturnSpeed = 20f;               // (a carriage return without printing)
+    public const float ReturnSpeed = 24f;               // the carriage brought back (a third of a second across)
     public const float FeedSpeed = 4f;                  // inches of paper a second
 
     public List<Dot> Dots { get; } = [];
     public List<HeadPass> Passes { get; } = [];
     public List<Feed> Feeds { get; } = [];
+    public List<Return> Returns { get; } = [];
     public int Pages { get; private set; } = 1;
     public float Duration { get; private set; }
 
@@ -208,7 +212,12 @@ public sealed class PrintJob
         float from = _columns[0].X, to = _columns[^1].X;
         var start = _forward ? from : to;
         var end = _forward ? to : from;
-        _time += MathF.Abs(_head - start) / ReturnSpeed;                // (to where it starts)
+        if (MathF.Abs(_head - start) > 0.01f)                           // the carriage back to where it starts
+        {
+            var back = _time + MathF.Abs(_head - start) / ReturnSpeed;
+            Returns.Add(new Return(_time, back, _head, start));
+            _time = back;
+        }
         var t0 = _time;
         var dots = 0;
         var order = _forward ? _columns : Enumerable.Reverse(_columns);
@@ -227,7 +236,6 @@ public sealed class PrintJob
         _time = t0 + MathF.Abs(end - start) / HeadSpeed;
         Passes.Add(new HeadPass(t0, _time, start, end, _y, dots));
         _head = end;
-        _forward = !_forward;
         _columns.Clear();
     }
 

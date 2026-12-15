@@ -3,7 +3,7 @@
 ;
 ; A printout (a .prn in /Printouts, which the editor's, To Do's and the terminal's printing open
 ; here) is printed again as it was: the paper comes up out of the printer as far as it is printed,
-; the head going along each line, one way and then the other, and the printer is heard (the host
+; the head printing each line left to right, the carriage brought back by its stepper motor, and the printer heard (the host
 ; makes its sound from the same moments: HOST_PRNOPEN, HOST_PRNVIEW). The PDF is in /Printouts
 ; already; this is to watch. Finish shows it all at once, Again prints it again, Sound turns the
 ; sound off and on.
