@@ -3,10 +3,11 @@
 ; The list is a text file, as Markdown writes one ("# A heading", "- [ ] to do", "- [x] done"), so
 ; that the editor, Help and anyone else can read it and write in it too: /To Do.todo, or one
 ; opened (a double-click on a .todo). It is read again when the window comes to the front, and
-; saved at each change.
+; each second while it is in front if it changed on the drive (nothing being typed), and saved at
+; each change.
 ;
 ; Typed text goes into the field at the top; Return adds it as a task (after the row chosen, or at
-; the end), "# …" as a heading. A click on a task's box ticks it; a click on a row chooses it, Up
+; the end of the first part, before its second heading), "# …" as a heading. A click on a task's box ticks it; a click on a row chooses it, Up
 ; and Down too; a double-click (or Return with nothing typed) edits its text in the field, Return
 ; keeps it, Esc not. Space ticks the row chosen, Backspace (nothing typed) takes it away, Cmd+Up
 ; and Cmd+Down move it. Clear Done takes away the tasks done.
@@ -115,7 +116,27 @@ tick:   move.w  infront,d0
         tst.w   d1
         beq     none
         tst.w   d0
+        bne.s   .poll
+        bsr     load
+        bra     redraw
+.poll:  addq.w  #1,polled                       ; in front: each second, changed on the drive
+        cmp.w   #60,polled                      ; (written by someone else) and nothing being
+        blo     none                            ; typed: read again, not written over later
+        clr.w   polled
+        tst.w   editing
+        bpl     none
+        tst.b   field
         bne     none
+        lea     keep,a0
+        lea     fbuf,a1
+        move.l  #FILE_MAX-1,d1
+        rom     ROM_LOAD
+        tst.l   d0
+        bmi     none
+        lea     fbuf,a0
+        bsr     sum_of
+        cmp.l   file_sum,d1
+        beq     none
         bsr     load
         bra     redraw
 
@@ -132,6 +153,8 @@ load:   movem.l d0-d3/a0-a3,-(sp)
         bpl.s   .read
         moveq   #0,d0                           ; (none yet: an empty list)
 .read:  lea     fbuf,a0
+        bsr     sum_of                          ; (what it was, to see it changed)
+        move.l  d1,file_sum
         clr.b   (a0,d0.l)
         lea     keep,a0                         ; the window's title: the file's name
         bsr     set_title
@@ -250,6 +273,10 @@ save:   movem.l d0-d2/a0-a3,-(sp)
         bra.s   .each
 .write: move.l  a1,d2                           ; its length
         sub.l   #fbuf,d2
+        move.l  d2,d0                           ; (what it is now)
+        lea     fbuf,a0
+        bsr     sum_of
+        move.l  d1,file_sum
         lea     keep,a0
         moveq   #MODE_WRITE,d1
         rom     ROM_OPEN
@@ -361,7 +388,14 @@ commit: tst.b   field
 .new:   move.w  sel,d0
         addq.w  #1,d0
         bne.s   .at
-        move.w  n_items,d0                      ; (none chosen: at the end)
+        moveq   #1,d0                           ; (none chosen: at the end of the first part,
+.first: cmp.w   n_items,d0                      ; before the second heading)
+        bhs.s   .at
+        bsr     item_ptr
+        cmp.b   #K_HEAD,I_KIND(a3)
+        beq.s   .at
+        addq.w  #1,d0
+        bra.s   .first
 .at:    bsr     insert
         move.w  d0,sel
         bsr     show_sel
@@ -981,6 +1015,22 @@ print_list:
 
 ; ── Small things ────────────────────────────────────────────────────────────
 
+; → D1: a sum of the D0 bytes at A0 (each step · 31 + the byte)
+sum_of: movem.l d0/d2/a0,-(sp)
+        moveq   #0,d1
+        tst.l   d0
+        beq.s   .done
+.byte:  move.l  d1,d2
+        lsl.l   #5,d1
+        sub.l   d2,d1
+        moveq   #0,d2
+        move.b  (a0)+,d2
+        add.l   d2,d1
+        subq.l  #1,d0
+        bne.s   .byte
+.done:  movem.l (sp)+,d0/d2/a0
+        rts
+
 ; → D0: the letters (not bytes) of the UTF-8 text A0
 letters:
         movem.l d1/a0,-(sp)
@@ -1124,6 +1174,8 @@ sel:            ds.w    1                       ; the row chosen (−1 none)
 editing:        ds.w    1                       ; the row whose text is in the field (−1 none)
 top:            ds.w    1
 infront:        ds.w    1
+polled:         ds.w    1                       ; (frames since the drive was looked at)
+file_sum:       ds.l    1                       ; the file's sum as it was read or written
 mods:           ds.w    1
 win_w:          ds.w    1
 win_h:          ds.w    1

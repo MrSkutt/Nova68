@@ -265,7 +265,9 @@ public sealed class HostInterfaceTests : IDisposable
         Encoding.ASCII.GetBytes("level 7").CopyTo(_ram, 0x200);
         Call(HostInterface.CmdWrite, h, 0x200, 7);
         _host.Flush();                                          // as the web page does before it keeps the drive
-        Assert.Equal("level 7", File.ReadAllText(Path.Combine(_dir, "save.dat")));
+        using (var shared = new FileStream(Path.Combine(_dir, "save.dat"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        using (var reader = new StreamReader(shared))                   // (it is still open for writing: Windows asks for sharing)
+            Assert.Equal("level 7", reader.ReadToEnd());
 
         var before = _host.Changes;
         _host.Reset();                                          // the files closed: what was written is in them
