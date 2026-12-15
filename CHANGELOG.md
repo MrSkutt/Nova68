@@ -18,6 +18,7 @@
 
 ### NovaOS and its apps
 
+- To Do (*Apps → Tools*): a list of things to do as a Markdown file (`- [ ]`, `- [x]`, `# headings`), `/To Do.todo` or any `.todo`; tasks ticked, added, edited, moved and taken away, Clear Done, saved at each change and read again when its window comes to the front.
 - Keys held repeat in NovaOS and its apps: the arrows, Backspace, Delete, Tab, Page Up and Page Down, again after 0.4 s and then 30 times a second, as an OS does it (the keyboard tells each press once, as it did: programs that read it themselves see no repeats). Letters repeated already, as the computer types them.
 - Stardust, a game (*Apps → Games*): blocks of star dust falling into a well, rows filled flaring and gone, a comet every twelfth piece that bursts its row, levels, the next piece, where it lands outlined, the best score kept. Deep Field asked the host for the time without clearing its buffer's address first: fixed.
 - Letters typed in a folder's window choose the first file or folder whose name starts with them, as in the Finder: typed within a second they go on ("tr" for tracker), later they start again; capitals and small letters alike.

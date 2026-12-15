@@ -19,6 +19,7 @@
     apps/archives_icon.bin   Archives'
     apps/deepfield_icon.bin  Deep Field's
     apps/stardust_icon.bin   Stardust's
+    apps/todo_icon.bin       To Do's
     apps/tracker_icon.bin    the tracker's
     pictures.bin   the pointers, the window buttons and NovaOS's star
     assets.i       their numbers and places, for the assembler
@@ -499,6 +500,15 @@ def icon_stardust():
         p.put(x + 1, y + 1, 'white')
     return p.outline()
 
+def icon_todo():
+    """To Do, an app: a page, a list of boxes on it, the first two ticked green."""
+    p = page()
+    for i, y in enumerate((9, 15, 21)):
+        p.rect(9, y, 5, 5, 'pageol')
+        p.rect(10, y + 1, 3, 3, 'hill' if i < 2 else 'page')
+        p.line(16, y + 2, 23, y + 2, 'line')
+    return p.outline()
+
 def paint_tools():
     """Paint's tools, 16 × 16 each: pencil, line, rectangle, filled rectangle, oval, filled oval,
     fill, picker."""
@@ -756,6 +766,7 @@ open(os.path.join('apps', 'browser_icon.bin'), 'wb').write(icon_browser().flat()
 open(os.path.join('apps', 'archives_icon.bin'), 'wb').write(icon_archives().flat())
 open(os.path.join('apps', 'deepfield_icon.bin'), 'wb').write(icon_deepfield().flat())
 open(os.path.join('apps', 'stardust_icon.bin'), 'wb').write(icon_stardust().flat())
+open(os.path.join('apps', 'todo_icon.bin'), 'wb').write(icon_todo().flat())
 open(os.path.join('apps', 'tracker_icon.bin'), 'wb').write(icon_tracker().flat())
 open(os.path.join('apps', 'paint_tools.bin'), 'wb').write(b''.join(t.flat() for t in paint_tools()))
 open('icons.bin', 'wb').write(b''.join(pic.flat() for _, pic in ICONS) + b''.join(small(pic).flat() for _, pic in ICONS))

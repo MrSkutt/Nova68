@@ -1,0 +1,83 @@
+using Nova68.Assembler;
+using Nova68.Core;
+
+namespace Nova68.Tests;
+
+[Collection(nameof(CpuCollection))]
+public class TodoTests
+{
+    private static string Root()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(root!.FullName, "Nova68.slnx"))) root = root.Parent;
+        return root.FullName;
+    }
+
+    [Fact]
+    public void To_Do_reads_its_list_ticks_adds_moves_takes_away_and_clears_what_is_done_saving_each_change()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-os-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));
+        foreach (var f in new[] { "novaos.n68", "icons.bin" })
+            File.Copy(Path.Combine(Root(), "HD", "system", f), Path.Combine(dir, "system", f));
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "todo.app"), Path.Combine(dir, "system", "apps", "todo.app"));
+        var list = Path.Combine(dir, "To Do.todo");
+        File.WriteAllText(list, "# Nova 68\n- [ ] A calendar\n- [x] The browser\n\n# Games\n* [ ] Pulsar\nA note\n");
+        try
+        {
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.BootPath = "system/apps/todo.app";
+            uint app = 0;
+            m.Host.AppLoaded += (_, at) => app = at;
+            m.Reset();
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            Frames(90);
+            void Key(int code, int mod = 0)
+            {
+                if (mod != 0) m.Input.KeyDown(mod);
+                m.Input.KeyDown(code); Frames(2); m.Input.KeyUp(code); Frames(4);
+                if (mod != 0) m.Input.KeyUp(mod);
+                Frames(2);
+            }
+            void Type(string text) { foreach (var part in text.Chunk(6)) { m.Input.Text(new string(part)); Frames(4); } }
+            var (top, left) = NovaOSTests.FrontOrigin(m);
+            void ClickRow(int row, int x) { m.Input.MouseMove(left + x, top + 36 + 2 + row * 18 + 9); Frames(20); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6); }
+            string Saved() => File.ReadAllText(list);
+
+            ClickRow(1, 19);                                    // A calendar's box: ticked, saved as Markdown
+            Assert.Equal("# Nova 68\n- [x] A calendar\n- [x] The browser\n\n# Games\n- [ ] Pulsar\nA note\n", Saved());
+            ClickRow(4, 100);                                   // Pulsar chosen; a task typed: after it
+            Type("Comet Trail");
+            Key(0x28);
+            Assert.Contains("- [ ] Pulsar\n- [ ] Comet Trail\nA note\n", Saved());
+            Type("# Later");                                    // a heading
+            Key(0x28);
+            Assert.Contains("- [ ] Comet Trail\n\n# Later\nA note\n", Saved());
+            Key(0x51, 0xE3);                                    // Cmd+Down: the heading below the note
+            Assert.EndsWith("A note\n\n# Later\n", Saved());
+            Key(0x2A);                                          // Backspace: it taken away
+            Assert.EndsWith("- [ ] Comet Trail\nA note\n", Saved());
+            var options = new AssemblerOptions();                // Clear Done (where the window's size puts it): the tasks done gone
+            options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
+            var sym = M68kAssembler.AssembleFile(Path.Combine(Root(), "HD", "system", "apps", "todo.s"), options).Symbols;
+            int w = m.Bus.Read16(app + (uint)sym["win_w"]), h = m.Bus.Read16(app + (uint)sym["win_h"]);
+            m.Input.MouseMove(left + w - 8 - 48, top + h - 32 + 5 + 11); Frames(20);
+            m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6);
+            Assert.Equal("# Nova 68\n\n# Games\n- [ ] Pulsar\n- [ ] Comet Trail\nA note\n", Saved());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void To_Do_is_byte_for_byte_the_app_rmac_builds()
+    {
+        var options = new AssemblerOptions();
+        options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
+        var dir = Path.Combine(Root(), "HD", "system", "apps");
+        var r = M68kAssembler.AssembleFile(Path.Combine(dir, "todo.s"), options);
+        Assert.True(r.Success, string.Join("\n", r.Errors));
+        Assert.Equal(File.ReadAllBytes(Path.Combine(dir, "todo.app")), r.Output);
+    }
+}
