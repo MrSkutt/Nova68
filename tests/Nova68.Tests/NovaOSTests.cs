@@ -23,6 +23,7 @@ public class NovaOSTests
         m.Host.SongInfoReader = Nova68.Music.SongFiles.Info;
         m.Host.Tracks = new Nova68.Music.TrackFiles();
         m.Host.Archives = new Nova68.Archives.Archives();
+        m.Host.Printer = new Nova68.Printer.DotMatrixPrinter();
         m.Host.BootPath = program;
         m.Reset();
         if (shift) m.Input.KeyDown(0xE1);

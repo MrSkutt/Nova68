@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- NovaOS's printer: a 9-pin dot matrix printer's ESC/P, its printouts as PDF on green-bar paper. -->
+  <ItemGroup>
+    <ProjectReference Include="..\Nova68.Core\Nova68.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The ROM's 8×8 font (font8x8, public domain): its letters are the printer's -->
+    <EmbeddedResource Include="..\..\rom\font8x8.s" LogicalName="Nova68.PrinterFont" Link="font8x8.s" />
+  </ItemGroup>
+
+</Project>

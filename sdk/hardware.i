@@ -462,6 +462,11 @@ HOST_ARCEXTRACT equ     34              ; ARG0 = an archive, ARG1 = a folder (ma
 HOST_ARCCREATE  equ     35              ; ARG0 = a new archive (.zip, .tar, .tar.gz, .tgz, .gz), ARG1 = files
                                         ;   and folders (paths one after the other, "" after the last) → the
                                         ;   files in it
+HOST_PRNWRITE   equ     37              ; ARG0 = bytes for the printer, ARG1 = how many → how many it took: a
+                                        ;   9-pin dot matrix printer's (ESC/P): text, CR, LF, FF, ESC E bold …
+HOST_PRNEND     equ     38              ; ARG0 = the printout's name or 0, ARG1 = a buffer (256) or 0 → its
+                                        ;   pages: printed as /Printouts/name.pdf on green-bar paper (and the
+                                        ;   bytes as name.prn), its path written into the buffer
 ARC_ENTRY       equ     128             ; an entry: size.l (−1 a folder), time.l (as DIRINFO's), packed.l,
 ARC_SIZE        equ     0               ;   0.l, its path from 16 (UTF-8, "/" between its folders)
 ARC_TIME        equ     4

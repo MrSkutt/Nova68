@@ -60,6 +60,7 @@ public class AssemblerTests
     [InlineData("chunky")]
     [InlineData("spectrum")]
     [InlineData("neondrive")]
+    [InlineData("printer")]
     public void Examples_are_byte_for_byte_the_programs_rmac_builds(string name)
     {
         var options = new AssemblerOptions();

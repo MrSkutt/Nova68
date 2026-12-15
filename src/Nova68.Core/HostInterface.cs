@@ -61,6 +61,8 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdArcList = 33;    // Arg0 = an archive, Arg1 = a buffer, Arg2 = its size → its entries (as many as fit, ArcEntrySize each), or an error
     public const uint CmdArcExtract = 34; // Arg0 = an archive, Arg1 = a folder, Arg2 = the entries (names one after the other, "" after the last) or 0 all, Arg3 = 1 replace, 2 a folder of its own (written back over Arg1's, 256 bytes) unless all is in one at its top → the files written
     public const uint CmdArcCreate = 35;  // Arg0 = a new archive (.zip, .tar, .tar.gz, .tgz, .gz), Arg1 = the files and folders (paths one after the other, "" after the last) → the files in it
+    public const uint CmdPrnWrite = 37;   // Arg0 = bytes for the printer (text, ESC/P), Arg1 = how many → how many it took
+    public const uint CmdPrnEnd = 38;     // Arg0 = the printout's name or 0, Arg1 = a buffer (256) for its PDF's path → its pages: /Printouts/name.pdf (and .prn)
     public const int ArcEntrySize = 128;  // size.l (−1 a folder), time.l (as DIRINFO's), packed.l, 0.l, then its path (UTF-8, "/" between its folders, 111 bytes at most)
 
     public const uint ModeRead = 0;
@@ -143,6 +145,47 @@ public sealed class HostInterface : IDevice, IDisposable
 
     private bool InRemote(string full) =>
         Remote is { } remote && (full == remote.Root || full.StartsWith(remote.Root + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+
+    /// <summary>The printer (PRNWRITE, PRNEND): a 9-pin dot matrix printer's printouts as PDF; null: none.</summary>
+    public IPrinter? Printer { get; set; }
+
+    private readonly MemoryStream _printing = new();
+    private const int PrintMax = 16 << 20;
+
+    private int PrnWrite(uint buffer, uint length)
+    {
+        if (Printer is null) return ErrBadCommand;
+        if (buffer > _ram.Length || length > _ram.Length - buffer) return ErrBadArgument;
+        var room = (int)Math.Min(length, Math.Max(0, PrintMax - _printing.Length));
+        _printing.Write(_ram, (int)buffer, room);
+        return room;
+    }
+
+    /// <summary>What was sent to the printer since the last: printed into /Printouts as a PDF (and the bytes as .prn, to be
+    /// printed again), under its name (name 2 … if it is there) → its pages; the PDF's path written back.</summary>
+    private int PrnEnd(uint nameAddress, uint pathBuffer)
+    {
+        if (Printer is null) return ErrBadCommand;
+        if (_root is null) return ErrNoDrive;
+        var name = nameAddress == 0 ? null : ReadString(nameAddress);
+        name = string.Concat((string.IsNullOrWhiteSpace(name) ? "Printout" : Path.GetFileNameWithoutExtension(name.TrimEnd('/')))
+            .Select(c => Path.GetInvalidFileNameChars().Contains(c) || c is ':' or '/' or '\\' ? '_' : c));
+        var data = _printing.ToArray();
+        _printing.SetLength(0);
+        if (data.Length == 0) return 0;
+        var folder = Path.Combine(_root, "Printouts");
+        if (InRemote(folder)) return ErrAccess;
+        Directory.CreateDirectory(folder);
+        var pdf = Path.Combine(folder, name + ".pdf");
+        for (var n = 2; System.IO.File.Exists(pdf); n++) pdf = Path.Combine(folder, $"{name} {n}.pdf");
+        var printed = Printer.Pdf(data);
+        System.IO.File.WriteAllBytes(pdf, printed);
+        System.IO.File.WriteAllBytes(Path.ChangeExtension(pdf, ".prn"), data);
+        _listed = null;
+        Changes++;
+        if (pathBuffer != 0) WriteString("/Printouts/" + Path.GetFileName(pdf), pathBuffer, 256);
+        return Printer.Pages(data);
+    }
 
     /// <summary>Archives (ARCLIST, ARCEXTRACT, ARCCREATE): zip, LHA, tar and the rest; null: none can be read.</summary>
     public IArchives? Archives { get; set; }
@@ -587,7 +630,7 @@ public sealed class HostInterface : IDevice, IDisposable
     private int Execute(uint command)
     {
         // what changes files: the folders listed are listed again
-        if (command is CmdWrite or CmdMakeDir or CmdRename or CmdCopy or CmdDelete or CmdBuild or CmdTrackWrite or CmdArcExtract or CmdArcCreate or CmdNetSave
+        if (command is CmdWrite or CmdMakeDir or CmdRename or CmdCopy or CmdDelete or CmdBuild or CmdTrackWrite or CmdArcExtract or CmdArcCreate or CmdNetSave or CmdPrnEnd
             || command == CmdOpen && _arg1 != 0)
         {
             _listed = null;
@@ -630,6 +673,8 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdNetGet => NetGet(_arg0, _arg1, _arg2, _arg3),
                 CmdNetDone => NetDone(),
                 CmdNetSave => NetSave(_arg0, _arg1, _arg2, _arg3),
+                CmdPrnWrite => PrnWrite(_arg0, _arg1),
+                CmdPrnEnd => PrnEnd(_arg0, _arg1),
                 CmdArcList => ArcList(_arg0, _arg1, _arg2),
                 CmdArcExtract => ArcExtract(_arg0, _arg1, _arg2, _arg3),
                 CmdArcCreate => ArcCreate(_arg0, _arg1),

@@ -1,0 +1,103 @@
+namespace Nova68.Printer;
+
+/// <summary>
+/// A print job's paper drawn: fan-fold, green and white bars half an inch high between the tractor
+/// strips, their holes, the perforations along the strips and between the pages, and the dots struck,
+/// round, as the ribbon leaves them.
+/// </summary>
+public static class Paper
+{
+    private const float HoleRadius = 0.078f, HolePitch = 0.5f, BarHeight = 0.5f;
+    private const float DotRadius = 0.0072f;
+
+    public static readonly (byte R, byte G, byte B) White = (252, 252, 246), Green = (214, 236, 214),
+        Ink = (40, 40, 52), Perforation = (196, 196, 190), Behind = (60, 60, 66);
+
+    /// <summary>
+    /// RGB, 3 bytes a pixel: the paper from (x0, y0) inches (y from the first page's top), w × h pixels at
+    /// dpi, the dots struck up to the time <paramref name="until"/>; what is beside it (and in its holes)
+    /// <paramref name="behind"/>.
+    /// </summary>
+    public static byte[] Render(PrintJob job, float x0, float y0, int w, int h, float dpi, float until = float.MaxValue,
+        (byte R, byte G, byte B)? behind = null)
+    {
+        var back = behind ?? Behind;
+        var rgb = new byte[w * h * 3];
+        for (var py = 0; py < h; py++)
+        {
+            var y = y0 + (py + 0.5f) / dpi;
+            var inPage = y - MathF.Floor(y / PrintJob.PageHeight) * PrintJob.PageHeight;
+            var fold = MathF.Abs(inPage) < 0.6f / dpi || MathF.Abs(inPage - PrintJob.PageHeight) < 0.6f / dpi;
+            var bar = inPage >= PrintJob.TopMargin && (int)((inPage - PrintJob.TopMargin) / BarHeight) % 2 == 0;
+            var holeY = MathF.Floor(inPage / HolePitch) * HolePitch + HolePitch / 2;
+            for (var px = 0; px < w; px++)
+            {
+                var x = x0 + (px + 0.5f) / dpi;
+                var c = White;
+                if (x < 0 || x > PrintJob.PaperWidth || y < 0) c = back;
+                else
+                {
+                    var strip = x < 0.5f || x > PrintJob.PaperWidth - 0.5f;
+                    if (!strip && bar) c = Green;
+                    if (strip)
+                    {
+                        var hx = x < 0.5f ? 0.25f : PrintJob.PaperWidth - 0.25f;
+                        var dx = x - hx;
+                        var dy = inPage - holeY;
+                        if (dx * dx + dy * dy < HoleRadius * HoleRadius) c = back;
+                    }
+                    var dashed = (int)(y * 16) % 2 == 0;
+                    if (dashed && (MathF.Abs(x - 0.5f) < 0.5f / dpi || MathF.Abs(x - (PrintJob.PaperWidth - 0.5f)) < 0.5f / dpi)) c = Perforation;
+                    if (fold && (int)(x * 16) % 2 == 0) c = Perforation;
+                }
+                var o = (py * w + px) * 3;
+                rgb[o] = c.R; rgb[o + 1] = c.G; rgb[o + 2] = c.B;
+            }
+        }
+        // the dots: those in sight (they come down the paper as they are struck), up to the time
+        var dots = job.Dots;
+        var first = FirstAtOrBelow(dots, y0 - 0.3f);
+        var r = DotRadius * dpi + 0.35f;
+        for (var i = first; i < dots.Count; i++)
+        {
+            var d = dots[i];
+            if (d.Time > until) break;
+            if (d.Y > y0 + h / dpi + 0.3f) break;
+            var cx = (d.X - x0) * dpi;
+            var cy = (d.Y - y0) * dpi;
+            Disc(rgb, w, h, cx, cy, r);
+        }
+        return rgb;
+    }
+
+    // The first dot at or below y (the dots come down the paper as they are struck)
+    private static int FirstAtOrBelow(List<Dot> dots, float y)
+    {
+        int lo = 0, hi = dots.Count;
+        while (lo < hi)
+        {
+            var mid = (lo + hi) / 2;
+            if (dots[mid].Y < y) lo = mid + 1; else hi = mid;
+        }
+        return lo;
+    }
+
+    // A dot of ink: its edge soft, darker where dots overlap
+    private static void Disc(byte[] rgb, int w, int h, float cx, float cy, float r)
+    {
+        int x0 = (int)MathF.Floor(cx - r - 1), x1 = (int)MathF.Ceiling(cx + r + 1);
+        int y0 = (int)MathF.Floor(cy - r - 1), y1 = (int)MathF.Ceiling(cy + r + 1);
+        for (var y = Math.Max(0, y0); y <= Math.Min(h - 1, y1); y++)
+            for (var x = Math.Max(0, x0); x <= Math.Min(w - 1, x1); x++)
+            {
+                var dx = x + 0.5f - cx;
+                var dy = y + 0.5f - cy;
+                var a = Math.Clamp(r - MathF.Sqrt(dx * dx + dy * dy) + 0.5f, 0, 1) * 0.85f;
+                if (a <= 0) continue;
+                var o = (y * w + x) * 3;
+                rgb[o] = (byte)(rgb[o] + (Ink.R - rgb[o]) * a);
+                rgb[o + 1] = (byte)(rgb[o + 1] + (Ink.G - rgb[o + 1]) * a);
+                rgb[o + 2] = (byte)(rgb[o + 2] + (Ink.B - rgb[o + 2]) * a);
+            }
+    }
+}
