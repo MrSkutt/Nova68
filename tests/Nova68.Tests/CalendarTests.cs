@@ -64,6 +64,71 @@ public class CalendarTests
     }
 
     [Fact]
+    public void The_calendar_keeps_events_shows_To_Dos_dated_tasks_and_adds_and_removes()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-os-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));
+        foreach (var f in new[] { "novaos.n68", "icons.bin" })
+            File.Copy(Path.Combine(Root(), "HD", "system", f), Path.Combine(dir, "system", f));
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "calendar.app"), Path.Combine(dir, "system", "apps", "calendar.app"));
+        File.WriteAllText(Path.Combine(dir, "Calendar.cal"), "# Our days\n2026-12-24 Christmas Eve\n12-31 New Year's Eve\n");
+        File.WriteAllText(Path.Combine(dir, "To Do.todo"), "# Next\n- [ ] Pay rent 2027-01-01\n- [x] Done 2027-01-01\n- [ ] No date\n");
+        try
+        {
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.BootPath = "system/apps/calendar.app";
+            uint app = 0;
+            m.Host.AppLoaded += (_, at) => app = at;
+            m.Reset();
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            Frames(90);
+            var options = new AssemblerOptions();
+            options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
+            var sym = M68kAssembler.AssembleFile(Path.Combine(Root(), "HD", "system", "apps", "calendar.s"), options).Symbols;
+            uint At(string name) => app + (uint)sym[name];
+            void Key(int code) { m.Input.KeyDown(code); Frames(2); m.Input.KeyUp(code); Frames(4); }
+            var (top, left) = NovaOSTests.FrontOrigin(m);
+            void Click(int x, int y) { m.Input.MouseMove(left + x, top + y); Frames(20); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6); }
+            int Shown(int days) { m.Bus.Write32(At("chosen"), (uint)days); Key(0x4F); Key(0x50); return m.Bus.Read16(At("n_shown")); }
+            const int panel = 326, list = 38 + 4, field = list + 8 * 18 + 6;
+
+            Assert.Equal(4, m.Bus.Read16(At("n_events")));          // its 3 lines (the first kept as it is), To Do's dated task
+            Assert.Equal(1, Shown(Days(2026, 12, 24)));
+            Assert.Equal(0, Shown(Days(2027, 12, 24)));            // (that year only)
+            Assert.Equal(1, Shown(Days(2031, 12, 31)));            // every year
+            Assert.Equal(1, Shown(Days(2027, 1, 1)));              // To Do's, not its ticked one
+            Assert.Equal(0, Shown(Days(2027, 1, 5)));
+            Click(panel + 8 + 20, field + 11);                      // the field: typed in, Return adds it
+            Assert.Equal(1, m.Bus.Read16(At("focus")));
+            m.Input.Text("Dentis"); Frames(12); m.Input.Text("t"); Frames(12);
+            Key(0x28);
+            Assert.Equal(1, m.Bus.Read16(At("n_shown")));
+            var cal = File.ReadAllText(Path.Combine(dir, "Calendar.cal"));
+            Assert.Equal("# Our days\n2026-12-24 Christmas Eve\n12-31 New Year's Eve\n2027-01-05 Dentist\n", cal);
+            Key(0x29);                                              // Esc: out of the field
+            Click(panel + 30, list + 9);                            // the event chosen, Backspace removes it
+            Assert.Equal(0, m.Bus.Read16(At("sel")));
+            Key(0x2A);
+            Assert.Equal("# Our days\n2026-12-24 Christmas Eve\n12-31 New Year's Eve\n", File.ReadAllText(Path.Combine(dir, "Calendar.cal")));
+            Assert.Equal(1, Shown(Days(2027, 1, 1)));               // To Do's stays (ticked in To Do)
+            Click(panel + 30, list + 9);
+            Key(0x2A);
+            Assert.Equal(1, m.Bus.Read16(At("n_shown")));
+            Click(panel + 8 + 50 + 6 + 66 + 14 + 10, 8 + 11);     // Yearly, then Add with a name: every year
+            Click(panel + 8 + 20, field + 11);
+            m.Input.Text("Party"); Frames(12);
+            Click(panel + 8 + 20, 8 + 11);
+            Assert.EndsWith("01-01 Party\n", File.ReadAllText(Path.Combine(dir, "Calendar.cal")));
+            Assert.Equal(1, Shown(Days(2030, 1, 1)));               // (every year)
+            Assert.Equal(2, Shown(Days(2027, 1, 1)));               // (with To Do's)
+
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void The_calendar_is_byte_for_byte_the_app_rmac_builds()
     {
         var options = new AssemblerOptions();

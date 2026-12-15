@@ -7,6 +7,12 @@
 ; Page Down a month, T today. At the foot the day chosen: its weekday, date and week. At
 ; midnight today moves on by itself.
 ;
+; Events: /Calendar.cal, a line each, "2026-12-24 Christmas Eve", or "12-24 Christmas Eve" for
+; every year (other lines kept as they are). A day with events has a dot; at the right the day
+; chosen's, with To Do's unticked tasks that have a date in them ("- [ ] Pay rent 2027-01-01").
+; Add (or Return in the field) adds what is typed on the day chosen (Yearly: every year), Remove
+; or Backspace the event chosen (To Do's are ticked in To Do). The file is read again each minute.
+;
 ; Build:  rmac -p -m68040 -i../../../sdk -o calendar.app calendar.s
 
         include "nova68.i"
@@ -20,7 +26,25 @@ NAMES_H         equ     18                      ; Mon … Sun
 GRID_X          equ     (PAD+WEEK_W)
 GRID_Y          equ     (BAR_H+NAMES_H)
 FOOT_H          equ     24
-W               equ     (GRID_X+(7*CELL_W)+PAD)
+CAL_W           equ     (GRID_X+(7*CELL_W)+PAD)  ; the month …
+PANEL_W         equ     232                     ; … and the day's events beside it
+PANEL_X         equ     CAL_W
+W               equ     (CAL_W+PANEL_W)
+ROW_H           equ     18
+ROWS            equ     8
+LIST_Y          equ     (BAR_H+4)
+FIELD_Y         equ     (LIST_Y+(ROWS*ROW_H)+6)
+ADD_W           equ     50
+REMOVE_W        equ     66
+E_MAX           equ     256                     ; the events: each …
+E_SIZE          equ     64
+E_YEAR          equ     0                       ; W  its year, 0 every year
+E_MONTH         equ     2                       ; B
+E_DAY           equ     3                       ; B
+E_KIND          equ     4                       ; B  0 an event, 1 To Do's, 2 a line kept as it is
+E_TEXT          equ     6                       ; its text (UTF-8, ending with 0)
+TEXT_MAX        equ     (E_SIZE-E_TEXT-1)
+FBUF_MAX        equ     32768
 H               equ     (GRID_Y+(6*CELL_H)+FOOT_H+4)
 NAV_W           equ     28
 TODAY_W         equ     60
@@ -47,7 +71,7 @@ KEY_HOME        equ     $4A
         dc.w    W,H
         dc.l    title
         dc.l    0
-        dc.l    0
+        dc.l    types                           ; (Calendar.cal opens it)
         dc.l    icon_pic
         dc.l    0
         dc.l    0
@@ -66,6 +90,8 @@ event:  cmp.l   #EV_DRAW,d0
         beq     wheel
         cmp.l   #EV_OPEN,d0
         beq     open
+        cmp.l   #EV_FILE,d0
+        beq     file
 none:   moveq   #0,d0
         rts
 redraw: moveq   #APP_REDRAW,d0
@@ -74,17 +100,26 @@ redraw: moveq   #APP_REDRAW,d0
 ; Opened: today, chosen
 open:   bsr     read_today
         move.l  today,chosen
+        move.w  #-1,sel
+        clr.w   focus
+        clr.b   field
+        bsr     load_events
         bra     none
+
+; Calendar.cal given to it: read again
+file:   bsr     load_events
+        bra     redraw
 
 ; Each frame: a minute on, today asked again (at midnight it moves on)
 tick:   addq.w  #1,ticks
         cmp.w   #3600,ticks
         blo     none
         clr.w   ticks
+        bsr     load_events                     ; (To Do's changes too)
         move.l  today,d7
         bsr     read_today
         cmp.l   today,d7
-        beq     none
+        beq     redraw
         cmp.l   chosen,d7                       ; (yesterday chosen: today now)
         bne     redraw
         move.l  today,chosen
@@ -304,6 +339,7 @@ draw:   bsr     draw_bar
         bsr     draw_names
         bsr     draw_days
         bsr     draw_foot
+        bsr     draw_panel
         bra     none
 
 ; < and >, the month and year between them, Today at the right; a line under them
@@ -318,7 +354,7 @@ draw_bar:
         move.l  #PAD+NAV_W+4,d1                 ; >
         lea     txt_next,a0
         rom     ROM_GUIBUTTON
-        move.l  #W-PAD-TODAY_W,d1               ; Today
+        move.l  #CAL_W-PAD-TODAY_W,d1           ; Today
         moveq   #TODAY_W,d3
         lea     txt_today,a0
         rom     ROM_GUIBUTTON
@@ -335,7 +371,7 @@ draw_bar:
         lea     line_buf,a0
         moveq   #STYLE_BOLD,d1
         rom     ROM_GFXTEXTW
-        move.l  #W,d1
+        move.l  #CAL_W,d1
         sub.l   d0,d1
         lsr.l   #1,d1
         moveq   #14,d2
@@ -486,7 +522,32 @@ draw_days:
         add.l   #(CELL_H/2)-5,d2
         moveq   #STYLE_BOLD,d4
         rom     ROM_GFXTEXT
-        addq.l  #1,d6
+        move.l  d6,d0                           ; events: a dot under its number
+        bsr     day_events
+        tst.w   n_shown
+        beq.s   .nodot
+        move.l  d7,d0
+        divu.w  #7,d0
+        moveq   #0,d1
+        move.w  d0,d1
+        swap    d0
+        and.l   #$FFFF,d0
+        mulu.w  #CELL_W,d0
+        add.l   #GRID_X+(CELL_W/2)-2,d0
+        mulu.w  #CELL_H,d1
+        add.l   #GRID_Y+CELL_H-8,d1
+        exg     d0,d1
+        exg     d1,d2
+        move.l  d2,d1
+        move.l  d0,d2
+        moveq   #4,d3
+        moveq   #3,d4
+        moveq   #C_ACCENT,d5
+        cmp.l   today,d6
+        bne.s   .dot
+        moveq   #C_WHITE,d5
+.dot:   rom     ROM_GFXFILL
+.nodot: addq.l  #1,d6
         addq.l  #1,d7
         cmp.l   #42,d7
         blo     .cell
@@ -544,6 +605,9 @@ draw_foot:
 ; Pressed at D1, D2: <, >, Today, or a day
 press:  move.l  d1,d5
         move.l  d2,d6
+        cmp.l   #PANEL_X,d5
+        bhs     press_panel
+        clr.w   focus                           ; (the field's cursor gone)
         cmp.l   #BAR_H,d6
         bge.s   .grid
         moveq   #PAD,d1
@@ -565,7 +629,7 @@ press:  move.l  d1,d5
         bsr     add_months
         bra     redraw
 .notnext:
-        move.l  #W-PAD-TODAY_W,d1
+        move.l  #CAL_W-PAD-TODAY_W,d1
         moveq   #TODAY_W,d3
         rom     ROM_GUIHIT
         tst.l   d0
@@ -598,8 +662,29 @@ wheel:  move.l  d1,d0
         bra     redraw
 
 ; Keys: the arrows a day or a week, Page Up and Down a month, T or Home today
-key:    tst.l   d1
-        beq.s   .key
+key:    tst.w   focus                           ; typing in the field (the arrows still the days')
+        beq.s   .normal
+        tst.l   d1
+        bne     key_field
+        cmp.w   #KEY_RETURN,d2
+        beq     key_field
+        cmp.w   #KEY_ENTER,d2
+        beq     key_field
+        cmp.w   #KEY_ESC,d2
+        beq     key_field
+        cmp.w   #KEY_BACKSPACE,d2
+        beq     key_field
+        bra.s   .key
+.normal:
+        tst.l   d1
+        bne.s   .char
+        cmp.w   #KEY_BACKSPACE,d2               ; Backspace, Delete: the event chosen removed
+        beq     remove_event
+        cmp.w   #KEY_DELETE,d2
+        beq     remove_event
+        bra.s   .key
+.char:  btst    #3,d3                           ; (Cmd: not typed)
+        bne     none
         or.b    #$20,d1
         cmp.b   #'t',d1
         bne     none
@@ -631,6 +716,626 @@ key:    tst.l   d1
         bra     redraw
 .days:  bsr     add_days
         bra     redraw
+
+; ── Events ──────────────────────────────────────────────────────────────────
+
+; Read: /Calendar.cal's lines, then /To Do.todo's unticked tasks with a date in them
+load_events:
+        movem.l d0-d7/a0-a4,-(sp)
+        clr.w   n_events
+        lea     txt_calfile,a0
+        lea     fbuf,a1
+        move.l  #FBUF_MAX-1,d1
+        rom     ROM_LOAD
+        tst.l   d0
+        bmi.s   .todo
+        lea     fbuf,a2
+        clr.b   (a2,d0.l)
+        moveq   #0,d7                           ; (Calendar.cal's)
+        bsr     read_lines
+.todo:  lea     txt_todofile,a0
+        lea     fbuf,a1
+        move.l  #FBUF_MAX-1,d1
+        rom     ROM_LOAD
+        tst.l   d0
+        bmi.s   .done
+        lea     fbuf,a2
+        clr.b   (a2,d0.l)
+        moveq   #1,d7                           ; (To Do's)
+        bsr     read_lines
+.done:  movem.l (sp)+,d0-d7/a0-a4
+        rts
+
+; The text at A2 a line at a time (D7: 0 Calendar.cal's, 1 To Do's) into the events
+read_lines:
+.line:  tst.b   (a2)
+        beq.s   .done
+        move.l  a2,a3                           ; the line: A3 …
+.end:   move.b  (a2),d0
+        beq.s   .ends
+        cmp.b   #10,d0
+        beq.s   .ends
+        addq.l  #1,a2
+        bra.s   .end
+.ends:  move.b  (a2),d6                         ; … ending at A2 (a 0 there for now)
+        clr.b   (a2)
+        cmp.l   a3,a2                           ; (a CR before it gone)
+        beq.s   .one
+        cmp.b   #13,-1(a2)
+        bne.s   .one
+        clr.b   -1(a2)
+.one:   movem.l d6-d7/a2,-(sp)
+        tst.w   d7
+        bne.s   .task
+        bsr     cal_line
+        bra.s   .next
+.task:  bsr     todo_line
+.next:  movem.l (sp)+,d6-d7/a2
+        move.b  d6,(a2)
+        beq.s   .done
+        addq.l  #1,a2
+        bra.s   .line
+.done:  rts
+
+; Calendar.cal's line A3: a date and its text, or a line kept as it is
+cal_line:
+        tst.b   (a3)
+        beq.s   .done                           ; (an empty one: not kept)
+        bsr     new_event                       ; → A4
+        beq.s   .done
+        move.l  a3,a0
+        bsr     parse_date
+        bmi.s   .other
+        move.w  d0,E_YEAR(a4)
+        move.b  d1,E_MONTH(a4)
+        move.b  d2,E_DAY(a4)
+        clr.b   E_KIND(a4)
+.space: cmp.b   #' ',(a0)
+        beq.s   .skip
+        cmp.b   #9,(a0)
+        bne.s   .text
+.skip:  addq.l  #1,a0
+        bra.s   .space
+.other: move.l  a3,a0
+        move.b  #2,E_KIND(a4)
+.text:  lea     E_TEXT(a4),a1
+        bsr     copy_text
+        addq.w  #1,n_events
+.done:  rts
+
+; To Do's line A3: an unticked task ("- [ ] …") with a date (YYYY-MM-DD) in it
+todo_line:
+        move.l  a3,a0
+.lead:  cmp.b   #' ',(a0)
+        bne.s   .dash
+        addq.l  #1,a0
+        bra.s   .lead
+.dash:  lea     txt_task,a1
+.match: move.b  (a1)+,d0
+        beq.s   .task
+        cmp.b   (a0)+,d0
+        bne.s   .done
+        bra.s   .match
+.task:  move.l  a0,a3                           ; (its text)
+.find:  tst.b   (a0)
+        beq.s   .done
+        move.l  a0,-(sp)
+        bsr     parse_date
+        move.l  (sp)+,a1
+        bmi.s   .on
+        tst.w   d0                              ; (a year in it)
+        beq.s   .on
+        cmp.l   a3,a1                           ; (not after a digit)
+        beq.s   .found
+        move.b  -1(a1),d3
+        cmp.b   #'0',d3
+        blo.s   .found
+        cmp.b   #'9',d3
+        bls.s   .on
+.found: bsr     new_event
+        beq.s   .done
+        move.w  d0,E_YEAR(a4)
+        move.b  d1,E_MONTH(a4)
+        move.b  d2,E_DAY(a4)
+        move.b  #1,E_KIND(a4)
+        move.l  a3,a0
+        lea     E_TEXT(a4),a1
+        bsr     copy_text
+        addq.w  #1,n_events
+        rts
+.on:    lea     1(a1),a0
+        bra.s   .find
+.done:  rts
+
+; → A4: the next event's room, Z set when they are all used
+new_event:
+        move.l  d3,-(sp)                        ; (D0–D2 kept: a date in them)
+        moveq   #0,d3
+        move.w  n_events,d3
+        cmp.w   #E_MAX,d3
+        bhs.s   .full
+        mulu.w  #E_SIZE,d3
+        lea     events,a4
+        add.l   d3,a4
+        movem.l (sp)+,d3
+        andi.b  #$FB,ccr                        ; (Z clear)
+        rts
+.full:  movem.l (sp)+,d3
+        ori.b   #4,ccr                          ; (Z set)
+        rts
+
+; A date at A0: "YYYY-MM-DD" (D0 its year) or "MM-DD" (D0 0: every year) → D1 month, D2 day,
+; A0 after it, N set when there is none (a space, a tab or the end must follow it)
+parse_date:
+        movem.l d3-d4/a1,-(sp)
+        move.l  a0,a1
+        bsr     digits                          ; → D0, D3 how many
+        cmp.b   #'-',(a0)
+        bne.s   .none
+        addq.l  #1,a0
+        moveq   #0,d4                           ; (the year)
+        cmp.w   #4,d3
+        bne.s   .md
+        move.l  d0,d4
+        bsr     digits
+        cmp.w   #2,d3
+        bne.s   .none
+        cmp.b   #'-',(a0)
+        bne.s   .none
+        addq.l  #1,a0
+        bra.s   .month
+.md:    cmp.w   #2,d3
+        bne.s   .none
+.month: move.l  d0,d1
+        bsr     digits
+        cmp.w   #2,d3
+        bne.s   .none
+        move.l  d0,d2
+        move.b  (a0),d0                         ; (what follows it)
+        beq.s   .ok
+        cmp.b   #' ',d0
+        beq.s   .ok
+        cmp.b   #9,d0
+        bne.s   .none
+.ok:    tst.l   d1
+        beq.s   .none
+        cmp.l   #12,d1
+        bhi.s   .none
+        tst.l   d2
+        beq.s   .none
+        cmp.l   #31,d2
+        bhi.s   .none
+        move.l  d4,d0
+        movem.l (sp)+,d3-d4/a1
+        tst.l   d0                              ; (N clear)
+        rts
+.none:  move.l  a1,a0
+        moveq   #-1,d0
+        movem.l (sp)+,d3-d4/a1
+        rts
+
+; The digits at A0 → D0 their number, D3 how many, A0 after them (D2 taken)
+digits: moveq   #0,d0                           ; (D2 used: the year is in D4)
+        moveq   #0,d3
+.digit: moveq   #0,d2
+        move.b  (a0),d2
+        sub.b   #'0',d2
+        cmp.b   #9,d2
+        bhi.s   .done
+        mulu.w  #10,d0
+        add.l   d2,d0
+        addq.l  #1,a0
+        addq.w  #1,d3
+        cmp.w   #4,d3
+        bls.s   .digit
+.done:  rts
+
+; The text A0 into A1, TEXT_MAX bytes at most (not a character cut), ending with 0
+copy_text:
+        moveq   #TEXT_MAX-1,d0
+.byte:  move.b  (a0)+,(a1)+
+        dbeq    d0,.byte
+        beq.s   .done
+.cut:   move.b  -1(a1),d0                       ; (full: back to a character's start)
+        and.b   #$C0,d0
+        cmp.b   #$80,d0
+        bne.s   .end
+        subq.l  #1,a1
+        bra.s   .cut
+.end:   clr.b   -1(a1)
+        move.b  -2(a1),d0
+        and.b   #$C0,d0
+        cmp.b   #$C0,d0
+        bne.s   .done
+        clr.b   -2(a1)
+.done:  rts
+
+; Written: Calendar.cal's events and lines, as they are now
+save_events:
+        movem.l d0-d3/a0-a4,-(sp)
+        lea     fbuf,a1
+        lea     events,a4
+        move.w  n_events,d3
+        bra.s   .next
+.each:  cmp.b   #1,E_KIND(a4)                   ; (To Do's: To Do's own)
+        beq.s   .on
+        cmp.b   #2,E_KIND(a4)
+        beq.s   .text
+        moveq   #0,d0
+        move.w  E_YEAR(a4),d0
+        beq.s   .md
+        bsr     put_num
+        move.b  #'-',(a1)+
+.md:    moveq   #0,d0
+        move.b  E_MONTH(a4),d0
+        bsr     put_two
+        move.b  #'-',(a1)+
+        move.b  E_DAY(a4),d0
+        bsr     put_two
+        move.b  #' ',(a1)+
+.text:  lea     E_TEXT(a4),a0
+        bsr     copy_str
+        move.b  #10,(a1)+
+.on:    lea     E_SIZE(a4),a4
+.next:  dbf     d3,.each
+        move.l  a1,d2
+        sub.l   #fbuf,d2
+        lea     txt_calfile,a0
+        moveq   #MODE_WRITE,d1
+        rom     ROM_OPEN
+        tst.l   d0
+        bmi.s   .done
+        move.l  d0,d1
+        move.l  d1,-(sp)
+        lea     fbuf,a0
+        rom     ROM_WRITE
+        move.l  (sp)+,d1
+        rom     ROM_CLOSE
+.done:  movem.l (sp)+,d0-d3/a0-a4
+        rts
+
+; D0 (0–99) as two digits at A1
+put_two:
+        and.l   #$FF,d0
+        divu.w  #10,d0
+        add.b   #'0',d0
+        move.b  d0,(a1)+
+        swap    d0
+        add.b   #'0',d0
+        move.b  d0,(a1)+
+        rts
+
+; Day D0's events → shown (their numbers), n_shown
+day_events:
+        movem.l d0-d7/a0-a1/a4,-(sp)
+        bsr     date_of                         ; → D0 year, D1 month, D2 day
+        clr.w   n_shown
+        lea     events,a4
+        lea     shown,a1
+        moveq   #0,d7
+.each:  cmp.w   n_events,d7
+        bhs.s   .done
+        cmp.b   #2,E_KIND(a4)
+        beq.s   .on
+        cmp.b   E_MONTH(a4),d1
+        bne.s   .on
+        cmp.b   E_DAY(a4),d2
+        bne.s   .on
+        move.w  E_YEAR(a4),d3
+        beq.s   .yes
+        cmp.w   d0,d3
+        bne.s   .on
+.yes:   move.w  d7,(a1)+
+        addq.w  #1,n_shown
+.on:    lea     E_SIZE(a4),a4
+        addq.w  #1,d7
+        bra.s   .each
+.done:  movem.l (sp)+,d0-d7/a0-a1/a4
+        rts
+
+; → A4: event D0
+event_ptr:
+        and.l   #$FFFF,d0
+        mulu.w  #E_SIZE,d0
+        lea     events,a4
+        add.l   d0,a4
+        rts
+
+; What is typed: on the day chosen (Yearly: every year), saved
+add_event:
+        tst.b   field
+        beq.s   .focus
+        bsr     new_event
+        beq     none
+        move.l  chosen,d0
+        bsr     date_of
+        tst.w   yearly
+        beq.s   .year
+        moveq   #0,d0
+.year:  move.w  d0,E_YEAR(a4)
+        move.b  d1,E_MONTH(a4)
+        move.b  d2,E_DAY(a4)
+        clr.b   E_KIND(a4)
+        lea     field,a0
+        lea     E_TEXT(a4),a1
+        bsr     copy_text
+        addq.w  #1,n_events
+        bsr     save_events
+        clr.b   field
+        move.w  #1,focus
+        moveq   #APP_REDRAW|APP_RELOAD,d0
+        rts
+.focus: move.w  #1,focus
+        bra     redraw
+
+; The event chosen removed, saved (To Do's are To Do's)
+remove_event:
+        move.w  sel,d0
+        bmi     none
+        move.l  chosen,d0
+        bsr     day_events
+        move.w  sel,d0
+        cmp.w   n_shown,d0
+        bhs     none
+        lea     shown,a0
+        add.w   d0,d0
+        move.w  (a0,d0.w),d0
+        move.w  d0,d7
+        bsr     event_ptr
+        cmp.b   #1,E_KIND(a4)
+        beq     none
+        move.w  n_events,d6                     ; those after it down one
+        subq.w  #1,d6
+        sub.w   d7,d6
+        mulu.w  #E_SIZE,d6
+        bra.s   .next
+.move:  move.b  E_SIZE(a4),(a4)+
+.next:  dbf     d6,.move
+        subq.w  #1,n_events
+        move.w  #-1,sel
+        bsr     save_events
+        moveq   #APP_REDRAW|APP_RELOAD,d0
+        rts
+
+; The day's events at the right: Add, Remove, Yearly over them, the field under them
+draw_panel:
+        move.l  #PANEL_X,d1                     ; a line between
+        moveq   #0,d2
+        moveq   #1,d3
+        move.l  #H-FOOT_H,d4
+        moveq   #C_SEPARATOR,d5
+        rom     ROM_GFXFILL
+        move.l  #PANEL_X+PAD,d1
+        moveq   #8,d2
+        moveq   #ADD_W,d3
+        moveq   #22,d4
+        moveq   #0,d5
+        lea     txt_add,a0
+        rom     ROM_GUIBUTTON
+        move.l  #PANEL_X+PAD+ADD_W+6,d1
+        moveq   #REMOVE_W,d3
+        lea     txt_remove,a0
+        rom     ROM_GUIBUTTON
+        move.l  #PANEL_X+PAD+ADD_W+REMOVE_W+14,d1
+        moveq   #11,d2
+        moveq   #0,d5
+        move.w  yearly,d5
+        lea     txt_yearly,a0
+        rom     ROM_GUICHECKBOX
+        move.l  chosen,d0                       ; (another day: none chosen)
+        cmp.l   sel_day,d0
+        beq.s   .same
+        move.l  d0,sel_day
+        move.w  #-1,sel
+.same:  bsr     day_events
+        tst.w   n_shown
+        bne.s   .rows
+        lea     txt_nothing,a0
+        move.l  #PANEL_X+PAD+4,d1
+        moveq   #LIST_Y+6,d2
+        moveq   #C_TEXTDIM,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        bra     .field
+.rows:  moveq   #0,d7
+.row:   cmp.w   n_shown,d7
+        bhs     .field
+        cmp.w   #ROWS,d7
+        bhs     .field
+        lea     shown,a0
+        move.w  d7,d0
+        add.w   d0,d0
+        move.w  (a0,d0.w),d0
+        bsr     event_ptr
+        lea     line_buf,a1
+        cmp.b   #1,E_KIND(a4)
+        bne.s   .own
+        lea     txt_todo,a0
+        bsr     copy_str
+.own:   tst.w   E_YEAR(a4)
+        bne.s   .once
+        lea     txt_every,a0
+        bsr     copy_str
+.once:  lea     E_TEXT(a4),a0
+        bsr     copy_str
+        clr.b   (a1)
+        lea     line_buf,a0
+        move.l  #PANEL_X+PAD,d1
+        move.l  d7,d2
+        mulu.w  #ROW_H,d2
+        add.l   #LIST_Y,d2
+        move.l  #PANEL_W-(2*PAD),d3
+        moveq   #ROW_H,d4
+        moveq   #0,d5
+        cmp.w   sel,d7
+        bne.s   .plain
+        moveq   #1,d5
+.plain: rom     ROM_GUILISTROW
+        addq.w  #1,d7
+        bra     .row
+.field: lea     field,a0
+        bsr     letters
+        move.l  d0,d5
+        tst.w   focus
+        bne.s   .cursor
+        moveq   #-1,d5
+.cursor:
+        move.l  #PANEL_X+PAD,d1
+        move.l  #FIELD_Y,d2
+        move.l  #PANEL_W-(2*PAD),d3
+        moveq   #22,d4
+        rom     ROM_GUIFIELD
+        tst.w   focus
+        bne.s   .done
+        tst.b   field
+        bne.s   .done
+        lea     txt_hint,a0                     ; (empty: what it is for)
+        move.l  #PANEL_X+PAD+6,d1
+        move.l  #FIELD_Y+6,d2
+        moveq   #C_TEXTDIM,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+.done:  rts
+
+; Pressed at the right: Add, Remove, Yearly, an event, the field
+press_panel:
+        move.l  #PANEL_X+PAD,d1
+        moveq   #8,d2
+        moveq   #ADD_W,d3
+        moveq   #22,d4
+        rom     ROM_GUIHIT
+        tst.l   d0
+        bne     add_event
+        move.l  #PANEL_X+PAD+ADD_W+6,d1
+        moveq   #REMOVE_W,d3
+        rom     ROM_GUIHIT
+        tst.l   d0
+        bne     remove_event
+        move.l  #PANEL_X+PAD+ADD_W+REMOVE_W+14,d1
+        moveq   #80,d3
+        rom     ROM_GUIHIT
+        tst.l   d0
+        beq.s   .notyearly
+        eor.w   #1,yearly
+        bra     redraw
+.notyearly:
+        move.l  #PANEL_X+PAD,d1
+        move.l  #FIELD_Y,d2
+        move.l  #PANEL_W-(2*PAD),d3
+        moveq   #22,d4
+        rom     ROM_GUIHIT
+        tst.l   d0
+        beq.s   .notfield
+        move.w  #1,focus
+        bra     redraw
+.notfield:
+        clr.w   focus
+        move.l  d6,d0                           ; an event's row
+        sub.l   #LIST_Y,d0
+        bmi     redraw
+        divu.w  #ROW_H,d0
+        cmp.w   #ROWS,d0
+        bhs     redraw
+        move.w  d0,d7
+        move.l  chosen,d0
+        bsr     day_events
+        cmp.w   n_shown,d7
+        bhs     redraw
+        move.w  d7,sel
+        bra     redraw
+
+; Typed in the field: a character, Backspace, Return adds, Esc leaves it
+key_field:
+        tst.l   d1
+        beq.s   .key
+        btst    #3,d3
+        bne     none
+        cmp.l   #32,d1
+        blo     none
+        lea     field,a0
+        bsr     length
+        cmp.l   #TEXT_MAX-4,d0
+        bhs     none
+        lea     (a0,d0.l),a1
+        move.l  d1,d0
+        bsr     utf8
+        clr.b   (a1)
+        bra     redraw
+.key:   cmp.w   #KEY_RETURN,d2
+        beq     add_event
+        cmp.w   #KEY_ENTER,d2
+        beq     add_event
+        cmp.w   #KEY_ESC,d2
+        bne.s   .notesc
+        clr.b   field
+        clr.w   focus
+        bra     redraw
+.notesc:
+        cmp.w   #KEY_BACKSPACE,d2
+        bne     none
+        lea     field,a0                        ; its last character gone
+        bsr     length
+        tst.l   d0
+        beq     none
+.back:  subq.l  #1,d0
+        move.b  (a0,d0.l),d1
+        and.b   #$C0,d1
+        cmp.b   #$80,d1
+        bne.s   .cut
+        tst.l   d0
+        bne.s   .back
+.cut:   clr.b   (a0,d0.l)
+        bra     redraw
+
+; → D0: the bytes of the text A0
+length: moveq   #-1,d0
+.byte:  addq.l  #1,d0
+        tst.b   (a0,d0.l)
+        bne.s   .byte
+        rts
+
+; → D0: the letters (not bytes) of the UTF-8 text A0
+letters:
+        movem.l d1/a0,-(sp)
+        moveq   #0,d0
+.byte:  move.b  (a0)+,d1
+        beq.s   .done
+        and.b   #$C0,d1
+        cmp.b   #$80,d1
+        beq.s   .byte
+        addq.l  #1,d0
+        bra.s   .byte
+.done:  movem.l (sp)+,d1/a0
+        rts
+
+; The character D0 as UTF-8 at A1, A1 after it
+utf8:   cmp.l   #$80,d0
+        bhs.s   .two
+        move.b  d0,(a1)+
+        rts
+.two:   movem.l d0-d1,-(sp)
+        cmp.l   #$800,d0
+        bhs.s   .three
+        move.l  d0,d1
+        lsr.l   #6,d1
+        or.b    #$C0,d1
+        move.b  d1,(a1)+
+        bra.s   .last
+.three: move.l  d0,d1
+        lsr.l   #8,d1
+        lsr.l   #4,d1
+        or.b    #$E0,d1
+        move.b  d1,(a1)+
+        move.l  d0,d1
+        lsr.l   #6,d1
+        and.b   #$3F,d1
+        or.b    #$80,d1
+        move.b  d1,(a1)+
+.last:  and.b   #$3F,d0
+        or.b    #$80,d0
+        move.b  d0,(a1)+
+        movem.l (sp)+,d0-d1
+        rts
 
 ; ── Small things ────────────────────────────────────────────────────────────
 
@@ -685,6 +1390,17 @@ wd7:    dc.b    "Sunday",0
 days_short:                                     ; four bytes each
         dc.b    "Mon",0,"Tue",0,"Wed",0,"Thu",0,"Fri",0,"Sat",0,"Sun",0
 title:          dc.b    "Calendar",0
+types:          dc.b    "cal",0,0
+txt_calfile:    dc.b    "/Calendar.cal",0
+txt_todofile:   dc.b    "/To Do.todo",0
+txt_task:       dc.b    "- [ ] ",0
+txt_add:        dc.b    "Add",0
+txt_remove:     dc.b    "Remove",0
+txt_yearly:     dc.b    "Yearly",0
+txt_nothing:    dc.b    "Nothing on this day",0
+txt_hint:       dc.b    "A new event ...",0
+txt_todo:       dc.b    "To Do: ",0
+txt_every:      dc.b    "Every year: ",0
 txt_prev:       dc.b    "<",0
 txt_next:       dc.b    ">",0
 txt_today:      dc.b    "Today",0
@@ -701,5 +1417,16 @@ month:          ds.l    1                       ; (the month shown, while it is 
 ticks:          ds.w    1
 date_buf:       ds.b    8
 num_buf:        ds.b    16
-line_buf:       ds.b    64
+line_buf:       ds.b    128
+n_events:       ds.w    1                       ; the events …
+n_shown:        ds.w    1                       ; … the day's (their numbers in shown) …
+sel:            ds.w    1                       ; … the one chosen of them (−1 none) …
+sel_day:        ds.l    1                       ; … on this day
+focus:          ds.w    1                       ; typing in the field
+yearly:         ds.w    1                       ; Add: every year
+field:          ds.b    TEXT_MAX+8
+        even
+shown:          ds.w    E_MAX
+events:         ds.b    E_MAX*E_SIZE
+fbuf:           ds.b    FBUF_MAX
         even
