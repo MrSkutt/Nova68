@@ -479,7 +479,7 @@ open_panel:
         blo.s   .find
         bsr     free_window
         bmi.s   .done
-        bsr     win_ptr
+        jsr     win_ptr
         move.w  #1,W_FLAGS(a0)
         move.w  #KIND_PANEL,W_KIND(a0)
         clr.b   W_PATH(a0)

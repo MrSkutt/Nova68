@@ -30,7 +30,7 @@ public sealed class Parser
         "LOKE", "PALETTE", "BACKDROP", "RANDOMIZE", "ASM", "AT",
         "PLOT", "LINE", "BOX", "BAR", "CIRCLE", "CIRCLEF", "ELLIPSE", "FILL", "CLSG", "INKG", "TEXT", "SPRITE", "IMAGE",
         "SCREEN", "DOUBLE", "TILE", "SCROLL", "MAP", "BOB", "PASTE", "GET", "PLAY", "SAM",
-        "OPEN", "CLOSE", "RESUME", "YM", "MSGBOX", "FORM",
+        "OPEN", "CLOSE", "RESUME", "YM", "MSGBOX", "FORM", "POPUP",
     ];
 
     private static readonly HashSet<string> SpriteCommands =
@@ -429,6 +429,12 @@ public sealed class Parser
                 // CONTROL TEXT id, text$ / CONTROL VALUE id, n: a control of an app's form
                 _p++;
                 list.Add(new CommandStmt(line, "CONTROL " + Next().Text, Arguments(null)));
+                break;
+            case "POPUP":
+                // POPUP "Open", "-", "Delete": a menu at the pointer when this event is done (an app's);
+                // the item chosen given to PROC Menu(N%), from 1, the lines ("-") not counted
+                _p++;
+                list.Add(new CommandStmt(line, "POPUP", Arguments(null)));
                 break;
             case "POINTER" when Peek().Text is "ON" or "OFF":
                 // POINTER OFF: the computer's pointer hidden (the program draws its own); ON: shown

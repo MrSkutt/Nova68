@@ -202,4 +202,102 @@ public class AppMenuTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void A_Basic_app_has_PROC_Press_PROC_Drag_and_a_POPUP_menu_whose_item_comes_to_PROC_Menu()
+    {
+        var dir = Drive([]);
+        try
+        {
+            File.Copy(Path.Combine(Root(), "HD", "examples", "apps", "greeter", "greeter.form"), Path.Combine(dir, "greeter.form"));
+            File.WriteAllText(Path.Combine(dir, "t.bas"), """
+                APP "greeter.form"
+                PROC Press(X%, Y%, B%)
+                  IF B% = 2 THEN POPUP "Red", "-", "Blue" ELSE Answer.Text = "Pressed " & X% & "," & Y% & " " & B% & " "
+                END PROC
+                PROC Drag(X%, Y%)
+                  Letters.Text = "Dragged " & X% & " "
+                END PROC
+                PROC Menu(N%)
+                  Answer.Text = "Chose " & N% & " "
+                END PROC
+                """);
+            var failure = Nova68.Basic.ProgramBuilder.Build(Path.Combine(dir, "t.bas"), Path.Combine(dir, "t.app"), [Path.Combine(Root(), "sdk")]);
+            Assert.Null(failure);
+            using var s = new Session(dir, "t.app");
+            bool Shows(string text)
+            {
+                var ram = s.M.Bus.Ram;
+                var key = Encoding.ASCII.GetBytes(text);
+                for (var i = 0x1000000; i < ram.Length - key.Length; i++)
+                    if (ram[i] == key[0] && ram.AsSpan(i, key.Length).SequenceEqual(key)) return true;
+                return false;
+            }
+            var (top, left) = NovaOSTests.FrontOrigin(s.M);
+            s.M.Input.MouseMove(left + 200, top + 108); s.Frames(30);   // on no control: PROC Press, then held: PROC Drag
+            s.M.Input.MouseButton(0, true); s.Frames(2);
+            Assert.True(Shows("Pressed 200,108 1 "));
+            s.M.Input.MouseMove(left + 210, top + 108); s.Frames(3);
+            Assert.True(Shows("Dragged 210 "));
+            s.M.Input.MouseButton(0, false); s.Frames(5);
+            s.Choose(200, 108, 1, 1);                                   // the right button: POPUP's menu, Blue (its second)
+            Assert.True(Shows("Chose 2 "));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void The_Apps_menu_has_Basic_Apps_and_Demos_and_opens_and_runs_them()
+    {
+        var dir = Drive([]);
+        try
+        {
+            foreach (var name in new[] { "notes", "counter" })                    // Basic's apps: the one named as its folder
+            {
+                var to = Path.Combine(dir, "examples", "apps", name);
+                Directory.CreateDirectory(to);
+                File.Copy(Path.Combine(Root(), "HD", "examples", "apps", name, name + ".app"), Path.Combine(to, name + ".app"));
+            }
+            File.Copy(Path.Combine(Root(), "HD", "examples", "apps", "notes", "notes_asm.app"), Path.Combine(dir, "examples", "apps", "notes", "notes_asm.app"));
+            Directory.CreateDirectory(Path.Combine(dir, "t"));                  // a demo: it writes ran.txt
+            File.WriteAllText(Path.Combine(dir, "t", "ran.s"), """
+                        include "nova68.i"
+                        text
+                        lea     name,a0
+                        moveq   #MODE_WRITE,d1
+                        rom     ROM_OPEN
+                        move.l  d0,d1
+                        rom     ROM_CLOSE
+                .stay:  bra.s   .stay
+                        data
+                name:   dc.b    "/ran.txt",0
+                """);
+            var options = new Nova68.Assembler.AssemblerOptions();
+            options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
+            var built = Nova68.Assembler.M68kAssembler.AssembleFile(Path.Combine(dir, "t", "ran.s"), options);
+            Assert.True(built.Success, string.Join("\n", built.Errors));
+            File.WriteAllBytes(Path.Combine(dir, "t", "ran.n68"), built.Output);
+            File.WriteAllText(Path.Combine(dir, "examples", "demos.txt"), "# a note\nIt Ran=/t/ran.n68\n");
+
+            var loaded = new List<string>();
+            using var s = new Session(dir, null);
+            s.M.Host.AppLoaded += (path, _) => loaded.Add(path);
+            int Item(int n, int lines) => 18 + 3 + 17 * n + 7 * lines + 8;
+            void Open(int sub, int item)
+            {
+                s.M.Input.MouseMove(250, 8); s.Frames(20);
+                s.M.Input.MouseButton(0, true); s.Frames(2); s.M.Input.MouseButton(0, false); s.Frames(10);
+                s.M.Input.MouseMove(260, Item(sub, 0)); s.Frames(20);         // (no apps in system/apps here: these first)
+                s.M.Input.MouseMove(400, Item(sub, 0)); s.Frames(20);
+                s.Click(400, Item(sub, 0) + 17 * item);
+            }
+            Open(0, 1);                                                         // Basic Apps → Notes (Counter first)
+            s.Frames(30);
+            Assert.Contains(loaded, p => p.EndsWith("examples/apps/notes/notes.app"));
+            Open(1, 0);                                                         // Demos → It Ran
+            s.Frames(60);
+            Assert.True(File.Exists(Path.Combine(dir, "ran.txt")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

@@ -2621,7 +2621,7 @@ public class NovaOSTests
     [Fact]
     public void The_example_apps_are_the_ones_their_sources_build()
     {
-        foreach (var name in new[] { "pages", "notes", "counter", "greeter" })
+        foreach (var name in new[] { "pages", "notes", "counter", "greeter", "wave", "sketch" })
         {
             var example = Path.Combine(Root(), "HD", "examples", "apps", name);
             var made = Path.Combine(Path.GetTempPath(), $"nova68-{name}-{Guid.NewGuid():N}.app");

@@ -14,6 +14,7 @@ The format (big-endian), as sdk/nova68.i and docs/manual/36-apps.md describe it:
   python3 tools/form.py --pages         writes only the pages example's forms
   python3 tools/form.py --notes         writes only the notes example's forms, and their ids
   python3 tools/form.py --wave          writes only the wave example's form (PROC Draw draws above it)
+  python3 tools/form.py --sketch        writes only the sketch example's form (drawn on with PROC Press)
 
 Beside a form x.form, the form designer writes x_form.i: its controls' ids for assembler, a line for
 each control with a name and an id ("ID_PRESS        equ     1"); ids_text makes the same.
@@ -194,6 +195,14 @@ def wave():
     ])
 
 
+def sketch():
+    """The sketch example's form: a line of help under the paper PROC Draw draws (0, 0 to 320, 214)"""
+    return build('Sketch', 320, 240, [
+        dict(kind='label', id=1, name='Hint', text='Draw with the button held; the right one: colours',
+             flags=['dim'], x=12, y=220, w=296, h=12),
+    ])
+
+
 def pages():
     """The pages example's forms: a menu, and a tool in each of the others (FORM shows them in turn)"""
     return {
@@ -258,6 +267,11 @@ if __name__ == '__main__':
         path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'HD/examples/apps/wave/wave.form')
         os.makedirs(os.path.dirname(path), exist_ok=True)
         open(path, 'wb').write(wave())
+        print('wrote', path)
+    elif sys.argv[1:] == ['--sketch']:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'HD/examples/apps/sketch/sketch.form')
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        open(path, 'wb').write(sketch())
         print('wrote', path)
     elif sys.argv[1:] == ['--gallery']:
         root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')

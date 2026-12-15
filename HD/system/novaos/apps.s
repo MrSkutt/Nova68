@@ -2,71 +2,65 @@
 ; Apps: programs (.app) in a window of their own, which NovaOS calls with what happens to it
 ; ════════════════════════════════════════════════════════════════════════
 
-; The Apps menu's items made: the apps in system/apps/ (their files' names, without .app, with a
-; capital), as the folder is now
+; The Apps menu's items made, as the folders are now: the apps in system/apps/ (their files'
+; names, without .app, with a capital), in submenus by their kind (APPF_KIND); then Basic Apps, the
+; app in each of /examples/apps/'s folders named as it (notes/notes.app), and Demos, the programs /examples/demos.txt lists
 read_apps:
-        movem.l d0-d4/a0-a2,-(sp)
-        lea     apps_items,a2
+        movem.l d0-d7/a0-a4,-(sp)
         moveq   #0,d3                           ; the apps found
-        moveq   #0,d4                           ; the entry
-.entry: cmp.w   #APPS_MAX,d3
-        bhs     .listed
-        move.l  #apps_dir,HOST+HOST_ARG0
-        move.l  d4,HOST+HOST_ARG1
+        lea     apps_dir,a3                     ; system/apps/: each one's kind from its header
+        moveq   #-1,d5
+        bsr     scan_apps
+        moveq   #0,d6                           ; examples/apps/: each folder's app, Basic's
+.folder:
+        move.l  #ex_apps_dir,HOST+HOST_ARG0
+        move.l  d6,HOST+HOST_ARG1
         move.l  #types_info,HOST+HOST_ARG2
         move.l  #HOST_DIRINFO,HOST+HOST_CMD
         move.l  HOST+HOST_RESULT,d0
-        ble     .listed
-        addq.l  #1,d4
-        cmp.l   #-1,types_info                  ; a folder: not an app
-        beq.s   .entry
+        ble     .demos
+        addq.l  #1,d6
+        cmp.l   #-1,types_info                  ; (a folder)
+        bne.s   .folder
+        lea     ex_apps_dir,a0
+        lea     app_dir,a1
+        bsr     copy_str
         lea     types_info+8,a0
-        lea     ext_app,a1
-        bsr     has_ext
-        bne.s   .entry
-        move.w  d3,d0                           ; its file's name …
-        mulu.w  #32,d0
-        lea     apps_files,a1
-        add.l   d0,a1
-        moveq   #30,d1
-.file:  move.b  (a0)+,(a1)+
-        dbeq    d1,.file
+        bsr     copy_str
+        cmp.b   #'/',-1(a1)
+        beq.s   .slash
+        move.b  #'/',(a1)+
         clr.b   (a1)
-        lea     types_info+8,a0                 ; … and its name: without .app, with a capital
-        lea     apps_names,a1
-        add.l   d0,a1
-        move.l  a1,d2
-        moveq   #26,d1
-.name:  move.b  (a0)+,d0
-        beq.s   .named
-        cmp.b   #'.',d0
-        bne.s   .letter
-        cmp.b   #'a',(a0)                       ; (".app" at the end)
-        bne.s   .letter
-        cmp.b   #'p',1(a0)
-        bne.s   .letter
-        cmp.b   #'p',2(a0)
-        bne.s   .letter
-        tst.b   3(a0)
-        beq.s   .named
-.letter:
-        move.b  d0,(a1)+
-        dbf     d1,.name
-.named: clr.b   (a1)
-        move.l  d2,a1
-        move.b  (a1),d0
-        cmp.b   #'a',d0
-        blo.s   .capital
-        cmp.b   #'z',d0
-        bhi.s   .capital
-        sub.b   #32,(a1)
-.capital:
-        bsr     app_kind                        ; its kind (APPF_KIND), from its header
-        lea     apps_kinds,a1
-        move.b  d0,(a1,d3.w)
-        addq.w  #1,d3
-        bra     .entry
-.listed:
+.slash: lea     app_name,a1                     ; its app: named as the folder (notes/notes.app)
+        lea     types_info+8,a0
+        bsr     copy_str
+        cmp.b   #'/',-1(a1)
+        bne.s   .noslash
+        subq.l  #1,a1
+.noslash:
+        lea     txt_dotapp,a0
+        bsr     copy_str
+        lea     app_found,a1
+        move.b  #'/',(a1)+
+        lea     app_dir,a0
+        bsr     copy_str
+        lea     app_name,a0
+        bsr     copy_str
+        lea     app_found,a0
+        moveq   #MODE_READ,d1
+        rom     ROM_OPEN
+        tst.l   d0
+        bmi     .folder
+        move.l  d0,d1
+        rom     ROM_CLOSE
+        lea     app_dir,a3
+        lea     app_name,a0
+        sub.l   a4,a4
+        moveq   #KIND_BASIC,d5
+        bsr     add_app
+        bra     .folder
+.demos: bsr     read_demos
+        lea     apps_items,a2
         tst.w   d3                              ; none: an item that says so
         bne.s   .some
         move.w  #ACT_NOAPPS,(a2)+
@@ -98,7 +92,13 @@ read_apps:
         move.w  #-1,(a0)
         tst.w   d2
         beq.s   .nokind
-        move.w  #MENU_SUB,(a2)+
+        cmp.w   #KIND_BASIC,d4                  ; (Basic's and the demos: after a line)
+        bne.s   .sub
+        cmp.l   #apps_items,a2
+        beq.s   .sub
+        clr.w   (a2)+
+        clr.l   (a2)+
+.sub:   move.w  #MENU_SUB,(a2)+
         lea     kind_menus,a1
         move.w  d4,d0
         mulu.w  #KIND_MENU,d0
@@ -106,8 +106,8 @@ read_apps:
         move.l  a1,(a2)+
 .nokind:
         addq.w  #1,d4
-        cmp.w   #KINDS,d4
-        bls.s   .kind
+        cmp.w   #KINDS_ALL,d4
+        bls     .kind
         moveq   #0,d1                           ; those of no kind: after them, a line between
         moveq   #0,d2
 .loose: cmp.w   d3,d1
@@ -129,7 +129,176 @@ read_apps:
         addq.w  #1,d1
         bra.s   .loose
 .end:   move.w  #-1,(a2)
-        movem.l (sp)+,d0-d4/a0-a2
+        movem.l (sp)+,d0-d7/a0-a4
+        rts
+
+; The .app files in the folder A3 (from the drive's top, ending with /) listed, of kind D5 (−1:
+; as each one's header says); D3 the apps listed so far, on
+scan_apps:
+        movem.l d0/d4/a0,-(sp)
+        moveq   #0,d4                           ; the entry
+.entry: move.l  a3,HOST+HOST_ARG0
+        move.l  d4,HOST+HOST_ARG1
+        move.l  #types_info,HOST+HOST_ARG2
+        move.l  #HOST_DIRINFO,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        ble.s   .done
+        addq.l  #1,d4
+        cmp.l   #-1,types_info                  ; a folder: not an app
+        beq.s   .entry
+        lea     types_info+8,a0
+        lea     ext_app,a1
+        bsr     has_ext
+        bne.s   .entry
+        sub.l   a4,a4                           ; (its name from its file's)
+        bsr     add_app
+        bra.s   .entry
+.done:  movem.l (sp)+,d0/d4/a0
+        rts
+
+; The file A0 in the folder A3 (from the drive's top, ending with /) listed as app D3, named A4
+; (0: its file's name without its extension, with a capital), of kind D5 (−1: its header's);
+; D3 one more
+add_app:
+        movem.l d0-d2/a0-a2,-(sp)
+        cmp.w   #APPS_MAX,d3
+        bhs     .done
+        move.l  a0,a2
+        move.w  d3,d0                           ; its file …
+        mulu.w  #32,d0
+        lea     apps_files,a1
+        add.l   d0,a1
+        moveq   #30,d1
+.file:  move.b  (a0)+,(a1)+
+        dbeq    d1,.file
+        clr.b   (a1)
+        move.w  d3,d0                           ; … its folder …
+        mulu.w  #64,d0
+        lea     apps_dirs,a1
+        add.l   d0,a1
+        move.l  a3,a0
+        moveq   #62,d1
+.dir:   move.b  (a0)+,(a1)+
+        dbeq    d1,.dir
+        clr.b   (a1)
+        move.w  d3,d0                           ; … and its name
+        mulu.w  #32,d0
+        lea     apps_names,a1
+        add.l   d0,a1
+        move.l  a1,d2
+        move.l  a4,a0
+        cmp.l   #0,a0
+        bne.s   .given
+        move.l  a2,a0
+.given: moveq   #26,d1
+.name:  move.b  (a0)+,(a1)+
+        dbeq    d1,.name
+        clr.b   (a1)
+        cmp.l   #0,a4
+        bne.s   .named
+        move.l  d2,a1                           ; (from its file: without what is after its last .)
+        sub.l   a0,a0
+.dot:   move.b  (a1)+,d1
+        beq.s   .cut
+        cmp.b   #'.',d1
+        bne.s   .dot
+        lea     -1(a1),a0
+        bra.s   .dot
+.cut:   cmp.l   #0,a0
+        beq.s   .capital
+        clr.b   (a0)
+.capital:
+        move.l  d2,a1
+        move.b  (a1),d1
+        cmp.b   #'a',d1
+        blo.s   .named
+        cmp.b   #'z',d1
+        bhi.s   .named
+        sub.b   #32,(a1)
+.named: move.l  d5,d0                           ; its kind
+        bpl.s   .kind
+        lea     app_found,a1                    ; (its header's: from its path)
+        move.b  #'/',(a1)+
+        move.l  a3,a0
+        bsr     copy_str
+        move.l  a2,a0
+        bsr     copy_str
+        lea     app_found,a0
+        bsr     app_kind
+.kind:  lea     apps_kinds,a1
+        move.b  d0,(a1,d3.w)
+        addq.w  #1,d3
+.done:  movem.l (sp)+,d0-d2/a0-a2
+        rts
+
+; /examples/demos.txt's programs listed, of the kind Demos: a line each, "Name=/its/path.n68"
+; (or only the path: its file's name), # a note; D3 the apps listed so far, on
+read_demos:
+        movem.l d0-d2/d5/a0-a4,-(sp)
+        lea     txt_demos_file,a0
+        lea     demos_buf,a1
+        move.l  #DEMOS_MAX-1,d1
+        rom     ROM_LOAD
+        tst.l   d0
+        bmi     .done
+        lea     demos_buf,a2
+        clr.b   (a2,d0.l)
+        moveq   #KIND_DEMOS,d5
+.line:  tst.b   (a2)                            ; A2: a line's start
+        beq     .done
+        move.l  a2,a0                           ; its end: a 0 there
+.end:   move.b  (a0),d0
+        beq.s   .ended
+        cmp.b   #10,d0
+        beq.s   .ended
+        cmp.b   #13,d0
+        beq.s   .ended
+        addq.l  #1,a0
+        bra.s   .end
+.ended: move.b  (a0),d1
+        clr.b   (a0)+
+        tst.b   d1
+        bne.s   .next
+        subq.l  #1,a0                           ; (the text's end: stays there)
+.next:  move.l  a0,-(sp)                        ; (the next line's start)
+        cmp.b   #'#',(a2)
+        beq.s   .skip
+        sub.l   a4,a4                           ; Name= before the path?
+        move.l  a2,a0
+.eq:    move.b  (a0)+,d0
+        beq.s   .path
+        cmp.b   #'=',d0
+        bne.s   .eq
+        clr.b   -1(a0)
+        move.l  a2,a4
+        move.l  a0,a2
+.path:  cmp.b   #' ',(a2)                       ; (spaces before it)
+        bne.s   .slash
+        addq.l  #1,a2
+        bra.s   .path
+.slash: cmp.b   #'/',(a2)
+        bne.s   .split
+        addq.l  #1,a2
+.split: tst.b   (a2)                            ; its folder (to its last /) and its file
+        beq.s   .skip
+        lea     app_dir,a1
+        move.l  a2,a0
+        move.l  a1,a3                           ; (after the last / copied)
+.cp:    move.b  (a0)+,d0
+        move.b  d0,(a1)+
+        beq.s   .cut
+        cmp.b   #'/',d0
+        bne.s   .cp
+        move.l  a1,a3
+        move.l  a0,a2
+        bra.s   .cp
+.cut:   clr.b   (a3)
+        lea     app_dir,a3
+        move.l  a2,a0
+        bsr     add_app
+.skip:  move.l  (sp)+,a2
+        bra     .line
+.done:  movem.l (sp)+,d0-d2/d5/a0-a4
         rts
 
 ; App D1 of the Apps menu as an item at A0 (A0 after it)
@@ -145,17 +314,10 @@ app_item:
         move.l  (sp)+,d0
         rts
 
-; → D0: the kind of the app types_info+8 names (in system/apps/), APPF_KIND's 1–7, 0 none
+; → D0: the kind of the app A0 (its path from the drive's top, with /), APPF_KIND's 1–7, 0 none
 app_kind:
         movem.l d1-d4/a0-a1,-(sp)
-        lea     app_found,a1                    ; its path, from the drive's top
-        move.b  #'/',(a1)+
-        lea     apps_dir,a0
-        bsr     copy_str
-        lea     types_info+8,a0
-        bsr     copy_str
         moveq   #0,d3
-        lea     app_found,a0
         moveq   #MODE_READ,d1
         rom     ROM_OPEN
         tst.l   d0
@@ -183,24 +345,33 @@ app_kind:
         movem.l (sp)+,d1-d4/a0-a1
         rts
 
-; The app D0 of the Apps menu: its window in front, if it is open, or opened
+; The app D0 of the Apps menu: an app's window in front, if it is open, or opened; a program run
 open_listed_app:
-        movem.l d0/a0-a1/a3,-(sp)
-        lea     run_path,a1                     ; "system/apps/" and its file
-        lea     apps_dir,a0
+        movem.l d0-d1/a0-a1/a3,-(sp)
+        lea     run_path,a1                     ; its folder and its file
+        move.w  d0,d1
+        mulu.w  #64,d1
+        lea     apps_dirs,a0
+        add.l   d1,a0
         bsr     copy_str
         mulu.w  #32,d0
         lea     apps_files,a0
         add.l   d0,a0
         bsr     copy_str
         lea     run_path,a0
+        lea     ext_app,a1
+        bsr     has_ext
+        beq.s   .app
+        jsr     open_path                       ; (not an app: as a double-click opens it)
+        bra.s   .done
+.app:   lea     run_path,a0
         bsr     find_app                        ; → D0
         bmi.s   .open
         bsr     to_front
         bra.s   .done
 .open:  lea     run_path,a0
         bsr     open_app
-.done:  movem.l (sp)+,d0/a0-a1/a3
+.done:  movem.l (sp)+,d0-d1/a0-a1/a3
         rts
 
 ; NovaOS switched on to open an app (the host's start-up program is an .app, as the editor runs one):
