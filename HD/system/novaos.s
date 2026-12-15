@@ -8503,6 +8503,7 @@ wheel:  movem.l d0-d3/a0/a3,-(sp)
 
 handle_keys:
         movem.l d0-d3/a0/a3,-(sp)
+        bsr     key_repeat_tick                 ; (a key held: again, now and then)
         tst.w   edit_win                        ; a name being edited: the keys are its
         bmi.s   .noname
         bsr     edit_keys
@@ -8524,7 +8525,7 @@ handle_keys:
         beq.s   .next                           ; name's start chosen
         bsr     type_select
         bra.s   .nochars
-.next:  move.l  INP+INP_KEY,d0
+.next:  bsr     next_key
         beq     .done
         bpl.s   .next                           ; let go of
         and.l   #$FFFF,d0
@@ -8771,6 +8772,80 @@ type_select:
         bsr     render_window
         st      dirty
 .done:  movem.l (sp)+,d0-d3/a0-a3
+        rts
+
+; ── A key held: pressed again and again, as the OS does it (the keyboard tells each press once) ──
+
+; → D0: the next key (as INP_KEY gives it: its code, INP_PRESSED when pressed), or the key held
+; pressed again when it is time (key_repeat_tick), 0 none; N and Z as D0
+next_key:
+        move.l  INP+INP_KEY,d0
+        beq.s   .again
+        movem.l d1,-(sp)
+        move.l  d0,d1
+        and.l   #$FFFF,d1
+        tst.l   d0
+        bpl.s   .up
+        clr.w   rep_key                         ; pressed: it repeats if it is one that does
+        bsr     repeats
+        bne.s   .out
+        move.w  d1,rep_key
+        clr.w   rep_t
+        clr.w   rep_due
+        bra.s   .out
+.up:    cmp.w   rep_key,d1                      ; let go of: no more
+        bne.s   .out
+        clr.w   rep_key
+.out:   movem.l (sp)+,d1
+        tst.l   d0
+        rts
+.again: tst.w   rep_due
+        beq.s   .none
+        clr.w   rep_due
+        moveq   #0,d0
+        move.w  rep_key,d0
+        or.l    #INP_PRESSED,d0
+        rts
+.none:  moveq   #0,d0
+        rts
+
+; Z set if key D1 repeats when held: the arrows, Backspace, Delete, Tab, Page Up and Down
+repeats:
+        movem.l d0/a0,-(sp)
+        lea     repeat_keys,a0
+.each:  move.b  (a0)+,d0
+        beq.s   .no
+        cmp.b   d1,d0
+        bne.s   .each
+        cmp.w   d0,d0                           ; (Z set)
+        bra.s   .done
+.no:    moveq   #1,d0                           ; (Z clear)
+.done:  movem.l (sp)+,d0/a0
+        rts
+
+; Each frame: the key that repeats, still held, due again after REP_DELAY frames, then every REP_EVERY
+key_repeat_tick:
+        movem.l d0-d1/a0,-(sp)
+        move.w  rep_key,d0
+        beq.s   .done
+        lea     INP+INP_KEYS,a0                 ; (no longer held: done)
+        move.w  d0,d1
+        lsr.w   #3,d1
+        and.w   #7,d0
+        btst    d0,(a0,d1.w)
+        bne.s   .held
+        clr.w   rep_key
+        bra.s   .done
+.held:  addq.w  #1,rep_t
+        move.w  rep_t,d0
+        sub.w   #REP_DELAY,d0
+        bmi.s   .done
+        divu.w  #REP_EVERY,d0
+        swap    d0
+        tst.w   d0
+        bne.s   .done
+        move.w  #1,rep_due
+.done:  movem.l (sp)+,d0-d1/a0
         rts
 
 ; Scrolls window A3 so that its chosen entry shows
@@ -10134,7 +10209,7 @@ edit_keys:
         bsr     edit_insert
         moveq   #1,d3
         bra.s   .chars
-.keys:  move.l  INP+INP_KEY,d0
+.keys:  bsr     next_key
         beq     .done
         bpl.s   .keys                           ; let go of
         and.l   #$FFFF,d0
@@ -12289,7 +12364,7 @@ panel_press:
 .changed:
         bsr     save_cfg
         move.l  a3,a0
-        bsr     render_window
+        jsr     render_window
         st      dirty
 .done:  movem.l (sp)+,d0-d7/a0
         rts
@@ -14520,6 +14595,7 @@ ext_n68i:       dc.b    "n68i",0
 ext_n68s:       dc.b    "n68s",0
 apps_dir:       dc.b    "system/apps/",0        ; the apps that open files (APP_TYPES)
 txt_subarrow:   dc.b    ">",0
+repeat_keys:    dc.b    KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN,KEY_BACKSPACE,KEY_DELETE,$2B,$4B,$4E,0
 txt_k_develop:  dc.b    "Development",0         ; the Apps menu's kinds (APPF_KIND 1–7)
 txt_k_graphics: dc.b    "Graphics",0
 txt_k_music:    dc.b    "Music",0
@@ -14587,6 +14663,11 @@ sub_buf:    ds.l    1                           ; a submenu open beside the menu
 sub_items:  ds.l    1                           ; … its items …
 menu_list:  ds.l    1                           ; (while it is drawn or looked at: its items)
 TYPE_MAX    equ     32
+REP_DELAY   equ     24                          ; a key held: again after so many frames …
+REP_EVERY   equ     2                           ; … then every so many
+rep_key:    ds.w    1                           ; the key held that repeats (0 none) …
+rep_t:      ds.w    1                           ; … its frames held …
+rep_due:    ds.w    1                           ; … and pressed again this frame
 type_time:  ds.l    1                           ; a name's start typed in a folder: when last …
 type_len:   ds.w    1                           ; … and what
 type_buf:   ds.b    TYPE_MAX

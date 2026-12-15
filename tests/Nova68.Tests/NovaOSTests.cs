@@ -1584,6 +1584,37 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void An_arrow_held_moves_again_and_again_as_NovaOS_repeats_it_and_stops_when_let_go()
+    {
+        var dir = DriveWith("a00.txt", "a"u8.ToArray());
+        for (var i = 1; i < 30; i++) File.WriteAllText(Path.Combine(dir, $"a{i:00}.txt"), "x");
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            var sym = NovaSymbols.Value;
+            uint At(string name) => 0x100000 + (uint)sym[name];
+            int Chosen()
+            {
+                var front = m.Bus.Read8(At("zorder") + m.Bus.Read16(At("zcount")) - 1u);
+                return (short)m.Bus.Read16(At("wins") + front * (uint)sym["W_SIZE"] + (uint)sym["W_SEL"]);
+            }
+            m.Input.KeyDown(0x4F); Frames(3); m.Input.KeyUp(0x4F); Frames(3);    // Right, tapped: the first, once
+            Assert.Equal(0, Chosen());
+            m.Input.KeyDown(0x4F); Frames(3); m.Input.KeyUp(0x4F); Frames(3);
+            Assert.Equal(1, Chosen());
+            m.Input.KeyDown(0x4F); Frames(20);                   // held: not yet again (0.4 s) …
+            Assert.Equal(2, Chosen());
+            Frames(20);                                         // … then again and again
+            var held = Chosen();
+            Assert.InRange(held, 8, 14);
+            m.Input.KeyUp(0x4F); Frames(20);                    // let go: no more
+            Assert.Equal(held, Chosen());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Letters_typed_in_a_folder_choose_the_first_entry_whose_name_starts_with_them()
     {
         var dir = DriveWith("apple.txt", "a"u8.ToArray());
