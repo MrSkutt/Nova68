@@ -18,6 +18,7 @@
     apps/browser_icon.bin    the browser's
     apps/archives_icon.bin   Archives'
     apps/deepfield_icon.bin  Deep Field's
+    apps/stardust_icon.bin   Stardust's
     apps/tracker_icon.bin    the tracker's
     pictures.bin   the pointers, the window buttons and NovaOS's star
     assets.i       their numbers and places, for the assembler
@@ -487,6 +488,17 @@ def icon_deepfield():
     for i in range(5): p.line(23, 6 + i, 27 - i, 6 + i, 'sun')
     return p.outline()
 
+def icon_stardust():
+    """Stardust, a game: a dark well, glowing blocks stacked in it, one falling."""
+    p = Pic(32, 32)
+    p.rrect(4, 2, 24, 28, 2, 'black')
+    for (x, y) in ((8, 6), (22, 9), (13, 4)): p.put(x, y, 'white')
+    for (x, y, c) in ((6, 24, 'sky'), (11, 24, 'sky'), (16, 24, 'sun'), (21, 24, 'spin0'),
+                      (6, 19, 'hill'), (16, 19, 'sun'), (21, 19, 'spin0'), (11, 9, 'sky'), (16, 9, 'sky'), (11, 14, 'sky')):
+        p.rect(x, y, 5, 5, c)
+        p.put(x + 1, y + 1, 'white')
+    return p.outline()
+
 def paint_tools():
     """Paint's tools, 16 × 16 each: pencil, line, rectangle, filled rectangle, oval, filled oval,
     fill, picker."""
@@ -743,6 +755,7 @@ open(os.path.join('apps', 'help_icon.bin'), 'wb').write(icon_help().flat())
 open(os.path.join('apps', 'browser_icon.bin'), 'wb').write(icon_browser().flat())
 open(os.path.join('apps', 'archives_icon.bin'), 'wb').write(icon_archives().flat())
 open(os.path.join('apps', 'deepfield_icon.bin'), 'wb').write(icon_deepfield().flat())
+open(os.path.join('apps', 'stardust_icon.bin'), 'wb').write(icon_stardust().flat())
 open(os.path.join('apps', 'tracker_icon.bin'), 'wb').write(icon_tracker().flat())
 open(os.path.join('apps', 'paint_tools.bin'), 'wb').write(b''.join(t.flat() for t in paint_tools()))
 open('icons.bin', 'wb').write(b''.join(pic.flat() for _, pic in ICONS) + b''.join(small(pic).flat() for _, pic in ICONS))
