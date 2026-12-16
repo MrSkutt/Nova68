@@ -671,7 +671,7 @@ press:  move.l  d1,d5
         btst    #5,d3                           ; (MOD_RIGHT)
         bne     right_press
         cmp.l   #BAR_H,d6
-        bge.s   .link
+        bge     .link
         moveq   #2,d7
 .btn:   bsr     button_place
         rom     ROM_GUIHIT
@@ -686,8 +686,22 @@ press:  move.l  d1,d5
         tst.l   d0
         beq     none
         tst.w   editing
-        bne     none
-        bra     edit_url
+        beq     edit_url
+        lea     field,a0                        ; being typed: its cursor where it is pressed (a
+        cmp.w   #2,editing                      ; password as its *s are drawn)
+        bne.s   .typed
+        tst.w   secret
+        beq.s   .typed
+        lea     mask_buf,a0
+.typed: move.l  #FIELD_X,d1
+        move.l  d5,d2
+        bsr     field_w
+        move.l  fcur,d5                         ; (as it is drawn: −1 at its end)
+        bpl.s   .hit
+        move.l  #$7FFF,d5
+.hit:   rom     ROM_GUIFIELDHIT
+        move.l  d0,fcur
+        bra     redraw
 .button:
         tst.w   d7
         beq     go_home

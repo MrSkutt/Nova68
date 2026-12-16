@@ -343,43 +343,10 @@ f_gui_field:
         asr.w   #1,d5
         add.w   d1,d5
         move.w  d5,a3
-        tst.l   d7                              ; the cursor in sight: the text drawn from a letter
-        bmi.s   .shown                          ; far enough on that it is
-        movem.l d0-d6/a1,-(sp)
-        lea     uifont,a2
-        moveq   #0,d3                           ; (plain letters)
-        move.w  d2,d1
-        sub.w   #8,d1                           ; D1: the room for the letters before it
-        move.l  a0,a1
-        moveq   #0,d0                           ; their width
-        move.l  d7,d2
-.wide:  subq.l  #1,d2
-        bmi.s   .widths
-        bsr     g_next_glyph
-        tst.l   d4
-        bmi.s   .widths
-        moveq   #0,d5
-        move.b  (a2,d4.w),d5
-        bsr     g_advance
-        add.w   d5,d0
-        bra.s   .wide
-.widths:
-        move.l  a1,a0
-.drop:  cmp.w   d1,d0                           ; too wide: its first letters left out
-        ble.s   .fits
-        tst.l   d7
-        beq.s   .fits
-        bsr     g_next_glyph
-        tst.l   d4
-        bmi.s   .fits
-        moveq   #0,d5
-        move.b  (a2,d4.w),d5
-        bsr     g_advance
-        sub.w   d5,d0
-        subq.l  #1,d7
-        bra.s   .drop
-.fits:  movem.l (sp)+,d0-d6/a1
-.shown: move.w  d6,d0
+        move.l  d6,-(sp)                        ; the cursor in sight
+        bsr     gf_scroll
+        move.l  (sp)+,d6
+        move.w  d6,d0
         move.w  d5,d1
         moveq   #0,d2
         move.b  (sv_theme+TH_TEXT).w,d2
@@ -716,6 +683,83 @@ fk_utf8:
         and.b   #$3F,d0
         or.b    #$80,d0
         move.b  d0,(a3)+
+        rts
+
+; The text A0 of a field D2 wide inside, its cursor D7 (letters; −1 none): drawn from a letter far
+; enough on that the cursor is in sight → A0 that letter, D7 the cursor among those drawn, D6 the
+; letters left out before it
+gf_scroll:
+        moveq   #0,d6
+        tst.l   d7
+        bmi.s   .done
+        movem.l d0-d5/a1-a2,-(sp)
+        lea     uifont,a2
+        moveq   #0,d3                           ; (plain letters)
+        move.w  d2,d1
+        sub.w   #8,d1                           ; D1: the room for the letters before it
+        move.l  a0,a1
+        moveq   #0,d0                           ; their width
+        move.l  d7,d2
+.wide:  subq.l  #1,d2
+        bmi.s   .widths
+        bsr     g_next_glyph
+        tst.l   d4
+        bmi.s   .widths
+        moveq   #0,d5
+        move.b  (a2,d4.w),d5
+        bsr     g_advance
+        add.w   d5,d0
+        bra.s   .wide
+.widths:
+        move.l  a1,a0
+.drop:  cmp.w   d1,d0                           ; too wide: its first letters left out
+        ble.s   .fits
+        tst.l   d7
+        beq.s   .fits
+        bsr     g_next_glyph
+        tst.l   d4
+        bmi.s   .fits
+        moveq   #0,d5
+        move.b  (a2,d4.w),d5
+        bsr     g_advance
+        sub.w   d5,d0
+        subq.l  #1,d7
+        addq.l  #1,d6
+        bra.s   .drop
+.fits:  movem.l (sp)+,d0-d5/a1-a2
+.done:  rts
+
+; 61 GuiFieldHit: A0 = a field's text, D1 = its x, D2 = a press's x, D3 = its width, D5 = its cursor
+; as GuiField was given it (−1 none) → D0 = the letter the press is before: the nearer side of the
+; one it is on (its letters' count past the last)
+f_gui_field_hit:
+        move.l  d2,-(sp)                        ; (the press's x)
+        move.l  d5,d7
+        move.w  d3,d2
+        subq.w  #2,d2                           ; (inside its frame)
+        bsr     gf_scroll                       ; → A0, D6
+        move.l  (sp)+,d7
+        move.w  d1,d0                           ; where its letters start (as GuiField draws them)
+        addq.w  #4,d0
+        move.l  d6,d1
+        lea     uifont,a2
+        moveq   #0,d3
+.letter:
+        bsr     g_next_glyph
+        tst.l   d4
+        bmi.s   .done
+        moveq   #0,d5
+        move.b  (a2,d4.w),d5
+        bsr     g_advance
+        move.w  d5,d2                           ; before its middle: before it
+        lsr.w   #1,d2
+        add.w   d0,d2
+        cmp.w   d2,d7
+        blt.s   .done
+        add.w   d5,d0
+        addq.l  #1,d1
+        bra.s   .letter
+.done:  move.l  d1,d0
         rts
 
 ; 36 GuiListRow: A0 = its text, D1 = x, D2 = y, D3 = w, D4 = h, D5 = 0 plain, 1 chosen, 2 a stripe

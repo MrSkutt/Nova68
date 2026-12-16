@@ -839,6 +839,33 @@ ask_button:
 
 ; ── Pressed, dragged, scrolled ─────────────────────────────────────────────
 
+; Pressed on the status line at D5: in its field (after "Find:", "Line:" or "Save as:", as it is
+; drawn) the cursor there
+status_press:
+        tst.w   bar
+        beq     none
+        lea     txt_find,a0
+        cmp.w   #1,bar
+        beq.s   .label
+        lea     txt_saveas,a0
+        cmp.w   #3,bar
+        beq.s   .label
+        lea     txt_goto,a0
+.label: moveq   #STYLE_BOLD,d1
+        rom     ROM_GFXTEXTW
+        move.l  d0,d1
+        add.l   #16,d1                          ; (8 before it, 8 after)
+        lea     field,a0
+        move.l  d5,d2
+        move.l  #FIELD_W,d3
+        move.l  fcur,d5                         ; (as it is drawn: −1 at its end)
+        bpl.s   .hit
+        move.l  #$7FFF,d5
+.hit:   rom     ROM_GUIFIELDHIT
+        move.l  d0,fcur
+        clr.w   fresh                           ; (typed in now, not in place of it)
+        bra     redraw_only
+
 ; Pressed at D1, D2 (D3: Shift, a double-click …)
 press:  move.l  d1,d5
         move.l  d2,d6
@@ -847,8 +874,8 @@ press:  move.l  d1,d5
         tst.w   asking
         bne     ask_press
         bsr     text_box
-        cmp.l   d4,d6                           ; the status line: the field stays as it is
-        bge     none
+        cmp.l   d4,d6                           ; the status line: its field's cursor where it is
+        bge     status_press                    ; pressed (the field stays as it is)
         btst    #5,d7                           ; the right button (MOD_RIGHT): its menu
         bne     right_press
         clr.w   bar

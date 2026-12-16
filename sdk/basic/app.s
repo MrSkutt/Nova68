@@ -321,10 +321,13 @@ rt_app_click:
         move.l  d0,a2
         move.l  d1,d0
         bsr     rt_app_value_at                 ; → A1
-        moveq   #0,d0                           ; a field: it has the cursor; anything else: none has
-        cmp.b   #FK_FIELD,CTL_KIND(a2)
+        moveq   #0,d0                           ; a field: it has the cursor, where it is pressed;
+        cmp.b   #FK_FIELD,CTL_KIND(a2)          ; anything else: none has
         bne     .focus
-        move.w  d1,d0
+        bsr     rt_field_hit
+        move.l  rt_cfd,a0
+        move.w  d1,FD_FOCUS(a0)
+        bra     .focused
 .focus: move.l  rt_cfd,a0
         cmp.w   FD_FOCUS(a0),d0
         beq     .focused
@@ -588,6 +591,36 @@ rt_text_at:
         move.l  FD_TEXTS(a2),a2
         add.l   d1,a2
         move.l  (sp)+,d1
+        rts
+
+; Field A2 (its id D1) pressed at rt_app_x: its cursor (FD_CURSOR) before the letter there, as the
+; field is drawn (with its cursor if it has it; if not, from its start)
+rt_field_hit:
+        movem.l d0-d5/a0-a2,-(sp)
+        moveq   #0,d3
+        move.w  CTL_W(a2),d3
+        move.w  CTL_X(a2),d4
+        ext.l   d4
+        move.l  rt_cfd,a1
+        moveq   #-1,d5                          ; (drawn without a cursor)
+        cmp.w   FD_FOCUS(a1),d1
+        bne     .drawn
+        moveq   #0,d5
+        move.w  FD_CURSOR(a1),d5
+        subq.l  #1,d5                           ; (0: at its end)
+        bpl     .drawn
+        move.l  #$7FFF,d5
+.drawn: move.l  d1,d0
+        bsr     rt_field_own                    ; → A2, its text
+        move.l  a2,a0
+        move.l  d4,d1
+        move.l  rt_app_x,d2
+        rom     ROM_GUIFIELDHIT
+        addq.w  #1,d0
+        move.l  rt_cfd,a1
+        move.w  d0,FD_CURSOR(a1)
+        move.l  #1,rt_app_dirty
+        movem.l (sp)+,d0-d5/a0-a2
         rts
 
 ; Field D0's text in its own place, its value pointing there → A2 (its text there)

@@ -723,8 +723,24 @@ fs_press:
 .btn:   bsr     fs_button_place
         rom     ROM_GUIHIT
         tst.l   d0
-        bne.s   .button
+        bne     .button
         dbf     d7,.btn
+        cmp.w   #FS_SAVE,fs_on                  ; to save, the name: its cursor where it is pressed
+        bne.s   .notname
+        bsr     fs_field_place
+        rom     ROM_GUIHIT
+        tst.l   d0
+        beq.s   .notname
+        lea     fs_name,a0
+        move.l  d5,d2
+        move.l  fs_cur,d5                       ; (as it is drawn: −1 at its end)
+        bpl.s   .hit
+        move.l  #$7FFF,d5
+.hit:   rom     ROM_GUIFIELDHIT
+        move.l  d0,fs_cur
+        clr.w   fs_fresh                        ; (typed in now, not in place of it)
+        bra     fs_redraw
+.notname:
         bsr     fs_list_place                   ; a row
         rom     ROM_GUIHIT
         tst.l   d0

@@ -50,8 +50,12 @@ public class TodoTests
             Key(End);
             m.Input.Text(": "); Frames(4);
             Key(V, Cmd);                                        // Cmd+V (a key, as the window gives it): its first line
+            var (top, left) = NovaOSTests.FrontOrigin(m);       // a press before its first letter: the cursor there
+            m.Input.MouseMove(left + 8 + 2, top + 7 + 11); Frames(20);
+            m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6);
+            m.Input.Text("To "); Frames(4);
             Key(0x28);
-            Assert.Equal("# Today\n- [ ] Pay bills: the address\n", File.ReadAllText(list));
+            Assert.Equal("# Today\n- [ ] To Pay bills: the address\n", File.ReadAllText(list));
         }
         finally { Directory.Delete(dir, true); }
     }

@@ -1460,6 +1460,21 @@ press:  move.l  d1,d5
         clr.w   dragging
         tst.w   asking
         bne     ask_press
+        tst.w   naming                          ; in the name being typed: its cursor there
+        beq.s   .nmgiven
+        bsr     name_place
+        rom     ROM_GUIHIT
+        tst.l   d0
+        beq.s   .nmgiven
+        lea     name_buf,a0
+        move.l  d5,d2
+        move.l  name_cur,d5                     ; (as it is drawn: −1 at its end)
+        bpl.s   .nmhit
+        move.l  #$7FFF,d5
+.nmhit: rom     ROM_GUIFIELDHIT
+        move.l  d0,name_cur
+        bra     redraw
+.nmgiven:
         bsr     name_commit                     ; (a name being typed: given first)
         cmp.l   #TOP_H,d6                       ; the controls
         blt     press_ctl

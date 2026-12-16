@@ -506,6 +506,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `ROM_APPWINHOOK` | `59` | A0 = what opens an app's own windows instead (NovaOS's), or 0 |
 | `ROM_GUIFIELDKEY` | `60` | a key for a text field, as EV_KEY gives it (D1 a character, or 0 and |
 | `GFK_CHANGED` | `16` | (bit) ROM_GUIFIELDKEY: the text changed |
+| `ROM_GUIFIELDHIT` | `61` | A0 = a field's text, D1 = its x, D2 = a press's x, D3 = its width, D5 |
 | `FORM_MAGIC` | `0` | L  "NFRM" |
 | `FORM_VERSION` | `4` | W  1 |
 | `FORM_W` | `6` | W  its size: the window's contents |

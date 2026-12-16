@@ -83,6 +83,68 @@ public class FieldKeyTests
         finally { Directory.Delete(dir, true); }
     }
 
+    // A press at each x from 0 to 199 on a field at x 20, 120 wide, with the text and the cursor (as
+    // GuiField was given it) → the letter each is before (ROM_GUIFIELDHIT, call 61)
+    private static int[] Pressed(string text, int cursor)
+    {
+        var dir = Directory.CreateTempSubdirectory("nova68-field").FullName;
+        try
+        {
+            var bytes = string.Join(",", Encoding.UTF8.GetBytes(text).Select(b => b.ToString()));
+            var source = $$"""
+                        include "nova68.i"
+                        text
+                start:  lea     $420000,a1
+                        moveq   #0,d2
+                .press: lea     txt(pc),a0
+                        moveq   #20,d1
+                        moveq   #120,d3
+                        move.l  #{{cursor.ToString(System.Globalization.CultureInfo.InvariantCulture)}},d5
+                        rom     ROM_GUIFIELDHIT
+                        move.l  d0,(a1)+
+                        addq.l  #1,d2
+                        cmp.l   #200,d2
+                        bne.s   .press
+                        moveq   #0,d1
+                        rom     ROM_EXIT
+                txt:    dc.b    {{bytes}},0
+                        even
+                """;
+            var options = new AssemblerOptions();
+            options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
+            var r = M68kAssembler.AssembleText(source, Path.Combine(dir, "test.s"), options);
+            Assert.True(r.Success, string.Join("\n", r.Errors));
+            File.WriteAllBytes(Path.Combine(dir, "test.n68"), r.Output);
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.BootPath = "test.n68";
+            m.Reset();
+            for (var i = 0; i < 10; i++) m.RunFrame();
+            return [.. Enumerable.Range(0, 200).Select(i => (int)m.Bus.Read32((uint)(0x420000 + i * 4)))];
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_press_on_a_field_is_before_the_letter_nearer_it_as_the_field_is_drawn()
+    {
+        var short_ = Pressed("Hello world", -1);
+        Assert.Equal(0, short_[0]);                             // before it: its start
+        Assert.Equal(0, short_[24]);                            // on its first letter's left half
+        Assert.Equal(11, short_[199]);                          // after it: its end
+        for (var x = 1; x < 200; x++) Assert.True(short_[x] >= short_[x - 1], $"at {x}");
+        Assert.Equal(12, short_.Distinct().Count());            // every place between its letters, once at least
+
+        var text = string.Concat(Enumerable.Repeat("abcdefghij", 6));   // too long for the field: drawn with its end in sight
+        var atEnd = Pressed(text, text.Length);
+        var fromStart = Pressed(text, 0);
+        Assert.True(atEnd[24] > 20, $"the first letter shown, at its end: {atEnd[24]}");
+        Assert.Equal(text.Length, atEnd[199]);
+        Assert.Equal(0, fromStart[24]);                         // the cursor at its start: drawn from it
+        Assert.True(fromStart[199] < text.Length);
+    }
+
     private const int Changed = 0x10000, Cmd = 8, Ctrl = 2;
     private const int Left = 0x50, Right = 0x4F, Home = 0x4A, End = 0x4D, Backspace = 0x2A, Delete = 0x4C, Return = 0x28;
     private const int V = 0x19, C = 0x06, X = 0x1B;

@@ -1295,6 +1295,14 @@ press_panel:
         rom     ROM_GUIHIT
         tst.l   d0
         beq.s   .notfield
+        lea     field,a0                        ; its cursor where it is pressed
+        move.l  d5,d2
+        move.l  fcur,d5
+        tst.w   focus
+        bne.s   .shown
+        moveq   #-1,d5                          ; (drawn without it: from its start)
+.shown: rom     ROM_GUIFIELDHIT
+        move.l  d0,fcur
         move.w  #1,focus
         bra     redraw
 .notfield:
