@@ -24,6 +24,11 @@ public interface INetPages
     /// <summary>The page at <paramref name="url"/>, with <paramref name="query"/> (null none) as its search's text.
     /// What went wrong is a page too.</summary>
     Task<NetPage> FetchAsync(string url, string? query, CancellationToken cancel);
+
+    /// <summary>A file sent into the FTP folder at <paramref name="folder"/> under <paramref name="name"/>: the
+    /// folder's page after it, or what went wrong as a page.</summary>
+    Task<NetPage> PutAsync(string folder, string name, byte[] bytes, CancellationToken cancel) =>
+        Task.FromResult(new NetPage(folder, NetPageKind.Page, "# Not sent\n\nFiles cannot be sent from here.\n"));
 }
 
 /// <summary>
@@ -35,6 +40,8 @@ public sealed class NetPages(INetConnector connector) : INetPages
     public const int MaxBytes = 8 << 20;
     private const int MaxRedirects = 5;
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan PutTimeout = TimeSpan.FromMinutes(5);
+    public const int PutMax = 64 << 20;
 
     /// <summary>Fetched from the computer the machine runs on.</summary>
     public NetPages() : this(new TcpConnector()) { }
@@ -86,6 +93,47 @@ public sealed class NetPages(INetConnector connector) : INetPages
             return Problem(url, "Could not connect", e.Message);
         }
     }
+
+    public async Task<NetPage> PutAsync(string folder, string name, byte[] bytes, CancellationToken cancel)
+    {
+        var page = await Put(connector, folder, name, bytes, cancel);
+        return page with { Markdown = Fit(page.Markdown) };
+    }
+
+    // Into the FTP folder (a file's address: its folder), then the folder listed again, the file named first
+    private static async Task<NetPage> Put(INetConnector net, string url, string name, byte[] bytes, CancellationToken cancel)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        timeout.CancelAfter(PutTimeout);
+        try
+        {
+            url = Normalise(url);
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != "ftp")
+                return Problem(url, "Not an FTP folder", "Files can be sent only into an FTP folder.");
+            var path = Uri.UnescapeDataString(uri.AbsolutePath);
+            var folder = path[..(path.LastIndexOf('/') + 1)];
+            var folderUrl = new Uri(uri, Uri.EscapeDataString(folder).Replace("%2F", "/")).AbsoluteUri;
+            using var ftp = new FtpClient(net);
+            await ftp.Connect(uri, timeout.Token);
+            if (await ftp.Command("CWD " + folder, timeout.Token) / 100 != 2) return Problem(folderUrl, "Not there", Escape(ftp.Last));
+            if (!await ftp.Store(name, bytes, timeout.Token)) return Problem(folderUrl, "Not sent", Escape(ftp.Last));
+            var entries = await ftp.List(timeout.Token);
+            return new NetPage(folderUrl, NetPageKind.Page,
+                $"*{Escape(name)}, {Size(bytes.Length)}, was sent here.*\n\n" + FtpListing(new Uri(folderUrl), entries) + UploadLink);
+        }
+        catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
+        {
+            return Problem(url, "No answer", "The server did not answer in time.");
+        }
+        catch (Exception e) when (e is SocketException or IOException or System.Security.Authentication.AuthenticationException
+                                      or PlatformNotSupportedException or InvalidOperationException or System.Net.WebSockets.WebSocketException)
+        {
+            return Problem(url, "Could not send it", e.Message);
+        }
+    }
+
+    // Under an FTP folder: the browser's own link to send a file there
+    private const string UploadLink = "\n- [Upload a file here...](nova:upload)\n";
 
     /// <summary>An address as typed made whole: gemini:// if it says nothing, a / after a server alone.</summary>
     public static string Normalise(string url)
@@ -300,7 +348,7 @@ public sealed class NetPages(INetConnector connector) : INetPages
             var entries = await ftp.List(cancel);
             var folder = uri.GetLeftPart(UriPartial.Path);
             if (!folder.EndsWith('/')) folder += "/";
-            return new NetPage(folder, NetPageKind.Page, FtpListing(new Uri(folder), entries));
+            return new NetPage(folder, NetPageKind.Page, FtpListing(new Uri(folder), entries) + UploadLink);
         }
         var bytes = await ftp.Retrieve(path, cancel);
         if (bytes is null) return Problem(uri.AbsoluteUri, "Not fetched", Escape(ftp.Last));
@@ -381,14 +429,19 @@ public sealed class NetPages(INetConnector connector) : INetPages
             return code;
         }
 
+        // Where to make a passive data connection (EPSV, else PASV), or null
+        private async Task<int?> PassivePort(CancellationToken cancel)
+        {
+            if (await Command("EPSV", cancel) == 229 && Last.Split('|') is { Length: >= 4 } e && int.TryParse(e[3], out var port)) return port;
+            if (await Command("PASV", cancel) == 227 && System.Text.RegularExpressions.Regex.Match(Last, @"(\d+),(\d+),(\d+),(\d+),(\d+),(\d+)") is { Success: true } m)
+                return int.Parse(m.Groups[5].Value) * 256 + int.Parse(m.Groups[6].Value);       // (its address: the server's own, as NAT may lie)
+            return null;
+        }
+
         // A passive data connection, then the command that sends on it → what came, or null
         private async Task<byte[]?> Data(string command, CancellationToken cancel)
         {
-            int port;
-            if (await Command("EPSV", cancel) == 229 && Last.Split('|') is { Length: >= 4 } e && int.TryParse(e[3], out port)) { }
-            else if (await Command("PASV", cancel) == 227 && System.Text.RegularExpressions.Regex.Match(Last, @"(\d+),(\d+),(\d+),(\d+),(\d+),(\d+)") is { Success: true } m)
-                port = int.Parse(m.Groups[5].Value) * 256 + int.Parse(m.Groups[6].Value);       // (its address: the server's own, as NAT may lie)
-            else return null;
+            if (await PassivePort(cancel) is not { } port) return null;
             int code;
             byte[] bytes;
             await using (var data = await net.ConnectAsync(_host, port, false, false, cancel))
@@ -402,6 +455,21 @@ public sealed class NetPages(INetConnector connector) : INetPages
         }
 
         public Task<byte[]?> Retrieve(string path, CancellationToken cancel) => Data("RETR " + path, cancel);
+
+        /// <summary>The bytes sent as the file <paramref name="name"/> in the folder it is in: true if the server took them.</summary>
+        public async Task<bool> Store(string name, byte[] bytes, CancellationToken cancel)
+        {
+            if (await PassivePort(cancel) is not { } port) return false;
+            int code;
+            await using (var data = await net.ConnectAsync(_host, port, false, false, cancel))
+            {
+                code = await Command("STOR " + name, cancel);
+                if (code / 100 != 1 && code / 100 != 2) return false;
+                await data.WriteAsync(bytes, cancel);
+                await data.FlushAsync(cancel);
+            }
+            return code / 100 != 1 || await Reply(cancel) / 100 == 2;
+        }
 
         public async Task<List<(string Name, bool IsDir, long Size)>> List(CancellationToken cancel)
         {

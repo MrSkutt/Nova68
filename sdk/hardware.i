@@ -488,6 +488,10 @@ HOST_PICREAD    equ     43              ; ARG0 = a picture of the Atari ST's or 
                                         ;   much as fits), its whole length; ERR_NOT_PICTURE if it is none.
                                         ;   ARG3 = 1: an .n68i of its own palette (and a CRNG block of
                                         ;   its colour cycling) if it has one, else the PNG
+HOST_NETPUT     equ     45              ; ARG0 = an FTP folder's address (NET_URL bytes), ARG1 = a buffer,
+                                        ;   ARG2 = its size, ARG3 = a file on the drive → 1: sent while the
+                                        ;   program goes on (HOST_NETDONE: the folder's page after it, the
+                                        ;   file named at its top, or what went wrong), or ERR_NO_NET
 HOST_NETSTATE   equ     44              ; ARG0 = a connection's handle (HOST_OPEN of tcp://host:port or
                                         ;   tls://host:port) → its state << 24 | the bytes that have come and
                                         ;   are not read: NET_CONNECTING, NET_OPEN, NET_CLOSED (the other end
