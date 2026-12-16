@@ -211,9 +211,26 @@ public sealed class SshLink : INetLink
         }
     }
 
-    // Connected and logged in: keyboard-interactive (as a server's PAM asks), else a password (three tries)
+    // Connected and logged in: the person's keys (~/.ssh; a passphrase asked for one that has it), then
+    // keyboard-interactive (as a server's PAM asks), else a password (three tries)
     private async Task<bool> LogIn()
     {
+        var keys = new List<IPrivateKeySource>();
+        foreach (var file in SshKeys.Files())
+        {
+            if (SshKeys.Open(file, null, out var locked) is { } key)
+            {
+                keys.Add(key);
+                continue;
+            }
+            for (var attempt = 0; locked && attempt < 3; attempt++)
+            {
+                var phrase = await Ask($"Enter passphrase for key '{SshKeys.Shown(file)}' (Return: without it): ", false);
+                if (string.IsNullOrEmpty(phrase)) break;
+                if (SshKeys.Open(file, phrase, out locked) is { } opened) keys.Add(opened);
+                else if (locked) Say("Bad passphrase, try again.\r\n");
+            }
+        }
         var interactive = new KeyboardInteractiveAuthenticationMethod(_user);
         interactive.AuthenticationPrompt += (_, e) =>
         {
@@ -221,9 +238,10 @@ public sealed class SshLink : INetLink
             foreach (var prompt in e.Prompts)
                 prompt.Response = Ask(prompt.Request, prompt.IsEchoed).GetAwaiter().GetResult() ?? throw new SshAuthenticationException("Given up.");
         };
+        AuthenticationMethod[] methods = keys.Count > 0 ? [new PrivateKeyAuthenticationMethod(_user, [.. keys]), interactive] : [interactive];
         try
         {
-            await Connect(new ConnectionInfo(_host, _port, _user, interactive));
+            await Connect(new ConnectionInfo(_host, _port, _user, methods));
             return true;
         }
         catch (SshAuthenticationException e) when (!e.Message.Contains("Given up") && !_trustRefused)
@@ -231,7 +249,7 @@ public sealed class SshLink : INetLink
             if (e.Message.Contains("password", StringComparison.OrdinalIgnoreCase) || e.Message.Contains("keyboard-interactive")) { }
             else if (e.Message.Contains("publickey"))
             {
-                End($"{_user}@{_host}: this server lets in only with a key (publickey), which Nova 68 does not use yet.\r\n");
+                End($"{_user}@{_host}: this server lets in only with a key (publickey), and it took none of those in {SshKeys.Shown(SshKeys.Folder)}.\r\n");
                 return false;
             }
         }

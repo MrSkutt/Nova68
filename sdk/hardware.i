@@ -443,7 +443,8 @@ HOST_NETDONE    equ     32              ; → 1 still being fetched, 0 there: th
                                         ;   (what went wrong a page too), 2 it asks for a text (what for, in
                                         ;   the buffer), 3 a
                                         ;   file that is no page, kept for HOST_NETSAVE (its page in the
-                                        ;   buffer): the page's own address written back over ARG0's
+                                        ;   buffer), 4 it asks for a text not to be shown (a password):
+                                        ;   the page's own address written back over ARG0's
 NET_URL         equ     512
 HOST_NETSAVE    equ     36              ; ARG0 = a path (a folder's, ending in /: the file's own name there;
                                         ;   the path used written back, 256 bytes) or 0: the file NETDONE

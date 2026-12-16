@@ -489,7 +489,7 @@ public sealed class HostInterface : IDevice, IDisposable
         }
         bytes.CopyTo(_ram.AsSpan((int)_netBuffer));
         _ram[_netBuffer + bytes.Length] = 0;
-        return page.Kind switch { NetPageKind.Input => 2, NetPageKind.File => 3, _ => 0 };
+        return page.Kind switch { NetPageKind.Input => 2, NetPageKind.File => 3, NetPageKind.Secret => 4, _ => 0 };
     }
 
     private NetPage? _netFile;          // a file fetched that is no page: kept until NETSAVE says where

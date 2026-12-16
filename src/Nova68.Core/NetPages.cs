@@ -13,6 +13,8 @@ public enum NetPageKind
     Input,
     /// <summary>A file that is no page (a picture, a zip …): its bytes, to be saved on the drive.</summary>
     File,
+    /// <summary>It asks for a text not to be shown as it is typed (a password; Gemini's 11): its Markdown says what for.</summary>
+    Secret,
 }
 
 /// <summary>A page fetched: where it ended up (after redirects), what it is, its Markdown, and a file's bytes and name.</summary>
@@ -133,7 +135,7 @@ public sealed class NetPages(INetConnector connector) : INetPages
     }
 
     // Under an FTP folder: the browser's own link to send a file there
-    private const string UploadLink = "\n- [Upload a file here...](nova:upload)\n";
+    public const string UploadLink = "\n- [Upload a file here...](nova:upload)\n";
 
     /// <summary>An address as typed made whole: gemini:// if it says nothing, a / after a server alone.</summary>
     public static string Normalise(string url)
@@ -180,7 +182,8 @@ public sealed class NetPages(INetConnector connector) : INetPages
         switch (status / 10)
         {
             case 1:
-                return new NetPage(url, NetPageKind.Input, "# " + Escape(uri.Host) + "\n\n" + Escape(meta.Length > 0 ? meta : "It asks for a text.") + "\n");
+                return new NetPage(url, status == 11 ? NetPageKind.Secret : NetPageKind.Input,
+                    "# " + Escape(uri.Host) + "\n\n" + Escape(meta.Length > 0 ? meta : "It asks for a text.") + "\n");
             case 2:
                 var mime = meta.Length > 0 ? meta : "text/gemini";
                 var type = mime.Split(';')[0].Trim().ToLowerInvariant();
@@ -352,10 +355,21 @@ public sealed class NetPages(INetConnector connector) : INetPages
         }
         var bytes = await ftp.Retrieve(path, cancel);
         if (bytes is null) return Problem(uri.AbsoluteUri, "Not fetched", Escape(ftp.Last));
+        return FilePage(uri, bytes);
+    }
+
+    /// <summary>A file fetched from a folder (FTP's, SFTP's): a text shown, another kept to be saved.</summary>
+    public static NetPage FilePage(Uri uri, byte[] bytes)
+    {
+        var leaf = Uri.UnescapeDataString(uri.AbsolutePath.TrimEnd('/'));
+        leaf = leaf[(leaf.LastIndexOf('/') + 1)..];
         if (TextKinds.Contains(Path.GetExtension(leaf).ToLowerInvariant()) || leaf.StartsWith("readme", StringComparison.OrdinalIgnoreCase))
             return new NetPage(uri.AbsoluteUri, NetPageKind.Page, "# " + Escape(leaf) + "\n\n" + Plain(Decode(bytes, null)));
         return new NetPage(uri.AbsoluteUri, NetPageKind.File, "", bytes, FileNameOf(uri, null));
     }
+
+    /// <summary>What went wrong, as a page: its title and its text (Markdown).</summary>
+    public static NetPage ProblemPage(string url, string title, string text) => Problem(url, title, text);
 
     /// <summary>An FTP folder's entries made Markdown: up, then its folders, then its files with their sizes.</summary>
     public static string FtpListing(Uri folder, IEnumerable<(string Name, bool IsDir, long Size)> entries)
