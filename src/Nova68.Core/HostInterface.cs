@@ -68,6 +68,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdPrnPaper = 41;   // Arg0 = the paper: 0 green-bar, 1 white fan-fold, 2 laser sheets, + 16 sideways (landscape), or −1 to ask → the paper (kept in /system/printer.cfg)
     public const uint CmdPrnScroll = 42;  // Arg0 = how far the paper is pulled back (1/72 inch, from the view's own), Arg1 = width << 16 | height, Arg2 = the moment (ms) → as far as it went
     public const uint CmdPicRead = 43;    // Arg0 = a picture of the Atari ST's or the Amiga's (DEGAS, NEOchrome, Spectrum 512, IFF), Arg1 = a buffer, Arg2 = its size, Arg3 = 1: an .n68i of its own palette if it has one → it as a PNG (or that .n68i; as much as fits), its whole length
+    public const uint CmdNetSize = 46;    // Arg0 = a connection's handle, Arg1 = columns, Arg2 = rows → 0: the terminal's size told (an SSH session's)
     public const uint CmdNetPut = 45;     // Arg0 = an FTP folder's address (NetUrlSize bytes: the folder's written back), Arg1 = a buffer, Arg2 = its size, Arg3 = a file on the drive → 1 being sent (NETDONE: the folder's page after it), or an error
     public const uint CmdNetState = 44;   // Arg0 = a connection's handle (OPEN of tcp:// or tls://) → its state << 24 | the bytes that have come and are not read; an error if it failed
     public const int ArcEntrySize = 128;  // size.l (−1 a folder), time.l (as DIRINFO's), packed.l, 0.l, then its path (UTF-8, "/" between its folders, 111 bytes at most)
@@ -814,6 +815,7 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdTrackRead => TrackRead(_arg0, _arg1, _arg2),
                 CmdPicRead => PicRead(_arg0, _arg1, _arg2, _arg3),
                 CmdNetState => NetState(_arg0),
+                CmdNetSize => NetSize(_arg0, _arg1, _arg2),
                 CmdTrackWrite => TrackWrite(_arg0, _arg1),
                 CmdTrackSong => TrackSong(_arg0, _arg1, _arg2),
                 CmdTrackInsts => TrackInsts(_arg0, _arg1),
@@ -1283,16 +1285,25 @@ public sealed class HostInterface : IDevice, IDisposable
     /// <summary>Connections over the net for programs (OPEN of tcp:// and tls://); null where there is no net to reach.</summary>
     public INetLinks? Links { get; set; }
 
-    private sealed record LinkAddressParts(string Host, int Port, bool Tls);
+    private sealed record LinkAddressParts(string Host, int Port, bool Tls, string? SshUser = null);
 
-    // tcp://host:port or tls://host:port (a name, an IPv4 address, or an IPv6 one in [ ]) → its parts, null if it is none
+    // tcp://host:port, tls://host:port (a name, an IPv4 address, or an IPv6 one in [ ]) or ssh://user@host[:port]
+    // → its parts, null if it is none
     private static LinkAddressParts? LinkAddress(string path)
     {
         var tls = path.StartsWith("tls://", StringComparison.OrdinalIgnoreCase);
-        if (!tls && !path.StartsWith("tcp://", StringComparison.OrdinalIgnoreCase)) return null;
-        if (!Uri.TryCreate(path, UriKind.Absolute, out var uri) || uri.Port is < 1 or > 65535 || uri.DnsSafeHost.Length == 0
-            || uri.AbsolutePath is not ("" or "/") || uri.Query.Length > 0 || uri.UserInfo.Length > 0)
+        var ssh = path.StartsWith("ssh://", StringComparison.OrdinalIgnoreCase);
+        if (!tls && !ssh && !path.StartsWith("tcp://", StringComparison.OrdinalIgnoreCase)) return null;
+        if (!Uri.TryCreate(path, UriKind.Absolute, out var uri) || uri.DnsSafeHost.Length == 0
+            || uri.AbsolutePath is not ("" or "/") || uri.Query.Length > 0)
             return new LinkAddressParts("", 0, tls);                // (one, but not right: a bad argument)
+        if (ssh)
+        {
+            var user = Uri.UnescapeDataString(uri.UserInfo);
+            if (user.Length == 0 || user.Contains(':')) return new LinkAddressParts("", 0, true);
+            return new LinkAddressParts(uri.DnsSafeHost, uri.IsDefaultPort || uri.Port < 1 ? 22 : uri.Port, true, user);
+        }
+        if (uri.Port is < 1 or > 65535 || uri.UserInfo.Length > 0) return new LinkAddressParts("", 0, tls);
         return new LinkAddressParts(uri.DnsSafeHost, uri.Port, tls);
     }
 
@@ -1304,7 +1315,14 @@ public sealed class HostInterface : IDevice, IDisposable
         if (Links is null) return ErrNoNet;
         var handle = FreeHandle();
         if (handle < 0) return ErrTooManyFiles;
-        _links[handle] = Links.Connect(address.Host, address.Port, address.Tls, mode == ModeAnyCertificate);
+        if (address.SshUser is { } user)
+        {
+            // ARG2 the terminal's size, columns << 16 | rows (anything else: 80 × 24)
+            var (cols, rows) = ((int)(_arg2 >> 16), (int)(_arg2 & 0xFFFF));
+            if (cols is < 20 or > 500 || rows is < 4 or > 200) (cols, rows) = (80, 24);
+            _links[handle] = Links.ConnectSsh(user, address.Host, address.Port, cols, rows);
+        }
+        else _links[handle] = Links.Connect(address.Host, address.Port, address.Tls, mode == ModeAnyCertificate);
         return handle;
     }
 
@@ -1316,6 +1334,14 @@ public sealed class HostInterface : IDevice, IDisposable
             return link.State == NetLinkState.Closed ? ErrClosed : link.Write(span);
         var n = link.Read(span);
         return n == 0 && link.State == NetLinkState.Closed ? ErrClosed : n;
+    }
+
+    private int NetSize(uint handle, uint cols, uint rows)
+    {
+        if (Link(handle) is not { } link) return ErrBadHandle;
+        if (cols is < 1 or > 500 || rows is < 1 or > 200) return ErrBadArgument;
+        link.Resize((int)cols, (int)rows);
+        return 0;
     }
 
     private int NetState(uint handle)

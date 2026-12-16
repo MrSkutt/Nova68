@@ -113,10 +113,17 @@ public sealed class AskingLinks(INetLinks inner, NetPermissions permissions) : I
     /// <summary>Raised when an answer is to be kept (<see cref="NetAnswer.AlwaysAllow"/>): the host saves <see cref="Permissions"/>.</summary>
     public event Action? PermissionsChanged;
 
-    public INetLink Connect(string host, int port, bool tls, bool anyCertificate)
+    public INetLink Connect(string host, int port, bool tls, bool anyCertificate) =>
+        Asked(host, port, tls, () => inner.Connect(host, port, tls, anyCertificate));
+
+    public INetLink ConnectSsh(string user, string host, int port, int cols, int rows) =>
+        Asked(host, port, true, () => inner.ConnectSsh(user, host, port, cols, rows));
+
+    // Made at once where it is allowed; else waiting for the person's answer
+    private INetLink Asked(string host, int port, bool tls, Func<INetLink> make)
     {
-        if (permissions.IsAllowed(host, port)) return inner.Connect(host, port, tls, anyCertificate);
-        var link = new WaitingLink(host, port, tls, anyCertificate);
+        if (permissions.IsAllowed(host, port)) return make();
+        var link = new WaitingLink(host, port, tls, make);
         if (permissions.IsDenied(host, port))
         {
             link.Refuse();
@@ -150,22 +157,32 @@ public sealed class AskingLinks(INetLinks inner, NetPermissions permissions) : I
         {
             if (w.Closed) continue;                                 // (closed by the program meanwhile)
             if (answer == NetAnswer.Deny) w.Refuse();
-            else w.Begin(inner.Connect(w.Host, w.Port, w.Tls, w.AnyCertificate));
+            else w.Begin(w.Make());
         }
     }
 
     /// <summary>A connection waiting for the person's answer, then the real one's.</summary>
-    private sealed class WaitingLink(string host, int port, bool tls, bool anyCertificate) : INetLink
+    private sealed class WaitingLink(string host, int port, bool tls, Func<INetLink> make) : INetLink
     {
         private readonly object _lock = new();
         private readonly List<byte> _out = [];
         private INetLink? _link;
         private bool _refused, _closed;
+        private (int Cols, int Rows)? _size;
 
         public string Host => host;
         public int Port => port;
         public bool Tls => tls;
-        public bool AnyCertificate => anyCertificate;
+        public INetLink Make() => make();
+
+        public void Resize(int cols, int rows)
+        {
+            lock (_lock)
+            {
+                if (_link is { } link) link.Resize(cols, rows);
+                else _size = (cols, rows);
+            }
+        }
         public bool Closed { get { lock (_lock) return _closed; } }
 
         public NetLinkState State
@@ -216,6 +233,7 @@ public sealed class AskingLinks(INetLinks inner, NetPermissions permissions) : I
                     return;
                 }
                 _link = link;
+                if (_size is { } size) link.Resize(size.Cols, size.Rows);
                 if (_out.Count > 0) link.Write([.. _out]);
                 _out.Clear();
             }

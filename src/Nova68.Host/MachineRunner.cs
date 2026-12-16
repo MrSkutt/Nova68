@@ -43,7 +43,8 @@ public static class MachineRunner
         machine.Host.Net = new NetPages();                                        // Gemini and Gopher pages for NovaOS's browser
         // tcp:// and tls:// connections for programs, each place asked about first (net.json keeps those always allowed)
         var netFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Nova68", "net.json");
-        var links = new AskingLinks(new NetLinks(), NetPermissions.Load(netFile));
+        var knownHosts = Path.Combine(Path.GetDirectoryName(netFile)!, "known_hosts");      // ssh:// too: the host keys trusted
+        var links = new AskingLinks(new Nova68.Ssh.SshLinks(new NetLinks(), knownHosts), NetPermissions.Load(netFile));
         links.PermissionsChanged += () => links.Permissions.Save(netFile);
         machine.Host.Links = links;
         machine.Host.Archives = new Nova68.Archives.Archives();                    // zip, lha, tar … for NovaOS
