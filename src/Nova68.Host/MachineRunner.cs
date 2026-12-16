@@ -10,6 +10,9 @@ namespace Nova68.Host;
 /// </summary>
 public static class MachineRunner
 {
+    /// <summary>The sound kept waiting to be played, in frames (50 ms): what a slow frame may take before it is heard.</summary>
+    private const int SoundAhead = 3;
+
     /// Usage: Nova68.Host [--rom file.rom] [--debug host:port] [program.n68 | source.s]
     /// The program's folder is mounted as a drive and the program is started by the ROM.
     /// A source file (.s or .bas) is assembled or compiled first, to a .n68 next to it.
@@ -242,9 +245,22 @@ public static class MachineRunner
                 framesRun = 0;
             }
 
-            var due = (long)(clock.ElapsedTicks / frameTicks);
-            if (due - framesRun > 4)
-                framesRun = due - 4;
+            // Paced by the sound card where there is one: frames are run while less than SoundAhead frames
+            // of sound wait to be played, so that a frame that takes long (a window dragged in NovaOS, the
+            // computer busy for a moment) is not heard, and the next ones catch up. Without one, by the clock.
+            long due;
+            if (audio.Working)
+            {
+                var spf = machine.Audio.SamplesPerFrame;
+                var missing = SoundAhead * spf - audio.Queued;
+                due = framesRun + Math.Clamp((missing + spf - 1) / spf, 0, 4);
+            }
+            else
+            {
+                due = (long)(clock.ElapsedTicks / frameTicks);
+                if (due - framesRun > 4)
+                    framesRun = due - 4;
+            }
 
             var ran = false;
             for (; framesRun < due; framesRun++)
