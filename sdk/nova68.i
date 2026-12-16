@@ -53,14 +53,16 @@ ROM_GUISEGMENTS equ     32              ; A0 = labels (each ending with 0, then 
                                         ;   D3 = each one's width, D4 = height, D5 = chosen (−1 none) → D0 = how many
 ROM_GUICHECKBOX equ     33              ; A0 = label, D1 = x, D2 = y, D5 ≠ 0 ticked → D0 = its width with the label
 ROM_GUISLIDER   equ     34              ; D1 = x, D2 = y, D3 = width, D5 = value 0–1000 (14 high)
-ROM_GUIFIELD    equ     35              ; A0 = text, D1 = x, D2 = y, D3 = width, D4 = height, D5 = cursor (−1 none)
+ROM_GUIFIELD    equ     35              ; A0 = text, D1 = x, D2 = y, D3 = width, D4 = height, D5 = cursor (−1 none;
+                                        ;   the text drawn from a letter far enough on that it is in sight)
 ROM_GUILISTROW  equ     36              ; A0 = text, D1 = x, D2 = y, D3 = width, D4 = height, D5 = 0, 1 chosen, 2 stripe
 ROM_GUISTEPPER  equ     37              ; A0 = text, D1 = x, D2 = y, D3 = width, D4 = height
 ROM_GUIHIT      equ     38              ; D1 = x, D2 = y, D3 = width, D4 = height, D5, D6 = a point → D0 = 1 in it
 ROM_LOADAT      equ     39              ; A0 = a program's path, A1 = where (even), D1 = the room there
                                         ;   → D0 = what it takes (text, data, BSS) or an error; moved to run there
 ROM_FORMDRAW    equ     40              ; A0 = a form (.form), A1 = its values (a long for each id, from 1) or 0,
-                                        ;   D1 = the id of the field with the cursor, or 0: its controls drawn, an
+                                        ;   D1 = the id of the field with the cursor, or 0 (its upper word: the
+                                        ;   cursor before letter n − 1, 0 after its last): its controls drawn, an
                                         ;   open popup's menu over them
 ROM_FORMHIT     equ     41              ; A0 = a form, A1 = its values, D1, D2 = a point → D0 = the id there (0
                                         ;   none), in its upper word the part: the segment or option, the slider's
@@ -102,6 +104,14 @@ ROM_APPWINDOW   equ     57              ; (an app, in NovaOS) D1 = a window's nu
                                         ;   other windows wait while it is open → D0 = 0, −1; in front if open
 ROM_APPWINCLOSE equ     58              ; D1 = a window's number of its own (0: all of them, the app ends) → D0
 ROM_APPWINHOOK  equ     59              ; A0 = what opens an app's own windows instead (NovaOS's), or 0
+ROM_GUIFIELDKEY equ     60              ; a key for a text field, as EV_KEY gives it (D1 a character, or 0 and
+                                        ;   D2 a key, D3 MOD_…): A0 = its text (UTF-8), D4 = its room (bytes, the
+                                        ;   0 too), D5 = its cursor (letters; −1 its end) → D0 = the cursor after
+                                        ;   it (bit 16: the text changed), −1 not a field's key (Return, Esc, Tab,
+                                        ;   Up, Down …). Letters in at the cursor, Left, Right (Cmd: start, end),
+                                        ;   Home, End, Backspace, Delete (Cmd+Backspace: all before it), Cmd+V
+                                        ;   pastes the clipboard's first line, Cmd+C copies it all, Cmd+X cuts it
+GFK_CHANGED     equ     16              ; (bit) ROM_GUIFIELDKEY: the text changed
 
 ; A form (.form): a window's controls, as the form designer lays them out (ROM_FORMDRAW)
 FORM_MAGIC      equ     0               ; L  "NFRM"

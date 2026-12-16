@@ -45,6 +45,7 @@ FD_SHARED       equ     40                      ; L  for each name more than one
 FD_FOCUS        equ     44                      ; W  the field with the cursor, 0 none
 FD_POPUP        equ     46                      ; W  the popup whose menu is open, 0 none
 FD_WIN          equ     48                      ; W  the window it is shown in (0 the first), −1 none
+FD_CURSOR       equ     50                      ; W  the field's cursor: before its letter n − 1, 0 after its last
 FD_SIZE         equ     52
 RT_WINS         equ     16                      ; the app's windows: its first, and 15 of its own
 RT_WTITLE       equ     64                      ; a later window's title, with its 0
@@ -99,7 +100,8 @@ rt_app_event:
         bsr     rt_app_nocanvas
         clr.l   rt_app_dirty                    ; (drawn now: what it changed is in this drawing)
 .form:  bsr     rt_cform                        ; its form, with its values, the field's cursor
-        moveq   #0,d1
+        move.w  FD_CURSOR(a1),d1
+        swap    d1
         move.w  FD_FOCUS(a1),d1
         move.l  FD_VALUES(a1),a1
         rom     ROM_FORMDRAW
@@ -327,6 +329,7 @@ rt_app_click:
         cmp.w   FD_FOCUS(a0),d0
         beq     .focused
         move.w  d0,FD_FOCUS(a0)
+        clr.w   FD_CURSOR(a0)                   ; (its cursor after its last letter)
         move.l  #1,rt_app_dirty
 .focused:
         move.b  CTL_KIND(a2),d0
@@ -469,29 +472,40 @@ rt_app_key:
         move.l  rt_fd,a0
         move.w  FD_FOCUS(a0),d0
         beq     .tokey
-        btst    #3,d3                           ; (with Cmd, or Ctrl alone: not typed)
-        bne     .tokey
-        move.w  d3,d1
+        move.w  d3,d1                           ; (Ctrl alone: not typed)
         and.w   #MOD_CTRL|MOD_ALT,d1
         cmp.w   #MOD_CTRL,d1
         beq     .tokey
         tst.l   d5
-        beq     .fkey
-        move.l  d5,d1                           ; a character: typed into the field
-        bsr     rt_field_type
-        bra     .changed
-.fkey:  cmp.w   #KEY_BACKSPACE,d6
-        bne     .notbs
-        bsr     rt_field_back
+        bne     .fkey
+        cmp.w   #KEY_RETURN,d6
+        beq     .enter
+        cmp.w   #KEY_ENTER,d6
+        beq     .enter
+.fkey:  bsr     rt_field_own                    ; the field's keys (the ROM's): letters at its cursor,
+        move.l  a2,a0                           ; Left, Right, Backspace, Delete, Cmd+C, X and V
+        move.l  d5,d1                           ; (its character, or 0: D2 its key)
+        moveq   #RT_APP_TEXT,d4
+        move.l  rt_cfd,a1
+        moveq   #0,d5
+        move.w  FD_CURSOR(a1),d5
+        subq.l  #1,d5                           ; (−1: after its last)
+        rom     ROM_GUIFIELDKEY
+        move.l  d1,d5                           ; (the character again, for PROC Key)
+        tst.l   d0
+        bmi     .tokey
+        move.l  rt_cfd,a0
+        move.l  d0,d1
+        addq.w  #1,d1
+        move.w  d1,FD_CURSOR(a0)
+        move.l  #1,rt_app_dirty
+        btst    #GFK_CHANGED,d0
+        beq     rt_app_answer
 .changed:
         move.l  rt_cfd,a0                       ; PROC Name_Change
         move.w  FD_FOCUS(a0),d0
         move.l  FD_CHANGES(a0),a0
         bra     .call
-.notbs: cmp.w   #KEY_RETURN,d6
-        beq     .enter
-        cmp.w   #KEY_ENTER,d6
-        bne     .tokey
 .enter: move.l  rt_cfd,a0                       ; PROC Name_Enter
         move.w  FD_FOCUS(a0),d0
         move.l  FD_ENTERS(a0),a0
@@ -605,78 +619,6 @@ rt_field_own:
 .own:   move.l  (sp)+,a1
         move.l  a2,(a1)
 .done:  movem.l (sp)+,d0-d1/a0-a1
-        rts
-
-; The letter D1 (Unicode) typed into field D0, if there is room
-rt_field_type:
-        bsr     rt_field_own                    ; → A2
-        move.l  a2,a1
-.end:   tst.b   (a1)+
-        bne     .end
-        subq.l  #1,a1
-        move.l  a1,d2                           ; room for its bytes?
-        sub.l   a2,d2
-        lea     rt_app_utf,a0
-        move.l  d1,d0
-        bsr     rt_app_utf8                     ; → D1, its bytes
-        add.l   d1,d2
-        cmp.l   #RT_APP_TEXT-1,d2
-        bhi     .done
-        subq.w  #1,d1
-.cp:    move.b  (a0)+,(a1)+
-        dbf     d1,.cp
-        clr.b   (a1)
-        move.l  #1,rt_app_dirty
-.done:  rts
-
-; Field D0's last letter out
-rt_field_back:
-        bsr     rt_field_own
-        move.l  a2,a1
-.end:   tst.b   (a1)+
-        bne     .end
-        subq.l  #1,a1
-.back:  cmp.l   a2,a1
-        beq     .done
-        move.b  -(a1),d0
-        clr.b   (a1)
-        and.b   #$C0,d0
-        cmp.b   #$80,d0                         ; (a later byte of a letter: further back)
-        beq     .back
-        move.l  #1,rt_app_dirty
-.done:  rts
-
-; The letter D0 (Unicode) as UTF-8 at A0 → D1, its bytes (A0 kept)
-rt_app_utf8:
-        movem.l d0/d2/a0,-(sp)
-        cmp.l   #$80,d0
-        bhs     .two
-        move.b  d0,(a0)+
-        bra     .made
-.two:   cmp.l   #$800,d0
-        bhs     .three
-        move.l  d0,d2
-        lsr.l   #6,d2
-        or.b    #$C0,d2
-        move.b  d2,(a0)+
-        bra     .last1
-.three: move.l  d0,d2
-        lsr.l   #8,d2
-        lsr.l   #4,d2
-        or.b    #$E0,d2
-        move.b  d2,(a0)+
-        move.l  d0,d2
-        lsr.l   #6,d2
-        and.b   #$3F,d2
-        or.b    #$80,d2
-        move.b  d2,(a0)+
-.last1: move.b  d0,d2
-        and.b   #$3F,d2
-        or.b    #$80,d2
-        move.b  d2,(a0)+
-.made:  move.l  a0,d1
-        movem.l (sp)+,d0/d2/a0
-        sub.l   a0,d1
         rts
 
 ; The control D0 names, as the program has it (ID_NAME: its form's number in the upper word, 0 the
@@ -1133,6 +1075,5 @@ rt_menu_n:      ds.w    1                       ; POPUP's menu: its items and li
 rt_menu_id:     ds.w    1                       ; … the last item's number …
 rt_menu:        ds.b    (RT_MENU_MAX*6)+2       ; … as NovaOS takes them (APP_POPUP) …
 rt_menu_text:   ds.b    RT_MENU_MAX*RT_MENU_TEXT ; … and their texts
-rt_app_utf:     ds.b    4
         even
         text

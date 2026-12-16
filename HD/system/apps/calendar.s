@@ -727,19 +727,19 @@ wheel:  move.l  d1,d0
         bra     redraw
 
 ; Keys: the arrows a day or a week, Page Up and Down a month, T or Home today
-key:    tst.w   focus                           ; typing in the field (the arrows still the days')
-        beq.s   .normal
+key:    tst.w   focus                           ; typing in the field: its keys (Up and Down, Page Up
+        beq.s   .normal                         ; and Down still the days')
         tst.l   d1
         bne     key_field
-        cmp.w   #KEY_RETURN,d2
-        beq     key_field
-        cmp.w   #KEY_ENTER,d2
-        beq     key_field
-        cmp.w   #KEY_ESC,d2
-        beq     key_field
-        cmp.w   #KEY_BACKSPACE,d2
-        beq     key_field
-        bra.s   .key
+        cmp.w   #KEY_UP,d2
+        beq.s   .key
+        cmp.w   #KEY_DOWN,d2
+        beq.s   .key
+        cmp.w   #KEY_PAGEUP,d2
+        beq.s   .key
+        cmp.w   #KEY_PAGEDOWN,d2
+        beq.s   .key
+        bra     key_field
 .normal:
         tst.l   d1
         bne.s   .char
@@ -1239,8 +1239,12 @@ draw_panel:
         addq.w  #1,d7
         bra     .row
 .field: lea     field,a0
-        bsr     letters
+        bsr     letters                         ; (the cursor no further than its end)
+        move.l  fcur,d5
+        cmp.l   d0,d5
+        bls.s   .infield
         move.l  d0,d5
+.infield:
         tst.w   focus
         bne.s   .cursor
         moveq   #-1,d5
@@ -1311,45 +1315,25 @@ press_panel:
 
 ; Typed in the field: a character, Backspace, Return adds, Esc leaves it
 key_field:
-        tst.l   d1
-        beq.s   .key
-        btst    #3,d3
-        bne     none
-        cmp.l   #32,d1
-        blo     none
-        lea     field,a0
-        bsr     length
-        cmp.l   #TEXT_MAX-4,d0
-        bhs     none
-        lea     (a0,d0.l),a1
-        move.l  d1,d0
-        bsr     utf8
-        clr.b   (a1)
-        bra     redraw
-.key:   cmp.w   #KEY_RETURN,d2
+        tst.l   d1                              ; Return adds it, Esc leaves it
+        bne.s   .field
+        cmp.w   #KEY_RETURN,d2
         beq     add_event
         cmp.w   #KEY_ENTER,d2
         beq     add_event
         cmp.w   #KEY_ESC,d2
-        bne.s   .notesc
+        bne.s   .field
         clr.b   field
         clr.w   focus
         bra     redraw
-.notesc:
-        cmp.w   #KEY_BACKSPACE,d2
-        bne     none
-        lea     field,a0                        ; its last character gone
-        bsr     length
+.field: lea     field,a0                        ; the rest the field's (the ROM's): letters at the
+        move.l  #TEXT_MAX,d4                    ; cursor, the arrows, Backspace, Delete, Cmd+C, X, V
+        move.l  fcur,d5
+        rom     ROM_GUIFIELDKEY
         tst.l   d0
-        beq     none
-.back:  subq.l  #1,d0
-        move.b  (a0,d0.l),d1
-        and.b   #$C0,d1
-        cmp.b   #$80,d1
-        bne.s   .cut
-        tst.l   d0
-        bne.s   .back
-.cut:   clr.b   (a0,d0.l)
+        bmi     none
+        and.l   #$FFFF,d0
+        move.l  d0,fcur
         bra     redraw
 
 ; → D0: the bytes of the text A0
@@ -1512,6 +1496,8 @@ sel_day:        ds.l    1                       ; … on this day
 focus:          ds.w    1                       ; typing in the field
 yearly:         ds.w    1                       ; Add: every year
 field:          ds.b    TEXT_MAX+8
+        even
+fcur:           ds.l    1                       ; its cursor: before its letter fcur
         even
 shown:          ds.w    E_MAX
 events:         ds.b    E_MAX*E_SIZE

@@ -14,6 +14,49 @@ public class TodoTests
     }
 
     [Fact]
+    public void Its_field_is_edited_where_the_cursor_is_and_Cmd_V_pastes_the_clipboard_there()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-os-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));
+        foreach (var f in new[] { "novaos.n68", "icons.bin" })
+            File.Copy(Path.Combine(Root(), "HD", "system", f), Path.Combine(dir, "system", f));
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "todo.app"), Path.Combine(dir, "system", "apps", "todo.app"));
+        var list = Path.Combine(dir, "system", "To Do.todo");
+        File.WriteAllText(list, "# Today\n");
+        try
+        {
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.BootPath = "system/apps/todo.app";
+            m.Host.Clipboard = System.Text.Encoding.UTF8.GetBytes("the address\nand more");
+            m.Reset();
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            Frames(90);
+            void Key(int code, int mod = 0)
+            {
+                if (mod != 0) m.Input.KeyDown(mod);
+                m.Input.KeyDown(code); Frames(2); m.Input.KeyUp(code); Frames(4);
+                if (mod != 0) m.Input.KeyUp(mod);
+                Frames(2);
+            }
+            const int Left = 0x50, End = 0x4D, Backspace = 0x2A, Delete = 0x4C, Cmd = 0xE3, V = 0x19;
+            m.Input.Text("Pay bils"); Frames(4);
+            Key(Left); Key(Left);                               // back two letters: "Pay bi|ls"
+            m.Input.Text("l"); Frames(4);                       // "Pay bil|ls"
+            Key(Left); Key(Left); Key(Left);                    // "Pay |bills"
+            Key(Backspace); Key(Delete);                        // "Pay|ills": the space before, the b after
+            m.Input.Text(" b"); Frames(4);                      // "Pay b|ills"
+            Key(End);
+            m.Input.Text(": "); Frames(4);
+            Key(V, Cmd);                                        // Cmd+V (a key, as the window gives it): its first line
+            Key(0x28);
+            Assert.Equal("# Today\n- [ ] Pay bills: the address\n", File.ReadAllText(list));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void To_Do_reads_its_list_ticks_adds_moves_takes_away_and_clears_what_is_done_saving_each_change()
     {
         var dir = Path.Combine(Path.GetTempPath(), $"nova68-os-{Guid.NewGuid():N}");

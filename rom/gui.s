@@ -319,7 +319,8 @@ f_gui_slider:
         rts
 
 ; 35 GuiField: A0 = its text, D1 = x, D2 = y, D3 = w, D4 = h, D5 = the cursor, before letter D5
-;   (−1 none): a field to type in, its text cut to it
+;   (−1 none): a field to type in, its text cut to it, drawn from a letter far enough on that the
+;   cursor is in sight (ROM_GUIFIELDKEY moves it)
 f_gui_field:
         move.l  d5,d7
         bsr     gfx_args
@@ -342,7 +343,43 @@ f_gui_field:
         asr.w   #1,d5
         add.w   d1,d5
         move.w  d5,a3
-        move.w  d6,d0
+        tst.l   d7                              ; the cursor in sight: the text drawn from a letter
+        bmi.s   .shown                          ; far enough on that it is
+        movem.l d0-d6/a1,-(sp)
+        lea     uifont,a2
+        moveq   #0,d3                           ; (plain letters)
+        move.w  d2,d1
+        sub.w   #8,d1                           ; D1: the room for the letters before it
+        move.l  a0,a1
+        moveq   #0,d0                           ; their width
+        move.l  d7,d2
+.wide:  subq.l  #1,d2
+        bmi.s   .widths
+        bsr     g_next_glyph
+        tst.l   d4
+        bmi.s   .widths
+        moveq   #0,d5
+        move.b  (a2,d4.w),d5
+        bsr     g_advance
+        add.w   d5,d0
+        bra.s   .wide
+.widths:
+        move.l  a1,a0
+.drop:  cmp.w   d1,d0                           ; too wide: its first letters left out
+        ble.s   .fits
+        tst.l   d7
+        beq.s   .fits
+        bsr     g_next_glyph
+        tst.l   d4
+        bmi.s   .fits
+        moveq   #0,d5
+        move.b  (a2,d4.w),d5
+        bsr     g_advance
+        sub.w   d5,d0
+        subq.l  #1,d7
+        bra.s   .drop
+.fits:  movem.l (sp)+,d0-d6/a1
+.shown: move.w  d6,d0
         move.w  d5,d1
         moveq   #0,d2
         move.b  (sv_theme+TH_TEXT).w,d2
@@ -373,6 +410,312 @@ f_gui_field:
 .done:  move.l  (sp)+,(sv_clipx1).w
         move.l  (sp)+,(sv_clipx0).w
         moveq   #0,d0
+        rts
+
+; 60 GuiFieldKey: a key for a text field, as EV_KEY gives it (D1 a character typed, or 0 and D2 a
+; key, D3 MOD_…): A0 = its text (UTF-8, ending with 0), D4 = its room (bytes, the 0 too), D5 = its
+; cursor (letters from its start; −1, or past its end: at its end) → D0 = its cursor after it, bit 16
+; set when the text changed; −1 when it is not a field's key (Return, Esc, Tab, Up, Down, Cmd with
+; another …). A letter typed goes in at the cursor; Left and Right move it (Cmd: to the start, the
+; end), Home and End too; Backspace and Delete take the letter before it, after it away (Cmd+Backspace:
+; all before it); Cmd+V pastes the clipboard's first line at it, as much as there is room for;
+; Cmd+C copies the whole text, Cmd+X cuts it
+FK_HOME         equ     $4A                     ; (the keys, as nova68.i has them: KEY_…)
+FK_END          equ     $4D
+FK_LEFT         equ     $50
+FK_RIGHT        equ     $4F
+FK_BACKSPACE    equ     $2A
+FK_DELETE       equ     $4C
+FK_V            equ     $19
+FK_C            equ     $06
+FK_X            equ     $1B
+FK_CHANGED      equ     $10000
+
+f_gui_fieldkey:
+        moveq   #0,d7                           ; (changed: FK_CHANGED)
+        bsr     fk_at                           ; → A1 the cursor's byte, D5 its letter
+        tst.l   d1
+        beq     .key
+        btst    #3,d3                           ; a letter with Cmd: as its key (a host may give it)
+        bne     .cmdchar
+        btst    #1,d3                           ; with Ctrl: not a field's
+        bne     .not
+        cmp.l   #32,d1
+        blo     .not
+        cmp.l   #127,d1
+        beq     .not
+        subq.l  #4,sp                           ; the letter as UTF-8 → (sp), D2 its bytes
+        move.l  sp,a3
+        bsr     fk_utf8
+        move.l  a3,d2
+        sub.l   sp,d2
+        bsr     fk_len                          ; room for it?
+        move.l  d6,d0
+        add.l   d2,d0
+        addq.l  #1,d0
+        cmp.l   d4,d0
+        bhi.s   .full
+        lea     (a0,d6.l),a4                    ; what is after the cursor (its 0 too) D2 bytes on
+        lea     (a4,d2.l),a5
+.up:    move.b  (a4),(a5)
+        cmp.l   a1,a4
+        beq.s   .gap
+        subq.l  #1,a4
+        subq.l  #1,a5
+        bra.s   .up
+.gap:   move.l  sp,a3                           ; the letter in the gap
+        subq.w  #1,d2
+.put:   move.b  (a3)+,(a1)+
+        dbf     d2,.put
+        addq.l  #1,d5
+        move.l  #FK_CHANGED,d7
+.full:  addq.l  #4,sp
+        bra     .done
+.cmdchar:
+        or.b    #$20,d1                         ; (small)
+        move.w  #FK_V,d2
+        cmp.b   #'v',d1
+        beq     .cmd
+        move.w  #FK_C,d2
+        cmp.b   #'c',d1
+        beq     .cmd
+        move.w  #FK_X,d2
+        cmp.b   #'x',d1
+        beq     .cmd
+        bra     .not
+.key:   btst    #3,d3
+        bne     .cmd
+        cmp.w   #FK_LEFT,d2
+        bne.s   .right
+        tst.l   d5
+        beq     .done
+        subq.l  #1,d5
+        bra     .done
+.right: cmp.w   #FK_RIGHT,d2
+        bne.s   .home
+        tst.b   (a1)
+        beq     .done
+        addq.l  #1,d5
+        bra     .done
+.home:  cmp.w   #FK_HOME,d2
+        beq     .start
+        cmp.w   #FK_END,d2
+        beq     .end
+        cmp.w   #FK_BACKSPACE,d2
+        beq.s   .back
+        cmp.w   #FK_DELETE,d2
+        bne     .not
+        tst.b   (a1)                            ; Delete: the letter after it
+        beq     .done
+        move.l  a1,a3
+        lea     1(a1),a4
+        bsr     fk_letter_end
+        bsr     fk_cut
+        move.l  #FK_CHANGED,d7
+        bra     .done
+.back:  tst.l   d5                              ; Backspace: the letter before it
+        beq     .done
+        move.l  a1,a3
+.lead:  subq.l  #1,a3
+        cmp.l   a0,a3
+        bls.s   .lead0
+        move.b  (a3),d0
+        and.b   #$C0,d0
+        cmp.b   #$80,d0
+        beq.s   .lead
+.lead0: move.l  a1,a4
+        bsr     fk_cut
+        subq.l  #1,d5
+        move.l  #FK_CHANGED,d7
+        bra     .done
+.cmd:   cmp.w   #FK_LEFT,d2                    ; Cmd: to the start, the end; all before it out;
+        beq.s   .start                          ; the clipboard
+        cmp.w   #FK_RIGHT,d2
+        beq.s   .end
+        cmp.w   #FK_BACKSPACE,d2
+        bne.s   .paste
+        tst.l   d5
+        beq     .done
+        move.l  a0,a3
+        move.l  a1,a4
+        bsr     fk_cut
+        moveq   #0,d5
+        move.l  #FK_CHANGED,d7
+        bra     .done
+.start: moveq   #0,d5
+        bra     .done
+.end:   moveq   #-1,d5
+        bsr     fk_at
+        bra     .done
+.paste: cmp.w   #FK_V,d2
+        bne     .copy
+        bsr     fk_len
+        move.l  d4,d1                           ; the room left
+        subq.l  #1,d1
+        sub.l   d6,d1
+        ble     .done
+        lea     (a0,d6.l),a4                    ; what is after the cursor to the room's end
+        lea     -1(a0,d4.l),a5
+.tail:  move.b  (a4),(a5)
+        cmp.l   a1,a4
+        beq.s   .moved
+        subq.l  #1,a4
+        subq.l  #1,a5
+        bra.s   .tail
+.moved: lea     HOST,a6                         ; the clipboard into the gap
+        move.l  a1,HOST_ARG0(a6)
+        move.l  d1,HOST_ARG1(a6)
+        move.l  #HOST_CLIPGET,HOST_CMD(a6)
+        move.l  HOST_RESULT(a6),d0
+        bpl.s   .got
+        moveq   #0,d0
+.got:   cmp.l   d1,d0
+        bls.s   .inroom
+        move.l  d1,d0
+.inroom:
+        move.l  a1,a3                           ; its whole letters up to the line's end → A3, D6
+        lea     (a1,d0.l),a4
+        moveq   #0,d6
+.letter:
+        cmp.l   a4,a3
+        bhs.s   .taken
+        move.b  (a3),d1
+        cmp.b   #32,d1
+        blo.s   .taken
+        cmp.b   #127,d1
+        beq.s   .taken
+        moveq   #1,d2
+        cmp.b   #$C0,d1
+        blo.s   .bytes
+        moveq   #2,d2
+        cmp.b   #$E0,d1
+        blo.s   .bytes
+        moveq   #3,d2
+        cmp.b   #$F0,d1
+        blo.s   .bytes
+        moveq   #4,d2
+.bytes: lea     (a3,d2.l),a6
+        cmp.l   a4,a6
+        bhi.s   .taken                          ; (cut by the room)
+        move.l  a6,a3
+        addq.l  #1,d6
+        bra.s   .letter
+.taken: move.b  (a5)+,(a3)+                     ; and what was after the cursor after them
+        bne.s   .taken
+        add.l   d6,d5
+        tst.l   d6
+        beq.s   .done
+        move.l  #FK_CHANGED,d7
+        bra.s   .done
+.copy:  cmp.w   #FK_C,d2
+        beq.s   .copied
+        cmp.w   #FK_X,d2
+        bne.s   .not
+.copied:
+        bsr     fk_len
+        lea     HOST,a6
+        move.l  a0,HOST_ARG0(a6)
+        move.l  d6,HOST_ARG1(a6)
+        move.l  #HOST_CLIPPUT,HOST_CMD(a6)
+        cmp.w   #FK_X,d2
+        bne.s   .done
+        tst.l   d6
+        beq.s   .done
+        clr.b   (a0)                            ; cut: none left
+        moveq   #0,d5
+        move.l  #FK_CHANGED,d7
+.done:  move.l  d5,d0
+        or.l    d7,d0
+        rts
+.not:   moveq   #-1,d0
+        rts
+
+; The letter D5 of the text A0 (−1, or past its end: its end) → A1 its first byte, D5 which it is
+fk_at:  move.l  a0,a1
+        tst.l   d5
+        bpl.s   .from
+        move.l  #$7FFFFFFF,d5
+.from:  moveq   #0,d0
+.walk:  cmp.l   d5,d0
+        beq.s   .at
+        tst.b   (a1)
+        beq.s   .at
+        addq.l  #1,a1
+.cont:  move.b  (a1),d6
+        and.b   #$C0,d6
+        cmp.b   #$80,d6
+        bne.s   .next
+        addq.l  #1,a1
+        bra.s   .cont
+.next:  addq.l  #1,d0
+        bra.s   .walk
+.at:    move.l  d0,d5
+        rts
+
+; The text A0's bytes → D6 (its 0 not counted)
+fk_len: move.l  a0,a6
+.byte:  tst.b   (a6)+
+        bne.s   .byte
+        move.l  a6,d6
+        sub.l   a0,d6
+        subq.l  #1,d6
+        rts
+
+; A4 past the continuation bytes of a letter there
+fk_letter_end:
+        move.b  (a4),d0
+        and.b   #$C0,d0
+        cmp.b   #$80,d0
+        bne.s   .done
+        addq.l  #1,a4
+        bra.s   fk_letter_end
+.done:  rts
+
+; The bytes from A3 to A4 taken out of the text (what is after them, its 0 too, to A3)
+fk_cut: move.b  (a4)+,(a3)+
+        bne.s   fk_cut
+        rts
+
+; The character D1 as UTF-8 at A3, A3 after it
+fk_utf8:
+        cmp.l   #$80,d1
+        bhs.s   .two
+        move.b  d1,(a3)+
+        rts
+.two:   move.l  d1,d0
+        cmp.l   #$800,d1
+        bhs.s   .three
+        lsr.l   #6,d0
+        or.b    #$C0,d0
+        move.b  d0,(a3)+
+        bra.s   .last
+.three: cmp.l   #$10000,d1
+        bhs.s   .four
+        lsr.l   #8,d0
+        lsr.l   #4,d0
+        or.b    #$E0,d0
+        move.b  d0,(a3)+
+        bra.s   .mid
+.four:  lsr.l   #8,d0
+        lsr.l   #8,d0
+        lsr.l   #2,d0
+        or.b    #$F0,d0
+        move.b  d0,(a3)+
+        move.l  d1,d0
+        lsr.l   #8,d0
+        lsr.l   #4,d0
+        and.b   #$3F,d0
+        or.b    #$80,d0
+        move.b  d0,(a3)+
+.mid:   move.l  d1,d0
+        lsr.l   #6,d0
+        and.b   #$3F,d0
+        or.b    #$80,d0
+        move.b  d0,(a3)+
+.last:  move.l  d1,d0
+        and.b   #$3F,d0
+        or.b    #$80,d0
+        move.b  d0,(a3)+
         rts
 
 ; 36 GuiListRow: A0 = its text, D1 = x, D2 = y, D3 = w, D4 = h, D5 = 0 plain, 1 chosen, 2 a stripe
@@ -723,12 +1066,22 @@ form_ctl:
         move.l  a0,a1
 .letter:
         move.b  (a1)+,d0
-        beq.s   .nocursor
+        beq.s   .counted
         and.b   #$C0,d0
         cmp.b   #$80,d0
         beq.s   .letter
         addq.l  #1,d5
         bra.s   .letter
+.counted:
+        move.l  d6,d0                           ; (D1's upper word: before letter n − 1, 0 its end)
+        swap    d0
+        tst.w   d0
+        beq.s   .nocursor
+        subq.w  #1,d0
+        and.l   #$FFFF,d0
+        cmp.l   d5,d0
+        bhs.s   .nocursor
+        move.l  d0,d5
 .nocursor:
         bra     f_gui_field
 .notfield:

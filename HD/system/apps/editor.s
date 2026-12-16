@@ -492,9 +492,13 @@ status: bsr     text_box
         addq.l  #1,d2
         move.l  #FIELD_W,d3
         moveq   #STATUS_H-1,d4
-        bsr     field_letters                   ; → D0, its letters: the cursor after them
+        bsr     field_letters                   ; → D0, its letters: the cursor no further on
         move.l  d5,d1
+        move.l  fcur,d5
+        cmp.l   d0,d5
+        bls.s   .incur
         move.l  d0,d5
+.incur:
         tst.w   infront
         bne.s   .cursor
         moveq   #-1,d5
@@ -1298,6 +1302,7 @@ ask_keys:
 ; file's, or untitled.txt, all chosen)
 open_bar:
         move.w  d0,bar
+        move.l  #-1,fcur                        ; (its cursor at its end)
         clr.l   msg
         clr.w   fresh
         clr.w   replace
@@ -1325,12 +1330,13 @@ open_bar:
 .from:  move.l  d0,find_from
 .done:  rts
 
-; The keys while it is open: typing, Backspace, Return does it, Esc closes it
+; The keys while it is open: Return does it, Esc closes it; the rest the field's (the ROM's): letters
+; at its cursor, Left, Right, Backspace, Delete, Cmd+C, X and V
 bar_keys:
         tst.l   d1
         beq     .key
-        btst    #3,d4                           ; (with Cmd, or Ctrl alone: not typed)
-        bne     none
+        btst    #3,d4                           ; (with Cmd: the field's, Cmd+C, X, V; Ctrl alone: not typed)
+        bne     .field
         move.w  d4,d0
         and.w   #MOD_CTRL|MOD_ALT,d0
         cmp.w   #MOD_CTRL,d0
@@ -1350,31 +1356,26 @@ bar_keys:
         blo     none
         cmp.l   #'9',d1
         bhi     none
-.put:   tst.w   fresh
-        beq.s   .add
+.put:   tst.w   fresh                           ; (what it was opened with: replaced)
+        beq.s   .field
         clr.b   field
-        clr.w   fresh
-.add:   move.l  d1,d0
-        bsr     utf8_encode                     ; → utf_buf, D1
-        lea     field,a1
-.end:   tst.b   (a1)+
-        bne.s   .end
-        subq.l  #1,a1
-        move.l  a1,d0
-        sub.l   #field,d0
-        add.l   d1,d0
-        moveq   #FIND_MAX,d2
+        clr.l   fcur
+.field: clr.w   fresh
+        lea     field,a0
+        move.l  #FIND_MAX+1,d4
         cmp.w   #3,bar
-        bne.s   .max
-        moveq   #NAME_MAX,d2
-.max:   cmp.l   d2,d0
-        bhi     none
-        lea     utf_buf,a0
-        subq.w  #1,d1
-.cp:    move.b  (a0)+,(a1)+
-        dbf     d1,.cp
-        clr.b   (a1)
-        bra     field_changed
+        bne.s   .room
+        move.l  #NAME_MAX+1,d4
+.room:  move.l  fcur,d5
+        rom     ROM_GUIFIELDKEY
+        tst.l   d0
+        bmi     none
+        move.l  d0,d1
+        and.l   #$FFFF,d0
+        move.l  d0,fcur
+        btst    #GFK_CHANGED,d1
+        bne     field_changed
+        bra     redraw_only
 .key:   clr.w   fresh
         cmp.w   #KEY_ESC,d2
         bne.s   .notesc
@@ -1383,24 +1384,10 @@ bar_keys:
         clr.l   msg
         bra     redraw_only
 .notesc:
-        cmp.w   #KEY_BACKSPACE,d2
-        bne.s   .notbs
-        lea     field,a1                        ; its last letter out
-.last:  tst.b   (a1)+
-        bne.s   .last
-        subq.l  #1,a1
-.back:  cmp.l   #field,a1
-        beq     field_changed
-        move.b  -(a1),d0
-        clr.b   (a1)
-        and.b   #$C0,d0
-        cmp.b   #$80,d0
-        beq.s   .back
-        bra     field_changed
-.notbs: cmp.w   #KEY_RETURN,d2
+        cmp.w   #KEY_RETURN,d2
         beq.s   .doit
         cmp.w   #KEY_ENTER,d2
-        bne     none
+        bne.s   .field
 .doit:  cmp.w   #3,bar
         beq     save_as
         cmp.w   #1,bar
@@ -3312,6 +3299,8 @@ dragging:   ds.w    1                           ; the button held: 1 choosing, 2
 drag_dy:    ds.w    1
 page_dir:   ds.w    1
 bar:        ds.w    1                           ; the status line's field: 1 find, 2 a line, 3 a name, 0 none
+        even
+fcur:       ds.l    1                           ; its cursor: before its letter fcur (−1 its end)
 replace:    ds.w    1                           ; the name is another file's: Return again replaces it
 closing:    ds.w    1                           ; its name asked as it closes: closed once saved
 new_path:   ds.b    PATH                        ; (the name to save as …

@@ -521,8 +521,12 @@ draw:   move.w  d1,win_w
         moveq   #PAD,d2
         move.l  #FIELD_W,d3
         moveq   #FIELD_H,d4
-        bsr     letters                         ; → D0
+        bsr     letters                         ; → D0: the cursor no further than its end
+        move.l  fcur,d5
+        cmp.l   d0,d5
+        bls.s   .infront
         move.l  d0,d5
+.infront:
         tst.w   infront
         bne.s   .cursor
         moveq   #-1,d5
@@ -829,44 +833,24 @@ press:  move.l  d1,d5
         bra     redraw
 
 ; A character (D1), or a key (D1 = 0, D2), D3 the keys held
-key:    move.l  d3,d4
-        move.w  d3,mods
-        tst.l   d1
-        beq.s   .key
-        btst    #3,d4                           ; with Cmd or Ctrl: not typed
-        bne     none
-        btst    #1,d4
-        bne     none
+key:    move.w  d3,mods
         cmp.l   #9,d1                           ; Tab: Names or Contents
         beq.s   .tab
-        cmp.l   #32,d1
-        blo     none
-        lea     field,a0                        ; a letter at its end (UTF-8)
-        bsr     length
-        cmp.l   #QUERY_MAX,d0
-        bhs     beep_none
-        lea     (a0,d0.l),a1
-        move.l  d1,d0
-        bsr     utf8
-        clr.b   (a1)
+        tst.l   d1
+        beq.s   .notbs
+.field: lea     field,a0                        ; the field's keys (the ROM's): letters at the cursor,
+        move.l  #QUERY_MAX+1,d4                 ; the arrows, Backspace, Delete, Cmd+C, X and V
+        move.l  fcur,d5
+        rom     ROM_GUIFIELDKEY
+        tst.l   d0
+        bmi     none
+        btst    #GFK_CHANGED,d0
+        beq.s   .moved
         move.w  #1,edited
+.moved: and.l   #$FFFF,d0
+        move.l  d0,fcur
         bra     redraw
 .tab:   eor.w   #1,mode
-        move.w  #1,edited
-        bra     redraw
-.key:   cmp.w   #KEY_BACKSPACE,d2
-        bne.s   .notbs
-        lea     field,a0                        ; the last letter out
-        bsr     length
-        tst.l   d0
-        beq     none
-.back:  subq.l  #1,d0
-        beq.s   .cut
-        move.b  (a0,d0.l),d1
-        and.b   #$C0,d1
-        cmp.b   #$80,d1
-        beq.s   .back
-.cut:   clr.b   (a0,d0.l)
         move.w  #1,edited
         bra     redraw
 .notbs: cmp.w   #KEY_ESC,d2                     ; Esc: stopped; nothing to stop, the field emptied;
@@ -901,7 +885,7 @@ key:    move.l  d3,d4
         beq.s   .move
         moveq   #1,d0
         cmp.w   #KEY_DOWN,d2
-        bne     none
+        bne     .field
 .move:  tst.w   n_results
         beq     none
         add.w   sel,d0
@@ -1143,6 +1127,8 @@ cur_path:       ds.b    PATH+64
 open_path:      ds.b    PATH+4
 scope:          ds.b    PATH+4                  ; the folder looked in ("/" the drive)
 field:          ds.b    QUERY_MAX+8             ; what is typed
+        even
+fcur:           ds.l    1                       ; its cursor: before its letter fcur
 query:          ds.b    QUERY_MAX+8             ; what is looked for, small letters
 ent_buf:        ds.b    64
 snip_buf:       ds.b    SNIP_MAX+8

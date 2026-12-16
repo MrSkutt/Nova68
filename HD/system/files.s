@@ -66,6 +66,7 @@ fs_start:
         clr.w   fs_typed
         clr.b   fs_name
         move.w  #1,fs_fresh                     ; (the name given: typing replaces it)
+        move.l  #-1,fs_cur                      ; (its cursor at its end)
         move.w  #'/'<<8,fs_dir                  ; ("/" and its 0)
         cmp.l   #0,a0
         beq.s   .read
@@ -396,7 +397,11 @@ fs_draw:
         rom     ROM_GFXTEXT
         bsr     fs_field_place                  ; → D1 … D4
         lea     fs_name,a0
-        bsr     fs_letters                      ; → D5: the cursor at its end
+        bsr     fs_letters                      ; → D5: its end, or the cursor before it
+        cmp.l   fs_cur,d5
+        bls.s   .cursor
+        move.l  fs_cur,d5
+.cursor:
         rom     ROM_GUIFIELD
 .nofield:
         bsr     fs_up_place                     ; Up, and where it is
@@ -746,8 +751,12 @@ fs_press:
 ; Keys: D1 a character, or 0 and D2 a key; D3 those held
 fs_key: tst.l   d1
         beq     .key
-        btst    #3,d3                           ; (with Cmd: not typed)
-        bne     fs_none
+        btst    #3,d3                           ; (with Cmd: not typed; to save, the name's Cmd+C, X, V)
+        beq.s   .letter
+        cmp.w   #FS_SAVE,fs_on
+        beq     .field
+        bra     fs_none
+.letter:
         cmp.l   #32,d1
         blo     fs_none
         cmp.w   #FS_SAVE,fs_on
@@ -790,19 +799,20 @@ fs_key: tst.l   d1
         bra     fs_redraw
 .typed: cmp.l   #'/',d1                         ; to save: into the name (no / in it)
         beq     fs_none
-        lea     fs_name,a0
         tst.w   fs_fresh                        ; (the name given: replaced)
-        beq.s   .add
+        beq.s   .field
         clr.w   fs_fresh
-        clr.b   (a0)
-.add:
-        bsr     fs_length
-        cmp.l   #FS_NAME-12,d0                  ; (room for its kind too)
-        bhs     fs_none
-        lea     (a0,d0.l),a1
-        move.l  d1,d0
-        bsr     fs_utf8
-        clr.b   (a1)
+        clr.b   fs_name
+        clr.l   fs_cur
+.field: lea     fs_name,a0                      ; the name's keys (the ROM's field): letters at its
+        moveq   #FS_NAME-11,d4                  ; cursor, Left, Right, Backspace, Delete, Cmd+C, X, V
+        move.l  fs_cur,d5                       ; (room for its kind too)
+        rom     ROM_GUIFIELDKEY
+        tst.l   d0
+        bmi     fs_none
+        and.l   #$FFFF,d0
+        move.l  d0,fs_cur
+        clr.w   fs_fresh
         clr.w   fs_confirm
         clr.l   fs_msg
         bra     fs_redraw
@@ -812,7 +822,33 @@ fs_key: tst.l   d1
         beq     fs_ok
         cmp.w   #KEY_ENTER,d2
         beq     fs_ok
-        moveq   #-1,d0
+        cmp.w   #FS_SAVE,fs_on                  ; to save: the name's keys (the list's the rest)
+        bne.s   .list
+        cmp.w   #KEY_LEFT,d2
+        beq.s   .field
+        cmp.w   #KEY_RIGHT,d2
+        beq.s   .field
+        cmp.w   #KEY_DELETE,d2
+        beq.s   .field
+        cmp.w   #KEY_BACKSPACE,d2
+        beq.s   .bsname
+        btst    #3,d3
+        beq.s   .list
+        cmp.w   #KEY_C,d2
+        beq     .field
+        cmp.w   #KEY_X,d2
+        beq     .field
+        cmp.w   #KEY_V,d2
+        beq     .field
+        bra.s   .list
+.bsname:
+        tst.w   fs_fresh                        ; Backspace on the name given: all of it
+        beq     .field
+        clr.w   fs_fresh
+        clr.b   fs_name
+        clr.l   fs_cur
+        bra     fs_redraw
+.list:  moveq   #-1,d0
         cmp.w   #KEY_UP,d2
         beq     .move
         moveq   #1,d0
@@ -835,27 +871,7 @@ fs_key: tst.l   d1
         beq     .move
         cmp.w   #KEY_BACKSPACE,d2
         bne     fs_none
-        cmp.w   #FS_SAVE,fs_on
-        bne     fs_up                           ; to open: up a folder
-        lea     fs_name,a0                      ; to save: the last letter out (the name given: all)
-        tst.w   fs_fresh
-        beq.s   .one
-        clr.w   fs_fresh
-        clr.b   (a0)
-        bra     fs_redraw
-.one:   bsr     fs_length
-        tst.l   d0
-        beq     fs_none
-.back:  subq.l  #1,d0
-        beq.s   .cut
-        move.b  (a0,d0.l),d1
-        and.b   #$C0,d1
-        cmp.b   #$80,d1
-        beq.s   .back
-.cut:   clr.b   (a0,d0.l)
-        clr.w   fs_confirm
-        clr.l   fs_msg
-        bra     fs_redraw
+        bra     fs_up                           ; to open: up a folder
 .move:  btst    #3,d3                           ; Cmd+Up: up a folder, Cmd+Down: into it
         beq.s   .step
         cmp.w   #KEY_UP,d2
@@ -1218,6 +1234,8 @@ fs_ly:          ds.w    1
 fs_iconsread:   ds.w    1
 fs_dir:         ds.b    FS_PATH
 fs_name:        ds.b    FS_NAME
+        even
+fs_cur:         ds.l    1                       ; the name's cursor: before its letter fs_cur (−1 its end)
 fs_want:        ds.b    FS_NAME
 fs_type:        ds.b    16
 fs_line:        ds.b    FS_PATH+64

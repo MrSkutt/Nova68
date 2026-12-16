@@ -478,7 +478,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `ROM_GUISEGMENTS` | `32` | A0 = labels (each ending with 0, then an empty one), D1 = x, D2 = y, |
 | `ROM_GUICHECKBOX` | `33` | A0 = label, D1 = x, D2 = y, D5 ≠ 0 ticked → D0 = its width with the label |
 | `ROM_GUISLIDER` | `34` | D1 = x, D2 = y, D3 = width, D5 = value 0–1000 (14 high) |
-| `ROM_GUIFIELD` | `35` | A0 = text, D1 = x, D2 = y, D3 = width, D4 = height, D5 = cursor (−1 none) |
+| `ROM_GUIFIELD` | `35` | A0 = text, D1 = x, D2 = y, D3 = width, D4 = height, D5 = cursor (−1 none; |
 | `ROM_GUILISTROW` | `36` | A0 = text, D1 = x, D2 = y, D3 = width, D4 = height, D5 = 0, 1 chosen, 2 stripe |
 | `ROM_GUISTEPPER` | `37` | A0 = text, D1 = x, D2 = y, D3 = width, D4 = height |
 | `ROM_GUIHIT` | `38` | D1 = x, D2 = y, D3 = width, D4 = height, D5, D6 = a point → D0 = 1 in it |
@@ -504,6 +504,8 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `ROM_APPWINDOW` | `57` | (an app, in NovaOS) D1 = a window's number of its own (1–15), D2 × D3 its |
 | `ROM_APPWINCLOSE` | `58` | D1 = a window's number of its own (0: all of them, the app ends) → D0 |
 | `ROM_APPWINHOOK` | `59` | A0 = what opens an app's own windows instead (NovaOS's), or 0 |
+| `ROM_GUIFIELDKEY` | `60` | a key for a text field, as EV_KEY gives it (D1 a character, or 0 and |
+| `GFK_CHANGED` | `16` | (bit) ROM_GUIFIELDKEY: the text changed |
 | `FORM_MAGIC` | `0` | L  "NFRM" |
 | `FORM_VERSION` | `4` | W  1 |
 | `FORM_W` | `6` | W  its size: the window's contents |

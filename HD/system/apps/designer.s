@@ -733,7 +733,10 @@ draw_props:
         cmp.w   edit_row,d7
         bne.s   .shown
         lea     edit_buf,a0
-        bsr     letters
+        bsr     letters                         ; (its cursor, no further than its end)
+        move.l  edit_cur,d5
+        cmp.l   d0,d5
+        bls.s   .field
         move.l  d0,d5
         bra.s   .field
 .shown: bsr     row_value                       ; → A0
@@ -934,6 +937,7 @@ prop_press:
         lea     edit_buf,a1
         moveq   #TEXT_MAX,d1
         bsr     copy_max
+        move.l  #-1,edit_cur                    ; (its cursor at its end)
         move.w  d7,edit_row
         bra     redraw
 .flag:  sub.w   d1,d7
@@ -1115,51 +1119,23 @@ key:    move.l  d3,d4
 .yok:   move.w  #1,modified
         bra     redraw
 
-; Typing a property: letters, Backspace, Return or Tab keeps it (Tab: the next), Esc does not
+; Typing a property: Return or Tab keeps it (Tab: the next), Esc does not; the rest the field's (the
+; ROM's): letters at its cursor, Left, Right, Backspace, Delete, Cmd+C, X and V
 edit_keys:
         tst.l   d1
-        beq.s   .key
-        btst    #3,d4                           ; (with Cmd: not typed)
-        bne     none
-        cmp.l   #32,d1
-        blo     none
-        cmp.l   #127,d1
-        beq     none
-        move.l  d1,d0
-        bsr     utf8_encode                     ; → utf_buf, D1
-        lea     edit_buf,a1
-.end:   tst.b   (a1)+
-        bne.s   .end
-        subq.l  #1,a1
-        move.l  a1,d0
-        sub.l   #edit_buf,d0
-        add.l   d1,d0
-        cmp.l   #TEXT_MAX-1,d0
-        bhs     none
-        lea     utf_buf,a0
-        subq.w  #1,d1
-.cp:    move.b  (a0)+,(a1)+
-        dbf     d1,.cp
-        clr.b   (a1)
-        bra     redraw
-.key:   cmp.w   #KEY_ESC,d2
-        bne.s   .notesc
+        bne.s   .field
+        cmp.w   #KEY_ESC,d2
+        bne.s   .notbs
         move.w  #-1,edit_row
         bra     redraw
-.notesc:
-        cmp.w   #KEY_BACKSPACE,d2
-        bne.s   .notbs
-        lea     edit_buf,a1                     ; its last letter out
-.last:  tst.b   (a1)+
-        bne.s   .last
-        subq.l  #1,a1
-.back:  cmp.l   #edit_buf,a1
-        beq     redraw
-        move.b  -(a1),d0
-        clr.b   (a1)
-        and.b   #$C0,d0
-        cmp.b   #$80,d0
-        beq.s   .back
+.field: lea     edit_buf,a0
+        moveq   #TEXT_MAX-1,d4
+        move.l  edit_cur,d5
+        rom     ROM_GUIFIELDKEY
+        tst.l   d0
+        bmi     none
+        and.l   #$FFFF,d0
+        move.l  d0,edit_cur
         bra     redraw
 .notbs: cmp.w   #KEY_TAB,d2
         bne.s   .nottab
@@ -1174,13 +1150,14 @@ edit_keys:
         lea     edit_buf,a1
         moveq   #TEXT_MAX,d1
         bsr     copy_max
+        move.l  #-1,edit_cur                    ; (its cursor at its end)
         move.w  d7,edit_row
         bra     redraw
 .nottab:
         cmp.w   #KEY_RETURN,d2
         beq.s   .keep
         cmp.w   #KEY_ENTER,d2
-        bne     none
+        bne     .field
 .keep:  bsr     commit_edit
         bra     redraw
 
@@ -1990,6 +1967,8 @@ title:      ds.b    PATH
 name_buf:   ds.b    PATH
 f_title:    ds.b    TEXT_MAX
 edit_buf:   ds.b    TEXT_MAX
+        even
+edit_cur:   ds.l    1                           ; its cursor: before its letter edit_cur (−1 its end)
 ids_path:   ds.b    PATH
 num_buf:    ds.b    12
 num_end:    ds.b    4
