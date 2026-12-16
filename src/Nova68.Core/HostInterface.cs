@@ -48,8 +48,8 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdSoundPlay = 22; // Arg0 = a sound's "N68P" header (from SONG), Arg1 = 1 to start again at its end → 0: its ring filled, and kept filled as the chip plays it
     public const uint CmdSoundPos = 23;  // Arg0 = its handle → the frame playing, from its start, or −1 when it has ended
     public const uint CmdSoundStop = 24; // Arg0 = its handle → 0: its ring no longer filled, its decoder closed
-    public const uint CmdTrackRead = 25;  // Arg0 = a tracker song (.amostrk), "" a new one, Arg1 = a buffer, Arg2 = its size → the image's length (as much as fits copied), or an error
-    public const uint CmdTrackWrite = 26; // Arg0 = a path, Arg1 = an image → 0: its song saved there as an .amostrk
+    public const uint CmdTrackRead = 25;  // Arg0 = a tracker song (.amostrk), a module (.mod, .xm: a new song), "" a new one, Arg1 = a buffer, Arg2 = its size → the image's length (as much as fits copied), or an error
+    public const uint CmdTrackWrite = 26; // Arg0 = a path (.amostrk), Arg1 = an image → 0: its song saved there (a module's samples beside it as WAV files)
     public const uint CmdTrackSong = 27;  // Arg0 = an image, Arg1 = a buffer, Arg2 = its size → what it asks to be played as an .n68s's length (as much as fits copied), or an error
     public const uint CmdTrackInsts = 28; // Arg0 = an image (room for the largest), Arg1 = a tracker song → its instruments the image's: its new length, or an error
     public const uint CmdTrackInstGet = 29; // Arg0 = an image, Arg1 = an instrument (from 1), Arg2 = a block (IP_SIZE, 2048 bytes) → 0: its parameters there

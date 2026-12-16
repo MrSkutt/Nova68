@@ -5,6 +5,33 @@ namespace Nova68.Music;
 /// <summary>Reads WAV files like SampleBank in AMOS Like Basic: all channels are mixed to mono.</summary>
 public static class WavFile
 {
+    /// <summary>A sample as a mono WAV file: 8-bit if it has its 8-bit bytes (read back the same), else 16-bit.</summary>
+    public static byte[] Write(SampleData sample)
+    {
+        var eight = sample.Bytes8 is not null;
+        var frames = eight ? sample.Bytes8!.Length : sample.Frames.Length;
+        var size = frames * (eight ? 1 : 2);
+        var w = new BinaryWriter(new MemoryStream());
+        w.Write("RIFF"u8);
+        w.Write(36 + size + (size & 1));
+        w.Write("WAVEfmt "u8);
+        w.Write(16);
+        w.Write((short)1);                                  // PCM, one channel
+        w.Write((short)1);
+        w.Write(sample.Rate);
+        w.Write(sample.Rate * (eight ? 1 : 2));
+        w.Write((short)(eight ? 1 : 2));
+        w.Write((short)(eight ? 8 : 16));
+        w.Write("data"u8);
+        w.Write(size);
+        if (eight)
+            foreach (var b in sample.Bytes8!) w.Write((byte)(b + 128));
+        else
+            foreach (var f in sample.Frames) w.Write((short)Math.Clamp(Math.Round(f * 32768.0), -32768, 32767));
+        if ((size & 1) != 0) w.Write((byte)0);
+        return ((MemoryStream)w.BaseStream).ToArray();
+    }
+
     public static SampleData Read(byte[] bytes)
     {
         if (bytes.Length < 12 || Encoding.ASCII.GetString(bytes, 0, 4) != "RIFF" || Encoding.ASCII.GetString(bytes, 8, 4) != "WAVE")

@@ -57,6 +57,43 @@ public class TrackFilesTests
     }
 
     [Theory]
+    [InlineData("mod", "Samples/Test Song/01 square..wav")]   // (its name "square.", as a sample's name often is a line of text)
+    [InlineData("XM", "Samples/Test Song/01-01 square.wav")]
+    public void A_module_is_read_as_a_new_song_that_plays_as_it_does_and_saved_its_samples_go_beside_it(string kind, string sample)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-{Guid.NewGuid():N}");
+        var music = Path.Combine(dir, "music");
+        Directory.CreateDirectory(music);
+        var module = Path.Combine(music, "Test Song." + kind);
+        var bytes = kind == "mod" ? Modules.Mod() : Modules.Xm();
+        if (kind == "mod") bytes[20 + 6] = (byte)'.';
+        File.WriteAllBytes(module, bytes);
+        try
+        {
+            var tracks = new TrackFiles();
+            Assert.True(TrackFiles.IsModule(module));
+            var image = tracks.Read(module, "/music/Test Song." + kind)!;
+            var heard = SongFiles.ToN68s(module)!;
+            Assert.Equal(heard, tracks.Compile(image, music));          // as the player plays the module
+            var block = new byte[TrackFiles.InstBlock];
+            tracks.GetInstrument(image, 1, block, music, dir);
+            Assert.Equal(sample, System.Text.Encoding.UTF8.GetString(block, TrackFiles.SampleAt, sample.Length));
+            Assert.Equal(2000, BinaryPrimitives.ReadInt32BigEndian(block.AsSpan(TrackFiles.FramesAt)));   // (its sound, kept)
+
+            Assert.Throws<FormatException>(() => tracks.Write(image, module));   // never over the module
+            var saved = Path.Combine(music, "Test Song.amostrk");
+            tracks.Write(image, saved);
+            Assert.True(File.Exists(Path.Combine(music, sample)));      // its sample beside it, as a WAV file
+            Assert.Equal(heard, File.ReadAllBytes(Path.ChangeExtension(saved, ".n68s")));
+            Assert.Equal(heard, SongFiles.ToN68s(saved));
+
+            var other = new TrackFiles();                               // (another time: nothing kept)
+            Assert.Equal(heard, other.Compile(other.Read(saved, "/music/Test Song.amostrk")!, music));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Theory]
     [MemberData(nameof(Songs))]
     public void The_image_plays_as_the_song_does(string song)
     {
