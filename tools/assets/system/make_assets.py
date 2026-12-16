@@ -17,6 +17,7 @@
     apps/mixer_icon.bin      the mixer's
     apps/help_icon.bin       Help's
     apps/browser_icon.bin    the browser's
+    apps/irc_icon.bin        IRC's
     apps/archives_icon.bin   Archives'
     apps/deepfield_icon.bin  Deep Field's
     apps/stardust_icon.bin   Stardust's
@@ -470,6 +471,23 @@ def icon_browser():
             if abs(abs(dx) - 6.8 * math.sqrt(max(0, 1 - (dy / 12.6) ** 2))) < 0.55: p.put(x, y, 'white')
     return p.outline()
 
+def icon_irc():
+    """IRC, an app: two speech bubbles, a blue one with a # in it, a white one answering with dots."""
+    p = Pic(32, 32)
+    p.rrect(2, 3, 20, 14, 4, 'spin0')
+    p.poly([(6, 15), (12, 15), (5, 22)], 'spin0')
+    for x in (9, 14):
+        p.line(x + 1, 6, x - 1, 14, 'white')
+    for y in (8, 12):
+        p.line(6, y, 17, y, 'white')
+    p.rrect(10, 13, 21, 14, 5, 'ol')
+    p.poly([(20, 25), (28, 25), (29, 31)], 'ol')
+    p.rrect(11, 14, 19, 12, 4, 'page')
+    p.poly([(21, 24), (27, 24), (28, 30)], 'page')
+    for x in (15, 20, 25):
+        p.rect(x - 1, 19, 2, 2, 'spin0')
+    return p.outline()
+
 def icon_archives():
     """Archives, an app: a cardboard box, a band of tape over its top, files coming out."""
     p = Pic(32, 32)
@@ -827,6 +845,7 @@ open(os.path.join('apps', 'find_icon.bin'), 'wb').write(icon_find().flat())
 open(os.path.join('apps', 'mixer_icon.bin'), 'wb').write(icon_mixer().flat())
 open(os.path.join('apps', 'help_icon.bin'), 'wb').write(icon_help().flat())
 open(os.path.join('apps', 'browser_icon.bin'), 'wb').write(icon_browser().flat())
+open(os.path.join('apps', 'irc_icon.bin'), 'wb').write(icon_irc().flat())
 open(os.path.join('apps', 'archives_icon.bin'), 'wb').write(icon_archives().flat())
 open(os.path.join('apps', 'deepfield_icon.bin'), 'wb').write(icon_deepfield().flat())
 open(os.path.join('apps', 'stardust_icon.bin'), 'wb').write(icon_stardust().flat())
