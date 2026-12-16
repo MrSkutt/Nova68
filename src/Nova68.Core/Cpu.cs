@@ -52,6 +52,8 @@ public sealed unsafe partial class Cpu : IDisposable
             Native.n68_attach(ram, (uint)_bus.Ram.Length, rom, MemoryMap.RomBase, (uint)_bus.Rom.Length,
                 &OnIoRead, &OnIoWrite);
         }
+        fixed (byte* written = _bus.Written.Map)
+            Native.n68_set_written(written);
     }
 
     /// <summary>
@@ -64,6 +66,7 @@ public sealed unsafe partial class Cpu : IDisposable
     {
         var state = SaveState();
         Native.n68_attach(null, 0, null, 0, 0, null, null);
+        Native.n68_set_written(null);
         lock (s_lock)
             s_bus = null;
         try
@@ -198,6 +201,7 @@ public sealed unsafe partial class Cpu : IDisposable
         if (_disposed) return;
         _disposed = true;
         Native.n68_attach(null, 0, null, 0, 0, null, null);
+        Native.n68_set_written(null);
         lock (s_lock)
             s_bus = null;
     }
@@ -217,6 +221,7 @@ public sealed unsafe partial class Cpu : IDisposable
             delegate* unmanaged[Cdecl]<uint, int, uint> ioRead,
             delegate* unmanaged[Cdecl]<uint, uint, int, void> ioWrite);
 
+        [LibraryImport(Lib)] public static partial void n68_set_written(byte* pages);
         [LibraryImport(Lib)] public static partial void n68_init(uint cpuType);
         [LibraryImport(Lib)] public static partial void n68_reset(uint ssp, uint pc);
         [LibraryImport(Lib)] public static partial int n68_execute(int cycles);

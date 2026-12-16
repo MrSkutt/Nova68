@@ -62,6 +62,9 @@ public sealed class HostSounds
 
     public HostSounds(byte[] ram) => _ram = ram;
 
+    /// <summary>Where the pages it writes (a sound's ring) are marked (the machine's <see cref="Bus.Written"/>).</summary>
+    public RamPages? Written { get; set; }
+
     /// <summary>The chip's stream: on as 16-bit stereo, where its ring is, its length and the frame it plays.</summary>
     public Func<(bool On, uint Address, int Length, double Position)>? Stream { get; set; }
 
@@ -182,6 +185,7 @@ public sealed class HostSounds
             _ram[at + i * 2] = (byte)(v >> 8);
             _ram[at + i * 2 + 1] = (byte)v;
         }
+        Written?.Touch(at, frames * 4L);
     }
 
     private int ReadInto(Sound sound, int offset, int frames)

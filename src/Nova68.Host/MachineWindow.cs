@@ -28,7 +28,8 @@ public enum WindowAction
 /// <remarks>
 /// The host keeps some keys for itself: F12 resets (Shift+F12: a hard reset), Cmd+F / F11 / Alt+Enter switch to full
 /// screen, Cmd+P changes the scaling, Cmd+T the picture tube look, Cmd+B the monitor round the picture, Cmd+S saves a
-/// screenshot, Cmd+R starts and stops a recording, Cmd+G a GIF, F5 saves the machine's state and F9 loads it, and Cmd+Q (Ctrl+Q elsewhere), Esc (while
+/// screenshot, Cmd+R starts and stops a recording, Cmd+G a GIF, F5 saves the machine's state and F9 loads it, F8 held rewinds
+/// (<see cref="Rewinding"/>), and Cmd+Q (Ctrl+Q elsewhere), Esc (while
 /// <see cref="EscQuits"/> is on) or closing the window quits. The rest goes to the machine.
 /// </remarks>
 public sealed unsafe class MachineWindow : IDisposable
@@ -160,6 +161,12 @@ public sealed unsafe class MachineWindow : IDisposable
                         if (!e.key.repeat) result = e.key.key == SDL_Keycode.SDLK_F5 ? WindowAction.SaveState : WindowAction.LoadState;
                         break;
                     }
+                    // Rewinding: while F8 is held
+                    if (e.key.key == SDL_Keycode.SDLK_F8)
+                    {
+                        Rewinding = true;
+                        break;
+                    }
                     if (e.key.key == SDL_Keycode.SDLK_F12)
                     {
                         if (!e.key.repeat)
@@ -181,7 +188,8 @@ public sealed unsafe class MachineWindow : IDisposable
                 }
 
                 case SDL_EventType.SDL_EVENT_KEY_UP:
-                    if (e.key.key is not (SDL_Keycode.SDLK_F12 or SDL_Keycode.SDLK_F11 or SDL_Keycode.SDLK_F5 or SDL_Keycode.SDLK_F9))
+                    if (e.key.key == SDL_Keycode.SDLK_F8) Rewinding = false;
+                    else if (e.key.key is not (SDL_Keycode.SDLK_F12 or SDL_Keycode.SDLK_F11 or SDL_Keycode.SDLK_F5 or SDL_Keycode.SDLK_F9))
                         input.KeyUp((int)e.key.scancode);
                     break;
 
@@ -512,6 +520,9 @@ public sealed unsafe class MachineWindow : IDisposable
 
     /// <summary>The file last dropped on the window (WindowAction.Drop).</summary>
     public string? DroppedFile { get; private set; }
+
+    /// <summary>F8 is held: the machine goes back in time instead of on.</summary>
+    public bool Rewinding { get; private set; }
 
     /// <summary>Pixel perfect: whole multiples with black borders. Fit: as big as the window with the shape kept. Stretch: the whole window.</summary>
     public Scaling Scale { get; private set; } = Scaling.PixelPerfect;

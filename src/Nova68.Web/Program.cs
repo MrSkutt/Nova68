@@ -26,6 +26,8 @@ public static partial class Program
     private static NetQuestion? s_asking;               // the place the person is being asked about
 
     private static Machine? s_machine;
+    private static Rewind? s_rewind;                    // a point every few frames, to go back to
+    private static string s_running = "NovaOS";         // what runs: a saved state is kept for it
     private static int s_sampleRate;
     private static byte[] s_rgba = [];
     private static int s_crtVersion = -1;
@@ -165,6 +167,7 @@ public static partial class Program
     private static void NewMachine()
     {
         s_machine = new Machine(s_sampleRate);
+        s_rewind = new Rewind(s_machine, budget: 96L << 20);
         s_crtVersion = -1;
         s_changesSeen = 0;
         s_machine.LoadRom(SystemRom.Load());
@@ -223,6 +226,8 @@ public static partial class Program
         m.Host.Mount(Examples);
         m.Host.BootPath = null;
         m.Reset();
+        s_rewind?.Clear();
+        s_running = "NovaOS";
     }
 
     /// <summary>
@@ -239,6 +244,8 @@ public static partial class Program
         m.Host.Mount(Path.GetDirectoryName(full));
         m.Host.BootPath = Path.GetFileName(full);
         m.Reset();
+        s_rewind?.Clear();
+        s_running = Path.GetRelativePath(Examples, full).Replace('\\', '/');
         return true;
     }
 
@@ -259,6 +266,8 @@ public static partial class Program
         m.Host.Mount(Dropped);
         m.Host.BootPath = Path.GetFileName(program);
         m.Reset();
+        s_rewind?.Clear();
+        s_running = "dropped/" + Path.GetFileName(program);
     }
 
     [JSExport]
@@ -276,6 +285,7 @@ public static partial class Program
         for (var i = 0; i < count; i++)
         {
             m.RunFrame();
+            s_rewind?.Frame();
             s_frames++;
             // A writable view of the samples for the call (the page only reads them)
             var bytes = MemoryMarshal.AsBytes(m.Audio.FrameSamples);
@@ -303,6 +313,46 @@ public static partial class Program
             AskNet(question.Text);
         }
         if (s_keepAt != 0 && s_frames >= s_keepAt) KeepDrive();
+    }
+
+    // ── Going back: rewinding, and saved states ───────────────────────
+
+    /// <summary>
+    /// Rewinding (the page calls it every other frame while its button or F8 is held): back a point,
+    /// the picture shown → the seconds it can still go back, or −1 when it is as far back as it goes.
+    /// </summary>
+    [JSExport]
+    public static double RewindStep()
+    {
+        if (s_machine is not { } m || s_rewind is not { } rewind) return -1;
+        var more = rewind.Back();
+        Present(m);
+        return more ? rewind.Seconds : -1;
+    }
+
+    /// <summary>What runs, as a name its saved state is kept under ("NovaOS", "examples/asm/overdrive/overdrive.n68" …).</summary>
+    [JSExport]
+    public static string Running() => s_running;
+
+    /// <summary>The machine's state now, everything in it, for the page to keep (F5's on the computer).</summary>
+    [JSExport]
+    public static byte[] SaveState() => s_machine?.SaveState() ?? [];
+
+    /// <summary>Back to a state the page kept → "" if it is so, else why not (another version's state).</summary>
+    [JSExport]
+    public static string LoadState(byte[] state)
+    {
+        if (s_machine is not { } m) return "The machine is not running.";
+        try
+        {
+            m.LoadState(state);
+        }
+        catch (InvalidDataException e)
+        {
+            return e.Message;
+        }
+        Present(m);
+        return "";
     }
 
     // ── The drive kept in the browser ─────────────────────────────────

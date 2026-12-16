@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### The machine
+
+- Rewinding: hold F8 (on the web page the ⏪ Rewind button, or F8) and the machine goes back in time, twice as fast as it went, up to a minute; let go and it carries on from there exactly as it would have. A point every four frames holds only the RAM's pages that changed since the one before (the CPU core marks the 4 KB pages it writes, as do the blitter, the sound's tap and the host's calls) and the chips' state, so it costs a few tenths of a millisecond a frame. `Rewind` in Nova68.Core, for any host.
+- Saved states on the web page: **Save state** and **Load state**, one state for what runs (NovaOS, an example, a program opened), kept in the browser. Saving a state is faster on the computer too.
+
 ### NovaOS and its apps
 
 - Themes: the Control Panel has two tabs, *Appearance* and *General*, and in Appearance a theme for NovaOS's colours: *Light* (as it was), *Dark*, *Midnight* and *Paper*, changed at once on all the screen, the apps' windows too. A theme is a text file in `system/themes` (a role's name and `#RRGGBB` a line, `accentlight` as a percent), so one of one's own is a copy of `Light.theme` with other colours; the one chosen is kept in `novaos.cfg` (NOSA). Text on the accent is `C_ONACCENT` (255, white in every theme; the ROM's controls' too), icons and the pointer are drawn in white that stays, and the apps with a dark display of their own (IRC, Term, the terminal, the tracker's patterns, the player's display, the activity monitor's graph, Stardust, the mixer's faders) keep it dark on `C_INK` (13) with `C_SILVER` (67) and white. Paint draws pictures only in colours no theme changes (white 255, its greys among the icons' and the cube's), and a PNG's colours become NovaOS's only where they are among them, so that a picture is the same in every theme.

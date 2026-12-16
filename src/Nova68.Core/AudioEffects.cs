@@ -248,6 +248,7 @@ public sealed partial class Audio
             var s = (short)Math.Clamp((int)Math.Round((left + right) * 0.5 * 32767), short.MinValue, short.MaxValue);
             _ram[at] = (byte)(s >> 8);
             _ram[at + 1] = (byte)s;
+            Written?.Touch(at, 2);
         }
         if (++_tapPos >= frames) _tapPos = 0;
     }

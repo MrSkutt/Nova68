@@ -89,3 +89,31 @@ export async function clearDrive() {
   db = null;                                          // nothing kept after this
   if (store) await done(store.transaction(STORE, 'readwrite').objectStore(STORE).clear());
 }
+
+// ── Saved states: the machine's state for what runs (one each), in a store of their own ──
+
+const STATES = 'nova68-states';
+let states = null;
+
+function openStates() {
+  if (!states) {
+    const opening = indexedDB.open(STATES, 1);
+    opening.onupgradeneeded = () => opening.result.createObjectStore('states', { keyPath: 'name' });
+    states = done(opening).catch(e => { states = null; throw e; });
+  }
+  return states;
+}
+
+/** Keeps a state (its bytes) for what runs, in place of the one it had. */
+export async function keepState(name, data) {
+  const db = await openStates();
+  const tx = db.transaction('states', 'readwrite');
+  tx.objectStore('states').put({ name, data, time: Date.now() });
+  await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = tx.onabort = () => reject(tx.error); });
+}
+
+/** The state kept for what runs: { name, data, time }, or undefined. */
+export async function readState(name) {
+  const db = await openStates();
+  return done(db.transaction('states').objectStore('states').get(name));
+}
