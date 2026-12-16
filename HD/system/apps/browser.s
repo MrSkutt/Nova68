@@ -9,7 +9,9 @@
 ; without gemini://, gopher:// or ftp:// is taken as Gemini's. A page that asks for a text (a search) has
 ; the address field ask for it, Return sends it. A link pressed goes there. A file that is no page
 ; is asked about first: Download (into /Downloads), Download As... (the file sheet, files.s) or
-; Cancel; then Open, Unpack (an archive, beside it) and Show in Folder. Backspace and Cmd+[
+; Cancel; then Open, Unpack (an archive, beside it) and Show in Folder. An FTP folder has Upload a
+; file here... (the file sheet: the file chosen sent there, HOST_NETPUT), and a file dropped on the
+; window is sent there too. Backspace and Cmd+[
 ; go back, Cmd+R again, Cmd+V pastes into the address; the right button (or Ctrl+click) on a link
 ; has Open, Download As... and Copy Address, elsewhere Back, Reload and Copy Page Address; the wheel, the arrows, Page Up and Down,
 ; Home, End and Space scroll. The address shown is kept with the window.
@@ -60,6 +62,8 @@ fs_app: cmp.l   #EV_TICK,d0
         beq     key
         cmp.l   #EV_MENU,d0
         beq     menu_chosen
+        cmp.l   #EV_FILE,d0
+        beq     dropped
         cmp.l   #EV_OPEN,d0
         beq     open
 none:   moveq   #0,d0
@@ -310,6 +314,9 @@ own_link:
         lea     txt_l_unpack,a1
         bsr     starts
         beq     unpack
+        lea     txt_l_upload,a1
+        bsr     starts
+        beq     upload_sheet
         lea     txt_l_cancel,a1                 ; Cancel: forgotten, and back
         bsr     starts
         bne     none
@@ -342,14 +349,69 @@ save_as_sheet:
         bsr     fs_start
         bra     redraw
 
-; The sheet's place chosen (A0): the file saved there (over one there: the sheet asked)
+; The sheet's place chosen (A0, D1 what for): the file saved there (over one there: the sheet
+; asked), or the file chosen sent into the FTP folder shown
 fs_chosen:
+        cmp.l   #2,d1
+        beq     upload
         lea     saved_path,a1
         bsr     copy_str
         moveq   #1,d1
         bra     save_file
 
 fs_cancelled:
+        bra     redraw
+
+; Upload a file here...: the file sheet, to choose it
+upload_sheet:
+        moveq   #FS_OPEN,d0
+        moveq   #2,d1
+        sub.l   a0,a0
+        sub.l   a1,a1
+        lea     txt_t_upload,a2
+        bsr     fs_start
+        bra     redraw
+
+; A file dropped on the window (D1 its path, D2 = 1): sent into the FTP folder shown, if one is
+dropped:
+        move.l  d1,a0
+        cmp.l   #1,d2
+        bne     none
+        tst.w   loading
+        bne     beep_none
+        bsr     length
+        tst.l   d0
+        beq     none
+        cmp.b   #'/',-1(a0,d0.l)                ; (a folder: not)
+        beq     beep_none
+        lea     url,a1
+        exg     a0,a1
+        move.l  a1,-(sp)
+        lea     txt_ftp,a1
+        bsr     starts
+        move.l  (sp)+,a0
+        bne     beep_none
+
+; The file A0 of the drive sent into the FTP folder shown: the host sends it while NovaOS goes on,
+; then its page comes (the folder, the file named at its top), as a page fetched does
+upload: lea     url,a1
+        exg     a0,a1
+        move.l  a1,-(sp)
+        lea     txt_ftp,a1
+        bsr     starts
+        move.l  (sp)+,a0
+        bne     beep_none
+        move.l  #url,HOST+HOST_ARG0
+        move.l  fbuf,HOST+HOST_ARG1
+        move.l  #FILE_MAX,HOST+HOST_ARG2
+        move.l  a0,HOST+HOST_ARG3
+        move.l  #HOST_NETPUT,HOST+HOST_CMD
+        cmp.l   #1,HOST+HOST_RESULT
+        bne     beep_none
+        move.w  #1,loading
+        move.l  scroll,want_scroll
+        lea     txt_sending,a0
+        bsr     set_title
         bra     redraw
 
 ; The file the host keeps saved at saved_path (D1 HOST_NETSAVE's flags): the page after it shown
@@ -952,6 +1014,10 @@ txt_m_back:     dc.b    "Back",0
 txt_m_reload:   dc.b    "Reload",0
 txt_m_copypage: dc.b    "Copy Page Address",0
 txt_l_download: dc.b    "download",0
+txt_l_upload:   dc.b    "upload",0
+txt_t_upload:   dc.b    "Upload a File Here",0
+txt_sending:    dc.b    "Sending...",0
+txt_ftp:        dc.b    "ftp://",0
 txt_l_saveas:   dc.b    "saveas",0
 txt_l_cancel:   dc.b    "cancel",0
 txt_l_unpack:   dc.b    "unpack",0

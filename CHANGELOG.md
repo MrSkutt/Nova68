@@ -26,6 +26,7 @@
 - Asked first: the first time a program connects to a place (a host and its port), Nova 68 asks, Allow, Always Allow or Don't Allow; meanwhile the connection is being made as far as the program can tell, and what it writes waits. Those always allowed are kept in `net.json` beside `window.json` (`"ask": false` asks no more).
 - The web version connects too, through its server: the Docker image has a relay beside Caddy (`nova68-relay`, a WebSocket in for each connection, TCP or TLS out), only to the ports `NOVA68_RELAY_PORTS` allows (telnet, Gopher, finger, Gemini, IRC) and not into the server's own network; the page asks as the computer does, in a box of its own, and keeps what is always allowed in the browser. IRC works in the browser.
 - The Browser on the web: its Gemini and Gopher pages come through the server's relay (FTP if the relay is let to its ports); the host's own fetching goes through a connector, straight from the computer or through a relay.
+- The Browser sends files: an FTP folder has *Upload a file here…* (the file sheet), and a file dropped on its window goes there too; the folder is shown again after it. HOST_NETPUT (45) does it, as NETGET fetches.
 - The Apps menu names an app by its title when its file has it: *IRC*, *To Do*, *Deep Field*, *Activity Monitor*.
 
 ## 0.7.0 (preview)

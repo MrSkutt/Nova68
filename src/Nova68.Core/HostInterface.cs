@@ -68,6 +68,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdPrnPaper = 41;   // Arg0 = the paper: 0 green-bar, 1 white fan-fold, 2 laser sheets, + 16 sideways (landscape), or −1 to ask → the paper (kept in /system/printer.cfg)
     public const uint CmdPrnScroll = 42;  // Arg0 = how far the paper is pulled back (1/72 inch, from the view's own), Arg1 = width << 16 | height, Arg2 = the moment (ms) → as far as it went
     public const uint CmdPicRead = 43;    // Arg0 = a picture of the Atari ST's or the Amiga's (DEGAS, NEOchrome, Spectrum 512, IFF), Arg1 = a buffer, Arg2 = its size, Arg3 = 1: an .n68i of its own palette if it has one → it as a PNG (or that .n68i; as much as fits), its whole length
+    public const uint CmdNetPut = 45;     // Arg0 = an FTP folder's address (NetUrlSize bytes: the folder's written back), Arg1 = a buffer, Arg2 = its size, Arg3 = a file on the drive → 1 being sent (NETDONE: the folder's page after it), or an error
     public const uint CmdNetState = 44;   // Arg0 = a connection's handle (OPEN of tcp:// or tls://) → its state << 24 | the bytes that have come and are not read; an error if it failed
     public const int ArcEntrySize = 128;  // size.l (−1 a folder), time.l (as DIRINFO's), packed.l, 0.l, then its path (UTF-8, "/" between its folders, 111 bytes at most)
 
@@ -431,6 +432,27 @@ public sealed class HostInterface : IDevice, IDisposable
         var net = Net;
         var cancel = _netCancel.Token;
         _netTask = Task.Run(() => net.FetchAsync(url, query, cancel), cancel);
+        return 1;
+    }
+
+    /// <summary>A file of the drive sent into an FTP folder while the program goes on: NETDONE gives the folder's page after it.</summary>
+    private int NetPut(uint urlAddress, uint buffer, uint size, uint pathAddress)
+    {
+        if (Net is null) return ErrNoNet;
+        if (ReadString(urlAddress) is not { } url || url.Length == 0) return ErrBadArgument;
+        if (size < 64 || buffer > _ram.Length || size > _ram.Length - buffer || urlAddress > _ram.Length - NetUrlSize) return ErrBadArgument;
+        if (_root is null) return ErrNoDrive;
+        if (ReadString(pathAddress) is not { } path || Resolve(path) is not { } full) return ErrBadArgument;
+        if (!System.IO.File.Exists(full)) return ErrNotFound;
+        if (new FileInfo(full).Length > NetPages.PutMax) return ErrBadArgument;
+        var bytes = System.IO.File.ReadAllBytes(full);
+        _netCancel?.Cancel();
+        _netCancel = new CancellationTokenSource();
+        (_netUrl, _netBuffer, _netSize) = (urlAddress, buffer, size);
+        var net = Net;
+        var cancel = _netCancel.Token;
+        var name = Path.GetFileName(full);
+        _netTask = Task.Run(() => net.PutAsync(url, name, bytes, cancel), cancel);
         return 1;
     }
 
@@ -799,6 +821,7 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdTrackInstSet => TrackInstSet(_arg0, _arg1, _arg2),
                 CmdNetGet => NetGet(_arg0, _arg1, _arg2, _arg3),
                 CmdNetDone => NetDone(),
+                CmdNetPut => NetPut(_arg0, _arg1, _arg2, _arg3),
                 CmdNetSave => NetSave(_arg0, _arg1, _arg2, _arg3),
                 CmdPrnWrite => PrnWrite(_arg0, _arg1),
                 CmdPrnEnd => PrnEnd(_arg0, _arg1),

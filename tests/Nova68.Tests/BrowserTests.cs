@@ -85,7 +85,7 @@ public class BrowserTests
     }
 
     // A server that speaks just enough FTP: a folder /pub with a text and a file in it
-    private static async Task FakeFtp(System.Net.Sockets.TcpListener listener, CancellationToken cancel)
+    private static async Task FakeFtp(System.Net.Sockets.TcpListener listener, CancellationToken cancel, Dictionary<string, byte[]>? stored = null)
     {
         using var client = await listener.AcceptTcpClientAsync(cancel);
         var stream = client.GetStream();
@@ -128,6 +128,18 @@ public class BrowserTests
                     else if (arg == "/pub/tune.mod") await Send(new byte[3000]);
                     else await Say("550 no such file");
                     break;
+                case "STOR" when stored is not null && cwd == "/pub":
+                    await Say("150 send it");
+                    using (var data = await passive!.AcceptTcpClientAsync(cancel))
+                    {
+                        var into = new MemoryStream();
+                        await data.GetStream().CopyToAsync(into, cancel);
+                        stored[arg] = into.ToArray();
+                    }
+                    passive.Stop();
+                    await Say("226 stored");
+                    break;
+                case "STOR": await Say("550 Permission denied"); break;
                 case "QUIT": await Say("221 bye"); return;
                 default: await Say("200 ok"); break;
             }
@@ -152,6 +164,7 @@ public class BrowserTests
             Assert.Contains($"- [..](ftp://127.0.0.1:{port}/)\n", page.Markdown);
             Assert.Contains($"- [more/](ftp://127.0.0.1:{port}/pub/more/)\n- [read me.txt (12 bytes)](ftp://127.0.0.1:{port}/pub/read%20me.txt)\n"
                 + $"- [tune.mod (2.9 KB)](ftp://127.0.0.1:{port}/pub/tune.mod)\n", page.Markdown);
+            Assert.EndsWith("- [Upload a file here...](nova:upload)\n", page.Markdown);
 
             server = FakeFtp(listener, stop.Token);
             page = await net.FetchAsync($"ftp://127.0.0.1:{port}/pub/read%20me.txt", null, stop.Token);
@@ -163,6 +176,34 @@ public class BrowserTests
             page = await net.FetchAsync($"ftp://127.0.0.1:{port}/pub/tune.mod", null, stop.Token);
             await server;
             Assert.Equal((NetPageKind.File, 3000, "tune.mod"), (page.Kind, page.Bytes!.Length, page.FileName));
+        }
+        finally { listener.Stop(); }
+    }
+
+    [Fact]
+    public async Task A_file_is_sent_into_an_FTP_folder_and_the_folder_shown_after_it()
+    {
+        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var net = new NetPages();
+        try
+        {
+            var stored = new Dictionary<string, byte[]>();
+            var server = FakeFtp(listener, stop.Token, stored);
+            var page = await net.PutAsync($"ftp://127.0.0.1:{port}/pub/", "hiscore.txt", "ADA 1200\n"u8.ToArray(), stop.Token);
+            await server;
+            Assert.Equal("ADA 1200\n", Encoding.ASCII.GetString(stored["hiscore.txt"]));
+            Assert.Equal($"ftp://127.0.0.1:{port}/pub/", page.Url);
+            Assert.StartsWith("*hiscore.txt, 9 bytes, was sent here.*", page.Markdown);
+            Assert.Contains($"- [tune.mod (2.9 KB)](ftp://127.0.0.1:{port}/pub/tune.mod)\n", page.Markdown);
+
+            server = FakeFtp(listener, stop.Token);                          // (one that takes nothing)
+            page = await net.PutAsync($"ftp://127.0.0.1:{port}/pub/", "x.bin", [1, 2, 3], stop.Token);
+            await server;
+            Assert.Contains("Not sent", page.Markdown);
+            Assert.Contains("Permission denied", page.Markdown);
         }
         finally { listener.Stop(); }
     }
@@ -179,6 +220,49 @@ public class BrowserTests
             lock (Asked) Asked.Add((url, query));
             return Task.FromResult(Answer(url, query));
         }
+
+        public readonly List<(string Folder, string Name, byte[] Bytes)> Sent = [];
+
+        public Task<NetPage> PutAsync(string folder, string name, byte[] bytes, CancellationToken cancel)
+        {
+            lock (Sent) Sent.Add((folder, name, bytes));
+            return Task.FromResult(new NetPage(folder, NetPageKind.Page, $"*{name} was sent here.*\n"));
+        }
+    }
+
+    [Fact]
+    public void NETPUT_sends_a_file_of_the_drive_and_NETDONE_gives_the_folders_page()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-net-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "games"));
+        File.WriteAllText(Path.Combine(dir, "games", "hi score.txt"), "ADA 1200\n");
+        try
+        {
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Reset();
+            int Put(string url, string path)
+            {
+                Encoding.UTF8.GetBytes(url + "\0").CopyTo(m.Bus.Ram, 0x200000);
+                Encoding.UTF8.GetBytes(path + "\0").CopyTo(m.Bus.Ram, 0x200800);
+                m.Bus.Write32(HostBase + 4, 0x200000);
+                m.Bus.Write32(HostBase + 8, 0x210000);
+                m.Bus.Write32(HostBase + 12, 0x1000);
+                m.Bus.Write32(HostBase + 0x14, 0x200800);
+                m.Bus.Write32(HostBase, HostInterface.CmdNetPut);
+                return (int)m.Bus.Read32(HostBase + 0x10);
+            }
+            Assert.Equal(HostInterface.ErrNoNet, Put("ftp://f.example/pub/", "/games/hi score.txt"));
+            var net = new FakeNet();
+            m.Host.Net = net;
+            Assert.Equal(HostInterface.ErrNotFound, Put("ftp://f.example/pub/", "/games/none.txt"));
+            Assert.Equal(1, Put("ftp://f.example/pub/", "/games/hi score.txt"));
+            Assert.Equal(0, NetDone(m));
+            Assert.Equal(("ftp://f.example/pub/", "hi score.txt", "ADA 1200\n"), (net.Sent[0].Folder, net.Sent[0].Name, Encoding.ASCII.GetString(net.Sent[0].Bytes)));
+            Assert.Equal("*hi score.txt was sent here.*\n", Str(m, 0x210000));
+        }
+        finally { Directory.Delete(dir, true); }
     }
 
     private const uint HostBase = 0xFF05_0000;
