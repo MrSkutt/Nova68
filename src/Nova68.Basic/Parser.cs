@@ -248,8 +248,8 @@ public sealed class Parser
             {
                 _p++;
                 var mode = Cur.Kind == Tok.Ident ? Next().Text : "";
-                if (mode is not ("IN" or "OUT" or "APPEND"))
-                    throw new BasicError(line, "Expected OPEN IN, OPEN OUT or OPEN APPEND, then the channel and the file name");
+                if (mode is not ("IN" or "OUT" or "APPEND" or "NET"))
+                    throw new BasicError(line, "Expected OPEN IN, OPEN OUT, OPEN APPEND or OPEN NET, then the channel and the file name (or the address)");
                 list.Add(new CommandStmt(line, "OPEN " + mode, Arguments(null)));
                 break;
             }

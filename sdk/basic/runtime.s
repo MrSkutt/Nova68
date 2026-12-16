@@ -194,6 +194,22 @@ rt_err_fio:     lea     rt_e_fio,a0
         bra     rt_error
 rt_err_fname:   lea     rt_e_fname,a0
         bra     rt_error
+rt_err_nonet:   lea     rt_e_nonet,a0
+        bra     rt_error
+rt_err_netaddr: lea     rt_e_netaddr,a0
+        bra     rt_error
+; D0 = what a connection gave (READ, WRITE): its error
+rt_err_link:    lea     rt_e_closed,a0
+        cmp.l   #ERR_CLOSED,d0
+        beq     rt_error
+        lea     rt_e_noanswer,a0
+        cmp.l   #ERR_NOT_FOUND,d0
+        beq     rt_error
+        lea     rt_e_cert,a0
+        cmp.l   #ERR_ACCESS,d0
+        beq     rt_error
+        lea     rt_e_broke,a0
+        bra     rt_error
 rt_err_nomap:   lea     rt_e_nomap,a0
         bra     rt_error
 rt_err_mapsize: lea     rt_e_mapsize,a0
@@ -244,8 +260,10 @@ rt_resume_at:
 ; ── Files ─────────────────────────────────────────────────────────
 ; Channels 1–10. Per channel: [the ROM's handle + 1 (0 = closed).l][mode.l]
 ; [a byte looked at by EOF.l: −1 none, −2 the end]. Names are on the machine's drive.
+; A connection (OPEN NET: tcp:// or tls://) has the mode RT_NET; it is read and written.
 
 RT_FILES        equ     10
+RT_NET          equ     4
 
 ; D0 = the channel → A1 = its entry
 rt_fchan:
@@ -278,7 +296,10 @@ rt_open:
         clr.b   (a0)
         lea     rt_ibuf,a0
         move.l  d3,d1
-        rom     ROM_OPEN
+        cmp.l   #RT_NET,d1
+        bne.s   .rom
+        moveq   #0,d1                   ; (a connection: its certificate one the computer trusts)
+.rom:   rom     ROM_OPEN
         tst.l   d0
         bmi.s   .fail
         addq.l  #1,d0
@@ -287,8 +308,15 @@ rt_open:
         move.l  #-1,8(a3)
         movem.l (sp)+,d3/a3
         rts
-.fail:  cmp.l   #ERR_NOT_FOUND,d0
+.fail:  cmp.l   #RT_NET,d3
+        beq.s   .net
+        cmp.l   #ERR_NOT_FOUND,d0
         beq     rt_err_notfound
+        bra     rt_err_open
+.net:   cmp.l   #ERR_NO_NET,d0
+        beq     rt_err_nonet
+        cmp.l   #ERR_BAD_ARG,d0
+        beq     rt_err_netaddr
         bra     rt_err_open
 
 ; CLOSE: D0 = the channel, or −1 for all of them
@@ -323,6 +351,9 @@ rt_pfile:
         tst.l   4(a1)
         beq     rt_err_notout           ; MODE_READ
         move.l  d0,rt_outh
+        clr.l   rt_outnet
+        cmp.l   #RT_NET,4(a1)
+        seq     rt_outnet+3
         rts
 
 ; D0 bytes at A2 into the file of PRINT #
@@ -332,11 +363,19 @@ rt_fbytes:
         cmp.l   #-1,rt_outh                     ; LPRINT: to the printer
         beq.s   .printer
         move.l  a2,a0
-        move.l  rt_outh,d1
+.more:  move.l  rt_outh,d1
         subq.l  #1,d1
         rom     ROM_WRITE
         tst.l   d0
-        bmi     rt_err_fio
+        bmi.s   .fail
+        add.l   d0,a0
+        sub.l   d0,d2
+        beq.s   .none
+        rom     ROM_WAITVBL             ; a connection with much still to send: the rest a frame later
+        bra.s   .more
+.fail:  tst.l   rt_outnet
+        bne     rt_err_link
+        bra     rt_err_fio
 .none:  rts
 .printer:
         move.l  a2,HOST+HOST_ARG0
@@ -372,9 +411,18 @@ rt_lprint_end:
         move.l  #1,rt_lprn_open
 .none:  rts
 
-; The character D0 (0–255) into the file of PRINT #
+; The character D0 (0–255) into the file of PRINT #; a line's end into a connection is CR LF, as the net's protocols have it
 rt_fputc:
-        lea     rt_fbyte,a2
+        cmp.l   #10,d0
+        bne.s   .one
+        cmp.l   #-1,rt_outh             ; (LPRINT: the printer's own)
+        beq.s   .one
+        tst.l   rt_outnet
+        beq.s   .one
+        lea     rt_crlf,a2
+        moveq   #2,d0
+        bra     rt_fbytes
+.one:   lea     rt_fbyte,a2
         move.b  d0,(a2)
         moveq   #1,d0
         bra     rt_fbytes
@@ -394,11 +442,19 @@ rt_fgetc:
         moveq   #1,d2
         rom     ROM_READ
         tst.l   d0
-        bmi     rt_err_fio
-        beq.s   .eof
+        bmi.s   .fail
+        beq.s   .none
         moveq   #0,d0
         move.b  rt_fbyte,d0
         rts
+.none:  cmp.l   #RT_NET,4(a4)
+        bne.s   .eof
+        rom     ROM_WAITVBL             ; a connection: nothing has come yet, so a frame later
+        bra.s   .read
+.fail:  cmp.l   #RT_NET,4(a4)
+        bne     rt_err_fio
+        cmp.l   #ERR_CLOSED,d0
+        bne     rt_err_link
 .eof:   move.l  #-2,8(a4)
 .end:   moveq   #-1,d0
         rts
@@ -408,16 +464,18 @@ rt_fin: bsr     rt_fchan
         move.l  a1,a4
         tst.l   (a4)
         beq     rt_err_notopen
-        tst.l   4(a4)
+        move.l  4(a4),d0
+        beq.s   .in
+        cmp.l   #RT_NET,d0
         bne     rt_err_notin
-        rts
+.in:    rts
 
 ; INPUT #: D0 = the channel → A0 = the next line, without its line end ("" at the end)
 rt_finput:
         movem.l a3-a4,-(sp)
         bsr.s   rt_fin
         lea     rt_ibuf,a3
-.next:  bsr.s   rt_fgetc
+.next:  bsr     rt_fgetc
         tst.l   d0
         bmi.s   .end
         cmp.b   #10,d0
@@ -441,6 +499,8 @@ rt_eof: move.l  a4,-(sp)
         tst.l   (a4)
         beq     rt_err_notopen
         moveq   #-1,d0
+        cmp.l   #RT_NET,4(a4)
+        beq.s   .net
         tst.l   4(a4)
         bne.s   .done
         bsr     rt_fgetc
@@ -450,6 +510,64 @@ rt_eof: move.l  a4,-(sp)
         moveq   #0,d0
         bra.s   .done
 .yes:   moveq   #-1,d0
+.done:  move.l  (sp)+,a4
+        rts
+.net:   move.l  8(a4),d1                ; a connection: at its end when it is closed (or broke) and all is read
+        cmp.l   #-2,d1
+        beq.s   .done
+        moveq   #0,d0
+        tst.l   d1
+        bpl.s   .done                   ; (a byte looked at)
+        bsr.s   rt_netstate
+        tst.l   d0
+        bmi.s   .yes
+        cmp.l   #NET_CLOSED<<24,d0
+        bne.s   .not
+        moveq   #-1,d0
+        bra.s   .done
+.not:   moveq   #0,d0
+        bra.s   .done
+
+; A4 = a connection's entry → D0 = HOST_NETSTATE's answer
+rt_netstate:
+        move.l  (a4),d0
+        subq.l  #1,d0
+        move.l  d0,HOST+HOST_ARG0
+        move.l  #HOST_NETSTATE,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        rts
+
+; LOC: D0 = the channel → D0 = a connection's bytes that have come and are not read (0 if it broke);
+; a file's place in it
+rt_loc: move.l  a4,-(sp)
+        bsr     rt_fchan
+        move.l  a1,a4
+        tst.l   (a4)
+        beq     rt_err_notopen
+        cmp.l   #RT_NET,4(a4)
+        bne.s   .file
+        bsr.s   rt_netstate
+        tst.l   d0
+        bpl.s   .n
+        moveq   #0,d0
+.n:     and.l   #$FFFFFF,d0
+        bra.s   .held
+.file:  move.l  (a4),d1
+        subq.l  #1,d1
+        moveq   #0,d2
+        moveq   #SEEK_CUR,d3
+        move.l  d3,-(sp)
+        rom     ROM_SEEK
+        move.l  (sp)+,d3
+        tst.l   d0
+        bmi     rt_err_fio
+        tst.l   8(a4)
+        bmi.s   .done
+        subq.l  #1,d0                   ; (the byte EOF looked at is not read yet)
+        bra.s   .done
+.held:  tst.l   8(a4)
+        bmi.s   .done
+        addq.l  #1,d0
 .done:  move.l  (sp)+,a4
         rts
 
@@ -2079,6 +2197,13 @@ rt_e_notopen:   dc.b    "that channel is not open (use OPEN first)",0
 rt_e_notout:    dc.b    "that channel is open for reading: PRINT # needs OPEN OUT or OPEN APPEND",0
 rt_e_notin:     dc.b    "that channel is open for writing: INPUT # needs OPEN IN",0
 rt_e_fio:       dc.b    "the file could not be read or written",0
+rt_e_nonet:     dc.b    "there is no net to reach from here",0
+rt_e_netaddr:   dc.b    "OPEN NET needs an address as tcp://host:port or tls://host:port",0
+rt_e_closed:    dc.b    "the connection is closed",0
+rt_e_noanswer:  dc.b    "no computer answers at that address",0
+rt_e_cert:      dc.b    "the computer's certificate is not one to trust",0
+rt_e_broke:     dc.b    "the connection could not be made, or broke",0
+rt_crlf:        dc.b    13,10
 rt_e_fname:     dc.b    "the file name is too long",0
 rt_e_bob:       dc.b    "the bobs are 0 to 63",0
 rt_e_getimg:    dc.b    "GET IMAGE needs a part of the screen: the corner to the right and below comes second",0

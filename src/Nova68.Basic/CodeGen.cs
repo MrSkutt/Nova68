@@ -1198,13 +1198,13 @@ public sealed class CodeGen
                 Emit($"        moveq   #{(c.Name == "SCREEN ON" ? 1 : 0)},d1");
                 Emit("        bsr     rt_layer_onoff");
                 break;
-            case "OPEN IN" or "OPEN OUT" or "OPEN APPEND":
+            case "OPEN IN" or "OPEN OUT" or "OPEN APPEND" or "OPEN NET":
                 Need(2);
                 EvalAs(c.Args[1], BType.Str);
                 Emit("        move.l  a0,-(sp)");
                 ToInt(c.Args[0]);
                 Emit("        move.l  (sp)+,a0");
-                Emit($"        moveq   #{(c.Name == "OPEN IN" ? 0 : c.Name == "OPEN OUT" ? 1 : 3)},d1");
+                Emit($"        moveq   #{c.Name switch { "OPEN IN" => 0, "OPEN OUT" => 1, "OPEN NET" => 4, _ => 3 }},d1");   // (4: RT_NET)
                 Emit("        bsr     rt_open");
                 break;
             case "LPRINT END":
@@ -1968,7 +1968,7 @@ public sealed class CodeGen
         ["MOUSEX"] = BType.Int, ["MOUSEY"] = BType.Int, ["MOUSEKEY"] = BType.Int, ["MOUSEWHEEL"] = BType.Int,
         ["POINT"] = BType.Int, ["HITBOX"] = BType.Int, ["HIT"] = BType.Int, ["HITCIRCLE"] = BType.Int,
         ["HITGROUP"] = BType.Int, ["HITBOXGROUP"] = BType.Int, ["HITCIRCLEGROUP"] = BType.Int, ["SCREEN WIDTH"] = BType.Int, ["SCREEN HEIGHT"] = BType.Int, ["TILE"] = BType.Int,
-        ["EOF"] = BType.Int, ["PLAYING"] = BType.Int, ["ANYPLAYING"] = BType.Int, ["ERR$"] = BType.Str, ["ERL"] = BType.Int, ["SPRITE#X"] = BType.Float, ["SPRITE#Y"] = BType.Float,
+        ["EOF"] = BType.Int, ["LOC"] = BType.Int, ["PLAYING"] = BType.Int, ["ANYPLAYING"] = BType.Int, ["ERR$"] = BType.Str, ["ERL"] = BType.Int, ["SPRITE#X"] = BType.Float, ["SPRITE#Y"] = BType.Float,
         ["SPRITE#WIDTH"] = BType.Int, ["SPRITE#HEIGHT"] = BType.Int, ["SPRITE#FRAME"] = BType.Int, ["SPRITE#VISIBLE"] = BType.Int,
     };
 
@@ -2596,6 +2596,10 @@ public sealed class CodeGen
             case "EOF":
                 Args(c, (BType.Int, "d0"));
                 Emit("        bsr     rt_eof");
+                return BType.Int;
+            case "LOC":
+                Args(c, (BType.Int, "d0"));
+                Emit("        bsr     rt_loc");
                 return BType.Int;
             case "PLAYING":
                 Args(c, (BType.Int, "d0"));

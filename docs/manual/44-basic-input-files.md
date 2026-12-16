@@ -56,7 +56,35 @@ Files are on the machine's drive, which is the program's folder.
 | `PRINT #n, …` | Prints into the file, as `PRINT` does on the screen; `,` writes a tab |
 | `INPUT #n, a$, b …` | Reads a line for each variable; for a number it is read as with `VAL` |
 | `EOF(n)` | True at the end of a file being read |
+| `LOC(n)` | Where in the file the next byte is read or written (from 0) |
 | `CLOSE n`, `CLOSE` | Closes a channel, or all of them |
+
+### Connections over the net
+
+`OPEN NET` opens a channel to another computer instead of a file: `tcp://host:port`, or `tls://host:port` for an encrypted one (the machine's host does the encryption). The channel is both read and written, as the protocol has it: IRC, a telnet BBS, a Gemini page …
+
+| Command | Does |
+|---|---|
+| `OPEN NET n, "tls://host:port"` | Opens a connection on channel n; it is made while the program goes on, and what is printed waits until then |
+| `PRINT #n, …` | Sends the text; the line ends with CR LF, as the net's protocols want (`;` at the end sends none) |
+| `INPUT #n, a$ …` | The next line that comes, without its CR LF: it waits until a whole line has come (or the other end closes it) |
+| `LOC(n)` | The bytes that have come and are not read yet: 0 when nothing has, so a program can go on with other things |
+| `EOF(n)` | True once the other end has closed it and everything it sent is read |
+| `CLOSE n` | Closes it; what is still to be sent goes first |
+
+A connection that cannot be made, or breaks, is an error when it is next read or printed to (`ON ERROR` catches it). In the web version there is no net to reach: `OPEN NET` is an error there. In an app, ask `LOC(n)` before `INPUT #`, so that its window does not wait for the line.
+
+A Gopher server's menu: the request is an empty line, the answer its lines, and then it closes.
+
+```
+OPEN NET 1, "tcp://gopher.floodgap.com:70"
+PRINT #1, ""
+DO
+  IF LOC(1) > 0 THEN INPUT #1, L$ : PRINT L$
+  WAIT VBL
+LOOP UNTIL EOF(1)
+CLOSE 1
+```
 
 ## The printer
 

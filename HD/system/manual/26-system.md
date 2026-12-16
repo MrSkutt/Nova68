@@ -78,7 +78,7 @@ A folder on the host computer is mounted as a drive. The program writes the argu
 
 | Command | Name | ARG0 | ARG1 | ARG2 | Result |
 | --- | --- | --- | --- | --- | --- |
-| 1 | OPEN | Path (UTF-8, zero-terminated) | Mode | – | Handle 1–16 |
+| 1 | OPEN | Path (UTF-8, zero-terminated), or `tcp://host:port`, `tls://host:port` | Mode | – | Handle 1–16 (a file, or a connection: see [Connections over the net](#connections-over-the-net)) |
 | 2 | CLOSE | Handle | – | – | 0 |
 | 3 | READ | Handle | Buffer | Length | Bytes read, 0 at end of file |
 | 4 | WRITE | Handle | Buffer | Length | Bytes written |
@@ -120,8 +120,29 @@ A folder on the host computer is mounted as a drive. The program writes the argu
 | 35 | ARCCREATE | A new archive: `.zip`, `.tar`, `.tar.gz` or `.tgz`, `.gz` (one file) | The files and folders (paths one after the other, "" after the last), each under its own name | – | The files packed; −9 if the archive is there, −6 another kind |
 | 32 | NETDONE | – | – | – | 1 while the page is still coming; 0 when it is there: the page as Markdown in the buffer (Gemtext's lines, a Gopher menu's items and an FTP folder's files made Markdown, each link a whole address, the letters the font lacks made look-alikes, cut to the buffer), its own address (after redirects) written over ARG0's. What went wrong is a page too. 2: the page asks for a text (a Gemini 1x, a Gopher search), what for in the buffer: NETGET it again with the text. 3: a file that is no page, kept by the host for NETSAVE; its page (its name, its size, and the links `nova:download`, `nova:saveas`, `nova:cancel`) in the buffer |
 | 36 | NETSAVE | A path from the drive's top (a folder's, ending in `/`: the file's own name there), or 0 | Buffer | Its size | The file NETDONE kept saved there (ARG3: 1 over a file there, 2 under a name of its own, `name 2` …, 4 only the path it would take), the path used written back (256 bytes), the page after it in the buffer (Open, Unpack for an archive, Show in Folder); 0 forgets it. 0, −9 a file is there, −1 no file kept |
+| 44 | NETSTATE | A connection's handle | – | – | Its state << 24 \| the bytes that have come and are not read yet: 0 (`NET_CONNECTING`) still being made, 1 (`NET_OPEN`) made, 2 (`NET_CLOSED`) closed at the other end, what it sent still to be read. An error if it could not be made or broke: −1 no such computer or none answering on that port, −3 its certificate is not to be trusted, −5 it took too long or broke |
 
 - **Modes:** 0 read, 1 write (creates or empties), 2 read and write (existing file), 3 append (creates the file if it is missing).
 - **Paths** are relative to the mounted folder. Both `/` and `\` work as separators, and a leading `/` means the drive's root. Paths that point out of the folder give an access error.
 - **Buffers** must lie entirely in RAM.
-- **Error codes:** −1 not found, −2 bad handle, −3 access denied, −4 too many open files, −5 I/O error, −6 bad argument, −7 no drive mounted, −8 unknown command, −9 the name is taken, −10 the source has errors, −11 laid out otherwise (TRACKSONG in place), −12 no net to reach (NETGET), −23 not an archive that can be read, −24 damaged (ARCEXTRACT), −22 not a song (SONG).
+- **Error codes:** −1 not found, −2 bad handle, −3 access denied, −4 too many open files, −5 I/O error, −6 bad argument, −7 no drive mounted, −8 unknown command, −9 the name is taken, −10 the source has errors, −11 laid out otherwise (TRACKSONG in place), −12 no net to reach (NETGET, OPEN of a connection), −13 the connection is closed (READ, WRITE), −23 not an archive that can be read, −24 damaged (ARCEXTRACT), −22 not a song (SONG).
+
+### Connections over the net
+
+OPEN of `tcp://host:port` makes a connection to that port of another computer, and `tls://host:port` an encrypted one: the host does the encryption (TLS), so the program reads and writes the text itself, as the protocol has it (IRC, a telnet BBS, Gemini, SMTP …). The host is a name, an IPv4 address, or an IPv6 one in `[ ]`. The handle is one of the 16, as a file's, and CLOSE closes it.
+
+- **Nothing waits.** OPEN gives the handle at once, and the connection is made while the program goes on. WRITE takes the bytes and the host sends them (as soon as it is made); its answer is how many it took, fewer when 64 KB are still waiting to go. READ gives what has come (64 KB are kept), and 0 when nothing has: a program asks again a frame later, or asks NETSTATE first.
+- **The end.** When the other end closes it, READ gives what it sent, then −13 (`ERR_CLOSED`); WRITE gives −13 at once. If it could not be made or broke, READ and WRITE give NETSTATE's error.
+- **Mode:** 0, or 1 (`NET_ANYCERT`) for `tls://`: any certificate trusted, also one signed by itself (as Gemini's are). With 0 it must be one the computer trusts.
+- **CLOSE** sends what is still waiting to go first (for a few seconds at most), so a QUIT written just before it still goes.
+- **In a web browser** there is no net to reach: OPEN gives −12. A saved state does not keep connections: they are closed when it is loaded.
+
+```asm
+        lea     address(pc),a0          ; "tls://irc.libera.chat:6697"
+        moveq   #0,d1
+        rom     ROM_OPEN                ; → D0 = the handle
+        ...
+.poll:  move.l  d5,HOST+HOST_ARG0
+        move.l  #HOST_NETSTATE,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0     ; bmi: it failed; the low 24 bits: bytes to read
+```

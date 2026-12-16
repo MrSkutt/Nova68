@@ -403,6 +403,11 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_PRNPAPER` | `41` | ARG0 = the paper printed on: 0 green-bar fan-fold, 1 white |
 | `HOST_PRNSCROLL` | `42` | ARG0 = how far the paper watched is pulled back (1/72 inch, from |
 | `HOST_PICREAD` | `43` | ARG0 = a picture of the Atari ST's or the Amiga's (DEGAS .pi1–.pi3, |
+| `HOST_NETSTATE` | `44` | ARG0 = a connection's handle (HOST_OPEN of tcp://host:port or |
+| `NET_CONNECTING` | `0` | (HOST_NETSTATE's top byte: still being made) |
+| `NET_OPEN` | `1` | (made: READ gives what has come, 0 if nothing has) |
+| `NET_CLOSED` | `2` | (closed at the other end: READ gives ERR_CLOSED once all is read) |
+| `NET_ANYCERT` | `1` | (HOST_OPEN's mode for tls://: any certificate trusted, as Gemini's) |
 | `PRN_LANDSCAPE` | `16` | (HOST_PRNPAPER: its pages turned, landscape) |
 | `PRN_SOUND` | `(64+(8192*4))` |  |
 | `ARC_ENTRY` | `128` | an entry: size.l (−1 a folder), time.l (as DIRINFO's), packed.l, |
@@ -421,7 +426,8 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `ERR_EXISTS` | `-9` | MKDIR, RENAME, COPY: the new path is taken |
 | `ERR_BUILD` | `-10` | HOST_BUILT: the source has errors |
 | `ERR_NOT_SAME` | `-11` | HOST_TRACKSONG in place: the song there is laid out otherwise |
-| `ERR_NO_NET` | `-12` | HOST_NETGET: no net to reach from here (in a web browser) |
+| `ERR_NO_NET` | `-12` | HOST_NETGET, OPEN of tcp://: no net to reach from here (in a web browser) |
+| `ERR_CLOSED` | `-13` | HOST_READ, WRITE: the connection is closed at the other end, all read |
 | `ERR_NOT_PROGRAM` | `-20` | from the ROM: not a runnable .n68 program |
 | `ERR_TOO_BIG` | `-21` | from the ROM: the program does not fit in RAM |
 | `ERR_NOT_SONG` | `-22` | from the ROM, and HOST_SONG: not a song that can be played |

@@ -68,12 +68,14 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdPrnPaper = 41;   // Arg0 = the paper: 0 green-bar, 1 white fan-fold, 2 laser sheets, + 16 sideways (landscape), or −1 to ask → the paper (kept in /system/printer.cfg)
     public const uint CmdPrnScroll = 42;  // Arg0 = how far the paper is pulled back (1/72 inch, from the view's own), Arg1 = width << 16 | height, Arg2 = the moment (ms) → as far as it went
     public const uint CmdPicRead = 43;    // Arg0 = a picture of the Atari ST's or the Amiga's (DEGAS, NEOchrome, Spectrum 512, IFF), Arg1 = a buffer, Arg2 = its size, Arg3 = 1: an .n68i of its own palette if it has one → it as a PNG (or that .n68i; as much as fits), its whole length
+    public const uint CmdNetState = 44;   // Arg0 = a connection's handle (OPEN of tcp:// or tls://) → its state << 24 | the bytes that have come and are not read; an error if it failed
     public const int ArcEntrySize = 128;  // size.l (−1 a folder), time.l (as DIRINFO's), packed.l, 0.l, then its path (UTF-8, "/" between its folders, 111 bytes at most)
 
     public const uint ModeRead = 0;
     public const uint ModeWrite = 1;     // create or empty
     public const uint ModeReadWrite = 2; // existing file
     public const uint ModeAppend = 3;    // create if missing, write at the end
+    public const uint ModeAnyCertificate = 1; // OPEN of tls://: any certificate trusted (one signed by itself, as Gemini's are)
 
     public const int ErrNotFound = -1;
     public const int ErrBadHandle = -2;
@@ -86,7 +88,8 @@ public sealed class HostInterface : IDevice, IDisposable
     public const int ErrExists = -9;      // MKDIR, RENAME, COPY: something already has that name
     public const int ErrBuild = -10;      // BUILT: the source has errors
     public const int ErrNotSame = -11;    // TRACKSONG in place: the song there is laid out otherwise
-    public const int ErrNoNet = -12;      // NETGET: this computer reaches no net (in a browser)
+    public const int ErrNoNet = -12;      // NETGET, OPEN of tcp://: this computer reaches no net (in a browser)
+    public const int ErrClosed = -13;     // READ, WRITE: the connection is closed at the other end (and all it sent read)
     public const int ErrNotSong = -22;
     public const int ErrNotArchive = -23; // ARCLIST, ARCEXTRACT: not an archive that can be read
     public const int ErrNotPicture = -25; // PICREAD: not one of the old computers' pictures (or damaged)
@@ -97,6 +100,7 @@ public sealed class HostInterface : IDevice, IDisposable
 
     private readonly byte[] _ram;
     private readonly FileStream?[] _files = new FileStream?[MaxFiles + 1]; // handles 1–16
+    private readonly INetLink?[] _links = new INetLink?[MaxFiles + 1];     // the same handles: a connection instead of a file
     private uint _arg0, _arg1, _arg2, _arg3;
     private int _result;
     private string? _root;
@@ -750,8 +754,9 @@ public sealed class HostInterface : IDevice, IDisposable
     private int Execute(uint command)
     {
         // what changes files: the folders listed are listed again
-        if (command is CmdWrite or CmdMakeDir or CmdRename or CmdCopy or CmdDelete or CmdBuild or CmdTrackWrite or CmdArcExtract or CmdArcCreate or CmdNetSave or CmdPrnEnd
-            || command == CmdOpen && _arg1 != 0)
+        if (command is CmdMakeDir or CmdRename or CmdCopy or CmdDelete or CmdBuild or CmdTrackWrite or CmdArcExtract or CmdArcCreate or CmdNetSave or CmdPrnEnd
+            || command == CmdWrite && Link(_arg0) is null
+            || command == CmdOpen && _arg1 != 0 && !IsLinkAddress(_arg0))
         {
             _listed = null;
             Changes++;
@@ -786,6 +791,7 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdSoundStop => Sounds.Stop((int)_arg0),
                 CmdTrackRead => TrackRead(_arg0, _arg1, _arg2),
                 CmdPicRead => PicRead(_arg0, _arg1, _arg2, _arg3),
+                CmdNetState => NetState(_arg0),
                 CmdTrackWrite => TrackWrite(_arg0, _arg1),
                 CmdTrackSong => TrackSong(_arg0, _arg1, _arg2),
                 CmdTrackInsts => TrackInsts(_arg0, _arg1),
@@ -1176,12 +1182,13 @@ public sealed class HostInterface : IDevice, IDisposable
 
     private int Open(uint pathAddress, uint mode)
     {
-        if (_root is null) return ErrNoDrive;
         if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
+        if (LinkAddress(path) is { } link) return OpenLink(link, mode);
+        if (_root is null) return ErrNoDrive;
         if (Resolve(path) is not { } full) return ErrAccess;
         if (mode != ModeRead && InRemote(full)) return ErrAccess;
 
-        var handle = Array.FindIndex(_files, 1, f => f is null);
+        var handle = FreeHandle();
         if (handle < 0) return ErrTooManyFiles;
 
         _files[handle] = mode switch
@@ -1197,6 +1204,12 @@ public sealed class HostInterface : IDevice, IDisposable
 
     private int Close(uint handle)
     {
+        if (Link(handle) is { } link)
+        {
+            link.Dispose();
+            _links[handle] = null;
+            return 0;
+        }
         if (File(handle) is not { } f) return ErrBadHandle;
         if (f.CanWrite) Changes++;                  // (what was written is in the file now)
         f.Dispose();
@@ -1206,8 +1219,9 @@ public sealed class HostInterface : IDevice, IDisposable
 
     private int Transfer(uint handle, uint address, uint length, bool write)
     {
-        if (File(handle) is not { } f) return ErrBadHandle;
         if (length > int.MaxValue || address > _ram.Length || length > _ram.Length - address) return ErrBadArgument;
+        if (Link(handle) is { } link) return LinkTransfer(link, _ram.AsSpan((int)address, (int)length), write);
+        if (File(handle) is not { } f) return ErrBadHandle;
         if (write ? !f.CanWrite : !f.CanRead) return ErrAccess;
 
         var span = _ram.AsSpan((int)address, (int)length);
@@ -1225,6 +1239,7 @@ public sealed class HostInterface : IDevice, IDisposable
 
     private int Seek(uint handle, int offset, uint origin)
     {
+        if (Link(handle) is not null) return ErrBadArgument;   // (a connection has no places)
         if (File(handle) is not { } f) return ErrBadHandle;
         if (origin > 2) return ErrBadArgument;
         var position = f.Seek(offset, (SeekOrigin)origin);
@@ -1232,6 +1247,61 @@ public sealed class HostInterface : IDevice, IDisposable
     }
 
     private FileStream? File(uint handle) => handle is >= 1 and <= MaxFiles ? _files[handle] : null;
+
+    private INetLink? Link(uint handle) => handle is >= 1 and <= MaxFiles ? _links[handle] : null;
+
+    private int FreeHandle()
+    {
+        for (var i = 1; i <= MaxFiles; i++)
+            if (_files[i] is null && _links[i] is null) return i;
+        return -1;
+    }
+
+    /// <summary>Connections over the net for programs (OPEN of tcp:// and tls://); null where there is no net to reach.</summary>
+    public INetLinks? Links { get; set; }
+
+    private sealed record LinkAddressParts(string Host, int Port, bool Tls);
+
+    // tcp://host:port or tls://host:port (a name, an IPv4 address, or an IPv6 one in [ ]) → its parts, null if it is none
+    private static LinkAddressParts? LinkAddress(string path)
+    {
+        var tls = path.StartsWith("tls://", StringComparison.OrdinalIgnoreCase);
+        if (!tls && !path.StartsWith("tcp://", StringComparison.OrdinalIgnoreCase)) return null;
+        if (!Uri.TryCreate(path, UriKind.Absolute, out var uri) || uri.Port is < 1 or > 65535 || uri.DnsSafeHost.Length == 0
+            || uri.AbsolutePath is not ("" or "/") || uri.Query.Length > 0 || uri.UserInfo.Length > 0)
+            return new LinkAddressParts("", 0, tls);                // (one, but not right: a bad argument)
+        return new LinkAddressParts(uri.DnsSafeHost, uri.Port, tls);
+    }
+
+    private bool IsLinkAddress(uint address) => ReadString(address) is { } path && LinkAddress(path) is not null;
+
+    private int OpenLink(LinkAddressParts address, uint mode)
+    {
+        if (address.Port == 0 || mode > ModeAnyCertificate) return ErrBadArgument;
+        if (Links is null) return ErrNoNet;
+        var handle = FreeHandle();
+        if (handle < 0) return ErrTooManyFiles;
+        _links[handle] = Links.Connect(address.Host, address.Port, address.Tls, mode == ModeAnyCertificate);
+        return handle;
+    }
+
+    // READ: what has come (0: nothing yet), ErrClosed when it has ended and all is read; WRITE: how much it took
+    private static int LinkTransfer(INetLink link, Span<byte> span, bool write)
+    {
+        if (link.State == NetLinkState.Failed) return link.Error;
+        if (write)
+            return link.State == NetLinkState.Closed ? ErrClosed : link.Write(span);
+        var n = link.Read(span);
+        return n == 0 && link.State == NetLinkState.Closed ? ErrClosed : n;
+    }
+
+    private int NetState(uint handle)
+    {
+        if (Link(handle) is not { } link) return ErrBadHandle;
+        var state = link.State;
+        if (state == NetLinkState.Failed) return link.Error;
+        return (int)state << 24 | Math.Min(link.Waiting, 0xFF_FFFF);
+    }
 
     /// <summary>
     /// Turns a path on the machine into a path on the host. Both / and \ work as
@@ -1328,6 +1398,11 @@ public sealed class HostInterface : IDevice, IDisposable
 
     private void CloseAll()
     {
+        for (var i = 0; i < _links.Length; i++)
+        {
+            _links[i]?.Dispose();
+            _links[i] = null;
+        }
         for (var i = 0; i < _files.Length; i++)
         {
             if (_files[i] is { CanWrite: true }) Changes++;  // (what was written is in the file now)

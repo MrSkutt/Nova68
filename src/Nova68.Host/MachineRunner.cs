@@ -41,6 +41,7 @@ public static class MachineRunner
         machine.Host.SongInfoReader = Nova68.Music.SongFiles.Info;
         machine.Host.Tracks = new Nova68.Music.TrackFiles();                      // tracker songs for NovaOS's tracker
         machine.Host.Net = new NetPages();                                        // Gemini and Gopher pages for NovaOS's browser
+        machine.Host.Links = new NetLinks();                                      // tcp:// and tls:// connections for programs
         machine.Host.Archives = new Nova68.Archives.Archives();                    // zip, lha, tar … for NovaOS
         machine.Host.Printer = new Nova68.Printer.DotMatrixPrinter();             // printouts as PDF
         var title = "Nova 68";

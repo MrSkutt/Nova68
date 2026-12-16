@@ -2104,6 +2104,7 @@ rt_lprinted:    ds.l    1               ; LPRINT has sent something (not yet pri
 rt_lprn_open:   ds.l    1               ; an app's printout to be opened in the Printer …
 rt_lprn_path:   ds.b    264             ; … its path
 rt_outh:        ds.l    1               ; PRINT #: the handle + 1, 0 = the screen
+rt_outnet:      ds.l    1               ; PRINT #: −1 (its low byte) into a connection, 0 a file
 rt_errmode:     ds.l    1
 rt_onerr:       ds.l    1
 rt_inerr:       ds.l    1
