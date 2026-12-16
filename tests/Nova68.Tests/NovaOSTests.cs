@@ -3175,6 +3175,40 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void The_tracker_follows_the_song_as_it_plays_with_Edit_on_until_F4_lets_it_go()
+    {
+        var dir = TrackerDrive();
+        try
+        {
+            using var m = Boot(dir, "system/apps/tracker.app", frames: 90);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Keys(params int[] codes)
+            {
+                foreach (var c in codes) { m.Input.KeyDown(c); Frames(1); }
+                Frames(2);
+                foreach (var c in codes.Reverse()) m.Input.KeyUp(c);
+                Frames(4);
+            }
+            const int Cmd = 0xE3, Return = 0x28, F4 = 0x3D;
+            Keys(Cmd, 0x12);                                    // Neon Drive, Edit on as it opens
+            m.Input.Char('M'); Frames(4); Keys(Return); Frames(10);
+            m.Input.Char('n'); Frames(4); Keys(Return); Frames(20);
+            bool Lit() => Enumerable.Range(0, m.Video.ScreenHeight).Any(y => Pixel(m, 300, y) == 0x208C3C);
+            Keys(Return);                                       // played: its row lit, in sight all the way
+            for (var i = 0; i < 12; i++)
+            {
+                Frames(100);
+                Assert.True(Lit(), $"the row playing in sight after {(i + 1) * 100} frames");
+            }
+            Keys(F4);                                           // let go: the song goes on out of sight
+            var seen = 0;
+            for (var i = 0; i < 40; i++) { Frames(10); if (Lit()) seen++; }
+            Assert.True(seen < 40, "the row playing out of sight at times");
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void The_trackers_notes_are_undone_and_redone_and_the_song_plays_its_row_lit()
     {
         var dir = TrackerDrive();
@@ -3241,6 +3275,7 @@ public class NovaOSTests
             var song = image + 0x1102800;                       // what is heard, after the image
             uint Song32(int at) => m.Bus.Read32((uint)(song + at));
 
+            Keys(0x3D);                                         // F4: not following, the cursor stays in row 0
             Keys(Shift, Return);                                // the pattern, again and again
             Frames(10);
             Assert.NotEqual(0, m.Bus.Read8(0x1004));            // (the ROM's player: playing)
@@ -3254,7 +3289,7 @@ public class NovaOSTests
             Assert.Equal(0u, m.Bus.Read32(0x104C));
 
             Keys(F3);                                           // the instrument's page: none yet; New Instrument
-            Click(left + 560 - 44 - 10 + 22, top + 50 + 15);
+            Click(left + 596 - 44 - 10 + 22, top + 50 + 15);
             Assert.Equal(1, m.Bus.Read16((uint)(image + 16)));
             Keys(Right);                                        // its wave: Pulse to Square
             var rest = System.Text.Encoding.UTF8.GetString(m.Bus.Ram, image + 0x1002800, 4000);
@@ -3283,7 +3318,7 @@ public class NovaOSTests
             var image = TrackerImage(m);
             var song = image + 0x1102800;
             Keys(F3);                                           // an instrument, then a note of it in row 0
-            m.Input.MouseMove(left + 560 - 44 - 10 + 22, top + 65); Frames(3);
+            m.Input.MouseMove(left + 596 - 44 - 10 + 22, top + 65); Frames(3);
             m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(4);
             Keys(F3);
             Keys(Z);
@@ -3331,16 +3366,16 @@ public class NovaOSTests
             Keys(Shift, Return);                                // the pattern plays
             Frames(20);
             var row = m.Bus.Read16(0x1024);                     // (the ROM's player: the row heard)
-            Click(left + 240 + 78 - 7, top + 15);               // Speed's >: 7, heard at once
+            Click(left + 274 + 78 - 7, top + 15);               // Speed's >: 7, heard at once
             Assert.Equal(7, m.Bus.Read16(0x1016));
             Assert.Equal(7, m.Bus.Read16((uint)(image + 8)));
             Assert.NotEqual(0, m.Bus.Read8(0x1004));            // still playing, on from where it was
             Assert.True(m.Bus.Read16(0x1024) >= row);
-            Click(left + 494 + 62 - 7, top + 15);               // the channels' >: 5
+            Click(left + 528 + 62 - 7, top + 15);               // the channels' >: 5
             Assert.Equal(5, m.Bus.Read16((uint)(image + 6)));
 
             Keys(F3);                                           // an instrument, named Lead in its field
-            Click(left + 560 - 44 - 10 + 22, top + 65);
+            Click(left + 596 - 44 - 10 + 22, top + 65);
             Click(left + 52 + 30 + 40, top + 65);
             for (var i = 0; i < 12; i++) Keys(Backspace);       // ("Instrument 1" out)
             foreach (var c in "Lead") { m.Input.Char(c); Frames(3); }
@@ -3408,18 +3443,18 @@ public class NovaOSTests
             Keys(Right);
             Assert.Equal((1, 4, 2), (Get(Env), Get(Env + 2), Get(Env + 4)));
             Assert.Equal((1, 9, 11), (Get(Env + Points + 4), Get(Env + Points + 8), Get(Env + Points + 12)));
-            // A point put in at tick 5 (the graph 32 ticks across, from x 232 of 318), dragged down, then taken away
+            // A point put in at tick 5 (the graph 32 ticks across, from x 232 of 354), dragged down, then taken away
             int gx = left + 232, gy = top + 78;
-            Press(gx + 50, gy + 20); Release();
+            Press(gx + 55, gy + 20); Release();
             Assert.Equal((5, 5, 3), (Get(Env + 2), Get(Env + Points + 8), Get(Env + 4)));
             var level = Get(Env + Points + 10);
             Assert.InRange(level, 40, 60);
-            Press(gx + 50, gy + 20);
-            for (var y = 20; y <= 60; y += 10) { m.Input.MouseMove(gx + 50, gy + y); Frames(2); }
+            Press(gx + 55, gy + 20);
+            for (var y = 20; y <= 60; y += 10) { m.Input.MouseMove(gx + 55, gy + y); Frames(2); }
             Release();
             Assert.Equal(5, Get(Env + Points + 8));
             Assert.InRange(Get(Env + Points + 10), 10, level - 15);
-            Press(gx + 50, gy + 60, Alt); Release(Alt);
+            Press(gx + 55, gy + 60, Alt); Release(Alt);
             Assert.Equal((4, 9, 2), (Get(Env + 2), Get(Env + Points + 8), Get(Env + 4)));
 
             Keys(Tab); Keys(Right);                             // its pan envelope: from the middle, right, left and back
@@ -3487,7 +3522,7 @@ public class NovaOSTests
             Assert.Equal((6, 4000), (Word(0), (int)System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(block.AsSpan(1160))));
 
             // Its loop: from a quarter (the start, the nearer end) to three quarters (the end, dragged)
-            int gx = left + 232, gy = top + 78 + 30, w = 317;
+            int gx = left + 232, gy = top + 78 + 30, w = 353;
             Click(gx + w / 4, gy);
             m.Input.MouseMove(gx + w - 2, gy); Frames(3);
             m.Input.MouseButton(0, true); Frames(2);
