@@ -1,4 +1,4 @@
-; Browser: Gemini and Gopher pages and FTP folders, read in NovaOS, an app (see the manual's Apps).
+; Browser: Gemini and Gopher pages, FTP and SFTP folders, read in NovaOS, an app (see the manual's Apps).
 ;
 ; The computer Nova 68 runs on fetches the pages (HOST_NETGET, HOST_NETDONE) and makes them the
 ; Markdown Help lays out (system/markdown.s): Gemtext's lines, a Gopher menu's items, an FTP
@@ -7,7 +7,7 @@
 ; At the top: Home (its own page of places to start), Back, Reload and the address. A press on the
 ; address, Cmd+L or a letter typed edits it; Return goes there, Esc leaves it as it was. An address
 ; without gemini://, gopher:// or ftp:// is taken as Gemini's. A page that asks for a text (a search) has
-; the address field ask for it, Return sends it. A link pressed goes there. A file that is no page
+; the address field ask for it, Return sends it (a password shown as *s). A link pressed goes there. A file that is no page
 ; is asked about first: Download (into /Downloads), Download As... (the file sheet, files.s) or
 ; Cancel; then Open, Unpack (an archive, beside it) and Show in Folder. An FTP folder has Upload a
 ; file here... (the file sheet: the file chosen sent there, HOST_NETPUT), and a file dropped on the
@@ -158,7 +158,7 @@ tick:   tst.w   loading
         beq     none                            ; (still coming)
         clr.w   loading
         tst.l   d0
-        bmi.s   .fail
+        bmi     .fail
         move.l  d0,d7
         bsr     layout
         move.l  want_scroll,scroll
@@ -179,7 +179,12 @@ tick:   tst.w   loading
         clr.w   save_as
         bra     save_as_sheet
 .page:  clr.w   save_as
-        cmp.l   #2,d7                           ; it asks for a text: the field asks for it
+        clr.w   secret
+        cmp.l   #4,d7                           ; a text not to be shown (a password): as *s
+        bne.s   .shown
+        move.w  #1,secret
+        moveq   #2,d7
+.shown: cmp.l   #2,d7                           ; it asks for a text: the field asks for it
         bne     redraw
         move.w  #2,editing
         clr.b   field
@@ -362,6 +367,19 @@ fs_chosen:
 fs_cancelled:
         bra     redraw
 
+; Z set if the page shown is an FTP or SFTP folder's (A0 kept)
+ftp_shown:
+        movem.l a0-a1,-(sp)
+        lea     url,a0
+        lea     txt_ftp,a1
+        bsr     starts
+        beq.s   .done
+        lea     url,a0
+        lea     txt_sftp,a1
+        bsr     starts
+.done:  movem.l (sp)+,a0-a1
+        rts
+
 ; Upload a file here...: the file sheet, to choose it
 upload_sheet:
         moveq   #FS_OPEN,d0
@@ -384,22 +402,12 @@ dropped:
         beq     none
         cmp.b   #'/',-1(a0,d0.l)                ; (a folder: not)
         beq     beep_none
-        lea     url,a1
-        exg     a0,a1
-        move.l  a1,-(sp)
-        lea     txt_ftp,a1
-        bsr     starts
-        move.l  (sp)+,a0
+        bsr     ftp_shown
         bne     beep_none
 
 ; The file A0 of the drive sent into the FTP folder shown: the host sends it while NovaOS goes on,
 ; then its page comes (the folder, the file named at its top), as a page fetched does
-upload: lea     url,a1
-        exg     a0,a1
-        move.l  a1,-(sp)
-        lea     txt_ftp,a1
-        bsr     starts
-        move.l  (sp)+,a0
+upload: bsr     ftp_shown
         bne     beep_none
         move.l  #url,HOST+HOST_ARG0
         move.l  fbuf,HOST+HOST_ARG1
@@ -552,6 +560,18 @@ draw_bar:
         beq.s   .shown
         lea     field,a0
         moveq   #0,d6
+        cmp.w   #2,editing                      ; a password: a * for each of its letters
+        bne.s   .shown
+        tst.w   secret
+        beq.s   .shown
+        bsr     letters                         ; → D0
+        lea     mask_buf,a0
+        bra.s   .mt
+.mask:  move.b  #'*',(a0)+
+.mt:    subq.l  #1,d0
+        bpl.s   .mask
+        clr.b   (a0)
+        lea     mask_buf,a0
 .shown: bsr     field_w                         ; → D3
         move.l  d3,d2
         sub.l   #12,d2
@@ -1018,6 +1038,7 @@ txt_l_upload:   dc.b    "upload",0
 txt_t_upload:   dc.b    "Upload a File Here",0
 txt_sending:    dc.b    "Sending...",0
 txt_ftp:        dc.b    "ftp://",0
+txt_sftp:       dc.b    "sftp://",0
 txt_l_saveas:   dc.b    "saveas",0
 txt_l_cancel:   dc.b    "cancel",0
 txt_l_unpack:   dc.b    "unpack",0
@@ -1034,12 +1055,14 @@ icon_pic:       incbin  "browser_icon.bin"
 
 loading:        ds.w    1                       ; a page asked for, not yet there
 editing:        ds.w    1                       ; 1 the address, 2 a search's text typed
+secret:         ds.w    1                       ; what is typed for the page not shown (a password)
 hist_n:         ds.w    1
 menu_link:      ds.w    1                       ; the link its menu is for
 save_as:        ds.w    1                       ; the file coming to be saved where the sheet says
 want_scroll:    ds.l    1                       ; the scroll the page coming is shown at
 url:            ds.b    NET_URL                 ; the page's address ("": its own)
 field:          ds.b    NET_URL                 ; what is typed
+mask_buf:       ds.b    NET_URL                 ; … shown as *s (a password)
 path_buf:       ds.b    LINK_SIZE+8
 saved_path:     ds.b    264                     ; the file the host keeps: where it is saved
 keep:           ds.b    APP_KEEPSIZE            ; what NovaOS keeps: no file, then the address

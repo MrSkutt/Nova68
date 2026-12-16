@@ -261,6 +261,10 @@ public class BrowserTests
             Assert.Equal(0, NetDone(m));
             Assert.Equal(("ftp://f.example/pub/", "hi score.txt", "ADA 1200\n"), (net.Sent[0].Folder, net.Sent[0].Name, Encoding.ASCII.GetString(net.Sent[0].Bytes)));
             Assert.Equal("*hi score.txt was sent here.*\n", Str(m, 0x210000));
+
+            net.Answer = (u, q) => new NetPage(u, NetPageKind.Secret, "# a.b\n\nThe password:\n");   // a text not to be shown: 4
+            Assert.Equal(1, NetGet(m, "sftp://ada@a.b/"));
+            Assert.Equal(4, NetDone(m));
         }
         finally { Directory.Delete(dir, true); }
     }

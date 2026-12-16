@@ -40,10 +40,10 @@ public static class MachineRunner
         machine.Host.SoundReader = (path, tune) => Nova68.Music.SoundFiles.Open(path, tune);                   // and MP3s, decoded here
         machine.Host.SongInfoReader = Nova68.Music.SongFiles.Info;
         machine.Host.Tracks = new Nova68.Music.TrackFiles();                      // tracker songs for NovaOS's tracker
-        machine.Host.Net = new NetPages();                                        // Gemini and Gopher pages for NovaOS's browser
         // tcp:// and tls:// connections for programs, each place asked about first (net.json keeps those always allowed)
         var netFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Nova68", "net.json");
         var knownHosts = Path.Combine(Path.GetDirectoryName(netFile)!, "known_hosts");      // ssh:// too: the host keys trusted
+        machine.Host.Net = new Nova68.Ssh.SftpPages(new NetPages(), knownHosts);   // NovaOS's browser's pages: Gemini, Gopher, FTP, SFTP
         var links = new AskingLinks(new Nova68.Ssh.SshLinks(new NetLinks(), knownHosts), NetPermissions.Load(netFile));
         links.PermissionsChanged += () => links.Permissions.Save(netFile);
         machine.Host.Links = links;
