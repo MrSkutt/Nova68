@@ -41,7 +41,11 @@ public static class MachineRunner
         machine.Host.SongInfoReader = Nova68.Music.SongFiles.Info;
         machine.Host.Tracks = new Nova68.Music.TrackFiles();                      // tracker songs for NovaOS's tracker
         machine.Host.Net = new NetPages();                                        // Gemini and Gopher pages for NovaOS's browser
-        machine.Host.Links = new NetLinks();                                      // tcp:// and tls:// connections for programs
+        // tcp:// and tls:// connections for programs, each place asked about first (net.json keeps those always allowed)
+        var netFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Nova68", "net.json");
+        var links = new AskingLinks(new NetLinks(), NetPermissions.Load(netFile));
+        links.PermissionsChanged += () => links.Permissions.Save(netFile);
+        machine.Host.Links = links;
         machine.Host.Archives = new Nova68.Archives.Archives();                    // zip, lha, tar … for NovaOS
         machine.Host.Printer = new Nova68.Printer.DotMatrixPrinter();             // printouts as PDF
         var title = "Nova 68";
@@ -218,6 +222,18 @@ public static class MachineRunner
             }
             window.SetRecording(recorder?.Length, recorder?.Label ?? "");
             window.SetPointerHidden(machine.Input.HidePointer);
+
+            // A program wants to connect somewhere not yet allowed: asked, the machine waiting meanwhile
+            if (links.NextQuestion() is { } question)
+            {
+                if (ran) window.Present(machine.Screen, machine.Video.ScreenWidth, machine.Video.ScreenHeight);
+                var chosen = window.Ask("Nova 68: a connection", question.Text, ["Allow", "Always Allow", "Don't Allow"], enter: 0, escape: 2);
+                links.Answer(question, chosen switch { 0 => NetAnswer.Allow, 1 => NetAnswer.AlwaysAllow, _ => NetAnswer.Deny });
+                audio.Clear();
+                clock.Restart();                                // (on from now, not catching up)
+                framesRun = 0;
+                continue;
+            }
 
             if (ran)
                 window.Present(machine.Screen, machine.Video.ScreenWidth, machine.Video.ScreenHeight);

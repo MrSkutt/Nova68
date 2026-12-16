@@ -16,6 +16,7 @@
     <Project Path="src/Nova68.Archives/Nova68.Archives.csproj" />
     <Project Path="src/Nova68.Printer/Nova68.Printer.csproj" />
     <Project Path="src/Nova68.Convert/Nova68.Convert.csproj" />
+    <Project Path="src/Nova68.Relay/Nova68.Relay.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Nova68.Tests/Nova68.Tests.csproj" />

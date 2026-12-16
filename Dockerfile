@@ -1,6 +1,7 @@
 # Nova 68 for the browser, served by Caddy:  docker compose up -d  (compose.yaml), then
 # http://<the server>:8068. The machine runs in each visitor's browser, with a drive of its own
-# kept there; the server only hands out the files. src/Nova68.Web/SERVING.txt tells more.
+# kept there; the server hands out the files, and its relay makes the connections programs in the
+# page ask for (NOVA68_RELAY_PORTS). src/Nova68.Web/SERVING.txt tells more.
 
 # The machine built to WebAssembly, with its drive (HD/system and HD/examples) packed beside it.
 # Built once, on the building computer's own platform: what comes out is the same everywhere.
@@ -13,7 +14,22 @@ WORKDIR /src
 COPY . .
 RUN dotnet publish src/Nova68.Web -c Release -o /out
 
+# The relay (programs in the page connect to other computers through the server), for the image's
+# own platform: built on the building computer's, a self-contained program for Alpine's musl
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:11.0 AS relay
+ARG TARGETARCH
+WORKDIR /src
+COPY Directory.Build.props ./
+COPY src/Nova68.Relay src/Nova68.Relay
+RUN case "$TARGETARCH" in arm64) rid=linux-musl-arm64 ;; *) rid=linux-musl-x64 ;; esac \
+ && dotnet publish src/Nova68.Relay -c Release -r $rid --self-contained -p:PublishTrimmed=true -p:DebugType=none -o /relay
+
 FROM caddy:2-alpine
+# (what .NET wants of Alpine: its C++ library, and OpenSSL for TLS)
+RUN apk add --no-cache libstdc++ libgcc libssl3 ca-certificates
 COPY docker/Caddyfile /etc/caddy/Caddyfile
+COPY docker/start.sh /start.sh
 COPY --from=build /out/wwwroot /srv/nova68
+COPY --from=relay /relay /relay
 EXPOSE 8068
+CMD ["/bin/sh", "/start.sh"]

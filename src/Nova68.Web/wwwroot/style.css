@@ -132,6 +132,25 @@ button.overlay:disabled .play { opacity: 0.3; }
 #tools button:hover { border-color: var(--accent); }
 #tools button[aria-pressed="false"] { color: var(--dim); }
 
+#net-ask {
+  max-width: 460px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 18px 20px 16px;
+}
+#net-ask::backdrop { background: rgb(0 0 0 / 0.5); }
+#net-ask h2 { margin: 0 0 8px; font-size: 17px; color: var(--accent); }
+#net-ask p { margin: 0 0 10px; white-space: pre-line; }
+#net-ask .net-how { color: var(--dim); font-size: 13px; }
+#net-ask form { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+#net-ask button {
+  font: inherit; color: var(--text); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 5px; padding: 5px 14px; cursor: pointer;
+}
+#net-ask button[value="0"] { color: var(--accent-text); background: var(--accent); border-color: var(--accent); }
+
 #status { min-height: 1.55em; margin: 8px 0 0; color: var(--dim); white-space: pre-line; }
 #status.error { color: #ff8a7a; }
 

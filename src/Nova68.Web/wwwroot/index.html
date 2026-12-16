@@ -48,6 +48,17 @@
 
     <p id="status" role="status"></p>
 
+    <dialog id="net-ask" aria-labelledby="net-title">
+      <h2 id="net-title">A connection</h2>
+      <p id="net-text"></p>
+      <p class="net-how">Through this site's server, which makes the connection for the page.</p>
+      <form method="dialog">
+        <button value="2">Don't Allow</button>
+        <button value="1">Always Allow</button>
+        <button value="0" autofocus>Allow</button>
+      </form>
+    </dialog>
+
     <details id="crt-panel">
       <summary>CRT settings</summary>
       <div id="crt-sliders"></div>

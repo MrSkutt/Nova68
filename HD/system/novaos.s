@@ -438,6 +438,7 @@ main:   bsr     cpu_sleep                       ; (the frame's work done: each s
         include "novaos/config.s"                  ; novaos.cfg: the windows kept between programs
         include "novaos/pointer.s"                 ; the pointer, a sprite
         include "novaos/dock.s"                    ; the Dock
+        include "novaos/app_names.s"               ; the Apps menu's names, from the apps' titles
         include "novaos/texts.s"                   ; texts, menus and tables
         data
 palette:    incbin  "palette.bin"

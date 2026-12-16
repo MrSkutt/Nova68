@@ -386,6 +386,49 @@ public sealed unsafe class MachineWindow : IDisposable
     /// <summary>Hides the window (while what was recorded is saved, at the end).</summary>
     public void Hide() => SDL_HideWindow(_window);
 
+    /// <summary>
+    /// Asks the person, in a box of the system's own over the window, and waits: the button chosen
+    /// (its number in <paramref name="buttons"/>), or <paramref name="escape"/> when it is closed.
+    /// Return chooses <paramref name="enter"/>.
+    /// </summary>
+    public int Ask(string title, string text, string[] buttons, int enter, int escape)
+    {
+        var strings = new List<nint>();
+        nint Utf8(string s)
+        {
+            var p = System.Runtime.InteropServices.Marshal.StringToCoTaskMemUTF8(s);
+            strings.Add(p);
+            return p;
+        }
+        try
+        {
+            var data = stackalloc SDL_MessageBoxButtonData[buttons.Length];
+            for (var i = 0; i < buttons.Length; i++)
+            {
+                // (listed right to left, as macOS shows a box's buttons: the first on the right)
+                var flags = (SDL_MessageBoxButtonFlags)0;
+                if (i == enter) flags |= SDL_MessageBoxButtonFlags.SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT;
+                if (i == escape) flags |= SDL_MessageBoxButtonFlags.SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
+                data[i] = new SDL_MessageBoxButtonData { flags = flags, buttonID = i, text = (byte*)Utf8(buttons[i]) };
+            }
+            var box = new SDL_MessageBoxData
+            {
+                flags = SDL_MessageBoxFlags.SDL_MESSAGEBOX_WARNING | SDL_MessageBoxFlags.SDL_MESSAGEBOX_BUTTONS_RIGHT_TO_LEFT,
+                window = _window,
+                title = (byte*)Utf8(title),
+                message = (byte*)Utf8(text),
+                numbuttons = buttons.Length,
+                buttons = data,
+            };
+            var chosen = escape;
+            return SDL_ShowMessageBox(&box, &chosen) && chosen >= 0 && chosen < buttons.Length ? chosen : escape;
+        }
+        finally
+        {
+            foreach (var p in strings) System.Runtime.InteropServices.Marshal.FreeCoTaskMem(p);
+        }
+    }
+
     private void CheckNotice()
     {
         var now = _clock.Elapsed.TotalSeconds;
