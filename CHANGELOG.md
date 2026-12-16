@@ -5,6 +5,7 @@
 ### The machine
 
 - Rewinding: hold F8 (on the web page the ⏪ Rewind button, or F8) and the machine goes back in time, twice as fast as it went, up to a minute; let go and it carries on from there exactly as it would have. A point every four frames holds only the RAM's pages that changed since the one before (the CPU core marks the 4 KB pages it writes, as do the blitter, the sound's tap and the host's calls) and the chips' state, so it costs a few tenths of a millisecond a frame. `Rewind` in Nova68.Core, for any host.
+- A state (rewinding's points, F5's) no longer walks into what the computer does for the machine: a page the Browser is fetching (its task and cancelling, which went round for ever: a stack overflow) and connections are left out. A page being fetched when the machine goes back is answered as not fetched, and rewinding that cannot keep a part turns itself off instead of stopping the machine. States saved before this are refused as another version's.
 - Saved states on the web page: **Save state** and **Load state**, one state for what runs (NovaOS, an example, a program opened), kept in the browser. Saving a state is faster on the computer too.
 
 ### NovaOS and its apps

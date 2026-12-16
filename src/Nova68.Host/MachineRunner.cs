@@ -225,7 +225,8 @@ public static class MachineRunner
                 {
                     rewindTick = tick;
                     var more = rewind.Back();
-                    window.ShowNotice(more ? $"rewinding: {rewind.Seconds:0.0} s left" : "as far back as it goes", 2);
+                    window.ShowNotice(rewind.Stopped is { } why ? $"rewinding is off: {why}"
+                        : more ? $"rewinding: {rewind.Seconds:0.0} s left" : "as far back as it goes", 2);
                     window.Present(machine.Screen, machine.Video.ScreenWidth, machine.Video.ScreenHeight);
                     debugger?.StateLoaded();
                 }

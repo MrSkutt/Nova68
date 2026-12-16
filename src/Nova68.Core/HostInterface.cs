@@ -1444,9 +1444,10 @@ public sealed class HostInterface : IDevice, IDisposable
         return (current & ~mask) | ((value << shift) & mask);
     }
 
-    /// <summary>For a saved state: each open file's name, how it was opened and where in it.</summary>
+    /// <summary>For a saved state: each open file's name, how it was opened and where in it; and whether a page is being fetched.</summary>
     public void SaveFiles(BinaryWriter w)
     {
+        w.Write(_netTask is not null);
         for (var i = 1; i < _files.Length; i++)
         {
             var f = _files[i];
@@ -1465,6 +1466,15 @@ public sealed class HostInterface : IDevice, IDisposable
     /// </summary>
     public void LoadFiles(BinaryReader r)
     {
+        // A page is fetched by the computer, not the machine: one being fetched in the state, and no
+        // longer, is answered as not fetched (the program waits for it); one fetched since is let go
+        var fetching = r.ReadBoolean();
+        if (!fetching)
+        {
+            _netCancel?.Cancel();
+            _netTask = null;
+        }
+        else _netTask ??= Task.FromException<NetPage>(new IOException("The machine went back to while it was being fetched: fetch it again."));
         CloseAll();
         for (var i = 1; i < _files.Length; i++)
         {

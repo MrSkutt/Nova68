@@ -58,15 +58,28 @@ public sealed class Rewind
     /// <summary>Pages found changed that no one marked (with <see cref="Verify"/>).</summary>
     public int Untracked { get; private set; }
 
+    /// <summary>
+    /// Why rewinding stopped (a part of the machine it could not keep: the machine runs on without it),
+    /// or null while it goes on. <see cref="Clear"/> tries again.
+    /// </summary>
+    public string? Stopped { get; private set; }
+
     /// <summary>A frame was run: every <see cref="FramesApart"/> frames a point is kept.</summary>
     public void Frame()
     {
-        if (++_since >= FramesApart) Take();
+        if (Stopped is not null || ++_since < FramesApart) return;
+        try { Take(); }
+        catch (Exception e) when (e is InvalidOperationException or InvalidDataException or NotSupportedException or ArgumentException)
+        {
+            Clear();
+            Stopped = e.Message;
+        }
     }
 
     /// <summary>Forgets what is kept (the next frame starts anew).</summary>
     public void Clear()
     {
+        Stopped = null;
         _points.Clear();
         _big.Clear();
         Array.Clear(_shadow);
@@ -183,7 +196,7 @@ public sealed class Rewind
 
     private void Load(Point point)
     {
-        _m.LoadChips(point.Chips, []);
+        _m.LoadChips(point.Chips, _big.Select(b => b.Array));
         _m.Bus.Written.Clear();         // (what LoadChips wrote is as the point has it)
         _since = 0;
     }
