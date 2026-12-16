@@ -488,6 +488,14 @@ HOST_PICREAD    equ     43              ; ARG0 = a picture of the Atari ST's or 
                                         ;   much as fits), its whole length; ERR_NOT_PICTURE if it is none.
                                         ;   ARG3 = 1: an .n68i of its own palette (and a CRNG block of
                                         ;   its colour cycling) if it has one, else the PNG
+HOST_NETSTATE   equ     44              ; ARG0 = a connection's handle (HOST_OPEN of tcp://host:port or
+                                        ;   tls://host:port) → its state << 24 | the bytes that have come and
+                                        ;   are not read: NET_CONNECTING, NET_OPEN, NET_CLOSED (the other end
+                                        ;   closed it; what it sent can still be read); an error if it failed
+NET_CONNECTING  equ     0               ; (HOST_NETSTATE's top byte: still being made)
+NET_OPEN        equ     1               ; (made: READ gives what has come, 0 if nothing has)
+NET_CLOSED      equ     2               ; (closed at the other end: READ gives ERR_CLOSED once all is read)
+NET_ANYCERT     equ     1               ; (HOST_OPEN's mode for tls://: any certificate trusted, as Gemini's)
 PRN_LANDSCAPE   equ     16              ; (HOST_PRNPAPER: its pages turned, landscape)
 PRN_SOUND       equ     (64+(8192*4))
 ARC_ENTRY       equ     128             ; an entry: size.l (−1 a folder), time.l (as DIRINFO's), packed.l,
@@ -507,7 +515,8 @@ ERR_BAD_CMD     equ     -8
 ERR_EXISTS      equ     -9              ; MKDIR, RENAME, COPY: the new path is taken
 ERR_BUILD       equ     -10             ; HOST_BUILT: the source has errors
 ERR_NOT_SAME    equ     -11             ; HOST_TRACKSONG in place: the song there is laid out otherwise
-ERR_NO_NET      equ     -12             ; HOST_NETGET: no net to reach from here (in a web browser)
+ERR_NO_NET      equ     -12             ; HOST_NETGET, OPEN of tcp://: no net to reach from here (in a web browser)
+ERR_CLOSED      equ     -13             ; HOST_READ, WRITE: the connection is closed at the other end, all read
 ERR_NOT_PROGRAM equ     -20             ; from the ROM: not a runnable .n68 program
 ERR_TOO_BIG     equ     -21             ; from the ROM: the program does not fit in RAM
 ERR_NOT_SONG    equ     -22             ; from the ROM, and HOST_SONG: not a song that can be played

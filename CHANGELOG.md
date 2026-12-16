@@ -18,6 +18,11 @@
 - NovaOS: an app's `APP_POPUP|APP_REDRAW` opens its menu: drawing the window again no longer lost the menu's items.
 - To Do sees its file changed on the drive while its window is in front (each second, nothing being typed) and reads it again, instead of writing its old list over it later; a task added with no row chosen goes at the end of the first part.
 
+### The net
+
+- Connections over the net for every program: HOST_OPEN of `tcp://host:port` or `tls://host:port` gives a handle as a file's, read and written with HOST_READ and HOST_WRITE, which never wait (READ gives what has come, 0 when nothing has; −13 `ERR_CLOSED` once the other end has closed it and all is read). The host does TLS's encryption (mode `NET_ANYCERT` trusts a certificate signed by itself, as Gemini's); HOST_NETSTATE says whether it is being made, open or closed, and how many bytes wait; CLOSE sends what is left first. A program can now speak IRC, telnet or Gemini itself, without the emulator knowing the protocol.
+- Basic: `OPEN NET n, "tls://host:port"`, `PRINT #n` (its lines ending in CR LF), `INPUT #n` (waits for a whole line), `LOC(n)` (the bytes that have come; a file's place in it) and `EOF(n)` (closed and all read).
+
 ## 0.7.0 (preview)
 
 A printer, watched and heard: a 9-pin dot matrix printer that prints into PDFs on green-bar, white or laser paper, upright or sideways, from the editor, To Do, the terminal, Paint (in colour too), Basic and its apps, its paper coming up out of it in the Printer with its sound after a real one's. A browser for Gemini, Gopher and FTP, archives, a mixer, a tracker in NovaOS, a To Do list and a calendar with events, two games, the YM2149 and SNDH songs, SID songs closer to the chip, and a server drive for the browser version.

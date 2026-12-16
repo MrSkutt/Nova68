@@ -1,0 +1,251 @@
+using System.Net.Security;
+using System.Net.Sockets;
+
+namespace Nova68.Core;
+
+/// <summary>Where a connection is: HOST_NETSTATE gives it in its top byte.</summary>
+public enum NetLinkState
+{
+    /// <summary>Still being made: what is written waits, nothing has come.</summary>
+    Connecting = 0,
+    /// <summary>Made: bytes go both ways.</summary>
+    Open = 1,
+    /// <summary>The other end has closed it: what came before can still be read.</summary>
+    Closed = 2,
+    /// <summary>It could not be made, or broke: <see cref="INetLink.Error"/> says why.</summary>
+    Failed = 3,
+}
+
+/// <summary>
+/// A connection over the net that a program opened (HOST_OPEN of tcp:// or tls://). Nothing here waits:
+/// what has come is read, what is written is sent while the program goes on.
+/// </summary>
+public interface INetLink : IDisposable
+{
+    NetLinkState State { get; }
+
+    /// <summary>Why it failed, as the host's errors (ERR_NOT_FOUND, ERR_ACCESS, ERR_IO); 0 while it has not.</summary>
+    int Error { get; }
+
+    /// <summary>The bytes that have come and are not read yet.</summary>
+    int Waiting { get; }
+
+    /// <summary>As much of what has come as fits → how much; 0 when nothing has.</summary>
+    int Read(Span<byte> into);
+
+    /// <summary>Bytes to send → how many it took (fewer when much is still waiting to go).</summary>
+    int Write(ReadOnlySpan<byte> bytes);
+}
+
+/// <summary>Makes connections for programs. Set on <see cref="HostInterface.Links"/> by the host; null where there is no net.</summary>
+public interface INetLinks
+{
+    /// <summary>A connection to <paramref name="host"/>'s port, being made; with TLS the host does the encryption,
+    /// trusting any certificate when asked (as Gemini's own, signed by themselves).</summary>
+    INetLink Connect(string host, int port, bool tls, bool anyCertificate);
+}
+
+/// <summary>TCP connections, with TLS when asked, made from the computer the machine runs on.</summary>
+public sealed class NetLinks : INetLinks
+{
+    public INetLink Connect(string host, int port, bool tls, bool anyCertificate) => new TcpLink(host, port, tls, anyCertificate);
+}
+
+/// <summary>
+/// One TCP connection: made, read and written on tasks of its own. What comes is kept (up to
+/// <see cref="InMax"/>: past that it is not read, so the other end waits); what is written is kept
+/// until sent (up to <see cref="OutMax"/>). Closing it sends what is left first.
+/// </summary>
+public sealed class TcpLink : INetLink
+{
+    public const int InMax = 64 << 10;
+    public const int OutMax = 64 << 10;
+    private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(5);
+
+    private readonly object _lock = new();
+    private readonly Queue<byte> _in = new();
+    private readonly Queue<byte> _out = new();
+    private readonly SemaphoreSlim _roomIn = new(0), _toSend = new(0);
+    private readonly CancellationTokenSource _cancel = new();
+    private NetLinkState _state = NetLinkState.Connecting;
+    private int _error;
+    private bool _closing;
+
+    public TcpLink(string host, int port, bool tls, bool anyCertificate) =>
+        _ = Task.Run(() => Run(host, port, tls, anyCertificate));
+
+    public NetLinkState State { get { lock (_lock) return _state; } }
+    public int Error { get { lock (_lock) return _error; } }
+    public int Waiting { get { lock (_lock) return _in.Count; } }
+
+    public int Read(Span<byte> into)
+    {
+        int n;
+        lock (_lock)
+        {
+            n = Math.Min(into.Length, _in.Count);
+            for (var i = 0; i < n; i++) into[i] = _in.Dequeue();
+        }
+        if (n > 0) _roomIn.Release();
+        return n;
+    }
+
+    public int Write(ReadOnlySpan<byte> bytes)
+    {
+        int n;
+        lock (_lock)
+        {
+            if (_state is NetLinkState.Closed or NetLinkState.Failed || _closing) return 0;
+            n = Math.Min(bytes.Length, OutMax - _out.Count);
+            for (var i = 0; i < n; i++) _out.Enqueue(bytes[i]);
+        }
+        if (n > 0) _toSend.Release();
+        return n;
+    }
+
+    /// <summary>Closed: what is still to be sent goes first (for a few seconds at most).</summary>
+    public void Dispose()
+    {
+        lock (_lock)
+        {
+            if (_closing) return;
+            _closing = true;
+        }
+        _toSend.Release();
+        _roomIn.Release();
+        _cancel.CancelAfter(CloseTimeout);
+    }
+
+    private void Fail(int error)
+    {
+        lock (_lock)
+        {
+            if (_state is NetLinkState.Failed or NetLinkState.Closed) return;
+            _state = NetLinkState.Failed;
+            _error = error;
+        }
+    }
+
+    private async Task Run(string host, int port, bool tls, bool anyCertificate)
+    {
+        var cancel = _cancel.Token;
+        using var tcp = new TcpClient();
+        Stream stream;
+        try
+        {
+            using (var connecting = CancellationTokenSource.CreateLinkedTokenSource(cancel))
+            {
+                connecting.CancelAfter(ConnectTimeout);
+                await tcp.ConnectAsync(host, port, connecting.Token);
+                tcp.NoDelay = true;
+                stream = tcp.GetStream();
+                if (tls)
+                {
+                    var ssl = new SslStream(stream, false, anyCertificate ? (_, _, _, _) => true : null);
+                    await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = host }, connecting.Token);
+                    stream = ssl;
+                }
+            }
+        }
+        catch (SocketException e) when (e.SocketErrorCode is SocketError.HostNotFound or SocketError.NoData
+                                                            or SocketError.ConnectionRefused or SocketError.HostUnreachable
+                                                            or SocketError.NetworkUnreachable)
+        {
+            Fail(HostInterface.ErrNotFound);                // no such computer, or none answering on that port
+            return;
+        }
+        catch (System.Security.Authentication.AuthenticationException)
+        {
+            Fail(HostInterface.ErrAccess);                  // its certificate is not one to trust
+            return;
+        }
+        catch (Exception)
+        {
+            Fail(HostInterface.ErrIo);                      // it took too long, or broke on the way
+            return;
+        }
+
+        await using (stream)
+        {
+            lock (_lock)
+            {
+                if (_state == NetLinkState.Connecting) _state = NetLinkState.Open;
+            }
+            var reading = Reading(stream, cancel);
+            await Sending(stream, cancel);
+            if (!reading.IsCompleted)
+            {
+                try { tcp.Client.Shutdown(SocketShutdown.Send); } catch (Exception) { }
+                _cancel.Cancel();
+            }
+            try { await reading; } catch (Exception) { }
+        }
+    }
+
+    // What comes kept, until there is no room (the other end then waits) or it ends
+    private async Task Reading(Stream stream, CancellationToken cancel)
+    {
+        var buffer = new byte[4096];
+        try
+        {
+            while (true)
+            {
+                int room;
+                lock (_lock)
+                {
+                    if (_closing) return;
+                    room = InMax - _in.Count;
+                }
+                if (room == 0)
+                {
+                    await _roomIn.WaitAsync(cancel);
+                    continue;
+                }
+                var n = await stream.ReadAsync(buffer.AsMemory(0, Math.Min(room, buffer.Length)), cancel);
+                lock (_lock)
+                {
+                    if (n == 0)
+                    {
+                        if (_state == NetLinkState.Open) _state = NetLinkState.Closed;
+                        break;
+                    }
+                    for (var i = 0; i < n; i++) _in.Enqueue(buffer[i]);
+                }
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception) { Fail(HostInterface.ErrIo); }
+        _toSend.Release();                                  // (the sending sees it ended)
+    }
+
+    // What is written sent, until it is closed and all has gone, or the connection ends
+    private async Task Sending(Stream stream, CancellationToken cancel)
+    {
+        var buffer = new byte[4096];
+        try
+        {
+            while (true)
+            {
+                int n;
+                bool closing;
+                lock (_lock)
+                {
+                    n = Math.Min(buffer.Length, _out.Count);
+                    for (var i = 0; i < n; i++) buffer[i] = _out.Dequeue();
+                    closing = _closing;
+                    if (n == 0 && (closing || _state != NetLinkState.Open)) return;
+                }
+                if (n == 0)
+                {
+                    await _toSend.WaitAsync(cancel);
+                    continue;
+                }
+                await stream.WriteAsync(buffer.AsMemory(0, n), cancel);
+                await stream.FlushAsync(cancel);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception) { Fail(HostInterface.ErrIo); }
+    }
+}
