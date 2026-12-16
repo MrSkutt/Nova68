@@ -18,6 +18,7 @@
     apps/help_icon.bin       Help's
     apps/browser_icon.bin    the browser's
     apps/irc_icon.bin        IRC's
+    apps/term_icon.bin       Term's
     apps/archives_icon.bin   Archives'
     apps/deepfield_icon.bin  Deep Field's
     apps/stardust_icon.bin   Stardust's
@@ -488,6 +489,21 @@ def icon_irc():
         p.rect(x - 1, 19, 2, 2, 'spin0')
     return p.outline()
 
+def icon_term():
+    """Term, an app: a monitor of the time, a BBS's coloured blocks on its dark screen, a cursor."""
+    p = Pic(32, 32)
+    p.rrect(2, 3, 28, 22, 3, 'metal2')
+    p.rrect(4, 5, 24, 17, 2, 'black')
+    for x, c in ((6, 'bas'), (10, 'sun'), (14, 'hill'), (18, 'sky'), (22, 'mus')):
+        p.rect(x, 7, 4, 3, c)
+    for x in range(6, 26, 2):
+        p.put(x, 12, 'line')
+    p.rect(6, 15, 8, 1, 'led'); p.rect(15, 15, 3, 1, 'led')
+    p.rect(6, 18, 3, 2, 'page')
+    p.rect(11, 25, 10, 2, 'metal3')
+    p.rect(8, 27, 16, 2, 'metal2')
+    return p.outline()
+
 def icon_archives():
     """Archives, an app: a cardboard box, a band of tape over its top, files coming out."""
     p = Pic(32, 32)
@@ -846,6 +862,7 @@ open(os.path.join('apps', 'mixer_icon.bin'), 'wb').write(icon_mixer().flat())
 open(os.path.join('apps', 'help_icon.bin'), 'wb').write(icon_help().flat())
 open(os.path.join('apps', 'browser_icon.bin'), 'wb').write(icon_browser().flat())
 open(os.path.join('apps', 'irc_icon.bin'), 'wb').write(icon_irc().flat())
+open(os.path.join('apps', 'term_icon.bin'), 'wb').write(icon_term().flat())
 open(os.path.join('apps', 'archives_icon.bin'), 'wb').write(icon_archives().flat())
 open(os.path.join('apps', 'deepfield_icon.bin'), 'wb').write(icon_deepfield().flat())
 open(os.path.join('apps', 'stardust_icon.bin'), 'wb').write(icon_stardust().flat())
