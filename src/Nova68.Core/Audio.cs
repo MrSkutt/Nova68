@@ -115,6 +115,9 @@ public sealed partial class Audio : IDevice
     /// <summary>Gives the current position in the frame in samples (set by <see cref="Machine"/>).</summary>
     public Func<int>? Clock { get; set; }
 
+    /// <summary>Where the pages it writes (the tap's ring) are marked (the machine's <see cref="Bus.Written"/>).</summary>
+    public RamPages? Written { get; set; }
+
     public Audio(byte[] ram, int sampleRate = DefaultSampleRate)
     {
         _ram = ram;

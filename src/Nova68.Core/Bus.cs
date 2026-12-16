@@ -23,6 +23,9 @@ public sealed class Bus
     public byte[] Ram { get; } = GC.AllocateArray<byte>((int)MemoryMap.RamSize, pinned: true);
     public byte[] Rom { get; } = GC.AllocateArray<byte>((int)MemoryMap.RomSize, pinned: true);
 
+    /// <summary>The RAM's pages written since they were last looked at (for rewinding).</summary>
+    public RamPages Written { get; } = new();
+
     public void Attach(uint baseAddress, IDevice device)
     {
         if (baseAddress < MemoryMap.IoBase || (baseAddress & (MemoryMap.IoBlockSize - 1)) != 0)
@@ -71,6 +74,7 @@ public sealed class Bus
         if (address <= MemoryMap.RamSize - (uint)size)
         {
             BigEndianMemory.Write(Ram, (int)address, value, size);
+            Written.Touch(address, size);
             return;
         }
 
@@ -78,6 +82,40 @@ public sealed class Bus
             WriteIo(address, value, size);
 
         // ROM and unused areas ignore writes.
+    }
+}
+
+/// <summary>
+/// The RAM's pages that were written since they were last looked at, a byte for each 4 KB page:
+/// set by the CPU core in C as it writes, and by what else writes the RAM (the blitter, the sound's
+/// tap, the host's calls) with <see cref="Touch"/>. <see cref="All"/>: all of it may have changed (a
+/// state loaded, a hard reset). Rewinding (<see cref="Rewind"/>) looks only at those pages.
+/// </summary>
+public sealed class RamPages
+{
+    public const int Shift = 12;
+    public const int Size = 1 << Shift;
+    public const int Count = (int)(MemoryMap.RamSize >> Shift);
+
+    /// <summary>A byte a page, non-zero when written (pinned: the CPU core in C sets them).</summary>
+    public byte[] Map { get; } = GC.AllocateArray<byte>(Count, pinned: true);
+
+    /// <summary>All of the RAM may have changed.</summary>
+    public bool All { get; set; }
+
+    /// <summary>The bytes from <paramref name="address"/>, <paramref name="length"/> of them, written.</summary>
+    public void Touch(long address, long length)
+    {
+        if (length <= 0) return;
+        var first = Math.Max(0, address) >> Shift;
+        var last = Math.Min(MemoryMap.RamSize - 1, address + length - 1) >> Shift;
+        for (var p = first; p <= last; p++) Map[p] = 1;
+    }
+
+    public void Clear()
+    {
+        Array.Clear(Map);
+        All = false;
     }
 }
 

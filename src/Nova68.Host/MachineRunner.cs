@@ -91,6 +91,9 @@ public static class MachineRunner
         IRecording? recorder = null;
         var saving = new List<Task>();
         byte[]? state = null;                                   // the state F5 kept, for F9
+        var rewind = new Rewind(machine);                       // a point every few frames, for F8
+        var rewound = false;                                    // F8 was held: on from where it went back to
+        long rewindTick = 0;
 
         // F5, or the editor's debugger: the state kept, and in a file for the next time
         void SaveNow()
@@ -163,6 +166,7 @@ public static class MachineRunner
                     UseNovaOS(machine, full);
                     name = Path.GetFileNameWithoutExtension(full);
                     machine.Reset();
+                    rewind.Clear();
                     clock.Restart();
                     framesRun = 0;
                 }
@@ -207,6 +211,35 @@ public static class MachineRunner
                 window.SetProgramFrame(machine.Video.FrameMode);
             }
 
+            // F8 held: back a point every other frame (twice as fast as it went), silent
+            if (window.Rewinding && !paused)
+            {
+                var tick = (long)(clock.ElapsedTicks / frameTicks);
+                if (!rewound)
+                {
+                    rewound = true;
+                    rewindTick = tick;
+                    audio.Clear();
+                }
+                if (tick - rewindTick >= 2)
+                {
+                    rewindTick = tick;
+                    var more = rewind.Back();
+                    window.ShowNotice(more ? $"rewinding: {rewind.Seconds:0.0} s left" : "as far back as it goes", 2);
+                    window.Present(machine.Screen, machine.Video.ScreenWidth, machine.Video.ScreenHeight);
+                    debugger?.StateLoaded();
+                }
+                else
+                    Thread.Sleep(1);
+                continue;
+            }
+            if (rewound)
+            {
+                rewound = false;                                // on from here, without catching up
+                clock.Restart();
+                framesRun = 0;
+            }
+
             var due = (long)(clock.ElapsedTicks / frameTicks);
             if (due - framesRun > 4)
                 framesRun = due - 4;
@@ -216,6 +249,7 @@ public static class MachineRunner
             {
                 if (debugger is null) machine.RunFrame();
                 else if (!debugger.RunFrame()) break; // stopped at a breakpoint
+                rewind.Frame();
                 audio.Push(machine.Audio.FrameSamples);
                 recorder?.Add(machine.Screen, machine.Video.ScreenWidth, machine.Video.ScreenHeight,
                     machine.Audio.FrameSamples, window.Crt, window.Frame);

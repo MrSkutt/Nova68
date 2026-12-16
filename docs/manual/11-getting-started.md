@@ -165,6 +165,7 @@ The app is made for the computer the editor runs on. Exported from a downloaded 
 | Cmd+G / Ctrl+G | Starts a GIF, and stops it: an animated GIF in *Pictures/Nova 68* |
 | F5 | Saves the machine's state |
 | F9 | Goes back to the saved state |
+| F8 (held) | Rewinds: the machine goes back in time while it is held, up to a minute |
 | Cmd+Q / Ctrl+Q | Quit |
 
 Everything else, Esc included, goes to the program. The program's folder is the machine's drive: a program reads and writes files next to itself.
@@ -205,7 +206,15 @@ F5 saves the machine's state: everything in it at that moment, the CPU's registe
 
 The state is also kept in a file for the program (in `States` beside Nova 68's settings), so F9 goes back to it after the machine has been closed and started again. One state is kept for each program; F5 replaces it. In the editor the debugger's **Save state** and **Load state** do the same, also while the program is stopped in the middle of a frame.
 
-What is not in a state: the keys held now (they are as you hold them), and the files themselves (a file the program wrote after the state stays written; it is opened again where it was). A state saved by another version of Nova 68 is refused. On the web page F5 reloads the page, so states are for the machine on the computer.
+What is not in a state: the keys held now (they are as you hold them), and the files themselves (a file the program wrote after the state stays written; it is opened again where it was). A state saved by another version of Nova 68 is refused.
+
+On the web page **Save state** and **Load state** do the same (F5 reloads a web page). The state is kept in the browser, one for what runs: NovaOS, an example, or a program you opened, so it is there again the next time the page is opened.
+
+### Rewinding
+
+Hold F8 (on the web page also the **⏪ Rewind** button) and the machine goes back in time, twice as fast as it went, the picture with it; let go and it carries on from there, exactly as it would have: the jump that went wrong tried again, the moment before a crash looked at once more. It goes back up to a minute (less for a program that changes much of its memory every frame: what it keeps is at most 192 MB, 96 MB on the web page).
+
+The machine keeps a point every four frames. To keep it cheap, the CPU core marks the pages of memory it writes (4 KB each), as do the blitter and the host's calls, and a point holds only the pages that changed since the one before, with the chips' state: a few tenths of a millisecond a frame on a computer. What a program did outside the machine is not undone: a file it wrote stays written, a connection over the net is closed, and a sound the host decodes itself (an MP3 in the player) plays on from where it was.
 
 ## NovaOS
 

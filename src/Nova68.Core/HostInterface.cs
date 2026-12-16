@@ -117,6 +117,17 @@ public sealed class HostInterface : IDevice, IDisposable
         Sounds = new HostSounds(ram);
     }
 
+    /// <summary>Where the pages it writes into the program's memory are marked (the machine's <see cref="Bus.Written"/>).</summary>
+    public RamPages? Written
+    {
+        get => _written;
+        set => _written = Sounds.Written = value;
+    }
+    private RamPages? _written;
+
+    // The program's memory from there, so many bytes, written by a call (rewinding looks at those pages)
+    private void Wrote(long address, long length) => _written?.Touch(address, length);
+
     /// <summary>The folder mounted as a drive, or null.</summary>
     public string? Root => _root;
 
@@ -264,6 +275,7 @@ public sealed class HostInterface : IDevice, IDisposable
             if (soundBuffer > _ram.Length - total) return ErrBadArgument;
             Sounds.Open(_printout.Sound(), _ram.AsSpan((int)soundBuffer, HostSounds.HeaderSize));
             Array.Clear(_ram, (int)soundBuffer + HostSounds.HeaderSize, total - HostSounds.HeaderSize);
+            Wrote(soundBuffer, total);
         }
         return (int)Math.Min(_printout.Duration * 1000, int.MaxValue);
     }
@@ -278,6 +290,7 @@ public sealed class HostInterface : IDevice, IDisposable
         var view = new byte[w * h];
         printout.View(view, w, h, t);
         for (var y = 0; y < h; y++) view.AsSpan(y * w, w).CopyTo(_ram.AsSpan((int)pixels + y * line));
+        Wrote(pixels, (long)line * (h - 1) + w);
         var done = t >= printout.Duration - 0.005;
         var sheet = printout.Scroll > 0 ? printout.SheetInView(w, h, t) : done ? printout.Pages : printout.PageAt(t);
         return sheet << 16 | (done ? 0x8000 : 0);
@@ -313,6 +326,7 @@ public sealed class HostInterface : IDevice, IDisposable
             var e = entries[i];
             var at = (int)buffer + i * ArcEntrySize;
             _ram.AsSpan(at, ArcEntrySize).Clear();
+            Wrote(at, ArcEntrySize);
             BinaryPrimitives.WriteInt32BigEndian(_ram.AsSpan(at), e.IsFolder ? -1 : (int)Math.Clamp(e.Size, -1, int.MaxValue));
             var local = e.Time > DateTime.UnixEpoch ? (long)(e.Time.ToLocalTime() - DateTime.UnixEpoch).TotalSeconds : 0;
             BinaryPrimitives.WriteUInt32BigEndian(_ram.AsSpan(at + 4), (uint)Math.Clamp(local, 0, uint.MaxValue));
@@ -489,6 +503,7 @@ public sealed class HostInterface : IDevice, IDisposable
         }
         bytes.CopyTo(_ram.AsSpan((int)_netBuffer));
         _ram[_netBuffer + bytes.Length] = 0;
+        Wrote(_netBuffer, bytes.Length + 1);
         return page.Kind switch { NetPageKind.Input => 2, NetPageKind.File => 3, NetPageKind.Secret => 4, _ => 0 };
     }
 
@@ -544,6 +559,7 @@ public sealed class HostInterface : IDevice, IDisposable
         if (buffer > _ram.Length || size < bytes.Length + 1 || size > _ram.Length - buffer) return 0;
         bytes.CopyTo(_ram.AsSpan((int)buffer));
         _ram[buffer + bytes.Length] = 0;
+        Wrote(buffer, bytes.Length + 1);
         return 0;
     }
 
@@ -571,6 +587,7 @@ public sealed class HostInterface : IDevice, IDisposable
         catch (Exception e) when (e is FormatException or InvalidDataException or System.Text.Json.JsonException) { image = null; }
         if (image is null) return ErrNotSong;
         Array.Copy(image, 0, _ram, buffer, Math.Min(image.Length, (int)size));
+        Wrote(buffer, Math.Min(image.Length, (int)size));
         return image.Length;
     }
 
@@ -591,6 +608,7 @@ public sealed class HostInterface : IDevice, IDisposable
         }
         catch (Exception e) when (e is InvalidDataException or IndexOutOfRangeException or ArgumentException) { return ErrNotPicture; }
         Array.Copy(png, 0, _ram, buffer, Math.Min(png.Length, (int)size));
+        Wrote(buffer, Math.Min(png.Length, (int)size));
         return png.Length;
     }
 
@@ -633,6 +651,7 @@ public sealed class HostInterface : IDevice, IDisposable
             && (song.Length > size || !song.AsSpan(0, TrackSameHeader).SequenceEqual(_ram.AsSpan((int)buffer, TrackSameHeader))))
             return ErrNotSame;
         Array.Copy(song, 0, _ram, buffer, Math.Min(song.Length, (int)size));
+        Wrote(buffer, Math.Min(song.Length, (int)size));
         return song.Length;
     }
 
@@ -650,6 +669,7 @@ public sealed class HostInterface : IDevice, IDisposable
         if (Resolve(path) is not { } full) return ErrAccess;
         if (!System.IO.File.Exists(full)) return ErrNotFound;
         if (!TrackRoomAt(imageAddress)) return ErrBadArgument;
+        Wrote(imageAddress, TrackRoom);
         try { return Tracks!.TakeInstruments(_ram.AsSpan((int)imageAddress, TrackRoom), full); }
         catch (Exception e) when (e is FormatException or IOException or System.Text.Json.JsonException) { return ErrNotSong; }
     }
@@ -670,6 +690,7 @@ public sealed class HostInterface : IDevice, IDisposable
         if (TrackLength(imageAddress) is var length && length == 0) return ErrBadArgument;
         if (block > _ram.Length - (uint)InstBlock) return ErrBadArgument;
         var image = _ram.AsSpan((int)imageAddress, length);
+        Wrote(block, InstBlock);
         try { Tracks!.GetInstrument(image, (int)number, _ram.AsSpan((int)block, InstBlock), TrackFolder(image), _root); }
         catch (Exception e) when (e is FormatException or ArgumentException or System.Text.Json.JsonException) { return ErrBadArgument; }
         return 0;
@@ -683,6 +704,7 @@ public sealed class HostInterface : IDevice, IDisposable
         {
             var settings = _ram.AsSpan((int)block, InstBlock).ToArray();      // (the block may lie in the image's room)
             var room = _ram.AsSpan((int)imageAddress, TrackRoom);
+            Wrote(imageAddress, TrackRoom);
             return Tracks!.SetInstrument(room, (int)number, settings, TrackFolder(room), _root);
         }
         catch (Exception e) when (e is FormatException or ArgumentException or System.Text.Json.JsonException) { return ErrBadArgument; }
@@ -707,6 +729,7 @@ public sealed class HostInterface : IDevice, IDisposable
         while (n > 0 && n < bytes.Length && (bytes[n] & 0xC0) == 0x80) n--;      // (not inside a letter)
         bytes.AsSpan(0, n).CopyTo(_ram.AsSpan((int)buffer));
         _ram[buffer + n] = 0;
+        Wrote(buffer, n + 1);
         return bytes.Length;
     }
 
@@ -887,6 +910,7 @@ public sealed class HostInterface : IDevice, IDisposable
         while (Encoding.UTF8.GetByteCount(name) > DirEntrySize - 9) name = name.EndsWith('/') ? name[..^2] + "/" : name[..^1];
         var at = (int)buffer;
         BinaryPrimitives.WriteInt32BigEndian(_ram.AsSpan(at), (int)Math.Clamp(size, -1, int.MaxValue));
+        Wrote(at, 8);
         var local = (long)(time.ToLocalTime() - DateTime.UnixEpoch).TotalSeconds;   // the clock on the wall, as TIME gives it
         BinaryPrimitives.WriteUInt32BigEndian(_ram.AsSpan(at + 4), (uint)Math.Clamp(local, 0, uint.MaxValue));
         return WriteString(name, buffer + 8, DirEntrySize - 8);
@@ -925,6 +949,7 @@ public sealed class HostInterface : IDevice, IDisposable
             _ram[buffer + 2] = (byte)now.Month;
             _ram[buffer + 3] = (byte)now.Day;
             _ram[buffer + 4] = (byte)now.DayOfWeek;
+            Wrote(buffer, 5);
         }
         return now.Hour << 16 | now.Minute << 8 | now.Second;
     }
@@ -1064,6 +1089,7 @@ public sealed class HostInterface : IDevice, IDisposable
     {
         if (buffer > _ram.Length || size > _ram.Length - buffer) return ErrBadArgument;
         Array.Copy(Clipboard, 0, _ram, buffer, Math.Min(Clipboard.Length, (int)size));
+        Wrote(buffer, Math.Min(Clipboard.Length, (int)size));
         return Clipboard.Length;
     }
 
@@ -1091,6 +1117,7 @@ public sealed class HostInterface : IDevice, IDisposable
             _lastSong = (full, time, tune, song);
         }
         Array.Copy(song, 0, _ram, buffer, Math.Min(song.Length, (int)size));
+        Wrote(buffer, Math.Min(song.Length, (int)size));
         return song.Length;
     }
 
@@ -1113,6 +1140,7 @@ public sealed class HostInterface : IDevice, IDisposable
         }
         Sounds.Open(source, _ram.AsSpan((int)buffer, HostSounds.HeaderSize));
         Array.Clear(_ram, (int)buffer + HostSounds.HeaderSize, total - HostSounds.HeaderSize);
+        Wrote(buffer, total);
         return total;
     }
 
@@ -1170,6 +1198,7 @@ public sealed class HostInterface : IDevice, IDisposable
         _buildState = ErrBuild;
         var at = (int)_buildBuffer;
         BinaryPrimitives.WriteInt32BigEndian(_ram.AsSpan(at), failure.Line);
+        Wrote(at, 4);
         var text = failure.Text;
         while (Encoding.UTF8.GetByteCount(text) > BuildBufferSize - 5) text = text[..^1];
         WriteString(text.Length > 0 ? text : "?", _buildBuffer + 4, BuildBufferSize - 4);
@@ -1245,7 +1274,12 @@ public sealed class HostInterface : IDevice, IDisposable
     private int Transfer(uint handle, uint address, uint length, bool write)
     {
         if (length > int.MaxValue || address > _ram.Length || length > _ram.Length - address) return ErrBadArgument;
-        if (Link(handle) is { } link) return LinkTransfer(link, _ram.AsSpan((int)address, (int)length), write);
+        if (Link(handle) is { } link)
+        {
+            var moved = LinkTransfer(link, _ram.AsSpan((int)address, (int)length), write);
+            if (!write && moved > 0) Wrote(address, moved);
+            return moved;
+        }
         if (File(handle) is not { } f) return ErrBadHandle;
         if (write ? !f.CanWrite : !f.CanRead) return ErrAccess;
 
@@ -1259,6 +1293,7 @@ public sealed class HostInterface : IDevice, IDisposable
         var total = 0;
         while (total < span.Length && f.Read(span[total..]) is var n and > 0)
             total += n;
+        Wrote(address, total);
         return total;
     }
 
@@ -1391,6 +1426,7 @@ public sealed class HostInterface : IDevice, IDisposable
         if (size < bytes.Length + 1 || address > _ram.Length || size > _ram.Length - address) return ErrBadArgument;
         bytes.CopyTo(_ram.AsSpan((int)address));
         _ram[address + bytes.Length] = 0;
+        Wrote(address, bytes.Length + 1);
         return bytes.Length;
     }
 

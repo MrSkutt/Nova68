@@ -48,7 +48,9 @@ public sealed partial class Machine : IDisposable
         Video.Ram = Bus.Ram;
         Video.BeamPosition = () => _inFrame ? (double)CurrentCycle() / Timing.CyclesPerFrame : 0;
         Audio = new Audio(Bus.Ram, audioRate) { Clock = CurrentSample };
-        Blitter = new Blitter(Bus.Ram) { Clock = () => _cycleBase + CurrentCycle() };
+        Blitter = new Blitter(Bus.Ram) { Clock = () => _cycleBase + CurrentCycle(), Written = Bus.Written };
+        Audio.Written = Bus.Written;
+        Host.Written = Bus.Written;                 // (the pages they write marked, as the CPU's are: for rewinding)
         Blitter.Started += () => { if (_inExecute) Cpu.EndTimeslice(); };
         Blitter.Finished += () => System.Raise(BlitterLevel);
         Input.Event += () => System.Raise(InputLevel);
@@ -115,6 +117,7 @@ public sealed partial class Machine : IDisposable
     public void HardReset()
     {
         Array.Clear(Bus.Ram);
+        Bus.Written.All = true;
         Reset();
     }
 

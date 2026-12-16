@@ -57,6 +57,9 @@ public sealed class Blitter : IDevice
 
     public Blitter(byte[] ram) => _ram = ram;
 
+    /// <summary>Where the pages it writes are marked (the machine's <see cref="Bus.Written"/>).</summary>
+    public RamPages? Written { get; set; }
+
     public bool Busy { get; private set; }
 
     /// <summary>The CPU cycle at which the current operation is done.</summary>
@@ -180,6 +183,11 @@ public sealed class Blitter : IDevice
     private void Put(long address, int bpp, uint colour, bool blend, int alpha)
     {
         if (address < 0 || address + bpp > _ram.Length) return;
+        if (Written is { } written)
+        {
+            written.Map[address >> RamPages.Shift] = 1;
+            written.Map[(address + bpp - 1) >> RamPages.Shift] = 1;
+        }
         if (bpp == 1)
         {
             _ram[address] = (byte)colour;

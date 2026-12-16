@@ -5,7 +5,7 @@
 import { dotnet } from './_framework/dotnet.js';
 import { CrtView, LOOKS } from './crt.js';
 import { drawMonitor, MONITORS } from './monitor.js';
-import { openDrive, keep, forget, retry, clearDrive } from './drive.js';
+import { openDrive, keep, forget, retry, clearDrive, keepState, readState } from './drive.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('screen');
@@ -423,8 +423,25 @@ function tick(now) {
 }
 
 
+// Rewinding (its button or F8 held): back a point every other frame, the machine standing meanwhile
+let rewinding = false;
+let rewoundAt = 0;
+function rewindFrame(now) {
+  last = 0;                                               // (on from where it goes back to, nothing owed)
+  if (now - rewoundAt < 2 * frameMs - 1) return;
+  rewoundAt = now;
+  const left = nova.RewindStep();
+  say(left < 0 ? 'As far back as it goes.' : `Rewinding: ${left.toFixed(1)} s left`);
+}
+function rewind(on) {
+  if (rewinding === on || !running) return;
+  rewinding = on;
+  if (!on) say('');
+}
+
 function frame(now) {
   if (!running) return;
+  if (rewinding) return rewindFrame(now);
   if (last === 0 || now - last > 250) owed = frameMs;     // the first frame, or back from a hidden tab
   else owed += now - last;
   last = now;
@@ -475,6 +492,11 @@ const altGr = e => e.getModifierState?.('AltGraph') === true;
 const types = e => e.key.length === 1 && (altGr(e) || !e.ctrlKey && (mac || !e.altKey));
 
 window.addEventListener('keydown', e => {
+  if (e.code === 'F8' && running && !netAsk.open) {        // F8 held: rewinding
+    e.preventDefault();
+    rewind(true);
+    return;
+  }
   if (!forMachine(e)) return;
   const code = hid[e.code];
   if (code === undefined) return;
@@ -489,11 +511,13 @@ window.addEventListener('keydown', e => {
 });
 
 window.addEventListener('keyup', e => {
+  if (e.code === 'F8') return rewind(false);
   const code = hid[e.code];
   if (code !== undefined && running) nova.KeyUp(code);
 });
 
 window.addEventListener('blur', () => {
+  rewind(false);
   // Keys held when the page loses focus would stay down: let them all go
   if (running) for (const code of Object.values(hid)) nova.KeyUp(code);
 });
@@ -553,6 +577,40 @@ function pollPads() {
 
 $('examples').addEventListener('click', () => { if (running) { nova.ShowExamples(); say(''); focusScreen(); } });
 $('reset').addEventListener('click', e => { if (running) { nova.Reset(e.shiftKey); focusScreen(); } });
+// Rewind: held (its pointer kept, wherever it goes, until it is let go)
+const rewindButton = $('rewind');
+rewindButton.addEventListener('pointerdown', e => { try { rewindButton.setPointerCapture(e.pointerId); } catch { } rewind(true); });
+for (const kind of ['pointerup', 'pointercancel', 'lostpointercapture'])
+  rewindButton.addEventListener(kind, () => { rewind(false); focusScreen(); });
+rewindButton.addEventListener('contextmenu', e => e.preventDefault());
+// A saved state: one for what runs (NovaOS, an example, a program opened), kept in this browser
+$('save-state').addEventListener('click', async () => {
+  if (!running) return;
+  const name = nova.Running();
+  try {
+    await keepState(name, nova.SaveState());
+    say(`The state is saved: Load state goes back to it (${name}).`);
+  } catch (e) {
+    say(`The state could not be kept in this browser: ${e?.message ?? e}`, true);
+  }
+  focusScreen();
+});
+$('load-state').addEventListener('click', async () => {
+  if (!running) return;
+  const name = nova.Running();
+  try {
+    const kept = await readState(name);
+    if (!kept) say(`No state is saved yet for ${name}: Save state keeps one.`, true);
+    else {
+      const why = nova.LoadState(kept.data);
+      last = 0;                                           // (on from it, nothing owed)
+      say(why ? why : `Back to the state saved ${new Date(kept.time).toLocaleString()}.`, !!why);
+    }
+  } catch (e) {
+    say(`The saved state could not be read: ${e?.message ?? e}`, true);
+  }
+  focusScreen();
+});
 // Full screen. A computer and an iPad have the Fullscreen API; iPhone Safari gives a web page none,
 // so there the machine fills the screen by itself (pseudo-full) and a corner ✕ leaves it, since
 // there is no Esc on a touch screen. The ✕ shows in the real full screen too, for a touch iPad.

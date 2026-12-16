@@ -34,8 +34,8 @@ public sealed partial class Machine
             head.Write(Audio.SampleRate);
             head.Write(Bus.Ram.Length);
         }
-        using (var zip = new ZLibStream(output, CompressionLevel.Fastest, leaveOpen: true))
-        using (var w = new BinaryWriter(zip))
+        var body = new MemoryStream();
+        using (var w = new BinaryWriter(body, Encoding.UTF8, leaveOpen: true))
         {
             var cpu = Cpu.SaveState();
             w.Write(cpu.Length);
@@ -62,6 +62,8 @@ public sealed partial class Machine
             }
             w.Write(EndMark);
         }
+        using (var zip = new ZLibStream(output, CompressionLevel.Fastest, leaveOpen: true))
+            zip.Write(body.GetBuffer(), 0, (int)body.Length);  // (packed at once: a write at a time is slow)
         return output.ToArray();
     }
 
@@ -132,6 +134,7 @@ public sealed partial class Machine
         Host.LoadFiles(body);
         var ram = Bus.Ram;
         Array.Clear(ram);
+        Bus.Written.All = true;
         for (var n = body.ReadInt32(); n > 0; n--)
         {
             var p = body.ReadInt32();
@@ -140,6 +143,61 @@ public sealed partial class Machine
         }
         if (body.ReadInt32() != EndMark) throw new InvalidDataException("The state does not end where it should.");
         Video.Render(Bus.Ram, Screen);                           // the picture as it was
+    }
+
+    /// <summary>
+    /// The machine without its RAM, packed, for rewinding (<see cref="Rewind"/>): the CPU, the chips and
+    /// the open files; the large arrays of numbers (the sound's echoes) are not in it but added to
+    /// <paramref name="big"/>, in their order, for the rewinding to keep itself.
+    /// </summary>
+    internal byte[] SaveChips(List<Array> big)
+    {
+        var raw = _chipsRaw ??= new MemoryStream();
+        raw.SetLength(0);
+        using (var w = new BinaryWriter(raw, Encoding.UTF8, leaveOpen: true))
+        {
+            var cpu = Cpu.SaveState();
+            w.Write(cpu.Length);
+            w.Write(cpu);
+            w.Write(_inFrame);
+            w.Write(_stopped);
+            w.Write(_frameCycles);
+            w.Write(_carry);
+            w.Write(_sampleBase);
+            w.Write(_cycleBase);
+            var shared = new object[] { Bus.Ram, Bus.Rom };
+            foreach (var part in Parts) StateFields.Write(w, part, shared, big);
+            Host.SaveFiles(w);
+            w.Write(EndMark);
+        }
+        var output = new MemoryStream();
+        using (var zip = new ZLibStream(output, CompressionLevel.Fastest, leaveOpen: true))
+            zip.Write(raw.GetBuffer(), 0, (int)raw.Length);     // (packed at once: a write at a time is slow)
+        return output.ToArray();
+    }
+
+    private MemoryStream? _chipsRaw;
+
+    /// <summary>The chips as <see cref="SaveChips"/> kept them; the large arrays are the same ones, as the rewinding put them back.</summary>
+    internal void LoadChips(byte[] packed, List<Array> big)
+    {
+        var raw = new MemoryStream();
+        using (var zip = new ZLibStream(new MemoryStream(packed), CompressionMode.Decompress))
+            zip.CopyTo(raw);
+        raw.Position = 0;
+        using var r = new BinaryReader(raw);
+        Cpu.LoadState(r.ReadBytes(r.ReadInt32()));
+        _inFrame = r.ReadBoolean();
+        _stopped = r.ReadBoolean();
+        _frameCycles = r.ReadInt32();
+        _carry = r.ReadInt32();
+        _sampleBase = r.ReadInt64();
+        _cycleBase = r.ReadInt64();
+        var shared = new object[] { Bus.Ram, Bus.Rom };
+        foreach (var part in Parts) StateFields.Read(r, part, shared, big);
+        Host.LoadFiles(r);
+        if (r.ReadInt32() != EndMark) throw new InvalidDataException("The kept point does not end where it should.");
+        Video.Render(Bus.Ram, Screen);
     }
 
     // The chips whose state is saved field by field (the input is not: the keys held now count)
@@ -168,37 +226,45 @@ internal static class StateFields
 {
     private const BindingFlags Instance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
-    private static IEnumerable<FieldInfo> Fields(Type t) =>
-        t.GetFields(Instance).Where(f => !Skipped(f.FieldType)).OrderBy(f => f.MetadataToken);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, FieldInfo[]> s_fields = new();
+
+    // A type's fields as they are kept, in the order they are declared (looked up once a type)
+    private static FieldInfo[] Fields(Type t) =>
+        s_fields.GetOrAdd(t, static t => [.. t.GetFields(Instance).Where(f => !Skipped(f.FieldType)).OrderBy(f => f.MetadataToken)]);
 
     private static bool Skipped(Type t) =>
         typeof(Delegate).IsAssignableFrom(t) || t == typeof(FileStream) || t == typeof(FileStream[])
-        || t == typeof(Lock) || t == typeof(object) || t == typeof(HostSounds);
+        || t == typeof(Lock) || t == typeof(object) || t == typeof(HostSounds) || t == typeof(RamPages);
 
-    public static void Write(BinaryWriter w, object o, object[] shared)
+    /// <summary>An array of numbers this large (bytes) or more is left to <c>big</c> when one is given (rewinding, which compares it in pieces).</summary>
+    public const int BigArray = 1 << 10;
+
+    public static void Write(BinaryWriter w, object o, object[] shared, List<Array>? big = null)
     {
         foreach (var f in Fields(o.GetType()))
-            WriteValue(w, f.FieldType, f.GetValue(o), shared);
+            WriteValue(w, f.FieldType, f.GetValue(o), shared, big);
     }
 
-    public static void Read(BinaryReader r, object o, object[] shared)
+    public static void Read(BinaryReader r, object o, object[] shared, List<Array>? big = null)
     {
         foreach (var f in Fields(o.GetType()))
         {
             var old = f.GetValue(o);
             if (old is not null && shared.Any(s => ReferenceEquals(s, old))) continue;
-            var value = ReadValue(r, f.FieldType, old, shared);
+            var value = ReadValue(r, f.FieldType, old, shared, big);
             if (!ReferenceEquals(value, old) || f.FieldType.IsValueType) f.SetValue(o, value);
         }
     }
 
-    private static void WriteValue(BinaryWriter w, Type t, object? v, object[] shared)
+    private static bool IsBig(Array array, Type element) => IsBlittable(element) && (long)array.Length * Marshal.SizeOf(element) >= BigArray;
+
+    private static void WriteValue(BinaryWriter w, Type t, object? v, object[] shared, List<Array>? big)
     {
         if (v is not null && shared.Any(s => ReferenceEquals(s, v))) return;
         if (Nullable.GetUnderlyingType(t) is { } inner)
         {
             w.Write(v is not null);
-            if (v is not null) WriteValue(w, inner, v, shared);
+            if (v is not null) WriteValue(w, inner, v, shared, big);
             return;
         }
         if (t.IsEnum)
@@ -235,27 +301,29 @@ internal static class StateFields
             var array = (Array)v!;
             w.Write(array.Length);
             var element = t.GetElementType()!;
-            if (IsBlittable(element))
+            if (big is not null && IsBig(array, element))
+                big.Add(array);                                 // (kept by the rewinding itself)
+            else if (IsBlittable(element))
                 w.Write(MemoryMarshal.AsBytes(AsSpan(array)));
             else
-                foreach (var item in array) WriteValue(w, element, item, shared);
+                foreach (var item in array) WriteValue(w, element, item, shared, big);
             return;
         }
         if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(List<>))
         {
             var list = (IList)v!;
             w.Write(list.Count);
-            foreach (var item in list) WriteValue(w, t.GetGenericArguments()[0], item, shared);
+            foreach (var item in list) WriteValue(w, t.GetGenericArguments()[0], item, shared, big);
             return;
         }
         foreach (var f in Fields(t))
-            WriteValue(w, f.FieldType, f.GetValue(v), shared);
+            WriteValue(w, f.FieldType, f.GetValue(v), shared, big);
     }
 
-    private static object? ReadValue(BinaryReader r, Type t, object? old, object[] shared)
+    private static object? ReadValue(BinaryReader r, Type t, object? old, object[] shared, List<Array>? big)
     {
         if (Nullable.GetUnderlyingType(t) is { } inner)
-            return r.ReadBoolean() ? ReadValue(r, inner, null, shared) : null;
+            return r.ReadBoolean() ? ReadValue(r, inner, null, shared, big) : null;
         if (t.IsEnum) return Enum.ToObject(t, r.ReadInt64());
         if (t == typeof(bool)) return r.ReadBoolean();
         if (t == typeof(byte)) return r.ReadByte();
@@ -275,10 +343,15 @@ internal static class StateFields
             var length = r.ReadInt32();
             var element = t.GetElementType()!;
             var array = old is Array a && a.Length == length ? a : Array.CreateInstance(element, length);
-            if (IsBlittable(element))
+            if (big is not null && IsBig(array, element))
+            {
+                if (!ReferenceEquals(array, old)) throw new InvalidDataException("A large part is not the one that was kept.");
+                big.Add(array);                                 // (as the rewinding put it back)
+            }
+            else if (IsBlittable(element))
                 r.BaseStream.ReadExactly(MemoryMarshal.AsBytes(AsSpan(array)));
             else
-                for (var i = 0; i < length; i++) array.SetValue(ReadValue(r, element, array.GetValue(i), shared), i);
+                for (var i = 0; i < length; i++) array.SetValue(ReadValue(r, element, array.GetValue(i), shared, big), i);
             return array;
         }
         if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(List<>))
@@ -286,7 +359,7 @@ internal static class StateFields
             var list = (IList)(old ?? Activator.CreateInstance(t)!);
             list.Clear();
             var element = t.GetGenericArguments()[0];
-            for (var n = r.ReadInt32(); n > 0; n--) list.Add(ReadValue(r, element, null, shared));
+            for (var n = r.ReadInt32(); n > 0; n--) list.Add(ReadValue(r, element, null, shared, big));
             return list;
         }
         // a struct, a record or an object: into the one there is, or a new one (what it shares, such as
@@ -296,7 +369,7 @@ internal static class StateFields
         {
             var before = f.GetValue(target);
             if (before is not null && shared.Any(s => ReferenceEquals(s, before))) continue;
-            var value = ReadValue(r, f.FieldType, before, shared);
+            var value = ReadValue(r, f.FieldType, before, shared, big);
             if (!ReferenceEquals(value, before) || f.FieldType.IsValueType) f.SetValue(target, value);
         }
         return target;

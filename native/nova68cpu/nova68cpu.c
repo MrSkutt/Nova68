@@ -26,6 +26,7 @@ static uint32_t g_rom_base;
 static uint32_t g_rom_size;
 static n68_io_read_fn g_io_read;
 static n68_io_write_fn g_io_write;
+static uint8_t *g_written;          /* a byte for each 4 KB page of the RAM: set when the CPU writes it */
 
 /* ---------- Memory access (big endian) ---------- */
 
@@ -62,6 +63,10 @@ static inline void bus_write(uint32_t a, uint32_t v, int size)
 {
     if (a <= g_ram_size - (uint32_t)size) {
         store(g_ram + a, v, size);
+        if (g_written) {
+            g_written[a >> 12] = 1;
+            g_written[(a + (uint32_t)size - 1) >> 12] = 1;
+        }
         return;
     }
     if (a >= IO_BASE && g_io_write)
@@ -94,6 +99,13 @@ N68_API void n68_attach(uint8_t *ram, uint32_t ram_size,
     g_rom_size = rom_size;
     g_io_read = io_read;
     g_io_write = io_write;
+}
+
+/* The pages written (a byte each, 4 KB a page, as many as the RAM has), for rewinding: what the
+   CPU writes there is marked, and the host looks and clears. NULL: none kept. */
+N68_API void n68_set_written(uint8_t *pages)
+{
+    g_written = pages;
 }
 
 static void debugger_clear(void);
