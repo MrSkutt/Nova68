@@ -213,6 +213,72 @@ async function serverDrive() {
   } catch { return false; }
 }
 
+// ── The server's relay: programs' connections ───────────────────
+
+// A server with the relay (Docker: Nova68.Relay beside Caddy) answers relay/ with what it is
+async function relayThere() {
+  try {
+    const r = await fetch('relay/', { cache: 'no-store' });
+    return r.ok && (await r.text()).startsWith('Nova 68 relay');
+  } catch { return false; }
+}
+
+function wsAddress(path) {
+  const u = new URL(path, location.href);
+  u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:';
+  return u.href;
+}
+
+// Each connection a WebSocket to the relay: "ok" or "error N why" first, then the bytes, binary
+const links = new Map();
+let nextLink = 1;
+
+function linkOpen(url) {
+  const id = nextLink++;
+  let ws;
+  try { ws = new WebSocket(url); }
+  catch { setTimeout(() => nova.LinkFailed(id, -5)); return id; }
+  ws.binaryType = 'arraybuffer';
+  links.set(id, ws);
+  ws.onmessage = e => {
+    if (typeof e.data !== 'string') nova.LinkData(id, new Uint8Array(e.data));
+    else if (e.data === 'ok') nova.LinkOpened(id);
+    else if (e.data.startsWith('error ')) nova.LinkFailed(id, parseInt(e.data.split(' ')[1], 10) || -5);
+  };
+  ws.onclose = () => { links.delete(id); nova.LinkClosed(id); };
+  return id;
+}
+
+function linkSend(id, view) {
+  const ws = links.get(id);
+  if (ws?.readyState === WebSocket.OPEN) ws.send(view.slice());
+}
+
+function linkClose(id) {
+  const ws = links.get(id);
+  if (!ws) return;
+  links.delete(id);
+  ws.onmessage = ws.onclose = null;
+  ws.close();               // (what was sent before goes first)
+}
+
+// A program wants to connect somewhere not yet allowed: asked, the machine going on meanwhile
+const netAsk = $('net-ask');
+function askNet(text) {
+  $('net-text').textContent = text;
+  netAsk.returnValue = '';
+  netAsk.showModal();
+}
+netAsk.addEventListener('close', () => {
+  nova.Answered(netAsk.returnValue === '' ? 2 : Number(netAsk.returnValue));   // (Esc: not)
+  focusScreen();
+});
+
+// The places always allowed, kept in this browser
+function keepNet(json) {
+  try { localStorage.setItem('nova68.net', json); } catch { }
+}
+
 function fetchSync(url, listing) {
   const x = new XMLHttpRequest();
   x.open('GET', url, false);
@@ -229,7 +295,8 @@ function fetchSync(url, listing) {
 // ── Start ────────────────────────────────────────────────────────
 
 const { setModuleImports, getAssemblyExports, getConfig } = await dotnet.create();
-setModuleImports('main.js', { show, audio: sound, crt: programCrt, frame: programFrame, pointer, keep, forget, fetchSync });
+setModuleImports('main.js', { show, audio: sound, crt: programCrt, frame: programFrame, pointer, keep, forget, fetchSync,
+  linkOpen, linkSend, linkClose, askNet, keepNet });
 const nova = (await getAssemblyExports(getConfig().mainAssemblyName)).Nova68.Web.Program;
 // The drive comes as .dat, a zip with every byte XOR $68: a firewall or web filter on the way (at
 // work, say) can stop what is served as a zip, so it is sent as nothing in particular and turned
@@ -249,9 +316,10 @@ async function fetchZip(url) {
       + 'elsewhere the network\'s owner can let it through.');
   return bytes;
 }
-let examples, sdk, kept, server;
+let examples, sdk, kept, server, relay;
 try {
-  [examples, sdk, kept, server] = await Promise.all([fetchZip('hd.dat'), fetchZip('sdk.dat'), openDrive(text => say(text, true)), serverDrive()]);
+  [examples, sdk, kept, server, relay] = await Promise.all([fetchZip('hd.dat'), fetchZip('sdk.dat'), openDrive(text => say(text, true)),
+    serverDrive(), relayThere()]);
 } catch (e) {
   say(e.message ?? String(e), true);                // the Start button stays off
   throw e;
@@ -297,6 +365,11 @@ function startMachine() {
     if (server) {
       try { nova.UseServer('drive/'); }
       catch (e) { say(`The server's drive could not be read: ${e.message ?? e}`, true); }
+    }
+    if (relay) {
+      let allowed = '';
+      try { allowed = localStorage.getItem('nova68.net') ?? ''; } catch { }
+      nova.UseRelay(wsAddress('relay/connect'), allowed);
     }
     nova.Start(rate);
     started = true;
@@ -387,6 +460,7 @@ const modifier = new Set(['Meta', 'Shift', 'Alt', 'Control']);
 
 function forMachine(e) {
   if (!running || e.target instanceof HTMLButtonElement) return false;   // the page keeps its buttons
+  if (netAsk.open) return false;                        // (and its question)
   if (modifier.has(e.key)) return true;                 // held, so that the machine knows which are, Cmd too
   if (e.metaKey) return cmdKeys.has(e.code);
   // Ctrl with a key is the browser's on Windows and Linux (but AltGr, which is Ctrl+Alt there, types);

@@ -21,6 +21,8 @@ public static partial class Program
     private const string Server = "Server";        // the server's drive, in HD's top (when the server has one)
 
     private static ServerFolder? s_server;
+    private static AskingLinks? s_links;                // programs' connections, through the server's relay (if it has one)
+    private static NetQuestion? s_asking;               // the place the person is being asked about
 
     private static Machine? s_machine;
     private static int s_sampleRate;
@@ -100,6 +102,34 @@ public static partial class Program
         s_server.Fetch(root);
     }
 
+    /// <summary>
+    /// The server has a relay (Nova68.Relay, at the WebSocket address <paramref name="url"/>): programs'
+    /// connections go through it, each place asked about first; those always allowed were kept by the
+    /// page (<paramref name="permissions"/>, as <see cref="NetPermissions.ToJson"/> writes them).
+    /// </summary>
+    [JSExport]
+    public static void UseRelay(string url, string permissions)
+    {
+        s_links = new AskingLinks(new WebLinks(url), NetPermissions.FromJson(permissions));
+        s_links.PermissionsChanged += () => KeepNet(s_links.Permissions.ToJson());
+        if (s_machine is not null) s_machine.Host.Links = s_links;
+    }
+
+    /// <summary>The person's answer to <see cref="AskNet"/>: 0 allow, 1 always allow, else not.</summary>
+    [JSExport]
+    public static void Answered(int choice)
+    {
+        if (s_asking is not { } question || s_links is null) return;
+        s_asking = null;
+        s_links.Answer(question, choice switch { 0 => NetAnswer.Allow, 1 => NetAnswer.AlwaysAllow, _ => NetAnswer.Deny });
+    }
+
+    // The relay's WebSocket events, for WebLinks
+    [JSExport] public static void LinkOpened(int id) => WebLinks.Opened(id);
+    [JSExport] public static void LinkFailed(int id, int error) => WebLinks.Failed(id, error);
+    [JSExport] public static void LinkData(int id, byte[] data) => WebLinks.Data(id, data);
+    [JSExport] public static void LinkClosed(int id) => WebLinks.Closed(id);
+
     /// <summary>Starts the machine, with the sound at this rate.</summary>
     [JSExport]
     public static void Start(int sampleRate)
@@ -139,6 +169,7 @@ public static partial class Program
         s_machine.Host.Archives = new Nova68.Archives.Archives();                                    // zip, lha, tar … for NovaOS
         s_machine.Host.Printer = new Nova68.Printer.DotMatrixPrinter();                              // printouts as PDF
         s_machine.Host.Remote = s_server;                                                            // the server's drive
+        s_machine.Host.Links = s_links;                                                              // its relay: tcp:// and tls://
     }
 
     /// <summary>
@@ -257,6 +288,12 @@ public static partial class Program
         }
         Present(m);
         NoteChanges(m);
+        // A program wants to connect somewhere not yet allowed: the page asks (the machine goes on)
+        if (s_asking is null && s_links?.NextQuestion() is { } question)
+        {
+            s_asking = question;
+            AskNet(question.Text);
+        }
         if (s_keepAt != 0 && s_frames >= s_keepAt) KeepDrive();
     }
 
@@ -397,6 +434,12 @@ public static partial class Program
         }
         Show(s_rgba, w, h);
     }
+
+    [JSImport("askNet", "main.js")]
+    private static partial void AskNet(string text);
+
+    [JSImport("keepNet", "main.js")]
+    private static partial void KeepNet(string json);
 
     [JSImport("show", "main.js")]
     private static partial void Show([JSMarshalAs<JSType.MemoryView>] Span<byte> rgba, int width, int height);

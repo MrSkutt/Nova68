@@ -10,6 +10,12 @@ services:
       - "8068:8068"
     environment:
       NOVA68_ADDRESS: ":8068"           # or https://<the server's address>:8068, or a domain (then 80 and 443)
+      # The relay: programs in the page (NovaOS's IRC …) connect to other computers through the
+      # server, each place asked about in the page first. Only to these ports, and not into the
+      # server's own network (NOVA68_RELAY_PRIVATE: "1" lets them, a BBS at home, say).
+      # NOVA68_RELAY: "off" for none; behind a proxy of your own that changes the address asked,
+      # NOVA68_RELAY_ORIGINS: "https://nova.example.org" (the page's own address)
+      NOVA68_RELAY_PORTS: "23,70,79,1965,6660-6669,6697,7000"   # telnet, Gopher, finger, Gemini, IRC
     volumes:
       - caddy-data:/data                # Caddy's certificates, kept
       # A drive of the server's own, shared by everyone who opens the page: the folder (music,

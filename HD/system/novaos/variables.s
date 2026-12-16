@@ -10,6 +10,7 @@ app_mem:    ds.l    1                           ; the apps' rooms …
 app_pool:   ds.l    1                           ; … and their size: all the RAM NovaOS does not take
 app_path:   ds.b    PATH_MAX+2
 app_peek:   ds.l    18                          ; a program's header and the app's to its flags
+app_title_buf: ds.b  28                          ; an app's title, read from its file
 doc_path:   ds.b    PATH_MAX+2                  ; a file given to an app (EV_FILE)
 app_found:  ds.b    PATH_MAX+2
 app_a1:     ds.l    1                           ; an app's A1 as it answered (APP_LINE's line)

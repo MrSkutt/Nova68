@@ -19,6 +19,12 @@
 		}
 	}
 
+	# The relay (nova68-relay, beside Caddy in the image): programs in the page connect to other
+	# computers through it, a WebSocket each, to the ports NOVA68_RELAY_PORTS allows
+	handle /relay* {
+		reverse_proxy 127.0.0.1:8069
+	}
+
 	handle {
 		root * /srv/nova68
 		file_server

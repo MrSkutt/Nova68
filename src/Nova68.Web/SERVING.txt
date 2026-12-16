@@ -46,6 +46,19 @@ compose.yaml: https://<the server's address>:8068 gives HTTPS from Caddy's own a
 browser warns about it once), a domain of your own with ports 80 and 443 open to it gives
 HTTPS from Let's Encrypt. Behind a proxy of your own that has HTTPS already, leave it as it is.
 
+The relay: programs in the page (NovaOS's IRC, a Basic program's OPEN NET …) connect to other
+computers through the server, which the page cannot do itself. In the Docker image it runs beside
+Caddy (nova68-relay; Caddy passes /relay to it): a WebSocket for each connection, TCP or TLS out of
+the server. Each place is asked about in the page first. It connects only to the ports in
+NOVA68_RELAY_PORTS (compose.yaml: telnet 23, Gopher 70, finger 79, Gemini 1965, IRC 6660-6669,
+6697 and 7000) and not into the server's own network (10.x, 192.168.x, the server itself …) unless
+NOVA68_RELAY_PRIVATE is "1"; 8 connections at once from one visitor, 100 in all. It takes WebSockets
+only from the page the server serves: behind a proxy of your own that changes the address asked,
+set NOVA68_RELAY_ORIGINS to the page's address (https://nova.example.org). The relay does the
+encryption, so what goes through it can be read on the server. NOVA68_RELAY: "off" turns it off;
+then programs in the page reach no net. What it does is written to the container's log
+(docker compose logs): who connected where, and how much went each way.
+
 A drive of the server's own (shared by everyone who opens the page): mount a folder at /drive
 in compose.yaml, read only,
 

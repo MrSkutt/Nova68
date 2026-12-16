@@ -2,8 +2,9 @@
 ; Apps: programs (.app) in a window of their own, which NovaOS calls with what happens to it
 ; ════════════════════════════════════════════════════════════════════════
 
-; The Apps menu's items made, as the folders are now: the apps in system/apps/ (their files'
-; names, without .app, with a capital), in submenus by their kind (APPF_KIND); then Basic Apps, the
+; The Apps menu's items made, as the folders are now: the apps in system/apps/ (each its title,
+; APP_TITLE, when its file has it, else its file's name without .app, with a capital), in submenus
+; by their kind (APPF_KIND); then Basic Apps, the
 ; app in each of /examples/apps/'s folders named as it (notes/notes.app), Basic Programs, those in
 ; /examples/basic/ (chosen, built if they must be and run), and Demos, the programs /examples/demos.txt lists
 read_apps:
@@ -231,6 +232,8 @@ add_app:
         bsr     copy_str
         lea     app_found,a0
         bsr     app_kind
+        move.l  d2,a1                           ; its title, if its file has it
+        jsr     app_title                       ; (far: app_names.s)
 .kind:  lea     apps_kinds,a1
         move.b  d0,(a1,d3.w)
         addq.w  #1,d3

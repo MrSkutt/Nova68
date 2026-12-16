@@ -426,7 +426,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `ERR_EXISTS` | `-9` | MKDIR, RENAME, COPY: the new path is taken |
 | `ERR_BUILD` | `-10` | HOST_BUILT: the source has errors |
 | `ERR_NOT_SAME` | `-11` | HOST_TRACKSONG in place: the song there is laid out otherwise |
-| `ERR_NO_NET` | `-12` | HOST_NETGET, OPEN of tcp://: no net to reach from here (in a web browser) |
+| `ERR_NO_NET` | `-12` | HOST_NETGET, OPEN of tcp://: no net to reach from here (a web page without the relay) |
 | `ERR_CLOSED` | `-13` | HOST_READ, WRITE: the connection is closed at the other end, all read |
 | `ERR_NOT_PROGRAM` | `-20` | from the ROM: not a runnable .n68 program |
 | `ERR_TOO_BIG` | `-21` | from the ROM: the program does not fit in RAM |

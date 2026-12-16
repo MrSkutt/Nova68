@@ -72,7 +72,7 @@ Files are on the machine's drive, which is the program's folder.
 | `EOF(n)` | True once the other end has closed it and everything it sent is read |
 | `CLOSE n` | Closes it; what is still to be sent goes first |
 
-A connection that cannot be made, or breaks, is an error when it is next read or printed to (`ON ERROR` catches it). In the web version there is no net to reach: `OPEN NET` is an error there. In an app, ask `LOC(n)` before `INPUT #`, so that its window does not wait for the line.
+A connection that cannot be made, or breaks, is an error when it is next read or printed to (`ON ERROR` catches it). The first time a program connects to a place, Nova 68 asks whether it may ([System](26-system.md#connections-over-the-net)); until it is answered the connection is being made. In the web version it goes through the page's server, if that has the relay; without it `OPEN NET` is an error. In an app, ask `LOC(n)` before `INPUT #`, so that its window does not wait for the line.
 
 A Gopher server's menu: the request is an empty line, the answer its lines, and then it closes.
 

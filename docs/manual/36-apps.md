@@ -29,7 +29,7 @@ An app is built as any program, and starts with this header. In NovaOS a double-
         dc.l    0               ; APP_FLAGS: APPF_SIZE, APPF_DOCS, APPF_FILLS, APPF_RIGHT
 ```
 
-The title is read each time the title bar is drawn, so an app may change it: the player shows the song that plays there.
+The title is read each time the title bar is drawn, so an app may change it: the player shows the song that plays there. The Apps menu names an app in `system/apps` by it too (*To Do*, *Deep Field*), when the title is in its file; one that is made as it runs (in its BSS) leaves the menu its file's name, with a capital.
 
 ## Its icon
 
