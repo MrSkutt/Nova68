@@ -814,6 +814,22 @@ press:  move.l  d1,d5
         bsr     clear_done
         bra     redraw
 .notclear:
+        moveq   #PAD,d1                         ; the field: its cursor where it is pressed
+        moveq   #7,d2
+        bsr     field_w
+        moveq   #FIELD_H,d4
+        rom     ROM_GUIHIT
+        tst.l   d0
+        beq.s   .notfield
+        lea     field,a0
+        move.l  d5,d2
+        move.l  fcur,d5                         ; (as it is drawn: −1 at its end)
+        bpl.s   .hit
+        move.l  #$7FFF,d5
+.hit:   rom     ROM_GUIFIELDHIT
+        move.l  d0,fcur
+        bra     redraw
+.notfield:
         move.l  d6,d0                           ; a row
         sub.l   #BAR_H+2,d0
         bmi     none

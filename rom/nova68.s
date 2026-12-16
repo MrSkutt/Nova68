@@ -1179,6 +1179,7 @@ functab:
         dc.w    f_app_winclose-functab  ; 58 AppWinClose  D1 = its number (0: all, the app ends)
         dc.w    f_app_winhook-functab   ; 59 AppWinHook   A0 = what opens them, or 0
         dc.w    f_gui_fieldkey-functab  ; 60 GuiFieldKey  A0 = text, D4 = room, D5 = cursor, D1–D3 a key
+        dc.w    f_gui_field_hit-functab ; 61 GuiFieldHit  A0 = text, D1 = x, D2 = press x, D3 = w, D5 = cursor
 functab_end:
 
 f_version:

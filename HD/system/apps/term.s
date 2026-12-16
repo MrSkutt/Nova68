@@ -119,6 +119,8 @@ event:  cmp.l   #EV_TICK,d0
         beq     draw
         cmp.l   #EV_KEY,d0
         beq     key
+        cmp.l   #EV_PRESS,d0
+        beq     press
         cmp.l   #EV_SCROLL,d0
         beq     wheel
         cmp.l   #EV_MENU,d0
@@ -1929,6 +1931,24 @@ addr_key:
         and.l   #$FFFF,d0
         move.l  d0,acur
         bsr     addr_end
+        bra     redraw
+
+; Pressed at D1, D2: on the address (not connected), its cursor there, before the letter nearer
+press:  tst.l   link
+        bne     none
+        cmp.l   #BAR_H,d2
+        bge     none
+        lea     txt_connect_to,a0               ; (its letters each CW wide, after "Connect to: ")
+        bsr     length
+        mulu.w  #CW,d0
+        addq.l  #PAD,d0
+        sub.l   d0,d1
+        bpl.s   .in
+        moveq   #0,d1
+.in:    addq.l  #CW/2,d1
+        divu.w  #CW,d1
+        and.l   #$FFFF,d1
+        move.l  d1,acur                         ; (past its end: at its end)
         bra     redraw
 
 ; addr_len from the address

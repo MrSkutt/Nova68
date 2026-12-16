@@ -112,6 +112,9 @@ ROM_GUIFIELDKEY equ     60              ; a key for a text field, as EV_KEY give
                                         ;   Home, End, Backspace, Delete (Cmd+Backspace: all before it), Cmd+V
                                         ;   pastes the clipboard's first line, Cmd+C copies it all, Cmd+X cuts it
 GFK_CHANGED     equ     16              ; (bit) ROM_GUIFIELDKEY: the text changed
+ROM_GUIFIELDHIT equ     61              ; A0 = a field's text, D1 = its x, D2 = a press's x, D3 = its width, D5
+                                        ;   = its cursor as ROM_GUIFIELD was given it → D0 = the letter the press
+                                        ;   is before (the cursor there)
 
 ; A form (.form): a window's controls, as the form designer lays them out (ROM_FORMDRAW)
 FORM_MAGIC      equ     0               ; L  "NFRM"

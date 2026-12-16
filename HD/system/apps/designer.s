@@ -933,12 +933,25 @@ prop_press:
         bhs     redraw
         cmp.w   d1,d7
         bhs.s   .flag
-        bsr     row_value                       ; typed: from what it is
+        move.l  edit_cur,d0                     ; typed: its cursor where it is pressed (as it is
+        bpl.s   .drawn                          ; drawn: −1 at its end)
+        move.l  #$7FFF,d0
+.drawn: cmp.w   edit_row,d7
+        beq.s   .hit
+        bsr     row_value                       ; (another: from what it is, drawn with no cursor)
         lea     edit_buf,a1
         moveq   #TEXT_MAX,d1
         bsr     copy_max
-        move.l  #-1,edit_cur                    ; (its cursor at its end)
         move.w  d7,edit_row
+        moveq   #-1,d0
+.hit:   lea     edit_buf,a0
+        move.l  d6,d1
+        add.l   #LABEL_W,d1
+        move.l  d5,d2
+        move.l  #PROP_W-LABEL_W-10,d3
+        move.l  d0,d5
+        rom     ROM_GUIFIELDHIT
+        move.l  d0,edit_cur
         bra     redraw
 .flag:  sub.w   d1,d7
         bsr     remember

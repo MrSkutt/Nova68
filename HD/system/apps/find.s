@@ -811,6 +811,20 @@ press:  move.l  d1,d5
         rom     ROM_GUIHIT
         tst.l   d0
         bne.s   .button
+        moveq   #PAD,d1                         ; the field: its cursor where it is pressed
+        moveq   #PAD,d2
+        move.l  #FIELD_W,d3
+        moveq   #FIELD_H,d4
+        rom     ROM_GUIHIT
+        tst.l   d0
+        beq.s   .notfield
+        lea     field,a0
+        move.l  d5,d2
+        move.l  fcur,d5
+        rom     ROM_GUIFIELDHIT
+        move.l  d0,fcur
+        bra     redraw
+.notfield:
         move.l  d6,d0                           ; a row
         sub.l   #LIST_Y,d0
         bmi     none
