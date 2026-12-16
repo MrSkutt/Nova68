@@ -22,6 +22,7 @@
 
 - Connections over the net for every program: HOST_OPEN of `tcp://host:port` or `tls://host:port` gives a handle as a file's, read and written with HOST_READ and HOST_WRITE, which never wait (READ gives what has come, 0 when nothing has; −13 `ERR_CLOSED` once the other end has closed it and all is read). The host does TLS's encryption (mode `NET_ANYCERT` trusts a certificate signed by itself, as Gemini's); HOST_NETSTATE says whether it is being made, open or closed, and how many bytes wait; CLOSE sends what is left first. A program can now speak IRC, telnet or Gemini itself, without the emulator knowing the protocol.
 - Basic: `OPEN NET n, "tls://host:port"`, `PRINT #n` (its lines ending in CR LF), `INPUT #n` (waits for a whole line), `LOC(n)` (the bytes that have come; a file's place in it) and `EOF(n)` (closed and all read).
+- IRC, an app in NovaOS (*Apps → Internet → IRC*), written in assembler on those connections: tabs for the server, channels and people, the topic, each nick in a colour of its own, a line that names you yellow, the tabs marked when something new comes; `/server`, `/nick`, `/join`, `/part`, `/msg`, `/query`, `/me`, `/topic`, `/names`, `/away`, `/kick`, `/close`, `/clear`, `/quit`, and any other command sent as it is; Tab completes a name, Ctrl+N and Ctrl+P change tabs; PING and CTCP VERSION answered; the server, nick and channels kept, connected again when NovaOS starts again. *IRC → Connect to Libera.Chat* to begin.
 
 ## 0.7.0 (preview)
 
