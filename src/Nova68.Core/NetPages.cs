@@ -30,19 +30,22 @@ public interface INetPages
 /// Gemini (TLS, port 1965) and Gopher (port 70) pages fetched and made the Markdown NovaOS's Help and
 /// Browser lay out: Gemtext's lines and a Gopher menu's items, links made whole URLs.
 /// </summary>
-public sealed class NetPages : INetPages
+public sealed class NetPages(INetConnector connector) : INetPages
 {
     public const int MaxBytes = 8 << 20;
     private const int MaxRedirects = 5;
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
 
+    /// <summary>Fetched from the computer the machine runs on.</summary>
+    public NetPages() : this(new TcpConnector()) { }
+
     public async Task<NetPage> FetchAsync(string url, string? query, CancellationToken cancel)
     {
-        var page = await Fetch(url, query, cancel);
+        var page = await Fetch(connector, url, query, cancel);
         return page with { Markdown = Fit(page.Markdown) };
     }
 
-    private static async Task<NetPage> Fetch(string url, string? query, CancellationToken cancel)
+    private static async Task<NetPage> Fetch(INetConnector net, string url, string? query, CancellationToken cancel)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         timeout.CancelAfter(Timeout);
@@ -56,7 +59,7 @@ public sealed class NetPages : INetPages
                 switch (uri.Scheme)
                 {
                     case "gemini":
-                        var (status, meta, body) = await Gemini(uri, timeout.Token);
+                        var (status, meta, body) = await Gemini(net, uri, timeout.Token);
                         if (status / 10 == 3)
                         {
                             if (hop >= MaxRedirects) return Problem(url, "Too many redirects", "It kept sending the browser elsewhere.");
@@ -65,9 +68,9 @@ public sealed class NetPages : INetPages
                         }
                         return GeminiPage(uri, status, meta, body);
                     case "gopher":
-                        return GopherPage(uri, await Gopher(uri, timeout.Token));
+                        return GopherPage(uri, await Gopher(net, uri, timeout.Token));
                     case "ftp":
-                        return await Ftp(uri, timeout.Token);
+                        return await Ftp(net, uri, timeout.Token);
                     default:
                         return Problem(url, "Not here", $"Only **gemini://**, **gopher://** and **ftp://** pages can be read here, not {uri.Scheme}:// ones.\n\n```\n{url}\n```");
                 }
@@ -78,7 +81,7 @@ public sealed class NetPages : INetPages
             return Problem(url, "No answer", "The server did not answer in time.");
         }
         catch (Exception e) when (e is SocketException or IOException or System.Security.Authentication.AuthenticationException
-                                      or PlatformNotSupportedException or InvalidOperationException)
+                                      or PlatformNotSupportedException or InvalidOperationException or System.Net.WebSockets.WebSocketException)
         {
             return Problem(url, "Could not connect", e.Message);
         }
@@ -108,13 +111,10 @@ public sealed class NetPages : INetPages
 
     // ── Gemini ───────────────────────────────────────────────────────────────
 
-    private static async Task<(int Status, string Meta, byte[] Body)> Gemini(Uri uri, CancellationToken cancel)
+    private static async Task<(int Status, string Meta, byte[] Body)> Gemini(INetConnector net, Uri uri, CancellationToken cancel)
     {
-        using var tcp = new TcpClient();
-        await tcp.ConnectAsync(uri.Host, uri.Port > 0 ? uri.Port : 1965, cancel);
         // Gemini's servers sign their own certificates: trusted as they are (no lists of who signs what)
-        await using var tls = new SslStream(tcp.GetStream(), false, (_, _, _, _) => true);
-        await tls.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = uri.IdnHost }, cancel);
+        await using var tls = await net.ConnectAsync(uri.IdnHost, uri.Port > 0 ? uri.Port : 1965, tls: true, anyCertificate: true, cancel);
         var request = Encoding.UTF8.GetBytes(uri.AbsoluteUri + "\r\n");
         await tls.WriteAsync(request, cancel);
         var all = await ReadAll(tls, cancel);
@@ -187,11 +187,9 @@ public sealed class NetPages : INetPages
 
     // ── Gopher ───────────────────────────────────────────────────────────────
 
-    private static async Task<byte[]> Gopher(Uri uri, CancellationToken cancel)
+    private static async Task<byte[]> Gopher(INetConnector net, Uri uri, CancellationToken cancel)
     {
-        using var tcp = new TcpClient();
-        await tcp.ConnectAsync(uri.Host, uri.Port > 0 ? uri.Port : 70, cancel);
-        var stream = tcp.GetStream();
+        await using var stream = await net.ConnectAsync(uri.IdnHost, uri.Port > 0 ? uri.Port : 70, false, false, cancel);
         var (_, selector, search) = GopherParts(uri);
         var request = Encoding.UTF8.GetBytes(selector + (search is null ? "" : "\t" + search) + "\r\n");
         await stream.WriteAsync(request, cancel);
@@ -288,9 +286,9 @@ public sealed class NetPages : INetPages
     /// An FTP address: a folder (the server goes into it) listed as links, folders first; a text shown;
     /// another file fetched, to be saved. Anonymous unless the address has a name and a password.
     /// </summary>
-    private static async Task<NetPage> Ftp(Uri uri, CancellationToken cancel)
+    private static async Task<NetPage> Ftp(INetConnector net, Uri uri, CancellationToken cancel)
     {
-        using var ftp = new FtpClient();
+        using var ftp = new FtpClient(net);
         await ftp.Connect(uri, cancel);
         var path = Uri.UnescapeDataString(uri.AbsolutePath);
         var name = path.TrimEnd('/');
@@ -335,9 +333,8 @@ public sealed class NetPages : INetPages
     };
 
     /// <summary>Just enough of FTP: logged in, passive data connections (EPSV, else PASV), MLSD or LIST, RETR.</summary>
-    private sealed class FtpClient : IDisposable
+    private sealed class FtpClient(INetConnector net) : IDisposable
     {
-        private TcpClient? _control;
         private StreamReader? _reader;
         private Stream? _stream;
         private string _host = "";
@@ -345,10 +342,8 @@ public sealed class NetPages : INetPages
 
         public async Task Connect(Uri uri, CancellationToken cancel)
         {
-            _host = uri.Host;
-            _control = new TcpClient();
-            await _control.ConnectAsync(uri.Host, uri.Port > 0 ? uri.Port : 21, cancel);
-            _stream = _control.GetStream();
+            _host = uri.IdnHost;
+            _stream = await net.ConnectAsync(_host, uri.Port > 0 ? uri.Port : 21, false, false, cancel);
             _reader = new StreamReader(_stream, Encoding.Latin1);
             if (await Reply(cancel) / 100 != 2) throw new IOException("The server did not greet: " + Last);
             var (user, password) = ("anonymous", "nova68@");
@@ -394,12 +389,14 @@ public sealed class NetPages : INetPages
             else if (await Command("PASV", cancel) == 227 && System.Text.RegularExpressions.Regex.Match(Last, @"(\d+),(\d+),(\d+),(\d+),(\d+),(\d+)") is { Success: true } m)
                 port = int.Parse(m.Groups[5].Value) * 256 + int.Parse(m.Groups[6].Value);       // (its address: the server's own, as NAT may lie)
             else return null;
-            using var data = new TcpClient();
-            await data.ConnectAsync(_host, port, cancel);
-            var code = await Command(command, cancel);
-            if (code / 100 != 1 && code / 100 != 2) return null;
-            var bytes = await ReadAll(data.GetStream(), cancel);
-            data.Close();
+            int code;
+            byte[] bytes;
+            await using (var data = await net.ConnectAsync(_host, port, false, false, cancel))
+            {
+                code = await Command(command, cancel);
+                if (code / 100 != 1 && code / 100 != 2) return null;
+                bytes = await ReadAll(data, cancel);
+            }
             if (code / 100 == 1 && await Reply(cancel) / 100 != 2) return null;
             return bytes;
         }
@@ -443,7 +440,7 @@ public sealed class NetPages : INetPages
         public void Dispose()
         {
             try { _stream?.Write(Encoding.ASCII.GetBytes("QUIT\r\n")); } catch { }
-            _control?.Dispose();
+            _stream?.Dispose();
         }
     }
 

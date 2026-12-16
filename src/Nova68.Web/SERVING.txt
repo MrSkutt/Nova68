@@ -47,7 +47,9 @@ browser warns about it once), a domain of your own with ports 80 and 443 open to
 HTTPS from Let's Encrypt. Behind a proxy of your own that has HTTPS already, leave it as it is.
 
 The relay: programs in the page (NovaOS's IRC, a Basic program's OPEN NET …) connect to other
-computers through the server, which the page cannot do itself. In the Docker image it runs beside
+computers through the server, which the page cannot do itself, and NovaOS's Browser fetches its
+Gemini and Gopher pages through it (FTP too, if NOVA68_RELAY_PORTS has 21 and the ports the FTP
+servers send their files from, often 1024-65535: then most of the net is open to it). In the Docker image it runs beside
 Caddy (nova68-relay; Caddy passes /relay to it): a WebSocket for each connection, TCP or TLS out of
 the server. Each place is asked about in the page first. It connects only to the ports in
 NOVA68_RELAY_PORTS (compose.yaml: telnet 23, Gopher 70, finger 79, Gemini 1965, IRC 6660-6669,

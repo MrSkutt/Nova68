@@ -1,5 +1,8 @@
 using System.Net;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Net.WebSockets;
 using System.Text;
 using Nova68.Core;
@@ -174,6 +177,57 @@ public sealed class RelayTests : IDisposable
         var about = await http.GetStringAsync($"http://127.0.0.1:{relay.Port}/relay/");
         Assert.StartsWith("Nova 68 relay", about);
         Assert.Contains($"ports 23,{ServerPort}", about);
+    }
+
+    [Fact]
+    public async Task The_browsers_pages_come_through_the_relay_and_what_it_refuses_is_a_page()
+    {
+        var gemini = new TcpListener(IPAddress.Loopback, 0);
+        gemini.Start();
+        var geminiPort = ((IPEndPoint)gemini.LocalEndpoint).Port;
+        try
+        {
+            var options = new RelayOptions { Listen = new IPEndPoint(IPAddress.Loopback, 0), Ports = PortSet.Parse($"{ServerPort},{geminiPort}"), Private = true };
+            await using var relay = new RelayServer(options);
+            relay.Start();
+            var pages = new NetPages(new RelayConnector($"ws://127.0.0.1:{relay.Port}/relay/connect"));
+            using var timeout = new CancellationTokenSource(Patience);
+
+            var gopher = Task.Run(async () =>
+            {
+                using var peer = await _server.AcceptTcpClientAsync();
+                var stream = peer.GetStream();
+                var reader = new StreamReader(stream, Encoding.ASCII);
+                Assert.Equal("/about", await reader.ReadLineAsync());
+                await stream.WriteAsync("iHello from Gopher\t\terror.host\t1\r\n.\r\n"u8.ToArray());
+            });
+            var page = await pages.FetchAsync($"gopher://127.0.0.1:{ServerPort}/1/about", null, timeout.Token);
+            await gopher;
+            Assert.Contains("Hello from Gopher", page.Markdown);
+
+            using var key = RSA.Create(2048);
+            using var made = new CertificateRequest("CN=localhost", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
+                .CreateSelfSigned(DateTimeOffset.Now.AddDays(-1), DateTimeOffset.Now.AddDays(1));
+            using var certificate = X509CertificateLoader.LoadPkcs12(made.Export(X509ContentType.Pkcs12, "nova"), "nova");
+            var serving = Task.Run(async () =>
+            {
+                using var peer = await gemini.AcceptTcpClientAsync();
+                await using var tls = new SslStream(peer.GetStream());
+                await tls.AuthenticateAsServerAsync(certificate);          // (signed by itself, as Gemini's are)
+                var reader = new StreamReader(tls, Encoding.UTF8);
+                Assert.Equal($"gemini://127.0.0.1:{geminiPort}/", await reader.ReadLineAsync());
+                await tls.WriteAsync("20 text/gemini\r\n# A Gemini capsule\nthrough the relay\n"u8.ToArray());
+            });
+            page = await pages.FetchAsync($"gemini://127.0.0.1:{geminiPort}/", null, timeout.Token);
+            await serving;
+            Assert.Contains("# A Gemini capsule", page.Markdown);
+            Assert.Contains("through the relay", page.Markdown);
+
+            page = await pages.FetchAsync("ftp://127.0.0.1/", null, timeout.Token);   // port 21: not allowed
+            Assert.Contains("Could not connect", page.Markdown);
+            Assert.Contains("port 21 is not one this relay connects to", page.Markdown);
+        }
+        finally { gemini.Stop(); }
     }
 
     [Theory]

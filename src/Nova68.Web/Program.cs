@@ -22,6 +22,7 @@ public static partial class Program
 
     private static ServerFolder? s_server;
     private static AskingLinks? s_links;                // programs' connections, through the server's relay (if it has one)
+    private static NetPages? s_pages;                   // the browser's pages (Gemini, Gopher, FTP), through it too
     private static NetQuestion? s_asking;               // the place the person is being asked about
 
     private static Machine? s_machine;
@@ -104,15 +105,21 @@ public static partial class Program
 
     /// <summary>
     /// The server has a relay (Nova68.Relay, at the WebSocket address <paramref name="url"/>): programs'
-    /// connections go through it, each place asked about first; those always allowed were kept by the
-    /// page (<paramref name="permissions"/>, as <see cref="NetPermissions.ToJson"/> writes them).
+    /// connections go through it, each place asked about first (those always allowed were kept by the
+    /// page: <paramref name="permissions"/>, as <see cref="NetPermissions.ToJson"/> writes them), and
+    /// NovaOS's browser fetches its pages through it.
     /// </summary>
     [JSExport]
     public static void UseRelay(string url, string permissions)
     {
         s_links = new AskingLinks(new WebLinks(url), NetPermissions.FromJson(permissions));
         s_links.PermissionsChanged += () => KeepNet(s_links.Permissions.ToJson());
-        if (s_machine is not null) s_machine.Host.Links = s_links;
+        s_pages = new NetPages(new RelayConnector(url));
+        if (s_machine is not null)
+        {
+            s_machine.Host.Links = s_links;
+            s_machine.Host.Net = s_pages;
+        }
     }
 
     /// <summary>The person's answer to <see cref="AskNet"/>: 0 allow, 1 always allow, else not.</summary>
@@ -170,6 +177,7 @@ public static partial class Program
         s_machine.Host.Printer = new Nova68.Printer.DotMatrixPrinter();                              // printouts as PDF
         s_machine.Host.Remote = s_server;                                                            // the server's drive
         s_machine.Host.Links = s_links;                                                              // its relay: tcp:// and tls://
+        s_machine.Host.Net = s_pages;                                                                // … and the browser's pages
     }
 
     /// <summary>
