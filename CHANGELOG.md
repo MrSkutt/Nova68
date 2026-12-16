@@ -27,6 +27,7 @@
 - The web version connects too, through its server: the Docker image has a relay beside Caddy (`nova68-relay`, a WebSocket in for each connection, TCP or TLS out), only to the ports `NOVA68_RELAY_PORTS` allows (telnet, Gopher, finger, Gemini, IRC) and not into the server's own network; the page asks as the computer does, in a box of its own, and keeps what is always allowed in the browser. IRC works in the browser.
 - The Browser on the web: its Gemini and Gopher pages come through the server's relay (FTP if the relay is let to its ports); the host's own fetching goes through a connector, straight from the computer or through a relay.
 - The Browser sends files: an FTP folder has *Upload a file here…* (the file sheet), and a file dropped on its window goes there too; the folder is shown again after it. HOST_NETPUT (45) does it, as NETGET fetches.
+- Term, an app in NovaOS (*Apps → Internet → Term*): a VT100/ANSI terminal for telnet BBSes and other computers, in assembler on the new connections. Telnet's options (its type, its size, echo), the cursor and its questions (DSR, DA), erasing, inserting and deleting, scrolling regions, 16, 256 and 24-bit colours, the second screen, DEC's line drawing; UTF-8 or the IBM PC's characters, their boxes, blocks and shades drawn by it; a VT100's keys; 500 rows to scroll back.
 - The Apps menu names an app by its title when its file has it: *IRC*, *To Do*, *Deep Field*, *Activity Monitor*.
 
 ## 0.7.0 (preview)
