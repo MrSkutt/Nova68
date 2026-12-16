@@ -94,7 +94,7 @@ desk_icon:
         bsr     draw_text_keep
         subq.w  #1,d0
         subq.w  #1,d1
-.white: moveq   #C_DESKTEXT,d2
+.white: move.l  #C_DESKTEXT,d2
         bsr     draw_text_keep
         movem.l (sp)+,d0-d6/a0-a2
         rts
@@ -205,7 +205,7 @@ render_bar:
         moveq   #C_ACCENT,d4
         bsr     fill_rect
         movem.w (sp)+,d0/d3
-        moveq   #C_WHITE,d2
+        move.l  #C_ONACCENT,d2
 .title: moveq   #(MENU_H-FONT_H)/2,d1
         bsr     draw_text
         addq.w  #1,d7

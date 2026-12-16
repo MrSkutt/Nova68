@@ -81,12 +81,13 @@ K_YELLOW        equ     6
 K_CYAN          equ     7
 K_NICK0         equ     8                       ; 8 colours for nicks, from here
 
-; NovaOS's palette (system/assets.i)
-C_BACK          equ     7                       ; its text's colour, dark: the background
-C_CURSOR        equ     21                      ; its grey
+; NovaOS's palette (system/assets.i): colours that stay as they are, whatever the look
+C_BACK          equ     13                      ; ink: the background, dark
+C_CURSOR        equ     67                      ; silver: a light grey
+C_SNOW          equ     255                     ; white
 C_BAR           equ     112                     ; the tabs' bar: a dark grey of the cube (76 + 30 + 5 + 1)
 C_TAB           equ     9                       ; the tab shown: the accent
-C_TABTEXT       equ     21
+C_TABTEXT       equ     67
 
 ; The keys it uses beyond nova68.i's
 KEY_E           equ     $08
@@ -321,7 +322,7 @@ draw_tabs:
         moveq   #36,d5                          ; (C_YELLOW)
 .new:   cmp.b   #1,BF_ACT(a4)
         bne.s   .shown
-        moveq   #2,d5                           ; (C_WHITE)
+        move.l  #C_SNOW,d5
 .shown: cmp.w   cur,d7
         bne.s   .text
         move.l  d5,-(sp)
@@ -331,7 +332,7 @@ draw_tabs:
         moveq   #C_TAB,d5
         rom     ROM_GFXFILL
         move.l  (sp)+,d5
-        moveq   #2,d5
+        move.l  #C_SNOW,d5
 .text:  move.l  d3,-(sp)
         move.l  d6,d1
         addq.l  #5,d1
@@ -3492,11 +3493,11 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_help
         dc.w    -1
 
-; The colours' codes (K_…) → NovaOS's palette: its grey, white, its dim text, green, red, yellow, a
-; cyan; the nicks' from its colour cube (76 + r·30 + g·5 + b): orange, pink, a blue, lime, violet,
-; teal, gold, salmon
+; The colours' codes (K_…) → NovaOS's palette: silver, white (as they are in every look), its dim
+; text, green, red, yellow, a cyan; the nicks' from its colour cube (76 + r·30 + g·5 + b): orange,
+; pink, a blue, lime, violet, teal, gold, salmon
 colours:
-        dc.b    21,21,2,8,24,19,36,130
+        dc.b    67,67,255,8,24,19,36,130
         dc.b    241,240,155,192,210,129,247,243
         even
 

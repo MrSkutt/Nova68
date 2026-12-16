@@ -31,10 +31,10 @@ gui_init:
         move.l  default_theme+4,(sv_theme+4).w
         rts
 
-; NovaOS's colours (system/assets.i): C_TEXT, C_TEXTDIM, C_ACCENT, C_WHITE, C_BUTTON,
-; C_BUTTONEDGE, C_WHITE, C_SEPARATOR
+; NovaOS's colours (system/assets.i): C_TEXT, C_TEXTDIM, C_ACCENT, C_ONACCENT (white in every
+; look), C_BUTTON, C_BUTTONEDGE, C_WHITE (a window's inside, as the look has it), C_SEPARATOR
 default_theme:
-        dc.b    7,8,9,2,17,18,2,12
+        dc.b    7,8,9,255,17,18,2,12
 
 ; ── The calls ───────────────────────────────────────────────────────────────
 

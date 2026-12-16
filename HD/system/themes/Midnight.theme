@@ -1,0 +1,24 @@
+; Midnight: deep blue, for late hours. A look for the Control Panel's Appearance.
+;
+; A line a colour: its name, then the colour as #RRGGBB. Those not named stay as Light has them
+; (see Light.theme, which names them all).
+
+window          #131A2C
+title           #26314F
+titleoff        #1C2540
+border          #36426A
+borderdark      #6070A0
+text            #E2E8F6
+textdim         #8E9AB8
+menubar         #18203A
+separator       #2A3456
+track           #18203A
+thumb           #4A5784
+button          #253050
+buttonedge      #46547E
+grey            #39456C
+greydark        #5A6690
+grip            #6A78A6
+stripe          #171F34
+
+accentlight     36%

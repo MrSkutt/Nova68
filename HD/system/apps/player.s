@@ -65,12 +65,12 @@ I_FOLDER        equ     1                       ; NovaOS's icons (system/icons.b
 I_MUSIC         equ     7                       ; … and a song's
 SMALL_ICONS     equ     11264                   ; (where the 16 × 16 ones start)
 
-; NovaOS's palette (system/assets.i)
-C_WHITE         equ     2
-C_TEXT          equ     7                       ; (dark: the display's ground)
+; NovaOS's palette (system/assets.i): the display's colours stay as they are, whatever the look
+C_SNOW          equ     255                     ; white
+C_INK           equ     13                      ; dark: the display's ground
 C_TEXTDIM       equ     8
 C_RED           equ     19
-C_GREY          equ     21
+C_SILVER        equ     67                      ; a light grey
 C_GREEN         equ     24
 C_YELLOW        equ     36
 C_DARK          equ     40                      ; (a light off, the scope's lines)
@@ -225,7 +225,7 @@ draw_display:
         moveq   #DISP_Y,d2
         move.l  #DISP_W,d3
         moveq   #DISP_H,d4
-        moveq   #C_TEXT,d5
+        moveq   #C_INK,d5
         rom     ROM_GFXFILL
         bsr     shown_name                      ; → A0, cut before the time
         moveq   #0,d1
@@ -235,7 +235,7 @@ draw_display:
         rom     ROM_GFXCLIP
         moveq   #DISP_X+10,d1
         moveq   #DISP_Y+7,d2
-        moveq   #C_WHITE,d3
+        move.l  #C_SNOW,d3
         moveq   #STYLE_BOLD,d4
         rom     ROM_GFXTEXT
         moveq   #0,d1
@@ -266,7 +266,7 @@ draw_display:
         move.l  #DISP_X+DISP_W-10,d1
         sub.l   d0,d1
         moveq   #DISP_Y+7,d2
-        moveq   #C_WHITE,d3
+        move.l  #C_SNOW,d3
         moveq   #STYLE_BOLD,d4
         rom     ROM_GFXTEXT
 .where: lea     txt_stopped,a0                  ; where it is: "Position 3 of 12, row 17"
@@ -309,7 +309,7 @@ draw_display:
 .said:  lea     line,a0
 .say:   moveq   #DISP_X+10,d1
         moveq   #DISP_Y+22,d2
-        moveq   #C_GREY,d3
+        moveq   #C_SILVER,d3
         moveq   #0,d4
         rom     ROM_GFXTEXT
         bsr     draw_tunes
@@ -394,10 +394,10 @@ draw_tunes:
         sub.l   d0,d1
         move.l  d1,d6                           ; (where it starts)
         moveq   #DISP_Y+22,d2
-        moveq   #C_GREY,d3
+        moveq   #C_SILVER,d3
         moveq   #0,d4
         rom     ROM_GFXTEXT
-        moveq   #C_WHITE,d5                     ; ▶ after it and ◀ before it: a column a pixel,
+        move.l  #C_SNOW,d5                     ; ▶ after it and ◀ before it: a column a pixel,
         moveq   #0,d7                           ; shorter by two each
 .arrow: move.l  #DISP_X+DISP_W-10-5,d1
         add.l   d7,d1
@@ -575,7 +575,7 @@ dark_area:
         moveq   #AREA_Y,d2
         move.l  #AREA_W,d3
         move.l  #AREA_H,d4
-        moveq   #C_TEXT,d5
+        moveq   #C_INK,d5
         rom     ROM_GFXFILL
         move.l  #AREA_Y+(AREA_H/2),d7
         move.l  d7,d2
@@ -591,7 +591,7 @@ draw_spectrum:
         moveq   #AREA_Y,d2
         move.l  #AREA_W,d3
         move.l  #AREA_H,d4
-        moveq   #C_TEXT,d5
+        moveq   #C_INK,d5
         rom     ROM_GFXFILL
         tst.w   playing
         beq.s   .bars
@@ -620,7 +620,7 @@ draw_spectrum:
         subq.l  #1,d0
         cmp.l   d0,d4
         bne.s   .put
-        moveq   #C_WHITE,d5
+        move.l  #C_SNOW,d5
 .put:   move.l  d7,d1
         mulu.w  #BAND_W,d1
         add.l   #AREA_X+8,d1

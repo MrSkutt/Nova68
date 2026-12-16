@@ -26,7 +26,7 @@ write_cfg:
         movem.l d0-d3/a0-a4,-(sp)
         move.l  a0,a4
         lea     cfg_buf,a1
-        move.l  #"NOS9",(a1)+
+        move.l  #"NOSA",(a1)+
         move.w  new_windows,(a1)+
         move.w  theme,(a1)+                     ; the Control Panel's settings
         move.w  accent,(a1)+
@@ -35,6 +35,10 @@ write_cfg:
         move.w  monitor,(a1)+
         move.w  screen,(a1)+
         move.w  dock_hide,(a1)+
+        lea     look_name,a0                    ; NOSA: the look
+        moveq   #LOOK_NAME-1,d0
+.look:  move.b  (a0)+,(a1)+
+        dbf     d0,.look
         jsr     mix_save                        ; NOS9: the mixer
         lea     desk_pic,a0
         moveq   #PATH_MAX/4-1,d0
@@ -204,6 +208,9 @@ load_cfg:
         cmp.l   #6,d0
         blt     .none
         lea     cfg_buf,a1
+        moveq   #6,d2                           ; NOSA: with the look
+        cmp.l   #"NOSA",(a1)
+        beq.s   .four
         moveq   #5,d2                           ; NOS9: with the mixer
         cmp.l   #"NOS9",(a1)
         beq.s   .four
@@ -262,6 +269,19 @@ load_cfg:
         and.w   #1,d0
         move.w  d0,dock_hide
 .nohide:
+        cmp.w   #6,d2                           ; NOSA: the look, a setting
+        blo.s   .nolook
+        btst    #0,d4
+        bne.s   .takelook
+        lea     LOOK_NAME(a1),a1
+        bra.s   .nolook
+.takelook:
+        lea     look_name,a0
+        moveq   #LOOK_NAME-1,d1
+.look:  move.b  (a1)+,(a0)+
+        dbf     d1,.look
+        clr.b   look_name+LOOK_NAME-1
+.nolook:
         cmp.w   #5,d2                           ; NOS9: the mixer, a setting
         blo.s   .nomix
         btst    #0,d4

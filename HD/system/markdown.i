@@ -45,6 +45,7 @@ P_TABLE         equ     5
 
 ; NovaOS's palette (system/assets.i)
 C_WHITE         equ     2
+C_ONACCENT      equ     255                     ; text on the accent: white in every look
 C_TEXT          equ     7
 C_TEXTDIM       equ     8
 C_ACCENT        equ     9

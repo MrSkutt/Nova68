@@ -42,7 +42,7 @@ public class PaintTests
             uint At(string n) => app + (uint)Symbols.Value[n];
             int pw = m.Bus.Read16(At("pw"));
             byte Pixel(int x, int y) => m.Bus.Read8(m.Bus.Read32(At("pic")) + (uint)(y * pw + x));
-            const byte Red = 76 + 150, Blue = 76 + 4, White = 2;
+            const byte Red = 76 + 150, Blue = 76 + 4, White = 255;
             var pic = m.Bus.Read32(At("pic"));
             for (var y = 10; y < 14; y++)                       // a brush to be: 2 red and 4 blue, 4 high, a see-through corner
                 for (var x = 10; x < 16; x++) m.Bus.Write8(pic + (uint)(y * pw + x), (byte)(x == 15 && y == 13 ? 0 : x < 12 ? Red : Blue));
@@ -127,7 +127,7 @@ public class PaintTests
             uint At(string n) => app + (uint)Symbols.Value[n];
             int pw = m.Bus.Read16(At("pw"));
             byte Pixel(int x, int y) => m.Bus.Read8(m.Bus.Read32(At("pic")) + (uint)(y * pw + x));
-            const byte Red = 76 + 150, Blue = 76 + 4, Black = 76, White = 2;
+            const byte Red = 76 + 150, Blue = 76 + 4, Black = 76, White = 255;
             var (top, left) = NovaOSTests.FrontOrigin(m);
             int vx = m.Bus.Read16(At("view_x")), vy = m.Bus.Read16(At("view_y")), zs = m.Bus.Read16(At("zs"));
             (int X, int Y) W(int px, int py) => (left + vx + (px << zs) + (1 << zs) / 2, top + vy + (py << zs) + (1 << zs) / 2);

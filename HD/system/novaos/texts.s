@@ -402,6 +402,9 @@ txt_i_astext:   dc.b    "Open as Text",0
 txt_i_panel:    dc.b    "Control Panel",0
 txt_i_deskpic:  dc.b    "Use as Desktop Picture",0
 txt_p_desktop:  dc.b    "Desktop",0
+txt_p_look:     dc.b    "Theme",0
+txt_p_appearance: dc.b  "Appearance",0
+txt_p_general:  dc.b    "General",0
 txt_p_picture:  dc.b    "Picture",0
 txt_p_drag:     dc.b    "Drag a picture here:",0
 txt_p_drag2:    dc.b    "a PNG or a .n68i",0

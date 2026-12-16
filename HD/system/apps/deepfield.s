@@ -48,7 +48,7 @@ C_YELLOWDARK    equ     37
 C_SPACE         equ     83                      ; an unscanned sector (r 0, g 1, b 2) …
 C_SPACELIGHT    equ     119                     ; … its light edge (1, 2, 3) …
 C_SPACEDARK     equ     77                      ; … and its dark one (0, 0, 1)
-C_STAR          equ     2                       ; (white)
+C_STAR          equ     255                     ; (white, in every look)
 C_SCANNED       equ     225                     ; a scanned one (4, 5, 4)
 C_GRID          equ     190                     ; (3, 4, 4)
 C_HOLE          equ     76                      ; (0, 0, 0)
@@ -520,7 +520,7 @@ draw_cell:
         addq.l  #3,d2
         moveq   #1,d3
         moveq   #12,d4
-        moveq   #C_WHITE,d5
+        move.l  #C_STAR,d5
         rom     ROM_GFXFILL
         addq.l  #1,d1
         moveq   #5,d6                           ; (the pennant: rows narrowing to its tip; D0 is

@@ -86,6 +86,10 @@ C_TRACK         equ     15
 C_STRIPE        equ     26
 CUBE            equ     76
 BLACK           equ     76                      ; (the cube's first)
+C_INK           equ     13                      ; the colours that stay as they are, whatever the look
+FIXED           equ     40                      ; (system/themes): ink, and from 40 on the icons'
+C_SNOW          equ     255                     ; and the cube's, white its last; a picture is drawn
+                                                ; in them, never in a look's (1–39)
 
 ; The tools
 T_PENCIL        equ     0
@@ -432,7 +436,7 @@ new_kind:
         lsl.w   #2,d0
         moveq   #0,d1
         move.w  2(a0,d0.w),d1                   ; its height
-        moveq   #C_WHITE,d2                     ; a picture white, a sprite see-through
+        move.l  #C_SNOW,d2                      ; a picture white, a sprite see-through
         cmp.w   #8,d0
         blo.s   .white
         moveq   #0,d2
@@ -1639,12 +1643,18 @@ make_map:
 .done:  movem.l (sp)+,d0-d7/a0-a2
         rts
 
-; The colour D1 ($RRGGBB) → D0: NovaOS's that is it, or the nearest in its cube
+; The colour D1 ($RRGGBB) → D0: NovaOS's that is it (of those that stay as they are), or the
+; nearest in its cube
 nearest:
         movem.l d1-d3/a0,-(sp)
         and.l   #$FFFFFF,d1
-        lea     VID+VID_PALETTE+8,a0
-        moveq   #2,d0
+        moveq   #C_INK,d0
+        move.l  VID+VID_PALETTE+(C_INK*4),d2
+        and.l   #$FFFFFF,d2
+        cmp.l   d1,d2
+        beq     .done
+        lea     VID+VID_PALETTE+(FIXED*4),a0
+        moveq   #FIXED,d0
 .find:  move.l  (a0)+,d2
         and.l   #$FFFFFF,d2
         cmp.l   d1,d2
@@ -1990,7 +2000,7 @@ swap_page:
         move.w  spare_w,d0
         moveq   #0,d1
         move.w  spare_h,d1
-        moveq   #C_WHITE,d2
+        move.l  #C_SNOW,d2
         bsr     new_picture
 .there: clr.w   ucount
         clr.w   ubase
@@ -4244,7 +4254,8 @@ load_picture:
 .done:  movem.l (sp)+,d1-d7/a0-a3
         rts
 
-; Z set if the .n68i in fbuf has NovaOS's colours: all 256, from 0, the same as NovaOS's
+; Z set if the .n68i in fbuf has NovaOS's colours: all 256, from 0, those that stay as they are
+; whatever the look the same as NovaOS's (from FIXED on: the icons' and the cube)
 palette_is_novaos:
         movem.l d0-d2/a0-a1,-(sp)
         move.l  fbuf,a0
@@ -4252,9 +4263,9 @@ palette_is_novaos:
         bne.s   .done
         cmp.w   #256,IMG_COLOURS(a0)
         bne.s   .done
-        lea     IMG_PALETTE+8(a0),a0
-        lea     VID+VID_PALETTE+8,a1
-        move.w  #253,d0
+        lea     IMG_PALETTE+(FIXED*4)(a0),a0
+        lea     VID+VID_PALETTE+(FIXED*4),a1
+        move.w  #255-FIXED,d0
 .cmp:   move.l  (a0)+,d1
         move.l  (a1)+,d2
         eor.l   d1,d2
@@ -4353,41 +4364,18 @@ map_colour:
         rol.l   #8,d2
         tst.b   d2                              ; see-through
         beq     .clear
-        cmp.l   #2,d0                           ; NovaOS has it there: itself
-        blo.s   .cube
-        lea     VID+VID_PALETTE,a0
+        cmp.l   #C_INK,d0                       ; NovaOS has it there, as it stays whatever the
+        beq.s   .there                          ; look: itself
+        cmp.l   #FIXED,d0
+        blo.s   .near
+.there: lea     VID+VID_PALETTE,a0
         move.l  d0,d2
         lsl.l   #2,d2
         move.l  (a0,d2.l),d2
         eor.l   d1,d2
         and.l   #$FFFFFF,d2
         beq.s   .done
-.cube:  move.l  d1,d2                           ; the nearest in the cube: 76 + r·30 + g·5 + b
-        swap    d2
-        and.l   #$FF,d2
-        mulu.w  #5,d2
-        add.l   #127,d2
-        divu.w  #255,d2
-        and.l   #$FFFF,d2
-        mulu.w  #30,d2
-        move.l  d1,d3
-        lsr.l   #8,d3
-        and.l   #$FF,d3
-        mulu.w  #5,d3
-        add.l   #127,d3
-        divu.w  #255,d3
-        and.l   #$FFFF,d3
-        mulu.w  #5,d3
-        add.l   d3,d2
-        move.l  d1,d3
-        and.l   #$FF,d3
-        lsl.l   #2,d3
-        add.l   #127,d3
-        divu.w  #255,d3
-        and.l   #$FFFF,d3
-        add.l   d3,d2
-        add.l   #CUBE,d2
-        move.l  d2,d0
+.near:  bsr     nearest                         ; else the same elsewhere, or the nearest in the cube
         bra.s   .done
 .own:   cmp.l   #2,d0                           ; not in its palette: NovaOS's own
         bhs.s   .done
@@ -5348,8 +5336,9 @@ tool_names:
         dc.l    txt_t_pencil,txt_t_line,txt_t_rect,txt_t_frect,txt_t_oval,txt_t_foval,txt_t_fill,txt_t_pick
         dc.l    txt_t_spray,txt_t_brush,txt_t_poly,txt_t_fpoly,txt_t_curve,txt_t_text
 
-; NovaOS's greys (and the cube's black), dark to light: two columns of six
-greys:  dc.b    76,7,40,6,23,22,18,5,16,21,12,2
+; NovaOS's greys (and the cube's black and white), dark to light, those that stay as they are
+; whatever the look: two columns of six
+greys:  dc.b    76,13,40,112,45,52,54,43,67,42,41,255
 tool_keys:
         dc.b    "plrRoOfisbwWvt",0
 brush_keys:                                     ; (M_FLIPX on: x y z H h . j J m g /, then

@@ -6,8 +6,10 @@
 ; FORM REDRAW asks for it to be drawn again; here a control's PROC changes what is drawn, and
 ; PROC Tick moves the wave on while Moving is ticked.
 ;
-; Colours are NovaOS's: 2 white, 7 its text, 8 dim text, 9 the accent, 19 red, 24 green, 36
-; yellow, and 76 + R * 30 + G * 5 + B any of its 180 others (R and G 0-5, B 0-4).
+; Colours are NovaOS's: 2 a window's inside (white, or dark in a dark look), 7 its text, 8 dim
+; text, 9 the accent, 19 red, 24 green, 36 yellow, which the look chosen in the Control Panel
+; gives; and 76 + R * 30 + G * 5 + B any of its 180 others (R and G 0-5, B 0-4), the same in
+; every look: 255 white, 76 black.
 ;
 ; Build:  double-click wave.bas in NovaOS (built into wave.app, and opened)
 
@@ -47,7 +49,7 @@ PROC Draw
     LINE 7 + X%, LastY%, 8 + X%, Y%
     LastY% = Y%
   NEXT
-  INKG 2 : TEXT 14, 12, Shape.Text & ", " & Waves% & " waves"
+  INKG 255 : TEXT 14, 12, Shape.Text & ", " & Waves% & " waves"
   INKG 7 : BOX 7, 7, 8 + W%, 8 + H%
 END PROC
 

@@ -41,6 +41,7 @@ PACK_MAX        equ     200                     ; files and folders gathered to 
 
 ; NovaOS's palette (system/assets.i)
 C_WHITE         equ     2
+C_ONACCENT      equ     255                     ; text on the accent: white in every look
 C_TEXT          equ     7
 C_TEXTDIM       equ     8
 C_ACCENT        equ     9
@@ -574,7 +575,7 @@ draw_rows:
         moveq   #C_TEXT,d3                      ; its text: white on the chosen
         cmp.w   #1,d5
         bne.s   .colour
-        moveq   #C_WHITE,d3
+        move.l  #C_ONACCENT,d3
 .colour:
         addq.l  #3,d2
         tst.b   arc_path

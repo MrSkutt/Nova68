@@ -54,8 +54,8 @@ K_DIM           equ     7
 K_CYAN          equ     8
 
 ; NovaOS's palette (system/assets.i), and its colour cube
-C_BACK          equ     7                       ; its text's colour, dark: the background
-C_CURSOR        equ     21                      ; its grey
+C_BACK          equ     13                      ; ink: the background, dark in every look
+C_CURSOR        equ     67                      ; silver: a light grey, in every look
 
 ; The keys it uses beyond nova68.i's
 KEY_E           equ     $08
@@ -4155,10 +4155,10 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_help
         dc.w    -1
 
-; The colours' codes (K_…) → NovaOS's palette: its grey, white, green, a blue and a cyan from its
-; colour cube (76 + r·30 + g·5 + b), red, yellow, its dim text
+; The colours' codes (K_…) → NovaOS's palette: silver, white (as they are in every look), green, a
+; blue and a cyan from its colour cube (76 + r·30 + g·5 + b), red, yellow, its dim text
 colours:
-        dc.b    21,21,2,24,155,19,36,8,130
+        dc.b    67,67,255,24,155,19,36,8,130
 
 ext_colours:
         dc.b    "n68",0,K_GREEN,"app",0,K_GREEN,"bas",0,K_YELLOW,"s",0,K_YELLOW

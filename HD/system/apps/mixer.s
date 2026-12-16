@@ -69,6 +69,9 @@ C_OFFYELLOW     equ     (76+30+5+0)
 C_OFFRED        equ     (76+30+0+0)
 C_BTN           equ     (76+60+10+2)            ; M and S out
 C_LABEL         equ     (76+120+20+4)           ; the strips' names
+C_CAP           equ     67                      ; a fader's cap: silver, its edge and line (as they
+C_CAPEDGE       equ     52                      ; stay whatever the look: an icon's grey, white)
+C_CAPLINE       equ     255
 
         text
 
@@ -359,17 +362,17 @@ draw_strip:
         addq.l  #2,d1
         moveq   #CAP_W,d3
         moveq   #CAP_H,d4
-        moveq   #C_GREYDARK,d5
+        moveq   #C_CAPEDGE,d5
         rom     ROM_GFXFILL
         addq.l  #1,d1
         addq.l  #1,d2
         subq.l  #2,d3
         subq.l  #2,d4
-        moveq   #C_GREY,d5
+        moveq   #C_CAP,d5
         rom     ROM_GFXFILL
         addq.l  #2,d2                           ; its line
         moveq   #1,d4
-        moveq   #C_WHITE,d5
+        move.l  #C_CAPLINE,d5
         rom     ROM_GFXFILL
         sub.l   #3,d1                           ; (x again)
         move.l  d1,d3

@@ -173,16 +173,22 @@ ICON_BYTES      equ     (1024+256)              ; each: 32 × 32, then 16 × 16
 TYPES_MAX       equ     128                     ; an app's kinds of file (APP_TYPES): their bytes, at most
 STACK_ROOM      equ     $100000                 ; the stack's, at the end of the RAM (the apps' rooms below it)
 PANEL_W         equ     420
-PANEL_H         equ     292                     ; (above the Dock, on 640 × 360 too)
-PANEL_TOP       equ     30                      ; its places
-SWATCH_Y        equ     46
-WELL_X          equ     90
-WELL_Y          equ     86
+PANEL_H         equ     248                     ; (above the Dock, on 640 × 360 too)
+TAB_X           equ     110                     ; its places: the tabs, Appearance and General
+TAB_Y           equ     30
+TAB_W           equ     100
+LOOK_Y          equ     64                      ; Appearance: the look and the accent …
+ACCENT_STEP     equ     22
+DESK_Y          equ     112                     ; … the desktop's colours …
+SWATCH_Y        equ     128
+WELL_X          equ     90                      ; … and its picture
+WELL_Y          equ     168
 WELL_W          equ     112
 WELL_H          equ     63
-NONE_Y          equ     118
-ROW2_Y          equ     158
-ROW3_Y          equ     202
+NONE_Y          equ     200
+ROW2_Y          equ     64                      ; General: the double-click and the Dock …
+ROW3_Y          equ     108                     ; … the picture tube and the monitor …
+ROW4_Y          equ     152                     ; … the screen
 RIGHT_X         equ     230
 SEG_W           equ     60
 STEP_W          equ     180
@@ -190,10 +196,13 @@ THEMES          equ     6
 TUBES           equ     7
 MONITORS        equ     6
 SCREENS         equ     3                       ; 640 × 360, 1280 × 720, 640 × 480
-ROW4_Y          equ     246
 SCREEN_SEG      equ     80
-DOCK_SEG_X      equ     290                     ; the Dock: always there, or hiding
 DOCK_SEG        equ     60
+LOOKS_MAX       equ     12                      ; the looks (system/themes/*.theme) listed, at most
+LOOK_NAME       equ     24                      ; a look's name, at most (with its 0)
+LOOK_FILE_MAX   equ     4096                    ; its file, at most
+LOOK_WORD       equ     16                      ; a role's name in it, at most
+LOOK_MIX        equ     24                      ; the accent's light: so many percent of it (Light's)
 PIC_FILE_MAX    equ     $200000                 ; a picture's file, at most
 PIC_RAW_MAX     equ     $800000                 ; and unpacked
 TEXT_MAX        equ     $100000                 ; a picture's pixels, at most (and the desktop's)
@@ -263,6 +272,7 @@ ACT_SORTNAME    equ     (ACT_FIND+1)            ; the folder in front by name, s
 ACT_SORTSIZE    equ     (ACT_FIND+2)
 ACT_SORTDATE    equ     (ACT_FIND+3)
 ACT_SORTREV     equ     (ACT_FIND+4)            ; … or in its order the other way round
+ACT_LOOK0       equ     60                      ; the Control Panel's list of looks (LOOKS_MAX)
 ACT_VOLUME      equ     90                      ; the volume's menu: its slider (the master's fader) …
 ACT_MUTE        equ     91                      ; … all of it muted …
 ACT_MIXER       equ     92                      ; … and the mixer opened
@@ -439,6 +449,7 @@ main:   bsr     cpu_sleep                       ; (the frame's work done: each s
         include "novaos/pointer.s"                 ; the pointer, a sprite
         include "novaos/dock.s"                    ; the Dock
         include "novaos/app_names.s"               ; the Apps menu's names, from the apps' titles
+        include "novaos/looks.s"                   ; the looks: NovaOS's colours from system/themes
         include "novaos/texts.s"                   ; texts, menus and tables
         data
 palette:    incbin  "palette.bin"

@@ -47,6 +47,8 @@ C_GREYDARK      equ     22
 C_GREEN         equ     24
 C_GREENDARK     equ     25
 C_GRID          equ     40                      ; (an icon's dark outline)
+C_INK           equ     13                      ; (the colours that stay as they are, whatever the
+C_SNOW          equ     255                     ; look: dark, the graph's ground, and white)
 
 KEY_HOME        equ     $4A
 
@@ -183,7 +185,7 @@ draw_graph:
         moveq   #PAD,d2
         move.l  #GRAPH_W,d3
         moveq   #GRAPH_H,d4
-        moveq   #C_TEXT,d5
+        moveq   #C_INK,d5
         rom     ROM_GFXFILL
         moveq   #1,d4
         moveq   #C_GRID,d5
@@ -371,7 +373,7 @@ draw_list:
         moveq   #C_TEXT,d3                      ; its letters: white on the chosen one
         cmp.w   #1,d5
         bne.s   .colour
-        moveq   #C_WHITE,d3
+        move.l  #C_SNOW,d3
 .colour:
         addq.l  #(ROW_H-FONT_H)/2,d2
         cmp.w   #-2,d6
@@ -388,7 +390,7 @@ draw_list:
         moveq   #0,d4
         btst    #1,WI_FLAGS+1(a4)               ; (in the Dock: dim)
         beq.s   .name
-        cmp.w   #C_WHITE,d3
+        cmp.w   #C_SNOW,d3
         beq.s   .name
         moveq   #C_TEXTDIM,d3
 .name:  bsr     clipped                         ; (cut at the kind's column)

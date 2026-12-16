@@ -31,8 +31,10 @@ public class NovaOSTests
         return m;
     }
 
-    // novaos.cfg's mixer (NOS9, after the settings): the master's fader and flags, then each strip's
+    // novaos.cfg's mixer (NOS9 on, after the settings, NOSA's after the look's name): the master's fader
+    // and flags, then each strip's
     private const int MixerCfg = 8 + Nova68.Core.Audio.MixStrips * 8;
+    private const int LookName = 24;
 
     private static uint Pixel(Machine m, int x, int y) => m.Screen[y * m.Video.ScreenWidth + x] & 0xFF_FFFF;
 
@@ -579,14 +581,14 @@ public class NovaOSTests
                 Frames(20);
             }
             bool Shown() => Pixel(m, 300, 200) == 0xFFFFFF;          // the drive's window, its white inside
-            // novaos.cfg (NOS9): the Dock's favourites, and the windows, each with whether it is in the Dock
+            // novaos.cfg (NOSA): the Dock's favourites, and the windows, each with whether it is in the Dock
             (List<string> Favourites, List<bool> InDock) Cfg()
             {
                 var b = File.ReadAllBytes(Path.Combine(dir, "system", "novaos.cfg"));
-                Assert.Equal("NOS9"u8.ToArray(), b[..4]);
+                Assert.Equal("NOSA"u8.ToArray(), b[..4]);
                 int Word(int at) => b[at] << 8 | b[at + 1];
                 string Text(int at) => System.Text.Encoding.UTF8.GetString(b, at, Array.IndexOf(b, (byte)0, at) - at);
-                var at = 4 + 8 * 2 + MixerCfg + 128;
+                var at = 4 + 8 * 2 + LookName + MixerCfg + 128;
                 var favourites = Enumerable.Range(0, Word(at)).Select(i => Text(at + 2 + i * 128)).ToList();
                 at += 2 + favourites.Count * 128;
                 var windows = Enumerable.Range(0, Word(at)).Select(i => Word(at + 2 + i * 146 + 16) == 1).ToList();
@@ -641,13 +643,14 @@ public class NovaOSTests
             }
             const uint Dock = 0xE8E9EE;                         // its panel, at its left inside
             Click(30, 8); Click(70, 46);                        // NovaOS → Control Panel, above the Dock
-            const int Row = 20 + 246 + 16 + 11;                 // its last row: the screen's size, the Dock
+            Click(110 + 110 + 150, 42 + 30 + 11);               // its tab General
+            const int Row = 42 + 152 + 16 + 11;                 // its last row: the screen's size
             Click(110 + 20 + 80 + 40, Row);                     // 1280 × 720: NovaOS again, in it
             Assert.Equal(1280, m.Video.ScreenWidth);
             Click(110 + 20 + 40, Row);                          // and back to 640 × 360
             Assert.Equal(640, m.Video.ScreenWidth);
             Assert.Equal(Dock, Pixel(m, 271, 336));
-            Click(110 + 290 + 60 + 30, Row);                    // the Dock: Auto-hide, so away
+            Click(110 + 230 + 60 + 30, 42 + 64 + 16 + 11);      // the Dock: Auto-hide, so away
             Assert.NotEqual(Dock, Pixel(m, 271, 336));
             var cfg = File.ReadAllBytes(Path.Combine(dir, "system", "novaos.cfg"));
             Assert.Equal((byte)1, cfg[19]);                     // (kept, after the screen's size)
@@ -676,19 +679,73 @@ public class NovaOSTests
             }
             void Click(int x, int y) => Press(x, y, x, y);
             byte Kept(int at) => File.ReadAllBytes(Path.Combine(dir, "system", "novaos.cfg"))[at];
-            Click(30, 8); Click(70, 46);                        // NovaOS → Control Panel, at 110, 20
-            const int Box = 20 + 202 + 16;                      // the tube's and the monitor's boxes: their top
-            // the monitor's name clicked: its list, above it (no room below), stays; C64, the third, clicked
+            Click(30, 8); Click(70, 46);                        // NovaOS → Control Panel, at 110, 42
+            Click(110 + 110 + 150, 42 + 30 + 11);               // its tab General
+            const int Box = 42 + 108 + 16;                      // the tube's and the monitor's boxes: their top
+            // the monitor's name clicked: its list, below it, stays; C64, the third, clicked
             Click(110 + 230 + 90, Box + 11);
-            Click(110 + 230 + 90, Box - (6 + 6 * 17) + 3 + 2 * 17 + 8);
+            Click(110 + 230 + 90, Box + 22 + 3 + 2 * 17 + 8);
             Assert.Equal((byte)2, Kept(15));
             // the tube's name pressed, the pointer moved to the third choice and let go there
-            Press(110 + 20 + 90, Box + 11, 110 + 20 + 90, Box - (6 + 7 * 17) + 3 + 2 * 17 + 8);
+            Press(110 + 20 + 90, Box + 11, 110 + 20 + 90, Box + 22 + 3 + 2 * 17 + 8);
             Assert.Equal((byte)2, Kept(13));
             Click(110 + 230 + 170, Box + 11);                   // the arrows still step: the monitor on
             Assert.Equal((byte)3, Kept(15));
         }
         finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_look_from_system_themes_gives_NovaOS_its_colours_and_is_kept_in_novaos_cfg()
+    {
+        var dir = DriveWith("a.txt", "a"u8.ToArray());
+        var themes = Path.Combine(dir, "system", "themes");
+        Directory.CreateDirectory(themes);
+        foreach (var f in Directory.GetFiles(Path.Combine(Root(), "HD", "system", "themes")))
+            File.Copy(f, Path.Combine(themes, Path.GetFileName(f)));
+        // one of one's own: a remark, CR LF, = and :, big and small letters, a name it does not know,
+        // a colour it cannot read (Light's then), and the accent's light half of it
+        File.WriteAllText(Path.Combine(themes, "Mine.theme"),
+            "; mine\r\n  Window = #102030 ; its inside\r\nTEXT: #a0B0c0\r\nnothing #123456\r\nborder #12\r\naccentlight 50%\r\n");
+        Machine? m = null;
+        try
+        {
+            m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Click(int x, int y)
+            {
+                m.Input.MouseMove(x, y); Frames(40);
+                m.Input.MouseButton(0, true); Frames(2);
+                m.Input.MouseButton(0, false); Frames(10);
+            }
+            uint Colour(int i) => m.Bus.Read32(0xFF01_1000u + (uint)i * 4) & 0xFF_FFFF;
+            // Light, as NovaOS is made: the window white, the text dark, the accent's light 24 % of it on white
+            Assert.Equal((0xFFFFFFu, 0x181820u, 0xCFDFFCu), (Colour(2), Colour(7), Colour(10)));
+            Click(30, 8); Click(70, 46);                        // NovaOS → Control Panel, at 110, 42: Appearance
+            const int Box = 42 + 64 + 16;                       // the look's box: its top
+            Click(110 + 20 + 10, Box + 11);                     // < : the one before Light (Dark, Light, Midnight, Mine, Paper)
+            Assert.Equal((0x1E1F24u, 0xE8E8EEu), (Colour(2), Colour(7)));
+            Assert.Equal(0xFFFFFFu, Colour(255));               // (white, on the accent, as it was)
+            Click(110 + 20 + 90, Box + 11);                     // its name: the list; the fourth, Mine
+            Click(110 + 20 + 90, Box + 22 + 3 + 3 * 17 + 8);
+            Assert.Equal((0x102030u, 0xA0B0C0u, 0xB0B2BEu), (Colour(2), Colour(7), Colour(5)));
+            Assert.Equal(0x224C93u, Colour(10));                // (52, 120, 246) half way to (16, 32, 48)
+            var cfg = File.ReadAllBytes(Path.Combine(dir, "system", "novaos.cfg"));
+            Assert.Equal("NOSA", System.Text.Encoding.ASCII.GetString(cfg, 0, 4));
+            Assert.Equal("Mine\0", System.Text.Encoding.ASCII.GetString(cfg, 20, 5));
+            m.Dispose();
+            m = Boot(dir);                                      // NovaOS again: in it
+            Assert.Equal(0x102030u, Colour(2));
+            File.Delete(Path.Combine(themes, "Mine.theme"));    // its file gone: Light's colours
+            m.Dispose();
+            m = Boot(dir);
+            Assert.Equal((0xFFFFFFu, 0x181820u), (Colour(2), Colour(7)));
+        }
+        finally
+        {
+            m?.Dispose();
+            Directory.Delete(dir, true);
+        }
     }
 
     [Fact]
@@ -1683,7 +1740,7 @@ public class NovaOSTests
         var dir = DriveWith("a.txt", "a"u8.ToArray());
         File.WriteAllText(Path.Combine(dir, "b.txt"), "b");
         var cfg = new List<byte>("NOS8"u8.ToArray());           // the Dock: the drive, a.txt, b.txt; no windows (an older
-                                                                // novaos.cfg, read as it was; written again as NOS9)
+                                                                // novaos.cfg, read as it was; written again as NOSA)
         void Word(int v) { cfg.Add((byte)(v >> 8)); cfg.Add((byte)v); }
         foreach (var v in new[] { 0, 0, 0, 1, 0, 0, 0, 0 }) Word(v);
         cfg.AddRange(new byte[128]);
@@ -1705,7 +1762,7 @@ public class NovaOSTests
             List<string> Favourites()
             {
                 var b = File.ReadAllBytes(Path.Combine(dir, "system", "novaos.cfg"));
-                var at = 4 + 8 * 2 + MixerCfg + 128;
+                var at = 4 + 8 * 2 + LookName + MixerCfg + 128;
                 return Enumerable.Range(0, b[at] << 8 | b[at + 1]).Select(i => System.Text.Encoding.ASCII.GetString(b, at + 2 + i * 128, 128).Split('\0')[0]).ToList();
             }
             // the Dock, centred: four icons 40 apart from 233 (a.txt at 273, b.txt at 313), its top at 315
@@ -2153,7 +2210,7 @@ public class NovaOSTests
             Keys(Cmd, S); Keys(Return);                         // no file yet: its name asked, untitled.n68i
             var pic = File.ReadAllBytes(Path.Combine(dir, "untitled.n68i"));
             Assert.Equal("N68I"u8.ToArray(), pic[..4]);
-            Assert.Equal((226, 226, 2, 2), (At(pic, 10, 10), At(pic, 29, 19), At(pic, 30, 15), At(pic, 5, 5)));
+            Assert.Equal((226, 226, 255, 255), (At(pic, 10, 10), At(pic, 29, 19), At(pic, 30, 15), At(pic, 5, 5)));
             Assert.Equal(0xFFFF0000u, System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(pic.AsSpan(32 + 226 * 4)));
 
             Click(88 + 3, 158 + 3);                             // black: a rectangle round, filled inside,
@@ -2165,10 +2222,10 @@ public class NovaOSTests
             Drag(px + 100, 40, px + 140, 80);
             Keys(Cmd, Z);                                       // the oval undone
             pic = Saved("untitled.n68i");
-            Assert.Equal((76, 76, 76, 2, 2), (At(pic, 50, 50), At(pic, 40, 50), At(pic, 60, 60), At(pic, 70, 70), At(pic, 100, 60)));
+            Assert.Equal((76, 76, 76, 255, 255), (At(pic, 50, 50), At(pic, 40, 50), At(pic, 60, 60), At(pic, 70, 70), At(pic, 100, 60)));
             Keys(Cmd, Shift, Z);                                // and done again: round, not filled
             pic = Saved("untitled.n68i");
-            Assert.Equal((76, 76, 2), (At(pic, 100, 60), At(pic, 140, 60), At(pic, 120, 60)));
+            Assert.Equal((76, 76, 255), (At(pic, 100, 60), At(pic, 140, 60), At(pic, 120, 60)));
             Assert.Equal((76, 76), (At(pic, 120, 40), At(pic, 120, 80)));
 
             ClickAt(295, 8);                                    // Picture → Export PNG: untitled.png
@@ -2196,7 +2253,7 @@ public class NovaOSTests
             using (var z = new System.IO.Compression.ZLibStream(idat, System.IO.Compression.CompressionMode.Decompress)) z.CopyTo(raw);
             var rows = raw.ToArray();
             Assert.Equal(180 * 321, rows.Length);
-            Assert.Equal((0, 226, 76, 2), (rows[15 * 321], rows[15 * 321 + 1 + 15], rows[50 * 321 + 1 + 50], rows[5 * 321 + 1 + 5]));
+            Assert.Equal((0, 226, 76, 255), (rows[15 * 321], rows[15 * 321 + 1 + 15], rows[50 * 321 + 1 + 50], rows[5 * 321 + 1 + 5]));
 
             Keys(Cmd, O);                                       // a picture made elsewhere opened: the sheet,
             Type("foreign");                                    // its name begun, chosen
@@ -2218,7 +2275,7 @@ public class NovaOSTests
         // 6 × 5 RGBA: two of NovaOS's greys, the cube's red, white, see-through, and a blue NovaOS has not
         var palette = File.ReadAllBytes(Path.Combine(Root(), "HD", "system", "palette.bin"));
         uint Nova(int i) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(palette.AsSpan(i * 4)) | 0xFF000000;
-        uint[] colours = [Nova(7), Nova(12), 0xFFFF0000, 0xFFFFFFFF, 0x00000000, 0xFF336699];
+        uint[] colours = [Nova(13), Nova(67), 0xFFFF0000, 0xFFFFFFFF, 0x00000000, 0xFF336699];   // (ink, silver: they stay, whatever the look)
         const int W = 6, H = 5;
         var picture = Enumerable.Range(0, W * H).Select(i => colours[(i + i / W) % colours.Length]).ToArray();
         var dir = DriveWith("photo.png", Png(picture, W, H));
@@ -2275,7 +2332,7 @@ public class NovaOSTests
                     else if (want == 0xFF336699) Assert.InRange(index, 76, 255);        // dithered in the cube
                     else Assert.Equal(want, Colour(index));                             // NovaOS's own: itself
                 }
-            Assert.Contains(rows.Where((_, i) => i % (W + 1) != 0), i => i == 7);       // (its grey, not another's)
+            Assert.Contains(rows.Where((_, i) => i % (W + 1) != 0), i => i == 13);      // (its ink, not the text's, which a look changes)
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -2842,7 +2899,7 @@ public class NovaOSTests
             // Kept in novaos.cfg, and there again when NovaOS starts next time
             m.Audio.Write(Nova68.Core.Audio.GlobalBase + Strip(5, Nova68.Core.Audio.MixGain), Fixed(25), 4);
             Frames(80);
-            Assert.Equal("NOS9"u8.ToArray(), File.ReadAllBytes(Path.Combine(dir, "system", "novaos.cfg"))[..4]);
+            Assert.Equal("NOSA"u8.ToArray(), File.ReadAllBytes(Path.Combine(dir, "system", "novaos.cfg"))[..4]);
             m.Dispose();
             m = Boot(dir, frames: 90);
             Assert.Equal(Fixed(25), Mix(Strip(5, Nova68.Core.Audio.MixGain)));

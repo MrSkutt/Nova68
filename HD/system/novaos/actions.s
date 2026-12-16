@@ -92,6 +92,13 @@ do_action:
         bsr     panel_choice
         bra     .done
 .notpanellist:
+        cmp.w   #ACT_LOOK0,d0                   ; … and a look
+        blo.s   .notlooklist
+        cmp.w   #ACT_LOOK0+LOOKS_MAX,d0
+        bhs.s   .notlooklist
+        bsr     panel_choice
+        bra     .done
+.notlooklist:
         cmp.w   #ACT_BACK,d0                    ; back and forward in the folder in front
         blo.s   .notway
         cmp.w   #ACT_FWD,d0
