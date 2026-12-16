@@ -3,7 +3,8 @@
 ; (HOST_OPEN of tcp:// or tls://, the manual's System); the screen is the app's own.
 ;
 ; At the top the address: typed and Return connects (host, host:port, telnet://host:port: port 23
-; when it says none; tls://host:port encrypted). Below it the screen, as many columns and rows as
+; when it says none; tls://host:port encrypted; ssh://user@host[:port] or user@host: SSH, the host
+; logging in and asking for the password through the screen, HOST_NETSIZE telling it the size). Below it the screen, as many columns and rows as
 ; the window has room for (the other end told, telnet's NAWS): VT100's and ANSI's codes (the cursor
 ; moved, lines and screens erased, lines put in and taken out, a scrolling region, 16 colours, 256
 ; and 24-bit ones as near as NovaOS has them, bold, reverse, the second screen full-screen programs
@@ -1510,6 +1511,8 @@ send_byte:
         movem.l a1,-(sp)
         lea     tx_buf,a1
         move.b  d0,(a1)+
+        tst.w   ssh_mode
+        bne.s   .one
         cmp.b   #IAC,d0
         bne.s   .one
         move.b  d0,(a1)+
@@ -1608,7 +1611,13 @@ poll:   tst.l   link
         lea     rx_chunk,a3
 .byte:  moveq   #0,d0
         move.b  (a3)+,d0
+        tst.w   ssh_mode                        ; (SSH: no telnet in it)
+        beq.s   .telnet
+        bsr     term_byte
+        bra.s   .next
+.telnet:
         bsr     tn_byte
+.next:
         subq.l  #1,d6
         bne.s   .byte
         cmp.l   #RX_CHUNK,d5
@@ -1666,7 +1675,17 @@ connect:
         bsr     copy_str
         lea     url_buf,a1
         lea     addr,a0
-        lea     txt_tls,a2
+        clr.w   ssh_mode
+        lea     txt_ssh,a2
+        bsr     starts
+        beq.s   .ssh
+        move.l  a0,a2                           ; user@host: SSH too
+.at:    move.b  (a2)+,d0
+        beq.s   .notat
+        cmp.b   #'@',d0
+        bne.s   .at
+        bra.s   .ssh
+.notat: lea     txt_tls,a2
         bsr     starts
         beq.s   .tls
         lea     txt_tcp,a2
@@ -1689,6 +1708,12 @@ connect:
         lea     txt_tcp,a0
         bsr     copy_str
         move.l  (sp)+,a0
+        bra.s   .rest
+.ssh:   move.w  #1,ssh_mode                     ; ssh://user@host[:port]: its port (22) the host's to know
+        move.l  a0,-(sp)
+        lea     txt_ssh,a0
+        bsr     copy_str
+        move.l  (sp)+,a0
 .rest:  moveq   #0,d1                           ; the host, and a port if it has one
 .cp:    move.b  (a0)+,d0
         beq.s   .end
@@ -1704,6 +1729,8 @@ connect:
         blo.s   .cp
 .end:   tst.l   d1
         bne.s   .ported
+        tst.w   ssh_mode
+        bne.s   .ported
         lea     txt_port23,a0
         bsr     copy_str
 .ported:
@@ -1715,6 +1742,9 @@ connect:
         clr.l   link
 .open:  lea     url_buf,a0
         moveq   #0,d1
+        move.w  cols,d3                         ; (SSH: the terminal's size, columns << 16 | rows)
+        swap    d3
+        move.w  rows,d3
         rom     ROM_OPEN
         tst.l   d0
         bmi.s   .fail
@@ -1841,6 +1871,8 @@ key:    clr.w   sb_view                         ; (typing: the screen as it is n
         bra     redraw
 .cr:    moveq   #13,d0
         bsr     send_byte
+        tst.w   ssh_mode                        ; (SSH: CR alone)
+        bne     redraw
         moveq   #0,d0
         bsr     send_byte
         bra     redraw
@@ -2100,7 +2132,23 @@ fit:    moveq   #0,d0
         move.w  cy,d0
         bsr     set_row
         bsr     send_naws
+        bsr     send_size
 .same:  rts
+
+; An SSH session told the screen's size (HOST_NETSIZE)
+send_size:
+        tst.w   ssh_mode
+        beq.s   .done
+        tst.l   link
+        beq.s   .done
+        move.l  link,HOST+HOST_ARG0
+        moveq   #0,d0
+        move.w  cols,d0
+        move.l  d0,HOST+HOST_ARG1
+        move.w  rows,d0
+        move.l  d0,HOST+HOST_ARG2
+        move.l  #HOST_NETSIZE,HOST+HOST_CMD
+.done:  rts
 
 ; The address bar: the field (not connected) or where it is connected
 draw_bar:
@@ -2785,6 +2833,7 @@ txt_ttype_end:
 txt_tls:        dc.b    "tls://",0
 txt_tcp:        dc.b    "tcp://",0
 txt_telnet:     dc.b    "telnet://",0
+txt_ssh:        dc.b    "ssh://",0
 txt_port23:     dc.b    ":23",0
 txt_connect_to: dc.b    "Connect to: ",0
 txt_sep:        dc.b    "  -  ",0
@@ -2801,11 +2850,12 @@ txt_refused:    dc.b    10,"[Not let to connect there.]",10,0
 txt_broke:      dc.b    10,"[The connection could not be made, or broke.]",10,0
 txt_disconnected: dc.b  10,"[Disconnected.]",10,0
 txt_nonet:      dc.b    "[There is no net to reach from here.]",10,0
-txt_badaddr:    dc.b    "[That is not an address: host, host:port, telnet://host, tls://host:port.]",10,0
+txt_badaddr:    dc.b    "[That is not an address: host, host:port, telnet://host, tls://host:port, user@host.]",10,0
 txt_welcome:
         dc.b    27,"[1mTerm",27,"[0m: a terminal for other computers.",10,10
         dc.b    "Type an address at the top and press Return: a telnet BBS,",10
-        dc.b    "host or host:port (telnet's 23 if none), or tls://host:port.",10
+        dc.b    "host or host:port (telnet's 23 if none), or tls://host:port;",10
+        dc.b    "user@host or ssh://user@host[:port] logs in with SSH.",10
         dc.b    "Term's menu switches to the IBM PC's characters for BBSes.",10,0
         even
 
@@ -2863,6 +2913,7 @@ win_h:          ds.w    1
 infront:        ds.w    1
 dirty:          ds.w    1
 connecting:     ds.w    1
+ssh_mode:       ds.w    1                       ; the connection is SSH's: no telnet, CR alone
 addr_len:       ds.w    1
 cur_fg:         ds.b    1
 cur_bg:         ds.b    1

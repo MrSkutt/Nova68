@@ -137,6 +137,52 @@ public class TermTests
         }
     }
 
+    private sealed class SshPlayed : INetLinks, INetLink
+    {
+        public readonly List<string> Asked = [];
+        public readonly List<byte> Written = [];
+        public INetLink Connect(string host, int port, bool tls, bool anyCertificate) { Asked.Add($"tcp {host}:{port}"); return this; }
+        public INetLink ConnectSsh(string user, string host, int port, int cols, int rows) { Asked.Add($"ssh {user}@{host}:{port} {cols}x{rows}"); return this; }
+        public NetLinkState State => NetLinkState.Open;
+        public int Error => 0;
+        public int Waiting => 0;
+        public int Read(Span<byte> into) => 0;
+        public int Write(ReadOnlySpan<byte> bytes) { Written.AddRange(bytes); return bytes.Length; }
+        public void Dispose() { }
+    }
+
+    [Fact]
+    public void User_at_host_logs_in_with_SSH_the_screens_size_told_and_Return_a_CR_alone()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-term-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));
+        File.Copy(Path.Combine(Root(), "HD", "system", "novaos.n68"), Path.Combine(dir, "system", "novaos.n68"));
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "term.app"), Path.Combine(dir, "system", "apps", "term.app"));
+        try
+        {
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            var ssh = new SshPlayed();
+            m.Host.Links = ssh;
+            m.Host.BootPath = "system/apps/term.app";
+            m.Reset();
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Key(int code) { m.Input.KeyDown(code); Frames(2); m.Input.KeyUp(code); Frames(3); }
+            void Type(string text) { for (var i = 0; i < text.Length; i += 7) { m.Input.Text(text.Substring(i, Math.Min(7, text.Length - i))); Frames(12); } }
+            Frames(60);
+            Type("ada@nova.example");
+            Key(0x28);
+            Frames(10);
+            Assert.Single(ssh.Asked);
+            Assert.Matches(@"^ssh ada@nova\.example:22 80x\d+$", ssh.Asked[0]);
+            Type("ls \u00FF");                                         // (ÿ: UTF-8, nothing doubled as telnet's would be)
+            Key(0x28);
+            Assert.Equal("ls \u00C3\u00BF\r", Encoding.Latin1.GetString([.. ssh.Written]));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     [Fact]
     public void Term_is_byte_for_byte_the_app_rmac_builds()
     {

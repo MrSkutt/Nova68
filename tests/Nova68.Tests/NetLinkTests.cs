@@ -201,6 +201,65 @@ public sealed class NetLinkTests : IDisposable
         await serving.WaitAsync(Patience);
     }
 
+    // Connections played here: ssh:// asked for, its size, what is written
+    private sealed class FakeLinks : INetLinks
+    {
+        public readonly List<string> Asked = [];
+        public readonly FakeLink Link = new();
+        public INetLink Connect(string host, int port, bool tls, bool anyCertificate) { Asked.Add($"tcp {host}:{port}"); return Link; }
+        public INetLink ConnectSsh(string user, string host, int port, int cols, int rows)
+        {
+            Asked.Add($"ssh {user}@{host}:{port} {cols}x{rows}");
+            return Link;
+        }
+    }
+
+    private sealed class FakeLink : INetLink
+    {
+        public readonly List<byte> Written = [];
+        public readonly List<string> Sizes = [];
+        public NetLinkState State => NetLinkState.Open;
+        public int Error => 0;
+        public int Waiting => 0;
+        public int Read(Span<byte> into) => 0;
+        public int Write(ReadOnlySpan<byte> bytes) { lock (Written) Written.AddRange(bytes); return bytes.Length; }
+        public void Resize(int cols, int rows) => Sizes.Add($"{cols}x{rows}");
+        public void Dispose() { }
+    }
+
+    [Fact]
+    public void An_ssh_address_asks_for_an_SSH_session_its_size_and_NETSIZE_tells_a_new_one()
+    {
+        var links = new FakeLinks();
+        using var host = new HostInterface(_ram) { Links = new AskingLinks(links, NetPermissions.FromJson("{ \"ask\": false }")) };
+        int Call(uint command, uint a0 = 0, uint a1 = 0, uint a2 = 0)
+        {
+            host.Write(HostInterface.Arg0, a0, 4);
+            host.Write(HostInterface.Arg1, a1, 4);
+            host.Write(HostInterface.Arg2, a2, 4);
+            host.Write(HostInterface.Command, command, 4);
+            return (int)host.Read(HostInterface.Result, 4);
+        }
+        var h = Call(HostInterface.CmdOpen, Str(0x100, "ssh://ada@nova.example:2222"), 0, 100u << 16 | 30);
+        Assert.InRange(h, 1, HostInterface.MaxFiles);
+        Assert.Equal(0, Call(HostInterface.CmdNetSize, (uint)h, 120, 40));
+        Assert.Equal(["120x40"], links.Link.Sizes);
+        Call(HostInterface.CmdClose, (uint)h);
+        h = Call(HostInterface.CmdOpen, Str(0x100, "ssh://bo@nova.example"), 0, 7);   // (a size that is none: 80 × 24)
+        Call(HostInterface.CmdClose, (uint)h);
+        Assert.Equal(["ssh ada@nova.example:2222 100x30", "ssh bo@nova.example:22 80x24"], links.Asked);
+        Assert.Equal(HostInterface.ErrBadArgument, Call(HostInterface.CmdOpen, Str(0x100, "ssh://nova.example")));   // (whose?)
+        Assert.Equal(HostInterface.ErrBadHandle, Call(HostInterface.CmdNetSize, 9, 80, 24));
+
+        using var web = new HostInterface(_ram) { Links = new NetLinks() };            // a host without SSH
+        web.Write(HostInterface.Arg0, Str(0x100, "ssh://ada@nova.example"), 4);
+        web.Write(HostInterface.Command, HostInterface.CmdOpen, 4);
+        var w = (int)web.Read(HostInterface.Result, 4);
+        web.Write(HostInterface.Arg0, (uint)w, 4);
+        web.Write(HostInterface.Command, HostInterface.CmdNetState, 4);
+        Assert.Equal(HostInterface.ErrNoNet, (int)web.Read(HostInterface.Result, 4));
+    }
+
     private const uint Mailbox = 0x03F0_0000;
 
     [Fact]

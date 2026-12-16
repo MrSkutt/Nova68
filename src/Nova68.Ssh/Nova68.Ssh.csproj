@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    SSH for programs on the machine (ssh://user@host in HOST_OPEN): the host does SSH's encryption and
+    its logging in, with SSH.NET; the program (NovaOS's Term) is the terminal. The computer's version
+    only: a web page has no SSH.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\Nova68.Core\Nova68.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="SSH.NET" Version="2026.0.1" />
+  </ItemGroup>
+
+</Project>

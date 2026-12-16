@@ -35,6 +35,20 @@ public interface INetLink : IDisposable
 
     /// <summary>Bytes to send → how many it took (fewer when much is still waiting to go).</summary>
     int Write(ReadOnlySpan<byte> bytes);
+
+    /// <summary>The terminal's new size, in columns and rows (an SSH session's; others take no notice).</summary>
+    void Resize(int cols, int rows) { }
+}
+
+/// <summary>A connection that could not be made at all: it failed with <see cref="Error"/>.</summary>
+public sealed class FailedLink(int error) : INetLink
+{
+    public NetLinkState State => NetLinkState.Failed;
+    public int Error => error;
+    public int Waiting => 0;
+    public int Read(Span<byte> into) => 0;
+    public int Write(ReadOnlySpan<byte> bytes) => 0;
+    public void Dispose() { }
 }
 
 /// <summary>Makes connections for programs. Set on <see cref="HostInterface.Links"/> by the host; null where there is no net.</summary>
@@ -43,6 +57,14 @@ public interface INetLinks
     /// <summary>A connection to <paramref name="host"/>'s port, being made; with TLS the host does the encryption,
     /// trusting any certificate when asked (as Gemini's own, signed by themselves).</summary>
     INetLink Connect(string host, int port, bool tls, bool anyCertificate);
+
+    /// <summary>
+    /// An SSH session to <paramref name="host"/>'s port as <paramref name="user"/>, a terminal of
+    /// <paramref name="cols"/> × <paramref name="rows"/>: the host does SSH, and asks what it must (a
+    /// password, whether to trust a host key it does not know) through the connection itself, as text
+    /// to show and lines typed. None where the host has no SSH.
+    /// </summary>
+    INetLink ConnectSsh(string user, string host, int port, int cols, int rows) => new FailedLink(HostInterface.ErrNoNet);
 }
 
 /// <summary>TCP connections, with TLS when asked, made from the computer the machine runs on.</summary>
