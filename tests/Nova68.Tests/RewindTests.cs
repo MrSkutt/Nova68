@@ -1,3 +1,4 @@
+using System.Text;
 using Nova68.Core;
 
 namespace Nova68.Tests;
@@ -125,6 +126,131 @@ public class RewindTests
         Assert.InRange(rewind.Bytes, 1, 4L << 20);
         Assert.InRange(rewind.Points, 2, 74);
         Assert.True(rewind.Back());
+    }
+
+    // A page fetched slowly: done when the test says so; the fetch's cancelling is registered, as a real one's
+    private sealed class SlowNet : INetPages
+    {
+        public TaskCompletionSource<NetPage> Page = new();
+
+        public Task<NetPage> FetchAsync(string url, string? query, CancellationToken cancel)
+        {
+            var page = Page;
+            cancel.Register(() => page.TrySetCanceled());
+            return page.Task;
+        }
+
+        public Task<NetPage> PutAsync(string folder, string name, byte[] bytes, CancellationToken cancel) => FetchAsync(folder, null, cancel);
+    }
+
+    private const uint HostBase = 0xFF05_0000;
+
+    private static int Host(Machine m, uint command, uint arg0 = 0, uint arg1 = 0, uint arg2 = 0, uint arg3 = 0)
+    {
+        m.Bus.Write32(HostBase + 4, arg0);
+        m.Bus.Write32(HostBase + 8, arg1);
+        m.Bus.Write32(HostBase + 12, arg2);
+        m.Bus.Write32(HostBase + 0x14, arg3);
+        m.Bus.Write32(HostBase, command);
+        return (int)m.Bus.Read32(HostBase + 0x10);
+    }
+
+    [Fact]
+    public void A_page_being_fetched_is_no_part_of_a_point_and_one_lost_going_back_is_answered_as_not_fetched()
+    {
+        // What the computer does for the machine (a fetch, its cancelling, a connection) is not the
+        // machine's: kept with it, the reflection walked into the framework's own (and round, for ever)
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-rewind-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            using var m = Start(dir, null);
+            var net = new SlowNet();
+            m.Host.Net = net;
+            var rewind = new Rewind(m);
+            void Frames(int n) { for (var i = 0; i < n; i++) { m.RunFrame(); rewind.Frame(); } }
+            Frames(8);
+            "gemini://a.b/\0"u8.CopyTo(m.Bus.Ram.AsSpan(0x200000));
+            m.Bus.Written.Touch(0x200000, 16);
+            Assert.Equal(1, Host(m, HostInterface.CmdNetGet, 0x200000, 0x210000, 0x1000));
+            Frames(8);                                                  // points while it is fetched
+            Assert.NotEmpty(m.SaveState());
+            Assert.Equal(1, Host(m, HostInterface.CmdNetDone));
+            net.Page.SetResult(new NetPage("gemini://a.b/", NetPageKind.Page, "# Here\n"));
+            Assert.Equal(0, Host(m, HostInterface.CmdNetDone));         // the page, and the fetch no longer
+            Frames(2);
+
+            Assert.True(rewind.Back());                                 // back to when it was being fetched
+            Assert.Equal(0, Host(m, HostInterface.CmdNetDone));         // answered: not fetched
+            Assert.StartsWith("# Could not fetch it", Encoding.UTF8.GetString(m.Bus.Ram, 0x210000, 64));
+            Assert.Contains("again", Encoding.UTF8.GetString(m.Bus.Ram, 0x210000, 256));
+
+            Frames(4);                                                  // a point with none fetched
+            net.Page = new TaskCompletionSource<NetPage>();             // one fetched since: let go
+            Assert.Equal(1, Host(m, HostInterface.CmdNetGet, 0x200000, 0x210000, 0x1000));
+            Frames(1);
+            Assert.True(rewind.Back());
+            Assert.True(net.Page.Task.IsCanceled);
+            Assert.Equal(HostInterface.ErrBadArgument, Host(m, HostInterface.CmdNetDone));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    private const System.Reflection.BindingFlags Fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+
+    [Fact]
+    public void A_large_array_put_in_another_place_since_the_last_point_is_the_one_kept_again_going_back()
+    {
+        // The sound's echo made longer, say: its array another one. Back to the last point, the one
+        // that was there (as it was then) is put back in its place
+        using var m = Start(Path.Combine(Root(), "HD", "examples", "asm", "effects"), "effects.n68");
+        var rewind = new Rewind(m);
+        for (var i = 0; i < 40; i++) { m.RunFrame(); rewind.Frame(); }
+        var (owner, field, echo) = Echoes(m).MaxBy(x => x.Array.Length);
+        var before = (float[])echo.Clone();
+        m.RunFrame();
+        rewind.Frame();
+        field.SetValue(owner, new float[echo.Length + 7]);
+        Assert.True(rewind.Back());
+        Assert.Same(echo, field.GetValue(owner));
+        Assert.Equal(before, echo);
+    }
+
+    // The large arrays of numbers in the sound with something in them (its echoes), where each is
+    private static List<(object Owner, System.Reflection.FieldInfo Field, float[] Array)> Echoes(Machine m)
+    {
+        var found = new List<(object, System.Reflection.FieldInfo, float[])>();
+        var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        var todo = new Stack<object>([m.Audio]);
+        while (todo.Count > 0)
+        {
+            var o = todo.Pop();
+            if (!seen.Add(o)) continue;
+            foreach (var f in o.GetType().GetFields(Fields))
+            {
+                if (f.FieldType.IsValueType || f.GetValue(o) is not { } v) continue;
+                if (v is float[] a) { if (a.Length >= 1024 && a.Any(x => x != 0)) found.Add((o, f, a)); }
+                else if (v is object[] items) { foreach (var e in items) if (e?.GetType().Namespace == "Nova68.Core") todo.Push(e); }
+                else if (f.FieldType.Namespace == "Nova68.Core") todo.Push(v);
+            }
+        }
+        Assert.NotEmpty(found);
+        return found;
+    }
+
+    [Fact]
+    public void Every_type_a_state_holds_is_the_machines_own_or_plain_data()
+    {
+        var describe = typeof(Machine).Assembly.GetType("Nova68.Core.StateFields")!.GetMethod("Describe")!;
+        var text = new StringBuilder();
+        var seen = new HashSet<Type>();
+        foreach (var part in new[] { typeof(SystemRegisters), typeof(Video), typeof(Audio), typeof(Blitter), typeof(HostInterface) })
+            describe.Invoke(null, [part, text, seen]);
+        Assert.Contains("_netUrl", text.ToString());
+        foreach (var t in seen)
+            Assert.True(t.Namespace == "Nova68.Core" || t.IsPrimitive || t.IsEnum || t == typeof(string) || t.Namespace == "System" && t.IsValueType
+                || t.IsGenericType && t.GetGenericTypeDefinition() == typeof(List<>) || t == typeof(MemoryStream) || t == typeof(Stream) || t == typeof(MarshalByRefObject),
+                $"{t} is in a state");
     }
 
     [Fact]
