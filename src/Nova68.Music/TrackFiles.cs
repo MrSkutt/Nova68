@@ -13,7 +13,9 @@ namespace Nova68.Music;
 /// memory, back to an .amostrk, and what the tracker asks to hear, as an .n68s. The image has every
 /// pattern at a place of its own (256 rows of 32 cells), so that the 68k code never moves memory;
 /// what the tracker does not edit (the instruments, a channel's own order …) rides along as JSON
-/// ("the rest") and goes back into the file as it was. See docs/manual/35-songs.md.
+/// ("the rest") and goes back into the file as it was. A ProTracker or FastTracker 2 module (.mod,
+/// .xm) is read as the editor's tracker reads one: a new song, its samples kept here until it is
+/// saved, then written beside it as WAV files (Samples/module/…). See docs/manual/35-songs.md.
 /// </summary>
 public sealed class TrackFiles : ITrackFiles
 {
@@ -61,27 +63,41 @@ public sealed class TrackFiles : ITrackFiles
 
     private readonly Dictionary<string, SampleFinder> _finders = new(StringComparer.Ordinal);
 
-    // ── An .amostrk → the image ───────────────────────────────────────
+    // The samples of the module read last, under the names its song gives them, until it is saved
+    private readonly Dictionary<string, SampleData> _imported = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Whether the tracker reads a file of this name as a module (.mod, .xm).</summary>
+    public static bool IsModule(string path) =>
+        Path.GetExtension(path).ToLowerInvariant() is ".mod" or ".xm";
+
+    // ── An .amostrk (or a module) → the image ─────────────────────────
 
     public byte[]? Read(string? fullPath, string drivePath)
     {
-        JsonObject root;
-        if (fullPath is null)
-            root = NewSong();
+        TrackerSong song;
+        JsonObject rest;
+        if (fullPath is not null && IsModule(fullPath))
+            (song, rest) = Import(fullPath);
         else
         {
-            if (!fullPath.EndsWith(".amostrk", StringComparison.OrdinalIgnoreCase)) return null;
-            root = JsonNode.Parse(File.ReadAllText(fullPath), documentOptions: DocumentOptions) as JsonObject
-                   ?? throw new FormatException("The song file is not a JSON object");
+            JsonObject root;
+            if (fullPath is null)
+                root = NewSong();
+            else
+            {
+                if (!fullPath.EndsWith(".amostrk", StringComparison.OrdinalIgnoreCase)) return null;
+                root = JsonNode.Parse(File.ReadAllText(fullPath), documentOptions: DocumentOptions) as JsonObject
+                       ?? throw new FormatException("The song file is not a JSON object");
+            }
+            song = TrackerSong.FromJson(root.ToJsonString());      // (checked as the player reads it)
+            rest = new JsonObject();
+            foreach (var (key, value) in root)
+                if (!Own.Contains(key, StringComparer.OrdinalIgnoreCase))
+                    rest[key] = value?.DeepClone();
         }
-        var song = TrackerSong.FromJson(root.ToJsonString());      // (checked as the player reads it)
         if (song.Order.Count > MaxPositions || song.Patterns.Count > MaxPatterns)
             throw new FormatException("The song has more positions or patterns than the tracker holds");
 
-        var rest = new JsonObject();
-        foreach (var (key, value) in root)
-            if (!Own.Contains(key, StringComparer.OrdinalIgnoreCase))
-                rest[key] = value?.DeepClone();
         var restBytes = Encoding.UTF8.GetBytes(rest.ToJsonString());
         if (restBytes.Length + 1 > RestMax) throw new FormatException("The song's instruments take too much room");
 
@@ -115,6 +131,38 @@ public sealed class TrackFiles : ITrackFiles
         return image;
     }
 
+    // A module made a tracker song, as the editor's tracker reads one (ModImport, XmImport): its
+    // samples named Samples/<module>/<sample>.wav, as the editor's tracker writes them, and kept here
+    private (TrackerSong, JsonObject) Import(string fullPath)
+    {
+        var bytes = File.ReadAllBytes(fullPath);
+        var name = Path.GetFileNameWithoutExtension(fullPath);
+        ImportedSong imported;
+        try
+        {
+            imported = XmImport.IsXm(bytes) ? XmImport.Import(bytes, name)
+                : ModImport.IsMod(bytes) ? ModImport.Import(bytes, name)
+                : throw new FormatException("Not a ProTracker or FastTracker 2 module");
+        }
+        catch (InvalidDataException e) { throw new FormatException(e.Message, e); }
+        _imported.Clear();
+        var folder = "Samples/" + ModImport.Safe(name) + "/";
+        var song = imported.Song;
+        foreach (var inst in song.Instruments)
+            if (inst.Sample.Length > 0 && imported.Sample(inst.Sample) is { } data)
+            {
+                inst.Sample = folder + inst.Sample + ".wav";
+                _imported[inst.Sample] = data;
+            }
+        var rest = new JsonObject
+        {
+            ["Format"] = "AmosTracker",
+            ["Version"] = 1,
+            ["Instruments"] = JsonSerializer.SerializeToNode(song.Instruments),
+        };
+        return (song, rest);
+    }
+
     public int Length(ReadOnlySpan<byte> header)
     {
         if (header.Length < 24 || BinaryPrimitives.ReadUInt32BigEndian(header) != Magic) return 0;
@@ -126,6 +174,8 @@ public sealed class TrackFiles : ITrackFiles
 
     public void Write(ReadOnlySpan<byte> image, string fullPath)
     {
+        if (!fullPath.EndsWith(".amostrk", StringComparison.OrdinalIgnoreCase))
+            throw new FormatException("A tracker song is saved as an .amostrk");   // (never over a module)
         var (rest, title, speed, tempo, channels, order, patterns) = Parts(image);
         // In the order the tracker in the editor writes them
         var root = new JsonObject
@@ -152,6 +202,7 @@ public sealed class TrackFiles : ITrackFiles
             root[key] = value;
         }
         File.WriteAllText(fullPath, root.ToJsonString(WriteOptions));
+        WriteSamples(root["Instruments"] as JsonArray, Path.GetDirectoryName(Path.GetFullPath(fullPath))!);
         // Beside it the song as programs play it, as the editor's tracker writes it (none for a YM song)
         try
         {
@@ -159,6 +210,23 @@ public sealed class TrackFiles : ITrackFiles
                 File.WriteAllBytes(Path.ChangeExtension(fullPath, ".n68s"), n68s);
         }
         catch (Exception e) when (e is NotSupportedException or FormatException or InvalidOperationException or ArgumentException) { }
+    }
+
+    // The samples of a module read that the song names, beside it as WAV files where it names them
+    // (one there already is left as it is)
+    private void WriteSamples(JsonArray? instruments, string folder)
+    {
+        foreach (var inst in instruments ?? [])
+        {
+            if (inst is not JsonObject o || Get(o, "Sample")?.GetValueKind() != JsonValueKind.String) continue;
+            var name = Get(o, "Sample")!.GetValue<string>();
+            if (!_imported.TryGetValue(name, out var data) || Path.IsPathRooted(name)) continue;
+            var file = Path.GetFullPath(Path.Combine(folder, name));
+            if (!file.StartsWith(Path.TrimEndingDirectorySeparator(folder) + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                || File.Exists(file)) continue;                     // (only in its folder)
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllBytes(file, WavFile.Write(data));
+        }
     }
 
     // The rest, the title, speed, tempo, channels, the order and each pattern's rows as text
@@ -256,8 +324,7 @@ public sealed class TrackFiles : ITrackFiles
             default:
                 return null;
         }
-        Func<string, SampleData?> samples = Finder(songFolder) is { } finder ? finder.Load : _ => null;
-        var n68s = SongWriter.Write(song, samples);
+        var n68s = SongWriter.Write(song, name => Sample(songFolder, name));
         W16(n68s, StartAt, start.Position);                     // where the ROM's player starts it
         W16(n68s, StartAt + 2, start.Row);
         return n68s;
@@ -391,6 +458,10 @@ public sealed class TrackFiles : ITrackFiles
 
     // ── Its sample ──
 
+    // A sample the song names: found from its folder, else one of the module read
+    private SampleData? Sample(string? folder, string name) =>
+        Finder(folder)?.Load(name) ?? _imported.GetValueOrDefault(name);
+
     // The samples, found from a song's folder (and the folders above it)
     private SampleFinder? Finder(string? folder)
     {
@@ -420,7 +491,7 @@ public sealed class TrackFiles : ITrackFiles
     private void PutSample(Span<byte> block, TrackerInstrument inst, string? folder, string? root)
     {
         Text(block.Slice(SampleAt, SampleSize), SamplePath(inst.Sample, folder, root));
-        var data = string.IsNullOrEmpty(inst.Sample) ? null : Finder(folder)?.Load(inst.Sample);
+        var data = string.IsNullOrEmpty(inst.Sample) ? null : Sample(folder, inst.Sample);
         var frames = data?.Frames ?? [];
         BinaryPrimitives.WriteInt32BigEndian(block[FramesAt..], frames.Length);
         BinaryPrimitives.WriteInt32BigEndian(block[RateAt..], data?.Rate ?? 0);
@@ -446,7 +517,7 @@ public sealed class TrackFiles : ITrackFiles
             if (had.LoopEnd != 0) Put(node, "LoopEnd", 0);
             return;
         }
-        var frames = string.IsNullOrEmpty(had.Sample) ? 0 : Finder(folder)?.Load(had.Sample)?.Frames.Length ?? 0;
+        var frames = string.IsNullOrEmpty(had.Sample) ? 0 : Sample(folder, had.Sample)?.Frames.Length ?? 0;
         if (frames == 0) return;
         var start = Math.Clamp(S16(block, LoopStartAt), 0, 1000);
         var end = Math.Clamp(S16(block, LoopEndAt), 0, 1000);

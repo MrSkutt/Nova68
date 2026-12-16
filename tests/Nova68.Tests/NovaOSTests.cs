@@ -3129,6 +3129,52 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void The_tracker_opens_a_module_plays_it_and_saves_it_as_a_tracker_song_with_its_samples_beside_it()
+    {
+        var dir = TrackerDrive();
+        var module = Path.Combine(dir, "Music", "Test Song.MOD");
+        File.WriteAllBytes(module, Modules.Mod());
+        try
+        {
+            using var m = Boot(dir, "system/apps/tracker.app", frames: 90);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Keys(params int[] codes)
+            {
+                foreach (var c in codes) { m.Input.KeyDown(c); Frames(1); }
+                Frames(2);
+                foreach (var c in codes.Reverse()) m.Input.KeyUp(c);
+                Frames(4);
+            }
+            const int Cmd = 0xE3, Alt = 0xE2, Return = 0x28, Esc = 0x29;
+            Keys(Cmd, 0x12);                                    // Cmd+O: the sheet shows modules too
+            m.Input.Char('M'); Frames(4); Keys(Return); Frames(10);
+            m.Input.Char('T'); Frames(4); Keys(Return); Frames(20);
+            var image = TrackerImage(m);
+            Assert.True(image > 0);
+            var cell = m.Bus.Ram.AsSpan(image + 0x2800, 5).ToArray();
+            Assert.Equal(new byte[] { 60, 1, 0xFF, (byte)'C', 0x20 }, cell);   // C-4 (ProTracker's C-2), its sample, C20
+
+            Keys(Return);                                       // played: its square heard
+            var peak = 0f;
+            for (var i = 0; i < 20; i++) { m.RunFrame(); foreach (var x in m.Audio.FrameSamples) peak = Math.Max(peak, Math.Abs(x)); }
+            Assert.True(peak > 0.02f, $"peak {peak}");
+            Keys(Esc);
+
+            var bytes = File.ReadAllBytes(module);
+            Keys(Alt, 0x16);                                    // Alt+S: as a tracker song, named after it
+            Frames(10);
+            Keys(Return);
+            Frames(20);
+            Assert.Equal(bytes, File.ReadAllBytes(module));     // the module as it was
+            var song = Path.Combine(dir, "Music", "Test Song.amostrk");
+            Assert.True(File.Exists(song));
+            Assert.True(File.Exists(Path.Combine(dir, "Music", "Samples", "Test Song", "01 square.wav")));
+            Assert.Equal(Nova68.Music.SongFiles.ToN68s(module), Nova68.Music.SongFiles.ToN68s(song));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void The_trackers_notes_are_undone_and_redone_and_the_song_plays_its_row_lit()
     {
         var dir = TrackerDrive();

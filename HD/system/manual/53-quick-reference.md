@@ -383,8 +383,8 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_SOUNDPLAY` | `22` | ARG0 = a sound's "N68P" header (SONG gives one for an MP3), ARG1 = 1 to |
 | `HOST_SOUNDPOS` | `23` | ARG0 = its handle → the frame playing, from its start; −1 at its end |
 | `HOST_SOUNDSTOP` | `24` | ARG0 = its handle → 0: its ring no longer filled, its decoder closed |
-| `HOST_TRACKREAD` | `25` | ARG0 = a tracker song (.amostrk), "" a new one, ARG1 = a buffer, ARG2 = |
-| `HOST_TRACKWRITE` | `26` | ARG0 = a path, ARG1 = an image → 0: its song saved there (.amostrk) |
+| `HOST_TRACKREAD` | `25` | ARG0 = a tracker song (.amostrk), a module (.mod, .xm: a new song, its |
+| `HOST_TRACKWRITE` | `26` | ARG0 = a path (.amostrk), ARG1 = an image → 0: its song saved there (a |
 | `HOST_TRACKSONG` | `27` | ARG0 = an image, ARG1 = a buffer, ARG2 = its size → what the image asks to |
 | `HOST_TRACKINSTS` | `28` | ARG0 = an image (TRK_SIZE of room), ARG1 = a tracker song → its instruments |
 | `HOST_TRACKINSTGET` | `29` | ARG0 = an image, ARG1 = an instrument (from 1), ARG2 = a block (IP_SIZE) |

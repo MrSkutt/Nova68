@@ -421,10 +421,12 @@ HOST_SOUNDPLAY  equ     22              ; ARG0 = a sound's "N68P" header (SONG g
                                         ;   set up first) and keeps it filled as it is played
 HOST_SOUNDPOS   equ     23              ; ARG0 = its handle → the frame playing, from its start; −1 at its end
 HOST_SOUNDSTOP  equ     24              ; ARG0 = its handle → 0: its ring no longer filled, its decoder closed
-HOST_TRACKREAD  equ     25              ; ARG0 = a tracker song (.amostrk), "" a new one, ARG1 = a buffer, ARG2 =
-                                        ;   its size → the image's length (TRK_…, as much as fits copied: more than
+HOST_TRACKREAD  equ     25              ; ARG0 = a tracker song (.amostrk), a module (.mod, .xm: a new song, its
+                                        ;   samples kept by the host), "" a new one, ARG1 = a buffer, ARG2 = its
+                                        ;   size → the image's length (TRK_…, as much as fits copied: more than
                                         ;   ARG2, it did not all), or ERR_NOT_SONG
-HOST_TRACKWRITE equ     26              ; ARG0 = a path, ARG1 = an image → 0: its song saved there (.amostrk)
+HOST_TRACKWRITE equ     26              ; ARG0 = a path (.amostrk), ARG1 = an image → 0: its song saved there (a
+                                        ;   module's samples beside it, Samples/module/…wav)
 HOST_TRACKSONG  equ     27              ; ARG0 = an image, ARG1 = a buffer, ARG2 = its size → what the image asks to
                                         ;   hear (TRK_PLAY …) as an .n68s's length (as much as fits copied), or
                                         ;   ERR_NOT_SONG

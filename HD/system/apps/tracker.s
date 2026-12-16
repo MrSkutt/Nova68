@@ -4,7 +4,9 @@
 ; one into an image (HOST_TRACKREAD, TRK_… in nova68.i) whose patterns are edited here, writes it
 ; back into the file with all the rest as it was (HOST_TRACKWRITE: the instruments are made and
 ; changed in the editor's tracker), and makes what is to be heard of it an .n68s for the ROM's
-; player (HOST_TRACKSONG).
+; player (HOST_TRACKSONG). A ProTracker or FastTracker 2 module (.mod, .xm) is read the same way,
+; as a song with no file of its own: saved, it becomes an .amostrk (never written over the module),
+; its samples WAV files beside it.
 ;
 ; The keys are the editor's tracker's: the piano's on the letters (Z S X D C V … the octave chosen,
 ; Q 2 W 3 E … the one above), 1 lets go of a note; hex digits in the instrument, volume and effect
@@ -303,9 +305,13 @@ read_song:
         tst.l   d0
         rts
 
-; The song saved to its file (keep) → the answer; without one, the sheet asks for a name
+; The song saved to its file (keep) → the answer; without one (or a module read), the sheet asks
+; for a name
 save:   tst.b   keep
         beq     save_as
+        lea     keep,a0
+        bsr     is_song
+        bne     save_as
 save_keep:
         lea     keep,a0
         move.l  a0,HOST+HOST_ARG0
@@ -331,8 +337,12 @@ save_as:
         moveq   #S_SAVE,d1
         lea     keep,a0
         tst.b   (a0)
-        bne.s   .named
-        lea     txt_newname,a0
+        beq.s   .new
+        bsr     is_song
+        beq.s   .named
+        bsr     song_name                       ; a module: its name as a tracker song
+        bra.s   .named
+.new:   lea     txt_newname,a0
 .named: lea     kinds,a1
         lea     txt_saveas,a2
         bsr     fs_start
@@ -346,7 +356,7 @@ open_sheet:
         tst.b   (a0)
         bne.s   .named
         sub.l   a0,a0
-.named: lea     kinds,a1
+.named: lea     kinds_open,a1
         lea     txt_opensong,a2
         bsr     fs_start
         bra     redraw
@@ -383,11 +393,14 @@ open_pend:
 .no:    move.l  #txt_notsong,msg
         bra     redraw
 
-; A file given (D1 its path, D2 = 1 dropped): a tracker song opened, asked first with changes
+; A file given (D1 its path, D2 = 1 dropped): a tracker song or a module opened, asked first with
+; changes
 file:   move.l  d1,a0
         bsr     is_song
+        beq.s   .song
+        bsr     is_module
         bne.s   .not
-        lea     pend,a1
+.song:  lea     pend,a1
         bsr     copy
         tst.w   modified
         beq     open_pend
@@ -399,25 +412,80 @@ file:   move.l  d1,a0
 
 ; Z set if the path A0 ends with .amostrk
 is_song:
-        movem.l d0/a0-a1,-(sp)
-.eos:   tst.b   (a0)+
-        bne.s   .eos
+        movem.l a1,-(sp)
+        lea     ext_song,a1
+        bsr     ends_with
+        movem.l (sp)+,a1                        ; (the flags as they were)
+        rts
+
+; Z set if the path A0 is a module the tracker reads (.mod, .xm)
+is_module:
+        movem.l a1,-(sp)
+        lea     ext_mod,a1
+        bsr     ends_with
+        beq.s   .done
+        lea     ext_xm,a1
+        bsr     ends_with
+.done:  movem.l (sp)+,a1
+        rts
+
+; Z set if the path A0 ends with A1 (".mod" …, in small letters), small and capital letters alike
+ends_with:
+        movem.l d0-d2/a0-a2,-(sp)
+        move.l  a0,a2                           ; the path's end, its length
+.plen:  tst.b   (a2)+
+        bne.s   .plen
+        subq.l  #1,a2
+        move.l  a2,d2
+        sub.l   a0,d2
+        move.l  a1,a0                           ; the ending's, its length
+.elen:  tst.b   (a0)+
+        bne.s   .elen
         subq.l  #1,a0
-        lea     ext_song_end,a1
-        moveq   #8,d0                           ; ".amostrk"
-.cmp:   subq.l  #1,a0
-        subq.l  #1,a1
-        move.b  (a0),d1
-        cmp.b   #'A',d1
+        move.l  a0,d1
+        sub.l   a1,d1
+        cmp.l   d1,d2
+        blo.s   .no                             ; (the path is shorter)
+        tst.w   d1
+        beq.s   .yes
+        subq.w  #1,d1
+.cmp:   move.b  -(a2),d0
+        cmp.b   #'A',d0
         blo.s   .low
-        cmp.b   #'Z',d1
+        cmp.b   #'Z',d0
         bhi.s   .low
-        add.b   #32,d1
-.low:   cmp.b   (a1),d1
-        bne.s   .done
-        subq.w  #1,d0
-        bne.s   .cmp
-.done:  movem.l (sp)+,d0/a0-a1
+        add.b   #32,d0
+.low:   cmp.b   -(a0),d0
+        bne.s   .done                           ; (Z clear)
+        dbf     d1,.cmp
+.yes:   moveq   #0,d0
+        bra.s   .done
+.no:    moveq   #1,d0
+.done:  movem.l (sp)+,d0-d2/a0-a2
+        rts
+
+; The module read (keep) named as a tracker song, .amostrk in place of its ending → A0 (suggest)
+song_name:
+        movem.l d0/a1-a2,-(sp)
+        lea     keep,a0
+        lea     suggest,a1
+        sub.l   a2,a2                           ; (its last .)
+.copy:  move.b  (a0)+,d0
+        move.b  d0,(a1)+
+        beq.s   .copied
+        cmp.b   #'.',d0
+        bne.s   .copy
+        lea     -1(a1),a2
+        bra.s   .copy
+.copied:
+        cmp.l   #0,a2
+        bne.s   .dot
+        lea     -1(a1),a2                       ; (none: at its end)
+.dot:   lea     ext_song,a0
+.ext:   move.b  (a0)+,(a2)+
+        bne.s   .ext
+        lea     suggest,a0
+        movem.l (sp)+,d0/a1-a2
         rts
 
 ; Its window closes: with changes, asked first (and kept open)
@@ -442,8 +510,9 @@ leave:  bsr     unmute
         move.w  inst,keep+K_INST
         tst.w   modified
         beq     none
-        tst.b   keep
-        bne.s   .save
+        lea     keep,a0                         ; (none, or a module read: a name of its own)
+        bsr     is_song
+        beq.s   .save
         bsr     free_name                       ; → keep
         tst.b   keep
         beq     none
@@ -5221,8 +5290,10 @@ fx_keys:
 note_names:     dc.b    "C-C#D-D#E-F-F#G-G#A-A#B-"
 hex_digits:     dc.b    "0123456789ABCDEF"
 kinds:          dc.b    ".amostrk",0,0
+kinds_open:     dc.b    ".amostrk",0,".mod",0,".xm",0,0
 ext_song:       dc.b    ".amostrk",0
-ext_song_end    equ     ext_song+8
+ext_mod:        dc.b    ".mod",0
+ext_xm:         dc.b    ".xm",0
 empty:          dc.b    0
 txt_tracker:    dc.b    "Tracker",0
 txt_star:       dc.b    " *",0
@@ -5232,7 +5303,7 @@ txt_saveas:     dc.b    "Save the song as",0
 txt_opensong:   dc.b    "Open a song",0
 txt_saved:      dc.b    "Saved",0
 txt_notsaved:   dc.b    "Could not be saved",0
-txt_notsong:    dc.b    "Not a tracker song (.amostrk) that can be read",0
+txt_notsong:    dc.b    "Not a song the tracker can read (.amostrk, .mod, .xm)",0
 txt_cantplay:   dc.b    "Cannot be played here",0
 txt_copied:     dc.b    "Copied",0
 txt_noinst:     dc.b    "No instruments",0
@@ -5380,6 +5451,7 @@ icon_pic:       incbin  "tracker_icon.bin"
 keep:       ds.b    APP_KEEPSIZE                ; what NovaOS keeps: its file's path first
 title:      ds.b    PATH
 pend:       ds.b    PATH                        ; a song to open, after the question
+suggest:    ds.b    PATH+16                     ; a module's name as a tracker song
 lbl_buf:    ds.b    96
 num_buf:    ds.b    8
 cell_txt:   ds.b    8
