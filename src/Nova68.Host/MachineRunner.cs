@@ -79,6 +79,7 @@ public static class MachineRunner
         debugger?.SendStopped("start");
 
         using var window = new MachineWindow(title, 1280, 720);
+        machine.Host.HostClipboard = new SdlClipboard();                         // text copied and pasted both ways with the computer
         var paused = false;
         using var audio = new AudioOutput(machine.Audio.SampleRate, machine.Audio.SamplesPerFrame);
 

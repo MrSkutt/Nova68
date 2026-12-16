@@ -41,8 +41,8 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdBuilt = 16;   // → 1 still being built, 0 built, ErrBuild (what went wrong in the buffer)
     public const int BuildBufferSize = 256;
     public const uint CmdSong = 17;    // Arg0 = a song (.n68s, .amostrk, .mod, .xm, .ym, .sid), Arg1 = a buffer, Arg2 = its size, Arg3 = the tune (a SID's, from 1; 0 its own) → the .n68s's length (as much as fits copied), or an error
-    public const uint CmdClipPut = 18; // Arg0 = text, Arg1 = its length → 0: the clipboard, shared by all the machine's programs
-    public const uint CmdClipGet = 19; // Arg0 = a buffer, Arg1 = its size → the clipboard's length (as much as fits copied)
+    public const uint CmdClipPut = 18; // Arg0 = text, Arg1 = its length → 0: the clipboard, shared by all the machine's programs (and the computer's, HostClipboard)
+    public const uint CmdClipGet = 19; // Arg0 = a buffer, Arg1 = its size → the clipboard's length (as much as fits copied; the computer's text, if it has one)
     public const uint CmdAppLoaded = 20; // Arg0 = an app's path, Arg1 = where it was loaded → 0 (NovaOS tells it, for the debugger)
     public const uint CmdSongInfo = 21;  // Arg0 = a song, Arg1 = a buffer, Arg2 = its size → the info's length (as much as fits copied), or an error
     public const uint CmdSoundPlay = 22; // Arg0 = a sound's "N68P" header (from SONG), Arg1 = 1 to start again at its end → 0: its ring filled, and kept filled as the chip plays it
@@ -1078,16 +1078,36 @@ public sealed class HostInterface : IDevice, IDisposable
     /// <summary>The clipboard: what was last cut or copied, kept by the host (it outlives a reset).</summary>
     public byte[] Clipboard { get; set; } = [];
 
+    /// <summary>
+    /// The computer's own clipboard, where the host has one: what a program copies (CLIPPUT) is put
+    /// there as text (UTF-8), and what one pastes (CLIPGET) is the text there, its lines ending with
+    /// LF; null, the machine's clipboard is its own.
+    /// </summary>
+    public IClipboard? HostClipboard { get; set; }
+
+    private string? _clipSent;          // the text last put on the computer's clipboard, or last taken from it
+
     private int ClipPut(uint text, uint length)
     {
         if (text > _ram.Length || length > _ram.Length - text) return ErrBadArgument;
         Clipboard = _ram.AsSpan((int)text, (int)length).ToArray();
+        if (HostClipboard is { } host)
+        {
+            _clipSent = Encoding.UTF8.GetString(Clipboard);
+            host.SetText(_clipSent);
+        }
         return 0;
     }
 
     private int ClipGet(uint buffer, uint size)
     {
         if (buffer > _ram.Length || size > _ram.Length - buffer) return ErrBadArgument;
+        // The computer's text, unless it is what the machine put there (its bytes kept as they were)
+        if (HostClipboard?.GetText() is { } text && (text = text.ReplaceLineEndings("\n")) != _clipSent)
+        {
+            Clipboard = Encoding.UTF8.GetBytes(text);
+            _clipSent = text;
+        }
         Array.Copy(Clipboard, 0, _ram, buffer, Math.Min(Clipboard.Length, (int)size));
         Wrote(buffer, Math.Min(Clipboard.Length, (int)size));
         return Clipboard.Length;
