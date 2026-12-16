@@ -44,6 +44,7 @@ PATH            equ     192
 
 ; NovaOS's palette (system/assets.i)
 C_WHITE         equ     2
+C_ONACCENT      equ     255                     ; text on the accent: white in every look
 C_TEXT          equ     7
 C_TEXTDIM       equ     8
 C_ACCENT        equ     9
@@ -659,7 +660,7 @@ draw_rows:
         moveq   #PAD+8,d1
         move.l  row_y,d2
         addq.l  #4,d2
-        moveq   #C_WHITE,d3
+        move.l  #C_ONACCENT,d3
         moveq   #STYLE_BOLD,d4
         rom     ROM_GFXTEXT
 .text:  lea     I_TEXT(a3),a0
@@ -710,7 +711,7 @@ draw_rows:
 on_chosen:
         cmp.w   sel,d7
         bne.s   .no
-        moveq   #C_WHITE,d3
+        move.l  #C_ONACCENT,d3
 .no:    rts
 
 ; Where it is in the list: a thin bar at the right

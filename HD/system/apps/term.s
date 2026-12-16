@@ -45,9 +45,9 @@ K_BS            equ     K_CP437+1               ; 1: Backspace sends ^H
 
 ; NovaOS's palette, and its colour cube (76 + r·30 + g·5 + b)
 C_BAR           equ     112                     ; the address bar: a dark grey
-C_BARTEXT       equ     21
+C_BARTEXT       equ     67                      ; silver: a light grey, in every look
 C_DIMTEXT       equ     8
-C_CURSOR        equ     21
+C_CURSOR        equ     67
 FG_DEFAULT      equ     184                     ; ANSI's white (170, 170, 170) …
 BG_DEFAULT      equ     76                      ; … on black
 

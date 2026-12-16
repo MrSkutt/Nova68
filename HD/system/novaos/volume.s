@@ -16,7 +16,7 @@ draw_speaker:
         moveq   #MENU_H-1,d3
         moveq   #C_ACCENT,d4
         bsr     fill_rect
-        moveq   #C_WHITE,d6
+        move.l  #C_ONACCENT,d6
 .plain: move.w  d6,d4
         move.w  d7,d0                           ; its box …
         moveq   #8,d1

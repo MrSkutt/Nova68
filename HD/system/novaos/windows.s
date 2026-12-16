@@ -934,7 +934,7 @@ render_folder:
         moveq   #C_ACCENT,d4
         bsr     fill_rect
         movem.w (sp)+,d0-d1
-        moveq   #C_WHITE,d2
+        move.l  #C_ONACCENT,d2
 .name:  moveq   #0,d3
         bsr     draw_text
 .nexte: addq.w  #1,d7

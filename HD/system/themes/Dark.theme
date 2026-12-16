@@ -1,0 +1,24 @@
+; Dark: NovaOS at night. A look for the Control Panel's Appearance.
+;
+; A line a colour: its name, then the colour as #RRGGBB. Those not named stay as Light has them
+; (see Light.theme, which names them all).
+
+window          #1E1F24
+title           #3A3B43
+titleoff        #2B2C32
+border          #4E5059
+borderdark      #7A7C88
+text            #E8E8EE
+textdim         #9597A3
+menubar         #26272D
+separator       #383A42
+track           #25262C
+thumb           #5C5E6A
+button          #3A3C44
+buttonedge      #5A5C68
+grey            #4C4E57
+greydark        #6A6C78
+grip            #7A7C88
+stripe          #24252B
+
+accentlight     34%

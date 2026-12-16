@@ -80,14 +80,15 @@ C_TEXTDIM       equ     8
 C_ACCENT        equ     9
 C_SEPARATOR     equ     12
 C_RED           equ     19
-C_GREY          equ     21
-C_GROUND        equ     7                       ; the patterns' (the text's colour: dark)
+C_SILVER        equ     67                      ; (the colours that stay as they are, whatever the look:
+C_SNOW          equ     255                     ; silver, white and ink)
+C_GROUND        equ     13                      ; the patterns': ink, dark
 C_BEAT          equ     40                      ; every fourth row
 C_CURROW        equ     35                      ; the cursor's row
 C_PLAYROW       equ     25                      ; the row playing
 C_SEL           equ     65                      ; a block chosen
 C_EMPTY         equ     34
-C_NOTE          equ     2
+C_NOTE          equ     255                     ; (white)
 C_INST          equ     58
 C_VOL           equ     46
 C_FX            equ     60
@@ -913,7 +914,7 @@ draw_order:
         clr.b   (a1)
         lea     lbl_buf,a0
         moveq   #4,d1
-        moveq   #C_GREY,d3
+        moveq   #C_SILVER,d3
         cmp.w   playpos,d7                      ; the one playing: green
         bne.s   .colour
         cmp.w   #PL_SONG,playing
@@ -922,7 +923,7 @@ draw_order:
 .colour:
         cmp.w   pos,d7
         bne.s   .t2
-        moveq   #C_WHITE,d3
+        move.l  #C_SNOW,d3
 .t2:    moveq   #STYLE_FIXED,d4
         rom     ROM_GFXTEXT
         addq.w  #1,d7
@@ -1164,7 +1165,7 @@ draw_cell:
 .note:  cmp.b   #$FF,d0
         bne.s   .named
         move.l  #$3D3D3D00,(a2)
-        moveq   #C_GREY,d3
+        moveq   #C_SILVER,d3
         bra.s   .put
 .named: divu.w  #12,d0                          ; its name, then its octave
         move.l  d0,d3
@@ -1177,7 +1178,7 @@ draw_cell:
         add.b   #'0',d0
         move.b  d0,2(a2)
         clr.b   3(a2)
-        moveq   #C_NOTE,d3
+        move.l  #C_NOTE,d3
 .put:   move.l  a2,a0
         rom     ROM_GFXTEXT
         add.l   #4*MONO_W,d1
@@ -3752,7 +3753,7 @@ draw_env:
         subq.l  #2,d2
         moveq   #5,d3
         moveq   #5,d4
-        moveq   #C_NOTE,d5
+        move.l  #C_NOTE,d5
         cmp.w   env_pt,d7
         beq.s   .chosen
         rom     ROM_GFXFRAME
@@ -3818,7 +3819,7 @@ draw_env:
 .say_off:
         move.l  #GR_X+8,d1
         move.l  #GR_Y+8,d2
-        moveq   #C_NOTE,d3
+        move.l  #C_NOTE,d3
         moveq   #0,d4
         rom     ROM_GFXTEXT
         rts
@@ -4158,7 +4159,7 @@ draw_steps:
 .words: bsr     step_text
         lea     lbl_buf,a0
         move.l  #GR_X+4,d1
-        moveq   #C_NOTE,d3
+        move.l  #C_NOTE,d3
         moveq   #STYLE_FIXED,d4
         rom     ROM_GFXTEXT
         addq.w  #1,d7
@@ -4166,7 +4167,7 @@ draw_steps:
 .none:  lea     txt_nosteps,a0
         move.l  #GR_X+4,d1
         move.l  #GR_Y+3+LINE_H,d2
-        moveq   #C_NOTE,d3
+        move.l  #C_NOTE,d3
         moveq   #0,d4
         rom     ROM_GFXTEXT
 .done:  rts

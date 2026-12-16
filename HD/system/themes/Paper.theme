@@ -1,0 +1,24 @@
+; Paper: warm and light, as a page. A look for the Control Panel's Appearance.
+;
+; A line a colour: its name, then the colour as #RRGGBB. Those not named stay as Light has them
+; (see Light.theme, which names them all).
+
+window          #FBF7EE
+title           #EAE2D2
+titleoff        #F4EFE4
+border          #C8BCA6
+borderdark      #8E8270
+text            #2E261E
+textdim         #8C7E6C
+menubar         #F6F1E6
+separator       #E2D9C8
+track           #F1EBDF
+thumb           #CFC4B0
+button          #F6F1E7
+buttonedge      #BCAF98
+grey            #DDD4C3
+greydark        #B5A992
+grip            #A39680
+stripe          #F5F0E5
+
+accentlight     26%

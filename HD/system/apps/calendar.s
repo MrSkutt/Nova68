@@ -53,6 +53,7 @@ TODAY_W         equ     60
 
 ; NovaOS's palette (system/assets.i)
 C_WHITE         equ     2
+C_ONACCENT      equ     255                     ; text on the accent: white in every look
 C_TEXT          equ     7
 C_TEXTDIM       equ     8
 C_ACCENT        equ     9
@@ -524,7 +525,7 @@ draw_days:
         moveq   #C_SEPARATOR,d2
 .ours:  cmp.l   today,d6
         bne.s   .coloured
-        moveq   #C_WHITE,d2
+        move.l  #C_ONACCENT,d2
 .coloured:
         move.l  d2,d3
         lea     line_buf,a0
@@ -563,7 +564,7 @@ draw_days:
         moveq   #C_ACCENT,d5
         cmp.l   today,d6
         bne.s   .dot
-        moveq   #C_WHITE,d5
+        move.l  #C_ONACCENT,d5
 .dot:   rom     ROM_GFXFILL
 .nodot: addq.l  #1,d6
         addq.l  #1,d7

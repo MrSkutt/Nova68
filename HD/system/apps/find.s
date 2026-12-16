@@ -47,6 +47,7 @@ REFRESH         equ     10                      ; frames between two drawings wh
 
 ; NovaOS's palette (system/assets.i)
 C_WHITE         equ     2
+C_ONACCENT      equ     255                     ; text on the accent: white in every look
 C_TITLEOFF      equ     4
 C_TEXT          equ     7
 C_TEXTDIM       equ     8
@@ -599,8 +600,8 @@ draw_rows:
         moveq   #C_TEXTDIM,d5
         cmp.w   #1,d6
         bne.s   .colour
-        moveq   #C_WHITE,d3
-        moveq   #C_WHITE,d5
+        move.l  #C_ONACCENT,d3
+        move.l  #C_ONACCENT,d5
 .colour:
         move.w  d7,d0
         mulu.w  #RES_SIZE,d0

@@ -117,11 +117,12 @@ public class GuiRomTests
         var width = (int)m.Bus.Read32(0x3FFFF0);
         Assert.InRange(width, 8, 16);
         // the theme's (NovaOS's) colours: the window round its corners, the edge, the accent with white letters
+        // (C_ONACCENT, 255: white whatever the look)
         Assert.Equal((2, 18, 9), (Pixel(m, 20, 10), Pixel(m, 23, 10), Pixel(m, 25, 12)));
         var letters = new List<int>();
         for (var y = 10; y < 32; y++)
             for (var x = 20; x < 70; x++)
-                if (Pixel(m, x, y) == 2 && x > 22 && x < 67 && y > 12 && y < 30) letters.Add(x);
+                if (Pixel(m, x, y) == 255 && x > 22 && x < 67 && y > 12 && y < 30) letters.Add(x);   // (white in every look)
         Assert.NotEmpty(letters);
         Assert.InRange((letters.Min() + letters.Max()) / 2.0, 43, 47);   // the middle: 20 + 50 / 2
     }
@@ -157,7 +158,7 @@ public class GuiRomTests
                     move.l  d0,$3FFFF8
             """);
         Assert.InRange(Long(m, 0x3FFFF0), 25, 35);
-        Assert.Equal((2, 18, 9, 2), (Pixel(m, 2, 2), Pixel(m, 4, 2), Pixel(m, 3, 4), Pixel(m, 5, 7)));   // ticked: white on the accent
+        Assert.Equal((2, 18, 9, 255), (Pixel(m, 2, 2), Pixel(m, 4, 2), Pixel(m, 3, 4), Pixel(m, 5, 7)));   // ticked: white on the accent
         Assert.Equal(2, Pixel(m, 5, 25));                                                                 // not: the window's white
         Assert.Equal((1, 0), (Long(m, 0x3FFFF4), Long(m, 0x3FFFF8)));
     }
@@ -192,7 +193,7 @@ public class GuiRomTests
         Assert.Equal(3, Long(m, 0x3FFFF0));
         Assert.Equal((2, 17, 9, 18), (Pixel(m, 0, 0), Pixel(m, 5, 5), Pixel(m, 31, 2), Pixel(m, 60, 5)));
         Assert.Equal((9, 17), (Pixel(m, 99, 21), Pixel(m, 99, 33)));
-        Assert.Contains(Enumerable.Range(0, 40).SelectMany(x => Enumerable.Range(20, 12).Select(y => Pixel(m, x, y))), p => p == 2);
+        Assert.Contains(Enumerable.Range(0, 40).SelectMany(x => Enumerable.Range(20, 12).Select(y => Pixel(m, x, y))), p => p == 255);
     }
 
     [Fact]
@@ -372,7 +373,7 @@ public class GuiRomTests
         Assert.Equal((0xFFFFu << 16) | 4, R(6));                        // the popup
         Assert.Equal(0u, R(7));                                         // FormText
         Assert.Equal(3u, R(8));                                         // P: the first, none above it now
-        Assert.Equal((9, 2, 9, 0), (Pixel(m, 2, 4), Pixel(m, 5, 5), Pixel(m, 0, 4), Pixel(m, 0, 0)));   // A chosen: face, dot, edge; round
+        Assert.Equal((9, 255, 9, 0), (Pixel(m, 2, 4), Pixel(m, 5, 5), Pixel(m, 0, 4), Pixel(m, 0, 0)));   // A chosen: face, dot, edge; round
         Assert.Equal(9, Pixel(m, 85, 25));                              // the fourth item chosen, the second row
         Assert.Equal(9, Pixel(m, 50, 20));                              // X chosen, in the menu over the options
         Assert.Equal((9, 17), (Pixel(m, 65, 64), Pixel(m, 97, 64)));    // half way

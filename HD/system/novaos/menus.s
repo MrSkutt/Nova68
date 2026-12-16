@@ -175,7 +175,7 @@ render_menu:
         moveq   #ITEM_H,d3
         moveq   #C_ACCENT,d4
         bsr     fill_rect
-        moveq   #C_WHITE,d2
+        move.l  #C_ONACCENT,d2
 .plain: cmp.w   #MENU_SUB,d5                    ; a submenu: its title, an arrow at the right
         bne.s   .notsub
         move.l  (a0),a0
@@ -248,7 +248,7 @@ render_menu:
         neg.w   d0
         add.w   menu_mw,d0
         sub.w   #12,d0
-        cmp.w   #C_WHITE,d2
+        cmp.w   #C_ONACCENT,d2
         beq.s   .keycol
         moveq   #C_TEXTDIM,d2
 .keycol:

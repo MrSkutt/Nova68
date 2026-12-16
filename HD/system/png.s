@@ -412,9 +412,10 @@ png_pixels:
         blo.s   .quick
         bra.s   .done
 
-; NovaOS's colours (those that stay: not 0 and 1, which the lines change, nor the accent, 9 and
-; 10, which the Control Panel does) found by their RGB: png_near, from the colour's hash, holds
-; the first of them there, or the next free place's (each colour in png_pals)
+; NovaOS's colours (those that stay as they are: not 0–39, which the lines, the look and the
+; accent change, but ink, 13, and from 40 on the icons' and the cube) found by their RGB: png_near,
+; from the colour's hash, holds the first of them there, or the next free place's (each colour in
+; png_pals)
 png_nears:
         movem.l d0-d3/a0-a1,-(sp)
         lea     png_near,a0
@@ -433,11 +434,11 @@ png_nears:
         moveq   #2,d3
 .colour:
         move.l  (a1)+,d1
-        cmp.w   #9,d3
-        beq.s   .next
-        cmp.w   #10,d3
-        beq.s   .next
-        move.l  d1,d0                           ; its hash: (rgb ^ rgb >> 12) & 4095
+        cmp.w   #13,d3                          ; (ink: it stays)
+        beq.s   .stays
+        cmp.w   #40,d3
+        blo.s   .next
+.stays: move.l  d1,d0                           ; its hash: (rgb ^ rgb >> 12) & 4095
         lsr.l   #8,d0
         lsr.l   #4,d0
         eor.l   d1,d0

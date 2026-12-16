@@ -1,42 +1,53 @@
 ; ════════════════════════════════════════════════════════════════════════
-; The Control Panel: the desktop's colours and picture, the accent, the double-click, the screen
+; The Control Panel: the look, the accent, the desktop's colours and picture (Appearance); the
+; double-click, the Dock, the picture tube, the monitor, the screen (General)
 ; ════════════════════════════════════════════════════════════════════════
 
 ; Every setting put into effect: at the start, after novaos.cfg
 apply_settings:
         jsr     build_list                      ; the desktop's colours
-        bsr     apply_accent
+        jsr     apply_look                      ; the look, and the accent on it
         bsr     apply_dclick
         bsr     apply_screen
         bsr     load_desk_pic
         rts
 
-; The accent colour (9) and its light (10) from swatch number accent
+; The accent colour (9) from swatch number accent, and its light (10): look_mix percent of it on
+; the window's colour (2), as the look has it
 apply_accent:
-        movem.l d0-d4/a0,-(sp)
+        movem.l d0-d5/a0,-(sp)
         move.w  accent,d0
         add.w   #C_SWATCH0,d0
         lsl.w   #2,d0
         lea     palette,a0
         move.l  (a0,d0.w),d0                    ; $AARRGGBB
         move.l  d0,VID+VID_PALETTE+(C_ACCENT*4)
-        moveq   #0,d2                           ; its light: each part c + (255 − c) · 49 / 64
+        moveq   #0,d5                           ; how far it goes to the window's: 64ths
+        move.w  look_mix,d5
+        mulu.w  #64,d5
+        divu.w  #100,d5
+        neg.w   d5
+        add.w   #64,d5
+        moveq   #0,d2
         moveq   #16,d3
-.part:  move.l  d0,d1
+.part:  move.l  d0,d1                           ; each part a + (w − a) · that / 64
         lsr.l   d3,d1
         and.l   #$FF,d1
-        move.l  #255,d4
-        sub.l   d1,d4
-        mulu.w  #49,d4
-        lsr.l   #6,d4
+        move.l  VID+VID_PALETTE+(C_WHITE*4),d4
+        lsr.l   d3,d4
+        and.l   #$FF,d4
+        sub.w   d1,d4
+        muls.w  d5,d4
+        asr.l   #6,d4
         add.l   d4,d1
+        and.l   #$FF,d1
         lsl.l   d3,d1
         or.l    d1,d2
         subq.w  #8,d3
         bpl.s   .part
         or.l    #$FF000000,d2
         move.l  d2,VID+VID_PALETTE+(C_ACCENTLIGHT*4)
-        movem.l (sp)+,d0-d4/a0
+        movem.l (sp)+,d0-d5/a0
         rts
 
 ; The frames between the clicks of a double-click, from dclick (slow, medium, fast)
@@ -91,6 +102,8 @@ dclick_names:
         dc.l    txt_s_slow,txt_s_medium,txt_s_fast
 dock_names:
         dc.l    txt_s_always,txt_s_autohide
+tab_names:
+        dc.l    txt_p_appearance,txt_p_general
 screen_names:
         dc.l    txt_s_640,txt_s_1280,txt_s_480
 screen_modes:
@@ -137,6 +150,8 @@ early_screen:
         cmp.l   #"NOS8",cfg_buf
         beq.s   .sized
         cmp.l   #"NOS9",cfg_buf
+        beq.s   .sized
+        cmp.l   #"NOSA",cfg_buf
         bne.s   .done
 .sized: move.w  cfg_buf+16,d0
         cmp.w   #SCREENS,d0
@@ -467,8 +482,8 @@ open_panel:
         beq.s   .next
         cmp.w   #KIND_PANEL,W_KIND(a1)
         bne.s   .next
-        bsr     to_front
-        bra.s   .done
+        jsr     to_front
+        bra     .done
 .next:  lea     W_SIZE(a1),a1
         addq.w  #1,d0
         cmp.w   #MAX_WIN,d0
@@ -500,7 +515,8 @@ open_panel:
         clr.w   W_BPRESSED(a0)
         clr.w   W_ZOOMED(a0)
         clr.w   W_COUNT(a0)
-        bsr     push_front
+        clr.w   panel_tab                       ; (Appearance first)
+        jsr     push_front
 .done:  movem.l (sp)+,d0-d1/a0-a1
         rts
 
@@ -515,7 +531,7 @@ draw_stepper:
         movem.l (sp)+,d0-d4
         rts
 
-; The Control Panel drawn
+; The Control Panel drawn: its tabs, and the settings of the one chosen (panel_tab)
 render_panel:
         movem.l d0-d7/a0-a2,-(sp)
         moveq   #0,d0
@@ -523,10 +539,69 @@ render_panel:
         move.w  W_W(a3),d2
         move.w  W_H(a3),d3
         jsr     set_clip
-        ; the desktop: its themes
+        moveq   #TAB_X,d0                       ; the tabs: Appearance, General
+        moveq   #TAB_Y,d1
+        moveq   #TAB_W,d2
+        moveq   #2,d3
+        move.w  panel_tab,d4
+        lea     tab_names(pc),a0
+        bsr     draw_segments
+        tst.w   panel_tab
+        bne     .general
+        ; the look: its name between < and >
+        lea     txt_p_look,a0
+        moveq   #20,d0
+        moveq   #LOOK_Y,d1
+        moveq   #C_TEXT,d2
+        moveq   #1,d3
+        jsr     draw_text
+        lea     look_name,a0
+        moveq   #20,d0
+        moveq   #LOOK_Y+16,d1
+        bsr     draw_stepper
+        ; the accent colour
+        lea     txt_p_accent,a0
+        move.w  #RIGHT_X,d0
+        moveq   #LOOK_Y,d1
+        moveq   #C_TEXT,d2
+        moveq   #1,d3
+        jsr     draw_text
+        moveq   #0,d7
+.swatch:
+        move.w  d7,d0
+        mulu.w  #ACCENT_STEP,d0
+        add.w   #RIGHT_X,d0
+        moveq   #LOOK_Y+18,d1
+        cmp.w   accent,d7
+        bne.s   .plain
+        movem.w d0-d1,-(sp)
+        subq.w  #3,d0
+        subq.w  #3,d1
+        moveq   #24,d2
+        moveq   #24,d3
+        moveq   #C_TEXTDIM,d4
+        jsr     fill_rect
+        addq.w  #1,d0
+        addq.w  #1,d1
+        subq.w  #2,d2
+        subq.w  #2,d3
+        moveq   #C_WHITE,d4
+        jsr     fill_rect
+        movem.w (sp)+,d0-d1
+.plain: moveq   #18,d2
+        moveq   #18,d3
+        move.w  d7,d4
+        add.w   #C_SWATCH0,d4
+        jsr     fill_rect
+        moveq   #C_WHITE,d4
+        bsr     round_corners_c
+        addq.w  #1,d7
+        cmp.w   #8,d7
+        blo.s   .swatch
+        ; the desktop: its colours
         lea     txt_p_desktop,a0
         moveq   #20,d0
-        moveq   #PANEL_TOP,d1
+        moveq   #DESK_Y,d1
         moveq   #C_TEXT,d2
         moveq   #1,d3
         jsr     draw_text
@@ -534,7 +609,7 @@ render_panel:
 .theme: move.w  d7,d0
         mulu.w  #64,d0
         add.w   #20,d0
-        moveq   #SWATCH_Y,d1
+        move.w  #SWATCH_Y,d1
         cmp.w   theme,d7                        ; the one chosen: in a frame
         bne.s   .unchosen
         movem.w d0-d1,-(sp)
@@ -562,25 +637,25 @@ render_panel:
         ; its picture: the desktop in small, where a picture is dropped
         lea     txt_p_picture,a0
         moveq   #20,d0
-        moveq   #WELL_Y+24,d1
+        move.w  #WELL_Y+24,d1
         moveq   #C_TEXTDIM,d2
         moveq   #0,d3
         jsr     draw_text
         moveq   #WELL_X-1,d0
-        moveq   #WELL_Y-1,d1
+        move.w  #WELL_Y-1,d1
         moveq   #WELL_W+2,d2
         moveq   #WELL_H+2,d3
         moveq   #C_BORDER,d4
         tst.w   panel_lit
         beq.s   .well
         moveq   #WELL_X-2,d0
-        moveq   #WELL_Y-2,d1
+        move.w  #WELL_Y-2,d1
         moveq   #WELL_W+4,d2
         moveq   #WELL_H+4,d3
         moveq   #C_ACCENT,d4
 .well:  jsr     fill_rect
         moveq   #WELL_X,d0
-        moveq   #WELL_Y,d1
+        move.w  #WELL_Y,d1
         moveq   #WELL_W,d2
         moveq   #WELL_H,d3
         move.w  theme,d4
@@ -590,15 +665,15 @@ render_panel:
         bne.s   .named
         lea     txt_p_drag,a0                   ; none: how to give it one
         move.w  #WELL_X+WELL_W+16,d0
-        moveq   #WELL_Y+12,d1
+        move.w  #WELL_Y+12,d1
         moveq   #C_TEXTDIM,d2
         moveq   #0,d3
         jsr     draw_text
         lea     txt_p_drag2,a0
         move.w  #WELL_X+WELL_W+16,d0
-        moveq   #WELL_Y+26,d1
+        move.w  #WELL_Y+26,d1
         jsr     draw_text
-        bra.s   .accent
+        bra     .done
 .named: lea     desk_pic,a0                     ; its name, and None
         move.l  a0,a2
 .last:  move.b  (a0)+,d0
@@ -615,91 +690,40 @@ render_panel:
         jsr     fit_text
         lea     line_buf,a0
         move.w  #WELL_X+WELL_W+16,d0
-        moveq   #WELL_Y+8,d1
+        move.w  #WELL_Y+8,d1
         moveq   #C_TEXT,d2
         jsr     draw_text
         move.w  #WELL_X+WELL_W+16,d0
-        moveq   #NONE_Y,d1
+        move.w  #NONE_Y,d1
         moveq   #70,d2
         moveq   #22,d3
         lea     txt_s_none,a0
         moveq   #0,d5
         jsr     draw_button
-        ; the accent colour
-.accent:
-        lea     txt_p_accent,a0
-        moveq   #20,d0
-        move.w  #ROW2_Y,d1
-        moveq   #C_TEXT,d2
-        moveq   #1,d3
-        jsr     draw_text
-        moveq   #0,d7
-.swatch:
-        move.w  d7,d0
-        mulu.w  #24,d0
-        add.w   #20,d0
-        move.w  #ROW2_Y+18,d1
-        cmp.w   accent,d7
-        bne.s   .plain
-        movem.w d0-d1,-(sp)
-        subq.w  #3,d0
-        subq.w  #3,d1
-        moveq   #24,d2
-        moveq   #24,d3
-        moveq   #C_TEXTDIM,d4
-        jsr     fill_rect
-        addq.w  #1,d0
-        addq.w  #1,d1
-        subq.w  #2,d2
-        subq.w  #2,d3
-        moveq   #C_WHITE,d4
-        jsr     fill_rect
-        movem.w (sp)+,d0-d1
-.plain: moveq   #18,d2
-        moveq   #18,d3
-        move.w  d7,d4
-        add.w   #C_SWATCH0,d4
-        jsr     fill_rect
-        moveq   #C_WHITE,d4
-        bsr     round_corners_c
-        addq.w  #1,d7
-        cmp.w   #8,d7
-        blo.s   .swatch
+        bra     .done
+.general:
         ; the double-click: slow, medium, fast
         lea     txt_p_dclick,a0
-        move.w  #RIGHT_X,d0
-        move.w  #ROW2_Y,d1
+        moveq   #20,d0
+        moveq   #ROW2_Y,d1
         moveq   #C_TEXT,d2
         moveq   #1,d3
         jsr     draw_text
-        move.w  #RIGHT_X,d0
-        move.w  #ROW2_Y+16,d1
+        moveq   #20,d0
+        moveq   #ROW2_Y+16,d1
         moveq   #SEG_W,d2
         moveq   #3,d3
         move.w  dclick,d4
         lea     dclick_names(pc),a0
         bsr     draw_segments
-        lea     txt_p_screen,a0                 ; the screen's size
-        moveq   #20,d0
-        move.w  #ROW4_Y,d1
-        moveq   #C_TEXT,d2
-        moveq   #1,d3
-        jsr     draw_text
-        moveq   #20,d0
-        move.w  #ROW4_Y+16,d1
-        moveq   #SCREEN_SEG,d2
-        moveq   #SCREENS,d3
-        move.w  screen,d4
-        lea     screen_names(pc),a0
-        bsr     draw_segments
         lea     txt_p_dock,a0                   ; the Dock: always there, or hiding
-        move.w  #DOCK_SEG_X,d0
-        move.w  #ROW4_Y,d1
+        move.w  #RIGHT_X,d0
+        moveq   #ROW2_Y,d1
         moveq   #C_TEXT,d2
         moveq   #1,d3
         jsr     draw_text
-        move.w  #DOCK_SEG_X,d0
-        move.w  #ROW4_Y+16,d1
+        move.w  #RIGHT_X,d0
+        moveq   #ROW2_Y+16,d1
         moveq   #DOCK_SEG,d2
         moveq   #2,d3
         move.w  dock_hide,d4
@@ -732,12 +756,28 @@ render_panel:
         move.w  #RIGHT_X,d0
         move.w  #ROW3_Y+16,d1
         bsr     draw_stepper
-        movem.l (sp)+,d0-d7/a0-a2
+        ; the screen's size
+        lea     txt_p_screen,a0
+        moveq   #20,d0
+        move.w  #ROW4_Y,d1
+        moveq   #C_TEXT,d2
+        moveq   #1,d3
+        jsr     draw_text
+        moveq   #20,d0
+        move.w  #ROW4_Y+16,d1
+        moveq   #SCREEN_SEG,d2
+        moveq   #SCREENS,d3
+        move.w  screen,d4
+        lea     screen_names(pc),a0
+        bsr     draw_segments
+.done:  movem.l (sp)+,d0-d7/a0-a2
         rts
 
 ; Z set if the pointer is on the Control Panel's (A3) picture well
 on_well:
         movem.l d0,-(sp)
+        tst.w   panel_tab                       ; (only on Appearance)
+        bne.s   .no
         move.w  mouse_x,d0
         sub.w   W_X(a3),d0
         sub.w   #WELL_X,d0
@@ -773,14 +813,78 @@ in_box:
 .out:   movem.l (sp)+,d0-d1
         rts
 
-; A click at D0, D1 in the Control Panel (A3): a setting changed, put into effect and kept
+; A click at D0, D1 in the Control Panel (A3): a tab chosen, or a setting changed, put into effect
+; and kept
 panel_press:
         movem.l d0-d7/a0,-(sp)
-        moveq   #0,d7                           ; a theme?
+        moveq   #TAB_X,d2                       ; a tab?
+        moveq   #TAB_Y,d3
+        move.w  #2*TAB_W,d4
+        moveq   #22,d5
+        bsr     in_box
+        bne.s   .nottab
+        sub.w   #TAB_X,d0
+        ext.l   d0
+        divu.w  #TAB_W,d0
+        move.w  d0,panel_tab
+        bra     .drawn
+.nottab:
+        tst.w   panel_tab
+        bne     .general
+        moveq   #20,d2                          ; the look?
+        moveq   #LOOK_Y+16,d3
+        move.w  #STEP_W,d4
+        moveq   #22,d5
+        bsr     in_box
+        bne.s   .notlook
+        jsr     read_looks                      ; (as system/themes is now)
+        tst.w   look_count
+        beq     .done
+        move.w  d0,d6                           ; on its name: the list
+        sub.w   d2,d6
+        cmp.w   #22,d6
+        blo.s   .lookstep
+        cmp.w   #STEP_W-22,d6
+        bhs.s   .lookstep
+        lea     look_ptrs,a0
+        move.w  look_count,d5
+        moveq   #ACT_LOOK0,d6
+        bsr     open_dropdown
+        bra     .done
+.lookstep:
+        move.w  d0,d7
+        jsr     look_number                     ; (−1, not one of them: the first next)
+        move.w  d0,d6
+        move.w  d7,d0
+        move.w  look_count,d5
+        moveq   #20,d2
+        bsr     step_it
+        move.w  d6,d0
+        jsr     choose_look
+        bra     .done
+.notlook:
+        moveq   #0,d7                           ; an accent?
+.accent:
+        move.w  d7,d2
+        mulu.w  #ACCENT_STEP,d2
+        add.w   #RIGHT_X,d2
+        moveq   #LOOK_Y+18,d3
+        moveq   #18,d4
+        moveq   #18,d5
+        bsr     in_box
+        bne.s   .notaccent
+        move.w  d7,accent
+        bsr     apply_accent
+        bra     .changed
+.notaccent:
+        addq.w  #1,d7
+        cmp.w   #8,d7
+        blo.s   .accent
+        moveq   #0,d7                           ; the desktop's colours?
 .theme: move.w  d7,d2
         mulu.w  #64,d2
         add.w   #20,d2
-        moveq   #SWATCH_Y,d3
+        move.w  #SWATCH_Y,d3
         moveq   #56,d4
         moveq   #30,d5
         bsr     in_box
@@ -793,48 +897,43 @@ panel_press:
         cmp.w   #THEMES,d7
         blo.s   .theme
         tst.w   desk_has                        ; None: no picture
-        beq.s   .notnone
+        beq     .done
         move.w  #WELL_X+WELL_W+16,d2
-        moveq   #NONE_Y,d3
+        move.w  #NONE_Y,d3
         moveq   #70,d4
         moveq   #22,d5
         bsr     in_box
-        bne.s   .notnone
+        bne     .done
         clr.w   desk_has
         clr.b   desk_pic
         jsr     render_desktop
         bra     .changed
-.notnone:
-        moveq   #0,d7                           ; an accent?
-.accent:
-        move.w  d7,d2
-        mulu.w  #24,d2
-        add.w   #20,d2
-        move.w  #ROW2_Y+18,d3
-        moveq   #18,d4
-        moveq   #18,d5
-        bsr     in_box
-        bne.s   .notaccent
-        move.w  d7,accent
-        bsr     apply_accent
-        bra     .changed
-.notaccent:
-        addq.w  #1,d7
-        cmp.w   #8,d7
-        blo.s   .accent
-        move.w  #RIGHT_X,d2                     ; the double-click?
-        move.w  #ROW2_Y+16,d3
+.general:
+        moveq   #20,d2                          ; the double-click?
+        moveq   #ROW2_Y+16,d3
         move.w  #3*SEG_W,d4
         moveq   #22,d5
         bsr     in_box
         bne.s   .notdclick
-        sub.w   #RIGHT_X,d0
+        sub.w   #20,d0
         ext.l   d0
         divu.w  #SEG_W,d0
         move.w  d0,dclick
         bsr     apply_dclick
         bra     .changed
 .notdclick:
+        move.w  #RIGHT_X,d2                     ; the Dock: always there, or hiding?
+        moveq   #ROW2_Y+16,d3
+        move.w  #2*DOCK_SEG,d4
+        moveq   #22,d5
+        bsr     in_box
+        bne.s   .notdock
+        sub.w   #RIGHT_X,d0
+        ext.l   d0
+        divu.w  #DOCK_SEG,d0
+        move.w  d0,dock_hide
+        bra     .changed
+.notdock:
         moveq   #20,d2                          ; the picture tube?
         move.w  #ROW3_Y+16,d3
         move.w  #STEP_W,d4
@@ -866,7 +965,7 @@ panel_press:
         move.w  #STEP_W,d4
         moveq   #22,d5
         bsr     in_box
-        bne     .notmonitor
+        bne.s   .notmonitor
         move.w  d0,d6                           ; on its name: the list
         sub.w   d2,d6
         cmp.w   #22,d6                          ; (its ends as wide as it is high, as the ROM draws them)
@@ -892,7 +991,7 @@ panel_press:
         move.w  #SCREENS*SCREEN_SEG,d4
         moveq   #22,d5
         bsr     in_box
-        bne.s   .notscreen
+        bne.s   .done
         sub.w   #20,d0
         ext.l   d0
         divu.w  #SCREEN_SEG,d0
@@ -900,20 +999,9 @@ panel_press:
         beq.s   .done
         move.w  d0,screen
         bra     restart
-.notscreen:
-        move.w  #DOCK_SEG_X,d2                  ; the Dock: always there, or hiding
-        move.w  #ROW4_Y+16,d3
-        move.w  #2*DOCK_SEG,d4
-        moveq   #22,d5
-        bsr     in_box
-        bne.s   .done
-        sub.w   #DOCK_SEG_X,d0
-        ext.l   d0
-        divu.w  #DOCK_SEG,d0
-        move.w  d0,dock_hide
 .changed:
         bsr     save_cfg
-        move.l  a3,a0
+.drawn: move.l  a3,a0
         jsr     render_window
         st      dirty
 .done:  movem.l (sp)+,d0-d7/a0
@@ -946,9 +1034,15 @@ open_dropdown:
         movem.l (sp)+,d0/d5-d6/a0-a1
         rts
 
-; The Control Panel's list chose D0: a picture tube or a monitor, put into effect and kept
+; The Control Panel's list chose D0: a look, a picture tube or a monitor, put into effect and kept
 panel_choice:
         movem.l d0,-(sp)
+        cmp.w   #ACT_LOOK0,d0
+        blo.s   .screen
+        sub.w   #ACT_LOOK0,d0
+        jsr     choose_look
+        bra.s   .done
+.screen:
         sub.w   #ACT_TUBE0,d0
         cmp.w   #TUBES,d0
         bhs.s   .monitor
@@ -961,7 +1055,7 @@ panel_choice:
         bsr     save_cfg
         bsr     render_panels
         st      dirty
-        movem.l (sp)+,d0
+.done:  movem.l (sp)+,d0
         rts
 
 ; D6, one of D5, one on (a click on the stepper at D2's right half) or back (its left), round

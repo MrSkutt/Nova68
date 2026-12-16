@@ -51,7 +51,7 @@ UI = [  # the interface's colours: their names are the assembler's C_… constan
     ('title', (232, 233, 238)), ('titleoff', (246, 246, 248)), ('border', (176, 178, 190)),
     ('borderdark', (120, 122, 134)), ('text', (24, 24, 32)), ('textdim', (120, 122, 132)),
     ('accent', (52, 120, 246)), ('accentlight', (206, 224, 255)), ('menubar', (248, 248, 251)),
-    ('separator', (218, 219, 226)), ('desktext', (255, 255, 255)), ('deskdark', (8, 12, 36)),
+    ('separator', (218, 219, 226)), ('ink', (24, 24, 32)), ('deskdark', (8, 12, 36)),
     ('track', (240, 240, 244)), ('thumb', (190, 192, 202)), ('button', (244, 244, 247)),
     ('buttonedge', (170, 172, 184)), ('red', (255, 96, 88)), ('reddark', (196, 58, 52)),
     ('grey', (206, 207, 214)), ('greydark', (164, 166, 176)), ('grip', (150, 152, 164)),
@@ -59,6 +59,8 @@ UI = [  # the interface's colours: their names are the assembler's C_… constan
     # the accent colours the Control Panel offers (the accent itself is colour 9, its light 10)
     ('swatch0', (52, 120, 246)), ('swatch1', (136, 84, 224)), ('swatch2', (222, 72, 150)), ('swatch3', (220, 56, 60)),
     ('swatch4', (236, 122, 24)), ('swatch5', (204, 152, 0)), ('swatch6', (36, 160, 72)), ('swatch7', (112, 116, 130)),
+    # (ink, 13: the dark ground of an app's own display, a console's or a player's, which stays dark
+    # whatever the look; text on it in snow, the cube's white, or silver)
     # a chosen icon's square on the desktop: like colours 0 and 1, set on every line, 3/4 of the desktop there
     ('desksel', (22, 36, 82)),
     # the minimize button
@@ -80,7 +82,7 @@ icol('sky', (120, 190, 250)); icol('hill', (70, 180, 100)); icol('sun', (255, 20
 for i, c in enumerate([(108, 96, 246), (132, 92, 238), (156, 88, 228), (180, 86, 216)]):
     icol(f'app{i}', c)
 icol('appol', (70, 54, 170)); icol('applight', (196, 186, 255))
-icol('black', (0, 0, 0)); icol('spin0', (52, 120, 246)); icol('spin1', (140, 180, 250)); icol('spin2', (210, 226, 252))
+icol('silver', (206, 207, 214)); icol('spin0', (52, 120, 246)); icol('spin1', (140, 180, 250)); icol('spin2', (210, 226, 252))
 for i, c in enumerate([(255, 220, 120), (255, 170, 90), (250, 110, 160), (170, 110, 250), (90, 150, 255)]):
     icol(f'star{i}', c)
 assert _next[0] <= 76
@@ -90,6 +92,13 @@ for rr in range(6):
     for gg in range(6):
         for bb in range(5):
             col(f'cube{rr}{gg}{bb}', (round(rr * 255 / 5), round(gg * 255 / 5), round(bb * 255 / 4)), CUBE + rr * 30 + gg * 5 + bb)
+# white that stays white whatever the look (system/themes): the cube's last. 'white' (2) is a
+# window's inside, which a look may make dark; the icons, the pointer and what is on the accent
+# are drawn in this one
+NAME['snow'] = CUBE + 179
+assert PAL[NAME['snow']] == (255, 255, 255)
+NAME['black'] = CUBE                            # (black, the cube's first)
+NAME['desktext'] = NAME['snow']                 # the desktop's text
 
 
 class Pic:
@@ -298,7 +307,7 @@ def icon_app():
         for x in range(3, 29):
             dx = max(9 - x - 0.5, 0, x + 0.5 - 23); dy = max(9 - y - 0.5, 0, y + 0.5 - 23)
             if dx * dx + dy * dy <= 36: p.put(x, y, c)
-    p.poly([(13, 10), (22, 16), (13, 22)], 'white')
+    p.poly([(13, 10), (22, 16), (13, 22)], 'snow')
     p.line(6, 5, 25, 5, 'applight')
     return p.outline('appol')
 
@@ -312,9 +321,9 @@ def icon_player():
             dx = max(9 - x - 0.5, 0, x + 0.5 - 23); dy = max(9 - y - 0.5, 0, y + 0.5 - 23)
             if dx * dx + dy * dy <= 36: p.put(x, y, c)
     p.line(6, 5, 25, 5, 'applight')
-    p.disc(11.5, 21.5, 3.1, 'white'); p.disc(20.5, 19.5, 3.1, 'white')
-    p.rect(13, 9, 2, 13, 'white'); p.rect(22, 7, 2, 13, 'white')
-    p.poly([(13, 9), (24, 7), (24, 11), (13, 13)], 'white')
+    p.disc(11.5, 21.5, 3.1, 'snow'); p.disc(20.5, 19.5, 3.1, 'snow')
+    p.rect(13, 9, 2, 13, 'snow'); p.rect(22, 7, 2, 13, 'snow')
+    p.poly([(13, 9), (24, 7), (24, 11), (13, 13)], 'snow')
     return p.outline('appol')
 
 def icon_editor():
@@ -340,7 +349,7 @@ def icon_designer():
             dx = max(9 - x - 0.5, 0, x + 0.5 - 23); dy = max(9 - y - 0.5, 0, y + 0.5 - 23)
             if dx * dx + dy * dy <= 36: p.put(x, y, c)
     p.line(6, 5, 25, 5, 'applight')
-    p.rect(7, 8, 18, 16, 'white')
+    p.rect(7, 8, 18, 16, 'snow')
     p.rect(7, 8, 18, 3, 'line')
     p.rect(9, 13, 9, 4, 'spin0')
     p.rect(9, 19, 3, 3, 'src'); p.rect(13, 20, 8, 1, 'line')
@@ -356,7 +365,7 @@ def icon_calculator():
     p.rect(17, 7, 4, 2, 'led'); p.rect(12, 7, 3, 2, 'led')
     for r in range(4):
         for c in range(3):
-            p.rect(9 + c * 5, 13 + r * 4, 4, 3, 'accent' if (r, c) == (3, 2) else 'white')
+            p.rect(9 + c * 5, 13 + r * 4, 4, 3, 'accent' if (r, c) == (3, 2) else 'snow')
     return p.outline()
 
 def icon_terminal():
@@ -407,7 +416,7 @@ def icon_mixer():
         x = 5 + i * 8
         p.rect(x + 1, 7, 1, 19, 'metal4')                 # its slot
         p.rect(x - 1, cap, 5, 3, 'metal1')                # its cap
-        p.rect(x - 1, cap + 1, 5, 1, 'white')
+        p.rect(x - 1, cap + 1, 5, 1, 'snow')
         for j in range(8):                                # its LEDs, from the bottom
             y = 24 - j * 2
             c = ('red' if j == 7 else 'sun' if j >= 5 else 'led') if j < lit else 'metal4'
@@ -420,7 +429,7 @@ def icon_find():
     for y in (10, 13, 16): p.line(9, y, 22, y, 'line')
     p.disc(15.5, 16.5, 7.2, 'metal3')
     p.disc(15.5, 16.5, 5.6, 'sky')
-    p.line(12, 14, 14, 12, 'white')
+    p.line(12, 14, 14, 12, 'snow')
     for i in range(7):
         p.put(20 + i, 22 + i, 'bas'); p.put(21 + i, 22 + i, 'bas'); p.put(20 + i, 23 + i, 'bas')
     return p.outline()
@@ -434,12 +443,12 @@ def icon_tracker():
     p.rect(4, 15, 24, 3, 'accent')
     for i, y in enumerate(range(7, 26, 3)):
         if i % 2 == 0 or y == 16:
-            p.rect(6, y, 5, 1, 'white'); p.rect(12, y, 2, 1, 'sky')
+            p.rect(6, y, 5, 1, 'snow'); p.rect(12, y, 2, 1, 'sky')
         else:
             p.rect(6, y, 5, 1, 'metal4')
         if i in (1, 3, 5): p.rect(16, y, 3, 1, 'sun')
         if i in (0, 2, 4, 6) or y == 16:
-            p.rect(21, y, 5, 1, 'white' if y == 16 else 'metal4')
+            p.rect(21, y, 5, 1, 'snow' if y == 16 else 'metal4')
     return p.outline()
 
 def icon_help():
@@ -454,8 +463,8 @@ def icon_help():
     for j, r in enumerate(q):
         for i, b in enumerate(r):
             if b == '#':
-                p.put(11 + i, 9 + j * 2, 'white'); p.put(12 + i, 9 + j * 2, 'white')
-                p.put(11 + i, 10 + j * 2, 'white'); p.put(12 + i, 10 + j * 2, 'white')
+                p.put(11 + i, 9 + j * 2, 'snow'); p.put(12 + i, 9 + j * 2, 'snow')
+                p.put(11 + i, 10 + j * 2, 'snow'); p.put(12 + i, 10 + j * 2, 'snow')
     return p.outline()
 
 def icon_browser():
@@ -467,9 +476,9 @@ def icon_browser():
         for y in range(32):
             dx, dy = x - 15.5, y - 15.5
             if dx * dx + dy * dy > 12.6 ** 2: continue
-            if abs(dy) < 0.6 or abs(dy - 6.5) < 0.5 or abs(dy + 6.5) < 0.5: p.put(x, y, 'white')
-            if abs(dx) < 0.6: p.put(x, y, 'white')
-            if abs(abs(dx) - 6.8 * math.sqrt(max(0, 1 - (dy / 12.6) ** 2))) < 0.55: p.put(x, y, 'white')
+            if abs(dy) < 0.6 or abs(dy - 6.5) < 0.5 or abs(dy + 6.5) < 0.5: p.put(x, y, 'snow')
+            if abs(dx) < 0.6: p.put(x, y, 'snow')
+            if abs(abs(dx) - 6.8 * math.sqrt(max(0, 1 - (dy / 12.6) ** 2))) < 0.55: p.put(x, y, 'snow')
     return p.outline()
 
 def icon_irc():
@@ -478,9 +487,9 @@ def icon_irc():
     p.rrect(2, 3, 20, 14, 4, 'spin0')
     p.poly([(6, 15), (12, 15), (5, 22)], 'spin0')
     for x in (9, 14):
-        p.line(x + 1, 6, x - 1, 14, 'white')
+        p.line(x + 1, 6, x - 1, 14, 'snow')
     for y in (8, 12):
-        p.line(6, y, 17, y, 'white')
+        p.line(6, y, 17, y, 'snow')
     p.rrect(10, 13, 21, 14, 5, 'ol')
     p.poly([(20, 25), (28, 25), (29, 31)], 'ol')
     p.rrect(11, 14, 19, 12, 4, 'page')
@@ -519,10 +528,10 @@ def icon_deepfield():
     """Deep Field, a game: a dark field of sectors, a black hole's ring, a yellow beacon."""
     p = Pic(32, 32)
     p.rrect(2, 2, 28, 28, 3, 'black')
-    for (x, y) in ((6, 6), (24, 5), (8, 22), (26, 25), (19, 12)): p.put(x, y, 'white')
+    for (x, y) in ((6, 6), (24, 5), (8, 22), (26, 25), (19, 12)): p.put(x, y, 'snow')
     p.disc(12.5, 18.5, 7.5, 'sun')
     p.disc(12.5, 18.5, 4.6, 'black')
-    p.line(22, 6, 22, 18, 'white')
+    p.line(22, 6, 22, 18, 'snow')
     for i in range(5): p.line(23, 6 + i, 27 - i, 6 + i, 'sun')
     return p.outline()
 
@@ -530,11 +539,11 @@ def icon_stardust():
     """Stardust, a game: a dark well, glowing blocks stacked in it, one falling."""
     p = Pic(32, 32)
     p.rrect(4, 2, 24, 28, 2, 'black')
-    for (x, y) in ((8, 6), (22, 9), (13, 4)): p.put(x, y, 'white')
+    for (x, y) in ((8, 6), (22, 9), (13, 4)): p.put(x, y, 'snow')
     for (x, y, c) in ((6, 24, 'sky'), (11, 24, 'sky'), (16, 24, 'sun'), (21, 24, 'spin0'),
                       (6, 19, 'hill'), (16, 19, 'sun'), (21, 19, 'spin0'), (11, 9, 'sky'), (16, 9, 'sky'), (11, 14, 'sky')):
         p.rect(x, y, 5, 5, c)
-        p.put(x + 1, y + 1, 'white')
+        p.put(x + 1, y + 1, 'snow')
     return p.outline()
 
 def icon_todo():
@@ -654,10 +663,10 @@ def paint_tools():
 def icon_doc(kind):
     p = page()
     if kind == 'bas':
-        p.rect(8, 18, 16, 9, 'bas'); tiny(p, 'BAS', 10, 20, 'white')
+        p.rect(8, 18, 16, 9, 'bas'); tiny(p, 'BAS', 10, 20, 'snow')
         for y in (9, 12, 15): p.line(9, y, 22, y, 'line')
     elif kind == 'src':
-        p.rect(8, 18, 16, 9, 'src'); tiny(p, 'ASM', 10, 20, 'white')
+        p.rect(8, 18, 16, 9, 'src'); tiny(p, 'ASM', 10, 20, 'snow')
         for y, w in ((9, 10), (12, 13), (15, 8)): p.line(9, y, 9 + w, y, 'line')
     elif kind == 'text':
         for y, w in ((10, 13), (13, 15), (16, 11), (19, 15), (22, 12), (25, 9)): p.line(9, y, 9 + w, y, 'line')
@@ -709,7 +718,7 @@ def pointer():
     for y, r in enumerate(ARROW):
         for x, c in enumerate(r):
             if c == 'X': p.put(x, y, 'black')
-            elif c == 'o': p.put(x, y, 'white')
+            elif c == 'o': p.put(x, y, 'snow')
     return p
 
 def busy():
@@ -827,7 +836,7 @@ def logo():
 PICTURES = [('pointer', pointer()), ('back', back_button()), ('backdown', back_button(True)), ('busy', busy()), ('close', button('red', 'reddark')),
             ('closedown', button('reddark', 'reddark')), ('closeoff', button('grey', 'greydark')),
             ('zoom', button('green', 'greendark')), ('zoomdown', button('greendark', 'greendark')),
-            ('zoomoff', button('grey', 'greydark')), ('check', check()), ('checkwhite', check('white')),
+            ('zoomoff', button('grey', 'greydark')), ('check', check()), ('checkwhite', check('snow')),
             ('star', star(14)), ('bigstar', star(48)),
             ('min', button('yellow', 'yellowdark')), ('mindown', button('yellowdark', 'yellowdark')),
             ('minoff', button('grey', 'greydark')),
@@ -880,6 +889,12 @@ open('pictures.bin', 'wb').write(blob)
 with open('assets.i', 'w') as f:
     f.write('; Made by make_assets.py\n\n')
     for name, _ in UI: f.write(f'C_{name.upper():<14} equ     {NAME[name]}\n')
+    f.write('; (the colours that stay as they are, whatever the look: white, light grey, black)\n')
+    f.write(f'C_SNOW          equ     {NAME["snow"]}             ; white\n')
+    f.write(f'C_ONACCENT      equ     {NAME["snow"]}             ; text on the accent: white\n')
+    f.write(f'C_DESKTEXT      equ     {NAME["desktext"]}             ; text on the desktop: white\n')
+    f.write(f'C_SILVER        equ     {NAME["silver"]}              ; light grey, on ink\n')
+    f.write(f'C_BLACK         equ     {NAME["black"]}              ; black\n')
     f.write(f'CUBE            equ     {CUBE}              ; pictures: 76 + r·30 + g·5 + b (r, g 0–5, b 0–4)\n')
     f.write(f'\nFONT_H          equ     {FONT_H}\n')
     f.write(f'DESK_TOP        equ     ${PAL[0][0]:02X}{PAL[0][1]:02X}{PAL[0][2]:02X}\n')

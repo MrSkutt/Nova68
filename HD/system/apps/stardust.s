@@ -36,7 +36,7 @@ S_PAUSED        equ     2
 S_OVER          equ     3
 
 ; The colour cube's numbers (76 + r·30 + g·5 + b, worked out: rmac reads + and * left to right)
-C_WHITE         equ     2
+C_WHITE         equ     255                     ; (white in every look)
 C_SPACE         equ     77
 C_WELL          equ     76
 C_GRIDLINE      equ     77                      ; (0, 0, 1)
@@ -733,7 +733,7 @@ block:  movem.l d0-d7,-(sp)
         addq.l  #2,d2
         moveq   #2,d3
         moveq   #1,d4
-        moveq   #C_WHITE,d5
+        move.l  #C_WHITE,d5
         rom     ROM_GFXFILL
 .done:  movem.l (sp)+,d0-d7
         rts
@@ -814,7 +814,7 @@ stat:   move.l  d0,-(sp)
         move.l  #PANEL_X,d1
         move.l  d7,d2
         add.l   #12,d2
-        moveq   #C_WHITE,d3
+        move.l  #C_WHITE,d3
         moveq   #STYLE_BOLD,d4
         rom     ROM_GFXTEXT
         add.l   #32,d7
@@ -874,7 +874,7 @@ draw_banner:
         lsr.l   #1,d1
         addq.l  #WELL_X,d1
         move.l  #WELL_Y+(WELL_H/2)-16,d2
-        moveq   #C_WHITE,d3
+        move.l  #C_WHITE,d3
         moveq   #STYLE_BOLD,d4
         rom     ROM_GFXTEXT
         move.l  (sp)+,a0
@@ -885,7 +885,7 @@ draw_banner:
         lsr.l   #1,d1
         addq.l  #WELL_X,d1
         move.l  #WELL_Y+(WELL_H/2),d2
-        moveq   #C_WHITE,d3
+        move.l  #C_WHITE,d3
         moveq   #0,d4
         rom     ROM_GFXTEXT
 .done:  rts

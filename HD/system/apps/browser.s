@@ -542,7 +542,7 @@ draw:   bsr     md_size                         ; (another width: laid out again
         lea     txt_loading,a0
         addq.l  #8,d1
         addq.l  #4,d2
-        moveq   #C_WHITE,d3
+        move.l  #C_ONACCENT,d3
         moveq   #STYLE_BOLD,d4
         rom     ROM_GFXTEXT
         bra     none

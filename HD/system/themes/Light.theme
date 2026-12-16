@@ -1,0 +1,31 @@
+; Light: NovaOS as it was made. A look for the Control Panel's Appearance.
+;
+; A line a colour: its name, then the colour as #RRGGBB. Those not named stay as Light has them.
+; Copy this file under another name (Name.theme, here in system/themes) to make a look of your own.
+
+window          #FFFFFF         ; a window's inside, a menu's, a field's
+title           #E8E9EE         ; the front window's title bar
+titleoff        #F6F6F8         ; the other windows' title bars, the Dock
+border          #B0B2BE         ; the frames round windows, menus and fields
+borderdark      #787A86         ; a frame that stands out
+text            #181820         ; text
+textdim         #787A84         ; text less seen: sizes, dates, what is not to be chosen
+menubar         #F8F8FB         ; the menu bar
+separator       #DADBE2         ; the lines between things
+track           #F0F0F4         ; a scroll bar's track
+thumb           #BEC0CA         ; and its thumb
+button          #F4F4F7         ; a button's face
+buttonedge      #AAACB8         ; and its edge
+grey            #CECFD6         ; a window button of a window not in front; a button held
+greydark        #A4A6B0         ; and its edge
+grip            #9698A4         ; the size box's lines
+stripe          #F6F7FA         ; every other row of a list
+red             #FF6058         ; the window buttons: close …
+reddark         #C43A34
+yellow          #FEBC2E         ; … put away …
+yellowdark      #CE9218
+green           #34C759         ; … and zoom
+greendark       #208C3C
+
+; What is chosen but not in front: the accent, so many percent of it, on the window's colour
+accentlight     24%

@@ -13,7 +13,7 @@ C_ACCENT         equ     9
 C_ACCENTLIGHT    equ     10
 C_MENUBAR        equ     11
 C_SEPARATOR      equ     12
-C_DESKTEXT       equ     13
+C_INK            equ     13
 C_DESKDARK       equ     14
 C_TRACK          equ     15
 C_THUMB          equ     16
@@ -40,6 +40,12 @@ C_YELLOW         equ     36
 C_YELLOWDARK     equ     37
 C_DESKLIGHT      equ     38
 C_DESKGLOW       equ     39
+; (the colours that stay as they are, whatever the look: white, light grey, black)
+C_SNOW          equ     255             ; white
+C_ONACCENT      equ     255             ; text on the accent: white
+C_DESKTEXT      equ     255             ; text on the desktop: white
+C_SILVER        equ     67              ; light grey, on ink
+C_BLACK         equ     76              ; black
 CUBE            equ     76              ; pictures: 76 + r·30 + g·5 + b (r, g 0–5, b 0–4)
 
 FONT_H          equ     10

@@ -81,8 +81,8 @@ render_list:
         moveq   #C_TEXTDIM,d5
 .uncut: bsr     is_chosen
         bne.s   .colours
-        moveq   #C_WHITE,d5
-        moveq   #C_WHITE,d4
+        move.l  #C_ONACCENT,d5
+        move.l  #C_ONACCENT,d4
 .colours:
         bsr     editing                         ; its name being edited: in a box instead
         bne.s   .plainname
@@ -417,6 +417,15 @@ checked:
         add.w   #ACT_MON0,d0
         bra.s   .cmp
 .notlist:
+        cmp.w   #ACT_LOOK0,d5                   ; the looks: the one chosen
+        blo.s   .notlook
+        cmp.w   #ACT_LOOK0+LOOKS_MAX,d5
+        bhs.s   .notlook
+        jsr     look_number
+        bmi     .no
+        add.w   #ACT_LOOK0,d0
+        bra.s   .cmp
+.notlook:
         cmp.w   #ACT_NEWWIN,d5                  ; folders in new windows
         bne.s   .notnew
         tst.w   new_windows

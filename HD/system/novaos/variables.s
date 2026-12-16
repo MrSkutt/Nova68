@@ -1,5 +1,5 @@
         bss
-CFG_SIZE        equ     (8+12+2+MIX_CFG+PATH_MAX+2+((DOCK_FAVS-1)*PATH_MAX)+(MAX_WIN*(CFG_WIN+2+APP_KEEPSIZE)))
+CFG_SIZE        equ     (8+12+2+LOOK_NAME+MIX_CFG+PATH_MAX+2+((DOCK_FAVS-1)*PATH_MAX)+(MAX_WIN*(CFG_WIN+2+APP_KEEPSIZE)))
 frame:      ds.l    1
 heap:       ds.l    1
 sec_start:  ds.l    1                           ; the clock as this second started …
@@ -151,6 +151,18 @@ cov_h:      ds.w    1
 cov_x:      ds.w    1
 cov_y:      ds.w    1
 panel_lit:  ds.w    1                           ; a picture dragged over the Control Panel's desktop
+panel_tab:  ds.w    1                           ; the Control Panel's tab: 0 Appearance, 1 General
+look_count: ds.w    1                           ; the looks in system/themes …
+look_mix:   ds.w    1                           ; (the one chosen's accent light: a percent)
+look_ptrs:  ds.l    LOOKS_MAX                   ; … each one's name …
+looks:      ds.b    LOOKS_MAX*LOOK_NAME         ; … the names, in the alphabet's order
+look_name:  ds.b    LOOK_NAME                   ; the look chosen (a setting)
+look_word:  ds.b    LOOK_WORD                   ; a role's name, read from its file
+look_path:  ds.b    64
+look_info:  ds.b    ENTRY                       ; (an entry of system/themes/)
+        even
+look_buf:   ds.b    LOOK_FILE_MAX               ; its file
+        even
 desk_hover: ds.w    1                           ; a dragged icon over the drive (1) or the Trash (2)
 drag_entry: ds.w    1
 dragging:   ds.w    1
