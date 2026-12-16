@@ -12,7 +12,8 @@
 ; Q 2 W 3 E … the one above), 1 lets go of a note; hex digits in the instrument, volume and effect
 ; columns (letters, too, for the effect); the arrows move (Shift chooses a block), Tab to the next
 ; channel, Space turns editing on and off, Delete or Backspace clears; F1 and F2 the octave; Return
-; plays the song (F5 is the machine's own), F6 the pattern, F7 from the cursor, Esc stops.
+; plays the song (F5 is the machine's own), F6 the pattern, F7 from the cursor, Esc stops; F4 (or
+; Follow) whether the cursor goes with the song as it plays, Edit on or off.
 ; Cmd+Z, Shift+Cmd+Z undo and redo, Cmd+X, C, V and A the block, Cmd+Up and Down transpose (Shift:
 ; an octave), Cmd+I puts a row in, Cmd+Backspace takes one out (Shift: in every channel). Alt+S
 ; saves (Shift: as), Cmd+O opens.
@@ -21,7 +22,7 @@
 
         include "nova68.i"
 
-W               equ     560                     ; its contents' size, at first
+W               equ     596                     ; its contents' size, at first
 H               equ     300
 PATH            equ     128
 SONG_MAX        equ     $800000                 ; what is heard, as an .n68s
@@ -71,6 +72,7 @@ K_CHAN          equ     (PATH+4)                ; W  the channel
 K_COL           equ     (PATH+6)                ; W  the column
 K_OCTAVE        equ     (PATH+8)                ; W
 K_INST          equ     (PATH+10)               ; W
+K_NOFOLLOW      equ     (PATH+12)               ; W  not following the song as it plays
 
 ; NovaOS's palette (system/assets.i)
 C_WHITE         equ     2
@@ -99,6 +101,7 @@ C_FX            equ     60
 KEY_TAB         equ     $2B
 KEY_F1          equ     $3A
 KEY_F3          equ     $3C
+KEY_F4          equ     $3D
 KEY_F6          equ     $3F
 KEY_F7          equ     $40
 KEY_F8          equ     $41
@@ -135,6 +138,7 @@ ID_NEWPAT       equ     12
 ID_ROWS         equ     13
 ID_STEP         equ     14
 ID_CHANS        equ     15
+ID_FOLLOW       equ     16
 NAME_X          equ     30                      ; the instrument's name, a field on its page
 NAME_W          equ     80
 NAME_MAX        equ     23                      ; its bytes at most (IP_NAME's room, its 0 after)
@@ -172,6 +176,7 @@ M_DELROW        equ     17
 M_TAKEINST      equ     18
 M_INSTVIEW      equ     19
 M_NEWINST       equ     20
+M_FOLLOW        equ     21
 
 ; what the file sheet is for, and what comes after the question about changes
 S_OPEN          equ     1
@@ -244,10 +249,15 @@ open:   move.l  d1,d7
         move.w  #1,step
         move.w  #1,inst
         move.w  #1,edit
+        move.w  #1,follow
         tst.l   d7
         beq.s   .new
         tst.b   keep
         beq.s   .new
+        tst.w   keep+K_NOFOLLOW
+        beq.s   .follows
+        clr.w   follow
+.follows:
         lea     keep,a0
         bsr     read_song
         bne.s   .gone
@@ -508,6 +518,9 @@ leave:  bsr     unmute
         move.w  col,keep+K_COL
         move.w  octave,keep+K_OCTAVE
         move.w  inst,keep+K_INST
+        moveq   #1,d0
+        sub.w   follow,d0
+        move.w  d0,keep+K_NOFOLLOW
         tst.w   modified
         beq     none
         lea     keep,a0                         ; (none, or a module read: a name of its own)
@@ -833,9 +846,15 @@ draw_top:
 ; Control D0 lit → D0 = 1, or 0
 lit_control:
         cmp.w   #ID_EDIT,d0
-        bne.s   .play
+        bne.s   .follow
         moveq   #0,d0
         move.w  edit,d0
+        rts
+.follow:
+        cmp.w   #ID_FOLLOW,d0
+        bne.s   .play
+        moveq   #0,d0
+        move.w  follow,d0
         rts
 .play:  cmp.w   #ID_PLAY,d0
         bne.s   .patt
@@ -1638,6 +1657,8 @@ control:
         beq     stop_now
         cmp.w   #ID_EDIT,d1
         beq     toggle_edit
+        cmp.w   #ID_FOLLOW,d1
+        beq     toggle_follow
         cmp.w   #ID_INSPOS,d1
         beq     ins_pos
         cmp.w   #ID_DELPOS,d1
@@ -1838,6 +1859,8 @@ key:    move.l  d3,d4
         beq     play_cursor
         cmp.w   #KEY_F8,d0
         beq     play_song
+        cmp.w   #KEY_F4,d0
+        beq     toggle_follow
         cmp.w   #KEY_RETURN,d0
         bne.s   .esc
         btst    #0,d4
@@ -2101,6 +2124,26 @@ chan_right:
 
 toggle_edit:
         eor.w   #1,edit
+        bra     redraw
+
+; The cursor's row in the middle of the rows shown, as the song goes (the layout keeps none hidden
+; below the last)
+center_row:
+        movem.l d0-d1,-(sp)
+        move.w  row,d0
+        move.w  shown_rows,d1
+        lsr.w   #1,d1
+        sub.w   d1,d0
+        bpl.s   .top
+        moveq   #0,d0
+.top:   move.w  d0,top_row
+        movem.l (sp)+,d0-d1
+        rts
+
+; Following the song as it plays, or not: the cursor goes with it (to its row, its position)
+toggle_follow:
+        eor.w   #1,follow
+        move.w  #-1,playrow                     ; (on: there at once, the next frame)
         bra     redraw
 
 ; With Cmd or Ctrl: undo, the block, transposing, rows in and out, opening
@@ -2698,7 +2741,7 @@ stop:   tst.w   playing
         bsr     unmute                          ; (another's song all heard)
 .done:  rts
 
-; Each frame: what was changed heard, where the song is; the cursor follows it while not editing
+; Each frame: what was changed heard, where the song is; the cursor follows it while following
 tick:   tst.w   relive
         beq.s   .where
         bsr     live
@@ -2720,17 +2763,18 @@ tick:   tst.w   relive
         beq     none
 .moved: move.w  d1,playpos
         move.w  d0,playrow
-        tst.w   edit
-        bne     redraw
+        tst.w   follow
+        beq     redraw
         tst.w   view
         bne     redraw
-        cmp.w   #PL_PATTERN,playing             ; not editing: the cursor with it (a pattern's: shown)
+        cmp.w   #PL_PATTERN,playing             ; following: the cursor with it (a pattern's: shown)
         bne.s   .follow
         bsr     cur_pat
         cmp.w   playpat,d0
         bne     redraw
         move.w  playrow,row
         bsr     clamp_row
+        bsr     center_row
         bra     redraw
 .follow:
         move.l  image,a0
@@ -2740,6 +2784,7 @@ tick:   tst.w   relive
         move.w  playrow,row
         clr.w   sel_on
         bsr     tidy
+        bsr     center_row
         bra     redraw
 .ended: clr.w   playing
         bsr     unmute
@@ -4885,6 +4930,8 @@ menu_chosen:
         beq     stop_now
         cmp.w   #M_EDIT,d1
         beq     toggle_edit
+        cmp.w   #M_FOLLOW,d1
+        beq     toggle_follow
         cmp.w   #M_INSPOS,d1
         beq     ins_pos
         cmp.w   #M_DELPOS,d1
@@ -5041,14 +5088,15 @@ hex_at: movem.l d0-d1/a1,-(sp)
         data
 
 ; The controls: kind, x, y, width, height, id
-ctls:   dc.w    CT_BUTTON,8,5,52,20,ID_PLAY
-        dc.w    CT_BUTTON,64,5,64,20,ID_PATTERN
-        dc.w    CT_BUTTON,132,5,48,20,ID_STOP
-        dc.w    CT_TOGGLE,184,5,48,20,ID_EDIT
-        dc.w    CT_STEPPER,240,6,78,18,ID_SPEED
-        dc.w    CT_STEPPER,322,6,88,18,ID_TEMPO
-        dc.w    CT_STEPPER,414,6,76,18,ID_OCTAVE
-        dc.w    CT_STEPPER,494,6,62,18,ID_CHANS
+ctls:   dc.w    CT_BUTTON,8,5,46,20,ID_PLAY
+        dc.w    CT_BUTTON,58,5,58,20,ID_PATTERN
+        dc.w    CT_BUTTON,120,5,44,20,ID_STOP
+        dc.w    CT_TOGGLE,168,5,42,20,ID_EDIT
+        dc.w    CT_TOGGLE,214,5,52,20,ID_FOLLOW
+        dc.w    CT_STEPPER,274,6,78,18,ID_SPEED
+        dc.w    CT_STEPPER,356,6,88,18,ID_TEMPO
+        dc.w    CT_STEPPER,448,6,76,18,ID_OCTAVE
+        dc.w    CT_STEPPER,528,6,62,18,ID_CHANS
         dc.w    CT_STEPPER,8,28,170,18,ID_INST
         dc.w    CT_STEPPER,182,28,92,18,ID_PAT
         dc.w    CT_BUTTON,278,27,36,20,ID_INSPOS
@@ -5060,7 +5108,7 @@ ctls:   dc.w    CT_BUTTON,8,5,52,20,ID_PLAY
 
 ; The buttons' labels, by id
 labels: dc.l    txt_b_play,txt_b_pattern,txt_b_stop,txt_b_edit,0,0,0,0,0
-        dc.l    txt_b_ins,txt_b_del,txt_b_new,0,0,0
+        dc.l    txt_b_ins,txt_b_del,txt_b_new,0,0,0,txt_b_follow
 
 ; Where each column of a cell starts, and how wide it is
 col_x:  dc.w    0,24,30,42,48,60,66,72
@@ -5231,6 +5279,8 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_stop
         dc.w    M_EDIT
         dc.l    txt_m_edit
+        dc.w    M_FOLLOW
+        dc.l    txt_m_follow
         dc.w    0
         dc.l    0
         dc.w    M_INSPOS
@@ -5324,6 +5374,7 @@ txt_b_play:     dc.b    "Play",0
 txt_b_pattern:  dc.b    "Pattern",0
 txt_b_stop:     dc.b    "Stop",0
 txt_b_edit:     dc.b    "Edit",0
+txt_b_follow:   dc.b    "Follow",0
 txt_b_ins:      dc.b    "Ins",0
 txt_b_del:      dc.b    "Del",0
 txt_b_new:      dc.b    "New",0
@@ -5341,6 +5392,7 @@ txt_m_playpat:  dc.b    "Play the Pattern",9,"F6",0
 txt_m_playcur:  dc.b    "Play from the Cursor",9,"F7",0
 txt_m_stop:     dc.b    "Stop",9,"Esc",0
 txt_m_edit:     dc.b    "Edit",9,"Space",0
+txt_m_follow:   dc.b    "Follow the Song",9,"F4",0
 txt_m_inspos:   dc.b    "Insert a Position",0
 txt_m_delpos:   dc.b    "Delete the Position",0
 txt_m_newpat:   dc.b    "New Pattern",0
@@ -5483,6 +5535,7 @@ octave:     ds.w    1
 step:       ds.w    1
 inst:       ds.w    1
 edit:       ds.w    1                           ; editing (notes typed go in)
+follow:     ds.w    1                           ; the cursor going with the song as it plays
 modified:   ds.w    1
 sel_on:     ds.w    1                           ; a block: from sel_row, sel_chan to the cursor
 sel_row:    ds.w    1
