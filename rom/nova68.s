@@ -10,7 +10,7 @@
 
         include "hardware.i"
 
-ROM_VERSION     equ     $0000000C       ; 0.12 (upper word = major, lower = minor)
+ROM_VERSION     equ     $0000000D       ; 0.13 (upper word = major, lower = minor)
 
 ; --- RAM used by the ROM -----------------------------------------------------
 
@@ -1178,6 +1178,7 @@ functab:
         dc.w    f_app_window-functab    ; 57 AppWindow    D1 = its number, D2 × D3, A0 = title, D4 modal
         dc.w    f_app_winclose-functab  ; 58 AppWinClose  D1 = its number (0: all, the app ends)
         dc.w    f_app_winhook-functab   ; 59 AppWinHook   A0 = what opens them, or 0
+        dc.w    f_gui_fieldkey-functab  ; 60 GuiFieldKey  A0 = text, D4 = room, D5 = cursor, D1–D3 a key
 functab_end:
 
 f_version:

@@ -20,6 +20,51 @@ public class TermTests
     }
 
     [Fact]
+    public void An_address_pasted_with_Cmd_V_and_edited_with_the_arrows_is_connected_to()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-term-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));
+        File.Copy(Path.Combine(Root(), "HD", "system", "novaos.n68"), Path.Combine(dir, "system", "novaos.n68"));
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "term.app"), Path.Combine(dir, "system", "apps", "term.app"));
+        var server = new TcpListener(IPAddress.Loopback, 0);
+        server.Start();
+        var port = ((IPEndPoint)server.LocalEndpoint).Port;
+        try
+        {
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.Links = new NetLinks();
+            m.Host.BootPath = "system/apps/term.app";
+            m.Host.Clipboard = Encoding.UTF8.GetBytes($"127.0.0.1:{port}9\nthe next line");
+            m.Reset();
+            void Frames(int n) { for (var i = 0; i < n; i++) { m.RunFrame(); if (i % 4 == 0) Thread.Sleep(1); } }
+            void Key(int code, int mod = 0)
+            {
+                if (mod != 0) m.Input.KeyDown(mod);
+                m.Input.KeyDown(code); Frames(2); m.Input.KeyUp(code); Frames(3);
+                if (mod != 0) m.Input.KeyUp(mod);
+                Frames(2);
+            }
+            Frames(60);
+            Key(0x19, 0xE3);                                    // Cmd+V (a key, as the window gives it): its first line
+            Key(0x50);                                          // the 9 too many: Left and Right over it, Backspace
+            Key(0x4F);
+            Key(0x2A);
+            Key(0x28);                                          // Return: connected
+            var accepting = server.AcceptTcpClientAsync();
+            for (var i = 0; i < 600 && !accepting.IsCompleted; i++) Frames(1);
+            Assert.True(accepting.IsCompleted, "it never connected");
+            accepting.Result.Dispose();
+        }
+        finally
+        {
+            server.Stop();
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
     public void It_answers_telnet_follows_VT100_codes_and_sends_keys_as_a_VT100()
     {
         var dir = Path.Combine(Path.GetTempPath(), $"nova68-term-{Guid.NewGuid():N}");

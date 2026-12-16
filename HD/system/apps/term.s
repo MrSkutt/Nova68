@@ -158,6 +158,7 @@ open:   move.l  d1,d7
         lea     addr,a1
         bsr     copy_str
         bsr     addr_end
+        move.l  #-1,acur                        ; (the cursor at its end)
         lea     txt_welcome,a0
         bsr     local
         bra     none
@@ -1905,61 +1906,28 @@ paste:  move.l  #rx_chunk,HOST+HOST_ARG0
         bne.s   .byte
         bra     redraw
 
-; Not connected: the keys edit the address; Return connects
+; Not connected: the keys edit the address (the ROM's field: letters at the cursor, the arrows,
+; Backspace, Delete, Cmd+C, X and V); Return connects, Esc empties it
 addr_key:
         tst.l   d1
-        beq.s   .key
-        btst    #3,d3
-        bne     .cmd
-        cmp.l   #32,d1
-        blo     none
-        cmp.l   #127,d1
-        bhs     none                            ; (an address is ASCII)
-        move.w  addr_len,d0
-        cmp.w   #ADDR_MAX-2,d0
-        bhs     none
-        lea     addr,a0
-        move.b  d1,(a0,d0.w)
-        clr.b   1(a0,d0.w)
-        addq.w  #1,addr_len
-        bra     redraw
-.key:   cmp.w   #KEY_RETURN,d2
+        bne.s   .field
+        cmp.w   #KEY_RETURN,d2
         beq     connect
         cmp.w   #KEY_ENTER,d2
         beq     connect
-        cmp.w   #KEY_BACKSPACE,d2
-        bne.s   .esc
-        tst.w   addr_len
-        beq     none
-        subq.w  #1,addr_len
-        move.w  addr_len,d0
-        lea     addr,a0
-        clr.b   (a0,d0.w)
-        bra     redraw
-.esc:   cmp.w   #KEY_ESC,d2
-        bne     none
+        cmp.w   #KEY_ESC,d2
+        bne.s   .field
         clr.b   addr
         clr.w   addr_len
         bra     redraw
-.cmd:   cmp.l   #'v',d1
-        bne     none
-        move.l  #rx_chunk,HOST+HOST_ARG0        ; Cmd+V: the clipboard's first line, as the address
-        move.l  #ADDR_MAX-1,HOST+HOST_ARG1
-        move.l  #HOST_CLIPGET,HOST+HOST_CMD
-        move.l  HOST+HOST_RESULT,d0
-        ble     none
-        cmp.l   #ADDR_MAX-2,d0
-        bls.s   .fit
-        moveq   #ADDR_MAX-2,d0
-.fit:   lea     rx_chunk,a0
-        lea     addr,a1
-.cp:    move.b  (a0)+,d1
-        cmp.b   #32,d1
-        blo.s   .cut
-        move.b  d1,(a1)+
-        subq.l  #1,d0
-        bne.s   .cp
-.cut:   clr.b   (a1)
+.field: lea     addr,a0
+        moveq   #ADDR_MAX-1,d4
+        move.l  acur,d5
+        rom     ROM_GUIFIELDKEY
+        tst.l   d0
+        bmi     none
+        and.l   #$FFFF,d0
+        move.l  d0,acur
         bsr     addr_end
         bra     redraw
 
@@ -2191,15 +2159,34 @@ draw_bar:
         moveq   #C_BARTEXT,d3
         moveq   #STYLE_FIXED,d4
         rom     ROM_GFXTEXT
-        tst.l   link                            ; the field's cursor
-        bne.s   .done
-        lea     bar_buf,a0
+        tst.l   link                            ; the field's cursor: after "Connect to: " and the
+        bne.s   .done                           ; address's letters before it
+        lea     txt_connect_to,a0
         bsr     length
+        move.l  d0,d1
+        lea     addr,a0
+        move.l  acur,d2
+.letter:
+        tst.b   (a0)
+        beq.s   .at
+        subq.l  #1,d2
+        bmi.s   .at
+        addq.l  #1,d1
+.cont:  addq.l  #1,a0
+        move.b  (a0),d0
+        and.b   #$C0,d0
+        cmp.b   #$80,d0
+        beq.s   .cont
+        bra.s   .letter
+.at:    moveq   #CW,d3                          ; a block after the last, a line before a letter
+        tst.b   (a0)
+        beq.s   .block
+        moveq   #1,d3
+.block: move.l  d1,d0
         mulu.w  #CW,d0
         addq.l  #PAD,d0
         move.l  d0,d1
         moveq   #2,d2
-        moveq   #CW,d3
         moveq   #10,d4
         moveq   #C_CURSOR,d5
         tst.w   infront
@@ -2915,6 +2902,8 @@ dirty:          ds.w    1
 connecting:     ds.w    1
 ssh_mode:       ds.w    1                       ; the connection is SSH's: no telnet, CR alone
 addr_len:       ds.w    1
+        even
+acur:           ds.l    1                       ; the address's cursor: before its letter acur (−1 at its end)
 cur_fg:         ds.b    1
 cur_bg:         ds.b    1
 tn_verb:        ds.b    1

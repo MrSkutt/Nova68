@@ -12,7 +12,8 @@
 ; Cancel; then Open, Unpack (an archive, beside it) and Show in Folder. An FTP folder has Upload a
 ; file here... (the file sheet: the file chosen sent there, HOST_NETPUT), and a file dropped on the
 ; window is sent there too. Backspace and Cmd+[
-; go back, Cmd+R again, Cmd+V pastes into the address; the right button (or Ctrl+click) on a link
+; go back, Cmd+R again; in the address the arrows, Home and End move, Delete too, and Cmd+C, X and V
+; copy, cut and paste (the ROM's field, ROM_GUIFIELDKEY); the right button (or Ctrl+click) on a link
 ; has Open, Download As... and Copy Address, elsewhere Back, Reload and Copy Page Address; the wheel, the arrows, Page Up and Down,
 ; Home, End and Space scroll. The address shown is kept with the window.
 ;
@@ -32,6 +33,8 @@ HIST_N          equ     32                      ; the way back: each an address 
 HIST_SIZE       equ     (NET_URL+4)
 QUERY_MAX       equ     400
 K_URL           equ     4                       ; in the keep block: the address (no file before)
+KEY_L           equ     $0F                     ; (the keys it uses beyond nova68.i's)
+KEY_R           equ     $15
 
         text
 
@@ -188,6 +191,7 @@ tick:   tst.w   loading
         bne     redraw
         move.w  #2,editing
         clr.b   field
+        clr.l   fcur
         bra     redraw
 .fail:  lea     txt_bad,a0
         bsr     show_text
@@ -573,6 +577,8 @@ draw_bar:
         clr.b   (a0)
         lea     mask_buf,a0
 .shown: bsr     field_w                         ; → D3
+        tst.l   d6                              ; (editing: the ROM shows the cursor's part)
+        bpl.s   .fits
         move.l  d3,d2
         sub.l   #12,d2
 .fit:   moveq   #0,d1
@@ -590,8 +596,12 @@ draw_bar:
         moveq   #BTN_H,d4
         move.l  d6,d5
         bmi.s   .nocur
-        bsr     letters                         ; → D0
-        move.l  d0,d5
+        bsr     letters                         ; → D0: the cursor no further than its end
+        move.l  fcur,d5
+        bmi.s   .atend
+        cmp.l   d0,d5
+        bls.s   .nocur
+.atend: move.l  d0,d5
 .nocur: rom     ROM_GUIFIELD
         bsr     hint                            ; → A0, or 0: nothing typed, what to type
         cmp.l   #0,a0
@@ -737,6 +747,7 @@ edit_url:
         lea     url,a0
         lea     field,a1
         bsr     copy_str
+        move.l  #-1,fcur                        ; (the cursor at its end)
         move.w  #1,editing
         bra     redraw
 
@@ -745,8 +756,10 @@ wheel:  bsr     md_wheel
         bra     redraw
 
 ; A character (D1), or a key (D1 = 0, D2), D3 the keys held
-key:    btst    #3,d3                           ; with Cmd: L the address, V pasted, [ back, R again
-        beq.s   .plain
+key:    btst    #3,d3                           ; with Cmd: L the address, R again, [ back (a key, or
+        beq.s   .plain                          ; the letter where the host gives it), and while
+        tst.l   d1                              ; editing the field's: C, X, V, the arrows
+        beq.s   .cmdkey
         move.l  d1,d0
         or.b    #$20,d0
         cmp.b   #'l',d0
@@ -755,11 +768,18 @@ key:    btst    #3,d3                           ; with Cmd: L the address, V pas
         beq     reload
         cmp.b   #'[',d1
         beq     back
-        cmp.b   #'v',d0
-        bne     none
+        bra.s   .cmdfield
+.cmdkey:
+        cmp.w   #KEY_L,d2
+        beq     edit_url
+        cmp.w   #KEY_R,d2
+        beq     reload
+        cmp.w   #KEY_LBRACKET,d2
+        beq     back
+.cmdfield:
         tst.w   editing
         beq     none
-        bra     paste
+        bra.s   .field
 .plain: tst.w   editing
         bne.s   .typed
         bsr     md_key                          ; not editing: the keys that scroll …
@@ -773,35 +793,11 @@ key:    btst    #3,d3                           ; with Cmd: L the address, V pas
 .char:  cmp.l   #32,d1                          ; … a letter: an address typed afresh
         bls     none
         clr.b   field
+        clr.l   fcur
         move.w  #1,editing
 .typed: tst.l   d1
-        beq.s   .key
-        cmp.l   #32,d1
-        blo     none
-        lea     field,a0                        ; a letter at its end (UTF-8)
-        bsr     length
-        cmp.l   #QUERY_MAX,d0
-        bhs     beep_none
-        lea     (a0,d0.l),a1
-        move.l  d1,d0
-        bsr     utf8
-        clr.b   (a1)
-        bra     redraw
-.key:   cmp.w   #KEY_BACKSPACE,d2
-        bne.s   .notbs
-        lea     field,a0                        ; the last letter out
-        bsr     length
-        tst.l   d0
-        beq     none
-.back:  subq.l  #1,d0
-        beq.s   .cut
-        move.b  (a0,d0.l),d1
-        and.b   #$C0,d1
-        cmp.b   #$80,d1
-        beq.s   .back
-.cut:   clr.b   (a0,d0.l)
-        bra     redraw
-.notbs: cmp.w   #KEY_ESC,d2                     ; Esc: the address as it was
+        bne.s   .field
+        cmp.w   #KEY_ESC,d2                     ; Esc: the address as it was
         bne.s   .notesc
         clr.w   editing
         bra     redraw
@@ -809,7 +805,16 @@ key:    btst    #3,d3                           ; with Cmd: L the address, V pas
         cmp.w   #KEY_RETURN,d2
         beq.s   .return
         cmp.w   #KEY_ENTER,d2
-        bne.s   .scroll
+        beq.s   .return
+.field: lea     field,a0                        ; the field's keys (the ROM's): letters at the cursor,
+        move.l  #QUERY_MAX+1,d4                 ; the arrows, Backspace, Delete, Cmd+C, X and V
+        move.l  fcur,d5
+        rom     ROM_GUIFIELDKEY
+        tst.l   d0
+        bmi.s   .scroll
+        and.l   #$FFFF,d0
+        move.l  d0,fcur
+        bra     redraw
 .return:
         move.w  editing,d0
         clr.w   editing
@@ -826,36 +831,12 @@ key:    btst    #3,d3                           ; with Cmd: L the address, V pas
         bsr     go_to
         bra     redraw
 .scroll:
-        moveq   #0,d1                           ; (the others scroll)
+        tst.l   d1                              ; (the other keys scroll)
+        bne     none
         bsr     md_key
         tst.l   d0
         bne     redraw
         bra     none
-
-; The clipboard's text (its first line) after what is typed
-paste:  lea     field,a0
-        bsr     length
-        lea     (a0,d0.l),a1
-        move.l  #QUERY_MAX,d1
-        sub.l   d0,d1
-        ble     beep_none
-        move.l  a1,HOST+HOST_ARG0
-        move.l  d1,HOST+HOST_ARG1
-        move.l  #HOST_CLIPGET,HOST+HOST_CMD
-        move.l  HOST+HOST_RESULT,d0
-        ble     none
-        cmp.l   d1,d0
-        bls.s   .fits
-        move.l  d1,d0
-.fits:  clr.b   (a1,d0.l)
-.line:  move.b  (a1)+,d0                        ; (to its first line's end)
-        beq     redraw
-        cmp.b   #10,d0
-        beq.s   .end
-        cmp.b   #13,d0
-        bne.s   .line
-.end:   clr.b   -1(a1)
-        bra     redraw
 
 ; ── Small things ────────────────────────────────────────────────────────────
 
@@ -1062,6 +1043,8 @@ save_as:        ds.w    1                       ; the file coming to be saved wh
 want_scroll:    ds.l    1                       ; the scroll the page coming is shown at
 url:            ds.b    NET_URL                 ; the page's address ("": its own)
 field:          ds.b    NET_URL                 ; what is typed
+        even
+fcur:           ds.l    1                       ; its cursor: before its letter fcur (−1 at its end)
 mask_buf:       ds.b    NET_URL                 ; … shown as *s (a password)
 path_buf:       ds.b    LINK_SIZE+8
 saved_path:     ds.b    264                     ; the file the host keeps: where it is saved

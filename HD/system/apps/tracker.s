@@ -3020,16 +3020,20 @@ draw_inst:
         moveq   #-1,d5
         tst.w   naming
         beq.s   .field
-        lea     name_buf,a0                     ; (being typed: the cursor after its last letter)
+        lea     name_buf,a0                     ; (being typed: its cursor, no further than its end)
         moveq   #0,d5
         move.l  a0,a1
 .count: move.b  (a1)+,d0
-        beq.s   .field
+        beq.s   .counted
         and.b   #$C0,d0
         cmp.b   #$80,d0
         beq.s   .count
         addq.l  #1,d5
         bra.s   .count
+.counted:
+        cmp.l   name_cur,d5
+        bls.s   .field
+        move.l  name_cur,d5
 .field: rom     ROM_GUIFIELD
         bsr     tsel_fix
         moveq   #0,d7                           ; each parameter: its label, its value in a stepper
@@ -4777,102 +4781,31 @@ name_start:
 .cp:    move.b  (a0)+,(a1)+
         dbeq    d0,.cp
         clr.b   -1(a1)
+        move.l  #-1,name_cur                    ; (its cursor at its end)
         move.w  #1,naming
         bra     redraw
 
-; Keys while the name is typed: letters into it, Backspace takes the last out, Return gives it the
-; instrument, Esc leaves it as it was
+; Keys while the name is typed: Return gives it the instrument, Esc leaves it as it was; the rest
+; the field's (the ROM's): letters at its cursor, Left, Right, Backspace, Delete, Cmd+C, X and V
 name_keys:
         tst.l   d1
-        bne.s   .char
+        bne.s   .field
         cmp.w   #KEY_RETURN,d2
         bne.s   .esc
         bsr     name_commit
         bra     redraw
 .esc:   cmp.w   #KEY_ESC,d2
-        bne.s   .bs
+        bne.s   .field
         clr.w   naming
         bra     redraw
-.bs:    cmp.w   #KEY_BACKSPACE,d2
-        bne     none
-        lea     name_buf,a0                     ; its last letter (and the bytes after its first)
-        move.l  a0,a1
-.eos:   tst.b   (a1)+
-        bne.s   .eos
-        subq.l  #1,a1
-.back:  cmp.l   a0,a1
-        beq     redraw
-        subq.l  #1,a1
-        move.b  (a1),d0
-        clr.b   (a1)
-        and.b   #$C0,d0
-        cmp.b   #$80,d0
-        beq.s   .back
-        bra     redraw
-.char:  move.l  d3,d0                           ; (with Cmd or Ctrl: not typed)
-        and.w   #MOD_CMD|MOD_CTRL,d0
-        bne     none
-        cmp.l   #32,d1
-        blo     none
-        cmp.l   #127,d1
-        beq     none
-        lea     utf_buf,a1                      ; the letter as UTF-8
-        cmp.l   #$80,d1
-        bhs.s   .two
-        move.b  d1,(a1)+
-        bra.s   .made
-.two:   cmp.l   #$800,d1
-        bhs.s   .three
-        move.l  d1,d0
-        lsr.l   #6,d0
-        or.b    #$C0,d0
-        move.b  d0,(a1)+
-        bra.s   .last
-.three: cmp.l   #$10000,d1
-        bhs.s   .four
-        move.l  d1,d0
-        lsr.l   #8,d0
-        lsr.l   #4,d0
-        or.b    #$E0,d0
-        move.b  d0,(a1)+
-        bra.s   .mid
-.four:  move.l  d1,d0
-        lsr.l   #8,d0
-        lsr.l   #8,d0
-        lsr.l   #2,d0
-        or.b    #$F0,d0
-        move.b  d0,(a1)+
-        move.l  d1,d0
-        lsr.l   #8,d0
-        lsr.l   #4,d0
-        and.b   #$3F,d0
-        or.b    #$80,d0
-        move.b  d0,(a1)+
-.mid:   move.l  d1,d0
-        lsr.l   #6,d0
-        and.b   #$3F,d0
-        or.b    #$80,d0
-        move.b  d0,(a1)+
-.last:  move.l  d1,d0
-        and.b   #$3F,d0
-        or.b    #$80,d0
-        move.b  d0,(a1)+
-.made:  clr.b   (a1)
-        move.l  a1,d0                           ; its bytes …
-        sub.l   #utf_buf,d0
-        lea     name_buf,a0                     ; … after the name's, if they fit
-        move.l  a0,a1
-.end2:  tst.b   (a1)+
-        bne.s   .end2
-        subq.l  #1,a1
-        move.l  a1,d1
-        sub.l   a0,d1
-        add.l   d0,d1
-        cmp.l   #NAME_MAX,d1
-        bhi     none
-        lea     utf_buf,a0
-.put:   move.b  (a0)+,(a1)+
-        bne.s   .put
+.field: lea     name_buf,a0
+        moveq   #NAME_MAX+1,d4
+        move.l  name_cur,d5
+        rom     ROM_GUIFIELDKEY
+        tst.l   d0
+        bmi     none
+        and.l   #$FFFF,d0
+        move.l  d0,name_cur
         bra     redraw
 
 ; The name typed given to the instrument (if it is being typed)
@@ -5555,6 +5488,8 @@ view:       ds.w    1                           ; 1: the instrument's page
 ip_sel:     ds.w    1                           ; its parameter chosen
 iblock_for: ds.w    1                           ; the instrument whose parameters iblock has (0 none)
 naming:     ds.w    1                           ; its name being typed
+        even
+name_cur:   ds.l    1                           ; its cursor: before its letter name_cur (−1 its end)
 ip_page:    ds.w    1                           ; the instrument's page shown
 env_pt:     ds.w    1                           ; an envelope's point chosen (−1 none)
 st_top:     ds.w    1                           ; the table's first step shown

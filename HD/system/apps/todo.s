@@ -440,6 +440,7 @@ edit_row:
         move.b  #' ',(a1)+
 .text:  lea     I_TEXT(a3),a0
         bsr     copy_str
+        move.l  #-1,fcur                        ; (the cursor at its end)
         movem.l (sp)+,a0-a1/a3
         rts
 
@@ -488,23 +489,18 @@ counts: movem.l d2-d3/a3,-(sp)
 draw:   move.w  d1,win_w
         move.w  d2,win_h
         bsr     fit_top
-        lea     field,a0                        ; the field: what is typed (as much of its end as fits)
-        moveq   #PAD,d1
+        lea     field,a0                        ; the field: what is typed, its cursor (the ROM keeps
+        moveq   #PAD,d1                         ; it in sight)
         moveq   #7,d2
         bsr     field_w                         ; → D3
         moveq   #FIELD_H,d4
-        move.l  d3,d6
-        sub.l   #12,d6
-.fit:   movem.l d1,-(sp)
-        moveq   #0,d1
-        rom     ROM_GFXTEXTW
-        movem.l (sp)+,d1
-        cmp.l   d6,d0
-        ble.s   .fits
-        addq.l  #1,a0
-        bra.s   .fit
-.fits:  bsr     letters                         ; → D0 (the cursor at its end)
-        move.l  d0,d5
+        bsr     letters                         ; (its letters: the cursor no further than its end)
+        move.l  fcur,d5
+        bmi.s   .atend
+        cmp.l   d0,d5
+        bls.s   .cursor
+.atend: move.l  d0,d5
+.cursor:
         rom     ROM_GUIFIELD
         tst.b   field                           ; empty: what to type, dim
         bne.s   .typed
@@ -932,13 +928,13 @@ wheel:  muls.w  #3,d1
 
 ; A character (D1), or a key (D1 = 0, D2), D3 the keys held
 key:    tst.l   d1
-        beq.s   .key
-        btst    #3,d3                           ; (with Cmd: not typed)
-        bne     none
+        beq.s   .bs
+        btst    #3,d3                           ; (with Cmd: the clipboard's, the field's)
+        bne.s   .field
         cmp.l   #' ',d1                         ; Space, nothing typed: the row chosen ticked
-        bne.s   .char
+        bne.s   .field
         tst.b   field
-        bne.s   .char
+        bne.s   .field
         move.w  sel,d0
         bmi     none
         bsr     item_ptr
@@ -948,17 +944,21 @@ key:    tst.l   d1
         and.b   #1,I_DONE(a3)
         bsr     save
         bra     redraw
-.char:  cmp.l   #32,d1
-        blo     none
-        lea     field,a0                        ; at its end (UTF-8)
-        bsr     length
-        cmp.l   #TEXT_MAX-4,d0
-        bhs     none
-        lea     (a0,d0.l),a1
-        move.l  d1,d0
-        bsr     utf8
-        clr.b   (a1)
+.bs:    cmp.w   #KEY_BACKSPACE,d2               ; Backspace, nothing typed: the row chosen out
+        bne.s   .field
+        tst.b   field
+        beq     .take
+.field: lea     field,a0                        ; the field's keys: letters in at its cursor, the
+        moveq   #TEXT_MAX,d4                    ; arrows, Backspace, Delete, Cmd+C, X, V (the ROM's)
+        move.l  fcur,d5
+        rom     ROM_GUIFIELDKEY
+        tst.l   d0
+        bmi.s   .own
+        and.l   #$FFFF,d0
+        move.l  d0,fcur
         bra     redraw
+.own:   tst.l   d1
+        bne     none
 .key:   cmp.w   #KEY_P,d2                       ; Cmd+P: printed
         bne.s   .notp
         btst    #3,d3
@@ -977,20 +977,7 @@ key:    tst.l   d1
         move.w  #-1,editing
         bra     redraw
 .notesc:
-        cmp.w   #KEY_BACKSPACE,d2
-        bne.s   .notbs
-        lea     field,a0
-        bsr     length
-        tst.l   d0
-        beq.s   .take
-.back:  subq.l  #1,d0                           ; the last letter out
-        beq.s   .cut
-        move.b  (a0,d0.l),d1
-        and.b   #$C0,d1
-        cmp.b   #$80,d1
-        beq.s   .back
-.cut:   clr.b   (a0,d0.l)
-        bra     redraw
+        bra.s   .notbs
 .take:  move.w  sel,d0                          ; nothing typed: the row chosen taken away
         bmi     none
         move.w  #-1,editing
@@ -1321,6 +1308,8 @@ prn_path:       ds.b    264                     ; its printout's path
 n_items:        ds.w    1
 sel:            ds.w    1                       ; the row chosen (−1 none)
 editing:        ds.w    1                       ; the row whose text is in the field (−1 none)
+        even
+fcur:           ds.l    1                       ; the field's cursor: before its letter fcur (−1 at its end)
 top:            ds.w    1
 infront:        ds.w    1
 polled:         ds.w    1                       ; (frames since the drive was looked at)
