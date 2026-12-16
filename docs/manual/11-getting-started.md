@@ -216,6 +216,10 @@ Hold F8 (on the web page also the **⏪ Rewind** button) and the machine goes ba
 
 The machine keeps a point every four frames. To keep it cheap, the CPU core marks the pages of memory it writes (4 KB each), as do the blitter and the host's calls, and a point holds only the pages that changed since the one before, with the chips' state: a few tenths of a millisecond a frame on a computer. What a program did outside the machine is not undone: a file it wrote stays written, a connection over the net is closed, and a sound the host decodes itself (an MP3 in the player) plays on from where it was.
 
+### The clipboard
+
+Text cut or copied in the machine (in NovaOS's editor, the browser, the calculator …) is on the computer's clipboard too, and what is copied in the computer's other programs is pasted in the machine: Cmd+V in the editor, the terminals, IRC. It goes as UTF-8 text, its lines ending with LF in the machine. On the web page Cmd+V pastes what the computer has, and what is copied in the machine is put there at once where the browser lets the page (Chrome, Edge, Firefox); Safari lets it only as a key is pressed or a click made, so there it is put there at the next one. A Paste chosen from a menu on the web page pastes what was last pasted or copied (Chrome, once the page is allowed to see the clipboard, reads it as the page comes back).
+
 ## NovaOS
 
 Started without a program (the app on its own, or **Build → Start the Machine** in the editor), the machine starts NovaOS: a desktop over its drive, the folder `HD` beside Nova 68 (NovaOS itself in `HD/system`, the examples in `HD/examples`, and room for anything of your own), with a menu bar and a clock at the top, the drive *Nova HD* at the top right, the Dock at the bottom, and a window onto the drive. Hold Shift while it starts for the ROM's program list instead.

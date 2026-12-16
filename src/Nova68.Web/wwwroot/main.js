@@ -296,7 +296,7 @@ function fetchSync(url, listing) {
 
 const { setModuleImports, getAssemblyExports, getConfig } = await dotnet.create();
 setModuleImports('main.js', { show, audio: sound, crt: programCrt, frame: programFrame, pointer, keep, forget, fetchSync,
-  linkOpen, linkSend, linkClose, askNet, keepNet });
+  linkOpen, linkSend, linkClose, askNet, keepNet, clipboardOut });
 const nova = (await getAssemblyExports(getConfig().mainAssemblyName)).Nova68.Web.Program;
 // The drive comes as .dat, a zip with every byte XOR $68: a firewall or web filter on the way (at
 // work, say) can stop what is served as a zip, so it is sent as nothing in particular and turned
@@ -472,6 +472,8 @@ const control = { Enter: 10, NumpadEnter: 10, Backspace: 8, Tab: 9, Escape: 27 }
 // Cmd with these is NovaOS's (Undo, Cut, Copy, Paste, Select All, Open, Duplicate, to the Trash);
 // the browser keeps the rest of its Cmd keys
 const cmdKeys = new Set(['KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyA', 'KeyO', 'KeyD', 'Backspace']);
+// … and with these it still does what it does, so that it pastes (and copies) the computer's clipboard
+const clipKeys = new Set(['KeyX', 'KeyC', 'KeyV']);
 const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const modifier = new Set(['Meta', 'Shift', 'Alt', 'Control']);
 
@@ -492,6 +494,7 @@ const altGr = e => e.getModifierState?.('AltGraph') === true;
 const types = e => e.key.length === 1 && (altGr(e) || !e.ctrlKey && (mac || !e.altKey));
 
 window.addEventListener('keydown', e => {
+  clipboardWrite();                                       // (a key pressed: the page may now)
   if (e.code === 'F8' && running && !netAsk.open) {        // F8 held: rewinding
     e.preventDefault();
     rewind(true);
@@ -500,7 +503,7 @@ window.addEventListener('keydown', e => {
   if (!forMachine(e)) return;
   const code = hid[e.code];
   if (code === undefined) return;
-  if (e.key !== 'Meta') e.preventDefault();
+  if (e.key !== 'Meta' && !(e.metaKey && clipKeys.has(e.code))) e.preventDefault();
   if (!e.repeat) nova.KeyDown(code);
   if (e.metaKey && !modifier.has(e.key)) {
     nova.KeyUp(code);         // a Mac's browser sends no keyup for a key let go while Cmd is held
@@ -514,6 +517,51 @@ window.addEventListener('keyup', e => {
   if (e.code === 'F8') return rewind(false);
   const code = hid[e.code];
   if (code !== undefined && running) nova.KeyUp(code);
+});
+
+// ── The computer's clipboard ──
+// Cmd+V gives the page what is on it (the paste event, before the machine sees the key: it runs on
+// the next frame), and the machine's programs paste that. What one copies is put there; where the
+// browser will not let the page do it then (Safari: only as a key is pressed or a click made), it is
+// put there at the next key or click, and until then the machine's is the newer: a paste is its own.
+
+let clipPending = null;                                   // copied in the machine, not yet on the computer's
+
+function clipboardOut(text) {
+  clipPending = text;
+  clipboardWrite();
+}
+
+function clipboardWrite() {
+  if (clipPending === null || !navigator.clipboard?.writeText) return;
+  const text = clipPending;
+  navigator.clipboard.writeText(text).then(() => { if (clipPending === text) clipPending = null; }, () => {});
+}
+
+const typedIn = e => e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+
+document.addEventListener('paste', e => {
+  if (!running || netAsk.open || typedIn(e)) return;
+  e.preventDefault();
+  const text = e.clipboardData?.getData('text/plain');
+  if (text && clipPending === null) nova.ClipboardIn(text);
+});
+
+document.addEventListener('copy', e => {                  // (the machine's copy still waiting: now, as Cmd+C is pressed)
+  if (!running || clipPending === null || typedIn(e)) return;
+  e.preventDefault();
+  e.clipboardData?.setData('text/plain', clipPending);
+  clipPending = null;
+});
+
+window.addEventListener('focus', async () => {
+  clipPending = null;                                     // (back from elsewhere: the computer's is the newer)
+  // Where the page is let read it without asking (Chrome, once allowed), the computer's text at once,
+  // for a Paste chosen from a menu too
+  try {
+    if (running && (await navigator.permissions?.query({ name: 'clipboard-read' }))?.state === 'granted')
+      nova.ClipboardIn(await navigator.clipboard.readText());
+  } catch { }
 });
 
 window.addEventListener('blur', () => {
@@ -536,6 +584,7 @@ function mouseAt(e) {
 for (const view of [canvas, tube]) {
   view.addEventListener('pointermove', e => running && mouseAt(e));
   view.addEventListener('pointerdown', e => {
+    clipboardWrite();
     if (!running) return;
     view.focus();
     mouseAt(e);

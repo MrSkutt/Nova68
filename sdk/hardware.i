@@ -410,7 +410,7 @@ HOST_SONG       equ     17              ; ARG0 = a song: .n68s, or a tracker son
                                         ;   as fits copied: more than ARG2, it did not all), or ERR_NOT_SONG
 HOST_CLIPPUT    equ     18              ; ARG0 = text, ARG1 = its length → 0: the host's clipboard, shared by all
 HOST_CLIPGET    equ     19              ; ARG0 = a buffer, ARG1 = its size → the clipboard's length (as much as
-                                        ;   fits copied)
+                                        ;   fits copied): the computer's text, its lines ending with LF
 HOST_APPLOADED  equ     20              ; ARG0 = an app's path, ARG1 = where it was loaded → 0: NovaOS tells it, so
                                         ;   that the editor's debugger finds the app's lines there
 HOST_SONGINFO   equ     21              ; ARG0 = a song, ARG1 = a buffer, ARG2 = its size → what the file says about

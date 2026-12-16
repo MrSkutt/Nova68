@@ -181,7 +181,35 @@ public static partial class Program
         s_machine.Host.Remote = s_server;                                                            // the server's drive
         s_machine.Host.Links = s_links;                                                              // its relay: tcp:// and tls://
         s_machine.Host.Net = s_pages;                                                                // … and the browser's pages
+        s_machine.Host.HostClipboard = s_clipboard;                                                  // text copied and pasted with the computer
     }
+
+    private static readonly PageClipboard s_clipboard = new();
+
+    /// <summary>
+    /// The computer's clipboard as the page can have it: the text last pasted into the page (Cmd+V, or
+    /// read as the page came back, where it may), and what the machine copies handed to the page to put there.
+    /// </summary>
+    private sealed class PageClipboard : IClipboard
+    {
+        public string? Text;
+
+        public string? GetText() => Text;
+
+        public void SetText(string text)
+        {
+            Text = text;
+            ClipboardOut(text);
+        }
+    }
+
+    /// <summary>The computer's clipboard, as the page was given it (pasted): what the machine's programs paste.</summary>
+    [JSExport]
+    public static void ClipboardIn(string text) => s_clipboard.Text = text;
+
+    /// <summary>Text copied in the machine, for the page to put on the computer's clipboard.</summary>
+    [JSImport("clipboardOut", "main.js")]
+    private static partial void ClipboardOut(string text);
 
     /// <summary>
     /// Builds an opened source (.s or .bas) to a .n68 beside it. Returns the .n68's name, or
