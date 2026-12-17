@@ -23,6 +23,7 @@
     apps/deepfield_icon.bin  Deep Field's
     apps/stardust_icon.bin   Stardust's
     apps/pulsar_icon.bin     Pulsar's
+    apps/comettrail_icon.bin Comet Trail's
     apps/todo_icon.bin       To Do's
     apps/calendar_icon.bin   the calendar's
     apps/printer_icon.bin    the printer's
@@ -563,6 +564,22 @@ def icon_pulsar():
     p.rect(9, 25, 14, 1, 195)
     return p.outline()
 
+def icon_comettrail():
+    """Comet Trail, a game: a dark field, a comet's white head, its trail curving behind it from
+    yellow to red, a star ahead of it."""
+    p = Pic(32, 32)
+    p.rrect(2, 2, 28, 28, 3, 'black')
+    for (x, y) in ((6, 6), (26, 24), (8, 26)): p.put(x, y, 'snow')
+    trail = [(7, 21, 1.2, 137), (9, 19, 1.5, 167), (11, 17, 1.8, 201), (13, 15, 2.1, 236),
+             (15, 13.5, 2.4, 241), (17, 12, 2.7, 246), (19, 11, 3.0, 251)]
+    for (x, y, r, c) in trail: p.disc(x, y, r, c)
+    p.disc(22, 10, 3.6, 254)
+    p.disc(22, 10, 2.0, 'snow')
+    p.line(26, 17, 26, 21, 253)
+    p.line(24, 19, 28, 19, 253)
+    p.put(26, 19, 'snow')
+    return p.outline()
+
 def icon_todo():
     """To Do, an app: a page, a list of boxes on it, the first two ticked green."""
     p = page()
@@ -893,6 +910,7 @@ open(os.path.join('apps', 'archives_icon.bin'), 'wb').write(icon_archives().flat
 open(os.path.join('apps', 'deepfield_icon.bin'), 'wb').write(icon_deepfield().flat())
 open(os.path.join('apps', 'stardust_icon.bin'), 'wb').write(icon_stardust().flat())
 open(os.path.join('apps', 'pulsar_icon.bin'), 'wb').write(icon_pulsar().flat())
+open(os.path.join('apps', 'comettrail_icon.bin'), 'wb').write(icon_comettrail().flat())
 open(os.path.join('apps', 'todo_icon.bin'), 'wb').write(icon_todo().flat())
 open(os.path.join('apps', 'calendar_icon.bin'), 'wb').write(icon_calendar().flat())
 open(os.path.join('apps', 'printer_icon.bin'), 'wb').write(icon_printer().flat())
