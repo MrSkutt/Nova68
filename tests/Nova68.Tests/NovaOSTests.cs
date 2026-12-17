@@ -1066,6 +1066,8 @@ public class NovaOSTests
             Assert.True(first.Disposed);                        // and the list's next (itself again) playing
             Assert.True(tones.Count >= 2 && !tones[^1].Disposed);
             Assert.True(m.Audio.StreamOnStereo16);
+            m.Dispose();                                        // no file left open (that one is no MP3: NLayer,
+            using (File.Open(Path.Combine(dir, "tone.mp3"), FileMode.Open, FileAccess.Read, FileShare.None)) { }   // failing, kept it)
         }
         finally { Directory.Delete(dir, true); }
     }

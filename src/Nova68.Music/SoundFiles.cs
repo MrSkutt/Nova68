@@ -26,14 +26,30 @@ public static class SoundFiles
             catch (InvalidDataException e) { throw new FormatException(e.Message, e); }
         }
         MpegFile file;
-        try { file = new MpegFile(path); }
+        FileStream stream;
+        try { (file, stream) = Mpeg(path); }
         catch (Exception e) when (e is InvalidDataException or IndexOutOfRangeException or ArgumentException) { throw new FormatException(e.Message, e); }
         if (file.SampleRate <= 0 || file.Channels is < 1 or > 2)
         {
             file.Dispose();
+            stream.Dispose();
             throw new FormatException("Not an MP3 that can be played");
         }
-        return new Mp3Sound(file);
+        return new Mp3Sound(file, stream);
+    }
+
+    /// <summary>An MP3 read from its file, the file closed again when it is not one: NLayer opening it by
+    /// its name leaves it open then, until the collector comes (on Windows a file that cannot be moved,
+    /// renamed or deleted meanwhile).</summary>
+    private static (MpegFile File, FileStream Stream) Mpeg(string path)
+    {
+        var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        try { return (new MpegFile(stream), stream); }
+        catch
+        {
+            stream.Dispose();
+            throw;
+        }
     }
 
     public static bool IsMp3(string path) => Path.GetExtension(path).Equals(".mp3", StringComparison.OrdinalIgnoreCase);
@@ -50,7 +66,9 @@ public static class SoundFiles
         add("Comment", tags.GetValueOrDefault("COMM"));
         try
         {
-            using var file = new MpegFile(path);
+            var (file, stream) = Mpeg(path);
+            using var _ = stream;
+            using var __ = file;
             var length = file.Duration;
             add("Length", $"{(int)length.TotalMinutes}:{length.Seconds:00}");
             add("Sound", $"{file.SampleRate} Hz, {(file.Channels == 1 ? "mono" : "stereo")}");
@@ -138,7 +156,7 @@ public static class SoundFiles
         return text.Replace("\0", " ").Trim();
     }
 
-    private sealed class Mp3Sound(MpegFile file) : ISoundSource
+    private sealed class Mp3Sound(MpegFile file, FileStream stream) : ISoundSource
     {
         private float[] _samples = [];
 
@@ -170,6 +188,10 @@ public static class SoundFiles
             if (file.CanSeek) file.Position = 0;
         }
 
-        public void Dispose() => file.Dispose();
+        public void Dispose()
+        {
+            file.Dispose();
+            stream.Dispose();
+        }
     }
 }
