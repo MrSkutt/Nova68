@@ -254,6 +254,8 @@ public sealed class DebugPanel : Border
             "edit" => "Changed",
             "state" => "Back at the saved state",
             "watch" => "Stopped: the memory watched was written",
+            "call" => "At the routine, called by its test",
+            "returned" => "Back from the routine, at its test",
             _ => "Stopped",
         };
         _status.Foreground = Current;

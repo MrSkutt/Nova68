@@ -134,6 +134,9 @@ public sealed partial class Machine : IDisposable
     /// <summary>Whether the machine stands in the middle of a frame (stopped by the debugger).</summary>
     public bool InFrame => _inFrame;
 
+    /// <summary>The CPU's cycles since the machine was started: the frames' and those of the frame it stands in.</summary>
+    public long Cycles => _cycleBase + (_inFrame ? CurrentCycle() : _carry);
+
     /// <summary>
     /// Runs until the frame ends (returns false) or the CPU stops at a breakpoint or after a
     /// step (returns true, in the middle of the frame). The next call carries on from there.

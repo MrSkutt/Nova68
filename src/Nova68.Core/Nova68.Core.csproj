@@ -35,6 +35,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The tests of a program's own routines (RoutineRunner) read its symbols and lines -->
+    <ProjectReference Include="..\Nova68.Assembler\Nova68.Assembler.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <RomSource Include="$(RomDir)/*.s;$(RomDir)/*.bin;$(RomDir)/../sdk/*.i" />
     <EmbeddedResource Include="$(RomImage)" LogicalName="Nova68.SystemRom" Link="nova68.rom" />
   </ItemGroup>

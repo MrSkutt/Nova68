@@ -177,6 +177,18 @@ public sealed class Rewind
         return true;
     }
 
+    /// <summary>
+    /// Back to the last point, as it was there, the point kept: to run something again from the same place
+    /// (the tests of a program's routines, each from where the program stood). False if there is none.
+    /// </summary>
+    public bool ToLast()
+    {
+        if (_points.Count == 0) return false;
+        Restore();
+        Load(_points[^1]);
+        return true;
+    }
+
     // The machine as it was at the point before the last (its RAM and large arrays: Restore first), that one gone
     private void DropLast()
     {
