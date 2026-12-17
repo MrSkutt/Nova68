@@ -403,6 +403,10 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_PRNPAPER` | `41` | ARG0 = the paper printed on: 0 green-bar fan-fold, 1 white |
 | `HOST_PRNSCROLL` | `42` | ARG0 = how far the paper watched is pulled back (1/72 inch, from |
 | `HOST_PICREAD` | `43` | ARG0 = a picture of the Atari ST's or the Amiga's (DEGAS .pi1–.pi3, |
+| `HOST_MAPREAD` | `48` | ARG0 = a map (.amosmap, the map editors' JSON), ARG1 = a buffer, ARG2 = |
+| `HOST_MAPWRITE` | `49` | ARG0 = a path (.amosmap), ARG1 = an image as HOST_MAPREAD's → 0: saved |
+| `MAP_HEADER` | `140` | (the image: the cells after so many bytes …) |
+| `MAP_TILESET` | `128` | (… the tileset's path, at 12, at most so long) |
 | `HOST_BUILDINFO` | `47` | ARG0 = a buffer, ARG1 = its size → the length of what is in it: the |
 | `HOST_NETSIZE` | `46` | ARG0 = a connection's handle, ARG1 = columns, ARG2 = rows → 0: the |
 | `HOST_NETPUT` | `45` | ARG0 = an FTP folder's address (NET_URL bytes), ARG1 = a buffer, |
