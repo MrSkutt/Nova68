@@ -53,6 +53,8 @@ if (Path.GetExtension(source).Equals(".bas", StringComparison.OrdinalIgnoreCase)
 else result = M68kAssembler.AssembleFile(source, options);
 foreach (var e in result.Errors)
     Console.Error.WriteLine(e);
+foreach (var w in result.Warnings)
+    Console.Error.WriteLine($"{w.File}:{w.Line}: warning: {w.Message}");
 if (!result.Success)
 {
     Console.Error.WriteLine($"{result.Errors.Count} error{(result.Errors.Count == 1 ? "" : "s")}.");

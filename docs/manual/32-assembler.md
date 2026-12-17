@@ -135,7 +135,7 @@ start:  moveq   #COUNT-1,d7     ; a label at column 0, with or without a colon
 - **Numbers:** `123`, `$7F`, `0x7F`, `%1010`, `@17` (octal), `'A'` and `'ABCD'` (characters, big endian). Floating-point literals such as `1.5` and `-2e3` work in FPU immediates and in `dc.s`/`dc.d`/`dc.x`.
 - **Expressions** use the usual precedence, from low to high: `||`, `&&`, `|` (also `!`), `^`, `&`, `= == != <>`, `< > <= >=`, `<< >>`, `+ -`, `* / % //`, and unary `- + ~ !`. A comparison gives −1 when true and 0 when false. `*` is the address of the current line.
 
-  rmac is different: it evaluates from left to right without precedence. Source code that should work in both needs parentheses where the order matters, for example `VID_PALETTE+(64*4)`. `tools/rmac-precedence.py` finds such expressions.
+  rmac is different: it computes from left to right without precedence, plain numbers too (`2+3*4` is 20 there). Where that gives another value, the assembler warns, saying how rmac reads the expression and how to write it so both compute the same: `VID_PALETTE+64*4` is read `(VID_PALETTE+64)*4` by rmac, and `VID_PALETTE+(64*4)` is the same in both. The editor marks the line as you type, and *Edit → Add rmac's Brackets* writes them in; `nova68-asm` prints the warnings.
 - **Sizes:** `.b .w .l` and `.s .d .x .p` (FPU). Branches take `.s` (or `.b`), `.w` and `.l`. A forced absolute size is written `label.w`, `(label).w` or `$1234.l`.
 - **Addressing modes:** `Dn`, `An`, `(An)`, `(An)+`, `-(An)`, `d(An)`, `d(An,Xn.s*scale)`, `(d,An,Xn)`, `([bd,An],Xn,od)`, `([bd,An,Xn],od)`, `abs`, `d(pc)`, `d(pc,Xn)`, `#value`. `sp` is `a7`. A plain number with PC is the displacement itself: `8(pc)`.
 - **FPU:** `fmove`, `fmovem`, all arithmetic and transcendental instructions, the 68040's `fsadd`/`fdmul` and so on, `fbcc`, `fdbcc`, `fscc`, `ftst`, `fsave`/`frestore` and `fmovecr`. A one-operand instruction such as `fsin.x fp1` works on that register.
@@ -170,7 +170,7 @@ Bit-field instructions (`bfextu` and friends), `cas`/`cas2`, `cmp2`/`chk2`, `pac
 
 The built-in assembler accepts what rmac and vasm accept, but those two have their own quirks. Source code that should work in all three:
 
-- **Expressions:** rmac computes from left to right without operator precedence: `VID_PALETTE+64*4` becomes `(VID_PALETTE+64)*4`. Put parentheses around what should be computed first: `VID_PALETTE+(64*4)`, `SPR_ON|(2<<SPR_PRIO)`. `tools/rmac-precedence.py` finds such expressions.
+- **Expressions:** rmac computes from left to right without operator precedence: `VID_PALETTE+64*4` becomes `(VID_PALETTE+64)*4`. Put parentheses around what should be computed first: `VID_PALETTE+(64*4)`, `SPR_ON|(2<<SPR_PRIO)`. The assembler warns where rmac would compute another value, and the editor's *Edit → Add rmac's Brackets* puts them in. A comparison gives 1 when true in rmac, −1 here: use it in `if` and the like, not in a sum.
 - **FPU instructions with one operand:** write them with two registers, `fsin.x fp1,fp1`; rmac encodes `fsin.x fp1` as fp1 → fp0.
 - **`fmovem.x` with data registers:** rmac gets the register list wrong. Use one `fmove.x` per register.
 - **`ds.d`:** rmac reserves 16 bytes for each, not 8. Reserve doubles as `ds.l n*2`.

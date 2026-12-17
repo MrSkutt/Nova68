@@ -459,10 +459,10 @@ SEEK_END        equ     2
         endm
 
 ; Note (rmac):
-; - Expressions with symbols are evaluated from left to right, without operator
+; - Expressions are evaluated from left to right, without operator
 ;   precedence: VID_PALETTE+64*4 becomes (VID_PALETTE+64)*4. Put parentheses
 ;   around what should be computed first: VID_PALETTE+(64*4), SPR_ON|(2<<SPR_PRIO).
-;   tools/rmac-precedence.py finds such expressions.
+;   Nova 68's assembler warns where rmac would compute another value.
 ; - Write single-operand FPU instructions with two registers, e.g.
 ;   "fsin.x fp1,fp1". rmac encodes "fsin.x fp1" as fp1 → fp0.
 ; - Avoid fmovem.x with data registers: rmac gets the register list wrong

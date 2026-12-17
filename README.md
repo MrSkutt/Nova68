@@ -232,7 +232,7 @@ The manual describes everything: the machine and its registers with examples in 
 | `docs` | The manual: its chapters in `docs/manual`, and the PDF |
 | `HD` | The machine's drive: NovaOS and its apps in `HD/system`, the example programs and apps in `HD/examples` (source and built) |
 | `tests` | Unit tests for the CPU, ROM, video, sound, timer, player, converter, assembler, editor and Basic, and NovaOS and its apps, driven with the mouse and the keys |
-| `tools` | `build_manual.py`, which builds the manual (`make_figures.py` and `make_cover.py` its pictures); `help/make_asm_help.py`, the editor's help for the instructions; `form.py`, which shows a form; the icon; `make_app.sh` for the macOS app; `serve_web.sh`, which serves the web version; `readme_gifs.cs`; `AlbCompare`, which checks the sound against AMOS Like Basic; and `rmac-precedence.py` |
+| `tools` | `build_manual.py`, which builds the manual (`make_figures.py` and `make_cover.py` its pictures); `help/make_asm_help.py`, the editor's help for the instructions; `form.py`, which shows a form; the icon; `make_app.sh` for the macOS app; `serve_web.sh`, which serves the web version; `readme_gifs.cs`; and `AlbCompare`, which checks the sound against AMOS Like Basic |
 | `docker` | The Caddyfile for the Docker image; `Dockerfile` and `compose.yaml` are at the top |
 
 ## Status
