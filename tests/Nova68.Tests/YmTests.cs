@@ -142,6 +142,45 @@ public class YmTests
         finally { Directory.Delete(dir, true); }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_song_the_player_cannot_play_is_passed_over_and_none_tried_twice(bool secondPlays)
+    {
+        var ym = Ym3(Enumerable.Repeat(Frame(284, 15), 500).ToArray());
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-ym-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));
+        File.Copy(Path.Combine(Root(), "HD", "system", "novaos.n68"), Path.Combine(dir, "system", "novaos.n68"));
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "player.app"), Path.Combine(dir, "system", "apps", "player.app"));
+        File.WriteAllBytes(Path.Combine(dir, "x1.ym"), ym);
+        File.WriteAllBytes(Path.Combine(dir, "x2.ym"), ym);
+        var tried = new List<string>();
+        try
+        {
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.SongReader = (path, tune) =>
+            {
+                tried.Add(Path.GetFileName(path));
+                return secondPlays && path.EndsWith("x2.ym", StringComparison.Ordinal) ? SongFiles.ToN68s(path, tune)
+                    : throw new InvalidDataException("not a song it knows");
+            };
+            m.Reset();
+            for (var i = 0; i < 60; i++) m.RunFrame();
+            foreach (var key in new[] { 0x4F, 0x4F, 0x28 })    // the second icon (x1.ym), opened
+            {
+                m.Input.KeyDown(key); m.RunFrame(); m.RunFrame();
+                m.Input.KeyUp(key); m.RunFrame(); m.RunFrame();
+            }
+            for (var i = 0; i < 60; i++) m.RunFrame();
+            Assert.Equal(["x1.ym", "x2.ym"], tried);
+            uint YmReg(int r) => m.Audio.Read(Audio.YmBase + (uint)r * 4, 4);
+            Assert.Equal(secondPlays ? 15u : 0u, YmReg(8));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     [Fact]
     public void A_YM_packed_by_LHA_plays_too_its_CRC_checked()
     {
