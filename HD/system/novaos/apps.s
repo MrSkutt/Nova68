@@ -410,6 +410,58 @@ boot_app:
 .done:  movem.l (sp)+,d0/a0-a1/a3
         rts
 
+; The host asks for an app to be opened again (HOST_APPRELOAD: the editor's Run, the app rebuilt).
+; Open: told that NovaOS makes way (EV_LEAVE: what must be saved, saved), what it keeps (APP_KEEP)
+; and where its window is kept, its windows closed without asking; then it is loaded again, from
+; its file as it is now, in the same place, and opened as NovaOS starting again opens it (EV_OPEN,
+; D1 = 1, what it kept given back). Not open: opened
+check_reload:
+        movem.l d0-d4/a0-a3,-(sp)
+        move.l  #reload_path,HOST+HOST_ARG0
+        move.l  #PATH_MAX,HOST+HOST_ARG1
+        move.l  #HOST_APPRELOAD,HOST+HOST_CMD
+        tst.l   HOST+HOST_RESULT
+        ble     .done
+        lea     reload_path,a0                  ; (from the drive's top, no / first)
+        cmp.b   #'/',(a0)
+        bne.s   .path
+        addq.l  #1,a0
+.path:  move.l  a0,a2
+        clr.w   reload_place
+        clr.w   reload_keep
+        bsr     find_app                        ; → D0 its window (A3), or −1
+        tst.l   d0
+        bmi.s   .open
+        move.l  d0,d4
+        moveq   #EV_LEAVE,d0
+        moveq   #0,d1
+        moveq   #0,d2
+        moveq   #0,d3
+        bsr     app_event
+        move.l  W_APP(a3),a0                    ; what it keeps
+        move.l  APP_KEEP(a0),a0
+        cmp.l   #0,a0
+        beq.s   .place
+        lea     keep_tmp,a1
+        moveq   #APP_KEEPSIZE/4-1,d0
+.keep:  move.l  (a0)+,(a1)+
+        dbf     d0,.keep
+        move.w  #1,reload_keep
+.place: move.w  W_X(a3),reload_x                ; where it is
+        move.w  W_Y(a3),reload_y
+        move.w  W_W(a3),reload_w
+        move.w  W_H(a3),reload_h
+        move.w  #1,reload_place
+        move.w  #1,app_told                     ; closed without asking (its other windows too)
+        move.l  d4,d0
+        bsr     close_window
+.open:  move.l  a2,a0
+        bsr     open_app
+        clr.w   reload_place
+        clr.w   reload_keep
+.done:  movem.l (sp)+,d0-d4/a0-a3
+        rts
+
 ; Opens the app A0 (from the drive's top) in a window of its own: in the middle of the screen, or,
 ; one that is sized, cascaded as folders are → app_opened = its number, or −1
 open_app:
@@ -464,15 +516,29 @@ open_app:
         moveq   #MENU_H,d0
 .up:    move.w  d0,W_Y(a3)
 .placed:
-        bsr     my_number
+        tst.w   reload_place                    ; opened again (the host's reload): where it was, its size
+        beq.s   .where                          ; too if it is sized
+        move.w  reload_x,W_X(a3)
+        move.w  reload_y,W_Y(a3)
+        bsr     app_flags
+        btst    #0,d0
+        beq.s   .where
+        move.w  reload_w,W_W(a3)
+        move.w  reload_h,W_H(a3)
+        bsr     fit_window
+.where: bsr     my_number
         move.l  d7,d0                           ; (its number, for push_front)
         move.w  d0,app_opened
         move.w  #1,W_FLAGS(a3)
         move.l  a3,unopened                     ; (in front, drawn without its app: EV_OPEN first)
         bsr     push_front
         clr.l   unopened
-        moveq   #EV_OPEN,d0
         moveq   #0,d1
+        tst.w   reload_keep                     ; opened again: given back what it kept, as when NovaOS
+        beq.s   .fresh                          ; starts again with it (D1 = 1)
+        bsr     put_keep
+        moveq   #1,d1
+.fresh: moveq   #EV_OPEN,d0
         move.l  #nos_info,d2                    ; (NovaOS's information)
         moveq   #0,d3
         bsr     app_event

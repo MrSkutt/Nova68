@@ -402,6 +402,7 @@ main:   bsr     cpu_sleep                       ; (the frame's work done: each s
         jsr     dock_auto
         bsr     tick_apps
         bsr     app_windows
+        jsr     check_reload
         bsr     check_bar
         jsr     update_edit
         tst.w   anim_win                        ; a window on its way into the Dock or out of it

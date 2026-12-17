@@ -500,6 +500,9 @@ HOST_MAPWRITE   equ     49              ; ARG0 = a path (.amosmap), ARG1 = an im
                                         ;   (what else a file there had in it kept), or an error
 MAP_HEADER      equ     140             ; (the image: the cells after so many bytes …)
 MAP_TILESET     equ     128             ; (… the tileset's path, at 12, at most so long)
+HOST_APPRELOAD  equ     50              ; ARG0 = a buffer, ARG1 = its size → 0, or the length of the path
+                                        ;   of an app the host asks to be opened again, rebuilt (the
+                                        ;   editor's Run), put in the buffer: NovaOS asks each frame
 HOST_BUILDINFO  equ     47              ; ARG0 = a buffer, ARG1 = its size → the length of what is in it: the
                                         ;   host's build, "Nova 68 0.7.0 (5544f5e)" (its release, the commit
                                         ;   it was built from), UTF-8, ending with 0
