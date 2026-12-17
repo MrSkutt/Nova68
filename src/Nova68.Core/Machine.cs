@@ -210,6 +210,12 @@ public sealed partial class Machine : IDisposable
                 _stopped = true;
                 return true;
             }
+            if (Cpu.TakeWatch() is { } watched)     // the watched memory written: stopped after the instruction
+            {
+                LastWatch = watched;
+                _stopped = true;
+                return true;
+            }
             if (used <= 0) break; // safety net, should not happen
         }
 
@@ -225,6 +231,9 @@ public sealed partial class Machine : IDisposable
         System.Raise(VblankLevel);
         return false;
     }
+
+    /// <summary>The write into the watched memory Run last stopped for (Cpu.Watch), or null; the debugger takes it.</summary>
+    public WatchHit? LastWatch { get; set; }
 
     /// <summary>Runs one instruction (or to the end of the frame if the CPU waits in STOP). True if it stopped after the instruction.</summary>
     public bool Step()

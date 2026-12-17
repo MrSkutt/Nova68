@@ -98,6 +98,12 @@ public sealed class MainWindow : Window
         _debug.MemoryRequested += address => _session?.Send(new Nova68.Host.DebugCommand("memory", Address: address, Length: 256));
         _debug.Edit += cmd => _session?.Send(cmd);
         _debug.ArrayRequested += ShowArray;
+        _debug.CodeRequested += address =>                  // (a call clicked: its line)
+        {
+            if (_map?.LineAt(address) is not { } line || !File.Exists(line.File)) return;
+            Open(line.File);
+            if (_docs.FirstOrDefault(d => d.Path == System.IO.Path.GetFullPath(line.File)) is { } doc) GoTo(doc, line.Line);
+        };
         // A Basic program's variables follow it while it runs, twice a second (and each time it stops)
         _variablesTimer.Tick += (_, _) => { if (!_paused) RequestVariables(withArrays: false); };
         _variablesTimer.Start();
@@ -492,6 +498,8 @@ public sealed class MainWindow : Window
                         Item("P_rofiler…", ShowProfiler, Key.R, _cmd | KeyModifiers.Shift),
                         new Separator(),
                         Item("Toggle _Breakpoint", ToggleBreakpoint, Key.F9),
+                        Item("_Watch Writes To…", () => _ = WatchDialog(), Key.F9, KeyModifiers.Shift),
+                        Item("Clear Watc_h", () => SetWatch(null, 0, 0)),
                         Item("_Clear All Breakpoints", ClearBreakpoints),
                     },
                 },
@@ -749,7 +757,8 @@ public sealed class MainWindow : Window
         var doc = new EditorDocument { Path = path, Editor = editor, Tab = tab, Title = title, Breakpoints = breakpoints, Margin = margin, Basic = IsBasic(path) };
         doc.Assist = new CodeAssist(editor, () => doc.Basic)
         {
-            ValueOf = name => _session is { Connected: true } && doc.Path is { } p && p == _runSource ? _debug.ValueOf(name) : null,
+            ValueOf = name => _session is { Connected: true } && doc.Path is { } p && p == _runSource
+                ? doc.Basic ? _debug.ValueOf(name) : LabelValue(name) : null,
         };
         breakpoints.Changed += SendBreakpoints;
         editor.TextArea.AddHandler(PointerPressedEvent, (_, e) =>          // Cmd+click a name: where it is made
@@ -1563,11 +1572,29 @@ public sealed class MainWindow : Window
                 }
                 _session?.Send(new Nova68.Host.DebugCommand("continue"));
                 break;
+            case "stopped" when e.Reason == "watch" && e.State is { } watched && e.Data is { } what:
+            {
+                // the memory watched written: the line that wrote it marked, said in the messages
+                _paused = true;
+                var parts = what.Split(' ');
+                var writer = Convert.ToUInt32(parts[0], 16);
+                var size = int.Parse(parts[1]);
+                var value = Convert.ToUInt32(parts[2], 16) & (size == 4 ? 0xFFFFFFFF : (1u << (size * 8)) - 1);
+                _debug.ShowStopped("watch", watched);
+                ShowExecution(writer);
+                var by = _map?.LineAt(writer) is { } l ? $"line {l.Line} of {System.IO.Path.GetFileName(l.File)}" : $"${writer:X8} (not the program's: the ROM's, or another's)";
+                var item = AddMessage($"{Describe(e.Address)} written: ${value.ToString(size == 1 ? "X2" : size == 2 ? "X4" : "X8")} ({size} byte{(size == 1 ? "" : "s")}) by {by}; stopped after it. F5 goes on.", Msg.Error);
+                if (_map?.LineAt(writer) is { } at) item.Tag = new Diagnostic(at.File, at.Line, "watch");
+                AfterStop();
+                UpdateState();
+                break;
+            }
             case "stopped" when e.State is { } state:
                 _paused = true;
                 _debug.ShowStopped(e.Reason ?? "", state);
                 ShowExecution(state.Pc);
                 _session?.Send(new Nova68.Host.DebugCommand("memory", Address: _debug.MemoryAddress, Length: 256));
+                AfterStop();
                 RequestVariables(withArrays: true);
                 foreach (var w in _arrayWindows) w.PausedChanged();
                 UpdateState();
@@ -1595,7 +1622,11 @@ public sealed class MainWindow : Window
                     shown.Show(e.Data is null ? null : Nova68.Host.DebugJson.Read<Nova68.Host.WatchArray>(e.Data));
                 break;
             case "memory" when e.Data is not null:
-                _debug.ShowMemory(e.Address, Convert.FromHexString(e.Data));
+                if (e.Address == _snapshotAt) _snapshot = Convert.FromHexString(e.Data);   // (the labels' values)
+                if (e.Address == _debug.MemoryAddress || e.Address != _snapshotAt) _debug.ShowMemory(e.Address, Convert.FromHexString(e.Data));
+                break;
+            case "stack":
+                _debug.ShowCalls(Calls(e.Data ?? ""), _paused ? _debug.LastPc : null);
                 break;
             case "profile" when e.Profile is not null:
                 _profiler?.Add(e.Profile);
@@ -1628,8 +1659,111 @@ public sealed class MainWindow : Window
         }
     }
 
+    // ── Watching memory, the calls, the labels' values ───────────────
+
+    private string? _watchName;                             // the label watched (followed when the program moves) …
+    private uint _watchAddress;                             // … or an address
+    private int _watchLength;
+    private uint _snapshotAt = uint.MaxValue;               // the program's data and bss, read when it stops …
+    private byte[]? _snapshot;                              // … for a label's value under the pointer
+
+    /// <summary>Debug → Watch Writes To (Shift+F9): a label (the name at the caret first) or an address, and
+    /// how many bytes (else to the next label): the machine stops after the first write there.</summary>
+    private async Task WatchDialog()
+    {
+        var word = Active is { } doc ? Navigation.WordAt(doc.Editor.Document.Text, doc.Editor.CaretOffset, doc.Basic) : null;
+        var text = await Dialogs.Prompt(this, "Watch Writes To",
+            "A label, or an address ($102A40); after a comma how many bytes (else to the next label). The machine stops after the first write there, the program's or the ROM's for it:",
+            _watchName ?? word ?? "");
+        if (string.IsNullOrWhiteSpace(text)) return;
+        var parts = text.Split(',', 2, StringSplitOptions.TrimEntries);
+        int length = 0;
+        if (parts.Length > 1 && !int.TryParse(parts[1].TrimStart('$'), parts[1].StartsWith('$') ? System.Globalization.NumberStyles.HexNumber : System.Globalization.NumberStyles.Integer, null, out length))
+        { AddMessage($"Not a number of bytes: {parts[1]}", Msg.Error); return; }
+        var what = parts[0];
+        if (what.StartsWith('$') && uint.TryParse(what[1..], System.Globalization.NumberStyles.HexNumber, null, out var address)) SetWatch(null, address, length > 0 ? length : 4);
+        else if (uint.TryParse(what, out address)) SetWatch(null, address, length > 0 ? length : 4);
+        else SetWatch(what, 0, length);
+    }
+
+    private void SetWatch(string? name, uint address, int length)
+    {
+        (_watchName, _watchAddress, _watchLength) = (name, address, length);
+        if (name is null && length == 0)
+        {
+            _session?.Send(new Nova68.Host.DebugCommand("watch", Address: 0, Length: 0));
+            AddMessage("No memory watched.", Msg.Dim);
+            return;
+        }
+        if (ApplyWatch() is { } watched) AddMessage($"Watching {watched}: the machine stops after the first write there.", Msg.Ok);
+        else if (_session is null) AddMessage($"{name ?? $"${address:X8}"} is watched when the program runs (F5).", Msg.Dim);
+    }
+
+    // The watch sent to the machine, its label where the program is now → what it watches, said
+    private string? ApplyWatch()
+    {
+        if (_session is null || (_watchName is null && _watchLength == 0)) return null;
+        var address = _watchAddress;
+        var length = _watchLength;
+        if (_watchName is { } name)
+        {
+            if (_map?.Symbol(name) is not { } at)
+            {
+                AddMessage($"{name} is not a label of the program running.", Msg.Error);
+                return null;
+            }
+            address = at;
+            if (length <= 0)                                // to the next label (its block), 64 KB at most
+            {
+                var next = _map.Result.Labels.Select(n => _map.Symbol(n) ?? 0).Where(a => a > at).DefaultIfEmpty(at + 4u).Min();
+                length = (int)Math.Clamp(next - at, 1, 65536);
+            }
+        }
+        _session.Send(new Nova68.Host.DebugCommand("watch", Address: address, Length: length));
+        return $"{(_watchName is null ? "" : _watchName + ", ")}${address:X8}–${address + (uint)length - 1:X8} ({length} byte{(length == 1 ? "" : "s")})";
+    }
+
+    // An address as the program names it: label+offset ($address)
+    private string Describe(uint address)
+    {
+        if (_map is null) return $"${address:X8}";
+        var best = _map.Result.Labels.Select(n => (Name: n, At: _map.Symbol(n) ?? 0)).Where(l => l.At <= address)
+            .OrderByDescending(l => l.At).ThenBy(l => l.Name.Contains('.')).FirstOrDefault();
+        return best.Name is null ? $"${address:X8}" : $"{best.Name}{(address == best.At ? "" : $"+{address - best.At}")} (${address:X8})";
+    }
+
+    // After a stop: the calls that led there, and the program's data for the labels' values
+    private void AfterStop()
+    {
+        _session?.Send(new Nova68.Host.DebugCommand("stack"));
+        if (_map is { } map && map.Result.DataSize + map.Result.BssSize > 0)
+        {
+            _snapshotAt = map.Base + (uint)map.Result.TextSize;
+            _snapshot = null;
+            _session?.Send(new Nova68.Host.DebugCommand("memory", Address: _snapshotAt, Length: (int)Math.Min(65536, map.Result.DataSize + map.Result.BssSize)));
+        }
+    }
+
+    private static List<(uint Caller, uint Return)> Calls(string data) =>
+        data.Split(';', StringSplitOptions.RemoveEmptyEntries)
+            .Select(c => c.Split(','))
+            .Select(p => (Convert.ToUInt32(p[0], 16), Convert.ToUInt32(p[1], 16))).ToList();
+
+    // What is at a label of the program, while it is stopped (from its data and bss as read then)
+    private string? LabelValue(string name)
+    {
+        if (!_paused || _map is not { } map || !map.Result.Labels.Contains(name) || map.Symbol(name) is not { } at) return null;
+        if (at < _snapshotAt || _snapshot is not { } bytes || at - _snapshotAt >= bytes.Length)
+            return at < map.Base + (uint)map.Result.TextSize ? $"${at:X8} (code)" : $"${at:X8}";
+        var i = (int)(at - _snapshotAt);
+        string Hex(int n) => i + n <= bytes.Length ? "$" + Convert.ToHexString(bytes, i, n) : "–";
+        var text = new string(bytes.Skip(i).Take(24).TakeWhile(b => b is >= 32 and < 127).Select(b => (char)b).ToArray());
+        return $"${at:X8}: .b {Hex(1)}  .w {Hex(2)}  .l {Hex(4)}" + (text.Length >= 3 ? $"  \"{text}\"" : "");
+    }
+
     private void SendBreakpoints()
     {
+        ApplyWatch();
         if (_session is null || _map is null) return;
         var addresses = new List<uint>();
         foreach (var d in _docs.Where(d => d.Path is not null))

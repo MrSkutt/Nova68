@@ -110,7 +110,7 @@ public sealed class CodeAssist
         if (word.Length == 0 || char.IsDigit(word[0])) return;
 
         var parts = new List<Control>();
-        if (Basic && ValueOf?.Invoke(word) is { } value)
+        if (ValueOf?.Invoke(word) is { } value)                // (a Basic variable, or what is at a label, paused)
             parts.Add(TipText($"{word} = {value}", mono: true, bold: true));
         if (Describe(word, start, next) is { } help)
         {

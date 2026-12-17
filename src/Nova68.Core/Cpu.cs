@@ -172,6 +172,18 @@ public sealed unsafe partial class Cpu : IDisposable
         return Native.n68_take_hit(&pc) != 0;
     }
 
+    /// <summary>The debugger's watch: Execute stops after the CPU's first write into [<paramref name="from"/>,
+    /// <paramref name="to"/>) (the program's, or the ROM's for it; not the host's nor the blitter's). from = to: none.</summary>
+    public void Watch(uint from, uint to) => Native.n68_set_watch(from, to);
+
+    /// <summary>The write into the watched memory since the last call, or null.</summary>
+    public WatchHit? TakeWatch()
+    {
+        uint* hit = stackalloc uint[3];
+        var size = Native.n68_take_watch(hit);
+        return size == 0 ? null : new WatchHit(hit[0], hit[1], hit[2], size);
+    }
+
     /// <summary>FP0–FP7, rounded to double.</summary>
     public double GetFp(int i) => Native.n68_get_fp(i);
 
@@ -236,6 +248,8 @@ public sealed unsafe partial class Cpu : IDisposable
         [LibraryImport(Lib)] public static partial void n68_set_step(int on);
         [LibraryImport(Lib)] public static partial void n68_skip_once(uint pc);
         [LibraryImport(Lib)] public static partial int n68_take_hit(uint* pc);
+        [LibraryImport(Lib)] public static partial void n68_set_watch(uint lo, uint hi);
+        [LibraryImport(Lib)] public static partial int n68_take_watch(uint* hit);
         [LibraryImport(Lib)] public static partial double n68_get_fp(int i);
         [LibraryImport(Lib)] public static partial uint n68_get_fp_control(int which);
         [LibraryImport(Lib)] public static partial void n68_profile(ulong* counts, uint baseAddress, uint words);
@@ -245,3 +259,6 @@ public sealed unsafe partial class Cpu : IDisposable
         [LibraryImport(Lib)] public static partial int n68_load_state(byte* input, int length);
     }
 }
+
+/// <summary>A write into the watched memory: the instruction that wrote (its address), where, what, how many bytes.</summary>
+public readonly record struct WatchHit(uint Pc, uint Address, uint Value, int Size);

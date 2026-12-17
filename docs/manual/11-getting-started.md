@@ -73,6 +73,7 @@ The program always runs with the debugger beside it, so it can be stopped at any
 | Key | Does |
 |---|---|
 | F9 | A breakpoint on the line, or away |
+| Shift+F9 | Watch writes to a label or an address (Debug → Watch Writes To) |
 | F6 | Pause |
 | F11 | Step one instruction (in Basic one line) |
 | F10 | Step over a call |
@@ -81,6 +82,12 @@ The program always runs with the debugger beside it, so it can be stopped at any
 | Shift+Cmd+R (Shift+Ctrl+R) | The profiler |
 
 When the program has stopped, the debugger shows the registers, the code disassembled and memory. In Basic the steps and breakpoints are on the Basic lines.
+
+**Watching memory.** *Debug → Watch Writes To* (Shift+F9) asks for a label (the name at the caret is offered) or an address (`$102A40`), and after a comma how many bytes (a label's are, if none are given, those to the next label: its buffer). The machine stops right after the first instruction that writes there, the program's or the ROM's for it: the line that wrote is marked, and the messages say what was written where, `line_buf+136 ($00102AC8) written: $41 (1 byte) by line 194 of todo.s`. F5 goes on, and it stops again at the next write; *Clear Watch* ends it. A label follows the program when it moves (an app loaded again). It is how a buffer written past its end is caught where it happens.
+
+**The calls.** Stopped, the debugger lists the calls that led there: the routine it is in, then each `bsr` or `jsr` that called, as its label and offset and its line (`called from draw_cell+28   todo.s:412`); a click goes to that line. They are read from the stack: each address on it just after a call.
+
+**A label's value.** Stopped, rest the pointer on a label in assembler and the box shows what is there: its address, and its byte, word and long (and text, if it reads as one).
 
 A Basic program's variables are at the top of the debugger, by their names, as AMOS Like Basic shows them: whole and decimal numbers, texts, and arrays with their sizes (`DIM (10, 4)`). They follow the program twice a second while it runs, and are read again each time it stops; those changed since are in another colour, and the field above them filters by name or value. The pointer resting on a variable in the program shows its value too. While the program is paused, a double-click on a number puts it in the change row below the registers: type the new value and press Return (texts are shown, not changed). A double-click on an array opens its elements in a window of their own, with their indices, filtered by index or value, read again when the program stops or with Refresh; an element chosen there can be changed while the program is paused.
 
