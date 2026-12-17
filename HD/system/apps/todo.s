@@ -30,15 +30,15 @@ BOX             equ     12                      ; a task's box
 TEXT_X          equ     (PAD+24)
 SB_W            equ     8
 ITEMS_MAX       equ     400
-ITEM            equ     128                     ; kind.b, done.b, its text (126 bytes with its 0)
+ITEM            equ     256                     ; kind.b, done.b, its text (TEXT_MAX bytes and its 0)
 I_KIND          equ     0
 I_DONE          equ     1
 I_TEXT          equ     2
-TEXT_MAX        equ     120
+TEXT_MAX        equ     240
 K_TASK          equ     1
 K_HEAD          equ     2
 K_NOTE          equ     3
-FILE_MAX        equ     $10000
+FILE_MAX        equ     $20000                  ; (ITEMS_MAX lines of TEXT_MAX and more)
 KEY_P           equ     $13
 PATH            equ     192
 
@@ -184,8 +184,8 @@ load:   movem.l d0-d3/a0-a3,-(sp)
         beq     .done
         cmp.w   #ITEMS_MAX,n_items
         bhs     .done
-        lea     line_buf,a1                     ; the line, without its end
-        moveq   #TEXT_MAX+8,d1
+        lea     line_buf,a1                     ; the line, without its end (what is past its room passed
+        move.w  #TEXT_MAX+8,d1                  ; over: not moveq, which takes 128 and more as less than 0)
 .cp:    move.b  (a2),d0
         beq.s   .eol
         addq.l  #1,a2
@@ -249,10 +249,34 @@ load:   movem.l d0-d3/a0-a3,-(sp)
         move.b  d2,I_KIND(a3)
         move.b  d3,I_DONE(a3)
         lea     I_TEXT(a3),a1
-        moveq   #TEXT_MAX-1,d1
+        move.w  #TEXT_MAX-1,d1
 .text:  move.b  (a0)+,(a1)+
         dbeq    d1,.text
-        clr.b   (a1)
+        tst.w   d1                              ; cut short: not in the middle of a letter (UTF-8)
+        bpl.s   .ended
+        moveq   #0,d2                           ; (the bytes after a letter's first, at the end)
+        move.l  a1,a0
+.back:  move.b  -(a0),d0
+        move.b  d0,d3
+        and.b   #$C0,d3
+        cmp.b   #$80,d3
+        bne.s   .first
+        addq.w  #1,d2
+        bra.s   .back
+.first: cmp.b   #$C0,d3                         ; (one of more bytes: how many it has)
+        bne.s   .ended
+        moveq   #2,d3
+        btst    #5,d0
+        beq.s   .len
+        moveq   #3,d3
+        btst    #4,d0
+        beq.s   .len
+        moveq   #4,d3
+.len:   addq.w  #1,d2
+        cmp.w   d3,d2
+        beq.s   .ended                          ; (all of it there)
+        move.l  a0,a1                           ; cut: from its first byte
+.ended: clr.b   (a1)
         addq.w  #1,n_items
         bra     .line
 .done:  move.w  n_items,d0
@@ -316,7 +340,7 @@ save:   movem.l d0-d2/a0-a3,-(sp)
 item_ptr:
         move.l  d0,-(sp)
         and.l   #$FFFF,d0
-        lsl.l   #7,d0
+        lsl.l   #8,d0                           ; (ITEM)
         lea     items,a3
         add.l   d0,a3
         move.l  (sp)+,d0
@@ -965,7 +989,7 @@ key:    tst.l   d1
         tst.b   field
         beq     .take
 .field: lea     field,a0                        ; the field's keys: letters in at its cursor, the
-        moveq   #TEXT_MAX,d4                    ; arrows, Backspace, Delete, Cmd+C, X, V (the ROM's)
+        move.l  #TEXT_MAX,d4                    ; arrows, Backspace, Delete, Cmd+C, X, V (the ROM's)
         move.l  fcur,d5
         rom     ROM_GUIFIELDKEY
         tst.l   d0

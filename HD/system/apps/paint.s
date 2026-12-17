@@ -193,7 +193,8 @@ KEY_PAGEDOWN    equ     $4E
         dc.l    APPF_SIZE|APPF_DOCS|APPF_RIGHT|APPK_GRAPHICS  ; sized; a window for each picture; the right button
 
 ; D0 = what happened, D1, D2, D3 its values → D0 = the answer
-event:  tst.w   fs_on                           ; the file sheet open: it first (files.s)
+event:  bsr     ticks
+        tst.w   fs_on                           ; the file sheet open: it first (files.s)
         bne     fs_event
 fs_app: cmp.l   #EV_DRAW,d0
         beq     draw
@@ -1084,6 +1085,40 @@ halve_brush:
 
 ; The picture magnified beside it (MAG_MORE zoom steps more, 16 times at most), round the pixel
 ; under the pointer (or the middle of what shows), or not
+; Its menus' ticks as things are: the tool chosen; Magnify, Grid, Mirror, Change This Colour and
+; Cycling while they are on; its own colours or NovaOS's, the one used
+ticks:  movem.l d0/a0-a2,-(sp)
+        lea     tool_menu+4,a0                  ; the tools (after the submenu's title)
+.tool:  move.w  (a0),d0
+        bmi.s   .tools
+        and.w   #$FFFF-MENU_CHECKED,d0
+        move.w  d0,(a0)
+        beq.s   .next                           ; (a line)
+        sub.w   #M_TOOL,d0
+        cmp.w   tool,d0
+        bne.s   .next
+        or.w    #MENU_CHECKED,(a0)
+.next:  addq.l  #6,a0
+        bra.s   .tool
+.tools: lea     .on(pc),a0                      ; the others: an item, what ticks it
+.each:  move.l  (a0)+,d0
+        beq.s   .done
+        move.l  d0,a1                           ; (its id)
+        move.l  (a0)+,a2                        ; (what is on: not 0)
+        and.w   #$FFFF-MENU_CHECKED,(a1)
+        tst.w   (a2)
+        beq.s   .each
+        or.w    #MENU_CHECKED,(a1)
+        bra.s   .each
+.done:  and.w   #$FFFF-MENU_CHECKED,mi_novapal  ; one of the colours
+        tst.w   own_pal
+        bne.s   .own
+        or.w    #MENU_CHECKED,mi_novapal
+.own:   movem.l (sp)+,d0/a0-a2
+        rts
+.on:    dc.l    mi_magnify,magnify, mi_grid,grid, mi_mirror,mirror, mi_ownpal,own_pal
+        dc.l    mi_editcol,editing_colour, mi_cycle,cycling, 0
+
 toggle_magnify:
         movem.l d0-d1,-(sp)
         eor.w   #1,magnify
@@ -5193,10 +5228,13 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_zoomin
         dc.w    M_ZOOMOUT
         dc.l    txt_m_zoomout
+mi_magnify:                                     ; (MENU_CHECKED while on: ticks)
         dc.w    M_MAGNIFY
         dc.l    txt_m_magnify
+mi_grid:
         dc.w    M_GRID
         dc.l    txt_m_grid
+mi_mirror:
         dc.w    M_MIRROR
         dc.l    txt_m_mirror
         dc.w    M_CLEAR
@@ -5216,12 +5254,15 @@ menu:   dc.l    txt_menu
 ; The colours' submenu
 colour_menu:
         dc.l    txt_m_colours
+mi_ownpal:                                      ; (the colours used ticked: ticks)
         dc.w    M_OWNPAL
         dc.l    txt_m_ownpal
+mi_novapal:
         dc.w    M_NOVAPAL
         dc.l    txt_m_novapal
         dc.w    0
         dc.l    0
+mi_editcol:
         dc.w    M_EDITCOL
         dc.l    txt_m_editcol
         dc.w    M_NEWCOL
@@ -5230,6 +5271,7 @@ colour_menu:
         dc.l    0
         dc.w    M_RANGE
         dc.l    txt_m_range
+mi_cycle:
         dc.w    M_CYCLE
         dc.l    txt_m_cycle
         dc.w    M_NORANGES

@@ -202,7 +202,8 @@ ASK_NEW         equ     2
         dc.l    APPF_SIZE|APPF_FILLS|APPK_MUSIC            ; sized; all it shows its own
 
 ; D0 = what happened, D1, D2, D3 its values → D0 = the answer
-event:  tst.w   fs_on                           ; the file sheet open: it first (files.s)
+event:  bsr     ticks
+        tst.w   fs_on                           ; the file sheet open: it first (files.s)
         bne     fs_event
 fs_app: cmp.l   #EV_DRAW,d0
         beq     draw
@@ -2140,6 +2141,18 @@ chan_right:
 toggle_edit:
         eor.w   #1,edit
         bra     redraw
+
+; Its menu's ticks as things are: Edit and Follow the Song ticked while they are on
+ticks:  and.w   #$FFFF-MENU_CHECKED,mi_edit
+        and.w   #$FFFF-MENU_CHECKED,mi_follow
+        tst.w   edit
+        beq.s   .follow
+        or.w    #MENU_CHECKED,mi_edit
+.follow:
+        tst.w   follow
+        beq.s   .done
+        or.w    #MENU_CHECKED,mi_follow
+.done:  rts
 
 ; The cursor's row in the middle of the rows shown, as the song goes (the layout keeps none hidden
 ; below the last)
@@ -5225,8 +5238,10 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_playcur
         dc.w    M_STOP
         dc.l    txt_m_stop
-        dc.w    M_EDIT
+mi_edit:
+        dc.w    M_EDIT                          ; (MENU_CHECKED while on: ticks)
         dc.l    txt_m_edit
+mi_follow:
         dc.w    M_FOLLOW
         dc.l    txt_m_follow
         dc.w    0

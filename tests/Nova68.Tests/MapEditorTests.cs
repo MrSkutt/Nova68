@@ -232,6 +232,25 @@ public class MapEditorTests
     }
 
     [Fact]
+    public void Its_menu_ticks_the_grid_and_the_ticked_item_still_turns_it_off()
+    {
+        using var e = new Editor();
+        void Click(int x, int y)
+        {
+            e.M.Input.MouseMove(x, y); e.Frames(15);
+            e.M.Input.MouseButton(0, true); e.Frames(2); e.M.Input.MouseButton(0, false); e.Frames(8);
+        }
+        Assert.Equal(0, e.Word("mi_grid") & 0x4000);
+        e.Type("g");                                    // the grid on: Grid ticked (MENU_CHECKED)
+        Assert.Equal(1, e.Word("grid"));
+        Assert.Equal(0x4000 | 8, e.Word("mi_grid") & 0x7FFF);
+        Click(306, 8);                                  // Map → Grid (after New, Open, Save, Save As, a line,
+        Click(330, 18 + 3 + (17 * 7) + (7 * 2) + 8);   // Tileset, a line, Undo, Redo): given as M_GRID, off
+        Assert.Equal(0, e.Word("grid"));
+        Assert.Equal(0, e.Word("mi_grid") & 0x4000);
+    }
+
+    [Fact]
     public void A_map_opens_with_its_tileset_changes_and_keeps_what_its_file_had()
     {
         var cells = new[] { 0, 1, -1, -1, 2, 3, -1, 0, 0, 1, -1, -1, 3, 3, 3, 3, 3, 3 };

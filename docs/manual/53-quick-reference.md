@@ -613,6 +613,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `APP_ICON` | `24` | L  its icon, or 0 (NovaOS's for apps): 32 × 32, a byte a pixel in |
 | `APP_MENU` | `28` | L  its menu in the menu bar while its window is in front, or 0: its |
 | `MENU_SUB` | `$7FFE` | (an item's id) a submenu: its text.l a menu, as APP_MENU's |
+| `MENU_CHECKED` | `$4000` | (in an item's id, below $4000) a tick before it: the option on, |
 | `APP_KEEP` | `32` | L  APP_KEEPSIZE bytes of its own that NovaOS keeps with its window |
 | `APP_FLAGS` | `36` | L  APPF_… |
 | `APP_HEADER` | `40` | (the header's size) |
