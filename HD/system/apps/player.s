@@ -20,6 +20,9 @@
 ; Space plays or stops, ← and → play the song before and after, Tab shows the next view, the wheel
 ; scrolls the list.
 ;
+; A song it cannot play is passed over: the one after it plays (or, gone back to with ←, the one
+; before it), a song each frame, until one plays or all of them have been tried (a beep).
+;
 ; Build:  double-click player.s in NovaOS, or
 ;         rmac -p -m68040 -i../../../sdk -o player.app player.s
 
@@ -126,9 +129,29 @@ leave:  bsr     tap_off
         bra.s   none
 
 ; Each frame: at the song's end the next; while it plays, drawn again (every fourth frame; the scope
-; and the spectrum every second)
+; and the spectrum every second); after a song it could not play, the next one tried
 tick:   tst.w   playing
+        bne.s   .playing
+        tst.w   failed
         beq.s   none
+        move.w  failed,d0                       ; (all of them tried: none can be played)
+        cmp.w   count,d0
+        bhs.s   .none
+        move.w  cur,d0                          ; the one after it, or before it
+        add.w   way,d0
+        bpl.s   .low
+        move.w  count,d0
+        subq.w  #1,d0
+.low:   cmp.w   count,d0
+        blo.s   .try
+        moveq   #0,d0
+.try:   clr.w   tune
+        bsr     try
+        bra     redraw
+.none:  clr.w   failed
+        bsr     beep
+        bra     redraw
+.playing:
         rom     ROM_MUSICPOS
         tst.l   d0
         bpl.s   .on
@@ -143,8 +166,8 @@ tick:   tst.w   playing
         bne.s   .every
         moveq   #1,d1
 .every: and.w   d1,d0
-        bne.s   none
-        bra.s   redraw
+        bne     none
+        bra     redraw
 
 ; ── Drawn ───────────────────────────────────────────────────────────────────
 
@@ -1285,6 +1308,7 @@ prev:   move.w  cur,d0
         bpl.s   .play
         moveq   #0,d0
 .play:  bsr     play
+        move.w  #-1,way                         ; (one it cannot play: the one before it next)
         bra     redraw
 
 ; Space plays or stops, ← and → the song before and after, Tab the next view; in the browser the
@@ -1609,9 +1633,12 @@ is_song_name:
 ; ── Played ──────────────────────────────────────────────────────────────────
 
 ; Song D0 of the list made an .n68s by the host and played by the ROM (once: then the next): its
-; own first tune; replay: the tune chosen (tune, 0 its own first)
+; own first tune; replay: the tune chosen (tune, 0 its own first). One it cannot play is counted
+; (failed), and tick tries the next (way: after it, or before it); try: the next tried
 play:   clr.w   tune
-replay: movem.l d0-d1/a0,-(sp)
+replay: clr.w   failed                          ; (chosen: none passed over yet)
+        move.w  #1,way
+try:    movem.l d0-d1/a0,-(sp)
         tst.w   count
         beq     .done
         move.w  d0,cur
@@ -1638,23 +1665,27 @@ replay: movem.l d0-d1/a0,-(sp)
         move.l  d1,HOST+HOST_ARG3
         move.l  #HOST_SONG,HOST+HOST_CMD
         move.l  HOST+HOST_RESULT,d0
-        ble.s   .done
+        ble.s   .failed
         cmp.l   #SONG_MAX,d0                    ; (too large: not played)
-        bhi.s   .done
+        bhi.s   .failed
         lea     song,a0
         cmp.l   #"N68S",(a0)                    ; a tracker's song, or a register stream (a YM's)
         beq.s   .song
         cmp.l   #"N68R",(a0)
         beq.s   .song
         cmp.l   #"N68P",(a0)                    ; (a sound the host decodes: an MP3)
-        bne.s   .done
+        bne.s   .failed
 .song:  move.w  #1,loaded
         moveq   #0,d1
         rom     ROM_MUSICPLAY
         tst.l   d0
-        bne.s   .done
+        bne.s   .failed
         move.w  #1,playing
         move.l  SYS+SYS_FRAME_COUNT,play_start
+        clr.w   failed
+        bra.s   .done
+.failed:
+        addq.w  #1,failed
 .done:  movem.l (sp)+,d0-d1/a0
         rts
 
@@ -1896,6 +1927,8 @@ count:      ds.w    1                           ; the list: how many songs …
 cur:        ds.w    1                           ; … the one it is at …
 top:        ds.w    1                           ; … the first row seen
 playing:    ds.w    1                           ; 1: its song plays
+failed:     ds.w    1                           ; songs it could not play, one after the other …
+way:        ds.w    1                           ; … and the next tried: 1 after, −1 before
 tune:       ds.w    1                           ; the tune asked for (a SID's, from 1; 0 its own first) …
 tune_x:     ds.w    1                           ; … and where "◀ Tune 3 of 12 ▶" starts (0 not shown)
 ym_lights:  ds.w    1                           ; 1: the lights are the YM's channels
