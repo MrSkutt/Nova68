@@ -171,6 +171,7 @@ KIND_APP        equ     8                       ; an app (.app): a program NovaO
 ICONS_KEPT      equ     16                      ; apps' icons kept, read from their files (ic_…)
 ICON_BYTES      equ     (1024+256)              ; each: 32 × 32, then 16 × 16
 TYPES_MAX       equ     128                     ; an app's kinds of file (APP_TYPES): their bytes, at most
+TPL_MAX         equ     16384                   ; a template New App makes a file from, at most
 STACK_ROOM      equ     $100000                 ; the stack's, at the end of the RAM (the apps' rooms below it)
 PANEL_W         equ     420
 PANEL_H         equ     248                     ; (above the Dock, on 640 × 360 too)

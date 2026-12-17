@@ -467,6 +467,10 @@ txt_trash_top:  dc.b    "/.trash/",0
 txt_untitled:   dc.b    "untitled folder",0
 txt_untitled_app:
                 dc.b    "untitled app",0
+tpl_basapp:     dc.b    "/system/templates/Basic App.bas",0      ; New App's templates
+tpl_basform:    dc.b    "/system/templates/Basic App.form",0
+tpl_asmapp:     dc.b    "/system/templates/Assembler App.s",0
+txt_name_mark:  dc.b    "{name}",0                               ; (where the app's name goes in them)
 txt_copy:       dc.b    " copy",0
 txt_blank:      dc.b    0
 txt_empty_title:

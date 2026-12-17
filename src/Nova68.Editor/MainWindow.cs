@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using AvaloniaEdit;
 using AvaloniaEdit.Document;
 using Nova68.Assembler;
+using Nova68.Core;
 
 namespace Nova68.Editor;
 
@@ -306,6 +307,8 @@ public sealed class MainWindow : Window
                     {
                         Item("_New", NewFile, Key.N, _cmd),
                         Item("New _Basic Program", NewBasicFile, Key.N, _cmd | KeyModifiers.Shift),
+                        Item("New Basic App…", () => _ = NewApp(basic: true)),
+                        Item("New Assembler App…", () => _ = NewApp(basic: false)),
                         Item("_Open…", () => _ = OpenDialog(), Key.O, _cmd),
                         Item("Open _Folder…", () => _ = OpenFolderDialog(), Key.O, _cmd | KeyModifiers.Shift),
                         Item("Close F_older", CloseFolder),
@@ -690,6 +693,38 @@ public sealed class MainWindow : Window
 
     private static bool IsBasic(string? path) =>
         path is not null && System.IO.Path.GetExtension(path).Equals(".bas", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>File → New Basic App / New Assembler App: an app to start from (AppTemplate, the templates
+    /// NovaOS's New App uses), in a folder of its own where it is chosen, that folder shown as the
+    /// project and its source opened; Run builds it and opens it in NovaOS.</summary>
+    private async Task NewApp(bool basic)
+    {
+        if (AppTemplate.Find() is not { } templates)
+        {
+            AddMessage("The app templates are not there: HD/system/templates, beside Nova 68.", Msg.Error);
+            return;
+        }
+        var name = await Dialogs.Prompt(this, basic ? "New Basic App" : "New Assembler App", "Its name (its folder's, its files' and its window's):", "My App");
+        if (name is null || name.Trim().Length == 0) return;
+        if (AppTemplate.Refuse(name) is { } why)
+        {
+            AddMessage($"Not an app's name: {why}.", Msg.Error);
+            return;
+        }
+        var where = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = $"Where “{name.Trim()}” goes (its folder is made there)" });
+        if (where.Count == 0 || where[0].TryGetLocalPath() is not { } parent) return;
+        try
+        {
+            var source = AppTemplate.Make(templates, parent, name, basic);
+            ShowFolder(System.IO.Path.GetDirectoryName(source)!);
+            Open(source);
+            AddMessage($"{name.Trim()}: a new app. Run builds it and opens it in NovaOS.", Msg.Ok);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
+        {
+            AddMessage($"Cannot make the app: {e.Message}", Msg.Error);
+        }
+    }
 
     private void Open(string path)
     {
