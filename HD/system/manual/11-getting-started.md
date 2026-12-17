@@ -78,12 +78,16 @@ The program always runs with the debugger beside it, so it can be stopped at any
 | F11 | Step one instruction (in Basic one line) |
 | F10 | Step over a call |
 | F8 | Run one frame |
+| Shift+F11 | Step back one instruction (Debug → Step Back) |
+| Shift+F8 | Step back to the start of the frame, or of the frame before |
 | Shift+Cmd+P (Shift+Ctrl+P) | The sprites and the palette, live |
 | Shift+Cmd+R (Shift+Ctrl+R) | The profiler |
 
 When the program has stopped, the debugger shows the registers, the code disassembled and memory. In Basic the steps and breakpoints are on the Basic lines.
 
 **Watching memory.** *Debug → Watch Writes To* (Shift+F9) asks for a label (the name at the caret is offered) or an address (`$102A40`), and after a comma how many bytes (a label's are, if none are given, those to the next label: its buffer). The machine stops right after the first instruction that writes there, the program's or the ROM's for it: the line that wrote is marked, and the messages say what was written where, `line_buf+136 ($00102AC8) written: $41 (1 byte) by line 194 of todo.s`. F5 goes on, and it stops again at the next write; *Clear Watch* ends it. A label follows the program when it moves (an app loaded again). It is how a buffer written past its end is caught where it happens.
+
+**Stepping back.** Stopped, *Debug → Step Back* (Shift+F11, or ↑ Back) puts the machine as it was before the last instruction ran: every register, the memory, the chips and the picture. Again, and it goes back one more, as far as the rewinding has kept (up to a minute). *Step Back a Frame* (Shift+F8) goes to the start of the frame it stands in, and then a frame at a time. The machine is put back at a moment a few frames ago and run again from there to that instruction, quickly, and runs as it ran then: the keys, the mouse and the text given to it are given again where they came, and the clock reads as it did. Something else from outside (a connection) can make it run another way; then it stays where it was and the messages say so. F11 and F5 go on from there, and with a breakpoint or a watch set first, it is how you see the instructions that led to a value.
 
 **The calls.** Stopped, the debugger lists the calls that led there: the routine it is in, then each `bsr` or `jsr` that called, as its label and offset and its line (`called from draw_cell+28   todo.s:412`); a click goes to that line. They are read from the stack: each address on it just after a call.
 

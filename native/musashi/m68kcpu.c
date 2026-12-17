@@ -1011,8 +1011,8 @@ int m68k_execute(int num_cycles)
 			m68ki_exception_if_trace(); /* auto-disable (see m68kcpu.h) */
 		} while(GET_CYCLES() > 0);
 
-		/* set previous PC to current PC for the next entry into the loop */
-		REG_PPC = REG_PC;
+		/* Nova 68: the previous PC stays the last instruction's (the debugger's Step Back checks
+		   where it stands by it); each instruction sets it before it runs */
 	}
 	else
 		SET_CYCLES(0);

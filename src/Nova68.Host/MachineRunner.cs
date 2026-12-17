@@ -98,6 +98,7 @@ public static class MachineRunner
         var rewind = new Rewind(machine);                       // a point every few frames, for F8
         var rewound = false;                                    // F8 was held: on from where it went back to
         long rewindTick = 0;
+        if (debugger is not null) debugger.Rewind = rewind;     // (and for the debugger's Step Back)
 
         // F5, or the editor's debugger: the state kept, and in a file for the next time
         void SaveNow()
@@ -118,6 +119,7 @@ public static class MachineRunner
             try
             {
                 machine.LoadState(state);
+                rewind.Take();                                  // (from outside: run again from before, it would not be)
                 window.ShowNotice("back to the saved state", 3);
                 window.Present(machine.Screen, machine.Video.ScreenWidth, machine.Video.ScreenHeight);
                 audio.Clear();
@@ -180,6 +182,7 @@ public static class MachineRunner
             {
                 if (action == WindowAction.HardReset) machine.HardReset();
                 else machine.Reset(soft: true);
+                rewind.Take();                                  // (from outside: run again from before, it would not be)
                 clock.Restart();
                 framesRun = 0;
             }

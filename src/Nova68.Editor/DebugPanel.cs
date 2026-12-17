@@ -108,6 +108,8 @@ public sealed class DebugPanel : Border
                  {
                      ("▶", "continue", "Continue (F5)"), ("❚❚", "pause", "Pause (F6)"), ("Step", "step", "Step one instruction (F11)"),
                      ("Over", "stepOver", "Step over a call or loop (F10)"), ("Frame", "stepFrame", "Run to the end of the frame (F8)"),
+                     ("Back", "stepBack", "Back one instruction: the machine as it was before it ran (Shift+F11)"),
+                     ("Frame back", "stepBackFrame", "Back to the start of the frame, or to the start of the one before (Shift+F8)"),
                      ("Reset", "reset", "Reset the machine"), ("■", "stop", "Stop the machine (Shift+F5)"),
                      ("Save state", "saveState", "Keep the whole machine as it is now, to go back to (F5 in the machine's window)"),
                      ("Load state", "loadState", "Go back to the saved state: the CPU, the memory, the chips and the sound as they were (F9 in the machine's window)"),
@@ -245,6 +247,8 @@ public sealed class DebugPanel : Border
             "breakpoint" => "Stopped at a breakpoint",
             "step" => "Stepped",
             "frame" => $"At the end of frame {s.Frame}",
+            "back" => "Stepped back",
+            "backFrame" => $"Back at the end of frame {s.Frame}",
             "pause" => "Paused",
             "reset" => "Reset",
             "edit" => "Changed",

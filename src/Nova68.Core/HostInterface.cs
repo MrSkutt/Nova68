@@ -857,6 +857,13 @@ public sealed class HostInterface : IDevice, IDisposable
     /// it asks each frame (HOST_APPRELOAD), and once given the ask is gone.</summary>
     public string? AppToReload { get; set; }
 
+    /// <summary>
+    /// A value from outside the machine as the host reads it (the clock, as ticks): given what was read, it
+    /// gives what the machine gets. The rewinding notes each, and gives the one read then when it runs the
+    /// machine again (<see cref="Rewind"/>), so that it runs as it did. Null: as read.
+    /// </summary>
+    public Func<long, long>? FromOutside { get; set; }
+
     private int AppReload(uint buffer, uint size)
     {
         if (AppToReload is not { } path) return 0;
@@ -1077,6 +1084,7 @@ public sealed class HostInterface : IDevice, IDisposable
     private int Time(uint buffer)
     {
         var now = DateTime.Now;
+        if (FromOutside is { } outside) now = new DateTime(outside(now.Ticks), DateTimeKind.Local);
         if (buffer != 0 && buffer <= _ram.Length - 5)
         {
             BinaryPrimitives.WriteUInt16BigEndian(_ram.AsSpan((int)buffer), (ushort)now.Year);

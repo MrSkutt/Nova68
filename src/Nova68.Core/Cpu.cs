@@ -172,6 +172,26 @@ public sealed unsafe partial class Cpu : IDisposable
         return Native.n68_take_hit(&pc) != 0;
     }
 
+    /// <summary>The instructions run, counted since the CPU was made: where it is, as a number, for running
+    /// to again (<see cref="Rewind"/>). Set again when the machine is put back as it was.</summary>
+    public ulong Instructions
+    {
+        get => Native.n68_instructions();
+        set => Native.n68_set_instructions(value);
+    }
+
+    /// <summary>The address of the last instruction run (set again with <see cref="Instructions"/>).</summary>
+    public uint LastPc
+    {
+        get => Native.n68_last_pc();
+        set => Native.n68_set_last_pc(value);
+    }
+
+    /// <summary>Execute stops when <see cref="Instructions"/> reaches <paramref name="count"/>, before the
+    /// next instruction (a hit, as at a breakpoint); breakpoints, steps and the watch do not stop it
+    /// meanwhile. Null: off.</summary>
+    public void StopAt(ulong? count) => Native.n68_stop_at(count ?? 0, count is null ? 0 : 1);
+
     /// <summary>The debugger's watch: Execute stops after the CPU's first write into [<paramref name="from"/>,
     /// <paramref name="to"/>) (the program's, or the ROM's for it; not the host's nor the blitter's). from = to: none.</summary>
     public void Watch(uint from, uint to) => Native.n68_set_watch(from, to);
@@ -248,6 +268,11 @@ public sealed unsafe partial class Cpu : IDisposable
         [LibraryImport(Lib)] public static partial void n68_set_step(int on);
         [LibraryImport(Lib)] public static partial void n68_skip_once(uint pc);
         [LibraryImport(Lib)] public static partial int n68_take_hit(uint* pc);
+        [LibraryImport(Lib)] public static partial ulong n68_instructions();
+        [LibraryImport(Lib)] public static partial void n68_set_instructions(ulong count);
+        [LibraryImport(Lib)] public static partial uint n68_last_pc();
+        [LibraryImport(Lib)] public static partial void n68_set_last_pc(uint pc);
+        [LibraryImport(Lib)] public static partial void n68_stop_at(ulong count, int on);
         [LibraryImport(Lib)] public static partial void n68_set_watch(uint lo, uint hi);
         [LibraryImport(Lib)] public static partial int n68_take_watch(uint* hit);
         [LibraryImport(Lib)] public static partial double n68_get_fp(int i);

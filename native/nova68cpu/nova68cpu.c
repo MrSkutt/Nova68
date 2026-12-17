@@ -31,6 +31,7 @@ static uint8_t *g_written;          /* a byte for each 4 KB page of the RAM: set
 /* The debugger's watch: the CPU's first write into [g_watch_lo, g_watch_hi) noted (where, what, how
    large, the instruction's address) and the CPU stopped after that instruction (n68_take_watch) */
 static uint32_t g_watch_lo, g_watch_hi;
+static int g_stop_on;                /* running to a count again (below): the watch does not stop it */
 static int g_watch_hit;
 static uint32_t g_watch_pc, g_watch_addr, g_watch_value, g_watch_size;
 
@@ -73,7 +74,7 @@ static inline void bus_write(uint32_t a, uint32_t v, int size)
             g_written[a >> 12] = 1;
             g_written[(a + (uint32_t)size - 1) >> 12] = 1;
         }
-        if (g_watch_hi > g_watch_lo && a < g_watch_hi && a + (uint32_t)size > g_watch_lo && !g_watch_hit) {
+        if (g_watch_hi > g_watch_lo && a < g_watch_hi && a + (uint32_t)size > g_watch_lo && !g_watch_hit && !g_stop_on) {
             g_watch_hit = 1;
             g_watch_addr = a;
             g_watch_value = v;
@@ -187,14 +188,20 @@ static uint32_t g_skip_pc;
 static int g_hit;
 static uint32_t g_hit_pc;
 
+/* The instructions run since the CPU was made (counted by the hook), and running to a count again:
+   it stops when that many have run, breakpoints, steps and the watch passed */
+uint64_t g_n68_instructions;
+static uint64_t g_stop_count;
+
 static int g_prof_on;
-static void update_active(void) { g_n68_hook_active = g_breakpoint_count > 0 || g_step || g_prof_on; }
+static void update_active(void) { g_n68_hook_active = g_breakpoint_count > 0 || g_step || g_prof_on || g_stop_on; }
 
 static void debugger_clear(void)
 {
     g_prof_on = 0;
     g_breakpoint_count = 0;
     g_step = g_step_seen = g_skip = g_hit = 0;
+    g_stop_on = 0;
     update_active();
 }
 
@@ -202,6 +209,12 @@ static void profile_instruction(uint32_t pc);
 
 int n68_instr_hook_slow(unsigned int pc)
 {
+    if (g_stop_on) {
+        if (g_n68_instructions < g_stop_count) return 0;
+        g_hit = 1;
+        g_hit_pc = pc;
+        return 1;
+    }
     if (g_prof_on) {
         profile_instruction(pc);
         if (g_breakpoint_count == 0 && !g_step) return 0;
@@ -262,6 +275,22 @@ N68_API int32_t n68_take_hit(uint32_t *pc)
     if (pc) *pc = g_hit_pc;
     g_hit = 0;
     return hit;
+}
+
+/* The instructions run (counted since the CPU was made), set again when a state is gone back to. */
+N68_API uint64_t n68_instructions(void) { return g_n68_instructions; }
+N68_API void n68_set_instructions(uint64_t count) { g_n68_instructions = count; }
+
+/* The address of the last instruction run (Musashi's previous PC, kept so: m68kcpu.c). */
+N68_API uint32_t n68_last_pc(void) { return m68k_get_reg(NULL, M68K_REG_PPC); }
+N68_API void n68_set_last_pc(uint32_t pc) { m68k_set_reg(M68K_REG_PPC, pc); }
+
+/* On: m68k_execute stops when count instructions have run, before the next (nothing else stops it). */
+N68_API void n68_stop_at(uint64_t count, int32_t on)
+{
+    g_stop_on = on != 0;
+    g_stop_count = count;
+    update_active();
 }
 
 /* Watches [lo, hi) for the CPU's writes (lo = hi: none). */

@@ -219,6 +219,7 @@ public sealed class MainWindow : Window
             Tool("↓ Step", "One instruction, in Basic one line (F11)", () => DebugCommand("step")),
             Tool("↷ Over", "Over a call (F10)", () => DebugCommand("stepOver")),
             Tool("⇥ Frame", "Run one frame (F8)", () => DebugCommand("stepFrame")),
+            Tool("↑ Back", "Back one instruction: the machine as it was before it ran (Shift+F11)", () => DebugCommand("stepBack")),
         ];
         var bar = new WrapPanel
         {
@@ -390,6 +391,7 @@ public sealed class MainWindow : Window
         // Debugging without function keys: Cmd/Ctrl+. pause, Cmd/Ctrl+' step, Cmd/Ctrl+; step over
         KeyBindings.Add(new KeyBinding { Gesture = new KeyGesture(Key.OemPeriod, _cmd), Command = new Command(() => DebugCommand("pause")) });
         KeyBindings.Add(new KeyBinding { Gesture = new KeyGesture(Key.OemQuotes, _cmd), Command = new Command(() => DebugCommand("step")) });
+        KeyBindings.Add(new KeyBinding { Gesture = new KeyGesture(Key.OemQuotes, shift), Command = new Command(() => DebugCommand("stepBack")) });
         KeyBindings.Add(new KeyBinding { Gesture = new KeyGesture(Key.OemSemicolon, _cmd), Command = new Command(() => DebugCommand("stepOver")) });
         KeyBindings.Add(new KeyBinding { Gesture = new KeyGesture(Key.B, _cmd), Command = new Command(() => _ = Build(run: false)) });
         return new Menu
@@ -491,6 +493,8 @@ public sealed class MainWindow : Window
                         Item("_Step", () => DebugCommand("step"), Key.F11),
                         Item("Step _Over", () => DebugCommand("stepOver"), Key.F10),
                         Item("Step a _Frame", () => DebugCommand("stepFrame"), Key.F8),
+                        Item("Step Bac_k", () => DebugCommand("stepBack"), Key.F11, KeyModifiers.Shift),
+                        Item("Step Back a Fra_me", () => DebugCommand("stepBackFrame"), Key.F8, KeyModifiers.Shift),
                         new Separator(),
                         Item("Sa_ve the Machine's State", () => DebugCommand("saveState")),
                         Item("_Load the Machine's State", () => DebugCommand("loadState")),
@@ -1636,6 +1640,9 @@ public sealed class MainWindow : Window
                 foreach (var w in _arrayWindows) w.PausedChanged();
                 UpdateState();
                 break;
+            case "notBack":
+                AddMessage($"Not back: {e.Reason}.", Msg.Error);
+                break;
             case "reloadFailed":
                 // (not on the drive NovaOS runs with: the machine started again with it)
                 AddMessage($"Not opened again in the machine as it runs ({e.Reason}): it starts again with it.", Msg.Dim);
@@ -2210,7 +2217,7 @@ public sealed class MainWindow : Window
     private void UpdateState()
     {
         _state.Text = !_machine.IsRunning ? "F5 run · F7 assemble · F9 breakpoint"
-            : _paused ? "❚❚ Paused · F5 continue · F11 step · F10 step over · F8 frame"
+            : _paused ? "❚❚ Paused · F5 continue · F11 step · F10 step over · F8 frame · Shift+F11 back"
             : "● Running · F6 pause";
         UpdateToolbar();
     }
