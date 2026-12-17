@@ -33,6 +33,9 @@ public sealed class EditorDocument
     public CodeAssist? Assist;
     public int Version;                                 // (each change: a check started before it is stale)
     public Dictionary<int, (string Text, bool Error)> Notes = [];   // the check's, by line
+    public AssemblyResult? Assembled;                   // … the program it made (Version: as of which change),
+    public int AssembledVersion = -1;                   // for the cycles of the lines chosen
+    public string? AssembledPath;
     public DispatcherTimer? Checking;
 
     public string Name => Path is null ? $"untitled{(Untitled > 1 ? Untitled.ToString() : "")}.{(Basic ? "bas" : "s")}" : System.IO.Path.GetFileName(Path);
@@ -779,6 +782,7 @@ public sealed class MainWindow : Window
             CheckSoon(doc);
         };
         editor.TextArea.Caret.PositionChanged += (_, _) => UpdatePosition();
+        editor.TextArea.SelectionChanged += (_, _) => UpdatePosition();
         editor.TextArea.TextView.BackgroundRenderers.Add(doc.Warnings);
 
         _docs.Add(doc);
@@ -837,6 +841,7 @@ public sealed class MainWindow : Window
         foreach (var n in lint) notes[n.Line] = (n.Message, false);
         foreach (var err in result.Errors.Where(Here)) notes[err.Line] = (err.Message, true);
         doc.Notes = notes;
+        (doc.Assembled, doc.AssembledVersion, doc.AssembledPath) = (result, version, path);
         doc.Errors.Set(notes.Where(n => n.Value.Item2).Select(n => n.Key));
         doc.Warnings.Set(notes.Where(n => !n.Value.Item2).Select(n => n.Key));
         doc.Editor.TextArea.TextView.InvalidateLayer(AvaloniaEdit.Rendering.KnownLayer.Background);
@@ -1971,6 +1976,22 @@ public sealed class MainWindow : Window
         }
         var caret = doc.Editor.TextArea.Caret;
         var error = _lastErrors.FirstOrDefault(e => e.File == doc.Path && e.Line == caret.Line);
+        var ed = doc.Editor;
+        if (ed.SelectionLength > 0 && doc.Assembled is { } program && doc.AssembledVersion == doc.Version && doc.AssembledPath is { } path)
+        {
+            // the cycles of the lines chosen (a selection to a line's start leaves that line out)
+            var first = ed.Document.GetLineByOffset(ed.SelectionStart);
+            var last = ed.Document.GetLineByOffset(ed.SelectionStart + ed.SelectionLength);
+            if (last.LineNumber > first.LineNumber && ed.SelectionStart + ed.SelectionLength == last.Offset) last = last.PreviousLine;
+            var count = Cycles.OfLines(program, path, first.LineNumber, last.LineNumber,
+                n => doc.Basic || n < 1 || n > ed.Document.LineCount ? null : ed.Document.GetText(ed.Document.GetLineByNumber(n)));
+            if (count is not null)
+            {
+                _position.Text = Cycles.Say(count, last.LineNumber - first.LineNumber + 1) + (doc.Basic ? "; the routines Basic calls not counted" : "");
+                _position.Foreground = Palette.Brush(Palette.StatusText);
+                return;
+            }
+        }
         if (doc.Notes.TryGetValue(caret.Line, out var note))
         {
             _position.Text = $"Line {caret.Line}: {note.Text}";
