@@ -24,7 +24,7 @@ public static class FileSearch
         var hits = new List<Hit>();
         if (what.Length == 0 || !Directory.Exists(folder)) return hits;
         var comparison = matchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
-        foreach (var file in Files(folder).Order(StringComparer.OrdinalIgnoreCase))
+        foreach (var file in AllFiles(folder).Where(f => Kinds.Contains(Path.GetExtension(f))).Order(StringComparer.OrdinalIgnoreCase))
         {
             cancel.ThrowIfCancellationRequested();
             string[] lines;
@@ -45,18 +45,19 @@ public static class FileSearch
         return hits;
     }
 
-    private static IEnumerable<string> Files(string folder)
+    /// <summary>The folder's files and its folders' (hidden ones, bin and obj passed over).</summary>
+    public static IEnumerable<string> AllFiles(string folder)
     {
         IEnumerable<string> here, inside;
         try
         {
-            here = Directory.GetFiles(folder).Where(f => Kinds.Contains(Path.GetExtension(f)) && !Path.GetFileName(f).StartsWith('.'));
+            here = Directory.GetFiles(folder).Where(f => !Path.GetFileName(f).StartsWith('.'));
             inside = Directory.GetDirectories(folder).Where(d => Path.GetFileName(d) is var n && !n.StartsWith('.') && n is not ("bin" or "obj"));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { yield break; }
         foreach (var f in here) yield return f;
         foreach (var d in inside)
-            foreach (var f in Files(d)) yield return f;
+            foreach (var f in AllFiles(d)) yield return f;
     }
 }
 

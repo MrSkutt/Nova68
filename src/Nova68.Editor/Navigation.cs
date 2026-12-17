@@ -109,6 +109,24 @@ public static partial class Navigation
         return InIncludes(word, text, path is null ? null : Path.GetDirectoryName(path), includeDirs, seen, 0);
     }
 
+    /// <summary>The files the text includes (include "…"): their full paths, beside it first, then in
+    /// <paramref name="includeDirs"/>; those not found left out.</summary>
+    public static List<string> Includes(string text, string? folder, IReadOnlyList<string> includeDirs)
+    {
+        var files = new List<string>();
+        foreach (var raw in text.Split('\n'))
+        {
+            if (AsmInclude().Match(raw.TrimEnd('\r')) is not { Success: true } m) continue;
+            var name = m.Groups[1].Value;
+            var file = new[] { folder }.Concat(includeDirs)
+                .Where(d => d is not null)
+                .Select(d => Path.GetFullPath(Path.Combine(d!, name)))
+                .FirstOrDefault(File.Exists);
+            if (file is not null) files.Add(file);
+        }
+        return files;
+    }
+
     private static Place? InIncludes(string word, string text, string? folder, IReadOnlyList<string> includeDirs, HashSet<string> seen, int depth)
     {
         if (depth > 8) return null;
