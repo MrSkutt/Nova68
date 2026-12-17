@@ -14,6 +14,7 @@
 
 ### The editor
 
+- The cycles of the lines chosen, in the status bar: their instructions (a macro's too, data left out) and cycles on the 68040 as Nova 68's CPU (Musashi) counts them, its table made from Musashi's by `tools/make_cycles.py` (movem's registers added, 4 each), with the time at 100 MHz and the share of a frame. A branch counted as taken, a loop once round; in Basic the program's own code. Tested against what the CPU counts as it runs them, through the profiler.
 - Lines moved and duplicated: Alt+Up and Alt+Down move the caret's line, or the lines chosen, past the one above or below, the selection going with them; Cmd+D (Ctrl+D) duplicates the line under itself, or the selection after itself. Each one step to undo.
 - Open Recent (File): the twelve files opened last and the project folders, kept between sessions; one no longer there is taken out when chosen; Clear Recent.
 - Find All References (Shift+F12): every place the name at the caret is used as code (not in comments or texts), where it is made marked ◆, a click going there; in assembler in the programs it belongs to (those whose sources take in the file it is made in, so that each app's own copy_str stays its own), a local label under its label, the tabs as they are; in Basic the program. Rename (F2) gives it another name in all those places, in tabs, each file one step to undo, none saved; refused for the language's own words, the SDK's names, a form's ID_, a name used already, and a file shared with a program that has a name of its own the same.
