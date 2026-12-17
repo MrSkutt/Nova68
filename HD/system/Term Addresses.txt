@@ -1,5 +1,0 @@
-# Term's addresses, a line each: a name | the address (as Term's field takes it) | a user | a password
-# The user and the password only if wanted: Term gives them when the other end asks (login:, password:).
-# They are kept here as they are typed: keep a password here only on a drive of your own.
-Telehack | telehack.com
-Synchronet's BBS | vert.synchro.net
