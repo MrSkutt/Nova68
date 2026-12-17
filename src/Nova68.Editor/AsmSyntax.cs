@@ -37,6 +37,10 @@ public static class AsmSyntax
         "fp7", "fpcr", "fpsr", "fpiar",
     };
 
+    /// <summary>A register, a directive or an instruction (its size after a dot not minded): not a name of one's own.</summary>
+    public static bool IsReserved(string word) =>
+        Registers.Contains(word) || Directives.Contains(word) || CodeHelp.AsmInstructions.ContainsKey(word.Split('.')[0]);
+
     private static bool IdentStart(char c) => char.IsAsciiLetter(c) || c is '_' or '.';
     private static bool IdentChar(char c) => char.IsAsciiLetterOrDigit(c) || c is '_' or '.' or '$' or '?' or '@';
 

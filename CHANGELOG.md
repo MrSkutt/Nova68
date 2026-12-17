@@ -14,6 +14,7 @@
 
 ### The editor
 
+- Find All References (Shift+F12): every place the name at the caret is used as code (not in comments or texts), where it is made marked ◆, a click going there; in assembler in the programs it belongs to (those whose sources take in the file it is made in, so that each app's own copy_str stays its own), a local label under its label, the tabs as they are; in Basic the program. Rename (F2) gives it another name in all those places, in tabs, each file one step to undo, none saved; refused for the language's own words, the SDK's names, a form's ID_, a name used already, and a file shared with a program that has a name of its own the same.
 - Checked as it is typed: a moment after the typing stops, the file is assembled (or compiled) in the background as it is, its errors marked on their lines, its warnings in the theme's highlight, the caret's line's in the status bar. The assembler warns of a `moveq` past 127 (assembled as rmac does: #128 is −128 in the register), the editor of D0 read after a ROM call that gives nothing back in it (the `rom` macro puts the call's number there). The SDK's help reads a comment that goes on under its line.
 - Find in Files (Shift+Cmd+F): a text looked for in every text file of the project's folder and the folders in it, each line it is on listed under the code, a click opening the file there with the text chosen; *Match case* if wanted.
 - Comment Lines (Cmd+/, Cmd+Shift+7 on a Swedish keyboard): a `;` before the lines chosen, or taken away when they are all comments already; one step to undo.

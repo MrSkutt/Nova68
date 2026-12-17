@@ -331,6 +331,8 @@ public sealed class MainWindow : Window
                         Item("Go to _Definition", GoToDefinition, Key.F12),
                         Item("Go to La_bel…", () => _ = GoToLabelDialog(), Key.L, _cmd | KeyModifiers.Shift),
                         Item("Go Bac_k", GoBack, Key.OemOpenBrackets, _cmd),
+                        Item("Find All Re_ferences", FindReferences, Key.F12, KeyModifiers.Shift),
+                        Item("Re_name…", () => _ = RenameDialog(), Key.F2),
                         new Separator(),
                         Item("_Bigger Text", () => Zoom(1), Key.OemPlus, _cmd),
                         Item("S_maller Text", () => Zoom(-1), Key.OemMinus, _cmd),
@@ -460,6 +462,8 @@ public sealed class MainWindow : Window
               {cmd}+Shift+L       go to a label (letters choose)
               {cmd}+click, F12     where the name is made
               {cmd}+[             back from there
+              Shift+F12          where the name is used
+              F2                 rename it, everywhere it is used
               {cmd}+Shift+N       a new Basic program
 
             NovaOS's editor's keys (Devpac's) too
@@ -1097,15 +1101,129 @@ public sealed class MainWindow : Window
 
     private void GoTo(FileSearch.Hit h)
     {
-        if (!File.Exists(h.File)) return;
-        Open(h.File);
-        if (_docs.FirstOrDefault(d => d.Path == System.IO.Path.GetFullPath(h.File)) is not { } doc) return;
+        var doc = _docs.FirstOrDefault(d => DocKey(d) == h.File);     // (one not saved yet: its tab)
+        if (doc is null)
+        {
+            if (!File.Exists(h.File)) return;
+            Open(h.File);
+            doc = _docs.FirstOrDefault(d => d.Path == System.IO.Path.GetFullPath(h.File));
+        }
+        if (doc is null) return;
+        _tabs.SelectedItem = doc.Tab;
         var ed = doc.Editor;
         var l = ed.Document.GetLineByNumber(Math.Clamp(h.Line, 1, ed.Document.LineCount));
         var start = l.Offset + Math.Min(h.Column, l.Length);
         ed.Select(start, Math.Min(h.Length, l.EndOffset - start));
         ed.ScrollToLine(l.LineNumber);
         ed.TextArea.Caret.BringCaretToView();
+    }
+
+    // ── References and renaming ───────────────────────────────────────
+
+    // A document's path, or for one not saved yet a name of its own
+    private static string DocKey(EditorDocument doc) => doc.Path ?? $"({doc.Name})";
+
+    private string? OpenText(string path) => _docs.FirstOrDefault(d => d.Path == path)?.Editor.Document.Text;
+
+    private string? ProjectFolder(EditorDocument doc) => _project.Folder ?? (doc.Path is { } p ? System.IO.Path.GetDirectoryName(p) : null);
+
+    /// <summary>Find All References (Shift+F12): where the name at the caret is used as code, in the project's
+    /// sources (References), where it is made marked ◆; in the messages, a click going there.</summary>
+    private void FindReferences()
+    {
+        if (Active is not { } doc) return;
+        var text = doc.Editor.Document.Text;
+        if (Navigation.WordAt(text, doc.Editor.CaretOffset, doc.Basic) is not { } word) return;
+        if (!doc.Basic && AsmSyntax.IsReserved(word) || doc.Basic && (BasicSyntax.Keywords.Contains(word) || BasicSyntax.FunctionNames.Contains(word)))
+        {
+            AddMessage($"{word} is the language's own: it has no references.", Msg.Dim);
+            return;
+        }
+        var folder = ProjectFolder(doc);
+        var places = References.Find(word, DocKey(doc), text, doc.Editor.TextArea.Caret.Line, doc.Basic, folder, OpenText, [Builder.SdkPath]);
+        _messages.Items.Clear();
+        var files = places.Select(p => p.File).Distinct().Count();
+        AddMessage(places.Count == 0 ? $"{word} is used nowhere as code."
+            : $"{word}: {places.Count} place{(places.Count == 1 ? "" : "s")} in {files} file{(files == 1 ? "" : "s")} (◆ where it is made); a click goes there.",
+            places.Count == 0 ? Msg.Dim : Msg.Ok);
+        foreach (var p in places)
+        {
+            var name = folder is not null && !p.File.StartsWith('(') ? System.IO.Path.GetRelativePath(folder, p.File) : System.IO.Path.GetFileName(p.File);
+            var line = p.Text.Trim();
+            if (line.Length > 160) line = line[..160] + "…";
+            AddMessage($"{name}:{p.Line}:   {(p.Made ? "◆ " : "")}{line}", Msg.Text, scroll: false).Tag = new FileSearch.Hit(p.File, p.Line, p.Column, p.Length, p.Text);
+        }
+        if (_messages.Items.Count > 0) _messages.ScrollIntoView(_messages.Items[0]!);
+    }
+
+    /// <summary>Rename (F2): the name at the caret given another everywhere it is used as code (References),
+    /// in tabs (opened where they are not), each file one step to undo, none saved. Not a name the
+    /// language has, the SDK's, nor one a form makes (its control is renamed in the form designer).</summary>
+    private async Task RenameDialog()
+    {
+        if (Active is not { } doc) return;
+        var text = doc.Editor.Document.Text;
+        if (Navigation.WordAt(text, doc.Editor.CaretOffset, doc.Basic) is not { } word) return;
+        var line = doc.Editor.TextArea.Caret.Line;
+        var folder = ProjectFolder(doc);
+        void No(string why) => AddMessage($"{word} cannot be renamed: {why}.", Msg.Error);
+        if (doc.Basic)
+        {
+            if (BasicSyntax.Keywords.Contains(word) || BasicSyntax.FunctionNames.Contains(word)) { No("it is one of Basic's own words"); return; }
+            if (word.StartsWith("ID_", StringComparison.OrdinalIgnoreCase) && Navigation.Definition(word, text, true, line, doc.Path, []) is null)
+            { No("its form makes it (rename the control in the form designer)"); return; }
+        }
+        else
+        {
+            if (AsmSyntax.IsReserved(word)) { No("it is a register, an instruction or a directive"); return; }
+            var made = Navigation.Definition(word, text, false, line, doc.Path, [Builder.SdkPath]);
+            if (made is null) { No("where it is made is not in this file nor in those it includes"); return; }
+            if (made.Path is { } there && (folder is null || !System.IO.Path.GetFullPath(there).StartsWith(System.IO.Path.GetFullPath(folder) + System.IO.Path.DirectorySeparatorChar, StringComparison.Ordinal)))
+            { No($"it is made in {System.IO.Path.GetFileName(there)}, outside the project (the SDK's names stay as they are)"); return; }
+        }
+        var to = (await Dialogs.Prompt(this, "Rename", $"A new name for {word}, everywhere it is used:", word))?.Trim();
+        if (string.IsNullOrEmpty(to) || to == word) return;
+        if (References.Refuse(word, to, doc.Basic) is { } refused) { AddMessage($"Not renamed: {refused}.", Msg.Error); return; }
+        if (References.Find(to, DocKey(doc), text, line, doc.Basic, folder, OpenText, [Builder.SdkPath]) is { Count: > 0 } taken)
+        { AddMessage($"Not renamed: {to} is used already ({taken.Count} place{(taken.Count == 1 ? "" : "s")}).", Msg.Error); return; }
+
+        var places = References.Find(word, DocKey(doc), text, line, doc.Basic, folder, OpenText, [Builder.SdkPath]);
+        if (!doc.Basic && !word.StartsWith('.'))
+        {
+            // a file shared with a program the name is not of (each its own copy_str, say): not parted from it
+            var made = Navigation.Definition(word, text, false, line, doc.Path, [Builder.SdkPath]);
+            var reach = References.ReachOf(made?.Path ?? DocKey(doc), DocKey(doc), text, folder, OpenText, [Builder.SdkPath]);
+            foreach (var file in places.Select(p => p.File).Distinct())
+                if (reach.Parts.FirstOrDefault(p => !reach.Programs.Contains(p.Key) && p.Value.Contains(file)).Key is { } other)
+                {
+                    AddMessage($"Not renamed: {System.IO.Path.GetFileName(file)} is also part of {System.IO.Path.GetFileName(other)}, which has a {word} of its own.", Msg.Error);
+                    return;
+                }
+        }
+        var scope = !doc.Basic && word.StartsWith('.') ? References.LocalScope(text, line) : (1, int.MaxValue);
+        var changed = 0;
+        foreach (var file in places.Select(p => p.File).Distinct())
+        {
+            var target = _docs.FirstOrDefault(d => DocKey(d) == file);
+            if (target is null)
+            {
+                Open(file);
+                target = _docs.FirstOrDefault(d => d.Path == file);
+            }
+            if (target is null) continue;
+            var document = target.Editor.Document;
+            var here = References.InText(document.Text, word, doc.Basic, target == doc ? scope.Item1 : 1, target == doc ? scope.Item2 : int.MaxValue);
+            document.BeginUpdate();                         // (one step to undo)
+            foreach (var (l, c) in here.OrderByDescending(h => h.Line).ThenByDescending(h => h.Column))
+                document.Replace(document.GetLineByNumber(l).Offset + c, word.Length, to);
+            document.EndUpdate();
+            changed += here.Count;
+        }
+        _tabs.SelectedItem = doc.Tab;
+        var count = places.Select(p => p.File).Distinct().Count();
+        AddMessage($"{word} renamed {to}: {changed} place{(changed == 1 ? "" : "s")} in {count} file{(count == 1 ? "" : "s")}, not saved yet (File → Save All); Cmd+Z in each undoes it.", Msg.Ok);
+        if (doc.Basic && (word.EndsWith("_Click", StringComparison.OrdinalIgnoreCase) || word.EndsWith("_Change", StringComparison.OrdinalIgnoreCase)))
+            AddMessage("(A form's event: its control keeps its name in the form, so the PROC answers it no longer unless the control is renamed too.)", Msg.Dim);
     }
 
     /// <summary>Comment Lines (Cmd+/): the lines of the selection (or the caret's) made comments, or no longer
