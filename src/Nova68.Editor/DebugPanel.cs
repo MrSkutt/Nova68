@@ -103,25 +103,25 @@ public sealed class DebugPanel : Border
         BorderThickness = new Thickness(1, 0, 0, 0);
         Width = 380;
 
+        // (continuing, pausing, the steps and stopping are the top bar's; here what it has not)
         var buttons = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
         foreach (var (text, cmd, tip) in new[]
                  {
-                     ("▶", "continue", "Continue (F5)"), ("❚❚", "pause", "Pause (F6)"), ("Step", "step", "Step one instruction (F11)"),
-                     ("Over", "stepOver", "Step over a call or loop (F10)"), ("Frame", "stepFrame", "Run to the end of the frame (F8)"),
-                     ("Back", "stepBack", "Back one instruction: the machine as it was before it ran (Shift+F11)"),
                      ("Frame back", "stepBackFrame", "Back to the start of the frame, or to the start of the one before (Shift+F8)"),
-                     ("Reset", "reset", "Reset the machine"), ("■", "stop", "Stop the machine (Shift+F5)"),
+                     ("Reset", "reset", "Reset the machine"),
                      ("Save state", "saveState", "Keep the whole machine as it is now, to go back to (F5 in the machine's window)"),
                      ("Load state", "loadState", "Go back to the saved state: the CPU, the memory, the chips and the sound as they were (F9 in the machine's window)"),
                  })
         {
-            var b = new Button { Content = text, Margin = new Thickness(0, 0, 4, 4), Padding = new Thickness(8, 3), FontSize = 12 };
+            var b = new Button { Content = text, Margin = new Thickness(0, 0, 4, 4) };
+            b.Classes.Add("chip");
             ToolTip.SetTip(b, tip);
             b.Click += (_, _) => Command?.Invoke(cmd);
             buttons.Children.Add(b);
         }
 
-        var go = new Button { Content = "Show", Padding = new Thickness(8, 3), FontSize = 12, Margin = new Thickness(4, 0, 0, 0) };
+        var go = new Button { Content = "Show", Margin = new Thickness(4, 0, 0, 0) };
+        go.Classes.Add("chip");
         go.Click += (_, _) => ShowAddress();
         _address.KeyDown += (_, e) =>
         {
@@ -132,7 +132,8 @@ public sealed class DebugPanel : Border
         ToolTip.SetTip(_address, "An address ($1000, 4096) or a symbol");
 
         // Changing a register or memory: what (D0, PC, $FF010000.w, a symbol) and the value
-        var set = new Button { Content = "Set", Padding = new Thickness(8, 3), FontSize = 12, Margin = new Thickness(4, 0, 0, 0) };
+        var set = new Button { Content = "Set", Margin = new Thickness(4, 0, 0, 0) };
+        set.Classes.Add("chip");
         set.Click += (_, _) => SetValue();
         _value.KeyDown += (_, e) =>
         {
@@ -158,7 +159,7 @@ public sealed class DebugPanel : Border
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
             Content = new StackPanel
             {
-                Margin = new Thickness(10, 8),
+                Margin = new Thickness(12, 10),
                 Children =
                 {
                     buttons, _status,
@@ -190,7 +191,7 @@ public sealed class DebugPanel : Border
 
     private TextBlock Heading(string text)
     {
-        var h = new TextBlock { Text = text, FontSize = 11, Margin = new Thickness(0, 10, 0, 3) };
+        var h = new TextBlock { Text = text.ToUpperInvariant(), FontSize = 11, FontWeight = FontWeight.SemiBold, LetterSpacing = 0.6, Margin = new Thickness(0, 14, 0, 4) };
         _headings.Add(h);
         return h;
     }

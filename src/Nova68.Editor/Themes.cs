@@ -36,7 +36,7 @@ public static class Themes
     public static readonly Dictionary<TokenKind, Color> LightSyntax =
         S("#6A737D", "#A04A00", "#0033B3", "#871094", "#B0281A", "#067D17", "#8B4A1C", "#C2185B");
 
-    private const string Mono = "Menlo, Consolas, DejaVu Sans Mono, Courier New, monospace";
+    private const string Mono = "SF Mono, Menlo, Cascadia Mono, Consolas, DejaVu Sans Mono, monospace";
     private const string Courier = "Courier New, Menlo, monospace";
     private const string Topaz = "avares://Nova68/Assets/Fonts#Topaz a600a1200a400";
     private const string C64Font = "avares://Nova68/Assets/Fonts#C64 Pro Mono";
@@ -52,12 +52,12 @@ public static class Themes
         S("#5F86C8", "#FFD400", "#FFFFFF", "#FF9F40", "#7FE0FF", "#9CFF8C", "#FFB3D9", "#FF8FA3"));
 
     public static readonly EditorTheme DarkPro = new("Dark Pro",
-        C("#1E1E1E"), C("#252526"), C("#1E1E1E"), C("#D4D4D4"), C("#2D2D2D"), C("#007ACC"), Courier,
+        C("#1E1E1E"), C("#252526"), C("#1E1E1E"), C("#D4D4D4"), C("#2D2D2D"), C("#007ACC"), Mono,
         C("#252526"), C("#CCCCCC"), C("#1A1A1A"), C("#3E3E42"), C("#3C3C3C"), C("#D4D4D4"), C("#2D2D2D"),
         S("#6A9955", "#DCDCAA", "#569CD6", "#C586C0", "#9CDCFE", "#B5CEA8", "#CE9178", "#D16969"));
 
     public static readonly EditorTheme LightClean = new("Light Clean",
-        C("#F0F2F5"), C("#E0E4EC"), C("#FFFFFF"), C("#1A1A2E"), C("#E8ECF4"), C("#4A90D9"), Courier,
+        C("#F0F2F5"), C("#E0E4EC"), C("#FFFFFF"), C("#1A1A2E"), C("#E8ECF4"), C("#4A90D9"), Mono,
         C("#E0E4EC"), C("#1A1A2E"), C("#EAEDF2"), C("#B0B8CC"), C("#E0E4EC"), C("#1A1A2E"), C("#D0D4DE"));
 
     public static readonly EditorTheme Workbench = new("Workbench",
@@ -91,7 +91,7 @@ public static class Themes
         S("#9966CC", "#FFFF00", "#00FFFF", "#FF66FF", "#FF9900", "#66FF66", "#FFCC66", "#FF3399"));
 
     public static readonly EditorTheme CatppuccinMocha = new("Catppuccin Mocha",
-        C("#1E1E2E"), C("#181825"), C("#1E1E2E"), C("#CDD6F4"), C("#313244"), C("#89B4FA"), Courier,
+        C("#1E1E2E"), C("#181825"), C("#1E1E2E"), C("#CDD6F4"), C("#313244"), C("#89B4FA"), Mono,
         C("#181825"), C("#CDD6F4"), C("#11111B"), C("#45475A"), C("#313244"), C("#CDD6F4"), C("#313244"),
         S("#7F849C", "#F9E2AF", "#89B4FA", "#CBA6F7", "#FAB387", "#A6E3A1", "#F5C2E7", "#F38BA8"));
 
@@ -153,7 +153,81 @@ public static class Palette
             Set("ButtonForeground", buttonFg);
             Set("ButtonForegroundPointerOver", buttonFg);
             Set("ButtonForegroundPressed", buttonFg);
-            Set("ButtonBorderBrush", theme.Accent);
+            Set("ButtonBorderBrush", Mix(theme.ButtonBg, buttonFg, 0.22));
+
+            // The top bar's icons, and Run in the accent
+            var barText = Readable(theme.MenuBg, theme.MenuFg, theme.EditorFg);
+            Set("ToolHover", Mix(theme.MenuBg, barText, 0.14));
+            Set("ToolPressed", Mix(theme.MenuBg, barText, 0.24));
+            var onAccent = Readable(theme.Accent, Colors.White, C("#10131C"));
+            Set("PrimaryBackground", theme.Accent);
+            Set("PrimaryForeground", onAccent);
+            Set("PrimaryHover", Mix(theme.Accent, onAccent, 0.14));
+            Set("PrimaryPressed", Mix(theme.Accent, onAccent, 0.26));
+
+            // Text boxes (the panels', the dialogs'): the panel's colours, the accent round the one typed in
+            var field = Mix(Panel, PanelText, 0.06);
+            foreach (var state in new[] { "", "PointerOver", "Focused" })
+            {
+                Set("TextControlBackground" + state, state == "PointerOver" ? Mix(Panel, PanelText, 0.09) : field);
+                Set("TextControlForeground" + state, PanelText);
+                Set("TextControlPlaceholderForeground" + state, PanelDim);
+            }
+            Set("TextControlBorderBrush", Mix(Panel, PanelText, 0.22));
+            Set("TextControlBorderBrushPointerOver", Mix(Panel, PanelText, 0.34));
+            Set("TextControlBorderBrushFocused", theme.Accent);
+            res["TextControlSelectionHighlightColor"] = Palette.Brush(Mix(theme.Accent, Panel, 0.45));
+
+            // The panels' small buttons
+            Set("ChipBackground", Mix(Panel, PanelText, 0.09));
+            Set("ChipHover", Mix(Panel, PanelText, 0.17));
+            Set("ChipPressed", Mix(Panel, PanelText, 0.25));
+            Set("ChipForeground", PanelText);
+
+            // The menus: the bar's colours, in the bar and in what drops down from it
+            var menuDim = Mix(barText, theme.MenuBg, 0.42);
+            Set("MenuFlyoutPresenterBackground", Mix(theme.MenuBg, barText, 0.04));
+            foreach (var state in new[] { "", "PointerOver", "Pressed" })
+            {
+                Set("MenuFlyoutItemForeground" + state, barText);
+                Set("MenuFlyoutItemKeyboardAcceleratorTextForeground" + state, menuDim);
+            }
+            Set("MenuFlyoutItemForegroundDisabled", Mix(barText, theme.MenuBg, 0.6));
+            Set("MenuFlyoutItemKeyboardAcceleratorTextForegroundDisabled", Mix(barText, theme.MenuBg, 0.6));
+            Set("MenuFlyoutItemBackground", Colors.Transparent);
+            Set("MenuFlyoutItemBackgroundPointerOver", Mix(theme.MenuBg, barText, 0.14));
+            Set("MenuFlyoutItemBackgroundPressed", Mix(theme.MenuBg, barText, 0.24));
+
+            // The project's files: the one chosen in the accent, softly
+            var chosen = Mix(Panel, theme.Accent, 0.3);
+            Set("TreeViewItemBackgroundPointerOver", Mix(Panel, PanelText, 0.07));
+            Set("TreeViewItemBackgroundPressed", Mix(Panel, PanelText, 0.12));
+            Set("TreeViewItemBackgroundSelected", chosen);
+            Set("TreeViewItemBackgroundSelectedPointerOver", Mix(Panel, theme.Accent, 0.36));
+            Set("TreeViewItemBackgroundSelectedPressed", Mix(Panel, theme.Accent, 0.42));
+            foreach (var state in new[] { "", "PointerOver", "Pressed" }) Set("TreeViewItemForeground" + state, PanelText);
+            foreach (var state in new[] { "", "PointerOver", "Pressed" })
+                Set("TreeViewItemForegroundSelected" + state, Readable(chosen, PanelText, Colors.White, Colors.Black));
+
+            // The accent of the controls (selections, focus, the tab chosen) is the theme's
+            res["SystemAccentColor"] = theme.Accent;
+            res["SystemAccentColorDark1"] = Mix(theme.Accent, Colors.Black, 0.15);
+            res["SystemAccentColorDark2"] = Mix(theme.Accent, Colors.Black, 0.30);
+            res["SystemAccentColorDark3"] = Mix(theme.Accent, Colors.Black, 0.45);
+            res["SystemAccentColorLight1"] = Mix(theme.Accent, Colors.White, 0.15);
+            res["SystemAccentColorLight2"] = Mix(theme.Accent, Colors.White, 0.30);
+            res["SystemAccentColorLight3"] = Mix(theme.Accent, Colors.White, 0.45);
+
+            // The files' tabs: the one chosen has the editor's colour, the others the window's
+            var tabText = Readable(theme.WindowBg, theme.MenuFg, theme.EditorFg);
+            Set("TabItemHeaderBackgroundSelected", theme.EditorBg);
+            Set("TabItemHeaderBackgroundSelectedPointerOver", theme.EditorBg);
+            Set("TabItemHeaderBackgroundSelectedPressed", theme.EditorBg);
+            Set("TabItemHeaderBackgroundUnselected", theme.WindowBg);
+            Set("TabItemHeaderBackgroundUnselectedPointerOver", Mix(theme.WindowBg, tabText, 0.08));
+            Set("TabItemHeaderBackgroundUnselectedPressed", Mix(theme.WindowBg, tabText, 0.14));
+            Set("TabItemHeaderForegroundSelected", Readable(theme.EditorBg, theme.EditorFg, tabText));
+            Set("TabItemHeaderForegroundUnselected", Mix(tabText, theme.WindowBg, 0.35));
             app.RequestedThemeVariant = IsDark ? ThemeVariant.Dark : ThemeVariant.Light;
         }
         Changed?.Invoke();

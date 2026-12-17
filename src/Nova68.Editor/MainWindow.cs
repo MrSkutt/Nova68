@@ -27,6 +27,8 @@ public sealed class EditorDocument
     public readonly ProfileHeat Heat = new();
     public required Breakpoints Breakpoints;
     public required BreakpointMargin Margin;
+    public required LineNumbers Numbers;
+    public required Button Close;
     public bool Dirty;
     public int Untitled;
     public bool Basic;
@@ -52,11 +54,13 @@ public sealed partial class MainWindow : Window
     private readonly TabControl _tabs = new();
     private readonly ListBox _messages = new();
     private readonly TextBlock _position = new();
-    private readonly DockPanel _statusBar = new() { Height = 24 };
+    private readonly DockPanel _statusBar = new() { Height = 26 };
     private readonly GridSplitter _splitter = new() { ResizeDirection = GridResizeDirection.Rows };
     private Menu _menu = null!;
     private readonly List<MenuItem> _themeItems = [];
-    private readonly TextBlock _state = new();
+    private readonly TextBlock _state = new();              // Running, Paused: in a pill of its colour
+    private readonly TextBlock _stateHint = new();          // the keys that fit
+    private readonly Border _statePill = new() { CornerRadius = new CornerRadius(9), Padding = new Thickness(9, 1), VerticalAlignment = VerticalAlignment.Center };
     private readonly MachineProcess _machine = new();
     private readonly KeyModifiers _cmd = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
     private int _untitled;
@@ -146,21 +150,26 @@ public sealed partial class MainWindow : Window
         };
 
         var status = _statusBar;
-        status.Children.AddRange([_state, _position]);
-        DockPanel.SetDock(_state, Dock.Right);
-        foreach (var t in new[] { _state, _position })
+        _statePill.Child = _state;
+        var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 0, 8, 0), Children = { _stateHint, _statePill } };
+        status.Children.AddRange([right, _position]);
+        DockPanel.SetDock(right, Dock.Right);
+        foreach (var t in new[] { _state, _stateHint, _position })
         {
             t.VerticalAlignment = VerticalAlignment.Center;
-            t.Margin = new Thickness(10, 0);
             t.FontSize = 12;
         }
+        _position.Margin = new Thickness(12, 0);
+        _state.FontWeight = FontWeight.SemiBold;
 
-        var code = new Grid { RowDefinitions = new RowDefinitions($"*,4,{_settings.MessagesHeight}") };
+        var code = new Grid { RowDefinitions = new RowDefinitions($"*,5,{_settings.MessagesHeight}") };
         var splitter = _splitter;
+        _tabs.Classes.Add("docs");
+        var messages = MessagesPanel();
         Grid.SetRow(_tabs, 0);
         Grid.SetRow(splitter, 1);
-        Grid.SetRow(_messages, 2);
-        code.Children.AddRange([_tabs, splitter, _messages]);
+        Grid.SetRow(messages, 2);
+        code.Children.AddRange([_tabs, splitter, messages]);
 
         var editing = new DockPanel();
         DockPanel.SetDock(_debug, Dock.Right);
@@ -169,94 +178,160 @@ public sealed partial class MainWindow : Window
         // The project folder on the left, with a splitter, when one is open
         _project.OpenFile += OpenFromProject;
         _project.CloseRequested += CloseFolder;
-        _projectGrid.ColumnDefinitions = new ColumnDefinitions($"{_settings.ProjectWidth},4,*");
-        var projectSplitter = new GridSplitter { ResizeDirection = GridResizeDirection.Columns, Background = Brushes.Transparent };
+        _projectGrid.ColumnDefinitions = new ColumnDefinitions($"{_settings.ProjectWidth},5,*");
+        var projectSplitter = _projectSplitter;
         Grid.SetColumn(_project, 0);
         Grid.SetColumn(projectSplitter, 1);
         Grid.SetColumn(editing, 2);
         _projectGrid.Children.AddRange([_project, projectSplitter, editing]);
         var middle = _projectGrid;
 
-        var grid = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto") };
+        var grid = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
         var menu = _menu = Menu();
         FillRecent();
         AddHandler(KeyDownEvent, DevpacKey, RoutingStrategies.Tunnel);
         AddHandler(TextInputEvent, (_, e) => { if (_swallowText) e.Handled = true; }, RoutingStrategies.Tunnel);
-        var toolbar = Toolbar();
-        Grid.SetRow(menu, 0);
-        Grid.SetRow(toolbar, 1);
-        Grid.SetRow(middle, 2);
-        Grid.SetRow(status, 3);
-        grid.Children.AddRange([menu, toolbar, middle, status]);
+        var top = Toolbar(menu);
+        Grid.SetRow(top, 0);
+        Grid.SetRow(middle, 1);
+        Grid.SetRow(status, 2);
+        grid.Children.AddRange([top, middle, status]);
         return grid;
     }
+
+    private readonly GridSplitter _projectSplitter = new() { ResizeDirection = GridResizeDirection.Columns };
+    private readonly Border _messagesHead = new() { Padding = new Thickness(12, 3, 6, 3) };
+    private readonly TextBlock _messagesTitle = new() { Text = "MESSAGES", FontSize = 11, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, LetterSpacing = 0.6 };
+    private Button _clearMessages = null!;
+
+    // The messages under the code, with a head: its name, and a button that empties it
+    private Control MessagesPanel()
+    {
+        _clearMessages = new Button { Content = Icons.Make("clear", Brushes.Gray, 14), Padding = new Thickness(4) };
+        _clearMessages.Classes.Add("tool");
+        ToolTip.SetTip(_clearMessages, "Clear the messages");
+        _clearMessages.Click += (_, _) => _messages.Items.Clear();
+        var head = new DockPanel { Children = { _clearMessages, _messagesTitle } };
+        DockPanel.SetDock(_clearMessages, Dock.Right);
+        _messagesHead.Child = head;
+        var panel = new DockPanel { Children = { _messagesHead, _messages } };
+        DockPanel.SetDock(_messagesHead, Dock.Top);
+        return panel;
+    }
+
+    // A splitter drawn as a line of the theme's border colour across its middle (the rest of it still takes the pointer)
+    private static IBrush SplitterLine(Color colour, bool across) => new LinearGradientBrush
+    {
+        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+        EndPoint = across ? new RelativePoint(0, 1, RelativeUnit.Relative) : new RelativePoint(1, 0, RelativeUnit.Relative),
+        GradientStops =
+        {
+            new GradientStop(Colors.Transparent, 0), new GradientStop(Colors.Transparent, 0.4),
+            new GradientStop(colour, 0.4), new GradientStop(colour, 0.6),
+            new GradientStop(Colors.Transparent, 0.6), new GradientStop(Colors.Transparent, 1),
+        },
+    };
 
     // ── The toolbar ──────────────────────────────────────────────────
 
     private readonly Border _toolbar = new() { BorderThickness = new Thickness(0, 0, 0, 1) };
     private readonly List<Button> _toolButtons = [];
+    private readonly List<Border> _gaps = [];
     private Button _runButton = null!, _stopButton = null!, _pauseButton = null!;
     private Button[] _stepButtons = [];
+    private readonly TextBlock _runText = new() { Text = "Run", FontSize = 12.5, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+    private Control _runIcon = null!;
+    private StackPanel _debugGroup = null!;
 
-    /// <summary>The usual things as buttons: files, building and running, debugging, the tools.</summary>
-    private Control Toolbar()
+    /// <summary>
+    /// The bar at the top: the menus, then the usual things as icons (files; Run in the theme's accent, building,
+    /// the tests, stopping; the debugger's steps, shown while the machine runs), the tools at its right end.
+    /// </summary>
+    private Control Toolbar(Menu menu)
     {
-        Button Tool(string text, string tip, Action click)
+        Button Tool(string icon, string tip, Action click)
         {
-            var b = new Button { Content = text, FontSize = 12, Padding = new Thickness(8, 2), Margin = new Thickness(0, 0, 2, 0), Background = Brushes.Transparent };
+            var b = new Button { Content = Icons.Make(icon, Brushes.Gray) };
+            b.Classes.Add("tool");
             ToolTip.SetTip(b, tip);
             b.Click += (_, _) => click();
             _toolButtons.Add(b);
             return b;
         }
-        Control Gap() => new Border { Width = 1, Margin = new Thickness(6, 3), Background = Palette.Brush(Palette.Border) };
+        Border Gap()
+        {
+            var gap = new Border { Width = 1, Height = 18, Margin = new Thickness(7, 0), VerticalAlignment = VerticalAlignment.Center };
+            _gaps.Add(gap);
+            return gap;
+        }
         var mod = OperatingSystem.IsMacOS() ? "Cmd" : "Ctrl";
-        _runButton = Tool("▶ Run", "Save, build and run (F5); continue when paused", RunOrContinue);
-        _stopButton = Tool("■ Stop", "Stop the machine (Shift+F5)", StopMachine);
-        _pauseButton = Tool("❚❚ Pause", "Pause the program (F6)", () => DebugCommand("pause"));
+        _runIcon = Icons.Make("run", null, 13);
+        _runButton = new Button
+        {
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { _runIcon, _runText } },
+        };
+        _runButton.Classes.Add("primary");
+        ToolTip.SetTip(_runButton, "Save, build and run (F5); continue when paused");
+        _runButton.Click += (_, _) => RunOrContinue();
+        _stopButton = Tool("stop", "Stop the machine (Shift+F5)", StopMachine);
+        _pauseButton = Tool("pause", "Pause the program (F6)", () => DebugCommand("pause"));
         _stepButtons =
         [
-            Tool("↓ Step", "One instruction, in Basic one line (F11)", () => DebugCommand("step")),
-            Tool("↷ Over", "Over a call (F10)", () => DebugCommand("stepOver")),
-            Tool("⇥ Frame", "Run one frame (F8)", () => DebugCommand("stepFrame")),
-            Tool("↑ Back", "Back one instruction: the machine as it was before it ran (Shift+F11)", () => DebugCommand("stepBack")),
+            Tool("step", "Step: one instruction, in Basic one line (F11)", () => DebugCommand("step")),
+            Tool("over", "Step over a call (F10)", () => DebugCommand("stepOver")),
+            Tool("frame", "Run one frame (F8)", () => DebugCommand("stepFrame")),
+            Tool("back", "Step back: the machine as it was before the last instruction (Shift+F11)", () => DebugCommand("stepBack")),
         ];
-        var bar = new WrapPanel
+        _debugGroup = new StackPanel
         {
-            Margin = new Thickness(6, 3),
+            Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
+            Children = { Gap(), _pauseButton, _stepButtons[0], _stepButtons[1], _stepButtons[2], _stepButtons[3],
+                Tool("break", "A breakpoint on the line, or away (F9)", ToggleBreakpoint) },
+        };
+        var left = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
-                Tool("New", $"A new file ({mod}+N)", NewFile),
-                Tool("Open", $"Open a file ({mod}+O)", () => _ = OpenDialog()),
-                Tool("Folder", $"Open a project folder (Shift+{mod}+O)", () => _ = OpenFolderDialog()),
-                Tool("Save", $"Save ({mod}+S)", () => _ = Save(Active)),
+                menu, Gap(),
+                Tool("new", $"A new file ({mod}+N)", NewFile),
+                Tool("open", $"Open a file ({mod}+O)", () => _ = OpenDialog()),
+                Tool("folder", $"Open a project folder (Shift+{mod}+O)", () => _ = OpenFolderDialog()),
+                Tool("save", $"Save ({mod}+S)", () => _ = Save(Active)),
                 Gap(),
                 _runButton,
-                Tool("Build", "Assemble or compile, without running (F7)", () => _ = Build(run: false)),
+                Tool("build", "Assemble or compile, without running (F7)", () => _ = Build(run: false)),
+                Tool("tests", $"Run the tests of the program's routines ({mod}+T)", () => _ = RunTests()),
                 _stopButton,
-                Gap(),
-                _pauseButton, _stepButtons[0], _stepButtons[1], _stepButtons[2],
-                Tool("● Break", "A breakpoint on the line, or away (F9)", ToggleBreakpoint),
-                Gap(),
-                Tool("Sprites", $"The sprite editor (Shift+{mod}+E)", ShowSpriteEditor),
-                Tool("Maps", $"The map editor (Shift+{mod}+M)", ShowMapEditor),
-                Tool("Palette", $"The machine's sprites and palette, live (Shift+{mod}+P)", ShowVideoWindow),
-                Tool("Tracker", "The tracker: songs with the synth's 32 voices, played by the ROM", () => ShowTracker()),
-                Tool("Profiler", $"Where the program spends its frame (Shift+{mod}+R)", ShowProfiler),
+                _debugGroup,
             },
         };
-        _toolbar.Child = bar;
+        var right = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0),
+            Children =
+            {
+                Tool("sprites", $"The sprite editor (Shift+{mod}+E)", ShowSpriteEditor),
+                Tool("maps", $"The map editor (Shift+{mod}+M)", ShowMapEditor),
+                Tool("palette", $"The machine's sprites and palette, live (Shift+{mod}+P)", ShowVideoWindow),
+                Tool("tracker", $"The tracker: songs with the synth's 32 voices, played by the ROM (Shift+{mod}+K)", () => ShowTracker()),
+                Tool("profiler", $"The profiler: where the program spends its frame (Shift+{mod}+R)", ShowProfiler),
+            },
+        };
+        DockPanel.SetDock(right, Dock.Right);
+        _toolbar.Child = new DockPanel { Height = 40, Margin = new Thickness(4, 0, 0, 0), Children = { right, left } };
         return _toolbar;
     }
 
-    /// <summary>The toolbar's buttons that fit the machine's state.</summary>
+    /// <summary>The toolbar's buttons that fit the machine's state: the debugger's while it runs.</summary>
     private void UpdateToolbar()
     {
         if (_runButton is null) return;
         var running = _machine.IsRunning;
         var debugging = running && _session is { Connected: true };
-        _runButton.Content = debugging && _paused ? "▶ Continue" : "▶ Run";
+        _runText.Text = debugging && _paused ? "Continue" : "Run";
         _stopButton.IsEnabled = running;
+        _debugGroup.IsVisible = debugging;
         _pauseButton.IsEnabled = debugging && !_paused;
         foreach (var b in _stepButtons) b.IsEnabled = debugging && _paused;
     }
@@ -663,19 +738,25 @@ public sealed partial class MainWindow : Window
 
         var t = Palette.Theme;
         Background = Palette.Brush(t.WindowBg);
-        _menu.Background = Palette.Brush(t.MenuBg);
-        _menu.Foreground = Palette.Brush(Palette.Readable(t.MenuBg, t.MenuFg, t.EditorFg));
+        var barText = Palette.Readable(t.MenuBg, t.MenuFg, t.EditorFg);
+        _menu.Background = Brushes.Transparent;
+        _menu.Foreground = Palette.Brush(barText);
         _toolbar.Background = Palette.Brush(t.MenuBg);
         _toolbar.BorderBrush = Palette.Brush(Palette.Border);
-        foreach (var b in _toolButtons) b.Foreground = Palette.Brush(Palette.Readable(t.MenuBg, t.MenuFg, t.EditorFg));
+        foreach (var b in _toolButtons) Icons.Recolour((Control)b.Content!, Palette.Brush(barText));
+        foreach (var g in _gaps) g.Background = Palette.Brush(Palette.Mix(t.MenuBg, barText, 0.25));
         _tabs.Background = Palette.Brush(t.WindowBg);
-        _splitter.Background = Palette.Brush(t.SplitterColor);
+        _splitter.Background = SplitterLine(Palette.Border, across: true);
+        _projectSplitter.Background = SplitterLine(Palette.Border, across: false);
         _messages.Background = Palette.Brush(Palette.Panel);
+        _messagesHead.Background = Palette.Brush(Palette.Panel);
+        _messagesTitle.Foreground = Palette.Brush(Palette.PanelDim);
+        Icons.Recolour((Control)_clearMessages.Content!, Palette.Brush(Palette.PanelDim));
         _messages.FontFamily = Palette.Mono;
         foreach (var item in _messages.Items.OfType<TextBlock>())
             if (_kinds.TryGetValue(item, out var kind)) item.Foreground = Palette.Brush(ColorOf((Msg)kind));
         _statusBar.Background = Palette.Brush(Palette.StatusBg);
-        _state.Foreground = Palette.Brush(Palette.StatusText);
+        _stateHint.Foreground = Palette.Brush(Palette.Mix(Palette.StatusText, Palette.StatusBg, 0.3));
         foreach (var d in _docs) ThemeDocument(d);
         _debug.ApplyTheme();
         UpdatePosition();
@@ -692,7 +773,9 @@ public sealed partial class MainWindow : Window
         ed.TextArea.SelectionBrush = Palette.Brush(Palette.Selection);
         ed.TextArea.SelectionForeground = null;
         ed.TextArea.CaretBrush = Palette.Brush(Palette.Text);
-        d.Title.Foreground = Palette.Brush(Palette.Readable(Palette.Theme.WindowBg, Palette.Theme.MenuFg, Palette.Text));
+        d.Numbers.Dim = Palette.Brush(Palette.Mix(Palette.Text, Palette.Background, 0.55));
+        d.Numbers.Current = Palette.Brush(Palette.Text);
+        d.Numbers.InvalidateVisual();
         ed.TextArea.TextView.Redraw();
         d.Margin.InvalidateVisual();
     }
@@ -731,14 +814,14 @@ public sealed partial class MainWindow : Window
         var editor = new TextEditor
         {
             Document = new TextDocument(text),
-            ShowLineNumbers = true,
+            ShowLineNumbers = false,
             FontFamily = Palette.Mono,
             FontSize = _settings.FontSize,
             Background = Palette.Brush(Palette.Background),
             Foreground = Palette.Brush(Palette.Text),
             LineNumbersForeground = Palette.Brush(Palette.Dim),
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-            Padding = new Thickness(4, 2),
+            Padding = new Thickness(0, 4, 4, 2),
         };
         editor.Options.ConvertTabsToSpaces = false;    // a tab, as NovaOS's editor and Devpac write it
         editor.Options.IndentationSize = 8;
@@ -751,11 +834,8 @@ public sealed partial class MainWindow : Window
         editor.TextArea.TextView.LineTransformers.Add(new AsmColorizer(IsBasic(path) ? BasicSyntax.Tokenize : AsmSyntax.Tokenize));
 
         var title = new TextBlock { VerticalAlignment = VerticalAlignment.Center, FontSize = 13 };
-        var close = new Button
-        {
-            Content = "×", Padding = new Thickness(5, 0), Margin = new Thickness(6, 0, 0, 0), FontSize = 13,
-            Background = Brushes.Transparent, BorderThickness = new Thickness(0), VerticalAlignment = VerticalAlignment.Center,
-        };
+        var close = new Button { Content = Icons.Make("close", null, 12) };
+        close.Classes.Add("tabclose");
         var tab = new TabItem
         {
             Header = new StackPanel { Orientation = Orientation.Horizontal, Children = { title, close } },
@@ -763,8 +843,11 @@ public sealed partial class MainWindow : Window
         };
         var breakpoints = new Breakpoints(editor.Document);
         var margin = new BreakpointMargin(breakpoints);
+        var numbers = new LineNumbers();
         editor.TextArea.LeftMargins.Insert(0, margin);
-        var doc = new EditorDocument { Path = path, Editor = editor, Tab = tab, Title = title, Breakpoints = breakpoints, Margin = margin, Basic = IsBasic(path) };
+        editor.TextArea.LeftMargins.Insert(1, numbers);
+        editor.TextArea.Caret.PositionChanged += (_, _) => numbers.CaretLine = editor.TextArea.Caret.Line;
+        var doc = new EditorDocument { Path = path, Editor = editor, Tab = tab, Title = title, Close = close, Numbers = numbers, Breakpoints = breakpoints, Margin = margin, Basic = IsBasic(path) };
         doc.Assist = new CodeAssist(editor, () => doc.Basic)
         {
             ValueOf = name => _session is { Connected: true } && doc.Path is { } p && p == _runSource
@@ -2227,9 +2310,14 @@ public sealed partial class MainWindow : Window
 
     private void UpdateState()
     {
-        _state.Text = !_machine.IsRunning ? "F5 run · F7 assemble · F9 breakpoint"
-            : _paused ? "❚❚ Paused · F5 continue · F11 step · F10 step over · F8 frame · Shift+F11 back"
-            : "● Running · F6 pause";
+        var mod = OperatingSystem.IsMacOS() ? "Cmd" : "Ctrl";
+        _stateHint.Text = !_machine.IsRunning ? $"F5 run · F7 assemble · F9 breakpoint · {mod}+T tests"
+            : _paused ? "F5 continue · F11 step · F10 over · F8 frame · Shift+F11 back"
+            : "F6 pause · Shift+F5 stop";
+        _statePill.IsVisible = _machine.IsRunning;
+        _state.Text = _paused ? "❚❚ Paused" : "● Running";
+        _statePill.Background = Palette.Brush(Color.Parse(_paused ? "#E8A33D" : "#2E9E44"));
+        _state.Foreground = Palette.Brush(_paused ? Color.Parse("#1A1200") : Colors.White);
         UpdateToolbar();
     }
 }

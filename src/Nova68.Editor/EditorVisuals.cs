@@ -91,3 +91,67 @@ public sealed class ErrorMarkers(bool warning = false) : IBackgroundRenderer
         }
     }
 }
+
+/// <summary>
+/// The line numbers, in the editor's font: dim, the caret's line in the text's colour, with room after
+/// them before the code.
+/// </summary>
+public sealed class LineNumbers : AvaloniaEdit.Editing.AbstractMargin
+{
+    private const double Before = 6, After = 14;
+    private int _caretLine = 1;
+    private int _digits;
+
+    public IBrush Dim { get; set; } = Avalonia.Media.Brushes.Gray;
+    public IBrush Current { get; set; } = Avalonia.Media.Brushes.White;
+
+    /// <summary>The caret's line, shown brighter.</summary>
+    public int CaretLine
+    {
+        get => _caretLine;
+        set
+        {
+            if (_caretLine == value) return;
+            _caretLine = value;
+            InvalidateVisual();
+        }
+    }
+
+    private int Digits => Math.Max(3, (Document?.LineCount ?? 1).ToString().Length);
+
+    private FormattedText Text(string text, IBrush brush) =>
+        new(text, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+            new Typeface(GetValue(Avalonia.Controls.Documents.TextElement.FontFamilyProperty)),
+            GetValue(Avalonia.Controls.Documents.TextElement.FontSizeProperty) * 0.9, brush);
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        _digits = Digits;
+        return new Size(Before + Text(new string('9', _digits), Dim).Width + After, 0);
+    }
+
+    protected override void OnTextViewChanged(TextView? oldTextView, TextView? newTextView)
+    {
+        if (oldTextView is not null) oldTextView.VisualLinesChanged -= OnLinesChanged;
+        base.OnTextViewChanged(oldTextView, newTextView);
+        if (newTextView is not null) newTextView.VisualLinesChanged += OnLinesChanged;
+    }
+
+    private void OnLinesChanged(object? sender, EventArgs e)
+    {
+        if (Digits != _digits) InvalidateMeasure();
+        InvalidateVisual();
+    }
+
+    public override void Render(DrawingContext dc)
+    {
+        if (TextView is not { VisualLinesValid: true } view) return;
+        foreach (var v in view.VisualLines)
+        {
+            var n = v.FirstDocumentLine.LineNumber;
+            var text = Text(n.ToString(), n == _caretLine ? Current : Dim);
+            var baseline = v.GetTextLineVisualYPosition(v.TextLines[0], VisualYPosition.Baseline) - view.VerticalOffset;
+            dc.DrawText(text, new Point(Bounds.Width - After - text.Width, baseline - text.Baseline));
+        }
+    }
+}
