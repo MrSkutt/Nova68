@@ -15,7 +15,7 @@ find_window:
         movem.l a0-a1,-(sp)
         lea     W_PATH(a1),a0
         move.l  a2,a1
-        bsr     same_text
+        jsr     same_text
         movem.l (sp)+,a0-a1
         beq.s   .found
 .next:  lea     W_SIZE(a1),a1

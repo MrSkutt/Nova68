@@ -4,6 +4,15 @@ An app is a program that NovaOS runs in a window of its own, beside its other wi
 
 `HD/examples/apps/controls` is an example: a button that counts, a box to tick, segments and a slider. NovaOS's music player is an app too, `HD/system/apps/player.s`: a larger one, with a list, files given to it, and a song that plays. So is its editor, `HD/system/apps/editor.s`: a menu of its own, a window for each file that can be sized, keys with Cmd and Alt, dragging, and programs it builds and runs.
 
+## A new app
+
+In NovaOS, *New → Basic App* or *New → Assembler App* (or the same with the right button in a folder) makes an app to start from: a folder of its own, `untitled app` (then `untitled app 2` …), in the folder in front, its files named as it, and its source opened in the editor. Each runs as it is: Alt+X builds it into an `.app` beside it and opens its window, a message and a button that counts its presses.
+
+- **Basic App:** `untitled app.bas` and its form, `untitled app.form`. `APP` makes the program an app whose window is the form; a double-click on the form opens it in the form designer, which places the controls and names them. A button named `Hello` calls `PROC Hello_Click` when it is pressed, and `CONTROL TEXT ID_MESSAGE, …` changes the label named `Message` (see [Forms](#forms) and the Basic chapters).
+- **Assembler App:** `untitled app.s`, the header NovaOS reads, an event routine that draws its window with the ROM (`ROM_GFXFILL`, `ROM_GFXTEXT`, `ROM_GUIBUTTON`), answers a press on its button (`ROM_GUIHIT`) with `APP_REDRAW`, and a menu of its own, *App → Start Again*. It assembles with rmac too, byte for byte the same: `rmac -p -m68040 -i<sdk> -o "untitled app.app" "untitled app.s"`.
+
+Rename the folder and its files as you like (the Basic program names its form in its `APP` line). The rest of this chapter is what an app can do.
+
 ## In the editor
 
 In the editor on the computer, Run (F5) builds an app's source, assembler or Basic, into an `.app` and starts the machine with NovaOS, which opens it; its folder is the drive, and when it has no `system` folder NovaOS comes from a copy of HD's, made for the run. NovaOS loads an app where it has room and tells the host where (`HOST_APPLOADED`): the machine stops there for a moment, the editor moves the app's lines to that address, sets its breakpoints, and goes on, so breakpoints, stepping and the variables work in the app as in any program.
