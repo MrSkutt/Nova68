@@ -385,7 +385,7 @@ load_cfg:
 .notgone:
         cmp.w   #KIND_PICTURE,W_KIND(a3)
         bne.s   .notpic
-        bsr     load_picture
+        jsr     load_picture
         beq     .front
         bra.s   .gone
 .notpic:

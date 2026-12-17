@@ -135,6 +135,14 @@ do_action:
 .notfolder:
         move.w  d2,d0
 .notfiles:
+        cmp.w   #ACT_NEWBASAPP,d0               ; a new app, in a folder of its own
+        beq.s   .newapp
+        cmp.w   #ACT_NEWASMAPP,d0
+        bne.s   .notnewapp
+.newapp:
+        bsr     new_app
+        bra     .done
+.notnewapp:
         cmp.w   #ACT_NEWBAS,d0                  ; a new source, in the folder in front
         blo.s   .notnewsrc
         cmp.w   #ACT_NEWFORM,d0

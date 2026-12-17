@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### NovaOS and its apps
+
+- *New → Basic App* and *New → Assembler App* (also with the right button in a folder): an app to start from, in a folder of its own named `untitled app` (then 2, 3 …) with its files named as it, its source opened in the editor. The Basic one is a program with `APP` and its form (a message, a button whose `PROC Hello_Click` counts the presses); the assembler one the header, an event routine that draws with the ROM, answers a press and has a menu, and it assembles with rmac to the same bytes. Each runs as it is: Alt+X builds it into an `.app` and opens its window.
+
 ## 0.8.0 (preview)
 
 The net, for every program: connections over TCP, TLS and SSH that a program opens as it opens a file (Basic's `OPEN NET` too), each place asked about first, and on them IRC, Term for BBSes and other computers, and the Browser's SFTP and FTP uploads; on the web page through the server's relay. Rewinding with F8, saved states on the web page, copy and paste with the computer, themes for NovaOS, Paint as Deluxe Paint with the Atari ST's and the Amiga's pictures, the old computers' archives and disks, a Map Editor for levels, three games, and a server drive the web page writes to.

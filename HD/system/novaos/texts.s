@@ -67,6 +67,12 @@ items_new:                                      ; New: in the folder in front
         dc.l    txt_n_asm
         dc.w    ACT_NEWFORM
         dc.l    txt_n_form
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_NEWBASAPP
+        dc.l    txt_n_basapp
+        dc.w    ACT_NEWASMAPP
+        dc.l    txt_n_asmapp
         dc.w    -1
 items_edit:
         dc.w    ACT_UNDO
@@ -218,6 +224,10 @@ ctx_space:                                      ; a folder, where there is no ic
         dc.l    txt_i_newasm
         dc.w    ACT_NEWFORM
         dc.l    txt_i_newform
+        dc.w    ACT_NEWBASAPP
+        dc.l    txt_i_newbasapp
+        dc.w    ACT_NEWASMAPP
+        dc.l    txt_i_newasmapp
         dc.w    0
         dc.l    0
         dc.w    ACT_ICONS
@@ -367,6 +377,8 @@ txt_n_folder:   dc.b    "Folder",9,"Shift+Cmd+N",0
 txt_n_bas:      dc.b    "Basic Program",0
 txt_n_asm:      dc.b    "Assembler Source",0
 txt_n_form:     dc.b    "Form",0
+txt_n_basapp:   dc.b    "Basic App",0
+txt_n_asmapp:   dc.b    "Assembler App",0
 txt_noapps:     dc.b    "No apps in system/apps",0
 txt_i_icons:    dc.b    "as Icons",0
 txt_i_listv:    dc.b    "as List",0
@@ -391,6 +403,10 @@ txt_i_selall:   dc.b    "Select All",9,"Cmd+A",0
 txt_i_newbas:   dc.b    "New Basic Program",0
 txt_i_newasm:   dc.b    "New Assembler Source",0
 txt_i_newform:  dc.b    "New Form",0
+txt_i_newbasapp:
+                dc.b    "New Basic App",0
+txt_i_newasmapp:
+                dc.b    "New Assembler App",0
 txt_untitled_file:
                 dc.b    "untitled",0
 ext_dotbas:     dc.b    ".bas",0
@@ -449,6 +465,8 @@ txt_trash:      dc.b    "Trash",0
 txt_trash_dir:  dc.b    ".trash/",0
 txt_trash_top:  dc.b    "/.trash/",0
 txt_untitled:   dc.b    "untitled folder",0
+txt_untitled_app:
+                dc.b    "untitled app",0
 txt_copy:       dc.b    " copy",0
 txt_blank:      dc.b    0
 txt_empty_title:

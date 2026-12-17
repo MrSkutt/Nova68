@@ -247,7 +247,9 @@ ACT_ASTEXT      equ     15
 ACT_BUILD       equ     16
 ACT_PANEL       equ     17
 ACT_DESKPIC     equ     18
-                                                ; (19–24: the Source menu's, now the editor's)
+ACT_NEWBASAPP   equ     19                      ; a new app, a folder of its own: in Basic …
+ACT_NEWASMAPP   equ     20                      ; … or in assembler
+                                                ; (21–24: the Source menu's, now the editor's)
 ACT_UNDO        equ     25                      ; the Edit menu's
 ACT_REDO        equ     26
 ACT_CUT         equ     27
