@@ -1433,8 +1433,8 @@ fs_chosen:
 
 ; ── Drawn ───────────────────────────────────────────────────────────────────
 
-; D1, D2 = its contents' size: the tools, the map, the tiles at the right, the status line (NovaOS
-; draws a new window once before EV_OPEN: then nothing, it is drawn again after)
+; D1, D2 = its contents' size: the tools, the map, the tiles at the right, the status line (not yet
+; opened, as a NovaOS before 0.9 could draw it: nothing)
 draw:   tst.l   map_img
         beq     none
         cmp.w   #MIN_W,d1
@@ -1573,7 +1573,7 @@ draw_view:
         move.w  view_w,d3
         moveq   #0,d4
         move.w  view_h,d4
-        moveq   #C_SHADE,d5
+        move.l  #C_SHADE,d5
         rom     ROM_GFXFILL
         move.w  mw,d3                           ; the map's part of it: dark
         sub.w   scroll_x,d3
@@ -1687,8 +1687,7 @@ draw_tile:
         lea     num_buf2,a0
         addq.l  #1,d1
         addq.l  #1,d2
-        moveq   #C_SNOW,d3
-        and.l   #$FF,d3
+        move.l  #C_SNOW,d3
         moveq   #0,d4
         rom     ROM_GFXTEXT
 .done:  movem.l (sp)+,d0-d7/a0-a1
@@ -1770,8 +1769,7 @@ draw_overlay:
         moveq   #0,d3
         move.w  dsz,d3
         move.l  d3,d4
-        moveq   #C_SNOW,d5
-        and.l   #$FF,d5
+        move.l  #C_SNOW,d5
         rom     ROM_GFXFRAME
 .chosen:
         move.w  chosen,d0                       ; the tile chosen, framed among those at the right

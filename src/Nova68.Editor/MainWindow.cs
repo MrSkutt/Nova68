@@ -22,6 +22,7 @@ public sealed class EditorDocument
     public required TabItem Tab;
     public required TextBlock Title;
     public readonly ErrorMarkers Errors = new();
+    public readonly ErrorMarkers Warnings = new(warning: true);
     public readonly ExecutionMarker Execution = new();
     public readonly ProfileHeat Heat = new();
     public required Breakpoints Breakpoints;
@@ -30,6 +31,9 @@ public sealed class EditorDocument
     public int Untitled;
     public bool Basic;
     public CodeAssist? Assist;
+    public int Version;                                 // (each change: a check started before it is stale)
+    public Dictionary<int, (string Text, bool Error)> Notes = [];   // the check's, by line
+    public DispatcherTimer? Checking;
 
     public string Name => Path is null ? $"untitled{(Untitled > 1 ? Untitled.ToString() : "")}.{(Basic ? "bas" : "s")}" : System.IO.Path.GetFileName(Path);
 }
@@ -663,14 +667,72 @@ public sealed class MainWindow : Window
                 doc.Errors.Set([]);
                 editor.TextArea.TextView.InvalidateLayer(AvaloniaEdit.Rendering.KnownLayer.Background);
             }
+            doc.Version++;
+            CheckSoon(doc);
         };
         editor.TextArea.Caret.PositionChanged += (_, _) => UpdatePosition();
+        editor.TextArea.TextView.BackgroundRenderers.Add(doc.Warnings);
 
         _docs.Add(doc);
         _tabs.Items.Add(tab);
         _tabs.SelectedItem = tab;
         UpdateTitle(doc);
+        CheckSoon(doc);
         return doc;
+    }
+
+    // ── Checked as it is typed ───────────────────────────────────────
+
+    /// <summary>The file checked a moment after the typing stops: assembled (or compiled) in the
+    /// background as it is, unsaved, its errors marked; its warnings too, the assembler's (moveq past
+    /// 127) and Lint's (D0 read after a ROM call that changes it). The caret's line's in the status bar.</summary>
+    private void CheckSoon(EditorDocument doc)
+    {
+        if (doc.Path is { } p && System.IO.Path.GetExtension(p).ToLowerInvariant() is not (".s" or ".bas")) return;
+        doc.Checking ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(800) };
+        doc.Checking.Stop();
+        doc.Checking.Tick -= OnCheck;
+        doc.Checking.Tick += OnCheck;
+        doc.Checking.Tag = doc;
+        doc.Checking.Start();
+    }
+
+    private void OnCheck(object? sender, EventArgs e)
+    {
+        if (sender is not DispatcherTimer { Tag: EditorDocument doc } timer) return;
+        timer.Stop();
+        if (!_docs.Contains(doc)) return;
+        var text = doc.Editor.Document.Text;
+        var version = doc.Version;
+        var basic = doc.Basic;
+        var path = System.IO.Path.GetFullPath(doc.Path ?? System.IO.Path.Combine(_project.Folder ?? Environment.CurrentDirectory, basic ? "untitled.bas" : "untitled.s"));
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var options = new AssemblerOptions();
+                options.IncludePaths.Add(Builder.SdkPath);
+                var result = basic ? Nova68.Basic.BasicCompiler.CompileText(text, path, options).Assembly : M68kAssembler.AssembleText(text, path, options);
+                var lint = basic ? [] : Lint.Check(text, name => CodeHelp.Sdk.TryGetValue(name, out var entry) && entry.Text.Contains('→'));
+                Dispatcher.UIThread.Post(() => ShowCheck(doc, version, path, result, lint));
+            }
+            catch (Exception) { }                       // (a check that cannot be made: none shown)
+        });
+    }
+
+    private void ShowCheck(EditorDocument doc, int version, string path, AssemblyResult result, List<Lint.Note> lint)
+    {
+        if (doc.Version != version || !_docs.Contains(doc)) return;
+        bool Here(Diagnostic d) => d.Line > 0 && string.Equals(System.IO.Path.GetFullPath(d.File), path, StringComparison.Ordinal);
+        var notes = new Dictionary<int, (string, bool)>();
+        foreach (var w in result.Warnings.Where(Here)) notes[w.Line] = (w.Message, false);
+        foreach (var n in lint) notes[n.Line] = (n.Message, false);
+        foreach (var err in result.Errors.Where(Here)) notes[err.Line] = (err.Message, true);
+        doc.Notes = notes;
+        doc.Errors.Set(notes.Where(n => n.Value.Item2).Select(n => n.Key));
+        doc.Warnings.Set(notes.Where(n => !n.Value.Item2).Select(n => n.Key));
+        doc.Editor.TextArea.TextView.InvalidateLayer(AvaloniaEdit.Rendering.KnownLayer.Background);
+        if (doc == Active) UpdatePosition();
     }
 
     // New and New Basic Program: from the templates NovaOS's New uses (HD/system/templates)
@@ -1681,6 +1743,12 @@ public sealed class MainWindow : Window
         }
         var caret = doc.Editor.TextArea.Caret;
         var error = _lastErrors.FirstOrDefault(e => e.File == doc.Path && e.Line == caret.Line);
+        if (doc.Notes.TryGetValue(caret.Line, out var note))
+        {
+            _position.Text = $"Line {caret.Line}: {note.Text}";
+            _position.Foreground = Palette.Brush(Palette.Readable(Palette.StatusBg, note.Error ? Palette.Error : Palette.Highlight, Colors.White));
+            return;
+        }
         _position.Text = error is not null ? $"Line {caret.Line}: {error.Message}" : $"Line {caret.Line}, column {caret.Column}";
         _position.Foreground = Palette.Brush(error is not null ? Palette.Readable(Palette.StatusBg, Palette.Error, Colors.White) : Palette.StatusText);
     }

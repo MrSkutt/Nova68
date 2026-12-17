@@ -1442,11 +1442,11 @@ tn_option:
         beq.s   .yes
         cmp.b   #O_BINARY,d0
         beq.s   .yes
-        moveq   #T_WONT,d1
+        move.l  #T_WONT,d1
         bra     tn_send3
-.yes:   moveq   #T_WILL,d1
+.yes:   move.l  #T_WILL,d1
         bra     tn_send3
-.naws:  moveq   #T_WILL,d1
+.naws:  move.l  #T_WILL,d1
         bsr     tn_send3
         move.w  #1,naws_on
         bra     send_naws
@@ -1456,9 +1456,9 @@ tn_option:
         beq.s   .ok
         cmp.b   #O_BINARY,d0
         beq.s   .ok
-        moveq   #T_DONT,d1
+        move.l  #T_DONT,d1
         bra     tn_send3
-.ok:    moveq   #T_DO,d1
+.ok:    move.l  #T_DO,d1
         bra     tn_send3
 
 ; IAC D1 D0
@@ -2485,8 +2485,8 @@ book_made:
 
 ; ── Drawn ───────────────────────────────────────────────────────────────────
 
-draw:   tst.l   scr_main                        ; (NovaOS draws a new window once before EV_OPEN: its
-        beq     none                            ; screens not there yet, nothing; drawn again after)
+draw:   tst.l   scr_main                        ; (not yet opened, as a NovaOS before 0.9 could draw it:
+        beq     none                            ; its screens not there yet, nothing)
         move.w  d1,win_w
         move.w  d2,win_h
         bsr     fit                             ; (the screen the window's size: the other end told)

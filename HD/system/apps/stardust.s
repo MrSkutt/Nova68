@@ -743,7 +743,7 @@ draw_panel:
         lea     txt_next,a0
         move.l  #PANEL_X,d1
         moveq   #PAD+2,d2
-        moveq   #C_DIMTEXT,d3
+        move.l  #C_DIMTEXT,d3
         moveq   #STYLE_BOLD,d4
         rom     ROM_GFXTEXT
         move.w  next,d0                         ; the next piece, small, in a box
@@ -789,7 +789,7 @@ draw_panel:
         lea     txt_keys1,a0                    ; the keys, dim
         move.l  #PANEL_X,d1
         move.l  #H-PAD-38,d2
-        moveq   #C_DIMTEXT,d3
+        move.l  #C_DIMTEXT,d3
         moveq   #0,d4
         rom     ROM_GFXTEXT
         lea     txt_keys2,a0
@@ -804,7 +804,7 @@ draw_panel:
 stat:   move.l  d0,-(sp)
         move.l  #PANEL_X,d1
         move.l  d7,d2
-        moveq   #C_DIMTEXT,d3
+        move.l  #C_DIMTEXT,d3
         moveq   #STYLE_BOLD,d4
         rom     ROM_GFXTEXT
         move.l  (sp)+,d0

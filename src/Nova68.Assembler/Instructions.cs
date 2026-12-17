@@ -185,7 +185,8 @@ internal sealed partial class AsmState
                 Count(2);
                 if (ops[0].Kind != OpKind.Imm || ops[1].Kind != OpKind.DataReg) throw Bad(name);
                 _sec.Bytes.Add((byte)(0x70 | ops[1].Reg << 1));
-                Data(ImmValue(ops[0]), 1, -128, 255);
+                Data(ImmValue(ops[0]), 1, -128, 255, warn: (-128, 127,     // (128–255: as rmac, its byte, a warning)
+                    n => $"moveq takes −128 to 127: #{n} becomes {(sbyte)n} in the register; move.l #{n} puts it whole"));
                 return;
             case "movem":
                 Count(2);
