@@ -39,6 +39,9 @@ public interface IRemoteFolder
 
     /// <summary>A file being written here (<paramref name="on"/>), until it is sent: what is listed there leaves it be.</summary>
     void Writing(string fullPath, bool on) { }
+
+    /// <summary>Something was to be written there, and was not: it may not be written now.</summary>
+    void Refused(string fullPath) { }
 }
 
 /// <summary>
@@ -86,6 +89,17 @@ public sealed class ServerFolder : IRemoteFolder
 
     /// <summary>Whether the server lets this page write there now (its answer to relay/drive, the password given).</summary>
     public bool Writable { get; set; }
+
+    /// <summary>Why it may not be written now, said when something was to be (null: nothing said).</summary>
+    public string? ReadOnlyWhy { get; set; }
+
+    /// <summary>What to tell the person when a change is not made: why (it is read only, the server's answer).</summary>
+    public Action<string>? Told { get; set; }
+
+    public void Refused(string fullPath)
+    {
+        if (ReadOnlyWhy is { } why) Told?.Invoke(why);
+    }
 
     /// <summary>How long a folder's listing is taken as it is, before the server is asked again.</summary>
     public TimeSpan Fresh { get; set; } = TimeSpan.FromSeconds(5);
@@ -328,10 +342,24 @@ public sealed class ServerFolder : IRemoteFolder
         List(folder, again: true);
     }
 
-    // A change sent, waited for → 0, or the error the server's answer means
+    // A change sent, waited for → 0, or the error the server's answer means (and what it said, told)
     private int Send(string method, string url, byte[]? body, out byte[] answer)
     {
         (int status, answer) = _send!(method, url, body);
+        if (status is < 200 or >= 300 and not 404 and not 409)
+        {
+            string? said = null;
+            try
+            {
+                using var doc = JsonDocument.Parse(answer);
+                said = doc.RootElement.TryGetProperty("error", out var e) ? e.GetString() : null;
+            }
+            catch (JsonException) { }
+            var path = Uri.UnescapeDataString(url.Split('?')[0][Math.Min(url.Length, _writeUrl.Length)..]);
+            Told?.Invoke(status == 0
+                ? $"The server's drive did not answer: /{Path.GetFileName(Root)}/{path} was not written."
+                : $"The server's drive did not take /{Path.GetFileName(Root)}/{path}: {said ?? $"it answered {status}"}.");
+        }
         return status switch
         {
             >= 200 and < 300 => 0,

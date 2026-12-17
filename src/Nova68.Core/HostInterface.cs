@@ -68,6 +68,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdPrnPaper = 41;   // Arg0 = the paper: 0 green-bar, 1 white fan-fold, 2 laser sheets, + 16 sideways (landscape), or −1 to ask → the paper (kept in /system/printer.cfg)
     public const uint CmdPrnScroll = 42;  // Arg0 = how far the paper is pulled back (1/72 inch, from the view's own), Arg1 = width << 16 | height, Arg2 = the moment (ms) → as far as it went
     public const uint CmdPicRead = 43;    // Arg0 = a picture of the Atari ST's or the Amiga's (DEGAS, NEOchrome, Spectrum 512, IFF), Arg1 = a buffer, Arg2 = its size, Arg3 = 1: an .n68i of its own palette if it has one → it as a PNG (or that .n68i; as much as fits), its whole length
+    public const uint CmdBuildInfo = 47;  // Arg0 = a buffer, Arg1 = its size → the host's build ("Nova 68 0.7.0 (5544f5e)") in it, its length
     public const uint CmdNetSize = 46;    // Arg0 = a connection's handle, Arg1 = columns, Arg2 = rows → 0: the terminal's size told (an SSH session's)
     public const uint CmdNetPut = 45;     // Arg0 = an FTP folder's address (NetUrlSize bytes: the folder's written back), Arg1 = a buffer, Arg2 = its size, Arg3 = a file on the drive → 1 being sent (NETDONE: the folder's page after it), or an error
     public const uint CmdNetState = 44;   // Arg0 = a connection's handle (OPEN of tcp:// or tls://) → its state << 24 | the bytes that have come and are not read; an error if it failed
@@ -169,8 +170,13 @@ public sealed class HostInterface : IDevice, IDisposable
     private bool InRemote(string full) =>
         Remote is { } remote && (full == remote.Root || full.StartsWith(remote.Root + Path.DirectorySeparatorChar, StringComparison.Ordinal));
 
-    // In the server's drive, and it may not be written now (else what is written there is sent there)
-    private bool ReadOnly(string full) => InRemote(full) && !Remote!.Writable;
+    // In the server's drive, and it may not be written now (else what is written there is sent there): it is told
+    private bool ReadOnly(string full)
+    {
+        if (!InRemote(full) || Remote!.Writable) return false;
+        Remote.Refused(full);
+        return true;
+    }
 
     // What was written into the server's drive, sent there (0 elsewhere): 0, or what went wrong
     private int Sent(string full) => InRemote(full) ? Remote!.Push(full) : 0;
@@ -757,6 +763,22 @@ public sealed class HostInterface : IDevice, IDisposable
     public string? BootPath { get; set; }
 
     /// <summary>
+    /// The host's build, as NovaOS's About box shows it (HOST_BUILD): Nova 68's release and the commit it
+    /// was built from, as the build put them in this assembly ("0.7.0+5544f5e…": "Nova 68 0.7.0 (5544f5e)").
+    /// </summary>
+    public string BuildText { get; set; } = BuildOf(typeof(HostInterface).Assembly);
+
+    public static string BuildOf(System.Reflection.Assembly assembly)
+    {
+        var version = assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion ?? "";
+        var plus = version.IndexOf('+');
+        if (plus < 0) return version.Length > 0 ? $"Nova 68 {version}" : "Nova 68";
+        var commit = version[(plus + 1)..];
+        return $"Nova 68 {version[..plus]} ({commit[..Math.Min(7, commit.Length)]})";
+    }
+
+    /// <summary>
     /// Counts what changed the drive's files: written (and closed), folders made, renamed, copied,
     /// deleted, built. The web page keeps the drive in the browser when it has gone up.
     /// </summary>
@@ -829,6 +851,7 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdWrite => Transfer(_arg0, _arg1, _arg2, write: true),
                 CmdSeek => Seek(_arg0, (int)_arg1, _arg2),
                 CmdBootPath => WriteString(BootPath ?? "", _arg0, _arg1),
+                CmdBuildInfo => WriteString(BuildText, _arg0, _arg1),
                 CmdDirEntry => DirEntry(_arg0, (int)_arg1, _arg2),
                 CmdSetDir => SetDir(_arg0),
                 CmdDirInfo => DirInfo(_arg0, (int)_arg1, _arg2),
