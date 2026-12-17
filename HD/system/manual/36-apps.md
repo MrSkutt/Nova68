@@ -11,7 +11,13 @@ In NovaOS, *New → Basic App* or *New → Assembler App* (or the same with the 
 - **Basic App:** `untitled app.bas` and its form, `untitled app.form`. `APP` makes the program an app whose window is the form; a double-click on the form opens it in the form designer, which places the controls and names them. A button named `Hello` calls `PROC Hello_Click` when it is pressed, and `CONTROL TEXT ID_MESSAGE, …` changes the label named `Message` (see [Forms](#forms) and the Basic chapters).
 - **Assembler App:** `untitled app.s`, the header NovaOS reads, an event routine that draws its window with the ROM (`ROM_GFXFILL`, `ROM_GFXTEXT`, `ROM_GUIBUTTON`), answers a press on its button (`ROM_GUIHIT`) with `APP_REDRAW`, and a menu of its own, *App → Start Again*. It assembles with rmac too, byte for byte the same: `rmac -p -m68040 -i<sdk> -o "untitled app.app" "untitled app.s"`.
 
-Rename the folder and its files as you like (the Basic program names its form in its `APP` line). The rest of this chapter is what an app can do.
+Rename the folder and its files as you like (the Basic program names its form in its `APP` line).
+
+The editor on the computer makes the same apps: *File → New Basic App…* or *New Assembler App…* asks for its name (its folder's, its files' and its window's title) and where its folder goes, opens that folder as the project and the source in a tab; Run builds it and opens it in NovaOS.
+
+Both make them from the templates in `system/templates`: `Basic App.bas`, `Basic App.form` and `Assembler App.s`, in which `{name}` is where the app's name goes. Change them, and the apps made after start from yours.
+
+The rest of this chapter is what an app can do.
 
 ## In the editor
 

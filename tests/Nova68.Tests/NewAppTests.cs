@@ -26,6 +26,9 @@ public class NewAppTests
         foreach (var f in new[] { "novaos.n68", "icons.bin" })
             File.Copy(Path.Combine(Root(), "HD", "system", f), Path.Combine(dir, "system", f));
         File.Copy(Path.Combine(Root(), "HD", "system", "apps", "editor.app"), Path.Combine(dir, "system", "apps", "editor.app"));
+        Directory.CreateDirectory(Path.Combine(dir, "system", "templates"));
+        foreach (var f in Directory.GetFiles(Path.Combine(Root(), "HD", "system", "templates")))
+            File.Copy(f, Path.Combine(dir, "system", "templates", Path.GetFileName(f)));
         try
         {
             using var m = new Machine();
@@ -84,6 +87,41 @@ public class NewAppTests
             Build();
             IsApp(Path.Combine(asm, "untitled app 2.app"));
             Assert.Contains(loaded, p => p.EndsWith("untitled app 2/untitled app 2.app"));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void The_editors_New_App_makes_the_same_apps_named_and_titled_as_asked()
+    {
+        var templates = Path.Combine(Root(), "HD", "system", "templates");
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-newapp-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var bas = AppTemplate.Make(templates, dir, " Snake ", basic: true);
+            Assert.Equal(Path.Combine(dir, "Snake", "Snake.bas"), bas);
+            var text = File.ReadAllText(bas);
+            Assert.Contains("APP \"Snake.form\"", text);
+            Assert.DoesNotContain("{name}", text);
+            var form = FormFile.Read(File.ReadAllBytes(Path.Combine(dir, "Snake", "Snake.form")));
+            Assert.Equal("Snake", form.Title);
+            Assert.Equal(["Message", "Hello"], form.Controls.Select(c => c.Name));
+            Assert.Null(Nova68.Basic.ProgramBuilder.Build(bas, Path.ChangeExtension(bas, ".app"), [Path.Combine(Root(), "sdk")]));
+            Assert.Equal("NAPP", Encoding.ASCII.GetString(File.ReadAllBytes(Path.ChangeExtension(bas, ".app")), 28, 4));
+
+            var asm = AppTemplate.Make(templates, dir, "Paddle Ball", basic: false);
+            text = File.ReadAllText(asm);
+            Assert.Contains("(Paddle Ball.app, beside it)", text);
+            Assert.Contains("title:          dc.b    \"Paddle Ball\",0", text);
+            Assert.Null(Nova68.Basic.ProgramBuilder.Build(asm, Path.ChangeExtension(asm, ".app"), [Path.Combine(Root(), "sdk")]));
+            Assert.Equal("NAPP", Encoding.ASCII.GetString(File.ReadAllBytes(Path.ChangeExtension(asm, ".app")), 28, 4));
+
+            Assert.Throws<IOException>(() => AppTemplate.Make(templates, dir, "Snake", basic: false));   // there already
+            Assert.NotNull(AppTemplate.Refuse("a/b"));
+            Assert.NotNull(AppTemplate.Refuse("say \"hi\""));
+            Assert.NotNull(AppTemplate.Refuse(".hidden"));
+            Assert.Null(AppTemplate.Refuse("Space Game 2"));
         }
         finally { Directory.Delete(dir, true); }
     }

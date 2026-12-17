@@ -56,6 +56,8 @@ ic_next:    ds.w    1                           ; … the place the next goes �
 ic_paths:   ds.b    ICONS_KEPT*PATH_MAX         ; … whose …
 ic_pics:    ds.b    ICONS_KEPT*ICON_BYTES       ; … and the icons
 types_buf:  ds.b    TYPES_MAX+2                 ; an app's kinds of file (APP_TYPES)
+tpl_buf:    ds.b    TPL_MAX+2                   ; a template read (New App)
+        even
 heap_start: ds.l    1                           ; where the heap starts, when NovaOS starts again
 start_sp:   ds.l    1
 entry_kind: ds.l    1
