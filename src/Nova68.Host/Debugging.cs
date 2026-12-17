@@ -9,7 +9,7 @@ namespace Nova68.Host;
 // ── The protocol: one JSON object per line over a local TCP connection ─────
 
 /// <summary>From the editor to the machine.</summary>
-/// <param name="Cmd">breakpoints, continue, pause, step, stepOver, stepFrame, reset, memory, video,
+/// <param name="Cmd">breakpoints, continue, pause, step, stepOver, stepFrame, stepBack, stepBackFrame, reset, memory, video,
 /// profile (Address = the code's start, Length = its size; 0 stops), variables (a Basic program's, Data
 /// = them as JSON, BasicVariable's, their addresses where it is loaded), array (Data = one of them)</param>
 /// <param name="Register">setRegister: D0–D7, A0–A7, SP, PC, SR, USP or SSP</param>
@@ -21,7 +21,8 @@ public sealed record DebugCommand(string Cmd, uint[]? Addresses = null, uint Add
 /// <summary>From the machine to the editor.</summary>
 /// <param name="Event">running, stopped, memory, video, profile (twice a second while profiling), variables
 /// (Data = WatchValue's as JSON), array (Reason = its name, Data = a WatchArray as JSON, or null before DIM)</param>
-/// <param name="Reason">For stopped: start, pause, breakpoint, step, frame, reset; loaded (an app, at Address, its path in Data)</param>
+/// <param name="Reason">For stopped: start, pause, breakpoint, step, frame, back, backFrame, reset; loaded (an app, at Address, its path in Data).
+/// For notBack: why it did not go back.</param>
 public sealed record DebugEvent(string Event, string? Reason = null, CpuState? State = null, uint Address = 0, string? Data = null,
     VideoState? Video = null, ProfileSample? Profile = null);
 
@@ -124,6 +125,10 @@ public sealed class MachineDebugger(Machine machine, DebugLink link)
 
     public bool Connected => link.Connected;
 
+    /// <summary>The host's rewinding: Step Back goes back with it. Each frame run here is noted in it,
+    /// and the machine as it is when the editor changes it (a register, the memory, a reset).</summary>
+    public Rewind? Rewind { get; set; }
+
     /// <summary>The editor asks for the machine's state to be saved, or gone back to (as F5 and F9 in its window).</summary>
     public event Action? SaveStateRequested, LoadStateRequested;
 
@@ -200,11 +205,16 @@ public sealed class MachineDebugger(Machine machine, DebugLink link)
                     Stopped();
                     break;
                 }
+                Rewind?.Frame();
                 ScreenChanged = true;
                 SendStopped("frame");
                 break;
+            case "stepBack" or "stepBackFrame":
+                if (Paused) StepBack(cmd.Cmd == "stepBackFrame");
+                break;
             case "reset":
                 machine.Reset();
+                Rewind?.Take();
                 ScreenChanged = true;
                 if (Paused) SendStopped("reset");
                 break;
@@ -229,6 +239,7 @@ public sealed class MachineDebugger(Machine machine, DebugLink link)
                 if (root is not null && full.StartsWith(Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
                 {
                     machine.Host.AppToReload = "/" + Path.GetRelativePath(root, full).Replace(Path.DirectorySeparatorChar, '/');
+                    Rewind?.Take();                     // (asked from outside: run again from before, it is not)
                     link.Send(new DebugEvent("reloading", Data: machine.Host.AppToReload));
                 }
                 else link.Send(new DebugEvent("reloadFailed", Reason: "not on the machine's drive"));
@@ -256,6 +267,7 @@ public sealed class MachineDebugger(Machine machine, DebugLink link)
                 break;
             case "setRegister" when Paused && RegisterOf(cmd.Register) is { } reg:
                 machine.Cpu[reg] = cmd.Value;
+                Rewind?.Take();
                 SendStopped("edit");
                 break;
             case "writeMemory" when Paused:
@@ -266,6 +278,7 @@ public sealed class MachineDebugger(Machine machine, DebugLink link)
                     case 2: machine.Bus.Write16(cmd.Address, (ushort)cmd.Value); break;
                     default: machine.Bus.Write32(cmd.Address, cmd.Value); break;
                 }
+                Rewind?.Take();
                 ScreenChanged = true;
                 SendStopped("edit");
                 break;
@@ -287,8 +300,49 @@ public sealed class MachineDebugger(Machine machine, DebugLink link)
 
     private void Step()
     {
-        if (!machine.Step()) ScreenChanged = true;
+        if (!machine.Step())
+        {
+            Rewind?.Frame();
+            ScreenChanged = true;
+        }
         SendStopped("step");
+    }
+
+    /// <summary>
+    /// Step Back: the machine as it was an instruction ago (the last one not yet run), or at the start of
+    /// the frame it stands in (at the end of the one before), or of the frame before if it stands between
+    /// two. The rewinding puts it back at a point a few frames ago and runs it again from there.
+    /// </summary>
+    private void StepBack(bool frame)
+    {
+        if (Rewind is not { } rewind)
+        {
+            link.Send(new DebugEvent("notBack", Reason: "the machine is not rewinding"));
+            return;
+        }
+        var count = machine.Cpu.Instructions;
+        var loaded = _loaded;                           // (an app loaded again on the way: not stopped for)
+        var stopOnLoad = machine.Host.StopOnAppLoad;
+        machine.Host.StopOnAppLoad = false;
+        bool back;
+        try
+        {
+            back = frame
+                ? rewind.FrameStart(count, machine.InFrame) is { } start && rewind.RunBackTo(start, inFrame: false)
+                : count > 0 && rewind.RunBackTo(count - 1, pc: machine.Cpu.LastPc);
+        }
+        finally
+        {
+            machine.Host.StopOnAppLoad = stopOnLoad;
+            _loaded = loaded;
+        }
+        if (!back)
+        {
+            link.Send(new DebugEvent("notBack", Reason: rewind.Why ?? "it is further back than is kept"));
+            return;
+        }
+        ScreenChanged = true;
+        SendStopped(frame ? "backFrame" : "back");
     }
 
     private (string Path, uint Address)? _loaded;

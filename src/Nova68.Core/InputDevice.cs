@@ -66,7 +66,16 @@ public sealed class InputDevice : IDevice
     /// <summary>Called when an event arrives; the machine raises interrupt level 2.</summary>
     public event Action? Event;
 
-    private struct Pad
+    /// <summary>
+    /// What the host gives (a key, the mouse, a pad, text), as it is given: to give it again the same way
+    /// (<see cref="Rewind"/> runs the machine again from a moment ago, the input given where it came).
+    /// <paramref name="Kind"/> says which, so that a mouse moved again can take the place of the last move.
+    /// </summary>
+    public event Action<InputKind, Action<InputDevice>>? Given;
+
+    public enum InputKind { Key, Text, Mouse, Button, Wheel, Pad, State }
+
+    public struct Pad
     {
         public bool Connected;
         public ushort Buttons;
@@ -92,6 +101,7 @@ public sealed class InputDevice : IDevice
     private void Key(int code, bool down)
     {
         if (code is <= 0 or >= 256) return;
+        Given?.Invoke(InputKind.Key, i => i.Key(code, down));
         var bit = (byte)(1 << (code & 7));
         var wasDown = (_held[code >> 3] & bit) != 0;
         if (down) _held[code >> 3] |= bit;
@@ -103,6 +113,7 @@ public sealed class InputDevice : IDevice
     /// <summary>Typed text (UTF-8 from the host), one queue entry per character.</summary>
     public void Text(string text)
     {
+        Given?.Invoke(InputKind.Text, i => i.Text(text));
         for (var i = 0; i < text.Length; i++)
         {
             var cp = char.ConvertToUtf32(text, i);
@@ -112,10 +123,15 @@ public sealed class InputDevice : IDevice
     }
 
     /// <summary>A control character such as backspace (8) or return (10), which the host does not send as text.</summary>
-    public void Char(int codePoint) => Push(_chars, (uint)codePoint);
+    public void Char(int codePoint)
+    {
+        Given?.Invoke(InputKind.Text, i => i.Char(codePoint));
+        Push(_chars, (uint)codePoint);
+    }
 
     public void MouseMove(int x, int y)
     {
+        Given?.Invoke(InputKind.Mouse, i => i.MouseMove(x, y));
         _mouseX = (short)Math.Clamp(x, short.MinValue, short.MaxValue);
         _mouseY = (short)Math.Clamp(y, short.MinValue, short.MaxValue);
     }
@@ -123,16 +139,22 @@ public sealed class InputDevice : IDevice
     public void MouseButton(int button, bool down)
     {
         if (button is < 0 or > 2) return;
+        Given?.Invoke(InputKind.Button, i => i.MouseButton(button, down));
         if (down) _buttons |= (ushort)(1 << button);
         else _buttons &= (ushort)~(1 << button);
     }
 
-    public void Wheel(int steps) => _wheel = (short)Math.Clamp(_wheel + steps, short.MinValue, short.MaxValue);
+    public void Wheel(int steps)
+    {
+        Given?.Invoke(InputKind.Wheel, i => i.Wheel(steps));
+        _wheel = (short)Math.Clamp(_wheel + steps, short.MinValue, short.MaxValue);
+    }
 
     public void SetPad(int index, bool connected, ushort buttons = 0, short leftX = 0, short leftY = 0,
         short rightX = 0, short rightY = 0, short leftTrigger = 0, short rightTrigger = 0)
     {
         if (index is < 0 or >= Pads) return;
+        Given?.Invoke(InputKind.Pad, i => i.SetPad(index, connected, buttons, leftX, leftY, rightX, rightY, leftTrigger, rightTrigger));
         _pads[index] = new Pad
         {
             Connected = connected, Buttons = buttons, LeftX = leftX, LeftY = leftY,
@@ -146,6 +168,30 @@ public sealed class InputDevice : IDevice
         queue.Enqueue(value);
         Event?.Invoke();
     }
+
+    /// <summary>All of it as it is now, for <see cref="Load"/>.</summary>
+    public State Save() => new([.. _keys], [.. _chars], (byte[])_held.Clone(), (Pad[])_pads.Clone(), _control, _mouseX, _mouseY, _wheel, _buttons);
+
+    /// <summary>
+    /// Puts back what <see cref="Save"/> kept; <paramref name="held"/>: only what is held (the keys, the
+    /// mouse and its buttons, the pads), as the hands on them have it, the events not yet read left as they are.
+    /// </summary>
+    public void Load(State state, bool held = false)
+    {
+        if (held) Given?.Invoke(InputKind.State, i => i.Load(state, true));
+        state.Held.CopyTo(_held, 0);
+        state.Pads.CopyTo(_pads, 0);
+        (_mouseX, _mouseY, _buttons) = (state.MouseX, state.MouseY, state.Buttons);
+        if (held) return;
+        _keys.Clear();
+        foreach (var k in state.Keys) _keys.Enqueue(k);
+        _chars.Clear();
+        foreach (var c in state.Chars) _chars.Enqueue(c);
+        (_control, _wheel) = (state.Control, state.Wheel);
+    }
+
+    /// <summary>The input as it was at a moment (<see cref="Save"/>).</summary>
+    public sealed record State(uint[] Keys, uint[] Chars, byte[] Held, Pad[] Pads, ushort Control, short MouseX, short MouseY, short Wheel, ushort Buttons);
 
     public bool IsHeld(int code) => code is > 0 and < 256 && (_held[code >> 3] & (1 << (code & 7))) != 0;
 
