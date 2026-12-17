@@ -100,7 +100,8 @@ KEY_END         equ     $4D
 KEY_PAGEDOWN    equ     $4E
 
 ; Its menu's items
-M_LIBERA        equ     1
+M_IRCNET        equ     1
+M_LIBERA        equ     8
 M_QUIT          equ     2
 M_CLOSE         equ     3
 M_CLEAR         equ     4
@@ -206,11 +207,11 @@ open:   move.l  d1,d7
         move.l  a0,a1
         addq.l  #1,a0
         bsr     copy_str
-        lea     txt_libera,a0
+        lea     txt_ircnet,a0                   ; (IRCnet at first, as it has always been: 6667, not encrypted)
         lea     keep+K_HOST,a1
         bsr     copy_str
-        move.w  #6697,keep+K_PORT
-        move.b  #1,keep+K_TLS
+        move.w  #6667,keep+K_PORT
+        clr.b   keep+K_TLS
         clr.b   keep+K_ON
         clr.b   keep+K_CHANS
         bsr     welcome
@@ -2471,6 +2472,8 @@ press:  cmp.l   #TAB_H,d2
 
 menu_chosen:
         move.l  curbuf,a5
+        cmp.w   #M_IRCNET,d1
+        beq.s   .ircnet
         cmp.w   #M_LIBERA,d1
         beq.s   .libera
         cmp.w   #M_QUIT,d1
@@ -2486,6 +2489,14 @@ menu_chosen:
         cmp.w   #M_PREV,d1
         beq     prev_tab
         bra     none
+.ircnet:
+        lea     txt_ircnet,a0
+        lea     keep+K_HOST,a1
+        bsr     copy_str
+        move.w  #6667,keep+K_PORT
+        clr.b   keep+K_TLS
+        bsr     connect
+        bra     redraw
 .libera:
         lea     txt_libera,a0
         lea     keep+K_HOST,a1
@@ -3473,6 +3484,8 @@ commands:
 
 ; Its menu, in the menu bar while its window is in front
 menu:   dc.l    txt_menu
+        dc.w    M_IRCNET
+        dc.l    txt_m_ircnet
         dc.w    M_LIBERA
         dc.l    txt_m_libera
         dc.w    M_QUIT
@@ -3503,6 +3516,7 @@ colours:
 
 title:          dc.b    "IRC",0
 txt_menu:       dc.b    "IRC",0
+txt_m_ircnet:   dc.b    "Connect to IRCnet",0
 txt_m_libera:   dc.b    "Connect to Libera.Chat",0
 txt_m_quit:     dc.b    "Disconnect",0
 txt_m_next:     dc.b    "Next Tab",9,"Ctrl+N",0
@@ -3570,6 +3584,7 @@ txt_q_change:   dc.b    "Changing servers",0
 txt_q_part:     dc.b    "Leaving",0
 txt_tls_url:    dc.b    "tls://",0
 txt_tcp_url:    dc.b    "tcp://",0
+txt_ircnet:     dc.b    "irc.ircnet.com",0
 txt_libera:     dc.b    "irc.libera.chat",0
 txt_nova:       dc.b    "Nova",0
 
@@ -3598,7 +3613,7 @@ txt_cert:       dc.b    "The server's certificate is not one to trust.",0
 txt_broke:      dc.b    "The connection could not be made, or broke.",0
 txt_nonet:      dc.b    "There is no net to reach from here (in a web browser).",0
 txt_badaddr:    dc.b    "That is not a server's address.",0
-txt_not_connected: dc.b "Not connected: /server irc.libera.chat, or IRC > Connect to Libera.Chat",0
+txt_not_connected: dc.b "Not connected: IRC > Connect to IRCnet, or /server irc.ircnet.com 6667",0
 txt_not_channel: dc.b   "That is for a channel's tab.",0
 txt_join_first: dc.b    "To talk, join a channel first (/join #name), or /msg someone.",0
 txt_join_later: dc.b    "Joined once logged in.",0
@@ -3632,7 +3647,7 @@ txt_empty:      dc.b    0
 
 txt_welcome:
         dc.b    "Nova 68 IRC: chat on the IRC networks, over the host's connections.",10
-        dc.b    "IRC > Connect to Libera.Chat, or /server irc.libera.chat, connects.",10
+        dc.b    "IRC > Connect to IRCnet (or Libera.Chat), or /server host port, connects.",10
         dc.b    "Then /join #channel to talk there. /help lists the commands.",10,0
 
 txt_help:

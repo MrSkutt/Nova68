@@ -4,6 +4,7 @@
 
 ### NovaOS and its apps
 
+- IRC connects to IRCnet first (*IRC → Connect to IRCnet*: `irc.ircnet.com`, port 6667, not encrypted), and to Libera.Chat with the item under it.
 - Everything *New* makes comes from its template in `system/templates`: a Basic Program (`Basic Program.bas`), an Assembler Source (`Assembler Source.s`) and a Form (`Form.form`) too, as the apps do; change one and what is made after starts from yours. The editor's *File → New* and *New Basic Program* use the same ones. *New* has the Form last, under the apps it is a window of.
 
 ### The editor
