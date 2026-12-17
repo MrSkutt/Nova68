@@ -6,6 +6,8 @@ Nova 68 runs in the browser at `mrskutt.github.io/Nova68`, with NovaOS and all t
 
 What you change on its drive, files saved, folders made, moved or deleted, NovaOS's settings and desktop, is kept in the browser and is there the next time. It stays in that browser on that computer: nothing is sent anywhere, and another browser has a drive of its own. **Your drive** under the machine downloads the drive as a `.zip`, or starts over with the drive Nova 68 comes with.
 
+A page served from a server of your own (Docker, see `SERVING.txt`) may have a **Server** folder too: the server's own drive, the same for everyone who opens the page, its files fetched as they are used. It is read only, unless the server lets the page write there (`NOVA68_DRIVE_WRITE`): then what NovaOS saves in it is sent to the server when the file is closed, and folders made, files moved, copied and deleted there are done on the server. A server that asks for a password has **Give its password…** under **Your drive**; it is kept in that browser.
+
 ## Installing
 
 Ready-built packages for macOS (Apple Silicon), Windows and Linux are on the releases page, `github.com/MrSkutt/Nova68/releases`. They need nothing else installed.

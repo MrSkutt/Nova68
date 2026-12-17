@@ -169,6 +169,12 @@ public sealed class HostInterface : IDevice, IDisposable
     private bool InRemote(string full) =>
         Remote is { } remote && (full == remote.Root || full.StartsWith(remote.Root + Path.DirectorySeparatorChar, StringComparison.Ordinal));
 
+    // In the server's drive, and it may not be written now (else what is written there is sent there)
+    private bool ReadOnly(string full) => InRemote(full) && !Remote!.Writable;
+
+    // What was written into the server's drive, sent there (0 elsewhere): 0, or what went wrong
+    private int Sent(string full) => InRemote(full) ? Remote!.Push(full) : 0;
+
     /// <summary>The printer (PRNWRITE, PRNEND): a 9-pin dot matrix printer's printouts as PDF; null: none.</summary>
     public IPrinter? Printer { get; set; }
 
@@ -345,7 +351,7 @@ public sealed class HostInterface : IDevice, IDisposable
         if (ReadString(pathAddress) is not { } path || ReadString(folderAddress) is not { } folderPath) return ErrBadArgument;
         var folder = folderPath.Trim('/', '\\').Length == 0 ? _root : Resolve(folderPath);     // ("/": the drive's top)
         if (Resolve(path) is not { } full || folder is null) return ErrAccess;
-        if (InRemote(folder)) return ErrAccess;
+        if (ReadOnly(folder)) return ErrAccess;
         if (!System.IO.File.Exists(full)) return ErrNotFound;
         if (System.IO.File.Exists(folder)) return ErrExists;
         Func<string, bool>? wanted = null;
@@ -377,7 +383,8 @@ public sealed class HostInterface : IDevice, IDisposable
                 if (drivePath == "/.") drivePath = "/";
                 if (WriteString(drivePath, folderAddress, 256) < 0) return ErrBadArgument;
             }
-            return Archives.Extract(full, folder, wanted, (flags & 1) != 0);
+            var extracted = Archives.Extract(full, folder, wanted, (flags & 1) != 0);
+            return extracted >= 0 && Sent(folder) is var sent && sent != 0 ? sent : extracted;
         }
         catch (Exception e) when (e is InvalidDataException or FormatException or NotSupportedException or IndexOutOfRangeException or ArgumentException)
         {
@@ -392,7 +399,7 @@ public sealed class HostInterface : IDevice, IDisposable
         if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
         if (ReadList(itemsAddress) is not { Count: > 0 } items) return ErrBadArgument;
         if (Resolve(path) is not { } full) return ErrAccess;
-        if (InRemote(full)) return ErrAccess;
+        if (ReadOnly(full)) return ErrAccess;
         if (System.IO.File.Exists(full) || Directory.Exists(full)) return ErrExists;
         if (!Directory.Exists(Path.GetDirectoryName(full))) return ErrNotFound;
         var fulls = new List<string>();
@@ -404,7 +411,11 @@ public sealed class HostInterface : IDevice, IDisposable
             if (InRemote(f)) Remote!.Fetch(f, all: true);
             fulls.Add(f);
         }
-        try { return Archives.Create(full, fulls); }
+        try
+        {
+            var made = Archives.Create(full, fulls);
+            return made >= 0 && Sent(full) is var sent && sent != 0 ? sent : made;
+        }
         catch (ArgumentException)
         {
             System.IO.File.Delete(full);
@@ -532,7 +543,7 @@ public sealed class HostInterface : IDevice, IDisposable
         var name = file.FileName ?? "download";
         if (path.EndsWith('/')) path += name;
         if (Resolve(path) is not { } full) return ErrAccess;
-        if (InRemote(full)) return ErrAccess;
+        if (ReadOnly(full)) return ErrAccess;
         if (Directory.Exists(full)) return ErrExists;
         if ((flags & 2) != 0)
         {
@@ -545,6 +556,7 @@ public sealed class HostInterface : IDevice, IDisposable
         if (System.IO.File.Exists(full) && (flags & 1) == 0) return ErrExists;
         Directory.CreateDirectory(Path.GetDirectoryName(full)!);
         System.IO.File.WriteAllBytes(full, file.Bytes ?? []);
+        if (Sent(full) is var sent && sent != 0) return sent;
         _netFile = null;
         _listed = null;
         Changes++;
@@ -625,13 +637,13 @@ public sealed class HostInterface : IDevice, IDisposable
         if (_root is null) return ErrNoDrive;
         if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
         if (Resolve(path) is not { } full) return ErrAccess;
-        if (InRemote(full)) return ErrAccess;
+        if (ReadOnly(full)) return ErrAccess;
         if (Directory.Exists(full)) return ErrExists;
         if (TrackLength(imageAddress) is var length && length == 0) return ErrBadArgument;
         try { Tracks!.Write(_ram.AsSpan((int)imageAddress, length), full); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ErrIo; }
         catch (Exception e) when (e is FormatException or System.Text.Json.JsonException) { return ErrBadArgument; }
-        return 0;
+        return Sent(Path.GetDirectoryName(full)!);          // (its samples beside it too)
     }
 
     private int TrackSong(uint imageAddress, uint buffer, uint size)
@@ -960,9 +972,10 @@ public sealed class HostInterface : IDevice, IDisposable
         if (_root is null) return ErrNoDrive;
         if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
         if (Resolve(path) is not { } full) return ErrAccess;
-        if (InRemote(full)) return ErrAccess;
+        if (ReadOnly(full)) return ErrAccess;
         if (System.IO.File.Exists(full) || Directory.Exists(full)) return ErrExists;
         if (!Directory.Exists(Path.GetDirectoryName(full))) return ErrNotFound;
+        if (InRemote(full)) return Remote!.MakeFolder(full);
         Directory.CreateDirectory(full);
         return 0;
     }
@@ -977,8 +990,9 @@ public sealed class HostInterface : IDevice, IDisposable
         if (_root is null) return ErrNoDrive;
         if (ReadString(fromAddress) is not { } fromPath || ReadString(toAddress) is not { } toPath) return ErrBadArgument;
         if (Resolve(fromPath) is not { } from || Resolve(toPath) is not { } to) return ErrAccess;
-        if (InRemote(to) || !copy && InRemote(from)) return ErrAccess;
-        if (copy && InRemote(from)) Remote!.Fetch(from, all: true);         // (a folder of the server's: all in it)
+        if (ReadOnly(to) || !copy && ReadOnly(from)) return ErrAccess;
+        var (fromThere, toThere) = (InRemote(from), InRemote(to));
+        if (fromThere && !toThere) Remote!.Fetch(from, all: true);          // (a folder of the server's: all in it)
         var isFolder = Directory.Exists(from);
         if (!isFolder && !System.IO.File.Exists(from)) return ErrNotFound;
         if (!Directory.Exists(Path.GetDirectoryName(to))) return ErrNotFound;
@@ -990,6 +1004,26 @@ public sealed class HostInterface : IDevice, IDisposable
                 .Any(e => string.Equals(Path.GetFileName(e), Path.GetFileName(to), StringComparison.Ordinal)))
             return ErrExists;
         if (isFolder && to.StartsWith(from + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return ErrBadArgument;
+        if (fromThere && toThere) return Remote!.Move(from, to, copy);      // (the server's own: done there)
+        if (toThere || fromThere && !copy)
+        {
+            // Into the server's drive: copied here, then sent; out of it, moved: copied here, then removed there
+            if (isFolder) CopyFolder(from, to);
+            else System.IO.File.Copy(from, to);
+            var done = toThere ? Remote!.Push(to) : Remote!.Remove(from);
+            if (done != 0)
+            {
+                if (Directory.Exists(to)) Directory.Delete(to, recursive: true);
+                else System.IO.File.Delete(to);
+                return done;
+            }
+            if (!copy && !fromThere)
+            {
+                if (isFolder) Directory.Delete(from, recursive: true);
+                else System.IO.File.Delete(from);
+            }
+            return 0;
+        }
         if (copy)
         {
             if (isFolder) CopyFolder(from, to);
@@ -1025,7 +1059,8 @@ public sealed class HostInterface : IDevice, IDisposable
         if (_root is null) return ErrNoDrive;
         if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
         if (Resolve(path) is not { } full) return ErrAccess;
-        if (InRemote(full)) return ErrAccess;
+        if (ReadOnly(full)) return ErrAccess;
+        if (InRemote(full)) return Directory.Exists(full) || System.IO.File.Exists(full) ? Remote!.Remove(full) : ErrNotFound;
         if (Directory.Exists(full)) Directory.Delete(full, recursive: true);
         else if (System.IO.File.Exists(full)) System.IO.File.Delete(full);
         else return ErrNotFound;
@@ -1183,7 +1218,7 @@ public sealed class HostInterface : IDevice, IDisposable
         foreach (var built in new[] { program, Path.ChangeExtension(full, ".app") })    // a program, or an app
             if (System.IO.File.Exists(built) && System.IO.File.GetLastWriteTimeUtc(built) >= changed)
                 return _buildState = 0;
-        if (InRemote(full)) return ErrAccess;                               // (it would be written there)
+        if (ReadOnly(full)) return ErrAccess;                               // (it would be written there)
         (_buildSource, _buildProgram, _buildBuffer, _buildState) = (full, program, buffer, 1);
         BuildRequested?.Invoke();
         return 1;
@@ -1212,7 +1247,7 @@ public sealed class HostInterface : IDevice, IDisposable
         if (failure is null)
         {
             AppBeside(program);
-            _buildState = 0;
+            _buildState = Sent(Path.GetDirectoryName(program)!);           // (the server's drive: the program sent there)
             return;
         }
         _buildState = ErrBuild;
@@ -1260,10 +1295,11 @@ public sealed class HostInterface : IDevice, IDisposable
         if (LinkAddress(path) is { } link) return OpenLink(link, mode);
         if (_root is null) return ErrNoDrive;
         if (Resolve(path) is not { } full) return ErrAccess;
-        if (mode != ModeRead && InRemote(full)) return ErrAccess;
+        if (mode != ModeRead && ReadOnly(full)) return ErrAccess;
 
         var handle = FreeHandle();
         if (handle < 0) return ErrTooManyFiles;
+        if (mode != ModeRead && InRemote(full)) Remote!.Writing(full, true);   // (sent when it is closed)
 
         _files[handle] = mode switch
         {
@@ -1285,10 +1321,19 @@ public sealed class HostInterface : IDevice, IDisposable
             return 0;
         }
         if (File(handle) is not { } f) return ErrBadHandle;
-        if (f.CanWrite) Changes++;                  // (what was written is in the file now)
+        var written = f.CanWrite;                   // (as it was: closed, it says no)
+        if (written) Changes++;                     // (what was written is in the file now)
         f.Dispose();
         _files[handle] = null;
-        return 0;
+        return written ? ClosedThere(f.Name) : 0;
+    }
+
+    // A file written, closed: into the server's drive, sent there
+    private int ClosedThere(string full)
+    {
+        if (!InRemote(full)) return 0;
+        Remote!.Writing(full, false);
+        return Remote.Push(full);
     }
 
     private int Transfer(uint handle, uint address, uint length, bool write)
@@ -1520,9 +1565,11 @@ public sealed class HostInterface : IDevice, IDisposable
         }
         for (var i = 0; i < _files.Length; i++)
         {
-            if (_files[i] is { CanWrite: true }) Changes++;  // (what was written is in the file now)
+            var written = _files[i] is { CanWrite: true } f ? f.Name : null;
+            if (written is not null) Changes++;          // (what was written is in the file now)
             _files[i]?.Dispose();
             _files[i] = null;
+            if (written is not null) ClosedThere(written);
         }
     }
 

@@ -70,7 +70,19 @@ and it is NovaOS's Server folder: music, programs, pictures, a whole HVSC. The m
 folder when it opens it and fetches a file when it is used (nothing more is sent to it), and
 writes nothing there: a file copied out of it to the rest of the drive is the visitor's own.
 Copy new files into the folder on the server; the machine sees them when it lists the folder
-again. Another server than Caddy: serve the folder at drive/ beside index.html, its folders
+again.
+
+Written from the page too: mount it without :ro, and set NOVA68_DRIVE_WRITE in compose.yaml.
+"open" lets anyone who opens the page write there (a server at home, behind your own router);
+any other word is its password: the page has "Give its password…" under the machine (Your
+drive), asks for it once and keeps it in that browser. Then what NovaOS saves in the Server
+folder is sent to the server when the file is closed, and folders made, files moved, copied and
+deleted there are done on the server, for everyone: through the relay (/relay/drive), which
+writes into the folder, only for the page this server serves, never outside the folder nor to a
+name beginning with a dot, a file of 64 MB at most (NOVA68_DRIVE_MAX_MB). The relay runs as root
+in the container: NOVA68_DRIVE_OWNER: "1000:1000" (your user and group on the server, as id
+shows them) makes what it writes yours. Each change is in the container's log. A password goes
+in plain text over plain HTTP: with a password, give the page HTTPS (NOVA68_ADDRESS). Another server than Caddy: serve the folder at drive/ beside index.html, its folders
 listed as Caddy's file_server browse lists them when asked for JSON (an array of { name, size,
 mod_time, is_dir }).
 

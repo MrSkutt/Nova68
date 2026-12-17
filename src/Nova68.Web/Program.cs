@@ -94,15 +94,31 @@ public static partial class Program
 
     /// <summary>
     /// The server has a drive of its own (at <paramref name="url"/>, listed by Caddy's browse): it is a
-    /// folder of HD, Server, fetched as it is used and read only. Not kept in the browser.
+    /// folder of HD, Server, fetched as it is used. Written through the server's relay (relay/drive/)
+    /// when it lets this page (<paramref name="write"/>: "yes"; "password": when it is given,
+    /// <see cref="ServerWritable"/>; else read only). Not kept in the browser: the server keeps it.
     /// </summary>
     [JSExport]
-    public static void UseServer(string url)
+    public static void UseServer(string url, string write)
     {
         var root = Path.Combine(Examples, Server);
         if (Directory.Exists(root)) Directory.Delete(root, recursive: true);      // (one this browser made itself: the server's wins)
-        s_server = new ServerFolder(root, url, FetchSync);
+        s_server = new ServerFolder(root, url, FetchSync, SendToServer, "relay/drive/") { Writable = write == "yes" };
         s_server.Fetch(root);
+    }
+
+    /// <summary>The server's drive written from now on (its password given), or no longer.</summary>
+    [JSExport]
+    public static void ServerWritable(bool on)
+    {
+        if (s_server is not null) s_server.Writable = on;
+    }
+
+    // A change to the server's drive, waited for: the page answers its status in its first two bytes
+    private static (int Status, byte[] Body) SendToServer(string method, string url, byte[]? body)
+    {
+        var answer = DriveSend(method, url, body ?? []);
+        return answer is { Length: >= 2 } ? (answer[0] << 8 | answer[1], answer[2..]) : (0, []);
     }
 
     /// <summary>
@@ -551,6 +567,12 @@ public static partial class Program
     [JSImport("fetchSync", "main.js")]
     [return: JSMarshalAs<JSType.Array<JSType.Number>>]
     private static partial byte[]? FetchSync(string url, bool listing);
+
+    /// <summary>A change sent to the server's drive, waited for (with its password, if the page has one): its
+    /// status in two bytes, then what it answered.</summary>
+    [JSImport("driveSend", "main.js")]
+    [return: JSMarshalAs<JSType.Array<JSType.Number>>]
+    private static partial byte[] DriveSend(string method, string url, [JSMarshalAs<JSType.MemoryView>] Span<byte> body);
 
     /// <summary>Something of the drive IndexedDB no longer needs to keep.</summary>
     [JSImport("forget", "main.js")]
