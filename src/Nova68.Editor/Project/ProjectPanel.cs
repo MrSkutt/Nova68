@@ -47,7 +47,9 @@ public sealed class FileNode(string path, bool folder)
 public sealed class ProjectPanel : DockPanel
 {
     private readonly TreeView _tree = new();
-    private readonly TextBlock _title = new() { FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly TextBlock _title = new() { FontWeight = FontWeight.SemiBold, FontSize = 11, LetterSpacing = 0.6, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly Button _refresh = new() { Content = Icons.Make("refresh", Brushes.Gray, 14), Padding = new Thickness(4) };
+    private readonly Button _close = new() { Content = Icons.Make("close", Brushes.Gray, 14), Padding = new Thickness(4) };
     private readonly Border _head;
 
     public string? Folder { get; set; }
@@ -60,14 +62,16 @@ public sealed class ProjectPanel : DockPanel
 
     public ProjectPanel()
     {
-        var refresh = new Button { Content = "⟳", Padding = new Thickness(6, 1), FontSize = 12 };
+        var refresh = _refresh;
+        refresh.Classes.Add("tool");
         ToolTip.SetTip(refresh, "Read the folder again");
         refresh.Click += (_, _) => Refresh();
-        var close = new Button { Content = "✕", Padding = new Thickness(6, 1), FontSize = 12 };
+        var close = _close;
+        close.Classes.Add("tool");
         ToolTip.SetTip(close, "Close the folder");
         close.Click += (_, _) => CloseRequested?.Invoke();
-        var head = new DockPanel { Margin = new Thickness(8, 6) };
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Children = { refresh, close } };
+        var head = new DockPanel { Margin = new Thickness(12, 4, 4, 4) };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 0, Children = { refresh, close } };
         DockPanel.SetDock(buttons, Dock.Right);
         head.Children.AddRange([buttons, _title]);
         _head = new Border { Child = head };
@@ -89,7 +93,7 @@ public sealed class ProjectPanel : DockPanel
     public void Show(string folder)
     {
         Folder = folder;
-        _title.Text = System.IO.Path.GetFileName(folder.TrimEnd('/', '\\'));
+        _title.Text = System.IO.Path.GetFileName(folder.TrimEnd('/', '\\')).ToUpperInvariant();
         ToolTip.SetTip(_title, folder);
         Refresh();
     }
@@ -134,9 +138,9 @@ public sealed class ProjectPanel : DockPanel
     {
         Background = Palette.Brush(Palette.Panel);
         _tree.Foreground = Palette.Brush(Palette.PanelText);
-        _title.Foreground = Palette.Brush(Palette.PanelText);
-        _head.BorderBrush = Palette.Brush(Palette.Border);
-        _head.BorderThickness = new Thickness(0, 0, 0, 1);
+        _title.Foreground = Palette.Brush(Palette.PanelDim);
+        Icons.Recolour((Control)_refresh.Content!, Palette.Brush(Palette.PanelDim));
+        Icons.Recolour((Control)_close.Content!, Palette.Brush(Palette.PanelDim));
         Refresh();
     }
 }
