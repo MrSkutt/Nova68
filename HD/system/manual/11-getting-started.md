@@ -52,6 +52,8 @@ NovaOS's editor's keys, which are Devpac's, work here too, so the fingers are th
 - **F1** shows the same for the word at the caret, with a button to this manual.
 - **Go to Definition:** Cmd+click a name (Ctrl+click on Windows and Linux), or F12 with the caret on it, and the editor goes to where it is made: a label (a local one, `.loop`, the one under the label before it), a constant, a macro, a Basic PROC, FUNCTION or label; in assembler in the files the source includes too, the SDK's among them, opened in a tab. **Go Back** (Cmd+[, on a Swedish keyboard Cmd+Å) returns to where you were.
 - **Go to Label** (Shift+Cmd+L) lists the file's labels, constants and PROCs: type a few letters of one, Return goes there.
+- **Find in Files** (Shift+Cmd+F) looks for a text in every text file of the project's folder (or the folder of the file in front) and the folders in it, as the files are saved: its lines are listed under the code, and a click on one opens its file there with the text chosen. *Match case* when its letters must be the same.
+- **Comment Lines** (Cmd+/; on a Swedish keyboard Cmd+Shift+7) puts a `;` before the lines chosen, or the caret's, where the least indented of them begins; on lines that are all comments it takes their `;` away again.
 - **Hovering:** rest the pointer on a word and a box describes it: an instruction with its syntax and how many cycles it takes on the 68040 (as Nova 68 counts them), a register of the hardware or a ROM call with its value and comment from the SDK, a Basic command or function with its syntax from this manual, or the program's own constant or label.
 
 ### The Help menu

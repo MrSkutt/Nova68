@@ -67,6 +67,40 @@ public static class Dialogs
         return result;
     }
 
+    /// <summary>Find in Files: the text to look for in <paramref name="folder"/>'s files, and whether its
+    /// letters' case must be the same; (null, …) if cancelled.</summary>
+    public static async Task<(string? Text, bool MatchCase)> FindInFiles(Window owner, string folder, string initial, bool matchCase)
+    {
+        string? result = null;
+        var dialog = Make("Find in Files");
+        var box = new TextBox { Text = initial, MinWidth = 320 };
+        var exact = new CheckBox { Content = "Match case", IsChecked = matchCase };
+        var ok = new Button { Content = "Find", IsDefault = true, MinWidth = 80 };
+        var cancel = new Button { Content = "Cancel", IsCancel = true, MinWidth = 80 };
+        ok.Click += (_, _) =>
+        {
+            result = box.Text;
+            dialog.Close();
+        };
+        cancel.Click += (_, _) => dialog.Close();
+        dialog.Content = new StackPanel
+        {
+            Margin = new Thickness(20), Spacing = 12,
+            Children =
+            {
+                new TextBlock { Text = $"Look for this in every text file in {folder} and the folders in it:" }, box, exact,
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Children = { ok, cancel } },
+            },
+        };
+        dialog.Opened += (_, _) =>
+        {
+            box.Focus();
+            box.SelectAll();
+        };
+        await dialog.ShowDialog(owner);
+        return (result, exact.IsChecked == true);
+    }
+
     /// <summary>One of <paramref name="items"/> chosen (its place among them), or null: a field whose
     /// letters keep those that have them, a list under it; Return or a double-click chooses, Up and Down
     /// move in the list.</summary>

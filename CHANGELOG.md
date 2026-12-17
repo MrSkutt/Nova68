@@ -8,6 +8,8 @@
 
 ### The editor
 
+- Find in Files (Shift+Cmd+F): a text looked for in every text file of the project's folder and the folders in it, each line it is on listed under the code, a click opening the file there with the text chosen; *Match case* if wanted.
+- Comment Lines (Cmd+/, Cmd+Shift+7 on a Swedish keyboard): a `;` before the lines chosen, or taken away when they are all comments already; one step to undo.
 - Go to Definition: Cmd+click a name (Ctrl+click on Windows and Linux), or F12, goes to where it is made: a label (a local one under the label before it), a constant, a macro, a Basic PROC, FUNCTION or label, in the file or, in assembler, in the files it includes and the SDK's (opened in a tab). Go Back (Cmd+[) returns. Go to Label (Shift+Cmd+L) lists the file's labels, constants and PROCs, a few letters typed choosing among them.
 
 ## 0.8.0 (preview)
