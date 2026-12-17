@@ -670,12 +670,10 @@ draw_place:
         moveq   #LIST_Y,d2
         moveq   #SB_W,d3
         move.l  d6,d4
-        mulu.w  #ROW_H,d4
-        move.l  d4,d0                           ; (its height)
-        moveq   #C_TRACK,d5
+        mulu.w  #ROW_H,d4                       ; (its height: D4 stays as it is through the call,
+        moveq   #C_TRACK,d5                     ; D0 does not)
         rom     ROM_GFXFILL
-        move.l  d0,d4                           ; its thumb: height · seen / all, at top · height / all
-        mulu.l  d6,d4
+        mulu.l  d6,d4                           ; its thumb: height · seen / all, at top · height / all
         divu.l  d7,d4
         cmp.l   #12,d4
         bge.s   .big

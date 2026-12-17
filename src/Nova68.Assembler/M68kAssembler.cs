@@ -38,6 +38,10 @@ public sealed class AssemblyResult
     public IReadOnlyList<Diagnostic> Errors { get; init; } = [];
     public bool Success => Errors.Count == 0;
 
+    /// <summary>What is assembled as rmac does but is likely a mistake (moveq #128 is −128): the editor
+    /// shows them; the program is made all the same.</summary>
+    public IReadOnlyList<Diagnostic> Warnings { get; init; } = [];
+
     /// <summary>Every symbol with its final value (labels as program offsets or absolute addresses).</summary>
     public IReadOnlyDictionary<string, long> Symbols { get; init; } = new Dictionary<string, long>();
 
@@ -100,6 +104,8 @@ internal sealed class Fixup
     public int Shift, Bits;       // bit field
     public bool Quick;            // addq/shift count: 1–8, 8 is stored as 0
     public SrcLine Where = null!;
+    public Func<long, string>? Warn;  // a value past WarnLo–WarnHi: allowed (Lo–Hi), but a warning
+    public long WarnLo, WarnHi;
 }
 
 internal sealed class Symbol
@@ -120,6 +126,7 @@ internal sealed class MacroDef(string name, List<SrcLine> body)
 internal sealed partial class AsmState(AssemblerOptions options) : IExprContext
 {
     private readonly List<Diagnostic> _errors = [];
+    private readonly List<Diagnostic> _warnings = [];
     private readonly Dictionary<string, Symbol> _symbols = new(StringComparer.Ordinal);
     private readonly Dictionary<string, MacroDef> _macros = new(StringComparer.OrdinalIgnoreCase);
     private readonly Section[] _sections = [new("text", 0, false), new("data", 1, false), new("bss", 2, true)];
@@ -822,11 +829,12 @@ internal sealed partial class AsmState(AssemblerOptions options) : IExprContext
     internal void Bytes(byte[] b) => _sec.Bytes.AddRange(b);
 
     /// <summary>A value of 1, 2 or 4 bytes, filled in when the program is linked.</summary>
-    internal void Data(Expr e, int size, long lo, long hi, bool wordAddress = false)
+    internal void Data(Expr e, int size, long lo, long hi, bool wordAddress = false, (long Lo, long Hi, Func<long, string> Say)? warn = null)
     {
         _fixups.Add(new Fixup
         {
             Sec = _sec.Index, Offset = (int)Loc, Size = size, E = e, Lo = lo, Hi = hi, WordAddress = wordAddress, Where = _line,
+            Warn = warn?.Say, WarnLo = warn?.Lo ?? 0, WarnHi = warn?.Hi ?? 0,
         });
         _sec.Bytes.AddRange(new byte[size]);
     }
@@ -920,7 +928,7 @@ internal sealed partial class AsmState(AssemblerOptions options) : IExprContext
         return new AssemblyResult
         {
             Output = options.Format == OutputFormat.Prg ? Prg(relocs) : RawImage(),
-            Errors = _errors, Symbols = symbols, Labels = labels, Lines = lines,
+            Errors = _errors, Warnings = _warnings, Symbols = symbols, Labels = labels, Lines = lines,
             TextSize = result.TextSize, DataSize = result.DataSize, BssSize = result.BssSize,
         };
     }
@@ -953,6 +961,8 @@ internal sealed partial class AsmState(AssemblerOptions options) : IExprContext
             if (f.WordAddress && n is >= 0xFFFF8000 and <= 0xFFFFFFFF) n = (int)(n & 0xFFFFFFFF);
             if (n < f.Lo || n > f.Hi)
                 throw new AsmException($"Value {n} (${n & 0xFFFFFFFF:X}) out of range {f.Lo}–{f.Hi}");
+            if (f.Warn is { } warn && (n < f.WarnLo || n > f.WarnHi))
+                _warnings.Add(new Diagnostic(f.Where.File, f.Where.Line, warn(n)));
         }
 
         var bytes = _sections[f.Sec].Bytes;

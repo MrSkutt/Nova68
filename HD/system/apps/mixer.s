@@ -315,7 +315,7 @@ draw_strip:
         add.l   d3,d1
         moveq   #LABEL_Y,d2
         move.l  d3,-(sp)
-        moveq   #C_LABEL,d3
+        move.l  #C_LABEL,d3
         moveq   #0,d4
         rom     ROM_GFXTEXT
         move.l  (sp)+,d3
@@ -413,7 +413,7 @@ draw_strip:
 ; A small button at D1, BTN_Y: its label A0, lit in colour D2 if D0 ≠ 0
 small_button:
         movem.l d0-d5,-(sp)
-        moveq   #C_BTN,d5
+        move.l  #C_BTN,d5
         tst.b   d0
         beq.s   .off
         move.l  d2,d5

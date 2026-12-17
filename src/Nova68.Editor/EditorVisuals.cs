@@ -36,11 +36,12 @@ public sealed class AsmColorizer(Func<string, List<Token>> tokenize) : DocumentC
 }
 
 /// <summary>A red background and wavy underline on the lines the assembler complained about.</summary>
-public sealed class ErrorMarkers : IBackgroundRenderer
+public sealed class ErrorMarkers(bool warning = false) : IBackgroundRenderer
 {
     private readonly HashSet<int> _lines = [];
-    private static IBrush Fill => Palette.Brush(Color.FromArgb(48, Palette.Error.R, Palette.Error.G, Palette.Error.B));
-    private static Pen Wave => new(Palette.Brush(Palette.Error), 1.2);
+    private Color Colour => warning ? Palette.Highlight : Palette.Error;   // (a warning: the theme's highlight)
+    private IBrush Fill => Palette.Brush(Color.FromArgb(warning ? (byte)36 : (byte)48, Colour.R, Colour.G, Colour.B));
+    private Pen Wave => new(Palette.Brush(Colour), 1.2);
 
     public KnownLayer Layer => KnownLayer.Background;
 

@@ -835,7 +835,7 @@ read_word:
         mulu.w  #LINK_SIZE,d1
         move.l  links,a1
         add.l   d1,a1
-        moveq   #LINK_SIZE-2,d1
+        move.l  #LINK_SIZE-2,d1
 .target:
         move.b  (a0)+,d0
         cmp.b   #')',d0

@@ -59,15 +59,25 @@ public static class CodeHelp
         var map = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
         if (!Directory.Exists(Builder.SdkPath)) return map;
         var line = new Regex(@"^([A-Za-z_][\w]*)\s+equ\s+([^;]+?)\s*(?:;\s*(.*))?$", RegexOptions.IgnoreCase);
+        var more = new Regex(@"^\s+;\s*(.*)$");                  // (its comment going on, on the lines under it)
         foreach (var file in Directory.GetFiles(Builder.SdkPath, "*.i"))
+        {
+            string? last = null;
             foreach (var text in File.ReadLines(file))
             {
                 var m = line.Match(text);
-                if (!m.Success) continue;
+                if (!m.Success)
+                {
+                    if (last is not null && more.Match(text) is { Success: true } c && map.TryGetValue(last, out var e))
+                        map[last] = e with { Text = (e.Text + " " + c.Groups[1].Value.Trim()).Trim() };
+                    else last = null;
+                    continue;
+                }
                 var name = m.Groups[1].Value;
-                map.TryAdd(name, new Entry(name, $"{name} = {m.Groups[2].Value.Trim()}", m.Groups[3].Value.Trim(),
-                    name.StartsWith("ROM_", StringComparison.Ordinal) ? "ROM call" : "SDK"));
+                last = map.TryAdd(name, new Entry(name, $"{name} = {m.Groups[2].Value.Trim()}", m.Groups[3].Value.Trim(),
+                    name.StartsWith("ROM_", StringComparison.Ordinal) ? "ROM call" : "SDK")) ? name : null;
             }
+        }
         map.TryAdd("rom", new Entry("rom", "rom ROM_NAME", "Calls a function of the system ROM: moveq #ROM_NAME,d0 and trap #1.", "macro"));
         return map;
     }
