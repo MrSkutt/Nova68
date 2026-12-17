@@ -255,7 +255,19 @@ public sealed class MapEditorWindow : Window
             _dirty = false;
             _undo.Clear();
             _redo.Clear();
-            Say($"{System.IO.Path.GetFileName(path)}: {w} × {h} cells.");
+            var tiles = "";
+            if (json["Tileset"] is JsonValue named && named.TryGetValue<string>(out var t) && t.Length > 0 && !t.StartsWith('/'))
+            {
+                // the tileset NovaOS's Map Editor keeps with the map, from the map's folder
+                var sheet = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(path)!, t);
+                var size = json["TileSize"] is JsonValue sized && sized.TryGetValue<int>(out var n) && n is >= 4 and <= 256 ? n : _tileSize;
+                if (File.Exists(sheet))
+                {
+                    LoadTileset(sheet, size);
+                    tiles = $", its tiles from {t}";
+                }
+            }
+            Say($"{System.IO.Path.GetFileName(path)}: {w} × {h} cells{tiles}.");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidDataException
             or InvalidOperationException or NullReferenceException or FormatException)
@@ -304,6 +316,16 @@ public sealed class MapEditorWindow : Window
             json["Width"] = _mapW;
             json["Height"] = _mapH;
             json["Data"] = new JsonArray(_cells.Select(c => (JsonNode?)JsonValue.Create(c)).ToArray());
+            if (_tiles?.Path is { } sheet)
+            {
+                // the tileset kept with the map when it is in the map's folder, as NovaOS's Map Editor keeps it
+                var rel = System.IO.Path.GetRelativePath(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path))!, sheet);
+                if (!rel.StartsWith("..") && !System.IO.Path.IsPathRooted(rel))
+                {
+                    json["Tileset"] = rel.Replace('\\', '/');
+                    json["TileSize"] = _tileSize;
+                }
+            }
             File.WriteAllText(path, json.ToJsonString());
             _mapJson = json;
             _mapPath = path;

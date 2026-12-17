@@ -68,6 +68,8 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdPrnPaper = 41;   // Arg0 = the paper: 0 green-bar, 1 white fan-fold, 2 laser sheets, + 16 sideways (landscape), or −1 to ask → the paper (kept in /system/printer.cfg)
     public const uint CmdPrnScroll = 42;  // Arg0 = how far the paper is pulled back (1/72 inch, from the view's own), Arg1 = width << 16 | height, Arg2 = the moment (ms) → as far as it went
     public const uint CmdPicRead = 43;    // Arg0 = a picture of the Atari ST's or the Amiga's (DEGAS, NEOchrome, Spectrum 512, IFF), Arg1 = a buffer, Arg2 = its size, Arg3 = 1: an .n68i of its own palette if it has one → it as a PNG (or that .n68i; as much as fits), its whole length
+    public const uint CmdMapRead = 48;    // Arg0 = a map (.amosmap), Arg1 = a buffer, Arg2 = its size → its image (MapImage), its length
+    public const uint CmdMapWrite = 49;   // Arg0 = a path (.amosmap), Arg1 = an image → 0: saved (the file's other fields kept)
     public const uint CmdBuildInfo = 47;  // Arg0 = a buffer, Arg1 = its size → the host's build ("Nova 68 0.7.0 (5544f5e)") in it, its length
     public const uint CmdNetSize = 46;    // Arg0 = a connection's handle, Arg1 = columns, Arg2 = rows → 0: the terminal's size told (an SSH session's)
     public const uint CmdNetPut = 45;     // Arg0 = an FTP folder's address (NetUrlSize bytes: the folder's written back), Arg1 = a buffer, Arg2 = its size, Arg3 = a file on the drive → 1 being sent (NETDONE: the folder's page after it), or an error
@@ -587,6 +589,88 @@ public sealed class HostInterface : IDevice, IDisposable
     // The image's path on the drive (at TrackPath in it): where its samples are looked for
     private const int TrackPathAt = 0x100, TrackPathSize = 256;
 
+    // ── Maps: the map editors' .amosmap (JSON) as an image a program edits ──
+
+    /// <summary>A map's image: "N68M", width.w, height.w, tile size.w, 0.w, the tileset's path (MapTileset
+    /// bytes), then a word a cell (−1 empty), all big-endian.</summary>
+    public const int MapHeader = 140, MapTileset = 128, MapMaxSide = 1024;
+
+    private int MapRead(uint pathAddress, uint buffer, uint size)
+    {
+        if (_root is null) return ErrNoDrive;
+        if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
+        if (buffer > _ram.Length || size > _ram.Length - buffer) return ErrBadArgument;
+        if (Resolve(path) is not { } full) return ErrAccess;
+        if (!System.IO.File.Exists(full)) return ErrNotFound;
+        byte[] image;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllBytes(full));
+            var root = doc.RootElement;
+            var w = root.GetProperty("Width").GetInt32();
+            var h = root.GetProperty("Height").GetInt32();
+            if (w is < 1 or > MapMaxSide || h is < 1 or > MapMaxSide) return ErrDamaged;
+            var cells = root.GetProperty("Data").EnumerateArray().Select(e => e.GetInt32()).ToArray();
+            if (cells.Length < w * h) return ErrDamaged;
+            var tile = root.TryGetProperty("TileSize", out var t) && t.TryGetInt32(out var ts) ? ts : 0;
+            var tileset = root.TryGetProperty("Tileset", out var p) && p.ValueKind == System.Text.Json.JsonValueKind.String ? p.GetString() ?? "" : "";
+            image = new byte[MapHeader + w * h * 2];
+            "N68M"u8.CopyTo(image);
+            BinaryPrimitives.WriteUInt16BigEndian(image.AsSpan(4), (ushort)w);
+            BinaryPrimitives.WriteUInt16BigEndian(image.AsSpan(6), (ushort)h);
+            BinaryPrimitives.WriteUInt16BigEndian(image.AsSpan(8), (ushort)Math.Clamp(tile, 0, 256));
+            var name = Encoding.UTF8.GetBytes(tileset);
+            if (name.Length < MapTileset) name.CopyTo(image, 12);
+            for (var i = 0; i < w * h; i++)
+                BinaryPrimitives.WriteInt16BigEndian(image.AsSpan(MapHeader + i * 2), (short)Math.Clamp(cells[i], -1, 32767));
+        }
+        catch (Exception e) when (e is System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
+        {
+            return ErrDamaged;
+        }
+        Array.Copy(image, 0, _ram, buffer, Math.Min(image.Length, (int)size));
+        Wrote(buffer, Math.Min(image.Length, (int)size));
+        return image.Length;
+    }
+
+    private int MapWrite(uint pathAddress, uint imageAddress)
+    {
+        if (_root is null) return ErrNoDrive;
+        if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
+        if (imageAddress > _ram.Length - MapHeader) return ErrBadArgument;
+        var head = _ram.AsSpan((int)imageAddress, MapHeader);
+        if (!head[..4].SequenceEqual("N68M"u8)) return ErrBadArgument;
+        int w = BinaryPrimitives.ReadUInt16BigEndian(head[4..]), h = BinaryPrimitives.ReadUInt16BigEndian(head[6..]);
+        int tile = BinaryPrimitives.ReadUInt16BigEndian(head[8..]);
+        if (w is < 1 or > MapMaxSide || h is < 1 or > MapMaxSide) return ErrBadArgument;
+        if (imageAddress + MapHeader + (long)w * h * 2 > _ram.Length) return ErrBadArgument;
+        var nameBytes = head.Slice(12, MapTileset);
+        var tileset = Encoding.UTF8.GetString(nameBytes[..(nameBytes.IndexOf((byte)0) is var z && z >= 0 ? z : MapTileset)]);
+        if (Resolve(path) is not { } full) return ErrAccess;
+        if (ReadOnly(full)) return ErrAccess;
+        if (Directory.Exists(full)) return ErrExists;
+        if (!Directory.Exists(Path.GetDirectoryName(full))) return ErrNotFound;
+        System.Text.Json.Nodes.JsonObject root;                         // (what else the file had: kept)
+        try
+        {
+            root = System.IO.File.Exists(full) && System.Text.Json.Nodes.JsonNode.Parse(System.IO.File.ReadAllBytes(full)) is System.Text.Json.Nodes.JsonObject o ? o : [];
+        }
+        catch (System.Text.Json.JsonException) { root = []; }
+        var cells = new System.Text.Json.Nodes.JsonArray();
+        for (var i = 0; i < w * h; i++)
+            cells.Add(BinaryPrimitives.ReadInt16BigEndian(_ram.AsSpan((int)imageAddress + MapHeader + i * 2)) is var c && c < 0 ? -1 : (int)c);
+        root["Width"] = w;
+        root["Height"] = h;
+        root["Data"] = cells;
+        if (tileset.Length > 0)
+        {
+            root["Tileset"] = tileset;
+            root["TileSize"] = tile;
+        }
+        System.IO.File.WriteAllText(full, root.ToJsonString());
+        return Sent(full);
+    }
+
     private int TrackRead(uint pathAddress, uint buffer, uint size)
     {
         if (Tracks is null) return ErrNotSong;
@@ -834,7 +918,7 @@ public sealed class HostInterface : IDevice, IDisposable
     private int Execute(uint command)
     {
         // what changes files: the folders listed are listed again
-        if (command is CmdMakeDir or CmdRename or CmdCopy or CmdDelete or CmdBuild or CmdTrackWrite or CmdArcExtract or CmdArcCreate or CmdNetSave or CmdPrnEnd
+        if (command is CmdMakeDir or CmdRename or CmdCopy or CmdDelete or CmdBuild or CmdTrackWrite or CmdArcExtract or CmdArcCreate or CmdNetSave or CmdPrnEnd or CmdMapWrite
             || command == CmdWrite && Link(_arg0) is null
             || command == CmdOpen && _arg1 != 0 && !IsLinkAddress(_arg0))
         {
@@ -852,6 +936,8 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdSeek => Seek(_arg0, (int)_arg1, _arg2),
                 CmdBootPath => WriteString(BootPath ?? "", _arg0, _arg1),
                 CmdBuildInfo => WriteString(BuildText, _arg0, _arg1),
+                CmdMapRead => MapRead(_arg0, _arg1, _arg2),
+                CmdMapWrite => MapWrite(_arg0, _arg1),
                 CmdDirEntry => DirEntry(_arg0, (int)_arg1, _arg2),
                 CmdSetDir => SetDir(_arg0),
                 CmdDirInfo => DirInfo(_arg0, (int)_arg1, _arg2),

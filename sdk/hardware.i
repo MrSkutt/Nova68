@@ -491,6 +491,15 @@ HOST_PICREAD    equ     43              ; ARG0 = a picture of the Atari ST's or 
                                         ;   much as fits), its whole length; ERR_NOT_PICTURE if it is none.
                                         ;   ARG3 = 1: an .n68i of its own palette (and a CRNG block of
                                         ;   its colour cycling) if it has one, else the PNG
+HOST_MAPREAD    equ     48              ; ARG0 = a map (.amosmap, the map editors' JSON), ARG1 = a buffer, ARG2 =
+                                        ;   its size → its image's length (as much of it as fits): "N68M", width.w,
+                                        ;   height.w, the tile size.w (0: it says none), 0.w, the tileset's path
+                                        ;   (MAP_TILESET bytes, as the map has it: from its folder; "" none), then
+                                        ;   width × height words, a tile each (−1 empty); ERR_DAMAGED if it is none
+HOST_MAPWRITE   equ     49              ; ARG0 = a path (.amosmap), ARG1 = an image as HOST_MAPREAD's → 0: saved
+                                        ;   (what else a file there had in it kept), or an error
+MAP_HEADER      equ     140             ; (the image: the cells after so many bytes …)
+MAP_TILESET     equ     128             ; (… the tileset's path, at 12, at most so long)
 HOST_BUILDINFO  equ     47              ; ARG0 = a buffer, ARG1 = its size → the length of what is in it: the
                                         ;   host's build, "Nova 68 0.7.0 (5544f5e)" (its release, the commit
                                         ;   it was built from), UTF-8, ending with 0

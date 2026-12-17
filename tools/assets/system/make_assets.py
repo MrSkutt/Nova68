@@ -25,6 +25,7 @@
     apps/pulsar_icon.bin     Pulsar's
     apps/comettrail_icon.bin Comet Trail's
     apps/constellations_icon.bin   Constellations', and apps/constellations_cards.bin its 20 cards'
+    apps/mapedit_icon.bin    the map editor's
                                    pictures (32 × 32 each)
     apps/todo_icon.bin       To Do's
     apps/calendar_icon.bin   the calendar's
@@ -598,6 +599,22 @@ def icon_constellations():
 
 def cube(r, g, b): return CUBE + r * 30 + g * 5 + b
 
+def icon_mapedit():
+    """The map editor, an app: a level made of tiles, sky, a cloud, grass on earth, water, a block in
+    the air, its grid's lines, and a pencil over it."""
+    p = Pic(32, 32)
+    p.rrect(2, 4, 28, 24, 2, cube(2, 4, 4))
+    p.rect(6, 8, 7, 3, 'snow'); p.rect(8, 7, 3, 1, 'snow')
+    for x in range(2, 30, 6):
+        p.rect(x, 19, 6, 9, cube(3, 2, 0)); p.rect(x, 19, 6, 2, cube(1, 4, 1))
+    p.rect(20, 19, 10, 9, cube(1, 2, 4)); p.rect(20, 19, 10, 1, cube(3, 4, 4))
+    p.rect(14, 12, 6, 4, cube(5, 3, 0)); p.rect(14, 12, 6, 1, cube(5, 5, 1))
+    for x in range(8, 30, 6): p.line(x, 5, x, 26, cube(1, 3, 4))
+    for y in range(10, 28, 6): p.line(3, y, 28, y, cube(1, 3, 4))
+    p.poly([(22, 6), (25, 3), (29, 7), (26, 10)], cube(5, 4, 0))
+    p.poly([(22, 6), (26, 10), (20, 12)], cube(5, 4, 3)); p.put(20, 12, 'black')
+    return p.outline()
+
 def constellation_cards():
     """Constellations' cards: 20 pictures of the sky and what goes into it, 32 × 32, 0 see-through."""
     import math
@@ -1070,6 +1087,7 @@ open(os.path.join('apps', 'stardust_icon.bin'), 'wb').write(icon_stardust().flat
 open(os.path.join('apps', 'pulsar_icon.bin'), 'wb').write(icon_pulsar().flat())
 open(os.path.join('apps', 'comettrail_icon.bin'), 'wb').write(icon_comettrail().flat())
 open(os.path.join('apps', 'constellations_icon.bin'), 'wb').write(icon_constellations().flat())
+open(os.path.join('apps', 'mapedit_icon.bin'), 'wb').write(icon_mapedit().flat())
 open(os.path.join('apps', 'constellations_cards.bin'), 'wb').write(b''.join(c.flat() for c in constellation_cards()))
 open(os.path.join('apps', 'todo_icon.bin'), 'wb').write(icon_todo().flat())
 open(os.path.join('apps', 'calendar_icon.bin'), 'wb').write(icon_calendar().flat())
