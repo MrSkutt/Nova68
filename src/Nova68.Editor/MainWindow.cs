@@ -129,6 +129,7 @@ public sealed class MainWindow : Window
         _messages.SelectionChanged += (_, _) =>
         {
             if (_messages.SelectedItem is Control { Tag: Diagnostic d }) GoTo(d);
+            else if (_messages.SelectedItem is Control { Tag: FileSearch.Hit h }) GoTo(h);
         };
 
         var status = _statusBar;
@@ -316,8 +317,11 @@ public sealed class MainWindow : Window
                         Item("_Undo", () => Active?.Editor.Undo(), Key.Z, _cmd),
                         Item("_Redo", () => Active?.Editor.Redo(), Key.Z, shift),
                         new Separator(),
+                        Item("_Comment Lines", ToggleComment, Key.Oem2, _cmd),
+                        new Separator(),
                         Item("_Find…", () => Find(false), Key.F, _cmd),
                         Item("_Replace…", () => Find(true), OperatingSystem.IsMacOS() ? Key.F : Key.H, OperatingSystem.IsMacOS() ? _cmd | KeyModifiers.Alt : _cmd),
+                        Item("Find in F_iles…", () => _ = FindInFilesDialog(), Key.F, _cmd | KeyModifiers.Shift),
                         Item("Find _Next", () => Active?.Editor.SearchPanel.FindNext(1), Key.G, _cmd),
                         Item("_Go to Line…", () => _ = GoToLineDialog(), Key.L, _cmd),
                         Item("Go to _Definition", GoToDefinition, Key.F12),
@@ -446,6 +450,8 @@ public sealed class MainWindow : Window
               F7 ({cmd}+B)        only build
               F1                 help on the word at the caret
               {cmd}+F / {cmd}+G     find / find the next
+              {cmd}+Shift+F       find in all the project's files
+              {cmd}+/             comment lines out, or in again
               {cmd}+L             go to a line
               {cmd}+Shift+L       go to a label (letters choose)
               {cmd}+click, F12     where the name is made
@@ -872,6 +878,9 @@ public sealed class MainWindow : Window
             (alt, Key.T) => () => InEditor(EditingCommands.MoveToDocumentStart),
             (alt, Key.B) => () => InEditor(EditingCommands.MoveToDocumentEnd),
             (KeyModifiers.Control, Key.Y) when OperatingSystem.IsMacOS() => () => InEditor(AvaloniaEditCommands.DeleteLine),
+            // Cmd+/ where / is not the key the menu knows (Key.Oem2): Shift+7 on a Swedish keyboard, and others
+            _ when e.Key != Key.Oem2 && (mods & ~KeyModifiers.Shift) == _cmd
+                && (e.KeySymbol == "/" || (mods == (_cmd | KeyModifiers.Shift) && e.Key == Key.D7)) => ToggleComment,
             _ => null,
         };
         _swallowText = run is not null;
@@ -981,6 +990,81 @@ public sealed class MainWindow : Window
         if (!File.Exists(d.File) && _docs.All(x => x.Path != d.File)) return;
         Open(d.File);
         if (Active is { } doc && doc.Path == d.File) GoTo(doc, Math.Max(1, d.Line));
+    }
+
+    // ── Find in Files, and comments ───────────────────────────────────
+
+    private CancellationTokenSource? _searching;
+
+    /// <summary>Find in Files (Shift+Cmd+F): a text looked for in the project's folder (or the folder of the
+    /// file in front) and the folders in it, as the files are saved; each line it is on in the messages,
+    /// a click going there.</summary>
+    private async Task FindInFilesDialog()
+    {
+        var folder = _project.Folder ?? (Active?.Path is { } p ? System.IO.Path.GetDirectoryName(p) : null);
+        if (folder is null)
+        {
+            AddMessage("Find in Files looks through the project's folder (File → Open Folder…), or the folder of a file saved.", Msg.Dim);
+            return;
+        }
+        var initial = Active?.Editor is { SelectionLength: > 0 } sel && !sel.SelectedText.Contains('\n') ? sel.SelectedText
+            : Active is { } doc ? Navigation.WordAt(doc.Editor.Document.Text, doc.Editor.CaretOffset, doc.Basic) ?? "" : "";
+        var (what, matchCase) = await Dialogs.FindInFiles(this, System.IO.Path.GetFileName(folder.TrimEnd('/', '\\')), initial, _settings.FindMatchCase);
+        if (string.IsNullOrEmpty(what)) return;
+        _settings.FindMatchCase = matchCase;
+        _searching?.Cancel();
+        var cancel = _searching = new CancellationTokenSource();
+        _messages.Items.Clear();
+        AddMessage($"Looking for “{what}” in {folder} …", Msg.Dim);
+        List<FileSearch.Hit> hits;
+        try { hits = await Task.Run(() => FileSearch.Search(folder, what, matchCase, 2000, cancel.Token)); }
+        catch (OperationCanceledException) { return; }
+        _messages.Items.Clear();
+        var files = hits.Select(h => h.File).Distinct().Count();
+        AddMessage(hits.Count == 0 ? $"“{what}” is in no file in {folder}."
+            : $"“{what}”: {hits.Count}{(hits.Count >= 2000 ? " (the first)" : "")} line{(hits.Count == 1 ? "" : "s")} in {files} file{(files == 1 ? "" : "s")}; a click goes there.",
+            hits.Count == 0 ? Msg.Dim : Msg.Ok);
+        foreach (var h in hits)
+        {
+            var line = h.Text.Trim();
+            if (line.Length > 160) line = line[..160] + "…";
+            AddMessage($"{System.IO.Path.GetRelativePath(folder, h.File)}:{h.Line}:   {line}", Msg.Text, scroll: false).Tag = h;
+        }
+        if (_messages.Items.Count > 0) _messages.ScrollIntoView(_messages.Items[0]!);
+    }
+
+    private void GoTo(FileSearch.Hit h)
+    {
+        if (!File.Exists(h.File)) return;
+        Open(h.File);
+        if (_docs.FirstOrDefault(d => d.Path == System.IO.Path.GetFullPath(h.File)) is not { } doc) return;
+        var ed = doc.Editor;
+        var l = ed.Document.GetLineByNumber(Math.Clamp(h.Line, 1, ed.Document.LineCount));
+        var start = l.Offset + Math.Min(h.Column, l.Length);
+        ed.Select(start, Math.Min(h.Length, l.EndOffset - start));
+        ed.ScrollToLine(l.LineNumber);
+        ed.TextArea.Caret.BringCaretToView();
+    }
+
+    /// <summary>Comment Lines (Cmd+/): the lines of the selection (or the caret's) made comments, or no longer
+    /// (Comments), as one step to undo.</summary>
+    private void ToggleComment()
+    {
+        if (Active?.Editor is not { } ed) return;
+        var document = ed.Document;
+        int from = ed.SelectionStart, to = ed.SelectionStart + ed.SelectionLength;
+        var first = document.GetLineByOffset(from);
+        var last = document.GetLineByOffset(to);
+        if (ed.SelectionLength > 0 && last.LineNumber > first.LineNumber && to == last.Offset) last = last.PreviousLine;
+        int start = first.Offset, length = last.EndOffset - first.Offset;
+        var text = document.GetText(start, length);
+        var toggled = Comments.Toggle(text);
+        if (toggled == text) return;
+        var caret = ed.CaretOffset;
+        var several = ed.SelectionLength > 0;
+        document.Replace(start, length, toggled);
+        if (several) ed.Select(start, toggled.Length);
+        else ed.CaretOffset = Math.Clamp(caret + toggled.Length - text.Length, start, start + toggled.Length);
     }
 
     private void Zoom(int step)
@@ -1569,12 +1653,12 @@ public sealed class MainWindow : Window
         _ => Palette.PanelText,
     };
 
-    private TextBlock AddMessage(string text, Msg kind)
+    private TextBlock AddMessage(string text, Msg kind, bool scroll = true)
     {
         var item = new TextBlock { Text = text, Foreground = Palette.Brush(ColorOf(kind)), TextWrapping = TextWrapping.NoWrap };
         _kinds.AddOrUpdate(item, kind);
         _messages.Items.Add(item);
-        _messages.ScrollIntoView(item);
+        if (scroll) _messages.ScrollIntoView(item);
         return item;
     }
 
