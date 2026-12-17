@@ -3372,12 +3372,12 @@ public class NovaOSTests
             Keys(Shift, Return);                                // the pattern plays
             Frames(20);
             var row = m.Bus.Read16(0x1024);                     // (the ROM's player: the row heard)
-            Click(left + 274 + 78 - 7, top + 15);               // Speed's >: 7, heard at once
+            Click(left + 250 + 87 - 7, top + 15);               // Speed's >: 7, heard at once
             Assert.Equal(7, m.Bus.Read16(0x1016));
             Assert.Equal(7, m.Bus.Read16((uint)(image + 8)));
             Assert.NotEqual(0, m.Bus.Read8(0x1004));            // still playing, on from where it was
             Assert.True(m.Bus.Read16(0x1024) >= row);
-            Click(left + 528 + 62 - 7, top + 15);               // the channels' >: 5
+            Click(left + 515 + 71 - 7, top + 15);               // the channels' >: 5
             Assert.Equal(5, m.Bus.Read16((uint)(image + 6)));
 
             Keys(F3);                                           // an instrument, named Lead in its field

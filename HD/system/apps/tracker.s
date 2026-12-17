@@ -5048,23 +5048,25 @@ hex_at: movem.l d0-d1/a1,-(sp)
 
         data
 
-; The controls: kind, x, y, width, height, id
-ctls:   dc.w    CT_BUTTON,8,5,46,20,ID_PLAY
-        dc.w    CT_BUTTON,58,5,58,20,ID_PATTERN
-        dc.w    CT_BUTTON,120,5,44,20,ID_STOP
-        dc.w    CT_TOGGLE,168,5,42,20,ID_EDIT
-        dc.w    CT_TOGGLE,214,5,52,20,ID_FOLLOW
-        dc.w    CT_STEPPER,274,6,78,18,ID_SPEED
-        dc.w    CT_STEPPER,356,6,88,18,ID_TEMPO
-        dc.w    CT_STEPPER,448,6,76,18,ID_OCTAVE
-        dc.w    CT_STEPPER,528,6,62,18,ID_CHANS
-        dc.w    CT_STEPPER,8,28,170,18,ID_INST
-        dc.w    CT_STEPPER,182,28,92,18,ID_PAT
-        dc.w    CT_BUTTON,278,27,36,20,ID_INSPOS
-        dc.w    CT_BUTTON,318,27,36,20,ID_DELPOS
-        dc.w    CT_BUTTON,358,27,40,20,ID_NEWPAT
-        dc.w    CT_STEPPER,402,28,80,18,ID_ROWS
-        dc.w    CT_STEPPER,486,28,60,18,ID_STEP
+; The controls: kind, x, y, width, height, id. A stepper is as wide as its widest text (Speed 31, Tempo 255,
+; Oct 8, 32 ch, Pattern 255, Rows 256, Step 16: measured in the ROM's font) between its ends, each as wide
+; as it is high, with a little room each side; the buttons as their labels
+ctls:   dc.w    CT_BUTTON,8,5,40,20,ID_PLAY
+        dc.w    CT_BUTTON,52,5,54,20,ID_PATTERN
+        dc.w    CT_BUTTON,110,5,40,20,ID_STOP
+        dc.w    CT_TOGGLE,154,5,38,20,ID_EDIT
+        dc.w    CT_TOGGLE,196,5,46,20,ID_FOLLOW
+        dc.w    CT_STEPPER,250,6,87,18,ID_SPEED
+        dc.w    CT_STEPPER,341,6,96,18,ID_TEMPO
+        dc.w    CT_STEPPER,441,6,70,18,ID_OCTAVE
+        dc.w    CT_STEPPER,515,6,71,18,ID_CHANS
+        dc.w    CT_STEPPER,8,28,172,18,ID_INST
+        dc.w    CT_STEPPER,184,28,105,18,ID_PAT
+        dc.w    CT_BUTTON,293,27,34,20,ID_INSPOS
+        dc.w    CT_BUTTON,331,27,34,20,ID_DELPOS
+        dc.w    CT_BUTTON,369,27,36,20,ID_NEWPAT
+        dc.w    CT_STEPPER,409,28,90,18,ID_ROWS
+        dc.w    CT_STEPPER,503,28,80,18,ID_STEP
         dc.w    -1
 
 ; The buttons' labels, by id
@@ -5328,7 +5330,7 @@ txt_s_row:      dc.b    "   Row ",0
 txt_s_chan:     dc.b    "   Channel ",0
 txt_l_speed:    dc.b    "Speed ",0
 txt_l_tempo:    dc.b    "Tempo ",0
-txt_l_octave:   dc.b    "Octave ",0
+txt_l_octave:   dc.b    "Oct ",0
 txt_l_rows:     dc.b    "Rows ",0
 txt_l_step:     dc.b    "Step ",0
 txt_l_ch:       dc.b    " ch",0
