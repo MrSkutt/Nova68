@@ -67,6 +67,69 @@ public static class Dialogs
         return result;
     }
 
+    /// <summary>One of <paramref name="items"/> chosen (its place among them), or null: a field whose
+    /// letters keep those that have them, a list under it; Return or a double-click chooses, Up and Down
+    /// move in the list.</summary>
+    public static async Task<int?> Choose(Window owner, string title, IReadOnlyList<(string Name, string Kind)> items)
+    {
+        int? result = null;
+        var dialog = Make(title);
+        dialog.SizeToContent = SizeToContent.Manual;
+        dialog.Width = 380;
+        dialog.Height = 420;
+        dialog.CanResize = true;
+        var box = new TextBox { Watermark = "Letters of its name" };
+        var list = new ListBox();
+        var shown = new List<int>();
+        void Fill()
+        {
+            var typed = box.Text ?? "";
+            shown.Clear();
+            for (var i = 0; i < items.Count; i++)
+                if (items[i].Name.Contains(typed, StringComparison.OrdinalIgnoreCase)) shown.Add(i);
+            shown.Sort((a, b) =>
+            {
+                var sa = items[a].Name.StartsWith(typed, StringComparison.OrdinalIgnoreCase);
+                var sb = items[b].Name.StartsWith(typed, StringComparison.OrdinalIgnoreCase);
+                return sa == sb ? a.CompareTo(b) : sa ? -1 : 1;
+            });
+            list.ItemsSource = shown.Select(i => $"{items[i].Name}   ({items[i].Kind})").ToList();
+            list.SelectedIndex = shown.Count > 0 ? 0 : -1;
+        }
+        void Done()
+        {
+            if (list.SelectedIndex >= 0 && list.SelectedIndex < shown.Count) result = shown[list.SelectedIndex];
+            dialog.Close();
+        }
+        box.TextChanged += (_, _) => Fill();
+        box.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Down && list.SelectedIndex < shown.Count - 1) list.SelectedIndex++;
+            else if (e.Key == Key.Up && list.SelectedIndex > 0) list.SelectedIndex--;
+            else if (e.Key == Key.Enter) Done();
+            else if (e.Key == Key.Escape) dialog.Close();
+            else return;
+            if (list.SelectedItem is { } item) list.ScrollIntoView(item);
+            e.Handled = true;
+        };
+        list.DoubleTapped += (_, _) => Done();
+        list.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter) Done();
+            else if (e.Key == Key.Escape) dialog.Close();
+        };
+        var grid = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Margin = new Thickness(12) };
+        Grid.SetRow(list, 1);
+        list.Margin = new Thickness(0, 8, 0, 0);
+        grid.Children.Add(box);
+        grid.Children.Add(list);
+        dialog.Content = grid;
+        Fill();
+        dialog.Opened += (_, _) => box.Focus();
+        await dialog.ShowDialog(owner);
+        return result;
+    }
+
     private static Window Make(string title) => new()
     {
         Title = title,

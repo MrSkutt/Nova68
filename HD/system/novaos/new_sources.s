@@ -25,18 +25,22 @@ menu_label:
 
 ; A new source in the folder of the window in front (a folder's, or a text's own; the top
 ; without one): "untitled.bas" (D0 = ACT_NEWBAS) or "untitled.s", from a start that runs, or an
-; empty form, "untitled.form" (ACT_NEWFORM), opened
+; empty form, "untitled.form" (ACT_NEWFORM), opened. Each is made from its template in
+; /system/templates (Basic Program.bas, Assembler Source.s, Form.form)
 new_source:
-        movem.l d0-d4/a0-a3,-(sp)
-        lea     tpl_bas,a2
+        movem.l d0-d5/a0-a3,-(sp)
+        moveq   #0,d5                           ; (D5: 1 a form, made as it is)
+        lea     tpl_prgbas,a2
         lea     ext_dotbas,a3
         cmp.w   #ACT_NEWBAS,d0
         beq.s   .kind
-        lea     tpl_form,a2
+        moveq   #1,d5
+        lea     tpl_prgform,a2
         lea     ext_dotform,a3
         cmp.w   #ACT_NEWFORM,d0
         beq.s   .kind
-        lea     tpl_asm,a2
+        moveq   #0,d5
+        lea     tpl_prgasm,a2
         lea     ext_dots,a3
 .kind:  bsr     front_dir                       ; the folder
         moveq   #0,d3                           ; a free name: untitled, untitled 2 … (its
@@ -86,32 +90,14 @@ new_source:
         rts
 .none:  moveq   #0,d0
         rts
-.free:  lea     file_buf,a0                     ; written from its start
-        moveq   #MODE_WRITE,d1
-        rom     ROM_OPEN
-        tst.l   d0
-        bmi.s   .cannot
-        move.l  d0,d4
-        move.l  a2,a0
-        move.l  #tpl_form_end-tpl_form,d2       ; (a form: so many bytes, zeros among them)
-        cmp.l   #tpl_form,a2
-        beq.s   .measured
-        moveq   #0,d2
-.len:   tst.b   (a0)+
-        beq.s   .measured
-        addq.l  #1,d2
-        bra.s   .len
-.measured:
-        move.l  d4,d1
-        move.l  a2,a0
-        rom     ROM_WRITE
-        move.l  d4,d1
-        rom     ROM_CLOSE
+.free:  move.l  d5,d2                           ; written from its template
+        bsr     tpl_write
+        bne.s   .cannot
         bsr     reload_folders
         lea     file_buf+1,a0                   ; opened: a form in the app for forms, a source
         moveq   #0,d3                           ; in the app for texts
-        cmp.l   #tpl_form,a2
-        bne.s   .text
+        tst.l   d5
+        beq.s   .text
         bsr     app_for
         bne.s   .cannot
         bsr     open_in_app
@@ -120,7 +106,7 @@ new_source:
         bra.s   .done
 .cannot:
         bsr     beep
-.done:  movem.l (sp)+,d0-d4/a0-a3
+.done:  movem.l (sp)+,d0-d5/a0-a3
         rts
 
 ; The folder of the window in front → path_tmp, from the drive's top, ending with / ("": the top):
@@ -201,10 +187,9 @@ new_app:
         rts
 
 ; The new app's file A0 (its extension) in its folder, named as it (dst_buf, op_name) → file_buf,
-; made from the template A2 (its path): as it is (D2 ≠ 0), or a text in which each {name} is the
-; app's name (D2 = 0) → Z set if it was
+; made from the template A2 (D2 ≠ 0: as it is) → Z set if it was
 app_file:
-        movem.l d0-d4/a0-a3,-(sp)
+        movem.l a0-a1,-(sp)
         move.l  a0,-(sp)
         lea     file_buf,a1
         lea     dst_buf,a0
@@ -214,6 +199,14 @@ app_file:
         bsr     copy_str
         move.l  (sp)+,a0
         bsr     copy_str
+        movem.l (sp)+,a0-a1
+        bra     tpl_write
+
+; The file file_buf made from the template A2 (its path, in /system/templates): as it is (D2 ≠ 0),
+; or a text in which each {name} is the new file's name without its extension (an app's: its
+; folder's) → Z set if it was
+tpl_write:
+        movem.l d0-d4/a0-a3,-(sp)
         move.l  d2,d3
         move.l  a2,a0                           ; the template read
         lea     tpl_buf,a1
@@ -228,7 +221,7 @@ app_file:
         moveq   #MODE_WRITE,d1
         rom     ROM_OPEN
         tst.l   d0
-        bmi.s   .no
+        bmi     .no
         move.l  d0,d4                           ; (the handle)
         tst.l   d3
         beq.s   .part
@@ -249,13 +242,23 @@ app_file:
         bra.s   .scan
 .mark:  bsr.s   .piece
         move.l  a1,-(sp)                        ; (after it)
-        lea     op_name,a0                      ; … the app's name in its place
-        moveq   #0,d2
-.len:   tst.b   (a0,d2.l)
-        beq.s   .name
-        addq.l  #1,d2
-        bra.s   .len
-.name:  move.l  d4,d1
+        lea     file_buf,a0                     ; … the name in its place: after the last /,
+        move.l  a0,a1                           ; up to the last . after that
+.slash: move.b  (a1)+,d0
+        beq.s   .named
+        cmp.b   #'/',d0
+        bne.s   .slash
+        move.l  a1,a0
+        bra.s   .slash
+.named: subq.l  #1,a1                           ; (its 0)
+        move.l  a1,d2
+.dot:   cmp.l   a0,a1
+        beq.s   .stem
+        cmp.b   #'.',-(a1)
+        bne.s   .dot
+        move.l  a1,d2
+.stem:  sub.l   a0,d2
+        move.l  d4,d1
         rom     ROM_WRITE
         move.l  (sp)+,a2
         bra.s   .part
@@ -275,43 +278,3 @@ app_file:
         move.l  d4,d1
         rom     ROM_WRITE
 .none:  rts
-
-tpl_form:                                       ; an empty form, 240 × 160
-        dc.b    "NFRM"
-        dc.w    1,240,160,0
-        dc.l    16
-        dc.b    "Untitled",0
-tpl_form_end:
-        even
-tpl_bas:
-        dc.b    "; A new program: Alt+X runs it, Alt+A only builds it.",10
-        dc.b    10
-        dc.b    "PRINT ",34,"Hello from a new program!",34,10
-        dc.b    "WAIT 3000",10
-        dc.b    0
-tpl_asm:
-        dc.b    "; A new program: Alt+X runs it, Alt+A only builds it.",10
-        dc.b    10
-        dc.b    "        include ",34,"nova68.i",34,10
-        dc.b    10
-        dc.b    "        text",10
-        dc.b    10
-        dc.b    "start:  rom     ROM_CLS",10
-        dc.b    "        lea     hello,a0",10
-        dc.b    "        rom     ROM_PRINT",10
-        dc.b    "        move.w  #3*60,count                     ; three seconds, then back",10
-        dc.b    ".wait:  rom     ROM_WAITVBL",10
-        dc.b    "        subq.w  #1,count",10
-        dc.b    "        bne.s   .wait",10
-        dc.b    "        moveq   #0,d0",10
-        dc.b    "        rts",10
-        dc.b    10
-        dc.b    "        data",10
-        dc.b    10
-        dc.b    "hello:  dc.b    10,",34,"  Hello from a new program!",34,",10,0",10
-        dc.b    10
-        dc.b    "        bss",10
-        dc.b    10
-        dc.b    "count:  ds.w    1",10
-        dc.b    0
-        even

@@ -45,8 +45,8 @@ public class NewAppTests
                 m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(10);
             }
             void New(int item)                                          // New's items: Folder, a line, Basic
-            {                                                           // Program, Assembler Source, Form, a line,
-                Click(137, 8);                                          // Basic App, Assembler App
+            {                                                           // Program, Assembler Source, a line,
+                Click(137, 8);                                          // Basic App, Assembler App, Form
                 Click(160, 18 + 3 + 17 * item + 7 * 2 + 8);
                 Frames(60);
             }
@@ -66,7 +66,7 @@ public class NewAppTests
             }
             Frames(90);
 
-            New(4);                                                     // Basic App: a program and its form
+            New(3);                                                     // Basic App: a program and its form
             var basic = Path.Combine(dir, "untitled app");
             var bas = File.ReadAllText(Path.Combine(basic, "untitled app.bas"));
             Assert.Contains("APP \"untitled app.form\"", bas);
@@ -79,7 +79,7 @@ public class NewAppTests
             IsApp(Path.Combine(basic, "untitled app.app"));
             Assert.Contains(loaded, p => p.EndsWith("untitled app/untitled app.app"));
 
-            New(5);                                                     // Assembler App: beside it (an app in front)
+            New(4);                                                     // Assembler App: beside it (an app in front)
             var asm = Path.Combine(dir, "untitled app 2");
             var s = File.ReadAllText(Path.Combine(asm, "untitled app 2.s"));
             Assert.Contains("(untitled app 2.app, beside it)", s);
