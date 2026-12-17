@@ -190,10 +190,19 @@ render_menu:
         movem.l (sp)+,d2/a0
         bra.s   .unchecked
 .notsub:
-        cmp.w   #APP_SLOT,menu_open             ; (an app's items: none)
+        cmp.w   #APP_SLOT,menu_open             ; an app's items (its menu, a menu at the pointer it
+        beq.s   .appitem                        ; asked for): a tick where it set MENU_CHECKED
+        cmp.w   #MENUS,menu_open
+        bne.s   .os
+        tst.w   ctx_app
+        beq.s   .os
+.appitem:
+        btst    #14,d5
         beq.s   .unchecked
-        bsr     checked                         ; the view the front window has: a check by it
+        bra.s   .tick0
+.os:    bsr     checked                         ; NovaOS's: the view the front window has, a check by it
         bne.s   .unchecked
+.tick0:
         movem.l d2/a0,-(sp)
         lea     pictures+P_CHECK,a0
         moveq   #4,d0

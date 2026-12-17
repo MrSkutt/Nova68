@@ -421,6 +421,7 @@ app_menu_event:
         bne.s   .done
         moveq   #0,d1
         move.w  d0,d1
+        and.w   #$FFFF-MENU_CHECKED,d1          ; (its id, without the tick)
         moveq   #EV_MENU,d0
         moveq   #0,d2
         moveq   #0,d3

@@ -172,6 +172,19 @@ The format, big-endian: `"NFRM"`, version (1), width, height, the controls' coun
 
 `APP_MENU` points to a menu: its title, then its items as NovaOS's own are, an id word (1 on) and its text (a tab before its keys), a `0, 0` for a line, and `-1` after the last. An item with the id `MENU_SUB` is a submenu: its text points to another menu (its title, shown with an arrow after it, then its items), which opens beside it when the pointer is on it; its items are chosen as the others are. NovaOS shows it after its own menus while the app's window is in front, and gives a choice as `EV_MENU`. NovaOS's Edit menu comes as keys: Cmd+Z, Shift+Cmd+Z, Cmd+X, C, V and A.
 
+**A tick.** An item whose id has `MENU_CHECKED` ($4000) in it has a tick before it: an option that is on (a grid shown), or the one chosen of several (a tool). The app sets and clears it in its own menu as things change, and `EV_MENU` gives the id without it. Paint, the tracker and the Map Editor keep theirs so on each event, a few instructions:
+
+```
+ticks:  and.w   #$FFFF-MENU_CHECKED,mi_grid
+        tst.w   grid
+        beq.s   .done
+        or.w    #MENU_CHECKED,mi_grid
+.done:  rts
+        …
+mi_grid: dc.w   M_GRID                  ; (the id, in the menu)
+        dc.l    txt_m_grid
+```
+
 With `APPF_SIZE` in `APP_FLAGS` its window can be sized and zoomed; `EV_DRAW` gives its size. With `APPF_DOCS` a file opened with it opens a window of its own, or brings forward the one that has it. With `APPF_FILLS` the app fills all its contents itself when it draws (the terminal's are dark), and NovaOS does not make them white first. `APPF_KIND` (bits 8–11) says where the Apps menu lists it: `APPK_DEVELOP`, `APPK_GRAPHICS`, `APPK_MUSIC`, `APPK_INTERNET`, `APPK_GAMES`, `APPK_TOOLS` or `APPK_SYSTEM`, each a submenu of its own; an app of no kind is listed under them.
 
 **The right button.** With `APPF_RIGHT` the right button (and a Ctrl+click) in the app's contents is the app's own: it comes as `EV_PRESS` with `MOD_RIGHT` in D3 (without it, NovaOS shows its window menu, Close and Minimize). To any event an app may answer `APP_POPUP` with A0 = a menu's items, as `APP_MENU`'s are after its title (id, text …, `-1`): NovaOS opens it at the pointer, and an item chosen comes as `EV_MENU`, as from its menu in the bar. Opened from a right press, the item the button is let go on is chosen, as NovaOS's own menus are; let go where it was pressed, the menu stays to be clicked. The browser does so (a link's menu has Open, Download As… and Copy Address, the page's Back, Reload and Copy Page Address), and so do the editor, Paint, Archives, To Do, the Calendar and the terminal. A menu at the pointer shows no keys after its items, and may have submenus (`MENU_SUB`, as Paint's Tool). An app that changes what it shows before its menu opens (the row pressed chosen) answers `APP_POPUP|APP_REDRAW`: it is drawn again, then the menu opens over it.

@@ -106,7 +106,8 @@ C_SHADE         equ     148
         dc.l    APPF_SIZE|APPF_FILLS|APPF_RIGHT|APPK_GRAPHICS
 
 ; D0 = what happened, D1, D2, D3 its values → D0 = the answer
-event:  tst.w   fs_on                           ; the file sheet open: it first (files.s)
+event:  bsr     ticks
+        tst.w   fs_on                           ; the file sheet open: it first (files.s)
         bne     fs_event
 fs_app: cmp.l   #EV_DRAW,d0
         beq     draw
@@ -135,6 +136,13 @@ none:   moveq   #0,d0
 redraw: bsr     make_title
         moveq   #APP_REDRAW,d0
         rts
+
+; Its menu's ticks as things are: Grid ticked while the grid is shown
+ticks:  and.w   #$FFFF-MENU_CHECKED,mi_grid
+        tst.w   grid
+        beq.s   .done
+        or.w    #MENU_CHECKED,mi_grid
+.done:  rts
 
 ; ── Opened, given a map, closed ─────────────────────────────────────────────
 
@@ -2088,7 +2096,8 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_undo
         dc.w    M_REDO
         dc.l    txt_m_redo
-        dc.w    M_GRID
+mi_grid:
+        dc.w    M_GRID                          ; (MENU_CHECKED: the grid shown, ticks sets it)
         dc.l    txt_m_grid
         dc.w    -1
 

@@ -4,6 +4,8 @@
 
 ### NovaOS and its apps
 
+- Ticks in apps' menus: an item whose id has `MENU_CHECKED` ($4000) has a tick before it, the option on or the one chosen, and `EV_MENU` gives its id without it. Paint ticks the tool chosen (its Tool submenu), Magnify, Grid, Mirror, Change This Colour, Cycling and the colours used (its own or NovaOS's), the tracker Edit and Follow the Song, the Map Editor Grid.
+- To Do: a line longer than a task holds (it held 120 bytes) wrote over the list's first row when the list was read, and that row was lost when it was saved (`moveq #128` is −128: the line had no end). A task holds 240 bytes now, and a longer line is cut where a letter ends, never in the middle of one (UTF-8).
 - IRC connects to IRCnet first (*IRC → Connect to IRCnet*: `irc.ircnet.com`, port 6667, not encrypted), and to Libera.Chat with the item under it.
 - Everything *New* makes comes from its template in `system/templates`: a Basic Program (`Basic Program.bas`), an Assembler Source (`Assembler Source.s`) and a Form (`Form.form`) too, as the apps do; change one and what is made after starts from yours. The editor's *File → New* and *New Basic Program* use the same ones. *New* has the Form last, under the apps it is a window of.
 

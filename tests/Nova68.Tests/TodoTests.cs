@@ -61,6 +61,37 @@ public class TodoTests
     }
 
     [Fact]
+    public void A_line_longer_than_a_task_holds_is_cut_at_a_whole_letter_and_harms_no_other()
+    {
+        // A line past the room read once wrote over the list's first row (moveq #128 is −128: no end)
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-os-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));
+        foreach (var f in new[] { "novaos.n68", "icons.bin" })
+            File.Copy(Path.Combine(Root(), "HD", "system", f), Path.Combine(dir, "system", f));
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "todo.app"), Path.Combine(dir, "system", "apps", "todo.app"));
+        var list = Path.Combine(dir, "system", "To Do.todo");
+        var longText = new string('x', 239) + string.Concat(Enumerable.Repeat("åäö ", 30)) + "och MAP LOAD";   // (byte 240 inside the å)
+        File.WriteAllText(list, $"# NovaOS och appar\n- [ ] short\n- [x] {longText}\n\n# Later\n- [ ] after\n");
+        try
+        {
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.BootPath = "system/apps/todo.app";
+            m.Reset();
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            Frames(90);
+            var (top, left) = NovaOSTests.FrontOrigin(m);
+            m.Input.MouseMove(left + 19, top + 36 + 2 + 18 + 9); Frames(20);     // short's box: ticked, saved
+            m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(10);
+            var saved = File.ReadAllBytes(list);
+            var text = new System.Text.UTF8Encoding(false, throwOnInvalidBytes: true).GetString(saved);   // (no half letters)
+            Assert.Equal($"# NovaOS och appar\n- [x] short\n- [x] {new string('x', 239)}\n\n# Later\n- [ ] after\n", text);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void To_Do_reads_its_list_ticks_adds_moves_takes_away_and_clears_what_is_done_saving_each_change()
     {
         var dir = Path.Combine(Path.GetTempPath(), $"nova68-os-{Guid.NewGuid():N}");
