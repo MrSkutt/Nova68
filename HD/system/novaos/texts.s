@@ -65,14 +65,14 @@ items_new:                                      ; New: in the folder in front
         dc.l    txt_n_bas
         dc.w    ACT_NEWASM
         dc.l    txt_n_asm
-        dc.w    ACT_NEWFORM
-        dc.l    txt_n_form
         dc.w    0
         dc.l    0
-        dc.w    ACT_NEWBASAPP
+        dc.w    ACT_NEWBASAPP                   ; (apps, and the form an app's window can be)
         dc.l    txt_n_basapp
         dc.w    ACT_NEWASMAPP
         dc.l    txt_n_asmapp
+        dc.w    ACT_NEWFORM
+        dc.l    txt_n_form
         dc.w    -1
 items_edit:
         dc.w    ACT_UNDO
@@ -222,12 +222,12 @@ ctx_space:                                      ; a folder, where there is no ic
         dc.l    txt_i_newbas
         dc.w    ACT_NEWASM
         dc.l    txt_i_newasm
-        dc.w    ACT_NEWFORM
-        dc.l    txt_i_newform
         dc.w    ACT_NEWBASAPP
         dc.l    txt_i_newbasapp
         dc.w    ACT_NEWASMAPP
         dc.l    txt_i_newasmapp
+        dc.w    ACT_NEWFORM
+        dc.l    txt_i_newform
         dc.w    0
         dc.l    0
         dc.w    ACT_ICONS
@@ -467,7 +467,10 @@ txt_trash_top:  dc.b    "/.trash/",0
 txt_untitled:   dc.b    "untitled folder",0
 txt_untitled_app:
                 dc.b    "untitled app",0
-tpl_basapp:     dc.b    "/system/templates/Basic App.bas",0      ; New App's templates
+tpl_prgbas:     dc.b    "/system/templates/Basic Program.bas",0  ; New's templates
+tpl_prgasm:     dc.b    "/system/templates/Assembler Source.s",0
+tpl_prgform:    dc.b    "/system/templates/Form.form",0
+tpl_basapp:     dc.b    "/system/templates/Basic App.bas",0
 tpl_basform:    dc.b    "/system/templates/Basic App.form",0
 tpl_asmapp:     dc.b    "/system/templates/Assembler App.s",0
 txt_name_mark:  dc.b    "{name}",0                               ; (where the app's name goes in them)

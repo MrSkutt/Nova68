@@ -225,6 +225,9 @@ public class NovaOSTests
         Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));     // the player, the editor, the designer
         foreach (var app in new[] { "player.app", "editor.app", "designer.app" })
             File.Copy(Path.Combine(Root(), "HD", "system", "apps", app), Path.Combine(dir, "system", "apps", app));
+        Directory.CreateDirectory(Path.Combine(dir, "system", "templates"));  // what New makes files from
+        foreach (var t in Directory.GetFiles(Path.Combine(Root(), "HD", "system", "templates")))
+            File.Copy(t, Path.Combine(dir, "system", "templates", Path.GetFileName(t)));
         File.WriteAllBytes(Path.Combine(dir, name), data);
         return dir;
     }
@@ -495,10 +498,10 @@ public class NovaOSTests
             Assert.Equal("xone\ntwo\nthree\none\ntwo\n", Saved());
             Keys(Cmd, Z); Keys(Cmd, Z);                             // the paste and the typing undone
             Assert.Equal("", Saved());
-            // New → Basic Program: untitled.bas, from a start that runs, beside the text in front
+            // New → Basic Program: untitled.bas, from its template (one that runs), beside the text in front
             m.Input.MouseMove(138, 8); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(2);
             m.Input.MouseMove(160, 18 + 3 + 17 + 7 + 8); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(10);
-            Assert.Contains("PRINT \"Hello from a new program!\"", File.ReadAllText(Path.Combine(dir, "untitled.bas")));
+            Assert.Equal(File.ReadAllText(Path.Combine(Root(), "HD", "system", "templates", "Basic Program.bas")), File.ReadAllText(Path.Combine(dir, "untitled.bas")));
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -2416,6 +2419,7 @@ public class NovaOSTests
     public void Find_finds_files_by_name_and_by_what_is_in_them_and_opens_a_line_in_the_editor()
     {
         var dir = DriveWith("readme.txt", "first line\nsay Hello there\nlast\n"u8.ToArray());
+        Directory.Delete(Path.Combine(dir, "system", "templates"), true);  // (their hellos not among those found)
         File.Copy(Path.Combine(Root(), "HD", "system", "apps", "find.app"), Path.Combine(dir, "system", "apps", "find.app"));
         Directory.CreateDirectory(Path.Combine(dir, "Music", "deep"));
         Directory.CreateDirectory(Path.Combine(dir, "src"));

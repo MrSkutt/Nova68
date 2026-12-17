@@ -40,22 +40,6 @@ public sealed class EditorDocument
 /// </summary>
 public sealed class MainWindow : Window
 {
-    private const string Template = """
-        ; A new Nova 68 program. F5 assembles and runs it.
-
-                include "nova68.i"
-
-                text
-        start:  lea     hello,a0
-                rom     ROM_PRINT
-        .wait:  rom     ROM_WAITVBL
-                bra.s   .wait
-
-                data
-        hello:  dc.b    "Hello from Nova 68!",10,0
-
-        """;
-
     private readonly Settings _settings = Settings.Load();
     private readonly List<EditorDocument> _docs = [];
     private readonly TabControl _tabs = new();
@@ -336,6 +320,9 @@ public sealed class MainWindow : Window
                         Item("_Replace…", () => Find(true), OperatingSystem.IsMacOS() ? Key.F : Key.H, OperatingSystem.IsMacOS() ? _cmd | KeyModifiers.Alt : _cmd),
                         Item("Find _Next", () => Active?.Editor.SearchPanel.FindNext(1), Key.G, _cmd),
                         Item("_Go to Line…", () => _ = GoToLineDialog(), Key.L, _cmd),
+                        Item("Go to _Definition", GoToDefinition, Key.F12),
+                        Item("Go to La_bel…", () => _ = GoToLabelDialog(), Key.L, _cmd | KeyModifiers.Shift),
+                        Item("Go Bac_k", GoBack, Key.OemOpenBrackets, _cmd),
                         new Separator(),
                         Item("_Bigger Text", () => Zoom(1), Key.OemPlus, _cmd),
                         Item("S_maller Text", () => Zoom(-1), Key.OemMinus, _cmd),
@@ -460,6 +447,9 @@ public sealed class MainWindow : Window
               F1                 help on the word at the caret
               {cmd}+F / {cmd}+G     find / find the next
               {cmd}+L             go to a line
+              {cmd}+Shift+L       go to a label (letters choose)
+              {cmd}+click, F12     where the name is made
+              {cmd}+[             back from there
               {cmd}+Shift+N       a new Basic program
 
             NovaOS's editor's keys (Devpac's) too
@@ -641,6 +631,13 @@ public sealed class MainWindow : Window
             ValueOf = name => _session is { Connected: true } && doc.Path is { } p && p == _runSource ? _debug.ValueOf(name) : null,
         };
         breakpoints.Changed += SendBreakpoints;
+        editor.TextArea.AddHandler(PointerPressedEvent, (_, e) =>          // Cmd+click a name: where it is made
+        {
+            if ((e.KeyModifiers & _cmd) == 0 || !e.GetCurrentPoint(editor).Properties.IsLeftButtonPressed) return;
+            if (editor.GetPositionFromPoint(e.GetPosition(editor)) is not { } at) return;
+            e.Handled = true;
+            GoToDefinition(doc, editor.Document.GetOffset(at.Location));
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         ThemeDocument(doc);
         editor.TextArea.TextView.BackgroundRenderers.Add(doc.Heat);
         editor.TextArea.TextView.BackgroundRenderers.Add(doc.Execution);
@@ -670,26 +667,22 @@ public sealed class MainWindow : Window
         return doc;
     }
 
-    private void NewFile() => AddDocument(null, Template.Replace("\r\n", "\n"));
+    // New and New Basic Program: from the templates NovaOS's New uses (HD/system/templates)
+    private void NewFile() => AddDocument(null, Template(AppTemplate.AssemblerProgram));
 
     private void NewBasicFile()
     {
-        var doc = AddDocument(null, BasicTemplate.Replace("\r\n", "\n"));
+        var doc = AddDocument(null, Template(AppTemplate.BasicProgram));
         doc.Basic = true;
         UpdateTitle(doc);
     }
 
-    private const string BasicTemplate = """
-        ; A new Nova 68 Basic program. F5 compiles and runs it.
-
-        INK 3
-        PRINT "Hello from Nova 68 Basic!"
-        INK 14
-        FOR I = 1 TO 5
-          PRINT I; " squared is "; I * I
-        NEXT
-
-        """;
+    private string Template(string file)
+    {
+        if (AppTemplate.Read(file) is { } text) return text;
+        AddMessage($"The templates are not there (HD/system/templates, beside Nova 68): {file} could not be read.", Msg.Dim);
+        return "";
+    }
 
     private static bool IsBasic(string? path) =>
         path is not null && System.IO.Path.GetExtension(path).Equals(".bas", StringComparison.OrdinalIgnoreCase);
@@ -900,6 +893,68 @@ public sealed class MainWindow : Window
         if (ed.SelectionLength > 0 && !ed.SelectedText.Contains('\n')) panel.SearchPattern = ed.SelectedText;
         panel.Open();
         panel.Reactivate();
+    }
+
+    // ── Going to where a name is made, and back ──────────────────────
+
+    private readonly Stack<(string? Path, EditorDocument Doc, int Offset)> _wayBack = new();
+
+    private void GoToDefinition()
+    {
+        if (Active is { } doc) GoToDefinition(doc, doc.Editor.CaretOffset);
+    }
+
+    /// <summary>Go to Definition (F12, Cmd+click): the name at <paramref name="offset"/>, where it is made
+    /// in the text or a file it includes (Navigation); Go Back (Cmd+[) returns.</summary>
+    private void GoToDefinition(EditorDocument doc, int offset)
+    {
+        var text = doc.Editor.Document.Text;
+        if (Navigation.WordAt(text, offset, doc.Basic) is not { } word) return;
+        var line = doc.Editor.Document.GetLineByOffset(Math.Min(offset, text.Length)).LineNumber;
+        if (Navigation.Definition(word, text, doc.Basic, line, doc.Path, [Builder.SdkPath]) is not { } place)
+        {
+            AddMessage($"{word}: not made in this file, nor in those it includes.", Msg.Dim);
+            return;
+        }
+        _wayBack.Push((doc.Path, doc, doc.Editor.CaretOffset));
+        if (place.Path is null)
+        {
+            GoTo(doc, place.Symbol.Line);
+            return;
+        }
+        Open(place.Path);
+        if (_docs.FirstOrDefault(d => d.Path == Path.GetFullPath(place.Path)) is { } there) GoTo(there, place.Symbol.Line);
+    }
+
+    private void GoBack()
+    {
+        while (_wayBack.TryPop(out var back))
+        {
+            var doc = _docs.Contains(back.Doc) ? back.Doc : back.Path is { } p ? _docs.FirstOrDefault(d => d.Path == p) : null;
+            if (doc is null) continue;
+            _tabs.SelectedItem = doc.Tab;
+            doc.Editor.TextArea.Caret.Offset = Math.Min(back.Offset, doc.Editor.Document.TextLength);
+            doc.Editor.TextArea.Caret.BringCaretToView();
+            Dispatcher.UIThread.Post(() => doc.Editor.TextArea.Focus());
+            return;
+        }
+    }
+
+    /// <summary>Go to Label (Shift+Cmd+L): the file's labels, PROCs and constants, typed letters choosing among
+    /// them; Return goes to the one chosen.</summary>
+    private async Task GoToLabelDialog()
+    {
+        if (Active is not { } doc) return;
+        var symbols = Navigation.Symbols(doc.Editor.Document.Text, doc.Basic).Where(s => s.Kind != "local").ToList();
+        if (symbols.Count == 0)
+        {
+            AddMessage("This file makes no labels.", Msg.Dim);
+            return;
+        }
+        var chosen = await Dialogs.Choose(this, "Go to Label", symbols.Select(s => (s.Name, s.Kind)).ToList());
+        if (chosen is not { } i) return;
+        _wayBack.Push((doc.Path, doc, doc.Editor.CaretOffset));
+        GoTo(doc, symbols[i].Line);
     }
 
     private async Task GoToLineDialog()

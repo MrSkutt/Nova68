@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### NovaOS and its apps
+
+- Everything *New* makes comes from its template in `system/templates`: a Basic Program (`Basic Program.bas`), an Assembler Source (`Assembler Source.s`) and a Form (`Form.form`) too, as the apps do; change one and what is made after starts from yours. The editor's *File → New* and *New Basic Program* use the same ones. *New* has the Form last, under the apps it is a window of.
+
+### The editor
+
+- Go to Definition: Cmd+click a name (Ctrl+click on Windows and Linux), or F12, goes to where it is made: a label (a local one under the label before it), a constant, a macro, a Basic PROC, FUNCTION or label, in the file or, in assembler, in the files it includes and the SDK's (opened in a tab). Go Back (Cmd+[) returns. Go to Label (Shift+Cmd+L) lists the file's labels, constants and PROCs, a few letters typed choosing among them.
+
 ## 0.8.0 (preview)
 
 The net, for every program: connections over TCP, TLS and SSH that a program opens as it opens a file (Basic's `OPEN NET` too), each place asked about first, and on them IRC, Term for BBSes and other computers, and the Browser's SFTP and FTP uploads; on the web page through the server's relay. Rewinding with F8, saved states on the web page, copy and paste with the computer, themes for NovaOS, Paint as Deluxe Paint with the Atari ST's and the Amiga's pictures, the old computers' archives and disks, a Map Editor for levels, three games, a server drive the web page writes to, and New App: a Basic app or an assembler app to start from, in NovaOS and in the editor.

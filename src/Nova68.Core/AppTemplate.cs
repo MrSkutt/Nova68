@@ -1,7 +1,8 @@
 namespace Nova68.Core;
 
 /// <summary>
-/// New App: an app to start from, made from the templates in the drive's <c>system/templates</c>, as
+/// What New makes, from the templates in the drive's <c>system/templates</c>: a Basic program, an
+/// assembler source, a form (<see cref="Read"/>), and New App, an app to start from, made from them as
 /// NovaOS's New → Basic App and New → Assembler App make it. A folder of its own named as the app, its
 /// files named as it (<c>name.bas</c> and its form <c>name.form</c>, or <c>name.s</c>), each
 /// <c>{name}</c> in them the app's name, and its window's title the name too. It runs as it is: built,
@@ -10,6 +11,7 @@ namespace Nova68.Core;
 public static class AppTemplate
 {
     public const string BasicSource = "Basic App.bas", BasicForm = "Basic App.form", AssemblerSource = "Assembler App.s";
+    public const string BasicProgram = "Basic Program.bas", AssemblerProgram = "Assembler Source.s", EmptyForm = "Form.form";
     private const string Mark = "{name}", Title = "Untitled App";
 
     /// <summary>The templates: HD/system/templates beside Nova 68 or in a folder above it, or null.</summary>
@@ -21,6 +23,15 @@ public static class AppTemplate
             if (File.Exists(Path.Combine(templates, BasicSource))) return templates;
         }
         return null;
+    }
+
+    /// <summary>The template <paramref name="file"/> as a text, each {name} <paramref name="name"/>, or null
+    /// if the templates are not there.</summary>
+    public static string? Read(string file, string name = "untitled")
+    {
+        if (Find() is not { } templates) return null;
+        try { return File.ReadAllText(Path.Combine(templates, file)).Replace("\r\n", "\n").Replace(Mark, name); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 
     /// <summary>Why <paramref name="name"/> cannot be an app's name, or null if it can: a file's name
