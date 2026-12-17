@@ -100,6 +100,7 @@ buttons:    ds.w    1
 rbutton:    ds.w    1                           ; the right button, as it was
 ctx_held:   ds.w    1                           ; a menu at the pointer opened by a button held: 2 the right, 1 Ctrl+click
 ctx_items:  ds.l    1                           ; its items
+unopened:   ds.l    1                           ; the app window being opened: drawn without it until EV_OPEN
 ctx_app:    ds.w    1                           ; its items an app's (APP_POPUP): given to it
 hist_tmp:   ds.b    PATH_MAX                    ; (a folder window's path, kept a moment)
 fclip_has:  ds.w    1                           ; a file cut or copied, to be pasted:

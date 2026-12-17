@@ -89,7 +89,7 @@ NovaOS calls the event routine with D0 = what happened, D1, D2 and D3 its values
 
 | D0 | What happened | D1, D2 |
 | --- | --- | --- |
-| `EV_OPEN` (0) | Its window opened | D1 = 1 when NovaOS starts again with it, what it kept back in its `APP_KEEP`; D2 = NovaOS's information (below) |
+| `EV_OPEN` (0) | Its window opened: the first event it is given, before its first `EV_DRAW` | D1 = 1 when NovaOS starts again with it, what it kept back in its `APP_KEEP`; D2 = NovaOS's information (below) |
 | `EV_DRAW` (1) | Draw your contents | Their width, height |
 | `EV_PRESS` (2) | Pressed in its contents | x, y in them; D3 = the keys held (`MOD_SHIFT`, `MOD_CTRL`, `MOD_ALT`, `MOD_CMD`) and `MOD_DOUBLE` for a double-click's second click; `MOD_RIGHT` for the right button or a Ctrl+click (with `APPF_RIGHT`) |
 | `EV_KEY` (3) | With its window in front: a character typed, or a key pressed | D1 = the character (Unicode), or 0 and D2 = the key (`KEY_…`); D3 = the keys held. Cmd+W and Cmd+M stay NovaOS's |

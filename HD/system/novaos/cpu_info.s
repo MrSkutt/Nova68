@@ -239,7 +239,7 @@ put_keep:
         rts
 
 ; App window A3's contents: the window's white (unless the app fills them: APPF_FILLS), then what
-; the app draws
+; the app draws (not before it is opened: an app is given EV_OPEN before it draws)
 render_app:
         movem.l d0-d4,-(sp)
         moveq   #1,d0
@@ -248,6 +248,13 @@ render_app:
         subq.w  #2,d2
         move.w  W_H(a3),d3
         sub.w   #TITLE_H+1,d3
+        cmp.l   unopened,a3
+        bne.s   .opened
+        moveq   #C_WHITE,d4                     ; (white until then)
+        bsr     fill_rect
+        movem.l (sp)+,d0-d4
+        rts
+.opened:
         move.l  d0,d4
         bsr     app_flags
         exg     d0,d4
