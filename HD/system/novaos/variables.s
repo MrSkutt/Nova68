@@ -247,6 +247,8 @@ build_src:  ds.b    PATH_MAX                    ; the source built last (from th
         even
 build_msg:  ds.b    HOST_BUILD_SIZE             ; its errors: the line.l, then the text
 file_buf:   ds.b    PATH_MAX+2
+about_build:
+            ds.b    64                          ; the host's build, as the About box shows it
         even
 wins:       ds.b    MAX_WIN*W_SIZE
 cfg_buf:    ds.b    CFG_SIZE

@@ -488,7 +488,7 @@ open_panel:
         addq.w  #1,d0
         cmp.w   #MAX_WIN,d0
         blo.s   .find
-        bsr     free_window
+        jsr     free_window                     ; (far: rmac cannot bsr.l)
         bmi.s   .done
         jsr     win_ptr
         move.w  #1,W_FLAGS(a0)

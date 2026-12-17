@@ -301,6 +301,8 @@ about_lines:
         dc.w    0
         dc.l    txt_a3
         dc.w    0
+        dc.l    about_build                     ; (the host's: HOST_BUILD)
+        dc.w    0
         dc.l    0
 
 ; the extensions and their icons: "name",0, the icon

@@ -103,15 +103,21 @@ public static partial class Program
     {
         var root = Path.Combine(Examples, Server);
         if (Directory.Exists(root)) Directory.Delete(root, recursive: true);      // (one this browser made itself: the server's wins)
-        s_server = new ServerFolder(root, url, FetchSync, SendToServer, "relay/drive/") { Writable = write == "yes" };
+        s_server = new ServerFolder(root, url, FetchSync, SendToServer, "relay/drive/") { Writable = write == "yes", Told = DriveSay };
+        ServerWritable(write == "yes", write == "password");
         s_server.Fetch(root);
     }
 
-    /// <summary>The server's drive written from now on (its password given), or no longer.</summary>
+    /// <summary>The server's drive written from now on (its password given), or no longer (<paramref name="password"/>:
+    /// one may be given).</summary>
     [JSExport]
-    public static void ServerWritable(bool on)
+    public static void ServerWritable(bool on, bool password)
     {
-        if (s_server is not null) s_server.Writable = on;
+        if (s_server is null) return;
+        s_server.Writable = on;
+        s_server.ReadOnlyWhy = on ? null : password
+            ? "The Server folder is read only until its password is given: Your drive, under the machine."
+            : "The Server folder is read only on this server (its owner lets the page write there with NOVA68_DRIVE_WRITE).";
     }
 
     // A change to the server's drive, waited for: the page answers its status in its first two bytes
@@ -573,6 +579,10 @@ public static partial class Program
     [JSImport("driveSend", "main.js")]
     [return: JSMarshalAs<JSType.Array<JSType.Number>>]
     private static partial byte[] DriveSend(string method, string url, [JSMarshalAs<JSType.MemoryView>] Span<byte> body);
+
+    /// <summary>Said under the machine: why a change to the server's drive was not made.</summary>
+    [JSImport("driveSay", "main.js")]
+    private static partial void DriveSay(string text);
 
     /// <summary>Something of the drive IndexedDB no longer needs to keep.</summary>
     [JSImport("forget", "main.js")]

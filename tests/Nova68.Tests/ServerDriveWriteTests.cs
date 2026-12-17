@@ -167,6 +167,18 @@ public class ServerDriveWriteTests
     }
 
     [Fact]
+    public void The_host_tells_its_build_release_and_commit()
+    {
+        using var m = new Machine();
+        Assert.Matches(@"^Nova 68 \d+\.\d+\.\d+( \([0-9a-f]{7}\))?$", m.Host.BuildText);
+        m.Host.BuildText = "Nova 68 0.7.0 (5544f5e)";
+        var length = Command(m, HostInterface.CmdBuildInfo, 0x300000, 64);
+        Assert.Equal("Nova 68 0.7.0 (5544f5e)", Encoding.UTF8.GetString(m.Bus.Ram, 0x300000, length));
+        var assembly = typeof(HostInterface).Assembly;
+        Assert.StartsWith("Nova 68 ", HostInterface.BuildOf(assembly));
+    }
+
+    [Fact]
     public async Task What_the_machine_saves_makes_moves_copies_and_deletes_in_the_Server_folder_is_done_on_the_server()
     {
         var top = Path.Combine(Path.GetTempPath(), $"nova68-server-{Guid.NewGuid():N}");
@@ -192,7 +204,8 @@ public class ServerDriveWriteTests
             m.Host.Mount(drive);
             m.Reset();
             var listings = new Listings(served);
-            var folder = new ServerFolder(Path.Combine(drive, "Server"), "drive/", listings.Get, SendToRelay) { Fresh = TimeSpan.Zero, Writable = true };
+            var told = new List<string>();
+            var folder = new ServerFolder(Path.Combine(drive, "Server"), "drive/", listings.Get, SendToRelay) { Fresh = TimeSpan.Zero, Writable = true, Told = told.Add };
             m.Host.Remote = folder;
             string There(params string[] parts) => File.ReadAllText(Path.Combine([served, .. parts]));
 
@@ -229,8 +242,10 @@ public class ServerDriveWriteTests
 
             // Refused there (the password no longer right): the machine is told, and the next listing is the server's
             password = "wrong";
+            Assert.Empty(told);
             Assert.Equal(HostInterface.ErrAccess, Save(m, "/Server/refused.txt", "no"));
             Assert.False(File.Exists(Path.Combine(served, "refused.txt")));
+            Assert.Equal("The server's drive did not take /Server/refused.txt: the password, please.", told[^1]);   // (said under the machine)
             Thread.Sleep(2100);
             Assert.Equal(["Music/", "New/"], Listing(m, "/Server"));
             Assert.Equal(HostInterface.ErrAccess, Command(m, HostInterface.CmdDelete, "/Server/Music"));
@@ -238,7 +253,10 @@ public class ServerDriveWriteTests
 
             // Not writable (no password given): refused here, the server not asked
             folder.Writable = false;
+            folder.ReadOnlyWhy = "read only";
+            told.Clear();
             Assert.Equal(HostInterface.ErrAccess, Command(m, HostInterface.CmdMakeDir, "/Server/Other"));
+            Assert.Equal(["read only"], told);
         }
         finally { Directory.Delete(top, true); }
     }

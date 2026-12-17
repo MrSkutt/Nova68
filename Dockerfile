@@ -12,7 +12,9 @@ RUN apt-get update \
  && dotnet workload install wasm-tools
 WORKDIR /src
 COPY . .
-RUN dotnet publish src/Nova68.Web -c Release -o /out
+# The commit it is built from (the workflow gives it: .git is not copied), shown in NovaOS's About box
+ARG SOURCE_REVISION=
+RUN dotnet publish src/Nova68.Web -c Release -o /out -p:SourceRevisionId=$SOURCE_REVISION
 
 # The relay (programs in the page connect to other computers through the server), for the image's
 # own platform: built on the building computer's, a self-contained program for Alpine's musl

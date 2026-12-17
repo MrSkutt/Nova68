@@ -924,7 +924,7 @@ my_number:
         and.l   #$FFFF,d7
         rts
 
-; The About box: NovaOS's star, its name and an OK button
+; The About box: NovaOS's star, its name, the host's build and an OK button
 render_about:
         movem.l d0-d4/a0,-(sp)
         moveq   #0,d0
@@ -987,25 +987,33 @@ open_about:
         cmp.w   #KIND_ABOUT,W_KIND(a1)
         bne.s   .next
         bsr     to_front
-        bra.s   .done
+        bra     .done
 .next:  lea     W_SIZE(a1),a1
         addq.w  #1,d0
         cmp.w   #MAX_WIN,d0
         blo.s   .find
         bsr     free_window
-        bmi.s   .done
+        bmi     .done
         bsr     win_ptr
         move.w  #1,W_FLAGS(a0)
         move.w  #KIND_ABOUT,W_KIND(a0)
         clr.b   W_PATH(a0)
-        move.w  #260,W_W(a0)
-        move.w  #200,W_H(a0)
+        clr.b   about_build                     ; the host's build, as it says (none: an older host)
+        move.l  #about_build,HOST+HOST_ARG0
+        moveq   #64,d1
+        move.l  d1,HOST+HOST_ARG1
+        move.l  #HOST_BUILDINFO,HOST+HOST_CMD
+        tst.l   HOST+HOST_RESULT
+        bpl.s   .built
+        clr.b   about_build
+.built: move.w  #260,W_W(a0)
+        move.w  #214,W_H(a0)
         move.w  scr_w,d1
         sub.w   #260,d1
         asr.w   #1,d1
         move.w  d1,W_X(a0)
         move.w  scr_h,d1
-        sub.w   #200,d1
+        sub.w   #214,d1
         asr.w   #1,d1
         move.w  d1,W_Y(a0)
         clr.w   W_PRESSED(a0)

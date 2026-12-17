@@ -491,6 +491,9 @@ HOST_PICREAD    equ     43              ; ARG0 = a picture of the Atari ST's or 
                                         ;   much as fits), its whole length; ERR_NOT_PICTURE if it is none.
                                         ;   ARG3 = 1: an .n68i of its own palette (and a CRNG block of
                                         ;   its colour cycling) if it has one, else the PNG
+HOST_BUILDINFO  equ     47              ; ARG0 = a buffer, ARG1 = its size → the length of what is in it: the
+                                        ;   host's build, "Nova 68 0.7.0 (5544f5e)" (its release, the commit
+                                        ;   it was built from), UTF-8, ending with 0
 HOST_NETSIZE    equ     46              ; ARG0 = a connection's handle, ARG1 = columns, ARG2 = rows → 0: the
                                         ;   terminal's new size told the other end (an ssh:// session's)
 HOST_NETPUT     equ     45              ; ARG0 = an FTP folder's address (NET_URL bytes), ARG1 = a buffer,

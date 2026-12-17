@@ -240,6 +240,9 @@ function driveSend(method, url, view) {
   return out;
 }
 
+// Why a change there was not made, said under the machine
+function driveSay(text) { say(text, true); }
+
 // The panel's part for it: whether it is written, and the password to give
 function showServerDrive(write) {
   $('server-drive').hidden = false;
@@ -261,14 +264,14 @@ $('server-ask').addEventListener('close', async () => {
     return;
   }
   try { localStorage.setItem('nova68.drive', password); } catch { }
-  nova.ServerWritable(true);
+  nova.ServerWritable(true, true);
   showServerDrive('yes');
   say('The Server folder can be written now: what is saved there is the server\'s, for everyone who opens the page.');
   focusScreen();
 });
 $('server-lock').addEventListener('click', () => {
   try { localStorage.removeItem('nova68.drive'); } catch { }
-  nova.ServerWritable(false);
+  nova.ServerWritable(false, true);
   showServerDrive('password');
 });
 
@@ -354,7 +357,7 @@ function fetchSync(url, listing) {
 // ── Start ────────────────────────────────────────────────────────
 
 const { setModuleImports, getAssemblyExports, getConfig } = await dotnet.create();
-setModuleImports('main.js', { show, audio: sound, crt: programCrt, frame: programFrame, pointer, keep, forget, fetchSync, driveSend,
+setModuleImports('main.js', { show, audio: sound, crt: programCrt, frame: programFrame, pointer, keep, forget, fetchSync, driveSend, driveSay,
   linkOpen, linkSend, linkClose, askNet, keepNet, clipboardOut });
 const nova = (await getAssemblyExports(getConfig().mainAssemblyName)).Nova68.Web.Program;
 // The drive comes as .dat, a zip with every byte XOR $68: a firewall or web filter on the way (at
