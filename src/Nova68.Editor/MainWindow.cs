@@ -170,6 +170,7 @@ public sealed class MainWindow : Window
 
         var grid = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto") };
         var menu = _menu = Menu();
+        FillRecent();
         AddHandler(KeyDownEvent, DevpacKey, RoutingStrategies.Tunnel);
         AddHandler(TextInputEvent, (_, e) => { if (_swallowText) e.Handled = true; }, RoutingStrategies.Tunnel);
         var toolbar = Toolbar();
@@ -250,16 +251,113 @@ public sealed class MainWindow : Window
         foreach (var b in _stepButtons) b.IsEnabled = debugging && _paused;
     }
 
-    private MenuItem Item(string header, Action run, Key key = Key.None, KeyModifiers mods = KeyModifiers.None)
+    // (bind false: its keys only shown, the editor's own key handler taking them before the text does)
+    private MenuItem Item(string header, Action run, Key key = Key.None, KeyModifiers mods = KeyModifiers.None, bool bind = true)
     {
         var item = new MenuItem { Header = header, Command = new Command(run) };
         if (key != Key.None)
         {
             var gesture = new KeyGesture(key, mods);
             item.InputGesture = gesture;
-            KeyBindings.Add(new KeyBinding { Gesture = gesture, Command = item.Command });
+            if (bind) KeyBindings.Add(new KeyBinding { Gesture = gesture, Command = item.Command });
         }
         return item;
+    }
+
+    // ── Open Recent ──────────────────────────────────────────────────
+
+    private readonly MenuItem _recent = new() { Header = "Open _Recent" };
+    private const int RecentMax = 12;
+
+    // The file or folder at the top of its list (once), the menu made again, kept
+    private void Remember(List<string> list, string path)
+    {
+        list.Remove(path);
+        list.Insert(0, path);
+        if (list.Count > RecentMax) list.RemoveRange(RecentMax, list.Count - RecentMax);
+        FillRecent();
+        _settings.Save();
+    }
+
+    // File → Open Recent: the files opened last, the project folders, and Clear Recent
+    private void FillRecent()
+    {
+        static string Plain(string s) => s.Replace("_", "__");   // (a menu's _ marks its key)
+        string Where(string path) => System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(path)) ?? "";
+        _recent.Items.Clear();
+        foreach (var file in _settings.RecentFiles)
+        {
+            var f = file;
+            _recent.Items.Add(new MenuItem
+            {
+                Header = Plain($"{System.IO.Path.GetFileName(f)}   ({Where(f)})"),
+                Command = new Command(() =>
+                {
+                    if (File.Exists(f)) Open(f);
+                    else Gone(_settings.RecentFiles, f);
+                }),
+            });
+        }
+        if (_settings.RecentFiles.Count > 0 && _settings.RecentFolders.Count > 0) _recent.Items.Add(new Separator());
+        foreach (var folder in _settings.RecentFolders)
+        {
+            var d = folder;
+            _recent.Items.Add(new MenuItem
+            {
+                Header = Plain($"{System.IO.Path.GetFileName(d.TrimEnd('/', '\\'))}/   ({Where(d.TrimEnd('/', '\\'))}), as the project"),
+                Command = new Command(() =>
+                {
+                    if (Directory.Exists(d)) ShowFolder(d);
+                    else Gone(_settings.RecentFolders, d);
+                }),
+            });
+        }
+        if (_recent.Items.Count > 0)
+        {
+            _recent.Items.Add(new Separator());
+            _recent.Items.Add(new MenuItem
+            {
+                Header = "_Clear Recent",
+                Command = new Command(() =>
+                {
+                    _settings.RecentFiles.Clear();
+                    _settings.RecentFolders.Clear();
+                    FillRecent();
+                    _settings.Save();
+                }),
+            });
+        }
+        _recent.IsEnabled = _recent.Items.Count > 0;
+    }
+
+    private void Gone(List<string> list, string path)
+    {
+        AddMessage($"{path} is not there any more: taken out of Open Recent.", Msg.Dim);
+        list.Remove(path);
+        FillRecent();
+        _settings.Save();
+    }
+
+    // ── Lines moved and duplicated (LineEdits) ───────────────────────
+
+    private bool InText() => Active?.Editor.TextArea.IsKeyboardFocusWithin == true;
+
+    private void MoveLines(int direction)
+    {
+        if (Active?.Editor is not { } ed) return;
+        if (LineEdits.Move(ed.Document, ed.SelectionStart, ed.SelectionLength, direction) is not var (start, length)) return;
+        if (length > 0) ed.Select(start, length);
+        else ed.CaretOffset = start;
+        ed.TextArea.Caret.BringCaretToView();
+    }
+
+    private void DuplicateLines()
+    {
+        if (Active?.Editor is not { } ed) return;
+        var (start, length) = LineEdits.Duplicate(ed.Document, ed.SelectionStart, ed.SelectionLength);
+        if (length > 0) ed.Select(start, length);
+        else ed.CaretOffset = start;
+        ed.TextArea.Caret.BringCaretToView();
     }
 
     private Menu Menu()
@@ -299,6 +397,7 @@ public sealed class MainWindow : Window
                         Item("New Basic App…", () => _ = NewApp(basic: true)),
                         Item("New Assembler App…", () => _ = NewApp(basic: false)),
                         Item("_Open…", () => _ = OpenDialog(), Key.O, _cmd),
+                        _recent,
                         Item("Open _Folder…", () => _ = OpenFolderDialog(), Key.O, _cmd | KeyModifiers.Shift),
                         Item("Close F_older", CloseFolder),
                         examples,
@@ -322,6 +421,9 @@ public sealed class MainWindow : Window
                         Item("_Redo", () => Active?.Editor.Redo(), Key.Z, shift),
                         new Separator(),
                         Item("_Comment Lines", ToggleComment, Key.Oem2, _cmd),
+                        Item("Move Line _Up", () => MoveLines(-1), Key.Up, KeyModifiers.Alt, bind: false),
+                        Item("Move Line Do_wn", () => MoveLines(1), Key.Down, KeyModifiers.Alt, bind: false),
+                        Item("_Duplicate", DuplicateLines, Key.D, _cmd, bind: false),
                         new Separator(),
                         Item("_Find…", () => Find(false), Key.F, _cmd),
                         Item("_Replace…", () => Find(true), OperatingSystem.IsMacOS() ? Key.F : Key.H, OperatingSystem.IsMacOS() ? _cmd | KeyModifiers.Alt : _cmd),
@@ -458,6 +560,8 @@ public sealed class MainWindow : Window
               {cmd}+F / {cmd}+G     find / find the next
               {cmd}+Shift+F       find in all the project's files
               {cmd}+/             comment lines out, or in again
+              Alt+Up / Alt+Down  move the lines up / down
+              {cmd}+D             duplicate the line or the selection
               {cmd}+L             go to a line
               {cmd}+Shift+L       go to a label (letters choose)
               {cmd}+click, F12     where the name is made
@@ -805,6 +909,7 @@ public sealed class MainWindow : Window
             // Replace an untouched empty tab
             if (_docs is [{ Path: null, Dirty: false } only]) RemoveDoc(only);
             AddDocument(path, text);
+            Remember(_settings.RecentFiles, path);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -855,6 +960,7 @@ public sealed class MainWindow : Window
         if (file?.TryGetLocalPath() is not { } path) return false;
         doc.Path = path;
         doc.Basic = IsBasic(path);
+        Remember(_settings.RecentFiles, System.IO.Path.GetFullPath(path));
         if (doc.Editor.TextArea.TextView.LineTransformers.OfType<AsmColorizer>().FirstOrDefault() is { } colorizer)
         {
             colorizer.Tokenize = doc.Basic ? BasicSyntax.Tokenize : AsmSyntax.Tokenize;
@@ -944,6 +1050,9 @@ public sealed class MainWindow : Window
             (alt, Key.T) => () => InEditor(EditingCommands.MoveToDocumentStart),
             (alt, Key.B) => () => InEditor(EditingCommands.MoveToDocumentEnd),
             (KeyModifiers.Control, Key.Y) when OperatingSystem.IsMacOS() => () => InEditor(AvaloniaEditCommands.DeleteLine),
+            (alt, Key.Up) when InText() => () => MoveLines(-1),
+            (alt, Key.Down) when InText() => () => MoveLines(1),
+            _ when mods == _cmd && e.Key == Key.D && InText() => DuplicateLines,
             // Cmd+/ where / is not the key the menu knows (Key.Oem2): Shift+7 on a Swedish keyboard, and others
             _ when e.Key != Key.Oem2 && (mods & ~KeyModifiers.Shift) == _cmd
                 && (e.KeySymbol == "/" || (mods == (_cmd | KeyModifiers.Shift) && e.Key == Key.D7)) => ToggleComment,
@@ -1505,6 +1614,7 @@ public sealed class MainWindow : Window
 
     private void ShowFolder(string folder)
     {
+        Remember(_settings.RecentFolders, System.IO.Path.GetFullPath(folder));
         _project.Show(folder);
         _project.IsVisible = true;
         _projectGrid.ColumnDefinitions[0].Width = new GridLength(Math.Max(140, _settings.ProjectWidth));
