@@ -55,7 +55,6 @@ public sealed record DriveOptions
 /// </summary>
 internal sealed class DriveService(DriveOptions? options, Action<string> log)
 {
-    private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
 
     public async Task Handle(RelayServer.Request request, NetworkStream stream, string visitor, IReadOnlyList<string>? origins)
     {
@@ -143,6 +142,11 @@ internal sealed class DriveService(DriveOptions? options, Action<string> log)
         {
             log($"{visitor}: drive: /{rest}: {e.Message}");
             await Answer(stream, "500 Internal Server Error", "{\"error\":\"the server could not\"}");
+        }
+        catch (Exception e)                             // (anything else answered too: never a connection just closed)
+        {
+            log($"{visitor}: drive: /{rest}: {e.GetType().Name}: {e.Message}");
+            await Answer(stream, "500 Internal Server Error", "{\"error\":\"the server went wrong\"}");
         }
     }
 
@@ -236,17 +240,22 @@ internal sealed class DriveService(DriveOptions? options, Action<string> log)
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { }
     }
 
-    private static string Entry(string full)
+    // (written by hand: the relay is published trimmed, where System.Text.Json cannot serialize by reflection)
+    public static string Entry(string full)
     {
         var isDir = Directory.Exists(full);
         var info = isDir ? (FileSystemInfo)new DirectoryInfo(full) : new FileInfo(full);
-        return JsonSerializer.Serialize(new
+        using var buffer = new MemoryStream();
+        using (var json = new Utf8JsonWriter(buffer))
         {
-            name = info.Name + (isDir ? "/" : ""),
-            size = isDir ? 0 : ((FileInfo)info).Length,
-            mod_time = info.LastWriteTimeUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffffffZ", CultureInfo.InvariantCulture),
-            is_dir = isDir,
-        }, Json);
+            json.WriteStartObject();
+            json.WriteString("name", info.Name + (isDir ? "/" : ""));
+            json.WriteNumber("size", isDir ? 0 : ((FileInfo)info).Length);
+            json.WriteString("mod_time", info.LastWriteTimeUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffffffZ", CultureInfo.InvariantCulture));
+            json.WriteBoolean("is_dir", isDir);
+            json.WriteEndObject();
+        }
+        return Encoding.UTF8.GetString(buffer.ToArray());
     }
 
     private static async Task Answer(Stream stream, string status, string json)
