@@ -24,6 +24,8 @@
     apps/stardust_icon.bin   Stardust's
     apps/pulsar_icon.bin     Pulsar's
     apps/comettrail_icon.bin Comet Trail's
+    apps/constellations_icon.bin   Constellations', and apps/constellations_cards.bin its 20 cards'
+                                   pictures (32 × 32 each)
     apps/todo_icon.bin       To Do's
     apps/calendar_icon.bin   the calendar's
     apps/printer_icon.bin    the printer's
@@ -580,6 +582,162 @@ def icon_comettrail():
     p.put(26, 19, 'snow')
     return p.outline()
 
+def icon_constellations():
+    """Constellations, a game: a night sky, a constellation's stars joined by lines, a card turned."""
+    p = Pic(32, 32)
+    p.rrect(2, 2, 28, 28, 3, 'black')
+    stars = [(6, 9), (11, 15), (16, 10), (21, 16), (26, 8)]
+    for a, b in zip(stars, stars[1:]): p.line(*a, *b, cube(1, 2, 3))
+    for (x, y) in stars:
+        p.put(x, y, 'snow'); p.put(x - 1, y, cube(3, 4, 4)); p.put(x + 1, y, cube(3, 4, 4))
+        p.put(x, y - 1, cube(3, 4, 4)); p.put(x, y + 1, cube(3, 4, 4))
+    p.rrect(15, 19, 11, 11, 2, cube(1, 2, 4))
+    p.rrect(16, 20, 9, 9, 1, cube(0, 1, 3))
+    p.put(20, 24, 'snow'); p.line(18, 24, 22, 24, cube(3, 4, 4)); p.line(20, 22, 20, 26, cube(3, 4, 4))
+    return p.outline()
+
+def cube(r, g, b): return CUBE + r * 30 + g * 5 + b
+
+def constellation_cards():
+    """Constellations' cards: 20 pictures of the sky and what goes into it, 32 × 32, 0 see-through."""
+    import math
+    cards = []
+    def new(): return Pic(32, 32)
+    # 1 the Sun
+    p = new()
+    for k in range(8):
+        a = k * math.pi / 4
+        p.line(16 + 10 * math.cos(a), 16 + 10 * math.sin(a), 16 + 14 * math.cos(a), 16 + 14 * math.sin(a), cube(5, 4, 0))
+    p.disc(16, 16, 8.5, cube(5, 5, 0)); p.disc(14, 14, 3, cube(5, 5, 3)); cards.append(p)
+    # 2 a crescent Moon
+    p = new(); p.disc(16, 16, 12, cube(5, 5, 3)); p.disc(22, 12, 10.5, 0); p.disc(11, 19, 1.5, cube(4, 4, 2)); cards.append(p)
+    # 3 the Earth
+    p = new(); p.disc(16, 16, 12, cube(1, 3, 4))
+    for (x, y, r) in ((11, 11, 4), (14, 9, 3), (20, 20, 5), (22, 17, 3), (9, 20, 2)): p.disc(x, y, r, cube(1, 4, 1))
+    p.line(8, 14, 14, 14, 'snow'); p.line(18, 10, 24, 10, 'snow'); cards.append(p)
+    # 4 a ringed planet
+    p = new()
+    def ring(front):
+        for k in range(200):
+            a = k * math.pi / 100
+            if (math.sin(a) > 0) == front:
+                for d in (0, 0.8):
+                    p.put(16 + (14.5 - d) * math.cos(a), 16 + (4.5 - d / 3) * math.sin(a), cube(4, 3, 2))
+    ring(False); p.disc(16, 16, 8, cube(5, 4, 2)); p.line(9, 14, 23, 14, cube(4, 3, 1)); ring(True); cards.append(p)
+    # 5 the red planet
+    p = new(); p.disc(16, 16, 11, cube(5, 2, 0))
+    for (x, y, r) in ((12, 18, 3), (20, 13, 2), (19, 21, 2)): p.disc(x, y, r, cube(3, 1, 0))
+    p.disc(16, 6, 2.5, 'snow'); cards.append(p)
+    # 6 a comet
+    p = new()
+    for k in range(17, -1, -1):
+        c = (cube(5, 5, 2), cube(4, 4, 3), cube(3, 3, 4), cube(2, 2, 4))[min(3, k // 5)]
+        p.disc(23 - k * 1.1, 9 + k * 1.1, 4.6 - k * 0.12, c)
+    p.disc(23, 9, 4.5, cube(5, 5, 3)); p.disc(23, 9, 2.5, 'snow'); cards.append(p)
+    # 7 a rocket
+    p = new()
+    p.poly([(16, 2), (21, 10), (21, 23), (11, 23), (11, 10)], 'snow')
+    p.poly([(16, 2), (20, 8), (12, 8)], cube(5, 1, 0))
+    p.disc(16, 13, 2.5, cube(1, 3, 4))
+    p.poly([(11, 17), (6, 25), (11, 23)], cube(5, 1, 0)); p.poly([(21, 17), (26, 25), (21, 23)], cube(5, 1, 0))
+    p.poly([(12, 24), (20, 24), (16, 31)], cube(5, 3, 0)); p.poly([(14, 24), (18, 24), (16, 28)], cube(5, 5, 1)); cards.append(p)
+    # 8 a flying saucer
+    p = new(); p.disc(16, 13, 6, cube(2, 5, 3)); p.disc(14, 11, 2, cube(4, 5, 4))
+    for y in range(15, 21):
+        w = 14 - abs(y - 17) * 2
+        p.line(16 - w, y, 16 + w, y, cube(3, 3, 3) if y < 18 else cube(2, 2, 2))
+    for x in (7, 12, 17, 22): p.put(x + 1, 18, cube(5, 5, 0))
+    p.line(10, 21, 7, 25, cube(3, 3, 3)); p.line(22, 21, 25, 25, cube(3, 3, 3)); cards.append(p)
+    # 9 a satellite
+    p = new(); p.rect(13, 12, 6, 8, cube(5, 4, 1)); p.rect(14, 13, 2, 6, cube(5, 5, 3))
+    for x0 in (2, 21):
+        p.rect(x0, 13, 9, 6, cube(1, 2, 4))
+        for x in range(x0 + 2, x0 + 9, 3): p.line(x, 13, x, 18, cube(2, 3, 4))
+    p.line(11, 16, 13, 16, cube(3, 3, 3)); p.line(19, 16, 21, 16, cube(3, 3, 3))
+    p.line(16, 12, 16, 7, cube(3, 3, 3)); p.disc(16, 6, 1.5, cube(5, 5, 4)); cards.append(p)
+    # 10 a spacesuit's helmet
+    p = new(); p.disc(16, 16, 12, 'snow'); p.rrect(8, 10, 16, 11, 4, cube(5, 4, 0))
+    p.line(11, 12, 14, 12, cube(5, 5, 3)); p.line(10, 13, 11, 13, cube(5, 5, 3))
+    p.rect(10, 27, 12, 3, cube(3, 3, 3)); cards.append(p)
+    # 11 a star
+    p = new()
+    pts = []
+    for k in range(10):
+        a = -math.pi / 2 + k * math.pi / 5
+        r = 14 if k % 2 == 0 else 6
+        pts.append((16 + r * math.cos(a), 17 + r * math.sin(a)))
+    p.poly(pts, cube(5, 5, 1)); p.disc(16, 17, 3, cube(5, 5, 3)); cards.append(p)
+    # 12 a spiral galaxy
+    p = new()
+    for arm in (0, math.pi):
+        for k in range(120):
+            t = k / 120 * 3.2
+            r = 2 + t * 4
+            x, y = 16 + r * math.cos(t + arm), 16 + r * 0.7 * math.sin(t + arm)
+            p.disc(x, y, max(0.6, 2.2 - t * 0.5), cube(3, 1, 4) if t > 1 else cube(4, 3, 4))
+    p.disc(16, 16, 3, cube(5, 4, 4)); p.disc(16, 16, 1.5, 'snow'); cards.append(p)
+    # 13 a black hole
+    p = new()
+    for k in range(240):
+        a = k * math.pi / 120
+        for d in (0, 1, 2):
+            p.put(16 + (13 - d) * math.cos(a), 16 + (6 - d / 2) * math.sin(a), (cube(5, 3, 0), cube(5, 4, 1), cube(4, 2, 0))[d])
+    p.disc(16, 16, 6.5, cube(0, 0, 0)); p.disc(16, 16, 7.5, cube(0, 0, 0))
+    for k in range(120):
+        a = k * math.pi / 60
+        if math.sin(a) > 0.2: p.put(16 + 13 * math.cos(a), 16 + 6 * math.sin(a), cube(5, 3, 0))
+    cards.append(p)
+    # 14 an asteroid
+    p = new()
+    p.poly([(8, 9), (15, 4), (24, 7), (28, 15), (25, 24), (16, 28), (7, 24), (4, 16)], 'metal3')
+    p.poly([(10, 10), (15, 6), (22, 8), (14, 13)], 'metal2')
+    for (x, y, r) in ((19, 17, 3), (11, 20, 2), (22, 23, 1.5)):
+        p.disc(x, y, r, 'metal4'); p.disc(x - 0.6, y - 0.6, r - 1, 'metal3')
+    cards.append(p)
+    # 15 a telescope
+    p = new()
+    for k in range(5): p.line(6, 18 - k, 24, 8 - k, cube(4, 4, 4) if k else cube(2, 2, 3))
+    p.rect(23, 3, 4, 7, cube(1, 2, 4)); p.line(14, 15, 9, 29, cube(3, 2, 1)); p.line(15, 15, 15, 29, cube(3, 2, 1))
+    p.line(16, 15, 21, 29, cube(3, 2, 1)); p.disc(15, 15, 2, cube(3, 3, 3)); cards.append(p)
+    # 16 a visitor from far away
+    p = new()
+    p.poly([(16, 3), (25, 8), (27, 16), (21, 27), (16, 29), (11, 27), (5, 16), (7, 8)], cube(2, 5, 1))
+    p.poly([(8, 13), (14, 15), (13, 20), (9, 18)], cube(0, 0, 0)); p.poly([(24, 13), (18, 15), (19, 20), (23, 18)], cube(0, 0, 0))
+    p.put(10, 15, 'snow'); p.put(22, 15, 'snow'); p.line(14, 24, 18, 24, cube(1, 3, 0)); cards.append(p)
+    # 17 a shooting star
+    p = new()
+    for k in range(18):
+        c = (cube(5, 5, 3), cube(4, 4, 4), cube(3, 3, 4), cube(2, 2, 4))[min(3, k // 5)]
+        p.line(20 - k, 12 + k, 20 - k, 12 + k + 1, c); p.put(21 - k, 12 + k, c)
+    pts = []
+    for k in range(10):
+        a = -math.pi / 2 + k * math.pi / 5
+        r = 7 if k % 2 == 0 else 3
+        pts.append((22 + r * math.cos(a), 10 + r * math.sin(a)))
+    p.poly(pts, cube(5, 5, 1)); cards.append(p)
+    # 18 a radio dish
+    p = new()
+    for k in range(160):
+        a = math.pi * 0.15 + k / 160 * math.pi * 1.0
+        for d in (0, 1, 2): p.put(16 + (12 - d) * math.cos(a) * 0.95, 12 + (12 - d) * math.sin(a) * 0.6, 'silver' if d < 2 else 'metal3')
+    p.line(5, 14, 27, 10, 'metal3'); p.line(16, 12, 16, 4, 'metal3'); p.disc(16, 4, 1.5, cube(5, 1, 0))
+    p.rect(14, 19, 4, 7, 'metal3'); p.rect(9, 26, 14, 3, 'metal4'); cards.append(p)
+    # 19 a lander on the Moon
+    p = new()
+    p.poly([(11, 8), (21, 8), (24, 13), (21, 18), (11, 18), (8, 13)], cube(5, 4, 1))
+    p.disc(16, 12, 2, cube(1, 2, 3)); p.rect(12, 18, 8, 4, cube(3, 3, 3))
+    p.line(11, 18, 5, 27, cube(3, 3, 3)); p.line(21, 18, 27, 27, cube(3, 3, 3))
+    p.line(3, 27, 7, 27, cube(3, 3, 3)); p.line(25, 27, 29, 27, cube(3, 3, 3)); p.line(16, 22, 16, 25, cube(5, 3, 0))
+    cards.append(p)
+    # 20 a nebula
+    p = new()
+    for (x, y, r, c) in ((11, 13, 7, cube(2, 2, 4)), (20, 11, 6, cube(4, 2, 4)), (17, 19, 8, cube(5, 2, 4)),
+                         (9, 21, 5, cube(3, 2, 4)), (23, 21, 5, cube(2, 3, 4)), (16, 15, 4, cube(5, 4, 4))):
+        p.disc(x, y, r, c)
+    for (x, y) in ((8, 10), (24, 9), (14, 24), (21, 16), (12, 17)): p.put(x, y, 'snow')
+    cards.append(p)
+    return [c.outline() for c in cards]
+
 def icon_todo():
     """To Do, an app: a page, a list of boxes on it, the first two ticked green."""
     p = page()
@@ -911,6 +1069,8 @@ open(os.path.join('apps', 'deepfield_icon.bin'), 'wb').write(icon_deepfield().fl
 open(os.path.join('apps', 'stardust_icon.bin'), 'wb').write(icon_stardust().flat())
 open(os.path.join('apps', 'pulsar_icon.bin'), 'wb').write(icon_pulsar().flat())
 open(os.path.join('apps', 'comettrail_icon.bin'), 'wb').write(icon_comettrail().flat())
+open(os.path.join('apps', 'constellations_icon.bin'), 'wb').write(icon_constellations().flat())
+open(os.path.join('apps', 'constellations_cards.bin'), 'wb').write(b''.join(c.flat() for c in constellation_cards()))
 open(os.path.join('apps', 'todo_icon.bin'), 'wb').write(icon_todo().flat())
 open(os.path.join('apps', 'calendar_icon.bin'), 'wb').write(icon_calendar().flat())
 open(os.path.join('apps', 'printer_icon.bin'), 'wb').write(icon_printer().flat())
