@@ -136,6 +136,28 @@ public sealed class RelayServer(RelayOptions options, TextWriter? log = null) : 
 
     private void Log(string text) => log?.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {text}");
 
+    // An HTTP answer sent, its connection ended gently: no more sent (the page reads the answer to its
+    // end), and what the page still sends read and let go (a body not read, as when a write is
+    // refused) before it closes. Closed with that unread, the computer resets the connection, and the
+    // answer is lost: on Windows, and to Caddy now and then, which then gives the page a 502.
+    private static async Task Finish(TcpClient client)
+    {
+        try
+        {
+            client.Client.Shutdown(SocketShutdown.Send);
+            using var time = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            var buffer = new byte[16384];
+            var stream = client.GetStream();
+            for (long read = 0; read < 64L << 20;)
+            {
+                var n = await stream.ReadAsync(buffer, time.Token);
+                if (n == 0) break;
+                read += n;
+            }
+        }
+        catch (Exception) { }
+    }
+
     private async Task Serve(TcpClient client)
     {
         using var _ = client;
@@ -154,11 +176,13 @@ public sealed class RelayServer(RelayOptions options, TextWriter? log = null) : 
         if (path.Contains("/relay/drive", StringComparison.Ordinal))
         {
             await _drive.Handle(request, stream, request.Visitor(client), options.Origins);
+            await Finish(client);
             return;
         }
         if (request.Method != "GET")
         {
             await Answer(stream, "405 Method Not Allowed", "Not here\n");
+            await Finish(client);
             return;
         }
         if (!path.EndsWith("/relay/connect", StringComparison.Ordinal) && path != "/relay/connect")
@@ -166,11 +190,13 @@ public sealed class RelayServer(RelayOptions options, TextWriter? log = null) : 
             if (path.EndsWith("/relay", StringComparison.Ordinal) || path == "")
                 await Answer(stream, "200 OK", $"Nova 68 relay\n{(options.Connect ? $"ports {options.Ports}" : "connections off")}\n");
             else await Answer(stream, "404 Not Found", "Not here\n");
+            await Finish(client);
             return;
         }
         if (!options.Connect)
         {
             await Answer(stream, "404 Not Found", "Connections are off (NOVA68_RELAY)\n");
+            await Finish(client);
             return;
         }
         if (!request.IsWebSocket(out var key))
