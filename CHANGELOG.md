@@ -26,6 +26,10 @@
 - Comment Lines (Cmd+/, Cmd+Shift+7 on a Swedish keyboard): a `;` before the lines chosen, or taken away when they are all comments already; one step to undo.
 - Go to Definition: Cmd+click a name (Ctrl+click on Windows and Linux), or F12, goes to where it is made: a label (a local one under the label before it), a constant, a macro, a Basic PROC, FUNCTION or label, in the file or, in assembler, in the files it includes and the SDK's (opened in a tab). Go Back (Cmd+[) returns. Go to Label (Shift+Cmd+L) lists the file's labels, constants and PROCs, a few letters typed choosing among them.
 
+### The assembler
+
+- rmac's order: rmac computes an expression from left to right, without precedence (`VID_PALETTE+64*4` is `(VID_PALETTE+64)*4` there, `2+3*4` is 20), and the assembler warns where that gives another value than its own precedence, with how rmac reads it and how to write it for both (`VID_PALETTE+(64*4)`): in the editor as it is typed, *Edit → Add rmac's Brackets* writing them in the lines chosen or the file, and printed by `nova68-asm`, which printed no warnings before. Tested against rmac itself: on 1,800 expressions made at random, each one rmac computes otherwise warned about, its reading as said and the brackets given computing the same there. It replaces `tools/rmac-precedence.py`. The warnings come with errors too now, so the editor shows them while a line elsewhere is wrong.
+
 ## 0.8.0 (preview)
 
 The net, for every program: connections over TCP, TLS and SSH that a program opens as it opens a file (Basic's `OPEN NET` too), each place asked about first, and on them IRC, Term for BBSes and other computers, and the Browser's SFTP and FTP uploads; on the web page through the server's relay. Rewinding with F8, saved states on the web page, copy and paste with the computer, themes for NovaOS, Paint as Deluxe Paint with the Atari ST's and the Amiga's pictures, the old computers' archives and disks, a Map Editor for levels, three games, a server drive the web page writes to, and New App: a Basic app or an assembler app to start from, in NovaOS and in the editor.

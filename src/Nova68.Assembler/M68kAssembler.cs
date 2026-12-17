@@ -26,8 +26,13 @@ public sealed class AssemblerOptions
 
 public sealed record Diagnostic(string File, int Line, string Message)
 {
+    /// <summary>A change to the line that mends it: the text in it to replace, and with what.</summary>
+    public TextFix? Fix { get; init; }
+
     public override string ToString() => Line > 0 ? $"{File}:{Line}: {Message}" : $"{File}: {Message}";
 }
+
+public sealed record TextFix(string Text, string Replacement);
 
 /// <summary>The address of a source line: an offset in the program (from the start of the text section), or an absolute address in raw output.</summary>
 public readonly record struct LineAddress(long Address, string File, int Line);
@@ -222,6 +227,12 @@ internal sealed partial class AsmState(AssemblerOptions options) : IExprContext
     {
         var where = _line.Macro is null ? message : $"{message} (in macro {_line.Macro})";
         _errors.Add(new Diagnostic(_line.File, _line.Line, where));
+    }
+
+    private void Warning(string message, TextFix? fix = null)
+    {
+        var warning = new Diagnostic(_line.File, _line.Line, _line.Macro is null ? message : $"{message} (in macro {_line.Macro})") { Fix = fix };
+        if (!_warnings.Contains(warning)) _warnings.Add(warning);    // (a line's operands may be read more than once)
     }
 
     // ── Lines ────────────────────────────────────────────────────────
@@ -571,8 +582,13 @@ internal sealed partial class AsmState(AssemblerOptions options) : IExprContext
         return _sections[v.Section].Org is { } org ? org + v.N : null;
     }
 
-    internal Expr ParseExpr(string text) =>
-        Expression.Parse(text, Qualify, _star ?? new Value(_sec.Loc, _sec.Index));
+    internal Expr ParseExpr(string text)
+    {
+        var e = Expression.Parse(text, Qualify, _star ?? new Value(_sec.Loc, _sec.Index), out var rmac);
+        if (rmac is var (reads, write))
+            Warning($"rmac reads {text.Trim()} from left to right, as {reads}: write {write} for the same value in both", new TextFix(text.Trim(), write));
+        return e;
+    }
 
     internal Value? TryEval(Expr e)
     {
@@ -917,6 +933,7 @@ internal sealed partial class AsmState(AssemblerOptions options) : IExprContext
         var result = new AssemblyResult
         {
             Errors = _errors,
+            Warnings = _warnings,
             Symbols = symbols,
             Labels = labels,
             Lines = lines,

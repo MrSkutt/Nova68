@@ -65,6 +65,9 @@ internal sealed class UnaryExpr(string op, Expr e) : Expr
 
 internal sealed class BinaryExpr(string op, Expr a, Expr b) : Expr
 {
+    /// <summary>Written in brackets.</summary>
+    public bool Bracketed { get; set; }
+
     public override Value? Eval(IExprContext ctx)
     {
         if (a.Eval(ctx) is not { } x || b.Eval(ctx) is not { } y) return null;
@@ -111,6 +114,9 @@ internal sealed class BinaryExpr(string op, Expr a, Expr b) : Expr
 /// <summary>
 /// Parses expressions with the usual (C-like) operator precedence, as vasm and Devpac
 /// do. Numbers: 123, $7F, 0x7F, %1010, @17, 'AB'. <c>*</c> is the current address.
+/// rmac has no precedence: it computes from left to right, A+B*4 as (A+B)*4. Where that
+/// groups an expression otherwise (an operator after one of lower precedence, outside
+/// brackets), the parse tells it, with the brackets that make the two the same.
 /// </summary>
 internal sealed class Expression
 {
@@ -118,6 +124,7 @@ internal sealed class Expression
     private int _p;
     private readonly Func<string, string> _qualify;
     private readonly Value _location;
+    private readonly List<(int From, int To)> _leftToRight = [];   // what rmac would not compute first
 
     private Expression(string s, Func<string, string> qualify, Value location)
     {
@@ -134,14 +141,76 @@ internal sealed class Expression
 
     /// <param name="qualify">Turns a local label (.name) into its full name.</param>
     /// <param name="location">The value of <c>*</c>.</param>
-    public static Expr Parse(string text, Func<string, string> qualify, Value location)
+    public static Expr Parse(string text, Func<string, string> qualify, Value location) =>
+        Parse(text, qualify, location, out _);
+
+    /// <param name="rmac">Null, or how rmac reads the expression (written so it reads so here
+    /// too) and how it must be written for rmac to compute it as it is computed here: brackets
+    /// around each part rmac would not compute first.</param>
+    public static Expr Parse(string text, Func<string, string> qualify, Value location, out (string Reads, string Write)? rmac)
     {
         var p = new Expression(text, qualify, location);
         var e = p.ParseBinary(0);
         p.Skip();
         if (p._p < p._s.Length)
             throw new AsmException($"Unexpected '{text[p._p..]}' in expression '{text.Trim()}'");
+        rmac = p.Bracketed() is { } write ? (new Expression(text, qualify, location).LeftToRight(), write) : null;
         return e;
+    }
+
+    // The text with brackets around the parts found (from the right, so the places stay)
+    private string? Bracketed()
+    {
+        if (_leftToRight.Count == 0) return null;
+        var marks = _leftToRight.SelectMany(r => new[] { (At: r.From, Mark: "(", Order: 1), (At: r.To, Mark: ")", Order: 0) })
+            .OrderByDescending(m => m.At).ThenByDescending(m => m.Order);
+        var text = _s;
+        foreach (var (at, mark, _) in marks) text = text.Insert(at, mark);
+        return text.Trim();
+    }
+
+    // The expression as rmac reads it, from left to right, with the brackets that make the usual
+    // precedence read it so: what comes before an operator that binds harder than one in it, in brackets
+    private string LeftToRight()
+    {
+        var text = LeftToRightOperand();
+        var lowest = int.MaxValue;                     // the loosest operator outside brackets so far
+        while (true)
+        {
+            Skip();
+            if (Operator() is not var (op, level)) return text;
+            _p += op.Length;
+            var operand = LeftToRightOperand();
+            if (lowest < level) text = $"({text})";
+            text += op + operand;
+            lowest = lowest < level ? level : Math.Min(lowest, level);
+        }
+    }
+
+    // A value, or what is in brackets as rmac reads it
+    private string LeftToRightOperand()
+    {
+        Skip();
+        if (_p < _s.Length && _s[_p] is '-' or '+' or '~' or '!')
+            return _s[_p++] + LeftToRightOperand();
+        if (_p < _s.Length && _s[_p] == '(')
+        {
+            _p++;
+            var inside = LeftToRight();
+            Skip();
+            _p++;                                      // (the bracket closed: the parse found it)
+            return $"({inside})";
+        }
+        var start = _p;
+        ParseUnary();
+        return _s[start.._p].Trim();
+    }
+
+    private (string Op, int Level)? Operator()
+    {
+        for (var level = 0; level < Levels.Length; level++)
+            if (OperatorOf(level) is { } op) return (op, level);
+        return null;
     }
 
     private static readonly string[][] Levels =
@@ -165,13 +234,26 @@ internal sealed class Expression
         while (true)
         {
             Skip();
-            var op = Levels[level].FirstOrDefault(o => At(o) && !(o == "!" && At("!=")) && !(o == "<" && (At("<<") || At("<=") || At("<>")))
-                && !(o == ">" && (At(">>") || At(">="))) && !(o == "|" && At("||")) && !(o == "&" && At("&&")) && !(o == "=" && At("==")) && !(o == "/" && At("//")));
+            var op = OperatorOf(level);
             if (op is null) return left;
             _p += op.Length;
-            left = new BinaryExpr(op, left, ParseBinary(level + 1));
+            Skip();
+            var from = _p;
+            var right = ParseBinary(level + 1);
+            if (right is BinaryExpr { Bracketed: false })     // an operator of higher precedence after this one: rmac
+            {                                                  // computes this one first
+                var to = _p;
+                while (to > from && char.IsWhiteSpace(_s[to - 1])) to--;
+                _leftToRight.Add((from, to));
+            }
+            left = new BinaryExpr(op, left, right);
         }
     }
+
+    // The operator of the level here, if one is
+    private string? OperatorOf(int level) =>
+        Levels[level].FirstOrDefault(o => At(o) && !(o == "!" && At("!=")) && !(o == "<" && (At("<<") || At("<=") || At("<>")))
+            && !(o == ">" && (At(">>") || At(">="))) && !(o == "|" && At("||")) && !(o == "&" && At("&&")) && !(o == "=" && At("==")) && !(o == "/" && At("//")));
 
     private bool At(string s) => string.CompareOrdinal(_s, _p, s, 0, s.Length) == 0;
 
@@ -199,6 +281,7 @@ internal sealed class Expression
             Skip();
             if (_p >= _s.Length || _s[_p] != ')') throw new AsmException($"Missing ) in '{_s.Trim()}'");
             _p++;
+            if (e is BinaryExpr b) b.Bracketed = true;
             return e;
         }
         if (c == '*')

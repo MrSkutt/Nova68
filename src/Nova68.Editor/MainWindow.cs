@@ -444,6 +444,7 @@ public sealed class MainWindow : Window
                         Item("Go Bac_k", GoBack, Key.OemOpenBrackets, _cmd),
                         Item("Find All Re_ferences", FindReferences, Key.F12, KeyModifiers.Shift),
                         Item("Re_name…", () => _ = RenameDialog(), Key.F2),
+                        Item("Add rmac's Br_ackets", AddRmacBrackets),
                         new Separator(),
                         Item("_Bigger Text", () => Zoom(1), Key.OemPlus, _cmd),
                         Item("S_maller Text", () => Zoom(-1), Key.OemMinus, _cmd),
@@ -1349,6 +1350,42 @@ public sealed class MainWindow : Window
             AddMessage("(A form's event: its control keeps its name in the form, so the PROC answers it no longer unless the control is renamed too.)", Msg.Dim);
     }
 
+    /// <summary>Edit → Add rmac's Brackets: the expressions rmac computes otherwise (from left to right,
+    /// without precedence) written with the brackets that make it compute what the assembler here does,
+    /// in the lines chosen, or the whole file if none are.</summary>
+    private void AddRmacBrackets()
+    {
+        if (Active is not { Basic: false } doc) return;
+        var ed = doc.Editor;
+        var document = ed.Document;
+        var path = System.IO.Path.GetFullPath(doc.Path ?? System.IO.Path.Combine(_project.Folder ?? Environment.CurrentDirectory, "untitled.s"));
+        var options = new AssemblerOptions();
+        options.IncludePaths.Add(Builder.SdkPath);
+        var fixes = RmacBrackets.Of(M68kAssembler.AssembleText(document.Text, path, options), path);
+        int first = 1, last = document.LineCount;
+        if (ed.SelectionLength > 0)
+        {
+            first = document.GetLineByOffset(ed.SelectionStart).LineNumber;
+            var end = document.GetLineByOffset(ed.SelectionStart + ed.SelectionLength);
+            last = end.LineNumber > first && ed.SelectionStart + ed.SelectionLength == end.Offset ? end.LineNumber - 1 : end.LineNumber;
+        }
+        var changed = 0;
+        document.BeginUpdate();                             // (one step to undo)
+        foreach (var (n, list) in fixes.Where(f => f.Key >= first && f.Key <= last && f.Key <= document.LineCount))
+        {
+            var line = document.GetLineByNumber(n);
+            if (RmacBrackets.Line(document.GetText(line), list) is not { } mended) continue;
+            document.Replace(line.Offset, line.Length, mended);
+            changed++;
+        }
+        document.EndUpdate();
+        var where = ed.SelectionLength > 0 ? "in the lines chosen" : "in the file";
+        AddMessage(changed > 0
+            ? $"rmac's brackets added on {changed} line{(changed == 1 ? "" : "s")} {where}: it now computes them as the assembler here does. Cmd+Z undoes it."
+            : fixes.Count > 0 ? $"No brackets added {where}: what rmac reads otherwise is made by a macro there, or is not on its line as written." : $"Nothing {where} that rmac computes otherwise.",
+            changed > 0 ? Msg.Ok : Msg.Dim);
+    }
+
     /// <summary>Comment Lines (Cmd+/): the lines of the selection (or the caret's) made comments, or no longer
     /// (Comments), as one step to undo.</summary>
     private void ToggleComment()
@@ -2162,7 +2199,7 @@ public sealed class MainWindow : Window
         }
         if (doc.Notes.TryGetValue(caret.Line, out var note))
         {
-            _position.Text = $"Line {caret.Line}: {note.Text}";
+            _position.Text = $"Line {caret.Line}: {note.Text}" + (!note.Error && note.Text.StartsWith("rmac reads", StringComparison.Ordinal) ? " (Edit → Add rmac's Brackets)" : "");
             _position.Foreground = Palette.Brush(Palette.Readable(Palette.StatusBg, note.Error ? Palette.Error : Palette.Highlight, Colors.White));
             return;
         }
