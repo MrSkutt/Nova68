@@ -8,6 +8,10 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>nova68-relay</AssemblyName>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- The Docker image publishes it trimmed: what trimming would break (System.Text.Json by
+         reflection, which made the drive's answers fail) is an error when it is built -->
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <WarningsAsErrors>$(WarningsAsErrors);IL2026;IL2067;IL2070;IL2072;IL2075;IL2087;IL3050</WarningsAsErrors>
   </PropertyGroup>
 
 </Project>
