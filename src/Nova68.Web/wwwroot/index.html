@@ -77,7 +77,27 @@
         another browser or computer has its own.</p>
       <p><button id="drive-download">Download the drive (.zip)</button>
         <button id="drive-reset">Start over with the drive Nova 68 comes with…</button></p>
+      <div id="server-drive" hidden>
+        <p>The <b>Server</b> folder is this site's own drive, the same for everyone who opens the page, and kept on the
+          server: <span id="server-state">read only</span>.
+          <button id="server-unlock" hidden>Give its password…</button>
+          <button id="server-lock" hidden>Forget the password</button></p>
+      </div>
     </details>
+
+    <dialog id="server-ask" aria-labelledby="server-title">
+      <h2 id="server-title">The server's drive</h2>
+      <p>Its password, to save files in the Server folder, make folders there, move and delete them.
+        It is kept in this browser.</p>
+      <form method="dialog">
+        <input id="server-password" type="password" autocomplete="current-password" aria-label="Password">
+        <p id="server-wrong" hidden>That is not its password.</p>
+        <div class="buttons">
+          <button value="ok">Unlock</button>
+          <button value="">Cancel</button>
+        </div>
+      </form>
+    </dialog>
 
     <section id="help">
       <p>The machine starts <b>NovaOS</b>, its desktop. A double-click opens a folder, runs a program, shows a picture or plays a song,

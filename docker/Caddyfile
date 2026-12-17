@@ -11,7 +11,8 @@
 	header Cache-Control no-cache
 
 	# The server's drive: a folder mounted at /drive (compose.yaml) is the Server folder in NovaOS,
-	# read only, its folders listed as JSON for the machine. None mounted: none there
+	# its folders listed as JSON for the machine. None mounted: none there. Written (when
+	# NOVA68_DRIVE_WRITE lets the page) through the relay, at /relay/drive
 	handle_path /drive/* {
 		root * /drive
 		file_server browse {

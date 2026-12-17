@@ -213,6 +213,65 @@ async function serverDrive() {
   } catch { return false; }
 }
 
+// Whether the page may write there (through the relay): "yes", "password" (when it gives the one kept
+// here, or asked for), or "off"
+const drivePassword = () => { try { return localStorage.getItem('nova68.drive') ?? ''; } catch { return ''; } };
+async function driveWrite(password = drivePassword()) {
+  try {
+    const r = await fetch('relay/drive', { cache: 'no-store', headers: password ? { 'X-Nova68-Drive': password } : {} });
+    const answer = r.ok && (r.headers.get('content-type') ?? '').includes('json') ? await r.json() : null;
+    return answer?.write === 'yes' || answer?.write === 'password' ? answer.write : 'off';
+  } catch { return 'off'; }
+}
+
+// A change to the server's drive (a file written, a folder made, removed, moved …), the machine waiting:
+// its status in two bytes, then the server's answer
+function driveSend(method, url, view) {
+  const x = new XMLHttpRequest();
+  x.open(method, url, false);
+  const password = drivePassword();
+  if (password) x.setRequestHeader('X-Nova68-Drive', password);
+  x.overrideMimeType('text/plain; charset=x-user-defined');
+  try { x.send(method === 'PUT' ? view.slice() : null); } catch { return [0, 0]; }
+  const text = x.responseText ?? '';
+  const out = new Array(text.length + 2);
+  out[0] = x.status >> 8; out[1] = x.status & 0xFF;
+  for (let i = 0; i < text.length; i++) out[i + 2] = text.charCodeAt(i) & 0xFF;
+  return out;
+}
+
+// The panel's part for it: whether it is written, and the password to give
+function showServerDrive(write) {
+  $('server-drive').hidden = false;
+  $('server-state').textContent = write === 'yes' ? 'you can write on it' : write === 'password' ? 'read only, until its password is given' : 'read only';
+  $('server-unlock').hidden = write !== 'password';
+  $('server-lock').hidden = !(write === 'yes' && drivePassword());
+}
+$('server-unlock').addEventListener('click', () => {
+  $('server-wrong').hidden = true;
+  $('server-password').value = '';
+  $('server-ask').showModal();
+});
+$('server-ask').addEventListener('close', async () => {
+  const password = $('server-password').value;
+  if ($('server-ask').returnValue !== 'ok' || !password) { focusScreen(); return; }
+  if (await driveWrite(password) !== 'yes') {
+    $('server-wrong').hidden = false;
+    $('server-ask').showModal();
+    return;
+  }
+  try { localStorage.setItem('nova68.drive', password); } catch { }
+  nova.ServerWritable(true);
+  showServerDrive('yes');
+  say('The Server folder can be written now: what is saved there is the server\'s, for everyone who opens the page.');
+  focusScreen();
+});
+$('server-lock').addEventListener('click', () => {
+  try { localStorage.removeItem('nova68.drive'); } catch { }
+  nova.ServerWritable(false);
+  showServerDrive('password');
+});
+
 // ── The server's relay: programs' connections ───────────────────
 
 // A server with the relay (Docker: Nova68.Relay beside Caddy) answers relay/ with what it is
@@ -295,7 +354,7 @@ function fetchSync(url, listing) {
 // ── Start ────────────────────────────────────────────────────────
 
 const { setModuleImports, getAssemblyExports, getConfig } = await dotnet.create();
-setModuleImports('main.js', { show, audio: sound, crt: programCrt, frame: programFrame, pointer, keep, forget, fetchSync,
+setModuleImports('main.js', { show, audio: sound, crt: programCrt, frame: programFrame, pointer, keep, forget, fetchSync, driveSend,
   linkOpen, linkSend, linkClose, askNet, keepNet, clipboardOut });
 const nova = (await getAssemblyExports(getConfig().mainAssemblyName)).Nova68.Web.Program;
 // The drive comes as .dat, a zip with every byte XOR $68: a firewall or web filter on the way (at
@@ -363,7 +422,11 @@ function startMachine() {
     if (lost > 0) say(`${lost} of what this browser kept of the drive could not be put back.`, true);
     examples = sdk = kept = null;                     // (in the drive now: not held twice)
     if (server) {
-      try { nova.UseServer('drive/'); }
+      const write = await driveWrite();
+      try {
+        nova.UseServer('drive/', write);
+        showServerDrive(write);
+      }
       catch (e) { say(`The server's drive could not be read: ${e.message ?? e}`, true); }
     }
     if (relay) {

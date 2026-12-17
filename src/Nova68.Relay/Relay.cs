@@ -58,12 +58,18 @@ public sealed record RelayOptions
     /// given, the one whose address the request came to (behind a proxy that changes it, give them).</summary>
     public IReadOnlyList<string>? Origins { get; init; }
 
-    /// <summary>The options, or null when NOVA68_RELAY is off.</summary>
-    public static RelayOptions? FromEnvironment()
+    /// <summary>Whether programs connect through it (NOVA68_RELAY=off: not).</summary>
+    public bool Connect { get; init; } = true;
+
+    /// <summary>The server's drive written through it (NOVA68_DRIVE_WRITE), or null: read only.</summary>
+    public DriveOptions? Drive { get; init; }
+
+    /// <summary>The options (with neither connections nor the drive to write, nothing for it to do).</summary>
+    public static RelayOptions FromEnvironment()
     {
         string? Env(string name) => Environment.GetEnvironmentVariable(name) is { Length: > 0 } v ? v.Trim() : null;
-        if (Env("NOVA68_RELAY") is { } on && on.ToLowerInvariant() is "off" or "0" or "no" or "false") return null;
-        var options = new RelayOptions();
+        var options = new RelayOptions { Drive = DriveOptions.FromEnvironment() };
+        if (Env("NOVA68_RELAY") is { } on && on.ToLowerInvariant() is "off" or "0" or "no" or "false") options = options with { Connect = false };
         if (Env("NOVA68_RELAY_LISTEN") is { } listen && IPEndPoint.TryParse(listen, out var end)) options = options with { Listen = end };
         if (Env("NOVA68_RELAY_PORTS") is { } ports) options = options with { Ports = PortSet.Parse(ports) };
         if (Env("NOVA68_RELAY_PRIVATE") is { } p) options = options with { Private = p.ToLowerInvariant() is "1" or "on" or "yes" or "true" };
@@ -81,6 +87,7 @@ public sealed record RelayOptions
 /// and closes; then bytes go both ways as binary messages until either end closes. Only to the ports
 /// allowed, and not into the server's own network unless allowed; a page from another site may not
 /// use it (its Origin must be the page's). /relay/ answers with what it is, for the page to know it is there.
+/// /relay/drive is the server's drive, written by the page (<see cref="DriveService"/>).
 /// </summary>
 public sealed class RelayServer(RelayOptions options, TextWriter? log = null) : IAsyncDisposable
 {
@@ -90,6 +97,7 @@ public sealed class RelayServer(RelayOptions options, TextWriter? log = null) : 
     private readonly TcpListener _listener = new(options.Listen);
     private readonly CancellationTokenSource _stop = new();
     private readonly ConcurrentDictionary<string, int> _perVisitor = new();
+    private readonly DriveService _drive = new(options.Drive, text => log?.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {text}"));
     private int _total;
     private Task? _accepting;
 
@@ -143,11 +151,26 @@ public sealed class RelayServer(RelayOptions options, TextWriter? log = null) : 
         if (request is null) return;
 
         var path = request.Path.Split('?')[0].TrimEnd('/');
+        if (path.Contains("/relay/drive", StringComparison.Ordinal))
+        {
+            await _drive.Handle(request, stream, request.Visitor(client), options.Origins);
+            return;
+        }
+        if (request.Method != "GET")
+        {
+            await Answer(stream, "405 Method Not Allowed", "Not here\n");
+            return;
+        }
         if (!path.EndsWith("/relay/connect", StringComparison.Ordinal) && path != "/relay/connect")
         {
             if (path.EndsWith("/relay", StringComparison.Ordinal) || path == "")
-                await Answer(stream, "200 OK", $"Nova 68 relay\nports {options.Ports}\n");
+                await Answer(stream, "200 OK", $"Nova 68 relay\n{(options.Connect ? $"ports {options.Ports}" : "connections off")}\n");
             else await Answer(stream, "404 Not Found", "Not here\n");
+            return;
+        }
+        if (!options.Connect)
+        {
+            await Answer(stream, "404 Not Found", "Connections are off (NOVA68_RELAY)\n");
             return;
         }
         if (!request.IsWebSocket(out var key))
@@ -340,10 +363,14 @@ public sealed class RelayServer(RelayOptions options, TextWriter? log = null) : 
         return true;
     }
 
-    /// <summary>An HTTP request's first line and headers.</summary>
-    private sealed class Request
+    /// <summary>An HTTP request's first line and headers (what follows them, its body, left in the stream).</summary>
+    internal sealed class Request
     {
+        public string Method { get; private init; } = "";
         public string Path { get; private init; } = "";
+
+        /// <summary>Its body's length, or null when it says none.</summary>
+        public long? ContentLength => long.TryParse(Header("Content-Length"), out var n) && n >= 0 ? n : null;
         private readonly Dictionary<string, string> _headers = new(StringComparer.OrdinalIgnoreCase);
 
         public static async Task<Request?> Read(NetworkStream stream, CancellationToken cancel)
@@ -359,8 +386,8 @@ public sealed class RelayServer(RelayOptions options, TextWriter? log = null) : 
             }
             var lines = Encoding.ASCII.GetString([.. bytes]).Split("\r\n");
             var first = lines[0].Split(' ');
-            if (first.Length < 3 || first[0] != "GET") return null;
-            var request = new Request { Path = first[1] };
+            if (first.Length < 3 || first[0] is not ("GET" or "PUT" or "POST" or "DELETE")) return null;
+            var request = new Request { Method = first[0], Path = first[1] };
             foreach (var line in lines.Skip(1))
             {
                 var colon = line.IndexOf(':');

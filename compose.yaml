@@ -16,11 +16,17 @@ services:
       # NOVA68_RELAY: "off" for none; behind a proxy of your own that changes the address asked,
       # NOVA68_RELAY_ORIGINS: "https://nova.example.org" (the page's own address)
       NOVA68_RELAY_PORTS: "23,70,79,1965,6660-6669,6697,7000"   # telnet, Gopher, finger, Gemini, IRC
+      # The server's drive written from the page (the volume below without :ro): "open" lets anyone
+      # (a server at home), a word of your own lets those who give it (the page asks for it once).
+      # Not set: read only. NOVA68_DRIVE_OWNER: "1000:1000" makes what is written yours, not root's.
+      # NOVA68_DRIVE_WRITE: "a password of your own"
+      # NOVA68_DRIVE_OWNER: "1000:1000"
     volumes:
       - caddy-data:/data                # Caddy's certificates, kept
       # A drive of the server's own, shared by everyone who opens the page: the folder (music,
-      # programs, pictures …) is NovaOS's Server folder, read only. Copy files into it on the
-      # server; the machine sees them when it lists the folder again.
+      # programs, pictures …) is NovaOS's Server folder. Copy files into it on the server; the
+      # machine sees them when it lists the folder again. :ro keeps it read only, whatever the page
+      # is let do; without it, NOVA68_DRIVE_WRITE above lets the page write there.
       # - /srv/nova68-drive:/drive:ro
 
 volumes:

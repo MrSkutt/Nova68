@@ -9,14 +9,23 @@ using Nova68.Relay;
 //   NOVA68_RELAY_ORIGINS=https://nova.example.org   the pages that may use it ("*" any); none given,
 //                                the one at the address asked (behind a proxy that changes it, give it)
 //   NOVA68_RELAY_LISTEN=127.0.0.1:8069
-if (RelayOptions.FromEnvironment() is not { } options)
+// and the server's drive, written by the page through it (Caddy serves it read only at /drive):
+//   NOVA68_DRIVE_WRITE=open       anyone may write there (a server at home); a word of your own: those
+//                                 who give it (the page asks for it once); not set: nobody, read only
+//   NOVA68_DRIVE=/drive           its folder
+//   NOVA68_DRIVE_MAX_MB=64        a file's size at most
+//   NOVA68_DRIVE_OWNER=1000:1000  whose what is written is (else root's, as the container runs)
+var options = RelayOptions.FromEnvironment();
+if (!options.Connect && options.Drive is null)
 {
-    Console.WriteLine("nova68-relay: off (NOVA68_RELAY)");
+    Console.WriteLine("nova68-relay: off (NOVA68_RELAY, and NOVA68_DRIVE_WRITE not set)");
     return 0;
 }
 await using var relay = new RelayServer(options, Console.Out);
 relay.Start();
-Console.WriteLine($"nova68-relay: on {options.Listen}, to ports {options.Ports}{(options.Private ? ", the server's own network too" : "")}");
+Console.WriteLine($"nova68-relay: on {options.Listen}, "
+    + (options.Connect ? $"to ports {options.Ports}{(options.Private ? ", the server's own network too" : "")}" : "connections off")
+    + (options.Drive is { } drive ? $"; the drive {drive.Root} written by {(drive.Write == DriveWrite.Open ? "anyone" : "those with its password")}" : ""));
 var stopping = new TaskCompletionSource();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; stopping.TrySetResult(); };
 AppDomain.CurrentDomain.ProcessExit += (_, _) => stopping.TrySetResult();

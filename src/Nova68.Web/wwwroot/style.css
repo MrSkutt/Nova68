@@ -151,6 +151,29 @@ button.overlay:disabled .play { opacity: 0.3; }
 }
 #net-ask button[value="0"] { color: var(--accent-text); background: var(--accent); border-color: var(--accent); }
 
+#server-ask {
+  max-width: 420px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 18px 20px 16px;
+}
+#server-ask::backdrop { background: rgb(0 0 0 / 0.5); }
+#server-ask h2 { margin: 0 0 8px; font-size: 17px; color: var(--accent); }
+#server-ask p { margin: 0 0 10px; }
+#server-ask input {
+  width: 100%; box-sizing: border-box; font: inherit; color: var(--text); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 5px; padding: 6px 8px;
+}
+#server-wrong { color: #ff8a7a; margin-top: 8px !important; }
+#server-ask .buttons { display: flex; flex-direction: row-reverse; gap: 8px; margin-top: 14px; }   /* (Unlock first: Enter's) */
+#server-ask button {
+  font: inherit; color: var(--text); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 5px; padding: 5px 14px; cursor: pointer;
+}
+#server-ask button[value="ok"] { color: var(--accent-text); background: var(--accent); border-color: var(--accent); }
+
 #status { min-height: 1.55em; margin: 8px 0 0; color: var(--dim); white-space: pre-line; }
 #status.error { color: #ff8a7a; }
 
