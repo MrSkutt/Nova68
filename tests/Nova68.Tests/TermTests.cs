@@ -65,6 +65,73 @@ public class TermTests
     }
 
     [Fact]
+    public void Its_addresses_give_a_user_and_a_password_when_asked_and_one_is_added_from_its_menu()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-term-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));
+        File.Copy(Path.Combine(Root(), "HD", "system", "novaos.n68"), Path.Combine(dir, "system", "novaos.n68"));
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "term.app"), Path.Combine(dir, "system", "apps", "term.app"));
+        var server = new TcpListener(IPAddress.Loopback, 0);
+        server.Start();
+        var port = ((IPEndPoint)server.LocalEndpoint).Port;
+        var book = Path.Combine(dir, "system", "Term Addresses.txt");
+        File.WriteAllText(book, $"# a note\n\nSomewhere | example.org\n  My BBS |  127.0.0.1:{port} | anna | secret 7  \n");
+        try
+        {
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.Links = new NetLinks();
+            m.Host.BootPath = "system/apps/term.app";
+            m.Reset();
+            void Frames(int n) { for (var i = 0; i < n; i++) { m.RunFrame(); if (i % 4 == 0) Thread.Sleep(1); } }
+            void Key(int code) { m.Input.KeyDown(code); Frames(2); m.Input.KeyUp(code); Frames(3); }
+            void Type(string text) { for (var i = 0; i < text.Length; i += 7) { m.Input.Text(text.Substring(i, Math.Min(7, text.Length - i))); Frames(12); } }
+            void Click(int x, int y) { m.Input.MouseMove(x, y); Frames(15); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(10); }
+            Frames(60);
+            Type($"127.0.0.1:{port}");                  // its address typed: the one in the addresses
+            Key(0x28);
+            var accepting = server.AcceptTcpClientAsync();
+            for (var i = 0; i < 600 && !accepting.IsCompleted; i++) Frames(1);
+            Assert.True(accepting.IsCompleted, "it never connected");
+            using var peer = accepting.Result;
+            var stream = peer.GetStream();
+            var heard = new BlockingCollection<byte>();
+            _ = Task.Run(() =>
+            {
+                var buffer = new byte[256];
+                try { for (int n; (n = stream.Read(buffer)) > 0;) for (var i = 0; i < n; i++) heard.Add(buffer[i]); }
+                catch (IOException) { }
+                heard.CompleteAdding();
+            });
+            string Heard(int frames)
+            {
+                var got = new StringBuilder();
+                for (var i = 0; i < frames; i++) { while (heard.TryTake(out var b)) got.Append((char)b); Frames(1); }
+                return got.ToString();
+            }
+            void Say(string text) { stream.Write(Encoding.Latin1.GetBytes(text)); Frames(10); }
+
+            Say("Welcome to the BBS\r\nlogin: ");
+            Assert.EndsWith("anna\r\0", Heard(60));          // the user, as typed with Return (telnet: CR NUL)
+            Say("\r\nPassword: ");
+            Assert.EndsWith("secret 7\r\0", Heard(60));
+            Say("\r\nLogin incorrect\r\nlogin: ");      // once each: not again
+            Assert.DoesNotContain("anna", Heard(60));
+
+            Click(306, 8);                              // Term → Add This Address (after Connect, Disconnect,
+            Click(330, 18 + 3 + (17 * 3) + 7 + 8);      // a line, Addresses): the field's, named by its host
+            Assert.EndsWith($"127.0.0.1 | 127.0.0.1:{port}\n", File.ReadAllText(book));
+            Assert.Contains("My BBS |  127.0.0.1", File.ReadAllText(book));   // (the rest as it was)
+        }
+        finally
+        {
+            server.Stop();
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
     public void It_answers_telnet_follows_VT100_codes_and_sends_keys_as_a_VT100()
     {
         var dir = Path.Combine(Path.GetTempPath(), $"nova68-term-{Guid.NewGuid():N}");

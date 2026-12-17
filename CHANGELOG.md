@@ -4,6 +4,7 @@
 
 ### NovaOS and its apps
 
+- Term's addresses: *Term → Addresses* lists those in `system/Term Addresses.txt` (a line each: a name | the address | a user | a password, the last two if wanted; Telehack and Synchronet's BBS in it to start with), one chosen connects; *Add This Address* puts the field's there, *Edit Addresses* opens the file in the editor. Connected to one, its user is given at a `login:` (`user:`, `username:`, `name:`) and its password at `password:`, each once. Its menu ticks the characters used and what Backspace sends. Its welcome shows at last: the codes in it lost the rest of the text.
 - Ticks in apps' menus: an item whose id has `MENU_CHECKED` ($4000) has a tick before it, the option on or the one chosen, and `EV_MENU` gives its id without it. Paint ticks the tool chosen (its Tool submenu), Magnify, Grid, Mirror, Change This Colour, Cycling and the colours used (its own or NovaOS's), the tracker Edit and Follow the Song, the Map Editor Grid.
 - To Do: a line longer than a task holds (it held 120 bytes) wrote over the list's first row when the list was read, and that row was lost when it was saved (`moveq #128` is −128: the line had no end). A task holds 240 bytes now, and a longer line is cut where a letter ends, never in the middle of one (UTF-8).
 - IRC connects to IRCnet first (*IRC → Connect to IRCnet*: `irc.ircnet.com`, port 6667, not encrypted), and to Libera.Chat with the item under it.
