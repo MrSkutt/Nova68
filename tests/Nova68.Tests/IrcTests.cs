@@ -53,7 +53,7 @@ public class IrcTests
                 return false;
             }
             Frames(60);
-            Assert.True(Shows("/server irc.libera.chat, connects"));              // its welcome
+            Assert.True(Shows("IRC > Connect to IRCnet (or Libera.Chat)"));              // its welcome
 
             Type($"/server 127.0.0.1 {port}");
             var accepting = server.AcceptTcpClientAsync();
