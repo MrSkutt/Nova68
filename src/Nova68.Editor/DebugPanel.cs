@@ -39,6 +39,34 @@ public sealed class DebugPanel : Border
     /// <summary>The memory view wants 256 bytes from this address.</summary>
     public event Action<uint>? MemoryRequested;
 
+    /// <summary>A place in the code clicked (the calls): its line to be shown.</summary>
+    public event Action<uint>? CodeRequested;
+
+    // ── The calls that led to where it stopped ───────────────────────
+    private readonly StackPanel _callsList = new();
+    private readonly StackPanel _callsSection = new() { IsVisible = false };
+
+    /// <summary>Where it stopped last (its PC), or null while it runs.</summary>
+    public uint? LastPc => _previous?.Pc;
+
+    /// <summary>The calls that led here, nearest first (the bsr or jsr that called, and where it returns):
+    /// each as the routine it is in, label+offset, and its line; a click goes there.</summary>
+    public void ShowCalls(IReadOnlyList<(uint Caller, uint Return)> calls, uint? pc)
+    {
+        _callsList.Children.Clear();
+        void Add(uint at, string how)
+        {
+            var where = Map?.RoutineAt(at) is { } r && Map.LabelAt(r) is { } name ? name + (at == r ? "" : $"+{at - r}") : $"${at:X8}";
+            var line = Map?.LineAt(at) is { } l ? $"   {System.IO.Path.GetFileName(l.File)}:{l.Line}" : Map is null ? "" : "   (not the program's)";
+            var row = new TextBlock { Text = $"{how} {where}{line}", FontSize = 12, Foreground = Normal, Cursor = new Cursor(StandardCursorType.Hand) };
+            row.PointerPressed += (_, _) => CodeRequested?.Invoke(at);
+            _callsList.Children.Add(row);
+        }
+        if (pc is { } now) Add(now, "in");
+        foreach (var c in calls) Add(c.Caller, "called from");
+        _callsSection.IsVisible = _callsList.Children.Count > 0;
+    }
+
     /// <summary>An array's elements are to be shown (it was double-clicked).</summary>
     public event Action<Nova68.Basic.BasicVariable>? ArrayRequested;
 
@@ -112,6 +140,8 @@ public sealed class DebugPanel : Border
         };
         ToolTip.SetTip(_target, "A register (D0–D7, A0–A7, SP, PC, SR, USP, SSP), an address or symbol with .b, .w or .l (.l if none), or a Basic variable. Double-click a register, an address or a variable to fill it in");
         ToolTip.SetTip(_value, "The new value: $1F, %101, 42 or -1");
+        _callsSection.Children.Add(Heading("Calls"));
+        _callsSection.Children.Add(_callsList);
         _varsHeading = Heading("Basic variables");
         _varsSection.Children.Add(_varsHeading);
         _varsSection.Children.Add(_varsFilter);
@@ -130,6 +160,7 @@ public sealed class DebugPanel : Border
                 Children =
                 {
                     buttons, _status,
+                    _callsSection,
                     _varsSection,
                     Heading("Registers"), _registers,
                     new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0), Children = { _target, new TextBlock { Text = " = ", VerticalAlignment = VerticalAlignment.Center }, _value, set } },
@@ -201,6 +232,7 @@ public sealed class DebugPanel : Border
 
     public void ShowRunning()
     {
+        _callsSection.IsVisible = false;
         _status.Text = "Running";
         _status.Foreground = Palette.Brush(Palette.Ok);
     }
@@ -217,6 +249,7 @@ public sealed class DebugPanel : Border
             "reset" => "Reset",
             "edit" => "Changed",
             "state" => "Back at the saved state",
+            "watch" => "Stopped: the memory watched was written",
             _ => "Stopped",
         };
         _status.Foreground = Current;

@@ -214,6 +214,13 @@ public sealed class MachineDebugger(Machine machine, DebugLink link)
             case "saveState":
                 SaveStateRequested?.Invoke();
                 break;
+            case "watch":
+                // the memory watched: from Address, Length bytes (0: none)
+                machine.Cpu.Watch(cmd.Address, cmd.Length > 0 ? cmd.Address + (uint)cmd.Length : cmd.Address);
+                break;
+            case "stack":
+                link.Send(new DebugEvent("stack", Data: CallStack()));
+                break;
             case "reloadApp" when cmd.Data is not null:
             {
                 // An app rebuilt, opened again in NovaOS as it runs (the editor's Run): if it is on the drive
@@ -302,6 +309,13 @@ public sealed class MachineDebugger(Machine machine, DebugLink link)
             link.Send(new DebugEvent("stopped", "loaded", State(), app.Address, app.Path));
             return;
         }
+        if (machine.LastWatch is { } watched)
+        {
+            // the memory watched written: where (Address), and the instruction, its size and what it wrote
+            machine.LastWatch = null;
+            link.Send(new DebugEvent("stopped", "watch", State(), watched.Address, $"{watched.Pc:X8} {watched.Size} {watched.Value:X8}"));
+            return;
+        }
         var reason = "breakpoint";
         if (_temporary is { } t)
         {
@@ -369,6 +383,40 @@ public sealed class MachineDebugger(Machine machine, DebugLink link)
     }
 
     /// <summary>Memory without side effects: RAM and ROM; the I/O area reads as zero.</summary>
+    /// <summary>
+    /// The calls that led here: the stack read from A7 up (1 KB), each long on it that is an address right
+    /// after a bsr or jsr (the return there), nearest first, 16 at most: "caller,return;…" in hex.
+    /// </summary>
+    private string CallStack()
+    {
+        var sp = machine.Cpu[CpuRegister.A7];
+        var stack = Peek(sp, 1024);
+        var calls = new List<string>();
+        for (var i = 0; i + 4 <= stack.Length && calls.Count < 16; i += 2)
+        {
+            var ret = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(stack.AsSpan(i));
+            if (ret < 8 || (ret & 1) != 0) continue;
+            if (CallBefore(ret) is not { } call) continue;
+            calls.Add($"{call:X8},{ret:X8}");
+            i += 2;                                          // (its four bytes: not read again across it)
+        }
+        return string.Join(';', calls);
+    }
+
+    // The bsr or jsr that returns to `ret`: its address, or null if the words before it are none
+    private uint? CallBefore(uint ret)
+    {
+        ushort Word(uint at) => (ushort)((Peek(at, 1)[0] << 8) | Peek(at + 1, 1)[0]);
+        var w2 = Word(ret - 2);
+        if ((w2 & 0xFF00) == 0x6100 && (w2 & 0xFF) is not (0 or 0xFF)) return ret - 2;          // bsr.s
+        if ((w2 & 0xFFF8) == 0x4E90) return ret - 2;                                            // jsr (An)
+        var w4 = Word(ret - 4);
+        if (w4 == 0x6100 || (w4 & 0xFFF8) is 0x4EA8 or 0x4EB0 || w4 is 0x4EB8 or 0x4EBA or 0x4EBB) return ret - 4;   // bsr.w, jsr d16(An) …
+        var w6 = Word(ret - 6);
+        if (w6 is 0x61FF or 0x4EB9) return ret - 6;                                             // bsr.l, jsr abs.l
+        return null;
+    }
+
     private byte[] Peek(uint address, int length)
     {
         var bytes = new byte[length];

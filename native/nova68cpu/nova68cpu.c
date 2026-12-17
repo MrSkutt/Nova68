@@ -28,6 +28,12 @@ static n68_io_read_fn g_io_read;
 static n68_io_write_fn g_io_write;
 static uint8_t *g_written;          /* a byte for each 4 KB page of the RAM: set when the CPU writes it */
 
+/* The debugger's watch: the CPU's first write into [g_watch_lo, g_watch_hi) noted (where, what, how
+   large, the instruction's address) and the CPU stopped after that instruction (n68_take_watch) */
+static uint32_t g_watch_lo, g_watch_hi;
+static int g_watch_hit;
+static uint32_t g_watch_pc, g_watch_addr, g_watch_value, g_watch_size;
+
 /* ---------- Memory access (big endian) ---------- */
 
 static inline uint32_t load(const uint8_t *p, int size)
@@ -66,6 +72,14 @@ static inline void bus_write(uint32_t a, uint32_t v, int size)
         if (g_written) {
             g_written[a >> 12] = 1;
             g_written[(a + (uint32_t)size - 1) >> 12] = 1;
+        }
+        if (g_watch_hi > g_watch_lo && a < g_watch_hi && a + (uint32_t)size > g_watch_lo && !g_watch_hit) {
+            g_watch_hit = 1;
+            g_watch_addr = a;
+            g_watch_value = v;
+            g_watch_size = (uint32_t)size;
+            g_watch_pc = m68k_get_reg(NULL, M68K_REG_PPC);   /* (the instruction writing) */
+            m68k_end_timeslice();
         }
         return;
     }
@@ -248,6 +262,26 @@ N68_API int32_t n68_take_hit(uint32_t *pc)
     if (pc) *pc = g_hit_pc;
     g_hit = 0;
     return hit;
+}
+
+/* Watches [lo, hi) for the CPU's writes (lo = hi: none). */
+N68_API void n68_set_watch(uint32_t lo, uint32_t hi)
+{
+    g_watch_lo = lo;
+    g_watch_hi = hi;
+    g_watch_hit = 0;
+}
+
+/* The write into the watched memory since the last call: 0 none, else its size (1, 2, 4), the
+   writing instruction's address, where and what it wrote in out[0], out[1] and out[2]. */
+N68_API int32_t n68_take_watch(uint32_t *out)
+{
+    if (!g_watch_hit) return 0;
+    g_watch_hit = 0;
+    out[0] = g_watch_pc;
+    out[1] = g_watch_addr;
+    out[2] = g_watch_value;
+    return (int32_t)g_watch_size;
 }
 
 /* ---------- The profiler ----------
