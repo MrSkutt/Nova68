@@ -12,6 +12,12 @@
 ; blocks and shades drawn by the app, as the font has none. Telnet's options answered: its type
 ; (ANSI), its size, echo and suppress-go-ahead.
 ;
+; Its addresses: /system/Term Addresses.txt, a line each, a name | the address | a user | a password
+; (the last two if wanted), in Term's menu (Addresses): one chosen connects; Add This Address puts the
+; address field's in, Edit Addresses opens the file in the editor. Connected to one of them, its user
+; and password are given when the line the cursor is on ends with login: (user:, username:, name:)
+; or password:, each once.
+;
 ; Keys go to the other computer: letters, Return, Backspace (DEL, or ^H: Term's menu), Tab, Esc,
 ; Ctrl+letters, the arrows, Home, End, Page Up and Down, Delete, F1 to F12; Cmd+V pastes. Shift+Page
 ; Up and Down and the wheel scroll back through what went off the top. The address and the
@@ -37,6 +43,13 @@ H               equ     TOP+(24*CH)+PAD
 ADDR_MAX        equ     120
 RX_CHUNK        equ     4096
 PARAMS_MAX      equ     16
+BOOK_MAX        equ     24                      ; the addresses, at most
+B_NAME          equ     0                       ; each: its name …
+B_ADDR          equ     40                      ; … the address (ADDR_MAX) …
+B_USER          equ     B_ADDR+ADDR_MAX         ; … a user …
+B_PASS          equ     B_USER+40               ; … a password
+BOOK_ENTRY      equ     B_PASS+56
+BOOK_FILE_MAX   equ     8192
 
 ; The keep block (NovaOS keeps it with its window): no file, then
 K_ADDR          equ     4                       ; the last address (ADDR_MAX)
@@ -98,6 +111,10 @@ M_UTF8          equ     4
 M_BS            equ     5
 M_DEL           equ     6
 M_CLEAR         equ     7
+M_ADD           equ     8                       ; the address field's into the addresses
+M_EDITBOOK      equ     9                       ; the addresses' file in the editor
+M_NOBOOK        equ     10                      ; (none yet)
+M_ADDR0         equ     16                      ; … to M_ADDR0+BOOK_MAX−1: one of them
 
         text
 
@@ -113,7 +130,8 @@ M_CLEAR         equ     7
         dc.l    keep
         dc.l    APPF_SIZE|APPF_FILLS|APPK_INTERNET
 
-event:  cmp.l   #EV_TICK,d0
+event:  bsr     ticks
+        cmp.l   #EV_TICK,d0
         beq     tick
         cmp.l   #EV_DRAW,d0
         beq     draw
@@ -161,6 +179,7 @@ open:   move.l  d1,d7
         bsr     copy_str
         bsr     addr_end
         move.l  #-1,acur                        ; (the cursor at its end)
+        bsr     read_book
         lea     txt_welcome,a0
         bsr     local
         bra     none
@@ -1576,7 +1595,12 @@ send_char:
 ; ── Each frame ──────────────────────────────────────────────────────────────
 
 tick:   clr.w   dirty
-        cmp.w   infront,d1
+        addq.w  #1,book_clock                   ; the addresses read again every two seconds (edited
+        cmp.w   #120,book_clock                 ; in the editor meanwhile)
+        blo.s   .book
+        clr.w   book_clock
+        bsr     read_book
+.book:  cmp.w   infront,d1
         beq.s   .same
         move.w  d1,infront
         move.w  #1,dirty
@@ -1602,6 +1626,7 @@ poll:   tst.l   link
         lea     txt_connected,a0
         bsr     local
 .read:  moveq   #8,d7
+        clr.w   got
 .chunk: move.l  link,d1
         lea     rx_chunk,a0
         move.l  #RX_CHUNK,d2
@@ -1611,6 +1636,7 @@ poll:   tst.l   link
         beq.s   .done
         move.l  d0,d6
         move.l  d0,d5
+        move.w  #1,got
         lea     rx_chunk,a3
 .byte:  moveq   #0,d0
         move.b  (a3)+,d0
@@ -1624,9 +1650,12 @@ poll:   tst.l   link
         subq.l  #1,d6
         bne.s   .byte
         cmp.l   #RX_CHUNK,d5
-        bne.s   .done
+        bne.s   .came
         subq.l  #1,d7
         bne.s   .chunk
+.came:  tst.w   got                             ; (something came: asked to log in?)
+        beq.s   .done
+        bsr     auto_login
 .done:  rts
 
 ; The connection ended (D0 why): said on the screen, closed, the address field back
@@ -1651,19 +1680,21 @@ lost:   lea     txt_closed,a0
         rts
 
 ; The text A0 put on the screen as if it came (\n a new line)
-local:  movem.l d0/a0,-(sp)
+local:  movem.l d0-d1/a0,-(sp)
 .next:  moveq   #0,d0
         move.b  (a0)+,d0
         beq.s   .done
+        move.l  a0,-(sp)                        ; (the codes' routines use A0: the text kept)
         cmp.b   #10,d0
         bne.s   .char
         moveq   #13,d0
         bsr     term_char
         moveq   #10,d0
 .char:  bsr     term_char
+        move.l  (sp)+,a0
         bra.s   .next
 .done:  move.w  #1,dirty
-        movem.l (sp)+,d0/a0
+        movem.l (sp)+,d0-d1/a0
         rts
 
 ; ── Connecting ──────────────────────────────────────────────────────────────
@@ -1673,6 +1704,7 @@ local:  movem.l d0/a0,-(sp)
 connect:
         tst.b   addr
         beq     none
+        bsr     find_login
         lea     addr,a0
         lea     keep+K_ADDR,a1
         bsr     copy_str
@@ -1993,20 +2025,46 @@ view_at:
 
 menu_chosen:
         cmp.w   #M_CONNECT,d1
-        beq.s   .connect
+        beq     .connect
         cmp.w   #M_DISCONNECT,d1
-        beq.s   .disconnect
+        beq     .disconnect
         cmp.w   #M_CP437,d1
-        beq.s   .cp437
+        beq     .cp437
         cmp.w   #M_UTF8,d1
-        beq.s   .utf8
+        beq     .utf8
         cmp.w   #M_BS,d1
-        beq.s   .bs
+        beq     .bs
         cmp.w   #M_DEL,d1
-        beq.s   .del
+        beq     .del
         cmp.w   #M_CLEAR,d1
-        beq.s   .clear
-        bra     none
+        beq     .clear
+        cmp.w   #M_ADD,d1
+        beq     add_address
+        cmp.w   #M_EDITBOOK,d1
+        beq     edit_book
+        cmp.w   #M_ADDR0,d1
+        blo     none
+        cmp.w   #M_ADDR0+BOOK_MAX,d1
+        bhs     none
+        sub.w   #M_ADDR0,d1                     ; one of the addresses: connected to
+        cmp.w   n_book,d1
+        bhs     none
+        move.w  d1,d0
+        bsr     book_at
+        lea     B_ADDR(a0),a0
+        lea     addr,a1
+        bsr     copy_str
+        bsr     addr_end
+        move.l  #-1,acur
+        tst.l   link                            ; (connected: that one closed first)
+        beq     connect
+        move.l  link,d1
+        rom     ROM_CLOSE
+        clr.l   link
+        clr.w   connecting
+        clr.w   naws_on
+        bsr     sgr_reset
+        bra     connect
 .connect:
         tst.l   link
         bne     redraw
@@ -2038,9 +2096,398 @@ menu_chosen:
         clr.w   sb_view
         bra     redraw
 
+; ── Its addresses ───────────────────────────────────────────────────────────
+
+; Its menu's ticks as things are: the characters (UTF-8 or the IBM PC's), what Backspace sends
+ticks:  and.w   #$FFFF-MENU_CHECKED,mi_utf8
+        and.w   #$FFFF-MENU_CHECKED,mi_cp437
+        and.w   #$FFFF-MENU_CHECKED,mi_del
+        and.w   #$FFFF-MENU_CHECKED,mi_bs
+        tst.b   keep+K_CP437
+        bne.s   .cp437
+        or.w    #MENU_CHECKED,mi_utf8
+        bra.s   .bs
+.cp437: or.w    #MENU_CHECKED,mi_cp437
+.bs:    tst.b   keep+K_BS
+        bne.s   .ctrlh
+        or.w    #MENU_CHECKED,mi_del
+        rts
+.ctrlh: or.w    #MENU_CHECKED,mi_bs
+        rts
+
+; → A0: address D0
+book_at:
+        move.l  d0,-(sp)
+        and.l   #$FFFF,d0
+        mulu.w  #BOOK_ENTRY,d0
+        lea     book,a0
+        add.l   d0,a0
+        move.l  (sp)+,d0
+        rts
+
+; The addresses read (/system/Term Addresses.txt): a line each, its name | the address | a user |
+; a password; empty lines and those beginning with # or ; passed over. Its submenu made of them
+read_book:
+        movem.l d0-d2/a0-a3,-(sp)
+        clr.w   n_book
+        lea     book_path,a0
+        lea     book_file,a1
+        move.l  #BOOK_FILE_MAX-1,d1
+        rom     ROM_LOAD
+        tst.l   d0
+        bmi     .menu
+        lea     book_file,a2
+        clr.b   (a2,d0.l)
+.line:  tst.b   (a2)
+        beq     .menu
+        move.l  a2,a3                           ; the line's end: a 0 for it
+.end:   move.b  (a3),d0
+        beq.s   .ended
+        cmp.b   #10,d0
+        beq.s   .cut
+        cmp.b   #13,d0
+        beq.s   .cut
+        addq.l  #1,a3
+        bra.s   .end
+.cut:   clr.b   (a3)+
+        cmp.b   #10,(a3)                        ; (CR LF)
+        bne.s   .ended
+        addq.l  #1,a3
+.ended: move.l  a2,a0
+.lead:  cmp.b   #' ',(a0)
+        beq.s   .space
+        cmp.b   #9,(a0)
+        bne.s   .what
+.space: addq.l  #1,a0
+        bra.s   .lead
+.what:  move.l  a3,a2                           ; (the next line after it)
+        move.b  (a0),d0
+        beq.s   .line
+        cmp.b   #'#',d0
+        beq.s   .line
+        cmp.b   #';',d0
+        beq.s   .line
+        cmp.w   #BOOK_MAX,n_book
+        bhs.s   .menu
+        move.w  n_book,d0
+        move.l  a0,-(sp)
+        bsr     book_at
+        move.l  a0,a1
+        move.l  (sp)+,a0
+        clr.b   B_ADDR(a1)                      ; (the fields it has not: empty)
+        clr.b   B_USER(a1)
+        clr.b   B_PASS(a1)
+        movem.l a1,-(sp)
+        lea     B_NAME(a1),a1
+        moveq   #B_ADDR-B_NAME-1,d1
+        bsr     field
+        move.l  (sp),a1
+        lea     B_ADDR(a1),a1
+        moveq   #ADDR_MAX-1,d1
+        bsr     field
+        move.l  (sp),a1
+        lea     B_USER(a1),a1
+        moveq   #B_PASS-B_USER-1,d1
+        bsr     field
+        move.l  (sp)+,a1
+        lea     B_PASS(a1),a1
+        moveq   #BOOK_ENTRY-B_PASS-1,d1
+        bsr     field
+        tst.b   B_ADDR-B_PASS(a1)               ; (no address: not one)
+        beq     .line
+        addq.w  #1,n_book
+        bra     .line
+.menu:  lea     book_menu,a0                    ; its submenu: its title, an item each (or one: none)
+        move.l  #txt_m_book,(a0)+
+        moveq   #0,d0
+.item:  cmp.w   n_book,d0
+        bhs.s   .items
+        move.w  d0,d1
+        add.w   #M_ADDR0,d1
+        move.w  d1,(a0)+
+        move.l  a0,-(sp)
+        bsr     book_at
+        move.l  a0,d1                           ; (its name: B_NAME, at its start)
+        move.l  (sp)+,a0
+        move.l  d1,(a0)+
+        addq.w  #1,d0
+        bra.s   .item
+.items: tst.w   n_book
+        bne.s   .last
+        move.w  #M_NOBOOK,(a0)+
+        move.l  #txt_nobook,(a0)+
+.last:  move.w  #-1,(a0)
+        movem.l (sp)+,d0-d2/a0-a3
+        rts
+
+; A field of the line at A0 (to a | or its end, the spaces round it left out) into A1, D1 bytes at
+; most; A0 after its |
+field:  movem.l d0-d1/a1-a2,-(sp)
+.lead:  cmp.b   #' ',(a0)
+        beq.s   .skip
+        cmp.b   #9,(a0)
+        bne.s   .copy
+.skip:  addq.l  #1,a0
+        bra.s   .lead
+.copy:  move.l  a1,a2                           ; (A2: after its last letter not a space)
+.ch:    move.b  (a0),d0
+        beq.s   .done
+        addq.l  #1,a0
+        cmp.b   #'|',d0
+        beq.s   .done
+        tst.w   d1
+        beq.s   .ch
+        move.b  d0,(a1)+
+        subq.w  #1,d1
+        cmp.b   #' ',d0
+        beq.s   .ch
+        cmp.b   #9,d0
+        beq.s   .ch
+        move.l  a1,a2
+        bra.s   .ch
+.done:  clr.b   (a2)
+        movem.l (sp)+,d0-d1/a1-a2
+        rts
+
+; The user and password for the address field's address, if the addresses have it (its letters'
+; case not minded): to be given when asked
+find_login:
+        movem.l d0-d1/a0-a2,-(sp)
+        clr.b   login_user
+        clr.b   login_pass
+        clr.w   login_given
+        moveq   #0,d0
+.each:  cmp.w   n_book,d0
+        bhs.s   .done
+        bsr     book_at
+        move.l  a0,a2
+        lea     B_ADDR(a2),a0
+        lea     addr,a1
+.same:  move.b  (a0)+,d1
+        move.b  (a1)+,d2
+        or.b    #$20,d1
+        or.b    #$20,d2
+        cmp.b   d1,d2
+        bne.s   .next
+        tst.b   -1(a0)
+        bne.s   .same
+        lea     B_USER(a2),a0
+        lea     login_user,a1
+        bsr     copy_str
+        lea     B_PASS(a2),a0
+        lea     login_pass,a1
+        bsr     copy_str
+        bra.s   .done
+.next:  addq.w  #1,d0
+        bra.s   .each
+.done:  movem.l (sp)+,d0-d1/a0-a2
+        rts
+
+; What came, when it asks for a user or a password (the line the cursor is on, to the cursor, ends
+; with login:, user:, username:, name: or password:): the address's given, each once, as typed with
+; Return after it
+auto_login:
+        movem.l d0-d2/a0-a2,-(sp)
+        tst.b   login_user
+        bne.s   .some
+        tst.b   login_pass
+        beq     .done
+.some:  move.w  cy,d0                           ; the line's last letters, small, the spaces after
+        bsr     row_at                          ; them left out
+        moveq   #0,d1
+        move.w  cx,d1
+        moveq   #0,d2                           ; (from where: 32 letters before the cursor at most)
+        cmp.w   #32,d1
+        bls.s   .from
+        move.w  d1,d2
+        sub.w   #32,d2
+.from:  lea     tail,a1
+.cell:  cmp.w   d1,d2
+        bhs.s   .ends
+        move.l  (a0,d2.w*4),d0
+        swap    d0
+        cmp.w   #'A',d0
+        blo.s   .put
+        cmp.w   #'Z',d0
+        bhi.s   .put
+        or.b    #$20,d0
+.put:   cmp.w   #127,d0
+        bls.s   .ascii
+        moveq   #'?',d0
+.ascii: move.b  d0,(a1)+
+        addq.w  #1,d2
+        bra.s   .cell
+.ends:  cmp.l   #tail,a1
+        beq.s   .cut
+        cmp.b   #' ',-1(a1)
+        bne.s   .cut
+        subq.l  #1,a1
+        bra.s   .ends
+.cut:   clr.b   (a1)
+        move.l  a1,a2                           ; (its end)
+        btst    #1,login_given+1                ; the password
+        bne.s   .user
+        tst.b   login_pass
+        beq.s   .user
+        lea     txt_ask_pass,a0
+        bsr     ends_with
+        bne.s   .user
+        lea     login_pass,a0
+        bset    #1,login_given+1
+        bra.s   .give
+.user:  btst    #0,login_given+1                ; the user
+        bne.s   .done
+        tst.b   login_user
+        beq.s   .done
+        lea     asks_user,a1
+.ask:   move.l  (a1)+,d0
+        beq.s   .done
+        move.l  d0,a0
+        bsr     ends_with
+        bne.s   .ask
+        lea     login_user,a0
+        bset    #0,login_given+1
+.give:  bsr     send_str                        ; given, and Return: CR NUL (SSH: CR alone)
+        moveq   #13,d0
+        bsr     send_byte
+        tst.w   ssh_mode
+        bne.s   .done
+        moveq   #0,d0
+        bsr     send_byte
+.done:  movem.l (sp)+,d0-d2/a0-a2
+        rts
+
+; Z set if the text tail (its end A2) ends with the text A0
+ends_with:
+        movem.l d0/a0-a2,-(sp)
+        move.l  a0,a1
+.len:   tst.b   (a1)+
+        bne.s   .len
+        subq.l  #1,a1                           ; (A1 at A0's 0)
+.back:  cmp.l   a0,a1
+        beq.s   .yes
+        cmp.l   #tail,a2
+        beq.s   .no
+        move.b  -(a1),d0
+        cmp.b   -(a2),d0
+        beq.s   .back
+.no:    movem.l (sp)+,d0/a0-a2
+        andi.b  #$FB,ccr                        ; (Z clear)
+        rts
+.yes:   movem.l (sp)+,d0/a0-a2
+        cmp.w   d0,d0
+        rts
+
+; Add This Address: the address field's into the addresses' file, named by its host (made with a
+; few words at its top if there is none yet)
+add_address:
+        tst.b   addr
+        bne.s   .some
+        lea     txt_noaddr,a0
+        bsr     local
+        bra     redraw
+.some:  bsr     book_made
+        bne     .cannot
+        lea     tx_buf,a1                       ; the line: its name (the host) | the address
+        lea     addr,a0
+        move.l  a0,a2                           ; (after :// and user@, up to : or /)
+.scheme:
+        move.b  (a2)+,d0
+        beq.s   .noscheme
+        cmp.b   #':',d0
+        bne.s   .scheme
+        cmp.b   #'/',(a2)
+        bne.s   .scheme
+        cmp.b   #'/',1(a2)
+        bne.s   .scheme
+        addq.l  #2,a2
+        move.l  a2,a0
+.noscheme:
+        move.l  a0,a2
+.at:    move.b  (a2)+,d0
+        beq.s   .host
+        cmp.b   #'@',d0
+        bne.s   .at
+        move.l  a2,a0
+.host:  move.b  (a0)+,d0
+        beq.s   .named
+        cmp.b   #':',d0
+        beq.s   .named
+        cmp.b   #'/',d0
+        beq.s   .named
+        move.b  d0,(a1)+
+        bra.s   .host
+.named: lea     txt_bar,a0
+        bsr     copy_str
+        lea     addr,a0
+        bsr     copy_str
+        move.b  #10,(a1)+
+        move.l  a1,d2
+        lea     tx_buf,a0
+        sub.l   a0,d2
+        lea     book_path,a0
+        moveq   #MODE_APPEND,d1
+        rom     ROM_OPEN
+        tst.l   d0
+        bmi.s   .cannot
+        move.l  d0,d1
+        lea     tx_buf,a0
+        rom     ROM_WRITE
+        rom     ROM_CLOSE
+        bsr     read_book
+        lea     txt_added,a0
+        bsr     local
+        bra     redraw
+.cannot:
+        lea     txt_nobookfile,a0
+        bsr     local
+        bra     redraw
+
+; Edit Addresses: the file in the editor (made first if there is none)
+edit_book:
+        bsr     book_made
+        bne     none
+        lea     book_path,a0
+        move.l  #APP_EDIT|APP_REDRAW,d0
+        rts
+
+; The addresses' file there (made with its first words if it was not) → Z set if it is
+book_made:
+        movem.l d0-d2/a0,-(sp)
+        lea     book_path,a0
+        moveq   #MODE_READ,d1
+        rom     ROM_OPEN
+        tst.l   d0
+        bmi.s   .make
+        move.l  d0,d1
+        rom     ROM_CLOSE
+        bra.s   .yes
+.make:  lea     book_path,a0
+        moveq   #MODE_WRITE,d1
+        rom     ROM_OPEN
+        tst.l   d0
+        bmi.s   .no
+        move.l  d0,d1
+        lea     txt_bookhead,a0
+        moveq   #0,d2
+.len:   tst.b   (a0,d2.l)
+        beq.s   .write
+        addq.l  #1,d2
+        bra.s   .len
+.write: rom     ROM_WRITE
+        rom     ROM_CLOSE
+.yes:   movem.l (sp)+,d0-d2/a0
+        cmp.w   d0,d0
+        rts
+.no:    movem.l (sp)+,d0-d2/a0
+        andi.b  #$FB,ccr
+        rts
+
 ; ── Drawn ───────────────────────────────────────────────────────────────────
 
-draw:   move.w  d1,win_w
+draw:   tst.l   scr_main                        ; (NovaOS draws a new window once before EV_OPEN: its
+        beq     none                            ; screens not there yet, nothing; drawn again after)
+        move.w  d1,win_w
         move.w  d2,win_h
         bsr     fit                             ; (the screen the window's size: the other end told)
         moveq   #1,d1
@@ -2779,14 +3226,26 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_disconnect
         dc.w    0
         dc.l    0
+        dc.w    MENU_SUB                        ; the addresses (read_book makes it)
+        dc.l    book_menu
+        dc.w    M_ADD
+        dc.l    txt_m_add
+        dc.w    M_EDITBOOK
+        dc.l    txt_m_editbook
+        dc.w    0
+        dc.l    0
+mi_utf8:                                        ; (the one used ticked: ticks)
         dc.w    M_UTF8
         dc.l    txt_m_utf8
+mi_cp437:
         dc.w    M_CP437
         dc.l    txt_m_cp437
         dc.w    0
         dc.l    0
+mi_del:
         dc.w    M_DEL
         dc.l    txt_m_del
+mi_bs:
         dc.w    M_BS
         dc.l    txt_m_bs
         dc.w    0
@@ -2804,6 +3263,26 @@ txt_m_cp437:    dc.b    "Characters: IBM PC (BBSes)",0
 txt_m_del:      dc.b    "Backspace Sends DEL",0
 txt_m_bs:       dc.b    "Backspace Sends ^H",0
 txt_m_clear:    dc.b    "Clear Screen",0
+txt_m_book:     dc.b    "Addresses",0
+txt_m_add:      dc.b    "Add This Address",0
+txt_m_editbook: dc.b    "Edit Addresses",0
+txt_nobook:     dc.b    "None yet: Add This Address",0
+book_path:      dc.b    "/system/Term Addresses.txt",0
+txt_bar:        dc.b    " | ",0
+txt_ask_pass:   dc.b    "password:",0
+txt_ask_login:  dc.b    "login:",0
+txt_ask_user:   dc.b    "user:",0
+txt_ask_username:
+                dc.b    "username:",0
+txt_ask_name:   dc.b    "name:",0
+txt_noaddr:     dc.b    10,"[Type an address above first, then Term > Add This Address.]",10,0
+txt_added:      dc.b    10,"[Added to Term > Addresses. Edit Addresses names it, and keeps a user and a password.]",10,0
+txt_nobookfile: dc.b    10,"[The addresses' file could not be written: /system/Term Addresses.txt]",10,0
+txt_bookhead:   dc.b    "# Term's addresses, a line each: a name | the address (as Term's field takes it) | a user | a password",10
+                dc.b    "# The user and the password only if wanted: Term gives them when the other end asks (login:, password:).",10
+                dc.b    "# They are kept here as they are typed: keep a password here only on a drive of your own.",10,0
+        even
+asks_user:      dc.l    txt_ask_login,txt_ask_username,txt_ask_user,txt_ask_name,0
 
 txt_cr:         dc.b    13,0
 txt_del:        dc.b    127,0
@@ -2863,6 +3342,7 @@ txt_welcome:
         dc.b    "Type an address at the top and press Return: a telnet BBS,",10
         dc.b    "host or host:port (telnet's 23 if none), or tls://host:port;",10
         dc.b    "user@host or ssh://user@host[:port] logs in with SSH.",10
+        dc.b    "Term > Addresses goes where you keep (Add This Address).",10
         dc.b    "Term's menu switches to the IBM PC's characters for BBSes.",10,0
         even
 
@@ -2922,6 +3402,17 @@ dirty:          ds.w    1
 connecting:     ds.w    1
 ssh_mode:       ds.w    1                       ; the connection is SSH's: no telnet, CR alone
 addr_len:       ds.w    1
+got:            ds.w    1                       ; (something came, this frame)
+n_book:         ds.w    1                       ; the addresses read
+book_clock:     ds.w    1                       ; (frames until they are read again)
+login_given:    ds.w    1                       ; bit 0 the user given, bit 1 the password
+        even
+book_menu:      ds.b    4+((BOOK_MAX+1)*6)+2    ; the Addresses submenu: its title, its items, −1
+book:           ds.b    BOOK_MAX*BOOK_ENTRY
+book_file:      ds.b    BOOK_FILE_MAX
+login_user:     ds.b    40                      ; what the address in use gives when asked
+login_pass:     ds.b    56
+tail:           ds.b    40                      ; (the line the cursor is on, its last letters)
         even
 acur:           ds.l    1                       ; the address's cursor: before its letter acur (−1 at its end)
 cur_fg:         ds.b    1
