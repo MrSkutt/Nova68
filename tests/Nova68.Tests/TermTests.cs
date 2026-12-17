@@ -161,6 +161,7 @@ public class TermTests
                 return false;
             }
             Frames(60);
+            Assert.Contains("Telehack | telehack.com", File.ReadAllText(Path.Combine(dir, "system", "Term Addresses.txt")));   // (made the first time)
             Type($"127.0.0.1:{port}");
             Key(0x28);
             var accepting = server.AcceptTcpClientAsync();

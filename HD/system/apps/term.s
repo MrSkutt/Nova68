@@ -179,6 +179,7 @@ open:   move.l  d1,d7
         bsr     copy_str
         bsr     addr_end
         move.l  #-1,acur                        ; (the cursor at its end)
+        bsr     book_made                       ; (its addresses' file, made the first time)
         bsr     read_book
         lea     txt_welcome,a0
         bsr     local
@@ -3280,7 +3281,9 @@ txt_added:      dc.b    10,"[Added to Term > Addresses. Edit Addresses names it,
 txt_nobookfile: dc.b    10,"[The addresses' file could not be written: /system/Term Addresses.txt]",10,0
 txt_bookhead:   dc.b    "# Term's addresses, a line each: a name | the address (as Term's field takes it) | a user | a password",10
                 dc.b    "# The user and the password only if wanted: Term gives them when the other end asks (login:, password:).",10
-                dc.b    "# They are kept here as they are typed: keep a password here only on a drive of your own.",10,0
+                dc.b    "# They are kept here as they are typed: keep a password here only on a drive of your own.",10
+                dc.b    "Telehack | telehack.com",10
+                dc.b    "Synchronet's BBS | vert.synchro.net",10,0
         even
 asks_user:      dc.l    txt_ask_login,txt_ask_username,txt_ask_user,txt_ask_name,0
 
