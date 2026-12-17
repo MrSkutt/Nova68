@@ -45,7 +45,7 @@ public sealed class EditorDocument
 /// The editor: files in tabs, the assembler's messages below, and the machine started
 /// in its own window with F5.
 /// </summary>
-public sealed class MainWindow : Window
+public sealed partial class MainWindow : Window
 {
     private readonly Settings _settings = Settings.Load();
     private readonly List<EditorDocument> _docs = [];
@@ -481,6 +481,9 @@ public sealed class MainWindow : Window
                         Item("_Assemble", () => _ = Build(run: false), Key.F7),
                         Item("_Stop the Machine", StopMachine, Key.F5, KeyModifiers.Shift),
                         new Separator(),
+                        Item("Run _Tests", () => _ = RunTests(), Key.T, _cmd),
+                        Item("_Debug the Test", () => _ = DebugTest(), Key.T, _cmd | KeyModifiers.Shift),
+                        new Separator(),
                         Item("Start the Machine (_NovaOS)", StartBareMachine),
                     },
                 },
@@ -572,6 +575,8 @@ public sealed class MainWindow : Window
               F5 ({cmd}+R)        build and run; continue when stopped
               Shift+F5           stop the machine
               F7 ({cmd}+B)        only build
+              {cmd}+T             run the tests of the routines
+              {cmd}+Shift+T       follow the test at the caret in the debugger
               F1                 help on the word at the caret
               {cmd}+F / {cmd}+G     find / find the next
               {cmd}+Shift+F       find in all the project's files
@@ -1481,6 +1486,7 @@ public sealed class MainWindow : Window
         }
 
         AddMessage($"{System.IO.Path.GetFileName(result.ProgramPath)}: text {asm.TextSize}, data {asm.DataSize}, bss {asm.BssSize} bytes ({result.Time.TotalMilliseconds:F0} ms)", Msg.Ok);
+        _lastBuild = (result, path);
         if (!run) return result.ProgramPath;
         _lastRun = (result, path);
         if (Builder.IsApp(asm.Output) && _appName is not null && _runDrive is { } drive && _machine.IsRunning
@@ -1505,6 +1511,7 @@ public sealed class MainWindow : Window
     }
 
     private (BuildResult Result, string Source)? _lastRun;
+    private (BuildResult Result, string Source)? _lastBuild;   // (the last made, run or not: for the tests)
     private string? _runDrive;                              // the drive the machine runs on: the program's folder
 
     /// <summary>The machine started afresh with the program built (an app: NovaOS opens it).</summary>
@@ -1585,6 +1592,7 @@ public sealed class MainWindow : Window
 
     private void OnDebugEvent(Nova68.Host.DebugEvent e)
     {
+        if (CallTest(e)) return;                        // (Debug the Test: where the routine is called)
         switch (e.Event)
         {
             case "stopped" when e.Reason == "loaded":
@@ -1638,6 +1646,7 @@ public sealed class MainWindow : Window
                 AfterStop();
                 RequestVariables(withArrays: true);
                 foreach (var w in _arrayWindows) w.PausedChanged();
+                TestStopped(e.Reason ?? "", state);
                 UpdateState();
                 break;
             case "notBack":
@@ -1814,6 +1823,7 @@ public sealed class MainWindow : Window
             foreach (var line in d.Breakpoints.Lines)
                 if (_map.AddressOf(d.Path!, line) is { } a)
                     addresses.Add(a);
+        if (_testCall is { } test) addresses.Add(test.Start);      // (Debug the Test: where the routine is called)
         _session.Send(new Nova68.Host.DebugCommand("breakpoints", addresses.Distinct().ToArray()));
     }
 
@@ -2140,6 +2150,7 @@ public sealed class MainWindow : Window
     {
         _session?.Dispose();
         _session = null;
+        EndTest();
         _paused = false;
         _debug.IsVisible = false;
         _debug.ShowIdle();

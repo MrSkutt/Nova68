@@ -24,6 +24,7 @@ Nova 68 has its own 68k assembler, `Nova68.Assembler`. It handles the 68000–68
   | `-d<sym>[=value]` | Define a symbol (default value 0) |
   | `-f prg` / `-p` | A program in the TOS PRG layout (the default) |
   | `-f raw` | The bytes as they are, from the address given by `org`, as for the ROM |
+  | `--test` | Run the tests of the program's routines instead (see [Testing routines](#testing-routines)); the exit code is 1 if one fails |
 
 - **From C#** (the editor will use this): `M68kAssembler.AssembleFile(path, options)` or `AssembleText(source, path, options)`. The result has the bytes, the errors with file and line, every symbol, and the address of every source line (for the debugger).
 
@@ -161,6 +162,73 @@ start:  moveq   #COUNT-1,d7     ; a label at column 0, with or without a colon
 | `fail "text"` | An error |
 
 `opt`, `xdef`, `xref`, `list`, `output` and the like are accepted and ignored.
+
+## Testing routines
+
+A routine can be tested where it is written: a comment above its label says what it is given and what it is to give back.
+
+```asm
+; test: d0=7 d1=6 => d0=42
+; test: d0=-3 d1=5 => d0=-15
+mul16:  muls.w  d1,d0
+        rts
+
+; test: a0="hello" => d0=5
+; test: a0="" => d0=0
+strlen: move.l  a0,a1
+.loop:  tst.b   (a1)+
+        bne.s   .loop
+        move.l  a1,d0
+        sub.l   a0,d0
+        subq.l  #1,d0
+        rts
+
+; test: a0="abc" a1=ds.b(4) => (a1)="ABC"
+upper:  ...
+```
+
+rmac, vasm and Devpac read them as comments, so the source is the same to them. In the editor *Build → Run Tests* (Cmd+T) runs every test of the program, in the files it includes too; on the command line `nova68-asm --test prog.s` does.
+
+Each test is run in a machine of its own: the ROM loads the program, which is stopped before its first instruction, and there the routine is called as the test says, from the same machine each time, so that one test does not change what the next one finds: the registers and the memory given, the flags, and on the stack where it returns to. It runs with the interrupts held off, so its cycles are its own (`ROM_WAITVBL` waits for the frame all the same: its `STOP` lets them in). When it is back, what the test looks for is looked at, and the messages say how it went; a click on one goes to its test:
+
+```text
+✓ mul16: d0=7 d1=6 => d0=42   37 cycles, 2 instructions; changes d0
+✗ strlen: a0="hello" => d0=4
+      d0 is $00000005 (5), not $00000004 (4)
+```
+
+**What it is given**, before `=>`, apart with spaces or commas:
+
+| Written | Gives |
+| --- | --- |
+| `d0=7`, `a0=table+4`, `d1=$FF`, `d2='AB'` | A register: a value as the assembler writes one, the program's labels and constants in it |
+| `d0.w=-1`, `d0.b=5` | Only its low word or byte; the rest as a register not given |
+| `a0="hello"` | Text with a zero after it, put in memory for the register to point at |
+| `a0=dc.b(1,2,"hi")`, `dc.w(…)`, `dc.l(…)` | Bytes, words or longs, put in memory for it to point at |
+| `a1=ds.b(16)`, `ds.w(…)`, `ds.l(…)` | That many cleared, for it to point at |
+| `(score).w=5`, `(buf)="hi"`, `(table+2)=dc.w(1,2)` | Memory at an address: a number in its size, or text or `dc` as above |
+| `x=1` (`x n z v c`) | A flag |
+
+A register not given holds `$DEADBEEF`, so a routine that reads one it was not given shows it. The memory given for a register to point at has 16 bytes on each side that are to stay as they are: a routine that writes past its end (or before its start) is told so.
+
+**What is looked for**, after `=>`:
+
+| Written | Means |
+| --- | --- |
+| `d0=42`, `d0.w=5`, `a0=a0+5` | A register, or its low word or byte. A register in the value is as it was given: `a0=a0+5` is five past where it pointed |
+| `(a1)="ABC"`, `(a1)=dc.w(1,2)`, `(count).w=3` | Memory. A register in the address is as it was given: `(a1)` is where it pointed when the routine was called |
+| `z=1`, `c=0` | A flag |
+| `cycles<=200`, `cycles<200`, `cycles=58` | Its cycles, from its first instruction to its `rts` (with it; the `bsr` that calls it is the caller's) |
+| `keeps=d2-d7/a2-a6` | Registers it must give back as they were |
+
+Text looked for has its zero after it too, as given. With nothing after `=>` a test still says something: that the routine returns, its stack as it was, without an error.
+
+- **Which routine:** a test above a label is that routine's, other comments and blank lines between them. `; test strlen: a0="hi" => d0=2` names it, and stands anywhere (a local label as `strlen.loop`).
+- **The same for every test:** `; tests keep: d2-d7/a2-a6` asks it of each test after it in its file.
+- **Set up first:** `; tests from: ready` runs the program from its start to the label `ready` first, so that what it sets up (its tables, a pointer to its memory) is there; each test then starts from that moment. Without it nothing of the program has run. An app is tested the same way: loaded as a program, not opened in NovaOS.
+- **Errors:** an error in the routine (a division by zero, an illegal instruction, an address error) is told with the line it happened on, and one that has not returned after 2 seconds of the machine's time with the line it was at; a click goes there. A test written wrong says what is wrong with it (`(a1)="x": a1 is not given, so it points nowhere`).
+- **What it spoils:** each test that passes lists the registers the routine changed.
+- **Following one in the debugger:** *Build → Debug the Test* (Shift+Cmd+T), with the caret on a test (or below it, in its routine), starts the machine with the program in the debugger, runs it to where the tests start, and stops at the routine's first instruction, called as the test calls it. F11 steps, F5 runs it to its `rts`, where it stops again and the messages say whether the registers and flags are as the test looks for; Shift+F11 steps back into it.
 
 ## Not yet
 

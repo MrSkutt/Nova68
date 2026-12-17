@@ -11,7 +11,8 @@ namespace Nova68.Host;
 /// <summary>From the editor to the machine.</summary>
 /// <param name="Cmd">breakpoints, continue, pause, step, stepOver, stepFrame, stepBack, stepBackFrame, reset, memory, video,
 /// profile (Address = the code's start, Length = its size; 0 stops), variables (a Basic program's, Data
-/// = them as JSON, BasicVariable's, their addresses where it is loaded), array (Data = one of them)</param>
+/// = them as JSON, BasicVariable's, their addresses where it is loaded), array (Data = one of them), call (a test
+/// of a routine: Data = a RoutineSetup as JSON; the machine is set up to call it, and stops again when it returns)</param>
 /// <param name="Register">setRegister: D0–D7, A0–A7, SP, PC, SR, USP or SSP</param>
 /// <param name="Value">setRegister and writeMemory: the new value</param>
 /// <param name="Length">memory: how many bytes; writeMemory: 1, 2 or 4; array: how many elements at most</param>
@@ -21,7 +22,8 @@ public sealed record DebugCommand(string Cmd, uint[]? Addresses = null, uint Add
 /// <summary>From the machine to the editor.</summary>
 /// <param name="Event">running, stopped, memory, video, profile (twice a second while profiling), variables
 /// (Data = WatchValue's as JSON), array (Reason = its name, Data = a WatchArray as JSON, or null before DIM)</param>
-/// <param name="Reason">For stopped: start, pause, breakpoint, step, frame, back, backFrame, reset; loaded (an app, at Address, its path in Data).
+/// <param name="Reason">For stopped: start, pause, breakpoint, step, frame, back, backFrame, reset; loaded (an app, at Address, its path in Data);
+/// call (a routine set up to be called, as its test gives it), returned (back from it).
 /// For notBack: why it did not go back.</param>
 public sealed record DebugEvent(string Event, string? Reason = null, CpuState? State = null, uint Address = 0, string? Data = null,
     VideoState? Video = null, ProfileSample? Profile = null);
@@ -116,6 +118,7 @@ public sealed class MachineDebugger(Machine machine, DebugLink link)
 {
     private uint[] _breakpoints = [];
     private uint? _temporary; // step over: the instruction after a call
+    private bool _calling;    // a routine called for its test: stopped where it returns to
 
     /// <summary>Starts paused, so the editor can set its breakpoints before the program runs.</summary>
     public bool Paused { get; private set; } = true;
@@ -214,6 +217,8 @@ public sealed class MachineDebugger(Machine machine, DebugLink link)
                 break;
             case "reset":
                 machine.Reset();
+                _calling = false;
+                ApplyBreakpoints();
                 Rewind?.Take();
                 ScreenChanged = true;
                 if (Paused) SendStopped("reset");
@@ -269,6 +274,15 @@ public sealed class MachineDebugger(Machine machine, DebugLink link)
                 machine.Cpu[reg] = cmd.Value;
                 Rewind?.Take();
                 SendStopped("edit");
+                break;
+            case "call" when Paused && cmd.Data is not null && DebugJson.Read<RoutineSetup>(cmd.Data) is { } setup:
+                // A routine called as its test says (the editor's Debug Test): the machine stops again as it returns
+                RoutineRunner.Call(machine, setup, (machine.Cpu[CpuRegister.A7] - 256) & ~15u);
+                _calling = true;
+                ApplyBreakpoints();
+                Rewind?.Take();
+                ScreenChanged = true;
+                SendStopped("call");
                 break;
             case "writeMemory" when Paused:
                 // Through the bus, so the chips' registers can be written too
@@ -371,6 +385,12 @@ public sealed class MachineDebugger(Machine machine, DebugLink link)
             return;
         }
         var reason = "breakpoint";
+        if (_calling && machine.Cpu[CpuRegister.PC] == RoutineRunner.Landing)
+        {
+            reason = "returned";
+            _calling = false;
+            ApplyBreakpoints();
+        }
         if (_temporary is { } t)
         {
             if (machine.Cpu[CpuRegister.PC] == t) reason = "step";
@@ -381,7 +401,7 @@ public sealed class MachineDebugger(Machine machine, DebugLink link)
     }
 
     private void ApplyBreakpoints() =>
-        machine.SetBreakpoints(_temporary is { } t ? [.. _breakpoints, t] : _breakpoints);
+        machine.SetBreakpoints([.. _breakpoints, .. _temporary is { } t ? [t] : Array.Empty<uint>(), .. _calling ? [RoutineRunner.Landing] : Array.Empty<uint>()]);
 
     public void SendStopped(string reason) => link.Send(new DebugEvent("stopped", reason, State()));
 

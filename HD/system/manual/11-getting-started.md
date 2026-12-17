@@ -39,6 +39,8 @@ The editor is where you write and run programs. **File → New** starts an assem
 | F5 (Cmd+R) | Saves, builds and runs the program in the machine's own window; continues when it has stopped |
 | Shift+F5 | Stops the machine |
 | F7 (Cmd+B) | Only builds; the errors are marked in the code |
+| Cmd+T (Ctrl+T) | Runs the tests of the program's routines (Build → Run Tests; see [Testing routines](32-assembler.md#testing-routines)) |
+| Shift+Cmd+T | Follows the test at the caret in the debugger (Build → Debug the Test) |
 | Cmd+F (Ctrl+F) | Find; Cmd+Alt+F (Ctrl+H) replaces |
 | Cmd+L (Ctrl+L) | Go to a line |
 

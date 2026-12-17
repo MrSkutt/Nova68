@@ -51,6 +51,8 @@ public sealed class ErrorMarkers(bool warning = false) : IBackgroundRenderer
         _lines.UnionWith(lines);
     }
 
+    public void Add(IEnumerable<int> lines) => _lines.UnionWith(lines);
+
     public bool Has(int line) => _lines.Contains(line);
 
     public void Draw(TextView textView, DrawingContext dc)
