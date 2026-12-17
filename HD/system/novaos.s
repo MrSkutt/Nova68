@@ -403,7 +403,7 @@ main:   bsr     cpu_sleep                       ; (the frame's work done: each s
         bsr     tick_apps
         bsr     app_windows
         bsr     check_bar
-        bsr     update_edit
+        jsr     update_edit
         tst.w   anim_win                        ; a window on its way into the Dock or out of it
         bmi.s   .still0
         addq.w  #1,anim_frame

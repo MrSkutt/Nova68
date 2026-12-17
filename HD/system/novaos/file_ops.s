@@ -1309,7 +1309,7 @@ drop_icon:
 .unlit: tst.w   desk_hover
         beq.s   .undesk
         clr.w   desk_hover
-        bsr     render_desktop
+        jsr     render_desktop
 .undesk:
         tst.w   panel_lit
         beq.s   .unpanel

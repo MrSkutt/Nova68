@@ -468,7 +468,9 @@ open_app:
         move.l  d7,d0                           ; (its number, for push_front)
         move.w  d0,app_opened
         move.w  #1,W_FLAGS(a3)
+        move.l  a3,unopened                     ; (in front, drawn without its app: EV_OPEN first)
         bsr     push_front
+        clr.l   unopened
         moveq   #EV_OPEN,d0
         moveq   #0,d1
         move.l  #nos_info,d2                    ; (NovaOS's information)
