@@ -1233,7 +1233,7 @@ icon_held:
         cmp.w   desk_hover,d3
         beq.s   .samedesk
         move.w  d3,desk_hover
-        bsr     render_desktop
+        jsr     render_desktop
         st      dirty
 .samedesk:
         moveq   #0,d3                           ; the Dock lit: its Trash 1, itself 2

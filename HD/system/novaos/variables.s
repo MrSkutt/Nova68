@@ -100,6 +100,14 @@ buttons:    ds.w    1
 rbutton:    ds.w    1                           ; the right button, as it was
 ctx_held:   ds.w    1                           ; a menu at the pointer opened by a button held: 2 the right, 1 Ctrl+click
 ctx_items:  ds.l    1                           ; its items
+reload_path: ds.b   PATH_MAX                    ; an app the host asks to open again (HOST_APPRELOAD) …
+reload_place: ds.w  1                           ; … its window's place to keep …
+reload_keep: ds.w   1                           ; … and what it kept (in keep_tmp)
+reload_x:   ds.w    1
+reload_y:   ds.w    1
+reload_w:   ds.w    1
+reload_h:   ds.w    1
+        even
 unopened:   ds.l    1                           ; the app window being opened: drawn without it until EV_OPEN
 ctx_app:    ds.w    1                           ; its items an app's (APP_POPUP): given to it
 hist_tmp:   ds.b    PATH_MAX                    ; (a folder window's path, kept a moment)

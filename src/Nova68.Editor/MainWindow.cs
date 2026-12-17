@@ -1432,6 +1432,35 @@ public sealed class MainWindow : Window
 
         AddMessage($"{System.IO.Path.GetFileName(result.ProgramPath)}: text {asm.TextSize}, data {asm.DataSize}, bss {asm.BssSize} bytes ({result.Time.TotalMilliseconds:F0} ms)", Msg.Ok);
         if (!run) return result.ProgramPath;
+        _lastRun = (result, path);
+        if (Builder.IsApp(asm.Output) && _appName is not null && _runDrive is { } drive && _machine.IsRunning
+            && _session is { Connected: true } session && References.Inside(result.ProgramPath!, drive))
+        {
+            // An app run again while NovaOS runs with it on its drive: opened again there, rebuilt, where
+            // it was and with what it keeps (HOST_APPRELOAD), the machine running on
+            _map = new ProgramMap(asm);
+            _variables = result.Variables;
+            _runSource = path;
+            _appName = System.IO.Path.GetFileName(result.ProgramPath);
+            _debug.Variables = [];
+            _debug.Map = _map;
+            if (_paused) session.Send(new Nova68.Host.DebugCommand("continue"));
+            session.Send(new Nova68.Host.DebugCommand("reloadApp", Data: System.IO.Path.GetFullPath(result.ProgramPath!)));
+            AddMessage("NovaOS opens the app again, rebuilt, where its window was and with what it keeps; the machine runs on. Shift+F5 stops it.", Msg.Dim);
+            UpdateState();
+            return result.ProgramPath;
+        }
+        StartProgram(result, path);
+        return result.ProgramPath;
+    }
+
+    private (BuildResult Result, string Source)? _lastRun;
+    private string? _runDrive;                              // the drive the machine runs on: the program's folder
+
+    /// <summary>The machine started afresh with the program built (an app: NovaOS opens it).</summary>
+    private void StartProgram(BuildResult result, string path)
+    {
+        var asm = result.Assembly;
         try
         {
             EndSession();
@@ -1446,15 +1475,15 @@ public sealed class MainWindow : Window
             _debug.Map = _map;
             _debug.IsVisible = true;
             _machine.Start(result.ProgramPath!, _session.Endpoint);
+            _runDrive = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(result.ProgramPath!));
             AddMessage(_appName is null ? "The machine is running. F12 resets it, Shift+F5 here stops it."
-                : "NovaOS opens the app. F12 resets the machine, Shift+F5 here stops it.", Msg.Dim);
+                : "NovaOS opens the app. F5 again opens it again, rebuilt, without starting the machine again. Shift+F5 stops it.", Msg.Dim);
         }
         catch (Exception e)
         {
             AddMessage($"Cannot start the machine: {e.Message}", Msg.Error);
         }
         UpdateState();
-        return result.ProgramPath;
     }
 
     /// <summary>The machine without a program: the ROM lists the examples to choose from.</summary>
@@ -1542,6 +1571,11 @@ public sealed class MainWindow : Window
                 RequestVariables(withArrays: true);
                 foreach (var w in _arrayWindows) w.PausedChanged();
                 UpdateState();
+                break;
+            case "reloadFailed":
+                // (not on the drive NovaOS runs with: the machine started again with it)
+                AddMessage($"Not opened again in the machine as it runs ({e.Reason}): it starts again with it.", Msg.Dim);
+                if (_lastRun is { } last) StartProgram(last.Result, last.Source);
                 break;
             case "running":
                 _paused = false;

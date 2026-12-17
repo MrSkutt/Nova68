@@ -214,6 +214,19 @@ public sealed class MachineDebugger(Machine machine, DebugLink link)
             case "saveState":
                 SaveStateRequested?.Invoke();
                 break;
+            case "reloadApp" when cmd.Data is not null:
+            {
+                // An app rebuilt, opened again in NovaOS as it runs (the editor's Run): if it is on the drive
+                var root = machine.Host.Root;
+                var full = Path.GetFullPath(cmd.Data);
+                if (root is not null && full.StartsWith(Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                {
+                    machine.Host.AppToReload = "/" + Path.GetRelativePath(root, full).Replace(Path.DirectorySeparatorChar, '/');
+                    link.Send(new DebugEvent("reloading", Data: machine.Host.AppToReload));
+                }
+                else link.Send(new DebugEvent("reloadFailed", Reason: "not on the machine's drive"));
+                break;
+            }
             case "loadState":
                 LoadStateRequested?.Invoke();
                 break;

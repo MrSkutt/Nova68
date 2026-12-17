@@ -69,6 +69,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdPrnScroll = 42;  // Arg0 = how far the paper is pulled back (1/72 inch, from the view's own), Arg1 = width << 16 | height, Arg2 = the moment (ms) → as far as it went
     public const uint CmdPicRead = 43;    // Arg0 = a picture of the Atari ST's or the Amiga's (DEGAS, NEOchrome, Spectrum 512, IFF), Arg1 = a buffer, Arg2 = its size, Arg3 = 1: an .n68i of its own palette if it has one → it as a PNG (or that .n68i; as much as fits), its whole length
     public const uint CmdMapRead = 48;    // Arg0 = a map (.amosmap), Arg1 = a buffer, Arg2 = its size → its image (MapImage), its length
+    public const uint CmdAppReload = 50;  // Arg0 = a buffer, Arg1 = its size → 0, or an app to open again (AppToReload): its path's length
     public const uint CmdMapWrite = 49;   // Arg0 = a path (.amosmap), Arg1 = an image → 0: saved (the file's other fields kept)
     public const uint CmdBuildInfo = 47;  // Arg0 = a buffer, Arg1 = its size → the host's build ("Nova 68 0.7.0 (5544f5e)") in it, its length
     public const uint CmdNetSize = 46;    // Arg0 = a connection's handle, Arg1 = columns, Arg2 = rows → 0: the terminal's size told (an SSH session's)
@@ -852,6 +853,17 @@ public sealed class HostInterface : IDevice, IDisposable
     /// </summary>
     public string BuildText { get; set; } = BuildOf(typeof(HostInterface).Assembly);
 
+    /// <summary>An app NovaOS is asked to open again, rebuilt (its path from the drive's top, "/apps/x.app"):
+    /// it asks each frame (HOST_APPRELOAD), and once given the ask is gone.</summary>
+    public string? AppToReload { get; set; }
+
+    private int AppReload(uint buffer, uint size)
+    {
+        if (AppToReload is not { } path) return 0;
+        AppToReload = null;
+        return WriteString(path, buffer, size);
+    }
+
     public static string BuildOf(System.Reflection.Assembly assembly)
     {
         var version = assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
@@ -936,6 +948,7 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdSeek => Seek(_arg0, (int)_arg1, _arg2),
                 CmdBootPath => WriteString(BootPath ?? "", _arg0, _arg1),
                 CmdBuildInfo => WriteString(BuildText, _arg0, _arg1),
+                CmdAppReload => AppReload(_arg0, _arg1),
                 CmdMapRead => MapRead(_arg0, _arg1, _arg2),
                 CmdMapWrite => MapWrite(_arg0, _arg1),
                 CmdDirEntry => DirEntry(_arg0, (int)_arg1, _arg2),

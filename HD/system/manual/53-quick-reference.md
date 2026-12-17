@@ -407,6 +407,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_MAPWRITE` | `49` | ARG0 = a path (.amosmap), ARG1 = an image as HOST_MAPREAD's → 0: saved |
 | `MAP_HEADER` | `140` | (the image: the cells after so many bytes …) |
 | `MAP_TILESET` | `128` | (… the tileset's path, at 12, at most so long) |
+| `HOST_APPRELOAD` | `50` | ARG0 = a buffer, ARG1 = its size → 0, or the length of the path |
 | `HOST_BUILDINFO` | `47` | ARG0 = a buffer, ARG1 = its size → the length of what is in it: the |
 | `HOST_NETSIZE` | `46` | ARG0 = a connection's handle, ARG1 = columns, ARG2 = rows → 0: the |
 | `HOST_NETPUT` | `45` | ARG0 = an FTP folder's address (NET_URL bytes), ARG1 = a buffer, |
