@@ -22,6 +22,7 @@
     apps/archives_icon.bin   Archives'
     apps/deepfield_icon.bin  Deep Field's
     apps/stardust_icon.bin   Stardust's
+    apps/pulsar_icon.bin     Pulsar's
     apps/todo_icon.bin       To Do's
     apps/calendar_icon.bin   the calendar's
     apps/printer_icon.bin    the printer's
@@ -546,6 +547,22 @@ def icon_stardust():
         p.put(x + 1, y + 1, 'snow')
     return p.outline()
 
+def icon_pulsar():
+    """Pulsar, a game: a dark field, a row of crystals, a glowing pulsar with its beams, a paddle."""
+    p = Pic(32, 32)
+    p.rrect(2, 2, 28, 28, 3, 'black')
+    for i, c in enumerate((232, 246, 127, 100)):        # red, gold, green, cyan (the cube's numbers)
+        p.rect(4 + i * 6, 5, 5, 3, c)
+        p.put(4 + i * 6, 5, 'snow')
+    for (x, y) in ((7, 13), (25, 11), (6, 22)): p.put(x, y, 'snow')
+    p.line(17, 10, 17, 22, 195)
+    p.line(11, 16, 23, 16, 195)
+    p.disc(17.5, 16.5, 3.4, 155)
+    p.disc(17.5, 16.5, 2.2, 'snow')
+    p.rect(9, 25, 14, 3, 125)
+    p.rect(9, 25, 14, 1, 195)
+    return p.outline()
+
 def icon_todo():
     """To Do, an app: a page, a list of boxes on it, the first two ticked green."""
     p = page()
@@ -875,6 +892,7 @@ open(os.path.join('apps', 'term_icon.bin'), 'wb').write(icon_term().flat())
 open(os.path.join('apps', 'archives_icon.bin'), 'wb').write(icon_archives().flat())
 open(os.path.join('apps', 'deepfield_icon.bin'), 'wb').write(icon_deepfield().flat())
 open(os.path.join('apps', 'stardust_icon.bin'), 'wb').write(icon_stardust().flat())
+open(os.path.join('apps', 'pulsar_icon.bin'), 'wb').write(icon_pulsar().flat())
 open(os.path.join('apps', 'todo_icon.bin'), 'wb').write(icon_todo().flat())
 open(os.path.join('apps', 'calendar_icon.bin'), 'wb').write(icon_calendar().flat())
 open(os.path.join('apps', 'printer_icon.bin'), 'wb').write(icon_printer().flat())
