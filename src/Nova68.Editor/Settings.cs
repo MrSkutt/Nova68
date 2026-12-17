@@ -14,6 +14,8 @@ public sealed class Settings
     public string Theme { get; set; } = "Nova";
     public string? ProjectFolder { get; set; }
     public List<string> RecentSongs { get; set; } = [];
+    public List<string> RecentFiles { get; set; } = [];        // Open Recent: the files opened last …
+    public List<string> RecentFolders { get; set; } = [];      // … and the project folders
     public bool FindMatchCase { get; set; }
     public double ProjectWidth { get; set; } = 240;
 
