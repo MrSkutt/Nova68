@@ -6,7 +6,7 @@ Nova 68 is an emulator for a computer that never existed. It has a real 68040 CP
 
 ![Greenwood, a platform game in assembler: Pip the gnome runs through a forest of many layers, gathering acorns and jumping beetles and pits](docs/images/greenwood.gif)
 
-**[Try it in your browser](https://mrskutt.github.io/Nova68/)**: the machine with all the examples, on NovaOS, its own desktop; what you change on its drive is kept in your browser. Straight to [the platform game Greenwood](https://mrskutt.github.io/Nova68/?run=examples/asm/greenwood/greenwood.n68), [the racing game Neon Drive](https://mrskutt.github.io/Nova68/?run=examples/asm/neondrive/neondrive.n68), [the demo Overdrive](https://mrskutt.github.io/Nova68/?run=examples/asm/overdrive/overdrive.n68) or [the game Nova Blaster](https://mrskutt.github.io/Nova68/?run=examples/basic/blaster/blaster.n68).
+**[Try it in your browser](https://mrskutt.github.io/Nova68/)**: the machine with all the examples, on NovaOS, its own desktop; what you change on its drive is kept in your browser. Straight to [the platform game Greenwood](https://mrskutt.github.io/Nova68/?run=examples/asm/greenwood/greenwood.n68), [the racing game Neon Drive](https://mrskutt.github.io/Nova68/?run=examples/asm/neondrive/neondrive.n68), [the demo Overdrive](https://mrskutt.github.io/Nova68/?run=examples/asm/overdrive/overdrive.n68) or [the game Nova Blaster](https://mrskutt.github.io/Nova68/?run=examples/basic/blaster/blaster.n68). A program of your own goes to someone as a link (the editor's *File → Share as a Link*): the program is in the link itself, and the page builds it and runs it.
 
 ## What it has
 

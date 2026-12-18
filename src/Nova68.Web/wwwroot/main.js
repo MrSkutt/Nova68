@@ -390,6 +390,8 @@ try {
 // ?run=examples/asm/overdrive/overdrive.n68: a link straight to a program on HD
 const params = new URLSearchParams(location.search);
 const example = params.get('run');
+// #share=…: a program in the link itself (File → Share as a Link in the editor), built and run
+let sharedLink = location.hash.startsWith('#share=') ? location.hash : null;
 
 // ?crt=Old TV: a look for the picture tube; otherwise the one chosen here last time
 try {
@@ -409,7 +411,12 @@ else if (params.get('frame') === 'none') userMonitor = null;
 layoutMonitor();
 
 startButton.disabled = false;
-$('start-text').textContent = example ? `Start ${example.split('/').pop().replace(/\.n68$/i, '')}` : 'Start Nova 68';
+function startText() {
+  const shared = sharedLink ? nova.SharedName(sharedLink) : '';
+  $('start-text').textContent = example ? `Start ${example.split('/').pop().replace(/\.n68$/i, '')}`
+    : shared ? `Start ${shared.replace(/\.(bas|s|n68)$/i, '')}` : 'Start Nova 68';
+}
+startText();
 
 let starting = null;
 function startMachine() {
@@ -443,6 +450,7 @@ function startMachine() {
     running = true;
     focusScreen();
     requestAnimationFrame(tick);
+    if (sharedLink && !example) setTimeout(() => runShared(sharedLink));
   })();
   return starting;
 }
@@ -797,25 +805,53 @@ async function runFiles(files) {
       nova.AddFile(f.name, new Uint8Array(await f.arrayBuffer()), first);
       first = false;
     }
-    let name = program?.name;
-    if (!name) {
-      say(`Building ${source.name}…`);
-      await new Promise(r => setTimeout(r));      // let the page show it
-      const built = nova.Build(source.name);
-      if (!/\.n68$/i.test(built)) {
-        say(`${source.name} has errors:\n${built}`, true);
-        return;
-      }
-      name = built;
-    }
-    nova.RunDropped(name);
-    say(`Running ${name}. Examples goes back to the list.`);
-    focusScreen();
+    await runAdded(program?.name ?? source.name, 'Examples goes back to the list.');
   } catch (e) {
     say(`Could not run it: ${e.message ?? e}`, true);
     console.error(e);
   }
 }
+
+// The program among the opened files run: a source built first (a .n68 beside it), its errors said
+async function runAdded(name, after) {
+  if (!/\.n68$/i.test(name)) {
+    say(`Building ${name}…`);
+    await new Promise(r => setTimeout(r));      // let the page show it
+    const built = nova.Build(name);
+    if (!/\.n68$/i.test(built)) {
+      say(`${name} has errors:\n${built}`, true);
+      return;
+    }
+    name = built;
+  }
+  nova.RunDropped(name);
+  say(`Running ${name}. ${after}`);
+  focusScreen();
+}
+
+// A link's program (#share=…): unpacked, kept in Shared on the drive, built and run
+async function runShared(link) {
+  try {
+    const name = nova.OpenShared(link);
+    if (name.startsWith('!')) {
+      say(`The link's program could not be opened: ${name.slice(1)}.`, true);
+      return;
+    }
+    const folder = name.replace(/\.(bas|s|n68)$/i, '');
+    await runAdded(name, `It is in Shared/${folder} on the drive too; Examples goes back to NovaOS.`);
+  } catch (e) {
+    say(`Could not run the link's program: ${e.message ?? e}`, true);
+    console.error(e);
+  }
+}
+
+// Another link pasted into the address field: its program, at once if the machine runs
+window.addEventListener('hashchange', () => {
+  if (!location.hash.startsWith('#share=')) return;
+  sharedLink = location.hash;
+  if (started) runShared(sharedLink);
+  else startText();
+});
 
 let dragDepth = 0;
 window.addEventListener('dragenter', e => { e.preventDefault(); if (++dragDepth === 1) $('drop').hidden = false; });

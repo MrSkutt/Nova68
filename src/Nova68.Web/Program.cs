@@ -308,6 +308,50 @@ public static partial class Program
         File.WriteAllBytes(Path.Combine(Dropped, Path.GetFileName(name)), data);
     }
 
+    /// <summary>The program a link holds (<c>#share=…</c>, File → Share as a Link in the editor): the name of the one to
+    /// run, or "" if the link holds none (or is not whole).</summary>
+    [JSExport]
+    public static string SharedName(string link)
+    {
+        try { return Path.GetFileName(ShareLink.Unpack(link)[0].Path); }
+        catch (InvalidDataException) { return ""; }
+    }
+
+    /// <summary>
+    /// The program a link holds, unpacked where an opened one goes (its drive when it runs, <see cref="RunDropped"/>),
+    /// and kept on HD too, in <c>Shared/</c> its name, to be read and changed in NovaOS. Returns the name of the one to
+    /// run (a .bas or .s, for the page to build, or a .n68), or "!" and why it cannot be.
+    /// </summary>
+    [JSExport]
+    public static string OpenShared(string link)
+    {
+        List<(string Path, byte[] Data)> files;
+        try { files = ShareLink.Unpack(link); }
+        catch (InvalidDataException e) { return "!" + e.Message; }
+        var main = files[0].Path;
+        if (main.Contains('/') || !(main.EndsWith(".bas", StringComparison.OrdinalIgnoreCase) || main.EndsWith(".s", StringComparison.OrdinalIgnoreCase)
+            || main.EndsWith(".n68", StringComparison.OrdinalIgnoreCase)))
+            return "!it holds no program to run";
+        try
+        {
+            if (Directory.Exists(Dropped)) Directory.Delete(Dropped, true);
+            var shared = Path.Combine(Examples, "Shared", Path.GetFileNameWithoutExtension(main));
+            foreach (var (path, data) in files)
+                foreach (var root in new[] { Dropped, shared })
+                {
+                    var to = Path.Combine(root, path);
+                    Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                    File.WriteAllBytes(to, data);
+                }
+            KeepDrive();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return "!" + e.Message;
+        }
+        return main;
+    }
+
     /// <summary>Runs a program among the opened files, with them as its drive.</summary>
     [JSExport]
     public static void RunDropped(string program)

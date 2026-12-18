@@ -537,6 +537,7 @@ public sealed partial class MainWindow : Window
                         Item("Close F_older", CloseFolder),
                         new Separator(),
                         Item("_Export as App…", () => _ = ExportApp()),
+                        Item("Share as a _Link…", () => _ = ShareAsLink()),
                         new Separator(),
                         Item("_Save", () => _ = Save(Active), Key.S, _cmd),
                         Item("Save _As…", () => _ = SaveAs(Active), Key.S, shift),
@@ -1588,6 +1589,62 @@ public sealed partial class MainWindow : Window
     // ── Building and running ─────────────────────────────────────────
 
     /// <summary>File → Export as App…: builds the program and makes an app of it for this computer.</summary>
+    /// <summary>
+    /// File → Share as a Link: the program in front, as it is in the editor, and the files it reads beside it, packed
+    /// into a link that opens it in Nova 68 in the browser and runs it (ShareLink). It must build, and be a program
+    /// (an app opens in NovaOS): checked first. Copied to the clipboard, or opened in the browser.
+    /// </summary>
+    private async Task ShareAsLink()
+    {
+        try
+        {
+            if (Active is not { } doc)
+            {
+                AddMessage("Open a program to share it as a link.", Msg.Dim);
+                return;
+            }
+            var text = doc.Editor.Document.Text;
+            var name = doc.Name;
+            var basic = doc.Basic;
+            var path = System.IO.Path.GetFullPath(doc.Path ?? System.IO.Path.Combine(_project.Folder ?? Environment.CurrentDirectory, name));
+            var built = await Task.Run(() =>
+            {
+                var options = new AssemblerOptions();
+                options.IncludePaths.Add(Builder.SdkPath);
+                return basic ? Nova68.Basic.BasicCompiler.CompileText(text, path, options).Assembly : M68kAssembler.AssembleText(text, path, options);
+            });
+            if (!built.Success)
+            {
+                AddMessage($"{name} has errors, and a link shares a program that builds: F7 shows them.", Msg.Error);
+                return;
+            }
+            if (Builder.IsApp(built.Output))
+            {
+                AddMessage($"{name} is an app, which NovaOS opens in a window; a link runs a program. Share its folder instead (File → Export as App makes it one to give away).", Msg.Error);
+                return;
+            }
+            var outside = new List<string>();
+            var found = doc.Path is null ? [] : ShareLink.FilesOf(path, text, outside);
+            if (await Dialogs.Share(this, name, System.Text.Encoding.UTF8.GetBytes(text), found, outside) is not var (link, action)) return;
+            var files = ShareLink.Unpack(link).Count;
+            var what = files == 1 ? name : $"{name} and {files - 1} file{(files == 2 ? "" : "s")}";
+            if (action == 0 && Clipboard is { } clipboard)
+            {
+                await Avalonia.Input.Platform.ClipboardExtensions.SetTextAsync(clipboard, link);
+                AddMessage(FormattableString.Invariant($"A link to {what} is on the clipboard ({link.Length:N0} characters): it opens in Nova 68 in the browser and runs there."), Msg.Ok);
+            }
+            else if (action == 1)
+            {
+                await OpenUrl(link);
+                AddMessage(FormattableString.Invariant($"{what}, opened in Nova 68 in the browser from its link ({link.Length:N0} characters)."), Msg.Ok);
+            }
+        }
+        catch (Exception e)                             // (said, never lost)
+        {
+            AddMessage($"Cannot make the link: {e.Message}", Msg.Error);
+        }
+    }
+
     private async Task ExportApp()
     {
         if (await Build(run: false) is not { } program) return;
