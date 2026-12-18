@@ -91,7 +91,7 @@ public static class Dialogs
         var name = new TextBox { Text = initial, MinWidth = 360 };
         var where = new TextBox { Text = parent };
         var choose = new Button { Content = "Choose…", VerticalAlignment = VerticalAlignment.Stretch };
-        var note = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap, MaxWidth = 460, FontSize = 12 };
+        var note = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap, MaxWidth = 460, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Left };
         var make = new Button { Content = "Make", IsDefault = true, MinWidth = 80 };
         var cancel = new Button { Content = "Cancel", IsCancel = true, MinWidth = 80 };
 
@@ -106,7 +106,8 @@ public static class Dialogs
                 : null;
             make.IsEnabled = why is null;
             note.Text = why ?? $"Its folder: {folder}\n{contents(n)}";
-            note.Foreground = why is null ? null : Palette.Brush(Palette.Readable(Palette.Panel, Palette.Error, Avalonia.Media.Colors.Red));
+            if (why is null) note.ClearValue(TextBlock.ForegroundProperty);    // (null would be no colour at all: unseen)
+            else note.Foreground = Palette.Brush(Palette.Readable(Palette.Panel, Palette.Error, Avalonia.Media.Colors.Red));
             note.Opacity = why is null ? 0.75 : 1;
         }
         name.TextChanged += (_, _) => Check();
@@ -150,6 +151,84 @@ public static class Dialogs
             name.SelectAll();
         };
         Check();
+        await dialog.ShowDialog(owner);
+        return result;
+    }
+
+    /// <summary>
+    /// File → Share as a Link: the program <paramref name="name"/> (<paramref name="source"/>, the one to run) and the
+    /// files it reads (<paramref name="found"/>: each to tick, those it writes not ticked), the link they make and how
+    /// long it is, those it reads from outside its folder named (they cannot go with it). → the link, and 0 to copy it,
+    /// 1 to open it in the browser; null if closed.
+    /// </summary>
+    public static async Task<(string Link, int Action)?> Share(Window owner, string name, byte[] source, IReadOnlyList<ShareLink.Found> found,
+        IReadOnlyList<string> outside)
+    {
+        (string, int)? result = null;
+        var dialog = Make("Share as a Link");
+        static string Size(long bytes) => bytes < 1024 ? $"{bytes} bytes" : FormattableString.Invariant($"{bytes / 1024.0:0.0} KB");
+        var boxes = found.Select(f => new CheckBox
+        {
+            // (a TextBlock: a text as Content would take the _ in ship_W16_H16_B2.png as a key's mark)
+            IsChecked = f.Chosen, Content = new TextBlock { Text = f.Path + "   " + Size(f.Size) + (f.Why is null ? "" : $"   ({f.Why})") },
+        }).ToList();
+        var length = new TextBlock { FontSize = 12, TextWrapping = Avalonia.Media.TextWrapping.Wrap, MaxWidth = 480, HorizontalAlignment = HorizontalAlignment.Left };
+        var link = "";
+        void Remake()
+        {
+            var files = new List<(string, byte[])> { (name, source) };
+            for (var i = 0; i < found.Count; i++)
+                if (boxes[i].IsChecked == true)
+                {
+                    try { files.Add((found[i].Path, File.ReadAllBytes(found[i].FullPath))); }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { boxes[i].IsChecked = false; }
+                }
+            link = ShareLink.Make(files);
+            length.Text = FormattableString.Invariant($"The link: {link.Length:N0} characters.")
+                + (link.Length > ShareLink.LongLink ? " That is long: a mail or a chat may cut it off, and then it does not open. Leave out a big file, or send the folder instead." : "");
+            if (link.Length > ShareLink.LongLink) length.Foreground = Palette.Brush(Palette.Readable(Palette.Panel, Palette.Highlight, Avalonia.Media.Colors.Orange));
+            else length.ClearValue(TextBlock.ForegroundProperty);      // (null would be no colour at all: unseen)
+        }
+        foreach (var b in boxes) b.IsCheckedChanged += (_, _) => Remake();
+        Remake();
+
+        var copy = new Button { Content = "Copy Link", IsDefault = true, MinWidth = 100 };
+        var open = new Button { Content = "Open in the Browser", MinWidth = 100 };
+        var close = new Button { Content = "Close", IsCancel = true, MinWidth = 80 };
+        copy.Click += (_, _) => { result = (link, 0); dialog.Close(); };
+        open.Click += (_, _) => { result = (link, 1); dialog.Close(); };
+        close.Click += (_, _) => dialog.Close();
+        var list = new StackPanel { Spacing = 4, Margin = new Thickness(8, 0, 0, 0) };
+        list.Children.Add(new TextBlock { Text = $"{name}   {Size(source.Length)}   (the program)" });
+        foreach (var b in boxes) list.Children.Add(b);
+        var panel = new StackPanel
+        {
+            Margin = new Thickness(20), Spacing = 10, MaxWidth = 560,
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = $"A link that opens {name} in Nova 68 in the browser, builds it and runs it. The program is in the link itself: "
+                        + "nothing is sent anywhere until you send the link to someone.",
+                    TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+                },
+                new TextBlock { Text = found.Count == 0 ? "In it:" : "In it (the files it reads, beside it):" },
+                list,
+            },
+        };
+        if (outside.Count > 0)
+            panel.Children.Add(new TextBlock
+            {
+                Text = "Not in it, outside its folder: " + string.Join(", ", outside), FontSize = 12, Opacity = 0.75,
+                TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+            });
+        panel.Children.Add(length);
+        panel.Children.Add(new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 6, 0, 0), Children = { copy, open, close },
+        });
+        dialog.Content = panel;
         await dialog.ShowDialog(owner);
         return result;
     }
