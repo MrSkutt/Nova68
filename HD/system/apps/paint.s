@@ -21,8 +21,10 @@
 ; W draws a polygon: its corners clicked, closed by the first again (or a double-click on the
 ; last), Shift+W filled (each row between its edges); V a curve: a line dragged, then bent so its
 ; middle is at the pointer, a click draws it; T text: typed where it was clicked, in NovaOS's
-; font (the ROM draws on the picture), Return done, Esc not. G puts the points on a grid of 8
-; (shown where it is 8 or more of the window's pixels), / draws mirrored too, left to right. Esc
+; font (the ROM draws on the picture), Return done, Esc not. G puts the points on a grid, 8 pixels
+; apart unless Grid in its menu chooses another, 2 to 64 (shown where it is 8 or more of the
+; window's pixels); a brush drawn with has its corner on it, so that tiles line up. / draws
+; mirrored too, left to right. Esc
 ; leaves a polygon or a curve undrawn.
 ;
 ; Frames, as Deluxe Paint IV's animations and the sprite editor's: a picture can be frames of the
@@ -152,7 +154,8 @@ M_DOT           equ     45                      ; … a pixel again
 M_SWAP          equ     46                      ; the spare page swapped with this one …
 M_TOSPARE       equ     47                      ; … this one copied to it
 M_MAGNIFY       equ     48                      ; the picture magnified beside it, or not
-M_GRID          equ     49                      ; points on a grid of 8, or not
+M_GRID          equ     49                      ; points on the grid, or not
+M_GRIDSTEP      equ     80                      ; … to M_GRIDSTEP+5: the grid's step, 2 4 8 16 32 64
 M_MIRROR        equ     50                      ; drawn mirrored too, left to right, or not
 M_OWNPAL        equ     51                      ; its own colours (those it uses) …
 M_NOVAPAL       equ     52                      ; … NovaOS's again
@@ -274,6 +277,7 @@ open:   move.l  d1,d7
         clr.w   grabbing
         clr.w   magnify
         clr.w   grid
+        move.w  #8,grid_step
         clr.w   mirror
         clr.w   poly_n
         clr.w   curve_stage
@@ -1089,13 +1093,38 @@ to_picture:
         add.w   src_y,d2
         ext.l   d2
         move.l  d2,d1
-        tst.w   grid                            ; on the grid: the nearest of its points
+        tst.w   grid                            ; on the grid: the nearest of its points …
         beq.s   .done
+        tst.w   brush_w
+        beq.s   .point
+        move.l  d3,-(sp)
+        move.w  tool,d2                         ; … a brush drawn with: its corner on one, so that
+        move.w  #BRUSH_TOOLS,d3                 ;   tiles stamped with it line up
+        btst    d2,d3
+        movem.l (sp)+,d3                        ; (the flags kept)
+        beq.s   .point
+        moveq   #0,d2
+        move.w  brush_w,d2
+        lsr.l   #1,d2
+        sub.l   d2,d0
         bsr     snap
+        add.l   d2,d0
+        move.w  brush_h,d2
+        lsr.l   #1,d2
+        sub.l   d2,d1
+        exg     d0,d1
+        bsr     snap
+        exg     d0,d1
+        add.l   d2,d1
+        rts
+.point: bsr     snap
         exg     d0,d1
         bsr     snap
         exg     d0,d1
 .done:  rts
+
+; The tools that draw with a brush taken (stamp it): pencil, line, box, oval, spray, polygon, curve
+BRUSH_TOOLS     equ     (1<<T_PENCIL)|(1<<T_LINE)|(1<<T_RECT)|(1<<T_OVAL)|(1<<T_SPRAY)|(1<<T_POLY)|(1<<T_CURVE)
 
 ; D0 → the nearest point of the grid (none below 0)
 snap:   move.l  d2,-(sp)
@@ -1512,7 +1541,17 @@ ticks:  movem.l d0/a0-a2,-(sp)
         beq.s   .each
         or.w    #MENU_CHECKED,(a1)
         bra.s   .each
-.done:  and.w   #$FFFF-MENU_CHECKED,mi_novapal  ; one of the colours
+.done:  lea     mi_steps,a0                     ; the grid's step
+        moveq   #2,d0
+.step:  and.w   #$FFFF-MENU_CHECKED,(a0)
+        cmp.w   grid_step,d0
+        bne.s   .other
+        or.w    #MENU_CHECKED,(a0)
+.other: addq.l  #6,a0
+        add.w   d0,d0
+        cmp.w   #64,d0
+        bls.s   .step
+        and.w   #$FFFF-MENU_CHECKED,mi_novapal  ; one of the colours
         tst.w   own_pal
         bne.s   .own
         or.w    #MENU_CHECKED,mi_novapal
@@ -3647,6 +3686,9 @@ draw_status:
         beq.s   .nogrid
         lea     txt_ongrid,a0
         bsr     append
+        moveq   #0,d0
+        move.w  grid,d0
+        bsr     number
 .nogrid:
         tst.w   mirror
         beq.s   .nomirror
@@ -4394,6 +4436,17 @@ do_after:
 
 menu_chosen:
         clr.l   msg
+        cmp.w   #M_GRIDSTEP,d1                  ; the grid's step: on with it
+        blo.s   .notstep
+        cmp.w   #M_GRIDSTEP+5,d1
+        bhi.s   .notstep
+        sub.w   #M_GRIDSTEP-1,d1
+        moveq   #1,d0
+        lsl.w   d1,d0
+        move.w  d0,grid_step
+        move.w  d0,grid
+        bra     redraw
+.notstep:
         cmp.w   #M_PREVFRAME,d1                 ; the frames'
         blo.s   .notframes
         cmp.w   #M_FRAMESOF+7,d1
@@ -4500,7 +4553,7 @@ menu_chosen:
         bne.s   .notgrid
         tst.w   grid
         seq     d0
-        and.w   #8,d0
+        and.w   grid_step,d0
         move.w  d0,grid
         bra     redraw
 .notgrid:
@@ -5743,9 +5796,8 @@ menu:   dc.l    txt_menu
 mi_magnify:                                     ; (MENU_CHECKED while on: ticks)
         dc.w    M_MAGNIFY
         dc.l    txt_m_magnify
-mi_grid:
-        dc.w    M_GRID
-        dc.l    txt_m_grid
+        dc.w    MENU_SUB
+        dc.l    grid_menu
 mi_mirror:
         dc.w    M_MIRROR
         dc.l    txt_m_mirror
@@ -5790,6 +5842,29 @@ mi_cycle:
         dc.l    txt_m_cycle
         dc.w    M_NORANGES
         dc.l    txt_m_noranges
+        dc.w    -1
+
+; The grid's submenu: on or not, and its step (ticked)
+grid_menu:
+        dc.l    txt_m_gridsub
+mi_grid:
+        dc.w    M_GRID
+        dc.l    txt_m_grid
+        dc.w    0
+        dc.l    0
+mi_steps:
+        dc.w    M_GRIDSTEP
+        dc.l    txt_m_step2
+        dc.w    M_GRIDSTEP+1
+        dc.l    txt_m_step4
+        dc.w    M_GRIDSTEP+2
+        dc.l    txt_m_step8
+        dc.w    M_GRIDSTEP+3
+        dc.l    txt_m_step16
+        dc.w    M_GRIDSTEP+4
+        dc.l    txt_m_step32
+        dc.w    M_GRIDSTEP+5
+        dc.l    txt_m_step64
         dc.w    -1
 
 ; The frames' submenu
@@ -6003,7 +6078,14 @@ txt_m_double:   dc.b    "Double",9,"Shift+H",0
 txt_m_halve:    dc.b    "Halve",9,"H",0
 txt_m_dot:      dc.b    "A Pixel Again",9,".",0
 txt_m_magnify:  dc.b    "Magnify",9,"M",0
-txt_m_grid:     dc.b    "Grid",9,"G",0
+txt_m_gridsub:  dc.b    "Grid",0
+txt_m_grid:     dc.b    "On",9,"G",0
+txt_m_step2:    dc.b    "Every 2 Pixels",0
+txt_m_step4:    dc.b    "Every 4 Pixels",0
+txt_m_step8:    dc.b    "Every 8 Pixels",0
+txt_m_step16:   dc.b    "Every 16 Pixels",0
+txt_m_step32:   dc.b    "Every 32 Pixels",0
+txt_m_step64:   dc.b    "Every 64 Pixels",0
 txt_m_colours:  dc.b    "Colours",0
 txt_m_ownpal:   dc.b    "Its Own Colours",0
 txt_m_novapal:  dc.b    "NovaOS's Colours",0
@@ -6014,7 +6096,7 @@ txt_m_cycle:    dc.b    "Cycling",9,"Tab",0
 txt_m_noranges: dc.b    "No Cycling Ranges",0
 txt_ranged:     dc.b    "A range: Tab turns it",0
 txt_rgb:        dc.b    "R",0,"G",0,"B",0
-txt_ongrid:     dc.b    ", grid",0
+txt_ongrid:     dc.b    ", grid of ",0
 txt_mirrored:   dc.b    ", mirrored",0
 txt_m_mirror:   dc.b    "Mirror",9,"/",0
 txt_m_poly:     dc.b    "Polygon",9,"W",0
@@ -6175,6 +6257,7 @@ prev_colour:    ds.w    1                       ; the colour chosen before this 
 editing_colour: ds.w    1                       ; its red, green and blue being changed …
 edit_slider:    ds.w    1                       ; … the one held (0–2)
 grid:           ds.w    1                       ; points on a grid this far apart (0: none)
+grid_step:      ds.w    1                       ; … its step, when it is on (2–64)
 mirror:         ds.w    1                       ; drawn mirrored too, left to right
 poly_n:         ds.w    1                       ; a polygon being made: its corners so far …
 poly_x:         ds.l    POLY_MAX                ; … where they are

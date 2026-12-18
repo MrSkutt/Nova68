@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Paint's grid: its step, and a brush's corner on it
+
+- NovaOS's Paint: *Grid* is a submenu, **On** (G) and the step, every 2, 4, 8, 16, 32 or 64 pixels (ticked; a step chosen turns it on); the status line says it (`grid of 16`). A brush drawn with on the grid goes with its corner on one of its points, not its middle, so that tiles stamped with it line up, as in the editor's sprite editor; the pencil, lines, boxes, ovals, the spray, polygons and curves do so, the rest take the nearest point as before.
+
 ### A font editor, and programs' own fonts
 
 - *Graphics → Font Editor*: a program's own bitmap font, drawn a letter at a time and saved as an `.n68f`: 8 × 8 as the ROM's console's, or proportional as NovaOS's, up to 16 × 32. It starts from the ROM's font or NovaOS's (the letters NovaOS's lacks for you to draw); the letters in a grid (a click or the letter typed chooses one), the one chosen large (drawn past its width it grows), narrower, wider, moved, mirrored, inverted, copied, pasted and undone, and a text of your own drawn with it. Its menus are in the Mac's menu bar. `BitmapFont` (Nova68.Core) reads and writes the format, and an 8 × 8 font of 2048 bytes.
