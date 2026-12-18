@@ -187,7 +187,7 @@ strlen: move.l  a0,a1
 upper:  ...
 ```
 
-rmac, vasm and Devpac read them as comments, so the source is the same to them. In the editor *Build → Run Tests* (Cmd+T) runs every test of the program, in the files it includes too; on the command line `nova68-asm --test prog.s` does.
+rmac, vasm and Devpac read them as comments, so the source is the same to them. In the editor *Build → Run Tests* (Cmd+T) runs every test of the program, in the files it includes too; on the command line `nova68-asm --test prog.s` does. [HD/examples/asm/testing](../../HD/examples/asm/testing/testing.s) (*File → Open Example → Assembler*) is a small program with tests of every kind, and says what to change to see one fail.
 
 Each test is run in a machine of its own: the ROM loads the program, which is stopped before its first instruction, and there the routine is called as the test says, from the same machine each time, so that one test does not change what the next one finds: the registers and the memory given, the flags, and on the stack where it returns to. It runs with the interrupts held off, so its cycles are its own (`ROM_WAITVBL` waits for the frame all the same: its `STOP` lets them in). When it is back, what the test looks for is looked at, and the messages say how it went; a click on one goes to its test:
 
