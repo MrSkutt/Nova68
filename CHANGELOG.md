@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### The sprite editor gets Paint's tools
+
+- The editor's sprite editor has NovaOS's Paint's tools (and Deluxe Paint's before them): **Polygon** (W; its corners clicked, closed by the first again, the last twice or Return), **Curve** (V; a line dragged, then bent so its middle follows the pointer), **Spray** (S), **Brush** (B; a box drawn round a part of the picture, which the pencil, lines, shapes' edges, polygons, curves and the spray then draw with, shown at the pointer; X, Y, Z, H, Shift+H turn it and size it, Esc gives the pixel back) and **Text** (T; in the ROM's 8 × 8 font, as `PRINT` writes, or NovaOS's, as Paint writes, from `rom/uifont.bin`). **Grid** (G; a step to choose, a brush's corner on it), **Magnify** (M; four times larger beside it, the arrows move it, drawn in too), the **spare page** (J, Shift+J copies to it; both asked about when the window closes). Shift with R, E/O and W picks them filled, as in Paint; / draws mirrored. Esc and Cmd+Z leave a polygon, a curve or text undrawn. The tools' logic (`Shapes.Polygon`, `Curve`, `Spray`, `Snap`; `Brush`; `PixelFont`) is in `Graphics/PaintTools.cs`, tested.
+- Tool keys with Cmd (Cmd+P …) no longer choose tools.
+
 ### The editor's tracker and sprite editor, as NovaOS's
 
 - The editor's tracker opens ProTracker and FastTracker 2 modules (`.mod`, `.xm`), as NovaOS's does: its Open offered them, and failed ("not valid JSON"). A module becomes a new song, not saved yet (`ModuleImport`, from ModImport and XmImport, as the host's TrackFiles makes one for NovaOS): its patterns, order and instruments, its samples kept and played from memory (`TrackerEngine.Unsaved`, `SampleFinder.Kept`) until it is saved; then the song (`module.amostrk` beside the module to start with) and its samples as WAV files in `Samples/<module>/` beside it, never outside its folder; the module is never written. *Instrument → Take the instruments from…*, as NovaOS's *Take the Instruments From*: another song's or module's instruments in place of this one's (their samples kept until it is saved), its patterns kept, undone with Undo. A song or a module dropped on its window opens. Its Open no longer offers YM, SNDH and SID, which it never read.
