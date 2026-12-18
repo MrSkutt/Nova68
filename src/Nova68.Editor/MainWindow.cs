@@ -651,6 +651,7 @@ public sealed partial class MainWindow : Window
                     {
                         Item("_Sprite Editor…", ShowSpriteEditor, Key.E, _cmd | KeyModifiers.Shift),
                         Item("_Map Editor…", ShowMapEditor, Key.M, _cmd | KeyModifiers.Shift),
+                        Item("F_ont Editor…", ShowFontEditor),
                         Item("_Form Designer…", () => ShowFormDesigner(null)),
                     },
                 },
@@ -2446,6 +2447,8 @@ public sealed partial class MainWindow : Window
     private void ShowSpriteEditor() => new Graphics.SpriteEditorWindow(ActiveProgram).Show(this);
 
     private void ShowMapEditor() => new Graphics.MapEditorWindow(ActiveProgram).Show(this);
+
+    private void ShowFontEditor() => new Graphics.FontEditorWindow().Show(this);
 
     /// <summary>Graphics → Form Designer: a form laid out; a double-click on a control goes to its code here.</summary>
     private void ShowFormDesigner(string? path)

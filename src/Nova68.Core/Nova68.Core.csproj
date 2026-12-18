@@ -42,6 +42,7 @@
   <ItemGroup>
     <RomSource Include="$(RomDir)/*.s;$(RomDir)/*.bin;$(RomDir)/../sdk/*.i" />
     <EmbeddedResource Include="$(RomImage)" LogicalName="Nova68.SystemRom" Link="nova68.rom" />
+    <EmbeddedResource Include="$(RomDir)/uifont.bin" LogicalName="Nova68.UiFont" Link="uifont.bin" />
   </ItemGroup>
 
   <Target Name="BuildRom" BeforeTargets="BeforeBuild" Inputs="@(RomSource)" Outputs="$(RomImage)">
