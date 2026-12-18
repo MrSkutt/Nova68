@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fonts, NovaOS's font editor
+
+- *Apps → Graphics → Fonts* (`HD/system/apps/fonts.s`), or a double-click on an `.n68f`: the editor's font editor in NovaOS, the same files. The letters in a grid, the one chosen large (a click draws or rubs out, dragged on; a proportional letter grows when drawn past its width), Narrower, Wider, Clear, Invert, Copy, Paste and Undo, a text drawn with it at the bottom by the ROM (ROM_FONTTEXT, the grid's letters too); New 8 × 8 and New Proportional from `system/fonts` (the ROM's console font and NovaOS's, as `.n68f`), Open, Save and Save As in the file sheet.
+
 ### Paint saves a sprite sheet as it was
 
 - NovaOS's Paint: a PNG sheet opened as frames (`walk_W16_H16_B5.png`, cut row by row) is saved as a PNG in the same layout again, its frames side by side, as many across as it had (the cells after the last see-through), not under each other; frames added after them go on in its rows. Cut again into frames of another height, they go under each other as before.
