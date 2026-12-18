@@ -13,7 +13,7 @@ In NovaOS, *New → Basic App* or *New → Assembler App* (or the same with the 
 
 Rename the folder and its files as you like (the Basic program names its form in its `APP` line).
 
-The editor on the computer makes the same apps: *File → New Basic App…* or *New Assembler App…* asks for its name (its folder's, its files' and its window's title) and where its folder goes, opens that folder as the project and the source in a tab; Run builds it and opens it in NovaOS.
+The editor on the computer makes the same apps: *File → New Basic App…* or *New Assembler App…* asks for its name (its folder's, its files' and its window's title) and where its folder goes in one dialog (the folder the last app was made in, else the project's, else Documents; **Choose…** for another), and says there what is wrong before it is made (a name an app cannot have, a folder not there, an app of that name there already). It opens that folder as the project and the source in a tab; Run builds it and opens it in NovaOS.
 
 Both make them from the templates in `system/templates`: `Basic App.bas`, `Basic App.form` and `Assembler App.s`, in which `{name}` is where the app's name goes. Change them, and the apps made after start from yours. The other things *New* makes come from there too: `Basic Program.bas`, `Assembler Source.s` and `Form.form` (and the editor's *File → New* and *New Basic Program*).
 

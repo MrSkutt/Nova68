@@ -52,7 +52,7 @@ public sealed partial class MainWindow : Window
     private readonly Settings _settings = Settings.Load();
     private readonly List<EditorDocument> _docs = [];
     private readonly TabControl _tabs = new();
-    private readonly ListBox _messages = new();
+    private readonly MessageList _messages = new();
     private readonly TextBlock _position = new();
     private readonly DockPanel _statusBar = new() { Height = 26 };
     private readonly GridSplitter _splitter = new() { ResizeDirection = GridResizeDirection.Rows };
@@ -146,12 +146,10 @@ public sealed partial class MainWindow : Window
             UpdateTitle();
         };
 
-        _messages.Classes.Add("messages");
-        _messages.FontSize = 12.5;
-        _messages.SelectionChanged += (_, _) =>
+        _messages.Chosen += tag =>
         {
-            if (_messages.SelectedItem is Control { Tag: Diagnostic d }) GoTo(d);
-            else if (_messages.SelectedItem is Control { Tag: FileSearch.Hit h }) GoTo(h);
+            if (tag is Diagnostic d) GoTo(d);
+            else if (tag is FileSearch.Hit h) GoTo(h);
         };
 
         var status = _statusBar;
@@ -170,7 +168,7 @@ public sealed partial class MainWindow : Window
         var code = new Grid { RowDefinitions = new RowDefinitions($"*,5,{_settings.MessagesHeight}") };
         var splitter = _splitter;
         _tabs.Classes.Add("docs");
-        var messages = MessagesPanel();
+        var messages = _messages.View;
         Grid.SetRow(_tabs, 0);
         Grid.SetRow(splitter, 1);
         Grid.SetRow(messages, 2);
@@ -205,25 +203,6 @@ public sealed partial class MainWindow : Window
     }
 
     private readonly GridSplitter _projectSplitter = new() { ResizeDirection = GridResizeDirection.Columns };
-    private readonly Border _messagesHead = new() { Padding = new Thickness(12, 3, 6, 3) };
-    private readonly TextBlock _messagesTitle = new() { Text = "MESSAGES", FontSize = 11, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, LetterSpacing = 0.6 };
-    private Button _clearMessages = null!;
-
-    // The messages under the code, with a head: its name, and a button that empties it
-    private Control MessagesPanel()
-    {
-        _clearMessages = new Button { Content = Icons.Make("clear", Brushes.Gray, 14), Padding = new Thickness(4) };
-        _clearMessages.Classes.Add("tool");
-        ToolTip.SetTip(_clearMessages, "Clear the messages");
-        _clearMessages.Click += (_, _) => _messages.Items.Clear();
-        var head = new DockPanel { Children = { _clearMessages, _messagesTitle } };
-        DockPanel.SetDock(_clearMessages, Dock.Right);
-        _messagesHead.Child = head;
-        var panel = new DockPanel { Children = { _messagesHead, _messages } };
-        DockPanel.SetDock(_messagesHead, Dock.Top);
-        return panel;
-    }
-
     // A splitter drawn as a line of the theme's border colour across its middle (the rest of it still takes the pointer)
     private static IBrush SplitterLine(Color colour, bool across) => new LinearGradientBrush
     {
@@ -536,15 +515,17 @@ public sealed partial class MainWindow : Window
                     Header = "_File",
                     Items =
                     {
-                        Item("_New", NewFile, Key.N, _cmd),
+                        // (as the start page has them)
+                        Item("New _Assembler Program", NewFile, Key.N, _cmd),
                         Item("New _Basic Program", NewBasicFile, Key.N, _cmd | KeyModifiers.Shift),
+                        Item("New Assembler A_pp…", () => _ = NewApp(basic: false)),
                         Item("New Basic App…", () => _ = NewApp(basic: true)),
-                        Item("New Assembler App…", () => _ = NewApp(basic: false)),
-                        Item("_Open…", () => _ = OpenDialog(), Key.O, _cmd),
-                        _recent,
+                        new Separator(),
+                        Item("_Open File…", () => _ = OpenDialog(), Key.O, _cmd),
                         Item("Open _Folder…", () => _ = OpenFolderDialog(), Key.O, _cmd | KeyModifiers.Shift),
-                        Item("Close F_older", CloseFolder),
+                        _recent,
                         examples,
+                        Item("Close F_older", CloseFolder),
                         new Separator(),
                         Item("_Export as App…", () => _ = ExportApp()),
                         new Separator(),
@@ -807,13 +788,7 @@ public sealed partial class MainWindow : Window
         _tabs.Background = Palette.Brush(t.WindowBg);
         _splitter.Background = SplitterLine(Palette.Border, across: true);
         _projectSplitter.Background = SplitterLine(Palette.Border, across: false);
-        _messages.Background = Palette.Brush(Palette.Panel);
-        _messagesHead.Background = Palette.Brush(Palette.Panel);
-        _messagesTitle.Foreground = Palette.Brush(Palette.PanelDim);
-        Icons.Recolour((Control)_clearMessages.Content!, Palette.Brush(Palette.PanelDim));
-        _messages.FontFamily = Palette.Mono;
-        foreach (var item in _messages.Items.OfType<TextBlock>())
-            if (_kinds.TryGetValue(item, out var kind)) item.Foreground = Palette.Brush(ColorOf((Msg)kind));
+        _messages.ApplyTheme();
         _statusBar.Background = Palette.Brush(Palette.StatusBg);
         _stateHint.Foreground = Palette.Brush(Palette.Mix(Palette.StatusText, Palette.StatusBg, 0.3));
         foreach (var d in _docs) ThemeDocument(d);
@@ -869,8 +844,10 @@ public sealed partial class MainWindow : Window
 
     // ── Documents ────────────────────────────────────────────────────
 
-    private EditorDocument AddDocument(string? path, string text)
+    // (basic: a new file's language; a file's is its extension's)
+    private EditorDocument AddDocument(string? path, string text, bool basic = false)
     {
+        basic = path is null ? basic : IsBasic(path);
         var editor = new TextEditor
         {
             Document = new TextDocument(text),
@@ -891,7 +868,7 @@ public sealed partial class MainWindow : Window
         editor.TextArea.TextView.CurrentLineBackground = Palette.Brush(Palette.CurrentLine);
         editor.TextArea.TextView.CurrentLineBorder = new Pen(Brushes.Transparent);
         editor.TextArea.SelectionBrush = Palette.Brush(Palette.Selection);
-        editor.TextArea.TextView.LineTransformers.Add(new AsmColorizer(IsBasic(path) ? BasicSyntax.Tokenize : AsmSyntax.Tokenize));
+        editor.TextArea.TextView.LineTransformers.Add(new AsmColorizer(basic ? BasicSyntax.Tokenize : AsmSyntax.Tokenize));
 
         var title = new TextBlock { VerticalAlignment = VerticalAlignment.Center, FontSize = 13 };
         var close = new Button { Content = Icons.Make("close", null, 12) };
@@ -907,7 +884,7 @@ public sealed partial class MainWindow : Window
         editor.TextArea.LeftMargins.Insert(0, margin);
         editor.TextArea.LeftMargins.Insert(1, numbers);
         editor.TextArea.Caret.PositionChanged += (_, _) => numbers.CaretLine = editor.TextArea.Caret.Line;
-        var doc = new EditorDocument { Path = path, Editor = editor, Tab = tab, Title = title, Close = close, Numbers = numbers, Breakpoints = breakpoints, Margin = margin, Basic = IsBasic(path) };
+        var doc = new EditorDocument { Path = path, Editor = editor, Tab = tab, Title = title, Close = close, Numbers = numbers, Breakpoints = breakpoints, Margin = margin, Basic = basic };
         doc.Assist = new CodeAssist(editor, () => doc.Basic)
         {
             ValueOf = name => _session is { Connected: true } && doc.Path is { } p && p == _runSource
@@ -1018,12 +995,7 @@ public sealed partial class MainWindow : Window
     // New and New Basic Program: from the templates NovaOS's New uses (HD/system/templates)
     private void NewFile() => AddDocument(null, Template(AppTemplate.AssemblerProgram));
 
-    private void NewBasicFile()
-    {
-        var doc = AddDocument(null, Template(AppTemplate.BasicProgram));
-        doc.Basic = true;
-        UpdateTitle(doc);
-    }
+    private void NewBasicFile() => AddDocument(null, Template(AppTemplate.BasicProgram), basic: true);
 
     private string Template(string file)
     {
@@ -1036,32 +1008,30 @@ public sealed partial class MainWindow : Window
         path is not null && System.IO.Path.GetExtension(path).Equals(".bas", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>File → New Basic App / New Assembler App: an app to start from (AppTemplate, the templates
-    /// NovaOS's New App uses), in a folder of its own where it is chosen, that folder shown as the
-    /// project and its source opened; Run builds it and opens it in NovaOS.</summary>
+    /// NovaOS's New App uses), in a folder of its own: its name and where in one dialog (the folder where the
+    /// last one was made, else the project's, else Documents), that folder shown as the project and its source
+    /// opened; Run builds it and opens it in NovaOS.</summary>
     private async Task NewApp(bool basic)
     {
-        if (AppTemplate.Find() is not { } templates)
-        {
-            AddMessage("The app templates are not there: HD/system/templates, beside Nova 68.", Msg.Error);
-            return;
-        }
-        var name = await Dialogs.Prompt(this, basic ? "New Basic App" : "New Assembler App", "Its name (its folder's, its files' and its window's):", "My App");
-        if (name is null || name.Trim().Length == 0) return;
-        if (AppTemplate.Refuse(name) is { } why)
-        {
-            AddMessage($"Not an app's name: {why}.", Msg.Error);
-            return;
-        }
-        var where = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = $"Where “{name.Trim()}” goes (its folder is made there)" });
-        if (where.Count == 0 || where[0].TryGetLocalPath() is not { } parent) return;
         try
         {
+            if (AppTemplate.Find() is not { } templates)
+            {
+                AddMessage("The app templates are not there: HD/system/templates, beside Nova 68.", Msg.Error);
+                return;
+            }
+            var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            var start = _settings.AppsFolder is { } last && Directory.Exists(last) ? last
+                : _project.Folder ?? (Directory.Exists(documents) ? documents : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+            if (await Dialogs.NewApp(this, basic, start) is not var (name, parent)) return;
             var source = AppTemplate.Make(templates, parent, name, basic);
+            _settings.AppsFolder = parent;
+            _settings.Save();
             ShowFolder(System.IO.Path.GetDirectoryName(source)!);
             Open(source);
-            AddMessage($"{name.Trim()}: a new app. Run builds it and opens it in NovaOS.", Msg.Ok);
+            AddMessage($"{name}: a new app, in {System.IO.Path.GetDirectoryName(source)}. Run builds it and opens it in NovaOS.", Msg.Ok);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
+        catch (Exception e)                             // (said, never lost in the task nobody waits for)
         {
             AddMessage($"Cannot make the app: {e.Message}", Msg.Error);
         }
@@ -1128,8 +1098,17 @@ public sealed partial class MainWindow : Window
         {
             Title = "Save As", SuggestedFileName = doc.Name, DefaultExtension = doc.Basic ? "bas" : "s",
             FileTypeChoices = doc.Basic ? [BasicFiles, AssemblerFiles] : [AssemblerFiles, BasicFiles],
+            SuggestedFileType = doc.Basic ? BasicFiles : AssemblerFiles,   // (else a Mac's panel may have .s chosen for a .bas)
         });
         if (file?.TryGetLocalPath() is not { } path) return false;
+        if (Builder.AsTyped(path) is { } typed)
+        {
+            // program.bas.s: the panel's type added after the one typed; the name as it was typed (the panel
+            // asked about replacing the other)
+            if (File.Exists(typed) && await Dialogs.Ask(this, "Save As", $"{System.IO.Path.GetFileName(typed)} is there already. Replace it?", "Replace", "Cancel") != 0)
+                return false;
+            path = typed;
+        }
         doc.Path = path;
         doc.Basic = IsBasic(path);
         Remember(_settings.RecentFiles, System.IO.Path.GetFullPath(path));
@@ -1361,12 +1340,12 @@ public sealed partial class MainWindow : Window
         _settings.FindMatchCase = matchCase;
         _searching?.Cancel();
         var cancel = _searching = new CancellationTokenSource();
-        _messages.Items.Clear();
+        _messages.Clear();
         AddMessage($"Looking for “{what}” in {folder} …", Msg.Dim);
         List<FileSearch.Hit> hits;
         try { hits = await Task.Run(() => FileSearch.Search(folder, what, matchCase, 2000, cancel.Token)); }
         catch (OperationCanceledException) { return; }
-        _messages.Items.Clear();
+        _messages.Clear();
         var files = hits.Select(h => h.File).Distinct().Count();
         AddMessage(hits.Count == 0 ? $"“{what}” is in no file in {folder}."
             : $"“{what}”: {hits.Count}{(hits.Count >= 2000 ? " (the first)" : "")} line{(hits.Count == 1 ? "" : "s")} in {files} file{(files == 1 ? "" : "s")}; a click goes there.",
@@ -1375,9 +1354,9 @@ public sealed partial class MainWindow : Window
         {
             var line = h.Text.Trim();
             if (line.Length > 160) line = line[..160] + "…";
-            AddMessage($"{System.IO.Path.GetRelativePath(folder, h.File)}:{h.Line}:   {line}", Msg.Text, scroll: false).Tag = h;
+            AddMessage($"{System.IO.Path.GetRelativePath(folder, h.File)}:{h.Line}:   {line}", Msg.Hit, scroll: false).Tag = h;
         }
-        if (_messages.Items.Count > 0) _messages.ScrollIntoView(_messages.Items[0]!);
+        _messages.ScrollToFirst();
     }
 
     private void GoTo(FileSearch.Hit h)
@@ -1422,7 +1401,7 @@ public sealed partial class MainWindow : Window
         }
         var folder = ProjectFolder(doc);
         var places = References.Find(word, DocKey(doc), text, doc.Editor.TextArea.Caret.Line, doc.Basic, folder, OpenText, [Builder.SdkPath]);
-        _messages.Items.Clear();
+        _messages.Clear();
         var files = places.Select(p => p.File).Distinct().Count();
         AddMessage(places.Count == 0 ? $"{word} is used nowhere as code."
             : $"{word}: {places.Count} place{(places.Count == 1 ? "" : "s")} in {files} file{(files == 1 ? "" : "s")} (◆ where it is made); a click goes there.",
@@ -1432,9 +1411,9 @@ public sealed partial class MainWindow : Window
             var name = folder is not null && !p.File.StartsWith('(') ? System.IO.Path.GetRelativePath(folder, p.File) : System.IO.Path.GetFileName(p.File);
             var line = p.Text.Trim();
             if (line.Length > 160) line = line[..160] + "…";
-            AddMessage($"{name}:{p.Line}:   {(p.Made ? "◆ " : "")}{line}", Msg.Text, scroll: false).Tag = new FileSearch.Hit(p.File, p.Line, p.Column, p.Length, p.Text);
+            AddMessage($"{name}:{p.Line}:   {(p.Made ? "◆ " : "")}{line}", Msg.Hit, scroll: false).Tag = new FileSearch.Hit(p.File, p.Line, p.Column, p.Length, p.Text);
         }
-        if (_messages.Items.Count > 0) _messages.ScrollIntoView(_messages.Items[0]!);
+        _messages.ScrollToFirst();
     }
 
     /// <summary>Rename (F2): the name at the caret given another everywhere it is used as code (References),
@@ -1612,7 +1591,7 @@ public sealed partial class MainWindow : Window
         if (!await SaveAll() || doc.Path is null) return null;
         var path = doc.Path;
 
-        _messages.Items.Clear();
+        _messages.Clear();
         AddMessage($"Assembling {System.IO.Path.GetFileName(path)}…", Msg.Dim);
         var result = await Task.Run(() => Builder.Build(path));
         var asm = result.Assembly;
@@ -1624,14 +1603,12 @@ public sealed partial class MainWindow : Window
             d.Editor.TextArea.TextView.InvalidateLayer(AvaloniaEdit.Rendering.KnownLayer.Background);
         }
 
+        foreach (var e in asm.Errors)
+            AddMessage($"{System.IO.Path.GetFileName(e.File)}:{e.Line}: {e.Message}", Msg.Error).Tag = e;
+        foreach (var w in asm.Warnings)
+            AddMessage($"{System.IO.Path.GetFileName(w.File)}:{w.Line}: {w.Message}", Msg.Warning).Tag = w;
         if (!asm.Success)
         {
-            foreach (var e in asm.Errors)
-            {
-                var item = AddMessage($"{System.IO.Path.GetFileName(e.File)}:{e.Line}: {e.Message}", Msg.Error);
-                item.Tag = e;
-            }
-            AddMessage($"{asm.Errors.Count} error{(asm.Errors.Count == 1 ? "" : "s")}.", Msg.Error);
             GoTo(asm.Errors[0]);
             UpdatePosition();
             return null;
@@ -2311,26 +2288,23 @@ public sealed partial class MainWindow : Window
 
     // ── Status ───────────────────────────────────────────────────────
 
-    private enum Msg { Text, Dim, Error, Ok }
+    // Text: the program's output; Dim: the editor's word; Hit: a place found; Pass and Fail: a test's
+    private enum Msg { Text, Dim, Error, Ok, Warning, Hit, Pass, Fail }
 
-    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<TextBlock, object> _kinds = new();
-
-    private static Color ColorOf(Msg kind) => kind switch
-    {
-        Msg.Dim => Palette.PanelDim,
-        Msg.Error => Palette.Error,
-        Msg.Ok => Palette.Ok,
-        _ => Palette.PanelText,
-    };
-
-    private TextBlock AddMessage(string text, Msg kind, bool scroll = true)
-    {
-        var item = new TextBlock { Text = text, Foreground = Palette.Brush(ColorOf(kind)), TextWrapping = TextWrapping.NoWrap };
-        _kinds.AddOrUpdate(item, kind);
-        _messages.Items.Add(item);
-        if (scroll) _messages.ScrollIntoView(item);
-        return item;
-    }
+    /// <summary>A message at the end of the list (MessageList): its icon and colour its kind's; test: one of the
+    /// tests', for the Tests filter.</summary>
+    private MessageRow AddMessage(string text, Msg kind, bool scroll = true, bool test = false) =>
+        _messages.Add(text, kind switch
+        {
+            Msg.Text => MessageKind.Output,
+            Msg.Error => MessageKind.Error,
+            Msg.Ok => MessageKind.Ok,
+            Msg.Warning => MessageKind.Warning,
+            Msg.Hit => MessageKind.Hit,
+            Msg.Pass => MessageKind.Pass,
+            Msg.Fail => MessageKind.Fail,
+            _ => MessageKind.Info,
+        }, test, scroll);
 
     private void UpdateTitle(EditorDocument? doc = null)
     {

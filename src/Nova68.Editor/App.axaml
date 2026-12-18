@@ -79,6 +79,33 @@
             <Setter Property="Foreground" Value="{DynamicResource ChipForeground}" />
         </Style>
 
+        <!-- The messages' filters: flat, the one chosen on the panel's chip colour -->
+        <Style Selector="Button.msgfilter">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="7,2" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="CornerRadius" Value="5" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Button.msgfilter.chosen">
+            <Setter Property="Background" Value="{DynamicResource ChipBackground}" />
+        </Style>
+        <Style Selector="Button.msgfilter:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource ChipHover}" />
+        </Style>
+        <Style Selector="Button.msgfilter:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource ChipPressed}" />
+        </Style>
+        <Style Selector="TextBox.msgfilter">
+            <Setter Property="MinHeight" Value="24" />
+            <Setter Property="Height" Value="24" />
+            <Setter Property="Padding" Value="8,2" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="CornerRadius" Value="5" />
+        </Style>
+
         <!-- The start page's rows: the editor's colours, a colour under one only when the pointer is on it -->
         <Style Selector="Button.startlink">
             <Setter Property="Background" Value="Transparent" />

@@ -32,7 +32,7 @@ dotnet run --project src/Nova68.Editor
 
 ## The editor
 
-The editor is where you write and run programs. **File → New** starts an assembler program, **File → New Basic Program** a Basic program, and **File → Open Example** opens the examples.
+The editor is where you write and run programs. **File → New Assembler Program** (Cmd+N) starts an assembler program, **File → New Basic Program** (Shift+Cmd+N) a Basic program, and **File → Open Example** opens the examples. The File menu has them in the start page's order: the new programs and apps, then opening a file or a folder.
 
 With no file open, the editor shows its **start page**, in a tab of its own: a new assembler or Basic program or app, a file or a folder opened, the machine started with NovaOS, the files and project folders opened last (a click opens one again), the examples (a click opens one), the manual, the keyboard shortcuts, and a tip. A file opened or made takes its place, and it comes back when the last file is closed; **Help → Start Page** shows it beside the files, and Cmd+W closes it there.
 
@@ -108,6 +108,12 @@ Registers and memory can be changed while the program is stopped: write what to 
 Beside the menus, in the same bar, are icons for the usual things: a new file, open a file, open a folder and save; **▶ Run** in the theme's accent (**Continue** when paused), build, run the tests and stop; while the machine runs with the debugger, pause, step, step over, run a frame, step back and a breakpoint; and at the right end the tools: the sprite editor, the map editor, the sprites and palette, the tracker and the profiler. The pointer resting on one tells what it does and its key; those that do nothing right now are faded. The debugger's panel has what the bar has not: **Frame back**, **Reset**, **Save state** and **Load state**.
 
 The status bar says where the caret is (and what is wrong on its line, or the cycles of the lines chosen), the keys that fit, and while the machine runs **● Running** or **❚❚ Paused**.
+
+### The messages
+
+Under the code are the messages: what the editor tells, a build's errors and warnings, the tests, what Find in Files and Find All References found, and what the program prints. Each has an icon of its kind: an *i* in a ring for what the editor tells, a cross in a ring for an error (red), a triangle for a warning, a tick in a ring for what is done and a test that passed, a prompt for what the program prints, and an arrow for a place found. A line that says more about the one above it (why a test failed) is indented under it. A click on one with a place goes there.
+
+Its head has the filters: **All**, **Errors**, **Warnings** and **Tests**, each with how many there are (the errors' red, the warnings' yellow, the tests' green when there are any). Errors shows the errors and the tests that failed with what was wrong, Warnings the warnings, Tests all that Run Tests and Debug the Test said. The **Filter** field keeps the messages with its words in them, in any case (Esc empties it). A new list (a build, a search, Clear) starts with all shown. The right button copies a message, or all those shown, to the clipboard.
 
 ### The project folder and the preview
 

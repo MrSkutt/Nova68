@@ -2,6 +2,8 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Platform.Storage;
+using Nova68.Core;
 
 namespace Nova68.Editor;
 
@@ -63,6 +65,81 @@ public static class Dialogs
             box.Focus();
             box.SelectAll();
         };
+        await dialog.ShowDialog(owner);
+        return result;
+    }
+
+    /// <summary>
+    /// New Basic App / New Assembler App: the app's name and the folder its own folder is made in, in one dialog
+    /// (Choose… for another folder), checked as they are typed: the name one an app can have, the folder there,
+    /// the app's folder not there yet. (name, the folder) or null if cancelled.
+    /// </summary>
+    public static async Task<(string Name, string Parent)?> NewApp(Window owner, bool basic, string parent)
+    {
+        (string, string)? result = null;
+        var dialog = Make(basic ? "New Basic App" : "New Assembler App");
+        var name = new TextBox { Text = "My App", MinWidth = 360 };
+        var where = new TextBox { Text = parent };
+        var choose = new Button { Content = "Choose…", VerticalAlignment = VerticalAlignment.Stretch };
+        var note = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap, MaxWidth = 460, FontSize = 12 };
+        var make = new Button { Content = "Make", IsDefault = true, MinWidth = 80 };
+        var cancel = new Button { Content = "Cancel", IsCancel = true, MinWidth = 80 };
+
+        void Check()
+        {
+            var n = (name.Text ?? "").Trim();
+            var p = (where.Text ?? "").Trim();
+            var folder = p.Length > 0 && AppTemplate.Refuse(n) is null ? Path.Combine(p, n) : "";
+            var why = AppTemplate.Refuse(n) is { } refused ? $"Not an app's name: {refused}."
+                : !Directory.Exists(p) ? "That folder is not there."
+                : Directory.Exists(folder) || File.Exists(folder) ? $"“{n}” is there already, in that folder."
+                : null;
+            make.IsEnabled = why is null;
+            note.Text = why ?? $"Its folder: {folder}\nIn it {n}{(basic ? $".bas and its window, {n}.form" : ".s")}; Run builds it and opens it in NovaOS.";
+            note.Foreground = why is null ? null : Palette.Brush(Palette.Readable(Palette.Panel, Palette.Error, Avalonia.Media.Colors.Red));
+            note.Opacity = why is null ? 0.75 : 1;
+        }
+        name.TextChanged += (_, _) => Check();
+        where.TextChanged += (_, _) => Check();
+        choose.Click += async (_, _) =>
+        {
+            var start = Directory.Exists(where.Text) ? await dialog.StorageProvider.TryGetFolderFromPathAsync(where.Text!) : null;
+            var picked = await dialog.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = "Where the app's folder is made", SuggestedStartLocation = start,
+            });
+            if (picked.Count > 0 && picked[0].TryGetLocalPath() is { } p) where.Text = p;
+        };
+        make.Click += (_, _) =>
+        {
+            result = ((name.Text ?? "").Trim(), (where.Text ?? "").Trim());
+            dialog.Close();
+        };
+        cancel.Click += (_, _) => dialog.Close();
+        var whereRow = new DockPanel { Children = { choose, where } };
+        DockPanel.SetDock(choose, Dock.Right);
+        choose.Margin = new Thickness(8, 0, 0, 0);
+        dialog.Content = new StackPanel
+        {
+            Margin = new Thickness(20), Spacing = 8,
+            Children =
+            {
+                new TextBlock { Text = "Its name (its folder's, its files' and its window's):" }, name,
+                new TextBlock { Text = "Where its folder is made:", Margin = new Thickness(0, 6, 0, 0) }, whereRow,
+                note,
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right,
+                    Margin = new Thickness(0, 6, 0, 0), Children = { make, cancel },
+                },
+            },
+        };
+        dialog.Opened += (_, _) =>
+        {
+            name.Focus();
+            name.SelectAll();
+        };
+        Check();
         await dialog.ShowDialog(owner);
         return result;
     }

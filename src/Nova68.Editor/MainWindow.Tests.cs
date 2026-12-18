@@ -18,6 +18,9 @@ public sealed partial class MainWindow
     private (RoutineTest Test, RoutineCall Call)? _debugTest;
     private string? _testCopy;                          // an app's program, copied to be run as a program of its own
 
+    // A message of the tests': under the Tests filter
+    private MessageRow TestMessage(string text, Msg kind) => AddMessage(text, kind, test: true);
+
     private const string NoTests = "Write one as a comment above a routine's label: ; test: d0=7 d1=6 => d0=42 (the manual: Testing routines).";
 
     /// <summary>Build → Run Tests (Cmd+T): the program assembled, its tests run, each told in the messages; the
@@ -26,13 +29,13 @@ public sealed partial class MainWindow
     {
         if (_testing is { HasExited: false })
         {
-            AddMessage("The tests are still running.", Msg.Dim);
+            TestMessage("The tests are still running.", Msg.Dim);
             return;
         }
         if (Active is not { } doc) return;
         if (doc.Basic)
         {
-            AddMessage("The tests are for assembler routines: " + NoTests, Msg.Dim);
+            TestMessage("The tests are for assembler routines: " + NoTests, Msg.Dim);
             return;
         }
         if (await Build(run: false) is null || _lastBuild is not { } built) return;
@@ -41,12 +44,12 @@ public sealed partial class MainWindow
         var clock = Stopwatch.StartNew();
         int count = -1, passed = 0, failed = 0;
         var failures = new List<(string File, int Line, string Text)>();
-        AddMessage($"Running the tests of {name}…", Msg.Dim);
+        TestMessage($"Running the tests of {name}…", Msg.Dim);
 
         void Received(RoutineTestMessage message)
         {
-            if (message.Error is { } error) AddMessage($"The tests were not run: {error}.", Msg.Error);
-            if (message.Count is { } n && (count = n) == 0) AddMessage($"There are no tests in {name}. {NoTests}", Msg.Dim);
+            if (message.Error is { } error) TestMessage($"The tests were not run: {error}.", Msg.Error);
+            if (message.Count is { } n && (count = n) == 0) TestMessage($"There are no tests in {name}. {NoTests}", Msg.Dim);
             if (message.Result is not { } r) return;
             var test = r.Test;
             var at = new Diagnostic(test.File, test.Line, "");
@@ -54,26 +57,26 @@ public sealed partial class MainWindow
             if (r.Passed)
             {
                 passed++;
-                AddMessage($"✓ {routine}{test.Text}   {r.Cycles} cycles, {r.Instructions} instruction{(r.Instructions == 1 ? "" : "s")}"
-                    + (r.Changed.Length > 0 ? $"; changes {r.Changed}" : ""), Msg.Ok).Tag = at;
+                TestMessage($"{routine}{test.Text}   {r.Cycles} cycles, {r.Instructions} instruction{(r.Instructions == 1 ? "" : "s")}"
+                    + (r.Changed.Length > 0 ? $"; changes {r.Changed}" : ""), Msg.Pass).Tag = at;
                 return;
             }
             failed++;
             failures.Add((test.File, test.Line, r.Failures[0]));
-            AddMessage($"✗ {routine}{test.Text}", Msg.Error).Tag = at;
+            TestMessage($"{routine}{test.Text}", Msg.Fail).Tag = at;
             foreach (var f in r.Failures)
-                AddMessage($"      {f}", Msg.Error).Tag = r.WhereFile is { } where ? new Diagnostic(where, r.WhereLine, f) : at;
+                TestMessage($"      {f}", Msg.Error).Tag = r.WhereFile is { } where ? new Diagnostic(where, r.WhereLine, f) : at;
         }
 
         void Ended(string error)
         {
             _testing = null;
             if (count > 0 && passed + failed < count)
-                AddMessage($"The tests stopped after {passed + failed} of {count}" + (error.Length > 0 ? $": {error.Split('\n')[0]}" : "."), Msg.Error);
+                TestMessage($"The tests stopped after {passed + failed} of {count}" + (error.Length > 0 ? $": {error.Split('\n')[0]}" : "."), Msg.Error);
             else if (count > 0)
-                AddMessage(failed == 0 ? $"{count} test{(count == 1 ? "" : "s")}, all passed ({clock.Elapsed.TotalSeconds:0.0} s)."
-                    : $"{count} test{(count == 1 ? "" : "s")}: {failed} failed, {passed} passed ({clock.Elapsed.TotalSeconds:0.0} s).", failed == 0 ? Msg.Ok : Msg.Error);
-            else if (count < 0 && error.Length > 0) AddMessage($"The tests were not run: {error.Split('\n')[0]}", Msg.Error);
+                TestMessage(failed == 0 ? $"{count} test{(count == 1 ? "" : "s")}, all passed ({clock.Elapsed.TotalSeconds:0.0} s)."
+                    : $"{count} test{(count == 1 ? "" : "s")}: {failed} failed, {passed} passed ({clock.Elapsed.TotalSeconds:0.0} s).", failed == 0 ? Msg.Ok : Msg.Dim);
+            else if (count < 0 && error.Length > 0) TestMessage($"The tests were not run: {error.Split('\n')[0]}", Msg.Error);
             foreach (var d in _docs.Where(d => d.Path is not null))
             {
                 var mine = failures.Where(f => f.File == System.IO.Path.GetFullPath(d.Path!)).ToList();
@@ -91,7 +94,7 @@ public sealed partial class MainWindow
         }
         catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception)
         {
-            AddMessage($"Cannot run the tests: {e.Message}", Msg.Error);
+            TestMessage($"Cannot run the tests: {e.Message}", Msg.Error);
         }
     }
 
@@ -109,7 +112,7 @@ public sealed partial class MainWindow
         var here = RoutineTests.Find(doc.Path ?? "", lines).Tests.LastOrDefault(t => t.Line <= caret);
         if (here is null)
         {
-            AddMessage("Put the caret on a test (; test: … above a routine's label) to follow it in the debugger.", Msg.Dim);
+            TestMessage("Put the caret on a test (; test: … above a routine's label) to follow it in the debugger.", Msg.Dim);
             return;
         }
         if (await Build(run: false) is null || _lastBuild is not { } built) return;
@@ -119,7 +122,7 @@ public sealed partial class MainWindow
         var call = RoutineTests.Plan(test, asm, RoutineRunner.LoadAddress, RoutineRunner.ScratchStart);
         if (call.Error is { } error)
         {
-            AddMessage($"Line {test.Line}'s test cannot be run: {error}", Msg.Error).Tag = new Diagnostic(test.File, test.Line, error);
+            TestMessage($"Line {test.Line}'s test cannot be run: {error}", Msg.Error).Tag = new Diagnostic(test.File, test.Line, error);
             return;
         }
         var start = RoutineRunner.LoadAddress;
@@ -127,7 +130,7 @@ public sealed partial class MainWindow
         {
             if (!asm.Labels.Contains(from))
             {
-                AddMessage($"; tests from: {from}: there is no label {from}.", Msg.Error);
+                TestMessage($"; tests from: {from}: there is no label {from}.", Msg.Error);
                 return;
             }
             start += (uint)asm.Symbols[from];
@@ -146,7 +149,7 @@ public sealed partial class MainWindow
         else StartProgram(result, built.Source);
         if (_session is null) return;
         _testCall = (RoutineSetup.Of(call), start, test, call);
-        AddMessage($"The program runs to {set.From ?? "its start"}, where {test.Routine} is called as line {test.Line}'s test calls it.", Msg.Dim);
+        TestMessage($"The program runs to {set.From ?? "its start"}, where {test.Routine} is called as line {test.Line}'s test calls it.", Msg.Dim);
     }
 
     // Debug the Test's state forgotten (the machine stopped or started again), an app's copy with it
@@ -177,7 +180,7 @@ public sealed partial class MainWindow
         if (_debugTest is not { } t) return;
         if (reason == "call")
         {
-            AddMessage($"{t.Test.Routine} called as line {t.Test.Line}'s test calls it (the interrupts held off). F11 steps, F5 runs it until it returns.", Msg.Dim)
+            TestMessage($"{t.Test.Routine} called as line {t.Test.Line}'s test calls it (the interrupts held off). F11 steps, F5 runs it until it returns.", Msg.Dim)
                 .Tag = new Diagnostic(t.Test.File, t.Test.Line, "");
             return;
         }
@@ -208,7 +211,7 @@ public sealed partial class MainWindow
             }
         }
         var rest = t.Call.Checks.Any(c => c is MemoryCheck or CyclesCheck) || t.Call.Keeps != 0 ? " Run Tests (Cmd+T) looks at the memory, the cycles and the registers kept." : "";
-        AddMessage($"{t.Test.Routine} returned{(parts.Count > 0 ? ": " + string.Join(", ", parts) : "")}.{rest} Shift+F11 steps back into it.",
-            ok ? Msg.Ok : Msg.Error).Tag = new Diagnostic(t.Test.File, t.Test.Line, "");
+        TestMessage($"{t.Test.Routine} returned{(parts.Count > 0 ? ": " + string.Join(", ", parts) : "")}.{rest} Shift+F11 steps back into it.",
+            ok ? Msg.Pass : Msg.Fail).Tag = new Diagnostic(t.Test.File, t.Test.Line, "");
     }
 }
