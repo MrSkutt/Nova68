@@ -107,7 +107,7 @@ Registers and memory can be changed while the program is stopped: write what to 
 
 ### The toolbar
 
-Beside the menus, in the same bar, are icons for the usual things (on a Mac the menus are in the Mac's own menu bar at the top of the screen, with *About Nova 68* and *Quit* in the application's menu, and the bar is the window's title bar: the window's buttons at its left, the file's name in its middle, and its empty part moves the window, a double-click zooming it): a new file, open a file, open a folder and save; **▶ Run** in the theme's accent (**Continue** when paused), build, run the tests and stop; while the machine runs with the debugger, pause, step, step over, run a frame, step back and a breakpoint; and at the right end the tools: the sprite editor, the map editor, the sprites and palette, the tracker and the profiler. The pointer resting on one tells what it does and its key; those that do nothing right now are faded. The debugger's panel has what the bar has not: **Frame back**, **Reset**, **Save state** and **Load state**.
+Beside the menus, in the same bar, are icons for the usual things (on a Mac the menus are in the Mac's own menu bar at the top of the screen, with *About Nova 68* and *Quit* in the application's menu, and the bar is the window's title bar: the window's buttons at its left, the file's name in its middle, and its empty part moves the window, a double-click zooming it): a new file, open a file, open a folder and save; **▶ Run** in the theme's accent (**Continue** when paused), build, run the tests and stop; while the machine runs with the debugger, pause, step, step over, run a frame, step back and a breakpoint; and at the right end the tools: the sprite editor, the map editor, the sprites and palette, the tracker, the sound effects and the profiler. The pointer resting on one tells what it does and its key; those that do nothing right now are faded. The debugger's panel has what the bar has not: **Frame back**, **Reset**, **Save state** and **Load state**.
 
 The status bar says where the caret is (and what is wrong on its line, or the cycles of the lines chosen), the keys that fit, and while the machine runs **● Running** or **❚❚ Paused**.
 
@@ -166,6 +166,19 @@ Its head has the filters: **All**, **Errors**, **Warnings** and **Tests**, each 
 - **Save** writes the song (`.amostrk`) and beside it the `.n68s` that programs play: `TRACK LOAD "song.n68s"` in Basic, or `incbin` and `ROM_MUSICPLAY` in assembler (see [The tracker player](34-rom.md#the-tracker-player)).
 
 ![The instrument page: a synth's front panel.](../images/synth.jpg)
+
+### Sound effects
+
+**Music → Sound Effects** (Shift+Cmd+J, or the speaker in the bar) is a workshop for a game's sounds. Each is made with a press on its kind, **Coin**, **Laser**, **Explosion**, **Power-up**, **Hit**, **Jump**, **Blip** or **Random**: a new one of that kind each time, until one is right. **Mutate** changes it a little, by chance, and **Undo** (Cmd+Z) goes back to the one before. Its numbers have sliders: the wave (square, pulse, triangle, sawtooth, sine or noise); its pitch, from C-4, how fast it slides and how the slide bends (*Curve*), a jump of so many semitones after so many ms, all of it again every so long (*Repeat every*: a rising power-up), and vibrato; its attack, how long it rings and its release; a low-pass filter that sweeps to its cutoff, and resonance; its volume, the pulse's width and an echo. The picture above them shows its pitch (the line, C-4 dashed) and its volume over its time. **Space** (or **▶ Play**) plays it, and each change is heard at once (*Play at each change*).
+
+An effect is an instrument of the synth: its envelope, filter and echo the synth's own, its pitch a table of a step a tick, as long as the sound. So it sounds exactly as the ROM plays it, in a program and in the tracker. The effects at the left are a **sound bank**: a tracker file (`.amostrk`) whose instruments are the sounds, saved with **Save**; a Basic program beside it plays them, as the box under the sliders shows (**Copy** takes the lines):
+
+```basic
+TRACK SFX LOAD "sfx.amostrk"
+TRACK SFX "Coin", "C-4"
+```
+
+**Save as Instrument** keeps an effect as an `.amosinst` for a song, and **Add to the Library** puts it in your instrument library under *Effects*, where the tracker's library finds it. A bank keeps each effect's numbers, so that the workshop shows them again; one made in the tracker opens with them as near as its own come.
 
 ### The profiler
 

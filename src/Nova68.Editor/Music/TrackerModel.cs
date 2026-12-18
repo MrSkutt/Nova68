@@ -445,6 +445,10 @@ namespace Nova68.Editor.Music
         // The instrument as the Atari ST's sound chip plays it, in a song in YM mode (null: none)
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public TrackerYmInstrument? Ym { get; set; }
+
+        // A sound effect the workshop made: its numbers, to show them again (null: made otherwise)
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public SoundEffect? Effect { get; set; }
     }
 
     // A song in YM mode: a maxYMiser song as maxYMiser has it. Channels 1 – 3 are its tracks A – C, played
