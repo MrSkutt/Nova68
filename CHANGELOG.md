@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Breakpoints that stop only when …
+
+- The right button on a breakpoint's dot (Ctrl+click on a Mac) has a menu: *Stop Only When…* (a condition, and from which time it stops), *Stop Every Time*, *Remove the Breakpoint*; on a line without one, *Add a Breakpoint* and *Add a Breakpoint That Stops Only When…*. A condition compares registers (`d0`, `d1.w`, `a0`, `pc` …), memory (`(a0).b`, `4(a1).w`, `(buffer+12).l`, `(x).d`), numbers and the program's names (a label's address, a Basic variable's value), joined by `and` and `or` (`Nova68.Host.BreakCondition`, which the dialog checks as it is typed). The machine tests it where it stops (`MachineDebugger`: the breakpoint run past until it holds, and until its nth time), so the program runs at its speed until then; the editor sends it with its names written out (`DebugBreak`), and the messages say how many times it held. The dot of one is orange with a ?; the pointer on it says when it stops.
+
 ### The sound effect workshop in NovaOS
 
 - *Apps → Music → Sound Effects* (`HD/system/apps/sfx.s`): the editor's sound effect workshop as a NovaOS app, opening and saving the same sound banks. The kinds (1–8), the waves, Mutate (M), Undo, a slider for each of an effect's 18 numbers (heard when let go), Play (Space), New, Copy, Delete, its name, and the Basic lines that play it; New Bank, Open, Save and Save As in the file sheet; a bank dropped on its window opens.

@@ -16,13 +16,19 @@ namespace Nova68.Host;
 /// <param name="Register">setRegister: D0–D7, A0–A7, SP, PC, SR, USP or SSP</param>
 /// <param name="Value">setRegister and writeMemory: the new value</param>
 /// <param name="Length">memory: how many bytes; writeMemory: 1, 2 or 4; array: how many elements at most</param>
+/// <param name="Breaks">breakpoints: those of them that stop only when their condition holds, or from their nth time</param>
 public sealed record DebugCommand(string Cmd, uint[]? Addresses = null, uint Address = 0, int Length = 0, string? Register = null, uint Value = 0,
-    string? Data = null);
+    string? Data = null, DebugBreak[]? Breaks = null);
+
+/// <summary>A breakpoint that stops only when <paramref name="When"/> holds (a <see cref="BreakCondition"/>, its names
+/// written out; null: always), from the <paramref name="From"/>th time it does on (1: each time).</summary>
+public sealed record DebugBreak(uint Address, string? When, int From);
 
 /// <summary>From the machine to the editor.</summary>
 /// <param name="Event">running, stopped, memory, video, profile (twice a second while profiling), variables
 /// (Data = WatchValue's as JSON), array (Reason = its name, Data = a WatchArray as JSON, or null before DIM)</param>
-/// <param name="Reason">For stopped: start, pause, breakpoint, step, frame, back, backFrame, reset; loaded (an app, at Address, its path in Data);
+/// <param name="Reason">For stopped: start, pause, breakpoint (one with a condition or a count: Data = the times it has held), step,
+/// frame, back, backFrame, reset; loaded (an app, at Address, its path in Data);
 /// call (a routine set up to be called, as its test gives it), returned (back from it).
 /// For notBack: why it did not go back.</param>
 public sealed record DebugEvent(string Event, string? Reason = null, CpuState? State = null, uint Address = 0, string? Data = null,
@@ -117,6 +123,15 @@ public sealed class DebugLink : IDisposable
 public sealed class MachineDebugger(Machine machine, DebugLink link)
 {
     private uint[] _breakpoints = [];
+    private readonly Dictionary<uint, Conditional> _conditional = [];   // those that stop only when their condition holds
+
+    // A breakpoint's condition (null: none, only its count), from which time it stops, and the times it has held
+    private sealed class Conditional(DebugBreak spec, BreakCondition? when)
+    {
+        public DebugBreak Spec { get; } = spec;
+        public BreakCondition? When { get; } = when;
+        public int Hits { get; set; }
+    }
     private uint? _temporary; // step over: the instruction after a call
     private bool _calling;    // a routine called for its test: stopped where it returns to
 
@@ -152,7 +167,7 @@ public sealed class MachineDebugger(Machine machine, DebugLink link)
     /// <summary>Runs the rest of the frame. False if the CPU stopped at a breakpoint (now paused).</summary>
     public bool RunFrame()
     {
-        if (machine.Run())
+        if (RunOn())
         {
             Stopped();
             return false;
@@ -168,6 +183,7 @@ public sealed class MachineDebugger(Machine machine, DebugLink link)
         {
             case "breakpoints":
                 _breakpoints = cmd.Addresses ?? [];
+                SetConditions(cmd.Breaks ?? []);
                 ApplyBreakpoints();
                 break;
             case "continue":
@@ -203,7 +219,7 @@ public sealed class MachineDebugger(Machine machine, DebugLink link)
             }
             case "stepFrame":
                 if (!Paused) break;
-                if (machine.Run())
+                if (RunOn())
                 {
                     Stopped();
                     break;
@@ -397,7 +413,65 @@ public sealed class MachineDebugger(Machine machine, DebugLink link)
             _temporary = null;
             ApplyBreakpoints();
         }
+        if (reason == "breakpoint" && _conditional.TryGetValue(machine.Cpu[CpuRegister.PC], out var c))
+        {
+            link.Send(new DebugEvent("stopped", reason, State(), Data: c.Hits.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            return;
+        }
         SendStopped(reason);
+    }
+
+    /// <summary>Runs on to the end of the frame, past a breakpoint whose condition does not hold (or not its time yet)
+    /// → true if the CPU stopped (at a breakpoint, a step, a watch) in the middle of it.</summary>
+    private bool RunOn()
+    {
+        while (machine.Run())
+            if (!PassedOn()) return true;
+        return false;
+    }
+
+    // Stopped at a breakpoint that is to stop only when its condition holds (and from its nth time): not now
+    private bool PassedOn()
+    {
+        if (_loaded is not null || machine.LastWatch is not null) return false;
+        var pc = machine.Cpu[CpuRegister.PC];
+        if (_temporary == pc || (_calling && pc == RoutineRunner.Landing)) return false;
+        if (!_conditional.TryGetValue(pc, out var c)) return false;
+        if (c.When is { } when && !when.Holds(RegisterNamed, Peek)) return true;
+        c.Hits++;
+        return c.Hits < c.Spec.From;
+    }
+
+    // The breakpoints with conditions; one whose condition and count are as they were keeps the times it has held
+    private void SetConditions(DebugBreak[] breaks)
+    {
+        var had = new Dictionary<uint, Conditional>(_conditional);
+        _conditional.Clear();
+        foreach (var b in breaks)
+        {
+            if (b.When is null && b.From <= 1) continue;
+            BreakCondition? when = null;
+            if (b.When is { } text && BreakCondition.TryParse(text) is var (parsed, _)) when = parsed;
+            var c = new Conditional(b, when);
+            if (had.TryGetValue(b.Address, out var old) && old.Spec == b) c.Hits = old.Hits;
+            _conditional[b.Address] = c;
+        }
+    }
+
+    // A register by its name, as a condition names it
+    private uint RegisterNamed(string name)
+    {
+        var c = machine.Cpu;
+        return name switch
+        {
+            "pc" => c[CpuRegister.PC],
+            "sr" => c[CpuRegister.SR],
+            "sp" => c[CpuRegister.A7],
+            "usp" => c[CpuRegister.USP],
+            _ when name.Length == 2 && name[1] is >= '0' and <= '7' =>
+                c[(name[0] == 'd' ? CpuRegister.D0 : CpuRegister.A0) + (name[1] - '0')],
+            _ => 0,
+        };
     }
 
     private void ApplyBreakpoints() =>

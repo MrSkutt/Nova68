@@ -91,6 +91,16 @@ The program always runs with the debugger beside it, so it can be stopped at any
 
 When the program has stopped, the debugger shows the registers, the code disassembled and memory. In Basic the steps and breakpoints are on the Basic lines.
 
+**A breakpoint that stops only when …** The right button on a breakpoint's dot (Ctrl+click on a Mac), or on the margin of a line without one, has a menu: *Stop Only When…* asks when it is to stop, and from which time. A condition compares registers, memory, numbers and the program's names, joined by `and` and `or`:
+
+```
+d0 = 5                      d1.w < 0                    a0 >= $FF000000
+(a0).b = 0                  4(a1).w != $FFFF            (buffer+12).l = 'NOVA'
+score > 10 and lives = 0    speed# >= 2.5               d0 = 5 or d1 = 5
+```
+
+Registers are d0–d7, a0–a7 (and sp), pc, sr and usp, a long unless `.b` or `.w` follows; memory is in brackets, its address a register, a number, a label or a sum of them (a number before the brackets is added to it), a long unless `.b`, `.w` or `.l` follows. A Basic variable is its value (a decimal one too); a label is its address. `=` and `!=` compare at the size, so `d1.w = -1` and `d1.w = $FFFF` say the same; `<` and `>` take data registers and memory as signed numbers, the others as unsigned. *From the nth time on* lets it run past the times before (counting only those its condition held). The dot of such a breakpoint is orange with a ?, the pointer resting on it says when it stops, and when it does the messages say how many times it has held. The machine tests the condition itself, as the program runs, so it runs at its speed until then. *Stop Every Time* takes the condition away.
+
 **Watching memory.** *Debug → Watch Writes To* (Shift+F9) asks for a label (the name at the caret is offered) or an address (`$102A40`), and after a comma how many bytes (a label's are, if none are given, those to the next label: its buffer). The machine stops right after the first instruction that writes there, the program's or the ROM's for it: the line that wrote is marked, and the messages say what was written where, `line_buf+136 ($00102AC8) written: $41 (1 byte) by line 194 of todo.s`. F5 goes on, and it stops again at the next write; *Clear Watch* ends it. A label follows the program when it moves (an app loaded again). It is how a buffer written past its end is caught where it happens.
 
 **Stepping back.** Stopped, *Debug → Step Back* (Shift+F11, or its icon in the bar) puts the machine as it was before the last instruction ran: every register, the memory, the chips and the picture. Again, and it goes back one more, as far as the rewinding has kept (up to a minute). *Step Back a Frame* (Shift+F8) goes to the start of the frame it stands in, and then a frame at a time. The machine is put back at a moment a few frames ago and run again from there to that instruction, quickly, and runs as it ran then: the keys, the mouse and the text given to it are given again where they came, and the clock reads as it did. Something else from outside (a connection) can make it run another way; then it stays where it was and the messages say so. F11 and F5 go on from there, and with a breakpoint or a watch set first, it is how you see the instructions that led to a value.
