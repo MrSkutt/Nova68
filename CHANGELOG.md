@@ -36,6 +36,8 @@
 
 ### Align Columns
 
+- NovaOS's editor has it too: **Alt+L** (and *Align Columns* in its menu) puts the lines chosen, or all of them, in the same columns by the same rules, one step to undo. The host does it for it (HOST_ALIGNASM); `AsmColumns` is in Nova68.Assembler now, its own split of a line (the same as the editor's tokens, checked over all of Nova 68's sources, 98 780 lines alike).
+
 - *Edit → Align Columns* (Cmd+Alt+L): the assembler of the lines chosen, or of the file, in Devpac's columns: the label at the start, the instruction at 8, its operands at 16, the comment where most of the stretch's are (at the nearest eighth; 40 if none are). Equates (at 16) and data are blocks at the column nearly all of their labels need, one already in one column staying there; tabs if the file has them. Only the space between the parts changes (the programs assemble to the same bytes), one step to undo (`AsmColumns`). Run over Nova 68's own sources it changes 0.7 % of the lines, the ones out of line.
 
 ### The outline beside the code

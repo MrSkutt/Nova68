@@ -98,6 +98,33 @@ public class AppMenuTests
     }
 
     [Fact]
+    public void The_editors_Align_Columns_puts_the_assembler_in_Devpacs_columns_as_the_Mac_editor_does()
+    {
+        const string messy = "start: moveq #0,d0 ; clear it\n  move.l   d0,d1         ; copy\n.loop:     addq.l #1,d0\n\tbra.s .loop\n\nW equ 624\n";
+        var dir = Drive(["editor"], ("prog.txt", messy));   // (a .s double-clicked is built and run)
+        try
+        {
+            using var s = new Session(dir, null);
+            NovaOSTests.OpenSecondOf(s.M);
+            s.Frames(20);
+            void Keys(params int[] keys)
+            {
+                foreach (var k in keys) { s.M.Input.KeyDown(k); s.Frames(2); }
+                foreach (var k in keys.Reverse()) s.M.Input.KeyUp(k);
+                s.Frames(20);
+            }
+            Keys(0xE2, 0x0F);                                           // Alt+L: aligned
+            Keys(0xE2, 0x16);                                           // Alt+S: saved
+            Assert.Equal(Nova68.Assembler.AsmColumns.AlignText(messy), File.ReadAllText(Path.Combine(dir, "prog.txt")));
+            Assert.Contains("        move.l  d0,d1", File.ReadAllText(Path.Combine(dir, "prog.txt")));
+            Keys(0xE3, 0x1D);                                           // Cmd+Z: all of it back, one step
+            Keys(0xE2, 0x16);
+            Assert.Equal(messy, File.ReadAllText(Path.Combine(dir, "prog.txt")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Paint_s_menu_takes_the_colour_under_the_pointer_and_chooses_a_tool()
     {
         var dir = Drive(["paint"]);

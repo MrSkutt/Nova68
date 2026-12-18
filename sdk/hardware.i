@@ -519,6 +519,10 @@ HOST_SFXCURVE   equ     55              ; ARG0 = an effect (EFX_SIZE), ARG1 = a 
                                         ;   at the bottom, its pitch the line, C-4 (the note played) dotted
 HOST_SFXINST    equ     56              ; ARG0 = a path (.amosinst), ARG1 = a bank's image, ARG2 = an effect (from
                                         ;   0) → 0: saved as an instrument the tracker loads
+HOST_ALIGNASM   equ     57              ; ARG0 = assembler (UTF-8), ARG1 = its length, ARG2 = a buffer, ARG3 =
+                                        ;   its room → its whole length: it put in Devpac's columns there (as much
+                                        ;   as fits), as the editor's Align Columns puts it: labels at the start,
+                                        ;   instructions at 8, operands at 16, comments where most are
 HOST_APPRELOAD  equ     50              ; ARG0 = a buffer, ARG1 = its size → 0, or the length of the path
                                         ;   of an app the host asks to be opened again, rebuilt (the
                                         ;   editor's Run), put in the buffer: NovaOS asks each frame

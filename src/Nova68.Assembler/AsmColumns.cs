@@ -1,4 +1,4 @@
-namespace Nova68.Editor;
+namespace Nova68.Assembler;
 
 /// <summary>
 /// Edit → Align Columns: assembler's lines put in columns, as Devpac writes them. The label at the line's start, the
@@ -29,24 +29,56 @@ public static class AsmColumns
     /// <summary>A line of code taken apart, or null: blank, a comment line, or not understood.</summary>
     public static Parts? Split(string line)
     {
-        var comment = AsmSyntax.CommentStart(line);
+        var comment = CommentStart(line);
         var code = line[..comment];
         if (code.Trim().Length == 0) return null;
-        var tokens = AsmSyntax.Tokenize(line);
         string label = "", instruction = "";
-        int i = 0, end = 0, at = 0;
-        if (i < tokens.Count && tokens[i].Kind == TokenKind.Label)
+        int p = 0, at = 0;
+        // The label: at the line's start (up to a space or =), or written further in with a colon
+        if (!char.IsWhiteSpace(line[0]))
         {
-            label = line.Substring(tokens[i].Start, tokens[i].Length);
-            end = tokens[i].Start + tokens[i].Length;
-            i++;
+            while (p < comment && !char.IsWhiteSpace(line[p]) && line[p] != '=') p++;
+            label = line[..p];
         }
-        if (i < tokens.Count && tokens[i].Kind is TokenKind.Mnemonic or TokenKind.Directive && tokens[i].Start < comment)
+        Skip(line, ref p, comment);
+        if (p < comment && IdentStart(line[p]))
         {
-            if (line[end..tokens[i].Start].Trim().Length > 0) return null;
-            instruction = line.Substring(tokens[i].Start, tokens[i].Length);
-            at = Column(line, tokens[i].Start);
-            end = tokens[i].Start + tokens[i].Length;
+            var e = p;
+            while (e < comment && IdentChar(line[e])) e++;
+            if (e < comment && line[e] == ':')
+            {
+                if (label.Length > 0) return null;                  // (two labels: not one it knows)
+                label = line[p..(e + 1)];
+                p = e + 1;
+                Skip(line, ref p, comment);
+            }
+        }
+        var end = p;
+        if (p < comment)
+        {
+            // The instruction (= on its own); "name equ value" written further in: name the label
+            var start = p;
+            if (line[p] == '=') p++;
+            else
+                while (p < comment && !char.IsWhiteSpace(line[p])) p++;
+            var word = line[start..p];
+            if (label.Length == 0)
+            {
+                var q = p;
+                Skip(line, ref q, comment);
+                var e = q;
+                while (e < comment && !char.IsWhiteSpace(line[e])) e++;
+                if (line[q..e].ToLowerInvariant() is "equ" or "set" or "=" or "macro")
+                {
+                    label = word;
+                    start = q;
+                    p = e;
+                    word = line[q..e];
+                }
+            }
+            instruction = word;
+            at = Column(line, start);
+            end = p;
         }
         var operands = code[end..].Trim();
         if (instruction.Length == 0 && operands.Length > 0) return null;
@@ -57,12 +89,42 @@ public static class AsmColumns
         return Bare(label + instruction + operands + parts.Comment) == Bare(line) ? parts : null;
     }
 
+    /// <summary>Where a line's comment starts (; outside quotes, or * at its start), or its length.</summary>
+    public static int CommentStart(string line)
+    {
+        if (line.Length > 0 && line[0] == '*') return 0;
+        for (var i = 0; i < line.Length; i++)
+        {
+            var c = line[i];
+            if (c == ';') return i;
+            if (c is '\'' or '"')
+                for (i++; i < line.Length && line[i] != c; i++) { }
+        }
+        return line.Length;
+    }
+
+    private static void Skip(string s, ref int p, int end)
+    {
+        while (p < end && char.IsWhiteSpace(s[p])) p++;
+    }
+
+    private static bool IdentStart(char c) => char.IsAsciiLetter(c) || c is '_' or '.';
+    private static bool IdentChar(char c) => char.IsAsciiLetterOrDigit(c) || c is '_' or '.' or '$' or '?' or '@';
+
+    /// <summary>A text's lines put in columns (its line ends kept, LF or CR LF).</summary>
+    public static string AlignText(string text)
+    {
+        var crlf = text.Contains("\r\n");
+        var lines = text.Replace("\r\n", "\n").Split('\n');
+        return string.Join(crlf ? "\r\n" : "\n", Align(lines));
+    }
+
     /// <summary>The lines put in columns: the same count back, each the same but for the space between its parts.</summary>
     public static List<string> Align(IReadOnlyList<string> lines)
     {
         var parts = lines.Select(Split).ToList();
         var coded = parts.Select((p, i) => (p, i)).Where(x => x.p is not null).ToList();
-        var tabs = coded.Count(x => lines[x.i][..AsmSyntax.CommentStart(lines[x.i])].Contains('\t')) * 2 > coded.Count;
+        var tabs = coded.Count(x => lines[x.i][..CommentStart(lines[x.i])].Contains('\t')) * 2 > coded.Count;
         var fallback = CommentColumn(coded.Select(x => x.p!)) ?? CommentDefault;
         var result = lines.ToList();
 
