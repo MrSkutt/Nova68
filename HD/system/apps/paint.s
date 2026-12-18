@@ -32,7 +32,8 @@
 ; LOAD reads it, is cut into them, row by row). One frame is shown and drawn on, as if it were the
 ; whole picture; 1 and 2 go to the one before and the next, 4 plays them (Frames, a submenu: New
 ; Frame, Copy Frame, Delete Frame, and the picture cut into frames of a height). Each step undone
-; goes back to its frame first. Saved, exported and printed, the frames go under each other.
+; goes back to its frame first. Saved, exported and printed, the frames go under each other, but
+; those cut from a PNG sheet are saved as a PNG in its layout again, as many across as it had.
 ;
 ; Its Picture menu: Save (Cmd+S), Save As (Shift+Cmd+S), Open (Cmd+O) and Export PNG ask for a
 ; name in the status line, from the drive's top; New Picture and New Sprite of a few sizes; Zoom
@@ -479,6 +480,7 @@ new_picture:
         move.w  d0,pw
         move.w  d1,ph
         move.w  #1,frames
+        clr.w   sheet_cols
         mulu.w  d1,d0
         move.l  pic,a0
 .clear: move.b  d2,(a0)+
@@ -679,6 +681,7 @@ cut_frames:
         swap    d3
         move.w  d0,ph
         move.w  d3,frames
+        clr.w   sheet_cols                      ; (cut again: no longer the sheet's layout)
         clr.w   frame
         bsr     at_frame
         bsr     frames_changed
@@ -694,8 +697,9 @@ cut_frames:
 
 ; A PNG's frames from its name, as SPRITE LOAD has them (hero_W32_H48_B8.png: frames of 32 × 48,
 ; 8 of them, row by row; without _B as many as fill it): A0 its path, the picture (pw × ph) one
-; frame. Made a column of them (fbuf between), frames set, ph all their rows; a name without them,
-; or sizes that do not fit it: as it is
+; frame. Made a column of them (fbuf between), frames set, ph all their rows, sheet_cols how many
+; were across (saved as a PNG, they are so again); a name without them, or sizes that do not fit
+; it: as it is
 name_frames:
         movem.l d0-d7/a0-a4,-(sp)
         move.l  a0,a1                           ; its name: after the last /
@@ -807,6 +811,7 @@ name_frames:
         mulu.w  d6,d1
         move.w  d1,ph
         move.w  d2,frames
+        move.w  d0,sheet_cols                   ; (saved as a PNG: so many across again)
 .done:  movem.l (sp)+,d0-d7/a0-a4
         rts
 
@@ -2454,6 +2459,9 @@ swap_page:
         move.w  frames,d0
         move.w  spare_frames,frames
         move.w  d0,spare_frames
+        move.w  sheet_cols,d0
+        move.w  spare_cols,sheet_cols
+        move.w  d0,spare_cols
         move.w  modified,d0
         move.w  spare_mod,modified
         move.w  d0,spare_mod
@@ -4788,6 +4796,7 @@ load_picture:
         move.w  d1,pw
         move.w  d3,ph
         move.w  d2,frames
+        clr.w   sheet_cols
         bsr     parts                           ; (the first frame shown: the sheet's start)
         move.l  fbuf,a0                         ; its pixels, in NovaOS's colours
         add.l   IMG_DATA(a2),a0
@@ -4824,6 +4833,7 @@ load_picture:
         swap    d0
         move.w  d0,pw
         move.w  #1,frames
+        clr.w   sheet_cols
         move.l  load_path,a0                    ; frames, if its name says (hero_W32_H48_B8.png)
         bsr     name_frames
         bsr     parts
@@ -5175,6 +5185,7 @@ export_png:
 png_all:
         movem.l d1-d7/a0-a4,-(sp)
         move.l  a0,a4
+        bsr     png_layout
         move.l  fbuf,a1
         lea     png_sig,a0
         moveq   #7,d0
@@ -5183,9 +5194,9 @@ png_all:
         move.l  #"IHDR",d0                      ; its size, 8 bits, a palette
         bsr     chunk_start
         moveq   #0,d0
-        move.w  pw,d0
+        move.w  pngw_w,d0
         move.l  d0,(a1)+
-        move.w  ph,d0
+        move.w  pngw_h,d0
         move.l  d0,(a1)+
         move.b  #8,(a1)+
         move.b  #3,(a1)+
@@ -5215,25 +5226,52 @@ png_all:
         move.b  #$78,(a1)+
         move.b  #$01,(a1)+
         moveq   #0,d6                           ; all the bytes: (1 + width) · height
-        move.w  pw,d6
+        move.w  pngw_w,d6
         addq.l  #1,d6
-        mulu.w  ph,d6
+        mulu.w  pngw_h,d6
         moveq   #1,d4                           ; Adler-32: its two sums
         moveq   #0,d5
         moveq   #0,d7                           ; (left in this block)
-        move.l  pic,a2
         moveq   #0,d3                           ; the row
 .row:   moveq   #0,d0                           ; its filter
         bsr     .byte
-        moveq   #0,d2
+        moveq   #0,d1                           ; its band of frames, its row in them
+        move.w  d3,d1
+        divu.w  pngw_fh,d1
+        moveq   #0,d0
+        move.w  d1,d0
+        mulu.w  pngw_cols,d0
+        move.l  d0,a3                           ; (the band's first frame)
+        swap    d1
+        and.l   #$FFFF,d1
+        mulu.w  pw,d1
+        move.l  d1,a0                           ; (that row in a frame)
+        move.w  pngw_cols,-(sp)                  ; (the frames across left)
+.cell:  moveq   #0,d2
         move.w  pw,d2
         subq.l  #1,d2
+        cmpa.w  pngw_frames,a3                   ; (past the last: see-through)
+        bhs.s   .empty
+        move.l  a3,d1
+        mulu.w  pngw_fh,d1
+        mulu.w  pw,d1
+        add.l   a0,d1
+        move.l  pic,a2
+        add.l   d1,a2
 .pixel: move.b  (a2)+,d0
         bsr     .byte
         dbf     d2,.pixel
+        bra.s   .next
+.empty: moveq   #0,d0
+        bsr     .byte
+        dbf     d2,.empty
+.next:  addq.l  #1,a3
+        subq.w  #1,(sp)
+        bne.s   .cell
+        addq.l  #2,sp
         addq.w  #1,d3
-        cmp.w   ph,d3
-        blo.s   .row
+        cmp.w   pngw_h,d3
+        blo     .row
         move.l  d5,d0                           ; the sums, high one first
         swap    d0
         move.w  d4,d0
@@ -5292,6 +5330,52 @@ png_all:
         blo.s   .s2
         sub.l   #65521,d5
 .s2:    rts
+
+; The PNG's layout, the picture all its frames (whole): its frames side by side, as many across as
+; the sheet they were cut from had (sheet_cols), else under each other → pngw_w, pngw_h, pngw_fh (a
+; frame's height), pngw_cols, pngw_frames (frames that do not share its height: one picture)
+png_layout:
+        movem.l d0-d2,-(sp)
+        moveq   #0,d1
+        move.w  frames,d1
+        bne.s   .some
+        moveq   #1,d1
+.some:  moveq   #0,d0
+        move.w  ph,d0
+        divu.w  d1,d0                           ; a frame's height, if they share it
+        swap    d0
+        tst.w   d0
+        beq.s   .shared
+        moveq   #1,d1
+        move.w  ph,d0
+        swap    d0
+.shared:
+        swap    d0
+        move.w  d0,pngw_fh
+        move.w  d1,pngw_frames
+        moveq   #1,d2                           ; across: as the sheet had them, no more than there are
+        cmp.w   #1,d1
+        bls.s   .across
+        move.w  sheet_cols,d2
+        bne.s   .cols
+        moveq   #1,d2
+.cols:  cmp.w   d1,d2
+        bls.s   .across
+        move.w  d1,d2
+.across:
+        move.w  d2,pngw_cols
+        move.w  d2,d0
+        mulu.w  pw,d0
+        move.w  d0,pngw_w
+        move.w  d1,d0                           ; its bands: as many as they fill
+        add.w   d2,d0
+        subq.w  #1,d0
+        and.l   #$FFFF,d0
+        divu.w  d2,d0
+        mulu.w  pngw_fh,d0
+        move.w  d0,pngw_h
+        movem.l (sp)+,d0-d2
+        rts
 
 ; A PNG chunk of the kind D0 started at A1: its length to come, its kind
 chunk_start:
@@ -6258,6 +6342,13 @@ editing_colour: ds.w    1                       ; its red, green and blue being 
 edit_slider:    ds.w    1                       ; … the one held (0–2)
 grid:           ds.w    1                       ; points on a grid this far apart (0: none)
 grid_step:      ds.w    1                       ; … its step, when it is on (2–64)
+sheet_cols:     ds.w    1                       ; frames across in the PNG they were cut from (0: none)
+spare_cols:     ds.w    1                       ; (the spare page's)
+pngw_w:         ds.w    1                       ; a PNG saved: its width, height, a frame's height,
+pngw_h:         ds.w    1                       ;   the frames across, how many
+pngw_fh:        ds.w    1
+pngw_cols:      ds.w    1
+pngw_frames:    ds.w    1
 mirror:         ds.w    1                       ; drawn mirrored too, left to right
 poly_n:         ds.w    1                       ; a polygon being made: its corners so far …
 poly_x:         ds.l    POLY_MAX                ; … where they are

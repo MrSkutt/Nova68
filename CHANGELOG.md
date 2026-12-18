@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Paint saves a sprite sheet as it was
+
+- NovaOS's Paint: a PNG sheet opened as frames (`walk_W16_H16_B5.png`, cut row by row) is saved as a PNG in the same layout again, its frames side by side, as many across as it had (the cells after the last see-through), not under each other; frames added after them go on in its rows. Cut again into frames of another height, they go under each other as before.
+
 ### NovaOS's sound effect workshop: the curve, and Save as Instrument
 
 - *Apps → Music → Sound Effects* draws the effect chosen under the bank's list as the editor's workshop draws it: its pitch the line, its volume the shape under it, C-4 dotted, how long it sounds. The host draws it in the app's colours (HOST_SFXCURVE, `SoundBanks.Curve`), so the two workshops show the same.
