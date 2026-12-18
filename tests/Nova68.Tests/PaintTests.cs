@@ -107,6 +107,68 @@ public class PaintTests
     }
 
     [Fact]
+    public void A_brush_drawn_on_the_grid_has_its_corner_on_it_and_the_grid_has_the_step_chosen()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-os-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));
+        foreach (var f in new[] { "novaos.n68", "icons.bin" }) File.Copy(Path.Combine(Root(), "HD", "system", f), Path.Combine(dir, "system", f));
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "paint.app"), Path.Combine(dir, "system", "apps", "paint.app"));
+        try
+        {
+            using var m = new Machine();
+            uint app = 0;
+            m.Host.AppLoaded += (_, a) => { if (app == 0) app = a; };
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.BootPath = "system/apps/paint.app";
+            m.Reset();
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            Frames(90);
+            uint At(string n) => app + (uint)Symbols.Value[n];
+            int pw = m.Bus.Read16(At("pw"));
+            byte Pixel(int x, int y) => m.Bus.Read8(m.Bus.Read32(At("pic")) + (uint)(y * pw + x));
+            const byte Red = 76 + 150, Blue = 76 + 4, White = 255;
+            var pic = m.Bus.Read32(At("pic"));
+            for (var y = 10; y < 14; y++)                       // a brush to be, 6 × 4: 2 red, 4 blue
+                for (var x = 10; x < 16; x++) m.Bus.Write8(pic + (uint)(y * pw + x), x < 12 ? Red : Blue);
+            var (top, left) = NovaOSTests.FrontOrigin(m);
+            int vx = m.Bus.Read16(At("view_x")), vy = m.Bus.Read16(At("view_y")), zs = m.Bus.Read16(At("zs"));
+            (int X, int Y) W(int px, int py) => (left + vx + (px << zs) + (1 << zs) / 2, top + vy + (py << zs) + (1 << zs) / 2);
+            void Type(string t) { m.Input.Text(t); Frames(6); }
+            void Press((int X, int Y) a) { m.Input.MouseMove(a.X, a.Y); Frames(10); m.Input.MouseButton(0, true); Frames(2); }
+            void Move((int X, int Y) a) { m.Input.MouseMove(a.X, a.Y); Frames(3); }
+            void Up() { m.Input.MouseButton(0, false); Frames(6); }
+
+            Type("b");                                          // the brush taken
+            Press(W(10, 10)); Move(W(15, 13)); Up();
+            Assert.Equal((6, 4), (m.Bus.Read16(At("brush_w")), m.Bus.Read16(At("brush_h"))));
+
+            Assert.Equal(8, m.Bus.Read16(At("grid_step")));    // (8 to start with)
+            m.Bus.Write16(At("grid_step"), 16);                 // the step chosen (Grid → Every 16 Pixels)
+            Type("g");                                          // G: the grid on, with it
+            Assert.Equal(16, m.Bus.Read16(At("grid")));
+            Press(W(101, 37)); Up();                            // its corner at the nearest point: 96, 32
+            Assert.Equal((Red, Red, Blue, Blue), (Pixel(96, 32), Pixel(97, 32), Pixel(98, 32), Pixel(101, 35)));
+            Assert.Equal((White, White), (Pixel(95, 32), Pixel(96, 31)));
+
+            // The step ticked in its submenu; the status line says it
+            var steps = At("mi_steps");
+            for (var i = 0; i < 6; i++)
+                Assert.Equal(i == 3, (m.Bus.Read16(steps + (uint)(i * 6)) & 0x4000) != 0);
+            var status = System.Text.Encoding.UTF8.GetString(Enumerable.Range(0, 120).Select(i => m.Bus.Read8(At("line_buf") + (uint)i)).TakeWhile(b => b != 0).ToArray());
+            Assert.Contains("grid of 16", status);
+
+            Type(".");                                          // a pixel again: the nearest point itself
+            m.Bus.Write16(At("colour"), Blue);
+            Press(W(53, 70)); Up();
+            Assert.Equal(Blue, Pixel(48, 64));
+            Type("g");
+            Assert.Equal(0, m.Bus.Read16(At("grid")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Open_shows_the_Atari_STs_and_the_Amigas_pictures_too_Save_As_its_own_kinds()
     {
         var dir = Path.Combine(Path.GetTempPath(), $"nova68-os-{Guid.NewGuid():N}");
