@@ -1,14 +1,28 @@
 # Nova 68
 
-**A made-up home computer with a real 68040, for writing assembler the way it felt on the Atari ST and the Amiga, without their limits and hassle.**
+**A complete environment for making retro games and demos: a home computer that never existed, with a real 68040, and everything to write, draw, compose, debug and share what runs on it, in one place.**
 
-Nova 68 is an emulator for a computer that never existed. It has a real 68040 CPU with an FPU, 128 MB of flat RAM, tile layers, 256 hardware sprites, a "copper" line list, a 32-voice synth sound chip with a YM2149 beside it, and a small system ROM. Everything is memory-mapped, documented and predictable, so you write 68k code with the built-in assembler (or rmac or vasm), run it, and see and hear the result straight away. Without a program it starts NovaOS, its own desktop in 68040 assembler, with windows, a Dock and apps: an editor, Paint, a terminal, a tracker, a form designer, a music player and more.
+Nova 68 is built the way the Atari ST and the Amiga were: a Motorola 68000-family CPU, memory-mapped chips for graphics and sound, a small system ROM, and nothing between you and the hardware. It is built without their limits and hassle: a 68040 with an FPU at 100 MHz, 128 MB of flat RAM, up to 1280 × 720, 256 hardware sprites with no limit on a line, a copper, a blitter, and a 32-voice synth with a YM2149 beside it. Everything is documented and predictable. Write a line of 68k assembler or of Basic, press F5, and see and hear it at once.
 
 ![Greenwood, a platform game in assembler: Pip the gnome runs through a forest of many layers, gathering acorns and jumping beetles and pits](docs/images/greenwood.gif)
 
-**[Try it in your browser](https://mrskutt.github.io/Nova68/)**: the machine with all the examples, on NovaOS, its own desktop; what you change on its drive is kept in your browser. Straight to [the platform game Greenwood](https://mrskutt.github.io/Nova68/?run=examples/asm/greenwood/greenwood.n68), [the racing game Neon Drive](https://mrskutt.github.io/Nova68/?run=examples/asm/neondrive/neondrive.n68), [the demo Overdrive](https://mrskutt.github.io/Nova68/?run=examples/asm/overdrive/overdrive.n68) or [the game Nova Blaster](https://mrskutt.github.io/Nova68/?run=examples/basic/blaster/blaster.n68). A program of your own goes to someone as a link (the editor's *File → Share as a Link*): the program is in the link itself, and the page builds it and runs it.
+**[Try it in your browser](https://mrskutt.github.io/Nova68/)**: the machine with all the examples, on NovaOS, its own desktop; what you change on its drive is kept in your browser. Straight to [the platform game Greenwood](https://mrskutt.github.io/Nova68/?run=examples/asm/greenwood/greenwood.n68), [the racing game Neon Drive](https://mrskutt.github.io/Nova68/?run=examples/asm/neondrive/neondrive.n68), [the demo Overdrive](https://mrskutt.github.io/Nova68/?run=examples/asm/overdrive/overdrive.n68) or [the game Nova Blaster](https://mrskutt.github.io/Nova68/?run=examples/basic/blaster/blaster.n68).
 
-## What it has
+## Everything a game or a demo needs
+
+No toolchain to put together, no emulator to set up, no converters between them: every tool here is made for this machine and saves what its programs load.
+
+- **Write** in 68k assembler, compatible with rmac, vasm and Devpac (the built-in assembler gives rmac's bytes), or in **Nova 68 Basic**, the language of AMOS Like Basic compiled to 68k code, with assembler inside it. The editor checks the code as you type, completes the instructions, registers, ROM calls and your own labels, shows an outline, goes to a definition and lines the columns up. *File → New Basic Game* or *New Assembler Game* makes a whole game that runs as it is, to make your own of.
+- **Draw** sprites, bobs and tiles in the sprite editor, with Deluxe Paint's tools (polygons, curves, brushes, spray, text, mirroring, a grid, a spare page), frames and animation, a palette of the picture's own and colour cycling; it opens the Atari ST's and the Amiga's pictures (DEGAS, NEOchrome, Spectrum 512, IFF). Levels in the map editor, bitmap fonts in the font editor, and apps' windows in the form designer.
+- **Compose** in the tracker from AMOS Like Basic: up to 32 channels, a synth's front panel for each instrument, a library of 70 sounds, and ProTracker and FastTracker 2 modules opened. Make a game's sounds in the sound effect workshop: a press makes a coin, a laser, an explosion or a jump, and Mutate changes it until it is right. What you hear is what the program plays, because the tools play it with the ROM's own player.
+- **Debug** with a debugger that steps through assembler and Basic lines, and back: *Step Back* undoes the last instruction, and holding F8 rewinds the whole machine. Breakpoints can stop only when a condition holds, and *Stop When* stops the moment a register or a place in memory changes, tested in the CPU core at full speed. Memory can be followed as pointers, and the sprites and the palette are shown live. A profiler shows where the frame goes, line by line. Tests written beside the routines run each time you save, and the lines no test reached are faded.
+- **Share** a program as a link that builds and runs it in the browser (*File → Share as a Link*), export it as an app of its own for someone without Nova 68, or record it as an animated GIF or a video with one key.
+
+And the machine has its own desktop, **NovaOS**, in 68040 assembler. Its editor, Paint, tracker, sound effects, fonts and map editor are apps on it, so a game can be written, drawn, scored and run without leaving the 68040.
+
+![Overdrive, a demo in five parts: 4096 stars in 3D, a plasma under all 256 sprites, a rotozoomer, a shaded icosahedron with a sine scroller, and a scroller rolled round a tube of rasters](docs/images/overdrive.gif)
+
+## The machine
 
 - **CPU:** a 68040 with FPU at 100 MHz, emulated by [Musashi](https://github.com/kstenerud/Musashi). Real 68k machine code, so rmac, vasm, vbcc and gcc m68k all work.
 - **Graphics:**
@@ -44,8 +58,6 @@ Nova 68 is an emulator for a computer that never existed. It has a real 68040 CP
   The debugger steps through the Basic lines.
 - **Music:** the ROM's 68k player plays `.n68s` songs, and the host makes them as songs are loaded: from the tracker in AMOS Like Basic (and the editor's own tracker), and from MOD and XM files. Atari ST YM songs are played register by register on the YM2149; C64 SID tunes run their own player on a 6502 of their own, their three voices played on Nova's; Atari ST SNDH tunes run their own 68000 code on an ST of the host's (a second 68000, its YM2149 and the MFP's timers); MP3s are decoded by the host into the sound chip's stream. `nova68-convert` converts songs on the command line, and a comparison tool plays every bundled tracker song both here and in AMOS Like Basic, sample by sample: some match bit for bit and the rest differ by at most about −50 dB.
 
-![Overdrive, a demo in five parts: 4096 stars in 3D, a plasma under all 256 sprites, a rotozoomer, a shaded icosahedron with a sine scroller, and a scroller rolled round a tube of rasters](docs/images/overdrive.gif)
-
 ![Neon Drive, a racing game: the road drawn line by line by the line list over hills and round curves, past palms, pyramids and signs scaled to their distance, through a checkpoint](docs/images/neondrive.gif)
 
 *Recorded in the machine with Cmd+G; `tools/readme_gifs.cs` makes them again.*
@@ -66,18 +78,24 @@ Its apps, each in windows of its own beside the others ([HD/system/apps](HD/syst
 
 | App | Does |
 | --- | --- |
-| Editor | Texts, sources and Basic programs, a window for each, with Devpac's keys: Alt+A assembles, Alt+X runs, Alt+S saves, Alt+F finds as you type; choosing, cut, copy, paste and undo |
+| Editor | Texts, sources and Basic programs, a window for each, with Devpac's keys: Alt+A assembles, Alt+X runs, Alt+S saves, Alt+F finds as you type, Alt+L lines the columns up; choosing, cut, copy, paste and undo |
+| Paint | Pictures and sprites: the tools of Deluxe Paint (polygons, curves, text, mirroring, a grid, brushes), zoom, frames and animation, a palette of the picture's own and colour cycling; `.n68i`, PNG and sprite sheets, and the Atari ST's and the Amiga's pictures |
+| Map Editor | Levels drawn with a tileset's tiles: lines, boxes and fills of tiles, undo; the `.amosmap` that Basic's `MAP LOAD` reads |
+| Fonts | A program's own bitmap font, a letter at a time: 8 × 8 for the console, or proportional, up to 16 × 32; the `.n68f` that Basic's `FONT LOAD` and the ROM draw with |
+| Tracker | Music in the tracker's songs (`.amostrk`, the editor's and AMOS Like Basic's), MOD and XM too: notes from the letters as a piano, heard as they are typed, effects, blocks, transposing, undo; played from the song, the pattern or the cursor |
+| Sound Effects | A game's sounds made with a press on their kind (coin, laser, explosion, jump …), mutated, shaped with sliders and their curve drawn; banks a Basic program plays with `TRACK SFX`, and instruments for the tracker |
 | Form designer | Lays out an app's window as a form (labels, buttons, boxes to tick, segments, sliders, fields, steppers and frames), saved as a `.form` with its controls' ids for assembler |
-| Paint | Pictures and sprites in NovaOS's colours: a pencil, lines, rectangles, ovals and fill, zoomed up to 16 times, with undo; `.n68i` and PNG |
 | Terminal | A shell as on Linux: `ls`, `cd`, `cp`, `mv`, `rm`, `grep`, `cat` and more, `*` and `?`, `>` into a file, Tab to complete and a history; a program's name runs it |
-| Find | Files found by their names, or by the words in the texts, shown as they are found |
-| Help | The manual, read in NovaOS, with its links |
-| Tracker | Music in the tracker's songs (`.amostrk`, the editor's and AMOS Like Basic's): notes from the letters as a piano, heard as they are typed, effects, blocks, transposing, undo; played from the song, the pattern or the cursor; instruments with LFOs, echo, envelopes drawn with points and tables |
-| Music player | A list of songs (MOD, XM, YM, SID, MP3, the tracker's and `.n68s`), what each file says about itself, a scope and a spectrum |
-| Activity monitor | The CPU's share over the last 128 seconds, and each window's app with its share and memory |
-| Calculator | Decimal numbers on the FPU, with a memory, typed or pressed |
+| Music player | A list of songs (MOD, XM, YM, SID, SNDH, MP3, the tracker's and `.n68s`), what each file says about itself, a scope and a spectrum |
+| Mixer | The sound chip's mixer as a mixing desk: faders, mute and solo, and meters |
+| Printer | A printout watched and heard as the machine's dot matrix printer prints it, line by line, kept as a PDF |
+| Archives | What is in an archive (zip, lha, lzx, 7z, rar, tar …, and the Amiga's and the Atari ST's disks), unpacked, and files packed into a zip |
+| Browser, Term, IRC | Gemini and Gopher pages, FTP and SFTP folders; a VT100 and ANSI terminal over telnet, TLS or SSH, for BBSes; chat on IRC |
+| Find, Help | Files found by their names or by the words in them; the manual, read in NovaOS |
+| To Do, Calendar, Calculator, Activity monitor | A task list kept as Markdown; a month in weeks with its events; decimal numbers on the FPU; the CPU's share and each app's memory |
+| Games | Deep Field, Stardust, Pulsar, Comet Trail and Constellations, each an app in assembler with its source beside it |
 
-An app is a program like any other, in assembler or in Basic (`APP "x.form"`): NovaOS calls it with what happens to its window, and the ROM draws its form and says what was pressed. The manual's [Apps](docs/manual/36-apps.md) chapter tells how, and [HD/examples/apps](HD/examples/apps) has three to start from.
+An app is a program like any other, in assembler or in Basic (`APP "x.form"`): NovaOS calls it with what happens to its window, and the ROM draws its form and says what was pressed. The manual's [Apps](docs/manual/36-apps.md) chapter tells how, and [HD/examples/apps](HD/examples/apps) has eight to start from.
 
 ## Download
 
@@ -124,6 +142,7 @@ In assembler, in [HD/examples/asm](HD/examples/asm):
 | Example | Shows |
 | --- | --- |
 | [hello](HD/examples/asm/hello/hello.s) | Text output through the ROM and counting frames |
+| [testing](HD/examples/asm/testing/testing.s) | Routines with their tests beside them as comments: registers, text in memory, flags and cycles looked for. Saving runs the 16 tests, and the branch no test reaches is faded |
 | [synth](HD/examples/asm/synth/synth.s) | The sound chip driven directly: an acid bass and an arpeggio with echo |
 | [music](HD/examples/asm/music/music.s) | Loading a converted tracker song and playing it with the ROM's player. Beside it "Neon Drive", an eighties synth song for the tracker (`neon_drive.amostrk`, made by `make_neon.py`, and its `.n68s`) |
 | [sprites](HD/examples/asm/sprites/sprites.s) | Parallax tile layers, rotating and scaling sprites with alpha, and music |
@@ -139,6 +158,7 @@ In assembler, in [HD/examples/asm](HD/examples/asm):
 | [planes](HD/examples/asm/planes/planes.s) | Bitplanes: mountains, hills and a forest, each in a plane of its own and scrolled at its own speed (VID_PLANESCROLL), over a sky from the line list. The planes are see-through: the line list works out all eight colours on every line, each overlap the planes' colours laid over the sky, so you see one plane through another as they scroll |
 | [truecolour](HD/examples/asm/truecolour/truecolour.s) | 24-bit colour: a sunset in RGB888 with gradients no palette could hold, a picture twice the screen's width panned with VID_SCROLLX and VID_MODULO |
 | [raster](HD/examples/asm/raster/raster.s) | Raster timing as on the Atari ST: routines change the background colour while they run, and the bands show how long each takes |
+| [printer](HD/examples/asm/printer/printer.s) | A page sent to the machine's dot matrix printer: bold, italic, wide and condensed text, a table and a curve as graphics, printed as a PDF on green-bar paper |
 | [neondrive](HD/examples/asm/neondrive/neondrive.s) | A racing game in the spirit of the eighties' arcades, through a synthwave evening: the road drawn line by line by the line list, which points each line of the bitmap at a line of a road atlas (the road at one width), scrolls it to where the road is and sets its colours (the stripes, the grid lines, the haze far off). Hills hide what is behind them, curves bend the road and pull the car outwards; palms, lamps, signs and the traffic are sprites scaled to their distance, cut off by the line list where a hill hides their foot. Beat the clock from checkpoint to checkpoint, to "Neon Drive" from the tracker. All its graphics and the road are made by `make_assets.py` |
 | [overdrive](HD/examples/asm/overdrive/overdrive.s) | Nova 68 at full speed, 60 frames a second: 4096 stars in 3D, a CPU plasma under all 256 sprites, a rotozoomer in calm colours, an FPU-turned, flat-shaded icosahedron over a copper sky with a sine scroller, and a raster tube with the scroller wrapped round it, to its own tune. Space or the left mouse button goes on to the next part |
 | [demo](HD/examples/asm/demo/demo.s) | An oldskool Amiga-style demo in 320 × 240: a sine scroller with a rainbow through the font's red, raster bars, stars, a waving logo and a tracker tune |
@@ -161,6 +181,7 @@ In Nova 68 Basic, in [HD/examples/basic](HD/examples/basic):
 | [files](HD/examples/basic/files.bas) | A high score list kept in a file, with OPEN, PRINT #, INPUT #, EOF and ON ERROR |
 | [collide](HD/examples/basic/collide.bas) | Pixel-exact collisions with a rotating rocket, and sprite groups for planets and stars |
 | [synth](HD/examples/basic/synth.bas) | A song on four synth channels with PLAY LOOP: PWM lead, filter bass, arpeggio and drums |
+| [fonts](HD/examples/basic/fonts.bas) | Fonts of your own from the font editor: a title put in the middle with TEXT WIDTH, a word waving a letter at a time, and PRINT in a bold 8 × 8 font |
 | [blaster](HD/examples/basic/blaster/blaster.bas) | **Nova Blaster**, a whole shoot'em up: a cave with parallax, enemy waves, explosions, sound, music and a high score list |
 
 Apps for NovaOS, in [HD/examples/apps](HD/examples/apps):
@@ -170,6 +191,11 @@ Apps for NovaOS, in [HD/examples/apps](HD/examples/apps):
 | [controls](HD/examples/apps/controls/controls.s) | An app in assembler: its window a form (a button that counts, a box to tick, segments and a slider) that the ROM draws and says what was pressed in |
 | [counter](HD/examples/apps/counter/counter.bas) | An app in Basic: `APP` makes its window its form, and a press on a control calls the PROC named after it |
 | [greeter](HD/examples/apps/greeter/greeter.bas) | An app in Basic that is typed into: a field, a PROC after each change and at Return, and the other keys to `PROC Key` |
+| [gallery](HD/examples/apps/gallery/gallery.bas) | One of each kind of control a form can have; the same app in assembler beside it |
+| [pages](HD/examples/apps/pages/pages.bas) | Three forms in one window: a menu, and a tool on each of the others |
+| [notes](HD/examples/apps/notes/notes.bas) | Forms in windows of their own, a dialog that waits and a window beside it, and the notes printed; the same app in assembler beside it |
+| [wave](HD/examples/apps/wave/wave.bas) | An app that draws in its window with `PROC Draw` |
+| [sketch](HD/examples/apps/sketch/sketch.bas) | An app drawn on with the mouse, with a menu at the pointer on the right button |
 
 ## Writing your own program
 
@@ -196,11 +222,11 @@ The machine assembles `hello.s` to `hello.n68` and runs it. Or write and run cod
 dotnet run --project src/Nova68.Editor
 ```
 
-File → Export as App… makes an app of a program, to give away. It writes both assembler and Basic (File → New Basic Program, and the examples of both under File → Open Example). It has files in tabs, syntax colouring, search and replace, the assembler's errors marked in the code, a debugger (breakpoints, steps, registers, disassembly, memory, and a live view of the sprites and the palette), a profiler that shows the routines and lines the frame goes to, with the busy lines tinted in the code, a sprite editor (pixel by pixel, frames and animation, the program's own pictures, an export for assembler), a map editor for the `.amosmap` levels, a form designer for apps' windows, the tracker from AMOS Like Basic with a synth's front panel for its instruments (played by the ROM's own player, saved as the `.n68s` programs play), and a project folder as a tree, with a preview of pictures, Markdown, PDFs, sounds, programs and bytes, and the themes from AMOS Like Basic under View → Theme, with the Amiga's Topaz and the C64 font. F5 (or Cmd+R) saves, assembles and starts the machine in its own window; F7 (Cmd+B) only assembles. NovaOS's editor's keys work here too (Alt+A, Alt+X, Alt+S, Alt+F …), so the fingers are the same in both.
+The editor writes both assembler and Basic (File → New Basic Program, and the examples of both under File → Open Example), with files in tabs, a project folder as a tree, a preview of pictures, Markdown, PDFs, sounds, programs and bytes, and the themes from AMOS Like Basic under View → Theme, with the Amiga's Topaz and the C64 font. F5 (or Cmd+R) saves, assembles and starts the machine in its own window; F7 (Cmd+B) only assembles. NovaOS's editor's keys work here too (Alt+A, Alt+X, Alt+S, Alt+F …), so the fingers are the same in both. File → Export as App… makes an app of a program, to give away.
 
 ![The editor](docs/images/editor.png)
 
- The assembler also works on its own, with the same flags as rmac, and gives the same bytes as rmac:
+The assembler also works on its own, with the same flags as rmac, and gives the same bytes as rmac:
 
 ```sh
 dotnet run --project src/Nova68.Asm -- hello.s
@@ -211,7 +237,7 @@ The program's folder is mounted as a drive, so the program can read and write fi
 
 ## Documentation
 
-The manual describes everything: the machine and its registers with examples in assembler, the assembler, the system ROM and its API, the song format, and Nova 68 Basic. Read it as a book, [Nova 68 - Manual.pdf](docs/Nova%2068%20-%20Manual.pdf), or chapter by chapter in [docs/manual](docs/manual/README.md), or in NovaOS, whose Help app shows the copy on its drive (`HD/system/manual`). `python3 tools/build_manual.py` builds the PDF again from the chapters (it prints with Chrome) and copies them to the drive.
+The manual describes everything: the editor and its tools, NovaOS and its apps, the machine and its registers with examples in assembler, the assembler, the system ROM and its API, the song format, and Nova 68 Basic. Read it as a book, [Nova 68 - Manual.pdf](docs/Nova%2068%20-%20Manual.pdf), or chapter by chapter in [docs/manual](docs/manual/README.md), or in NovaOS, whose Help app shows the copy on its drive (`HD/system/manual`). `python3 tools/build_manual.py` builds the PDF again from the chapters (it prints with Chrome) and copies them to the drive.
 
 ## Project layout
 
@@ -226,6 +252,10 @@ The manual describes everything: the machine and its registers with examples in 
 | `src/Nova68.Basic` | The Basic compiler; its runtime library is `sdk/basic/runtime.s` |
 | `src/Nova68.Asm` | The `nova68-asm` command-line tool |
 | `src/Nova68.Convert` | The `nova68-convert` command-line tool |
+| `src/Nova68.Archives` | Archives for NovaOS: LHA, LZX and zoo read here, the Amiga's ADF and DMS disks and the Atari ST's, zip, 7z, rar and tar |
+| `src/Nova68.Printer` | The dot matrix printer: what a program prints, as a 9-pin printer would, on green-bar paper, as a PDF |
+| `src/Nova68.Ssh` | SSH and SFTP for NovaOS's terminal and browser |
+| `src/Nova68.Relay` | `nova68-relay`, beside the web version in Docker: programs in the page connect to other computers through it, and write on the server's drive |
 | `native` | Musashi and a thin C layer, built with CMake as part of `dotnet build` |
 | `rom` | The system ROM in 68k assembler, and the built `nova68.rom` |
 | `sdk` | Include files for programs |
@@ -237,7 +267,7 @@ The manual describes everything: the machine and its registers with examples in 
 
 ## Status
 
-Done: the CPU, the system ROM with program loading, files, drawing and forms, graphics (bitmap, tile layers, sprites, line list, blitter), the sound chip with reverb, delay and streaming, the timer, songs of every kind, keyboard, mouse and game controller input, the assembler, the editor with its debugger, Nova 68 Basic, NovaOS with its apps, and the machine in the browser.
+Done: the CPU, the system ROM with program loading, files, drawing, fonts and forms, graphics (bitmap, tile layers, sprites, line list, blitter), the sound chip with reverb, delay and streaming, the timer, songs of every kind, keyboard, mouse and game controller input, the assembler, the editor with its debugger, profiler and tests, the sprite, map and font editors, the tracker and the sound effect workshop, Nova 68 Basic, NovaOS with its apps, and the machine in the browser.
 
 Still to come in Basic: sprite effects (SPRITE EFFECT).
 

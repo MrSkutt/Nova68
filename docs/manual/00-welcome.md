@@ -8,10 +8,15 @@ You program it in **68k assembler**, as on the old machines, or in **Nova 68 Bas
 
 ## What is in the box
 
-- **The machine:** an emulator of the whole computer, in its own window, with sound, keyboard, mouse and up to four game controllers.
-- **The editor:** files in tabs, syntax colouring for assembler and Basic, the errors in the code, a debugger, and themes from AMOS Like Basic.
-- **The tools:** `nova68-asm`, an assembler that gives the same bytes as rmac, and `nova68-convert`, which converts songs from the tracker in AMOS Like Basic, and PNG pictures to `.n68i`.
-- **Examples:** seventeen in assembler and fifteen in Basic, from "Hello, world!" to an oldskool demo, a platform game and Spectrum 512.
+Everything a game or a demo needs is made here, from the first line to the version you give away:
+
+- **The machine:** an emulator of the whole computer, in its own window, with sound, keyboard, mouse and up to four game controllers; screenshots, animated GIFs and videos of it with a key.
+- **The editor:** files in tabs, syntax colouring for assembler and Basic, the errors in the code, an outline, and themes from AMOS Like Basic. A debugger that steps through either language, with breakpoints that stop only when a condition holds, *Stop When* a value changes, the memory followed as pointers, and going back a step; a profiler that shows where the frame goes; tests beside the routines, run each time you save.
+- **The workshop:** the tools for a game's parts, each saving what the programs load. A sprite editor with Deluxe Paint's tools, frames and animation, a palette of its own and colour cycling, which opens the Atari ST's and the Amiga's pictures; a map editor for levels; a font editor; the tracker from AMOS Like Basic with a synth's front panel, which opens MOD and XM; a sound effect workshop where a press makes a coin, a laser or an explosion; and a form designer for apps' windows.
+- **NovaOS:** the machine's own desktop, in 68040 assembler, with windows, a Dock and its own apps: an editor with Devpac's keys, Paint, a tracker, the sound effects and fonts, a terminal, a music player and more. Programs are written, built and run in the machine itself.
+- **In the browser:** the same machine on a web page, with every example; a program goes to someone as a link that builds it and runs it.
+- **The tools:** `nova68-asm`, an assembler that gives the same bytes as rmac, and `nova68-convert`, which converts songs from the tracker to `.n68s` and PNG pictures to `.n68i`. *File → Export as App* makes a program an app of its own, to give to someone who has no Nova 68.
+- **Examples:** twenty-one in assembler, fifteen in Basic and eight apps, from "Hello, world!" to an oldskool demo, a racing game, a platform game and Spectrum 512; and *New Game* makes a whole game to start from.
 
 ## How this book works
 
