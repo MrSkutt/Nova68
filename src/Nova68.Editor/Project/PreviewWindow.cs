@@ -31,6 +31,7 @@ public sealed class PreviewWindow : Window
 
     public PreviewWindow()
     {
+        MacMenus.UseClose(this);                        // (the Mac's menu bar: File → Close)
         Title = "Preview – Nova 68";
         Width = 900;
         Height = 720;

@@ -38,6 +38,7 @@ public sealed class CrtSettingsWindow : Window
 
     public CrtSettingsWindow()
     {
+        MacMenus.UseClose(this);                        // (the Mac's menu bar: File → Close)
         Title = "CRT Settings – Nova 68";
         Width = 470;
         SizeToContent = SizeToContent.Height;

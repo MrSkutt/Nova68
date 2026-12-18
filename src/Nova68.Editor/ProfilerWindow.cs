@@ -42,6 +42,7 @@ public sealed class ProfilerWindow : Window
 
     public ProfilerWindow(ProgramMap map)
     {
+        MacMenus.UseClose(this);                        // (the Mac's menu bar: File → Close)
         _map = map;
         Title = "Profiler – Nova 68";
         Width = 760;

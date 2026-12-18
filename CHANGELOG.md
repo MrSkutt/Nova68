@@ -23,6 +23,8 @@
 
 ### The tool windows' menus in the Mac's menu bar
 
+- The sound effects' window has its menus there too (*File*: New Bank, Open, Save, Save As, Save as Instrument, Add to the Library, Close; *Edit*: Undo, Copy the Basic Lines; *Effect*: Play, Mutate, New, Duplicate, Delete), and the form designer's (*File*, *Edit*: Undo, Redo); the other tool windows (the sprites and palette, the profiler, the instrument library, the CRT settings, the preview, an array's) have *File → Close* (⌘W), so that the bar is not only the application's menu while they are in front.
+
 - On a Mac, the tracker's, the sprite editor's and the map editor's menus are in the Mac's menu bar while their window is in front (it showed only the application's menu). The tracker's are its own, out of its window; the sprite editor and the map editor have menus now, of their buttons and keys: *File* (New, Open, Save, Save As, Export, Close with ⌘W), *Edit* (Undo, Redo, the spare page), *Tools* (the one chosen ticked), *Brush*, *Frames* and *View*. A key without Cmd stays the window's, written after the item's name (`Line  (L)`). `MacMenus`: each submenu made again as it opens, so what is ticked, what can be chosen and Open Recent are as they are then; tried through AppKit, each key acting once.
 
 ### The tests run as you save, and what they ran

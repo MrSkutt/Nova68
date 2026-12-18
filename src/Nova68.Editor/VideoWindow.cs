@@ -32,6 +32,7 @@ public sealed class VideoWindow : Window
 
     public VideoWindow()
     {
+        MacMenus.UseClose(this);                        // (the Mac's menu bar: File → Close)
         Title = "Sprites and Palette – Nova 68";
         Width = 900;
         Height = 640;

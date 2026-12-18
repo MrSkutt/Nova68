@@ -50,6 +50,7 @@ public sealed class SoundEffectsWindow : Window
         _playSoon.Tick += (_, _) => { _playSoon.Stop(); Play(); };
         KeyDown += OnKey;
         Closing += OnClosing;
+        MacMenus.Use(this, Menus());
         _bank.Instruments.Add(SoundEffect.Make("Coin", _random).ToInstrument("Coin"));
         Refill(0);
         _dirty = false;
@@ -405,6 +406,48 @@ public sealed class SoundEffectsWindow : Window
         {
             Say($"It cannot be played: {e.Message}");
         }
+    }
+
+    // Its buttons and keys as menus, for the Mac's menu bar (MacMenus)
+    private List<object> Menus()
+    {
+        const KeyModifiers Cmd = KeyModifiers.Meta, Shift = KeyModifiers.Shift;
+        var item = MacMenus.Item;
+        return
+        [
+            new MenuItem
+            {
+                Header = "_File",
+                Items =
+                {
+                    item("New Bank", () => _ = NewBankAsked(), Key.N, Cmd), item("Open…", () => _ = OpenBank(), Key.O, Cmd),
+                    item("Save", () => _ = Save(false), Key.S, Cmd), item("Save As…", () => _ = Save(true), Key.S, Cmd | Shift),
+                    new Separator(),
+                    item("Save as Instrument…", () => _ = SaveInstrument(), Key.None), item("Add to the Library", AddToLibrary, Key.None),
+                    new Separator(),
+                    item("Close", Close, Key.W, Cmd),
+                },
+            },
+            new MenuItem
+            {
+                Header = "_Edit",
+                Items =
+                {
+                    item("Undo", () => { if (FocusManager?.GetFocusedElement() is TextBox box) box.Undo(); else Undo(); }, Key.Z, Cmd),
+                    item("Copy the Basic Lines", () => _ = CopyBasic(), Key.None),
+                },
+            },
+            new MenuItem
+            {
+                Header = "Effe_ct",
+                Items =
+                {
+                    item("Play", Play, Key.Space), item("Mutate", Mutate, Key.None), new Separator(),
+                    item("New", () => Add(SoundEffect.Make("Blip", _random), "Blip"), Key.None), item("Duplicate", Duplicate, Key.None),
+                    item("Delete", Delete, Key.None),
+                },
+            },
+        ];
     }
 
     private void OnKey(object? sender, KeyEventArgs e)
