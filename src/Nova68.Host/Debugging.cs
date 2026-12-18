@@ -10,7 +10,8 @@ namespace Nova68.Host;
 
 /// <summary>From the editor to the machine.</summary>
 /// <param name="Cmd">breakpoints, continue, pause, step, stepOver, stepFrame, stepBack, stepBackFrame, reset, memory, video,
-/// profile (Address = the code's start, Length = its size; 0 stops), variables (a Basic program's, Data
+/// profile (Address = the code's start, Length = its size; 0 stops), find (Data = the bytes as hex: found from Address on,
+/// the RAM's end on to the ROM, then from the start again), variables (a Basic program's, Data
 /// = them as JSON, BasicVariable's, their addresses where it is loaded), array (Data = one of them), call (a test
 /// of a routine: Data = a RoutineSetup as JSON; the machine is set up to call it, and stops again when it returns)</param>
 /// <param name="Register">setRegister: D0–D7, A0–A7, SP, PC, SR, USP or SSP</param>
@@ -25,7 +26,8 @@ public sealed record DebugCommand(string Cmd, uint[]? Addresses = null, uint Add
 public sealed record DebugBreak(uint Address, string? When, int From);
 
 /// <summary>From the machine to the editor.</summary>
-/// <param name="Event">running, stopped, memory, video, profile (twice a second while profiling), variables
+/// <param name="Event">running, stopped, memory, video, profile (twice a second while profiling), found (find's: at Address;
+/// Reason "none" if nowhere), variables
 /// (Data = WatchValue's as JSON), array (Reason = its name, Data = a WatchArray as JSON, or null before DIM)</param>
 /// <param name="Reason">For stopped: start, pause, breakpoint (one with a condition or a count: Data = the times it has held), step,
 /// frame, back, backFrame, reset; loaded (an app, at Address, its path in Data);
@@ -278,6 +280,12 @@ public sealed class MachineDebugger(Machine machine, DebugLink link)
             case "memory":
                 link.Send(new DebugEvent("memory", Address: cmd.Address, Data: Convert.ToHexString(Peek(cmd.Address, Math.Clamp(cmd.Length, 0, 65536)))));
                 break;
+            case "find" when cmd.Data is not null:
+            {
+                var at = Find(Convert.FromHexString(cmd.Data), cmd.Address);
+                link.Send(new DebugEvent("found", at is null ? "none" : null, Address: at ?? 0, Data: cmd.Data));
+                break;
+            }
             case "variables" when cmd.Data is not null:
                 if (DebugJson.Read<List<Nova68.Basic.BasicVariable>>(cmd.Data) is { } vars)
                     link.Send(new DebugEvent("variables", Data: DebugJson.Write(BasicWatch.Read(Peek, vars))));
@@ -562,6 +570,29 @@ public sealed class MachineDebugger(Machine machine, DebugLink link)
         if (w4 == 0x6100 || (w4 & 0xFFF8) is 0x4EA8 or 0x4EB0 || w4 is 0x4EB8 or 0x4EBA or 0x4EBB) return ret - 4;   // bsr.w, jsr d16(An) …
         var w6 = Word(ret - 6);
         if (w6 is 0x61FF or 0x4EB9) return ret - 6;                                             // bsr.l, jsr abs.l
+        return null;
+    }
+
+    /// <summary>Where the bytes are in the memory, from <paramref name="from"/> on: the RAM, then the ROM, then from the
+    /// RAM's start again up to where it began; null if nowhere.</summary>
+    public uint? Find(byte[] pattern, uint from)
+    {
+        if (pattern.Length == 0) return null;
+        var ram = machine.Bus.Ram;
+        var rom = machine.Bus.Rom;
+        (uint Base, byte[] Bytes)[] regions = [(0, ram), (MemoryMap.RomBase, rom)];
+        var first = Array.FindIndex(regions, r => from >= r.Base && from - r.Base < (uint)r.Bytes.Length);
+        if (first < 0) { first = from < MemoryMap.RomBase ? 1 : 0; from = regions[first].Base; }
+        for (var k = 0; k <= regions.Length; k++)
+        {
+            var (start, bytes) = regions[(first + k) % regions.Length];
+            int begin = 0, end = bytes.Length;
+            if (k == 0) begin = (int)(from - start);
+            else if (k == regions.Length) end = Math.Min(bytes.Length, (int)(from - start) + pattern.Length - 1);
+            if (begin >= end) continue;
+            var i = bytes.AsSpan(begin, end - begin).IndexOf(pattern);
+            if (i >= 0) return start + (uint)(begin + i);
+        }
         return null;
     }
 
