@@ -11,6 +11,7 @@ In `HD/examples/asm`, each in a folder of its own with its data:
 | Example | Shows |
 | --- | --- |
 | [hello](../../HD/examples/asm/hello/hello.s) | Text output through the ROM and counting frames |
+| [testing](../../HD/examples/asm/testing/testing.s) | Routines with their tests beside them as comments (strlen, upper, clamp, a table of squares, a number as text, isdigit): registers, text in memory, flags and cycles looked for, `; tests keep:` and `; tests from:`. Cmd+T runs the 16 tests, saving runs them too; clamp's branch for numbers above 100 has no test, so it is faded. Its head says what to change to see a test fail |
 | [synth](../../HD/examples/asm/synth/synth.s) | The sound chip driven directly: an acid bass and an arpeggio with echo |
 | [music](../../HD/examples/asm/music/music.s) | Loading a converted tracker song and playing it with the ROM's player. Beside it "Neon Drive", an eighties synth song for the tracker (`neon_drive.amostrk`, made by `make_neon.py`, and its `.n68s`) |
 | [sprites](../../HD/examples/asm/sprites/sprites.s) | Parallax tile layers, rotating and scaling sprites with alpha, and music |

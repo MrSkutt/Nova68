@@ -302,4 +302,22 @@ public class RoutineTestsTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void The_testing_example_passes_and_leaves_only_clamps_high_to_be_tested()
+    {
+        var source = Path.Combine(Root(), "HD", "examples", "asm", "testing", "testing.s");
+        var options = new AssemblerOptions();
+        options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
+        var program = M68kAssembler.AssembleFile(source, options);
+        Assert.True(program.Success, string.Join("\n", program.Errors));
+        var set = RoutineTests.Find(program);
+        Assert.Equal("ready", set.From);
+        var counts = GC.AllocateArray<ulong>((int)(program.TextSize / 2 + 1), pinned: true);
+        var results = RoutineRunner.Run(program, set, counts).ToList();
+        Assert.Equal(16, results.Count);
+        Assert.All(results, r => Assert.True(r.Passed, r.ToString()));
+        var notRun = Assert.Single(Assert.Single(RoutineCoverage.Of(program, set, counts).Files).NotRun);
+        Assert.StartsWith(".high:", File.ReadAllLines(source)[notRun - 1]);
+    }
 }
