@@ -96,18 +96,38 @@ public sealed class Brush
     public int W { get; }
     public int H { get; }
 
-    /// <summary>Its pixels, $AARRGGBB, a row after the other.</summary>
+    /// <summary>Its pixels, a row after the other: $AARRGGBB, or colour numbers in <see cref="Palette"/>.</summary>
     public uint[] Pixels { get; }
 
-    public Brush(int w, int h, uint[] pixels)
+    /// <summary>The palette its pixels are numbers in (0 see-through), when it was taken from a picture of its own
+    /// palette; null, $AARRGGBB.</summary>
+    public uint[]? Palette { get; }
+
+    public Brush(int w, int h, uint[] pixels, uint[]? palette = null)
     {
         if (w < 1 || h < 1 || pixels.Length != w * h) throw new ArgumentException("not a brush's size");
-        (W, H, Pixels) = (w, h, pixels);
+        (W, H, Pixels, Palette) = (w, h, pixels, palette);
+    }
+
+    /// <summary>The brush for a picture of <paramref name="palette"/> (null: of any colour): numbers stay numbers,
+    /// as Paint's do (their colours the picture's); colours become the nearest numbers, numbers their colours.</summary>
+    public Brush For(uint[]? palette)
+    {
+        if ((Palette is null) == (palette is null)) return this;
+        var px = new uint[Pixels.Length];
+        for (var i = 0; i < px.Length; i++)
+        {
+            var p = Pixels[i];
+            px[i] = palette is null ? (p == 0 ? 0 : p < Palette!.Length ? Palette[p] : 0xFF00_0000)
+                : p >> 24 == 0 ? 0 : Palettes.Nearest(palette, p);
+        }
+        return new Brush(W, H, px, palette);
     }
 
     /// <summary>The part of a frame (<paramref name="fw"/> × <paramref name="fh"/>) from one corner to the other,
-    /// both in it, cut to the frame; null when none of it is in the frame.</summary>
-    public static Brush? Take(uint[] frame, int fw, int fh, int x0, int y0, int x1, int y1)
+    /// both in it, cut to the frame; null when none of it is in the frame. <paramref name="palette"/>: the frame's,
+    /// when its pixels are colour numbers.</summary>
+    public static Brush? Take(uint[] frame, int fw, int fh, int x0, int y0, int x1, int y1, uint[]? palette = null)
     {
         (x0, x1) = (Math.Max(0, Math.Min(x0, x1)), Math.Min(fw - 1, Math.Max(x0, x1)));
         (y0, y1) = (Math.Max(0, Math.Min(y0, y1)), Math.Min(fh - 1, Math.Max(y0, y1)));
@@ -115,7 +135,7 @@ public sealed class Brush
         int w = x1 - x0 + 1, h = y1 - y0 + 1;
         var pixels = new uint[w * h];
         for (var y = 0; y < h; y++) Array.Copy(frame, (y0 + y) * fw + x0, pixels, y * w, w);
-        return new Brush(w, h, pixels);
+        return new Brush(w, h, pixels, (uint[]?)palette?.Clone());
     }
 
     /// <summary>Turned over left to right (Paint's X).</summary>
@@ -148,17 +168,66 @@ public sealed class Brush
             {
                 var fx = left + bx;
                 var p = Pixels[by * W + bx];
-                if (fx >= 0 && fx < fw && p >> 24 != 0) frame[fy * fw + fx] = p;
+                if (fx >= 0 && fx < fw && (Palette is null ? p >> 24 != 0 : p != 0)) frame[fy * fw + fx] = p;
             }
         }
     }
 
-    private static Brush Make(int w, int h, Func<int, int, uint> at)
+    private Brush Make(int w, int h, Func<int, int, uint> at)
     {
         var pixels = new uint[w * h];
         for (var y = 0; y < h; y++)
             for (var x = 0; x < w; x++) pixels[y * w + x] = at(x, y);
-        return new Brush(w, h, pixels);
+        return new Brush(w, h, pixels, Palette);
+    }
+}
+
+/// <summary>A picture's own palette: the nearest of its colours, and its colours cycled as Deluxe Paint and Paint
+/// cycle them.</summary>
+public static class Palettes
+{
+    /// <summary>The rate of a range (Deluxe Paint's: 16384 = 60 steps a second) of so many steps a second, and back.</summary>
+    public static int Rate(double stepsASecond) => (int)Math.Round(Math.Clamp(stepsASecond, 0, 60) * 16384 / 60);
+    public static double StepsASecond(int rate) => rate * 60.0 / 16384;
+
+    /// <summary>The number of <paramref name="argb"/> in a palette (0 see-through, not chosen): the same colour, or the nearest.</summary>
+    public static uint Nearest(uint[] palette, uint argb)
+    {
+        uint best = palette.Length > 1 ? 1u : 0;
+        var bestDistance = long.MaxValue;
+        for (var i = 1; i < palette.Length; i++)
+        {
+            var c = palette[i];
+            long dr = (int)(c >> 16 & 255) - (int)(argb >> 16 & 255), dg = (int)(c >> 8 & 255) - (int)(argb >> 8 & 255), db = (int)(c & 255) - (int)(argb & 255);
+            var d = 2 * dr * dr + 4 * dg * dg + 3 * db * db;
+            if (d < bestDistance) (best, bestDistance) = ((uint)i, d);
+            if (d == 0) break;
+        }
+        return best;
+    }
+
+    /// <summary>The palette as shown with its ranges turned as far as <paramref name="phases"/> (steps, each range's):
+    /// in a range each colour shows the one so many places before it (after it, the other way), as in Paint; a colour
+    /// in two ranges is the first's.</summary>
+    public static uint[] Cycled(uint[] palette, IReadOnlyList<Nova68.Core.CycleRange> ranges, IReadOnlyList<double> phases)
+    {
+        var shown = (uint[])palette.Clone();
+        var done = new bool[palette.Length];
+        for (var k = 0; k < ranges.Count; k++)
+        {
+            var r = ranges[k];
+            if (r.Low < 1 || r.High <= r.Low || r.High >= palette.Length) continue;
+            var length = r.High - r.Low + 1;
+            var step = (int)((long)(k < phases.Count ? phases[k] : 0) % length);
+            for (var i = r.Low; i <= r.High; i++)
+            {
+                if (done[i]) continue;
+                done[i] = true;
+                var place = ((i - r.Low + (r.Reverse ? step : -step)) % length + length) % length;
+                shown[i] = palette[r.Low + place];
+            }
+        }
+        return shown;
     }
 }
 
