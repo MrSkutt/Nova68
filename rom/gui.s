@@ -2040,32 +2040,32 @@ g_text_width:
 .done:  movem.l (sp)+,d4-d5/a0/a2
         rts
 
-; A0 = UTF-8 text → D4 = its next letter's glyph (0 – FONT_GLYPHS − 1), −1 at its end; A0 moves on.
-; Letters the uifont does not have are ?, or the nearest it has (– is -, ” is ")
-g_next_glyph:
-        movem.l d5/a1,-(sp)
+; A0 = UTF-8 text → D4 = its next character's code point, −1 at its end; A0 moves on (a stray later
+; byte is passed over)
+g_utf8:
+        move.l  d5,-(sp)
 .again: moveq   #0,d4
         move.b  (a0)+,d4
         beq     .end
         cmp.w   #$80,d4
-        blo     .ascii
+        blo     .done
         cmp.w   #$C0,d4
         blo.s   .again                          ; a stray later byte
         cmp.w   #$E0,d4
         bhs.s   .three
         and.w   #$1F,d4                         ; two bytes
         bsr.s   .later
-        bra.s   .map
+        bra.s   .done
 .three: cmp.w   #$F0,d4
         bhs.s   .four
         and.w   #$0F,d4
         bsr.s   .later
         bsr.s   .later
-        bra.s   .map
-.four:  bsr.s   .later
+        bra.s   .done
+.four:  and.w   #$07,d4
         bsr.s   .later
         bsr.s   .later
-        moveq   #'?'-32,d4
+        bsr.s   .later
         bra.s   .done
 .later: move.b  (a0),d5                         ; a later byte: 6 more bits (not if it is not one)
         and.b   #$C0,d5
@@ -2077,6 +2077,21 @@ g_next_glyph:
         or.l    d5,d4
 .notlater:
         rts
+.end:   moveq   #-1,d4
+.done:  move.l  (sp)+,d5
+        rts
+
+; A0 = UTF-8 text → D4 = its next letter's glyph (0 – FONT_GLYPHS − 1), −1 at its end; A0 moves on.
+; Letters the uifont does not have are ?, or the nearest it has (– is -, ” is ")
+g_next_glyph:
+        movem.l d5/a1,-(sp)
+        bsr     g_utf8
+        tst.l   d4
+        bmi.s   .done
+        cmp.l   #$80,d4
+        blo.s   .ascii
+        cmp.l   #$10000,d4
+        bhs.s   .unknown
 .map:   lea     g_unicode,a1                  ; the code point → the glyph
 .find:  move.w  (a1)+,d5
         beq.s   .unknown
@@ -2095,9 +2110,159 @@ g_next_glyph:
 .print: cmp.w   #95,d4
         blo.s   .done
         moveq   #'?'-32,d4
-        bra.s   .done
-.end:   moveq   #-1,d4
 .done:  movem.l (sp)+,d5/a1
+        rts
+
+; ── A program's own fonts (.n68f, the editor's Font Editor makes them) ─────────────────────────────
+;
+;  0 L "N68F"   4 W height   6 W bytes a row (1, 2)   8 W the first letter's code   10 W how many
+; 12 W every letter's width (0: each its own)   14 W pixels between letters   16 the widths (B each, 0:
+; not in the font), even; then each letter's rows, bit 7 of a row's first byte the leftmost pixel
+
+FNT_H           equ     4
+FNT_RB          equ     6
+FNT_FIRST       equ     8
+FNT_COUNT       equ     10
+FNT_FIXED       equ     12
+FNT_SPACE       equ     14
+FNT_WIDTHS      equ     16
+
+; 62 FontText: A0 = UTF-8 text, A1 = a font, D1 = x, D2 = y (its letters' top), D3 = colour, D4 = style
+;   (bit 0 bold) → D0 = x after it. On the canvas, cut to its clip; a letter the font lacks as its ?
+f_font_text:
+        movem.l d1-d7/a0-a4,-(sp)
+        move.l  a1,a2
+        move.w  d1,d7                           ; the pen
+        move.w  d2,d6                           ; the letters' top
+        move.w  d4,a4                           ; the style
+.letter:
+        bsr     g_utf8
+        tst.l   d4
+        bmi     .done
+        bsr     fnt_letter                      ; → A1 its rows, D5 its width
+        tst.l   d5
+        bmi.s   .letter
+        moveq   #0,d2                           ; the row
+.row:   moveq   #0,d4
+        move.b  (a1)+,d4
+        lsl.w   #8,d4
+        cmp.w   #2,FNT_RB(a2)
+        bne.s   .bits
+        move.b  (a1)+,d4
+.bits:  move.w  d7,d0
+        move.w  d5,d1                           ; (its columns)
+.col:   subq.w  #1,d1
+        bmi.s   .rowdone
+        add.w   d4,d4
+        bcc.s   .next
+        movem.l d0-d1,-(sp)
+        move.w  d6,d1
+        add.w   d2,d1
+        bsr.s   fnt_dot
+        move.w  a4,-(sp)
+        btst    #0,1(sp)                        ; bold: the pixel beside it too
+        addq.l  #2,sp
+        beq.s   .thin
+        addq.w  #1,d0
+        bsr.s   fnt_dot
+.thin:  movem.l (sp)+,d0-d1
+.next:  addq.w  #1,d0
+        bra.s   .col
+.rowdone:
+        addq.w  #1,d2
+        cmp.w   FNT_H(a2),d2
+        blo.s   .row
+        bsr.s   fnt_advance
+        add.w   d0,d7
+        bra.s   .letter
+.done:  move.w  d7,d0
+        ext.l   d0
+        movem.l (sp)+,d1-d7/a0-a4
+        rts
+
+; A pixel at D0, D1 in colour D3, on the canvas if in its clip
+fnt_dot:
+        cmp.w   (sv_clipx0).w,d0
+        blt.s   .out
+        cmp.w   (sv_clipx1).w,d0
+        bge.s   .out
+        cmp.w   (sv_clipy0).w,d1
+        blt.s   .out
+        cmp.w   (sv_clipy1).w,d1
+        bge.s   .out
+        movem.l d1/a0,-(sp)
+        move.l  (sv_cvbuf).w,a0
+        mulu.w  (sv_cvstride).w,d1
+        add.l   d1,a0
+        move.b  d3,(a0,d0.w)
+        movem.l (sp)+,d1/a0
+.out:   rts
+
+; D5 = a letter's width, A2 = its font, A4 = the style → D0 = how far it moves the pen
+fnt_advance:
+        move.w  FNT_FIXED(a2),d0
+        bne.s   .bold
+        move.w  d5,d0
+        add.w   FNT_SPACE(a2),d0
+.bold:  move.l  d1,-(sp)
+        move.w  a4,d1
+        btst    #0,d1
+        beq.s   .done
+        addq.w  #1,d0
+.done:  move.l  (sp)+,d1
+        rts
+
+; A2 = a font, D4 = a code point → A1 = its letter's rows, D5 = its width; its ? if it has no such letter,
+; D5 = −1 if it has no ? either
+fnt_letter:
+        movem.l d0-d2,-(sp)
+        moveq   #1,d2                           ; (once more, as ?)
+.try:   move.l  d4,d0
+        moveq   #0,d1
+        move.w  FNT_FIRST(a2),d1
+        sub.l   d1,d0                           ; its index
+        bmi.s   .none
+        move.w  FNT_COUNT(a2),d1
+        cmp.l   d1,d0
+        bhs.s   .none
+        moveq   #0,d5
+        move.w  FNT_FIXED(a2),d5
+        bne.s   .has
+        move.b  FNT_WIDTHS(a2,d0.w),d5
+        beq.s   .none
+.has:   addq.w  #1,d1                           ; its rows: after the widths (even), so many a letter
+        and.w   #$FFFE,d1
+        add.w   #FNT_WIDTHS,d1
+        lea     (a2,d1.w),a1
+        mulu.w  FNT_H(a2),d0
+        mulu.w  FNT_RB(a2),d0
+        add.l   d0,a1
+        movem.l (sp)+,d0-d2
+        rts
+.none:  moveq   #'?',d4
+        dbf     d2,.try
+        moveq   #-1,d5
+        movem.l (sp)+,d0-d2
+        rts
+
+; 63 FontTextWidth: A0 = UTF-8 text, A1 = a font, D1 = style → D0 = its width, as FontText draws it
+f_font_text_width:
+        movem.l d1-d7/a0-a4,-(sp)
+        move.l  a1,a2
+        moveq   #0,d7
+        move.w  d1,a4
+.letter:
+        bsr     g_utf8
+        tst.l   d4
+        bmi.s   .done
+        bsr     fnt_letter
+        tst.l   d5
+        bmi.s   .letter
+        bsr     fnt_advance
+        add.w   d0,d7
+        bra.s   .letter
+.done:  move.l  d7,d0
+        movem.l (sp)+,d1-d7/a0-a4
         rts
 
 ; Unicode code points → glyphs: the uifont's own letters, and stand-ins from ASCII

@@ -517,6 +517,9 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `ROM_GUIFIELDKEY` | `60` | a key for a text field, as EV_KEY gives it (D1 a character, or 0 and |
 | `GFK_CHANGED` | `16` | (bit) ROM_GUIFIELDKEY: the text changed |
 | `ROM_GUIFIELDHIT` | `61` | A0 = a field's text, D1 = its x, D2 = a press's x, D3 = its width, D5 |
+| `ROM_FONTTEXT` | `62` | A0 = UTF-8, A1 = a font (.n68f), D1 = x, D2 = y (its letters' top), D3 = |
+| `ROM_FONTTEXTW` | `63` | A0 = UTF-8, A1 = a font, D1 = style → D0 = its width |
+| `ROM_CONSOLEFONT` | `64` | A0 = an 8 × 8 font (.n68f) for PRINT and the console, or 0 the ROM's |
 | `FORM_MAGIC` | `0` | L  "NFRM" |
 | `FORM_VERSION` | `4` | W  1 |
 | `FORM_W` | `6` | W  its size: the window's contents |
@@ -551,6 +554,14 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `FF_RIGHT` | `4` | a label's text at its right … |
 | `FF_CENTRE` | `8` | … or in its middle |
 | `FF_FIXED` | `16` | a label's letters each 6 wide |
+| `FNT_MAGIC` | `0` | L  "N68F" |
+| `FNT_H` | `4` | W  its letters' rows (1–32) |
+| `FNT_RB` | `6` | W  bytes a row: 1 (letters up to 8 wide) or 2 (up to 16) |
+| `FNT_FIRST` | `8` | W  the first letter's code (Latin-1) |
+| `FNT_COUNT` | `10` | W  how many letters |
+| `FNT_FIXED` | `12` | W  every letter's width (8 for 8 × 8), 0: each its own |
+| `FNT_SPACE` | `14` | W  pixels between letters |
+| `FNT_WIDTHS` | `16` | B  each letter's width |
 | `STYLE_BOLD` | `1` |  |
 | `STYLE_FIXED` | `2` | each letter 6 pixels wide |
 | `TH_TEXT` | `0` |  |

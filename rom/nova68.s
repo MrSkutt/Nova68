@@ -10,7 +10,7 @@
 
         include "hardware.i"
 
-ROM_VERSION     equ     $0000000D       ; 0.13 (upper word = major, lower = minor)
+ROM_VERSION     equ     $0000000E       ; 0.14 (upper word = major, lower = minor)
 
 ; --- RAM used by the ROM -----------------------------------------------------
 
@@ -70,6 +70,7 @@ sv_alerthook    equ     $0DAC           ; L  what shows alerts instead of the RO
 sv_memcount     equ     $0DB0           ; W  the program's blocks (MemAlloc) in AM_TABLE
 sv_memhook      equ     $0DB4           ; L  what gives memory instead of the ROM (NovaOS's), 0 none
 sv_appwinhook   equ     $0DB8           ; L  what opens an app's own windows (NovaOS), 0 none
+sv_confont      equ     $0DBC           ; L  the console's font (ConsoleFont: an 8 × 8 .n68f), 0 the ROM's
 SV_END          equ     $1000
 
 ; Standard colours (palette indices)
@@ -205,6 +206,7 @@ init_system:
         clr.l   (sv_memhook).w
         clr.w   (sv_memcount).w
         clr.l   (sv_appwinhook).w
+        clr.l   (sv_confont).w
         bsr     gui_init
 
         ; Video: mode 1 with the text screen as the bitmap; no sprites, tile layers, scroll
@@ -366,6 +368,7 @@ run_program:
         clr.l   (sv_memhook).w          ; (its memory the ROM's, none given yet)
         clr.w   (sv_memcount).w
         clr.l   (sv_appwinhook).w       ; (no windows of its own: NovaOS gives those)
+        clr.l   (sv_confont).w          ; (the console's font the ROM's)
         bsr     load_program
         tst.l   d0
         bmi.s   run_failed
@@ -1180,6 +1183,9 @@ functab:
         dc.w    f_app_winhook-functab   ; 59 AppWinHook   A0 = what opens them, or 0
         dc.w    f_gui_fieldkey-functab  ; 60 GuiFieldKey  A0 = text, D4 = room, D5 = cursor, D1–D3 a key
         dc.w    f_gui_field_hit-functab ; 61 GuiFieldHit  A0 = text, D1 = x, D2 = press x, D3 = w, D5 = cursor
+        dc.w    f_font_text-functab     ; 62 FontText     A0 = text, A1 = font, D1 = x, D2 = y, D3 = colour, D4 = style
+        dc.w    f_font_text_width-functab ; 63 FontTextWidth A0 = text, A1 = font, D1 = style → width
+        dc.w    f_console_font-functab  ; 64 ConsoleFont  A0 = an 8 × 8 font, or 0 the ROM's
 functab_end:
 
 f_version:
@@ -1496,10 +1502,8 @@ cell_address:
 draw_glyph:
         movem.l d0-d5/a0-a1,-(sp)
         bsr     cell_address
-        lea     font(pc),a1
         and.w   #$FF,d1
-        lsl.w   #3,d1
-        add.w   d1,a1
+        bsr     console_letter
         move.b  (sv_fg).w,d4
         move.b  (sv_bg).w,d5
         moveq   #8-1,d2
@@ -1515,6 +1519,51 @@ draw_glyph:
 .next:  lea     SCREEN_W-8(a0),a0
         dbf     d2,.row
         movem.l (sp)+,d0-d5/a0-a1
+        rts
+
+; D1 = a character (0–255) → A1 = its 8 rows: the console's font's (ConsoleFont), else the ROM's
+console_letter:
+        movem.l d0-d1,-(sp)
+        move.l  (sv_confont).w,d0
+        beq.s   .rom
+        move.l  d0,a1
+        move.w  d1,d0
+        sub.w   FNT_FIRST(a1),d0
+        bmi.s   .rom
+        cmp.w   FNT_COUNT(a1),d0
+        bhs.s   .rom
+        move.w  FNT_COUNT(a1),d1                ; its rows: after the widths (even)
+        addq.w  #1,d1
+        and.w   #$FFFE,d1
+        add.w   #FNT_WIDTHS,d1
+        add.w   d1,a1
+        lsl.w   #3,d0
+        add.w   d0,a1
+        movem.l (sp)+,d0-d1
+        rts
+.rom:   lea     font(pc),a1
+        lsl.w   #3,d1
+        add.w   d1,a1
+        movem.l (sp)+,d0-d1
+        rts
+
+; 64 ConsoleFont: A0 = an 8 × 8 font (.n68f: 8 rows, a byte each, every letter 8 wide), or 0: the ROM's.
+;   PutChar, Print and the rest draw its letters (those it lacks the ROM's) → D0 = 0, −1 if it is not one
+f_console_font:
+        move.l  a0,d0
+        beq.s   .set
+        cmp.l   #'N68F',(a0)
+        bne.s   .not
+        cmp.w   #8,FNT_H(a0)
+        bne.s   .not
+        cmp.w   #1,FNT_RB(a0)
+        bne.s   .not
+        cmp.w   #8,FNT_FIXED(a0)
+        bne.s   .not
+.set:   move.l  a0,(sv_confont).w
+        moveq   #0,d0
+        rts
+.not:   moveq   #-1,d0
         rts
 
 ; Fills the cursor's character cell with colour D1.
