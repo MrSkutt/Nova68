@@ -75,6 +75,33 @@ public class BreakConditionTests
     }
 
     [Fact]
+    public void A_value_changes_when_it_is_not_what_it_was_at_the_test_before()
+    {
+        uint d0 = 5;
+        var ram = new byte[16];
+        uint Reg(string name) => name == "d0" ? d0 : 0;
+        byte[] At(uint at, int n) => ram.AsSpan((int)at, n).ToArray();
+        var c = BreakCondition.Parse("d0 changes or ($4).w changed");
+        Assert.Equal("d0 changes or ($4).w changes", c.Text);
+        Assert.False(c.Holds(Reg, At));                         // (the first test: nothing to have changed from)
+        Assert.False(c.Holds(Reg, At));
+        d0 = 6;
+        Assert.True(c.Holds(Reg, At));
+        Assert.False(c.Holds(Reg, At));
+        ram[5] = 1;                                             // (both noted, whichever way the other goes)
+        d0 = 7;
+        Assert.True(c.Holds(Reg, At));
+        Assert.False(c.Holds(Reg, At));
+
+        var both = BreakCondition.Parse("d0 changes and d0 = 9");
+        both.Holds(Reg, At);
+        d0 = 8;
+        Assert.False(both.Holds(Reg, At));
+        d0 = 9;
+        Assert.True(both.Holds(Reg, At));
+    }
+
+    [Fact]
     public void Names_are_the_programs_and_the_machine_is_sent_them_written_out()
     {
         BreakCondition.Operand? Names(string name) => name.ToLowerInvariant() switch

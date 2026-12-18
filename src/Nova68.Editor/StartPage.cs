@@ -40,6 +40,7 @@ public sealed class StartPage
         "Alt+Up and Alt+Down move the lines; {mod}+D duplicates them.",
         "The profiler (Shift+{mod}+R) shows where the program spends its frame.",
         "Debug → Watch Writes To… (Shift+F9) stops the program when it writes to an address.",
+        "Debug → Stop When… (Alt+F9) stops the program wherever d0 becomes 1232, or a value changes: right after the line that did it.",
         "NovaOS's editor's keys work here too, Devpac's: Alt+A assembles, Alt+X runs.",
         "F1 tells what the word at the caret is: an instruction and its cycles, a ROM call, a Basic command.",
         "Paused, Shift+F8 steps back to the start of the frame, then a frame at a time.",

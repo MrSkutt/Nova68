@@ -219,6 +219,12 @@ public sealed partial class Machine : IDisposable
                 _stopped = true;
                 return true;
             }
+            if (Cpu.TakeCondition() is { } held)    // Stop When: its condition came to hold
+            {
+                LastCondition = held;
+                _stopped = true;
+                return true;
+            }
             if (used <= 0) break; // safety net, should not happen
         }
 
@@ -237,6 +243,10 @@ public sealed partial class Machine : IDisposable
 
     /// <summary>The write into the watched memory Run last stopped for (Cpu.Watch), or null; the debugger takes it.</summary>
     public WatchHit? LastWatch { get; set; }
+
+    /// <summary>Stop When's condition coming to hold, that Run last stopped for (Cpu.SetCondition): where it stopped
+    /// and the instruction that made it hold; null none. The debugger takes it.</summary>
+    public (uint Pc, uint By)? LastCondition { get; set; }
 
     /// <summary>Runs one instruction (or to the end of the frame if the CPU waits in STOP). True if it stopped after the instruction.</summary>
     public bool Step()

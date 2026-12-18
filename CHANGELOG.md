@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Stop When: wherever a condition comes to hold, or a value changes
+
+- *Debug → Stop When…* (Alt+F9): the machine stops wherever a condition comes to hold (`d0 = 1232`, `(score).l > 99`), right after the instruction that made it so; the line is marked and the messages name it (`d0 = 1232: made so by line 214 of game.s`). F5 goes on to the next time it becomes so. Tested in the program's code, or (ticked) in the ROM's routines and interrupts too; *Never* ends it. It is kept for the next run.
+- A value that **changes**, in the conditions of Stop When and of breakpoints alike: `d3 changes`, `(score).l changes`, `lives changes and lives = 0` (`BreakCondition`'s `changes`: not what it was at the test before).
+- The CPU's core tests it before each instruction (`nova68cpu.c`: `n68_set_condition`, the condition compiled by `BreakCondition.Compile` to a small stack code; `Cpu.SetCondition`, `Machine.LastCondition`), so the program runs at full speed still; the debugger's `stopWhen` command and its stop `condition`. A state loaded, or run back to by Step Back, is not taken for a change.
+
 ### The debugger's memory: found, and pointers followed
 
 - **Cmd+click** (Ctrl+click) a register in the debugger to see the memory it points at; Cmd+click a byte in the memory to follow the long from it, as a pointer; **◀** back. The right button has a menu on each: *Show the Memory at A0*, *Show the Code at A0*, *Change A0…*; *Follow the Long at …*, *Show the Code at …*, *Change the Long at …*, *Find Where … Is Kept*. The address box takes registers and offsets too (`a0+16`, `buffer-4`).
