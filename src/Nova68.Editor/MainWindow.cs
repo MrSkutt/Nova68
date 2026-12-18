@@ -630,6 +630,7 @@ public sealed partial class MainWindow : Window
                         Item("Find All Re_ferences", FindReferences, Key.F12, KeyModifiers.Shift),
                         Item("Re_name…", () => _ = RenameDialog(), Key.F2),
                         Item("Add rmac's Br_ackets", AddRmacBrackets),
+                        Item("A_lign Columns", AlignColumns, Key.L, _cmd | KeyModifiers.Alt),
                         new Separator(),
                         Item("_Bigger Text", () => Zoom(1), Key.OemPlus, _cmd),
                         Item("S_maller Text", () => Zoom(-1), Key.OemMinus, _cmd),
@@ -781,6 +782,7 @@ public sealed partial class MainWindow : Window
               {cmd}+F / {cmd}+G     find / find the next
               {cmd}+Shift+F       find in all the project's files
               {cmd}+/             comment lines out, or in again
+              {cmd}+Alt+L         align the columns, as Devpac
               Alt+Up / Alt+Down  move the lines up / down
               {cmd}+D             duplicate the line or the selection
               {cmd}+L             go to a line
@@ -1643,6 +1645,65 @@ public sealed partial class MainWindow : Window
             ? $"rmac's brackets added on {changed} line{(changed == 1 ? "" : "s")} {where}: it now computes them as the assembler here does. Cmd+Z undoes it."
             : fixes.Count > 0 ? $"No brackets added {where}: what rmac reads otherwise is made by a macro there, or is not on its line as written." : $"Nothing {where} that rmac computes otherwise.",
             changed > 0 ? Msg.Ok : Msg.Dim);
+    }
+
+    /// <summary>Edit → Align Columns (Cmd+Alt+L): the assembler of the lines chosen, or of the whole file, put in
+    /// Devpac's columns (<see cref="AsmColumns"/>), one step to undo; the caret stays by the letter it was at.</summary>
+    private void AlignColumns()
+    {
+        if (Active is not { } doc) return;
+        if (doc.Basic)
+        {
+            AddMessage("Align Columns is for assembler: a Basic program's lines have no columns.", Msg.Dim);
+            return;
+        }
+        var ed = doc.Editor;
+        var document = ed.Document;
+        int first = 1, last = document.LineCount;
+        var chosen = ed.SelectionLength > 0;
+        if (chosen)
+        {
+            first = document.GetLineByOffset(ed.SelectionStart).LineNumber;
+            var end = document.GetLineByOffset(ed.SelectionStart + ed.SelectionLength);
+            last = end.LineNumber > first && ed.SelectionStart + ed.SelectionLength == end.Offset ? end.LineNumber - 1 : end.LineNumber;
+        }
+        var lines = Enumerable.Range(first, last - first + 1).Select(n => document.GetText(document.GetLineByNumber(n))).ToList();
+        var aligned = AsmColumns.Align(lines);
+        var caret = ed.TextArea.Caret;
+        var (caretLine, caretColumn) = (caret.Line, caret.Column);
+        var changed = 0;
+        document.BeginUpdate();                             // (one step to undo)
+        for (var i = 0; i < lines.Count; i++)
+        {
+            if (aligned[i] == lines[i]) continue;
+            var line = document.GetLineByNumber(first + i);
+            document.Replace(line.Offset, line.Length, aligned[i]);
+            changed++;
+        }
+        document.EndUpdate();
+        if (caretLine >= first && caretLine <= last)
+        {
+            // (by the same letter: as many before it that are not space)
+            var was = lines[caretLine - first];
+            var letters = was[..Math.Min(was.Length, caretColumn - 1)].Count(c => !char.IsWhiteSpace(c));
+            var now = aligned[caretLine - first];
+            var column = 0;
+            for (var seen = 0; column < now.Length && seen < letters; column++)
+                if (!char.IsWhiteSpace(now[column])) seen++;
+            if (caretColumn - 1 < was.Length && !char.IsWhiteSpace(was[caretColumn - 1]))
+                while (column < now.Length && char.IsWhiteSpace(now[column])) column++;     // (before a word: before it still)
+            else if (letters == 0) column = Math.Min(caretColumn - 1, now.TakeWhile(char.IsWhiteSpace).Count());
+            caret.Position = new AvaloniaEdit.TextViewPosition(caretLine, column + 1);
+        }
+        if (chosen)
+        {
+            var from = document.GetLineByNumber(first).Offset;
+            ed.Select(from, document.GetLineByNumber(last).EndOffset - from);
+        }
+        var where = chosen ? "in the lines chosen" : "in the file";
+        AddMessage(changed > 0
+            ? $"Columns aligned {where}: {changed} line{(changed == 1 ? "" : "s")} changed. Cmd+Z undoes it."
+            : $"The columns {where} are aligned already.", changed > 0 ? Msg.Ok : Msg.Dim);
     }
 
     /// <summary>Comment Lines (Cmd+/): the lines of the selection (or the caret's) made comments, or no longer
