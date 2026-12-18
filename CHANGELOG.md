@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.9.0 (preview)
+
+The editor as a workshop: the debugger steps back, an instruction or a frame at a time, watches memory for a write, shows the calls that led to where the program stopped and a label's value under the pointer; a program's own routines are tested by a line above their labels (`; test: d0=7 d1=6 => d0=42`), run with Cmd+T or followed in the debugger; the file is checked as it is typed, with the assembler's warnings and where rmac computes an expression otherwise; Find All References, Rename, Find in Files, Go to Definition and the cycles of the lines chosen. A fresher look in every theme, with its own icons, a start page, messages with icons and filters, the code in JetBrains Mono, and on a Mac the menus in the Mac's own menu bar. In NovaOS, Term's addresses, ticks in apps' menus, and New's templates as files.
 
 ### NovaOS and its apps
 
