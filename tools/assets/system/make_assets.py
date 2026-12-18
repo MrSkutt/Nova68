@@ -447,6 +447,21 @@ def icon_sfx():
     for (x, y) in ((29, 3), (30, 2), (21, 3), (20, 2)): p.put(x, y, 'snow')   # … sparkling
     return p.outline()
 
+def icon_fonts():
+    """Fonts, an app: a big pixel letter A in the accent on a grid, a small a beside it."""
+    p = Pic(32, 32)
+    p.rrect(2, 2, 28, 28, 3, 'pageol')
+    p.rrect(3, 3, 26, 26, 2, 'page')
+    for i in range(5, 28, 4):                             # its grid
+        p.line(i, 4, i, 27, 'pagefold'); p.line(4, i, 27, i, 'pagefold')
+    a = ["..##..", ".#..#.", "#....#", "#....#", "######", "#....#", "#....#"]
+    for y, row in enumerate(a):                           # the letter, a block a pixel
+        for x, c in enumerate(row):
+            if c == '#': p.rect(5 + x * 3, 6 + y * 3, 3, 3, 'accent')
+    for (x, y) in ((24, 21), (25, 21), (26, 22), (24, 23), (25, 23), (26, 23), (23, 24), (26, 24), (24, 25), (25, 25), (26, 25)):
+        p.put(x, y, 'ink')                                # a small a
+    return p.outline()
+
 def icon_find():
     """Find, an app: a magnifying glass over a page."""
     p = page()
@@ -1112,6 +1127,7 @@ open(os.path.join('apps', 'todo_icon.bin'), 'wb').write(icon_todo().flat())
 open(os.path.join('apps', 'calendar_icon.bin'), 'wb').write(icon_calendar().flat())
 open(os.path.join('apps', 'printer_icon.bin'), 'wb').write(icon_printer().flat())
 open(os.path.join('apps', 'sfx_icon.bin'), 'wb').write(icon_sfx().flat())
+open(os.path.join('apps', 'fonts_icon.bin'), 'wb').write(icon_fonts().flat())
 open(os.path.join('apps', 'tracker_icon.bin'), 'wb').write(icon_tracker().flat())
 open(os.path.join('apps', 'paint_tools.bin'), 'wb').write(b''.join(t.flat() for t in paint_tools()))
 open('icons.bin', 'wb').write(b''.join(pic.flat() for _, pic in ICONS) + b''.join(small(pic).flat() for _, pic in ICONS))
