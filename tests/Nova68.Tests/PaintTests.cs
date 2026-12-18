@@ -337,6 +337,58 @@ public class PaintTests
     }
 
     [Fact]
+    public void A_sprite_sheet_is_saved_in_the_layout_it_was_cut_from()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-os-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));
+        foreach (var f in new[] { "novaos.n68", "icons.bin" }) File.Copy(Path.Combine(Root(), "HD", "system", f), Path.Combine(dir, "system", f));
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "paint.app"), Path.Combine(dir, "system", "apps", "paint.app"));
+        // 3 × 2 cells of 16 × 16, five of them frames: red, green, blue | white, red
+        uint[] colours = [0xFFFF0000, 0xFF00FF00, 0xFF0000FF, 0xFFFFFFFF, 0xFFFF0000, 0xFF000000];
+        var sheet = new uint[48 * 32];
+        for (var y = 0; y < 32; y++) for (var x = 0; x < 48; x++) sheet[y * 48 + x] = colours[y / 16 * 3 + x / 16];
+        File.WriteAllBytes(Path.Combine(dir, "walk_W16_H16_B5.png"), Nova68.Editor.Graphics.PngWriter.Encode(48, 32, sheet));
+        try
+        {
+            using var m = new Machine();
+            uint app = 0;
+            m.Host.AppLoaded += (_, a) => { if (app == 0) app = a; };
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.BootPath = "system/apps/paint.app";
+            m.Reset();
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            Frames(90);
+            uint At(string n) => app + (uint)Symbols.Value[n];
+            int Word(string n) => m.Bus.Read16(At(n));
+            void Type(string t) { m.Input.Text(t); Frames(6); }
+            void Keys(params int[] keys)
+            {
+                foreach (var k in keys) { m.Input.KeyDown(k); Frames(2); }
+                foreach (var k in keys.Reverse()) m.Input.KeyUp(k);
+                Frames(20);
+            }
+            Keys(0xE3, 0x12);                                   // Cmd+O, "walk", Return
+            Type("walk");
+            m.Input.KeyDown(0x28); Frames(2); m.Input.KeyUp(0x28); Frames(60);
+            Assert.Equal((16, 16, 5, 3), (Word("pw"), Word("ph"), Word("frames"), Word("sheet_cols")));
+            Type("2");                                          // the second frame: a white pixel in it
+            m.Bus.Write8(m.Bus.Read32(At("pic")) + 5 * 16 + 5, 255);
+            m.Bus.Write16(At("modified"), 1);
+
+            Keys(0xE3, 0x16);                                   // Cmd+S: as it was, 3 across
+            Frames(30);
+            var png = Nova68.Basic.Png.Decode(File.ReadAllBytes(Path.Combine(dir, "walk_W16_H16_B5.png")));
+            Assert.Equal((48, 32), (png.Width, png.Height));
+            uint P(int x, int y) => png.Pixels[y * 48 + x];
+            Assert.Equal([0xFFFF0000, 0xFF00FF00, 0xFF0000FF, 0xFFFFFFFF, 0xFFFF0000], new[] { (3, 3), (19, 3), (35, 3), (3, 19), (19, 19) }.Select(p => P(p.Item1, p.Item2)));
+            Assert.Equal(0xFFFFFFFFu, P(16 + 5, 5));                         // (drawn in the second)
+            Assert.Equal(0u, P(35, 19) >> 24);                               // (the sixth cell: none, see-through)
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Polygons_curves_text_the_mirror_and_the_grid_draw_where_they_should()
     {
         var dir = Path.Combine(Path.GetTempPath(), $"nova68-os-{Guid.NewGuid():N}");
