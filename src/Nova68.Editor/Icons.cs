@@ -37,6 +37,13 @@ public static class Icons
         ["close"] = ("M7 7l10 10 M17 7L7 17", false),
         ["refresh"] = ("M19 12a7 7 0 1 1-2.05-4.95 M19 4v4h-4", false),
         ["clear"] = ("M5 7h14 M10 7V4.5h4V7 M7 7l1 13h8l1-13 M10.5 11v5 M13.5 11v5", false),
+        // the messages
+        ["error"] = ("M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M9.2 9.2l5.6 5.6 M14.8 9.2l-5.6 5.6", false),
+        ["warning"] = ("M12 3.8L21.2 19.5H2.8z M12 10v4.2 M12 16.9h0.01", false),
+        ["ok"] = ("M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M8 12.5l3 3 5-6", false),
+        ["info"] = ("M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 11v5.5 M12 7.9h0.01", false),
+        ["output"] = ("M5 7l5 5-5 5 M12.5 17h6.5", false),
+        ["hit"] = ("M7 5v8.5h11 M14.5 10l3.5 3.5-3.5 3.5", false),
         // the start page's
         ["home"] = ("M4 11l8-7 8 7 M6.5 9v11h11V9 M10 20v-5h4v5", false),
         ["file"] = ("M6 3h8l4 4v14H6z M14 3v4h4 M10.5 11.5l-2 2.5 2 2.5 M13.5 11.5l2 2.5-2 2.5", false),

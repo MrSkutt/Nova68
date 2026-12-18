@@ -18,6 +18,7 @@ public sealed class Settings
     public List<string> RecentFolders { get; set; } = [];      // … and the project folders
     public bool FindMatchCase { get; set; }
     public double ProjectWidth { get; set; } = 240;
+    public string? AppsFolder { get; set; }                     // where New App made the last app's folder
 
     // NOVA68_SETTINGS: another file (a second editor, pictures of it made for the manual), else the user's own
     private static string FilePath =>

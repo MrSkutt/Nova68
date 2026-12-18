@@ -15,6 +15,21 @@ public static class Builder
 {
     public static string SdkPath => Path.Combine(AppContext.BaseDirectory, "sdk");
 
+    private static readonly string[] Sources = [".s", ".i", ".asm", ".bas"];
+
+    /// <summary>A name a save panel gave the extension of the type chosen in it after the one typed
+    /// (<c>program.bas.s</c>, a Basic program saved with Assembler chosen) → the name as typed
+    /// (<c>program.bas</c>); null for any other.</summary>
+    public static string? AsTyped(string path)
+    {
+        var added = Path.GetExtension(path);
+        var stem = Path.GetFileNameWithoutExtension(path);
+        var typed = Path.GetExtension(stem);
+        bool Source(string e) => Sources.Contains(e, StringComparer.OrdinalIgnoreCase);
+        return Source(added) && Source(typed) && !typed.Equals(added, StringComparison.OrdinalIgnoreCase) && stem.Length > typed.Length
+            ? Path.Combine(Path.GetDirectoryName(path) ?? "", stem) : null;
+    }
+
     public static BuildResult Build(string sourcePath)
     {
         var clock = Stopwatch.StartNew();
