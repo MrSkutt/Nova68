@@ -36,11 +36,17 @@ public static class Themes
     public static readonly Dictionary<TokenKind, Color> LightSyntax =
         S("#6A737D", "#A04A00", "#0033B3", "#871094", "#B0281A", "#067D17", "#8B4A1C", "#C2185B");
 
-    private const string Mono = "SF Mono, Menlo, Cascadia Mono, Consolas, DejaVu Sans Mono, monospace";
-    private const string Courier = "Courier New, Menlo, monospace";
+    /// <summary>JetBrains Mono, without its ligatures (=> and &lt;= stay two characters): it comes with the editor
+    /// (Assets/Fonts, the SIL Open Font License), so that the code looks the same on every computer, and it is what a
+    /// font that is not there falls back to (Avalonia has no "monospace" of its own: that gives a font of letters of
+    /// different widths).</summary>
+    public const string JetBrainsMono = "avares://Nova68/Assets/Fonts#JetBrains Mono NL";
+
+    private const string Mono = JetBrainsMono;
+    private const string Courier = "Courier New, " + JetBrainsMono;
     private const string Topaz = "avares://Nova68/Assets/Fonts#Topaz a600a1200a400";
     private const string C64Font = "avares://Nova68/Assets/Fonts#C64 Pro Mono";
-    private const string AtariFont = "Atari ST 8x16 System Font, Menlo, monospace"; // used if it is installed
+    private const string AtariFont = "Atari ST 8x16 System Font, " + JetBrainsMono; // used if it is installed
 
     public static readonly EditorTheme Nova = new("Nova",
         C("#0E1018"), C("#1A2340"), C("#141722"), C("#D6DEEB"), C("#1C2030"), C("#82AAFF"), Mono,
@@ -127,7 +133,7 @@ public static class Palette
     public static Color StatusBg { get; private set; }
     public static Color StatusText { get; private set; }
     public static Color Border { get; private set; }
-    public static FontFamily Mono { get; private set; } = new("monospace");
+    public static FontFamily Mono { get; private set; } = new(Themes.JetBrainsMono);
 
     /// <summary>After a new theme has been applied.</summary>
     public static event Action? Changed;

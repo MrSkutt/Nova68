@@ -103,7 +103,7 @@ public sealed class InstrumentScope : Control
             ctx.DrawGeometry(null, new Pen(Res("AmosTitleFg", Brushes.Yellow), 2), geo);
 
         var label = Res("AmosLabelFg", Brushes.LightBlue);
-        var font = new Typeface("Menlo, Consolas, Courier New, monospace");
+        var font = new Typeface("Menlo, Consolas, Courier New, " + Themes.JetBrainsMono);
         int ch = _lastChannel;
         string text = ch == 0 || peak < 0.0005 ? $"{Instrument()}  play a note (Z–M, Q–P) to see the sound"
                                                : $"{Instrument()}  on channel {ch}  level {peak * 100:0} %";

@@ -135,7 +135,7 @@
                         <NumericUpDown Grid.Column="1" Name="RowsBox" Minimum="1" Maximum="256" Increment="16" FormatString="0"/>
                     </Grid>
                 </StackPanel>
-                <ListBox Name="OrderList" Classes="tracker-list" Margin="0,8,0,0" Background="{DynamicResource AmosInputBg}" FontFamily="Menlo, Consolas, Courier New, monospace"/>
+                <ListBox Name="OrderList" Classes="tracker-list" Margin="0,8,0,0" Background="{DynamicResource AmosInputBg}" FontFamily="Menlo, Consolas, Courier New, avares://Nova68/Assets/Fonts#JetBrains Mono NL"/>
             </DockPanel>
         </Border>
 
@@ -160,7 +160,7 @@
                 </StackPanel>
                 <Button DockPanel.Dock="Bottom" Content="EDIT INSTRUMENT" Classes="amos-button" Click="InstrumentTab_OnClick" Focusable="False"
                         Margin="0,8,0,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" ToolTip.Tip="F4, or double-click an instrument"/>
-                <ListBox Name="InstrumentList" Classes="tracker-list" Background="{DynamicResource AmosInputBg}" FontFamily="Menlo, Consolas, Courier New, monospace"/>
+                <ListBox Name="InstrumentList" Classes="tracker-list" Background="{DynamicResource AmosInputBg}" FontFamily="Menlo, Consolas, Courier New, avares://Nova68/Assets/Fonts#JetBrains Mono NL"/>
             </DockPanel>
         </Border>
 

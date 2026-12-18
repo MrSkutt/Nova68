@@ -71,7 +71,7 @@ public class PatternView : Control
 
     private readonly Dictionary<Key, int> _heldNotes = new();   // key → channel that is previewing
 
-    private Typeface _typeface = new("Menlo, Consolas, Courier New, monospace");
+    private Typeface _typeface = new("Menlo, Consolas, Courier New, " + Themes.JetBrainsMono);
     // The text shrinks (down to MinFontSize) when all the channels would not fit otherwise
     private const double MaxFontSize = 15, MinFontSize = 10;
     private double FontSize = MaxFontSize;

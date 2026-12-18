@@ -33,7 +33,7 @@ public abstract class InstrumentGraph : Control
     protected static readonly IBrush Faint = new SolidColorBrush(Color.FromArgb(110, 255, 220, 120));
 
     protected FormattedText Text(string s, IBrush brush, double size = 11) =>
-        new(s, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Menlo, Consolas, Courier New, monospace"), size, brush);
+        new(s, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Menlo, Consolas, Courier New, " + Themes.JetBrainsMono), size, brush);
 
     protected Rect Area => new Rect(Bounds.Size).Deflate(new Thickness(6, 6, 6, 18));
 
