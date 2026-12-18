@@ -359,6 +359,7 @@ public sealed partial class MainWindow : Window
             {
                 Tool("sprites", $"The sprite editor (Shift+{mod}+E)", ShowSpriteEditor),
                 Tool("maps", $"The map editor (Shift+{mod}+M)", ShowMapEditor),
+                Tool("fonts", "The font editor: a font of your own for TEXT and PRINT", ShowFontEditor),
                 Tool("palette", $"The machine's sprites and palette, live (Shift+{mod}+P)", ShowVideoWindow),
                 Tool("tracker", $"The tracker: songs with the synth's 32 voices, played by the ROM (Shift+{mod}+K)", () => ShowTracker()),
                 Tool("sound", $"Sound effects: coins, lasers, explosions …, a bank of them for TRACK SFX (Shift+{mod}+J)", ShowSoundEffects),
