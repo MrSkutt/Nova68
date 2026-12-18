@@ -25,6 +25,7 @@ public sealed class EditorDocument
     public readonly ErrorMarkers Warnings = new(warning: true);
     public readonly ExecutionMarker Execution = new();
     public readonly ProfileHeat Heat = new();
+    public readonly CoverageMarks Coverage = new();
     public required Breakpoints Breakpoints;
     public required BreakpointMargin Margin;
     public required LineNumbers Numbers;
@@ -162,7 +163,9 @@ public sealed partial class MainWindow : Window
 
         var status = _statusBar;
         _statePill.Child = _state;
-        var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 0, 8, 0), Children = { _stateHint, _statePill } };
+        _testsPill.Child = _testsText;
+        _testsPill.PointerPressed += (_, _) => _messages.Show(MessageFilter.Tests);
+        var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 0, 8, 0), Children = { _testsPill, _stateHint, _statePill } };
         status.Children.AddRange([right, _position]);
         DockPanel.SetDock(right, Dock.Right);
         foreach (var t in new[] { _state, _stateHint, _position })
@@ -340,7 +343,7 @@ public sealed partial class MainWindow : Window
                 Tool("new", $"A new file ({mod}+N)", NewFile),
                 Tool("open", $"Open a file ({mod}+O)", () => _ = OpenDialog()),
                 Tool("folder", $"Open a project folder (Shift+{mod}+O)", () => _ = OpenFolderDialog()),
-                Tool("save", $"Save ({mod}+S)", () => _ = Save(Active)),
+                Tool("save", $"Save ({mod}+S)", () => _ = SaveAndTest(Active)),
                 Gap(),
                 _runButton,
                 Tool("build", "Assemble or compile, without running (F7)", () => _ = Build(run: false)),
@@ -598,9 +601,9 @@ public sealed partial class MainWindow : Window
                         Item("_Export as App…", () => _ = ExportApp()),
                         Item("Share as a _Link…", () => _ = ShareAsLink()),
                         new Separator(),
-                        Item("_Save", () => _ = Save(Active), Key.S, _cmd),
-                        Item("Save _As…", () => _ = SaveAs(Active), Key.S, shift),
-                        Item("Save A_ll", () => _ = SaveAll()),
+                        Item("_Save", () => _ = SaveAndTest(Active), Key.S, _cmd),
+                        Item("Save _As…", () => _ = SaveAndTest(Active, asked: true), Key.S, shift),
+                        Item("Save A_ll", () => _ = SaveAllAndTest()),
                         new Separator(),
                         Item("_Close Tab", CloseTab, Key.W, _cmd),
                         Item("_Quit", Close, Key.Q, _cmd),
@@ -671,6 +674,8 @@ public sealed partial class MainWindow : Window
                         new Separator(),
                         Item("Run _Tests", () => _ = RunTests(), Key.T, _cmd),
                         Item("_Debug the Test", () => _ = DebugTest(), Key.T, _cmd | KeyModifiers.Shift),
+                        TestsOnSaveItem(),
+                        CoverageItem(),
                         new Separator(),
                         Item("Start the Machine (_NovaOS)", StartBareMachine),
                     },
@@ -844,6 +849,22 @@ public sealed partial class MainWindow : Window
         if (await Dialogs.Ask(this, "About Nova 68", text, "Close", "On GitHub") == 1) await OpenUrl(GitHub);
     }
 
+    private MenuItem TestsOnSaveItem()
+    {
+        var item = Item("Run the Tests on Sa_ve", ToggleTestsOnSave);
+        item.ToggleType = MenuItemToggleType.CheckBox;
+        item.IsChecked = _settings.TestsOnSave;
+        return _testsOnSaveItem = item;
+    }
+
+    private MenuItem CoverageItem()
+    {
+        var item = Item("Show the Tests' Co_verage", ToggleCoverage);
+        item.ToggleType = MenuItemToggleType.CheckBox;
+        item.IsChecked = _settings.ShowCoverage;
+        return _coverageItem = item;
+    }
+
     private MenuItem OutlineItem()
     {
         var item = Item("_Outline", ToggleOutline, Key.D7, _cmd);
@@ -897,6 +918,7 @@ public sealed partial class MainWindow : Window
         _messages.ApplyTheme();
         _statusBar.Background = Palette.Brush(Palette.StatusBg);
         _stateHint.Foreground = Palette.Brush(Palette.Mix(Palette.StatusText, Palette.StatusBg, 0.3));
+        ThemeTests();
         foreach (var d in _docs) ThemeDocument(d);
         if (_startTab is not null) _start.Refresh();
         _debug.ApplyTheme();
@@ -1008,6 +1030,8 @@ public sealed partial class MainWindow : Window
         ThemeDocument(doc);
         editor.TextArea.TextView.BackgroundRenderers.Add(doc.Heat);
         editor.TextArea.TextView.BackgroundRenderers.Add(doc.Execution);
+        editor.TextArea.TextView.LineTransformers.Add(doc.Coverage);       // (after the colours: it fades them)
+        ShowCoverage(doc);
         if (path is null) doc.Untitled = ++_untitled;
         editor.TextArea.TextView.BackgroundRenderers.Add(doc.Errors);
         close.Click += (_, _) => _ = CloseDoc(doc);
@@ -1315,8 +1339,8 @@ public sealed partial class MainWindow : Window
         var mods = e.KeyModifiers & (KeyModifiers.Alt | KeyModifiers.Shift | KeyModifiers.Control | KeyModifiers.Meta);
         Action? run = (mods, e.Key) switch
         {
-            (alt, Key.S) => () => _ = Save(Active),
-            (shiftAlt, Key.S) => () => _ = SaveAs(Active),
+            (alt, Key.S) => () => _ = SaveAndTest(Active),
+            (shiftAlt, Key.S) => () => _ = SaveAndTest(Active, asked: true),
             (alt, Key.A) => () => _ = Build(run: false),
             (alt, Key.X) => RunOrContinue,
             (alt, Key.F) => () => Find(false),

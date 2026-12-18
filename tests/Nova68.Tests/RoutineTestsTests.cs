@@ -258,4 +258,48 @@ public class RoutineTestsTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void The_tests_coverage_is_the_lines_of_their_routines_they_ran()
+    {
+        const string source = """
+                    include "nova68.i"
+            start:  rom     ROM_EXIT
+            ; test: d0=5 => d0=5
+            ; test: d0=-3 => d0=3
+            absval: tst.l   d0
+                    bpl.s   .done
+                    neg.l   d0
+            .done:  rts
+                    dc.b    "not code",0
+                    even
+            ; test: d0=0 => d0=1
+            clamp:  tst.l   d0
+                    bne.s   .big
+                    moveq   #1,d0
+                    rts
+            .big:   cmp.l   #100,d0
+                    ble.s   .ok
+                    moveq   #100,d0
+            .ok:    rts
+            untested:
+                    moveq   #7,d0
+                    rts
+            """;
+        var dir = Directory.CreateTempSubdirectory("nova68-coverage").FullName;
+        try
+        {
+            var program = Program(dir, source);
+            var set = RoutineTests.Find(program);
+            var counts = GC.AllocateArray<ulong>((int)(program.TextSize / 2 + 1), pinned: true);
+            Assert.All(RoutineRunner.Run(program, set, counts), r => Assert.True(r.Passed, r.ToString()));
+            var coverage = RoutineCoverage.Of(program, set, counts);
+            var file = Assert.Single(coverage.Files);
+            Assert.EndsWith("routines.s", file.File);
+            Assert.Equal([5, 6, 7, 8, 12, 13, 14, 15, 16, 17, 18, 19], file.Code);   // (not the data, nor untested)
+            Assert.Equal([16, 17, 18, 19], file.NotRun);                             // clamp's .big: no test goes there
+            Assert.Equal((12, 8), (coverage.Lines, coverage.Run));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

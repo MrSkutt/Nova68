@@ -35,6 +35,36 @@ public sealed class AsmColorizer(Func<string, List<Token>> tokenize) : DocumentC
     }
 }
 
+/// <summary>The lines of the tested routines no test ran (Build → Run Tests), their text faded; they keep to their
+/// lines as the text is edited.</summary>
+public sealed class CoverageMarks : DocumentColorizingTransformer
+{
+    private readonly HashSet<DocumentLine> _lines = [];
+
+    public int Count => _lines.Count(l => !l.IsDeleted);
+
+    public void Set(TextDocument document, IEnumerable<int> lines)
+    {
+        _lines.Clear();
+        foreach (var n in lines)
+            if (n >= 1 && n <= document.LineCount) _lines.Add(document.GetLineByNumber(n));
+    }
+
+    public void Clear() => _lines.Clear();
+
+    public bool Has(int line) => _lines.Any(l => !l.IsDeleted && l.LineNumber == line);
+
+    protected override void ColorizeLine(DocumentLine line)
+    {
+        if (!_lines.Contains(line) || line.Length == 0) return;
+        ChangeLinePart(line.Offset, line.EndOffset, e =>
+        {
+            if (e.TextRunProperties.ForegroundBrush is ISolidColorBrush s)
+                e.TextRunProperties.SetForegroundBrush(new SolidColorBrush(s.Color, 0.38));
+        });
+    }
+}
+
 /// <summary>A red background and wavy underline on the lines the assembler complained about.</summary>
 public sealed class ErrorMarkers(bool warning = false) : IBackgroundRenderer
 {
@@ -52,6 +82,8 @@ public sealed class ErrorMarkers(bool warning = false) : IBackgroundRenderer
     }
 
     public void Add(IEnumerable<int> lines) => _lines.UnionWith(lines);
+
+    public void Remove(IEnumerable<int> lines) => _lines.ExceptWith(lines);
 
     public bool Has(int line) => _lines.Contains(line);
 
