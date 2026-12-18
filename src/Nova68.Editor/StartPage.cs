@@ -8,7 +8,7 @@ namespace Nova68.Editor;
 
 /// <summary>What the start page's rows do: the editor's own commands.</summary>
 public sealed record StartActions(
-    Action NewAssembler, Action NewBasic, Action NewBasicApp, Action NewAssemblerApp,
+    Action NewAssembler, Action NewBasic, Action NewBasicApp, Action NewAssemblerApp, Action NewBasicGame, Action NewAssemblerGame,
     Action OpenFile, Action OpenFolder, Action StartMachine,
     Action Manual, Action Shortcuts, Action GitHub,
     Action<string> OpenPath, Action<string> OpenProject);
@@ -150,6 +150,8 @@ public sealed class StartPage
                 Row("new", "New Basic Program", $"{shift}+N", "A program in Nova 68 Basic", _do.NewBasic),
                 Row("app", "New Assembler App…", null, "An app NovaOS opens in a window, in a folder of its own", _do.NewAssemblerApp),
                 Row("app", "New Basic App…", null, "An app NovaOS opens in a window, written in Basic", _do.NewBasicApp),
+                Row("game", "New Assembler Game…", null, "A game to make your own: a ship, stars, rocks, points, sound, game over", _do.NewAssemblerGame),
+                Row("game", "New Basic Game…", null, "The same game in Basic, its pictures PNGs to draw over", _do.NewBasicGame),
                 Row("open", "Open File…", $"{_mod}+O", null, _do.OpenFile),
                 Row("folder", "Open Folder…", $"{shift}+O", "A folder as the project: its files on the left", _do.OpenFolder),
                 Row("machine", "Start the Machine", null, "Nova 68 with NovaOS, nothing loaded", _do.StartMachine),

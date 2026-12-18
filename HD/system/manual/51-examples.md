@@ -2,6 +2,8 @@
 
 The examples are in `HD/examples`, on the machine's drive (HD, next to the editor), and under **File → Open Example**. Each one is a small, complete program that shows one part of the machine or the language; the source is commented, so it is meant to be read.
 
+A whole game to start from, in either language, is made by *File → New Basic Game* or *New Assembler Game* (NovaOS: *New → Basic Game*, *Assembler Game*): see [A game to start from](11-getting-started.md#a-game-to-start-from).
+
 ## In assembler
 
 In `HD/examples/asm`, each in a folder of its own with its data:

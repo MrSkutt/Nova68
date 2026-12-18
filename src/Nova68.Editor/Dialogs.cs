@@ -70,15 +70,25 @@ public static class Dialogs
     }
 
     /// <summary>
-    /// New Basic App / New Assembler App: the app's name and the folder its own folder is made in, in one dialog
-    /// (Choose… for another folder), checked as they are typed: the name one an app can have, the folder there,
-    /// the app's folder not there yet. (name, the folder) or null if cancelled.
+    /// New Basic App, New Assembler App, New Basic Game, New Assembler Game: the name and the folder its own folder is
+    /// made in, in one dialog (Choose… for another folder), checked as they are typed: the name one an app or a game
+    /// can have, the folder there, its folder not there yet. <paramref name="contents"/> says what goes in it, for a
+    /// name. (name, the folder) or null if cancelled.
     /// </summary>
-    public static async Task<(string Name, string Parent)?> NewApp(Window owner, bool basic, string parent)
+    public static Task<(string Name, string Parent)?> NewApp(Window owner, bool basic, string parent) =>
+        NewFolder(owner, basic ? "New Basic App" : "New Assembler App", "Its name (its folder's, its files' and its window's):", "My App", parent,
+            n => $"In it {n}{(basic ? $".bas and its window, {n}.form" : ".s")}; Run builds it and opens it in NovaOS.");
+
+    public static Task<(string Name, string Parent)?> NewGame(Window owner, bool basic, string parent) =>
+        NewFolder(owner, basic ? "New Basic Game" : "New Assembler Game", "Its name (its folder's, its file's and its title screen's):", "My Game", parent,
+            n => $"In it {n}{(basic ? ".bas and its pictures, PNGs" : ".s and its pictures, .n68i")}; Run builds it and plays it.");
+
+    public static async Task<(string Name, string Parent)?> NewFolder(Window owner, string title, string label, string initial, string parent,
+        Func<string, string> contents)
     {
         (string, string)? result = null;
-        var dialog = Make(basic ? "New Basic App" : "New Assembler App");
-        var name = new TextBox { Text = "My App", MinWidth = 360 };
+        var dialog = Make(title);
+        var name = new TextBox { Text = initial, MinWidth = 360 };
         var where = new TextBox { Text = parent };
         var choose = new Button { Content = "Choose…", VerticalAlignment = VerticalAlignment.Stretch };
         var note = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap, MaxWidth = 460, FontSize = 12 };
@@ -90,12 +100,12 @@ public static class Dialogs
             var n = (name.Text ?? "").Trim();
             var p = (where.Text ?? "").Trim();
             var folder = p.Length > 0 && AppTemplate.Refuse(n) is null ? Path.Combine(p, n) : "";
-            var why = AppTemplate.Refuse(n) is { } refused ? $"Not an app's name: {refused}."
+            var why = AppTemplate.Refuse(n) is { } refused ? $"Not a name it can have: {refused}."
                 : !Directory.Exists(p) ? "That folder is not there."
                 : Directory.Exists(folder) || File.Exists(folder) ? $"“{n}” is there already, in that folder."
                 : null;
             make.IsEnabled = why is null;
-            note.Text = why ?? $"Its folder: {folder}\nIn it {n}{(basic ? $".bas and its window, {n}.form" : ".s")}; Run builds it and opens it in NovaOS.";
+            note.Text = why ?? $"Its folder: {folder}\n{contents(n)}";
             note.Foreground = why is null ? null : Palette.Brush(Palette.Readable(Palette.Panel, Palette.Error, Avalonia.Media.Colors.Red));
             note.Opacity = why is null ? 0.75 : 1;
         }
@@ -106,7 +116,7 @@ public static class Dialogs
             var start = Directory.Exists(where.Text) ? await dialog.StorageProvider.TryGetFolderFromPathAsync(where.Text!) : null;
             var picked = await dialog.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
             {
-                Title = "Where the app's folder is made", SuggestedStartLocation = start,
+                Title = "Where its folder is made", SuggestedStartLocation = start,
             });
             if (picked.Count > 0 && picked[0].TryGetLocalPath() is { } p) where.Text = p;
         };
@@ -124,7 +134,7 @@ public static class Dialogs
             Margin = new Thickness(20), Spacing = 8,
             Children =
             {
-                new TextBlock { Text = "Its name (its folder's, its files' and its window's):" }, name,
+                new TextBlock { Text = label }, name,
                 new TextBlock { Text = "Where its folder is made:", Margin = new Thickness(0, 6, 0, 0) }, whereRow,
                 note,
                 new StackPanel

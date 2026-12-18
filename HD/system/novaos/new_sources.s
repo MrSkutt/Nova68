@@ -186,6 +186,80 @@ new_app:
 .done:  movem.l (sp)+,d0-d5/a0-a3
         rts
 
+; A new game, in a folder of its own in the folder in front ("untitled game", "untitled game 2" …),
+; its source opened in the editor: D0 = ACT_NEWBASGAME, in Basic, or ACT_NEWASMGAME, in assembler.
+; Its source is named as its folder, made from /system/templates (Basic Game.bas, Assembler Game.s,
+; each {name} the game's), and its pictures are copied beside it as they are, from
+; /system/templates/Game (Basic's PNGs, the assembler's .n68i). It runs as it is: Alt+X builds it
+; and runs it (the editor's New Game makes the same, from there too)
+new_game:
+        movem.l d0-d5/a0-a4,-(sp)
+        move.w  d0,d5
+        bsr     front_dir
+        lea     dst_dir,a1
+        move.b  #'/',(a1)+
+        lea     path_tmp,a0
+        bsr     copy_str
+        lea     txt_untitled_game,a0
+        moveq   #HOST_MKDIR,d1
+        moveq   #1,d2                           ; ("untitled game", "untitled game 2" …)
+        moveq   #1,d3
+        bsr     try_names                       ; → op_name its name, dst_buf its path
+        tst.l   d0
+        bne.s   .cannot
+        lea     game_pics_bas,a4                ; its pictures …
+        cmp.w   #ACT_NEWBASGAME,d5
+        beq.s   .pic
+        lea     game_pics_asm,a4
+.pic:   move.l  (a4)+,d0
+        beq.s   .source
+        move.l  d0,a2
+        bsr     game_pic
+        bne.s   .cannot
+        bra.s   .pic
+.source:
+        lea     ext_dotbas,a0                   ; … and its source, last (in file_buf, to open)
+        lea     tpl_basgame,a2
+        cmp.w   #ACT_NEWBASGAME,d5
+        beq.s   .write
+        lea     ext_dots,a0
+        lea     tpl_asmgame,a2
+.write: moveq   #0,d2
+        bsr     app_file
+        bne.s   .cannot
+        bsr     reload_folders
+        lea     file_buf+1,a0                   ; the source, in the app for texts
+        moveq   #0,d3
+        bsr     open_text
+        bra.s   .done
+.cannot:
+        bsr     beep
+.done:  movem.l (sp)+,d0-d5/a0-a4
+        rts
+
+; The new game's picture A2 (its template's path) in its folder (dst_buf), named as the template is
+; → Z set if it was
+game_pic:
+        movem.l d0-d2/a0-a1,-(sp)
+        lea     file_buf,a1
+        lea     dst_buf,a0
+        bsr     copy_str
+        move.b  #'/',(a1)+
+        move.l  a2,a0                           ; its name: after the template's last /
+        move.l  a2,d0
+.scan:  move.b  (a0)+,d1
+        beq.s   .named
+        cmp.b   #'/',d1
+        bne.s   .scan
+        move.l  a0,d0
+        bra.s   .scan
+.named: move.l  d0,a0
+        bsr     copy_str
+        moveq   #1,d2                           ; (as it is)
+        bsr     tpl_write
+        movem.l (sp)+,d0-d2/a0-a1               ; (movem keeps the flags)
+        rts
+
 ; The new app's file A0 (its extension) in its folder, named as it (dst_buf, op_name) → file_buf,
 ; made from the template A2 (D2 ≠ 0: as it is) → Z set if it was
 app_file:

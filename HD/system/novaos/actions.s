@@ -143,6 +143,14 @@ do_action:
         bsr     new_app
         bra     .done
 .notnewapp:
+        cmp.w   #ACT_NEWBASGAME,d0              ; a new game, in a folder of its own
+        beq.s   .newgame
+        cmp.w   #ACT_NEWASMGAME,d0
+        bne.s   .notnewgame
+.newgame:
+        bsr     new_game
+        bra     .done
+.notnewgame:
         cmp.w   #ACT_NEWBAS,d0                  ; a new source, in the folder in front
         blo.s   .notnewsrc
         cmp.w   #ACT_NEWFORM,d0
