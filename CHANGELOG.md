@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### The debugger's memory: found, and pointers followed
+
+- **Cmd+click** (Ctrl+click) a register in the debugger to see the memory it points at; Cmd+click a byte in the memory to follow the long from it, as a pointer; **◀** back. The right button has a menu on each: *Show the Memory at A0*, *Show the Code at A0*, *Change A0…*; *Follow the Long at …*, *Show the Code at …*, *Change the Long at …*, *Find Where … Is Kept*. The address box takes registers and offsets too (`a0+16`, `buffer-4`).
+- **Find** in the memory: text, bytes in hex (`$4E75`, `4E 75 00`) or a number of a size (`1000.l`, `-1.w`), from the address shown on; marked where found, said with its label (`line_buf+136`); again, the next, round to the start. The machine finds them in its RAM and ROM (`find`, `found`; `MachineDebugger.Find`), running or not.
+- (The registers' and the memory's text takes clicks between its letters too; their right button opens their menu only, not the text's Copy over it.)
+
 ### Breakpoints that stop only when …
 
 - The right button on a breakpoint's dot (Ctrl+click on a Mac) has a menu: *Stop Only When…* (a condition, and from which time it stops), *Stop Every Time*, *Remove the Breakpoint*; on a line without one, *Add a Breakpoint* and *Add a Breakpoint That Stops Only When…*. A condition compares registers (`d0`, `d1.w`, `a0`, `pc` …), memory (`(a0).b`, `4(a1).w`, `(buffer+12).l`, `(x).d`), numbers and the program's names (a label's address, a Basic variable's value), joined by `and` and `or` (`Nova68.Host.BreakCondition`, which the dialog checks as it is typed). The machine tests it where it stops (`MachineDebugger`: the breakpoint run past until it holds, and until its nth time), so the program runs at its speed until then; the editor sends it with its names written out (`DebugBreak`), and the messages say how many times it held. The dot of one is orange with a ?; the pointer on it says when it stops.

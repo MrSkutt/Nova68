@@ -100,6 +100,11 @@ public sealed partial class MainWindow : Window
             if (_videoWindow is not null && _session is { Connected: true }) _session.Send(new Nova68.Host.DebugCommand("video"));
         };
         _debug.MemoryRequested += address => _session?.Send(new Nova68.Host.DebugCommand("memory", Address: address, Length: 256));
+        _debug.FindRequested += (bytes, from) =>
+        {
+            if (_session is not { Connected: true }) { _debug.ShowFound(null, ""); return; }
+            _session.Send(new Nova68.Host.DebugCommand("find", Address: from, Data: Convert.ToHexString(bytes)));
+        };
         _debug.Edit += cmd => _session?.Send(cmd);
         _debug.ArrayRequested += ShowArray;
         _debug.CodeRequested += address =>                  // (a call clicked: its line)
@@ -1915,6 +1920,9 @@ public sealed partial class MainWindow : Window
                 break;
             case "profile" when e.Profile is not null:
                 _profiler?.Add(e.Profile);
+                break;
+            case "found":
+                _debug.ShowFound(e.Reason == "none" ? null : e.Address, Describe(e.Address));
                 break;
         }
     }
