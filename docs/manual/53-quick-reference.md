@@ -407,6 +407,10 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_MAPWRITE` | `49` | ARG0 = a path (.amosmap), ARG1 = an image as HOST_MAPREAD's → 0: saved |
 | `MAP_HEADER` | `140` | (the image: the cells after so many bytes …) |
 | `MAP_TILESET` | `128` | (… the tileset's path, at 12, at most so long) |
+| `HOST_SFXREAD` | `51` | ARG0 = a sound bank (the sound effect workshop's .amostrk, as TRACK SFX |
+| `HOST_SFXWRITE` | `52` | ARG0 = a path (.amostrk), ARG1 = a bank's image → 0: saved (an effect read |
+| `HOST_SFXSOUND` | `53` | ARG0 = a bank's image, ARG1 = an effect (from 0), ARG2 = a buffer, ARG3 = |
+| `HOST_SFXMAKE` | `54` | ARG0 = an effect (EFX_SIZE), ARG1 = EFXK_…, ARG2 = a seed → 0: new numbers |
 | `HOST_APPRELOAD` | `50` | ARG0 = a buffer, ARG1 = its size → 0, or the length of the path |
 | `HOST_BUILDINFO` | `47` | ARG0 = a buffer, ARG1 = its size → the length of what is in it: the |
 | `HOST_NETSIZE` | `46` | ARG0 = a connection's handle, ARG1 = columns, ARG2 = rows → 0: the |
@@ -785,6 +789,41 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `IPS_SIZE` | `8` |  |
 | `IPS_MAX` | `64` |  |
 | `IPS_NOOSC2` | `-9700` |  |
+| `BNK_MAGIC` | `0` | L  "N68X" |
+| `BNK_VERSION` | `4` | W  1 |
+| `BNK_COUNT` | `6` | W  its effects, 0–BNK_MAX |
+| `BNK_RESTLEN` | `8` | L  the JSON's length (with its 0) |
+| `BNK_EFFECTS` | `32` | BNK_COUNT × EFX_SIZE: the effects |
+| `BNK_REST` | `$8000` | the bank's JSON, ending with 0 |
+| `BNK_RESTMAX` | `$100000` |  |
+| `BNK_SIZE` | `(BNK_REST+BNK_RESTMAX)` | an image, at most |
+| `BNK_MAX` | `255` |  |
+| `EFX_WAVE` | `0` | W  0 Square, 1 Pulse, 2 Triangle, 3 Sawtooth, 4 Sine, 5 Noise |
+| `EFX_FROM` | `2` | W  the bank's instrument it was read from (from 1), 0 a new one |
+| `EFX_VOLUME` | `4` | L  each number in thousandths: 0–1000 (1000 the loudest) |
+| `EFX_WIDTH` | `8` | L  the pulse's width, percent 5–95 |
+| `EFX_PITCH` | `12` | L  where the pitch starts: semitones from C-4, −36 – 36 |
+| `EFX_SLIDE` | `16` | L  semitones it slides a tick (50 a second), −3 – 3 |
+| `EFX_CURVE` | `20` | L  what the slide changes by a tick, −0.2 – 0.2 |
+| `EFX_JUMP` | `24` | L  semitones it jumps, −24 – 24 … |
+| `EFX_JUMPAFTER` | `28` | L  … after so many ms, 0–500 |
+| `EFX_REPEAT` | `32` | L  ms: its slide and jump again every so long, 0–500 (0 once) |
+| `EFX_VIBRATO` | `36` | L  cents 0–200 … |
+| `EFX_VIBRATE` | `40` | L  … at Hz 1–30 |
+| `EFX_ATTACK` | `44` | L  ms 0–500 |
+| `EFX_LENGTH` | `48` | L  ms it rings after its attack, dying away, 20–2000 |
+| `EFX_RELEASE` | `52` | L  ms 0–1000 |
+| `EFX_CUTOFF` | `56` | L  a low-pass filter, Hz 100–18000 (18000: none) … |
+| `EFX_SWEEP` | `60` | L  … starting this many Hz higher (− lower), −8000 – 8000 … |
+| `EFX_RESONANCE` | `64` | L  … its resonance, percent 0–90 |
+| `EFX_ECHO` | `68` | L  how loud its echo is, percent 0–100 … |
+| `EFX_ECHOTIME` | `72` | L  … its time, ms 20–1000 |
+| `EFX_NAME` | `76` | 32 B: its name (UTF-8, ending with 0): TRACK SFX "Coin" |
+| `EFX_NUMBERS` | `18` | (the numbers, EFX_VOLUME on, a long each) |
+| `EFX_SIZE` | `128` |  |
+| `EFXK_COIN` | `0` | HOST_SFXMAKE's kinds: Coin, Laser, Explosion, Power-up, Hit, |
+| `EFXK_RANDOM` | `7` | Jump, Blip, Random … |
+| `EFXK_MUTATE` | `8` | … and its own changed a little |
 | `MODE_READ` | `0` |  |
 | `MODE_WRITE` | `1` | create or empty |
 | `MODE_READWRITE` | `2` | existing file |

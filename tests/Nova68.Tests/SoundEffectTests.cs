@@ -2,6 +2,7 @@ using Nova68.Assembler;
 using Nova68.Basic;
 using Nova68.Core;
 using Nova68.Editor.Music;
+using SoundEffect = Nova68.Music.SoundEffect;
 
 namespace Nova68.Tests;
 
@@ -58,15 +59,15 @@ public class SoundEffectTests
             Assert.Equal(["Coin", "Boom"], back.Instruments.Select(i => i.Name));
             foreach (var (name, _, _, _, _) in SoundEffect.Ranges)
             {
-                Assert.Equal(coin.Get(name), SoundEffect.Of(back.Instruments[0]).Get(name));
-                Assert.Equal(boom.Get(name), SoundEffect.Of(back.Instruments[1]).Get(name));
+                Assert.Equal(coin.Get(name), SoundEffects.Of(back.Instruments[0]).Get(name));
+                Assert.Equal(boom.Get(name), SoundEffects.Of(back.Instruments[1]).Get(name));
             }
-            Assert.Equal("Noise", SoundEffect.Of(back.Instruments[1]).Wave);
+            Assert.Equal("Noise", SoundEffects.Of(back.Instruments[1]).Wave);
             Assert.DoesNotContain("\"Ticks\"", File.ReadAllText(path));
 
             // One made in the tracker: as near as it comes
             var plain = new TrackerInstrument { Name = "Plain", Wave = "Triangle", Decay = 300, Sustain = 0, Table = ["+12", "+11.5", "+11"] };
-            var near = SoundEffect.Of(plain);
+            var near = SoundEffects.Of(plain);
             Assert.Equal("Triangle", near.Wave);
             Assert.Equal(12, near.Pitch);
             Assert.Equal(-0.5, near.Slide);

@@ -1,3 +1,4 @@
+using SoundEffect = Nova68.Music.SoundEffect;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
@@ -63,7 +64,7 @@ public sealed class SoundEffectsWindow : Window
     }
 
     private int Index => _list.SelectedIndex;
-    private SoundEffect? Current => Index >= 0 && Index < _bank.Instruments.Count ? SoundEffect.Of(_bank.Instruments[Index]) : null;
+    private SoundEffect? Current => Index >= 0 && Index < _bank.Instruments.Count ? SoundEffects.Of(_bank.Instruments[Index]) : null;
 
     // ── The window ───────────────────────────────────────────────────
 

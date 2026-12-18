@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### The sound effect workshop in NovaOS
+
+- *Apps → Music → Sound Effects* (`HD/system/apps/sfx.s`): the editor's sound effect workshop as a NovaOS app, opening and saving the same sound banks. The kinds (1–8), the waves, Mutate (M), Undo, a slider for each of an effect's 18 numbers (heard when let go), Play (Space), New, Copy, Delete, its name, and the Basic lines that play it; New Bank, Open, Save and Save As in the file sheet; a bank dropped on its window opens.
+- The host's sound banks (`Nova68.Music.SoundBanks`, through `ITrackFiles`): HOST_SFXREAD (a bank as its effects' numbers, "N68X", `BNK_…`/`EFX_…` in `nova68.i`), HOST_SFXWRITE (an effect not changed written as the file had it: an instrument made in a tracker stays as it is), HOST_SFXSOUND (an effect as an .n68s, as TRACK SFX plays it) and HOST_SFXMAKE (a kind, or mutated, with the editor's own chance).
+- `SoundEffect` is in `Nova68.Music` now, its instrument made as JSON (`ToInstrumentJson`, `Of(JsonNode)`), so that the editor's workshop and NovaOS's make the same instruments; the editor's `SoundEffects.ToInstrument` and `Of` wrap it.
+
 ### Frames and animation in Paint
 
 - NovaOS's Paint draws pictures of frames, as Deluxe Paint IV's animations and the sprite editor's: an `.n68i` of frames (under each other) and a PNG whose name gives their size (`hero_W32_H48_B8.png`, cut row by row, as `SPRITE LOAD` reads it) open as frames, one shown and drawn on as if it were the whole picture (`pic` and `ph` are the frame, `sheet` all of them; `whole` and `parts` around what works on all: saving, exporting, printing, its colours renumbered, the spare page). **1** and **2** step through them, **4** plays them, ten a second; *Picture → Frames* has New Frame, Copy Frame, Delete Frame and the sheet cut into frames as tall as wide, of 8 to 64 rows, or one picture. Each step undone goes back to its own frame (`uframe`). The status line says which frame. An `.n68i` may hold up to 8192 rows of frames (a frame up to 512).

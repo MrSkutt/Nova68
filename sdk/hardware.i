@@ -500,6 +500,18 @@ HOST_MAPWRITE   equ     49              ; ARG0 = a path (.amosmap), ARG1 = an im
                                         ;   (what else a file there had in it kept), or an error
 MAP_HEADER      equ     140             ; (the image: the cells after so many bytes …)
 MAP_TILESET     equ     128             ; (… the tileset's path, at 12, at most so long)
+HOST_SFXREAD    equ     51              ; ARG0 = a sound bank (the sound effect workshop's .amostrk, as TRACK SFX
+                                        ;   reads it), "" a new one (a coin in it), ARG1 = a buffer, ARG2 = its
+                                        ;   size → its image's length (BNK_… in nova68.i; as much as fits), or
+                                        ;   ERR_NOT_SONG
+HOST_SFXWRITE   equ     52              ; ARG0 = a path (.amostrk), ARG1 = a bank's image → 0: saved (an effect read
+                                        ;   and not changed kept as the file had it, the rest of the song too)
+HOST_SFXSOUND   equ     53              ; ARG0 = a bank's image, ARG1 = an effect (from 0), ARG2 = a buffer, ARG3 =
+                                        ;   its size → it played once at C-4, as TRACK SFX plays it, as an
+                                        ;   .n68s's length (ROM_MUSICPLAY plays it)
+HOST_SFXMAKE    equ     54              ; ARG0 = an effect (EFX_SIZE), ARG1 = EFXK_…, ARG2 = a seed → 0: new numbers
+                                        ;   in it, as the editor's workshop makes them: an effect of the kind, or
+                                        ;   (EFXK_MUTATE) its own changed a little
 HOST_APPRELOAD  equ     50              ; ARG0 = a buffer, ARG1 = its size → 0, or the length of the path
                                         ;   of an app the host asks to be opened again, rebuilt (the
                                         ;   editor's Run), put in the buffer: NovaOS asks each frame

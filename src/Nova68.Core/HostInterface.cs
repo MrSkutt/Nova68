@@ -71,6 +71,10 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdMapRead = 48;    // Arg0 = a map (.amosmap), Arg1 = a buffer, Arg2 = its size → its image (MapImage), its length
     public const uint CmdAppReload = 50;  // Arg0 = a buffer, Arg1 = its size → 0, or an app to open again (AppToReload): its path's length
     public const uint CmdMapWrite = 49;   // Arg0 = a path (.amosmap), Arg1 = an image → 0: saved (the file's other fields kept)
+    public const uint CmdSfxRead = 51;    // Arg0 = a sound bank (.amostrk), "" a new one, Arg1 = a buffer, Arg2 = its size → its image's length (BNK_…; as much as fits), or an error
+    public const uint CmdSfxWrite = 52;   // Arg0 = a path (.amostrk), Arg1 = a bank's image → 0: saved (what else the file had kept)
+    public const uint CmdSfxSound = 53;   // Arg0 = a bank's image, Arg1 = an effect (from 0), Arg2 = a buffer, Arg3 = its size → it played once as an .n68s's length
+    public const uint CmdSfxMake = 54;    // Arg0 = an effect's block (EFX_SIZE), Arg1 = a kind (0 Coin … 7 Random, 8 its own changed a little), Arg2 = a seed → 0: its new numbers there
     public const uint CmdBuildInfo = 47;  // Arg0 = a buffer, Arg1 = its size → the host's build ("Nova 68 0.7.0 (5544f5e)") in it, its length
     public const uint CmdNetSize = 46;    // Arg0 = a connection's handle, Arg1 = columns, Arg2 = rows → 0: the terminal's size told (an SSH session's)
     public const uint CmdNetPut = 45;     // Arg0 = an FTP folder's address (NetUrlSize bytes: the folder's written back), Arg1 = a buffer, Arg2 = its size, Arg3 = a file on the drive → 1 being sent (NETDONE: the folder's page after it), or an error
@@ -672,6 +676,75 @@ public sealed class HostInterface : IDevice, IDisposable
         return Sent(full);
     }
 
+    // ── Sound banks: the sound effect workshop's (SoundBanks), as an image NovaOS's workshop edits ──
+
+    private const int SfxBlock = 128;
+
+    // A bank's image at an address: its length (0: not one, or not all in RAM)
+    private int SfxLength(uint address)
+    {
+        if (Tracks is null || address > _ram.Length - 64u) return 0;
+        var length = Tracks.BankLength(_ram.AsSpan((int)address, 64));
+        return length > 0 && length <= _ram.Length - address ? length : 0;
+    }
+
+    private int SfxRead(uint pathAddress, uint buffer, uint size)
+    {
+        if (Tracks is null) return ErrNotSong;
+        if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
+        if (buffer > _ram.Length || size > _ram.Length - buffer) return ErrBadArgument;
+        string? full = null;
+        if (path.Length > 0)
+        {
+            if (_root is null) return ErrNoDrive;
+            if (Resolve(path) is not { } f) return ErrAccess;
+            if (!System.IO.File.Exists(f)) return ErrNotFound;
+            full = f;
+        }
+        byte[] image;
+        try { image = Tracks.ReadBank(full); }
+        catch (Exception e) when (e is FormatException or InvalidDataException or System.Text.Json.JsonException or IOException) { return ErrNotSong; }
+        Array.Copy(image, 0, _ram, buffer, Math.Min(image.Length, (int)size));
+        Wrote(buffer, Math.Min(image.Length, (int)size));
+        return image.Length;
+    }
+
+    private int SfxWrite(uint pathAddress, uint imageAddress)
+    {
+        if (_root is null) return ErrNoDrive;
+        if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
+        if (Resolve(path) is not { } full) return ErrAccess;
+        if (ReadOnly(full)) return ErrAccess;
+        if (Directory.Exists(full)) return ErrExists;
+        if (!Directory.Exists(Path.GetDirectoryName(full))) return ErrNotFound;
+        if (SfxLength(imageAddress) is var length && length == 0) return ErrBadArgument;
+        try { Tracks!.WriteBank(_ram.AsSpan((int)imageAddress, length), full); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ErrIo; }
+        catch (Exception e) when (e is FormatException or System.Text.Json.JsonException) { return ErrBadArgument; }
+        return Sent(full);
+    }
+
+    private int SfxSound(uint imageAddress, uint effect, uint buffer, uint size)
+    {
+        if (buffer > _ram.Length || size > _ram.Length - buffer) return ErrBadArgument;
+        if (SfxLength(imageAddress) is var length && length == 0) return ErrBadArgument;
+        byte[] song;
+        try { song = Tracks!.BankSound(_ram.AsSpan((int)imageAddress, length), (int)effect); }
+        catch (Exception e) when (e is FormatException or ArgumentException or InvalidDataException or NotSupportedException or System.Text.Json.JsonException) { return ErrNotSong; }
+        Array.Copy(song, 0, _ram, buffer, Math.Min(song.Length, (int)size));
+        Wrote(buffer, Math.Min(song.Length, (int)size));
+        return song.Length;
+    }
+
+    private int SfxMake(uint block, uint kind, uint seed)
+    {
+        if (Tracks is null) return ErrNotSong;
+        if (block > _ram.Length - (uint)SfxBlock) return ErrBadArgument;
+        Tracks.MakeEffect(_ram.AsSpan((int)block, SfxBlock), (int)kind, (int)seed);
+        Wrote(block, SfxBlock);
+        return 0;
+    }
+
     private int TrackRead(uint pathAddress, uint buffer, uint size)
     {
         if (Tracks is null) return ErrNotSong;
@@ -937,7 +1010,7 @@ public sealed class HostInterface : IDevice, IDisposable
     private int Execute(uint command)
     {
         // what changes files: the folders listed are listed again
-        if (command is CmdMakeDir or CmdRename or CmdCopy or CmdDelete or CmdBuild or CmdTrackWrite or CmdArcExtract or CmdArcCreate or CmdNetSave or CmdPrnEnd or CmdMapWrite
+        if (command is CmdMakeDir or CmdRename or CmdCopy or CmdDelete or CmdBuild or CmdTrackWrite or CmdArcExtract or CmdArcCreate or CmdNetSave or CmdPrnEnd or CmdMapWrite or CmdSfxWrite
             || command == CmdWrite && Link(_arg0) is null
             || command == CmdOpen && _arg1 != 0 && !IsLinkAddress(_arg0))
         {
@@ -958,6 +1031,10 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdAppReload => AppReload(_arg0, _arg1),
                 CmdMapRead => MapRead(_arg0, _arg1, _arg2),
                 CmdMapWrite => MapWrite(_arg0, _arg1),
+                CmdSfxRead => SfxRead(_arg0, _arg1, _arg2),
+                CmdSfxWrite => SfxWrite(_arg0, _arg1),
+                CmdSfxSound => SfxSound(_arg0, _arg1, _arg2, _arg3),
+                CmdSfxMake => SfxMake(_arg0, _arg1, _arg2),
                 CmdDirEntry => DirEntry(_arg0, (int)_arg1, _arg2),
                 CmdSetDir => SetDir(_arg0),
                 CmdDirInfo => DirInfo(_arg0, (int)_arg1, _arg2),
