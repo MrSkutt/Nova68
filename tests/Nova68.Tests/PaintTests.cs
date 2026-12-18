@@ -158,6 +158,122 @@ public class PaintTests
         finally { Directory.Delete(dir, true); }
     }
 
+    private static readonly Lazy<IReadOnlyDictionary<string, long>> Nova = new(() =>
+    {
+        var options = new Nova68.Assembler.AssemblerOptions();
+        options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
+        return Nova68.Assembler.M68kAssembler.AssembleFile(Path.Combine(Root(), "HD", "system", "novaos.s"), options).Symbols;
+    });
+
+    [Fact]
+    public void A_sprite_sheet_opens_as_frames_drawn_one_at_a_time_played_added_cut_and_saved()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-os-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));
+        foreach (var f in new[] { "novaos.n68", "icons.bin" }) File.Copy(Path.Combine(Root(), "HD", "system", f), Path.Combine(dir, "system", f));
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "paint.app"), Path.Combine(dir, "system", "apps", "paint.app"));
+        // A sheet of 2 × 2 cells of 16 × 16, three of them frames (as its name says): red, green, blue
+        uint[] colours = [0xFFFF0000, 0xFF00FF00, 0xFF0000FF, 0xFFFFFFFF];
+        var sheet = new uint[32 * 32];
+        for (var y = 0; y < 32; y++) for (var x = 0; x < 32; x++) sheet[y * 32 + x] = colours[y / 16 * 2 + x / 16];
+        File.WriteAllBytes(Path.Combine(dir, "hero_W16_H16_B3.png"), Nova68.Editor.Graphics.PngWriter.Encode(32, 32, sheet));
+        try
+        {
+            using var m = new Machine();
+            uint app = 0;
+            m.Host.AppLoaded += (_, a) => { if (app == 0) app = a; };
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.BootPath = "system/apps/paint.app";
+            m.Reset();
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            Frames(90);
+            uint At(string n) => app + (uint)Symbols.Value[n];
+            int Word(string n) => m.Bus.Read16(At(n));
+            byte Pixel(int x, int y) => m.Bus.Read8(m.Bus.Read32(At("pic")) + (uint)(y * Word("pw") + x));
+            void Type(string t) { m.Input.Text(t); Frames(6); }
+            void Keys(params int[] keys)
+            {
+                foreach (var k in keys) { m.Input.KeyDown(k); Frames(2); }
+                foreach (var k in keys.Reverse()) m.Input.KeyUp(k);
+                Frames(20);
+            }
+            void Click(int x, int y) { m.Input.MouseMove(x, y); Frames(20); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(10); }
+            // Picture → Frames → an item (its place, the lines above it)
+            void FramesMenu(int item, int lines)
+            {
+                int x = m.Bus.Read16(0x100000 + (uint)Nova.Value["menu_x"] + (uint)Nova.Value["APP_SLOT"] * 2);
+                int bar = (int)Nova.Value["MENU_H"];
+                Click(x + 4, 8);
+                m.Input.MouseMove(x + 30, bar + 3 + 18 * 17 + 3 * 7 + 8); Frames(20);
+                int left = m.Bus.Read16(0x100000 + (uint)Nova.Value["sub_left"]), top = m.Bus.Read16(0x100000 + (uint)Nova.Value["sub_top"]);
+                Click(left + 30, top + 3 + item * 17 + lines * 7 + 8);
+            }
+            const byte Red = 76 + 150, Green = 76 + 25, Blue = 76 + 4, White = 255;
+
+            Keys(0xE3, 0x12);                                   // Cmd+O, "hero", Return
+            Type("hero");
+            m.Input.KeyDown(0x28); Frames(2); m.Input.KeyUp(0x28); Frames(60);
+            Assert.Equal((16, 16, 3, 0), (Word("pw"), Word("ph"), Word("frames"), Word("frame")));
+            Assert.Equal(Red, Pixel(3, 3));
+            Type("2");                                          // 2: the next …
+            Assert.Equal((1, Green), (Word("frame"), Pixel(3, 3)));
+            Type("2");
+            Assert.Equal(Blue, Pixel(3, 3));
+            Type("2");                                          // … round to the first; 1: the one before
+            Assert.Equal((0, Red), (Word("frame"), Pixel(15, 15)));
+            Type("1");
+            Assert.Equal((2, Blue), (Word("frame"), Pixel(3, 3)));
+
+            // Drawn on, one frame; undone from another: back on its own
+            var (top, left) = NovaOSTests.FrontOrigin(m);
+            int vx = Word("view_x"), vy = Word("view_y"), zs = Word("zs");
+            m.Bus.Write16(At("colour"), White);
+            Type("p");
+            Click(left + vx + (5 << zs) + (1 << zs) / 2, top + vy + (5 << zs) + (1 << zs) / 2);
+            Assert.Equal(White, Pixel(5, 5));
+            Type("1");
+            Assert.Equal((1, Green), (Word("frame"), Pixel(5, 5)));
+            Keys(0xE3, 0x1D);                                   // Cmd+Z: frame 3 shown, its pixel blue again
+            Assert.Equal((2, Blue), (Word("frame"), Pixel(5, 5)));
+
+            Type("4");                                          // 4: played
+            Assert.Equal(1, Word("playing"));
+            var seen = new HashSet<int>();
+            for (var i = 0; i < 40; i++) { Frames(1); seen.Add(Word("frame")); }
+            Assert.Equal(3, seen.Count);
+            Type("4");
+            Assert.Equal(0, Word("playing"));
+
+            // Frames: a copy after this one, one taken away, an empty one
+            while (Word("frame") != 2) Type("2");
+            FramesMenu(4, 1);                                   // Copy Frame
+            Assert.Equal((4, 3, Blue), (Word("frames"), Word("frame"), Pixel(3, 3)));
+            FramesMenu(5, 1);                                   // Delete Frame
+            Assert.Equal((3, 2), (Word("frames"), Word("frame")));
+            FramesMenu(3, 1);                                   // New Frame: see-through
+            Assert.Equal((4, 3, 0), (Word("frames"), Word("frame"), Pixel(3, 3)));
+            FramesMenu(13, 2);                                  // One Picture: 16 × 64
+            Assert.Equal((1, 64), (Word("frames"), Word("ph")));
+            Assert.Equal((Red, Green, Blue), (Pixel(3, 3), Pixel(3, 19), Pixel(3, 35)));
+            FramesMenu(6, 2);                                   // Frames as Tall as Wide: 4 again
+            Assert.Equal((4, 16, 0), (Word("frames"), Word("ph"), Word("frame")));
+
+            Type("2"); Type("j");                               // J: the spare page, a frame's size; J: back on frame 2
+            Assert.Equal((16, 16, 1), (Word("pw"), Word("ph"), Word("frames")));
+            Type("j");
+            Assert.Equal((4, 1, Green), (Word("frames"), Word("frame"), Pixel(3, 3)));
+
+            Keys(0xE3, 0x16);                                   // Cmd+S: the PNG, its frames under each other
+            Frames(30);
+            var png = Nova68.Basic.Png.Decode(File.ReadAllBytes(Path.Combine(dir, "hero_W16_H16_B3.png")));
+            Assert.Equal((16, 64), (png.Width, png.Height));
+            Assert.Equal([0xFFFF0000, 0xFF00FF00, 0xFF0000FF], new[] { 3, 19, 35 }.Select(y => png.Pixels[y * 16 + 3]));
+            Assert.Equal(0u, png.Pixels[51 * 16 + 3] >> 24);                // (the new one see-through)
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     [Fact]
     public void Polygons_curves_text_the_mirror_and_the_grid_draw_where_they_should()
     {
