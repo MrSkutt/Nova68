@@ -151,6 +151,7 @@ public sealed partial class MainWindow : Window
         {
             UpdatePosition();
             UpdateTitle();
+            _outline.Refresh();
         };
 
         _messages.Chosen += tag =>
@@ -176,10 +177,28 @@ public sealed partial class MainWindow : Window
         var splitter = _splitter;
         _tabs.Classes.Add("docs");
         var messages = _messages.View;
-        Grid.SetRow(_tabs, 0);
+
+        // The files' tabs, and the outline beside them
+        _outlineGrid.ColumnDefinitions = new ColumnDefinitions("*,0,0");
+        Grid.SetColumn(_tabs, 0);
+        Grid.SetColumn(_outlineSplitter, 1);
+        Grid.SetColumn(_outline, 2);
+        _outlineGrid.Children.AddRange([_tabs, _outlineSplitter, _outline]);
+        _outline.Source = () => Active is { } doc ? (doc.Editor.Document.Text, doc.Basic, doc.Editor.TextArea.Caret.Line) : null;
+        _outline.Chosen += line =>
+        {
+            if (Active is not { } doc) return;
+            if (doc.Editor.TextArea.Caret.Line != line) _wayBack.Push((doc.Path, doc, doc.Editor.CaretOffset));
+            GoTo(doc, line);
+        };
+        _outline.Left += () => Active?.Editor.TextArea.Focus();
+        _outline.CloseRequested += () => ShowOutline(false);
+        ShowOutline(_settings.ShowOutline);
+
+        Grid.SetRow(_outlineGrid, 0);
         Grid.SetRow(splitter, 1);
         Grid.SetRow(messages, 2);
-        code.Children.AddRange([_tabs, splitter, messages]);
+        code.Children.AddRange([_outlineGrid, splitter, messages]);
 
         var editing = new DockPanel();
         DockPanel.SetDock(_debug, Dock.Right);
@@ -210,6 +229,40 @@ public sealed partial class MainWindow : Window
     }
 
     private readonly GridSplitter _projectSplitter = new() { ResizeDirection = GridResizeDirection.Columns };
+
+    // ── The outline beside the code ──
+
+    private readonly OutlinePanel _outline = new();
+    private readonly Grid _outlineGrid = new();
+    private readonly GridSplitter _outlineSplitter = new() { ResizeDirection = GridResizeDirection.Columns };
+    private MenuItem? _outlineItem;
+
+    /// <summary>View → Outline (Cmd+7): the outline beside the code shown, its filter to type in, or hidden.</summary>
+    private void ToggleOutline()
+    {
+        var show = !_outline.IsVisible;
+        ShowOutline(show);
+        if (show) Dispatcher.UIThread.Post(_outline.FocusFilter);
+        else Active?.Editor.TextArea.Focus();
+    }
+
+    private void ShowOutline(bool show)
+    {
+        if (!show && _outline.IsVisible && _outlineGrid.ColumnDefinitions[2].ActualWidth > 0)
+            _settings.OutlineWidth = _outlineGrid.ColumnDefinitions[2].ActualWidth;
+        _outline.IsVisible = show;
+        _outlineSplitter.IsVisible = show;
+        _outlineGrid.ColumnDefinitions[1].Width = new GridLength(show ? 5 : 0);
+        _outlineGrid.ColumnDefinitions[2].Width = new GridLength(show ? Math.Clamp(_settings.OutlineWidth, 120, 600) : 0);
+        _settings.ShowOutline = show;
+        if (_outlineItem is { } item)
+        {
+            item.IsChecked = show;
+            if (Mac) SyncNative(item);
+        }
+        _outline.Refresh();
+    }
+
     // A splitter drawn as a line of the theme's border colour across its middle (the rest of it still takes the pointer)
     private static IBrush SplitterLine(Color colour, bool across) => new LinearGradientBrush
     {
@@ -585,7 +638,7 @@ public sealed partial class MainWindow : Window
                 new MenuItem
                 {
                     Header = "_View",
-                    Items = { ThemeMenu(), new Separator(), Item("_CRT Settings…", ShowCrtSettings) },
+                    Items = { OutlineItem(), new Separator(), ThemeMenu(), new Separator(), Item("_CRT Settings…", ShowCrtSettings) },
                 },
                 new MenuItem
                 {
@@ -732,6 +785,7 @@ public sealed partial class MainWindow : Window
               {cmd}+D             duplicate the line or the selection
               {cmd}+L             go to a line
               {cmd}+Shift+L       go to a label (letters choose)
+              {cmd}+7             the outline beside the code: show (its filter) / hide
               {cmd}+click, F12     where the name is made
               {cmd}+[             back from there
               Shift+F12          where the name is used
@@ -748,9 +802,12 @@ public sealed partial class MainWindow : Window
 
             Debugging
               F9                 a breakpoint on the line
+              Shift+F9           watch writes to an address
+              Alt+F9             stop when a condition holds, a value changes
               F6                 pause
               F11 / F10          step / step over a call
               F8                 run one frame
+              Shift+F11 / F8     step back an instruction / a frame
               {cmd}+Shift+P       the sprites and the palette
               {cmd}+Shift+J       the sound effects
 
@@ -783,6 +840,14 @@ public sealed partial class MainWindow : Window
             from AMOS Like Basic. The editor's code font is JetBrains Mono (SIL Open Font License).
             """;
         if (await Dialogs.Ask(this, "About Nova 68", text, "Close", "On GitHub") == 1) await OpenUrl(GitHub);
+    }
+
+    private MenuItem OutlineItem()
+    {
+        var item = Item("_Outline", ToggleOutline, Key.D7, _cmd);
+        item.ToggleType = MenuItemToggleType.CheckBox;
+        item.IsChecked = _settings.ShowOutline;
+        return _outlineItem = item;
     }
 
     private MenuItem ThemeMenu()
@@ -826,6 +891,7 @@ public sealed partial class MainWindow : Window
         _tabs.Background = Palette.Brush(t.WindowBg);
         _splitter.Background = SplitterLine(Palette.Border, across: true);
         _projectSplitter.Background = SplitterLine(Palette.Border, across: false);
+        _outlineSplitter.Background = SplitterLine(Palette.Border, across: false);
         _messages.ApplyTheme();
         _statusBar.Background = Palette.Brush(Palette.StatusBg);
         _stateHint.Foreground = Palette.Brush(Palette.Mix(Palette.StatusText, Palette.StatusBg, 0.3));
@@ -958,8 +1024,13 @@ public sealed partial class MainWindow : Window
             }
             doc.Version++;
             CheckSoon(doc);
+            if (doc == Active) _outline.TextChanged();
         };
-        editor.TextArea.Caret.PositionChanged += (_, _) => UpdatePosition();
+        editor.TextArea.Caret.PositionChanged += (_, _) =>
+        {
+            UpdatePosition();
+            if (doc == Active) _outline.Follow(editor.TextArea.Caret.Line);
+        };
         editor.TextArea.SelectionChanged += (_, _) => UpdatePosition();
         editor.TextArea.TextView.BackgroundRenderers.Add(doc.Warnings);
 
@@ -1221,6 +1292,7 @@ public sealed partial class MainWindow : Window
         _settings.Height = Height;
         _settings.ProjectFolder = _project.Folder;
         if (_project.Folder is not null) _settings.ProjectWidth = _projectGrid.ColumnDefinitions[0].ActualWidth;
+        if (_outline.IsVisible && _outlineGrid.ColumnDefinitions[2].ActualWidth > 0) _settings.OutlineWidth = _outlineGrid.ColumnDefinitions[2].ActualWidth;
         _settings.Save();
         _machine.Dispose();
         Close();

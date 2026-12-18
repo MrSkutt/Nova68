@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### The outline beside the code
+
+- *View → Outline* (Cmd+7): beside the code, the file's headings and under them its labels, macros and constants (in Basic its PROCs, FUNCTIONs and labels). A heading is a comment with a rule round it (`; ── Drawing ──`) or a line between two rules (`; ════`). A click goes to one; it follows the caret, the routine it is in marked with its locals under it; its filter finds names, locals with their routine. Read again a moment after typing stops; shown or hidden, and its width, kept (`Navigation.Outline`, `Navigation.Headings`, `OutlinePanel`).
+
 ### Stop When: wherever a condition comes to hold, or a value changes
 
 - *Debug → Stop When…* (Alt+F9): the machine stops wherever a condition comes to hold (`d0 = 1232`, `(score).l > 99`), right after the instruction that made it so; the line is marked and the messages name it (`d0 = 1232: made so by line 214 of game.s`). F5 goes on to the next time it becomes so. Tested in the program's code, or (ticked) in the ROM's routines and interrupts too; *Never* ends it. It is kept for the next run.

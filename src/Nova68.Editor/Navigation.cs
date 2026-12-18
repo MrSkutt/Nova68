@@ -71,6 +71,110 @@ public static partial class Navigation
         return list;
     }
 
+    // ── The outline beside the code ──
+
+    /// <summary>A line of the outline: a heading, or a name the text makes (<see cref="Symbol"/>'s kinds), on
+    /// <see cref="Line"/> (from 1), <see cref="Depth"/> in from the left; a local's routine in
+    /// <see cref="Owner"/> when it is shown away from it (filtered).</summary>
+    public sealed record Entry(string Name, string Kind, int Line, int Depth, string? Owner = null);
+
+    // A comment's rule: ── ══ ━━ -- == ** (two or more)
+    private const string Rule = @"[─═━=*\-]";
+
+    // ; ── A heading ─────   (or with -, =, *; a rule after it, or a line's of ─ ═ ━ before it)
+    [GeneratedRegex(@"^\s*(?:;+|\*)\s*(?<a>" + Rule + @"{2,})\s*(?<t>[^─═━=*\-\s].*?)\s*(?<b>" + Rule + @"{2,})?\s*$")]
+    private static partial Regex HeadingLine();
+
+    // ; ══════   alone: a banner's rule, a heading between two of them
+    [GeneratedRegex(@"^\s*(?:;+|\*)\s*" + Rule + @"{4,}\s*$")]
+    private static partial Regex RuleLine();
+
+    [GeneratedRegex(@"^\s*(?:;+|\*)\s*(?<t>\S.*?)\s*$")]
+    private static partial Regex CommentLine();
+
+    /// <summary>The text's headings: a comment with a rule round it (<c>; ── Drawing ──</c>) or a line between two
+    /// rules (<c>; ════</c>, <c>; The main loop</c>, <c>; ════</c>), each on the line its name is on.</summary>
+    public static List<Symbol> Headings(string text)
+    {
+        var list = new List<Symbol>();
+        var lines = text.Split('\n');
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var line = lines[i].TrimEnd('\r');
+            if (RuleLine().IsMatch(line))
+            {
+                if (i + 2 < lines.Length && RuleLine().IsMatch(lines[i + 2].TrimEnd('\r')) && !RuleLine().IsMatch(lines[i + 1].TrimEnd('\r'))
+                    && CommentLine().Match(lines[i + 1].TrimEnd('\r')) is { Success: true } banner)
+                {
+                    list.Add(new Symbol(banner.Groups["t"].Value, "heading", i + 2));
+                    i += 2;
+                }
+                continue;
+            }
+            if (HeadingLine().Match(line) is { Success: true } h
+                && (h.Groups["b"].Success || h.Groups["a"].Value.IndexOfAny(['─', '═', '━']) >= 0))
+                list.Add(new Symbol(h.Groups["t"].Value, "heading", i + 1));
+        }
+        return list;
+    }
+
+    /// <summary>
+    /// The outline of a text: its headings, and under them the names it makes in their order; a routine's locals
+    /// under it, those of the routine that <paramref name="caretLine"/> is in only. With a
+    /// <paramref name="filter"/>: those whose name has it in it, locals too (with their routine), not under
+    /// headings.
+    /// </summary>
+    public static List<Entry> Outline(string text, bool basic, int caretLine, string? filter = null)
+    {
+        var symbols = Symbols(text, basic);
+        var headings = Headings(text);
+        var owners = new Dictionary<Symbol, Symbol?>();
+        Symbol? label = null;
+        foreach (var s in symbols)
+        {
+            if (s.Kind == "label") label = s;
+            else if (s.Kind == "local") owners[s] = label;
+        }
+        var list = new List<Entry>();
+        if (!string.IsNullOrWhiteSpace(filter))
+        {
+            var f = filter.Trim();
+            foreach (var s in headings.Concat(symbols).OrderBy(s => s.Line))
+                if (s.Name.Contains(f, StringComparison.OrdinalIgnoreCase))
+                    list.Add(new Entry(s.Name, s.Kind, s.Line, 0, s.Kind == "local" ? owners[s]?.Name : null));
+            return list;
+        }
+        var open = symbols.LastOrDefault(s => s.Kind == "label" && s.Line <= caretLine);
+        var under = 0;
+        int hi = 0, si = 0;
+        while (hi < headings.Count || si < symbols.Count)
+        {
+            if (hi < headings.Count && (si >= symbols.Count || headings[hi].Line <= symbols[si].Line))
+            {
+                var h = headings[hi++];
+                list.Add(new Entry(h.Name, h.Kind, h.Line, 0));
+                under = 1;
+                continue;
+            }
+            var s = symbols[si++];
+            if (s.Kind == "local")
+            {
+                if (open is not null && owners[s] == open) list.Add(new Entry(s.Name, s.Kind, s.Line, under + 1));
+                continue;
+            }
+            list.Add(new Entry(s.Name, s.Kind, s.Line, under));
+        }
+        return list;
+    }
+
+    /// <summary>The entry of an outline the caret's line is in: the last one at or before it, or −1.</summary>
+    public static int EntryAt(IReadOnlyList<Entry> outline, int line)
+    {
+        var at = -1;
+        for (var i = 0; i < outline.Count && outline[i].Line <= line; i++) at = i;
+        return at;
+    }
+
     /// <summary>The name at <paramref name="offset"/> in the text (a local label with its dot; in Basic
     /// with its $ or %), or null.</summary>
     public static string? WordAt(string text, int offset, bool basic)

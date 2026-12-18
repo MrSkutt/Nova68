@@ -104,4 +104,74 @@ name:   dc.b    "x",0
         Assert.Equal(8, Navigation.Definition("show", basic, true, 4, null, [])!.Symbol.Line);
         Assert.Equal(2, Navigation.Definition("AGAIN", basic, true, 4, null, [])!.Symbol.Line);
     }
+
+    // ── The outline beside the code ──
+
+    private const string Sectioned = """
+        ; Game: a program
+        ;
+        WIDTH   equ     640
+
+        ; ── Starting ──────────────────────
+        start:  bsr     clear
+        .loop:  bra.s   .loop
+
+        ; ════════════════════════════════
+        ; The screen
+        ; ════════════════════════════════
+        clear:  moveq   #0,d0
+        .loop:  dbf     d0,.loop
+        .done:  rts
+        ; -- not a heading
+        ;---------------------------------
+        draw:   rts
+        """;
+
+    [Fact]
+    public void The_outline_has_the_headings_and_the_names_under_them()
+    {
+        Assert.Equal([("Starting", 5), ("The screen", 10)], Navigation.Headings(Sectioned).Select(h => (h.Name, h.Line)));
+        var outline = Navigation.Outline(Sectioned, basic: false, caretLine: 1);
+        Assert.Equal(
+            [("WIDTH", "constant", 0), ("Starting", "heading", 0), ("start", "label", 1), ("The screen", "heading", 0),
+             ("clear", "label", 1), ("draw", "label", 1)],
+            outline.Select(e => (e.Name, e.Kind, e.Depth)));
+    }
+
+    [Fact]
+    public void The_routine_the_caret_is_in_shows_its_locals()
+    {
+        var outline = Navigation.Outline(Sectioned, basic: false, caretLine: 14);     // (in clear)
+        Assert.Equal(["WIDTH", "Starting", "start", "The screen", "clear", ".loop", ".done", "draw"], outline.Select(e => e.Name));
+        Assert.Equal(2, outline[5].Depth);
+        Assert.Equal(".done", outline[Navigation.EntryAt(outline, 15)].Name);
+        Assert.Equal("clear", outline[Navigation.EntryAt(outline, 12)].Name);
+        Assert.Equal("The screen", outline[Navigation.EntryAt(outline, 11)].Name);
+        Assert.Equal(-1, Navigation.EntryAt(outline, 2));
+        Assert.Equal(".loop", Navigation.Outline(Sectioned, false, 7)[3].Name);   // (start's own)
+    }
+
+    [Fact]
+    public void A_filter_finds_names_and_locals_with_their_routine()
+    {
+        var found = Navigation.Outline(Sectioned, basic: false, caretLine: 1, filter: " LOO ");
+        Assert.Equal([(".loop", "start", 7), (".loop", "clear", 13)], found.Select(e => (e.Name, e.Owner, e.Line)));
+        Assert.Equal(["The screen"], Navigation.Outline(Sectioned, false, 1, "screen").Select(e => e.Name));
+    }
+
+    [Fact]
+    public void A_basic_programs_outline_has_its_procs_and_headings()
+    {
+        const string basic = """
+            ; ── Setup ──
+            CLS
+            again:
+            PROC show
+            ENDPROC
+            FUNCTION twice(x)
+            END FUNCTION
+            """;
+        Assert.Equal([("Setup", 0), ("again", 1), ("show", 1), ("twice", 1)],
+            Navigation.Outline(basic, basic: true, caretLine: 1).Select(e => (e.Name, e.Depth)));
+    }
 }
