@@ -34,6 +34,8 @@ dotnet run --project src/Nova68.Editor
 
 The editor is where you write and run programs. **File → New** starts an assembler program, **File → New Basic Program** a Basic program, and **File → Open Example** opens the examples.
 
+With no file open, the editor shows its **start page**, in a tab of its own: a new assembler or Basic program or app, a file or a folder opened, the machine started with NovaOS, the files and project folders opened last (a click opens one again), the examples (a click opens one), the manual, the keyboard shortcuts, and a tip. A file opened or made takes its place, and it comes back when the last file is closed; **Help → Start Page** shows it beside the files, and Cmd+W closes it there.
+
 | Key | Does |
 |---|---|
 | F5 (Cmd+R) | Saves, builds and runs the program in the machine's own window; continues when it has stopped |
@@ -66,7 +68,7 @@ NovaOS's editor's keys, which are Devpac's, work here too, so the fingers are th
 
 ### The Help menu
 
-**Help** has this manual (the PDF beside Nova 68, or the one on GitHub), the manual online chapter by chapter, help on the word at the caret (F1), all the keyboard shortcuts, links to Nova 68 on GitHub, to the releases and to reporting a problem, and **About Nova 68**.
+**Help** has the start page, this manual (the PDF beside Nova 68, or the one on GitHub), the manual online chapter by chapter, help on the word at the caret (F1), all the keyboard shortcuts, links to Nova 68 on GitHub, to the releases and to reporting a problem, and **About Nova 68**.
 
 ### The debugger
 

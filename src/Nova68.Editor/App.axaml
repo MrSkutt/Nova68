@@ -79,6 +79,36 @@
             <Setter Property="Foreground" Value="{DynamicResource ChipForeground}" />
         </Style>
 
+        <!-- The start page's rows: the editor's colours, a colour under one only when the pointer is on it -->
+        <Style Selector="Button.startlink">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="10,6" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        </Style>
+        <Style Selector="Button.startlink:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource StartHover}" />
+        </Style>
+        <Style Selector="Button.startlink:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource StartPressed}" />
+        </Style>
+        <Style Selector="Button.startchip">
+            <Setter Property="Background" Value="{DynamicResource StartChipBackground}" />
+            <Setter Property="Foreground" Value="{DynamicResource StartChipForeground}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="10,4" />
+            <Setter Property="FontSize" Value="12.5" />
+        </Style>
+        <Style Selector="Button.startchip:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource StartChipHover}" />
+            <Setter Property="Foreground" Value="{DynamicResource StartChipForeground}" />
+        </Style>
+        <Style Selector="Button.startchip:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource StartChipPressed}" />
+            <Setter Property="Foreground" Value="{DynamicResource StartChipForeground}" />
+        </Style>
+
         <!-- The files' tabs: low, the one chosen as the editor under it -->
         <Style Selector="TabControl.docs">
             <Setter Property="Padding" Value="0" />
