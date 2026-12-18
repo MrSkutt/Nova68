@@ -44,13 +44,24 @@ public class IrcTests
                 Key(0x28);
                 Frames(6);
             }
+            // The text in the app's memory, waited for up to two seconds of the machine's time: what the server says
+            // comes in as the computer gets it, later on a busy one (a test runner)
             bool Shows(string text)
             {
-                var ram = m.Bus.Ram;
                 var key = Encoding.UTF8.GetBytes(text);
-                for (var i = 0x100000; i < ram.Length - key.Length; i++)
-                    if (ram[i] == key[0] && ram.AsSpan(i, key.Length).SequenceEqual(key)) return true;
-                return false;
+                bool There()
+                {
+                    var ram = m.Bus.Ram;
+                    for (var i = 0x100000; i < ram.Length - key.Length; i++)
+                        if (ram[i] == key[0] && ram.AsSpan(i, key.Length).SequenceEqual(key)) return true;
+                    return false;
+                }
+                for (var i = 0; i < 120; i++)
+                {
+                    if (There()) return true;
+                    Frames(1);
+                }
+                return There();
             }
             Frames(60);
             Assert.True(Shows("IRC > Connect to IRCnet (or Libera.Chat)"));              // its welcome
