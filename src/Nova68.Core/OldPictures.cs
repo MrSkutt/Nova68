@@ -204,7 +204,11 @@ public static class OldPictures
     }
 
     // DEGAS Elite's colour animation (32 bytes at its end, if it has them): 4 channels' left and
-    // right colours, direction (0 left, 1 off, 2 right) and 128 − its delay in 1/60 s
+    // right colours, direction (0 left, 1 off, 2 right) and 128 − its delay in 1/60 s. Right is
+    // Deluxe Paint's forward: the colours move to the right along DEGAS's palette, to higher numbers.
+    // Tom Hudson's own Magic Mountain (he wrote DEGAS) bears it out: its waterfalls are colours 9–15
+    // going down, cycled right, and so they fall (read the other way, as an ILBM made of it has them,
+    // they would climb)
     private static IReadOnlyList<CycleRange> DegasRanges(byte[] b, int at)
     {
         if (at < 34 || at + 32 > b.Length) return [];
