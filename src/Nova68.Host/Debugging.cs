@@ -10,6 +10,8 @@ namespace Nova68.Host;
 
 /// <summary>From the editor to the machine.</summary>
 /// <param name="Cmd">breakpoints, continue, pause, step, stepOver, stepFrame, stepBack, stepBackFrame, reset, memory, video,
+/// stopWhen (Data = a BreakCondition, its names written out, null none: the machine stops wherever it comes to hold,
+/// tested before each instruction from Address for Length bytes, Length 0 everywhere),
 /// profile (Address = the code's start, Length = its size; 0 stops), find (Data = the bytes as hex: found from Address on,
 /// the RAM's end on to the ROM, then from the start again), variables (a Basic program's, Data
 /// = them as JSON, BasicVariable's, their addresses where it is loaded), array (Data = one of them), call (a test
@@ -29,7 +31,8 @@ public sealed record DebugBreak(uint Address, string? When, int From);
 /// <param name="Event">running, stopped, memory, video, profile (twice a second while profiling), found (find's: at Address;
 /// Reason "none" if nowhere), variables
 /// (Data = WatchValue's as JSON), array (Reason = its name, Data = a WatchArray as JSON, or null before DIM)</param>
-/// <param name="Reason">For stopped: start, pause, breakpoint (one with a condition or a count: Data = the times it has held), step,
+/// <param name="Reason">For stopped: start, pause, breakpoint (one with a condition or a count: Data = the times it has held),
+/// condition (Stop When's came to hold: Address = the instruction that made it, Data = it), step,
 /// frame, back, backFrame, reset; loaded (an app, at Address, its path in Data);
 /// call (a routine set up to be called, as its test gives it), returned (back from it).
 /// For notBack: why it did not go back.</param>
@@ -280,6 +283,13 @@ public sealed class MachineDebugger(Machine machine, DebugLink link)
             case "memory":
                 link.Send(new DebugEvent("memory", Address: cmd.Address, Data: Convert.ToHexString(Peek(cmd.Address, Math.Clamp(cmd.Length, 0, 65536)))));
                 break;
+            case "stopWhen":
+            {
+                // stopWhen's answer: none, set, holds (it holds now: it stops when it comes to hold again), or why not
+                var (answer, text) = SetStopWhen(cmd.Data, cmd.Address, cmd.Length);
+                link.Send(new DebugEvent("stopWhen", answer, Data: text));
+                break;
+            }
             case "find" when cmd.Data is not null:
             {
                 var at = Find(Convert.FromHexString(cmd.Data), cmd.Address);
@@ -401,6 +411,13 @@ public sealed class MachineDebugger(Machine machine, DebugLink link)
             link.Send(new DebugEvent("stopped", "loaded", State(), app.Address, app.Path));
             return;
         }
+        if (machine.LastCondition is { } held)
+        {
+            // Stop When's condition came to hold: the instruction that made it (Address), it (Data)
+            machine.LastCondition = null;
+            link.Send(new DebugEvent("stopped", "condition", State(), held.By, _stopWhen));
+            return;
+        }
         if (machine.LastWatch is { } watched)
         {
             // the memory watched written: where (Address), and the instruction, its size and what it wrote
@@ -441,13 +458,32 @@ public sealed class MachineDebugger(Machine machine, DebugLink link)
     // Stopped at a breakpoint that is to stop only when its condition holds (and from its nth time): not now
     private bool PassedOn()
     {
-        if (_loaded is not null || machine.LastWatch is not null) return false;
+        if (_loaded is not null || machine.LastWatch is not null || machine.LastCondition is not null) return false;
         var pc = machine.Cpu[CpuRegister.PC];
         if (_temporary == pc || (_calling && pc == RoutineRunner.Landing)) return false;
         if (!_conditional.TryGetValue(pc, out var c)) return false;
         if (c.When is { } when && !when.Holds(RegisterNamed, Peek)) return true;
         c.Hits++;
         return c.Hits < c.Spec.From;
+    }
+
+    private string? _stopWhen;                                  // Stop When's condition, as it was sent
+
+    // Stop When: its condition (null: none) tested by the CPU before each instruction in its code → none, set or
+    // holds, and the condition
+    private (string Answer, string? Text) SetStopWhen(string? text, uint from, int length)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            _stopWhen = null;
+            machine.Cpu.SetCondition(null);
+            return ("none", null);
+        }
+        var (condition, error) = BreakCondition.TryParse(text);
+        if (condition is null) return ("error: " + error, text);
+        _stopWhen = condition.Text;
+        var holds = machine.Cpu.SetCondition(condition.Compile(), from, length > 0 ? from + (uint)length : from);
+        return (holds > 0 ? "holds" : "set", condition.Text);
     }
 
     // The breakpoints with conditions; one whose condition and count are as they were keeps the times it has held

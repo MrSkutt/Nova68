@@ -642,6 +642,8 @@ public sealed partial class MainWindow : Window
                         Item("Toggle _Breakpoint", ToggleBreakpoint, Key.F9),
                         Item("_Watch Writes To…", () => _ = WatchDialog(), Key.F9, KeyModifiers.Shift),
                         Item("Clear Watc_h", () => SetWatch(null, 0, 0)),
+                        Item("Stop Whe_n…", () => _ = StopWhenDialog(), Key.F9, KeyModifiers.Alt),
+                        Item("Stop When: Ne_ver", () => SetStopWhen(null, _stopWhenEverywhere)),
                         Item("_Clear All Breakpoints", ClearBreakpoints),
                     },
                 },
@@ -1840,13 +1842,18 @@ public sealed partial class MainWindow : Window
                     foreach (var w in _arrayWindows) w.Variable = Relocate(w.Variable, _map.Base);
                     AddMessage($"{_appName} is at ${e.Address:X8}.", Msg.Dim);
                     SendBreakpoints();
+                    SendStopWhen();
                 }
                 _session?.Send(new Nova68.Host.DebugCommand("continue"));
                 break;
             case "stopped" when e.Reason == "start":
                 // The machine waits for its breakpoints before the program runs (an app's: when NovaOS
                 // has loaded it)
-                if (_appName is null) SendBreakpoints();
+                if (_appName is null)
+                {
+                    SendBreakpoints();
+                    if (_stopWhen is not null) SendStopWhen();
+                }
                 else _session?.Send(new Nova68.Host.DebugCommand("breakpoints", []));
                 if (_profiler is not null && _map is not null)
                 {
@@ -1854,6 +1861,30 @@ public sealed partial class MainWindow : Window
                     StartProfiling();
                 }
                 _session?.Send(new Nova68.Host.DebugCommand("continue"));
+                break;
+            case "stopped" when e.Reason == "condition" && e.State is { } heldState:
+            {
+                // Stop When's condition came to hold: the line that made it marked, said in the messages
+                _paused = true;
+                _debug.ShowStopped("condition", heldState);
+                ShowExecution(e.Address);
+                var by = _map?.LineAt(e.Address) is { } l ? $"line {l.Line} of {System.IO.Path.GetFileName(l.File)} (${e.Address:X8})"
+                    : $"${e.Address:X8} (not the program's: the ROM's, or another's)";
+                var item = AddMessage($"{_stopWhen ?? e.Data}: made so by {by}; stopped after it. F5 goes on.", Msg.Error);
+                if (_map?.LineAt(e.Address) is { } at) item.Tag = new Diagnostic(at.File, at.Line, "watch");
+                _session?.Send(new Nova68.Host.DebugCommand("memory", Address: _debug.MemoryAddress, Length: 256));
+                AfterStop();
+                RequestVariables(withArrays: true);
+                foreach (var w in _arrayWindows) w.PausedChanged();
+                UpdateState();
+                break;
+            }
+            case "stopWhen":
+                if (e.Reason is "none") AddMessage("Stop When: never.", Msg.Dim);
+                else if (e.Reason is "set" or "holds")
+                    AddMessage($"Stop When {_stopWhen}{(_stopWhenEverywhere ? ", in the ROM's routines too" : "")}: it stops right after the instruction that makes it so."
+                        + (e.Reason == "holds" ? " It is so already: it stops the next time it becomes so." : ""), Msg.Dim);
+                else AddMessage($"Stop When {_stopWhen}: {e.Reason?["error: ".Length..]}.", Msg.Error);
                 break;
             case "stopped" when e.Reason == "watch" && e.State is { } watched && e.Data is { } what:
             {
@@ -2086,6 +2117,43 @@ public sealed partial class MainWindow : Window
     }
 
     private readonly HashSet<string> _conditionWarned = [];
+
+    // Stop When: the machine stops wherever this comes to hold (as typed; null: none), in the program's code or everywhere
+    private string? _stopWhen;
+    private bool _stopWhenEverywhere;
+
+    private async Task StopWhenDialog()
+    {
+        var answer = await Dialogs.StopWhen(this, _stopWhen, _stopWhenEverywhere,
+            text => Nova68.Host.BreakCondition.TryParse(text, name => ConditionName(name, checking: true)).Error);
+        if (answer is { } a) SetStopWhen(a.When, a.Everywhere);
+    }
+
+    private void SetStopWhen(string? when, bool everywhere)
+    {
+        (_stopWhen, _stopWhenEverywhere) = (when, everywhere);
+        if (_session is { Connected: true } && _map is not null) SendStopWhen();
+        else AddMessage(when is null ? "Stop When: never." : $"Stop When {when}: set for when the program runs.", Msg.Dim);
+    }
+
+    // Stop When to the machine: its names written out where the program is now, the program's code its range
+    private void SendStopWhen()
+    {
+        if (_session is null || _map is null) return;
+        if (_stopWhen is null)
+        {
+            _session.Send(new Nova68.Host.DebugCommand("stopWhen"));
+            return;
+        }
+        var (condition, error) = Nova68.Host.BreakCondition.TryParse(_stopWhen, name => ConditionName(name, checking: false));
+        if (condition is null)
+        {
+            AddMessage($"Stop When {_stopWhen}: {error}.", Msg.Error);
+            return;
+        }
+        var (from, length) = _stopWhenEverywhere ? (0u, 0) : (_map.Base, (int)_map.Result.TextSize);
+        _session.Send(new Nova68.Host.DebugCommand("stopWhen", Address: from, Length: length, Data: condition.Text));
+    }
 
     /// <summary>A line's breakpoint made to stop only when a condition holds, and from its nth time (its menu's).</summary>
     private async Task AskCondition(EditorDocument doc, int line)

@@ -25,6 +25,7 @@ public sealed unsafe partial class Cpu : IDisposable
     private readonly Bus _bus;
     private bool _disposed;
     private uint[] _breakpoints = [];       // the debugger's, kept to be set again after a loan
+    private (long[] Code, uint Lo, uint Hi)? _condition;   // its Stop When, likewise
     private ulong[]? _profileCounts;
     private uint _profileBase;
     private bool _step;
@@ -85,6 +86,7 @@ public sealed unsafe partial class Cpu : IDisposable
             Native.n68_init(CpuType68040);
             LoadState(state);
             SetBreakpoints(_breakpoints);
+            if (_condition is { } c) SetCondition(c.Code, c.Lo, c.Hi);
             SetStep(_step);
             Profile(_profileCounts, _profileBase);
         }
@@ -190,11 +192,39 @@ public sealed unsafe partial class Cpu : IDisposable
     /// <summary>Execute stops when <see cref="Instructions"/> reaches <paramref name="count"/>, before the
     /// next instruction (a hit, as at a breakpoint); breakpoints, steps and the watch do not stop it
     /// meanwhile. Null: off.</summary>
-    public void StopAt(ulong? count) => Native.n68_stop_at(count ?? 0, count is null ? 0 : 1);
+    public void StopAt(ulong? count)
+    {
+        Native.n68_stop_at(count ?? 0, count is null ? 0 : 1);
+        if (count is null) Native.n68_rearm_condition();    // (run back to a point: Stop When tests afresh from there)
+    }
 
     /// <summary>The debugger's watch: Execute stops after the CPU's first write into [<paramref name="from"/>,
     /// <paramref name="to"/>) (the program's, or the ROM's for it; not the host's nor the blitter's). from = to: none.</summary>
     public void Watch(uint from, uint to) => Native.n68_set_watch(from, to);
+
+    /// <summary>
+    /// Stop When: Execute stops before an instruction in [<paramref name="lo"/>, <paramref name="hi"/>) (lo = hi: any)
+    /// when the condition (<paramref name="code"/>: the debugger's BreakCondition compiled) comes to hold, tested before
+    /// each of them; null none. → whether it holds now (1, 0; −1 its code is not one).
+    /// </summary>
+    public int SetCondition(long[]? code, uint lo = 0, uint hi = 0)
+    {
+        _condition = code is null ? null : (code, lo, hi);
+        code ??= [];
+        fixed (long* p = code)
+            return Native.n68_set_condition(p, code.Length, lo, hi);
+    }
+
+    /// <summary>The condition tested now (1, 0, −1: none, or not one); its values' changes counted from the test before.</summary>
+    public int TestCondition() => Native.n68_test_condition();
+
+    /// <summary>Whether Execute stopped for Stop When since the last call: where (before which instruction), and the
+    /// instruction before it that made it hold.</summary>
+    public (uint Pc, uint By)? TakeCondition()
+    {
+        uint* hit = stackalloc uint[2];
+        return Native.n68_take_condition(hit) != 0 ? (hit[0], hit[1]) : null;
+    }
 
     /// <summary>The write into the watched memory since the last call, or null.</summary>
     public WatchHit? TakeWatch()
@@ -222,6 +252,7 @@ public sealed unsafe partial class Cpu : IDisposable
         fixed (byte* p = state)
             if (Native.n68_load_state(p, state.Length) == 0)
                 throw new InvalidDataException("Not a saved state of the CPU.");
+        Native.n68_rearm_condition();
     }
 
     public uint Fpcr => Native.n68_get_fp_control(0);
@@ -275,6 +306,10 @@ public sealed unsafe partial class Cpu : IDisposable
         [LibraryImport(Lib)] public static partial void n68_stop_at(ulong count, int on);
         [LibraryImport(Lib)] public static partial void n68_set_watch(uint lo, uint hi);
         [LibraryImport(Lib)] public static partial int n68_take_watch(uint* hit);
+        [LibraryImport(Lib)] public static partial int n68_set_condition(long* code, int count, uint lo, uint hi);
+        [LibraryImport(Lib)] public static partial int n68_test_condition();
+        [LibraryImport(Lib)] public static partial void n68_rearm_condition();
+        [LibraryImport(Lib)] public static partial int n68_take_condition(uint* hit);
         [LibraryImport(Lib)] public static partial double n68_get_fp(int i);
         [LibraryImport(Lib)] public static partial uint n68_get_fp_control(int which);
         [LibraryImport(Lib)] public static partial void n68_profile(ulong* counts, uint baseAddress, uint words);

@@ -4,12 +4,16 @@ using System.Text;
 namespace Nova68.Host;
 
 /// <summary>
-/// A breakpoint's condition: it stops only when this holds. Comparisons of registers, memory and numbers, joined by
-/// <c>and</c> and <c>or</c> (<c>and</c> first):
+/// A breakpoint's condition: it stops only when this holds (and Stop When's: it stops when this comes to hold).
+/// Comparisons of registers, memory and numbers, and values that change, joined by <c>and</c> and <c>or</c> (<c>and</c>
+/// first):
 /// <code>
 /// d0 = 5            d1.w &lt; 0          a0 &gt;= $FF000000      (a0).b = 0       4(a1).w != $FFFF
 /// ($1000).l &gt; 99    score &gt; 10 and lives = 0              d0 = 5 or d1 = 5
+/// d0 changes        (score).l changes   lives changes and lives = 0
 /// </code>
+/// A value <c>changes</c> when it is not what it was when the condition was tested before (at a breakpoint: the time
+/// before it was come to; for Stop When: the instruction before).
 /// Registers d0–d7, a0–a7, sp, pc, sr and usp, a long unless .b or .w follows; memory in brackets, its address a
 /// register, a number, a label or a sum of them (a number before the brackets added to it), a long unless .b, .w or
 /// .l (.d: a decimal number of 8 bytes, as Basic keeps them). Numbers as assembler writes them: 10, $FF, %1010, 'A',
@@ -81,6 +85,10 @@ public sealed class BreakCondition
     {
         public override string ToString() => $"{Left} {(And ? "and" : "or")} {Right}";
     }
+    private sealed record Changes(Operand Value, int Slot) : Node
+    {
+        public override string ToString() => $"{Value} changes";
+    }
 
     // ── Reading one ──
 
@@ -102,6 +110,7 @@ public sealed class BreakCondition
     private sealed class Parser(string text, Func<string, Operand?>? names)
     {
         private int _at;
+        private int _slots;                                     // (the values that may change: a place for each)
 
         public Node All()
         {
@@ -128,12 +137,16 @@ public sealed class BreakCondition
 
         private Node Comparison()
         {
+            Space();
+            var from = _at;
             var left = Value();
+            if (Word("changes") || Word("changed")) return new Changes(left, _slots++);
+            var typed = text[from.._at].Trim();                 // (as it was written: its names, not their addresses)
             Space();
             string? op = null;
             foreach (var o in new[] { "==", "!=", "<>", "<=", ">=", "=", "<", ">" })
                 if (Symbol(o)) { op = o; break; }
-            if (op is null) throw new FormatException($"a comparison after {left}: =, !=, <, <=, > or >=, such as {left} = 5");
+            if (op is null) throw new FormatException($"a comparison after {typed}: =, !=, <, <=, > or >=, such as {typed} = 5, or changes");
             op = op switch { "==" => "=", "<>" => "!=", _ => op };
             return new Compare(left, op, Value());
         }
@@ -282,13 +295,91 @@ public sealed class BreakCondition
     /// usp), <paramref name="peek"/> memory's bytes.</summary>
     public bool Holds(Func<string, uint> register, Func<uint, int, byte[]> peek) => Holds(_root, register, peek);
 
-    private static bool Holds(Node node, Func<string, uint> register, Func<uint, int, byte[]> peek) => node switch
+    private bool Holds(Node node, Func<string, uint> register, Func<uint, int, byte[]> peek)
     {
-        Join { And: true } j => Holds(j.Left, register, peek) && Holds(j.Right, register, peek),
-        Join j => Holds(j.Left, register, peek) || Holds(j.Right, register, peek),
-        Compare c => Test(Evaluate(c.Left, register, peek), c.Op, Evaluate(c.Right, register, peek)),
-        _ => false,
-    };
+        switch (node)
+        {
+            case Join j:
+                // Both sides tested (a value's change is noted whichever way the other goes)
+                bool left = Holds(j.Left, register, peek), right = Holds(j.Right, register, peek);
+                return j.And ? left && right : left || right;
+            case Compare c:
+                return Test(Evaluate(c.Left, register, peek), c.Op, Evaluate(c.Right, register, peek));
+            case Changes ch:
+            {
+                var now = Evaluate(ch.Value, register, peek);
+                var had = _was.TryGetValue(ch.Slot, out var before);
+                _was[ch.Slot] = now;
+                return had && (now.Whole ? now.Raw != before.Raw : now.Number != before.Number);
+            }
+            default:
+                return false;
+        }
+    }
+
+    private readonly Dictionary<int, Value> _was = [];          // each changing value as it was tested before
+
+    // ── For the CPU's own test (Stop When) ──
+
+    /// <summary>The condition as code the CPU's core tests before each instruction (Cpu.SetCondition): a stack's
+    /// operations, each a long and its arguments after it, as nova68cpu.c's C_… have them.</summary>
+    public long[] Compile()
+    {
+        var code = new List<long>();
+        Emit(_root, code);
+        return [.. code];
+    }
+
+    private const long CNum = 1, CReg = 2, CMem = 3, CAdd = 4, CSub = 5, CNeg = 6, CCmp = 7, CAnd = 8, COr = 9, CChanged = 10;
+    private static readonly string[] Ops = ["=", "!=", "<", "<=", ">", ">="];
+
+    private static void Emit(Node node, List<long> code)
+    {
+        switch (node)
+        {
+            case Join j:
+                Emit(j.Left, code);
+                Emit(j.Right, code);
+                code.Add(j.And ? CAnd : COr);
+                break;
+            case Compare c:
+                Emit(c.Left, code);
+                Emit(c.Right, code);
+                code.AddRange([CCmp, Array.IndexOf(Ops, c.Op)]);
+                break;
+            case Changes ch:
+                Emit(ch.Value, code);
+                code.AddRange([CChanged, ch.Slot]);
+                break;
+        }
+    }
+
+    private static void Emit(Operand o, List<long> code)
+    {
+        switch (o)
+        {
+            case Num n:
+                code.AddRange([CNum, BitConverter.DoubleToInt64Bits(n.Value)]);
+                break;
+            case Reg r:
+                var index = r.Name switch
+                {
+                    "pc" => 16, "sr" => 17, "usp" => 18, "sp" => 15,
+                    _ => (r.Name[0] == 'd' ? 0 : 8) + (r.Name[1] - '0'),
+                };
+                code.AddRange([CReg, index, r.Bits, r.Name.StartsWith('d') ? 1 : 0]);
+                break;
+            case Mem m:
+                for (var i = 0; i < m.Parts.Length; i++)
+                {
+                    Emit(m.Parts[i], code);
+                    if (i == 0 && m.Signs[0] < 0) code.Add(CNeg);
+                    if (i > 0) code.Add(m.Signs[i] < 0 ? CSub : CAdd);
+                }
+                code.AddRange([CMem, m.Bits]);
+                break;
+        }
+    }
 
     // A value: as a number (signed or not, as it is compared by size), its bits as they are, its size (0: a number
     // as written), whether it is whole

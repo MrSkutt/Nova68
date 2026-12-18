@@ -391,6 +391,69 @@ public static class Dialogs
         return result;
     }
 
+    /// <summary>
+    /// Stop When: the condition the machine is to stop when it comes to hold, wherever (empty or Never: none), and
+    /// whether it is tested in the ROM's routines too, as it is typed checked by <paramref name="check"/>. (the
+    /// condition or null, everywhere) or null if cancelled.
+    /// </summary>
+    public static async Task<(string? When, bool Everywhere)?> StopWhen(Window owner, string? when, bool everywhere, Func<string, string?> check)
+    {
+        (string?, bool)? result = null;
+        var dialog = Make("Stop When");
+        var box = new TextBox { Text = when ?? "", MinWidth = 420, FontFamily = Palette.Mono, Watermark = "d0 = 1232" };
+        var rom = new CheckBox { Content = new TextBlock { Text = "In the ROM's routines and interrupts too (they use the registers for a while)" }, IsChecked = everywhere };
+        var error = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap, MaxWidth = 460, Foreground = Palette.Brush(Palette.Error), FontSize = 12 };
+        var ok = new Button { Content = "OK", IsDefault = true, MinWidth = 80 };
+        var never = new Button { Content = "Never", MinWidth = 80 };
+        var cancel = new Button { Content = "Cancel", IsCancel = true, MinWidth = 80 };
+        ToolTip.SetTip(never, "Stop When no longer");
+        void Check()
+        {
+            var text = (box.Text ?? "").Trim();
+            var wrong = text.Length == 0 ? null : check(text);
+            error.Text = wrong is null ? "" : $"Not yet: {wrong}.";
+            ok.IsEnabled = wrong is null;
+        }
+        box.TextChanged += (_, _) => Check();
+        ok.Click += (_, _) =>
+        {
+            var text = (box.Text ?? "").Trim();
+            result = (text.Length == 0 ? null : text, rom.IsChecked == true);
+            dialog.Close();
+        };
+        never.Click += (_, _) =>
+        {
+            result = (null, rom.IsChecked == true);
+            dialog.Close();
+        };
+        cancel.Click += (_, _) => dialog.Close();
+        dialog.Content = new StackPanel
+        {
+            Margin = new Thickness(20), Spacing = 10,
+            Children =
+            {
+                new TextBlock { Text = "The machine stops wherever this comes to hold, right after the instruction that made it:" }, box,
+                new TextBlock
+                {
+                    Text = "As a breakpoint's conditions, and a value that changes:\n"
+                        + "d0 = 1232      a0.w = $FFFF      (score).l > 99\n"
+                        + "lives changes      (a0).b changes and d1 = 0",
+                    FontSize = 12, Opacity = 0.7, TextWrapping = Avalonia.Media.TextWrapping.Wrap, MaxWidth = 460,
+                },
+                error, rom,
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Children = { ok, never, cancel } },
+            },
+        };
+        dialog.Opened += (_, _) =>
+        {
+            Check();
+            box.Focus();
+            box.SelectAll();
+        };
+        await dialog.ShowDialog(owner);
+        return result;
+    }
+
     private static Window Make(string title) => new()
     {
         Title = title,
