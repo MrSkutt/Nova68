@@ -300,6 +300,7 @@ public sealed partial class MainWindow : Window
                 Tool("maps", $"The map editor (Shift+{mod}+M)", ShowMapEditor),
                 Tool("palette", $"The machine's sprites and palette, live (Shift+{mod}+P)", ShowVideoWindow),
                 Tool("tracker", $"The tracker: songs with the synth's 32 voices, played by the ROM (Shift+{mod}+K)", () => ShowTracker()),
+                Tool("sound", $"Sound effects: coins, lasers, explosions …, a bank of them for TRACK SFX (Shift+{mod}+J)", ShowSoundEffects),
                 Tool("profiler", $"The profiler: where the program spends its frame (Shift+{mod}+R)", ShowProfiler),
             },
         };
@@ -594,7 +595,11 @@ public sealed partial class MainWindow : Window
                 new MenuItem
                 {
                     Header = "_Music",
-                    Items = { Item("_Tracker…", () => ShowTracker(), Key.K, _cmd | KeyModifiers.Shift) },
+                    Items =
+                    {
+                        Item("_Tracker…", () => ShowTracker(), Key.K, _cmd | KeyModifiers.Shift),
+                        Item("_Sound Effects…", ShowSoundEffects, Key.J, _cmd | KeyModifiers.Shift),
+                    },
                 },
                 new MenuItem
                 {
@@ -740,6 +745,7 @@ public sealed partial class MainWindow : Window
               F11 / F10          step / step over a call
               F8                 run one frame
               {cmd}+Shift+P       the sprites and the palette
+              {cmd}+Shift+J       the sound effects
 
             In the machine's window
               F12                reset
@@ -2238,6 +2244,21 @@ public sealed partial class MainWindow : Window
         }
         _tracker.Activate();
         if (song is not null) _ = _tracker.LoadFile(song);
+    }
+
+    private Music.SoundEffectsWindow? _soundEffects;
+
+    /// <summary>Music → Sound Effects: the sound effect workshop (one window).</summary>
+    private void ShowSoundEffects()
+    {
+        Music.Workspace.ProjectFolder = _project.Folder;
+        if (_soundEffects is null)
+        {
+            _soundEffects = new Music.SoundEffectsWindow();
+            _soundEffects.Closed += (_, _) => _soundEffects = null;
+            _soundEffects.Show(this);
+        }
+        _soundEffects.Activate();
     }
 
     private CrtSettingsWindow? _crtWindow;

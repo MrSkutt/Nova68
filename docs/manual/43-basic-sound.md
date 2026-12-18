@@ -8,7 +8,7 @@
 | `SAM PLAY "sound.wav"` | Plays a WAV file once |
 | `SAM LOOP "sound.wav"` | Plays it over and over |
 | `SAM STOP ["sound.wav"]` | Stops that sound, or all the effects and samples |
-| `TRACK SFX LOAD "sfx.amostrk"` | A sound bank: a tracker file whose instruments are the sounds |
+| `TRACK SFX LOAD "sfx.amostrk"` | A sound bank: a tracker file whose instruments are the sounds (the editor's *Music → Sound Effects* makes one: [Sound effects](11-getting-started.md#sound-effects)) |
 | `TRACK SFX instrument, note [, ms]` | Plays an instrument of the bank (a name or a number from 1) at a note (`"C-4"`, `"C4"` or 60), held for ms if given |
 | `TRACK SFX VOLUME 0–1`, `TRACK SFX STOP` | The volume of all the sound effects; silences them |
 
