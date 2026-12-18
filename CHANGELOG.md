@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Align Columns
+
+- *Edit → Align Columns* (Cmd+Alt+L): the assembler of the lines chosen, or of the file, in Devpac's columns: the label at the start, the instruction at 8, its operands at 16, the comment where most of the stretch's are (at the nearest eighth; 40 if none are). Equates (at 16) and data are blocks at the column nearly all of their labels need, one already in one column staying there; tabs if the file has them. Only the space between the parts changes (the programs assemble to the same bytes), one step to undo (`AsmColumns`). Run over Nova 68's own sources it changes 0.7 % of the lines, the ones out of line.
+
 ### The outline beside the code
 
 - *View → Outline* (Cmd+7): beside the code, the file's headings and under them its labels, macros and constants (in Basic its PROCs, FUNCTIONs and labels). A heading is a comment with a rule round it (`; ── Drawing ──`) or a line between two rules (`; ════`). A click goes to one; it follows the caret, the routine it is in marked with its locals under it; its filter finds names, locals with their routine. Read again a moment after typing stops; shown or hidden, and its width, kept (`Navigation.Outline`, `Navigation.Headings`, `OutlinePanel`).
