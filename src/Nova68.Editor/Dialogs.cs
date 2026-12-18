@@ -307,7 +307,7 @@ public static class SavePanel
         var ext = Path.GetExtension(path);
         var stem = Path.GetFileNameWithoutExtension(path);
         if (ext.Length > 1 && stem.Length > ext.Length && Path.GetExtension(stem).Equals(ext, StringComparison.OrdinalIgnoreCase))
-            return Path.Combine(Path.GetDirectoryName(path) ?? "", stem);
+            return path[..^ext.Length];     // (the rest as it was given: its separators every computer's own)
         known ??= extension is null ? [] : [extension];
         var mine = ext.Length > 1 && known.Contains(ext, StringComparer.OrdinalIgnoreCase);
         return !mine && extension is { Length: > 1 } && Path.GetFileName(path).Length > 0 && !(ext.Length > 1 && known.Count == 0)
