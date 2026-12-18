@@ -28,7 +28,19 @@ public sealed class PixelCanvas : Control
     public int MajorStepY { get; set; }
 
     /// <summary>A rectangle to outline (the chosen tile), in the picture's pixels; empty = none.</summary>
-    public PixelRect Highlight { get; set; }
+    public PixelRect Highlight
+    {
+        get => _highlight;
+        set
+        {
+            _highlight = value;
+            InvalidateVisual();
+        }
+    }
+    private PixelRect _highlight;
+
+    /// <summary>The zoom changed (by the wheel, a key or a button).</summary>
+    public event Action? ZoomChanged;
 
     /// <summary>Screen pixels a picture pixel.</summary>
     public int Zoom
@@ -36,9 +48,12 @@ public sealed class PixelCanvas : Control
         get => _zoom;
         set
         {
-            _zoom = Math.Clamp(value, 1, 64);
+            var zoom = Math.Clamp(value, 1, 64);
+            if (zoom == _zoom) return;
+            _zoom = zoom;
             InvalidateMeasure();
             InvalidateVisual();
+            ZoomChanged?.Invoke();
         }
     }
 
@@ -181,7 +196,7 @@ public sealed class PixelCanvas : Control
 public enum PaintPhase { Down, Move, Up }
 
 /// <summary>The drawing tools both editors share: where a line, a box, an ellipse or a fill lands.</summary>
-public static class Shapes
+public static partial class Shapes
 {
     public static IEnumerable<(int X, int Y)> Line(int x0, int y0, int x1, int y1)
     {
