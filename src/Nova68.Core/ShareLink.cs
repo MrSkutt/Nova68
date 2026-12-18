@@ -39,13 +39,13 @@ public static class ShareLink
         var raw = new MemoryStream();
         raw.Write(Magic);
         raw.WriteByte(Version);
+        Span<byte> length = stackalloc byte[4];
         foreach (var (path, data) in files)
         {
             var name = Encoding.UTF8.GetBytes(Safe(path) ?? throw new ArgumentException($"not a path inside the folder: {path}", nameof(files)));
             if (name.Length > 255) throw new ArgumentException($"too long a path: {path}", nameof(files));
             raw.WriteByte((byte)name.Length);
             raw.Write(name);
-            Span<byte> length = stackalloc byte[4];
             System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(length, data.Length);
             raw.Write(length);
             raw.Write(data);
