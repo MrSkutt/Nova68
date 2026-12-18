@@ -73,6 +73,12 @@ items_new:                                      ; New: in the folder in front
         dc.l    txt_n_asmapp
         dc.w    ACT_NEWFORM
         dc.l    txt_n_form
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_NEWBASGAME                  ; (a game to start from)
+        dc.l    txt_n_basgame
+        dc.w    ACT_NEWASMGAME
+        dc.l    txt_n_asmgame
         dc.w    -1
 items_edit:
         dc.w    ACT_UNDO
@@ -228,6 +234,10 @@ ctx_space:                                      ; a folder, where there is no ic
         dc.l    txt_i_newasmapp
         dc.w    ACT_NEWFORM
         dc.l    txt_i_newform
+        dc.w    ACT_NEWBASGAME
+        dc.l    txt_i_newbasgame
+        dc.w    ACT_NEWASMGAME
+        dc.l    txt_i_newasmgame
         dc.w    0
         dc.l    0
         dc.w    ACT_ICONS
@@ -379,6 +389,8 @@ txt_n_asm:      dc.b    "Assembler Source",0
 txt_n_form:     dc.b    "Form",0
 txt_n_basapp:   dc.b    "Basic App",0
 txt_n_asmapp:   dc.b    "Assembler App",0
+txt_n_basgame:  dc.b    "Basic Game",0
+txt_n_asmgame:  dc.b    "Assembler Game",0
 txt_noapps:     dc.b    "No apps in system/apps",0
 txt_i_icons:    dc.b    "as Icons",0
 txt_i_listv:    dc.b    "as List",0
@@ -407,6 +419,10 @@ txt_i_newbasapp:
                 dc.b    "New Basic App",0
 txt_i_newasmapp:
                 dc.b    "New Assembler App",0
+txt_i_newbasgame:
+                dc.b    "New Basic Game",0
+txt_i_newasmgame:
+                dc.b    "New Assembler Game",0
 txt_untitled_file:
                 dc.b    "untitled",0
 ext_dotbas:     dc.b    ".bas",0
@@ -467,12 +483,29 @@ txt_trash_top:  dc.b    "/.trash/",0
 txt_untitled:   dc.b    "untitled folder",0
 txt_untitled_app:
                 dc.b    "untitled app",0
+txt_untitled_game:
+                dc.b    "untitled game",0
 tpl_prgbas:     dc.b    "/system/templates/Basic Program.bas",0  ; New's templates
 tpl_prgasm:     dc.b    "/system/templates/Assembler Source.s",0
 tpl_prgform:    dc.b    "/system/templates/Form.form",0
 tpl_basapp:     dc.b    "/system/templates/Basic App.bas",0
 tpl_basform:    dc.b    "/system/templates/Basic App.form",0
 tpl_asmapp:     dc.b    "/system/templates/Assembler App.s",0
+tpl_basgame:    dc.b    "/system/templates/Basic Game.bas",0
+tpl_asmgame:    dc.b    "/system/templates/Assembler Game.s",0
+; New Game's pictures, copied beside it as they are: Basic's PNGs, the assembler's .n68i
+                even
+game_pics_bas:  dc.l    tplg_ship_png,tplg_star_png,tplg_rock_png,tplg_boom_png,0
+game_pics_asm:  dc.l    tplg_ship_n68i,tplg_star_n68i,tplg_rock_n68i,tplg_boom_n68i,0
+tplg_ship_png:  dc.b    "/system/templates/Game/ship_W16_H16_B2.png",0
+tplg_star_png:  dc.b    "/system/templates/Game/star_W16_H16_B4.png",0
+tplg_rock_png:  dc.b    "/system/templates/Game/rock_W16_H16_B1.png",0
+tplg_boom_png:  dc.b    "/system/templates/Game/boom_W16_H16_B4.png",0
+tplg_ship_n68i: dc.b    "/system/templates/Game/ship.n68i",0
+tplg_star_n68i: dc.b    "/system/templates/Game/star.n68i",0
+tplg_rock_n68i: dc.b    "/system/templates/Game/rock.n68i",0
+tplg_boom_n68i: dc.b    "/system/templates/Game/boom.n68i",0
+                even
 txt_name_mark:  dc.b    "{name}",0                               ; (where the app's name goes in them)
 txt_copy:       dc.b    " copy",0
 txt_blank:      dc.b    0

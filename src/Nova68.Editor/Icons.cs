@@ -48,6 +48,7 @@ public static class Icons
         ["home"] = ("M4 11l8-7 8 7 M6.5 9v11h11V9 M10 20v-5h4v5", false),
         ["file"] = ("M6 3h8l4 4v14H6z M14 3v4h4 M10.5 11.5l-2 2.5 2 2.5 M13.5 11.5l2 2.5-2 2.5", false),
         ["basic"] = ("M6 3h8l4 4v14H6z M14 3v4h4 M9 12h6 M9 15h6 M9 18h4", false),
+        ["game"] = ("M7 8h10a5 5 0 0 1 5 5v1a3 3 0 0 1-5.3 1.9L15 14H9l-1.7 1.9A3 3 0 0 1 2 14v-1a5 5 0 0 1 5-5z M7 10v4 M5 12h4 M15.5 11h0.01 M17.5 13h0.01", false),
         ["app"] = ("M3 5h18v14H3z M3 9h18 M6 7h0.01 M8.5 7h0.01", false),
         ["machine"] = ("M3 4h18v12H3z M8 20h8 M12 16v4", false),
         ["book"] = ("M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3", false),

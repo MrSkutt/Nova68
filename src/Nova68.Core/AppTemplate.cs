@@ -12,6 +12,7 @@ public static class AppTemplate
 {
     public const string BasicSource = "Basic App.bas", BasicForm = "Basic App.form", AssemblerSource = "Assembler App.s";
     public const string BasicProgram = "Basic Program.bas", AssemblerProgram = "Assembler Source.s", EmptyForm = "Form.form";
+    public const string BasicGame = "Basic Game.bas", AssemblerGame = "Assembler Game.s", GamePictures = "Game";
     private const string Mark = "{name}", Title = "Untitled App";
 
     /// <summary>The templates: HD/system/templates beside Nova 68 or in a folder above it, or null.</summary>
@@ -42,6 +43,28 @@ public static class AppTemplate
         : name.IndexOfAny(['/', '\\', ':', '"', '\0']) >= 0 ? "a name without / \\ : or \""
         : name.StartsWith('.') ? "a name that does not begin with a dot"
         : null;
+
+    /// <summary>
+    /// The game <paramref name="name"/> made in a folder of its own in <paramref name="parent"/> from the templates in
+    /// <paramref name="templates"/>, as NovaOS's New → Basic Game and Assembler Game make it: its source from
+    /// <c>Basic Game.bas</c> or <c>Assembler Game.s</c> (each {name} the game's, its title screen's too), named as the
+    /// folder, and its pictures beside it as they are, from <c>Game</c> (Basic's PNGs, the assembler's .n68i).
+    /// → its source's path. It runs as it is.
+    /// </summary>
+    public static string MakeGame(string templates, string parent, string name, bool basic)
+    {
+        name = name.Trim();
+        if (Refuse(name) is { } why) throw new ArgumentException(why, nameof(name));
+        var folder = Path.Combine(parent, name);
+        if (Directory.Exists(folder) || File.Exists(folder)) throw new IOException($"“{name}” is there already");
+        var text = File.ReadAllText(Path.Combine(templates, basic ? BasicGame : AssemblerGame)).Replace("\r\n", "\n").Replace(Mark, name);
+        var pictures = Directory.GetFiles(Path.Combine(templates, GamePictures), basic ? "*.png" : "*.n68i");
+        Directory.CreateDirectory(folder);
+        foreach (var picture in pictures) File.Copy(picture, Path.Combine(folder, Path.GetFileName(picture)));
+        var source = Path.Combine(folder, name + (basic ? ".bas" : ".s"));
+        File.WriteAllText(source, text);
+        return source;
+    }
 
     /// <summary>The app <paramref name="name"/> made in a folder of its own in <paramref name="parent"/>
     /// from the templates in <paramref name="templates"/> → its source's path (to be opened).</summary>

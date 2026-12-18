@@ -114,6 +114,7 @@ public sealed partial class MainWindow : Window
 
         _start = new StartPage(new StartActions(
             NewFile, NewBasicFile, () => _ = NewApp(basic: true), () => _ = NewApp(basic: false),
+            () => _ = NewGame(basic: true), () => _ = NewGame(basic: false),
             () => _ = OpenDialog(), () => _ = OpenFolderDialog(), StartBareMachine,
             () => _ = OpenManual(), () => _ = ShowShortcuts(), () => _ = OpenUrl(GitHub),
             OpenRecentFile, OpenRecentFolder), () => _settings.RecentFiles, () => _settings.RecentFolders, FindExamples());
@@ -526,6 +527,8 @@ public sealed partial class MainWindow : Window
                         Item("New _Basic Program", NewBasicFile, Key.N, _cmd | KeyModifiers.Shift),
                         Item("New Assembler A_pp…", () => _ = NewApp(basic: false)),
                         Item("New Basic App…", () => _ = NewApp(basic: true)),
+                        Item("New Assembler _Game…", () => _ = NewGame(basic: false)),
+                        Item("New Basic Game…", () => _ = NewGame(basic: true)),
                         new Separator(),
                         Item("_Open File…", () => _ = OpenDialog(), Key.O, _cmd),
                         Item("Open _Folder…", () => _ = OpenFolderDialog(), Key.O, _cmd | KeyModifiers.Shift),
@@ -1032,29 +1035,41 @@ public sealed partial class MainWindow : Window
     /// NovaOS's New App uses), in a folder of its own: its name and where in one dialog (the folder where the
     /// last one was made, else the project's, else Documents), that folder shown as the project and its source
     /// opened; Run builds it and opens it in NovaOS.</summary>
-    private async Task NewApp(bool basic)
+    private Task NewApp(bool basic) => NewFolder("app", basic, Dialogs.NewApp, AppTemplate.Make,
+        "Run builds it and opens it in NovaOS.");
+
+    /// <summary>File → New Basic Game / New Assembler Game: a game to start from (AppTemplate.MakeGame, the templates
+    /// NovaOS's New Game uses): a title screen, a ship to fly, stars to catch and rocks to keep away from, points,
+    /// levels, sound, game over and the best score kept; in a folder of its own with its pictures, as New App's.</summary>
+    private Task NewGame(bool basic) => NewFolder("game", basic, Dialogs.NewGame, AppTemplate.MakeGame,
+        "Run builds it and plays it; its pictures are beside it, to draw your own.");
+
+    // New App's and New Game's: the name and where asked for (the folder where the last one was made, else the
+    // project's, else Documents), made from the templates, that folder shown as the project and its source opened
+    private async Task NewFolder(string what, bool basic, Func<Window, bool, string, Task<(string Name, string Parent)?>> ask,
+        Func<string, string, string, bool, string> make, string then)
     {
         try
         {
             if (AppTemplate.Find() is not { } templates)
             {
-                AddMessage("The app templates are not there: HD/system/templates, beside Nova 68.", Msg.Error);
+                AddMessage("The templates are not there: HD/system/templates, beside Nova 68.", Msg.Error);
                 return;
             }
             var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
             var start = _settings.AppsFolder is { } last && Directory.Exists(last) ? last
                 : _project.Folder ?? (Directory.Exists(documents) ? documents : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
-            if (await Dialogs.NewApp(this, basic, start) is not var (name, parent)) return;
-            var source = AppTemplate.Make(templates, parent, name, basic);
+            if (await ask(this, basic, start) is not var (name, parent)) return;
+            var source = make(templates, parent, name, basic);
             _settings.AppsFolder = parent;
             _settings.Save();
             ShowFolder(System.IO.Path.GetDirectoryName(source)!);
             Open(source);
-            AddMessage($"{name}: a new app, in {System.IO.Path.GetDirectoryName(source)}. Run builds it and opens it in NovaOS.", Msg.Ok);
+            AddMessage($"{name}: a new {what}, in {System.IO.Path.GetDirectoryName(source)}. {then}", Msg.Ok);
         }
         catch (Exception e)                             // (said, never lost in the task nobody waits for)
         {
-            AddMessage($"Cannot make the app: {e.Message}", Msg.Error);
+            AddMessage($"Cannot make the {what}: {e.Message}", Msg.Error);
         }
     }
 

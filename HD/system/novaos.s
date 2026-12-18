@@ -171,7 +171,7 @@ KIND_APP        equ     8                       ; an app (.app): a program NovaO
 ICONS_KEPT      equ     16                      ; apps' icons kept, read from their files (ic_…)
 ICON_BYTES      equ     (1024+256)              ; each: 32 × 32, then 16 × 16
 TYPES_MAX       equ     128                     ; an app's kinds of file (APP_TYPES): their bytes, at most
-TPL_MAX         equ     16384                   ; a template New App makes a file from, at most
+TPL_MAX         equ     65536                   ; a template New makes a file from, at most (Assembler Game.s: 30 KB)
 STACK_ROOM      equ     $100000                 ; the stack's, at the end of the RAM (the apps' rooms below it)
 PANEL_W         equ     420
 PANEL_H         equ     248                     ; (above the Dock, on 640 × 360 too)
@@ -250,7 +250,9 @@ ACT_PANEL       equ     17
 ACT_DESKPIC     equ     18
 ACT_NEWBASAPP   equ     19                      ; a new app, a folder of its own: in Basic …
 ACT_NEWASMAPP   equ     20                      ; … or in assembler
-                                                ; (21–24: the Source menu's, now the editor's)
+ACT_NEWBASGAME  equ     21                      ; a new game, a folder of its own: in Basic …
+ACT_NEWASMGAME  equ     22                      ; … or in assembler
+                                                ; (23–24: the Source menu's, now the editor's)
 ACT_UNDO        equ     25                      ; the Edit menu's
 ACT_REDO        equ     26
 ACT_CUT         equ     27
