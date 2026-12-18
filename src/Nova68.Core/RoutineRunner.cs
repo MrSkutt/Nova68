@@ -68,8 +68,11 @@ public static class RoutineRunner
     };
 
     /// <summary>Runs <paramref name="set"/>'s tests of <paramref name="program"/>, each result as it comes.
-    /// The machine is made here: none other may be in the process meanwhile (the CPU core is one).</summary>
-    public static IEnumerable<RoutineResult> Run(AssemblyResult program, RoutineTestSet set)
+    /// The machine is made here: none other may be in the process meanwhile (the CPU core is one). With
+    /// <paramref name="coverage"/> (a pinned array, a count for each word of the program's code from
+    /// <see cref="LoadAddress"/>), the profiler counts there the cycles of each instruction the tests run: where it
+    /// is not 0, a test ran it (<see cref="RoutineCoverage"/>).</summary>
+    public static IEnumerable<RoutineResult> Run(AssemblyResult program, RoutineTestSet set, ulong[]? coverage = null)
     {
         if (set.Tests.Count == 0) yield break;
         var dir = Directory.CreateTempSubdirectory("nova68-tests").FullName;
@@ -97,6 +100,7 @@ public static class RoutineRunner
                 handlers.TryAdd(m.Bus.Read32(vbr + (uint)vector * 4), vector);
             var rewind = new Rewind(m);
             rewind.Take();
+            if (coverage is not null) m.Cpu.Profile(coverage, LoadAddress);     // (the tests' own instructions, not the start's)
 
             foreach (var test in set.Tests)
             {
@@ -104,6 +108,7 @@ public static class RoutineRunner
                 var call = RoutineTests.Plan(test, program, LoadAddress, ScratchStart);
                 yield return call.Error is { } error ? new RoutineResult(test, [error]) : Call(m, test, call, sp, handlers, lines);
             }
+            if (coverage is not null) m.Cpu.Profile(null, 0);
         }
         finally
         {

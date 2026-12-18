@@ -18,6 +18,8 @@ public sealed class Settings
     public List<string> RecentFolders { get; set; } = [];      // … and the project folders
     public bool FindMatchCase { get; set; }
     public double ProjectWidth { get; set; } = 240;
+    public bool TestsOnSave { get; set; } = true;               // a program's tests run as it is saved …
+    public bool ShowCoverage { get; set; } = true;              // … the lines no test ran faded
     public bool ShowOutline { get; set; } = true;               // the outline beside the code, and how wide
     public double OutlineWidth { get; set; } = 210;
     public string? AppsFolder { get; set; }                     // where New App made the last app's folder

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### The tests run as you save, and what they ran
+
+- Saving a file (Cmd+S, Save All, Alt+S) runs the tests of the program it is part of, quietly in their own process: the status bar says `✓ 12 tests` in green or `✗ 2 of 12 failed` in red (a click shows the tests' messages), only the tests that failed are in the messages, and their lines are marked; a run started again stops the one before. The program is the one tested last, if the file is one of its; else, a file with tests, a tab's that includes it, or the file. *Build → Run the Tests on Save* turns it off.
+- Coverage: the lines of the tested routines no test ran are faded in the editor (`CoverageMarks`), so that a branch no test goes down shows; data in them is not counted, nor are routines no test calls. The CPU's profiler counts the instructions the tests run (`RoutineRunner.Run(…, coverage)`, `RoutineCoverage`); Run Tests and the status bar say how much (`8 of 12 lines were run`). *Build → Show the Tests' Coverage* hides it.
+
 ### Align Columns
 
 - *Edit → Align Columns* (Cmd+Alt+L): the assembler of the lines chosen, or of the file, in Devpac's columns: the label at the start, the instruction at 8, its operands at 16, the comment where most of the stretch's are (at the nearest eighth; 40 if none are). Equates (at 16) and data are blocks at the column nearly all of their labels need, one already in one column staying there; tabs if the file has them. Only the space between the parts changes (the programs assemble to the same bytes), one step to undo (`AsmColumns`). Run over Nova 68's own sources it changes 0.7 % of the lines, the ones out of line.

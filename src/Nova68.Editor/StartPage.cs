@@ -33,6 +33,7 @@ public sealed class StartPage
     private static readonly string[] Tips =
     [
         "Write ; test: d0=7 d1=6 => d0=42 above a routine's label, and {mod}+T runs it. Shift+{mod}+T follows it in the debugger.",
+        "A program's tests run as you save: the status bar turns green or red, and the lines no test ran fade.",
         "Paused, Shift+F11 steps back: the machine as it was before the last instruction.",
         "Select some lines of assembler: the status bar counts their cycles on the 68040.",
         "{mod}+click a label to go where it is made, and {mod}+[ to come back. Shift+F12 lists where it is used.",

@@ -204,6 +204,16 @@ public sealed class MessageList
         return row;
     }
 
+    /// <summary>The tests' messages taken away (the tests run again), the rest kept.</summary>
+    public void RemoveTests()
+    {
+        if (_all.RemoveAll(r => r.Test) == 0) return;
+        _errors = _all.Count(r => !r.Detail && r.Kind is MessageKind.Error or MessageKind.Fail);
+        _warnings = _all.Count(r => !r.Detail && r.Kind == MessageKind.Warning);
+        _tests = _all.Count(r => !r.Detail && r.Kind is MessageKind.Pass or MessageKind.Fail);
+        Refill();
+    }
+
     /// <summary>A new list: empty, and unfiltered.</summary>
     public void Clear()
     {

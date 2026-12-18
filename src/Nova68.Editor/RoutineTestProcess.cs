@@ -7,8 +7,10 @@ using Nova68.Host;
 
 namespace Nova68.Editor;
 
-/// <summary>A line from the tests' process: how many there are, a test's result, or why none could be run.</summary>
-public sealed record RoutineTestMessage(int? Count = null, RoutineResult? Result = null, string? Error = null);
+/// <summary>A line from the tests' process: how many there are (and the program's files), a test's result, why none
+/// could be run, or at the end what of the tested routines they ran.</summary>
+public sealed record RoutineTestMessage(int? Count = null, RoutineResult? Result = null, string? Error = null,
+    string[]? Files = null, RoutineCoverage? Coverage = null);
 
 /// <summary>
 /// Build → Run Tests: the tests of a program's routines (; test: … above a label) run in a process of their own,
@@ -36,9 +38,11 @@ public static class RoutineTestProcess
             return 1;
         }
         var set = RoutineTests.Find(program);
-        Say(new RoutineTestMessage(Count: set.Tests.Count));
-        foreach (var result in RoutineRunner.Run(program, set))
+        Say(new RoutineTestMessage(Count: set.Tests.Count, Files: [.. program.Lines.Select(l => l.File).Distinct()]));
+        var counts = GC.AllocateArray<ulong>((int)(program.TextSize / 2 + 1), pinned: true);
+        foreach (var result in RoutineRunner.Run(program, set, counts))
             Say(new RoutineTestMessage(Result: result));
+        if (set.Tests.Count > 0) Say(new RoutineTestMessage(Coverage: RoutineCoverage.Of(program, set, counts)));
         return 0;
     }
 
