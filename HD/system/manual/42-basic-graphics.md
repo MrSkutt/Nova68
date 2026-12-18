@@ -24,9 +24,21 @@ The drawing commands of AMOS Like Basic draw on the 640 × 360 screen, the same 
 | `CIRCLE x, y, r`, `ELLIPSE x, y, rx, ry` | Edges |
 | `CIRCLEF x, y, r` or `CIRCLEF x, y, rx, ry` | A filled circle or ellipse |
 | `FILL x, y` | Fills the area of one colour around x, y, like a paint bucket |
-| `TEXT x, y, value` | Text with the ROM's 8 × 8 font at a pixel position; the background shows through |
+| `TEXT x, y, value` | Text with the ROM's 8 × 8 font (or the one `FONT` chose) at a pixel position, its letters' top at y; the background shows through |
 | `CLSG` | Clears the screen to the `PAPER` colour |
 | `POINT(x, y)` | The colour of a pixel, −1 outside the screen |
+
+## Fonts
+
+A font of your own is an `.n68f`, made with the editor's *Graphics → Font Editor* (see [the font editor](11-getting-started.md#the-font-editor)): 8 × 8, or proportional, each letter its own width, up to 16 × 32.
+
+| Command | Does |
+| --- | --- |
+| `FONT LOAD n, "name.n68f"` | Font n (1–15) is the file's, read when the program is compiled, as `IMAGE LOAD`'s pictures are, so the program has it with it. An 8 × 8 font of 2048 bytes is read too |
+| `FONT n` | `TEXT` draws with font n from now on, `PRINT` too if it is 8 × 8 (its letters, the ROM's for those it lacks). `FONT 0` is the ROM's again |
+| `TEXT WIDTH(text$)` | A function: how wide the text is drawn with the font chosen, in pixels (to put it in the middle: `TEXT (SCREEN WIDTH - TEXT WIDTH(T$)) / 2, 40, T$`) |
+
+A letter the font lacks is drawn as its `?` (a character past Latin-1 too). [fonts](../../HD/examples/basic/fonts.bas) has a title, a waving word and PRINT, each in a font of its own.
 
 ## Bobs and images
 

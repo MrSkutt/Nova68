@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### A font editor, and programs' own fonts
+
+- *Graphics → Font Editor*: a program's own bitmap font, drawn a letter at a time and saved as an `.n68f`: 8 × 8 as the ROM's console's, or proportional as NovaOS's, up to 16 × 32. It starts from the ROM's font or NovaOS's (the letters NovaOS's lacks for you to draw); the letters in a grid (a click or the letter typed chooses one), the one chosen large (drawn past its width it grows), narrower, wider, moved, mirrored, inverted, copied, pasted and undone, and a text of your own drawn with it. Its menus are in the Mac's menu bar. `BitmapFont` (Nova68.Core) reads and writes the format, and an 8 × 8 font of 2048 bytes.
+- The ROM (0.14) draws with one: `ROM_FONTTEXT` (62) on the canvas, bold too, `ROM_FONTTEXTW` (63) measures, and `ROM_CONSOLEFONT` (64) gives PRINT and the console an 8 × 8 font of your own. `FNT_…` in `nova68.i`. A letter a font lacks is drawn as its `?`.
+- Basic: `FONT LOAD n, "name.n68f"` (read as the program is compiled), `FONT n` for `TEXT` (and `PRINT` with an 8 × 8 font; `FONT 0` the ROM's), and `TEXT WIDTH(text$)`. The example `HD/examples/basic/fonts.bas`, with a large font and a bold 8 × 8 one.
+
 ### The tool windows' menus in the Mac's menu bar
 
 - On a Mac, the tracker's, the sprite editor's and the map editor's menus are in the Mac's menu bar while their window is in front (it showed only the application's menu). The tracker's are its own, out of its window; the sprite editor and the map editor have menus now, of their buttons and keys: *File* (New, Open, Save, Save As, Export, Close with ⌘W), *Edit* (Undo, Redo, the spare page), *Tools* (the one chosen ticked), *Brush*, *Frames* and *View*. A key without Cmd stays the window's, written after the item's name (`Line  (L)`). `MacMenus`: each submenu made again as it opens, so what is ticked, what can be chosen and Open Recent are as they are then; tried through AppKit, each key acting once.

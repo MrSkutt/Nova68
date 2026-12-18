@@ -41,6 +41,7 @@ public sealed class StartPage
         "The outline beside the code ({mod}+7) lists the file's headings and routines; type in its filter to find one.",
         "Alt+Up and Alt+Down move the lines; {mod}+D duplicates them.",
         "Edit → Align Columns ({mod}+Alt+L) puts the labels, instructions, operands and comments in Devpac's columns.",
+        "Graphics → Font Editor draws a font of your own; Basic's FONT LOAD and FONT draw TEXT with it.",
         "The profiler (Shift+{mod}+R) shows where the program spends its frame.",
         "Debug → Watch Writes To… (Shift+F9) stops the program when it writes to an address.",
         "Debug → Stop When… (Alt+F9) stops the program wherever d0 becomes 1232, or a value changes: right after the line that did it.",

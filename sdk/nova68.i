@@ -115,6 +115,11 @@ GFK_CHANGED     equ     16              ; (bit) ROM_GUIFIELDKEY: the text change
 ROM_GUIFIELDHIT equ     61              ; A0 = a field's text, D1 = its x, D2 = a press's x, D3 = its width, D5
                                         ;   = its cursor as ROM_GUIFIELD was given it → D0 = the letter the press
                                         ;   is before (the cursor there)
+ROM_FONTTEXT    equ     62              ; A0 = UTF-8, A1 = a font (.n68f), D1 = x, D2 = y (its letters' top), D3 =
+                                        ;   colour, D4 = style (STYLE_BOLD) → D0 = x after; on the canvas
+ROM_FONTTEXTW   equ     63              ; A0 = UTF-8, A1 = a font, D1 = style → D0 = its width
+ROM_CONSOLEFONT equ     64              ; A0 = an 8 × 8 font (.n68f) for PRINT and the console, or 0 the ROM's
+                                        ;   → D0 = 0, −1 if it is not 8 × 8
 
 ; A form (.form): a window's controls, as the form designer lays them out (ROM_FORMDRAW)
 FORM_MAGIC      equ     0               ; L  "NFRM"
@@ -153,6 +158,19 @@ FF_DIM          equ     2               ; a label's text less seen
 FF_RIGHT        equ     4               ; a label's text at its right …
 FF_CENTRE       equ     8               ; … or in its middle
 FF_FIXED        equ     16              ; a label's letters each 6 wide
+
+; A font (.n68f, the editor's Font Editor makes them; ROM_FONTTEXT draws with one): letters of one height,
+; each its own width or all the same, for the Latin-1 codes from FNT_FIRST on. A letter of width 0 is not in
+; it (drawn as its ?). Its rows after the widths (FNT_WIDTHS + FNT_COUNT, rounded up to even): FNT_H rows a
+; letter, FNT_RB bytes a row, bit 7 of a row's first byte the leftmost pixel
+FNT_MAGIC       equ     0               ; L  "N68F"
+FNT_H           equ     4               ; W  its letters' rows (1–32)
+FNT_RB          equ     6               ; W  bytes a row: 1 (letters up to 8 wide) or 2 (up to 16)
+FNT_FIRST       equ     8               ; W  the first letter's code (Latin-1)
+FNT_COUNT       equ     10              ; W  how many letters
+FNT_FIXED       equ     12              ; W  every letter's width (8 for 8 × 8), 0: each its own
+FNT_SPACE       equ     14              ; W  pixels between letters
+FNT_WIDTHS      equ     16              ; B  each letter's width
 
 ; Text styles (ROM_GFXTEXT)
 STYLE_BOLD      equ     1

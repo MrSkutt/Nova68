@@ -216,8 +216,7 @@ rt_putc:
 .fits:  cmp.l   #255,d0
         bls.s   .known
         moveq   #'?',d0
-.known: move.l  ROM_BASE+$10,a1
-        lea     (a1,d0.l*8),a1          ; the glyph
+.known: bsr     rt_cglyph               ; the glyph
         move.l  rt_crow,d1
         lsl.l   #3,d1
         mulu.l  rt_gstride,d1
@@ -681,9 +680,11 @@ rt_fill:
 .done:  movem.l (sp)+,d3-d7/a3-a5
         rts
 
-; TEXT D0 = x, D1 = y, A0 = the text: 8×8 characters from the ROM's font, in the
-; INKG colour, the background left as it is.
+; TEXT D0 = x, D1 = y, A0 = the text: 8×8 characters from the ROM's font (or the font FONT
+; chose), in the INKG colour, the background left as it is.
 rt_text:
+        tst.l   rt_font
+        bne     rt_ftext
         movem.l d3-d7/a3-a4,-(sp)
         move.l  d0,d4
         move.l  d1,d5
@@ -746,6 +747,210 @@ rt_text:
         addq.l  #8,d4
         bra     .char
 .done:  movem.l (sp)+,d3-d7/a3-a4
+        rts
+
+; ── Fonts: FONT LOAD, FONT, and TEXT and PRINT with them ──────────
+; A font is an .n68f (the editor's Graphics → Font Editor makes them; FNT_… in nova68.i), put in
+; the program when it is compiled. A letter it lacks is drawn as its ?.
+
+; FONT LOAD: D0 = the font's number (1–15), A0 = the font
+rt_font_set:
+        and.l   #15,d0
+        lea     rt_fonts,a1
+        move.l  a0,(a1,d0.l*4)
+        rts
+
+; FONT: D0 = a font's number (0: the ROM's 8 × 8) → TEXT draws with it, PRINT too if it is 8 × 8
+rt_font_use:
+        cmp.l   #15,d0
+        bhi     rt_err_nofont
+        tst.l   d0
+        beq.s   .set
+        lea     rt_fonts,a1
+        move.l  (a1,d0.l*4),d0
+        beq     rt_err_nofont
+.set:   move.l  d0,rt_font
+        rts
+
+; (A4, D6 bytes left) → D0 = the next character's code point, −1 at the end; A4, D6 move on
+rt_utf8_next:
+        subq.l  #1,d6
+        bmi.s   .end
+        moveq   #0,d0
+        move.b  (a4)+,d0
+        cmp.b   #$C0,d0
+        blo.s   .done
+        movem.l d1-d2,-(sp)
+        moveq   #0,d1
+        cmp.b   #$E0,d0
+        bhs.s   .c3
+        and.b   #$1F,d0
+        moveq   #1,d1
+        bra.s   .cc
+.c3:    cmp.b   #$F0,d0
+        bhs.s   .c4
+        and.b   #$0F,d0
+        moveq   #2,d1
+        bra.s   .cc
+.c4:    and.b   #$07,d0
+        moveq   #3,d1
+.cc:    tst.l   d6
+        beq.s   .cut
+        lsl.l   #6,d0
+        move.b  (a4)+,d2
+        subq.l  #1,d6
+        and.b   #$3F,d2
+        or.b    d2,d0
+        subq.l  #1,d1
+        bne.s   .cc
+.cut:   movem.l (sp)+,d1-d2
+.done:  rts
+.end:   moveq   #-1,d0
+        rts
+
+; A3 = a font, D0 = a code point → A5 = its letter's rows, D7 = its width; its ? if it lacks
+; it, D7 = −1 if it has no ? either
+rt_fletter:
+        movem.l d0-d2,-(sp)
+        moveq   #1,d2                   ; (once more, as ?)
+.try:   moveq   #0,d1
+        move.w  FNT_FIRST(a3),d1
+        sub.l   d1,d0                   ; its index
+        bmi.s   .none
+        move.w  FNT_COUNT(a3),d1
+        cmp.l   d1,d0
+        bhs.s   .none
+        moveq   #0,d7
+        move.w  FNT_FIXED(a3),d7
+        bne.s   .has
+        move.b  FNT_WIDTHS(a3,d0.l),d7
+        beq.s   .none
+.has:   addq.l  #1,d1                   ; its rows: after the widths (even), so many a letter
+        and.l   #$FFFE,d1
+        add.l   #FNT_WIDTHS,d1
+        lea     (a3,d1.l),a5
+        mulu.w  FNT_H(a3),d0
+        mulu.w  FNT_RB(a3),d0
+        add.l   d0,a5
+        movem.l (sp)+,d0-d2
+        rts
+.none:  moveq   #'?',d0
+        dbf     d2,.try
+        moveq   #-1,d7
+        movem.l (sp)+,d0-d2
+        rts
+
+; D7 = a letter's width, A3 = its font → D0 = how far it moves the pen
+rt_fadvance:
+        moveq   #0,d0
+        move.w  FNT_FIXED(a3),d0
+        bne.s   .done
+        move.l  d7,d0
+        add.w   FNT_SPACE(a3),d0
+.done:  rts
+
+; TEXT with the font FONT chose: D0 = x, D1 = y (its letters' top), A0 = the text
+rt_ftext:
+        movem.l d3-d7/a3-a5,-(sp)
+        move.l  d0,d4                   ; the pen
+        move.l  d1,d5                   ; the letters' top
+        bsr     rt_bytes                ; D0 bytes at A2
+        move.l  d0,d6
+        move.l  a2,a4
+        move.l  rt_font,a3
+.char:  bsr     rt_utf8_next
+        tst.l   d0
+        bmi.s   .done
+        bsr     rt_fletter
+        tst.l   d7
+        bmi.s   .char
+        moveq   #0,d3                   ; the row
+.row:   moveq   #0,d2
+        move.b  (a5)+,d2
+        lsl.w   #8,d2
+        cmp.w   #2,FNT_RB(a3)
+        bne.s   .bits
+        move.b  (a5)+,d2
+.bits:  moveq   #0,d1                   ; the column
+.col:   cmp.l   d7,d1
+        bhs.s   .rowdone
+        btst    #15,d2
+        beq.s   .next
+        movem.l d0-d2,-(sp)
+        move.l  d4,d0
+        add.l   d1,d0
+        move.l  d5,d1
+        add.l   d3,d1
+        bsr     rt_plot
+        movem.l (sp)+,d0-d2
+.next:  add.w   d2,d2
+        addq.l  #1,d1
+        bra.s   .col
+.rowdone:
+        addq.l  #1,d3
+        cmp.w   FNT_H(a3),d3
+        blo.s   .row
+        bsr     rt_fadvance
+        add.l   d0,d4
+        bra.s   .char
+.done:  movem.l (sp)+,d3-d7/a3-a5
+        rts
+
+; TEXT WIDTH(A0) → D0, its width in pixels as TEXT draws it
+rt_textwidth:
+        movem.l d3-d7/a3-a5,-(sp)
+        bsr     rt_bytes
+        move.l  d0,d6
+        move.l  a2,a4
+        moveq   #0,d4
+        move.l  rt_font,a3
+.char:  bsr     rt_utf8_next
+        tst.l   d0
+        bmi.s   .done
+        move.l  a3,d1
+        bne.s   .font
+        addq.l  #8,d4                   ; (the ROM's: 8 each)
+        bra.s   .char
+.font:  bsr     rt_fletter
+        tst.l   d7
+        bmi.s   .char
+        bsr     rt_fadvance
+        add.l   d0,d4
+        bra.s   .char
+.done:  move.l  d4,d0
+        movem.l (sp)+,d3-d7/a3-a5
+        rts
+
+; D0 = a character (0–255) → A1 = its 8 rows for PRINT: the font FONT chose if it is 8 × 8 and
+; has it, else the ROM's
+rt_cglyph:
+        move.l  rt_font,d1
+        beq.s   .rom
+        move.l  d1,a1
+        cmp.w   #8,FNT_FIXED(a1)
+        bne.s   .rom
+        cmp.w   #8,FNT_H(a1)
+        bne.s   .rom
+        cmp.w   #1,FNT_RB(a1)
+        bne.s   .rom
+        move.l  d0,d1
+        sub.w   FNT_FIRST(a1),d1
+        bmi.s   .rom
+        cmp.w   FNT_COUNT(a1),d1
+        bhs.s   .rom
+        move.l  d2,-(sp)
+        moveq   #0,d2
+        move.w  FNT_COUNT(a1),d2
+        addq.l  #1,d2
+        and.l   #$FFFE,d2
+        add.l   #FNT_WIDTHS,d2
+        add.l   d2,a1
+        move.l  (sp)+,d2
+        and.l   #$FFFF,d1
+        lea     (a1,d1.l*8),a1
+        rts
+.rom:   move.l  ROM_BASE+$10,a1
+        lea     (a1,d0.l*8),a1
         rts
 
 ; ── Sprites ───────────────────────────────────────────────────────
@@ -2129,6 +2334,8 @@ rt_gh:          ds.l    1
 rt_inkg:        ds.l    1
 rt_spr:         ds.b    256*RT_SPR_SIZE
 rt_banks:       ds.l    256
+rt_fonts:       ds.l    16              ; FONT LOAD's
+rt_font:        ds.l    1               ; FONT's: TEXT's (and PRINT's, if 8 × 8), 0 the ROM's
 rt_fillstack:   ds.l    RT_FILL_STACK
 
         text

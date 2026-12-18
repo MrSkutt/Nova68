@@ -30,7 +30,7 @@ public sealed class Parser
         "LOKE", "PALETTE", "BACKDROP", "RANDOMIZE", "ASM", "AT",
         "PLOT", "LINE", "BOX", "BAR", "CIRCLE", "CIRCLEF", "ELLIPSE", "FILL", "CLSG", "INKG", "TEXT", "SPRITE", "IMAGE",
         "SCREEN", "DOUBLE", "TILE", "SCROLL", "MAP", "BOB", "PASTE", "GET", "PLAY", "SAM",
-        "OPEN", "CLOSE", "RESUME", "YM", "MSGBOX", "FORM", "POPUP",
+        "OPEN", "CLOSE", "RESUME", "YM", "MSGBOX", "FORM", "POPUP", "FONT",
     ];
 
     private static readonly HashSet<string> SpriteCommands =
@@ -599,6 +599,11 @@ public sealed class Parser
                 Expect("LOAD");
                 list.Add(new CommandStmt(line, "IMAGE LOAD", Arguments(null)));
                 break;
+            case "FONT":
+                // FONT LOAD n, "name.n68f" (read as the program is compiled), FONT n (0: the ROM's)
+                _p++;
+                list.Add(Accept("LOAD") ? new CommandStmt(line, "FONT LOAD", Arguments(null)) : new CommandStmt(line, "FONT", [Expression()]));
+                break;
             case "TRACK":
             {
                 _p++;
@@ -954,6 +959,10 @@ public sealed class Parser
             case Tok.Ident when t.Text == "TILE" && Peek().Is("("):
                 _p += 2;
                 return new CallExpr(t.Line, "TILE", Arguments(")"));
+            case Tok.Ident when t.Text == "TEXT" && Peek().Kind == Tok.Ident && Peek().Text == "WIDTH":
+                _p += 2;
+                Expect("(");
+                return new CallExpr(t.Line, "TEXT WIDTH", Arguments(")"));
             case Tok.Ident when t.Text == "SCREEN" && Peek().Kind == Tok.Ident && Peek().Text is "WIDTH" or "HEIGHT":
                 _p++;
                 return new CallExpr(t.Line, "SCREEN " + Next().Text, []);

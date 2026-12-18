@@ -56,6 +56,8 @@ public sealed class CodeGen
     private readonly Dictionary<CommandStmt, int> _soundOf = [];
     private readonly Dictionary<CommandStmt, int> _imageOf = [];
     private readonly Dictionary<CommandStmt, int> _mapOf = [];
+    private readonly Dictionary<CommandStmt, int> _fontOf = [];
+    private readonly List<byte[]> _fonts = [];
     private readonly List<(int W, int H, int[] Cells)> _maps = [];
 
     /// <summary>Files the generated assembler includes with incbin (the pictures), by full path.</summary>
@@ -476,6 +478,16 @@ public sealed class CodeGen
                         if (c.Args.Count == 3 && (c.Args[2] is not NumExpr { IsInt: true } ch || (int)ch.Value != (int)cw.Value))
                             throw new BasicError(c.Line, "Nova 68's tiles are square: the width and height must be the same");
                         _imageOf[c] = _images.AddTileset(Path.GetFullPath(Path.Combine(_dir, tf.Value)), (int)cw.Value, c.Line);
+                    }
+                    catch (BasicError e)
+                    {
+                        _errors.Add(e);
+                    }
+                    break;
+                case CommandStmt { Name: "FONT LOAD" } c:
+                    try
+                    {
+                        _fontOf[c] = Font(c);
                     }
                     catch (BasicError e)
                     {
@@ -1438,6 +1450,16 @@ public sealed class CodeGen
                 Args(c, (BType.Int, "d0"), (BType.Int, "d1"), (BType.Str, "a0"));
                 Emit("        bsr     rt_text");
                 break;
+            case "FONT LOAD":
+                if (!_fontOf.TryGetValue(c, out var font)) break;           // (told when it was read)
+                ToInt(c.Args[0]);
+                Emit($"        lea     nb_font_{font},a0");
+                Emit("        bsr     rt_font_set");
+                break;
+            case "FONT":
+                Args(c, (BType.Int, "d0"));
+                Emit("        bsr     rt_font_use");
+                break;
             case "SPRITE LOAD" or "IMAGE LOAD":
                 if (c.Args.Count is not (2 or 5)) Error(c.Line, $"{c.Name} needs a number and a file name, and maybe width, height and count");
                 ToInt(c.Args[0]);
@@ -1967,7 +1989,7 @@ public sealed class CodeGen
         ["KEYSTATE"] = BType.Int, ["JOYSTATE"] = BType.Int, ["JOYAXIS"] = BType.Int,
         ["MOUSEX"] = BType.Int, ["MOUSEY"] = BType.Int, ["MOUSEKEY"] = BType.Int, ["MOUSEWHEEL"] = BType.Int,
         ["POINT"] = BType.Int, ["HITBOX"] = BType.Int, ["HIT"] = BType.Int, ["HITCIRCLE"] = BType.Int,
-        ["HITGROUP"] = BType.Int, ["HITBOXGROUP"] = BType.Int, ["HITCIRCLEGROUP"] = BType.Int, ["SCREEN WIDTH"] = BType.Int, ["SCREEN HEIGHT"] = BType.Int, ["TILE"] = BType.Int,
+        ["HITGROUP"] = BType.Int, ["HITBOXGROUP"] = BType.Int, ["HITCIRCLEGROUP"] = BType.Int, ["SCREEN WIDTH"] = BType.Int, ["SCREEN HEIGHT"] = BType.Int, ["TILE"] = BType.Int, ["TEXT WIDTH"] = BType.Int,
         ["EOF"] = BType.Int, ["LOC"] = BType.Int, ["PLAYING"] = BType.Int, ["ANYPLAYING"] = BType.Int, ["ERR$"] = BType.Str, ["ERL"] = BType.Int, ["SPRITE#X"] = BType.Float, ["SPRITE#Y"] = BType.Float,
         ["SPRITE#WIDTH"] = BType.Int, ["SPRITE#HEIGHT"] = BType.Int, ["SPRITE#FRAME"] = BType.Int, ["SPRITE#VISIBLE"] = BType.Int,
     };
@@ -2618,6 +2640,10 @@ public sealed class CodeGen
             case "SCREEN WIDTH" or "SCREEN HEIGHT":
                 Emit($"        move.l  {(name == "SCREEN WIDTH" ? "rt_gw" : "rt_gh")},d0");
                 return BType.Int;
+            case "TEXT WIDTH":
+                Args(c, (BType.Str, "a0"));
+                Emit("        bsr     rt_textwidth");
+                return BType.Int;
             case "POINT" or "HITBOX" or "HIT" or "HITCIRCLE":
                 Args(c, (BType.Int, "d0"), (BType.Int, "d1"));
                 Emit($"        bsr     rt_{name.ToLowerInvariant()}");
@@ -2684,6 +2710,29 @@ public sealed class CodeGen
         if (c.Name == "SPRITE LOAD" && (e.W > 64 || e.H > 64))
             throw new BasicError(c.Line, $"Nova 68's sprites are at most 64 × 64 pixels, and {Path.GetFileName(path)} is {e.W} × {e.H}: cut it into a sheet, or zoom a smaller one with SPRITE ZOOM");
         return index;
+    }
+
+    /// <summary>FONT LOAD no, "name.n68f": the font is read now, by the compiler (an .n68f, or 2048 bytes of 8 × 8).</summary>
+    private int Font(CommandStmt c)
+    {
+        if (c.Args.Count != 2 || c.Args[1] is not StrExpr file)
+            throw new BasicError(c.Line, "FONT LOAD needs a number and the font's file name in quotation marks, for example FONT LOAD 1, \"big.n68f\" (Graphics → Font Editor makes them)");
+        if (c.Args[0] is NumExpr { IsInt: true } n && n.Value is < 1 or > 15)
+            throw new BasicError(c.Line, "FONT LOAD's number is 1 to 15 (FONT 0 is the ROM's 8 × 8)");
+        var path = Path.GetFullPath(Path.Combine(_dir, file.Value));
+        try
+        {
+            _fonts.Add(Nova68.Core.BitmapFont.Read(File.ReadAllBytes(path)).Write());
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            throw new BasicError(c.Line, $"FONT LOAD: there is no {file.Value} beside the program");
+        }
+        catch (InvalidDataException e)
+        {
+            throw new BasicError(c.Line, $"FONT LOAD: {file.Value}: {e.Message}");
+        }
+        return _fonts.Count - 1;
     }
 
     // ── The synth: PLAY MUSIC and the commands that shape the sound ─────
@@ -2950,6 +2999,13 @@ public sealed class CodeGen
             sb.AppendLine($"        dc.l    {w},{h}");
             foreach (var chunk in cells.Take(w * h).Chunk(20))
                 sb.AppendLine("        dc.w    " + string.Join(",", chunk));
+        }
+        for (var i = 0; i < _fonts.Count; i++)
+        {
+            Files[Path.Combine(_dir, $"__nova68_font_{i}.bin")] = _fonts[i];
+            sb.AppendLine("        even");
+            sb.AppendLine($"nb_font_{i}:");
+            sb.AppendLine($"        incbin  \"__nova68_font_{i}.bin\"");
         }
         if (_images.Entries.Count == 0) return;
         sb.AppendLine("        even");

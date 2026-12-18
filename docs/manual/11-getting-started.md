@@ -193,6 +193,16 @@ Its head has the filters: **All**, **Errors**, **Warnings** and **Tests**, each 
 - A map saved by NovaOS's Map Editor names its tileset (`Tileset`, `TileSize`) and opens with it here too; saved here with a tileset in its folder, the map names it for NovaOS.
 - **Tile** is the tileset's tile size, **Map** and **Resize** the level's size in tiles. −, + and **Fit** (or the + and − keys, 0, and Cmd/Ctrl with the wheel) zoom the map; the − and + by the tiles zoom them.
 
+### The font editor
+
+**Graphics → Font Editor…** draws a program's own bitmap font, a letter at a time, and saves it as an `.n68f`: 8 × 8 as the ROM's console's (PRINT's), or proportional as NovaOS's, each letter its own width, up to 16 pixels wide and 32 high. **New 8×8** starts from the ROM's font, all of Latin-1; **New Proportional** from NovaOS's (10 rows, the space to ÿ: the letters it lacks, ß and the rest, are dark red, for you to draw; a letter not drawn is drawn as `?`). **Open…** takes an `.n68f`, or an 8 × 8 font of 2048 bytes (an Atari ST's or a PC's).
+
+- The letters are in a grid at the left: a click chooses one, as does typing it (the arrows the one beside it). The one chosen is large in the middle: the left button draws, or rubs out where it starts on a pixel, the right rubs out. Drawn past its width, a proportional letter grows; **Narrower** and **Wider** change it (what is past it rubbed out).
+- ←, →, ↑ and ↓ move it a pixel (round the edge), ⇋ and ⇵ mirror it, **Invert**, **Clear** (Delete), **Copy** and **Paste** (Cmd+C, Cmd+V) one letter into another, **Undo** and **Redo**.
+- **Height** gives every letter more rows or fewer, **Width** every letter's when they are all the same, **Proportional** each its own (as wide as it is drawn), **Space** the pixels between letters.
+- Under it a text of your own is drawn with the font, as programs draw it, and the pointer resting on it says how wide it is.
+- Programs draw with it: Basic with `FONT LOAD 1, "name.n68f"`, `FONT 1` and `TEXT` (see [Fonts](42-basic-graphics.md#fonts)), assembler by `incbin`-ing it and `ROM_FONTTEXT` (see [the ROM](34-rom.md)).
+
 ### The tracker
 
 **Music → Tracker…** (Shift+Cmd+K), the **Tracker** button, or an `.amostrk` opened from the project folder starts the tracker from AMOS Like Basic: songs of up to 32 channels in patterns, as in ProTracker, for the synth's voices. A song made here plays in AMOS Like Basic and the other way round.

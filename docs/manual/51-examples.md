@@ -64,6 +64,7 @@ In `HD/examples/basic`, with their pictures in `pictures` and sounds in `sounds`
 | [sounds](../../HD/examples/basic/sounds.bas) | PLAY's sound effects, a drum loop from a WAV file with SAM LOOP, and a tracker sound bank with TRACK SFX |
 | [files](../../HD/examples/basic/files.bas) | A high score list kept in a file, with OPEN, PRINT #, INPUT #, EOF and ON ERROR |
 | [collide](../../HD/examples/basic/collide.bas) | Pixel-exact collisions with a rotating rocket, and sprite groups for planets and stars |
+| [fonts](../../HD/examples/basic/fonts.bas) | Fonts of your own, made with the font editor: a title put in the middle with TEXT WIDTH, a word waving a letter at a time, and PRINT with a bold 8 × 8 font (`fonts/big.n68f`, `fonts/bold8.n68f`) |
 | [synth](../../HD/examples/basic/synth.bas) | A song on four synth channels with PLAY LOOP: PWM lead, filter bass, arpeggio and drums |
 
 **Nova Blaster** (`HD/examples/basic/blaster`) is a whole game: a shoot'em up through a cave made by the program, with parallax, saucers and drones in waves, pixel-exact collisions, explosions, sound effects from the tracker's sound bank, the demo's song, and a high score list in a file. It uses most of Nova 68 Basic, and is a good one to export as an app.

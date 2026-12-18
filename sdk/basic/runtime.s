@@ -158,6 +158,8 @@ rt_err_type:    lea     rt_e_type,a0
         bra     rt_error
 rt_err_nobank:  lea     rt_e_nobank,a0
         bra     rt_error
+rt_err_nofont:  lea     rt_e_nofont,a0
+        bra     rt_error
 rt_err_screen:  lea     rt_e_screen,a0
         bra     rt_error
 rt_err_layer:   lea     rt_e_layer,a0
@@ -2182,6 +2184,7 @@ rt_e_nosong:    dc.b    "no song has been loaded with TRACK LOAD",0
 rt_e_dim:       dc.b    "the array already exists",0
 rt_e_type:      dc.b    "the DATA is text, not a number",0
 rt_e_nobank:    dc.b    "no image has been loaded into that bank with IMAGE LOAD",0
+rt_e_nofont:    dc.b    "no font has that number: FONT LOAD 1 to 15 first (FONT 0 is the ROM's)",0
 rt_e_screen:    dc.b    "SCREEN can be 320, 180 or 640, 360 or 1280, 720 (16:9), or 320, 240 or 640, 480 (4:3)",0
 rt_e_layer:     dc.b    "the tile layers are 1 and 2 (choose one with SCREEN SELECT)",0
 rt_e_mchannel:  dc.b    "the music channels are 1 to 8",0
