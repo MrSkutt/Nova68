@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Paint's Open shows every picture it opens
+
+- NovaOS's Paint: *Open*'s file sheet showed only `.n68i` and PNG files, though Paint opens the Atari ST's and the Amiga's pictures (dropped on its window they opened). It shows DEGAS (`.pi1`–`.pi3`, `.pc1`–`.pc3`), NEOchrome (`.neo`), Spectrum 512 (`.spu`, `.spc`) and IFF (`.iff`, `.ilbm`, `.lbm`) too; Save As keeps to the kinds it writes.
+
 ### Its own palette and colour cycling in the sprite editor
 
 - The sprite editor keeps a picture's own palette, as NovaOS's Paint does: its pixels colour numbers (`SpriteSheet.Palette`, 0 see-through), a colour changed with R, G and B or its `#RRGGBB` changed wherever it is, **+ Colour** a new one. An `.n68i` of a palette opens so, its numbers as they are (saved again byte for byte), and DEGAS, NEOchrome and Deluxe Paint pictures too (`SpriteSheet.Load(…, ownPalette: true)`; the map editor still takes colours); **Its own palette** gives any picture one, or takes it away (Cmd+Z brings it back).

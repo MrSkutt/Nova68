@@ -107,6 +107,58 @@ public class PaintTests
     }
 
     [Fact]
+    public void Open_shows_the_Atari_STs_and_the_Amigas_pictures_too_Save_As_its_own_kinds()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-os-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));
+        foreach (var f in new[] { "novaos.n68", "icons.bin" }) File.Copy(Path.Combine(Root(), "HD", "system", f), Path.Combine(dir, "system", f));
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "paint.app"), Path.Combine(dir, "system", "apps", "paint.app"));
+        foreach (var f in new[] { "TITLE.PI1", "sky.neo", "king.lbm", "ship.n68i", "map.png", "notes.txt" }) File.WriteAllBytes(Path.Combine(dir, f), [0]);
+        try
+        {
+            using var m = new Machine();
+            uint app = 0;
+            m.Host.AppLoaded += (_, a) => { if (app == 0) app = a; };
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.BootPath = "system/apps/paint.app";
+            m.Reset();
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            Frames(90);
+            uint At(string n) => app + (uint)Symbols.Value[n];
+            List<string> Shown()
+            {
+                var names = new List<string>();
+                for (var i = 0; i < m.Bus.Read16(At("fs_n")); i++)
+                {
+                    var at = At("fs_ent") + (uint)(i * 64 + 8);
+                    var name = new System.Text.StringBuilder();
+                    for (byte b; (b = m.Bus.Read8(at)) != 0; at++) name.Append((char)b);
+                    names.Add(name.ToString());
+                }
+                return names;
+            }
+            void Keys(params int[] keys)
+            {
+                foreach (var k in keys) { m.Input.KeyDown(k); Frames(2); }
+                foreach (var k in keys.Reverse()) m.Input.KeyUp(k);
+                Frames(20);
+            }
+            Keys(0xE3, 0x12);                                   // Cmd+O
+            Assert.Equal(1, m.Bus.Read16(At("fs_on")));
+            var shown = Shown();
+            foreach (var f in new[] { "TITLE.PI1", "sky.neo", "king.lbm", "ship.n68i", "map.png" }) Assert.Contains(f, shown);
+            Assert.DoesNotContain("notes.txt", shown);
+            m.Input.KeyDown(0x29); Frames(2); m.Input.KeyUp(0x29); Frames(10);    // Esc
+            Keys(0xE3, 0xE1, 0x16);                             // Shift+Cmd+S: Save As, its own kinds
+            shown = Shown();
+            Assert.Contains("ship.n68i", shown);
+            Assert.DoesNotContain("TITLE.PI1", shown);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Polygons_curves_text_the_mirror_and_the_grid_draw_where_they_should()
     {
         var dir = Path.Combine(Path.GetTempPath(), $"nova68-os-{Guid.NewGuid():N}");
