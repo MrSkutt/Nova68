@@ -146,4 +146,76 @@ public class SoundBankTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void The_host_draws_an_effects_curve_and_saves_it_as_an_instrument_the_tracker_loads()
+    {
+        var root = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(root, "Nova68.slnx"))) root = Path.GetDirectoryName(root)!;
+        var dir = Directory.CreateTempSubdirectory("nova68-fxinst").FullName;
+        try
+        {
+            EditorBank(dir);
+            var options = new Nova68.Assembler.AssemblerOptions();
+            options.IncludePaths.Add(Path.Combine(root, "sdk"));
+            var program = Nova68.Assembler.M68kAssembler.AssembleText("""
+                        include "nova68.i"
+                        text
+                start:  lea     HOST,a5
+                        move.l  #bankname,HOST_ARG0(a5)         ; the bank, at $200000
+                        move.l  #$200000,HOST_ARG1(a5)
+                        move.l  #$100000,HOST_ARG2(a5)
+                        move.l  #HOST_SFXREAD,HOST_CMD(a5)
+                        move.l  #instname,HOST_ARG0(a5)         ; its laser and its bell as instruments
+                        move.l  #$200000,HOST_ARG1(a5)
+                        move.l  #1,HOST_ARG2(a5)
+                        move.l  #HOST_SFXINST,HOST_CMD(a5)
+                        move.l  HOST_RESULT(a5),$3FFF00
+                        move.l  #bellname,HOST_ARG0(a5)
+                        move.l  #2,HOST_ARG2(a5)
+                        move.l  #HOST_SFXINST,HOST_CMD(a5)
+                        move.l  #$200000+BNK_EFFECTS+EFX_SIZE,HOST_ARG0(a5)   ; the laser's curve, 100 × 40
+                        move.l  #$300000,HOST_ARG1(a5)
+                        move.l  #100|(40<<16),HOST_ARG2(a5)
+                        move.l  #$04030201,HOST_ARG3(a5)
+                        move.l  #HOST_SFXCURVE,HOST_CMD(a5)
+                        move.l  HOST_RESULT(a5),$3FFF04
+                .wait:  rom     ROM_WAITVBL
+                        bra.s   .wait
+                bankname: dc.b  "/sfx.amostrk",0
+                instname: dc.b  "/laser.amosinst",0
+                bellname: dc.b  "/bell.amosinst",0
+                """, Path.Combine(dir, "t.s"), options);
+            Assert.True(program.Success, string.Join("\n", program.Errors));
+            File.WriteAllBytes(Path.Combine(dir, "t.n68"), program.Output);
+            using var m = new Machine();
+            m.Host.Tracks = new TrackFiles();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.BootPath = "t.n68";
+            m.Reset();
+            for (var i = 0; i < 20; i++) m.RunFrame();
+
+            Assert.Equal(0u, m.Bus.Read32(0x3FFF00));
+            var laser = InstrumentLibrary.Load(Path.Combine(dir, "laser.amosinst"));
+            Assert.Equal("Laser", laser.Name);
+            var made = SoundEffect.Make("Laser", new Random(6));
+            Assert.Equal(made.ToInstrument("Laser").Table, laser.Table);
+            var bell = InstrumentLibrary.Load(Path.Combine(dir, "bell.amosinst"));      // made in the tracker: as it was
+            Assert.Equal(("Bell", "Sine"), (bell.Name, bell.Wave));
+            Assert.Equal(["+0", "+12"], bell.Table);
+
+            // The curve: as SoundBanks draws it, how long it sounds
+            var image = SoundBanks.Read(Path.Combine(dir, "sfx.amostrk"));
+            var expected = new byte[100 * 40];
+            var ms = SoundBanks.Curve(Effect(image, 1), expected, 100, 40, 0x04030201);
+            Assert.Equal((uint)ms, m.Bus.Read32(0x3FFF04));
+            Assert.Equal(SoundBanks.Get(Effect(image, 1)).Ticks * 20, ms);
+            Assert.Equal(expected, m.Bus.Ram.AsSpan(0x300000, 100 * 40).ToArray());
+            Assert.Contains((byte)3, expected);                         // its pitch …
+            Assert.Contains((byte)2, expected);                         // … its volume …
+            Assert.Contains((byte)4, expected);                         // … C-4
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

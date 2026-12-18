@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### NovaOS's sound effect workshop: the curve, and Save as Instrument
+
+- *Apps → Music → Sound Effects* draws the effect chosen under the bank's list as the editor's workshop draws it: its pitch the line, its volume the shape under it, C-4 dotted, how long it sounds. The host draws it in the app's colours (HOST_SFXCURVE, `SoundBanks.Curve`), so the two workshops show the same.
+- *Save as Instrument* in its menu saves the effect chosen as an `.amosinst` the tracker loads, beside the bank, named as the effect (HOST_SFXINST, `SoundBanks.InstrumentFile`): an instrument made in a tracker and not changed as the file had it.
+
 ### Paint's grid: its step, and a brush's corner on it
 
 - NovaOS's Paint: *Grid* is a submenu, **On** (G) and the step, every 2, 4, 8, 16, 32 or 64 pixels (ticked; a step chosen turns it on); the status line says it (`grid of 16`). A brush drawn with on the grid goes with its corner on one of its points, not its middle, so that tiles stamped with it line up, as in the editor's sprite editor; the pencil, lines, boxes, ovals, the spray, polygons and curves do so, the rest take the nearest point as before.

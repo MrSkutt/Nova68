@@ -512,6 +512,13 @@ HOST_SFXSOUND   equ     53              ; ARG0 = a bank's image, ARG1 = an effec
 HOST_SFXMAKE    equ     54              ; ARG0 = an effect (EFX_SIZE), ARG1 = EFXK_…, ARG2 = a seed → 0: new numbers
                                         ;   in it, as the editor's workshop makes them: an effect of the kind, or
                                         ;   (EFXK_MUTATE) its own changed a little
+HOST_SFXCURVE   equ     55              ; ARG0 = an effect (EFX_SIZE), ARG1 = a buffer, ARG2 = width | height << 16,
+                                        ;   ARG3 = colours, a byte each from the lowest: the background, the
+                                        ;   volume, the pitch, C-4's line → its length in ms; drawn in the buffer
+                                        ;   a byte a pixel, as the editor's workshop draws it: its volume the shape
+                                        ;   at the bottom, its pitch the line, C-4 (the note played) dotted
+HOST_SFXINST    equ     56              ; ARG0 = a path (.amosinst), ARG1 = a bank's image, ARG2 = an effect (from
+                                        ;   0) → 0: saved as an instrument the tracker loads
 HOST_APPRELOAD  equ     50              ; ARG0 = a buffer, ARG1 = its size → 0, or the length of the path
                                         ;   of an app the host asks to be opened again, rebuilt (the
                                         ;   editor's Run), put in the buffer: NovaOS asks each frame

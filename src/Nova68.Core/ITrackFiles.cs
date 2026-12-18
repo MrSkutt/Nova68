@@ -49,4 +49,10 @@ public interface ITrackFiles
 
     /// <summary>An effect's block given new numbers: a new effect of a kind, or its own changed a little.</summary>
     void MakeEffect(Span<byte> block, int kind, int seed);
+
+    /// <summary>An effect's block drawn, its volume and its pitch, in w × h pixels in the colours given → its ms.</summary>
+    int EffectCurve(ReadOnlySpan<byte> block, Span<byte> pixels, int w, int h, uint colours);
+
+    /// <summary>Effect <paramref name="effect"/> of the bank's image as an instrument file's text (.amosinst).</summary>
+    string EffectInstrument(ReadOnlySpan<byte> image, int effect);
 }

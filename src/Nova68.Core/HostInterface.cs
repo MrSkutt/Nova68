@@ -74,6 +74,8 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdSfxRead = 51;    // Arg0 = a sound bank (.amostrk), "" a new one, Arg1 = a buffer, Arg2 = its size → its image's length (BNK_…; as much as fits), or an error
     public const uint CmdSfxWrite = 52;   // Arg0 = a path (.amostrk), Arg1 = a bank's image → 0: saved (what else the file had kept)
     public const uint CmdSfxSound = 53;   // Arg0 = a bank's image, Arg1 = an effect (from 0), Arg2 = a buffer, Arg3 = its size → it played once as an .n68s's length
+    public const uint CmdSfxCurve = 55;   // Arg0 = an effect's block, Arg1 = a buffer, Arg2 = width | height << 16, Arg3 = colours (background, volume, pitch, C-4, from the lowest byte) → its ms, drawn there a byte a pixel
+    public const uint CmdSfxInst = 56;    // Arg0 = a path (.amosinst), Arg1 = a bank's image, Arg2 = an effect (from 0) → 0: saved as an instrument
     public const uint CmdSfxMake = 54;    // Arg0 = an effect's block (EFX_SIZE), Arg1 = a kind (0 Coin … 7 Random, 8 its own changed a little), Arg2 = a seed → 0: its new numbers there
     public const uint CmdBuildInfo = 47;  // Arg0 = a buffer, Arg1 = its size → the host's build ("Nova 68 0.7.0 (5544f5e)") in it, its length
     public const uint CmdNetSize = 46;    // Arg0 = a connection's handle, Arg1 = columns, Arg2 = rows → 0: the terminal's size told (an SSH session's)
@@ -745,6 +747,34 @@ public sealed class HostInterface : IDevice, IDisposable
         return 0;
     }
 
+    private int SfxCurve(uint block, uint buffer, uint size, uint colours)
+    {
+        if (Tracks is null) return ErrNotSong;
+        int w = (int)(size & 0xFFFF), h = (int)(size >> 16);
+        if (w is < 8 or > 2048 || h is < 8 or > 2048) return ErrBadArgument;
+        if (block > _ram.Length - (uint)SfxBlock || buffer > _ram.Length || w * h > _ram.Length - buffer) return ErrBadArgument;
+        var ms = Tracks.EffectCurve(_ram.AsSpan((int)block, SfxBlock), _ram.AsSpan((int)buffer, w * h), w, h, colours);
+        Wrote(buffer, w * h);
+        return ms;
+    }
+
+    private int SfxInst(uint pathAddress, uint imageAddress, uint effect)
+    {
+        if (_root is null) return ErrNoDrive;
+        if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
+        if (Resolve(path) is not { } full) return ErrAccess;
+        if (ReadOnly(full)) return ErrAccess;
+        if (Directory.Exists(full)) return ErrExists;
+        if (!Directory.Exists(Path.GetDirectoryName(full))) return ErrNotFound;
+        if (SfxLength(imageAddress) is var length && length == 0) return ErrBadArgument;
+        string text;
+        try { text = Tracks!.EffectInstrument(_ram.AsSpan((int)imageAddress, length), (int)effect); }
+        catch (Exception e) when (e is ArgumentException or FormatException or System.Text.Json.JsonException) { return ErrBadArgument; }
+        try { System.IO.File.WriteAllText(full, text); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ErrIo; }
+        return Sent(full);
+    }
+
     private int TrackRead(uint pathAddress, uint buffer, uint size)
     {
         if (Tracks is null) return ErrNotSong;
@@ -1010,7 +1040,7 @@ public sealed class HostInterface : IDevice, IDisposable
     private int Execute(uint command)
     {
         // what changes files: the folders listed are listed again
-        if (command is CmdMakeDir or CmdRename or CmdCopy or CmdDelete or CmdBuild or CmdTrackWrite or CmdArcExtract or CmdArcCreate or CmdNetSave or CmdPrnEnd or CmdMapWrite or CmdSfxWrite
+        if (command is CmdMakeDir or CmdRename or CmdCopy or CmdDelete or CmdBuild or CmdTrackWrite or CmdArcExtract or CmdArcCreate or CmdNetSave or CmdPrnEnd or CmdMapWrite or CmdSfxWrite or CmdSfxInst
             || command == CmdWrite && Link(_arg0) is null
             || command == CmdOpen && _arg1 != 0 && !IsLinkAddress(_arg0))
         {
@@ -1035,6 +1065,8 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdSfxWrite => SfxWrite(_arg0, _arg1),
                 CmdSfxSound => SfxSound(_arg0, _arg1, _arg2, _arg3),
                 CmdSfxMake => SfxMake(_arg0, _arg1, _arg2),
+                CmdSfxCurve => SfxCurve(_arg0, _arg1, _arg2, _arg3),
+                CmdSfxInst => SfxInst(_arg0, _arg1, _arg2),
                 CmdDirEntry => DirEntry(_arg0, (int)_arg1, _arg2),
                 CmdSetDir => SetDir(_arg0),
                 CmdDirInfo => DirInfo(_arg0, (int)_arg1, _arg2),
