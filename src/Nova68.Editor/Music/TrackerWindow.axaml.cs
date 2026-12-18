@@ -1727,6 +1727,10 @@ public partial class TrackerWindow : Window
         MenuRedo.InputGesture = new KeyGesture(Key.Z, cmd | KeyModifiers.Shift);
 
         FillRecentMenu();
+
+        // On a Mac the menus in the Mac's menu bar while the tracker is in front, not in the window
+        MacMenus.Use(this, MainMenu.Items);
+        if (MacMenus.Mac) MainMenu.IsVisible = false;
     }
 
     // The songs opened or saved last, newest first, in the editor's settings

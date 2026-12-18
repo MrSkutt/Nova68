@@ -304,6 +304,7 @@ public sealed class SpriteEditorWindow : Window
 
         KeyDown += OnKey;
         TextInput += OnTextInput;
+        MacMenus.Use(this, Menus(), UpdateMenus);
         AddHandler(KeyDownEvent, (_, e) =>                      // Tab: the colours cycling, or not (before it moves the focus)
         {
             if (e.Key != Key.Tab || e.KeyModifiers != KeyModifiers.None || e.Source is TextBox || _sheet.Palette is null || _textAt is not null) return;
@@ -1395,6 +1396,123 @@ public sealed class SpriteEditorWindow : Window
         var m = v - c;
         var (r, g, b) = (h / 60) switch { < 1 => (c, x, 0.0), < 2 => (x, c, 0.0), < 3 => (0.0, c, x), < 4 => (0.0, x, c), < 5 => (x, 0.0, c), _ => (c, 0.0, x) };
         return 0xFF000000 | (uint)Math.Round((r + m) * 255) << 16 | (uint)Math.Round((g + m) * 255) << 8 | (uint)Math.Round((b + m) * 255);
+    }
+
+    // ── The Mac's menu bar ────────────────────────────────────────────
+
+    private readonly Dictionary<Tool, MenuItem> _toolItems = [];
+    private readonly List<MenuItem> _brushItems = [];
+    private MenuItem? _filledItem, _mirrorItem, _gridItem, _magnifyItem, _playItem;
+
+    // The editor's buttons and keys as menus, for the Mac's menu bar (MacMenus)
+    private List<object> Menus()
+    {
+        static MenuItem Item(string header, Action run, Key key = Key.None, KeyModifiers mods = KeyModifiers.None) =>
+            new() { Header = header, Command = new Command(run), InputGesture = key == Key.None ? null : new KeyGesture(key, mods) };
+        MenuItem Check(string header, Action run, Key key = Key.None, KeyModifiers mods = KeyModifiers.None)
+        {
+            var item = Item(header, run, key, mods);
+            item.ToggleType = MenuItemToggleType.CheckBox;
+            return item;
+        }
+        void Flip(CheckBox box) => box.IsChecked = box.IsChecked != true;
+        const KeyModifiers Cmd = KeyModifiers.Meta, Shift = KeyModifiers.Shift;
+
+        var tools = new MenuItem { Header = "_Tools" };
+        foreach (var (tool, name, key) in new[]
+                 {
+                     (Tool.Pencil, "Pencil", Key.P), (Tool.Line, "Line", Key.L), (Tool.Box, "Box", Key.R), (Tool.Ellipse, "Ellipse", Key.E),
+                     (Tool.Polygon, "Polygon", Key.W), (Tool.Curve, "Curve", Key.V), (Tool.Fill, "Fill", Key.F), (Tool.Spray, "Spray", Key.S),
+                     (Tool.Brush, "Brush", Key.B), (Tool.Text, "Text", Key.T), (Tool.Picker, "Picker", Key.I),
+                 })
+        {
+            var item = Item(name, () => SetTool(tool), key);
+            item.ToggleType = MenuItemToggleType.Radio;
+            _toolItems[tool] = item;
+            tools.Items.Add(item);
+        }
+        tools.Items.Add(new Separator());
+        tools.Items.Add(_filledItem = Check("Filled Shapes", () => Flip(_fillShapes)));
+        tools.Items.Add(_mirrorItem = Check("Mirror Draw", () => Flip(_mirror), Key.Oem2));
+        tools.Items.Add(Item("A Range of Colours to Cycle", MakeRange, Key.C));
+
+        var brush = new MenuItem { Header = "_Brush" };
+        foreach (var item in new[]
+                 {
+                     Item("Turn Over Left to Right", () => ChangeBrush(b => b.FlippedX()), Key.X),
+                     Item("Turn Over Top to Bottom", () => ChangeBrush(b => b.FlippedY()), Key.Y),
+                     Item("Turn a Quarter Round", () => ChangeBrush(b => b.Turned()), Key.Z),
+                     Item("Half as Large", () => ChangeBrush(b => b.Half()), Key.H),
+                     Item("Twice as Large", () => ChangeBrush(b => b.Twice()), Key.H, Shift),
+                     Item("Draw with a Pixel", () => SetBrush(null), Key.Escape),
+                 })
+        {
+            _brushItems.Add(item);
+            brush.Items.Add(item);
+        }
+
+        return
+        [
+            new MenuItem
+            {
+                Header = "_File",
+                Items =
+                {
+                    Item("New…", () => _ = NewSheet(), Key.N, Cmd), Item("Open…", () => _ = OpenFile(), Key.O, Cmd),
+                    Item("Save", () => _ = Save(false), Key.S, Cmd), Item("Save As…", () => _ = Save(true), Key.S, Cmd | Shift),
+                    Item("Export for Assembler…", () => _ = ExportAsm(), Key.E, Cmd),
+                    new Separator(),
+                    Item("Close", Close, Key.W, Cmd),
+                },
+            },
+            new MenuItem
+            {
+                Header = "_Edit",
+                Items =
+                {
+                    Item("Undo", Undo, Key.Z, Cmd), Item("Redo", Redo, Key.Z, Cmd | Shift),
+                    new Separator(),
+                    Item("Swap with the Spare Page", SwapSpare, Key.J), Item("Copy to the Spare Page", CopyToSpare, Key.J, Shift),
+                },
+            },
+            tools,
+            brush,
+            new MenuItem
+            {
+                Header = "F_rames",
+                Items =
+                {
+                    Item("The Frame Before", () => GoTo(_frame - 1), Key.OemComma), Item("The Next Frame", () => GoTo(_frame + 1), Key.OemPeriod),
+                    new Separator(),
+                    Item("New Frame", NewFrame), Item("Copy Frame", CopyFrame), Item("Delete Frame", DeleteFrame),
+                    new Separator(),
+                    (_playItem = Check("Play", () => _play.IsChecked = _play.IsChecked != true)),
+                },
+            },
+            new MenuItem
+            {
+                Header = "_View",
+                Items =
+                {
+                    (_gridItem = Check("Grid", () => Flip(_grid), Key.G)), (_magnifyItem = Check("Magnify", () => Flip(_magnify), Key.M)),
+                    new Separator(),
+                    Item("Larger", () => _canvas.Zoom++, Key.OemPlus), Item("Smaller", () => _canvas.Zoom--, Key.OemMinus),
+                    Item("As Large as Fits", FitZoom, Key.D0),
+                },
+            },
+        ];
+    }
+
+    // The menus as the editor is now: the tool chosen, what is ticked, the brush's only with a brush
+    private void UpdateMenus()
+    {
+        foreach (var (tool, item) in _toolItems) item.IsChecked = tool == _tool;
+        foreach (var item in _brushItems) item.IsEnabled = _brush is not null;
+        if (_filledItem is not null) _filledItem.IsChecked = _fillShapes.IsChecked == true;
+        if (_mirrorItem is not null) _mirrorItem.IsChecked = _mirror.IsChecked == true;
+        if (_gridItem is not null) _gridItem.IsChecked = _grid.IsChecked == true;
+        if (_magnifyItem is not null) _magnifyItem.IsChecked = _magnify.IsChecked == true;
+        if (_playItem is not null) _playItem.IsChecked = _play.IsChecked == true;
     }
 
     // ── Keys ──────────────────────────────────────────────────────────

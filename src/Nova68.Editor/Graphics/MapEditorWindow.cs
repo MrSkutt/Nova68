@@ -125,6 +125,7 @@ public sealed class MapEditorWindow : Window
         Content = root;
 
         KeyDown += OnKey;
+        MacMenus.Use(this, Menus(), () => { foreach (var (tool, item) in _toolItems) item.IsChecked = tool == _tool; });
         Opened += (_, _) =>
         {
             FillProgramList();
@@ -527,6 +528,60 @@ public sealed class MapEditorWindow : Window
         _message = text;
         _status.Text = text;
         _status.Foreground = Palette.Brush(error ? Palette.Error : Palette.PanelDim);
+    }
+
+    private readonly Dictionary<Tool, MenuItem> _toolItems = [];
+
+    // The editor's buttons and keys as menus, for the Mac's menu bar (MacMenus)
+    private List<object> Menus()
+    {
+        static MenuItem Item(string header, Action run, Key key = Key.None, KeyModifiers mods = KeyModifiers.None) =>
+            new() { Header = header, Command = new Command(run), InputGesture = key == Key.None ? null : new KeyGesture(key, mods) };
+        const KeyModifiers Cmd = KeyModifiers.Meta, Shift = KeyModifiers.Shift;
+        var tools = new MenuItem { Header = "_Tools" };
+        foreach (var (tool, name, key) in new[]
+                 {
+                     (Tool.Pencil, "Pencil", Key.P), (Tool.Line, "Line", Key.L), (Tool.Box, "Box", Key.R),
+                     (Tool.Fill, "Fill", Key.F), (Tool.Picker, "Picker", Key.I),
+                 })
+        {
+            var item = Item(name, () => SetTool(tool), key);
+            item.ToggleType = MenuItemToggleType.Radio;
+            _toolItems[tool] = item;
+            tools.Items.Add(item);
+        }
+        return
+        [
+            new MenuItem
+            {
+                Header = "_File",
+                Items =
+                {
+                    Item("New Map…", () => _ = NewMap(), Key.N, Cmd), Item("Open Map…", () => _ = OpenMap(), Key.O, Cmd),
+                    Item("Open Tileset…", () => _ = OpenTileset()),
+                    Item("Save", () => _ = Save(false), Key.S, Cmd), Item("Save As…", () => _ = Save(true), Key.S, Cmd | Shift),
+                    new Separator(),
+                    Item("Close", Close, Key.W, Cmd),
+                },
+            },
+            new MenuItem
+            {
+                Header = "_Edit",
+                Items = { Item("Undo", Undo, Key.Z, Cmd), Item("Redo", Redo, Key.Z, Cmd | Shift), new Separator(), Item("Resize the Map", Resize) },
+            },
+            tools,
+            new MenuItem
+            {
+                Header = "_View",
+                Items =
+                {
+                    Item("Larger", () => _map.Zoom++, Key.OemPlus), Item("Smaller", () => _map.Zoom--, Key.OemMinus),
+                    Item("The Map's Height in the Window", () => ShowMap(fit: true), Key.D0),
+                    new Separator(),
+                    Item("The Tiles Larger", () => _palette.Zoom++), Item("The Tiles Smaller", () => _palette.Zoom--),
+                },
+            },
+        ];
     }
 
     private void SetTool(Tool tool)

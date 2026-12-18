@@ -90,24 +90,10 @@ public sealed partial class MainWindow
         if (item.Items.Count > 0 || native.Menu is not null) native.Menu = ToNative(item.Items);
     }
 
-    /// <summary>Whether a menu's key stays the window's on a Mac: a punctuation mark's, whose character depends
-    /// on how the keyboard is laid out.</summary>
-    private static bool WindowsKey(Key key) => key.ToString().StartsWith("Oem", StringComparison.Ordinal);
-
-    // ⌘/ as a Mac writes it
-    private static string Say(KeyGesture g) =>
-        (g.KeyModifiers.HasFlag(KeyModifiers.Control) ? "⌃" : "") + (g.KeyModifiers.HasFlag(KeyModifiers.Alt) ? "⌥" : "")
-        + (g.KeyModifiers.HasFlag(KeyModifiers.Shift) ? "⇧" : "") + (g.KeyModifiers.HasFlag(KeyModifiers.Meta) ? "⌘" : "")
-        + g.Key switch
-        {
-            Key.Oem2 => "/", Key.OemOpenBrackets => "[", Key.OemCloseBrackets => "]", Key.OemPlus => "+", Key.OemMinus => "−",
-            Key.OemPeriod => ".", Key.OemComma => ",", Key.OemSemicolon => ";", Key.OemQuotes => "'",
-            var k => k.ToString(),
-        };
-
-    // A menu's header without its keys' marks (_File), a __ a _ again
-    private static string Plain(object? header) =>
-        ((header as string) ?? "").Replace("__", "\u0001").Replace("_", "").Replace('\u0001', '_');
+    // (MacMenus': the keys as a Mac writes them, which stay the window's, a header without its _)
+    private static bool WindowsKey(Key key) => MacMenus.WindowsKey(key);
+    private static string Say(KeyGesture g) => MacMenus.Say(g);
+    private static string Plain(object? header) => MacMenus.Plain(header);
 
     // Undo and Redo, which the menu bar takes before the text does: in the field typed in, else in the file
     private void Undo()

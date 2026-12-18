@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### The tool windows' menus in the Mac's menu bar
+
+- On a Mac, the tracker's, the sprite editor's and the map editor's menus are in the Mac's menu bar while their window is in front (it showed only the application's menu). The tracker's are its own, out of its window; the sprite editor and the map editor have menus now, of their buttons and keys: *File* (New, Open, Save, Save As, Export, Close with ⌘W), *Edit* (Undo, Redo, the spare page), *Tools* (the one chosen ticked), *Brush*, *Frames* and *View*. A key without Cmd stays the window's, written after the item's name (`Line  (L)`). `MacMenus`: each submenu made again as it opens, so what is ticked, what can be chosen and Open Recent are as they are then; tried through AppKit, each key acting once.
+
 ### The tests run as you save, and what they ran
 
 - An example of them: `HD/examples/asm/testing` (File → Open Example), routines with 16 tests of every kind (registers, text in memory, flags, cycles, `; tests keep:`, `; tests from:`) and a branch left untested to show what fades; its head says what to change to see a test fail. A test checks that it passes and what it leaves untested.
