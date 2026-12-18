@@ -37,6 +37,7 @@ public sealed class StartPage
         "Select some lines of assembler: the status bar counts their cycles on the 68040.",
         "{mod}+click a label to go where it is made, and {mod}+[ to come back. Shift+F12 lists where it is used.",
         "F2 renames a label everywhere it is used.",
+        "The outline beside the code ({mod}+7) lists the file's headings and routines; type in its filter to find one.",
         "Alt+Up and Alt+Down move the lines; {mod}+D duplicates them.",
         "The profiler (Shift+{mod}+R) shows where the program spends its frame.",
         "Debug → Watch Writes To… (Shift+F9) stops the program when it writes to an address.",

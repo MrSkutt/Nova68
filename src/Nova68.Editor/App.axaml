@@ -13,6 +13,21 @@
             <Setter Property="MinHeight" Value="0" />
         </Style>
 
+        <!-- The outline beside the code: compact rows, chosen as the project's files are -->
+        <Style Selector="ListBox.outline ListBoxItem">
+            <Setter Property="Padding" Value="10,3" />
+            <Setter Property="MinHeight" Value="0" />
+        </Style>
+        <Style Selector="ListBox.outline ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource TreeViewItemBackgroundPointerOver}" />
+        </Style>
+        <Style Selector="ListBox.outline ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource TreeViewItemBackgroundSelected}" />
+        </Style>
+        <Style Selector="ListBox.outline ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource TreeViewItemBackgroundSelectedPointerOver}" />
+        </Style>
+
         <!-- The project's files: compact rows -->
         <Style Selector="TreeViewItem">
             <Setter Property="MinHeight" Value="26" />
