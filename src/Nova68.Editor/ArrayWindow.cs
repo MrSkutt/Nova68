@@ -45,6 +45,7 @@ public sealed class ArrayWindow : Window
 
     public ArrayWindow(BasicVariable variable)
     {
+        MacMenus.UseClose(this);                        // (the Mac's menu bar: File → Close)
         Variable = variable;
         Title = $"{variable.Name} – Nova 68";
         Width = 420;

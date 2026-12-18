@@ -25,6 +25,7 @@ public class InstrumentLibraryWindow : Window
     public InstrumentLibraryWindow(Func<TrackerInstrument?> current, Action<TrackerInstrument> add,
         Action<TrackerInstrument> replace, Action<TrackerInstrument> preview)
     {
+        MacMenus.UseClose(this);                        // (the Mac's menu bar: File → Close)
         _current = current;
         _add = add;
         _replace = replace;

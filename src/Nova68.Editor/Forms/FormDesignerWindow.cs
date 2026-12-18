@@ -45,6 +45,25 @@ public sealed class FormDesignerWindow : Window
         Title = "Form Designer – Nova 68";
         Width = 1000;
         Height = 640;
+        MacMenus.Use(this,
+        [
+            new MenuItem
+            {
+                Header = "_File",
+                Items =
+                {
+                    MacMenus.Item("New", NewForm), MacMenus.Item("Open…", () => _ = OpenDialog(), Key.O, KeyModifiers.Meta),
+                    MacMenus.Item("Save", () => _ = Save(false), Key.S, KeyModifiers.Meta),
+                    MacMenus.Item("Save As…", () => _ = Save(true), Key.S, KeyModifiers.Meta | KeyModifiers.Shift),
+                    new Separator(), MacMenus.Item("Close", Close, Key.W, KeyModifiers.Meta),
+                },
+            },
+            new MenuItem
+            {
+                Header = "_Edit",
+                Items = { MacMenus.Item("Undo", () => Undo(false), Key.Z, KeyModifiers.Meta), MacMenus.Item("Redo", () => Undo(true), Key.Z, KeyModifiers.Meta | KeyModifiers.Shift) },
+            },
+        ]);
         _canvas = new FormCanvas(this);
 
         var toolbox = new StackPanel { Spacing = 4, Margin = new Thickness(10), Width = 110 };
