@@ -48,7 +48,7 @@ public sealed class MessageRow : DockPanel
         _text = new TextBlock { Text = text, TextWrapping = TextWrapping.NoWrap, VerticalAlignment = VerticalAlignment.Center };
         Children.Add(_icon);
         Children.Add(_text);
-        Theme();
+        Recolour();
     }
 
     public static string IconOf(MessageKind kind) => kind switch
@@ -73,7 +73,7 @@ public sealed class MessageRow : DockPanel
     };
 
     /// <summary>The colours of the theme.</summary>
-    public void Theme()
+    public void Recolour()
     {
         var (text, icon) = ColoursOf(Kind);
         _text.Foreground = Palette.Brush(text);
@@ -235,7 +235,7 @@ public sealed class MessageList
         _list.FontFamily = Palette.Mono;
         _title.Foreground = Palette.Brush(Palette.PanelDim);
         Icons.Recolour((Control)_clear.Content!, Palette.Brush(Palette.PanelDim));
-        foreach (var row in _all) row.Theme();
+        foreach (var row in _all) row.Recolour();
         Refill();
     }
 

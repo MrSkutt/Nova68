@@ -448,7 +448,11 @@ public sealed class TrackerEngine : IDisposable
 
     /// <summary>Looks for a song's samples from its folder up, and last among the editor's own (Assets/Sound/…).</summary>
     public static Nova68.Music.SampleFinder FindSamples(string? songPath) =>
-        new(songPath ?? Path.Combine(Environment.CurrentDirectory, "song.amostrk"), [Path.Combine(AppContext.BaseDirectory, "Assets")]);
+        new(songPath ?? Path.Combine(Environment.CurrentDirectory, "song.amostrk"), [Path.Combine(AppContext.BaseDirectory, "Assets")]) { Kept = Unsaved };
+
+    /// <summary>Samples the song has that are not written yet (a module's, imported and not saved: ModuleImport), by the
+    /// paths its instruments name; written beside the song when it is saved.</summary>
+    public static Dictionary<string, Nova68.Music.SampleData> Unsaved { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// The song to play for a request: the places from where it starts (or the one place), each

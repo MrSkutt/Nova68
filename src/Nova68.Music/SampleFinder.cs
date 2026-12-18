@@ -10,6 +10,10 @@ public sealed class SampleFinder(string songPath, IEnumerable<string>? extraFold
     private readonly List<string> _folders = Folders(songPath, extraFolders);
     private readonly Dictionary<string, SampleData?> _cache = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Samples not yet written anywhere (a module's, imported and not saved), by the paths the instruments name:
+    /// found before the folders.</summary>
+    public IReadOnlyDictionary<string, SampleData>? Kept { get; init; }
+
     private static List<string> Folders(string songPath, IEnumerable<string>? extra)
     {
         var folders = new List<string>();
@@ -29,6 +33,7 @@ public sealed class SampleFinder(string songPath, IEnumerable<string>? extraFold
 
     public SampleData? Load(string path)
     {
+        if (Kept is not null && Kept.TryGetValue(path, out var kept)) return kept;
         if (_cache.TryGetValue(path, out var s)) return s;
         try { s = Find(path) is { } file ? WavFile.Read(File.ReadAllBytes(file)) : null; }
         catch (InvalidDataException) { s = null; }

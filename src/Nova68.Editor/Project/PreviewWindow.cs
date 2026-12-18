@@ -86,6 +86,7 @@ public sealed class PreviewWindow : Window
             else if (ext == ".n68" && ProgramInfo.Read(data) is { } prg) ShowProgram(path, prg, size);
             else if (ext == ".amosmap") ShowMap(path, data, size);
             else if (ext == ".n68i" && Nova68.Core.N68Image.IsN68Image(data)) ShowN68i(path, data, size);
+            else if (Nova68.Core.OldPictures.Known(path)) ShowOldPicture(path, data, size);
             else ShowBytes(path, data, size);
         }
         catch (Exception e) when (e is IOException or ArgumentException or NotSupportedException or InvalidOperationException
@@ -154,8 +155,20 @@ public sealed class PreviewWindow : Window
         AddButton("+", () => Zoom(1.25));
         AddButton("Fit", FitPicture);
         AddButton("1:1", () => SetZoom(1));
-        if (System.IO.Path.GetExtension(path).ToLowerInvariant() is ".png" or ".n68i")
+        if (System.IO.Path.GetExtension(path).ToLowerInvariant() is ".png" or ".n68i" || Nova68.Core.OldPictures.Known(path))
             AddButton("Open in the Sprite Editor", () => EditPicture?.Invoke(path));
+    }
+
+    // An Atari ST or Amiga picture (DEGAS, NEOchrome, Spectrum 512, IFF), as NovaOS shows it
+    private void ShowOldPicture(string path, byte[] data, string size)
+    {
+        Nova68.Core.OldPicture old;
+        try { old = Nova68.Core.OldPictures.Read(data, path); }
+        catch (InvalidDataException e) { throw new FormatException(e.Message, e); }
+        using var png = new MemoryStream(Nova68.Core.OldPictures.Png(old));
+        ShowPicture(path, size, new Bitmap(png));
+        Say($"{old.Kind}, {old.Width} × {old.Height} pixels, {size}"
+            + (old.Ranges.Any(r => r.Active) ? ", its colours cycling in NovaOS's Paint" : "") + ". Cmd/Ctrl and the wheel, or + and −, zoom.");
     }
 
     /// <summary>As large as the window holds; small pixel art in whole steps, to stay sharp.</summary>

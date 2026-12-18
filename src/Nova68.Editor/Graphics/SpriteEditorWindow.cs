@@ -58,6 +58,14 @@ public sealed class SpriteEditorWindow : Window
     {
         _program = program;
         Title = "Sprite Editor – Nova 68";
+        // A picture dropped on the window: opened, as in NovaOS's Paint (PNG, .n68i, the Atari ST's and the Amiga's)
+        DragDrop.SetAllowDrop(this, true);
+        AddHandler(DragDrop.DragOverEvent, (_, e) => e.DragEffects = DroppedPicture(e) is null ? DragDropEffects.None : DragDropEffects.Copy);
+        AddHandler(DragDrop.DropEvent, async (_, e) =>
+        {
+            if (DroppedPicture(e) is not { } path || !await LeaveSheet()) return;
+            OpenPicture(path);
+        });
         Width = 1100;
         Height = 760;
 
@@ -238,7 +246,11 @@ public sealed class SpriteEditorWindow : Window
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
             Title = "Open a Picture",
-            FileTypeFilter = [new FilePickerFileType("Pictures") { Patterns = ["*.png", "*.n68i"] }],
+            FileTypeFilter =
+            [
+                new FilePickerFileType("Pictures") { Patterns = ["*.png", "*.n68i", .. OldPatterns] },
+                new FilePickerFileType("Atari ST and Amiga pictures (DEGAS, NEOchrome, Spectrum 512, IFF)") { Patterns = OldPatterns },
+            ],
         });
         if (files.Count == 0 || files[0].TryGetLocalPath() is not { } path) return;
         Load(() => SpriteSheet.Load(path));
@@ -247,6 +259,13 @@ public sealed class SpriteEditorWindow : Window
         ShowSheet(fit: true);
     }
 
+    private static string? DroppedPicture(DragEventArgs e) =>
+        e.DataTransfer.TryGetFiles()?.Select(f => f.TryGetLocalPath()).OfType<string>()
+            .FirstOrDefault(p => System.IO.Path.GetExtension(p).ToLowerInvariant() is ".png" or ".n68i" || Nova68.Core.OldPictures.Known(p));
+
+    // The old computers' pictures the sprite editor opens, as NovaOS's Paint does (Nova68.Core.OldPictures)
+    private static readonly string[] OldPatterns = ["*.pi1", "*.pi2", "*.pi3", "*.pc1", "*.pc2", "*.pc3", "*.neo", "*.spu", "*.spc", "*.iff", "*.ilbm", "*.lbm"];
+
     private void Load(Func<SpriteSheet> load)
     {
         try
@@ -254,7 +273,10 @@ public sealed class SpriteEditorWindow : Window
             _sheet = load();
             _frame = 0;
             _dirty = false;
-            Say($"{System.IO.Path.GetFileName(_sheet.Path)}: {_sheet.Frames.Count} frame{(_sheet.Frames.Count == 1 ? "" : "s")} of {_sheet.W} × {_sheet.H}.");
+            Say(_sheet.Source is { } source
+                ? $"{System.IO.Path.GetFileName(source)}: {_sheet.W} × {_sheet.H}, as a new picture: Save keeps it beside it as a PNG or an .n68i, never over it."
+                    + (_sheet.Lost is { } lost ? $" Not kept here: {lost}." : "")
+                : $"{System.IO.Path.GetFileName(_sheet.Path)}: {_sheet.Frames.Count} frame{(_sheet.Frames.Count == 1 ? "" : "s")} of {_sheet.W} × {_sheet.H}.");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or IndexOutOfRangeException or ArgumentException)
         {
@@ -283,10 +305,14 @@ public sealed class SpriteEditorWindow : Window
         var path = _sheet.Path;
         if (asNew || path is null)
         {
-            var name = path is null ? $"sprite_W{_sheet.W}_H{_sheet.H}_B{_sheet.Frames.Count}.png" : System.IO.Path.GetFileName(path);
+            var name = path is not null ? System.IO.Path.GetFileName(path)
+                : _sheet.Source is { } source ? System.IO.Path.GetFileNameWithoutExtension(source) + ".png"
+                : $"sprite_W{_sheet.W}_H{_sheet.H}_B{_sheet.Frames.Count}.png";
+            var beside = (path ?? _sheet.Source) is { } where ? System.IO.Path.GetDirectoryName(where) : null;
             var chosen = await SavePanel.Ask(this, new FilePickerSaveOptions
             {
                 Title = "Save the Picture", SuggestedFileName = name, DefaultExtension = "png",
+                SuggestedStartLocation = beside is not null && Directory.Exists(beside) ? await StorageProvider.TryGetFolderFromPathAsync(beside) : null,
                 FileTypeChoices =
                 [
                     new FilePickerFileType("PNG picture") { Patterns = ["*.png"] },
