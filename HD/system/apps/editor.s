@@ -11,7 +11,8 @@
 ;   Alt+F finds (a field in the status line: the text is found as it is typed, Return finds the
 ;   next, Shift+Return the one before, Esc is done, every place it is lit), Alt+N finds the next
 ;   again (Shift+Alt+N the one before), Alt+G goes to a line, Alt+T and Alt+B to the top and the
-;   end, Ctrl+Y takes a line out. Cmd+X, C and V cut, copy and paste (the clipboard is the host's,
+;   end, Alt+L aligns the columns (the lines chosen, or all: as the Mac editor's Align Columns),
+;   Ctrl+Y takes a line out. Cmd+X, C and V cut, copy and paste (the clipboard is the host's,
 ;   shared by every window), Cmd+A chooses all, Cmd+Z undoes and Shift+Cmd+Z does again; NovaOS's
 ;   Edit menu does the same, and so does the right button (or Ctrl+click) on the text: its menu
 ;   has Undo, Redo, Cut, Copy, Paste, Select All and Find. The Text menu in the menu bar has the rest.
@@ -91,6 +92,8 @@ M_CUT           equ     13
 M_COPY          equ     14
 M_PASTE         equ     15
 M_ALL           equ     16
+M_ALIGN         equ     32                      ; Align Columns (not the pointer's menu's)
+KEY_L           equ     $0F
 KEY_P           equ     $13
 NAME_MAX        equ     (PATH-2)                ; a name to save as, its bytes at most (/ before it)
 S_OPEN          equ     1                       ; what the file sheet is for
@@ -1297,6 +1300,7 @@ alt_keys:
         dc.w    KEY_F,M_FIND
         dc.w    KEY_N,M_NEXT
         dc.w    KEY_G,M_GOTO
+        dc.w    KEY_L,M_ALIGN
         dc.w    KEY_T,-1
         dc.w    KEY_B,-2
         dc.w    0
@@ -1764,6 +1768,11 @@ prn_str:
 
 menu_chosen:
         clr.l   msg
+        cmp.w   #M_ALIGN,d1
+        bne.s   .notalign
+        bsr     ed_align
+        bra     redraw
+.notalign:
         cmp.w   #M_UNDO,d1                      ; the menu at the pointer: as Cmd and its key
         blo.s   .bar
         lea     popup_keys,a0
@@ -3093,6 +3102,112 @@ ed_paste:
 .done:  movem.l (sp)+,d0/a0
         rts
 
+; Align Columns (Alt+L, the Text menu): the lines chosen, or all of them, put in Devpac's columns, as
+; the Mac editor's Align Columns puts them (the host does it: HOST_ALIGNASM): labels at the start,
+; instructions at 8, operands at 16, comments where most are. One step to undo; the cursor stays on
+; its line
+ed_align:
+        movem.l d0-d6/a0-a1,-(sp)
+        bsr     locked
+        bne     .done
+        moveq   #0,d3                           ; the lines: all of them …
+        move.l  textlen,d5
+        bsr     sel_range
+        beq.s   .range
+        move.l  text,a0                         ; … or those the choice is on: from its first's start
+        move.l  d0,d3
+.back:  tst.l   d3
+        beq.s   .end
+        cmp.b   #10,-1(a0,d3.l)
+        beq.s   .end
+        subq.l  #1,d3
+        bra.s   .back
+.end:   move.l  d1,d5                           ; to its last's end (one it ends at the start of: not)
+        cmp.l   d3,d5
+        bls.s   .on
+        cmp.b   #10,-1(a0,d5.l)
+        bne.s   .on
+        subq.l  #1,d5
+        bra.s   .cr
+.on:    cmp.l   textlen,d5
+        bhs.s   .cr
+        cmp.b   #10,(a0,d5.l)
+        beq.s   .cr
+        addq.l  #1,d5
+        bra.s   .on
+.cr:    cmp.l   d3,d5                           ; (not its CR)
+        bls.s   .range
+        cmp.b   #13,-1(a0,d5.l)
+        bne.s   .range
+        subq.l  #1,d5
+.range: move.l  d5,d4
+        sub.l   d3,d4                           ; its bytes
+        beq     .done
+        move.l  d4,d1                           ; room for them aligned (spaces put in)
+        add.l   d1,d1
+        add.l   #4096,d1
+        move.l  d1,d6
+        moveq   #0,d2
+        rom     ROM_MEMALLOC
+        tst.l   d0
+        beq     .full
+        move.l  d0,a1
+        move.l  text,d0
+        add.l   d3,d0
+        move.l  d0,HOST+HOST_ARG0
+        move.l  d4,HOST+HOST_ARG1
+        move.l  a1,HOST+HOST_ARG2
+        move.l  d6,HOST+HOST_ARG3
+        move.l  #HOST_ALIGNASM,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d6
+        bmi.s   .fail
+        cmp.l   d1,d6
+        bhi.s   .fail
+        cmp.l   d4,d6                           ; as it was: nothing changed
+        bne.s   .change
+        move.l  text,a0
+        add.l   d3,a0
+        move.l  a1,-(sp)
+        move.l  d4,d0
+.same:  cmpm.b  (a0)+,(a1)+
+        bne.s   .differ
+        subq.l  #1,d0
+        bne.s   .same
+        move.l  (sp)+,a1
+        move.l  #txt_alignedyet,msg
+        bra.s   .free
+.differ:
+        move.l  (sp)+,a1
+.change:
+        move.l  cline,-(sp)                     ; (the cursor's line)
+        moveq   #3,d1                           ; (one step to undo: taken out and put in)
+        bsr     ed_group
+        clr.w   hassel
+        move.l  d3,d0
+        move.l  d5,d1
+        bsr     ed_delete
+        move.l  a1,a0
+        move.l  d6,d0
+        bsr     ed_insert
+        move.l  (sp)+,d0                        ; the cursor back on its line, at its start
+        cmp.w   count,d0
+        blo.s   .line
+        move.w  count,d0
+        subq.w  #1,d0
+.line:  bsr     line_bounds
+        bsr     set_cursor
+        move.l  #txt_aligned,msg
+        bra.s   .free
+.fail:  bsr     beep
+        move.l  #txt_toolarge,msg
+.free:  move.l  a1,a0
+        rom     ROM_MEMFREE
+        bra.s   .done
+.full:  bsr     beep
+        move.l  #txt_toolarge,msg
+.done:  movem.l (sp)+,d0-d6/a0-a1
+        rts
+
 ; ── Small things ───────────────────────────────────────────────────────────
 
 ; Z set if the texts A0 and A1 are the same
@@ -3208,6 +3323,10 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_prev
         dc.w    M_GOTO
         dc.l    txt_m_goto
+        dc.w    0
+        dc.l    0
+        dc.w    M_ALIGN
+        dc.l    txt_m_align
         dc.w    -1
 
 ; Its menu at the pointer (APP_POPUP)
@@ -3262,6 +3381,9 @@ txt_m_find:     dc.b    "Find",9,"Alt+F",0
 txt_m_next:     dc.b    "Find Next",9,"Alt+N",0
 txt_m_prev:     dc.b    "Find Previous",9,"Shift+Alt+N",0
 txt_m_goto:     dc.b    "Go to Line",9,"Alt+G",0
+txt_m_align:    dc.b    "Align Columns",9,"Alt+L",0
+txt_aligned:    dc.b    "Columns aligned (Cmd+Z undoes it)",0
+txt_alignedyet: dc.b    "The columns are aligned already",0
 text_exts:      dc.b    "txt",0,"i",0,"inc",0,"md",0,"asm",0,0
 txt_editor:     dc.b    "Editor",0
 txt_star:       dc.b    " *",0

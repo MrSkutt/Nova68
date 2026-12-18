@@ -76,6 +76,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdSfxSound = 53;   // Arg0 = a bank's image, Arg1 = an effect (from 0), Arg2 = a buffer, Arg3 = its size → it played once as an .n68s's length
     public const uint CmdSfxCurve = 55;   // Arg0 = an effect's block, Arg1 = a buffer, Arg2 = width | height << 16, Arg3 = colours (background, volume, pitch, C-4, from the lowest byte) → its ms, drawn there a byte a pixel
     public const uint CmdSfxInst = 56;    // Arg0 = a path (.amosinst), Arg1 = a bank's image, Arg2 = an effect (from 0) → 0: saved as an instrument
+    public const uint CmdAlignAsm = 57;   // Arg0 = assembler (UTF-8), Arg1 = its length, Arg2 = a buffer, Arg3 = its room → it in Devpac's columns there (AsmColumns, the editor's Align Columns), its whole length
     public const uint CmdSfxMake = 54;    // Arg0 = an effect's block (EFX_SIZE), Arg1 = a kind (0 Coin … 7 Random, 8 its own changed a little), Arg2 = a seed → 0: its new numbers there
     public const uint CmdBuildInfo = 47;  // Arg0 = a buffer, Arg1 = its size → the host's build ("Nova 68 0.7.0 (5544f5e)") in it, its length
     public const uint CmdNetSize = 46;    // Arg0 = a connection's handle, Arg1 = columns, Arg2 = rows → 0: the terminal's size told (an SSH session's)
@@ -775,6 +776,26 @@ public sealed class HostInterface : IDevice, IDisposable
         return Sent(full);
     }
 
+    // Assembler put in Devpac's columns, as the editor's Align Columns puts it (UTF-8; a text that is not, byte
+    // for byte as Latin-1: what is not space stays as it was)
+    private int AlignAsm(uint text, uint length, uint buffer, uint room)
+    {
+        if (text > _ram.Length || length > _ram.Length - text || buffer > _ram.Length || room > _ram.Length - buffer) return ErrBadArgument;
+        System.Text.Encoding encoding = new System.Text.UTF8Encoding(false, throwOnInvalidBytes: true);
+        string source;
+        try { source = encoding.GetString(_ram, (int)text, (int)length); }
+        catch (System.Text.DecoderFallbackException)
+        {
+            encoding = System.Text.Encoding.Latin1;
+            source = encoding.GetString(_ram, (int)text, (int)length);
+        }
+        var aligned = encoding.GetBytes(Nova68.Assembler.AsmColumns.AlignText(source));
+        var n = Math.Min(aligned.Length, (int)room);
+        Array.Copy(aligned, 0, _ram, buffer, n);
+        Wrote(buffer, n);
+        return aligned.Length;
+    }
+
     private int TrackRead(uint pathAddress, uint buffer, uint size)
     {
         if (Tracks is null) return ErrNotSong;
@@ -1067,6 +1088,7 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdSfxMake => SfxMake(_arg0, _arg1, _arg2),
                 CmdSfxCurve => SfxCurve(_arg0, _arg1, _arg2, _arg3),
                 CmdSfxInst => SfxInst(_arg0, _arg1, _arg2),
+                CmdAlignAsm => AlignAsm(_arg0, _arg1, _arg2, _arg3),
                 CmdDirEntry => DirEntry(_arg0, (int)_arg1, _arg2),
                 CmdSetDir => SetDir(_arg0),
                 CmdDirInfo => DirInfo(_arg0, (int)_arg1, _arg2),

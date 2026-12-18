@@ -413,6 +413,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_SFXMAKE` | `54` | ARG0 = an effect (EFX_SIZE), ARG1 = EFXK_…, ARG2 = a seed → 0: new numbers |
 | `HOST_SFXCURVE` | `55` | ARG0 = an effect (EFX_SIZE), ARG1 = a buffer, ARG2 = width \| height &lt;&lt; 16, |
 | `HOST_SFXINST` | `56` | ARG0 = a path (.amosinst), ARG1 = a bank's image, ARG2 = an effect (from |
+| `HOST_ALIGNASM` | `57` | ARG0 = assembler (UTF-8), ARG1 = its length, ARG2 = a buffer, ARG3 = |
 | `HOST_APPRELOAD` | `50` | ARG0 = a buffer, ARG1 = its size → 0, or the length of the path |
 | `HOST_BUILDINFO` | `47` | ARG0 = a buffer, ARG1 = its size → the length of what is in it: the |
 | `HOST_NETSIZE` | `46` | ARG0 = a connection's handle, ARG1 = columns, ARG2 = rows → 0: the |
