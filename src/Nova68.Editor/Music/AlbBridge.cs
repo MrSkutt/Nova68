@@ -147,6 +147,6 @@ internal static class Workspace
 
 internal static class SaveDialog
 {
-    public static async Task<string?> AskPathAsync(IStorageProvider storage, FilePickerSaveOptions options) =>
-        (await storage.SaveFilePickerAsync(options))?.TryGetLocalPath();
+    public static Task<string?> AskPathAsync(Avalonia.Controls.Window owner, FilePickerSaveOptions options) =>
+        SavePanel.Ask(owner, options);
 }

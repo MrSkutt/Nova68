@@ -302,12 +302,12 @@ public sealed class MapEditorWindow : Window
         var path = _mapPath;
         if (asNew || path is null)
         {
-            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            var chosen = await SavePanel.Ask(this, new FilePickerSaveOptions
             {
                 Title = "Save the Map", SuggestedFileName = path is null ? "level.amosmap" : System.IO.Path.GetFileName(path),
                 DefaultExtension = "amosmap", FileTypeChoices = [new FilePickerFileType("Map") { Patterns = ["*.amosmap"] }],
             });
-            if (file?.TryGetLocalPath() is not { } chosen) return false;
+            if (chosen is null) return false;
             path = chosen;
         }
         try

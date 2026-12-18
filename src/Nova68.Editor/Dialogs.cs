@@ -258,3 +258,59 @@ public sealed class Command(Action run) : System.Windows.Input.ICommand
     public bool CanExecute(object? parameter) => true;
     public void Execute(object? parameter) => run();
 }
+
+/// <summary>
+/// The save panel, alike on every computer. A Mac's adds the extension of the type chosen in it to the name it is
+/// given, or that is typed in it, again even when the name ends with it, for a type the Mac does not know (.bas,
+/// .form, .amosmap, .amosinst, .amostrk): untitled.bas became untitled.bas.bas; and as it was asked it may leave the
+/// extension out. There it is given the name without its type's extension (the type chosen as the name's, the
+/// default extension left out: Avalonia would choose each type whose extension it ends with, "bas" the assembler's
+/// "s" too). What it gives is made right everywhere (<see cref="Fix"/>): an extension twice once, none the type's,
+/// asked about first when that changes it to a file that is there.
+/// </summary>
+public static class SavePanel
+{
+    public static async Task<string?> Ask(Window owner, FilePickerSaveOptions options, bool? mac = null)
+    {
+        mac ??= OperatingSystem.IsMacOS();
+        var type = options.SuggestedFileType;
+        var defaultExtension = options.DefaultExtension;
+        if (options.SuggestedFileName is { } name && mac == true)
+        {
+            var ext = Path.GetExtension(name);
+            var named = (options.FileTypeChoices ?? []).FirstOrDefault(t => (t.Patterns ?? []).Contains("*" + ext, StringComparer.OrdinalIgnoreCase));
+            if (ext.Length > 1 && named is not null)
+            {
+                options.SuggestedFileName = name[..^ext.Length];
+                type ??= options.SuggestedFileType = named;
+            }
+            if (options.SuggestedFileType is not null) options.DefaultExtension = null;
+        }
+        type ??= options.FileTypeChoices?.FirstOrDefault();
+        var path = (await owner.StorageProvider.SaveFilePickerAsync(options))?.TryGetLocalPath();
+        if (path is null) return null;
+        var wanted = (type?.Patterns ?? []).FirstOrDefault(p => p.StartsWith("*.", StringComparison.Ordinal) && p.Length > 2)?[1..]
+            ?? (defaultExtension is { Length: > 0 } d ? "." + d.TrimStart('.') : null);
+        var known = (options.FileTypeChoices ?? []).SelectMany(t => t.Patterns ?? []).Where(p => p.StartsWith("*.", StringComparison.Ordinal)).Select(p => p[1..]).ToList();
+        var fixedPath = Fix(path, wanted, known);
+        if (fixedPath != path && File.Exists(fixedPath)
+            && await Dialogs.Ask(owner, options.Title ?? "Save", $"{Path.GetFileName(fixedPath)} is there already. Replace it?", "Replace", "Cancel") != 0)
+            return null;
+        return fixedPath;
+    }
+
+    /// <summary>The path a save panel gave, made right: an extension twice (<c>program.bas.bas</c>) once; one that is
+    /// none of the panel's types' (<paramref name="known"/>; none at all, or <c>game v1.2</c>) followed by
+    /// <paramref name="extension"/>, the type's (".bas"); any other as it is.</summary>
+    public static string Fix(string path, string? extension, IReadOnlyCollection<string>? known = null)
+    {
+        var ext = Path.GetExtension(path);
+        var stem = Path.GetFileNameWithoutExtension(path);
+        if (ext.Length > 1 && stem.Length > ext.Length && Path.GetExtension(stem).Equals(ext, StringComparison.OrdinalIgnoreCase))
+            return Path.Combine(Path.GetDirectoryName(path) ?? "", stem);
+        known ??= extension is null ? [] : [extension];
+        var mine = ext.Length > 1 && known.Contains(ext, StringComparer.OrdinalIgnoreCase);
+        return !mine && extension is { Length: > 1 } && Path.GetFileName(path).Length > 0 && !(ext.Length > 1 && known.Count == 0)
+            ? path + extension : path;
+    }
+}

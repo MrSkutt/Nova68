@@ -1722,7 +1722,7 @@ public partial class TrackerWindow : Window
         string? path = _path;
         if (path == null || askForName)
         {
-            path = await SaveDialog.AskPathAsync(StorageProvider, new FilePickerSaveOptions
+            path = await SaveDialog.AskPathAsync(this, new FilePickerSaveOptions
             {
                 Title = "Save song",
                 FileTypeChoices = new[] { SongFileType },
@@ -1767,7 +1767,7 @@ public partial class TrackerWindow : Window
     // The song as a sound file, played by the ROM once from its start
     private async void ExportWav_OnClick(object? sender, RoutedEventArgs e)
     {
-        var path = await SaveDialog.AskPathAsync(StorageProvider, new FilePickerSaveOptions
+        var path = await SaveDialog.AskPathAsync(this, new FilePickerSaveOptions
         {
             Title = "Save as WAV",
             FileTypeChoices = new[] { new FilePickerFileType("WAV") { Patterns = new[] { "*.wav" } } },

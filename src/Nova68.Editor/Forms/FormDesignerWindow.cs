@@ -171,12 +171,12 @@ public sealed class FormDesignerWindow : Window
         var path = _path;
         if (asNew || path is null)
         {
-            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            var chosen = await SavePanel.Ask(this, new FilePickerSaveOptions
             {
                 Title = "Save the Form", SuggestedFileName = Name(), DefaultExtension = "form",
                 FileTypeChoices = [new FilePickerFileType("Form") { Patterns = ["*.form"] }],
             });
-            if (file?.TryGetLocalPath() is not { } chosen) return false;
+            if (chosen is null) return false;
             path = chosen;
         }
         try
