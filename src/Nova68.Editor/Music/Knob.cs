@@ -203,12 +203,12 @@ public sealed class Knob : Control
             new Point(c.X + Math.Cos(pa) * kr * 0.3, c.Y + Math.Sin(pa) * kr * 0.3),
             new Point(c.X + Math.Cos(pa) * (kr - 2), c.Y + Math.Sin(pa) * (kr - 2)));
 
-        var font = new Typeface("Menlo, Consolas, Courier New, monospace", FontStyle.Normal, FontWeight.Bold);
+        var font = new Typeface("Menlo, Consolas, Courier New, " + Themes.JetBrainsMono, FontStyle.Normal, FontWeight.Bold);
         var title = new FormattedText(Label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, font, 9.5, label);
         ctx.DrawText(title, new Point((Bounds.Width - title.Width) / 2, 0));
         string shown = ValueText?.Invoke(_value) ?? _value.ToString(Format, CultureInfo.InvariantCulture) + (Unit.Length > 0 ? " " + Unit : "");
         var text = new FormattedText(shown, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-            new Typeface("Menlo, Consolas, Courier New, monospace"), 9.5, IsEnabled ? led : label);
+            new Typeface("Menlo, Consolas, Courier New, " + Themes.JetBrainsMono), 9.5, IsEnabled ? led : label);
         ctx.DrawText(text, new Point((Bounds.Width - text.Width) / 2, Bounds.Height - 13));
     }
 

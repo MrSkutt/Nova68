@@ -49,6 +49,9 @@ jobs:
             rm -rf "out/$name/app"
           fi
           cp -R HD docs README.md CHANGELOG.md LICENSE THIRD_PARTY.md "out/$name/"
+          # the fonts the editor carries in it, and their licences
+          mkdir -p "out/$name/licenses/fonts"
+          cp src/Nova68.Editor/Assets/Fonts/*.md src/Nova68.Editor/Assets/Fonts/*.txt "out/$name/licenses/fonts/"
           echo "NAME=$name" >> "$GITHUB_ENV"
 
       - name: Pack (zip)

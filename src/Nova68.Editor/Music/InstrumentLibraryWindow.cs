@@ -102,7 +102,7 @@ public class InstrumentLibraryWindow : Window
 
     private static ListBox List()
     {
-        var list = new ListBox { FontFamily = new FontFamily("Menlo, Consolas, Courier New, monospace"), FontSize = 13 };
+        var list = new ListBox { FontFamily = new FontFamily("Menlo, Consolas, Courier New, " + Themes.JetBrainsMono), FontSize = 13 };
         list[!BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("AmosInputBg");
         return list;
     }

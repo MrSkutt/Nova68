@@ -766,7 +766,7 @@ public sealed partial class MainWindow : Window
 
             MIT licence. The 68040 is Musashi by Karl Stenerud (MIT), its FPU uses SoftFloat by
             John R. Hauser, and the text font is font8x8 (public domain). The sound and Basic come
-            from AMOS Like Basic.
+            from AMOS Like Basic. The editor's code font is JetBrains Mono (SIL Open Font License).
             """;
         if (await Dialogs.Ask(this, "About Nova 68", text, "Close", "On GitHub") == 1) await OpenUrl(GitHub);
     }

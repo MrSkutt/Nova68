@@ -165,7 +165,7 @@ public sealed class ChannelScopes : Control
             if (muted || solo)
             {
                 var text = new FormattedText(muted ? "MUTE" : "SOLO", System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                    new Typeface("Menlo, Consolas, Courier New, monospace", FontStyle.Normal, FontWeight.Bold), 13,
+                    new Typeface("Menlo, Consolas, Courier New, " + Themes.JetBrainsMono, FontStyle.Normal, FontWeight.Bold), 13,
                     muted ? Brushes.OrangeRed : Brushes.LimeGreen);
                 // SOLO sits in the corner, so the wave stays in view
                 var at = muted ? new Point(scopeRect.Center.X - text.Width / 2, scopeRect.Center.Y - text.Height / 2)

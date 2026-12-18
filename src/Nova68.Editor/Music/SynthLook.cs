@@ -21,7 +21,7 @@ public static class SynthLook
     public static readonly Color LedOff = Color.Parse("#3D3222");
     public static readonly Color Phosphor = Color.Parse("#7DFF9E");     // the screens' trace
     public static readonly Color ScreenBg = Color.Parse("#08120C");
-    public static readonly FontFamily Mono = new("Menlo, Consolas, DejaVu Sans Mono, monospace");
+    public static readonly FontFamily Mono = new("Menlo, Consolas, DejaVu Sans Mono, " + Themes.JetBrainsMono);
 
     /// <summary>The panel: wood, the dark front between, and the colours its controls use.</summary>
     public static Border Panel(Control content)

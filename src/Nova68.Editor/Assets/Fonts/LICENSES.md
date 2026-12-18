@@ -1,9 +1,22 @@
 # Fonts and their licences
 
-The retro fonts used by the editor's themes (Workbench and C64 Classic) come with
-Nova 68 so that the themes look the same on every computer. They are the same files as
-in AMOS Like Basic. They are not covered by Nova 68's MIT licence; each has its own
-terms, listed below.
+The fonts used by the editor's themes come with Nova 68 so that the themes look the same
+on every computer: JetBrains Mono for the code in the modern themes (and where a theme's
+own font is not installed), and the retro fonts of Workbench and C64 Classic, the same
+files as in AMOS Like Basic. They are not covered by Nova 68's MIT licence; each has its
+own terms, listed below.
+
+## JetBrains Mono
+
+Files: `JetBrainsMonoNL-Regular.ttf`, `JetBrainsMonoNL-Italic.ttf`, `JetBrainsMonoNL-Bold.ttf`,
+`JetBrainsMonoNL-BoldItalic.ttf` (unmodified, original file names): JetBrains Mono 2.304, its
+"NL" variant (no ligatures), from <https://github.com/JetBrains/JetBrainsMono/releases/tag/v2.304>.
+
+Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+
+Licensed under the SIL Open Font License, Version 1.1; the licence is in
+`JetBrainsMono-OFL.txt`. It may be used, embedded and given away with any software,
+free or sold; the font itself may not be sold on its own.
 
 ## C64 Pro Mono
 

@@ -48,7 +48,7 @@ With no file open, the editor shows its **start page**, in a tab of its own: a n
 
 NovaOS's editor's keys, which are Devpac's, work here too, so the fingers are the same in both: **Alt+A** builds, **Alt+X** builds and runs, **Alt+S** saves (**Shift+Alt+S** as), **Alt+F** finds, **Alt+N** the next (**Shift+Alt+N** the one before), **Alt+G** goes to a line, **Alt+T** and **Alt+B** to the top and the end, and on a Mac **Ctrl+Y** takes the line out. Tab is a tab, as in NovaOS's editor, shown eight columns wide.
 
-**View → Theme** chooses between the themes of AMOS Like Basic, among them the Amiga's Workbench with the Topaz font and the C64.
+**View → Theme** chooses between the themes of AMOS Like Basic, among them the Amiga's Workbench with the Topaz font and the C64. The modern themes (Nova, Dark Pro, Light Clean, Catppuccin Mocha) write the code in JetBrains Mono, which comes with Nova 68, so the code looks the same on every computer; a theme whose own font is not installed (the STOS themes' Atari ST font, Courier New) uses it too.
 
 ### Help in the code
 

@@ -431,7 +431,7 @@ public sealed class FormCanvas : Control
 
     private static FormattedText Letters(string text, bool bold, bool fixedWidth, IBrush brush) =>
         new(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-            new Typeface(fixedWidth ? new FontFamily("Menlo, Consolas, monospace") : FontFamily.Default, FontStyle.Normal,
+            new Typeface(fixedWidth ? new FontFamily("Menlo, Consolas, " + Themes.JetBrainsMono) : FontFamily.Default, FontStyle.Normal,
                 bold ? FontWeight.Bold : FontWeight.Normal), 9, brush);
 
     private static void Centred(DrawingContext context, string text, Rect r, IBrush brush, bool bold = false)
