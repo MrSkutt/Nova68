@@ -118,6 +118,7 @@ public sealed partial class MainWindow : Window
             () => _ = OpenManual(), () => _ = ShowShortcuts(), () => _ = OpenUrl(GitHub),
             OpenRecentFile, OpenRecentFolder), () => _settings.RecentFiles, () => _settings.RecentFolders, FindExamples());
         Content = Layout();
+        if (Mac) UseMacMenuBar();
         ApplyTheme(Themes.ByName(_settings.Theme));
         UpdateState();
         if (_settings.ProjectFolder is { } folder && Directory.Exists(folder)) ShowFolder(folder);
@@ -277,7 +278,6 @@ public sealed partial class MainWindow : Window
             Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
-                menu, Gap(),
                 Tool("new", $"A new file ({mod}+N)", NewFile),
                 Tool("open", $"Open a file ({mod}+O)", () => _ = OpenDialog()),
                 Tool("folder", $"Open a project folder (Shift+{mod}+O)", () => _ = OpenFolderDialog()),
@@ -302,8 +302,13 @@ public sealed partial class MainWindow : Window
                 Tool("profiler", $"The profiler: where the program spends its frame (Shift+{mod}+R)", ShowProfiler),
             },
         };
+        if (!Mac) left.Children.InsertRange(0, [menu, Gap()]);   // (a Mac's menus are in its menu bar)
         DockPanel.SetDock(right, Dock.Right);
-        _toolbar.Child = new DockPanel { Height = 40, Margin = new Thickness(4, 0, 0, 0), Children = { right, left } };
+        DockPanel.SetDock(left, Dock.Left);
+        var bar = new DockPanel { Height = 40, Margin = new Thickness(4, 0, 0, 0), Children = { right, left } };
+        if (Mac) bar.Children.Add(_barTitle);           // (the file's name, where the title bar had it)
+        _barContent = bar;
+        _toolbar.Child = bar;
         return _toolbar;
     }
 
@@ -328,7 +333,7 @@ public sealed partial class MainWindow : Window
         {
             var gesture = new KeyGesture(key, mods);
             item.InputGesture = gesture;
-            if (bind) KeyBindings.Add(new KeyBinding { Gesture = gesture, Command = item.Command });
+            if (bind && (!Mac || WindowsKey(key))) KeyBindings.Add(new KeyBinding { Gesture = gesture, Command = item.Command });   // (a Mac's menu bar has it)
         }
         return item;
     }
@@ -389,6 +394,7 @@ public sealed partial class MainWindow : Window
             });
         }
         _recent.IsEnabled = _recent.Items.Count > 0;
+        if (Mac) SyncNative(_recent);
         if (_startTab is not null) _start.Refresh();
     }
 
@@ -506,7 +512,7 @@ public sealed partial class MainWindow : Window
         KeyBindings.Add(new KeyBinding { Gesture = new KeyGesture(Key.OemQuotes, shift), Command = new Command(() => DebugCommand("stepBack")) });
         KeyBindings.Add(new KeyBinding { Gesture = new KeyGesture(Key.OemSemicolon, _cmd), Command = new Command(() => DebugCommand("stepOver")) });
         KeyBindings.Add(new KeyBinding { Gesture = new KeyGesture(Key.B, _cmd), Command = new Command(() => _ = Build(run: false)) });
-        return new Menu
+        var menu = new Menu
         {
             Items =
             {
@@ -534,7 +540,7 @@ public sealed partial class MainWindow : Window
                         Item("Save A_ll", () => _ = SaveAll()),
                         new Separator(),
                         Item("_Close Tab", CloseTab, Key.W, _cmd),
-                        Item("_Quit", Close, OperatingSystem.IsMacOS() ? Key.None : Key.Q, _cmd),
+                        Item("_Quit", Close, Key.Q, _cmd),
                     },
                 },
                 new MenuItem
@@ -542,8 +548,8 @@ public sealed partial class MainWindow : Window
                     Header = "_Edit",
                     Items =
                     {
-                        Item("_Undo", () => Active?.Editor.Undo(), Key.Z, _cmd),
-                        Item("_Redo", () => Active?.Editor.Redo(), Key.Z, shift),
+                        Item("_Undo", Undo, Key.Z, _cmd),
+                        Item("_Redo", Redo, Key.Z, shift),
                         new Separator(),
                         Item("_Comment Lines", ToggleComment, Key.Oem2, _cmd),
                         Item("Move Line _Up", () => MoveLines(-1), Key.Up, KeyModifiers.Alt, bind: false),
@@ -645,6 +651,16 @@ public sealed partial class MainWindow : Window
                 },
             },
         };
+        if (Mac)
+        {
+            // Quit and About Nova 68 are in the application's menu (its first, named as it)
+            var file = (MenuItem)menu.Items[0]!;
+            file.Items.RemoveAt(file.Items.Count - 1);
+            var help = (MenuItem)menu.Items[^1]!;
+            help.Items.RemoveAt(help.Items.Count - 1);
+            help.Items.RemoveAt(help.Items.Count - 1);
+        }
+        return menu;
     }
 
     // ── Help ─────────────────────────────────────────────────────────
@@ -774,7 +790,11 @@ public sealed partial class MainWindow : Window
     {
         Palette.Apply(theme);
         _settings.Theme = theme.Name;
-        foreach (var item in _themeItems) item.IsChecked = (string?)item.Header == theme.Name;
+        foreach (var item in _themeItems)
+        {
+            item.IsChecked = (string?)item.Header == theme.Name;
+            if (Mac) SyncNative(item);
+        }
 
         var t = Palette.Theme;
         Background = Palette.Brush(t.WindowBg);
@@ -785,6 +805,7 @@ public sealed partial class MainWindow : Window
         _toolbar.BorderBrush = Palette.Brush(Palette.Border);
         foreach (var b in _toolButtons) Icons.Recolour((Control)b.Content!, Palette.Brush(barText));
         foreach (var g in _gaps) g.Background = Palette.Brush(Palette.Mix(t.MenuBg, barText, 0.25));
+        _barTitle.Foreground = Palette.Brush(Palette.Mix(barText, t.MenuBg, 0.25));
         _tabs.Background = Palette.Brush(t.WindowBg);
         _splitter.Background = SplitterLine(Palette.Border, across: true);
         _projectSplitter.Background = SplitterLine(Palette.Border, across: false);
@@ -1096,9 +1117,12 @@ public sealed partial class MainWindow : Window
         if (doc is null) return false;
         var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
-            Title = "Save As", SuggestedFileName = doc.Name, DefaultExtension = doc.Basic ? "bas" : "s",
+            Title = "Save As", SuggestedFileName = doc.Name,
             FileTypeChoices = doc.Basic ? [BasicFiles, AssemblerFiles] : [AssemblerFiles, BasicFiles],
-            SuggestedFileType = doc.Basic ? BasicFiles : AssemblerFiles,   // (else a Mac's panel may have .s chosen for a .bas)
+            SuggestedFileType = doc.Basic ? BasicFiles : AssemblerFiles,
+            // Not on a Mac: there Avalonia takes each type whose extension the default one ends with as chosen,
+            // and "bas" ends with "s", so the panel had Assembler chosen and showed untitled.bas.s
+            DefaultExtension = OperatingSystem.IsMacOS() ? null : doc.Basic ? "bas" : "s",
         });
         if (file?.TryGetLocalPath() is not { } path) return false;
         if (Builder.AsTyped(path) is { } typed)
