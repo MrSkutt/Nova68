@@ -25,6 +25,13 @@
 ; (shown where it is 8 or more of the window's pixels), / draws mirrored too, left to right. Esc
 ; leaves a polygon or a curve undrawn.
 ;
+; Frames, as Deluxe Paint IV's animations and the sprite editor's: a picture can be frames of the
+; same size under each other (an .n68i keeps them so; a PNG named hero_W32_H48_B8.png, as SPRITE
+; LOAD reads it, is cut into them, row by row). One frame is shown and drawn on, as if it were the
+; whole picture; 1 and 2 go to the one before and the next, 4 plays them (Frames, a submenu: New
+; Frame, Copy Frame, Delete Frame, and the picture cut into frames of a height). Each step undone
+; goes back to its frame first. Saved, exported and printed, the frames go under each other.
+;
 ; Its Picture menu: Save (Cmd+S), Save As (Shift+Cmd+S), Open (Cmd+O) and Export PNG ask for a
 ; name in the status line, from the drive's top; New Picture and New Sprite of a few sizes; Zoom
 ; In and Out; Clear. A picture is a .n68i (IMGF_INDEXED, its palette NovaOS's), one with frames as
@@ -119,6 +126,8 @@ PAGE_SIZE       equ     (4+(CYCLES*8)+1024)     ; a page's colours: own_pal … 
 EDIT_STEP       equ     132                     ; the colour's sliders in the status line: each so far on …
 EDIT_X          equ     20                      ; … from its letter …
 EDIT_W          equ     110                     ; … so wide
+PLAY_TICKS      equ     6                       ; frames played: a new one each 6 ticks (10 a second)
+ROWS_MAX        equ     8192                    ; all the frames' rows, at most
 
 ; Its menu's items
 M_SAVE          equ     1
@@ -152,6 +161,13 @@ M_NEWCOL        equ     54                      ; a new colour of its own
 M_RANGE         equ     55                      ; the colours from the last chosen to this cycled
 M_CYCLE         equ     56                      ; the ranges turning, or not (Tab)
 M_NORANGES      equ     57                      ; no ranges
+M_PREVFRAME     equ     60                      ; the frame before (1) …
+M_NEXTFRAME     equ     61                      ; … the next (2) …
+M_PLAY          equ     62                      ; … all played, or not (4)
+M_NEWFRAME      equ     63                      ; an empty frame after this one …
+M_COPYFRAME     equ     64                      ; … a copy of it …
+M_DELFRAME      equ     65                      ; … this one taken away
+M_FRAMESOF      equ     66                      ; … to M_FRAMESOF+7: cut into frames of a height
 KEY_P           equ     $13
 PRN_W           equ     576                     ; the printer's line: 8 inches at 72 dots an inch
 FULL_H          equ     680                     ; … and a page's height, under the name (9.4 inches)
@@ -230,6 +246,9 @@ redraw: bsr     make_title
 open:   move.l  d1,d7
         lea     room,a0                         ; (after its BSS: APP_MEMORY)
         move.l  a0,pic
+        move.l  a0,sheet
+        clr.w   frame
+        clr.w   playing
         add.l   #PIC_MAX,a0
         move.l  a0,undo_mem
         add.l   #UNDO_N*PIC_MAX,a0
@@ -449,6 +468,9 @@ new_kind:
 ; A new picture D0 × D1, each pixel D2
 new_picture:
         bsr     novaos_palette
+        clr.w   frame                           ; (one frame, the sheet's start)
+        move.l  sheet,pic
+        clr.w   playing
         movem.l d0-d1/a0,-(sp)
         move.w  d0,pw
         move.w  d1,ph
@@ -472,6 +494,386 @@ picture_new:
         clr.w   sy
         clr.w   dragging
         bra     fit_zoom
+
+; ── The frames ──────────────────────────────────────────────────────────────
+
+; The picture is its frames under each other on the sheet; pic and ph are the one shown (frame),
+; so every tool draws on it as on a whole picture. What works on all of them (saved, exported,
+; printed, its colours renumbered, the spare page) does so between whole and parts.
+
+; pic at the frame shown
+at_frame:
+        movem.l d0-d1,-(sp)
+        moveq   #0,d0
+        move.w  pw,d0
+        mulu.w  ph,d0                           ; a frame's bytes
+        moveq   #0,d1
+        move.w  frame,d1
+        mulu.l  d1,d0
+        add.l   sheet,d0
+        move.l  d0,pic
+        movem.l (sp)+,d0-d1
+        rts
+
+; The whole sheet as the picture: pic its start, ph all its frames' rows
+whole:  move.l  d0,-(sp)
+        move.l  sheet,pic
+        move.w  ph,d0
+        mulu.w  frames,d0
+        move.w  d0,ph
+        move.l  (sp)+,d0
+        rts
+
+; … and the frame shown again
+parts:  move.l  d0,-(sp)
+        moveq   #0,d0
+        move.w  ph,d0
+        divu.w  frames,d0
+        move.w  d0,ph
+        move.l  (sp)+,d0
+        bra     at_frame
+
+; The next frame shown (after the last, the first)
+next_frame:
+        move.l  d0,-(sp)
+        move.w  frame,d0
+        addq.w  #1,d0
+        cmp.w   frames,d0
+        blo.s   .in
+        moveq   #0,d0
+.in:    move.w  d0,frame
+        move.l  (sp)+,d0
+        bra     at_frame
+
+; The frames changed (one more, one less): nothing to undo then, not played, changed
+frames_changed:
+        clr.w   ucount
+        clr.w   ubase
+        clr.w   uredo
+        clr.w   playing
+        clr.w   dragging
+        move.w  #1,modified
+        rts
+
+; A frame after this one (D0 = 0 empty, see-through; 1 a copy of this one), shown; nothing to undo
+; then → Z set if there was room for it (else msg says why)
+add_frame:
+        movem.l d0-d5/a0-a1,-(sp)
+        move.l  d0,d5
+        moveq   #0,d2
+        move.w  pw,d2
+        mulu.w  ph,d2                           ; a frame's bytes
+        moveq   #0,d3
+        move.w  frames,d3
+        addq.l  #1,d3                           ; the frames then
+        move.l  #txt_noroom,msg
+        move.l  d3,d0
+        mulu.l  d2,d0
+        cmp.l   #PIC_MAX,d0
+        bhi     .no
+        move.l  d3,d0
+        mulu.w  ph,d0
+        cmp.l   #ROWS_MAX,d0
+        bhi     .no
+        move.l  sheet,a0                        ; those after this one a frame on, from the end back
+        moveq   #0,d0
+        move.w  frames,d0
+        mulu.l  d2,d0
+        add.l   d0,a0
+        lea     (a0,d2.l),a1
+        moveq   #0,d4
+        move.w  frame,d4
+        addq.l  #1,d4
+        mulu.l  d2,d4
+        add.l   sheet,d4                        ; (the new one's place)
+        bra.s   .test
+.move:  move.b  -(a0),-(a1)
+.test:  cmp.l   d4,a0
+        bhi.s   .move
+        move.l  d4,a1                           ; it: empty, or this one again
+        move.l  pic,a0
+        move.l  d2,d0
+.fill:  moveq   #0,d1
+        tst.l   d5
+        beq.s   .put
+        move.b  (a0),d1
+.put:   move.b  d1,(a1)+
+        addq.l  #1,a0
+        subq.l  #1,d0
+        bne.s   .fill
+        addq.w  #1,frames
+        addq.w  #1,frame
+        bsr     at_frame
+        bsr     frames_changed
+        clr.l   msg
+        moveq   #0,d0
+        bra.s   .done
+.no:    moveq   #1,d0
+.done:  movem.l (sp)+,d0-d5/a0-a1
+        rts
+
+; This frame taken away (not the only one), the next shown (or the last); nothing to undo then
+; → Z set if it was
+delete_frame:
+        movem.l d0-d2/a0-a1,-(sp)
+        cmp.w   #2,frames
+        blo.s   .no
+        moveq   #0,d2
+        move.w  pw,d2
+        mulu.w  ph,d2
+        move.l  pic,a1                          ; those after it a frame back
+        lea     (a1,d2.l),a0
+        moveq   #0,d0
+        move.w  frames,d0
+        mulu.l  d2,d0
+        add.l   sheet,d0                        ; (the sheet's end)
+        bra.s   .test
+.move:  move.b  (a0)+,(a1)+
+.test:  cmp.l   d0,a0
+        blo.s   .move
+        subq.w  #1,frames
+        move.w  frame,d0
+        cmp.w   frames,d0
+        blo.s   .in
+        move.w  frames,d0
+        subq.w  #1,d0
+        move.w  d0,frame
+.in:    bsr     at_frame
+        bsr     frames_changed
+        moveq   #0,d0
+        bra.s   .done
+.no:    moveq   #1,d0
+.done:  movem.l (sp)+,d0-d2/a0-a1
+        rts
+
+; The sheet cut again into frames of a height (D1: 0 as tall as wide, 1–6 8, 16, 24, 32, 48 or 64
+; rows, 7 one picture), the first shown and fitted; nothing to undo then → Z set if it could be
+; (else msg says why)
+cut_frames:
+        movem.l d0-d3/a0,-(sp)
+        moveq   #0,d2
+        move.w  ph,d2
+        mulu.w  frames,d2                       ; all its rows
+        lea     cut_rows,a0
+        add.w   d1,d1
+        move.w  (a0,d1.w),d0
+        bpl.s   .rows
+        move.l  d2,d0                           ; (one picture: all of them)
+.rows:  tst.w   d0
+        bne.s   .some
+        move.w  pw,d0                           ; (as tall as wide)
+.some:  and.l   #$FFFF,d0
+        move.l  #txt_tootall,msg
+        cmp.l   #PIC_MAXH,d0
+        bhi.s   .no
+        move.l  #txt_notframes,msg
+        move.l  d2,d3
+        divu.w  d0,d3                           ; (its frames; none left over)
+        swap    d3
+        tst.w   d3
+        bne.s   .no
+        swap    d3
+        move.w  d0,ph
+        move.w  d3,frames
+        clr.w   frame
+        bsr     at_frame
+        bsr     frames_changed
+        clr.w   sx
+        clr.w   sy
+        bsr     fit_zoom
+        clr.l   msg
+        moveq   #0,d0
+        bra.s   .done
+.no:    moveq   #1,d0
+.done:  movem.l (sp)+,d0-d3/a0
+        rts
+
+; A PNG's frames from its name, as SPRITE LOAD has them (hero_W32_H48_B8.png: frames of 32 × 48,
+; 8 of them, row by row; without _B as many as fill it): A0 its path, the picture (pw × ph) one
+; frame. Made a column of them (fbuf between), frames set, ph all their rows; a name without them,
+; or sizes that do not fit it: as it is
+name_frames:
+        movem.l d0-d7/a0-a4,-(sp)
+        move.l  a0,a1                           ; its name: after the last /
+.slash: move.b  (a0)+,d0
+        beq.s   .named
+        cmp.b   #'/',d0
+        bne.s   .slash
+        move.l  a0,a1
+        bra.s   .slash
+.named: move.l  a1,a0
+.find:  move.b  (a0)+,d0                        ; _W and its number …
+        beq     .done
+        cmp.b   #'_',d0
+        bne.s   .find
+        move.b  (a0),d0
+        or.b    #$20,d0
+        cmp.b   #'w',d0
+        bne.s   .find
+        lea     1(a0),a2
+        bsr     digits
+        beq.s   .find
+        move.l  d0,d5                           ; (a frame's width)
+        cmp.b   #'_',(a2)+                      ; … _H and its …
+        bne.s   .find
+        move.b  (a2)+,d0
+        or.b    #$20,d0
+        cmp.b   #'h',d0
+        bne.s   .find
+        bsr     digits
+        beq.s   .find
+        move.l  d0,d6                           ; (its height)
+        moveq   #0,d7                           ; … and _B, how many, if it says
+        cmp.b   #'_',(a2)
+        bne.s   .sized
+        move.b  1(a2),d0
+        or.b    #$20,d0
+        cmp.b   #'b',d0
+        bne.s   .sized
+        addq.l  #2,a2
+        bsr     digits
+        move.l  d0,d7
+.sized: tst.l   d5                              ; sizes it holds
+        beq     .done
+        tst.l   d6
+        beq     .done
+        cmp.l   #PIC_MAXH,d6
+        bhi     .done
+        moveq   #0,d0
+        move.w  pw,d0
+        cmp.l   d0,d5
+        bhi     .done
+        moveq   #0,d1
+        move.w  ph,d1
+        cmp.l   d1,d6
+        bhi     .done
+        divu.w  d5,d0
+        and.l   #$FFFF,d0                       ; across
+        divu.w  d6,d1
+        and.l   #$FFFF,d1                       ; down
+        move.l  d0,d2
+        mulu.w  d1,d2                           ; (as many as fill it …
+        tst.l   d7
+        beq.s   .all
+        cmp.l   d2,d7
+        bhi.s   .all
+        move.l  d7,d2                           ; … or as many as it says)
+.all:   move.l  d2,d3
+        mulu.l  d6,d3
+        cmp.l   #ROWS_MAX,d3
+        bhi     .done
+        moveq   #0,d7
+        move.w  pw,d7
+        move.l  fbuf,a3                         ; each, row by row, into fbuf under each other
+        moveq   #0,d4
+.frame: move.l  d4,d1
+        divu.w  d0,d1                           ; (its row and column on the sheet)
+        moveq   #0,d3
+        move.w  d1,d3
+        mulu.w  d6,d3
+        mulu.l  d7,d3
+        swap    d1
+        and.l   #$FFFF,d1
+        mulu.w  d5,d1
+        add.l   d1,d3
+        move.l  pic,a4
+        add.l   d3,a4
+        move.l  d6,d3
+.row:   move.l  a4,a0
+        move.l  d5,d1
+.px:    move.b  (a0)+,(a3)+
+        subq.l  #1,d1
+        bne.s   .px
+        add.l   d7,a4
+        subq.l  #1,d3
+        bne.s   .row
+        addq.l  #1,d4
+        cmp.l   d2,d4
+        blo.s   .frame
+        move.l  fbuf,a0                         ; back as the picture
+        move.l  pic,a1
+        move.l  d2,d1
+        mulu.l  d5,d1
+        mulu.l  d6,d1
+.back:  move.b  (a0)+,(a1)+
+        subq.l  #1,d1
+        bne.s   .back
+        move.w  d5,pw
+        move.l  d2,d1
+        mulu.w  d6,d1
+        move.w  d1,ph
+        move.w  d2,frames
+.done:  movem.l (sp)+,d0-d7/a0-a4
+        rts
+
+; The digits at A2 → D0 their number, A2 after them; Z set if there were none
+digits: movem.l d1-d2,-(sp)
+        moveq   #0,d0
+        moveq   #0,d2
+.digit: moveq   #0,d1
+        move.b  (a2),d1
+        sub.b   #'0',d1
+        cmp.b   #9,d1
+        bhi.s   .end
+        mulu.l  #10,d0
+        add.l   d1,d0
+        addq.l  #1,a2
+        addq.l  #1,d2
+        cmp.l   #6,d2
+        blo.s   .digit
+.end:   tst.l   d2
+        movem.l (sp)+,d1-d2
+        rts
+
+; The frames' menu (D1 its item) → D0 the answer
+frame_menu:
+        cmp.w   #M_PLAY,d1
+        bne.s   .notplay
+        cmp.w   #2,frames
+        blo     beep_none
+        bsr     settle
+        eor.w   #1,playing
+        move.w  #PLAY_TICKS,play_wait
+        bra     redraw
+.notplay:
+        clr.w   playing
+        bsr     settle                          ; (a polygon, a curve: not drawn on another frame)
+        cmp.w   #M_PREVFRAME,d1
+        bne.s   .notprev
+        move.w  frame,d0
+        bne.s   .back
+        move.w  frames,d0
+.back:  subq.w  #1,d0
+        move.w  d0,frame
+        bsr     at_frame
+        bra     redraw
+.notprev:
+        cmp.w   #M_NEXTFRAME,d1
+        bne.s   .notnext
+        bsr     next_frame
+        bra     redraw
+.notnext:
+        cmp.w   #M_DELFRAME,d1
+        bne.s   .notdel
+        bsr     delete_frame
+        bne     beep_none
+        bra     redraw
+.notdel:
+        moveq   #0,d0
+        cmp.w   #M_NEWFRAME,d1
+        beq.s   .add
+        moveq   #1,d0
+        cmp.w   #M_COPYFRAME,d1
+        bne.s   .cut
+.add:   bsr     add_frame
+        beq     redraw
+        bsr     beep
+        bra     redraw
+.cut:   sub.w   #M_FRAMESOF,d1
+        bsr     cut_frames
+        beq     redraw
+        bsr     beep
+        bra     redraw
 
 ; → D2, D3: the picture's area: the window without the tools, the colours and the status line
 area_size:
@@ -1117,7 +1519,7 @@ ticks:  movem.l d0/a0-a2,-(sp)
 .own:   movem.l (sp)+,d0/a0-a2
         rts
 .on:    dc.l    mi_magnify,magnify, mi_grid,grid, mi_mirror,mirror, mi_ownpal,own_pal
-        dc.l    mi_editcol,editing_colour, mi_cycle,cycling, 0
+        dc.l    mi_editcol,editing_colour, mi_cycle,cycling, mi_play,playing, 0
 
 toggle_magnify:
         movem.l d0-d1,-(sp)
@@ -1815,7 +2217,10 @@ cycle_step:
 
 ; The picture (and the brush) to its own colours: those it uses, and the one chosen; nothing to
 ; undo then
-to_own:
+to_own: bsr     whole                           ; (all its frames)
+        bsr     own_all
+        bra     parts
+own_all:
         movem.l d0-d3/a0-a2,-(sp)
         tst.w   own_pal
         bne     .done
@@ -1909,6 +2314,10 @@ remap:  movem.l d0-d1/a0/a2,-(sp)
 
 ; The picture (and the brush) to NovaOS's colours: each of its own NovaOS's nearest
 to_novaos:
+        bsr     whole                           ; (all its frames)
+        bsr     novaos_all
+        bra     parts
+novaos_all:
         movem.l d0-d1/a0-a1,-(sp)
         tst.w   own_pal
         beq.s   .done
@@ -1989,6 +2398,11 @@ new_colour:
 ; the first time, white and as large); nothing to undo then
 swap_page:
         movem.l d0-d2/a0-a1,-(sp)
+        bsr     whole                           ; (all its frames)
+        clr.w   playing
+        move.w  frame,d0
+        move.w  spare_frame,frame
+        move.w  d0,spare_frame
         move.l  pic,d0
         move.l  spare,pic
         move.l  d0,spare
@@ -2028,16 +2442,20 @@ swap_page:
         move.b  (a1),(a0)+
         move.b  d1,(a1)+
         dbf     d0,.colours
+        move.l  pic,sheet
         bsr     reset_phases
         tst.w   pw
         bne.s   .there
-        moveq   #0,d0                           ; the first time: white, as large
+        moveq   #0,d0                           ; the first time: white, as large (as a frame)
         move.w  spare_w,d0
         moveq   #0,d1
         move.w  spare_h,d1
+        divu.w  spare_frames,d1
+        and.l   #$FFFF,d1
         move.l  #C_SNOW,d2
         bsr     new_picture
-.there: clr.w   ucount
+.there: bsr     parts
+        clr.w   ucount
         clr.w   ubase
         clr.w   uredo
         clr.w   dragging
@@ -2047,12 +2465,15 @@ swap_page:
 ; This page copied to the spare (as it is, its name none)
 to_spare:
         movem.l d0/a0-a1,-(sp)
+        bsr     whole                           ; (all its frames)
         move.l  pic,a0
         move.l  spare,a1
         bsr     copy_picture
         move.w  pw,spare_w
         move.w  ph,spare_h
         move.w  frames,spare_frames
+        move.w  frame,spare_frame
+        bsr     parts
         move.w  #1,spare_mod
         move.w  zs,spare_zs
         move.w  sx,spare_sx
@@ -2426,6 +2847,8 @@ begin_edit:
         movem.l d0/a0-a1,-(sp)
         move.w  ubase,d0
         add.w   ucount,d0
+        bsr     slot_frame                      ; (its frame)
+        move.w  frame,(a1)
         bsr     slot
         move.l  pic,a0
         bsr     copy_picture
@@ -2452,6 +2875,31 @@ slot:   move.l  d0,-(sp)
         move.l  undo_mem,a1
         add.l   d0,a1
         move.l  (sp)+,d0
+        rts
+
+; Slot D0's frame → A1 (where it is kept)
+slot_frame:
+        move.l  d0,-(sp)
+        and.l   #$FFFF,d0
+        divu.w  #UNDO_N,d0
+        swap    d0
+        and.l   #$FFFF,d0
+        add.l   d0,d0
+        lea     uframe,a1
+        add.l   d0,a1
+        move.l  (sp)+,d0
+        rts
+
+; The frame slot D0 was kept on shown (a step undone, or done again, there)
+to_slot_frame:
+        movem.l d1/a1,-(sp)
+        bsr     slot_frame
+        move.w  (a1),d1
+        cmp.w   frames,d1
+        bhs.s   .done
+        move.w  d1,frame
+        bsr     at_frame
+.done:  movem.l (sp)+,d1/a1
         rts
 
 ; The picture A0 copied to A1
@@ -2502,9 +2950,11 @@ undo:   tst.w   dragging                        ; not while the button draws: it
         bne     beep_none                       ; back to the last step as it is dragged
         tst.w   ucount
         beq     beep_none
+        clr.w   playing
         move.w  ubase,d0
         add.w   ucount,d0
         subq.w  #1,d0
+        bsr     to_slot_frame
         bsr     slot
         bsr     swap_picture
         subq.w  #1,ucount
@@ -2516,8 +2966,10 @@ redo:   tst.w   dragging
         bne     beep_none
         tst.w   uredo
         beq     beep_none
+        clr.w   playing
         move.w  ubase,d0
         add.w   ucount,d0
+        bsr     to_slot_frame
         bsr     slot
         bsr     swap_picture
         addq.w  #1,ucount
@@ -3164,6 +3616,20 @@ draw_status:
         moveq   #0,d0
         move.w  ph,d0
         bsr     number
+        cmp.w   #2,frames                       ; (frames: which, of how many)
+        blo.s   .oneframe
+        lea     txt_framesep,a0
+        bsr     append
+        moveq   #0,d0
+        move.w  frame,d0
+        addq.l  #1,d0
+        bsr     number
+        lea     txt_slash,a0
+        bsr     append
+        moveq   #0,d0
+        move.w  frames,d0
+        bsr     number
+.oneframe:
         lea     txt_gap,a0
         bsr     append
         moveq   #100,d0
@@ -3434,6 +3900,7 @@ make_checker:
 press:  move.l  d1,d5
         move.l  d2,d6
         move.l  d3,d4
+        clr.w   playing                         ; (a press stops the frames playing)
         tst.w   asking
         bne     ask_press
         clr.l   msg
@@ -3606,7 +4073,16 @@ drag:   tst.w   dragging
 
 ; Each frame: let go, the drawing done; the field's cursor blinks in the window in front
 tick:   move.w  d1,infront
-        tst.w   cycling                         ; its ranges turning: shown so
+        tst.w   playing                         ; its frames played (4): the next each PLAY_TICKS
+        beq.s   .cycle
+        tst.w   dragging
+        bne.s   .cycle
+        subq.w  #1,play_wait
+        bgt.s   .cycle
+        move.w  #PLAY_TICKS,play_wait
+        bsr     next_frame
+        bra     redraw
+.cycle: tst.w   cycling                         ; its ranges turning: shown so
         beq.s   .still
         tst.w   dragging
         bne.s   .still
@@ -3918,6 +4394,11 @@ do_after:
 
 menu_chosen:
         clr.l   msg
+        cmp.w   #M_PREVFRAME,d1                 ; the frames'
+        blo.s   .notframes
+        cmp.w   #M_FRAMESOF+7,d1
+        bls     frame_menu
+.notframes:
         cmp.w   #M_UNDO,d1                      ; its menu at the pointer
         beq     undo
         cmp.w   #M_REDO,d1
@@ -4176,6 +4657,10 @@ fs_cancelled:
 ; same of NovaOS's or the nearest in its cube → Z set if it was (Z clear: msg says why)
 load_picture:
         movem.l d1-d7/a0-a3,-(sp)
+        move.l  a0,load_path
+        clr.w   frame                           ; (read into the sheet's start)
+        move.l  sheet,pic
+        clr.w   playing
         move.l  fbuf,a1
         move.l  #FILE_MAX,d1
         move.l  a0,HOST+HOST_ARG0               ; the Atari ST's or the Amiga's: a PNG of it (HOST_PICREAD)
@@ -4211,14 +4696,18 @@ load_picture:
         bne.s   .frames
         moveq   #1,d2
 .frames:
+        cmp.w   #PIC_MAXH,IMG_H(a2)             ; … a frame's height …
+        bhi     .no
         moveq   #0,d3
         move.w  IMG_H(a2),d3
-        mulu.l  d2,d3                           ; … and its height, all its frames
+        mulu.l  d2,d3                           ; … all its frames'
         beq     .no
-        cmp.l   #PIC_MAXH,d3
+        cmp.l   #ROWS_MAX,d3
         bhi     .no
         move.l  d1,d4
         mulu.l  d3,d4                           ; its pixels
+        cmp.l   #PIC_MAX,d4
+        bhi     .no
         move.l  IMG_DATA(a2),d5
         add.l   d4,d5
         move.l  #txt_cannotopen,msg
@@ -4246,6 +4735,7 @@ load_picture:
         move.w  d1,pw
         move.w  d3,ph
         move.w  d2,frames
+        bsr     parts                           ; (the first frame shown: the sheet's start)
         move.l  fbuf,a0                         ; its pixels, in NovaOS's colours
         add.l   IMG_DATA(a2),a0
         move.l  pic,a1
@@ -4281,6 +4771,9 @@ load_picture:
         swap    d0
         move.w  d0,pw
         move.w  #1,frames
+        move.l  load_path,a0                    ; frames, if its name says (hero_W32_H48_B8.png)
+        bsr     name_frames
+        bsr     parts
         bsr     picture_new
         bsr     novaos_palette
         clr.l   msg
@@ -4437,6 +4930,13 @@ save_picture:
 ; The picture saved as the .n68i A0 (its palette NovaOS's) → Z set if it was (a beep, a message
 ; if not)
 save_n68i:
+        bsr     whole                           ; (all its frames, under each other)
+        bsr     n68i_all
+        sne     -(sp)
+        bsr     parts
+        tst.b   (sp)+
+        rts
+n68i_all:
         movem.l d1-d6/a0-a2,-(sp)
         move.l  a0,a2
         move.l  fbuf,a1                         ; its header
@@ -4613,6 +5113,13 @@ write_file:
 ; The picture exported as the PNG A0: 8 bits a pixel from NovaOS's palette, 0 see-through, its
 ; data stored in deflate's blocks without packing → Z set if it was
 export_png:
+        bsr     whole                           ; (all its frames, under each other)
+        bsr     png_all
+        sne     -(sp)
+        bsr     parts
+        tst.b   (sp)+
+        rts
+png_all:
         movem.l d1-d7/a0-a4,-(sp)
         move.l  a0,a4
         move.l  fbuf,a1
@@ -4808,6 +5315,10 @@ make_crc_table:
 ; Printer. Sideways (the Printer's Landscape) the line is 10 inches, the page 7.5 under the name.
 ; print_mode: bit 0 colour, bit 1 the full page
 print_picture:
+        bsr     whole                           ; (all its frames, under each other)
+        bsr     print_all
+        bra     parts
+print_all:
         movem.l d1-d7/a0-a5,-(sp)
         lea     pal,a0                          ; each colour's inks: yellow, magenta, cyan, black
         lea     inks,a1
@@ -5246,6 +5757,8 @@ mi_mirror:
         dc.l    brush_menu
         dc.w    MENU_SUB
         dc.l    colour_menu
+        dc.w    MENU_SUB
+        dc.l    frames_menu
         dc.w    M_SWAP
         dc.l    txt_m_swap
         dc.w    M_TOSPARE
@@ -5278,6 +5791,48 @@ mi_cycle:
         dc.w    M_NORANGES
         dc.l    txt_m_noranges
         dc.w    -1
+
+; The frames' submenu
+frames_menu:
+        dc.l    txt_m_frames
+        dc.w    M_PREVFRAME
+        dc.l    txt_m_prevframe
+        dc.w    M_NEXTFRAME
+        dc.l    txt_m_nextframe
+mi_play:                                        ; (MENU_CHECKED while they play)
+        dc.w    M_PLAY
+        dc.l    txt_m_play
+        dc.w    0
+        dc.l    0
+        dc.w    M_NEWFRAME
+        dc.l    txt_m_newframe
+        dc.w    M_COPYFRAME
+        dc.l    txt_m_copyframe
+        dc.w    M_DELFRAME
+        dc.l    txt_m_delframe
+        dc.w    0
+        dc.l    0
+        dc.w    M_FRAMESOF
+        dc.l    txt_m_square
+        dc.w    M_FRAMESOF+1
+        dc.l    txt_m_rows8
+        dc.w    M_FRAMESOF+2
+        dc.l    txt_m_rows16
+        dc.w    M_FRAMESOF+3
+        dc.l    txt_m_rows24
+        dc.w    M_FRAMESOF+4
+        dc.l    txt_m_rows32
+        dc.w    M_FRAMESOF+5
+        dc.l    txt_m_rows48
+        dc.w    M_FRAMESOF+6
+        dc.l    txt_m_rows64
+        dc.w    M_FRAMESOF+7
+        dc.l    txt_m_onepic
+        dc.w    -1
+
+; The heights the frames' submenu cuts the sheet into (0: as tall as wide, −1: one picture)
+cut_rows:
+        dc.w    0,8,16,24,32,48,64,-1
 
 ; The brush's submenu
 brush_menu:
@@ -5385,7 +5940,8 @@ greys:  dc.b    76,13,40,112,45,52,54,43,67,42,41,255
 tool_keys:
         dc.b    "plrRoOfisbwWvt",0
 brush_keys:                                     ; (M_FLIPX on: x y z H h . j J m g /, then
-        dc.b    "xyzHh.jJmg/",1,1,"e",1,"c",9,1,0  ;   M_EDITCOL e, M_RANGE c, M_CYCLE Tab; 1: none)
+        dc.b    "xyzHh.jJmg/",1,1,"e",1,"c",9,1,1,1,"124",0  ;   M_EDITCOL e, M_RANGE c, M_CYCLE Tab; 1: none;
+                                                ;   M_PREVFRAME 1, M_NEXTFRAME 2, M_PLAY 4, as DPaint IV)
 png_sig:
         dc.b    $89,"PNG",13,10,26,10
 
@@ -5472,6 +6028,26 @@ txt_t_text:     dc.b    "Text",0
 txt_typing:     dc.b    "Type; Return when done, Esc not",0
 txt_polyhow:    dc.b    "Its corners; the first again, or a double-click, closes it",0
 txt_bend:       dc.b    "Bend it to the pointer; a click draws it",0
+txt_m_frames:   dc.b    "Frames",0
+txt_m_prevframe: dc.b   "Previous Frame",9,"1",0
+txt_m_nextframe: dc.b   "Next Frame",9,"2",0
+txt_m_play:     dc.b    "Play",9,"4",0
+txt_m_newframe: dc.b    "New Frame",0
+txt_m_copyframe: dc.b   "Copy Frame",0
+txt_m_delframe: dc.b    "Delete Frame",0
+txt_m_square:   dc.b    "Frames as Tall as Wide",0
+txt_m_rows8:    dc.b    "Frames of 8 Rows",0
+txt_m_rows16:   dc.b    "Frames of 16 Rows",0
+txt_m_rows24:   dc.b    "Frames of 24 Rows",0
+txt_m_rows32:   dc.b    "Frames of 32 Rows",0
+txt_m_rows48:   dc.b    "Frames of 48 Rows",0
+txt_m_rows64:   dc.b    "Frames of 64 Rows",0
+txt_m_onepic:   dc.b    "One Picture",0
+txt_noroom:     dc.b    "No room for another frame",0
+txt_tootall:    dc.b    "Too tall to be one picture",0
+txt_notframes:  dc.b    "Its rows are not frames of that height",0
+txt_framesep:   dc.b    "  frame ",0
+txt_slash:      dc.b    "/",0
 txt_m_swap:     dc.b    "Swap with the Spare Page",9,"J",0
 txt_m_tospare:  dc.b    "Copy to the Spare Page",9,"Shift+J",0
 txt_copied:     dc.b    "Copied to the spare page",0
@@ -5521,7 +6097,9 @@ any:            ds.w    1                       ; … and whether a pass has dot
 prn_w:          ds.l    1                       ; (the line printed on, dots …
 full_h:         ds.l    1                       ; … and the page's height under the name)
 print_mode:     ds.w    1                       ; how it is printed: bit 0 colour, bit 1 the full page
-pic:            ds.l    1                       ; the picture (in room) …
+pic:            ds.l    1                       ; the picture (in room): the frame shown …
+sheet:          ds.l    1                       ; … all its frames, under each other …
+load_path:      ds.l    1                       ; (the path being read)
 taken:          ds.w    1                       ; the colour where its menu was opened (−1 none)
 undo_mem:       ds.l    1                       ; … the steps to undo …
 fbuf:           ds.l    1                       ; … a file read or written …
@@ -5552,7 +6130,11 @@ oval_ry:        ds.l    2
 crc_table:      ds.l    256
 pw:             ds.w    1                       ; the picture's size
 ph:             ds.w    1
-frames:         ds.w    1                       ; its frames (under each other)
+frames:         ds.w    1                       ; its frames (under each other on the sheet) …
+frame:          ds.w    1                       ; … the one shown (pic, ph: it) …
+playing:        ds.w    1                       ; … all of them played (4) …
+play_wait:      ds.w    1                       ; … the ticks till the next
+spare_frame:    ds.w    1                       ; (the spare page's frame shown)
 zs:             ds.w    1                       ; the zoom: 1 << zs
 sx:             ds.w    1                       ; the scroll, in its pixels
 sy:             ds.w    1
@@ -5635,6 +6217,7 @@ colour:         ds.w    1
 ubase:          ds.w    1                       ; the oldest step kept …
 ucount:         ds.w    1                       ; … the steps to undo …
 uredo:          ds.w    1                       ; … and to do again
+uframe:         ds.w    UNDO_N                  ; (each step's frame)
 modified:       ds.w    1
 dragging:       ds.w    1
 infront:        ds.w    1

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Frames and animation in Paint
+
+- NovaOS's Paint draws pictures of frames, as Deluxe Paint IV's animations and the sprite editor's: an `.n68i` of frames (under each other) and a PNG whose name gives their size (`hero_W32_H48_B8.png`, cut row by row, as `SPRITE LOAD` reads it) open as frames, one shown and drawn on as if it were the whole picture (`pic` and `ph` are the frame, `sheet` all of them; `whole` and `parts` around what works on all: saving, exporting, printing, its colours renumbered, the spare page). **1** and **2** step through them, **4** plays them, ten a second; *Picture → Frames* has New Frame, Copy Frame, Delete Frame and the sheet cut into frames as tall as wide, of 8 to 64 rows, or one picture. Each step undone goes back to its own frame (`uframe`). The status line says which frame. An `.n68i` may hold up to 8192 rows of frames (a frame up to 512).
+
 ### Paint's Open shows every picture it opens
 
 - NovaOS's Paint: *Open*'s file sheet showed only `.n68i` and PNG files, though Paint opens the Atari ST's and the Amiga's pictures (dropped on its window they opened). It shows DEGAS (`.pi1`–`.pi3`, `.pc1`–`.pc3`), NEOchrome (`.neo`), Spectrum 512 (`.spu`, `.spc`) and IFF (`.iff`, `.ilbm`, `.lbm`) too; Save As keeps to the kinds it writes.
