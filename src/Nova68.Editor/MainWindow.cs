@@ -112,6 +112,11 @@ public sealed partial class MainWindow : Window
         _variablesTimer.Tick += (_, _) => { if (!_paused) RequestVariables(withArrays: false); };
         _variablesTimer.Start();
 
+        _start = new StartPage(new StartActions(
+            NewFile, NewBasicFile, () => _ = NewApp(basic: true), () => _ = NewApp(basic: false),
+            () => _ = OpenDialog(), () => _ = OpenFolderDialog(), StartBareMachine,
+            () => _ = OpenManual(), () => _ = ShowShortcuts(), () => _ = OpenUrl(GitHub),
+            OpenRecentFile, OpenRecentFolder), () => _settings.RecentFiles, () => _settings.RecentFolders, FindExamples());
         Content = Layout();
         ApplyTheme(Themes.ByName(_settings.Theme));
         UpdateState();
@@ -121,7 +126,7 @@ public sealed partial class MainWindow : Window
         var files = args.Where(File.Exists).Select(System.IO.Path.GetFullPath).ToList();
         if (files.Count == 0) files = _settings.OpenFiles.Where(File.Exists).ToList();
         foreach (var f in files) Open(f);
-        if (_docs.Count == 0) NewFile();
+        if (_docs.Count == 0) ShowStart();
         var active = _docs.FirstOrDefault(d => d.Path == _settings.ActiveFile);
         if (active is not null && args.Length == 0) _tabs.SelectedItem = active.Tab;
 
@@ -376,11 +381,7 @@ public sealed partial class MainWindow : Window
             _recent.Items.Add(new MenuItem
             {
                 Header = Plain($"{System.IO.Path.GetFileName(f)}   ({Where(f)})"),
-                Command = new Command(() =>
-                {
-                    if (File.Exists(f)) Open(f);
-                    else Gone(_settings.RecentFiles, f);
-                }),
+                Command = new Command(() => OpenRecentFile(f)),
             });
         }
         if (_settings.RecentFiles.Count > 0 && _settings.RecentFolders.Count > 0) _recent.Items.Add(new Separator());
@@ -390,11 +391,7 @@ public sealed partial class MainWindow : Window
             _recent.Items.Add(new MenuItem
             {
                 Header = Plain($"{System.IO.Path.GetFileName(d.TrimEnd('/', '\\'))}/   ({Where(d.TrimEnd('/', '\\'))}), as the project"),
-                Command = new Command(() =>
-                {
-                    if (Directory.Exists(d)) ShowFolder(d);
-                    else Gone(_settings.RecentFolders, d);
-                }),
+                Command = new Command(() => OpenRecentFolder(d)),
             });
         }
         if (_recent.Items.Count > 0)
@@ -413,6 +410,67 @@ public sealed partial class MainWindow : Window
             });
         }
         _recent.IsEnabled = _recent.Items.Count > 0;
+        if (_startTab is not null) _start.Refresh();
+    }
+
+    private void OpenRecentFile(string file)
+    {
+        if (File.Exists(file)) Open(file);
+        else Gone(_settings.RecentFiles, file);
+    }
+
+    private void OpenRecentFolder(string folder)
+    {
+        if (Directory.Exists(folder)) ShowFolder(folder);
+        else Gone(_settings.RecentFolders, folder);
+    }
+
+    // ── The start page ───────────────────────────────────────────────
+
+    private readonly StartPage _start;
+    private TabItem? _startTab;
+    private Button? _startClose;
+
+    /// <summary>The start page, in a tab of its own (the first): shown when no file is open, and by Help → Start
+    /// Page. A file opened or made takes its place.</summary>
+    private void ShowStart()
+    {
+        if (_startTab is null)
+        {
+            _start.NextTip();
+            var close = _startClose = new Button { Content = Icons.Make("close", null, 12) };
+            close.Classes.Add("tabclose");
+            close.Click += (_, _) => CloseStart();
+            var home = Icons.Make("home", null, 14);
+            home.Margin = new Thickness(0, 0, 7, 0);
+            _startTab = new TabItem
+            {
+                Header = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Children = { home, new TextBlock { Text = "Start", VerticalAlignment = VerticalAlignment.Center, FontSize = 13 }, close },
+                },
+                Content = _start.View,
+            };
+            _tabs.Items.Insert(0, _startTab);
+        }
+        _start.Refresh();
+        _startClose!.IsVisible = _docs.Count > 0;      // (alone, it stays)
+        _tabs.SelectedItem = _startTab;
+    }
+
+    private void CloseStart()
+    {
+        if (_startTab is null || _docs.Count == 0) return;
+        _tabs.Items.Remove(_startTab);
+        _startTab = null;
+    }
+
+    // File → Close Tab: the file's, or the start page's
+    private void CloseTab()
+    {
+        if (_startTab is not null && _tabs.SelectedItem == _startTab) CloseStart();
+        else _ = CloseDoc(Active);
     }
 
     private void Gone(List<string> list, string path)
@@ -494,7 +552,7 @@ public sealed partial class MainWindow : Window
                         Item("Save _As…", () => _ = SaveAs(Active), Key.S, shift),
                         Item("Save A_ll", () => _ = SaveAll()),
                         new Separator(),
-                        Item("_Close Tab", () => _ = CloseDoc(Active), Key.W, _cmd),
+                        Item("_Close Tab", CloseTab, Key.W, _cmd),
                         Item("_Quit", Close, OperatingSystem.IsMacOS() ? Key.None : Key.Q, _cmd),
                     },
                 },
@@ -591,6 +649,7 @@ public sealed partial class MainWindow : Window
                     Header = "_Help",
                     Items =
                     {
+                        Item("_Start Page", ShowStart),
                         Item("Help on the _Word", () => _ = HelpOnWord(), Key.F1),
                         Item("The _Manual (PDF)", () => _ = OpenManual()),
                         Item("The Manual _Online", () => _ = OpenUrl(GitHub + "/tree/main/docs/manual")),
@@ -758,6 +817,7 @@ public sealed partial class MainWindow : Window
         _statusBar.Background = Palette.Brush(Palette.StatusBg);
         _stateHint.Foreground = Palette.Brush(Palette.Mix(Palette.StatusText, Palette.StatusBg, 0.3));
         foreach (var d in _docs) ThemeDocument(d);
+        if (_startTab is not null) _start.Refresh();
         _debug.ApplyTheme();
         UpdatePosition();
     }
@@ -887,6 +947,11 @@ public sealed partial class MainWindow : Window
         editor.TextArea.SelectionChanged += (_, _) => UpdatePosition();
         editor.TextArea.TextView.BackgroundRenderers.Add(doc.Warnings);
 
+        if (_startTab is not null)                      // (a file takes the start page's place)
+        {
+            _tabs.Items.Remove(_startTab);
+            _startTab = null;
+        }
         _docs.Add(doc);
         _tabs.Items.Add(tab);
         _tabs.SelectedItem = tab;
@@ -1097,7 +1162,7 @@ public sealed partial class MainWindow : Window
             if (answer is 2 or -1) return false;
         }
         RemoveDoc(doc);
-        if (_docs.Count == 0 && !_closing) NewFile();
+        if (_docs.Count == 0 && !_closing) ShowStart();
         return true;
     }
 
@@ -1539,7 +1604,11 @@ public sealed partial class MainWindow : Window
     /// <summary>Builds the active file; runs it when <paramref name="run"/>. Returns the program, or null.</summary>
     private async Task<string?> Build(bool run)
     {
-        if (Active is not { } doc) return null;
+        if (Active is not { } doc)
+        {
+            AddMessage("No program to build: open one, or start one on the start page.", Msg.Dim);
+            return null;
+        }
         if (!await SaveAll() || doc.Path is null) return null;
         var path = doc.Path;
 

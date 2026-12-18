@@ -37,6 +37,15 @@ public static class Icons
         ["close"] = ("M7 7l10 10 M17 7L7 17", false),
         ["refresh"] = ("M19 12a7 7 0 1 1-2.05-4.95 M19 4v4h-4", false),
         ["clear"] = ("M5 7h14 M10 7V4.5h4V7 M7 7l1 13h8l1-13 M10.5 11v5 M13.5 11v5", false),
+        // the start page's
+        ["home"] = ("M4 11l8-7 8 7 M6.5 9v11h11V9 M10 20v-5h4v5", false),
+        ["file"] = ("M6 3h8l4 4v14H6z M14 3v4h4 M10.5 11.5l-2 2.5 2 2.5 M13.5 11.5l2 2.5-2 2.5", false),
+        ["basic"] = ("M6 3h8l4 4v14H6z M14 3v4h4 M9 12h6 M9 15h6 M9 18h4", false),
+        ["app"] = ("M3 5h18v14H3z M3 9h18 M6 7h0.01 M8.5 7h0.01", false),
+        ["machine"] = ("M3 4h18v12H3z M8 20h8 M12 16v4", false),
+        ["book"] = ("M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3", false),
+        ["keyboard"] = ("M3 6h18v12H3z M7 10h0.01 M10.33 10h0.01 M13.67 10h0.01 M17 10h0.01 M8 14h8", false),
+        ["link"] = ("M14 4h6v6 M20 4l-9 9 M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5", false),
     };
 
     /// <summary>The icon <paramref name="name"/>, <paramref name="size"/> pixels, in <paramref name="brush"/> (null: in

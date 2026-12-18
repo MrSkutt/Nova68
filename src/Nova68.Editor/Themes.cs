@@ -184,6 +184,14 @@ public static class Palette
             Set("ChipPressed", Mix(Panel, PanelText, 0.25));
             Set("ChipForeground", PanelText);
 
+            // The start page: on the editor's colours
+            Set("StartHover", Mix(theme.EditorBg, theme.EditorFg, 0.07));
+            Set("StartPressed", Mix(theme.EditorBg, theme.EditorFg, 0.13));
+            Set("StartChipBackground", Mix(theme.EditorBg, theme.EditorFg, 0.08));
+            Set("StartChipHover", Mix(theme.EditorBg, theme.EditorFg, 0.16));
+            Set("StartChipPressed", Mix(theme.EditorBg, theme.EditorFg, 0.24));
+            Set("StartChipForeground", theme.EditorFg);
+
             // The menus: the bar's colours, in the bar and in what drops down from it
             var menuDim = Mix(barText, theme.MenuBg, 0.42);
             Set("MenuFlyoutPresenterBackground", Mix(theme.MenuBg, barText, 0.04));
