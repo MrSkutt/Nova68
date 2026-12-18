@@ -27,7 +27,7 @@ public static class Builder
         var typed = Path.GetExtension(stem);
         bool Source(string e) => Sources.Contains(e, StringComparer.OrdinalIgnoreCase);
         return Source(added) && Source(typed) && !typed.Equals(added, StringComparison.OrdinalIgnoreCase) && stem.Length > typed.Length
-            ? Path.Combine(Path.GetDirectoryName(path) ?? "", stem) : null;
+            ? path[..^added.Length] : null;     // (the rest as it was given: its separators every computer's own)
     }
 
     public static BuildResult Build(string sourcePath)
