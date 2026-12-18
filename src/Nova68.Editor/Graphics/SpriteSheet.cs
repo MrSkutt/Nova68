@@ -6,7 +6,8 @@ namespace Nova68.Editor.Graphics;
 
 /// <summary>
 /// A picture cut into frames of the same size, as SPRITE LOAD, IMAGE LOAD and TILE LOAD read
-/// it: the frames row by row, <see cref="Across"/> to a row. Pixels are $AARRGGBB.
+/// it: the frames row by row, <see cref="Across"/> to a row. Pixels are $AARRGGBB, or with a
+/// palette of its own (<see cref="Palette"/>) each pixel's colour number in it, 0 see-through.
 /// </summary>
 public sealed partial class SpriteSheet
 {
@@ -22,6 +23,88 @@ public sealed partial class SpriteSheet
     /// <summary>For a .n68i: its format (N68Image.Indexed …) and the palette's first colour, kept when it is saved again.</summary>
     public int ImageFormat { get; set; }
     public int First { get; set; } = 1;
+
+    /// <summary>The picture's own palette, as NovaOS's Paint keeps one (and an .n68i, DEGAS or Deluxe Paint): with
+    /// one its frames hold colour numbers in it (0 see-through, its first entry unused), so a colour changed there
+    /// changes wherever it is and ranges of them cycle; null, any colour ($AARRGGBB).</summary>
+    public uint[]? Palette { get; set; }
+
+    /// <summary>Its colours cycled, as Deluxe Paint's CRNG has them (Low and High numbers in <see cref="Palette"/>).</summary>
+    public List<Nova68.Core.CycleRange> Ranges { get; set; } = [];
+
+    /// <summary>A pixel's colour, $AARRGGBB: itself, or its colour in the palette (<paramref name="shown"/>: the
+    /// palette as shown, cycled).</summary>
+    public uint Colour(uint value, uint[]? shown = null)
+    {
+        var palette = shown ?? Palette;
+        return palette is null ? value : value == 0 ? 0 : value < palette.Length ? palette[value] : 0xFF00_0000;
+    }
+
+    /// <summary>A frame as $AARRGGBB pixels (itself when it is one already).</summary>
+    public uint[] Argb(uint[] frame, uint[]? shown = null)
+    {
+        var palette = shown ?? Palette;
+        if (palette is null) return frame;
+        var px = new uint[frame.Length];
+        for (var i = 0; i < px.Length; i++) px[i] = Colour(frame[i], palette);
+        return px;
+    }
+
+    /// <summary>The frames as $AARRGGBB pixels.</summary>
+    public List<uint[]> ArgbFrames() => [.. Frames.Select(f => Argb(f))];
+
+    /// <summary>Its colours made a palette of its own: see-through 0, then each colour it uses in the order met (and
+    /// <paramref name="keep"/>, the colour chosen), each pixel its number; of more than 255 the most used are kept,
+    /// the others drawn in their nearest. → how many colours it had.</summary>
+    public int ToOwnPalette(uint keep = 0)
+    {
+        if (Palette is not null) return Palette.Length - 1;
+        var counts = new Dictionary<uint, int>();
+        var order = new List<uint>();
+        foreach (var f in Frames)
+            foreach (var p in f)
+                if (p >> 24 != 0)
+                {
+                    if (counts.TryAdd(p, 0)) order.Add(p);
+                    counts[p]++;
+                }
+        var had = order.Count;
+        if (keep >> 24 != 0 && counts.TryAdd(keep, 0)) order.Add(keep);
+        if (order.Count > 255)
+        {
+            var most = order.OrderByDescending(c => counts[c]).Take(255).ToHashSet();
+            order = [.. order.Where(most.Contains)];
+        }
+        var palette = new uint[order.Count + 1];
+        var number = new Dictionary<uint, uint>();
+        for (var i = 0; i < order.Count; i++)
+        {
+            palette[i + 1] = order[i];
+            number[order[i]] = (uint)i + 1;
+        }
+        foreach (var f in Frames)
+            for (var i = 0; i < f.Length; i++)
+                f[i] = f[i] >> 24 == 0 ? 0 : number.TryGetValue(f[i], out var n) ? n : Palettes.Nearest(palette, f[i]);
+        Palette = palette;
+        Ranges = [];
+        return had;
+    }
+
+    /// <summary>Any colour again: each pixel its colour, the palette and its ranges gone.</summary>
+    public void ToAnyColours()
+    {
+        if (Palette is null) return;
+        for (var f = 0; f < Frames.Count; f++) Frames[f] = Argb(Frames[f]);
+        Palette = null;
+        Ranges = [];
+    }
+
+    /// <summary>A sheet as this one is but its frames (its name, its palette and ranges, its .n68i format).</summary>
+    public SpriteSheet Like(int w, int h, int across) => new(w, h, 0, across)
+    {
+        Path = Path, Source = Source, Lost = Lost, ImageFormat = ImageFormat, First = First,
+        Palette = (uint[]?)Palette?.Clone(), Ranges = [.. Ranges],
+    };
 
     public static bool IsN68i(string path) => System.IO.Path.GetExtension(path).Equals(".n68i", StringComparison.OrdinalIgnoreCase);
     public int W { get; private set; }
@@ -40,8 +123,10 @@ public sealed partial class SpriteSheet
     [GeneratedRegex(@"_W(\d+)_H(\d+)(?:_B(\d+))?", RegexOptions.IgnoreCase)]
     private static partial Regex SizeInName();
 
-    /// <summary>Reads a PNG, cut into frames of <paramref name="w"/> × <paramref name="h"/> (0: from the name, else the whole picture).</summary>
-    public static SpriteSheet Load(string path, int w = 0, int h = 0, int count = 0)
+    /// <summary>Reads a PNG, cut into frames of <paramref name="w"/> × <paramref name="h"/> (0: from the name, else the
+    /// whole picture), a .n68i, or an Atari ST or Amiga picture. With <paramref name="ownPalette"/> a picture of a palette
+    /// (an .n68i of one, DEGAS, NEOchrome, Deluxe Paint's) keeps it, and its ranges: its frames colour numbers.</summary>
+    public static SpriteSheet Load(string path, int w = 0, int h = 0, int count = 0, bool ownPalette = false)
     {
         var bytes = File.ReadAllBytes(path);
         if (Nova68.Core.OldPictures.Known(path))
@@ -50,8 +135,25 @@ public sealed partial class SpriteSheet
             var old = Nova68.Core.OldPictures.Read(bytes, path);
             var picture = new SpriteSheet(old.Width, old.Height) { Source = path };
             var frame = picture.Frames[0];
+            if (ownPalette && old.Palette is { } pal && old.Indices is { } numbers && (pal.Length <= 255 || numbers.Distinct().Count() <= 255))
+            {
+                // Its palette, from 1 (0 see-through), as Paint keeps it; of 256, those it uses
+                var to = Enumerable.Range(0, 256).Select(i => (uint)i + 1).ToArray();
+                IEnumerable<int> kept = Enumerable.Range(0, pal.Length);
+                if (pal.Length > 255)
+                {
+                    var used = numbers.Distinct().Order().Select(v => (int)v).ToArray();
+                    for (var i = 0; i < used.Length; i++) to[used[i]] = (uint)i + 1;
+                    kept = used;
+                    if (old.Ranges.Count > 0) picture.Lost = "its colour cycling (of its 256 colours, those it uses are kept)";
+                }
+                else picture.Ranges = [.. old.Ranges.Select(r => r with { Low = r.Low + 1, High = r.High + 1 })];
+                picture.Palette = [0, .. kept.Select(i => 0xFF000000u | (pal[i] & 0xFFFFFF))];
+                for (var i = 0; i < frame.Length; i++) frame[i] = to[numbers[i]];
+                return picture;
+            }
             for (var i = 0; i < frame.Length; i++) frame[i] = 0xFF000000u | (old.Pixels[i] & 0xFFFFFF);
-            if (old.Ranges.Any(r => r.Active)) picture.Lost = "its colour cycling (NovaOS's Paint keeps it)";
+            if (old.Ranges.Any(r => r.Active)) picture.Lost = "its colour cycling (its own palette keeps it)";
             return picture;
         }
         if (Nova68.Core.N68Image.IsN68Image(bytes))
@@ -61,6 +163,19 @@ public sealed partial class SpriteSheet
             {
                 Path = path, ImageFormat = img.Format, First = Math.Max(1, img.First),
             };
+            if (ownPalette && img.Format is Nova68.Core.N68Image.Indexed or Nova68.Core.N68Image.Bitplanes)
+            {
+                // Its colours by their numbers, as the program shows them; those below its first black (unused)
+                var frames = Enumerable.Range(0, img.Frames.Length).Select(img.Indices).ToList();
+                var top = Math.Max(img.First + img.Palette.Length - 1, frames.Count == 0 ? 0 : frames.Max(f => f.Length == 0 ? 0 : f.Max()));
+                var palette = new uint[Math.Clamp(top + 1, 2, 256)];
+                for (var i = 1; i < palette.Length; i++)
+                    palette[i] = i - img.First is var at && at >= 0 && at < img.Palette.Length ? img.Palette[at] : 0xFF00_0000;
+                n68i.Palette = palette;
+                n68i.Ranges = [.. img.Ranges.Where(r => r.Low >= 1 && r.High < palette.Length)];
+                foreach (var f in frames) n68i.Frames.Add([.. f.Select(v => (uint)v)]);
+                return n68i;
+            }
             for (var f = 0; f < img.Frames.Length; f++) n68i.Frames.Add(img.ToArgb(f));
             return n68i;
         }
@@ -95,7 +210,7 @@ public sealed partial class SpriteSheet
     public SpriteSheet Recut(int w, int h)
     {
         var (pw, ph, pixels) = Compose();
-        var sheet = new SpriteSheet(w, h, 0, Math.Max(1, pw / w)) { Path = Path };
+        var sheet = Like(w, h, Math.Max(1, pw / w));
         var across = Math.Max(1, pw / w);
         var count = across * Math.Max(1, ph / h);
         for (var f = 0; f < count; f++)
@@ -111,9 +226,11 @@ public sealed partial class SpriteSheet
         return sheet;
     }
 
-    /// <summary>The whole picture: the frames row by row, <see cref="Across"/> to a row.</summary>
-    public (int W, int H, uint[] Pixels) Compose()
+    /// <summary>The whole picture: the frames (<paramref name="frames"/>: these, else its own) row by row,
+    /// <see cref="Across"/> to a row.</summary>
+    public (int W, int H, uint[] Pixels) Compose(IReadOnlyList<uint[]>? frames = null)
     {
+        var Frames = frames ?? this.Frames;
         var across = Math.Min(Across, Math.Max(1, Frames.Count));
         var rows = (Frames.Count + across - 1) / across;
         int pw = across * W, ph = Math.Max(1, rows) * H;
@@ -133,13 +250,16 @@ public sealed partial class SpriteSheet
     {
         if (IsN68i(path))
         {
-            var (img, error) = Nova68.Core.N68Image.FromArgb(Frames, W, H, ImageFormat == 0 ? Nova68.Core.N68Image.Indexed : ImageFormat, First);
+            var format = ImageFormat == 0 ? Nova68.Core.N68Image.Indexed : ImageFormat;
+            var (img, error) = Palette is not null && format is Nova68.Core.N68Image.Indexed or Nova68.Core.N68Image.Bitplanes
+                ? (Nova68.Core.N68Image.FromIndexed(Frames, W, H, format, Palette, First, Ranges), null)    // its numbers as they are
+                : Nova68.Core.N68Image.FromArgb(ArgbFrames(), W, H, format, First);
             if (img is null) return error;
             File.WriteAllBytes(path, img.Write());
         }
         else
         {
-            var (w, h, pixels) = Compose();
+            var (w, h, pixels) = Compose(ArgbFrames());
             File.WriteAllBytes(path, PngWriter.Encode(w, h, pixels));
         }
         Path = path;
@@ -154,23 +274,34 @@ public sealed partial class SpriteSheet
     public string ExportAsm(string basePath, int first)
     {
         var colours = new List<uint>();
-        var index = new Dictionary<uint, int>();
-        foreach (var frame in Frames)
-            foreach (var p in frame)
-                if (p >> 24 != 0 && !index.ContainsKey(p))
-                {
-                    index[p] = colours.Count;
-                    colours.Add(p);
-                }
-        if (first < 1 || first + colours.Count > 256)
-            return $"The picture has {colours.Count} colours: from colour {first} they do not fit in the 256 (0 is transparent).";
         var data = new byte[Frames.Count * W * H];
-        for (var f = 0; f < Frames.Count; f++)
-            for (var i = 0; i < W * H; i++)
-            {
-                var p = Frames[f][i];
-                data[f * W * H + i] = p >> 24 == 0 ? (byte)0 : (byte)(first + index[p]);
-            }
+        if (Palette is not null)
+        {
+            // Its own palette: the numbers as they are, its colours from the lowest it uses
+            var img = Nova68.Core.N68Image.FromIndexed(Frames, W, H, Nova68.Core.N68Image.Indexed, Palette, 255, []);
+            first = img.First;
+            colours.AddRange(img.Palette);
+            for (var f = 0; f < Frames.Count; f++) img.Frames[f].CopyTo(data, f * W * H);
+        }
+        else
+        {
+            var index = new Dictionary<uint, int>();
+            foreach (var frame in Frames)
+                foreach (var p in frame)
+                    if (p >> 24 != 0 && !index.ContainsKey(p))
+                    {
+                        index[p] = colours.Count;
+                        colours.Add(p);
+                    }
+            if (first < 1 || first + colours.Count > 256)
+                return $"The picture has {colours.Count} colours: from colour {first} they do not fit in the 256 (0 is transparent).";
+            for (var f = 0; f < Frames.Count; f++)
+                for (var i = 0; i < W * H; i++)
+                {
+                    var p = Frames[f][i];
+                    data[f * W * H + i] = p >> 24 == 0 ? (byte)0 : (byte)(first + index[p]);
+                }
+        }
         var palette = new byte[colours.Count * 4];
         for (var i = 0; i < colours.Count; i++)
         {

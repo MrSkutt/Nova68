@@ -1,8 +1,10 @@
+using System.Diagnostics;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
@@ -15,7 +17,8 @@ namespace Nova68.Editor.Graphics;
 /// IMAGE LOAD and TILE LOAD read them. The tools of AMOS Like Basic's sprite editor (pencil, line,
 /// box, ellipse, fill and picker, drawing mirrored, the frames played as an animation) and those of
 /// NovaOS's Paint: the spray, a brush taken from the picture, polygons, curves, text in the
-/// machine's fonts, the grid, the spare page and the picture magnified beside it.
+/// machine's fonts, the grid, the spare page and the picture magnified beside it; and as Paint,
+/// a picture's own palette, its colours changed where they are and ranges of them cycled.
 /// Saved as a PNG in the same layout; exported for assembler as palette indices and colours.
 /// </summary>
 public sealed class SpriteEditorWindow : Window
@@ -32,10 +35,32 @@ public sealed class SpriteEditorWindow : Window
     // drawing
     private int _x0, _y0, _lastX, _lastY;
     private uint[]? _before;                  // the frame as it was when a shape began
-    private readonly Stack<List<uint[]>> _undo = new(), _redo = new();
+    private readonly Stack<Step> _undo = new(), _redo = new();
+    private string? _changing;                // what a slider is changing: one step to undo
+
+    // A step to undo: the frames, their size, the one shown, the palette and its ranges
+    private sealed record Step(List<uint[]> Frames, int W, int H, int Frame, uint[]? Palette, List<Nova68.Core.CycleRange> Ranges);
+
+    // Its own palette: the colour chosen before (a range from it), the colour chosen as $AARRGGBB (kept when another
+    // picture comes), the palette as shown while its ranges cycle
+    private uint _previous, _colourArgb = 0xFFE04040;
+    private bool _colourIndexed, _settingMode, _settingChannels;
+    private uint[]? _shown;
+    private double[] _phases = [];
+    private readonly DispatcherTimer _cycleTimer = new() { Interval = TimeSpan.FromMilliseconds(16) };
+    private readonly Stopwatch _cycleClock = new();
+    private readonly CheckBox _ownPalette = new() { Content = new TextBlock { Text = "Its own palette" } };
+    private readonly TextBlock _colourText = new() { FontSize = 11 };
+    private readonly Slider _red = Channel(), _green = Channel(), _blue = Channel();
+    private readonly StackPanel _paletteTools = new() { Spacing = 0 };
+    private readonly StackPanel _cyclePanel = new() { Spacing = 6 };
+    private readonly StackPanel _ranges = new() { Spacing = 8 };
+    private readonly ToggleButton _cycle = new() { Content = "▶ Cycle", FontSize = 12 };
+    private TextBlock _paletteLabel = null!, _usedLabel = null!;
 
     // Paint's tools: the brush, a polygon's corners, a curve, text being typed, the spray, the spare page
-    private Brush? _brush, _brushMirrored;
+    private Brush? _brush, _brushMirrored, _brushFor, _brushForOf;
+    private uint[]? _brushForPalette;
     private readonly List<(int X, int Y)> _corners = [];
     private int _curve;                       // a curve: 1 its line being dragged, 2 being bent
     private (int X, int Y) _curveEnd;
@@ -140,7 +165,23 @@ public sealed class SpriteEditorWindow : Window
         }
         _hex.LostFocus += (_, _) => ReadHex();
         _hex.KeyDown += (_, e) => { if (e.Key == Key.Enter) { ReadHex(); _canvas.Focus(); } };
-        foreach (var c in DefaultPalette()) _swatches.Children.Add(Swatch(c));
+        _paletteLabel = Dim("Palette (T is see-through)");
+        _usedLabel = Dim("In this sprite");
+        var paletteButtons = new WrapPanel
+        {
+            Children =
+            {
+                Button("+ Colour", NewColour, "A new colour of its own, a copy of the one chosen"),
+                Button("Range (C)", MakeRange, "The colours from the one chosen before to this one cycled (or Shift+click a colour)"),
+            },
+        };
+        foreach (var c in paletteButtons.Children) c.Margin = new Thickness(0, 0, 4, 0);
+        _paletteTools.Children.AddRange([ChannelRow("R", _red), ChannelRow("G", _green), ChannelRow("B", _blue), paletteButtons]);
+        _cyclePanel.Children.AddRange([new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _cycle, Dim("Colour cycling (Tab)") } }, _ranges]);
+        _cycle.IsCheckedChanged += (_, _) => { if (!_settingMode) SetCycling(_cycle.IsChecked == true); };
+        _ownPalette.IsCheckedChanged += (_, _) => { if (!_settingMode) SetOwnPalette(_ownPalette.IsChecked == true); };
+        ToolTip.SetTip(_ownPalette, "The picture's colours as a palette of its own, as an .n68i, DEGAS or Deluxe Paint keeps them: each pixel a number in it (0 see-through), a colour changed changes wherever it is, and ranges of them cycle. Off: any colour.");
+        _cycleTimer.Tick += (_, _) => CycleTick();
         var brushButtons = new WrapPanel
         {
             Width = 186,
@@ -158,6 +199,12 @@ public sealed class SpriteEditorWindow : Window
         _brushRow.Children.AddRange([_brushText, brushButtons]);
         _fontRow.Children.AddRange([Dim("The text's font"), _font]);
         _font.SelectionChanged += (_, _) => ShowText();
+        var options = new WrapPanel
+        {
+            Width = 196,
+            Children = { _fillShapes, _mirror, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _grid, _gridStep } }, _magnify },
+        };
+        foreach (var c in options.Children) c.Margin = new Thickness(0, 0, 12, 2);
         var left = new ScrollViewer
         {
             Width = 212, Margin = new Thickness(10, 0, 0, 10),
@@ -167,14 +214,14 @@ public sealed class SpriteEditorWindow : Window
                 Children =
                 {
                     tools,
-                    new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { _fillShapes, _mirror } },
-                    new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { _grid, _gridStep } },
-                    _magnify,
-                    new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { spare, toSpare } },
+                    options,
                     _brushRow, _fontRow,
-                    new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _current, _hex } },
-                    Dim("Palette (T is see-through)"), _swatches,
-                    Dim("In this sprite"), _used,
+                    new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _current, new StackPanel { Spacing = 2, Children = { _hex, _colourText } } } },
+                    _ownPalette,
+                    _paletteLabel, _swatches,
+                    _paletteTools,
+                    _cyclePanel,
+                    _usedLabel, _used,
                 },
             },
         };
@@ -239,6 +286,7 @@ public sealed class SpriteEditorWindow : Window
                 new ScrollViewer { MaxHeight = 260, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _preview },
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _play, _fps } },
                 _frameText, frameButtons,
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { spare, toSpare } },
                 Dim("The frames"), new ScrollViewer { MaxHeight = 260, Content = _strip },
             },
         };
@@ -256,6 +304,12 @@ public sealed class SpriteEditorWindow : Window
 
         KeyDown += OnKey;
         TextInput += OnTextInput;
+        AddHandler(KeyDownEvent, (_, e) =>                      // Tab: the colours cycling, or not (before it moves the focus)
+        {
+            if (e.Key != Key.Tab || e.KeyModifiers != KeyModifiers.None || e.Source is TextBox || _sheet.Palette is null || _textAt is not null) return;
+            SetCycling(!_cycleTimer.IsEnabled);
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
         Opened += (_, _) =>
         {
             FillPictureList();
@@ -291,6 +345,7 @@ public sealed class SpriteEditorWindow : Window
         {
             _animation.Stop();
             _sprayTimer.Stop();
+            _cycleTimer.Stop();
         };
         Palette.Changed += ApplyTheme;
         Closed += (_, _) => Palette.Changed -= ApplyTheme;
@@ -324,7 +379,7 @@ public sealed class SpriteEditorWindow : Window
             Say($"{System.IO.Path.GetFileName(p.Path)} does not exist yet: a new picture, saved there.");
         }
         else
-            Load(() => SpriteSheet.Load(p.Path, p.W, p.H, p.Count));
+            Load(() => SpriteSheet.Load(p.Path, p.W, p.H, p.Count, ownPalette: true));
         _undo.Clear();
         _redo.Clear();
         ShowSheet(fit: true);
@@ -333,7 +388,7 @@ public sealed class SpriteEditorWindow : Window
     /// <summary>Opens a picture (from the project's preview).</summary>
     public void OpenPicture(string path)
     {
-        Load(() => SpriteSheet.Load(path));
+        Load(() => SpriteSheet.Load(path, ownPalette: true));
         _undo.Clear();
         _redo.Clear();
         if (IsVisible) ShowSheet(fit: true);
@@ -352,7 +407,7 @@ public sealed class SpriteEditorWindow : Window
             ],
         });
         if (files.Count == 0 || files[0].TryGetLocalPath() is not { } path) return;
-        Load(() => SpriteSheet.Load(path));
+        Load(() => SpriteSheet.Load(path, ownPalette: true));
         _undo.Clear();
         _redo.Clear();
         ShowSheet(fit: true);
@@ -373,10 +428,13 @@ public sealed class SpriteEditorWindow : Window
             _sheet = load();
             _frame = 0;
             _dirty = false;
+            var palette = _sheet.Palette is { } pal
+                ? $" Its own palette of {pal.Length - 1} colours" + (_sheet.Ranges.Count > 0 ? $", {_sheet.Ranges.Count} range{(_sheet.Ranges.Count == 1 ? "" : "s")} of them cycling (Tab shows them)." : ".")
+                : "";
             Say(_sheet.Source is { } source
-                ? $"{System.IO.Path.GetFileName(source)}: {_sheet.W} × {_sheet.H}, as a new picture: Save keeps it beside it as a PNG or an .n68i, never over it."
-                    + (_sheet.Lost is { } lost ? $" Not kept here: {lost}." : "")
-                : $"{System.IO.Path.GetFileName(_sheet.Path)}: {_sheet.Frames.Count} frame{(_sheet.Frames.Count == 1 ? "" : "s")} of {_sheet.W} × {_sheet.H}.");
+                ? $"{System.IO.Path.GetFileName(source)}: {_sheet.W} × {_sheet.H}, as a new picture: Save keeps it beside it as an .n68i or a PNG, never over it."
+                    + palette + (_sheet.Lost is { } lost ? $" Not kept here: {lost}." : "")
+                : $"{System.IO.Path.GetFileName(_sheet.Path)}: {_sheet.Frames.Count} frame{(_sheet.Frames.Count == 1 ? "" : "s")} of {_sheet.W} × {_sheet.H}." + palette);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or IndexOutOfRangeException or ArgumentException)
         {
@@ -406,13 +464,14 @@ public sealed class SpriteEditorWindow : Window
         var path = _sheet.Path;
         if (asNew || path is null)
         {
+            var ext = _sheet.Palette is null ? ".png" : ".n68i";      // (its own palette and its ranges: kept by an .n68i)
             var name = path is not null ? System.IO.Path.GetFileName(path)
-                : _sheet.Source is { } source ? System.IO.Path.GetFileNameWithoutExtension(source) + ".png"
-                : $"sprite_W{_sheet.W}_H{_sheet.H}_B{_sheet.Frames.Count}.png";
+                : _sheet.Source is { } source ? System.IO.Path.GetFileNameWithoutExtension(source) + ext
+                : $"sprite_W{_sheet.W}_H{_sheet.H}_B{_sheet.Frames.Count}{ext}";
             var beside = (path ?? _sheet.Source) is { } where ? System.IO.Path.GetDirectoryName(where) : null;
             var chosen = await SavePanel.Ask(this, new FilePickerSaveOptions
             {
-                Title = "Save the Picture", SuggestedFileName = name, DefaultExtension = "png",
+                Title = "Save the Picture", SuggestedFileName = name, DefaultExtension = ext[1..],
                 SuggestedStartLocation = beside is not null && Directory.Exists(beside) ? await StorageProvider.TryGetFolderFromPathAsync(beside) : null,
                 FileTypeChoices =
                 [
@@ -433,7 +492,7 @@ public sealed class SpriteEditorWindow : Window
                     0 => Nova68.Core.N68Image.Indexed, 1 => Nova68.Core.N68Image.Bitplanes,
                     2 => Nova68.Core.N68Image.Rgb565, _ => Nova68.Core.N68Image.Rgb888,
                 };
-                if (format <= 1)
+                if (format <= 1 && _sheet.Palette is null)            // (its own palette: its numbers as they are)
                 {
                     var first = await Dialogs.Prompt(this, "Save as .n68i", "Its colours from palette colour (1–255; 1 for bitplanes):",
                         format == 1 ? "1" : _sheet.First.ToString());
@@ -451,7 +510,10 @@ public sealed class SpriteEditorWindow : Window
             }
             _dirty = false;
             Say($"Saved {System.IO.Path.GetFileName(path)}: {_sheet.Frames.Count} frames of {_sheet.W} × {_sheet.H}" +
-                (SpriteSheet.IsN68i(path) ? $", {Nova68.Core.N68Image.FormatName(_sheet.ImageFormat)}." : "."));
+                (SpriteSheet.IsN68i(path) ? $", {Nova68.Core.N68Image.FormatName(_sheet.ImageFormat)}" : "") +
+                (_sheet.Palette is null ? "." : SpriteSheet.IsN68i(path) && _sheet.ImageFormat is Nova68.Core.N68Image.Indexed or Nova68.Core.N68Image.Bitplanes
+                    ? $", its own palette{(_sheet.Ranges.Count > 0 ? " and its cycling" : "")}."
+                    : ": its colours, not its palette's numbers or its cycling (an .n68i of a palette keeps them)."));
             UpdateTitle();
             return true;
         }
@@ -471,8 +533,12 @@ public sealed class SpriteEditorWindow : Window
             Title = "Export for Assembler", SuggestedFileName = name + ".bin", DefaultExtension = "bin",
         });
         if (chosen is not { } path) return;
-        var first = await Dialogs.Prompt(this, "Export for Assembler", "Its colours from palette colour (1–255):", "16");
-        if (!int.TryParse(first, out var colour)) return;
+        var colour = 0;                                         // (its own palette: its numbers as they are)
+        if (_sheet.Palette is null)
+        {
+            var first = await Dialogs.Prompt(this, "Export for Assembler", "Its colours from palette colour (1–255):", "16");
+            if (!int.TryParse(first, out colour)) return;
+        }
         try
         {
             var result = _sheet.ExportAsm(path, colour);
@@ -600,13 +666,29 @@ public sealed class SpriteEditorWindow : Window
     /// <summary>A point drawn: the brush there (its middle), or a pixel in the colour; mirrored too.</summary>
     private void Plot(int x, int y, bool mirror = true)
     {
-        if (_brush is null)
+        if (DrawingBrush is not { } brush)
         {
             Dot(x, y, mirror);
             return;
         }
-        _brush.Stamp(Frame, _sheet.W, _sheet.H, x, y);
-        if (mirror && _mirror.IsChecked == true) _brushMirrored!.Stamp(Frame, _sheet.W, _sheet.H, _sheet.W - x - _brush.W % 2, y);
+        brush.Stamp(Frame, _sheet.W, _sheet.H, x, y);
+        if (mirror && _mirror.IsChecked == true) _brushMirrored!.Stamp(Frame, _sheet.W, _sheet.H, _sheet.W - x - brush.W % 2, y);
+    }
+
+    // The brush for this picture: its numbers, or its colours (Brush.For), made once for each brush and palette
+    private Brush? DrawingBrush
+    {
+        get
+        {
+            if (_brush is null) return null;
+            if (_brushFor is null || _brushForOf != _brush || !ReferenceEquals(_brushForPalette, _sheet.Palette))
+            {
+                _brushFor = _brush.For(_sheet.Palette);
+                _brushMirrored = _brushFor.FlippedX();
+                (_brushForOf, _brushForPalette) = (_brush, _sheet.Palette);
+            }
+            return _brushFor;
+        }
     }
 
     /// <summary>A pixel in the colour; mirrored too.</summary>
@@ -848,7 +930,7 @@ public sealed class SpriteEditorWindow : Window
                 _grabbing = false;
                 _canvas.Highlight = _magnified.Highlight = default;
                 var (x0, y0, x1, y1) = GrabBox(x, y);
-                if (Brush.Take(Frame, _sheet.W, _sheet.H, x0, y0, x1, y1) is not { } brush) return;
+                if (Brush.Take(Frame, _sheet.W, _sheet.H, x0, y0, x1, y1, _sheet.Palette) is not { } brush) return;
                 SetBrush(brush);
                 SetTool(Tool.Pencil);
                 Say($"A brush of {brush.W} × {brush.H}: the pencil, the lines, the shapes' edges and the spray draw with it. "
@@ -876,7 +958,7 @@ public sealed class SpriteEditorWindow : Window
     private void SetBrush(Brush? brush)
     {
         _brush = brush;
-        _brushMirrored = brush?.FlippedX();
+        _brushFor = null;
         _brushRow.IsVisible = brush is not null;
         if (brush is not null) _brushText.Text = $"The brush: {brush.W} × {brush.H}";
         ShowFrame();
@@ -894,7 +976,7 @@ public sealed class SpriteEditorWindow : Window
         if (_brush is null || !DrawsWithBrush(_tool) || _before is not null || Pending || _grabbing || !In(x, y)) return;
         var (gx, gy) = OnGrid(x, y, _tool);
         var shown = (uint[])Frame.Clone();
-        _brush.Stamp(shown, _sheet.W, _sheet.H, gx, gy);
+        DrawingBrush!.Stamp(shown, _sheet.W, _sheet.H, gx, gy);
         ShowPixels(shown);
     }
 
@@ -908,7 +990,8 @@ public sealed class SpriteEditorWindow : Window
             return;
         }
         var p = Frame[y * _sheet.W + x];
-        _status.Text = $"x {x}  y {y}   {(p >> 24 == 0 ? "see-through" : Hex(p))}      {_message}";
+        var what = _sheet.Palette is null ? (p >> 24 == 0 ? "see-through" : Hex(p)) : p == 0 ? "0, see-through" : $"colour {p}, {Hex(_sheet.Colour(p))}";
+        _status.Text = $"x {x}  y {y}   {what}      {_message}";
         var (gx, gy) = OnGrid(x, y, _tool);
         if (_corners.Count > 0) PreviewPolygon(gx, gy);
         else if (_curve == 2) DrawCurve(gx, gy);
@@ -923,7 +1006,7 @@ public sealed class SpriteEditorWindow : Window
         _middle.ColumnDefinitions[1].Width = on ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
         _magScroll.IsVisible = on;
         var (x, y) = _lastOver.X >= 0 ? _lastOver : (_sheet.W / 2, _sheet.H / 2);
-        if (on) _magnified.SetPixels(Frame, _sheet.W, _sheet.H);
+        if (on) _magnified.SetPixels(_sheet.Argb(Frame, _shown), _sheet.W, _sheet.H);
         Dispatcher.UIThread.Post(() =>                          // (once the views have their sizes: the picture as
         {                                                       // large as its half holds, magnified four times more)
             FitZoom();
@@ -948,7 +1031,7 @@ public sealed class SpriteEditorWindow : Window
     private void SwapSpare()
     {
         EndPending();
-        var (sheet, frame, dirty) = _spare ?? (new SpriteSheet(_sheet.W, _sheet.H, _sheet.Frames.Count, _sheet.Across), 0, false);
+        var (sheet, frame, dirty) = _spare ?? (new SpriteSheet(_sheet.W, _sheet.H, _sheet.Frames.Count, _sheet.Across) { Palette = (uint[]?)_sheet.Palette?.Clone() }, 0, false);
         var fit = sheet.W != _sheet.W || sheet.H != _sheet.H;
         _spare = (_sheet, _frame, _dirty);
         (_sheet, _frame, _dirty) = (sheet, frame, dirty);
@@ -963,7 +1046,8 @@ public sealed class SpriteEditorWindow : Window
     private void CopyToSpare()
     {
         EndPending();
-        var copy = new SpriteSheet(_sheet.W, _sheet.H, 0, _sheet.Across);
+        var copy = _sheet.Like(_sheet.W, _sheet.H, _sheet.Across);
+        (copy.Path, copy.Source) = (null, null);
         copy.Frames.AddRange(_sheet.Frames.Select(f => (uint[])f.Clone()));
         _spare = (copy, _frame, true);
         Say("This picture copied to the spare page: J swaps to it.");
@@ -1040,22 +1124,25 @@ public sealed class SpriteEditorWindow : Window
 
     private void Remember()
     {
+        _changing = null;
         EndPending();                                           // (a polygon, a curve or text before it: done)
         _undo.Push(Snapshot());
         if (_undo.Count > 200) TrimUndo();
         _redo.Clear();
     }
 
-    private List<uint[]> Snapshot() => [.. _sheet.Frames.Select(f => (uint[])f.Clone()), [(uint)_sheet.W, (uint)_sheet.H, (uint)_frame]];
+    private Step Snapshot() =>
+        new([.. _sheet.Frames.Select(f => (uint[])f.Clone())], _sheet.W, _sheet.H, _frame, (uint[]?)_sheet.Palette?.Clone(), [.. _sheet.Ranges]);
 
-    private void Restore(List<uint[]> s)
+    private void Restore(Step s)
     {
-        var info = s[^1];
-        if (info[0] != _sheet.W || info[1] != _sheet.H)
-            _sheet = new SpriteSheet((int)info[0], (int)info[1], 0, _sheet.Across) { Path = _sheet.Path };
+        if (s.W != _sheet.W || s.H != _sheet.H) _sheet = _sheet.Like(s.W, s.H, _sheet.Across);
         _sheet.Frames.Clear();
-        _sheet.Frames.AddRange(s.Take(s.Count - 1).Select(f => (uint[])f.Clone()));
-        _frame = Math.Min((int)info[2], _sheet.Frames.Count - 1);
+        _sheet.Frames.AddRange(s.Frames.Select(f => (uint[])f.Clone()));
+        _sheet.Palette = (uint[]?)s.Palette?.Clone();
+        _sheet.Ranges = [.. s.Ranges];
+        _changing = null;
+        _frame = Math.Min(s.Frame, _sheet.Frames.Count - 1);
         _dirty = true;
         ShowSheet(fit: false);
     }
@@ -1100,8 +1187,9 @@ public sealed class SpriteEditorWindow : Window
         }
         _preview.Zoom = PixelCanvas.FitZoom(_sheet.W, _sheet.H, 240, 140);
         _animFrame = 0;
-        _preview.SetPixels(_sheet.Frames[0], _sheet.W, _sheet.H);
         _frame = Math.Clamp(_frame, 0, _sheet.Frames.Count - 1);
+        ShowMode();
+        _preview.SetPixels(_sheet.Argb(_sheet.Frames[0]), _sheet.W, _sheet.H);
         ShowFrame();
         BuildStrip();
         ShowUsed();
@@ -1123,8 +1211,9 @@ public sealed class SpriteEditorWindow : Window
 
     private void ShowPixels(uint[] pixels)
     {
-        _canvas.SetPixels(pixels, _sheet.W, _sheet.H);
-        if (_magnify.IsChecked == true) _magnified.SetPixels(pixels, _sheet.W, _sheet.H);
+        var shown = _sheet.Argb(pixels, _shown);
+        _canvas.SetPixels(shown, _sheet.W, _sheet.H);
+        if (_magnify.IsChecked == true) _magnified.SetPixels(shown, _sheet.W, _sheet.H);
     }
 
     /// <summary>A pixel changed: the picture is unsaved, its thumbnail and colours follow.</summary>
@@ -1133,7 +1222,7 @@ public sealed class SpriteEditorWindow : Window
         _dirty = true;
         ShowFrame();
         if (_frame < _strip.Children.Count && _strip.Children[_frame] is Button { Content: PixelCanvas thumb })
-            thumb.SetPixels(Frame, _sheet.W, _sheet.H);
+            thumb.SetPixels(_sheet.Argb(Frame), _sheet.W, _sheet.H);
         ShowUsed();
         UpdateTitle();
     }
@@ -1153,7 +1242,7 @@ public sealed class SpriteEditorWindow : Window
         for (var i = 0; i < _sheet.Frames.Count; i++)
         {
             var thumb = new PixelCanvas { ShowGrid = false, Zoom = zoom, IsHitTestVisible = false };
-            thumb.SetPixels(_sheet.Frames[i], _sheet.W, _sheet.H);
+            thumb.SetPixels(_sheet.Argb(_sheet.Frames[i]), _sheet.W, _sheet.H);
             var index = i;
             var b = new Button { Content = thumb, Padding = new Thickness(3), Margin = new Thickness(0, 0, 4, 4) };
             b.Click += (_, _) => GoTo(index);
@@ -1178,19 +1267,20 @@ public sealed class SpriteEditorWindow : Window
     {
         if (_sheet.Frames.Count == 0) return;
         _animFrame = (_animFrame + 1) % _sheet.Frames.Count;
-        _preview.SetPixels(_sheet.Frames[_animFrame], _sheet.W, _sheet.H);
+        _preview.SetPixels(_sheet.Argb(_sheet.Frames[_animFrame], _shown), _sheet.W, _sheet.H);
     }
 
     /// <summary>The colours the picture uses, most used first.</summary>
     private void ShowUsed()
     {
+        if (_sheet.Palette is not null) return;                // (its own palette shows them)
         var counts = new Dictionary<uint, int>();
         foreach (var f in _sheet.Frames)
             foreach (var p in f)
                 if (p >> 24 != 0) counts[p] = counts.GetValueOrDefault(p) + 1;
         _used.Children.Clear();
         foreach (var c in counts.OrderByDescending(kv => kv.Value).Take(40).Select(kv => kv.Key))
-            _used.Children.Add(Swatch(c));
+            _used.Children.Add(Swatch(c, c));
     }
 
     private void UpdateTitle() =>
@@ -1217,11 +1307,27 @@ public sealed class SpriteEditorWindow : Window
         ShowFrame();                                            // (the brush shown at the pointer, or not)
     }
 
+    /// <summary>The colour drawn with: $AARRGGBB, or with its own palette a colour's number (0 see-through).</summary>
     private void SetColour(uint c)
     {
+        if (c != _colour) _previous = _colour;
         _colour = c;
-        _current.Background = c >> 24 == 0 ? Palette.Brush(Color.FromRgb(60, 60, 60)) : new SolidColorBrush(Color.FromUInt32(c));
-        _hex.Text = c >> 24 == 0 ? "see-through" : Hex(c);
+        ShowChosen();
+    }
+
+    private void ShowChosen()
+    {
+        var argb = _sheet.Colour(_colour);
+        _colourArgb = argb;
+        _current.Background = argb >> 24 == 0 ? Palette.Brush(Color.FromRgb(60, 60, 60)) : new SolidColorBrush(Color.FromUInt32(argb));
+        _hex.Text = argb >> 24 == 0 ? "see-through" : Hex(argb);
+        if (_sheet.Palette is not { } pal) return;
+        _colourText.Text = _colour == 0 ? "Colour 0, see-through" : $"Colour {_colour} of {pal.Length - 1}";
+        _settingChannels = true;
+        (_red.Value, _green.Value, _blue.Value) = (argb >> 16 & 255, argb >> 8 & 255, argb & 255);
+        _settingChannels = false;
+        _red.IsEnabled = _green.IsEnabled = _blue.IsEnabled = _colour != 0;
+        MarkSwatches();
     }
 
     private void ReadHex()
@@ -1232,25 +1338,38 @@ public sealed class SpriteEditorWindow : Window
             SetColour(0);
             return;
         }
-        if (uint.TryParse(t, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var v))
-            SetColour(t.Length <= 6 ? 0xFF000000 | v : v);
+        var ok = uint.TryParse(t, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var v);
+        if (_sheet.Palette is not null)
+        {
+            if (ok && _colour != 0) SetEntry(_colour, t.Length <= 6 ? 0xFF000000 | v : v);   // (its own palette: the colour changed)
+            ShowChosen();
+        }
+        else if (ok) SetColour(t.Length <= 6 ? 0xFF000000 | v : v);
         else SetColour(_colour);
     }
 
     private static string Hex(uint c) => c >> 24 == 255 ? $"#{c & 0xFFFFFF:X6}" : $"#{c:X8}";
 
-    private Control Swatch(uint c)
+    // A colour to choose: its value (a colour, or a number in its own palette) and how it looks
+    private Border Swatch(uint value, uint c, int size = 20)
     {
+        var small = size < 16;
         var b = new Border
         {
-            Width = 20, Height = 20, Margin = new Thickness(0, 0, 2, 2), CornerRadius = new CornerRadius(2),
-            BorderThickness = new Thickness(1), BorderBrush = new SolidColorBrush(Color.FromArgb(70, 0, 0, 0)),
+            Width = size, Height = size, Margin = new Thickness(0, 0, small ? 1 : 2, small ? 1 : 2), CornerRadius = new CornerRadius(small ? 1 : 2),
+            BorderThickness = new Thickness(1), BorderBrush = SwatchEdge, Tag = value,
             Background = c >> 24 == 0 ? Palette.Brush(Color.FromRgb(60, 60, 60)) : new SolidColorBrush(Color.FromUInt32(c)),
             Cursor = new Cursor(StandardCursorType.Hand),
         };
-        if (c >> 24 == 0) b.Child = new TextBlock { Text = "T", FontSize = 11, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        ToolTip.SetTip(b, c >> 24 == 0 ? "See-through" : Hex(c));
-        b.PointerPressed += (_, _) => SetColour(c);
+        if (c >> 24 == 0) b.Child = new TextBlock { Text = "T", FontSize = small ? 8 : 11, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var indexed = _sheet.Palette is not null && value <= 255;
+        ToolTip.SetTip(b, indexed ? (value == 0 ? "0: see-through" : $"Colour {value}: {Hex(c)}. Shift+click: the colours from the one chosen to this one cycled.")
+            : c >> 24 == 0 ? "See-through" : Hex(c));
+        b.PointerPressed += (_, e) =>
+        {
+            SetColour(value);
+            if (indexed && e.KeyModifiers.HasFlag(KeyModifiers.Shift)) MakeRange();    // (a range from the one chosen before)
+        };
         return b;
     }
 
@@ -1331,6 +1450,7 @@ public sealed class SpriteEditorWindow : Window
             case Key.B: SetTool(Tool.Brush); break;
             case Key.T: SetTool(Tool.Text); break;
             case Key.I: SetTool(Tool.Picker); break;
+            case Key.C: MakeRange(); break;
             case Key.G: _grid.IsChecked = _grid.IsChecked != true; break;
             case Key.M: _magnify.IsChecked = _magnify.IsChecked != true; break;
             case Key.J when shift: CopyToSpare(); break;
@@ -1354,6 +1474,297 @@ public sealed class SpriteEditorWindow : Window
             default: return;
         }
         e.Handled = true;
+    }
+
+    // ── Its own palette and its colours cycled ───────────────────────
+
+    /// <summary>The colours shown for this picture: any colour, or its own palette with its tools and ranges; the colour
+    /// chosen made one of this picture's.</summary>
+    private void ShowMode()
+    {
+        var pal = _sheet.Palette;
+        if (pal is not null && (!_colourIndexed || _colour >= pal.Length))
+        {
+            _colour = _colourArgb >> 24 == 0 ? 0 : Palettes.Nearest(pal, _colourArgb);
+            _previous = _colour;
+        }
+        else if (pal is null && _colourIndexed) _colour = _colourArgb;
+        _colourIndexed = pal is not null;
+        _settingMode = true;
+        _ownPalette.IsChecked = pal is not null;
+        _settingMode = false;
+        _paletteTools.IsVisible = _cyclePanel.IsVisible = _colourText.IsVisible = pal is not null;
+        _used.IsVisible = _usedLabel.IsVisible = pal is null;
+        _paletteLabel.Text = pal is null ? "Palette (T is see-through)" : "Its colours (T is see-through)";
+        _phases = new double[_sheet.Ranges.Count];
+        _shown = null;
+        if (pal is null || _sheet.Ranges.Count == 0) SetCycling(false);
+        ShowPalette();
+        ShowRanges();
+        ShowChosen();
+    }
+
+    /// <summary>Its own palette (Paint's Colours → Its Own), or any colour again (→ NovaOS's): its pixels numbered or
+    /// coloured, one step to undo.</summary>
+    private void SetOwnPalette(bool on)
+    {
+        if (on == (_sheet.Palette is not null)) return;
+        Remember();
+        if (on)
+        {
+            var had = _sheet.ToOwnPalette(_colourArgb);
+            Say(had > 255
+                ? $"Its own palette: of its {had} colours the 255 most used, the others drawn in their nearest."
+                : $"Its own palette: its {had} colours, numbered from 1 (0 is see-through). A colour changed here changes wherever it is; a range of them can cycle.");
+        }
+        else
+        {
+            SetCycling(false);
+            _sheet.ToAnyColours();
+            Say("Any colour again: its palette and its ranges are gone (Cmd+Z brings them back).");
+        }
+        _dirty = true;
+        ShowSheet(fit: false);
+    }
+
+    private void ShowPalette()
+    {
+        _swatches.Children.Clear();
+        if (_sheet.Palette is { } pal)
+        {
+            var size = pal.Length > 48 ? 10 : 20;
+            for (var i = 0; i < pal.Length; i++) _swatches.Children.Add(Swatch((uint)i, i == 0 ? 0 : pal[i], size));
+        }
+        else
+            foreach (var c in DefaultPalette()) _swatches.Children.Add(Swatch(c, c));
+        MarkSwatches();
+    }
+
+    // The colour chosen outlined in white, the one before in the accent (a range goes from it to this one)
+    private void MarkSwatches()
+    {
+        if (_sheet.Palette is null) return;
+        foreach (var b in _swatches.Children.OfType<Border>())
+        {
+            var v = b.Tag is uint t ? t : uint.MaxValue;
+            b.BorderThickness = new Thickness(v == _colour || v == _previous ? 2 : 1);
+            b.BorderBrush = v == _colour ? Brushes.White : v == _previous ? Palette.Brush(Palette.Highlight) : SwatchEdge;
+        }
+    }
+
+    private void UpdateSwatch(uint index)
+    {
+        if (_swatches.Children.OfType<Border>().FirstOrDefault(b => b.Tag is uint v && v == index) is { } b)
+            b.Background = new SolidColorBrush(Color.FromUInt32(_sheet.Colour(index)));
+    }
+
+    /// <summary>A colour of its own palette changed (its sliders, its #RRGGBB): wherever it is, at once.</summary>
+    private void SetEntry(uint index, uint argb)
+    {
+        if (_sheet.Palette is not { } pal || index == 0 || index >= pal.Length || pal[index] == argb) return;
+        RememberOnce($"colour {index}");
+        _sheet.Palette![index] = argb;
+        _dirty = true;
+        if (_shown is not null) _shown = Palettes.Cycled(_sheet.Palette, _sheet.Ranges, _phases);
+        UpdateSwatch(index);
+        ShowChosen();
+        RedrawAll();
+        UpdateTitle();
+    }
+
+    private void ChannelsChanged()
+    {
+        if (_settingChannels || _sheet.Palette is null || _colour == 0) return;
+        SetEntry(_colour, 0xFF000000u | (uint)_red.Value << 16 | (uint)_green.Value << 8 | (uint)_blue.Value);
+    }
+
+    /// <summary>A new colour of its own, a copy of the one chosen, chosen (Paint's A New Colour).</summary>
+    private void NewColour()
+    {
+        if (_sheet.Palette is not { } pal) return;
+        if (pal.Length >= 256)
+        {
+            Say("Its palette is full: 255 colours and see-through.", true);
+            return;
+        }
+        Remember();
+        var argb = _sheet.Colour(_colour);
+        _sheet.Palette = [.. pal, argb >> 24 == 0 ? 0xFF808080 : argb];
+        _dirty = true;
+        _shown = null;
+        UpdateTitle();
+        ShowPalette();
+        SetColour((uint)pal.Length);
+        Say($"Colour {pal.Length}, a copy of the one chosen: change it with R, G and B, or its #RRGGBB.");
+    }
+
+    private const int MostRanges = 4;               // (as many as Paint keeps)
+
+    /// <summary>A range of the colours from the one chosen before to this one, cycled 8 steps a second (Paint's C).</summary>
+    private void MakeRange()
+    {
+        if (_sheet.Palette is null) return;
+        uint low = Math.Min(_previous, _colour), high = Math.Max(_previous, _colour);
+        if (low == 0 || low == high)
+        {
+            Say("A range goes from the colour chosen before to the one chosen now: choose one, then Shift+click another.", true);
+            return;
+        }
+        if (_sheet.Ranges.Count >= MostRanges)
+        {
+            Say($"It has {MostRanges} ranges, as many as Paint keeps: take one away first.", true);
+            return;
+        }
+        Remember();
+        _sheet.Ranges.Add(new Nova68.Core.CycleRange((int)low, (int)high, Palettes.Rate(8), true, false));
+        _phases = new double[_sheet.Ranges.Count];
+        _dirty = true;
+        UpdateTitle();
+        ShowRanges();
+        SetCycling(true);
+        Say($"Colours {low}–{high} cycle, 8 steps a second: Tab stops and starts them, ⇄ turns them the other way.");
+    }
+
+    private void ShowRanges()
+    {
+        _ranges.Children.Clear();
+        for (var k = 0; k < _sheet.Ranges.Count; k++)
+        {
+            var r = _sheet.Ranges[k];
+            var index = k;
+            var on = new CheckBox { IsChecked = r.Active, Content = new TextBlock { Text = $"Colours {r.Low}–{r.High}" }, FontSize = 12 };
+            on.IsCheckedChanged += (_, _) => ChangeRange(index, x => x with { Active = on.IsChecked == true }, $"range {index} on");
+            var reverse = new ToggleButton { Content = "⇄", IsChecked = r.Reverse, FontSize = 12, Padding = new Thickness(7, 2) };
+            reverse.IsCheckedChanged += (_, _) => ChangeRange(index, x => x with { Reverse = reverse.IsChecked == true }, $"range {index} way");
+            ToolTip.SetTip(reverse, "The other way");
+            var speed = new Slider { Minimum = 0, Maximum = 60, Value = Palettes.StepsASecond(r.Rate), Width = 130 };
+            var speedText = new TextBlock { Text = $"{Palettes.StepsASecond(r.Rate):0.#}/s", FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
+            speed.PropertyChanged += (_, e) =>
+            {
+                if (e.Property != RangeBase.ValueProperty) return;
+                speedText.Text = $"{speed.Value:0.#}/s";
+                ChangeRange(index, x => x with { Rate = Palettes.Rate(speed.Value) }, $"range {index} speed");
+            };
+            ToolTip.SetTip(speed, "Steps a second (Deluxe Paint's rate: 16384 is 60)");
+            _ranges.Children.Add(new StackPanel
+            {
+                Spacing = 2,
+                Children =
+                {
+                    new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { on, reverse, Button("✕", () => DeleteRange(index), "No longer cycled") } },
+                    new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { speed, speedText } },
+                },
+            });
+        }
+        _cycle.IsEnabled = _sheet.Ranges.Count > 0;
+    }
+
+    private void ChangeRange(int k, Func<Nova68.Core.CycleRange, Nova68.Core.CycleRange> change, string what)
+    {
+        if (k >= _sheet.Ranges.Count) return;
+        RememberOnce(what);
+        _sheet.Ranges[k] = change(_sheet.Ranges[k]);
+        _dirty = true;
+        UpdateTitle();
+        if (_shown is not null && _sheet.Palette is { } pal)
+        {
+            _shown = Palettes.Cycled(pal, _sheet.Ranges, _phases);
+            RedrawAll();
+        }
+    }
+
+    private void DeleteRange(int k)
+    {
+        if (k >= _sheet.Ranges.Count) return;
+        Remember();
+        _sheet.Ranges.RemoveAt(k);
+        _phases = new double[_sheet.Ranges.Count];
+        _dirty = true;
+        UpdateTitle();
+        ShowRanges();
+        if (_sheet.Ranges.Count == 0) SetCycling(false);
+        else if (_shown is not null) _shown = null;
+        RedrawAll();
+    }
+
+    /// <summary>Its ranges cycling (Tab), as Paint shows them; stopped, its colours as they are.</summary>
+    private void SetCycling(bool on)
+    {
+        if (on && (_sheet.Palette is null || _sheet.Ranges.Count == 0)) on = false;
+        _settingMode = true;
+        _cycle.IsChecked = on;
+        _settingMode = false;
+        if (on)
+        {
+            if (_phases.Length != _sheet.Ranges.Count) _phases = new double[_sheet.Ranges.Count];
+            _cycleClock.Restart();
+            _cycleTimer.Start();
+            return;
+        }
+        _cycleTimer.Stop();
+        if (_shown is null) return;
+        _shown = null;
+        RedrawAll();
+    }
+
+    private void CycleTick()
+    {
+        if (_sheet.Palette is not { } pal || _sheet.Ranges.Count == 0)
+        {
+            SetCycling(false);
+            return;
+        }
+        var seconds = _cycleClock.Elapsed.TotalSeconds;
+        _cycleClock.Restart();
+        if (_phases.Length != _sheet.Ranges.Count) _phases = new double[_sheet.Ranges.Count];
+        var moved = _shown is null;
+        for (var k = 0; k < _sheet.Ranges.Count; k++)
+        {
+            var r = _sheet.Ranges[k];
+            if (!r.Active) continue;
+            var before = Math.Floor(_phases[k]);
+            _phases[k] += Palettes.StepsASecond(r.Rate) * seconds;
+            if (Math.Floor(_phases[k]) != before) moved = true;
+        }
+        if (!moved) return;
+        _shown = Palettes.Cycled(pal, _sheet.Ranges, _phases);
+        ShowFrame();
+        if (_sheet.Frames.Count > 0) _preview.SetPixels(_sheet.Argb(_sheet.Frames[_animFrame % _sheet.Frames.Count], _shown), _sheet.W, _sheet.H);
+        if (_pointer.X >= 0) Ghost(_pointer.X, _pointer.Y);
+    }
+
+    /// <summary>The frame, the frames' pictures and the animation drawn again (a colour changed).</summary>
+    private void RedrawAll()
+    {
+        ShowFrame();
+        for (var i = 0; i < _strip.Children.Count && i < _sheet.Frames.Count; i++)
+            if (_strip.Children[i] is Button { Content: PixelCanvas thumb }) thumb.SetPixels(_sheet.Argb(_sheet.Frames[i]), _sheet.W, _sheet.H);
+        if (_sheet.Frames.Count > 0) _preview.SetPixels(_sheet.Argb(_sheet.Frames[_animFrame % _sheet.Frames.Count], _shown), _sheet.W, _sheet.H);
+    }
+
+    /// <summary>One step to undo for a change made bit by bit (a slider dragged).</summary>
+    private void RememberOnce(string what)
+    {
+        if (_changing == what) return;
+        Remember();
+        _changing = what;
+    }
+
+    private static readonly IBrush SwatchEdge = new SolidColorBrush(Color.FromArgb(70, 0, 0, 0));
+
+    private static Slider Channel() => new()
+    {
+        Minimum = 0, Maximum = 255, Width = 160, Height = 34, SmallChange = 1, LargeChange = 16,
+        IsSnapToTickEnabled = true, TickFrequency = 1,
+    };
+
+    private StackPanel ChannelRow(string name, Slider slider)
+    {
+        slider.PropertyChanged += (_, e) => { if (e.Property == RangeBase.ValueProperty) ChannelsChanged(); };
+        ToolTip.SetTip(slider, $"The colour's {name switch { "R" => "red", "G" => "green", _ => "blue" }}, 0–255");
+        var label = Dim(name);
+        label.Width = 12;
+        return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { label, slider } };
     }
 
     // ── Little helpers ────────────────────────────────────────────────

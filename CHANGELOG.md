@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Its own palette and colour cycling in the sprite editor
+
+- The sprite editor keeps a picture's own palette, as NovaOS's Paint does: its pixels colour numbers (`SpriteSheet.Palette`, 0 see-through), a colour changed with R, G and B or its `#RRGGBB` changed wherever it is, **+ Colour** a new one. An `.n68i` of a palette opens so, its numbers as they are (saved again byte for byte), and DEGAS, NEOchrome and Deluxe Paint pictures too (`SpriteSheet.Load(…, ownPalette: true)`; the map editor still takes colours); **Its own palette** gives any picture one, or takes it away (Cmd+Z brings it back).
+- **Colour cycling**: Shift+click a colour (or **Range**, C) and the colours from the one chosen before cycle; Tab stops and starts them; each range on or off, its speed, the other way, four at most. They turn as Paint turns them (`Palettes.Cycled`), shown on the picture, magnified and in the animation.
+- `.n68i`: the CRNG block Paint writes after the palette (its ranges) is read and written (`N68Image.Ranges`); `N68Image.FromIndexed` makes one of colour numbers and a palette (from the lowest colour used), `Indices` gives a frame's numbers. A brush keeps its numbers (`Brush.Palette`, `For`), the nearest colours on a picture of another kind. Export for Assembler writes a palette picture's numbers as they are.
+- The sprite editor's colours come right after its tools (the palette was below the window's edge), its spare page by the frames.
+
 ### The sprite editor gets Paint's tools
 
 - The editor's sprite editor has NovaOS's Paint's tools (and Deluxe Paint's before them): **Polygon** (W; its corners clicked, closed by the first again, the last twice or Return), **Curve** (V; a line dragged, then bent so its middle follows the pointer), **Spray** (S), **Brush** (B; a box drawn round a part of the picture, which the pencil, lines, shapes' edges, polygons, curves and the spray then draw with, shown at the pointer; X, Y, Z, H, Shift+H turn it and size it, Esc gives the pixel back) and **Text** (T; in the ROM's 8 × 8 font, as `PRINT` writes, or NovaOS's, as Paint writes, from `rom/uifont.bin`). **Grid** (G; a step to choose, a brush's corner on it), **Magnify** (M; four times larger beside it, the arrows move it, drawn in too), the **spare page** (J, Shift+J copies to it; both asked about when the window closes). Shift with R, E/O and W picks them filled, as in Paint; / draws mirrored. Esc and Cmd+Z leave a polygon, a curve or text undrawn. The tools' logic (`Shapes.Polygon`, `Curve`, `Spray`, `Snap`; `Brush`; `PixelFont`) is in `Graphics/PaintTools.cs`, tested.

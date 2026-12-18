@@ -61,7 +61,7 @@ It holds everything needed to show it: its format, size, frames, the palette and
 | 28 | IMG_FRAMESIZE | L | A frame's bytes |
 | 32 | IMG_PALETTE | | The palette: IMG_COLOURS × `$AARRGGBB` |
 
-In the palette formats colour 0 is see-through. Bitplanes are each frame's planes one after the other, `(width + 7) / 8` bytes a row, as the video's bitplane mode reads them. A picture centred on the screen, its colours put in place and its pixels copied by the blitter:
+In the palette formats colour 0 is see-through. A picture of its own palette may say which of its colours **cycle**, as Deluxe Paint's pictures do: after the palette, before `IMG_DATA`, `"CRNG"`, a word how many ranges, and for each a byte its lowest colour, a byte its highest, a word its rate (16384 is 60 steps a second) and a word of flags (bit 0 on, bit 1 the other way). NovaOS's Paint and the sprite editor write it and read it; a program that does not cycle needs to do nothing, since `IMG_DATA` is past it. Bitplanes are each frame's planes one after the other, `(width + 7) / 8` bytes a row, as the video's bitplane mode reads them. A picture centred on the screen, its colours put in place and its pixels copied by the blitter:
 
 ```asm
         lea     logo,a2
