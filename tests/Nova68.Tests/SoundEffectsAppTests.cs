@@ -69,6 +69,34 @@ public class SoundEffectsAppTests
     }
 
     [Fact]
+    public void The_chosen_effects_curve_is_under_the_list_as_the_editors_workshop_draws_it()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-os-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));
+        foreach (var f in new[] { "novaos.n68", "icons.bin" }) File.Copy(Path.Combine(Root(), "HD", "system", f), Path.Combine(dir, "system", f));
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "sfx.app"), Path.Combine(dir, "system", "apps", "sfx.app"));
+        try
+        {
+            using var m = new Machine();
+            uint app = 0;
+            m.Host.AppLoaded += (_, a) => { if (app == 0) app = a; };
+            m.Host.Tracks = new Nova68.Music.TrackFiles();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.BootPath = "system/apps/sfx.app";
+            m.Reset();
+            for (var i = 0; i < 90; i++) m.RunFrame();
+            uint At(string n) => app + (uint)Symbols.Value[n];
+            var block = m.Bus.Ram.AsSpan((int)m.Bus.Read32(At("bank")) + 32, 128).ToArray();    // the coin, chosen
+            const int W = 122, H = 70;
+            var expected = new byte[W * H];
+            Nova68.Music.SoundBanks.Curve(block, expected, W, H, 2 | 10 << 8 | 9 << 16 | 8 << 24);
+            Assert.Equal(expected, m.Bus.Ram.AsSpan((int)At("curve_px"), W * H).ToArray());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void A_bank_is_opened_changed_heard_and_saved_as_the_editor_reads_it()
     {
         var dir = Path.Combine(Path.GetTempPath(), $"nova68-os-{Guid.NewGuid():N}");

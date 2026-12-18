@@ -33,7 +33,9 @@ LIST_Y          equ     6
 LIST_W          equ     122
 ROW_H           equ     15
 STATUS_H        equ     16
-ROWS            equ     ((H-STATUS_H-LIST_Y-6)/ROW_H)
+CURVE_H         equ     70                      ; under them its curve: its pitch and its volume
+CURVE_Y         equ     (H-STATUS_H-6-CURVE_H)
+ROWS            equ     ((CURVE_Y-8-LIST_Y)/ROW_H)
 AREA_X          equ     136                     ; the rest, at the right of them
 KIND_Y          equ     6                       ; the kinds …
 KIND_W          equ     56
@@ -81,15 +83,20 @@ M_DELFX         equ     7
 M_MUTATE        equ     8
 M_UNDO          equ     9
 M_PLAY          equ     10
+M_SAVEINST      equ     11
 
 B_OPEN          equ     1                       ; what the file sheet is for
 B_SAVE          equ     2
+B_INST          equ     3
 
 ; NovaOS's palette (system/assets.i)
 C_WHITE         equ     2
 C_TEXT          equ     7
 C_TEXTDIM       equ     8
 C_SEPARATOR     equ     12
+C_ACCENT        equ     9
+C_ACCENTLIGHT   equ     10
+C_BUTTON        equ     17
 
         text
 
@@ -1249,6 +1256,8 @@ menu_chosen:
         beq     menu_save
         cmp.w   #M_SAVEAS,d1
         beq     menu_saveas
+        cmp.w   #M_SAVEINST,d1
+        beq     menu_saveinst
         cmp.w   #M_NEWFX,d1
         bne.s   .notnew
         moveq   #6,d0
@@ -1329,6 +1338,59 @@ menu_saveas:
         bsr     ask_save_as
         bra     redraw
 
+; Save as Instrument: the effect chosen as an .amosinst, its name beside the bank (or at the top)
+menu_saveinst:
+        bsr     chosen_fx
+        bne.s   .has
+        bsr     beep
+        bra     none
+.has:   move.l  a0,a2
+        lea     inst_path,a1
+        move.b  #'/',(a1)
+        clr.b   1(a1)
+        tst.b   bank_path                       ; (the bank's folder)
+        beq.s   .top
+        lea     bank_path,a0
+        bsr     copy
+        lea     inst_path,a0
+        bsr     last_part
+        move.l  a0,a1
+        clr.b   (a1)
+        bra.s   .name
+.top:   addq.l  #1,a1
+.name:  lea     EFX_NAME(a2),a0
+        bsr     append
+        lea     txt_instext,a0
+        bsr     append
+        moveq   #FS_SAVE,d0
+        moveq   #B_INST,d1
+        lea     inst_path,a0
+        lea     kinds_inst,a1
+        lea     txt_t_inst,a2
+        bsr     fs_start
+        bra     redraw
+
+; The effect chosen saved as an instrument at A0 → Z set if it was
+save_inst:
+        movem.l d0/a0,-(sp)
+        move.l  a0,HOST+HOST_ARG0
+        move.l  bank,HOST+HOST_ARG1
+        moveq   #0,d0
+        move.w  chosen,d0
+        move.l  d0,HOST+HOST_ARG2
+        move.l  #HOST_SFXINST,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        bne.s   .fail
+        move.l  #txt_instsaved,msg
+        movem.l (sp)+,d0/a0
+        cmp.w   d0,d0
+        rts
+.fail:  bsr     beep
+        move.l  #txt_notsaved,msg
+        movem.l (sp)+,d0/a0
+        moveq   #1,d0
+        rts
+
 ; The file sheet to save as (where it is, or sfx.amostrk at the drive's top)
 ask_save_as:
         movem.l d0-d1/a0-a2,-(sp)
@@ -1344,9 +1406,13 @@ ask_save_as:
         movem.l (sp)+,d0-d1/a0-a2
         rts
 
-; The file sheet's file chosen (A0, D1 what for): a bank opened or saved
+; The file sheet's file chosen (A0, D1 what for): a bank opened or saved, an effect saved as an instrument
 fs_chosen:
-        cmp.w   #B_OPEN,d1
+        cmp.w   #B_INST,d1
+        bne.s   .bank
+        bsr     save_inst
+        bra     redraw
+.bank:  cmp.w   #B_OPEN,d1
         bne.s   .save
         bsr     open_bank
         bne     redraw
@@ -1370,6 +1436,7 @@ draw:   bsr     draw_list
         bsr     chosen_fx
         beq.s   .empty
         bsr     draw_effect
+        bsr     draw_curve
         bra.s   .status
 .empty: lea     txt_empty,a0                    ; (no effects: what to do)
         move.l  #AREA_X,d1
@@ -1422,6 +1489,46 @@ draw_list:
         moveq   #C_SEPARATOR,d5
         rom     ROM_GFXFRAME
         movem.l (sp)+,d0-d7/a0
+        rts
+
+; The chosen effect's curve under the list, as the editor's workshop draws it (the host draws it:
+; HOST_SFXCURVE): its pitch the line, its volume the shape under it, C-4 dotted; how long, at its top
+draw_curve:
+        movem.l d0-d5/a0-a1,-(sp)
+        bsr     chosen_fx
+        beq     .done
+        move.l  a0,HOST+HOST_ARG0
+        move.l  #curve_px,HOST+HOST_ARG1
+        move.l  #LIST_W|(CURVE_H<<16),HOST+HOST_ARG2
+        move.l  #C_WHITE|(C_ACCENTLIGHT<<8)|(C_ACCENT<<16)|(C_TEXTDIM<<24),HOST+HOST_ARG3
+        move.l  #HOST_SFXCURVE,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d5
+        bmi.s   .done
+        lea     curve_px,a0
+        moveq   #LIST_X,d1
+        move.l  #CURVE_Y,d2
+        moveq   #LIST_W,d3
+        moveq   #CURVE_H,d4
+        rom     ROM_GFXPICTURE
+        moveq   #LIST_X-1,d1                    ; its edge
+        move.l  #CURVE_Y-1,d2
+        move.l  #LIST_W+2,d3
+        move.l  #CURVE_H+2,d4
+        moveq   #C_SEPARATOR,d5
+        rom     ROM_GFXFRAME
+        move.l  HOST+HOST_RESULT,d0             ; "250 ms"
+        lea     said+128,a1
+        bsr     put_num
+        move.b  #' ',(a1)+
+        lea     u_ms,a0
+        bsr     append
+        lea     said+128,a0
+        moveq   #LIST_X+3,d1
+        move.l  #CURVE_Y+2,d2
+        moveq   #C_TEXTDIM,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+.done:  movem.l (sp)+,d0-d5/a0-a1
         rts
 
 ; The kinds' buttons
@@ -1785,6 +1892,8 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_save
         dc.w    M_SAVEAS
         dc.l    txt_m_saveas
+        dc.w    M_SAVEINST
+        dc.l    txt_m_saveinst
         dc.w    0
         dc.l    0
         dc.w    M_NEWFX
@@ -1872,6 +1981,11 @@ txt_m_new:      dc.b    "New Bank",9,"Cmd+N",0
 txt_m_open:     dc.b    "Open",9,"Cmd+O",0
 txt_m_save:     dc.b    "Save",9,"Cmd+S",0
 txt_m_saveas:   dc.b    "Save As",9,"Shift+Cmd+S",0
+txt_m_saveinst: dc.b    "Save as Instrument",0
+txt_t_inst:     dc.b    "Save the Effect as an Instrument",0
+txt_instext:    dc.b    ".amosinst",0
+txt_instsaved:  dc.b    "Saved as an instrument: the tracker's Instrument menu loads it",0
+kinds_inst:     dc.b    ".amosinst",0,0
 txt_m_newfx:    dc.b    "New Effect",0
 txt_m_copyfx:   dc.b    "Copy Effect",0
 txt_m_delfx:    dc.b    "Delete Effect",0
@@ -1937,6 +2051,8 @@ after_save:     ds.w    1                       ; (saved as it closed: closed th
 ubase:          ds.w    1                       ; the oldest step kept …
 ucount:         ds.w    1                       ; … and the steps to undo
 bank_path:      ds.b    PATH                    ; its file, "" none yet
+inst_path:      ds.b    PATH                    ; (Save as Instrument's, to start from)
+curve_px:       ds.b    LIST_W*CURVE_H          ; (its curve, as the host draws it)
 name_buf:       ds.b    NAME_MAX                ; the name being typed
 uniq_buf:       ds.b    NAME_MAX+8
 stem_buf:       ds.b    NAME_MAX+8

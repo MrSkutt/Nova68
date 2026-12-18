@@ -92,6 +92,74 @@ public static class SoundBanks
         return SongWriter.Write(TrackerSong.FromJson(song.ToJsonString()), _ => null);
     }
 
+    /// <summary>Effect <paramref name="index"/> (from 0) as an instrument file (.amosinst, the JSON the tracker loads):
+    /// the instrument it was read from if it is as it was, else one made of its numbers.</summary>
+    public static string InstrumentFile(ReadOnlySpan<byte> image, int index)
+    {
+        if (index < 0 || index >= Count(image)) throw new ArgumentException("No such effect");
+        var (_, list) = Parts(image);
+        return InstrumentOf(image, index, list).ToJsonString(new System.Text.Json.JsonSerializerOptions
+        {
+            WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        });
+    }
+
+    /// <summary>
+    /// An effect drawn as the editor's workshop draws it, in <paramref name="w"/> × <paramref name="h"/> pixels of a
+    /// byte each: its volume the shape at the bottom (up in its attack, down over its length), its pitch the line, a
+    /// tick a step, and C-4, the note it is played at, a dotted line. The colours: <paramref name="colours"/>' bytes,
+    /// from the lowest, the background, the volume, the pitch, C-4's. → how long it sounds, in ms.
+    /// </summary>
+    public static int Curve(ReadOnlySpan<byte> block, Span<byte> pixels, int w, int h, uint colours)
+    {
+        byte bg = (byte)colours, fill = (byte)(colours >> 8), line = (byte)(colours >> 16), dim = (byte)(colours >> 24);
+        var drawn = new byte[w * h];
+        Array.Fill(drawn, bg);
+        var e = Get(block);
+        var ticks = e.Ticks;
+        var total = ticks * 20.0;
+        double Ms(int x) => (x - 2) / (double)Math.Max(1, w - 4) * total;
+        int X(double ms) => (int)Math.Round(2 + ms / total * (w - 4));
+        void Dot(int x, int y, byte c)
+        {
+            if (x >= 0 && x < w && y >= 0 && y < h) drawn[y * w + x] = c;
+        }
+
+        // The volume
+        double attack = Math.Min(e.Attack, total), end = Math.Min(e.Attack + e.Length, total);
+        for (var x = 0; x < w; x++)
+        {
+            var ms = Ms(x);
+            var v = ms < 0 || ms > end ? 0 : ms <= attack ? (attack <= 0 ? 1 : ms / attack) : end <= attack ? 0 : 1 - (ms - attack) / (end - attack);
+            var top = h - (int)Math.Round((h - 4) * e.Volume * 0.9 * v);
+            for (var y = top; y < h; y++) Dot(x, y, fill);
+        }
+
+        // C-4, and the pitch
+        var pitches = Enumerable.Range(0, ticks).Select(e.PitchAt).ToArray();
+        var low = Math.Min(pitches.Min(), 0) - 3;
+        var high = Math.Max(pitches.Max(), 0) + 3;
+        int Y(double p) => (int)Math.Round(h - 3 - (p - low) / (high - low) * (h - 6));
+        for (var x = 0; x < w; x += 4) { Dot(x, Y(0), dim); Dot(x + 1, Y(0), dim); }
+        void Line(int x0, int y0, int x1, int y1)
+        {
+            int dx = Math.Abs(x1 - x0), dy = -Math.Abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, err = dx + dy;
+            while (true)
+            {
+                Dot(x0, y0, line);
+                Dot(x0, y0 + 1, line);                  // (two pixels thick)
+                if (x0 == x1 && y0 == y1) break;
+                var e2 = 2 * err;
+                if (e2 >= dy) { err += dy; x0 += sx; }
+                if (e2 <= dx) { err += dx; y0 += sy; }
+            }
+        }
+        for (var t = 1; t < ticks; t++) Line(X((t - 1) * 20), Y(pitches[t - 1]), X(t * 20), Y(pitches[t]));
+        Line(X((ticks - 1) * 20), Y(pitches[^1]), X(total), Y(pitches[^1]));          // (its last tick)
+        drawn.CopyTo(pixels);
+        return (int)Math.Round(total);
+    }
+
     /// <summary>A block (Size bytes, as an image's effects) given new numbers: a new effect of kind
     /// <paramref name="kind"/> (0 Coin … 7 Random), or <see cref="Mutate"/>: its own changed a little.</summary>
     public static void Make(Span<byte> block, int kind, int seed)

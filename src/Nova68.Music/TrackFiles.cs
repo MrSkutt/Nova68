@@ -170,6 +170,8 @@ public sealed class TrackFiles : ITrackFiles
     public void WriteBank(ReadOnlySpan<byte> image, string fullPath) => SoundBanks.Write(image, fullPath);
     public byte[] BankSound(ReadOnlySpan<byte> image, int effect) => SoundBanks.Sound(image, effect);
     public void MakeEffect(Span<byte> block, int kind, int seed) => SoundBanks.Make(block, kind, seed);
+    public int EffectCurve(ReadOnlySpan<byte> block, Span<byte> pixels, int w, int h, uint colours) => SoundBanks.Curve(block, pixels, w, h, colours);
+    public string EffectInstrument(ReadOnlySpan<byte> image, int effect) => SoundBanks.InstrumentFile(image, effect);
 
     public int Length(ReadOnlySpan<byte> header)
     {
