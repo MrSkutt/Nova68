@@ -47,6 +47,7 @@
                 <MenuItem Header="_Delete" Click="InstDelete_OnClick"/>
                 <Separator/>
                 <MenuItem Header="_Library..." Click="InstLibrary_OnClick"/>
+                <MenuItem Header="_Take the instruments from..." Click="TakeInstruments_OnClick" ToolTip.Tip="Another song's or module's instruments in place of this song's (its patterns kept). Undo gives them back."/>
                 <MenuItem Header="_Simplify" Click="InstSimplify_OnClick"/>
             </MenuItem>
             <MenuItem Header="_View">

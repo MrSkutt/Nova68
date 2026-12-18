@@ -194,7 +194,7 @@ public static class ModImport
 
     private static string Printable(string s) => new(s.Select(c => c is >= ' ' and < (char)127 ? c : '?').ToArray());
 
-    internal static string Safe(string name)
+    public static string Safe(string name)
     {
         var s = new string(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) || c == '/' ? '_' : c).ToArray()).Trim();
         return s.Length == 0 ? "sample" : s.Length > 40 ? s[..40] : s;

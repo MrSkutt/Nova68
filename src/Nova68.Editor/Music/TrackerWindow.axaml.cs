@@ -24,6 +24,7 @@ public partial class TrackerWindow : Window
 
     private TrackerSong _song;
     private string? _path;
+    private string? _importedFrom;                      // a module made this song, not saved yet: its file (never written)
     private bool _dirty;
     private bool _loading;          // true while the controls are being filled in, so their events do not count as changes
     private bool _forceClose;
@@ -56,6 +57,15 @@ public partial class TrackerWindow : Window
         Nova68.Editor.Palette.Changed += UseEditorTheme;
         Closed += (_, _) => Nova68.Editor.Palette.Changed -= UseEditorTheme;
         _song = CreateNewSong();
+
+        // A song or a module dropped on the window: opened, as in NovaOS's tracker
+        DragDrop.SetAllowDrop(this, true);
+        AddHandler(DragDrop.DragOverEvent, (_, e) => e.DragEffects = DroppedSong(e) is null ? DragDropEffects.None : DragDropEffects.Copy);
+        AddHandler(DragDrop.DropEvent, async (_, e) =>
+        {
+            if (DroppedSong(e) is not { } path || !await ConfirmDiscardAsync()) return;
+            await LoadFile(path);
+        });
 
         Scopes.Pattern = Pattern;
         Pattern.BeforeEdit += () => PushUndo();
@@ -1545,9 +1555,9 @@ public partial class TrackerWindow : Window
 
     private async Task<IStorageFolder?> StartFolderAsync()
     {
-        // The open song's folder, otherwise the Sound folder's Tracker folder
-        if (_path != null && Directory.Exists(Path.GetDirectoryName(_path)))
-            return await StorageProvider.TryGetFolderFromPathAsync(Path.GetDirectoryName(_path)!);
+        // The open song's folder (a module's, made a song), otherwise the Sound folder's Tracker folder
+        if ((_path ?? _importedFrom) is { } where && Directory.Exists(Path.GetDirectoryName(where)))
+            return await StorageProvider.TryGetFolderFromPathAsync(Path.GetDirectoryName(where)!);
         return await Workspace.StartFolderAsync(StorageProvider, WorkspaceFolder.Sound, "Tracker");
     }
 
@@ -1558,6 +1568,8 @@ public partial class TrackerWindow : Window
         Stop();
         _song = song;
         _path = null;
+        _importedFrom = null;
+        TrackerEngine.Unsaved.Clear();
         _undo.Clear();
         _redo.Clear();
         LoadSongIntoUi();
@@ -1574,11 +1586,9 @@ public partial class TrackerWindow : Window
             Title = "Load song",
             FileTypeFilter = new[]
             {
-                new FilePickerFileType("Songs and modules") { Patterns = new[] { "*.amostrk", "*.mod", "*.xm", "*.ym", "*.sndh", "*.snd", "*.sid" } },
+                new FilePickerFileType("Songs and modules") { Patterns = new[] { "*.amostrk", "*.mod", "*.xm" } },
                 SongFileType,
-                new FilePickerFileType("Modules (MOD, XM)") { Patterns = new[] { "*.mod", "*.xm" } },
-                new FilePickerFileType("Atari ST chip music (YM, SNDH)") { Patterns = new[] { "*.ym", "*.sndh", "*.snd" } },
-                new FilePickerFileType("Commodore 64 music (SID)") { Patterns = new[] { "*.sid" } }
+                new FilePickerFileType("Modules (ProTracker MOD, FastTracker 2 XM)") { Patterns = new[] { "*.mod", "*.xm" } },
             },
             SuggestedStartLocation = await StartFolderAsync()
         });
@@ -1591,12 +1601,15 @@ public partial class TrackerWindow : Window
     // tracker (a module or chip music is read in the background)
     public Task LoadFile(string path, int tune = 0)
     {
+        if (ModuleImport.IsModule(path)) return ImportModule(path);
         try
         {
             var song = TrackerSong.Load(path);
             Stop();
             _song = song;
             _path = path;
+            _importedFrom = null;
+            TrackerEngine.Unsaved.Clear();
             ChiptuneSynth.SongPath = path;
             _undo.Clear();
             _redo.Clear();
@@ -1614,10 +1627,84 @@ public partial class TrackerWindow : Window
         return Task.CompletedTask;
     }
 
-    // A MOD or XM file becomes a new, unsaved song; its samples are written as WAV files in
-    // Sound/Samples/<module name>/, which the song refers to. It is read in the background: chip music
-    // is run through its player first, which can take some seconds, shown in a window with how far it is
-    private bool _importing;
+    // The song or module among files dragged over the window, or null
+    private static string? DroppedSong(DragEventArgs e) =>
+        e.DataTransfer.TryGetFiles()?.Select(f => f.TryGetLocalPath()).OfType<string>()
+            .FirstOrDefault(p => Path.GetExtension(p).ToLowerInvariant() is ".amostrk" or ".mod" or ".xm");
+
+    // A MOD or XM file becomes a new song, not saved yet, as NovaOS's tracker makes one (ModuleImport): its samples
+    // kept until it is saved, then written as WAV files in Samples/<module>/ beside it; the module stays as it was
+    private Task ImportModule(string path)
+    {
+        try
+        {
+            var (song, samples, notes) = ModuleImport.Import(path);
+            Stop();
+            TrackerEngine.Unsaved.Clear();
+            foreach (var (file, data) in samples) TrackerEngine.Unsaved[file] = data;
+            _song = song;
+            _path = null;
+            _importedFrom = path;
+            ChiptuneSynth.SongPath = path;
+            _undo.Clear();
+            _redo.Clear();
+            LoadSongIntoUi();
+            _dirty = true;                              // (a new song: asked about when it closes)
+            UpdateTitle();
+            UpdateStatus();
+            AddRecent(path);
+            KeepTypingFocus();
+            SetStatus($"{Path.GetFileName(path)}: {song.Patterns.Count} patterns, {song.Instruments.Count} instruments, as a new song. "
+                + $"Save keeps it as a tracker song, its samples WAV files in Samples/{Nova68.Music.ModImport.Safe(Path.GetFileNameWithoutExtension(path))}/ beside it; the module stays as it was."
+                + (notes.Count > 0 ? " " + notes[0] : ""));
+        }
+        catch (Exception ex) when (ex is FormatException or IOException or UnauthorizedAccessException)
+        {
+            SetStatus($"Could not open {Path.GetFileName(path)}: {ex.Message}");
+        }
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Instrument → Take the instruments from: another song's (or module's) instruments in place of this one's,
+    /// its patterns kept (for a new song, its sounds from one already made). Undo gives them back.</summary>
+    private async void TakeInstruments_OnClick(object? sender, RoutedEventArgs e)
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Take the instruments from",
+            FileTypeFilter = [new FilePickerFileType("Songs and modules") { Patterns = new[] { "*.amostrk", "*.mod", "*.xm" } }],
+            SuggestedStartLocation = await StartFolderAsync(),
+        });
+        if (files.Count == 0 || files[0].TryGetLocalPath() is not { } path) return;
+        try
+        {
+            List<TrackerInstrument> taken;
+            if (ModuleImport.IsModule(path))
+            {
+                var (song, samples, _) = ModuleImport.Import(path);
+                taken = song.Instruments;
+                foreach (var (file, data) in samples) TrackerEngine.Unsaved[file] = data;
+            }
+            else
+            {
+                taken = TrackerSong.Load(path).Instruments;
+                // Their samples, found as that song finds them, kept until this one is saved (then beside it)
+                var finder = TrackerEngine.FindSamples(path);
+                foreach (var inst in taken)
+                    if (inst.Sample.Length > 0 && finder.Load(inst.Sample) is { } data) TrackerEngine.Unsaved[inst.Sample] = data;
+            }
+            PushUndo();
+            Stop();
+            _song.Instruments = taken;
+            LoadSongIntoUi(keepPositions: true);
+            SongChanged();
+            SetStatus($"The instruments of {Path.GetFileName(path)}: {taken.Count}. Undo gives this song's back.");
+        }
+        catch (Exception ex) when (ex is FormatException or IOException or UnauthorizedAccessException)
+        {
+            SetStatus($"Could not take them: {ex.Message}");
+        }
+    }
 
     // ════════════════════════════════════════════════════════════════
     //  The menu
@@ -1726,7 +1813,7 @@ public partial class TrackerWindow : Window
             {
                 Title = "Save song",
                 FileTypeChoices = new[] { SongFileType },
-                SuggestedFileName = SafeFileName(_song.Title),
+                SuggestedFileName = _importedFrom is { } module ? Path.GetFileNameWithoutExtension(module) + ".amostrk" : SafeFileName(_song.Title),
                 SuggestedStartLocation = await StartFolderAsync()
             });
             if (path == null) return false;
@@ -1735,6 +1822,9 @@ public partial class TrackerWindow : Window
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             _song.Save(path);
+            // A module's samples (or another song's, taken): WAV files beside it, where its instruments say
+            foreach (var file in ModuleImport.WriteKept(path)) SampleBank.Forget(file);
+            _importedFrom = null;
             _path = path;
             ChiptuneSynth.SongPath = path;
             _dirty = false;
@@ -1923,7 +2013,8 @@ public partial class TrackerWindow : Window
 
     private void UpdateTitle()
     {
-        string name = _path != null ? Path.GetFileName(_path) : "untitled";
+        string name = _path != null ? Path.GetFileName(_path)
+            : _importedFrom != null ? $"{Path.GetFileName(_importedFrom)}, as a new song" : "untitled";
         string mode = _song.Ym != null ? " (maxYMiser: AMOS Like Basic only)" : _song.Mode != null ? $" ({_song.Mode})" : "";
         Title = $"Tracker - {name}{mode}{(_dirty ? " *" : "")}";
     }

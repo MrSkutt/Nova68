@@ -12,6 +12,13 @@ public sealed partial class SpriteSheet
 {
     public string? Path { get; set; }
 
+    /// <summary>An Atari ST or Amiga picture this was read from (DEGAS, NEOchrome, Spectrum 512, IFF): never written
+    /// over, so <see cref="Path"/> is null until it is saved (as a PNG or an .n68i, beside it).</summary>
+    public string? Source { get; set; }
+
+    /// <summary>What the picture read had that is not kept here (its colour cycling), to say, or null.</summary>
+    public string? Lost { get; set; }
+
     /// <summary>For a .n68i: its format (N68Image.Indexed …) and the palette's first colour, kept when it is saved again.</summary>
     public int ImageFormat { get; set; }
     public int First { get; set; } = 1;
@@ -37,6 +44,16 @@ public sealed partial class SpriteSheet
     public static SpriteSheet Load(string path, int w = 0, int h = 0, int count = 0)
     {
         var bytes = File.ReadAllBytes(path);
+        if (Nova68.Core.OldPictures.Known(path))
+        {
+            // The old computers' pictures, as NovaOS shows them and Paint opens them: one frame, its colours as they are
+            var old = Nova68.Core.OldPictures.Read(bytes, path);
+            var picture = new SpriteSheet(old.Width, old.Height) { Source = path };
+            var frame = picture.Frames[0];
+            for (var i = 0; i < frame.Length; i++) frame[i] = 0xFF000000u | (old.Pixels[i] & 0xFFFFFF);
+            if (old.Ranges.Any(r => r.Active)) picture.Lost = "its colour cycling (NovaOS's Paint keeps it)";
+            return picture;
+        }
         if (Nova68.Core.N68Image.IsN68Image(bytes))
         {
             var img = Nova68.Core.N68Image.Read(bytes);
