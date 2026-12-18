@@ -330,6 +330,67 @@ public static class Dialogs
         return result;
     }
 
+    /// <summary>
+    /// When the breakpoint on a line stops: only when a condition holds (empty: always), from its nth time on (1: each
+    /// time). <paramref name="check"/> says what is wrong with a condition as it is typed (null: nothing), and OK waits
+    /// for one it takes. (the condition or null, the time) or null if cancelled.
+    /// </summary>
+    public static async Task<(string? When, int From)?> BreakpointCondition(Window owner, string where, string? when, int from,
+        Func<string, string?> check)
+    {
+        (string?, int)? result = null;
+        var dialog = Make("When the Breakpoint Stops");
+        var box = new TextBox { Text = when ?? "", MinWidth = 380, FontFamily = Palette.Mono, Watermark = "always" };
+        var times = new NumericUpDown { Value = Math.Max(1, from), Minimum = 1, Maximum = 1_000_000, Increment = 1, FormatString = "0", Width = 130 };
+        var error = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap, MaxWidth = 420, Foreground = Palette.Brush(Palette.Error), FontSize = 12 };
+        var ok = new Button { Content = "OK", IsDefault = true, MinWidth = 80 };
+        var cancel = new Button { Content = "Cancel", IsCancel = true, MinWidth = 80 };
+        void Check()
+        {
+            var text = (box.Text ?? "").Trim();
+            var wrong = text.Length == 0 ? null : check(text);
+            error.Text = wrong is null ? "" : $"Not yet: {wrong}.";
+            ok.IsEnabled = wrong is null;
+        }
+        box.TextChanged += (_, _) => Check();
+        ok.Click += (_, _) =>
+        {
+            var text = (box.Text ?? "").Trim();
+            result = (text.Length == 0 ? null : text, (int)(times.Value ?? 1));
+            dialog.Close();
+        };
+        cancel.Click += (_, _) => dialog.Close();
+        var hint = new TextBlock
+        {
+            Text = "Registers, memory and the program's names compared, joined by and, or:\n"
+                + "d0 = 5     d1.w < 0     (a0).b = 0     4(a1).w != $FFFF     score > 10 and lives = 0",
+            FontSize = 12, Opacity = 0.7, TextWrapping = Avalonia.Media.TextWrapping.Wrap, MaxWidth = 420,
+        };
+        dialog.Content = new StackPanel
+        {
+            Margin = new Thickness(20), Spacing = 10,
+            Children =
+            {
+                new TextBlock { Text = $"The breakpoint at {where} stops only when this holds (empty: always):" }, box, hint, error,
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal, Spacing = 8,
+                    Children = { new TextBlock { Text = "and from its", VerticalAlignment = VerticalAlignment.Center }, times,
+                        new TextBlock { Text = "th time on (1: every time).", VerticalAlignment = VerticalAlignment.Center } },
+                },
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Children = { ok, cancel } },
+            },
+        };
+        dialog.Opened += (_, _) =>
+        {
+            Check();
+            box.Focus();
+            box.SelectAll();
+        };
+        await dialog.ShowDialog(owner);
+        return result;
+    }
+
     private static Window Make(string title) => new()
     {
         Title = title,

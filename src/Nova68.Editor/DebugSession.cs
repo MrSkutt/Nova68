@@ -157,40 +157,80 @@ public sealed class ProgramMap
         Result.Symbols.TryGetValue(name, out var v) ? (uint)(Result.Labels.Contains(name) ? Base + v : v) : null;
 }
 
+/// <summary>A breakpoint: its line (kept as the text is edited), and when it stops: only when <see cref="When"/> holds
+/// (a <see cref="Nova68.Host.BreakCondition"/> as typed; null always), from the <see cref="From"/>th time it does on.</summary>
+public sealed class Breakpoint(TextAnchor anchor)
+{
+    public TextAnchor Anchor { get; } = anchor;
+    public string? When { get; set; }
+    public int From { get; set; } = 1;
+    public bool Conditional => When is not null || From > 1;
+
+    /// <summary>What it waits for, in words ("when d0 = 5, from the 3rd time"), or null: it always stops.</summary>
+    public string? Says => !Conditional ? null
+        : string.Join(", ", new[] { When is { } w ? $"when {w}" : null, From > 1 ? $"from the {Ordinal(From)} time" : null }.OfType<string>());
+
+    public static string Ordinal(int n) => n + (n % 100 is 11 or 12 or 13 ? "th" : (n % 10) switch { 1 => "st", 2 => "nd", 3 => "rd", _ => "th" });
+}
+
 /// <summary>The breakpoints of a document, kept on their lines while the text is edited.</summary>
 public sealed class Breakpoints(TextDocument document)
 {
-    private readonly List<TextAnchor> _anchors = [];
+    private readonly List<Breakpoint> _list = [];
 
     public event Action? Changed;
 
-    public IEnumerable<int> Lines => _anchors.Where(a => !a.IsDeleted).Select(a => a.Line).Distinct().Order();
+    public IEnumerable<int> Lines => All.Select(b => b.Anchor.Line).Distinct().Order();
 
-    public bool Has(int line) => _anchors.Any(a => !a.IsDeleted && a.Line == line);
+    /// <summary>Those whose line is still there.</summary>
+    public IEnumerable<Breakpoint> All => _list.Where(b => !b.Anchor.IsDeleted);
+
+    public bool Has(int line) => At(line) is not null;
+
+    public Breakpoint? At(int line) => All.FirstOrDefault(b => b.Anchor.Line == line);
 
     public void Toggle(int line)
     {
-        var existing = _anchors.Where(a => a.IsDeleted || a.Line == line).ToList();
-        if (existing.Any(a => !a.IsDeleted))
-            _anchors.RemoveAll(existing.Contains);
-        else
-        {
-            var anchor = document.CreateAnchor(document.GetLineByNumber(line).Offset);
-            anchor.MovementType = AnchorMovementType.BeforeInsertion;
-            _anchors.Add(anchor);
-        }
+        _list.RemoveAll(b => b.Anchor.IsDeleted);
+        if (At(line) is { } there) _list.Remove(there);
+        else Add(line);
         Changed?.Invoke();
+    }
+
+    /// <summary>The line's breakpoint (made if it has none) stops only when <paramref name="when"/> holds (null:
+    /// always), from the <paramref name="from"/>th time on.</summary>
+    public void Set(int line, string? when, int from)
+    {
+        var b = At(line) ?? Add(line);
+        b.When = string.IsNullOrWhiteSpace(when) ? null : when.Trim();
+        b.From = Math.Max(1, from);
+        Changed?.Invoke();
+    }
+
+    private Breakpoint Add(int line)
+    {
+        var anchor = document.CreateAnchor(document.GetLineByNumber(line).Offset);
+        anchor.MovementType = AnchorMovementType.BeforeInsertion;
+        var b = new Breakpoint(anchor);
+        _list.Add(b);
+        return b;
     }
 }
 
-/// <summary>The margin left of the line numbers: red dots for breakpoints, an arrow where the CPU stands. Click to toggle.</summary>
+/// <summary>The margin left of the line numbers: red dots for breakpoints (orange with a ? for one with a condition),
+/// an arrow where the CPU stands. A click toggles one; the right button (or Ctrl+click) has a menu: a condition, or
+/// none, or away.</summary>
 public sealed class BreakpointMargin : AbstractMargin
 {
     private readonly Breakpoints _breakpoints;
     private static readonly IBrush Dot = Palette.Brush(Color.Parse("#E5484D"));
+    private static readonly IBrush Conditional = Palette.Brush(Color.Parse("#F0883E"));
     private static readonly IBrush Arrow = Palette.Brush(Color.Parse("#FFD866"));
 
     public int? ExecutionLine { get; set; }
+
+    /// <summary>A line's condition to be asked for (the menu's Stop Only When…).</summary>
+    public event Action<int>? ConditionAsked;
 
     public BreakpointMargin(Breakpoints breakpoints)
     {
@@ -218,8 +258,16 @@ public sealed class BreakpointMargin : AbstractMargin
         {
             var n = v.FirstDocumentLine.LineNumber;
             var y = v.VisualTop - view.VerticalOffset + v.Height / 2;
-            if (_breakpoints.Has(n))
-                dc.DrawEllipse(Dot, null, new Point(8, y), 5, 5);
+            if (_breakpoints.At(n) is { } b)
+            {
+                dc.DrawEllipse(b.Conditional ? Conditional : Dot, null, new Point(8, y), 5, 5);
+                if (b.Conditional)
+                {
+                    var q = new FormattedText("?", System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                        new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.Bold), 9, Brushes.White);
+                    dc.DrawText(q, new Point(8 - q.Width / 2, y - q.Height / 2));
+                }
+            }
             if (ExecutionLine == n)
             {
                 var g = new StreamGeometry();
@@ -235,15 +283,59 @@ public sealed class BreakpointMargin : AbstractMargin
         }
     }
 
+    // The line under a point of the margin
+    private int? LineAt(PointerEventArgs e)
+    {
+        if (TextView is not { VisualLinesValid: true } view) return null;
+        var y = e.GetPosition(view).Y + view.VerticalOffset;
+        return view.GetVisualLineFromVisualTop(y)?.FirstDocumentLine.LineNumber;
+    }
+
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
-        if (TextView is not { VisualLinesValid: true } view) return;
-        var y = e.GetPosition(view).Y + view.VerticalOffset;
-        var line = view.GetVisualLineFromVisualTop(y);
-        if (line is null) return;
-        _breakpoints.Toggle(line.FirstDocumentLine.LineNumber);
+        if (LineAt(e) is not { } line) return;
+        var point = e.GetCurrentPoint(this).Properties;
+        if (point.IsRightButtonPressed || (OperatingSystem.IsMacOS() && e.KeyModifiers.HasFlag(KeyModifiers.Control)))
+            Menu(line);
+        else
+            _breakpoints.Toggle(line);
         e.Handled = true;
+    }
+
+    // Its menu: a breakpoint added, made to stop only when something holds, made to stop always, taken away
+    private void Menu(int line)
+    {
+        var b = _breakpoints.At(line);
+        MenuItem Item(string header, Action act)
+        {
+            var item = new MenuItem { Header = header };
+            item.Click += (_, _) => act();
+            return item;
+        }
+        var menu = new ContextMenu();
+        if (b is null)
+        {
+            menu.Items.Add(Item("Add a Breakpoint", () => _breakpoints.Toggle(line)));
+            menu.Items.Add(Item("Add a Breakpoint That Stops Only When…", () => ConditionAsked?.Invoke(line)));
+        }
+        else
+        {
+            menu.Items.Add(Item(b.Conditional ? "Change When It Stops…" : "Stop Only When…", () => ConditionAsked?.Invoke(line)));
+            if (b.Conditional) menu.Items.Add(Item("Stop Every Time", () => _breakpoints.Set(line, null, 1)));
+            menu.Items.Add(new Separator());
+            menu.Items.Add(Item("Remove the Breakpoint", () => _breakpoints.Toggle(line)));
+        }
+        menu.Open(this);
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        var says = LineAt(e) is { } line && _breakpoints.At(line) is { } b
+            ? b.Says is { } s ? $"Stops {s}. The right button changes it." : "Stops every time. The right button: only when something holds."
+            : null;
+        if (!Equals(ToolTip.GetTip(this), says)) ToolTip.SetTip(this, says);
     }
 }
 

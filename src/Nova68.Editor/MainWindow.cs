@@ -922,6 +922,7 @@ public sealed partial class MainWindow : Window
                 ? doc.Basic ? _debug.ValueOf(name) : LabelValue(name) : null,
         };
         breakpoints.Changed += SendBreakpoints;
+        margin.ConditionAsked += line => _ = AskCondition(doc, line);
         editor.TextArea.AddHandler(PointerPressedEvent, (_, e) =>          // Cmd+click a name: where it is made
         {
             if ((e.KeyModifiers & _cmd) == 0 || !e.GetCurrentPoint(editor).Properties.IsLeftButtonPressed) return;
@@ -1868,6 +1869,9 @@ public sealed partial class MainWindow : Window
             }
             case "stopped" when e.State is { } state:
                 _paused = true;
+                if (e.Reason == "breakpoint" && e.Data is { } held && _map?.LineAt(state.Pc) is { } stopAt
+                    && _docs.FirstOrDefault(d => d.Path == stopAt.File)?.Breakpoints.At(stopAt.Line) is { Says: { } says })
+                    AddMessage($"Stopped at line {stopAt.Line} of {System.IO.Path.GetFileName(stopAt.File)}, {says}: it has held {held} time{(held == "1" ? "" : "s")}.", Msg.Dim);
                 _debug.ShowStopped(e.Reason ?? "", state);
                 ShowExecution(state.Pc);
                 _session?.Send(new Nova68.Host.DebugCommand("memory", Address: _debug.MemoryAddress, Length: 256));
@@ -2047,12 +2051,64 @@ public sealed partial class MainWindow : Window
         ApplyWatch();
         if (_session is null || _map is null) return;
         var addresses = new List<uint>();
+        var breaks = new List<Nova68.Host.DebugBreak>();
         foreach (var d in _docs.Where(d => d.Path is not null))
-            foreach (var line in d.Breakpoints.Lines)
-                if (_map.AddressOf(d.Path!, line) is { } a)
+            foreach (var b in d.Breakpoints.All)
+                if (_map.AddressOf(d.Path!, b.Anchor.Line) is { } a)
+                {
                     addresses.Add(a);
+                    if (!b.Conditional) continue;
+                    string? when = null;
+                    if (b.When is { } text)
+                    {
+                        // Its names written out where the program is now (an app's where NovaOS loaded it)
+                        var (condition, error) = Nova68.Host.BreakCondition.TryParse(text, name => ConditionName(name, checking: false));
+                        if (condition is null)
+                        {
+                            if (_conditionWarned.Add($"{d.Path}:{b.Anchor.Line}:{text}"))
+                                AddMessage($"Line {b.Anchor.Line} of {System.IO.Path.GetFileName(d.Path)}: its condition {text}: {error}. It stops every time.", Msg.Error);
+                            continue;
+                        }
+                        when = condition.Text;
+                    }
+                    breaks.Add(new Nova68.Host.DebugBreak(a, when, b.From));
+                }
         if (_testCall is { } test) addresses.Add(test.Start);      // (Debug the Test: where the routine is called)
-        _session.Send(new Nova68.Host.DebugCommand("breakpoints", addresses.Distinct().ToArray()));
+        _session.Send(new Nova68.Host.DebugCommand("breakpoints", addresses.Distinct().ToArray(), Breaks: [.. breaks]));
+    }
+
+    private readonly HashSet<string> _conditionWarned = [];
+
+    /// <summary>A line's breakpoint made to stop only when a condition holds, and from its nth time (its menu's).</summary>
+    private async Task AskCondition(EditorDocument doc, int line)
+    {
+        var b = doc.Breakpoints.At(line);
+        var where = $"line {line}{(doc.Path is { } p ? " of " + System.IO.Path.GetFileName(p) : "")}";
+        var answer = await Dialogs.BreakpointCondition(this, where, b?.When, b?.From ?? 1,
+            text => Nova68.Host.BreakCondition.TryParse(text, name => ConditionName(name, checking: true)).Error);
+        if (answer is { } a) doc.Breakpoints.Set(line, a.When, a.From);
+    }
+
+    /// <summary>
+    /// A name in a breakpoint's condition: a Basic variable (its value: a whole number a long, a decimal one 8 bytes),
+    /// or a label or constant of the program (its value; a label where it is loaded). <paramref name="checking"/>, as
+    /// it is typed with no program built yet: any name (known when it runs).
+    /// </summary>
+    private Nova68.Host.BreakCondition.Operand? ConditionName(string name, bool checking)
+    {
+        var variables = _debug.Variables.Count > 0 ? _debug.Variables : _variables;
+        if (variables.FirstOrDefault(v => v.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } v)
+        {
+            if (v.Dims > 0) throw new FormatException($"{name} is an array: its elements are not compared yet");
+            return v.Type switch
+            {
+                Nova68.Basic.BType.Int => Nova68.Host.BreakCondition.Memory(v.Address, 32),
+                Nova68.Basic.BType.Float => Nova68.Host.BreakCondition.Memory(v.Address, 64),
+                _ => throw new FormatException($"{name} is a text: only numbers are compared"),
+            };
+        }
+        if (_map?.Symbol(name) is { } value) return Nova68.Host.BreakCondition.Number(value);
+        return checking && _map is null && variables.Count == 0 ? Nova68.Host.BreakCondition.Number(0) : null;
     }
 
     // ── The project folder and the preview ──────────────────────────
