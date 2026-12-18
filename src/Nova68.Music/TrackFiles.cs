@@ -163,6 +163,14 @@ public sealed class TrackFiles : ITrackFiles
         return (song, rest);
     }
 
+    // ── The sound effect workshop's banks (SoundBanks) ──
+
+    public byte[] ReadBank(string? fullPath) => SoundBanks.Read(fullPath);
+    public int BankLength(ReadOnlySpan<byte> header) => SoundBanks.Length(header);
+    public void WriteBank(ReadOnlySpan<byte> image, string fullPath) => SoundBanks.Write(image, fullPath);
+    public byte[] BankSound(ReadOnlySpan<byte> image, int effect) => SoundBanks.Sound(image, effect);
+    public void MakeEffect(Span<byte> block, int kind, int seed) => SoundBanks.Make(block, kind, seed);
+
     public int Length(ReadOnlySpan<byte> header)
     {
         if (header.Length < 24 || BinaryPrimitives.ReadUInt32BigEndian(header) != Magic) return 0;

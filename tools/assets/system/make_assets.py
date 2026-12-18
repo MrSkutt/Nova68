@@ -30,6 +30,7 @@
     apps/todo_icon.bin       To Do's
     apps/calendar_icon.bin   the calendar's
     apps/printer_icon.bin    the printer's
+    apps/sfx_icon.bin        the sound effect workshop's
     apps/tracker_icon.bin    the tracker's
     pictures.bin   the pointers, the window buttons and NovaOS's star
     assets.i       their numbers and places, for the assembler
@@ -426,6 +427,24 @@ def icon_mixer():
             y = 24 - j * 2
             c = ('red' if j == 7 else 'sun' if j >= 5 else 'led') if j < lit else 'metal4'
             p.put(x + 5, y, c)
+    return p.outline()
+
+def icon_sfx():
+    """The sound effect workshop, an app: a speaker, its sound going out in waves, and a coin jumping
+    out of it with a spark."""
+    p = Pic(32, 32)
+    p.rect(3, 12, 5, 9, 'metal2')                         # the speaker: its box …
+    p.poly([(8, 12), (15, 5), (15, 27), (8, 20)], 'metal3')   # … and its cone
+    p.line(9, 13, 14, 8, 'snow')
+    for r, c in ((5, 'sky'), (9, 'sky'), (13, 'bas')):      # its waves
+        for k in range(-9, 10):
+            a = k * math.pi / 30
+            p.put(15 + r * math.cos(a), 16 + r * math.sin(a), c)
+            p.put(15 + r * math.cos(a) + 0.6, 16 + r * math.sin(a), c)
+    p.disc(25, 8, 4.5, cube(5, 4, 0))                    # a coin …
+    p.disc(25, 8, 3, cube(5, 5, 1))
+    p.rect(24, 6, 2, 5, cube(5, 3, 0))
+    for (x, y) in ((29, 3), (30, 2), (21, 3), (20, 2)): p.put(x, y, 'snow')   # … sparkling
     return p.outline()
 
 def icon_find():
@@ -1092,6 +1111,7 @@ open(os.path.join('apps', 'constellations_cards.bin'), 'wb').write(b''.join(c.fl
 open(os.path.join('apps', 'todo_icon.bin'), 'wb').write(icon_todo().flat())
 open(os.path.join('apps', 'calendar_icon.bin'), 'wb').write(icon_calendar().flat())
 open(os.path.join('apps', 'printer_icon.bin'), 'wb').write(icon_printer().flat())
+open(os.path.join('apps', 'sfx_icon.bin'), 'wb').write(icon_sfx().flat())
 open(os.path.join('apps', 'tracker_icon.bin'), 'wb').write(icon_tracker().flat())
 open(os.path.join('apps', 'paint_tools.bin'), 'wb').write(b''.join(t.flat() for t in paint_tools()))
 open('icons.bin', 'wb').write(b''.join(pic.flat() for _, pic in ICONS) + b''.join(small(pic).flat() for _, pic in ICONS))

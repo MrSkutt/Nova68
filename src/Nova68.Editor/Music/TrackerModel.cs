@@ -448,7 +448,7 @@ namespace Nova68.Editor.Music
 
         // A sound effect the workshop made: its numbers, to show them again (null: made otherwise)
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public SoundEffect? Effect { get; set; }
+        public Nova68.Music.SoundEffect? Effect { get; set; }
     }
 
     // A song in YM mode: a maxYMiser song as maxYMiser has it. Channels 1 – 3 are its tracks A – C, played

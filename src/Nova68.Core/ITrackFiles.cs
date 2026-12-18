@@ -33,4 +33,20 @@ public interface ITrackFiles
     /// <summary>Instrument <paramref name="number"/> given the block's parameters, those that differ from
     /// what it has (0: a new one after the last, as the editor's tracker makes it) → its number.</summary>
     int SetInstrument(Span<byte> room, int number, ReadOnlySpan<byte> block, string? songFolder = null, string? driveRoot = null);
+
+    /// <summary>A sound bank (the sound effect workshop's .amostrk) at a full path as an image of its effects' numbers
+    /// (null: a new one) for NovaOS's workshop (HOST_SFXREAD).</summary>
+    byte[] ReadBank(string? fullPath);
+
+    /// <summary>A bank's image's length, from its header (0 if it is not one).</summary>
+    int BankLength(ReadOnlySpan<byte> header);
+
+    /// <summary>The bank's image saved as an .amostrk at a full path, what else the file had kept.</summary>
+    void WriteBank(ReadOnlySpan<byte> image, string fullPath);
+
+    /// <summary>Effect <paramref name="effect"/> (from 0) of the bank's image played once, as an .n68s.</summary>
+    byte[] BankSound(ReadOnlySpan<byte> image, int effect);
+
+    /// <summary>An effect's block given new numbers: a new effect of a kind, or its own changed a little.</summary>
+    void MakeEffect(Span<byte> block, int kind, int seed);
 }

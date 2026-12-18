@@ -441,6 +441,45 @@ IPS_SIZE        equ     8
 IPS_MAX         equ     64
 IPS_NOOSC2      equ     -9700
 
+; A sound bank as NovaOS's sound effect workshop edits it (HOST_SFXREAD …, "N68X"): its effects'
+; numbers, then the bank's JSON, given back as it is. The numbers are those of the editor's workshop
+; (Music → Sound Effects), so both make the same instruments of them
+BNK_MAGIC       equ     0               ; L  "N68X"
+BNK_VERSION     equ     4               ; W  1
+BNK_COUNT       equ     6               ; W  its effects, 0–BNK_MAX
+BNK_RESTLEN     equ     8               ; L  the JSON's length (with its 0)
+BNK_EFFECTS     equ     32              ; BNK_COUNT × EFX_SIZE: the effects
+BNK_REST        equ     $8000           ; the bank's JSON, ending with 0
+BNK_RESTMAX     equ     $100000
+BNK_SIZE        equ     (BNK_REST+BNK_RESTMAX)  ; an image, at most
+BNK_MAX         equ     255
+EFX_WAVE         equ     0               ; W  0 Square, 1 Pulse, 2 Triangle, 3 Sawtooth, 4 Sine, 5 Noise
+EFX_FROM         equ     2               ; W  the bank's instrument it was read from (from 1), 0 a new one
+EFX_VOLUME       equ     4               ; L  each number in thousandths: 0–1000 (1000 the loudest)
+EFX_WIDTH        equ     8               ; L  the pulse's width, percent 5–95
+EFX_PITCH        equ     12              ; L  where the pitch starts: semitones from C-4, −36 – 36
+EFX_SLIDE        equ     16              ; L  semitones it slides a tick (50 a second), −3 – 3
+EFX_CURVE        equ     20              ; L  what the slide changes by a tick, −0.2 – 0.2
+EFX_JUMP         equ     24              ; L  semitones it jumps, −24 – 24 …
+EFX_JUMPAFTER    equ     28              ; L  … after so many ms, 0–500
+EFX_REPEAT       equ     32              ; L  ms: its slide and jump again every so long, 0–500 (0 once)
+EFX_VIBRATO      equ     36              ; L  cents 0–200 …
+EFX_VIBRATE      equ     40              ; L  … at Hz 1–30
+EFX_ATTACK       equ     44              ; L  ms 0–500
+EFX_LENGTH       equ     48              ; L  ms it rings after its attack, dying away, 20–2000
+EFX_RELEASE      equ     52              ; L  ms 0–1000
+EFX_CUTOFF       equ     56              ; L  a low-pass filter, Hz 100–18000 (18000: none) …
+EFX_SWEEP        equ     60              ; L  … starting this many Hz higher (− lower), −8000 – 8000 …
+EFX_RESONANCE    equ     64              ; L  … its resonance, percent 0–90
+EFX_ECHO         equ     68              ; L  how loud its echo is, percent 0–100 …
+EFX_ECHOTIME     equ     72              ; L  … its time, ms 20–1000
+EFX_NAME         equ     76              ; 32 B: its name (UTF-8, ending with 0): TRACK SFX "Coin"
+EFX_NUMBERS      equ     18              ; (the numbers, EFX_VOLUME on, a long each)
+EFX_SIZE         equ     128
+EFXK_COIN       equ     0               ; HOST_SFXMAKE's kinds: Coin, Laser, Explosion, Power-up, Hit,
+EFXK_RANDOM     equ     7               ;   Jump, Blip, Random …
+EFXK_MUTATE     equ     8               ; … and its own changed a little
+
 ; Modes for ROM_OPEN
 MODE_READ       equ     0
 MODE_WRITE      equ     1               ; create or empty

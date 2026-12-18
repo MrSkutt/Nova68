@@ -1,14 +1,17 @@
 using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
-namespace Nova68.Editor.Music;
+namespace Nova68.Music;
 
 /// <summary>
 /// A sound effect as the sound effect workshop makes it: a few numbers (the wave, where the pitch starts and how it
 /// slides or jumps, how long it rings, a filter that sweeps, an echo), from which an instrument of the synth is made
 /// (<see cref="ToInstrument"/>): its envelope, filter and echo the synth's own, its pitch a table of a step a tick
-/// (50 a second), as long as the sound. The instrument keeps the numbers (<see cref="TrackerInstrument.Effect"/>), so
-/// that the workshop shows them again. Played at C-4 (60): <c>TRACK SFX "Coin", "C-4"</c> in Basic.
+/// (50 a second), as long as the sound. The instrument keeps the numbers (its <c>Effect</c>), so that the workshop
+/// shows them again. Played at C-4 (60): <c>TRACK SFX "Coin", "C-4"</c> in Basic. The editor's workshop and NovaOS's
+/// (through the host's sound banks, <see cref="SoundBanks"/>) make the same instruments of them.
 /// </summary>
 public sealed class SoundEffect
 {
@@ -245,54 +248,64 @@ public sealed class SoundEffect
     [JsonIgnore]
     public int Ticks => Math.Clamp((int)Math.Ceiling((Attack + Length + Release) / TickMs), 1, MostSteps);
 
-    /// <summary>The instrument the synth plays it with, named <paramref name="name"/>, keeping these numbers.</summary>
-    public TrackerInstrument ToInstrument(string name)
+    /// <summary>The instrument the synth plays it with, named <paramref name="name"/>, keeping these numbers (its
+    /// <c>Effect</c>), as a tracker song's JSON has it; what it does not say is as an instrument has it at first.</summary>
+    public JsonObject ToInstrumentJson(string name)
     {
         var filtered = Cutoff < 17999 || Sweep != 0;
-        var inst = new TrackerInstrument
-        {
-            Name = name,
-            Wave = Wave,
-            PulseWidth = Math.Round(PulseWidth, 1),
-            Volume = Math.Round(Volume, 3),
-            Attack = Math.Round(Attack, 1),
-            Decay = Math.Round(Length, 1),
-            Sustain = 0,
-            Release = Math.Round(Release, 1),
-            Filter = filtered ? "Low" : "Off",
-            Cutoff = Math.Round(Cutoff),
-            Resonance = Math.Round(Resonance, 1),
-            FilterEnvDepth = filtered ? Math.Round(Sweep) : 0,
-            FilterEnvAttack = 1,
-            FilterEnvDecay = Math.Round(Math.Max(20, Length), 1),
-            Vibrato = Math.Round(Vibrato, 1),
-            VibratoRate = Math.Round(VibratoRate, 1),
-            EchoMix = Math.Round(Echo, 1),
-            EchoTime = Math.Round(EchoTime),
-            EchoFeedback = 30,
-            Effect = Copy(),
-        };
         var table = new List<string>();
         for (var t = 0; t < Ticks; t++) table.Add(Step(PitchAt(t)));
         // A table that does not move is one step (the sound still as long: its envelope fades it)
         if (table.Distinct().Count() == 1) table.RemoveRange(1, table.Count - 1);
-        inst.Table = table;
-        inst.TableLoop = -1;
-        return inst;
+        return new JsonObject
+        {
+            ["Name"] = name,
+            ["Wave"] = Wave,
+            ["PulseWidth"] = Math.Round(PulseWidth, 1),
+            ["Volume"] = Math.Round(Volume, 3),
+            ["Attack"] = Math.Round(Attack, 1),
+            ["Decay"] = Math.Round(Length, 1),
+            ["Sustain"] = 0.0,
+            ["Release"] = Math.Round(Release, 1),
+            ["Filter"] = filtered ? "Low" : "Off",
+            ["Cutoff"] = Math.Round(Cutoff),
+            ["Resonance"] = Math.Round(Resonance, 1),
+            ["FilterEnvDepth"] = filtered ? Math.Round(Sweep) : 0.0,
+            ["FilterEnvAttack"] = 1.0,
+            ["FilterEnvDecay"] = Math.Round(Math.Max(20, Length), 1),
+            ["Vibrato"] = Math.Round(Vibrato, 1),
+            ["VibratoRate"] = Math.Round(VibratoRate, 1),
+            ["EchoMix"] = Math.Round(Echo, 1),
+            ["EchoTime"] = Math.Round(EchoTime),
+            ["EchoFeedback"] = 30.0,
+            ["Effect"] = JsonSerializer.SerializeToNode(Copy()),
+            ["Table"] = new JsonArray([.. table.Select(t => (JsonNode)t)]),
+            ["TableLoop"] = -1,
+        };
     }
 
     private static string Step(double semitones) =>
         (semitones >= 0 ? "+" : "") + Math.Round(semitones, 2).ToString("0.##", CultureInfo.InvariantCulture);
 
+    private static readonly JsonSerializerOptions ReadOptions = new() { PropertyNameCaseInsensitive = true, NumberHandling = JsonNumberHandling.AllowReadingFromString };
+
     /// <summary>
-    /// The effect an instrument is: its numbers if the workshop made it, else as near as its envelope, filter, echo and
-    /// table come (made in the tracker, say: what the workshop cannot show is lost when it is changed here).
+    /// The effect an instrument (a tracker song's JSON of one) is: its numbers if the workshop made it, else as near as
+    /// its envelope, filter, echo and table come (made in the tracker, say: what the workshop cannot show is lost when it
+    /// is changed there).
     /// </summary>
-    public static SoundEffect Of(TrackerInstrument inst)
+    public static SoundEffect Of(JsonNode? instrument)
     {
-        if (inst.Effect is { } kept) return kept.Copy();
+        if (instrument is JsonObject o && o.FirstOrDefault(p => p.Key.Equals("Effect", StringComparison.OrdinalIgnoreCase)).Value is JsonObject kept
+            && kept.Deserialize<SoundEffect>(ReadOptions) is { } made)
+        {
+            made.Clamp();
+            return made;
+        }
+        var inst = instrument?.Deserialize<TrackerInstrument>(ReadOptions) ?? new TrackerInstrument();
+        inst.Table ??= [];
         double At(int i) => inst.Table.Count > i
-            ? Nova68.Music.InstrumentCompiler.ParseTableStep(inst.Table[i], 1).Offset : 0;
+            ? InstrumentCompiler.ParseTableStep(inst.Table[i], 1).Offset : 0;
         var e = new SoundEffect
         {
             Wave = Waves.FirstOrDefault(w => w.Equals(inst.Wave, StringComparison.OrdinalIgnoreCase)) ?? "Square",
