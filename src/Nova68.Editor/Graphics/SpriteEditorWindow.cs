@@ -284,7 +284,7 @@ public sealed class SpriteEditorWindow : Window
         if (asNew || path is null)
         {
             var name = path is null ? $"sprite_W{_sheet.W}_H{_sheet.H}_B{_sheet.Frames.Count}.png" : System.IO.Path.GetFileName(path);
-            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            var chosen = await SavePanel.Ask(this, new FilePickerSaveOptions
             {
                 Title = "Save the Picture", SuggestedFileName = name, DefaultExtension = "png",
                 FileTypeChoices =
@@ -293,7 +293,7 @@ public sealed class SpriteEditorWindow : Window
                     new FilePickerFileType("Nova 68 picture, for assembler") { Patterns = ["*.n68i"] },
                 ],
             });
-            if (file?.TryGetLocalPath() is not { } chosen) return false;
+            if (chosen is null) return false;
             path = chosen;
             // A .n68i: in which of the machine's formats
             if (SpriteSheet.IsN68i(path) && (asNew || _sheet.ImageFormat == 0))
@@ -338,11 +338,11 @@ public sealed class SpriteEditorWindow : Window
     private async Task ExportAsm()
     {
         var name = System.IO.Path.GetFileNameWithoutExtension(_sheet.Path ?? "sprite");
-        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        var chosen = await SavePanel.Ask(this, new FilePickerSaveOptions
         {
             Title = "Export for Assembler", SuggestedFileName = name + ".bin", DefaultExtension = "bin",
         });
-        if (file?.TryGetLocalPath() is not { } path) return;
+        if (chosen is not { } path) return;
         var first = await Dialogs.Prompt(this, "Export for Assembler", "Its colours from palette colour (1–255):", "16");
         if (!int.TryParse(first, out var colour)) return;
         try

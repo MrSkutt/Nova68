@@ -1115,16 +1115,13 @@ public sealed partial class MainWindow : Window
     private async Task<bool> SaveAs(EditorDocument? doc)
     {
         if (doc is null) return false;
-        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        var chosen = await SavePanel.Ask(this, new FilePickerSaveOptions
         {
-            Title = "Save As", SuggestedFileName = doc.Name,
+            Title = "Save As", SuggestedFileName = doc.Name, DefaultExtension = doc.Basic ? "bas" : "s",
             FileTypeChoices = doc.Basic ? [BasicFiles, AssemblerFiles] : [AssemblerFiles, BasicFiles],
             SuggestedFileType = doc.Basic ? BasicFiles : AssemblerFiles,
-            // Not on a Mac: there Avalonia takes each type whose extension the default one ends with as chosen,
-            // and "bas" ends with "s", so the panel had Assembler chosen and showed untitled.bas.s
-            DefaultExtension = OperatingSystem.IsMacOS() ? null : doc.Basic ? "bas" : "s",
         });
-        if (file?.TryGetLocalPath() is not { } path) return false;
+        if (chosen is not { } path) return false;
         if (Builder.AsTyped(path) is { } typed)
         {
             // program.bas.s: the panel's type added after the one typed; the name as it was typed (the panel

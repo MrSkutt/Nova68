@@ -246,7 +246,7 @@ public class InstrumentLibraryWindow : Window
     {
         var inst = _current();
         if (inst == null) { _info.Text = "The song has no instrument to save."; return; }
-        var path = await SaveDialog.AskPathAsync(StorageProvider, new FilePickerSaveOptions
+        var path = await SaveDialog.AskPathAsync(this, new FilePickerSaveOptions
         {
             Title = "Save Instrument",
             SuggestedFileName = (string.IsNullOrWhiteSpace(inst.Name) ? "Instrument" : inst.Name) + InstrumentLibrary.Extension,
