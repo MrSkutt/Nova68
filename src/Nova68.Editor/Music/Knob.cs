@@ -42,6 +42,17 @@ public sealed class Knob : Control
     // Raised when the user changes it (not when Value is set from code)
     public event Action<double>? ValueChanged;
 
+    /// <summary>The MIDI control that turns it ("CC 14, KOMPLETE KONTROL M32"), shown as a light by its name; null none.</summary>
+    public string? Link
+    {
+        get => _link;
+        set { _link = value; ToolTip.SetTip(this, value is null ? null : "Turned by " + value); InvalidateVisual(); }
+    }
+    private string? _link;
+
+    /// <summary>Turned as a MIDI knob turns it, to <paramref name="fraction"/> (0–1) of its travel, as if by the user.</summary>
+    public void TurnTo(double fraction) => SetByUser(ValueAt(fraction));
+
     private Point? _dragFrom;
     private double _dragPos;
 
@@ -82,7 +93,7 @@ public sealed class Knob : Control
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
-        if (!IsEnabled) return;
+        if (!IsEnabled || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;   // (the right: its menu)
         if (e.ClickCount == 2) { AskForValue(); e.Handled = true; return; }
         _dragFrom = e.GetPosition(this);
         _dragPos = Position;
@@ -206,6 +217,8 @@ public sealed class Knob : Control
         var font = new Typeface("Menlo, Consolas, Courier New, " + Themes.JetBrainsMono, FontStyle.Normal, FontWeight.Bold);
         var title = new FormattedText(Label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, font, 9.5, label);
         ctx.DrawText(title, new Point((Bounds.Width - title.Width) / 2, 0));
+        if (_link is not null)                          // a MIDI knob turns it: a light by its name
+            ctx.DrawEllipse(led, null, new Point((Bounds.Width + title.Width) / 2 + 5, 6), 2.2, 2.2);
         string shown = ValueText?.Invoke(_value) ?? _value.ToString(Format, CultureInfo.InvariantCulture) + (Unit.Length > 0 ? " " + Unit : "");
         var text = new FormattedText(shown, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
             new Typeface("Menlo, Consolas, Courier New, " + Themes.JetBrainsMono), 9.5, IsEnabled ? led : label);

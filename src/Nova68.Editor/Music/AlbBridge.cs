@@ -38,6 +38,13 @@ internal static class ChiptuneSynth
         Engine.Preview(song, SongPath, instrument, note);
 
     public static void TrackPreviewRelease(int channel) => Engine.PreviewRelease();
+
+    /// <summary>A note played live (a MIDI key, <paramref name="id"/> its own), beside the others held; volume 0–64, or −1.</summary>
+    public static void TrackLiveNote(TrackerSong song, int instrument, int note, int volume, int id) =>
+        Engine.LiveNote(song, SongPath, id, instrument, note, volume);
+
+    /// <summary>A note played live let go.</summary>
+    public static void TrackLiveRelease(int id) => Engine.LiveRelease(id);
     public static void TrackPreviewStop() => Engine.PreviewRelease();
     public static void Panic() => Engine.Panic();
 

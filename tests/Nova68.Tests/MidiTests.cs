@@ -1,0 +1,160 @@
+using System.Collections.Concurrent;
+using Nova68.Core;
+using Nova68.Core.Midi;
+using Nova68.Editor.Music;
+
+namespace Nova68.Tests;
+
+/// <summary>MIDI in: bytes made messages, a Mac's CoreMIDI (a source of the test's own sends what a keyboard
+/// would), and the tracker's engine playing notes live, several at once.</summary>
+[Collection(nameof(CpuCollection))]
+public class MidiTests
+{
+    private static List<(byte, byte, byte)> Parse(params byte[] bytes)
+    {
+        var got = new List<(byte, byte, byte)>();
+        new MidiParser().Feed(bytes, (s, a, b) => got.Add((s, a, b)));
+        return got;
+    }
+
+    [Fact]
+    public void Bytes_become_messages_with_running_status_and_the_clock_and_sysex_left_out()
+    {
+        Assert.Equal([(0x90, 60, 100), (0x90, 64, 90), (0x80, 60, 0)],
+            Parse(0x90, 60, 100, 64, 90, 0x80, 60, 0));                         // running status: 64 90 a note on too
+        Assert.Equal([(0xB0, 14, 70)], Parse(0xB0, 0xF8, 14, 0xF8, 70));          // the clock in the middle of one
+        Assert.Equal([(0xC0, 5, 0), (0x90, 1, 2)],
+            Parse(0xF0, 0x7E, 0x90, 1, 0xF7, 0xC0, 5, 0x90, 1, 2));              // sysex skipped; a program change has one byte
+        Assert.Empty(Parse(60, 100));                                          // data with no status before it
+        var m = new MidiMessage("Keys", 0x91, 60, 0);
+        Assert.True(m.IsNoteOff && !m.IsNoteOn && m.Channel == 1);             // a note on of velocity 0 lets go
+    }
+
+    [Fact]
+    public void A_Macs_CoreMIDI_hears_a_source_as_a_controller()
+    {
+        if (!OperatingSystem.IsMacOS()) return;
+        var input = Assert.IsType<CoreMidiInput>(MidiInput.Shared);
+        var got = new ConcurrentQueue<MidiMessage>();
+        void Take(MidiMessage m) { if (m.Port == "Nova 68 test") got.Enqueue(m); }
+        input.Received += Take;
+        try
+        {
+            using var source = new CoreMidiInput.VirtualSource(input, "Nova 68 test");
+            for (var i = 0; i < 40 && !input.Ports.Contains("Nova 68 test"); i++) { input.Rescan(); Thread.Sleep(25); }
+            Assert.Contains("Nova 68 test", input.Ports);
+            source.Send(0x90, 60, 100);
+            source.Send(0xB0, 14, 64, 15, 10);
+            source.Send(0x80, 60, 0);
+            for (var i = 0; i < 100 && got.Count < 4; i++) Thread.Sleep(10);
+            Assert.Equal(["90 3C 64", "B0 0E 40", "B0 0F 0A", "80 3C 00"], got.Select(m => $"{m.Status:X2} {m.Data1:X2} {m.Data2:X2}"));
+        }
+        finally { input.Received -= Take; }
+    }
+
+    private static TrackerSong Song() => TrackerSong.FromJson("""
+        { "Speed": 6, "Tempo": 125, "Channels": 4,
+          "Instruments": [ { "Wave": "Sine", "Volume": 0.5, "Attack": 0, "Decay": 0, "Sustain": 100, "Release": 1000 } ],
+          "Patterns": [ [ "C-4 01 .. ...", "--- .. .. ..." ] ], "Order": [ 0 ] }
+        """);
+
+    private static int Stage(TrackerEngineProbe p, int voice) => (int)(p.Reg(voice, Audio.VCmd) >> 8);
+    private static int Pitch(TrackerEngineProbe p, int voice) => (int)(p.Reg(voice, Audio.VPitch) >> 16);
+    private const int Sustain = 3, Release = 4, Idle = 0;
+
+    private static void Frames(TrackerEngine e, int n) { for (var i = 0; i < n; i++) e.Step(); }
+
+    [Fact]
+    public void Notes_played_live_sound_together_until_each_is_let_go_and_do_not_come_round_again()
+    {
+        using var probe = new TrackerEngineProbe();
+        var e = probe.Engine;
+        var song = Song();
+        e.LiveNote(song, null, 60, 1, 60);                                     // a chord: C, E, G
+        e.LiveNote(song, null, 64, 1, 64);
+        e.LiveNote(song, null, 67, 1, 67);
+        Frames(e, 6);
+        Assert.False(e.IsPlaying);                                             // (not the song)
+        Assert.Equal([60, 64, 67], Enumerable.Range(0, 3).Select(v => Pitch(probe, v)));
+        Assert.All(Enumerable.Range(0, 3), v => Assert.Equal(Sustain, Stage(probe, v)));
+
+        e.LiveRelease(64);                                                     // E let go: its release; C and G held
+        Frames(e, 5);
+        Assert.Equal(Release, Stage(probe, 1));
+        Assert.Equal(Sustain, Stage(probe, 0));
+        Assert.Equal(Sustain, Stage(probe, 2));
+        e.LiveNote(song, null, 72, 1, 72);                                     // another goes where none has been
+        Frames(e, 5);
+        Assert.Equal(72, Pitch(probe, 3));
+        Assert.Equal(Release, Stage(probe, 1));
+
+        Frames(e, 120);                                                        // the live song round twice
+        Assert.Equal(Idle, Stage(probe, 1));                                   // E not played again
+        Assert.Equal(Sustain, Stage(probe, 0));                                // C still held: not struck again
+        Assert.Equal(Sustain, Stage(probe, 3));
+        foreach (var id in new[] { 60, 67, 72 }) e.LiveRelease(id);
+        Frames(e, 5);
+        Assert.All(new[] { 0, 2, 3 }, v => Assert.Equal(Release, Stage(probe, v)));
+    }
+
+    [Fact]
+    public void A_quick_tap_sounds_and_its_velocity_is_its_volume()
+    {
+        using var probe = new TrackerEngineProbe();
+        var e = probe.Engine;
+        var song = Song();
+        e.LiveNote(song, null, 1, 1, 60, 64);
+        e.LiveNote(song, null, 2, 1, 62, 32);
+        e.LiveRelease(1);                                                      // let go before it has played
+        Frames(e, 8);
+        Assert.Equal(60, Pitch(probe, 0));                                     // it sounded, then let go
+        Assert.Equal(Release, Stage(probe, 0));
+        Assert.Equal(Sustain, Stage(probe, 1));
+        Assert.Equal(0.5, (double)probe.Reg(1, Audio.VVolume) / probe.Reg(0, Audio.VVolume), 2);
+    }
+
+    [Fact]
+    public void While_the_song_plays_notes_played_live_go_to_voices_after_its_channels()
+    {
+        using var probe = new TrackerEngineProbe();
+        var e = probe.Engine;
+        var song = Song();
+        e.Play(song, null, 0, 0, patternOnly: true);
+        Frames(e, 4);
+        Assert.True(e.IsPlaying);
+        e.LiveNote(song, null, 1, 1, 70);
+        e.LiveNote(song, null, 2, 1, 74);
+        Frames(e, 2);
+        Assert.Equal((70, 74), (Pitch(probe, 4), Pitch(probe, 5)));
+        Assert.Equal(60, Pitch(probe, 0));                                     // the song's own C-4 goes on
+        e.LiveRelease(1);
+        Frames(e, 2);
+        Assert.Equal(Release, Stage(probe, 4));
+        Assert.Equal(Sustain, Stage(probe, 5));
+        Assert.True(e.IsPlaying);
+    }
+
+    [Fact]
+    public void A_key_alone_goes_at_the_cursor_and_a_chords_keys_beside_it()
+    {
+        var w = new MidiWriting();
+        Assert.Equal((4, 1, true), w.Press(60, 1000, cursorRow: 4, cursorChannel: 1, playRow: -1, channels: 4));
+        Assert.Equal((4, 2, false), w.Press(64, 1030, 5, 1, -1, 4));                  // with it: beside it, the cursor on
+        Assert.Equal((4, 3, false), w.Press(67, 1060, 5, 1, -1, 4));
+        Assert.Equal((-1, -1, false), w.Press(70, 1080, 5, 1, -1, 4));                // no channel left
+        foreach (var n in new[] { 60, 64, 67, 70 }) w.Release(n);
+        Assert.Equal((5, 1, true), w.Press(62, 2000, 5, 1, -1, 4));                   // alone again: at the cursor
+        // Legato: the next key pressed before this one is let go, but later than a chord's: under it
+        Assert.Equal((6, 1, true), w.Press(64, 2000 + MidiWriting.ChordMs + 80, 6, 1, -1, 4));
+    }
+
+    [Fact]
+    public void While_the_song_plays_a_note_goes_at_the_row_playing_and_the_cursor_stays()
+    {
+        var w = new MidiWriting();
+        Assert.Equal((12, 0, false), w.Press(60, 0, cursorRow: 3, cursorChannel: 0, playRow: 12, channels: 4));
+        Assert.Equal((12, 1, false), w.Press(64, 20, 3, 0, 13, 4));                   // a chord: on its row
+        w.Clear();
+        Assert.Equal((20, 0, false), w.Press(60, 500, 3, 0, 20, 4));
+    }
+}

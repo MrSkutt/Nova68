@@ -47,6 +47,7 @@ public sealed class TrackerEngine : IDisposable
     private readonly double[] _levels = new double[Audio.Voices];
     private int _previewVoice = -1;
     private bool _previewSong;
+    private long _frame;
 
     private sealed record Request(TrackerSong Song, string? Path, int Position, int Row, bool PatternOnly, bool Loop);
 
@@ -129,8 +130,10 @@ public sealed class TrackerEngine : IDisposable
         {
             while (_actions.Count > 0) _actions.Dequeue()();
             _machine.RunFrame();
+            _frame++;
             for (var v = 0; v < Audio.Voices; v++) _levels[v] = Math.Max(_machine.Audio.TakePeak(v), _levels[v] * 0.85);
             Follow();
+            TidyLive();
         }
     }
 
@@ -205,7 +208,12 @@ public sealed class TrackerEngine : IDisposable
     {
         Do(() =>
         {
-            if (_request is not { } r || _previewSong) return;
+            if (_request is not { } r) return;
+            if (_previewSong)
+            {
+                if (LivePlaying) LiveInstruments(song);
+                return;
+            }
             var now = r with { Song = song };
             byte[] bytes;
             try
@@ -263,6 +271,8 @@ public sealed class TrackerEngine : IDisposable
     {
         for (var v = 0; v < Audio.Voices; v++) _machine.Audio.Write((uint)v * Audio.VoiceStride + Audio.VCmd, 3, 4);
         _previewVoice = -1;
+        _voiceOf.Clear();
+        _voiceSince.Clear();
     }
 
     public bool IsPlaying => _request is not null && !_previewSong;
@@ -408,17 +418,197 @@ public sealed class TrackerEngine : IDisposable
     private void PreviewOnVoice(TrackerSong song, string? path, int instrument, int note)
     {
         var voice = Math.Clamp(song.Channels, 0, Audio.Voices - 1);
+        if (KeyOn(voice, song, path, instrument, note, -1)) _previewVoice = voice;
+    }
+
+    // A note on a voice of its own, the instrument's registers written there (volume: 0–64 as the volume column's, or
+    // −1 the instrument's own); false for one of samples, which live in the song
+    private bool KeyOn(int voice, TrackerSong song, string? path, int instrument, int note, int volume)
+    {
         var compiled = Nova68.Music.InstrumentCompiler.Compile(ToMusic(song).Instruments[instrument - 1], instrument,
             Samples(path));
-        if ((compiled.Flags & Nova68.Music.CompiledInstrument.FlagSample) != 0) return;     // samples live in the song
+        if ((compiled.Flags & Nova68.Music.CompiledInstrument.FlagSample) != 0) return false;
         var at = (uint)voice * Audio.VoiceStride;
         for (var i = 0; i < compiled.Registers.Length; i++)
             _machine.Audio.Write(at + Nova68.Music.CompiledInstrument.FirstRegister + (uint)i * 4, compiled.Registers[i], 4);
-        _machine.Audio.Write(at + Audio.VVolume, Nova68.Music.InstrumentCompiler.Fixed(compiled.Volume * 100 * compiled.DefaultVolume / 64.0), 4);
+        var level = volume < 0 ? compiled.DefaultVolume : volume;
+        _machine.Audio.Write(at + Audio.VVolume, Nova68.Music.InstrumentCompiler.Fixed(compiled.Volume * 100 * level / 64.0), 4);
         _machine.Audio.Write(at + Audio.VPan, Nova68.Music.InstrumentCompiler.Fixed(compiled.PanPercent), 4);
         _machine.Audio.Write(at + Audio.VPitch, (uint)note << 16, 4);
         _machine.Audio.Write(at + Audio.VCmd, Audio.CmdKeyOn, 4);
-        _previewVoice = voice;
+        return true;
+    }
+
+    // ── Played live (a MIDI keyboard): several notes at once ─────────
+
+    private const int LiveChannels = 8, LiveRows = 64;
+    private TrackerSong? _live;                                         // the song the notes played live go into
+    private readonly int[] _liveId = new int[LiveChannels];             // each channel's note held (its id), or −1
+    private readonly long[] _liveSince = new long[LiveChannels];        // when it was last pressed or let go
+    private readonly int[] _liveRow = new int[LiveChannels];            // the row its last cell went in, −1 none waiting
+    private readonly List<(int Row, int Channel, long Due)> _liveWritten = [];   // cells to clear once played
+    private readonly Dictionary<int, int> _voiceOf = [];                // while the song plays: a note's id → its voice
+    private readonly Dictionary<int, long> _voiceSince = [];
+
+    private bool LivePlaying => _live is not null && _previewSong && ReferenceEquals(_request?.Song, _live);
+
+    /// <summary>
+    /// A note played live, as a MIDI keyboard plays it: it sounds until <see cref="LiveRelease"/> of the same
+    /// <paramref name="id"/>, beside the others held (eight at once). While nothing else plays they go into a song
+    /// of their own that goes round, each in a channel, a row or two ahead of the one playing, so that they sound
+    /// exactly as in the song (tables, samples and all); while the song plays, each on a voice after its channels.
+    /// <paramref name="volume"/>: 0–64 as the volume column's (the key's velocity), or −1 the instrument's own.
+    /// </summary>
+    public void LiveNote(TrackerSong song, string? path, int id, int instrument, int note, int volume = -1)
+    {
+        if (instrument < 1 || instrument > song.Instruments.Count || note is < 0 or > 119) return;
+        Do(() =>
+        {
+            ReleaseLive(id);
+            if (_request is not null && !_previewSong)
+            {
+                NoteOnVoice(song, path, id, instrument, note, volume);
+                return;
+            }
+            if (!LivePlaying) StartLive(song, path);
+            var channel = FreeLiveChannel();
+            _liveId[channel] = id;
+            _liveSince[channel] = _frame;
+            WriteLive(channel, new Cell(note, instrument, '\0', 0, volume < 0 ? Cell.NoVolume : Math.Clamp(volume, 0, 64), '\0', 0));
+        });
+    }
+
+    /// <summary>A note played live let go: its release is heard.</summary>
+    public void LiveRelease(int id) => Do(() => ReleaseLive(id));
+
+    private void ReleaseLive(int id)
+    {
+        if (_voiceOf.Remove(id, out var voice))
+        {
+            _voiceSince.Remove(id);
+            _machine.Audio.Write((uint)voice * Audio.VoiceStride + Audio.VCmd, Audio.CmdKeyOff, 4);
+            return;
+        }
+        if (!LivePlaying) return;
+        for (var c = 0; c < LiveChannels; c++)
+        {
+            if (_liveId[c] != id) continue;
+            _liveId[c] = -1;
+            _liveSince[c] = _frame;
+            WriteLive(c, new Cell(Cell.NoteOff, 0, '\0', 0, Cell.NoVolume, '\0', 0));
+        }
+    }
+
+    // The song of the notes played live: the song's instruments, LiveChannels empty channels of LiveRows rows,
+    // a row a tick, round and round
+    private void StartLive(TrackerSong song, string? path)
+    {
+        _live = new TrackerSong { Title = "Live", Speed = 1, Tempo = 125, Channels = LiveChannels };
+        _live.Instruments.AddRange(song.Instruments);
+        _live.Patterns[0] = new TrackerPattern(LiveRows);
+        Array.Fill(_liveId, -1);
+        Array.Fill(_liveSince, 0);
+        Array.Fill(_liveRow, -1);
+        _liveWritten.Clear();
+        _previewSong = true;
+        Start(new Request(_live, path, 0, 0, PatternOnly: true, Loop: true));
+        if (!ReferenceEquals(_request?.Song, _live)) _live = null;     // (it could not be made)
+    }
+
+    // The instruments changed (a knob turned): the live song's too, as its notes sound
+    private void LiveInstruments(TrackerSong song)
+    {
+        if (_live is null || _request is not { } r) return;
+        _live.Instruments.Clear();
+        _live.Instruments.AddRange(song.Instruments);
+        byte[] bytes;
+        try
+        {
+            bytes = Build(r);
+        }
+        catch (Exception e) when (e is NotSupportedException or FormatException or InvalidOperationException or ArgumentException)
+        {
+            Message = e.Message;
+            return;
+        }
+        if (SameLayout(bytes)) bytes.CopyTo(_machine.Bus.Ram, SongAt);
+        else StartLive(song, r.Path);                                  // (another number of instruments)
+    }
+
+    // A channel for a note: one not held, the one let go longest ago (so that a release goes on), else the oldest held
+    private int FreeLiveChannel()
+    {
+        var best = -1;
+        for (var c = 0; c < LiveChannels; c++)
+            if (_liveId[c] < 0 && (best < 0 || _liveSince[c] < _liveSince[best])) best = c;
+        if (best >= 0) return best;
+        best = 0;
+        for (var c = 1; c < LiveChannels; c++)
+            if (_liveSince[c] < _liveSince[best]) best = c;
+        return best;
+    }
+
+    // A cell into the live song, in memory where the player reads it and in the song (so that a rebuild keeps it):
+    // two rows ahead of the one playing (the one after may be under way), its first row before it starts; a note
+    // let go goes after the one it lets go of if that has not played yet
+    private void WriteLive(int channel, Cell cell)
+    {
+        var pos = _machine.Bus.Read32(PositionAt);
+        var playing = pos != uint.MaxValue && _machine.Bus.Read32(CommandAt) == 0;
+        var now = playing ? (int)(pos & 0xFFFF) % LiveRows : -1;
+        var row = (now + (playing ? 2 : 1) + LiveRows) % LiveRows;
+        int Ahead(int r) => (r - now + LiveRows) % LiveRows;
+        if (_liveRow[channel] >= 0 && Ahead(_liveRow[channel]) >= Ahead(row)) row = (_liveRow[channel] + 1) % LiveRows;
+        _liveRow[channel] = row;
+        PutLive(row, channel, cell);
+        _liveWritten.Add((row, channel, _frame + 6));
+    }
+
+    private void PutLive(int row, int channel, Cell cell)
+    {
+        _live!.Patterns[0][row, channel] = cell.Note == Cell.NoNote ? TrackerCell.Empty
+            : new TrackerCell(cell.Note == Cell.NoteOff ? TrackerCell.NoteOff : cell.Note, cell.Instrument, '\0', 0, cell.Volume);
+        var patterns = SongAt + _machine.Bus.Read32(SongAt + 0x18);
+        var at = SongAt + _machine.Bus.Read32(patterns) + 2 + (uint)((row * LiveChannels + channel) * Nova68.Music.SongWriter.CellSize);
+        Nova68.Music.SongWriter.EncodeCell(cell, _machine.Bus.Ram.AsSpan((int)at, Nova68.Music.SongWriter.CellSize));
+    }
+
+    // The live cells played by now cleared, so that they do not sound again when the song comes round
+    private void TidyLive()
+    {
+        if (_liveWritten.Count == 0) return;
+        if (!LivePlaying)
+        {
+            _liveWritten.Clear();
+            return;
+        }
+        for (var i = _liveWritten.Count - 1; i >= 0; i--)
+        {
+            var (row, channel, due) = _liveWritten[i];
+            if (due > _frame) continue;
+            _liveWritten.RemoveAt(i);
+            if (_liveRow[channel] == row) _liveRow[channel] = -1;
+            if (!_liveWritten.Exists(w => w.Row == row && w.Channel == channel)) PutLive(row, channel, Cell.Empty);
+        }
+    }
+
+    // While the song plays: the note on a voice after its channels, one not in use (else the oldest)
+    private void NoteOnVoice(TrackerSong song, string? path, int id, int instrument, int note, int volume)
+    {
+        var first = Math.Clamp(song.Channels, 0, Audio.Voices - 1);
+        var voice = -1;
+        for (var v = first; v < Audio.Voices && voice < 0; v++)
+            if (!_voiceOf.ContainsValue(v) && v != _previewVoice) voice = v;
+        if (voice < 0)
+        {
+            var oldest = _voiceSince.MinBy(kv => kv.Value).Key;
+            voice = _voiceOf[oldest];
+            _voiceOf.Remove(oldest);
+            _voiceSince.Remove(oldest);
+        }
+        if (!KeyOn(voice, song, path, instrument, note, volume)) return;
+        _voiceOf[id] = voice;
+        _voiceSince[id] = _frame;
     }
 
     /// <summary>The note tried out is let go: its release is heard.</summary>

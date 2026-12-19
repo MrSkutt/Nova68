@@ -665,6 +665,20 @@ public class PatternView : Control
 
     private void Advance() => SetCursor(Math.Min(Rows - 1, CursorRow + EditStep), CursorChannel, CursorColumn);
 
+    /// <summary>A note written as a MIDI key plays it, with the instrument chosen, in any column's channel: at
+    /// <paramref name="row"/> of <paramref name="channel"/>, its volume <paramref name="volume"/> (0–64, or −1 as it
+    /// was); the cursor then a step on if <paramref name="advance"/>.</summary>
+    public void WriteNote(int row, int channel, int note, int volume, bool advance)
+    {
+        if (row < 0 || row >= Rows || channel < 0 || channel >= ChannelCount) return;
+        Change(() =>
+        {
+            var c = CellAt(row, channel);
+            SetCellAt(row, channel, new TrackerCell(note, Instrument, c.Effect, c.Param, volume >= 0 ? volume : c.Volume, c.Effect2, c.Param2));
+        });
+        if (advance) Advance();
+    }
+
     // ════════════════════════════════════════════════════════════════
     //  Changes
     // ════════════════════════════════════════════════════════════════

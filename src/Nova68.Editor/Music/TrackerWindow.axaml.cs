@@ -159,6 +159,7 @@ public partial class TrackerWindow : Window
 
         BuildMenu();
         BuildInstrumentPanel();
+        StartMidi();
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Bubble);
         Closing += OnClosing;
         Closed += (_, _) =>
@@ -872,6 +873,7 @@ public partial class TrackerWindow : Window
             Format = format, Unit = unit, Margin = new Thickness(0, 2, 4, 2)
         };
         knob.ValueChanged += v => EditInstrument(key, i => set(i, v));
+        MidiTargetFor(knob, key, label, knob.TurnTo, link => knob.Link = link);
         ((WrapPanel)row.Children[0]).Children.Add(knob);
         _instrumentRefresh.Add(() =>
         {
@@ -893,6 +895,7 @@ public partial class TrackerWindow : Window
             ValueText = p => ToValue(p).ToString(format, System.Globalization.CultureInfo.InvariantCulture) + " " + unit,
         };
         fader.Moved += p => EditInstrument(key, i => set(i, ToValue(p)));
+        MidiTargetFor(fader, key, label, fader.TurnTo, link => fader.Link = link);
         row.Children.Add(fader);
         _instrumentRefresh.Add(() =>
         {
@@ -1225,7 +1228,7 @@ public partial class TrackerWindow : Window
             case "play-song": PlaySong(); break;
             case "play-pattern": PlayPattern(0); break;
             case "play-cursor": PlayPattern(Pattern.CursorRow); break;
-            case "stop": Stop(); break;
+            case "stop": if (!StopLearning()) Stop(); break;
             case "channel-pattern-up": ChangeChannelPattern(+1); break;
             case "channel-pattern-down": ChangeChannelPattern(-1); break;
             case "channel-pattern-new": NewChannelPattern(); break;
@@ -1361,7 +1364,7 @@ public partial class TrackerWindow : Window
             case Key.F7: PlayPattern(Pattern.CursorRow); break;
             case Key.F3: ShowInstrumentPage(false); break;
             case Key.F4: ShowInstrumentPage(true); break;
-            case Key.Escape: Stop(); break;
+            case Key.Escape: if (!StopLearning()) Stop(); break;
             case Key.S when cmd: _ = SaveAsync(e.KeyModifiers.HasFlag(KeyModifiers.Shift)); break;
             case Key.N when cmd: New_OnClick(this, e); break;
             case Key.O when cmd: Load_OnClick(this, e); break;
@@ -1379,6 +1382,7 @@ public partial class TrackerWindow : Window
     private void Panic_OnClick(object? sender, RoutedEventArgs e)
     {
         Stop();
+        ReleaseMidiNotes();
         TryEngine(ChiptuneSynth.Panic);
         SetStatus("All sound stopped.");
         KeepTypingFocus();
@@ -1729,7 +1733,7 @@ public partial class TrackerWindow : Window
         FillRecentMenu();
 
         // On a Mac the menus in the Mac's menu bar while the tracker is in front, not in the window
-        MacMenus.Use(this, MainMenu.Items);
+        MacMenus.Use(this, MainMenu.Items, UpdateMidiMenu);
         if (MacMenus.Mac) MainMenu.IsVisible = false;
     }
 
@@ -1801,7 +1805,12 @@ public partial class TrackerWindow : Window
             $"{alt}+↑ / ↓   the channel plays another pattern at this place      {alt}+N   a pattern of its own",
             "",
             $"{c}+N   new      {c}+O   open      {c}+S   save      {c}+Shift+S   save as      {c}+W   close",
-            "The number boxes: their arrows or the mouse wheel; type a number and Enter keeps it, Esc goes back."
+            "The number boxes: their arrows or the mouse wheel; type a number and Enter keeps it, Esc goes back.",
+            "",
+            "MIDI: a keyboard or pads play the instrument chosen, several notes at once. In edit mode a note goes at the cursor, which moves on;",
+            "the keys of a chord go in the channels beside it, and while the song plays (the pattern shown) at the row playing.",
+            "The right button on a knob or fader of the instrument page links it to a knob or fader of your controller: turn that one, and it follows.",
+            "The MIDI menu: whether velocity sets the volume, the links undone, and the controllers listened to."
         }));
     }
 
