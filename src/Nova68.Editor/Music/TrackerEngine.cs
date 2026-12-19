@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using Nova68.Assembler;
 using Nova68.Core;
@@ -26,6 +27,11 @@ public sealed class TrackerEngine : IDisposable
     private const uint SongAt = 0x0020_0000;
     private const uint CommandAt = 0x0010_0400, LoopAt = 0x0010_0404, ResultAt = 0x0010_0408, PositionAt = 0x0010_040C;
     private const uint CmdPlay = 1, CmdStop = 2;
+
+    // The ROM player's own (rom/music.s): the row it reads at its next tick (m_row), and the flag that has the voices
+    // given their instruments' registers again at it (m_refresh); the timer that ticks it (SYS_TIMER_CTRL)
+    private const uint NextRowAt = 0x1012, RefreshAt = 0x1050;
+    private const uint TimerCtrlAt = 0xFF00_0000 + SystemRegisters.TimerCtrl;
 
     private static TrackerEngine? _shared;
 
@@ -112,8 +118,10 @@ public sealed class TrackerEngine : IDisposable
             if (_output?.Working == true)
             {
                 _output.Push(_machine.Audio.FrameSamples);
-                // Keep three frames queued: the sound card sets the pace
-                while (!_quit && _output.Queued > _machine.Audio.SamplesPerFrame * 3) Thread.Sleep(1);
+                // The next frame made once a frame is left, and what the sound card takes at a time (5 ms on a Mac):
+                // the sound card sets the pace, and a note played is heard a frame or two after (a frame takes 2–3 ms)
+                var least = _machine.Audio.SamplesPerFrame + _output.DeviceFrames;
+                while (!_quit && _output.Queued > least) Thread.Sleep(1);
             }
             else
             {
@@ -208,10 +216,12 @@ public sealed class TrackerEngine : IDisposable
     {
         Do(() =>
         {
+            RekeyVoices(song);
             if (_request is not { } r) return;
             if (_previewSong)
             {
                 if (LivePlaying) LiveInstruments(song);
+                else PreviewInstrument(song, r);
                 return;
             }
             var now = r with { Song = song };
@@ -227,7 +237,7 @@ public sealed class TrackerEngine : IDisposable
             }
             _request = now;
             if (SameLayout(bytes))
-                bytes.CopyTo(_machine.Bus.Ram, SongAt);
+                Rewrite(bytes);
             else if (Where() is var (position, row) && position >= 0)
                 Start(now with { Position = position, Row = row, Loop = false });
         });
@@ -244,6 +254,18 @@ public sealed class TrackerEngine : IDisposable
     }
 
     private int _songLength;
+
+    // The song in memory written anew, of the same layout: if an instrument changed, the notes that sound with it go on
+    // with it as it is now (a knob turned is heard on a note held), as the player gives the voices theirs again
+    private void Rewrite(byte[] bytes)
+    {
+        var insts = (int)BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(0x1C));
+        var size = BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(0x10)) * 256;
+        var changed = insts + size <= bytes.Length
+                      && !bytes.AsSpan(insts, size).SequenceEqual(_machine.Bus.Ram.AsSpan((int)SongAt + insts, size));
+        bytes.CopyTo(_machine.Bus.Ram, SongAt);
+        if (changed) _machine.Bus.Write8(RefreshAt, 1);
+    }
 
     public void Stop()
     {
@@ -273,6 +295,7 @@ public sealed class TrackerEngine : IDisposable
         _previewVoice = -1;
         _voiceOf.Clear();
         _voiceSince.Clear();
+        _keyed.Clear();
     }
 
     public bool IsPlaying => _request is not null && !_previewSong;
@@ -412,7 +435,25 @@ public sealed class TrackerEngine : IDisposable
             _previewSong = true;
             Start(new Request(one, path, 0, 0, false, false));
             _previewSong = _request is not null;
+            _previewOf = (song, instrument);
         });
+    }
+
+    private (TrackerSong Song, int Instrument) _previewOf;            // the instrument the song of one note plays
+
+    // The instrument the note tried out plays changed: its song of one note with it as it is now
+    private void PreviewInstrument(TrackerSong song, Request r)
+    {
+        if (!ReferenceEquals(song, _previewOf.Song) || _previewOf.Instrument > song.Instruments.Count) return;
+        r.Song.Instruments[0] = song.Instruments[_previewOf.Instrument - 1];
+        try
+        {
+            if (Build(r) is var bytes && SameLayout(bytes)) Rewrite(bytes);
+        }
+        catch (Exception e) when (e is NotSupportedException or FormatException or InvalidOperationException or ArgumentException)
+        {
+            Message = e.Message;
+        }
     }
 
     private void PreviewOnVoice(TrackerSong song, string? path, int instrument, int note)
@@ -425,18 +466,43 @@ public sealed class TrackerEngine : IDisposable
     // −1 the instrument's own); false for one of samples, which live in the song
     private bool KeyOn(int voice, TrackerSong song, string? path, int instrument, int note, int volume)
     {
-        var compiled = Nova68.Music.InstrumentCompiler.Compile(ToMusic(song).Instruments[instrument - 1], instrument,
-            Samples(path));
+        var keyed = new Keyed(song, path, instrument, volume);
+        if (!SetVoice(voice, keyed)) return false;
+        _keyed[voice] = keyed;
+        var at = (uint)voice * Audio.VoiceStride;
+        _machine.Audio.Write(at + Audio.VPitch, (uint)note << 16, 4);
+        _machine.Audio.Write(at + Audio.VCmd, Audio.CmdKeyOn, 4);
+        return true;
+    }
+
+    private sealed record Keyed(TrackerSong Song, string? Path, int Instrument, int Volume);
+    private readonly Dictionary<int, Keyed> _keyed = [];                // the voices KeyOn played a note on: with what
+
+    // The instrument's registers on the voice, its volume and pan; false for one of samples
+    private bool SetVoice(int voice, Keyed k)
+    {
+        var compiled = Nova68.Music.InstrumentCompiler.Compile(ToMusic(k.Song).Instruments[k.Instrument - 1], k.Instrument,
+            Samples(k.Path));
         if ((compiled.Flags & Nova68.Music.CompiledInstrument.FlagSample) != 0) return false;
         var at = (uint)voice * Audio.VoiceStride;
         for (var i = 0; i < compiled.Registers.Length; i++)
             _machine.Audio.Write(at + Nova68.Music.CompiledInstrument.FirstRegister + (uint)i * 4, compiled.Registers[i], 4);
-        var level = volume < 0 ? compiled.DefaultVolume : volume;
+        var level = k.Volume < 0 ? compiled.DefaultVolume : k.Volume;
         _machine.Audio.Write(at + Audio.VVolume, Nova68.Music.InstrumentCompiler.Fixed(compiled.Volume * 100 * level / 64.0), 4);
         _machine.Audio.Write(at + Audio.VPan, Nova68.Music.InstrumentCompiler.Fixed(compiled.PanPercent), 4);
-        _machine.Audio.Write(at + Audio.VPitch, (uint)note << 16, 4);
-        _machine.Audio.Write(at + Audio.VCmd, Audio.CmdKeyOn, 4);
         return true;
+    }
+
+    // The song changed: the notes KeyOn plays that still sound, with their instruments as they are now
+    private void RekeyVoices(TrackerSong song)
+    {
+        foreach (var (voice, k) in _keyed.ToList())
+        {
+            if (voice != _previewVoice && !_voiceOf.ContainsValue(voice))
+                _keyed.Remove(voice);
+            else if (ReferenceEquals(k.Song, song) && k.Instrument <= song.Instruments.Count)
+                SetVoice(voice, k);
+        }
     }
 
     // ── Played live (a MIDI keyboard): several notes at once ─────────
@@ -455,8 +521,9 @@ public sealed class TrackerEngine : IDisposable
     /// <summary>
     /// A note played live, as a MIDI keyboard plays it: it sounds until <see cref="LiveRelease"/> of the same
     /// <paramref name="id"/>, beside the others held (eight at once). While nothing else plays they go into a song
-    /// of their own that goes round, each in a channel, a row or two ahead of the one playing, so that they sound
-    /// exactly as in the song (tables, samples and all); while the song plays, each on a voice after its channels.
+    /// of their own that goes round, a row a tick at the song's tempo, each in a channel, in the row the player reads
+    /// next, its tick brought to the frame's start, so that they sound at once and exactly as in the song (tables,
+    /// samples and all); while the song plays, each on a voice after its channels.
     /// <paramref name="volume"/>: 0–64 as the volume column's (the key's velocity), or −1 the instrument's own.
     /// </summary>
     public void LiveNote(TrackerSong song, string? path, int id, int instrument, int note, int volume = -1)
@@ -500,10 +567,11 @@ public sealed class TrackerEngine : IDisposable
     }
 
     // The song of the notes played live: the song's instruments, LiveChannels empty channels of LiveRows rows,
-    // a row a tick, round and round
+    // a row a tick at the song's tempo, round and round
     private void StartLive(TrackerSong song, string? path)
     {
-        _live = new TrackerSong { Title = "Live", Speed = 1, Tempo = 125, Channels = LiveChannels };
+        _live = new TrackerSong { Title = "Live", Speed = 1, Tempo = Math.Clamp(song.Tempo, 32, 255), Channels = LiveChannels };
+        _liveSpeed = Math.Clamp(song.Speed, 1, 31);
         _live.Instruments.AddRange(song.Instruments);
         _live.Patterns[0] = new TrackerPattern(LiveRows);
         Array.Fill(_liveId, -1);
@@ -521,6 +589,8 @@ public sealed class TrackerEngine : IDisposable
         if (_live is null || _request is not { } r) return;
         _live.Instruments.Clear();
         _live.Instruments.AddRange(song.Instruments);
+        _live.Tempo = Math.Clamp(song.Tempo, 32, 255);
+        _liveSpeed = Math.Clamp(song.Speed, 1, 31);
         byte[] bytes;
         try
         {
@@ -531,8 +601,24 @@ public sealed class TrackerEngine : IDisposable
             Message = e.Message;
             return;
         }
-        if (SameLayout(bytes)) bytes.CopyTo(_machine.Bus.Ram, SongAt);
-        else StartLive(song, r.Path);                                  // (another number of instruments)
+        if (SameLayout(bytes)) Rewrite(bytes);
+        else StartLive(song, r.Path);                                  // (another number of instruments, another tempo)
+    }
+
+    private int _liveSpeed = 6;                                         // the song's speed, as the live song's rows are ticks
+
+    // The live song's instruments: their LFOs and echo in time with the song's rows (so many rows a period) given in
+    // the live song's, which are ticks, so that they go as fast as in the song
+    private void LiveTimings(byte[] bytes)
+    {
+        var insts = (int)BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(0x1C));
+        var count = BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(0x10));
+        for (var i = 0; i < count; i++)
+            foreach (var field in new[] { 0x14, 0x16, 0x18 })                  // I_LFO1ROWS, I_LFO2ROWS, I_ECHOROWS
+            {
+                var at = bytes.AsSpan(insts + i * 256 + field, 2);
+                BinaryPrimitives.WriteUInt16BigEndian(at, (ushort)Math.Min(BinaryPrimitives.ReadUInt16BigEndian(at) * _liveSpeed, ushort.MaxValue));
+            }
     }
 
     // A channel for a note: one not held, the one let go longest ago (so that a release goes on), else the oldest held
@@ -549,19 +635,22 @@ public sealed class TrackerEngine : IDisposable
     }
 
     // A cell into the live song, in memory where the player reads it and in the song (so that a rebuild keeps it):
-    // two rows ahead of the one playing (the one after may be under way), its first row before it starts; a note
-    // let go goes after the one it lets go of if that has not played yet
+    // in the row the player reads at its next tick, which is then brought to the start of the frame to come (its first
+    // row before it starts); a note let go goes after the one it lets go of if that has not been read yet
     private void WriteLive(int channel, Cell cell)
     {
-        var pos = _machine.Bus.Read32(PositionAt);
-        var playing = pos != uint.MaxValue && _machine.Bus.Read32(CommandAt) == 0;
-        var now = playing ? (int)(pos & 0xFFFF) % LiveRows : -1;
-        var row = (now + (playing ? 2 : 1) + LiveRows) % LiveRows;
-        int Ahead(int r) => (r - now + LiveRows) % LiveRows;
-        if (_liveRow[channel] >= 0 && Ahead(_liveRow[channel]) >= Ahead(row)) row = (_liveRow[channel] + 1) % LiveRows;
+        var playing = _machine.Bus.Read32(PositionAt) != uint.MaxValue && _machine.Bus.Read32(CommandAt) == 0;
+        var next = playing ? _machine.Bus.Read16(NextRowAt) % LiveRows : 0;
+        int Ahead(int r) => (r - next + LiveRows) % LiveRows;
+        var row = next;
+        if (_liveRow[channel] >= 0 && Ahead(_liveRow[channel]) < LiveRows / 2) row = (_liveRow[channel] + 1) % LiveRows;
         _liveRow[channel] = row;
         PutLive(row, channel, cell);
-        _liveWritten.Add((row, channel, _frame + 6));
+        // cleared once read: so many ticks on, in frames, and two more
+        _liveWritten.Add((row, channel, _frame + (Ahead(row) + 1) * (150 + _live!.Tempo - 1) / _live.Tempo + 2));
+        if (!playing) return;
+        _machine.Bus.Write32(TimerCtrlAt, 0);
+        _machine.Bus.Write32(TimerCtrlAt, SystemTimer.CtrlRun | SystemTimer.CtrlSync | SystemTimer.CtrlNow);
     }
 
     private void PutLive(int row, int channel, Cell cell)
@@ -677,6 +766,7 @@ public sealed class TrackerEngine : IDisposable
         var warnings = new List<string>();
         var bytes = Nova68.Music.SongWriter.Write(song, Samples(r.Path), warnings);
         Message = warnings.FirstOrDefault();
+        if (ReferenceEquals(r.Song, _live)) LiveTimings(bytes);
         return bytes;
     }
 

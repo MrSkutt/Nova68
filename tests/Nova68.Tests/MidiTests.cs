@@ -113,6 +113,59 @@ public class MidiTests
         Assert.Equal(0.5, (double)probe.Reg(1, Audio.VVolume) / probe.Reg(0, Audio.VVolume), 2);
     }
 
+    // The live song's voice that sounds the note (a channel of eight, the one let go of longest ago)
+    private static int VoiceOf(TrackerEngineProbe p, int note) =>
+        Enumerable.Range(0, 8).Single(v => Pitch(p, v) == note && Stage(p, v) != Idle);
+
+    [Fact]
+    public void A_note_played_live_is_heard_in_the_frame_after_and_a_knob_turned_on_it_while_held()
+    {
+        using var probe = new TrackerEngineProbe();
+        var e = probe.Engine;
+        var song = Song();
+        song.Instruments[0].Filter = "Low";
+        song.Instruments[0].Cutoff = 1000;
+        e.LiveNote(song, null, 1, 1, 48);                                     // (the live song starts)
+        Frames(e, 10);
+        for (var wait = 0; wait < 12; wait++)                                  // wherever the tick is between frames:
+        {
+            e.LiveNote(song, null, 2, 1, 60 + wait);
+            e.Step();                                                          // heard from the frame's start
+            Assert.InRange(Stage(probe, VoiceOf(probe, 60 + wait)), 1, Sustain);
+            e.LiveRelease(2);
+            Frames(e, 1 + wait % 4);
+        }
+        song.Instruments[0].Cutoff = 2500;                                     // a knob turned: the note held changes
+        e.Update(song);
+        Frames(e, 2);
+        var held = VoiceOf(probe, 48);
+        Assert.Equal(2500, (int)(probe.Reg(held, Audio.VCutoff) >> 16));
+        Assert.Equal(Sustain, Stage(probe, held));
+    }
+
+    [Fact]
+    public void A_key_let_go_a_few_ticks_after_it_was_pressed_is_let_go()
+    {
+        using var probe = new TrackerEngineProbe();
+        var e = probe.Engine;
+        var song = Song();
+        e.LiveNote(song, null, 1, 1, 48);
+        Frames(e, 10);
+        e.LiveRelease(1);
+        Frames(e, 10);
+        for (var after = 1; after <= 6; after++)                               // pressed, let go so many frames after
+        {
+            e.LiveNote(song, null, 1, 1, 60 + after);
+            Frames(e, after);
+            var voice = VoiceOf(probe, 60 + after);
+            e.LiveRelease(1);
+            Frames(e, 3);
+            Assert.Equal(Release, Stage(probe, voice));
+            Frames(e, 120);
+            Assert.Equal(Idle, Stage(probe, voice));                           // and not played again as it goes round
+        }
+    }
+
     [Fact]
     public void While_the_song_plays_notes_played_live_go_to_voices_after_its_channels()
     {
@@ -126,12 +179,17 @@ public class MidiTests
         e.LiveNote(song, null, 2, 1, 74);
         Frames(e, 2);
         Assert.Equal((70, 74), (Pitch(probe, 4), Pitch(probe, 5)));
+        var volume = (double)probe.Reg(5, Audio.VVolume);
         Assert.Equal(60, Pitch(probe, 0));                                     // the song's own C-4 goes on
         e.LiveRelease(1);
         Frames(e, 2);
         Assert.Equal(Release, Stage(probe, 4));
         Assert.Equal(Sustain, Stage(probe, 5));
         Assert.True(e.IsPlaying);
+        song.Instruments[0].Volume = 0.25;                                     // a knob turned: heard on the one held
+        e.Update(song);
+        Frames(e, 1);
+        Assert.Equal(0.5, (double)probe.Reg(5, Audio.VVolume) / volume, 2);
     }
 
     [Fact]

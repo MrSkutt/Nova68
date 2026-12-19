@@ -94,6 +94,67 @@ public class TrackerEngineTests
         Assert.True(e.Level(0) < 0.01);
     }
 
+    private static double Hz(TrackerEngineProbe e, int voice) => e.Reg(voice, Audio.VCutoff) / 65536.0;
+
+    // A filtered instrument with a table that sets the wave on its first step only
+    private static TrackerSong Filtered()
+    {
+        var song = Song();
+        var inst = song.Instruments[0];
+        inst.Filter = "Low";
+        inst.Cutoff = 1000;
+        return song;
+    }
+
+    [Fact]
+    public void A_knob_turned_is_heard_on_the_notes_that_sound_with_it_while_the_song_plays()
+    {
+        using var probe = new TrackerEngineProbe();
+        var e = probe.Engine;
+        var song = Filtered();
+        song.Patterns[0][2, 0] = TrackerCell.Empty;               // C-4 held
+        e.Play(song, null, 0, 0, patternOnly: true);
+        StepUntil(e, () => e.Where().Row >= 1);
+        Assert.Equal(1000, Hz(probe, 0));
+        song.Instruments[0].Cutoff = 4000;                        // turned: on the note held, not only the next
+        song.Instruments[0].Pan = 50;
+        e.Update(song);
+        e.Step();
+        e.Step();
+        Assert.Equal(4000, Hz(probe, 0));
+        Assert.Equal(50, (int)probe.Reg(0, Audio.VPan) / 65536.0);
+        Assert.Equal(60, Pitch(probe, 0));                        // the same note, not struck again
+        Assert.Equal(3, (int)(probe.Reg(0, Audio.VCmd) >> 8));      // (sustaining)
+    }
+
+    [Fact]
+    public void A_knob_turned_is_heard_on_a_note_tried_out_and_on_one_beside_the_song()
+    {
+        using var probe = new TrackerEngineProbe();
+        var e = probe.Engine;
+        var song = Filtered();
+        e.Preview(song, null, 1, 69);                             // nothing plays: a song of one note
+        for (var i = 0; i < 4; i++) e.Step();
+        Assert.Equal(1000, Hz(probe, 0));
+        song.Instruments[0].Cutoff = 3000;
+        e.Update(song);
+        e.Step();
+        e.Step();
+        Assert.Equal(3000, Hz(probe, 0));
+        e.PreviewRelease();
+        for (var i = 0; i < 3; i++) e.Step();
+
+        e.Play(song, null, 1, 0, patternOnly: true);              // the song plays: on the voice after its channels
+        StepUntil(e, () => e.IsPlaying && e.Where().Row >= 0);
+        e.Preview(song, null, 1, 72);
+        e.Step();
+        Assert.Equal(72, Pitch(probe, 4));
+        song.Instruments[0].Cutoff = 500;
+        e.Update(song);
+        e.Step();
+        Assert.Equal(500, Hz(probe, 4));
+    }
+
     [Fact]
     public void A_song_is_rendered_once_with_its_tail()
     {
