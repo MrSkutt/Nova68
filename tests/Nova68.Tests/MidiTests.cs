@@ -28,6 +28,7 @@ public class MidiTests
         Assert.Empty(Parse(60, 100));                                          // data with no status before it
         var m = new MidiMessage("Keys", 0x91, 60, 0);
         Assert.True(m.IsNoteOff && !m.IsNoteOn && m.Channel == 1);             // a note on of velocity 0 lets go
+        Assert.True(new MidiMessage("Keys", 0xC0, 4, 0) is { IsProgram: true, IsControl: false });   // a sound chosen
     }
 
     [Fact]
@@ -200,12 +201,12 @@ public class MidiTests
         Frames(e, 3);
         Assert.Equal(0, e.VoiceWithInstrument(1));
         e.LiveNote(song, null, 5, 1, 76);                                      // … and a key played beside it before it
-        Frames(e, 1);
-        Assert.Equal(4, e.VoiceWithInstrument(1));
+        Frames(e, 1);                                                          // (after the metronome's channel, 4)
+        Assert.Equal(5, e.VoiceWithInstrument(1));
     }
 
     [Fact]
-    public void While_the_song_plays_notes_played_live_go_to_voices_after_its_channels()
+    public void While_the_song_plays_notes_played_live_go_to_voices_after_its_channels_and_the_metronomes()
     {
         using var probe = new TrackerEngineProbe();
         var e = probe.Engine;
@@ -216,18 +217,18 @@ public class MidiTests
         e.LiveNote(song, null, 1, 1, 70);
         e.LiveNote(song, null, 2, 1, 74);
         Frames(e, 2);
-        Assert.Equal((70, 74), (Pitch(probe, 4), Pitch(probe, 5)));
-        var volume = (double)probe.Reg(5, Audio.VVolume);
+        Assert.Equal((70, 74), (Pitch(probe, 5), Pitch(probe, 6)));             // (4: the metronome's channel)
+        var volume = (double)probe.Reg(6, Audio.VVolume);
         Assert.Equal(60, Pitch(probe, 0));                                     // the song's own C-4 goes on
         e.LiveRelease(1);
         Frames(e, 2);
-        Assert.Equal(Release, Stage(probe, 4));
-        Assert.Equal(Sustain, Stage(probe, 5));
+        Assert.Equal(Release, Stage(probe, 5));
+        Assert.Equal(Sustain, Stage(probe, 6));
         Assert.True(e.IsPlaying);
         song.Instruments[0].Volume = 0.25;                                     // a knob turned: heard on the one held
         e.Update(song);
         Frames(e, 1);
-        Assert.Equal(0.5, (double)probe.Reg(5, Audio.VVolume) / volume, 2);
+        Assert.Equal(0.5, (double)probe.Reg(6, Audio.VVolume) / volume, 2);
     }
 
     // A pattern of four channels for MidiWriting: what is written in it, a channel of another instrument's

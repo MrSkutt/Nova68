@@ -7,7 +7,8 @@ namespace Nova68.Editor.Music;
 
 // MIDI: the notes of a keyboard or of pads played with the instrument chosen, several at once, and in edit mode
 // written into the pattern (MidiWriting); the knobs and faders of the instrument page linked to a controller's
-// (the right button on one: Link to a MIDI Control…, then a knob turned on the controller).
+// (the right button on one: Link to a MIDI Control…, then a knob turned on the controller). A program change
+// chooses the instrument of its number; two buttons of the controller may be linked to the next and the one before.
 public partial class TrackerWindow
 {
     private MidiInput? _midi;
@@ -18,7 +19,10 @@ public partial class TrackerWindow
     private bool _midiVelocity = true;
     private string? _learning;                              // the knob waiting for a MIDI control to be linked to it
 
-    private sealed record MidiTarget(string Label, Action<double> Turn, Action<string?> ShowLink);
+    // What a MIDI control turns: a knob or fader (to the control's value), or a button's (pressed: a value above 0)
+    private sealed record MidiTarget(string Label, Action<double> Turn, Action<string?> ShowLink, bool Button = false);
+
+    private const string NextInstrument = "instrument+", InstrumentBefore = "instrument-";
 
     private void StartMidi()
     {
@@ -29,6 +33,8 @@ public partial class TrackerWindow
         _midiWriting.NoteOffs = settings.MidiNoteOffs;
         foreach (var item in MenuMidiChord.Items.OfType<MenuItem>())
             item.Click += (_, _) => ChordChannels(int.Parse((string)item.Tag!));
+        MidiButton(MenuMidiNextInstrument, NextInstrument, "the next instrument", () => StepInstrument(1));
+        MidiButton(MenuMidiInstrumentBefore, InstrumentBefore, "the instrument before", () => StepInstrument(-1));
         ShowMidiLinks();
         MidiMenu.SubmenuOpened += (_, _) => UpdateMidiMenu();
         _midi = MidiInput.Shared;
@@ -49,6 +55,7 @@ public partial class TrackerWindow
     {
         if (m.IsNoteOn) MidiNoteOn(m.Data1, m.Data2);
         else if (m.IsNoteOff) MidiNoteOff(m.Data1);
+        else if (m.IsProgram) ChooseInstrument(m.Data1 + 1, $" (program {m.Data1 + 1} from {m.Port})");
         else if (m.IsControl)
         {
             if (m.Data1 is 120 or 123) ReleaseMidiNotes();                  // all sound off, all notes off
@@ -68,6 +75,7 @@ public partial class TrackerWindow
         TryEngine(() => ChiptuneSynth.TrackLiveNote(_song, Pattern.Instrument, note, volume, note));
         _piano?.Show(note, true);
         if (!Pattern.EditMode || InstrumentPage.IsVisible) return;
+        if (ChiptuneSynth.CountingIn) return;                  // (heard; a key struck in its last row goes at the start)
         var instrument = Pattern.Instrument;
         var place = _midiWriting.Press(note, Environment.TickCount64, Pattern.CursorRow, Pattern.CursorChannel,
             Pattern.PlayRow, _song.Channels, c => Pattern.ChannelFreeFor(c, instrument), Pattern.SoundsAt);
@@ -112,6 +120,35 @@ public partial class TrackerWindow
         foreach (var note in _midiHeld.ToList()) MidiNoteOff(note);
     }
 
+    // ── The instrument chosen from the controller ────────────────────
+
+    // A program change, or a button linked: the instrument of number n (from 1), if the song has it
+    private void ChooseInstrument(int n, string how = "")
+    {
+        if (n < 1 || n > _song.Instruments.Count)
+        {
+            SetStatus($"No instrument {n:X2}{how}: the song has {_song.Instruments.Count}");
+            return;
+        }
+        InstrumentList.SelectedIndex = n - 1;
+        SetStatus($"Instrument {n:X2} {_song.Instruments[n - 1].Name}{how}");
+    }
+
+    private void StepInstrument(int by)
+    {
+        var count = _song.Instruments.Count;
+        if (count > 0) ChooseInstrument((Pattern.Instrument - 1 + by + count) % count + 1);
+    }
+
+    // A menu item of the MIDI menu that links a button of the controller to what it does, its link shown in its header
+    private void MidiButton(MenuItem item, string key, string label, Action press)
+    {
+        var header = (string)item.Header!;
+        _midiTargets[key] = new MidiTarget(label, v => { if (v > 0) press(); },
+            link => item.Header = link is null ? header : $"{header.TrimEnd('…')} ({link})", Button: true);
+        item.Click += (_, _) => StartLearning(key);
+    }
+
     // ── Knobs linked to a controller's ───────────────────────────────
 
     // A knob or fader of the instrument page that a MIDI control can turn: its menu on the right button
@@ -142,7 +179,10 @@ public partial class TrackerWindow
             return;
         }
         _learning = key;
-        SetStatus($"Turn the knob on your controller that is to turn {_midiTargets[key].Label} (Esc: not)");
+        var target = _midiTargets[key];
+        SetStatus(target.Button
+            ? $"Press the button on your controller that is to choose {target.Label} (Esc: not)"
+            : $"Turn the knob on your controller that is to turn {target.Label} (Esc: not)");
     }
 
     // Esc while a knob waits for its control: it does not wait any more (true if it waited)
@@ -164,6 +204,11 @@ public partial class TrackerWindow
         SaveMidiSettings();
         ShowMidiLinks();
         var target = _midiTargets[key];
+        if (target.Button)
+        {
+            SetStatus($"{Describe(link)} chooses {target.Label}");
+            return;
+        }
         SetStatus($"{target.Label} is turned by {Describe(link)}");
         target.Turn(m.Data2 / 127.0);
     }
@@ -231,6 +276,6 @@ public partial class TrackerWindow
         _links.Clear();
         SaveMidiSettings();
         ShowMidiLinks();
-        SetStatus("No knob is linked to a MIDI control now");
+        SetStatus("No knob or button is linked to a MIDI control now");
     }
 }

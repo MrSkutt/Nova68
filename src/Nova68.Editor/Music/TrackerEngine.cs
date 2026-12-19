@@ -59,7 +59,11 @@ public sealed class TrackerEngine : IDisposable
     private bool _previewSong;
     private long _frame;
 
-    private sealed record Request(TrackerSong Song, string? Path, int Position, int Row, bool PatternOnly, bool Loop);
+    // A song to play: with the metronome's channel after its own when Clicks (it clicks if On), a bar of it first if CountIn
+    private sealed record Request(TrackerSong Song, string? Path, int Position, int Row, bool PatternOnly, bool Loop,
+        Metronome? Clicks = null, bool CountIn = false);
+
+    private Metronome _metronome = new(Metronome.Sounds[0], false);
 
     /// <summary>What went wrong last (a song that cannot be played, a missing sample), or null.</summary>
     public string? Message { get; private set; }
@@ -174,22 +178,59 @@ public sealed class TrackerEngine : IDisposable
             _stopping = _previewSong = false;
             return;
         }
-        // The part from the middle has ended: on from the start, round and round
-        Start(r with { Position = r.PatternOnly ? r.Position : 0, Row = 0, Loop = true });
+        // The part from the middle has ended (or the count-in and the song): on from the start, round and round
+        Start(r with { Position = r.PatternOnly ? r.Position : 0, Row = 0, Loop = true, CountIn = false });
     }
 
     // ── Playing ──────────────────────────────────────────────────────
 
-    /// <summary>Plays the song from a place: the whole song round and round, or one place in the order list.</summary>
-    public void Play(TrackerSong song, string? path, int position, int row, bool patternOnly)
+    /// <summary>Plays the song from a place: the whole song round and round, or one place in the order list; first a bar
+    /// of the metronome alone if <paramref name="countIn"/>.</summary>
+    public void Play(TrackerSong song, string? path, int position, int row, bool patternOnly, bool countIn = false)
     {
+        Metronome metronome;
+        lock (_gate)
+        {
+            _playsAsked++;
+            _countInAsked = countIn;
+            metronome = _metronome;
+        }
         var r = new Request(song, path, Math.Clamp(position, 0, song.Order.Count - 1), Math.Max(0, row), patternOnly,
-            Loop: row == 0 && (patternOnly || position == 0));
+            Loop: !countIn && row == 0 && (patternOnly || position == 0), metronome, countIn);
         Do(() =>
         {
+            _playsAsked--;
             _previewSong = false;
             Start(r);
         });
+    }
+
+    private int _playsAsked;            // plays asked for and not started yet (at the next frame): the song plays already
+    private bool _countInAsked;
+
+    /// <summary>The metronome: its sound, and whether it clicks while the song plays (heard at once if it does).</summary>
+    public void SetMetronome(Metronome metronome)
+    {
+        lock (_gate) _metronome = metronome;
+        Do(() =>
+        {
+            if (_request is { Clicks: not null } r && !_previewSong && r.Clicks != metronome) Apply(r with { Clicks = metronome });
+        });
+    }
+
+    /// <summary>Whether the count-in plays: a bar of the metronome before the song (its last row not: from then on
+    /// <see cref="Where"/> says the place it starts from, where a key struck a little early goes).</summary>
+    public bool CountingIn
+    {
+        get
+        {
+            lock (_gate)
+            {
+                if (_playsAsked > 0) return _countInAsked;
+                return _request is { CountIn: true } && !_previewSong
+                       && (_where < 0 || (_where >> 16 == 0 && (_where & 0xFFFF) < Metronome.BarRows - 1));
+            }
+        }
     }
 
     private void Start(Request r)
@@ -228,23 +269,28 @@ public sealed class TrackerEngine : IDisposable
                 else PreviewInstrument(song, r);
                 return;
             }
-            var now = r with { Song = song };
-            byte[] bytes;
-            try
-            {
-                bytes = Build(now);
-            }
-            catch (Exception e) when (e is NotSupportedException or FormatException or InvalidOperationException or ArgumentException)
-            {
-                Message = e.Message;
-                return;
-            }
-            _request = now;
-            if (SameLayout(bytes))
-                Rewrite(bytes);
-            else if (Where() is var (position, row) && position >= 0)
-                Start(now with { Position = position, Row = row, Loop = false });
+            Apply(r with { Song = song });
         });
+    }
+
+    // The song playing as it is now: written into the one in memory, or played again from where it is
+    private void Apply(Request now)
+    {
+        byte[] bytes;
+        try
+        {
+            bytes = Build(now);
+        }
+        catch (Exception e) when (e is NotSupportedException or FormatException or InvalidOperationException or ArgumentException)
+        {
+            Message = e.Message;
+            return;
+        }
+        _request = now;
+        if (SameLayout(bytes))
+            Rewrite(bytes);
+        else if (Where() is var (position, row) && position >= 0)
+            Start(now with { Position = position, Row = row, Loop = false, CountIn = false });
     }
 
     // The same size and header (counts and offsets) as the song in memory: only cells and instruments differ
@@ -302,7 +348,14 @@ public sealed class TrackerEngine : IDisposable
         _keyed.Clear();
     }
 
-    public bool IsPlaying => _request is not null && !_previewSong;
+    /// <summary>Whether the song plays, or is to from the next frame (asked to play).</summary>
+    public bool IsPlaying
+    {
+        get
+        {
+            lock (_gate) return _playsAsked > 0 || (_request is not null && !_previewSong);
+        }
+    }
 
     /// <summary>Where in the song it plays: the place in the order list and the row, or (−1, −1).</summary>
     public (int Position, int Row) Where()
@@ -311,6 +364,11 @@ public sealed class TrackerEngine : IDisposable
         {
             if (_request is not { } r || _previewSong || _where < 0) return (-1, -1);
             int position = _where >> 16, row = _where & 0xFFFF;
+            if (r.CountIn)
+            {
+                if (position == 0) return row < Metronome.BarRows - 1 ? (-1, -1) : (r.Position, r.Row);
+                position--;
+            }
             if (r.PatternOnly) return (r.Position, position == 0 ? row + r.Row : row);
             return (position + r.Position, position == 0 ? row + r.Row : row);
         }
@@ -407,6 +465,7 @@ public sealed class TrackerEngine : IDisposable
         lock (_gate)
         {
             _actions.Clear();
+            _playsAsked = 0;
             _machine.Bus.Write32(CommandAt, CmdStop);
             _machine.RunFrame();
             _machine.RunFrame();
@@ -502,7 +561,7 @@ public sealed class TrackerEngine : IDisposable
 
     private void PreviewOnVoice(TrackerSong song, string? path, int instrument, int note)
     {
-        var voice = Math.Clamp(song.Channels, 0, Audio.Voices - 1);
+        var voice = FirstVoiceAfter(song);
         if (KeyOn(voice, song, path, instrument, note, -1)) _previewVoice = voice;
     }
 
@@ -725,10 +784,14 @@ public sealed class TrackerEngine : IDisposable
         }
     }
 
+    // The first voice after the channels of the song playing, the metronome's among them
+    private int FirstVoiceAfter(TrackerSong song) =>
+        Math.Clamp(song.Channels + (_request is { Clicks: not null } && !_previewSong ? 1 : 0), 0, Audio.Voices - 1);
+
     // While the song plays: the note on a voice after its channels, one not in use (else the oldest)
     private void NoteOnVoice(TrackerSong song, string? path, int id, int instrument, int note, int volume)
     {
-        var first = Math.Clamp(song.Channels, 0, Audio.Voices - 1);
+        var first = FirstVoiceAfter(song);
         var voice = -1;
         for (var v = first; v < Audio.Voices && voice < 0; v++)
             if (!_voiceOf.ContainsValue(v) && v != _previewVoice) voice = v;
@@ -804,6 +867,7 @@ public sealed class TrackerEngine : IDisposable
                     for (var y = 0; y < composed.GetLength(0); y++) composed[y, c] = Cell.Empty;
             patterns.Add(composed);
         }
+        if (r.Clicks is { } metronome && song.Channels < Song.MaxChannels) AddMetronome(song, r, metronome, patterns);
         song.Patterns = patterns;
         song.Order = Enumerable.Range(0, patterns.Count).ToList();
         song.ChannelOrder = [];
@@ -812,6 +876,30 @@ public sealed class TrackerEngine : IDisposable
         Message = warnings.FirstOrDefault();
         if (ReferenceEquals(r.Song, _live)) LiveTimings(bytes);
         return bytes;
+    }
+
+    // The metronome's channel after the song's, its two instruments after the song's: a note on every beat if it is on
+    // (as the rows are counted in the pattern, the first from the row it starts from), a bar of it first for a count-in
+    private static void AddMetronome(Song song, Request r, Metronome metronome, List<Cell[,]> patterns)
+    {
+        var channel = song.Channels++;
+        var (beat, bar) = metronome.Instruments();
+        song.Instruments.Add(beat.Instrument);
+        song.Instruments.Add(bar.Instrument);
+        int beatNumber = song.Instruments.Count - 1, barNumber = song.Instruments.Count;
+        Cell Click(int row) => row % Metronome.BarRows == 0 ? new Cell(bar.Note, barNumber, '\0', 0, Cell.NoVolume, '\0', 0)
+            : row % Metronome.RowsPerBeat == 0 ? new Cell(beat.Note, beatNumber, '\0', 0, Cell.NoVolume, '\0', 0)
+            : Cell.Empty;
+        for (var p = 0; p < patterns.Count; p++)
+        {
+            var from = p == 0 ? r.Row : 0;
+            for (var y = 0; y < patterns[p].GetLength(0); y++) patterns[p][y, channel] = metronome.On ? Click(from + y) : Cell.Empty;
+        }
+        if (!r.CountIn) return;
+        var countIn = new Cell[Metronome.BarRows, Song.MaxChannels];
+        for (var y = 0; y < Metronome.BarRows; y++)
+            for (var c = 0; c < Song.MaxChannels; c++) countIn[y, c] = c == channel ? Click(y) : Cell.Empty;
+        patterns.Insert(0, countIn);
     }
 
     public void Dispose()

@@ -160,6 +160,7 @@ public partial class TrackerWindow : Window
         BuildMenu();
         BuildInstrumentPanel();
         StartMidi();
+        StartMetronome();
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Bubble);
         Closing += OnClosing;
         Closed += (_, _) =>
@@ -1173,16 +1174,20 @@ public partial class TrackerWindow : Window
     private void PlaySong()
     {
         ApplyMutes();
-        if (TryEngine(() => ChiptuneSynth.TrackPlay(_song, _orderPos, 0, loop: true)))
+        var countIn = CountInNow();
+        if (TryEngine(() => ChiptuneSynth.TrackPlay(_song, _orderPos, 0, loop: true, countIn)))
             _playMode = PlayMode.Song;
+        if (countIn) SetStatus("Count-in: a bar of the metronome, then the song");
         KeepTypingFocus();
     }
 
     private void PlayPattern(int row)
     {
         ApplyMutes();
-        if (TryEngine(() => ChiptuneSynth.TrackPlayPattern(_song, Pattern.PatternIndex, row, PositionToPlay)))
+        var countIn = CountInNow();
+        if (TryEngine(() => ChiptuneSynth.TrackPlayPattern(_song, Pattern.PatternIndex, row, PositionToPlay, countIn)))
             _playMode = PlayMode.Pattern;
+        if (countIn) SetStatus("Count-in: a bar of the metronome, then the pattern");
         KeepTypingFocus();
     }
 
@@ -1209,9 +1214,9 @@ public partial class TrackerWindow : Window
         bool follow = FollowCheck.IsChecked == true;
         if (_playMode == PlayMode.Song)
         {
-            int pos = ChiptuneSynth.TrackPosition;
-            if (follow && pos != _orderPos && pos < _song.Order.Count) SelectOrder(pos);
-            bool showing = pos < _song.Order.Count && _song.Order[pos] == Pattern.PatternIndex;
+            int pos = ChiptuneSynth.TrackPosition;                  // (−1 until the player has started)
+            if (follow && pos >= 0 && pos != _orderPos && pos < _song.Order.Count) SelectOrder(pos);
+            bool showing = pos >= 0 && pos < _song.Order.Count && _song.Order[pos] == Pattern.PatternIndex;
             Pattern.PlayRow = showing ? row : -1;
         }
         else
@@ -1812,8 +1817,10 @@ public partial class TrackerWindow : Window
             "(the pattern shown) at the row playing, and a key let go is a note-off (===) there; a chord lets go of the notes of the one before it",
             "that it has not (===).",
             "The right button on a knob or fader of the instrument page links it to a knob or fader of your controller: turn that one, and it follows.",
-            "The MIDI menu: whether velocity sets the volume, how many channels a chord takes, whether letting go writes a note-off, the links undone,",
-            "and the controllers listened to."
+            "The MIDI menu: whether velocity sets the volume, how many channels a chord takes, whether letting go writes a note-off, buttons that",
+            "choose the next instrument and the one before (a program change chooses the instrument of its number), the links undone, the controllers.",
+            "Song → Metronome (or the toolbar's box): a sound on every beat while the song plays, Metronome Sound its sound; Count In a Bar When",
+            "Recording: in edit mode, a bar of it before the song."
         }));
     }
 

@@ -27,6 +27,9 @@ public sealed class Settings
     public List<MidiLink> MidiLinks { get; set; } = [];         // … the knobs a MIDI controller's turn …
     public int MidiChordChannels { get; set; }                  // … how many channels a chord takes (0: all free) …
     public bool MidiNoteOffs { get; set; } = true;              // … and whether a key let go while the song plays writes a note-off
+    public bool Metronome { get; set; }                         // the tracker's metronome: on while the song plays …
+    public string MetronomeSound { get; set; } = "Click";       // … its sound …
+    public bool CountIn { get; set; }                           // … and a bar of it before a recording (edit mode)
 
     // NOVA68_SETTINGS: another file (a second editor, pictures of it made for the manual), else the user's own
     private static string FilePath =>
@@ -56,6 +59,9 @@ public sealed class Settings
         MidiLinks = now.MidiLinks;
         MidiChordChannels = now.MidiChordChannels;
         MidiNoteOffs = now.MidiNoteOffs;
+        Metronome = now.Metronome;
+        MetronomeSound = now.MetronomeSound;
+        CountIn = now.CountIn;
         Save();
     }
 

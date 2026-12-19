@@ -34,6 +34,8 @@ public class TrackerEngineTests
         using var probe = new TrackerEngineProbe();
         var e = probe.Engine;
         e.Play(Song(), null, 0, 0, patternOnly: false);
+        Assert.True(e.IsPlaying);                                // at once, before the frame it starts in (the window follows)
+        Assert.Equal((-1, -1), e.Where());
         StepUntil(e, () => e.Where().Position == 0);
         Assert.True(e.IsPlaying);
         Assert.Equal(60, Pitch(probe, 0));                       // C-4 on voice 0
@@ -144,15 +146,15 @@ public class TrackerEngineTests
         e.PreviewRelease();
         for (var i = 0; i < 3; i++) e.Step();
 
-        e.Play(song, null, 1, 0, patternOnly: true);              // the song plays: on the voice after its channels
-        StepUntil(e, () => e.IsPlaying && e.Where().Row >= 0);
+        e.Play(song, null, 1, 0, patternOnly: true);              // the song plays: on the voice after its channels'
+        StepUntil(e, () => e.IsPlaying && e.Where().Row >= 0);    // and the metronome's (4)
         e.Preview(song, null, 1, 72);
         e.Step();
-        Assert.Equal(72, Pitch(probe, 4));
+        Assert.Equal(72, Pitch(probe, 5));
         song.Instruments[0].Cutoff = 500;
         e.Update(song);
         e.Step();
-        Assert.Equal(500, Hz(probe, 4));
+        Assert.Equal(500, Hz(probe, 5));
     }
 
     [Fact]

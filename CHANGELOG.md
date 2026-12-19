@@ -9,6 +9,19 @@
 - Several notes at once: the engine plays notes live (`TrackerEngine.LiveNote`, `LiveRelease`) in a song of their own that goes round, eight channels of a row a tick at the song's tempo (LFOs and echo in time with its rows as fast as in it), each note written into the song in memory in the row the player reads next, its tick brought to the start of the frame to come, and cleared once played, so that they sound as the ROM plays them, tables and samples too; while the song plays, on voices after its channels. `SongWriter.EncodeCell`.
 - Heard sooner: on a Mac a note played is heard about 65 ms after the key, not about 160 (by what is queued: the frame to come, the queue, the sound card's buffers). The note is read at once, not a tick or two later; the tracker's sound keeps a frame and the sound card's 5 ms queued, not three or four frames, and on a Mac the sound card is asked for buffers of 5 ms (SDL's are 20 ms, three of them; `AudioOutput.DeviceFrames`), which programs in the machine window are heard sooner by too.
 
+- Instruments chosen from the controller: a program change chooses the instrument of its number (program 1 the first), and *MIDI → Next Instrument Button…* and *Instrument Before Button…* link a button of it (the next one pressed: a controller, its press a value above 0) to the next instrument and the one before, round the list (kept with the knobs' links).
+
+### The tracker's metronome
+
+- *Song → Metronome* (or the toolbar's *Metronome*): a sound on every beat while the song plays, a beat four rows as the pattern marks them and the first of a bar of sixteen a sound of its own; *Metronome Sound*: Click, Wood, Beep, Hi-Hat or Cowbell. The ROM's player plays it in a channel after the song's (`Metronome`, `TrackerEngine.SetMetronome`), so it keeps the song's time exactly, its speed changes too; turned on or off while the song plays it comes in without the song starting again; it is never part of the song, its file or a WAV made of it. Notes played beside the song go on the voices after it.
+- *Song → Count In a Bar When Recording*: in edit mode a bar of the metronome before the song or pattern plays (`TrackerEngine.CountingIn`); a key struck in it is heard, not written, but in its last row it goes at the start (a key struck a little early).
+- Kept in the settings (`Metronome`, `MetronomeSound`, `CountIn`).
+
+### Fixed in the tracker
+
+- *Play song* (and *Play pattern*) was not followed, often: the window asked whether the song played before the tracker's sound had started it (at its next frame), and from then on did not look. A play asked for counts as playing (`TrackerEngine.IsPlaying`).
+- Del on a note takes its volume with it (it was left, a volume change of the note before).
+
 ### A knob turned is heard on the notes that sound
 
 - In the tracker, an instrument changed (a knob or fader of the instrument page, by hand or by MIDI) is heard at once on the notes that sound with it, held or playing in the song, not only from the next note on. The ROM's player (0.15) gives the voices their instruments' registers again at its next tick when the host has written them anew (`m_refresh`), as at a note, the table's wave, pulse width and osc 2 pitch kept where its steps set them; a note tried out and the notes beside the song get theirs from the engine.

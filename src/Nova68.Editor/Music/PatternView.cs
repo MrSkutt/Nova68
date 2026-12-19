@@ -776,7 +776,7 @@ public class PatternView : Control
         var c = Cell;
         Cell = CursorColumn switch
         {
-            ColNote => c.WithNote(TrackerCell.NoNote, 0),
+            ColNote => c.WithNote(TrackerCell.NoNote, 0).WithVolume(TrackerCell.NoVolume),     // the note with its volume
             ColInstHi or ColInstLo => c.WithNote(c.Note, 0),
             ColVolHi or ColVolLo => c.WithVolume(TrackerCell.NoVolume),
             ColEffect2 or ColParam2Hi or ColParam2Lo => c.WithEffect2('\0', 0),

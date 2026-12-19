@@ -39,6 +39,12 @@
                 <MenuItem Header="Play from the _row" InputGesture="F7" Click="MenuPlayFromRow_OnClick"/>
                 <MenuItem Header="S_top" InputGesture="Escape" Click="Stop_OnClick"/>
                 <MenuItem Header="P_anic (all sound off)" Click="Panic_OnClick"/>
+                <Separator/>
+                <MenuItem Header="_Metronome" Name="MenuMetronome" ToggleType="CheckBox" Click="MenuMetronome_OnClick"
+                          ToolTip.Tip="A sound on every beat while the song plays (4 rows; the first of a bar of 16 its own), never part of the song"/>
+                <MenuItem Header="Metronome So_und" Name="MenuMetronomeSound"/>
+                <MenuItem Header="_Count In a Bar When Recording" Name="MenuCountIn" ToggleType="CheckBox" Click="MenuCountIn_OnClick"
+                          ToolTip.Tip="In edit mode, a bar of the metronome before the song plays, to come in on time"/>
             </MenuItem>
             <MenuItem Header="_Instrument">
                 <MenuItem Header="_Edit instrument" InputGesture="F4" Click="InstrumentTab_OnClick"/>
@@ -70,7 +76,12 @@
                 </MenuItem>
                 <MenuItem Header="_Letting Go Writes a Note-Off" Name="MenuMidiNoteOffs" ToggleType="CheckBox" Click="MenuMidiNoteOffs_OnClick"
                           ToolTip.Tip="In edit mode while the song plays, a key let go ends its note there: a note-off (===) at the row playing"/>
-                <MenuItem Header="_Unlink All Knobs" Name="MenuMidiUnlink" Click="MenuMidiUnlink_OnClick"
+                <Separator/>
+                <MenuItem Header="_Next Instrument Button…" Name="MenuMidiNextInstrument"
+                          ToolTip.Tip="Press a button on your controller after this: from then on it chooses the next instrument (a program change chooses the instrument of its number)"/>
+                <MenuItem Header="Instrument _Before Button…" Name="MenuMidiInstrumentBefore"
+                          ToolTip.Tip="Press a button on your controller after this: from then on it chooses the instrument before"/>
+                <MenuItem Header="_Unlink All Knobs and Buttons" Name="MenuMidiUnlink" Click="MenuMidiUnlink_OnClick"
                           ToolTip.Tip="A knob of the instrument page is linked with the right button on it: Link to a MIDI Control"/>
                 <Separator/>
                 <MenuItem Header="_Controllers" Name="MenuMidiPorts"/>
@@ -96,7 +107,9 @@
                 <StackPanel Orientation="Horizontal">
                     <ToggleButton Name="EditToggle" Content="EDIT" Classes="amos-button" IsChecked="False" Focusable="False" Margin="0,0,4,0"
                                   Click="EditToggle_OnClick" ToolTip.Tip="Space"/>
-                    <CheckBox Name="FollowCheck" Content="Follow" IsChecked="True" Focusable="False" Margin="4,0,14,0" Foreground="{DynamicResource AmosLabelFg}"/>
+                    <CheckBox Name="FollowCheck" Content="Follow" IsChecked="True" Focusable="False" Margin="4,0,8,0" Foreground="{DynamicResource AmosLabelFg}"/>
+                    <CheckBox Name="MetronomeCheck" Content="Metronome" Focusable="False" Margin="0,0,14,0" Foreground="{DynamicResource AmosLabelFg}"
+                              Click="MetronomeCheck_OnClick" ToolTip.Tip="A sound on every beat while the song plays: Song → Metronome Sound, Count In a Bar When Recording"/>
                 </StackPanel>
             </WrapPanel>
             <!-- The song's settings, always on a row of their own -->

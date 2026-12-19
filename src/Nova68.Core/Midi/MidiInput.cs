@@ -19,6 +19,9 @@ public readonly record struct MidiMessage(string Port, byte Status, byte Data1, 
     /// <summary>A controller (a knob, a fader, a pedal): <see cref="Data1"/> its number, <see cref="Data2"/> its value 0–127.</summary>
     public bool IsControl => Kind == 0xB0;
 
+    /// <summary>A program change (a sound chosen on the controller): <see cref="Data1"/> the program, 0–127.</summary>
+    public bool IsProgram => Kind == 0xC0;
+
     public override string ToString() => $"{Port}: {Status:X2} {Data1:X2} {Data2:X2}";
 }
 

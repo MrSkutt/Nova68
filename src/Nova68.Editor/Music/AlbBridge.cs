@@ -15,14 +15,20 @@ internal static class ChiptuneSynth
 
     public const int SampleRate = Core.Audio.DefaultSampleRate;
 
-    public static void TrackPlay(TrackerSong song, int order = 0, int row = 0, bool loop = true) =>
-        Engine.Play(song, SongPath, order, row, patternOnly: false);
+    public static void TrackPlay(TrackerSong song, int order = 0, int row = 0, bool loop = true, bool countIn = false) =>
+        Engine.Play(song, SongPath, order, row, patternOnly: false, countIn);
 
-    public static void TrackPlayPattern(TrackerSong song, int pattern, int row = 0, int? position = null)
+    public static void TrackPlayPattern(TrackerSong song, int pattern, int row = 0, int? position = null, bool countIn = false)
     {
         var at = position ?? Math.Max(0, song.Order.IndexOf(pattern));
-        Engine.Play(song, SongPath, at, row, patternOnly: true);
+        Engine.Play(song, SongPath, at, row, patternOnly: true, countIn);
     }
+
+    /// <summary>The metronome: its sound, and whether it clicks while the song plays.</summary>
+    public static void SetMetronome(Metronome metronome) => Engine.SetMetronome(metronome);
+
+    /// <summary>Whether the count-in plays (a bar of the metronome before the song).</summary>
+    public static bool CountingIn => Engine.CountingIn;
 
     public static void TrackStop() => Engine.Stop();
     public static void TrackUpdate(TrackerSong song, int? pattern = null, int? position = null) => Engine.Update(song);
