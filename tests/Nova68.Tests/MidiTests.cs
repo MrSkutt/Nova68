@@ -230,27 +230,91 @@ public class MidiTests
         Assert.Equal(0.5, (double)probe.Reg(5, Audio.VVolume) / volume, 2);
     }
 
+    // A pattern of four channels for MidiWriting: what is written in it, a channel of another instrument's
+    private sealed class Sheet
+    {
+        public readonly Dictionary<(int Row, int Channel), int> Notes = [];      // −2: a note-off
+        public readonly HashSet<int> Other = [];
+
+        public (int, int, bool) Press(MidiWriting w, int note, long ms, int row, int channel = 0, int playRow = -1)
+        {
+            var p = w.Press(note, ms, row, channel, playRow, 4, c => !Other.Contains(c), Sounds);
+            foreach (var c in p.LetGo) Notes[(p.Row, c)] = -2;
+            if (p.Channel >= 0) Notes[(p.Row, p.Channel)] = note;
+            return (p.Row, p.Channel, p.Advance);
+        }
+
+        private bool Sounds(int row, int channel)
+        {
+            var above = Notes.Where(n => n.Key.Channel == channel && n.Key.Row <= row).ToList();
+            return above.Count > 0 && above.MaxBy(n => n.Key.Row).Value >= 0;
+        }
+    }
+
     [Fact]
     public void A_key_alone_goes_at_the_cursor_and_a_chords_keys_beside_it()
     {
         var w = new MidiWriting();
-        Assert.Equal((4, 1, true), w.Press(60, 1000, cursorRow: 4, cursorChannel: 1, playRow: -1, channels: 4));
-        Assert.Equal((4, 2, false), w.Press(64, 1030, 5, 1, -1, 4));                  // with it: beside it, the cursor on
-        Assert.Equal((4, 3, false), w.Press(67, 1060, 5, 1, -1, 4));
-        Assert.Equal((-1, -1, false), w.Press(70, 1080, 5, 1, -1, 4));                // no channel left
+        var s = new Sheet();
+        Assert.Equal((4, 1, true), s.Press(w, 60, 1000, row: 4, channel: 1));
+        Assert.Equal((4, 2, false), s.Press(w, 64, 1030, 5, 1));                       // with it: beside it, the cursor on
+        Assert.Equal((4, 3, false), s.Press(w, 67, 1060, 5, 1));
+        Assert.Equal((-1, -1, false), s.Press(w, 70, 1080, 5, 1));                     // no channel left
         foreach (var n in new[] { 60, 64, 67, 70 }) w.Release(n);
-        Assert.Equal((5, 1, true), w.Press(62, 2000, 5, 1, -1, 4));                   // alone again: at the cursor
+        Assert.Equal((5, 1, true), s.Press(w, 62, 2000, 5, 1));                        // alone again: at the cursor
         // Legato: the next key pressed before this one is let go, but later than a chord's: under it
-        Assert.Equal((6, 1, true), w.Press(64, 2000 + MidiWriting.ChordMs + 80, 6, 1, -1, 4));
+        Assert.Equal((6, 1, true), s.Press(w, 64, 2000 + MidiWriting.ChordMs + 80, 6, 1));
     }
 
     [Fact]
     public void While_the_song_plays_a_note_goes_at_the_row_playing_and_the_cursor_stays()
     {
         var w = new MidiWriting();
-        Assert.Equal((12, 0, false), w.Press(60, 0, cursorRow: 3, cursorChannel: 0, playRow: 12, channels: 4));
-        Assert.Equal((12, 1, false), w.Press(64, 20, 3, 0, 13, 4));                   // a chord: on its row
+        var s = new Sheet();
+        Assert.Equal((12, 0, false), s.Press(w, 60, 0, row: 3, playRow: 12));
+        Assert.Equal((12, 1, false), s.Press(w, 64, 20, 3, playRow: 13));              // a chord: on its row
         w.Clear();
-        Assert.Equal((20, 0, false), w.Press(60, 500, 3, 0, 20, 4));
+        Assert.Equal((20, 0, false), s.Press(w, 60, 500, 3, playRow: 20));
+    }
+
+    [Fact]
+    public void A_chord_goes_round_a_channel_of_something_else_and_takes_as_many_channels_as_it_may()
+    {
+        var w = new MidiWriting();
+        var s = new Sheet();
+        s.Other.Add(1);                                                                // the bass in channel 2
+        Assert.Equal((0, 0, true), s.Press(w, 60, 0, row: 0));
+        Assert.Equal((0, 2, false), s.Press(w, 64, 10, 1));                            // gone round, not written over
+        Assert.Equal((0, 3, false), s.Press(w, 67, 20, 1));
+        w.Clear();
+        w.ChordChannels = 2;                                                           // MIDI → Chord Channels: 2
+        Assert.Equal((8, 0, true), s.Press(w, 60, 1000, 8));
+        Assert.Equal((8, 2, false), s.Press(w, 65, 1010, 9));
+        Assert.Equal((-1, -1, false), s.Press(w, 69, 1020, 9));                         // its third key: heard, not written
+        w.Clear();
+        w.ChordChannels = 1;                                                           // 1: no chords
+        Assert.Equal((16, 0, true), s.Press(w, 60, 2000, 16));
+        Assert.Equal((-1, -1, false), s.Press(w, 64, 2010, 17));
+    }
+
+    [Fact]
+    public void A_chord_lets_go_of_the_notes_of_the_one_before_that_it_has_not()
+    {
+        var w = new MidiWriting();
+        var s = new Sheet();
+        foreach (var (note, ms) in new[] { (60, 0), (64, 10), (67, 20), (71, 30) }) s.Press(w, note, ms, 0);   // four notes on row 0
+        w.Clear();
+        s.Press(w, 62, 1000, 4);                                                       // a chord of two on row 4
+        s.Press(w, 65, 1010, 5);
+        w.Clear();
+        Assert.Equal([62, 65, -2, -2], Enumerable.Range(0, 4).Select(c => s.Notes[(4, c)]));
+        s.Press(w, 60, 2000, 8);                                                       // three on row 8: the note-off
+        s.Press(w, 64, 2010, 9);                                                       // written over by its third
+        s.Press(w, 67, 2020, 9);
+        w.Clear();
+        Assert.Equal([60, 64, 67], Enumerable.Range(0, 3).Select(c => s.Notes[(8, c)]));
+        Assert.False(s.Notes.ContainsKey((8, 3)));                                     // (silent there since row 4)
+        s.Press(w, 72, 3000, 12);                                                      // a key alone: a melody over it,
+        Assert.False(s.Notes.ContainsKey((12, 1)));                                    // nothing let go
     }
 }

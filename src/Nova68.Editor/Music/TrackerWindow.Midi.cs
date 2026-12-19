@@ -25,6 +25,9 @@ public partial class TrackerWindow
         var settings = Nova68.Editor.Settings.Load();
         _links = settings.MidiLinks;
         _midiVelocity = settings.MidiVelocity;
+        _midiWriting.ChordChannels = Math.Clamp(settings.MidiChordChannels, 0, TrackerSong.MaxChannels);
+        foreach (var item in MenuMidiChord.Items.OfType<MenuItem>())
+            item.Click += (_, _) => ChordChannels(int.Parse((string)item.Tag!));
         ShowMidiLinks();
         MidiMenu.SubmenuOpened += (_, _) => UpdateMidiMenu();
         _midi = MidiInput.Shared;
@@ -64,9 +67,31 @@ public partial class TrackerWindow
         TryEngine(() => ChiptuneSynth.TrackLiveNote(_song, Pattern.Instrument, note, volume, note));
         _piano?.Show(note, true);
         if (!Pattern.EditMode || InstrumentPage.IsVisible) return;
-        var (row, channel, advance) = _midiWriting.Press(note, Environment.TickCount64, Pattern.CursorRow,
-            Pattern.CursorChannel, Pattern.PlayRow, _song.Channels);
-        Pattern.WriteNote(row, channel, note, volume, advance);
+        var instrument = Pattern.Instrument;
+        var place = _midiWriting.Press(note, Environment.TickCount64, Pattern.CursorRow, Pattern.CursorChannel,
+            Pattern.PlayRow, _song.Channels, c => Pattern.ChannelFreeFor(c, instrument), Pattern.SoundsAt);
+        if (place.Channel < 0)
+        {
+            SetStatus($"No channel left for {TrackerCell.NoteName(note)}: MIDI → Chord Channels, or a channel free to the right " +
+                      "(empty, or with this instrument's notes only)");
+            return;
+        }
+        foreach (var c in place.LetGo) Pattern.WriteNoteOff(place.Row, c, undo: false);
+        Pattern.WriteNote(place.Row, place.Channel, note, volume, place.Advance, undo: place.First);
+    }
+
+    // MIDI → Chord Channels: how many channels a chord takes (0: as many as are free to the right)
+    private void ChordChannels(int count)
+    {
+        _midiWriting.ChordChannels = count;
+        UpdateMidiMenu();
+        SaveMidiSettings();
+        SetStatus(count switch
+        {
+            0 => "A chord takes as many channels as are free to the right of the cursor's",
+            1 => "One note a row: a chord's other keys are heard, not written",
+            _ => $"A chord takes {count} channels: the cursor's and the {count - 1} free to the right of it",
+        });
     }
 
     private void MidiNoteOff(int note)
@@ -160,6 +185,7 @@ public partial class TrackerWindow
         var settings = Nova68.Editor.Settings.Load();
         settings.MidiLinks = _links;
         settings.MidiVelocity = _midiVelocity;
+        settings.MidiChordChannels = _midiWriting.ChordChannels;
         settings.Save();
     }
 
@@ -173,6 +199,8 @@ public partial class TrackerWindow
             .Select(p => new MenuItem { Header = p, IsEnabled = false }).ToList();
         MenuMidiVelocity.IsChecked = _midiVelocity;
         MenuMidiUnlink.IsEnabled = _links.Count > 0;
+        foreach (var item in MenuMidiChord.Items.OfType<MenuItem>())
+            item.IsChecked = int.Parse((string)item.Tag!) == _midiWriting.ChordChannels;
     }
 
     private void MenuMidiVelocity_OnClick(object? sender, RoutedEventArgs e)
