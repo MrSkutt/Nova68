@@ -700,6 +700,52 @@ public class PatternView : Control
         WriteNoteOff(row, channel, undo: false);
     }
 
+    /// <summary>The channels in which instrument <paramref name="instrument"/> sounds at <paramref name="row"/> of the
+    /// pattern shown: the last note at or above it is one of it (a note with no instrument number: the one before).</summary>
+    public List<int> ChannelsSounding(int row, int instrument)
+    {
+        var channels = new List<int>();
+        for (var c = 0; c < ChannelCount; c++)
+        {
+            var sounding = false;
+            for (var r = Math.Min(row, Rows - 1); r >= 0; r--)
+            {
+                var cell = CellAt(r, c);
+                if (cell.Note == TrackerCell.NoteOff) break;
+                if (cell.Instrument > 0)
+                {
+                    sounding = cell.Instrument == instrument && SoundsAt(row, c);
+                    break;
+                }
+            }
+            if (sounding) channels.Add(c);
+        }
+        return channels;
+    }
+
+    /// <summary>The parameter of effect <paramref name="effect"/> at <paramref name="row"/> of <paramref name="channel"/>
+    /// (in either effect column), or null.</summary>
+    public int? ParamOf(int row, int channel, char effect)
+    {
+        if (row < 0 || row >= Rows || channel < 0 || channel >= ChannelCount) return null;
+        var c = CellAt(row, channel);
+        return c.Effect == effect ? c.Param : c.Effect2 == effect ? c.Param2 : null;
+    }
+
+    /// <summary>An effect written at <paramref name="row"/> of <paramref name="channel"/>: over the same letter's, else in
+    /// the first effect column that is empty; false where both have other effects.</summary>
+    public bool WriteEffect(int row, int channel, char effect, int param, bool undo = true)
+    {
+        if (row < 0 || row >= Rows || channel < 0 || channel >= ChannelCount) return false;
+        var was = CellAt(row, channel);
+        TrackerCell now;
+        if (was.Effect == effect || (was.Effect == '\0' && was.Effect2 != effect)) now = was.WithEffect(effect, param);
+        else if (was.Effect2 == effect || was.Effect2 == '\0') now = was.WithEffect2(effect, param);
+        else return false;
+        if (!now.Equals(was)) Change(() => SetCellAt(row, channel, now), undo);
+        return true;
+    }
+
     /// <summary>Whether a chord of instrument <paramref name="instrument"/> may have channel <paramref name="channel"/>:
     /// in the pattern shown it has no notes of another instrument (it is empty, or it has the instrument's own).</summary>
     public bool ChannelFreeFor(int channel, int instrument)

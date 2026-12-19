@@ -31,6 +31,7 @@ public partial class TrackerWindow
         _midiVelocity = settings.MidiVelocity;
         _midiWriting.ChordChannels = Math.Clamp(settings.MidiChordChannels, 0, TrackerSong.MaxChannels);
         _midiWriting.NoteOffs = settings.MidiNoteOffs;
+        _recordKnobs = settings.RecordKnobs;
         foreach (var item in MenuMidiChord.Items.OfType<MenuItem>())
             item.Click += (_, _) => ChordChannels(int.Parse((string)item.Tag!));
         MidiButton(MenuMidiNextInstrument, NextInstrument, "the next instrument", () => StepInstrument(1));
@@ -236,6 +237,7 @@ public partial class TrackerWindow
         settings.MidiVelocity = _midiVelocity;
         settings.MidiChordChannels = _midiWriting.ChordChannels;
         settings.MidiNoteOffs = _midiWriting.NoteOffs;
+        settings.RecordKnobs = _recordKnobs;
         settings.Save();
     }
 
@@ -249,6 +251,7 @@ public partial class TrackerWindow
             .Select(p => new MenuItem { Header = p, IsEnabled = false }).ToList();
         MenuMidiVelocity.IsChecked = _midiVelocity;
         MenuMidiNoteOffs.IsChecked = _midiWriting.NoteOffs;
+        MenuMidiRecordKnobs.IsChecked = _recordKnobs;
         MenuMidiUnlink.IsEnabled = _links.Count > 0;
         foreach (var item in MenuMidiChord.Items.OfType<MenuItem>())
             item.IsChecked = int.Parse((string)item.Tag!) == _midiWriting.ChordChannels;
@@ -265,6 +268,7 @@ public partial class TrackerWindow
     {
         _midiWriting.NoteOffs = !_midiWriting.NoteOffs;
         MenuMidiNoteOffs.IsChecked = _midiWriting.NoteOffs;
+        MenuMidiRecordKnobs.IsChecked = _recordKnobs;
         SaveMidiSettings();
         SetStatus(_midiWriting.NoteOffs
             ? "A key let go while the song plays writes a note-off (===) at the row playing"

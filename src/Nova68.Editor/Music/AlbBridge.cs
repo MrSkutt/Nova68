@@ -27,6 +27,9 @@ internal static class ChiptuneSynth
     /// <summary>The metronome: its sound, and whether it clicks while the song plays.</summary>
     public static void SetMetronome(Metronome metronome) => Engine.SetMetronome(metronome);
 
+    /// <summary>An effect applied now to a channel (from 0) of the song playing (a knob turned while recording).</summary>
+    public static void TrackEffectNow(int channel, char effect, int param) => Engine.EffectNow(channel, effect, param);
+
     /// <summary>Whether the count-in plays (a bar of the metronome before the song).</summary>
     public static bool CountingIn => Engine.CountingIn;
 

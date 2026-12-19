@@ -29,8 +29,9 @@ public sealed class TrackerEngine : IDisposable
     private const uint CmdPlay = 1, CmdStop = 2;
 
     // The ROM player's own (rom/music.s): the row it reads at its next tick (m_row), and the flag that has the voices
-    // given their instruments' registers again at it (m_refresh); the timer that ticks it (SYS_TIMER_CTRL)
-    private const uint NextRowAt = 0x1012, RefreshAt = 0x1050;
+    // given their instruments' registers again at it (m_refresh), effects for channels to apply at it (m_fxnow,
+    // m_fxnew); the timer that ticks it (SYS_TIMER_CTRL)
+    private const uint NextRowAt = 0x1012, RefreshAt = 0x1050, EffectNowAt = 0x1051, EffectsNewAt = 0x1060;
     // … and, for a scope, whether it plays (m_playing), its channels (m_channels), tempo (m_tempo), and in each channel
     // (MUS_CH, CH_SIZE) the ticks since its note (CH_NOTETICKS) and its instrument (CH_INSTNUM)
     private const uint PlayingAt = 0x1004, ChannelCountAt = 0x100E, TempoAt = 0x1018;
@@ -215,6 +216,19 @@ public sealed class TrackerEngine : IDisposable
         Do(() =>
         {
             if (_request is { Clicks: not null } r && !_previewSong && r.Clicks != metronome) Apply(r with { Clicks = metronome });
+        });
+    }
+
+    /// <summary>An effect applied now to a channel of the song playing, as if read in a cell of its own at the next tick
+    /// (Gxx, Hxx, Ixx: a knob turned while the tracker records, heard at once where the pattern has it from earlier).</summary>
+    public void EffectNow(int channel, char effect, int param)
+    {
+        if (channel is < 0 or >= Song.MaxChannels || effect == '\0') return;
+        Do(() =>
+        {
+            if (_request is null || _previewSong || _machine.Bus.Read8(PlayingAt) == 0) return;
+            _machine.Bus.Write16(EffectsNewAt + (uint)channel * 2, (ushort)((byte)effect << 8 | (param & 0xFF)));
+            _machine.Bus.Write8(EffectNowAt, 1);
         });
     }
 

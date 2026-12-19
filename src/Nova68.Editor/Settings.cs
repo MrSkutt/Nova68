@@ -27,6 +27,7 @@ public sealed class Settings
     public List<MidiLink> MidiLinks { get; set; } = [];         // … the knobs a MIDI controller's turn …
     public int MidiChordChannels { get; set; }                  // … how many channels a chord takes (0: all free) …
     public bool MidiNoteOffs { get; set; } = true;              // … and whether a key let go while the song plays writes a note-off
+    public bool RecordKnobs { get; set; } = true;               // … whether knobs turned while it records are written as effects
     public bool Metronome { get; set; }                         // the tracker's metronome: on while the song plays …
     public string MetronomeSound { get; set; } = "Click";       // … its sound …
     public bool CountIn { get; set; }                           // … and a bar of it before a recording (edit mode)
@@ -59,6 +60,7 @@ public sealed class Settings
         MidiLinks = now.MidiLinks;
         MidiChordChannels = now.MidiChordChannels;
         MidiNoteOffs = now.MidiNoteOffs;
+        RecordKnobs = now.RecordKnobs;
         Metronome = now.Metronome;
         MetronomeSound = now.MetronomeSound;
         CountIn = now.CountIn;

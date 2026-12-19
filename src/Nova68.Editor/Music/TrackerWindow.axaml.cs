@@ -873,7 +873,10 @@ public partial class TrackerWindow : Window
             Label = label, Minimum = min, Maximum = max, Logarithmic = log, Bipolar = bipolar, Step = step,
             Format = format, Unit = unit, Margin = new Thickness(0, 2, 4, 2)
         };
-        knob.ValueChanged += v => EditInstrument(key, i => set(i, v));
+        knob.ValueChanged += v =>
+        {
+            if (!_loading && !RecordKnob(key, label, v)) EditInstrument(key, i => set(i, v));
+        };
         MidiTargetFor(knob, key, label, knob.TurnTo, link => knob.Link = link);
         ((WrapPanel)row.Children[0]).Children.Add(knob);
         _instrumentRefresh.Add(() =>
@@ -1196,6 +1199,7 @@ public partial class TrackerWindow : Window
         ChiptuneSynth.TrackStop();
         _playMode = PlayMode.None;
         Pattern.PlayRow = -1;
+        EndKnobRecording();
         Pattern.InvalidateVisual();
     }
 
@@ -1206,6 +1210,7 @@ public partial class TrackerWindow : Window
         {
             _playMode = PlayMode.None;
             Pattern.PlayRow = -1;
+            EndKnobRecording();
             Pattern.InvalidateVisual();
             return;
         }
@@ -1223,6 +1228,7 @@ public partial class TrackerWindow : Window
             Pattern.PlayRow = row;
 
         if (follow && Pattern.PlayRow >= 0) Pattern.FollowRow(row);
+        KeepTouch();
         Pattern.InvalidateVisual();
     }
 
@@ -1351,6 +1357,7 @@ public partial class TrackerWindow : Window
 
     private void SetEditMode(bool on)
     {
+        if (!on) EndKnobRecording();
         Pattern.EditMode = on;
         EditToggle.IsChecked = on;
         Pattern.InvalidateVisual();
@@ -1817,6 +1824,8 @@ public partial class TrackerWindow : Window
             "(the pattern shown) at the row playing, and a key let go is a note-off (===) there; a chord lets go of the notes of the one before it",
             "that it has not (===).",
             "The right button on a knob or fader of the instrument page links it to a knob or fader of your controller: turn that one, and it follows.",
+            "Record Knob Turns as Effects (MIDI menu): in edit mode while the song plays, cutoff, resonance and pulse width turned are written",
+            "at the row playing as G, H and I in the channels the instrument sounds in, and heard at once; the instrument stays as it was.",
             "The MIDI menu: whether velocity sets the volume, how many channels a chord takes, whether letting go writes a note-off, buttons that",
             "choose the next instrument and the one before (a program change chooses the instrument of its number), the links undone, the controllers.",
             "Song → Metronome (or the toolbar's box): a sound on every beat while the song plays, Metronome Sound its sound; Count In a Bar When",

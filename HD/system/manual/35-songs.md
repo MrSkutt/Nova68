@@ -48,7 +48,7 @@ A pattern starts with its number of rows (W, 1–256). Then come the rows, and e
 | 2 | Volume: $FF = none, otherwise 0–64 |
 | 3 | Effect: the character (`'0'`–`'9'`, `'A'`–`'Z'`), 0 = none |
 | 4 | The effect's parameter |
-| 5 | Effect 2: the character, 0 = none |
+| 5 | Effect 2: the character, 0 = none. Played at its row (the cutoff, a volume, a jump …), after the first; what an effect does on the row's other ticks (a vibrato, a slide) only the first effect does |
 | 6 | Effect 2's parameter |
 | 7 | 0 |
 

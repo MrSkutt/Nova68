@@ -76,6 +76,8 @@
                 </MenuItem>
                 <MenuItem Header="_Letting Go Writes a Note-Off" Name="MenuMidiNoteOffs" ToggleType="CheckBox" Click="MenuMidiNoteOffs_OnClick"
                           ToolTip.Tip="In edit mode while the song plays, a key let go ends its note there: a note-off (===) at the row playing"/>
+                <MenuItem Header="_Record Knob Turns as Effects" Name="MenuMidiRecordKnobs" ToggleType="CheckBox" Click="MenuMidiRecordKnobs_OnClick"
+                          ToolTip.Tip="In edit mode while the song plays: cutoff, resonance and pulse width turned (by hand or from the controller) are written at the row playing as G, H and I, in the channels the instrument sounds in; the instrument stays as it was"/>
                 <Separator/>
                 <MenuItem Header="_Next Instrument Button…" Name="MenuMidiNextInstrument"
                           ToolTip.Tip="Press a button on your controller after this: from then on it chooses the next instrument (a program change chooses the instrument of its number)"/>

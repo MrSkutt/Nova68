@@ -51,6 +51,10 @@ m_sound         equ     MUS+$48         ; B  the song is a sound the host plays 
 m_mute          equ     MUS+$4C         ; L  the channels not heard (bit n: channel n), MusicMute
 m_refresh       equ     MUS+$50         ; B  the instruments were written anew, the voices get theirs at the next tick
                                         ;    (the editor's tracker sets it, TrackerEngine, as a knob turns)
+m_fxnow         equ     MUS+$51         ; B  effects to apply at the next tick (m_fxnew): the editor's tracker, as a
+                                        ;    knob turned is recorded (TrackerEngine.EffectNow)
+m_fxcell        equ     MUS+$58         ; 8 bytes: the cell an effect applied now is read from
+m_fxnew         equ     MUS+$60         ; 32 W: a channel's effect (high byte) and parameter to apply, 0 = none
 
 MUS_CH          equ     MUS+$100        ; 32 channels of CH_SIZE bytes
 CH_SIZE         equ     128
@@ -213,6 +217,11 @@ music_play:
         move.w  #64,(m_global).w
         clr.b   (m_led).w
         clr.b   (m_refresh).w
+        clr.b   (m_fxnow).w
+        lea     (m_fxnew).w,a0
+        moveq   #32/2-1,d0
+.nofx:  clr.l   (a0)+
+        dbf     d0,.nofx
         clr.b   (m_jump).w
         clr.b   (m_repeatrow).w
         clr.w   (m_order).w                     ; from where the song says (the start, in most)
@@ -473,6 +482,12 @@ music_tick:
         lea     refresh_voice(pc),a0
         bsr     each_channel
 .update:
+        tst.b   (m_fxnow).w
+        beq.s   .voice
+        clr.b   (m_fxnow).w
+        lea     effect_now(pc),a0
+        bsr     each_channel
+.voice:
         lea     update_voice(pc),a0
         bsr     each_channel
 
@@ -646,6 +661,34 @@ read_row:
         move.b  (m_patloopset).w,(m_patloop).w
 .done:  rts
 
+; An effect the host gives a channel (m_fxnew), applied now as if read in a cell of its own with no note,
+; instrument or volume: the editor's tracker, as a knob turned is recorded (Gxx, Hxx, Ixx). The row's own
+; effect goes on, and a note delayed by EDx is still to come.
+effect_now:
+        move.w  d7,d0
+        add.w   d0,d0
+        lea     (m_fxnew).w,a0
+        move.w  (a0,d0.w),d1
+        beq.s   .none
+        clr.w   (a0,d0.w)
+        move.l  a6,-(sp)                ; (each_channel's routine)
+        lea     (m_fxcell).w,a6
+        clr.l   (a6)                    ; no note, no instrument
+        clr.l   4(a6)
+        st      2(a6)                   ; no volume
+        move.b  d1,4(a6)                ; the parameter
+        lsr.w   #8,d1
+        move.b  d1,3(a6)                ; the effect
+        move.b  CH_EFFECT(a5),-(sp)
+        move.b  CH_PARAM(a5),-(sp)
+        move.w  CH_DELAYNOTE(a5),-(sp)
+        bsr     read_cell
+        move.w  (sp)+,CH_DELAYNOTE(a5)
+        move.b  (sp)+,CH_PARAM(a5)
+        move.b  (sp)+,CH_EFFECT(a5)
+        move.l  (sp)+,a6
+.none:  rts
+
 ; One cell: A6 = the cell.
 read_cell:
         move.b  3(a6),CH_EFFECT(a5)
@@ -706,9 +749,23 @@ read_cell:
 .effect:
         moveq   #0,d0
         move.b  3(a6),d0
-        beq     .done
+        beq.s   .second
         moveq   #0,d1
         move.b  4(a6),d1                ; the parameter
+        move.l  a6,-(sp)
+        bsr     row_effect
+        move.l  (sp)+,a6
+.second:
+        moveq   #0,d0
+        move.b  5(a6),d0                ; effect 2: what it does at its row (its ticks are the first's)
+        beq.s   .done
+        moveq   #0,d1
+        move.b  6(a6),d1
+        bra     row_effect
+.done:  rts
+
+; A cell's effect at its row: D0 the effect, D1 its parameter, A6 the cell (its note, for 9xx).
+row_effect:
         move.w  d1,d2
         lsr.w   #4,d2                   ; x
         moveq   #15,d3
