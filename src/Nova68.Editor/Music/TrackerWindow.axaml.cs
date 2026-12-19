@@ -412,7 +412,7 @@ public partial class TrackerWindow : Window
         });
         var scope = new InstrumentScope
         {
-            Channel = () => ChiptuneSynth.ChannelWithInstrument(Pattern.Instrument, Pattern.CursorChannel + 1),
+            Channel = () => ChiptuneSynth.ChannelWithInstrument(Pattern.Instrument),
             Instrument = () => CurrentInstrument == null ? "" : $"{Pattern.Instrument:X2} {CurrentInstrument.Name}".ToUpperInvariant(),
             Width = 300,
         };

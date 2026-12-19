@@ -12,6 +12,8 @@
 ### A knob turned is heard on the notes that sound
 
 - In the tracker, an instrument changed (a knob or fader of the instrument page, by hand or by MIDI) is heard at once on the notes that sound with it, held or playing in the song, not only from the next note on. The ROM's player (0.15) gives the voices their instruments' registers again at its next tick when the host has written them anew (`m_refresh`), as at a note, the table's wave, pulse width and osc 2 pitch kept where its steps set them; a note tried out and the notes beside the song get theirs from the engine.
+- The instrument page's scope stays with the instrument chosen, whichever channel its notes go to: a voice that sounds it, the one shown kept while its note is held, else the one struck last, a MIDI key's or a note tried out before the song's (`TrackerEngine.VoiceWithInstrument`); nothing when none sounds it (it showed the cursor's channel, whatever played there).
+- The knobs linked and the velocity's choice are kept when the editor closes: its window saved the settings it read as it started, the tracker's from before them (the tracker's recent songs too; `Settings.SaveKeepingTheTrackers`).
 - MIDI in (`Nova68.Core.Midi`): `MidiInput.Shared`, its messages from every controller plugged in (`MidiMessage`, `MidiParser`: running status, real-time bytes and system exclusive left out). CoreMIDI on a Mac (a controller plugged in later found by itself; `CoreMidiInput.VirtualSource` sends as a keyboard, for tests), winmm on Windows, ALSA's raw MIDI devices on Linux.
 
 ### Fonts, NovaOS's font editor

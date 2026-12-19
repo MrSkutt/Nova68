@@ -7,8 +7,9 @@ using Avalonia.Threading;
 
 namespace Nova68.Editor.Music;
 
-// The big oscilloscope on the instrument page: the sound of the instrument chosen, on a channel
-// that plays it right now (the song's or the piano keys'), so a turn of a knob shows straight away.
+// The big oscilloscope on the instrument page: the sound of the instrument chosen, on a voice
+// that plays it right now (a MIDI key's, the piano keys', the song's; TrackerEngine.VoiceWithInstrument),
+// whichever channel its notes go to, so a turn of a knob shows straight away.
 // The height follows the sound, so quiet instruments can be seen too; the level is in the corner.
 public sealed class InstrumentScope : Control
 {
@@ -106,7 +107,7 @@ public sealed class InstrumentScope : Control
         var font = new Typeface("Menlo, Consolas, Courier New, " + Themes.JetBrainsMono);
         int ch = _lastChannel;
         string text = ch == 0 || peak < 0.0005 ? $"{Instrument()}  play a note (Z–M, Q–P) to see the sound"
-                                               : $"{Instrument()}  on channel {ch}  level {peak * 100:0} %";
+                                               : $"{Instrument()}  on voice {ch}  level {peak * 100:0} %";
         ctx.DrawText(new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, font, 11, label), new Point(8, 6));
     }
 }

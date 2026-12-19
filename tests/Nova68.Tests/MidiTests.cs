@@ -167,6 +167,44 @@ public class MidiTests
     }
 
     [Fact]
+    public void The_scope_stays_with_the_instrument_whichever_voice_its_notes_go_to()
+    {
+        using var probe = new TrackerEngineProbe();
+        var e = probe.Engine;
+        var song = Song();
+        song.Instruments.Add(TrackerSong.FromJson(song.ToJson()).Instruments[0]);
+        Assert.Equal(-1, e.VoiceWithInstrument(1));
+        e.LiveNote(song, null, 1, 1, 60);
+        Frames(e, 3);
+        var shown = e.VoiceWithInstrument(1);
+        Assert.Equal(VoiceOf(probe, 60), shown);
+        e.LiveNote(song, null, 2, 1, 64);                                      // a chord: the note shown stays
+        Frames(e, 2);
+        e.LiveNote(song, null, 3, 1, 67);
+        Frames(e, 2);
+        Assert.Equal(shown, e.VoiceWithInstrument(1));
+        Assert.Equal(-1, e.VoiceWithInstrument(2));
+        e.LiveRelease(1);                                                      // let go: the one struck last
+        Frames(e, 3);
+        Assert.Equal(VoiceOf(probe, 67), e.VoiceWithInstrument(1));
+        e.LiveNote(song, null, 4, 2, 72);                                      // another instrument's
+        Frames(e, 2);
+        Assert.Equal(VoiceOf(probe, 72), e.VoiceWithInstrument(2));
+        foreach (var id in new[] { 2, 3, 4 }) e.LiveRelease(id);
+        Frames(e, 3);
+        Assert.NotEqual(-1, e.VoiceWithInstrument(1));                         // its release, heard
+        Frames(e, 120);
+        Assert.Equal(-1, e.VoiceWithInstrument(1));
+
+        e.Play(song, null, 0, 0, patternOnly: true);                           // the song: its channel …
+        Frames(e, 3);
+        Assert.Equal(0, e.VoiceWithInstrument(1));
+        e.LiveNote(song, null, 5, 1, 76);                                      // … and a key played beside it before it
+        Frames(e, 1);
+        Assert.Equal(4, e.VoiceWithInstrument(1));
+    }
+
+    [Fact]
     public void While_the_song_plays_notes_played_live_go_to_voices_after_its_channels()
     {
         using var probe = new TrackerEngineProbe();

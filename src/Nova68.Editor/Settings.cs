@@ -44,6 +44,17 @@ public sealed class Settings
         return new Settings();
     }
 
+    /// <summary>Saved by the editor's window, which read its settings as it started: what the tracker keeps (which it
+    /// saves itself, read and written at once) as the file has it now, so that it is not written back as it was then.</summary>
+    public void SaveKeepingTheTrackers()
+    {
+        var now = Load();
+        RecentSongs = now.RecentSongs;
+        MidiVelocity = now.MidiVelocity;
+        MidiLinks = now.MidiLinks;
+        Save();
+    }
+
     public void Save()
     {
         try

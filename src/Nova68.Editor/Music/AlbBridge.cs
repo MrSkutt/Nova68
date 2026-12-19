@@ -51,8 +51,9 @@ internal static class ChiptuneSynth
     /// <summary>A channel's (from 1) latest samples.</summary>
     public static void ReadScope(int channel, Span<float> dest) => Engine.ReadScope(channel - 1, dest);
 
-    /// <summary>The channel (from 1) to show an instrument's sound from: the one it is being tried out on, else the cursor's.</summary>
-    public static int ChannelWithInstrument(int instrument, int preferred = 0) => preferred;
+    /// <summary>The channel (from 1) to show an instrument's sound from: one that sounds it (its note held kept, else the
+    /// one struck last: a MIDI key's, a note tried out, or the song's), 0 if none does.</summary>
+    public static int ChannelWithInstrument(int instrument) => Engine.VoiceWithInstrument(instrument) + 1;
 
     /// <summary>Throws FormatException if a table step cannot be read, as the converter would.</summary>
     public static void ValidateInstrument(TrackerInstrument instrument, int number)

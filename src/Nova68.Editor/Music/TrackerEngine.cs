@@ -31,6 +31,10 @@ public sealed class TrackerEngine : IDisposable
     // The ROM player's own (rom/music.s): the row it reads at its next tick (m_row), and the flag that has the voices
     // given their instruments' registers again at it (m_refresh); the timer that ticks it (SYS_TIMER_CTRL)
     private const uint NextRowAt = 0x1012, RefreshAt = 0x1050;
+    // … and, for a scope, whether it plays (m_playing), its channels (m_channels), tempo (m_tempo), and in each channel
+    // (MUS_CH, CH_SIZE) the ticks since its note (CH_NOTETICKS) and its instrument (CH_INSTNUM)
+    private const uint PlayingAt = 0x1004, ChannelCountAt = 0x100E, TempoAt = 0x1018;
+    private const uint ChannelsAt = 0x1100, ChannelSize = 128, NoteTicksIn = 68, InstrumentIn = 88;
     private const uint TimerCtrlAt = 0xFF00_0000 + SystemRegisters.TimerCtrl;
 
     private static TrackerEngine? _shared;
@@ -341,6 +345,46 @@ public sealed class TrackerEngine : IDisposable
         lock (_gate) return channel is >= 0 and < Audio.Voices ? Math.Min(1, _levels[channel]) : 0;
     }
 
+    /// <summary>
+    /// The voice to show instrument <paramref name="instrument"/>'s sound from (the instrument page's scope): of those
+    /// that sound it, a note held before one let go, a note played beside the song (a MIDI key's, one tried out) before
+    /// the song's, the one shown before while it is held, else the one struck last; −1 if none sounds it.
+    /// </summary>
+    public int VoiceWithInstrument(int instrument)
+    {
+        lock (_gate)
+        {
+            var best = -1;
+            (int, int, int, double) bestRank = (2, 2, 2, 0);
+            void Consider(int voice, bool beside, double age)
+            {
+                var stage = _machine.Audio.Read((uint)voice * Audio.VoiceStride + Audio.VCmd, 4) >> 8;
+                if (stage == 0) return;                                          // (silent)
+                var rank = (stage == 4 ? 1 : 0, beside ? 0 : 1, voice == _scopeVoice ? 0 : 1, age);
+                if (rank.CompareTo(bestRank) < 0) (best, bestRank) = (voice, rank);
+            }
+            foreach (var (voice, k) in _keyed)
+                if (k.Instrument == instrument && (voice == _previewVoice || _voiceOf.ContainsValue(voice)))
+                    Consider(voice, true, _frame - k.Since);
+            if (_request is not null && _machine.Bus.Read8(PlayingAt) != 0)
+            {
+                var framesPerTick = 150.0 / Math.Max(32, (int)_machine.Bus.Read16(TempoAt));
+                var channels = Math.Min((int)_machine.Bus.Read16(ChannelCountAt), Audio.Voices);
+                for (var c = 0; c < channels; c++)
+                {
+                    var at = ChannelsAt + (uint)c * ChannelSize;
+                    int number = _machine.Bus.Read16(at + InstrumentIn);
+                    if (_previewSong && !LivePlaying) number = number == 1 ? _previewOf.Instrument : 0;    // (its one)
+                    else if (!_previewSong && _muted[c]) continue;
+                    if (number == instrument) Consider(c, false, _machine.Bus.Read32(at + NoteTicksIn) * framesPerTick);
+                }
+            }
+            return _scopeVoice = best;
+        }
+    }
+
+    private int _scopeVoice = -1;
+
     /// <summary>A channel's latest samples, for a scope.</summary>
     public void ReadScope(int channel, Span<float> dest)
     {
@@ -466,7 +510,7 @@ public sealed class TrackerEngine : IDisposable
     // −1 the instrument's own); false for one of samples, which live in the song
     private bool KeyOn(int voice, TrackerSong song, string? path, int instrument, int note, int volume)
     {
-        var keyed = new Keyed(song, path, instrument, volume);
+        var keyed = new Keyed(song, path, instrument, volume, _frame);
         if (!SetVoice(voice, keyed)) return false;
         _keyed[voice] = keyed;
         var at = (uint)voice * Audio.VoiceStride;
@@ -475,7 +519,7 @@ public sealed class TrackerEngine : IDisposable
         return true;
     }
 
-    private sealed record Keyed(TrackerSong Song, string? Path, int Instrument, int Volume);
+    private sealed record Keyed(TrackerSong Song, string? Path, int Instrument, int Volume, long Since);
     private readonly Dictionary<int, Keyed> _keyed = [];                // the voices KeyOn played a note on: with what
 
     // The instrument's registers on the voice, its volume and pan; false for one of samples
