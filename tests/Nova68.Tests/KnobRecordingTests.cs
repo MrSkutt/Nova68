@@ -19,6 +19,16 @@ public class KnobRecordingTests
         Assert.Null(TrackerWindow.EffectOfKnob("attack", 5));
     }
 
+    [Fact]
+    public void The_rows_between_two_turns_get_the_values_between()
+    {
+        Assert.Equal([(5, 0x50), (6, 0x60), (7, 0x70)], TrackerWindow.Between(4, 0x40, 8, 0x80));
+        Assert.Equal([(3, 0x60)], TrackerWindow.Between(2, 0x80, 4, 0x40));       // down too
+        Assert.Empty(TrackerWindow.Between(4, 0x40, 5, 0x80));                   // the next row: none between
+        Assert.Empty(TrackerWindow.Between(60, 0x40, 2, 0x80));                  // round the pattern since
+        Assert.Empty(TrackerWindow.Between(0, 0x40, TrackerWindow.MostRowsFilled + 1, 0x80));
+    }
+
     // Speed 6 at tempo 150: a tick a frame, a row six frames. Row 0 sets the cutoff (G10), row 1 has a vibrato
     private static TrackerSong Song()
     {
@@ -85,5 +95,44 @@ public class KnobRecordingTests
         for (var i = 0; i < 40 && e.Where().Row < 2; i++) e.Step();
         Assert.Equal(0x40 / 255.0 * 100, probe.Reg(0, Audio.VPulseWidth) / 65536.0, 1);   // both columns at row 1
         Assert.Equal(0x80 / 255.0 * 98, probe.Reg(0, Audio.VResonance) / 65536.0, 1);
+    }
+
+    // The cut-offs heard frame by frame (a tick a frame) as a pattern of two rows' G plays from its start
+    private static List<double> Cutoffs(params string[] rows)
+    {
+        using var probe = new TrackerEngineProbe();
+        var e = probe.Engine;
+        var song = TrackerSong.FromJson($$"""
+            { "Speed": 6, "Tempo": 150, "Channels": 4,
+              "Instruments": [ { "Wave": "Saw", "Volume": 0.5, "Attack": 0, "Decay": 0, "Sustain": 100, "Filter": "Low", "Cutoff": 1000 } ],
+              "Patterns": [ [ {{string.Join(", ", rows.Select(r => $"\"{r}\""))}} ] ],
+              "Order": [ 0 ] }
+            """);
+        song.Patterns[0].Resize(16);
+        e.Play(song, null, 0, 0, patternOnly: true);
+        var heard = new List<double>();
+        for (var i = 0; i < 24; i++)
+        {
+            e.Step();
+            if (e.Where().Row >= 0) heard.Add(Math.Round(Hz(probe, 0)));
+        }
+        return heard;
+    }
+
+    private static double G(int param) => Math.Round(20 * Math.Pow(1000, param / 255.0));
+
+    [Fact]
+    public void A_G_H_or_I_with_the_same_on_the_next_row_glides_to_it_over_its_row()
+    {
+        var heard = Cutoffs("C-4 01 .. G40", "--- .. .. G80");
+        Assert.Equal(G(0x40), heard[0]);
+        var glide = heard.TakeWhile(hz => hz < G(0x80)).ToList();
+        Assert.Equal(6, glide.Count);                                           // the row's six ticks …
+        Assert.True(glide.Zip(glide.Skip(1)).All(p => p.Second > p.First));    // … rising
+        Assert.Contains(G(0x40 + 0x40 * 3 / 6), glide);                         // half way at its fourth
+        Assert.All(heard.Skip(6), hz => Assert.Equal(G(0x80), hz));              // the next row's, and held
+
+        var steps = Cutoffs("C-4 01 .. G40", "--- .. .. ...", "--- .. .. G80");  // a row between: it steps
+        Assert.Equal([G(0x40), G(0x80)], steps.Distinct());
     }
 }

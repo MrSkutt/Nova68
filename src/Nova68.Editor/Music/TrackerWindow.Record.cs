@@ -7,17 +7,21 @@ namespace Nova68.Editor.Music;
 // the row playing (Gxx, Hxx, Ixx), in the channels where the instrument sounds, and heard there at once (the ROM's
 // player applies them as they are written: TrackerEngine.EffectNow). The instrument stays as it was: the effects last
 // in a channel until its instrument changes, so a sweep holds over the notes after it. While a knob is being turned,
-// what it recorded before on the rows the song comes to is written over (as a DAW's automation in touch mode).
+// what it recorded before on the rows the song comes to is written over (as a DAW's automation in touch mode), and
+// the rows between two of its turns get the values between: the ROM's player glides from a row's G, H or I to the
+// next row's, so the sweep is heard as smooth as it was turned.
 public partial class TrackerWindow
 {
     private bool _recordKnobs = true;
     private bool _knobsRecorded;            // the knobs show what was recorded, not the instrument: shown again at the stop
-    private Touch? _touch;
+    private readonly Dictionary<string, Touch> _touches = [];
 
-    // A knob being turned: its effect and parameter, the channels it writes in, and until when it counts as turned
-    private sealed record Touch(string Key, char Effect, int Param, List<int> Channels, DateTime Until);
+    // A knob being turned: its effect and parameter, the channels it writes in, the row it wrote last, and until when it
+    // counts as turned
+    private sealed record Touch(char Effect, int Param, List<int> Channels, int Row, DateTime Until);
 
-    private static readonly TimeSpan TouchTime = TimeSpan.FromMilliseconds(400);
+    private static readonly TimeSpan TouchTime = TimeSpan.FromMilliseconds(750);
+    public const int MostRowsFilled = 16;
 
     /// <summary>The effect a knob of the instrument page is recorded as, and its parameter for the value
     /// <paramref name="value"/> (the ROM's: Gxx 20 · 1000^(xx/255) Hz, Hxx xx/255 · 98 %, Ixx xx/255 of the wave).</summary>
@@ -28,6 +32,16 @@ public partial class TrackerWindow
         "width" => ('I', Math.Clamp((int)Math.Round(value / 100 * 255), 0, 255)),
         _ => null,
     };
+
+    /// <summary>The rows between two turns of a knob (at <paramref name="fromRow"/> to <paramref name="fromParam"/>, at
+    /// <paramref name="row"/> to <paramref name="param"/>) and the values between, as a straight line: none if the song
+    /// went round between them or they are more than <see cref="MostRowsFilled"/> rows apart.</summary>
+    public static IEnumerable<(int Row, int Param)> Between(int fromRow, int fromParam, int row, int param)
+    {
+        if (fromRow >= row - 1 || row - fromRow > MostRowsFilled) yield break;
+        for (var r = fromRow + 1; r < row; r++)
+            yield return (r, fromParam + (int)Math.Round((param - fromParam) * (double)(r - fromRow) / (row - fromRow)));
+    }
 
     // A knob turned: recorded (true), or not (false: it changes the instrument)
     private bool RecordKnob(string key, string label, double value)
@@ -49,7 +63,11 @@ public partial class TrackerWindow
         PushUndo("rec:" + key);
         var written = channels.Where(c => Pattern.WriteEffect(row, c, effect, param, undo: false)).ToList();
         foreach (var c in written) TryEngine(() => ChiptuneSynth.TrackEffectNow(c, effect, param));
-        _touch = new Touch(key, effect, param, written, DateTime.UtcNow + TouchTime);
+        // The rows since its last turn: the values between
+        if (_touches.TryGetValue(key, out var was) && DateTime.UtcNow <= was.Until)
+            foreach (var (r, between) in Between(was.Row, was.Param, row, param))
+                foreach (var c in written) Pattern.WriteEffect(r, c, effect, between, undo: false);
+        _touches[key] = new Touch(effect, param, written, row, DateTime.UtcNow + TouchTime);
         var where = string.Join(", ", written.Select(c => c + 1));
         var busy = channels.Count - written.Count;
         SetStatus((written.Count > 0 ? $"{label}: {effect}{param:X2} at row {row:X2}, channel {where}" : $"{label}: not written")
@@ -61,25 +79,28 @@ public partial class TrackerWindow
     // the song does not go back to it (the next row before the player reads it)
     private void KeepTouch()
     {
-        if (_touch is not { } t || Pattern.PlayRow < 0) return;
-        if (DateTime.UtcNow > t.Until || !Pattern.EditMode)
+        if (_touches.Count == 0 || Pattern.PlayRow < 0) return;
+        foreach (var (key, t) in _touches.ToList())
         {
-            _touch = null;
-            return;
+            if (DateTime.UtcNow > t.Until || !Pattern.EditMode)
+            {
+                _touches.Remove(key);
+                continue;
+            }
+            for (var row = Pattern.PlayRow; row <= Pattern.PlayRow + 1; row++)
+                foreach (var c in t.Channels)
+                    if (Pattern.ParamOf(row, c, t.Effect) is { } p && p != t.Param)
+                    {
+                        Pattern.WriteEffect(row, c, t.Effect, t.Param, undo: false);
+                        if (row == Pattern.PlayRow) TryEngine(() => ChiptuneSynth.TrackEffectNow(c, t.Effect, t.Param));
+                    }
         }
-        for (var row = Pattern.PlayRow; row <= Pattern.PlayRow + 1; row++)
-            foreach (var c in t.Channels)
-                if (Pattern.ParamOf(row, c, t.Effect) is { } p && p != t.Param)
-                {
-                    Pattern.WriteEffect(row, c, t.Effect, t.Param, undo: false);
-                    if (row == Pattern.PlayRow) TryEngine(() => ChiptuneSynth.TrackEffectNow(c, t.Effect, t.Param));
-                }
     }
 
     // The song stopped (or Edit off): the knobs show the instrument again
     private void EndKnobRecording()
     {
-        _touch = null;
+        _touches.Clear();
         if (!_knobsRecorded) return;
         _knobsRecorded = false;
         RefreshInstrumentPanel();

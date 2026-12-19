@@ -97,6 +97,9 @@ CH_KEYOFF       equ     117             ; B
 CH_GLISS        equ     118             ; B
 CH_OVR          equ     119             ; B  OVR_*
 CH_VFILTER      equ     120             ; B  the voice's filter mode
+CH_GLIDE        equ     121             ; B  G, H, I gliding to the next row's (bits 0–2: glide_setup)
+CH_GSTART       equ     122             ; 3 B  their parameters at the row …
+CH_GTARGET      equ     125             ; 3 B  … and at the next
 
 OVR_CUTOFF      equ     0
 OVR_RES         equ     1
@@ -638,6 +641,7 @@ read_row:
 .loop:  cmp.w   (m_channels).w,d7
         bhs.s   .after
         move.l  CH_VOICE(a5),a4
+        clr.b   CH_GLIDE(a5)            ; (the row's G, H and I start theirs again)
         bsr     read_cell
         addq.l  #8,a6
         lea     CH_SIZE(a5),a5
@@ -846,45 +850,16 @@ row_effect:
         rts
 .notl:  cmp.b   #'G',d0
         bne.s   .notg
-        ; Filter frequency: 00 = 20 Hz, FF = 18 000 Hz
-        tst.b   CH_VFILTER(a5)
-        bne.s   .hasfilter
-        move.b  #FILTER_LOW,CH_VFILTER(a5)
-.hasfilter:
-        lea     cutoff_table(pc),a0
-        lsl.w   #2,d1
-        move.l  (a0,d1.w),d0
-        move.l  d0,CH_CUTOFF(a5)
-        bset    #OVR_CUTOFF,CH_OVR(a5)
-        move.l  d0,AUD_CUTOFF(a4)
-        bra     write_filter
+        bsr     glide_setup
+        bra     set_cutoff
 .notg:  cmp.b   #'H',d0
         bne.s   .noth
-        fmove.w d1,fp0                  ; resonance: xx/255 · 98 %
-        fdiv.l  #255,fp0
-        fmul.l  #98,fp0
-        bsr     to_fixed
-        move.l  d0,CH_RES(a5)
-        bset    #OVR_RES,CH_OVR(a5)
-        move.l  d0,AUD_RESONANCE(a4)
-        rts
+        bsr     glide_setup
+        bra     set_resonance
 .noth:  cmp.b   #'I',d0
         bne.s   .noti
-        fmove.w d1,fp0                  ; pulse width: xx/255, 1–99 %
-        fdiv.l  #255,fp0
-        fcmp.d  c_0_01(pc),fp0
-        fbge.w  .pwlow
-        fmove.d c_0_01(pc),fp0
-.pwlow: fcmp.d  c_0_99(pc),fp0
-        fble.w  .pwhigh
-        fmove.d c_0_99(pc),fp0
-.pwhigh:
-        fmul.l  #100,fp0
-        bsr     to_fixed
-        move.l  d0,CH_PW(a5)
-        bset    #OVR_PW,CH_OVR(a5)
-        move.l  d0,AUD_PULSEWIDTH(a4)
-        rts
+        bsr     glide_setup
+        bra     set_pulsewidth
 .noti:  cmp.b   #'9',d0
         bne.s   .not9
         ; Sample offset: the note starts xx · 256 frames in
@@ -1006,11 +981,114 @@ row_effect:
         move.w  d3,(m_rowdelay).w
 .done:  rts
 
+; Gxx: the filter's cut-off, 00 = 20 Hz, FF = 18 000 Hz (cutoff_table), a low-pass where the voice has no filter.
+; D1 the parameter.
+set_cutoff:
+        tst.b   CH_VFILTER(a5)
+        bne.s   .hasfilter
+        move.b  #FILTER_LOW,CH_VFILTER(a5)
+.hasfilter:
+        lea     cutoff_table(pc),a0
+        lsl.w   #2,d1
+        move.l  (a0,d1.w),d0
+        move.l  d0,CH_CUTOFF(a5)
+        bset    #OVR_CUTOFF,CH_OVR(a5)
+        move.l  d0,AUD_CUTOFF(a4)
+        bra     write_filter
+
+; Hxx: the resonance, xx/255 · 98 %. D1 the parameter.
+set_resonance:
+        fmove.w d1,fp0
+        fdiv.l  #255,fp0
+        fmul.l  #98,fp0
+        bsr     to_fixed
+        move.l  d0,CH_RES(a5)
+        bset    #OVR_RES,CH_OVR(a5)
+        move.l  d0,AUD_RESONANCE(a4)
+        rts
+
+; Ixx: the pulse width, xx/255, 1–99 %. D1 the parameter.
+set_pulsewidth:
+        fmove.w d1,fp0
+        fdiv.l  #255,fp0
+        fcmp.d  c_0_01(pc),fp0
+        fbge.w  .pwlow
+        fmove.d c_0_01(pc),fp0
+.pwlow: fcmp.d  c_0_99(pc),fp0
+        fble.w  .pwhigh
+        fmove.d c_0_99(pc),fp0
+.pwhigh:
+        fmul.l  #100,fp0
+        bsr     to_fixed
+        move.l  d0,CH_PW(a5)
+        bset    #OVR_PW,CH_OVR(a5)
+        move.l  d0,AUD_PULSEWIDTH(a4)
+        rts
+
+; A G, H or I whose channel has the same effect on the next row of the pattern glides there over its row, instead
+; of stepping at it: a knob recorded in the editor's tracker, a value a row, sweeps as it was turned. D0 the effect,
+; D1 its parameter, A6 the cell (none for one given by the host, m_fxcell: that one stops the glide).
+glide_setup:
+        move.w  d0,d2
+        sub.w   #'G',d2                 ; 0 G, 1 H, 2 I
+        bclr    d2,CH_GLIDE(a5)
+        cmpa.w  #m_fxcell,a6
+        beq.s   .none
+        move.w  (m_row).w,d3
+        addq.w  #1,d3
+        cmp.w   (m_rows).w,d3
+        bhs.s   .none
+        move.w  (m_channels).w,d3
+        lsl.w   #3,d3
+        lea     (a6,d3.w),a0            ; the cell below
+        cmp.b   3(a0),d0
+        beq.s   .first
+        cmp.b   5(a0),d0
+        bne.s   .none
+        move.b  6(a0),CH_GTARGET(a5,d2.w)
+        bra.s   .glide
+.first: move.b  4(a0),CH_GTARGET(a5,d2.w)
+.glide: move.b  d1,CH_GSTART(a5,d2.w)
+        bset    d2,CH_GLIDE(a5)
+.none:  rts
+
+; On a row's ticks after its first, a G, H or I gliding (glide_setup): its parameter
+; start + (next − start) · tick / speed.
+glide_tick:
+        move.b  CH_GLIDE(a5),d6
+        beq.s   .none
+        movem.l d5-d6/a6,-(sp)
+        moveq   #2,d5
+.each:  btst    d5,d6
+        beq.s   .next
+        moveq   #0,d0
+        move.b  CH_GSTART(a5,d5.w),d0
+        moveq   #0,d1
+        move.b  CH_GTARGET(a5,d5.w),d1
+        sub.w   d0,d1
+        muls.w  (m_tick).w,d1
+        divs.w  (m_speed).w,d1
+        add.w   d0,d1
+        and.w   #$FF,d1
+        cmp.w   #1,d5
+        blo.s   .cutoff
+        beq.s   .res
+        bsr     set_pulsewidth
+        bra.s   .next
+.cutoff:
+        bsr     set_cutoff
+        bra.s   .next
+.res:   bsr     set_resonance
+.next:  dbf     d5,.each
+        movem.l (sp)+,d5-d6/a6
+.none:  rts
+
 ; ============================================================================
 ; TickEffects
 ; ============================================================================
 
 tick_effects:
+        bsr     glide_tick
         move.b  CH_EFFECT(a5),d4
         beq     .done
         moveq   #0,d5
