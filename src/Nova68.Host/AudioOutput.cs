@@ -7,7 +7,8 @@ namespace Nova68.Host;
 /// <summary>
 /// Sends the machine's sound to the sound card through an SDL3 audio stream. Each frame
 /// delivers a block of stereo samples. The queue is kept short, so that the sound does not lag behind
-/// the picture. A sound card that goes away (a TV on an HDMI switch set to another input) and leaves
+/// the picture. On a Mac the sound card is asked for buffers of 5 ms (SDL's own are 20 ms, three of them),
+/// so that a note is heard soon after it is played; the queue in front of them is what keeps the sound going. A sound card that goes away (a TV on an HDMI switch set to another input) and leaves
 /// the stream with nothing to play to is noticed, as the queue stops being played, and the stream is
 /// opened again on the sound card there is then.
 /// </summary>
@@ -32,8 +33,33 @@ public sealed unsafe class AudioOutput : IDisposable
             return;
         }
         _audio = true;
+        AskForShortBuffers();
         Open();
         if (_stream == null) Console.Error.WriteLine($"No sound: {SDL_GetError()}");
+    }
+
+    // On a Mac, before the sound card is first opened: its buffers 5 ms long (unless SDL_AUDIO_DEVICE_SAMPLE_FRAMES says)
+    private static void AskForShortBuffers()
+    {
+        if (!OperatingSystem.IsMacOS() || SDL_GetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES) != null) return;
+        SDL_AudioSpec device;
+        int frames;
+        if (!SDL_GetAudioDeviceFormat(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &device, &frames) || device.freq <= 0) return;
+        SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, ((device.freq + 199) / 200).ToString());
+    }
+
+    /// <summary>How many samples (at the stream's rate) the sound card takes from the queue at a time: the least that
+    /// must be queued for it never to go without.</summary>
+    public int DeviceFrames
+    {
+        get
+        {
+            if (_stream == null) return 0;
+            SDL_AudioSpec device;
+            int frames;
+            if (!SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(_stream), &device, &frames) || device.freq <= 0) return 0;
+            return (int)((long)frames * _spec.freq / device.freq);
+        }
     }
 
     private void Open()

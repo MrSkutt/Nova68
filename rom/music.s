@@ -49,6 +49,8 @@ m_sptr          equ     MUS+$40         ; L  the stream's next frame
 m_frame         equ     MUS+$44         ; L  its number
 m_sound         equ     MUS+$48         ; B  the song is a sound the host plays (N68P)
 m_mute          equ     MUS+$4C         ; L  the channels not heard (bit n: channel n), MusicMute
+m_refresh       equ     MUS+$50         ; B  the instruments were written anew, the voices get theirs at the next tick
+                                        ;    (the editor's tracker sets it, TrackerEngine, as a knob turns)
 
 MUS_CH          equ     MUS+$100        ; 32 channels of CH_SIZE bytes
 CH_SIZE         equ     128
@@ -210,6 +212,7 @@ music_play:
 
         move.w  #64,(m_global).w
         clr.b   (m_led).w
+        clr.b   (m_refresh).w
         clr.b   (m_jump).w
         clr.b   (m_repeatrow).w
         clr.w   (m_order).w                     ; from where the song says (the start, in most)
@@ -464,6 +467,12 @@ music_tick:
         lea     tick_effects(pc),a0
         bsr     each_channel
 .voices:
+        tst.b   (m_refresh).w
+        beq.s   .update
+        clr.b   (m_refresh).w
+        lea     refresh_voice(pc),a0
+        bsr     each_channel
+.update:
         lea     update_voice(pc),a0
         bsr     each_channel
 
@@ -1295,6 +1304,42 @@ set_voice:
         bsr     inst_pan
 .pan:   bsr     write_pan
         bra     sync_rates
+
+; The instruments written anew (m_refresh): a channel's note goes on with its instrument's registers as they
+; are now, as SetVoiceFromInstrument gives them at a note, so that a knob turned is heard on a note held; the
+; wave, pulse width and osc 2's pitch as the instrument's table last set them, where its steps set them
+refresh_voice:
+        tst.b   CH_ACTIVE(a5)
+        beq.s   .done
+        move.l  CH_INST(a5),a2
+        moveq   #0,d3                   ; what the table sets: bit 0 the wave, 1 the pulse width, 2 osc 2's pitch
+        move.w  I_TABLECOUNT(a2),d1
+        beq.s   .set
+        move.l  I_TABLE(a2),a0
+        add.l   a3,a0
+        subq.w  #1,d1
+.steps: or.b    (a0),d3
+        lea     16(a0),a0
+        dbf     d1,.steps
+.set:   move.l  AUD_WAVE(a4),-(sp)
+        move.l  AUD_PULSEWIDTH(a4),-(sp)
+        move.l  AUD_OSC2_PITCH(a4),-(sp)
+        move.w  d3,-(sp)
+        bsr     set_voice
+        move.w  (sp)+,d3
+        move.l  (sp)+,d0
+        btst    #2,d3
+        beq.s   .pw
+        move.l  d0,AUD_OSC2_PITCH(a4)
+.pw:    move.l  (sp)+,d0
+        btst    #1,d3
+        beq.s   .wave
+        move.l  d0,AUD_PULSEWIDTH(a4)
+.wave:  move.l  (sp)+,d0
+        btst    #0,d3
+        beq.s   .done
+        move.l  d0,AUD_WAVE(a4)
+.done:  rts
 
 ; FP0 = the instrument's pan, −1 – 1 (A2 = the instrument)
 inst_pan:
