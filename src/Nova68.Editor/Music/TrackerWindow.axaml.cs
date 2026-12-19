@@ -1808,9 +1808,10 @@ public partial class TrackerWindow : Window
             "The number boxes: their arrows or the mouse wheel; type a number and Enter keeps it, Esc goes back.",
             "",
             "MIDI: a keyboard or pads play the instrument chosen, several notes at once. In edit mode a note goes at the cursor, which moves on;",
-            "the keys of a chord go in the channels beside it, and while the song plays (the pattern shown) at the row playing.",
+            "the keys of a chord go in the channels to the right of it (round a channel of another instrument's notes), and while the song plays",
+            "(the pattern shown) at the row playing; the notes of the chord before that it has not are let go (===).",
             "The right button on a knob or fader of the instrument page links it to a knob or fader of your controller: turn that one, and it follows.",
-            "The MIDI menu: whether velocity sets the volume, the links undone, and the controllers listened to."
+            "The MIDI menu: whether velocity sets the volume, how many channels a chord takes, the links undone, and the controllers listened to."
         }));
     }
 

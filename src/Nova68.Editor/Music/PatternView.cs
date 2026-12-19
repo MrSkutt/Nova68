@@ -668,24 +668,59 @@ public class PatternView : Control
     /// <summary>A note written as a MIDI key plays it, with the instrument chosen, in any column's channel: at
     /// <paramref name="row"/> of <paramref name="channel"/>, its volume <paramref name="volume"/> (0–64, or −1 as it
     /// was); the cursor then a step on if <paramref name="advance"/>.</summary>
-    public void WriteNote(int row, int channel, int note, int volume, bool advance)
+    public void WriteNote(int row, int channel, int note, int volume, bool advance, bool undo = true)
     {
         if (row < 0 || row >= Rows || channel < 0 || channel >= ChannelCount) return;
         Change(() =>
         {
             var c = CellAt(row, channel);
             SetCellAt(row, channel, new TrackerCell(note, Instrument, c.Effect, c.Param, volume >= 0 ? volume : c.Volume, c.Effect2, c.Param2));
-        });
+        }, undo);
         if (advance) Advance();
+    }
+
+    /// <summary>A note-off written at <paramref name="row"/> of <paramref name="channel"/>, its effects kept (MIDI: a
+    /// note of the chord before that the chord played there does not have).</summary>
+    public void WriteNoteOff(int row, int channel, bool undo = true)
+    {
+        if (row < 0 || row >= Rows || channel < 0 || channel >= ChannelCount) return;
+        Change(() =>
+        {
+            var c = CellAt(row, channel);
+            SetCellAt(row, channel, new TrackerCell(TrackerCell.NoteOff, 0, c.Effect, c.Param, TrackerCell.NoVolume, c.Effect2, c.Param2));
+        }, undo);
+    }
+
+    /// <summary>Whether a chord of instrument <paramref name="instrument"/> may have channel <paramref name="channel"/>:
+    /// in the pattern shown it has no notes of another instrument (it is empty, or it has the instrument's own).</summary>
+    public bool ChannelFreeFor(int channel, int instrument)
+    {
+        if (channel < 0 || channel >= ChannelCount || PatternOf(channel) is not { } p) return false;
+        for (var r = 0; r < p.Rows; r++)
+            if (p[r, channel].Instrument is var i && i > 0 && i != instrument) return false;
+        return true;
+    }
+
+    /// <summary>Whether a note sounds in <paramref name="channel"/> at <paramref name="row"/>: the last note at or above
+    /// it in the pattern shown is not a note-off.</summary>
+    public bool SoundsAt(int row, int channel)
+    {
+        for (var r = Math.Min(row, Rows - 1); r >= 0; r--)
+        {
+            var note = CellAt(r, channel).Note;
+            if (note == TrackerCell.NoteOff) return false;
+            if (note >= 0) return true;
+        }
+        return false;
     }
 
     // ════════════════════════════════════════════════════════════════
     //  Changes
     // ════════════════════════════════════════════════════════════════
 
-    private void Change(Action action)
+    private void Change(Action action, bool undo = true)
     {
-        BeforeEdit?.Invoke();
+        if (undo) BeforeEdit?.Invoke();
         action();
         InvalidateVisual();
         Edited?.Invoke();
