@@ -585,6 +585,23 @@ namespace Nova68.Editor.Music
                 _cells[r, c] = TrackerCell.Empty;
         }
 
+        /// <summary>A channel's rows from <paramref name="at"/> moved a row: down (<paramref name="by"/> 1, an empty row in
+        /// at it, the last row falling off the end) or up (−1, its row taken out, an empty one at the end).</summary>
+        public void ShiftRows(int channel, int at, int by)
+        {
+            if (at < 0 || at >= Rows || channel < 0 || channel >= TrackerSong.MaxChannels) return;
+            if (by > 0)
+            {
+                for (int r = Rows - 1; r > at; r--) _cells[r, channel] = _cells[r - 1, channel];
+                _cells[at, channel] = TrackerCell.Empty;
+            }
+            else if (by < 0)
+            {
+                for (int r = at; r < Rows - 1; r++) _cells[r, channel] = _cells[r + 1, channel];
+                _cells[Rows - 1, channel] = TrackerCell.Empty;
+            }
+        }
+
         // Changes the number of rows and keeps what fits
         public void Resize(int rows)
         {

@@ -891,27 +891,47 @@ public class PatternView : Control
         });
     }
 
-    // Pushes the rows from the cursor down and leaves an empty row. With allChannels in all channels.
-    private void InsertRow(bool allChannels) => Change(() =>
+    // Cmd+I: an empty row in at the cursor, the rows below pushed down (Shift: in every channel). With a block chosen it
+    // moves the block a row down: a row in at its top in its channels (Shift: in every one), the block chosen going with it
+    private void InsertRow(bool allChannels)
     {
-        for (int c = 0; c < ChannelCount; c++)
+        if (!HasSelection)
         {
-            if (!allChannels && c != CursorChannel) continue;
-            if (PatternOf(c) is not { } p || CursorRow >= p.Rows) continue;
-            for (int r = p.Rows - 1; r > CursorRow; r--) p[r, c] = p[r - 1, c];
-            p[CursorRow, c] = TrackerCell.Empty;
+            ShiftRows(CursorRow, CursorChannel, CursorChannel, allChannels, 1);
+            return;
         }
+        var (r0, _, c0, c1) = SelectionOrCursor();
+        ShiftRows(r0, c0, c1, allChannels, 1);
+        MoveSelection(1);
+    }
+
+    // Cmd+Backspace: the row at the cursor taken out, the rows below pulled up (Shift: in every channel). With a block
+    // chosen it moves the block a row up: the row above it taken out in its channels (Shift: in every one)
+    private void DeleteRow(bool allChannels)
+    {
+        if (!HasSelection)
+        {
+            ShiftRows(CursorRow, CursorChannel, CursorChannel, allChannels, -1);
+            return;
+        }
+        var (r0, _, c0, c1) = SelectionOrCursor();
+        if (r0 == 0) return;                                    // (at the top already)
+        ShiftRows(r0 - 1, c0, c1, allChannels, -1);
+        MoveSelection(-1);
+    }
+
+    private void ShiftRows(int at, int c0, int c1, bool allChannels, int by) => Change(() =>
+    {
+        for (int c = allChannels ? 0 : c0; c <= (allChannels ? ChannelCount - 1 : c1); c++)
+            PatternOf(c)?.ShiftRows(c, at, by);
     });
 
-    // Removes the row at the cursor and pulls up the rows below
-    private void DeleteRow(bool allChannels) => Change(() =>
+    // The block chosen a row down or up, with what it holds
+    private void MoveSelection(int by)
     {
-        for (int c = 0; c < ChannelCount; c++)
-        {
-            if (!allChannels && c != CursorChannel) continue;
-            if (PatternOf(c) is not { } p || CursorRow >= p.Rows) continue;
-            for (int r = CursorRow; r < p.Rows - 1; r++) p[r, c] = p[r + 1, c];
-            p[p.Rows - 1, c] = TrackerCell.Empty;
-        }
-    });
+        _anchorRow = Math.Clamp(_anchorRow + by, 0, Rows - 1);
+        CursorRow = Math.Clamp(CursorRow + by, 0, Rows - 1);
+        InvalidateVisual();
+        CursorMoved?.Invoke();
+    }
 }

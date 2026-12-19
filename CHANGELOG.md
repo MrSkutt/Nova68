@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### The tracker
+
+- Cmd+I and Cmd+Backspace (rows in and out) move a block chosen: a row later (a row in at its top, in its channels) or earlier (the row above it out), and what comes after it in its channels, the block chosen going with it; with Shift in every channel. Without a block, as before: at the cursor, in its channel (`TrackerPattern.ShiftRows`).
+
 ## 0.10.0 (preview)
 
 Music and the workshop. The editor's tracker takes MIDI: a keyboard or pads play the instrument chosen, chords and all, and in edit mode write it, a chord in the channels beside the cursor's (round a bass or drums), a key let go a note-off; its knobs turn the instrument page's, heard at once on the notes that sound, and while the song plays the cutoff, resonance and pulse width turned are recorded as effects that glide from row to row, as smooth as they were turned. A metronome with a count-in, instruments chosen from the controller, and a note heard about 65 ms after its key. A font editor, in the editor and in NovaOS, and programs' own fonts; the sound effect workshop in NovaOS too; frames, animation and Paint's tools in the sprite editor and NovaOS's Paint, with a picture's own palette and colour cycling. The debugger stops wherever a condition comes to hold or a value changes, breakpoints stop only when you say, its memory finds bytes and follows pointers; the tests run as you save, the outline sits beside the code, Align Columns, and a program can be shared as a link or started from a whole game. ROM 0.16.
