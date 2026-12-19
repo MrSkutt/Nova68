@@ -54,6 +54,14 @@
                 <MenuItem Header="_Pattern" InputGesture="F3" Click="PatternTab_OnClick"/>
                 <MenuItem Header="_Instrument" InputGesture="F4" Click="InstrumentTab_OnClick"/>
             </MenuItem>
+            <MenuItem Header="_MIDI" Name="MidiMenu">
+                <MenuItem Header="_Velocity Sets the Volume" Name="MenuMidiVelocity" ToggleType="CheckBox" Click="MenuMidiVelocity_OnClick"
+                          ToolTip.Tip="How hard a key or pad is struck is its note's volume, as heard and as written"/>
+                <MenuItem Header="_Unlink All Knobs" Name="MenuMidiUnlink" Click="MenuMidiUnlink_OnClick"
+                          ToolTip.Tip="A knob of the instrument page is linked with the right button on it: Link to a MIDI Control"/>
+                <Separator/>
+                <MenuItem Header="_Controllers" Name="MenuMidiPorts"/>
+            </MenuItem>
             <MenuItem Header="_Help">
                 <MenuItem Header="_Keys..." Click="MenuKeys_OnClick"/>
             </MenuItem>

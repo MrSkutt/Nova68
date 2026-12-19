@@ -350,6 +350,21 @@ public sealed class Fader : Control
     /// <summary>Raised when the user moves it.</summary>
     public event Action<double>? Moved;
 
+    /// <summary>The MIDI control that moves it, shown as a light by its name; null none.</summary>
+    public string? Link
+    {
+        get => _link;
+        set { _link = value; ToolTip.SetTip(this, value is null ? null : "Moved by " + value); InvalidateVisual(); }
+    }
+    private string? _link;
+
+    /// <summary>Moved as a MIDI knob or fader moves it, to <paramref name="position"/> (0–1), as if by the user.</summary>
+    public void TurnTo(double position)
+    {
+        Position = position;
+        Moved?.Invoke(Position);
+    }
+
     private bool _dragging;
     private const double Top = 20, Bottom = 20;
 
@@ -371,7 +386,7 @@ public sealed class Fader : Control
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
-        if (!IsEnabled) return;
+        if (!IsEnabled || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;   // (the right: its menu)
         _dragging = true;
         e.Pointer.Capture(this);
         MoveTo(e.GetPosition(this));
@@ -403,6 +418,8 @@ public sealed class Fader : Control
         var font = new Typeface(SynthLook.Mono, FontStyle.Normal, FontWeight.Bold);
         var label = new FormattedText(Label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, font, 11, print);
         ctx.DrawText(label, new Point((Bounds.Width - label.Width) / 2, 0));
+        if (_link is not null)                          // a MIDI control moves it: a light by its name
+            ctx.DrawEllipse(new SolidColorBrush(SynthLook.Led), null, new Point((Bounds.Width + label.Width) / 2 + 5, 7), 2.2, 2.2);
         double x = Bounds.Width / 2, y0 = Top + 7, len = SlotLength;
         // the scale, printed beside the slot
         var tick = new Pen(new SolidColorBrush(SynthLook.PrintDim), 1);

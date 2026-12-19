@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### MIDI in the tracker
+
+- The editor's tracker takes MIDI: a keyboard or pads play the instrument chosen, several notes at once (chords), exactly as the song plays them; in edit mode the notes are written at the cursor (it moves on a step), a chord's keys in the channels beside it on the same row (`MidiWriting`: pressed within 120 ms of its first), and while the song plays at the row playing. The key's velocity is the note's volume (the volume column), as heard and as written (*MIDI → Velocity Sets the Volume*).
+- MIDI Learn: the right button on a knob or fader of the instrument page, *Link to a MIDI Control…*, then a knob or fader on the controller turned; from then on it turns the one on the page, heard at once (a light by its name; kept in the settings, `MidiLinks`, by port, channel and controller number). *MIDI → Controllers* lists the inputs, *Unlink All Knobs*.
+- Several notes at once: the engine plays notes live (`TrackerEngine.LiveNote`, `LiveRelease`) in a song of their own that goes round, eight channels of a row a tick, each note written into the song in memory two rows ahead of the one playing and cleared once played, so that they sound as the ROM plays them, tables and samples too; while the song plays, on voices after its channels. `SongWriter.EncodeCell`.
+- MIDI in (`Nova68.Core.Midi`): `MidiInput.Shared`, its messages from every controller plugged in (`MidiMessage`, `MidiParser`: running status, real-time bytes and system exclusive left out). CoreMIDI on a Mac (a controller plugged in later found by itself; `CoreMidiInput.VirtualSource` sends as a keyboard, for tests), winmm on Windows, ALSA's raw MIDI devices on Linux.
+
 ### Fonts, NovaOS's font editor
 
 - *Apps → Graphics → Fonts* (`HD/system/apps/fonts.s`), or a double-click on an `.n68f`: the editor's font editor in NovaOS, the same files. The letters in a grid, the one chosen large (a click draws or rubs out, dragged on; a proportional letter grows when drawn past its width), Narrower, Wider, Clear, Invert, Copy, Paste and Undo, a text drawn with it at the bottom by the ROM (ROM_FONTTEXT, the grid's letters too); New 8 × 8 and New Proportional from `system/fonts` (the ROM's console font and NovaOS's, as `.n68f`), Open, Save and Save As in the file sheet.

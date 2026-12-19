@@ -23,6 +23,8 @@ public sealed class Settings
     public bool ShowOutline { get; set; } = true;               // the outline beside the code, and how wide
     public double OutlineWidth { get; set; } = 210;
     public string? AppsFolder { get; set; }                     // where New App made the last app's folder
+    public bool MidiVelocity { get; set; } = true;              // the tracker: a MIDI key's velocity its note's volume …
+    public List<MidiLink> MidiLinks { get; set; } = [];         // … and the knobs a MIDI controller's turn
 
     // NOVA68_SETTINGS: another file (a second editor, pictures of it made for the manual), else the user's own
     private static string FilePath =>
@@ -54,3 +56,7 @@ public sealed class Settings
         }
     }
 }
+
+/// <summary>A knob of the tracker's instrument page (<paramref name="Knob"/>, its key) that a MIDI controller's knob or
+/// fader turns: controller <paramref name="Control"/> on <paramref name="Channel"/> (0–15) of the input <paramref name="Port"/>.</summary>
+public sealed record MidiLink(string Port, int Channel, int Control, string Knob);

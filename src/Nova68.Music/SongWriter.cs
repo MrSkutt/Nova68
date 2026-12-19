@@ -152,19 +152,27 @@ public static class SongWriter
 
     private static void WriteCell(Writer w, TrackerCell cell)
     {
-        w.U8(cell.Note switch
+        Span<byte> bytes = stackalloc byte[CellSize];
+        EncodeCell(cell, bytes);
+        foreach (var b in bytes) w.U8(b);
+    }
+
+    /// <summary>A cell as a song holds it, <see cref="CellSize"/> bytes: its note, instrument, volume, effects.</summary>
+    public static void EncodeCell(TrackerCell cell, Span<byte> to)
+    {
+        to[0] = cell.Note switch
         {
             TrackerCell.NoNote => NoNote,
             TrackerCell.NoteOff => NoteOff,
             _ => (byte)Math.Clamp(cell.Note, 1, 254),
-        });
-        w.U8((byte)cell.Instrument);
-        w.U8(cell.Volume < 0 ? NoVolume : (byte)cell.Volume);
-        w.U8((byte)cell.Effect);
-        w.U8((byte)cell.Param);
-        w.U8((byte)cell.Effect2);
-        w.U8((byte)cell.Param2);
-        w.U8(0);
+        };
+        to[1] = (byte)cell.Instrument;
+        to[2] = cell.Volume < 0 ? NoVolume : (byte)cell.Volume;
+        to[3] = (byte)cell.Effect;
+        to[4] = (byte)cell.Param;
+        to[5] = (byte)cell.Effect2;
+        to[6] = (byte)cell.Param2;
+        to[7] = 0;
     }
 
     private static void WriteStep(Writer w, TableStep step)
