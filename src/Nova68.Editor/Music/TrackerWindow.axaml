@@ -68,6 +68,8 @@
                     <MenuItem Header="_6" Tag="6" ToggleType="Radio" GroupName="MidiChord"/>
                     <MenuItem Header="_8" Tag="8" ToggleType="Radio" GroupName="MidiChord"/>
                 </MenuItem>
+                <MenuItem Header="_Letting Go Writes a Note-Off" Name="MenuMidiNoteOffs" ToggleType="CheckBox" Click="MenuMidiNoteOffs_OnClick"
+                          ToolTip.Tip="In edit mode while the song plays, a key let go ends its note there: a note-off (===) at the row playing"/>
                 <MenuItem Header="_Unlink All Knobs" Name="MenuMidiUnlink" Click="MenuMidiUnlink_OnClick"
                           ToolTip.Tip="A knob of the instrument page is linked with the right button on it: Link to a MIDI Control"/>
                 <Separator/>

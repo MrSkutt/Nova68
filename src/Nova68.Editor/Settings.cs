@@ -25,7 +25,8 @@ public sealed class Settings
     public string? AppsFolder { get; set; }                     // where New App made the last app's folder
     public bool MidiVelocity { get; set; } = true;              // the tracker: a MIDI key's velocity its note's volume …
     public List<MidiLink> MidiLinks { get; set; } = [];         // … the knobs a MIDI controller's turn …
-    public int MidiChordChannels { get; set; }                  // … and how many channels a chord takes (0: all free)
+    public int MidiChordChannels { get; set; }                  // … how many channels a chord takes (0: all free) …
+    public bool MidiNoteOffs { get; set; } = true;              // … and whether a key let go while the song plays writes a note-off
 
     // NOVA68_SETTINGS: another file (a second editor, pictures of it made for the manual), else the user's own
     private static string FilePath =>
@@ -54,6 +55,7 @@ public sealed class Settings
         MidiVelocity = now.MidiVelocity;
         MidiLinks = now.MidiLinks;
         MidiChordChannels = now.MidiChordChannels;
+        MidiNoteOffs = now.MidiNoteOffs;
         Save();
     }
 

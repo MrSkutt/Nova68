@@ -7,7 +7,8 @@ namespace Nova68.Editor.Music;
 /// free for it (empty, or with notes of its instrument only: a channel of something else is gone round, not written
 /// over), <see cref="ChordChannels"/> of them at most. A chord let go of the notes of the chord before it has not:
 /// the channels of its group that still sound at its row get a note-off there. While the song plays and the pattern
-/// shown is the one playing, the notes go at the row playing, and the cursor stays.
+/// shown is the one playing, the notes go at the row playing, and the cursor stays; a key let go then is a note-off at
+/// the row playing (<see cref="NoteOffs"/>), in its note's channel if nothing has been written there since.
 /// </summary>
 public sealed class MidiWriting
 {
@@ -18,7 +19,13 @@ public sealed class MidiWriting
     /// <summary>How many channels a chord takes, the cursor's the first; 0: as many as are free to the right.</summary>
     public int ChordChannels { get; set; }
 
+    /// <summary>Whether a key let go while the song plays has its note end there: a note-off at the row playing.</summary>
+    public bool NoteOffs { get; set; } = true;
+
     private readonly HashSet<int> _held = [];
+    private readonly Dictionary<int, (int Channel, int Row, int Turn)> _playing = [];   // a key's note written at the row playing
+    private readonly Dictionary<int, int> _last = [];   // a channel's last turn: when it was last written in
+    private int _turns;
     private List<int> _group = [];                      // the channels the chord may take
     private int _row = -1, _count;
     private long _since;
@@ -45,20 +52,36 @@ public sealed class MidiWriting
             for (var c = cursorChannel + 1; c < channels && _group.Count < most; c++)
                 if (free(c)) _group.Add(c);
         }
+        _playing.Remove(note);
         if (_count >= _group.Count) return new Place(-1, -1, false, false, []);
         var channel = _group[_count++];
         // At its second key it is a chord: the rest of its group that sounds at the row let go, the keys after writing over them
         IReadOnlyList<int> letGo = _count == 2 ? _group.Skip(2).Where(c => sounds(_row, c)).ToList() : [];
+        foreach (var c in letGo) _last[c] = ++_turns;
+        _last[channel] = ++_turns;
+        if (playRow >= 0) _playing[note] = (channel, _row, _turns);
         return new Place(_row, channel, !chord && playRow < 0, !chord, letGo);
     }
 
-    /// <summary>The key <paramref name="note"/> let go.</summary>
-    public void Release(int note) => _held.Remove(note);
+    /// <summary>The key <paramref name="note"/> let go, at <paramref name="playRow"/> (the row playing in the pattern
+    /// shown, or −1): where its note's note-off goes, or null. None for a note written with the song stopped, nor in a
+    /// channel written in since (a later note ends it), nor when the song has gone round the pattern (or on to another)
+    /// since it was written: a note-off at its top would cut what was played there. A key let go on its note's row: the
+    /// note-off on the row after, so the note is heard a row.</summary>
+    public (int Row, int Channel)? Release(int note, int playRow = -1)
+    {
+        _held.Remove(note);
+        if (!_playing.Remove(note, out var at) || !NoteOffs || playRow < at.Row || _last.GetValueOrDefault(at.Channel) != at.Turn)
+            return null;
+        _last[at.Channel] = ++_turns;
+        return (playRow == at.Row ? playRow + 1 : playRow, at.Channel);
+    }
 
-    /// <summary>Every key let go.</summary>
+    /// <summary>Every key let go, no note-offs written.</summary>
     public void Clear()
     {
         _held.Clear();
+        _playing.Clear();
         _row = -1;
     }
 }

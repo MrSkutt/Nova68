@@ -1809,9 +1809,11 @@ public partial class TrackerWindow : Window
             "",
             "MIDI: a keyboard or pads play the instrument chosen, several notes at once. In edit mode a note goes at the cursor, which moves on;",
             "the keys of a chord go in the channels to the right of it (round a channel of another instrument's notes), and while the song plays",
-            "(the pattern shown) at the row playing; the notes of the chord before that it has not are let go (===).",
+            "(the pattern shown) at the row playing, and a key let go is a note-off (===) there; a chord lets go of the notes of the one before it",
+            "that it has not (===).",
             "The right button on a knob or fader of the instrument page links it to a knob or fader of your controller: turn that one, and it follows.",
-            "The MIDI menu: whether velocity sets the volume, how many channels a chord takes, the links undone, and the controllers listened to."
+            "The MIDI menu: whether velocity sets the volume, how many channels a chord takes, whether letting go writes a note-off, the links undone,",
+            "and the controllers listened to."
         }));
     }
 

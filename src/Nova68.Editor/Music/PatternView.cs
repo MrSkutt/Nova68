@@ -687,8 +687,17 @@ public class PatternView : Control
         Change(() =>
         {
             var c = CellAt(row, channel);
-            SetCellAt(row, channel, new TrackerCell(TrackerCell.NoteOff, 0, c.Effect, c.Param, TrackerCell.NoVolume, c.Effect2, c.Param2));
+            var volume = c.Note == TrackerCell.NoNote ? c.Volume : TrackerCell.NoVolume;   // (a volume change on its own kept)
+            SetCellAt(row, channel, new TrackerCell(TrackerCell.NoteOff, 0, c.Effect, c.Param, volume, c.Effect2, c.Param2));
         }, undo);
+    }
+
+    /// <summary>A MIDI key let go while the song plays: a note-off at <paramref name="row"/> of <paramref name="channel"/>
+    /// if no note is there (none is written over), with the undo step of the notes before it.</summary>
+    public void WriteLetGo(int row, int channel)
+    {
+        if (row < 0 || row >= Rows || channel < 0 || channel >= ChannelCount || CellAt(row, channel).Note != TrackerCell.NoNote) return;
+        WriteNoteOff(row, channel, undo: false);
     }
 
     /// <summary>Whether a chord of instrument <paramref name="instrument"/> may have channel <paramref name="channel"/>:

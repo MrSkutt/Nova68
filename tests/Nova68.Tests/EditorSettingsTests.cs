@@ -19,6 +19,8 @@ public class EditorSettingsTests
             tracker.MidiLinks.Add(new MidiLink("Keys", 0, 14, "cutoff"));
             tracker.RecentSongs.Add("song.amostrk");
             tracker.MidiVelocity = false;
+            tracker.MidiChordChannels = 3;
+            tracker.MidiNoteOffs = false;
             tracker.Save();
             editor.Width = 1234;                                            // a file opened, the editor closed
             editor.SaveKeepingTheTrackers();
@@ -27,6 +29,8 @@ public class EditorSettingsTests
             Assert.Equal([new MidiLink("Keys", 0, 14, "cutoff")], now.MidiLinks);
             Assert.Equal(["song.amostrk"], now.RecentSongs);
             Assert.False(now.MidiVelocity);
+            Assert.Equal(3, now.MidiChordChannels);
+            Assert.False(now.MidiNoteOffs);
         }
         finally
         {

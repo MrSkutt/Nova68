@@ -26,6 +26,7 @@ public partial class TrackerWindow
         _links = settings.MidiLinks;
         _midiVelocity = settings.MidiVelocity;
         _midiWriting.ChordChannels = Math.Clamp(settings.MidiChordChannels, 0, TrackerSong.MaxChannels);
+        _midiWriting.NoteOffs = settings.MidiNoteOffs;
         foreach (var item in MenuMidiChord.Items.OfType<MenuItem>())
             item.Click += (_, _) => ChordChannels(int.Parse((string)item.Tag!));
         ShowMidiLinks();
@@ -94,18 +95,21 @@ public partial class TrackerWindow
         });
     }
 
+    // A key let go: while the song plays, in edit mode, a note-off at the row playing (MIDI → Letting Go Writes a Note-Off)
     private void MidiNoteOff(int note)
     {
-        _midiWriting.Release(note);
+        var writing = Pattern.EditMode && !InstrumentPage.IsVisible;
+        if (_midiWriting.Release(note, writing ? Pattern.PlayRow : -1) is var (row, channel)) Pattern.WriteLetGo(row, channel);
         if (!_midiHeld.Remove(note)) return;
         ChiptuneSynth.TrackLiveRelease(note);
         _piano?.Show(note, false);
     }
 
+    // Every key let go at once (all notes off, the window closed): heard so, nothing written
     private void ReleaseMidiNotes()
     {
-        foreach (var note in _midiHeld.ToList()) MidiNoteOff(note);
         _midiWriting.Clear();
+        foreach (var note in _midiHeld.ToList()) MidiNoteOff(note);
     }
 
     // ── Knobs linked to a controller's ───────────────────────────────
@@ -186,6 +190,7 @@ public partial class TrackerWindow
         settings.MidiLinks = _links;
         settings.MidiVelocity = _midiVelocity;
         settings.MidiChordChannels = _midiWriting.ChordChannels;
+        settings.MidiNoteOffs = _midiWriting.NoteOffs;
         settings.Save();
     }
 
@@ -198,6 +203,7 @@ public partial class TrackerWindow
         MenuMidiPorts.ItemsSource = (ports.Count == 0 ? ["None found: plug one in"] : ports)
             .Select(p => new MenuItem { Header = p, IsEnabled = false }).ToList();
         MenuMidiVelocity.IsChecked = _midiVelocity;
+        MenuMidiNoteOffs.IsChecked = _midiWriting.NoteOffs;
         MenuMidiUnlink.IsEnabled = _links.Count > 0;
         foreach (var item in MenuMidiChord.Items.OfType<MenuItem>())
             item.IsChecked = int.Parse((string)item.Tag!) == _midiWriting.ChordChannels;
@@ -208,6 +214,16 @@ public partial class TrackerWindow
         _midiVelocity = !_midiVelocity;
         MenuMidiVelocity.IsChecked = _midiVelocity;
         SaveMidiSettings();
+    }
+
+    private void MenuMidiNoteOffs_OnClick(object? sender, RoutedEventArgs e)
+    {
+        _midiWriting.NoteOffs = !_midiWriting.NoteOffs;
+        MenuMidiNoteOffs.IsChecked = _midiWriting.NoteOffs;
+        SaveMidiSettings();
+        SetStatus(_midiWriting.NoteOffs
+            ? "A key let go while the song plays writes a note-off (===) at the row playing"
+            : "A key let go writes nothing: a note sounds until the next one in its channel");
     }
 
     private void MenuMidiUnlink_OnClick(object? sender, RoutedEventArgs e)

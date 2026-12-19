@@ -244,6 +244,11 @@ public class MidiTests
             return (p.Row, p.Channel, p.Advance);
         }
 
+        public void Release(MidiWriting w, int note, int playRow)
+        {
+            if (w.Release(note, playRow) is var (row, channel) && !Notes.ContainsKey((row, channel))) Notes[(row, channel)] = -2;
+        }
+
         private bool Sounds(int row, int channel)
         {
             var above = Notes.Where(n => n.Key.Channel == channel && n.Key.Row <= row).ToList();
@@ -316,5 +321,34 @@ public class MidiTests
         Assert.False(s.Notes.ContainsKey((8, 3)));                                     // (silent there since row 4)
         s.Press(w, 72, 3000, 12);                                                      // a key alone: a melody over it,
         Assert.False(s.Notes.ContainsKey((12, 1)));                                    // nothing let go
+    }
+
+    [Fact]
+    public void While_the_song_plays_a_key_let_go_is_a_note_off_at_the_row_playing_unless_its_channel_went_on()
+    {
+        var w = new MidiWriting();
+        var s = new Sheet();
+        s.Press(w, 60, 0, row: 0, playRow: 4);
+        s.Release(w, 60, playRow: 7);
+        Assert.Equal(-2, s.Notes[(7, 0)]);
+        s.Press(w, 62, 1000, 0, playRow: 8);                                           // let go on its own row: heard a row
+        Assert.Equal((9, 0), w.Release(62, 8));
+        s.Press(w, 60, 2000, 0, playRow: 12);                                          // a chord of two …
+        s.Press(w, 64, 2010, 0, playRow: 12);
+        s.Press(w, 67, 2500, 0, playRow: 14);                                          // … a melody over it (legato, the cursor's channel)
+        Assert.Null(w.Release(60, 15));                                                // its first key's channel went on: the next note ends it
+        Assert.Equal((15, 1), w.Release(64, 15));
+        Assert.Equal((16, 0), w.Release(67, 16));
+        s.Press(w, 60, 3000, 0, playRow: 60);                                          // held over the end of the pattern:
+        Assert.Null(w.Release(60, 2));                                                 // not at its top, where other notes are
+        s.Press(w, 60, 4000, 5);                                                       // the song stopped: a note a step
+        Assert.Null(w.Release(60, 9));
+        w.NoteOffs = false;                                                            // MIDI → Letting Go Writes a Note-Off: off
+        s.Press(w, 60, 5000, 0, playRow: 20);
+        Assert.Null(w.Release(60, 24));
+        s.Press(w, 60, 6000, 0, playRow: 30);
+        w.NoteOffs = true;
+        w.Clear();                                                                     // all notes off: nothing written
+        Assert.Null(w.Release(60, 34));
     }
 }
