@@ -414,7 +414,7 @@ public sealed partial class MainWindow : Window
         list.Insert(0, path);
         if (list.Count > RecentMax) list.RemoveRange(RecentMax, list.Count - RecentMax);
         FillRecent();
-        _settings.Save();
+        _settings.SaveKeepingTheTrackers();
     }
 
     // File → Open Recent: the files opened last, the project folders, and Clear Recent
@@ -453,7 +453,7 @@ public sealed partial class MainWindow : Window
                     _settings.RecentFiles.Clear();
                     _settings.RecentFolders.Clear();
                     FillRecent();
-                    _settings.Save();
+                    _settings.SaveKeepingTheTrackers();
                 }),
             });
         }
@@ -527,7 +527,7 @@ public sealed partial class MainWindow : Window
         AddMessage($"{path} is not there any more: taken out of Open Recent.", Msg.Dim);
         list.Remove(path);
         FillRecent();
-        _settings.Save();
+        _settings.SaveKeepingTheTrackers();
     }
 
     // ── Lines moved and duplicated (LineEdits) ───────────────────────
@@ -1176,7 +1176,7 @@ public sealed partial class MainWindow : Window
             if (await ask(this, basic, start) is not var (name, parent)) return;
             var source = make(templates, parent, name, basic);
             _settings.AppsFolder = parent;
-            _settings.Save();
+            _settings.SaveKeepingTheTrackers();
             ShowFolder(System.IO.Path.GetDirectoryName(source)!);
             Open(source);
             AddMessage($"{name}: a new {what}, in {System.IO.Path.GetDirectoryName(source)}. {then}", Msg.Ok);
@@ -1321,7 +1321,7 @@ public sealed partial class MainWindow : Window
         _settings.ProjectFolder = _project.Folder;
         if (_project.Folder is not null) _settings.ProjectWidth = _projectGrid.ColumnDefinitions[0].ActualWidth;
         if (_outline.IsVisible && _outlineGrid.ColumnDefinitions[2].ActualWidth > 0) _settings.OutlineWidth = _outlineGrid.ColumnDefinitions[2].ActualWidth;
-        _settings.Save();
+        _settings.SaveKeepingTheTrackers();
         _machine.Dispose();
         Close();
     }
