@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Hairpin, a racing game seen from above
+
+- `HD/examples/asm/hairpin` (and *Apps → Demos* in NovaOS): four cars and three laps on one of three tracks several screens wide and high, the docks, a pine forest and a red desert, the screen scrolling with your car (ahead of it the way it goes). The ground is tile layer 1, the cars sprites turned by the video chip, a shadow under each and smoke where they slide; tile layer 0 over them has a bridge, the trees' crowns and their shadows. A car's speed is kept along and across the way it faces: the gas and the brake work along it, the tyres take the slide away a little each frame, less on grass and sand, so it slides out of a corner taken fast; it bounces off the walls and off the other cars (pushed apart and their speeds shared out, in the FPU). The computer's three drive round the track's way (a point every 16 pixels with the speed its corners allow), each a lane of its own, a little faster when behind you and slower ahead, and back out when stuck. Three red lights and green, laps, places, the time and the best lap, a minimap in the corner, the results, and on to the next track; the engines, the tyres, bumps and the lights heard. The arrows steer, Up or Z is the gas, Down or X the brake.
+- Its tracks are drawn by `tools/assets/examples/asm/hairpin/make_assets.py` from a curve through a few points: the road, kerbs in the corners, grass and sand traps, a wall and the land beyond, each pixel by its distance from the curve, cut into 16 × 16 tiles (ground that repeats does every 32 pixels, so its tiles are kept once), with what each 8 × 8 is for the cars and the way for the computer's.
+
 ### The tracker
 
 - Cmd+I and Cmd+Backspace (rows in and out) move a block chosen: a row later (a row in at its top, in its channels) or earlier (the row above it out), and what comes after it in its channels, the block chosen going with it; with Shift in every channel. Without a block, as before: at the cursor, in its channel (`TrackerPattern.ShiftRows`).

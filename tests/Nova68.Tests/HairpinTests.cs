@@ -1,0 +1,76 @@
+using System.Buffers.Binary;
+using Nova68.Core;
+
+namespace Nova68.Tests;
+
+/// <summary>Hairpin (HD/examples/asm/hairpin): a racing game seen from above, on tracks bigger than the screen.</summary>
+[Collection(nameof(CpuCollection))]
+public class HairpinTests
+{
+    // The game's variables at the start of its BSS (see hairpin.s)
+    private const uint Frame = 0, RaceT = 8, CamX = 12, CamY = 16, Ways = 32, State = 60, WaysN = 64, Cars = 198;
+    private const uint CarSize = 68, X = 0, Y = 4, Fwd = 16, Dir = 24, Way = 32, Lap = 34, Done = 40, Best = 56;
+    private const int Title = 0, Count = 1, Race = 2, Results = 4;
+
+    [Fact]
+    public void The_cars_race_round_the_track_and_the_screen_scrolls_with_yours_to_the_finish()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(root!.FullName, "Nova68.slnx"))) root = root.Parent;
+        var dir = Path.Combine(root.FullName, "HD", "examples", "asm", "hairpin");
+        var program = File.ReadAllBytes(Path.Combine(dir, "hairpin.n68"));
+        uint Header(int at) => BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(at));
+        var bss = 0x100000 + Header(2) + Header(6);
+        using var m = new Machine();
+        m.LoadRom(SystemRom.Load());
+        m.Host.Mount(dir);
+        m.Host.BootPath = "hairpin.n68";
+        m.Reset();
+        int S(uint at) => (short)m.Bus.Read16(bss + at);
+        int L(uint at) => (int)m.Bus.Read32(bss + at);
+        int Car(int car, uint at) => at is Dir or Way or Lap or Done ? S(Cars + (uint)car * CarSize + at) : L(Cars + (uint)car * CarSize + at);
+
+        // The title: the four cars race by themselves
+        for (var i = 0; i < 300; i++) m.RunFrame();
+        Assert.Equal(Title, S(State));
+        Assert.All(Enumerable.Range(0, 4), c => Assert.InRange(Car(c, Fwd), 300, 1000));
+
+        // A race: three red lights, then green, you held at the line until then
+        m.Input.KeyDown(0x2C);
+        m.RunFrame();
+        m.Input.KeyUp(0x2C);
+        m.Input.KeyDown(0x1D);                                      // Z: the gas, held from the start
+        for (var i = 0; i < 120; i++) m.RunFrame();
+        Assert.Equal(Count, S(State));
+        Assert.Equal(0, Car(0, Fwd));
+        var start = (Car(0, X), Car(0, Y));
+        for (var i = 0; i < 70; i++) m.RunFrame();
+        Assert.Equal(Race, S(State));
+
+        // Driven round by the test, towards a point of the way a little ahead, as a player would
+        bool left = false, right = false;
+        int xs = int.MaxValue, xe = int.MinValue, ys = int.MaxValue, ye = int.MinValue;
+        for (var i = 0; i < 4000 && S(State) != Results; i++)
+        {
+            var n = S(WaysN);
+            var at = (uint)L(Ways) + (uint)((Car(0, Way) + 4) % n) * 8;
+            var want = Math.Atan2((short)m.Bus.Read16(at + 2) - Car(0, Y) / 256.0, (short)m.Bus.Read16(at) - Car(0, X) / 256.0);
+            var turn = ((int)(want / (2 * Math.PI) * 65536) - (Car(0, Dir) & 0xFFFF)) & 0xFFFF;
+            if (turn >= 32768) turn -= 65536;
+            bool l = turn < -1500, r = turn > 1500;
+            if (l != left) { if (l) m.Input.KeyDown(0x50); else m.Input.KeyUp(0x50); left = l; }
+            if (r != right) { if (r) m.Input.KeyDown(0x4F); else m.Input.KeyUp(0x4F); right = r; }
+            m.RunFrame();
+            (xs, xe, ys, ye) = (Math.Min(xs, L(CamX)), Math.Max(xe, L(CamX)), Math.Min(ys, L(CamY)), Math.Max(ye, L(CamY)));
+        }
+        Assert.Equal(Results, S(State));
+        Assert.NotEqual(start, (Car(0, X), Car(0, Y)));
+        Assert.True((xe - xs) / 256 > 2 * 320 - 100, "the screen scrolls across the track, two screens and more");
+        Assert.True((ye - ys) / 256 > 2 * 180, "and down it, two screens and more");
+        Assert.All(Enumerable.Range(0, 4), c => Assert.InRange(Car(c, Done), 1, 4));    // all four over the line
+        Assert.Equal([1, 2, 3, 4], Enumerable.Range(0, 4).Select(c => Car(c, Done)).Order());
+        Assert.InRange(Car(0, Best), 10 * 60, 25 * 60);             // a lap of 10–25 seconds
+        Assert.InRange(L(RaceT), 3 * 10 * 60, 3 * 25 * 60);
+        Assert.Equal((uint)L(Frame) + 1, m.System.Frame);           // not a frame missed
+    }
+}

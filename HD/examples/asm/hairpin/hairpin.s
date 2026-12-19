@@ -1,0 +1,2432 @@
+; Hairpin: a racing game seen from above, in 68040 assembler.
+;
+; Four cars, three laps, on one of three tracks bigger than the screen, which scrolls with your car
+; several screens each way: the docks, a pine forest and a red desert. The computer drives the other
+; three round the track's way (a point every 16 pixels, with the speed each corner can be taken at);
+; bump them, slide in the corners, mind the grass and the sand traps. Drawn in layers, back to front:
+;
+;   the ground        tile layer 1: the road, the kerbs, the grass, the walls and the land around
+;   the cars          sprites, priority 2, each turned by the video chip to the way it faces, its shadow
+;                     under it and smoke where it slides
+;   over them         tile layer 0: a bridge, the trees' crowns and their shadows (the cars go under them)
+;   the HUD           sprites, priority 3: the lap, the place, the time, the start's lights and a map
+;
+; The arrow keys (or a controller) steer, Up or Z is the gas, Down or X the brake (backing up when
+; stopped), Esc gives up the race. On the title, Left and Right choose the track, Space, Return or Z
+; starts the race.
+;
+; A car's speed is kept along the way it faces and across it: the gas and the brake work along it, and
+; across it the tyres take the slide away a little each frame (less on grass and sand), so a car turned
+; hard slides out of the corner. The cars bounce off the walls and off each other.
+;
+; Build:  python3 tools/assets/examples/asm/hairpin/make_assets.py   (the data, already made)
+;         rmac -p -m68040 -i../../../../sdk -o hairpin.n68 hairpin.s
+
+        include "nova68.i"
+        include "assets.i"
+
+SW              equ     320
+SH              equ     180
+NCARS           equ     4
+LAPS            equ     3
+
+; a car
+CR_X            equ     0               ; L  where it is, 1/256 pixels
+CR_Y            equ     4               ; L
+CR_VX           equ     8               ; L  how fast, 1/256 pixels a frame
+CR_VY           equ     12              ; L
+CR_FWD          equ     16              ; L  its speed along the way it faces …
+CR_SIDE         equ     20              ; L  … and across it (its slide), this frame
+CR_DIR          equ     24              ; W  the way it faces: 65536ths of a turn, clockwise from the right
+CR_STEER        equ     26              ; W  the wheel: −256 (left) – 256 (right)
+CR_GAS          equ     28              ; B  the gas …
+CR_BRAKE        equ     29              ; B  … and the brake, held
+CR_SURF         equ     30              ; W  what it is on: 0 the road, 1 grass, 2 sand
+CR_WAY          equ     32              ; W  the point of the way it is nearest
+CR_LAP          equ     34              ; W  the lap it is on: 0 before the line, LAPS+1 finished
+CR_HALF         equ     36              ; W  half way round this lap: the line then counts
+CR_PLACE        equ     38              ; W  its place now, 1–4
+CR_DONE         equ     40              ; W  its place at the finish, 0 = racing
+CR_SKILL        equ     42              ; W  the computer's: its speed, 256ths of what the way says
+CR_LANE         equ     44              ; W  where across the road it aims, pixels (+ to the right)
+CR_STUCK        equ     46              ; W  frames it has hardly moved
+CR_BACK         equ     48              ; W  frames left of backing out
+CR_HIT          equ     50              ; W  frames left of its bump's sound being kept from playing again
+CR_LAPAT        equ     52              ; L  when its lap began (race frames)
+CR_BEST         equ     56              ; L  its best lap, frames (0 = none yet)
+CR_TIME         equ     60              ; L  when it finished
+CR_PUFF         equ     64              ; W  frames to its next puff of smoke
+CR_SIZE         equ     68
+
+; a track, in the table of tracks
+TK_MAP          equ     0               ; L  the ground's map …
+TK_TILES        equ     4               ; L  … and tiles
+TK_OMAP         equ     8               ; L  what is over the cars: its map …
+TK_OTILES       equ     12              ; L  … and tiles
+TK_COLL         equ     16              ; L  what the ground is, a byte for 8 × 8 pixels
+TK_WAY          equ     20              ; L  the way round
+TK_GRID         equ     24              ; L  the four places on the grid
+TK_MINI         equ     28              ; L  the minimap
+TK_NAME         equ     32              ; L
+TK_W            equ     36              ; W  tiles across …
+TK_H            equ     38              ; W  … and down
+TK_WAYS         equ     40              ; W  points of the way
+TK_MINIW        equ     42              ; W
+TK_MINIH        equ     44              ; W
+TK_SIZE         equ     48
+TRACKS          equ     3
+
+; a point of the way
+WP_X            equ     0               ; W
+WP_Y            equ     2               ; W
+WP_NX           equ     4               ; B  the normal × 100, to the right of the way
+WP_NY           equ     5               ; B
+WP_SPEED        equ     6               ; B  0–255 of the top speed
+WP_DIR          equ     7               ; B
+WP_SIZE         equ     8
+
+; how a car goes: on the road, on grass, on sand
+TURN            equ     560             ; 65536ths of a turn a frame, the wheel full over
+TURN_SPEED      equ     128             ; slower than this it turns less
+BRAKE           equ     36
+REVERSE         equ     260             ; the fastest backwards
+CAR_R           equ     10              ; two cars touch nearer than twice this (pixels)
+LEAD            equ     22              ; the camera looks this many frames ahead of the car
+
+; a puff of smoke or dust
+PT_X            equ     0               ; L  1/256 pixels
+PT_Y            equ     4
+PT_AGE          equ     8               ; W  frames; 0 = none
+PT_KIND         equ     10              ; W  0 smoke, 1 dust
+PT_SIZE         equ     12
+MAX_PUFF        equ     32
+PUFF_LIFE       equ     28
+
+; the sprites, back to front
+SPR_PUFF        equ     0               ; MAX_PUFF smoke and dust, priority 2
+SPR_SHADOW      equ     32              ; the cars' shadows
+SPR_CAR         equ     36              ; the cars
+SPR_LIGHT       equ     40              ; the start's three lights, priority 3
+SPR_MAP         equ     44              ; the minimap …
+SPR_DOT         equ     45              ; … and the cars on it
+SPR_PANEL       equ     49              ; four dark panels behind words
+SPR_TITLE       equ     53              ; the title's big letters
+SPR_TEXT        equ     60              ; the little letters
+SPR_END         equ     256
+
+PRIO2           equ     SPR_ON|(2<<SPR_PRIO)
+PRIO3           equ     SPR_ON|(3<<SPR_PRIO)
+
+; the controls, bit numbers in joy and joy_new
+IN_LEFT         equ     0
+IN_RIGHT        equ     1
+IN_GAS          equ     2
+IN_BRAKE        equ     3
+IN_FIRE         equ     4
+IN_ESC          equ     5
+
+; the game's states
+ST_TITLE        equ     0               ; the cars race by themselves; choose a track
+ST_COUNT        equ     1               ; three red lights, then green
+ST_RACE         equ     2
+ST_FINISH       equ     3               ; you are over the line: the others finish
+ST_RESULTS      equ     4
+
+V_ENGINE        equ     20              ; your engine
+V_SKID          equ     21              ; your tyres sliding
+V_OTHERS        equ     22              ; the nearest other car's engine
+
+        text
+start:  lea     VID,a5
+        clr.w   VID_MODE(a5)                    ; 320 × 180
+        clr.w   VID_CTRL(a5)                    ; no bitmap: the tiles cover the screen
+        move.l  #$FF203020,VID_BACKDROP(a5)
+        lea     palette,a0
+        lea     VID_PALETTE(a5),a1
+        move.w  #255,d0
+.pal:   move.l  (a0)+,(a1)+
+        dbf     d0,.pal
+        bsr     clear_sprites
+        bsr     init_sound
+        move.l  #$1986,seed
+        clr.w   track_no
+
+; ════════════════════════════════════════════════════════════════════════
+; The title: the four cars race by themselves on the track chosen
+; ════════════════════════════════════════════════════════════════════════
+
+title:  move.w  #ST_TITLE,state
+        bsr     clear_sprites
+        move.w  track_no,d0
+        bsr     load_track
+        bsr     grid_cars
+        clr.w   title_t
+.loop:  bsr     next_frame
+        addq.w  #1,title_t
+        btst    #IN_LEFT,joy_new
+        beq.s   .noleft
+        subq.w  #1,track_no
+        bpl.s   .other
+        move.w  #TRACKS-1,track_no
+        bra.s   .other
+.noleft:
+        btst    #IN_RIGHT,joy_new
+        beq.s   .noright
+        addq.w  #1,track_no
+        cmp.w   #TRACKS,track_no
+        blo.s   .other
+        clr.w   track_no
+.other: moveq   #6,d0
+        bsr     sfx
+        bra     title
+.noright:
+        btst    #IN_FIRE,joy_new
+        bne     race
+        lea     cars,a0
+        moveq   #NCARS-1,d7
+.drive: bsr     ai_drive
+        lea     CR_SIZE(a0),a0
+        dbf     d7,.drive
+        bsr     move_cars
+        bsr     draw_world
+        bsr     title_text
+        bra.s   .loop
+
+title_text:
+        movem.l d0-d7/a0-a2,-(sp)
+        lea     txt_title(pc),a2                ; the big letters, rocking
+        moveq   #0,d6
+.letter:
+        moveq   #0,d0
+        move.b  (a2,d6.w),d0
+        beq.s   .letters
+        move.w  d6,d0
+        mulu.w  #S_TITLE_1-S_TITLE_0,d0
+        lea     sprites+S_TITLE_0,a0
+        add.l   d0,a0
+        move.w  title_t,d0
+        lsl.w   #2,d0
+        move.w  d6,d1
+        mulu.w  #24,d1
+        add.w   d1,d0
+        lsl.w   #8,d0
+        bsr     sincos                          ; D2 = sin · 16384
+        asr.l   #8,d2
+        asr.l   #4,d2                           ; ±4
+        add.l   #24,d2
+        move.l  d6,d1
+        mulu.w  #24,d1
+        add.l   #(SW-(7*24))/2,d1
+        move.l  #(S_TITLE_0_W<<16)|S_TITLE_0_H,d3
+        move.l  #PRIO3,d4
+        move.l  d6,d0
+        add.l   #SPR_TITLE,d0
+        bsr     put_sprite
+        addq.w  #1,d6
+        bra.s   .letter
+.letters:
+        bsr     clear_text
+        lea     line_buf,a1                     ; < THE TRACK'S NAME >
+        move.b  #'<',(a1)+
+        move.b  #' ',(a1)+
+        move.l  track,a0
+        move.l  TK_NAME(a0),a0
+.name:  move.b  (a0)+,(a1)+
+        bne.s   .name
+        move.b  #' ',-1(a1)
+        move.b  #'>',(a1)+
+        clr.b   (a1)
+        lea     line_buf,a0
+        move.l  #(SW/2)<<16|82,d1
+        moveq   #1,d2
+        bsr     text_centred
+        moveq   #0,d0                           ; the words over dark panels
+        move.l  #((SW/2-70)<<16)|66,d1
+        move.l  #(140<<16)|28,d2
+        bsr     panel
+        moveq   #1,d0
+        move.l  #(20<<16)|130,d1
+        move.l  #(280<<16)|42,d2
+        bsr     panel
+        lea     txt_track(pc),a0
+        move.l  #(SW/2)<<16|70,d1
+        moveq   #0,d2
+        bsr     text_centred
+        move.w  title_t,d0
+        and.w   #32,d0
+        bne.s   .blink
+        lea     txt_press(pc),a0
+        move.l  #(SW/2)<<16|136,d1
+        moveq   #1,d2
+        bsr     text_centred
+.blink: lea     txt_keys(pc),a0
+        move.l  #(SW/2)<<16|160,d1
+        moveq   #0,d2
+        bsr     text_centred
+        movem.l (sp)+,d0-d7/a0-a2
+        rts
+
+; ════════════════════════════════════════════════════════════════════════
+; A race
+; ════════════════════════════════════════════════════════════════════════
+
+race:   bsr     clear_sprites
+        bsr     grid_cars
+        clr.l   race_t
+        clr.w   msg_t
+        clr.w   places_done
+        move.w  #ST_COUNT,state
+        clr.w   count_t
+        bsr     snap_camera
+.count: bsr     next_frame
+        btst    #IN_ESC,joy_new
+        bne     title
+        bsr     player_controls
+        lea     cars,a0                         ; held at the line: only your engine revs
+        clr.w   CR_STEER(a0)
+        move.w  count_t,d0
+        ext.l   d0
+        divu.w  #60,d0
+        swap    d0
+        tst.w   d0                              ; a light each second, a beep with it
+        bne.s   .nobeep
+        swap    d0
+        cmp.w   #3,d0
+        bhs.s   .go
+        moveq   #0,d0
+        bsr     sfx
+        bra.s   .nobeep
+.go:    moveq   #1,d0
+        bsr     sfx
+        move.w  #ST_RACE,state
+        lea     txt_go(pc),a0
+        bsr     message
+        bra.s   .racing
+.nobeep:
+        addq.w  #1,count_t
+        bsr     draw_world
+        bsr     race_text
+        bra.s   .count
+
+.racing:
+        bsr     next_frame
+        btst    #IN_ESC,joy_new
+        bne     title
+        addq.l  #1,race_t
+        cmp.w   #ST_RESULTS,state
+        beq     results
+        lea     cars,a0
+        cmp.w   #ST_FINISH,state
+        beq.s   .auto
+        bsr     player_controls
+        bra.s   .others
+.auto:  bsr     ai_drive                        ; over the line: the computer takes your car round
+.others:
+        lea     CR_SIZE(a0),a0
+        moveq   #NCARS-2,d7
+.ai:    bsr     ai_drive
+        lea     CR_SIZE(a0),a0
+        dbf     d7,.ai
+        bsr     move_cars
+        bsr     check_finish
+        bsr     draw_world
+        bsr     race_text
+        bra.s   .racing
+
+; Your car over the line: the others finish too (or 8 seconds pass), then the results
+check_finish:
+        movem.l d0/a0,-(sp)
+        lea     cars,a0
+        cmp.w   #ST_RACE,state
+        bne.s   .after
+        tst.w   CR_DONE(a0)
+        beq.s   .done
+        move.w  #ST_FINISH,state
+        move.w  #8*60,finish_t
+        moveq   #5,d0
+        bsr     sfx
+        lea     txt_finished(pc),a0
+        bsr     message
+        bra.s   .done
+.after: cmp.w   #ST_FINISH,state
+        bne.s   .done
+        subq.w  #1,finish_t
+        beq.s   .show
+        cmp.w   #NCARS,places_done
+        blo.s   .done
+        cmp.w   #6*60,finish_t                  ; all in: a moment more, then the results
+        bls.s   .show
+        move.w  #6*60,finish_t
+        bra.s   .done
+.show:  move.w  #ST_RESULTS,state
+.done:  movem.l (sp)+,d0/a0
+        rts
+
+; The places at the end, then on to the next track
+results:
+        bsr     clear_sprites
+        bsr     quiet
+.loop:  bsr     next_frame
+        lea     cars,a0
+        moveq   #NCARS-1,d7
+.drive: bsr     ai_drive
+        lea     CR_SIZE(a0),a0
+        dbf     d7,.drive
+        bsr     move_cars
+        bsr     draw_world
+        bsr     results_text
+        btst    #IN_FIRE,joy_new
+        beq.s   .loop
+        addq.w  #1,track_no
+        cmp.w   #TRACKS,track_no
+        blo     title
+        clr.w   track_no
+        bra     title
+
+; ════════════════════════════════════════════════════════════════════════
+; The track
+; ════════════════════════════════════════════════════════════════════════
+
+; D0 = which: its tiles in the two layers, and what the cars need of it
+load_track:
+        movem.l d0-d1/a0-a1/a5,-(sp)
+        lea     VID,a5
+        lea     tracks,a0
+        mulu.w  #TK_SIZE,d0
+        add.l   d0,a0
+        move.l  a0,track
+        move.w  TK_WAYS(a0),ways_n
+        move.l  TK_WAY(a0),ways
+        move.l  TK_COLL(a0),coll
+        move.w  TK_W(a0),d0
+        add.w   d0,d0
+        move.w  d0,coll_w                       ; 8 × 8 cells across
+        move.w  TK_H(a0),d0
+        add.w   d0,d0
+        move.w  d0,coll_h
+        moveq   #0,d0
+        move.w  TK_W(a0),d0
+        lsl.l   #4,d0
+        sub.l   #SW,d0
+        lsl.l   #8,d0
+        move.l  d0,cam_maxx
+        moveq   #0,d0
+        move.w  TK_H(a0),d0
+        lsl.l   #4,d0
+        sub.l   #SH,d0
+        lsl.l   #8,d0
+        move.l  d0,cam_maxy
+        lea     VID_TILE(a5),a1                 ; layer 0: what is over the cars
+        move.w  TK_W(a0),TL_MAPW(a1)
+        move.w  TK_H(a0),TL_MAPH(a1)
+        move.l  TK_OMAP(a0),TL_MAP(a1)
+        move.l  TK_OTILES(a0),TL_TILES(a1)
+        move.w  #TL_ON|TL_16,TL_CTRL(a1)
+        lea     VID_TILE+VID_TILE_SIZE(a5),a1   ; layer 1: the ground
+        move.w  TK_W(a0),TL_MAPW(a1)
+        move.w  TK_H(a0),TL_MAPH(a1)
+        move.l  TK_MAP(a0),TL_MAP(a1)
+        move.l  TK_TILES(a0),TL_TILES(a1)
+        move.w  #TL_ON|TL_16,TL_CTRL(a1)
+        movem.l (sp)+,d0-d1/a0-a1/a5
+        rts
+
+; The cars on the grid, still, before the line; you in the second row
+grid_cars:
+        movem.l d0-d7/a0-a2,-(sp)
+        lea     cars,a0
+        move.w  #NCARS*CR_SIZE/2-1,d0
+.clear: clr.w   (a0)+
+        dbf     d0,.clear
+        lea     cars,a0
+        move.l  track,a1
+        move.l  TK_GRID(a1),a1
+        lea     grid_order(pc),a2
+        moveq   #0,d7
+.car:   moveq   #0,d0
+        move.b  (a2,d7.w),d0
+        lsl.w   #3,d0                           ; 8 bytes a place
+        move.w  (a1,d0.w),d1
+        ext.l   d1
+        lsl.l   #8,d1
+        add.l   #128,d1
+        move.l  d1,CR_X(a0)
+        move.w  2(a1,d0.w),d1
+        ext.l   d1
+        lsl.l   #8,d1
+        add.l   #128,d1
+        move.l  d1,CR_Y(a0)
+        move.w  4(a1,d0.w),CR_DIR(a0)
+        move.w  #1,CR_HALF(a0)                  ; the line ahead begins lap 1
+        move.w  d7,d0
+        add.w   d0,d0
+        move.w  skills(pc,d0.w),CR_SKILL(a0)
+        move.w  d7,d0
+        addq.w  #1,d0
+        move.w  d0,CR_PLACE(a0)
+        move.w  d7,d0
+        mulu.w  #7,d0
+        move.w  d0,CR_PUFF(a0)
+        bsr     nearest_way
+        lea     CR_SIZE(a0),a0
+        addq.w  #1,d7
+        cmp.w   #NCARS,d7
+        blo.s   .car
+        movem.l (sp)+,d0-d7/a0-a2
+        rts
+
+; the computer's cars, how fast (256ths of what the way allows; yours is not used)
+skills: dc.w    256,250,262,244
+grid_order:
+        dc.b    2,0,1,3                         ; you in the second row, the others round you
+        even
+
+; The point of the way nearest the car in A0, looked for all round (at the start)
+nearest_way:
+        movem.l d0-d6/a1,-(sp)
+        move.l  ways,a1
+        move.l  CR_X(a0),d4
+        asr.l   #8,d4
+        move.l  CR_Y(a0),d5
+        asr.l   #8,d5
+        move.l  #$7FFFFFFF,d6
+        moveq   #0,d3
+        move.w  ways_n,d2
+        subq.w  #1,d2
+.way:   move.w  WP_X(a1),d0
+        ext.l   d0
+        sub.l   d4,d0
+        muls.l  d0,d0
+        move.w  WP_Y(a1),d1
+        ext.l   d1
+        sub.l   d5,d1
+        muls.l  d1,d1
+        add.l   d1,d0
+        cmp.l   d6,d0
+        bhs.s   .far
+        move.l  d0,d6
+        move.w  ways_n,d0
+        subq.w  #1,d0
+        sub.w   d2,d0
+        move.w  d0,d3
+.far:   addq.l  #WP_SIZE,a1
+        dbf     d2,.way
+        move.w  d3,CR_WAY(a0)
+        movem.l (sp)+,d0-d6/a1
+        rts
+
+; ════════════════════════════════════════════════════════════════════════
+; The drivers
+; ════════════════════════════════════════════════════════════════════════
+
+; Your car, from the controls
+player_controls:
+        movem.l d0/a0,-(sp)
+        lea     cars,a0
+        btst    #IN_GAS,joy
+        sne     CR_GAS(a0)
+        btst    #IN_BRAKE,joy
+        sne     CR_BRAKE(a0)
+        move.w  steer_in,CR_STEER(a0)
+        movem.l (sp)+,d0/a0
+        rts
+
+; The computer drives the car in A0: it aims a little way ahead along the way (at its lane across the
+; road), as fast as the corner coming allows
+ai_drive:
+        movem.l d0-d7/a1,-(sp)
+        tst.w   CR_BACK(a0)                     ; backing out of where it got stuck
+        beq.s   .ahead
+        subq.w  #1,CR_BACK(a0)
+        clr.b   CR_GAS(a0)
+        st      CR_BRAKE(a0)
+        neg.w   CR_STEER(a0)
+        bra     .done
+.ahead: move.l  ways,a1
+        move.l  CR_FWD(a0),d0                   ; further ahead the faster it goes
+        bpl.s   .fwd
+        moveq   #0,d0
+.fwd:   lsr.l   #8,d0
+        addq.w  #2,d0
+        add.w   CR_WAY(a0),d0
+        bsr     way_at                          ; A1 = that point
+        move.w  CR_LANE(a0),d1
+        move.b  WP_NX(a1),d2
+        ext.w   d2
+        muls.w  d1,d2
+        divs.w  #100,d2
+        add.w   WP_X(a1),d2                     ; where it aims
+        move.w  CR_LANE(a0),d1
+        move.b  WP_NY(a1),d3
+        ext.w   d3
+        muls.w  d1,d3
+        divs.w  #100,d3
+        add.w   WP_Y(a1),d3
+        move.l  CR_X(a0),d0
+        asr.l   #8,d0
+        ext.l   d2
+        sub.l   d0,d2                           ; D2 = dx
+        move.l  CR_Y(a0),d0
+        asr.l   #8,d0
+        ext.l   d3
+        sub.l   d0,d3                           ; D3 = dy
+        move.l  d2,d0
+        move.l  d3,d1
+        bsr     atan2                           ; D0 = the way to it
+        sub.w   CR_DIR(a0),d0                   ; how far round from where it faces
+        asr.w   #4,d0
+        cmp.w   #256,d0
+        ble.s   .notright
+        move.w  #256,d0
+.notright:
+        cmp.w   #-256,d0
+        bge.s   .notleft
+        move.w  #-256,d0
+.notleft:
+        move.w  d0,CR_STEER(a0)
+        ; how fast: what the way two points ahead says, by its skill
+        move.w  CR_WAY(a0),d0
+        addq.w  #2,d0
+        bsr     way_at
+        moveq   #0,d1
+        move.b  WP_SPEED(a1),d1
+        mulu.w  #TOP_SPEED,d1
+        lsr.l   #8,d1
+        move.w  CR_SKILL(a0),d2
+        cmp.w   #ST_RACE,state                  ; racing: a little faster behind you, slower ahead
+        blo.s   .skill
+        bsr     catch_up
+.skill: mulu.w  d2,d1
+        lsr.l   #8,d1                           ; D1 = the speed it wants
+        move.l  CR_FWD(a0),d0
+        cmp.l   d1,d0
+        slt     CR_GAS(a0)
+        add.l   #90,d1
+        cmp.l   d1,d0
+        sgt     CR_BRAKE(a0)
+        ; stuck against something: back out
+        cmp.w   #ST_COUNT,state
+        beq.s   .lane
+        move.l  CR_FWD(a0),d0
+        bpl.s   .abs
+        neg.l   d0
+.abs:   cmp.l   #40,d0
+        bhs.s   .moving
+        addq.w  #1,CR_STUCK(a0)
+        cmp.w   #50,CR_STUCK(a0)
+        blo.s   .lane
+        clr.w   CR_STUCK(a0)
+        move.w  #40,CR_BACK(a0)
+        bra.s   .lane
+.moving:
+        clr.w   CR_STUCK(a0)
+.lane:  move.l  frame,d0                        ; a new lane now and then
+        add.w   CR_SKILL(a0),d0
+        and.w   #255,d0
+        bne.s   .done
+        bsr     random
+        and.w   #31,d0
+        sub.w   #16,d0
+        move.w  d0,CR_LANE(a0)
+.done:  movem.l (sp)+,d0-d7/a1
+        rts
+
+; D2 = the car's skill → D2 changed by how far it is behind or ahead of you (in points of the way)
+catch_up:
+        movem.l d0-d1/a1,-(sp)
+        lea     cars,a1
+        bsr     progress_of                     ; (A1) → D0
+        move.l  d0,d1
+        move.l  a1,-(sp)
+        move.l  a0,a1
+        bsr     progress_of
+        move.l  (sp)+,a1
+        sub.l   d0,d1                           ; how far you are ahead of it
+        add.l   d1,d1
+        cmp.l   #24,d1
+        ble.s   .most
+        moveq   #24,d1
+.most:  cmp.l   #-24,d1
+        bge.s   .least
+        moveq   #-24,d1
+.least: add.w   d1,d2
+        movem.l (sp)+,d0-d1/a1
+        rts
+
+; A1 = a car → D0 = how far round it is: its lap and the point of the way
+progress_of:
+        move.l  d1,-(sp)
+        moveq   #0,d0
+        move.w  CR_LAP(a1),d0
+        mulu.w  ways_n,d0
+        moveq   #0,d1
+        move.w  CR_WAY(a1),d1
+        add.l   d1,d0
+        move.l  (sp)+,d1
+        rts
+
+; D0 = a point of the way, perhaps beyond the last → A1 = it
+way_at: move.l  d0,-(sp)
+        ext.l   d0
+.wrap:  cmp.w   ways_n,d0
+        blt.s   .in
+        sub.w   ways_n,d0
+        bra.s   .wrap
+.in:    tst.w   d0
+        bpl.s   .pos
+        add.w   ways_n,d0
+        bra.s   .in
+.pos:   move.l  ways,a1
+        lsl.w   #3,d0
+        add.w   d0,a1
+        move.l  (sp)+,d0
+        rts
+
+; ════════════════════════════════════════════════════════════════════════
+; How the cars move
+; ════════════════════════════════════════════════════════════════════════
+
+; Every car a frame on, then against each other, then round the way
+move_cars:
+        movem.l d7/a0,-(sp)
+        lea     cars,a0
+        moveq   #NCARS-1,d7
+.car:   bsr     car_physics
+        lea     CR_SIZE(a0),a0
+        dbf     d7,.car
+        bsr     collide_cars
+        lea     cars,a0
+        moveq   #NCARS-1,d7
+.way:   bsr     follow_way
+        bsr     car_puffs
+        tst.w   CR_HIT(a0)
+        beq.s   .nohit
+        subq.w  #1,CR_HIT(a0)
+.nohit: lea     CR_SIZE(a0),a0
+        dbf     d7,.way
+        bsr     update_puffs
+        bsr     rank_cars
+        movem.l (sp)+,d7/a0
+        rts
+
+; The car in A0: it turns, the gas and the brake work along it, the tyres take some of the slide away,
+; and it moves as far as the walls let it
+car_physics:
+        movem.l d0-d7/a1-a2,-(sp)
+        cmp.w   #ST_COUNT,state                 ; at the lights nothing moves
+        beq     .done
+        bsr     surface
+        move.w  d0,CR_SURF(a0)
+        mulu.w  #6,d0
+        lea     surfaces(pc),a2
+        add.l   d0,a2                           ; A2: its gas, drag and grip
+        ; the wheel turns it, less when slow, the other way backing up
+        move.l  CR_FWD(a0),d3
+        move.l  d3,d4
+        bpl.s   .abs
+        neg.l   d4
+.abs:   move.l  #TURN,d5
+        cmp.l   #TURN_SPEED,d4
+        bhs.s   .full
+        mulu.w  d4,d5
+        lsr.l   #7,d5
+.full:  move.w  CR_STEER(a0),d6
+        ext.l   d6
+        muls.l  d6,d5
+        asr.l   #8,d5
+        tst.l   d3
+        bpl.s   .forward
+        neg.l   d5
+.forward:
+        move.w  CR_DIR(a0),d0
+        add.w   d5,d0
+        move.l  CR_X(a0),d3
+        move.l  CR_Y(a0),d4
+        bsr     fits                            ; turned, would it hit a wall? then it does not turn
+        bne.s   .turned
+        move.w  d0,CR_DIR(a0)
+.turned:
+        ; its speed along and across the way it faces
+        move.w  CR_DIR(a0),d0
+        bsr     sincos                          ; D1 = cos, D2 = sin, · 16384
+        move.l  CR_VX(a0),d3
+        move.l  CR_VY(a0),d4
+        move.l  d3,d5
+        muls.l  d1,d5
+        move.l  d4,d6
+        muls.l  d2,d6
+        add.l   d6,d5
+        moveq   #14,d7
+        asr.l   d7,d5                           ; D5 = along
+        move.l  d4,d6
+        muls.l  d1,d6
+        move.l  d3,d0
+        muls.l  d2,d0
+        sub.l   d0,d6
+        asr.l   d7,d6                           ; D6 = across
+        ; the gas, the brake
+        tst.b   CR_GAS(a0)
+        beq.s   .nogas
+        moveq   #0,d0
+        move.w  (a2),d0
+        add.l   d0,d5
+.nogas: tst.b   CR_BRAKE(a0)
+        beq.s   .nobrake
+        cmp.l   #16,d5
+        ble.s   .backup
+        sub.l   #BRAKE,d5
+        bra.s   .nobrake
+.backup:
+        cmp.l   #-REVERSE,d5
+        ble.s   .nobrake
+        subq.l  #8,d5
+.nobrake:
+        tst.b   CR_GAS(a0)                      ; rolling: a little more drag
+        bne.s   .drag
+        tst.b   CR_BRAKE(a0)
+        bne.s   .drag
+        tst.l   d5
+        beq.s   .drag
+        bmi.s   .rollneg
+        subq.l  #2,d5
+        bpl.s   .drag
+        moveq   #0,d5
+        bra.s   .drag
+.rollneg:
+        addq.l  #2,d5
+        ble.s   .drag
+        moveq   #0,d5
+.drag:  move.w  2(a2),d0                        ; drag: of 4096 a frame
+        ext.l   d0
+        move.l  d5,d3
+        muls.l  d0,d3
+        asr.l   #6,d3
+        asr.l   #6,d3
+        sub.l   d3,d5
+        move.w  4(a2),d0                        ; the tyres take the slide: of 256 a frame
+        ext.l   d0
+        move.l  d6,d3
+        muls.l  d0,d3
+        asr.l   #8,d3
+        sub.l   d3,d6
+        cmp.l   #4,d6
+        bgt.s   .slides
+        cmp.l   #-4,d6
+        blt.s   .slides
+        moveq   #0,d6
+.slides:
+        move.l  d5,CR_FWD(a0)
+        move.l  d6,CR_SIDE(a0)
+        ; back to a speed across the map
+        move.l  d5,d3
+        muls.l  d1,d3
+        move.l  d6,d0
+        muls.l  d2,d0
+        sub.l   d0,d3
+        asr.l   d7,d3
+        move.l  d3,CR_VX(a0)                    ; along · cos − across · sin
+        move.l  d5,d4
+        muls.l  d2,d4
+        move.l  d6,d0
+        muls.l  d1,d0
+        add.l   d0,d4
+        asr.l   d7,d4
+        move.l  d4,CR_VY(a0)                    ; along · sin + across · cos
+        ; moving: across, then down, each as far as the walls let it
+        move.w  CR_DIR(a0),d0
+        move.l  CR_X(a0),d3
+        add.l   CR_VX(a0),d3
+        move.l  CR_Y(a0),d4
+        bsr     fits
+        bne.s   .wallx
+        move.l  d3,CR_X(a0)
+        bra.s   .movey
+.wallx: move.l  CR_VX(a0),d1
+        bsr     wall_hit
+        neg.l   d1
+        asr.l   #1,d1
+        move.l  d1,CR_VX(a0)
+.movey: move.l  CR_X(a0),d3
+        move.l  CR_Y(a0),d4
+        add.l   CR_VY(a0),d4
+        bsr     fits
+        bne.s   .wally
+        move.l  d4,CR_Y(a0)
+        bra.s   .done
+.wally: move.l  CR_VY(a0),d1
+        bsr     wall_hit
+        neg.l   d1
+        asr.l   #1,d1
+        move.l  d1,CR_VY(a0)
+.done:  movem.l (sp)+,d0-d7/a1-a2
+        rts
+
+; a car's gas, drag (of 4096) and grip (of 256): on the road, on grass, on sand
+surfaces:
+        dc.w    18,90,44
+        dc.w    18,330,30
+        dc.w    16,560,22
+
+; D1 = the speed into the wall: a thud if it is yours and hard enough
+wall_hit:
+        movem.l d0-d1,-(sp)
+        cmp.l   #cars,a0
+        bne.s   .done
+        tst.l   d1
+        bpl.s   .abs
+        neg.l   d1
+.abs:   cmp.l   #120,d1
+        blo.s   .done
+        tst.w   CR_HIT(a0)
+        bne.s   .done
+        move.w  #10,CR_HIT(a0)
+        moveq   #2,d0
+        bsr     sfx
+.done:  movem.l (sp)+,d0-d1
+        rts
+
+; A0 = a car → D0 = what it is on: 0 the road, 1 grass, 2 sand
+surface:
+        movem.l d3-d4,-(sp)
+        move.l  CR_X(a0),d3
+        move.l  CR_Y(a0),d4
+        bsr     cell_at
+        cmp.w   #3,d0
+        blo.s   .ok
+        moveq   #1,d0
+.ok:    movem.l (sp)+,d3-d4
+        rts
+
+; D3, D4 = a place (1/256 pixels) → D0 = what is there (3: a wall, or off the map)
+cell_at:
+        movem.l d3-d4/a1,-(sp)
+        asr.l   #8,d3
+        asr.l   #8,d4
+        asr.l   #3,d3
+        bmi.s   .wall
+        asr.l   #3,d4
+        bmi.s   .wall
+        cmp.w   coll_w,d3
+        bhs.s   .wall
+        cmp.w   coll_h,d4
+        bhs.s   .wall
+        mulu.w  coll_w,d4
+        add.l   d3,d4
+        move.l  coll,a1
+        moveq   #0,d0
+        move.b  (a1,d4.l),d0
+        movem.l (sp)+,d3-d4/a1
+        rts
+.wall:  moveq   #3,d0
+        movem.l (sp)+,d3-d4/a1
+        rts
+
+; D3, D4 = where a car would be, D0.w = the way it would face → Z set if its four corners are off the walls
+fits:   movem.l d0-d7/a0-a1,-(sp)
+        move.l  d3,a0                           ; (its middle)
+        move.l  d4,a1
+        bsr     sincos
+        moveq   #14,d0
+        move.l  d1,d5                           ; its nose: 11 pixels along …
+        muls.l  #11*256,d5
+        asr.l   d0,d5
+        move.l  d2,d6
+        muls.l  #11*256,d6
+        asr.l   d0,d6
+        move.l  d2,d7                           ; … and 5 across
+        muls.l  #-5*256,d7
+        asr.l   d0,d7
+        muls.l  #5*256,d1
+        asr.l   d0,d1
+        moveq   #3,d2
+.corner:
+        move.l  a0,d3
+        move.l  a1,d4
+        btst    #0,d2
+        beq.s   .back
+        add.l   d5,d3
+        add.l   d6,d4
+        bra.s   .side
+.back:  sub.l   d5,d3
+        sub.l   d6,d4
+.side:  btst    #1,d2
+        beq.s   .left
+        add.l   d7,d3
+        add.l   d1,d4
+        bra.s   .test
+.left:  sub.l   d7,d3
+        sub.l   d1,d4
+.test:  bsr     cell_at
+        cmp.w   #3,d0
+        beq.s   .no
+        dbf     d2,.corner
+        movem.l (sp)+,d0-d7/a0-a1
+        ori.b   #4,ccr                          ; Z: it fits
+        rts
+.no:    movem.l (sp)+,d0-d7/a0-a1
+        andi.b  #$FB,ccr
+        rts
+
+; The cars that touch pushed apart, and their speeds along the line between them shared out, as two
+; balls would (in the FPU)
+collide_cars:
+        movem.l d0-d7/a0-a1,-(sp)
+        lea     cars,a0
+        moveq   #0,d6
+.outer: move.l  a0,a1
+        move.w  d6,d7
+.inner: lea     CR_SIZE(a1),a1
+        addq.w  #1,d7
+        cmp.w   #NCARS,d7
+        bhs     .nexti
+        move.l  CR_X(a1),d0
+        sub.l   CR_X(a0),d0
+        move.l  d0,d2
+        bpl.s   .px
+        neg.l   d2
+.px:    cmp.l   #2*CAR_R*256,d2
+        bge.s   .inner
+        move.l  CR_Y(a1),d1
+        sub.l   CR_Y(a0),d1
+        move.l  d1,d2
+        bpl.s   .py
+        neg.l   d2
+.py:    cmp.l   #2*CAR_R*256,d2
+        bge.s   .inner
+        fmove.l d0,fp0                          ; FP0, FP1: from this car to the other
+        fmove.l d1,fp1
+        fmove.x fp0,fp2
+        fmul.x  fp0,fp2
+        fmove.x fp1,fp3
+        fmul.x  fp1,fp3
+        fadd.x  fp3,fp2
+        fcmp.l  #(2*CAR_R*256)*(2*CAR_R*256),fp2
+        fbge.w  .inner
+        fsqrt.x fp2,fp2                         ; FP2: how far apart
+        fcmp.l  #16,fp2
+        fbge.w  .apart
+        fmove.l #256,fp0                        ; (on top of each other: apart sideways)
+        fmove.l #0,fp1
+        fmove.l #256,fp2
+.apart: fdiv.x  fp2,fp0                         ; the line between them, as one long
+        fdiv.x  fp2,fp1
+        fmove.l #2*CAR_R*256,fp3
+        fsub.x  fp2,fp3
+        fdiv.l  #2,fp3                          ; FP3: half how far they overlap
+        fmove.x fp0,fp4
+        fmul.x  fp3,fp4
+        fmove.l fp4,d4                          ; D4, D5: the push
+        fmove.x fp1,fp5
+        fmul.x  fp3,fp5
+        fmove.l fp5,d5
+        move.l  a0,-(sp)                        ; this car back, where it fits
+        move.l  CR_X(a0),d3
+        sub.l   d4,d3
+        move.l  CR_Y(a0),d2
+        move.l  d4,-(sp)
+        move.l  d2,d4
+        sub.l   d5,d4
+        move.w  CR_DIR(a0),d0
+        bsr     fits
+        bne.s   .nopush0
+        move.l  d3,CR_X(a0)
+        move.l  d4,CR_Y(a0)
+.nopush0:
+        move.l  (sp)+,d4
+        move.l  a1,a0                           ; the other on, where it fits
+        move.l  CR_X(a0),d3
+        add.l   d4,d3
+        move.l  CR_Y(a0),d4
+        add.l   d5,d4
+        move.w  CR_DIR(a0),d0
+        bsr     fits
+        bne.s   .nopush1
+        move.l  d3,CR_X(a0)
+        move.l  d4,CR_Y(a0)
+.nopush1:
+        move.l  (sp)+,a0
+        move.l  CR_VX(a1),d0                    ; coming together along the line?
+        sub.l   CR_VX(a0),d0
+        fmove.l d0,fp4
+        fmul.x  fp0,fp4
+        move.l  CR_VY(a1),d0
+        sub.l   CR_VY(a0),d0
+        fmove.l d0,fp5
+        fmul.x  fp1,fp5
+        fadd.x  fp5,fp4
+        ftst.x  fp4
+        fbge.w  .inner
+        fmul.l  #3,fp4                          ; three quarters of it, each way
+        fdiv.l  #4,fp4
+        fmove.x fp0,fp5
+        fmul.x  fp4,fp5
+        fmove.l fp5,d0
+        add.l   d0,CR_VX(a0)
+        sub.l   d0,CR_VX(a1)
+        fmove.x fp1,fp5
+        fmul.x  fp4,fp5
+        fmove.l fp5,d0
+        add.l   d0,CR_VY(a0)
+        sub.l   d0,CR_VY(a1)
+        fmove.l fp4,d0                          ; a bump of yours, heard
+        cmp.l   #-70,d0
+        bgt     .inner
+        tst.w   d6
+        bne     .inner
+        tst.w   CR_HIT(a0)
+        bne     .inner
+        move.w  #12,CR_HIT(a0)
+        moveq   #3,d0
+        bsr     sfx
+        bra     .inner
+.nexti: lea     CR_SIZE(a0),a0
+        addq.w  #1,d6
+        cmp.w   #NCARS-1,d6
+        blo     .outer
+        movem.l (sp)+,d0-d7/a0-a1
+        rts
+
+; The car in A0 round the way: to the next point when it is nearer than this one (or back to the one
+; before); over the line forwards, half way round since, is a lap
+follow_way:
+        movem.l d0-d6/a1,-(sp)
+        move.l  CR_X(a0),d4
+        asr.l   #8,d4
+        move.l  CR_Y(a0),d5
+        asr.l   #8,d5
+        moveq   #3,d6
+.step:  move.w  CR_WAY(a0),d0
+        bsr     dist_to
+        move.l  d1,d2                           ; D2: from the point it is at
+        move.w  CR_WAY(a0),d0
+        addq.w  #1,d0
+        bsr     dist_to
+        cmp.l   d2,d1
+        bhs.s   .back
+        move.w  CR_WAY(a0),d0
+        addq.w  #1,d0
+        cmp.w   ways_n,d0
+        blo.s   .on
+        moveq   #0,d0
+        move.w  d0,CR_WAY(a0)
+        bsr     crossed_line
+        bra.s   .next
+.on:    move.w  d0,CR_WAY(a0)
+.next:  dbf     d6,.step
+        bra.s   .half
+.back:  move.w  CR_WAY(a0),d0
+        subq.w  #1,d0
+        bsr     dist_to
+        cmp.l   d2,d1
+        bhs.s   .half
+        move.w  CR_WAY(a0),d0
+        subq.w  #1,d0
+        bpl.s   .before
+        move.w  ways_n,d0                       ; back over the line: that lap again
+        subq.w  #1,d0
+        move.w  d0,CR_WAY(a0)
+        tst.w   CR_LAP(a0)
+        beq.s   .unlap
+        tst.w   CR_DONE(a0)
+        bne.s   .unlap
+        subq.w  #1,CR_LAP(a0)
+.unlap: move.w  #1,CR_HALF(a0)
+        bra.s   .half
+.before:
+        move.w  d0,CR_WAY(a0)
+.half:  move.w  ways_n,d0                       ; round the middle of the way: half way round
+        move.w  d0,d1
+        lsr.w   #1,d0
+        sub.w   CR_WAY(a0),d0
+        bpl.s   .dist
+        neg.w   d0
+.dist:  ext.l   d1
+        divu.w  #6,d1
+        cmp.w   d1,d0
+        bhs.s   .done
+        move.w  #1,CR_HALF(a0)
+.done:  movem.l (sp)+,d0-d6/a1
+        rts
+
+; D0 = a point of the way, D4, D5 = a place (pixels) → D1 = how far, squared
+dist_to:
+        move.l  a1,-(sp)
+        bsr     way_at
+        move.w  WP_X(a1),d1
+        ext.l   d1
+        sub.l   d4,d1
+        muls.l  d1,d1
+        move.l  d0,-(sp)
+        move.w  WP_Y(a1),d0
+        ext.l   d0
+        sub.l   d5,d0
+        muls.l  d0,d0
+        add.l   d0,d1
+        move.l  (sp)+,d0
+        move.l  (sp)+,a1
+        rts
+
+; The car in A0 over the line, half way round since: a lap (in the title too, uncounted)
+crossed_line:
+        movem.l d0/a1,-(sp)
+        tst.w   CR_HALF(a0)
+        beq     .done
+        clr.w   CR_HALF(a0)
+        tst.w   CR_DONE(a0)
+        bne     .done
+        addq.w  #1,CR_LAP(a0)
+        cmp.w   #ST_RACE,state
+        blo     .done
+        cmp.w   #2,CR_LAP(a0)                   ; a lap behind it: how long it took
+        blo.s   .first
+        move.l  race_t,d0
+        sub.l   CR_LAPAT(a0),d0
+        tst.l   CR_BEST(a0)
+        beq.s   .best
+        cmp.l   CR_BEST(a0),d0
+        bhs.s   .first
+.best:  move.l  d0,CR_BEST(a0)
+.first: move.l  race_t,CR_LAPAT(a0)
+        cmp.w   #LAPS+1,CR_LAP(a0)
+        blo.s   .going
+        addq.w  #1,places_done                  ; over the line for the last time
+        move.w  places_done,CR_DONE(a0)
+        move.l  race_t,CR_TIME(a0)
+        bra.s   .done
+.going: cmp.l   #cars,a0                        ; yours: the lap told
+        bne.s   .done
+        cmp.w   #2,CR_LAP(a0)
+        blo.s   .done
+        lea     txt_lap2(pc),a1
+        cmp.w   #LAPS,CR_LAP(a0)
+        blo.s   .say
+        lea     txt_final(pc),a1
+.say:   move.l  a0,-(sp)
+        move.l  a1,a0
+        bsr     message
+        move.l  (sp)+,a0
+        moveq   #4,d0
+        bsr     sfx
+.done:  movem.l (sp)+,d0/a1
+        rts
+
+; Each car's place: the finished in the order they finished, then the furthest round
+rank_cars:
+        movem.l d0-d7/a0-a1,-(sp)
+        lea     cars,a1
+        lea     prog,a0
+        moveq   #NCARS-1,d7
+.prog:  bsr     progress_of
+        tst.w   CR_DONE(a1)
+        beq.s   .racing
+        move.l  #$100000,d0
+        sub.w   CR_DONE(a1),d0
+.racing:
+        move.l  d0,(a0)+
+        lea     CR_SIZE(a1),a1
+        dbf     d7,.prog
+        lea     cars,a1
+        lea     prog,a0
+        moveq   #0,d6                           ; this car …
+.car:   moveq   #1,d2
+        move.l  (a0,d6.w*4),d3
+        moveq   #0,d5                           ; … against each other
+.other: cmp.w   d6,d5
+        beq.s   .skip
+        move.l  (a0,d5.w*4),d4
+        cmp.l   d3,d4
+        bgt.s   .ahead
+        bne.s   .skip
+        cmp.w   d6,d5                           ; level: the first in the list ahead
+        bhs.s   .skip
+.ahead: addq.w  #1,d2
+.skip:  addq.w  #1,d5
+        cmp.w   #NCARS,d5
+        blo.s   .other
+        move.w  d2,CR_PLACE(a1)
+        lea     CR_SIZE(a1),a1
+        addq.w  #1,d6
+        cmp.w   #NCARS,d6
+        blo.s   .car
+        movem.l (sp)+,d0-d7/a0-a1
+        rts
+
+; ════════════════════════════════════════════════════════════════════════
+; Smoke and dust
+; ════════════════════════════════════════════════════════════════════════
+
+; The car in A0 sliding on the road smokes; fast on grass or sand it throws dust
+car_puffs:
+        movem.l d0-d4/a1,-(sp)
+        subq.w  #1,CR_PUFF(a0)
+        bpl     .done
+        move.w  #2,CR_PUFF(a0)
+        moveq   #0,d4                           ; smoke …
+        tst.w   CR_SURF(a0)
+        bne.s   .off
+        move.l  CR_SIDE(a0),d0
+        bpl.s   .side
+        neg.l   d0
+.side:  cmp.l   #110,d0
+        blo     .done
+        bra.s   .puff
+.off:   moveq   #1,d4                           ; … or dust
+        move.l  CR_FWD(a0),d0
+        bpl.s   .fwd
+        neg.l   d0
+.fwd:   cmp.l   #120,d0
+        blo.s   .done
+.puff:  lea     puffs,a1                        ; a free one, or the oldest
+        moveq   #MAX_PUFF-1,d1
+.free:  tst.w   PT_AGE(a1)
+        beq.s   .use
+        lea     PT_SIZE(a1),a1
+        dbf     d1,.free
+        lea     puffs,a1
+        move.w  frame+2,d1
+        and.w   #MAX_PUFF-1,d1
+        mulu.w  #PT_SIZE,d1
+        add.l   d1,a1
+.use:   move.w  CR_DIR(a0),d0                   ; behind it
+        bsr     sincos
+        muls.l  #12*256,d1
+        moveq   #14,d0
+        asr.l   d0,d1
+        muls.l  #12*256,d2
+        asr.l   d0,d2
+        move.l  CR_X(a0),d3
+        sub.l   d1,d3
+        move.l  d3,PT_X(a1)
+        move.l  CR_Y(a0),d3
+        sub.l   d2,d3
+        move.l  d3,PT_Y(a1)
+        move.w  #1,PT_AGE(a1)
+        move.w  d4,PT_KIND(a1)
+.done:  movem.l (sp)+,d0-d4/a1
+        rts
+
+update_puffs:
+        movem.l d0/a1,-(sp)
+        lea     puffs,a1
+        moveq   #MAX_PUFF-1,d0
+.puff:  tst.w   PT_AGE(a1)
+        beq.s   .next
+        addq.w  #1,PT_AGE(a1)
+        cmp.w   #PUFF_LIFE,PT_AGE(a1)
+        blo.s   .next
+        clr.w   PT_AGE(a1)
+.next:  lea     PT_SIZE(a1),a1
+        dbf     d0,.puff
+        movem.l (sp)+,d0/a1
+        rts
+
+; ════════════════════════════════════════════════════════════════════════
+; Drawing
+; ════════════════════════════════════════════════════════════════════════
+
+; The camera after your car (in the title the first car), ahead of it the way it goes
+update_camera:
+        movem.l d0-d1/a0,-(sp)
+        bsr.s   camera_aim
+        sub.l   camx,d0
+        asr.l   #3,d0
+        add.l   d0,camx
+        sub.l   camy,d1
+        asr.l   #3,d1
+        add.l   d1,camy
+        movem.l (sp)+,d0-d1/a0
+        rts
+
+snap_camera:
+        movem.l d0-d1/a0,-(sp)
+        bsr.s   camera_aim
+        move.l  d0,camx
+        move.l  d1,camy
+        movem.l (sp)+,d0-d1/a0
+        rts
+
+; → D0, D1: where the camera wants to be (1/256 pixels), on the map
+camera_aim:
+        lea     cars,a0
+        move.l  CR_VX(a0),d0
+        muls.l  #LEAD,d0
+        add.l   CR_X(a0),d0
+        sub.l   #(SW/2)<<8,d0
+        bpl.s   .x0
+        moveq   #0,d0
+.x0:    cmp.l   cam_maxx,d0
+        ble.s   .x1
+        move.l  cam_maxx,d0
+.x1:    move.l  CR_VY(a0),d1
+        muls.l  #LEAD,d1
+        add.l   CR_Y(a0),d1
+        sub.l   #(SH/2)<<8,d1
+        bpl.s   .y0
+        moveq   #0,d1
+.y0:    cmp.l   cam_maxy,d1
+        ble.s   .y1
+        move.l  cam_maxy,d1
+.y1:    rts
+
+; The layers scrolled, the cars, their shadows and smoke, the minimap and the lights
+draw_world:
+        movem.l d0-d7/a0-a2/a5,-(sp)
+        lea     VID,a5
+        bsr     update_camera
+        move.l  camx,d0
+        asr.l   #8,d0
+        move.l  camy,d1
+        asr.l   #8,d1
+        move.l  d0,VID_TILE+TL_SCROLLX(a5)
+        move.l  d1,VID_TILE+TL_SCROLLY(a5)
+        move.l  d0,VID_TILE+VID_TILE_SIZE+TL_SCROLLX(a5)
+        move.l  d1,VID_TILE+VID_TILE_SIZE+TL_SCROLLY(a5)
+        lea     cars,a0                         ; the cars, and under each its shadow
+        moveq   #0,d7
+.car:   lea     VID_SPRITE(a5),a1
+        move.l  d7,d0
+        add.l   #SPR_CAR,d0
+        lsl.l   #5,d0
+        add.l   d0,a1
+        lea     VID_SPRITE(a5),a2
+        move.l  d7,d0
+        add.l   #SPR_SHADOW,d0
+        lsl.l   #5,d0
+        add.l   d0,a2
+        move.l  CR_X(a0),d0
+        sub.l   camx,d0
+        lsl.l   #8,d0
+        sub.l   #(S_CAR_0_W/2)<<16,d0
+        move.l  CR_Y(a0),d1
+        sub.l   camy,d1
+        lsl.l   #8,d1
+        sub.l   #(S_CAR_0_H/2)<<16,d1
+        move.l  d0,SPR_X(a1)
+        move.l  d1,SPR_Y(a1)
+        add.l   #2<<16,d0
+        add.l   #3<<16,d1
+        move.l  d0,SPR_X(a2)
+        move.l  d1,SPR_Y(a2)
+        move.l  d7,d0
+        mulu.w  #S_CAR_1-S_CAR_0,d0
+        add.l   #sprites+S_CAR_0,d0
+        move.l  d0,SPR_IMAGE(a1)
+        move.l  #sprites+S_CARSHADE,SPR_IMAGE(a2)
+        move.l  #(S_CAR_0_W<<16)|S_CAR_0_H,d0
+        move.l  d0,SPR_W(a1)
+        move.l  d0,SPR_W(a2)
+        move.w  CR_DIR(a0),SPR_ANGLE(a1)
+        move.w  CR_DIR(a0),SPR_ANGLE(a2)
+        move.w  #PRIO2,SPR_CTRL(a1)
+        move.w  #PRIO2,SPR_CTRL(a2)
+        lea     CR_SIZE(a0),a0
+        addq.w  #1,d7
+        cmp.w   #NCARS,d7
+        blo     .car
+        lea     puffs,a0                        ; smoke and dust, fading as they grow
+        lea     VID_SPRITE+(SPR_PUFF*VID_SPRITE_SIZE)(a5),a1
+        moveq   #MAX_PUFF-1,d7
+.puff:  move.w  PT_AGE(a0),d2
+        bne.s   .on
+        clr.w   SPR_CTRL(a1)
+        bra.s   .nextpuff
+.on:    moveq   #0,d0
+        move.w  d2,d0
+        divu.w  #10,d0                          ; bigger as it ages
+        and.l   #3,d0
+        cmp.w   #2,d0
+        bls.s   .size
+        moveq   #2,d0
+.size:  mulu.w  #S_SMOKE_1-S_SMOKE_0,d0
+        add.l   #sprites+S_SMOKE_0,d0
+        tst.w   PT_KIND(a0)
+        beq.s   .smoke
+        add.l   #S_DUST_0-S_SMOKE_0,d0
+.smoke: move.l  d0,SPR_IMAGE(a1)
+        move.l  #(S_SMOKE_0_W<<16)|S_SMOKE_0_H,SPR_W(a1)
+        move.l  PT_X(a0),d0
+        sub.l   camx,d0
+        lsl.l   #8,d0
+        sub.l   #5<<16,d0
+        move.l  d0,SPR_X(a1)
+        move.l  PT_Y(a0),d0
+        sub.l   camy,d0
+        lsl.l   #8,d0
+        sub.l   #5<<16,d0
+        move.l  d0,SPR_Y(a1)
+        mulu.w  #8,d2
+        move.w  d2,SPR_ALPHA(a1)
+        move.w  #PRIO2,SPR_CTRL(a1)
+.nextpuff:
+        lea     PT_SIZE(a0),a0
+        lea     VID_SPRITE_SIZE(a1),a1
+        dbf     d7,.puff
+        bsr     draw_minimap
+        bsr     draw_lights
+        bsr     engine_sound
+        movem.l (sp)+,d0-d7/a0-a2/a5
+        rts
+
+; The track small in the bottom right corner, the cars on it (yours in front)
+draw_minimap:
+        movem.l d0-d7/a0-a1,-(sp)
+        move.l  track,a1
+        moveq   #0,d5
+        move.w  TK_MINIW(a1),d5
+        moveq   #0,d6
+        move.w  TK_MINIH(a1),d6
+        move.l  #SW-4,d1
+        sub.l   d5,d1                           ; D1, D2: its corner
+        move.l  #SH-4,d2
+        sub.l   d6,d2
+        move.l  TK_MINI(a1),a0
+        move.l  d5,d3
+        swap    d3
+        move.w  d6,d3
+        move.l  #PRIO3,d4
+        move.l  #SPR_MAP,d0
+        bsr     put_sprite
+        move.l  d1,d5
+        move.l  d2,d6
+        lea     cars+((NCARS-1)*CR_SIZE),a1
+        moveq   #NCARS-1,d7
+        moveq   #SPR_DOT,d0
+.dot:   move.l  CR_X(a1),d1
+        asr.l   #8,d1
+        divs.w  #24,d1
+        ext.l   d1
+        add.l   d5,d1
+        move.l  CR_Y(a1),d2
+        asr.l   #8,d2
+        divs.w  #24,d2
+        ext.l   d2
+        add.l   d6,d2
+        move.l  d7,d3
+        mulu.w  #S_DOT_1-S_DOT_0,d3
+        lea     sprites+S_DOT_0,a0
+        add.l   d3,a0
+        move.l  #(S_DOT_0_W<<16)|S_DOT_0_H,d3
+        bsr     put_sprite
+        addq.l  #1,d0
+        lea     -CR_SIZE(a1),a1
+        dbf     d7,.dot
+        movem.l (sp)+,d0-d7/a0-a1
+        rts
+
+; The start's three lights: red one by one, then all green for a second
+draw_lights:
+        movem.l d0-d7/a0,-(sp)
+        moveq   #0,d7
+.light: moveq   #0,d4
+        cmp.w   #ST_COUNT,state
+        bne.s   .green
+        move.w  d7,d0
+        mulu.w  #60,d0
+        lea     sprites+S_LIGHT_OFF,a0
+        cmp.w   count_t,d0
+        bhi.s   .show
+        lea     sprites+S_LIGHT_RED,a0
+        bra.s   .show
+.green: cmp.w   #ST_RACE,state
+        bne.s   .put
+        cmp.l   #60,race_t
+        bhs.s   .put
+        lea     sprites+S_LIGHT_GREEN,a0
+.show:  move.l  #PRIO3,d4
+.put:   move.l  d7,d1
+        mulu.w  #20,d1
+        add.l   #SW/2-28,d1
+        moveq   #26,d2
+        move.l  #(S_LIGHT_OFF_W<<16)|S_LIGHT_OFF_H,d3
+        move.l  d7,d0
+        add.l   #SPR_LIGHT,d0
+        bsr     put_sprite
+        addq.w  #1,d7
+        cmp.w   #3,d7
+        blo.s   .light
+        movem.l (sp)+,d0-d7/a0
+        rts
+
+; The race's words: the lap and your place on the left, the time and your best lap on the right, a
+; message in the middle
+race_text:
+        movem.l d0-d3/a0-a1,-(sp)
+        bsr     clear_text
+        lea     cars,a0
+        lea     line_buf,a1
+        lea     txt_lap(pc),a0
+        bsr     copy
+        moveq   #2,d0                           ; dark panels under the corners' words
+        move.l  #(2<<16)|2,d1
+        move.l  #(50<<16)|25,d2
+        bsr     panel
+        moveq   #3,d0
+        move.l  #((SW-80)<<16)|2,d1
+        move.l  #(78<<16)|25,d2
+        lea     cars,a0
+        tst.l   CR_BEST(a0)
+        bne.s   .twolines
+        move.l  #((SW-50)<<16)|2,d1
+        move.l  #(48<<16)|13,d2
+.twolines:
+        bsr     panel
+        lea     cars,a0
+        moveq   #0,d0
+        move.w  CR_LAP(a0),d0
+        bne.s   .lap
+        moveq   #1,d0
+.lap:   cmp.w   #LAPS,d0
+        bls.s   .laps
+        moveq   #LAPS,d0
+.laps:  moveq   #1,d1
+        bsr     digits
+        move.b  #'/',(a1)+
+        move.b  #'0'+LAPS,(a1)+
+        clr.b   (a1)
+        lea     line_buf,a0
+        move.l  #(6<<16)|5,d1
+        moveq   #0,d3
+        bsr     text_line
+        lea     cars,a0                         ; your place
+        move.w  CR_PLACE(a0),d0
+        lea     line_buf,a1
+        bsr     ordinal
+        clr.b   (a1)
+        lea     line_buf,a0
+        move.l  #(6<<16)|16,d1
+        moveq   #1,d3
+        bsr     text_line
+        move.l  race_t,d0                       ; the time
+        lea     cars,a0
+        tst.w   CR_DONE(a0)
+        beq.s   .time
+        move.l  CR_TIME(a0),d0
+.time:  lea     line_buf,a1
+        bsr     time_text
+        clr.b   (a1)
+        lea     line_buf,a0
+        move.l  #((SW-46)<<16)|5,d1
+        moveq   #0,d3
+        bsr     text_line
+        lea     cars,a0                         ; your best lap
+        move.l  CR_BEST(a0),d0
+        beq.s   .nobest
+        lea     line_buf,a1
+        lea     txt_best(pc),a0
+        bsr     copy
+        bsr     time_text
+        clr.b   (a1)
+        lea     line_buf,a0
+        move.l  #((SW-76)<<16)|16,d1
+        moveq   #1,d3
+        bsr     text_line
+.nobest:
+        tst.w   msg_t
+        beq.s   .nomsg
+        subq.w  #1,msg_t
+        moveq   #0,d0
+        move.l  #((SW/2-50)<<16)|40,d1
+        move.l  #(100<<16)|15,d2
+        bsr     panel
+        move.l  msg_ptr,a0
+        move.l  #(SW/2)<<16|43,d1
+        moveq   #1,d2
+        bsr     text_centred
+.nomsg: cmp.w   #ST_FINISH,state                ; over the line: your place, big enough to see
+        bne.s   .done
+        lea     line_buf,a1
+        lea     txt_you(pc),a0
+        bsr     copy
+        lea     cars,a0
+        move.w  CR_DONE(a0),d0
+        bsr     ordinal
+        clr.b   (a1)
+        moveq   #1,d0
+        move.l  #((SW/2-50)<<16)|58,d1
+        move.l  #(100<<16)|15,d2
+        bsr     panel
+        lea     line_buf,a0
+        move.l  #(SW/2)<<16|61,d1
+        moveq   #0,d2
+        bsr     text_centred
+.done:  movem.l (sp)+,d0-d3/a0-a1
+        rts
+
+; The places at the end: each car, its time and its best lap
+results_text:
+        movem.l d0-d7/a0-a2,-(sp)
+        bsr     clear_text
+        lea     line_buf,a1
+        lea     txt_results(pc),a0
+        bsr     copy
+        move.l  track,a0
+        move.l  TK_NAME(a0),a0
+        bsr     copy
+        clr.b   (a1)
+        moveq   #0,d0
+        move.l  #(14<<16)|22,d1
+        move.l  #(292<<16)|100,d2
+        bsr     panel
+        moveq   #1,d0
+        move.l  #((SW/2-100)<<16)|146,d1
+        move.l  #(200<<16)|15,d2
+        bsr     panel
+        lea     line_buf,a0
+        move.l  #(SW/2)<<16|28,d1
+        moveq   #1,d2
+        bsr     text_centred
+        moveq   #1,d6                           ; place by place
+.place: lea     cars,a2
+        moveq   #0,d7
+.find:  cmp.w   CR_PLACE(a2),d6
+        beq.s   .found
+        lea     CR_SIZE(a2),a2
+        addq.w  #1,d7
+        cmp.w   #NCARS,d7
+        blo.s   .find
+        bra     .next
+.found: lea     line_buf,a1
+        move.w  d6,d0
+        bsr     ordinal
+        move.b  #' ',(a1)+
+        move.b  #' ',(a1)+
+        move.w  d7,d0
+        lsl.w   #2,d0
+        lea     car_names(pc),a0
+        move.l  (a0,d0.w),a0
+        bsr     copy
+        move.b  #' ',(a1)+
+        move.b  #' ',(a1)+
+        tst.w   CR_DONE(a2)
+        beq.s   .racing
+        move.l  CR_TIME(a2),d0
+        bsr     time_text
+        bra.s   .best
+.racing:
+        lea     txt_dnf(pc),a0
+        bsr     copy
+.best:  move.l  CR_BEST(a2),d0
+        beq.s   .end
+        move.b  #' ',(a1)+
+        move.b  #' ',(a1)+
+        lea     txt_best(pc),a0
+        bsr     copy
+        bsr     time_text
+.end:   clr.b   (a1)
+        lea     line_buf,a0
+        moveq   #0,d1
+        move.w  d6,d1
+        mulu.w  #16,d1
+        add.l   #34,d1
+        add.l   #24<<16,d1
+        moveq   #0,d3
+        tst.w   d7
+        bne.s   .white
+        moveq   #1,d3                           ; you in yellow
+.white: bsr     text_line
+.next:  addq.w  #1,d6
+        cmp.w   #NCARS,d6
+        bls     .place
+        move.l  frame,d0
+        and.w   #32,d0
+        bne.s   .done
+        lea     txt_next(pc),a0
+        move.l  #(SW/2)<<16|150,d1
+        moveq   #0,d2
+        bsr     text_centred
+.done:  movem.l (sp)+,d0-d7/a0-a2
+        rts
+
+; A0 = a message to show in the middle for a second and a half
+message:
+        move.l  a0,msg_ptr
+        move.w  #90,msg_t
+        rts
+
+; ════════════════════════════════════════════════════════════════════════
+; Words, in the little font, as sprites
+; ════════════════════════════════════════════════════════════════════════
+
+; A0 = text, D1 = x << 16 | y, D3 = 0 white, 1 yellow: from the next free letter sprite
+text_line:
+        movem.l d2,-(sp)
+        move.w  text_next,d2
+        ext.l   d2
+        bsr     text_at
+        move.w  d2,text_next
+        movem.l (sp)+,d2
+        rts
+
+; A0 = text, D1 = its middle x << 16 | y, D2 = 0 white, 1 yellow
+text_centred:
+        movem.l d0-d3/a0,-(sp)
+        move.l  d2,d3
+        move.l  a0,d2
+.len:   tst.b   (a0)+
+        bne.s   .len
+        sub.l   d2,a0
+        move.l  a0,d0
+        subq.l  #1,d0
+        mulu.w  #3,d0                           ; half of 6 pixels a letter
+        swap    d0
+        clr.w   d0
+        sub.l   d0,d1
+        move.l  d2,a0
+        bsr     text_line
+        movem.l (sp)+,d0-d3/a0
+        rts
+
+; A0 = text, D1 = x << 16 | y, D2 = the first sprite, D3 = 0 white, 1 yellow → D2 = the next one
+text_at:
+        movem.l d0-d1/d3-d7/a0-a2,-(sp)
+        move.l  d1,d5
+        swap    d5
+        move.w  d1,d6
+        lea     fontmap,a1
+        lea     sprites+S_FONT,a2
+        tst.w   d3
+        beq.s   .char
+        add.l   #FONT_CHARS*7*9,a2
+.char:  moveq   #0,d0
+        move.b  (a0)+,d0
+        beq.s   .done
+        cmp.w   #SPR_END,d2
+        bhs.s   .done
+        sub.w   #32,d0
+        bmi.s   .space
+        move.b  (a1,d0.w),d0
+        cmp.b   #255,d0
+        beq.s   .space
+        and.l   #$FF,d0
+        mulu.w  #7*9,d0
+        movem.l d0-d2/a0,-(sp)
+        lea     (a2,d0.l),a0
+        move.l  d2,d0
+        move.w  d5,d1
+        ext.l   d1
+        move.w  d6,d2
+        ext.l   d2
+        move.l  #(7<<16)|9,d3
+        move.l  #PRIO3,d4
+        bsr     put_sprite
+        movem.l (sp)+,d0-d2/a0
+        addq.l  #1,d2
+.space: addq.w  #6,d5
+        bra.s   .char
+.done:  movem.l (sp)+,d0-d1/d3-d7/a0-a2
+        rts
+
+; D0 = which panel (0–3), D1 = its corner x << 16 | y, D2 = its width << 16 | height (pixels): a dark
+; see-through box behind words, the 8 × 8 panel scaled to it
+panel:  movem.l d0-d3/a0,-(sp)
+        lea     VID+VID_SPRITE+(SPR_PANEL*VID_SPRITE_SIZE),a0
+        lsl.l   #5,d0
+        add.l   d0,a0
+        move.l  #sprites+S_PANEL,SPR_IMAGE(a0)
+        move.l  #(S_PANEL_W<<16)|S_PANEL_H,SPR_W(a0)
+        moveq   #0,d3
+        move.w  d2,d3                           ; D3 = the height …
+        swap    d2
+        and.l   #$FFFF,d2                       ; … D2 = the width
+        move.l  d2,d0
+        moveq   #13,d1
+        lsl.l   d1,d0                           ; (a width of 8 is 1.0)
+        move.l  d0,SPR_SCALEX(a0)
+        move.l  d3,d0
+        lsl.l   d1,d0
+        move.l  d0,SPR_SCALEY(a0)
+        movem.l 4(sp),d1                        ; (the corner again)
+        move.l  d1,d0
+        swap    d0
+        ext.l   d0
+        lsr.l   #1,d2
+        add.l   d2,d0
+        subq.l  #4,d0                           ; scaled about its middle
+        swap    d0
+        clr.w   d0
+        move.l  d0,SPR_X(a0)
+        move.w  d1,d0
+        ext.l   d0
+        lsr.l   #1,d3
+        add.l   d3,d0
+        subq.l  #4,d0
+        swap    d0
+        clr.w   d0
+        move.l  d0,SPR_Y(a0)
+        move.w  #PRIO3,SPR_CTRL(a0)
+        movem.l (sp)+,d0-d3/a0
+        rts
+
+clear_text:
+        movem.l d0/a0,-(sp)
+        lea     VID+VID_SPRITE+(SPR_PANEL*VID_SPRITE_SIZE),a0
+        moveq   #3,d0
+.panels:
+        clr.w   SPR_CTRL(a0)
+        lea     VID_SPRITE_SIZE(a0),a0
+        dbf     d0,.panels
+        lea     VID+VID_SPRITE+(SPR_TEXT*VID_SPRITE_SIZE),a0
+        move.w  #SPR_END-SPR_TEXT-1,d0
+.off:   clr.w   SPR_CTRL(a0)
+        lea     VID_SPRITE_SIZE(a0),a0
+        dbf     d0,.off
+        move.w  #SPR_TEXT,text_next
+        movem.l (sp)+,d0/a0
+        rts
+
+; A0 = text: copied to A1, which moves on (without its 0)
+copy:   move.l  a0,-(sp)
+.char:  move.b  (a0)+,(a1)+
+        bne.s   .char
+        subq.l  #1,a1
+        move.l  (sp)+,a0
+        rts
+
+; D0 = a number, D1 = how many digits: written to A1, which moves on
+digits: movem.l d0-d3,-(sp)
+        and.l   #$FFFF,d0
+        add.l   d1,a1
+        move.l  a1,d3
+        subq.w  #1,d1
+.digit: divul.l #10,d2:d0
+        add.b   #'0',d2
+        move.b  d2,-(a1)
+        dbf     d1,.digit
+        move.l  d3,a1
+        movem.l (sp)+,d0-d3
+        rts
+
+; D0.w = a place 1–4: "1ST" … to A1
+ordinal:
+        movem.l d0-d1/a0,-(sp)
+        moveq   #1,d1
+        bsr     digits
+        subq.w  #1,d0
+        and.w   #3,d0
+        lsl.w   #1,d0
+        lea     suffixes(pc),a0
+        move.b  (a0,d0.w),(a1)+
+        move.b  1(a0,d0.w),(a1)+
+        movem.l (sp)+,d0-d1/a0
+        rts
+
+; D0.l = frames: "M:SS.HH" to A1
+time_text:
+        movem.l d0-d2,-(sp)
+        divul.l #60,d1:d0                       ; D0 seconds, D1 frames over
+        move.l  d1,d2
+        mulu.w  #100,d2
+        divu.w  #60,d2                          ; hundredths
+        divul.l #60,d1:d0                       ; D0 minutes, D1 seconds
+        and.l   #$FFFF,d0
+        cmp.l   #9,d0
+        bls.s   .min
+        moveq   #9,d0
+.min:   move.l  d1,-(sp)
+        moveq   #1,d1
+        bsr     digits
+        move.b  #':',(a1)+
+        move.l  (sp)+,d0
+        moveq   #2,d1
+        bsr     digits
+        move.b  #'.',(a1)+
+        move.w  d2,d0
+        moveq   #2,d1
+        bsr     digits
+        movem.l (sp)+,d0-d2
+        rts
+
+; ════════════════════════════════════════════════════════════════════════
+; Sprites and tables
+; ════════════════════════════════════════════════════════════════════════
+
+; Puts a sprite: D0 = number, D1 = x, D2 = y (screen pixels), A0 = image,
+; D3 = width << 16 | height, D4 = SPR_CTRL (0 = off)
+put_sprite:
+        movem.l d0-d2/a1,-(sp)
+        lea     VID+VID_SPRITE,a1
+        lsl.l   #5,d0                           ; × VID_SPRITE_SIZE
+        add.l   d0,a1
+        move.w  d4,SPR_CTRL(a1)
+        beq.s   .off
+        swap    d1
+        clr.w   d1
+        move.l  d1,SPR_X(a1)
+        swap    d2
+        clr.w   d2
+        move.l  d2,SPR_Y(a1)
+        move.l  a0,SPR_IMAGE(a1)
+        move.l  d3,SPR_W(a1)                    ; and SPR_H
+.off:   movem.l (sp)+,d0-d2/a1
+        rts
+
+clear_sprites:
+        movem.l d0/a0,-(sp)
+        lea     VID+VID_SPRITE,a0
+        move.w  #VID_SPRITES-1,d0
+.off:   clr.w   SPR_CTRL(a0)
+        clr.w   SPR_ALPHA(a0)
+        clr.l   SPR_SCALEX(a0)
+        clr.l   SPR_SCALEY(a0)
+        clr.w   SPR_ANGLE(a0)
+        lea     VID_SPRITE_SIZE(a0),a0
+        dbf     d0,.off
+        move.w  #SPR_TEXT,text_next
+        movem.l (sp)+,d0/a0
+        rts
+
+; D0.w = a direction (65536ths of a turn) → D1.l = its cosine, D2.l = its sine, · 16384
+sincos: move.l  a0,-(sp)
+        moveq   #0,d2
+        move.w  d0,d2
+        lsr.w   #6,d2
+        add.w   d2,d2
+        lea     sine,a0
+        add.l   d2,a0
+        move.w  (a0),d2
+        ext.l   d2
+        move.w  512(a0),d1
+        ext.l   d1
+        move.l  (sp)+,a0
+        rts
+
+; D0, D1 = a way across and down → D0.w = its direction (65536ths of a turn, clockwise from the right)
+atan2:  movem.l d1-d4/a0,-(sp)
+        move.l  d0,d3
+        move.l  d1,d4
+        tst.l   d0
+        bpl.s   .ax
+        neg.l   d0
+.ax:    tst.l   d1
+        bpl.s   .ay
+        neg.l   d1
+.ay:    move.l  d0,d2
+        or.l    d1,d2
+        beq.s   .zero
+        lea     atan,a0
+        cmp.l   d1,d0
+        blo.s   .steep
+        lsl.l   #8,d1                           ; flat: atan(dy / dx)
+        divu.w  d0,d1
+        and.l   #$FFFF,d1
+        add.w   d1,d1
+        move.w  (a0,d1.w),d0
+        bra.s   .octant
+.steep: lsl.l   #8,d0                           ; steep: a quarter turn less atan(dx / dy)
+        divu.w  d1,d0
+        and.l   #$FFFF,d0
+        add.w   d0,d0
+        move.w  (a0,d0.w),d2
+        move.w  #16384,d0
+        sub.w   d2,d0
+.octant:
+        tst.l   d3
+        bpl.s   .right
+        neg.w   d0
+        add.w   #32768,d0
+.right: tst.l   d4
+        bpl.s   .done
+        neg.w   d0
+.done:  movem.l (sp)+,d1-d4/a0
+        rts
+.zero:  moveq   #0,d0
+        bra.s   .done
+
+; → D0.w = a random number
+random: move.l  seed,d0
+        mulu.l  #1103515245,d0
+        add.l   #12345,d0
+        move.l  d0,seed
+        swap    d0
+        rts
+
+; ════════════════════════════════════════════════════════════════════════
+; The controls
+; ════════════════════════════════════════════════════════════════════════
+
+next_frame:
+        rom     ROM_WAITVBL
+        addq.l  #1,frame
+        bsr     read_input
+        bra     update_sfx
+
+; joy = what is held, joy_new = what was pressed this frame, steer_in = the wheel (−256 – 256)
+read_input:
+        movem.l d0-d3/a0,-(sp)
+        lea     INP,a0
+        moveq   #0,d0
+        move.w  INP_PAD+PAD_BUTTONS(a0),d1
+        move.w  INP_PAD+PAD_LX(a0),d2
+        moveq   #0,d3                           ; the wheel: the stick as far as it goes, or the keys full over
+        cmp.w   #-6000,d2
+        blt.s   .stick
+        cmp.w   #6000,d2
+        ble.s   .keys
+.stick: move.w  d2,d3
+        asr.w   #7,d3
+.keys:  btst    #12,d1                          ; PAD_LEFT
+        bne.s   .left
+        cmp.w   #-12000,d2
+        bgt.s   .noleft
+.left:  bset    #IN_LEFT,d0
+        tst.w   d3
+        bne.s   .noleft
+        move.w  #-256,d3
+.noleft:
+        btst    #13,d1                          ; PAD_RIGHT
+        bne.s   .right
+        cmp.w   #12000,d2
+        blt.s   .noright
+.right: bset    #IN_RIGHT,d0
+        tst.w   d3
+        bne.s   .noright
+        move.w  #256,d3
+.noright:
+        move.w  d3,steer_in
+        move.w  d1,d2
+        and.w   #PAD_A|PAD_UP,d2
+        bne.s   .gas
+        cmp.w   #8000,INP_PAD+PAD_RT(a0)
+        blt.s   .nogas
+.gas:   bset    #IN_GAS,d0
+.nogas: move.w  d1,d2
+        and.w   #PAD_B|PAD_DOWN,d2
+        bne.s   .brake
+        cmp.w   #8000,INP_PAD+PAD_LT(a0)
+        blt.s   .nobrake
+.brake: bset    #IN_BRAKE,d0
+.nobrake:
+        move.w  d1,d2
+        and.w   #PAD_A|PAD_START,d2
+        bne.s   .fire
+        btst    #4,INP_KEYS+5(a0)               ; Space ($2C)
+        bne.s   .fire
+        btst    #0,INP_KEYS+5(a0)               ; Return ($28)
+        beq.s   .nofire
+.fire:  bset    #IN_FIRE,d0
+.nofire:
+        btst    #1,INP_KEYS+5(a0)               ; Esc ($29)
+        bne.s   .esc
+        and.w   #PAD_BACK,d1
+        beq.s   .noesc
+.esc:   bset    #IN_ESC,d0
+.noesc: move.b  joy,d1
+        move.b  d0,joy
+        not.b   d1
+        and.b   d0,d1
+        move.b  d1,joy_new
+        movem.l (sp)+,d0-d3/a0
+        rts
+
+; ════════════════════════════════════════════════════════════════════════
+; Sound: the engines and the tyres on voices 20–22, the effects on 24–27 (the voices are the chip's own)
+; ════════════════════════════════════════════════════════════════════════
+
+init_sound:
+        movem.l d0/a0-a1,-(sp)
+        lea     voices(pc),a1
+        moveq   #2,d0
+.voice: move.l  (a1)+,a0
+        move.l  #CMD_CUT,AUD_CMD(a0)
+        move.l  (a1)+,AUD_WAVE(a0)
+        move.l  (a1)+,AUD_FILTER(a0)
+        move.l  (a1)+,AUD_CUTOFF(a0)
+        move.l  (a1)+,AUD_RESONANCE(a0)
+        move.l  (a1)+,AUD_PULSEWIDTH(a0)
+        clr.l   AUD_VOLUME(a0)
+        move.l  #5<<16,AUD_ATTACK(a0)
+        clr.l   AUD_DECAY(a0)
+        move.l  #100<<16,AUD_SUSTAIN(a0)
+        move.l  #80<<16,AUD_RELEASE(a0)
+        move.l  #40<<16,AUD_PITCH(a0)
+        move.l  #CMD_KEYON,AUD_CMD(a0)
+        dbf     d0,.voice
+        movem.l (sp)+,d0/a0-a1
+        rts
+
+; each: the voice, its wave, filter, cut-off, resonance and pulse width
+voices: dc.l    AUD+(V_ENGINE*AUD_VOICE),WAVE_PULSE,FILTER_LOW,1100<<16,25<<16,30<<16
+        dc.l    AUD+(V_SKID*AUD_VOICE),WAVE_NOISE,FILTER_BAND,2600<<16,30<<16,50<<16
+        dc.l    AUD+(V_OTHERS*AUD_VOICE),WAVE_PULSE,FILTER_LOW,800<<16,20<<16,40<<16
+
+; Your engine's note by your speed (higher with the gas on grass: the wheels spin), the tyres by how far
+; you slide, and the nearest other car's engine as loud as it is near
+engine_sound:
+        movem.l d0-d5/a0-a1,-(sp)
+        lea     cars,a1
+        lea     AUD+(V_ENGINE*AUD_VOICE),a0
+        moveq   #0,d4                           ; quiet in the title and the results
+        cmp.w   #ST_COUNT,state
+        blo     .quiet
+        cmp.w   #ST_RESULTS,state
+        bhs     .quiet
+        move.l  CR_FWD(a1),d0
+        bpl.s   .pos
+        neg.l   d0
+.pos:   cmp.w   #ST_COUNT,state                 ; at the lights: revved with the gas
+        bne.s   .note
+        moveq   #0,d0
+        tst.b   CR_GAS(a1)
+        beq.s   .note
+        move.l  #TOP_SPEED*2/3,d0
+.note:  mulu.l  #1400,d0                        ; 22 semitones from still to the top
+        add.l   #33<<16,d0
+        tst.b   CR_GAS(a1)
+        beq.s   .spin
+        tst.w   CR_SURF(a1)
+        beq.s   .spin
+        add.l   #3<<16,d0
+.spin:  move.l  d0,AUD_PITCH(a0)
+        move.l  #26<<16,AUD_VOLUME(a0)
+        lea     AUD+(V_SKID*AUD_VOICE),a0         ; the tyres
+        moveq   #0,d0
+        tst.w   CR_SURF(a1)
+        bne.s   .noskid
+        move.l  CR_SIDE(a1),d0
+        bpl.s   .side
+        neg.l   d0
+.side:  sub.l   #80,d0
+        bpl.s   .skid
+        moveq   #0,d0
+.skid:  lsr.l   #2,d0
+        cmp.l   #24,d0
+        bls.s   .noskid
+        moveq   #24,d0
+.noskid:
+        swap    d0
+        clr.w   d0
+        move.l  d0,AUD_VOLUME(a0)
+        move.l  #-1,d5                          ; the nearest other car
+        moveq   #0,d4
+        lea     CR_SIZE(a1),a0
+        moveq   #NCARS-2,d3
+.other: move.l  CR_X(a0),d0
+        sub.l   CR_X(a1),d0
+        bpl.s   .dx
+        neg.l   d0
+.dx:    move.l  CR_Y(a0),d1
+        sub.l   CR_Y(a1),d1
+        bpl.s   .dy
+        neg.l   d1
+.dy:    cmp.l   d1,d0
+        bhs.s   .max
+        move.l  d1,d0
+.max:   cmp.l   d5,d0
+        bhs.s   .farther
+        move.l  d0,d5
+        move.l  CR_FWD(a0),d4
+.farther:
+        lea     CR_SIZE(a0),a0
+        dbf     d3,.other
+        lea     AUD+(V_OTHERS*AUD_VOICE),a0
+        asr.l   #8,d5                           ; pixels away
+        divu.w  #12,d5
+        moveq   #18,d0
+        sub.w   d5,d0
+        bpl.s   .near
+        moveq   #0,d0
+.near:  swap    d0
+        clr.w   d0
+        move.l  d0,AUD_VOLUME(a0)
+        tst.l   d4
+        bpl.s   .opos
+        neg.l   d4
+.opos:  mulu.l  #1400,d4
+        add.l   #31<<16,d4
+        move.l  d4,AUD_PITCH(a0)
+        movem.l (sp)+,d0-d5/a0-a1
+        rts
+.quiet: bsr.s   quiet
+        movem.l (sp)+,d0-d5/a0-a1
+        rts
+
+quiet:  clr.l   AUD+(V_ENGINE*AUD_VOICE)+AUD_VOLUME
+        clr.l   AUD+(V_SKID*AUD_VOICE)+AUD_VOLUME
+        clr.l   AUD+(V_OTHERS*AUD_VOICE)+AUD_VOLUME
+        rts
+
+; D0 = which: 0 a red light, 1 green, 2 a wall, 3 a car, 4 a lap, 5 the finish, 6 a track chosen
+sfx:    movem.l d0-d1/a0-a2,-(sp)
+        mulu.w  #SFX_SIZE,d0
+        lea     sfx_table(pc),a2
+        add.l   d0,a2
+        move.w  (a2),d0                         ; the voice
+        lea     AUD,a0
+        move.w  d0,d1
+        mulu.w  #AUD_VOICE,d1
+        add.l   d1,a0
+        move.l  #CMD_CUT,AUD_CMD(a0)
+        moveq   #0,d1
+        move.w  2(a2),d1
+        move.l  d1,AUD_WAVE(a0)
+        move.l  4(a2),AUD_PITCH(a0)
+        move.l  12(a2),AUD_VOLUME(a0)
+        clr.l   AUD_ATTACK(a0)
+        move.l  16(a2),AUD_DECAY(a0)
+        clr.l   AUD_SUSTAIN(a0)
+        move.l  #40<<16,AUD_RELEASE(a0)
+        clr.l   AUD_PAN(a0)
+        move.l  #FILTER_OFF,AUD_FILTER(a0)
+        move.l  #15<<16,AUD_REVERB_SEND(a0)
+        move.l  #CMD_KEYON,AUD_CMD(a0)
+        lea     sfx_state,a1                    ; the sweep, frame by frame
+        sub.w   #24,d0
+        mulu.w  #12,d0
+        add.l   d0,a1
+        move.l  a0,(a1)
+        move.l  8(a2),4(a1)
+        move.w  20(a2),8(a1)
+        movem.l (sp)+,d0-d1/a0-a2
+        rts
+
+update_sfx:
+        movem.l d0-d1/a0-a1,-(sp)
+        lea     sfx_state,a1
+        moveq   #3,d0
+.next:  tst.w   8(a1)
+        beq.s   .skip
+        move.l  (a1),a0
+        subq.w  #1,8(a1)
+        bne.s   .sweep
+        move.l  #CMD_KEYOFF,AUD_CMD(a0)
+        bra.s   .skip
+.sweep: move.l  4(a1),d1
+        add.l   d1,AUD_PITCH(a0)
+.skip:  lea     12(a1),a1
+        dbf     d0,.next
+        movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+; voice.w, wave.w, pitch.l (semitones 16.16), sweep.l (a frame), volume.l, decay.l, frames.w
+SFX_SIZE        equ     24
+sfx_table:
+        dc.w    24,WAVE_SQUARE
+        dc.l    69<<16,0,30<<16,300<<16
+        dc.w    14,0                            ; a red light
+        dc.w    24,WAVE_SQUARE
+        dc.l    81<<16,0,34<<16,700<<16
+        dc.w    40,0                            ; green: go
+        dc.w    25,WAVE_NOISE
+        dc.l    42<<16,-$20000,44<<16,140<<16
+        dc.w    8,0                             ; a wall
+        dc.w    26,WAVE_NOISE
+        dc.l    52<<16,-$10000,34<<16,110<<16
+        dc.w    6,0                             ; a car
+        dc.w    27,WAVE_PULSE
+        dc.l    76<<16,$8000,26<<16,220<<16
+        dc.w    14,0                            ; a lap
+        dc.w    27,WAVE_PULSESAWTRI
+        dc.l    72<<16,$6000,30<<16,1100<<16
+        dc.w    60,0                            ; the finish
+        dc.w    24,WAVE_TRIANGLE
+        dc.l    79<<16,0,22<<16,90<<16
+        dc.w    4,0                             ; a track chosen
+
+; ════════════════════════════════════════════════════════════════════════
+; Data
+; ════════════════════════════════════════════════════════════════════════
+
+txt_title:  dc.b    "HAIRPIN",0
+txt_track:  dc.b    "TRACK",0
+txt_press:  dc.b    "PRESS SPACE, RETURN OR Z TO RACE",0
+txt_keys:   dc.b    "ARROWS STEER - UP OR Z GAS - DOWN OR X BRAKE",0
+txt_go:     dc.b    "GO!",0
+txt_lap:    dc.b    "LAP ",0
+txt_lap2:   dc.b    "LAP 2",0
+txt_final:  dc.b    "FINAL LAP!",0
+txt_best:   dc.b    "BEST ",0
+txt_finished:
+            dc.b    "FINISHED!",0
+txt_you:    dc.b    "YOU ARE ",0
+txt_results:
+            dc.b    "RESULTS - ",0
+txt_dnf:    dc.b    "-:--.--",0
+txt_next:   dc.b    "PRESS SPACE FOR THE NEXT TRACK",0
+txt_t1:     dc.b    "DOCKSIDE",0
+txt_t2:     dc.b    "PINE RIDGE",0
+txt_t3:     dc.b    "RED MESA",0
+name_you:   dc.b    "YOU   ",0
+name_blue:  dc.b    "BLUE  ",0
+name_yell:  dc.b    "YELLOW",0
+name_green: dc.b    "GREEN ",0
+suffixes:   dc.b    "STNDRDTH"
+            even
+car_names:  dc.l    name_you,name_blue,name_yell,name_green
+
+        data
+        even
+tracks: dc.l    t1_map,t1_tiles,t1_omap,t1_over,t1_coll,t1_way,t1_grid,t1_mini,txt_t1
+        dc.w    T1_W,T1_H,T1_WAYS,T1_MINI_W,T1_MINI_H,0
+        dc.l    t2_map,t2_tiles,t2_omap,t2_over,t2_coll,t2_way,t2_grid,t2_mini,txt_t2
+        dc.w    T2_W,T2_H,T2_WAYS,T2_MINI_W,T2_MINI_H,0
+        dc.l    t3_map,t3_tiles,t3_omap,t3_over,t3_coll,t3_way,t3_grid,t3_mini,txt_t3
+        dc.w    T3_W,T3_H,T3_WAYS,T3_MINI_W,T3_MINI_H,0
+
+palette:    incbin  "palette.bin"
+sine:       incbin  "sine.bin"
+atan:       incbin  "atan.bin"
+fontmap:    incbin  "fontmap.bin"
+        even
+t1_map:     incbin  "track1_map.bin"
+t1_omap:    incbin  "track1_omap.bin"
+t1_coll:    incbin  "track1_coll.bin"
+        even
+t1_way:     incbin  "track1_way.bin"
+t1_grid:    incbin  "track1_grid.bin"
+t1_mini:    incbin  "track1_mini.bin"
+t2_map:     incbin  "track2_map.bin"
+t2_omap:    incbin  "track2_omap.bin"
+t2_coll:    incbin  "track2_coll.bin"
+        even
+t2_way:     incbin  "track2_way.bin"
+t2_grid:    incbin  "track2_grid.bin"
+t2_mini:    incbin  "track2_mini.bin"
+t3_map:     incbin  "track3_map.bin"
+t3_omap:    incbin  "track3_omap.bin"
+t3_coll:    incbin  "track3_coll.bin"
+        even
+t3_way:     incbin  "track3_way.bin"
+t3_grid:    incbin  "track3_grid.bin"
+t3_mini:    incbin  "track3_mini.bin"
+sprites:    incbin  "sprites.bin"
+t1_tiles:   incbin  "track1_tiles.bin"
+t1_over:    incbin  "track1_over.bin"
+t2_tiles:   incbin  "track2_tiles.bin"
+t2_over:    incbin  "track2_over.bin"
+t3_tiles:   incbin  "track3_tiles.bin"
+t3_over:    incbin  "track3_over.bin"
+
+        bss
+        even
+frame:      ds.l    1
+seed:       ds.l    1
+race_t:     ds.l    1                           ; frames since the green light
+camx:       ds.l    1                           ; 1/256 pixels
+camy:       ds.l    1
+cam_maxx:   ds.l    1
+cam_maxy:   ds.l    1
+track:      ds.l    1                           ; its entry in tracks
+ways:       ds.l    1
+coll:       ds.l    1
+msg_ptr:    ds.l    1
+prog:       ds.l    NCARS
+state:      ds.w    1
+track_no:   ds.w    1
+ways_n:     ds.w    1
+coll_w:     ds.w    1
+coll_h:     ds.w    1
+title_t:    ds.w    1
+count_t:    ds.w    1
+finish_t:   ds.w    1
+msg_t:      ds.w    1
+places_done:
+            ds.w    1
+steer_in:   ds.w    1
+text_next:  ds.w    1
+joy:        ds.b    1
+joy_new:    ds.b    1
+            even
+sfx_state:  ds.b    4*12
+line_buf:   ds.b    64
+cars:       ds.b    NCARS*CR_SIZE
+puffs:      ds.b    MAX_PUFF*PT_SIZE
