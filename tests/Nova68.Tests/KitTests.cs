@@ -110,4 +110,66 @@ public class KitTests
         }
         return loudest;
     }
+
+    [Fact]
+    public void A_folder_of_samples_goes_on_the_pads_their_names_say_as_general_midi_lays_the_drums_out()
+    {
+        string[] names = ["Kick A", "Kick B", "Snare A", "HiHat Closed A", "Hat Open A", "Clap A", "Tom Mid", "Tom Low", "Crash A",
+                          "Ride A", "Rim A", "Shaker A", "Cowbell A", "Perc X", "Snare B"];
+        var placed = Nova68.Editor.Music.KitSamples.Arrange(names.Select(n => $"/lib/Drums/{n}.wav"));
+        string At(int pad) => Path.GetFileNameWithoutExtension(placed.Single(p => p.Pad == pad).File) + " " + placed.Single(p => p.Pad == pad).Short;
+        Assert.Equal("Kick A BD", At(0));
+        Assert.Equal("Rim A RS", At(1));
+        Assert.Equal("Snare A SD", At(2));
+        Assert.Equal("Clap A CP", At(3));
+        Assert.Equal("Snare B S2", At(4));                                          // a second snare where GM has one
+        Assert.Equal("Tom Low T1", At(5));
+        Assert.Equal("HiHat Closed A CH", At(6));
+        Assert.Equal("Tom Mid T2", At(7));
+        Assert.Equal("Hat Open A OH", At(10));
+        Assert.Equal("Crash A CY", At(13));
+        Assert.Equal("Ride A RD", At(15));
+        Assert.Equal(["Kick B KB", "Shaker A SA", "Cowbell A CA", "Perc X PX"], new[] { 8, 9, 11, 12 }.Select(At));   // the rest: the pads left
+        // a library's kinds of drum by folder: the folder's name says it
+        Assert.Equal(0, Nova68.Editor.Music.KitSamples.PadFor("/lib/Drums/Kick/Boom 1.wav", new HashSet<int>()).Pad);
+    }
+
+    [Fact]
+    public void A_songs_samples_from_elsewhere_are_copied_beside_it_as_it_is_saved()
+    {
+        var root = Directory.CreateTempSubdirectory("kits").FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root, "lib", "a"));
+            Directory.CreateDirectory(Path.Combine(root, "lib", "b"));
+            Directory.CreateDirectory(Path.Combine(root, "songs", "mine"));
+            var wav = WavFile.Write(new SampleData(Enumerable.Range(0, 4410).Select(i => 0.8f * MathF.Sin(i * 0.06f)).ToArray(), 44100, null));
+            string kickA = Path.Combine(root, "lib", "a", "Kick.wav"), kickB = Path.Combine(root, "lib", "b", "Kick.wav"), here = Path.Combine(root, "songs", "mine", "Hat.wav");
+            File.WriteAllBytes(kickA, wav);
+            File.WriteAllBytes(kickB, WavFile.Write(new SampleData([0.1f, 0.2f], 22050, null)));
+            File.WriteAllBytes(here, wav);
+            var song = new Nova68.Editor.Music.TrackerSong();
+            var kit = new Nova68.Editor.Music.TrackerInstrument
+            {
+                Name = "My Kit",
+                Kit = [Nova68.Editor.Music.KitSamples.Sound(kickA, "BD"), Nova68.Editor.Music.KitSamples.Sound(kickB, "B2"),
+                       Nova68.Editor.Music.KitSamples.Sound(here, "CH")],
+            };
+            song.Instruments.Add(kit);
+            var songPath = Path.Combine(root, "songs", "song.amostrk");
+            Assert.Equal(2, Nova68.Editor.Music.KitSamples.Collect(song, songPath));   // (the two from elsewhere)
+            Assert.Equal("Samples/My Kit/Kick.wav", kit.Kit[0].Sound.Sample);
+            Assert.Equal("Samples/My Kit/Kick 2.wav", kit.Kit[1].Sound.Sample);         // another file of the same name
+            Assert.Equal("mine/Hat.wav", kit.Kit[2].Sound.Sample);                      // in its folder already: named so
+            Assert.Equal(wav, File.ReadAllBytes(Path.Combine(root, "songs", "Samples", "My Kit", "Kick.wav")));
+            Assert.Equal(0, Nova68.Editor.Music.KitSamples.Collect(song, songPath));    // (again: nothing more)
+            // and the song plays them from there, converted as it is saved
+            var plain = TrackerSong.FromJson(song.ToJson());
+            plain.Patterns[0][0, 0] = new TrackerCell(36, 1, '\0', 0, TrackerCell.NoVolume, '\0', 0);
+            var finder = new SampleFinder(songPath);
+            var bytes = SongWriter.Write(plain, finder.Load);
+            Assert.True(Loudest(bytes, 8) > 0.05, "the kit's sample heard");
+        }
+        finally { Directory.Delete(root, true); }
+    }
 }

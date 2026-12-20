@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Kits = Nova68.Music.Kits;
 
@@ -58,6 +59,19 @@ public partial class TrackerWindow
                 e.Handled = true;
                 ChooseKitSound(sound, play: true);
             };
+            // WAV files dropped on a pad: one its sound, several each on the pad its name says
+            DragDrop.SetAllowDrop(pad, true);
+            pad.AddHandler(DragDrop.DragOverEvent, (_, e) =>
+            {
+                e.DragEffects = DroppedSamples(e).Count > 0 ? DragDropEffects.Copy : DragDropEffects.None;
+                e.Handled = true;
+            });
+            pad.AddHandler(DragDrop.DropEvent, (_, e) =>
+            {
+                e.Handled = true;
+                var files = DroppedSamples(e);
+                if (files.Count > 0) PutSamples(files, sound);
+            });
             Grid.SetRow(pad, 3 - i / 4);                    // (pad 1 at the bottom left, as a Maschine's)
             Grid.SetColumn(pad, i % 4);
             grid.Children.Add(pad);
@@ -65,7 +79,8 @@ public partial class TrackerWindow
         }
         padsCard.Children.Add(grid);
         padsCard.Children.Add(SynthLook.Printed("A note of the kit chooses its sound: C-2 the first pad, C#2 the second … " +
-                                                "D#3 the 16th (with the octave at 2: Z–M and Q–R), as a Maschine's pads in MIDI mode.", 9.5, dim: true));
+                                                "D#3 the 16th (with the octave at 2: Z–M and Q–R), as a Maschine's pads in MIDI mode. " +
+                                                "Drop WAV files on a pad: one is its sound, several go each on the pad its name says.", 9.5, dim: true));
 
         var soundCard = SynthLook.Section(row, "Sound", 300);
         _kitHeading = new TextBlock { FontFamily = SynthLook.Mono, FontSize = 11, Foreground = new SolidColorBrush(SynthLook.Phosphor) };
@@ -96,13 +111,17 @@ public partial class TrackerWindow
             noteRow.Children.Add(b);
         }
         soundCard.Children.Add(noteRow);
-        var more = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(0, 6, 0, 0) };
+        var more = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 4, LineSpacing = 4, Margin = new Thickness(0, 6, 0, 0) };
         var add = new Button { Content = "+ SOUND", Classes = { "amos-button" }, Focusable = false };
         add.Click += (_, _) => AddKitSound();
         var remove = new Button { Content = "− SOUND", Classes = { "amos-button" }, Focusable = false };
         remove.Click += (_, _) => RemoveKitSound();
+        var samples = new Button { Content = "SAMPLES…", Classes = { "amos-button" }, Focusable = false };
+        ToolTip.SetTip(samples, "WAV files for the pads: one is the chosen pad's sound, several go each on the pad its name says (a kick on 1, a snare on 3, a closed hat on 7 …)");
+        samples.Click += async (_, _) => await ChooseSamplesAsync();
         more.Children.Add(add);
         more.Children.Add(remove);
+        more.Children.Add(samples);
         soundCard.Children.Add(more);
         soundCard.Children.Add(SynthLook.Printed("The knobs below make the sound chosen; the library's Replace puts an instrument in its place.", 9.5, dim: true));
         _instrumentRefresh.Add(RefreshKitPanel);
@@ -218,6 +237,95 @@ public partial class TrackerWindow
         _kitSound = 0;
         AddInstrument(kit);
         SetStatus("A kit of one sound: + SOUND adds the next pad's, the library (Kits) has ready-made ones");
+    }
+
+    // ── Samples as a kit's sounds ────────────────────────────────────
+
+    private static List<string> DroppedSamples(DragEventArgs e) =>
+        e.DataTransfer.TryGetFiles()?.Select(f => f.TryGetLocalPath()).OfType<string>()
+            .Where(p => Path.GetExtension(p).Equals(KitSamples.Extension, StringComparison.OrdinalIgnoreCase)).ToList() ?? [];
+
+    private async Task ChooseSamplesAsync()
+    {
+        if (SongInstrument is not { IsKit: true }) return;
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Samples for the Kit",
+            AllowMultiple = true,
+            SuggestedStartLocation = await Workspace.StartFolderAsync(StorageProvider, WorkspaceFolder.Sound, "Samples"),
+            FileTypeFilter = [new FilePickerFileType("WAV files") { Patterns = ["*.wav"] }],
+        });
+        var paths = files.Select(f => f.TryGetLocalPath()).OfType<string>().ToList();
+        if (paths.Count > 0) PutSamples(paths, _kitSound);
+    }
+
+    // Samples for the kit's pads: one on the pad given, several each on the pad its name says (KitSamples.Arrange); a
+    // pad beyond its sounds makes them that many, those between silent
+    private void PutSamples(List<string> files, int pad)
+    {
+        if (SongInstrument is not { IsKit: true } kit) return;
+        List<(int Pad, string File, string Short)> placed;
+        if (files.Count == 1)
+        {
+            // (the pad's short name kept, as it says what it is there for; a pad with none: the file's)
+            var keep = pad < kit.Kit!.Count && kit.Kit[pad].Short is { Length: > 0 } had ? had : KitSamples.PadFor(files[0], new HashSet<int>()).Short;
+            placed = [(pad, files[0], keep)];
+        }
+        else placed = KitSamples.Arrange(files);
+        PushUndo();
+        foreach (var (at, file, shortName) in placed)
+        {
+            while (kit.Kit!.Count <= at) kit.Kit.Add(SilentSound());
+            kit.Kit[at] = KitSamples.Sound(file, shortName);
+            SampleBank.Forget(file);
+        }
+        _kitSound = placed[0].Pad;
+        TryEngine(() => ChiptuneSynth.TrackInstrumentChanged(_song, Pattern.Instrument));
+        RefreshInstrumentPanel();
+        SongChanged();
+        SetStatus(placed.Count == 1
+            ? $"Pad {placed[0].Pad + 1}: {Path.GetFileName(placed[0].File)} (copied beside the song when it is saved)"
+            : $"{placed.Count} samples on the pads their names say (copied beside the song when it is saved)" +
+              (files.Count > placed.Count ? $"; {files.Count - placed.Count} more than the pads" : ""));
+        ChooseKitSound(_kitSound, play: true);
+    }
+
+    // A pad of a kit with nothing on it yet
+    private static TrackerKitSound SilentSound() => new()
+    {
+        Name = "", Short = "", Note = 60, Sound = new TrackerInstrument { Name = "", Wave = "Sine", Volume = 0 },
+    };
+
+    // Instrument → New Kit from a Folder of Samples…: its WAV files (and its folders', a library's kinds of drum) as a
+    // kit, each on the pad its name says, 16 at the most
+    private async void InstKitFromFolder_OnClick(object? sender, RoutedEventArgs e)
+    {
+        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = "A Folder of Samples for a Kit",
+            SuggestedStartLocation = await Workspace.StartFolderAsync(StorageProvider, WorkspaceFolder.Sound, "Samples"),
+        });
+        if (folders.Count == 0 || folders[0].TryGetLocalPath() is not { } folder) return;
+        var files = KitSamples.FilesIn(folder);
+        if (files.Count == 0)
+        {
+            SetStatus($"No WAV files in {Path.GetFileName(folder)}");
+            return;
+        }
+        var placed = KitSamples.Arrange(files);
+        var sounds = new List<TrackerKitSound>();
+        foreach (var (pad, file, shortName) in placed)
+        {
+            while (sounds.Count < pad) sounds.Add(SilentSound());
+            sounds.Add(KitSamples.Sound(file, shortName));
+        }
+        var kit = InstrumentLibrary.Copy(sounds[placed[0].Pad].Sound);
+        kit.Name = Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar));
+        kit.Kit = sounds;
+        _kitSound = placed[0].Pad;
+        AddInstrument(kit);
+        SetStatus($"The kit {kit.Name}: {placed.Count} of its {files.Count} samples on the pads their names say " +
+                  "(copied beside the song when it is saved)");
     }
 
     // A kit chosen: the octave 2, so that the note keys play its pads (Z the first, C-2)

@@ -1872,6 +1872,7 @@ public partial class TrackerWindow : Window
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var collected = KitSamples.Collect(_song, path);     // (samples from elsewhere: copied beside it)
             _song.Save(path);
             // A module's samples (or another song's, taken): WAV files beside it, where its instruments say
             foreach (var file in ModuleImport.WriteKept(path)) SampleBank.Forget(file);
@@ -1890,6 +1891,7 @@ public partial class TrackerWindow : Window
                 File.WriteAllBytes(n68s, Nova68.Music.SongWriter.Write(Nova68.Music.TrackerSong.FromJson(_song.ToJson()),
                     TrackerEngine.FindSamples(path).Load, warnings));
                 SetStatus($"Saved, and {Path.GetFileName(n68s)} for programs: in Basic {LoadLine()}, in assembler incbin it and MusicPlay."
+                          + (collected > 0 ? $" {collected} samples copied into Samples/ beside it." : "")
                           + (warnings.Count > 0 ? " " + warnings[0] : ""));
             }
             catch (Exception ex) when (ex is NotSupportedException or FormatException or InvalidOperationException or ArgumentException)
