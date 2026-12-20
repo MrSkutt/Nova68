@@ -15,8 +15,38 @@ public sealed class Arpeggiator
     /// <summary>Over how many octaves the keys held go, 1–4: the notes again an octave up for each.</summary>
     public int Octaves { get; set; } = 1;
 
-    /// <summary>A note every so many rows, 1–4.</summary>
+    /// <summary>A note every so many rows, 1–4; 0: every tick, as the effect 0xy (<see cref="Effect"/>).</summary>
     public int Rows { get; set; } = 1;
+
+    /// <summary>Every tick, as 0xy.</summary>
+    public bool Fast => Rows == 0;
+
+    /// <summary>The keys held, in the order pressed.</summary>
+    public IReadOnlyList<int> Held => _held;
+
+    /// <summary>
+    /// The keys held as the effect 0xy plays them, a tick each: the lowest the note, x and y the next two above it
+    /// (an octave lower while more than 15 above; one: y 0, the note again), the lower first, or the higher for
+    /// <see cref="ArpOrder.Down"/>. None held: (−1, 0).
+    /// </summary>
+    public static (int Note, int Param) Effect(IEnumerable<int> held, ArpOrder order)
+    {
+        var notes = held.Distinct().Order().ToList();
+        if (notes.Count == 0) return (-1, 0);
+        var root = notes[0];
+        var steps = new List<int>();
+        foreach (var n in notes.Skip(1))
+        {
+            var s = n - root;
+            while (s > 15) s -= 12;
+            if (s > 0 && !steps.Contains(s)) steps.Add(s);
+            if (steps.Count == 2) break;
+        }
+        steps.Sort();
+        int x = steps.Count > 0 ? steps[0] : 0, y = steps.Count > 1 ? steps[1] : 0;
+        if (order == ArpOrder.Down && y > 0) (x, y) = (y, x);
+        return (root, x << 4 | y);
+    }
 
     public bool On => Order != ArpOrder.Off;
 

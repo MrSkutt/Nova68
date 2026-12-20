@@ -1827,6 +1827,7 @@ public partial class TrackerWindow : Window
             "The right button on a knob or fader of the instrument page links it to a knob or fader of your controller: turn that one, and it follows.",
             "MIDI → Arpeggiator: the keys held played one at a time (up, down, up and down, as played, at random) over 1–4 octaves, a note",
             "every 1–4 rows, in the song's time; while the song plays in edit mode each note goes on its row in the cursor's channel.",
+            "Every Tick, as 0xy: the chip's arpeggio, written as the lowest key with 0xy on each row held (the song stopped: one cell).",
             "MIDI → Chord Mode: a key plays the chord chosen on it (major, minor, seventh …), with the arpeggiator an arpeggio of it.",
             "Record Knob Turns as Effects (MIDI menu): in edit mode while the song plays, cutoff, resonance and pulse width turned are written",
             "at the row playing as G, H and I in the channels the instrument sounds in, and heard at once; the instrument stays as it was.",

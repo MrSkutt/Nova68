@@ -74,7 +74,7 @@ public class ArpeggiatorTests
         song.Patterns[0].Resize(32);
         var steps = new List<(int Note, int Row, int Frame)>();
         var frame = 0;
-        e.ArpStepped += (n, r) => steps.Add((n, r, frame));
+        e.ArpStepped += (n, r, _) => steps.Add((n, r, frame));
         e.SetArp(ArpOrder.Up, 1, 2);
         e.Step();
         // Stopped: at tempo 150 a tick a frame, speed 3, every 2 rows: a note every 6 frames, the first at once
@@ -97,5 +97,56 @@ public class ArpeggiatorTests
         Assert.True(steps.Count >= 6, $"{steps.Count} steps");
         Assert.All(steps.Skip(1), s => Assert.Equal(0, s.Row % 2));
         Assert.Equal([60, 67, 60, 67], steps.Select(s => s.Note).Take(4));
+    }
+
+    [Fact]
+    public void Every_tick_the_keys_held_are_the_lowest_and_the_effect_0xy()
+    {
+        Assert.Equal((60, 0x47), Arpeggiator.Effect([64, 60, 67], ArpOrder.Up));
+        Assert.Equal((60, 0x47), Arpeggiator.Effect([60, 64, 67, 72], ArpOrder.Up));      // three at the most
+        Assert.Equal((60, 0x74), Arpeggiator.Effect([60, 64, 67], ArpOrder.Down));
+        Assert.Equal((60, 0xC0), Arpeggiator.Effect([60, 72], ArpOrder.Up));              // two: the note again
+        Assert.Equal((60, 0x47), Arpeggiator.Effect([60, 64, 79], ArpOrder.Up));          // (more than 15: an octave lower)
+        Assert.Equal((57, 0x37), Arpeggiator.Effect([57, 60, 64], ArpOrder.UpAndDown));
+        Assert.Equal((60, 0x00), Arpeggiator.Effect([60], ArpOrder.Up));
+        Assert.Equal((-1, 0), Arpeggiator.Effect([], ArpOrder.Up));
+    }
+
+    [Fact]
+    public void Every_tick_in_the_engine_the_pitch_goes_round_as_0xy_and_each_row_is_told_its_0xy()
+    {
+        using var probe = new TrackerEngineProbe();
+        var e = probe.Engine;
+        var song = Song();
+        song.Patterns[0].Resize(32);
+        var told = new List<(int Note, int Row, int Param)>();
+        e.ArpStepped += (n, r, p) => told.Add((n, r, p));
+        e.SetArp(ArpOrder.Up, 1, 0);
+        e.Step();
+        e.ArpPress(song, null, 1, [60, 64, 67]);                       // stopped: a voice of its own, a pitch a tick
+        var heard = new List<int>();
+        for (var i = 0; i < 9; i++)
+        {
+            e.Step();
+            heard.Add((int)(probe.Reg(8, Core.Audio.VPitch) >> 16));
+        }
+        Assert.Equal([(60, -1, 0x47)], told);
+        Assert.Equal([60, 64, 67], heard.Distinct().Order());
+        Assert.Equal(heard[0..3], heard[3..6]);                         // round and round, a tick each
+        e.ArpRelease([64]);                                             // one let go: 0xy without it
+        e.Step();
+        Assert.Equal((-1, -1, 0x70), told[^1]);
+        e.ArpRelease([60, 67]);
+        e.Step();
+        // the song playing: its first row with the note, each row after its 0xy
+        told.Clear();
+        e.Play(song, null, 0, 0, patternOnly: true);
+        for (var i = 0; i < 4; i++) e.Step();
+        e.ArpPress(song, null, 1, [62, 65, 69]);
+        for (var i = 0; i < 12; i++) e.Step();
+        Assert.Equal((62, 0x37), (told[0].Note, told[0].Param));
+        Assert.True(told.Count >= 3, $"{told.Count} told");
+        Assert.All(told.Skip(1), t => Assert.Equal((-1, 0x37), (t.Note, t.Param)));
+        Assert.Equal(told.Count, told.Select(t => t.Row).Distinct().Count());   // a row each
     }
 }

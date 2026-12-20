@@ -39,9 +39,9 @@ internal static class ChiptuneSynth
 
     public static void ArpRelease(IReadOnlyList<int> notes) => Engine.ArpRelease(notes);
 
-    /// <summary>Each note the arpeggiator plays, and the row of the song it played it at (−1: the song stopped); on the
-    /// engine's thread.</summary>
-    public static event Action<int, int>? ArpStepped
+    /// <summary>Each note the arpeggiator plays, the row of the song it played it at (−1: the song stopped) and its 0xy
+    /// every tick (−1 otherwise; a note of −1: the same going on); on the engine's thread.</summary>
+    public static event Action<int, int, int>? ArpStepped
     {
         add => Engine.ArpStepped += value;
         remove => Engine.ArpStepped -= value;

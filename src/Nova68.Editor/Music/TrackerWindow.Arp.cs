@@ -27,7 +27,7 @@ public partial class TrackerWindow
     {
         _arpOrder = Enum.TryParse<ArpOrder>(settings.MidiArp, out var order) ? order : ArpOrder.Off;
         _arpOctaves = Math.Clamp(settings.MidiArpOctaves, 1, 4);
-        _arpRows = Math.Clamp(settings.MidiArpRows, 1, 4);
+        _arpRows = Math.Clamp(settings.MidiArpRows, 0, 4);
         _chordMode = MidiChords.All.Any(c => c.Name == settings.MidiChordMode) ? settings.MidiChordMode : null;
         var items = new List<Control>();
         foreach (var (o, name) in ArpOrders) items.Add(Radio(name, "ArpOrder", o, () => SetArp(o, _arpOctaves, _arpRows)));
@@ -38,6 +38,7 @@ public partial class TrackerWindow
             items.Add(Radio(n == 1 ? "_1 Octave" : $"_{n} Octaves", "ArpOctaves", n, () => SetArp(_arpOrder, octaves, _arpRows)));
         }
         items.Add(new Separator());
+        items.Add(Radio("Every _Tick, as 0xy", "ArpRows", 0, () => SetArp(_arpOrder, _arpOctaves, 0)));
         for (var n = 1; n <= 4; n++)
         {
             var rows = n;
@@ -84,6 +85,9 @@ public partial class TrackerWindow
         var name = ArpOrders.First(a => a.Order == order).Name.Replace("_", "").ToLowerInvariant();
         SetStatus(order == ArpOrder.Off
             ? "The arpeggiator is off: the keys held sound together"
+            : rows == 0
+            ? $"The arpeggiator plays the keys held every tick, as the effect 0xy ({(order == ArpOrder.Down ? "down" : "up")}): " +
+              "in edit mode the lowest note and its 0xy, on each row while they are held"
             : $"The arpeggiator plays the keys held {name}, over {octaves} octave{(octaves > 1 ? "s" : "")}, a note every " +
               (rows == 1 ? "row" : $"{rows} rows") + " (in edit mode while the song plays: written in the cursor's channel)");
     }
@@ -99,16 +103,27 @@ public partial class TrackerWindow
 
     private void ArpKeyDown(IReadOnlyList<int> notes, int volume)
     {
-        if (_arpKeys++ == 0)
+        var first = _arpKeys++ == 0;
+        if (first)
         {
             _arpRecording = true;
             _arpFirst = true;
             _arpChannel = Pattern.CursorChannel;
             _arpVolume = volume;
             _arpLastRow = -1;
+            _stepRow = Pattern.CursorRow;
         }
         TryEngine(() => ChiptuneSynth.ArpPress(_song, Pattern.Instrument, notes, volume));
+        // every tick with the song stopped: the keys held as one cell at the cursor, the note and its 0xy
+        if (_arpRows != 0 || !Pattern.EditMode || InstrumentPage.IsVisible || Pattern.PlayRow >= 0 || ChiptuneSynth.CountingIn) return;
+        var held = _keyNotes.Values.Where(k => k.Arp).SelectMany(k => k.Notes);
+        var (root, param) = Arpeggiator.Effect(held, _arpOrder);
+        Pattern.WriteNote(_stepRow, _arpChannel, root, volume, advance: first, undo: first);
+        Pattern.WriteArpeggio(_stepRow, _arpChannel, param);
+        _arpRecording = false;                                  // (nothing more to write while they are held)
     }
+
+    private int _stepRow;                                   // every tick, the song stopped: the row its cell went in
 
     private void ArpKeyUp(IReadOnlyList<int> notes)
     {
@@ -116,18 +131,20 @@ public partial class TrackerWindow
         if (--_arpKeys > 0) return;
         _arpKeys = 0;
         // all let go while it records: a note-off at the row playing (the row after if its last note is on it)
-        if (_arpRecording && !_arpFirst && _midiWriting.NoteOffs && Recording(Pattern.PlayRow))
+        if (_arpRecording && !_arpFirst && _midiWriting.NoteOffs && Recording(Pattern.PlayRow) && _arpLastRow >= 0)
             Pattern.WriteLetGo(Pattern.PlayRow == _arpLastRow ? Pattern.PlayRow + 1 : Pattern.PlayRow, _arpChannel);
         _arpRecording = false;
     }
 
-    private void OnArpStepped(int note, int row) => Dispatcher.UIThread.Post(() => ArpStepped(note, row));
+    private void OnArpStepped(int note, int row, int param) => Dispatcher.UIThread.Post(() => ArpStepped(note, row, param));
 
-    // A note the arpeggiator played: while the song plays in edit mode, written on its row
-    private void ArpStepped(int note, int row)
+    // A note the arpeggiator played: while the song plays in edit mode, written on its row; every tick (param ≥ 0) its
+    // 0xy with it, and on each row it goes on
+    private void ArpStepped(int note, int row, int param)
     {
         if (!_arpRecording || !Recording(row)) return;
-        Pattern.WriteNote(row, _arpChannel, note, _arpVolume, advance: false, undo: _arpFirst);
+        if (note >= 0) Pattern.WriteNote(row, _arpChannel, note, _arpVolume, advance: false, undo: _arpFirst);
+        if (param >= 0) Pattern.WriteArpeggio(row, _arpChannel, param, undo: _arpFirst && note < 0);
         _arpFirst = false;
         _arpLastRow = row;
     }

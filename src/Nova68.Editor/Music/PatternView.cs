@@ -746,6 +746,18 @@ public class PatternView : Control
         return true;
     }
 
+    /// <summary>The arpeggio 0xy at <paramref name="row"/> of <paramref name="channel"/>, in the first effect column (the
+    /// one whose ticks play): an effect there of another kind goes to the second if that is free, else gives way.</summary>
+    public void WriteArpeggio(int row, int channel, int param, bool undo = false)
+    {
+        if (row < 0 || row >= Rows || channel < 0 || channel >= ChannelCount) return;
+        var was = CellAt(row, channel);
+        var now = was.Effect is '\0' or '0' || was.Effect2 != '\0'
+            ? was.WithEffect('0', param)
+            : was.WithEffect2(was.Effect, was.Param).WithEffect('0', param);
+        if (!now.Equals(was)) Change(() => SetCellAt(row, channel, now), undo);
+    }
+
     /// <summary>Whether a chord of instrument <paramref name="instrument"/> may have channel <paramref name="channel"/>:
     /// in the pattern shown it has no notes of another instrument (it is empty, or it has the instrument's own).</summary>
     public bool ChannelFreeFor(int channel, int instrument)

@@ -674,9 +674,14 @@ public sealed class TrackerEngine : IDisposable
     private double _arpTicks;                           // the song stopped: ticks since its last step
     private int _arpRow = -1;                           // the song playing: the row it last looked at
 
-    /// <summary>A step of the arpeggiator played: its note, and the row of the song it was played at (−1: the song
-    /// is not playing). On the engine's thread.</summary>
-    public event Action<int, int>? ArpStepped;
+    /// <summary>A step of the arpeggiator played: its note, the row of the song it was played at (−1: the song is not
+    /// playing), and every tick (<see cref="Arpeggiator.Fast"/>) the effect's 0xy, −1 otherwise; then a note of −1 is
+    /// the same note going on, its 0xy for the row. On the engine's thread.</summary>
+    public event Action<int, int, int>? ArpStepped;
+
+    // every tick: the note held, its 0xy, the ticks since it began, its voice
+    private int _fastNote = -1, _fastParam, _fastVoice = -1;
+    private double _fastTicks;
 
     /// <summary>The arpeggiator's order (<see cref="ArpOrder.Off"/>: none), its octaves (1–4) and a note every so many
     /// rows (1–4).</summary>
@@ -684,10 +689,10 @@ public sealed class TrackerEngine : IDisposable
     {
         Do(() =>
         {
+            StopArp();
             _arp.Order = order;
             _arp.Octaves = Math.Clamp(octaves, 1, 4);
-            _arp.Rows = Math.Clamp(rows, 1, 4);
-            if (order == ArpOrder.Off) StopArp();
+            _arp.Rows = Math.Clamp(rows, 0, 4);
         });
     }
 
@@ -700,6 +705,13 @@ public sealed class TrackerEngine : IDisposable
             var first = !_arp.Holding;
             foreach (var n in notes) _arp.Press(n);
             _arpVoice = (song, path, instrument, volume);
+            if (_arp.Fast)
+            {
+                var row = _request is not null && !_previewSong ? Where().Row : -1;
+                if (first) (_fastTicks, _arpRow) = (0, row);
+                FastChanged(row);
+                return;
+            }
             if (!first) return;
             _arpTicks = -Math.Clamp(song.Tempo, 32, 255) * 0.4 / 60;    // (the clock this frame counts from it)
             _arpRow = _request is not null && !_previewSong ? Where().Row : -1;
@@ -714,6 +726,7 @@ public sealed class TrackerEngine : IDisposable
         {
             foreach (var n in notes) _arp.Release(n);
             if (!_arp.Holding) StopArp();
+            else if (_arp.Fast) FastChanged(_request is not null && !_previewSong ? Where().Row : -1);
         });
     }
 
@@ -722,12 +735,55 @@ public sealed class TrackerEngine : IDisposable
         _arp.Clear();
         ReleaseLive(ArpId);
         _arpVoice = null;
+        _fastNote = _fastVoice = -1;
+    }
+
+    // Every tick: the keys held changed (or a row began): its note and 0xy again, the note struck anew if it is
+    // another, and told for the row
+    private void FastChanged(int row, bool newRow = false)
+    {
+        if (_arpVoice is not { } v) return;
+        var (note, param) = Arpeggiator.Effect(_arp.Held, _arp.Order);
+        if (note < 0) return;
+        var struck = note != _fastNote;
+        if (struck)
+        {
+            ReleaseLive(ArpId);
+            var voice = Math.Clamp(Math.Max(LiveChannels, FirstVoiceAfter(v.Song)), 0, Audio.Voices - 1);
+            if (!KeyOn(voice, v.Song, v.Path, v.Instrument, note, v.Volume)) return;
+            _voiceOf[ArpId] = voice;                                     // (kept from the others played live)
+            _voiceSince[ArpId] = _frame;
+            (_fastVoice, _fastNote) = (voice, note);
+        }
+        if (!struck && param == _fastParam && !newRow) return;
+        _fastParam = param;
+        ArpStepped?.Invoke(struck ? note : -1, row, param);
+    }
+
+    // Every tick: the note, x or y above it, as the ticks go by (as the player's 0xy: a step a tick)
+    private void FastPitch()
+    {
+        if (_fastVoice < 0 || _arpVoice is not { } v) return;
+        _fastTicks += Math.Clamp(v.Song.Tempo, 32, 255) * 0.4 / 60;
+        var step = (int)_fastTicks % 3;
+        var add = step == 1 ? _fastParam >> 4 : step == 2 ? _fastParam & 15 : 0;
+        _machine.Audio.Write((uint)_fastVoice * Audio.VoiceStride + Audio.VPitch, (uint)((_fastNote + add) << 16), 4);
     }
 
     // Each frame: with the song playing, a step on each row a step falls on; stopped, by its tempo and speed
     private void ArpClock()
     {
         if (!_arp.On || !_arp.Holding || _arpVoice is not { } v) return;
+        if (_arp.Fast)
+        {
+            FastPitch();
+            if (_request is null || _previewSong) return;
+            var at = Where().Row;                                          // the song playing: each row its 0xy
+            if (at < 0 || at == _arpRow) return;
+            _arpRow = at;
+            FastChanged(at, newRow: true);
+            return;
+        }
         if (_request is not null && !_previewSong)
         {
             var row = Where().Row;
@@ -749,7 +805,7 @@ public sealed class TrackerEngine : IDisposable
         var note = _arp.Next();
         if (note < 0) return;
         LiveNoteNow(v.Song, v.Path, ArpId, v.Instrument, note, v.Volume);
-        ArpStepped?.Invoke(note, row);
+        ArpStepped?.Invoke(note, row, -1);
     }
 
     /// <summary>A note played live let go: its release is heard.</summary>
