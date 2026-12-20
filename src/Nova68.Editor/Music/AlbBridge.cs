@@ -30,6 +30,23 @@ internal static class ChiptuneSynth
     /// <summary>An effect applied now to a channel (from 0) of the song playing (a knob turned while recording).</summary>
     public static void TrackEffectNow(int channel, char effect, int param) => Engine.EffectNow(channel, effect, param);
 
+    /// <summary>The arpeggiator: its order (Off: none), octaves and a note every so many rows.</summary>
+    public static void SetArp(ArpOrder order, int octaves, int rows) => Engine.SetArp(order, octaves, rows);
+
+    /// <summary>Keys held for the arpeggiator, and let go.</summary>
+    public static void ArpPress(TrackerSong song, int instrument, IReadOnlyList<int> notes, int volume) =>
+        Engine.ArpPress(song, SongPath, instrument, notes, volume);
+
+    public static void ArpRelease(IReadOnlyList<int> notes) => Engine.ArpRelease(notes);
+
+    /// <summary>Each note the arpeggiator plays, and the row of the song it played it at (−1: the song stopped); on the
+    /// engine's thread.</summary>
+    public static event Action<int, int>? ArpStepped
+    {
+        add => Engine.ArpStepped += value;
+        remove => Engine.ArpStepped -= value;
+    }
+
     /// <summary>Whether the count-in plays (a bar of the metronome before the song).</summary>
     public static bool CountingIn => Engine.CountingIn;
 

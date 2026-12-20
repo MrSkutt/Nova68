@@ -74,6 +74,10 @@
                     <MenuItem Header="_6" Tag="6" ToggleType="Radio" GroupName="MidiChord"/>
                     <MenuItem Header="_8" Tag="8" ToggleType="Radio" GroupName="MidiChord"/>
                 </MenuItem>
+                <MenuItem Header="_Arpeggiator" Name="MenuMidiArp"
+                          ToolTip.Tip="The keys held played one at a time in the song's time, over so many octaves; while the song plays in edit mode each note is written on its row in the cursor's channel"/>
+                <MenuItem Header="Chord _Mode" Name="MenuMidiChordMode"
+                          ToolTip.Tip="A key plays the chord chosen on it (with the arpeggiator on: an arpeggio of it)"/>
                 <MenuItem Header="_Letting Go Writes a Note-Off" Name="MenuMidiNoteOffs" ToggleType="CheckBox" Click="MenuMidiNoteOffs_OnClick"
                           ToolTip.Tip="In edit mode while the song plays, a key let go ends its note there: a note-off (===) at the row playing"/>
                 <MenuItem Header="_Record Knob Turns as Effects" Name="MenuMidiRecordKnobs" ToggleType="CheckBox" Click="MenuMidiRecordKnobs_OnClick"

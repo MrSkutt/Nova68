@@ -34,6 +34,7 @@ public partial class TrackerWindow
         _recordKnobs = settings.RecordKnobs;
         foreach (var item in MenuMidiChord.Items.OfType<MenuItem>())
             item.Click += (_, _) => ChordChannels(int.Parse((string)item.Tag!));
+        StartArp(settings);
         MidiButton(MenuMidiNextInstrument, NextInstrument, "the next instrument", () => StepInstrument(1));
         MidiButton(MenuMidiInstrumentBefore, InstrumentBefore, "the instrument before", () => StepInstrument(-1));
         ShowMidiLinks();
@@ -44,6 +45,7 @@ public partial class TrackerWindow
         Closed += (_, _) =>
         {
             _midi.Received -= OnMidiReceived;
+            ChiptuneSynth.ArpStepped -= OnArpStepped;
             ReleaseMidiNotes();
         };
         if (_midi.Ports.Count > 0) SetStatus("MIDI: " + string.Join(", ", _midi.Ports));
@@ -67,16 +69,31 @@ public partial class TrackerWindow
         }
     }
 
-    // A key pressed: heard beside the others held, and in edit mode written (not on the instrument page)
-    private void MidiNoteOn(int note, int velocity)
+    // A key pressed: heard beside the others held, and in edit mode written (not on the instrument page). In chord
+    // mode it is the chord chosen on it; with the arpeggiator on its notes go to it, played one at a time
+    private void MidiNoteOn(int key, int velocity)
     {
-        if (note > 119 || CurrentInstrument is null) return;
+        if (key > 119 || CurrentInstrument is null || _midiHeld.Contains(key)) return;
         var volume = _midiVelocity ? Math.Clamp((velocity * 64 + 63) / 127, 1, 64) : -1;
-        _midiHeld.Add(note);
-        TryEngine(() => ChiptuneSynth.TrackLiveNote(_song, Pattern.Instrument, note, volume, note));
-        _piano?.Show(note, true);
+        var notes = MidiChords.Of(_chordMode, key);
+        var arp = _arpOrder != ArpOrder.Off;
+        _midiHeld.Add(key);
+        _keyNotes[key] = (notes, arp);
+        foreach (var n in notes) _piano?.Show(n, true);
+        if (arp)
+        {
+            ArpKeyDown(notes, volume);
+            return;
+        }
+        foreach (var n in notes) TryEngine(() => ChiptuneSynth.TrackLiveNote(_song, Pattern.Instrument, n, volume, n));
         if (!Pattern.EditMode || InstrumentPage.IsVisible) return;
         if (ChiptuneSynth.CountingIn) return;                  // (heard; a key struck in its last row goes at the start)
+        foreach (var n in notes) WriteMidiNote(n, volume);
+    }
+
+    // A note of a key (or of its chord) written where MidiWriting says
+    private void WriteMidiNote(int note, int volume)
+    {
         var instrument = Pattern.Instrument;
         var place = _midiWriting.Press(note, Environment.TickCount64, Pattern.CursorRow, Pattern.CursorChannel,
             Pattern.PlayRow, _song.Channels, c => Pattern.ChannelFreeFor(c, instrument), Pattern.SoundsAt);
@@ -105,20 +122,30 @@ public partial class TrackerWindow
     }
 
     // A key let go: while the song plays, in edit mode, a note-off at the row playing (MIDI → Letting Go Writes a Note-Off)
-    private void MidiNoteOff(int note)
+    private void MidiNoteOff(int key)
     {
+        if (!_midiHeld.Remove(key)) return;
+        var (notes, arp) = _keyNotes.Remove(key, out var held) ? held : ([key], false);
+        foreach (var n in notes) _piano?.Show(n, false);
+        if (arp)
+        {
+            ArpKeyUp(notes);
+            return;
+        }
         var writing = Pattern.EditMode && !InstrumentPage.IsVisible;
-        if (_midiWriting.Release(note, writing ? Pattern.PlayRow : -1) is var (row, channel)) Pattern.WriteLetGo(row, channel);
-        if (!_midiHeld.Remove(note)) return;
-        ChiptuneSynth.TrackLiveRelease(note);
-        _piano?.Show(note, false);
+        foreach (var n in notes)
+        {
+            if (_midiWriting.Release(n, writing ? Pattern.PlayRow : -1) is var (row, channel)) Pattern.WriteLetGo(row, channel);
+            ChiptuneSynth.TrackLiveRelease(n);
+        }
     }
 
     // Every key let go at once (all notes off, the window closed): heard so, nothing written
     private void ReleaseMidiNotes()
     {
         _midiWriting.Clear();
-        foreach (var note in _midiHeld.ToList()) MidiNoteOff(note);
+        _arpRecording = false;
+        foreach (var key in _midiHeld.ToList()) MidiNoteOff(key);
     }
 
     // ── The instrument chosen from the controller ────────────────────
@@ -238,6 +265,10 @@ public partial class TrackerWindow
         settings.MidiChordChannels = _midiWriting.ChordChannels;
         settings.MidiNoteOffs = _midiWriting.NoteOffs;
         settings.RecordKnobs = _recordKnobs;
+        settings.MidiArp = _arpOrder.ToString();
+        settings.MidiArpOctaves = _arpOctaves;
+        settings.MidiArpRows = _arpRows;
+        settings.MidiChordMode = _chordMode ?? "Off";
         settings.Save();
     }
 
@@ -252,6 +283,7 @@ public partial class TrackerWindow
         MenuMidiVelocity.IsChecked = _midiVelocity;
         MenuMidiNoteOffs.IsChecked = _midiWriting.NoteOffs;
         MenuMidiRecordKnobs.IsChecked = _recordKnobs;
+        ShowArpMenu();
         MenuMidiUnlink.IsEnabled = _links.Count > 0;
         foreach (var item in MenuMidiChord.Items.OfType<MenuItem>())
             item.IsChecked = int.Parse((string)item.Tag!) == _midiWriting.ChordChannels;
@@ -269,6 +301,7 @@ public partial class TrackerWindow
         _midiWriting.NoteOffs = !_midiWriting.NoteOffs;
         MenuMidiNoteOffs.IsChecked = _midiWriting.NoteOffs;
         MenuMidiRecordKnobs.IsChecked = _recordKnobs;
+        ShowArpMenu();
         SaveMidiSettings();
         SetStatus(_midiWriting.NoteOffs
             ? "A key let go while the song plays writes a note-off (===) at the row playing"

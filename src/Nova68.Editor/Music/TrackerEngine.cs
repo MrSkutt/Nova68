@@ -151,6 +151,7 @@ public sealed class TrackerEngine : IDisposable
             for (var v = 0; v < Audio.Voices; v++) _levels[v] = Math.Max(_machine.Audio.TakePeak(v), _levels[v] * 0.85);
             Follow();
             TidyLive();
+            ArpClock();
         }
     }
 
@@ -646,20 +647,109 @@ public sealed class TrackerEngine : IDisposable
     public void LiveNote(TrackerSong song, string? path, int id, int instrument, int note, int volume = -1)
     {
         if (instrument < 1 || instrument > song.Instruments.Count || note is < 0 or > 119) return;
+        Do(() => LiveNoteNow(song, path, id, instrument, note, volume));
+    }
+
+    private void LiveNoteNow(TrackerSong song, string? path, int id, int instrument, int note, int volume)
+    {
+        if (instrument < 1 || instrument > song.Instruments.Count || note is < 0 or > 119) return;
+        ReleaseLive(id);
+        if (_request is not null && !_previewSong)
+        {
+            NoteOnVoice(song, path, id, instrument, note, volume);
+            return;
+        }
+        if (!LivePlaying) StartLive(song, path);
+        var channel = FreeLiveChannel();
+        _liveId[channel] = id;
+        _liveSince[channel] = _frame;
+        WriteLive(channel, new Cell(note, instrument, '\0', 0, volume < 0 ? Cell.NoVolume : Math.Clamp(volume, 0, 64), '\0', 0));
+    }
+
+    // ── The arpeggiator: the keys held played one at a time, in the song's time ─
+
+    private const int ArpId = 1000;                     // (its note's id among those played live)
+    private readonly Arpeggiator _arp = new();
+    private (TrackerSong Song, string? Path, int Instrument, int Volume)? _arpVoice;
+    private double _arpTicks;                           // the song stopped: ticks since its last step
+    private int _arpRow = -1;                           // the song playing: the row it last looked at
+
+    /// <summary>A step of the arpeggiator played: its note, and the row of the song it was played at (−1: the song
+    /// is not playing). On the engine's thread.</summary>
+    public event Action<int, int>? ArpStepped;
+
+    /// <summary>The arpeggiator's order (<see cref="ArpOrder.Off"/>: none), its octaves (1–4) and a note every so many
+    /// rows (1–4).</summary>
+    public void SetArp(ArpOrder order, int octaves, int rows)
+    {
         Do(() =>
         {
-            ReleaseLive(id);
-            if (_request is not null && !_previewSong)
-            {
-                NoteOnVoice(song, path, id, instrument, note, volume);
-                return;
-            }
-            if (!LivePlaying) StartLive(song, path);
-            var channel = FreeLiveChannel();
-            _liveId[channel] = id;
-            _liveSince[channel] = _frame;
-            WriteLive(channel, new Cell(note, instrument, '\0', 0, volume < 0 ? Cell.NoVolume : Math.Clamp(volume, 0, 64), '\0', 0));
+            _arp.Order = order;
+            _arp.Octaves = Math.Clamp(octaves, 1, 4);
+            _arp.Rows = Math.Clamp(rows, 1, 4);
+            if (order == ArpOrder.Off) StopArp();
         });
+    }
+
+    /// <summary>Keys pressed for the arpeggiator, with <paramref name="instrument"/> at <paramref name="volume"/> (−1 its
+    /// own): the first key held starts it, its first note at once.</summary>
+    public void ArpPress(TrackerSong song, string? path, int instrument, IReadOnlyList<int> notes, int volume = -1)
+    {
+        Do(() =>
+        {
+            var first = !_arp.Holding;
+            foreach (var n in notes) _arp.Press(n);
+            _arpVoice = (song, path, instrument, volume);
+            if (!first) return;
+            _arpTicks = -Math.Clamp(song.Tempo, 32, 255) * 0.4 / 60;    // (the clock this frame counts from it)
+            _arpRow = _request is not null && !_previewSong ? Where().Row : -1;
+            ArpStep(_arpRow);
+        });
+    }
+
+    /// <summary>Keys of the arpeggiator let go: the last stops it, its note let go.</summary>
+    public void ArpRelease(IReadOnlyList<int> notes)
+    {
+        Do(() =>
+        {
+            foreach (var n in notes) _arp.Release(n);
+            if (!_arp.Holding) StopArp();
+        });
+    }
+
+    private void StopArp()
+    {
+        _arp.Clear();
+        ReleaseLive(ArpId);
+        _arpVoice = null;
+    }
+
+    // Each frame: with the song playing, a step on each row a step falls on; stopped, by its tempo and speed
+    private void ArpClock()
+    {
+        if (!_arp.On || !_arp.Holding || _arpVoice is not { } v) return;
+        if (_request is not null && !_previewSong)
+        {
+            var row = Where().Row;
+            if (row < 0 || row == _arpRow) return;
+            _arpRow = row;
+            if (row % _arp.Rows == 0) ArpStep(row);
+            return;
+        }
+        _arpTicks += Math.Clamp(v.Song.Tempo, 32, 255) * 0.4 / 60;         // (ProTracker's: 125 is 50 ticks a second)
+        var each = Math.Clamp(v.Song.Speed, 1, 31) * _arp.Rows;
+        if (_arpTicks < each) return;
+        _arpTicks -= each;
+        ArpStep(-1);
+    }
+
+    private void ArpStep(int row)
+    {
+        if (_arpVoice is not { } v) return;
+        var note = _arp.Next();
+        if (note < 0) return;
+        LiveNoteNow(v.Song, v.Path, ArpId, v.Instrument, note, v.Volume);
+        ArpStepped?.Invoke(note, row);
     }
 
     /// <summary>A note played live let go: its release is heard.</summary>
