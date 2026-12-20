@@ -15,6 +15,10 @@
 ;                     its own walls (a second map: collup), as a car flying off a jump is drawn over all
 ;   the HUD           sprites, priority 3: the lap, the place, the time, the start's lights and a map
 ;
+; Each track's records, its fastest lap and race by a player, are kept in hairpin.rec beside the game (on the
+; web in the browser's drive): shown on the title, told when one is broken, saved at the results. Deleting the
+; file starts them again.
+;
 ; The title and the results have a tune (hairpin.n68s, made by make_song.py), played by the ROM's player on
 ; the chip's first eight voices; in the race only the engines, the tyres and the bumps are heard.
 ;
@@ -106,6 +110,9 @@ TK_COLLUP       equ     48              ; L  what the raised stretch is (its roa
 TK_UP0          equ     52              ; W  its first point of the way (−1: none) …
 TK_UP1          equ     54              ; W  … and its last
 TK_SIZE         equ     56
+REC_TRACKS      equ     16              ; room in hairpin.rec for this many tracks (more can come)
+REC_SIZE        equ     4+(REC_TRACKS*8)
+REC_MAGIC       equ     $48505231       ; "HPR1"
 TRACKS          equ     5
 
 ; a point of the way
@@ -184,6 +191,7 @@ start:  lea     VID,a5
         dbf     d0,.pal
         bsr     clear_sprites
         bsr     init_sound
+        bsr     load_records
         move.l  #$1986,seed
         clr.w   track_no
         move.w  #1,players
@@ -290,8 +298,8 @@ title_text:
         moveq   #1,d2
         bsr     text_centred
         moveq   #0,d0                           ; the words over dark panels
-        move.l  #((SW/2-80)<<16)|66,d1
-        move.l  #(160<<16)|42,d2
+        move.l  #((SW/2-108)<<16)|66,d1
+        move.l  #(216<<16)|58,d2
         bsr     panel
         moveq   #1,d0
         move.l  #(20<<16)|130,d1
@@ -307,6 +315,20 @@ title_text:
         lea     txt_two(pc),a0
 .players:
         move.l  #(SW/2)<<16|96,d1
+        moveq   #0,d2
+        bsr     text_centred
+        lea     line_buf,a1                     ; the track's records
+        lea     txt_records(pc),a0
+        bsr     copy
+        moveq   #0,d4
+        bsr     record_time
+        lea     txt_race(pc),a0
+        bsr     copy
+        moveq   #1,d4
+        bsr     record_time
+        clr.b   (a1)
+        lea     line_buf,a0
+        move.l  #(SW/2)<<16|110,d1
         moveq   #0,d2
         bsr     text_centred
         move.w  title_t,d0
@@ -329,6 +351,7 @@ title_text:
 race:   bsr     clear_sprites
         rom     ROM_MUSICSTOP                   ; the race: only the engines
         clr.w   music_on
+        clr.b   rec_new
         move.w  players,d0
         bsr     set_screen
         bsr     grid_cars
@@ -432,6 +455,10 @@ results:
         bsr     clear_sprites
         bsr     quiet
         bsr     music
+        tst.b   rec_new                         ; a record broken: kept in hairpin.rec
+        beq.s   .kept
+        bsr     save_records
+.kept:
         moveq   #1,d0                           ; (the whole screen again)
         bsr     set_screen
 .loop:  bsr     next_frame
@@ -1388,7 +1415,7 @@ dist_to:
 
 ; The car in A0 over the line, half way round since: a lap (in the title too, uncounted)
 crossed_line:
-        movem.l d0/a1,-(sp)
+        movem.l d0-d2/a1,-(sp)
         tst.w   CR_HALF(a0)
         beq     .done
         clr.w   CR_HALF(a0)
@@ -1397,11 +1424,15 @@ crossed_line:
         addq.w  #1,CR_LAP(a0)
         cmp.w   #ST_RACE,state
         blo     .done
+        moveq   #0,d1                           ; (no record broken)
         cmp.w   #2,CR_LAP(a0)                   ; a lap behind it: how long it took
         blo.s   .first
         move.l  race_t,d0
         sub.l   CR_LAPAT(a0),d0
-        tst.l   CR_BEST(a0)
+        tst.w   CR_HUMAN(a0)                    ; a player's: faster than the track's record?
+        beq.s   .lap
+        bsr     beat_record
+.lap:   tst.l   CR_BEST(a0)
         beq.s   .best
         cmp.l   CR_BEST(a0),d0
         bhs.s   .first
@@ -1414,8 +1445,18 @@ crossed_line:
         move.l  race_t,CR_TIME(a0)
         tst.w   CR_HUMAN(a0)                    ; a player's: the finish told and heard
         beq.s   .done
-        lea     txt_finished(pc),a1
-        bsr     message_car
+        move.l  d1,d2                           ; (the lap's record, told unless the race's is too)
+        move.l  race_t,d0
+        moveq   #1,d1
+        bsr     beat_record
+        tst.l   d1
+        bne.s   .race
+        move.l  d2,d1
+.race:  lea     txt_finished(pc),a1
+        tst.l   d1
+        beq.s   .fin
+        move.l  d1,a1
+.fin:   bsr     message_car
         moveq   #5,d0
         bsr     sfx
         bra.s   .done
@@ -1427,10 +1468,114 @@ crossed_line:
         cmp.w   #LAPS,CR_LAP(a0)
         blo.s   .say
         lea     txt_final(pc),a1
-.say:   bsr     message_car
+.say:   tst.l   d1                              ; (or the record broken)
+        beq.s   .tell
+        move.l  d1,a1
+.tell:  bsr     message_car
         moveq   #4,d0
         bsr     sfx
-.done:  movem.l (sp)+,d0/a1
+.done:  movem.l (sp)+,d0-d2/a1
+        rts
+
+; ════════════════════════════════════════════════════════════════════════
+; The records: the best lap and the best race on each track, kept in hairpin.rec beside the game (in the
+; browser's drive on the web); deleting the file starts them again
+; ════════════════════════════════════════════════════════════════════════
+
+; D0 = a player's time in frames, D1 = 0 a lap, 1 the race: the track's record if it beats it (rec_new's bit
+; D1 set) → D1 = the words to tell, or 0 (none: not faster, or no record before it to beat)
+beat_record:
+        movem.l d2/a1,-(sp)
+        move.w  track_no,d2
+        add.w   d2,d2
+        add.w   d1,d2
+        lsl.w   #2,d2
+        lea     rec_times,a1
+        add.w   d2,a1                           ; A1 = the record
+        move.l  d1,d2                           ; D2 = which
+        moveq   #0,d1
+        tst.l   (a1)
+        beq.s   .set                            ; none yet: this one, quietly
+        cmp.l   (a1),d0
+        bhs.s   .done
+        move.l  #txt_laprec,d1
+        tst.w   d2
+        beq.s   .set
+        move.l  #txt_racerec,d1
+.set:   move.l  d0,(a1)
+        bset    d2,rec_new
+.done:  movem.l (sp)+,d2/a1
+        rts
+
+; The records from hairpin.rec (none there, or not a records file: none yet)
+load_records:
+        movem.l d0-d1/a0-a1,-(sp)
+        lea     rec_name(pc),a0
+        lea     records,a1
+        move.l  #REC_SIZE,d1
+        rom     ROM_LOAD
+        cmp.l   #REC_SIZE,d0
+        bne.s   .none
+        cmp.l   #REC_MAGIC,records
+        beq.s   .done
+.none:  lea     records,a0
+        move.w  #REC_SIZE/4-1,d0
+.clear: clr.l   (a0)+
+        dbf     d0,.clear
+        move.l  #REC_MAGIC,records
+.done:  movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+; The records to hairpin.rec (a drive that cannot be written: they last until the game ends)
+save_records:
+        movem.l d0-d2/a0,-(sp)
+        lea     rec_name(pc),a0
+        moveq   #MODE_WRITE,d1
+        rom     ROM_OPEN
+        tst.l   d0
+        bmi.s   .done
+        move.l  d0,d1                           ; D1 = the handle
+        lea     records,a0
+        move.l  #REC_SIZE,d2
+        rom     ROM_WRITE
+        rom     ROM_CLOSE
+.done:  movem.l (sp)+,d0-d2/a0
+        rts
+
+; D4 = 0 the lap, 1 the race: the track's record, "LAP RECORD 0:15.88" (with NEW before it if this race broke
+; it, D3 = 1; else 0), to A1
+record_text:
+        movem.l d0/a0,-(sp)
+        moveq   #0,d3
+        btst    d4,rec_new
+        beq.s   .old
+        moveq   #1,d3
+        lea     txt_new(pc),a0
+        bsr     copy
+.old:   lea     txt_rlap(pc),a0
+        tst.w   d4
+        beq.s   .which
+        lea     txt_rrace(pc),a0
+.which: bsr     copy
+        bsr     record_time
+        movem.l (sp)+,d0/a0
+        rts
+
+; D4 = 0 the lap, 1 the race: the track's record as a time, or -:--.-- when there is none, to A1
+record_time:
+        movem.l d0/a0,-(sp)
+        move.w  track_no,d0
+        add.w   d0,d0
+        add.w   d4,d0
+        lsl.w   #2,d0
+        lea     rec_times,a0
+        move.l  (a0,d0.w),d0
+        beq.s   .none
+        bsr     time_text
+        bra.s   .done
+.none:  lea     txt_dnf(pc),a0
+        bsr     copy
+.done:  movem.l (sp)+,d0/a0
         rts
 
 ; Each car's place: the finished in the order they finished, then the furthest round
@@ -2117,6 +2262,20 @@ results_text:
 .next:  addq.w  #1,d6
         cmp.w   #NCARS,d6
         bls     .place
+        moveq   #0,d4                           ; the track's records, one this race broke in yellow
+.rec:   lea     line_buf,a1
+        bsr     record_text
+        clr.b   (a1)
+        lea     line_buf,a0
+        move.l  #(14+73)<<16|110,d1
+        tst.w   d4
+        beq.s   .half
+        move.l  #(14+219)<<16|110,d1
+.half:  move.l  d3,d2
+        bsr     text_centred
+        addq.w  #1,d4
+        cmp.w   #2,d4
+        blo.s   .rec
         move.l  frame,d0
         and.w   #32,d0
         bne.s   .done
@@ -2843,6 +3002,16 @@ txt_you:    dc.b    "YOU ARE ",0
 txt_results:
             dc.b    "RESULTS - ",0
 txt_dnf:    dc.b    "-:--.--",0
+txt_records:
+            dc.b    "RECORDS  LAP ",0
+txt_race:   dc.b    "  RACE ",0
+txt_new:    dc.b    "NEW ",0
+txt_rlap:   dc.b    "LAP RECORD ",0
+txt_rrace:  dc.b    "RACE RECORD ",0
+txt_laprec: dc.b    "LAP RECORD!",0
+txt_racerec:
+            dc.b    "TRACK RECORD!",0
+rec_name:   dc.b    "hairpin.rec",0
 txt_next:   dc.b    "PRESS SPACE FOR THE NEXT TRACK",0
 txt_t1:     dc.b    "DOCKSIDE",0
 txt_t2:     dc.b    "PINE RIDGE",0
@@ -2991,4 +3160,7 @@ coll_cur:   ds.l    1                           ; … and the one the car moving
 up0:        ds.w    1                           ; its points of the way (−1: none)
 up1:        ds.w    1
 music_on:   ds.w    1
+rec_new:    ds.w    1                           ; .b: bit 0 the lap record broken this race, bit 1 the race's
+records:    ds.l    1                           ; hairpin.rec: REC_MAGIC, then a lap and a race for each track
+rec_times:  ds.l    REC_TRACKS*2                ;   (frames, 0 = none yet)
 split:      ds.b    8*(4+(2*(SPR_CAR+NCARS))+1)  ; the line list for two

@@ -11,16 +11,44 @@ public class HairpinTests
     private const uint Frame = 0, RaceT = 8, CamX = 12, CamY = 16, Ways = 32, State = 60, WaysN = 64, Cars = 198;
     private const uint CarSize = 76, X = 0, Y = 4, Fwd = 16, Dir = 24, Way = 32, Lap = 34, Done = 40, Best = 56, Level = 70, Air = 72;
     private const int Title = 0, Count = 1, Race = 2, Results = 4;
+    private const uint Time = 60;
+
+    // The game alone on a drive of its own, so that its records (hairpin.rec) are written there and not beside it
+    private sealed class GameDrive : IDisposable
+    {
+        public readonly string Dir = Directory.CreateTempSubdirectory("hairpin").FullName;
+
+        public GameDrive(string root) =>
+            File.Copy(Path.Combine(root, "HD", "examples", "asm", "hairpin", "hairpin.n68"), Path.Combine(Dir, "hairpin.n68"));
+
+        public void Dispose() => Directory.Delete(Dir, true);
+    }
+
+    // hairpin.rec: "HPR1", then for each of 16 tracks its record lap and race in frames (0 = none)
+    private static byte[] Records(params (uint Lap, uint Race)[] tracks)
+    {
+        var data = new byte[4 + 16 * 8];
+        BinaryPrimitives.WriteUInt32BigEndian(data, 0x48505231);
+        for (var t = 0; t < tracks.Length; t++)
+        {
+            BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(4 + t * 8), tracks[t].Lap);
+            BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(8 + t * 8), tracks[t].Race);
+        }
+        return data;
+    }
 
     [Fact]
     public void The_cars_race_round_the_track_and_the_screen_scrolls_with_yours_to_the_finish()
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (!File.Exists(Path.Combine(root!.FullName, "Nova68.slnx"))) root = root.Parent;
-        var dir = Path.Combine(root.FullName, "HD", "examples", "asm", "hairpin");
+        using var drive = new GameDrive(root.FullName);
+        var dir = drive.Dir;
         var program = File.ReadAllBytes(Path.Combine(dir, "hairpin.n68"));
         uint Header(int at) => BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(at));
         var bss = 0x100000 + Header(2) + Header(6);
+        // the records before: a lap no one can beat, a race anyone can, on the first track; the second's left as they are
+        File.WriteAllBytes(Path.Combine(dir, "hairpin.rec"), Records((1, 99_999), (1234, 5678)));
         using var m = new Machine();
         m.LoadRom(SystemRom.Load());
         m.Host.Mount(dir);
@@ -81,6 +109,11 @@ public class HairpinTests
         Assert.InRange(Car(0, Best), 10 * 60, 25 * 60);             // a lap of 10–25 seconds
         Assert.InRange(L(RaceT), 3 * 10 * 60, 3 * 25 * 60);
         Assert.Equal((uint)L(Frame) + 1, m.System.Frame);           // not a frame missed
+
+        // The records kept: the race's beaten by yours, the lap's not; the other tracks' as they were
+        m.RunFrame();
+        var kept = File.ReadAllBytes(Path.Combine(dir, "hairpin.rec"));
+        Assert.Equal(Records((1, (uint)Car(0, Time)), (1234, 5678)), kept);
     }
 
     [Fact]
@@ -88,7 +121,8 @@ public class HairpinTests
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (!File.Exists(Path.Combine(root!.FullName, "Nova68.slnx"))) root = root.Parent;
-        var dir = Path.Combine(root.FullName, "HD", "examples", "asm", "hairpin");
+        using var drive = new GameDrive(root.FullName);
+        var dir = drive.Dir;
         var program = File.ReadAllBytes(Path.Combine(dir, "hairpin.n68"));
         var bss = 0x100000 + BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(2)) + BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(6));
         int Speed(Machine m) => (int)m.Bus.Read32(bss + Cars + Fwd);
@@ -120,7 +154,8 @@ public class HairpinTests
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (!File.Exists(Path.Combine(root!.FullName, "Nova68.slnx"))) root = root.Parent;
-        var dir = Path.Combine(root.FullName, "HD", "examples", "asm", "hairpin");
+        using var drive = new GameDrive(root.FullName);
+        var dir = drive.Dir;
         var program = File.ReadAllBytes(Path.Combine(dir, "hairpin.n68"));
         var bss = 0x100000 + BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(2)) + BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(6));
         using var m = new Machine();
@@ -177,7 +212,8 @@ public class HairpinTests
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (!File.Exists(Path.Combine(root!.FullName, "Nova68.slnx"))) root = root.Parent;
-        var dir = Path.Combine(root.FullName, "HD", "examples", "asm", "hairpin");
+        using var drive = new GameDrive(root.FullName);
+        var dir = drive.Dir;
         var program = File.ReadAllBytes(Path.Combine(dir, "hairpin.n68"));
         var bss = 0x100000 + BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(2)) + BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(6));
         using var m = new Machine();

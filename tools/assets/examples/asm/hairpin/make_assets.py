@@ -19,7 +19,8 @@
 #
 # Where the way crosses itself, the stretch over the crossing is raised (up='cross'): drawn on the layer over the
 # cars, with ramps, railings and a shadow as far off as it is high; the ground is drawn from the rest of the way.
-# A track's jumps are ramps across the road (yellow and black), its tunnel a see-through roof with lamps.
+# A track's jumps are ramps across the road (yellow and black): where it says, or so many on its straightest
+# stretches (straights()), where a car has room to land; its tunnel a see-through roof with lamps.
 #
 # A track is drawn from its middle line: a closed curve through a few points, and each pixel is what its
 # distance from that line makes it (the road, a kerb in the corners, grass or a sand trap, the wall), with the
@@ -149,17 +150,17 @@ WALL = 6
 OUT = R + G + WALL      # beyond: the land around
 
 TRACKS = [
-    dict(name='DOCKSIDE', theme='docks', w=60, h=40, bridge=1500, stand=(150, -1),
+    dict(name='DOCKSIDE', theme='docks', w=60, h=40, bridge=1500, stand=(150, -1), jumps=1,
          pts=[(470, 556), (740, 548), (850, 500), (884, 400), (880, 240), (860, 150), (790, 104),
               (716, 140), (712, 250), (650, 330), (520, 330), (420, 270), (380, 170), (290, 106), (170, 120),
               (112, 220), (110, 380), (126, 480), (160, 540), (230, 558)],
          sea=[(0, 600, 960, 640), (0, 0, 60, 640)]),
-    dict(name='PINE RIDGE', theme='forest', w=64, h=44, bridge=1200, stand=(120, -1),
+    dict(name='PINE RIDGE', theme='forest', w=64, h=44, bridge=1200, stand=(120, -1), jumps=2,
          pts=[(112, 430), (128, 250), (196, 140), (320, 104), (440, 150), (480, 270), (556, 352),
               (680, 318), (750, 200), (870, 128), (950, 220), (944, 420), (880, 540), (760, 612), (600, 624),
               (470, 560), (350, 600), (220, 634), (150, 612), (118, 540)],
          sea=[(560, 450, 820, 520)]),
-    dict(name='RED MESA', theme='desert', w=56, h=56, bridge=1900, stand=(130, 1),
+    dict(name='RED MESA', theme='desert', w=56, h=56, bridge=1900, stand=(130, 1), jumps=2,
          pts=[(560, 796), (290, 786), (150, 724), (118, 610), (196, 508), (420, 480), (528, 404),
               (480, 300), (300, 262), (160, 206), (150, 112), (300, 88), (600, 96), (764, 140), (796, 262),
               (700, 344), (640, 456), (704, 566), (790, 650), (796, 746), (700, 792)],
@@ -368,8 +369,10 @@ def paint(tr, g):
                 v = land[p]
                 if theme == 'docks' and (x % 64 == 0 or y % 64 == 0): v = NAME['con2']
             img[k] = v
-    # the jumps' ramps across the road
-    for f in tr.get('jumps', []):
+    # the jumps' ramps across the road: where the track says, or as many as it says on its straightest stretches
+    jumps = tr.get('jumps', [])
+    if isinstance(jumps, int): jumps = straights(tr, g, jumps)
+    for f in jumps:
         kicker(g, img, cls, f * g['L'])
     # the grid's boxes behind the line
     L = g['L']
@@ -378,6 +381,23 @@ def paint(tr, g):
             s = L - 22 - 30 * row - (8 if lane > 0 else 0)
             mark(g, img, s, lane * 13)
     return img, cls
+
+def straights(tr, g, count):
+    # places for jumps: where the way is straight a little before and long after (the car lands on the straight),
+    # far from the start, from each other and from a raised stretch or a tunnel; as fractions of the way round
+    n, sharp = g['n'], g['sharp']
+    score = [max(sharp[(i + j) % n] for j in range(-10, 60, 2)) for i in range(n)]
+    avoid = []
+    if g['E']: avoid.append((g['E'][0] - 40, g['E'][1] + 40))
+    if 'tunnel' in tr: avoid.append((tr['tunnel'][0] * n - 40, tr['tunnel'][1] * n + 40))
+    picked = []
+    for i in sorted(range(n), key=lambda i: score[i]):
+        if not 0.12 * n < i < 0.85 * n: continue
+        if any(a <= i <= b for a, b in avoid): continue
+        if any(min(abs(i - j), n - abs(i - j)) < n // 4 for j in picked): continue
+        picked.append(i)
+        if len(picked) == count: break
+    return sorted(i / n for i in picked)
 
 def kicker(g, img, cls, s):
     # a ramp across the road at s: yellow and black, its top edge light; a car over it fast flies
