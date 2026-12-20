@@ -1,14 +1,18 @@
 ; Hairpin: a racing game seen from above, in 68040 assembler.
 ;
-; Four cars, three laps, on one of three tracks bigger than the screen, which scrolls with your car
-; several screens each way: the docks, a pine forest and a red desert. The computer drives the other
-; three round the track's way (a point every 16 pixels, with the speed each corner can be taken at);
-; bump them, slide in the corners, mind the grass and the sand traps. Drawn in layers, back to front:
+; Four cars, three laps, on one of five tracks bigger than the screen, which scrolls with your car
+; several screens each way: the docks, a pine forest, a red desert, a figure eight that crosses itself on
+; a bridge, and a canyon with a tunnel. The computer drives the other three round the track's way (a
+; point every 16 pixels, with the speed each corner can be taken at); bump them, slide in the corners,
+; mind the grass and the sand traps, fly off the jumps. Drawn in layers, back to front:
 ;
 ;   the ground        tile layer 1: the road, the kerbs, the grass, the walls and the land around
 ;   the cars          sprites, priority 2, each turned by the video chip to the way it faces, its shadow
 ;                     under it and smoke where it slides
-;   over them         tile layer 0: a bridge, the trees' crowns and their shadows (the cars go under them)
+;   over them         tile layer 0: a bridge, the trees' crowns and their shadows, a tunnel's roof (the
+;                     cars go under them, dimly seen in the tunnel), and a stretch of road raised over the
+;                     way where it crosses itself: the cars up there are drawn over it (priority 3) and meet
+;                     its own walls (a second map: collup), as a car flying off a jump is drawn over all
 ;   the HUD           sprites, priority 3: the lap, the place, the time, the start's lights and a map
 ;
 ; Two can race, on a screen split in two: the line list scrolls the layers to the second player's camera at
@@ -62,7 +66,10 @@ CR_BEST         equ     56              ; L  its best lap, frames (0 = none yet)
 CR_TIME         equ     60              ; L  when it finished
 CR_PUFF         equ     64              ; W  frames to its next puff of smoke
 CR_HUMAN        equ     68              ; W  whose it is: 1 or 2 a player's, 0 the computer's
-CR_SIZE         equ     72
+CR_LEVEL        equ     70              ; W  1 on a stretch raised over the way, 0 on the ground
+CR_AIR          equ     72              ; W  frames left in the air after a jump
+CR_AIRT         equ     74              ; W  how many the jump had
+CR_SIZE         equ     76
 
 ; a player's view of the track: the whole screen, or with two players a half each
 VW_CAR          equ     0               ; L  the car it follows
@@ -91,8 +98,11 @@ TK_H            equ     38              ; W  … and down
 TK_WAYS         equ     40              ; W  points of the way
 TK_MINIW        equ     42              ; W
 TK_MINIH        equ     44              ; W
-TK_SIZE         equ     48
-TRACKS          equ     3
+TK_COLLUP       equ     48              ; L  what the raised stretch is (its road; the rest walls)
+TK_UP0          equ     52              ; W  its first point of the way (−1: none) …
+TK_UP1          equ     54              ; W  … and its last
+TK_SIZE         equ     56
+TRACKS          equ     5
 
 ; a point of the way
 WP_X            equ     0               ; W
@@ -488,6 +498,10 @@ load_track:
         move.w  TK_WAYS(a0),ways_n
         move.l  TK_WAY(a0),ways
         move.l  TK_COLL(a0),coll
+        move.l  TK_COLL(a0),coll_cur
+        move.l  TK_COLLUP(a0),collup
+        move.w  TK_UP0(a0),up0
+        move.w  TK_UP1(a0),up1
         move.w  TK_W(a0),d0
         add.w   d0,d0
         move.w  d0,coll_w                       ; 8 × 8 cells across
@@ -821,6 +835,39 @@ car_physics:
         movem.l d0-d7/a1-a2,-(sp)
         cmp.w   #ST_COUNT,state                 ; at the lights nothing moves
         beq     .done
+        bsr     use_level
+        tst.w   CR_AIR(a0)                      ; in the air: it flies on as it was going
+        bne     .flying
+        move.l  CR_X(a0),d3                     ; on a jump's ramp, fast enough: off it, into the air
+        move.l  CR_Y(a0),d4
+        bsr     cell_at
+        cmp.w   #4,d0
+        bne.s   .ground
+        move.l  CR_FWD(a0),d0
+        cmp.l   #250,d0
+        blt.s   .ground
+        divu.w  #24,d0                          ; the faster the longer
+        addq.w  #6,d0
+        move.w  d0,CR_AIR(a0)
+        move.w  d0,CR_AIRT(a0)
+        bra     .move
+.flying:
+        subq.w  #1,CR_AIR(a0)
+        bne     .move
+        move.l  CR_VX(a0),d0                    ; down: a bump, a little speed lost
+        asr.l   #3,d0
+        sub.l   d0,CR_VX(a0)
+        move.l  CR_VY(a0),d0
+        asr.l   #3,d0
+        sub.l   d0,CR_VY(a0)
+        tst.w   CR_HUMAN(a0)
+        beq     .move
+        cmp.w   #ST_RACE,state
+        blo     .move
+        moveq   #3,d0
+        bsr     sfx
+        bra     .move
+.ground:
         bsr     surface
         move.w  d0,CR_SURF(a0)
         mulu.w  #6,d0
@@ -949,7 +996,7 @@ car_physics:
         asr.l   d7,d4
         move.l  d4,CR_VY(a0)                    ; along · sin + across · cos
         ; moving: across, then down, each as far as the walls let it
-        move.w  CR_DIR(a0),d0
+.move:  move.w  CR_DIR(a0),d0
         move.l  CR_X(a0),d3
         add.l   CR_VX(a0),d3
         move.l  CR_Y(a0),d4
@@ -1003,13 +1050,25 @@ wall_hit:
 .done:  movem.l (sp)+,d0-d1
         rts
 
-; A0 = a car → D0 = what it is on: 0 the road, 1 grass, 2 sand
+; A0 = a car: the walls it meets are its level's (cell_at looks at coll_cur)
+use_level:
+        move.l  coll,coll_cur
+        tst.w   CR_LEVEL(a0)
+        beq.s   .ground
+        move.l  collup,coll_cur
+.ground:
+        rts
+
+; A0 = a car → D0 = what it is on: 0 the road, 1 grass, 2 sand (a jump's ramp is road)
 surface:
         movem.l d3-d4,-(sp)
         move.l  CR_X(a0),d3
         move.l  CR_Y(a0),d4
         bsr     cell_at
-        cmp.w   #3,d0
+        cmp.w   #4,d0
+        bne.s   .ramp
+        moveq   #0,d0
+.ramp:  cmp.w   #3,d0
         blo.s   .ok
         moveq   #1,d0
 .ok:    movem.l (sp)+,d3-d4
@@ -1030,7 +1089,7 @@ cell_at:
         bhs.s   .wall
         mulu.w  coll_w,d4
         add.l   d3,d4
-        move.l  coll,a1
+        move.l  coll_cur,a1
         moveq   #0,d0
         move.b  (a1,d4.l),d0
         movem.l (sp)+,d3-d4/a1
@@ -1097,6 +1156,12 @@ collide_cars:
         addq.w  #1,d7
         cmp.w   #NCARS,d7
         bhs     .nexti
+        move.w  CR_LEVEL(a0),d0                 ; one over the other, or one in the air: they pass
+        cmp.w   CR_LEVEL(a1),d0
+        bne.s   .inner
+        move.w  CR_AIR(a0),d0
+        or.w    CR_AIR(a1),d0
+        bne.s   .inner
         move.l  CR_X(a1),d0
         sub.l   CR_X(a0),d0
         move.l  d0,d2
@@ -1144,6 +1209,7 @@ collide_cars:
         move.l  d4,-(sp)
         move.l  d2,d4
         sub.l   d5,d4
+        bsr     use_level
         move.w  CR_DIR(a0),d0
         bsr     fits
         bne.s   .nopush0
@@ -1152,6 +1218,7 @@ collide_cars:
 .nopush0:
         move.l  (sp)+,d4
         move.l  a1,a0                           ; the other on, where it fits
+        bsr     use_level
         move.l  CR_X(a0),d3
         add.l   d4,d3
         move.l  CR_Y(a0),d4
@@ -1268,7 +1335,17 @@ follow_way:
         cmp.w   d1,d0
         bhs.s   .done
         move.w  #1,CR_HALF(a0)
-.done:  movem.l (sp)+,d0-d6/a1
+.done:  move.w  up0,d0                          ; on the raised stretch's points: up there
+        bmi.s   .flat
+        moveq   #0,d1
+        move.w  CR_WAY(a0),d2
+        cmp.w   d0,d2
+        blt.s   .level
+        cmp.w   up1,d2
+        bgt.s   .level
+        moveq   #1,d1
+.level: move.w  d1,CR_LEVEL(a0)
+.flat:  movem.l (sp)+,d0-d6/a1
         rts
 
 ; D0 = a point of the way, D4, D5 = a place (pixels) → D1 = how far, squared
@@ -1384,6 +1461,8 @@ rank_cars:
 ; The car in A0 sliding on the road smokes; fast on grass or sand it throws dust
 car_puffs:
         movem.l d0-d4/a1,-(sp)
+        tst.w   CR_AIR(a0)
+        bne     .done
         subq.w  #1,CR_PUFF(a0)
         bpl     .done
         move.w  #2,CR_PUFF(a0)
@@ -1554,8 +1633,40 @@ draw_world:
         sub.l   #(S_CAR_0_H/2)<<16,d1
         move.l  d0,SPR_X(a1)
         move.l  d1,SPR_Y(a1)
-        add.l   #2<<16,d0
-        add.l   #3<<16,d1
+        moveq   #0,d2                           ; how high it is: a jump's arc (4h t (T − t) / T², h = T/3)
+        move.w  CR_AIR(a0),d3
+        beq.s   .low
+        move.w  CR_AIRT(a0),d4
+        sub.w   d3,d4
+        mulu.w  d3,d4
+        lsl.l   #2,d4
+        move.w  CR_AIRT(a0),d3
+        mulu.w  #3,d3
+        divu.w  d3,d4
+        moveq   #0,d2
+        move.w  d4,d2
+.low:   move.l  d2,d3                           ; bigger the higher, its shadow further off
+        mulu.w  #1638,d3
+        add.l   #$10000,d3
+        tst.w   d2
+        bne.s   .scale
+        moveq   #0,d3
+.scale: move.l  d3,SPR_SCALEX(a1)
+        move.l  d3,SPR_SCALEY(a1)
+        move.l  d2,d3
+        lsr.l   #1,d3
+        addq.l  #2,d3
+        swap    d3
+        clr.w   d3
+        add.l   d3,d0
+        move.l  d2,d3
+        add.l   d3,d3
+        divu.w  #3,d3
+        and.l   #$FFFF,d3
+        addq.l  #3,d3
+        swap    d3
+        clr.w   d3
+        add.l   d3,d1
         move.l  d0,SPR_X(a2)
         move.l  d1,SPR_Y(a2)
         move.l  d7,d0
@@ -1568,8 +1679,18 @@ draw_world:
         move.l  d0,SPR_W(a2)
         move.w  CR_DIR(a0),SPR_ANGLE(a1)
         move.w  CR_DIR(a0),SPR_ANGLE(a2)
-        move.w  #PRIO2,SPR_CTRL(a1)
-        move.w  #PRIO2,SPR_CTRL(a2)
+        move.w  #PRIO2,d0                       ; up on a raised stretch: over its deck, its shadow too;
+        move.w  d0,d1                           ; in the air: over all but the words
+        tst.w   CR_LEVEL(a0)
+        beq.s   .ground
+        move.w  #PRIO3,d0
+        move.w  d0,d1
+.ground:
+        tst.w   CR_AIR(a0)
+        beq.s   .prio
+        move.w  #PRIO3,d0
+.prio:  move.w  d0,SPR_CTRL(a1)
+        move.w  d1,SPR_CTRL(a2)
         lea     CR_SIZE(a0),a0
         addq.w  #1,d7
         cmp.w   #NCARS,d7
@@ -2706,6 +2827,8 @@ txt_next:   dc.b    "PRESS SPACE FOR THE NEXT TRACK",0
 txt_t1:     dc.b    "DOCKSIDE",0
 txt_t2:     dc.b    "PINE RIDGE",0
 txt_t3:     dc.b    "RED MESA",0
+txt_t4:     dc.b    "CROSSWAYS",0
+txt_t5:     dc.b    "CANYON RUN",0
 name_you:   dc.b    "YOU   ",0
 name_p1:    dc.b    "P1    ",0
 name_p2:    dc.b    "P2    ",0
@@ -2721,10 +2844,24 @@ car_names2: dc.l    name_p1,name_p2,name_yell,name_green
         even
 tracks: dc.l    t1_map,t1_tiles,t1_omap,t1_over,t1_coll,t1_way,t1_grid,t1_mini,txt_t1
         dc.w    T1_W,T1_H,T1_WAYS,T1_MINI_W,T1_MINI_H,0
+        dc.l    t1_collup
+        dc.w    T1_UP0,T1_UP1
         dc.l    t2_map,t2_tiles,t2_omap,t2_over,t2_coll,t2_way,t2_grid,t2_mini,txt_t2
         dc.w    T2_W,T2_H,T2_WAYS,T2_MINI_W,T2_MINI_H,0
+        dc.l    t2_collup
+        dc.w    T2_UP0,T2_UP1
         dc.l    t3_map,t3_tiles,t3_omap,t3_over,t3_coll,t3_way,t3_grid,t3_mini,txt_t3
         dc.w    T3_W,T3_H,T3_WAYS,T3_MINI_W,T3_MINI_H,0
+        dc.l    t3_collup
+        dc.w    T3_UP0,T3_UP1
+        dc.l    t4_map,t4_tiles,t4_omap,t4_over,t4_coll,t4_way,t4_grid,t4_mini,txt_t4
+        dc.w    T4_W,T4_H,T4_WAYS,T4_MINI_W,T4_MINI_H,0
+        dc.l    t4_collup
+        dc.w    T4_UP0,T4_UP1
+        dc.l    t5_map,t5_tiles,t5_omap,t5_over,t5_coll,t5_way,t5_grid,t5_mini,txt_t5
+        dc.w    T5_W,T5_H,T5_WAYS,T5_MINI_W,T5_MINI_H,0
+        dc.l    t5_collup
+        dc.w    T5_UP0,T5_UP1
 
 palette:    incbin  "palette.bin"
 sine:       incbin  "sine.bin"
@@ -2734,6 +2871,7 @@ fontmap:    incbin  "fontmap.bin"
 t1_map:     incbin  "track1_map.bin"
 t1_omap:    incbin  "track1_omap.bin"
 t1_coll:    incbin  "track1_coll.bin"
+t1_collup:  incbin  "track1_collup.bin"
         even
 t1_way:     incbin  "track1_way.bin"
 t1_grid:    incbin  "track1_grid.bin"
@@ -2741,6 +2879,7 @@ t1_mini:    incbin  "track1_mini.bin"
 t2_map:     incbin  "track2_map.bin"
 t2_omap:    incbin  "track2_omap.bin"
 t2_coll:    incbin  "track2_coll.bin"
+t2_collup:  incbin  "track2_collup.bin"
         even
 t2_way:     incbin  "track2_way.bin"
 t2_grid:    incbin  "track2_grid.bin"
@@ -2748,10 +2887,27 @@ t2_mini:    incbin  "track2_mini.bin"
 t3_map:     incbin  "track3_map.bin"
 t3_omap:    incbin  "track3_omap.bin"
 t3_coll:    incbin  "track3_coll.bin"
+t3_collup:  incbin  "track3_collup.bin"
         even
 t3_way:     incbin  "track3_way.bin"
 t3_grid:    incbin  "track3_grid.bin"
 t3_mini:    incbin  "track3_mini.bin"
+t4_map:     incbin  "track4_map.bin"
+t4_omap:    incbin  "track4_omap.bin"
+t4_coll:    incbin  "track4_coll.bin"
+t4_collup:  incbin  "track4_collup.bin"
+        even
+t4_way:     incbin  "track4_way.bin"
+t4_grid:    incbin  "track4_grid.bin"
+t4_mini:    incbin  "track4_mini.bin"
+t5_map:     incbin  "track5_map.bin"
+t5_omap:    incbin  "track5_omap.bin"
+t5_coll:    incbin  "track5_coll.bin"
+t5_collup:  incbin  "track5_collup.bin"
+        even
+t5_way:     incbin  "track5_way.bin"
+t5_grid:    incbin  "track5_grid.bin"
+t5_mini:    incbin  "track5_mini.bin"
 sprites:    incbin  "sprites.bin"
 t1_tiles:   incbin  "track1_tiles.bin"
 t1_over:    incbin  "track1_over.bin"
@@ -2759,6 +2915,10 @@ t2_tiles:   incbin  "track2_tiles.bin"
 t2_over:    incbin  "track2_over.bin"
 t3_tiles:   incbin  "track3_tiles.bin"
 t3_over:    incbin  "track3_over.bin"
+t4_tiles:   incbin  "track4_tiles.bin"
+t4_over:    incbin  "track4_over.bin"
+t5_tiles:   incbin  "track5_tiles.bin"
+t5_over:    incbin  "track5_over.bin"
 
         bss
         even
@@ -2803,4 +2963,8 @@ steer2:     ds.w    1                           ; the second player's wheel, gas
 gas2:       ds.w    1
 brake2:     ds.w    1
 views:      ds.b    2*VW_SIZE
+collup:     ds.l    1                           ; the raised stretch's map …
+coll_cur:   ds.l    1                           ; … and the one the car moving now meets
+up0:        ds.w    1                           ; its points of the way (−1: none)
+up1:        ds.w    1
 split:      ds.b    8*(4+(2*(SPR_CAR+NCARS))+1)  ; the line list for two

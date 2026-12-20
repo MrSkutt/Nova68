@@ -9,7 +9,7 @@ public class HairpinTests
 {
     // The game's variables at the start of its BSS (see hairpin.s)
     private const uint Frame = 0, RaceT = 8, CamX = 12, CamY = 16, Ways = 32, State = 60, WaysN = 64, Cars = 198;
-    private const uint CarSize = 72, X = 0, Y = 4, Fwd = 16, Dir = 24, Way = 32, Lap = 34, Done = 40, Best = 56;
+    private const uint CarSize = 76, X = 0, Y = 4, Fwd = 16, Dir = 24, Way = 32, Lap = 34, Done = 40, Best = 56, Level = 70, Air = 72;
     private const int Title = 0, Count = 1, Race = 2, Results = 4;
 
     [Fact]
@@ -161,5 +161,59 @@ public class HairpinTests
         }
         Assert.Contains(0x110, regs);                               // (layer 0's scroll x)
         Assert.Contains(0x2000 + 36 * 32 + 4, regs);                // (the first car's x)
+    }
+
+    [Fact]
+    public void On_Crossways_the_way_goes_up_over_itself_and_a_jump_throws_the_car_into_the_air()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(root!.FullName, "Nova68.slnx"))) root = root.Parent;
+        var dir = Path.Combine(root.FullName, "HD", "examples", "asm", "hairpin");
+        var program = File.ReadAllBytes(Path.Combine(dir, "hairpin.n68"));
+        var bss = 0x100000 + BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(2)) + BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(6));
+        using var m = new Machine();
+        m.LoadRom(SystemRom.Load());
+        m.Host.Mount(dir);
+        m.Host.BootPath = "hairpin.n68";
+        m.Reset();
+        int S(uint at) => (short)m.Bus.Read16(bss + at);
+        int L(uint at) => (int)m.Bus.Read32(bss + at);
+        int Car(uint at) => at is Dir or Way or Lap or Level or Air ? S(Cars + at) : L(Cars + at);
+        for (var i = 0; i < 60; i++) m.RunFrame();
+        for (var t = 0; t < 3; t++) { m.Input.KeyDown(0x4F); m.RunFrame(); m.Input.KeyUp(0x4F); m.RunFrame(); }   // the fourth track
+        m.Input.KeyDown(0x2C);
+        m.RunFrame();
+        m.Input.KeyUp(0x2C);
+        for (var i = 0; i < 190; i++) m.RunFrame();
+        m.Input.KeyDown(0x1D);
+        bool left = false, right = false, up = false, down = false, flew = false;
+        var biggest = 0.0;
+        for (var i = 0; i < 1300; i++)
+        {
+            var n = S(WaysN);
+            var at = (uint)L(Ways) + (uint)((Car(Way) + 4) % n) * 8;
+            var want = Math.Atan2((short)m.Bus.Read16(at + 2) - Car(Y) / 256.0, (short)m.Bus.Read16(at) - Car(X) / 256.0);
+            var turn = ((int)(want / (2 * Math.PI) * 65536) - (Car(Dir) & 0xFFFF)) & 0xFFFF;
+            if (turn >= 32768) turn -= 65536;
+            bool l = turn < -1500, r = turn > 1500;
+            if (l != left) { if (l) m.Input.KeyDown(0x50); else m.Input.KeyUp(0x50); left = l; }
+            if (r != right) { if (r) m.Input.KeyDown(0x4F); else m.Input.KeyUp(0x4F); right = r; }
+            m.RunFrame();
+            if (Car(Level) == 1)
+            {
+                up = true;
+                Assert.Equal(3, m.Bus.Read16(0xFF01_2000 + 36 * 32) >> 4 & 3);                  // over the bridge's deck
+            }
+            else if (up) down = true;
+            if (Car(Air) > 0)
+            {
+                flew = true;
+                biggest = Math.Max(biggest, m.Bus.Read32(0xFF01_2000 + 36 * 32 + 0x14) / 65536.0);   // bigger in the air
+            }
+        }
+        Assert.True(up && down, "up on the bridge and down again");
+        Assert.True(flew, "off a jump");
+        Assert.InRange(biggest, 1.15, 1.5);
+        Assert.Equal(2, Car(Lap));                                  // a lap round, the second begun
     }
 }

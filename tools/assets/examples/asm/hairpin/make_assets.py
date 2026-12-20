@@ -4,7 +4,9 @@
 #   track<n>_tiles.bin   the track's ground in 16 × 16 tiles, track<n>_map.bin their map (a word a tile)
 #   track<n>_over.bin    the tiles over the cars: a bridge, the trees' crowns and the shadows they throw,
 #                        track<n>_omap.bin their map (tile 0 is empty)
-#   track<n>_coll.bin    what the ground is, a byte for each 8 × 8 pixels: 0 road, 1 grass, 2 sand, 3 a wall
+#   track<n>_coll.bin    what the ground is, a byte for each 8 × 8 pixels: 0 road, 1 grass, 2 sand, 3 a wall,
+#                        4 a jump's ramp; track<n>_collup.bin the same for a stretch raised over the way (its road,
+#                        the rest walls), which the cars on it meet instead
 #   track<n>_way.bin     the way round, a point every 16 pixels from the start line on, 8 bytes each: x.w, y.w,
 #                        the normal (to the right of the way) × 100 in x.b and y.b, the speed to take it at
 #                        (0–255 of the top speed) and the way's direction (in 256ths of a turn)
@@ -14,6 +16,10 @@
 #                        letters and the font; sine.bin, atan.bin the tables
 #   assets.i             where everything is, and each track's sizes
 #   preview.png          a look at the three tracks (not used by the game)
+#
+# Where the way crosses itself, the stretch over the crossing is raised (up='cross'): drawn on the layer over the
+# cars, with ramps, railings and a shadow as far off as it is high; the ground is drawn from the rest of the way.
+# A track's jumps are ramps across the road (yellow and black), its tunnel a see-through roof with lamps.
 #
 # A track is drawn from its middle line: a closed curve through a few points, and each pixel is what its
 # distance from that line makes it (the road, a kerb in the corners, grass or a sand trap, the wall), with the
@@ -64,6 +70,10 @@ col('steel0', 92, (236, 186, 44)); col('steel1', 93, (196, 146, 26)); col('steel
 col('wood0', 96, (160, 110, 64)); col('wood1', 97, (130, 86, 48)); col('wood2', 98, (98, 62, 34))
 col('shade', 100, (0, 0, 0), 96)                         # what a bridge or a tree throws, over the cars too
 col('shade2', 101, (0, 0, 0), 60)
+# a jump's ramp, a tunnel's roof (the cars seen dimly under it), its lamps and its mouths
+col('kick0', 102, (244, 204, 44)); col('kick1', 103, (44, 40, 34)); col('kick2', 104, (255, 244, 170))
+col('roof', 105, (54, 36, 28), 190); col('roof_lamp', 106, (255, 214, 140), 230); col('portal', 107, (66, 42, 30), 245)
+col('deck0', 108, (98, 100, 106)); col('deck1', 109, (90, 92, 98))
 # the cars: four colours, dark to light, and what they share
 CARS = [((112, 18, 18), (186, 34, 30), (232, 72, 56), (255, 156, 126)),
         ((18, 40, 116), (40, 82, 204), (84, 134, 244), (170, 206, 255)),
@@ -154,6 +164,15 @@ TRACKS = [
               (480, 300), (300, 262), (160, 206), (150, 112), (300, 88), (600, 96), (764, 140), (796, 262),
               (700, 344), (640, 456), (704, 566), (790, 650), (796, 746), (700, 792)],
          sea=[]),
+    dict(name='CROSSWAYS', theme='docks', w=64, h=44, up='cross', jumps=[0.37], stand=(150, -1),
+         pts=[(900, 420), (860, 540), (700, 590), (560, 460), (400, 300), (260, 165), (110, 215), (92, 365),
+              (115, 520), (260, 575), (400, 445), (560, 285), (700, 155), (860, 200), (905, 330)],
+         sea=[]),
+    dict(name='CANYON RUN', theme='desert', w=64, h=48, tunnel=(0.17, 0.27), jumps=[0.47, 0.66], stand=(110, 1),
+         pts=[(150, 480), (150, 360), (200, 190), (340, 110), (520, 100), (700, 110), (860, 150), (930, 290),
+              (920, 460), (850, 600), (700, 660), (560, 600), (480, 470), (380, 420), (300, 520), (260, 650),
+              (180, 670), (148, 590)],
+         sea=[]),
 ]
 
 def catmull(pts):
@@ -185,6 +204,9 @@ def resample(poly, step):
     return out
 
 STEP = 4                # the middle line, a point every 4 pixels
+SPAN = 150              # a stretch raised over the way: so far each way from where it crosses
+RAMP = 90               # its ramps up and down
+HIGH = 12               # how high it is at the top: its shadow so far off
 
 def build(tr):
     # (tr is the track: its points, its size)
@@ -206,18 +228,49 @@ def build(tr):
         return [sum(v[(i + j) % n] for j in range(-k, k + 1)) / (2 * k + 1) for i in range(n)]
     curv = smooth(curv, 3)
     sharp = smooth([abs(c) for c in curv], 8)
-    # the coarse field: for each 4 × 4 cell, the nearest point of the line
+    # a stretch raised over the rest (where the way crosses itself): its points, from where it is nearest
+    # another part of the way, SPAN each way along it (its ramps RAMP of that)
+    E = None
+    if tr.get('up') == 'cross':
+        best = (1e9, 0)
+        for i in range(0, n, 2):
+            for j in range(i + 100, n, 2):
+                if n - (j - i) < 100: continue
+                d = math.dist(P[i], P[j])
+                if d < best[0]: best = (d, i)
+        c = best[1]
+        E = (c - SPAN // STEP, c + SPAN // STEP)
+    def raised(i): return E is not None and E[0] <= i <= E[1]
+    ground = field(P, n, W, H, lambda i: not raised(i))
+    upper = field(P, n, W, H, raised) if E else None
+    DIST, SIDE, ALONG, NEAR = ground
+    # parts of the way far apart along it must be far apart on the map too, with a wall between them (but where
+    # it is raised over itself)
+    for i in range(0, n, 4):
+        for j in range(i + 60, n, 4):
+            if n - (j - i) < 60: continue
+            if E and (E[0] - 40 <= i <= E[1] + 40 or E[0] - 40 <= j <= E[1] + 40): continue
+            d = math.dist(P[i], P[j])
+            if d < 2 * (R + G) + 4: print(f'  {tr["name"]}: {P[i]} and {P[j]} only {d:.0f} apart')
+    return dict(W=W, H=H, P=P, n=n, L=L, ang=ang, curv=curv, sharp=sharp, DIST=DIST, SIDE=SIDE, ALONG=ALONG,
+                NEAR=NEAR, E=E, UP=upper)
+
+FAR = OUT + 40
+
+def field(P, n, W, H, keep):
+    # each pixel's distance from the middle line (only its points keep allows), its side and how far round the
+    # way it is: coarsely for each 4 × 4 cell first, then exactly near the line
     CW, CH = W // 4, H // 4
-    far = OUT + 40
     cd = [1e9] * (CW * CH)
     ci = [0] * (CW * CH)
     for i in range(0, n, 2):
+        if not (keep(i) and keep((i + 2) % n)): continue
         ax, ay = P[i]
         bx, by = P[(i + 2) % n]
         dx, dy = bx - ax, by - ay
         l2 = dx * dx + dy * dy or 1
-        x0, x1 = max(0, int((min(ax, bx) - far) // 4)), min(CW - 1, int((max(ax, bx) + far) // 4))
-        y0, y1 = max(0, int((min(ay, by) - far) // 4)), min(CH - 1, int((max(ay, by) + far) // 4))
+        x0, x1 = max(0, int((min(ax, bx) - FAR) // 4)), min(CW - 1, int((max(ax, bx) + FAR) // 4))
+        y0, y1 = max(0, int((min(ay, by) - FAR) // 4)), min(CH - 1, int((max(ay, by) + FAR) // 4))
         for cy in range(y0, y1 + 1):
             py = cy * 4 + 2
             row = cy * CW
@@ -232,21 +285,25 @@ def build(tr):
                     cd[k] = d
                     ci[k] = i
     cd = [math.sqrt(v) for v in cd]
-    # each pixel near the line exactly: its distance, its side and how far round the way it is
-    DIST = [far] * (W * H)
+    DIST = [FAR] * (W * H)
     SIDE = [0] * (W * H)
     ALONG = [0.0] * (W * H)
     NEAR = [0] * (W * H)
     seg = [(P[i][0], P[i][1], P[(i + 1) % n][0] - P[i][0], P[(i + 1) % n][1] - P[i][1]) for i in range(n)]
+    ok = [keep(i) and keep((i + 1) % n) for i in range(n)]
     for y in range(H):
         crow = (y // 4) * CW
         for x in range(W):
             c = crow + x // 4
-            if cd[c] > OUT + 14: continue
+            k = y * W + x
+            if cd[c] > OUT + 14:
+                DIST[k] = max(cd[c], OUT + 14)
+                continue
             best, bs, bt, bi = 1e9, 0, 0.0, 0
             j0 = ci[c]
             for j in range(j0 - 4, j0 + 5):
                 j %= n
+                if not ok[j]: continue
                 ax, ay, dx, dy = seg[j]
                 l2 = dx * dx + dy * dy or 1
                 t = ((x - ax) * dx + (y - ay) * dy) / l2
@@ -254,26 +311,14 @@ def build(tr):
                 qx, qy = x - ax - dx * t, y - ay - dy * t
                 d = qx * qx + qy * qy
                 if d < best: best, bs, bt, bi = d, dx * (y - ay) - dy * (x - ax), (j + t) * STEP, j
-            k = y * W + x
             DIST[k] = math.sqrt(best)
             SIDE[k] = 1 if bs > 0 else -1
             ALONG[k] = bt
             NEAR[k] = bi
-    for y in range(H):
-        crow = (y // 4) * CW
-        for x in range(W):
-            k = y * W + x
-            if DIST[k] == far: DIST[k] = max(cd[crow + x // 4], OUT + 14)
-    # parts of the way far apart along it must be far apart on the map too, with a wall between them
-    for i in range(0, n, 4):
-        for j in range(i + 60, n, 4):
-            if n - (j - i) < 60: continue
-            d = math.dist(P[i], P[j])
-            if d < 2 * (R + G) + 4: print(f'  {tr["name"]}: {P[i]} and {P[j]} only {d:.0f} apart')
-    return dict(W=W, H=H, P=P, n=n, L=L, ang=ang, curv=curv, sharp=sharp, DIST=DIST, SIDE=SIDE, ALONG=ALONG, NEAR=NEAR)
+    return DIST, SIDE, ALONG, NEAR
 
 # What a pixel of the ground is
-ROAD, KERB, LINE, START, GRASS, SANDY, WALLC, TYRE, LAND = range(9)
+ROAD, KERB, LINE, START, GRASS, SANDY, WALLC, TYRE, LAND, RAMPC = range(10)
 
 def classify(g, k):
     d = g['DIST'][k]
@@ -323,6 +368,9 @@ def paint(tr, g):
                 v = land[p]
                 if theme == 'docks' and (x % 64 == 0 or y % 64 == 0): v = NAME['con2']
             img[k] = v
+    # the jumps' ramps across the road
+    for f in tr.get('jumps', []):
+        kicker(g, img, cls, f * g['L'])
     # the grid's boxes behind the line
     L = g['L']
     for row in range(2):
@@ -330,6 +378,57 @@ def paint(tr, g):
             s = L - 22 - 30 * row - (8 if lane > 0 else 0)
             mark(g, img, s, lane * 13)
     return img, cls
+
+def kicker(g, img, cls, s):
+    # a ramp across the road at s: yellow and black, its top edge light; a car over it fast flies
+    x, y, tx, ty = at(g, s)
+    nx, ny = -ty, tx
+    W, H = g['W'], g['H']
+    for py in range(int(y) - 40, int(y) + 41):
+        for px in range(int(x) - 40, int(x) + 41):
+            if not (0 <= px < W and 0 <= py < H): continue
+            u = (px - x) * tx + (py - y) * ty
+            v = (px - x) * nx + (py - y) * ny
+            if -7 <= u < 7 and abs(v) < R - 3:
+                k = py * W + px
+                img[k] = NAME['kick2' if u >= 5 else 'kick0' if int((v + 64) // 6) % 2 else 'kick1']
+                cls[k] = RAMPC
+
+def raised_deck(tr, g, over):
+    # the stretch raised over the way, on the layer over the cars: its road and railings, and its shadow on the
+    # ground further off the higher it is
+    if not g['E']: return
+    D, S, A, N = g['UP']
+    W, H = g['W'], g['H']
+    s0, s1 = g['E'][0] * STEP, g['E'][1] * STEP
+    def height(a): return HIGH * max(0.0, min(1.0, (a - s0) / RAMP, (s1 - a) / RAMP))
+    on = [k for k in range(W * H) if D[k] < R + 4 and s0 + 1 < A[k] < s1 - 1]     # (its ends cut square: open to the road)
+    deck = set(on)
+    for k in on:
+        y, x = divmod(k, W)
+        h = height(A[k])
+        tx, ty = x + round(h * 0.5), y + round(h * 0.8)
+        if 0 <= tx < W and 0 <= ty < H:
+            t = ty * W + tx
+            if t not in deck and over[t] in (0, NAME['shade']): over[t] = NAME['shade']
+    for k in on:
+        d = D[k]
+        y, x = divmod(k, W)
+        p = (y & 31) * 32 + (x & 31)
+        over[k] = (ASPHALT[p] if d < R - 3 else NAME['line'] if d < R - 1 else NAME['wall0'] if d < R + 2 else NAME['wall2'])
+
+def tunnel(tr, g, over):
+    # a roof over the way from f0 to f1 round it, the cars seen dimly under it; lamps along it, darker mouths
+    if 'tunnel' not in tr: return
+    f0, f1 = tr['tunnel']
+    s0, s1 = f0 * g['L'], f1 * g['L']
+    D, A, S = g['DIST'], g['ALONG'], g['SIDE']
+    for k in range(g['W'] * g['H']):
+        if D[k] >= OUT + 6 or not s0 <= A[k] <= s1: continue
+        a = A[k]
+        if a - s0 < 8 or s1 - a < 8: over[k] = NAME['portal']
+        elif D[k] < 2 and (a - s0) % 48 < 4: over[k] = NAME['roof_lamp']
+        else: over[k] = NAME['roof']
 
 def at(g, s):
     # the point at s pixels along the way, the direction there and the normal
@@ -374,7 +473,7 @@ def framed(g, s, u0, u1, v0, v1, fn, on, where=None):
 def scenery(tr, g, img, over):
     W, H, D = g['W'], g['H'], g['DIST']
     theme = tr['theme']
-    r = random.Random(hash(tr['name']) & 0xFFFF)
+    r = random.Random(zlib.crc32(tr['name'].encode()))
     def free(x0, y0, w, h, gap=6):
         for yy in range(y0, y0 + h, 3):
             for xx in range(x0, x0 + w, 3):
@@ -420,7 +519,9 @@ def scenery(tr, g, img, over):
             for dx, dy in ((0, -3), (0, -2), (0, -1), (0, 0), (0, 1), (0, 2), (-2, -1), (-2, 0), (2, 0), (2, 1), (-1, 0), (1, 1)):
                 over[int(y + dy) * W + int(x + dx)] = NAME['cact0' if dx <= 0 else 'cact1']
         trees(g, img, over, r, 120, (5, 8), ('cact0', 'cact1', 'cact1', 'cact0', 'pine2'))
-    if tr['bridge']: bridge(tr, g, over)
+    if tr.get('bridge'): bridge(tr, g, over)
+    tunnel(tr, g, over)
+    raised_deck(tr, g, over)
 
 def blob(img, W, H, cx, cy, rr, r, shades):
     bumps = [(r.uniform(0, 2 * math.pi), r.uniform(0.75, 1.1)) for _ in range(5)]
@@ -524,7 +625,18 @@ def collision(cls, W, H):
     for cy in range(H // 8):
         for cx in range(W // 8):
             c = cls[(cy * 8 + 4) * W + cx * 8 + 4]
-            out.append(0 if c in (ROAD, KERB, LINE, START) else 1 if c == GRASS else 2 if c == SANDY else 3)
+            out.append(0 if c in (ROAD, KERB, LINE, START) else 1 if c == GRASS else 2 if c == SANDY else 4 if c == RAMPC else 3)
+    return out
+
+def collision_up(g):
+    # on the raised stretch: its road, all else a wall (all a wall where the track has none)
+    W, H = g['W'], g['H']
+    out = bytearray([3]) * ((W // 8) * (H // 8))
+    if g['E']:
+        D = g['UP'][0]
+        for cy in range(H // 8):
+            for cx in range(W // 8):
+                if D[(cy * 8 + 4) * W + cx * 8 + 4] < R: out[cy * (W // 8) + cx] = 0       # (its ends round: on to the road)
     return out
 
 TOP = 3.2               # the top speed on the road, pixels a frame (the game's: TOP_SPEED / 256)
@@ -562,14 +674,14 @@ def grid(g):
                                    round(math.atan2(ty, tx) / (2 * math.pi) * 65536) & 0xFFFF, 0))
     return out
 
-def minimap(cls, W, H):
+def minimap(cls, W, H, g):
     mw, mh = W // 24 + 3, H // 24 + 3
     m = Pic(mw, mh, NAME['map_bg'])
     road = set()
     for y in range(H // 24):
         for x in range(W // 24):
-            c = cls[(y * 24 + 12) * W + x * 24 + 12]
-            if c in (ROAD, KERB, LINE, START): road.add((x, y))
+            k = (y * 24 + 12) * W + x * 24 + 12
+            if cls[k] in (ROAD, KERB, LINE, START, RAMPC) or (g['E'] and g['UP'][0][k] < R): road.add((x, y))
     for (x, y) in road:
         for dx in (-1, 0, 1):
             for dy in (-1, 0, 1):
@@ -697,10 +809,11 @@ for t, tr in enumerate(TRACKS, 1):
     open(f'track{t}_over.bin', 'wb').write(b''.join(otiles))
     open(f'track{t}_omap.bin', 'wb').write(b''.join(struct.pack('>H', v) for v in omp))
     open(f'track{t}_coll.bin', 'wb').write(collision(cls, W, H))
+    open(f'track{t}_collup.bin', 'wb').write(collision_up(g))
     wp = ways(g)
     open(f'track{t}_way.bin', 'wb').write(b''.join(wp))
     open(f'track{t}_grid.bin', 'wb').write(b''.join(grid(g)))
-    mini, mw, mh = minimap(cls, W, H)
+    mini, mw, mh = minimap(cls, W, H, g)
     open(f'track{t}_mini.bin', 'wb').write(mini.flat() + bytes(-(mw * mh) % 4))
     info.append((t, tr, g, len(wp), mw, mh, len(tiles), len(otiles)))
     previews.append((img, over, W, H))
@@ -731,6 +844,9 @@ with open('assets.i', 'w') as f:
     for t, tr, g, nw, mw, mh, nt, no in info:
         f.write(f'T{t}_W            equ     {tr["w"]}\nT{t}_H            equ     {tr["h"]}\n')
         f.write(f'T{t}_WAYS         equ     {nw}\nT{t}_MINI_W       equ     {mw}\nT{t}_MINI_H       equ     {mh}\n')
+        e = g['E']                                  # the raised stretch's points of the way (−1: none)
+        f.write(f'T{t}_UP0          equ     {-1 if not e else (e[0] * STEP + 15) // 16}\n'
+                f'T{t}_UP1          equ     {-1 if not e else (e[1] * STEP) // 16}\n')
 
 def png(name, w, h, rows):
     raw = b''.join(b'\x00' + bytes(v for px in row for v in px) for row in rows)
@@ -753,15 +869,20 @@ def look(img, over, W, H, k=2):
     return rows
 
 shots = [look(*p) for p in previews]
-width = sum(len(s[0]) for s in shots) + 8 * (len(shots) - 1)
-height = max(len(s) for s in shots)
+GAP = 8
+rows_of = [shots[i:i + 3] for i in range(0, len(shots), 3)]
+width = max(sum(len(s[0]) for s in r) + GAP * (len(r) - 1) for r in rows_of)
 rows = []
-for y in range(height):
-    row = []
-    for i, s in enumerate(shots):
-        row += s[y] if y < len(s) else [(0, 0, 0)] * len(s[0])
-        if i < len(shots) - 1: row += [(0, 0, 0)] * 8
-    rows.append(row)
+for r in rows_of:
+    tall = max(len(s) for s in r)
+    for y in range(tall):
+        row = []
+        for i, s_ in enumerate(r):
+            row += s_[y] if y < len(s_) else [(0, 0, 0)] * len(s_[0])
+            if i < len(r) - 1: row += [(0, 0, 0)] * GAP
+        rows.append(row + [(0, 0, 0)] * (width - len(row)))
+    rows += [[(0, 0, 0)] * width for _ in range(GAP)]
+height = len(rows)
 strip = []
 x0 = 0
 for name, pic in sprites:
