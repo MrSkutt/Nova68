@@ -1,0 +1,362 @@
+{
+  "Name": "909 Style",
+  "Wave": "Sine",
+  "Volume": 0.8,
+  "Attack": 0,
+  "Decay": 380,
+  "Sustain": 0,
+  "Release": 95,
+  "Table": [
+    "NOISE +36",
+    "SINE +18",
+    "+10",
+    "+6",
+    "+3",
+    "+1",
+    "0"
+  ],
+  "Kit": [
+    {
+      "Name": "Kick",
+      "Short": "BD",
+      "Note": 36,
+      "Sound": {
+        "Name": "Kick",
+        "Wave": "Sine",
+        "Volume": 0.8,
+        "Attack": 0,
+        "Decay": 380,
+        "Sustain": 0,
+        "Release": 95,
+        "Table": [
+          "NOISE +36",
+          "SINE +18",
+          "+10",
+          "+6",
+          "+3",
+          "+1",
+          "0"
+        ]
+      }
+    },
+    {
+      "Name": "Rim Shot",
+      "Short": "RS",
+      "Note": 79,
+      "Sound": {
+        "Name": "Rim Shot",
+        "Wave": "Pulse",
+        "Volume": 0.32,
+        "Attack": 0,
+        "Decay": 30,
+        "Sustain": 0,
+        "Release": 20,
+        "PulseWidth": 8,
+        "Filter": "High",
+        "Cutoff": 2200,
+        "Table": [
+          "NOISE +24",
+          "PULSE"
+        ]
+      }
+    },
+    {
+      "Name": "Snare",
+      "Short": "SD",
+      "Note": 78,
+      "Sound": {
+        "Name": "Snare",
+        "Wave": "Noise",
+        "Volume": 0.36,
+        "Attack": 0,
+        "Decay": 260,
+        "Sustain": 0,
+        "Release": 65,
+        "Filter": "High",
+        "Cutoff": 700,
+        "Osc2Wave": "Triangle",
+        "Osc2Semitones": -26,
+        "Osc2Mix": 45,
+        "Table": [
+          "NOISE +4",
+          "+2",
+          "0"
+        ]
+      }
+    },
+    {
+      "Name": "Clap",
+      "Short": "CP",
+      "Note": 72,
+      "Sound": {
+        "Name": "Clap",
+        "Wave": "Noise",
+        "Volume": 0.34,
+        "Attack": 0,
+        "Decay": 320,
+        "Sustain": 0,
+        "Release": 80,
+        "Filter": "Band",
+        "Cutoff": 1400,
+        "Resonance": 40,
+        "Table": [
+          "NOISE +12",
+          "0",
+          "+12",
+          "0",
+          "+12",
+          "0",
+          "0"
+        ]
+      }
+    },
+    {
+      "Name": "Snare 2",
+      "Short": "S2",
+      "Note": 82,
+      "Sound": {
+        "Name": "Snare 2",
+        "Wave": "Noise",
+        "Volume": 0.34,
+        "Attack": 0,
+        "Decay": 180,
+        "Sustain": 0,
+        "Release": 45,
+        "Filter": "High",
+        "Cutoff": 1500,
+        "Osc2Wave": "Triangle",
+        "Osc2Semitones": -22,
+        "Osc2Mix": 30
+      }
+    },
+    {
+      "Name": "Low Tom",
+      "Short": "LT",
+      "Note": 43,
+      "Sound": {
+        "Name": "Low Tom",
+        "Wave": "Sine",
+        "Volume": 0.55,
+        "Attack": 0,
+        "Decay": 380,
+        "Sustain": 0,
+        "Release": 95,
+        "Table": [
+          "+12",
+          "+7",
+          "+4",
+          "+2",
+          "+1",
+          "0"
+        ]
+      }
+    },
+    {
+      "Name": "Closed Hat",
+      "Short": "CH",
+      "Note": 96,
+      "Sound": {
+        "Name": "Closed Hat",
+        "Wave": "Square",
+        "Volume": 0.14,
+        "Attack": 0,
+        "Decay": 55,
+        "Sustain": 0,
+        "Release": 20,
+        "Osc2Wave": "Square",
+        "Osc2Semitones": 6,
+        "Osc2Detune": 17,
+        "Osc2Mode": "Ring",
+        "Filter": "High",
+        "Cutoff": 7000
+      }
+    },
+    {
+      "Name": "Floor Tom",
+      "Short": "FT",
+      "Note": 46,
+      "Sound": {
+        "Name": "Floor Tom",
+        "Wave": "Sine",
+        "Volume": 0.55,
+        "Attack": 0,
+        "Decay": 360,
+        "Sustain": 0,
+        "Release": 90,
+        "Table": [
+          "+12",
+          "+7",
+          "+4",
+          "+2",
+          "+1",
+          "0"
+        ]
+      }
+    },
+    {
+      "Name": "Pedal Hat",
+      "Short": "PH",
+      "Note": 96,
+      "Sound": {
+        "Name": "Pedal Hat",
+        "Wave": "Square",
+        "Volume": 0.13,
+        "Attack": 0,
+        "Decay": 110,
+        "Sustain": 0,
+        "Release": 27,
+        "Osc2Wave": "Square",
+        "Osc2Semitones": 6,
+        "Osc2Detune": 17,
+        "Osc2Mode": "Ring",
+        "Filter": "High",
+        "Cutoff": 7000
+      }
+    },
+    {
+      "Name": "Mid Tom",
+      "Short": "MT",
+      "Note": 50,
+      "Sound": {
+        "Name": "Mid Tom",
+        "Wave": "Sine",
+        "Volume": 0.5,
+        "Attack": 0,
+        "Decay": 340,
+        "Sustain": 0,
+        "Release": 85,
+        "Table": [
+          "+12",
+          "+7",
+          "+4",
+          "+2",
+          "+1",
+          "0"
+        ]
+      }
+    },
+    {
+      "Name": "Open Hat",
+      "Short": "OH",
+      "Note": 96,
+      "Sound": {
+        "Name": "Open Hat",
+        "Wave": "Square",
+        "Volume": 0.14,
+        "Attack": 0,
+        "Decay": 420,
+        "Sustain": 0,
+        "Release": 105,
+        "Osc2Wave": "Square",
+        "Osc2Semitones": 6,
+        "Osc2Detune": 17,
+        "Osc2Mode": "Ring",
+        "Filter": "High",
+        "Cutoff": 6500
+      }
+    },
+    {
+      "Name": "Low-Mid Tom",
+      "Short": "LM",
+      "Note": 53,
+      "Sound": {
+        "Name": "Low-Mid Tom",
+        "Wave": "Sine",
+        "Volume": 0.5,
+        "Attack": 0,
+        "Decay": 320,
+        "Sustain": 0,
+        "Release": 80,
+        "Table": [
+          "+12",
+          "+7",
+          "+4",
+          "+2",
+          "+1",
+          "0"
+        ]
+      }
+    },
+    {
+      "Name": "High-Mid Tom",
+      "Short": "HM",
+      "Note": 56,
+      "Sound": {
+        "Name": "High-Mid Tom",
+        "Wave": "Sine",
+        "Volume": 0.48,
+        "Attack": 0,
+        "Decay": 300,
+        "Sustain": 0,
+        "Release": 75,
+        "Table": [
+          "+12",
+          "+7",
+          "+4",
+          "+2",
+          "+1",
+          "0"
+        ]
+      }
+    },
+    {
+      "Name": "Crash",
+      "Short": "CY",
+      "Note": 90,
+      "Sound": {
+        "Name": "Crash",
+        "Wave": "Noise",
+        "Volume": 0.18,
+        "Attack": 0,
+        "Decay": 1800,
+        "Sustain": 0,
+        "Release": 800,
+        "Filter": "High",
+        "Cutoff": 3000,
+        "Resonance": 15
+      }
+    },
+    {
+      "Name": "High Tom",
+      "Short": "HT",
+      "Note": 60,
+      "Sound": {
+        "Name": "High Tom",
+        "Wave": "Sine",
+        "Volume": 0.46,
+        "Attack": 0,
+        "Decay": 280,
+        "Sustain": 0,
+        "Release": 70,
+        "Table": [
+          "+12",
+          "+7",
+          "+4",
+          "+2",
+          "+1",
+          "0"
+        ]
+      }
+    },
+    {
+      "Name": "Ride",
+      "Short": "RD",
+      "Note": 88,
+      "Sound": {
+        "Name": "Ride",
+        "Wave": "Square",
+        "Volume": 0.12,
+        "Attack": 0,
+        "Decay": 1400,
+        "Sustain": 0,
+        "Release": 600,
+        "Osc2Wave": "Square",
+        "Osc2Semitones": 6,
+        "Osc2Detune": 17,
+        "Osc2Mode": "Ring",
+        "Filter": "High",
+        "Cutoff": 2600
+      }
+    }
+  ]
+}

@@ -1,0 +1,332 @@
+{
+  "Name": "808 Style",
+  "Wave": "Sine",
+  "Volume": 0.75,
+  "Attack": 0,
+  "Decay": 750,
+  "Sustain": 0,
+  "Release": 187,
+  "Table": [
+    "+14",
+    "+8",
+    "+5",
+    "+3",
+    "+2",
+    "+1",
+    "+0.5",
+    "0"
+  ],
+  "Kit": [
+    {
+      "Name": "Kick",
+      "Short": "BD",
+      "Note": 33,
+      "Sound": {
+        "Name": "Kick",
+        "Wave": "Sine",
+        "Volume": 0.75,
+        "Attack": 0,
+        "Decay": 750,
+        "Sustain": 0,
+        "Release": 187,
+        "Table": [
+          "+14",
+          "+8",
+          "+5",
+          "+3",
+          "+2",
+          "+1",
+          "+0.5",
+          "0"
+        ]
+      }
+    },
+    {
+      "Name": "Rim Shot",
+      "Short": "RS",
+      "Note": 76,
+      "Sound": {
+        "Name": "Rim Shot",
+        "Wave": "Pulse",
+        "Volume": 0.3,
+        "Attack": 0,
+        "Decay": 35,
+        "Sustain": 0,
+        "Release": 20,
+        "PulseWidth": 12,
+        "Filter": "High",
+        "Cutoff": 1800,
+        "Table": [
+          "NOISE +24",
+          "PULSE"
+        ]
+      }
+    },
+    {
+      "Name": "Snare",
+      "Short": "SD",
+      "Note": 74,
+      "Sound": {
+        "Name": "Snare",
+        "Wave": "Noise",
+        "Volume": 0.34,
+        "Attack": 0,
+        "Decay": 220,
+        "Sustain": 0,
+        "Release": 55,
+        "Filter": "High",
+        "Cutoff": 1300,
+        "Osc2Wave": "Triangle",
+        "Osc2Semitones": -24,
+        "Osc2Mix": 40
+      }
+    },
+    {
+      "Name": "Clap",
+      "Short": "CP",
+      "Note": 70,
+      "Sound": {
+        "Name": "Clap",
+        "Wave": "Noise",
+        "Volume": 0.32,
+        "Attack": 0,
+        "Decay": 260,
+        "Sustain": 0,
+        "Release": 65,
+        "Filter": "Band",
+        "Cutoff": 1100,
+        "Resonance": 35,
+        "Table": [
+          "NOISE +12",
+          "0",
+          "+12",
+          "0",
+          "+12",
+          "0"
+        ]
+      }
+    },
+    {
+      "Name": "Cowbell",
+      "Short": "S2",
+      "Note": 73,
+      "Sound": {
+        "Name": "Cowbell",
+        "Wave": "Square",
+        "Volume": 0.16,
+        "Attack": 0,
+        "Decay": 300,
+        "Sustain": 0,
+        "Release": 75,
+        "Osc2Wave": "Square",
+        "Osc2Semitones": 7,
+        "Osc2Detune": 20,
+        "Osc2Mix": 50,
+        "Filter": "Band",
+        "Cutoff": 1400,
+        "Resonance": 40
+      }
+    },
+    {
+      "Name": "Low Tom",
+      "Short": "LT",
+      "Note": 45,
+      "Sound": {
+        "Name": "Low Tom",
+        "Wave": "Sine",
+        "Volume": 0.55,
+        "Attack": 0,
+        "Decay": 420,
+        "Sustain": 0,
+        "Release": 105,
+        "Table": [
+          "+5",
+          "+3",
+          "+2",
+          "+1",
+          "0"
+        ]
+      }
+    },
+    {
+      "Name": "Closed Hat",
+      "Short": "CH",
+      "Note": 98,
+      "Sound": {
+        "Name": "Closed Hat",
+        "Wave": "Noise",
+        "Volume": 0.2,
+        "Attack": 0,
+        "Decay": 45,
+        "Sustain": 0,
+        "Release": 20,
+        "Filter": "High",
+        "Cutoff": 7500
+      }
+    },
+    {
+      "Name": "Low Conga",
+      "Short": "FT",
+      "Note": 62,
+      "Sound": {
+        "Name": "Low Conga",
+        "Wave": "Sine",
+        "Volume": 0.45,
+        "Attack": 0,
+        "Decay": 200,
+        "Sustain": 0,
+        "Release": 50,
+        "Table": [
+          "+4",
+          "+2",
+          "+1",
+          "0"
+        ]
+      }
+    },
+    {
+      "Name": "Maracas",
+      "Short": "PH",
+      "Note": 102,
+      "Sound": {
+        "Name": "Maracas",
+        "Wave": "Noise",
+        "Volume": 0.16,
+        "Attack": 8,
+        "Decay": 45,
+        "Sustain": 0,
+        "Release": 20,
+        "Filter": "High",
+        "Cutoff": 9000
+      }
+    },
+    {
+      "Name": "Mid Tom",
+      "Short": "MT",
+      "Note": 52,
+      "Sound": {
+        "Name": "Mid Tom",
+        "Wave": "Sine",
+        "Volume": 0.5,
+        "Attack": 0,
+        "Decay": 380,
+        "Sustain": 0,
+        "Release": 95,
+        "Table": [
+          "+5",
+          "+3",
+          "+2",
+          "+1",
+          "0"
+        ]
+      }
+    },
+    {
+      "Name": "Open Hat",
+      "Short": "OH",
+      "Note": 98,
+      "Sound": {
+        "Name": "Open Hat",
+        "Wave": "Noise",
+        "Volume": 0.18,
+        "Attack": 0,
+        "Decay": 380,
+        "Sustain": 0,
+        "Release": 95,
+        "Filter": "High",
+        "Cutoff": 7000
+      }
+    },
+    {
+      "Name": "Mid Conga",
+      "Short": "LM",
+      "Note": 67,
+      "Sound": {
+        "Name": "Mid Conga",
+        "Wave": "Sine",
+        "Volume": 0.42,
+        "Attack": 0,
+        "Decay": 180,
+        "Sustain": 0,
+        "Release": 45,
+        "Table": [
+          "+4",
+          "+2",
+          "+1",
+          "0"
+        ]
+      }
+    },
+    {
+      "Name": "High Conga",
+      "Short": "HM",
+      "Note": 71,
+      "Sound": {
+        "Name": "High Conga",
+        "Wave": "Sine",
+        "Volume": 0.4,
+        "Attack": 0,
+        "Decay": 160,
+        "Sustain": 0,
+        "Release": 40,
+        "Table": [
+          "+4",
+          "+2",
+          "+1",
+          "0"
+        ]
+      }
+    },
+    {
+      "Name": "Cymbal",
+      "Short": "CY",
+      "Note": 92,
+      "Sound": {
+        "Name": "Cymbal",
+        "Wave": "Noise",
+        "Volume": 0.17,
+        "Attack": 0,
+        "Decay": 1500,
+        "Sustain": 0,
+        "Release": 700,
+        "Filter": "High",
+        "Cutoff": 4200
+      }
+    },
+    {
+      "Name": "High Tom",
+      "Short": "HT",
+      "Note": 57,
+      "Sound": {
+        "Name": "High Tom",
+        "Wave": "Sine",
+        "Volume": 0.48,
+        "Attack": 0,
+        "Decay": 340,
+        "Sustain": 0,
+        "Release": 85,
+        "Table": [
+          "+5",
+          "+3",
+          "+2",
+          "+1",
+          "0"
+        ]
+      }
+    },
+    {
+      "Name": "Claves",
+      "Short": "RD",
+      "Note": 99,
+      "Sound": {
+        "Name": "Claves",
+        "Wave": "Sine",
+        "Volume": 0.36,
+        "Attack": 0,
+        "Decay": 55,
+        "Sustain": 0,
+        "Release": 20
+      }
+    }
+  ]
+}

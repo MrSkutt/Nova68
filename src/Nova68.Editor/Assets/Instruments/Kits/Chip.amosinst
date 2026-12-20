@@ -1,0 +1,366 @@
+{
+  "Name": "Chip",
+  "Wave": "Triangle",
+  "Volume": 0.55,
+  "Attack": 0,
+  "Decay": 180,
+  "Sustain": 0,
+  "Release": 45,
+  "Table": [
+    "SQUARE +24",
+    "TRIANGLE +12",
+    "+6",
+    "+2",
+    "-2",
+    "-5",
+    "-8",
+    "-10",
+    "-12"
+  ],
+  "Kit": [
+    {
+      "Name": "Kick",
+      "Short": "BD",
+      "Note": 48,
+      "Sound": {
+        "Name": "Kick",
+        "Wave": "Triangle",
+        "Volume": 0.55,
+        "Attack": 0,
+        "Decay": 180,
+        "Sustain": 0,
+        "Release": 45,
+        "Table": [
+          "SQUARE +24",
+          "TRIANGLE +12",
+          "+6",
+          "+2",
+          "-2",
+          "-5",
+          "-8",
+          "-10",
+          "-12"
+        ]
+      }
+    },
+    {
+      "Name": "Blip",
+      "Short": "RS",
+      "Note": 84,
+      "Sound": {
+        "Name": "Blip",
+        "Wave": "Pulse",
+        "Volume": 0.2,
+        "Attack": 0,
+        "Decay": 60,
+        "Sustain": 0,
+        "Release": 20,
+        "PulseWidth": 25,
+        "Table": [
+          "+12",
+          "0"
+        ]
+      }
+    },
+    {
+      "Name": "Snare",
+      "Short": "SD",
+      "Note": 60,
+      "Sound": {
+        "Name": "Snare",
+        "Wave": "Noise",
+        "Volume": 0.32,
+        "Attack": 0,
+        "Decay": 160,
+        "Sustain": 0,
+        "Release": 40,
+        "Table": [
+          "NOISE +12",
+          "TRIANGLE -5",
+          "NOISE +10",
+          "+8"
+        ]
+      }
+    },
+    {
+      "Name": "Noise Snare",
+      "Short": "CP",
+      "Note": 72,
+      "Sound": {
+        "Name": "Noise Snare",
+        "Wave": "Noise",
+        "Volume": 0.3,
+        "Attack": 0,
+        "Decay": 120,
+        "Sustain": 0,
+        "Release": 30,
+        "Table": [
+          "NOISE +12",
+          "+8",
+          "+4",
+          "0"
+        ]
+      }
+    },
+    {
+      "Name": "Zap",
+      "Short": "S2",
+      "Note": 84,
+      "Sound": {
+        "Name": "Zap",
+        "Wave": "Square",
+        "Volume": 0.2,
+        "Attack": 0,
+        "Decay": 200,
+        "Sustain": 0,
+        "Release": 50,
+        "Table": [
+          "+24",
+          "+18",
+          "+12",
+          "+6",
+          "0",
+          "-6",
+          "-12",
+          "-18"
+        ]
+      }
+    },
+    {
+      "Name": "Low Tom",
+      "Short": "LT",
+      "Note": 50,
+      "Sound": {
+        "Name": "Low Tom",
+        "Wave": "Triangle",
+        "Volume": 0.45,
+        "Attack": 0,
+        "Decay": 240,
+        "Sustain": 0,
+        "Release": 60,
+        "Table": [
+          "NOISE +12",
+          "TRIANGLE +7",
+          "+5",
+          "+3",
+          "+2",
+          "+1",
+          "0",
+          "-1",
+          "-2"
+        ]
+      }
+    },
+    {
+      "Name": "Hat",
+      "Short": "CH",
+      "Note": 96,
+      "Sound": {
+        "Name": "Hat",
+        "Wave": "Noise",
+        "Volume": 0.16,
+        "Attack": 0,
+        "Decay": 35,
+        "Sustain": 0,
+        "Release": 20,
+        "Table": [
+          "NOISE +12",
+          "0"
+        ]
+      }
+    },
+    {
+      "Name": "Floor Tom",
+      "Short": "FT",
+      "Note": 47,
+      "Sound": {
+        "Name": "Floor Tom",
+        "Wave": "Triangle",
+        "Volume": 0.45,
+        "Attack": 0,
+        "Decay": 260,
+        "Sustain": 0,
+        "Release": 65,
+        "Table": [
+          "NOISE +12",
+          "TRIANGLE +7",
+          "+5",
+          "+3",
+          "+2",
+          "+1",
+          "0",
+          "-1",
+          "-2"
+        ]
+      }
+    },
+    {
+      "Name": "Tick",
+      "Short": "PH",
+      "Note": 96,
+      "Sound": {
+        "Name": "Tick",
+        "Wave": "Pulse",
+        "Volume": 0.18,
+        "Attack": 0,
+        "Decay": 25,
+        "Sustain": 0,
+        "Release": 20,
+        "PulseWidth": 8
+      }
+    },
+    {
+      "Name": "Mid Tom",
+      "Short": "MT",
+      "Note": 55,
+      "Sound": {
+        "Name": "Mid Tom",
+        "Wave": "Triangle",
+        "Volume": 0.42,
+        "Attack": 0,
+        "Decay": 220,
+        "Sustain": 0,
+        "Release": 55,
+        "Table": [
+          "NOISE +12",
+          "TRIANGLE +7",
+          "+5",
+          "+3",
+          "+2",
+          "+1",
+          "0",
+          "-1",
+          "-2"
+        ]
+      }
+    },
+    {
+      "Name": "Open Hat",
+      "Short": "OH",
+      "Note": 96,
+      "Sound": {
+        "Name": "Open Hat",
+        "Wave": "Noise",
+        "Volume": 0.15,
+        "Attack": 0,
+        "Decay": 200,
+        "Sustain": 0,
+        "Release": 50
+      }
+    },
+    {
+      "Name": "Arp Up",
+      "Short": "LM",
+      "Note": 72,
+      "Sound": {
+        "Name": "Arp Up",
+        "Wave": "Pulse",
+        "Volume": 0.16,
+        "Attack": 0,
+        "Decay": 160,
+        "Sustain": 0,
+        "Release": 40,
+        "PulseWidth": 30,
+        "Table": [
+          "0",
+          "+4",
+          "+7",
+          "+12",
+          "+16",
+          "+19",
+          "+24"
+        ]
+      }
+    },
+    {
+      "Name": "Arp Down",
+      "Short": "HM",
+      "Note": 84,
+      "Sound": {
+        "Name": "Arp Down",
+        "Wave": "Pulse",
+        "Volume": 0.16,
+        "Attack": 0,
+        "Decay": 160,
+        "Sustain": 0,
+        "Release": 40,
+        "PulseWidth": 30,
+        "Table": [
+          "+12",
+          "+7",
+          "+4",
+          "0",
+          "-5",
+          "-8",
+          "-12"
+        ]
+      }
+    },
+    {
+      "Name": "Crash",
+      "Short": "CY",
+      "Note": 88,
+      "Sound": {
+        "Name": "Crash",
+        "Wave": "Noise",
+        "Volume": 0.16,
+        "Attack": 0,
+        "Decay": 900,
+        "Sustain": 0,
+        "Release": 400,
+        "Table": [
+          "NOISE +12",
+          "+6",
+          "+3",
+          "0"
+        ]
+      }
+    },
+    {
+      "Name": "High Tom",
+      "Short": "HT",
+      "Note": 60,
+      "Sound": {
+        "Name": "High Tom",
+        "Wave": "Triangle",
+        "Volume": 0.4,
+        "Attack": 0,
+        "Decay": 200,
+        "Sustain": 0,
+        "Release": 50,
+        "Table": [
+          "NOISE +12",
+          "TRIANGLE +7",
+          "+5",
+          "+3",
+          "+2",
+          "+1",
+          "0",
+          "-1",
+          "-2"
+        ]
+      }
+    },
+    {
+      "Name": "Coin",
+      "Short": "RD",
+      "Note": 83,
+      "Sound": {
+        "Name": "Coin",
+        "Wave": "Square",
+        "Volume": 0.18,
+        "Attack": 0,
+        "Decay": 300,
+        "Sustain": 0,
+        "Release": 75,
+        "Table": [
+          "0",
+          "0",
+          "0",
+          "+5",
+          "+5"
+        ]
+      }
+    }
+  ]
+}

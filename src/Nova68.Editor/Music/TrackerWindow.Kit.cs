@@ -1,0 +1,239 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Kits = Nova68.Music.Kits;
+
+namespace Nova68.Editor.Music;
+
+// Drum kits: an instrument of up to 16 sounds, note C-2 its first, C#2 its second … (Nova68.Music.Kits). On the
+// instrument page a kit shows its sounds as a drum machine's pads, 4 × 4 with the first at the bottom left as a
+// Maschine's; the pad chosen is the sound the page's knobs and boxes make (CurrentInstrument), its name, its short
+// name (the pattern shows it for its notes), and the note it sounds at beside them.
+public partial class TrackerWindow
+{
+    private int _kitSound;                                  // the kit's sound the page shows (from 0)
+    private Border? _kitPanel;
+    private readonly List<(Border Pad, TextBlock Short, TextBlock Name)> _kitPads = [];
+    private TextBox? _kitName, _soundName, _soundShort;
+    private TextBlock? _soundNote, _kitHeading;
+    private DispatcherTimer? _kitRelease;
+
+    /// <summary>The song's instrument chosen: a kit itself, not the sound of it that the page shows.</summary>
+    private TrackerInstrument? SongInstrument =>
+        Pattern.Instrument >= 1 && Pattern.Instrument <= _song.Instruments.Count ? _song.Instruments[Pattern.Instrument - 1] : null;
+
+    /// <summary>The instrument the page makes: the instrument chosen, or of a kit the sound chosen of it.</summary>
+    private TrackerInstrument? CurrentInstrument =>
+        SongInstrument is { IsKit: true } kit ? kit.Kit![Math.Clamp(_kitSound, 0, kit.Kit.Count - 1)].Sound : SongInstrument;
+
+    private TrackerKitSound? CurrentKitSound =>
+        SongInstrument is { IsKit: true } kit ? kit.Kit![Math.Clamp(_kitSound, 0, kit.Kit.Count - 1)] : null;
+
+    // The pads, the kit's name and the sound's, at the top of the instrument page (seen for a kit only)
+    private void BuildKitPanel(StackPanel front)
+    {
+        var row = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
+        _kitPanel = new Border { Child = row, IsVisible = false };
+        front.Children.Add(_kitPanel);
+
+        var padsCard = SynthLook.Section(row, "Kit", 372);
+        var grid = new Grid { RowDefinitions = new RowDefinitions("*,*,*,*"), ColumnDefinitions = new ColumnDefinitions("*,*,*,*") };
+        for (var i = 0; i < Kits.MaxSounds; i++)
+        {
+            var shortText = new TextBlock { FontFamily = SynthLook.Mono, FontSize = 15, FontWeight = FontWeight.Bold, HorizontalAlignment = HorizontalAlignment.Center };
+            var nameText = new TextBlock { FontSize = 9, HorizontalAlignment = HorizontalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+            var pad = new Border
+            {
+                Height = 54, Margin = new Thickness(3), CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(2),
+                Child = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { shortText, nameText } },
+                Cursor = new Cursor(StandardCursorType.Hand),
+            };
+            var sound = i;
+            pad.PointerPressed += (_, e) =>
+            {
+                e.Handled = true;
+                ChooseKitSound(sound, play: true);
+            };
+            Grid.SetRow(pad, 3 - i / 4);                    // (pad 1 at the bottom left, as a Maschine's)
+            Grid.SetColumn(pad, i % 4);
+            grid.Children.Add(pad);
+            _kitPads.Add((pad, shortText, nameText));
+        }
+        padsCard.Children.Add(grid);
+        padsCard.Children.Add(SynthLook.Printed("A note of the kit chooses its sound: C-2 the first pad, C#2 the second … " +
+                                                "D#3 the 16th (with the octave at 2: Z–M and Q–R), as a Maschine's pads in MIDI mode.", 9.5, dim: true));
+
+        var soundCard = SynthLook.Section(row, "Sound", 300);
+        _kitHeading = new TextBlock { FontFamily = SynthLook.Mono, FontSize = 11, Foreground = new SolidColorBrush(SynthLook.Phosphor) };
+        soundCard.Children.Add(_kitHeading);
+        TextBox Box(string label, Action<string> set, int max = 40)
+        {
+            soundCard.Children.Add(SynthLook.Printed(label, 9.5, dim: true));
+            var box = new TextBox { FontFamily = SynthLook.Mono, MaxLength = max };
+            box.TextChanged += (_, _) => { if (!_loading) set(box.Text ?? ""); };
+            soundCard.Children.Add(box);
+            return box;
+        }
+        _kitName = Box("KIT", text => EditKit("kit name", (kit, _) => kit.Name = text, refreshList: true));
+        _soundName = Box("SOUND", text => EditKit("sound name", (_, s) => s.Name = s.Sound.Name = text));
+        _soundShort = Box("SHORT NAME (THE PATTERN SHOWS IT)", text => EditKit("short", (_, s) => s.Short = text.ToUpperInvariant()), max: 3);
+        soundCard.Children.Add(SynthLook.Printed("NOTE IT SOUNDS AT", 9.5, dim: true));
+        var noteRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+        _soundNote = new TextBlock { FontFamily = SynthLook.Mono, FontSize = 15, Width = 46, VerticalAlignment = VerticalAlignment.Center };
+        noteRow.Children.Add(_soundNote);
+        foreach (var (text, by) in new[] { ("−12", -12), ("−1", -1), ("+1", 1), ("+12", 12) })
+        {
+            var b = new Button { Content = text, Classes = { "amos-button" }, Focusable = false, Padding = new Thickness(6, 2) };
+            b.Click += (_, _) =>
+            {
+                EditKit("note", (_, s) => s.Note = Math.Clamp(s.Note + by, 1, 119));
+                ChooseKitSound(_kitSound, play: true);
+            };
+            noteRow.Children.Add(b);
+        }
+        soundCard.Children.Add(noteRow);
+        var more = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(0, 6, 0, 0) };
+        var add = new Button { Content = "+ SOUND", Classes = { "amos-button" }, Focusable = false };
+        add.Click += (_, _) => AddKitSound();
+        var remove = new Button { Content = "− SOUND", Classes = { "amos-button" }, Focusable = false };
+        remove.Click += (_, _) => RemoveKitSound();
+        more.Children.Add(add);
+        more.Children.Add(remove);
+        soundCard.Children.Add(more);
+        soundCard.Children.Add(SynthLook.Printed("The knobs below make the sound chosen; the library's Replace puts an instrument in its place.", 9.5, dim: true));
+        _instrumentRefresh.Add(RefreshKitPanel);
+    }
+
+    private void RefreshKitPanel()
+    {
+        if (_kitPanel is null) return;
+        var kit = SongInstrument is { IsKit: true } k ? k : null;
+        _kitPanel.IsVisible = kit is not null;
+        if (kit is null) return;
+        _kitSound = Math.Clamp(_kitSound, 0, kit.Kit!.Count - 1);
+        var lit = new SolidColorBrush(SynthLook.Led);
+        for (var i = 0; i < _kitPads.Count; i++)
+        {
+            var (pad, shortText, nameText) = _kitPads[i];
+            var has = i < kit.Kit.Count;
+            pad.Opacity = has ? 1 : 0.35;
+            pad.Background = new SolidColorBrush(has ? Color.Parse("#30343A") : Color.Parse("#1E2024"));
+            pad.BorderBrush = i == _kitSound ? lit : new SolidColorBrush(Color.Parse("#11131A"));
+            shortText.Text = has ? (kit.Kit[i].Short is { Length: > 0 } s ? s : $"{i + 1}") : "";
+            shortText.Foreground = i == _kitSound ? lit : new SolidColorBrush(SynthLook.Print);
+            nameText.Text = has ? kit.Kit[i].Name : "";
+            nameText.Foreground = new SolidColorBrush(SynthLook.PrintDim);
+        }
+        var sound = kit.Kit[_kitSound];
+        _kitHeading!.Text = $"KIT {Pattern.Instrument:X2} · PAD {_kitSound + 1} · {TrackerCell.NoteName(Kits.FirstNote + _kitSound)} IN THE PATTERN";
+        _kitName!.Text = kit.Name;
+        _soundName!.Text = sound.Name;
+        _soundShort!.Text = sound.Short;
+        _soundNote!.Text = TrackerCell.NoteName(sound.Note);
+    }
+
+    // A pad clicked (or struck): its sound shown on the page, and heard
+    private void ChooseKitSound(int sound, bool play)
+    {
+        if (SongInstrument is not { IsKit: true } kit || sound >= kit.Kit!.Count) return;
+        _kitSound = sound;
+        RefreshInstrumentPanel();
+        if (!play) return;
+        var channel = Pattern.CursorChannel + 1;
+        TryEngine(() => ChiptuneSynth.TrackPreview(_song, Pattern.Instrument, Kits.FirstNote + sound, channel));
+        _kitRelease?.Stop();
+        _kitRelease = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
+        _kitRelease.Tick += (_, _) =>
+        {
+            _kitRelease?.Stop();
+            ChiptuneSynth.TrackPreviewRelease(channel);
+        };
+        _kitRelease.Start();
+    }
+
+    // A change to the kit or to its sound chosen, one step to undo (the same box typed in on: the same step)
+    private void EditKit(string key, Action<TrackerInstrument, TrackerKitSound> change, bool refreshList = false)
+    {
+        if (_loading || SongInstrument is not { IsKit: true } kit || CurrentKitSound is not { } sound) return;
+        PushUndo($"kit:{Pattern.Instrument}:{_kitSound}:{key}");
+        change(kit, sound);
+        TryEngine(() => ChiptuneSynth.TrackInstrumentChanged(_song, Pattern.Instrument));
+        if (refreshList) RefreshInstrumentList();
+        RefreshKitPanel();
+        SongChanged();
+    }
+
+    private void AddKitSound()
+    {
+        if (SongInstrument is not { IsKit: true } kit) return;
+        if (kit.Kit!.Count >= Kits.MaxSounds)
+        {
+            SetStatus($"A kit has {Kits.MaxSounds} sounds at most");
+            return;
+        }
+        PushUndo();
+        var n = kit.Kit.Count + 1;
+        kit.Kit.Add(NewKitSound(n));
+        _kitSound = kit.Kit.Count - 1;
+        RefreshInstrumentPanel();
+        SongChanged();
+    }
+
+    private void RemoveKitSound()
+    {
+        if (SongInstrument is not { IsKit: true } kit || kit.Kit!.Count <= 1) return;
+        PushUndo();
+        kit.Kit.RemoveAt(_kitSound);
+        _kitSound = Math.Min(_kitSound, kit.Kit.Count - 1);
+        RefreshInstrumentPanel();
+        SongChanged();
+        SetStatus("The sounds after it are a pad down now: their notes in the pattern play the sound that took their place");
+    }
+
+    // A new sound for pad n: a short sine with its pitch falling (a tom), to be made into what it is to be
+    private static TrackerKitSound NewKitSound(int n) => new()
+    {
+        Name = $"Sound {n}", Short = $"{n}", Note = 48,
+        Sound = new TrackerInstrument
+        {
+            Name = $"Sound {n}", Wave = "Sine", Volume = 0.5, Attack = 0, Decay = 250, Sustain = 0, Release = 60,
+            Table = ["+7", "+4", "+2", "+1", "0"],
+        },
+    };
+
+    /// <summary>A new kit of one sound: the first pad's.</summary>
+    private void InstNewKit_OnClick(object? sender, RoutedEventArgs e)
+    {
+        var first = NewKitSound(1);
+        first.Name = first.Sound.Name = "Kick";
+        first.Short = "BD";
+        first.Note = 36;
+        var kit = InstrumentLibrary.Copy(first.Sound);
+        kit.Name = "Kit " + (_song.Instruments.Count + 1);
+        kit.Kit = [first];
+        _kitSound = 0;
+        AddInstrument(kit);
+        SetStatus("A kit of one sound: + SOUND adds the next pad's, the library (Kits) has ready-made ones");
+    }
+
+    // A kit chosen: the octave 2, so that the note keys play its pads (Z the first, C-2)
+    private void KitOctave()
+    {
+        if (SongInstrument is not { IsKit: true } || Pattern.Octave == 2) return;
+        Pattern.Octave = 2;
+        SetStatus("A kit: Z–M and Q–R play its sounds (the octave set to 2)");
+    }
+
+    // What the pattern shows for a note of a kit: its sound's short name (?? beyond its sounds); null: the note
+    private string? KitLabel(int instrument, int note)
+    {
+        if (note < 0 || instrument < 1 || instrument > _song.Instruments.Count || _song.Instruments[instrument - 1] is not { IsKit: true } kit)
+            return null;
+        var s = note - Kits.FirstNote;
+        return s >= 0 && s < kit.Kit!.Count ? (kit.Kit[s].Short is { Length: > 0 } sh ? sh : $"{s + 1}").PadRight(3)[..3] : "?? ";
+    }
+}

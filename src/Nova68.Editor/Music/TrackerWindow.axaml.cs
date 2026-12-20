@@ -73,6 +73,7 @@ public partial class TrackerWindow : Window
         Pattern.NotePreview += (ch, note) => TryEngine(() => ChiptuneSynth.TrackPreview(_song, Pattern.Instrument, note, ch));
         Pattern.NoteRelease += ChiptuneSynth.TrackPreviewRelease;
         Pattern.MuteChanged += ApplyMutes;
+        Pattern.NoteLabel = KitLabel;
         Pattern.Command += OnPatternCommand;
 
         OrderList.SelectionChanged += (_, _) =>
@@ -87,6 +88,7 @@ public partial class TrackerWindow : Window
         {
             if (_loading || InstrumentList.SelectedIndex < 0) return;
             Pattern.Instrument = InstrumentList.SelectedIndex + 1;
+            KitOctave();
             RefreshInstrumentPanel();
             KeepTypingFocus();
         };
@@ -285,7 +287,7 @@ public partial class TrackerWindow : Window
     {
         bool was = _loading;
         _loading = true;
-        InstrumentList.ItemsSource = _song.Instruments.Select((inst, i) => $"{i + 1:X2} {inst.Name}").ToList();
+        InstrumentList.ItemsSource = _song.Instruments.Select((inst, i) => $"{i + 1:X2} {inst.Name}{(inst.IsKit ? " ▦" : "")}").ToList();
         InstrumentList.SelectedIndex = Pattern.Instrument - 1;
         _loading = was;
     }
@@ -354,8 +356,7 @@ public partial class TrackerWindow : Window
     //  Instrumentpanelen
     // ════════════════════════════════════════════════════════════════
 
-    private TrackerInstrument? CurrentInstrument =>
-        Pattern.Instrument >= 1 && Pattern.Instrument <= _song.Instruments.Count ? _song.Instruments[Pattern.Instrument - 1] : null;
+    // (CurrentInstrument: the instrument chosen, or the sound chosen of a kit; TrackerWindow.Kit.cs)
 
     // The instrument page: a synth's front panel. The sound goes from left to right: the oscillators
     // make it, the filter shapes it, the amp envelope gives it its volume over time, the effects come
@@ -422,6 +423,7 @@ public partial class TrackerWindow : Window
         front.Children.Add(top);
         front.Children.Add(SynthLook.Printed("Play it with the note keys (Z–M, Q–P) or the keyboard at the bottom. Enter (Esc in the table) " +
                                              "leaves a box and goes back to playing. F3 goes back to the pattern.", 10, dim: true));
+        BuildKitPanel(front);
 
         // Enter in a box (Esc in the table, where Enter makes a new line) goes back to playing notes.
         // handledEventsToo: the number box has used Enter to take the typed value by then.
@@ -1076,7 +1078,7 @@ public partial class TrackerWindow : Window
         if (_loading) return;
         var inst = CurrentInstrument;
         if (inst == null) return;
-        PushUndo("inst:" + Pattern.Instrument + ":" + key);
+        PushUndo("inst:" + Pattern.Instrument + ":" + (SongInstrument is { IsKit: true } ? _kitSound + ":" : "") + key);
         change(inst);
         // The notes that sound right now with the instrument change with it
         TryEngine(() => ChiptuneSynth.TrackInstrumentChanged(_song, Pattern.Instrument));
@@ -1477,7 +1479,7 @@ public partial class TrackerWindow : Window
 
     private async void InstClone_OnClick(object? sender, RoutedEventArgs e)
     {
-        var inst = CurrentInstrument;
+        var inst = SongInstrument;                  // (a kit: all of it)
         if (inst == null) return;
         // A copy via JSON, so that lists are not shared
         var json = System.Text.Json.JsonSerializer.Serialize(inst);
@@ -1492,6 +1494,7 @@ public partial class TrackerWindow : Window
         PushUndo();
         _song.Instruments.Add(inst);
         Pattern.Instrument = _song.Instruments.Count;
+        KitOctave();
         RefreshInstrumentList();
         RefreshInstrumentPanel();
         SongChanged();
@@ -1505,7 +1508,7 @@ public partial class TrackerWindow : Window
     private async void InstLibrary_OnClick(object? sender, RoutedEventArgs e)
     {
         if (_library != null) { _library.Activate(); return; }
-        _library = new InstrumentLibraryWindow(() => CurrentInstrument, AddInstrument, ReplaceInstrument, PreviewInstrument);
+        _library = new InstrumentLibraryWindow(() => SongInstrument, AddInstrument, ReplaceInstrument, PreviewInstrument);
         _library.Closed += (_, _) => { _library = null; ChiptuneSynth.TrackPreviewStop(); };
         _library.Show(this);
     }
@@ -1515,7 +1518,18 @@ public partial class TrackerWindow : Window
         int n = Pattern.Instrument;
         if (n < 1 || n > _song.Instruments.Count) { AddInstrument(inst); return; }
         PushUndo();
-        _song.Instruments[n - 1] = inst;
+        if (CurrentKitSound is { } sound && !inst.IsKit)
+        {
+            sound.Sound = inst;                     // (in a kit: the sound of the pad chosen)
+            sound.Name = inst.Name;
+            if (sound.Short.All(char.IsDigit))      // (its short name a pad's number, or none: the new one's)
+                sound.Short = new string(inst.Name.Where(char.IsLetterOrDigit).Take(2).ToArray()).ToUpperInvariant();
+        }
+        else
+        {
+            _song.Instruments[n - 1] = inst;
+            KitOctave();
+        }
         RefreshInstrumentList();
         RefreshInstrumentPanel();
         SongChanged();
@@ -1530,7 +1544,7 @@ public partial class TrackerWindow : Window
         var song = new TrackerSong { Channels = _song.Channels, Speed = _song.Speed, Tempo = _song.Tempo };
         song.Instruments.Add(inst);
         int channel = Pattern.CursorChannel + 1;
-        int note = (Pattern.Octave + 1) * 12;
+        int note = inst.IsKit ? Nova68.Music.Kits.FirstNote : (Pattern.Octave + 1) * 12;     // (a kit: its kick)
         TryEngine(() => ChiptuneSynth.TrackPreview(song, 1, note, channel));
         _previewRelease?.Stop();
         _previewRelease = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(Math.Clamp(inst.Attack + 600, 600, 2500)) };

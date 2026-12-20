@@ -449,6 +449,25 @@ namespace Nova68.Editor.Music
         // A sound effect the workshop made: its numbers, to show them again (null: made otherwise)
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public Nova68.Music.SoundEffect? Effect { get; set; }
+
+        // A drum kit (null: an instrument of its own): up to 16 sounds, note C-2 the first, the note after it the
+        // next … (Nova68.Music.Kits). Its own settings are its first sound's, so that AMOS Like Basic, which plays
+        // no kits, plays that for every note of it.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<TrackerKitSound>? Kit { get; set; }
+
+        [JsonIgnore]
+        public bool IsKit => Kit is { Count: > 0 };
+    }
+
+    // A sound of a drum kit: its name, a short one the pattern shows for its notes (BD, SD, CH …), the note it sounds at,
+    // and the instrument that makes it (synthesized, or a sample)
+    public sealed class TrackerKitSound
+    {
+        public string Name { get; set; } = "";
+        public string Short { get; set; } = "";
+        public int Note { get; set; } = 60;
+        public TrackerInstrument Sound { get; set; } = new();
     }
 
     // A song in YM mode: a maxYMiser song as maxYMiser has it. Channels 1 – 3 are its tracks A – C, played

@@ -50,6 +50,8 @@
                 <MenuItem Header="_Edit instrument" InputGesture="F4" Click="InstrumentTab_OnClick"/>
                 <MenuItem Header="_Add" Click="InstAdd_OnClick"/>
                 <MenuItem Header="_Clone" Click="InstClone_OnClick"/>
+                <MenuItem Header="New _Drum Kit" Click="InstNewKit_OnClick"
+                          ToolTip.Tip="An instrument of up to 16 sounds, a note of it choosing one (C-2 the first) as a drum machine's pads: the library's Kits has ready-made ones"/>
                 <MenuItem Header="_Delete" Click="InstDelete_OnClick"/>
                 <Separator/>
                 <MenuItem Header="_Library..." Click="InstLibrary_OnClick"/>

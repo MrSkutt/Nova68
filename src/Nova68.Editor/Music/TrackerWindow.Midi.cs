@@ -167,20 +167,29 @@ public partial class TrackerWindow
     // A pad struck: its instrument heard at its own note, and in edit mode written in that instrument's channel
     private void PadOn(int pad, int key, int velocity)
     {
-        var instrument = _pads.InstrumentOf(pad);
+        // Pad 1's instrument a kit: the pads its sounds; otherwise each pad an instrument
+        var kit = _pads.FirstInstrument <= _song.Instruments.Count && _song.Instruments[_pads.FirstInstrument - 1].IsKit;
+        var instrument = kit ? _pads.FirstInstrument : _pads.InstrumentOf(pad);
         if (instrument > _song.Instruments.Count)
         {
             SetStatus($"Pad {pad + 1} plays instrument {instrument:X2}: the song has {_song.Instruments.Count}");
             return;
         }
+        if (kit && pad >= _song.Instruments[instrument - 1].Kit!.Count)
+        {
+            SetStatus($"Pad {pad + 1}: the kit has {_song.Instruments[instrument - 1].Kit!.Count} sounds");
+            return;
+        }
         if (_padNotes.ContainsKey(key)) return;
-        var note = DrumPads.KitNote(_song, instrument, (Pattern.Octave + 1) * 12);
+        var note = kit ? Nova68.Music.Kits.FirstNote + pad : DrumPads.KitNote(_song, instrument, (Pattern.Octave + 1) * 12);
         var volume = _midiVelocity ? Math.Clamp((velocity * 64 + 63) / 127, 1, 64) : -1;
         _padNotes[key] = note;
         TryEngine(() => ChiptuneSynth.TrackLiveNote(_song, instrument, note, volume, PadVoice + key));
         if (!Pattern.EditMode || InstrumentPage.IsVisible || ChiptuneSynth.CountingIn) return;
-        var place = _midiWriting.PadPress(Environment.TickCount64, Pattern.CursorRow, Pattern.CursorChannel, Pattern.PlayRow,
-            _song.Channels, c => Pattern.ChannelOf(c, instrument), c => Pattern.ChannelFreeFor(c, instrument));
+        // each sound its channel: an instrument's, or of a kit its sound's (then the first empty one)
+        var place = _midiWriting.PadPress(Environment.TickCount64, Pattern.CursorRow, Pattern.CursorChannel, Pattern.PlayRow, _song.Channels,
+            c => kit ? Pattern.ChannelOf(c, instrument, note) : Pattern.ChannelOf(c, instrument),
+            c => kit ? Pattern.ChannelEmpty(c) : Pattern.ChannelFreeFor(c, instrument));
         if (place.Channel < 0)
         {
             SetStatus($"No channel left for pad {pad + 1} ({_song.Instruments[instrument - 1].Name}): one empty to the right of the cursor, or its own");
@@ -209,7 +218,9 @@ public partial class TrackerWindow
 
     private string DescribePads() =>
         $"{TrackerCell.NoteName(_pads.First)} – {TrackerCell.NoteName(_pads.First + DrumPads.Count - 1)} on {_pads.Port} play " +
-        $"instruments {_pads.FirstInstrument:X2} – {_pads.FirstInstrument + DrumPads.Count - 1:X2}";
+        (_pads.FirstInstrument <= _song.Instruments.Count && _song.Instruments[_pads.FirstInstrument - 1] is { IsKit: true } kit
+            ? $"the kit {_pads.FirstInstrument:X2} {kit.Name}"
+            : $"instruments {_pads.FirstInstrument:X2} – {_pads.FirstInstrument + DrumPads.Count - 1:X2}");
 
     private void MenuMidiPadsOn_OnClick(object? sender, RoutedEventArgs e)
     {

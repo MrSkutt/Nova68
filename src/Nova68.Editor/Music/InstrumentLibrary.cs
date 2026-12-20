@@ -8,14 +8,15 @@ namespace Nova68.Editor.Music;
 
 // The tracker's instrument library: Sound/Instruments/<Category>/<Name>.amosinst, one instrument per
 // file as JSON (the same as in a song). The folders are the categories; a new folder is a new one.
-// The ready-made instruments are written by Tools/build_instruments.py.
+// The ready-made instruments are written by Tools/build_instruments.py (AMOS Like Basic's), the kits by
+// tools/assets/instruments/make_kits.py.
 public static class InstrumentLibrary
 {
     public const string Extension = ".amosinst";
 
     // The categories in the order a synth lists them; others (your own) come after, A – Z
     private static readonly string[] Order =
-        { "Bass", "Lead", "Pad", "Keys", "Pluck", "Brass & Strings", "Chip", "Drums", "Percussion", "Samples", "FX" };
+        { "Bass", "Lead", "Pad", "Keys", "Pluck", "Brass & Strings", "Chip", "Kits", "Drums", "Percussion", "Samples", "FX" };
 
     private static readonly JsonSerializerOptions Json = new()
     {

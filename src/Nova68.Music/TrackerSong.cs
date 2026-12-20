@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Nova68.Music;
 
@@ -248,6 +249,21 @@ public sealed class TrackerInstrument
     public TrackerLfo? Lfo2 { get; set; } = new();
     public List<string>? Table { get; set; } = [];
     public int TableLoop { get; set; } = -1;
+
+    /// <summary>A drum kit's sounds (null: an instrument of its own, as AMOS Like Basic's are): a note of the song
+    /// chooses one (<see cref="Kits"/>).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<TrackerKitSound>? Kit { get; set; }
+}
+
+/// <summary>A sound of a drum kit: its name, a short one for the pattern (BD, SD …), the note it sounds at and the
+/// instrument that makes it (synthesized, or a sample).</summary>
+public sealed class TrackerKitSound
+{
+    public string Name { get; set; } = "";
+    public string Short { get; set; } = "";
+    public int Note { get; set; } = 60;
+    public TrackerInstrument Sound { get; set; } = new();
 }
 
 public sealed class TrackerEnvelopePoint

@@ -1,0 +1,318 @@
+{
+  "Name": "Analog",
+  "Wave": "Triangle",
+  "Volume": 0.6,
+  "Attack": 0,
+  "Decay": 260,
+  "Sustain": 0,
+  "Release": 65,
+  "Table": [
+    "+7",
+    "+4",
+    "+2",
+    "+1",
+    "0"
+  ],
+  "Kit": [
+    {
+      "Name": "Kick",
+      "Short": "BD",
+      "Note": 40,
+      "Sound": {
+        "Name": "Kick",
+        "Wave": "Triangle",
+        "Volume": 0.6,
+        "Attack": 0,
+        "Decay": 260,
+        "Sustain": 0,
+        "Release": 65,
+        "Table": [
+          "+7",
+          "+4",
+          "+2",
+          "+1",
+          "0"
+        ]
+      }
+    },
+    {
+      "Name": "Rim",
+      "Short": "RS",
+      "Note": 81,
+      "Sound": {
+        "Name": "Rim",
+        "Wave": "Square",
+        "Volume": 0.22,
+        "Attack": 0,
+        "Decay": 30,
+        "Sustain": 0,
+        "Release": 20,
+        "Filter": "Band",
+        "Cutoff": 2500,
+        "Resonance": 50
+      }
+    },
+    {
+      "Name": "Snare",
+      "Short": "SD",
+      "Note": 70,
+      "Sound": {
+        "Name": "Snare",
+        "Wave": "Noise",
+        "Volume": 0.3,
+        "Attack": 0,
+        "Decay": 180,
+        "Sustain": 0,
+        "Release": 45,
+        "Filter": "Band",
+        "Cutoff": 2000,
+        "Osc2Wave": "Triangle",
+        "Osc2Semitones": -19,
+        "Osc2Mix": 35
+      }
+    },
+    {
+      "Name": "Brush",
+      "Short": "CP",
+      "Note": 76,
+      "Sound": {
+        "Name": "Brush",
+        "Wave": "Noise",
+        "Volume": 0.22,
+        "Attack": 25,
+        "Decay": 300,
+        "Sustain": 0,
+        "Release": 75,
+        "Filter": "Band",
+        "Cutoff": 3000
+      }
+    },
+    {
+      "Name": "Guiro",
+      "Short": "S2",
+      "Note": 80,
+      "Sound": {
+        "Name": "Guiro",
+        "Wave": "Noise",
+        "Volume": 0.2,
+        "Attack": 0,
+        "Decay": 260,
+        "Sustain": 0,
+        "Release": 65,
+        "Filter": "Band",
+        "Cutoff": 2600,
+        "Resonance": 55,
+        "Table": [
+          "NOISE +7",
+          "0",
+          "+7",
+          "0",
+          "+7",
+          "0",
+          "+7",
+          "0"
+        ]
+      }
+    },
+    {
+      "Name": "Low Bongo",
+      "Short": "LT",
+      "Note": 57,
+      "Sound": {
+        "Name": "Low Bongo",
+        "Wave": "Sine",
+        "Volume": 0.45,
+        "Attack": 0,
+        "Decay": 180,
+        "Sustain": 0,
+        "Release": 45,
+        "Table": [
+          "+3",
+          "+2",
+          "+1",
+          "0"
+        ]
+      }
+    },
+    {
+      "Name": "Hat",
+      "Short": "CH",
+      "Note": 100,
+      "Sound": {
+        "Name": "Hat",
+        "Wave": "Noise",
+        "Volume": 0.16,
+        "Attack": 0,
+        "Decay": 40,
+        "Sustain": 0,
+        "Release": 20,
+        "Filter": "Band",
+        "Cutoff": 9000,
+        "Resonance": 30
+      }
+    },
+    {
+      "Name": "High Bongo",
+      "Short": "FT",
+      "Note": 64,
+      "Sound": {
+        "Name": "High Bongo",
+        "Wave": "Sine",
+        "Volume": 0.42,
+        "Attack": 0,
+        "Decay": 150,
+        "Sustain": 0,
+        "Release": 37,
+        "Table": [
+          "+3",
+          "+2",
+          "+1",
+          "0"
+        ]
+      }
+    },
+    {
+      "Name": "Shaker",
+      "Short": "PH",
+      "Note": 104,
+      "Sound": {
+        "Name": "Shaker",
+        "Wave": "Noise",
+        "Volume": 0.15,
+        "Attack": 15,
+        "Decay": 70,
+        "Sustain": 0,
+        "Release": 20,
+        "Filter": "High",
+        "Cutoff": 8500
+      }
+    },
+    {
+      "Name": "Low Conga",
+      "Short": "MT",
+      "Note": 55,
+      "Sound": {
+        "Name": "Low Conga",
+        "Wave": "Triangle",
+        "Volume": 0.45,
+        "Attack": 0,
+        "Decay": 220,
+        "Sustain": 0,
+        "Release": 55,
+        "Table": [
+          "+2",
+          "+1",
+          "0"
+        ]
+      }
+    },
+    {
+      "Name": "Tambourine",
+      "Short": "OH",
+      "Note": 100,
+      "Sound": {
+        "Name": "Tambourine",
+        "Wave": "Noise",
+        "Volume": 0.15,
+        "Attack": 0,
+        "Decay": 220,
+        "Sustain": 0,
+        "Release": 55,
+        "Filter": "High",
+        "Cutoff": 6000,
+        "Osc2Wave": "Square",
+        "Osc2Semitones": 12,
+        "Osc2Mix": 25,
+        "Osc2Mode": "Ring"
+      }
+    },
+    {
+      "Name": "High Conga",
+      "Short": "LM",
+      "Note": 62,
+      "Sound": {
+        "Name": "High Conga",
+        "Wave": "Triangle",
+        "Volume": 0.42,
+        "Attack": 0,
+        "Decay": 200,
+        "Sustain": 0,
+        "Release": 50,
+        "Table": [
+          "+2",
+          "+1",
+          "0"
+        ]
+      }
+    },
+    {
+      "Name": "Wood Block",
+      "Short": "HM",
+      "Note": 88,
+      "Sound": {
+        "Name": "Wood Block",
+        "Wave": "Sine",
+        "Volume": 0.36,
+        "Attack": 0,
+        "Decay": 70,
+        "Sustain": 0,
+        "Release": 20,
+        "Table": [
+          "+12",
+          "0"
+        ]
+      }
+    },
+    {
+      "Name": "Cymbal",
+      "Short": "CY",
+      "Note": 94,
+      "Sound": {
+        "Name": "Cymbal",
+        "Wave": "Noise",
+        "Volume": 0.15,
+        "Attack": 0,
+        "Decay": 1100,
+        "Sustain": 0,
+        "Release": 500,
+        "Filter": "High",
+        "Cutoff": 5000
+      }
+    },
+    {
+      "Name": "Cowbell",
+      "Short": "HT",
+      "Note": 69,
+      "Sound": {
+        "Name": "Cowbell",
+        "Wave": "Square",
+        "Volume": 0.14,
+        "Attack": 0,
+        "Decay": 220,
+        "Sustain": 0,
+        "Release": 55,
+        "Osc2Wave": "Square",
+        "Osc2Semitones": 7,
+        "Osc2Detune": 12,
+        "Osc2Mix": 50,
+        "Filter": "Band",
+        "Cutoff": 1100,
+        "Resonance": 35
+      }
+    },
+    {
+      "Name": "Claves",
+      "Short": "RD",
+      "Note": 96,
+      "Sound": {
+        "Name": "Claves",
+        "Wave": "Sine",
+        "Volume": 0.34,
+        "Attack": 0,
+        "Decay": 50,
+        "Sustain": 0,
+        "Release": 20
+      }
+    }
+  ]
+}

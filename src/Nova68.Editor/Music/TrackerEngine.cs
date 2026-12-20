@@ -584,23 +584,29 @@ public sealed class TrackerEngine : IDisposable
     // −1 the instrument's own); false for one of samples, which live in the song
     private bool KeyOn(int voice, TrackerSong song, string? path, int instrument, int note, int volume)
     {
-        var keyed = new Keyed(song, path, instrument, volume, _frame);
-        if (!SetVoice(voice, keyed)) return false;
+        var keyed = new Keyed(song, path, instrument, volume, _frame, note);
+        if (!SetVoice(voice, keyed, out var pitch)) return false;
         _keyed[voice] = keyed;
         var at = (uint)voice * Audio.VoiceStride;
-        _machine.Audio.Write(at + Audio.VPitch, (uint)note << 16, 4);
+        _machine.Audio.Write(at + Audio.VPitch, (uint)pitch << 16, 4);
         _machine.Audio.Write(at + Audio.VCmd, Audio.CmdKeyOn, 4);
         return true;
     }
 
-    private sealed record Keyed(TrackerSong Song, string? Path, int Instrument, int Volume, long Since);
+    private sealed record Keyed(TrackerSong Song, string? Path, int Instrument, int Volume, long Since, int Note);
     private readonly Dictionary<int, Keyed> _keyed = [];                // the voices KeyOn played a note on: with what
 
     // The instrument's registers on the voice, its volume and pan; false for one of samples
-    private bool SetVoice(int voice, Keyed k)
+    private bool SetVoice(int voice, Keyed k) => SetVoice(voice, k, out _);
+
+    // … and the note it sounds at: a drum kit's note its sound's (none for a note outside its sounds: false)
+    private bool SetVoice(int voice, Keyed k, out int pitch)
     {
-        var compiled = Nova68.Music.InstrumentCompiler.Compile(ToMusic(k.Song).Instruments[k.Instrument - 1], k.Instrument,
-            Samples(k.Path));
+        pitch = k.Note;
+        if (Nova68.Music.Kits.Sound(ToMusic(k.Song), k.Instrument, k.Note) is not { } found) return false;
+        var (sound, note) = found;
+        pitch = note;
+        var compiled = Nova68.Music.InstrumentCompiler.Compile(sound, k.Instrument, Samples(k.Path));
         if ((compiled.Flags & Nova68.Music.CompiledInstrument.FlagSample) != 0) return false;
         var at = (uint)voice * Audio.VoiceStride;
         for (var i = 0; i < compiled.Registers.Length; i++)

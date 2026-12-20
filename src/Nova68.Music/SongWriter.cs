@@ -25,6 +25,7 @@ public static class SongWriter
     {
         if (song.IsYm)
             throw new NotSupportedException("YM songs are played by the Atari ST's YM2149 sound chip, which Nova 68 does not have.");
+        song = Kits.Expand(song);                           // (a drum kit's sounds: instruments of their own)
 
         var missing = new HashSet<string>();
         var instruments = song.Instruments.Select((inst, i) => InstrumentCompiler.Compile(inst, i + 1, path =>

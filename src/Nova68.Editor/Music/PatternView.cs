@@ -39,6 +39,9 @@ public class PatternView : Control
     public int Octave { get; set; } = 4;
     public int EditStep { get; set; } = 1;
     public int Instrument { get; set; } = 1;   // the instrument new notes get
+
+    /// <summary>What a cell's note shows instead of its name (a drum kit's: its sound's short name), or null.</summary>
+    public Func<int, int, string?>? NoteLabel { get; set; }
     public bool EditMode { get; set; }   // off when the tracker opens: the keys play without writing
     public int PlayRow { get; set; } = -1;     // the row being played, -1 = none
     public bool[] Muted { get; } = new bool[TrackerSong.MaxChannels];
@@ -321,7 +324,7 @@ public class PatternView : Control
 
                 var cell = CellAt(r, c);
                 bool muted = Muted[c];
-                string note = TrackerCell.NoteName(cell.Note);
+                string note = NoteLabel?.Invoke(cell.Instrument, cell.Note) ?? TrackerCell.NoteName(cell.Note);   // (a kit's: its sound's)
                 string inst = cell.Instrument == 0 ? ".." : cell.Instrument.ToString("X2", CultureInfo.InvariantCulture);
                 string eff = cell.Effect == '\0' ? "..." : cell.Effect + cell.Param.ToString("X2", CultureInfo.InvariantCulture);
                 bool chained = ghost && c == 3 && cell.Note >= 0 && (cell.Effect == 'Q' || cell.Effect2 == 'Q');
@@ -766,6 +769,30 @@ public class PatternView : Control
         if (channel < 0 || channel >= ChannelCount || PatternOf(channel) is not { } p) return false;
         for (var r = 0; r < p.Rows; r++)
             if (p[r, channel].Instrument is var i && i > 0 && i != instrument) return false;
+        return true;
+    }
+
+    /// <summary>Whether <paramref name="channel"/> is a drum kit's sound's: in the pattern shown its notes are all
+    /// instrument <paramref name="instrument"/>'s <paramref name="note"/> (a pad of a kit goes to its sound's channel).</summary>
+    public bool ChannelOf(int channel, int instrument, int note)
+    {
+        if (channel < 0 || channel >= ChannelCount || PatternOf(channel) is not { } p) return false;
+        var some = false;
+        for (var r = 0; r < p.Rows; r++)
+            if (p[r, channel] is { Instrument: > 0 } cell)
+            {
+                if (cell.Instrument != instrument || cell.Note >= 0 && cell.Note != note) return false;
+                some |= cell.Note == note;
+            }
+        return some;
+    }
+
+    /// <summary>Whether <paramref name="channel"/> has nothing of any instrument in the pattern shown.</summary>
+    public bool ChannelEmpty(int channel)
+    {
+        if (channel < 0 || channel >= ChannelCount || PatternOf(channel) is not { } p) return false;
+        for (var r = 0; r < p.Rows; r++)
+            if (p[r, channel].Instrument > 0) return false;
         return true;
     }
 
