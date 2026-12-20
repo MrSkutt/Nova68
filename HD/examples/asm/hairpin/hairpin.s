@@ -11,10 +11,14 @@
 ;   over them         tile layer 0: a bridge, the trees' crowns and their shadows (the cars go under them)
 ;   the HUD           sprites, priority 3: the lap, the place, the time, the start's lights and a map
 ;
+; Two can race, on a screen split in two: the line list scrolls the layers to the second player's camera at
+; the bar between the halves and moves the cars there to where it sees them (build_split).
+;
 ; The arrow keys (or a controller) steer, Up or Z is the gas, Down or X the brake (backing up when
-; stopped), Esc gives up the race. A controller's left stick steers as far as it is pushed, and its
-; triggers are the gas (right) and the brake (left) as far as they are pressed. On the title, Left and Right choose the track, Space, Return or Z
-; starts the race.
+; stopped), Esc gives up the race; the second player W, A, S and D, or a second controller. A controller's
+; left stick steers as far as it is pushed, and its triggers are the gas (right) and the brake (left) as far
+; as they are pressed. On the title, Left and Right choose the track, Up and Down one player or two, Space,
+; Return or Z starts the race.
 ;
 ; A car's speed is kept along the way it faces and across it: the gas and the brake work along it, and
 ; across it the tyres take the slide away a little each frame (less on grass and sand), so a car turned
@@ -57,7 +61,20 @@ CR_LAPAT        equ     52              ; L  when its lap began (race frames)
 CR_BEST         equ     56              ; L  its best lap, frames (0 = none yet)
 CR_TIME         equ     60              ; L  when it finished
 CR_PUFF         equ     64              ; W  frames to its next puff of smoke
-CR_SIZE         equ     68
+CR_HUMAN        equ     68              ; W  whose it is: 1 or 2 a player's, 0 the computer's
+CR_SIZE         equ     72
+
+; a player's view of the track: the whole screen, or with two players a half each
+VW_CAR          equ     0               ; L  the car it follows
+VW_CAMX         equ     4               ; L  where it looks from, 1/256 pixels
+VW_CAMY         equ     8               ; L
+VW_TOP          equ     12              ; W  its first line on the screen
+VW_H            equ     14              ; W  its lines
+VW_MSG          equ     16              ; L  a message in its middle …
+VW_MSGT         equ     20              ; W  … for so many frames more
+VW_SIZE         equ     24
+SPLIT           equ     119             ; two players (320 × 240): the bar between the halves, two lines
+HALF            equ     119             ; each half's lines
 
 ; a track, in the table of tracks
 TK_MAP          equ     0               ; L  the ground's map …
@@ -110,10 +127,11 @@ SPR_CAR         equ     36              ; the cars
 SPR_LIGHT       equ     40              ; the start's three lights, priority 3
 SPR_MAP         equ     44              ; the minimap …
 SPR_DOT         equ     45              ; … and the cars on it
-SPR_PANEL       equ     49              ; four dark panels behind words
-SPR_TITLE       equ     53              ; the title's big letters
-SPR_TEXT        equ     60              ; the little letters
-SPR_END         equ     256
+SPR_PANEL       equ     49              ; eight dark panels behind words
+SPR_TITLE       equ     57              ; the title's big letters
+SPR_TEXT        equ     64              ; the little letters
+SPR_END         equ     255
+SPR_DIVIDER     equ     255             ; two players: the bar between the halves
 
 PRIO2           equ     SPR_ON|(2<<SPR_PRIO)
 PRIO3           equ     SPR_ON|(3<<SPR_PRIO)
@@ -125,6 +143,8 @@ IN_GAS          equ     2
 IN_BRAKE        equ     3
 IN_FIRE         equ     4
 IN_ESC          equ     5
+IN_UP           equ     6
+IN_DOWN         equ     7
 
 ; the game's states
 ST_TITLE        equ     0               ; the cars race by themselves; choose a track
@@ -135,7 +155,8 @@ ST_RESULTS      equ     4
 
 V_ENGINE        equ     20              ; your engine
 V_SKID          equ     21              ; your tyres sliding
-V_OTHERS        equ     22              ; the nearest other car's engine
+V_OTHERS        equ     22              ; the nearest other car's engine (two players: the second's)
+V_SKID2         equ     23              ; two players: the second's tyres
 
         text
 start:  lea     VID,a5
@@ -151,6 +172,7 @@ start:  lea     VID,a5
         bsr     init_sound
         move.l  #$1986,seed
         clr.w   track_no
+        move.w  #1,players
 
 ; ════════════════════════════════════════════════════════════════════════
 ; The title: the four cars race by themselves on the track chosen
@@ -158,6 +180,8 @@ start:  lea     VID,a5
 
 title:  move.w  #ST_TITLE,state
         bsr     clear_sprites
+        moveq   #1,d0
+        bsr     set_screen
         move.w  track_no,d0
         bsr     load_track
         bsr     grid_cars
@@ -181,7 +205,16 @@ title:  move.w  #ST_TITLE,state
         bsr     sfx
         bra     title
 .noright:
-        btst    #IN_FIRE,joy_new
+        move.b  joy_new,d0                      ; up or down: one player or two
+        and.b   #(1<<IN_UP)|(1<<IN_DOWN),d0
+        beq.s   .same
+        moveq   #3,d0
+        sub.w   players,d0
+        move.w  d0,players
+        moveq   #6,d0
+        bsr     sfx
+        bsr     grid_cars
+.same:  btst    #IN_FIRE,joy_new
         bne     race
         lea     cars,a0
         moveq   #NCARS-1,d7
@@ -191,7 +224,7 @@ title:  move.w  #ST_TITLE,state
         bsr     move_cars
         bsr     draw_world
         bsr     title_text
-        bra.s   .loop
+        bra     .loop
 
 title_text:
         movem.l d0-d7/a0-a2,-(sp)
@@ -242,8 +275,8 @@ title_text:
         moveq   #1,d2
         bsr     text_centred
         moveq   #0,d0                           ; the words over dark panels
-        move.l  #((SW/2-70)<<16)|66,d1
-        move.l  #(140<<16)|28,d2
+        move.l  #((SW/2-80)<<16)|66,d1
+        move.l  #(160<<16)|42,d2
         bsr     panel
         moveq   #1,d0
         move.l  #(20<<16)|130,d1
@@ -251,6 +284,14 @@ title_text:
         bsr     panel
         lea     txt_track(pc),a0
         move.l  #(SW/2)<<16|70,d1
+        moveq   #0,d2
+        bsr     text_centred
+        lea     txt_one(pc),a0                  ; one player or two
+        cmp.w   #2,players
+        bne.s   .players
+        lea     txt_two(pc),a0
+.players:
+        move.l  #(SW/2)<<16|96,d1
         moveq   #0,d2
         bsr     text_centred
         move.w  title_t,d0
@@ -270,11 +311,11 @@ title_text:
 ; ════════════════════════════════════════════════════════════════════════
 ; A race
 ; ════════════════════════════════════════════════════════════════════════
-
 race:   bsr     clear_sprites
+        move.w  players,d0
+        bsr     set_screen
         bsr     grid_cars
         clr.l   race_t
-        clr.w   msg_t
         clr.w   places_done
         move.w  #ST_COUNT,state
         clr.w   count_t
@@ -282,9 +323,14 @@ race:   bsr     clear_sprites
 .count: bsr     next_frame
         btst    #IN_ESC,joy_new
         bne     title
+        lea     cars,a0                         ; held at the line: only the players' engines rev
+        moveq   #NCARS-1,d7
+.held:  tst.w   CR_HUMAN(a0)
+        beq.s   .ai0
         bsr     player_controls
-        lea     cars,a0                         ; held at the line: only your engine revs
         clr.w   CR_STEER(a0)
+.ai0:   lea     CR_SIZE(a0),a0
+        dbf     d7,.held
         move.w  count_t,d0
         ext.l   d0
         divu.w  #60,d0
@@ -316,38 +362,39 @@ race:   bsr     clear_sprites
         addq.l  #1,race_t
         cmp.w   #ST_RESULTS,state
         beq     results
-        lea     cars,a0
-        cmp.w   #ST_FINISH,state
-        beq.s   .auto
+        lea     cars,a0                         ; the players drive theirs, the computer the rest (and
+        moveq   #NCARS-1,d7                     ; a player's once over the line)
+.drive: tst.w   CR_HUMAN(a0)
+        beq.s   .ai
+        tst.w   CR_DONE(a0)
+        bne.s   .ai
         bsr     player_controls
-        bra.s   .others
-.auto:  bsr     ai_drive                        ; over the line: the computer takes your car round
-.others:
-        lea     CR_SIZE(a0),a0
-        moveq   #NCARS-2,d7
+        bra.s   .driven
 .ai:    bsr     ai_drive
+.driven:
         lea     CR_SIZE(a0),a0
-        dbf     d7,.ai
+        dbf     d7,.drive
         bsr     move_cars
         bsr     check_finish
         bsr     draw_world
         bsr     race_text
         bra.s   .racing
 
-; Your car over the line: the others finish too (or 8 seconds pass), then the results
+; Every player over the line: the others finish too (or 8 seconds pass), then the results
 check_finish:
         movem.l d0/a0,-(sp)
-        lea     cars,a0
         cmp.w   #ST_RACE,state
         bne.s   .after
+        lea     cars,a0
+        moveq   #NCARS-1,d0
+.each:  tst.w   CR_HUMAN(a0)
+        beq.s   .next
         tst.w   CR_DONE(a0)
-        beq.s   .done
+        beq.s   .done                           ; (a player still racing)
+.next:  lea     CR_SIZE(a0),a0
+        dbf     d0,.each
         move.w  #ST_FINISH,state
         move.w  #8*60,finish_t
-        moveq   #5,d0
-        bsr     sfx
-        lea     txt_finished(pc),a0
-        bsr     message
         bra.s   .done
 .after: cmp.w   #ST_FINISH,state
         bne.s   .done
@@ -367,6 +414,8 @@ check_finish:
 results:
         bsr     clear_sprites
         bsr     quiet
+        moveq   #1,d0                           ; (the whole screen again)
+        bsr     set_screen
 .loop:  bsr     next_frame
         lea     cars,a0
         moveq   #NCARS-1,d7
@@ -383,6 +432,46 @@ results:
         blo     title
         clr.w   track_no
         bra     title
+
+; D0 = 1: one view, the whole of a 320 × 180 screen; 2: two, a half each of a 320 × 240 one, the line list
+; splitting it (build_split) with a bar between them
+set_screen:
+        movem.l d0/a0/a5,-(sp)
+        lea     VID,a5
+        move.w  d0,views_on
+        lea     views,a0
+        move.l  #cars,VW_CAR(a0)
+        clr.w   VW_TOP(a0)
+        clr.w   VW_MSGT(a0)
+        clr.w   VW_SIZE+VW_MSGT(a0)
+        cmp.w   #2,d0
+        beq.s   .two
+        clr.w   VID_MODE(a5)
+        move.w  #SH,scr_h
+        move.w  #SH,VW_H(a0)
+        clr.w   VID_CTRL(a5)
+        clr.w   VID_SPRITE+(SPR_DIVIDER*VID_SPRITE_SIZE)+SPR_CTRL(a5)
+        bra.s   .done
+.two:   move.w  #4,VID_MODE(a5)                 ; 320 × 240
+        move.w  #240,scr_h
+        move.w  #HALF,VW_H(a0)
+        lea     VW_SIZE(a0),a0
+        move.l  #cars+CR_SIZE,VW_CAR(a0)
+        move.w  #SPLIT+2,VW_TOP(a0)
+        move.w  #HALF,VW_H(a0)
+        move.w  #COP_END,split
+        move.l  #split,VID_COPPER(a5)
+        move.w  #VID_CTRL_COPPER,VID_CTRL(a5)
+        lea     VID_SPRITE+(SPR_DIVIDER*VID_SPRITE_SIZE)(a5),a0
+        move.l  #sprites+S_BAR,SPR_IMAGE(a0)
+        move.l  #(S_BAR_W<<16)|S_BAR_H,SPR_W(a0)
+        move.l  #(SW/8)<<16,SPR_SCALEX(a0)      ; across the screen …
+        move.l  #$4000,SPR_SCALEY(a0)           ; … two lines high
+        move.l  #((SW/2)-4)<<16,SPR_X(a0)
+        move.l  #(SPLIT+1-4)<<16,SPR_Y(a0)
+        move.w  #PRIO3,SPR_CTRL(a0)
+.done:  movem.l (sp)+,d0/a0/a5
+        rts
 
 ; ════════════════════════════════════════════════════════════════════════
 ; The track
@@ -434,7 +523,7 @@ load_track:
 
 ; The cars on the grid, still, before the line; you in the second row
 grid_cars:
-        movem.l d0-d7/a0-a2,-(sp)
+        movem.l d0-d7/a0-a3,-(sp)
         lea     cars,a0
         move.w  #NCARS*CR_SIZE/2-1,d0
 .clear: clr.w   (a0)+
@@ -443,7 +532,10 @@ grid_cars:
         move.l  track,a1
         move.l  TK_GRID(a1),a1
         lea     grid_order(pc),a2
-        moveq   #0,d7
+        cmp.w   #2,players
+        bne.s   .order
+        lea     grid_order2(pc),a2
+.order: moveq   #0,d7
 .car:   moveq   #0,d0
         move.b  (a2,d7.w),d0
         lsl.w   #3,d0                           ; 8 bytes a place
@@ -461,7 +553,8 @@ grid_cars:
         move.w  #1,CR_HALF(a0)                  ; the line ahead begins lap 1
         move.w  d7,d0
         add.w   d0,d0
-        move.w  skills(pc,d0.w),CR_SKILL(a0)
+        lea     skills(pc),a3
+        move.w  (a3,d0.w),CR_SKILL(a0)
         move.w  d7,d0
         addq.w  #1,d0
         move.w  d0,CR_PLACE(a0)
@@ -473,13 +566,19 @@ grid_cars:
         addq.w  #1,d7
         cmp.w   #NCARS,d7
         blo.s   .car
-        movem.l (sp)+,d0-d7/a0-a2
+        move.w  #1,cars+CR_HUMAN                ; the first car yours, the second the second player's
+        cmp.w   #2,players
+        bne.s   .one
+        move.w  #2,cars+CR_SIZE+CR_HUMAN
+.one:   movem.l (sp)+,d0-d7/a0-a3
         rts
 
 ; the computer's cars, how fast (256ths of what the way allows; yours is not used)
 skills: dc.w    256,250,262,244
 grid_order:
         dc.b    2,0,1,3                         ; you in the second row, the others round you
+grid_order2:
+        dc.b    2,3,0,1                         ; two players: the second row theirs
         even
 
 ; The point of the way nearest the car in A0, looked for all round (at the start)
@@ -520,14 +619,17 @@ nearest_way:
 ; The drivers
 ; ════════════════════════════════════════════════════════════════════════
 
-; Your car, from the controls
+; A player's car (A0), from their controls: the first's or the second's
 player_controls:
-        movem.l d0/a0,-(sp)
-        lea     cars,a0
+        cmp.w   #2,CR_HUMAN(a0)
+        beq.s   .two
         move.b  gas_in+1,CR_GAS(a0)             ; (0–255: a trigger's as far as it is pressed)
         move.b  brake_in+1,CR_BRAKE(a0)
         move.w  steer_in,CR_STEER(a0)
-        movem.l (sp)+,d0/a0
+        rts
+.two:   move.b  gas2+1,CR_GAS(a0)
+        move.b  brake2+1,CR_BRAKE(a0)
+        move.w  steer2,CR_STEER(a0)
         rts
 
 ; The computer drives the car in A0: it aims a little way ahead along the way (at its lane across the
@@ -630,17 +732,22 @@ ai_drive:
 .done:  movem.l (sp)+,d0-d7/a1
         rts
 
-; D2 = the car's skill → D2 changed by how far it is behind or ahead of you (in points of the way)
+; D2 = the car's skill → D2 changed by how far it is behind or ahead of the players' first (in points of the way)
 catch_up:
         movem.l d0-d1/a1,-(sp)
         lea     cars,a1
         bsr     progress_of                     ; (A1) → D0
         move.l  d0,d1
-        move.l  a1,-(sp)
-        move.l  a0,a1
+        cmp.w   #2,players
+        bne.s   .one
+        lea     cars+CR_SIZE,a1
         bsr     progress_of
-        move.l  (sp)+,a1
-        sub.l   d0,d1                           ; how far you are ahead of it
+        cmp.l   d1,d0
+        ble.s   .one
+        move.l  d0,d1
+.one:   move.l  a0,a1
+        bsr     progress_of
+        sub.l   d0,d1                           ; how far the players are ahead of it
         add.l   d1,d1
         cmp.l   #24,d1
         ble.s   .most
@@ -879,8 +986,10 @@ surfaces:
 ; D1 = the speed into the wall: a thud if it is yours and hard enough
 wall_hit:
         movem.l d0-d1,-(sp)
-        cmp.l   #cars,a0
-        bne.s   .done
+        tst.w   CR_HUMAN(a0)
+        beq.s   .done
+        cmp.w   #ST_RACE,state
+        blo.s   .done
         tst.l   d1
         bpl.s   .abs
         neg.l   d1
@@ -1077,11 +1186,16 @@ collide_cars:
         fmove.l fp5,d0
         add.l   d0,CR_VY(a0)
         sub.l   d0,CR_VY(a1)
-        fmove.l fp4,d0                          ; a bump of yours, heard
+        fmove.l fp4,d0                          ; a bump of a player's, heard
         cmp.l   #-70,d0
         bgt     .inner
-        tst.w   d6
-        bne     .inner
+        cmp.w   #ST_RACE,state
+        blo     .inner
+        tst.w   CR_HUMAN(a0)
+        bne.s   .theirs
+        tst.w   CR_HUMAN(a1)
+        beq     .inner
+.theirs:
         tst.w   CR_HIT(a0)
         bne     .inner
         move.w  #12,CR_HIT(a0)
@@ -1201,19 +1315,22 @@ crossed_line:
         addq.w  #1,places_done                  ; over the line for the last time
         move.w  places_done,CR_DONE(a0)
         move.l  race_t,CR_TIME(a0)
+        tst.w   CR_HUMAN(a0)                    ; a player's: the finish told and heard
+        beq.s   .done
+        lea     txt_finished(pc),a1
+        bsr     message_car
+        moveq   #5,d0
+        bsr     sfx
         bra.s   .done
-.going: cmp.l   #cars,a0                        ; yours: the lap told
-        bne.s   .done
+.going: tst.w   CR_HUMAN(a0)                    ; a player's: the lap told
+        beq.s   .done
         cmp.w   #2,CR_LAP(a0)
         blo.s   .done
         lea     txt_lap2(pc),a1
         cmp.w   #LAPS,CR_LAP(a0)
         blo.s   .say
         lea     txt_final(pc),a1
-.say:   move.l  a0,-(sp)
-        move.l  a1,a0
-        bsr     message
-        move.l  (sp)+,a0
+.say:   bsr     message_car
         moveq   #4,d0
         bsr     sfx
 .done:  movem.l (sp)+,d0/a1
@@ -1333,30 +1450,45 @@ update_puffs:
 ; Drawing
 ; ════════════════════════════════════════════════════════════════════════
 
-; The camera after your car (in the title the first car), ahead of it the way it goes
+; Each view's camera after its car (in the title the first car), ahead of it the way it goes, easing there;
+; the first's also in camx, camy
 update_camera:
-        movem.l d0-d1/a0,-(sp)
-        bsr.s   camera_aim
-        sub.l   camx,d0
+        movem.l d0-d2/a1,-(sp)
+        lea     views,a1
+        move.w  views_on,d2
+        subq.w  #1,d2
+.view:  bsr.s   camera_aim
+        sub.l   VW_CAMX(a1),d0
         asr.l   #3,d0
-        add.l   d0,camx
-        sub.l   camy,d1
+        add.l   d0,VW_CAMX(a1)
+        sub.l   VW_CAMY(a1),d1
         asr.l   #3,d1
-        add.l   d1,camy
-        movem.l (sp)+,d0-d1/a0
+        add.l   d1,VW_CAMY(a1)
+        lea     VW_SIZE(a1),a1
+        dbf     d2,.view
+        move.l  views+VW_CAMX,camx
+        move.l  views+VW_CAMY,camy
+        movem.l (sp)+,d0-d2/a1
         rts
-
 snap_camera:
-        movem.l d0-d1/a0,-(sp)
-        bsr.s   camera_aim
-        move.l  d0,camx
-        move.l  d1,camy
-        movem.l (sp)+,d0-d1/a0
+        movem.l d0-d2/a1,-(sp)
+        lea     views,a1
+        move.w  views_on,d2
+        subq.w  #1,d2
+.view:  bsr.s   camera_aim
+        move.l  d0,VW_CAMX(a1)
+        move.l  d1,VW_CAMY(a1)
+        lea     VW_SIZE(a1),a1
+        dbf     d2,.view
+        move.l  views+VW_CAMX,camx
+        move.l  views+VW_CAMY,camy
+        movem.l (sp)+,d0-d2/a1
         rts
 
-; → D0, D1: where the camera wants to be (1/256 pixels), on the map
+; A1 = a view → D0, D1: where its camera wants to be (1/256 pixels), on the map
 camera_aim:
-        lea     cars,a0
+        movem.l d2/a0,-(sp)
+        move.l  VW_CAR(a1),a0
         move.l  CR_VX(a0),d0
         muls.l  #LEAD,d0
         add.l   CR_X(a0),d0
@@ -1369,13 +1501,23 @@ camera_aim:
 .x1:    move.l  CR_VY(a0),d1
         muls.l  #LEAD,d1
         add.l   CR_Y(a0),d1
-        sub.l   #(SH/2)<<8,d1
+        moveq   #0,d2
+        move.w  VW_H(a1),d2
+        lsl.l   #7,d2                           ; (half its height, 1/256 pixels)
+        sub.l   d2,d1
         bpl.s   .y0
         moveq   #0,d1
-.y0:    cmp.l   cam_maxy,d1
+.y0:    move.l  track,a0                        ; the map's foot less its height
+        moveq   #0,d2
+        move.w  TK_H(a0),d2
+        lsl.l   #4,d2
+        sub.w   VW_H(a1),d2
+        lsl.l   #8,d2
+        cmp.l   d2,d1
         ble.s   .y1
-        move.l  cam_maxy,d1
-.y1:    rts
+        move.l  d2,d1
+.y1:    movem.l (sp)+,d2/a0
+        rts
 
 ; The layers scrolled, the cars, their shadows and smoke, the minimap and the lights
 draw_world:
@@ -1472,8 +1614,76 @@ draw_world:
         dbf     d7,.puff
         bsr     draw_minimap
         bsr     draw_lights
-        bsr     engine_sound
+        cmp.w   #2,views_on
+        bne.s   .one
+        bsr     build_split
+.one:   bsr     engine_sound
         movem.l (sp)+,d0-d7/a0-a2/a5
+        rts
+
+; Two players: the line list for the second half. At the bar the layers are scrolled to its camera, and every
+; car, shadow and puff of smoke moved to where it sees them (by how far its camera is from the first's), so a
+; car is cut at the bar in either half, as on the Amiga a sprite was used again further down
+build_split:
+        movem.l d0-d5/a0-a2,-(sp)
+        lea     split,a0
+        lea     views+VW_SIZE,a1
+        move.l  VW_CAMX(a1),d3
+        asr.l   #8,d3
+        move.l  VW_CAMY(a1),d4
+        asr.l   #8,d4
+        moveq   #0,d0
+        move.w  VW_TOP(a1),d0
+        sub.l   d0,d4
+        move.w  #VID_TILE+TL_SCROLLX,d1
+        bsr     .entry
+        move.l  d3,(a0)+
+        move.w  #VID_TILE+TL_SCROLLY,d1
+        bsr.s   .entry
+        move.l  d4,(a0)+
+        move.w  #VID_TILE+VID_TILE_SIZE+TL_SCROLLX,d1
+        bsr.s   .entry
+        move.l  d3,(a0)+
+        move.w  #VID_TILE+VID_TILE_SIZE+TL_SCROLLY,d1
+        bsr.s   .entry
+        move.l  d4,(a0)+
+        move.l  views+VW_CAMX,d3                ; how far the second camera is from the first, 16.16
+        sub.l   VW_CAMX(a1),d3
+        lsl.l   #8,d3
+        move.l  views+VW_CAMY,d4
+        sub.l   VW_CAMY(a1),d4
+        lsl.l   #8,d4
+        moveq   #0,d0
+        move.w  VW_TOP(a1),d0
+        swap    d0
+        add.l   d0,d4
+        lea     VID+VID_SPRITE,a2
+        move.w  #VID_SPRITE,d5                  ; the cars, their shadows and the smoke
+        moveq   #SPR_CAR+NCARS-1,d2
+.sprite:
+        tst.w   SPR_CTRL(a2)
+        beq.s   .off
+        move.w  d5,d1
+        add.w   #SPR_X,d1
+        bsr.s   .entry
+        move.l  SPR_X(a2),d0
+        add.l   d3,d0
+        move.l  d0,(a0)+
+        move.w  d5,d1
+        add.w   #SPR_Y,d1
+        bsr.s   .entry
+        move.l  SPR_Y(a2),d0
+        add.l   d4,d0
+        move.l  d0,(a0)+
+.off:   lea     VID_SPRITE_SIZE(a2),a2
+        add.w   #VID_SPRITE_SIZE,d5
+        dbf     d2,.sprite
+        move.w  #COP_END,(a0)
+        movem.l (sp)+,d0-d5/a0-a2
+        rts
+; an entry's line and register (D1); its value next
+.entry: move.w  #SPLIT,(a0)+
+        move.w  d1,(a0)+
         rts
 
 ; The track small in the bottom right corner, the cars on it (yours in front)
@@ -1486,7 +1696,9 @@ draw_minimap:
         move.w  TK_MINIH(a1),d6
         move.l  #SW-4,d1
         sub.l   d5,d1                           ; D1, D2: its corner
-        move.l  #SH-4,d2
+        moveq   #0,d2
+        move.w  scr_h,d2
+        subq.l  #4,d2
         sub.l   d6,d2
         move.l  TK_MINI(a1),a0
         move.l  d5,d3
@@ -1546,7 +1758,10 @@ draw_lights:
         mulu.w  #20,d1
         add.l   #SW/2-28,d1
         moveq   #26,d2
-        move.l  #(S_LIGHT_OFF_W<<16)|S_LIGHT_OFF_H,d3
+        cmp.w   #2,views_on
+        bne.s   .high
+        move.l  #SPLIT-7,d2                     ; (two players: on the bar)
+.high:  move.l  #(S_LIGHT_OFF_W<<16)|S_LIGHT_OFF_H,d3
         move.l  d7,d0
         add.l   #SPR_LIGHT,d0
         bsr     put_sprite
@@ -1556,32 +1771,38 @@ draw_lights:
         movem.l (sp)+,d0-d7/a0
         rts
 
-; The race's words: the lap and your place on the left, the time and your best lap on the right, a
-; message in the middle
+; The race's words, in each view: the lap and the player's place on the left, the time and their best lap on
+; the right, a message in the middle, and their place when over the line
 race_text:
-        movem.l d0-d3/a0-a1,-(sp)
+        movem.l d0-d7/a0-a4,-(sp)
         bsr     clear_text
-        lea     cars,a0
-        lea     line_buf,a1
-        lea     txt_lap(pc),a0
-        bsr     copy
-        moveq   #2,d0                           ; dark panels under the corners' words
+        lea     views,a4
+        moveq   #0,d6                           ; the view
+.view:  move.l  VW_CAR(a4),a3
+        moveq   #0,d5
+        move.w  VW_TOP(a4),d5                   ; its first line
+        move.w  d6,d7
+        lsl.w   #2,d7                           ; its first panel
+        move.w  d7,d0                           ; dark panels under the corners' words
         move.l  #(2<<16)|2,d1
+        add.l   d5,d1
         move.l  #(50<<16)|25,d2
         bsr     panel
-        moveq   #3,d0
+        addq.w  #1,d0
         move.l  #((SW-80)<<16)|2,d1
         move.l  #(78<<16)|25,d2
-        lea     cars,a0
-        tst.l   CR_BEST(a0)
+        tst.l   CR_BEST(a3)
         bne.s   .twolines
         move.l  #((SW-50)<<16)|2,d1
         move.l  #(48<<16)|13,d2
 .twolines:
+        add.l   d5,d1
         bsr     panel
-        lea     cars,a0
+        lea     line_buf,a1                     ; the lap
+        lea     txt_lap(pc),a0
+        bsr     copy
         moveq   #0,d0
-        move.w  CR_LAP(a0),d0
+        move.w  CR_LAP(a3),d0
         bne.s   .lap
         moveq   #1,d0
 .lap:   cmp.w   #LAPS,d0
@@ -1594,31 +1815,31 @@ race_text:
         clr.b   (a1)
         lea     line_buf,a0
         move.l  #(6<<16)|5,d1
+        add.l   d5,d1
         moveq   #0,d3
         bsr     text_line
-        lea     cars,a0                         ; your place
-        move.w  CR_PLACE(a0),d0
+        move.w  CR_PLACE(a3),d0                 ; the place
         lea     line_buf,a1
         bsr     ordinal
         clr.b   (a1)
         lea     line_buf,a0
         move.l  #(6<<16)|16,d1
+        add.l   d5,d1
         moveq   #1,d3
         bsr     text_line
-        move.l  race_t,d0                       ; the time
-        lea     cars,a0
-        tst.w   CR_DONE(a0)
+        move.l  race_t,d0                       ; the time (theirs once over the line)
+        tst.w   CR_DONE(a3)
         beq.s   .time
-        move.l  CR_TIME(a0),d0
+        move.l  CR_TIME(a3),d0
 .time:  lea     line_buf,a1
         bsr     time_text
         clr.b   (a1)
         lea     line_buf,a0
         move.l  #((SW-46)<<16)|5,d1
+        add.l   d5,d1
         moveq   #0,d3
         bsr     text_line
-        lea     cars,a0                         ; your best lap
-        move.l  CR_BEST(a0),d0
+        move.l  CR_BEST(a3),d0                  ; the best lap
         beq.s   .nobest
         lea     line_buf,a1
         lea     txt_best(pc),a0
@@ -1627,38 +1848,54 @@ race_text:
         clr.b   (a1)
         lea     line_buf,a0
         move.l  #((SW-76)<<16)|16,d1
+        add.l   d5,d1
         moveq   #1,d3
         bsr     text_line
 .nobest:
-        tst.w   msg_t
+        tst.w   VW_MSGT(a4)                     ; a message
         beq.s   .nomsg
-        subq.w  #1,msg_t
-        moveq   #0,d0
+        subq.w  #1,VW_MSGT(a4)
+        move.w  d7,d0
+        addq.w  #2,d0
         move.l  #((SW/2-50)<<16)|40,d1
+        add.l   d5,d1
         move.l  #(100<<16)|15,d2
         bsr     panel
-        move.l  msg_ptr,a0
+        move.l  VW_MSG(a4),a0
         move.l  #(SW/2)<<16|43,d1
+        add.l   d5,d1
         moveq   #1,d2
         bsr     text_centred
-.nomsg: cmp.w   #ST_FINISH,state                ; over the line: your place, big enough to see
-        bne.s   .done
+.nomsg: tst.w   CR_DONE(a3)                     ; over the line: their place, big enough to see
+        beq.s   .next
         lea     line_buf,a1
         lea     txt_you(pc),a0
-        bsr     copy
-        lea     cars,a0
-        move.w  CR_DONE(a0),d0
+        cmp.w   #2,views_on
+        bne.s   .you
+        lea     txt_p1(pc),a0
+        tst.w   d6
+        beq.s   .you
+        lea     txt_p2(pc),a0
+.you:   bsr     copy
+        move.w  CR_DONE(a3),d0
         bsr     ordinal
         clr.b   (a1)
-        moveq   #1,d0
+        move.w  d7,d0
+        addq.w  #3,d0
         move.l  #((SW/2-50)<<16)|58,d1
+        add.l   d5,d1
         move.l  #(100<<16)|15,d2
         bsr     panel
         lea     line_buf,a0
         move.l  #(SW/2)<<16|61,d1
+        add.l   d5,d1
         moveq   #0,d2
         bsr     text_centred
-.done:  movem.l (sp)+,d0-d3/a0-a1
+.next:  lea     VW_SIZE(a4),a4
+        addq.w  #1,d6
+        cmp.w   views_on,d6
+        blo     .view
+        movem.l (sp)+,d0-d7/a0-a4
         rts
 
 ; The places at the end: each car, its time and its best lap
@@ -1702,7 +1939,10 @@ results_text:
         move.w  d7,d0
         lsl.w   #2,d0
         lea     car_names(pc),a0
-        move.l  (a0,d0.w),a0
+        cmp.w   #2,players
+        bne.s   .name
+        lea     car_names2(pc),a0
+.name:  move.l  (a0,d0.w),a0
         bsr     copy
         move.b  #' ',(a1)+
         move.b  #' ',(a1)+
@@ -1729,9 +1969,9 @@ results_text:
         add.l   #34,d1
         add.l   #24<<16,d1
         moveq   #0,d3
-        tst.w   d7
-        bne.s   .white
-        moveq   #1,d3                           ; you in yellow
+        tst.w   CR_HUMAN(a2)
+        beq.s   .white
+        moveq   #1,d3                           ; the players in yellow
 .white: bsr     text_line
 .next:  addq.w  #1,d6
         cmp.w   #NCARS,d6
@@ -1746,10 +1986,24 @@ results_text:
 .done:  movem.l (sp)+,d0-d7/a0-a2
         rts
 
-; A0 = a message to show in the middle for a second and a half
+; A0 = a message to show in the middle of every view for a second and a half
 message:
-        move.l  a0,msg_ptr
-        move.w  #90,msg_t
+        move.l  a0,views+VW_MSG
+        move.w  #90,views+VW_MSGT
+        move.l  a0,views+VW_SIZE+VW_MSG
+        move.w  #90,views+VW_SIZE+VW_MSGT
+        rts
+
+; A0 = a player's car, A1 = a message for it: in the middle of its view
+message_car:
+        movem.l d0/a2,-(sp)
+        lea     views,a2
+        cmp.w   #2,CR_HUMAN(a0)
+        bne.s   .first
+        lea     VW_SIZE(a2),a2
+.first: move.l  a1,VW_MSG(a2)
+        move.w  #90,VW_MSGT(a2)
+        movem.l (sp)+,d0/a2
         rts
 
 ; ════════════════════════════════════════════════════════════════════════
@@ -1869,7 +2123,7 @@ panel:  movem.l d0-d3/a0,-(sp)
 clear_text:
         movem.l d0/a0,-(sp)
         lea     VID+VID_SPRITE+(SPR_PANEL*VID_SPRITE_SIZE),a0
-        moveq   #3,d0
+        moveq   #7,d0
 .panels:
         clr.w   SPR_CTRL(a0)
         lea     VID_SPRITE_SIZE(a0),a0
@@ -2092,17 +2346,24 @@ read_input:
         move.w  #256,d3
 .noright:
         move.w  d3,steer_in
+        btst    #10,d1                          ; PAD_UP, PAD_DOWN: up and down in the title
+        beq.s   .noup
+        bset    #IN_UP,d0
+.noup:  btst    #11,d1
+        beq.s   .nodown
+        bset    #IN_DOWN,d0
+.nodown:
         move.w  INP_PAD+PAD_RT(a0),d2           ; the gas: the right trigger as far as it is pressed …
         move.w  d1,d3
         and.w   #PAD_A|PAD_UP,d3
-        bsr.s   .pedal
+        bsr     pedal
         move.w  d2,gas_in
         beq.s   .nogas
         bset    #IN_GAS,d0
 .nogas: move.w  INP_PAD+PAD_LT(a0),d2           ; … the brake the left
         move.w  d1,d3
         and.w   #PAD_B|PAD_DOWN,d3
-        bsr.s   .pedal
+        bsr     pedal
         move.w  d2,brake_in
         beq.s   .nobrake
         bset    #IN_BRAKE,d0
@@ -2126,11 +2387,67 @@ read_input:
         not.b   d1
         and.b   d0,d1
         move.b  d1,joy_new
+        bsr.s   read_second
         movem.l (sp)+,d0-d3/a0
+        rts
+
+; The second player: the second controller (its stick, triggers and buttons as the first's), or W, A, S and D
+; (W the gas, S the brake, A and D steer)
+read_second:
+        moveq   #0,d3
+        btst    #0,INP_PAD+INP_PAD_SIZE+PAD_CONNECTED+1(a0)
+        beq.s   .keys
+        move.w  INP_PAD+INP_PAD_SIZE+PAD_LX(a0),d2
+        cmp.w   #-6000,d2
+        blt.s   .stick
+        cmp.w   #6000,d2
+        ble.s   .pad
+.stick: move.w  d2,d3
+        asr.w   #7,d3
+.pad:   move.w  INP_PAD+INP_PAD_SIZE+PAD_BUTTONS(a0),d1
+        tst.w   d3
+        bne.s   .wheel
+        btst    #12,d1
+        beq.s   .padr
+        move.w  #-256,d3
+.padr:  btst    #13,d1
+        beq.s   .wheel
+        move.w  #256,d3
+.wheel: move.w  d3,steer2
+        move.w  INP_PAD+INP_PAD_SIZE+PAD_RT(a0),d2
+        move.w  d1,d3
+        and.w   #PAD_A|PAD_UP,d3
+        bsr     pedal
+        move.w  d2,gas2
+        move.w  INP_PAD+INP_PAD_SIZE+PAD_LT(a0),d2
+        move.w  d1,d3
+        and.w   #PAD_B|PAD_DOWN,d3
+        bsr     pedal
+        move.w  d2,brake2
+        rts
+.keys:  btst    #4,INP_KEYS+0(a0)               ; A ($04)
+        beq.s   .nokeya
+        move.w  #-256,d3
+.nokeya:
+        btst    #7,INP_KEYS+0(a0)               ; D ($07)
+        beq.s   .nokeyd
+        move.w  #256,d3
+.nokeyd:
+        move.w  d3,steer2
+        clr.w   gas2
+        btst    #2,INP_KEYS+3(a0)               ; W ($1A)
+        beq.s   .nokeyw
+        move.w  #255,gas2
+.nokeyw:
+        clr.w   brake2
+        btst    #6,INP_KEYS+2(a0)               ; S ($16)
+        beq.s   .nokeys
+        move.w  #255,brake2
+.nokeys:
         rts
 ; D2 = a trigger (0–32767), D3 ≠ 0: its button or key held → D2 = how far down, 0–255 (a little at the
 ; top of its travel left out)
-.pedal: tst.w   d3
+pedal:  tst.w   d3
         bne.s   .full
         sub.w   #1500,d2
         bpl.s   .down
@@ -2150,7 +2467,7 @@ read_input:
 init_sound:
         movem.l d0/a0-a1,-(sp)
         lea     voices(pc),a1
-        moveq   #2,d0
+        moveq   #3,d0
 .voice: move.l  (a1)+,a0
         move.l  #CMD_CUT,AUD_CMD(a0)
         move.l  (a1)+,AUD_WAVE(a0)
@@ -2173,55 +2490,32 @@ init_sound:
 voices: dc.l    AUD+(V_ENGINE*AUD_VOICE),WAVE_PULSE,FILTER_LOW,1100<<16,25<<16,30<<16
         dc.l    AUD+(V_SKID*AUD_VOICE),WAVE_NOISE,FILTER_BAND,2600<<16,30<<16,50<<16
         dc.l    AUD+(V_OTHERS*AUD_VOICE),WAVE_PULSE,FILTER_LOW,800<<16,20<<16,40<<16
+        dc.l    AUD+(V_SKID2*AUD_VOICE),WAVE_NOISE,FILTER_BAND,2600<<16,30<<16,50<<16
 
-; Your engine's note by your speed (higher with the gas on grass: the wheels spin), the tyres by how far
-; you slide, and the nearest other car's engine as loud as it is near
+; The players' engines by their speed (higher with the gas on grass: the wheels spin) and their tyres by how far
+; they slide; with one player the nearest other car's engine as loud as it is near
 engine_sound:
-        movem.l d0-d5/a0-a1,-(sp)
-        lea     cars,a1
-        lea     AUD+(V_ENGINE*AUD_VOICE),a0
-        moveq   #0,d4                           ; quiet in the title and the results
-        cmp.w   #ST_COUNT,state
+        movem.l d0-d5/a0-a2,-(sp)
+        cmp.w   #ST_COUNT,state                 ; quiet in the title and the results
         blo     .quiet
         cmp.w   #ST_RESULTS,state
         bhs     .quiet
-        move.l  CR_FWD(a1),d0
-        bpl.s   .pos
-        neg.l   d0
-.pos:   cmp.w   #ST_COUNT,state                 ; at the lights: revved with the gas
-        bne.s   .note
-        moveq   #0,d0
-        tst.b   CR_GAS(a1)
-        beq.s   .note
-        move.l  #TOP_SPEED*2/3,d0
-.note:  mulu.l  #1400,d0                        ; 22 semitones from still to the top
-        add.l   #33<<16,d0
-        tst.b   CR_GAS(a1)
-        beq.s   .spin
-        tst.w   CR_SURF(a1)
-        beq.s   .spin
-        add.l   #3<<16,d0
-.spin:  move.l  d0,AUD_PITCH(a0)
-        move.l  #26<<16,AUD_VOLUME(a0)
-        lea     AUD+(V_SKID*AUD_VOICE),a0         ; the tyres
-        moveq   #0,d0
-        tst.w   CR_SURF(a1)
-        bne.s   .noskid
-        move.l  CR_SIDE(a1),d0
-        bpl.s   .side
-        neg.l   d0
-.side:  sub.l   #80,d0
-        bpl.s   .skid
-        moveq   #0,d0
-.skid:  lsr.l   #2,d0
-        cmp.l   #24,d0
-        bls.s   .noskid
-        moveq   #24,d0
-.noskid:
-        swap    d0
-        clr.w   d0
-        move.l  d0,AUD_VOLUME(a0)
-        move.l  #-1,d5                          ; the nearest other car
+        lea     cars,a1
+        lea     AUD+(V_ENGINE*AUD_VOICE),a0
+        lea     AUD+(V_SKID*AUD_VOICE),a2
+        bsr     .car
+        cmp.w   #2,players
+        bne.s   .nearest
+        lea     cars+CR_SIZE,a1
+        lea     AUD+(V_OTHERS*AUD_VOICE),a0
+        lea     AUD+(V_SKID2*AUD_VOICE),a2
+        bsr     .car
+        movem.l (sp)+,d0-d5/a0-a2
+        rts
+.nearest:
+        clr.l   AUD+(V_SKID2*AUD_VOICE)+AUD_VOLUME
+        lea     cars,a1
+        move.l  #-1,d5
         moveq   #0,d4
         lea     CR_SIZE(a1),a0
         moveq   #NCARS-2,d3
@@ -2259,15 +2553,53 @@ engine_sound:
 .opos:  mulu.l  #1400,d4
         add.l   #31<<16,d4
         move.l  d4,AUD_PITCH(a0)
-        movem.l (sp)+,d0-d5/a0-a1
+        movem.l (sp)+,d0-d5/a0-a2
         rts
-.quiet: bsr.s   quiet
-        movem.l (sp)+,d0-d5/a0-a1
+.quiet: bsr     quiet
+        movem.l (sp)+,d0-d5/a0-a2
+        rts
+; A1 = a player's car, A0 its engine's voice, A2 its tyres'
+.car:   move.l  CR_FWD(a1),d0
+        bpl.s   .pos
+        neg.l   d0
+.pos:   cmp.w   #ST_COUNT,state                 ; at the lights: revved with the gas
+        bne.s   .note
+        moveq   #0,d0
+        tst.b   CR_GAS(a1)
+        beq.s   .note
+        move.l  #TOP_SPEED*2/3,d0
+.note:  mulu.l  #1400,d0                        ; 22 semitones from still to the top
+        add.l   #33<<16,d0
+        tst.b   CR_GAS(a1)
+        beq.s   .spin
+        tst.w   CR_SURF(a1)
+        beq.s   .spin
+        add.l   #3<<16,d0
+.spin:  move.l  d0,AUD_PITCH(a0)
+        move.l  #26<<16,AUD_VOLUME(a0)
+        moveq   #0,d0
+        tst.w   CR_SURF(a1)
+        bne.s   .noskid
+        move.l  CR_SIDE(a1),d0
+        bpl.s   .side
+        neg.l   d0
+.side:  sub.l   #80,d0
+        bpl.s   .skid
+        moveq   #0,d0
+.skid:  lsr.l   #2,d0
+        cmp.l   #24,d0
+        bls.s   .noskid
+        moveq   #24,d0
+.noskid:
+        swap    d0
+        clr.w   d0
+        move.l  d0,AUD_VOLUME(a2)
         rts
 
 quiet:  clr.l   AUD+(V_ENGINE*AUD_VOICE)+AUD_VOLUME
         clr.l   AUD+(V_SKID*AUD_VOICE)+AUD_VOLUME
         clr.l   AUD+(V_OTHERS*AUD_VOICE)+AUD_VOLUME
+        clr.l   AUD+(V_SKID2*AUD_VOICE)+AUD_VOLUME
         rts
 
 ; D0 = which: 0 a red light, 1 green, 2 a wall, 3 a car, 4 a lap, 5 the finish, 6 a track chosen
@@ -2355,6 +2687,10 @@ txt_title:  dc.b    "HAIRPIN",0
 txt_track:  dc.b    "TRACK",0
 txt_press:  dc.b    "PRESS SPACE, RETURN OR Z TO RACE",0
 txt_keys:   dc.b    "ARROWS STEER - UP OR Z GAS - DOWN OR X BRAKE",0
+txt_one:    dc.b    "1 PLAYER - UP/DOWN FOR 2",0
+txt_two:    dc.b    "2 PLAYERS - P2: W A S D OR PAD 2",0
+txt_p1:     dc.b    "P1 ",0
+txt_p2:     dc.b    "P2 ",0
 txt_go:     dc.b    "GO!",0
 txt_lap:    dc.b    "LAP ",0
 txt_lap2:   dc.b    "LAP 2",0
@@ -2371,12 +2707,15 @@ txt_t1:     dc.b    "DOCKSIDE",0
 txt_t2:     dc.b    "PINE RIDGE",0
 txt_t3:     dc.b    "RED MESA",0
 name_you:   dc.b    "YOU   ",0
+name_p1:    dc.b    "P1    ",0
+name_p2:    dc.b    "P2    ",0
 name_blue:  dc.b    "BLUE  ",0
 name_yell:  dc.b    "YELLOW",0
 name_green: dc.b    "GREEN ",0
 suffixes:   dc.b    "STNDRDTH"
             even
 car_names:  dc.l    name_you,name_blue,name_yell,name_green
+car_names2: dc.l    name_p1,name_p2,name_yell,name_green
 
         data
         even
@@ -2457,3 +2796,11 @@ cars:       ds.b    NCARS*CR_SIZE
 puffs:      ds.b    MAX_PUFF*PT_SIZE
 gas_in:     ds.w    1                           ; the gas and the brake, 0–255
 brake_in:   ds.w    1
+players:    ds.w    1                           ; 1 or 2
+views_on:   ds.w    1                           ; the views shown: 1 or 2
+scr_h:      ds.w    1                           ; the screen's lines
+steer2:     ds.w    1                           ; the second player's wheel, gas and brake
+gas2:       ds.w    1
+brake2:     ds.w    1
+views:      ds.b    2*VW_SIZE
+split:      ds.b    8*(4+(2*(SPR_CAR+NCARS))+1)  ; the line list for two

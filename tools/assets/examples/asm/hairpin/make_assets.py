@@ -621,6 +621,7 @@ for name, a, b in (('OFF', 'lamp_off', 'lamp_off'), ('RED', 'lamp_r', 'lamp_r2')
     p = Pic(16, 16); p.disc(7.5, 7.5, 7.5, 'housing'); p.disc(7.5, 7.5, 5.5, a); p.disc(6, 6, 2, b)
     sprite(f'LIGHT_{name}', p)
 sprite('PANEL', Pic(8, 8, NAME['panel']))           # behind words: scaled to the size wanted
+sprite('BAR', Pic(8, 8, NAME['hud2']))              # two players: the bar between the halves
 for k in range(4):
     p = Pic(4, 4); p.rect(0, 0, 4, 4, 'ol'); p.rect(1, 1, 2, 2, f'car{k}_2')
     if k == 0: p.rect(0, 0, 4, 4, 'hud'); p.rect(1, 1, 2, 2, f'car{k}_1')

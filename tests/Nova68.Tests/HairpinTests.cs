@@ -9,7 +9,7 @@ public class HairpinTests
 {
     // The game's variables at the start of its BSS (see hairpin.s)
     private const uint Frame = 0, RaceT = 8, CamX = 12, CamY = 16, Ways = 32, State = 60, WaysN = 64, Cars = 198;
-    private const uint CarSize = 68, X = 0, Y = 4, Fwd = 16, Dir = 24, Way = 32, Lap = 34, Done = 40, Best = 56;
+    private const uint CarSize = 72, X = 0, Y = 4, Fwd = 16, Dir = 24, Way = 32, Lap = 34, Done = 40, Best = 56;
     private const int Title = 0, Count = 1, Race = 2, Results = 4;
 
     [Fact]
@@ -104,5 +104,62 @@ public class HairpinTests
         Assert.InRange(full, 700, 830);
         Assert.InRange(half, full * 4 / 10, full * 6 / 10);         // half way down: about half the speed
         Assert.Equal(0, Run(1000));                                 // (resting on it: nothing)
+    }
+
+    [Fact]
+    public void Two_players_race_each_in_a_half_of_the_screen_split_by_the_line_list()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(root!.FullName, "Nova68.slnx"))) root = root.Parent;
+        var dir = Path.Combine(root.FullName, "HD", "examples", "asm", "hairpin");
+        var program = File.ReadAllBytes(Path.Combine(dir, "hairpin.n68"));
+        var bss = 0x100000 + BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(2)) + BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(6));
+        using var m = new Machine();
+        m.LoadRom(SystemRom.Load());
+        m.Host.Mount(dir);
+        m.Host.BootPath = "hairpin.n68";
+        m.Reset();
+        int S(uint at) => (short)m.Bus.Read16(bss + at);
+        int L(uint at) => (int)m.Bus.Read32(bss + at);
+        int Car(int car, uint at) => at is Dir or Way or Lap or Done ? S(Cars + (uint)car * CarSize + at) : L(Cars + (uint)car * CarSize + at);
+        void Tap(int key) { m.Input.KeyDown(key); m.RunFrame(); m.Input.KeyUp(key); m.RunFrame(); }
+        for (var i = 0; i < 60; i++) m.RunFrame();
+        Tap(0x51);                                                  // Down: two players
+        Tap(0x2C);
+        for (var i = 0; i < 190; i++) m.RunFrame();
+        Assert.Equal(Race, S(State));
+        Assert.Equal(4, m.Bus.Read16(0xFF01_0000 + 0x00));          // 320 × 240
+        m.Input.KeyDown(0x1D);                                      // the first's gas (Z) …
+        m.Input.KeyDown(0x1A);                                      // … and the second's (W)
+        var held = new Dictionary<int, bool>();
+        void Key(int key, bool down) { if (held.GetValueOrDefault(key) != down) { if (down) m.Input.KeyDown(key); else m.Input.KeyUp(key); held[key] = down; } }
+        void Steer(int car, int left, int right)
+        {
+            var n = S(WaysN);
+            var at = (uint)L(Ways) + (uint)((Car(car, Way) + 4) % n) * 8;
+            var want = Math.Atan2((short)m.Bus.Read16(at + 2) - Car(car, Y) / 256.0, (short)m.Bus.Read16(at) - Car(car, X) / 256.0);
+            var turn = ((int)(want / (2 * Math.PI) * 65536) - (Car(car, Dir) & 0xFFFF)) & 0xFFFF;
+            if (turn >= 32768) turn -= 65536;
+            Key(left, turn < -1500);
+            Key(right, turn > 1500);
+        }
+        for (var i = 0; i < 600; i++)
+        {
+            Steer(0, 0x50, 0x4F);                                   // the arrows
+            Steer(1, 0x04, 0x07);                                   // A and D
+            m.RunFrame();
+        }
+        Assert.True(Car(0, Way) is > 20 and < 140 && Car(0, Lap) == 1, $"the first at {Car(0, Way)}");
+        Assert.True(Car(1, Way) is > 20 and < 140 && Car(1, Lap) == 1, $"the second at {Car(1, Way)}");
+        // the line list: at the bar the layers' scroll and the cars moved for the second half
+        var list = m.Bus.Read32(0xFF01_0000 + 0x10);
+        var regs = new HashSet<int>();
+        for (var at = list; m.Bus.Read16(at) != 0xFFFF; at += 8)
+        {
+            Assert.Equal(119, m.Bus.Read16(at));
+            regs.Add(m.Bus.Read16(at + 2));
+        }
+        Assert.Contains(0x110, regs);                               // (layer 0's scroll x)
+        Assert.Contains(0x2000 + 36 * 32 + 4, regs);                // (the first car's x)
     }
 }
