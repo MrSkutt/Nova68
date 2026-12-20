@@ -17,7 +17,13 @@
 ;
 ; Each track's records, its fastest lap and race by a player, are kept in hairpin.rec beside the game (on the
 ; web in the browser's drive): shown on the title, told when one is broken, saved at the results. Deleting the
-; file starts them again.
+; file starts them again. The record lap is kept too, as it was driven (a place a frame, ghost<n>.hpg): in a race
+; of one it drives again beside you on each lap, a see-through car (the ghost).
+;
+; A big jump (all but Crossways have one) is a big ramp before a gap across the way, water or a chasm, the road
+; on a causeway through it: off the ramp a car flies fwd / 16 frames, over the gap at 4/5 of the top speed.
+; Too slow, or off the causeway (not going straight), and it falls in: it goes down, smaller and turning, and
+; comes back standing on the way LEAP_RUN points before the jump, blinking a while.
 ;
 ; The title and the results have a tune (hairpin.n68s, made by make_song.py), played by the ROM's player on
 ; the chip's first eight voices; in the race only the engines, the tyres and the bumps are heard.
@@ -77,7 +83,16 @@ CR_HUMAN        equ     68              ; W  whose it is: 1 or 2 a player's, 0 t
 CR_LEVEL        equ     70              ; W  1 on a stretch raised over the way, 0 on the ground
 CR_AIR          equ     72              ; W  frames left in the air after a jump
 CR_AIRT         equ     74              ; W  how many the jump had
-CR_SIZE         equ     76
+CR_CRASH        equ     76              ; W  fallen in at a big jump: frames since (then −BLINK, blinking, to 0)
+CR_SIZE         equ     80
+
+; what the ground is (coll): 0 road, 1 grass, 2 sand, 3 a wall, and
+CL_RAMP         equ     4               ; a jump's ramp
+CL_BIGRAMP      equ     5               ; a big jump's ramp
+CL_PIT          equ     6               ; the water or the chasm it goes over: a car there falls in
+SINK            equ     40              ; frames a car fallen in takes to go down …
+CRASH_T         equ     100             ; … and until it is back on the way, LEAP_RUN points before the jump …
+BLINK           equ     60              ; … blinking a while, passing through the others
 
 ; a player's view of the track: the whole screen, or with two players a half each
 VW_CAR          equ     0               ; L  the car it follows
@@ -109,7 +124,10 @@ TK_MINIH        equ     44              ; W
 TK_COLLUP       equ     48              ; L  what the raised stretch is (its road; the rest walls)
 TK_UP0          equ     52              ; W  its first point of the way (−1: none) …
 TK_UP1          equ     54              ; W  … and its last
-TK_SIZE         equ     56
+TK_LEAP0        equ     56              ; W  a big jump's ramp, its point of the way (−1: none) …
+TK_LEAP1        equ     58              ; W  … and a second's
+TK_DUST         equ     60              ; W  1: its big jumps are over chasms (dust), 0: over water (a splash)
+TK_SIZE         equ     64
 REC_TRACKS      equ     16              ; room in hairpin.rec for this many tracks (more can come)
 REC_SIZE        equ     4+(REC_TRACKS*8)
 REC_MAGIC       equ     $48505231       ; "HPR1"
@@ -150,9 +168,25 @@ SPR_MAP         equ     44              ; the minimap …
 SPR_DOT         equ     45              ; … and the cars on it
 SPR_PANEL       equ     49              ; eight dark panels behind words
 SPR_TITLE       equ     57              ; the title's big letters
+SPR_GHOST       equ     SPR_TITLE       ; (in a race) the record lap's ghost
 SPR_TEXT        equ     64              ; the little letters
 SPR_END         equ     255
 SPR_DIVIDER     equ     255             ; two players: the bar between the halves
+
+; a ghost: the record lap, a sample a frame from the line on (ghost<n>.hpg holds the track's)
+GH_MAGIC        equ     0               ; L  "HPG1"
+GH_LAP          equ     4               ; L  the lap's frames: the track's record
+GH_N            equ     8               ; L  samples
+GH_HEAD         equ     12
+GS_X            equ     0               ; W  pixels
+GS_Y            equ     2               ; W
+GS_DIR          equ     4               ; W
+GS_H            equ     6               ; B  how high in the air, 255: not there (fallen in)
+GS_LEVEL        equ     7               ; B
+GS_SIZE         equ     8
+GHOST_MAX       equ     3600            ; a lap of a minute at the most
+GHOST_MAGIC     equ     $48504731       ; "HPG1"
+GHOST_ALPHA     equ     120             ; see-through
 
 PRIO2           equ     SPR_ON|(2<<SPR_PRIO)
 PRIO3           equ     SPR_ON|(3<<SPR_PRIO)
@@ -192,6 +226,7 @@ start:  lea     VID,a5
         bsr     clear_sprites
         bsr     init_sound
         bsr     load_records
+        move.w  #-1,ghost_track
         move.l  #$1986,seed
         clr.w   track_no
         move.w  #1,players
@@ -201,6 +236,7 @@ start:  lea     VID,a5
 ; ════════════════════════════════════════════════════════════════════════
 
 title:  move.w  #ST_TITLE,state
+        move.w  #-1,ghost_pos
         bsr     clear_sprites
         bsr     music
         moveq   #1,d0
@@ -352,6 +388,9 @@ race:   bsr     clear_sprites
         rom     ROM_MUSICSTOP                   ; the race: only the engines
         clr.w   music_on
         clr.b   rec_new
+        move.w  #-1,ghost_pos
+        clr.l   lap_n
+        bsr     load_ghost
         move.w  players,d0
         bsr     set_screen
         bsr     grid_cars
@@ -362,7 +401,7 @@ race:   bsr     clear_sprites
         bsr     snap_camera
 .count: bsr     next_frame
         btst    #IN_ESC,joy_new
-        bne     title
+        bne     .giveup
         lea     cars,a0                         ; held at the line: only the players' engines rev
         moveq   #NCARS-1,d7
 .held:  tst.w   CR_HUMAN(a0)
@@ -398,7 +437,7 @@ race:   bsr     clear_sprites
 .racing:
         bsr     next_frame
         btst    #IN_ESC,joy_new
-        bne     title
+        bne     .giveup
         addq.l  #1,race_t
         cmp.w   #ST_RESULTS,state
         beq     results
@@ -415,10 +454,14 @@ race:   bsr     clear_sprites
         lea     CR_SIZE(a0),a0
         dbf     d7,.drive
         bsr     move_cars
+        bsr     record_laps
         bsr     check_finish
         bsr     draw_world
         bsr     race_text
         bra.s   .racing
+.giveup:
+        bsr     keep_records                    ; (a record broken before giving up kept)
+        bra     title
 
 ; Every player over the line: the others finish too (or 8 seconds pass), then the results
 check_finish:
@@ -455,10 +498,8 @@ results:
         bsr     clear_sprites
         bsr     quiet
         bsr     music
-        tst.b   rec_new                         ; a record broken: kept in hairpin.rec
-        beq.s   .kept
-        bsr     save_records
-.kept:
+        move.w  #-1,ghost_pos
+        bsr     keep_records
         moveq   #1,d0                           ; (the whole screen again)
         bsr     set_screen
 .loop:  bsr     next_frame
@@ -549,6 +590,8 @@ load_track:
         move.l  TK_COLLUP(a0),collup
         move.w  TK_UP0(a0),up0
         move.w  TK_UP1(a0),up1
+        move.w  TK_LEAP0(a0),leap0
+        move.w  TK_LEAP1(a0),leap1
         move.w  TK_W(a0),d0
         add.w   d0,d0
         move.w  d0,coll_w                       ; 8 × 8 cells across
@@ -697,7 +740,12 @@ player_controls:
 ; road), as fast as the corner coming allows
 ai_drive:
         movem.l d0-d7/a1,-(sp)
-        tst.w   CR_BACK(a0)                     ; backing out of where it got stuck
+        tst.w   CR_CRASH(a0)                    ; fallen in: nothing to drive
+        ble.s   .whole
+        clr.w   CR_STUCK(a0)
+        clr.w   CR_BACK(a0)
+        bra     .done
+.whole: tst.w   CR_BACK(a0)                     ; backing out of where it got stuck
         beq.s   .ahead
         subq.w  #1,CR_BACK(a0)
         clr.b   CR_GAS(a0)
@@ -883,21 +931,52 @@ car_physics:
         cmp.w   #ST_COUNT,state                 ; at the lights nothing moves
         beq     .done
         bsr     use_level
-        tst.w   CR_AIR(a0)                      ; in the air: it flies on as it was going
+        move.w  CR_CRASH(a0),d0                 ; fallen in: going down, then back on the way
+        beq.s   .whole
+        bpl     .sinking
+        addq.w  #1,CR_CRASH(a0)                 ; (back: blinking a while)
+.whole: tst.w   CR_AIR(a0)                      ; in the air: it flies on as it was going
         bne     .flying
-        move.l  CR_X(a0),d3                     ; on a jump's ramp, fast enough: off it, into the air
+        move.l  CR_X(a0),d3
         move.l  CR_Y(a0),d4
         bsr     cell_at
-        cmp.w   #4,d0
-        bne.s   .ground
-        move.l  CR_FWD(a0),d0
+        cmp.w   #CL_PIT,d0                      ; over the edge: into the water or the chasm
+        beq     .fall
+        moveq   #24,d1                          ; on a jump's ramp, fast enough: off it, into the air,
+        moveq   #6,d2                           ; the faster the longer …
+        cmp.w   #CL_RAMP,d0
+        beq.s   .ramp
+        cmp.w   #CL_BIGRAMP,d0                  ; … off a big jump's much longer: fwd / 16 frames, so
+        bne     .ground                         ; fwd² / 4096 pixels (over its gap: 4/5 of the top speed)
+        moveq   #16,d1
+        moveq   #0,d2
+.ramp:  move.l  CR_FWD(a0),d0
         cmp.l   #250,d0
-        blt.s   .ground
-        divu.w  #24,d0                          ; the faster the longer
-        addq.w  #6,d0
+        blt     .ground
+        divu.w  d1,d0
+        add.w   d2,d0
         move.w  d0,CR_AIR(a0)
         move.w  d0,CR_AIRT(a0)
         bra     .move
+.fall:  bsr     fall_in
+        bra     .done
+.sinking:
+        addq.w  #1,CR_CRASH(a0)
+        cmp.w   #CRASH_T,CR_CRASH(a0)
+        blo.s   .drift
+        bsr     respawn
+        bra     .done
+.drift: move.l  CR_VX(a0),d0                    ; on a little as it goes down, slowing
+        asr.l   #3,d0
+        sub.l   d0,CR_VX(a0)
+        move.l  CR_VY(a0),d0
+        asr.l   #3,d0
+        sub.l   d0,CR_VY(a0)
+        move.l  CR_VX(a0),d0
+        add.l   d0,CR_X(a0)
+        move.l  CR_VY(a0),d0
+        add.l   d0,CR_Y(a0)
+        bra     .done
 .flying:
         subq.w  #1,CR_AIR(a0)
         bne     .move
@@ -1112,12 +1191,15 @@ surface:
         move.l  CR_X(a0),d3
         move.l  CR_Y(a0),d4
         bsr     cell_at
-        cmp.w   #4,d0
-        bne.s   .ramp
-        moveq   #0,d0
-.ramp:  cmp.w   #3,d0
+        cmp.w   #CL_RAMP,d0                     ; (a ramp is road)
+        beq.s   .road
+        cmp.w   #CL_BIGRAMP,d0
+        beq.s   .road
+        cmp.w   #3,d0
         blo.s   .ok
         moveq   #1,d0
+        bra.s   .ok
+.road:  moveq   #0,d0
 .ok:    movem.l (sp)+,d3-d4
         rts
 
@@ -1208,6 +1290,8 @@ collide_cars:
         bne.s   .inner
         move.w  CR_AIR(a0),d0
         or.w    CR_AIR(a1),d0
+        or.w    CR_CRASH(a0),d0                 ; (fallen in, or back and blinking: they pass too)
+        or.w    CR_CRASH(a1),d0
         bne.s   .inner
         move.l  CR_X(a1),d0
         sub.l   CR_X(a0),d0
@@ -1429,15 +1513,17 @@ crossed_line:
         blo.s   .first
         move.l  race_t,d0
         sub.l   CR_LAPAT(a0),d0
-        tst.w   CR_HUMAN(a0)                    ; a player's: faster than the track's record?
-        beq.s   .lap
+        tst.w   CR_HUMAN(a0)                    ; a player's: faster than the track's record? (its ghost
+        beq.s   .lap                            ; then this lap)
         bsr     beat_record
+        bsr     keep_ghost
 .lap:   tst.l   CR_BEST(a0)
         beq.s   .best
         cmp.l   CR_BEST(a0),d0
         bhs.s   .first
 .best:  move.l  d0,CR_BEST(a0)
 .first: move.l  race_t,CR_LAPAT(a0)
+        bsr     new_lap
         cmp.w   #LAPS+1,CR_LAP(a0)
         blo.s   .going
         addq.w  #1,places_done                  ; over the line for the last time
@@ -1540,6 +1626,378 @@ save_records:
         rom     ROM_WRITE
         rom     ROM_CLOSE
 .done:  movem.l (sp)+,d0-d2/a0
+        rts
+
+; Both kept if this race broke them: the records in hairpin.rec, the record lap's ghost in ghost<n>.hpg
+keep_records:
+        tst.b   rec_new
+        beq.s   .ghost
+        bsr     save_records
+.ghost: tst.w   ghost_new
+        beq.s   .done
+        bsr     save_ghost
+        clr.w   ghost_new
+.done:  rts
+
+; ════════════════════════════════════════════════════════════════════════
+; The ghost: the record lap as it was driven, see-through, beside you on your laps in a race of one
+; ════════════════════════════════════════════════════════════════════════
+
+; The players' laps as they go, a sample a frame from the line on (one of them the record: the ghost)
+record_laps:
+        movem.l d0-d3/a0-a1,-(sp)
+        cmp.w   #ST_RACE,state
+        bne     .done
+        lea     cars,a0
+        moveq   #0,d3                           ; D3: the player, 0 or 1
+.car:   tst.w   CR_DONE(a0)
+        bne.s   .next
+        tst.w   CR_LAP(a0)
+        beq.s   .next
+        lea     lap_n,a1
+        moveq   #0,d0
+        move.w  (a1,d3.w*2),d0
+        cmp.w   #GHOST_MAX,d0
+        bhs.s   .next                           ; (a lap too long for one)
+        addq.w  #1,(a1,d3.w*2)
+        lea     lap_rec,a1
+        move.l  d3,d1
+        mulu.l  #GHOST_MAX*GS_SIZE,d1
+        add.l   d1,a1
+        lsl.l   #3,d0
+        add.l   d0,a1                           ; A1: its sample
+        move.l  CR_X(a0),d0
+        asr.l   #8,d0
+        move.w  d0,GS_X(a1)
+        move.l  CR_Y(a0),d0
+        asr.l   #8,d0
+        move.w  d0,GS_Y(a1)
+        move.w  CR_DIR(a0),GS_DIR(a1)
+        move.b  CR_LEVEL+1(a0),GS_LEVEL(a1)
+        st      GS_H(a1)                        ; (fallen in: not there)
+        tst.w   CR_CRASH(a0)
+        bgt.s   .next
+        bsr     air_height
+        cmp.w   #254,d2
+        bls.s   .high
+        move.w  #254,d2
+.high:  move.b  d2,GS_H(a1)
+.next:  lea     CR_SIZE(a0),a0
+        addq.w  #1,d3
+        cmp.w   players,d3
+        blo     .car
+.done:  movem.l (sp)+,d0-d3/a0-a1
+        rts
+
+; A0 = a player's car over the line: its lap recorded from here; the first player's in a race of one, the
+; ghost from its start (once over the line for the last time: no more)
+new_lap:
+        movem.l d0/a1,-(sp)
+        tst.w   CR_HUMAN(a0)
+        beq.s   .done
+        move.w  CR_HUMAN(a0),d0
+        lea     lap_n,a1
+        clr.w   -2(a1,d0.w*2)
+        cmp.w   #1,d0
+        bne.s   .done
+        move.w  #-1,ghost_pos
+        cmp.w   #1,players
+        bne.s   .done
+        cmp.w   #LAPS+1,CR_LAP(a0)
+        bhs.s   .done
+        tst.l   ghost+GH_N
+        beq.s   .done
+        move.w  ghost_track,d0
+        cmp.w   track_no,d0
+        bne.s   .done
+        clr.w   ghost_pos
+.done:  movem.l (sp)+,d0/a1
+        rts
+
+; D0 = a player's lap (frames), A0 = the car: if it is the track's record now, the lap as it was driven is the ghost
+keep_ghost:
+        movem.l d0-d2/a1-a2,-(sp)
+        move.w  track_no,d1
+        lsl.w   #3,d1
+        lea     rec_times,a1
+        cmp.l   (a1,d1.w),d0
+        bne.s   .done
+        moveq   #0,d1
+        move.w  CR_HUMAN(a0),d1
+        subq.l  #1,d1                           ; D1: the player, 0 or 1
+        lea     lap_n,a1
+        moveq   #0,d2
+        move.w  (a1,d1.w*2),d2                  ; D2: its samples
+        move.w  track_no,ghost_track
+        move.w  #1,ghost_new
+        move.l  #GHOST_MAGIC,ghost+GH_MAGIC
+        move.l  d0,ghost+GH_LAP
+        clr.l   ghost+GH_N
+        cmp.w   #GHOST_MAX,d2
+        bhs.s   .done                           ; (too long to keep: no ghost)
+        move.l  d2,ghost+GH_N
+        lea     lap_rec,a1
+        mulu.l  #GHOST_MAX*GS_SIZE,d1
+        add.l   d1,a1
+        lea     ghost+GH_HEAD,a2
+        subq.l  #1,d2
+        bmi.s   .done
+.copy:  move.l  (a1)+,(a2)+
+        move.l  (a1)+,(a2)+
+        dbf     d2,.copy
+.done:  movem.l (sp)+,d0-d2/a1-a2
+        rts
+
+; The track's ghost from its file, unless it is in memory already; not the record's (or none): no ghost
+load_ghost:
+        movem.l d0-d1/a0-a1,-(sp)
+        move.w  track_no,d0
+        cmp.w   ghost_track,d0
+        beq.s   .done
+        move.w  d0,ghost_track
+        clr.w   ghost_new
+        bsr     ghost_path
+        lea     ghost,a1
+        move.l  #GH_HEAD+(GHOST_MAX*GS_SIZE),d1
+        rom     ROM_LOAD
+        tst.l   d0
+        bmi.s   .none
+        cmp.l   #GH_HEAD,d0
+        blo.s   .none
+        cmp.l   #GHOST_MAGIC,ghost+GH_MAGIC
+        bne.s   .none
+        sub.l   #GH_HEAD,d0
+        move.l  ghost+GH_N,d1
+        lsl.l   #3,d1
+        cmp.l   d1,d0
+        bne.s   .none
+        move.w  track_no,d0
+        lsl.w   #3,d0
+        lea     rec_times,a0
+        move.l  (a0,d0.w),d1
+        beq.s   .none
+        cmp.l   ghost+GH_LAP,d1
+        beq.s   .done
+.none:  clr.l   ghost+GH_N
+.done:  movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+; The ghost to ghost<n>.hpg
+save_ghost:
+        movem.l d0-d2/a0,-(sp)
+        bsr     ghost_path
+        moveq   #MODE_WRITE,d1
+        rom     ROM_OPEN
+        tst.l   d0
+        bmi.s   .done
+        move.l  d0,d1
+        lea     ghost,a0
+        move.l  ghost+GH_N,d2
+        lsl.l   #3,d2
+        add.l   #GH_HEAD,d2
+        rom     ROM_WRITE
+        rom     ROM_CLOSE
+.done:  movem.l (sp)+,d0-d2/a0
+        rts
+
+; → A0 = the ghost's file for the track: ghost01.hpg …
+ghost_path:
+        movem.l d0-d1/a1,-(sp)
+        lea     ghost_name,a1
+        lea     txt_gname(pc),a0
+        bsr     copy
+        move.w  track_no,d0
+        addq.w  #1,d0
+        moveq   #2,d1
+        bsr     digits
+        lea     txt_gext(pc),a0
+        bsr     copy
+        clr.b   (a1)
+        lea     ghost_name,a0
+        movem.l (sp)+,d0-d1/a1
+        rts
+
+; The ghost where the record lap's car was as far into its lap as you are into yours: the frame's sample
+draw_ghost:
+        movem.l d0-d3/a0-a1,-(sp)
+        lea     VID+VID_SPRITE+(SPR_GHOST*VID_SPRITE_SIZE),a1
+        clr.w   SPR_CTRL(a1)
+        moveq   #0,d0
+        move.w  ghost_pos,d0
+        bmi     .done
+        cmp.l   ghost+GH_N,d0
+        blo.s   .on
+        move.w  #-1,ghost_pos                   ; its lap over (you are slower): gone
+        bra     .done
+.on:    addq.w  #1,ghost_pos
+        lea     ghost+GH_HEAD,a0
+        lsl.l   #3,d0
+        add.l   d0,a0
+        moveq   #0,d2
+        move.b  GS_H(a0),d2
+        cmp.w   #255,d2
+        beq     .done
+        move.w  GS_X(a0),d0
+        ext.l   d0
+        lsl.l   #8,d0
+        sub.l   camx,d0
+        lsl.l   #8,d0
+        sub.l   #(S_CAR_0_W/2)<<16,d0
+        move.l  d0,SPR_X(a1)
+        move.w  GS_Y(a0),d0
+        ext.l   d0
+        lsl.l   #8,d0
+        sub.l   camy,d0
+        lsl.l   #8,d0
+        sub.l   #(S_CAR_0_H/2)<<16,d0
+        move.l  d0,SPR_Y(a1)
+        move.l  #sprites+S_CAR_0,SPR_IMAGE(a1)
+        move.l  #(S_CAR_0_W<<16)|S_CAR_0_H,SPR_W(a1)
+        move.w  GS_DIR(a0),SPR_ANGLE(a1)
+        move.l  d2,d3                           ; bigger in the air
+        mulu.w  #1638,d3
+        add.l   #$10000,d3
+        tst.w   d2
+        bne.s   .scale
+        moveq   #0,d3
+.scale: move.l  d3,SPR_SCALEX(a1)
+        move.l  d3,SPR_SCALEY(a1)
+        move.w  #GHOST_ALPHA,SPR_ALPHA(a1)
+        move.w  #PRIO2,d0
+        tst.b   GS_LEVEL(a0)
+        bne.s   .over
+        tst.w   d2
+        beq.s   .prio
+.over:  move.w  #PRIO3,d0
+.prio:  move.w  d0,SPR_CTRL(a1)
+.done:  movem.l (sp)+,d0-d3/a0-a1
+        rts
+
+; A0 = a car → D2.l = how high it is in the air, pixels: a jump's arc (4h t (T − t) / T², h = T/3)
+air_height:
+        movem.l d3-d4,-(sp)
+        moveq   #0,d2
+        move.w  CR_AIR(a0),d3
+        beq.s   .low
+        move.w  CR_AIRT(a0),d4
+        sub.w   d3,d4
+        mulu.w  d3,d4
+        lsl.l   #2,d4
+        move.w  CR_AIRT(a0),d3
+        mulu.w  #3,d3
+        divu.w  d3,d4
+        move.w  d4,d2
+.low:   movem.l (sp)+,d3-d4
+        rts
+
+; ════════════════════════════════════════════════════════════════════════
+; A big jump missed: in the water or down the chasm, then back on the way well before it
+; ════════════════════════════════════════════════════════════════════════
+
+; A0 = a car over the edge: going down from now (CR_CRASH counts the frames), a splash or dust round it, a
+; crash heard if it is a player's
+fall_in:
+        movem.l d0-d4/a1-a2,-(sp)
+        move.w  #1,CR_CRASH(a0)
+        clr.w   CR_AIR(a0)
+        clr.l   CR_FWD(a0)
+        clr.l   CR_SIDE(a0)
+        move.l  track,a1
+        move.w  TK_DUST(a1),d4                  ; D4: the puffs' kind
+        lea     splash(pc),a2
+        moveq   #5,d3
+.puff:  bsr     new_puff
+        move.w  (a2)+,d0
+        ext.l   d0
+        lsl.l   #8,d0
+        add.l   CR_X(a0),d0
+        move.l  d0,PT_X(a1)
+        move.w  (a2)+,d0
+        ext.l   d0
+        lsl.l   #8,d0
+        add.l   CR_Y(a0),d0
+        move.l  d0,PT_Y(a1)
+        move.w  d3,PT_AGE(a1)                   ; (a little older each: not all alike)
+        addq.w  #1,PT_AGE(a1)
+        move.w  d4,PT_KIND(a1)
+        dbf     d3,.puff
+        tst.w   CR_HUMAN(a0)
+        beq.s   .quiet
+        moveq   #7,d0
+        bsr     sfx
+.quiet: movem.l (sp)+,d0-d4/a1-a2
+        rts
+splash: dc.w    -8,-4,8,-4,0,8,-6,6,6,6,0,-8    ; where the puffs go round it, pixels
+
+; A0 = a car gone down: back on the middle of the way LEAP_RUN points before the big jump it missed, standing,
+; facing along the way, blinking a while; a player's view straight there
+respawn:
+        movem.l d0-d3/a1,-(sp)
+        move.w  CR_WAY(a0),d0                   ; the jump nearest where it fell in
+        move.w  leap0,d1
+        bmi.s   .none
+        bsr     apart
+        move.w  d3,d2
+        move.w  leap1,d1
+        bmi.s   .first
+        bsr     apart
+        cmp.w   d2,d3
+        blo.s   .back
+.first: move.w  leap0,d1
+.back:  move.w  d1,d0
+        sub.w   #LEAP_RUN,d0
+        bra.s   .at
+.none:  subq.w  #4,d0                           ; (no big jump: a little back)
+.at:    tst.w   d0
+        bpl.s   .in
+        add.w   ways_n,d0
+.in:    move.w  d0,CR_WAY(a0)
+        bsr     way_at                          ; A1: that point
+        move.w  WP_X(a1),d0
+        ext.l   d0
+        lsl.l   #8,d0
+        move.l  d0,CR_X(a0)
+        move.w  WP_Y(a1),d0
+        ext.l   d0
+        lsl.l   #8,d0
+        move.l  d0,CR_Y(a0)
+        moveq   #0,d0
+        move.b  WP_DIR(a1),d0
+        lsl.w   #8,d0
+        move.w  d0,CR_DIR(a0)
+        clr.l   CR_VX(a0)
+        clr.l   CR_VY(a0)
+        clr.l   CR_FWD(a0)
+        clr.l   CR_SIDE(a0)
+        clr.w   CR_AIR(a0)
+        move.w  #-BLINK,CR_CRASH(a0)
+        lea     views,a1                        ; its view there at once
+        move.w  views_on,d2
+        subq.w  #1,d2
+.view:  cmp.l   VW_CAR(a1),a0
+        bne.s   .other
+        bsr     camera_aim
+        move.l  d0,VW_CAMX(a1)
+        move.l  d1,VW_CAMY(a1)
+.other: lea     VW_SIZE(a1),a1
+        dbf     d2,.view
+        move.l  views+VW_CAMX,camx
+        move.l  views+VW_CAMY,camy
+        movem.l (sp)+,d0-d3/a1
+        rts
+
+; D0, D1 = two points of the way → D3.w = how many points apart, round the shorter way
+apart:  move.l  d4,-(sp)
+        move.w  d0,d3
+        sub.w   d1,d3
+        bpl.s   .pos
+        neg.w   d3
+.pos:   move.w  ways_n,d4
+        sub.w   d3,d4
+        cmp.w   d3,d4
+        bhs.s   .done
+        move.w  d4,d3
+.done:  move.l  (sp)+,d4
         rts
 
 ; D4 = 0 the lap, 1 the race: the track's record, "LAP RECORD 0:15.88" (with NEW before it if this race broke
@@ -1646,18 +2104,8 @@ car_puffs:
         neg.l   d0
 .fwd:   cmp.l   #120,d0
         blo.s   .done
-.puff:  lea     puffs,a1                        ; a free one, or the oldest
-        moveq   #MAX_PUFF-1,d1
-.free:  tst.w   PT_AGE(a1)
-        beq.s   .use
-        lea     PT_SIZE(a1),a1
-        dbf     d1,.free
-        lea     puffs,a1
-        move.w  frame+2,d1
-        and.w   #MAX_PUFF-1,d1
-        mulu.w  #PT_SIZE,d1
-        add.l   d1,a1
-.use:   move.w  CR_DIR(a0),d0                   ; behind it
+.puff:  bsr     new_puff
+        move.w  CR_DIR(a0),d0                   ; behind it
         bsr     sincos
         muls.l  #12*256,d1
         moveq   #14,d0
@@ -1673,6 +2121,23 @@ car_puffs:
         move.w  #1,PT_AGE(a1)
         move.w  d4,PT_KIND(a1)
 .done:  movem.l (sp)+,d0-d4/a1
+        rts
+
+; → A1 = a puff to use: a free one, or an old one
+new_puff:
+        move.l  d1,-(sp)
+        lea     puffs,a1
+        moveq   #MAX_PUFF-1,d1
+.free:  tst.w   PT_AGE(a1)
+        beq.s   .use
+        lea     PT_SIZE(a1),a1
+        dbf     d1,.free
+        lea     puffs,a1
+        move.w  frame+2,d1
+        and.w   #MAX_PUFF-1,d1
+        mulu.w  #PT_SIZE,d1
+        add.l   d1,a1
+.use:   move.l  (sp)+,d1
         rts
 
 update_puffs:
@@ -1798,19 +2263,8 @@ draw_world:
         sub.l   #(S_CAR_0_H/2)<<16,d1
         move.l  d0,SPR_X(a1)
         move.l  d1,SPR_Y(a1)
-        moveq   #0,d2                           ; how high it is: a jump's arc (4h t (T − t) / T², h = T/3)
-        move.w  CR_AIR(a0),d3
-        beq.s   .low
-        move.w  CR_AIRT(a0),d4
-        sub.w   d3,d4
-        mulu.w  d3,d4
-        lsl.l   #2,d4
-        move.w  CR_AIRT(a0),d3
-        mulu.w  #3,d3
-        divu.w  d3,d4
-        moveq   #0,d2
-        move.w  d4,d2
-.low:   move.l  d2,d3                           ; bigger the higher, its shadow further off
+        bsr     air_height                      ; D2: how high it is
+        move.l  d2,d3                           ; bigger the higher, its shadow further off
         mulu.w  #1638,d3
         add.l   #$10000,d3
         tst.w   d2
@@ -1856,10 +2310,38 @@ draw_world:
         move.w  #PRIO3,d0
 .prio:  move.w  d0,SPR_CTRL(a1)
         move.w  d1,SPR_CTRL(a2)
+        clr.w   SPR_ALPHA(a1)
+        move.w  CR_CRASH(a0),d3                 ; fallen in: going down, smaller, turning, fading,
+        beq.s   .nextcar                        ; its shadow gone; back: blinking
+        bmi.s   .blink
+        cmp.w   #SINK,d3
+        bhs.s   .gone
+        mulu.w  #1300,d3
+        move.l  #$10000,d4
+        sub.l   d3,d4
+        move.l  d4,SPR_SCALEX(a1)
+        move.l  d4,SPR_SCALEY(a1)
+        move.w  CR_CRASH(a0),d3
+        mulu.w  d3,d3
+        mulu.w  #24,d3
+        add.w   CR_DIR(a0),d3
+        move.w  d3,SPR_ANGLE(a1)
+        move.w  CR_CRASH(a0),d3
+        mulu.w  #5,d3
+        move.w  d3,SPR_ALPHA(a1)
+        move.w  #PRIO2,SPR_CTRL(a1)
+        clr.w   SPR_CTRL(a2)
+        bra.s   .nextcar
+.blink: and.w   #4,d3
+        beq.s   .nextcar
+.gone:  clr.w   SPR_CTRL(a1)
+        clr.w   SPR_CTRL(a2)
+.nextcar:
         lea     CR_SIZE(a0),a0
         addq.w  #1,d7
         cmp.w   #NCARS,d7
         blo     .car
+        bsr     draw_ghost
         lea     puffs,a0                        ; smoke and dust, fading as they grow
         lea     VID_SPRITE+(SPR_PUFF*VID_SPRITE_SIZE)(a5),a1
         moveq   #MAX_PUFF-1,d7
@@ -2978,6 +3460,9 @@ sfx_table:
         dc.w    24,WAVE_TRIANGLE
         dc.l    79<<16,0,22<<16,90<<16
         dc.w    4,0                             ; a track chosen
+        dc.w    25,WAVE_NOISE
+        dc.l    66<<16,-$6000,48<<16,520<<16
+        dc.w    36,0                            ; in the water, down the chasm
 
 ; ════════════════════════════════════════════════════════════════════════
 ; Data
@@ -3012,6 +3497,8 @@ txt_laprec: dc.b    "LAP RECORD!",0
 txt_racerec:
             dc.b    "TRACK RECORD!",0
 rec_name:   dc.b    "hairpin.rec",0
+txt_gname:  dc.b    "ghost",0
+txt_gext:   dc.b    ".hpg",0
 txt_next:   dc.b    "PRESS SPACE FOR THE NEXT TRACK",0
 txt_t1:     dc.b    "DOCKSIDE",0
 txt_t2:     dc.b    "PINE RIDGE",0
@@ -3034,23 +3521,23 @@ car_names2: dc.l    name_p1,name_p2,name_yell,name_green
 tracks: dc.l    t1_map,t1_tiles,t1_omap,t1_over,t1_coll,t1_way,t1_grid,t1_mini,txt_t1
         dc.w    T1_W,T1_H,T1_WAYS,T1_MINI_W,T1_MINI_H,0
         dc.l    t1_collup
-        dc.w    T1_UP0,T1_UP1
+        dc.w    T1_UP0,T1_UP1,T1_LEAP0,T1_LEAP1,0,0
         dc.l    t2_map,t2_tiles,t2_omap,t2_over,t2_coll,t2_way,t2_grid,t2_mini,txt_t2
         dc.w    T2_W,T2_H,T2_WAYS,T2_MINI_W,T2_MINI_H,0
         dc.l    t2_collup
-        dc.w    T2_UP0,T2_UP1
+        dc.w    T2_UP0,T2_UP1,T2_LEAP0,T2_LEAP1,0,0
         dc.l    t3_map,t3_tiles,t3_omap,t3_over,t3_coll,t3_way,t3_grid,t3_mini,txt_t3
         dc.w    T3_W,T3_H,T3_WAYS,T3_MINI_W,T3_MINI_H,0
         dc.l    t3_collup
-        dc.w    T3_UP0,T3_UP1
+        dc.w    T3_UP0,T3_UP1,T3_LEAP0,T3_LEAP1,1,0
         dc.l    t4_map,t4_tiles,t4_omap,t4_over,t4_coll,t4_way,t4_grid,t4_mini,txt_t4
         dc.w    T4_W,T4_H,T4_WAYS,T4_MINI_W,T4_MINI_H,0
         dc.l    t4_collup
-        dc.w    T4_UP0,T4_UP1
+        dc.w    T4_UP0,T4_UP1,T4_LEAP0,T4_LEAP1,0,0
         dc.l    t5_map,t5_tiles,t5_omap,t5_over,t5_coll,t5_way,t5_grid,t5_mini,txt_t5
         dc.w    T5_W,T5_H,T5_WAYS,T5_MINI_W,T5_MINI_H,0
         dc.l    t5_collup
-        dc.w    T5_UP0,T5_UP1
+        dc.w    T5_UP0,T5_UP1,T5_LEAP0,T5_LEAP1,1,0
 
 palette:    incbin  "palette.bin"
 sine:       incbin  "sine.bin"
@@ -3164,3 +3651,14 @@ rec_new:    ds.w    1                           ; .b: bit 0 the lap record broke
 records:    ds.l    1                           ; hairpin.rec: REC_MAGIC, then a lap and a race for each track
 rec_times:  ds.l    REC_TRACKS*2                ;   (frames, 0 = none yet)
 split:      ds.b    8*(4+(2*(SPR_CAR+NCARS))+1)  ; the line list for two
+leap0:      ds.w    1                           ; the big jumps' points of the way (−1: none)
+leap1:      ds.w    1
+ghost_track:
+            ds.w    1                           ; the track whose ghost is in memory (−1: none)
+ghost_pos:  ds.w    1                           ; its sample now (−1: not shown)
+ghost_new:  ds.w    1                           ; 1: made this race, to be saved
+lap_n:      ds.w    2                           ; each player's samples of its lap so far
+ghost_name: ds.b    16
+            even
+ghost:      ds.b    GH_HEAD+(GHOST_MAX*GS_SIZE) ; the record lap
+lap_rec:    ds.b    2*GHOST_MAX*GS_SIZE         ; the players' laps as they go

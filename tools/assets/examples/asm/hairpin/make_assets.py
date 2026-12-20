@@ -5,7 +5,8 @@
 #   track<n>_over.bin    the tiles over the cars: a bridge, the trees' crowns and the shadows they throw,
 #                        track<n>_omap.bin their map (tile 0 is empty)
 #   track<n>_coll.bin    what the ground is, a byte for each 8 × 8 pixels: 0 road, 1 grass, 2 sand, 3 a wall,
-#                        4 a jump's ramp; track<n>_collup.bin the same for a stretch raised over the way (its road,
+#                        4 a jump's ramp, 5 a big jump's ramp, 6 water or a chasm (a car there falls in);
+#                        track<n>_collup.bin the same for a stretch raised over the way (its road,
 #                        the rest walls), which the cars on it meet instead
 #   track<n>_way.bin     the way round, a point every 16 pixels from the start line on, 8 bytes each: x.w, y.w,
 #                        the normal (to the right of the way) × 100 in x.b and y.b, the speed to take it at
@@ -20,7 +21,9 @@
 # Where the way crosses itself, the stretch over the crossing is raised (up='cross'): drawn on the layer over the
 # cars, with ramps, railings and a shadow as far off as it is high; the ground is drawn from the rest of the way.
 # A track's jumps are ramps across the road (yellow and black): where it says, or so many on its straightest
-# stretches (straights()), where a car has room to land; its tunnel a see-through roof with lamps.
+# stretches (straights()), where a car has room to land; its tunnel a see-through roof with lamps. A big jump
+# (leaps) is a bigger ramp before a gap across the way, water or (in the desert) a chasm, the road on a causeway
+# through it before and after: too slow and a car falls in, off straight and it lands beside the road.
 #
 # A track is drawn from its middle line: a closed curve through a few points, and each pixel is what its
 # distance from that line makes it (the road, a kerb in the corners, grass or a sand trap, the wall), with the
@@ -75,6 +78,7 @@ col('shade2', 101, (0, 0, 0), 60)
 col('kick0', 102, (244, 204, 44)); col('kick1', 103, (44, 40, 34)); col('kick2', 104, (255, 244, 170))
 col('roof', 105, (54, 36, 28), 190); col('roof_lamp', 106, (255, 214, 140), 230); col('portal', 107, (66, 42, 30), 245)
 col('deck0', 108, (98, 100, 106)); col('deck1', 109, (90, 92, 98))
+col('abyss0', 110, (30, 18, 14)); col('abyss1', 111, (58, 34, 24))
 # the cars: four colours, dark to light, and what they share
 CARS = [((112, 18, 18), (186, 34, 30), (232, 72, 56), (255, 156, 126)),
         ((18, 40, 116), (40, 82, 204), (84, 134, 244), (170, 206, 255)),
@@ -150,17 +154,17 @@ WALL = 6
 OUT = R + G + WALL      # beyond: the land around
 
 TRACKS = [
-    dict(name='DOCKSIDE', theme='docks', w=60, h=40, bridge=1500, stand=(150, -1), jumps=1,
-         pts=[(470, 556), (740, 548), (850, 500), (884, 400), (880, 240), (860, 150), (790, 104),
+    dict(name='DOCKSIDE', theme='docks', w=60, h=40, bridge=1500, stand=(150, -1), jumps=1, leaps=1,
+         pts=[(470, 556), (740, 548), (850, 540), (884, 480), (884, 180), (860, 118), (790, 104),
               (716, 140), (712, 250), (650, 330), (520, 330), (420, 270), (380, 170), (290, 106), (170, 120),
               (112, 220), (110, 380), (126, 480), (160, 540), (230, 558)],
          sea=[(0, 600, 960, 640), (0, 0, 60, 640)]),
-    dict(name='PINE RIDGE', theme='forest', w=64, h=44, bridge=1200, stand=(120, -1), jumps=2,
+    dict(name='PINE RIDGE', theme='forest', w=64, h=44, bridge=1200, stand=(120, -1), jumps=1, leaps=1,
          pts=[(112, 430), (128, 250), (196, 140), (320, 104), (440, 150), (480, 270), (556, 352),
-              (680, 318), (750, 200), (870, 128), (950, 220), (944, 420), (880, 540), (760, 612), (600, 624),
-              (470, 560), (350, 600), (220, 634), (150, 612), (118, 540)],
+              (680, 318), (750, 200), (870, 128), (950, 220), (944, 420), (912, 530), (840, 596), (700, 612),
+              (540, 612), (440, 600), (350, 606), (220, 634), (150, 612), (118, 540)],
          sea=[(560, 450, 820, 520)]),
-    dict(name='RED MESA', theme='desert', w=56, h=56, bridge=1900, stand=(130, 1), jumps=2,
+    dict(name='RED MESA', theme='desert', w=56, h=56, bridge=1300, stand=(130, 1), jumps=1, leaps=1,
          pts=[(560, 796), (290, 786), (150, 724), (118, 610), (196, 508), (420, 480), (528, 404),
               (480, 300), (300, 262), (160, 206), (150, 112), (300, 88), (600, 96), (764, 140), (796, 262),
               (700, 344), (640, 456), (704, 566), (790, 650), (796, 746), (700, 792)],
@@ -169,7 +173,7 @@ TRACKS = [
          pts=[(900, 420), (860, 540), (700, 590), (560, 460), (400, 300), (260, 165), (110, 215), (92, 365),
               (115, 520), (260, 575), (400, 445), (560, 285), (700, 155), (860, 200), (905, 330)],
          sea=[]),
-    dict(name='CANYON RUN', theme='desert', w=64, h=48, tunnel=(0.17, 0.27), jumps=[0.47, 0.66], stand=(110, 1),
+    dict(name='CANYON RUN', theme='desert', w=64, h=48, tunnel=(0.11, 0.21), jumps=[0.47], leaps=1, stand=(110, 1),
          pts=[(150, 480), (150, 360), (200, 190), (340, 110), (520, 100), (700, 110), (860, 150), (930, 290),
               (920, 460), (850, 600), (700, 660), (560, 600), (480, 470), (380, 420), (300, 520), (260, 650),
               (180, 670), (148, 590)],
@@ -205,6 +209,13 @@ def resample(poly, step):
     return out
 
 STEP = 4                # the middle line, a point every 4 pixels
+LEAP_RAMP = 24          # a big jump: its ramp …
+LEAP_GAP = 72           # … the gap after it (a car flies fwd / 16 frames off it, fwd² / 4096 pixels: over the gap
+                        # at 4/5 of the top speed, 160 pixels at the most)
+LEAP_LEAD = 48          # … water beside the road before the ramp, and after the gap (a car flying fast lands
+LEAP_LAND = 40          # beyond it; one only just fast enough on it, and off it if it was not going straight)
+LEAP_WIDE = OUT + 12    # … how far from the middle line the water reaches
+LEAP_RUN = 22           # points of the way (16 pixels) before the ramp where a car that fell in starts again
 SPAN = 150              # a stretch raised over the way: so far each way from where it crosses
 RAMP = 90               # its ramps up and down
 HIGH = 12               # how high it is at the top: its shadow so far off
@@ -319,7 +330,7 @@ def field(P, n, W, H, keep):
     return DIST, SIDE, ALONG, NEAR
 
 # What a pixel of the ground is
-ROAD, KERB, LINE, START, GRASS, SANDY, WALLC, TYRE, LAND, RAMPC = range(10)
+ROAD, KERB, LINE, START, GRASS, SANDY, WALLC, TYRE, LAND, RAMPC, PIT, BIGRAMP = range(12)
 
 def classify(g, k):
     d = g['DIST'][k]
@@ -369,11 +380,18 @@ def paint(tr, g):
                 v = land[p]
                 if theme == 'docks' and (x % 64 == 0 or y % 64 == 0): v = NAME['con2']
             img[k] = v
-    # the jumps' ramps across the road: where the track says, or as many as it says on its straightest stretches
+    # the big jumps, on the longest straight stretches; then the jumps' ramps across the road: where the track
+    # says, or as many as it says on its straightest stretches
+    leaps = tr.get('leaps', [])
+    if isinstance(leaps, int): leaps = leap_spots(tr, g, leaps)
+    g['leaps'] = [f * g['L'] for f in leaps]
+    for at_s in g['leaps']:
+        leap(tr, g, img, cls, at_s)
     jumps = tr.get('jumps', [])
-    if isinstance(jumps, int): jumps = straights(tr, g, jumps)
+    if isinstance(jumps, int): jumps = straights(tr, g, jumps, taken=leaps)
     for f in jumps:
         kicker(g, img, cls, f * g['L'])
+    g['cls'] = cls
     # the grid's boxes behind the line
     L = g['L']
     for row in range(2):
@@ -382,22 +400,102 @@ def paint(tr, g):
             mark(g, img, s, lane * 13)
     return img, cls
 
-def straights(tr, g, count):
+def straights(tr, g, count, before=10, after=60, taken=(), lo=0.12, hi=0.85):
     # places for jumps: where the way is straight a little before and long after (the car lands on the straight),
-    # far from the start, from each other and from a raised stretch or a tunnel; as fractions of the way round
+    # far from the start, from each other (and from those taken), from a raised stretch, a tunnel or a bridge;
+    # as fractions of the way round
     n, sharp = g['n'], g['sharp']
-    score = [max(sharp[(i + j) % n] for j in range(-10, 60, 2)) for i in range(n)]
+    score = [max(sharp[(i + j) % n] for j in range(-before, after, 2)) for i in range(n)]
     avoid = []
     if g['E']: avoid.append((g['E'][0] - 40, g['E'][1] + 40))
     if 'tunnel' in tr: avoid.append((tr['tunnel'][0] * n - 40, tr['tunnel'][1] * n + 40))
-    picked = []
+    if tr.get('bridge') and before > 10: avoid.append((tr['bridge'] // STEP - 30, tr['bridge'] // STEP + 30))
+    picked = [round(f * n) for f in taken]
     for i in sorted(range(n), key=lambda i: score[i]):
-        if not 0.12 * n < i < 0.85 * n: continue
-        if any(a <= i <= b for a, b in avoid): continue
+        if not lo * n < i < hi * n: continue
+        if any(a <= i + j <= b for a, b in avoid for j in range(-before, after + 1, 4)): continue
         if any(min(abs(i - j), n - abs(i - j)) < n // 4 for j in picked): continue
         picked.append(i)
+        if len(picked) == count + len(taken): break
+    return sorted(i / n for i in picked[len(taken):])
+
+def reach(g):
+    # how fast a car can be at each point of the middle line, pixels a frame: no faster than its corners let it
+    # (as the way's speeds say), speeding up out of them as the game's gas does (18/256 a frame², less a drag of
+    # 90/4096 of the speed: 3.2 at the most)
+    n = g['n']
+    cap = [min(TOP, TURN * 0.62 / (abs(c) or 1e-6)) for c in g['curv']]
+    out, v = [0.0] * n, min(cap)
+    for _ in range(2):                          # (round twice: from the start the second time)
+        for i in range(n):
+            v = min(cap[i], v + (18 / 256 - v * 90 / 4096) * STEP / max(v, 0.3))
+            out[i] = v
+    return out
+
+def leap_spots(tr, g, count):
+    # places for big jumps: where a car can be going 6/7 of its top speed at the ramp, and the way is straight from a
+    # little before it to well past where it lands; far from the start, each other, a bridge, a tunnel; as fractions
+    n, sharp = g['n'], g['sharp']
+    v = reach(g)
+    before, after = 120 // STEP, 180 // STEP    # straight from a little before (out of a corner a car needs a while
+                                                # to go straight) to beyond where the fastest lands
+    straight = [max(sharp[(i + j) % n] for j in range(-before, after, 2)) for i in range(n)]
+    lake = range((-LEAP_LEAD - 24) // STEP, (LEAP_RAMP + LEAP_GAP + LEAP_LAND + 24) // STEP + 1, 4)
+    avoid = []
+    if g['E']: avoid.append((g['E'][0] - 30, g['E'][1] + 30))
+    if 'tunnel' in tr: avoid.append((tr['tunnel'][0] * n - 8, tr['tunnel'][1] * n + 8))
+    if tr.get('bridge'): avoid.append((tr['bridge'] // STEP - 30, tr['bridge'] // STEP + 30))
+    picked = []
+    for i in sorted(range(n), key=lambda i: straight[i]):
+        if not 0.2 * n < i < 0.8 * n or v[i] < TOP * 6 / 7: continue
+        if any(a <= i + j <= b for a, b in avoid for j in lake): continue
+        if any(min(abs(i - j), n - abs(i - j)) < n // 4 for j in picked): continue
+        picked.append(i)
+        print(f'  {tr["name"]}: a big jump at {i / n:.2f} round, {v[i] / TOP:.0%} of the top speed there, '
+              f'straight to {1 / max(straight[i], 1e-6):.0f} pixels round')
         if len(picked) == count: break
     return sorted(i / n for i in picked)
+
+def leap(tr, g, img, cls, s):
+    # a big jump at s: its ramp, then a gap across the way, water or a chasm, the road on a causeway through it
+    # before and after (water beside it), its shore rounded
+    W, H, L = g['W'], g['H'], g['L']
+    D, A, S = g['DIST'], g['ALONG'], g['SIDE']
+    a0, a1 = -LEAP_LEAD, LEAP_RAMP + LEAP_GAP + LEAP_LAND
+    mid, half = (a0 + a1) / 2, (a1 - a0) / 2 + 10
+    g0, g1 = LEAP_RAMP, LEAP_RAMP + LEAP_GAP
+    chasm = tr['theme'] == 'desert'
+    x, y, tx, ty = at(g, s + mid)
+    reach = int(half + LEAP_WIDE + 8)
+    for py in range(max(0, int(y) - reach), min(H, int(y) + reach + 1)):
+        for px in range(max(0, int(x) - reach), min(W, int(x) + reach + 1)):
+            k = py * W + px
+            d = D[k]
+            if d >= LEAP_WIDE: continue
+            a = (A[k] - s + L / 2) % L - L / 2
+            e = ((a - mid) / half) ** 4 + (d / LEAP_WIDE) ** 4
+            if e > 1: continue
+            gap = g0 <= a < g1
+            if d < R and not gap:                    # the causeway: the road, the big ramp on it, a lip after the gap
+                v = S[k] * d
+                if 0 <= a < LEAP_RAMP and d < R - 3:
+                    cls[k] = BIGRAMP
+                    img[k] = NAME['kick2' if a >= LEAP_RAMP - 3 else 'kick0' if int((a + abs(v) * 0.7) // 6) % 2 else 'kick1']
+                elif g1 <= a < g1 + 4 and d < R - 3:
+                    img[k] = NAME['kick0' if int((v + 64) // 6) % 2 else 'kick1']
+                continue
+            # in it: how far from its edge (the causeway's two ends, the shore)
+            near = min(math.hypot(max(0, a - g0), max(0, d - R)), math.hypot(max(0, g1 - a), max(0, d - R)))
+            shore = (1 - e ** 0.25) * 40
+            edge = min(near, shore)
+            cls[k] = PIT
+            p = (py & 31) * 32 + (px & 31)
+            if chasm:
+                img[k] = NAME['rock2' if edge < 2 else 'rock1' if edge < 5 else 'rock3' if edge < 9 else 'abyss1' if edge < 15 else 'abyss0']
+            elif near < 2:
+                img[k] = NAME['wall2']
+            else:
+                img[k] = NAME['foam'] if edge < 5 and (px + py) % 3 == 0 else SEA[p]
 
 def kicker(g, img, cls, s):
     # a ramp across the road at s: yellow and black, its top edge light; a car over it fast flies
@@ -490,14 +588,23 @@ def framed(g, s, u0, u1, v0, v1, fn, on, where=None):
                 c = fn(u - u0, v - v0)
                 if c: on[py * W + px] = NAME[c] if isinstance(c, str) else c
 
+def wet_near(g, x, y, r):
+    # water or a chasm of a big jump within r of x, y
+    W, H, cls = g['W'], g['H'], g['cls']
+    for dx, dy in ((0, 0), (r, 0), (-r, 0), (0, r), (0, -r), (r * 0.7, r * 0.7), (-r * 0.7, r * 0.7), (r * 0.7, -r * 0.7), (-r * 0.7, -r * 0.7)):
+        xx, yy = int(x + dx), int(y + dy)
+        if 0 <= xx < W and 0 <= yy < H and cls[yy * W + xx] == PIT: return True
+    return False
+
 def scenery(tr, g, img, over):
     W, H, D = g['W'], g['H'], g['DIST']
+    def wet(x, y): return g['cls'][y * W + x] == PIT
     theme = tr['theme']
     r = random.Random(zlib.crc32(tr['name'].encode()))
     def free(x0, y0, w, h, gap=6):
         for yy in range(y0, y0 + h, 3):
             for xx in range(x0, x0 + w, 3):
-                if not (0 <= xx < W and 0 <= yy < H) or D[yy * W + xx] < OUT + gap: return False
+                if not (0 <= xx < W and 0 <= yy < H) or D[yy * W + xx] < OUT + gap or wet(xx, yy): return False
         return True
     # the sea, where the track says
     for (x0, y0, x1, y1) in tr['sea']:
@@ -563,7 +670,7 @@ def trees(g, img, over, r, tries, size, shades):
         rr = r.uniform(*size)
         x, y = r.uniform(4, W - 4), r.uniform(4, H - 4)
         k = int(y) * W + int(x)
-        if D[k] < OUT + 4: continue
+        if D[k] < OUT + 4 or wet_near(g, x, y, rr + 3): continue
         if img[k] in SEA or any((x - a) ** 2 + (y - b) ** 2 < (rr + c - 4) ** 2 for a, b, c in placed): continue
         placed.append((x, y, rr))
     for x, y, rr in placed:          # the shadows first, then the crowns over them
@@ -645,7 +752,8 @@ def collision(cls, W, H):
     for cy in range(H // 8):
         for cx in range(W // 8):
             c = cls[(cy * 8 + 4) * W + cx * 8 + 4]
-            out.append(0 if c in (ROAD, KERB, LINE, START) else 1 if c == GRASS else 2 if c == SANDY else 4 if c == RAMPC else 3)
+            out.append(0 if c in (ROAD, KERB, LINE, START) else 1 if c == GRASS else 2 if c == SANDY else 4 if c == RAMPC
+                       else 5 if c == BIGRAMP else 6 if c == PIT else 3)
     return out
 
 def collision_up(g):
@@ -679,6 +787,8 @@ def ways(g):
             corner = min(TOP, TURN * 0.62 / c)
             best = min(best, math.sqrt(corner * corner + 2 * BRAKE * j * STEP))
         spd = max(60, min(255, round(255 * best / TOP)))
+        for at_s in g['leaps']:                 # a big jump: as fast as it goes, from well before it until over
+            if -160 <= (i * STEP - at_s + g['L'] / 2) % g['L'] - g['L'] / 2 <= LEAP_RAMP + LEAP_GAP + 16: spd = 255
         out.append(struct.pack('>hhbbBB', round(x), round(y), round(nx * 100), round(ny * 100), spd,
                                round(an / (2 * math.pi) * 256) & 255))
     return out
@@ -701,7 +811,8 @@ def minimap(cls, W, H, g):
     for y in range(H // 24):
         for x in range(W // 24):
             k = (y * 24 + 12) * W + x * 24 + 12
-            if cls[k] in (ROAD, KERB, LINE, START, RAMPC) or (g['E'] and g['UP'][0][k] < R): road.add((x, y))
+            if cls[k] in (ROAD, KERB, LINE, START, RAMPC, BIGRAMP) or (g['E'] and g['UP'][0][k] < R) or \
+               (cls[k] == PIT and g['DIST'][k] < R): road.add((x, y))
     for (x, y) in road:
         for dx in (-1, 0, 1):
             for dy in (-1, 0, 1):
@@ -860,13 +971,16 @@ with open('assets.i', 'w') as f:
     for name, at_, w, h in offsets:
         f.write(f'S_{name:<16}equ     {at_}\nS_{name}_W{"":<{max(0, 14 - len(name))}}equ     {w}\nS_{name}_H{"":<{max(0, 14 - len(name))}}equ     {h}\n')
     f.write(f'S_FONT          equ     {font_at}\nFONT_CHARS      equ     {len(FONT_CHARS)}\n')
-    f.write(f'TITLE_LETTERS   equ     {len(TITLE)}\nTOP_SPEED       equ     {round(TOP * 256)}\n\n')
+    f.write(f'TITLE_LETTERS   equ     {len(TITLE)}\nTOP_SPEED       equ     {round(TOP * 256)}\n')
+    f.write(f'LEAP_RUN        equ     {LEAP_RUN}\n\n')
     for t, tr, g, nw, mw, mh, nt, no in info:
         f.write(f'T{t}_W            equ     {tr["w"]}\nT{t}_H            equ     {tr["h"]}\n')
         f.write(f'T{t}_WAYS         equ     {nw}\nT{t}_MINI_W       equ     {mw}\nT{t}_MINI_H       equ     {mh}\n')
         e = g['E']                                  # the raised stretch's points of the way (−1: none)
         f.write(f'T{t}_UP0          equ     {-1 if not e else (e[0] * STEP + 15) // 16}\n'
                 f'T{t}_UP1          equ     {-1 if not e else (e[1] * STEP) // 16}\n')
+        lp = [round(x) // 16 for x in g['leaps']] + [-1, -1]          # the big jumps' ramps, points of the way
+        f.write(f'T{t}_LEAP0        equ     {lp[0]}\nT{t}_LEAP1        equ     {lp[1]}\n')
 
 def png(name, w, h, rows):
     raw = b''.join(b'\x00' + bytes(v for px in row for v in px) for row in rows)

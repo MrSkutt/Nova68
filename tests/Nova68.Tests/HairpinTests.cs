@@ -9,9 +9,29 @@ public class HairpinTests
 {
     // The game's variables at the start of its BSS (see hairpin.s)
     private const uint Frame = 0, RaceT = 8, CamX = 12, CamY = 16, Ways = 32, State = 60, WaysN = 64, Cars = 198;
-    private const uint CarSize = 76, X = 0, Y = 4, Fwd = 16, Dir = 24, Way = 32, Lap = 34, Done = 40, Best = 56, Level = 70, Air = 72;
+    private const uint CarSize = 80, X = 0, Y = 4, Fwd = 16, Dir = 24, Way = 32, Lap = 34, Done = 40, Best = 56, Level = 70, Air = 72;
     private const int Title = 0, Count = 1, Race = 2, Results = 4;
-    private const uint Time = 60;
+    private const uint Time = 60, Crash = 76;
+    private const uint Sprites = 0xFF01_2000, GhostSprite = Sprites + 57 * 32;
+
+    // A value from the game's assets.i (made by make_assets.py)
+    private static int Asset(string root, string name) =>
+        int.Parse(File.ReadLines(Path.Combine(root, "HD", "examples", "asm", "hairpin", "assets.i"))
+            .Select(l => l.Split(' ', StringSplitOptions.RemoveEmptyEntries)).First(w => w.Length >= 3 && w[0] == name)[2]);
+
+    // Steers car 0 towards a point of the way four ahead, as a player would (the arrow keys)
+    private static void Steer(Machine m, Func<uint, int> s, Func<uint, int> l, uint bss, ref bool left, ref bool right)
+    {
+        int Car(uint at) => at is Dir or Way ? s(Cars + at) : l(Cars + at);
+        var n = s(WaysN);
+        var at = (uint)l(Ways) + (uint)((Car(Way) + 4) % n) * 8;
+        var want = Math.Atan2((short)m.Bus.Read16(at + 2) - Car(Y) / 256.0, (short)m.Bus.Read16(at) - Car(X) / 256.0);
+        var turn = ((int)(want / (2 * Math.PI) * 65536) - (Car(Dir) & 0xFFFF)) & 0xFFFF;
+        if (turn >= 32768) turn -= 65536;
+        bool lt = turn < -1500, rt = turn > 1500;
+        if (lt != left) { if (lt) m.Input.KeyDown(0x50); else m.Input.KeyUp(0x50); left = lt; }
+        if (rt != right) { if (rt) m.Input.KeyDown(0x4F); else m.Input.KeyUp(0x4F); right = rt; }
+    }
 
     // The game alone on a drive of its own, so that its records (hairpin.rec) are written there and not beside it
     private sealed class GameDrive : IDisposable
@@ -110,10 +130,138 @@ public class HairpinTests
         Assert.InRange(L(RaceT), 3 * 10 * 60, 3 * 25 * 60);
         Assert.Equal((uint)L(Frame) + 1, m.System.Frame);           // not a frame missed
 
-        // The records kept: the race's beaten by yours, the lap's not; the other tracks' as they were
+        // The records kept: the race's beaten by yours, the lap's not (so no ghost); the other tracks' as they were
         m.RunFrame();
         var kept = File.ReadAllBytes(Path.Combine(dir, "hairpin.rec"));
         Assert.Equal(Records((1, (uint)Car(0, Time)), (1234, 5678)), kept);
+        Assert.False(File.Exists(Path.Combine(dir, "ghost01.hpg")));
+    }
+
+    [Fact]
+    public void A_big_jump_taken_too_slowly_drops_the_car_in_and_it_comes_back_before_the_jump()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(root!.FullName, "Nova68.slnx"))) root = root.Parent;
+        using var drive = new GameDrive(root.FullName);
+        var program = File.ReadAllBytes(Path.Combine(drive.Dir, "hairpin.n68"));
+        var bss = 0x100000 + BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(2)) + BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(6));
+        int leap = Asset(root.FullName, "T3_LEAP0"), run = Asset(root.FullName, "LEAP_RUN");
+        using var m = new Machine();
+        m.LoadRom(SystemRom.Load());
+        m.Host.Mount(drive.Dir);
+        m.Host.BootPath = "hairpin.n68";
+        m.Reset();
+        int S(uint at) => (short)m.Bus.Read16(bss + at);
+        int L(uint at) => (int)m.Bus.Read32(bss + at);
+        int Car(uint at) => at is Dir or Way or Lap or Air or Crash ? S(Cars + at) : L(Cars + at);
+        for (var i = 0; i < 60; i++) m.RunFrame();
+        for (var t = 0; t < 2; t++) { m.Input.KeyDown(0x4F); m.RunFrame(); m.Input.KeyUp(0x4F); m.RunFrame(); }   // Red Mesa
+        m.Input.KeyDown(0x2C);
+        m.RunFrame();
+        m.Input.KeyUp(0x2C);
+        for (var i = 0; i < 190; i++) m.RunFrame();
+        m.Input.KeyDown(0x1D);
+        bool left = false, right = false, braking = false;
+        // to the ramp braking: off it too slowly, down into the chasm
+        var fell = -1;
+        for (var i = 0; i < 1500 && fell < 0; i++)
+        {
+            Steer(m, S, L, bss, ref left, ref right);
+            var slow = Car(Way) > leap - 12 && Car(Way) < leap && Car(Fwd) > 300;
+            if (slow != braking) { if (slow) { m.Input.KeyUp(0x1D); m.Input.KeyDown(0x1B); } else { m.Input.KeyUp(0x1B); m.Input.KeyDown(0x1D); } braking = slow; }
+            m.RunFrame();
+            if (Car(Crash) > 0) fell = i;
+        }
+        Assert.True(fell >= 0, "fallen in");
+        Assert.InRange(Car(Way), leap, leap + 8);
+        for (var i = 0; i < 20; i++) m.RunFrame();
+        Assert.InRange(m.Bus.Read32(Sprites + 36 * 32 + 0x14) / 65536.0, 0.3, 0.9);        // going down: smaller
+        Assert.Equal(0, m.Bus.Read16(Sprites + 32 * 32) & 1);                                   // its shadow gone
+        Assert.Equal(0, Car(Fwd));
+        for (var i = 0; i < 100 && Car(Crash) > 0; i++) m.RunFrame();
+        Assert.True(Car(Crash) < 0, "back, blinking");
+        Assert.Equal(leap - run, Car(Way));                                                     // well before the jump
+        var at = (uint)L(Ways) + (uint)(leap - run) * 8;
+        Assert.Equal((short)m.Bus.Read16(at), Car(X) >> 8);
+        Assert.Equal((short)m.Bus.Read16(at + 2), Car(Y) >> 8);
+        // the gas all the way this time: over it
+        m.Input.KeyUp(0x1B);
+        m.Input.KeyDown(0x1D);
+        var flew = false;
+        for (var i = 0; i < 600 && Car(Way) < leap + 14; i++)
+        {
+            Steer(m, S, L, bss, ref left, ref right);
+            m.RunFrame();
+            if (Car(Air) > 0) flew = true;
+            Assert.True(Car(Crash) <= 0, "not in again");
+        }
+        Assert.True(flew, "flown over");
+        Assert.Equal(0, Car(Crash));
+    }
+
+    [Fact]
+    public void The_record_lap_drives_again_as_a_ghost_and_is_kept_for_the_next_race()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(root!.FullName, "Nova68.slnx"))) root = root.Parent;
+        using var drive = new GameDrive(root.FullName);
+        var dir = drive.Dir;
+        var program = File.ReadAllBytes(Path.Combine(dir, "hairpin.n68"));
+        var bss = 0x100000 + BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(2)) + BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(6));
+        int halfW = Asset(root.FullName, "S_CAR_0_W") / 2, halfH = Asset(root.FullName, "S_CAR_0_H") / 2;
+        File.WriteAllBytes(Path.Combine(dir, "hairpin.rec"), Records((99_999, 0)));     // a lap record any lap beats
+        using var m = new Machine();
+        m.LoadRom(SystemRom.Load());
+        m.Host.Mount(dir);
+        m.Host.BootPath = "hairpin.n68";
+        m.Reset();
+        int S(uint at) => (short)m.Bus.Read16(bss + at);
+        int L(uint at) => (int)m.Bus.Read32(bss + at);
+        int Car(uint at) => at is Dir or Way or Lap ? S(Cars + at) : L(Cars + at);
+        for (var i = 0; i < 60; i++) m.RunFrame();
+        m.Input.KeyDown(0x2C);
+        m.RunFrame();
+        m.Input.KeyUp(0x2C);
+        for (var i = 0; i < 190; i++) m.RunFrame();
+        m.Input.KeyDown(0x1D);
+        bool left = false, right = false;
+        var first = new List<(int X, int Y)>();                     // the first lap as it was driven
+        int into = 0, seen = 0;
+        for (var i = 0; i < 4000 && S(State) != Results; i++)
+        {
+            Steer(m, S, L, bss, ref left, ref right);
+            m.RunFrame();
+            if (Car(Lap) == 1)
+            {
+                first.Add((Car(X) >> 8, Car(Y) >> 8));
+                Assert.Equal(0, m.Bus.Read16(GhostSprite) & 1);     // no ghost yet
+            }
+            else if (Car(Lap) == 2)
+            {
+                var k = into++;                                     // the second: the first again beside it, see-through
+                if (k >= first.Count || k % 40 != 20) continue;
+                Assert.Equal(1, m.Bus.Read16(GhostSprite) & 1);
+                Assert.Equal(120, m.Bus.Read16(GhostSprite + 2));
+                var x = (((int)m.Bus.Read32(GhostSprite + 4) + (halfW << 16)) >> 8) + L(CamX) >> 8;
+                var y = (((int)m.Bus.Read32(GhostSprite + 8) + (halfH << 16)) >> 8) + L(CamY) >> 8;
+                Assert.Equal(first[k], (x, y));
+                seen++;
+            }
+        }
+        Assert.Equal(Results, S(State));
+        Assert.True(seen > 10, $"the ghost seen {seen} times");
+        Assert.Equal(0, m.Bus.Read16(GhostSprite) & 1);             // (not on the results)
+
+        // the record lap's ghost kept in ghost01.hpg: "HPG1", the lap, its samples (a frame each), then them
+        m.RunFrame();
+        var rec = File.ReadAllBytes(Path.Combine(dir, "hairpin.rec"));
+        var lap = BinaryPrimitives.ReadUInt32BigEndian(rec.AsSpan(4));
+        Assert.InRange(lap, 10 * 60u, (uint)first.Count);
+        var ghost = File.ReadAllBytes(Path.Combine(dir, "ghost01.hpg"));
+        Assert.Equal(0x48504731u, BinaryPrimitives.ReadUInt32BigEndian(ghost));
+        Assert.Equal(lap, BinaryPrimitives.ReadUInt32BigEndian(ghost.AsSpan(4)));
+        Assert.Equal(lap, BinaryPrimitives.ReadUInt32BigEndian(ghost.AsSpan(8)));
+        Assert.Equal(12 + 8 * (int)lap, ghost.Length);
     }
 
     [Fact]

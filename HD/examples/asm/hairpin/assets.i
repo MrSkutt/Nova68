@@ -88,21 +88,26 @@ S_FONT          equ     8676
 FONT_CHARS      equ     44
 TITLE_LETTERS   equ     7
 TOP_SPEED       equ     819
+LEAP_RUN        equ     22
 
 T1_W            equ     60
 T1_H            equ     40
-T1_WAYS         equ     156
+T1_WAYS         equ     160
 T1_MINI_W       equ     43
 T1_MINI_H       equ     29
 T1_UP0          equ     -1
 T1_UP1          equ     -1
+T1_LEAP0        equ     36
+T1_LEAP1        equ     -1
 T2_W            equ     64
 T2_H            equ     44
-T2_WAYS         equ     167
+T2_WAYS         equ     166
 T2_MINI_W       equ     45
 T2_MINI_H       equ     32
 T2_UP0          equ     -1
 T2_UP1          equ     -1
+T2_LEAP0        equ     122
+T2_LEAP1        equ     -1
 T3_W            equ     56
 T3_H            equ     56
 T3_WAYS         equ     201
@@ -110,6 +115,8 @@ T3_MINI_W       equ     40
 T3_MINI_H       equ     40
 T3_UP0          equ     -1
 T3_UP1          equ     -1
+T3_LEAP0        equ     115
+T3_LEAP1        equ     -1
 T4_W            equ     64
 T4_H            equ     44
 T4_WAYS         equ     160
@@ -117,6 +124,8 @@ T4_MINI_W       equ     45
 T4_MINI_H       equ     32
 T4_UP0          equ     30
 T4_UP1          equ     47
+T4_LEAP0        equ     -1
+T4_LEAP1        equ     -1
 T5_W            equ     64
 T5_H            equ     48
 T5_WAYS         equ     164
@@ -124,3 +133,5 @@ T5_MINI_W       equ     45
 T5_MINI_H       equ     35
 T5_UP0          equ     -1
 T5_UP1          equ     -1
+T5_LEAP0        equ     43
+T5_LEAP1        equ     -1
