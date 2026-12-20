@@ -200,6 +200,60 @@ public class GrandSlideTests
     }
 
     [Fact]
+    public void A_race_won_buys_a_better_engine_in_the_garage_and_the_car_is_quicker_off_the_mark()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(root!.FullName, "Nova68.slnx"))) root = root.Parent;
+        using var drive = new GameDrive(root.FullName);
+        var program = File.ReadAllBytes(Path.Combine(drive.Dir, "grandslide.n68"));
+        var bss = 0x100000 + BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(2)) + BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(6));
+        using var m = new Machine();
+        m.LoadRom(SystemRom.Load());
+        m.Host.Mount(drive.Dir);
+        m.Host.BootPath = "grandslide.n68";
+        m.Reset();
+        int S(uint at) => (short)m.Bus.Read16(bss + at);
+        int L(uint at) => (int)m.Bus.Read32(bss + at);
+        int Car(int car, uint at) => at is Dir or Way or Lap or Done ? S(Cars + (uint)car * CarSize + at) : L(Cars + (uint)car * CarSize + at);
+        void Tap(int key) { m.Input.KeyDown(key); m.RunFrame(); m.Input.KeyUp(key); for (var i = 0; i < 4; i++) m.RunFrame(); }
+        // a race: how fast a second after the green light, and its place
+        int RunRace()
+        {
+            Tap(0x2C);
+            while (S(State) != Race) m.RunFrame();
+            m.Input.KeyDown(0x1D);
+            bool left = false, right = false;
+            var off = 0;
+            for (var i = 0; i < 4000 && S(State) != Results; i++)
+            {
+                Steer(m, S, L, bss, ref left, ref right);
+                m.RunFrame();
+                if (i == 60) off = Car(0, Fwd);
+            }
+            m.Input.KeyUp(0x1D);
+            m.Input.KeyUp(0x50);
+            m.Input.KeyUp(0x4F);
+            Assert.Equal(Results, S(State));
+            return off;
+        }
+        for (var i = 0; i < 60; i++) m.RunFrame();
+        var before = RunRace();
+        Assert.InRange(Car(0, Done), 1, 2);                         // 3 points, or 2: enough for an engine
+        for (var i = 0; i < 30; i++) m.RunFrame();
+        Tap(0x2C);                                                  // the garage
+        Assert.Equal(Results, S(State));                            // (its state is the results')
+        Tap(0x51);                                                  // Down: the engine
+        Tap(0x2C);                                                  // bought
+        Tap(0x51);
+        Tap(0x51);                                                  // RACE ON
+        Tap(0x2C);
+        Assert.Equal(Title, S(State));
+        for (var i = 0; i < 30; i++) m.RunFrame();
+        var after = RunRace();
+        Assert.True(after > before * 1.04, $"a second off the line: {before} before, {after} after");
+    }
+
+    [Fact]
     public void On_snow_the_cars_slide_more_and_slither_over_ice_but_get_round()
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);

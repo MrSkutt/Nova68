@@ -5,9 +5,14 @@
 ; a bridge, a canyon with a tunnel, a gravel rally through fields and a snowy forest with ice on its road.
 ; Each road's grip is its own (surfaces): on gravel the cars slide more and throw dust, on snow more still,
 ; slower off the line, and on ice they hardly steer. Oil on the road spins a car going fast round by itself
-; (CR_SPIN) as it slides on; a puddle slows it with a splash. The computer drives the other three round the track's way (a
-; point every 16 pixels, with the speed each corner can be taken at); bump them, slide in the corners,
-; mind the grass and the sand traps, fly off the jumps. Drawn in layers, back to front:
+; (CR_SPIN) as it slides on; a puddle slows it with a splash. The computer drives the other three round the
+; track's way (a point every 16 pixels, with the speed each corner can be taken at); bump them, slide in the
+; corners, mind the grass and the sand traps, fly off the jumps.
+;
+; Every car wins points by its place (3, 2, 1) and spends them in the garage after the results: tyres (more
+; grip), an engine (quicker off the mark) and a gearbox (a higher top speed), four levels each, the next costing
+; its level + 2. The computer's cars spend theirs too, so the winner gets ahead; the upgrades last until the
+; game ends (tune makes the surface's gas, drag and grip each car's). Drawn in layers, back to front:
 ;
 ;   the ground        tile layer 1: the road, the kerbs, the grass, the walls and the land around
 ;   the cars          sprites, priority 2, each turned by the video chip to the way it faces, its shadow
@@ -181,6 +186,12 @@ SPR_GHOST       equ     SPR_TITLE       ; (in a race) the record lap's ghost
 SPR_TEXT        equ     68              ; the little letters
 SPR_END         equ     255
 SPR_DIVIDER     equ     255             ; two players: the bar between the halves
+
+; the garage: three upgrades a car can have, each to UP_MAX levels, the next costing its level + 2 points
+UP_TYRES        equ     0               ; grip: 1/8 more a level
+UP_ENGINE       equ     1               ; gas and drag, 5/64 more a level: quicker off the mark, the top speed as it was
+UP_GEARBOX      equ     2               ; drag 3/64 less a level: a higher top speed
+UP_MAX          equ     4
 
 ; a ghost: the record lap, a sample a frame from the line on (ghost<n>.gsg holds the track's)
 GH_MAGIC        equ     0               ; L  "GSG1"
@@ -509,6 +520,7 @@ results:
         bsr     music
         move.w  #-1,ghost_pos
         bsr     keep_records
+        bsr     award
         moveq   #1,d0                           ; (the whole screen again)
         bsr     set_screen
 .loop:  bsr     next_frame
@@ -522,11 +534,7 @@ results:
         bsr     results_text
         btst    #IN_FIRE,joy_new
         beq.s   .loop
-        addq.w  #1,track_no
-        cmp.w   #TRACKS,track_no
-        blo     title
-        clr.w   track_no
-        bra     title
+        bra     garage
 
 ; The title's tune, round and round (on from where it is if it plays already: a track chosen does not start it
 ; again); the music has the chip's first eight voices
@@ -817,7 +825,16 @@ ai_drive:
         blo.s   .skill
         bsr     catch_up
 .skill: mulu.w  d2,d1
-        lsr.l   #8,d1                           ; D1 = the speed it wants
+        lsr.l   #8,d1                           ; D1 = the speed it wants …
+        move.l  a1,-(sp)                        ; … more on better tyres
+        bsr     kit_of
+        moveq   #0,d2
+        move.b  UP_TYRES(a1),d2
+        lsl.w   #2,d2
+        add.w   #64,d2
+        mulu.w  d2,d1
+        lsr.l   #6,d1
+        move.l  (sp)+,a1
         move.l  CR_FWD(a0),d0
         cmp.l   d1,d0
         slt     CR_GAS(a0)
@@ -1014,7 +1031,8 @@ car_physics:
         add.l   d0,a2
         move.w  ground,d0                       ; (the track's road: tarmac, gravel or snow)
         mulu.w  #6*6,d0
-        add.l   d0,a2                           ; A2: its gas, drag and grip
+        add.l   d0,a2
+        bsr     tune                            ; A2: its gas, drag and grip, as its upgrades make them
         ; the wheel turns it, less when slow, the other way backing up
         move.l  CR_FWD(a0),d3
         move.l  d3,d4
@@ -1703,6 +1721,375 @@ keep_records:
         bsr     save_ghost
         clr.w   ghost_new
 .done:  rts
+
+; ════════════════════════════════════════════════════════════════════════
+; Upgrades: points for a place, spent in the garage between races (the computer's at once)
+; ════════════════════════════════════════════════════════════════════════
+
+; Each car's points for its place in the race just run (3, 2, 1 for the first three over the line), and the
+; computer's cars spend theirs
+award:
+        movem.l d0-d3/a0-a1,-(sp)
+        lea     cars,a0
+        moveq   #0,d3
+.car:   move.w  CR_DONE(a0),d0
+        lea     prizes(pc),a1
+        move.w  (a1,d0.w*2),d1
+        lea     won,a1
+        move.w  d1,(a1,d3.w*2)
+        lea     points,a1
+        add.w   d1,(a1,d3.w*2)
+        tst.w   CR_HUMAN(a0)
+        bne.s   .next
+        move.w  d3,d0
+        bsr     shop
+.next:  lea     CR_SIZE(a0),a0
+        addq.w  #1,d3
+        cmp.w   #NCARS,d3
+        blo.s   .car
+        movem.l (sp)+,d0-d3/a0-a1
+        rts
+prizes: dc.w    0,3,2,1,0                       ; by its place (0: not over the line)
+
+; D0 = a computer's car: its points spent, the upgrade it has least of first, while it can pay
+shop:   movem.l d0-d3/a1,-(sp)
+        move.w  d0,d3
+.again: move.w  d3,d0
+        bsr     kit_at                          ; A1: its levels
+        moveq   #0,d1                           ; the least
+        moveq   #1,d2
+.least: move.b  (a1,d2.w),d0
+        cmp.b   (a1,d1.w),d0
+        bhs.s   .more
+        move.w  d2,d1
+.more:  addq.w  #1,d2
+        cmp.w   #3,d2
+        blo.s   .least
+        move.w  d3,d0
+        bsr     buy
+        beq.s   .again
+        movem.l (sp)+,d0-d3/a1
+        rts
+
+; D0 = a car, D1 = an upgrade (UP_…) → Z set: bought (its points paid, its level one more); Z clear: at the
+; most already, or too few points
+buy:    movem.l d0-d2/a1,-(sp)
+        bsr     kit_at
+        moveq   #0,d2
+        move.b  (a1,d1.w),d2                    ; D2: its level
+        cmp.w   #UP_MAX,d2
+        bhs.s   .no
+        addq.w  #2,d2                           ; the next costs its level + 2
+        move.l  a1,-(sp)
+        lea     points,a1
+        cmp.w   (a1,d0.w*2),d2
+        bhi.s   .poor
+        sub.w   d2,(a1,d0.w*2)
+        move.l  (sp)+,a1
+        addq.b  #1,(a1,d1.w)
+        movem.l (sp)+,d0-d2/a1
+        ori.b   #4,ccr
+        rts
+.poor:  move.l  (sp)+,a1
+.no:    movem.l (sp)+,d0-d2/a1
+        andi.b  #$FB,ccr
+        rts
+
+; D0 = a car's number → A1 = its upgrades' levels (tyres, engine, gearbox)
+kit_at: move.l  d0,-(sp)
+        and.l   #$FFFF,d0
+        lsl.l   #2,d0
+        lea     kits,a1
+        add.l   d0,a1
+        move.l  (sp)+,d0
+        rts
+
+; A0 = a car → A1 = its upgrades' levels
+kit_of: move.l  d0,-(sp)
+        move.l  a0,d0
+        sub.l   #cars,d0
+        divu.w  #CR_SIZE,d0
+        bsr     kit_at
+        move.l  (sp)+,d0
+        rts
+
+; A0 = a car, A2 = its surface's gas, drag and grip → A2 = them as its upgrades make them
+tune:   movem.l d0-d2/a1,-(sp)
+        bsr     kit_of
+        moveq   #0,d1                           ; the engine: gas and drag both more, 64ths
+        move.b  UP_ENGINE(a1),d1
+        mulu.w  #5,d1
+        add.w   #64,d1
+        move.w  (a2),d0
+        mulu.w  d1,d0
+        lsr.l   #6,d0
+        move.w  d0,tuned
+        move.w  2(a2),d0
+        mulu.w  d1,d0
+        lsr.l   #6,d0
+        moveq   #0,d2                           ; the gearbox: drag less
+        move.b  UP_GEARBOX(a1),d2
+        mulu.w  #3,d2
+        neg.w   d2
+        add.w   #64,d2
+        mulu.w  d2,d0
+        lsr.l   #6,d0
+        move.w  d0,tuned+2
+        moveq   #0,d1                           ; the tyres: grip more
+        move.b  UP_TYRES(a1),d1
+        lsl.w   #3,d1
+        add.w   #64,d1
+        move.w  4(a2),d0
+        mulu.w  d1,d0
+        lsr.l   #6,d0
+        move.w  d0,tuned+4
+        lea     tuned,a2
+        movem.l (sp)+,d0-d2/a1
+        rts
+
+; The garage, after the results: each player's points spent on its car (Up and Down choose, Space or Right
+; buys; the second player W and S, D buys); RACE ON, or Esc, on to the next track
+garage:
+        bsr     clear_sprites
+        moveq   #1,d0
+        bsr     set_screen
+        clr.l   garage_sel
+        st      p2_prev                         ; (keys held from before are not presses)
+.loop:  bsr     next_frame
+        lea     cars,a0
+        moveq   #NCARS-1,d7
+.drive: bsr     ai_drive
+        lea     CR_SIZE(a0),a0
+        dbf     d7,.drive
+        bsr     move_cars
+        bsr     draw_world
+        btst    #IN_ESC,joy_new
+        bne.s   .leave
+        moveq   #0,d6
+        move.b  joy_new,d5
+        bsr.s   .player
+        bmi.s   .leave
+        cmp.w   #2,players
+        bne.s   .text
+        moveq   #1,d6
+        bsr     p2_presses
+        bsr.s   .player
+.text:  bsr     garage_text
+        bra.s   .loop
+.leave: addq.w  #1,track_no
+        cmp.w   #TRACKS,track_no
+        blo     title
+        clr.w   track_no
+        bra     title
+; D6 = a player (0, 1), D5 = its presses (IN_…) → N set: on to the next track
+.player:
+        lea     garage_sel,a1
+        move.w  (a1,d6.w*2),d0
+        moveq   #3,d1                           ; its rows: three upgrades, and the first's RACE ON
+        tst.w   d6
+        beq.s   .rows
+        moveq   #2,d1
+.rows:  btst    #IN_UP,d5
+        beq.s   .noup
+        subq.w  #1,d0
+        bpl.s   .noup
+        move.w  d1,d0
+.noup:  btst    #IN_DOWN,d5
+        beq.s   .nodown
+        addq.w  #1,d0
+        cmp.w   d1,d0
+        bls.s   .nodown
+        moveq   #0,d0
+.nodown:
+        move.w  d0,(a1,d6.w*2)
+        btst    #IN_RIGHT,d5
+        bne.s   .buy
+        btst    #IN_FIRE,d5
+        beq.s   .stay
+        cmp.w   #3,d0
+        beq.s   .go
+.buy:   cmp.w   #3,d0
+        bhs.s   .stay
+        move.w  d0,d1
+        move.w  d6,d0                           ; (player n drives car n)
+        bsr     buy
+        beq.s   .bought
+        moveq   #2,d0
+        bsr     sfx
+        bra.s   .stay
+.bought:
+        moveq   #4,d0
+        bsr     sfx
+.stay:  moveq   #0,d0
+        rts
+.go:    moveq   #-1,d0
+        rts
+
+; → D5: the second player's presses, as the first's: W (its controller's gas) up, S (the brake) down, D (right)
+p2_presses:
+        moveq   #0,d0
+        cmp.w   #128,gas2
+        ble.s   .keyw
+        bset    #IN_UP,d0
+.keyw:  cmp.w   #128,brake2
+        ble.s   .keys
+        bset    #IN_DOWN,d0
+.keys:  cmp.w   #128,steer2
+        ble.s   .keyd
+        bset    #IN_RIGHT,d0
+.keyd:  move.b  p2_prev,d5
+        move.b  d0,p2_prev
+        not.b   d5
+        and.b   d0,d5
+        rts
+
+; The garage's words: each player's points (+ what this race won), its three upgrades with their levels and
+; the next one's cost, the one chosen in yellow
+garage_text:
+        movem.l d0-d7/a0-a2,-(sp)
+        bsr     clear_text
+        moveq   #0,d0
+        move.l  #(16<<16)|4,d1
+        move.l  #(288<<16)|172,d2
+        bsr     panel
+        lea     txt_garage(pc),a0
+        move.l  #(SW/2)<<16|10,d1
+        moveq   #1,d2
+        bsr     text_centred
+        moveq   #0,d6                           ; D6: the player
+.player:
+        moveq   #88,d4                          ; D4: its column
+        cmp.w   #2,players
+        bne.s   .col
+        moveq   #24,d4
+        tst.w   d6
+        beq.s   .col
+        move.w  #172,d4
+.col:   lea     line_buf,a1                     ; YOU  +3  7 POINTS
+        move.w  d6,d0
+        lsl.w   #2,d0
+        lea     car_names(pc),a0
+        cmp.w   #2,players
+        bne.s   .name
+        lea     car_names2(pc),a0
+.name:  move.l  (a0,d0.w),a0
+        bsr     copy
+        move.b  #'+',(a1)+
+        lea     won,a0
+        move.w  (a0,d6.w*2),d0
+        moveq   #1,d1
+        bsr     digits
+        move.b  #' ',(a1)+
+        move.b  #' ',(a1)+
+        lea     points,a0
+        move.w  (a0,d6.w*2),d0
+        moveq   #1,d1
+        cmp.w   #10,d0
+        blo.s   .one
+        moveq   #2,d1
+.one:   bsr     digits
+        lea     txt_points(pc),a0
+        bsr     copy
+        clr.b   (a1)
+        lea     line_buf,a0
+        move.l  d4,d1
+        swap    d1
+        move.w  #28,d1
+        moveq   #1,d3
+        bsr     text_line
+        moveq   #0,d7                           ; D7: the row
+.row:   lea     line_buf,a1
+        lea     garage_sel,a0
+        moveq   #0,d3                           ; (the one chosen: > and yellow)
+        move.b  #' ',(a1)
+        cmp.w   (a0,d6.w*2),d7
+        bne.s   .mark
+        move.b  #'>',(a1)
+        moveq   #1,d3
+.mark:  addq.l  #1,a1
+        cmp.w   #3,d7
+        bhs.s   .raceon
+        bsr     kit_line
+        bra.s   .put
+.raceon:
+        lea     txt_raceon(pc),a0
+        bsr     copy
+.put:   clr.b   (a1)
+        move.w  d7,d0
+        mulu.w  #12,d0
+        add.w   #44,d0
+        lea     line_buf,a0
+        move.l  d4,d1
+        swap    d1
+        move.w  d0,d1
+        bsr     text_line
+        addq.w  #1,d7
+        cmp.w   #3,d7
+        blo.s   .row
+        bhi.s   .rows
+        tst.w   d6                              ; (RACE ON: the first player's)
+        beq.s   .row
+.rows:  addq.w  #1,d6
+        cmp.w   players,d6
+        blo     .player
+        cmp.w   #2,players                      ; one player: what the one chosen does
+        beq.s   .two
+        move.w  garage_sel,d0
+        lsl.w   #2,d0
+        lea     txt_whats(pc),a0
+        move.l  (a0,d0.w),a0
+        move.l  #(SW/2)<<16|100,d1
+        moveq   #0,d2
+        bsr     text_centred
+        lea     txt_keys1(pc),a0
+        bra.s   .keys
+.two:   lea     txt_keys2(pc),a0
+.keys:  move.l  #(SW/2)<<16|156,d1
+        moveq   #0,d2
+        bsr     text_centred
+        lea     txt_others(pc),a0
+        move.l  #(SW/2)<<16|126,d1
+        moveq   #0,d2
+        bsr     text_centred
+        movem.l (sp)+,d0-d7/a0-a2
+        rts
+
+; D6 = a car, D7 = an upgrade → A1: TYRES    ##--- 4 (its name, its levels, the next one's cost or MAX)
+kit_line:
+        movem.l d0-d2/a0/a2,-(sp)
+        move.w  d7,d0
+        lsl.w   #2,d0
+        lea     txt_kits(pc),a0
+        move.l  (a0,d0.w),a0
+        bsr     copy
+        move.l  a1,a2
+        move.w  d6,d0
+        bsr     kit_at                          ; (A1 now its levels)
+        moveq   #0,d2
+        move.b  (a1,d7.w),d2
+        move.l  a2,a1
+        moveq   #0,d1
+.bar:   move.b  #'#',(a1)
+        cmp.w   d2,d1
+        blo.s   .got
+        move.b  #'-',(a1)
+.got:   addq.l  #1,a1
+        addq.w  #1,d1
+        cmp.w   #UP_MAX,d1
+        blo.s   .bar
+        move.b  #' ',(a1)+
+        move.b  #' ',(a1)+
+        cmp.w   #UP_MAX,d2
+        bhs.s   .max
+        move.w  d2,d0
+        addq.w  #2,d0
+        moveq   #1,d1
+        bsr     digits
+        bra.s   .done
+.max:   lea     txt_max(pc),a0
+        bsr     copy
+.done:  movem.l (sp)+,d0-d2/a0/a2
+        rts
 
 ; ════════════════════════════════════════════════════════════════════════
 ; The ghost: the record lap as it was driven, see-through, beside you on your laps in a race of one
@@ -3581,6 +3968,24 @@ txt_racerec:
             dc.b    "TRACK RECORD!",0
 rec_name:   dc.b    "grandslide.rec",0
 txt_gname:  dc.b    "ghost",0
+txt_garage: dc.b    "GARAGE",0
+txt_points: dc.b    " POINTS",0
+txt_raceon: dc.b    "RACE ON",0
+txt_max:    dc.b    "MAX",0
+txt_tyres:  dc.b    "TYRES    ",0
+txt_engine: dc.b    "ENGINE   ",0
+txt_gears:  dc.b    "GEARBOX  ",0
+txt_wtyres: dc.b    "TYRES: MORE GRIP",0
+txt_wengine:
+            dc.b    "ENGINE: QUICKER OFF THE MARK",0
+txt_wgears: dc.b    "GEARBOX: A HIGHER TOP SPEED",0
+txt_wrace:  dc.b    "ON TO THE NEXT TRACK",0
+txt_keys1:  dc.b    "UP/DOWN CHOOSE - SPACE OR RIGHT BUYS",0
+txt_keys2:  dc.b    "P1 UP/DOWN SPACE - P2 W/S D",0
+txt_others: dc.b    "THE OTHERS SPEND THEIR POINTS TOO",0
+            even
+txt_kits:   dc.l    txt_tyres,txt_engine,txt_gears
+txt_whats:  dc.l    txt_wtyres,txt_wengine,txt_wgears,txt_wrace
 txt_gext:   dc.b    ".gsg",0
 txt_next:   dc.b    "PRESS SPACE FOR THE NEXT TRACK",0
 txt_t1:     dc.b    "DOCKSIDE",0
@@ -3767,6 +4172,13 @@ split:      ds.b    8*(4+(2*(SPR_CAR+NCARS))+1)  ; the line list for two
 leap0:      ds.w    1                           ; the big jumps' points of the way (−1: none)
 leap1:      ds.w    1
 ground:     ds.w    1                           ; the track's road: 0 tarmac, 1 gravel, 2 snow
+kits:       ds.b    NCARS*4                     ; each car's upgrades' levels (UP_…), from race to race
+points:     ds.w    NCARS                       ; each car's points to spend
+won:        ds.w    NCARS                       ; … and what the race just run won it
+tuned:      ds.w    3                           ; the car moving now: its gas, drag and grip as upgraded
+garage_sel: ds.w    2                           ; each player's row in the garage
+p2_prev:    ds.b    1                           ; the second player's held last frame (IN_ bits)
+            even
 ghost_track:
             ds.w    1                           ; the track whose ghost is in memory (−1: none)
 ghost_pos:  ds.w    1                           ; its sample now (−1: not shown)
