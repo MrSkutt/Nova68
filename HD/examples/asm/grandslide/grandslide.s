@@ -29,8 +29,9 @@
 ;
 ; Each track's records, its fastest lap and race by a player, are kept in grandslide.rec beside the game (on the
 ; web in the browser's drive): shown on the title, told when one is broken, saved at the results. Deleting the
-; file starts them again. The record lap is kept too, as it was driven (a place a frame, ghost<n>.gsg): in a race
-; of one it drives again beside you on each lap, a see-through car (the ghost).
+; file starts them again. The record lap is kept too, as it was driven (a place a frame, ghost<n>.gsg): it
+; drives again beside you on each lap, a see-through car (the ghost); with two players each has its own, in its
+; own half (one sprite, moved at the bar by the line list).
 ;
 ; A big jump (all but Crossways have one) is a big ramp before a gap across the way, water or a chasm, the road
 ; on a causeway through it: off the ramp a car flies fwd / 16 frames, over the gap at 4/5 of the top speed.
@@ -268,7 +269,7 @@ start:  lea     VID,a5
 ; ════════════════════════════════════════════════════════════════════════
 
 title:  move.w  #ST_TITLE,state
-        move.w  #-1,ghost_pos
+        move.l  #-1,ghost_pos
         bsr     clear_sprites
         bsr     music
         moveq   #1,d0
@@ -496,7 +497,7 @@ race:   bsr     clear_sprites
         rom     ROM_MUSICSTOP                   ; the race: only the engines
         clr.w   music_on
         clr.b   rec_new
-        move.w  #-1,ghost_pos
+        move.l  #-1,ghost_pos
         clr.l   lap_n
         bsr     load_ghost
         move.w  players,d0
@@ -609,7 +610,7 @@ results:
         bsr     clear_sprites
         bsr     quiet
         bsr     music
-        move.w  #-1,ghost_pos
+        move.l  #-1,ghost_pos
         bsr     keep_records
         bsr     award
         moveq   #1,d0                           ; (the whole screen again)
@@ -2667,7 +2668,7 @@ champion_text:
         rts
 
 ; ════════════════════════════════════════════════════════════════════════
-; The ghost: the record lap as it was driven, see-through, beside you on your laps in a race of one
+; The ghost: the record lap as it was driven, see-through, beside you on your laps (two players: each its own)
 ; ════════════════════════════════════════════════════════════════════════
 
 ; The players' laps as they go, a sample a frame from the line on (one of them the record: the ghost)
@@ -2716,20 +2717,17 @@ record_laps:
 .done:  movem.l (sp)+,d0-d3/a0-a1
         rts
 
-; A0 = a player's car over the line: its lap recorded from here; the first player's in a race of one, the
-; ghost from its start (once over the line for the last time: no more)
+; A0 = a player's car over the line: its lap recorded from here, and its ghost from its start (once over the
+; line for the last time: no more)
 new_lap:
-        movem.l d0/a1,-(sp)
+        movem.l d0-d1/a1,-(sp)
         tst.w   CR_HUMAN(a0)
         beq.s   .done
-        move.w  CR_HUMAN(a0),d0
+        move.w  CR_HUMAN(a0),d1
         lea     lap_n,a1
-        clr.w   -2(a1,d0.w*2)
-        cmp.w   #1,d0
-        bne.s   .done
-        move.w  #-1,ghost_pos
-        cmp.w   #1,players
-        bne.s   .done
+        clr.w   -2(a1,d1.w*2)
+        lea     ghost_pos,a1
+        move.w  #-1,-2(a1,d1.w*2)
         tst.w   sv_ghost                        ; (turned off on the title: G)
         beq.s   .done
         cmp.w   #LAPS+1,CR_LAP(a0)
@@ -2739,8 +2737,8 @@ new_lap:
         move.w  ghost_track,d0
         cmp.w   track_no,d0
         bne.s   .done
-        clr.w   ghost_pos
-.done:  movem.l (sp)+,d0/a1
+        clr.w   -2(a1,d1.w*2)
+.done:  movem.l (sp)+,d0-d1/a1
         rts
 
 ; D0 = a player's lap (frames), A0 = the car: if it is the track's record now, the lap as it was driven is the ghost
@@ -2846,42 +2844,64 @@ ghost_path:
         movem.l (sp)+,d0-d1/a1
         rts
 
-; The ghost where the record lap's car was as far into its lap as you are into yours: the frame's sample
+; The ghost where the record lap's car was as far into its lap as you are into yours: the frame's sample. With
+; two players each has its own, in its own half: the second's registers written at the bar (build_split)
 draw_ghost:
-        movem.l d0-d3/a0-a1,-(sp)
+        movem.l d0-d4/a0-a3,-(sp)
         lea     VID+VID_SPRITE+(SPR_GHOST*VID_SPRITE_SIZE),a1
-        clr.w   SPR_CTRL(a1)
+        cmp.w   #ST_COUNT,state                 ; (a race's: the title's letter otherwise)
+        blo.s   .done
+        cmp.w   #ST_RESULTS,state
+        bhs.s   .done
+        move.l  #sprites+S_CAR_0,SPR_IMAGE(a1)
+        move.l  #(S_CAR_0_W<<16)|S_CAR_0_H,SPR_W(a1)
+        lea     views,a3
+        moveq   #0,d4
+        bsr.s   .one
+        cmp.w   #2,views_on
+        bne.s   .done
+        lea     ghost2,a1
+        lea     views+VW_SIZE,a3
+        moveq   #1,d4
+        bsr.s   .one
+.done:  movem.l (sp)+,d0-d4/a0-a3
+        rts
+; D4 = a player, A3 = its view, A1 = its ghost's sprite registers
+.one:   clr.w   SPR_CTRL(a1)
+        lea     ghost_pos,a2
         moveq   #0,d0
-        move.w  ghost_pos,d0
-        bmi     .done
+        move.w  (a2,d4.w*2),d0
+        bmi     .none
         cmp.l   ghost+GH_N,d0
         blo.s   .on
-        move.w  #-1,ghost_pos                   ; its lap over (you are slower): gone
-        bra     .done
-.on:    addq.w  #1,ghost_pos
+        move.w  #-1,(a2,d4.w*2)                 ; its lap over (you are slower): gone
+        bra     .none
+.on:    addq.w  #1,(a2,d4.w*2)
         lea     ghost+GH_HEAD,a0
         lsl.l   #3,d0
         add.l   d0,a0
         moveq   #0,d2
         move.b  GS_H(a0),d2
         cmp.w   #255,d2
-        beq     .done
+        beq     .none
         move.w  GS_X(a0),d0
         ext.l   d0
         lsl.l   #8,d0
-        sub.l   camx,d0
+        sub.l   VW_CAMX(a3),d0
         lsl.l   #8,d0
         sub.l   #(S_CAR_0_W/2)<<16,d0
         move.l  d0,SPR_X(a1)
         move.w  GS_Y(a0),d0
         ext.l   d0
         lsl.l   #8,d0
-        sub.l   camy,d0
+        sub.l   VW_CAMY(a3),d0
         lsl.l   #8,d0
         sub.l   #(S_CAR_0_H/2)<<16,d0
+        moveq   #0,d1
+        move.w  VW_TOP(a3),d1
+        swap    d1
+        add.l   d1,d0
         move.l  d0,SPR_Y(a1)
-        move.l  #sprites+S_CAR_0,SPR_IMAGE(a1)
-        move.l  #(S_CAR_0_W<<16)|S_CAR_0_H,SPR_W(a1)
         move.w  GS_DIR(a0),SPR_ANGLE(a1)
         move.l  d2,d3                           ; bigger in the air
         mulu.w  #1638,d3
@@ -2899,8 +2919,7 @@ draw_ghost:
         beq.s   .prio
 .over:  move.w  #PRIO3,d0
 .prio:  move.w  d0,SPR_CTRL(a1)
-.done:  movem.l (sp)+,d0-d3/a0-a1
-        rts
+.none:  rts
 
 ; A0 = a car → D2.l = how high it is in the air, pixels: a jump's arc (4h t (T − t) / T², h = T/3)
 air_height:
@@ -3453,13 +3472,13 @@ build_split:
         bsr     .entry
         move.l  d3,(a0)+
         move.w  #VID_TILE+TL_SCROLLY,d1
-        bsr.s   .entry
+        bsr     .entry
         move.l  d4,(a0)+
         move.w  #VID_TILE+VID_TILE_SIZE+TL_SCROLLX,d1
-        bsr.s   .entry
+        bsr     .entry
         move.l  d3,(a0)+
         move.w  #VID_TILE+VID_TILE_SIZE+TL_SCROLLY,d1
-        bsr.s   .entry
+        bsr     .entry
         move.l  d4,(a0)+
         move.l  views+VW_CAMX,d3                ; how far the second camera is from the first, 16.16
         sub.l   VW_CAMX(a1),d3
@@ -3492,6 +3511,24 @@ build_split:
 .off:   lea     VID_SPRITE_SIZE(a2),a2
         add.w   #VID_SPRITE_SIZE,d5
         dbf     d2,.sprite
+        lea     ghost2,a2                       ; the ghost: the second player's from here
+        moveq   #0,d5
+.ghost: move.w  ghost_regs(pc,d5.w),d1
+        bmi.s   .ghosted
+        move.w  d1,d0
+        and.w   #$FF,d0
+        add.w   #VID_SPRITE+(SPR_GHOST*VID_SPRITE_SIZE),d1
+        bsr.s   .entry
+        btst    #14,d1                          ; (COP_WORD: the value a word)
+        beq.s   .long
+        moveq   #0,d4
+        move.w  (a2,d0.w),d4
+        move.l  d4,(a0)+
+        bra.s   .next
+.long:  move.l  (a2,d0.w),(a0)+
+.next:  addq.w  #2,d5
+        bra.s   .ghost
+.ghosted:
         move.w  #COP_END,(a0)
         movem.l (sp)+,d0-d5/a0-a2
         rts
@@ -3499,6 +3536,9 @@ build_split:
 .entry: move.w  #SPLIT,(a0)+
         move.w  d1,(a0)+
         rts
+; the ghost's registers written at the bar (its control and alpha as one long)
+ghost_regs:
+        dc.w    SPR_CTRL,SPR_X,SPR_Y,SPR_SCALEX,SPR_SCALEY,SPR_ANGLE|COP_WORD,-1
 
 ; The track small in the bottom right corner, the cars on it (yours in front)
 draw_minimap:
@@ -4773,7 +4813,7 @@ music_on:   ds.w    1
 rec_new:    ds.w    1                           ; .b: bit 0 the lap record broken this race, bit 1 the race's
 records:    ds.l    1                           ; grandslide.rec: REC_MAGIC, then a lap and a race for each track
 rec_times:  ds.l    REC_TRACKS*2                ;   (frames, 0 = none yet)
-split:      ds.b    8*(4+(2*(SPR_CAR+NCARS))+1)  ; the line list for two
+split:      ds.b    8*(4+(2*(SPR_CAR+NCARS))+6+1)  ; the line list for two
 leap0:      ds.w    1                           ; the big jumps' points of the way (−1: none)
 leap1:      ds.w    1
 ground:     ds.w    1                           ; the track's road: 0 tarmac, 1 gravel, 2 snow
@@ -4800,7 +4840,8 @@ p2_prev:    ds.b    1                           ; the second player's held last 
             even
 ghost_track:
             ds.w    1                           ; the track whose ghost is in memory (−1: none)
-ghost_pos:  ds.w    1                           ; its sample now (−1: not shown)
+ghost_pos:  ds.w    2                           ; each player's sample of it now (−1: not shown)
+ghost2:     ds.b    VID_SPRITE_SIZE             ; the second player's ghost's sprite registers (at the bar)
 ghost_new:  ds.w    1                           ; 1: made this race, to be saved
 lap_n:      ds.w    2                           ; each player's samples of its lap so far
 ghost_name: ds.b    16

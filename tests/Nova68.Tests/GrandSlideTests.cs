@@ -406,6 +406,55 @@ public class GrandSlideTests
     }
 
     [Fact]
+    public void With_two_players_each_has_the_ghost_in_its_own_half()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(root!.FullName, "Nova68.slnx"))) root = root.Parent;
+        using var drive = new GameDrive(root.FullName);
+        // a record lap of 3000 frames, its ghost standing still at the 20th point of the way
+        File.WriteAllBytes(Path.Combine(drive.Dir, "grandslide.rec"), Records((3000, 0)));
+        var way = File.ReadAllBytes(Path.Combine(root.FullName, "HD", "examples", "asm", "grandslide", "track1_way.bin"));
+        var ghost = new byte[12 + 8 * 3000];
+        BinaryPrimitives.WriteUInt32BigEndian(ghost, 0x47534731);
+        BinaryPrimitives.WriteUInt32BigEndian(ghost.AsSpan(4), 3000);
+        BinaryPrimitives.WriteUInt32BigEndian(ghost.AsSpan(8), 3000);
+        for (var k = 0; k < 3000; k++) way.AsSpan(20 * 8, 4).CopyTo(ghost.AsSpan(12 + 8 * k));
+        File.WriteAllBytes(Path.Combine(drive.Dir, "ghost01.gsg"), ghost);
+        var program = File.ReadAllBytes(Path.Combine(drive.Dir, "grandslide.n68"));
+        var bss = 0x100000 + BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(2)) + BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(6));
+        using var m = new Machine();
+        m.LoadRom(SystemRom.Load());
+        m.Host.Mount(drive.Dir);
+        m.Host.BootPath = "grandslide.n68";
+        m.Reset();
+        int S(uint at) => (short)m.Bus.Read16(bss + at);
+        void Tap(int key) { m.Input.KeyDown(key); m.RunFrame(); m.Input.KeyUp(key); for (var i = 0; i < 4; i++) m.RunFrame(); }
+        for (var i = 0; i < 60; i++) m.RunFrame();
+        Tap(0x51);                                                  // two players
+        Dry(m, root.FullName);
+        Tap(0x2C);
+        while (S(State) != Race) m.RunFrame();
+        m.Input.KeyDown(0x1D);                                      // both on the gas, over the line ahead
+        m.Input.KeyDown(0x1A);
+        uint BarCtrl()
+        {
+            for (var at = m.Bus.Read32(0xFF01_0000 + 0x10); m.Bus.Read16(at) != 0xFFFF; at += 8)
+                if (m.Bus.Read16(at + 2) == 0x2000 + 57 * 32) return m.Bus.Read32(at + 4);
+            return 0xDEAD;
+        }
+        Assert.Equal(0u, BarCtrl());                                // no ghost before the line
+        Assert.Equal(0, m.Bus.Read16(GhostSprite) & 1);
+        for (var i = 0; i < 300 && (S(Cars + Lap) < 1 || S(Cars + CarSize + Lap) < 1); i++) m.RunFrame();
+        Assert.True(S(Cars + Lap) >= 1 && S(Cars + CarSize + Lap) >= 1, "both over the line");
+        m.RunFrame();
+        Assert.Equal(0x21, m.Bus.Read16(GhostSprite));              // the first's in the top half …
+        Assert.Equal(120, m.Bus.Read16(GhostSprite + 2));
+        Assert.Equal(0x0021_0078u, BarCtrl());                      // … the second's from the bar, see-through
+        m.Input.KeyUp(0x1D);
+        m.Input.KeyUp(0x1A);
+    }
+
+    [Fact]
     public void On_snow_the_cars_slide_more_and_slither_over_ice_but_get_round()
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
