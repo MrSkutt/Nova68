@@ -11,7 +11,7 @@ public class HairpinTests
     private const uint Frame = 0, RaceT = 8, CamX = 12, CamY = 16, Ways = 32, State = 60, WaysN = 64, Cars = 198;
     private const uint CarSize = 80, X = 0, Y = 4, Fwd = 16, Dir = 24, Way = 32, Lap = 34, Done = 40, Best = 56, Level = 70, Air = 72;
     private const int Title = 0, Count = 1, Race = 2, Results = 4;
-    private const uint Time = 60, Crash = 76;
+    private const uint Time = 60, Crash = 76, Surf = 30;
     private const uint Sprites = 0xFF01_2000, GhostSprite = Sprites + 57 * 32;
 
     // A value from the game's assets.i (made by make_assets.py)
@@ -197,6 +197,50 @@ public class HairpinTests
         }
         Assert.True(flew, "flown over");
         Assert.Equal(0, Car(Crash));
+    }
+
+    [Fact]
+    public void On_snow_the_cars_slide_more_and_slither_over_ice_but_get_round()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(root!.FullName, "Nova68.slnx"))) root = root.Parent;
+        using var drive = new GameDrive(root.FullName);
+        var program = File.ReadAllBytes(Path.Combine(drive.Dir, "hairpin.n68"));
+        var bss = 0x100000 + BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(2)) + BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(6));
+        Assert.Equal(2, Asset(root.FullName, "T7_GROUND"));
+        Assert.Equal(1, Asset(root.FullName, "T6_GROUND"));
+        using var m = new Machine();
+        m.LoadRom(SystemRom.Load());
+        m.Host.Mount(drive.Dir);
+        m.Host.BootPath = "hairpin.n68";
+        m.Reset();
+        int S(uint at) => (short)m.Bus.Read16(bss + at);
+        int L(uint at) => (int)m.Bus.Read32(bss + at);
+        int Car(int car, uint at) => at is Dir or Way or Lap or Done or Surf ? S(Cars + (uint)car * CarSize + at) : L(Cars + (uint)car * CarSize + at);
+        for (var i = 0; i < 60; i++) m.RunFrame();
+        m.Input.KeyDown(0x50);                                      // Left: round to the last, Frostbite
+        m.RunFrame();
+        m.Input.KeyUp(0x50);
+        m.RunFrame();
+        m.Input.KeyDown(0x2C);
+        m.RunFrame();
+        m.Input.KeyUp(0x2C);
+        for (var i = 0; i < 190; i++) m.RunFrame();
+        m.Input.KeyDown(0x1D);
+        bool left = false, right = false;
+        int ice = 0, slide = 0;
+        for (var i = 0; i < 6000 && S(State) != Results; i++)
+        {
+            Steer(m, S, L, bss, ref left, ref right);
+            m.RunFrame();
+            if (Car(0, Surf) == 3) ice++;
+            slide = Math.Max(slide, Math.Abs(Car(0, 20)));
+        }
+        Assert.Equal(Results, S(State));
+        Assert.Equal([1, 2, 3, 4], Enumerable.Range(0, 4).Select(c => Car(c, Done)).Order());   // all four round
+        Assert.InRange(Car(0, Best), 12 * 60, 22 * 60);
+        Assert.True(ice > 60, $"on the ice {ice} frames");
+        Assert.True(slide > 200, $"its slide at the most {slide}");
     }
 
     [Fact]

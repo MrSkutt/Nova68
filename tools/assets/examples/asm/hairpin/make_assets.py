@@ -5,7 +5,7 @@
 #   track<n>_over.bin    the tiles over the cars: a bridge, the trees' crowns and the shadows they throw,
 #                        track<n>_omap.bin their map (tile 0 is empty)
 #   track<n>_coll.bin    what the ground is, a byte for each 8 × 8 pixels: 0 road, 1 grass, 2 sand, 3 a wall,
-#                        4 a jump's ramp, 5 a big jump's ramp, 6 water or a chasm (a car there falls in);
+#                        4 a jump's ramp, 5 a big jump's ramp, 6 water or a chasm (a car there falls in), 7 ice;
 #                        track<n>_collup.bin the same for a stretch raised over the way (its road,
 #                        the rest walls), which the cars on it meet instead
 #   track<n>_way.bin     the way round, a point every 16 pixels from the start line on, 8 bytes each: x.w, y.w,
@@ -16,7 +16,7 @@
 #   sprites.bin          the cars and their shadow, smoke, the start lights, the minimap's dots, the title's
 #                        letters and the font; sine.bin, atan.bin the tables
 #   assets.i             where everything is, and each track's sizes
-#   preview.png          a look at the three tracks (not used by the game)
+#   preview.png          a look at the tracks (not used by the game)
 #
 # Where the way crosses itself, the stretch over the crossing is raised (up='cross'): drawn on the layer over the
 # cars, with ramps, railings and a shadow as far off as it is high; the ground is drawn from the rest of the way.
@@ -27,7 +27,9 @@
 #
 # A track is drawn from its middle line: a closed curve through a few points, and each pixel is what its
 # distance from that line makes it (the road, a kerb in the corners, grass or a sand trap, the wall), with the
-# land beyond the wall the track's own (the docks, a pine forest, a red desert). Ground that repeats is drawn
+# land beyond the wall the track's own (the docks, a pine forest, a red desert, fields, snow). Its ground is
+# tarmac, gravel (the fields: no kerbs, hay bales for walls) or snow (snowbanks, deep snow beside the road, ice
+# on it here and there): the game gives each its grip, and the way's corner speeds are slower on the loose ones. Ground that repeats is drawn
 # with patterns that repeat every 32 pixels, so most of its tiles are the same few.
 import os; os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '..', '..', 'HD', 'examples', 'asm', 'hairpin'))  # writes beside the game, in HD/examples/asm/hairpin
 import math, random, struct, zlib
@@ -79,6 +81,18 @@ col('kick0', 102, (244, 204, 44)); col('kick1', 103, (44, 40, 34)); col('kick2',
 col('roof', 105, (54, 36, 28), 190); col('roof_lamp', 106, (255, 214, 140), 230); col('portal', 107, (66, 42, 30), 245)
 col('deck0', 108, (98, 100, 106)); col('deck1', 109, (90, 92, 98))
 col('abyss0', 110, (30, 18, 14)); col('abyss1', 111, (58, 34, 24))
+# gravel and the fields round it, hay bales
+for i, c in enumerate([(170, 150, 118), (156, 136, 106), (184, 164, 132), (138, 120, 92), (120, 104, 80)]):
+    col(f'gv{i}', 112 + i, c)
+for i, c in enumerate([(206, 180, 96), (192, 166, 84), (218, 194, 112), (176, 150, 72)]):
+    col(f'fd{i}', 117 + i, c)
+col('hay0', 121, (232, 200, 112)); col('hay1', 122, (198, 164, 78)); col('hay2', 123, (138, 106, 44))
+# snow: the packed road, deep snow, ice, a snowbank's shade
+for i, c in enumerate([(200, 207, 220), (188, 196, 210), (212, 218, 230), (168, 178, 196)]):
+    col(f'sn{i}', 124 + i, c)
+col('snw0', 183, (244, 247, 252)); col('snw1', 184, (230, 236, 246)); col('snw2', 185, (255, 255, 255))
+col('ice0', 186, (172, 212, 238)); col('ice1', 187, (146, 192, 226)); col('ice2', 188, (222, 242, 252))
+col('snb0', 189, (184, 198, 222)); col('snb1', 190, (150, 168, 200))
 # the cars: four colours, dark to light, and what they share
 CARS = [((112, 18, 18), (186, 34, 30), (232, 72, 56), (255, 156, 126)),
         ((18, 40, 116), (40, 82, 204), (84, 134, 244), (170, 206, 255)),
@@ -146,6 +160,13 @@ CONCRETE = hashed(5, ['con0'] * 6 + ['con1'] * 3 + ['con3'])
 FLOOR = hashed(6, ['fl0'] * 5 + ['fl1'] * 4 + ['fl2'] * 2 + ['fl3'])
 DESERT = hashed(7, ['ds0'] * 6 + ['ds1'] * 3 + ['ds2'] * 2 + ['ds3'])
 SEA = hashed(8, ['sea0'] * 5 + ['sea1'] * 4 + ['sea2'])
+GRAVEL = hashed(9, ['gv0'] * 6 + ['gv1'] * 4 + ['gv2'] * 3 + ['gv3'] * 2 + ['gv4'])
+GRAVEL_DEEP = hashed(10, ['gv3'] * 5 + ['gv1'] * 3 + ['gv4'] * 3 + ['gv2'])
+FIELD = hashed(11, ['fd0'] * 6 + ['fd1'] * 3 + ['fd2'] * 3 + ['fd3'])
+SNOW_ROAD = hashed(12, ['sn0'] * 6 + ['sn1'] * 4 + ['sn2'] * 3 + ['sn3'])
+SNOW_DEEP = hashed(13, ['snw0'] * 6 + ['snw1'] * 3 + ['snw2'] * 3)
+ICE = hashed(14, ['ice0'] * 6 + ['ice1'] * 3 + ['ice2'] * 2)
+GROUND = {'docks': 'tarmac', 'forest': 'tarmac', 'desert': 'tarmac', 'fields': 'gravel', 'snow': 'snow'}
 
 # ── The tracks ───────────────────────────────────────────────────────────────────
 R = 30                  # half the road's width
@@ -178,6 +199,15 @@ TRACKS = [
               (920, 460), (850, 600), (700, 660), (560, 600), (480, 470), (380, 420), (300, 520), (260, 650),
               (180, 670), (148, 590)],
          sea=[]),
+    dict(name='HAYFIELDS', theme='fields', w=64, h=48, jumps=2, stand=(130, 1),
+         pts=[(560, 690), (300, 688), (160, 640), (110, 520), (130, 380), (230, 300), (360, 300), (440, 220),
+              (400, 120), (520, 80), (700, 96), (860, 150), (930, 270), (880, 380), (760, 420), (720, 520),
+              (800, 610), (720, 680)],
+         sea=[]),
+    dict(name='FROSTBITE', theme='snow', w=60, h=44, jumps=1, ice=3, stand=(130, 1),
+         pts=[(460, 630), (250, 630), (130, 560), (110, 420), (170, 290), (300, 240), (400, 170), (530, 100),
+              (700, 90), (840, 150), (880, 290), (800, 400), (690, 430), (640, 520), (580, 610)],
+         sea=[(270, 340, 560, 520)]),
 ]
 
 def catmull(pts):
@@ -330,7 +360,7 @@ def field(P, n, W, H, keep):
     return DIST, SIDE, ALONG, NEAR
 
 # What a pixel of the ground is
-ROAD, KERB, LINE, START, GRASS, SANDY, WALLC, TYRE, LAND, RAMPC, PIT, BIGRAMP = range(12)
+ROAD, KERB, LINE, START, GRASS, SANDY, WALLC, TYRE, LAND, RAMPC, PIT, BIGRAMP, ICY = range(13)
 
 def classify(g, k):
     d = g['DIST'][k]
@@ -353,21 +383,36 @@ def paint(tr, g):
     cls = bytearray(W * H)
     D, S, A = g['DIST'], g['SIDE'], g['ALONG']
     theme = tr['theme']
-    land = {'docks': CONCRETE, 'forest': FLOOR, 'desert': DESERT}[theme]
+    ground = GROUND[theme]
+    land = {'docks': CONCRETE, 'forest': FLOOR, 'desert': DESERT, 'fields': FIELD, 'snow': SNOW_DEEP}[theme]
+    road = {'tarmac': ASPHALT, 'gravel': GRAVEL, 'snow': SNOW_ROAD}[ground]
     for y in range(H):
         for x in range(W):
             k = y * W + x
             c = classify(g, k)
             cls[k] = c
             p = (y & 31) * 32 + (x & 31)
-            if c == ROAD: v = ASPHALT[p]
+            if c == ROAD:
+                v = road[p]
+                if ground != 'tarmac' and abs(abs(S[k] * D[k]) - 12) < 3 and (x * 5 + y * 3) % 7:   # the ruts
+                    v = NAME['gv3' if ground == 'gravel' else 'sn3']
             elif c == START:
                 lat = int((S[k] * D[k] + 64) // 6)
                 v = NAME['kerbw'] if (lat + int(A[k] // 6)) % 2 else NAME['black']
-            elif c == KERB: v = NAME['kerbr'] if int(A[k] // 8) % 2 else NAME['kerbw']
-            elif c == LINE: v = NAME['line']
-            elif c == GRASS: v = (GRASS_A if ((x + y) >> 4) & 1 else GRASS_B)[p]
-            elif c == SANDY: v = SAND[p]
+            elif c == KERB:                     # (gravel, snow: no kerbs, the road to its edge)
+                v = (NAME['kerbr'] if int(A[k] // 8) % 2 else NAME['kerbw']) if ground == 'tarmac' else road[p]
+            elif c == LINE: v = NAME['line' if ground == 'tarmac' else 'gv3' if ground == 'gravel' else 'sn3']
+            elif c == GRASS:
+                v = SNOW_DEEP[p] if ground == 'snow' else (GRASS_A if ((x + y) >> 4) & 1 else GRASS_B)[p]
+            elif c == SANDY: v = {'tarmac': SAND, 'gravel': GRAVEL_DEEP, 'snow': SNOW_DEEP}[ground][p]
+            elif c in (WALLC, TYRE) and ground == 'gravel':      # a row of round hay bales
+                d = D[k] - R - G
+                u = A[k] % 7
+                r2 = (u - 3.5) ** 2 + (d - 3) ** 2
+                v = NAME['hay1' if r2 < 2 or 5 < r2 < 7 else 'hay0' if r2 < 10 else 'hay2']
+            elif c in (WALLC, TYRE) and ground == 'snow':        # a snowbank, lit from the top left
+                d = D[k] - R - G
+                v = NAME['snb1' if d < 1 else 'snb0' if d < 2.5 else 'snw2' if d < 4.5 else 'snw1']
             elif c == WALLC:
                 d = D[k] - R - G
                 v = NAME['wall3' if d < 1 else 'wall0' if d < 3 else 'wall1' if d < 5 else 'wall2']
@@ -379,6 +424,7 @@ def paint(tr, g):
             else:
                 v = land[p]
                 if theme == 'docks' and (x % 64 == 0 or y % 64 == 0): v = NAME['con2']
+                if theme == 'fields' and (x + 2 * y) % 9 < 2: v = NAME['fd3']    # (its rows, mown)
             img[k] = v
     # the big jumps, on the longest straight stretches; then the jumps' ramps across the road: where the track
     # says, or as many as it says on its straightest stretches
@@ -391,6 +437,9 @@ def paint(tr, g):
     if isinstance(jumps, int): jumps = straights(tr, g, jumps, taken=leaps)
     for f in jumps:
         kicker(g, img, cls, f * g['L'])
+    if tr.get('ice'):                           # ice on the road, on stretches straight enough to slide along
+        for f in straights(tr, g, tr['ice'], 20, 30, taken=jumps, lo=0.1, hi=0.9):
+            ice(tr, g, img, cls, f * g['L'])
     g['cls'] = cls
     # the grid's boxes behind the line
     L = g['L']
@@ -424,7 +473,7 @@ def reach(g):
     # (as the way's speeds say), speeding up out of them as the game's gas does (18/256 a frame², less a drag of
     # 90/4096 of the speed: 3.2 at the most)
     n = g['n']
-    cap = [min(TOP, TURN * 0.62 / (abs(c) or 1e-6)) for c in g['curv']]
+    cap = [min(TOP, TURN * g['grip'] / (abs(c) or 1e-6)) for c in g['curv']]
     out, v = [0.0] * n, min(cap)
     for _ in range(2):                          # (round twice: from the start the second time)
         for i in range(n):
@@ -496,6 +545,26 @@ def leap(tr, g, img, cls, s):
                 img[k] = NAME['wall2']
             else:
                 img[k] = NAME['foam'] if edge < 5 and (px + py) % 3 == 0 else SEA[p]
+
+def ice(tr, g, img, cls, s):
+    # a patch of ice across the road at s, longer than wide, its edge ragged, a shine on it
+    W, H, L = g['W'], g['H'], g['L']
+    D, A, S = g['DIST'], g['ALONG'], g['SIDE']
+    r = random.Random(round(s))
+    bumps = [(r.uniform(0, 2 * math.pi), r.uniform(0.8, 1.15)) for _ in range(4)]
+    x, y, tx, ty = at(g, s)
+    for py in range(max(0, int(y) - 80), min(H, int(y) + 81)):
+        for px in range(max(0, int(x) - 80), min(W, int(x) + 81)):
+            k = py * W + px
+            if cls[k] not in (ROAD, KERB, LINE): continue
+            a = (A[k] - s + L / 2) % L - L / 2
+            v = S[k] * D[k]
+            ang = math.atan2(v / 26, a / 60)
+            m = sum(f * max(0, math.cos(ang - b)) ** 3 for b, f in bumps) * 0.25 + 0.85
+            e = (a / (60 * m)) ** 2 + (v / (26 * m)) ** 2
+            if e > 1: continue
+            cls[k] = ICY
+            img[k] = NAME['ice2'] if abs((a - v * 0.6) % 23) < 1.2 and e < 0.7 else ICE[(py & 31) * 32 + (px & 31)]
 
 def kicker(g, img, cls, s):
     # a ramp across the road at s: yellow and black, its top edge light; a car over it fast flies
@@ -611,7 +680,10 @@ def scenery(tr, g, img, over):
         for y in range(max(0, y0), min(H, y1)):
             for x in range(max(0, x0), min(W, x1)):
                 k = y * W + x
-                if D[k] >= OUT + 4:
+                if D[k] >= OUT + 4 and theme == 'snow':          # (frozen: ice, snow blown on its edge)
+                    e = min(x - x0, x1 - 1 - x, y - y0, y1 - 1 - y, D[k] - OUT - 4)
+                    img[k] = SNOW_DEEP[(y & 31) * 32 + (x & 31)] if e < 3 + (x * 7 + y * 3) % 4 else ICE[(y & 31) * 32 + (x & 31)]
+                elif D[k] >= OUT + 4:
                     e = D[k] - OUT
                     img[k] = NAME['foam'] if e < 6 and (x + y) % 3 == 0 else SEA[(y & 31) * 32 + (x & 31)]
     # the grandstand, beside the start on the outside of the track
@@ -634,6 +706,20 @@ def scenery(tr, g, img, over):
                     if 0 <= xx < W and 0 <= yy < H and (yy >= y + h or xx >= x + w) and img[k] in CONCRETE: img[k] = NAME['con2']
     elif theme == 'forest':
         trees(g, img, over, r, 2600, (8, 15), ('pine0', 'pine1', 'pine2', 'pine3', 'pine4'))
+    elif theme == 'snow':                       # pines with snow on their lit side
+        trees(g, img, over, r, 1800, (8, 15), ('snw1', 'pine1', 'pine2', 'snw2', 'pine4'))
+    elif theme == 'fields':                     # hay bales lying about, a few trees at the edges of the fields
+        for _ in range(160):
+            rr = r.uniform(4.5, 6.5)
+            x, y = r.uniform(8, W - 8), r.uniform(8, H - 8)
+            if not free(int(x - rr - 3), int(y - rr - 3), int(2 * rr + 8), int(2 * rr + 8), 6): continue
+            for yy in range(int(y - rr) - 1, int(y + rr) + 5):
+                for xx in range(int(x - rr) - 1, int(x + rr) + 5):
+                    if not (0 <= xx < W and 0 <= yy < H): continue
+                    d = math.hypot(xx - x, yy - y)
+                    if d <= rr: img[yy * W + xx] = NAME['hay1' if abs(d - rr * 0.55) < 0.8 else 'hay2' if d > rr - 1 else 'hay0']
+                    elif math.hypot(xx - x - 2.5, yy - y - 3) <= rr and img[yy * W + xx] in FIELD: img[yy * W + xx] = NAME['fd3']
+        trees(g, img, over, r, 260, (7, 12), ('g4', 'g1', 'pine1', 'g2', 'pine2'))
     else:
         for _ in range(500):
             rr = r.uniform(5, 16)
@@ -671,7 +757,7 @@ def trees(g, img, over, r, tries, size, shades):
         x, y = r.uniform(4, W - 4), r.uniform(4, H - 4)
         k = int(y) * W + int(x)
         if D[k] < OUT + 4 or wet_near(g, x, y, rr + 3): continue
-        if img[k] in SEA or any((x - a) ** 2 + (y - b) ** 2 < (rr + c - 4) ** 2 for a, b, c in placed): continue
+        if img[k] in SEA or img[k] in ICE or any((x - a) ** 2 + (y - b) ** 2 < (rr + c - 4) ** 2 for a, b, c in placed): continue
         placed.append((x, y, rr))
     for x, y, rr in placed:          # the shadows first, then the crowns over them
         for yy in range(int(y - rr + 4), int(y + rr + 8)):
@@ -753,7 +839,7 @@ def collision(cls, W, H):
         for cx in range(W // 8):
             c = cls[(cy * 8 + 4) * W + cx * 8 + 4]
             out.append(0 if c in (ROAD, KERB, LINE, START) else 1 if c == GRASS else 2 if c == SANDY else 4 if c == RAMPC
-                       else 5 if c == BIGRAMP else 6 if c == PIT else 3)
+                       else 5 if c == BIGRAMP else 6 if c == PIT else 7 if c == ICY else 3)
     return out
 
 def collision_up(g):
@@ -771,6 +857,8 @@ TOP = 3.2               # the top speed on the road, pixels a frame (the game's:
 TURN = 560 / 65536 * 2 * math.pi
 BRAKE = 0.1
 
+GRIP = {'tarmac': 0.62, 'gravel': 0.52, 'snow': 0.42}     # how fast the computer takes a corner on each
+
 def ways(g):
     # a point every 16 pixels; the speed to take each at: what the corners ahead allow, braking for them
     n, P = g['n'], g['P']
@@ -784,7 +872,7 @@ def ways(g):
         best = TOP
         for j in range(0, 48):
             c = abs(g['curv'][(i + j) % n]) or 1e-6
-            corner = min(TOP, TURN * 0.62 / c)
+            corner = min(TOP, TURN * g['grip'] / c)
             best = min(best, math.sqrt(corner * corner + 2 * BRAKE * j * STEP))
         spd = max(60, min(255, round(255 * best / TOP)))
         for at_s in g['leaps']:                 # a big jump: as fast as it goes, from well before it until over
@@ -811,7 +899,7 @@ def minimap(cls, W, H, g):
     for y in range(H // 24):
         for x in range(W // 24):
             k = (y * 24 + 12) * W + x * 24 + 12
-            if cls[k] in (ROAD, KERB, LINE, START, RAMPC, BIGRAMP) or (g['E'] and g['UP'][0][k] < R) or \
+            if cls[k] in (ROAD, KERB, LINE, START, RAMPC, BIGRAMP, ICY) or (g['E'] and g['UP'][0][k] < R) or \
                (cls[k] == PIT and g['DIST'][k] < R): road.add((x, y))
     for (x, y) in road:
         for dx in (-1, 0, 1):
@@ -928,6 +1016,7 @@ info = []
 previews = []
 for t, tr in enumerate(TRACKS, 1):
     g = build(tr)
+    g['grip'] = GRIP[GROUND[tr['theme']]]
     img, cls = paint(tr, g)
     over = bytearray(g['W'] * g['H'])
     scenery(tr, g, img, over)
@@ -981,6 +1070,7 @@ with open('assets.i', 'w') as f:
                 f'T{t}_UP1          equ     {-1 if not e else (e[1] * STEP) // 16}\n')
         lp = [round(x) // 16 for x in g['leaps']] + [-1, -1]          # the big jumps' ramps, points of the way
         f.write(f'T{t}_LEAP0        equ     {lp[0]}\nT{t}_LEAP1        equ     {lp[1]}\n')
+        f.write(f'T{t}_GROUND       equ     {["tarmac", "gravel", "snow"].index(GROUND[tr["theme"]])}\n')   # 0 tarmac, 1 gravel, 2 snow
 
 def png(name, w, h, rows):
     raw = b''.join(b'\x00' + bytes(v for px in row for v in px) for row in rows)

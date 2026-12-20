@@ -1,8 +1,10 @@
 ; Hairpin: a racing game seen from above, in 68040 assembler.
 ;
-; Four cars, three laps, on one of five tracks bigger than the screen, which scrolls with your car
+; Four cars, three laps, on one of seven tracks bigger than the screen, which scrolls with your car
 ; several screens each way: the docks, a pine forest, a red desert, a figure eight that crosses itself on
-; a bridge, and a canyon with a tunnel. The computer drives the other three round the track's way (a
+; a bridge, a canyon with a tunnel, a gravel rally through fields and a snowy forest with ice on its road.
+; Each road's grip is its own (surfaces): on gravel the cars slide more and throw dust, on snow more still,
+; slower off the line, and on ice they hardly steer. The computer drives the other three round the track's way (a
 ; point every 16 pixels, with the speed each corner can be taken at); bump them, slide in the corners,
 ; mind the grass and the sand traps, fly off the jumps. Drawn in layers, back to front:
 ;
@@ -64,7 +66,8 @@ CR_DIR          equ     24              ; W  the way it faces: 65536ths of a tur
 CR_STEER        equ     26              ; W  the wheel: −256 (left) – 256 (right)
 CR_GAS          equ     28              ; B  the gas …
 CR_BRAKE        equ     29              ; B  … and the brake, held
-CR_SURF         equ     30              ; W  what it is on: 0 the road, 1 grass, 2 sand
+CR_SURF         equ     30              ; W  what it is on: 0 the road, 1 grass (deep snow), 2 sand (gravel, a
+                                        ;    snowdrift), 3 ice
 CR_WAY          equ     32              ; W  the point of the way it is nearest
 CR_LAP          equ     34              ; W  the lap it is on: 0 before the line, LAPS+1 finished
 CR_HALF         equ     36              ; W  half way round this lap: the line then counts
@@ -90,6 +93,7 @@ CR_SIZE         equ     80
 CL_RAMP         equ     4               ; a jump's ramp
 CL_BIGRAMP      equ     5               ; a big jump's ramp
 CL_PIT          equ     6               ; the water or the chasm it goes over: a car there falls in
+CL_ICE          equ     7               ; ice on the road
 SINK            equ     40              ; frames a car fallen in takes to go down …
 CRASH_T         equ     100             ; … and until it is back on the way, LEAP_RUN points before the jump …
 BLINK           equ     60              ; … blinking a while, passing through the others
@@ -127,11 +131,12 @@ TK_UP1          equ     54              ; W  … and its last
 TK_LEAP0        equ     56              ; W  a big jump's ramp, its point of the way (−1: none) …
 TK_LEAP1        equ     58              ; W  … and a second's
 TK_DUST         equ     60              ; W  1: its big jumps are over chasms (dust), 0: over water (a splash)
+TK_GROUND       equ     62              ; W  its road: 0 tarmac, 1 gravel, 2 snow (surfaces)
 TK_SIZE         equ     64
 REC_TRACKS      equ     16              ; room in hairpin.rec for this many tracks (more can come)
 REC_SIZE        equ     4+(REC_TRACKS*8)
 REC_MAGIC       equ     $48505231       ; "HPR1"
-TRACKS          equ     5
+TRACKS          equ     7
 
 ; a point of the way
 WP_X            equ     0               ; W
@@ -592,6 +597,7 @@ load_track:
         move.w  TK_UP1(a0),up1
         move.w  TK_LEAP0(a0),leap0
         move.w  TK_LEAP1(a0),leap1
+        move.w  TK_GROUND(a0),ground
         move.w  TK_W(a0),d0
         add.w   d0,d0
         move.w  d0,coll_w                       ; 8 × 8 cells across
@@ -998,6 +1004,9 @@ car_physics:
         move.w  d0,CR_SURF(a0)
         mulu.w  #6,d0
         lea     surfaces(pc),a2
+        add.l   d0,a2
+        move.w  ground,d0                       ; (the track's road: tarmac, gravel or snow)
+        mulu.w  #4*6,d0
         add.l   d0,a2                           ; A2: its gas, drag and grip
         ; the wheel turns it, less when slow, the other way backing up
         move.l  CR_FWD(a0),d3
@@ -1150,11 +1159,13 @@ car_physics:
 .done:  movem.l (sp)+,d0-d7/a1-a2
         rts
 
-; a car's gas, drag (of 4096) and grip (of 256): on the road, on grass, on sand
+; a car's gas, drag (of 4096) and grip (of 256): on the road, beside it (grass, deep snow), in a trap (sand,
+; loose gravel, a snowdrift) and on ice; on tarmac, on gravel (it slides more), on snow (more still, slower
+; off the line)
 surfaces:
-        dc.w    18,90,44
-        dc.w    18,330,30
-        dc.w    16,560,22
+        dc.w    18,90,44, 18,330,30, 16,560,22, 18,60,6         ; tarmac
+        dc.w    17,96,22, 17,330,24, 15,560,18, 18,60,6         ; gravel
+        dc.w    15,90,14, 14,600,16, 12,900,14, 16,70,5         ; snow
 
 ; D1 = the speed into the wall: a thud if it is yours and hard enough
 wall_hit:
@@ -1185,7 +1196,7 @@ use_level:
 .ground:
         rts
 
-; A0 = a car → D0 = what it is on: 0 the road, 1 grass, 2 sand (a jump's ramp is road)
+; A0 = a car → D0 = what it is on: 0 the road, 1 grass, 2 sand, 3 ice (a jump's ramp is road)
 surface:
         movem.l d3-d4,-(sp)
         move.l  CR_X(a0),d3
@@ -1195,9 +1206,13 @@ surface:
         beq.s   .road
         cmp.w   #CL_BIGRAMP,d0
         beq.s   .road
+        cmp.w   #CL_ICE,d0
+        beq.s   .ice
         cmp.w   #3,d0
         blo.s   .ok
         moveq   #1,d0
+        bra.s   .ok
+.ice:   moveq   #3,d0
         bra.s   .ok
 .road:  moveq   #0,d0
 .ok:    movem.l (sp)+,d3-d4
@@ -2090,7 +2105,11 @@ car_puffs:
         bpl     .done
         move.w  #2,CR_PUFF(a0)
         moveq   #0,d4                           ; smoke …
+        cmp.w   #3,CR_SURF(a0)                  ; (on ice: nothing)
+        beq     .done
         tst.w   CR_SURF(a0)
+        bne.s   .off
+        tst.w   ground                          ; (a road of gravel or snow: thrown up as off it)
         bne.s   .off
         move.l  CR_SIDE(a0),d0
         bpl.s   .side
@@ -2098,7 +2117,11 @@ car_puffs:
 .side:  cmp.l   #110,d0
         blo     .done
         bra.s   .puff
-.off:   moveq   #1,d4                           ; … or dust
+.off:   moveq   #1,d4                           ; … or dust (snow: white)
+        cmp.w   #2,ground
+        bne.s   .dust
+        moveq   #0,d4
+.dust:
         move.l  CR_FWD(a0),d0
         bpl.s   .fwd
         neg.l   d0
@@ -3362,6 +3385,8 @@ engine_sound:
         moveq   #0,d0
         tst.w   CR_SURF(a1)
         bne.s   .noskid
+        tst.w   ground                          ; (gravel and snow do not squeal)
+        bne.s   .noskid
         move.l  CR_SIDE(a1),d0
         bpl.s   .side
         neg.l   d0
@@ -3505,6 +3530,8 @@ txt_t2:     dc.b    "PINE RIDGE",0
 txt_t3:     dc.b    "RED MESA",0
 txt_t4:     dc.b    "CROSSWAYS",0
 txt_t5:     dc.b    "CANYON RUN",0
+txt_t6:     dc.b    "HAYFIELDS",0
+txt_t7:     dc.b    "FROSTBITE",0
 name_you:   dc.b    "YOU   ",0
 name_p1:    dc.b    "P1    ",0
 name_p2:    dc.b    "P2    ",0
@@ -3521,23 +3548,31 @@ car_names2: dc.l    name_p1,name_p2,name_yell,name_green
 tracks: dc.l    t1_map,t1_tiles,t1_omap,t1_over,t1_coll,t1_way,t1_grid,t1_mini,txt_t1
         dc.w    T1_W,T1_H,T1_WAYS,T1_MINI_W,T1_MINI_H,0
         dc.l    t1_collup
-        dc.w    T1_UP0,T1_UP1,T1_LEAP0,T1_LEAP1,0,0
+        dc.w    T1_UP0,T1_UP1,T1_LEAP0,T1_LEAP1,0,T1_GROUND
         dc.l    t2_map,t2_tiles,t2_omap,t2_over,t2_coll,t2_way,t2_grid,t2_mini,txt_t2
         dc.w    T2_W,T2_H,T2_WAYS,T2_MINI_W,T2_MINI_H,0
         dc.l    t2_collup
-        dc.w    T2_UP0,T2_UP1,T2_LEAP0,T2_LEAP1,0,0
+        dc.w    T2_UP0,T2_UP1,T2_LEAP0,T2_LEAP1,0,T2_GROUND
         dc.l    t3_map,t3_tiles,t3_omap,t3_over,t3_coll,t3_way,t3_grid,t3_mini,txt_t3
         dc.w    T3_W,T3_H,T3_WAYS,T3_MINI_W,T3_MINI_H,0
         dc.l    t3_collup
-        dc.w    T3_UP0,T3_UP1,T3_LEAP0,T3_LEAP1,1,0
+        dc.w    T3_UP0,T3_UP1,T3_LEAP0,T3_LEAP1,1,T3_GROUND
         dc.l    t4_map,t4_tiles,t4_omap,t4_over,t4_coll,t4_way,t4_grid,t4_mini,txt_t4
         dc.w    T4_W,T4_H,T4_WAYS,T4_MINI_W,T4_MINI_H,0
         dc.l    t4_collup
-        dc.w    T4_UP0,T4_UP1,T4_LEAP0,T4_LEAP1,0,0
+        dc.w    T4_UP0,T4_UP1,T4_LEAP0,T4_LEAP1,0,T4_GROUND
         dc.l    t5_map,t5_tiles,t5_omap,t5_over,t5_coll,t5_way,t5_grid,t5_mini,txt_t5
         dc.w    T5_W,T5_H,T5_WAYS,T5_MINI_W,T5_MINI_H,0
         dc.l    t5_collup
-        dc.w    T5_UP0,T5_UP1,T5_LEAP0,T5_LEAP1,1,0
+        dc.w    T5_UP0,T5_UP1,T5_LEAP0,T5_LEAP1,1,T5_GROUND
+        dc.l    t6_map,t6_tiles,t6_omap,t6_over,t6_coll,t6_way,t6_grid,t6_mini,txt_t6
+        dc.w    T6_W,T6_H,T6_WAYS,T6_MINI_W,T6_MINI_H,0
+        dc.l    t6_collup
+        dc.w    T6_UP0,T6_UP1,T6_LEAP0,T6_LEAP1,0,T6_GROUND
+        dc.l    t7_map,t7_tiles,t7_omap,t7_over,t7_coll,t7_way,t7_grid,t7_mini,txt_t7
+        dc.w    T7_W,T7_H,T7_WAYS,T7_MINI_W,T7_MINI_H,0
+        dc.l    t7_collup
+        dc.w    T7_UP0,T7_UP1,T7_LEAP0,T7_LEAP1,0,T7_GROUND
 
 palette:    incbin  "palette.bin"
 sine:       incbin  "sine.bin"
@@ -3584,6 +3619,22 @@ t5_collup:  incbin  "track5_collup.bin"
 t5_way:     incbin  "track5_way.bin"
 t5_grid:    incbin  "track5_grid.bin"
 t5_mini:    incbin  "track5_mini.bin"
+t6_map:     incbin  "track6_map.bin"
+t6_omap:    incbin  "track6_omap.bin"
+t6_coll:    incbin  "track6_coll.bin"
+t6_collup:  incbin  "track6_collup.bin"
+        even
+t6_way:     incbin  "track6_way.bin"
+t6_grid:    incbin  "track6_grid.bin"
+t6_mini:    incbin  "track6_mini.bin"
+t7_map:     incbin  "track7_map.bin"
+t7_omap:    incbin  "track7_omap.bin"
+t7_coll:    incbin  "track7_coll.bin"
+t7_collup:  incbin  "track7_collup.bin"
+        even
+t7_way:     incbin  "track7_way.bin"
+t7_grid:    incbin  "track7_grid.bin"
+t7_mini:    incbin  "track7_mini.bin"
 sprites:    incbin  "sprites.bin"
         even
 song:       incbin  "hairpin.n68s"              ; the title's tune: make_song.py
@@ -3598,6 +3649,10 @@ t4_tiles:   incbin  "track4_tiles.bin"
 t4_over:    incbin  "track4_over.bin"
 t5_tiles:   incbin  "track5_tiles.bin"
 t5_over:    incbin  "track5_over.bin"
+t6_tiles:   incbin  "track6_tiles.bin"
+t6_over:    incbin  "track6_over.bin"
+t7_tiles:   incbin  "track7_tiles.bin"
+t7_over:    incbin  "track7_over.bin"
 
         bss
         even
@@ -3653,6 +3708,7 @@ rec_times:  ds.l    REC_TRACKS*2                ;   (frames, 0 = none yet)
 split:      ds.b    8*(4+(2*(SPR_CAR+NCARS))+1)  ; the line list for two
 leap0:      ds.w    1                           ; the big jumps' points of the way (−1: none)
 leap1:      ds.w    1
+ground:     ds.w    1                           ; the track's road: 0 tarmac, 1 gravel, 2 snow
 ghost_track:
             ds.w    1                           ; the track whose ghost is in memory (−1: none)
 ghost_pos:  ds.w    1                           ; its sample now (−1: not shown)
