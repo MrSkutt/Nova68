@@ -11,8 +11,10 @@
 ;
 ; Every car wins points by its place (3, 2, 1) and spends them in the garage after the results: tyres (more
 ; grip), an engine (quicker off the mark) and a gearbox (a higher top speed), four levels each, the next costing
-; its level + 2. The computer's cars spend theirs too, so the winner gets ahead; the upgrades last until the
-; game ends (tune makes the surface's gas, drag and grip each car's). Drawn in layers, back to front:
+; its level + 2. The computer's cars spend theirs too, so the winner gets ahead (tune makes the surface's gas,
+; drag and grip each car's). A season is seven races, its points the standings, its champion shown after the
+; last; it is kept in grandslide.sav, so the game goes on where it was left. On the title N starts a new
+; season, G turns the ghost on or off, Delete twice clears the track's records. Drawn in layers, back to front:
 ;
 ;   the ground        tile layer 1: the road, the kerbs, the grass, the walls and the land around
 ;   the cars          sprites, priority 2, each turned by the video chip to the way it faces, its shadow
@@ -193,6 +195,10 @@ UP_ENGINE       equ     1               ; gas and drag, 5/64 more a level: quick
 UP_GEARBOX      equ     2               ; drag 3/64 less a level: a higher top speed
 UP_MAX          equ     4
 
+; a season: TRACKS races, the points of each and the upgrades bought kept in grandslide.sav (season … totals)
+SAVE_MAGIC      equ     $47535331       ; "GSS1"
+SAVE_SIZE       equ     4+2+2+(NCARS*4)+(NCARS*2)+(NCARS*2)
+
 ; a ghost: the record lap, a sample a frame from the line on (ghost<n>.gsg holds the track's)
 GH_MAGIC        equ     0               ; L  "GSG1"
 GH_LAP          equ     4               ; L  the lap's frames: the track's record
@@ -246,6 +252,7 @@ start:  lea     VID,a5
         bsr     clear_sprites
         bsr     init_sound
         bsr     load_records
+        bsr     load_season
         move.w  #-1,ghost_track
         move.l  #$1986,seed
         clr.w   track_no
@@ -293,7 +300,35 @@ title:  move.w  #ST_TITLE,state
         moveq   #6,d0
         bsr     sfx
         bsr     grid_cars
-.same:  btst    #IN_FIRE,joy_new
+.same:  bsr     title_keys                      ; N, G, Del
+        move.l  d0,d4
+        btst    #0,d4                           ; N: a new season
+        beq.s   .season
+        bsr     new_season
+        moveq   #6,d0
+        bsr     sfx
+.season:
+        btst    #1,d4                           ; G: the ghost on or off
+        beq.s   .ghost
+        eor.w   #1,sv_ghost
+        bsr     save_season
+        moveq   #6,d0
+        bsr     sfx
+.ghost: tst.w   del_armed
+        beq.s   .unarmed
+        subq.w  #1,del_armed
+.unarmed:
+        btst    #3,d4                           ; Del, Del: this track's records cleared
+        beq.s   .keep
+        tst.w   del_armed
+        bne.s   .clear
+        move.w  #150,del_armed
+        bra.s   .keep
+.clear: clr.w   del_armed
+        bsr     clear_records
+        moveq   #2,d0
+        bsr     sfx
+.keep:  btst    #IN_FIRE,joy_new
         bne     race
         lea     cars,a0
         moveq   #NCARS-1,d7
@@ -358,10 +393,22 @@ title_text:
         move.l  #(216<<16)|58,d2
         bsr     panel
         moveq   #1,d0
-        move.l  #(20<<16)|130,d1
-        move.l  #(280<<16)|42,d2
+        move.l  #(16<<16)|130,d1
+        move.l  #(288<<16)|44,d2
         bsr     panel
-        lea     txt_track(pc),a0
+        lea     line_buf,a1                     ; RACE 3 OF 7: the season's
+        lea     txt_racen(pc),a0
+        bsr     copy
+        move.w  sv_race,d0
+        addq.w  #1,d0
+        moveq   #1,d1
+        bsr     digits
+        lea     txt_of(pc),a0
+        bsr     copy
+        moveq   #TRACKS,d0
+        bsr     digits
+        clr.b   (a1)
+        lea     line_buf,a0
         move.l  #(SW/2)<<16|70,d1
         moveq   #0,d2
         bsr     text_centred
@@ -391,12 +438,23 @@ title_text:
         and.w   #32,d0
         bne.s   .blink
         lea     txt_press(pc),a0
-        move.l  #(SW/2)<<16|136,d1
+        move.l  #(SW/2)<<16|135,d1
         moveq   #1,d2
         bsr     text_centred
 .blink: lea     txt_keys(pc),a0
-        move.l  #(SW/2)<<16|160,d1
+        move.l  #(SW/2)<<16|148,d1
         moveq   #0,d2
+        bsr     text_centred
+        lea     txt_options(pc),a0              ; G GHOST: ON - N NEW SEASON - DEL RECORDS
+        tst.w   sv_ghost
+        bne.s   .on
+        lea     txt_options0(pc),a0
+.on:    moveq   #0,d2
+        tst.w   del_armed
+        beq.s   .opts
+        lea     txt_delagain(pc),a0
+        moveq   #1,d2
+.opts:  move.l  #(SW/2)<<16|161,d1
         bsr     text_centred
         movem.l (sp)+,d0-d7/a0-a2
         rts
@@ -1739,6 +1797,8 @@ award:
         move.w  d1,(a1,d3.w*2)
         lea     points,a1
         add.w   d1,(a1,d3.w*2)
+        lea     totals,a1
+        add.w   d1,(a1,d3.w*2)
         tst.w   CR_HUMAN(a0)
         bne.s   .next
         move.w  d3,d0
@@ -1747,6 +1807,8 @@ award:
         addq.w  #1,d3
         cmp.w   #NCARS,d3
         blo.s   .car
+        addq.w  #1,sv_race                      ; a race more of the season, kept
+        bsr     save_season
         movem.l (sp)+,d0-d3/a0-a1
         rts
 prizes: dc.w    0,3,2,1,0                       ; by its place (0: not over the line)
@@ -1876,7 +1938,10 @@ garage:
         bsr.s   .player
 .text:  bsr     garage_text
         bra.s   .loop
-.leave: addq.w  #1,track_no
+.leave: bsr     save_season
+        cmp.w   #TRACKS,sv_race                 ; the season's last: its champion
+        bhs     champion
+        addq.w  #1,track_no
         cmp.w   #TRACKS,track_no
         blo     title
         clr.w   track_no
@@ -2047,7 +2112,8 @@ garage_text:
 .keys:  move.l  #(SW/2)<<16|156,d1
         moveq   #0,d2
         bsr     text_centred
-        lea     txt_others(pc),a0
+        bsr     standings_line
+        lea     line_buf,a0
         move.l  #(SW/2)<<16|126,d1
         moveq   #0,d2
         bsr     text_centred
@@ -2089,6 +2155,280 @@ kit_line:
 .max:   lea     txt_max(pc),a0
         bsr     copy
 .done:  movem.l (sp)+,d0-d2/a0/a2
+        rts
+
+; → line_buf: STANDINGS  YOU 9  BLUE 7  YELLOW 4  GREEN 2 (the season's points, the most first)
+standings_line:
+        movem.l d0-d2/a0-a2,-(sp)
+        bsr     rank_season
+        lea     line_buf,a1
+        lea     txt_standings(pc),a0
+        bsr     copy
+        moveq   #0,d2
+.car:   move.b  #' ',(a1)+
+        move.b  #' ',(a1)+
+        moveq   #0,d0
+        lea     order,a2
+        move.b  (a2,d2.w),d0
+        bsr     name_of
+        bsr     copy_name
+        move.b  #' ',(a1)+
+        lea     totals,a2
+        move.w  (a2,d0.w*2),d0
+        bsr     number
+        addq.w  #1,d2
+        cmp.w   #NCARS,d2
+        blo.s   .car
+        clr.b   (a1)
+        movem.l (sp)+,d0-d2/a0-a2
+        rts
+
+; D0 = a car → A0 = its name (YOU, BLUE …; P1, P2 with two players), padded with spaces
+name_of:
+        move.l  d0,-(sp)
+        and.w   #3,d0
+        lsl.w   #2,d0
+        lea     car_names(pc),a0
+        cmp.w   #2,players
+        bne.s   .one
+        lea     car_names2(pc),a0
+.one:   move.l  (a0,d0.w),a0
+        move.l  (sp)+,d0
+        rts
+
+; A0 = a name: copied to A1 up to its first space, A1 moved on
+copy_name:
+        movem.l d1/a0,-(sp)
+.char:  move.b  (a0)+,d1
+        beq.s   .done
+        cmp.b   #' ',d1
+        beq.s   .done
+        move.b  d1,(a1)+
+        bra.s   .char
+.done:  movem.l (sp)+,d1/a0
+        rts
+
+; D0.w = a number 0–999: its digits (as few as it needs) to A1
+number: movem.l d0-d1,-(sp)
+        and.l   #$FFFF,d0
+        moveq   #1,d1
+        cmp.w   #10,d0
+        blo.s   .put
+        moveq   #2,d1
+        cmp.w   #100,d0
+        blo.s   .put
+        moveq   #3,d1
+.put:   bsr     digits
+        movem.l (sp)+,d0-d1
+        rts
+
+; → order: the cars' numbers, the most season's points first (the same: in order)
+rank_season:
+        movem.l d0-d4/a0-a1,-(sp)
+        lea     order,a0
+        moveq   #0,d0
+.fill:  move.b  d0,(a0,d0.w)
+        addq.w  #1,d0
+        cmp.w   #NCARS,d0
+        blo.s   .fill
+        lea     totals,a1
+        moveq   #NCARS-2,d4
+.pass:  moveq   #0,d0
+.pair:  moveq   #0,d1
+        move.b  (a0,d0.w),d1
+        moveq   #0,d2
+        move.b  1(a0,d0.w),d2
+        move.w  (a1,d2.w*2),d3
+        cmp.w   (a1,d1.w*2),d3
+        bls.s   .ok
+        move.b  d2,(a0,d0.w)                    ; the next has more: before it
+        move.b  d1,1(a0,d0.w)
+.ok:    addq.w  #1,d0
+        cmp.w   #NCARS-1,d0
+        blo.s   .pair
+        dbf     d4,.pass
+        movem.l (sp)+,d0-d4/a0-a1
+        rts
+
+; The season from grandslide.sav (none, or not a season's: a new one, the ghost on)
+load_season:
+        movem.l d0-d1/a0-a1,-(sp)
+        lea     sav_name(pc),a0
+        lea     season,a1
+        move.l  #SAVE_SIZE,d1
+        rom     ROM_LOAD
+        cmp.l   #SAVE_SIZE,d0
+        bne.s   .new
+        cmp.l   #SAVE_MAGIC,season
+        bne.s   .new
+        cmp.w   #TRACKS,sv_race                 ; (one over already: a new one)
+        blo.s   .done
+        bsr     new_season
+        bra.s   .done
+.new:   move.w  #1,sv_ghost
+        bsr     new_season
+.done:  movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+; A new season: no races run, no points, no upgrades (the ghost as it was), kept
+new_season:
+        movem.l d0/a0,-(sp)
+        move.l  #SAVE_MAGIC,season
+        clr.w   sv_race
+        lea     kits,a0
+        moveq   #(((NCARS*4)+(NCARS*2)+(NCARS*2))/2)-1,d0
+.clear: clr.w   (a0)+
+        dbf     d0,.clear
+        bsr     save_season
+        movem.l (sp)+,d0/a0
+        rts
+
+; The season to grandslide.sav
+save_season:
+        movem.l d0-d2/a0,-(sp)
+        lea     sav_name(pc),a0
+        moveq   #MODE_WRITE,d1
+        rom     ROM_OPEN
+        tst.l   d0
+        bmi.s   .done
+        move.l  d0,d1
+        lea     season,a0
+        move.l  #SAVE_SIZE,d2
+        rom     ROM_WRITE
+        rom     ROM_CLOSE
+.done:  movem.l (sp)+,d0-d2/a0
+        rts
+
+; The track's records cleared (its ghost no more, as it is not the record's), kept
+clear_records:
+        movem.l d0/a0,-(sp)
+        move.w  track_no,d0
+        lsl.w   #3,d0
+        lea     rec_times,a0
+        clr.l   (a0,d0.w)
+        clr.l   4(a0,d0.w)
+        bsr     save_records
+        move.w  #-1,ghost_track
+        movem.l (sp)+,d0/a0
+        rts
+
+; → D0: the title's keys pressed this frame: bit 0 N (a new season), 1 G (the ghost), 2 R (the weather),
+; 3 Delete or Backspace (the records)
+title_keys:
+        movem.l d1/a0,-(sp)
+        lea     INP,a0
+        moveq   #0,d0
+        btst    #1,INP_KEYS+2(a0)               ; N ($11)
+        beq.s   .keyg
+        bset    #0,d0
+.keyg:  btst    #2,INP_KEYS+1(a0)               ; G ($0A)
+        beq.s   .keyr
+        bset    #1,d0
+.keyr:  btst    #5,INP_KEYS+2(a0)               ; R ($15)
+        beq.s   .keydel
+        bset    #2,d0
+.keydel:
+        btst    #4,INP_KEYS+9(a0)               ; Delete ($4C)
+        bne.s   .del
+        btst    #2,INP_KEYS+5(a0)               ; Backspace ($2A)
+        beq.s   .new
+.del:   bset    #3,d0
+.new:   move.b  keys_prev,d1
+        move.b  d0,keys_prev
+        not.b   d1
+        and.b   d1,d0
+        movem.l (sp)+,d1/a0
+        rts
+
+; The season over: its champion and the standings, to a tune; Space a new season
+champion:
+        bsr     clear_sprites
+        moveq   #1,d0
+        bsr     set_screen
+        bsr     music
+.loop:  bsr     next_frame
+        lea     cars,a0
+        moveq   #NCARS-1,d7
+.drive: bsr     ai_drive
+        lea     CR_SIZE(a0),a0
+        dbf     d7,.drive
+        bsr     move_cars
+        bsr     draw_world
+        bsr     champion_text
+        btst    #IN_FIRE,joy_new
+        beq.s   .loop
+        bsr     new_season
+        clr.w   track_no
+        bra     title
+
+champion_text:
+        movem.l d0-d7/a0-a2,-(sp)
+        bsr     clear_text
+        moveq   #0,d0
+        move.l  #(40<<16)|20,d1
+        move.l  #(240<<16)|140,d2
+        bsr     panel
+        bsr     rank_season
+        lea     txt_over(pc),a0
+        move.l  #(SW/2)<<16|28,d1
+        moveq   #1,d2
+        bsr     text_centred
+        lea     line_buf,a1                     ; CHAMPION: YOU
+        lea     txt_champ(pc),a0
+        bsr     copy
+        moveq   #0,d0
+        move.b  order,d0
+        bsr     name_of
+        bsr     copy_name
+        clr.b   (a1)
+        lea     line_buf,a0
+        move.l  #(SW/2)<<16|46,d1
+        moveq   #1,d2
+        bsr     text_centred
+        moveq   #0,d6                           ; the standings, place by place
+.row:   lea     line_buf,a1
+        move.w  d6,d0
+        addq.w  #1,d0
+        bsr     ordinal
+        move.b  #' ',(a1)+
+        move.b  #' ',(a1)+
+        moveq   #0,d0
+        lea     order,a2
+        move.b  (a2,d6.w),d0
+        move.w  d0,d7
+        bsr     name_of
+        bsr     copy
+        move.b  #' ',(a1)+
+        lea     totals,a2
+        move.w  (a2,d7.w*2),d0
+        cmp.w   #10,d0
+        bhs.s   .wide
+        move.b  #' ',(a1)+
+.wide:  bsr     number
+        lea     txt_points(pc),a0
+        bsr     copy
+        clr.b   (a1)
+        lea     line_buf,a0
+        move.w  d6,d1
+        mulu.w  #14,d1
+        add.w   #70,d1
+        add.l   #84<<16,d1
+        moveq   #0,d3
+        cmp.w   players,d7                      ; (the players in yellow)
+        bhs.s   .white
+        moveq   #1,d3
+.white: bsr     text_line
+        addq.w  #1,d6
+        cmp.w   #NCARS,d6
+        blo.s   .row
+        move.l  frame,d0
+        and.w   #32,d0
+        bne.s   .done
+        lea     txt_newseason(pc),a0
+        move.l  #(SW/2)<<16|142,d1
+        moveq   #0,d2
+        bsr     text_centred
+.done:  movem.l (sp)+,d0-d7/a0-a2
         rts
 
 ; ════════════════════════════════════════════════════════════════════════
@@ -2155,6 +2495,8 @@ new_lap:
         move.w  #-1,ghost_pos
         cmp.w   #1,players
         bne.s   .done
+        tst.w   sv_ghost                        ; (turned off on the title: G)
+        beq.s   .done
         cmp.w   #LAPS+1,CR_LAP(a0)
         bhs.s   .done
         tst.l   ghost+GH_N
@@ -3982,7 +4324,21 @@ txt_wgears: dc.b    "GEARBOX: A HIGHER TOP SPEED",0
 txt_wrace:  dc.b    "ON TO THE NEXT TRACK",0
 txt_keys1:  dc.b    "UP/DOWN CHOOSE - SPACE OR RIGHT BUYS",0
 txt_keys2:  dc.b    "P1 UP/DOWN SPACE - P2 W/S D",0
-txt_others: dc.b    "THE OTHERS SPEND THEIR POINTS TOO",0
+txt_standings:
+            dc.b    "STANDINGS",0
+txt_racen:  dc.b    "RACE ",0
+txt_of:     dc.b    " OF ",0
+txt_options:
+            dc.b    "G GHOST: ON - N NEW SEASON - DEL RECORDS",0
+txt_options0:
+            dc.b    "G GHOST: OFF - N NEW SEASON - DEL RECORDS",0
+txt_delagain:
+            dc.b    "PRESS DEL AGAIN TO CLEAR THE RECORDS",0
+txt_over:   dc.b    "THE SEASON IS OVER",0
+txt_champ:  dc.b    "CHAMPION: ",0
+txt_newseason:
+            dc.b    "PRESS SPACE FOR A NEW SEASON",0
+sav_name:   dc.b    "grandslide.sav",0
             even
 txt_kits:   dc.l    txt_tyres,txt_engine,txt_gears
 txt_whats:  dc.l    txt_wtyres,txt_wengine,txt_wgears,txt_wrace
@@ -4172,9 +4528,18 @@ split:      ds.b    8*(4+(2*(SPR_CAR+NCARS))+1)  ; the line list for two
 leap0:      ds.w    1                           ; the big jumps' points of the way (−1: none)
 leap1:      ds.w    1
 ground:     ds.w    1                           ; the track's road: 0 tarmac, 1 gravel, 2 snow
-kits:       ds.b    NCARS*4                     ; each car's upgrades' levels (UP_…), from race to race
-points:     ds.w    NCARS                       ; each car's points to spend
-won:        ds.w    NCARS                       ; … and what the race just run won it
+season:                                         ; grandslide.sav, SAVE_SIZE bytes:
+            ds.l    1                           ;   SAVE_MAGIC
+sv_race:    ds.w    1                           ;   the races run this season
+sv_ghost:   ds.w    1                           ;   1: the ghost shown
+kits:       ds.b    NCARS*4                     ;   each car's upgrades' levels (UP_…), from race to race
+points:     ds.w    NCARS                       ;   each car's points to spend
+totals:     ds.w    NCARS                       ;   each car's points won this season: its standing
+won:        ds.w    NCARS                       ; what the race just run won each car
+order:      ds.b    NCARS                       ; the cars by their season's points
+keys_prev:  ds.b    1                           ; the title's keys held last frame
+            even
+del_armed:  ds.w    1                           ; frames left to press Del again
 tuned:      ds.w    3                           ; the car moving now: its gas, drag and grip as upgraded
 garage_sel: ds.w    2                           ; each player's row in the garage
 p2_prev:    ds.b    1                           ; the second player's held last frame (IN_ bits)

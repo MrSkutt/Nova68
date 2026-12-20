@@ -253,6 +253,80 @@ public class GrandSlideTests
         Assert.True(after > before * 1.04, $"a second off the line: {before} before, {after} after");
     }
 
+    // grandslide.sav: "GSS1", the races run, the ghost on, each car's upgrades (4 bytes), points to spend, the season's
+    private static byte[] Season(int races, int ghost, byte[] kits, short[] points, short[] totals)
+    {
+        var data = new byte[4 + 2 + 2 + 16 + 8 + 8];
+        BinaryPrimitives.WriteUInt32BigEndian(data, 0x47535331);
+        BinaryPrimitives.WriteInt16BigEndian(data.AsSpan(4), (short)races);
+        BinaryPrimitives.WriteInt16BigEndian(data.AsSpan(6), (short)ghost);
+        kits.CopyTo(data.AsSpan(8));
+        for (var c = 0; c < 4; c++)
+        {
+            BinaryPrimitives.WriteInt16BigEndian(data.AsSpan(24 + 2 * c), points[c]);
+            BinaryPrimitives.WriteInt16BigEndian(data.AsSpan(32 + 2 * c), totals[c]);
+        }
+        return data;
+    }
+
+    [Fact]
+    public void A_season_is_kept_race_by_race_and_after_its_last_a_new_one_begins()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(root!.FullName, "Nova68.slnx"))) root = root.Parent;
+        using var drive = new GameDrive(root.FullName);
+        var save = Path.Combine(drive.Dir, "grandslide.sav");
+        var kits = new byte[16];
+        kits[0] = 2;                                                // your tyres two levels up
+        File.WriteAllBytes(save, Season(6, 0, kits, [1, 0, 0, 0], [12, 15, 3, 0]));   // the last race next, no ghost
+        var program = File.ReadAllBytes(Path.Combine(drive.Dir, "grandslide.n68"));
+        var bss = 0x100000 + BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(2)) + BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(6));
+        using var m = new Machine();
+        m.LoadRom(SystemRom.Load());
+        m.Host.Mount(drive.Dir);
+        m.Host.BootPath = "grandslide.n68";
+        m.Reset();
+        int S(uint at) => (short)m.Bus.Read16(bss + at);
+        int L(uint at) => (int)m.Bus.Read32(bss + at);
+        int Car(int car, uint at) => at is Dir or Way or Lap or Done ? S(Cars + (uint)car * CarSize + at) : L(Cars + (uint)car * CarSize + at);
+        void Tap(int key) { m.Input.KeyDown(key); m.RunFrame(); m.Input.KeyUp(key); for (var i = 0; i < 4; i++) m.RunFrame(); }
+        for (var i = 0; i < 60; i++) m.RunFrame();
+        Tap(0x2C);
+        while (S(State) != Race) m.RunFrame();
+        m.Input.KeyDown(0x1D);
+        bool left = false, right = false;
+        for (var i = 0; i < 4000 && S(State) != Results; i++)
+        {
+            Steer(m, S, L, bss, ref left, ref right);
+            m.RunFrame();
+            Assert.Equal(0, m.Bus.Read16(GhostSprite) & 1);         // (the ghost off: none, though the lap is a record)
+        }
+        m.Input.KeyUp(0x1D);
+        m.Input.KeyUp(0x50);
+        m.Input.KeyUp(0x4F);
+        Assert.Equal(Results, S(State));
+        // the points for the places added to the season's and kept, the race counted
+        for (var i = 0; i < 3; i++) m.RunFrame();
+        var prize = new short[] { 0, 3, 2, 1, 0 };
+        var kept = File.ReadAllBytes(save);
+        Assert.Equal(7, BinaryPrimitives.ReadInt16BigEndian(kept.AsSpan(4)));
+        Assert.Equal(2, kept[8]);
+        int[] totals = [12, 15, 3, 0];
+        for (var c = 0; c < 4; c++)
+            Assert.Equal(totals[c] + prize[Car(c, Done)], BinaryPrimitives.ReadInt16BigEndian(kept.AsSpan(32 + 2 * c)));
+        Assert.Equal(1 + prize[Car(0, Done)], BinaryPrimitives.ReadInt16BigEndian(kept.AsSpan(24)));
+        // the garage, then the champion (the season's last), then a new season: all from nothing, the ghost as it was
+        for (var i = 0; i < 30; i++) m.RunFrame();
+        Tap(0x2C);
+        Tap(0x52);                                                  // Up: round to RACE ON
+        Tap(0x2C);
+        for (var i = 0; i < 30; i++) m.RunFrame();
+        Assert.Equal(Results, S(State));                            // (the champion's screen)
+        Tap(0x2C);
+        Assert.Equal(Title, S(State));
+        Assert.Equal(Season(0, 0, new byte[16], [0, 0, 0, 0], [0, 0, 0, 0]), File.ReadAllBytes(save));
+    }
+
     [Fact]
     public void On_snow_the_cars_slide_more_and_slither_over_ice_but_get_round()
     {
