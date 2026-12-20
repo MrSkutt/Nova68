@@ -117,6 +117,8 @@ T1_UP0          equ     -1
 T1_UP1          equ     -1
 T1_LEAP0        equ     36
 T1_LEAP1        equ     -1
+T1_LEAP2        equ     -1
+T1_LEAP3        equ     -1
 T1_GROUND       equ     0
 T2_W            equ     64
 T2_H            equ     44
@@ -127,6 +129,8 @@ T2_UP0          equ     -1
 T2_UP1          equ     -1
 T2_LEAP0        equ     122
 T2_LEAP1        equ     -1
+T2_LEAP2        equ     -1
+T2_LEAP3        equ     -1
 T2_GROUND       equ     0
 T3_W            equ     56
 T3_H            equ     56
@@ -137,6 +141,8 @@ T3_UP0          equ     -1
 T3_UP1          equ     -1
 T3_LEAP0        equ     115
 T3_LEAP1        equ     -1
+T3_LEAP2        equ     -1
+T3_LEAP3        equ     -1
 T3_GROUND       equ     0
 T4_W            equ     64
 T4_H            equ     44
@@ -147,6 +153,8 @@ T4_UP0          equ     30
 T4_UP1          equ     47
 T4_LEAP0        equ     -1
 T4_LEAP1        equ     -1
+T4_LEAP2        equ     -1
+T4_LEAP3        equ     -1
 T4_GROUND       equ     0
 T5_W            equ     64
 T5_H            equ     48
@@ -157,6 +165,8 @@ T5_UP0          equ     -1
 T5_UP1          equ     -1
 T5_LEAP0        equ     43
 T5_LEAP1        equ     -1
+T5_LEAP2        equ     -1
+T5_LEAP3        equ     -1
 T5_GROUND       equ     0
 T6_W            equ     64
 T6_H            equ     48
@@ -167,6 +177,8 @@ T6_UP0          equ     -1
 T6_UP1          equ     -1
 T6_LEAP0        equ     -1
 T6_LEAP1        equ     -1
+T6_LEAP2        equ     -1
+T6_LEAP3        equ     -1
 T6_GROUND       equ     1
 T7_W            equ     60
 T7_H            equ     44
@@ -177,4 +189,18 @@ T7_UP0          equ     -1
 T7_UP1          equ     -1
 T7_LEAP0        equ     -1
 T7_LEAP1        equ     -1
+T7_LEAP2        equ     -1
+T7_LEAP3        equ     -1
 T7_GROUND       equ     2
+T8_W            equ     64
+T8_H            equ     48
+T8_WAYS         equ     206
+T8_MINI_W       equ     45
+T8_MINI_H       equ     35
+T8_UP0          equ     -1
+T8_UP1          equ     -1
+T8_LEAP0        equ     42
+T8_LEAP1        equ     86
+T8_LEAP2        equ     119
+T8_LEAP3        equ     164
+T8_GROUND       equ     0

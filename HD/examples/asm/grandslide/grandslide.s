@@ -1,8 +1,9 @@
 ; Grand Slide: a racing game seen from above, in 68040 assembler.
 ;
-; Four cars, three laps, on one of seven tracks bigger than the screen, which scrolls with your car
+; Four cars, three laps, on one of eight tracks bigger than the screen, which scrolls with your car
 ; several screens each way: the docks, a pine forest, a red desert, a figure eight that crosses itself on
-; a bridge, a canyon with a tunnel, a gravel rally through fields and a snowy forest with ice on its road.
+; a bridge, a canyon with a tunnel, a gravel rally through fields, a snowy forest with ice on its road, and a
+; meadow with a river the way crosses four times, a big jump over it each time (no bridges).
 ; Each road's grip is its own (surfaces): on gravel the cars slide more and throw dust, on snow more still,
 ; slower off the line, and on ice they hardly steer. Oil on the road spins a car going fast round by itself
 ; (CR_SPIN) as it slides on; a puddle slows it with a splash. The computer drives the other three round the
@@ -12,7 +13,7 @@
 ; Every car wins points by its place (3, 2, 1) and spends them in the garage after the results: tyres (more
 ; grip), an engine (quicker off the mark) and a gearbox (a higher top speed), four levels each, the next costing
 ; its level + 2. The computer's cars spend theirs too, so the winner gets ahead (tune makes the surface's gas,
-; drag and grip each car's). A season is seven races, its points the standings, its champion shown after the
+; drag and grip each car's). A season is eight races, its points the standings, its champion shown after the
 ; last; it is kept in grandslide.sav, so the game goes on where it was left. On the title N starts a new
 ; season, G turns the ghost on or off, Delete twice clears the track's records, R makes it wet or dry (wet one
 ; time in four as a track is chosen): in the rain the road is darker and holds less, spray flies and rain falls
@@ -142,15 +143,15 @@ TK_MINIH        equ     44              ; W
 TK_COLLUP       equ     48              ; L  what the raised stretch is (its road; the rest walls)
 TK_UP0          equ     52              ; W  its first point of the way (−1: none) …
 TK_UP1          equ     54              ; W  … and its last
-TK_LEAP0        equ     56              ; W  a big jump's ramp, its point of the way (−1: none) …
-TK_LEAP1        equ     58              ; W  … and a second's
-TK_DUST         equ     60              ; W  1: its big jumps are over chasms (dust), 0: over water (a splash)
-TK_GROUND       equ     62              ; W  its road: 0 tarmac, 1 gravel, 2 snow (surfaces)
-TK_SIZE         equ     64
+TK_DUST         equ     56              ; W  1: its big jumps are over chasms (dust), 0: over water (a splash)
+TK_GROUND       equ     58              ; W  its road: 0 tarmac, 1 gravel, 2 snow (surfaces)
+TK_LEAPS        equ     60              ; W  × LEAPS: its big jumps' ramps, their points of the way (−1: none)
+LEAPS           equ     4
+TK_SIZE         equ     60+(2*LEAPS)
 REC_TRACKS      equ     16              ; room in grandslide.rec for this many tracks (more can come)
 REC_SIZE        equ     4+(REC_TRACKS*8)
 REC_MAGIC       equ     $47535231       ; "GSR1"
-TRACKS          equ     7
+TRACKS          equ     8
 
 ; a point of the way
 WP_X            equ     0               ; W
@@ -699,8 +700,8 @@ load_track:
         move.l  TK_COLLUP(a0),collup
         move.w  TK_UP0(a0),up0
         move.w  TK_UP1(a0),up1
-        move.w  TK_LEAP0(a0),leap0
-        move.w  TK_LEAP1(a0),leap1
+        move.l  TK_LEAPS(a0),leaps
+        move.l  TK_LEAPS+4(a0),leaps+4
         move.w  TK_GROUND(a0),ground
         move.w  TK_W(a0),d0
         add.w   d0,d0
@@ -2980,19 +2981,26 @@ splash: dc.w    -8,-4,8,-4,0,8,-6,6,6,6,0,-8    ; where the puffs go round it, p
 ; A0 = a car gone down: back on the middle of the way LEAP_RUN points before the big jump it missed, standing,
 ; facing along the way, blinking a while; a player's view straight there
 respawn:
-        movem.l d0-d3/a1,-(sp)
+        movem.l d0-d5/a1,-(sp)
         move.w  CR_WAY(a0),d0                   ; the jump nearest where it fell in
-        move.w  leap0,d1
+        move.w  leaps,d4                        ; D4: the nearest so far, D5 how far
         bmi.s   .none
+        move.w  d4,d1
         bsr     apart
-        move.w  d3,d2
-        move.w  leap1,d1
-        bmi.s   .first
+        move.w  d3,d5
+        moveq   #1,d2
+.near:  lea     leaps,a1
+        move.w  (a1,d2.w*2),d1
+        bmi.s   .back
         bsr     apart
-        cmp.w   d2,d3
-        blo.s   .back
-.first: move.w  leap0,d1
-.back:  move.w  d1,d0
+        cmp.w   d5,d3
+        bhs.s   .far
+        move.w  d1,d4
+        move.w  d3,d5
+.far:   addq.w  #1,d2
+        cmp.w   #LEAPS,d2
+        blo.s   .near
+.back:  move.w  d4,d0
         sub.w   #LEAP_RUN,d0
         bra.s   .at
 .none:  subq.w  #4,d0                           ; (no big jump: a little back)
@@ -3032,7 +3040,7 @@ respawn:
         dbf     d2,.view
         move.l  views+VW_CAMX,camx
         move.l  views+VW_CAMY,camy
-        movem.l (sp)+,d0-d3/a1
+        movem.l (sp)+,d0-d5/a1
         rts
 
 ; D0, D1 = two points of the way → D3.w = how many points apart, round the shorter way
@@ -4640,6 +4648,7 @@ txt_t4:     dc.b    "CROSSWAYS",0
 txt_t5:     dc.b    "CANYON RUN",0
 txt_t6:     dc.b    "HAYFIELDS",0
 txt_t7:     dc.b    "FROSTBITE",0
+txt_t8:     dc.b    "RIVERSIDE",0
 name_you:   dc.b    "YOU   ",0
 name_p1:    dc.b    "P1    ",0
 name_p2:    dc.b    "P2    ",0
@@ -4656,31 +4665,35 @@ car_names2: dc.l    name_p1,name_p2,name_yell,name_green
 tracks: dc.l    t1_map,t1_tiles,t1_omap,t1_over,t1_coll,t1_way,t1_grid,t1_mini,txt_t1
         dc.w    T1_W,T1_H,T1_WAYS,T1_MINI_W,T1_MINI_H,0
         dc.l    t1_collup
-        dc.w    T1_UP0,T1_UP1,T1_LEAP0,T1_LEAP1,0,T1_GROUND
+        dc.w    T1_UP0,T1_UP1,0,T1_GROUND,T1_LEAP0,T1_LEAP1,T1_LEAP2,T1_LEAP3
         dc.l    t2_map,t2_tiles,t2_omap,t2_over,t2_coll,t2_way,t2_grid,t2_mini,txt_t2
         dc.w    T2_W,T2_H,T2_WAYS,T2_MINI_W,T2_MINI_H,0
         dc.l    t2_collup
-        dc.w    T2_UP0,T2_UP1,T2_LEAP0,T2_LEAP1,0,T2_GROUND
+        dc.w    T2_UP0,T2_UP1,0,T2_GROUND,T2_LEAP0,T2_LEAP1,T2_LEAP2,T2_LEAP3
         dc.l    t3_map,t3_tiles,t3_omap,t3_over,t3_coll,t3_way,t3_grid,t3_mini,txt_t3
         dc.w    T3_W,T3_H,T3_WAYS,T3_MINI_W,T3_MINI_H,0
         dc.l    t3_collup
-        dc.w    T3_UP0,T3_UP1,T3_LEAP0,T3_LEAP1,1,T3_GROUND
+        dc.w    T3_UP0,T3_UP1,1,T3_GROUND,T3_LEAP0,T3_LEAP1,T3_LEAP2,T3_LEAP3
         dc.l    t4_map,t4_tiles,t4_omap,t4_over,t4_coll,t4_way,t4_grid,t4_mini,txt_t4
         dc.w    T4_W,T4_H,T4_WAYS,T4_MINI_W,T4_MINI_H,0
         dc.l    t4_collup
-        dc.w    T4_UP0,T4_UP1,T4_LEAP0,T4_LEAP1,0,T4_GROUND
+        dc.w    T4_UP0,T4_UP1,0,T4_GROUND,T4_LEAP0,T4_LEAP1,T4_LEAP2,T4_LEAP3
         dc.l    t5_map,t5_tiles,t5_omap,t5_over,t5_coll,t5_way,t5_grid,t5_mini,txt_t5
         dc.w    T5_W,T5_H,T5_WAYS,T5_MINI_W,T5_MINI_H,0
         dc.l    t5_collup
-        dc.w    T5_UP0,T5_UP1,T5_LEAP0,T5_LEAP1,1,T5_GROUND
+        dc.w    T5_UP0,T5_UP1,1,T5_GROUND,T5_LEAP0,T5_LEAP1,T5_LEAP2,T5_LEAP3
         dc.l    t6_map,t6_tiles,t6_omap,t6_over,t6_coll,t6_way,t6_grid,t6_mini,txt_t6
         dc.w    T6_W,T6_H,T6_WAYS,T6_MINI_W,T6_MINI_H,0
         dc.l    t6_collup
-        dc.w    T6_UP0,T6_UP1,T6_LEAP0,T6_LEAP1,0,T6_GROUND
+        dc.w    T6_UP0,T6_UP1,0,T6_GROUND,T6_LEAP0,T6_LEAP1,T6_LEAP2,T6_LEAP3
         dc.l    t7_map,t7_tiles,t7_omap,t7_over,t7_coll,t7_way,t7_grid,t7_mini,txt_t7
         dc.w    T7_W,T7_H,T7_WAYS,T7_MINI_W,T7_MINI_H,0
         dc.l    t7_collup
-        dc.w    T7_UP0,T7_UP1,T7_LEAP0,T7_LEAP1,0,T7_GROUND
+        dc.w    T7_UP0,T7_UP1,0,T7_GROUND,T7_LEAP0,T7_LEAP1,T7_LEAP2,T7_LEAP3
+        dc.l    t8_map,t8_tiles,t8_omap,t8_over,t8_coll,t8_way,t8_grid,t8_mini,txt_t8
+        dc.w    T8_W,T8_H,T8_WAYS,T8_MINI_W,T8_MINI_H,0
+        dc.l    t8_collup
+        dc.w    T8_UP0,T8_UP1,0,T8_GROUND,T8_LEAP0,T8_LEAP1,T8_LEAP2,T8_LEAP3
 
 palette:    incbin  "palette.bin"
 sine:       incbin  "sine.bin"
@@ -4743,6 +4756,14 @@ t7_collup:  incbin  "track7_collup.bin"
 t7_way:     incbin  "track7_way.bin"
 t7_grid:    incbin  "track7_grid.bin"
 t7_mini:    incbin  "track7_mini.bin"
+t8_map:     incbin  "track8_map.bin"
+t8_omap:    incbin  "track8_omap.bin"
+t8_coll:    incbin  "track8_coll.bin"
+t8_collup:  incbin  "track8_collup.bin"
+        even
+t8_way:     incbin  "track8_way.bin"
+t8_grid:    incbin  "track8_grid.bin"
+t8_mini:    incbin  "track8_mini.bin"
 sprites:    incbin  "sprites.bin"
         even
 song:       incbin  "grandslide.n68s"              ; the title's tune: make_song.py
@@ -4761,6 +4782,8 @@ t6_tiles:   incbin  "track6_tiles.bin"
 t6_over:    incbin  "track6_over.bin"
 t7_tiles:   incbin  "track7_tiles.bin"
 t7_over:    incbin  "track7_over.bin"
+t8_tiles:   incbin  "track8_tiles.bin"
+t8_over:    incbin  "track8_over.bin"
 
         bss
         even
@@ -4814,8 +4837,7 @@ rec_new:    ds.w    1                           ; .b: bit 0 the lap record broke
 records:    ds.l    1                           ; grandslide.rec: REC_MAGIC, then a lap and a race for each track
 rec_times:  ds.l    REC_TRACKS*2                ;   (frames, 0 = none yet)
 split:      ds.b    8*(4+(2*(SPR_CAR+NCARS))+6+1)  ; the line list for two
-leap0:      ds.w    1                           ; the big jumps' points of the way (−1: none)
-leap1:      ds.w    1
+leaps:      ds.w    LEAPS                       ; the big jumps' points of the way (−1: none)
 ground:     ds.w    1                           ; the track's road: 0 tarmac, 1 gravel, 2 snow
 season:                                         ; grandslide.sav, SAVE_SIZE bytes:
             ds.l    1                           ;   SAVE_MAGIC

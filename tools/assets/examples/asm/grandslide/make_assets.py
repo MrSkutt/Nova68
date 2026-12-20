@@ -25,7 +25,8 @@
 # stretches (straights()), where a car has room to land; its tunnel a see-through roof with lamps; patches of oil
 # and puddles (of mud on gravel) on the road here and there, off its middle to one side or the other. A big jump
 # (leaps) is a bigger ramp before a gap across the way, water or (in the desert) a chasm, the road on a causeway
-# through it before and after: too slow and a car falls in, off straight and it lands beside the road.
+# through it before and after: too slow and a car falls in, off straight and it lands beside the road. A river
+# (river) winds across a track's land: wherever the way crosses it there is no bridge, a big ramp before it.
 #
 # A track is drawn from its middle line: a closed curve through a few points, and each pixel is what its
 # distance from that line makes it (the road, a kerb in the corners, grass or a sand trap, the wall), with the
@@ -99,6 +100,8 @@ col('snb0', 189, (184, 198, 222)); col('snb1', 190, (150, 168, 200))
 col('oil0', 215, (22, 20, 26)); col('oil1', 216, (40, 36, 46)); col('oil2', 217, (96, 72, 128)); col('oil3', 218, (58, 112, 118))
 col('wet0', 219, (66, 104, 146)); col('wet1', 220, (96, 136, 176)); col('wet2', 221, (196, 220, 238))
 col('mud0', 222, (92, 78, 60)); col('mud1', 223, (116, 100, 78))
+for i, c in enumerate([(116, 164, 70), (104, 152, 62), (128, 174, 80), (94, 138, 56)]):
+    col(f'md{i}', 227 + i, c)                     # a meadow
 col('rain0', 224, (190, 210, 240), 185); col('rain1', 225, (230, 240, 255), 235); col('flake', 226, (255, 255, 255), 230)
 # the cars: four colours, dark to light, and what they share
 CARS = [((112, 18, 18), (186, 34, 30), (232, 72, 56), (255, 156, 126)),
@@ -173,7 +176,8 @@ FIELD = hashed(11, ['fd0'] * 6 + ['fd1'] * 3 + ['fd2'] * 3 + ['fd3'])
 SNOW_ROAD = hashed(12, ['sn0'] * 6 + ['sn1'] * 4 + ['sn2'] * 3 + ['sn3'])
 SNOW_DEEP = hashed(13, ['snw0'] * 6 + ['snw1'] * 3 + ['snw2'] * 3)
 ICE = hashed(14, ['ice0'] * 6 + ['ice1'] * 3 + ['ice2'] * 2)
-GROUND = {'docks': 'tarmac', 'forest': 'tarmac', 'desert': 'tarmac', 'fields': 'gravel', 'snow': 'snow'}
+MEADOW = hashed(15, ['md0'] * 6 + ['md1'] * 4 + ['md2'] * 3 + ['md3'] * 2)
+GROUND = {'docks': 'tarmac', 'forest': 'tarmac', 'desert': 'tarmac', 'fields': 'gravel', 'snow': 'snow', 'meadow': 'tarmac'}
 
 # ── The tracks ───────────────────────────────────────────────────────────────────
 R = 30                  # half the road's width
@@ -215,6 +219,12 @@ TRACKS = [
          pts=[(460, 630), (250, 630), (130, 560), (110, 420), (170, 290), (300, 240), (400, 170), (530, 100),
               (700, 90), (840, 150), (880, 290), (800, 400), (690, 430), (640, 520), (580, 610)],
          sea=[(270, 340, 560, 520)]),
+    dict(name='RIVERSIDE', theme='meadow', w=64, h=48, oil=1, puddles=1, stand=(130, 1),
+         pts=[(560, 700), (300, 700), (150, 660), (100, 560), (100, 420), (100, 260), (130, 140), (220, 90),
+              (320, 110), (370, 200), (380, 320), (385, 440), (410, 520), (480, 565), (550, 545), (600, 470),
+              (610, 350), (615, 230), (650, 140), (730, 95), (830, 100), (900, 160), (922, 280), (922, 430),
+              (905, 570), (850, 660), (730, 700)],
+         river=[(-20, 330), (250, 372), (500, 344), (760, 384), (1050, 352)], sea=[]),
 ]
 
 def catmull(pts):
@@ -391,7 +401,7 @@ def paint(tr, g):
     D, S, A = g['DIST'], g['SIDE'], g['ALONG']
     theme = tr['theme']
     ground = GROUND[theme]
-    land = {'docks': CONCRETE, 'forest': FLOOR, 'desert': DESERT, 'fields': FIELD, 'snow': SNOW_DEEP}[theme]
+    land = {'docks': CONCRETE, 'forest': FLOOR, 'desert': DESERT, 'fields': FIELD, 'snow': SNOW_DEEP, 'meadow': MEADOW}[theme]
     road = {'tarmac': ASPHALT, 'gravel': GRAVEL, 'snow': SNOW_ROAD}[ground]
     for y in range(H):
         for x in range(W):
@@ -440,6 +450,9 @@ def paint(tr, g):
     g['leaps'] = [f * g['L'] for f in leaps]
     for at_s in g['leaps']:
         leap(tr, g, img, cls, at_s)
+    if tr.get('river'):                         # a river, jumped wherever the way crosses it
+        g['leaps'] += river(tr, g, img, cls)
+        leaps = [x / g['L'] for x in g['leaps']]
     jumps = tr.get('jumps', [])
     if isinstance(jumps, int): jumps = straights(tr, g, jumps, taken=leaps)
     for f in jumps:
@@ -480,6 +493,10 @@ def straights(tr, g, count, before=10, after=60, taken=(), lo=0.12, hi=0.85):
         if len(picked) == count + len(taken): break
     return sorted(i / n for i in picked[len(taken):])
 
+def reach_speed(g):
+    if 'reach' not in g: g['reach'] = reach(g)
+    return g['reach']
+
 def reach(g):
     # how fast a car can be at each point of the middle line, pixels a frame: no faster than its corners let it
     # (as the way's speeds say), speeding up out of them as the game's gas does (18/256 a frame², less a drag of
@@ -516,6 +533,81 @@ def leap_spots(tr, g, count):
               f'straight to {1 / max(straight[i], 1e-6):.0f} pixels round')
         if len(picked) == count: break
     return sorted(i / n for i in picked)
+
+def open_curve(pts):
+    # a curve through the points, not closed: its ends where the first and the last are
+    q = [pts[0]] + pts + [pts[-1]]
+    out = []
+    for i in range(1, len(q) - 2):
+        p0, p1, p2, p3 = q[i - 1], q[i], q[i + 1], q[i + 2]
+        k = max(4, int(math.dist(p1, p2) / 2))
+        for j in range(k):
+            t = j / k
+            t2, t3 = t * t, t * t * t
+            out.append(tuple(0.5 * (2 * p1[a] + (-p0[a] + p2[a]) * t + (2 * p0[a] - 5 * p1[a] + 4 * p2[a] - p3[a]) * t2
+                                    + (-p0[a] + 3 * p1[a] - 3 * p2[a] + p3[a]) * t3) for a in (0, 1)))
+    return out + [pts[-1]]
+
+RIVER = 28              # half a river's width of water …
+BANK = 6                # … and its banks
+
+def river(tr, g, img, cls):
+    # the river along its points (an open curve), water between sandy banks over all it crosses (the road too,
+    # the walls): where the way crosses it a big ramp just before, a lip just after → where each ramp begins
+    W, H, L, n, P = g['W'], g['H'], g['L'], g['n'], g['P']
+    D, A, S = g['DIST'], g['ALONG'], g['SIDE']
+    pts = tr['river']
+    line = open_curve(pts)
+    near = [1e9] * (W * H)                      # each pixel's distance from the river's middle
+    reach = RIVER + BANK + 1
+    for qx, qy in line:
+        for y in range(max(0, int(qy) - reach), min(H, int(qy) + reach + 1)):
+            for x in range(max(0, int(qx) - reach), min(W, int(qx) + reach + 1)):
+                d = math.hypot(x - qx, y - qy)
+                if d < near[y * W + x]: near[y * W + x] = d
+    for k in range(W * H):
+        d = near[k]
+        if d >= RIVER + BANK: continue
+        y, x = divmod(k, W)
+        p = (y & 31) * 32 + (x & 31)
+        if d < RIVER:
+            cls[k] = PIT
+            e = RIVER - d
+            img[k] = NAME['foam'] if e < 3 and (x + y) % 3 == 0 else NAME['sea2'] if e < 5 else SEA[p]
+        elif cls[k] not in (ROAD, KERB, LINE, START):
+            img[k] = SAND[p] if d < RIVER + BANK - 1 else NAME['sand3']
+    # the crossings: from the first point of the way in the water to the last
+    def wet(i):
+        x, y = P[i % n]
+        return near[int(y) * W + int(x)] < RIVER
+    starts = []
+    i = 0
+    while i < n:
+        if wet(i) and not wet(i - 1):
+            j = i
+            while wet(j + 1): j += 1
+            s_in, s_out = i * STEP, (j + 1) * STEP
+            at_s = s_in - LEAP_RAMP - 4
+            starts.append(at_s)
+            x, y, tx, ty = at(g, s_in)
+            for py in range(max(0, int(y) - 60), min(H, int(y) + 61)):
+                for px in range(max(0, int(x) - 60), min(W, int(x) + 61)):
+                    k = py * W + px
+                    if D[k] >= R - 3 or cls[k] == PIT: continue
+                    a = (A[k] - at_s + L / 2) % L - L / 2
+                    v = S[k] * D[k]
+                    if 0 <= a < LEAP_RAMP:
+                        cls[k] = BIGRAMP
+                        img[k] = NAME['kick2' if a >= LEAP_RAMP - 3 else 'kick0' if int((a + abs(v) * 0.7) // 6) % 2 else 'kick1']
+                    elif 0 <= (A[k] - s_out + L / 2) % L - L / 2 < 4:
+                        img[k] = NAME['kick0' if int((v + 64) // 6) % 2 else 'kick1']
+            v = reach_speed(g)[i]
+            need = math.sqrt(4096 * (LEAP_RAMP + 4 + s_out - s_in + 8)) / 256
+            print(f'  {tr["name"]}: over the river at {i / n:.2f} round, {s_out - s_in} pixels of water, '
+                  f'{v / TOP:.0%} of the top speed there ({need / TOP:.0%} wanted)')
+            i = j + 1
+        i += 1
+    return starts
 
 def leap(tr, g, img, cls, s):
     # a big jump at s: its ramp, then a gap across the way, water or a chasm, the road on a causeway through it
@@ -760,6 +852,14 @@ def scenery(tr, g, img, over):
                     if 0 <= xx < W and 0 <= yy < H and (yy >= y + h or xx >= x + w) and img[k] in CONCRETE: img[k] = NAME['con2']
     elif theme == 'forest':
         trees(g, img, over, r, 2600, (8, 15), ('pine0', 'pine1', 'pine2', 'pine3', 'pine4'))
+    elif theme == 'meadow':                     # flowers in the grass, trees along the river and the fields' edges
+        for _ in range(1400):
+            x, y = r.randrange(2, W - 2), r.randrange(2, H - 2)
+            k = y * W + x
+            if g['cls'][k] != LAND or D[k] < OUT + 3: continue
+            c = NAME[r.choice(['fan3', 'fan3', 'fan2', 'fan6', 'fan0'])]
+            for dx, dy in ((0, 0), (1, 0), (0, 1)): img[(y + dy) * W + x + dx] = c
+        trees(g, img, over, r, 700, (7, 13), ('g2', 'g1', 'g5', 'g4', 'pine2'))
     elif theme == 'snow':                       # pines with snow on their lit side
         trees(g, img, over, r, 1800, (8, 15), ('snw1', 'pine1', 'pine2', 'snw2', 'pine4'))
     elif theme == 'fields':                     # hay bales lying about, a few trees at the edges of the fields
@@ -1131,8 +1231,9 @@ with open('assets.i', 'w') as f:
         e = g['E']                                  # the raised stretch's points of the way (−1: none)
         f.write(f'T{t}_UP0          equ     {-1 if not e else (e[0] * STEP + 15) // 16}\n'
                 f'T{t}_UP1          equ     {-1 if not e else (e[1] * STEP) // 16}\n')
-        lp = [round(x) // 16 for x in g['leaps']] + [-1, -1]          # the big jumps' ramps, points of the way
-        f.write(f'T{t}_LEAP0        equ     {lp[0]}\nT{t}_LEAP1        equ     {lp[1]}\n')
+        lp = [round(x) // 16 for x in g['leaps']] + [-1] * 4           # the big jumps' ramps, points of the way
+        assert len(g['leaps']) <= 4
+        f.write(''.join(f'T{t}_LEAP{j}        equ     {lp[j]}\n' for j in range(4)))
         f.write(f'T{t}_GROUND       equ     {["tarmac", "gravel", "snow"].index(GROUND[tr["theme"]])}\n')   # 0 tarmac, 1 gravel, 2 snow
 
 def png(name, w, h, rows):

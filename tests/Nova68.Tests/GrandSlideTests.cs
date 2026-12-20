@@ -314,7 +314,7 @@ public class GrandSlideTests
         var save = Path.Combine(drive.Dir, "grandslide.sav");
         var kits = new byte[16];
         kits[0] = 2;                                                // your tyres two levels up
-        File.WriteAllBytes(save, Season(6, 0, kits, [1, 0, 0, 0], [12, 15, 3, 0]));   // the last race next, no ghost
+        File.WriteAllBytes(save, Season(7, 0, kits, [1, 0, 0, 0], [12, 15, 3, 0]));   // the last race next, no ghost
         var program = File.ReadAllBytes(Path.Combine(drive.Dir, "grandslide.n68"));
         var bss = 0x100000 + BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(2)) + BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(6));
         using var m = new Machine();
@@ -346,7 +346,7 @@ public class GrandSlideTests
         for (var i = 0; i < 3; i++) m.RunFrame();
         var prize = new short[] { 0, 3, 2, 1, 0 };
         var kept = File.ReadAllBytes(save);
-        Assert.Equal(7, BinaryPrimitives.ReadInt16BigEndian(kept.AsSpan(4)));
+        Assert.Equal(8, BinaryPrimitives.ReadInt16BigEndian(kept.AsSpan(4)));
         Assert.Equal(2, kept[8]);
         int[] totals = [12, 15, 3, 0];
         for (var c = 0; c < 4; c++)
@@ -473,10 +473,7 @@ public class GrandSlideTests
         int L(uint at) => (int)m.Bus.Read32(bss + at);
         int Car(int car, uint at) => at is Dir or Way or Lap or Done or Surf ? S(Cars + (uint)car * CarSize + at) : L(Cars + (uint)car * CarSize + at);
         for (var i = 0; i < 60; i++) m.RunFrame();
-        m.Input.KeyDown(0x50);                                      // Left: round to the last, Frostbite
-        m.RunFrame();
-        m.Input.KeyUp(0x50);
-        m.RunFrame();
+        for (var t = 0; t < 2; t++) { m.Input.KeyDown(0x50); m.RunFrame(); m.Input.KeyUp(0x50); m.RunFrame(); }   // Left, Left: Frostbite
         Dry(m, root.FullName);
         m.Input.KeyDown(0x2C);
         m.RunFrame();
