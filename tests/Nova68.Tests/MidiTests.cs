@@ -352,4 +352,58 @@ public class MidiTests
         w.Clear();                                                                     // all notes off: nothing written
         Assert.Null(w.Release(60, 34));
     }
+
+    [Fact]
+    public void A_controllers_pads_learned_each_play_an_instrument_and_its_keys_still_play_notes()
+    {
+        var pads = new DrumPads();
+        Assert.Equal(-1, pads.PadOf("Maschine MK3 Ctrl MIDI", 36));                  // not learned
+        (pads.Port, pads.First, pads.On) = ("Maschine MK3 Ctrl MIDI", 36, true);    // the first pad struck: note 36
+        Assert.Equal(0, pads.PadOf("Maschine MK3 Ctrl MIDI", 36));
+        Assert.Equal(15, pads.PadOf("Maschine MK3 Ctrl MIDI", 51));
+        Assert.Equal(-1, pads.PadOf("Maschine MK3 Ctrl MIDI", 52));                  // above the pads
+        Assert.Equal(-1, pads.PadOf("Komplete Kontrol M32", 40));                     // another controller's keys: notes
+        Assert.Equal(1, pads.InstrumentOf(0));
+        Assert.Equal(16, pads.InstrumentOf(15));
+        pads.FirstInstrument = 5;                                                     // the kit from instrument 05 on
+        Assert.Equal(7, pads.InstrumentOf(2));
+        pads.On = false;
+        Assert.Equal(-1, pads.PadOf("Maschine MK3 Ctrl MIDI", 36));                  // off: the pads play notes
+    }
+
+    [Fact]
+    public void A_pad_plays_its_instrument_at_the_note_the_song_has_it_at_most()
+    {
+        var song = new TrackerSong();
+        var p = song.Patterns[0];
+        for (var r = 0; r < 16; r += 4) p[r, 0] = new TrackerCell(36, 1, '\0', 0);   // the kick at C-2, four times
+        p[2, 0] = new TrackerCell(38, 1, '\0', 0);                                    // and once at D-2
+        p[1, 1] = new TrackerCell(84, 2, '\0', 0);                                    // the hat at C-6
+        p[3, 1] = new TrackerCell(86, 2, '\0', 0);                                    // as often at D-6: the lower
+        Assert.Equal(36, DrumPads.KitNote(song, 1, 60));
+        Assert.Equal(84, DrumPads.KitNote(song, 2, 60));
+        Assert.Equal(60, DrumPads.KitNote(song, 3, 60));                              // none yet: the octave chosen's C
+    }
+
+    [Fact]
+    public void Each_pads_instrument_is_written_in_a_channel_of_its_own_and_pads_struck_together_on_one_row()
+    {
+        var w = new MidiWriting();
+        // four channels: the kick's notes in channel 2, channel 3 a bass's, the rest empty
+        var owner = new Dictionary<int, int> { [1] = 1, [2] = 9 };
+        bool Own(int c, int i) => owner.TryGetValue(c, out var o) && o == i;
+        bool Free(int c, int i) => !owner.TryGetValue(c, out var o) || o == i;
+        (int, int, bool) Strike(int instrument, long ms, int row, int playRow = -1)
+        {
+            var p = w.PadPress(ms, row, 0, playRow, 4, c => Own(c, instrument), c => Free(c, instrument));
+            if (p.Channel >= 0) owner.TryAdd(p.Channel, instrument);
+            return (p.Row, p.Channel, p.Advance);
+        }
+        Assert.Equal((0, 1, true), Strike(1, 1000, 0));                               // the kick: to its channel
+        Assert.Equal((1, 0, true), Strike(2, 2000, 1));                               // the snare: the first empty
+        Assert.Equal((2, 1, true), Strike(1, 3000, 2));                               // the kick, the hat together:
+        Assert.Equal((2, 3, false), Strike(3, 3030, 3));                              //   one row, the hat round the bass
+        Assert.Equal((-1, -1, false), Strike(4, 3040, 3));                            // a fourth sound: no channel left
+        Assert.Equal((12, 0, false), Strike(2, 5000, 3, playRow: 12));                // the song playing: at its row
+    }
 }

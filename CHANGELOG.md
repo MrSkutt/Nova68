@@ -2,11 +2,12 @@
 
 ## Unreleased
 
-### The tracker's arpeggiator and chord mode
+### The tracker's arpeggiator, chord mode and drum pads
 
 - *MIDI → Arpeggiator*: the keys held played one at a time instead of together, up, down, up and down (the top and the bottom once each time round), as they were pressed or at random (never the same twice), over 1–4 octaves, a note every 1–4 rows (`Arpeggiator`). It runs in the engine, in the song's time: while the song plays on each row a step falls on, stopped by its tempo and speed (`TrackerEngine.ArpPress`, `ArpRelease`, `ArpStepped`); a key pressed or let go meanwhile goes in or out where it falls, the next note on from the last played. In edit mode while the song plays each note goes on its row in the cursor's channel, a note-off after the last when the keys are let go.
 - *Every Tick, as 0xy*: the chip's own arpeggio, the keys held a tick each as the effect `0xy` plays them: the lowest the note, x and y the next two above it (an octave lower while more than 15 above; *Down* the higher first) (`Arpeggiator.Effect`). Heard at once on a voice of its own, its pitch stepped at the song's ticks; written as the note with its `0xy` in the first effect column (whose ticks play), the `0xy` again on each row while the keys are held (it lasts a row), a note-off after; with the song stopped as one cell at the cursor, the chord's keys making it as they are pressed.
 - *MIDI → Chord Mode*: each key a chord on it, major, minor, seventh, major seventh, minor seventh, sus2, sus4, a power chord, diminished or augmented (`MidiChords`): heard and written as a chord played (in the channels to the right of the cursor's), or with the arpeggiator on, an arpeggio of it. Both kept in the settings.
+- *MIDI → Drum Pads*: a controller's pads (a Maschine's in MIDI mode) each playing an instrument of its own, as a drum machine's, instead of notes of the instrument chosen (`DrumPads`). *Learn the First Pad…* and pad 1 struck: its note and the 15 above it on that controller only are the pads, so a keyboard beside it still plays notes; *Pads Play Instruments* turns them on and off, *Pad 1 Plays the Instrument Chosen* starts the kit there. Each pad plays at the note the song has its instrument at most often (the kick as low as written, the hat as high). In edit mode each goes in its instrument's own channel (the first with its notes only, or the first empty), pads struck together on one row, no note-offs; kept in the settings.
 
 ### Grand Slide, a racing game seen from above
 

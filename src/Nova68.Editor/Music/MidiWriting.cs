@@ -83,5 +83,38 @@ public sealed class MidiWriting
         _held.Clear();
         _playing.Clear();
         _row = -1;
+        _padRow = -1;
+    }
+
+    // ── Drum pads (DrumPads): each its instrument's sound ─────────────
+
+    private readonly List<int> _taken = [];             // the channels the pads struck together have taken
+    private int _padRow = -1;
+    private long _padSince;
+
+    /// <summary>A drum pad struck at <paramref name="ms"/>: where its instrument's note goes. Each instrument has a
+    /// channel of its own, as a drum machine's sounds do: the first from the cursor's on that has its notes only, or if
+    /// none has, the first that is empty (<paramref name="own"/>, <paramref name="free"/>: whether a channel has the
+    /// instrument's notes only and some, and whether it has no other's). Pads struck within <see cref="ChordMs"/> of the
+    /// first of them go on its row, each in a channel of its own; with the song stopped the cursor goes a step on after
+    /// the first, while it plays they go at the row playing. No note-offs: a drum sounds until it dies away.</summary>
+    public Place PadPress(long ms, int cursorRow, int cursorChannel, int playRow, int channels,
+        Func<int, bool> own, Func<int, bool> free)
+    {
+        var together = _padRow >= 0 && ms - _padSince <= ChordMs;
+        if (!together)
+        {
+            _padRow = playRow >= 0 ? playRow : cursorRow;
+            _padSince = ms;
+            _taken.Clear();
+        }
+        var channel = -1;
+        for (var c = cursorChannel; c < channels && channel < 0; c++)
+            if (!_taken.Contains(c) && own(c)) channel = c;
+        for (var c = cursorChannel; c < channels && channel < 0; c++)
+            if (!_taken.Contains(c) && free(c)) channel = c;
+        if (channel < 0) return new Place(-1, -1, false, false, []);
+        _taken.Add(channel);
+        return new Place(_padRow, channel, !together && playRow < 0, !together, []);
     }
 }

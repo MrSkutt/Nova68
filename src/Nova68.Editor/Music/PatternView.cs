@@ -668,13 +668,14 @@ public class PatternView : Control
     /// <summary>A note written as a MIDI key plays it, with the instrument chosen, in any column's channel: at
     /// <paramref name="row"/> of <paramref name="channel"/>, its volume <paramref name="volume"/> (0–64, or −1 as it
     /// was); the cursor then a step on if <paramref name="advance"/>.</summary>
-    public void WriteNote(int row, int channel, int note, int volume, bool advance, bool undo = true)
+    public void WriteNote(int row, int channel, int note, int volume, bool advance, bool undo = true, int instrument = 0)
     {
         if (row < 0 || row >= Rows || channel < 0 || channel >= ChannelCount) return;
+        var with = instrument > 0 ? instrument : Instrument;   // (a drum pad's own, or the instrument chosen)
         Change(() =>
         {
             var c = CellAt(row, channel);
-            SetCellAt(row, channel, new TrackerCell(note, Instrument, c.Effect, c.Param, volume >= 0 ? volume : c.Volume, c.Effect2, c.Param2));
+            SetCellAt(row, channel, new TrackerCell(note, with, c.Effect, c.Param, volume >= 0 ? volume : c.Volume, c.Effect2, c.Param2));
         }, undo);
         if (advance) Advance();
     }
@@ -766,6 +767,16 @@ public class PatternView : Control
         for (var r = 0; r < p.Rows; r++)
             if (p[r, channel].Instrument is var i && i > 0 && i != instrument) return false;
         return true;
+    }
+
+    /// <summary>Whether <paramref name="channel"/> is instrument <paramref name="instrument"/>'s: in the pattern shown it
+    /// has notes of it and of no other (a drum pad's notes go to its instrument's channel).</summary>
+    public bool ChannelOf(int channel, int instrument)
+    {
+        if (!ChannelFreeFor(channel, instrument) || PatternOf(channel) is not { } p) return false;
+        for (var r = 0; r < p.Rows; r++)
+            if (p[r, channel].Instrument == instrument) return true;
+        return false;
     }
 
     /// <summary>Whether a note sounds in <paramref name="channel"/> at <paramref name="row"/>: the last note at or above

@@ -9,6 +9,7 @@ namespace Nova68.Editor.Music;
 // written into the pattern (MidiWriting); the knobs and faders of the instrument page linked to a controller's
 // (the right button on one: Link to a MIDI Control…, then a knob turned on the controller). A program change
 // chooses the instrument of its number; two buttons of the controller may be linked to the next and the one before.
+// A controller's pads may each play an instrument of their own, as a drum machine's (DrumPads).
 public partial class TrackerWindow
 {
     private MidiInput? _midi;
@@ -18,6 +19,10 @@ public partial class TrackerWindow
     private List<MidiLink> _links = [];
     private bool _midiVelocity = true;
     private string? _learning;                              // the knob waiting for a MIDI control to be linked to it
+    private readonly DrumPads _pads = new();
+    private bool _padLearning;                              // waiting for the first pad to be struck
+    private readonly Dictionary<int, int> _padNotes = [];   // a pad held: the note it plays
+    private const int PadVoice = 1000;                      // (its live note's id: the pad's note + this, apart from keys')
 
     // What a MIDI control turns: a knob or fader (to the control's value), or a button's (pressed: a value above 0)
     private sealed record MidiTarget(string Label, Action<double> Turn, Action<string?> ShowLink, bool Button = false);
@@ -32,6 +37,8 @@ public partial class TrackerWindow
         _midiWriting.ChordChannels = Math.Clamp(settings.MidiChordChannels, 0, TrackerSong.MaxChannels);
         _midiWriting.NoteOffs = settings.MidiNoteOffs;
         _recordKnobs = settings.RecordKnobs;
+        (_pads.On, _pads.Port, _pads.First, _pads.FirstInstrument) =
+            (settings.MidiPads, settings.MidiPadPort, settings.MidiPadNote, Math.Max(1, settings.MidiPadInstrument));
         foreach (var item in MenuMidiChord.Items.OfType<MenuItem>())
             item.Click += (_, _) => ChordChannels(int.Parse((string)item.Tag!));
         StartArp(settings);
@@ -56,7 +63,13 @@ public partial class TrackerWindow
     /// <summary>A MIDI message, as the tracker takes it (on the UI's thread).</summary>
     public void OnMidi(MidiMessage m)
     {
-        if (m.IsNoteOn) MidiNoteOn(m.Data1, m.Data2);
+        if (m.IsNoteOn && _padLearning) LearnPads(m);
+        else if ((m.IsNoteOn || m.IsNoteOff) && _pads.PadOf(m.Port, m.Data1) is var pad and >= 0)
+        {
+            if (m.IsNoteOn) PadOn(pad, m.Data1, m.Data2);
+            else PadOff(m.Data1);
+        }
+        else if (m.IsNoteOn) MidiNoteOn(m.Data1, m.Data2);
         else if (m.IsNoteOff) MidiNoteOff(m.Data1);
         else if (m.IsProgram) ChooseInstrument(m.Data1 + 1, $" (program {m.Data1 + 1} from {m.Port})");
         else if (m.IsControl)
@@ -146,6 +159,90 @@ public partial class TrackerWindow
         _midiWriting.Clear();
         _arpRecording = false;
         foreach (var key in _midiHeld.ToList()) MidiNoteOff(key);
+        foreach (var key in _padNotes.Keys.ToList()) PadOff(key);
+    }
+
+    // ── Drum pads: each an instrument of its own ─────────────────────
+
+    // A pad struck: its instrument heard at its own note, and in edit mode written in that instrument's channel
+    private void PadOn(int pad, int key, int velocity)
+    {
+        var instrument = _pads.InstrumentOf(pad);
+        if (instrument > _song.Instruments.Count)
+        {
+            SetStatus($"Pad {pad + 1} plays instrument {instrument:X2}: the song has {_song.Instruments.Count}");
+            return;
+        }
+        if (_padNotes.ContainsKey(key)) return;
+        var note = DrumPads.KitNote(_song, instrument, (Pattern.Octave + 1) * 12);
+        var volume = _midiVelocity ? Math.Clamp((velocity * 64 + 63) / 127, 1, 64) : -1;
+        _padNotes[key] = note;
+        TryEngine(() => ChiptuneSynth.TrackLiveNote(_song, instrument, note, volume, PadVoice + key));
+        if (!Pattern.EditMode || InstrumentPage.IsVisible || ChiptuneSynth.CountingIn) return;
+        var place = _midiWriting.PadPress(Environment.TickCount64, Pattern.CursorRow, Pattern.CursorChannel, Pattern.PlayRow,
+            _song.Channels, c => Pattern.ChannelOf(c, instrument), c => Pattern.ChannelFreeFor(c, instrument));
+        if (place.Channel < 0)
+        {
+            SetStatus($"No channel left for pad {pad + 1} ({_song.Instruments[instrument - 1].Name}): one empty to the right of the cursor, or its own");
+            return;
+        }
+        Pattern.WriteNote(place.Row, place.Channel, note, volume, place.Advance, undo: place.First, instrument: instrument);
+    }
+
+    // A pad let go: its sound let go (nothing written: a drum dies away of itself)
+    private void PadOff(int key)
+    {
+        if (!_padNotes.Remove(key)) return;
+        ChiptuneSynth.TrackLiveRelease(PadVoice + key);
+    }
+
+    // The first pad struck after Learn the First Pad: it and the 15 notes above it on its controller are the pads, on
+    private void LearnPads(MidiMessage m)
+    {
+        _padLearning = false;
+        (_pads.Port, _pads.First, _pads.On) = (m.Port, m.Data1, true);
+        SaveMidiSettings();
+        UpdateMidiMenu();
+        SetStatus($"Drum pads: {DescribePads()}");
+        PadOn(0, m.Data1, m.Data2);
+    }
+
+    private string DescribePads() =>
+        $"{TrackerCell.NoteName(_pads.First)} – {TrackerCell.NoteName(_pads.First + DrumPads.Count - 1)} on {_pads.Port} play " +
+        $"instruments {_pads.FirstInstrument:X2} – {_pads.FirstInstrument + DrumPads.Count - 1:X2}";
+
+    private void MenuMidiPadsOn_OnClick(object? sender, RoutedEventArgs e)
+    {
+        if (!_pads.Learned)
+        {
+            MenuMidiPadsLearn_OnClick(sender, e);
+            return;
+        }
+        _pads.On = !_pads.On;
+        foreach (var key in _padNotes.Keys.ToList()) PadOff(key);
+        UpdateMidiMenu();
+        SaveMidiSettings();
+        SetStatus(_pads.On ? $"Drum pads: {DescribePads()}" : "The pads play notes of the instrument chosen, as keys do");
+    }
+
+    private void MenuMidiPadsLearn_OnClick(object? sender, RoutedEventArgs e)
+    {
+        _midi?.Rescan();
+        if (_midi is not { Ports.Count: > 0 })
+        {
+            SetStatus("No MIDI controller is plugged in");
+            return;
+        }
+        _padLearning = true;
+        SetStatus("Strike the first pad (the one that is to play instrument " + $"{_pads.FirstInstrument:X2}; Esc: not)");
+    }
+
+    private void MenuMidiPadsFrom_OnClick(object? sender, RoutedEventArgs e)
+    {
+        _pads.FirstInstrument = Math.Max(1, Pattern.Instrument);
+        UpdateMidiMenu();
+        SaveMidiSettings();
+        SetStatus(_pads.Learned ? $"Drum pads: {DescribePads()}" : $"Pad 1 plays instrument {_pads.FirstInstrument:X2}: MIDI → Drum Pads → Learn the First Pad");
     }
 
     // ── The instrument chosen from the controller ────────────────────
@@ -213,9 +310,15 @@ public partial class TrackerWindow
             : $"Turn the knob on your controller that is to turn {target.Label} (Esc: not)");
     }
 
-    // Esc while a knob waits for its control: it does not wait any more (true if it waited)
+    // Esc while a knob waits for its control (or the pads for their first): it does not wait any more (true if it waited)
     private bool StopLearning()
     {
+        if (_padLearning)
+        {
+            _padLearning = false;
+            SetStatus("The pads not learned");
+            return true;
+        }
         if (_learning is null) return false;
         _learning = null;
         SetStatus("Not linked");
@@ -269,6 +372,8 @@ public partial class TrackerWindow
         settings.MidiArpOctaves = _arpOctaves;
         settings.MidiArpRows = _arpRows;
         settings.MidiChordMode = _chordMode ?? "Off";
+        (settings.MidiPads, settings.MidiPadPort, settings.MidiPadNote, settings.MidiPadInstrument) =
+            (_pads.On, _pads.Port, _pads.First, _pads.FirstInstrument);
         settings.Save();
     }
 
@@ -285,6 +390,8 @@ public partial class TrackerWindow
         MenuMidiRecordKnobs.IsChecked = _recordKnobs;
         ShowArpMenu();
         MenuMidiUnlink.IsEnabled = _links.Count > 0;
+        MenuMidiPadsOn.IsChecked = _pads.On && _pads.Learned;
+        MenuMidiPadsInfo.Header = _pads.Learned ? DescribePads() : $"Not learned yet (pad 1: instrument {_pads.FirstInstrument:X2})";
         foreach (var item in MenuMidiChord.Items.OfType<MenuItem>())
             item.IsChecked = int.Parse((string)item.Tag!) == _midiWriting.ChordChannels;
     }

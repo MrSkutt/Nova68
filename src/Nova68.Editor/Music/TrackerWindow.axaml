@@ -78,6 +78,15 @@
                           ToolTip.Tip="The keys held played one at a time in the song's time, over so many octaves; while the song plays in edit mode each note is written on its row in the cursor's channel"/>
                 <MenuItem Header="Chord _Mode" Name="MenuMidiChordMode"
                           ToolTip.Tip="A key plays the chord chosen on it (with the arpeggiator on: an arpeggio of it)"/>
+                <MenuItem Header="_Drum Pads" Name="MenuMidiPads"
+                          ToolTip.Tip="A controller's pads (a Maschine's in MIDI mode) each playing an instrument of its own, as a drum machine's: pad 1 instrument 01, pad 2 instrument 02 …, each at the note the song has it at most">
+                    <MenuItem Header="_Pads Play Instruments" Name="MenuMidiPadsOn" ToggleType="CheckBox" Click="MenuMidiPadsOn_OnClick"/>
+                    <MenuItem Header="_Learn the First Pad…" Name="MenuMidiPadsLearn" Click="MenuMidiPadsLearn_OnClick"
+                              ToolTip.Tip="Strike the first pad after this: its note is pad 1, the 15 above it the other pads, from that controller only (its keys, or another controller's, still play notes)"/>
+                    <MenuItem Header="Pad 1 Plays the _Instrument Chosen" Name="MenuMidiPadsFrom" Click="MenuMidiPadsFrom_OnClick"
+                              ToolTip.Tip="The kit from the instrument chosen on: pad 1 it, pad 2 the next …"/>
+                    <MenuItem Name="MenuMidiPadsInfo" IsEnabled="False"/>
+                </MenuItem>
                 <MenuItem Header="_Letting Go Writes a Note-Off" Name="MenuMidiNoteOffs" ToggleType="CheckBox" Click="MenuMidiNoteOffs_OnClick"
                           ToolTip.Tip="In edit mode while the song plays, a key let go ends its note there: a note-off (===) at the row playing"/>
                 <MenuItem Header="_Record Knob Turns as Effects" Name="MenuMidiRecordKnobs" ToggleType="CheckBox" Click="MenuMidiRecordKnobs_OnClick"
