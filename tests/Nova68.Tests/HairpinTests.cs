@@ -30,9 +30,17 @@ public class HairpinTests
         int L(uint at) => (int)m.Bus.Read32(bss + at);
         int Car(int car, uint at) => at is Dir or Way or Lap or Done ? S(Cars + (uint)car * CarSize + at) : L(Cars + (uint)car * CarSize + at);
 
-        // The title: the four cars race by themselves
-        for (var i = 0; i < 300; i++) m.RunFrame();
+        // The title: the four cars race by themselves, to the title's tune (on the chip's first eight voices)
+        bool Music() => Enumerable.Range(0, 8).Any(v => (m.Bus.Read32(0xFF03_0000 + (uint)v * 0x100) & 1) != 0);
+        var loudest = 0f;
+        for (var i = 0; i < 300; i++)
+        {
+            m.RunFrame();
+            foreach (var x in m.Audio.FrameSamples) loudest = Math.Max(loudest, Math.Abs(x));
+        }
         Assert.Equal(Title, S(State));
+        Assert.True(Music());
+        Assert.InRange(loudest, 0.1f, 1f);                          // heard, and not clipped
         Assert.All(Enumerable.Range(0, 4), c => Assert.InRange(Car(c, Fwd), 300, 1000));
 
         // A race: three red lights, then green, you held at the line until then
@@ -43,6 +51,7 @@ public class HairpinTests
         for (var i = 0; i < 120; i++) m.RunFrame();
         Assert.Equal(Count, S(State));
         Assert.Equal(0, Car(0, Fwd));
+        Assert.False(Music());                                      // the race: only the engines
         var start = (Car(0, X), Car(0, Y));
         for (var i = 0; i < 70; i++) m.RunFrame();
         Assert.Equal(Race, S(State));

@@ -15,6 +15,9 @@
 ;                     its own walls (a second map: collup), as a car flying off a jump is drawn over all
 ;   the HUD           sprites, priority 3: the lap, the place, the time, the start's lights and a map
 ;
+; The title and the results have a tune (hairpin.n68s, made by make_song.py), played by the ROM's player on
+; the chip's first eight voices; in the race only the engines, the tyres and the bumps are heard.
+;
 ; Two can race, on a screen split in two: the line list scrolls the layers to the second player's camera at
 ; the bar between the halves and moves the cars there to where it sees them (build_split).
 ;
@@ -29,6 +32,7 @@
 ; hard slides out of the corner. The cars bounce off the walls and off each other.
 ;
 ; Build:  python3 tools/assets/examples/asm/hairpin/make_assets.py   (the data, already made)
+;         python3 tools/assets/examples/asm/hairpin/make_song.py     (the tune, already made)
 ;         rmac -p -m68040 -i../../../../sdk -o hairpin.n68 hairpin.s
 
         include "nova68.i"
@@ -190,6 +194,7 @@ start:  lea     VID,a5
 
 title:  move.w  #ST_TITLE,state
         bsr     clear_sprites
+        bsr     music
         moveq   #1,d0
         bsr     set_screen
         move.w  track_no,d0
@@ -322,6 +327,8 @@ title_text:
 ; A race
 ; ════════════════════════════════════════════════════════════════════════
 race:   bsr     clear_sprites
+        rom     ROM_MUSICSTOP                   ; the race: only the engines
+        clr.w   music_on
         move.w  players,d0
         bsr     set_screen
         bsr     grid_cars
@@ -424,6 +431,7 @@ check_finish:
 results:
         bsr     clear_sprites
         bsr     quiet
+        bsr     music
         moveq   #1,d0                           ; (the whole screen again)
         bsr     set_screen
 .loop:  bsr     next_frame
@@ -442,6 +450,18 @@ results:
         blo     title
         clr.w   track_no
         bra     title
+
+; The title's tune, round and round (on from where it is if it plays already: a track chosen does not start it
+; again); the music has the chip's first eight voices
+music:  movem.l d0-d1/a0,-(sp)
+        tst.w   music_on
+        bne.s   .on
+        lea     song,a0
+        moveq   #1,d1
+        rom     ROM_MUSICPLAY
+        move.w  #1,music_on
+.on:    movem.l (sp)+,d0-d1/a0
+        rts
 
 ; D0 = 1: one view, the whole of a 320 × 180 screen; 2: two, a half each of a 320 × 240 one, the line list
 ; splitting it (build_split) with a bar between them
@@ -2909,6 +2929,9 @@ t5_way:     incbin  "track5_way.bin"
 t5_grid:    incbin  "track5_grid.bin"
 t5_mini:    incbin  "track5_mini.bin"
 sprites:    incbin  "sprites.bin"
+        even
+song:       incbin  "hairpin.n68s"              ; the title's tune: make_song.py
+        even
 t1_tiles:   incbin  "track1_tiles.bin"
 t1_over:    incbin  "track1_over.bin"
 t2_tiles:   incbin  "track2_tiles.bin"
@@ -2967,4 +2990,5 @@ collup:     ds.l    1                           ; the raised stretch's map …
 coll_cur:   ds.l    1                           ; … and the one the car moving now meets
 up0:        ds.w    1                           ; its points of the way (−1: none)
 up1:        ds.w    1
+music_on:   ds.w    1
 split:      ds.b    8*(4+(2*(SPR_CAR+NCARS))+1)  ; the line list for two
