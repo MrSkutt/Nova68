@@ -455,6 +455,110 @@ public class GrandSlideTests
     }
 
     [Fact]
+    public void A_secret_code_on_the_title_opens_the_operators_menu_and_its_laps_are_the_races()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(root!.FullName, "Nova68.slnx"))) root = root.Parent;
+        using var drive = new GameDrive(root.FullName);
+        var program = File.ReadAllBytes(Path.Combine(drive.Dir, "grandslide.n68"));
+        var bss = 0x100000 + BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(2)) + BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(6));
+        using var m = new Machine();
+        m.LoadRom(SystemRom.Load());
+        m.Host.Mount(drive.Dir);
+        m.Host.BootPath = "grandslide.n68";
+        m.Reset();
+        int S(uint at) => (short)m.Bus.Read16(bss + at);
+        int L(uint at) => (int)m.Bus.Read32(bss + at);
+        int Car(uint at) => at is Dir or Way or Lap or Done ? S(Cars + at) : L(Cars + at);
+        void Tap(int key) { m.Input.KeyDown(key); m.RunFrame(); m.Input.KeyUp(key); for (var i = 0; i < 4; i++) m.RunFrame(); }
+        for (var i = 0; i < 60; i++) m.RunFrame();
+        var cfg = Path.Combine(drive.Dir, "grandslide.cfg");
+        Assert.False(File.Exists(cfg));
+        foreach (var key in new[] { 0x50, 0x4F, 0x50, 0x4F, 0x52, 0x52, 0x51 }) Tap(key);   // ← → ← → ↑ ↑ ↓
+        Assert.Equal(0, S(62));                                     // (the track as it was)
+        Tap(0x50);                                                  // the laps: 2, 1, and no fewer
+        Tap(0x50);
+        Tap(0x50);
+        Tap(0x29);                                                  // Esc: kept
+        var kept = File.ReadAllBytes(cfg);
+        Assert.Equal(0x47534F31u, BinaryPrimitives.ReadUInt32BigEndian(kept));
+        Assert.Equal(0, kept[4]);                                   // a lap (laps − 1)
+        Assert.Equal([3, 3, 1, 2, 4, 2, 1, 0, 1, 1, 0], kept[5..16]);   // the rest as they came
+        Assert.Equal(Title, S(State));
+        // a race of one lap: over after it
+        Dry(m, root.FullName);
+        Tap(0x2C);
+        while (S(State) != Race) m.RunFrame();
+        m.Input.KeyDown(0x1D);
+        bool left = false, right = false;
+        for (var i = 0; i < 4000 && S(State) != Results; i++)
+        {
+            Steer(m, S, L, bss, ref left, ref right);
+            m.RunFrame();
+        }
+        Assert.Equal(Results, S(State));
+        Assert.Equal(2, Car(Lap));                                  // over the line twice: one lap
+        Assert.InRange(Car(Best), 10 * 60, 40 * 60);                // (its one lap)
+        // its lap a record (the first), but not the race: a race's record is one of three laps
+        m.RunFrame();
+        Assert.Equal(Records(((uint)Car(Best), 0)), File.ReadAllBytes(Path.Combine(drive.Dir, "grandslide.rec")));
+    }
+
+    // grandslide.cfg: "GSO1", then the operator's 16 settings as they came, but your top speed's and the rivals'
+    private static byte[] Options(byte speed, byte rivals)
+    {
+        byte[] data = [0x47, 0x53, 0x4F, 0x31, 2, 3, 3, 1, 2, 4, 2, 1, 0, 1, 1, 0, 0, 0, 0, 0];
+        data[4 + 1] = speed;
+        data[4 + 2] = rivals;
+        return data;
+    }
+
+    [Fact]
+    public void The_operators_top_speeds_make_your_car_and_the_rivals_faster_or_slower()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(root!.FullName, "Nova68.slnx"))) root = root.Parent;
+        // the fastest each is in the first ten seconds of a race: yours, the rivals'
+        (int You, int Rivals) Fastest(byte speed, byte rivals)
+        {
+            using var drive = new GameDrive(root.FullName);
+            File.WriteAllBytes(Path.Combine(drive.Dir, "grandslide.cfg"), Options(speed, rivals));
+            var program = File.ReadAllBytes(Path.Combine(drive.Dir, "grandslide.n68"));
+            var bss = 0x100000 + BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(2)) + BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(6));
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(drive.Dir);
+            m.Host.BootPath = "grandslide.n68";
+            m.Reset();
+            int S(uint at) => (short)m.Bus.Read16(bss + at);
+            int L(uint at) => (int)m.Bus.Read32(bss + at);
+            int Car(int car, uint at) => L(Cars + (uint)car * CarSize + at);
+            for (var i = 0; i < 60; i++) m.RunFrame();
+            Dry(m, root.FullName);
+            m.Input.KeyDown(0x2C);
+            m.RunFrame();
+            m.Input.KeyUp(0x2C);
+            while (S(State) != Race) m.RunFrame();
+            m.Input.KeyDown(0x1D);
+            bool left = false, right = false;
+            int you = 0, them = 0;
+            for (var i = 0; i < 600; i++)
+            {
+                Steer(m, S, L, bss, ref left, ref right);
+                m.RunFrame();
+                you = Math.Max(you, Car(0, Fwd));
+                for (var c = 1; c < 4; c++) them = Math.Max(them, Car(c, Fwd));
+            }
+            return (you, them);
+        }
+        var slow = Fastest(0, 0);                                   // 70 %
+        var usual = Fastest(3, 3);                                  // 100 %
+        var fast = Fastest(6, 6);                                   // 130 %
+        Assert.True(slow.You < usual.You * 0.85 && fast.You > usual.You * 1.15, $"yours: {slow.You}, {usual.You}, {fast.You}");
+        Assert.True(slow.Rivals < usual.Rivals * 0.85 && fast.Rivals > usual.Rivals * 1.15, $"the rivals': {slow.Rivals}, {usual.Rivals}, {fast.Rivals}");
+    }
+
+    [Fact]
     public void On_snow_the_cars_slide_more_and_slither_over_ice_but_get_round()
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);

@@ -103,7 +103,7 @@ S_TITLE_10        equ     10708
 S_TITLE_10_W      equ     22
 S_TITLE_10_H      equ     30
 S_FONT          equ     11368
-FONT_CHARS      equ     46
+FONT_CHARS      equ     47
 TITLE_LETTERS   equ     11
 TOP_SPEED       equ     819
 LEAP_RUN        equ     22

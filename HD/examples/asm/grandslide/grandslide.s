@@ -65,7 +65,7 @@
 SW              equ     320
 SH              equ     180
 NCARS           equ     4
-LAPS            equ     3
+LAPS            equ     3               ; (as it comes: the operator's menu sets laps, 1–9)
 
 ; a car
 CR_X            equ     0               ; L  where it is, 1/256 pixels
@@ -201,6 +201,24 @@ UP_ENGINE       equ     1               ; gas 6/64, drag 4/64 more a level: quic
 UP_GEARBOX      equ     2               ; drag 3/64 less a level: a higher top speed
 UP_MAX          equ     4
 
+; the operator's settings (the secret menu: ← → ← → ↑ ↑ ↓ on the title), a byte each, kept in grandslide.cfg
+OPT_LAPS        equ     0               ; laps − 1
+OPT_SPEED       equ     1               ; your top speed: 70 + 10 · n %
+OPT_RIVALS      equ     2               ; the computer's: the same
+OPT_SKILL       equ     3               ; the computer's skill: easy, normal, hard, maniac
+OPT_CATCHUP     equ     4               ; how much faster it is behind you, slower ahead: off, low, normal, high
+OPT_GRIP        equ     5               ; every car's grip: 60 + 10 · n %
+OPT_AIR         equ     6               ; how long a jump: 50 + 25 · n %
+OPT_BUMP        equ     7               ; 1: the cars bump each other (0: they pass through)
+OPT_WEATHER     equ     8               ; random, dry, wet
+OPT_OIL         equ     9               ; 1: oil spins a car round (0: it is road)
+OPT_MUSIC       equ     10              ; 1: the title's tune
+OPT_SIZE        equ     11              ; the cars drawn 100, 125, 150 % big
+OPT_SOUND       equ     12              ; the sound test's sound
+OPTS            equ     16
+OPTS_MAGIC      equ     $47534F31      ; "GSO1"
+SERVICE_LINES   equ     8               ; the menu's lines shown at once
+
 ; a season: TRACKS races, the points of each and the upgrades bought kept in grandslide.sav (season … totals)
 SAVE_MAGIC      equ     $47535331       ; "GSS1"
 SAVE_SIZE       equ     4+2+2+(NCARS*4)+(NCARS*2)+(NCARS*2)
@@ -260,6 +278,7 @@ start:  lea     VID,a5
         bsr     init_sound
         bsr     load_records
         bsr     load_season
+        bsr     load_options
         move.w  #-1,ghost_track
         move.l  #$1986,seed
         clr.w   track_no
@@ -285,10 +304,19 @@ title:  move.w  #ST_TITLE,state
         bne.s   .dry
         moveq   #1,d1
 .dry:   move.w  d1,weather
+        move.b  opts+OPT_WEATHER,d0             ; (the operator's: always dry, always wet)
+        beq.s   .rolled
+        subq.b  #1,d0
+        ext.w   d0
+        move.w  d0,weather
+.rolled:
         bsr     paint_weather
         clr.w   title_t
 .loop:  bsr     next_frame
         addq.w  #1,title_t
+        move.b  joy_new,d0                      ; the operator's code (← → ← → ↑ ↑ ↓): the secret menu
+        bsr     code_step
+        bne     service
         btst    #IN_LEFT,joy_new
         beq.s   .noleft
         subq.w  #1,track_no
@@ -498,6 +526,10 @@ race:   bsr     clear_sprites
         rom     ROM_MUSICSTOP                   ; the race: only the engines
         clr.w   music_on
         clr.b   rec_new
+        moveq   #0,d0                           ; the laps the operator set
+        move.b  opts+OPT_LAPS,d0
+        addq.w  #1,d0
+        move.w  d0,laps
         move.l  #-1,ghost_pos
         clr.l   lap_n
         bsr     load_ghost
@@ -634,6 +666,8 @@ results:
 music:  movem.l d0-d1/a0,-(sp)
         tst.w   music_on
         bne.s   .on
+        tst.b   opts+OPT_MUSIC                  ; (the operator's: no tune)
+        beq.s   .on
         lea     song,a0
         moveq   #1,d1
         rom     ROM_MUSICPLAY
@@ -928,6 +962,7 @@ ai_drive:
         mulu.w  d2,d1
         lsr.l   #6,d1
         move.l  (sp)+,a1
+        bsr     rival_pace                      ; (the operator's: its top speed, its skill)
         tst.w   weather                         ; (wet: 7/8 of it, but on snow)
         beq.s   .dry
         cmp.w   #2,ground
@@ -986,15 +1021,44 @@ catch_up:
         bsr     progress_of
         sub.l   d0,d1                           ; how far the players are ahead of it
         add.l   d1,d1
-        cmp.l   #24,d1
+        moveq   #0,d0                           ; at most so much (the operator's catch-up)
+        move.b  opts+OPT_CATCHUP,d0
+        move.b  catchups(pc,d0.w),d0
+        cmp.l   d0,d1
         ble.s   .most
-        moveq   #24,d1
-.most:  cmp.l   #-24,d1
+        move.l  d0,d1
+.most:  neg.l   d0
+        cmp.l   d0,d1
         bge.s   .least
-        moveq   #-24,d1
+        move.l  d0,d1
 .least: add.w   d1,d2
         movem.l (sp)+,d0-d1/a1
         rts
+
+catchups:
+        dc.b    0,12,24,40
+        even
+
+; D1 = the speed the computer's car wants → D1 as the operator set its top speed and skill
+rival_pace:
+        movem.l d2,-(sp)
+        moveq   #0,d2
+        move.b  opts+OPT_RIVALS,d2
+        mulu.w  #10,d2
+        add.w   #70,d2
+        mulu.w  d2,d1
+        divu.w  #100,d1
+        and.l   #$FFFF,d1
+        moveq   #0,d2
+        move.b  opts+OPT_SKILL,d2
+        move.b  skills64(pc,d2.w),d2
+        mulu.w  d2,d1
+        lsr.l   #6,d1
+        movem.l (sp)+,d2
+        rts
+skills64:
+        dc.b    54,64,70,76                     ; easy, normal, hard, maniac: 64ths
+        even
 
 ; A1 = a car → D0 = how far round it is: its lap and the point of the way
 progress_of:
@@ -1083,7 +1147,17 @@ car_physics:
         blt     .ground
         divu.w  d1,d0
         add.w   d2,d0
-        move.w  d0,CR_AIR(a0)
+        and.l   #$FFFF,d0                       ; (the operator's jumps: 50 – 200 % as long)
+        moveq   #0,d1
+        move.b  opts+OPT_AIR,d1
+        mulu.w  #25,d1
+        add.w   #50,d1
+        mulu.w  d1,d0
+        divu.w  #100,d0
+        tst.w   d0
+        bne.s   .aloft
+        moveq   #1,d0
+.aloft: move.w  d0,CR_AIR(a0)
         move.w  d0,CR_AIRT(a0)
         bra     .move
 .fall:  bsr     fall_in
@@ -1382,7 +1456,11 @@ surface:
         beq.s   .road
         cmp.w   #CL_BIGRAMP,d0
         beq.s   .road
-        cmp.w   #CL_ICE,d0                      ; ice, oil, a puddle: 3, 4, 5
+        cmp.w   #CL_OIL,d0                      ; (oil turned off by the operator: road)
+        bne.s   .slick
+        tst.b   opts+OPT_OIL
+        beq.s   .road
+.slick: cmp.w   #CL_ICE,d0                      ; ice, oil, a puddle: 3, 4, 5
         blo.s   .low
         cmp.w   #CL_WATER,d0
         bhi.s   .low
@@ -1469,7 +1547,10 @@ fits:   movem.l d0-d7/a0-a1,-(sp)
 ; The cars that touch pushed apart, and their speeds along the line between them shared out, as two
 ; balls would (in the FPU)
 collide_cars:
-        movem.l d0-d7/a0-a1,-(sp)
+        tst.b   opts+OPT_BUMP                   ; (the operator's: the cars pass through each other)
+        bne.s   .bump
+        rts
+.bump:  movem.l d0-d7/a0-a1,-(sp)
         lea     cars,a0
         moveq   #0,d6
 .outer: move.l  a0,a1
@@ -1717,8 +1798,9 @@ crossed_line:
 .best:  move.l  d0,CR_BEST(a0)
 .first: move.l  race_t,CR_LAPAT(a0)
         bsr     new_lap
-        cmp.w   #LAPS+1,CR_LAP(a0)
-        blo.s   .going
+        move.w  laps,d0                         ; over the line for the last time?
+        cmp.w   CR_LAP(a0),d0
+        bhs.s   .going
         addq.w  #1,places_done                  ; over the line for the last time
         move.w  places_done,CR_DONE(a0)
         move.l  race_t,CR_TIME(a0)
@@ -1743,9 +1825,10 @@ crossed_line:
         beq.s   .done
         cmp.w   #2,CR_LAP(a0)
         blo.s   .done
-        lea     txt_lap2(pc),a1
-        cmp.w   #LAPS,CR_LAP(a0)
-        blo.s   .say
+        bsr     lap_words                       ; LAP 2 … (A1), the last FINAL LAP!
+        move.w  laps,d0
+        cmp.w   CR_LAP(a0),d0
+        bhi.s   .say
         lea     txt_final(pc),a1
 .say:   tst.l   d1                              ; (or the record broken)
         beq.s   .tell
@@ -1764,7 +1847,16 @@ crossed_line:
 ; D0 = a player's time in frames, D1 = 0 a lap, 1 the race: the track's record if it beats it (rec_new's bit
 ; D1 set) → D1 = the words to tell, or 0 (none: not faster, or no record before it to beat)
 beat_record:
-        movem.l d2/a1,-(sp)
+        bsr     fair                            ; (records only of the game as it came: the operator's
+        bne.s   .unfair                         ; settings that make a car faster as they came, the race's
+        cmp.w   #1,d1                           ; of three laps)
+        bne.s   .any
+        cmp.w   #LAPS,laps
+        beq.s   .any
+.unfair:
+        moveq   #0,d1
+        rts
+.any:   movem.l d2/a1,-(sp)
         move.w  track_no,d2
         add.w   d2,d2
         add.w   d1,d2
@@ -1784,6 +1876,29 @@ beat_record:
 .set:   move.l  d0,(a1)
         bset    d2,rec_new
 .done:  movem.l (sp)+,d2/a1
+        rts
+
+; → Z set: the operator's settings that make a car faster or slower are as they came (your top speed, the grip,
+; the jumps, oil, bumps)
+fair:
+        movem.l d0/a0-a1,-(sp)
+        lea     opts,a0
+        lea     opts_default(pc),a1
+        move.b  OPT_SPEED(a0),d0
+        cmp.b   OPT_SPEED(a1),d0
+        bne.s   .done
+        move.b  OPT_GRIP(a0),d0
+        cmp.b   OPT_GRIP(a1),d0
+        bne.s   .done
+        move.b  OPT_AIR(a0),d0
+        cmp.b   OPT_AIR(a1),d0
+        bne.s   .done
+        move.b  OPT_OIL(a0),d0
+        cmp.b   OPT_OIL(a1),d0
+        bne.s   .done
+        move.b  OPT_BUMP(a0),d0
+        cmp.b   OPT_BUMP(a1),d0
+.done:  movem.l (sp)+,d0/a0-a1
         rts
 
 ; The records from grandslide.rec (none there, or not a records file: none yet)
@@ -1960,6 +2075,26 @@ tune:   movem.l d0-d2/a1,-(sp)
         move.w  4(a2),d0
         mulu.w  d1,d0
         lsr.l   #6,d0
+        move.w  d0,tuned+4
+        moveq   #0,d1                           ; the operator's top speeds (drag less for more): a player's,
+        move.b  opts+OPT_SPEED,d1               ; or the computer's
+        tst.w   CR_HUMAN(a0)
+        bne.s   .yours
+        move.b  opts+OPT_RIVALS,d1
+.yours: mulu.w  #10,d1
+        add.w   #70,d1
+        moveq   #0,d0
+        move.w  tuned+2,d0
+        mulu.w  #100,d0
+        divu.w  d1,d0
+        move.w  d0,tuned+2
+        moveq   #0,d1                           ; … and every car's grip
+        move.b  opts+OPT_GRIP,d1
+        mulu.w  #10,d1
+        add.w   #60,d1
+        move.w  tuned+4,d0
+        mulu.w  d1,d0
+        divu.w  #100,d0
         move.w  d0,tuned+4
         lea     tuned,a2
         movem.l (sp)+,d0-d2/a1
@@ -2394,6 +2529,350 @@ draw_weather:
 .done:  movem.l (sp)+,d0-d7/a0-a2
         rts
 
+; ════════════════════════════════════════════════════════════════════════
+; The operator's menu, as an arcade machine's: ← → ← → ↑ ↑ ↓ on the title. Up and Down choose a setting, Left
+; and Right change it, Space does what a line says (the sound test plays its sound); Esc, or EXIT, back
+; ════════════════════════════════════════════════════════════════════════
+
+; D0 = the keys pressed this frame (joy_new) → Z clear: the code has just been keyed. The code does nothing on
+; the title before its last key, which the menu takes: as often left as right, the players changed twice
+code_step:
+        movem.l d0-d2/a0-a1,-(sp)
+        and.b   #(1<<IN_LEFT)|(1<<IN_RIGHT)|(1<<IN_UP)|(1<<IN_DOWN),d0
+        beq.s   .none
+        moveq   #1,d1                           ; 1 left, 2 right, 3 up, 4 down
+        btst    #IN_LEFT,d0
+        bne.s   .key
+        moveq   #2,d1
+        btst    #IN_RIGHT,d0
+        bne.s   .key
+        moveq   #3,d1
+        btst    #IN_UP,d0
+        bne.s   .key
+        moveq   #4,d1
+.key:   lea     code_keys,a0                    ; the last CODE_LEN, the newest last
+        moveq   #CODE_LEN-2,d2
+.shift: move.b  1(a0),(a0)+
+        dbf     d2,.shift
+        move.b  d1,(a0)
+        lea     code_keys,a0
+        lea     the_code(pc),a1
+        moveq   #CODE_LEN-1,d2
+.same:  cmpm.b  (a0)+,(a1)+
+        dbne    d2,.same
+        bne.s   .none
+        lea     code_keys,a0                    ; (keyed: from nothing again)
+        moveq   #CODE_LEN-1,d2
+.clear: clr.b   (a0)+
+        dbf     d2,.clear
+        movem.l (sp)+,d0-d2/a0-a1
+        andi.b  #$FB,ccr
+        rts
+.none:  movem.l (sp)+,d0-d2/a0-a1
+        ori.b   #4,ccr
+        rts
+CODE_LEN        equ     7
+the_code:
+        dc.b    1,2,1,2,3,3,4                   ; ← → ← → ↑ ↑ ↓
+        even
+
+service:
+        bsr     clear_sprites
+        moveq   #1,d0
+        bsr     set_screen
+        moveq   #5,d0
+        bsr     sfx
+        clr.w   svc_sel
+        clr.w   svc_top
+        clr.w   svc_flash
+.loop:  bsr     next_frame
+        lea     cars,a0
+        moveq   #NCARS-1,d7
+.drive: bsr     ai_drive
+        lea     CR_SIZE(a0),a0
+        dbf     d7,.drive
+        bsr     move_cars
+        bsr     draw_world
+        tst.w   svc_flash
+        beq.s   .still
+        subq.w  #1,svc_flash
+.still: move.b  joy_new,d5
+        btst    #IN_ESC,d5
+        bne     .leave
+        move.w  svc_sel,d6
+        btst    #IN_UP,d5
+        beq.s   .noup
+        subq.w  #1,d6
+        bpl.s   .noup
+        moveq   #0,d6
+.noup:  btst    #IN_DOWN,d5
+        beq.s   .nodown
+        addq.w  #1,d6
+        cmp.w   #SVC_ITEMS,d6
+        blo.s   .nodown
+        move.w  #SVC_ITEMS-1,d6
+.nodown:
+        move.w  d6,svc_sel
+        move.w  svc_top,d0                      ; the lines shown: the one chosen among them
+        cmp.w   d0,d6
+        bhs.s   .below
+        move.w  d6,svc_top
+.below: move.w  d6,d0
+        sub.w   #SERVICE_LINES-1,d0
+        cmp.w   svc_top,d0
+        ble.s   .shown
+        move.w  d0,svc_top
+.shown: lea     svc_items,a2
+        move.w  d6,d0
+        lsl.w   #4,d0
+        add.w   d0,a2                           ; A2: its line
+        moveq   #0,d1
+        btst    #IN_LEFT,d5
+        beq.s   .noleft
+        moveq   #-1,d1
+.noleft:
+        btst    #IN_RIGHT,d5
+        beq.s   .noright
+        moveq   #1,d1
+.noright:
+        tst.w   d1
+        beq.s   .unchanged
+        bsr     svc_change
+.unchanged:
+        btst    #IN_FIRE,d5
+        beq.s   .text
+        cmp.b   #MK_ACTION,MI_KIND(a2)
+        bne.s   .test
+        move.l  MI_NAMES(a2),d0                 ; a deed: its routine (0: EXIT)
+        beq.s   .leave
+        move.l  d0,a0
+        jsr     (a0)
+        move.w  #60,svc_flash
+        moveq   #4,d0
+        bsr     sfx
+        bra.s   .text
+.test:  cmp.b   #OPT_SOUND,MI_OPT(a2)           ; the sound test: its sound
+        bne.s   .text
+        moveq   #0,d0
+        move.b  opts+OPT_SOUND,d0
+        bsr     sfx
+.text:  bsr     service_text
+        bra     .loop
+.leave: bsr     save_options
+        bra     title
+
+; D1 = ±1, A2 = a line: its setting one on or back, within its values; the tune heard or not at once
+svc_change:
+        movem.l d0-d2/a0,-(sp)
+        cmp.b   #MK_ACTION,MI_KIND(a2)
+        beq.s   .done
+        lea     opts,a0
+        moveq   #0,d0
+        move.b  MI_OPT(a2),d0
+        move.b  (a0,d0.w),d2
+        ext.w   d2
+        add.w   d1,d2
+        bmi.s   .done
+        cmp.w   MI_COUNT(a2),d2
+        bhs.s   .done
+        move.b  d2,(a0,d0.w)
+        moveq   #6,d0
+        bsr     sfx
+        cmp.b   #OPT_MUSIC,MI_OPT(a2)
+        bne.s   .done
+        tst.b   opts+OPT_MUSIC
+        beq.s   .stop
+        bsr     music
+        bra.s   .done
+.stop:  rom     ROM_MUSICSTOP
+        clr.w   music_on
+.done:  movem.l (sp)+,d0-d2/a0
+        rts
+
+; The menu's words: its lines from the top one shown, each its name and its value (the one chosen in yellow,
+; with >), a deed's DONE a moment once done
+service_text:
+        movem.l d0-d7/a0-a2,-(sp)
+        bsr     clear_text
+        moveq   #0,d0
+        move.l  #(16<<16)|4,d1
+        move.l  #(288<<16)|172,d2
+        bsr     panel
+        lea     txt_service(pc),a0
+        move.l  #(SW/2)<<16|10,d1
+        moveq   #1,d2
+        bsr     text_centred
+        moveq   #0,d6                           ; D6: the line on the screen
+.line:  move.w  svc_top,d7
+        add.w   d6,d7                           ; D7: the line of the menu
+        cmp.w   #SVC_ITEMS,d7
+        bhs     .lines
+        lea     svc_items,a2
+        move.w  d7,d0
+        lsl.w   #4,d0
+        add.w   d0,a2
+        moveq   #0,d3                           ; (the one chosen: > and yellow)
+        lea     line_buf,a1
+        move.b  #' ',(a1)
+        cmp.w   svc_sel,d7
+        bne.s   .mark
+        move.b  #'>',(a1)
+        moveq   #1,d3
+.mark:  addq.l  #1,a1
+        move.l  MI_LABEL(a2),a0
+        bsr     copy
+        clr.b   (a1)
+        move.w  d6,d4
+        mulu.w  #15,d4
+        add.w   #30,d4                          ; D4: its y
+        lea     line_buf,a0
+        move.l  #26<<16,d1
+        move.w  d4,d1
+        bsr     text_line
+        lea     line_buf,a1                     ; its value, to the right
+        bsr     svc_value
+        clr.b   (a1)
+        move.l  a1,d0
+        sub.l   #line_buf,d0
+        beq.s   .next
+        mulu.w  #6,d0
+        move.l  #290,d1
+        sub.l   d0,d1
+        swap    d1
+        move.w  d4,d1
+        lea     line_buf,a0
+        bsr     text_line
+.next:  addq.w  #1,d6
+        cmp.w   #SERVICE_LINES,d6
+        blo     .line
+.lines: lea     txt_svc_keys(pc),a0
+        move.l  #(SW/2)<<16|156,d1
+        moveq   #0,d2
+        bsr     text_centred
+        movem.l (sp)+,d0-d7/a0-a2
+        rts
+
+; A2 = a line, D7 = its number → A1: its value (a deed: DONE a moment after it is done, else nothing)
+svc_value:
+        movem.l d0-d2/a0,-(sp)
+        moveq   #0,d0
+        move.b  MI_KIND(a2),d0
+        cmp.w   #MK_ACTION,d0
+        bne.s   .set
+        tst.w   svc_flash
+        beq.s   .done
+        cmp.w   svc_sel,d7
+        bne.s   .done
+        lea     txt_done(pc),a0
+        bsr     copy
+        bra.s   .done
+.set:   lea     opts,a0
+        moveq   #0,d1
+        move.b  MI_OPT(a2),d1
+        moveq   #0,d2
+        move.b  (a0,d1.w),d2                    ; D2: its value
+        cmp.w   #MK_NAMES,d0
+        beq.s   .name
+        move.w  MI_STEP(a2),d1                  ; a number or a percentage: base + step · value
+        mulu.w  d2,d1
+        add.w   MI_BASE(a2),d1
+        move.w  d1,d0
+        bsr     number
+        cmp.b   #MK_PERCENT,MI_KIND(a2)
+        bne.s   .done
+        move.b  #'%',(a1)+
+        bra.s   .done
+.name:  move.l  MI_NAMES(a2),a0
+        lsl.w   #2,d2
+        move.l  (a0,d2.w),a0
+        bsr     copy
+.done:  movem.l (sp)+,d0-d2/a0
+        rts
+
+; The deeds: the records cleared (the ghosts with them), a new season, the settings as they came
+svc_records:
+        movem.l d0/a0,-(sp)
+        lea     rec_times,a0
+        move.w  #REC_TRACKS*2-1,d0
+.clear: clr.l   (a0)+
+        dbf     d0,.clear
+        bsr     save_records
+        move.w  #-1,ghost_track
+        movem.l (sp)+,d0/a0
+        rts
+
+svc_season:
+        bra     new_season
+
+svc_factory:
+        movem.l d0/a0-a1,-(sp)
+        lea     opts_default(pc),a0
+        lea     opts,a1
+        moveq   #OPTS-1,d0
+.copy:  move.b  (a0)+,(a1)+
+        dbf     d0,.copy
+        movem.l (sp)+,d0/a0-a1
+        rts
+
+; The settings from grandslide.cfg (none, or not settings: as they came)
+load_options:
+        movem.l d0-d1/a0-a1,-(sp)
+        lea     cfg_name(pc),a0
+        lea     opts_file,a1
+        moveq   #4+OPTS,d1
+        rom     ROM_LOAD
+        cmp.l   #4+OPTS,d0
+        bne.s   .new
+        cmp.l   #OPTS_MAGIC,opts_file
+        beq.s   .done
+.new:   bsr     svc_factory
+.done:  moveq   #0,d0
+        move.b  opts+OPT_LAPS,d0
+        addq.w  #1,d0
+        move.w  d0,laps
+        movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+save_options:
+        movem.l d0-d2/a0,-(sp)
+        move.l  #OPTS_MAGIC,opts_file
+        lea     cfg_name(pc),a0
+        moveq   #MODE_WRITE,d1
+        rom     ROM_OPEN
+        tst.l   d0
+        bmi.s   .done
+        move.l  d0,d1
+        lea     opts_file,a0
+        moveq   #4+OPTS,d2
+        rom     ROM_WRITE
+        rom     ROM_CLOSE
+.done:  movem.l (sp)+,d0-d2/a0
+        rts
+
+opts_default:
+        dc.b    2,3,3,1,2,4,2,1,0,1,1,0,0,0,0,0 ; 3 laps, 100 %, 100 %, normal, normal, 100 %, 100 %, bumps, random,
+                                                ; oil, the tune, 100 %, sound 0
+
+; A0 = a car over the line for a lap after its first: A1 = LAP n (its player's own words, kept while shown)
+lap_words:
+        movem.l d0-d1/a0/a2,-(sp)
+        move.l  a0,a2                           ; A2: the car
+        moveq   #0,d0
+        move.w  CR_HUMAN(a2),d0
+        subq.w  #1,d0
+        lsl.w   #3,d0
+        lea     lap_msgs,a1
+        add.l   d0,a1
+        move.l  a1,-(sp)
+        lea     txt_lap(pc),a0
+        bsr     copy
+        move.w  CR_LAP(a2),d0
+        bsr     number
+        clr.b   (a1)
+        move.l  (sp)+,a1
+        movem.l (sp)+,d0-d1/a0/a2
+        rts
+
 ; → line_buf: STANDINGS  YOU 9  BLUE 7  YELLOW 4  GREEN 2 (the season's points, the most first)
 standings_line:
         movem.l d0-d2/a0-a2,-(sp)
@@ -2731,8 +3210,9 @@ new_lap:
         move.w  #-1,-2(a1,d1.w*2)
         tst.w   sv_ghost                        ; (turned off on the title: G)
         beq.s   .done
-        cmp.w   #LAPS+1,CR_LAP(a0)
-        bhs.s   .done
+        move.w  laps,d0
+        cmp.w   CR_LAP(a0),d0
+        blo.s   .done
         tst.l   ghost+GH_N
         beq.s   .done
         move.w  ghost_track,d0
@@ -3337,14 +3817,22 @@ draw_world:
         move.l  d0,SPR_X(a1)
         move.l  d1,SPR_Y(a1)
         bsr     air_height                      ; D2: how high it is
-        move.l  d2,d3                           ; bigger the higher, its shadow further off
+        move.l  d2,d3                           ; bigger the higher, its shadow further off …
         mulu.w  #1638,d3
         add.l   #$10000,d3
-        tst.w   d2
-        bne.s   .scale
-        moveq   #0,d3
-.scale: move.l  d3,SPR_SCALEX(a1)
+        moveq   #0,d4                           ; … and as big as the operator set (100, 125, 150 %), its
+        move.b  opts+OPT_SIZE,d4                ; shadow too
+        move.l  d3,d5
+        lsr.l   #2,d5
+        mulu.w  d4,d5
+        add.l   d5,d3
+        move.l  d3,SPR_SCALEX(a1)
         move.l  d3,SPR_SCALEY(a1)
+        lsl.l   #8,d4
+        lsl.l   #6,d4
+        add.l   #$10000,d4
+        move.l  d4,SPR_SCALEX(a2)
+        move.l  d4,SPR_SCALEY(a2)
         move.l  d2,d3
         lsr.l   #1,d3
         addq.l  #2,d3
@@ -3667,13 +4155,14 @@ race_text:
         move.w  CR_LAP(a3),d0
         bne.s   .lap
         moveq   #1,d0
-.lap:   cmp.w   #LAPS,d0
+.lap:   cmp.w   laps,d0
         bls.s   .laps
-        moveq   #LAPS,d0
+        move.w  laps,d0
 .laps:  moveq   #1,d1
         bsr     digits
         move.b  #'/',(a1)+
-        move.b  #'0'+LAPS,(a1)+
+        move.w  laps,d0
+        bsr     digits
         clr.b   (a1)
         lea     line_buf,a0
         move.l  #(6<<16)|5,d1
@@ -4580,7 +5069,6 @@ txt_p1:     dc.b    "P1 ",0
 txt_p2:     dc.b    "P2 ",0
 txt_go:     dc.b    "GO!",0
 txt_lap:    dc.b    "LAP ",0
-txt_lap2:   dc.b    "LAP 2",0
 txt_final:  dc.b    "FINAL LAP!",0
 txt_best:   dc.b    "BEST ",0
 txt_finished:
@@ -4616,6 +5104,132 @@ txt_keys1:  dc.b    "UP/DOWN CHOOSE - SPACE OR RIGHT BUYS",0
 txt_keys2:  dc.b    "P1 UP/DOWN SPACE - P2 W/S D",0
 txt_standings:
             dc.b    "STANDINGS",0
+txt_service:
+            dc.b    "OPERATOR SETTINGS",0
+txt_svc_keys:
+            dc.b    "UP/DOWN - LEFT/RIGHT - SPACE",0
+txt_done:   dc.b    "DONE",0
+cfg_name:   dc.b    "grandslide.cfg",0
+sl_laps:    dc.b    "LAPS",0
+sl_speed:   dc.b    "YOUR TOP SPEED",0
+sl_rivals:  dc.b    "RIVALS TOP SPEED",0
+sl_skill:   dc.b    "RIVALS SKILL",0
+sl_catch:   dc.b    "CATCH-UP",0
+sl_grip:    dc.b    "GRIP",0
+sl_air:     dc.b    "JUMP LENGTH",0
+sl_bump:    dc.b    "CARS BUMP",0
+sl_weather: dc.b    "WEATHER",0
+sl_oil:     dc.b    "OIL SPINS CARS",0
+sl_music:   dc.b    "TITLE MUSIC",0
+sl_size:    dc.b    "CAR SIZE",0
+sl_sound:   dc.b    "SOUND TEST",0
+sl_records: dc.b    "CLEAR THE RECORDS",0
+sl_season:  dc.b    "NEW SEASON",0
+sl_factory: dc.b    "FACTORY SETTINGS",0
+sl_exit:    dc.b    "EXIT",0
+sv_easy:    dc.b    "EASY",0
+sv_normal:  dc.b    "NORMAL",0
+sv_hard:    dc.b    "HARD",0
+sv_maniac:  dc.b    "MANIAC",0
+sv_off:     dc.b    "OFF",0
+sv_low:     dc.b    "LOW",0
+sv_high:    dc.b    "HIGH",0
+sv_no:      dc.b    "NO",0
+sv_yes:     dc.b    "YES",0
+sv_random:  dc.b    "RANDOM",0
+sv_dry:     dc.b    "DRY",0
+sv_wet:     dc.b    "WET",0
+sv_on:      dc.b    "ON",0
+            even
+sn_skill:   dc.l    sv_easy,sv_normal,sv_hard,sv_maniac
+sn_catch:   dc.l    sv_off,sv_low,sv_normal,sv_high
+sn_yesno:   dc.l    sv_no,sv_yes
+sn_weather: dc.l    sv_random,sv_dry,sv_wet
+sn_onoff:   dc.l    sv_off,sv_on
+
+; the menu's lines: its words, its setting (OPT_…), how its value shows, how many values, a number's first
+; and step, names' table or a deed's routine (0: EXIT)
+MI_LABEL        equ     0
+MI_OPT          equ     4
+MI_KIND         equ     5
+MI_COUNT        equ     6
+MI_BASE         equ     8
+MI_STEP         equ     10
+MI_NAMES        equ     12
+MK_PERCENT      equ     0
+MK_NUMBER       equ     1
+MK_NAMES        equ     2
+MK_ACTION       equ     3
+SVC_ITEMS       equ     17
+svc_items:
+        dc.l    sl_laps
+        dc.b    OPT_LAPS,MK_NUMBER
+        dc.w    9,1,1
+        dc.l    0
+        dc.l    sl_speed
+        dc.b    OPT_SPEED,MK_PERCENT
+        dc.w    9,70,10
+        dc.l    0
+        dc.l    sl_rivals
+        dc.b    OPT_RIVALS,MK_PERCENT
+        dc.w    9,70,10
+        dc.l    0
+        dc.l    sl_skill
+        dc.b    OPT_SKILL,MK_NAMES
+        dc.w    4,0,0
+        dc.l    sn_skill
+        dc.l    sl_catch
+        dc.b    OPT_CATCHUP,MK_NAMES
+        dc.w    4,0,0
+        dc.l    sn_catch
+        dc.l    sl_grip
+        dc.b    OPT_GRIP,MK_PERCENT
+        dc.w    10,60,10
+        dc.l    0
+        dc.l    sl_air
+        dc.b    OPT_AIR,MK_PERCENT
+        dc.w    7,50,25
+        dc.l    0
+        dc.l    sl_bump
+        dc.b    OPT_BUMP,MK_NAMES
+        dc.w    2,0,0
+        dc.l    sn_yesno
+        dc.l    sl_weather
+        dc.b    OPT_WEATHER,MK_NAMES
+        dc.w    3,0,0
+        dc.l    sn_weather
+        dc.l    sl_oil
+        dc.b    OPT_OIL,MK_NAMES
+        dc.w    2,0,0
+        dc.l    sn_yesno
+        dc.l    sl_music
+        dc.b    OPT_MUSIC,MK_NAMES
+        dc.w    2,0,0
+        dc.l    sn_onoff
+        dc.l    sl_size
+        dc.b    OPT_SIZE,MK_PERCENT
+        dc.w    3,100,25
+        dc.l    0
+        dc.l    sl_sound
+        dc.b    OPT_SOUND,MK_NUMBER
+        dc.w    9,0,1
+        dc.l    0
+        dc.l    sl_records
+        dc.b    -1,MK_ACTION
+        dc.w    0,0,0
+        dc.l    svc_records
+        dc.l    sl_season
+        dc.b    -1,MK_ACTION
+        dc.w    0,0,0
+        dc.l    svc_season
+        dc.l    sl_factory
+        dc.b    -1,MK_ACTION
+        dc.w    0,0,0
+        dc.l    svc_factory
+        dc.l    sl_exit
+        dc.b    -1,MK_ACTION
+        dc.w    0,0,0
+        dc.l    0
 txt_dry:    dc.b    "R WEATHER: DRY",0
 txt_rain:   dc.b    "R WEATHER: RAIN",0
 txt_clear:  dc.b    "R WEATHER: CLEAR",0
@@ -4852,6 +5466,14 @@ keys_prev:  ds.b    1                           ; the title's keys held last fra
             even
 del_armed:  ds.w    1                           ; frames left to press Del again
 weather:    ds.w    1                           ; 0 dry, 1 wet (raining; on snow snowing)
+opts_file:  ds.l    1                           ; grandslide.cfg: OPTS_MAGIC …
+opts:       ds.b    OPTS                        ; … and the operator's settings (OPT_…)
+laps:       ds.w    1                           ; the race's laps
+code_keys:  ds.b    8                           ; the title's last arrows (the operator's code)
+svc_sel:    ds.w    1                           ; the menu's line chosen, …
+svc_top:    ds.w    1                           ; … its first shown, …
+svc_flash:  ds.w    1                           ; … and frames left of a deed's DONE
+lap_msgs:   ds.b    2*8                         ; each player's LAP n, while it is shown
 drops:      ds.w    DROPS*2                     ; each drop's place on the screen, pixels
 last_camx:  ds.l    1                           ; where the camera was last frame (1/256 pixels)
 last_camy:  ds.l    1
