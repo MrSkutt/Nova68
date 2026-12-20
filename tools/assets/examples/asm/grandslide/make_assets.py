@@ -5,7 +5,8 @@
 #   track<n>_over.bin    the tiles over the cars: a bridge, the trees' crowns and the shadows they throw,
 #                        track<n>_omap.bin their map (tile 0 is empty)
 #   track<n>_coll.bin    what the ground is, a byte for each 8 × 8 pixels: 0 road, 1 grass, 2 sand, 3 a wall,
-#                        4 a jump's ramp, 5 a big jump's ramp, 6 water or a chasm (a car there falls in), 7 ice;
+#                        4 a jump's ramp, 5 a big jump's ramp, 6 water or a chasm (a car there falls in), 7 ice,
+#                        8 oil, 9 a puddle;
 #                        track<n>_collup.bin the same for a stretch raised over the way (its road,
 #                        the rest walls), which the cars on it meet instead
 #   track<n>_way.bin     the way round, a point every 16 pixels from the start line on, 8 bytes each: x.w, y.w,
@@ -21,7 +22,8 @@
 # Where the way crosses itself, the stretch over the crossing is raised (up='cross'): drawn on the layer over the
 # cars, with ramps, railings and a shadow as far off as it is high; the ground is drawn from the rest of the way.
 # A track's jumps are ramps across the road (yellow and black): where it says, or so many on its straightest
-# stretches (straights()), where a car has room to land; its tunnel a see-through roof with lamps. A big jump
+# stretches (straights()), where a car has room to land; its tunnel a see-through roof with lamps; patches of oil
+# and puddles (of mud on gravel) on the road here and there, off its middle to one side or the other. A big jump
 # (leaps) is a bigger ramp before a gap across the way, water or (in the desert) a chasm, the road on a causeway
 # through it before and after: too slow and a car falls in, off straight and it lands beside the road.
 #
@@ -93,6 +95,10 @@ for i, c in enumerate([(200, 207, 220), (188, 196, 210), (212, 218, 230), (168, 
 col('snw0', 183, (244, 247, 252)); col('snw1', 184, (230, 236, 246)); col('snw2', 185, (255, 255, 255))
 col('ice0', 186, (172, 212, 238)); col('ice1', 187, (146, 192, 226)); col('ice2', 188, (222, 242, 252))
 col('snb0', 189, (184, 198, 222)); col('snb1', 190, (150, 168, 200))
+# oil (its sheen), water, mud
+col('oil0', 215, (22, 20, 26)); col('oil1', 216, (40, 36, 46)); col('oil2', 217, (96, 72, 128)); col('oil3', 218, (58, 112, 118))
+col('wet0', 219, (66, 104, 146)); col('wet1', 220, (96, 136, 176)); col('wet2', 221, (196, 220, 238))
+col('mud0', 222, (92, 78, 60)); col('mud1', 223, (116, 100, 78))
 # the cars: four colours, dark to light, and what they share
 CARS = [((112, 18, 18), (186, 34, 30), (232, 72, 56), (255, 156, 126)),
         ((18, 40, 116), (40, 82, 204), (84, 134, 244), (170, 206, 255)),
@@ -175,31 +181,31 @@ WALL = 6
 OUT = R + G + WALL      # beyond: the land around
 
 TRACKS = [
-    dict(name='DOCKSIDE', theme='docks', w=60, h=40, bridge=1500, stand=(150, -1), jumps=1, leaps=1,
+    dict(name='DOCKSIDE', oil=2, puddles=1, theme='docks', w=60, h=40, bridge=1500, stand=(150, -1), jumps=1, leaps=1,
          pts=[(470, 556), (740, 548), (850, 540), (884, 480), (884, 180), (860, 118), (790, 104),
               (716, 140), (712, 250), (650, 330), (520, 330), (420, 270), (380, 170), (290, 106), (170, 120),
               (112, 220), (110, 380), (126, 480), (160, 540), (230, 558)],
          sea=[(0, 600, 960, 640), (0, 0, 60, 640)]),
-    dict(name='PINE RIDGE', theme='forest', w=64, h=44, bridge=1200, stand=(120, -1), jumps=1, leaps=1,
+    dict(name='PINE RIDGE', oil=1, puddles=2, theme='forest', w=64, h=44, bridge=1200, stand=(120, -1), jumps=1, leaps=1,
          pts=[(112, 430), (128, 250), (196, 140), (320, 104), (440, 150), (480, 270), (556, 352),
               (680, 318), (750, 200), (870, 128), (950, 220), (944, 420), (912, 530), (840, 596), (700, 612),
               (540, 612), (440, 600), (350, 606), (220, 634), (150, 612), (118, 540)],
          sea=[(560, 450, 820, 520)]),
-    dict(name='RED MESA', theme='desert', w=56, h=56, bridge=1300, stand=(130, 1), jumps=1, leaps=1,
+    dict(name='RED MESA', oil=2, theme='desert', w=56, h=56, bridge=1300, stand=(130, 1), jumps=1, leaps=1,
          pts=[(560, 796), (290, 786), (150, 724), (118, 610), (196, 508), (420, 480), (528, 404),
               (480, 300), (300, 262), (160, 206), (150, 112), (300, 88), (600, 96), (764, 140), (796, 262),
               (700, 344), (640, 456), (704, 566), (790, 650), (796, 746), (700, 792)],
          sea=[]),
-    dict(name='CROSSWAYS', theme='docks', w=64, h=44, up='cross', jumps=[0.37], stand=(150, -1),
+    dict(name='CROSSWAYS', oil=2, puddles=1, theme='docks', w=64, h=44, up='cross', jumps=[0.37], stand=(150, -1),
          pts=[(900, 420), (860, 540), (700, 590), (560, 460), (400, 300), (260, 165), (110, 215), (92, 365),
               (115, 520), (260, 575), (400, 445), (560, 285), (700, 155), (860, 200), (905, 330)],
          sea=[]),
-    dict(name='CANYON RUN', theme='desert', w=64, h=48, tunnel=(0.11, 0.21), jumps=[0.47], leaps=1, stand=(110, 1),
+    dict(name='CANYON RUN', oil=2, theme='desert', w=64, h=48, tunnel=(0.11, 0.21), jumps=[0.47], leaps=1, stand=(110, 1),
          pts=[(150, 480), (150, 360), (200, 190), (340, 110), (520, 100), (700, 110), (860, 150), (930, 290),
               (920, 460), (850, 600), (700, 660), (560, 600), (480, 470), (380, 420), (300, 520), (260, 650),
               (180, 670), (148, 590)],
          sea=[]),
-    dict(name='HAYFIELDS', theme='fields', w=64, h=48, jumps=2, stand=(130, 1),
+    dict(name='HAYFIELDS', puddles=3, theme='fields', w=64, h=48, jumps=2, stand=(130, 1),
          pts=[(560, 690), (300, 688), (160, 640), (110, 520), (130, 380), (230, 300), (360, 300), (440, 220),
               (400, 120), (520, 80), (700, 96), (860, 150), (930, 270), (880, 380), (760, 420), (720, 520),
               (800, 610), (720, 680)],
@@ -360,7 +366,7 @@ def field(P, n, W, H, keep):
     return DIST, SIDE, ALONG, NEAR
 
 # What a pixel of the ground is
-ROAD, KERB, LINE, START, GRASS, SANDY, WALLC, TYRE, LAND, RAMPC, PIT, BIGRAMP, ICY = range(13)
+ROAD, KERB, LINE, START, GRASS, SANDY, WALLC, TYRE, LAND, RAMPC, PIT, BIGRAMP, ICY, OILY, WET = range(15)
 
 def classify(g, k):
     d = g['DIST'][k]
@@ -437,9 +443,14 @@ def paint(tr, g):
     if isinstance(jumps, int): jumps = straights(tr, g, jumps, taken=leaps)
     for f in jumps:
         kicker(g, img, cls, f * g['L'])
+    ices = []
     if tr.get('ice'):                           # ice on the road, on stretches straight enough to slide along
-        for f in straights(tr, g, tr['ice'], 20, 30, taken=jumps, lo=0.1, hi=0.9):
+        ices = straights(tr, g, tr['ice'], 20, 30, taken=jumps, lo=0.1, hi=0.9)
+        for f in ices:
             ice(tr, g, img, cls, f * g['L'])
+    taken = list(jumps) + ices + [f + d for f in leaps for d in (0, 0.04, 0.08)]
+    for kind in ('oil', 'water'):               # oil and puddles, anywhere but on the others
+        taken += patches(tr, g, img, cls, kind, tr.get('oil' if kind == 'oil' else 'puddles', 0), taken)
     g['cls'] = cls
     # the grid's boxes behind the line
     L = g['L']
@@ -565,6 +576,48 @@ def ice(tr, g, img, cls, s):
             if e > 1: continue
             cls[k] = ICY
             img[k] = NAME['ice2'] if abs((a - v * 0.6) % 23) < 1.2 and e < 0.7 else ICE[(py & 31) * 32 + (px & 31)]
+
+def patches(tr, g, img, cls, kind, count, taken):
+    # count patches of oil or water at places round the way not near those taken, each to one side of the middle
+    r = random.Random(zlib.crc32((tr['name'] + kind).encode()))
+    n, L = g['n'], g['L']
+    placed = []
+    for _ in range(400):
+        if len(placed) == count: break
+        f = r.uniform(0.08, 0.92)
+        if any(min(abs(f - t) % 1, 1 - abs(f - t) % 1) < 0.05 for t in list(taken) + placed): continue
+        if g['E'] and g['E'][0] - 30 <= f * n <= g['E'][1] + 30: continue
+        if 'tunnel' in tr and tr['tunnel'][0] - 0.03 <= f <= tr['tunnel'][1] + 0.03: continue
+        placed.append(f)
+        slick(tr, g, img, cls, kind, f * L, r.uniform(-14, 14), r)
+    return placed
+
+def slick(tr, g, img, cls, kind, s, lat, r):
+    # a patch of oil (its sheen in bands) or a puddle (mud on gravel; the sky in it) at s, lat pixels across the road
+    W, H, L = g['W'], g['H'], g['L']
+    D, A, S = g['DIST'], g['ALONG'], g['SIDE']
+    la, lv = (12, 8) if kind == 'oil' else (17, 10)
+    mud = GROUND[tr['theme']] == 'gravel'
+    bumps = [(r.uniform(0, 2 * math.pi), r.uniform(0.8, 1.2)) for _ in range(5)]
+    x, y, tx, ty = at(g, s)
+    for py in range(max(0, int(y) - 32), min(H, int(y) + 33)):
+        for px in range(max(0, int(x) - 32), min(W, int(x) + 33)):
+            k = py * W + px
+            if cls[k] not in (ROAD, KERB, LINE): continue
+            a = (A[k] - s + L / 2) % L - L / 2
+            v = S[k] * D[k] - lat
+            ang = math.atan2(v / lv, a / la)
+            m = sum(f * max(0, math.cos(ang - b)) ** 3 for b, f in bumps) * 0.25 + 0.8
+            e = (a / (la * m)) ** 2 + (v / (lv * m)) ** 2
+            if e > 1: continue
+            if kind == 'oil':
+                cls[k] = OILY
+                band = (a * 0.7 + v * 1.3) % 9
+                img[k] = NAME['oil0' if e > 0.75 else 'oil2' if 3 < band < 4.2 and e < 0.5 else 'oil3' if 5 < band < 6 and e < 0.5 else 'oil1']
+            else:
+                cls[k] = WET
+                if e < 0.35 and abs((a - v) % 11) < 1.2: img[k] = NAME['wet2']
+                else: img[k] = NAME[('mud0' if e < 0.6 else 'mud1') if mud else ('wet0' if e < 0.6 else 'wet1')]
 
 def kicker(g, img, cls, s):
     # a ramp across the road at s: yellow and black, its top edge light; a car over it fast flies
@@ -839,7 +892,8 @@ def collision(cls, W, H):
         for cx in range(W // 8):
             c = cls[(cy * 8 + 4) * W + cx * 8 + 4]
             out.append(0 if c in (ROAD, KERB, LINE, START) else 1 if c == GRASS else 2 if c == SANDY else 4 if c == RAMPC
-                       else 5 if c == BIGRAMP else 6 if c == PIT else 7 if c == ICY else 3)
+                       else 5 if c == BIGRAMP else 6 if c == PIT else 7 if c == ICY else 8 if c == OILY else 9 if c == WET
+                       else 3)
     return out
 
 def collision_up(g):
@@ -899,7 +953,7 @@ def minimap(cls, W, H, g):
     for y in range(H // 24):
         for x in range(W // 24):
             k = (y * 24 + 12) * W + x * 24 + 12
-            if cls[k] in (ROAD, KERB, LINE, START, RAMPC, BIGRAMP, ICY) or (g['E'] and g['UP'][0][k] < R) or \
+            if cls[k] in (ROAD, KERB, LINE, START, RAMPC, BIGRAMP, ICY, OILY, WET) or (g['E'] and g['UP'][0][k] < R) or \
                (cls[k] == PIT and g['DIST'][k] < R): road.add((x, y))
     for (x, y) in road:
         for dx in (-1, 0, 1):

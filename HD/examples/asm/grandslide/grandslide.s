@@ -4,7 +4,8 @@
 ; several screens each way: the docks, a pine forest, a red desert, a figure eight that crosses itself on
 ; a bridge, a canyon with a tunnel, a gravel rally through fields and a snowy forest with ice on its road.
 ; Each road's grip is its own (surfaces): on gravel the cars slide more and throw dust, on snow more still,
-; slower off the line, and on ice they hardly steer. The computer drives the other three round the track's way (a
+; slower off the line, and on ice they hardly steer. Oil on the road spins a car going fast round by itself
+; (CR_SPIN) as it slides on; a puddle slows it with a splash. The computer drives the other three round the track's way (a
 ; point every 16 pixels, with the speed each corner can be taken at); bump them, slide in the corners,
 ; mind the grass and the sand traps, fly off the jumps. Drawn in layers, back to front:
 ;
@@ -67,7 +68,7 @@ CR_STEER        equ     26              ; W  the wheel: −256 (left) – 256 (r
 CR_GAS          equ     28              ; B  the gas …
 CR_BRAKE        equ     29              ; B  … and the brake, held
 CR_SURF         equ     30              ; W  what it is on: 0 the road, 1 grass (deep snow), 2 sand (gravel, a
-                                        ;    snowdrift), 3 ice
+                                        ;    snowdrift), 3 ice, 4 oil, 5 a puddle
 CR_WAY          equ     32              ; W  the point of the way it is nearest
 CR_LAP          equ     34              ; W  the lap it is on: 0 before the line, LAPS+1 finished
 CR_HALF         equ     36              ; W  half way round this lap: the line then counts
@@ -87,6 +88,7 @@ CR_LEVEL        equ     70              ; W  1 on a stretch raised over the way,
 CR_AIR          equ     72              ; W  frames left in the air after a jump
 CR_AIRT         equ     74              ; W  how many the jump had
 CR_CRASH        equ     76              ; W  fallen in at a big jump: frames since (then −BLINK, blinking, to 0)
+CR_SPIN         equ     78              ; W  turning by itself (65536ths of a turn a frame): spun on oil
 CR_SIZE         equ     80
 
 ; what the ground is (coll): 0 road, 1 grass, 2 sand, 3 a wall, and
@@ -94,6 +96,8 @@ CL_RAMP         equ     4               ; a jump's ramp
 CL_BIGRAMP      equ     5               ; a big jump's ramp
 CL_PIT          equ     6               ; the water or the chasm it goes over: a car there falls in
 CL_ICE          equ     7               ; ice on the road
+CL_OIL          equ     8               ; oil on it
+CL_WATER        equ     9               ; a puddle on it (mud on gravel)
 SINK            equ     40              ; frames a car fallen in takes to go down …
 CRASH_T         equ     100             ; … and until it is back on the way, LEAP_RUN points before the jump …
 BLINK           equ     60              ; … blinking a while, passing through the others
@@ -1001,12 +1005,15 @@ car_physics:
         bra     .move
 .ground:
         bsr     surface
-        move.w  d0,CR_SURF(a0)
+        cmp.w   CR_SURF(a0),d0                  ; onto oil, into a puddle?
+        beq.s   .same
+        bsr     new_surface
+.same:  move.w  d0,CR_SURF(a0)
         mulu.w  #6,d0
         lea     surfaces(pc),a2
         add.l   d0,a2
         move.w  ground,d0                       ; (the track's road: tarmac, gravel or snow)
-        mulu.w  #4*6,d0
+        mulu.w  #6*6,d0
         add.l   d0,a2                           ; A2: its gas, drag and grip
         ; the wheel turns it, less when slow, the other way backing up
         move.l  CR_FWD(a0),d3
@@ -1034,6 +1041,18 @@ car_physics:
         bne.s   .turned
         move.w  d0,CR_DIR(a0)
 .turned:
+        move.w  CR_SPIN(a0),d0                  ; spun on oil: round by itself, less each frame
+        beq.s   .nospin
+        add.w   d0,CR_DIR(a0)
+        move.w  d0,d1
+        asr.w   #4,d1
+        bne.s   .slower
+        moveq   #0,d0                           ; (all but stopped: stopped)
+        move.w  d0,CR_SPIN(a0)
+        bra.s   .nospin
+.slower:
+        sub.w   d1,CR_SPIN(a0)
+.nospin:
         ; its speed along and across the way it faces
         move.w  CR_DIR(a0),d0
         bsr     sincos                          ; D1 = cos, D2 = sin, · 16384
@@ -1159,13 +1178,42 @@ car_physics:
 .done:  movem.l (sp)+,d0-d7/a1-a2
         rts
 
+; A0 = a car, D0 = the surface it is on now, another than before: onto oil going fast it spins round, the
+; faster the more (either way); into a puddle a splash, heard if it is a player's
+new_surface:
+        movem.l d0-d1,-(sp)
+        move.l  CR_FWD(a0),d1
+        bpl.s   .abs
+        neg.l   d1
+.abs:   cmp.l   #200,d1
+        blo.s   .done
+        cmp.w   #4,d0
+        bne.s   .water
+        add.l   d1,d1                           ; (at the top speed about a third of a turn, all told)
+        bsr     random
+        btst    #3,d0
+        beq.s   .way
+        neg.l   d1
+.way:   move.w  d1,CR_SPIN(a0)
+        bra.s   .done
+.water: cmp.w   #5,d0
+        bne.s   .done
+        tst.w   CR_HUMAN(a0)
+        beq.s   .done
+        cmp.w   #ST_RACE,state
+        blo.s   .done
+        moveq   #8,d0
+        bsr     sfx
+.done:  movem.l (sp)+,d0-d1
+        rts
+
 ; a car's gas, drag (of 4096) and grip (of 256): on the road, beside it (grass, deep snow), in a trap (sand,
-; loose gravel, a snowdrift) and on ice; on tarmac, on gravel (it slides more), on snow (more still, slower
-; off the line)
+; loose gravel, a snowdrift), on ice, on oil (the wheels spin, it slides on) and in a puddle (it slows); on
+; tarmac, on gravel (it slides more), on snow (more still, slower off the line)
 surfaces:
-        dc.w    18,90,44, 18,330,30, 16,560,22, 18,60,6         ; tarmac
-        dc.w    17,96,22, 17,330,24, 15,560,18, 18,60,6         ; gravel
-        dc.w    15,90,14, 14,600,16, 12,900,14, 16,70,5         ; snow
+        dc.w    18,90,44, 18,330,30, 16,560,22, 18,60,6, 4,50,3, 16,420,26        ; tarmac
+        dc.w    17,96,22, 17,330,24, 15,560,18, 18,60,6, 4,50,3, 14,520,18        ; gravel
+        dc.w    15,90,14, 14,600,16, 12,900,14, 16,70,5, 4,50,3, 14,420,12        ; snow
 
 ; D1 = the speed into the wall: a thud if it is yours and hard enough
 wall_hit:
@@ -1196,7 +1244,7 @@ use_level:
 .ground:
         rts
 
-; A0 = a car → D0 = what it is on: 0 the road, 1 grass, 2 sand, 3 ice (a jump's ramp is road)
+; A0 = a car → D0 = what it is on: 0 the road, 1 grass, 2 sand, 3 ice, 4 oil, 5 a puddle (a jump's ramp is road)
 surface:
         movem.l d3-d4,-(sp)
         move.l  CR_X(a0),d3
@@ -1206,13 +1254,15 @@ surface:
         beq.s   .road
         cmp.w   #CL_BIGRAMP,d0
         beq.s   .road
-        cmp.w   #CL_ICE,d0
-        beq.s   .ice
-        cmp.w   #3,d0
+        cmp.w   #CL_ICE,d0                      ; ice, oil, a puddle: 3, 4, 5
+        blo.s   .low
+        cmp.w   #CL_WATER,d0
+        bhi.s   .low
+        subq.w  #CL_ICE-3,d0
+        bra.s   .ok
+.low:   cmp.w   #3,d0
         blo.s   .ok
         moveq   #1,d0
-        bra.s   .ok
-.ice:   moveq   #3,d0
         bra.s   .ok
 .road:  moveq   #0,d0
 .ok:    movem.l (sp)+,d3-d4
@@ -1985,6 +2035,7 @@ respawn:
         clr.l   CR_FWD(a0)
         clr.l   CR_SIDE(a0)
         clr.w   CR_AIR(a0)
+        clr.w   CR_SPIN(a0)
         move.w  #-BLINK,CR_CRASH(a0)
         lea     views,a1                        ; its view there at once
         move.w  views_on,d2
@@ -2105,8 +2156,12 @@ car_puffs:
         bpl     .done
         move.w  #2,CR_PUFF(a0)
         moveq   #0,d4                           ; smoke …
-        cmp.w   #3,CR_SURF(a0)                  ; (on ice: nothing)
+        cmp.w   #3,CR_SURF(a0)                  ; (on ice or oil: nothing)
         beq     .done
+        cmp.w   #4,CR_SURF(a0)
+        beq     .done
+        cmp.w   #5,CR_SURF(a0)                  ; (through a puddle: spray)
+        beq.s   .spray
         tst.w   CR_SURF(a0)
         bne.s   .off
         tst.w   ground                          ; (a road of gravel or snow: thrown up as off it)
@@ -2120,7 +2175,7 @@ car_puffs:
 .off:   moveq   #1,d4                           ; … or dust (snow: white)
         cmp.w   #2,ground
         bne.s   .dust
-        moveq   #0,d4
+.spray: moveq   #0,d4
 .dust:
         move.l  CR_FWD(a0),d0
         bpl.s   .fwd
@@ -3488,6 +3543,9 @@ sfx_table:
         dc.w    25,WAVE_NOISE
         dc.l    66<<16,-$6000,48<<16,520<<16
         dc.w    36,0                            ; in the water, down the chasm
+        dc.w    26,WAVE_NOISE
+        dc.l    70<<16,-$8000,30<<16,200<<16
+        dc.w    12,0                            ; through a puddle
 
 ; ════════════════════════════════════════════════════════════════════════
 ; Data
