@@ -1,7 +1,7 @@
 #:project ../src/Nova68.Host/Nova68.Host.csproj
 // Records the README's GIFs, as Cmd+G in the machine's window would, and its picture of NovaOS:
 //   dotnet run tools/readme_gifs.cs            all of them
-//   dotnet run tools/readme_gifs.cs novaos     those named (greenwood, overdrive, neondrive, novaos)
+//   dotnet run tools/readme_gifs.cs novaos     those named (greenwood, overdrive, neondrive, grandslide, novaos)
 //
 //   docs/images/greenwood.gif   Greenwood's first level, played by a bot: right held, and the jumps
 //                               that bring Pip through unhurt (found by trying, since the machine
@@ -10,6 +10,9 @@
 //                               and the rotozoomer, which change every pixel, shorter and at 20 a second
 //   docs/images/neondrive.gif   Neon Drive raced by a bot: the gas held, steering back to the middle
 //                               of the road, over the hills and through the checkpoint halfway
+//   docs/images/grandslide.gif  Grand Slide raced by a bot on Dockside: the lights, the start, a slide
+//                               or two and the big jump over the water (in a folder of its own, so no
+//                               records or season are written beside the game)
 //   docs/images/novaos.png      NovaOS at 640 × 360, its pixels doubled: the editor, the terminal and
 //                               the calculator, opened and laid out with the mouse and the keys, the
 //                               drive's window and the music player (playing) put away in the Dock
@@ -26,6 +29,7 @@ bool Wanted(string name) => args.Length == 0 || args.Contains(name, StringCompar
 if (Wanted("greenwood")) Greenwood(Path.Combine(root, "HD", "examples", "asm", "greenwood", "greenwood.n68"), Path.Combine(images, "greenwood.gif"), 6.5);
 if (Wanted("overdrive")) Overdrive(Path.Combine(root, "HD", "examples", "asm", "overdrive", "overdrive.n68"), Path.Combine(images, "overdrive.gif"));
 if (Wanted("neondrive")) NeonDrive(Path.Combine(root, "HD", "examples", "asm", "neondrive", "neondrive.n68"), Path.Combine(images, "neondrive.gif"));
+if (Wanted("grandslide")) GrandSlide(Path.Combine(root, "HD", "examples", "asm", "grandslide", "grandslide.n68"), Path.Combine(images, "grandslide.gif"));
 if (Wanted("novaos")) NovaOS(root, Path.Combine(images, "novaos.png"));
 
 static Machine Start(string program)
@@ -166,6 +170,52 @@ static void NeonDrive(string program, string gifPath)
     }
     gif.StopAsync().GetAwaiter().GetResult();
     Report(gifPath, gif.Pictures);
+}
+
+// ── Grand Slide ──────────────────────────────────────────────────────
+
+static void GrandSlide(string program, string gifPath)
+{
+    const int From = 80, Frames = 270, Every = 3;           // from a moment after the green light, 20 a second
+    const uint State = 60, Ways = 32, WaysN = 64, Car = 198; // grandslide.s: state, ways, ways_n, cars
+    var dir = Directory.CreateTempSubdirectory("grandslide").FullName;
+    File.Copy(program, Path.Combine(dir, "grandslide.n68"));
+    var dry = File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(program)!, "palette.bin")).AsSpan(4, 4).ToArray();
+    var header = File.ReadAllBytes(program).AsSpan(0, 10).ToArray();
+    var bss = 0x100000u + (uint)(header[2] << 24 | header[3] << 16 | header[4] << 8 | header[5])
+                        + (uint)(header[6] << 24 | header[7] << 16 | header[8] << 8 | header[9]);
+    using (var m = Start(Path.Combine(dir, "grandslide.n68")))
+    {
+        int S(uint at) => (short)m.Bus.Read16(bss + at);
+        int L(uint at) => (int)m.Bus.Read32(bss + at);
+        void Tap(int key) { m.Input.KeyDown(key); m.RunFrame(); m.Input.KeyUp(key); for (var i = 0; i < 4; i++) m.RunFrame(); }
+        for (var i = 0; i < 90; i++) m.RunFrame();
+        if (m.Bus.Read32(0xFF01_1004) != (uint)(dry[0] << 24 | dry[1] << 16 | dry[2] << 8 | dry[3])) Tap(21);   // R: dry
+        Tap(44);                                             // space: a race
+        while (S(State) != 2) m.RunFrame();                  // to the green light
+        using var composer = new PictureComposer();
+        using var gif = new GifWriter(File.Create(gifPath), 640, 360);
+        m.Input.KeyDown(29);                                 // Z: the gas, held
+        bool left = false, right = false;
+        for (var f = 0; f < From + Frames; f++)
+        {
+            var n = S(WaysN);                                // steered at a point of the way four ahead
+            var at = (uint)L(Ways) + (uint)((S(Car + 32) + 4) % n) * 8;
+            var want = Math.Atan2((short)m.Bus.Read16(at + 2) - L(Car + 4) / 256.0, (short)m.Bus.Read16(at) - L(Car) / 256.0);
+            var turn = ((int)(want / (2 * Math.PI) * 65536) - (S(Car + 24) & 0xFFFF)) & 0xFFFF;
+            if (turn >= 32768) turn -= 65536;
+            bool l = turn < -1500, r = turn > 1500;
+            if (l != left) { if (l) m.Input.KeyDown(80); else m.Input.KeyUp(80); left = l; }
+            if (r != right) { if (r) m.Input.KeyDown(79); else m.Input.KeyUp(79); right = r; }
+            m.RunFrame();
+            if (f < From || (f - From) % Every != 0) continue;
+            var shown = composer.Compose(m.Screen, m.Video.ScreenWidth, m.Video.ScreenHeight, null, null, 640, 360);
+            gif.Add(MemoryMarshal.Cast<byte, uint>(shown.GetPixelSpan()), Every / 60.0);
+        }
+        gif.Finish();
+        Report(gifPath, gif.Pictures);
+    }
+    Directory.Delete(dir, true);
 }
 
 // ── NovaOS ───────────────────────────────────────────────────────────

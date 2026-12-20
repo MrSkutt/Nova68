@@ -60,6 +60,8 @@ And the machine has its own desktop, **NovaOS**, in 68040 assembler. Its editor,
 
 ![Neon Drive, a racing game: the road drawn line by line by the line list over hills and round curves, past palms, pyramids and signs scaled to their distance, through a checkpoint](docs/images/neondrive.gif)
 
+![Grand Slide, a racing game seen from above: four cars off the line at the docks, sliding round a corner past a patch of oil, then up a big ramp and over the water to the road beyond](docs/images/grandslide.gif)
+
 *Recorded in the machine with Cmd+G; `tools/readme_gifs.cs` makes them again.*
 
 ## NovaOS
