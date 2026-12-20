@@ -99,6 +99,7 @@ col('snb0', 189, (184, 198, 222)); col('snb1', 190, (150, 168, 200))
 col('oil0', 215, (22, 20, 26)); col('oil1', 216, (40, 36, 46)); col('oil2', 217, (96, 72, 128)); col('oil3', 218, (58, 112, 118))
 col('wet0', 219, (66, 104, 146)); col('wet1', 220, (96, 136, 176)); col('wet2', 221, (196, 220, 238))
 col('mud0', 222, (92, 78, 60)); col('mud1', 223, (116, 100, 78))
+col('rain0', 224, (190, 210, 240), 185); col('rain1', 225, (230, 240, 255), 235); col('flake', 226, (255, 255, 255), 230)
 # the cars: four colours, dark to light, and what they share
 CARS = [((112, 18, 18), (186, 34, 30), (232, 72, 56), (255, 156, 126)),
         ((18, 40, 116), (40, 82, 204), (84, 134, 244), (170, 206, 255)),
@@ -1007,6 +1008,12 @@ for name, a, b in (('OFF', 'lamp_off', 'lamp_off'), ('RED', 'lamp_r', 'lamp_r2')
     sprite(f'LIGHT_{name}', p)
 sprite('PANEL', Pic(8, 8, NAME['panel']))           # behind words: scaled to the size wanted
 sprite('BAR', Pic(8, 8, NAME['hud2']))              # two players: the bar between the halves
+rain = Pic(4, 10)                                   # a streak of rain, falling a little to the left
+for j in range(10): rain.put(3 - j * 3 // 10, j, 'rain1' if j > 6 else 'rain0')
+sprite('RAIN', rain)
+flake = Pic(3, 3)                                   # a snowflake
+for x, y in ((1, 0), (0, 1), (1, 1), (2, 1), (1, 2)): flake.put(x, y, 'flake')
+sprite('FLAKE', flake)
 for k in range(4):
     p = Pic(4, 4); p.rect(0, 0, 4, 4, 'ol'); p.rect(1, 1, 2, 2, f'car{k}_2')
     if k == 0: p.rect(0, 0, 4, 4, 'hud'); p.rect(1, 1, 2, 2, f'car{k}_1')

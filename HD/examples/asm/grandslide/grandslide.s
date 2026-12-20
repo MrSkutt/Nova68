@@ -14,7 +14,9 @@
 ; its level + 2. The computer's cars spend theirs too, so the winner gets ahead (tune makes the surface's gas,
 ; drag and grip each car's). A season is seven races, its points the standings, its champion shown after the
 ; last; it is kept in grandslide.sav, so the game goes on where it was left. On the title N starts a new
-; season, G turns the ghost on or off, Delete twice clears the track's records. Drawn in layers, back to front:
+; season, G turns the ghost on or off, Delete twice clears the track's records, R makes it wet or dry (wet one
+; time in four as a track is chosen): in the rain the road is darker and holds less, spray flies and rain falls
+; over the screen (sprites over all), heard; on the snow snow falls. Drawn in layers, back to front:
 ;
 ;   the ground        tile layer 1: the road, the kerbs, the grass, the walls and the land around
 ;   the cars          sprites, priority 2, each turned by the video chip to the way it faces, its shadow
@@ -186,12 +188,14 @@ SPR_PANEL       equ     49              ; eight dark panels behind words
 SPR_TITLE       equ     57              ; the title's big letters (GRAND SLIDE: 11, the space one)
 SPR_GHOST       equ     SPR_TITLE       ; (in a race) the record lap's ghost
 SPR_TEXT        equ     68              ; the little letters
+SPR_RAIN        equ     200             ; (in a race, far above its words) rain or snow falling, DROPS of it
+DROPS           equ     48
 SPR_END         equ     255
 SPR_DIVIDER     equ     255             ; two players: the bar between the halves
 
 ; the garage: three upgrades a car can have, each to UP_MAX levels, the next costing its level + 2 points
 UP_TYRES        equ     0               ; grip: 1/8 more a level
-UP_ENGINE       equ     1               ; gas and drag, 5/64 more a level: quicker off the mark, the top speed as it was
+UP_ENGINE       equ     1               ; gas 6/64, drag 4/64 more a level: quicker off the mark, a little faster
 UP_GEARBOX      equ     2               ; drag 3/64 less a level: a higher top speed
 UP_MAX          equ     4
 
@@ -238,6 +242,7 @@ V_ENGINE        equ     20              ; your engine
 V_SKID          equ     21              ; your tyres sliding
 V_OTHERS        equ     22              ; the nearest other car's engine (two players: the second's)
 V_SKID2         equ     23              ; two players: the second's tyres
+V_RAIN          equ     19              ; rain falling
 
         text
 start:  lea     VID,a5
@@ -271,6 +276,14 @@ title:  move.w  #ST_TITLE,state
         move.w  track_no,d0
         bsr     load_track
         bsr     grid_cars
+        bsr     quiet
+        bsr     random                          ; the weather: wet one time in four
+        moveq   #0,d1
+        and.w   #3,d0
+        bne.s   .dry
+        moveq   #1,d1
+.dry:   move.w  d1,weather
+        bsr     paint_weather
         clr.w   title_t
 .loop:  bsr     next_frame
         addq.w  #1,title_t
@@ -314,7 +327,14 @@ title:  move.w  #ST_TITLE,state
         bsr     save_season
         moveq   #6,d0
         bsr     sfx
-.ghost: tst.w   del_armed
+.ghost: btst    #2,d4                           ; R: wet or dry
+        beq.s   .weather
+        eor.w   #1,weather
+        bsr     paint_weather
+        moveq   #6,d0
+        bsr     sfx
+.weather:
+        tst.w   del_armed
         beq.s   .unarmed
         subq.w  #1,del_armed
 .unarmed:
@@ -385,12 +405,12 @@ title_text:
         move.b  #'>',(a1)+
         clr.b   (a1)
         lea     line_buf,a0
-        move.l  #(SW/2)<<16|82,d1
+        move.l  #(SW/2)<<16|78,d1
         moveq   #1,d2
         bsr     text_centred
         moveq   #0,d0                           ; the words over dark panels
-        move.l  #((SW/2-108)<<16)|66,d1
-        move.l  #(216<<16)|58,d2
+        move.l  #((SW/2-108)<<16)|63,d1
+        move.l  #(216<<16)|61,d2
         bsr     panel
         moveq   #1,d0
         move.l  #(16<<16)|130,d1
@@ -409,7 +429,7 @@ title_text:
         bsr     digits
         clr.b   (a1)
         lea     line_buf,a0
-        move.l  #(SW/2)<<16|70,d1
+        move.l  #(SW/2)<<16|67,d1
         moveq   #0,d2
         bsr     text_centred
         lea     txt_one(pc),a0                  ; one player or two
@@ -417,7 +437,7 @@ title_text:
         bne.s   .players
         lea     txt_two(pc),a0
 .players:
-        move.l  #(SW/2)<<16|96,d1
+        move.l  #(SW/2)<<16|89,d1
         moveq   #0,d2
         bsr     text_centred
         lea     line_buf,a1                     ; the track's records
@@ -431,7 +451,17 @@ title_text:
         bsr     record_time
         clr.b   (a1)
         lea     line_buf,a0
-        move.l  #(SW/2)<<16|110,d1
+        move.l  #(SW/2)<<16|100,d1
+        moveq   #0,d2
+        bsr     text_centred
+        move.w  weather,d0                      ; R WEATHER: DRY (RAIN; on snow CLEAR, SNOW)
+        cmp.w   #2,ground
+        bne.s   .wet
+        addq.w  #2,d0
+.wet:   lsl.w   #2,d0
+        lea     txt_weathers(pc),a0
+        move.l  (a0,d0.w),a0
+        move.l  #(SW/2)<<16|111,d1
         moveq   #0,d2
         bsr     text_centred
         move.w  title_t,d0
@@ -477,6 +507,7 @@ race:   bsr     clear_sprites
         move.w  #ST_COUNT,state
         clr.w   count_t
         bsr     snap_camera
+        bsr     start_weather
 .count: bsr     next_frame
         btst    #IN_ESC,joy_new
         bne     .giveup
@@ -510,6 +541,7 @@ race:   bsr     clear_sprites
         addq.w  #1,count_t
         bsr     draw_world
         bsr     race_text
+        bsr     draw_weather
         bra.s   .count
 
 .racing:
@@ -536,6 +568,7 @@ race:   bsr     clear_sprites
         bsr     check_finish
         bsr     draw_world
         bsr     race_text
+        bsr     draw_weather
         bra.s   .racing
 .giveup:
         bsr     keep_records                    ; (a record broken before giving up kept)
@@ -893,6 +926,14 @@ ai_drive:
         mulu.w  d2,d1
         lsr.l   #6,d1
         move.l  (sp)+,a1
+        tst.w   weather                         ; (wet: 7/8 of it, but on snow)
+        beq.s   .dry
+        cmp.w   #2,ground
+        beq.s   .dry
+        move.l  d1,d2
+        lsr.l   #3,d2
+        sub.l   d2,d1
+.dry:
         move.l  CR_FWD(a0),d0
         cmp.l   d1,d0
         slt     CR_GAS(a0)
@@ -1087,7 +1128,9 @@ car_physics:
         mulu.w  #6,d0
         lea     surfaces(pc),a2
         add.l   d0,a2
-        move.w  ground,d0                       ; (the track's road: tarmac, gravel or snow)
+        move.w  ground,d0                       ; (the track's road: tarmac, gravel or snow; dry or wet)
+        add.w   d0,d0
+        add.w   weather,d0
         mulu.w  #6*6,d0
         add.l   d0,a2
         bsr     tune                            ; A2: its gas, drag and grip, as its upgrades make them
@@ -1117,17 +1160,20 @@ car_physics:
         bne.s   .turned
         move.w  d0,CR_DIR(a0)
 .turned:
-        move.w  CR_SPIN(a0),d0                  ; spun on oil: round by itself, less each frame
-        beq.s   .nospin
-        add.w   d0,CR_DIR(a0)
-        move.w  d0,d1
+        move.w  CR_SPIN(a0),d1                  ; spun on oil: round by itself, less each frame, as far
+        beq.s   .nospin                         ; as the walls let it
+        move.w  CR_DIR(a0),d0
+        add.w   d1,d0
+        move.l  CR_X(a0),d3
+        move.l  CR_Y(a0),d4
+        bsr     fits
+        bne.s   .stop
+        move.w  d0,CR_DIR(a0)
         asr.w   #4,d1
-        bne.s   .slower
-        moveq   #0,d0                           ; (all but stopped: stopped)
-        move.w  d0,CR_SPIN(a0)
-        bra.s   .nospin
-.slower:
+        beq.s   .stop                           ; (all but stopped: stopped)
         sub.w   d1,CR_SPIN(a0)
+        bra.s   .nospin
+.stop:  clr.w   CR_SPIN(a0)
 .nospin:
         ; its speed along and across the way it faces
         move.w  CR_DIR(a0),d0
@@ -1153,9 +1199,10 @@ car_physics:
         beq.s   .nogas
         addq.w  #1,d3
         moveq   #0,d0
-        move.w  (a2),d0
+        move.w  (a2),d0                         ; (in 16ths)
         mulu.w  d3,d0
         lsr.l   #8,d0
+        lsr.l   #4,d0
         add.l   d0,d5
 .nogas: moveq   #0,d3
         move.b  CR_BRAKE(a0),d3
@@ -1285,11 +1332,14 @@ new_surface:
 
 ; a car's gas, drag (of 4096) and grip (of 256): on the road, beside it (grass, deep snow), in a trap (sand,
 ; loose gravel, a snowdrift), on ice, on oil (the wheels spin, it slides on) and in a puddle (it slows); on
-; tarmac, on gravel (it slides more), on snow (more still, slower off the line)
+; tarmac, on gravel (it slides more), on snow (more still, slower off the line); each dry and wet
 surfaces:
         dc.w    18,90,44, 18,330,30, 16,560,22, 18,60,6, 4,50,3, 16,420,26        ; tarmac
+        dc.w    18,96,28, 17,360,22, 15,600,18, 18,60,6, 4,50,3, 15,480,20        ; … wet
         dc.w    17,96,22, 17,330,24, 15,560,18, 18,60,6, 4,50,3, 14,520,18        ; gravel
+        dc.w    16,110,15, 16,360,18, 13,640,14, 18,60,6, 4,50,3, 13,560,14       ; … wet: mud
         dc.w    15,90,14, 14,600,16, 12,900,14, 16,70,5, 4,50,3, 14,420,12        ; snow
+        dc.w    15,90,14, 14,600,16, 12,900,14, 16,70,5, 4,50,3, 14,420,12        ; … snowing
 
 ; D1 = the speed into the wall: a thud if it is yours and hard enough
 wall_hit:
@@ -1875,17 +1925,21 @@ kit_of: move.l  d0,-(sp)
         move.l  (sp)+,d0
         rts
 
-; A0 = a car, A2 = its surface's gas, drag and grip → A2 = them as its upgrades make them
+; A0 = a car, A2 = its surface's gas, drag and grip → A2 = them as its upgrades make them (the gas in 16ths)
 tune:   movem.l d0-d2/a1,-(sp)
         bsr     kit_of
-        moveq   #0,d1                           ; the engine: gas and drag both more, 64ths
+        moveq   #0,d1                           ; the engine: gas more (in 16ths: the gas is small) …
         move.b  UP_ENGINE(a1),d1
-        mulu.w  #5,d1
+        mulu.w  #6,d1
         add.w   #64,d1
         move.w  (a2),d0
         mulu.w  d1,d0
-        lsr.l   #6,d0
+        lsr.l   #2,d0
         move.w  d0,tuned
+        moveq   #0,d1                           ; … and drag a little more
+        move.b  UP_ENGINE(a1),d1
+        lsl.w   #2,d1
+        add.w   #64,d1
         move.w  2(a2),d0
         mulu.w  d1,d0
         lsr.l   #6,d0
@@ -2155,6 +2209,187 @@ kit_line:
 .max:   lea     txt_max(pc),a0
         bsr     copy
 .done:  movem.l (sp)+,d0-d2/a0/a2
+        rts
+
+; ════════════════════════════════════════════════════════════════════════
+; The weather: dry or wet (rain, or on snow snow falling), chosen on the title
+; ════════════════════════════════════════════════════════════════════════
+
+; The road's colours as the weather makes them: wet, darker and the asphalt a little blue (the snow as it is)
+paint_weather:
+        movem.l d0-d3/a0-a2,-(sp)
+        lea     wet_colours(pc),a2
+.range: move.w  (a2)+,d2                        ; each range of colours
+        bmi.s   .done
+        move.w  (a2)+,d3
+.col:   lea     palette,a0
+        move.l  (a0,d2.w*4),d0
+        tst.w   weather
+        beq.s   .put
+        cmp.w   #2,ground
+        beq.s   .put
+        lea     colour_tmp,a1                   ; each of red, green and blue 3/4, blue then 12 more
+        move.l  d0,(a1)
+        moveq   #1,d1
+.chan:  moveq   #0,d0
+        move.b  (a1,d1.w),d0
+        mulu.w  #3,d0
+        lsr.w   #2,d0
+        cmp.w   #3,d1
+        bne.s   .same
+        add.w   #12,d0
+        cmp.w   #255,d0
+        bls.s   .same
+        move.w  #255,d0
+.same:  move.b  d0,(a1,d1.w)
+        addq.w  #1,d1
+        cmp.w   #4,d1
+        blo.s   .chan
+        move.l  (a1),d0
+.put:   lea     VID+VID_PALETTE,a0
+        move.l  d0,(a0,d2.w*4)
+        addq.w  #1,d2
+        cmp.w   d3,d2
+        bls.s   .col
+        bra.s   .range
+.done:  movem.l (sp)+,d0-d3/a0-a2
+        rts
+wet_colours:
+        dc.w    1,6,112,116,-1                  ; the asphalt's, the gravel's (from, to)
+
+; A race begins: the drops anywhere on the screen; rain heard (snow falls quietly)
+start_weather:
+        movem.l d0-d2/a0,-(sp)
+        clr.l   AUD+(V_RAIN*AUD_VOICE)+AUD_VOLUME
+        tst.w   weather
+        beq     .done
+        lea     drops,a0
+        moveq   #DROPS-1,d2
+.drop:  bsr     random
+        and.l   #$FFFF,d0
+        divu.w  #SW,d0
+        swap    d0
+        move.w  d0,(a0)+
+        bsr     random
+        and.l   #$FFFF,d0
+        divu.w  scr_h,d0
+        swap    d0
+        move.w  d0,(a0)+
+        dbf     d2,.drop
+        move.l  camx,last_camx
+        move.l  camy,last_camy
+        cmp.w   #2,ground
+        beq.s   .done
+        lea     AUD+(V_RAIN*AUD_VOICE),a0       ; a soft hiss
+        move.l  #CMD_CUT,AUD_CMD(a0)
+        move.l  #WAVE_NOISE,AUD_WAVE(a0)
+        move.l  #FILTER_HIGH,AUD_FILTER(a0)
+        move.l  #3200<<16,AUD_CUTOFF(a0)
+        clr.l   AUD_RESONANCE(a0)
+        move.l  #60<<16,AUD_PITCH(a0)
+        move.l  #300<<16,AUD_ATTACK(a0)
+        clr.l   AUD_DECAY(a0)
+        move.l  #100<<16,AUD_SUSTAIN(a0)
+        move.l  #300<<16,AUD_RELEASE(a0)
+        move.l  #7<<16,AUD_VOLUME(a0)
+        clr.l   AUD_PAN(a0)
+        move.l  #CMD_KEYON,AUD_CMD(a0)
+.done:  movem.l (sp)+,d0-d2/a0
+        rts
+
+; Rain or snow falling over the screen, a sprite a drop over all else; with one view the drops moved with
+; the ground as the camera moves
+draw_weather:
+        movem.l d0-d7/a0-a2,-(sp)
+        tst.w   weather
+        beq     .done
+        moveq   #0,d4                           ; D4, D5: how far the camera moved (one view only)
+        moveq   #0,d5
+        cmp.w   #1,views_on
+        bne.s   .still
+        move.l  camx,d4
+        sub.l   last_camx,d4
+        asr.l   #8,d4
+        move.l  camy,d5
+        sub.l   last_camy,d5
+        asr.l   #8,d5
+.still: move.l  camx,last_camx
+        move.l  camy,last_camy
+        moveq   #-2,d6                          ; D6, D7: how far a drop falls a frame
+        moveq   #7,d7
+        lea     sprites+S_RAIN,a1
+        move.l  #(S_RAIN_W<<16)|S_RAIN_H,d3
+        cmp.w   #2,ground
+        bne.s   .rain
+        moveq   #0,d6
+        moveq   #1,d7
+        lea     sprites+S_FLAKE,a1
+        move.l  #(S_FLAKE_W<<16)|S_FLAKE_H,d3
+.rain:  lea     drops,a0
+        lea     VID+VID_SPRITE+(SPR_RAIN*VID_SPRITE_SIZE),a2
+        moveq   #0,d2                           ; D2: the drop
+.drop:  move.w  (a0),d0                         ; across
+        add.w   d6,d0
+        sub.w   d4,d0
+        cmp.w   #2,ground                       ; (snow: a little side to side)
+        bne.s   .wx1
+        move.w  frame+2,d1
+        and.w   #3,d1
+        bne.s   .wx1
+        move.w  frame+2,d1
+        add.w   d2,d1
+        add.w   d2,d1
+        btst    #5,d1
+        beq.s   .left
+        addq.w  #2,d0
+.left:  subq.w  #1,d0
+.wx1:   tst.w   d0
+        bpl.s   .wx2
+        add.w   #SW,d0
+        bra.s   .wx1
+.wx2:   cmp.w   #SW,d0
+        blt.s   .wx3
+        sub.w   #SW,d0
+        bra.s   .wx2
+.wx3:   move.w  d0,(a0)
+        move.w  2(a0),d1                        ; down
+        add.w   d7,d1
+        move.w  d2,d0
+        and.w   #3,d0
+        cmp.w   #2,ground
+        beq.s   .slow
+        add.w   d0,d1                           ; (rain: each its own speed)
+.slow:  sub.w   d5,d1
+.wy1:   tst.w   d1
+        bpl.s   .wy2
+        add.w   scr_h,d1
+        bra.s   .wy1
+.wy2:   cmp.w   scr_h,d1
+        blt.s   .wy3
+        sub.w   scr_h,d1
+        bra.s   .wy2
+.wy3:   move.w  d1,2(a0)
+        moveq   #0,d0                           ; its sprite
+        move.w  (a0),d0
+        swap    d0
+        move.l  d0,SPR_X(a2)
+        moveq   #0,d0
+        move.w  d1,d0
+        swap    d0
+        move.l  d0,SPR_Y(a2)
+        move.l  a1,SPR_IMAGE(a2)
+        move.l  d3,SPR_W(a2)
+        clr.l   SPR_SCALEX(a2)
+        clr.l   SPR_SCALEY(a2)
+        clr.w   SPR_ANGLE(a2)
+        clr.w   SPR_ALPHA(a2)
+        move.w  #PRIO3,SPR_CTRL(a2)
+        addq.l  #4,a0
+        lea     VID_SPRITE_SIZE(a2),a2
+        addq.w  #1,d2
+        cmp.w   #DROPS,d2
+        blo     .drop
+.done:  movem.l (sp)+,d0-d7/a0-a2
         rts
 
 ; → line_buf: STANDINGS  YOU 9  BLUE 7  YELLOW 4  GREEN 2 (the season's points, the most first)
@@ -2893,7 +3128,9 @@ car_puffs:
         beq.s   .spray
         tst.w   CR_SURF(a0)
         bne.s   .off
-        tst.w   ground                          ; (a road of gravel or snow: thrown up as off it)
+        tst.w   ground                          ; (a road of gravel or snow: thrown up as off it; a wet
+        bne.s   .off                            ; one: spray)
+        tst.w   weather
         bne.s   .off
         move.l  CR_SIDE(a0),d0
         bpl.s   .side
@@ -2901,9 +3138,11 @@ car_puffs:
 .side:  cmp.l   #110,d0
         blo     .done
         bra.s   .puff
-.off:   moveq   #1,d4                           ; … or dust (snow: white)
+.off:   moveq   #1,d4                           ; … or dust (snow, wet: white)
         cmp.w   #2,ground
-        bne.s   .dust
+        beq.s   .spray
+        tst.w   weather
+        beq.s   .dust
 .spray: moveq   #0,d4
 .dust:
         move.l  CR_FWD(a0),d0
@@ -4169,7 +4408,9 @@ engine_sound:
         moveq   #0,d0
         tst.w   CR_SURF(a1)
         bne.s   .noskid
-        tst.w   ground                          ; (gravel and snow do not squeal)
+        tst.w   ground                          ; (gravel and snow do not squeal, nor the wet)
+        bne.s   .noskid
+        tst.w   weather
         bne.s   .noskid
         move.l  CR_SIDE(a1),d0
         bpl.s   .side
@@ -4187,7 +4428,8 @@ engine_sound:
         move.l  d0,AUD_VOLUME(a2)
         rts
 
-quiet:  clr.l   AUD+(V_ENGINE*AUD_VOICE)+AUD_VOLUME
+quiet:  clr.l   AUD+(V_RAIN*AUD_VOICE)+AUD_VOLUME
+        clr.l   AUD+(V_ENGINE*AUD_VOICE)+AUD_VOLUME
         clr.l   AUD+(V_SKID*AUD_VOICE)+AUD_VOLUME
         clr.l   AUD+(V_OTHERS*AUD_VOICE)+AUD_VOLUME
         clr.l   AUD+(V_SKID2*AUD_VOICE)+AUD_VOLUME
@@ -4283,7 +4525,7 @@ sfx_table:
 txt_title:  dc.b    "GRAND SLIDE",0
 txt_track:  dc.b    "TRACK",0
 txt_press:  dc.b    "PRESS SPACE, RETURN OR Z TO RACE",0
-txt_keys:   dc.b    "ARROWS STEER - UP OR Z GAS - DOWN OR X BRAKE",0
+txt_keys:   dc.b    "ARROWS STEER - Z GAS - X BRAKE",0
 txt_one:    dc.b    "1 PLAYER - UP/DOWN FOR 2",0
 txt_two:    dc.b    "2 PLAYERS - P2: W A S D OR PAD 2",0
 txt_p1:     dc.b    "P1 ",0
@@ -4326,6 +4568,13 @@ txt_keys1:  dc.b    "UP/DOWN CHOOSE - SPACE OR RIGHT BUYS",0
 txt_keys2:  dc.b    "P1 UP/DOWN SPACE - P2 W/S D",0
 txt_standings:
             dc.b    "STANDINGS",0
+txt_dry:    dc.b    "R WEATHER: DRY",0
+txt_rain:   dc.b    "R WEATHER: RAIN",0
+txt_clear:  dc.b    "R WEATHER: CLEAR",0
+txt_snow:   dc.b    "R WEATHER: SNOW",0
+            even
+txt_weathers:
+            dc.l    txt_dry,txt_rain,txt_clear,txt_snow
 txt_racen:  dc.b    "RACE ",0
 txt_of:     dc.b    " OF ",0
 txt_options:
@@ -4540,6 +4789,11 @@ order:      ds.b    NCARS                       ; the cars by their season's poi
 keys_prev:  ds.b    1                           ; the title's keys held last frame
             even
 del_armed:  ds.w    1                           ; frames left to press Del again
+weather:    ds.w    1                           ; 0 dry, 1 wet (raining; on snow snowing)
+drops:      ds.w    DROPS*2                     ; each drop's place on the screen, pixels
+last_camx:  ds.l    1                           ; where the camera was last frame (1/256 pixels)
+last_camy:  ds.l    1
+colour_tmp: ds.l    1
 tuned:      ds.w    3                           ; the car moving now: its gas, drag and grip as upgraded
 garage_sel: ds.w    2                           ; each player's row in the garage
 p2_prev:    ds.b    1                           ; the second player's held last frame (IN_ bits)

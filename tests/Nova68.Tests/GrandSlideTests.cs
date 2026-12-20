@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
 using Nova68.Core;
 
 namespace Nova68.Tests;
@@ -12,17 +13,49 @@ public class GrandSlideTests
     private const uint CarSize = 80, X = 0, Y = 4, Fwd = 16, Dir = 24, Way = 32, Lap = 34, Done = 40, Best = 56, Level = 70, Air = 72;
     private const int Title = 0, Count = 1, Race = 2, Results = 4;
     private const uint Time = 60, Crash = 76, Surf = 30;
-    private const uint Sprites = 0xFF01_2000, GhostSprite = Sprites + 57 * 32;
+    private const uint Sprites = 0xFF01_2000, GhostSprite = Sprites + 57 * 32, AudVolume = 8;
+
+    // The weather dry for the race to come: on the title R when it is wet (the asphalt's colour darker then)
+    private static void Dry(Machine m, string root)
+    {
+        var dry = BinaryPrimitives.ReadUInt32BigEndian(File.ReadAllBytes(Path.Combine(root, "HD", "examples", "asm", "grandslide", "palette.bin")).AsSpan(4));
+        if (m.Bus.Read32(0xFF01_1000 + 4) == dry) return;
+        m.Input.KeyDown(0x15);
+        m.RunFrame();
+        m.Input.KeyUp(0x15);
+        m.RunFrame();
+        m.RunFrame();
+        Assert.Equal(dry, m.Bus.Read32(0xFF01_1000 + 4));
+    }
 
     // A value from the game's assets.i (made by make_assets.py)
     private static int Asset(string root, string name) =>
         int.Parse(File.ReadLines(Path.Combine(root, "HD", "examples", "asm", "grandslide", "assets.i"))
             .Select(l => l.Split(' ', StringSplitOptions.RemoveEmptyEntries)).First(w => w.Length >= 3 && w[0] == name)[2]);
 
-    // Steers car 0 towards a point of the way four ahead, as a player would (the arrow keys)
+    // each machine's driver: frames it has hardly moved, frames left of backing out (as the computer's cars do)
+    private static readonly ConditionalWeakTable<Machine, int[]> Stuck = [];
+
+    // Steers car 0 towards a point of the way four ahead, as a player would (the arrow keys); stuck against a wall
+    // (spun round on oil) it backs out a while, Down held and the gas let go
     private static void Steer(Machine m, Func<uint, int> s, Func<uint, int> l, uint bss, ref bool left, ref bool right)
     {
         int Car(uint at) => at is Dir or Way ? s(Cars + at) : l(Cars + at);
+        var stuck = Stuck.GetValue(m, _ => new int[2]);
+        if (stuck[1] > 0)
+        {
+            if (--stuck[1] == 0) { m.Input.KeyUp(0x51); m.Input.KeyDown(0x1D); }
+            return;
+        }
+        stuck[0] = s(State) == Race && Math.Abs(Car(Fwd)) < 30 && s(Cars + Crash) == 0 ? stuck[0] + 1 : 0;
+        if (stuck[0] > 50)
+        {
+            stuck[0] = 0;
+            stuck[1] = 45;
+            m.Input.KeyUp(0x1D);
+            m.Input.KeyDown(0x51);
+            return;
+        }
         var n = s(WaysN);
         var at = (uint)l(Ways) + (uint)((Car(Way) + 4) % n) * 8;
         var want = Math.Atan2((short)m.Bus.Read16(at + 2) - Car(Y) / 256.0, (short)m.Bus.Read16(at) - Car(X) / 256.0);
@@ -92,6 +125,7 @@ public class GrandSlideTests
         Assert.All(Enumerable.Range(0, 4), c => Assert.InRange(Car(c, Fwd), 300, 1000));
 
         // A race: three red lights, then green, you held at the line until then
+        Dry(m, root.FullName);
         m.Input.KeyDown(0x2C);
         m.RunFrame();
         m.Input.KeyUp(0x2C);
@@ -156,6 +190,7 @@ public class GrandSlideTests
         int Car(uint at) => at is Dir or Way or Lap or Air or Crash ? S(Cars + at) : L(Cars + at);
         for (var i = 0; i < 60; i++) m.RunFrame();
         for (var t = 0; t < 2; t++) { m.Input.KeyDown(0x4F); m.RunFrame(); m.Input.KeyUp(0x4F); m.RunFrame(); }   // Red Mesa
+        Dry(m, root.FullName);
         m.Input.KeyDown(0x2C);
         m.RunFrame();
         m.Input.KeyUp(0x2C);
@@ -216,9 +251,10 @@ public class GrandSlideTests
         int L(uint at) => (int)m.Bus.Read32(bss + at);
         int Car(int car, uint at) => at is Dir or Way or Lap or Done ? S(Cars + (uint)car * CarSize + at) : L(Cars + (uint)car * CarSize + at);
         void Tap(int key) { m.Input.KeyDown(key); m.RunFrame(); m.Input.KeyUp(key); for (var i = 0; i < 4; i++) m.RunFrame(); }
-        // a race: how fast a second after the green light, and its place
+        // a race: how fast half a second after the green light, and its place
         int RunRace()
         {
+            Dry(m, root.FullName);
             Tap(0x2C);
             while (S(State) != Race) m.RunFrame();
             m.Input.KeyDown(0x1D);
@@ -228,7 +264,7 @@ public class GrandSlideTests
             {
                 Steer(m, S, L, bss, ref left, ref right);
                 m.RunFrame();
-                if (i == 60) off = Car(0, Fwd);
+                if (i == 30) off = Car(0, Fwd);
             }
             m.Input.KeyUp(0x1D);
             m.Input.KeyUp(0x50);
@@ -250,7 +286,7 @@ public class GrandSlideTests
         Assert.Equal(Title, S(State));
         for (var i = 0; i < 30; i++) m.RunFrame();
         var after = RunRace();
-        Assert.True(after > before * 1.04, $"a second off the line: {before} before, {after} after");
+        Assert.True(after > before * 1.05, $"half a second off the line: {before} before, {after} after");
     }
 
     // grandslide.sav: "GSS1", the races run, the ghost on, each car's upgrades (4 bytes), points to spend, the season's
@@ -291,6 +327,7 @@ public class GrandSlideTests
         int Car(int car, uint at) => at is Dir or Way or Lap or Done ? S(Cars + (uint)car * CarSize + at) : L(Cars + (uint)car * CarSize + at);
         void Tap(int key) { m.Input.KeyDown(key); m.RunFrame(); m.Input.KeyUp(key); for (var i = 0; i < 4; i++) m.RunFrame(); }
         for (var i = 0; i < 60; i++) m.RunFrame();
+        Dry(m, root.FullName);
         Tap(0x2C);
         while (S(State) != Race) m.RunFrame();
         m.Input.KeyDown(0x1D);
@@ -328,6 +365,47 @@ public class GrandSlideTests
     }
 
     [Fact]
+    public void In_the_rain_the_asphalt_is_darker_drops_fall_over_the_screen_and_it_is_heard()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(root!.FullName, "Nova68.slnx"))) root = root.Parent;
+        using var drive = new GameDrive(root.FullName);
+        var program = File.ReadAllBytes(Path.Combine(drive.Dir, "grandslide.n68"));
+        var bss = 0x100000 + BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(2)) + BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(6));
+        var dry = BinaryPrimitives.ReadUInt32BigEndian(File.ReadAllBytes(Path.Combine(root.FullName, "HD", "examples", "asm", "grandslide", "palette.bin")).AsSpan(4));
+        using var m = new Machine();
+        m.LoadRom(SystemRom.Load());
+        m.Host.Mount(drive.Dir);
+        m.Host.BootPath = "grandslide.n68";
+        m.Reset();
+        int S(uint at) => (short)m.Bus.Read16(bss + at);
+        void Tap(int key) { m.Input.KeyDown(key); m.RunFrame(); m.Input.KeyUp(key); for (var i = 0; i < 4; i++) m.RunFrame(); }
+        for (var i = 0; i < 60; i++) m.RunFrame();
+        if (m.Bus.Read32(0xFF01_1000 + 4) == dry) Tap(0x15);       // R: wet
+        var wet = m.Bus.Read32(0xFF01_1000 + 4);
+        foreach (var shift in new[] { 16, 8 })                       // red and green 3/4, blue 3/4 and a little more
+            Assert.Equal((dry >> shift & 0xFF) * 3 / 4, wet >> shift & 0xFF);
+        Assert.Equal(Math.Min(255, (dry & 0xFF) * 3 / 4 + 12), wet & 0xFF);
+        Tap(0x2C);
+        while (S(State) != Race) m.RunFrame();
+        m.Input.KeyDown(0x1D);
+        for (var i = 0; i < 30; i++) m.RunFrame();
+        const uint Drop = Sprites + 200 * 32;
+        var y0 = (int)m.Bus.Read32(Drop + 8) >> 16;
+        m.RunFrame();
+        var y1 = (int)m.Bus.Read32(Drop + 8) >> 16;
+        Assert.Equal(0x31, m.Bus.Read16(Drop));                     // on, over all else
+        Assert.True(Enumerable.Range(0, 48).All(d => (m.Bus.Read16(Sprites + (uint)(200 + d) * 32) & 1) == 1));
+        Assert.True(y1 != y0, "falling");
+        Assert.True(m.Bus.Read32(0xFF03_0000 + 19 * 0x100 + AudVolume) > 0, "the rain heard");
+        // on the results: gone, and quiet
+        m.Bus.Write16(bss + State, (ushort)Results);
+        for (var i = 0; i < 10; i++) m.RunFrame();
+        Assert.Equal(0, m.Bus.Read16(Drop) & 1);
+        Assert.Equal(0u, m.Bus.Read32(0xFF03_0000 + 19 * 0x100 + AudVolume));
+    }
+
+    [Fact]
     public void On_snow_the_cars_slide_more_and_slither_over_ice_but_get_round()
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
@@ -350,6 +428,7 @@ public class GrandSlideTests
         m.RunFrame();
         m.Input.KeyUp(0x50);
         m.RunFrame();
+        Dry(m, root.FullName);
         m.Input.KeyDown(0x2C);
         m.RunFrame();
         m.Input.KeyUp(0x2C);
@@ -391,6 +470,7 @@ public class GrandSlideTests
         int L(uint at) => (int)m.Bus.Read32(bss + at);
         int Car(uint at) => at is Dir or Way or Lap ? S(Cars + at) : L(Cars + at);
         for (var i = 0; i < 60; i++) m.RunFrame();
+        Dry(m, root.FullName);
         m.Input.KeyDown(0x2C);
         m.RunFrame();
         m.Input.KeyUp(0x2C);
@@ -454,6 +534,7 @@ public class GrandSlideTests
             m.Host.BootPath = "grandslide.n68";
             m.Reset();
             for (var i = 0; i < 60; i++) m.RunFrame();
+            Dry(m, root.FullName);
             m.Input.KeyDown(0x2C);
             m.RunFrame();
             m.Input.KeyUp(0x2C);
@@ -489,6 +570,7 @@ public class GrandSlideTests
         void Tap(int key) { m.Input.KeyDown(key); m.RunFrame(); m.Input.KeyUp(key); m.RunFrame(); }
         for (var i = 0; i < 60; i++) m.RunFrame();
         Tap(0x51);                                                  // Down: two players
+        Dry(m, root.FullName);
         Tap(0x2C);
         for (var i = 0; i < 190; i++) m.RunFrame();
         Assert.Equal(Race, S(State));
@@ -546,6 +628,7 @@ public class GrandSlideTests
         int Car(uint at) => at is Dir or Way or Lap or Level or Air ? S(Cars + at) : L(Cars + at);
         for (var i = 0; i < 60; i++) m.RunFrame();
         for (var t = 0; t < 3; t++) { m.Input.KeyDown(0x4F); m.RunFrame(); m.Input.KeyUp(0x4F); m.RunFrame(); }   // the fourth track
+        Dry(m, root.FullName);
         m.Input.KeyDown(0x2C);
         m.RunFrame();
         m.Input.KeyUp(0x2C);
