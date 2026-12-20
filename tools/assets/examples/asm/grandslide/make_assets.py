@@ -1,4 +1,4 @@
-# Makes Hairpin's graphics, tracks and tables:  python3 tools/assets/examples/asm/hairpin/make_assets.py
+# Makes Grand Slide's graphics, tracks and tables:  python3 tools/assets/examples/asm/grandslide/make_assets.py
 #
 #   palette.bin          256 colours, $AARRGGBB
 #   track<n>_tiles.bin   the track's ground in 16 × 16 tiles, track<n>_map.bin their map (a word a tile)
@@ -31,7 +31,7 @@
 # tarmac, gravel (the fields: no kerbs, hay bales for walls) or snow (snowbanks, deep snow beside the road, ice
 # on it here and there): the game gives each its grip, and the way's corner speeds are slower on the loose ones. Ground that repeats is drawn
 # with patterns that repeat every 32 pixels, so most of its tiles are the same few.
-import os; os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '..', '..', 'HD', 'examples', 'asm', 'hairpin'))  # writes beside the game, in HD/examples/asm/hairpin
+import os; os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '..', '..', 'HD', 'examples', 'asm', 'grandslide'))  # writes beside the game, in HD/examples/asm/grandslide
 import math, random, struct, zlib
 
 random.seed(1986)
@@ -997,9 +997,10 @@ def glyph(ch, c, shadow):
 font = [glyph(ch, 'hud', 'hud2') for ch in FONT_CHARS] + [glyph(ch, 'hudy', 'hudy2') for ch in FONT_CHARS]
 
 # the title's letters: the font's, four times as big, warm from the top down, outlined
-TITLE = 'HAIRPIN'
+TITLE = 'GRAND SLIDE'
 def big(ch):
     p = Pic(22, 30)
+    if ch == ' ': return p
     rows = GLYPHS[ch].split()
     for y, row in enumerate(rows):
         for x, b in enumerate(row):
@@ -1056,7 +1057,7 @@ blob_ += bytes(-len(blob_) % 4)
 open('sprites.bin', 'wb').write(bytes(blob_))
 open('fontmap.bin', 'wb').write(bytes(FONT_CHARS.index(chr(c)) if chr(c) in FONT_CHARS else 255 for c in range(32, 128)))
 with open('assets.i', 'w') as f:
-    f.write('; Made by tools/assets/examples/asm/hairpin/make_assets.py: do not edit\n\n')
+    f.write('; Made by tools/assets/examples/asm/grandslide/make_assets.py: do not edit\n\n')
     for name, at_, w, h in offsets:
         f.write(f'S_{name:<16}equ     {at_}\nS_{name}_W{"":<{max(0, 14 - len(name))}}equ     {w}\nS_{name}_H{"":<{max(0, 14 - len(name))}}equ     {h}\n')
     f.write(f'S_FONT          equ     {font_at}\nFONT_CHARS      equ     {len(FONT_CHARS)}\n')

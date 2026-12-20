@@ -1,8 +1,8 @@
-# Writes hairpin.amostrk, the title's tune, in AMOS Like Basic's tracker format, and the converted
-# hairpin.n68s:  python3 tools/assets/examples/asm/hairpin/make_song.py
+# Writes grandslide.amostrk, the title's tune, in AMOS Like Basic's tracker format, and the converted
+# grandslide.n68s:  python3 tools/assets/examples/asm/grandslide/make_song.py
 # An arcade racer's tune in A minor at 140: a four-to-the-floor kick, a backbeat, a pulse bass in eighths,
 # power chords, a chip arpeggio and a lead with vibrato and echo. Am – F – C – G, 16 rows a chord.
-import os; os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '..', '..', 'HD', 'examples', 'asm', 'hairpin'))  # writes beside the game, in HD/examples/asm/hairpin
+import os; os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '..', '..', 'HD', 'examples', 'asm', 'grandslide'))  # writes beside the game, in HD/examples/asm/grandslide
 import json, subprocess
 
 NOTES = ['C-', 'C#', 'D-', 'D#', 'E-', 'F-', 'F#', 'G-', 'G#', 'A-', 'A#', 'B-']
@@ -81,13 +81,13 @@ patterns = [
     pattern(kick=False, snare=False, bass=False, lead=BREAK),            # 3 a breath
     pattern(lead=B, fill=True),                                          # 4 to the line
 ]
-song = {"Format": "AmosTracker", "Version": 1, "Title": "Hairpin", "Speed": 6, "Tempo": 140,
+song = {"Format": "AmosTracker", "Version": 1, "Title": "Grand Slide", "Speed": 6, "Tempo": 140,
         "Channels": 8, "Instruments": instruments, "Order": [0, 1, 2, 1, 2, 3, 4], "Patterns": patterns}
-json.dump(song, open('hairpin.amostrk', 'w'), indent=1)
-print('hairpin.amostrk written')
+json.dump(song, open('grandslide.amostrk', 'w'), indent=1)
+print('grandslide.amostrk written')
 
 # Converted with nova68-convert from the source tree, if it is there
 here = os.getcwd()
 convert = os.path.join(here, '../../../../src/Nova68.Convert')
 if os.path.isdir(convert):
-    subprocess.run(['dotnet', 'run', '--project', convert, '--', 'hairpin.amostrk', 'hairpin.n68s'], check=True, cwd=here)
+    subprocess.run(['dotnet', 'run', '--project', convert, '--', 'grandslide.amostrk', 'grandslide.n68s'], check=True, cwd=here)

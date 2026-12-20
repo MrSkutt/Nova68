@@ -1,4 +1,4 @@
-; Made by tools/assets/examples/asm/hairpin/make_assets.py: do not edit
+; Made by tools/assets/examples/asm/grandslide/make_assets.py: do not edit
 
 S_CAR_0           equ     0
 S_CAR_0_W         equ     28
@@ -84,9 +84,21 @@ S_TITLE_5_H       equ     30
 S_TITLE_6         equ     8016
 S_TITLE_6_W       equ     22
 S_TITLE_6_H       equ     30
-S_FONT          equ     8676
+S_TITLE_7         equ     8676
+S_TITLE_7_W       equ     22
+S_TITLE_7_H       equ     30
+S_TITLE_8         equ     9336
+S_TITLE_8_W       equ     22
+S_TITLE_8_H       equ     30
+S_TITLE_9         equ     9996
+S_TITLE_9_W       equ     22
+S_TITLE_9_H       equ     30
+S_TITLE_10        equ     10656
+S_TITLE_10_W      equ     22
+S_TITLE_10_H      equ     30
+S_FONT          equ     11316
 FONT_CHARS      equ     44
-TITLE_LETTERS   equ     7
+TITLE_LETTERS   equ     11
 TOP_SPEED       equ     819
 LEAP_RUN        equ     22
 

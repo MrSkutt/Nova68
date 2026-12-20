@@ -1,4 +1,4 @@
-; Hairpin: a racing game seen from above, in 68040 assembler.
+; Grand Slide: a racing game seen from above, in 68040 assembler.
 ;
 ; Four cars, three laps, on one of seven tracks bigger than the screen, which scrolls with your car
 ; several screens each way: the docks, a pine forest, a red desert, a figure eight that crosses itself on
@@ -17,9 +17,9 @@
 ;                     its own walls (a second map: collup), as a car flying off a jump is drawn over all
 ;   the HUD           sprites, priority 3: the lap, the place, the time, the start's lights and a map
 ;
-; Each track's records, its fastest lap and race by a player, are kept in hairpin.rec beside the game (on the
+; Each track's records, its fastest lap and race by a player, are kept in grandslide.rec beside the game (on the
 ; web in the browser's drive): shown on the title, told when one is broken, saved at the results. Deleting the
-; file starts them again. The record lap is kept too, as it was driven (a place a frame, ghost<n>.hpg): in a race
+; file starts them again. The record lap is kept too, as it was driven (a place a frame, ghost<n>.gsg): in a race
 ; of one it drives again beside you on each lap, a see-through car (the ghost).
 ;
 ; A big jump (all but Crossways have one) is a big ramp before a gap across the way, water or a chasm, the road
@@ -27,7 +27,7 @@
 ; Too slow, or off the causeway (not going straight), and it falls in: it goes down, smaller and turning, and
 ; comes back standing on the way LEAP_RUN points before the jump, blinking a while.
 ;
-; The title and the results have a tune (hairpin.n68s, made by make_song.py), played by the ROM's player on
+; The title and the results have a tune (grandslide.n68s, made by make_song.py), played by the ROM's player on
 ; the chip's first eight voices; in the race only the engines, the tyres and the bumps are heard.
 ;
 ; Two can race, on a screen split in two: the line list scrolls the layers to the second player's camera at
@@ -43,9 +43,9 @@
 ; across it the tyres take the slide away a little each frame (less on grass and sand), so a car turned
 ; hard slides out of the corner. The cars bounce off the walls and off each other.
 ;
-; Build:  python3 tools/assets/examples/asm/hairpin/make_assets.py   (the data, already made)
-;         python3 tools/assets/examples/asm/hairpin/make_song.py     (the tune, already made)
-;         rmac -p -m68040 -i../../../../sdk -o hairpin.n68 hairpin.s
+; Build:  python3 tools/assets/examples/asm/grandslide/make_assets.py   (the data, already made)
+;         python3 tools/assets/examples/asm/grandslide/make_song.py     (the tune, already made)
+;         rmac -p -m68040 -i../../../../sdk -o grandslide.n68 grandslide.s
 
         include "nova68.i"
         include "assets.i"
@@ -133,9 +133,9 @@ TK_LEAP1        equ     58              ; W  … and a second's
 TK_DUST         equ     60              ; W  1: its big jumps are over chasms (dust), 0: over water (a splash)
 TK_GROUND       equ     62              ; W  its road: 0 tarmac, 1 gravel, 2 snow (surfaces)
 TK_SIZE         equ     64
-REC_TRACKS      equ     16              ; room in hairpin.rec for this many tracks (more can come)
+REC_TRACKS      equ     16              ; room in grandslide.rec for this many tracks (more can come)
 REC_SIZE        equ     4+(REC_TRACKS*8)
-REC_MAGIC       equ     $48505231       ; "HPR1"
+REC_MAGIC       equ     $47535231       ; "GSR1"
 TRACKS          equ     7
 
 ; a point of the way
@@ -172,14 +172,14 @@ SPR_LIGHT       equ     40              ; the start's three lights, priority 3
 SPR_MAP         equ     44              ; the minimap …
 SPR_DOT         equ     45              ; … and the cars on it
 SPR_PANEL       equ     49              ; eight dark panels behind words
-SPR_TITLE       equ     57              ; the title's big letters
+SPR_TITLE       equ     57              ; the title's big letters (GRAND SLIDE: 11, the space one)
 SPR_GHOST       equ     SPR_TITLE       ; (in a race) the record lap's ghost
-SPR_TEXT        equ     64              ; the little letters
+SPR_TEXT        equ     68              ; the little letters
 SPR_END         equ     255
 SPR_DIVIDER     equ     255             ; two players: the bar between the halves
 
-; a ghost: the record lap, a sample a frame from the line on (ghost<n>.hpg holds the track's)
-GH_MAGIC        equ     0               ; L  "HPG1"
+; a ghost: the record lap, a sample a frame from the line on (ghost<n>.gsg holds the track's)
+GH_MAGIC        equ     0               ; L  "GSG1"
 GH_LAP          equ     4               ; L  the lap's frames: the track's record
 GH_N            equ     8               ; L  samples
 GH_HEAD         equ     12
@@ -190,7 +190,7 @@ GS_H            equ     6               ; B  how high in the air, 255: not there
 GS_LEVEL        equ     7               ; B
 GS_SIZE         equ     8
 GHOST_MAX       equ     3600            ; a lap of a minute at the most
-GHOST_MAGIC     equ     $48504731       ; "HPG1"
+GHOST_MAGIC     equ     $47534731       ; "GSG1"
 GHOST_ALPHA     equ     120             ; see-through
 
 PRIO2           equ     SPR_ON|(2<<SPR_PRIO)
@@ -314,7 +314,7 @@ title_text:
         add.l   #24,d2
         move.l  d6,d1
         mulu.w  #24,d1
-        add.l   #(SW-(7*24))/2,d1
+        add.l   #(SW-(TITLE_LETTERS*24))/2,d1
         move.l  #(S_TITLE_0_W<<16)|S_TITLE_0_H,d3
         move.l  #PRIO3,d4
         move.l  d6,d0
@@ -1579,7 +1579,7 @@ crossed_line:
         rts
 
 ; ════════════════════════════════════════════════════════════════════════
-; The records: the best lap and the best race on each track, kept in hairpin.rec beside the game (in the
+; The records: the best lap and the best race on each track, kept in grandslide.rec beside the game (in the
 ; browser's drive on the web); deleting the file starts them again
 ; ════════════════════════════════════════════════════════════════════════
 
@@ -1608,7 +1608,7 @@ beat_record:
 .done:  movem.l (sp)+,d2/a1
         rts
 
-; The records from hairpin.rec (none there, or not a records file: none yet)
+; The records from grandslide.rec (none there, or not a records file: none yet)
 load_records:
         movem.l d0-d1/a0-a1,-(sp)
         lea     rec_name(pc),a0
@@ -1627,7 +1627,7 @@ load_records:
 .done:  movem.l (sp)+,d0-d1/a0-a1
         rts
 
-; The records to hairpin.rec (a drive that cannot be written: they last until the game ends)
+; The records to grandslide.rec (a drive that cannot be written: they last until the game ends)
 save_records:
         movem.l d0-d2/a0,-(sp)
         lea     rec_name(pc),a0
@@ -1643,7 +1643,7 @@ save_records:
 .done:  movem.l (sp)+,d0-d2/a0
         rts
 
-; Both kept if this race broke them: the records in hairpin.rec, the record lap's ghost in ghost<n>.hpg
+; Both kept if this race broke them: the records in grandslide.rec, the record lap's ghost in ghost<n>.gsg
 keep_records:
         tst.b   rec_new
         beq.s   .ghost
@@ -1797,7 +1797,7 @@ load_ghost:
 .done:  movem.l (sp)+,d0-d1/a0-a1
         rts
 
-; The ghost to ghost<n>.hpg
+; The ghost to ghost<n>.gsg
 save_ghost:
         movem.l d0-d2/a0,-(sp)
         bsr     ghost_path
@@ -1815,7 +1815,7 @@ save_ghost:
 .done:  movem.l (sp)+,d0-d2/a0
         rts
 
-; → A0 = the ghost's file for the track: ghost01.hpg …
+; → A0 = the ghost's file for the track: ghost01.gsg …
 ghost_path:
         movem.l d0-d1/a1,-(sp)
         lea     ghost_name,a1
@@ -3493,7 +3493,7 @@ sfx_table:
 ; Data
 ; ════════════════════════════════════════════════════════════════════════
 
-txt_title:  dc.b    "HAIRPIN",0
+txt_title:  dc.b    "GRAND SLIDE",0
 txt_track:  dc.b    "TRACK",0
 txt_press:  dc.b    "PRESS SPACE, RETURN OR Z TO RACE",0
 txt_keys:   dc.b    "ARROWS STEER - UP OR Z GAS - DOWN OR X BRAKE",0
@@ -3521,9 +3521,9 @@ txt_rrace:  dc.b    "RACE RECORD ",0
 txt_laprec: dc.b    "LAP RECORD!",0
 txt_racerec:
             dc.b    "TRACK RECORD!",0
-rec_name:   dc.b    "hairpin.rec",0
+rec_name:   dc.b    "grandslide.rec",0
 txt_gname:  dc.b    "ghost",0
-txt_gext:   dc.b    ".hpg",0
+txt_gext:   dc.b    ".gsg",0
 txt_next:   dc.b    "PRESS SPACE FOR THE NEXT TRACK",0
 txt_t1:     dc.b    "DOCKSIDE",0
 txt_t2:     dc.b    "PINE RIDGE",0
@@ -3637,7 +3637,7 @@ t7_grid:    incbin  "track7_grid.bin"
 t7_mini:    incbin  "track7_mini.bin"
 sprites:    incbin  "sprites.bin"
         even
-song:       incbin  "hairpin.n68s"              ; the title's tune: make_song.py
+song:       incbin  "grandslide.n68s"              ; the title's tune: make_song.py
         even
 t1_tiles:   incbin  "track1_tiles.bin"
 t1_over:    incbin  "track1_over.bin"
@@ -3703,7 +3703,7 @@ up0:        ds.w    1                           ; its points of the way (−1: n
 up1:        ds.w    1
 music_on:   ds.w    1
 rec_new:    ds.w    1                           ; .b: bit 0 the lap record broken this race, bit 1 the race's
-records:    ds.l    1                           ; hairpin.rec: REC_MAGIC, then a lap and a race for each track
+records:    ds.l    1                           ; grandslide.rec: REC_MAGIC, then a lap and a race for each track
 rec_times:  ds.l    REC_TRACKS*2                ;   (frames, 0 = none yet)
 split:      ds.b    8*(4+(2*(SPR_CAR+NCARS))+1)  ; the line list for two
 leap0:      ds.w    1                           ; the big jumps' points of the way (−1: none)
