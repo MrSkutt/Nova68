@@ -45,7 +45,7 @@
     },
     {
       "Name": "Blip",
-      "Short": "RS",
+      "Short": "BL",
       "Note": 84,
       "Sound": {
         "Name": "Blip",
@@ -84,7 +84,7 @@
     },
     {
       "Name": "Noise Snare",
-      "Short": "CP",
+      "Short": "NS",
       "Note": 72,
       "Sound": {
         "Name": "Noise Snare",
@@ -104,7 +104,7 @@
     },
     {
       "Name": "Zap",
-      "Short": "S2",
+      "Short": "ZP",
       "Note": 84,
       "Sound": {
         "Name": "Zap",
@@ -196,7 +196,7 @@
     },
     {
       "Name": "Tick",
-      "Short": "PH",
+      "Short": "TK",
       "Note": 96,
       "Sound": {
         "Name": "Tick",
@@ -250,7 +250,7 @@
     },
     {
       "Name": "Arp Up",
-      "Short": "LM",
+      "Short": "AU",
       "Note": 72,
       "Sound": {
         "Name": "Arp Up",
@@ -274,7 +274,7 @@
     },
     {
       "Name": "Arp Down",
-      "Short": "HM",
+      "Short": "AD",
       "Note": 84,
       "Sound": {
         "Name": "Arp Down",
@@ -343,7 +343,7 @@
     },
     {
       "Name": "Coin",
-      "Short": "RD",
+      "Short": "CO",
       "Note": 83,
       "Sound": {
         "Name": "Coin",

@@ -73,7 +73,7 @@
     },
     {
       "Name": "Brush",
-      "Short": "CP",
+      "Short": "BR",
       "Note": 76,
       "Sound": {
         "Name": "Brush",
@@ -89,7 +89,7 @@
     },
     {
       "Name": "Guiro",
-      "Short": "S2",
+      "Short": "GU",
       "Note": 80,
       "Sound": {
         "Name": "Guiro",
@@ -116,7 +116,7 @@
     },
     {
       "Name": "Low Bongo",
-      "Short": "LT",
+      "Short": "LB",
       "Note": 57,
       "Sound": {
         "Name": "Low Bongo",
@@ -153,7 +153,7 @@
     },
     {
       "Name": "High Bongo",
-      "Short": "FT",
+      "Short": "HB",
       "Note": 64,
       "Sound": {
         "Name": "High Bongo",
@@ -173,7 +173,7 @@
     },
     {
       "Name": "Shaker",
-      "Short": "PH",
+      "Short": "SH",
       "Note": 104,
       "Sound": {
         "Name": "Shaker",
@@ -189,7 +189,7 @@
     },
     {
       "Name": "Low Conga",
-      "Short": "MT",
+      "Short": "LC",
       "Note": 55,
       "Sound": {
         "Name": "Low Conga",
@@ -208,7 +208,7 @@
     },
     {
       "Name": "Tambourine",
-      "Short": "OH",
+      "Short": "TB",
       "Note": 100,
       "Sound": {
         "Name": "Tambourine",
@@ -228,7 +228,7 @@
     },
     {
       "Name": "High Conga",
-      "Short": "LM",
+      "Short": "HC",
       "Note": 62,
       "Sound": {
         "Name": "High Conga",
@@ -247,7 +247,7 @@
     },
     {
       "Name": "Wood Block",
-      "Short": "HM",
+      "Short": "WB",
       "Note": 88,
       "Sound": {
         "Name": "Wood Block",
@@ -281,7 +281,7 @@
     },
     {
       "Name": "Cowbell",
-      "Short": "HT",
+      "Short": "CB",
       "Note": 69,
       "Sound": {
         "Name": "Cowbell",
@@ -302,7 +302,7 @@
     },
     {
       "Name": "Claves",
-      "Short": "RD",
+      "Short": "CL",
       "Note": 96,
       "Sound": {
         "Name": "Claves",

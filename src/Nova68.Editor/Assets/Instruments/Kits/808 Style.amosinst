@@ -108,7 +108,7 @@
     },
     {
       "Name": "Cowbell",
-      "Short": "S2",
+      "Short": "CB",
       "Note": 73,
       "Sound": {
         "Name": "Cowbell",
@@ -166,7 +166,7 @@
     },
     {
       "Name": "Low Conga",
-      "Short": "FT",
+      "Short": "LC",
       "Note": 62,
       "Sound": {
         "Name": "Low Conga",
@@ -186,7 +186,7 @@
     },
     {
       "Name": "Maracas",
-      "Short": "PH",
+      "Short": "MA",
       "Note": 102,
       "Sound": {
         "Name": "Maracas",
@@ -239,7 +239,7 @@
     },
     {
       "Name": "Mid Conga",
-      "Short": "LM",
+      "Short": "MC",
       "Note": 67,
       "Sound": {
         "Name": "Mid Conga",
@@ -259,7 +259,7 @@
     },
     {
       "Name": "High Conga",
-      "Short": "HM",
+      "Short": "HC",
       "Note": 71,
       "Sound": {
         "Name": "High Conga",
@@ -316,7 +316,7 @@
     },
     {
       "Name": "Claves",
-      "Short": "RD",
+      "Short": "CL",
       "Note": 99,
       "Sound": {
         "Name": "Claves",

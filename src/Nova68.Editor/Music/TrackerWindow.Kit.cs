@@ -224,7 +224,7 @@ public partial class TrackerWindow
     private void KitOctave()
     {
         if (SongInstrument is not { IsKit: true } || Pattern.Octave == 2) return;
-        Pattern.Octave = 2;
+        OctaveBox.Value = 2;                        // (the box sets the pattern's octave)
         SetStatus("A kit: Z–M and Q–R play its sounds (the octave set to 2)");
     }
 

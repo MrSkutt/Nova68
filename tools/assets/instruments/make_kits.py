@@ -16,8 +16,13 @@ import json, os
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, '..', '..', '..', 'src', 'Nova68.Editor', 'Assets', 'Instruments', 'Kits')
 
-# General MIDI's drums from C-2 (note 36) on: the short names the pattern shows
+# General MIDI's drums from C-2 (note 36) on: the short names the pattern shows, unless the sound in the place is
+# another (a cowbell where GM has a second snare: CB)
 LAYOUT = ['BD', 'RS', 'SD', 'CP', 'S2', 'LT', 'CH', 'FT', 'PH', 'MT', 'OH', 'LM', 'HM', 'CY', 'HT', 'RD']
+SHORTS = {'Cowbell': 'CB', 'Low Conga': 'LC', 'Mid Conga': 'MC', 'High Conga': 'HC', 'Maracas': 'MA', 'Claves': 'CL',
+          'Brush': 'BR', 'Guiro': 'GU', 'Low Bongo': 'LB', 'High Bongo': 'HB', 'Shaker': 'SH', 'Tambourine': 'TB',
+          'Wood Block': 'WB', 'Hat': 'CH', 'Rim': 'RS', 'Blip': 'BL', 'Noise Snare': 'NS', 'Zap': 'ZP', 'Tick': 'TK',
+          'Arp Up': 'AU', 'Arp Down': 'AD', 'Coin': 'CO'}
 
 def sound(name, wave, volume, decay, note, **more):
     s = {'Name': name, 'Wave': wave, 'Volume': volume, 'Attack': 0, 'Decay': decay, 'Sustain': 0,
@@ -31,8 +36,8 @@ def noise(name, volume, decay, note, cutoff, filt='High', **more):
 def kit(name, sounds):
     assert len(sounds) == 16, name
     slots = []
-    for short, ((s, note), label) in zip(LAYOUT, sounds):
-        slots.append({'Name': label or s['Name'], 'Short': short, 'Note': note, 'Sound': s})
+    for place, ((s, note), label) in zip(LAYOUT, sounds):
+        slots.append({'Name': label or s['Name'], 'Short': SHORTS.get(s['Name'], place), 'Note': note, 'Sound': s})
     first = dict(slots[0]['Sound'])
     first['Name'] = name
     first['Kit'] = slots
