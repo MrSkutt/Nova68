@@ -12,7 +12,8 @@
 ;   the HUD           sprites, priority 3: the lap, the place, the time, the start's lights and a map
 ;
 ; The arrow keys (or a controller) steer, Up or Z is the gas, Down or X the brake (backing up when
-; stopped), Esc gives up the race. On the title, Left and Right choose the track, Space, Return or Z
+; stopped), Esc gives up the race. A controller's left stick steers as far as it is pushed, and its
+; triggers are the gas (right) and the brake (left) as far as they are pressed. On the title, Left and Right choose the track, Space, Return or Z
 ; starts the race.
 ;
 ; A car's speed is kept along the way it faces and across it: the gas and the brake work along it, and
@@ -523,10 +524,8 @@ nearest_way:
 player_controls:
         movem.l d0/a0,-(sp)
         lea     cars,a0
-        btst    #IN_GAS,joy
-        sne     CR_GAS(a0)
-        btst    #IN_BRAKE,joy
-        sne     CR_BRAKE(a0)
+        move.b  gas_in+1,CR_GAS(a0)             ; (0–255: a trigger's as far as it is pressed)
+        move.b  brake_in+1,CR_BRAKE(a0)
         move.w  steer_in,CR_STEER(a0)
         movem.l (sp)+,d0/a0
         rts
@@ -764,22 +763,32 @@ car_physics:
         muls.l  d2,d0
         sub.l   d0,d6
         asr.l   d7,d6                           ; D6 = across
-        ; the gas, the brake
-        tst.b   CR_GAS(a0)
+        ; the gas, the brake: as far as each is down (255 all the way)
+        moveq   #0,d3
+        move.b  CR_GAS(a0),d3
         beq.s   .nogas
+        addq.w  #1,d3
         moveq   #0,d0
         move.w  (a2),d0
+        mulu.w  d3,d0
+        lsr.l   #8,d0
         add.l   d0,d5
-.nogas: tst.b   CR_BRAKE(a0)
+.nogas: moveq   #0,d3
+        move.b  CR_BRAKE(a0),d3
         beq.s   .nobrake
+        addq.w  #1,d3
         cmp.l   #16,d5
         ble.s   .backup
-        sub.l   #BRAKE,d5
+        move.l  #BRAKE,d0
+        mulu.w  d3,d0
+        lsr.l   #8,d0
+        sub.l   d0,d5
         bra.s   .nobrake
 .backup:
         cmp.l   #-REVERSE,d5
         ble.s   .nobrake
-        subq.l  #8,d5
+        lsr.w   #5,d3                           ; (8 at the most)
+        sub.l   d3,d5
 .nobrake:
         tst.b   CR_GAS(a0)                      ; rolling: a little more drag
         bne.s   .drag
@@ -2083,18 +2092,20 @@ read_input:
         move.w  #256,d3
 .noright:
         move.w  d3,steer_in
-        move.w  d1,d2
-        and.w   #PAD_A|PAD_UP,d2
-        bne.s   .gas
-        cmp.w   #8000,INP_PAD+PAD_RT(a0)
-        blt.s   .nogas
-.gas:   bset    #IN_GAS,d0
-.nogas: move.w  d1,d2
-        and.w   #PAD_B|PAD_DOWN,d2
-        bne.s   .brake
-        cmp.w   #8000,INP_PAD+PAD_LT(a0)
-        blt.s   .nobrake
-.brake: bset    #IN_BRAKE,d0
+        move.w  INP_PAD+PAD_RT(a0),d2           ; the gas: the right trigger as far as it is pressed …
+        move.w  d1,d3
+        and.w   #PAD_A|PAD_UP,d3
+        bsr.s   .pedal
+        move.w  d2,gas_in
+        beq.s   .nogas
+        bset    #IN_GAS,d0
+.nogas: move.w  INP_PAD+PAD_LT(a0),d2           ; … the brake the left
+        move.w  d1,d3
+        and.w   #PAD_B|PAD_DOWN,d3
+        bsr.s   .pedal
+        move.w  d2,brake_in
+        beq.s   .nobrake
+        bset    #IN_BRAKE,d0
 .nobrake:
         move.w  d1,d2
         and.w   #PAD_A|PAD_START,d2
@@ -2116,6 +2127,20 @@ read_input:
         and.b   d0,d1
         move.b  d1,joy_new
         movem.l (sp)+,d0-d3/a0
+        rts
+; D2 = a trigger (0–32767), D3 ≠ 0: its button or key held → D2 = how far down, 0–255 (a little at the
+; top of its travel left out)
+.pedal: tst.w   d3
+        bne.s   .full
+        sub.w   #1500,d2
+        bpl.s   .down
+        moveq   #0,d2
+        rts
+.down:  mulu.w  #255,d2
+        divu.w  #32767-1500,d2
+        and.l   #$FFFF,d2
+        rts
+.full:  move.w  #255,d2
         rts
 
 ; ════════════════════════════════════════════════════════════════════════
@@ -2430,3 +2455,5 @@ sfx_state:  ds.b    4*12
 line_buf:   ds.b    64
 cars:       ds.b    NCARS*CR_SIZE
 puffs:      ds.b    MAX_PUFF*PT_SIZE
+gas_in:     ds.w    1                           ; the gas and the brake, 0–255
+brake_in:   ds.w    1

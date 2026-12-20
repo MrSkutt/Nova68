@@ -73,4 +73,36 @@ public class HairpinTests
         Assert.InRange(L(RaceT), 3 * 10 * 60, 3 * 25 * 60);
         Assert.Equal((uint)L(Frame) + 1, m.System.Frame);           // not a frame missed
     }
+
+    [Fact]
+    public void A_controllers_triggers_are_the_gas_and_the_brake_as_far_as_they_are_pressed()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(root!.FullName, "Nova68.slnx"))) root = root.Parent;
+        var dir = Path.Combine(root.FullName, "HD", "examples", "asm", "hairpin");
+        var program = File.ReadAllBytes(Path.Combine(dir, "hairpin.n68"));
+        var bss = 0x100000 + BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(2)) + BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(6));
+        int Speed(Machine m) => (int)m.Bus.Read32(bss + Cars + Fwd);
+        int Run(short gas)
+        {
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.BootPath = "hairpin.n68";
+            m.Reset();
+            for (var i = 0; i < 60; i++) m.RunFrame();
+            m.Input.KeyDown(0x2C);
+            m.RunFrame();
+            m.Input.KeyUp(0x2C);
+            for (var i = 0; i < 190; i++) m.RunFrame();           // the lights
+            m.Input.SetPad(0, true, rightTrigger: gas);
+            for (var i = 0; i < 150; i++) m.RunFrame();           // down the straight
+            return Speed(m);
+        }
+        var full = Run(32767);
+        var half = Run(16384);
+        Assert.InRange(full, 700, 830);
+        Assert.InRange(half, full * 4 / 10, full * 6 / 10);         // half way down: about half the speed
+        Assert.Equal(0, Run(1000));                                 // (resting on it: nothing)
+    }
 }
