@@ -161,7 +161,8 @@
         "Sustain": 0,
         "Release": 20,
         "Filter": "High",
-        "Cutoff": 7500
+        "Cutoff": 7500,
+        "Choke": 1
       }
     },
     {
@@ -234,7 +235,8 @@
         "Sustain": 0,
         "Release": 95,
         "Filter": "High",
-        "Cutoff": 7000
+        "Cutoff": 7000,
+        "Choke": 1
       }
     },
     {

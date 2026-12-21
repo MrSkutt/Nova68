@@ -131,6 +131,8 @@ I_TABLECOUNT    equ     $1C             ; W
 I_TABLE         equ     $20             ; L
 I_VOLENV        equ     $24             ; L
 I_PANENV        equ     $28             ; L
+I_CHOKE         equ     $2C             ; W  the choke group, 0 = none
+CHOKE_MS        equ     6               ; how fast a note choked dies away
 I_REGS          equ     $40             ; 40 × L for the voice registers $10–$AC
 I_SIZE          equ     256
 
@@ -1372,8 +1374,40 @@ trigger:
         clr.b   CH_KEYOFF(a5)
         fmove.l #1,fp0
         fmove.d fp0,CH_FADE(a5)
+        bsr     choke
         bsr     set_voice
         move.l  #CMD_KEYON,AUD_CMD(a4)
+        rts
+
+; Choke: a note of an instrument in a choke group cuts the notes of the group's
+; instruments in the other channels (a closed hi-hat cuts an open one): their
+; voices let go, dying away in CHOKE_MS (their next note has its own release).
+choke:
+        movem.l d0-d2/a0-a1/a4-a5,-(sp)
+        move.l  CH_INST(a5),a0
+        move.w  I_CHOKE(a0),d1
+        beq.s   .done
+        move.l  a5,a1                   ; (this channel)
+        lea     MUS_CH,a5
+        moveq   #0,d2
+.chan:  cmp.w   (m_channels).w,d2
+        bhs.s   .done
+        cmp.l   a1,a5
+        beq.s   .next
+        tst.b   CH_ACTIVE(a5)
+        beq.s   .next
+        move.l  CH_INST(a5),d0
+        beq.s   .next
+        move.l  d0,a0
+        cmp.w   I_CHOKE(a0),d1
+        bne.s   .next
+        move.l  CH_VOICE(a5),a4
+        move.l  #CHOKE_MS<<16,AUD_RELEASE(a4)
+        move.l  #CMD_KEYOFF,AUD_CMD(a4)
+.next:  lea     CH_SIZE(a5),a5
+        addq.w  #1,d2
+        bra.s   .chan
+.done:  movem.l (sp)+,d0-d2/a0-a1/a4-a5
         rts
 
 ; SetVoiceFromInstrument: the instrument's register image to the voice, with

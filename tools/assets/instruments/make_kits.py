@@ -18,6 +18,7 @@ OUT = os.path.join(HERE, '..', '..', '..', 'src', 'Nova68.Editor', 'Assets', 'In
 
 # General MIDI's drums from C-2 (note 36) on: the short names the pattern shows, unless the sound in the place is
 # another (a cowbell where GM has a second snare: CB)
+HATS = {'CH', 'PH', 'OH'}
 LAYOUT = ['BD', 'RS', 'SD', 'CP', 'S2', 'LT', 'CH', 'FT', 'PH', 'MT', 'OH', 'LM', 'HM', 'CY', 'HT', 'RD']
 SHORTS = {'Cowbell': 'CB', 'Low Conga': 'LC', 'Mid Conga': 'MC', 'High Conga': 'HC', 'Maracas': 'MA', 'Claves': 'CL',
           'Brush': 'BR', 'Guiro': 'GU', 'Low Bongo': 'LB', 'High Bongo': 'HB', 'Shaker': 'SH', 'Tambourine': 'TB',
@@ -37,7 +38,10 @@ def kit(name, sounds):
     assert len(sounds) == 16, name
     slots = []
     for place, ((s, note), label) in zip(LAYOUT, sounds):
-        slots.append({'Name': label or s['Name'], 'Short': SHORTS.get(s['Name'], place), 'Note': note, 'Sound': s})
+        short = SHORTS.get(s['Name'], place)
+        if short in HATS:
+            s = dict(s, Choke=1)            # the hats choke each other: the closed one (and the pedal) cuts the open one
+        slots.append({'Name': label or s['Name'], 'Short': short, 'Note': note, 'Sound': s})
     first = dict(slots[0]['Sound'])
     first['Name'] = name
     first['Kit'] = slots

@@ -442,6 +442,11 @@ namespace Nova68.Editor.Music
         public List<string> Table { get; set; } = new();
         public int TableLoop { get; set; } = -1;
 
+        // A choke group, 1 – 8 (0: none): a note of it cuts the notes of the group's instruments sounding in other
+        // channels, as a closed hi-hat cuts an open one (a drum kit's sounds each have their own)
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public int Choke { get; set; }
+
         // The instrument as the Atari ST's sound chip plays it, in a song in YM mode (null: none)
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public TrackerYmInstrument? Ym { get; set; }

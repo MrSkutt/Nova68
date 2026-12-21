@@ -70,7 +70,8 @@ A pattern starts with its number of rows (W, 1–256). Then come the rows, and e
 | $20 | L | Offset of the table, 0 = none |
 | $24 | L | Offset of the volume envelope, 0 = none |
 | $28 | L | Offset of the pan envelope, 0 = none |
-| $2C | – | Reserved up to $40 |
+| $2C | W | Choke group, 0 = none (ROM 0.17): a note of the instrument cuts the notes of the group's instruments in the other channels, as a closed hi-hat cuts an open one |
+| $2E | – | Reserved up to $40 |
 | $40 | 40 × L | Register image for the voice registers $10–$AC, in the registers' units (see [Sound](24-sound.md)). SMP_ADDR is an offset in the file |
 | $E0 | 32 | The name, UTF-8, padded with zeros |
 

@@ -555,6 +555,8 @@ public partial class TrackerWindow : Window
         var output = Card(cards, "Output", 290);
         var panRow = KnobRow(output);
         AddKnob(panRow, "PAN", -100, 100, i => i.Pan, (i, v) => i.Pan = v, "pan", "+0;-0;0", bipolar: true, step: 1);
+        // a choke group: a note of it cuts the group's notes in other channels (a closed hi-hat the open one), 0 none
+        AddKnob(panRow, "CHOKE", 0, Nova68.Music.Kits.ChokeGroups, i => i.Choke, (i, v) => i.Choke = (int)Math.Round(v), "choke", "0;0;OFF", step: 1);
         AddSubHeading(output, "ECHO");
         var e1 = KnobRow(output);
         AddKnob(e1, "MIX", 0, 100, i => i.EchoMix, (i, v) => i.EchoMix = v, "echo mix", unit: "%", step: 1);

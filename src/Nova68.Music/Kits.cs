@@ -16,6 +16,9 @@ public static class Kits
     /// <summary>How many sounds a kit has at most: 16, as a Maschine's pads.</summary>
     public const int MaxSounds = 16;
 
+    /// <summary>How many choke groups (<see cref="TrackerInstrument.Choke"/>): a sound of one cuts the others of it.</summary>
+    public const int ChokeGroups = 8;
+
     /// <summary>The song with its kits made plain: each kit's sounds instruments after the song's own (in the order of
     /// the kits), and each note of a kit the note of its sound with the sound's instrument (a note outside the kit's
     /// sounds: none). The song itself is not changed; one without kits is given back as it is.</summary>

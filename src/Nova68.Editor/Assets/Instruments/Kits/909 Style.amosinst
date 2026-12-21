@@ -168,7 +168,8 @@
         "Osc2Detune": 17,
         "Osc2Mode": "Ring",
         "Filter": "High",
-        "Cutoff": 7000
+        "Cutoff": 7000,
+        "Choke": 1
       }
     },
     {
@@ -210,7 +211,8 @@
         "Osc2Detune": 17,
         "Osc2Mode": "Ring",
         "Filter": "High",
-        "Cutoff": 7000
+        "Cutoff": 7000,
+        "Choke": 1
       }
     },
     {
@@ -252,7 +254,8 @@
         "Osc2Detune": 17,
         "Osc2Mode": "Ring",
         "Filter": "High",
-        "Cutoff": 6500
+        "Cutoff": 6500,
+        "Choke": 1
       }
     },
     {

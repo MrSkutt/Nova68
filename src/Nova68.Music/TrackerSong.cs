@@ -250,6 +250,11 @@ public sealed class TrackerInstrument
     public List<string>? Table { get; set; } = [];
     public int TableLoop { get; set; } = -1;
 
+    /// <summary>A choke group, 1 – <see cref="Kits.ChokeGroups"/> (0: none): a note of it cuts the notes of the
+    /// group's instruments sounding in other channels, as a closed hi-hat cuts an open one.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int Choke { get; set; }
+
     /// <summary>A drum kit's sounds (null: an instrument of its own, as AMOS Like Basic's are): a note of the song
     /// chooses one (<see cref="Kits"/>).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

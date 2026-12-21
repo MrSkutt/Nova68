@@ -170,6 +170,43 @@ public class MidiTests
         finally { Directory.Delete(dir, true); }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_closed_hat_played_live_chokes_the_open_one_with_the_song_stopped_or_playing(bool playing)
+    {
+        using var probe = new TrackerEngineProbe();
+        var e = probe.Engine;
+        TrackerSong Hats(int choke) => TrackerSong.FromJson($$"""
+            { "Speed": 6, "Tempo": 125, "Channels": 4,
+              "Instruments": [ { "Name": "Hats", "Wave": "Noise", "Kit": [
+                { "Name": "Closed", "Short": "CH", "Note": 84, "Sound": { "Wave": "Noise", "Volume": 0.3, "Sustain": 100, "Release": 2000, "Choke": {{choke}} } },
+                { "Name": "Open", "Short": "OH", "Note": 85, "Sound": { "Wave": "Noise", "Volume": 0.3, "Sustain": 100, "Release": 2000, "Choke": {{choke}} } } ] } ],
+              "Patterns": [ [ "--- .. .. ...", "--- .. .. ...", "--- .. .. ...", "--- .. .. ..." ] ] }
+            """);
+        int StageAt(int pitch) => Enumerable.Range(0, Audio.Voices).Where(v => Pitch(probe, v) == pitch).Select(v => Stage(probe, v)).DefaultIfEmpty(-1).Max();
+        foreach (var choke in new[] { 0, 1 })
+        {
+            var song = Hats(choke);
+            if (playing)
+            {
+                e.Play(song, null, 0, 0, patternOnly: true);
+                for (var i = 0; i < 40 && !(e.IsPlaying && e.Where().Row >= 0); i++) e.Step();
+            }
+            e.LiveNote(song, null, 1, 1, 37);                                  // the open hat, held
+            Frames(e, 6);
+            e.LiveRelease(1);                                                  // (let go: its long release rings on)
+            e.LiveNote(song, null, 2, 1, 36);                                  // the closed hat
+            Frames(e, 6);
+            Assert.Equal(Sustain, StageAt(84));
+            if (choke > 0) Assert.Equal(Idle, StageAt(85));                    // the open one cut
+            else Assert.Equal(Release, StageAt(85));                           // … or ringing on as it was let go
+            e.LiveRelease(2);
+            e.Stop();
+            Frames(e, 200);
+        }
+    }
+
     // The live song's voice that sounds the note (a channel of eight, the one let go of longest ago)
     private static int VoiceOf(TrackerEngineProbe p, int note) =>
         Enumerable.Range(0, 8).Single(v => Pitch(p, v) == note && Stage(p, v) != Idle);

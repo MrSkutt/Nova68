@@ -148,7 +148,8 @@
         "Release": 20,
         "Filter": "Band",
         "Cutoff": 9000,
-        "Resonance": 30
+        "Resonance": 30,
+        "Choke": 1
       }
     },
     {

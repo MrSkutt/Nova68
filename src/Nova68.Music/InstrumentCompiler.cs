@@ -30,6 +30,7 @@ public sealed class CompiledInstrument
     public double PanPercent;
     public double FadeOutMs;
     public int Lfo1SyncRows, Lfo2SyncRows, EchoSyncRows;
+    public int Choke;                                   // the choke group, 0 none
     public TableStep[] Table = [];
     public int TableLoop = -1;
     public Envelope? VolumeEnvelope, PanEnvelope;
@@ -94,6 +95,7 @@ public static class InstrumentCompiler
             Volume = Math.Clamp(src.Volume, 0, 1),
             PanPercent = Math.Clamp(src.Pan, -100, 100),
             FadeOutMs = Math.Clamp(src.FadeOut, 0, 60000),
+            Choke = Math.Clamp(src.Choke, 0, Kits.ChokeGroups),
             Table = steps,
             TableLoop = src.TableLoop < steps.Length ? src.TableLoop : -1,
             Sample = sample,

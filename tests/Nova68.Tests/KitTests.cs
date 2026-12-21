@@ -111,6 +111,46 @@ public class KitTests
         return loudest;
     }
 
+    // A kit of a closed hat and an open one, both held as long as they sound, in a choke group (or none): the open
+    // one struck in channel 1, the closed one four rows later in channel 2
+    private static string HatSong(int choke) => $$"""
+        { "Speed": 6, "Tempo": 125, "Channels": 4,
+          "Instruments": [
+            { "Name": "Hats", "Wave": "Noise", "Kit": [
+                { "Name": "Closed", "Short": "CH", "Note": 84, "Sound": { "Wave": "Noise", "Volume": 0.3, "Sustain": 100, "Release": 2000, "Choke": {{choke}} } },
+                { "Name": "Open", "Short": "OH", "Note": 84, "Sound": { "Wave": "Noise", "Volume": 0.3, "Sustain": 100, "Release": 2000, "Choke": {{choke}} } } ] } ],
+          "Patterns": [ [ "C#2 01 .. ...", "--- .. .. ...", "--- .. .. ...", "--- .. .. ...", "--- .. .. ...|C-2 01 .. ...",
+                          "--- .. .. ...", "--- .. .. ...", "--- .. .. ...", "--- .. .. ...", "--- .. .. ..." ] ] }
+        """;
+
+    // The stage of a voice's envelope (0 idle … 3 sustain, 4 release) after so many frames of a song played by the ROM
+    private static int[] Stages(byte[] song, int frames)
+    {
+        using var m = new Machine();
+        m.LoadRom(SystemRom.Load());
+        m.Reset();
+        for (var i = 0; i < 3; i++) m.RunFrame();
+        song.CopyTo(m.Bus.Ram, 0x0020_0000);
+        ushort[] code = [0x41F9, 0x0020, 0x0000, 0x7200, 0x7012, 0x4E41, 0x60FE];
+        for (var i = 0; i < code.Length; i++) m.Bus.Write16(0x0010_0000 + (uint)i * 2, code[i]);
+        m.Cpu[Nova68.Core.CpuRegister.PC] = 0x0010_0000;
+        for (var f = 0; f < frames; f++) m.RunFrame();
+        return Enumerable.Range(0, 2).Select(v => (int)(m.Audio.Read((uint)v * Audio.VoiceStride + Audio.VCmd, 4) >> 8)).ToArray();
+    }
+
+    [Fact]
+    public void A_closed_hat_chokes_the_open_one_in_another_channel_when_they_share_a_choke_group()
+    {
+        const int Sustain = 3, Idle = 0;
+        var choked = SongWriter.Write(TrackerSong.FromJson(HatSong(1)), _ => null);
+        var free = SongWriter.Write(TrackerSong.FromJson(HatSong(0)), _ => null);
+        var instruments = (int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(choked.AsSpan(0x1C));
+        Assert.Equal(1, System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(choked.AsSpan(instruments + 2 * SongWriter.InstrumentSize + 0x2C)));   // the open hat's group
+        Assert.Equal([Sustain, Idle], Stages(choked, 20));          // the open hat rings (the closed one not yet struck)
+        Assert.Equal([Idle, Sustain], Stages(choked, 45));          // struck: the open one cut at once
+        Assert.Equal([Sustain, Sustain], Stages(free, 45));         // no group: both ring
+    }
+
     [Fact]
     public void A_folder_of_samples_goes_on_the_pads_their_names_say_as_general_midi_lays_the_drums_out()
     {

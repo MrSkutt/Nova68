@@ -88,7 +88,7 @@ public static class KitSamples
     }
 
     /// <summary>A kit's sound of a sample: named after the file, played as it was recorded (at C-4, its note C-4), once
-    /// through, loud enough to sit beside the synth's drums.</summary>
+    /// through, loud enough to sit beside the synth's drums; a hi-hat in choke group 1, so the closed one cuts the open.</summary>
     public static TrackerKitSound Sound(string path, string shortName)
     {
         var name = Name(path);
@@ -98,10 +98,13 @@ public static class KitSamples
             Sound = new TrackerInstrument
             {
                 Name = name, Wave = "Sample", Sample = path, SampleNote = 60, Volume = 0.5,
-                Attack = 0, Decay = 0, Sustain = 100, Release = 250,
+                Attack = 0, Decay = 0, Sustain = 100, Release = 250, Choke = IsHat(shortName) ? 1 : 0,
             },
         };
     }
+
+    // The short names Kinds gives the hi-hats
+    private static bool IsHat(string shortName) => shortName is "CH" or "C2" or "C3" or "PH" or "OH";
 
     /// <summary>The WAV files of a folder and its folders (a library's kind of drum a folder each), A – Z by folder then
     /// name, at most <paramref name="most"/>.</summary>

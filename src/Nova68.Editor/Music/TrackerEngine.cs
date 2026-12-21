@@ -587,6 +587,7 @@ public sealed class TrackerEngine : IDisposable
         var keyed = new Keyed(song, path, instrument, volume, _frame, note);
         if (!SetVoice(voice, keyed, out var pitch)) return false;
         _keyed[voice] = keyed;
+        Choke(voice);
         var at = (uint)voice * Audio.VoiceStride;
         _machine.Audio.Write(at + Audio.VPitch, (uint)pitch << 16, 4);
         _machine.Audio.Write(at + Audio.VCmd, Audio.CmdKeyOn, 4);
@@ -595,6 +596,23 @@ public sealed class TrackerEngine : IDisposable
 
     private sealed record Keyed(TrackerSong Song, string? Path, int Instrument, int Volume, long Since, int Note);
     private readonly Dictionary<int, Keyed> _keyed = [];                // the voices KeyOn played a note on: with what
+    private readonly Dictionary<int, int> _chokeOf = [];               // … and their sounds' choke groups
+
+    // A note KeyOn struck in a choke group: the other voices it played the group's notes on cut, as the ROM's player
+    // cuts its channels' (a closed hi-hat played live cuts an open one)
+    private void Choke(int voice)
+    {
+        if (_chokeOf.GetValueOrDefault(voice) is not (> 0 and var group)) return;
+        foreach (var other in _keyed.Keys)
+            if (other != voice && _chokeOf.GetValueOrDefault(other) == group)
+            {
+                var at = (uint)other * Audio.VoiceStride;
+                _machine.Audio.Write(at + Audio.VRelease, Nova68.Music.InstrumentCompiler.Fixed(ChokeMs), 4);
+                _machine.Audio.Write(at + Audio.VCmd, Audio.CmdKeyOff, 4);
+            }
+    }
+
+    private const double ChokeMs = 6;                                   // (as the ROM's CHOKE_MS)
 
     // The instrument's registers on the voice, its volume and pan; false for one of samples the song playing has not
     private bool SetVoice(int voice, Keyed k) => SetVoice(voice, k, out _);
@@ -607,6 +625,7 @@ public sealed class TrackerEngine : IDisposable
         if (Nova68.Music.Kits.Sound(music, k.Instrument, k.Note) is not { } found) return false;
         var (sound, note) = found;
         pitch = note;
+        _chokeOf[voice] = sound.Choke;
         var compiled = Nova68.Music.InstrumentCompiler.Compile(sound, k.Instrument, Samples(k.Path));
         if ((compiled.Flags & Nova68.Music.CompiledInstrument.FlagSample) != 0 && !PlaceSample(music, k.Instrument, k.Note, compiled))
             return false;
@@ -663,6 +682,7 @@ public sealed class TrackerEngine : IDisposable
     private readonly List<(int Row, int Channel, long Due)> _liveWritten = [];   // cells to clear once played
     private readonly Dictionary<int, int> _voiceOf = [];                // while the song plays: a note's id → its voice
     private readonly Dictionary<int, long> _voiceSince = [];
+    private readonly Dictionary<int, long> _letGoAt = [];              // a voice's live note let go: when
 
     private bool LivePlaying => _live is not null && _previewSong && ReferenceEquals(_request?.Song, _live);
 
@@ -852,6 +872,7 @@ public sealed class TrackerEngine : IDisposable
         if (_voiceOf.Remove(id, out var voice))
         {
             _voiceSince.Remove(id);
+            _letGoAt[voice] = _frame;
             _machine.Audio.Write((uint)voice * Audio.VoiceStride + Audio.VCmd, Audio.CmdKeyOff, 4);
             return;
         }
@@ -987,10 +1008,21 @@ public sealed class TrackerEngine : IDisposable
     // While the song plays: the note on a voice after its channels, one not in use (else the oldest)
     private void NoteOnVoice(TrackerSong song, string? path, int id, int instrument, int note, int volume)
     {
+        // a voice not held: one silent, else the one let go longest ago (so a drum's tail rings on under the next
+        // pad struck); all held, the one held longest
         var first = FirstVoiceAfter(song);
         var voice = -1;
-        for (var v = first; v < Audio.Voices && voice < 0; v++)
-            if (!_voiceOf.ContainsValue(v) && v != _previewVoice) voice = v;
+        var since = long.MaxValue;
+        for (var v = first; v < Audio.Voices; v++)
+        {
+            if (_voiceOf.ContainsValue(v) || v == _previewVoice) continue;
+            if (_machine.Audio.Read((uint)v * Audio.VoiceStride + Audio.VCmd, 4) >> 8 == 0)
+            {
+                voice = v;
+                break;
+            }
+            if (_letGoAt.GetValueOrDefault(v, long.MinValue) < since) (voice, since) = (v, _letGoAt.GetValueOrDefault(v, long.MinValue));
+        }
         if (voice < 0)
         {
             var oldest = _voiceSince.MinBy(kv => kv.Value).Key;

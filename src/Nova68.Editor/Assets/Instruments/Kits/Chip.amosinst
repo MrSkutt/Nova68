@@ -166,7 +166,8 @@
         "Table": [
           "NOISE +12",
           "0"
-        ]
+        ],
+        "Choke": 1
       }
     },
     {
@@ -245,7 +246,8 @@
         "Attack": 0,
         "Decay": 200,
         "Sustain": 0,
-        "Release": 50
+        "Release": 50,
+        "Choke": 1
       }
     },
     {

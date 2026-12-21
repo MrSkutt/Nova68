@@ -20,7 +20,7 @@ public partial class TrackerWindow
     private Border? _kitPanel;
     private readonly List<(Border Pad, TextBlock Short, TextBlock Name)> _kitPads = [];
     private TextBox? _kitName, _soundName, _soundShort;
-    private TextBlock? _soundNote, _kitHeading;
+    private TextBlock? _soundNote, _soundChoke, _kitHeading;
     private DispatcherTimer? _kitRelease;
 
     /// <summary>The song's instrument chosen: a kit itself, not the sound of it that the page shows.</summary>
@@ -111,6 +111,18 @@ public partial class TrackerWindow
             noteRow.Children.Add(b);
         }
         soundCard.Children.Add(noteRow);
+        soundCard.Children.Add(SynthLook.Printed("CHOKE GROUP (A SOUND OF IT CUTS THE OTHERS)", 9.5, dim: true));
+        var chokeRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+        _soundChoke = new TextBlock { FontFamily = SynthLook.Mono, FontSize = 15, Width = 46, VerticalAlignment = VerticalAlignment.Center };
+        ToolTip.SetTip(_soundChoke, "Sounds in the same group cut each other, as a drum machine's: the closed hi-hat cuts the open one");
+        chokeRow.Children.Add(_soundChoke);
+        foreach (var (text, by) in new[] { ("−", -1), ("+", 1) })
+        {
+            var b = new Button { Content = text, Classes = { "amos-button" }, Focusable = false, Padding = new Thickness(8, 2) };
+            b.Click += (_, _) => EditKit("choke", (_, s) => s.Sound.Choke = Math.Clamp(s.Sound.Choke + by, 0, Kits.ChokeGroups));
+            chokeRow.Children.Add(b);
+        }
+        soundCard.Children.Add(chokeRow);
         var more = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 4, LineSpacing = 4, Margin = new Thickness(0, 6, 0, 0) };
         var add = new Button { Content = "+ SOUND", Classes = { "amos-button" }, Focusable = false };
         add.Click += (_, _) => AddKitSound();
@@ -153,6 +165,7 @@ public partial class TrackerWindow
         _soundName!.Text = sound.Name;
         _soundShort!.Text = sound.Short;
         _soundNote!.Text = TrackerCell.NoteName(sound.Note);
+        _soundChoke!.Text = sound.Sound.Choke > 0 ? $"{sound.Sound.Choke}" : "OFF";
     }
 
     // A pad clicked (or struck): its sound shown on the page, and heard
