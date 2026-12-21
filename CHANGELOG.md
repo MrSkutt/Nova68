@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.11.0 (preview)
+
+Drums and a racing game. The tracker plays drum kits: an instrument of up to 16 sounds, synthesized or sampled, laid out as General MIDI's drums; four ready-made ones (808, 909, analog and chip), a kit from a folder of samples or from a Maschine kit (`.mxgrp`, its pads in their order), and choke groups, so that the closed hi-hat cuts the open one (ROM 0.17). A Maschine's pads play a kit's sounds or an instrument each, and the arpeggiator and chord mode play the keys held. Grand Slide, a racing game seen from above in assembler: eight tracks on tarmac, gravel and snow, jumps and a river to clear, oil and rain, a ghost of the record lap, a season with upgrades, two players on a split screen, and a secret operator's menu. The manual's PDF is now built by the workflows, and the repository's history was written anew without its old versions, so a clone is about 50 MB instead of 590: a clone made before must be made again.
 
 ### The tracker's arpeggiator, chord mode, drum pads and drum kits
 
