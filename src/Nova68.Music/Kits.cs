@@ -23,27 +23,19 @@ public static class Kits
     {
         if (!song.Instruments.Any(i => i.Kit is { Count: > 0 })) return song;
         var instruments = new List<TrackerInstrument>(song.Instruments);
-        var first = new Dictionary<int, int>();             // a kit's number → the number its first sound gets
-        for (var i = 0; i < song.Instruments.Count; i++)
-        {
-            if (song.Instruments[i].Kit is not { Count: > 0 } kit) continue;
-            first[i + 1] = instruments.Count + 1;
-            foreach (var sound in kit.Take(MaxSounds)) instruments.Add(sound.Sound ?? new TrackerInstrument());
-        }
+        foreach (var inst in song.Instruments)
+            if (inst.Kit is { Count: > 0 } kit)
+                instruments.AddRange(kit.Take(MaxSounds).Select(sound => sound.Sound ?? new TrackerInstrument()));
         var patterns = new List<TrackerCell[,]>();
         foreach (var p in song.Patterns)
         {
             var plain = (TrackerCell[,])p.Clone();
             for (var r = 0; r < plain.GetLength(0); r++)
                 for (var c = 0; c < plain.GetLength(1); c++)
-                    if (plain[r, c] is { Note: >= 0 } cell && first.TryGetValue(cell.Instrument, out var f))
-                    {
-                        var kit = song.Instruments[cell.Instrument - 1].Kit!;
-                        var s = cell.Note - FirstNote;
-                        plain[r, c] = s >= 0 && s < Math.Min(kit.Count, MaxSounds)
-                            ? cell with { Note = kit[s].Note, Instrument = f + s }
+                    if (plain[r, c] is { Note: >= 0 } cell && IsKit(song, cell.Instrument))
+                        plain[r, c] = Plain(song, cell.Instrument, cell.Note) is var (i, n)
+                            ? cell with { Note = n, Instrument = i }
                             : cell with { Note = TrackerCell.NoNote, Instrument = 0 };
-                    }
             patterns.Add(plain);
         }
         return new TrackerSong
@@ -51,6 +43,24 @@ public static class Kits
             Title = song.Title, Speed = song.Speed, Tempo = song.Tempo, Channels = song.Channels, IsYm = song.IsYm,
             Instruments = instruments, Order = song.Order, Patterns = patterns, ChannelOrder = song.ChannelOrder,
         };
+    }
+
+    /// <summary>Whether instrument <paramref name="number"/> (from 1) is a kit.</summary>
+    public static bool IsKit(TrackerSong song, int number) =>
+        number >= 1 && number <= song.Instruments.Count && song.Instruments[number - 1].Kit is { Count: > 0 };
+
+    /// <summary>The instrument and the note that a note of instrument <paramref name="number"/> is in the song made
+    /// plain (<see cref="Expand"/>): of a kit its sound's instrument there (after the song's own, the kits' sounds in
+    /// their order) and its sound's note; another instrument's as it is; null for a note outside a kit's sounds.</summary>
+    public static (int Instrument, int Note)? Plain(TrackerSong song, int number, int note)
+    {
+        if (!IsKit(song, number)) return (number, note);
+        var first = song.Instruments.Count + 1;
+        for (var i = 0; i < number - 1; i++)
+            if (song.Instruments[i].Kit is { Count: > 0 } before) first += Math.Min(before.Count, MaxSounds);
+        var kit = song.Instruments[number - 1].Kit!;
+        var s = note - FirstNote;
+        return s >= 0 && s < Math.Min(kit.Count, MaxSounds) ? (first + s, kit[s].Note) : null;
     }
 
     /// <summary>The instrument and the note that a note of instrument <paramref name="number"/> plays: a kit's sound

@@ -167,9 +167,10 @@ public partial class TrackerWindow
     // A pad struck: its instrument heard at its own note, and in edit mode written in that instrument's channel
     private void PadOn(int pad, int key, int velocity)
     {
-        // Pad 1's instrument a kit: the pads its sounds; otherwise each pad an instrument
-        var kit = _pads.FirstInstrument <= _song.Instruments.Count && _song.Instruments[_pads.FirstInstrument - 1].IsKit;
-        var instrument = kit ? _pads.FirstInstrument : _pads.InstrumentOf(pad);
+        // A kit chosen, or pad 1's instrument a kit: the pads its sounds; otherwise each pad an instrument
+        var kitNumber = PadKit();
+        var kit = kitNumber > 0;
+        var instrument = kit ? kitNumber : _pads.InstrumentOf(pad);
         if (instrument > _song.Instruments.Count)
         {
             SetStatus($"Pad {pad + 1} plays instrument {instrument:X2}: the song has {_song.Instruments.Count}");
@@ -216,10 +217,18 @@ public partial class TrackerWindow
         PadOn(0, m.Data1, m.Data2);
     }
 
+    // The kit the pads play: the instrument chosen if it is one, else pad 1's if it is one; 0: none (each pad an
+    // instrument of its own)
+    private int PadKit()
+    {
+        bool IsKit(int n) => n >= 1 && n <= _song.Instruments.Count && _song.Instruments[n - 1].IsKit;
+        return IsKit(Pattern.Instrument) ? Pattern.Instrument : IsKit(_pads.FirstInstrument) ? _pads.FirstInstrument : 0;
+    }
+
     private string DescribePads() =>
         $"{TrackerCell.NoteName(_pads.First)} – {TrackerCell.NoteName(_pads.First + DrumPads.Count - 1)} on {_pads.Port} play " +
-        (_pads.FirstInstrument <= _song.Instruments.Count && _song.Instruments[_pads.FirstInstrument - 1] is { IsKit: true } kit
-            ? $"the kit {_pads.FirstInstrument:X2} {kit.Name}"
+        (PadKit() is var kit and > 0
+            ? $"the kit {kit:X2} {_song.Instruments[kit - 1].Name}"
             : $"instruments {_pads.FirstInstrument:X2} – {_pads.FirstInstrument + DrumPads.Count - 1:X2}");
 
     private void MenuMidiPadsOn_OnClick(object? sender, RoutedEventArgs e)
@@ -245,7 +254,9 @@ public partial class TrackerWindow
             return;
         }
         _padLearning = true;
-        SetStatus("Strike the first pad (the one that is to play instrument " + $"{_pads.FirstInstrument:X2}; Esc: not)");
+        SetStatus(PadKit() is var kit and > 0
+            ? $"Strike the first pad (the one that is to play the first sound of the kit {kit:X2}; Esc: not)"
+            : $"Strike the first pad (the one that is to play instrument {_pads.FirstInstrument:X2}; Esc: not)");
     }
 
     private void MenuMidiPadsFrom_OnClick(object? sender, RoutedEventArgs e)

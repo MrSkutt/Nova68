@@ -596,24 +596,48 @@ public sealed class TrackerEngine : IDisposable
     private sealed record Keyed(TrackerSong Song, string? Path, int Instrument, int Volume, long Since, int Note);
     private readonly Dictionary<int, Keyed> _keyed = [];                // the voices KeyOn played a note on: with what
 
-    // The instrument's registers on the voice, its volume and pan; false for one of samples
+    // The instrument's registers on the voice, its volume and pan; false for one of samples the song playing has not
     private bool SetVoice(int voice, Keyed k) => SetVoice(voice, k, out _);
 
     // … and the note it sounds at: a drum kit's note its sound's (none for a note outside its sounds: false)
     private bool SetVoice(int voice, Keyed k, out int pitch)
     {
         pitch = k.Note;
-        if (Nova68.Music.Kits.Sound(ToMusic(k.Song), k.Instrument, k.Note) is not { } found) return false;
+        var music = ToMusic(k.Song);
+        if (Nova68.Music.Kits.Sound(music, k.Instrument, k.Note) is not { } found) return false;
         var (sound, note) = found;
         pitch = note;
         var compiled = Nova68.Music.InstrumentCompiler.Compile(sound, k.Instrument, Samples(k.Path));
-        if ((compiled.Flags & Nova68.Music.CompiledInstrument.FlagSample) != 0) return false;
+        if ((compiled.Flags & Nova68.Music.CompiledInstrument.FlagSample) != 0 && !PlaceSample(music, k.Instrument, k.Note, compiled))
+            return false;
         var at = (uint)voice * Audio.VoiceStride;
         for (var i = 0; i < compiled.Registers.Length; i++)
             _machine.Audio.Write(at + Nova68.Music.CompiledInstrument.FirstRegister + (uint)i * 4, compiled.Registers[i], 4);
         var level = k.Volume < 0 ? compiled.DefaultVolume : k.Volume;
         _machine.Audio.Write(at + Audio.VVolume, Nova68.Music.InstrumentCompiler.Fixed(compiled.Volume * 100 * level / 64.0), 4);
         _machine.Audio.Write(at + Audio.VPan, Nova68.Music.InstrumentCompiler.Fixed(compiled.PanPercent), 4);
+        return true;
+    }
+
+    // A sample instrument's (or a kit's sound's) sample where the song playing has it, as its player would place it:
+    // the song's instrument of it found (a kit's sounds are after the song's own and the metronome's, as Kits.Expand
+    // puts them), its sample the same length; false if the song playing has it not (another song tried out, say)
+    private bool PlaceSample(Nova68.Music.TrackerSong song, int number, int note, Nova68.Music.CompiledInstrument compiled)
+    {
+        if (_request is null || _previewSong || _machine.Bus.Read32(SongAt) != Nova68.Music.SongWriter.Magic) return false;
+        int count = _machine.Bus.Read16(SongAt + 0x10), index = number;
+        if (Nova68.Music.Kits.IsKit(song, number))
+        {
+            if (Nova68.Music.Kits.Plain(song, number, note) is not var (plain, _)) return false;
+            var sounds = song.Instruments.Sum(i => i.Kit is { Count: > 0 } kit ? Math.Min(kit.Count, Nova68.Music.Kits.MaxSounds) : 0);
+            index = count - sounds + plain - song.Instruments.Count;
+        }
+        if (index < 1 || index > count) return false;
+        var entry = SongAt + _machine.Bus.Read32(SongAt + 0x1C) + (uint)(index - 1) * Nova68.Music.SongWriter.InstrumentSize;
+        uint Register(uint r) => _machine.Bus.Read32(entry + 0x40 + r - Nova68.Music.CompiledInstrument.FirstRegister);
+        if ((_machine.Bus.Read16(entry) & Nova68.Music.CompiledInstrument.FlagSample) == 0
+            || Register(Audio.VSampleLength) != compiled[Audio.VSampleLength]) return false;
+        compiled[Audio.VSampleAddr] = SongAt + Register(Audio.VSampleAddr);
         return true;
     }
 
@@ -664,6 +688,12 @@ public sealed class TrackerEngine : IDisposable
         {
             NoteOnVoice(song, path, id, instrument, note, volume);
             return;
+        }
+        // a kit's note: its sound's instrument and note in the live song, which the ROM's player has made plain
+        if (song.Instruments[instrument - 1].IsKit)
+        {
+            if (Nova68.Music.Kits.Plain(ToMusic(song), instrument, note) is not var (sound, at)) return;
+            (instrument, note) = (sound, at);
         }
         if (!LivePlaying) StartLive(song, path);
         var channel = FreeLiveChannel();

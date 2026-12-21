@@ -114,6 +114,62 @@ public class MidiTests
         Assert.Equal(0.5, (double)probe.Reg(1, Audio.VVolume) / probe.Reg(0, Audio.VVolume), 2);
     }
 
+    [Fact]
+    public void A_kits_notes_played_live_with_the_song_stopped_are_its_sounds_at_their_own_notes()
+    {
+        using var probe = new TrackerEngineProbe();
+        var e = probe.Engine;
+        var song = TrackerSong.FromJson("""
+            { "Speed": 6, "Tempo": 125, "Channels": 4,
+              "Instruments": [
+                { "Name": "Lead", "Wave": "Saw", "Volume": 0.3 },
+                { "Name": "Kit", "Wave": "Sine", "Kit": [
+                    { "Name": "Kick", "Short": "BD", "Note": 33, "Sound": { "Wave": "Sine", "Volume": 0.6, "Sustain": 100 } },
+                    { "Name": "Hat", "Short": "CH", "Note": 96, "Sound": { "Wave": "Noise", "Volume": 0.2, "Sustain": 100 } } ] } ],
+              "Patterns": [ [ "--- .. .. ..." ] ] }
+            """);
+        e.LiveNote(song, null, 1, 2, 36);                                      // pad 1: the kick, at A-1
+        e.LiveNote(song, null, 2, 2, 37);                                      // pad 2: the hat, at C-7
+        e.LiveNote(song, null, 3, 2, 38);                                      // beyond its sounds: nothing
+        Frames(e, 8);
+        Assert.False(e.IsPlaying);
+        Assert.Equal([33, 96], Enumerable.Range(0, 8).Where(v => Stage(probe, v) != Idle).Select(v => Pitch(probe, v)).Order());
+    }
+
+    [Fact]
+    public void A_kits_sampled_sound_played_live_while_the_song_plays_is_heard_from_the_songs_own_sample()
+    {
+        var dir = Directory.CreateTempSubdirectory("kitlive").FullName;
+        try
+        {
+            var wav = Nova68.Music.WavFile.Write(new Nova68.Music.SampleData(
+                Enumerable.Range(0, 22050).Select(i => 0.8f * MathF.Sin(i * 0.3f)).ToArray(), 44100, null));
+            File.WriteAllBytes(Path.Combine(dir, "Hat.wav"), wav);
+            var songPath = Path.Combine(dir, "song.amostrk");
+            using var probe = new TrackerEngineProbe();
+            var e = probe.Engine;
+            var song = TrackerSong.FromJson("""
+                { "Speed": 6, "Tempo": 125, "Channels": 4,
+                  "Instruments": [
+                    { "Name": "Lead", "Wave": "Saw", "Volume": 0.3 },
+                    { "Name": "Kit", "Wave": "Sine", "Kit": [
+                        { "Name": "Kick", "Short": "BD", "Note": 33, "Sound": { "Wave": "Sine", "Volume": 0.6, "Sustain": 100 } },
+                        { "Name": "Hat", "Short": "CH", "Note": 60, "Sound": { "Name": "Hat", "Wave": "Sample", "Sample": "Hat.wav", "SampleNote": 60, "Volume": 0.5, "Sustain": 100 } } ] } ],
+                  "Patterns": [ [ "--- .. .. ...", "--- .. .. ...", "--- .. .. ...", "--- .. .. ..." ] ] }
+                """);
+            e.Play(song, songPath, 0, 0, patternOnly: true);
+            for (var i = 0; i < 40 && !(e.IsPlaying && e.Where().Row >= 0); i++) e.Step();
+            e.LiveNote(song, songPath, 1, 2, 37);                              // pad 2: the sampled hat
+            Frames(e, 3);
+            var voice = Enumerable.Range(4, 8).Single(v => Stage(probe, v) != Idle);   // (on a voice after the song's)
+            Assert.Equal(2u, probe.Reg(voice, Audio.VSampleFormat));          // its sample, 16 bits …
+            Assert.Equal(22050u, probe.Reg(voice, Audio.VSampleLength));
+            Assert.InRange(probe.Reg(voice, Audio.VSampleAddr), 0x0020_0000u, 0x0030_0000u);   // … in the song's place
+            Assert.Equal(60, Pitch(probe, voice));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     // The live song's voice that sounds the note (a channel of eight, the one let go of longest ago)
     private static int VoiceOf(TrackerEngineProbe p, int note) =>
         Enumerable.Range(0, 8).Single(v => Pitch(p, v) == note && Stage(p, v) != Idle);
