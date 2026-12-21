@@ -110,12 +110,23 @@ public class TermTests
                 for (var i = 0; i < frames; i++) { while (heard.TryTake(out var b)) got.Append((char)b); Frames(1); }
                 return got.ToString();
             }
+            // what it sends until it ends so (on a busy machine the answer can take a while), at most so many frames
+            string HeardUntil(string end, int most = 900)
+            {
+                var got = new StringBuilder();
+                for (var i = 0; i < most && !got.ToString().EndsWith(end, StringComparison.Ordinal); i++)
+                {
+                    while (heard.TryTake(out var b)) got.Append((char)b);
+                    Frames(1);
+                }
+                return got.ToString();
+            }
             void Say(string text) { stream.Write(Encoding.Latin1.GetBytes(text)); Frames(10); }
 
             Say("Welcome to the BBS\r\nlogin: ");
-            Assert.EndsWith("anna\r\0", Heard(60));          // the user, as typed with Return (telnet: CR NUL)
+            Assert.EndsWith("anna\r\0", HeardUntil("anna\r\0"));  // the user, as typed with Return (telnet: CR NUL)
             Say("\r\nPassword: ");
-            Assert.EndsWith("secret 7\r\0", Heard(60));
+            Assert.EndsWith("secret 7\r\0", HeardUntil("secret 7\r\0"));
             Say("\r\nLogin incorrect\r\nlogin: ");      // once each: not again
             Assert.DoesNotContain("anna", Heard(60));
 
