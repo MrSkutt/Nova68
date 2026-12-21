@@ -240,7 +240,7 @@ The program's folder is mounted as a drive, so the program can read and write fi
 
 ## Documentation
 
-The manual describes everything: the editor and its tools, NovaOS and its apps, the machine and its registers with examples in assembler, the assembler, the system ROM and its API, the song format, and Nova 68 Basic. Read it as a book, [Nova 68 - Manual.pdf](docs/Nova%2068%20-%20Manual.pdf), or chapter by chapter in [docs/manual](docs/manual/README.md), or in NovaOS, whose Help app shows the copy on its drive (`HD/system/manual`). `python3 tools/build_manual.py` builds the PDF again from the chapters (it prints with Chrome) and copies them to the drive.
+The manual describes everything: the editor and its tools, NovaOS and its apps, the machine and its registers with examples in assembler, the assembler, the system ROM and its API, the song format, and Nova 68 Basic. Read it as a book, [the manual as a PDF](https://mrskutt.github.io/Nova68/manual.pdf) (in each release too), or chapter by chapter in [docs/manual](docs/manual/README.md), or in NovaOS, whose Help app shows the copy on its drive (`HD/system/manual`). `python3 tools/build_manual.py` builds the PDF again from the chapters (it prints with Chrome) and copies them to the drive.
 
 ## Project layout
 

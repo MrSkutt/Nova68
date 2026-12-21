@@ -9,6 +9,7 @@ on:
     # include files (sdk.dat) and the drive
     paths: ["src/Nova68.Core/**", "src/Nova68.Web/**", "src/Nova68.Assembler/**", "src/Nova68.Basic/**",
             "src/Nova68.Music/**", "native/**", "rom/**", "sdk/**", "HD/**", "Directory.Build.props",
+            "docs/manual/**", "tools/build_manual.py", "tools/make_figures.py", "tools/make_cover.py",
             ".github/workflows/pages.yml"]
   workflow_dispatch:
 
@@ -22,10 +23,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The manual as a book (PDF): printed by Chrome on macOS, whose fonts it is set in
+  manual:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the manual
+        run: python3 tools/build_manual.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: manual
+          path: docs/Nova 68 - Manual.pdf
+
   build:
+    needs: manual
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: manual
+          path: manual
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -35,7 +54,9 @@ jobs:
         run: dotnet workload install wasm-tools
 
       - name: Publish
-        run: dotnet publish src/Nova68.Web -c Release -o out
+        run: |
+          dotnet publish src/Nova68.Web -c Release -o out
+          cp "manual/Nova 68 - Manual.pdf" out/wwwroot/manual.pdf
 
       - uses: actions/upload-pages-artifact@v3
         with:

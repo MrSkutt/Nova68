@@ -508,3 +508,6 @@ Test/
 # ignored (novaos.cfg, desktop.inf, high scores, your own folders and programs). A file that is
 # to be part of Nova 68 is added with: git add -f HD/…
 HD/**
+
+# The manual's PDF: built by tools/build_manual.py, and by CI for the web page and the releases
+docs/Nova 68 - Manual.pdf

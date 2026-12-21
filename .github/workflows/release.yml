@@ -11,7 +11,20 @@ permissions:
   contents: write
 
 jobs:
+  # The manual as a book (PDF): printed by Chrome on macOS, whose fonts it is set in
+  manual:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the manual
+        run: python3 tools/build_manual.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: manual
+          path: docs/Nova 68 - Manual.pdf
+
   build:
+    needs: manual
     strategy:
       fail-fast: false
       matrix:
@@ -25,6 +38,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: manual
+          path: docs
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -70,9 +88,15 @@ jobs:
 
   # Nova 68 for the browser: a folder to put on any web server
   web:
+    needs: manual
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: manual
+          path: manual
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -90,6 +114,7 @@ jobs:
           mkdir -p "out/$name"
           cp -R out/publish/wwwroot/. "out/$name/"
           cp src/Nova68.Web/SERVING.txt LICENSE THIRD_PARTY.md "out/$name/"
+          cp "manual/Nova 68 - Manual.pdf" "out/$name/manual.pdf"
           (cd out && zip -qr "$name.zip" "$name")
           echo "NAME=$name" >> "$GITHUB_ENV"
 
@@ -112,6 +137,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          mv "packages/Nova 68 - Manual.pdf" "packages/Nova68-${GITHUB_REF_NAME#v}-Manual.pdf"
           notes=$(awk '/^## /{n++} n==1' CHANGELOG.md | tail -n +2)
           gh release create "$GITHUB_REF_NAME" packages/* --draft --prerelease \
             --title "Nova 68 ${GITHUB_REF_NAME#v}" --notes "$notes"

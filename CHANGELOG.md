@@ -34,6 +34,11 @@
 - Two players: Up and Down on the title choose them, and the race is on a 320 × 240 screen split in two, a half and a camera each, the second player's driven with a second controller or W, A, S and D. The line list splits it: at the bar between the halves it scrolls both tile layers to the second camera and moves every car, its shadow and its smoke to where that camera sees them, so a car is cut at the bar in either half (`build_split`). Each half has its player's lap, place, time and best lap and their messages; the second player's engine and tyres are heard on voices of their own, and the computer's cars keep up with the players' first.
 - Its tracks are drawn by `tools/assets/examples/asm/grandslide/make_assets.py` from a curve through a few points: the road, kerbs in the corners, grass and sand traps, a wall and the land beyond, each pixel by its distance from the curve, cut into 16 × 16 tiles (ground that repeats does every 32 pixels, so its tiles are kept once), with what each 8 × 8 is for the cars and the way for the computer's.
 
+### The repository
+
+- The manual's PDF is no longer kept in the repository: its 235 versions made a clone of it about 590 MB. GitHub's workflows build it on macOS (whose fonts it is set in), for the web page ([manual.pdf](https://mrskutt.github.io/Nova68/manual.pdf), which the editor's Help → Manual opens when there is none beside it) and for each release, in its packages and beside them. The history was written anew without it (2026-12-21), so a clone made before must be made again; the releases are as they were.
+- README: how Nova 68 was made, and every part from others named in `THIRD_PARTY.md`.
+
 ### The tracker
 
 - Cmd+I and Cmd+Backspace (rows in and out) move a block chosen: a row later (a row in at its top, in its channels) or earlier (the row above it out), and what comes after it in its channels, the block chosen going with it; with Shift in every channel. Without a block, as before: at the cursor, in its channel (`TrackerPattern.ShiftRows`).

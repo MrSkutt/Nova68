@@ -749,7 +749,7 @@ public sealed partial class MainWindow : Window
         if (!await Launcher.LaunchUriAsync(new Uri(url))) AddMessage($"Cannot open {url}", Msg.Error);
     }
 
-    /// <summary>The manual's PDF beside Nova 68 (in docs, in a folder above it), else the one on GitHub.</summary>
+    /// <summary>The manual's PDF beside Nova 68 (in docs, in a folder above it), else the latest on the web page.</summary>
     private async Task OpenManual()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
@@ -757,7 +757,7 @@ public sealed partial class MainWindow : Window
             var pdf = new FileInfo(System.IO.Path.Combine(dir.FullName, "docs", "Nova 68 - Manual.pdf"));
             if (pdf.Exists && await Launcher.LaunchFileInfoAsync(pdf)) return;
         }
-        await OpenUrl(GitHub + "/blob/main/docs/Nova%2068%20-%20Manual.pdf");
+        await OpenUrl("https://mrskutt.github.io/Nova68/manual.pdf");
     }
 
     /// <summary>F1: what the word at the caret is, as the box when hovering shows it.</summary>
