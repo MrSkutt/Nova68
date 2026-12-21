@@ -9,8 +9,8 @@
 ;
 ; The house is the map below (map): change it and build. # is a stone wall, = a wooden one, . a wooden floor,
 ; , stone, ~ a rug, : earth, * blood on the boards; P is where you start, K the key, X the way out, B a
-; battery, M a creature and D a door (you open it by walking into it, or Space or A facing it, which shuts it
-; again; the creatures cannot). Its size is MAP_COLS × MAP_ROWS; the grid (MAP_W × MAP_H) has walls round it.
+; battery, A a box of bullets, M a creature and D a door (you open it by walking into it, or E or A facing it,
+; which shuts it again; the creatures cannot). Its size is MAP_COLS × MAP_ROWS; the grid (MAP_W × MAP_H) has walls round it.
 ;
 ; How it is drawn, each frame, into the bitmap (two of them, one shown while the other is drawn):
 ;
@@ -30,8 +30,10 @@
 ;
 ; The arrows or W, A, S and D move, or a controller's left stick, any way and as fast as it is pushed; the torch
 ; points the way you go, or at the mouse when it moves, or the way a controller's right stick is pushed (and
-; stays so when it is let go). F (or the right mouse button, or the right shoulder button) turns the torch off
-; and on, Space (or A) opens a door or shuts it. Space starts, Esc goes back to the title.
+; stays so when it is let go). Space (or the left mouse button, or the right trigger) shoots the way the torch
+; points: two shots kill a creature, its flash lights the room a moment; bullets are few, boxes of them (A) lie
+; about. F (or the right mouse button, or the right shoulder button) turns the torch off and on, E (or A) opens
+; a door or shuts it. Space starts, Esc goes back to the title.
 ;
 ; Build:  python3 tools/assets/examples/asm/darkcorners/make_assets.py   (the graphics and tables, already made)
 ;         rmac -p -m68040 -i../../../../sdk -o darkcorners.n68 darkcorners.s
@@ -67,6 +69,11 @@ HUNT_CELLS      equ     18              ; how near (cells, the way round the wal
 HURT_T          equ     120             ; frames you cannot be hurt again after a creature's touch
 DRAIN           equ     8               ; frames the torch takes to use a thousandth of its battery
 LOW             equ     150             ; a battery this low flickers
+AMMO_START      equ     6               ; the bullets you start with …
+AMMO_BOX        equ     6               ; … in a box …
+AMMO_MAX        equ     24              ; … and the most you carry
+SHOT_T          equ     16              ; frames between shots
+SHOT_REACH      equ     8               ; how far off the line of a shot a creature is hit, pixels
 
 ; things
 TH_X            equ     0               ; W  pixels
@@ -76,6 +83,7 @@ TH_SIZE         equ     6
 MAX_THINGS      equ     12
 KIND_BATTERY    equ     1
 KIND_KEY        equ     2
+KIND_AMMO       equ     3
 
 ; creatures
 CR_X            equ     0               ; L  1/256 pixels
@@ -87,7 +95,9 @@ CR_BACK         equ     14              ; W  1: backing off
 CR_LEVEL        equ     16              ; W  the light where it is, 0–3
 CR_SEEN         equ     18              ; W  1: it has been seen near (its scream heard)
 CR_STEP         equ     20              ; W  its frame of walking
+CR_HP           equ     22              ; W  shots it takes yet
 CR_SIZE         equ     24
+CR_SHOTS        equ     2               ; shots a creature takes
 MAX_CREATURES   equ     8
 
 ; sprites
@@ -113,6 +123,7 @@ IN_DOWN         equ     3
 IN_FIRE         equ     4
 IN_ESC          equ     5
 IN_TORCH        equ     6
+IN_SHOOT        equ     7
 
 ; the sounds' voices
 V_DRONE         equ     0               ; a low hum under it all …
@@ -163,10 +174,12 @@ play:   move.w  #ST_PLAY,state
         addq.l  #1,play_t
         bsr     you
         bsr     torch
+        bsr     shoot
         bsr     creatures
         bsr     things
         bsr     heartbeat
         bsr     render
+        bsr     draw_tracer
         bsr     hud
         tst.w   health
         beq.s   .dead
@@ -187,6 +200,11 @@ ended:  clr.w   hurt_t
 ; The house as it was: its things and creatures where the map has them, you at P, a full battery
 new_game:
         bsr     parse_map
+        bsr     draw_floor                      ; (the blood of the last one gone, its doors shut)
+        move.w  #AMMO_START,ammo
+        clr.w   shot_t
+        clr.w   muzzle_t
+        clr.w   tracer_t
         move.w  #1000,battery
         move.w  #3,health
         move.w  #1,torch_on
@@ -306,6 +324,7 @@ parse_map:
         move.l  d3,CR_Y(a3)
         move.w  #1,CR_ON(a3)
         move.w  #3,CR_LEVEL(a3)
+        move.w  #CR_SHOTS,CR_HP(a3)
         lea     CR_SIZE(a3),a3
         bra.s   .next
 .notcr: cmp.b   #3,d2
@@ -315,7 +334,7 @@ parse_map:
 .notout:
         cmp.l   #thing_list+(MAX_THINGS*TH_SIZE),a4
         bhs.s   .next
-        move.w  d4,TH_X(a4)                     ; a thing: 4 a battery, 5 the key
+        move.w  d4,TH_X(a4)                     ; a thing: 4 a battery, 5 the key, 6 bullets
         move.w  d5,TH_Y(a4)
         subq.w  #3,d2
         move.w  d2,TH_KIND(a4)
@@ -330,7 +349,7 @@ parse_map:
         rts
 
 ; each letter of the map: the cell (a floor's tile, or WALL + a wall's kind) and what is there (1 you, 2 a creature,
-; 3 the way out, 4 a battery, 5 the key)
+; 3 the way out, 4 a battery, 5 the key, 6 a box of bullets)
 map_kinds:
         dc.b    '.',FT_WOOD,0,0
         dc.b    ',',FT_STONE,0,0
@@ -344,6 +363,7 @@ map_kinds:
         dc.b    'M',FT_WOOD,2,0
         dc.b    'X',FT_HATCH,3,0
         dc.b    'D',WALL+2,0,0
+        dc.b    'A',FT_WOOD,6,0
         dc.b    'B',FT_WOOD,4,0
         dc.b    'K',FT_RUG,5,0
         dc.b    0,0,0,0
@@ -763,9 +783,14 @@ make_cone:
         add.w   #40,d7
         and.w   #$FFF8,d7
 .length:
+        tst.w   muzzle_t                        ; (a shot's flash: another table)
+        beq.s   .noflash
+        addq.w  #1,d7
+.noflash:
         cmp.w   cone_b,d7
         beq     .done
         move.w  d7,cone_b
+        and.w   #$FFF8,d7
         lea     cone,a0
         moveq   #0,d6                           ; D6: the row (0 the beam, 1 its edge, 2 outside)
 .side:  moveq   #0,d4                           ; D4: the distance step
@@ -809,7 +834,21 @@ make_cone:
         cmp.w   d2,d0
         bhs.s   .round
         moveq   #2,d1
-.round: cmp.w   #20,d0                          ; and a little round you, whichever way
+.round: tst.w   muzzle_t                        ; a shot's flash: the room round you lit
+        beq.s   .glow
+        cmp.w   #90,d0
+        bhs.s   .flash2
+        cmp.w   #1,d1
+        bls.s   .glow
+        moveq   #1,d1
+        bra.s   .glow
+.flash2:
+        cmp.w   #140,d0
+        bhs.s   .glow
+        cmp.w   #2,d1
+        bls.s   .glow
+        moveq   #2,d1
+.glow:  cmp.w   #20,d0                          ; and a little round you, whichever way
         bhs.s   .round2
         cmp.w   #1,d1
         bls.s   .put
@@ -1524,8 +1563,8 @@ span:   cmp.w   #8,d2
 ; ════════════════════════════════════════════════════════════════════════
 
 ; A controller's left stick moves you any way, as far as it is pushed (a little: slowly), or the keys and the
-; d-pad; the walls in the way, a door pushed open as you walk into it. Space (or A) opens the door ahead of
-; you, or shuts it. The torch: aim
+; d-pad; the walls in the way, a door pushed open as you walk into it. E (or A) opens the door ahead of you, or
+; shuts it. The torch: aim
 you:    movem.l d0-d5/a0,-(sp)
         tst.w   hurt_t
         beq.s   .unhurt
@@ -1608,7 +1647,7 @@ you:    movem.l d0-d5/a0,-(sp)
         bsr     sfx
         bra.s   .act
 .still: move.w  #4,step_t
-.act:   btst    #IN_FIRE,joy_new                ; Space or A: the door ahead opened or shut
+.act:   tst.b   use_new                         ; E or A: the door ahead opened or shut
         beq.s   .aim
         move.w  pdir,d0
         moveq   #14,d2
@@ -1769,6 +1808,214 @@ torch:  movem.l d0,-(sp)
         bhs.s   .done
         move.w  #1,flicker
 .done:  movem.l (sp)+,d0
+        rts
+
+; A shot (Space, the left mouse button, the right trigger), the way the torch points, if there is a bullet: the
+; first creature on its line before the wall that way is hit (CR_SHOTS kill it, its blood left on the floor; one
+; less knocks it back); its flash lights the room a moment, its trace is drawn. Empty: a click
+shoot:  movem.l d0-d7/a0-a2,-(sp)
+        tst.w   muzzle_t                        ; the flash fading (its table made anew at the end)
+        beq.s   .flashed
+        subq.w  #1,muzzle_t
+        bne.s   .flashed
+        move.w  #-1,cone_b
+.flashed:
+        tst.w   tracer_t
+        beq.s   .traced
+        subq.w  #1,tracer_t
+.traced:
+        tst.w   shot_t
+        beq.s   .ready
+        subq.w  #1,shot_t
+        bra     .done
+.ready: btst    #IN_SHOOT,joy
+        beq     .done
+        move.w  #SHOT_T,shot_t
+        tst.w   ammo
+        bne.s   .loaded
+        moveq   #11,d0                          ; empty
+        bsr     sfx
+        bra     .done
+.loaded:
+        subq.w  #1,ammo
+        moveq   #10,d0
+        bsr     sfx
+        move.w  #4,muzzle_t
+        move.w  #-1,cone_b
+        move.w  pdir,d0                         ; D6, D7: the shot's way (· 16384)
+        bsr     sincos
+        move.l  d1,d6
+        move.l  d2,d7
+        move.w  pdir,d0                         ; D5: how far it goes, to the wall that way
+        lsr.w   #8,d0
+        lea     hit,a0
+        moveq   #0,d5
+        move.w  (a0,d0.w*2),d5
+        sub.l   a2,a2                           ; A2: the creature hit, none yet
+        lea     creature_list,a1
+        moveq   #MAX_CREATURES-1,d4
+.each:  tst.w   CR_ON(a1)
+        beq.s   .next
+        move.l  CR_X(a1),d0                     ; where it is from you, pixels
+        sub.l   px,d0
+        asr.l   #8,d0
+        move.l  CR_Y(a1),d1
+        sub.l   py,d1
+        asr.l   #8,d1
+        move.l  d0,d2                           ; how far along the shot's line …
+        muls.w  d6,d2
+        move.l  d1,d3
+        muls.w  d7,d3
+        add.l   d3,d2
+        asr.l   #8,d2
+        asr.l   #6,d2
+        ble.s   .next                           ; (behind you)
+        cmp.l   d5,d2
+        bhs.s   .next                           ; (past the wall, or the one already hit)
+        muls.w  d7,d0                           ; … and how far off it
+        muls.w  d6,d1
+        sub.l   d1,d0
+        bpl.s   .off
+        neg.l   d0
+.off:   asr.l   #8,d0
+        asr.l   #6,d0
+        cmp.l   #SHOT_REACH,d0
+        bhi.s   .next
+        move.l  d2,d5                           ; the nearest so far
+        move.l  a1,a2
+.next:  lea     CR_SIZE(a1),a1
+        dbf     d4,.each
+        move.l  d6,d0                           ; the trace: to the wall, or the creature
+        muls.w  d5,d0
+        asr.l   #8,d0
+        asr.l   #6,d0
+        add.w   #CX,d0
+        move.w  d0,tracer_x
+        move.l  d7,d0
+        muls.w  d5,d0
+        asr.l   #8,d0
+        asr.l   #6,d0
+        add.w   #CY,d0
+        move.w  d0,tracer_y
+        move.w  #3,tracer_t
+        move.l  a2,d0
+        beq.s   .done
+        subq.w  #1,CR_HP(a2)                    ; hit
+        bgt.s   .hurt
+        clr.w   CR_ON(a2)                       ; dead: its blood where it was
+        bsr     splat
+        moveq   #13,d0
+        bsr     sfx
+        bra.s   .done
+.hurt:  move.l  d6,d0                           ; knocked back along the shot (a pixel a step), made to
+        asr.l   #6,d0                           ; back off
+        move.l  d7,d1
+        asr.l   #6,d1
+        move.l  a2,a0
+        moveq   #4,d2
+        moveq   #11,d3
+.push:  bsr     move_body
+        dbf     d3,.push
+        move.w  #1,CR_BACK(a2)
+        move.w  #60,CR_T(a2)
+        moveq   #12,d0
+        bsr     sfx
+.done:  movem.l (sp)+,d0-d7/a0-a2
+        rts
+
+; A2 = a creature: its blood spattered on the floor where it is (into floor_buf, so it stays)
+splat:  movem.l d0-d4/a0,-(sp)
+        moveq   #59,d4
+.drop:  bsr     random                          ; a drop: within 5 pixels, more of them near the middle
+        move.w  d0,d3
+        and.w   #7,d0
+        move.w  d3,d1
+        lsr.w   #3,d1
+        and.w   #3,d1
+        sub.w   d1,d0
+        subq.w  #2,d0
+        lsr.w   #5,d3
+        and.w   #7,d3
+        lsr.w   #5,d1
+        and.w   #3,d1
+        sub.w   d1,d3
+        subq.w  #2,d3
+        move.l  CR_X(a2),d1
+        asr.l   #8,d1
+        add.w   d0,d1
+        move.l  CR_Y(a2),d2
+        asr.l   #8,d2
+        add.w   d3,d2
+        and.l   #$FFFF,d2
+        moveq   #10,d0
+        lsl.l   d0,d2                           ; × FLOOR_W
+        and.l   #$FFFF,d1
+        add.l   d1,d2
+        lea     floor_buf,a0
+        moveq   #C_BLOOD0,d0
+        btst    #0,d4
+        beq.s   .dark
+        moveq   #C_BLOOD1,d0
+.dark:  tst.b   (a0,d2.l)                       ; (not on the walls' void, colour 0)
+        beq.s   .skip
+        move.b  d0,(a0,d2.l)
+.skip:  dbf     d4,.drop
+        movem.l (sp)+,d0-d4/a0
+        rts
+
+; The shot's trace, from you to where it stopped, a few frames, bright over the darkness
+draw_tracer:
+        movem.l d0-d7/a0,-(sp)
+        tst.w   tracer_t
+        beq    .done
+        move.w  tracer_x,d2                     ; from the middle: D6, D7 x and y 16.16, D5 steps
+        sub.w   #CX,d2
+        move.w  tracer_y,d3
+        sub.w   #CY,d3
+        move.w  d2,d0
+        bpl.s   .ax
+        neg.w   d0
+.ax:    move.w  d3,d1
+        bpl.s   .ay
+        neg.w   d1
+.ay:    cmp.w   d1,d0
+        bhs.s   .steps
+        move.w  d1,d0
+.steps: move.w  d0,d5
+        beq.s   .done
+        ext.l   d2
+        swap    d2
+        clr.w   d2
+        divs.l  d5,d2                           ; x a step …
+        ext.l   d3
+        swap    d3
+        clr.w   d3
+        divs.l  d5,d3                           ; … y a step
+        move.l  #(CX<<16)+$8000,d6
+        move.l  #(CY<<16)+$8000,d7
+        move.l  back,a0
+        subq.w  #1,d5
+        moveq   #0,d4
+.dot:   add.l   d2,d6
+        add.l   d3,d7
+        addq.w  #1,d4                           ; (not over you: from 9 pixels out)
+        cmp.w   #8,d4
+        bls.s   .plot
+        move.l  d6,d0
+        swap    d0
+        move.l  d7,d1
+        swap    d1
+        cmp.w   #SW,d0
+        bhs.s   .off
+        cmp.w   #SH,d1
+        bhs.s   .off
+        mulu.w  #SW,d1
+        add.w   d0,d1
+        and.l   #$FFFF,d1
+        move.b  #C_YELLOW,(a0,d1.l)
+.off:
+.plot:  dbf     d5,.dot
+.done:  movem.l (sp)+,d0-d7/a0
         rts
 
 ; The creatures: in the light (bright or dim, and seen) each stands still; in the dark it hunts you down the way
@@ -1981,7 +2228,7 @@ things: movem.l d0-d3/a0-a1,-(sp)
         bpl.s   .ax
         neg.l   d0
 .ax:    cmp.l   #10,d0
-        bge.s   .next
+        bge    .next
         move.w  TH_Y(a0),d0
         ext.l   d0
         lsl.l   #8,d0
@@ -2000,8 +2247,16 @@ things: movem.l d0-d3/a0-a1,-(sp)
         move.w  #1000,battery
 .full:  lea     txt_battery(pc),a1
         bra.s   .say
-.key:   move.w  #1,has_key
+.key:   cmp.w   #KIND_AMMO,d2
+        beq.s   .ammo
+        move.w  #1,has_key
         lea     txt_key(pc),a1
+        bra.s   .say
+.ammo:  add.w   #AMMO_BOX,ammo
+        cmp.w   #AMMO_MAX,ammo
+        bls.s   .boxed
+        move.w  #AMMO_MAX,ammo
+.boxed: lea     txt_ammo(pc),a1
 .say:   move.l  a1,msg
         move.w  #150,msg_t
         moveq   #3,d0
@@ -2124,7 +2379,7 @@ place_sprites:
         lea     spr_shadow+(SPR_THINGS*VID_SPRITE_SIZE),a0
         moveq   #MAX_THINGS-1,d7
 .th:    move.w  TH_KIND(a1),d6
-        beq.s   .thnext
+        beq    .thnext
         move.w  TH_X(a1),d0
         ext.l   d0
         lsl.l   #8,d0
@@ -2145,8 +2400,13 @@ place_sprites:
         move.w  (a2,d3.w*2),SPR_ALPHA(a0)
         cmp.w   #KIND_KEY,d6
         beq.s   .key
+        cmp.w   #KIND_AMMO,d6
+        beq.s   .box
         move.l  #sprites+S_BATTERY,SPR_IMAGE(a0)
         move.l  #(S_BATTERY_W<<16)|S_BATTERY_H,SPR_W(a0)
+        bra.s   .placed
+.box:   move.l  #sprites+S_AMMO,SPR_IMAGE(a0)
+        move.l  #(S_AMMO_W<<16)|S_AMMO_H,SPR_W(a0)
         bra.s   .placed
 .key:   move.l  #sprites+S_KEY,SPR_IMAGE(a0)
         move.l  #(S_KEY_W<<16)|S_KEY_H,SPR_W(a0)
@@ -2224,7 +2484,31 @@ hud:    movem.l d0-d5/a0,-(sp)
         bne.s   .fill
         moveq   #C_GREY,d5
 .fill:  rom     ROM_GFXFILL
-.empty: moveq   #0,d0                           ; your health: three squares
+.empty: moveq   #0,d0                           ; the bullets: a little bar each, twelve a row
+.bullet:
+        cmp.w   ammo,d0
+        bhs.s   .bullets
+        move.l  d0,-(sp)
+        moveq   #0,d1
+        move.w  d0,d1
+        divu.w  #12,d1
+        moveq   #0,d2
+        move.w  d1,d2                           ; its row …
+        swap    d1
+        and.l   #$FFFF,d1                       ; … and place in it
+        mulu.w  #4,d1
+        addq.l  #8,d1
+        mulu.w  #7,d2
+        add.l   #17,d2
+        moveq   #2,d3
+        moveq   #5,d4
+        moveq   #C_YELLOW,d5
+        rom     ROM_GFXFILL
+        move.l  (sp)+,d0
+        addq.w  #1,d0
+        bra.s   .bullet
+.bullets:
+        moveq   #0,d0                           ; your health: three squares
 .heart: move.l  d0,-(sp)
         move.l  #SW-38,d1
         mulu.w  #10,d0
@@ -2284,7 +2568,11 @@ title_text:
         moveq   #C_GREY,d3
         bsr     centred
         lea     txt_keys(pc),a0
-        move.l  #146,d2
+        move.l  #132,d2
+        moveq   #C_GREY,d3
+        bsr     centred
+        lea     txt_keys2(pc),a0
+        move.l  #144,d2
         moveq   #C_GREY,d3
         bsr     centred
         move.l  frame,d0                        ; blinking
@@ -2504,8 +2792,8 @@ random: move.l  seed,d0
 ; ════════════════════════════════════════════════════════════════════════
 
 ; joy = what is held (IN_…), joy_new = what was pressed this frame: the arrows or W, A, S and D, a controller's
-; d-pad or left stick, Space, Return or A (start), Esc or Back, F or the right mouse button or the right shoulder
-; (the torch)
+; d-pad, Space, Return or A (start), Esc or Back, F or the right mouse button or the right shoulder (the torch),
+; Space or the left mouse button or the right trigger (a shot); use_new: E or A pressed (a door)
 read_input:
         movem.l d0-d3/a0,-(sp)
         lea     INP,a0
@@ -2573,6 +2861,25 @@ read_input:
         beq.s   .notorch
 .torch: bset    #IN_TORCH,d0
 .notorch:
+        btst    #4,INP_KEYS+5(a0)               ; shooting: Space …
+        bne.s   .shoot
+        btst    #0,INP_MOUSE_BTN+1(a0)          ; … the left mouse button …
+        bne.s   .shoot
+        cmp.w   #12000,INP_PAD+PAD_RT(a0)       ; … the right trigger
+        blt.s   .noshoot
+.shoot: bset    #IN_SHOOT,d0
+.noshoot:
+        moveq   #0,d2                           ; using (a door): E or A
+        btst    #0,INP_KEYS+1(a0)               ; E ($08)
+        bne.s   .use
+        btst    #0,d1                           ; PAD_A
+        beq.s   .nouse
+.use:   moveq   #1,d2
+.nouse: move.b  use_held,d3
+        move.b  d2,use_held
+        not.b   d3
+        and.b   d2,d3
+        move.b  d3,use_new
         move.b  joy,d1
         move.b  d0,joy
         not.b   d1
@@ -2627,7 +2934,7 @@ init_sound:
         rts
 
 ; D0 = which: 0 a footstep, 1 a heartbeat, 2 the torch's click, 3 a thing taken, 4 hurt, 5 a creature seen near,
-; 6 locked, 7 out, 8 a door opening, 9 a door shut
+; 6 locked, 7 out, 8 a door opening, 9 a door shut, 10 a shot, 11 empty, 12 a creature hit, 13 a creature dead
 sfx:    movem.l d0-d1/a0-a2,-(sp)
         mulu.w  #SFX_SIZE,d0
         lea     sfx_table(pc),a2
@@ -2712,6 +3019,18 @@ sfx_table:
         dc.w    30,WAVE_NOISE
         dc.l    38<<16,-$8000,44<<16,220<<16
         dc.w    8,0                             ; a door shut
+        dc.w    31,WAVE_NOISE
+        dc.l    56<<16,-$30000,95<<16,300<<16
+        dc.w    6,0                             ; a shot
+        dc.w    26,WAVE_SQUARE
+        dc.l    100<<16,0,12<<16,12<<16
+        dc.w    1,0                             ; empty: a click
+        dc.w    29,WAVE_SAWTRI
+        dc.l    82<<16,-$14000,34<<16,260<<16
+        dc.w    10,0                            ; a creature hit
+        dc.w    29,WAVE_NOISE
+        dc.l    74<<16,-$A000,48<<16,700<<16
+        dc.w    30,0                            ; a creature dead
 
 ; ════════════════════════════════════════════════════════════════════════
 ; The house: change it and build (the letters are in the header)
@@ -2723,14 +3042,14 @@ map:    dc.b    "########################################",0
         dc.b    "#~~~K~~~~~~=....M...D,,,,,,B,,#::::::::#",0
         dc.b    "#~~~~~~~~~~D........=,,,,,,,,,#::::::::#",0
         dc.b    "#~~~~~~~~~~=........=,,,,,,,,,#:::M::::#",0
-        dc.b    "#~~~~~~~M~~=........=,,,,,,,,,#:::::*::#",0
+        dc.b    "#~~~~~~~M~~=.A......=,,,,,,,A,#:::::*::#",0
         dc.b    "#~~~~~~~~~~=........=,,,,,,,,,#::::*:::#",0
         dc.b    "#====.=========.=========.=====::::::::#",0
         dc.b    "#.........*....................###D#####",0
-        dc.b    "#.......**.............................#",0
+        dc.b    "#.......**..........A..................#",0
         dc.b    "#=====D===========D============.=======#",0
         dc.b    "#~~~~~~~~~~~~=,,,,,,,,,=...............#",0
-        dc.b    "#~~~~~~~~~~~~=,,,,M*,,,=...............#",0
+        dc.b    "#~~~~~~~~~~~~=,,,,M*,,,=............A..#",0
         dc.b    "#~~~~~~~~~~~~=,,*,,,,,,=...............#",0
         dc.b    "#~~~~~~~~M~~~=,,,*,,,,,=....#.....#....#",0
         dc.b    "#~~~~~~~~~~~~D,,,,,,,,,=...............#",0
@@ -2746,9 +3065,11 @@ map:    dc.b    "########################################",0
 
 txt_title:      dc.b    "D A R K   C O R N E R S",0
 txt_tagline:    dc.b    "Find the key. Get out. Keep your light on them.",0
-txt_keys:       dc.b    "Arrows/WASD move - mouse aims - F torch",0
+txt_keys:       dc.b    "WASD move - mouse aims - Space shoots",0
+txt_keys2:      dc.b    "E opens doors - F the torch",0
 txt_start:      dc.b    "Space to start",0
 txt_battery:    dc.b    "A battery",0
+txt_ammo:       dc.b    "Bullets",0
 txt_key:        dc.b    "A key. The way out is in the cellar.",0
 txt_locked:     dc.b    "Locked. The key is somewhere in the house.",0
 txt_hkey:       dc.b    "KEY",0
@@ -2809,7 +3130,15 @@ in_beam:        ds.w    1                       ; light_at: 1 if the torch's bea
 walking:        ds.w    1                       ; 1: you walked this frame
 stick_aim:      ds.w    1                       ; 1: the right stick aims the torch (kept where it was let go)
 keys_dir:       ds.b    1                       ; ≠ 0: the keyboard's arrows or W, A, S, D held
+use_held:       ds.b    1                       ; E or A held …
+use_new:        ds.b    1                       ; … and pressed this frame
         even
+ammo:           ds.w    1                       ; your bullets
+shot_t:         ds.w    1                       ; frames to the next shot
+muzzle_t:       ds.w    1                       ; frames left of a shot's flash
+tracer_t:       ds.w    1                       ; … and of its trace, to here on the screen:
+tracer_x:       ds.w    1
+tracer_y:       ds.w    1
 joy:            ds.b    1
 joy_new:        ds.b    1
 quad_colour:    ds.b    1

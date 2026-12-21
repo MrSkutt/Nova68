@@ -3,7 +3,8 @@
 #   palette.bin    256 colours, $AARRGGBB: 64 colours and three darker copies of them after (64 + c a little dark,
 #                  128 + c dark, 192 + c almost black), so that the game darkens a pixel by adding 64 to it
 #   floor.bin      the floor's tiles, 16 × 16 bytes each (FT_… in assets.i), all in the first 64 colours
-#   sprites.bin    the player with the torch, a creature (two frames), a battery, a key, the aim's cross
+#   sprites.bin    the player with the torch, a creature (two frames), a battery, a key, a box of bullets, the
+#                  aim's cross
 #   sine.bin       1024 + 256 words, sin × 16384 (a turn is 1024; the cosine 256 words on)
 #   atan.bin       257 words: atan(i / 256) in 65536ths of a turn
 #   rays.bin       for each of 256 directions, 8 bytes: how far a ray goes for 16 pixels across (x.w) and down (y.w),
@@ -215,6 +216,15 @@ def key():
     k[4][9] = k[5][9] = k[4][11] = k[5][11] = C('key2')
     return k
 
+def ammo():
+    b = blank(12, 9)
+    for y in range(1, 9):
+        for x in range(0, 12): b[y][x] = C('batdark') if y in (1, 8) or x in (0, 11) else C('bat')
+    for x in (2, 5, 8):                                         # the bullets' brass tips over its edge
+        b[0][x + 1] = C('key'); b[1][x + 1] = C('key2')
+    for x in range(2, 10): b[4][x] = C('batcap')                # a stripe on its lid
+    return b
+
 def aim():
     a = blank(7, 7)
     for i in range(7):
@@ -222,7 +232,7 @@ def aim():
     return a
 
 SPRITES = [('S_PLAYER', player()), ('S_CREATURE_0', creature(0)), ('S_CREATURE_1', creature(1)),
-           ('S_BATTERY', battery()), ('S_KEY', key()), ('S_AIM', aim())]
+           ('S_BATTERY', battery()), ('S_KEY', key()), ('S_AMMO', ammo()), ('S_AIM', aim())]
 sprite_bytes, offsets = b'', {}
 for name, img in SPRITES:
     offsets[name] = (len(sprite_bytes), len(img[0]), len(img))

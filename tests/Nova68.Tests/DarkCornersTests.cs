@@ -10,7 +10,7 @@ public class DarkCornersTests
 {
     // its variables (offsets in its BSS)
     private const uint Frame = 0, Px = 16, Py = 20, Pdir = 24, State = 40, Battery = 42, TorchOn = 44, Health = 50,
-        HasKey = 56, Creatures = 306, CrSize = 24, Grid = 6936;
+        HasKey = 56, Ammo = 94, Creatures = 320, CrSize = 24, Grid = 6950;
     private const int Play = 1, Out = 3;
     private const int Cell = 16, PadX = 12, PadY = 11;
 
@@ -168,7 +168,7 @@ public class DarkCornersTests
     }
 
     [Fact]
-    public void A_door_opens_as_you_walk_into_it_and_Space_facing_it_shuts_it()
+    public void A_door_opens_as_you_walk_into_it_and_E_facing_it_shuts_it()
     {
         using var g = new Game();
         g.Tap(0x2C);
@@ -180,11 +180,11 @@ public class DarkCornersTests
         g.Frames(30);
         g.M.Input.KeyUp(0x50);
         Assert.Equal(9, Door());                                     // open: the doorway (FT_DOORWAY)
-        g.Put(24, 22, 32768);                                        // before it, facing it: Space shuts it
+        g.Put(24, 22, 32768);                                        // before it, facing it: E shuts it
         g.Frames(2);
-        g.Tap(0x2C);
+        g.Tap(0x08);
         Assert.Equal(0x82, Door());
-        g.Tap(0x2C);                                                 // and opens it again
+        g.Tap(0x08);                                                 // and opens it again
         Assert.Equal(9, Door());
     }
 
@@ -206,5 +206,35 @@ public class DarkCornersTests
                 if (shades.Count > 1) mixed++;
             }
         Assert.True(mixed > 100, $"{mixed} cells mixed");
+    }
+
+    [Fact]
+    public void Two_shots_kill_a_creature_in_the_line_of_the_torch_and_boxes_of_bullets_lie_about()
+    {
+        using var g = new Game();
+        g.Tap(0x2C);
+        Assert.Equal(6, g.S(Ammo));
+        g.Put(19, 3, 32768);                                         // the study's creature three cells to your left,
+        g.Frames(2);                                                 // the torch on it (it stands)
+        int Hp() => g.S(Creatures + 22);
+        int On() => g.S(Creatures + 10);
+        Assert.Equal(2, Hp());
+        g.Tap(0x2C);                                                 // a shot
+        Assert.Equal(5, g.S(Ammo));
+        Assert.Equal(1, Hp());
+        g.Frames(20);
+        g.Tap(0x2C);                                                 // the second: dead
+        Assert.Equal(4, g.S(Ammo));
+        Assert.Equal(0, On());
+        g.Frames(20);
+        g.Tap(0x2C);                                                 // nothing there: a shot gone into the wall
+        Assert.Equal(3, g.S(Ammo));
+        g.Put(13, 6, 0);                                             // the study's box of bullets
+        g.Frames(3);
+        Assert.Equal(9, g.S(Ammo));
+        g.SetS(Ammo, 0);                                             // none left: a click, nothing more
+        g.Frames(20);
+        g.Tap(0x2C);
+        Assert.Equal(0, g.S(Ammo));
     }
 }

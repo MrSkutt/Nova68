@@ -26,7 +26,10 @@ S_BATTERY_H       equ     7
 S_KEY             equ     852
 S_KEY_W           equ     12
 S_KEY_H           equ     7
-S_AIM             equ     936
+S_AMMO            equ     936
+S_AMMO_W          equ     12
+S_AMMO_H          equ     9
+S_AIM             equ     1044
 S_AIM_W           equ     7
 S_AIM_H           equ     7
 
