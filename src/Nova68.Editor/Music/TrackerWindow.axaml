@@ -52,6 +52,8 @@
                 <MenuItem Header="_Clone" Click="InstClone_OnClick"/>
                 <MenuItem Header="New Kit from a _Folder of Samples…" Click="InstKitFromFolder_OnClick"
                           ToolTip.Tip="A folder's WAV files (and its folders', as a sample library's kinds of drum) as a drum kit: each on the pad its name says (a kick on 1, a snare on 3, a closed hat on 7 …), 16 at the most"/>
+                <MenuItem Header="New Kit from a _Maschine Kit…" Click="InstKitFromMaschine_OnClick"
+                          ToolTip.Tip="A Maschine kit (.mxgrp, in an expansion's Groups/Kits) as a drum kit: its 16 pads in their order, each its sample (Maschine's own drum synths played by the 808 kit's sounds of their kind)"/>
                 <MenuItem Header="New _Drum Kit" Click="InstNewKit_OnClick"
                           ToolTip.Tip="An instrument of up to 16 sounds, a note of it choosing one (C-2 the first) as a drum machine's pads: the library's Kits has ready-made ones"/>
                 <MenuItem Header="_Delete" Click="InstDelete_OnClick"/>

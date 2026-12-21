@@ -341,6 +341,56 @@ public partial class TrackerWindow
                   "(copied beside the song when it is saved)");
     }
 
+    // Instrument → New Kit from a Maschine Kit…: a Maschine kit's pads (.mxgrp, an expansion's Groups/Kits) as a kit,
+    // in their order, each playing its sample from the expansion's Samples folder
+    private async void InstKitFromMaschine_OnClick(object? sender, RoutedEventArgs e)
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "A Maschine Kit",
+            SuggestedStartLocation = await Workspace.StartFolderAsync(StorageProvider, WorkspaceFolder.Sound, "Samples"),
+            FileTypeFilter = [new FilePickerFileType("Maschine kits") { Patterns = ["*" + MaschineKits.Extension] }],
+        });
+        if (files.Count > 0 && files[0].TryGetLocalPath() is { } path) MakeMaschineKit(path);
+    }
+
+    /// <summary>A kit of a Maschine kit's pads, added to the song (as Instrument → New Kit from a Maschine Kit…).</summary>
+    public void MakeMaschineKit(string path)
+    {
+        List<MaschineKits.Pad> pads;
+        bool whole;
+        try
+        {
+            pads = MaschineKits.Read(path, out whole);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SetStatus($"{Path.GetFileName(path)}: {ex.Message}");
+            return;
+        }
+        if (!pads.Any(p => p.Sample is not null || p.Synth))
+        {
+            SetStatus($"{Path.GetFileName(path)}: no pads found in it (not a Maschine kit, or one of another kind)");
+            return;
+        }
+        List<TrackerKitSound>? ready = null;
+        try
+        {
+            ready = InstrumentLibrary.Load(Path.Combine(InstrumentLibrary.Folder, "Kits", "808 Style.amosinst")).Kit;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { }
+        var (sounds, standIns, silent) = MaschineKits.Sounds(pads, ready);
+        var kit = InstrumentLibrary.Copy(sounds[0].Sound);
+        kit.Name = Path.GetFileNameWithoutExtension(path);
+        kit.Kit = sounds;
+        _kitSound = 0;
+        AddInstrument(kit);
+        var said = whole ? $"The kit {kit.Name}: its pads as in Maschine" : $"The kit {kit.Name}: its samples in their order (its pads could not all be read)";
+        if (standIns.Count > 0) said += $"; Maschine's drum synths played by the 808 kit's: {string.Join(", ", standIns)}";
+        if (silent.Count > 0) said += $"; silent: {string.Join(", ", silent)}";
+        SetStatus(said + " (the samples copied beside the song when it is saved)");
+    }
+
     // A kit chosen: the octave 2, so that the note keys play its pads (Z the first, C-2)
     private void KitOctave()
     {
