@@ -35,6 +35,11 @@
 ; about. F (or the right mouse button, or the right shoulder button) turns the torch off and on, E (or A) opens
 ; a door or shuts it. Space starts, Esc goes back to the title.
 ;
+; ← → ← → ↑ ↑ ↓ on the title opens the operator's menu, as an arcade machine's: the creatures' speed, the shots
+; that kill one, the bullets, your lives, the battery, the torch's reach, the darkness, whether the creatures
+; stand still in the light, how near they sense you, the heartbeat, the hum, invincible, a sound test; kept in
+; darkcorners.cfg beside the game.
+;
 ; Build:  python3 tools/assets/examples/asm/darkcorners/make_assets.py   (the graphics and tables, already made)
 ;         rmac -p -m68040 -i../../../../sdk -o darkcorners.n68 darkcorners.s
 
@@ -125,6 +130,25 @@ IN_ESC          equ     5
 IN_TORCH        equ     6
 IN_SHOOT        equ     7
 
+; the operator's settings (the secret menu: ← → ← → ↑ ↑ ↓ on the title), a byte each, kept in darkcorners.cfg
+OPT_SPEED       equ     0               ; the creatures' speed: 50 + 25 · n %
+OPT_SHOTS       equ     1               ; shots a creature takes: n + 1
+OPT_AMMO        equ     2               ; bullets you start with: 6 · n
+OPT_BOX         equ     3               ; bullets in a box: 3 + 3 · n
+OPT_HEALTH      equ     4               ; your lives: n + 1
+OPT_DRAIN       equ     5               ; the battery: never runs down, slowly, as it comes, fast
+OPT_BEAM        equ     6               ; the torch's reach: 60 + 20 · n %
+OPT_DARK        equ     7               ; the darkness: dim, dark, black
+OPT_FREEZE      equ     8               ; 1: the creatures stand still in the beam (0: they do not)
+OPT_HUNT        equ     9               ; how near they know you are there: 6 + 4 · n cells
+OPT_HEART       equ     10              ; 1: your heart heard
+OPT_HUM         equ     11              ; 1: the house's hum
+OPT_GOD         equ     12              ; 1: nothing hurts you
+OPT_SOUND       equ     13              ; the sound test's sound
+OPTS            equ     16
+OPTS_MAGIC      equ     $44434F31       ; "DCO1"
+SERVICE_LINES   equ     8               ; the menu's lines shown at once
+
 ; the sounds' voices
 V_DRONE         equ     0               ; a low hum under it all …
 V_DRONE2        equ     1               ; … and a second, breathing
@@ -136,6 +160,7 @@ start:  lea     VID,a5
         move.l  #screen1,VID_BITMAP(a5)
         move.w  #VID_CTRL_BITMAP,VID_CTRL(a5)
         clr.l   VID_BACKDROP(a5)
+        bsr     load_options
         bsr     set_palette
         move.l  #screen2,back                   ; drawn into while screen1 is shown
         bsr     clear_sprites
@@ -153,6 +178,9 @@ start:  lea     VID,a5
 title:  move.w  #ST_TITLE,state
         bsr     new_game
 .loop:  bsr     show
+        move.b  joy_new,d0                      ; the operator's code (← → ← → ↑ ↑ ↓): the secret menu
+        bsr     code_step
+        bne     service
         add.w   #170,pdir                       ; the torch sweeps round by itself
         bsr     creatures
         bsr     render
@@ -201,12 +229,25 @@ ended:  clr.w   hurt_t
 new_game:
         bsr     parse_map
         bsr     draw_floor                      ; (the blood of the last one gone, its doors shut)
-        move.w  #AMMO_START,ammo
+        bsr     ambience
+        moveq   #0,d0                           ; the bullets, your lives, how near the creatures know you
+        move.b  opts+OPT_AMMO,d0
+        mulu.w  #6,d0
+        move.w  d0,ammo
+        moveq   #0,d0
+        move.b  opts+OPT_HEALTH,d0
+        addq.w  #1,d0
+        move.w  d0,lives
+        moveq   #0,d0
+        move.b  opts+OPT_HUNT,d0
+        lsl.w   #2,d0
+        addq.w  #6,d0
+        move.w  d0,hunt_cells
         clr.w   shot_t
         clr.w   muzzle_t
         clr.w   tracer_t
         move.w  #1000,battery
-        move.w  #3,health
+        move.w  lives,health
         move.w  #1,torch_on
         move.w  #DRAIN,drain_t
         clr.w   has_key
@@ -324,7 +365,10 @@ parse_map:
         move.l  d3,CR_Y(a3)
         move.w  #1,CR_ON(a3)
         move.w  #3,CR_LEVEL(a3)
-        move.w  #CR_SHOTS,CR_HP(a3)
+        moveq   #0,d3                           ; (as many shots as the operator says)
+        move.b  opts+OPT_SHOTS,d3
+        addq.w  #1,d3
+        move.w  d3,CR_HP(a3)
         lea     CR_SIZE(a3),a3
         bra.s   .next
 .notcr: cmp.b   #3,d2
@@ -558,8 +602,8 @@ build_flow:
         move.w  (a2,d2.w*2),d0                  ; the next cell …
         addq.w  #1,d2
         move.w  (a0,d0.w*2),d4
-        cmp.w   #HUNT_CELLS+1,d4                ; (no farther than the creatures hunt)
-        bhs.s   .take
+        cmp.w   hunt_cells,d4                   ; (no farther than the creatures hunt)
+        bhi.s   .take
         addq.w  #1,d4                           ; … its neighbours one farther
         move.w  d0,d5
         subq.w  #1,d5
@@ -781,7 +825,16 @@ make_cone:
         mulu.w  #170,d7
         divu.w  #1000,d7
         add.w   #40,d7
-        and.w   #$FFF8,d7
+        moveq   #0,d0                           ; (the operator's reach: 60 – 140 %)
+        move.b  opts+OPT_BEAM,d0
+        mulu.w  #20,d0
+        add.w   #60,d0
+        mulu.w  d0,d7
+        divu.w  #100,d7
+        cmp.w   #250,d7
+        bls.s   .reach
+        move.w  #250,d7
+.reach: and.w   #$FFF8,d7
 .length:
         tst.w   muzzle_t                        ; (a shot's flash: another table)
         beq.s   .noflash
@@ -1784,7 +1837,7 @@ fits:   movem.l d0-d1/d5-d6/a1,-(sp)
 
 ; The torch: F (or the right mouse button, the right shoulder) turns it off and on; on, it uses its battery, and
 ; low it flickers
-torch:  movem.l d0,-(sp)
+torch:  movem.l d0/a0,-(sp)
         btst    #IN_TORCH,joy_new
         beq.s   .on
         eor.w   #1,torch_on
@@ -1795,9 +1848,14 @@ torch:  movem.l d0,-(sp)
         beq.s   .done
         tst.w   battery
         beq.s   .done
+        moveq   #0,d0                           ; (the operator's: never, slowly, as it comes, fast)
+        move.b  opts+OPT_DRAIN,d0
+        beq.s   .low
         subq.w  #1,drain_t
         bgt.s   .low
-        move.w  #DRAIN,drain_t
+        lea     drains(pc),a0
+        move.b  (a0,d0.w),d0
+        move.w  d0,drain_t
         subq.w  #1,battery
 .low:   cmp.w   #LOW,battery
         bhs.s   .done
@@ -1807,7 +1865,7 @@ torch:  movem.l d0,-(sp)
         cmp.w   #LOW+20,d0
         bhs.s   .done
         move.w  #1,flicker
-.done:  movem.l (sp)+,d0
+.done:  movem.l (sp)+,d0/a0
         rts
 
 ; A shot (Space, the left mouse button, the right trigger), the way the torch points, if there is a bullet: the
@@ -2018,6 +2076,9 @@ draw_tracer:
 .done:  movem.l (sp)+,d0-d7/a0
         rts
 
+drains: dc.b    0,DRAIN*2,DRAIN,DRAIN/2         ; frames a thousandth of the battery lasts
+        even
+
 ; The creatures: in the light (bright or dim, and seen) each stands still; in the dark it hunts you down the way
 ; round the walls (flow) when it is near enough, else wanders; one that touches you hurts you and backs off
 creatures:
@@ -2037,7 +2098,9 @@ creatures:
         move.l  d1,d5
         bsr     light_at
         move.w  d0,CR_LEVEL(a2)
-        tst.w   in_beam                         ; in the torch's beam: still
+        tst.b   opts+OPT_FREEZE                 ; in the torch's beam: still (if the operator lets it)
+        beq.s   .dark
+        tst.w   in_beam
         beq.s   .dark
         cmp.w   #ST_PLAY,state                  ; seen near for the first time: its scream
         bne.s   .lit
@@ -2064,21 +2127,24 @@ creatures:
         bgt.s   .back
         clr.w   CR_BACK(a2)
 .back:  move.w  #CR_WANDER,d6
+        bsr     pace
         bsr     uphill
         bra     .towards
 .forward:
         cmp.w   #ST_PLAY,state
         bne.s   .wander
         move.w  (a0,d1.w*2),d0
-        cmp.w   #HUNT_CELLS,d0
+        cmp.w   hunt_cells,d0
         bhs.s   .wander
         tst.w   d0                              ; in your cell: straight at you
         bne.s   .down
         move.l  px,d2
         move.l  py,d3
         move.w  #CR_SPEED,d6
+        bsr     pace
         bra.s   .towards
 .down:  move.w  #CR_SPEED,d6                    ; hunting: down the way to you
+        bsr     pace
         bsr     downhill
         bra.s   .towards
 .wander:
@@ -2090,12 +2156,14 @@ creatures:
         and.w   #63,d0
         add.w   #50,d0
         move.w  d0,CR_T(a2)
-.same:  move.w  CR_DIR(a2),d0
+.same:  move.w  #CR_WANDER,d6
+        bsr     pace
+        move.w  CR_DIR(a2),d0
         bsr     sincos
-        muls.w  #CR_WANDER,d1
+        muls.w  d6,d1
         asr.l   #8,d1
         asr.l   #6,d1
-        muls.w  #CR_WANDER,d2
+        muls.w  d6,d2
         asr.l   #8,d2
         asr.l   #6,d2
         move.l  d1,d0
@@ -2142,6 +2210,8 @@ creatures:
         bne.s   .next
         tst.w   hurt_t
         bne.s   .next
+        tst.b   opts+OPT_GOD                    ; (nothing hurts you: the operator's)
+        bne.s   .next
         move.l  CR_X(a2),d0
         sub.l   px,d0
         asr.l   #8,d0
@@ -2166,6 +2236,17 @@ creatures:
 .next:  lea     CR_SIZE(a2),a2
         dbf     d7,.each
         movem.l (sp)+,d0-d7/a0-a2
+        rts
+
+; D6 = a creature's speed → D6 as the operator's 50 – 200 %
+pace:   movem.l d0,-(sp)
+        moveq   #0,d0
+        move.b  opts+OPT_SPEED,d0
+        mulu.w  #25,d0
+        add.w   #50,d0
+        mulu.w  d0,d6
+        divu.w  #100,d6
+        movem.l (sp)+,d0
         rts
 
 ; D1 = a creature's cell, A0 = flow → D2, D3 = the middle (1/256 pixels) of the neighbour nearest you
@@ -2252,7 +2333,11 @@ things: movem.l d0-d3/a0-a1,-(sp)
         move.w  #1,has_key
         lea     txt_key(pc),a1
         bra.s   .say
-.ammo:  add.w   #AMMO_BOX,ammo
+.ammo:  moveq   #0,d2                           ; (as many as the operator puts in a box)
+        move.b  opts+OPT_BOX,d2
+        mulu.w  #3,d2
+        addq.w  #3,d2
+        add.w   d2,ammo
         cmp.w   #AMMO_MAX,ammo
         bls.s   .boxed
         move.w  #AMMO_MAX,ammo
@@ -2318,6 +2403,8 @@ heartbeat:
         mulu.w  #6,d2                           ; the next beat: sooner the nearer
         add.w   #16,d2
         move.w  d2,beat_t
+        tst.b   opts+OPT_HEART
+        beq.s   .done
         moveq   #1,d0
         bsr     sfx
         bra.s   .done
@@ -2480,6 +2567,10 @@ hud:    movem.l d0-d5/a0,-(sp)
         bhs.s   .bright
         moveq   #C_RED,d5
 .bright:
+        tst.b   opts+OPT_DRAIN                  ; (never runs down: green)
+        bne.s   .drains
+        moveq   #C_GREEN,d5
+.drains:
         tst.w   torch_on
         bne.s   .fill
         moveq   #C_GREY,d5
@@ -2510,9 +2601,11 @@ hud:    movem.l d0-d5/a0,-(sp)
 .bullets:
         moveq   #0,d0                           ; your health: three squares
 .heart: move.l  d0,-(sp)
-        move.l  #SW-38,d1
-        mulu.w  #10,d0
-        add.l   d0,d1
+        move.l  #SW-8,d1                        ; (from the right: the last at its edge)
+        move.w  lives,d2
+        sub.w   d0,d2
+        mulu.w  #10,d2
+        sub.l   d2,d1
         move.l  #7,d2
         move.l  #7,d3
         move.l  #7,d4
@@ -2524,7 +2617,7 @@ hud:    movem.l d0-d5/a0,-(sp)
 .lost:  rom     ROM_GFXFILL
         move.l  (sp)+,d0
         addq.w  #1,d0
-        cmp.w   #3,d0
+        cmp.w   lives,d0
         blo.s   .heart
         tst.w   has_key                         ; the key
         beq.s   .nokey
@@ -2668,7 +2761,7 @@ red_flash:
         subq.w  #1,flash_t
         move.w  flash_t,d4                      ; D4: how much red, fading
         lsl.w   #3,d4
-        lea     palette,a0
+        lea     pal_now,a0
         lea     VID+VID_PALETTE,a1
         move.w  #255,d3
 .col:   move.l  (a0)+,d0
@@ -2687,15 +2780,47 @@ red_flash:
 .done:  movem.l (sp)+,d0-d4/a0-a1
         rts
 
+; The palette (pal_now) as made, its darkest copy (192 on) as dark as the operator says: dim, dark, black
 set_palette:
-        movem.l d0/a0-a1,-(sp)
+        movem.l d0-d5/a0-a2,-(sp)
         lea     palette,a0
+        lea     pal_now,a1
+        move.w  #255,d0
+.copy:  move.l  (a0)+,(a1)+
+        dbf     d0,.copy
+        moveq   #0,d4                           ; D4: how bright the darkest is, %
+        move.b  opts+OPT_DARK,d4
+        move.b  darkness(pc,d4.w),d4
+        lea     palette,a0                      ; each of the 64 colours …
+        lea     pal_now+(192*4),a1
+        moveq   #63,d5
+.dark:  move.l  (a0)+,d0
+        moveq   #2,d3                           ; … its blue, green and red that bright
+        moveq   #0,d2
+.chan:  move.l  d0,d1
+        and.l   #$FF,d1
+        mulu.w  d4,d1
+        divu.w  #100,d1
+        and.l   #$FF,d1
+        ror.l   #8,d2
+        or.l    d1,d2
+        lsr.l   #8,d0
+        dbf     d3,.chan
+        ror.l   #8,d2
+        or.l    #$FF000000,d2
+        move.l  d2,(a1)+
+        dbf     d5,.dark
+        clr.l   pal_now+(192*4)                 ; (0 see-through in sprites: the void's)
+        lea     pal_now,a0
         lea     VID+VID_PALETTE,a1
         move.w  #255,d0
 .pal:   move.l  (a0)+,(a1)+
         dbf     d0,.pal
-        movem.l (sp)+,d0/a0-a1
+        movem.l (sp)+,d0-d5/a0-a2
         rts
+darkness:
+        dc.b    14,7,0                          ; dim, dark, black: the darkest's brightness, %
+        even
 
 clear_sprites:
         movem.l d0/a0,-(sp)
@@ -2717,6 +2842,310 @@ clear_sprites:
         dbf     d0,.shadow
         movem.l (sp)+,d0/a0
         rts
+
+; ════════════════════════════════════════════════════════════════════════
+; The operator's menu, as an arcade machine's: ← → ← → ↑ ↑ ↓ on the title. Up and Down choose a setting, Left
+; and Right change it, Space does what a line says (the sound test plays its sound); Esc, or EXIT, back
+; ════════════════════════════════════════════════════════════════════════
+
+; D0 = the keys pressed this frame (joy_new) → Z clear: the code has just been keyed (its last arrow)
+code_step:
+        movem.l d0-d2/a0-a1,-(sp)
+        and.b   #(1<<IN_LEFT)|(1<<IN_RIGHT)|(1<<IN_UP)|(1<<IN_DOWN),d0
+        beq.s   .none
+        moveq   #1,d1                           ; 1 left, 2 right, 3 up, 4 down
+        btst    #IN_LEFT,d0
+        bne.s   .key
+        moveq   #2,d1
+        btst    #IN_RIGHT,d0
+        bne.s   .key
+        moveq   #3,d1
+        btst    #IN_UP,d0
+        bne.s   .key
+        moveq   #4,d1
+.key:   lea     code_keys,a0                    ; the last CODE_LEN, the newest last
+        moveq   #CODE_LEN-2,d2
+.shift: move.b  1(a0),(a0)+
+        dbf     d2,.shift
+        move.b  d1,(a0)
+        lea     code_keys,a0
+        lea     the_code(pc),a1
+        moveq   #CODE_LEN-1,d2
+.same:  cmpm.b  (a0)+,(a1)+
+        dbne    d2,.same
+        bne.s   .none
+        lea     code_keys,a0                    ; (keyed: from nothing again)
+        moveq   #CODE_LEN-1,d2
+.clear: clr.b   (a0)+
+        dbf     d2,.clear
+        movem.l (sp)+,d0-d2/a0-a1
+        andi.b  #$FB,ccr
+        rts
+.none:  movem.l (sp)+,d0-d2/a0-a1
+        ori.b   #4,ccr
+        rts
+CODE_LEN        equ     7
+the_code:
+        dc.b    1,2,1,2,3,3,4                   ; ← → ← → ↑ ↑ ↓
+        even
+
+service:
+        moveq   #3,d0
+        bsr     sfx
+        clr.w   svc_sel
+        clr.w   svc_top
+        clr.w   svc_flash
+.loop:  bsr     show
+        add.w   #120,pdir                       ; (the house behind it, the torch sweeping, no sprites
+        bsr     creatures                       ; over the menu)
+        bsr     render
+        lea     spr_shadow,a0
+        move.w  #((NSPR*VID_SPRITE_SIZE)/4)-1,d0
+.nospr: clr.l   (a0)+
+        dbf     d0,.nospr
+        tst.w   svc_flash
+        beq.s   .still
+        subq.w  #1,svc_flash
+.still: move.b  joy_new,d5
+        btst    #IN_ESC,d5
+        bne     .leave
+        move.w  svc_sel,d6
+        btst    #IN_UP,d5
+        beq.s   .noup
+        subq.w  #1,d6
+        bpl.s   .noup
+        moveq   #0,d6
+.noup:  btst    #IN_DOWN,d5
+        beq.s   .nodown
+        addq.w  #1,d6
+        cmp.w   #SVC_ITEMS,d6
+        blo.s   .nodown
+        move.w  #SVC_ITEMS-1,d6
+.nodown:
+        move.w  d6,svc_sel
+        move.w  svc_top,d0                      ; the lines shown: the one chosen among them
+        cmp.w   d0,d6
+        bhs.s   .below
+        move.w  d6,svc_top
+.below: move.w  d6,d0
+        sub.w   #SERVICE_LINES-1,d0
+        cmp.w   svc_top,d0
+        ble.s   .shown
+        move.w  d0,svc_top
+.shown: lea     svc_items,a2
+        move.w  d6,d0
+        lsl.w   #4,d0
+        add.w   d0,a2                           ; A2: its line
+        moveq   #0,d1
+        btst    #IN_LEFT,d5
+        beq.s   .noleft
+        moveq   #-1,d1
+.noleft:
+        btst    #IN_RIGHT,d5
+        beq.s   .noright
+        moveq   #1,d1
+.noright:
+        tst.w   d1
+        beq.s   .unchanged
+        bsr     svc_change
+.unchanged:
+        btst    #IN_FIRE,d5
+        beq.s   .text
+        cmp.b   #MK_ACTION,MI_KIND(a2)
+        bne.s   .test
+        move.l  MI_NAMES(a2),d0                 ; a deed: its routine (0: EXIT)
+        beq.s   .leave
+        move.l  d0,a0
+        jsr     (a0)
+        move.w  #60,svc_flash
+        moveq   #3,d0
+        bsr     sfx
+        bra.s   .text
+.test:  cmp.b   #OPT_SOUND,MI_OPT(a2)           ; the sound test: its sound
+        bne.s   .text
+        moveq   #0,d0
+        move.b  opts+OPT_SOUND,d0
+        bsr     sfx
+.text:  bsr     service_text
+        bra     .loop
+.leave: bsr     save_options
+        bra     title
+
+; D1 = ±1, A2 = a line: its setting one on or back, within its values; the darkness and the hum at once
+svc_change:
+        movem.l d0-d2/a0,-(sp)
+        cmp.b   #MK_ACTION,MI_KIND(a2)
+        beq.s   .done
+        lea     opts,a0
+        moveq   #0,d0
+        move.b  MI_OPT(a2),d0
+        move.b  (a0,d0.w),d2
+        ext.w   d2
+        add.w   d1,d2
+        bmi.s   .done
+        cmp.w   MI_COUNT(a2),d2
+        bhs.s   .done
+        move.b  d2,(a0,d0.w)
+        moveq   #2,d0
+        bsr     sfx
+        bsr     set_palette
+        bsr     ambience
+        move.w  #-1,cone_b
+.done:  movem.l (sp)+,d0-d2/a0
+        rts
+
+; The menu over the house: its lines from the top one shown, each its name and its value (the one chosen in
+; yellow, with >), a deed's DONE a moment once done
+service_text:
+        movem.l d0-d7/a0-a2,-(sp)
+        move.l  #16,d1
+        move.l  #4,d2
+        move.l  #SW-32,d3
+        move.l  #SH-8,d4
+        moveq   #C_INK,d5
+        rom     ROM_GFXFILL
+        moveq   #C_GREY,d5
+        rom     ROM_GFXFRAME
+        lea     txt_service(pc),a0
+        move.l  #9,d2
+        moveq   #C_BLOOD_T,d3
+        bsr     centred
+        moveq   #0,d6                           ; D6: the line on the screen
+.line:  move.w  svc_top,d7
+        add.w   d6,d7                           ; D7: the line of the menu
+        cmp.w   #SVC_ITEMS,d7
+        bhs     .lines
+        lea     svc_items,a2
+        move.w  d7,d0
+        lsl.w   #4,d0
+        add.w   d0,a2
+        moveq   #C_WHITE,d3                     ; (the one chosen: > and yellow)
+        lea     line_buf,a1
+        move.b  #' ',(a1)
+        cmp.w   svc_sel,d7
+        bne.s   .mark
+        move.b  #'>',(a1)
+        moveq   #C_YELLOW,d3
+.mark:  addq.l  #1,a1
+        move.l  MI_LABEL(a2),a0
+        bsr     copy
+        clr.b   (a1)
+        move.w  d6,d2
+        mulu.w  #15,d2
+        add.l   #28,d2                          ; D2: its top
+        lea     line_buf,a0
+        move.l  #26,d1
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        lea     line_buf,a1                     ; its value, to the right
+        bsr     svc_value
+        clr.b   (a1)
+        cmp.l   #line_buf,a1
+        beq.s   .next
+        lea     line_buf,a0
+        moveq   #0,d1
+        rom     ROM_GFXTEXTW
+        move.l  #SW-26,d1
+        sub.l   d0,d1
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+.next:  addq.w  #1,d6
+        cmp.w   #SERVICE_LINES,d6
+        blo     .line
+.lines: lea     txt_svc_keys(pc),a0
+        move.l  #SH-24,d2
+        moveq   #C_GREY,d3
+        bsr     centred
+        movem.l (sp)+,d0-d7/a0-a2
+        rts
+
+; A2 = a line, D7 = its number → A1: its value (a deed: DONE a moment after it is done, else nothing)
+svc_value:
+        movem.l d0-d2/a0,-(sp)
+        moveq   #0,d0
+        move.b  MI_KIND(a2),d0
+        cmp.w   #MK_ACTION,d0
+        bne.s   .set
+        tst.w   svc_flash
+        beq.s   .done
+        cmp.w   svc_sel,d7
+        bne.s   .done
+        lea     txt_done(pc),a0
+        bsr     copy
+        bra.s   .done
+.set:   lea     opts,a0
+        moveq   #0,d1
+        move.b  MI_OPT(a2),d1
+        moveq   #0,d2
+        move.b  (a0,d1.w),d2                    ; D2: its value
+        cmp.w   #MK_NAMES,d0
+        beq.s   .name
+        move.w  MI_STEP(a2),d1                  ; a number or a percentage: base + step · value
+        mulu.w  d2,d1
+        add.w   MI_BASE(a2),d1
+        move.w  d1,d0
+        bsr     number
+        cmp.b   #MK_PERCENT,MI_KIND(a2)
+        bne.s   .done
+        move.b  #'%',(a1)+
+        bra.s   .done
+.name:  move.l  MI_NAMES(a2),a0
+        lsl.w   #2,d2
+        move.l  (a0,d2.w),a0
+        bsr     copy
+.done:  movem.l (sp)+,d0-d2/a0
+        rts
+
+; The settings as they came
+svc_factory:
+        movem.l d0/a0-a1,-(sp)
+        lea     opts_default(pc),a0
+        lea     opts,a1
+        moveq   #OPTS-1,d0
+.copy:  move.b  (a0)+,(a1)+
+        dbf     d0,.copy
+        bsr     set_palette
+        bsr     ambience
+        move.w  #-1,cone_b
+        movem.l (sp)+,d0/a0-a1
+        rts
+
+; The settings from darkcorners.cfg (none, or not settings: as they came)
+load_options:
+        movem.l d0-d1/a0-a1,-(sp)
+        lea     cfg_name(pc),a0
+        lea     opts_file,a1
+        moveq   #4+OPTS,d1
+        rom     ROM_LOAD
+        cmp.l   #4+OPTS,d0
+        bne.s   .new
+        cmp.l   #OPTS_MAGIC,opts_file
+        beq.s   .done
+.new:   bsr     svc_factory
+.done:  movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+save_options:
+        movem.l d0-d2/a0,-(sp)
+        move.l  #OPTS_MAGIC,opts_file
+        lea     cfg_name(pc),a0
+        moveq   #MODE_WRITE,d1
+        rom     ROM_OPEN
+        tst.l   d0
+        bmi.s   .done
+        move.l  d0,d1
+        lea     opts_file,a0
+        moveq   #4+OPTS,d2
+        rom     ROM_WRITE
+        rom     ROM_CLOSE
+.done:  movem.l (sp)+,d0-d2/a0
+        rts
+
+opts_default:
+        dc.b    2,1,1,1,2,2,2,1,1,3,1,1,0,0,0,0 ; 100 %, 2 shots, 6 bullets, 6 a box, 3 lives, the battery as it
+                                                ; comes, 100 %, dark, still in the beam, 18 cells, the heart,
+                                                ; the hum, hurt, sound 0
+        even
 
 ; ════════════════════════════════════════════════════════════════════════
 ; Maths
@@ -2933,6 +3362,21 @@ init_sound:
         movem.l (sp)+,d0/a0
         rts
 
+; The house's hum heard, or not (the operator's)
+ambience:
+        movem.l d0,-(sp)
+        moveq   #0,d0
+        tst.b   opts+OPT_HUM
+        beq.s   .set
+        moveq   #11,d0
+.set:   swap    d0
+        move.l  d0,AUD+(V_DRONE*AUD_VOICE)+AUD_VOLUME
+        lsr.l   #1,d0
+        and.l   #$FFFF0000,d0
+        move.l  d0,AUD+(V_DRONE2*AUD_VOICE)+AUD_VOLUME
+        movem.l (sp)+,d0
+        rts
+
 ; D0 = which: 0 a footstep, 1 a heartbeat, 2 the torch's click, 3 a thing taken, 4 hurt, 5 a creature seen near,
 ; 6 locked, 7 out, 8 a door opening, 9 a door shut, 10 a shot, 11 empty, 12 a creature hit, 13 a creature dead
 sfx:    movem.l d0-d1/a0-a2,-(sp)
@@ -3077,6 +3521,122 @@ txt_dead:       dc.b    "You did not get out",0
 txt_out:        dc.b    "You got out",0
 txt_time:       dc.b    "in ",0
 txt_again:      dc.b    "Space",0
+txt_service:    dc.b    "OPERATOR SETTINGS",0
+txt_svc_keys:   dc.b    "Up/Down - Left/Right - Space - Esc",0
+txt_done:       dc.b    "DONE",0
+cfg_name:       dc.b    "darkcorners.cfg",0
+sl_speed:       dc.b    "CREATURES' SPEED",0
+sl_shots:       dc.b    "SHOTS TO KILL ONE",0
+sl_ammo:        dc.b    "BULLETS AT THE START",0
+sl_box:         dc.b    "BULLETS IN A BOX",0
+sl_health:      dc.b    "LIVES",0
+sl_drain:       dc.b    "BATTERY",0
+sl_beam:        dc.b    "TORCH'S REACH",0
+sl_dark:        dc.b    "DARKNESS",0
+sl_freeze:      dc.b    "STILL IN THE LIGHT",0
+sl_hunt:        dc.b    "THEY SENSE YOU AT",0
+sl_heart:       dc.b    "HEARTBEAT",0
+sl_hum:         dc.b    "THE HOUSE'S HUM",0
+sl_god:         dc.b    "INVINCIBLE",0
+sl_sound:       dc.b    "SOUND TEST",0
+sl_factory:     dc.b    "FACTORY SETTINGS",0
+sl_exit:        dc.b    "EXIT",0
+sv_never:       dc.b    "NEVER RUNS DOWN",0
+sv_slow:        dc.b    "SLOW",0
+sv_normal:      dc.b    "NORMAL",0
+sv_fast:        dc.b    "FAST",0
+sv_dim:         dc.b    "DIM",0
+sv_darkest:     dc.b    "DARK",0
+sv_black:       dc.b    "PITCH BLACK",0
+sv_no:          dc.b    "NO",0
+sv_yes:         dc.b    "YES",0
+sv_off:         dc.b    "OFF",0
+sv_on:          dc.b    "ON",0
+        even
+sn_drain:       dc.l    sv_never,sv_slow,sv_normal,sv_fast
+sn_dark:        dc.l    sv_dim,sv_darkest,sv_black
+sn_yesno:       dc.l    sv_no,sv_yes
+sn_onoff:       dc.l    sv_off,sv_on
+
+; the menu's lines: its words, its setting (OPT_…), how its value shows, how many values, a number's first and
+; step, names' table or a deed's routine (0: EXIT)
+MI_LABEL        equ     0
+MI_OPT          equ     4
+MI_KIND         equ     5
+MI_COUNT        equ     6
+MI_BASE         equ     8
+MI_STEP         equ     10
+MI_NAMES        equ     12
+MK_PERCENT      equ     0
+MK_NUMBER       equ     1
+MK_NAMES        equ     2
+MK_ACTION       equ     3
+SVC_ITEMS       equ     16
+svc_items:
+        dc.l    sl_speed
+        dc.b    OPT_SPEED,MK_PERCENT
+        dc.w    7,50,25
+        dc.l    0
+        dc.l    sl_shots
+        dc.b    OPT_SHOTS,MK_NUMBER
+        dc.w    5,1,1
+        dc.l    0
+        dc.l    sl_ammo
+        dc.b    OPT_AMMO,MK_NUMBER
+        dc.w    5,0,6
+        dc.l    0
+        dc.l    sl_box
+        dc.b    OPT_BOX,MK_NUMBER
+        dc.w    4,3,3
+        dc.l    0
+        dc.l    sl_health
+        dc.b    OPT_HEALTH,MK_NUMBER
+        dc.w    5,1,1
+        dc.l    0
+        dc.l    sl_drain
+        dc.b    OPT_DRAIN,MK_NAMES
+        dc.w    4,0,0
+        dc.l    sn_drain
+        dc.l    sl_beam
+        dc.b    OPT_BEAM,MK_PERCENT
+        dc.w    5,60,20
+        dc.l    0
+        dc.l    sl_dark
+        dc.b    OPT_DARK,MK_NAMES
+        dc.w    3,0,0
+        dc.l    sn_dark
+        dc.l    sl_freeze
+        dc.b    OPT_FREEZE,MK_NAMES
+        dc.w    2,0,0
+        dc.l    sn_yesno
+        dc.l    sl_hunt
+        dc.b    OPT_HUNT,MK_NUMBER
+        dc.w    7,6,4
+        dc.l    0
+        dc.l    sl_heart
+        dc.b    OPT_HEART,MK_NAMES
+        dc.w    2,0,0
+        dc.l    sn_onoff
+        dc.l    sl_hum
+        dc.b    OPT_HUM,MK_NAMES
+        dc.w    2,0,0
+        dc.l    sn_onoff
+        dc.l    sl_god
+        dc.b    OPT_GOD,MK_NAMES
+        dc.w    2,0,0
+        dc.l    sn_yesno
+        dc.l    sl_sound
+        dc.b    OPT_SOUND,MK_NUMBER
+        dc.w    14,0,1
+        dc.l    0
+        dc.l    sl_factory
+        dc.b    -1,MK_ACTION
+        dc.w    0,0,0
+        dc.l    svc_factory
+        dc.l    sl_exit
+        dc.b    -1,MK_ACTION
+        dc.w    0,0,0
+        dc.l    0
 
         data
         even
@@ -3180,3 +3740,13 @@ queue:          ds.w    MAP_W*MAP_H
 screen1:        ds.b    SW*SH
 screen2:        ds.b    SW*SH
 floor_buf:      ds.b    FLOOR_W*FLOOR_H
+opts_file:      ds.l    1                       ; darkcorners.cfg: OPTS_MAGIC …
+opts:           ds.b    OPTS                    ; … and the operator's settings (OPT_…)
+code_keys:      ds.b    8                       ; the title's last arrows (the operator's code)
+        even
+svc_sel:        ds.w    1                       ; the menu's line chosen, …
+svc_top:        ds.w    1                       ; … its first shown, …
+svc_flash:      ds.w    1                       ; … and frames left of a deed's DONE
+lives:          ds.w    1                       ; the lives a game starts with
+hunt_cells:     ds.w    1                       ; how near the creatures know you are there, cells
+pal_now:        ds.l    256                     ; the palette as it is (the darkest as the operator says)

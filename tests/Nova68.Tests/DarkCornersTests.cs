@@ -17,6 +17,7 @@ public class DarkCornersTests
     private sealed class Game : IDisposable
     {
         private readonly string _dir = Directory.CreateTempSubdirectory("darkcorners").FullName;
+        public string Dir => _dir;
         public readonly Machine M = new();
         private readonly uint _bss;
         public uint Bss => _bss;
@@ -236,5 +237,31 @@ public class DarkCornersTests
         g.Frames(20);
         g.Tap(0x2C);
         Assert.Equal(0, g.S(Ammo));
+    }
+
+    [Fact]
+    public void A_secret_code_on_the_title_opens_the_operators_menu_whose_settings_are_kept_and_played()
+    {
+        using var g = new Game();
+        var cfg = Path.Combine(g.Dir, "darkcorners.cfg");
+        Assert.False(File.Exists(cfg));
+        foreach (var key in new[] { 0x50, 0x4F, 0x50, 0x4F, 0x52, 0x52, 0x51 }) g.Tap(key);   // ← → ← → ↑ ↑ ↓
+        foreach (var key in new[] { 0x51, 0x51, 0x51, 0x51 }) g.Tap(key);                   // down to LIVES
+        g.Tap(0x50);                                                 // 3, 2, 1, and no fewer
+        g.Tap(0x50);
+        g.Tap(0x50);
+        g.Tap(0x51);                                                 // BATTERY: it never runs down
+        g.Tap(0x50);
+        g.Tap(0x50);
+        g.Tap(0x50);
+        g.Tap(0x29);                                                 // Esc: kept
+        var kept = File.ReadAllBytes(cfg);
+        Assert.Equal(0x44434F31u, BinaryPrimitives.ReadUInt32BigEndian(kept));   // "DCO1"
+        Assert.Equal([2, 1, 1, 1, 0, 0, 2, 1, 1, 3, 1, 1, 0], kept[4..17]);
+        Assert.Equal(0, g.S(State));                                 // the title again
+        g.Tap(0x2C);
+        Assert.Equal(1, g.S(Health));                                // one life
+        g.Frames(600);
+        Assert.Equal(1000, g.S(Battery));                            // and the battery as full as it was
     }
 }
