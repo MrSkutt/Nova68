@@ -6,7 +6,7 @@ Nova 68 is built the way the Atari ST and the Amiga were: a Motorola 68000-famil
 
 ![Greenwood, a platform game in assembler: Pip the gnome runs through a forest of many layers, gathering acorns and jumping beetles and pits](docs/images/greenwood.gif)
 
-**[Try it in your browser](https://mrskutt.github.io/Nova68/)**: the machine with all the examples, on NovaOS, its own desktop; what you change on its drive is kept in your browser. Straight to [the platform game Greenwood](https://mrskutt.github.io/Nova68/?run=examples/asm/greenwood/greenwood.n68), [the racing game Neon Drive](https://mrskutt.github.io/Nova68/?run=examples/asm/neondrive/neondrive.n68), [the demo Overdrive](https://mrskutt.github.io/Nova68/?run=examples/asm/overdrive/overdrive.n68) or [the game Nova Blaster](https://mrskutt.github.io/Nova68/?run=examples/basic/blaster/blaster.n68).
+**[Try it in your browser](https://mrskutt.github.io/Nova68/)**: the machine with all the examples, on NovaOS, its own desktop; what you change on its drive is kept in your browser. Straight to [the platform game Greenwood](https://mrskutt.github.io/Nova68/?run=examples/asm/greenwood/greenwood.n68), [the racing game Neon Drive](https://mrskutt.github.io/Nova68/?run=examples/asm/neondrive/neondrive.n68), [the racing game Grand Slide](https://mrskutt.github.io/Nova68/?run=examples/asm/grandslide/grandslide.n68), [the demo Overdrive](https://mrskutt.github.io/Nova68/?run=examples/asm/overdrive/overdrive.n68) or [the game Nova Blaster](https://mrskutt.github.io/Nova68/?run=examples/basic/blaster/blaster.n68).
 
 ## Everything a game or a demo needs
 
