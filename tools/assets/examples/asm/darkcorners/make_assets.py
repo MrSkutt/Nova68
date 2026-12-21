@@ -8,8 +8,13 @@
 #   atan.bin       257 words: atan(i / 256) in 65536ths of a turn
 #   rays.bin       for each of 256 directions, 8 bytes: how far a ray goes for 16 pixels across (x.w) and down (y.w),
 #                  in 1/16 pixels (65535: never), and its step across and down (−1, 0, 1) (bytes), 0.w
-#   cells.bin      the light's grid, 80 × 45 cells of 4 × 4 pixels: each one's direction from the screen's middle
-#                  (256ths of a turn, clockwise from the right) and its distance (pixels, at most 255), a byte each
+#   cells.bin      the light's grid: the corners of the 80 × 45 cells of 4 × 4 pixels over the screen (81 × 46 of
+#                  them), each one's direction from the screen's middle (256ths of a turn, clockwise from the right)
+#                  and its distance (pixels, at most 255), a byte each
+#   dither.bin     the darkness of a cell from the light at its four corners: for each four (0 bright – 3 dark,
+#                  top left + 4 × top right + 16 × bottom left + 64 × bottom right) four longs, a row of four
+#                  pixels each, every byte 64 × its pixel's level, the corners' light blended across the cell and
+#                  dithered (a 4 × 4 Bayer pattern), so the light's edges are soft
 #   order.bin      the cells round the player, as (across, down) bytes, from the farthest to the nearest: the order
 #                  the walls' sides are drawn in, so that the nearer cover the farther
 #   assets.i       where everything is
@@ -58,6 +63,9 @@ col('key', 46, (232, 192, 64)); col('key2', 47, (150, 110, 32))
 col('white', 48, (238, 238, 238)); col('grey', 49, (140, 140, 152)); col('red', 50, (222, 40, 40))
 col('darkred', 51, (110, 18, 18)); col('yellow', 52, (240, 210, 80)); col('green', 53, (90, 200, 100))
 col('ink', 54, (16, 16, 20)); col('blood_t', 55, (196, 18, 18))
+# doors: their top, its edge, their sides facing up and down, left and right, the doorway's threshold
+col('dr_top', 56, (70, 40, 22)); col('dr_edge', 57, (128, 82, 44)); col('dr_ns', 58, (152, 98, 52))
+col('dr_ew', 59, (118, 74, 40)); col('dr_foot', 60, (60, 36, 20)); col('sill', 61, (44, 30, 20)); col('sill2', 62, (104, 70, 42))
 
 SHADES = [1.0, 0.48, 0.24, 0.07]
 pal = []
@@ -145,9 +153,16 @@ def hatch():
             elif 2 <= x <= 13 and 2 <= y <= 13: t[y][x] = C('hatch0')
     return t
 
+def doorway():
+    t = wood(0)
+    for y in range(16):
+        for x in range(16):
+            if 5 <= y <= 10: t[y][x] = C('sill2') if y in (5, 10) else C('sill')    # the threshold across
+    return t
+
 FLOOR = [('FT_WOOD', wood(0)), ('FT_WOOD2', wood(1)), ('FT_STONE', stone(0)), ('FT_STONE2', stone(1)),
          ('FT_RUG', rug()), ('FT_DIRT', dirt()), ('FT_BLOOD', blood()), ('FT_HATCH', hatch()),
-         ('FT_VOID', tile(C('void')))]
+         ('FT_VOID', tile(C('void'))), ('FT_DOORWAY', doorway())]
 open('floor.bin', 'wb').write(b''.join(bytes(v for row in t for v in row) for _, t in FLOOR))
 
 # ── The sprites, each facing right ───────────────────────────────────────────────
@@ -232,12 +247,25 @@ open('rays.bin', 'wb').write(rays)
 
 GW, GH = 80, 45
 cells = b''
-for j in range(GH):
-    for i in range(GW):
-        x, y = i * 4 + 2 - 160, j * 4 + 2 - 90
+for j in range(GH + 1):
+    for i in range(GW + 1):
+        x, y = i * 4 - 160, j * 4 - 90
         ang = round(math.atan2(y, x) / (2 * math.pi) * 256) & 255
         cells += bytes([ang, min(255, round(math.hypot(x, y)))])
 open('cells.bin', 'wb').write(cells)
+
+BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
+dither = b''
+for k in range(256):
+    c00, c10, c01, c11 = k & 3, (k >> 2) & 3, (k >> 4) & 3, (k >> 6) & 3
+    for py in range(4):
+        row = []
+        for px in range(4):
+            u, v = (px + 0.5) / 4, (py + 0.5) / 4
+            level = c00 * (1 - u) * (1 - v) + c10 * u * (1 - v) + c01 * (1 - u) * v + c11 * u * v
+            row.append(min(3, int(level + (BAYER[py][px] + 0.5) / 16)) * 64)
+        dither += bytes(row)
+open('dither.bin', 'wb').write(dither)
 
 ORDER_X, ORDER_Y = 12, 8
 order = [(dx, dy) for dy in range(-ORDER_Y, ORDER_Y + 1) for dx in range(-ORDER_X, ORDER_X + 1)]

@@ -9,6 +9,7 @@ FT_DIRT           equ     5
 FT_BLOOD          equ     6
 FT_HATCH          equ     7
 FT_VOID           equ     8
+FT_DOORWAY        equ     9
 
 S_PLAYER          equ     0
 S_PLAYER_W        equ     16
@@ -87,3 +88,10 @@ C_YELLOW          equ     52
 C_GREEN           equ     53
 C_INK             equ     54
 C_BLOOD_T         equ     55
+C_DR_TOP          equ     56
+C_DR_EDGE         equ     57
+C_DR_NS           equ     58
+C_DR_EW           equ     59
+C_DR_FOOT         equ     60
+C_SILL            equ     61
+C_SILL2           equ     62

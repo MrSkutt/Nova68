@@ -9,7 +9,8 @@
 ;
 ; The house is the map below (map): change it and build. # is a stone wall, = a wooden one, . a wooden floor,
 ; , stone, ~ a rug, : earth, * blood on the boards; P is where you start, K the key, X the way out, B a
-; battery and M a creature. Its size is MAP_COLS × MAP_ROWS; the grid (MAP_W × MAP_H) has walls round it.
+; battery, M a creature and D a door (you open it by walking into it, or Space or A facing it, which shuts it
+; again; the creatures cannot). Its size is MAP_COLS × MAP_ROWS; the grid (MAP_W × MAP_H) has walls round it.
 ;
 ; How it is drawn, each frame, into the bitmap (two of them, one shown while the other is drawn):
 ;
@@ -27,9 +28,10 @@
 ;                  video chip, as see-through as the light where they are (none behind a wall); the words
 ;                  and bars over it all are drawn with the ROM's drawing calls
 ;
-; The arrows or W, A, S and D move (or a controller's left stick); the torch points the way you go, or at the
-; mouse when it moves, or the way a controller's right stick is pushed. F (or the right mouse button, or the
-; right shoulder button) turns the torch off and on. Space starts, Esc goes back to the title.
+; The arrows or W, A, S and D move, or a controller's left stick, any way and as fast as it is pushed; the torch
+; points the way you go, or at the mouse when it moves, or the way a controller's right stick is pushed (and
+; stays so when it is let go). F (or the right mouse button, or the right shoulder button) turns the torch off
+; and on, Space (or A) opens a door or shuts it. Space starts, Esc goes back to the title.
 ;
 ; Build:  python3 tools/assets/examples/asm/darkcorners/make_assets.py   (the graphics and tables, already made)
 ;         rmac -p -m68040 -i../../../../sdk -o darkcorners.n68 darkcorners.s
@@ -341,6 +343,7 @@ map_kinds:
         dc.b    'P',FT_WOOD,1,0
         dc.b    'M',FT_WOOD,2,0
         dc.b    'X',FT_HATCH,3,0
+        dc.b    'D',WALL+2,0,0
         dc.b    'B',FT_WOOD,4,0
         dc.b    'K',FT_RUG,5,0
         dc.b    0,0,0,0
@@ -378,8 +381,133 @@ draw_floor:
         movem.l (sp)+,d0-d4/a0-a3
         rts
 
-; The way to you from every cell (flow, in cells round the walls, $FFFF: none), made anew when you are in another
-; cell: the creatures hunting you go down it
+; ── Doors ────────────────────────────────────────────────────────────────
+
+; D0 = a door's cell (in the grid): opened, its doorway's floor drawn where it was, the way through it open to
+; the creatures too, heard
+open_door:
+        movem.l d0/a0,-(sp)
+        lea     grid,a0
+        move.b  #FT_DOORWAY,(a0,d0.w)
+        bsr     floor_cell
+        move.w  #-1,flow_cell                   ; (the ways made anew)
+        moveq   #8,d0
+        bsr     sfx
+        movem.l (sp)+,d0/a0
+        rts
+
+; D0 = a doorway's cell: shut, unless you or a creature are in it (then not)
+close_door:
+        movem.l d0-d4/a0,-(sp)
+        move.w  d0,d1                           ; its middle, 1/256 pixels
+        and.w   #MAP_W-1,d1
+        lsl.w   #4,d1
+        addq.w  #CELL/2,d1
+        ext.l   d1
+        lsl.l   #8,d1
+        move.w  d0,d2
+        lsr.w   #MAP_SH,d2
+        lsl.w   #4,d2
+        addq.w  #CELL/2,d2
+        ext.l   d2
+        lsl.l   #8,d2
+        move.l  px,d3                           ; you in it?
+        move.l  py,d4
+        bsr.s   .near
+        beq.s   .done
+        lea     creature_list,a0                ; a creature?
+        moveq   #MAX_CREATURES-1,d4
+.cr:    tst.w   CR_ON(a0)
+        beq.s   .nextcr
+        movem.l d4,-(sp)
+        move.l  CR_X(a0),d3
+        move.l  CR_Y(a0),d4
+        bsr.s   .near
+        movem.l (sp)+,d4
+        beq.s   .done
+.nextcr:
+        lea     CR_SIZE(a0),a0
+        dbf     d4,.cr
+        lea     grid,a0                         ; shut
+        move.b  #WALL+2,(a0,d0.w)
+        move.w  #-1,flow_cell
+        moveq   #9,d0
+        bsr     sfx
+.done:  movem.l (sp)+,d0-d4/a0
+        rts
+; D1, D2 = the doorway's middle, D3, D4 = a body's → Z set if the body is in it
+.near:  movem.l d3-d4,-(sp)
+        sub.l   d1,d3
+        bpl.s   .nx
+        neg.l   d3
+.nx:    cmp.l   #(13*256),d3
+        bhs.s   .far
+        sub.l   d2,d4
+        bpl.s   .ny
+        neg.l   d4
+.ny:    cmp.l   #(13*256),d4
+        bhs.s   .far
+        movem.l (sp)+,d3-d4
+        ori.b   #4,ccr
+        rts
+.far:   movem.l (sp)+,d3-d4
+        andi.b  #$FB,ccr
+        rts
+
+; D0 = a cell: its floor's tile drawn into floor_buf where it is
+floor_cell:
+        movem.l d0-d2/a0-a1,-(sp)
+        lea     grid,a0
+        moveq   #0,d1
+        move.b  (a0,d0.w),d1
+        bpl.s   .floor
+        moveq   #FT_VOID,d1
+.floor: lsl.l   #8,d1
+        lea     floor_tiles,a0
+        add.l   d1,a0
+        moveq   #0,d1
+        move.w  d0,d1
+        lsr.w   #MAP_SH,d1                      ; its row …
+        moveq   #14,d2
+        lsl.l   d2,d1                           ; … × 16 lines of FLOOR_W
+        and.w   #MAP_W-1,d0
+        lsl.w   #4,d0
+        add.w   d0,d1
+        lea     floor_buf,a1
+        add.l   d1,a1
+        moveq   #CELL-1,d2
+.line:  move.l  (a0)+,(a1)+
+        move.l  (a0)+,(a1)+
+        move.l  (a0)+,(a1)+
+        move.l  (a0)+,(a1)+
+        lea     FLOOR_W-CELL(a1),a1
+        dbf     d2,.line
+        movem.l (sp)+,d0-d2/a0-a1
+        rts
+
+; D2 = how far (pixels), D0.w = which way → D0 = the cell that far from you that way
+cell_ahead:
+        movem.l d1-d3,-(sp)
+        move.l  d2,d3
+        bsr     sincos
+        muls.w  d3,d1
+        asr.l   #6,d1                           ; (·16384 → 1/256 pixels)
+        muls.w  d3,d2
+        asr.l   #6,d2
+        add.l   px,d1
+        add.l   py,d2
+        asr.l   #8,d1
+        asr.l   #4,d1
+        asr.l   #8,d2
+        asr.l   #4,d2
+        lsl.l   #MAP_SH,d2
+        add.l   d2,d1
+        move.l  d1,d0
+        movem.l (sp)+,d1-d3
+        rts
+
+; The way to you from every cell as far as the creatures hunt (flow, in cells round the walls, $FFFF: none or
+; farther), made anew when you are in another cell or a door opens or shuts: the creatures hunting you go down it
 build_flow:
         movem.l d0-d5/a0-a2,-(sp)
         move.l  px,d0
@@ -394,8 +522,9 @@ build_flow:
         beq.s   .done
         move.w  d1,flow_cell
         lea     flow,a0
-        move.w  #(MAP_W*MAP_H)-1,d0
-.clear: move.w  #$FFFF,(a0)+
+        move.w  #((MAP_W*MAP_H)/2)-1,d0
+        moveq   #-1,d4
+.clear: move.l  d4,(a0)+
         dbf     d0,.clear
         lea     flow,a0
         lea     grid,a1
@@ -409,6 +538,8 @@ build_flow:
         move.w  (a2,d2.w*2),d0                  ; the next cell …
         addq.w  #1,d2
         move.w  (a0,d0.w*2),d4
+        cmp.w   #HUNT_CELLS+1,d4                ; (no farther than the creatures hunt)
+        bhs.s   .take
         addq.w  #1,d4                           ; … its neighbours one farther
         move.w  d0,d5
         subq.w  #1,d5
@@ -727,8 +858,9 @@ make_sides:
         movem.l (sp)+,d0-d1/a0
         rts
 
-; The light's grid (lgrid): each 4 × 4 cell of the screen 0 bright – 3 dark, by its distance and direction from
-; you, dark past where the ray that way stopped (the walls' shadows); one darker when the torch flickers
+; The light's grid (lgrid): each corner of the screen's 4 × 4 cells 0 bright – 3 dark, by its distance and
+; direction from you, dark past where the ray that way stopped (the walls' shadows); one darker when the torch
+; flickers
 light_grid:
         movem.l d0-d7/a0-a4,-(sp)
         lea     cells,a0
@@ -739,7 +871,7 @@ light_grid:
         move.w  pdir,d5
         lsr.w   #8,d5                           ; D5: the way you face, 256ths of a turn
         move.w  flicker,d7
-        move.w  #(GRID_W*GRID_H)-1,d6
+        move.w  #((GRID_W+1)*(GRID_H+1))-1,d6
 .cell:  moveq   #0,d0
         move.b  (a0)+,d0                        ; its direction …
         moveq   #0,d1
@@ -824,30 +956,59 @@ light_at:
         movem.l (sp)+,d2-d4/a0
         rts
 
-; Each pixel of the back buffer darker by its cell's light: 64 × the level added to it (the palette's darker
-; copies), four pixels at a time, a row of the light's cells at a time
-darken: movem.l d0-d2/a0-a3,-(sp)
+; Each pixel of the back buffer darker by the light: each 4 × 4 cell's light blended across it from its four
+; corners and dithered (dither: for each four corners four longs, 64 × each pixel's level), added to its pixels,
+; so the light's edges are soft
+darken: movem.l d0-d7/a0-a4,-(sp)
         move.l  back,a0
-        lea     lgrid,a1
-        lea     shades(pc),a3
-        moveq   #GRID_H-1,d2
-.band:  lea     row_adds,a2                     ; this band's additions, a long for each cell
-        moveq   #GRID_W-1,d1
-.adds:  moveq   #0,d0
-        move.b  (a1)+,d0
-        move.l  (a3,d0.w*4),(a2)+
-        dbf     d1,.adds
-        moveq   #BAND-1,d1
-.line:  lea     row_adds,a2
-        rept    GRID_W
-        move.l  (a2)+,d0
-        add.l   d0,(a0)+
-        endr
-        dbf     d1,.line
-        dbf     d2,.band
-        movem.l (sp)+,d0-d2/a0-a3
+        lea     lgrid,a1                        ; A1: a row of corners, A2: the next
+        lea     GRID_W+1(a1),a2
+        lea     dither,a3
+        moveq   #0,d2
+        moveq   #0,d5
+        move.l  #$C0C0C0C0,d7                   ; (a cell all dark)
+        moveq   #GRID_H-1,d4
+.band:  moveq   #0,d0
+        move.b  (a1)+,d0                        ; D0: the cell's top left corner, D1: its bottom left
+        moveq   #0,d1
+        move.b  (a2)+,d1
+        moveq   #GRID_W-1,d3
+.cell:  move.b  (a1)+,d2                        ; D2: its top right, D5: its bottom right
+        move.b  (a2)+,d5
+        move.w  d5,d6                           ; the four: one of 256
+        lsl.w   #2,d6
+        or.w    d1,d6
+        lsl.w   #2,d6
+        or.w    d2,d6
+        lsl.w   #2,d6
+        or.w    d0,d6
+        beq.s   .bright                         ; (all bright: nothing to add)
+        cmp.w   #255,d6
+        bne.s   .blend
+        add.l   d7,(a0)                         ; all dark: the darkest all over
+        add.l   d7,SW(a0)
+        add.l   d7,(SW*2)(a0)
+        add.l   d7,(SW*3)(a0)
+        bra.s   .bright
+.blend: lsl.w   #4,d6
+        lea     (a3,d6.w),a4
+        move.l  (a4)+,d6
+        add.l   d6,(a0)
+        move.l  (a4)+,d6
+        add.l   d6,SW(a0)
+        move.l  (a4)+,d6
+        add.l   d6,(SW*2)(a0)
+        move.l  (a4)+,d6
+        add.l   d6,(SW*3)(a0)
+.bright:
+        addq.l  #4,a0
+        move.w  d2,d0                           ; on: its right is the next one's left
+        move.w  d5,d1
+        dbf     d3,.cell
+        lea     (SW*3)(a0),a0
+        dbf     d4,.band
+        movem.l (sp)+,d0-d7/a0-a4
         rts
-shades: dc.l    0,$40404040,$80808080,$C0C0C0C0
 
 ; ── The walls ───────────────────────────────────────────────────────────
 
@@ -1150,6 +1311,7 @@ corners_any:
 wall_colours:
         dc.b    C_ST_TOP,C_ST_EDGE,C_ST_NS,C_ST_EW,C_ST_FOOT,0,0,0
         dc.b    C_WD_TOP,C_WD_EDGE,C_WD_NS,C_WD_EW,C_WD_FOOT,0,0,0
+        dc.b    C_DR_TOP,C_DR_EDGE,C_DR_NS,C_DR_EW,C_DR_FOOT,0,0,0     ; a door, shut
 
 ; ── Filling ─────────────────────────────────────────────────────────────
 
@@ -1361,14 +1523,42 @@ span:   cmp.w   #8,d2
 ; You, your torch, the creatures and the things
 ; ════════════════════════════════════════════════════════════════════════
 
-; The keys (or the stick) move you, the walls in the way; the torch turns to the mouse when it moves, to the
-; right stick when it is pushed, else the way you go
-you:    movem.l d0-d4/a0,-(sp)
+; A controller's left stick moves you any way, as far as it is pushed (a little: slowly), or the keys and the
+; d-pad; the walls in the way, a door pushed open as you walk into it. Space (or A) opens the door ahead of
+; you, or shuts it. The torch: aim
+you:    movem.l d0-d5/a0,-(sp)
         tst.w   hurt_t
         beq.s   .unhurt
         subq.w  #1,hurt_t
 .unhurt:
-        moveq   #0,d0                           ; D0, D1: the way you go
+        clr.w   walking
+        move.w  INP+INP_PAD+PAD_LX,d0           ; the left stick
+        ext.l   d0
+        move.w  INP+INP_PAD+PAD_LY,d1
+        ext.l   d1
+        move.l  d0,d2                           ; how far it is pushed: the longer way + 3/8 of the shorter
+        bpl.s   .ax
+        neg.l   d2
+.ax:    move.l  d1,d3
+        bpl.s   .ay
+        neg.l   d3
+.ay:    cmp.l   d3,d2
+        bhs.s   .long
+        exg     d2,d3
+.long:  mulu.w  #3,d3
+        lsr.l   #3,d3
+        add.l   d3,d2
+        sub.l   #7000,d2                        ; (the middle: none)
+        ble.s   .keys
+        cmp.l   #21000,d2
+        bls.s   .far
+        move.l  #21000,d2
+.far:   mulu.w  #SPEED,d2                       ; D2: how fast
+        divu.w  #21000,d2
+        and.l   #$FFFF,d2
+        bsr     atan2                           ; which way
+        bra.s   .go
+.keys:  moveq   #0,d0                           ; the keys, the d-pad
         moveq   #0,d1
         move.b  joy,d2
         btst    #IN_LEFT,d2
@@ -1386,35 +1576,53 @@ you:    movem.l d0-d4/a0,-(sp)
 .nd:    move.w  d0,d3
         or.w    d1,d3
         beq     .still
-        move.l  d0,d3                           ; the way as a direction, for the torch
-        move.l  d1,d4
-        move.l  d3,d0
-        move.l  d4,d1
         bsr     atan2
-        move.w  d0,walk_dir
-        move.l  d3,d0
-        move.l  d4,d1
-        move.l  #SPEED,d2                       ; diagonally 1/√2 each way
-        tst.l   d0
-        beq.s   .straight
-        tst.l   d1
-        beq.s   .straight
-        move.l  #(SPEED*181)/256,d2
-.straight:
-        muls.w  d2,d0
-        muls.w  d2,d1
+        move.l  #SPEED,d2
+.go:    move.w  d0,walk_dir                     ; D0: the way, D2: how fast
+        move.w  #1,walking
+        move.l  d2,d4
+        bsr     sincos
+        muls.w  d4,d1
+        asr.l   #8,d1
+        asr.l   #6,d1
+        muls.w  d4,d2
+        asr.l   #8,d2
+        asr.l   #6,d2
+        move.l  d1,d0
+        move.l  d2,d1
         lea     px,a0
         moveq   #5,d2
         bsr     move_body
+        move.w  walk_dir,d0                     ; a door in the way: pushed open
+        moveq   #8,d2
+        bsr     cell_ahead
+        lea     grid,a0
+        cmp.b   #WALL+2,(a0,d0.w)
+        bne.s   .nodoor
+        bsr     open_door
+.nodoor:
         subq.w  #1,step_t                       ; footsteps
-        bgt.s   .aim
+        bgt.s   .act
         move.w  #17,step_t
         moveq   #0,d0
         bsr     sfx
-        bra.s   .aim
+        bra.s   .act
 .still: move.w  #4,step_t
+.act:   btst    #IN_FIRE,joy_new                ; Space or A: the door ahead opened or shut
+        beq.s   .aim
+        move.w  pdir,d0
+        moveq   #14,d2
+        bsr     cell_ahead
+        lea     grid,a0
+        cmp.b   #WALL+2,(a0,d0.w)
+        bne.s   .shut
+        bsr     open_door
+        bra.s   .aim
+.shut:  cmp.b   #FT_DOORWAY,(a0,d0.w)
+        bne.s   .aim
+        bsr     close_door
 .aim:   bsr     aim
-        movem.l (sp)+,d0-d4/a0
+        movem.l (sp)+,d0-d5/a0
         rts
 
 ; Which way the torch points: the mouse (while it moves, and a while after), the right stick, or the way you go
@@ -1428,6 +1636,7 @@ aim:    movem.l d0-d3,-(sp)
 .moved: move.w  d0,mouse_x
         move.w  d1,mouse_y
         move.w  #240,mouse_t
+        clr.w   stick_aim
 .mouse: tst.w   mouse_t
         beq.s   .stick
         subq.w  #1,mouse_t
@@ -1437,7 +1646,7 @@ aim:    movem.l d0-d3,-(sp)
         sub.l   #CY,d1
         move.l  d0,d2
         or.l    d1,d2
-        beq.s   .done
+        beq .done
         bsr     atan2
         move.w  d0,pdir
         bra.s   .done
@@ -1456,9 +1665,14 @@ aim:    movem.l d0-d3,-(sp)
         ext.l   d1
         bsr     atan2
         move.w  d0,pdir
+        move.w  #1,stick_aim                    ; (kept that way when let go)
         bra.s   .done
-.walk:  move.b  joy,d2                          ; the way you go: turned to, smoothly
-        and.b   #$0F,d2
+.walk:  tst.b   keys_dir                        ; the keys: the stick's aim no longer kept
+        beq.s   .kept
+        clr.w   stick_aim
+.kept:  tst.w   stick_aim
+        bne.s   .done
+        tst.w   walking                         ; the way you go: turned to, smoothly
         beq.s   .done
         move.w  walk_dir,d0
         sub.w   pdir,d0
@@ -2299,37 +2513,44 @@ read_input:
         move.w  INP_PAD+PAD_BUTTONS(a0),d1
         move.w  INP_PAD+PAD_LX(a0),d2
         move.w  INP_PAD+PAD_LY(a0),d3
-        btst    #12,d1                          ; PAD_LEFT
+        btst    #12,d1                          ; PAD_LEFT (and the left arrow)
         bne.s   .left
         btst    #4,INP_KEYS(a0)                 ; A ($04)
-        bne.s   .left
-        cmp.w   #-12000,d2
-        bgt.s   .noleft
+        beq.s   .noleft
 .left:  bset    #IN_LEFT,d0
 .noleft:
         btst    #13,d1                          ; PAD_RIGHT
         bne.s   .right
         btst    #7,INP_KEYS(a0)                 ; D ($07)
-        bne.s   .right
-        cmp.w   #12000,d2
-        blt.s   .noright
+        beq.s   .noright
 .right: bset    #IN_RIGHT,d0
 .noright:
         btst    #10,d1                          ; PAD_UP
         bne.s   .up
         btst    #2,INP_KEYS+3(a0)               ; W ($1A)
-        bne.s   .up
-        cmp.w   #-12000,d3
-        bgt.s   .noup
+        beq.s   .noup
 .up:    bset    #IN_UP,d0
 .noup:  btst    #11,d1                          ; PAD_DOWN
         bne.s   .down
         btst    #6,INP_KEYS+2(a0)               ; S ($16)
-        bne.s   .down
-        cmp.w   #12000,d3
-        blt.s   .nodown
+        beq.s   .nodown
 .down:  bset    #IN_DOWN,d0
 .nodown:
+        move.b  INP_KEYS(a0),d2                 ; the keyboard's own: A, D …
+        and.b   #$90,d2
+        move.b  INP_KEYS+3(a0),d3               ; … W, S …
+        and.b   #$04,d3
+        or.b    d3,d2
+        move.b  INP_KEYS+2(a0),d3
+        and.b   #$40,d3
+        or.b    d3,d2
+        move.b  INP_KEYS+9(a0),d3               ; … and the arrows ($4F–$52)
+        and.b   #$80,d3
+        or.b    d3,d2
+        move.b  INP_KEYS+10(a0),d3
+        and.b   #$07,d3
+        or.b    d3,d2
+        move.b  d2,keys_dir
         move.w  d1,d2
         and.w   #PAD_A|PAD_START,d2
         bne.s   .fire
@@ -2406,7 +2627,7 @@ init_sound:
         rts
 
 ; D0 = which: 0 a footstep, 1 a heartbeat, 2 the torch's click, 3 a thing taken, 4 hurt, 5 a creature seen near,
-; 6 locked, 7 out
+; 6 locked, 7 out, 8 a door opening, 9 a door shut
 sfx:    movem.l d0-d1/a0-a2,-(sp)
         mulu.w  #SFX_SIZE,d0
         lea     sfx_table(pc),a2
@@ -2485,6 +2706,12 @@ sfx_table:
         dc.w    27,WAVE_PULSESAWTRI
         dc.l    64<<16,$4000,32<<16,1400<<16
         dc.w    60,0                            ; out
+        dc.w    30,WAVE_SAWTRI
+        dc.l    50<<16,$2800,18<<16,700<<16
+        dc.w    26,0                            ; a door opening: its creak
+        dc.w    30,WAVE_NOISE
+        dc.l    38<<16,-$8000,44<<16,220<<16
+        dc.w    8,0                             ; a door shut
 
 ; ════════════════════════════════════════════════════════════════════════
 ; The house: change it and build (the letters are in the header)
@@ -2493,26 +2720,26 @@ sfx_table:
 map:    dc.b    "########################################",0
         dc.b    "#~~~~~~~~~~=........=,,,,,,,,,#::::::::#",0
         dc.b    "#~~~~~~~~~~=........=,,,,,,,,,#::::::X:#",0
-        dc.b    "#~~~K~~~~~~=....M...,,,,,,,B,,#::::::::#",0
-        dc.b    "#~~~~~~~~~~~........=,,,,,,,,,#::::::::#",0
+        dc.b    "#~~~K~~~~~~=....M...D,,,,,,B,,#::::::::#",0
+        dc.b    "#~~~~~~~~~~D........=,,,,,,,,,#::::::::#",0
         dc.b    "#~~~~~~~~~~=........=,,,,,,,,,#:::M::::#",0
         dc.b    "#~~~~~~~M~~=........=,,,,,,,,,#:::::*::#",0
         dc.b    "#~~~~~~~~~~=........=,,,,,,,,,#::::*:::#",0
         dc.b    "#====.=========.=========.=====::::::::#",0
-        dc.b    "#.........*....................###:#####",0
+        dc.b    "#.........*....................###D#####",0
         dc.b    "#.......**.............................#",0
-        dc.b    "#=====~===========,============.=======#",0
+        dc.b    "#=====D===========D============.=======#",0
         dc.b    "#~~~~~~~~~~~~=,,,,,,,,,=...............#",0
         dc.b    "#~~~~~~~~~~~~=,,,,M*,,,=...............#",0
         dc.b    "#~~~~~~~~~~~~=,,*,,,,,,=...............#",0
         dc.b    "#~~~~~~~~M~~~=,,,*,,,,,=....#.....#....#",0
-        dc.b    "#~~~~~~~~~~~~~,,,,,,,,,=...............#",0
+        dc.b    "#~~~~~~~~~~~~D,,,,,,,,,=...............#",0
         dc.b    "#~~~~~~~~~~~~=,,,,,,,,,=...............#",0
         dc.b    "#~~~~~~~~~~~~=,,,,,,,,,=...............#",0
-        dc.b    "#~~~~~~~~~~~~=====:=====...............#",0
+        dc.b    "#~~~~~~~~~~~~=====D=====...............#",0
         dc.b    "#~~~~~~~~~~~~=:::::::::=....#.....#....#",0
         dc.b    "#~~~~~~~~~~~~=:::::::::=...............#",0
-        dc.b    "#~~B~~~~~~~~~=:::::::::........P.......#",0
+        dc.b    "#~~B~~~~~~~~~=:::::::::D.......P.......#",0
         dc.b    "#~~~~~~~~~~~~=::::::B::=...............#",0
         dc.b    "#~~~~~~~~~~~~=:::::::::=...............#",0
         dc.b    "########################################",0
@@ -2540,6 +2767,7 @@ sine:           incbin  "sine.bin"
 atan:           incbin  "atan.bin"
 rays:           incbin  "rays.bin"
 cells:          incbin  "cells.bin"
+dither:         incbin  "dither.bin"
 order:          incbin  "order.bin"
 
         bss
@@ -2578,6 +2806,10 @@ mouse_t:        ds.w    1                       ; frames the mouse still aims th
 cone_b:         ds.w    1                       ; the beam's length the torch's table is for
 flow_cell:      ds.w    1                       ; the cell flow is to
 in_beam:        ds.w    1                       ; light_at: 1 if the torch's beam lights the place
+walking:        ds.w    1                       ; 1: you walked this frame
+stick_aim:      ds.w    1                       ; 1: the right stick aims the torch (kept where it was let go)
+keys_dir:       ds.b    1                       ; ≠ 0: the keyboard's arrows or W, A, S, D held
+        even
 joy:            ds.b    1
 joy_new:        ds.b    1
 quad_colour:    ds.b    1
@@ -2607,9 +2839,8 @@ hit:            ds.w    RAYS                    ; how far each ray went, pixels
 limit:          ds.b    RAYS                    ; how far the light goes that way on the screen
 cone:           ds.b    3*64
 cone_side:      ds.b    256
-lgrid:          ds.b    GRID_W*GRID_H
+lgrid:          ds.b    (GRID_W+1)*(GRID_H+1)
         even
-row_adds:       ds.l    GRID_W
 span_l:         ds.w    SH
 span_r:         ds.w    SH
 spr_shadow:     ds.b    NSPR*VID_SPRITE_SIZE

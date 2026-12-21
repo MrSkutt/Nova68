@@ -10,7 +10,7 @@ public class DarkCornersTests
 {
     // its variables (offsets in its BSS)
     private const uint Frame = 0, Px = 16, Py = 20, Pdir = 24, State = 40, Battery = 42, TorchOn = 44, Health = 50,
-        HasKey = 56, Creatures = 300, CrSize = 24;
+        HasKey = 56, Creatures = 306, CrSize = 24, Grid = 6936;
     private const int Play = 1, Out = 3;
     private const int Cell = 16, PadX = 12, PadY = 11;
 
@@ -19,6 +19,7 @@ public class DarkCornersTests
         private readonly string _dir = Directory.CreateTempSubdirectory("darkcorners").FullName;
         public readonly Machine M = new();
         private readonly uint _bss;
+        public uint Bss => _bss;
 
         public Game()
         {
@@ -131,5 +132,79 @@ public class DarkCornersTests
         g.Put(37, 2, 0);                                            // with it: out
         g.Frames(10);
         Assert.Equal(Out, g.S(State));
+    }
+
+    [Fact]
+    public void A_controllers_left_stick_walks_any_way_as_far_as_it_is_pushed_and_the_right_aims_the_torch_where_it_stays()
+    {
+        using var g = new Game();
+        g.Tap(0x2C);
+        g.Put(31, 18, 0);
+        g.Frames(2);
+        var x0 = g.L(Px);
+        g.M.Input.SetPad(0, true, leftX: 30000);                     // pushed all the way right
+        g.Frames(30);
+        var full = g.L(Px) - x0;
+        Assert.InRange(full / 256, 33, 37);
+        g.Put(31, 18, 0);
+        g.Frames(2);
+        x0 = g.L(Px);
+        var y0 = g.L(Py);
+        g.M.Input.SetPad(0, true, leftX: 10000, leftY: 10000);       // a little, down and right: slowly
+        g.Frames(30);
+        Assert.InRange((g.L(Px) - x0) / 256, 4, 9);
+        Assert.InRange((g.L(Py) - y0) / 256, 4, 9);
+        g.M.Input.SetPad(0, true, rightY: 30000);                    // the right stick: the torch down
+        g.Frames(3);
+        Assert.InRange(g.S(Pdir), 16000, 16800);
+        g.M.Input.SetPad(0, true, leftX: -30000);                    // let go, walking left: it stays down
+        g.Frames(30);
+        Assert.InRange(g.S(Pdir), 16000, 16800);
+        g.M.Input.SetPad(0, true);
+        g.M.Input.KeyDown(0x50);                                     // the keyboard: it turns the way you go
+        g.Frames(30);
+        g.M.Input.KeyUp(0x50);
+        Assert.InRange(g.S(Pdir) & 0xFFFF, 32000, 33536);
+    }
+
+    [Fact]
+    public void A_door_opens_as_you_walk_into_it_and_Space_facing_it_shuts_it()
+    {
+        using var g = new Game();
+        g.Tap(0x2C);
+        const int door = (PadY + 22) * 64 + PadX + 23;              // the hall's door to the store room
+        int Door() => g.M.Bus.Read8(g.Bss + Grid + door);
+        Assert.Equal(0x82, Door());                                  // shut: a wall of a door's kind
+        g.Put(25, 22, 32768);
+        g.M.Input.KeyDown(0x50);                                     // walking into it
+        g.Frames(30);
+        g.M.Input.KeyUp(0x50);
+        Assert.Equal(9, Door());                                     // open: the doorway (FT_DOORWAY)
+        g.Put(24, 22, 32768);                                        // before it, facing it: Space shuts it
+        g.Frames(2);
+        g.Tap(0x2C);
+        Assert.Equal(0x82, Door());
+        g.Tap(0x2C);                                                 // and opens it again
+        Assert.Equal(9, Door());
+    }
+
+    [Fact]
+    public void The_lights_edges_are_soft_its_cells_dithered_between_their_corners()
+    {
+        using var g = new Game();
+        g.Tap(0x2C);
+        g.Put(31, 18, 32768);
+        g.Frames(4);
+        var mixed = 0;                                               // 4 × 4 cells of the screen with pixels of two
+        for (var cy = 0; cy < 45; cy++)                              // shades or more (one shade a cell before)
+            for (var cx = 0; cx < 80; cx++)
+            {
+                var shades = new HashSet<int>();
+                for (var y = 0; y < 4; y++)
+                    for (var x = 0; x < 4; x++)
+                        shades.Add(g.Pixel(cx * 4 + x, cy * 4 + y) >> 6);
+                if (shades.Count > 1) mixed++;
+            }
+        Assert.True(mixed > 100, $"{mixed} cells mixed");
     }
 }
