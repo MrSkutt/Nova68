@@ -1,0 +1,281 @@
+# Makes Dark Corners' graphics and tables:  python3 tools/assets/examples/asm/darkcorners/make_assets.py
+#
+#   palette.bin    256 colours, $AARRGGBB: 64 colours and three darker copies of them after (64 + c a little dark,
+#                  128 + c dark, 192 + c almost black), so that the game darkens a pixel by adding 64 to it
+#   floor.bin      the floor's tiles, 16 × 16 bytes each (FT_… in assets.i), all in the first 64 colours
+#   sprites.bin    the player with the torch, a creature (two frames), a battery, a key, the aim's cross
+#   sine.bin       1024 + 256 words, sin × 16384 (a turn is 1024; the cosine 256 words on)
+#   atan.bin       257 words: atan(i / 256) in 65536ths of a turn
+#   rays.bin       for each of 256 directions, 8 bytes: how far a ray goes for 16 pixels across (x.w) and down (y.w),
+#                  in 1/16 pixels (65535: never), and its step across and down (−1, 0, 1) (bytes), 0.w
+#   cells.bin      the light's grid, 80 × 45 cells of 4 × 4 pixels: each one's direction from the screen's middle
+#                  (256ths of a turn, clockwise from the right) and its distance (pixels, at most 255), a byte each
+#   order.bin      the cells round the player, as (across, down) bytes, from the farthest to the nearest: the order
+#                  the walls' sides are drawn in, so that the nearer cover the farther
+#   assets.i       where everything is
+#   preview.png    the sprites and the floor's tiles, bigger (not used by the game)
+import os; os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '..', '..', 'HD', 'examples', 'asm', 'darkcorners'))  # writes beside the game
+import math, random, struct, zlib
+
+random.seed(1982)
+
+# ── The palette: 64 colours, then the same three times darker ───────────────────
+BASE = [(0, 0, 0)] * 64
+NAME = {}
+def col(name, index, rgb):
+    BASE[index] = rgb
+    NAME[name] = index
+
+col('void', 0, (0, 0, 0))
+# wooden floor
+col('wood0', 1, (58, 40, 28)); col('wood1', 2, (72, 50, 34)); col('wood2', 3, (88, 62, 40)); col('seam', 4, (34, 24, 17))
+# stone floor
+col('stone0', 5, (58, 60, 66)); col('stone1', 6, (72, 74, 80)); col('sseam', 7, (40, 42, 48)); col('stone2', 8, (86, 88, 94))
+# a rug
+col('rug0', 9, (92, 22, 28)); col('rug1', 10, (122, 34, 36)); col('gold', 11, (150, 112, 58)); col('rug2', 12, (58, 14, 20))
+# earth
+col('dirt0', 13, (60, 50, 36)); col('dirt1', 14, (74, 62, 44)); col('dirt2', 15, (46, 38, 27))
+# blood
+col('blood0', 16, (112, 10, 14)); col('blood1', 17, (70, 6, 9))
+# the way out: a hatch in the floor, glowing a little
+col('hatch0', 18, (30, 62, 40)); col('hatch1', 19, (70, 150, 88)); col('hatch2', 20, (18, 36, 24))
+# stone walls: the top, its edge, the sides facing up and down, the sides facing left and right, the foot
+col('st_top', 21, (66, 66, 74)); col('st_edge', 22, (96, 96, 106)); col('st_ns', 23, (104, 100, 98))
+col('st_ew', 24, (82, 78, 78)); col('st_foot', 25, (48, 46, 46))
+# wooden walls (panelling)
+col('wd_top', 26, (60, 44, 32)); col('wd_edge', 27, (92, 68, 46)); col('wd_ns', 28, (116, 84, 56))
+col('wd_ew', 29, (92, 66, 44)); col('wd_foot', 30, (50, 34, 24))
+# the player
+col('coat', 32, (40, 48, 72)); col('coat2', 33, (66, 78, 108)); col('skin', 34, (210, 168, 128))
+col('hair', 35, (58, 38, 24)); col('torch', 36, (150, 150, 162)); col('lens', 37, (255, 250, 214))
+# a creature
+col('cr0', 38, (14, 12, 16)); col('cr1', 39, (40, 34, 44)); col('eye', 40, (255, 226, 128)); col('eye2', 41, (255, 92, 40))
+col('teeth', 42, (222, 222, 210))
+# a battery, a key
+col('bat', 43, (44, 160, 64)); col('batcap', 44, (232, 212, 64)); col('batdark', 45, (24, 70, 32))
+col('key', 46, (232, 192, 64)); col('key2', 47, (150, 110, 32))
+# the words and bars over the picture (drawn after the darkness, so always as bright)
+col('white', 48, (238, 238, 238)); col('grey', 49, (140, 140, 152)); col('red', 50, (222, 40, 40))
+col('darkred', 51, (110, 18, 18)); col('yellow', 52, (240, 210, 80)); col('green', 53, (90, 200, 100))
+col('ink', 54, (16, 16, 20)); col('blood_t', 55, (196, 18, 18))
+
+SHADES = [1.0, 0.48, 0.24, 0.07]
+pal = []
+for level, f in enumerate(SHADES):
+    for r, g, b in BASE:
+        lift = (0, 0, 3)[0] if level < 3 else 3                # the darkest a little blue, as the night is
+        pal.append((255 << 24) | (min(255, round(r * f)) << 16) | (min(255, round(g * f)) << 8) | min(255, round(b * f) + lift))
+pal[0] = 0                                                      # (0: see-through in sprites)
+open('palette.bin', 'wb').write(b''.join(struct.pack('>I', v) for v in pal))
+
+def C(name): return NAME[name]
+
+# ── The floor's tiles ────────────────────────────────────────────────────────────
+def tile(fill):
+    t = [[fill] * 16 for _ in range(16)]
+    return t
+
+def wood(variant):
+    rnd = random.Random(100 + variant)
+    t = tile(C('wood1'))
+    for plank in range(4):
+        y0 = plank * 4
+        shade = rnd.choice(['wood0', 'wood1', 'wood2', 'wood1'])
+        end = rnd.randrange(2, 14)
+        for y in range(y0, y0 + 4):
+            for x in range(16):
+                t[y][x] = C(shade)
+                if y == y0 + 3: t[y][x] = C('seam')
+                if x == end and y < y0 + 3: t[y][x] = C('seam')
+        for _ in range(3):                                      # the grain
+            gx, gy = rnd.randrange(16), y0 + rnd.randrange(3)
+            t[gy][gx] = C('wood0') if shade != 'wood0' else C('seam')
+    return t
+
+def stone(cracked):
+    rnd = random.Random(200 + cracked)
+    t = tile(C('stone0'))
+    for y in range(16):
+        for x in range(16):
+            v = rnd.random()
+            t[y][x] = C('stone1') if v < 0.35 else C('stone2') if v < 0.42 else C('stone0')
+            if x % 8 == 7 or y % 8 == 7: t[y][x] = C('sseam')
+    if cracked:
+        x, y = 2, 3
+        while x < 14:
+            t[y][x] = C('sseam'); x += 1; y += rnd.choice([0, 0, 1, -1]); y = max(1, min(14, y))
+    return t
+
+def rug():
+    t = tile(C('rug0'))
+    for y in range(16):
+        for x in range(16):
+            d = abs(x - 7.5) + abs(y - 7.5)
+            if int(d) % 6 == 0: t[y][x] = C('gold')
+            elif int(d) % 6 == 3: t[y][x] = C('rug1')
+            elif (x + y) % 5 == 0: t[y][x] = C('rug2')
+    return t
+
+def dirt():
+    rnd = random.Random(300)
+    t = tile(C('dirt0'))
+    for y in range(16):
+        for x in range(16):
+            v = rnd.random()
+            t[y][x] = C('dirt1') if v < 0.3 else C('dirt2') if v < 0.55 else C('dirt0')
+    return t
+
+def blood():
+    rnd = random.Random(400)
+    t = wood(1)
+    for _ in range(26):
+        a, r = rnd.uniform(0, 2 * math.pi), abs(rnd.gauss(0, 3.2))
+        x, y = int(8 + r * math.cos(a)), int(8 + r * math.sin(a))
+        if 0 <= x < 16 and 0 <= y < 16: t[y][x] = C('blood0') if r < 2.5 else C('blood1')
+    for x in range(10, 15): t[12 + (x % 2)][x] = C('blood1')   # a drag mark
+    return t
+
+def hatch():
+    t = tile(C('hatch2'))
+    for y in range(16):
+        for x in range(16):
+            edge = x in (1, 14) or y in (1, 14)
+            if edge: t[y][x] = C('hatch1')
+            elif 3 <= y <= 12 and y % 3 == 0 and 3 <= x <= 12: t[y][x] = C('hatch1')   # the steps down
+            elif 2 <= x <= 13 and 2 <= y <= 13: t[y][x] = C('hatch0')
+    return t
+
+FLOOR = [('FT_WOOD', wood(0)), ('FT_WOOD2', wood(1)), ('FT_STONE', stone(0)), ('FT_STONE2', stone(1)),
+         ('FT_RUG', rug()), ('FT_DIRT', dirt()), ('FT_BLOOD', blood()), ('FT_HATCH', hatch()),
+         ('FT_VOID', tile(C('void')))]
+open('floor.bin', 'wb').write(b''.join(bytes(v for row in t for v in row) for _, t in FLOOR))
+
+# ── The sprites, each facing right ───────────────────────────────────────────────
+def blank(w, h): return [[0] * w for _ in range(h)]
+
+def disc(img, cx, cy, r, c, squash=1.0):
+    for y in range(len(img)):
+        for x in range(len(img[0])):
+            if ((x + 0.5 - cx) ** 2 + ((y + 0.5 - cy) / squash) ** 2) <= r * r: img[y][x] = c
+
+def player():
+    p = blank(16, 16)
+    disc(p, 7, 8, 6.2, C('coat'), 1.15)                         # the shoulders, seen from above
+    disc(p, 6.5, 8, 4.6, C('coat2'), 1.2)
+    for x in range(8, 13): p[11][x] = C('coat'); p[12][x] = C('coat')   # the arm, out to the right
+    for x in range(12, 15): p[11][x] = C('torch'); p[12][x] = C('torch')
+    p[11][15] = p[12][15] = C('lens')
+    disc(p, 7, 8, 3.1, C('hair'))                               # the head
+    disc(p, 8.2, 8, 1.6, C('skin'))
+    return p
+
+def creature(frame):
+    c = blank(16, 16)
+    disc(c, 7, 8, 5.2, C('cr0'), 0.8)
+    disc(c, 6, 8, 3.2, C('cr1'), 0.8)
+    legs = [(-1, -1), (-1, 1), (1, -1), (1, 1), (0, -1), (0, 1)]
+    for i, (lx, ly) in enumerate(legs):                         # spidery legs, moving between frames
+        swing = (1 if (i + frame) % 2 else -1)
+        x, y = 7 + lx * 3 + swing, 8 + ly * 3
+        for k in range(4):
+            px, py = x + lx * k // 2, y + ly * k
+            if 0 <= px < 16 and 0 <= py < 16: c[py][px] = C('cr0')
+    c[6][11] = c[10][11] = C('eye'); c[6][12] = c[10][12] = C('eye2')   # its eyes, at the front
+    for x in (12, 13): c[8][x] = C('teeth')
+    return c
+
+def battery():
+    b = blank(12, 7)
+    for y in range(1, 6):
+        for x in range(0, 10): b[y][x] = C('bat') if 1 < y < 5 else C('batdark')
+    for y in range(2, 5): b[y][10] = b[y][11] = C('batcap')
+    for y in range(2, 5): b[y][3] = C('batcap')
+    return b
+
+def key():
+    k = blank(12, 7)
+    disc(k, 3, 3.5, 3, C('key'))
+    disc(k, 3, 3.5, 1.2, 0)
+    for x in range(5, 12): k[3][x] = C('key')
+    k[4][9] = k[5][9] = k[4][11] = k[5][11] = C('key2')
+    return k
+
+def aim():
+    a = blank(7, 7)
+    for i in range(7):
+        if i != 3: a[3][i] = a[i][3] = C('white')
+    return a
+
+SPRITES = [('S_PLAYER', player()), ('S_CREATURE_0', creature(0)), ('S_CREATURE_1', creature(1)),
+           ('S_BATTERY', battery()), ('S_KEY', key()), ('S_AIM', aim())]
+sprite_bytes, offsets = b'', {}
+for name, img in SPRITES:
+    offsets[name] = (len(sprite_bytes), len(img[0]), len(img))
+    sprite_bytes += bytes(v for row in img for v in row)
+open('sprites.bin', 'wb').write(sprite_bytes)
+
+# ── Tables ───────────────────────────────────────────────────────────────────────
+SINE = [round(math.sin(2 * math.pi * i / 1024) * 16384) for i in range(1024 + 256)]
+ATAN = [round(math.atan(i / 256) / (2 * math.pi) * 65536) for i in range(257)]
+open('sine.bin', 'wb').write(b''.join(struct.pack('>h', v) for v in SINE))
+open('atan.bin', 'wb').write(b''.join(struct.pack('>H', v) for v in ATAN) + bytes(2))
+
+rays = b''
+for k in range(256):
+    a = 2 * math.pi * k / 256
+    dx, dy = math.cos(a), math.sin(a)
+    def across(d):  # how far along the ray for 16 pixels this way, in 1/16 pixels (65535: never)
+        return 65535 if abs(d) < 1e-6 else min(65535, round(16 * 16 / abs(d)))
+    step = lambda d: 0 if abs(d) < 1e-6 else (1 if d > 0 else -1)
+    rays += struct.pack('>HHbbH', across(dx), across(dy), step(dx), step(dy), 0)
+open('rays.bin', 'wb').write(rays)
+
+GW, GH = 80, 45
+cells = b''
+for j in range(GH):
+    for i in range(GW):
+        x, y = i * 4 + 2 - 160, j * 4 + 2 - 90
+        ang = round(math.atan2(y, x) / (2 * math.pi) * 256) & 255
+        cells += bytes([ang, min(255, round(math.hypot(x, y)))])
+open('cells.bin', 'wb').write(cells)
+
+ORDER_X, ORDER_Y = 12, 8
+order = [(dx, dy) for dy in range(-ORDER_Y, ORDER_Y + 1) for dx in range(-ORDER_X, ORDER_X + 1)]
+order.sort(key=lambda d: (-(d[0] ** 2 + d[1] ** 2), d[1], d[0]))
+open('order.bin', 'wb').write(b''.join(struct.pack('>bb', dx, dy) for dx, dy in order))
+
+with open('assets.i', 'w') as f:
+    f.write('; Made by tools/assets/examples/asm/darkcorners/make_assets.py: do not edit\n\n')
+    for i, (name, _) in enumerate(FLOOR):
+        f.write(f'{name:<18}equ     {i}\n')
+    f.write('\n')
+    for name, (off, w, h) in offsets.items():
+        f.write(f'{name:<18}equ     {off}\n{name + "_W":<18}equ     {w}\n{name + "_H":<18}equ     {h}\n')
+    f.write(f'\nGRID_W            equ     {GW}\nGRID_H            equ     {GH}\n')
+    f.write(f'ORDER_N           equ     {len(order)}\n')
+    for name, index in NAME.items():
+        f.write(f'C_{name.upper():<16}equ     {index}\n')
+
+# ── A look at them (not used by the game) ────────────────────────────────────────
+def png(name, w, h, rows):
+    raw = b''.join(b'\x00' + bytes(v for px in row for v in px) for row in rows)
+    def chunk(t, d): return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xFFFFFFFF)
+    open(name, 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0))
+                           + chunk(b'IDAT', zlib.compress(raw, 9)) + chunk(b'IEND', b''))
+
+Z = 6
+items = [t for _, t in FLOOR] + [img for _, img in SPRITES]
+W = sum(len(t[0]) * Z + 4 for t in items)
+H = 16 * Z
+rows = [[(24, 24, 28)] * W for _ in range(H)]
+x0 = 0
+for t in items:
+    for y in range(len(t)):
+        for x in range(len(t[0])):
+            r, g, b = BASE[t[y][x]] if t[y][x] else (24, 24, 28)
+            for yy in range(Z):
+                for xx in range(Z):
+                    rows[y * Z + yy][x0 + x * Z + xx] = (r, g, b)
+    x0 += len(t[0]) * Z + 4
+png('preview.png', W, H, rows)
+print('palette, floor, sprites, tables and assets.i written')

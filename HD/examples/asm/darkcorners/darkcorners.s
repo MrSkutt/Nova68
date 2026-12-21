@@ -1,0 +1,2622 @@
+; Dark Corners: a horror game seen from above, in 68040 assembler. A shell to build a game of your own on.
+;
+; A house at night, seen from straight above, its walls rising towards you as the room turns round you (the
+; nearer the screen's edge, the more of their sides you see). All is dark but what your torch lights: a beam
+; the way you face and a little round you. The walls throw shadows, so what is behind a corner stays black,
+; and so does whatever waits there. The creatures move only in the dark: in your light they stop where they
+; are, but you can light only one way at a time. Find the key, and the hatch in the cellar is the way out.
+; The torch's battery runs down (the beam shorter and shorter, flickering at the end): batteries lie about.
+;
+; The house is the map below (map): change it and build. # is a stone wall, = a wooden one, . a wooden floor,
+; , stone, ~ a rug, : earth, * blood on the boards; P is where you start, K the key, X the way out, B a
+; battery and M a creature. Its size is MAP_COLS × MAP_ROWS; the grid (MAP_W × MAP_H) has walls round it.
+;
+; How it is drawn, each frame, into the bitmap (two of them, one shown while the other is drawn):
+;
+;   the floor      drawn once at the start into floor_buf, the whole house; the blitter copies the part
+;                  in sight to the screen while the CPU works out the light
+;   the light      256 rays from you through the grid (cast_rays) say how far you see each way; a grid of
+;                  4 × 4 pixel cells over the screen (light_grid) gets each a level, 0 bright to 3 dark, from
+;                  its distance and its direction against the torch's (cone, made by make_cone)
+;   the walls      their sides facing you (draw_walls), from the farthest to the nearest, then their tops: a
+;                  wall's top is its foot 1/4 farther from the screen's middle (ROOF_SHIFT), which is where
+;                  you are and where you look down from
+;   the darkness   the palette is 64 colours four times, each time darker, so a pixel 64 on is the same
+;                  thing darker: darken adds 64 × the cell's level to each pixel, four pixels at a time
+;   the rest       you, the creatures and the things are sprites over the bitmap (priority 1), turned by the
+;                  video chip, as see-through as the light where they are (none behind a wall); the words
+;                  and bars over it all are drawn with the ROM's drawing calls
+;
+; The arrows or W, A, S and D move (or a controller's left stick); the torch points the way you go, or at the
+; mouse when it moves, or the way a controller's right stick is pushed. F (or the right mouse button, or the
+; right shoulder button) turns the torch off and on. Space starts, Esc goes back to the title.
+;
+; Build:  python3 tools/assets/examples/asm/darkcorners/make_assets.py   (the graphics and tables, already made)
+;         rmac -p -m68040 -i../../../../sdk -o darkcorners.n68 darkcorners.s
+
+        include "nova68.i"
+        include "assets.i"
+
+SW              equ     320
+SH              equ     180
+CX              equ     160             ; the screen's middle: where you are, and where the eye is
+CY              equ     90
+CELL            equ     16
+MAP_W           equ     64              ; the grid: the house in it, walls round it
+MAP_H           equ     48
+MAP_SH          equ     6               ; (MAP_W is 1 << MAP_SH)
+PADX            equ     12              ; where the house starts in the grid
+PADY            equ     11
+MAP_COLS        equ     40              ; the house as drawn below: its columns and rows
+MAP_ROWS        equ     26
+FLOOR_W         equ     (MAP_W*CELL)
+FLOOR_H         equ     (MAP_H*CELL)
+WALL            equ     $80             ; a cell: bit 7 a wall (its kind in bits 0–3), else the floor's tile
+ROOF_SHIFT      equ     2               ; the walls' height: their tops 1/4 farther out than their feet (3: lower
+                                        ; walls, 1: much higher)
+RAYS            equ     256
+RAY_MAX         equ     230             ; how far the light can reach, pixels
+BAND            equ     4               ; the light's cells, pixels each way
+
+SPEED           equ     300             ; yours, 1/256 pixels a frame
+CR_SPEED        equ     230             ; a creature's, hunting you
+CR_WANDER       equ     90              ; … wandering
+HUNT_CELLS      equ     18              ; how near (cells, the way round the walls) a creature knows you are there
+HURT_T          equ     120             ; frames you cannot be hurt again after a creature's touch
+DRAIN           equ     8               ; frames the torch takes to use a thousandth of its battery
+LOW             equ     150             ; a battery this low flickers
+
+; things
+TH_X            equ     0               ; W  pixels
+TH_Y            equ     2               ; W
+TH_KIND         equ     4               ; W  0 none, 1 a battery, 2 the key
+TH_SIZE         equ     6
+MAX_THINGS      equ     12
+KIND_BATTERY    equ     1
+KIND_KEY        equ     2
+
+; creatures
+CR_X            equ     0               ; L  1/256 pixels
+CR_Y            equ     4               ; L
+CR_DIR          equ     8               ; W  the way it faces, 65536ths of a turn
+CR_ON           equ     10              ; W
+CR_T            equ     12              ; W  frames left of its wandering way, or of backing off after a touch
+CR_BACK         equ     14              ; W  1: backing off
+CR_LEVEL        equ     16              ; W  the light where it is, 0–3
+CR_SEEN         equ     18              ; W  1: it has been seen near (its scream heard)
+CR_STEP         equ     20              ; W  its frame of walking
+CR_SIZE         equ     24
+MAX_CREATURES   equ     8
+
+; sprites
+SPR_AIM         equ     0               ; the mouse's cross
+SPR_YOU         equ     1
+SPR_CREATURES   equ     2
+SPR_THINGS      equ     (SPR_CREATURES+MAX_CREATURES)
+NSPR            equ     (SPR_THINGS+MAX_THINGS)
+PRIO1           equ     SPR_ON|(1<<SPR_PRIO)
+PRIO3           equ     SPR_ON|(3<<SPR_PRIO)
+
+; states
+ST_TITLE        equ     0
+ST_PLAY         equ     1
+ST_DEAD         equ     2
+ST_OUT          equ     3
+
+; the controls (joy, joy_new)
+IN_LEFT         equ     0
+IN_RIGHT        equ     1
+IN_UP           equ     2
+IN_DOWN         equ     3
+IN_FIRE         equ     4
+IN_ESC          equ     5
+IN_TORCH        equ     6
+
+; the sounds' voices
+V_DRONE         equ     0               ; a low hum under it all …
+V_DRONE2        equ     1               ; … and a second, breathing
+SFX_FIRST       equ     24              ; the sound effects' voices, 24–31
+
+        text
+start:  lea     VID,a5
+        clr.w   VID_MODE(a5)                    ; 320 × 180
+        move.l  #screen1,VID_BITMAP(a5)
+        move.w  #VID_CTRL_BITMAP,VID_CTRL(a5)
+        clr.l   VID_BACKDROP(a5)
+        bsr     set_palette
+        move.l  #screen2,back                   ; drawn into while screen1 is shown
+        bsr     clear_sprites
+        bsr     init_sound
+        or.w    #INP_HIDEPOINTER,INP+INP_CTRL   ; (the mouse aims: a cross of ours over the picture)
+        move.l  #$2601,seed
+        bsr     make_sides
+        bsr     parse_map
+        bsr     draw_floor
+
+; ════════════════════════════════════════════════════════════════════════
+; The title: the house as you will find it, your torch sweeping round
+; ════════════════════════════════════════════════════════════════════════
+
+title:  move.w  #ST_TITLE,state
+        bsr     new_game
+.loop:  bsr     show
+        add.w   #170,pdir                       ; the torch sweeps round by itself
+        bsr     creatures
+        bsr     render
+        bsr     title_text
+        btst    #IN_FIRE,joy_new
+        beq.s   .loop
+        moveq   #2,d0
+        bsr     sfx
+
+; ════════════════════════════════════════════════════════════════════════
+; The game
+; ════════════════════════════════════════════════════════════════════════
+
+play:   move.w  #ST_PLAY,state
+        bsr     new_game
+.loop:  bsr     show
+        btst    #IN_ESC,joy_new
+        bne     title
+        addq.l  #1,play_t
+        bsr     you
+        bsr     torch
+        bsr     creatures
+        bsr     things
+        bsr     heartbeat
+        bsr     render
+        bsr     hud
+        tst.w   health
+        beq.s   .dead
+        tst.w   got_out
+        beq.s   .loop
+        move.w  #ST_OUT,state                   ; out: the end
+        bra.s   ended
+.dead:  move.w  #ST_DEAD,state
+ended:  clr.w   hurt_t
+.loop:  bsr     show
+        bsr     creatures
+        bsr     render
+        bsr     end_text
+        btst    #IN_FIRE,joy_new
+        beq.s   .loop
+        bra     title
+
+; The house as it was: its things and creatures where the map has them, you at P, a full battery
+new_game:
+        bsr     parse_map
+        move.w  #1000,battery
+        move.w  #3,health
+        move.w  #1,torch_on
+        move.w  #DRAIN,drain_t
+        clr.w   has_key
+        clr.w   got_out
+        clr.w   hurt_t
+        clr.w   msg_t
+        clr.w   mouse_t
+        clr.w   flicker
+        clr.w   locked_said
+        clr.l   play_t
+        move.w  #-1,cone_b                      ; (the torch's table made anew)
+        move.w  #-1,flow_cell
+        bsr     build_flow
+        rts
+
+; ════════════════════════════════════════════════════════════════════════
+; The house
+; ════════════════════════════════════════════════════════════════════════
+
+; The map below made into the grid, a wall all round it, with its things, its creatures and where you start
+parse_map:
+        movem.l d0-d7/a0-a4,-(sp)
+        lea     grid,a0
+        move.w  #(MAP_W*MAP_H)-1,d0
+.fill:  move.b  #WALL,(a0)+
+        dbf     d0,.fill
+        lea     creature_list,a0
+        move.w  #((MAX_CREATURES*CR_SIZE)/2)-1,d0
+.nocr:  clr.w   (a0)+
+        dbf     d0,.nocr
+        lea     thing_list,a0
+        move.w  #((MAX_THINGS*TH_SIZE)/2)-1,d0
+.noth:  clr.w   (a0)+
+        dbf     d0,.noth
+        lea     creature_list,a3                ; A3: the next creature, A4: the next thing
+        lea     thing_list,a4
+        lea     map,a1
+        moveq   #0,d7                           ; D7: the row
+.row:   moveq   #0,d6                           ; D6: the column
+.col:   moveq   #0,d0
+        move.b  (a1)+,d0
+        beq     .rowend
+        move.w  d7,d1                           ; D1: its cell in the grid
+        add.w   #PADY,d1
+        lsl.w   #MAP_SH,d1
+        add.w   d6,d1
+        add.w   #PADX,d1
+        lea     grid,a2
+        add.w   d1,a2
+        move.w  d6,d4                           ; D4, D5: the middle of the cell, pixels
+        add.w   #PADX,d4
+        lsl.w   #4,d4
+        addq.w  #CELL/2,d4
+        move.w  d7,d5
+        add.w   #PADY,d5
+        lsl.w   #4,d5
+        addq.w  #CELL/2,d5
+        lea     map_kinds(pc),a0                ; what the letter is
+.kind:  move.b  (a0),d2
+        beq.s   .unknown
+        cmp.b   d0,d2
+        beq.s   .found
+        addq.l  #4,a0
+        bra.s   .kind
+.unknown:
+        lea     map_kinds(pc),a0                ; (anything else: the wooden floor)
+.found: move.b  1(a0),d2                        ; the cell
+        cmp.b   #FT_WOOD,d2                     ; boards: one way or the other, as the place says
+        bne.s   .stone
+        move.w  d6,d3
+        mulu.w  #7,d3
+        add.w   d7,d3
+        add.w   d7,d3
+        add.w   d7,d3
+        and.w   #3,d3
+        bne.s   .put
+        moveq   #FT_WOOD2,d2
+        bra.s   .put
+.stone: cmp.b   #FT_STONE,d2                    ; flagstones: now and then a cracked one
+        bne.s   .put
+        move.w  d6,d3
+        add.w   d7,d3
+        add.w   d7,d3
+        and.w   #3,d3
+        bne.s   .put
+        moveq   #FT_STONE2,d2
+.put:   move.b  d2,(a2)
+        moveq   #0,d2
+        move.b  2(a0),d2                        ; and what is there
+        beq     .next
+        cmp.b   #1,d2
+        bne.s   .notyou
+        move.w  d4,d3                           ; you
+        ext.l   d3
+        lsl.l   #8,d3
+        move.l  d3,px
+        move.w  d5,d3
+        ext.l   d3
+        lsl.l   #8,d3
+        move.l  d3,py
+        move.w  #-16384,pdir                    ; (facing up)
+        bra.s   .next
+.notyou:
+        cmp.b   #2,d2
+        bne.s   .notcr
+        cmp.l   #creature_list+(MAX_CREATURES*CR_SIZE),a3
+        bhs.s   .next
+        moveq   #0,d3                           ; a creature
+        move.w  d4,d3
+        lsl.l   #8,d3
+        move.l  d3,CR_X(a3)
+        moveq   #0,d3
+        move.w  d5,d3
+        lsl.l   #8,d3
+        move.l  d3,CR_Y(a3)
+        move.w  #1,CR_ON(a3)
+        move.w  #3,CR_LEVEL(a3)
+        lea     CR_SIZE(a3),a3
+        bra.s   .next
+.notcr: cmp.b   #3,d2
+        bne.s   .notout
+        move.w  d1,exit_cell                    ; the way out
+        bra.s   .next
+.notout:
+        cmp.l   #thing_list+(MAX_THINGS*TH_SIZE),a4
+        bhs.s   .next
+        move.w  d4,TH_X(a4)                     ; a thing: 4 a battery, 5 the key
+        move.w  d5,TH_Y(a4)
+        subq.w  #3,d2
+        move.w  d2,TH_KIND(a4)
+        addq.l  #TH_SIZE,a4
+.next:  addq.w  #1,d6
+        bra     .col
+.rowend:
+        addq.w  #1,d7
+        cmp.w   #MAP_ROWS,d7
+        blo     .row
+        movem.l (sp)+,d0-d7/a0-a4
+        rts
+
+; each letter of the map: the cell (a floor's tile, or WALL + a wall's kind) and what is there (1 you, 2 a creature,
+; 3 the way out, 4 a battery, 5 the key)
+map_kinds:
+        dc.b    '.',FT_WOOD,0,0
+        dc.b    ',',FT_STONE,0,0
+        dc.b    '~',FT_RUG,0,0
+        dc.b    ':',FT_DIRT,0,0
+        dc.b    '*',FT_BLOOD,0,0
+        dc.b    '#',WALL,0,0
+        dc.b    '=',WALL+1,0,0
+        dc.b    ' ',WALL,0,0
+        dc.b    'P',FT_WOOD,1,0
+        dc.b    'M',FT_WOOD,2,0
+        dc.b    'X',FT_HATCH,3,0
+        dc.b    'B',FT_WOOD,4,0
+        dc.b    'K',FT_RUG,5,0
+        dc.b    0,0,0,0
+
+; The floor of the whole grid drawn into floor_buf, a tile a cell (a wall's the void, which its sides and top cover)
+draw_floor:
+        movem.l d0-d4/a0-a3,-(sp)
+        lea     grid,a0
+        lea     floor_buf,a1
+        moveq   #0,d4                           ; D4: the row of cells
+.row:   moveq   #0,d3                           ; D3: the column
+.cell:  moveq   #0,d0
+        move.b  (a0)+,d0
+        bpl.s   .floor
+        moveq   #FT_VOID,d0
+.floor: lsl.l   #8,d0                           ; × 256 bytes a tile
+        lea     floor_tiles,a2
+        add.l   d0,a2
+        move.l  a1,a3
+        moveq   #CELL-1,d1
+.line:  move.l  (a2)+,(a3)+
+        move.l  (a2)+,(a3)+
+        move.l  (a2)+,(a3)+
+        move.l  (a2)+,(a3)+
+        lea     FLOOR_W-CELL(a3),a3
+        dbf     d1,.line
+        lea     CELL(a1),a1
+        addq.w  #1,d3
+        cmp.w   #MAP_W,d3
+        blo.s   .cell
+        lea     (FLOOR_W*(CELL-1))(a1),a1       ; on to the next row of cells
+        addq.w  #1,d4
+        cmp.w   #MAP_H,d4
+        blo.s   .row
+        movem.l (sp)+,d0-d4/a0-a3
+        rts
+
+; The way to you from every cell (flow, in cells round the walls, $FFFF: none), made anew when you are in another
+; cell: the creatures hunting you go down it
+build_flow:
+        movem.l d0-d5/a0-a2,-(sp)
+        move.l  px,d0
+        asr.l   #8,d0
+        asr.l   #4,d0
+        move.l  py,d1
+        asr.l   #8,d1
+        asr.l   #4,d1
+        lsl.w   #MAP_SH,d1
+        add.w   d0,d1                           ; D1: your cell
+        cmp.w   flow_cell,d1
+        beq.s   .done
+        move.w  d1,flow_cell
+        lea     flow,a0
+        move.w  #(MAP_W*MAP_H)-1,d0
+.clear: move.w  #$FFFF,(a0)+
+        dbf     d0,.clear
+        lea     flow,a0
+        lea     grid,a1
+        lea     queue,a2
+        clr.w   (a0,d1.w*2)
+        move.w  d1,(a2)
+        moveq   #0,d2                           ; D2: the queue's head, D3: its tail
+        moveq   #1,d3
+.take:  cmp.w   d3,d2
+        bhs.s   .done
+        move.w  (a2,d2.w*2),d0                  ; the next cell …
+        addq.w  #1,d2
+        move.w  (a0,d0.w*2),d4
+        addq.w  #1,d4                           ; … its neighbours one farther
+        move.w  d0,d5
+        subq.w  #1,d5
+        bsr.s   .visit
+        addq.w  #2,d5
+        bsr.s   .visit
+        sub.w   #MAP_W+1,d5
+        bsr.s   .visit
+        add.w   #MAP_W*2,d5
+        bsr.s   .visit
+        bra.s   .take
+.done:  movem.l (sp)+,d0-d5/a0-a2
+        rts
+.visit: tst.b   (a1,d5.w)                       ; a wall: no way through
+        bmi.s   .skip
+        cmp.w   #$FFFF,(a0,d5.w*2)
+        bne.s   .skip
+        move.w  d4,(a0,d5.w*2)
+        move.w  d5,(a2,d3.w*2)
+        addq.w  #1,d3
+.skip:  rts
+
+; ════════════════════════════════════════════════════════════════════════
+; Drawing a frame
+; ════════════════════════════════════════════════════════════════════════
+
+; The frame drawn shown at the next vblank, with its sprites; then the input read
+show:   movem.l d0/a0-a1,-(sp)
+        rom     ROM_WAITVBL
+        move.l  back,VID+VID_BITMAP
+        lea     spr_shadow,a0
+        lea     VID+VID_SPRITE,a1
+        move.w  #((NSPR*VID_SPRITE_SIZE)/4)-1,d0
+.copy:  move.l  (a0)+,(a1)+
+        dbf     d0,.copy
+        cmp.l   #screen1,back                   ; now draw into the other one
+        beq.s   .two
+        move.l  #screen1,back
+        bra.s   .drawn
+.two:   move.l  #screen2,back
+.drawn: addq.l  #1,frame
+        bsr     read_input
+        bsr     update_sfx
+        bsr     red_flash
+        movem.l (sp)+,d0/a0-a1
+        rts
+
+; The house as you see it, into the back buffer: the floor, the light, the sprites (to be shown with it), the
+; walls, the darkness; and the back buffer made the ROM's canvas, for the words over it
+render: bsr     camera
+        bsr     start_floor
+        bsr     cast_rays
+        bsr     make_cone
+        bsr     light_grid
+        bsr     place_sprites
+.busy:  btst    #0,BLT+BLT_CMD+3                ; (the floor in place)
+        bne.s   .busy
+        bsr     draw_walls
+        bsr     darken
+        movem.l d0-d3/a0,-(sp)
+        move.l  back,a0
+        move.l  #SW,d1
+        move.l  #SW,d2
+        move.l  #SH,d3
+        rom     ROM_GFXCANVAS
+        movem.l (sp)+,d0-d3/a0
+        rts
+
+; Where the screen is (cam_x, cam_y: its top left in the house, pixels), with you in its middle, and your cell
+camera: move.l  d0,-(sp)
+        move.l  px,d0
+        asr.l   #8,d0
+        sub.l   #CX,d0
+        move.l  d0,cam_x
+        move.l  py,d0
+        asr.l   #8,d0
+        sub.l   #CY,d0
+        move.l  d0,cam_y
+        move.l  px,d0
+        asr.l   #8,d0
+        asr.l   #4,d0
+        move.w  d0,pcx
+        move.l  py,d0
+        asr.l   #8,d0
+        asr.l   #4,d0
+        move.w  d0,pcy
+        move.l  (sp)+,d0
+        rts
+
+; The blitter copies the floor in sight into the back buffer (while the CPU works out the light)
+start_floor:
+        movem.l d0-d1/a0,-(sp)
+        lea     BLT,a0
+.busy:  btst    #0,BLT_CMD+3(a0)
+        bne.s   .busy
+        move.l  cam_y,d0
+        moveq   #10,d1
+        lsl.l   d1,d0                           ; × FLOOR_W (1024)
+        add.l   cam_x,d0
+        add.l   #floor_buf,d0
+        move.l  d0,BLT_SRC(a0)
+        move.l  #FLOOR_W,BLT_SRC_STRIDE(a0)
+        move.l  back,BLT_DST(a0)
+        move.l  #SW,BLT_DST_STRIDE(a0)
+        move.w  #SW,BLT_W(a0)
+        move.w  #SH,BLT_H(a0)
+        clr.l   BLT_SRC_W(a0)                   ; (and BLT_SRC_H: as it is)
+        move.w  #BLT_8BIT,BLT_FORMAT(a0)
+        clr.w   BLT_FLAGS(a0)
+        move.l  #BLT_COPY,BLT_CMD(a0)
+        movem.l (sp)+,d0-d1/a0
+        rts
+
+; ── The light ───────────────────────────────────────────────────────────
+
+; 256 rays from you through the grid, each to the first wall (hit, pixels; RAY_MAX if none so near), and how far
+; the light goes that way on the screen (limit: past the wall's foot, over its side facing you, to its top's edge)
+cast_rays:
+        movem.l d0-d7/a0-a5,-(sp)
+        lea     rays,a0
+        lea     hit,a1
+        lea     limit,a2
+        lea     grid,a3
+        move.l  px,d0                           ; where you are in your cell (1/256 pixels) …
+        and.l   #4095,d0
+        move.l  d0,ray_fx
+        move.l  py,d0
+        and.l   #4095,d0
+        move.l  d0,ray_fy
+        moveq   #0,d0                           ; … and the cell
+        move.w  pcy,d0
+        lsl.w   #MAP_SH,d0
+        add.w   pcx,d0
+        move.l  d0,ray_cell
+        move.w  #RAYS-1,ray_n
+.ray:   moveq   #0,d2                           ; D2: 1/16 pixels along the ray for a cell across …
+        move.w  (a0),d2
+        moveq   #0,d3                           ; … D3: down
+        move.w  2(a0),d3
+        move.b  4(a0),d5                        ; the steps
+        ext.w   d5
+        ext.l   d5
+        move.b  5(a0),d6
+        ext.w   d6
+        ext.l   d6
+        addq.l  #8,a0
+        move.l  #$7FFFFFFF,d0                   ; D0: how far to the next line across …
+        tst.l   d5
+        beq.s   .flatx
+        bmi.s   .left
+        move.l  #4096,d4
+        sub.l   ray_fx,d4
+        bra.s   .xdist
+.left:  move.l  ray_fx,d4
+.xdist: mulu.l  d2,d4
+        moveq   #12,d0
+        lsr.l   d0,d4
+        move.l  d4,d0
+        bra.s   .ydone0
+.flatx: moveq   #0,d2
+.ydone0:
+        move.l  #$7FFFFFFF,d1                   ; D1: … and down
+        tst.l   d6
+        beq.s   .flaty
+        bmi.s   .up
+        move.l  #4096,d4
+        sub.l   ray_fy,d4
+        bra.s   .ydist
+.up:    move.l  ray_fy,d4
+.ydist: mulu.l  d3,d4
+        moveq   #12,d1
+        lsr.l   d1,d4
+        move.l  d4,d1
+        bra.s   .march0
+.flaty: moveq   #0,d3
+.march0:
+        lsl.l   #MAP_SH,d6                      ; a step down is a row of the grid
+        move.l  ray_cell,d4                     ; D4: the cell the ray is in
+.march: cmp.l   d1,d0
+        bhs.s   .ystep
+        move.l  d0,d7                           ; across: into the cell beside
+        add.l   d2,d0
+        add.l   d5,d4
+        bra.s   .test
+.ystep: move.l  d1,d7                           ; down (or up)
+        add.l   d3,d1
+        add.l   d6,d4
+.test:  cmp.l   #(RAY_MAX*16),d7
+        bhs.s   .far
+        tst.b   (a3,d4.l)
+        bpl.s   .march
+        lsr.l   #4,d7                           ; a wall, this far
+        bra.s   .hit
+.far:   move.l  #RAY_MAX,d7
+.hit:   move.w  d7,(a1)+
+        move.l  d7,d4                           ; the light: past its foot to its top's edge
+        lsr.l   #ROOF_SHIFT,d4
+        add.l   d7,d4
+        addq.l  #2,d4
+        cmp.l   #255,d4
+        bls.s   .lim
+        move.l  #255,d4
+.lim:   move.b  d4,(a2)+
+        subq.w  #1,ray_n
+        bpl     .ray
+        movem.l (sp)+,d0-d7/a0-a5
+        rts
+
+; The torch's light (cone): three rows of 64 distances (4 pixels a step), 0 bright – 3 dark: in its beam, at
+; the beam's edge, and outside it (only round you); cone_side says which row each direction from the torch's
+; takes (256ths of a turn). The beam is as long as the battery has in it: made anew when that changes by 8 pixels
+make_cone:
+        movem.l d0-d7/a0,-(sp)
+        moveq   #0,d7                           ; D7: the beam's length, pixels (0: off)
+        tst.w   torch_on
+        beq.s   .length
+        move.w  battery,d7
+        beq.s   .length
+        mulu.w  #170,d7
+        divu.w  #1000,d7
+        add.w   #40,d7
+        and.w   #$FFF8,d7
+.length:
+        cmp.w   cone_b,d7
+        beq     .done
+        move.w  d7,cone_b
+        lea     cone,a0
+        moveq   #0,d6                           ; D6: the row (0 the beam, 1 its edge, 2 outside)
+.side:  moveq   #0,d4                           ; D4: the distance step
+.dist:  move.w  d4,d0
+        lsl.w   #2,d0
+        addq.w  #2,d0                           ; D0: its distance, pixels
+        moveq   #3,d1                           ; D1: the light
+        tst.w   d7
+        beq.s   .round
+        tst.w   d6
+        bne.s   .edge
+        move.w  d7,d2                           ; in the beam: bright to half its length, dimmer on
+        lsr.w   #1,d2
+        cmp.w   d2,d0
+        bhs.s   .core1
+        moveq   #0,d1
+        bra.s   .round
+.core1: move.w  d7,d2
+        mulu.w  #13,d2
+        lsr.w   #4,d2
+        cmp.w   d2,d0
+        bhs.s   .core2
+        moveq   #1,d1
+        bra.s   .round
+.core2: cmp.w   d7,d0
+        bhs.s   .round
+        moveq   #2,d1
+        bra.s   .round
+.edge:  cmp.w   #1,d6                           ; its edge, dimmer and shorter
+        bne.s   .round
+        move.w  d7,d2
+        mulu.w  #7,d2
+        lsr.w   #4,d2
+        cmp.w   d2,d0
+        bhs.s   .edge2
+        moveq   #1,d1
+        bra.s   .round
+.edge2: move.w  d7,d2
+        mulu.w  #3,d2
+        lsr.w   #2,d2
+        cmp.w   d2,d0
+        bhs.s   .round
+        moveq   #2,d1
+.round: cmp.w   #20,d0                          ; and a little round you, whichever way
+        bhs.s   .round2
+        cmp.w   #1,d1
+        bls.s   .put
+        moveq   #1,d1
+        bra.s   .put
+.round2:
+        cmp.w   #42,d0
+        bhs.s   .put
+        cmp.w   #2,d1
+        bls.s   .put
+        moveq   #2,d1
+.put:   move.b  d1,(a0)+
+        addq.w  #1,d4
+        cmp.w   #64,d4
+        blo     .dist
+        addq.w  #1,d6
+        cmp.w   #3,d6
+        blo     .side
+.done:  movem.l (sp)+,d0-d7/a0
+        rts
+
+; Which of the torch's rows each direction from its own takes: within 13/256 of a turn the beam, to 21 its
+; edge, else outside (made once)
+make_sides:
+        movem.l d0-d1/a0,-(sp)
+        lea     cone_side,a0
+        moveq   #0,d0
+.dir:   move.w  d0,d1
+        cmp.w   #128,d1
+        blo.s   .half
+        neg.w   d1
+        add.w   #256,d1                         ; how far off it, either way
+.half:  cmp.w   #13,d1
+        bhi.s   .notbeam
+        clr.b   (a0)+
+        bra.s   .next
+.notbeam:
+        cmp.w   #21,d1
+        bhi.s   .out
+        move.b  #64,(a0)+                       ; (the row's start in cone)
+        bra.s   .next
+.out:   move.b  #128,(a0)+
+.next:  addq.w  #1,d0
+        cmp.w   #256,d0
+        blo.s   .dir
+        movem.l (sp)+,d0-d1/a0
+        rts
+
+; The light's grid (lgrid): each 4 × 4 cell of the screen 0 bright – 3 dark, by its distance and direction from
+; you, dark past where the ray that way stopped (the walls' shadows); one darker when the torch flickers
+light_grid:
+        movem.l d0-d7/a0-a4,-(sp)
+        lea     cells,a0
+        lea     lgrid,a1
+        lea     limit,a2
+        lea     cone,a3
+        lea     cone_side,a4
+        move.w  pdir,d5
+        lsr.w   #8,d5                           ; D5: the way you face, 256ths of a turn
+        move.w  flicker,d7
+        move.w  #(GRID_W*GRID_H)-1,d6
+.cell:  moveq   #0,d0
+        move.b  (a0)+,d0                        ; its direction …
+        moveq   #0,d1
+        move.b  (a0)+,d1                        ; … and distance
+        cmp.b   (a2,d0.w),d1
+        bhi.s   .dark
+        sub.b   d5,d0                           ; the way from the torch's: its row
+        move.b  (a4,d0.w),d0
+        lsr.w   #2,d1
+        add.w   d1,d0
+        move.b  (a3,d0.w),d2
+        add.b   d7,d2
+        cmp.b   #3,d2
+        bls.s   .put
+.dark:  moveq   #3,d2
+.put:   move.b  d2,(a1)+
+        dbf     d6,.cell
+        movem.l (sp)+,d0-d7/a0-a4
+        rts
+
+; D0, D1 = a place from you (pixels) → D0 = the light there, 0 bright – 3 dark (3 behind a wall: unseen),
+; D1 = its distance (pixels); in_beam 1 if the torch's beam lights it (not only the glow round you)
+light_at:
+        clr.w   in_beam
+        movem.l d2-d4/a0,-(sp)
+        move.l  d0,d2
+        bpl.s   .ax
+        neg.l   d2
+.ax:    move.l  d1,d3
+        bpl.s   .ay
+        neg.l   d3
+.ay:    cmp.l   d3,d2                           ; its distance: the longer way + 3/8 of the shorter
+        bhs.s   .longer
+        exg     d2,d3
+.longer:
+        mulu.w  #3,d3
+        lsr.l   #3,d3
+        add.l   d3,d2
+        cmp.l   #RAY_MAX,d2
+        bhs     .dark
+        bsr     atan2                           ; its direction
+        lsr.w   #8,d0
+        and.w   #$FF,d0
+        lea     hit,a0
+        cmp.w   (a0,d0.w*2),d2                  ; behind the wall that way?
+        bhi.s   .dark
+        move.w  pdir,d3
+        lsr.w   #8,d3
+        sub.b   d3,d0
+        and.w   #$FF,d0
+        lea     cone_side,a0
+        move.b  (a0,d0.w),d0                    ; its row
+        and.w   #$FF,d0
+        cmp.w   #128,d0                         ; (in the beam or at its edge)
+        sne     in_beam+1
+        and.b   #1,in_beam+1
+        move.w  d2,d3
+        lsr.w   #2,d3
+        cmp.w   #63,d3
+        bls.s   .near
+        moveq   #63,d3
+.near:  add.w   d3,d0
+        lea     cone,a0
+        moveq   #0,d4
+        move.b  (a0,d0.w),d4
+        add.w   flicker,d4
+        cmp.w   #3,d4
+        bls.s   .got
+        moveq   #3,d4
+.got:   cmp.w   #1,d4                           ; lit by the beam: bright or dim, the torch on
+        bls.s   .lit
+        clr.w   in_beam
+.lit:   tst.w   cone_b
+        bne.s   .on
+        clr.w   in_beam
+.on:    move.l  d4,d0
+        move.l  d2,d1
+        movem.l (sp)+,d2-d4/a0
+        rts
+.dark:  moveq   #3,d0
+        move.l  d2,d1
+        movem.l (sp)+,d2-d4/a0
+        rts
+
+; Each pixel of the back buffer darker by its cell's light: 64 × the level added to it (the palette's darker
+; copies), four pixels at a time, a row of the light's cells at a time
+darken: movem.l d0-d2/a0-a3,-(sp)
+        move.l  back,a0
+        lea     lgrid,a1
+        lea     shades(pc),a3
+        moveq   #GRID_H-1,d2
+.band:  lea     row_adds,a2                     ; this band's additions, a long for each cell
+        moveq   #GRID_W-1,d1
+.adds:  moveq   #0,d0
+        move.b  (a1)+,d0
+        move.l  (a3,d0.w*4),(a2)+
+        dbf     d1,.adds
+        moveq   #BAND-1,d1
+.line:  lea     row_adds,a2
+        rept    GRID_W
+        move.l  (a2)+,d0
+        add.l   d0,(a0)+
+        endr
+        dbf     d1,.line
+        dbf     d2,.band
+        movem.l (sp)+,d0-d2/a0-a3
+        rts
+shades: dc.l    0,$40404040,$80808080,$C0C0C0C0
+
+; ── The walls ───────────────────────────────────────────────────────────
+
+; The walls in sight: first the sides facing you, of the cells round you from the farthest to the nearest (each
+; covers what is behind it), then the tops, which nothing covers. A wall's top is its foot moved out from the
+; screen's middle by 1/4 (ROOF_SHIFT); its sides join the two
+draw_walls:
+        movem.l d0-d7/a0-a4,-(sp)
+        lea     order,a4
+        move.w  #ORDER_N-1,d7
+.cell:  move.b  (a4)+,d0                        ; this cell, from yours
+        ext.w   d0
+        move.b  (a4)+,d1
+        ext.w   d1
+        add.w   pcx,d0
+        add.w   pcy,d1
+        move.w  d1,d2
+        lsl.w   #MAP_SH,d2
+        add.w   d0,d2                           ; D2: the cell in the grid
+        lea     grid,a0
+        add.w   d2,a0
+        move.b  (a0),d3
+        bpl     .next                           ; the floor: nothing to draw
+        and.w   #$0F,d3                         ; D3: the wall's kind
+        bsr     wall_corners                    ; its foot and top on the screen
+        beq     .next                           ; (not in sight)
+        lea     wall_colours(pc),a1
+        lsl.w   #3,d3
+        add.w   d3,a1                           ; A1: its colours
+        move.w  wx1,d0                          ; its right side, if left of the middle and the floor beside it
+        cmp.w   #CX,d0
+        bgt.s   .noright
+        tst.b   1(a0)
+        bmi.s   .noright
+        lea     quad_pts,a2
+        move.w  wx1,(a2)+
+        move.w  wy0,(a2)+
+        move.w  rx1,(a2)+
+        move.w  ry0,(a2)+
+        move.w  rx1,(a2)+
+        move.w  ry1,(a2)+
+        move.w  wx1,(a2)+
+        move.w  wy1,(a2)+
+        move.b  3(a1),d0
+        bsr     fill_quad
+.noright:
+        move.w  wx0,d0                          ; its left side, if right of the middle
+        cmp.w   #CX,d0
+        blt.s   .noleft
+        tst.b   -1(a0)
+        bmi.s   .noleft
+        lea     quad_pts,a2
+        move.w  wx0,(a2)+
+        move.w  wy0,(a2)+
+        move.w  rx0,(a2)+
+        move.w  ry0,(a2)+
+        move.w  rx0,(a2)+
+        move.w  ry1,(a2)+
+        move.w  wx0,(a2)+
+        move.w  wy1,(a2)+
+        move.b  3(a1),d0
+        bsr     fill_quad
+.noleft:
+        move.w  wy1,d0                          ; its bottom, if above the middle
+        cmp.w   #CY,d0
+        bgt.s   .nobottom
+        tst.b   MAP_W(a0)
+        bmi.s   .nobottom
+        lea     quad_pts,a2
+        move.w  wx0,(a2)+
+        move.w  wy1,(a2)+
+        move.w  wx1,(a2)+
+        move.w  wy1,(a2)+
+        move.w  rx1,(a2)+
+        move.w  ry1,(a2)+
+        move.w  rx0,(a2)+
+        move.w  ry1,(a2)+
+        move.b  2(a1),d0
+        bsr     fill_quad
+.nobottom:
+        move.w  wy0,d0                          ; its top side, if below the middle
+        cmp.w   #CY,d0
+        blt.s   .next
+        tst.b   -MAP_W(a0)
+        bmi.s   .next
+        lea     quad_pts,a2
+        move.w  wx0,(a2)+
+        move.w  wy0,(a2)+
+        move.w  wx1,(a2)+
+        move.w  wy0,(a2)+
+        move.w  rx1,(a2)+
+        move.w  ry0,(a2)+
+        move.w  rx0,(a2)+
+        move.w  ry0,(a2)+
+        move.b  2(a1),d0
+        bsr     fill_quad
+.next:  dbf     d7,.cell
+        bsr     draw_tops
+        movem.l (sp)+,d0-d7/a0-a4
+        rts
+
+; D0, D1 = a cell (column, row) → its foot (wx0, wy0 – wx1, wy1) and top (rx0, ry0 – rx1, ry1) on the screen;
+; Z set if it is not in sight
+wall_corners:
+        movem.l d0-d2,-(sp)
+        lsl.w   #4,d0
+        sub.w   cam_x+2,d0
+        sub.w   #CX,d0                          ; D0: its left, from the middle
+        lsl.w   #4,d1
+        sub.w   cam_y+2,d1
+        sub.w   #CY,d1                          ; D1: its top
+        cmp.w   #CX,d0                          ; off the screen: its sides and top are farther off still
+        bge     .out
+        cmp.w   #-CX-CELL,d0
+        ble     .out
+        cmp.w   #CY,d1
+        bge     .out
+        cmp.w   #-CY-CELL,d1
+        ble.s   .out
+        move.w  d0,d2
+        add.w   #CX,d2
+        move.w  d2,wx0
+        add.w   #CELL,d2
+        move.w  d2,wx1
+        move.w  d1,d2
+        add.w   #CY,d2
+        move.w  d2,wy0
+        add.w   #CELL,d2
+        move.w  d2,wy1
+        move.w  d0,d2                           ; the top: 1/4 farther out
+        asr.w   #ROOF_SHIFT,d2
+        add.w   d0,d2
+        add.w   #CX,d2
+        move.w  d2,rx0
+        add.w   #CELL,d0
+        move.w  d0,d2
+        asr.w   #ROOF_SHIFT,d2
+        add.w   d0,d2
+        add.w   #CX,d2
+        move.w  d2,rx1
+        move.w  d1,d2
+        asr.w   #ROOF_SHIFT,d2
+        add.w   d1,d2
+        add.w   #CY,d2
+        move.w  d2,ry0
+        add.w   #CELL,d1
+        move.w  d1,d2
+        asr.w   #ROOF_SHIFT,d2
+        add.w   d1,d2
+        add.w   #CY,d2
+        move.w  d2,ry1
+        movem.l (sp)+,d0-d2
+        andi.b  #$FB,ccr                        ; (Z clear: in sight)
+        rts
+.out:   movem.l (sp)+,d0-d2
+        ori.b   #4,ccr
+        rts
+
+; The walls' tops, row by row of cells: each run of one kind one rectangle, then a lighter edge where a top meets
+; the floor's side (so a wall's shape shows in the light)
+draw_tops:
+        movem.l d0-d7/a0-a2,-(sp)
+        move.w  pcy,d7
+        subq.w  #8,d7                           ; D7: the row of cells
+.row:   move.w  pcx,d6
+        sub.w   #12,d6                          ; D6: the column
+.find:  move.w  d7,d2
+        lsl.w   #MAP_SH,d2
+        add.w   d6,d2
+        lea     grid,a0
+        move.b  (a0,d2.w),d3
+        bpl     .on                             ; the floor
+        move.w  d6,d5                           ; a run of walls of one kind from here: D5 its last
+.run:   addq.w  #1,d5
+        move.w  pcx,d0
+        add.w   #12,d0
+        cmp.w   d0,d5
+        bgt.s   .ended
+        move.b  1(a0,d2.w),d4
+        cmp.b   d3,d4
+        bne.s   .ended
+        addq.w  #1,d2
+        bra.s   .run
+.ended: subq.w  #1,d5
+        move.w  d6,d0                           ; its first cell's corners …
+        move.w  d7,d1
+        bsr     corners_any
+        move.w  rx0,d4
+        move.w  d5,d0                           ; … and its last's
+        move.w  d7,d1
+        bsr     corners_any
+        move.w  d4,d0                           ; the top, from the first's left to the last's right
+        move.w  ry0,d1
+        move.w  rx1,d2
+        move.w  ry1,d4
+        lea     wall_colours(pc),a1
+        and.w   #$0F,d3
+        lsl.w   #3,d3
+        add.w   d3,a1
+        moveq   #0,d3
+        move.b  (a1),d3
+        exg     d3,d4                           ; (D3 = the bottom, D4 = the colour)
+        bsr     fill_rect
+        move.b  1(a1),d4                        ; the edges by the floor, cell by cell
+        move.w  d6,d0
+.edges: move.w  d7,d1
+        bsr     corners_any
+        move.w  d7,d2
+        lsl.w   #MAP_SH,d2
+        add.w   d0,d2
+        movem.l d0-d3,-(sp)
+        tst.b   MAP_W(a0,d2.w)                  ; the floor below: its bottom edge
+        bmi.s   .nb
+        move.w  rx0,d0
+        move.w  ry1,d1
+        subq.w  #1,d1
+        move.w  rx1,d2
+        move.w  ry1,d3
+        bsr     fill_rect
+.nb:    movem.l (sp),d0-d3
+        tst.b   -MAP_W(a0,d2.w)                 ; above: its top edge
+        bmi.s   .na
+        move.w  rx0,d0
+        move.w  ry0,d1
+        move.w  rx1,d2
+        move.w  d1,d3
+        addq.w  #1,d3
+        bsr     fill_rect
+.na:    movem.l (sp),d0-d3
+        tst.b   -1(a0,d2.w)                     ; to its left
+        bmi.s   .nl
+        move.w  rx0,d0
+        move.w  ry0,d1
+        move.w  d0,d2
+        addq.w  #1,d2
+        move.w  ry1,d3
+        bsr     fill_rect
+.nl:    movem.l (sp),d0-d3
+        tst.b   1(a0,d2.w)                      ; to its right
+        bmi.s   .nr
+        move.w  rx1,d0
+        subq.w  #1,d0
+        move.w  ry0,d1
+        move.w  rx1,d2
+        move.w  ry1,d3
+        bsr     fill_rect
+.nr:    movem.l (sp)+,d0-d3
+        addq.w  #1,d0
+        cmp.w   d5,d0
+        ble     .edges
+        move.w  d5,d6
+.on:    addq.w  #1,d6
+        move.w  pcx,d0
+        add.w   #12,d0
+        cmp.w   d0,d6
+        ble     .find
+        addq.w  #1,d7
+        move.w  pcy,d0
+        addq.w  #8,d0
+        cmp.w   d0,d7
+        ble     .row
+        movem.l (sp)+,d0-d7/a0-a2
+        rts
+
+; D0, D1 = a cell: its corners (as wall_corners), in sight or not
+corners_any:
+        movem.l d0-d2,-(sp)
+        lsl.w   #4,d0
+        sub.w   cam_x+2,d0
+        sub.w   #CX,d0
+        lsl.w   #4,d1
+        sub.w   cam_y+2,d1
+        sub.w   #CY,d1
+        move.w  d0,d2
+        asr.w   #ROOF_SHIFT,d2
+        add.w   d0,d2
+        add.w   #CX,d2
+        move.w  d2,rx0
+        add.w   #CELL,d0
+        move.w  d0,d2
+        asr.w   #ROOF_SHIFT,d2
+        add.w   d0,d2
+        add.w   #CX,d2
+        move.w  d2,rx1
+        move.w  d1,d2
+        asr.w   #ROOF_SHIFT,d2
+        add.w   d1,d2
+        add.w   #CY,d2
+        move.w  d2,ry0
+        add.w   #CELL,d1
+        move.w  d1,d2
+        asr.w   #ROOF_SHIFT,d2
+        add.w   d1,d2
+        add.w   #CY,d2
+        move.w  d2,ry1
+        movem.l (sp)+,d0-d2
+        rts
+
+; each kind of wall: its top, its top's edge, its sides facing up and down, those facing left and right
+wall_colours:
+        dc.b    C_ST_TOP,C_ST_EDGE,C_ST_NS,C_ST_EW,C_ST_FOOT,0,0,0
+        dc.b    C_WD_TOP,C_WD_EDGE,C_WD_NS,C_WD_EW,C_WD_FOOT,0,0,0
+
+; ── Filling ─────────────────────────────────────────────────────────────
+
+; A four-cornered shape (quad_pts: four corners, x and y words each, in order round it) filled with colour D0
+fill_quad:
+        movem.l d0-d7/a0-a3,-(sp)
+        move.b  d0,quad_colour
+        lea     quad_pts,a0
+        move.w  2(a0),d0                        ; its top and bottom lines
+        move.w  d0,d1
+        moveq   #2,d2
+.minmax:
+        lea     4(a0),a0
+        move.w  2(a0),d3
+        cmp.w   d0,d3
+        bge.s   .notmin
+        move.w  d3,d0
+.notmin:
+        cmp.w   d1,d3
+        ble.s   .notmax
+        move.w  d3,d1
+.notmax:
+        dbf     d2,.minmax
+        tst.w   d0
+        bpl.s   .top
+        moveq   #0,d0
+.top:   cmp.w   #SH-1,d1
+        ble.s   .bottom
+        move.w  #SH-1,d1
+.bottom:
+        cmp.w   d1,d0
+        bgt     .none
+        move.w  d0,q_top
+        move.w  d1,q_bottom
+        lea     span_l,a1                       ; the lines' ends, none yet
+        lea     span_r,a2
+        move.w  d0,d2
+.clear: move.w  #32767,(a1,d2.w*2)
+        move.w  #-32768,(a2,d2.w*2)
+        addq.w  #1,d2
+        cmp.w   d1,d2
+        ble.s   .clear
+        lea     quad_pts,a3                     ; each edge's x on each line
+        moveq   #3,d7
+.edge:  move.w  (a3),d0
+        move.w  2(a3),d1
+        cmp.w   #1,d7
+        bge.s   .notlast
+        move.w  quad_pts,d2                     ; (the last edge back to the first corner)
+        move.w  quad_pts+2,d3
+        bra.s   .got
+.notlast:
+        move.w  4(a3),d2
+        move.w  6(a3),d3
+.got:   bsr     edge_spans
+        addq.l  #4,a3
+        dbf     d7,.edge
+        moveq   #0,d6                           ; and each line filled between its ends: the colour in all
+        move.b  quad_colour,d6                  ; four bytes …
+        move.l  d6,d5
+        lsl.l   #8,d5
+        or.l    d5,d6
+        move.l  d6,d5
+        swap    d5
+        or.l    d5,d6
+        move.w  q_top,d4
+        move.l  back,a3                         ; … A3: the line's start
+        move.w  d4,d5
+        mulu.w  #SW,d5
+        add.l   d5,a3
+.line:  move.w  (a1,d4.w*2),d0
+        move.w  (a2,d4.w*2),d2
+        tst.w   d0
+        bpl.s   .l0
+        moveq   #0,d0
+.l0:    cmp.w   #SW-1,d2
+        ble.s   .r0
+        move.w  #SW-1,d2
+.r0:    sub.w   d0,d2
+        bmi.s   .skip
+        addq.w  #1,d2
+        lea     (a3,d0.w),a0
+        bsr     span
+.skip:  lea     SW(a3),a3
+        addq.w  #1,d4
+        cmp.w   q_bottom,d4
+        ble.s   .line
+.none:  movem.l (sp)+,d0-d7/a0-a3
+        rts
+
+; An edge from D0, D1 to D2, D3: its x on each line it crosses, widening that line's ends (span_l, span_r)
+edge_spans:
+        movem.l d0-d7,-(sp)
+        cmp.w   d1,d3
+        bge.s   .down
+        exg     d0,d2
+        exg     d1,d3
+.down:  move.w  d2,d4
+        sub.w   d0,d4
+        ext.l   d4
+        swap    d4
+        clr.w   d4                              ; D4: x moved, 16.16 …
+        move.w  d3,d5
+        sub.w   d1,d5                           ; … over D5 lines
+        beq.s   .flat
+        ext.l   d5
+        divs.l  d5,d4                           ; D4: x a line
+        bra.s   .walk
+.flat:  moveq   #0,d4
+.walk:  move.w  d0,d6
+        ext.l   d6
+        swap    d6
+        clr.w   d6
+        add.l   #$8000,d6                       ; D6: x, 16.16 (rounded)
+.line:  cmp.w   q_top,d1
+        blt.s   .next
+        cmp.w   q_bottom,d1
+        bgt.s   .done
+        move.l  d6,d7
+        swap    d7
+        cmp.w   (a1,d1.w*2),d7
+        bge.s   .notl
+        move.w  d7,(a1,d1.w*2)
+.notl:  cmp.w   (a2,d1.w*2),d7
+        ble.s   .notr
+        move.w  d7,(a2,d1.w*2)
+.notr:  tst.w   d5                              ; (a flat edge: its other end too)
+        bne.s   .next
+        cmp.w   (a1,d1.w*2),d2
+        bge.s   .fl
+        move.w  d2,(a1,d1.w*2)
+.fl:    cmp.w   (a2,d1.w*2),d2
+        ble.s   .done
+        move.w  d2,(a2,d1.w*2)
+        bra.s   .done
+.next:  add.l   d4,d6
+        addq.w  #1,d1
+        cmp.w   d3,d1
+        ble.s   .line
+.done:  movem.l (sp)+,d0-d7
+        rts
+
+; A rectangle from D0, D1 to D2, D3 (not included) filled with colour D4, cut to the screen, into the back buffer
+fill_rect:
+        movem.l d0-d7/a0-a1,-(sp)
+        tst.w   d0
+        bpl.s   .clipl
+        moveq   #0,d0
+.clipl:     tst.w   d1
+        bpl.s   .clipt
+        moveq   #0,d1
+.clipt:     cmp.w   #SW,d2
+        ble.s   .clipr
+        move.w  #SW,d2
+.clipr:     cmp.w   #SH,d3
+        ble.s   .clipb
+        move.w  #SH,d3
+.clipb:     sub.w   d0,d2                           ; D2: the width
+        ble.s   .none
+        sub.w   d1,d3                           ; D3: the height
+        ble.s   .none
+        and.l   #$FF,d4                         ; the colour in all four bytes
+        move.l  d4,d5
+        lsl.l   #8,d5
+        or.l    d5,d4
+        move.l  d4,d5
+        swap    d5
+        or.l    d5,d4
+        move.l  back,a0
+        mulu.w  #SW,d1
+        add.l   d1,a0
+        ext.l   d0
+        add.l   d0,a0                           ; A0: its top left
+        move.l  d4,d6
+        subq.w  #1,d3
+        move.w  d2,d7                           ; (D7: the width, kept)
+.row:   move.l  a0,-(sp)
+        move.w  d7,d2
+        bsr.s   span
+        move.l  (sp)+,a0
+        lea     SW(a0),a0
+        dbf     d3,.row
+.none:  movem.l (sp)+,d0-d7/a0-a1
+        rts
+
+; A0 = where, D2 = how many bytes (a word, 1 or more), D6 = the colour in all four bytes: filled, a long at a
+; time where it can (A0 moved on, D2 and D5 changed)
+span:   cmp.w   #8,d2
+        blt.s   .bytes
+.align: move.w  a0,d5
+        and.w   #3,d5
+        beq.s   .longs
+        move.b  d6,(a0)+
+        subq.w  #1,d2
+        bra.s   .align
+.longs: move.w  d2,d5
+        lsr.w   #2,d5
+        subq.w  #1,d5
+.long:  move.l  d6,(a0)+
+        dbf     d5,.long
+        and.w   #3,d2
+.bytes: subq.w  #1,d2
+        bmi.s   .done
+.byte:  move.b  d6,(a0)+
+        dbf     d2,.byte
+.done:  rts
+
+; ════════════════════════════════════════════════════════════════════════
+; You, your torch, the creatures and the things
+; ════════════════════════════════════════════════════════════════════════
+
+; The keys (or the stick) move you, the walls in the way; the torch turns to the mouse when it moves, to the
+; right stick when it is pushed, else the way you go
+you:    movem.l d0-d4/a0,-(sp)
+        tst.w   hurt_t
+        beq.s   .unhurt
+        subq.w  #1,hurt_t
+.unhurt:
+        moveq   #0,d0                           ; D0, D1: the way you go
+        moveq   #0,d1
+        move.b  joy,d2
+        btst    #IN_LEFT,d2
+        beq.s   .nl
+        moveq   #-1,d0
+.nl:    btst    #IN_RIGHT,d2
+        beq.s   .nr
+        moveq   #1,d0
+.nr:    btst    #IN_UP,d2
+        beq.s   .nu
+        moveq   #-1,d1
+.nu:    btst    #IN_DOWN,d2
+        beq.s   .nd
+        moveq   #1,d1
+.nd:    move.w  d0,d3
+        or.w    d1,d3
+        beq     .still
+        move.l  d0,d3                           ; the way as a direction, for the torch
+        move.l  d1,d4
+        move.l  d3,d0
+        move.l  d4,d1
+        bsr     atan2
+        move.w  d0,walk_dir
+        move.l  d3,d0
+        move.l  d4,d1
+        move.l  #SPEED,d2                       ; diagonally 1/√2 each way
+        tst.l   d0
+        beq.s   .straight
+        tst.l   d1
+        beq.s   .straight
+        move.l  #(SPEED*181)/256,d2
+.straight:
+        muls.w  d2,d0
+        muls.w  d2,d1
+        lea     px,a0
+        moveq   #5,d2
+        bsr     move_body
+        subq.w  #1,step_t                       ; footsteps
+        bgt.s   .aim
+        move.w  #17,step_t
+        moveq   #0,d0
+        bsr     sfx
+        bra.s   .aim
+.still: move.w  #4,step_t
+.aim:   bsr     aim
+        movem.l (sp)+,d0-d4/a0
+        rts
+
+; Which way the torch points: the mouse (while it moves, and a while after), the right stick, or the way you go
+aim:    movem.l d0-d3,-(sp)
+        move.w  INP+INP_MOUSE_X,d0
+        move.w  INP+INP_MOUSE_Y,d1
+        cmp.w   mouse_x,d0
+        bne.s   .moved
+        cmp.w   mouse_y,d1
+        beq.s   .mouse
+.moved: move.w  d0,mouse_x
+        move.w  d1,mouse_y
+        move.w  #240,mouse_t
+.mouse: tst.w   mouse_t
+        beq.s   .stick
+        subq.w  #1,mouse_t
+        ext.l   d0
+        ext.l   d1
+        sub.l   #CX,d0
+        sub.l   #CY,d1
+        move.l  d0,d2
+        or.l    d1,d2
+        beq.s   .done
+        bsr     atan2
+        move.w  d0,pdir
+        bra.s   .done
+.stick: move.w  INP+INP_PAD+PAD_RX,d0
+        move.w  INP+INP_PAD+PAD_RY,d1
+        move.w  d0,d2
+        bpl.s   .sx
+        neg.w   d2
+.sx:    move.w  d1,d3
+        bpl.s   .sy
+        neg.w   d3
+.sy:    add.w   d3,d2
+        cmp.w   #12000,d2
+        blo.s   .walk
+        ext.l   d0
+        ext.l   d1
+        bsr     atan2
+        move.w  d0,pdir
+        bra.s   .done
+.walk:  move.b  joy,d2                          ; the way you go: turned to, smoothly
+        and.b   #$0F,d2
+        beq.s   .done
+        move.w  walk_dir,d0
+        sub.w   pdir,d0
+        cmp.w   #3000,d0
+        ble.s   .lo
+        move.w  #3000,d0
+.lo:    cmp.w   #-3000,d0
+        bge.s   .hi
+        move.w  #-3000,d0
+.hi:    add.w   d0,pdir
+.done:  movem.l (sp)+,d0-d3
+        rts
+
+; A0 = a body's place (x.l, y.l, 1/256 pixels), D0, D1 = its move, D2 = its size from its middle (pixels):
+; moved across, then down, each only if the walls let it (so it slides along them)
+move_body:
+        movem.l d3-d5,-(sp)
+        move.l  (a0),d3
+        add.l   d0,d3
+        move.l  4(a0),d4
+        bsr.s   fits
+        bne.s   .noacross
+        move.l  d3,(a0)
+.noacross:
+        move.l  (a0),d3
+        move.l  4(a0),d4
+        add.l   d1,d4
+        bsr.s   fits
+        bne.s   .nodown
+        move.l  d4,4(a0)
+.nodown:
+        movem.l (sp)+,d3-d5
+        rts
+
+; D3, D4 = a place (1/256 pixels), D2 = a size → Z set if a body there that size touches no wall
+fits:   movem.l d0-d1/d5-d6/a1,-(sp)
+        lea     grid,a1
+        move.l  d3,d5
+        asr.l   #8,d5
+        move.l  d4,d6
+        asr.l   #8,d6
+        moveq   #3,d0                           ; its four corners
+.corner:
+        move.l  d5,d1
+        btst    #0,d0
+        beq.s   .xl
+        add.l   d2,d1
+        bra.s   .xd
+.xl:    sub.l   d2,d1
+.xd:    asr.l   #4,d1
+        move.l  d6,-(sp)
+        btst    #1,d0
+        beq.s   .yu
+        add.l   d2,d6
+        bra.s   .yd
+.yu:    sub.l   d2,d6
+.yd:    asr.l   #4,d6
+        lsl.l   #MAP_SH,d6
+        add.l   d6,d1
+        move.l  (sp)+,d6
+        tst.b   (a1,d1.l)
+        bmi.s   .wall
+        dbf     d0,.corner
+        movem.l (sp)+,d0-d1/d5-d6/a1
+        ori.b   #4,ccr
+        rts
+.wall:  movem.l (sp)+,d0-d1/d5-d6/a1
+        andi.b  #$FB,ccr
+        rts
+
+; The torch: F (or the right mouse button, the right shoulder) turns it off and on; on, it uses its battery, and
+; low it flickers
+torch:  movem.l d0,-(sp)
+        btst    #IN_TORCH,joy_new
+        beq.s   .on
+        eor.w   #1,torch_on
+        moveq   #2,d0
+        bsr     sfx
+.on:    clr.w   flicker
+        tst.w   torch_on
+        beq.s   .done
+        tst.w   battery
+        beq.s   .done
+        subq.w  #1,drain_t
+        bgt.s   .low
+        move.w  #DRAIN,drain_t
+        subq.w  #1,battery
+.low:   cmp.w   #LOW,battery
+        bhs.s   .done
+        bsr     random                          ; the lower, the more often a flicker
+        and.w   #$FF,d0
+        add.w   battery,d0
+        cmp.w   #LOW+20,d0
+        bhs.s   .done
+        move.w  #1,flicker
+.done:  movem.l (sp)+,d0
+        rts
+
+; The creatures: in the light (bright or dim, and seen) each stands still; in the dark it hunts you down the way
+; round the walls (flow) when it is near enough, else wanders; one that touches you hurts you and backs off
+creatures:
+        movem.l d0-d7/a0-a2,-(sp)
+        bsr     build_flow
+        lea     creature_list,a2
+        moveq   #MAX_CREATURES-1,d7
+.each:  tst.w   CR_ON(a2)
+        beq     .next
+        move.l  CR_X(a2),d0                     ; the light where it is
+        sub.l   px,d0
+        asr.l   #8,d0
+        move.l  CR_Y(a2),d1
+        sub.l   py,d1
+        asr.l   #8,d1
+        move.l  d0,d4
+        move.l  d1,d5
+        bsr     light_at
+        move.w  d0,CR_LEVEL(a2)
+        tst.w   in_beam                         ; in the torch's beam: still
+        beq.s   .dark
+        cmp.w   #ST_PLAY,state                  ; seen near for the first time: its scream
+        bne.s   .lit
+        tst.w   CR_SEEN(a2)
+        bne.s   .lit
+        cmp.w   #90,d1
+        bhs.s   .lit
+        move.w  #1,CR_SEEN(a2)
+        moveq   #5,d0
+        bsr     sfx
+.lit:   bra     .touch                          ; in the light: still
+.dark:  move.l  CR_X(a2),d0                     ; its cell
+        asr.l   #8,d0
+        asr.l   #4,d0
+        move.l  CR_Y(a2),d1
+        asr.l   #8,d1
+        asr.l   #4,d1
+        lsl.w   #MAP_SH,d1
+        add.w   d0,d1                           ; D1: its cell
+        lea     flow,a0
+        tst.w   CR_BACK(a2)
+        beq.s   .forward
+        subq.w  #1,CR_T(a2)                     ; backing off after a touch: up the way, slowly
+        bgt.s   .back
+        clr.w   CR_BACK(a2)
+.back:  move.w  #CR_WANDER,d6
+        bsr     uphill
+        bra     .towards
+.forward:
+        cmp.w   #ST_PLAY,state
+        bne.s   .wander
+        move.w  (a0,d1.w*2),d0
+        cmp.w   #HUNT_CELLS,d0
+        bhs.s   .wander
+        tst.w   d0                              ; in your cell: straight at you
+        bne.s   .down
+        move.l  px,d2
+        move.l  py,d3
+        move.w  #CR_SPEED,d6
+        bra.s   .towards
+.down:  move.w  #CR_SPEED,d6                    ; hunting: down the way to you
+        bsr     downhill
+        bra.s   .towards
+.wander:
+        subq.w  #1,CR_T(a2)                     ; wandering: a new way now and then
+        bgt.s   .same
+        bsr     random
+        move.w  d0,CR_DIR(a2)
+        bsr     random
+        and.w   #63,d0
+        add.w   #50,d0
+        move.w  d0,CR_T(a2)
+.same:  move.w  CR_DIR(a2),d0
+        bsr     sincos
+        muls.w  #CR_WANDER,d1
+        asr.l   #8,d1
+        asr.l   #6,d1
+        muls.w  #CR_WANDER,d2
+        asr.l   #8,d2
+        asr.l   #6,d2
+        move.l  d1,d0
+        move.l  d2,d1
+        move.l  a2,a0
+        moveq   #4,d2
+        move.l  CR_X(a2),d3
+        move.l  CR_Y(a2),d4
+        bsr     move_body
+        cmp.l   CR_X(a2),d3                     ; stopped by a wall: another way soon
+        bne.s   .walked
+        cmp.l   CR_Y(a2),d4
+        bne.s   .walked
+        move.w  #1,CR_T(a2)
+.walked:
+        bra.s   .stepped
+; D2, D3 = where to (1/256 pixels), D6 = how fast: it turns that way and goes
+.towards:
+        move.l  d2,d0
+        sub.l   CR_X(a2),d0
+        move.l  d3,d1
+        sub.l   CR_Y(a2),d1
+        move.l  d0,d2
+        or.l    d1,d2
+        beq.s   .stepped
+        bsr     atan2
+        move.w  d0,CR_DIR(a2)
+        bsr     sincos
+        muls.w  d6,d1
+        asr.l   #8,d1
+        asr.l   #6,d1
+        muls.w  d6,d2
+        asr.l   #8,d2
+        asr.l   #6,d2
+        move.l  d1,d0
+        move.l  d2,d1
+        move.l  a2,a0
+        moveq   #4,d2
+        bsr     move_body
+.go:
+.stepped:
+        addq.w  #1,CR_STEP(a2)
+.touch: cmp.w   #ST_PLAY,state                  ; touching you?
+        bne.s   .next
+        tst.w   hurt_t
+        bne.s   .next
+        move.l  CR_X(a2),d0
+        sub.l   px,d0
+        asr.l   #8,d0
+        bpl.s   .tx
+        neg.l   d0
+.tx:    cmp.l   #10,d0
+        bge.s   .next
+        move.l  CR_Y(a2),d0
+        sub.l   py,d0
+        asr.l   #8,d0
+        bpl.s   .ty
+        neg.l   d0
+.ty:    cmp.l   #10,d0
+        bge.s   .next
+        subq.w  #1,health                       ; hurt
+        move.w  #HURT_T,hurt_t
+        move.w  #1,CR_BACK(a2)
+        move.w  #150,CR_T(a2)
+        moveq   #4,d0
+        bsr     sfx
+        move.w  #24,flash_t
+.next:  lea     CR_SIZE(a2),a2
+        dbf     d7,.each
+        movem.l (sp)+,d0-d7/a0-a2
+        rts
+
+; D1 = a creature's cell, A0 = flow → D2, D3 = the middle (1/256 pixels) of the neighbour nearest you
+; (downhill), or farthest (uphill)
+downhill:
+        movem.l d0-d1/d4-d5/a1,-(sp)
+        moveq   #0,d5                           ; (nearest)
+        bra.s   neighbour
+uphill: movem.l d0-d1/d4-d5/a1,-(sp)
+        moveq   #1,d5                           ; (farthest)
+neighbour:
+        move.w  (a0,d1.w*2),d2                  ; D2: the best so far, D3: its cell
+        move.w  d1,d3
+        lea     .steps(pc),a1
+        moveq   #3,d4
+.try:   move.w  d1,d0
+        add.w   (a1)+,d0
+        cmp.w   #$FFFF,(a0,d0.w*2)
+        beq.s   .not
+        tst.w   d5
+        bne.s   .far
+        cmp.w   (a0,d0.w*2),d2
+        bls.s   .not
+        bra.s   .better
+.far:   cmp.w   (a0,d0.w*2),d2
+        bhs.s   .not
+.better:
+        move.w  (a0,d0.w*2),d2
+        move.w  d0,d3
+.not:   dbf     d4,.try
+        move.w  d3,d0                           ; that cell's middle
+        and.w   #MAP_W-1,d0
+        lsl.w   #4,d0
+        addq.w  #CELL/2,d0
+        move.w  d3,d1
+        lsr.w   #MAP_SH,d1
+        lsl.w   #4,d1
+        addq.w  #CELL/2,d1
+        moveq   #0,d2
+        move.w  d0,d2
+        lsl.l   #8,d2
+        moveq   #0,d3
+        move.w  d1,d3
+        lsl.l   #8,d3
+        movem.l (sp)+,d0-d1/d4-d5/a1
+        rts
+.steps: dc.w    -1,1,-MAP_W,MAP_W
+
+; The things: a battery (half a battery more), the key; and the way out, open with the key
+things: movem.l d0-d3/a0-a1,-(sp)
+        lea     thing_list,a0
+        moveq   #MAX_THINGS-1,d3
+.each:  move.w  TH_KIND(a0),d2
+        beq     .next
+        move.w  TH_X(a0),d0
+        ext.l   d0
+        lsl.l   #8,d0
+        sub.l   px,d0
+        asr.l   #8,d0
+        bpl.s   .ax
+        neg.l   d0
+.ax:    cmp.l   #10,d0
+        bge.s   .next
+        move.w  TH_Y(a0),d0
+        ext.l   d0
+        lsl.l   #8,d0
+        sub.l   py,d0
+        asr.l   #8,d0
+        bpl.s   .ay
+        neg.l   d0
+.ay:    cmp.l   #10,d0
+        bge.s   .next
+        clr.w   TH_KIND(a0)                     ; taken
+        cmp.w   #KIND_BATTERY,d2
+        bne.s   .key
+        add.w   #500,battery
+        cmp.w   #1000,battery
+        bls.s   .full
+        move.w  #1000,battery
+.full:  lea     txt_battery(pc),a1
+        bra.s   .say
+.key:   move.w  #1,has_key
+        lea     txt_key(pc),a1
+.say:   move.l  a1,msg
+        move.w  #150,msg_t
+        moveq   #3,d0
+        bsr     sfx
+.next:  addq.l  #TH_SIZE,a0
+        dbf     d3,.each
+        move.w  pcy,d0                          ; at the way out?
+        lsl.w   #MAP_SH,d0
+        add.w   pcx,d0
+        cmp.w   exit_cell,d0
+        beq.s   .out
+        clr.w   locked_said
+        bra.s   .done
+.out:   tst.w   has_key
+        beq.s   .locked
+        move.w  #1,got_out
+        moveq   #7,d0
+        bsr     sfx
+        bra.s   .done
+.locked:
+        tst.w   locked_said
+        bne.s   .done
+        move.w  #1,locked_said
+        lea     txt_locked(pc),a1
+        move.l  a1,msg
+        move.w  #180,msg_t
+        moveq   #6,d0
+        bsr     sfx
+.done:  movem.l (sp)+,d0-d3/a0-a1
+        rts
+
+; Your heart: beating faster the nearer a creature is (the way round the walls), when one is near
+heartbeat:
+        movem.l d0-d3/a0-a1,-(sp)
+        move.w  #$7FFF,d2                       ; D2: the nearest
+        lea     creature_list,a0
+        lea     flow,a1
+        moveq   #MAX_CREATURES-1,d3
+.each:  tst.w   CR_ON(a0)
+        beq.s   .next
+        move.l  CR_X(a0),d0
+        asr.l   #8,d0
+        asr.l   #4,d0
+        move.l  CR_Y(a0),d1
+        asr.l   #8,d1
+        asr.l   #4,d1
+        lsl.w   #MAP_SH,d1
+        add.w   d0,d1
+        move.w  (a1,d1.w*2),d0
+        cmp.w   d2,d0
+        bhs.s   .next
+        move.w  d0,d2
+.next:  lea     CR_SIZE(a0),a0
+        dbf     d3,.each
+        cmp.w   #10,d2
+        bhi.s   .calm
+        subq.w  #1,beat_t
+        bgt.s   .done
+        mulu.w  #6,d2                           ; the next beat: sooner the nearer
+        add.w   #16,d2
+        move.w  d2,beat_t
+        moveq   #1,d0
+        bsr     sfx
+        bra.s   .done
+.calm:  move.w  #8,beat_t
+.done:  movem.l (sp)+,d0-d3/a0-a1
+        rts
+
+; ════════════════════════════════════════════════════════════════════════
+; The sprites, the words over the picture
+; ════════════════════════════════════════════════════════════════════════
+
+; The sprites as they are to be shown with the frame being drawn (spr_shadow; show puts them in place): you, the
+; creatures and the things where they are on the screen, as see-through as the light there (none if dark)
+place_sprites:
+        movem.l d0-d7/a0-a3,-(sp)
+        lea     spr_shadow,a0
+        move.w  #((NSPR*VID_SPRITE_SIZE)/4)-1,d0
+.clear: clr.l   (a0)+
+        dbf     d0,.clear
+        lea     spr_shadow+(SPR_YOU*VID_SPRITE_SIZE),a0     ; you
+        move.l  #sprites+S_PLAYER,SPR_IMAGE(a0)
+        move.l  #(S_PLAYER_W<<16)|S_PLAYER_H,SPR_W(a0)
+        move.l  #(CX-(S_PLAYER_W/2))<<16,SPR_X(a0)
+        move.l  #(CY-(S_PLAYER_H/2))<<16,SPR_Y(a0)
+        move.w  pdir,SPR_ANGLE(a0)
+        move.w  #PRIO1,SPR_CTRL(a0)
+        move.w  hurt_t,d0                       ; hurt: blinking
+        and.w   #4,d0
+        beq.s   .seen
+        move.w  #170,SPR_ALPHA(a0)
+.seen:  lea     creature_list,a1                ; the creatures
+        lea     spr_shadow+(SPR_CREATURES*VID_SPRITE_SIZE),a0
+        moveq   #MAX_CREATURES-1,d7
+.cr:    tst.w   CR_ON(a1)
+        beq.s   .crnext
+        move.w  CR_LEVEL(a1),d0
+        cmp.w   #3,d0
+        beq.s   .crnext                         ; in the dark: not seen
+        lea     alphas(pc),a2
+        move.w  (a2,d0.w*2),SPR_ALPHA(a0)
+        move.w  CR_STEP(a1),d0                  ; its legs
+        and.w   #8,d0
+        beq.s   .f0
+        move.l  #sprites+S_CREATURE_1,SPR_IMAGE(a0)
+        bra.s   .f1
+.f0:    move.l  #sprites+S_CREATURE_0,SPR_IMAGE(a0)
+.f1:    move.l  #(S_CREATURE_0_W<<16)|S_CREATURE_0_H,SPR_W(a0)
+        move.l  CR_X(a1),d0
+        move.l  CR_Y(a1),d1
+        moveq   #S_CREATURE_0_W/2,d2
+        bsr     sprite_at
+        move.w  CR_DIR(a1),SPR_ANGLE(a0)
+        move.w  #PRIO1,SPR_CTRL(a0)
+.crnext:
+        lea     CR_SIZE(a1),a1
+        lea     VID_SPRITE_SIZE(a0),a0
+        dbf     d7,.cr
+        lea     thing_list,a1                   ; the things
+        lea     spr_shadow+(SPR_THINGS*VID_SPRITE_SIZE),a0
+        moveq   #MAX_THINGS-1,d7
+.th:    move.w  TH_KIND(a1),d6
+        beq.s   .thnext
+        move.w  TH_X(a1),d0
+        ext.l   d0
+        lsl.l   #8,d0
+        move.w  TH_Y(a1),d1
+        ext.l   d1
+        lsl.l   #8,d1
+        movem.l d0-d1,-(sp)
+        sub.l   px,d0
+        asr.l   #8,d0
+        sub.l   py,d1
+        asr.l   #8,d1
+        bsr     light_at
+        move.l  d0,d3
+        movem.l (sp)+,d0-d1
+        cmp.w   #3,d3
+        beq.s   .thnext
+        lea     alphas(pc),a2
+        move.w  (a2,d3.w*2),SPR_ALPHA(a0)
+        cmp.w   #KIND_KEY,d6
+        beq.s   .key
+        move.l  #sprites+S_BATTERY,SPR_IMAGE(a0)
+        move.l  #(S_BATTERY_W<<16)|S_BATTERY_H,SPR_W(a0)
+        bra.s   .placed
+.key:   move.l  #sprites+S_KEY,SPR_IMAGE(a0)
+        move.l  #(S_KEY_W<<16)|S_KEY_H,SPR_W(a0)
+.placed:
+        moveq   #6,d2
+        bsr     sprite_at
+        move.w  #PRIO1,SPR_CTRL(a0)
+.thnext:
+        addq.l  #TH_SIZE,a1
+        lea     VID_SPRITE_SIZE(a0),a0
+        dbf     d7,.th
+        tst.w   mouse_t                         ; the mouse's cross, while it aims
+        beq.s   .done
+        lea     spr_shadow+(SPR_AIM*VID_SPRITE_SIZE),a0
+        move.l  #sprites+S_AIM,SPR_IMAGE(a0)
+        move.l  #(S_AIM_W<<16)|S_AIM_H,SPR_W(a0)
+        move.w  mouse_x,d0
+        subq.w  #S_AIM_W/2,d0
+        swap    d0
+        clr.w   d0
+        move.l  d0,SPR_X(a0)
+        move.w  mouse_y,d0
+        subq.w  #S_AIM_H/2,d0
+        swap    d0
+        clr.w   d0
+        move.l  d0,SPR_Y(a0)
+        move.w  #90,SPR_ALPHA(a0)
+        move.w  #PRIO3,SPR_CTRL(a0)
+.done:  movem.l (sp)+,d0-d7/a0-a3
+        rts
+alphas: dc.w    0,110,200,255                   ; the light 0–3: how see-through
+
+; A0 = a sprite (in spr_shadow), D0, D1 = its middle in the house (1/256 pixels), D2 = half its width (its
+; height's half taken as the same): its corner on the screen
+sprite_at:
+        movem.l d0-d1,-(sp)
+        asr.l   #8,d0
+        sub.l   cam_x,d0
+        sub.l   d2,d0
+        swap    d0
+        clr.w   d0
+        move.l  d0,SPR_X(a0)
+        asr.l   #8,d1
+        sub.l   cam_y,d1
+        sub.l   d2,d1
+        swap    d1
+        clr.w   d1
+        move.l  d1,SPR_Y(a0)
+        movem.l (sp)+,d0-d1
+        rts
+
+; The bars and words over the picture: the battery, your health, the key, a message
+hud:    movem.l d0-d5/a0,-(sp)
+        move.l  #8,d1                           ; the battery: a bar
+        move.l  #7,d2
+        move.l  #54,d3
+        move.l  #7,d4
+        moveq   #C_GREY,d5
+        rom     ROM_GFXFRAME
+        moveq   #0,d3
+        move.w  battery,d3
+        mulu.w  #52,d3
+        divu.w  #1000,d3
+        and.l   #$FFFF,d3
+        beq.s   .empty
+        move.l  #9,d1
+        move.l  #8,d2
+        move.l  #5,d4
+        moveq   #C_YELLOW,d5
+        cmp.w   #200,battery
+        bhs.s   .bright
+        moveq   #C_RED,d5
+.bright:
+        tst.w   torch_on
+        bne.s   .fill
+        moveq   #C_GREY,d5
+.fill:  rom     ROM_GFXFILL
+.empty: moveq   #0,d0                           ; your health: three squares
+.heart: move.l  d0,-(sp)
+        move.l  #SW-38,d1
+        mulu.w  #10,d0
+        add.l   d0,d1
+        move.l  #7,d2
+        move.l  #7,d3
+        move.l  #7,d4
+        moveq   #C_DARKRED,d5
+        move.l  (sp),d0
+        cmp.w   health,d0
+        bhs.s   .lost
+        moveq   #C_RED,d5
+.lost:  rom     ROM_GFXFILL
+        move.l  (sp)+,d0
+        addq.w  #1,d0
+        cmp.w   #3,d0
+        blo.s   .heart
+        tst.w   has_key                         ; the key
+        beq.s   .nokey
+        lea     txt_hkey(pc),a0
+        move.l  #SW-66,d1
+        move.l  #5,d2
+        moveq   #C_YELLOW,d3
+        moveq   #STYLE_BOLD,d4
+        rom     ROM_GFXTEXT
+.nokey: tst.w   msg_t                           ; a message
+        beq.s   .done
+        subq.w  #1,msg_t
+        move.l  msg,a0
+        moveq   #C_WHITE,d3
+        move.l  #156,d2
+        bsr     centred
+.done:  movem.l (sp)+,d0-d5/a0
+        rts
+
+; A0 = words, D2 = their top, D3 = their colour: drawn across the middle of the screen (bold)
+centred:
+        movem.l d0-d4,-(sp)
+        moveq   #STYLE_BOLD,d1
+        rom     ROM_GFXTEXTW
+        move.l  #SW,d1
+        sub.l   d0,d1
+        asr.l   #1,d1
+        moveq   #STYLE_BOLD,d4
+        rom     ROM_GFXTEXT
+        movem.l (sp)+,d0-d4
+        rts
+
+title_text:
+        movem.l d0-d3/a0,-(sp)
+        lea     txt_title(pc),a0
+        move.l  #22,d2
+        moveq   #C_BLOOD_T,d3
+        bsr     centred
+        lea     txt_tagline(pc),a0
+        move.l  #40,d2
+        moveq   #C_GREY,d3
+        bsr     centred
+        lea     txt_keys(pc),a0
+        move.l  #146,d2
+        moveq   #C_GREY,d3
+        bsr     centred
+        move.l  frame,d0                        ; blinking
+        and.w   #32,d0
+        bne.s   .done
+        lea     txt_start(pc),a0
+        move.l  #160,d2
+        moveq   #C_WHITE,d3
+        bsr     centred
+.done:  movem.l (sp)+,d0-d3/a0
+        rts
+
+end_text:
+        movem.l d0-d3/a0-a1,-(sp)
+        lea     txt_dead(pc),a0
+        moveq   #C_BLOOD_T,d3
+        cmp.w   #ST_DEAD,state
+        beq.s   .said
+        lea     txt_out(pc),a0
+        moveq   #C_GREEN,d3
+.said:  move.l  #60,d2
+        bsr     centred
+        cmp.w   #ST_OUT,state                   ; out: how long it took
+        bne.s   .again
+        lea     line_buf,a1
+        lea     txt_time(pc),a0
+        bsr     copy
+        move.l  play_t,d0
+        divu.w  #60,d0                          ; seconds
+        and.l   #$FFFF,d0
+        divu.w  #60,d0
+        move.l  d0,d1
+        and.l   #$FFFF,d0                       ; minutes …
+        bsr     number
+        move.b  #':',(a1)+
+        swap    d1                              ; … seconds
+        and.l   #$FFFF,d1
+        move.l  d1,d0
+        divu.w  #10,d0
+        add.b   #'0',d0
+        move.b  d0,(a1)+
+        swap    d0
+        add.b   #'0',d0
+        move.b  d0,(a1)+
+        clr.b   (a1)
+        lea     line_buf,a0
+        move.l  #78,d2
+        moveq   #C_WHITE,d3
+        bsr     centred
+.again: move.l  frame,d0
+        and.w   #32,d0
+        bne.s   .done
+        lea     txt_again(pc),a0
+        move.l  #160,d2
+        moveq   #C_WHITE,d3
+        bsr     centred
+.done:  movem.l (sp)+,d0-d3/a0-a1
+        rts
+
+; A0 = words: copied to A1, which moves on (without the 0)
+copy:   move.l  a0,-(sp)
+.char:  move.b  (a0)+,(a1)+
+        bne.s   .char
+        subq.l  #1,a1
+        move.l  (sp)+,a0
+        rts
+
+; D0 = a number (word): written at A1 in as few digits as it needs, A1 moved on
+number: movem.l d0-d2,-(sp)
+        and.l   #$FFFF,d0
+        moveq   #0,d2                           ; how many digits
+.digit: divu.w  #10,d0
+        swap    d0
+        move.w  d0,-(sp)
+        clr.w   d0
+        swap    d0
+        addq.w  #1,d2
+        tst.w   d0
+        bne.s   .digit
+        subq.w  #1,d2
+.put:   move.w  (sp)+,d0
+        add.b   #'0',d0
+        move.b  d0,(a1)+
+        dbf     d2,.put
+        movem.l (sp)+,d0-d2
+        rts
+
+; Hurt: the palette red for a moment, fading back
+red_flash:
+        movem.l d0-d4/a0-a1,-(sp)
+        tst.w   flash_t
+        beq.s   .done
+        subq.w  #1,flash_t
+        move.w  flash_t,d4                      ; D4: how much red, fading
+        lsl.w   #3,d4
+        lea     palette,a0
+        lea     VID+VID_PALETTE,a1
+        move.w  #255,d3
+.col:   move.l  (a0)+,d0
+        move.l  d0,d1
+        swap    d1
+        and.w   #$FF,d1
+        add.w   d4,d1
+        cmp.w   #255,d1
+        bls.s   .red
+        move.w  #255,d1
+.red:   swap    d0
+        move.b  d1,d0
+        swap    d0
+        move.l  d0,(a1)+
+        dbf     d3,.col
+.done:  movem.l (sp)+,d0-d4/a0-a1
+        rts
+
+set_palette:
+        movem.l d0/a0-a1,-(sp)
+        lea     palette,a0
+        lea     VID+VID_PALETTE,a1
+        move.w  #255,d0
+.pal:   move.l  (a0)+,(a1)+
+        dbf     d0,.pal
+        movem.l (sp)+,d0/a0-a1
+        rts
+
+clear_sprites:
+        movem.l d0/a0,-(sp)
+        lea     VID+VID_SPRITE,a0
+        move.w  #VID_SPRITES-1,d0
+.off:   clr.l   (a0)+
+        clr.l   (a0)+
+        clr.l   (a0)+
+        clr.l   (a0)+
+        clr.l   (a0)+
+        clr.l   (a0)+
+        clr.l   (a0)+
+        clr.l   (a0)+
+        dbf     d0,.off
+        lea     spr_shadow,a0
+        move.w  #((NSPR*VID_SPRITE_SIZE)/4)-1,d0
+.shadow:
+        clr.l   (a0)+
+        dbf     d0,.shadow
+        movem.l (sp)+,d0/a0
+        rts
+
+; ════════════════════════════════════════════════════════════════════════
+; Maths
+; ════════════════════════════════════════════════════════════════════════
+
+; D0.w = a direction (65536ths of a turn) → D1.l = its cosine, D2.l = its sine, · 16384
+sincos: move.l  a0,-(sp)
+        moveq   #0,d2
+        move.w  d0,d2
+        lsr.w   #6,d2
+        add.w   d2,d2
+        lea     sine,a0
+        add.l   d2,a0
+        move.w  (a0),d2
+        ext.l   d2
+        move.w  512(a0),d1
+        ext.l   d1
+        move.l  (sp)+,a0
+        rts
+
+; D0, D1 = a way across and down → D0.w = its direction (65536ths of a turn, clockwise from the right)
+atan2:  movem.l d1-d4/a0,-(sp)
+        move.l  d0,d3
+        move.l  d1,d4
+        tst.l   d0
+        bpl.s   .ax
+        neg.l   d0
+.ax:    tst.l   d1
+        bpl.s   .ay
+        neg.l   d1
+.ay:    move.l  d0,d2
+        or.l    d1,d2
+        beq.s   .zero
+        lea     atan,a0
+        cmp.l   d1,d0
+        blo.s   .steep
+        lsl.l   #8,d1                           ; flat: atan(dy / dx)
+        divu.w  d0,d1
+        and.l   #$FFFF,d1
+        add.w   d1,d1
+        move.w  (a0,d1.w),d0
+        bra.s   .octant
+.steep: lsl.l   #8,d0                           ; steep: a quarter turn less atan(dx / dy)
+        divu.w  d1,d0
+        and.l   #$FFFF,d0
+        add.w   d0,d0
+        move.w  (a0,d0.w),d2
+        move.w  #16384,d0
+        sub.w   d2,d0
+.octant:
+        tst.l   d3
+        bpl.s   .right
+        neg.w   d0
+        add.w   #32768,d0
+.right: tst.l   d4
+        bpl.s   .done
+        neg.w   d0
+.done:  movem.l (sp)+,d1-d4/a0
+        rts
+.zero:  moveq   #0,d0
+        bra.s   .done
+
+; → D0.w = a random number
+random: move.l  seed,d0
+        mulu.l  #1103515245,d0
+        add.l   #12345,d0
+        move.l  d0,seed
+        swap    d0
+        rts
+
+; ════════════════════════════════════════════════════════════════════════
+; The controls
+; ════════════════════════════════════════════════════════════════════════
+
+; joy = what is held (IN_…), joy_new = what was pressed this frame: the arrows or W, A, S and D, a controller's
+; d-pad or left stick, Space, Return or A (start), Esc or Back, F or the right mouse button or the right shoulder
+; (the torch)
+read_input:
+        movem.l d0-d3/a0,-(sp)
+        lea     INP,a0
+        moveq   #0,d0
+        move.w  INP_PAD+PAD_BUTTONS(a0),d1
+        move.w  INP_PAD+PAD_LX(a0),d2
+        move.w  INP_PAD+PAD_LY(a0),d3
+        btst    #12,d1                          ; PAD_LEFT
+        bne.s   .left
+        btst    #4,INP_KEYS(a0)                 ; A ($04)
+        bne.s   .left
+        cmp.w   #-12000,d2
+        bgt.s   .noleft
+.left:  bset    #IN_LEFT,d0
+.noleft:
+        btst    #13,d1                          ; PAD_RIGHT
+        bne.s   .right
+        btst    #7,INP_KEYS(a0)                 ; D ($07)
+        bne.s   .right
+        cmp.w   #12000,d2
+        blt.s   .noright
+.right: bset    #IN_RIGHT,d0
+.noright:
+        btst    #10,d1                          ; PAD_UP
+        bne.s   .up
+        btst    #2,INP_KEYS+3(a0)               ; W ($1A)
+        bne.s   .up
+        cmp.w   #-12000,d3
+        bgt.s   .noup
+.up:    bset    #IN_UP,d0
+.noup:  btst    #11,d1                          ; PAD_DOWN
+        bne.s   .down
+        btst    #6,INP_KEYS+2(a0)               ; S ($16)
+        bne.s   .down
+        cmp.w   #12000,d3
+        blt.s   .nodown
+.down:  bset    #IN_DOWN,d0
+.nodown:
+        move.w  d1,d2
+        and.w   #PAD_A|PAD_START,d2
+        bne.s   .fire
+        btst    #4,INP_KEYS+5(a0)               ; Space ($2C)
+        bne.s   .fire
+        btst    #0,INP_KEYS+5(a0)               ; Return ($28)
+        beq.s   .nofire
+.fire:  bset    #IN_FIRE,d0
+.nofire:
+        btst    #1,INP_KEYS+5(a0)               ; Esc ($29)
+        bne.s   .esc
+        btst    #6,d1                           ; PAD_BACK
+        beq.s   .noesc
+.esc:   bset    #IN_ESC,d0
+.noesc: btst    #1,INP_KEYS+1(a0)               ; F ($09)
+        bne.s   .torch
+        btst    #5,d1                           ; PAD_RB
+        bne.s   .torch
+        btst    #1,INP_MOUSE_BTN+1(a0)          ; the right mouse button
+        beq.s   .notorch
+.torch: bset    #IN_TORCH,d0
+.notorch:
+        move.b  joy,d1
+        move.b  d0,joy
+        not.b   d1
+        and.b   d0,d1
+        move.b  d1,joy_new
+        movem.l (sp)+,d0-d3/a0
+        rts
+
+; ════════════════════════════════════════════════════════════════════════
+; Sound
+; ════════════════════════════════════════════════════════════════════════
+
+; The house's hum: a low saw through a slowly opening and closing filter, and a sine breathing over it
+init_sound:
+        movem.l d0/a0,-(sp)
+        lea     AUD+AUD_GLOBAL,a0
+        move.l  #85<<16,AUD_REVERB_SIZE(a0)     ; a big, empty house
+        move.l  #40<<16,AUD_REVERB_DAMP(a0)
+        lea     AUD+(V_DRONE*AUD_VOICE),a0
+        move.l  #CMD_CUT,AUD_CMD(a0)
+        move.l  #WAVE_SAW,AUD_WAVE(a0)
+        move.l  #33<<16,AUD_PITCH(a0)           ; A1
+        move.l  #11<<16,AUD_VOLUME(a0)
+        move.l  #FILTER_LOW,AUD_FILTER(a0)
+        move.l  #260<<16,AUD_CUTOFF(a0)
+        move.l  #45<<16,AUD_RESONANCE(a0)
+        move.l  #(LFO_SINE|(LFOT_CUTOFF<<8)),AUD_LFO1(a0)
+        move.l  #$1400,AUD_LFO1_RATE(a0)        ; 0.08 Hz
+        move.l  #14<<16,AUD_LFO1_DEPTH(a0)
+        move.l  #3000<<16,AUD_ATTACK(a0)
+        move.l  #100<<16,AUD_SUSTAIN(a0)
+        move.l  #2000<<16,AUD_RELEASE(a0)
+        move.l  #40<<16,AUD_REVERB_SEND(a0)
+        move.l  #CMD_KEYON,AUD_CMD(a0)
+        lea     AUD+(V_DRONE2*AUD_VOICE),a0
+        move.l  #CMD_CUT,AUD_CMD(a0)
+        move.l  #WAVE_SINE,AUD_WAVE(a0)
+        move.l  #40<<16,AUD_PITCH(a0)           ; E2, a fifth over it, wavering
+        move.l  #7<<16,AUD_VOLUME(a0)
+        move.l  #FILTER_OFF,AUD_FILTER(a0)
+        move.l  #(LFO_SINE|(LFOT_VOLUME<<8)),AUD_LFO1(a0)
+        move.l  #$4CCC,AUD_LFO1_RATE(a0)        ; 0.3 Hz
+        move.l  #80<<16,AUD_LFO1_DEPTH(a0)
+        move.l  #12<<16,AUD_VIB_DEPTH(a0)
+        move.l  #$8000,AUD_VIB_RATE(a0)
+        move.l  #4000<<16,AUD_ATTACK(a0)
+        move.l  #100<<16,AUD_SUSTAIN(a0)
+        move.l  #2000<<16,AUD_RELEASE(a0)
+        move.l  #60<<16,AUD_REVERB_SEND(a0)
+        move.l  #CMD_KEYON,AUD_CMD(a0)
+        movem.l (sp)+,d0/a0
+        rts
+
+; D0 = which: 0 a footstep, 1 a heartbeat, 2 the torch's click, 3 a thing taken, 4 hurt, 5 a creature seen near,
+; 6 locked, 7 out
+sfx:    movem.l d0-d1/a0-a2,-(sp)
+        mulu.w  #SFX_SIZE,d0
+        lea     sfx_table(pc),a2
+        add.l   d0,a2
+        move.w  (a2),d0                         ; the voice
+        lea     AUD,a0
+        move.w  d0,d1
+        mulu.w  #AUD_VOICE,d1
+        add.l   d1,a0
+        move.l  #CMD_CUT,AUD_CMD(a0)
+        moveq   #0,d1
+        move.w  2(a2),d1
+        move.l  d1,AUD_WAVE(a0)
+        move.l  4(a2),AUD_PITCH(a0)
+        move.l  12(a2),AUD_VOLUME(a0)
+        clr.l   AUD_ATTACK(a0)
+        move.l  16(a2),AUD_DECAY(a0)
+        clr.l   AUD_SUSTAIN(a0)
+        move.l  #60<<16,AUD_RELEASE(a0)
+        clr.l   AUD_PAN(a0)
+        move.l  #FILTER_OFF,AUD_FILTER(a0)
+        move.l  #35<<16,AUD_REVERB_SEND(a0)
+        move.l  #CMD_KEYON,AUD_CMD(a0)
+        lea     sfx_state,a1                    ; its sweep, frame by frame
+        sub.w   #SFX_FIRST,d0
+        mulu.w  #12,d0
+        add.l   d0,a1
+        move.l  a0,(a1)
+        move.l  8(a2),4(a1)
+        move.w  20(a2),8(a1)
+        movem.l (sp)+,d0-d1/a0-a2
+        rts
+
+update_sfx:
+        movem.l d0-d1/a0-a1,-(sp)
+        lea     sfx_state,a1
+        moveq   #7,d0
+.next:  tst.w   8(a1)
+        beq.s   .skip
+        move.l  (a1),a0
+        subq.w  #1,8(a1)
+        bne.s   .sweep
+        move.l  #CMD_KEYOFF,AUD_CMD(a0)
+        bra.s   .skip
+.sweep: move.l  4(a1),d1
+        add.l   d1,AUD_PITCH(a0)
+.skip:  lea     12(a1),a1
+        dbf     d0,.next
+        movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+; voice.w, wave.w, pitch.l (semitones 16.16), sweep.l (a frame), volume.l, decay.l (ms), frames.w
+SFX_SIZE        equ     24
+sfx_table:
+        dc.w    24,WAVE_NOISE
+        dc.l    84<<16,-$20000,9<<16,45<<16
+        dc.w    2,0                             ; a footstep
+        dc.w    25,WAVE_SINE
+        dc.l    38<<16,-$8000,70<<16,160<<16
+        dc.w    7,0                             ; a heartbeat
+        dc.w    26,WAVE_SQUARE
+        dc.l    96<<16,0,10<<16,25<<16
+        dc.w    1,0                             ; the torch's click
+        dc.w    27,WAVE_TRIANGLE
+        dc.l    76<<16,$6000,26<<16,380<<16
+        dc.w    14,0                            ; a thing taken
+        dc.w    28,WAVE_NOISE
+        dc.l    66<<16,-$10000,60<<16,600<<16
+        dc.w    30,0                            ; hurt
+        dc.w    29,WAVE_SAWTRI
+        dc.l    90<<16,-$C000,36<<16,800<<16
+        dc.w    40,0                            ; a creature seen near: its scream
+        dc.w    26,WAVE_SQUARE
+        dc.l    45<<16,0,28<<16,220<<16
+        dc.w    10,0                            ; locked
+        dc.w    27,WAVE_PULSESAWTRI
+        dc.l    64<<16,$4000,32<<16,1400<<16
+        dc.w    60,0                            ; out
+
+; ════════════════════════════════════════════════════════════════════════
+; The house: change it and build (the letters are in the header)
+; ════════════════════════════════════════════════════════════════════════
+
+map:    dc.b    "########################################",0
+        dc.b    "#~~~~~~~~~~=........=,,,,,,,,,#::::::::#",0
+        dc.b    "#~~~~~~~~~~=........=,,,,,,,,,#::::::X:#",0
+        dc.b    "#~~~K~~~~~~=....M...,,,,,,,B,,#::::::::#",0
+        dc.b    "#~~~~~~~~~~~........=,,,,,,,,,#::::::::#",0
+        dc.b    "#~~~~~~~~~~=........=,,,,,,,,,#:::M::::#",0
+        dc.b    "#~~~~~~~M~~=........=,,,,,,,,,#:::::*::#",0
+        dc.b    "#~~~~~~~~~~=........=,,,,,,,,,#::::*:::#",0
+        dc.b    "#====.=========.=========.=====::::::::#",0
+        dc.b    "#.........*....................###:#####",0
+        dc.b    "#.......**.............................#",0
+        dc.b    "#=====~===========,============.=======#",0
+        dc.b    "#~~~~~~~~~~~~=,,,,,,,,,=...............#",0
+        dc.b    "#~~~~~~~~~~~~=,,,,M*,,,=...............#",0
+        dc.b    "#~~~~~~~~~~~~=,,*,,,,,,=...............#",0
+        dc.b    "#~~~~~~~~M~~~=,,,*,,,,,=....#.....#....#",0
+        dc.b    "#~~~~~~~~~~~~~,,,,,,,,,=...............#",0
+        dc.b    "#~~~~~~~~~~~~=,,,,,,,,,=...............#",0
+        dc.b    "#~~~~~~~~~~~~=,,,,,,,,,=...............#",0
+        dc.b    "#~~~~~~~~~~~~=====:=====...............#",0
+        dc.b    "#~~~~~~~~~~~~=:::::::::=....#.....#....#",0
+        dc.b    "#~~~~~~~~~~~~=:::::::::=...............#",0
+        dc.b    "#~~B~~~~~~~~~=:::::::::........P.......#",0
+        dc.b    "#~~~~~~~~~~~~=::::::B::=...............#",0
+        dc.b    "#~~~~~~~~~~~~=:::::::::=...............#",0
+        dc.b    "########################################",0
+
+txt_title:      dc.b    "D A R K   C O R N E R S",0
+txt_tagline:    dc.b    "Find the key. Get out. Keep your light on them.",0
+txt_keys:       dc.b    "Arrows/WASD move - mouse aims - F torch",0
+txt_start:      dc.b    "Space to start",0
+txt_battery:    dc.b    "A battery",0
+txt_key:        dc.b    "A key. The way out is in the cellar.",0
+txt_locked:     dc.b    "Locked. The key is somewhere in the house.",0
+txt_hkey:       dc.b    "KEY",0
+txt_dead:       dc.b    "You did not get out",0
+txt_out:        dc.b    "You got out",0
+txt_time:       dc.b    "in ",0
+txt_again:      dc.b    "Space",0
+
+        data
+        even
+palette:        incbin  "palette.bin"
+floor_tiles:    incbin  "floor.bin"
+sprites:        incbin  "sprites.bin"
+        even
+sine:           incbin  "sine.bin"
+atan:           incbin  "atan.bin"
+rays:           incbin  "rays.bin"
+cells:          incbin  "cells.bin"
+order:          incbin  "order.bin"
+
+        bss
+        even
+frame:          ds.l    1
+seed:           ds.l    1
+play_t:         ds.l    1                       ; frames played
+back:           ds.l    1                       ; the screen drawn into
+px:             ds.l    1                       ; you: where (1/256 pixels) …
+py:             ds.l    1
+pdir:           ds.w    1                       ; … the way the torch points (65536ths of a turn) …
+walk_dir:       ds.w    1                       ; … and the way you last went
+pcx:            ds.w    1                       ; your cell
+pcy:            ds.w    1
+cam_x:          ds.l    1                       ; the screen's top left in the house, pixels
+cam_y:          ds.l    1
+state:          ds.w    1
+battery:        ds.w    1                       ; 0–1000
+torch_on:       ds.w    1
+drain_t:        ds.w    1
+flicker:        ds.w    1                       ; 1: the torch flickers this frame (one darker)
+health:         ds.w    1                       ; 0–3
+hurt_t:         ds.w    1
+flash_t:        ds.w    1
+has_key:        ds.w    1
+got_out:        ds.w    1
+locked_said:    ds.w    1
+exit_cell:      ds.w    1
+msg:            ds.l    1
+msg_t:          ds.w    1
+step_t:         ds.w    1
+beat_t:         ds.w    1
+mouse_x:        ds.w    1
+mouse_y:        ds.w    1
+mouse_t:        ds.w    1                       ; frames the mouse still aims the torch
+cone_b:         ds.w    1                       ; the beam's length the torch's table is for
+flow_cell:      ds.w    1                       ; the cell flow is to
+in_beam:        ds.w    1                       ; light_at: 1 if the torch's beam lights the place
+joy:            ds.b    1
+joy_new:        ds.b    1
+quad_colour:    ds.b    1
+        even
+q_top:          ds.w    1
+q_bottom:       ds.w    1
+quad_pts:       ds.w    8
+wx0:            ds.w    1                       ; a wall's foot …
+wy0:            ds.w    1
+wx1:            ds.w    1
+wy1:            ds.w    1
+rx0:            ds.w    1                       ; … and top, on the screen
+ry0:            ds.w    1
+rx1:            ds.w    1
+ry1:            ds.w    1
+ray_fx:         ds.l    1
+ray_fy:         ds.l    1
+ray_cell:       ds.l    1
+ray_n:          ds.w    1
+line_buf:       ds.b    64
+        even
+sfx_state:      ds.b    12*8
+creature_list:  ds.b    MAX_CREATURES*CR_SIZE
+thing_list:     ds.b    MAX_THINGS*TH_SIZE
+        even
+hit:            ds.w    RAYS                    ; how far each ray went, pixels
+limit:          ds.b    RAYS                    ; how far the light goes that way on the screen
+cone:           ds.b    3*64
+cone_side:      ds.b    256
+lgrid:          ds.b    GRID_W*GRID_H
+        even
+row_adds:       ds.l    GRID_W
+span_l:         ds.w    SH
+span_r:         ds.w    SH
+spr_shadow:     ds.b    NSPR*VID_SPRITE_SIZE
+grid:           ds.b    MAP_W*MAP_H
+        even
+flow:           ds.w    MAP_W*MAP_H
+queue:          ds.w    MAP_W*MAP_H
+screen1:        ds.b    SW*SH
+screen2:        ds.b    SW*SH
+floor_buf:      ds.b    FLOOR_W*FLOOR_H
