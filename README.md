@@ -274,6 +274,14 @@ Done: the CPU, the system ROM with program loading, files, drawing, fonts and fo
 
 Still to come in Basic: sprite effects (SPRITE EFFECT).
 
+## How it was made
+
+Nova 68 is my design: a home computer in the spirit of the Atari ST and the Amiga, with the sound chip and the Basic of my [AMOS Like Basic](https://github.com/MrSkutt/AmosLikeBasic). I decide what it is and how it should work, and I try it all in use: games played, demos watched, songs made on the tracker with a Maschine and a keyboard. The code is written together with [Claude Code](https://claude.com/claude-code), Anthropic's AI coding agent, which is why every commit names it as co-author. What keeps it in shape is what keeps any project in shape: about 950 tests, run on macOS, Windows and Linux before every release; a manual that follows the code; and examples that the tests build from their sources byte for byte, so that the machine does what the manual says.
+
+Bug reports and ideas are welcome as [issues](https://github.com/MrSkutt/Nova68/issues).
+
+— Mattias Schütt
+
 ## Licence
 
-MIT, see [LICENSE](LICENSE). Musashi (MIT), SoftFloat and the font8x8 font (public domain) keep their own terms, see [THIRD_PARTY.md](THIRD_PARTY.md).
+MIT, see [LICENSE](LICENSE). The parts from others keep their own terms: Musashi (MIT), SoftFloat, the font8x8 font (public domain), the editor's fonts, the demo's font and the NuGet packages, see [THIRD_PARTY.md](THIRD_PARTY.md).
