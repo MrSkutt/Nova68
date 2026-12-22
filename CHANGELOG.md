@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.12.0 (preview)
+
+A horror game and a demo. Dark Corners, seen from above in assembler: a bunker in the dark under a mountain, thirty years after the sky burned, its walls rising round you in 3D, with creatures that move only where your torch is not, a blind one that listens, bottles to throw and places to hide, ten logs that tell what happened there, a map that draws itself and four ends. Echo Valley, a demo led by its music, 60 frames a second: a flight along a river, a cave with gates shaped by the sound, a city at night whose windows the notes light, and drops of metal melting together over the sea. A program can now ask what the song has just done, in assembler and in Basic (ROM 0.18), so a picture goes with its music with nothing timed by hand. Fixed: a frame lost every other bar in programs that play music, controllers the web version did not see (it has a panel now that shows them live), and backslashes in the assembler's strings.
 
 ### Dark Corners, a horror game seen from above
 
