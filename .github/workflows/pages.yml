@@ -1,5 +1,6 @@
 # Builds Nova 68 for the browser (WebAssembly) and publishes it on GitHub Pages:
 # the machine with its drive (NovaOS and the examples), at https://mrskutt.github.io/Nova68/
+# The manual with it is the newest that manual.yml has made; when that has made a new one, the page is published again.
 name: Web
 
 on:
@@ -9,42 +10,47 @@ on:
     # include files (sdk.dat) and the drive
     paths: ["src/Nova68.Core/**", "src/Nova68.Web/**", "src/Nova68.Assembler/**", "src/Nova68.Basic/**",
             "src/Nova68.Music/**", "native/**", "rom/**", "sdk/**", "HD/**", "Directory.Build.props",
-            "docs/manual/**", "tools/build_manual.py", "tools/make_figures.py", "tools/make_cover.py",
             ".github/workflows/pages.yml"]
+  workflow_run:
+    workflows: ["Manual"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 
+# One at a time, the one begun always finished (of those that wait only the last): many pushes in a row do not keep the
+# page from being published. (One after a manual that could not be made does nothing, and has no place in that line.)
 concurrency:
-  group: pages
-  cancel-in-progress: true
+  group: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success' && format('none-{0}', github.run_id) || 'pages' }}
+  cancel-in-progress: false
 
 jobs:
-  # The manual as a book (PDF): printed by Chrome on macOS, whose fonts it is set in
-  manual:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build the manual
-        run: python3 tools/build_manual.py
-      - uses: actions/upload-artifact@v4
-        with:
-          name: manual
-          path: docs/Nova 68 - Manual.pdf
-
   build:
-    needs: manual
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/download-artifact@v4
-        with:
-          name: manual
-          path: manual
+      # The newest one made on main (kept 90 days), or else the one the page has now
+      - name: The manual
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p manual
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=manual&per_page=50" \
+            --jq '[.artifacts[] | select((.expired | not) and .workflow_run.head_branch == "main")][0].id // empty')
+          if [ -n "$id" ] && gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > manual.zip; then
+            unzip -o -q manual.zip -d manual
+          else
+            curl -fsSL -o "manual/Nova 68 - Manual.pdf" https://mrskutt.github.io/Nova68/manual.pdf
+          fi
+          ls -l manual
+          head -c 4 "manual/Nova 68 - Manual.pdf" | grep -q '%PDF'
 
       - uses: actions/setup-dotnet@v4
         with:

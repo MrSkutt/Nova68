@@ -1,0 +1,30 @@
+# Prints the manual as a book (PDF) when its chapters change: by Chrome on macOS, whose fonts it is set in. On its
+# own, as GitHub's Macs can be long in coming: the web version (pages.yml) does not wait for it but takes the newest
+# there is, and is published again when a new one is done.
+name: Manual
+
+on:
+  push:
+    branches: [main]
+    paths: ["docs/manual/**", "tools/build_manual.py", "tools/make_figures.py", "tools/make_cover.py",
+            ".github/workflows/manual.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: manual
+  cancel-in-progress: true
+
+jobs:
+  manual:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the manual
+        run: python3 tools/build_manual.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: manual
+          path: docs/Nova 68 - Manual.pdf
