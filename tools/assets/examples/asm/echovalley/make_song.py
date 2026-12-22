@@ -2,8 +2,8 @@
 #   python3 tools/assets/examples/asm/echovalley/make_song.py
 #
 # The picture goes with it (ROM_MUSICSYNC): the kick (the kit's pad 1) sends a wave through the ground, the snare (pad 3)
-# shakes the camera, the arpeggio lights the villages; and the markers, the effect Sxx: S01 dusk, S02 night, S10 the
-# title there, S11 away.
+# shakes the camera, the arpeggio lights the villages; and the markers, the effect Sxx: S01 the valley at dusk, S02 at
+# night, S03 the cave, S04 the light at its end, S10 the title there, S11 away, S20 fading to black, S21 to light.
 import json, os, subprocess
 root = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '..', '..'))
 out = os.path.join(root, 'HD', 'examples', 'asm', 'echovalley')
@@ -38,22 +38,26 @@ instruments = [
 # F minor: Fm – Db – Ab – Eb, a bar each (16 rows)
 CHORDS = [(41, (0, 3, 7, 12)), (37, (0, 4, 7, 12)), (44, (0, 4, 7, 12)), (39, (0, 4, 7, 12))]
 ROWS = 64
-BD, RS, SD, CP, CH, OH, CY = 36, 37, 38, 39, 42, 46, 49                                                            # the kit's pads 1, 2, 3, 4, 7, 11, 14
+BD, RS, SD, CP, LT, CH, MT, OH, CY, HT = 36, 37, 38, 39, 41, 42, 45, 46, 49, 50                                    # the kit's pads 1, 2, 3, 4, 6, 7, 10, 11, 14, 15
 ARPS = [0, 2, 3, 1, 2, 3, 0, 1]
 
-def pattern(drums=0, bass=0, arp=0, lead=None, bell=None, marks={}, fill=False, crash=False):
+def pattern(drums=0, bass=0, arp=0, lead=None, bell=None, marks={}, fill=False, crash=False, cave=0):
     rows = [[EMPTY] * 9 for _ in range(ROWS)]
     for r in range(ROWS):
         root_note, chord = CHORDS[r // 16]
         step = r % 16
         if step == 0:                                                                                                  # the pad: two notes and the root
             for c, k in enumerate((0, 1, 2)): rows[r][c] = cell(root_note + 12 + chord[k], PAD)
-        if bass and step in ((0, 6, 8, 14) if bass > 1 else (0,)):
+        if cave and step % 2 == 0 and (cave > 1 or step % 4 == 0) and not (drums > 2 and step % 4 == 0):              # the cave: a bass that drives on (between the kicks)
+            rows[r][3] = cell(root_note - 12 + (12 if step in (6, 12) else 0), BASS, 0x40 if step % 4 == 0 else 0x2C)
+        elif bass and step in ((0, 6, 8, 14) if bass > 1 else (0,)):
             rows[r][3] = cell(root_note - 12 + (12 if step == 14 else 0), BASS)
         if arp and (step % 2 == 0 or arp > 1):
             rows[r][4] = cell(root_note + 24 + chord[ARPS[(r // (1 if arp > 1 else 2)) % 8]], ARP, 0x40 if step % 4 == 0 else 0x28)
         if drums:
-            if step == 0 or (drums > 1 and step == 10): rows[r][5] = cell(BD, KIT)
+            if step == 0 or (drums == 2 and step == 10): rows[r][5] = cell(BD, KIT)
+            if drums > 2 and step % 4 == 0: rows[r][5] = cell(BD, KIT, 0x20 if step == 8 else 0x2C)                         # (with the snare: softer)
+            if cave and step in (3, 6, 11): rows[r][6] = cell({3: MT, 6: LT, 11: HT}[step], KIT, 0x28)
             if step == 8 or (fill and r >= 60 and r % 2 == 0): rows[r][6] = cell(SD, KIT, 0x40 if step == 8 else 0x30)
             if drums > 1 and step % 2 == 0: rows[r][7] = cell(OH if step == 14 else CH, KIT, 0x28 if step % 4 == 0 else 0x14)
     if crash: rows[0][7] = cell(CY, KIT, 0x30)
@@ -76,11 +80,14 @@ patterns = [
     pattern(arp=2, bass=2, drums=2, lead=B, fill=True),             # 4
     pattern(arp=1, bell=N, marks={0: 'S02'}),                       # 5 night, the villages
     pattern(arp=2, bass=1, bell=N, drums=1),                        # 6
-    pattern(arp=2, bass=2, drums=2, lead=A, crash=True),            # 7 night, all of it
-    pattern(arp=2, bass=2, drums=2, lead=B, fill=True, marks={48: 'S01'}),   # 8 and the morning
+    pattern(arp=2, bass=2, drums=2, lead=A, crash=True, marks={54: 'S20'}),   # 7 night, all of it; into the dark
+    pattern(arp=1, cave=1, marks={0: 'S03'}),                       # 8 the cave
+    pattern(arp=2, cave=2, drums=1, crash=True),                    # 9
+    pattern(arp=2, cave=2, drums=3, bell=N, fill=True, marks={16: 'S04', 54: 'S21'}),   # 10 light ahead
+    pattern(arp=2, bass=2, drums=2, lead=B, crash=True, marks={0: 'S01'}),    # 11 and out in the evening
 ]
 song = {"Format": "AmosTracker", "Version": 1, "Title": "Echo Valley", "Speed": 6, "Tempo": 128, "Channels": 9,
-        "Instruments": instruments, "Order": [0, 1, 2, 3, 4, 5, 6, 7, 8, 3, 4], "Patterns": patterns}
+        "Instruments": instruments, "Order": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 4], "Patterns": patterns}
 path = os.path.join(out, 'echovalley.amostrk')
 json.dump(song, open(path, 'w'), indent=1)
 subprocess.run(['dotnet', 'run', '--project', os.path.join(root, 'src', 'Nova68.Convert'), '--', path], check=True)

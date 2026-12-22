@@ -3,11 +3,16 @@
 #
 #   heights.bin    the landscape, 256 across (it goes round) × 1024 along the valley (it goes round too): a byte each, 0–127
 #   colours.bin    what is there, a byte each: 0–21 the ground from shadow to light, 22–25 water, 26–29 a village's light
-#   palettes.bin   for each mood (dusk, night): 240 colours, the 30 above in 8 steps of haze, then 8 of a light that is lit
+#   palettes.bin   for each mood (dusk, night, the cave, its end): 240 colours, the 30 above in 8 steps of haze, then 8 of a light that is lit
 #   sky.bin        for each mood: 124 lines × 3 colours: the sky, the sun (or the moon), a star
 #   skypic.bin     640 × 124: the sky (0), the sun's disc and the stars
 #   path.bin       where the valley's middle is, 1024 words 8.8, and the first few once more
 #   slices.bin     the distances the ground is drawn at, from the nearest: distance 8.8.l, 88 / distance 16.16.l, haze.w, whole distance.w
+#   rock.bin       the cave's wall, 160 round (and the same once more beside it) × 256 along, which goes round: how far in it
+#                  reaches, 0–70
+#   rockcol.bin    … and its colours, 160 × 256: 0–21 the rock, 22–25 a vein
+#   rings.bin      the distances the cave is drawn at, as slices.bin but for a radius: 88 / 3 / distance
+#   bends.bin      96 × 320 words: a cosine once round (twice over), 0–95 high: a ring moved to one side
 #   letters.bin    the title's letters, 22 × 26 each, colour TITLE
 #   assets.i       their numbers
 #   preview.png    the landscape from above (not used by the demo)
@@ -111,7 +116,14 @@ MOODS = [
          sky=ramp([(0, (2, 3, 12)), (.5, (6, 12, 36)), (.85, (20, 38, 78)), (1, (40, 70, 116))], LINES),
          sun=ramp([(0, (226, 236, 250)), (1, (150, 176, 214))], LINES), star=0.9),
 ]
-rgb = lambda c: struct.pack('>I', 0xFF000000 | int(c[0]) << 16 | int(c[1]) << 8 | int(c[2]))
+# the cave: blue rock with veins of fire, and the lights of its gates; at its end the evening's light
+rock = ramp([(0, (5, 6, 16)), (.4, (26, 30, 62)), (.75, (76, 92, 138)), (1, (176, 206, 226))], 22)
+veins = [(70, 30, 66), (120, 44, 70), (190, 84, 74), (120, 44, 70)]
+MOODS += [
+    dict(land=rock, water=veins, dark=(40, 110, 150), lit=(190, 255, 245), haze=(6, 4, 16)),
+    dict(land=[tuple(p * f for p, f in zip(c, (1.25, 0.95, 0.85))) for c in rock], water=veins, dark=(150, 90, 100), lit=(255, 250, 220), haze=(255, 190, 120)),
+]
+rgb = lambda c: struct.pack('>I', 0xFF000000 | min(255, int(c[0])) << 16 | min(255, int(c[1])) << 8 | min(255, int(c[2])))
 mix = lambda a, b, f: tuple(p + (q - p) * f for p, q in zip(a, b))
 with open('palettes.bin', 'wb') as f:
     for m in MOODS:
@@ -119,7 +131,7 @@ with open('palettes.bin', 'wb') as f:
         for haze in range(8): f.write(b''.join(rgb(mix(c, m['haze'], haze / 7 * 0.96)) for c in base))
         f.write(b''.join(rgb(mix(m['lit'], m['haze'], haze / 7 * 0.8)) for haze in range(8)))
 with open('sky.bin', 'wb') as f:
-    for m in MOODS:
+    for m in MOODS[:2]:
         for y in range(LINES): f.write(rgb(m['sky'][y]) + rgb(m['sun'][min(LINES - 1, max(0, (y - 40) * 2))]) + rgb(mix(m['sky'][y], (255, 255, 255), m['star'] * (1 - y / LINES))))
 
 # the sky's picture: the sun in its middle, the stars round it
@@ -144,6 +156,49 @@ while z < 250:
     slices += struct.pack('>IIHH', int(z * 256), int(88 / z * 65536), haze * 30, int(z)); count += 1
     z *= 1.055
 open('slices.bin', 'wb').write(slices)
+
+# ── The cave ─────────────────────────────────────────────────────────────────────
+ROUND = 160
+rnd = random.Random(1968)
+def round_noise(a, b):
+    # smooth noise on the wall: a cells round, b along, both going round
+    g = [[rnd.random() for _ in range(a)] for _ in range(b)]
+    ease = lambda f: f * f * (3 - 2 * f)
+    out = []
+    for y in range(256):
+        j, fy = y * b // 256, ease(y * b / 256 % 1)
+        line = [p * (1 - fy) + q * fy for p, q in zip(g[j], g[(j + 1) % b])]
+        out.append([line[x * a // ROUND] * (1 - ease(x * a / ROUND % 1)) + line[(x * a // ROUND + 1) % a] * ease(x * a / ROUND % 1) for x in range(ROUND)])
+    return out
+layers = [(round_noise(5, 8), 1.0), (round_noise(10, 16), .5), (round_noise(20, 32), .2), (round_noise(40, 64), .06)]
+wall = [[0.0] * ROUND for _ in range(256)]
+for n, amp in layers:
+    for y in range(256):
+        for x in range(ROUND): wall[y][x] += amp * (1 - abs(2 * n[y][x] - 1)) ** 1.4
+low, high = min(map(min, wall)), max(map(max, wall))
+wall = [[(h - low) / (high - low) * 70 for h in line] for line in wall]
+seam = round_noise(8, 12)
+colours = []
+for y in range(256):
+    line = []
+    for x in range(ROUND):
+        h = wall[y][x]
+        along = wall[(y + 1) % 256][x] - wall[y - 1][x]                 # (lit from ahead, and a little from one side)
+        across = wall[y][(x + 1) % ROUND] - wall[y][x - 1]
+        light = 0.30 + along * 0.050 + across * 0.030 + h * 0.0050 + (rnd.random() - .5) * 0.04
+        c = int(clamp(light * 22, 0, 21))
+        if abs(seam[y][x] - 0.5) < 0.009: c = 22 + (y // 3) % 4
+        line.append(c)
+    colours.append(line)
+open('rock.bin', 'wb').write(b''.join(bytes(int(h) for h in line) * 2 for line in wall))
+open('rockcol.bin', 'wb').write(b''.join(map(bytes, colours)))
+z, rings, ring_count = 9.0, b'', 0
+while z < 250:
+    haze = round(min(1, max(0, (z - 9) / 170)) ** 0.75 * 7)
+    rings += struct.pack('>IIHH', int(z * 256), int(88 / 3 / z * 65536), haze * 30, int(z)); ring_count += 1
+    z *= 1.085
+open('rings.bin', 'wb').write(rings)
+open('bends.bin', 'wb').write(b''.join(struct.pack('>h', round(a * math.cos(tau * x / ROUND))) for a in range(96) for x in range(ROUND * 2)))
 
 # the title: thin letters, drawn with lines
 GW, GH = 22, 26
@@ -172,7 +227,7 @@ open('letters.bin', 'wb').write(letters)
 
 with open('assets.i', 'w') as f:
     f.write('; made by tools/assets/examples/asm/echovalley/make_assets.py\n')
-    for name, v in (('SLICES', count), ('SKY_LINES', LINES), ('SKY_W', SKY_W), ('C_SUN', SUN), ('C_STAR', STAR), ('C_TITLE', TITLE), ('LETTER_W', GW), ('LETTER_H', GH)):
+    for name, v in (('SLICES', count), ('RINGS', ring_count), ('ROUND', ROUND), ('SKY_LINES', LINES), ('SKY_W', SKY_W), ('C_SUN', SUN), ('C_STAR', STAR), ('C_TITLE', TITLE), ('LETTER_W', GW), ('LETTER_H', GH)):
         f.write(f'{name:<16}equ     {v}\n')
 
 def png(path, w, h, pixels):
@@ -180,4 +235,4 @@ def png(path, w, h, pixels):
     open(path, 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(pixels, 9)) + chunk(b'IEND', b''))
 m = MOODS[0]; base = [tuple(map(int, c)) for c in m['land'] + m['water'] + [m['lit']] * 4]
 png('preview.png', L // 2, W, b''.join(b'\0' + b''.join(bytes(base[C[y][x]]) for y in range(0, L, 2)) for x in range(W)))
-print(f'{count} slices, heights to {int(max(map(max, H)))}, {sum(map(sum, water)) * 100 // (W * L)} % water')
+print(f'{count} slices, {ring_count} rings, heights to {int(max(map(max, H)))}, {sum(map(sum, water)) * 100 // (W * L)} % water')

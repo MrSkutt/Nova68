@@ -4,7 +4,7 @@ using Nova68.Core;
 namespace Nova68.Tests;
 
 /// <summary>Echo Valley (HD/examples/asm/echovalley): the ground flown over drawn point by point each frame, sixty a second,
-/// and the picture led by the song.</summary>
+/// the cave whose gates are the shape of what is heard, and the picture led by the song.</summary>
 [Collection(nameof(CpuCollection))]
 public class EchoValleyTests
 {
@@ -74,7 +74,35 @@ public class EchoValleyTests
             Until(() => W("mood_to") == 256, 2500);
             Frames(140);
             Assert.Equal(256, W("mood"));
-            Until(() => W("mood_to") == 0, 2500);
+
+            // the cave (S03), out of the dark: rock everywhere, and the lights of its gates
+            Until(() => W("veil") == 256, 2500);
+            Assert.Equal(0, W("scene"));
+            Until(() => W("scene") == 1, 200);
+            Frames(90);
+            Assert.Equal(0, W("veil") + W("mood"));
+            f = Drawn();
+            var lights = 0;
+            for (var i = 0; i < 40; i++)
+            {
+                Frames(15);
+                var cave = m.Bus.Ram.AsSpan((int)m.Bus.Read32(0xFF010004), 180 * 320).ToArray();
+                Assert.DoesNotContain((byte)0, cave);
+                Assert.True(cave.Distinct().Count() > 60, $"{cave.Distinct().Count()} colours in the cave");
+                if (cave.Any(c => (c - 1) % 30 >= 26)) lights++;
+            }
+            Assert.InRange(Drawn() - f, 599, 601);
+            Assert.True(lights > 35, $"gates in {lights} pictures of 40");
+            // … whose holes are what is heard: the same both ways from the top, and not still
+            var sound = m.Bus.Ram.AsSpan((int)At("sounds") + (Drawn() - 1 & 63) * 160, 160).ToArray();
+            Assert.True(sound.Max() - sound.Min() > 3 && sound.Max() <= 54);
+            for (var i = 0; i < 80; i++) Assert.Equal(sound[(120 + i) % 160], sound[119 - i]);
+
+            Until(() => W("mood_to") == 256, 2500);                  // light at its end (S04), and out in the valley, with its sky
+            Until(() => W("scene") == 0, 1500);
+            Frames(120);
+            Assert.Equal(0, W("veil") + W("mood"));
+            Assert.Contains((byte)0, m.Bus.Ram.AsSpan((int)m.Bus.Read32(0xFF010004), 10 * 320).ToArray());
             Assert.InRange(loudest, 0.1f, 0.999f);                   // (heard, and not too loud)
             m.Input.KeyDown(0x29);                                   // Esc
             Frames(5);
