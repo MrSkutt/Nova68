@@ -61,7 +61,10 @@ S_SPLINTER_H      equ     7
 S_FUSE            equ     2119
 S_FUSE_W          equ     13
 S_FUSE_H          equ     6
-S_AIM             equ     2197
+S_HERE            equ     2197
+S_HERE_W          equ     7
+S_HERE_H          equ     7
+S_AIM             equ     2246
 S_AIM_W           equ     7
 S_AIM_H           equ     7
 

@@ -1008,4 +1008,60 @@ public class DarkCornersTests
             Assert.True(g.L(Frame) - f >= 29, $"{col},{row}: {g.L(Frame) - f} of 30");
         }
     }
+
+    [Fact]
+    public void The_map_in_your_hand_draws_itself_from_what_you_have_seen_while_all_goes_on()
+    {
+        using var g = new Game();
+        g.Start();
+        uint open = At("map_open"), rise = At("map_rise"), paper = At("paper");
+        var pad = (byte)Symbols["C_PALE2"];
+        // the paper at a cell of the floor (its middle pixel): four pictures of 64 × 46, a cell three pixels
+        int On(int col, int row) => g.M.Bus.Read8(g.Bss + paper + (uint)((col < 20 ? 0 : 2944) + (row < 12 ? 0 : 5888)
+            + ((row < 12 ? 10 + 3 * row : 3 * (row - 12)) + 1) * 64 + (col < 20 ? 4 + 3 * col : 3 * (col - 20)) + 1));
+        int Colour(string name) => (int)Symbols[name];
+        void Press(ushort button) { g.M.Input.SetPad(0, true, buttons: button); g.Frames(3); g.M.Input.SetPad(0, true); g.Frames(20); }
+        g.Frames(5);
+        Press(2);                                                    // B: up
+        Assert.Equal(1, g.S(open));
+        Assert.Equal(8, g.S(rise));
+        Assert.Equal(Colour("C_PALE"), On(32, 22));                  // the cell, its walls, its door, its bunk
+        Assert.Equal(Colour("C_INK"), On(34, 22));
+        Assert.Equal(Colour("C_DR_EW"), On(30, 22));
+        Assert.Equal(Colour("C_WR_NS"), On(32, 24));
+        Assert.Equal(pad, On(26, 22));                               // the hall outside: not seen yet
+        Assert.Equal(pad, On(6, 17));                                // (nor the tank hall the title was in)
+        var t = g.L(At("play_t"));                                   // all goes on, and the torch is not on the wall ahead
+        g.Frames(10);
+        Assert.Equal(t + 10, g.L(At("play_t")));
+        Assert.Equal(0, g.S(At("cone_b")));
+        uint Sprite(int n) => 0xFF010000 + (uint)Symbols["VID_SPRITE"] + (uint)(n * Symbols["VID_SPRITE_SIZE"]);
+        var first = (int)Symbols["SPR_PAPER"];
+        for (var i = 0; i < 4; i++) Assert.Equal(0x31, g.M.Bus.Read16(Sprite(first + i)));   // on, in front of all
+        g.Put(26, 16, 0);                                            // out in the hall: it is drawn as you see it
+        g.Frames(20);
+        Assert.Equal(Colour("C_PALE"), On(26, 16));
+        Assert.Equal(Colour("C_PALE"), On(32, 22));
+        g.Tap(0x10);                                                 // M: away
+        g.Frames(20);
+        Assert.Equal(0, g.S(rise));
+        Assert.Equal(0, g.M.Bus.Read16(Sprite(first)));
+        Assert.NotEqual(0, g.S(At("cone_b")));
+        g.Stairs(37, 23);                                            // another floor: another paper
+        g.Tap(0x10);
+        g.Frames(20);
+        Assert.Equal(pad, On(26, 16));
+        Assert.Equal(Colour("C_COAT2"), On(37, 23));                 // (the stairs)
+        g.Stairs(37, 23);                                            // and the first one's as it was
+        g.Frames(20);
+        Assert.Equal(Colour("C_PALE"), On(26, 16));
+        g.Frames(30);
+        g.Tap(0x2C);                                                 // a shot: away with it
+        Assert.Equal(0, g.S(open));
+        var f = g.L(Frame);
+        g.Tap(0x10);
+        g.Put(8, 15, 0);                                             // among the tanks it keeps up too
+        g.Frames(60);
+        Assert.True(g.L(Frame) - f >= 63, $"{g.L(Frame) - f} of 65");
+    }
 }

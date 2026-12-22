@@ -5,7 +5,7 @@
 #   floor.bin      the floor's tiles, 16 × 16 bytes each (FT_… in assets.i), all in the first 64 colours
 #   sprites.bin    the player with the torch, a creature (two frames), the listener (two frames), a battery, a card,
 #                  a box of bullets, a bottle, eyes in the dark, a log, a splinter of the ship, a fuse, the
-#                  aim's cross
+#                  arrow that is you on the map, the aim's cross
 #   sine.bin       1024 + 256 words, sin × 16384 (a turn is 1024; the cosine 256 words on)
 #   atan.bin       257 words: atan(i / 256) in 65536ths of a turn
 #   rays.bin       for each of 256 directions, 8 bytes: how far a ray goes for 16 pixels across (x.w) and down (y.w),
@@ -393,6 +393,14 @@ def fuse():
     for x in range(3, 10): f[3 if x % 2 else 2][x] = C('st_foot')                   # the wire in the glass
     return f
 
+def here():
+    # you on the map: a red arrow
+    h = blank(7, 7)
+    for y, row in enumerate(['.#.....', '.##....', '.#R##..', '.#RRR##', '.#R##..', '.##....', '.#.....']):
+        for x, ch in enumerate(row): h[y][x] = {'.': 0, '#': C('ink'), 'R': C('red')}[ch]
+    for x, y in ((2, 2), (3, 3), (4, 3), (3, 2), (3, 4), (2, 4), (2, 3)): h[y][x] = C('red')
+    return h
+
 def aim():
     a = blank(7, 7)
     for i in range(7):
@@ -402,7 +410,7 @@ def aim():
 SPRITES = [('S_PLAYER', player()), ('S_CREATURE_0', creature(0)), ('S_CREATURE_1', creature(1)),
            ('S_LISTENER_0', listener(0)), ('S_LISTENER_1', listener(1)),
            ('S_BATTERY', battery()), ('S_KEY', key()), ('S_AMMO', ammo()), ('S_BOTTLE', bottle()),
-           ('S_EYES', eyes()), ('S_NOTE', note()), ('S_SPLINTER', splinter()), ('S_FUSE', fuse()), ('S_AIM', aim())]
+           ('S_EYES', eyes()), ('S_NOTE', note()), ('S_SPLINTER', splinter()), ('S_FUSE', fuse()), ('S_HERE', here()), ('S_AIM', aim())]
 sprite_bytes, offsets = b'', {}
 for name, img in SPRITES:
     offsets[name] = (len(sprite_bytes), len(img[0]), len(img))

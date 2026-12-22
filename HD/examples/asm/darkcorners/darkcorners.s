@@ -56,7 +56,9 @@
 ; bullets are few, boxes of them (A) lie about. F (or the right mouse button, or the right shoulder button) turns
 ; the torch off and on, E (or A) opens a door or shuts it, hides you in a locker or a bunk beside you and lets you
 ; out. Q (or X, the left trigger, the middle mouse button) throws a bottle the way the torch points. Tab (or Y)
-; reads the logs you have found again. Space starts, Esc goes back to the title.
+; reads the logs you have found again. M (or B) takes up the map of what you have seen of the floor, and all goes on
+; while you look: your torch is on the paper then, and not on what is there. Space starts, Esc goes back to the
+; title.
 ;
 ; ← → ← → ↑ ↑ ↓ on the title opens the operator's menu, as an arcade machine's: the creatures' speed, the shots that
 ; kill one, the bullets, your lives, the battery, the torch's reach, the darkness, whether the creatures stand still
@@ -180,6 +182,16 @@ FK_THINGS       equ     (FK_CREATURES+(MAX_CREATURES*CR_SIZE))
 FK_EXIT         equ     (FK_THINGS+(MAX_THINGS*TH_SIZE))
 FK_SIZE         equ     (FK_EXIT+4)
 
+; the map in your hand: a paper of four sprites side by side, each cell of the floor three pixels
+PAPER_W         equ     64              ; one of the four
+PAPER_H         equ     46
+PAPER_SIZE      equ     (PAPER_W*PAPER_H)
+PAPER_X         equ     186             ; where it is on the screen when it is up
+PAPER_Y         equ     60
+PAPER_UP        equ     8               ; frames it takes to raise it
+PAPER_COL       equ     4               ; the first cell's place on it (20 cells to the middle, 12 rows)
+PAPER_ROW       equ     10
+
 ; sprites
 SPR_AIM         equ     0               ; the mouse's cross
 SPR_YOU         equ     1
@@ -187,7 +199,9 @@ SPR_CREATURES   equ     2
 SPR_THINGS      equ     (SPR_CREATURES+MAX_CREATURES)
 SPR_BOTTLE      equ     (SPR_THINGS+MAX_THINGS) ; the bottle in the air
 SPR_EYES        equ     (SPR_BOTTLE+1)  ; yours, where you hide
-NSPR            equ     (SPR_EYES+1)
+SPR_PAPER       equ     (SPR_EYES+1)    ; the map in your hand, four …
+SPR_HERE        equ     (SPR_PAPER+4)   ; … and you on it
+NSPR            equ     (SPR_HERE+1)
 PRIO1           equ     SPR_ON|(1<<SPR_PRIO)
 PRIO3           equ     SPR_ON|(3<<SPR_PRIO)
 
@@ -291,6 +305,7 @@ play:   move.w  #ST_PLAY,state
         bsr     shoot
         bsr     throw
         bsr     power
+        bsr     map_hand
         bsr     creatures
         bsr     things
         bsr     heartbeat
@@ -339,6 +354,18 @@ new_game:
         clr.w   put_told
         clr.w   fuse
         clr.w   lights
+        clr.w   map_open                        ; (nothing seen yet)
+        clr.w   map_rise
+        move.w  #-1,map_floor
+        lea     seen,a0
+        move.w  #((MAP_W*MAP_H*FLOORS)/4)-1,d0
+.unseen:
+        clr.l   (a0)+
+        dbf     d0,.unseen
+        lea     lgrid,a0                        ; (and no light yet: that there is the title's)
+        move.w  #((GRID_W+1)*(GRID_H+1))-1,d0
+.unlit: move.b  #3,(a0)+
+        dbf     d0,.unlit
         move.w  #3,ambient
         clr.w   follow_t
         clr.w   knock_t
@@ -1611,6 +1638,8 @@ make_cone:
         movem.l d0-d7/a0,-(sp)
         moveq   #0,d7                           ; D7: the beam's length, pixels (0: off)
         tst.w   hidden
+        bne.s   .length
+        tst.w   map_open                        ; (it lights the map you look at)
         bne.s   .length
         tst.w   torch_on
         beq.s   .length
@@ -3396,6 +3425,7 @@ shoot:  movem.l d0-d7/a0-a3,-(sp)
         bne     .done
         btst    #IN_SHOOT,joy
         beq     .done
+        clr.w   map_open                        ; (the map away)
         move.w  #SHOT_T,shot_t
         tst.w   ammo
         bne.s   .loaded
@@ -3720,6 +3750,7 @@ throw:  movem.l d0-d5/a0-a2,-(sp)
         bne     .done
         tst.b   throw_new
         beq     .done
+        clr.w   map_open
         tst.w   bottles
         bne.s   .some
         moveq   #11,d0                          ; none
@@ -4162,7 +4193,8 @@ creatures:
         tst.w   hidden                          ; hurt, and dragged out
         beq.s   .hurt
         bsr     come_out
-.hurt:  subq.w  #1,health
+.hurt:  clr.w   map_open                        ; (it drops the map from your hand)
+        subq.w  #1,health
         move.w  #HURT_T,hurt_t
         move.w  #1,CR_BACK(a2)
         move.w  #150,CR_T(a2)
@@ -4418,6 +4450,312 @@ things: movem.l d0-d3/a0-a1,-(sp)
 .done:  movem.l (sp)+,d0-d3/a0-a1
         rts
 
+; ── The map ─────────────────────────────────────────────────────────────
+
+; The map in your hand (M, or B on a controller: up, and away again): what you have seen of this floor. All goes on while
+; you look, your torch on the paper and not on what is there; a hurt drops it, a shot or a throw puts it away
+map_hand:
+        movem.l d0-d1,-(sp)
+        tst.b   map_new
+        beq.s   .kept
+        eor.w   #1,map_open
+        moveq   #18,d0
+        bsr     sfx
+.kept:  move.l  frame,d0                        ; what you see now, every fourth frame
+        and.w   #3,d0
+        bne.s   .seen
+        bsr.s   see
+.seen:  tst.w   map_open
+        beq.s   .down
+        move.w  floor_no,d0                     ; (another floor, or the first time: a new paper)
+        cmp.w   map_floor,d0
+        beq.s   .up
+        bsr     new_paper
+.up:    cmp.w   #PAPER_UP,map_rise
+        bhs.s   .draw
+        addq.w  #1,map_rise
+        bra.s   .draw
+.down:  tst.w   map_rise
+        beq.s   .done
+        subq.w  #1,map_rise
+.draw:  bsr     map_rows
+.done:  movem.l (sp)+,d0-d1
+        rts
+
+; The cells in the light now marked as seen (seen: a byte a cell, floor by floor)
+see:    movem.l d0-d7/a0-a2,-(sp)
+        tst.w   dim
+        bne     .done
+        bsr     seen_here                       ; A2: this floor's
+        bsr     your_cell
+        move.b  #1,(a2,d1.w)
+        lea     grid,a1
+        move.l  cam_y,d6                        ; D6: the row of cells, D4: its middle on the screen
+        asr.l   #4,d6
+        moveq   #11,d7
+.row:   move.w  d6,d4
+        lsl.w   #4,d4
+        addq.w  #CELL/2,d4
+        sub.w   cam_y+2,d4
+        bmi.s   .nextrow
+        cmp.w   #SH,d4
+        bhs.s   .nextrow
+        lsr.w   #2,d4                           ; A0: the light's corners there
+        mulu.w  #GRID_W+1,d4
+        lea     lgrid,a0
+        add.w   d4,a0
+        move.l  cam_x,d5                        ; D5: the column
+        asr.l   #4,d5
+        move.w  d6,d3                           ; D3: the cell
+        lsl.w   #MAP_SH,d3
+        add.w   d5,d3
+        move.w  d5,d2                           ; D2: its middle on the screen
+        lsl.w   #4,d2
+        addq.w  #CELL/2,d2
+        sub.w   cam_x+2,d2
+        moveq   #20,d5
+.cell:  tst.w   d2
+        bmi.s   .next
+        cmp.w   #SW,d2
+        bhs.s   .nextrow
+        tst.b   (a1,d3.w)
+        bmi.s   .next
+        move.w  d2,d0
+        lsr.w   #2,d0
+        cmp.b   #3,(a0,d0.w)
+        bhs.s   .next
+        move.b  #1,(a2,d3.w)
+.next:  addq.w  #1,d3
+        add.w   #CELL,d2
+        dbf     d5,.cell
+.nextrow:
+        addq.w  #1,d6
+        dbf     d7,.row
+.done:  movem.l (sp)+,d0-d7/a0-a2
+        rts
+
+; → A2 = what you have seen of this floor
+seen_here:
+        movem.l d0,-(sp)
+        move.w  floor_no,d0
+        mulu.w  #MAP_W*MAP_H,d0
+        lea     seen,a2
+        add.l   d0,a2
+        movem.l (sp)+,d0
+        rts
+
+; A new paper for this floor: empty, its folds, which level it is
+new_paper:
+        movem.l d0-d4/a0-a1,-(sp)
+        move.w  floor_no,map_floor
+        clr.w   map_row
+        lea     paper,a0
+        move.l  #$01010101*C_PALE2,d1
+        move.w  #((PAPER_SIZE*4)/4)-1,d0
+.fill:  move.l  d1,(a0)+
+        dbf     d0,.fill
+        lea     paper+PAPER_W-1,a0              ; folded in four: down the middle …
+        lea     (PAPER_SIZE*2)(a0),a1
+        moveq   #PAPER_H-1,d0
+.down:  move.b  #C_ST_NS,(a0)
+        move.b  #C_ST_NS,(a1)
+        lea     PAPER_W(a0),a0
+        lea     PAPER_W(a1),a1
+        dbf     d0,.down
+        lea     paper+(PAPER_W*(PAPER_H-1)),a0  ; … and across
+        lea     PAPER_SIZE(a0),a1
+        moveq   #(PAPER_W/4)-1,d0
+.across:
+        move.l  #$01010101*C_ST_NS,(a0)+
+        move.l  #$01010101*C_ST_NS,(a1)+
+        dbf     d0,.across
+        lea     paper,a0
+        move.l  #PAPER_W,d1
+        move.l  #PAPER_W,d2
+        move.l  #PAPER_H,d3
+        rom     ROM_GFXCANVAS
+        lea     paper_names(pc),a0
+        move.w  floor_no,d0
+        mulu.w  #8,d0
+        add.w   d0,a0
+        moveq   #5,d1
+        moveq   #1,d2
+        moveq   #C_INK,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        movem.l (sp)+,d0-d4/a0-a1
+        rts
+paper_names:
+        dc.b    "LEVEL 3",0
+        dc.b    "LEVEL 2",0
+        dc.b    "LEVEL 1",0
+        even
+
+; Four rows of the floor drawn on it (and the next four the next frame, round and round): the cells you have seen, and the
+; walls beside them
+map_rows:
+        movem.l d0-d7/a0-a5,-(sp)
+        moveq   #3,d7
+.row:   move.w  map_row,d6
+        lea     paper,a4                        ; A4: its line on the left half
+        move.w  d6,d4
+        sub.w   #12,d4
+        bpl.s   .low
+        move.w  d6,d4
+        mulu.w  #3,d4
+        add.w   #PAPER_ROW,d4
+        bra.s   .line
+.low:   mulu.w  #3,d4
+        lea     (PAPER_SIZE*2)(a4),a4
+.line:  lsl.w   #6,d4                           ; × PAPER_W
+        add.w   d4,a4
+        move.w  d6,d5                           ; its first cell
+        add.w   #PADY,d5
+        lsl.w   #MAP_SH,d5
+        add.w   #PADX,d5
+        lea     grid,a0
+        add.w   d5,a0
+        bsr     seen_here
+        lea     (a2,d5.w),a1
+        lea     PAPER_COL(a4),a2
+        bsr.s   .half
+        lea     PAPER_SIZE(a4),a2
+        bsr.s   .half
+        addq.w  #1,d6
+        cmp.w   #MAP_ROWS,d6
+        blo.s   .on
+        moveq   #0,d6
+.on:    move.w  d6,map_row
+        dbf     d7,.row
+        movem.l (sp)+,d0-d7/a0-a5
+        rts
+; twenty cells from A0 (seen: A1) at A2
+.half:  moveq   #19,d3
+.cell:  moveq   #0,d0
+        move.b  (a0)+,d0
+        bmi.s   .wall
+        tst.b   (a1)+
+        beq.s   .skip
+        lea     map_floors(pc),a3
+        move.b  (a3,d0.w),d1
+        bra.s   .put
+.wall:  move.b  -1(a1),d1                       ; a wall: if any cell round it is seen
+        or.b    1(a1),d1
+        or.b    -MAP_W(a1),d1
+        or.b    MAP_W(a1),d1
+        or.b    (-MAP_W-1)(a1),d1
+        or.b    (-MAP_W+1)(a1),d1
+        or.b    MAP_W-1(a1),d1
+        or.b    MAP_W+1(a1),d1
+        addq.l  #1,a1
+        tst.b   d1
+        beq.s   .skip
+        and.w   #$0F,d0
+        lea     map_walls(pc),a3
+        move.b  (a3,d0.w),d1
+.put:   move.b  d1,(a2)
+        move.b  d1,1(a2)
+        move.b  d1,2(a2)
+        move.b  d1,PAPER_W(a2)
+        move.b  d1,PAPER_W+1(a2)
+        move.b  d1,PAPER_W+2(a2)
+        move.b  d1,(PAPER_W*2)(a2)
+        move.b  d1,((PAPER_W*2)+1)(a2)
+        move.b  d1,((PAPER_W*2)+2)(a2)
+.skip:  addq.l  #3,a2
+        dbf     d3,.cell
+        rts
+; the colours on the map: the walls by their kinds (concrete, steel, a door, a locker, the ship), the floor by its tiles
+; (FT_…: the stairs blue, the way out green, what you can hide in as the lockers, a fuse box yellow)
+map_walls:
+        dc.b    C_INK,C_INK,C_DR_EW,C_WR_NS,C_CR0,0
+map_floors:
+        dc.b    C_PALE,C_PALE,C_PALE,C_PALE,C_PALE,C_PALE,C_PALE,C_HATCH1,C_PALE,C_DR_NS,C_COAT2,C_COAT2,C_ST_EW
+        dc.b    C_BAT,C_BATDARK,C_WD_EDGE,C_SLIME,C_KEY,C_KEY,C_WR_NS,C_WR_NS
+        even
+
+; Its sprites, as high as it is raised, and you on it, a red arrow the way you face
+map_sprites:
+        movem.l d0-d4/a0-a1,-(sp)
+        move.w  map_rise,d3
+        beq     .done
+        mulu.w  #(SH-PAPER_Y)/PAPER_UP,d3
+        neg.w   d3
+        add.w   #SH,d3                          ; D3: its top
+        tst.w   walking                         ; (swaying a little as you walk)
+        beq.s   .still
+        move.l  frame,d0
+        lsr.w   #3,d0
+        and.w   #1,d0
+        add.w   d0,d3
+.still: moveq   #0,d4                           ; D4: how well it is seen: with no light but the night's, badly
+        tst.w   lights
+        bne.s   .light
+        tst.w   torch_on
+        beq.s   .dark
+        tst.w   battery
+        bne.s   .light
+.dark:  move.w  #150,d4
+.light: lea     spr_shadow+(SPR_PAPER*VID_SPRITE_SIZE),a0
+        lea     paper,a1
+        moveq   #0,d2
+.part:  move.l  a1,SPR_IMAGE(a0)
+        move.l  #(PAPER_W<<16)|PAPER_H,SPR_W(a0)
+        move.w  d2,d0
+        and.w   #1,d0
+        lsl.w   #6,d0
+        add.w   #PAPER_X,d0
+        swap    d0
+        clr.w   d0
+        move.l  d0,SPR_X(a0)
+        move.w  d2,d0
+        lsr.w   #1,d0
+        mulu.w  #PAPER_H,d0
+        add.w   d3,d0
+        swap    d0
+        clr.w   d0
+        move.l  d0,SPR_Y(a0)
+        move.w  d4,SPR_ALPHA(a0)
+        move.w  #PRIO3,SPR_CTRL(a0)
+        lea     VID_SPRITE_SIZE(a0),a0
+        lea     PAPER_SIZE(a1),a1
+        addq.w  #1,d2
+        cmp.w   #4,d2
+        blo.s   .part
+        move.l  frame,d0                        ; you (A0: SPR_HERE): blinking
+        and.w   #31,d0
+        cmp.w   #7,d0
+        blo.s   .done
+        move.w  floor_no,d0                     ; (on this floor's paper)
+        cmp.w   map_floor,d0
+        bne.s   .done
+        move.l  #sprites+S_HERE,SPR_IMAGE(a0)
+        move.l  #(S_HERE_W<<16)|S_HERE_H,SPR_W(a0)
+        move.l  px,d0                           ; × 3/16 of a pixel's place in the bunker
+        asr.l   #8,d0
+        sub.l   #PADX*CELL,d0
+        mulu.w  #3,d0
+        lsr.l   #4,d0
+        add.w   #PAPER_X+PAPER_COL-(S_HERE_W/2),d0
+        swap    d0
+        clr.w   d0
+        move.l  d0,SPR_X(a0)
+        move.l  py,d0
+        asr.l   #8,d0
+        sub.l   #PADY*CELL,d0
+        mulu.w  #3,d0
+        lsr.l   #4,d0
+        add.w   #PAPER_ROW-(S_HERE_H/2),d0
+        add.w   d3,d0
+        swap    d0
+        clr.w   d0
+        move.l  d0,SPR_Y(a0)
+        move.w  pdir,SPR_ANGLE(a0)
+        move.w  d4,SPR_ALPHA(a0)
+        move.w  #PRIO3,SPR_CTRL(a0)
+.done:  movem.l (sp)+,d0-d4/a0-a1
+        rts
+
 ; Your heart: beating faster the nearer a creature is (the way round the walls), when one is near
 heartbeat:
         movem.l d0-d3/a0-a1,-(sp)
@@ -4661,6 +4999,7 @@ place_sprites:
         addq.l  #TH_SIZE,a1
         lea     VID_SPRITE_SIZE(a0),a0
         dbf     d7,.th
+        bsr     map_sprites
         tst.w   mouse_t                         ; the mouse's cross, while it aims
         beq.s   .done
         lea     spr_shadow+(SPR_AIM*VID_SPRITE_SIZE),a0
@@ -5633,7 +5972,7 @@ random: move.l  seed,d0
 ; d-pad, Space, Return or A (start), Esc or Back, F or the right mouse button or the right shoulder (the torch),
 ; Space or the left mouse button or the right trigger (a shot); use_new: E or A pressed (a door,
 ; a place to hide), throw_new: Q, X, the left trigger or the middle mouse button, log_new: Tab
-; or Y
+; or Y, map_new: M or B
 read_input:
         movem.l d0-d3/a0,-(sp)
         lea     INP,a0
@@ -5755,6 +6094,17 @@ read_input:
         not.b   d3
         and.b   d2,d3
         move.b  d3,log_new
+        moveq   #0,d2                           ; the map: M or B
+        btst    #0,INP_KEYS+2(a0)               ; M ($10)
+        bne.s   .map
+        btst    #1,INP_PAD+PAD_BUTTONS+1(a0)    ; PAD_B
+        beq.s   .nomap
+.map:   moveq   #1,d2
+.nomap: move.b  map_held,d3
+        move.b  d2,map_held
+        not.b   d3
+        and.b   d2,d3
+        move.b  d3,map_new
         move.b  joy,d1
         move.b  d0,joy
         not.b   d1
@@ -6055,10 +6405,10 @@ txt_tagline:    dc.b    "Find the card. Get out. Keep your light on them.",0
 txt_story:      dc.b    "Thirty years after the sky burned",0
 txt_keys:       dc.b    "WASD move - mouse aims - Space shoots",0
                 dc.b    "Shift creeps - E opens doors and hides",0
-                dc.b    "Q throws a bottle - F torch - Tab logs",0
+                dc.b    "Q throws - F torch - Tab logs - M map",0
 txt_pad:        dc.b    "Left stick moves - right aims - RT shoots",0
                 dc.b    "Push it a little to creep - A opens, hides",0
-                dc.b    "X or LT throws - RB the torch - Y logs",0
+                dc.b    "X throws - RB torch - Y logs - B map",0
 txt_start:      dc.b    "Space or A to start",0
 txt_battery:    dc.b    "A battery",0
 txt_ammo:       dc.b    "Bullets",0
@@ -6476,6 +6826,15 @@ lamp_n:         ds.w    1                       ; this floor's lamps
 lamp_rows:      ds.w    1
 lamp_list:      ds.b    LAMPS_MAX*LAMP_SIZE
 log_held:       ds.b    1
+map_held:       ds.b    1
+map_new:        ds.b    1
+        even
+map_open:       ds.w    1                       ; 1: the map in your hand
+map_rise:       ds.w    1                       ; how high it is raised (0 away – PAPER_UP)
+map_floor:      ds.w    1                       ; the floor on the paper (−1 none)
+map_row:        ds.w    1                       ; the row drawn next
+paper:          ds.b    PAPER_SIZE*4            ; its picture, four sprites
+seen:           ds.b    MAP_W*MAP_H*FLOORS      ; the cells you have seen, floor by floor
 log_new:        ds.b    1
 throw_held:     ds.b    1                       ; Q held …
 throw_new:      ds.b    1                       ; … and pressed this frame
