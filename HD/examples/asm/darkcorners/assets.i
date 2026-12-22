@@ -12,11 +12,13 @@ FT_VOID           equ     8
 FT_DOORWAY        equ     9
 FT_UP             equ     10
 FT_DOWN           equ     11
-FT_TANK           equ     12
-FT_TANK2          equ     13
-FT_CONSOLE        equ     14
-FT_BED            equ     15
-FT_BED2           equ     16
+FT_SHIP           equ     12
+FT_TANK           equ     13
+FT_TANK2          equ     14
+FT_CONSOLE        equ     15
+FT_CORE           equ     16
+FT_BED            equ     17
+FT_BED2           equ     18
 
 S_PLAYER          equ     0
 S_PLAYER_W        equ     16
@@ -51,7 +53,10 @@ S_EYES_H          equ     2
 S_NOTE            equ     1936
 S_NOTE_W          equ     9
 S_NOTE_H          equ     11
-S_AIM             equ     2035
+S_SPLINTER        equ     2035
+S_SPLINTER_W      equ     12
+S_SPLINTER_H      equ     7
+S_AIM             equ     2119
 S_AIM_W           equ     7
 S_AIM_H           equ     7
 

@@ -376,6 +376,7 @@ public class DarkCornersTests
         g.Stairs(37, 2);
         KeepsUp(21, 5);                                              // between the store's racks
         KeepsUp(27, 5);
+        KeepsUp(8, 3);                                               // in the ship
     }
 
     [Fact]
@@ -560,7 +561,7 @@ public class DarkCornersTests
     }
 
     [Fact]
-    public void Nine_logs_lie_about_and_all_waits_while_you_read_one_and_you_can_read_them_again()
+    public void Ten_logs_lie_about_and_all_waits_while_you_read_one_and_you_can_read_them_again()
     {
         using var g = new Game();
         g.Start();
@@ -577,7 +578,7 @@ public class DarkCornersTests
             for (var y = 5; y < 175; y++)
                 for (var x = 304; x < 315; x++) Assert.True(g.Pixel(x, y) == 54, $"log {n} too wide at {x},{y}");
         }
-        var floors = new[] { new[] { (28, 21), (17, 6), (8, 23) }, new[] { (20, 13), (28, 2), (37, 8) }, new[] { (33, 5), (15, 20), (6, 23) } };
+        var floors = new[] { new[] { (28, 21), (17, 6), (8, 23) }, new[] { (20, 13), (28, 2), (37, 8) }, new[] { (33, 5), (15, 20), (6, 23), (6, 5) } };   // (the last in the ship)
         var log = 0;
         for (var f = 0; f < 3; f++)
         {
@@ -597,18 +598,18 @@ public class DarkCornersTests
             }
         }
         g.Tap(0x2B);                                                 // Tab: the last one again, all of them there to turn to
-        Read(9);
+        Read(10);
         g.Tap(0x4F);
         Read(1);
         g.Tap(0x50);
         g.Tap(0x50);
-        Read(8);
+        Read(9);
         g.Tap(0x29);                                                 // Esc closes it, and not the game
         Assert.Equal(Play, g.S(State));
         g.M.Input.SetPad(0, true, buttons: 8);                       // Y on a controller
         g.Frames(3);
         g.M.Input.SetPad(0, true);
-        Read(8);
+        Read(9);
     }
 
     [Fact]
@@ -650,5 +651,126 @@ public class DarkCornersTests
         g.Put(14, 9, 0);                                             // the corridor over it: a wall between, nothing seen
         g.Frames(4);
         Assert.Equal(3, Light(160 + (10 - 14) * Cell, 90 + (14 - 9) * Cell));
+    }
+
+    [Fact]
+    public void The_mouse_and_the_right_stick_each_aim_the_torch_from_the_frame_they_are_moved()
+    {
+        using var g = new Game();
+        g.Start();
+        g.Put(31, 17, 0);
+        g.Frames(2);
+        g.M.Input.SetPad(0, true, rightY: 30000);                    // from the start: the stick, down
+        g.Frames(2);
+        Assert.InRange(g.S(Pdir), 16000, 16800);
+        g.M.Input.SetPad(0, true);
+        g.M.Input.MouseMove(300, 90);                                // the mouse to the right: right, at once
+        g.Frames(2);
+        Assert.InRange(g.S(Pdir), -400, 400);
+        g.M.Input.SetPad(0, true, rightX: -30000);                   // the stick again, left: at once, not in four seconds
+        g.Frames(2);
+        Assert.InRange(g.S(Pdir) & 0xFFFF, 32300, 33200);
+        g.M.Input.SetPad(0, true);
+        g.M.Input.MouseMove(301, 91);                                // a nudge of the table: nothing
+        g.Frames(5);
+        Assert.InRange(g.S(Pdir) & 0xFFFF, 32300, 33200);
+        g.M.Input.MouseMove(160, 170);                               // moved: down
+        g.Frames(2);
+        Assert.InRange(g.S(Pdir), 16000, 16800);
+        g.M.Input.SetPad(0, true, leftX: -30000);                    // and the left stick alone: the way you go
+        g.Frames(30);
+        Assert.InRange(g.S(Pdir) & 0xFFFF, 32300, 33200);
+    }
+
+    [Fact]
+    public void A_tank_shot_to_pieces_goes_dark_what_slept_in_it_wakes_and_the_others_come_to_drink()
+    {
+        using var g = new Game();
+        g.Start();
+        uint lamps = At("lamp_n"), asleep = (uint)Symbols["CR_ASLEEP"];
+        var tank = Grid + (uint)((PadY + 17) * 64 + PadX + 10);
+        for (var i = 0u; i < 8; i++) g.SetS(Creatures + i * CrSize + CrOn, 0);
+        void Creature(uint i, int col, int row)
+        {
+            g.SetL(Creatures + i * CrSize, ((PadX + col) * Cell + Cell / 2) * 256);
+            g.SetL(Creatures + i * CrSize + 4, ((PadY + row) * Cell + Cell / 2) * 256);
+            g.SetS(Creatures + i * CrSize + CrOn, 1);
+        }
+        Creature(0, 12, 17);                                         // one behind the tank: the tank takes the shot
+        Creature(1, 2, 23);                                          // and one far across the hall
+        g.Put(8, 17, 0);
+        g.Frames(30);
+        g.Put(8, 17, 0);
+        Creature(0, 12, 17);
+        var lit = g.S(lamps);
+        Assert.Equal((int)Symbols["FT_TANK"], g.M.Bus.Read8(g.Bss + tank));
+        g.Tap(0x2C);
+        Assert.Equal((int)Symbols["FT_TANK2"], g.M.Bus.Read8(g.Bss + tank));
+        Assert.Equal(lit - 1, g.S(lamps));
+        Assert.Equal(2, g.S(Creatures + CrHp));
+        var born = Creatures + 2 * CrSize;
+        Assert.Equal(1, g.S(born + CrOn));
+        Assert.InRange(g.S(born + asleep), 140, 150);
+        Assert.True(g.S(Creatures + CrSize + CrHeard) > 0, "it smells the tank");
+        g.SetS(TorchOn, 0);
+        g.SetS(Creatures + CrOn, 0);
+        g.Put(2, 14, 0);                                             // you out of the way, in the dark
+        g.Frames(140);
+        Assert.Equal(0, g.S(born + CrHeard));
+        g.Frames(20);
+        Assert.Equal(0, g.S(born + asleep));                         // awake, and as tough as the others
+        Assert.Equal(2, g.S(born + CrHp));
+        g.SetS(born + CrOn, 0);
+        g.Frames(60);
+        Assert.InRange(Math.Abs(g.L(Creatures + CrSize) / 256 / Cell - PadX - 10), 0, 1);   // the other by the tank, drinking
+        Assert.InRange(Math.Abs(g.L(Creatures + CrSize + 4) / 256 / Cell - PadY - 17), 0, 1);
+        g.Put(7, 18, 0);                                             // near it, and it minds nothing but the tank
+        g.Frames(60);
+        Assert.Equal(3, g.S(Health));
+        Assert.InRange(Math.Abs(g.L(Creatures + CrSize) / 256 / Cell - PadX - 10), 0, 1);
+        g.SetS(Creatures + CrSize + CrOn, 0);
+        g.SetS(TorchOn, 1);
+        g.Put(8, 20, 0);                                             // another tank: one shot is enough while it sleeps
+        g.Frames(5);
+        g.Tap(0x2C);
+        Assert.Equal(lit - 2, g.S(lamps));
+        var next = Enumerable.Range(0, 8).Select(i => Creatures + (uint)i * CrSize).Single(c => g.S(c + CrOn) == 1);
+        g.Put(g.L(next) / 256 / Cell - PadX - 2, g.L(next + 4) / 256 / Cell - PadY, 0);
+        g.Frames(20);
+        g.Tap(0x2C);
+        Assert.Equal(0, g.S(next + CrOn));
+    }
+
+    [Fact]
+    public void In_the_mine_lies_the_ship_whose_heart_beats_and_the_listener_hears_its_splinter_taken()
+    {
+        using var g = new Game();
+        g.Start();
+        var hum = 0xFF030000 + (uint)(Symbols["V_SHIP"] * Symbols["AUD_VOICE"] + Symbols["AUD_VOLUME"]);
+        int Hum() => (int)(g.M.Bus.Read32(hum) >> 16);
+        g.Frames(5);
+        Assert.Equal(0, Hum());                                      // not on this floor
+        g.Stairs(37, 2);
+        Assert.Equal(0, Hum());                                      // nor from the stairs
+        var at = Enumerable.Range(0, 8).Select(i => Creatures + (uint)i * CrSize).Single(c => g.S(c + CrKind) == 1);
+        g.SetS(TorchOn, 0);
+        g.Put(7, 8, 0);
+        g.Frames(3);
+        var outside = Hum();
+        g.Put(6, 7, 0);
+        g.Frames(3);
+        Assert.True(outside > 10 && Hum() > outside, $"{outside}, then {Hum()}");
+        var lights = new HashSet<int>();                             // its light beats, three pixels' cells from it
+        for (var i = 0; i < 130; i++)
+        {
+            g.Frames(1);
+            lights.Add(g.M.Bus.Read8(g.Bss + At("lgrid") + (uint)((90 + (4 - 7) * Cell) / 4 * 81 + (160 + (7 - 6) * Cell + 22) / 4)));
+        }
+        Assert.True(lights.Count > 1);
+        Assert.Equal(0, g.S(at + CrHeard));
+        g.Put(6, 5, 0);
+        g.Frames(4);
+        Assert.Equal(10, g.S(At("log_last")));
+        Assert.True(g.S(at + CrHeard) > 150, "the listener heard the ship");
     }
 }

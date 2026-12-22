@@ -4,7 +4,8 @@
 #                  128 + c dark, 192 + c almost black), so that the game darkens a pixel by adding 64 to it
 #   floor.bin      the floor's tiles, 16 × 16 bytes each (FT_… in assets.i), all in the first 64 colours
 #   sprites.bin    the player with the torch, a creature (two frames), the listener (two frames), a battery, a card,
-#                  a box of bullets, a bottle, eyes in the dark, a log, the aim's cross
+#                  a box of bullets, a bottle, eyes in the dark, a log, a splinter of the ship, the aim's
+#                  cross
 #   sine.bin       1024 + 256 words, sin × 16384 (a turn is 1024; the cosine 256 words on)
 #   atan.bin       257 words: atan(i / 256) in 65536ths of a turn
 #   rays.bin       for each of 256 directions, 8 bytes: how far a ray goes for 16 pixels across (x.w) and down (y.w),
@@ -218,10 +219,36 @@ def console():
         for x in range(4, 4 + w): t[y][x] = C('hatch1')         # what it says
     return t
 
+def ship():
+    # the ship's floor: black scales, a green vein here and there
+    rnd = random.Random(600)
+    t = tile(C('cr0'))
+    for y in range(16):
+        for x in range(16):
+            u, v = (x + (4 if (y // 4) % 2 else 0)) % 8, y % 4
+            if v == 3 or (v == 2 and u in (0, 7)) or (v == 1 and u == 0): t[y][x] = C('cr1')
+    x = 5
+    for y in range(16):
+        t[y][x % 16] = C('batdark') if rnd.random() < 0.8 else C('hatch1')
+        x += rnd.choice([0, 0, 1, -1])
+    return t
+
+def core():
+    # its heart: a black ring, and what beats in it
+    t = ship()
+    for y in range(16):
+        for x in range(16):
+            r = math.hypot(x - 7.5, y - 7.5)
+            if r > 7.8: continue
+            a = int((math.atan2(y - 7.5, x - 7.5) + math.pi) / (2 * math.pi) * 12)
+            t[y][x] = C('cr1' if a % 2 else 'cr0') if r > 5.4 else C('batdark') if r > 4.4 else C('bat') if r > 3 else C('slime') if r > 1.3 else C('teeth')
+    return t
+
 FLOOR = [('FT_WOOD', deck(0)), ('FT_WOOD2', deck(1)), ('FT_STONE', stone(0)), ('FT_STONE2', stone(1)),
          ('FT_RUG', lino()), ('FT_DIRT', dirt()), ('FT_BLOOD', blood()), ('FT_HATCH', hatch()),
          ('FT_VOID', tile(C('void'))), ('FT_DOORWAY', doorway()), ('FT_UP', stairs(True)), ('FT_DOWN', stairs(False)),
-         ('FT_TANK', tank(False)), ('FT_TANK2', tank(True)), ('FT_CONSOLE', console()),
+         ('FT_SHIP', ship()),
+         ('FT_TANK', tank(False)), ('FT_TANK2', tank(True)), ('FT_CONSOLE', console()), ('FT_CORE', core()),
          ('FT_BED', bed(0)), ('FT_BED2', bed(1))]               # (from FT_TANK on: no one walks there)
 open('floor.bin', 'wb').write(b''.join(bytes(v for row in t for v in row) for _, t in FLOOR))
 
@@ -330,6 +357,16 @@ def note():
         for x in range(1, 1 + w): n[y][x + 0] = C('slime')      # its words
     return n
 
+def splinter():
+    n = blank(12, 7)
+    for x in range(12):                                         # a long black splinter, its edge alight
+        h = 3 - abs(x - 4) * 3 // 8
+        for y in range(3 - max(0, h), 4 + max(0, h) // 2):
+            n[y][x] = C('cr1')
+        n[3 - max(0, h)][x] = C('slime')
+    n[3][4] = n[3][5] = C('teeth')
+    return n
+
 def aim():
     a = blank(7, 7)
     for i in range(7):
@@ -339,7 +376,7 @@ def aim():
 SPRITES = [('S_PLAYER', player()), ('S_CREATURE_0', creature(0)), ('S_CREATURE_1', creature(1)),
            ('S_LISTENER_0', listener(0)), ('S_LISTENER_1', listener(1)),
            ('S_BATTERY', battery()), ('S_KEY', key()), ('S_AMMO', ammo()), ('S_BOTTLE', bottle()),
-           ('S_EYES', eyes()), ('S_NOTE', note()), ('S_AIM', aim())]
+           ('S_EYES', eyes()), ('S_NOTE', note()), ('S_SPLINTER', splinter()), ('S_AIM', aim())]
 sprite_bytes, offsets = b'', {}
 for name, img in SPRITES:
     offsets[name] = (len(sprite_bytes), len(img[0]), len(img))

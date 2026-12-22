@@ -6,6 +6,7 @@ import { dotnet } from './_framework/dotnet.js';
 import { CrtView, LOOKS } from './crt.js';
 import { drawMonitor, MONITORS } from './monitor.js';
 import { openDrive, keep, forget, retry, clearDrive, keepState, readState } from './drive.js';
+import { readPads } from './pads.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('screen');
@@ -673,28 +674,11 @@ for (const view of [canvas, tube]) {
   }, { passive: false });
 }
 
-// ── Game pads (the standard mapping) ──
+// ── Game controllers (pads.js) ──
 
-const padBits = [1 << 0, 1 << 1, 1 << 2, 1 << 3, 1 << 4, 1 << 5, 0, 0, 1 << 6, 1 << 7,
-  1 << 8, 1 << 9, 1 << 10, 1 << 11, 1 << 12, 1 << 13, 1 << 14];
-const padsSeen = [false, false, false, false];
-
-function pollPads() {
-  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-  for (let i = 0; i < 4; i++) {
-    const p = pads[i];
-    if (!p || !p.connected) {
-      if (padsSeen[i]) { nova.Pad(i, false, 0, 0, 0, 0, 0, 0, 0); padsSeen[i] = false; }
-      continue;
-    }
-    padsSeen[i] = true;
-    let buttons = 0;
-    p.buttons.forEach((b, n) => { if (b.pressed && padBits[n]) buttons |= padBits[n]; });
-    const axis = n => Math.round((p.axes[n] ?? 0) * 32767);
-    const trigger = n => Math.round((p.buttons[n]?.value ?? 0) * 32767);
-    nova.Pad(i, true, buttons, axis(0), axis(1), axis(2), axis(3), trigger(6), trigger(7));
-  }
-}
+const pollPads = () => readPads(navigator.getGamepads?.(), nova.Pad, (place, pad) =>
+  say(`Controller ${place + 1}: ${pad.id.replace(/\s*\(.*$/, '') || 'a controller'}`
+    + (pad.mapping === 'standard' ? '' : ' (this browser does not know its layout: some buttons may be elsewhere)')));
 
 // ── The buttons ──
 

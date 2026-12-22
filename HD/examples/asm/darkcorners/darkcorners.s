@@ -11,19 +11,22 @@
 ; hears, a step, a door or a shot. Creep, and it does not know you are there; or throw a bottle, and it goes where
 ; that smashes. All their steps are heard from the side they are on, nearer and louder. Hide in a locker or under a
 ; bunk, and they do not find you: they look about there a while and go, unless one was so near that it saw you hide.
+; A shot breaks a tank in its way: it goes dark, the creatures near come to drink and mind nothing else, but what
+; slept in it wakes in a while.
 ;
-; The director's card is on level 1, and the hatch it opens on level 3 is the way out. Nine logs lie about, their
-; lights blinking, and tell what happened, and who you are. The torch's battery runs down (the beam shorter and
-; shorter, flickering at the end): batteries lie about.
+; The director's card is on level 1, and the hatch it opens on level 3 is the way out. Ten logs lie about, their
+; lights blinking, and tell what happened, and who you are; the last is in the ship they dug up, which lies in the
+; mine there, its heart beating. The torch's battery runs down (the beam shorter and shorter, flickering at the
+; end): batteries lie about.
 ;
 ; The bunker has three floors, a map each below (map_level1, map_level2, map_level3): change them and build. # is a
 ; concrete wall, = a steel one, . deck plates, , tiles, ~ linoleum, : rock, * blood on the deck; P is where you
-; start, K the card, X the way out, B a battery, A a box of bullets, O a bottle, 1 – 9 the logs (their words: log1
-; …), M a creature, L the listener, D a door (you open it by walking into it, or E or A facing it, which shuts it
-; again; the creatures cannot), W a locker, S and s a bunk's head and foot (side by side), T a tank, t a broken one,
-; C a console, < stairs up and > stairs down (each < with a > at the same place on the floor above). A floor's size
-; is MAP_COLS × MAP_ROWS; the grid (MAP_W × MAP_H) has walls round it. The floor you leave is kept as it is, its
-; doors, its things, its dead and their blood.
+; start, K the card, X the way out, B a battery, A a box of bullets, O a bottle, 1 – 9 and 0 the logs (their words:
+; log1 …), M a creature, L the listener, D a door (you open it by walking into it, or E or A facing it, which shuts
+; it again; the creatures cannot), W a locker, S and s a bunk's head and foot (side by side), T a tank, t a broken
+; one, C a console, H the ship's hull, i its floor, Q its heart, < stairs up and > stairs down (each < with a > at
+; the same place on the floor above). A floor's size is MAP_COLS × MAP_ROWS; the grid (MAP_W × MAP_H) has walls
+; round it. The floor you leave is kept as it is, its doors, its things, its dead and their blood.
 ;
 ; How it is drawn, each frame, into the bitmap (two of them, one shown while the other is drawn):
 ;
@@ -94,6 +97,8 @@ OPEN_NOISE      equ     5               ; … a door opened …
 SHUT_NOISE      equ     6               ; … a door shut …
 HIDE_NOISE      equ     2               ; … you hiding, or coming out …
 BOTTLE_NOISE    equ     24              ; … a bottle smashed …
+TANK_NOISE      equ     30              ; … a tank shot to pieces …
+SHIP_NOISE      equ     60              ; … the ship, when its splinter is taken …
 SHOT_NOISE      equ     30              ; … and a shot
 HURT_T          equ     120             ; frames you cannot be hurt again after a creature's touch
 DRAIN           equ     8               ; frames the torch takes to use a thousandth of its battery
@@ -101,12 +106,16 @@ LOW             equ     150             ; a battery this low flickers
 AMMO_MAX        equ     24              ; the most bullets you carry
 SHOT_T          equ     16              ; frames between shots
 START_T         equ     30              ; … and to the first
+MOUSE_MOVED     equ     4               ; pixels the mouse is moved before it aims
 SHOT_REACH      equ     8               ; how far off the line of a shot a creature is hit, pixels
 
 BOTTLES_START   equ     2               ; the bottles you start with …
 BOTTLES_MAX     equ     5               ; … and the most you carry
 THROW_REACH     equ     150             ; how far you throw one, pixels (the mouse: to its cross, if nearer)
 THROW_SH        equ     2               ; its speed: 1 << THROW_SH pixels a frame
+DRINK           equ     24              ; how far (cells) the creatures come from to drink from a broken tank …
+DRINK_T         equ     480             ; … and how many frames they do
+WAKE_T          equ     150             ; frames what slept in it takes to wake
 SEEK_T          equ     240             ; frames the creatures look for you where you hid
 SAW_CELLS       equ     4               ; a creature this near saw where you hid
 
@@ -131,7 +140,7 @@ KIND_KEY        equ     2
 KIND_AMMO       equ     3
 KIND_BOTTLE     equ     5
 KIND_LOG        equ     16              ; … and on: log 1, 2 …
-LOGS            equ     9
+LOGS            equ     10              ; (the last: the splinter, in the ship)
 
 ; floors: level 3, the deepest, level 2 and level 1
 FLOORS          equ     3
@@ -151,6 +160,7 @@ CR_HP           equ     22              ; W  shots it takes yet
 CR_KIND         equ     24              ; W  0 a creature that the light holds, 1 the listener
 CR_HEARD        equ     26              ; W  the listener: frames left of going to what it heard
 CR_SAW          equ     28              ; W  1: it saw you hide
+CR_ASLEEP       equ     30              ; W  frames until it wakes (come out of a broken tank)
 CR_SIZE         equ     32
 MAX_CREATURES   equ     8
 
@@ -211,6 +221,7 @@ SERVICE_LINES   equ     8               ; the menu's lines shown at once
 ; the sounds' voices
 V_DRONE         equ     0               ; a low hum under it all …
 V_DRONE2        equ     1               ; … and a second, breathing
+V_SHIP          equ     2               ; … and the ship's heart, near it
 V_STEPS         equ     16              ; the creatures' steps, a voice each, 16–23
 SFX_FIRST       equ     24              ; the sound effects' voices, 24–31
 
@@ -313,6 +324,7 @@ new_game:
         clr.w   on_stairs
         clr.w   dim
         clr.w   deep_told
+        clr.w   ship_told
         clr.w   hidden
         clr.w   hide_told
         clr.w   logs_found
@@ -345,7 +357,7 @@ new_game:
         clr.w   got_out
         clr.w   hurt_t
         clr.w   msg_t
-        clr.w   mouse_t
+        bsr     mouse_left
         clr.w   flicker
         clr.w   locked_said
         clr.l   play_t
@@ -437,8 +449,11 @@ parse_map:
         beq.s   .laid
         move.b  -1(a2),d3
         bmi.s   .laid
+        cmp.b   #FT_SHIP,d3
+        beq.s   .same
         cmp.b   #FT_BLOOD,d3
         bhs.s   .laid
+.same:
         move.b  d3,(a2)
 .laid:  cmp.b   #1,d2
         bne.s   .notyou
@@ -503,7 +518,7 @@ parse_map:
         rts
 
 ; each letter of the map: the cell (a floor's tile, or WALL + a wall's kind) and what is there (1 you, 2 a creature,
-; 3 the way out, 4 a battery, 5 the card, 6 a box of bullets, 7 the listener, 8 a bottle, 19 – 27 the logs)
+; 3 the way out, 4 a battery, 5 the card, 6 a box of bullets, 7 the listener, 8 a bottle, 19 – 28 the logs)
 map_kinds:
         dc.b    '.',FT_WOOD,0,0
         dc.b    ',',FT_STONE,0,0
@@ -534,6 +549,10 @@ map_kinds:
         dc.b    '7',FT_WOOD,25,0
         dc.b    '8',FT_WOOD,26,0
         dc.b    '9',FT_WOOD,27,0
+        dc.b    '0',FT_SHIP,28,0
+        dc.b    'H',WALL+4,0,0
+        dc.b    'i',FT_SHIP,0,0
+        dc.b    'Q',FT_CORE,0,0
         dc.b    'S',FT_BED,0,0
         dc.b    's',FT_BED2,0,0
         dc.b    'A',FT_WOOD,6,0
@@ -596,20 +615,25 @@ move_floor:
         dbf     d0,.long
         rts
 
-; This floor's lamps (lamp_list, lamp_n): its tanks and its consoles
+; This floor's lamps (lamp_list, lamp_n): its tanks, its consoles and the ship's heart (core_cell too)
 find_lamps:
         movem.l d0-d3/a0-a1,-(sp)
         lea     grid,a0
         lea     lamp_list,a1
         moveq   #0,d3                           ; D3: how many
         moveq   #0,d0                           ; D0: the cell
+        clr.w   core_cell
 .cell:  move.b  (a0)+,d2
         moveq   #0,d1
         cmp.b   #FT_TANK,d2
         beq.s   .lamp
         moveq   #lamp_console-lamp_reach,d1
         cmp.b   #FT_CONSOLE,d2
+        beq.s   .lamp
+        moveq   #lamp_core-lamp_reach,d1
+        cmp.b   #FT_CORE,d2
         bne.s   .next
+        move.w  d0,core_cell
 .lamp:  cmp.w   #LAMPS_MAX,d3
         bhs.s   .done
         move.w  d0,d2
@@ -957,9 +981,16 @@ noise:  movem.l d1,-(sp)
         movem.l (sp)+,d1
         rts
 noise_at:
-        movem.l d0-d7/a0-a3,-(sp)
+        move.w  #1,lured
+        bra.s   lure
+; … or how far (D0) and from where (D1) a broken tank draws the others, who drink there and mind nothing else
+drink_at:
+        clr.w   lured
+lure:   movem.l d0-d7/a0-a3,-(sp)
         move.w  d0,d6
         move.w  d1,d5
+        tst.w   lured
+        beq.s   .ears
         moveq   #0,d0                           ; the operator's ears: as they come, sharp, dull, deaf
         move.b  opts+OPT_EARS,d0
         subq.w  #1,d0
@@ -976,8 +1007,9 @@ noise_at:
         moveq   #MAX_CREATURES-1,d7
 .any:   tst.w   CR_ON(a2)
         beq.s   .notone
-        tst.w   CR_KIND(a2)
-        bne.s   .one
+        move.w  CR_KIND(a2),d0
+        cmp.w   lured,d0
+        beq.s   .one
 .notone:
         lea     CR_SIZE(a2),a2
         dbf     d7,.any
@@ -989,11 +1021,14 @@ noise_at:
         moveq   #MAX_CREATURES-1,d7
 .each:  tst.w   CR_ON(a2)
         beq.s   .next
-        tst.w   CR_KIND(a2)
-        beq.s   .next
+        move.w  CR_KIND(a2),d0
+        cmp.w   lured,d0
+        bne     .next
         bsr     its_cell
         cmp.w   #$FFFF,(a0,d1.w*2)
         beq     .next                           ; (it does not hear it)
+        tst.w   lured
+        beq.s   .already
         tst.w   CR_HEARD(a2)
         bne.s   .already
         moveq   #14,d0                          ; it growls, and comes
@@ -1002,6 +1037,10 @@ noise_at:
         move.w  (a0,d1.w*2),d0                  ; (the time it takes to go there, and to wait)
         mulu.w  #(CELL*256/LS_SPEED)+2,d0
         add.w   #HEARD_T,d0
+        tst.w   lured
+        bne.s   .long
+        add.w   #DRINK_T-HEARD_T,d0
+.long:
         move.w  d0,CR_HEARD(a2)
         move.l  a0,a1                           ; the way there its own
         bsr     its_ears
@@ -1466,7 +1505,18 @@ lamp_light:
         move.w  (a5)+,d1
         sub.w   cam_y+2,d1
         lea     lamp_reach(pc),a4
-        add.w   (a5)+,a4                        ; A4: how far it lights
+        move.w  (a5)+,d6
+        add.w   d6,a4                           ; A4: how far it lights
+        cmp.w   #lamp_core-lamp_reach,d6
+        bne.s   .steady
+        move.l  frame,d6                        ; (the ship's heart: beating)
+        lsr.w   #3,d6
+        and.w   #15,d6
+        lea     beats(pc),a3
+        move.b  (a3,d6.w),d6
+        ext.w   d6
+        add.w   d6,a4
+.steady:
         move.w  (a4),d6                         ; D6: … at the most, pixels
         move.w  d0,d2                           ; D2: the first corner across, D3: the last
         sub.w   d6,d2
@@ -1554,6 +1604,12 @@ lamp_reach:
         dc.w    30,11*11,18*18,29*29            ; a tank: how far at the most, bright to, dimmer to, dimmest to (squared)
 lamp_console:
         dc.w    20,6*6,12*12,19*19
+lamp_core:
+        dc.w    40,8*8,20*20,38*38
+        dc.w    40,12*12,24*24,39*39
+        dc.w    40,17*17,28*28,40*40
+beats:  dc.b    0,0,8,16,8,0,8,16,8,0,0,0,0,0,0,0       ; two beats, and a rest
+        even
 
 ; D0, D1 = a place from you (pixels) → D0 = the light there as you see it, the lamps' too, 0 bright – 3 dark or unseen
 ; (light_at has only your torch's); in_sight 1 if no wall is between
@@ -2015,6 +2071,7 @@ wall_colours:
         dc.b    C_WD_TOP,C_WD_EDGE,C_WD_NS,C_WD_EW,0,0,0,0
         dc.b    C_DR_TOP,C_DR_EDGE,C_DR_NS,C_DR_EW,0,0,0,0             ; a door, shut
         dc.b    C_WR_TOP,C_WR_NS,C_WR_NS,C_WR_TOP,0,0,0,0              ; a locker
+        dc.b    C_CR0,C_SLIME,C_CR1,C_BATDARK,0,0,0,0                  ; the ship's hull
 
 ; ── Filling ─────────────────────────────────────────────────────────────
 
@@ -2690,47 +2747,62 @@ give_up:
         movem.l (sp)+,d0-d2/a0/a2
         rts
 
-; Which way the torch points: the mouse (while it moves, and a while after), the right stick, or the way you go
-aim:    movem.l d0-d3,-(sp)
-        move.w  INP+INP_MOUSE_X,d0
+; Which way the torch points: the right stick while it is pushed (and where it was let go), the mouse from when it is
+; moved until a stick is, or the way you go
+aim:    movem.l d0-d4,-(sp)
+        move.w  INP+INP_PAD+PAD_RX,d0
+        move.w  INP+INP_PAD+PAD_RY,d1
+        bsr     pushed
+        blo.s   .mouse
+        ext.l   d0
+        ext.l   d1
+        bsr     atan2
+        move.w  d0,pdir
+        move.w  #1,stick_aim                    ; (kept that way when let go)
+        bsr     mouse_left
+        bra     .done
+.mouse: move.w  INP+INP_MOUSE_X,d0              ; the mouse moved: a little (a nudge of the table) is not enough
         move.w  INP+INP_MOUSE_Y,d1
-        cmp.w   mouse_x,d0
+        move.w  d0,d2
+        sub.w   mouse_x,d2
+        bpl.s   .mx
+        neg.w   d2
+.mx:    move.w  d1,d3
+        sub.w   mouse_y,d3
+        bpl.s   .my
+        neg.w   d3
+.my:    add.w   d3,d2
+        beq.s   .rests
+        tst.w   mouse_t
         bne.s   .moved
-        cmp.w   mouse_y,d1
-        beq.s   .mouse
+        cmp.w   #MOUSE_MOVED,d2
+        blo.s   .rests
 .moved: move.w  d0,mouse_x
         move.w  d1,mouse_y
         move.w  #240,mouse_t
         clr.w   stick_aim
-.mouse: tst.w   mouse_t
-        beq.s   .stick
+        bra.s   .aims
+.rests: tst.w   mouse_t
+        beq.s   .walk
+        move.w  INP+INP_PAD+PAD_LX,d0           ; at rest, and the left stick pushed: you have the controller
+        move.w  INP+INP_PAD+PAD_LY,d1
+        bsr     pushed
+        blo.s   .rests2
+        bsr     mouse_left
+        bra.s   .walk
+.rests2:
         subq.w  #1,mouse_t
+.aims:  move.w  mouse_x,d0
+        move.w  mouse_y,d1
         ext.l   d0
         ext.l   d1
         sub.l   #CX,d0
         sub.l   #CY,d1
         move.l  d0,d2
         or.l    d1,d2
-        beq .done
+        beq.s   .done
         bsr     atan2
         move.w  d0,pdir
-        bra.s   .done
-.stick: move.w  INP+INP_PAD+PAD_RX,d0
-        move.w  INP+INP_PAD+PAD_RY,d1
-        move.w  d0,d2
-        bpl.s   .sx
-        neg.w   d2
-.sx:    move.w  d1,d3
-        bpl.s   .sy
-        neg.w   d3
-.sy:    add.w   d3,d2
-        cmp.w   #12000,d2
-        blo.s   .walk
-        ext.l   d0
-        ext.l   d1
-        bsr     atan2
-        move.w  d0,pdir
-        move.w  #1,stick_aim                    ; (kept that way when let go)
         bra.s   .done
 .walk:  tst.b   keys_dir                        ; the keys: the stick's aim no longer kept
         beq.s   .kept
@@ -2748,7 +2820,27 @@ aim:    movem.l d0-d3,-(sp)
         bge.s   .hi
         move.w  #-3000,d0
 .hi:    add.w   d0,pdir
-.done:  movem.l (sp)+,d0-d3
+.done:  movem.l (sp)+,d0-d4
+        rts
+
+; D0, D1 = a stick's way across and down → carry clear (bhs) if it is pushed
+pushed: movem.l d2-d3,-(sp)
+        move.w  d0,d2
+        bpl.s   .ax
+        neg.w   d2
+.ax:    move.w  d1,d3
+        bpl.s   .ay
+        neg.w   d3
+.ay:    add.w   d3,d2
+        cmp.w   #9000,d2
+        movem.l (sp)+,d2-d3
+        rts
+
+; The mouse no longer aims, from where it is now
+mouse_left:
+        clr.w   mouse_t
+        move.w  INP+INP_MOUSE_X,mouse_x
+        move.w  INP+INP_MOUSE_Y,mouse_y
         rts
 
 ; A0 = a body's place (x.l, y.l, 1/256 pixels), D0, D1 = its move, D2 = its size from its middle (pixels):
@@ -2849,7 +2941,7 @@ torch:  movem.l d0/a0,-(sp)
 ; first creature on its line before the wall that way is hit: knocked back, and dead when it has had as many as the
 ; operator says (two), its blood left on the floor. The flash lights the room a moment, the trace is drawn. Empty:
 ; a click
-shoot:  movem.l d0-d7/a0-a2,-(sp)
+shoot:  movem.l d0-d7/a0-a3,-(sp)
         tst.w   muzzle_t                        ; the flash fading (its table made anew at the end)
         beq.s   .flashed
         subq.w  #1,muzzle_t
@@ -2925,6 +3017,53 @@ shoot:  movem.l d0-d7/a0-a2,-(sp)
         move.l  a1,a2
 .next:  lea     CR_SIZE(a1),a1
         dbf     d4,.each
+        sub.l   a3,a3                           ; A3: a tank in the way before that (what is behind it is safe)
+        lea     lamp_list,a1
+        move.w  lamp_n,d4
+        beq.s   .aimed
+        subq.w  #1,d4
+.tank:  tst.w   4(a1)                           ; (not a console)
+        bne.s   .notank
+        moveq   #0,d0
+        move.w  (a1),d0
+        move.l  px,d1
+        asr.l   #8,d1
+        sub.l   d1,d0
+        moveq   #0,d1
+        move.w  2(a1),d1
+        move.l  py,d2
+        asr.l   #8,d2
+        sub.l   d2,d1
+        move.l  d0,d2                           ; how far along the line …
+        muls.w  d6,d2
+        move.l  d1,d3
+        muls.w  d7,d3
+        add.l   d3,d2
+        asr.l   #8,d2
+        asr.l   #6,d2
+        ble.s   .notank
+        subq.l  #6,d2                           ; (to its glass)
+        bpl.s   .before
+        moveq   #0,d2
+.before:
+        cmp.l   d5,d2
+        bhs.s   .notank
+        muls.w  d7,d0                           ; … and how far off it
+        muls.w  d6,d1
+        sub.l   d1,d0
+        bpl.s   .aside
+        neg.l   d0
+.aside: asr.l   #8,d0
+        asr.l   #6,d0
+        cmp.l   #7,d0
+        bhi.s   .notank
+        move.l  d2,d5
+        sub.l   a2,a2
+        move.l  a1,a3
+.notank:
+        addq.l  #LAMP_SIZE,a1
+        dbf     d4,.tank
+.aimed:
         move.l  d6,d0                           ; the trace: to the wall, or the creature
         muls.w  d5,d0
         asr.l   #8,d0
@@ -2938,8 +3077,13 @@ shoot:  movem.l d0-d7/a0-a2,-(sp)
         add.w   #CY,d0
         move.w  d0,tracer_y
         move.w  #3,tracer_t
-        move.l  a2,d0
-        beq.s   .done
+        move.l  a3,d0
+        beq.s   .whole
+        bsr     break_tank
+        bra     .done
+.whole: move.l  a2,d0
+        beq     .done
+        clr.w   CR_HEARD(a2)                    ; (one that drank does no longer)
         subq.w  #1,CR_HP(a2)                    ; hit
         bgt.s   .hurt
         clr.w   CR_ON(a2)                       ; dead: its blood where it was
@@ -2960,7 +3104,155 @@ shoot:  movem.l d0-d7/a0-a2,-(sp)
         move.w  #60,CR_T(a2)
         moveq   #12,d0
         bsr     sfx
-.done:  movem.l (sp)+,d0-d7/a0-a2
+.done:  movem.l (sp)+,d0-d7/a0-a3
+        rts
+
+; A3 = a tank in lamp_list: to pieces. Its light goes out, its liquid and its glass run out on the floor, loud; what slept in
+; it is on the floor beside it, and wakes in a while (one shot is enough until it has); the others come to drink
+break_tank:
+        movem.l d0-d7/a0-a3,-(sp)
+        moveq   #0,d0
+        move.w  (a3),d0
+        move.l  d0,d1
+        lsl.l   #8,d1
+        move.l  d1,gush_x
+        lsr.w   #4,d0
+        moveq   #0,d1
+        move.w  2(a3),d1
+        move.l  d1,d2
+        lsl.l   #8,d2
+        move.l  d2,gush_y
+        lsr.w   #4,d1
+        lsl.w   #MAP_SH,d1
+        add.w   d1,d0
+        move.w  d0,d7                           ; D7: its cell
+        lea     grid,a0
+        move.b  #FT_TANK2,(a0,d0.w)
+        bsr     floor_cell
+        bsr     find_lamps
+        lea     gush_x,a2                       ; the floor round it
+        lea     .round(pc),a1
+        moveq   #7,d3
+        move.w  #(C_SLIME<<8)|C_TEETH,d5
+.gush:  move.b  (a1)+,d0
+        ext.w   d0
+        ext.l   d0
+        lsl.l   #8,d0
+        move.b  (a1)+,d1
+        ext.w   d1
+        ext.l   d1
+        lsl.l   #8,d1
+        add.l   d0,gush_x
+        add.l   d1,gush_y
+        moveq   #15,d4
+        bsr     spatter
+        sub.l   d0,gush_x
+        sub.l   d1,gush_y
+        move.w  #(C_SLIME<<8)|C_BATDARK,d5
+        dbf     d3,.gush
+        moveq   #16,d0                          ; the glass, its ring, and the liquid
+        bsr     sfx
+        moveq   #17,d0
+        bsr     sfx
+        moveq   #19,d0
+        bsr     sfx
+        moveq   #TANK_NOISE,d0
+        move.w  d7,d1
+        bsr     noise_at
+        moveq   #DRINK,d0
+        bsr     drink_at
+        lea     creature_list,a2                ; a place for one more
+        moveq   #MAX_CREATURES-1,d2
+.slot:  tst.w   CR_ON(a2)
+        beq.s   .free
+        lea     CR_SIZE(a2),a2
+        dbf     d2,.slot
+        bra     .done
+.free:  lea     .steps(pc),a1                   ; on the floor beside the tank
+        moveq   #3,d2
+        lea     grid,a0
+.side:  move.w  d7,d3
+        add.w   (a1)+,d3
+        cmp.b   #FT_SOLID,(a0,d3.w)
+        blo.s   .there
+        dbf     d2,.side
+        bra.s   .done
+.there: move.l  a2,a0
+        moveq   #(CR_SIZE/2)-1,d0
+.none:  clr.w   (a0)+
+        dbf     d0,.none
+        moveq   #0,d0
+        move.w  d3,d0
+        and.w   #MAP_W-1,d0
+        lsl.w   #4,d0
+        addq.w  #CELL/2,d0
+        lsl.l   #8,d0
+        move.l  d0,CR_X(a2)
+        moveq   #0,d0
+        move.w  d3,d0
+        lsr.w   #MAP_SH,d0
+        lsl.w   #4,d0
+        addq.w  #CELL/2,d0
+        lsl.l   #8,d0
+        move.l  d0,CR_Y(a2)
+        bsr     random
+        move.w  d0,CR_DIR(a2)
+        move.w  #1,CR_ON(a2)
+        move.w  #1,CR_HP(a2)
+        move.w  #3,CR_LEVEL(a2)
+        move.w  #WAKE_T,CR_ASLEEP(a2)
+        lea     txt_asleep(pc),a0
+        move.l  a0,msg
+        move.w  #150,msg_t
+.done:  movem.l (sp)+,d0-d7/a0-a3
+        rts
+.steps: dc.w    MAP_W,1,-1,-MAP_W
+.round: dc.b    0,0,9,2,-8,4,3,9,-3,-9,8,-7,-9,-5,11,9
+        even
+
+; The ship's heart, heard the louder the nearer you are
+ship_hum:
+        movem.l d0-d3,-(sp)
+        moveq   #0,d3                           ; D3: how loud, percent
+        cmp.w   #ST_PLAY,state
+        bne.s   .set
+        tst.b   opts+OPT_HUM
+        beq.s   .set
+        move.w  core_cell,d0
+        beq.s   .set                            ; (not on this floor)
+        moveq   #0,d1
+        move.w  d0,d1
+        lsr.w   #MAP_SH,d1
+        lsl.w   #4,d1
+        addq.w  #CELL/2,d1
+        and.l   #MAP_W-1,d0
+        lsl.w   #4,d0
+        addq.w  #CELL/2,d0
+        move.l  px,d2
+        asr.l   #8,d2
+        sub.l   d2,d0
+        bpl.s   .ax
+        neg.l   d0
+.ax:    move.l  py,d2
+        asr.l   #8,d2
+        sub.l   d2,d1
+        bpl.s   .ay
+        neg.l   d1
+.ay:    cmp.l   d1,d0
+        bhs.s   .longer
+        exg     d0,d1
+.longer:
+        lsr.l   #1,d1
+        add.l   d1,d0
+        move.l  #300,d3
+        sub.l   d0,d3
+        bpl.s   .near
+        moveq   #0,d3
+.near:  lsr.l   #3,d3
+.set:   swap    d3
+        clr.w   d3
+        move.l  d3,AUD+(V_SHIP*AUD_VOICE)+AUD_VOLUME
+        movem.l (sp)+,d0-d3
         rts
 
 ; A bottle (Q, X, the left trigger, the middle mouse button) thrown the way the torch points, over the furniture, to the
@@ -3195,6 +3487,7 @@ drains: dc.b    0,DRAIN*2,DRAIN,DRAIN/2         ; frames a thousandth of the bat
 ; (noise) and waits there a while
 creatures:
         movem.l d0-d7/a0-a3,-(sp)
+        bsr     ship_hum
         bsr     build_flow
         lea     creature_list,a2
         moveq   #MAX_CREATURES-1,d7
@@ -3210,7 +3503,19 @@ creatures:
         move.l  d1,d5
         bsr     light_at
         move.w  d0,CR_LEVEL(a2)
-        tst.w   CR_KIND(a2)                     ; (the listener: the light does not hold it)
+        tst.w   CR_ASLEEP(a2)                   ; one out of a tank: not awake yet
+        beq.s   .awake
+        subq.w  #1,CR_ASLEEP(a2)
+        bne     .next
+        moveq   #0,d0
+        move.b  opts+OPT_SHOTS,d0
+        addq.w  #1,d0
+        move.w  d0,CR_HP(a2)
+        move.w  #1,CR_SEEN(a2)
+        moveq   #5,d0
+        bsr     sfx
+        bra     .next
+.awake: tst.w   CR_KIND(a2)                     ; (the listener: the light does not hold it)
         bne.s   .dark
         tst.b   opts+OPT_FREEZE                 ; in the torch's beam: still (if the operator lets it)
         beq.s   .dark
@@ -3240,22 +3545,29 @@ creatures:
 .forward:
         cmp.w   #ST_PLAY,state
         bne     .wander
-        tst.w   CR_KIND(a2)
-        beq.s   .sees
-        tst.w   CR_HEARD(a2)                    ; the listener: to what it heard, by its own map of the way
-        beq.s   .wander
+        tst.w   CR_HEARD(a2)                    ; the listener: to what it heard, by its own map of the way; the
+        beq.s   .unlured                        ; others so to a tank that leaks
         subq.w  #1,CR_HEARD(a2)
         bsr     its_ears
         move.l  a3,a0
         move.w  (a0,d1.w*2),d0
         beq     .touch                          ; there: it stands and listens
         cmp.w   #$FFFF,d0
-        beq.s   .wander
+        beq     .wander
         move.w  #LS_SPEED,d6
+        tst.w   CR_KIND(a2)
+        bne.s   .go_there
+        move.w  #CR_SPEED,d6
+        cmp.w   #1,d0                           ; (beside it: they drink)
+        bls     .touch
+.go_there:
         bsr     pace
         bsr     downhill
         bra     .towards
-.sees:  move.w  (a0,d1.w*2),d0
+.unlured:
+        tst.w   CR_KIND(a2)
+        bne     .wander
+        move.w  (a0,d1.w*2),d0
         cmp.w   hunt_cells,d0
         bhs.s   .wander
         tst.w   hidden                          ; hidden: one that did not see where goes about there, and waits, then
@@ -3531,6 +3843,11 @@ things: movem.l d0-d3/a0-a1,-(sp)
         blo.s   .battery
         sub.w   #KIND_LOG-1,d2                  ; a log: read at once (read_logs)
         move.w  d2,log_now
+        cmp.w   #LOGS,d2
+        bne.s   .log
+        moveq   #SHIP_NOISE,d0                  ; (the splinter: the ship cries out, and the listener hears it)
+        bsr     noise
+.log:
         moveq   #3,d0
         bsr     sfx
         bra     .next
@@ -3571,7 +3888,17 @@ things: movem.l d0-d3/a0-a1,-(sp)
         bsr     sfx
 .next:  addq.l  #TH_SIZE,a0
         dbf     d3,.each
-        move.w  pcy,d0                          ; at the way out?
+        bsr     your_cell                       ; the first time in the ship
+        lea     grid,a0
+        cmp.b   #FT_SHIP,(a0,d1.w)
+        bne.s   .notin
+        tst.w   ship_told
+        bne.s   .notin
+        move.w  #1,ship_told
+        lea     txt_ship(pc),a1
+        move.l  a1,msg
+        move.w  #200,msg_t
+.notin: move.w  pcy,d0                          ; at the way out?
         lsl.w   #MAP_SH,d0
         add.w   pcx,d0
         cmp.w   exit_cell,d0
@@ -3813,7 +4140,12 @@ place_sprites:
 .box:   move.l  #sprites+S_AMMO,SPR_IMAGE(a0)
         move.l  #(S_AMMO_W<<16)|S_AMMO_H,SPR_W(a0)
         bra.s   .placed
-.log:   move.l  #sprites+S_NOTE,SPR_IMAGE(a0)
+.log:   cmp.w   #KIND_LOG+LOGS-1,d6
+        bne.s   .note
+        move.l  #sprites+S_SPLINTER,SPR_IMAGE(a0)
+        move.l  #(S_SPLINTER_W<<16)|S_SPLINTER_H,SPR_W(a0)
+        bra.s   .placed
+.note:  move.l  #sprites+S_NOTE,SPR_IMAGE(a0)
         move.l  #(S_NOTE_W<<16)|S_NOTE_H,SPR_W(a0)
         bra.s   .placed
 .glass: move.l  #sprites+S_BOTTLE,SPR_IMAGE(a0)
@@ -4957,6 +5289,20 @@ init_sound:
         move.l  #2000<<16,AUD_RELEASE(a0)
         move.l  #60<<16,AUD_REVERB_SEND(a0)
         move.l  #CMD_KEYON,AUD_CMD(a0)
+        lea     AUD+(V_SHIP*AUD_VOICE),a0       ; the ship's heart (its volume: ship_hum)
+        move.l  #CMD_CUT,AUD_CMD(a0)
+        move.l  #WAVE_TRIANGLE,AUD_WAVE(a0)
+        move.l  #35<<16,AUD_PITCH(a0)           ; B1, against the hum's A
+        clr.l   AUD_VOLUME(a0)
+        move.l  #FILTER_OFF,AUD_FILTER(a0)
+        move.l  #(LFO_SINE|(LFOT_VOLUME<<8)),AUD_LFO1(a0)
+        move.l  #$E000,AUD_LFO1_RATE(a0)        ; 0.9 Hz
+        move.l  #70<<16,AUD_LFO1_DEPTH(a0)
+        move.l  #20<<16,AUD_ATTACK(a0)
+        move.l  #100<<16,AUD_SUSTAIN(a0)
+        move.l  #400<<16,AUD_RELEASE(a0)
+        move.l  #60<<16,AUD_REVERB_SEND(a0)
+        move.l  #CMD_KEYON,AUD_CMD(a0)
         movem.l (sp)+,d0/a0
         rts
 
@@ -4977,7 +5323,7 @@ ambience:
 
 ; D0 = which: 0 a footstep, 1 a heartbeat, 2 the torch's click, 3 a thing taken, 4 hurt, 5 a creature seen near,
 ; 6 locked, 7 out, 8 a door opening, 9 a door shut, 10 a shot, 11 empty, 12 a creature hit, 13 a creature dead,
-; 14 the listener's growl, 15 a bottle thrown, 16 a bottle smashed, 17 its ring, 18 a bunk's blankets
+; 14 the listener's growl, 15 a bottle thrown, 16 a bottle smashed, 17 its ring, 18 a bunk's blankets, 19 a tank's liquid
 sfx:    movem.l d0-d1/a0-a2,-(sp)
         mulu.w  #SFX_SIZE,d0
         lea     sfx_table(pc),a2
@@ -5089,6 +5435,9 @@ sfx_table:
         dc.w    30,WAVE_NOISE
         dc.l    70<<16,$3000,16<<16,260<<16
         dc.w    12,0                            ; a bunk's blankets
+        dc.w    28,WAVE_NOISE
+        dc.l    72<<16,-$9000,58<<16,900<<16
+        dc.w    44,0                            ; a tank's liquid
 
 ; ════════════════════════════════════════════════════════════════════════
 ; The bunker, a map a floor: change them and build (the letters are in the header). A < must have a > at the same
@@ -5096,13 +5445,13 @@ sfx_table:
 ; ════════════════════════════════════════════════════════════════════════
 
 map_level3:     dc.b    "########################################",0
-                dc.b    "#::::::::::::W###,A,,,,,,,,,,##,,,,,,,,#",0
-                dc.b    "#:B:::t:::::::###,,==,==,==,O##,,,,,,<,#",0
-                dc.b    "#:::::::::::::###,,==,==,==,,##,,,,,,,,#",0
-                dc.b    "#:::M:::::::::###,,==,==,==,,##,,,,,,,,#",0
-                dc.b    "#::::::::t::::###,O,,,,B,,,M,##,,7,,,,,#",0
-                dc.b    "#:::::::::::::###,,==,==,==,,##,,,,,,,W#",0
-                dc.b    "#:::::::::::::###,,==,==,==,O#####::####",0
+                dc.b    "#:::HHHHHHH::W###,A,,,,,,,,,,##,,,,,,,,#",0
+                dc.b    "#B:HHiiiiiHH::###,,==,==,==,O##,,,,,,<,#",0
+                dc.b    "#:HHiiiiiiiHH:###,,==,==,==,,##,,,,,,,,#",0
+                dc.b    "#:HiiiiQiiiiH:###,,==,==,==,,##,,,,,,,,#",0
+                dc.b    "#:HHii0iiiMHH:###,O,,,,B,,,M,##,,7,,,,,#",0
+                dc.b    "#::HHiiiiiHH::###,,==,==,==,,##,,,,,,,W#",0
+                dc.b    "#:::HHiiHHH:::###,,==,==,==,O#####::####",0
                 dc.b    "#:::::::::::::###,,==,==,==,,#####::####",0
                 dc.b    "#######::########W,,,,,,O,,,,#####::####",0
                 dc.b    "#######::#############D###########::####",0
@@ -5189,6 +5538,8 @@ txt_start:      dc.b    "Space or A to start",0
 txt_battery:    dc.b    "A battery",0
 txt_ammo:       dc.b    "Bullets",0
 txt_bottle:     dc.b    "A bottle",0
+txt_asleep:     dc.b    "It was only asleep.",0
+txt_ship:       dc.b    "Older than the mountain. It is warm.",0
 txt_wake:       dc.b    "You wake in a cell. The door is not locked.",0
 txt_log:        dc.b    "LOG ",0
 txt_of:         dc.b    " of ",0
@@ -5244,6 +5595,8 @@ log3:           dc.b    "DR LIND, DAY 40",0
                 dc.b    "does not hurt them. It makes them wait, and",0
                 dc.b    "they are very good at waiting.",0
                 dc.b    " ",0
+                dc.b    "If a tank leaks they all come to drink, and",0
+                dc.b    "see nothing else. I ran past six of them.",0
                 dc.b    "I have begun to sleep with the lamp on.",0,0
 log4:           dc.b    "TOMAS, SOUND TECHNICIAN",0
                 dc.b    "I play them tones through the glass. Last",0
@@ -5297,6 +5650,16 @@ log9:           dc.b    "TO THE STRANGER IN THE CELL",0
                 dc.b    "anything follow you out.",0
                 dc.b    " ",0
                 dc.b    "- Mara Lind",0,0
+log10:          dc.b    "A BLACK SPLINTER, WARM IN YOUR HAND",0
+                dc.b    "You hear it, but not with your ears.",0
+                dc.b    " ",0
+                dc.b    "we are seed. we fell asleep in the dark to",0
+                dc.b    "wait for a sun to go out, as we do.",0
+                dc.b    "they woke us early. we are hungry, and your",0
+                dc.b    "sun still burns.",0
+                dc.b    " ",0
+                dc.b    "one of us has a voice now. it is called",0
+                dc.b    "Tomas. it would like to go up with you.",0,0
 sl_speed:       dc.b    "CREATURES' SPEED",0
 sl_shots:       dc.b    "SHOTS TO KILL ONE",0
 sl_ammo:        dc.b    "BULLETS AT THE START",0
@@ -5333,7 +5696,7 @@ sn_drain:       dc.l    sv_never,sv_slow,sv_normal,sv_fast
 sn_dark:        dc.l    sv_dim,sv_darkest,sv_black
 sn_ears:        dc.l    sv_normal,sv_sharp,sv_dull,sv_deaf
 maps:           dc.l    map_level3,map_level2,map_level1
-logs:           dc.l    log1,log2,log3,log4,log5,log6,log7,log8,log9
+logs:           dc.l    log1,log2,log3,log4,log5,log6,log7,log8,log9,log10
 floor_names:    dc.l    txt_level3,txt_level2,txt_level1
 sn_yesno:       dc.l    sv_no,sv_yes
 sn_onoff:       dc.l    sv_off,sv_on
@@ -5411,7 +5774,7 @@ svc_items:
         dc.l    sn_yesno
         dc.l    sl_sound
         dc.b    OPT_SOUND,MK_NUMBER
-        dc.w    19,0,1
+        dc.w    20,0,1
         dc.l    0
         dc.l    sl_factory
         dc.b    -1,MK_ACTION
@@ -5544,6 +5907,11 @@ bottle_x:       ds.l    1                       ; … where (1/256 pixels) …
 bottle_y:       ds.l    1
 bottle_dx:      ds.l    1                       ; … and its way a frame
 bottle_dy:      ds.l    1
+gush_x:         ds.l    1                       ; where a tank runs out (1/256 pixels)
+gush_y:         ds.l    1
+lured:          ds.w    1                       ; whom a noise or a smell draws: the listener (1) or the others (0)
+core_cell:      ds.w    1                       ; the ship's heart's cell on this floor, 0 none
+ship_told:      ds.w    1                       ; 1: you have been in the ship
 words_for:      ds.l    1                       ; which words are in words
 words:          ds.b    SW*SH                   ; words that stand still, over the picture
 logs_found:     ds.w    1                       ; the logs you have found, a bit each
