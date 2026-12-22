@@ -4,8 +4,8 @@
 #                  128 + c dark, 192 + c almost black), so that the game darkens a pixel by adding 64 to it
 #   floor.bin      the floor's tiles, 16 × 16 bytes each (FT_… in assets.i), all in the first 64 colours
 #   sprites.bin    the player with the torch, a creature (two frames), the listener (two frames), a battery, a card,
-#                  a box of bullets, a bottle, eyes in the dark, a log, a splinter of the ship, the aim's
-#                  cross
+#                  a box of bullets, a bottle, eyes in the dark, a log, a splinter of the ship, a fuse, the
+#                  aim's cross
 #   sine.bin       1024 + 256 words, sin × 16384 (a turn is 1024; the cosine 256 words on)
 #   atan.bin       257 words: atan(i / 256) in 65536ths of a turn
 #   rays.bin       for each of 256 directions, 8 bytes: how far a ray goes for 16 pixels across (x.w) and down (y.w),
@@ -219,6 +219,23 @@ def console():
         for x in range(4, 4 + w): t[y][x] = C('hatch1')         # what it says
     return t
 
+def fusebox(on):
+    # a cabinet, its door open: a row of fuses, the one place empty or filled, a lamp red or green
+    t = tile(C('wd_edge'))
+    for y in range(16):
+        for x in range(16):
+            if x in (0, 15) or y in (0, 15): t[y][x] = C('st_foot')
+            elif 2 <= x <= 13 and 2 <= y <= 13: t[y][x] = C('seam')
+    for k in range(4):                                          # the fuses
+        if k == 2 and not on: continue
+        x = 3 + k * 3
+        for y in range(6, 12): t[y][x] = t[y][x + 1] = C('pale') if 7 <= y <= 10 else C('key2')
+        t[8][x] = t[9][x] = C('lens') if on else C('pale2')
+    if not on: t[6][9] = t[6][10] = t[11][9] = t[11][10] = C('key2')     # the empty one's clips
+    for x in range(3, 13): t[4][x] = C('dr_edge') if x % 4 < 2 else C('cr0')    # a warning stripe
+    t[3][12] = t[3][11] = C('hatch1') if on else C('blood0')
+    return t
+
 def ship():
     # the ship's floor: black scales, a green vein here and there
     rnd = random.Random(600)
@@ -248,7 +265,7 @@ FLOOR = [('FT_WOOD', deck(0)), ('FT_WOOD2', deck(1)), ('FT_STONE', stone(0)), ('
          ('FT_RUG', lino()), ('FT_DIRT', dirt()), ('FT_BLOOD', blood()), ('FT_HATCH', hatch()),
          ('FT_VOID', tile(C('void'))), ('FT_DOORWAY', doorway()), ('FT_UP', stairs(True)), ('FT_DOWN', stairs(False)),
          ('FT_SHIP', ship()),
-         ('FT_TANK', tank(False)), ('FT_TANK2', tank(True)), ('FT_CONSOLE', console()), ('FT_CORE', core()),
+         ('FT_TANK', tank(False)), ('FT_TANK2', tank(True)), ('FT_CONSOLE', console()), ('FT_CORE', core()), ('FT_BOX', fusebox(False)), ('FT_BOX2', fusebox(True)),
          ('FT_BED', bed(0)), ('FT_BED2', bed(1))]               # (from FT_TANK on: no one walks there)
 open('floor.bin', 'wb').write(b''.join(bytes(v for row in t for v in row) for _, t in FLOOR))
 
@@ -367,6 +384,15 @@ def splinter():
     n[3][4] = n[3][5] = C('teeth')
     return n
 
+def fuse():
+    f = blank(13, 6)
+    for y in range(6):
+        for x in range(13):
+            if x < 3 or x > 9: f[y][x] = C('key') if 0 < y < 5 else C('key2')       # its caps
+            elif 0 < y < 5: f[y][x] = C('lens') if y == 1 else C('pale')
+    for x in range(3, 10): f[3 if x % 2 else 2][x] = C('st_foot')                   # the wire in the glass
+    return f
+
 def aim():
     a = blank(7, 7)
     for i in range(7):
@@ -376,7 +402,7 @@ def aim():
 SPRITES = [('S_PLAYER', player()), ('S_CREATURE_0', creature(0)), ('S_CREATURE_1', creature(1)),
            ('S_LISTENER_0', listener(0)), ('S_LISTENER_1', listener(1)),
            ('S_BATTERY', battery()), ('S_KEY', key()), ('S_AMMO', ammo()), ('S_BOTTLE', bottle()),
-           ('S_EYES', eyes()), ('S_NOTE', note()), ('S_SPLINTER', splinter()), ('S_AIM', aim())]
+           ('S_EYES', eyes()), ('S_NOTE', note()), ('S_SPLINTER', splinter()), ('S_FUSE', fuse()), ('S_AIM', aim())]
 sprite_bytes, offsets = b'', {}
 for name, img in SPRITES:
     offsets[name] = (len(sprite_bytes), len(img[0]), len(img))

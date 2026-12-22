@@ -18,17 +18,20 @@
 ; lights blinking, and tell what happened, and who you are; the last is in the ship they dug up, which lies in the
 ; mine there, its heart beating. That one is a splinter of the ship, and the listener hears it in your hand: it
 ; comes after you wherever you are, up the stairs too and through shut doors, when it has knocked; shot down it gets
-; up again. Give it back to the heart, or take it out with you: the end is another. The torch's battery runs down
-; (the beam shorter and shorter, flickering at the end): batteries lie about.
+; up again. Give it back to the heart, or take it out with you: the end is another. A fuse lies on level 1, for the
+; box of whichever floor you choose: its lamps come on, and in their light the creatures stand still, but the power
+; is failing, and each time it does for a second or two they move. The torch's battery runs down (the beam shorter
+; and shorter, flickering at the end): batteries lie about.
 ;
 ; The bunker has three floors, a map each below (map_level1, map_level2, map_level3): change them and build. # is a
 ; concrete wall, = a steel one, . deck plates, , tiles, ~ linoleum, : rock, * blood on the deck; P is where you
 ; start, K the card, X the way out, B a battery, A a box of bullets, O a bottle, 1 – 9 and 0 the logs (their words:
 ; log1 …), M a creature, L the listener, D a door (you open it by walking into it, or E or A facing it, which shuts
 ; it again; the creatures cannot), W a locker, S and s a bunk's head and foot (side by side), T a tank, t a broken
-; one, C a console, H the ship's hull, i its floor, Q its heart, < stairs up and > stairs down (each < with a > at
-; the same place on the floor above). A floor's size is MAP_COLS × MAP_ROWS; the grid (MAP_W × MAP_H) has walls
-; round it. The floor you leave is kept as it is, its doors, its things, its dead and their blood.
+; one, C a console, F the fuse, E a fuse box, H the ship's hull, i its floor, Q its heart, < stairs up and > stairs
+; down (each < with a > at the same place on the floor above). A floor's size is MAP_COLS × MAP_ROWS; the grid
+; (MAP_W × MAP_H) has walls round it. The floor you leave is kept as it is, its doors, its things, its dead and
+; their blood.
 ;
 ; How it is drawn, each frame, into the bitmap (two of them, one shown while the other is drawn):
 ;
@@ -121,6 +124,7 @@ DRINK           equ     24              ; how far (cells) the creatures come fro
 DRINK_T         equ     480             ; … and how many frames they do
 WAKE_T          equ     150             ; frames what slept in it takes to wake
 SEEK_T          equ     240             ; frames the creatures look for you where you hid
+POWER_NOISE     equ     30              ; how far the listener hears the power come on
 SAW_CELLS       equ     4               ; a creature this near saw where you hid
 
 FT_SOLID        equ     FT_TANK         ; a cell from here on: no one walks there (furniture, then the walls)
@@ -143,6 +147,7 @@ KIND_BATTERY    equ     1
 KIND_KEY        equ     2
 KIND_AMMO       equ     3
 KIND_BOTTLE     equ     5
+KIND_FUSE       equ     6
 KIND_LOG        equ     16              ; … and on: log 1, 2 …
 LOGS            equ     10              ; (the last: the splinter, in the ship)
 
@@ -285,6 +290,7 @@ play:   move.w  #ST_PLAY,state
         bsr     torch
         bsr     shoot
         bsr     throw
+        bsr     power
         bsr     creatures
         bsr     things
         bsr     heartbeat
@@ -331,6 +337,9 @@ new_game:
         clr.w   ship_told
         clr.w   splinter
         clr.w   put_told
+        clr.w   fuse
+        clr.w   lights
+        move.w  #3,ambient
         clr.w   follow_t
         clr.w   knock_t
         clr.w   calls
@@ -530,7 +539,7 @@ parse_map:
         rts
 
 ; each letter of the map: the cell (a floor's tile, or WALL + a wall's kind) and what is there (1 you, 2 a creature,
-; 3 the way out, 4 a battery, 5 the card, 6 a box of bullets, 7 the listener, 8 a bottle, 19 – 28 the logs)
+; 3 the way out, 4 a battery, 5 the card, 6 a box of bullets, 7 the listener, 8 a bottle, 9 the fuse, 19 – 28 the logs)
 map_kinds:
         dc.b    '.',FT_WOOD,0,0
         dc.b    ',',FT_STONE,0,0
@@ -549,6 +558,8 @@ map_kinds:
         dc.b    'L',FT_DIRT,7,0
         dc.b    'O',FT_WOOD,8,0
         dc.b    'W',LOCKER,0,0
+        dc.b    'F',FT_WOOD,9,0
+        dc.b    'E',FT_BOX,0,0
         dc.b    'T',FT_TANK,0,0
         dc.b    't',FT_TANK2,0,0
         dc.b    'C',FT_CONSOLE,0,0
@@ -641,6 +652,10 @@ find_lamps:
         beq.s   .lamp
         moveq   #lamp_console-lamp_reach,d1
         cmp.b   #FT_CONSOLE,d2
+        beq.s   .lamp
+        cmp.b   #FT_BOX,d2                      ; (a fuse box's little lamp)
+        beq.s   .lamp
+        cmp.b   #FT_BOX2,d2
         beq.s   .lamp
         moveq   #lamp_core-lamp_reach,d1
         cmp.b   #FT_CORE,d2
@@ -738,6 +753,7 @@ change_floor:
         clr.w   tracer_t
         clr.w   bottle_t
         move.w  #-1,chase_cell
+        bsr     power                           ; (this floor's lamps, or none)
         clr.w   knock_t
         lea     floor_names,a0                  ; where you are
         move.w  floor_no,d0
@@ -1730,7 +1746,7 @@ make_sides:
 
 ; The light's grid (lgrid): each corner of the screen's 4 × 4 cells 0 bright – 3 dark, by its distance and
 ; direction from you, dark past where the ray that way stopped (the walls' shadows); one darker when the torch
-; flickers
+; flickers; with the floor's lamps on, all you see at least as bright as they make it (ambient)
 light_grid:
         movem.l d0-d7/a0-a4,-(sp)
         lea     cells,a0
@@ -1742,6 +1758,12 @@ light_grid:
         lsr.w   #8,d5                           ; D5: the way you face, 256ths of a turn
         move.w  flicker,d7
         add.w   dim,d7                          ; (and on the stairs)
+        move.w  ambient,d3                      ; D3: no darker than this where you see (3: the lamps are out)
+        add.w   dim,d3
+        cmp.w   #3,d3
+        bls.s   .lamps
+        moveq   #3,d3
+.lamps:
         move.w  #((GRID_W+1)*(GRID_H+1))-1,d6
 .cell:  moveq   #0,d0
         move.b  (a0)+,d0                        ; its direction …
@@ -1755,11 +1777,15 @@ light_grid:
         add.w   d1,d0
         move.b  (a3,d0.w),d2
         add.b   d7,d2
-        cmp.b   #3,d2
+        cmp.b   d3,d2
         bls.s   .put
+        move.b  d3,(a1)+
+        dbf     d6,.cell
+        bra.s   .done
 .dark:  moveq   #3,d2
 .put:   move.b  d2,(a1)+
         dbf     d6,.cell
+.done:
         movem.l (sp)+,d0-d7/a0-a4
         rts
 
@@ -1981,7 +2007,7 @@ light_at:
 ; Each pixel of the back buffer darker by the light: each 4 × 4 cell's light blended across it from its four
 ; corners and dithered (dither: for each four corners four longs, 64 × each pixel's level), added to its pixels,
 ; so the light's edges are soft
-darken: movem.l d0-d7/a0-a5,-(sp)
+darken: movem.l d0-d7/a0-a6,-(sp)
         move.l  back,a0
         lea     lgrid,a1                        ; A1: a row of corners, A2: the next
         lea     GRID_W+1(a1),a2
@@ -1990,6 +2016,7 @@ darken: movem.l d0-d7/a0-a5,-(sp)
         moveq   #0,d5
         move.l  #$C0C0C0C0,d7                   ; (a cell all dark)
         move.l  #$03030303,a5
+        move.l  #$01010101,a6
         moveq   #GRID_H-1,d4                    ; D4: the rows of cells, and in its other half the fours in a row
 .band:  swap    d4
         move.w  #(GRID_W/4)-1,d4
@@ -1999,29 +2026,41 @@ darken: movem.l d0-d7/a0-a5,-(sp)
         move.b  (a2)+,d1
 .four:  moveq   #3,d3
         cmp.l   (a1),a5                         ; four cells all dark, as most are: the darkest over them at once
-        bne.s   .cell
+        bne.s   .dim
         cmp.l   (a2),a5
         bne.s   .cell
         cmp.b   d3,d0
         bne.s   .cell
         cmp.b   d3,d1
         bne.s   .cell
-        add.l   d7,(a0)+
-        add.l   d7,(a0)+
-        add.l   d7,(a0)+
-        add.l   d7,(a0)+
-        add.l   d7,(SW-16)(a0)
-        add.l   d7,(SW-12)(a0)
-        add.l   d7,(SW-8)(a0)
-        add.l   d7,(SW-4)(a0)
-        add.l   d7,((SW*2)-16)(a0)
-        add.l   d7,((SW*2)-12)(a0)
-        add.l   d7,((SW*2)-8)(a0)
-        add.l   d7,((SW*2)-4)(a0)
-        add.l   d7,((SW*3)-16)(a0)
-        add.l   d7,((SW*3)-12)(a0)
-        add.l   d7,((SW*3)-8)(a0)
-        add.l   d7,((SW*3)-4)(a0)
+        move.l  d7,d6
+        bra.s   .same
+.dim:   cmp.l   (a1),a6                         ; … or all as the floor's lamps make them
+        bne.s   .cell
+        cmp.l   (a2),a6
+        bne.s   .cell
+        cmp.b   #1,d0
+        bne.s   .cell
+        cmp.b   #1,d1
+        bne.s   .cell
+        move.l  #$40404040,d6
+.same:
+        add.l   d6,(a0)+
+        add.l   d6,(a0)+
+        add.l   d6,(a0)+
+        add.l   d6,(a0)+
+        add.l   d6,(SW-16)(a0)
+        add.l   d6,(SW-12)(a0)
+        add.l   d6,(SW-8)(a0)
+        add.l   d6,(SW-4)(a0)
+        add.l   d6,((SW*2)-16)(a0)
+        add.l   d6,((SW*2)-12)(a0)
+        add.l   d6,((SW*2)-8)(a0)
+        add.l   d6,((SW*2)-4)(a0)
+        add.l   d6,((SW*3)-16)(a0)
+        add.l   d6,((SW*3)-12)(a0)
+        add.l   d6,((SW*3)-8)(a0)
+        add.l   d6,((SW*3)-4)(a0)
         addq.l  #4,a1
         addq.l  #4,a2
         dbf     d4,.four
@@ -2062,7 +2101,7 @@ darken: movem.l d0-d7/a0-a5,-(sp)
 .row:   lea     (SW*3)(a0),a0
         swap    d4
         dbf     d4,.band
-        movem.l (sp)+,d0-d7/a0-a5
+        movem.l (sp)+,d0-d7/a0-a6
         rts
 
 ; ── The walls ───────────────────────────────────────────────────────────
@@ -2922,7 +2961,13 @@ use_ahead:
         bne.s   .hide
         bsr     close_door
         bra.s   .used
-.hide:  cmp.b   #FT_CORE,(a0,d0.w)
+.hide:  cmp.b   #FT_BOX,(a0,d0.w)
+        beq.s   .box
+        cmp.b   #FT_BOX2,(a0,d0.w)
+        bne.s   .nobox
+.box:   bsr     use_box
+        bra.s   .used
+.nobox: cmp.b   #FT_CORE,(a0,d0.w)
         bne.s   .nocore
         tst.w   splinter
         beq.s   .none
@@ -2937,6 +2982,91 @@ use_ahead:
         rts
 .none:  movem.l (sp)+,d0/d2/a0
         ori.b   #4,ccr
+        rts
+
+; ── The power ───────────────────────────────────────────────────────────
+
+; D0 = a fuse box's cell (in the grid): the fuse put in, or taken out, or it is said that it is gone
+use_box:
+        movem.l d0-d1/a0-a1,-(sp)
+        lea     grid,a0
+        cmp.b   #FT_BOX2,(a0,d0.w)
+        beq.s   .out
+        lea     txt_nofuse(pc),a1
+        cmp.w   #1,fuse
+        bne.s   .say
+        move.b  #FT_BOX2,(a0,d0.w)              ; in: the lamps come on in a moment, and that is heard
+        bsr     floor_cell
+        move.w  #2,fuse
+        move.w  floor_no,fuse_floor
+        move.w  #2,power_st
+        move.w  #40,power_t
+        lea     txt_power(pc),a1
+        moveq   #21,d0
+        bsr     sfx
+        moveq   #POWER_NOISE,d0
+        bsr     noise
+        bra.s   .said
+.out:   move.b  #FT_BOX,(a0,d0.w)
+        bsr     floor_cell
+        move.w  #1,fuse
+        lea     txt_pulled(pc),a1
+        moveq   #21,d0
+        bsr     sfx
+        bra.s   .said
+.say:   moveq   #6,d0
+        bsr     sfx
+.said:  move.l  a1,msg
+        move.w  #200,msg_t
+        movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+; The floor's lamps, on the floor with the fuse in its box: on for five to thirteen seconds, two dips, then out for one
+; to two (the power is failing), when all that stood still in the light may move. lights: 1 while they are on, ambient: how
+; bright (3 out)
+power:  movem.l d0-d1,-(sp)
+        cmp.w   #2,fuse
+        bne     .none
+        move.w  fuse_floor,d0
+        cmp.w   floor_no,d0
+        bne     .none
+        subq.w  #1,power_t
+        bgt.s   .same
+        bsr     random
+        move.w  d0,d1
+        addq.w  #1,power_st
+        cmp.w   #1,power_st
+        beq.s   .dips
+        cmp.w   #2,power_st
+        beq.s   .out
+        clr.w   power_st                        ; on
+        and.w   #511,d1
+        add.w   #300,d1
+        bra.s   .clunk
+.dips:  moveq   #44,d1
+        moveq   #22,d0
+        bra.s   .heard
+.out:   and.w   #63,d1
+        add.w   #60,d1
+.clunk: moveq   #21,d0
+.heard: move.w  d1,power_t
+        bsr     sfx
+.same:  cmp.w   #2,power_st
+        beq.s   .none
+        moveq   #1,d0
+        tst.w   power_st
+        beq.s   .set
+        move.w  power_t,d1                      ; (the dips: two, slow enough for the eye)
+        and.w   #31,d1
+        cmp.w   #10,d1
+        bhs.s   .set
+        moveq   #2,d0
+.set:   move.w  d0,ambient
+        move.w  #1,lights
+        bra.s   .done
+.none:  move.w  #3,ambient
+        clr.w   lights
+.done:  movem.l (sp)+,d0-d1
         rts
 
 ; ── Hiding ──────────────────────────────────────────────────────────────
@@ -3847,6 +3977,8 @@ creatures:
         bne.s   .dark
         tst.b   opts+OPT_FREEZE                 ; in the torch's beam: still (if the operator lets it)
         beq.s   .dark
+        tst.w   lights                          ; (and wherever it is while the floor's lamps are on)
+        bne     .lit
         tst.w   in_beam
         beq.s   .dark
         cmp.w   #ST_PLAY,state                  ; seen near for the first time: its scream
@@ -4222,6 +4354,8 @@ things: movem.l d0-d3/a0-a1,-(sp)
         beq.s   .ammo
         cmp.w   #KIND_BOTTLE,d2
         beq.s   .bottle
+        cmp.w   #KIND_FUSE,d2
+        beq.s   .fuse
         move.w  #1,has_key
         lea     txt_key(pc),a1
         bra.s   .say
@@ -4240,6 +4374,9 @@ things: movem.l d0-d3/a0-a1,-(sp)
         bhs.s   .carry
         addq.w  #1,bottles
 .carry: lea     txt_bottle(pc),a1
+        bra.s   .say
+.fuse:  move.w  #1,fuse
+        lea     txt_fuse(pc),a1
 .say:   move.l  a1,msg
         move.w  #150,msg_t
         moveq   #3,d0
@@ -4487,11 +4624,13 @@ place_sprites:
         cmp.w   #KIND_LOG,d6
         bhs.s   .log
         cmp.w   #KIND_KEY,d6
-        beq.s   .key
+        beq     .key
         cmp.w   #KIND_AMMO,d6
         beq.s   .box
         cmp.w   #KIND_BOTTLE,d6
         beq.s   .glass
+        cmp.w   #KIND_FUSE,d6
+        beq.s   .fuse
         move.l  #sprites+S_BATTERY,SPR_IMAGE(a0)
         move.l  #(S_BATTERY_W<<16)|S_BATTERY_H,SPR_W(a0)
         bra.s   .placed
@@ -4505,6 +4644,9 @@ place_sprites:
         bra.s   .placed
 .note:  move.l  #sprites+S_NOTE,SPR_IMAGE(a0)
         move.l  #(S_NOTE_W<<16)|S_NOTE_H,SPR_W(a0)
+        bra.s   .placed
+.fuse:  move.l  #sprites+S_FUSE,SPR_IMAGE(a0)
+        move.l  #(S_FUSE_W<<16)|S_FUSE_H,SPR_W(a0)
         bra.s   .placed
 .glass: move.l  #sprites+S_BOTTLE,SPR_IMAGE(a0)
         move.l  #(S_BOTTLE_W<<16)|S_BOTTLE_H,SPR_W(a0)
@@ -4814,7 +4956,16 @@ hud:    movem.l d0-d5/a0,-(sp)
         moveq   #C_YELLOW,d3
         moveq   #STYLE_BOLD,d4
         rom     ROM_GFXTEXT
-.nokey: tst.w   msg_t                           ; a message
+.nokey: cmp.w   #1,fuse                         ; the fuse, in your hand
+        bne.s   .nofuse
+        lea     txt_hfuse(pc),a0
+        move.l  #SW-112,d1
+        move.l  #5,d2
+        moveq   #C_WHITE,d3
+        moveq   #STYLE_BOLD,d4
+        rom     ROM_GFXTEXT
+.nofuse:
+        tst.w   msg_t                           ; a message
         beq.s   .done
         subq.w  #1,msg_t
         move.l  msg,a0
@@ -5688,7 +5839,7 @@ ambience:
 
 ; D0 = which: 0 a footstep, 1 a heartbeat, 2 the torch's click, 3 a thing taken, 4 hurt, 5 a creature seen near,
 ; 6 locked, 7 out, 8 a door opening, 9 a door shut, 10 a shot, 11 empty, 12 a creature hit, 13 a creature dead,
-; 14 the listener's growl, 15 a bottle thrown, 16 a bottle smashed, 17 its ring, 18 a bunk's blankets, 19 a tank's liquid, 20 a knock
+; 14 the listener's growl, 15 a bottle thrown, 16 a bottle smashed, 17 its ring, 18 a bunk's blankets, 19 a tank's liquid, 20 a knock, 21 the power, 22 it dips
 sfx:    movem.l d0-d1/a0-a2,-(sp)
         mulu.w  #SFX_SIZE,d0
         lea     sfx_table(pc),a2
@@ -5806,6 +5957,12 @@ sfx_table:
         dc.w    30,WAVE_NOISE
         dc.l    34<<16,-$C000,90<<16,150<<16
         dc.w    7,0                             ; a knock, a heavy foot on the stairs
+        dc.w    31,WAVE_SQUARE
+        dc.l    26<<16,-$6000,46<<16,260<<16
+        dc.w    12,0                            ; the power, on or out
+        dc.w    31,WAVE_SAW
+        dc.l    43<<16,$0800,16<<16,900<<16
+        dc.w    40,0                            ; … dipping
 
 ; ════════════════════════════════════════════════════════════════════════
 ; The bunker, a map a floor: change them and build (the letters are in the header). A < must have a > at the same
@@ -5813,7 +5970,7 @@ sfx_table:
 ; ════════════════════════════════════════════════════════════════════════
 
 map_level3:     dc.b    "########################################",0
-                dc.b    "#B:::::::::::W###,A,,,,,,,,,,##,,,,,,,,#",0
+                dc.b    "#B:::::::::::W###,A,,,,,,,,,,##E,,,,,,,#",0
                 dc.b    "#:::HHHHHiHH::###,,==,==,==,O##,,,,,,<,#",0
                 dc.b    "#:HHiiiiiiiHH:###,,==,==,==,,##,,,,,,,,#",0
                 dc.b    "#:HiiiiQiiiiH:###,,==,==,==,,##,,,,,,,,#",0
@@ -5851,7 +6008,7 @@ map_level2:     dc.b    "########################################",0
                 dc.b    "#.........*....................###D#####",0
                 dc.b    "#.......**..........A..................#",0
                 dc.b    "#=====D===========D============.=======#",0
-                dc.b    "#W~~~~~~~~~~~=C,,,,,,,,=..............W#",0
+                dc.b    "#W~~~~~~~~~~~=C,,,,,,,,=E.............W#",0
                 dc.b    "#~~~~~~~~~~~~=,,,,M*,T,=......O.....A..#",0
                 dc.b    "#~~T~~T~~~t~~=,,*,,,,,,=...............#",0
                 dc.b    "#~~~~~~~~M~~~=,,,*,,,,,=....#.....#....#",0
@@ -5878,7 +6035,7 @@ map_level1:     dc.b    "########################################",0
                 dc.b    "#W.............*........*.....=~~~~~~~~#",0
                 dc.b    "#.................*...........D~~~~~~~~#",0
                 dc.b    "#====.==========D=========.============#",0
-                dc.b    "#........W=~~~~~~~~~~O=W...............#",0
+                dc.b    "#........W=~~~~~~~~~~O=W..............E#",0
                 dc.b    "#.........=Ss~~~~~~~4~=................#",0
                 dc.b    "#..==..=..=~~A~~~~~~~~=................#",0
                 dc.b    "#.........=~~~~~~~~~M~=.....======.....#",0
@@ -5889,7 +6046,7 @@ map_level1:     dc.b    "########################################",0
                 dc.b    "#...=..=..=,,,,,,,,,,,=.....======.....#",0
                 dc.b    "#......=..D,,,,,,,,,,,D................#",0
                 dc.b    "#.=...M...=,,,,,,,,,,,=................#",0
-                dc.b    "#.........=,,,,,,,,,,,=..............>.#",0
+                dc.b    "#.......F.=,,,,,,,,,,,=..............>.#",0
                 dc.b    "#.A.......=,,,,,,,,,,,=..........O.....#",0
                 dc.b    "########################################",0
 
@@ -5935,6 +6092,11 @@ txt_level2:     dc.b    "Level 2: the laboratories",0
 txt_level1:     dc.b    "Level 1: the quarters",0
 txt_locked:     dc.b    "Locked. It wants the director's card.",0
 txt_hkey:       dc.b    "CARD",0
+txt_hfuse:      dc.b    "FUSE",0
+txt_fuse:       dc.b    "A fuse. There is a box on every level.",0
+txt_nofuse:     dc.b    "The fuse is gone.",0
+txt_power:      dc.b    "The power hums. It will not hold for long.",0
+txt_pulled:     dc.b    "You take the fuse. Dark again.",0
 txt_dead:       dc.b    "You did not get out",0
 txt_out:        dc.b    "You got out",0
 txt_time:       dc.b    "in ",0
@@ -6009,7 +6171,7 @@ log7:           dc.b    "DR LIND, DAY 97",0
                 dc.b    "when it is near I throw something far away",0
                 dc.b    "and tell him I am sorry.",0,0
 log8:           dc.b    "WATCH LOG, LEVEL 3",0
-                dc.b    "22.10  Lights out in the tank hall.",0
+                dc.b    "22.10  Lights out. The fuse is gone.",0
                 dc.b    "22.11  Glass breaking.",0
                 dc.b    "22.14  All doors shut. They cannot open them.",0
                 dc.b    "22.31  They stand outside and wait.",0
@@ -6150,7 +6312,7 @@ svc_items:
         dc.l    sn_yesno
         dc.l    sl_sound
         dc.b    OPT_SOUND,MK_NUMBER
-        dc.w    21,0,1
+        dc.w    23,0,1
         dc.l    0
         dc.l    sl_factory
         dc.b    -1,MK_ACTION
@@ -6285,6 +6447,12 @@ bottle_dx:      ds.l    1                       ; … and its way a frame
 bottle_dy:      ds.l    1
 gush_x:         ds.l    1                       ; where a tank runs out (1/256 pixels)
 gush_y:         ds.l    1
+fuse:           ds.w    1                       ; 0 not found, 1 in your hand, 2 in a box …
+fuse_floor:     ds.w    1                       ; … on this floor
+power_st:       ds.w    1                       ; the lamps there: 0 on, 1 dipping, 2 out …
+power_t:        ds.w    1                       ; … so many frames yet
+lights:         ds.w    1                       ; 1: this floor's lamps are on
+ambient:        ds.w    1                       ; the light where you see at the least (3: none)
 splinter:       ds.w    1                       ; 1: the ship's splinter in your hand
 chase_cell:     ds.w    1                       ; the cell the listener's way is to
 chase_d:        ds.w    1                       ; how far it is from you, cells

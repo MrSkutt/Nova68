@@ -911,4 +911,101 @@ public class DarkCornersTests
             Assert.True(ends.Add(end), $"splinter {splinter}, logs {logs}: an end of its own");
         }
     }
+
+    [Fact]
+    public void The_fuse_in_its_box_lights_a_floor_whose_creatures_stand_still_until_the_lamps_go_out()
+    {
+        using var g = new Game();
+        g.Start();
+        uint fuse = At("fuse"), lights = At("lights"), state = At("power_st"), left = At("power_t");
+        g.Put(25, 12, 32768);                                        // level 2's box, no fuse
+        g.Frames(2);
+        g.Tap(0x08);
+        g.Frames(60);
+        Assert.Equal(0, g.S(lights));
+        g.Stairs(37, 23);                                            // the fuse: on level 1, among the boxes
+        for (var i = 1u; i < 8; i++) g.SetS(Creatures + i * CrSize + CrOn, 0);
+        g.Put(8, 23, 0);
+        g.Frames(3);
+        Assert.Equal(1, g.S(fuse));
+        var y = 90 + 60;                                             // (a place on the floor below you, off the torch)
+        int Light() => g.M.Bus.Read8(g.Bss + At("lgrid") + (uint)(y / 4 * 81 + 160 / 4));
+        g.Put(37, 12, 0);
+        g.Frames(3);
+        Assert.Equal(3, Light());
+        g.Tap(0x08);                                                 // into level 1's box: in a moment there is light
+        Assert.Equal(2, g.S(fuse));
+        g.Frames(50);
+        Assert.Equal(1, g.S(lights));
+        Assert.Equal(1, Light());
+        void Creature(int col, int row)
+        {
+            g.SetL(Creatures, ((PadX + col) * Cell + Cell / 2) * 256);
+            g.SetL(Creatures + 4, ((PadY + row) * Cell + Cell / 2) * 256);
+        }
+        g.Put(24, 23, 0);                                            // a creature behind you, out of the torch: still
+        Creature(24, 14);
+        g.SetS(state, 0);
+        g.SetS(left, 100);
+        g.Frames(2);
+        var was = g.L(Creatures + 4);
+        g.Frames(60);
+        Assert.Equal(was, g.L(Creatures + 4));
+        g.SetS(state, 1);                                            // the lamps go out: it comes
+        g.SetS(left, 1);
+        g.Frames(40);
+        Assert.Equal(0, g.S(lights));
+        Assert.True(g.L(Creatures + 4) > was + 20 * 256, "it came in the dark");
+        for (var i = 0; i < 130 && g.S(lights) == 0; i++) g.Frames(1);
+        Assert.Equal(1, g.S(lights));                                // and on again by themselves
+        g.SetS(Creatures + CrOn, 0);
+        g.Stairs(37, 23);                                            // level 2 is dark, level 1 lit when you are back
+        Assert.Equal(0, g.S(lights));
+        Assert.Equal(3, Light());
+        g.Stairs(37, 23);
+        g.SetS(state, 0);
+        g.SetS(left, 200);
+        g.Frames(2);
+        Assert.Equal(1, g.S(lights));
+        g.Put(37, 12, 0);                                            // the fuse out again, for another floor
+        g.Frames(2);
+        g.Tap(0x08);
+        Assert.Equal(1, g.S(fuse));
+        g.Frames(2);
+        Assert.Equal(0, g.S(lights));
+    }
+
+    [Fact]
+    public void The_lamps_are_nothing_to_the_listener_but_it_hears_the_power_and_lit_floors_keep_up_too()
+    {
+        using var g = new Game();
+        g.Start();
+        g.SetS(At("fuse"), 1);
+        g.Stairs(37, 2);
+        var at = Enumerable.Range(0, 8).Select(i => Creatures + (uint)i * CrSize).Single(c => g.S(c + CrKind) == 1);
+        for (var i = 0u; i < 8; i++) if (Creatures + i * CrSize != at) g.SetS(Creatures + i * CrSize + CrOn, 0);
+        g.SetL(at, ((PadX + 34) * Cell + Cell / 2) * 256);           // in the passage from the stairs
+        g.SetL(at + 4, ((PadY + 10) * Cell + Cell / 2) * 256);
+        g.Put(32, 1, 32768);
+        g.Frames(2);
+        Assert.Equal(0, g.S(at + CrHeard));
+        g.Tap(0x08);
+        Assert.True(g.S(at + CrHeard) > 0, "it heard the power");
+        g.Frames(50);
+        Assert.Equal(1, g.S(At("lights")));
+        int x = g.L(at), y = g.L(at + 4);
+        g.SetS(At("power_t"), 200);
+        g.Frames(30);
+        Assert.True(Math.Abs(g.L(at) - x) + Math.Abs(g.L(at + 4) - y) > 20 * 256, "it comes in the light");
+        g.SetS(at + CrOn, 0);
+        foreach (var (col, row) in new[] { (21, 5), (20, 19), (8, 3) })
+        {
+            g.SetS(At("power_t"), 200);
+            g.Put(col, row, 0);
+            g.Frames(3);
+            var f = g.L(Frame);
+            g.Frames(30);
+            Assert.True(g.L(Frame) - f >= 29, $"{col},{row}: {g.L(Frame) - f} of 30");
+        }
+    }
 }

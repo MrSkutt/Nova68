@@ -17,8 +17,10 @@ FT_TANK           equ     13
 FT_TANK2          equ     14
 FT_CONSOLE        equ     15
 FT_CORE           equ     16
-FT_BED            equ     17
-FT_BED2           equ     18
+FT_BOX            equ     17
+FT_BOX2           equ     18
+FT_BED            equ     19
+FT_BED2           equ     20
 
 S_PLAYER          equ     0
 S_PLAYER_W        equ     16
@@ -56,7 +58,10 @@ S_NOTE_H          equ     11
 S_SPLINTER        equ     2035
 S_SPLINTER_W      equ     12
 S_SPLINTER_H      equ     7
-S_AIM             equ     2119
+S_FUSE            equ     2119
+S_FUSE_W          equ     13
+S_FUSE_H          equ     6
+S_AIM             equ     2197
 S_AIM_W           equ     7
 S_AIM_H           equ     7
 
