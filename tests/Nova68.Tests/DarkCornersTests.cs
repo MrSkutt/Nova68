@@ -742,7 +742,7 @@ public class DarkCornersTests
     }
 
     [Fact]
-    public void In_the_mine_lies_the_ship_whose_heart_beats_and_the_listener_hears_its_splinter_taken()
+    public void In_the_mine_lies_the_ship_whose_heart_beats()
     {
         using var g = new Game();
         g.Start();
@@ -752,7 +752,6 @@ public class DarkCornersTests
         Assert.Equal(0, Hum());                                      // not on this floor
         g.Stairs(37, 2);
         Assert.Equal(0, Hum());                                      // nor from the stairs
-        var at = Enumerable.Range(0, 8).Select(i => Creatures + (uint)i * CrSize).Single(c => g.S(c + CrKind) == 1);
         g.SetS(TorchOn, 0);
         g.Put(7, 8, 0);
         g.Frames(3);
@@ -767,10 +766,149 @@ public class DarkCornersTests
             lights.Add(g.M.Bus.Read8(g.Bss + At("lgrid") + (uint)((90 + (4 - 7) * Cell) / 4 * 81 + (160 + (7 - 6) * Cell + 22) / 4)));
         }
         Assert.True(lights.Count > 1);
-        Assert.Equal(0, g.S(at + CrHeard));
         g.Put(6, 5, 0);
         g.Frames(4);
-        Assert.Equal(10, g.S(At("log_last")));
-        Assert.True(g.S(at + CrHeard) > 150, "the listener heard the ship");
+        Assert.Equal(10, g.S(At("log_last")));                       // its splinter: the tenth log
+        Assert.Equal(1, g.S(At("splinter")));
+    }
+
+    // on level 3 with the splinter in your hand, the listener the only one there: where it is in the list
+    private static uint WithTheSplinter(Game g)
+    {
+        g.Start();
+        g.Stairs(37, 2);
+        var at = Enumerable.Range(0, 8).Select(i => Creatures + (uint)i * CrSize).Single(c => g.S(c + CrKind) == 1);
+        for (var i = 0u; i < 8; i++) if (Creatures + i * CrSize != at) g.SetS(Creatures + i * CrSize + CrOn, 0);
+        g.Put(6, 5, 0);
+        g.Frames(4);
+        g.Tap(0x08);                                                 // (read)
+        Assert.Equal(1, g.S(At("splinter")));
+        return at;
+    }
+
+    private static void PutIt(Game g, uint at, int col, int row)
+    {
+        g.SetL(at, ((PadX + col) * Cell + Cell / 2) * 256);
+        g.SetL(at + 4, ((PadY + row) * Cell + Cell / 2) * 256);
+    }
+
+    [Fact]
+    public void With_the_splinter_the_listener_comes_after_you_hidden_or_not_and_through_doors_when_it_has_knocked()
+    {
+        using var g = new Game();
+        var at = WithTheSplinter(g);
+        int Col() => g.L(at) / 256 / Cell - PadX;
+        uint knock = At("knock_t");
+        var door = Grid + (uint)((PadY + 19) * 64 + PadX + 30);
+        PutIt(g, at, 26, 19);                                        // in the vault, the store's door shut between you
+        g.Put(35, 19, 0);                                            // (you make no sound)
+        g.Frames(60);
+        Assert.Equal(0x82, g.M.Bus.Read8(g.Bss + door));
+        Assert.InRange(g.S(knock), 1, 109);                          // it stands at it and knocks
+        Assert.Equal(29, Col());
+        for (var i = 0; i < 130 && g.M.Bus.Read8(g.Bss + door) == 0x82; i++) g.Frames(1);
+        Assert.Equal(9, g.M.Bus.Read8(g.Bss + door));                // and opens it
+        g.Put(37, 15, 0);                                            // into the locker in the corner: no use
+        g.Frames(2);
+        g.Tap(0x08);
+        Assert.Equal(1, g.S(At("hidden")));
+        g.Frames(200);
+        Assert.Equal(2, g.S(Health));
+        Assert.Equal(0, g.S(At("hidden")));
+        g.SetS(Health, 3);                                           // a bottle takes it from you a while
+        PutIt(g, at, 20, 21);
+        g.SetS(at + (uint)Symbols["CR_BACK"], 0);
+        g.Put(16, 18, 0);
+        g.Frames(1);
+        g.Tap(0x14);
+        g.Frames(40);
+        Assert.True(g.S(at + CrHeard) > 0);
+        g.SetS(Health, 3);
+        g.Put(17, 21, 0);
+        PutIt(g, at, 20, 21);
+        g.Frames(60);
+        Assert.InRange(Col(), 21, 27);                               // towards the glass, away from you
+        for (var i = 0; i < 400 && g.S(at + CrHeard) > 0; i++) g.Frames(1);
+        g.Frames(150);
+        Assert.True(Col() < 22, $"and after you again: {Col()}");
+    }
+
+    [Fact]
+    public void Shot_down_with_the_splinter_to_follow_the_listener_gets_up_and_given_the_splinter_back_it_forgets_you()
+    {
+        using var g = new Game();
+        var at = WithTheSplinter(g);
+        var down = (uint)Symbols["CR_ASLEEP"];
+        PutIt(g, at, 20, 18);
+        g.SetS(at + CrHp, 1);
+        g.Put(16, 18, 0);
+        g.Frames(16);
+        g.Tap(0x2C);
+        Assert.Equal(1, g.S(at + CrOn));                             // down, not dead
+        Assert.InRange(g.S(at + down), 150, 210);
+        g.Frames(215);
+        Assert.Equal(0, g.S(at + down));
+        Assert.Equal(4, g.S(at + CrHp));
+        PutIt(g, at, 20, 18);
+        g.Put(6, 4, 0);                                              // the ship's heart, to your right: given back
+        g.Frames(2);
+        g.Tap(0x08);
+        Assert.Equal(0, g.S(At("splinter")));
+        g.SetS(at + CrOn, 1);
+        PutIt(g, at, 8, 11);
+        g.Put(7, 8, 0);
+        g.SetS(Health, 3);
+        g.Frames(15);
+        var y = g.L(at + 4);
+        g.Frames(25);
+        Assert.True(Math.Abs(g.L(at + 4) - y) < 15 * 256, "it wanders, and does not come at you");
+        Assert.Equal(1023 & (1 << 9), g.S(At("logs_found")) & (1 << 9));   // (what it said you remember)
+    }
+
+    [Fact]
+    public void It_comes_after_you_by_the_stairs_and_the_end_is_another_with_the_splinter_and_without()
+    {
+        using var g = new Game();
+        var at = WithTheSplinter(g);
+        PutIt(g, at, 35, 6);                                         // close behind you
+        g.Put(35, 2, 0);
+        g.Frames(3);
+        g.Stairs(37, 2);
+        Assert.Equal(1, g.S(FloorNo));
+        bool Here() => Enumerable.Range(0, 8).Select(i => Creatures + (uint)i * CrSize).Any(c => g.S(c + CrKind) == 1 && g.S(c + CrOn) == 1);
+        Assert.False(Here());
+        g.Put(34, 7, 0);
+        for (var i = 0; i < 400 && !Here(); i++) g.Frames(1);
+        Assert.True(Here(), "it came up the stairs");
+        g.SetS(Health, 3);
+        g.Stairs(37, 2);                                             // down, it behind you again, and out
+        Assert.Equal(0, g.S(FloorNo));
+        Assert.False(Here());
+        int Lines(int top) { var n = 0; for (var x = 0; x < 320; x++) if (Enumerable.Range(top, 9).Any(y => g.M.Bus.Read8(g.Bss + At("words") + (uint)(y * 320 + x)) == 49)) n++; return n; }
+        (int, int) End()
+        {
+            g.SetS(HasKey, 1);
+            g.Put(3, 22, 0);
+            g.Frames(20);
+            Assert.Equal(Out, g.S(State));
+            return (Lines(116), Lines(128));                         // (how wide its two lines are)
+        }
+        var ends = new HashSet<(int, int)>();
+        foreach (var (splinter, logs) in new[] { (1, 512), (1, 1023), (0, 1023), (0, 3) })
+        {
+            if (ends.Count > 0)
+            {
+                g.Frames(5);
+                g.Tap(0x2C);                                         // the title, and in again
+                g.Frames(20);
+                g.Start();
+                g.Stairs(37, 2);
+            }
+            g.SetS(At("splinter"), splinter);
+            g.SetS(At("logs_found"), logs);
+            var end = End();
+            Assert.InRange(Math.Max(end.Item1, end.Item2), 100, 316);
+            Assert.True(ends.Add(end), $"splinter {splinter}, logs {logs}: an end of its own");
+        }
     }
 }

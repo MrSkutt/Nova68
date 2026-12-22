@@ -16,8 +16,10 @@
 ;
 ; The director's card is on level 1, and the hatch it opens on level 3 is the way out. Ten logs lie about, their
 ; lights blinking, and tell what happened, and who you are; the last is in the ship they dug up, which lies in the
-; mine there, its heart beating. The torch's battery runs down (the beam shorter and shorter, flickering at the
-; end): batteries lie about.
+; mine there, its heart beating. That one is a splinter of the ship, and the listener hears it in your hand: it
+; comes after you wherever you are, up the stairs too and through shut doors, when it has knocked; shot down it gets
+; up again. Give it back to the heart, or take it out with you: the end is another. The torch's battery runs down
+; (the beam shorter and shorter, flickering at the end): batteries lie about.
 ;
 ; The bunker has three floors, a map each below (map_level1, map_level2, map_level3): change them and build. # is a
 ; concrete wall, = a steel one, . deck plates, , tiles, ~ linoleum, : rock, * blood on the deck; P is where you
@@ -91,6 +93,9 @@ QUIET           equ     170             ; … and so slow you are not heard (the
 CR_SPEED        equ     230             ; a creature's, hunting you
 CR_WANDER       equ     90              ; … wandering
 LS_SPEED        equ     265             ; the listener's, going to a sound
+LS_CHASE        equ     275             ; … after the splinter in your hand
+KNOCK_T         equ     110             ; frames it knocks at a shut door before it opens it
+DOWN_T          equ     210             ; frames it lies when shot down, with the splinter to follow
 HEARD_T         equ     150             ; frames it waits there, once it has come
 STEP_NOISE      equ     6               ; how far (cells, the way round the walls) it hears a step of yours …
 OPEN_NOISE      equ     5               ; … a door opened …
@@ -98,7 +103,6 @@ SHUT_NOISE      equ     6               ; … a door shut …
 HIDE_NOISE      equ     2               ; … you hiding, or coming out …
 BOTTLE_NOISE    equ     24              ; … a bottle smashed …
 TANK_NOISE      equ     30              ; … a tank shot to pieces …
-SHIP_NOISE      equ     60              ; … the ship, when its splinter is taken …
 SHOT_NOISE      equ     30              ; … and a shot
 HURT_T          equ     120             ; frames you cannot be hurt again after a creature's touch
 DRAIN           equ     8               ; frames the torch takes to use a thousandth of its battery
@@ -325,6 +329,14 @@ new_game:
         clr.w   dim
         clr.w   deep_told
         clr.w   ship_told
+        clr.w   splinter
+        clr.w   put_told
+        clr.w   follow_t
+        clr.w   knock_t
+        clr.w   calls
+        clr.b   flood_doors
+        move.w  #$7FFF,chase_d
+        move.w  #-1,chase_cell
         clr.w   hidden
         clr.w   hide_told
         clr.w   logs_found
@@ -708,6 +720,7 @@ stairs: movem.l d0-d1/a0,-(sp)
 ; This floor kept, the next one (stairs_way: 1 up, −1 down) brought back, you in the middle of the stairs there
 change_floor:
         movem.l d0-d1/a0-a1,-(sp)
+        bsr     leave_it
         moveq   #0,d1
         bsr     move_floor
         move.w  stairs_way,d0
@@ -724,6 +737,8 @@ change_floor:
         move.l  d0,py
         clr.w   tracer_t
         clr.w   bottle_t
+        move.w  #-1,chase_cell
+        clr.w   knock_t
         lea     floor_names,a0                  ; where you are
         move.w  floor_no,d0
         move.l  (a0,d0.w*4),a1
@@ -735,6 +750,248 @@ change_floor:
 .named: move.l  a1,msg
         move.w  #200,msg_t
         movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+; You leave this floor by the stairs with the splinter: the listener comes after you by them, in the time it has to go to
+; them (follow_t); if it is on its way already, by these
+leave_it:
+        movem.l d0-d1/d7/a2-a3,-(sp)
+        tst.w   splinter
+        beq.s   .done
+        bsr     your_cell
+        tst.w   follow_t
+        beq.s   .here
+        move.w  d1,follow_cell
+        cmp.w   #90,follow_t
+        bhs.s   .done
+        move.w  #90,follow_t
+        bra.s   .done
+.here:  lea     creature_list,a2
+        moveq   #MAX_CREATURES-1,d7
+.each:  tst.w   CR_ON(a2)
+        beq.s   .next
+        tst.w   CR_KIND(a2)
+        bne.s   .it
+.next:  lea     CR_SIZE(a2),a2
+        dbf     d7,.each
+        bra.s   .done
+.it:    move.w  d1,follow_cell
+        bsr     its_cell
+        bsr     its_ears
+        move.w  (a3,d1.w*2),d0                  ; how far behind you it is, cells
+        cmp.w   #50,d0
+        bls.s   .far
+        moveq   #50,d0
+.far:   lsl.w   #4,d0
+        add.w   #60,d0
+        add.w   CR_ASLEEP(a2),d0
+        move.w  d0,follow_t
+        clr.w   CR_ON(a2)
+        clr.w   CR_KIND(a2)
+.done:  movem.l (sp)+,d0-d1/d7/a2-a3
+        rts
+
+; … and here it is: its feet on the stairs, then itself (once you have gone from them)
+come_after:
+        movem.l d0-d3/a0/a2,-(sp)
+        tst.w   follow_t
+        beq     .done
+        cmp.w   #ST_PLAY,state
+        bne     .done
+        subq.w  #1,follow_t
+        beq.s   .now
+        move.w  follow_t,d0
+        cmp.w   #96,d0
+        bhi     .done
+        and.w   #31,d0
+        bne     .done
+        moveq   #20,d0
+        bsr     sfx
+        bra     .done
+.now:   move.w  follow_cell,d3                  ; D0, D1: the stairs' middle
+        moveq   #0,d0
+        move.w  d3,d0
+        and.w   #MAP_W-1,d0
+        lsl.w   #4,d0
+        addq.w  #CELL/2,d0
+        lsl.l   #8,d0
+        moveq   #0,d1
+        move.w  d3,d1
+        lsr.w   #MAP_SH,d1
+        lsl.w   #4,d1
+        addq.w  #CELL/2,d1
+        lsl.l   #8,d1
+        move.l  d0,d2                           ; are you there yet?
+        sub.l   px,d2
+        bpl.s   .ax
+        neg.l   d2
+.ax:    cmp.l   #28<<8,d2
+        bhi.s   .clear
+        move.l  d1,d2
+        sub.l   py,d2
+        bpl.s   .ay
+        neg.l   d2
+.ay:    cmp.l   #28<<8,d2
+        bhi.s   .clear
+        move.w  #20,follow_t
+        bra.s   .done
+.clear: lea     creature_list,a2
+        moveq   #MAX_CREATURES-1,d2
+.slot:  tst.w   CR_ON(a2)
+        beq.s   .free
+        lea     CR_SIZE(a2),a2
+        dbf     d2,.slot
+        move.w  #60,follow_t                    ; (no place for it yet)
+        bra.s   .done
+.free:  move.l  a2,a0
+        moveq   #(CR_SIZE/2)-1,d2
+.none:  clr.w   (a0)+
+        dbf     d2,.none
+        move.l  d0,CR_X(a2)
+        move.l  d1,CR_Y(a2)
+        move.w  #1,CR_ON(a2)
+        move.w  #1,CR_KIND(a2)
+        move.w  #3,CR_LEVEL(a2)
+        bsr     its_shots
+        move.w  #-1,chase_cell
+        moveq   #14,d0
+        bsr     sfx
+.done:  movem.l (sp)+,d0-d3/a0/a2
+        rts
+
+; A2 = a creature: as many shots as it takes (the operator's; the listener twice that)
+its_shots:
+        movem.l d0,-(sp)
+        moveq   #0,d0
+        move.b  opts+OPT_SHOTS,d0
+        addq.w  #1,d0
+        tst.w   CR_KIND(a2)
+        beq.s   .set
+        add.w   d0,d0
+.set:   move.w  d0,CR_HP(a2)
+        movem.l (sp)+,d0
+        rts
+
+; ── The splinter ────────────────────────────────────────────────────────
+
+; Taken: it hums in your hand, and the listener hears it wherever you are, and comes; if it was dead it gets up
+take_splinter:
+        movem.l d0-d1/a0/a2,-(sp)
+        move.w  #1,splinter
+        move.w  #-1,chase_cell
+        clr.w   knock_t
+        lea     creature_list,a2
+        moveq   #MAX_CREATURES-1,d1
+.each:  tst.w   CR_KIND(a2)
+        beq.s   .next
+        clr.w   CR_HEARD(a2)
+        clr.w   CR_BACK(a2)
+        tst.w   CR_ON(a2)
+        bne.s   .next
+        move.w  #1,CR_ON(a2)
+        bsr     its_shots
+        move.w  #WAKE_T,CR_ASLEEP(a2)
+.next:  lea     CR_SIZE(a2),a2
+        dbf     d1,.each
+        lea     txt_hums(pc),a0
+        move.l  a0,msg
+        move.w  #240,msg_t
+        moveq   #14,d0
+        bsr     sfx
+        movem.l (sp)+,d0-d1/a0/a2
+        rts
+
+; Given back to the ship's heart: the listener forgets you
+put_back:
+        movem.l d0-d1/a0/a2,-(sp)
+        clr.w   splinter
+        move.w  #$7FFF,chase_d
+        clr.w   knock_t
+        tst.w   follow_t                        ; (on its way here: here)
+        beq.s   .here
+        move.w  #1,follow_t
+.here:  lea     creature_list,a2
+        moveq   #MAX_CREATURES-1,d1
+.each:  tst.w   CR_KIND(a2)
+        beq.s   .next
+        clr.w   CR_SAW(a2)
+        clr.w   CR_HEARD(a2)
+.next:  lea     CR_SIZE(a2),a2
+        dbf     d1,.each
+        lea     txt_given(pc),a0
+        move.l  a0,msg
+        move.w  #240,msg_t
+        moveq   #7,d0
+        bsr     sfx
+        movem.l (sp)+,d0-d1/a0/a2
+        rts
+
+; A0 = the listener's map: the way to you from everywhere, through shut doors too, made anew when you are in another cell
+chase_map:
+        movem.l d1/d6,-(sp)
+        bsr     your_cell
+        cmp.w   chase_cell,d1
+        beq.s   .done
+        move.w  d1,chase_cell
+        move.w  #400,d6
+        move.b  #1,flood_doors
+        bsr     flood
+        clr.b   flood_doors
+.done:  movem.l (sp)+,d1/d6
+        rts
+
+; A2 = the listener, D2, D3 = the middle of the cell it goes to next → Z clear if that is a shut door and it stands at it:
+; it knocks, three times, and opens it
+knock:  movem.l d0-d4/a0,-(sp)
+        move.l  d2,d0
+        move.l  d3,d1
+        bsr     cell_of                         ; D2: the cell
+        lea     grid,a0
+        cmp.b   #WALL+2,(a0,d2.w)
+        bne     .open
+        sub.l   CR_X(a2),d0
+        bpl.s   .ax
+        neg.l   d0
+.ax:    sub.l   CR_Y(a2),d1
+        bpl.s   .ay
+        neg.l   d1
+.ay:    cmp.l   d1,d0
+        bhs.s   .longer
+        move.l  d1,d0
+.longer:
+        cmp.l   #14<<8,d0
+        bhi.s   .on
+        move.w  knock_t,d1
+        addq.w  #1,knock_t
+        tst.w   d1
+        bne.s   .again
+        lea     txt_letin(pc),a0
+        move.l  a0,msg
+        move.w  #KNOCK_T,msg_t
+        bra.s   .thud
+.again: cmp.w   #KNOCK_T/3,d1
+        beq.s   .thud
+        cmp.w   #(KNOCK_T/3)*2,d1
+        beq.s   .thud
+        cmp.w   #KNOCK_T,d1
+        blo.s   .stand
+        clr.w   knock_t
+        move.w  d2,d0
+        bsr     open_door
+        bra.s   .stand
+.thud:  moveq   #20,d0                          ; heard from the side it is on
+        bsr     sfx
+        move.l  CR_X(a2),d0
+        sub.l   px,d0
+        asr.l   #8,d0
+        bsr     pan_of
+        move.l  d0,AUD+(30*AUD_VOICE)+AUD_PAN
+.stand: movem.l (sp)+,d0-d4/a0
+        andi.b  #$FB,ccr
+        rts
+.open:  clr.w   knock_t
+.on:    movem.l (sp)+,d0-d4/a0
+        ori.b   #4,ccr
         rts
 
 ; → D1 = your cell (in the grid)
@@ -964,9 +1221,13 @@ flood:  movem.l d0-d5/a0-a2,-(sp)
         bra.s   .take
 .done:  movem.l (sp)+,d0-d5/a0-a2
         rts
-.visit: cmp.b   #FT_SOLID,(a1,d5.w)             ; a wall, or furniture: no way through
-        bhs.s   .skip
-        cmp.w   #$FFFF,(a0,d5.w*2)
+.visit: cmp.b   #FT_SOLID,(a1,d5.w)             ; a wall, or furniture: no way through …
+        blo.s   .free
+        tst.b   flood_doors                     ; (… but a shut door, for the listener after the splinter)
+        beq.s   .skip
+        cmp.b   #WALL+2,(a1,d5.w)
+        bne.s   .skip
+.free:  cmp.w   #$FFFF,(a0,d5.w*2)
         bne.s   .skip
         move.w  d4,(a0,d5.w*2)
         move.w  d5,(a2,d3.w*2)
@@ -991,6 +1252,11 @@ lure:   movem.l d0-d7/a0-a3,-(sp)
         move.w  d1,d5
         tst.w   lured
         beq.s   .ears
+        tst.w   splinter                        ; (with that to listen to, only what smashes takes it from you)
+        beq.s   .listens
+        tst.w   calls
+        beq     .done
+.listens:
         moveq   #0,d0                           ; the operator's ears: as they come, sharp, dull, deaf
         move.b  opts+OPT_EARS,d0
         subq.w  #1,d0
@@ -1013,7 +1279,7 @@ lure:   movem.l d0-d7/a0-a3,-(sp)
 .notone:
         lea     CR_SIZE(a2),a2
         dbf     d7,.any
-        bra.s   .done
+        bra     .done
 .one:   move.w  d5,d1
         lea     sound,a0                        ; how the sound spreads
         bsr     flood
@@ -1040,7 +1306,12 @@ lure:   movem.l d0-d7/a0-a3,-(sp)
         tst.w   lured
         bne.s   .long
         add.w   #DRINK_T-HEARD_T,d0
-.long:
+.long:  tst.w   splinter                        ; (and not for long)
+        beq.s   .waits
+        tst.w   lured
+        beq.s   .waits
+        sub.w   #(HEARD_T*2)/3,d0
+.waits:
         move.w  d0,CR_HEARD(a2)
         move.l  a0,a1                           ; the way there its own
         bsr     its_ears
@@ -2599,7 +2870,22 @@ you:    movem.l d0-d5/a0,-(sp)
         bsr     noise
         bra.s   .act
 .still: move.w  #4,step_t
-.act:   move.w  pdir,d0                         ; the first place to hide in you stand at: said
+.act:   tst.w   splinter                        ; the ship's heart, the splinter in your hand: said once
+        beq.s   .nocore
+        tst.w   put_told
+        bne.s   .nocore
+        move.w  pdir,d0
+        moveq   #14,d2
+        bsr     cell_ahead
+        lea     grid,a0
+        cmp.b   #FT_CORE,(a0,d0.w)
+        bne.s   .nocore
+        move.w  #1,put_told
+        lea     txt_give(pc),a0
+        move.l  a0,msg
+        move.w  #240,msg_t
+.nocore:
+        move.w  pdir,d0                         ; the first place to hide in you stand at: said
         tst.w   hide_told
         bne.s   .told
         moveq   #14,d2
@@ -2636,7 +2922,14 @@ use_ahead:
         bne.s   .hide
         bsr     close_door
         bra.s   .used
-.hide:  bsr     hides
+.hide:  cmp.b   #FT_CORE,(a0,d0.w)
+        bne.s   .nocore
+        tst.w   splinter
+        beq.s   .none
+        bsr     put_back
+        bra.s   .used
+.nocore:
+        bsr     hides
         bne.s   .none
         bsr     go_in
 .used:  movem.l (sp)+,d0/d2/a0
@@ -2689,7 +2982,10 @@ go_in:  movem.l d0-d3/a0-a2,-(sp)
         tst.w   d3
         beq.s   .say
         lea     txt_saw(pc),a1
-.say:   move.l  a1,msg
+.say:   tst.w   splinter                        ; (no use with that)
+        beq.s   .told
+        lea     txt_hums(pc),a1
+.told:   move.l  a1,msg
         move.w  #150,msg_t
         bsr.s   hide_sound
         movem.l (sp)+,d0-d3/a0-a2
@@ -2926,7 +3222,17 @@ torch:  movem.l d0/a0,-(sp)
         move.b  (a0,d0.w),d0
         move.w  d0,drain_t
         subq.w  #1,battery
-.low:   cmp.w   #LOW,battery
+.low:   tst.w   splinter                        ; the listener near, after the splinter: the light shivers
+        beq.s   .steady
+        cmp.w   #7,chase_d
+        bhs.s   .steady
+        bsr     random
+        and.w   #7,d0
+        bne.s   .steady
+        move.w  #1,flicker
+        bra.s   .done
+.steady:
+        cmp.w   #LOW,battery
         bhs.s   .done
         bsr     random                          ; the lower, the more often a flicker
         and.w   #$FF,d0
@@ -3085,8 +3391,18 @@ shoot:  movem.l d0-d7/a0-a3,-(sp)
         beq     .done
         clr.w   CR_HEARD(a2)                    ; (one that drank does no longer)
         subq.w  #1,CR_HP(a2)                    ; hit
-        bgt.s   .hurt
-        clr.w   CR_ON(a2)                       ; dead: its blood where it was
+        bgt     .hurt
+        tst.w   CR_KIND(a2)
+        beq.s   .dies
+        tst.w   splinter
+        beq.s   .dies
+        move.w  #DOWN_T,CR_ASLEEP(a2)           ; (the listener, after the splinter: down, and up again)
+        move.w  #2,CR_HP(a2)
+        bsr     splat
+        moveq   #12,d0
+        bsr     sfx
+        bra     .done
+.dies:  clr.w   CR_ON(a2)                       ; dead: its blood where it was
         bsr     splat
         moveq   #13,d0
         bsr     sfx
@@ -3156,16 +3472,20 @@ break_tank:
         bsr     sfx
         moveq   #19,d0
         bsr     sfx
+        move.w  #1,calls
         moveq   #TANK_NOISE,d0
         move.w  d7,d1
         bsr     noise_at
+        clr.w   calls
         moveq   #DRINK,d0
         bsr     drink_at
         lea     creature_list,a2                ; a place for one more
         moveq   #MAX_CREATURES-1,d2
 .slot:  tst.w   CR_ON(a2)
+        bne.s   .taken
+        tst.w   CR_KIND(a2)                     ; (the listener's is kept: it may get up)
         beq.s   .free
-        lea     CR_SIZE(a2),a2
+.taken: lea     CR_SIZE(a2),a2
         dbf     d2,.slot
         bra     .done
 .free:  lea     .steps(pc),a1                   ; on the floor beside the tank
@@ -3215,9 +3535,9 @@ ship_hum:
         movem.l d0-d3,-(sp)
         moveq   #0,d3                           ; D3: how loud, percent
         cmp.w   #ST_PLAY,state
-        bne.s   .set
+        bne     .vol
         tst.b   opts+OPT_HUM
-        beq.s   .set
+        beq     .vol
         move.w  core_cell,d0
         beq.s   .set                            ; (not on this floor)
         moveq   #0,d1
@@ -3249,7 +3569,12 @@ ship_hum:
         bpl.s   .near
         moveq   #0,d3
 .near:  lsr.l   #3,d3
-.set:   swap    d3
+.set:   tst.w   splinter                        ; (the splinter hums in your hand)
+        beq.s   .vol
+        cmp.w   #14,d3
+        bhs.s   .vol
+        moveq   #14,d3
+.vol:   swap    d3
         clr.w   d3
         move.l  d3,AUD+(V_SHIP*AUD_VOICE)+AUD_VOLUME
         movem.l (sp)+,d0-d3
@@ -3339,8 +3664,10 @@ throw:  movem.l d0-d5/a0-a2,-(sp)
         move.l  bottle_y,d1
         bsr     cell_of
         move.w  d2,d1
+        move.w  #1,calls
         moveq   #BOTTLE_NOISE,d0
         bsr     noise_at
+        clr.w   calls
 .done:  movem.l (sp)+,d0-d5/a0-a2
         rts
 
@@ -3488,6 +3815,7 @@ drains: dc.b    0,DRAIN*2,DRAIN,DRAIN/2         ; frames a thousandth of the bat
 creatures:
         movem.l d0-d7/a0-a3,-(sp)
         bsr     ship_hum
+        bsr     come_after
         bsr     build_flow
         lea     creature_list,a2
         moveq   #MAX_CREATURES-1,d7
@@ -3507,13 +3835,13 @@ creatures:
         beq.s   .awake
         subq.w  #1,CR_ASLEEP(a2)
         bne     .next
-        moveq   #0,d0
-        move.b  opts+OPT_SHOTS,d0
-        addq.w  #1,d0
-        move.w  d0,CR_HP(a2)
+        bsr     its_shots
         move.w  #1,CR_SEEN(a2)
         moveq   #5,d0
-        bsr     sfx
+        tst.w   CR_KIND(a2)
+        beq.s   .cries
+        moveq   #14,d0
+.cries: bsr     sfx
         bra     .next
 .awake: tst.w   CR_KIND(a2)                     ; (the listener: the light does not hold it)
         bne.s   .dark
@@ -3548,7 +3876,9 @@ creatures:
         tst.w   CR_HEARD(a2)                    ; the listener: to what it heard, by its own map of the way; the
         beq.s   .unlured                        ; others so to a tank that leaks
         subq.w  #1,CR_HEARD(a2)
-        bsr     its_ears
+        bne.s   .hears
+        move.w  #-1,chase_cell                  ; (then after you again)
+.hears: bsr     its_ears
         move.l  a3,a0
         move.w  (a0,d1.w*2),d0
         beq     .touch                          ; there: it stands and listens
@@ -3566,8 +3896,31 @@ creatures:
         bra     .towards
 .unlured:
         tst.w   CR_KIND(a2)
-        bne     .wander
+        beq     .sees
+        tst.w   splinter                        ; the listener: after the splinter in your hand, hidden or not
+        beq     .wander
+        cmp.b   #3,opts+OPT_EARS                ; (deaf: the operator's)
+        beq     .wander
+        move.w  #1,CR_SAW(a2)
+        bsr     its_ears
+        move.l  a3,a0
+        bsr     chase_map
         move.w  (a0,d1.w*2),d0
+        move.w  d0,chase_d
+        cmp.w   #$FFFF,d0
+        beq     .wander
+        move.w  #LS_CHASE,d6
+        bsr     pace
+        tst.w   d0
+        bne.s   .after
+        move.l  px,d2
+        move.l  py,d3
+        bra     .towards
+.after: bsr     downhill
+        bsr     knock
+        bne     .touch
+        bra     .towards
+.sees:  move.w  (a0,d1.w*2),d0
         cmp.w   hunt_cells,d0
         bhs.s   .wander
         tst.w   hidden                          ; hidden: one that did not see where goes about there, and waits, then
@@ -3681,6 +4034,12 @@ creatures:
         move.w  #HURT_T,hurt_t
         move.w  #1,CR_BACK(a2)
         move.w  #150,CR_T(a2)
+        tst.w   CR_KIND(a2)                     ; (the listener after the splinter: not for long)
+        beq.s   .backs
+        tst.w   splinter
+        beq.s   .backs
+        move.w  #55,CR_T(a2)
+.backs:
         moveq   #4,d0
         bsr     sfx
         move.w  #24,flash_t
@@ -3845,8 +4204,7 @@ things: movem.l d0-d3/a0-a1,-(sp)
         move.w  d2,log_now
         cmp.w   #LOGS,d2
         bne.s   .log
-        moveq   #SHIP_NOISE,d0                  ; (the splinter: the ship cries out, and the listener hears it)
-        bsr     noise
+        bsr     take_splinter
 .log:
         moveq   #3,d0
         bsr     sfx
@@ -4590,7 +4948,14 @@ end_text:
         lea     txt_logs(pc),a0
         bsr     copy
         clr.b   (a1)
+        tst.w   splinter                        ; with the splinter you do not go alone
+        bne.s   .hums
         lea     txt_end(pc),a0
+        cmp.w   #LOGS,d0
+        blo.s   .some
+        lea     txt_end_free(pc),a0
+        bra.s   .some
+.hums:  lea     txt_end_hum(pc),a0
         cmp.w   #LOGS,d0
         blo.s   .some
         lea     txt_end_all(pc),a0
@@ -5323,7 +5688,7 @@ ambience:
 
 ; D0 = which: 0 a footstep, 1 a heartbeat, 2 the torch's click, 3 a thing taken, 4 hurt, 5 a creature seen near,
 ; 6 locked, 7 out, 8 a door opening, 9 a door shut, 10 a shot, 11 empty, 12 a creature hit, 13 a creature dead,
-; 14 the listener's growl, 15 a bottle thrown, 16 a bottle smashed, 17 its ring, 18 a bunk's blankets, 19 a tank's liquid
+; 14 the listener's growl, 15 a bottle thrown, 16 a bottle smashed, 17 its ring, 18 a bunk's blankets, 19 a tank's liquid, 20 a knock
 sfx:    movem.l d0-d1/a0-a2,-(sp)
         mulu.w  #SFX_SIZE,d0
         lea     sfx_table(pc),a2
@@ -5438,6 +5803,9 @@ sfx_table:
         dc.w    28,WAVE_NOISE
         dc.l    72<<16,-$9000,58<<16,900<<16
         dc.w    44,0                            ; a tank's liquid
+        dc.w    30,WAVE_NOISE
+        dc.l    34<<16,-$C000,90<<16,150<<16
+        dc.w    7,0                             ; a knock, a heavy foot on the stairs
 
 ; ════════════════════════════════════════════════════════════════════════
 ; The bunker, a map a floor: change them and build (the letters are in the header). A < must have a > at the same
@@ -5445,11 +5813,11 @@ sfx_table:
 ; ════════════════════════════════════════════════════════════════════════
 
 map_level3:     dc.b    "########################################",0
-                dc.b    "#:::HHHHHHH::W###,A,,,,,,,,,,##,,,,,,,,#",0
-                dc.b    "#B:HHiiiiiHH::###,,==,==,==,O##,,,,,,<,#",0
+                dc.b    "#B:::::::::::W###,A,,,,,,,,,,##,,,,,,,,#",0
+                dc.b    "#:::HHHHHiHH::###,,==,==,==,O##,,,,,,<,#",0
                 dc.b    "#:HHiiiiiiiHH:###,,==,==,==,,##,,,,,,,,#",0
                 dc.b    "#:HiiiiQiiiiH:###,,==,==,==,,##,,,,,,,,#",0
-                dc.b    "#:HHii0iiiMHH:###,O,,,,B,,,M,##,,7,,,,,#",0
+                dc.b    "#:Hiii0iiiMiH:###,O,,,,B,,,M,##,,7,,,,,#",0
                 dc.b    "#::HHiiiiiHH::###,,==,==,==,,##,,,,,,,W#",0
                 dc.b    "#:::HHiiHHH:::###,,==,==,==,O#####::####",0
                 dc.b    "#:::::::::::::###,,==,==,==,,#####::####",0
@@ -5547,8 +5915,16 @@ txt_logs:       dc.b    " logs read",0
 txt_turn:       dc.b    " found - Left/Right - E or A closes",0
 txt_end:        dc.b    "The hill is green, and you do not know why",0
                 dc.b    "that makes you want to cry.",0
-txt_end_all:    dc.b    "The hill is green. You were never the last one.",0
-                dc.b    "In the tunnel behind you, something hums.",0
+txt_end_free:   dc.b    "The hill is green. You were never the last one.",0
+                dc.b    "Behind you the tunnel is silent.",0
+txt_end_hum:    dc.b    "The hill is green. It hums in your hand,",0
+                dc.b    "and in the tunnel something hums back.",0
+txt_end_all:    dc.b    "You were never the last one. Nor is he, now.",0
+                dc.b    "In the tunnel behind you, Tomas says thank you.",0
+txt_hums:       dc.b    "It hums. He hears it wherever you are.",0
+txt_give:       dc.b    "E or A: give it back",0
+txt_given:      dc.b    "The heart takes it back. He has lost you.",0
+txt_letin:      dc.b    '"Let me in."',0
 txt_hide:       dc.b    "E or A: hide",0
 txt_hidden:     dc.b    "Hidden. E or A: come out",0
 txt_saw:        dc.b    "It saw you.",0
@@ -5774,7 +6150,7 @@ svc_items:
         dc.l    sn_yesno
         dc.l    sl_sound
         dc.b    OPT_SOUND,MK_NUMBER
-        dc.w    20,0,1
+        dc.w    21,0,1
         dc.l    0
         dc.l    sl_factory
         dc.b    -1,MK_ACTION
@@ -5909,6 +6285,16 @@ bottle_dx:      ds.l    1                       ; … and its way a frame
 bottle_dy:      ds.l    1
 gush_x:         ds.l    1                       ; where a tank runs out (1/256 pixels)
 gush_y:         ds.l    1
+splinter:       ds.w    1                       ; 1: the ship's splinter in your hand
+chase_cell:     ds.w    1                       ; the cell the listener's way is to
+chase_d:        ds.w    1                       ; how far it is from you, cells
+knock_t:        ds.w    1                       ; frames it has knocked
+follow_t:       ds.w    1                       ; frames until it comes by the stairs …
+follow_cell:    ds.w    1                       ; … in this cell
+calls:          ds.w    1                       ; 1: this noise takes it from the splinter
+put_told:       ds.w    1                       ; 1: you know you can give it back
+flood_doors:    ds.b    1                       ; 1: flood goes through shut doors
+        even
 lured:          ds.w    1                       ; whom a noise or a smell draws: the listener (1) or the others (0)
 core_cell:      ds.w    1                       ; the ship's heart's cell on this floor, 0 none
 ship_told:      ds.w    1                       ; 1: you have been in the ship
