@@ -62,6 +62,7 @@ public class AssemblerTests
     [InlineData("neondrive")]
     [InlineData("grandslide")]
     [InlineData("darkcorners")]
+    [InlineData("echovalley")]
     [InlineData("printer")]
     public void Examples_are_byte_for_byte_the_programs_rmac_builds(string name)
     {
