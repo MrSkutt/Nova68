@@ -15,6 +15,7 @@
     apps/monitor_icon.bin    the activity monitor's
     apps/find_icon.bin       Find's
     apps/mixer_icon.bin      the mixer's
+    apps/controllers_icon.bin  Controllers' (its other pictures: make_controller.cs)
     apps/help_icon.bin       Help's
     apps/browser_icon.bin    the browser's
     apps/irc_icon.bin        IRC's
@@ -427,6 +428,19 @@ def icon_mixer():
             y = 24 - j * 2
             c = ('red' if j == 7 else 'sun' if j >= 5 else 'led') if j < lit else 'metal4'
             p.put(x + 5, y, c)
+    return p.outline()
+
+def icon_controllers():
+    """Controllers, an app: a light game controller with its four coloured buttons, its d-pad and a stick."""
+    p = Pic(32, 32)
+    p.rrect(5, 5, 6, 5, 2, 'metal4'); p.rrect(21, 5, 6, 5, 2, 'metal4')      # the bumpers
+    p.poly([(7, 8), (25, 8), (29, 14), (31, 26), (28, 28), (22, 21), (10, 21), (4, 28), (1, 26), (3, 14)], 'metal1')
+    p.poly([(7, 8), (25, 8), (27, 11), (5, 11)], 'metal0')
+    p.disc(3.5, 26, 2.6, 'metal2'); p.disc(28.5, 26, 2.6, 'metal2')
+    p.disc(10, 13.5, 3.1, 'ol'); p.disc(10, 13, 2, 'metal4')                  # a stick
+    p.rect(12, 17, 5, 1, 'ol'); p.rect(14, 15, 1, 5, 'ol')                    # the d-pad
+    for x, y, c in ((22, 10, 'sun'), (22, 16, 'led'), (19, 13, 'fold2'), (25, 13, 'red')): p.rect(x, y, 2, 2, c)
+    p.put(16, 11, 'ol'); p.put(15, 11, 'ol')
     return p.outline()
 
 def icon_sfx():
@@ -1111,6 +1125,7 @@ open(os.path.join('apps', 'paint_icon.bin'), 'wb').write(icon_paint().flat())
 open(os.path.join('apps', 'monitor_icon.bin'), 'wb').write(icon_monitor().flat())
 open(os.path.join('apps', 'find_icon.bin'), 'wb').write(icon_find().flat())
 open(os.path.join('apps', 'mixer_icon.bin'), 'wb').write(icon_mixer().flat())
+open(os.path.join('apps', 'controllers_icon.bin'), 'wb').write(icon_controllers().flat())
 open(os.path.join('apps', 'help_icon.bin'), 'wb').write(icon_help().flat())
 open(os.path.join('apps', 'browser_icon.bin'), 'wb').write(icon_browser().flat())
 open(os.path.join('apps', 'irc_icon.bin'), 'wb').write(icon_irc().flat())

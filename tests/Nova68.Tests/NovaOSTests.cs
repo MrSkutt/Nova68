@@ -2823,6 +2823,81 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void Controllers_shows_what_is_held_ticks_off_what_works_and_tells_of_a_stick_that_stays_off_its_middle()
+    {
+        var dir = DriveWith("readme.txt", "x"u8.ToArray());
+        File.Copy(Path.Combine(Root(), "HD", "system", "apps", "controllers.app"), Path.Combine(dir, "controllers.app"));
+        try
+        {
+            using var m = Boot(dir, "controllers.app", frames: 120);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            var app = Nova68.Assembler.M68kAssembler.AssembleFile(Path.Combine(Root(), "HD", "system", "apps", "controllers.s"), new Nova68.Assembler.AssemblerOptions { IncludePaths = { Path.Combine(Root(), "sdk") } });
+            Assert.True(app.Success, string.Join("\n", app.Errors));
+            Assert.Equal(File.ReadAllBytes(Path.Combine(dir, "controllers.app")), app.Output);        // (built from what it is here)
+            var sym = NovaSymbols.Value;
+            int Field(uint w, string f) => (short)m.Bus.Read16(w + (uint)sym[f]);
+            var (top, left) = (0, 0);
+            for (var i = 0u; i < (uint)sym["MAX_WIN"]; i++)
+            {
+                var w = 0x100000 + (uint)sym["wins"] + i * (uint)sym["W_SIZE"];
+                if (Field(w, "W_FLAGS") != 0 && Field(w, "W_KIND") == sym["KIND_APP"])
+                    (top, left) = (Field(w, "W_Y") + (int)sym["TITLE_H"], Field(w, "W_X") + 1);
+            }
+            int V(string name) => (int)app.Symbols[name];
+            uint At(int x, int y) => Pixel(m, left + x, top + y);
+            uint Pic(int x, int y) => At(V("PIC_X") + x, V("PIC_Y") + y);
+            void Click(int x, int y)
+            {
+                m.Input.MouseMove(left + x, top + y); Frames(8);
+                m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(8);
+            }
+            void Held(int pad, ushort buttons = 0, short lx = 0, short ly = 0, short rx = 0, short ry = 0, short lt = 0, short rt = 0) { m.Input.SetPad(pad, true, buttons, lx, ly, rx, ry, lt, rt); Frames(5); }
+            int V2(int x, int y) { var c = At(x, y); return (int)(c >> 8 & 255); }
+
+            // the second is there and the first is not: it is the one shown, with a light in its segment
+            Held(1);
+            const uint Lamp = 0x34C759;
+            Assert.Equal(Lamp, At(10 + 44 + 34 + 2, 7 + 7 + 2));
+            Assert.NotEqual(Lamp, At(10 + 34 + 2, 7 + 7 + 2));
+            var dark = Pic(231 - 6, 72);
+            Held(1, Nova68.Core.InputDevice.PadB);
+            var lit = Pic(231 - 6, 72);
+            Assert.True((lit >> 16 & 255) > 180 && (lit & 255) < 120 && lit != dark, $"B lit red: {lit:X6}, was {dark:X6}");
+            Held(1);
+            Assert.Equal(dark, Pic(231 - 6, 72));                         // let go: dark again, with a tick
+            var tick = Pic(236, 81);
+            Assert.True((tick >> 8 & 255) > (tick >> 16 & 255) + 60, $"a green tick: {tick:X6}");
+
+            Held(1, lt: 16384);                                           // half pulled: half its bar
+            Assert.True(V2(10 + 6, V("BAR_Y") + 50) > 150 && V2(10 + 6, V("BAR_Y") + 10) < 100);
+            Held(1, lx: 32767, ly: 0);                                    // the stick to the right: its cap moves, that way is green
+            Assert.Equal(Lamp, At(10 + 54, V("PLOT_Y") + 28));
+            Assert.NotEqual(Lamp, At(10 + 1, V("PLOT_Y") + 28));
+
+            // all of it, one by one, and round with both sticks: it says so
+            for (var b = 0; b < 14; b++) { Held(1, (ushort)(1 << b)); Held(1); }
+            Held(1, lt: 32767); Held(1, rt: 32767);
+            for (var a = 0; a <= 32; a++) { short x = (short)(32700 * Math.Cos(a * Math.PI / 16)), y = (short)(32700 * Math.Sin(a * Math.PI / 16)); Held(1, 0, x, y, x, y); }
+            Held(1);
+            bool Words(uint colour, int y) => Enumerable.Range(10, 200).Any(x => Enumerable.Range(y, 10).Any(j => At(x, j) == colour));
+            const uint Well = 0x208C3C, Wrong = 0xC43A34;
+            Assert.True(Words(Well, V("FOOT_Y") + 20), "Everything works.");
+            Held(1, lx: 6000); Frames(150);                               // let go, but not back in the middle
+            Assert.True(Words(Wrong, V("FOOT_Y") + 20), "the left stick does not come back");
+            Held(1);
+            Assert.False(Words(Wrong, V("FOOT_Y") + 20));
+
+            Click(452 - 40, 17);                                          // Start Over
+            Assert.False(Words(Well, V("FOOT_Y") + 20));
+            Click(10 + 6, V("KEYS_Y") + 6);                               // the keyboard plays controller 1: off, and back when the window closes
+            Assert.Equal(0u, m.Bus.Read16(0xFF04000A) & 1u);
+            m.Input.SetPad(1, false); Frames(10);
+            Assert.True(m.Bus.Read32(0xFF000018) > 0);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void The_mixer_shows_each_strips_level_on_its_LEDs_and_its_faders_and_buttons_set_the_chips_mixer()
     {
         var dir = DriveWith("readme.txt", "x"u8.ToArray());

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- "Christmas" (`HD/examples/asm/christmas`, and *Apps → Demos* in NovaOS): greetings to your friends, written by the snow over a red cottage in 24-bit colour, from a text file (`greetings.txt`, or your own `my-greetings.txt` beside it, a line each, å, ä and ö too; a long line becomes two). Its lights go by the song's beats, the picture, the letters and the sprites are made by C# scripts with Skia and the medley of four old tunes by `make_song.py`.
+- `tools/record.cs`: records a program as an MP4 with its sound, without a window and faster than it runs, fading out at the end: `dotnet run tools/record.cs HD/examples/asm/christmas/christmas.n68 90 "God Jul.mp4"`.
+- NovaOS's app *Controllers* (*Apps → System*): tries the game controllers. The one chosen is drawn with its buttons lit as they are held, its sticks and triggers moving; what works is ticked off, each stick shows where it has been and the ways to its edge it has reached, and one that does not come back to the middle is told of.
+
 ## 0.12.0 (preview)
 
 A horror game and a demo. Dark Corners, seen from above in assembler: a bunker in the dark under a mountain, thirty years after the sky burned, its walls rising round you in 3D, with creatures that move only where your torch is not, a blind one that listens, bottles to throw and places to hide, ten logs that tell what happened there, a map that draws itself and four ends. Echo Valley, a demo led by its music, 60 frames a second: a flight along a river, a cave with gates shaped by the sound, a city at night whose windows the notes light, and drops of metal melting together over the sea. A program can now ask what the song has just done, in assembler and in Basic (ROM 0.18), so a picture goes with its music with nothing timed by hand. Fixed: a frame lost every other bar in programs that play music, controllers the web version did not see (it has a panel now that shows them live), and backslashes in the assembler's strings.
