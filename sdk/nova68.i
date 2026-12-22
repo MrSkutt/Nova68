@@ -120,6 +120,12 @@ ROM_FONTTEXT    equ     62              ; A0 = UTF-8, A1 = a font (.n68f), D1 = 
 ROM_FONTTEXTW   equ     63              ; A0 = UTF-8, A1 = a font, D1 = style → D0 = its width
 ROM_CONSOLEFONT equ     64              ; A0 = an 8 × 8 font (.n68f) for PRINT and the console, or 0 the ROM's
                                         ;   → D0 = 0, −1 if it is not 8 × 8
+ROM_MUSICSYNC   equ     65              ; what the song has just done, for a picture that goes with it. D1 = 0: its
+                                        ;   markers (the effect Sxx), 1–255: the notes of that instrument, SYNC_PAD
+                                        ;   + 1–16: those of a drum kit's pad → D0 = how many so far (upper word: a
+                                        ;   new one when it has changed), the last marker's xx, or the last note << 8
+                                        ;   | its volume 0–64 (lower word)
+SYNC_PAD        equ     $100
 
 ; A form (.form): a window's controls, as the form designer lays them out (ROM_FORMDRAW)
 FORM_MAGIC      equ     0               ; L  "NFRM"

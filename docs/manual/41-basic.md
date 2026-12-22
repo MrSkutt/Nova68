@@ -73,7 +73,7 @@ PRINT Fact(10)
 | Numbers | `ABS INT SGN SQR SIN COS TAN ATN EXP LOG LOG10 LOG2 MIN MAX RND PI INC DEC` (angles in degrees) |
 | Texts | `LEN LEFT$ RIGHT$ MID$ INSTR FIND FINDLAST UPPER$ LOWER$ TRIM$ SPACE$ STRING$ REPEAT$ REPLACE$ WORD$ CHR$ ASC STR$ VAL HEX` |
 | Keyboard | `INKEY$`: the character typed, or `""` |
-| Time and music | `MILLIS()` (also `TICKS`, `TIMER`), `TRACKPLAYING()`, `TRACKPOS()`, `TRACKROW()` |
+| Time and music | `MILLIS()` (also `TICKS`, `TIMER`), `TRACKPLAYING()`, `TRACKPOS()`, `TRACKROW()`; for a picture that goes with the music `TRACKHIT(n)` (1 if the song has struck instrument n since it was last asked), `TRACKPAD(n)` (the same for pad 1–16 of a drum kit) and `TRACKSYNC()` (the xx of the marker `Sxx` it has passed since, or −1): `IF TRACKPAD(1) THEN Flash = 255` |
 | Memory | `PEEK DEEK LEEK` |
 
 ### Assembler inside Basic

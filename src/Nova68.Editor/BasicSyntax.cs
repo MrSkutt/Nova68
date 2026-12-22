@@ -25,7 +25,7 @@ public static class BasicSyntax
     {
         "ABS", "INT", "SGN", "SQR", "SIN", "COS", "TAN", "ATN", "EXP", "LOG", "LOG10", "LOG2", "MIN", "MAX", "RND", "LEN",
         "ASC", "VAL", "INSTR", "FIND", "FINDLAST", "PEEK", "DEEK", "LEEK", "MILLIS", "TICKS", "TIMER", "TRACKPLAYING",
-        "TRACKPOS", "TRACKROW", "PI", "LEFT$", "RIGHT$", "MID$", "CHR$", "STR$", "HEX$", "HEX", "UPPER$", "LOWER$",
+        "TRACKPOS", "TRACKROW", "TRACKSYNC", "TRACKHIT", "TRACKPAD", "PI", "LEFT$", "RIGHT$", "MID$", "CHR$", "STR$", "HEX$", "HEX", "UPPER$", "LOWER$",
         "SPACE$", "STRING$", "TRIM$", "REPEAT$", "REPLACE$", "WORD$", "INKEY$", "POINT", "HITBOX", "HIT", "HITCIRCLE", "HITGROUP", "HITBOXGROUP", "HITCIRCLEGROUP", "SPRITE#",
         "KEYSTATE", "JOYSTATE", "JOYAXIS", "MOUSEX", "MOUSEY", "MOUSEKEY", "MOUSEWHEEL", "EOF", "LOC", "ERR$", "ERL",
     };

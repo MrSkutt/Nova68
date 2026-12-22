@@ -12,7 +12,7 @@
 ;
 ; Not yet: EFx (invert loop) and the GHOST mode's Q.
 
-; --- The player's RAM ($1000–$20FF) ------------------------------------------
+; --- The player's RAM ($1000–$253F) ------------------------------------------
 
 MUS             equ     $1000
 m_song          equ     MUS+$00         ; L  address of the song
@@ -56,7 +56,12 @@ m_fxnow         equ     MUS+$51         ; B  effects to apply at the next tick (
 m_fxcell        equ     MUS+$58         ; 8 bytes: the cell an effect applied now is read from
 m_fxnew         equ     MUS+$60         ; 32 W: a channel's effect (high byte) and parameter to apply, 0 = none
 
+m_sync          equ     MUS+$A0         ; L  the song's markers (Sxx): how many so far (W), the last one's value (W)
+
 MUS_CH          equ     MUS+$100        ; 32 channels of CH_SIZE bytes
+MUS_HITS        equ     MUS+$1100       ; 256 L, an instrument each: how many notes of it so far (W), the last one's
+                                        ;    note and volume (B, B); then 16 L, the same for a drum kit's pads
+MUS_HITS_N      equ     256+16
 CH_SIZE         equ     128
 
 ; A channel (TrackChannel in AMOS Like Basic)
@@ -132,6 +137,7 @@ I_TABLE         equ     $20             ; L
 I_VOLENV        equ     $24             ; L
 I_PANENV        equ     $28             ; L
 I_CHOKE         equ     $2C             ; W  the choke group, 0 = none
+I_PAD           equ     $2E             ; W  a drum kit's sound: its pad, 1–16, 0 = none
 CHOKE_MS        equ     6               ; how fast a note choked dies away
 I_REGS          equ     $40             ; 40 × L for the voice registers $10–$AC
 I_SIZE          equ     256
@@ -219,6 +225,11 @@ music_play:
         cmp.w   #AUD_VOICES,d7
         blo.s   .chan
 
+        lea     MUS_HITS,a0                     ; nothing struck yet, no marker passed
+        move.w  #MUS_HITS_N-1,d0
+.nohit: clr.l   (a0)+
+        dbf     d0,.nohit
+        clr.l   (m_sync).w
         move.w  #64,(m_global).w
         clr.b   (m_led).w
         clr.b   (m_refresh).w
@@ -777,7 +788,12 @@ row_effect:
         moveq   #15,d3
         and.w   d1,d3                   ; y
 
-        cmp.b   #'3',d0
+        cmp.b   #'S',d0                 ; a marker for the program (MusicSync): nothing is heard
+        bne.s   .nots
+        addq.w  #1,(m_sync).w
+        move.w  d1,(m_sync+2).w
+        rts
+.nots:  cmp.b   #'3',d0
         bne.s   .not3
         tst.w   d1
         beq     .done
@@ -1354,6 +1370,7 @@ trigger:
         exg     d0,d1
         move.l  a2,CH_INST(a5)
 .hasinst:
+        bsr     struck
         st      CH_ACTIVE(a5)
         fmove.w d0,fp0
         fmove.d fp0,CH_NOTE(a5)
@@ -1377,6 +1394,51 @@ trigger:
         bsr     choke
         bsr     set_voice
         move.l  #CMD_KEYON,AUD_CMD(a4)
+        rts
+
+; A note struck (D0), for the programs that go with the music (MusicSync): one more of its instrument, and of its pad if
+; it is a drum kit's sound.
+struck: movem.l d0-d1/a0-a1,-(sp)
+        lsl.w   #8,d0                   ; the note and its volume
+        move.b  CH_VOL+1(a5),d0
+        lea     MUS_HITS,a0
+        moveq   #0,d1
+        move.b  CH_INSTNUM+1(a5),d1
+        lea     (a0,d1.w*4),a1
+        addq.w  #1,(a1)+
+        move.w  d0,(a1)
+        move.l  CH_INST(a5),a1
+        move.w  I_PAD(a1),d1
+        beq.s   .done
+        subq.w  #1,d1
+        and.w   #15,d1
+        lea     256*4(a0),a0            ; (the pads after the instruments)
+        lea     (a0,d1.w*4),a1
+        addq.w  #1,(a1)+
+        move.w  d0,(a1)
+.done:  movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+; D1 = what: 0 the song's markers (Sxx), 1–255 an instrument, $101–$110 a drum kit's pad 1–16 → D0 = how many so far
+; (upper word), and the last marker's value, or the last note and its volume (a byte each); 0 = none yet
+music_sync:
+        movem.l d1/a0,-(sp)
+        lea     (m_sync).w,a0
+        and.l   #$FFFF,d1
+        beq.s   .get
+        moveq   #0,d0
+        cmp.w   #$110,d1
+        bhi.s   .done
+        lea     MUS_HITS,a0
+        cmp.w   #$100,d1
+        blo.s   .hit
+        subq.w  #1,d1                   ; (the pads after the instruments)
+        cmp.w   #$100,d1
+        blo.s   .done
+.hit:   lsl.w   #2,d1
+        add.w   d1,a0
+.get:   move.l  (a0),d0
+.done:  movem.l (sp)+,d1/a0
         rts
 
 ; Choke: a note of an instrument in a choke group cuts the notes of the group's

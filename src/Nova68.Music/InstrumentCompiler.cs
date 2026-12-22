@@ -31,6 +31,7 @@ public sealed class CompiledInstrument
     public double FadeOutMs;
     public int Lfo1SyncRows, Lfo2SyncRows, EchoSyncRows;
     public int Choke;                                   // the choke group, 0 none
+    public int Pad;                                     // a drum kit's sound: its pad, 1–16, 0 none (SongWriter)
     public TableStep[] Table = [];
     public int TableLoop = -1;
     public Envelope? VolumeEnvelope, PanEnvelope;

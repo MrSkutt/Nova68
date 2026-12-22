@@ -29,6 +29,10 @@
 - A secret operator's menu, as Grand Slide's (← → ← → ↑ ↑ ↓ on the title), its settings kept in `darkcorners.cfg`: the creatures' speed (50 – 200 %), the shots that kill one (1 – 5), the bullets at the start and in a box, your lives (1 – 5), the battery (never running down, slow, normal, fast), the torch's reach (60 – 140 %), the darkness (dim, dark, pitch black: the palette's darkest copy made anew), whether the creatures stand still in the light, how near they sense you (6 – 30 cells), the listener's ears (normal, sharp, dull, deaf), the heartbeat and the bunker's hum, invincible, a sound test, and the factory settings.
 - The bunker is ASCII maps in the source, one a floor (`#` concrete, `=` steel, `.` deck plates, `,` tiles, `~` linoleum, `:` rock, `*` blood, `D` a door, `P` you, `K` the card, `0` – `9` the logs, `T` a tank, `t` a broken one, `C` a console, `X` the way out, `B` a battery, `A` a box of bullets, `O` a bottle, `F` the fuse, `E` a fuse box, `W` a locker, `Ss` a bunk, `M` a creature, `L` the listener, `<` and `>` stairs up and down): change them and build. Its graphics and tables are made by `tools/assets/examples/asm/darkcorners/make_assets.py`.
 
+### Pictures in time with the music (ROM 0.18)
+
+- A program can ask what the song playing has just done (`ROM_MUSICSYNC`, 65): how many notes an instrument, or a pad of a drum kit, has been struck so far, and the last one's note and volume, so a kick can shake the picture with nothing written in the song for it; and the markers it has passed, the tracker's new effect `Sxx`, which is not heard. In Basic `TRACKHIT(n)` and `TRACKPAD(n)` (1 if struck since last asked) and `TRACKSYNC()` (a marker passed since, or −1). A kit's sounds have their pads in the `.n68s` ($2E of an instrument).
+
 ### The web version's controllers
 
 - A controller is the machine's first when it is the first one used, whatever number the browser gave it: with another device in the browser's first place, or a controller connected again, a game for one player saw nothing of it. The page says which controller it found (`pads.js`).

@@ -523,6 +523,8 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `ROM_FONTTEXT` | `62` | A0 = UTF-8, A1 = a font (.n68f), D1 = x, D2 = y (its letters' top), D3 = |
 | `ROM_FONTTEXTW` | `63` | A0 = UTF-8, A1 = a font, D1 = style → D0 = its width |
 | `ROM_CONSOLEFONT` | `64` | A0 = an 8 × 8 font (.n68f) for PRINT and the console, or 0 the ROM's |
+| `ROM_MUSICSYNC` | `65` | what the song has just done, for a picture that goes with it. D1 = 0: its |
+| `SYNC_PAD` | `$100` |  |
 | `FORM_MAGIC` | `0` | L  "NFRM" |
 | `FORM_VERSION` | `4` | W  1 |
 | `FORM_W` | `6` | W  its size: the window's contents |

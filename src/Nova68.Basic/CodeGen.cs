@@ -1980,7 +1980,8 @@ public sealed class CodeGen
         ["LEN"] = BType.Int, ["ASC"] = BType.Int, ["VAL"] = BType.Float, ["INSTR"] = BType.Int, ["FIND"] = BType.Int,
         ["FINDLAST"] = BType.Int, ["INC"] = BType.Float, ["DEC"] = BType.Float, ["PEEK"] = BType.Int, ["DEEK"] = BType.Int,
         ["LEEK"] = BType.Int, ["YM"] = BType.Int, ["MSGBOX"] = BType.Int, ["MILLIS"] = BType.Int, ["TICKS"] = BType.Int, ["TIMER"] = BType.Int,
-        ["TRACKPLAYING"] = BType.Int, ["TRACKPOS"] = BType.Int, ["TRACKROW"] = BType.Int, ["PI"] = BType.Float,
+        ["TRACKPLAYING"] = BType.Int, ["TRACKPOS"] = BType.Int, ["TRACKROW"] = BType.Int, ["TRACKSYNC"] = BType.Int,
+        ["TRACKHIT"] = BType.Int, ["TRACKPAD"] = BType.Int, ["PI"] = BType.Float,
         ["LEFT$"] = BType.Str, ["RIGHT$"] = BType.Str, ["MID$"] = BType.Str, ["CHR$"] = BType.Str, ["STR$"] = BType.Str,
         ["HEX$"] = BType.Str, ["HEX"] = BType.Str, ["UPPER$"] = BType.Str, ["LOWER$"] = BType.Str, ["SPACE$"] = BType.Str,
         ["STRING$"] = BType.Str, ["TRIM$"] = BType.Str, ["REPEAT$"] = BType.Str, ["REPLACE$"] = BType.Str,
@@ -1996,7 +1997,7 @@ public sealed class CodeGen
 
     /// <summary>Built-ins that are used without brackets.</summary>
     private static bool IsBuiltinName(string name) =>
-        name is "INKEY$" or "MILLIS" or "TICKS" or "TIMER" or "TRACKPLAYING" or "TRACKPOS" or "TRACKROW" or "PI"
+        name is "INKEY$" or "MILLIS" or "TICKS" or "TIMER" or "TRACKPLAYING" or "TRACKPOS" or "TRACKROW" or "TRACKSYNC" or "PI"
             or "MOUSEX" or "MOUSEY" or "MOUSEKEY" or "MOUSEWHEEL" or "ERR$" or "ERL" or "FORM$";
 
     public BType TypeOf(Expr e)
@@ -2536,6 +2537,13 @@ public sealed class CodeGen
                 if (c.Args.Count != 1 || c.Args[0] is not StrExpr kn)
                     throw new BasicError(c.Line, "KEYCODE takes the key's name in quotation marks, for example KEYCODE(\"Return\")");
                 Emit($"        move.l  #{Keys.Code(kn.Value) ?? throw new BasicError(c.Line, $"Unknown key \"{kn.Value}\" (see the key names in docs/manual/44-basic-input-files.md)")},d0");
+                return BType.Int;
+            case "TRACKHIT" or "TRACKPAD":
+                Args(c, (BType.Int, "d0"));
+                Emit($"        bsr     rt_track_{(name == "TRACKHIT" ? "hit" : "pad")}");
+                return BType.Int;
+            case "TRACKSYNC":
+                Emit("        bsr     rt_track_sync");
                 return BType.Int;
             case "TRACKPOS" or "TRACKROW":
                 Emit($"        moveq   #{(name == "TRACKROW" ? 1 : 0)},d1");

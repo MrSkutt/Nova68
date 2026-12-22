@@ -46,7 +46,7 @@ A pattern starts with its number of rows (W, 1–256). Then come the rows, and e
 | 0 | Note: 0 = none, $FF = release the note, otherwise a MIDI number (C-4 = 60) |
 | 1 | Instrument: 0 = none, otherwise 1–255 |
 | 2 | Volume: $FF = none, otherwise 0–64 |
-| 3 | Effect: the character (`'0'`–`'9'`, `'A'`–`'Z'`), 0 = none |
+| 3 | Effect: the character (`'0'`–`'9'`, `'A'`–`'Z'`), 0 = none. `S` is a marker for the program, not heard (ROM 0.18: MusicSync in [The system ROM](34-rom.md)) |
 | 4 | The effect's parameter |
 | 5 | Effect 2: the character, 0 = none. Played at its row (the cutoff, a volume, a jump …), after the first; what an effect does on the row's other ticks (a vibrato, a slide) only the first effect does |
 | 6 | Effect 2's parameter |
@@ -71,7 +71,8 @@ A pattern starts with its number of rows (W, 1–256). Then come the rows, and e
 | $24 | L | Offset of the volume envelope, 0 = none |
 | $28 | L | Offset of the pan envelope, 0 = none |
 | $2C | W | Choke group, 0 = none (ROM 0.17): a note of the instrument cuts the notes of the group's instruments in the other channels, as a closed hi-hat cuts an open one |
-| $2E | – | Reserved up to $40 |
+| $2E | W | A drum kit's sound: its pad, 1–16, 0 = none (ROM 0.18, for MusicSync) |
+| $30 | – | Reserved up to $40 |
 | $40 | 40 × L | Register image for the voice registers $10–$AC, in the registers' units (see [Sound](24-sound.md)). SMP_ADDR is an offset in the file |
 | $E0 | 32 | The name, UTF-8, padded with zeros |
 

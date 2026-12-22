@@ -2151,6 +2151,52 @@ rt_track_playing:
         moveq   #1,d0
 .no:    rts
 
+; D0 = an instrument (1–255), or a drum kit's pad (1–16; rt_track_pad) → D0 = 1 if the song has struck it since this was
+; last asked, else 0
+rt_track_pad:
+        moveq   #16,d1
+        subq.l  #1,d0
+        cmp.l   d1,d0
+        bhs.s   rt_track_never
+        add.l   #SYNC_PAD+1,d0
+        bra.s   rt_track_new
+rt_track_hit:
+        move.l  #255,d1
+        subq.l  #1,d0
+        cmp.l   d1,d0
+        bhs.s   rt_track_never
+        addq.l  #1,d0
+rt_track_new:
+        move.l  d0,a0
+        move.l  d0,d1
+        rom     ROM_MUSICSYNC
+        add.l   a0,a0
+        add.l   #rt_track_seen,a0
+        move.l  d0,d1                           ; D1: the rest of the answer
+        swap    d0
+        cmp.w   (a0),d0
+        beq.s   rt_track_never
+        move.w  d0,(a0)
+        tst.w   d0                              ; (none: a song begun anew)
+        beq.s   rt_track_never
+        moveq   #1,d0
+        rts
+rt_track_never:
+        moveq   #0,d0
+        rts
+
+; → D0 = the marker (Sxx) the song has passed since this was last asked, or −1
+rt_track_sync:
+        moveq   #0,d0
+        bsr.s   rt_track_new
+        tst.l   d0
+        beq.s   .none
+        moveq   #0,d0
+        move.w  d1,d0
+        rts
+.none:  moveq   #-1,d0
+        rts
+
 ; → D0 = the position in the order list, or the row (D1 = 0 / 1)
 rt_track_where:
         move.l  d1,-(sp)
@@ -2221,6 +2267,8 @@ rt_txt_space:   dc.l    -1,1
         bss
 
 rt_perm:        ds.l    1
+rt_track_seen:  ds.w    SYNC_PAD+16+1           ; how many notes and markers had been when they were last asked for
+                even
 rt_heap:        ds.l    1
 rt_heap_base:   ds.l    1               ; the string heap: where it starts …
 rt_heap_end:    ds.l    1               ; … and ends

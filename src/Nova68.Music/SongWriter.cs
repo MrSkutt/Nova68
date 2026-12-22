@@ -25,6 +25,9 @@ public static class SongWriter
     {
         if (song.IsYm)
             throw new NotSupportedException("YM songs are played by the Atari ST's YM2149 sound chip, which Nova 68 does not have.");
+        var own = song.Instruments.Count;
+        var pads = song.Instruments.Where(i => i.Kit is { Count: > 0 })
+            .SelectMany(i => Enumerable.Range(1, Math.Min(i.Kit!.Count, Kits.MaxSounds))).ToList();
         song = Kits.Expand(song);                           // (a drum kit's sounds: instruments of their own)
 
         var missing = new HashSet<string>();
@@ -35,6 +38,8 @@ public static class SongWriter
                 warnings?.Add($"The sample '{path}' was not found and will be silent.");
             return s;
         })).ToList();
+
+        for (var i = 0; i < pads.Count; i++) instruments[own + i].Pad = pads[i];
 
         // After the song's instruments comes the default instrument, which is played for instrument numbers
         // that do not exist, like DefaultInstrument in AMOS Like Basic
@@ -215,6 +220,7 @@ public static class SongWriter
         w.Patch32(at + 0x24, (uint)volEnv);
         w.Patch32(at + 0x28, (uint)panEnv);
         w.Patch16(at + 0x2C, (ushort)inst.Choke);
+        w.Patch16(at + 0x2E, (ushort)inst.Pad);
         for (var r = 0; r < CompiledInstrument.RegisterCount; r++)
             w.Patch32(at + 0x40 + r * 4, inst.Registers[r]);
         var name = Encoding.UTF8.GetBytes(inst.Name);

@@ -54,8 +54,14 @@ public class KitTests
     [Fact]
     public void A_song_with_a_kit_is_written_as_the_same_song_made_plain_by_hand()
     {
-        Assert.Equal(SongWriter.Write(TrackerSong.FromJson(PlainSong), _ => null),
-                     SongWriter.Write(TrackerSong.FromJson(KitSong), _ => null));
+        var plain = SongWriter.Write(TrackerSong.FromJson(PlainSong), _ => null);
+        var kit = SongWriter.Write(TrackerSong.FromJson(KitSong), _ => null);
+        // but that the kit's sounds say which pad they are ($2E of an instrument), for the programs that go with the music
+        var instruments = kit[0x1C] << 24 | kit[0x1D] << 16 | kit[0x1E] << 8 | kit[0x1F];
+        var pads = Enumerable.Range(0, 4).Select(i => instruments + i * 256 + 0x2F).ToArray();
+        Assert.Equal([0, 0, 1, 2], pads.Select(at => (int)kit[at]));
+        foreach (var at in pads) kit[at] = 0;
+        Assert.Equal(plain, kit);
     }
 
     // The kits beside the editor, as the library has them

@@ -10,7 +10,7 @@
 
         include "hardware.i"
 
-ROM_VERSION     equ     $00000011       ; 0.17 (upper word = major, lower = minor)
+ROM_VERSION     equ     $00000012       ; 0.18 (upper word = major, lower = minor)
 
 ; --- RAM used by the ROM -----------------------------------------------------
 
@@ -1186,6 +1186,7 @@ functab:
         dc.w    f_font_text-functab     ; 62 FontText     A0 = text, A1 = font, D1 = x, D2 = y, D3 = colour, D4 = style
         dc.w    f_font_text_width-functab ; 63 FontTextWidth A0 = text, A1 = font, D1 = style → width
         dc.w    f_console_font-functab  ; 64 ConsoleFont  A0 = an 8 × 8 font, or 0 the ROM's
+        dc.w    f_music_sync-functab    ; 65 MusicSync    D1 = 0 the markers, 1–255 an instrument, $101–$110 a pad
 functab_end:
 
 f_version:
@@ -1285,6 +1286,8 @@ f_music_mute:
         rts
 f_music_speed:
         bra     music_speed
+f_music_sync:
+        bra     music_sync
 f_get_char:
         move.l  INP+INP_CHAR,d0
         bne.s   .done
