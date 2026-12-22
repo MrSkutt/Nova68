@@ -1,13 +1,15 @@
 #:project ../src/Nova68.Host/Nova68.Host.csproj
 // Records the README's GIFs, as Cmd+G in the machine's window would, and its picture of NovaOS:
 //   dotnet run tools/readme_gifs.cs            all of them
-//   dotnet run tools/readme_gifs.cs novaos     those named (greenwood, overdrive, neondrive, grandslide, novaos)
+//   dotnet run tools/readme_gifs.cs novaos     those named (greenwood, overdrive, echovalley, neondrive, grandslide, novaos)
 //
 //   docs/images/greenwood.gif   Greenwood's first level, played by a bot: right held, and the jumps
 //                               that bring Pip through unhurt (found by trying, since the machine
 //                               runs the same way every time; searched again if the level changed)
 //   docs/images/overdrive.gif   the five parts of the Overdrive demo, a moment of each; the plasma
 //                               and the rotozoomer, which change every pixel, shorter and at 20 a second
+//   docs/images/echovalley.gif  a moment of each of Echo Valley's scenes: the valley, the cave, the city
+//                               and the sea, at 15 a second
 //   docs/images/neondrive.gif   Neon Drive raced by a bot: the gas held, steering back to the middle
 //                               of the road, over the hills and through the checkpoint halfway
 //   docs/images/grandslide.gif  Grand Slide raced by a bot on Dockside: the lights, the start, a slide
@@ -28,6 +30,7 @@ var images = Path.Combine(root, "docs", "images");
 bool Wanted(string name) => args.Length == 0 || args.Contains(name, StringComparer.OrdinalIgnoreCase);
 if (Wanted("greenwood")) Greenwood(Path.Combine(root, "HD", "examples", "asm", "greenwood", "greenwood.n68"), Path.Combine(images, "greenwood.gif"), 6.5);
 if (Wanted("overdrive")) Overdrive(Path.Combine(root, "HD", "examples", "asm", "overdrive", "overdrive.n68"), Path.Combine(images, "overdrive.gif"));
+if (Wanted("echovalley")) EchoValley(Path.Combine(root, "HD", "examples", "asm", "echovalley", "echovalley.n68"), Path.Combine(images, "echovalley.gif"));
 if (Wanted("neondrive")) NeonDrive(Path.Combine(root, "HD", "examples", "asm", "neondrive", "neondrive.n68"), Path.Combine(images, "neondrive.gif"));
 if (Wanted("grandslide")) GrandSlide(Path.Combine(root, "HD", "examples", "asm", "grandslide", "grandslide.n68"), Path.Combine(images, "grandslide.gif"));
 if (Wanted("novaos")) NovaOS(root, Path.Combine(images, "novaos.png"));
@@ -133,6 +136,38 @@ static void Overdrive(string program, string gifPath)
             if (i % every != 0) continue;
             var shown = composer.Compose(m.Screen, m.Video.ScreenWidth, m.Video.ScreenHeight, null, null, 640, 360);
             gif.Add(MemoryMarshal.Cast<byte, uint>(shown.GetPixelSpan()), every / 60.0);
+        }
+    }
+    gif.Finish();
+    Report(gifPath, gif.Pictures);
+}
+
+// ── Echo Valley ──────────────────────────────────────────────────────
+
+static void EchoValley(string program, string gifPath)
+{
+    // for each of its parts, as Space goes to them: how many seconds in the moment begins, and how long it is (0: not shown)
+    (double From, double Seconds)[] parts = [(5.5, 2.6), (0, 0), (7.5, 2.4), (19, 2.6), (7.6, 2.6)];
+    using var m = Start(program);
+    using var composer = new PictureComposer();
+    using var gif = new GifWriter(File.Create(gifPath), 640, 360);
+    for (var i = 0; i < 70; i++) m.RunFrame();           // past the start
+    for (var p = 0; p < parts.Length; p++)
+    {
+        if (p > 0)
+        {
+            m.Input.KeyDown(44);
+            m.RunFrame();
+            m.RunFrame();
+            m.Input.KeyUp(44);
+        }
+        for (var i = 0; i < (int)(parts[p].From * 60) + 4; i++) m.RunFrame();
+        for (var i = 0; i < (int)(parts[p].Seconds * 60); i++)
+        {
+            m.RunFrame();
+            if (i % 4 != 0) continue;
+            var shown = composer.Compose(m.Screen, m.Video.ScreenWidth, m.Video.ScreenHeight, null, null, 640, 360);
+            gif.Add(MemoryMarshal.Cast<byte, uint>(shown.GetPixelSpan()), 4 / 60.0);
         }
     }
     gif.Finish();

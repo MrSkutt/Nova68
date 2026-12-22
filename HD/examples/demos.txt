@@ -1,6 +1,7 @@
 # The Apps menu's Demos: a line each, Name=/its/path.n68 (or only the path: its file's name).
 # Chosen, each runs as a double-click on it runs it.
 Overdrive=/examples/asm/overdrive/overdrive.n68
+Echo Valley=/examples/asm/echovalley/echovalley.n68
 Oldskool Demo=/examples/asm/demo/demo.n68
 Greenwood=/examples/asm/greenwood/greenwood.n68
 Neon Drive=/examples/asm/neondrive/neondrive.n68
