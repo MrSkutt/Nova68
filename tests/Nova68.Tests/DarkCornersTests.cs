@@ -457,4 +457,100 @@ public class DarkCornersTests
         (l, r) = Heard(12);
         Assert.True(l > 0.1 && l > r * 1.2, $"to your left: {l:F2} left, {r:F2} right");
     }
+
+    [Fact]
+    public void In_a_wardrobe_or_under_a_bed_the_creatures_do_not_find_you_unless_one_saw_you_hide()
+    {
+        using var g = new Game();
+        g.Start();
+        uint hidden = At("hidden"), saw = (uint)Symbols["CR_SAW"], on = CrOn;
+        void Creature(int col, int row)
+        {
+            g.SetL(Creatures, ((PadX + col) * Cell + Cell / 2) * 256);
+            g.SetL(Creatures + 4, ((PadY + row) * Cell + Cell / 2) * 256);
+            g.SetS(Creatures + (uint)Symbols["CR_BACK"], 0);
+        }
+        int Far() => Math.Max(Math.Abs(g.L(Creatures) - g.L(Px)), Math.Abs(g.L(Creatures + 4) - g.L(Py))) / 256;
+        for (var i = 1u; i < 8; i++) g.SetS(Creatures + i * CrSize + on, 0);
+        g.SetS(TorchOn, 0);
+        Creature(12, 5);                                             // the study: it far across the room, hunting
+        g.Put(18, 1, 0);                                             // you before the wardrobe in its corner
+        g.Frames(2);
+        g.Tap(0x08);                                                 // E: in
+        Assert.Equal(1, g.S(hidden));
+        Assert.Equal(0, g.S(Creatures + saw));
+        var x = g.L(Px);
+        g.M.Input.KeyDown(0x50);                                     // (you do not walk from there)
+        g.Frames(150);
+        g.M.Input.KeyUp(0x50);
+        Assert.Equal(x, g.L(Px));
+        Assert.InRange(Far(), 0, 40);                                // it looks for you there …
+        g.Frames(400);
+        Assert.Equal(3, g.S(Health));                                // … does not find you, and goes
+        Assert.InRange(Far(), 48, 400);
+        g.Tap(0x08);                                                 // E: out
+        Assert.Equal(0, g.S(hidden));
+        Creature(16, 2);                                             // so near that it sees you hide: it drags you out
+        g.Put(18, 1, 0);
+        g.Frames(2);
+        g.Tap(0x08);
+        Assert.Equal(1, g.S(hidden));
+        Assert.Equal(1, g.S(Creatures + saw));
+        g.Frames(120);
+        Assert.Equal(0, g.S(hidden));
+        Assert.Equal(2, g.S(Health));
+        g.Stairs(37, 23);                                            // upstairs: under the guest room's bed, which no one
+        g.Put(14, 13, 32768);                                        // walks through
+        g.M.Input.KeyDown(0x50);
+        g.Frames(60);
+        g.M.Input.KeyUp(0x50);
+        Assert.Equal(PadX + 13, g.L(Px) / 256 / Cell);
+        g.Tap(0x08);
+        Assert.Equal(1, g.S(hidden));
+        g.Tap(0x08);
+        Assert.Equal(0, g.S(hidden));
+    }
+
+    [Fact]
+    public void A_bottle_thrown_smashes_where_it_lands_and_the_listener_goes_there()
+    {
+        using var g = new Game();
+        g.Start();
+        uint bottles = At("bottles"), flying = At("bottle_t");
+        g.Stairs(37, 2);
+        var at = Enumerable.Range(0, 8).Select(i => Creatures + (uint)i * CrSize).Single(c => g.S(c + CrKind) == 1);
+        void Place(int col, int row)
+        {
+            g.SetL(at, ((PadX + col) * Cell + Cell / 2) * 256);
+            g.SetL(at + 4, ((PadY + row) * Cell + Cell / 2) * 256);
+            g.SetS(at + CrHeard, 0);
+        }
+        Assert.Equal(2, g.S(bottles));
+        Place(20, 21);                                               // the vault: it nearer you than where the bottle falls
+        g.Put(16, 18, 0);
+        g.Frames(2);
+        g.Tap(0x14);                                                 // Q: right, along the vault
+        Assert.Equal(1, g.S(bottles));
+        Assert.True(g.S(flying) > 0);
+        Assert.Equal(0, g.S(at + CrHeard));                          // (nothing heard until it lands)
+        g.Frames(60);
+        Assert.Equal(0, g.S(flying));
+        Assert.True(g.S(at + CrHeard) > 0, "it heard the glass");
+        g.Frames(130);
+        Assert.InRange(g.L(at) / 256 / Cell - PadX, 24, 27);         // there, and not by you
+        Assert.InRange(g.L(at + 4) / 256 / Cell - PadY, 17, 19);
+        g.Put(15, 16, 32768);                                        // at a wall: it does not go through
+        g.Frames(2);
+        g.M.Input.SetPad(0, true, buttons: 4);                       // X on a controller
+        g.Frames(3);
+        g.M.Input.SetPad(0, true);
+        g.Frames(30);
+        Assert.Equal(0, g.S(bottles));
+        Assert.InRange(g.L(At("bottle_x")) / 256 / Cell - PadX, 14, 15);
+        g.Tap(0x14);                                                 // none left
+        Assert.Equal(0, g.S(flying));
+        g.Put(24, 9, 0);                                             // one on the wine cellar's floor
+        g.Frames(3);
+        Assert.Equal(1, g.S(bottles));
+    }
 }

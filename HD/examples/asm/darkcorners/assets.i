@@ -12,6 +12,8 @@ FT_VOID           equ     8
 FT_DOORWAY        equ     9
 FT_UP             equ     10
 FT_DOWN           equ     11
+FT_BED            equ     12
+FT_BED2           equ     13
 
 S_PLAYER          equ     0
 S_PLAYER_W        equ     16
@@ -37,7 +39,13 @@ S_KEY_H           equ     7
 S_AMMO            equ     1736
 S_AMMO_W          equ     12
 S_AMMO_H          equ     9
-S_AIM             equ     1844
+S_BOTTLE          equ     1844
+S_BOTTLE_W        equ     13
+S_BOTTLE_H        equ     6
+S_EYES            equ     1922
+S_EYES_W          equ     7
+S_EYES_H          equ     2
+S_AIM             equ     1936
 S_AIM_W           equ     7
 S_AIM_H           equ     7
 
@@ -74,7 +82,8 @@ C_WD_TOP          equ     26
 C_WD_EDGE         equ     27
 C_WD_NS           equ     28
 C_WD_EW           equ     29
-C_WD_FOOT         equ     30
+C_WR_TOP          equ     30
+C_WR_NS           equ     60
 C_COAT            equ     32
 C_COAT2           equ     33
 C_SKIN            equ     34
@@ -105,6 +114,5 @@ C_DR_TOP          equ     56
 C_DR_EDGE         equ     57
 C_DR_NS           equ     58
 C_DR_EW           equ     59
-C_DR_FOOT         equ     60
 C_SILL            equ     61
 C_SILL2           equ     62

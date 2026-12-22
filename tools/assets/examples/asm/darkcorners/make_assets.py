@@ -4,7 +4,7 @@
 #                  128 + c dark, 192 + c almost black), so that the game darkens a pixel by adding 64 to it
 #   floor.bin      the floor's tiles, 16 × 16 bytes each (FT_… in assets.i), all in the first 64 colours
 #   sprites.bin    the player with the torch, a creature (two frames), the listener (two frames), a battery, a key,
-#                  a box of bullets, the aim's cross
+#                  a box of bullets, a bottle, eyes in the dark, the aim's cross
 #   sine.bin       1024 + 256 words, sin × 16384 (a turn is 1024; the cosine 256 words on)
 #   atan.bin       257 words: atan(i / 256) in 65536ths of a turn
 #   rays.bin       for each of 256 directions, 8 bytes: how far a ray goes for 16 pixels across (x.w) and down (y.w),
@@ -50,7 +50,9 @@ col('st_top', 21, (66, 66, 74)); col('st_edge', 22, (96, 96, 106)); col('st_ns',
 col('st_ew', 24, (82, 78, 78)); col('st_foot', 25, (48, 46, 46))
 # wooden walls (panelling)
 col('wd_top', 26, (60, 44, 32)); col('wd_edge', 27, (92, 68, 46)); col('wd_ns', 28, (116, 84, 56))
-col('wd_ew', 29, (92, 66, 44)); col('wd_foot', 30, (50, 34, 24))
+col('wd_ew', 29, (92, 66, 44))
+# wardrobes, painted: the top and the sides facing left and right, the edge and the sides facing up and down
+col('wr_top', 30, (38, 62, 66)); col('wr_ns', 60, (74, 118, 120))
 # the player
 col('coat', 32, (40, 48, 72)); col('coat2', 33, (66, 78, 108)); col('skin', 34, (210, 168, 128))
 col('hair', 35, (58, 38, 24)); col('torch', 36, (150, 150, 162)); col('lens', 37, (255, 250, 214))
@@ -68,7 +70,7 @@ col('darkred', 51, (110, 18, 18)); col('yellow', 52, (240, 210, 80)); col('green
 col('ink', 54, (16, 16, 20)); col('blood_t', 55, (196, 18, 18))
 # doors: their top, its edge, their sides facing up and down, left and right, the doorway's threshold
 col('dr_top', 56, (70, 40, 22)); col('dr_edge', 57, (128, 82, 44)); col('dr_ns', 58, (152, 98, 52))
-col('dr_ew', 59, (118, 74, 40)); col('dr_foot', 60, (60, 36, 20)); col('sill', 61, (44, 30, 20)); col('sill2', 62, (104, 70, 42))
+col('dr_ew', 59, (118, 74, 40)); col('sill', 61, (44, 30, 20)); col('sill2', 62, (104, 70, 42))
 
 SHADES = [1.0, 0.48, 0.24, 0.07]
 pal = []
@@ -175,9 +177,23 @@ def stairs(up):
             if x % 3 == 0 and x < 15: t[y][x] = C('pale2') if up or step < 3 else C('sseam')   # each step's edge
     return t
 
+def bed(foot):
+    # a bed two cells long, its head to the left: pale sheets and a pillow, a blue blanket from the middle on
+    t = tile(C('pale2'))
+    for y in range(16):
+        for x in range(16):
+            along = x + 16 * foot
+            if y in (0, 15) or along in (0, 31): c = 'dr_ew' if along < 30 else 'dr_ns'     # its wooden frame
+            elif along >= 12: c = 'coat2' if along == 12 or y in (4, 11) and along % 4 else 'coat'   # the blanket
+            elif 2 <= along <= 8 and 3 <= y <= 12: c = 'teeth' if 3 <= along <= 7 and 4 <= y <= 11 else 'pale'
+            else: c = 'pale2'
+            t[y][x] = C(c)
+    return t
+
 FLOOR = [('FT_WOOD', wood(0)), ('FT_WOOD2', wood(1)), ('FT_STONE', stone(0)), ('FT_STONE2', stone(1)),
          ('FT_RUG', rug()), ('FT_DIRT', dirt()), ('FT_BLOOD', blood()), ('FT_HATCH', hatch()),
-         ('FT_VOID', tile(C('void'))), ('FT_DOORWAY', doorway()), ('FT_UP', stairs(True)), ('FT_DOWN', stairs(False))]
+         ('FT_VOID', tile(C('void'))), ('FT_DOORWAY', doorway()), ('FT_UP', stairs(True)), ('FT_DOWN', stairs(False)),
+         ('FT_BED', bed(0)), ('FT_BED2', bed(1))]               # (from FT_BED on: no one walks there)
 open('floor.bin', 'wb').write(b''.join(bytes(v for row in t for v in row) for _, t in FLOOR))
 
 # ── The sprites, each facing right ───────────────────────────────────────────────
@@ -258,6 +274,24 @@ def ammo():
     for x in range(2, 10): b[4][x] = C('batcap')                # a stripe on its lid
     return b
 
+def bottle():
+    b = blank(13, 6)
+    for y in range(6):
+        for x in range(0, 8): b[y][x] = C('bat') if 0 < y < 5 and x else C('batdark')
+    for x in range(1, 7): b[1][x] = C('hatch1')                 # the light in the glass
+    for y in (2, 3):
+        for x in range(8, 12): b[y][x] = C('bat')
+        b[y][12] = C('key2')                                    # the cork
+    for y in (1, 2, 3, 4): b[y][4] = C('teeth')                 # a label
+    for y in (1, 2, 3, 4): b[y][5] = C('pale')
+    return b
+
+def eyes():
+    e = blank(7, 2)
+    for x in (0, 1, 5, 6): e[0][x] = e[1][x] = C('teeth')
+    e[1][1] = e[1][5] = C('cr0')
+    return e
+
 def aim():
     a = blank(7, 7)
     for i in range(7):
@@ -266,7 +300,8 @@ def aim():
 
 SPRITES = [('S_PLAYER', player()), ('S_CREATURE_0', creature(0)), ('S_CREATURE_1', creature(1)),
            ('S_LISTENER_0', listener(0)), ('S_LISTENER_1', listener(1)),
-           ('S_BATTERY', battery()), ('S_KEY', key()), ('S_AMMO', ammo()), ('S_AIM', aim())]
+           ('S_BATTERY', battery()), ('S_KEY', key()), ('S_AMMO', ammo()), ('S_BOTTLE', bottle()),
+           ('S_EYES', eyes()), ('S_AIM', aim())]
 sprite_bytes, offsets = b'', {}
 for name, img in SPRITES:
     offsets[name] = (len(sprite_bytes), len(img[0]), len(img))
