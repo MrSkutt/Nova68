@@ -1,0 +1,18 @@
+# The greetings of the Christmas demo. Write your own here, or in a file beside this one named
+# my-greetings.txt, which is taken instead if there is one.
+#
+# The first line is the title, the second the line under it, and each line after them is a
+# greeting written by the snow. Empty lines, and lines with a # first, are not shown.
+
+God Jul
+och ett Gott Nytt År
+
+till alla våra vänner
+nära och långt borta
+till dig som sitter vid en skärm i natt
+till alla som minns ljudet av en diskettstation
+till Atari- och Amigafolket
+Merry Christmas to all of you out there
+må tomten hitta fram i snön
+och må alla buggar vara fixade till jul
+kramar från oss i stugan
