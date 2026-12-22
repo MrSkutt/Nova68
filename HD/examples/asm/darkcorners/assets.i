@@ -12,8 +12,11 @@ FT_VOID           equ     8
 FT_DOORWAY        equ     9
 FT_UP             equ     10
 FT_DOWN           equ     11
-FT_BED            equ     12
-FT_BED2           equ     13
+FT_TANK           equ     12
+FT_TANK2          equ     13
+FT_CONSOLE        equ     14
+FT_BED            equ     15
+FT_BED2           equ     16
 
 S_PLAYER          equ     0
 S_PLAYER_W        equ     16
@@ -45,7 +48,10 @@ S_BOTTLE_H        equ     6
 S_EYES            equ     1922
 S_EYES_W          equ     7
 S_EYES_H          equ     2
-S_AIM             equ     1936
+S_NOTE            equ     1936
+S_NOTE_W          equ     9
+S_NOTE_H          equ     11
+S_AIM             equ     2035
 S_AIM_W           equ     7
 S_AIM_H           equ     7
 
@@ -53,18 +59,18 @@ GRID_W            equ     80
 GRID_H            equ     45
 ORDER_N           equ     425
 C_VOID            equ     0
-C_WOOD0           equ     1
-C_WOOD1           equ     2
-C_WOOD2           equ     3
+C_PLATE0          equ     1
+C_PLATE1          equ     2
+C_PLATE2          equ     3
 C_SEAM            equ     4
 C_STONE0          equ     5
 C_STONE1          equ     6
 C_SSEAM           equ     7
 C_STONE2          equ     8
-C_RUG0            equ     9
-C_RUG1            equ     10
-C_GOLD            equ     11
-C_RUG2            equ     12
+C_LINO0           equ     9
+C_LINO1           equ     10
+C_SLIME           equ     11
+C_LINO2           equ     12
 C_DIRT0           equ     13
 C_DIRT1           equ     14
 C_DIRT2           equ     15

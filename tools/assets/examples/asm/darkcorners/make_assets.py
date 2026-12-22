@@ -3,8 +3,8 @@
 #   palette.bin    256 colours, $AARRGGBB: 64 colours and three darker copies of them after (64 + c a little dark,
 #                  128 + c dark, 192 + c almost black), so that the game darkens a pixel by adding 64 to it
 #   floor.bin      the floor's tiles, 16 × 16 bytes each (FT_… in assets.i), all in the first 64 colours
-#   sprites.bin    the player with the torch, a creature (two frames), the listener (two frames), a battery, a key,
-#                  a box of bullets, a bottle, eyes in the dark, the aim's cross
+#   sprites.bin    the player with the torch, a creature (two frames), the listener (two frames), a battery, a card,
+#                  a box of bullets, a bottle, eyes in the dark, a log, the aim's cross
 #   sine.bin       1024 + 256 words, sin × 16384 (a turn is 1024; the cosine 256 words on)
 #   atan.bin       257 words: atan(i / 256) in 65536ths of a turn
 #   rays.bin       for each of 256 directions, 8 bytes: how far a ray goes for 16 pixels across (x.w) and down (y.w),
@@ -33,14 +33,14 @@ def col(name, index, rgb):
     NAME[name] = index
 
 col('void', 0, (0, 0, 0))
-# wooden floor
-col('wood0', 1, (58, 40, 28)); col('wood1', 2, (72, 50, 34)); col('wood2', 3, (88, 62, 40)); col('seam', 4, (34, 24, 17))
-# stone floor
-col('stone0', 5, (58, 60, 66)); col('stone1', 6, (72, 74, 80)); col('sseam', 7, (40, 42, 48)); col('stone2', 8, (86, 88, 94))
-# a rug
-col('rug0', 9, (92, 22, 28)); col('rug1', 10, (122, 34, 36)); col('gold', 11, (150, 112, 58)); col('rug2', 12, (58, 14, 20))
-# earth
-col('dirt0', 13, (60, 50, 36)); col('dirt1', 14, (74, 62, 44)); col('dirt2', 15, (46, 38, 27))
+# deck plates of steel
+col('plate0', 1, (46, 52, 60)); col('plate1', 2, (56, 63, 72)); col('plate2', 3, (82, 92, 104)); col('seam', 4, (28, 32, 38))
+# the laboratories' tiles
+col('stone0', 5, (74, 84, 86)); col('stone1', 6, (84, 95, 97)); col('sseam', 7, (46, 54, 56)); col('stone2', 8, (98, 110, 112))
+# linoleum, and what is in the creatures instead of blood
+col('lino0', 9, (54, 68, 58)); col('lino1', 10, (66, 82, 70)); col('slime', 11, (150, 206, 70)); col('lino2', 12, (38, 48, 41))
+# the rock they dug in
+col('dirt0', 13, (62, 53, 46)); col('dirt1', 14, (78, 67, 58)); col('dirt2', 15, (45, 38, 34))
 # blood
 col('blood0', 16, (112, 10, 14)); col('blood1', 17, (70, 6, 9))
 # the way out: a hatch in the floor, glowing a little
@@ -48,20 +48,20 @@ col('hatch0', 18, (30, 62, 40)); col('hatch1', 19, (70, 150, 88)); col('hatch2',
 # stone walls: the top, its edge, the sides facing up and down, the sides facing left and right, the foot
 col('st_top', 21, (66, 66, 74)); col('st_edge', 22, (96, 96, 106)); col('st_ns', 23, (104, 100, 98))
 col('st_ew', 24, (82, 78, 78)); col('st_foot', 25, (48, 46, 46))
-# wooden walls (panelling)
-col('wd_top', 26, (60, 44, 32)); col('wd_edge', 27, (92, 68, 46)); col('wd_ns', 28, (116, 84, 56))
-col('wd_ew', 29, (92, 66, 44))
-# wardrobes, painted: the top and the sides facing left and right, the edge and the sides facing up and down
+# steel walls
+col('wd_top', 26, (42, 52, 66)); col('wd_edge', 27, (92, 112, 134)); col('wd_ns', 28, (102, 122, 142))
+col('wd_ew', 29, (74, 90, 108))
+# lockers, painted: the top and the sides facing left and right, the edge and the sides facing up and down
 col('wr_top', 30, (38, 62, 66)); col('wr_ns', 60, (74, 118, 120))
 # the player
 col('coat', 32, (40, 48, 72)); col('coat2', 33, (66, 78, 108)); col('skin', 34, (210, 168, 128))
 col('hair', 35, (58, 38, 24)); col('torch', 36, (150, 150, 162)); col('lens', 37, (255, 250, 214))
 # a creature
-col('cr0', 38, (14, 12, 16)); col('cr1', 39, (40, 34, 44)); col('eye', 40, (255, 226, 128)); col('eye2', 41, (255, 92, 40))
+col('cr0', 38, (14, 12, 16)); col('cr1', 39, (40, 34, 44)); col('eye', 40, (220, 255, 150)); col('eye2', 41, (96, 232, 64))
 col('teeth', 42, (222, 222, 210))
-# the listener: pale, and no eyes
+# the listener: pale, and no eyes any more
 col('pale', 31, (178, 170, 162)); col('pale2', 63, (118, 106, 104))
-# a battery, a key
+# a battery, a card
 col('bat', 43, (44, 160, 64)); col('batcap', 44, (232, 212, 64)); col('batdark', 45, (24, 70, 32))
 col('key', 46, (232, 192, 64)); col('key2', 47, (150, 110, 32))
 # the words and bars over the picture (drawn after the darkness, so always as bright)
@@ -69,8 +69,8 @@ col('white', 48, (238, 238, 238)); col('grey', 49, (140, 140, 152)); col('red', 
 col('darkred', 51, (110, 18, 18)); col('yellow', 52, (240, 210, 80)); col('green', 53, (90, 200, 100))
 col('ink', 54, (16, 16, 20)); col('blood_t', 55, (196, 18, 18))
 # doors: their top, its edge, their sides facing up and down, left and right, the doorway's threshold
-col('dr_top', 56, (70, 40, 22)); col('dr_edge', 57, (128, 82, 44)); col('dr_ns', 58, (152, 98, 52))
-col('dr_ew', 59, (118, 74, 40)); col('sill', 61, (44, 30, 20)); col('sill2', 62, (104, 70, 42))
+col('dr_top', 56, (64, 56, 38)); col('dr_edge', 57, (196, 152, 44)); col('dr_ns', 58, (176, 136, 42))
+col('dr_ew', 59, (130, 100, 36)); col('sill', 61, (34, 36, 40)); col('sill2', 62, (150, 118, 40))
 
 SHADES = [1.0, 0.48, 0.24, 0.07]
 pal = []
@@ -88,21 +88,18 @@ def tile(fill):
     t = [[fill] * 16 for _ in range(16)]
     return t
 
-def wood(variant):
-    rnd = random.Random(100 + variant)
-    t = tile(C('wood1'))
-    for plank in range(4):
-        y0 = plank * 4
-        shade = rnd.choice(['wood0', 'wood1', 'wood2', 'wood1'])
-        end = rnd.randrange(2, 14)
-        for y in range(y0, y0 + 4):
-            for x in range(16):
-                t[y][x] = C(shade)
-                if y == y0 + 3: t[y][x] = C('seam')
-                if x == end and y < y0 + 3: t[y][x] = C('seam')
-        for _ in range(3):                                      # the grain
-            gx, gy = rnd.randrange(16), y0 + rnd.randrange(3)
-            t[gy][gx] = C('wood0') if shade != 'wood0' else C('seam')
+def deck(variant):
+    # a steel plate a cell, its tread in little bars one way and the other, a rivet in each corner
+    t = tile(C('plate1' if variant else 'plate0'))
+    for y in range(16):
+        for x in range(16):
+            u, v = x % 8, y % 8
+            if (u in (1, 2) and v == 2 and (x // 8 + y // 8) % 2 == 0) or (u == 5 and v in (5, 6)): t[y][x] = C('plate2')
+            if x == 15 or y == 15: t[y][x] = C('seam')
+    for y in (1, 13):
+        for x in (1, 13): t[y][x] = C('plate2')
+    if variant:                                                 # a worn one, scratched
+        for k in range(6): t[4 + k][3 + k] = C('plate2')
     return t
 
 def stone(cracked):
@@ -119,14 +116,12 @@ def stone(cracked):
             t[y][x] = C('sseam'); x += 1; y += rnd.choice([0, 0, 1, -1]); y = max(1, min(14, y))
     return t
 
-def rug():
-    t = tile(C('rug0'))
+def lino():
+    t = tile(C('lino0'))
     for y in range(16):
         for x in range(16):
-            d = abs(x - 7.5) + abs(y - 7.5)
-            if int(d) % 6 == 0: t[y][x] = C('gold')
-            elif int(d) % 6 == 3: t[y][x] = C('rug1')
-            elif (x + y) % 5 == 0: t[y][x] = C('rug2')
+            if (x // 8 + y // 8) % 2: t[y][x] = C('lino1')
+            if x % 8 == 7 or y % 8 == 7: t[y][x] = C('lino2')
     return t
 
 def dirt():
@@ -140,7 +135,7 @@ def dirt():
 
 def blood():
     rnd = random.Random(400)
-    t = wood(1)
+    t = deck(1)
     for _ in range(26):
         a, r = rnd.uniform(0, 2 * math.pi), abs(rnd.gauss(0, 3.2))
         x, y = int(8 + r * math.cos(a)), int(8 + r * math.sin(a))
@@ -159,7 +154,7 @@ def hatch():
     return t
 
 def doorway():
-    t = wood(0)
+    t = deck(0)
     for y in range(16):
         for x in range(16):
             if 5 <= y <= 10: t[y][x] = C('sill2') if y in (5, 10) else C('sill')    # the threshold across
@@ -183,17 +178,51 @@ def bed(foot):
     for y in range(16):
         for x in range(16):
             along = x + 16 * foot
-            if y in (0, 15) or along in (0, 31): c = 'dr_ew' if along < 30 else 'dr_ns'     # its wooden frame
+            if y in (0, 15) or along in (0, 31): c = 'st_top' if along < 30 else 'st_edge'  # its steel frame
             elif along >= 12: c = 'coat2' if along == 12 or y in (4, 11) and along % 4 else 'coat'   # the blanket
             elif 2 <= along <= 8 and 3 <= y <= 12: c = 'teeth' if 3 <= along <= 7 and 4 <= y <= 11 else 'pale'
             else: c = 'pale2'
             t[y][x] = C(c)
     return t
 
-FLOOR = [('FT_WOOD', wood(0)), ('FT_WOOD2', wood(1)), ('FT_STONE', stone(0)), ('FT_STONE2', stone(1)),
-         ('FT_RUG', rug()), ('FT_DIRT', dirt()), ('FT_BLOOD', blood()), ('FT_HATCH', hatch()),
+def tank(broken):
+    # a tank from above: a steel ring, glass, a green liquid and what sleeps in it; or empty, its glass on the floor
+    rnd = random.Random(500)
+    t = deck(0)
+    for y in range(16):
+        for x in range(16):
+            r = math.hypot(x - 7.5, y - 7.5)
+            if r > 7.9: continue
+            if r > 6.6: c = 'st_edge' if not broken or (x + 2 * y) % 7 else 'seam'
+            elif broken: c = 'batdark' if r > 5 or rnd.random() < 0.3 else 'cr0'
+            else: c = 'slime' if r > 5.4 else 'hatch1' if rnd.random() < 0.3 else 'bat'
+            t[y][x] = C(c)
+    if broken:
+        for x, y in ((1, 14), (3, 15), (14, 2), (12, 12), (14, 13), (5, 11), (10, 4), (15, 9)): t[y][x] = C('teeth')
+        for x, y in ((13, 14), (14, 14), (14, 15), (15, 14), (12, 15), (15, 12), (0, 13), (1, 15)): t[y][x] = C('slime')
+    else:
+        for x, y in ((6, 5), (7, 5), (8, 5), (9, 6), (10, 7), (10, 8), (9, 9), (8, 10), (7, 10), (6, 9), (7, 6), (8, 6), (9, 7),
+                     (9, 8), (8, 9), (7, 9), (5, 6), (6, 6)): t[y][x] = C('cr0')           # curled up
+        t[4][5] = t[9][4] = t[11][9] = C('teeth')               # bubbles
+    return t
+
+def console():
+    # a desk with a screen, still on
+    t = tile(C('wd_top'))
+    for y in range(16):
+        for x in range(16):
+            if y in (0, 15) or x in (0, 15): t[y][x] = C('wd_edge')
+            elif 2 <= x <= 13 and 2 <= y <= 7: t[y][x] = C('hatch2') if x in (2, 13) or y in (2, 7) else C('hatch0')
+            elif 3 <= x <= 12 and 10 <= y <= 13: t[y][x] = C('pale2') if x % 2 and y != 12 else C('seam')
+    for y, w in ((3, 7), (4, 4), (5, 8), (6, 3)):
+        for x in range(4, 4 + w): t[y][x] = C('hatch1')         # what it says
+    return t
+
+FLOOR = [('FT_WOOD', deck(0)), ('FT_WOOD2', deck(1)), ('FT_STONE', stone(0)), ('FT_STONE2', stone(1)),
+         ('FT_RUG', lino()), ('FT_DIRT', dirt()), ('FT_BLOOD', blood()), ('FT_HATCH', hatch()),
          ('FT_VOID', tile(C('void'))), ('FT_DOORWAY', doorway()), ('FT_UP', stairs(True)), ('FT_DOWN', stairs(False)),
-         ('FT_BED', bed(0)), ('FT_BED2', bed(1))]               # (from FT_BED on: no one walks there)
+         ('FT_TANK', tank(False)), ('FT_TANK2', tank(True)), ('FT_CONSOLE', console()),
+         ('FT_BED', bed(0)), ('FT_BED2', bed(1))]               # (from FT_TANK on: no one walks there)
 open('floor.bin', 'wb').write(b''.join(bytes(v for row in t for v in row) for _, t in FLOOR))
 
 # ── The sprites, each facing right ───────────────────────────────────────────────
@@ -245,6 +274,7 @@ def listener(frame):
         for x in range(11, 15):
             l[10 + side * 4][x] = C('pale'); l[10 + side * 5][x] = C('pale') if x < 14 else 0
         l[10 + side * 4][12] = l[10 + side * 4][13] = C('blood1')
+    l[3][11 + (1 if frame else 5) - 1] = C('key')               # (a ring, on one finger)
     for y in (9, 10, 11): l[y][15] = l[y][16] = C('cr0')        # the mouth, open
     l[8][15] = l[12][15] = C('blood0'); l[9][16] = l[11][16] = C('teeth')
     return l
@@ -259,10 +289,10 @@ def battery():
 
 def key():
     k = blank(12, 7)
-    disc(k, 3, 3.5, 3, C('key'))
-    disc(k, 3, 3.5, 1.2, 0)
-    for x in range(5, 12): k[3][x] = C('key')
-    k[4][9] = k[5][9] = k[4][11] = k[5][11] = C('key2')
+    for y in range(7):
+        for x in range(12): k[y][x] = C('key2') if y in (0, 6) or x in (0, 11) else C('key')
+    for x in range(1, 11): k[2][x] = C('cr0')                   # its magnetic stripe
+    for x in range(2, 6): k[4][x] = C('teeth')
     return k
 
 def ammo():
@@ -292,6 +322,14 @@ def eyes():
     e[1][1] = e[1][5] = C('cr0')
     return e
 
+def note():
+    n = blank(9, 11)
+    for y in range(11):
+        for x in range(9): n[y][x] = C('st_top') if y in (0, 10) or x in (0, 8) else C('hatch2')
+    for y, w in ((2, 5), (4, 6), (6, 4), (8, 5)):
+        for x in range(1, 1 + w): n[y][x + 0] = C('slime')      # its words
+    return n
+
 def aim():
     a = blank(7, 7)
     for i in range(7):
@@ -301,7 +339,7 @@ def aim():
 SPRITES = [('S_PLAYER', player()), ('S_CREATURE_0', creature(0)), ('S_CREATURE_1', creature(1)),
            ('S_LISTENER_0', listener(0)), ('S_LISTENER_1', listener(1)),
            ('S_BATTERY', battery()), ('S_KEY', key()), ('S_AMMO', ammo()), ('S_BOTTLE', bottle()),
-           ('S_EYES', eyes()), ('S_AIM', aim())]
+           ('S_EYES', eyes()), ('S_NOTE', note()), ('S_AIM', aim())]
 sprite_bytes, offsets = b'', {}
 for name, img in SPRITES:
     offsets[name] = (len(sprite_bytes), len(img[0]), len(img))
