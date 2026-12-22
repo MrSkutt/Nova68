@@ -97,8 +97,7 @@ public static class AsmColumns
         {
             var c = line[i];
             if (c == ';') return i;
-            if (c is '\'' or '"')
-                for (i++; i < line.Length && line[i] != c; i++) { }
+            if (c is '\'' or '"') i = Expression.ClosingQuote(line, i);
         }
         return line.Length;
     }

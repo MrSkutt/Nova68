@@ -296,11 +296,7 @@ internal sealed partial class AsmState(AssemblerOptions options) : IExprContext
         {
             var c = s[i];
             if (c == ';') return s[..i].TrimEnd();
-            if (c is '\'' or '"')
-            {
-                var q = c;
-                for (i++; i < s.Length && s[i] != q; i++) { }
-            }
+            if (c is '\'' or '"') i = Expression.ClosingQuote(s, i);
         }
         return s.TrimEnd();
     }
@@ -506,6 +502,7 @@ internal sealed partial class AsmState(AssemblerOptions options) : IExprContext
             else if (c == '0') { sb.Append(size); i++; }
             else if (c == '@') { sb.Append(unique); i++; }
             else if (c == '#') { sb.Append(args.Count); i++; }
+            else if (c == '\\') { sb.Append('\\'); i++; }      // (as rmac: "\\n" in a macro is "\n" in its text)
             else sb.Append('\\');
         }
         return sb.ToString();
@@ -803,8 +800,9 @@ internal sealed partial class AsmState(AssemblerOptions options) : IExprContext
         foreach (var item in Expression.SplitOperands(args))
         {
             if (item.Length == 0) throw new AsmException("Empty value in dc");
-            if (size == 'b' && Expression.QuotedString(item) is { } str)
+            if (size == 'b' && Expression.QuotedString(item, out var unknown) is { } str)
             {
+                if (unknown is { } u) Warning($"\\{u} means nothing in a string: both characters are kept (\\\\ is a backslash)");
                 _sec.Bytes.AddRange(str);
                 continue;
             }

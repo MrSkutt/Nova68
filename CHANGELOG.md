@@ -30,6 +30,11 @@
 ### The web version's controllers
 
 - A controller is the machine's first when it is the first one used, whatever number the browser gave it: with another device in the browser's first place, or a controller connected again, a game for one player saw nothing of it. The page says which controller it found (`pads.js`).
+- A *Controllers* panel under the screen shows what the browser sees of them, live: their names, the buttons held and the sticks. If it shows none, the browser is what does not see the controller.
+
+### The assembler: backslashes in strings
+
+- In quotes `\n`, `\r`, `\t`, `\b`, `\f`, `\e`, `\"`, `\'` and `\\` are now what they are in rmac, in strings and in characters (`#'\n'`). They were taken as two characters each, without a word, so a program built by the two differed; and `\"` in a string was an error. A backslash before anything else is kept, with a warning, as rmac does. In a macro `\\` is one backslash. The editor's colours and its comment column know of `\"` too.
 
 ## 0.11.0 (preview)
 

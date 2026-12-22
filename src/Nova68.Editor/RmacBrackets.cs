@@ -53,7 +53,7 @@ public static class RmacBrackets
         for (var i = 0; i < line.Length; i++)
         {
             var c = line[i];
-            if (quote != '\0') { if (c == quote) quote = '\0'; }
+            if (quote != '\0') { if (c == '\\') i++; else if (c == quote) quote = '\0'; }
             else if (c is '"' or '\'') quote = c;
             else if (c == ';') return i;
         }

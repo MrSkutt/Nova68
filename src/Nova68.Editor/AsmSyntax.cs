@@ -122,7 +122,8 @@ public static class AsmSyntax
             if (c == ';') return i;
             if (c is '\'' or '"')
             {
-                for (i++; i < line.Length && line[i] != c; i++) { }
+                for (i++; i < line.Length && line[i] != c; i++)
+                    if (line[i] == '\\') i++;                    // (\" is in the string)
             }
         }
         return line.Length;
@@ -136,8 +137,8 @@ public static class AsmSyntax
             if (c is '\'' or '"')
             {
                 var start = p++;
-                while (p < end && s[p] != c) p++;
-                if (p < end) p++;
+                while (p < end && s[p] != c) p += s[p] == '\\' ? 2 : 1;
+                p = Math.Min(p + 1, end);
                 tokens.Add(new Token(start, p - start, TokenKind.String));
             }
             else if (c == '\\' && p + 1 < end)

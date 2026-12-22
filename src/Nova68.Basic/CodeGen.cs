@@ -326,7 +326,7 @@ public sealed class CodeGen
             if (app.Shared.Count == 0) tail.AppendLine("        dc.w    0");
             foreach (var name in app.Shared)
                 tail.AppendLine($"        dc.w    {form.Controls.Where(c => IdName(c.Name) == name).Select(c => c.Id).FirstOrDefault()}");
-            tail.AppendLine($"nb_fname_{k}: dc.b    \"{System.IO.Path.GetFileName(form.File).Replace("\"", "")}\",0");
+            tail.AppendLine($"nb_fname_{k}: dc.b    \"{System.IO.Path.GetFileName(form.File).Replace("\"", "").Replace("\\", @"\\")}\",0");
             tail.AppendLine("        even");
         }
         tail.AppendLine($"nb_tick: dc.l    {(_procs.TryGetValue("TICK", out var t) && !t.IsFunction && t.Params.Count == 0 ? ProcLabel("TICK") : "0")}");

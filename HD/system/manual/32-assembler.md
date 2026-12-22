@@ -146,7 +146,7 @@ start:  moveq   #COUNT-1,d7     ; a label at column 0, with or without a colon
 | Directive | Meaning |
 | --- | --- |
 | `name equ value`, `name = value`, `name set value` | A constant. `set` (and `=`) can be redefined |
-| `dc.b/w/l` | Values. `dc.b "text",0` gives the string's bytes (UTF-8 passes through unchanged) |
+| `dc.b/w/l` | Values. `dc.b "text",0` gives the string's bytes (UTF-8 passes through unchanged). In quotes `\n` is a line feed, `\r` a carriage return, `\t` a tab, `\b` a backspace, `\f` a form feed, `\e` an escape, `\"` and `\'` a quote, `\\` a backslash, as in rmac |
 | `dc.s/d/x` | Floating-point values |
 | `ds.b/w/l count` | Space, zero filled (only counted in bss) |
 | `dcb.b/w/l count,value` | count copies of a value |
@@ -154,7 +154,7 @@ start:  moveq   #COUNT-1,d7     ; a label at column 0, with or without a colon
 | `text` / `code`, `data`, `bss`, `section name` | Sections. A program is text, then data, then bss |
 | `org address` | Raw output only: the section starts at this address |
 | `include "file"`, `incbin "file"[,offset[,length]]`, `incdir "dir"` | Other files |
-| `macro name` … `endm`, also `name macro` | A macro. `\1`–`\9` are the arguments, `\0` the size suffix (`push.l` → `l`), `\@` a unique text for labels, `\#` the number of arguments. `<a,b>` passes an argument with commas |
+| `macro name` … `endm`, also `name macro` | A macro. `\1`–`\9` are the arguments, `\0` the size suffix (`push.l` → `l`), `\@` a unique text for labels, `\#` the number of arguments, `\\` a backslash (so a line feed in a macro's string is `\\n`). `<a,b>` passes an argument with commas |
 | `rept count` … `endr` | Repeat lines |
 | `if expr`, `ifne`, `ifeq`, `ifgt`, `ifge`, `iflt`, `ifle`, `ifd sym`, `ifnd sym`, `else`, `elseif`, `endc`/`endif` | Conditional assembly |
 | `rsreset`, `rsset n`, `name rs.b/w/l count` | Structure offsets, as in Devpac |

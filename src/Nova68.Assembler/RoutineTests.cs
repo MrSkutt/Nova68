@@ -238,7 +238,7 @@ public static partial class RoutineTests
             var c = text[i];
             if (c is '"' or '\'')
             {
-                for (i++; i < text.Length && text[i] != c; i++) { }
+                i = Expression.ClosingQuote(text, i);
                 continue;
             }
             if (c == '(') depth++;
@@ -257,16 +257,7 @@ public static partial class RoutineTests
         for (var i = 0; i < text.Length; i++)
         {
             var c = text[i];
-            if (c is '"' or '\'')
-            {
-                var q = c;
-                for (i++; i < text.Length; i++)
-                {
-                    if (text[i] != q) continue;
-                    if (i + 1 < text.Length && text[i + 1] == q) { i++; continue; }
-                    break;
-                }
-            }
+            if (c is '"' or '\'') i = Expression.ClosingQuote(text, i);
             else if (c == '(') depth++;
             else if (c == ')') depth--;
             else if (depth == 0 && (char.IsWhiteSpace(c) || c == ','))
@@ -417,7 +408,7 @@ public static partial class RoutineTests
                 var c = item[i];
                 if (c is '"' or '\'')
                 {
-                    for (i++; i < item.Length && item[i] != c; i++) { }
+                    i = Expression.ClosingQuote(item, i);
                     continue;
                 }
                 if (c == '(') depth++;

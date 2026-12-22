@@ -102,7 +102,7 @@ public static partial class Lint
         for (var i = 0; i < text.Length; i++)
         {
             var c = text[i];
-            if (quote != '\0') { if (c == quote) quote = '\0'; continue; }
+            if (quote != '\0') { if (c == '\\') i++; else if (c == quote) quote = '\0'; continue; }
             if (c is '"' or '\'') quote = c;
             else if (c == '(') depth++;
             else if (c == ')') depth--;

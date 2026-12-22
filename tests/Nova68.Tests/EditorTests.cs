@@ -20,6 +20,7 @@ public class EditorTests
     [InlineData("        lea     VID+VID_SPRITE,a0", "Mnemonic:lea Symbol:VID Symbol:VID_SPRITE Register:a0")]
     [InlineData("* a whole-line comment", "Comment:* a whole-line comment")]
     [InlineData("        rom     ROM_PRINT", "Mnemonic:rom Symbol:ROM_PRINT")]
+    [InlineData("""        dc.b    "\";",'\'',1 ; x""", """Directive:dc.b String:"\";" String:'\'' Number:1 Comment:; x""")]
     [InlineData("        move.l  \"unfinished", "Mnemonic:move.l String:\"unfinished")]
     public void Colours_the_parts_of_a_line(string line, string expected)
     {

@@ -222,6 +222,49 @@ public class AssemblerTests
         Assert.Equal("48690000" + "001F4142" + "00000008" + "FFFFFFFF" + "3F800000" + "C000000000000000" + "00020A" + "00", Hex(bytes));
     }
 
+    /// <summary>What a backslash is in quotes: the bytes are those rmac 2.2 gives.</summary>
+    [Theory]
+    [InlineData("""dc.b "a\nb\tc\rd",0""", "610A6209630D6400")]
+    [InlineData("""dc.b "\b\e\f",'\n'""", "081B0C0A")]
+    [InlineData("""dc.b "\"Let me in.\"",0""", "224C6574206D6520696E2E2200")]
+    [InlineData("""dc.b 'it\'s',"it\'s" ; it's""", "697427736974" + "2773")]
+    [InlineData("""dc.b "c:\\d","\\",1""", "633A5C645C01")]
+    [InlineData("""dc.b "\!\{" """, "5C5C")]
+    [InlineData("""dc.b "a\";b",1 ; "c""", "61223B6201")]                // (the ; is in the string)
+    [InlineData("""dc.b "\",",2""", "222C02")]                          // (and so is the comma)
+    [InlineData("""dc.w "\n",'\t'+1""", "000A000A")]
+    [InlineData("""dc.l 'a\nb'""", "00610A62")]
+    [InlineData("""move.b #'\n',d0""", "103C000A")]
+    [InlineData("""cmp.b #'\'',d0""", "B03C0027")]
+    [InlineData("""cmp.b #'\\',d0""", "B03C005C")]
+    [InlineData("""dc.b "a""b",'a''b'""", "612262612762")]              // (a quote twice: ours, rmac has only \")
+    public void A_backslash_in_quotes_is_as_rmac_has_it(string line, string hex) =>
+        Assert.Equal(hex.Length % 4 == 0 ? hex : hex + "00", Hex(Raw("        " + line)));    // (made even)
+
+    [Fact]
+    public void A_backslash_that_means_nothing_is_kept_with_a_warning_and_one_before_the_last_quote_leaves_it_open()
+    {
+        AssemblyResult Built(string line) =>
+            M68kAssembler.AssembleText("        org 0\n        " + line, Path.Combine(Root, "test.s"), new AssemblerOptions { Format = OutputFormat.Raw });
+        var r = Built("""dc.b "a\qb",0""");
+        Assert.Equal("615C71620000", Hex(r.Output));
+        Assert.Contains("\\q", Assert.Single(r.Warnings).Message);
+        Assert.Empty(Built("""dc.b "a\nb",0""").Warnings);
+        Assert.Contains("closing quote", Assert.Single(Built("""dc.b "a\" """).Errors).Message);
+    }
+
+    [Fact]
+    public void In_a_macro_two_backslashes_are_one_in_its_text()
+    {
+        Assert.Equal("68656A0A" + "02" + "610A62", Hex(Raw("""
+            line    macro
+                    dc.b    "\1\\n",\2
+                    dc.b    \3
+                    endm
+                    line    hej,2,"a\nb"
+            """)));
+    }
+
     [Fact]
     public void A_program_has_sections_and_relocations()
     {

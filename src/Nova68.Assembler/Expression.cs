@@ -319,6 +319,11 @@ internal sealed class Expression
                 if (_p < _s.Length && _s[_p] == quote) _p++; // '' is a quote
                 else break;
             }
+            else if (ch == '\\' && _p < _s.Length && Escape(_s[_p]) is { } escaped)
+            {
+                ch = escaped;
+                _p++;
+            }
             v = v << 8 | (byte)ch; // source text is read byte for byte (Latin-1)
             if (++count > 4) throw new AsmException("A character constant can hold at most 4 characters");
         }
@@ -374,16 +379,7 @@ internal sealed class Expression
         for (var i = 0; i < s.Length; i++)
         {
             var c = s[i];
-            if (c is '\'' or '"')
-            {
-                var q = c;
-                for (i++; i < s.Length; i++)
-                {
-                    if (s[i] != q) continue;
-                    if (i + 1 < s.Length && s[i + 1] == q) { i++; continue; }
-                    break;
-                }
-            }
+            if (c is '\'' or '"') i = ClosingQuote(s, i);
             else if (c is '(' or '[' or '{') depth++;
             else if (c is ')' or ']' or '}') depth--;
             else if (c == ',' && depth == 0)
@@ -397,9 +393,37 @@ internal sealed class Expression
         return parts;
     }
 
-    /// <summary>The bytes of a quoted string, or null if the text is not exactly one quoted string.</summary>
-    public static byte[]? QuotedString(string text)
+    /// <summary>What a backslash and <paramref name="c"/> are in quotes, as rmac has them (\n a line feed, \" the quote
+    /// itself, …), or null: then both characters are kept.</summary>
+    public static char? Escape(char c) => c switch
     {
+        'b' => '\b', 'e' => '\x1B', 'f' => '\f', 'n' => '\n', 'r' => '\r', 't' => '\t',
+        '\\' or '!' or '{' => '\\', '"' or '\'' => c, _ => null,
+    };
+
+    /// <summary>Where the quote that opens at <paramref name="open"/> is closed (past quotes written twice and those
+    /// after a backslash), or the text's length.</summary>
+    public static int ClosingQuote(string s, int open)
+    {
+        for (var i = open + 1; i < s.Length; i++)
+        {
+            if (s[i] == '\\') i++;
+            else if (s[i] == s[open])
+            {
+                if (i + 1 < s.Length && s[i + 1] == s[open]) i++;
+                else return i;
+            }
+        }
+        return s.Length;
+    }
+
+    /// <summary>The bytes of a quoted string, or null if the text is not exactly one quoted string.</summary>
+    public static byte[]? QuotedString(string text) => QuotedString(text, out _);
+
+    /// <summary>… and the first character after a backslash that means nothing there, or null.</summary>
+    public static byte[]? QuotedString(string text, out char? unknown)
+    {
+        unknown = null;
         var t = text.Trim();
         if (t.Length < 2 || t[0] is not ('\'' or '"') || t[^1] != t[0]) return null;
         var q = t[0];
@@ -410,6 +434,17 @@ internal sealed class Expression
             {
                 if (i + 1 < t.Length - 1 && t[i + 1] == q) { sb.Add((byte)q); i++; continue; }
                 return null; // more after the closing quote
+            }
+            if (t[i] == '\\')
+            {
+                if (i + 1 >= t.Length - 1) return null; // (the last quote is the string's own: it is not closed)
+                if (Escape(t[i + 1]) is { } escaped)
+                {
+                    sb.Add((byte)escaped);
+                    i++;
+                    continue;
+                }
+                unknown ??= t[i + 1];
             }
             sb.Add((byte)t[i]);
         }
