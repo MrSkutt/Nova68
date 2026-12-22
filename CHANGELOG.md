@@ -33,6 +33,10 @@
 
 - A program can ask what the song playing has just done (`ROM_MUSICSYNC`, 65): how many notes an instrument, or a pad of a drum kit, has been struck so far, and the last one's note and volume, so a kick can shake the picture with nothing written in the song for it; and the markers it has passed, the tracker's new effect `Sxx`, which is not heard. In Basic `TRACKHIT(n)` and `TRACKPAD(n)` (1 if struck since last asked) and `TRACKSYNC()` (a marker passed since, or −1). A kit's sounds have their pads in the `.n68s` ($2E of an instrument).
 
+### A frame lost now and then with music
+
+- Fixed: a program that waited for the next frame (`ROM_WAITVBL`, Basic's `WAIT VBL`) while a song played could lose a frame at the same place in every other bar, however little it had to do. A vblank that came between the ROM's look at the counter and its `STOP` was slept through until the next interrupt; now interrupts wait while it looks and `STOP` lets them in (ROM 0.18). And in the CPU, a `STOP` with an interrupt already waiting took it but counted the rest of the frame as gone.
+
 ### The web version's controllers
 
 - A controller is the machine's first when it is the first one used, whatever number the browser gave it: with another device in the browser's first place, or a controller connected again, a game for one player saw nothing of it. The page says which controller it found (`pads.js`).

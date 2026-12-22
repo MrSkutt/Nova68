@@ -1304,9 +1304,12 @@ f_get_char:
 ; Waits for the next vblank. Out: D0 = the vblank counter.
 wait_vbl:
         move.l  (sv_vblcount).w,d0
-.wait:  stop    #$2000
-        cmp.l   (sv_vblcount).w,d0
-        beq.s   .wait
+.wait:  move.w  #$2700,sr                       ; interrupts wait while we look, and STOP lets them in: a vblank between the
+        cmp.l   (sv_vblcount).w,d0              ; two would otherwise be slept through until the next interrupt
+        bne.s   .new
+        stop    #$2000
+        bra.s   .wait
+.new:   move.w  #$2000,sr
         move.l  (sv_vblcount).w,d0
         rts
 

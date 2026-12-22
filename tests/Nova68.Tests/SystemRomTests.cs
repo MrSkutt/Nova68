@@ -57,6 +57,29 @@ public class SystemRomTests
     }
 
     [Fact]
+    public void WaitVbl_is_woken_by_a_vblank_that_comes_just_before_its_STOP()
+    {
+        // moveq #6,d0 / trap #1 (WaitVbl) / addq.l #1,$200000 / bra.s the first
+        using var m = RunProgram([0x7006, 0x4E41, 0x52B9, 0x0020, 0x0000, 0x60F4]);
+        uint Waited() => m.Bus.Read32(0x200000);
+        uint Frame() => m.Bus.Read32(0xFF000018);
+        var before = Waited();
+        for (var i = 0; i < 10; i++) m.RunFrame();
+        Assert.Equal(before + 10, Waited());
+
+        before = Waited();
+        for (var i = 0; i < 1000 && Waited() == before; i++) m.Step();                         // a frame begins, the program goes round
+        for (var i = 0; i < 1000 && m.Bus.Read16(m.Cpu[CpuRegister.PC]) != 0x4E72; i++) m.Step();
+        Assert.Equal(0x4E72, m.Bus.Read16(m.Cpu[CpuRegister.PC]));                             // STOP is next
+        before = Waited();
+        var frame = Frame();
+        m.System.Raise(Machine.VblankLevel);
+        for (var i = 0; i < 1000 && Waited() == before && Frame() == frame; i++) m.Step();
+        Assert.Equal(frame, Frame());                                                          // (not slept through until the next)
+        Assert.Equal(before + 1, Waited());
+    }
+
+    [Fact]
     public void Boot_shows_text_screen_in_mode_1()
     {
         using var m = Boot();

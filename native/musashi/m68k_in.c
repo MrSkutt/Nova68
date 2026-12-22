@@ -9510,8 +9510,9 @@ M68KMAKE_OP(stop, 0, ., .)
 		m68ki_trace_t0();			   /* auto-disable (see m68kcpu.h) */
 		CPU_STOPPED |= STOP_LEVEL_STOP;
 		m68ki_set_sr(new_sr);
-		if(CPU_STOPPED & STOP_LEVEL_STOP)	/* Nova 68: the rest of the slice is waited (nova68hook.h) */
-			N68_STOP_CALLBACK(m68ki_remaining_cycles - CYC_INSTRUCTION[REG_IR]);
+		if(!(CPU_STOPPED & STOP_LEVEL_STOP))	/* Nova 68: an interrupt was waiting, and is taken at once: nothing is waited */
+			return;
+		N68_STOP_CALLBACK(m68ki_remaining_cycles - CYC_INSTRUCTION[REG_IR]);	/* Nova 68: the rest of the slice is waited (nova68hook.h) */
 		if(m68ki_remaining_cycles >= CYC_INSTRUCTION[REG_IR])
 			m68ki_remaining_cycles = CYC_INSTRUCTION[REG_IR];
 		else
