@@ -51,14 +51,25 @@ public class ChristmasTests
     [Fact]
     public void The_snow_writes_the_greetings_of_the_file_and_the_song_lights_the_lamps() => Run(new()
     {
-        ["greetings.txt"] = File.ReadAllText(Path.Combine(Source(), "greetings.txt")),
+        ["greetings.txt"] = """
+            # a remark
+
+            God Jul
+            och ett Gott Nytt År
+
+            till alla våra vänner
+            nära och långt borta
+            till dig som sitter vid en skärm i natt
+            till alla som minns ljudet av en diskettstation
+            Merry Christmas to all of you out there
+            """,
     }, (m, at, frames) =>
     {
         int W(string name, uint n = 0) => (short)m.Bus.Read16(at(name) + n * 2);
         int Drawn() => (int)m.Bus.Read32(at("frames"));
         var picture = at("picture");
         var clean = at("clean");
-        Assert.Equal(11, W("lines_n"));                              // (its remarks and empty lines are none)
+        Assert.Equal(7, W("lines_n"));                               // (its remarks and empty lines are none)
         Assert.True(White(m, clean, 0, 80) > 0 || m.Bus.Ram.AsSpan((int)clean, 80 * 1920).ToArray().Max() > 240, "the title is in the picture");
         var before = White(m, picture, 120, 45);
         var f = Drawn();

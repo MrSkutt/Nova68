@@ -895,10 +895,8 @@ place_lights:
         move.w  (a1)+,d1
         moveq   #0,d2
         move.w  (a1)+,d2                        ; its size, 256: 64 pixels
-        move.w  d2,d3
-        lsr.w   #3,d3
-        sub.w   d3,d0
-        sub.w   d3,d1
+        sub.w   #32,d0                          ; (a sprite is scaled about its middle)
+        sub.w   #32,d1
         move.w  d0,SPR_X(a0)
         move.w  d1,SPR_Y(a0)
         move.l  #sheet+IMG_WARM,SPR_IMAGE(a0)
@@ -912,10 +910,10 @@ place_lights:
         lea     bulbs,a1
         move.w  #BULBS-1,d7
 .bulb:  move.w  (a1)+,d0
-        sub.w   #12,d0
+        subq.w  #8,d0
         move.w  d0,SPR_X(a0)
         move.w  (a1)+,d0
-        sub.w   #12,d0
+        subq.w  #8,d0
         move.w  d0,SPR_Y(a0)
         move.l  #$18000,SPR_SCALEX(a0)
         move.l  #$18000,SPR_SCALEY(a0)
@@ -1035,13 +1033,8 @@ lights: movem.l d0-d7/a0-a2,-(sp)
         add.l   #$10000,d1
         move.l  d1,SPR_SCALEX(a0)
         move.l  d1,SPR_SCALEY(a0)
-        lsl.l   #3,d1
-        move.l  #STAR_X<<16,d2
-        sub.l   d1,d2
-        move.l  d2,SPR_X(a0)
-        move.l  #STAR_Y<<16,d2
-        sub.l   d1,d2
-        move.l  d2,SPR_Y(a0)
+        move.l  #(STAR_X-8)<<16,SPR_X(a0)
+        move.l  #(STAR_Y-8)<<16,SPR_Y(a0)
         move.w  #210,d1
         lsr.w   #1,d0
         sub.w   d0,d1
@@ -1067,11 +1060,10 @@ smoke:  movem.l d0-d7/a0,-(sp)
         add.l   #$1C00,d1
         move.l  d1,SPR_SCALEX(a0)
         move.l  d1,SPR_SCALEY(a0)
-        lsl.l   #5,d1                           ; (half of it in pixels)
         move.l  d0,d2                           ; to the right, the faster the higher up
         mulu.w  d2,d2
         mulu.l  #38,d2
-        add.l   #CHIMNEY_X<<16,d2
+        add.l   #(CHIMNEY_X-32)<<16,d2
         move.l  d0,d3
         add.w   d7,d3
         mulu.w  #5,d3
@@ -1082,13 +1074,11 @@ smoke:  movem.l d0-d7/a0,-(sp)
         muls.w  d0,d3
         lsl.l   #3,d3
         add.l   d3,d2
-        sub.l   d1,d2
         move.l  d2,SPR_X(a0)
         move.l  d0,d2
         mulu.l  #17500,d2
         neg.l   d2
-        add.l   #CHIMNEY_Y<<16,d2
-        sub.l   d1,d2
+        add.l   #(CHIMNEY_Y-32)<<16,d2
         move.l  d2,SPR_Y(a0)
         move.w  d0,d1                           ; how thin
         lsr.w   #2,d1
@@ -1176,6 +1166,7 @@ sleigh: movem.l d0-d7/a0-a2,-(sp)
         lea     trail,a1
         mulu.w  #12,d2
         add.l   d2,a1
+        add.l   #6<<16,d0
         move.l  d0,(a1)+
         bsr     chance
         and.l   #$7FFFF,d0
