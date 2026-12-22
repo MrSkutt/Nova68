@@ -1,5 +1,6 @@
-; ECHO VALLEY – a flight along a river between mountains, through a cave and into a city at night, in time with the
-; music. Every pixel of the ground, the rock and the houses is worked out by the 68040 each frame, 60 a second.
+; ECHO VALLEY – a flight along a river between mountains, through a cave, into a city at night and out over the sea,
+; in time with the music. Every pixel of the ground, the rock, the houses and the metal is worked out by the 68040 each
+; frame, 60 a second.
 ;
 ; The ground is a height map and a colour map, 256 × 1024 points, and nothing else: no polygons. It is drawn as in the
 ; helicopter games of the early nineties: for each of 63 distances from the nearest to the farthest a line across the
@@ -11,7 +12,8 @@
 ; tables are made anew for each distance each frame, so a wave costs nothing more), the snare shakes the camera, each note
 ; of the arpeggio lights the villages, and markers in the song, the tracker's effect Sxx, say when night falls (S02), when
 ; the sun is back (S01), when the title comes (S10) and goes (S11), when it goes dark (S20) or white (S21), and when we
-; are in the cave (S03) and see light at its end (S04), in the city (S05) and its dawn (S06).
+; are in the cave (S03) and see light at its end (S04), in the city (S05) and its dawn (S06), at the sea
+; (S07) and night there (S08), and which of the end's texts is shown (S30 – S34, none S2F).
 ;
 ; The cave is the same thing rolled up: its 160 columns are directions round the middle, the heights how far in the rock
 ; reaches, and the distances rings, each moved to one side as the cave bends. It is drawn in a picture of directions by
@@ -24,6 +26,11 @@
 ; where it meets a house that column of its facade is stretched to the height it has there, and drawn upside down in the
 ; wet street below. A ray ends when no house farther off could be seen over what is drawn. The windows are of 16 groups,
 ; each a colour of the palette: a note of the arpeggio lights one group, all over the city, by changing its colour only.
+;
+; The metal over the sea is six drops, each a field that is strongest in its middle. The fields are added up, a table makes
+; heights of them (their root, so that a drop alone is a ball), and where that is high enough the slope across and up
+; picks a shade from a picture of what metal that leans so mirrors: the last light, the night, a lamp. A drop swells when a
+; bell is struck. The water is the lines over it once more, upside down, in colours of their own.
 ;
 ;   colours      the palette is 30 colours in 8 steps of haze: the farther off, the nearer the sky's own colour. Dusk and
 ;                night are two such palettes, one mixed into the other
@@ -82,6 +89,25 @@ GATE_EDGE       equ     6                       ; how wide its light is
 VALLEY          equ     0                       ; the scenes
 CAVE            equ     1
 CITY            equ     2
+SEA             equ     3
+
+; The sea: drops of metal that melt together over it. Each adds its field, strongest in its middle, to a picture of fields,
+; 192 × 196 cells two pixels wide, larger than the screen all round so that nothing has to be cut
+DROPS           equ     6
+FIELD_W         equ     192                     ; cells
+FIELD_H         equ     196
+FIELD_B         equ     FIELD_W*2
+FIELD_LEFT      equ     16                      ; what is outside the screen
+FIELD_TOP       equ     34
+HEIGHT_W        equ     COLUMNS+2               ; the metal's height: the screen, and one more all round
+HEIGHT_B        equ     HEIGHT_W*2
+SWELL_R         equ     46                      ; a drop swells at a note: one more field on it, as wide as this …
+SWELLS          equ     8                       ; … in so many strengths
+SEA_ROWS        equ     180                     ; its lines have colours all the way down
+SUN_W           equ     56
+C_SUN_MIRROR    equ     (METALS*2)+1
+C_GLINT         equ     (METALS*2)+2
+INS_BELL        equ     6
 
 ; The city: 160 rays through a grid of blocks, 256 × 256 of them that go round. Distances are in blocks, 16.16
 CITY_FAR        equ     20<<16                  ; as far as is seen
@@ -113,6 +139,8 @@ start:  lea     VID,a5
         bsr     wide_colours
         bsr     make_polar
         bsr     make_city
+        bsr     make_sea
+        move.w  #SKY_LINES,sky_rows
         lea     pics,a0                         ; the three pictures' skies
         moveq   #2,d7
 .sky:   move.l  a0,d0
@@ -140,8 +168,12 @@ frame:  rom     ROM_WAITVBL
         bsr     listen
         bsr     fly
         bsr     colours
-        bsr     title
-        cmp.w   #CAVE,scene
+        cmp.w   #SEA,scene
+        bne.s   .title
+        bsr     cards
+        bra.s   .texts
+.title: bsr     title
+.texts: cmp.w   #CAVE,scene
         beq     .cave
         clr.w   sky_down
         cmp.w   #CITY,scene
@@ -149,6 +181,8 @@ frame:  rom     ROM_WAITVBL
         bsr     city_move
 .nocity:
         bsr     sky_lines
+        cmp.w   #SEA,scene
+        beq     .sea
         tst.w   no_sky                          ; (just out of the cave: this picture has none yet)
         beq.s   .sky
         clr.w   no_sky
@@ -166,6 +200,19 @@ frame:  rom     ROM_WAITVBL
         bsr     ground                          ; … while the ground is drawn in this one
         bra     frame
 .city:  bsr     city
+        bra     frame
+.sea:   tst.w   no_sky
+        beq.s   .stars
+        clr.w   no_sky
+        move.w  picture,d0
+        bsr     picture_at
+        bsr     sea_stars
+        bsr     sea_sun
+.stars: move.w  picture,d0
+        addq.w  #1,d0
+        bsr     picture_at
+        bsr     sea_stars
+        bsr     sea
         bra     frame
 .cave:  bsr     gates_listen
         bsr     cave
@@ -307,7 +354,28 @@ listen: movem.l d0-d3/a0,-(sp)
         and.w   #WINDOWS-1,d0
         lea     windows,a0
         move.w  #256,(a0,d0.w*2)
-.noarp: moveq   #0,d1                           ; a marker
+.noarp: moveq   #INS_BELL,d1                    ; a bell: a drop swells
+        lea     heard_bell,a0
+        bsr     new_one
+        beq.s   .nobell
+        moveq   #0,d0
+        move.w  (a0),d0
+        divu.w  #DROPS,d0
+        swap    d0
+        lea     swell,a0
+        lea     (a0,d0.w*2),a0
+        move.w  (a0),d0                         ; from as much as it does already
+        cmp.w   #SWELLS*16,d0
+        bhi.s   .nobell
+        add.w   #15,d0
+        lsr.w   #4,d0
+        neg.w   d0
+        add.w   #SWELLS,d0
+        add.w   d0,d0
+        add.w   #SWELLS*16,d0
+        move.w  d0,(a0)
+.nobell:
+        moveq   #0,d1                           ; a marker
         lea     heard_marker,a0
         bsr     new_one
         beq     .nomark
@@ -347,6 +415,24 @@ listen: movem.l d0-d3/a0,-(sp)
         move.w  #256,d1
         bsr     to_scene
 .notdawn:
+        cmp.w   #$07,d3                         ; the sea …
+        bne.s   .notsea
+        moveq   #SEA,d0
+        moveq   #0,d1
+        bsr     to_scene
+.notsea:
+        cmp.w   #$08,d3                         ; … and night there
+        bne.s   .notseanight
+        moveq   #SEA,d0
+        move.w  #256,d1
+        bsr     to_scene
+.notseanight:
+        move.w  d3,d0                           ; a text of the end: S30 – S34, none S2F
+        sub.w   #$2F,d0
+        cmp.w   #CARDS,d0
+        bhi.s   .notcard
+        move.w  d0,card_to
+.notcard:
         cmp.w   #$20,d3                         ; all into the dark, or into light
         bne.s   .notdark
         move.l  #$FF000004,veil_colour
@@ -395,6 +481,8 @@ skip:   movem.l d0-d3/a0-a1,-(sp)
         clr.l   heard_kick
         clr.l   heard_arp
         clr.w   title_on
+        clr.w   heard_bell
+        clr.w   card_to
         clr.w   surge
         move.w  #1,skipped
         move.l  #$FF000004,veil_colour
@@ -402,7 +490,7 @@ skip:   movem.l d0-d3/a0-a1,-(sp)
 .up:    move.w  d2,held
 .done:  movem.l (sp)+,d0-d3/a0-a1
         rts
-parts:  dc.w    PART_NIGHT,PART_CAVE,PART_CITY,0
+parts:  dc.w    PART_NIGHT,PART_CAVE,PART_CITY,PART_SEA,0
 
 ; D0 = the scene, D1 = its mood (0–256): to it, slowly if it is on already, and out of the veil
 to_scene:
@@ -420,7 +508,14 @@ to_scene:
         cmp.w   #CITY,d0
         bne.s   .there
         bsr     city_begins
-.there: move.w  d0,scene
+.there: clr.l   sea_t
+        move.w  #56,sun_y
+        clr.w   card_to
+        move.w  #SKY_LINES,sky_rows
+        cmp.w   #SEA,d0
+        bne.s   .nosea
+        move.w  #SEA_ROWS,sky_rows
+.nosea: move.w  d0,scene
         move.w  d1,mood
         move.l  #-1,mood_done
         move.w  #1,no_sky
@@ -608,14 +703,21 @@ colours:
         lea     (SKY_LINES*3*4*2)(a0),a0
 .valley:
         lea     (SKY_LINES*3*4)(a0),a1
-        lea     sky_now,a2
         move.w  #(SKY_LINES*3)-1,d1
+        cmp.w   #SEA,scene
+        bne.s   .lines
+        lea     sea_lines,a0
+        lea     (SEA_ROWS*3*4)(a0),a1
+        move.w  #(SEA_ROWS*3)-1,d1
+.lines: lea     sky_now,a2
         bsr     mix
 .made:  lea     mixed,a0
         lea     palette+4,a1
         move.w  #(HAZES*SHADES)-1,d0
 .copy:  move.l  (a0)+,(a1)+
         dbf     d0,.copy
+        cmp.w   #SEA,scene
+        beq     .lit
         cmp.w   #CITY,scene
         bne.s   .nocity
         bsr     city_colours
@@ -757,14 +859,16 @@ sky_lines:
         move.l  a1,-(sp)
         lea     sky_now,a0
         lea     sky_veiled,a1
-        move.w  #(SKY_LINES*3)-1,d1
+        move.w  sky_rows,d1
+        mulu.w  #3,d1
+        subq.w  #1,d1
         bsr     behind_veil
         move.l  (sp)+,a1
         lea     sky_veiled,a0
         move.w  sky_down,d0
         mulu.w  #12,d0
         add.l   d0,a0
-        moveq   #SKY_LINES,d2
+        move.w  sky_rows,d2
         sub.w   sky_down,d2
         moveq   #0,d0
 .line:  move.w  d0,(a1)+
@@ -2223,6 +2327,593 @@ mast:   move.l  block_lines,d3
         move.w  d1,-SW(a3)
 .none:  rts
 
+; ── The sea ─────────────────────────────────────────────────────────────
+
+; What the drops are made of, once: the fields of the six and of the swelling, each for a middle on a pixel and between two
+; cells, (1 − r² / R²)² of METAL_STRONG, and the shades twice in a word
+make_sea:
+        movem.l d0-d7/a0-a4,-(sp)
+        lea     fields,a0
+        lea     fields_at,a1
+        lea     spans,a4
+        lea     moves,a2
+        moveq   #DROPS-1,d7
+.drop:  move.l  (a2),d0
+        lea     28(a2),a2
+        fmove.s #4096.0,fp3
+        bsr     .both
+        dbf     d7,.drop
+        moveq   #1,d6
+.swell: move.l  #SWELL_R,d0
+        move.l  d6,d1
+        lsl.l   #8,d1                           ; (each a sixteenth more)
+        fmove.l d1,fp3
+        bsr     .both
+        addq.l  #1,d6
+        cmp.l   #SWELLS,d6
+        bls.s   .swell
+        lea     metal_bytes,a0
+        lea     metal,a1
+        move.l  #$10000,d1
+.wide:  moveq   #0,d0
+        move.b  (a0)+,d0
+        mulu.w  #$0101,d0
+        move.w  d0,(a1)+
+        subq.l  #1,d1
+        bne.s   .wide
+        lea     mirror,a0                       ; what each colour is in the water, and in the sun's strip on it
+        lea     mirror_sun,a1
+        moveq   #0,d0
+.colour:
+        moveq   #0,d1
+        move.w  #C_GLINT*$0101,d2
+        tst.w   d0
+        beq.s   .set
+        cmp.w   #METALS,d0
+        bhi.s   .nometal
+        move.w  d0,d1
+        add.w   #METALS,d1
+        mulu.w  #$0101,d1
+        move.w  d1,d2
+        bra.s   .set
+.nometal:
+        cmp.w   #C_SUN,d0
+        bne.s   .set
+        move.w  #C_SUN_MIRROR*$0101,d1
+        move.w  d1,d2
+.set:   move.w  d1,(a0)+
+        move.w  d2,(a1)+
+        addq.w  #1,d0
+        cmp.w   #256,d0
+        blo.s   .colour
+        movem.l (sp)+,d0-d7/a0-a4
+        rts
+; D0 = the radius, FP3 = how strong: both its fields at A0, where they are at (A1)
+.both:  moveq   #0,d1
+        bsr.s   .field
+        moveq   #1,d1
+.field: move.l  a0,(a1)+
+        move.l  a4,(a1)+                        ; (and its lines' spans)
+        move.l  d0,d2
+        mulu.l  d0,d2                           ; D2: R²
+        fmove.l d2,fp1
+        fmul.x  fp1,fp1
+        fmove.x fp3,fp2
+        fdiv.x  fp1,fp2                         ; FP2: how strong / R⁴
+        move.l  d0,d3
+        neg.l   d3                              ; D3: the line
+.line:  move.l  d3,d4
+        muls.l  d3,d4
+        neg.l   d4
+        add.l   d2,d4                           ; D4: R² − y²
+        move.l  d0,d5
+        addq.l  #2,d5
+        neg.l   d5
+        sub.l   d1,d5                           ; D5: x, two pixels a cell
+.cell:  move.l  d5,-(sp)
+        muls.l  d5,d5
+        neg.l   d5
+        add.l   d4,d5
+        bpl.s   .in
+        moveq   #0,d5
+.in:    fmove.l d5,fp0
+        fmul.x  fp0,fp0
+        fmul.x  fp2,fp0
+        fmove.l fp0,d5
+        move.w  d5,(a0)+
+        move.l  (sp)+,d5
+        addq.l  #2,d5
+        cmp.l   d0,d5
+        ble.s   .cell
+        movem.l d0-d2/a0,-(sp)                  ; the line's span, longs: from the first that is not nothing to the last
+        addq.w  #2,d0
+        lsr.w   #1,d0                           ; D0: longs a line (R + 2 cells, in both)
+        move.w  d0,d2
+.after: tst.l   -(a0)
+        bne.s   .last
+        subq.w  #1,d2
+        bne.s   .after
+        bra.s   .empty
+.last:  move.l  12(sp),a0
+        move.w  d0,d1
+        lsl.w   #2,d1
+        sub.w   d1,a0
+        moveq   #0,d1
+.before:
+        tst.l   (a0)+
+        bne.s   .first
+        addq.w  #1,d1
+        bra.s   .before
+.first: sub.w   d1,d2
+        bra.s   .span
+.empty: moveq   #0,d1
+.span:  lsl.w   #2,d1
+        move.w  d1,(a4)+                        ; where it starts, bytes
+        moveq   #32,d0
+        sub.w   d2,d0
+        lsl.w   #2,d0
+        move.w  d0,(a4)+                        ; where to jump in among 32 longs
+        add.w   d2,d2
+        move.w  d2,(a4)+                        ; how many cells
+        movem.l (sp)+,d0-d2/a0
+        addq.l  #1,d3
+        cmp.l   d0,d3
+        ble     .line
+        rts
+
+; D0 = a picture's address: the stars copied into it, begun
+sea_stars:
+        movem.l d0/a0,-(sp)
+        lea     BLT,a0
+.busy:  btst    #0,BLT_CMD+3(a0)
+        bne.s   .busy
+        add.l   #PIC_TOP*SW,d0
+        move.l  d0,BLT_DST(a0)
+        move.l  #sea_sky,BLT_SRC(a0)
+        move.l  #SW,BLT_SRC_STRIDE(a0)
+        move.l  #SW,BLT_DST_STRIDE(a0)
+        move.w  #SW,BLT_W(a0)
+        move.w  #SEA_LINE,BLT_H(a0)
+        clr.l   BLT_SRC_W(a0)
+        move.w  #BLT_8BIT,BLT_FORMAT(a0)
+        clr.w   BLT_FLAGS(a0)
+        move.l  #BLT_COPY,BLT_CMD(a0)
+        movem.l (sp)+,d0/a0
+        rts
+
+; D0 = a picture's address: the sun copied into it, as much as is over the sea, when the stars are there
+sea_sun:
+        movem.l d0-d2/a0,-(sp)
+        moveq   #0,d1
+        move.w  sun_y,d1
+        moveq   #0,d2
+        move.w  #SEA_LINE,d2
+        sub.w   d1,d2
+        ble.s   .down
+        cmp.w   #SUN_W,d2
+        bls.s   .whole
+        moveq   #SUN_W,d2
+.whole: lea     BLT,a0
+.busy:  btst    #0,BLT_CMD+3(a0)
+        bne.s   .busy
+        add.w   #PIC_TOP,d1
+        mulu.w  #SW,d1
+        add.l   d1,d0
+        add.l   #(SW-SUN_W)/2,d0
+        move.l  d0,BLT_DST(a0)
+        move.l  #sun,BLT_SRC(a0)
+        move.l  #SUN_W,BLT_SRC_STRIDE(a0)
+        move.l  #SW,BLT_DST_STRIDE(a0)
+        move.w  #SUN_W,BLT_W(a0)
+        move.w  d2,BLT_H(a0)
+        clr.l   BLT_SRC_W(a0)
+        move.w  #BLT_8BIT,BLT_FORMAT(a0)
+        move.w  #BLT_MASK,BLT_FLAGS(a0)
+        clr.l   BLT_MASK_COLOR(a0)
+        move.l  #BLT_COPY,BLT_CMD(a0)
+.down:  movem.l (sp)+,d0-d2/a0
+        rts
+
+; The drops move, their fields are added up, made into heights, and each cell that is metal gets the shade that is mirrored
+; where it slopes so. Then the water mirrors all of it
+sea:    movem.l d0-d7/a0-a6,-(sp)
+        addq.l  #1,sea_t
+        move.l  sea_t,d0                        ; the sun: down behind the sea in half a minute
+        move.l  d0,d1
+        mulu.w  #38,d1
+        moveq   #10,d2
+        lsr.l   d2,d1
+        add.w   #56,d1
+        move.w  d1,sun_y
+        fmove.l d0,fp7
+        lea     moves,a5
+        lea     swell,a4
+        move.w  #SEA_LINE,first_row
+        clr.w   last_row
+        lea     reach,a0
+        move.w  #FIELD_H-1,d0
+        move.l  #FIELD_W<<16,d1
+.nothing:
+        move.l  d1,(a0)+
+        dbf     d0,.nothing
+        moveq   #0,d7                           ; D7: which drop
+.drop:  move.l  (a5)+,d6                        ; D6: its radius
+        fmove.x fp7,fp0
+        fmul.s  (a5)+,fp0
+        fadd.s  (a5)+,fp0
+        fsin.x  fp0
+        fmove.x fp7,fp1
+        fmul.s  (a5)+,fp1
+        fadd.s  (a5)+,fp1
+        fmove.x fp1,fp2
+        fmul.s  #0.6,fp2
+        fsin.x  fp2,fp2
+        fmul.s  #18.0,fp2
+        fcos.x  fp1,fp1
+        fmul.s  (a5)+,fp0
+        fadd.x  fp2,fp0
+        fadd.s  #160.0,fp0
+        fmul.s  (a5)+,fp1
+        fadd.s  #63.0,fp1
+        fmove.l fp0,d4                          ; D4, D5: its middle
+        fmove.l fp1,d5
+        move.w  d5,d0                           ; the lines there is metal on
+        sub.w   d6,d0
+        cmp.w   first_row,d0
+        bge.s   .notfirst
+        move.w  d0,first_row
+.notfirst:
+        move.w  d5,d0
+        add.w   d6,d0
+        cmp.w   last_row,d0
+        ble.s   .notlast
+        move.w  d0,last_row
+.notlast:
+        lea     fields_at,a1
+        move.w  d7,d0
+        lsl.w   #4,d0
+        add.w   d0,a1
+        bsr     add_field
+        move.w  (a4),d0                         ; and more, if it swells
+        beq.s   .still
+        subq.w  #1,(a4)
+        sub.w   #SWELLS*16,d0                   ; over this: it rises, two frames a step
+        bls.s   .falls
+        addq.w  #1,d0
+        lsr.w   #1,d0
+        neg.w   d0
+        addq.w  #SWELLS-1,d0
+        bmi.s   .still
+        bra.s   .more
+.falls: add.w   #(SWELLS*16)-1,d0               ; and then slowly falls, sixteen a step
+        lsr.w   #4,d0
+.more:  lea     fields_at+(DROPS*16),a1
+        lsl.w   #4,d0
+        add.w   d0,a1
+        move.l  #SWELL_R,d6
+        bsr     add_field
+.still: addq.l  #2,a4
+        addq.w  #1,d7
+        cmp.w   #DROPS,d7
+        blo     .drop
+
+        move.w  picture,d0                      ; (the next picture's stars are copied by now)
+        addq.w  #1,d0
+        bsr     picture_at
+        bsr     sea_sun
+
+        move.w  first_row,d0
+        bpl.s   .top
+        moveq   #0,d0
+.top:   move.w  d0,first_row
+        move.w  last_row,d1
+        cmp.w   #SEA_LINE-1,d1
+        ble.s   .bottom
+        move.w  #SEA_LINE-1,d1
+.bottom:
+        sub.w   d0,d1
+        move.w  d1,rows
+        move.w  d0,d2                           ; the heights, from one line over to one under, where there is a field
+        add.w   #FIELD_TOP-1,d2
+        lea     reach,a5
+        lea     (a5,d2.w*4),a5
+        mulu.w  #FIELD_B,d2
+        lea     field+((FIELD_LEFT-1)*2),a3
+        add.l   d2,a3
+        lea     height,a1
+        lea     heights,a4
+        move.w  d1,d7
+        addq.w  #2,d7
+        moveq   #HEIGHT_W/2,d6
+        add.w   d6,d6
+.row:   move.w  (a5)+,d2                        ; D2: from which cell, D3: how many
+        move.w  (a5)+,d3
+        sub.w   #FIELD_LEFT-1,d2
+        bpl.s   .from
+        moveq   #0,d2
+.from:  sub.w   #FIELD_LEFT-1,d3
+        cmp.w   d6,d3
+        ble.s   .to
+        move.w  d6,d3
+.to:    sub.w   d2,d3
+        ble     .none
+        lea     (a3,d2.w*2),a0
+        lea     (a4,d2.w*2),a2
+        neg.w   d3                              ; (six bytes a cell)
+        add.w   d6,d3
+        move.w  d3,d0
+        add.w   d3,d3
+        add.w   d0,d3
+        add.w   d3,d3
+        lea     .cells(pc),a6
+        jmp     (a6,d3.w)
+.cells: rept    HEIGHT_W
+        move.w  (a0)+,d0
+        move.w  (a1,d0.w*2),(a2)+
+        endr
+.none:  lea     FIELD_B(a3),a3
+        lea     HEIGHT_B(a4),a4
+        dbf     d7,.row
+
+        lea     BLT,a0                          ; the fields are done with: cleared by the blitter for the next frame
+.busy:  btst    #0,BLT_CMD+3(a0)
+        bne.s   .busy
+        move.l  #field,BLT_DST(a0)
+        move.l  #FIELD_B,BLT_DST_STRIDE(a0)
+        move.w  #FIELD_B,BLT_W(a0)
+        move.w  #FIELD_H,BLT_H(a0)
+        clr.l   BLT_FILL_COLOR(a0)
+        move.w  #BLT_8BIT,BLT_FORMAT(a0)
+        clr.w   BLT_FLAGS(a0)
+        move.l  #BLT_FILL,BLT_CMD(a0)
+
+        move.w  picture,d0
+        bsr     picture_at
+        add.l   #PIC_TOP*SW,d0
+        move.l  d0,a4                           ; A4: the picture
+        move.w  first_row,d0
+        lea     reach+(FIELD_TOP*4),a6
+        lea     (a6,d0.w*4),a6
+        mulu.w  #SW,d0
+        lea     (a4,d0.l),a1
+        lea     heights+HEIGHT_B+2,a5
+        lea     metal+$10000,a2
+        move.w  #METAL_EDGE,d7                  ; D7: as high as this it is metal; a little lower after a stroke of the kick
+        move.w  surge,d0
+        sub.w   d0,d7
+        move.w  rows,d6
+.line:  move.w  (a6)+,d2                        ; D2: from which cell, D3: to which
+        move.w  (a6)+,d3
+        sub.w   #FIELD_LEFT,d2
+        bpl.s   .left
+        moveq   #0,d2
+.left:  sub.w   #FIELD_LEFT,d3
+        cmp.w   #COLUMNS,d3
+        ble.s   .right
+        move.w  #COLUMNS,d3
+.right: sub.w   d2,d3
+        ble     .empty
+        lea     (a5,d2.w*2),a0
+        lea     (a1,d2.w*2),a3
+        neg.w   d3                              ; (32 bytes a cell)
+        add.w   #COLUMNS,d3
+        lsl.w   #5,d3
+        lea     .shades(pc),a4
+        jmp     (a4,d3.w)
+.shades:
+        rept    COLUMNS
+        move.w  (a0)+,d0
+        cmp.w   d7,d0
+        blo.s   *+26
+        move.w  (a0),d0                         ; how it slopes across, and up
+        sub.w   -4(a0),d0
+        move.w  (HEIGHT_B-2)(a0),d1
+        sub.w   (-HEIGHT_B-2)(a0),d1
+        lsl.w   #5,d1
+        lsr.w   #4,d0
+        move.b  d0,d1
+        move.w  (a2,d1.w*2),(a3)
+        addq.l  #2,a3
+        endr
+.empty: lea     HEIGHT_B(a5),a5
+        lea     SW(a1),a1
+        dbf     d6,.line
+
+        move.w  picture,d0
+        bsr     picture_at
+        add.l   #PIC_TOP*SW,d0
+        move.l  d0,a4
+        move.l  a4,a3
+        add.l   #SEA_LINE*SW,a3                 ; the water: line by line what is over it, twice as steep, and unsteady
+        moveq   #0,d7                           ; D7: how far down
+        lea     sine,a5
+.water: move.w  d7,d0
+        mulu.w  #77,d0
+        move.l  frames,d1
+        add.w   d1,d0
+        add.w   d1,d0
+        and.w   #$FF,d0
+        move.b  (a5,d0.w),d0
+        ext.w   d0                              ; D0: −127–127
+        move.w  d0,d2
+        move.w  d7,d1
+        addq.w  #6,d1
+        muls.w  d1,d0
+        asr.l   #8,d0
+        asr.l   #2,d0
+        move.w  d7,d1
+        mulu.w  #9,d1
+        lsr.w   #2,d1
+        add.w   d0,d1
+        bpl.s   .over
+        moveq   #0,d1
+.over:  move.w  #SEA_LINE-1,d0
+        sub.w   d1,d0
+        mulu.w  #SW,d0
+        lea     (a4,d0.l),a0
+        moveq   #0,d4                           ; D4: half as wide as the sun's strip is there, if it is up
+        move.w  #SEA_LINE,d1
+        sub.w   sun_y,d1
+        ble.s   .nosun
+        lsr.w   #3,d1
+        move.w  d7,d0
+        lsr.w   #3,d0
+        add.w   d0,d1
+        asr.w   #4,d2
+        add.w   d2,d1
+        ble.s   .nosun
+        cmp.w   #30,d1
+        bls.s   .strip
+        moveq   #30,d1
+.strip: move.w  d1,d4
+.nosun: lea     mirror,a1
+        move.w  #COLUMNS/2,d1
+        sub.w   d4,d1
+        move.w  d1,d5
+        bsr     mirrored
+        lea     mirror_sun,a1
+        move.w  d4,d1
+        add.w   d1,d1
+        bsr     mirrored
+        lea     mirror,a1
+        move.w  d5,d1
+        bsr     mirrored
+        addq.w  #1,d7
+        cmp.w   #SH-SEA_LINE,d7
+        blo     .water
+        movem.l (sp)+,d0-d7/a0-a6
+        rts
+
+; D1 cells of the picture at A0 as the water has them (A1), to A3
+mirrored:
+        move.w  #COLUMNS,d0
+        sub.w   d1,d0
+        moveq   #0,d2
+        lea     .cells(pc),a2
+        lsl.w   #3,d0
+        jmp     (a2,d0.w)
+.cells: rept    COLUMNS
+        move.b  (a0),d2
+        addq.l  #2,a0
+        move.w  (a1,d2.w*2),(a3)+
+        endr
+        rts
+
+; A drop's field, one of the two at (A1), its middle at D4, D5, its radius D6, added to the others, each line from where there
+; is something to where it ends; and how far that reaches (reach)
+add_field:
+        movem.l d0-d7/a0-a5,-(sp)
+        moveq   #1,d0
+        and.w   d4,d0
+        lea     (a1,d0.w*8),a1
+        move.l  (a1)+,a0                        ; A0: the field
+        move.l  (a1),a2                         ; A2: its spans
+        sub.w   d6,d5
+        add.w   #FIELD_TOP,d5                   ; D5: the line
+        lea     reach,a5
+        lea     (a5,d5.w*4),a5
+        mulu.w  #FIELD_B,d5
+        asr.w   #1,d4
+        move.w  d6,d2
+        lsr.w   #1,d2
+        addq.w  #1,d2                           ; D2: longs a line, half as many as cells: R / 2 + 1
+        sub.w   d2,d4
+        add.w   #FIELD_LEFT,d4                  ; D4: the first cell
+        moveq   #0,d0
+        move.w  d4,d0
+        add.l   d0,d0
+        add.l   d5,d0
+        lea     field,a1
+        add.l   d0,a1
+        moveq   #0,d5
+        move.w  d2,d5
+        lsl.w   #2,d5
+        move.w  d6,d7
+        add.w   d7,d7                           ; D7: 2 R + 1 lines
+.line:  move.w  (a2)+,d0
+        move.w  (a2)+,d1
+        lea     (a0,d0.w),a3
+        lea     (a1,d0.w),a4
+        lsr.w   #1,d0
+        add.w   d4,d0
+        cmp.w   (a5),d0
+        bhs.s   .notfirst
+        move.w  d0,(a5)
+.notfirst:
+        addq.l  #2,a5
+        add.w   (a2)+,d0
+        cmp.w   (a5),d0
+        bls.s   .notlast
+        move.w  d0,(a5)
+.notlast:
+        addq.l  #2,a5
+        jmp     .longs(pc,d1.w)
+.longs: rept    32
+        move.l  (a3)+,d0
+        add.l   d0,(a4)+
+        endr
+        add.l   d5,a0
+        lea     FIELD_B(a1),a1
+        dbf     d7,.line
+        movem.l (sp)+,d0-d7/a0-a5
+        rts
+
+; The end's texts: the one the song asks for, two lines of four sprites each, coming and going softly
+cards:  movem.l d0-d3/a0,-(sp)
+        move.w  card_light,d0
+        move.w  card,d1
+        cmp.w   card_to,d1
+        beq.s   .this
+        subq.w  #6,d0                           ; another: this one goes first
+        bpl.s   .set
+        move.w  card_to,card
+        moveq   #0,d0
+        bra.s   .set
+.this:  addq.w  #4,d0
+        cmp.w   #255,d0
+        bls.s   .set
+        move.w  #255,d0
+.set:   move.w  d0,card_light
+        lea     letter_sprites,a0
+        moveq   #0,d3
+.sprite:
+        clr.w   SPR_CTRL(a0)
+        move.w  card,d1
+        beq.s   .none
+        cmp.w   #8,d3
+        bhs.s   .none
+        tst.w   d0
+        beq.s   .none
+        subq.w  #1,d1
+        lsl.w   #3,d1
+        add.w   d3,d1
+        mulu.w  #64*16,d1
+        add.l   #card_lines,d1
+        move.w  d3,d2                           ; its place: the third part of the screen under the horizon
+        and.w   #3,d2
+        lsl.w   #6,d2
+        add.w   #(SW-256)/2,d2
+        swap    d2
+        clr.w   d2
+        move.l  d2,SPR_X(a0)
+        move.l  #142<<16,d2
+        cmp.w   #4,d3
+        blo.s   .upper
+        move.l  #155<<16,d2
+.upper: move.l  d2,SPR_Y(a0)
+        move.l  d1,SPR_IMAGE(a0)
+        move.l  #(64<<16)|16,SPR_W(a0)
+        move.w  #255,d2
+        sub.w   d0,d2
+        move.w  d2,SPR_ALPHA(a0)
+        move.w  #PRIO1,SPR_CTRL(a0)
+.none:  lea     VID_SPRITE_SIZE(a0),a0
+        addq.w  #1,d3
+        cmp.w   #TITLE_N,d3
+        blo.s   .sprite
+        movem.l (sp)+,d0-d3/a0
+        rts
+
         data
         even
 song:           incbin  "echovalley.n68s"
@@ -2244,6 +2935,13 @@ facade_bytes:   incbin  "facades.bin"
 city_lit:       incbin  "citylit.bin"
 city_haze:      incbin  "cityhaze.bin"
 sine:           incbin  "sine.bin"
+sea_sky:        incbin  "seasky.bin"
+sea_lines:      incbin  "sealines.bin"
+sun:            incbin  "sun.bin"
+metal_bytes:    incbin  "metal.bin"
+height:         incbin  "height.bin"
+moves:          incbin  "moves.bin"
+card_lines:     incbin  "cards.bin"
 letters:        incbin  "letters.bin"
                 even
 
@@ -2266,6 +2964,7 @@ heard_kick:     ds.w    1                       ; how many there had been
 heard_snare:    ds.w    1
 heard_arp:      ds.w    1
 heard_marker:   ds.w    1
+heard_bell:     ds.w    1
 wave_next:      ds.w    1
 waves:          ds.w    WAVES*2                 ; how far out (12.4), how high (256: twice the ground's height)
 surge:          ds.w    1
@@ -2302,8 +3001,18 @@ slope_street:   ds.w    1                       ; (down to the screen's last lin
 mast_wide:      ds.w    1                       ; half of it, as across; 0 none
 across:         ds.w    1                       ; … and where on its front the ray meets it, 0.16
 windows:        ds.w    WINDOWS                 ; how lit each group is, 0–256
+sky_rows:       ds.w    1                       ; how many lines have colours of their own
+sun_y:          ds.w    1                       ; the sun's first line over the sea
+swell:          ds.w    DROPS                   ; how far each drop is in its swelling, 0: not at all
+first_row:      ds.w    1                       ; the lines there may be metal on …
+last_row:       ds.w    1
+rows:           ds.w    1                       ; … and how many, less one
+card:           ds.w    1                       ; the text shown, 0 none …
+card_to:        ds.w    1                       ; … the one it is to be …
+card_light:     ds.w    1                       ; … and how much of it is seen, 0–255
 letter_light:   ds.w    TITLE_N
                 even
+sea_t:          ds.l    1                       ; frames at the sea
 city_t:         ds.l    1                       ; frames in the city
 city_x:         ds.l    1                       ; the camera, blocks 16.16
 city_z:         ds.l    1
@@ -2324,13 +3033,13 @@ letter_sprites: ds.b    TITLE_N*VID_SPRITE_SIZE
 palette:        ds.l    256
 mixed:          ds.l    (HAZES*SHADES)+HAZES
 windows_now:    ds.l    HAZES*WINDOWS
-sky_now:        ds.l    SKY_LINES*3
-list_a:         ds.l    ((SKY_LINES*3)+1)*2
-list_b:         ds.l    ((SKY_LINES*3)+1)*2
+sky_now:        ds.l    SEA_ROWS*3
+list_a:         ds.l    ((SEA_ROWS*3)+1)*2
+list_b:         ds.l    ((SEA_ROWS*3)+1)*2
 on_screen:      ds.b    CAVE_HEIGHTS
 columns:        ds.l    COLUMNS*2               ; each: the line its ground is up to (B), and where the next one is drawn (L)
 wide:           ds.w    MAP_SIZE
-sky_veiled:     ds.l    SKY_LINES*3
+sky_veiled:     ds.l    SEA_ROWS*3
 tap:            ds.w    TAP_N+8
 shapes:         ds.b    GATES*ROUND
 shapes_soft:    ds.w    GATES*(ROUND/2)
@@ -2344,4 +3053,13 @@ street_moon:    ds.w    SH
 street_edge:    ds.w    SH
 city_map:       ds.b    65536
 facades:        ds.w    FACADE*8
+mirror:         ds.w    256
+mirror_sun:     ds.w    256
+metal:          ds.w    65536
+fields_at:      ds.l    (DROPS+SWELLS)*4        ; each: the field and its spans, on a pixel and between two
+spans:          ds.w    (DROPS+SWELLS)*2*3*120
+reach:          ds.w    FIELD_H*2               ; for each line of the fields: the first cell there is something in, and the last + 1
+fields:         ds.w    136000
+field:          ds.w    FIELD_W*FIELD_H
+heights:        ds.w    HEIGHT_W*(SEA_LINE+2)
 pics:           ds.b    PIC_SIZE*3

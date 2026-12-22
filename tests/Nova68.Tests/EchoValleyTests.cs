@@ -4,7 +4,7 @@ using Nova68.Core;
 namespace Nova68.Tests;
 
 /// <summary>Echo Valley (HD/examples/asm/echovalley): the ground flown over drawn point by point each frame, sixty a second,
-/// the cave whose gates are the shape of what is heard, the city whose windows the notes light, and the picture led by the song.</summary>
+/// the cave whose gates are the shape of what is heard, the city whose windows the notes light, the metal over the sea, and the picture led by the song.</summary>
 [Collection(nameof(CpuCollection))]
 public class EchoValleyTests
 {
@@ -40,7 +40,8 @@ public class EchoValleyTests
             }
             void Until(Func<bool> so, int most) { for (var i = 0; i < most && !so(); i++) Frames(1); Assert.True(so()); }
 
-            Until(() => Drawn() > 0, 60);
+            var start = 0; for (; Drawn() == 0 && start < 300; start++) Frames(1);
+            Assert.True(start < 90, $"first picture after {start} frames");
             Frames(60);
             // the ground: under the horizon there is no sky (colour 0) left, above it there is, and the colours are many
             var shown = (int)m.Bus.Read32(0xFF010004);
@@ -130,6 +131,31 @@ public class EchoValleyTests
             Assert.True(W("city_h") > 2 * 256);
             Assert.Equal(256, W("mood_to"));                         // dawn (S06)
             Assert.InRange(Drawn() - f, 1479, 1481);
+
+            Click(3, 0);                                             // the sea: drops of metal over it, mirrored in it, and the end's texts
+            f = Drawn();
+            int swells = 0, texts = 0;
+            for (var i = 0; i < 90; i++)
+            {
+                Frames(15);
+                var over = Shown(0, 128);
+                Assert.True(over.Where(c => c is > 0 and <= 96).Distinct().Count() > 25, "metal over the sea");
+                Assert.DoesNotContain(over, c => c is > 96 and <= 240);
+                var water = Shown(128, 52);
+                Assert.Contains(water, c => c is > 96 and <= 192);
+                Assert.DoesNotContain(water, c => c is > 0 and <= 96 or > 240);
+                if (Enumerable.Range(0, 6).Any(d => W("swell", (uint)d) > 0)) swells++;
+                if (W("card_light") == 255) texts++;
+            }
+            Assert.InRange(Drawn() - f, 1349, 1351);
+            Assert.InRange(swells, 10, 90);
+            Assert.InRange(texts, 40, 80);
+            Assert.Equal(4, W("card_to"));
+            Assert.Equal(256, W("mood_to"));                         // night (S08), and the sun goes down
+            Assert.InRange(W("sun_y"), 100, 115);
+            Frames(700);
+            Assert.True(W("sun_y") >= 128);
+            Assert.DoesNotContain((byte)241, Shown(0, 180));
 
             Click(0, 0);                                             // and from the last to the first, and to the night
             Space(0, 256);

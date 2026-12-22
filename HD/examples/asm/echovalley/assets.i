@@ -14,6 +14,11 @@ CC_BEACON       equ     11
 CC_SPARE1       equ     12
 CC_SPARE2       equ     13
 CC_WINDOW       equ     14
+METALS          equ     96
+SEA_LINE        equ     128
+METAL_EDGE      equ     3544
+METAL_STRONG    equ     4096
+CARDS           equ     5
 SLICES          equ     63
 ROUND           equ     160
 SKY_LINES       equ     124

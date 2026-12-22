@@ -3,7 +3,7 @@
 #
 #   heights.bin    the landscape, 256 across (it goes round) × 1024 along the valley (it goes round too): a byte each, 0–127
 #   colours.bin    what is there, a byte each: 0–21 the ground from shadow to light, 22–25 water, 26–29 a village's light
-#   palettes.bin   for each mood (dusk, night, the cave, its end, the city, its dawn): 240 colours, the 30 above in 8 steps of haze, then 8 of a light that is lit
+#   palettes.bin   for each mood (dusk, night, the cave, its end, the city, its dawn, the sea at sunset, at night): 240 colours, the 30 above in 8 steps of haze, then 8 of a light that is lit
 #   sky.bin        for each mood but the cave's: 124 lines × 3 colours: the sky, the sun (or the moon), a star
 #   skypic.bin     640 × 124: the sky (0), the sun's disc and the stars
 #   path.bin       where the valley's middle is, 1024 words 8.8, and the first few once more
@@ -20,6 +20,14 @@
 #                  big, for those far off. Colours: 1 + 0–13 (WALL …), 1 + 14–29 a window, one of 16 groups
 #   citylit.bin    8 steps of haze × 16 groups: a lit window's colour
 #   cityhaze.bin   for each half block of distance: the haze, twice in a word: a wall's, then 48 of its mirror's, 48 of the street's
+#   seasky.bin     320 × 128: the stars over the sea
+#   sealines.bin   for the sea's two moods: 180 lines × 3 colours, as sky.bin; from line 128 it is the water
+#   sun.bin        56 × 56: the sun's disc
+#   metal.bin      256 × 256: what the drops mirror: for each slope up (row 128: none, 42 more: as at a drop's edge) and
+#                  across (0: none, 255: −1) a shade, 1–96
+#   height.bin     24576 words: how high the metal stands where the drops' field is so strong (4096: in the middle of one)
+#   moves.bin      for each drop: its radius, longs, and how it moves: 6 floats
+#   cards.bin      the end's texts, 5 × 2 lines of 4 sprites, 64 × 16 each
 #   sine.bin       256 bytes, −127–127
 #   letters.bin    the title's letters, 22 × 26 each, colour TITLE
 #   assets.i       their numbers
@@ -141,15 +149,42 @@ MOODS += [
     city((74, 42, 100), ramp([(0, (5, 5, 20)), (.4, (16, 13, 44)), (.7, (44, 28, 78)), (.86, (78, 44, 102)), (1, (96, 52, 108))], LINES), ramp([(0, (250, 244, 232)), (1, (226, 206, 226))], LINES), 0.9, 0, (12, 10, 26)),
     city((226, 128, 116), ramp([(0, (40, 34, 86)), (.4, (110, 62, 116)), (.7, (206, 110, 114)), (.86, (250, 168, 122)), (1, (255, 196, 140))], LINES), ramp([(0, (255, 240, 226)), (1, (255, 214, 190))], LINES), 0.1, .22, (70, 44, 78)),
 ]
+# the sea: 96 shades of metal, the same as mirrored in the water, and the water's own
+def fade(points, t):
+    t = max(0, min(1, t))
+    for (a, ca), (b, cb) in zip(points, points[1:]):
+        if t <= b: return tuple(p + (q - p) * (t - a) / (b - a) for p, q in zip(ca, cb))
+    return points[-1][1]
+METALS, SEA_LINE = 96, 128
+def sea(metal, water, sun_mirror, glint, sky, low, sun, star):
+    shades = [fade(metal, i / (METALS - 1)) for i in range(METALS)]
+    mirrored = [tuple(a + (b - a) * .42 for a, b in zip(c, water)) for c in shades]
+    rest = [sun_mirror, glint, (255, 244, 224), (176, 150, 158), (104, 82, 112), tuple(c * .6 for c in water)]          # (… the texts, and what is dark round them)
+    lines = []
+    for y in range(180):
+        if y < SEA_LINE: c = fade(sky, y / SEA_LINE)
+        else:
+            d = y - SEA_LINE
+            c = tuple(a + (b - a) * .36 for a, b in zip(fade(sky, 1 - d * 2.2 / SEA_LINE), water)) if d else low
+        lines.append((c, fade(sun, y / SEA_LINE), tuple(a + (b - a) * star * max(0, 1 - y / SEA_LINE) for a, b in zip(c, (255, 255, 255)))))
+    return dict(all=shades + mirrored + rest + [(0, 0, 0)] * (240 - 2 * METALS - len(rest)), lit=(255, 255, 255), haze=(0, 0, 0), lines=lines)
+MOODS += [
+    sea([(0, (8, 8, 26)), (.2, (30, 22, 66)), (.4, (92, 44, 104)), (.6, (190, 84, 110)), (.78, (250, 150, 110)), (.92, (255, 220, 170)), (1, (255, 252, 240))], (20, 16, 54), (238, 140, 110), (250, 172, 120),
+        [(0, (10, 10, 34)), (.45, (38, 26, 76)), (.75, (120, 58, 110)), (.92, (226, 120, 108)), (1, (255, 190, 130))], (255, 214, 160), [(0, (255, 236, 180)), (.6, (255, 214, 140)), (1, (255, 120, 90))], .25),
+    sea([(0, (4, 5, 18)), (.2, (12, 16, 46)), (.4, (30, 42, 92)), (.6, (74, 92, 148)), (.78, (146, 160, 204)), (.92, (214, 220, 240)), (1, (255, 255, 255))], (8, 10, 34), (120, 70, 90), (90, 70, 110),
+        [(0, (3, 4, 16)), (.45, (8, 10, 34)), (.75, (22, 20, 58)), (.92, (54, 36, 82)), (1, (96, 56, 96))], (130, 84, 116), [(0, (255, 200, 150)), (1, (210, 80, 80))], .9),
+]
 rgb = lambda c: struct.pack('>I', 0xFF000000 | min(255, int(c[0])) << 16 | min(255, int(c[1])) << 8 | min(255, int(c[2])))
 mix = lambda a, b, f: tuple(p + (q - p) * f for p, q in zip(a, b))
 with open('palettes.bin', 'wb') as f:
     for m in MOODS:
         base = m['all'] if 'all' in m else m['land'] + m['water'] + (m['dark'] if isinstance(m['dark'], list) else [m['dark']] * 4)
-        for haze in range(8): f.write(b''.join(rgb(mix(c, m['haze'], haze / 7 * 0.96)) for c in base))
+        if len(base) == 240: f.write(b''.join(map(rgb, base)))                      # (the sea's: no haze)
+        else:
+            for haze in range(8): f.write(b''.join(rgb(mix(c, m['haze'], haze / 7 * 0.96)) for c in base))
         f.write(b''.join(rgb(mix(m['lit'], m['haze'], haze / 7 * 0.8)) for haze in range(8)))
 with open('sky.bin', 'wb') as f:
-    for m in MOODS[:2] + MOODS[4:]:
+    for m in MOODS[:2] + MOODS[4:6]:
         for y in range(LINES): f.write(rgb(m['sky'][y]) + rgb(m['sun'][min(LINES - 1, max(0, (y - (40 if 'land' in m else 16)) * 2))]) + rgb(mix(m['sky'][y], (255, 255, 255), m['star'] * (1 - y / LINES))))
 
 # the sky's picture: the sun in its middle, the stars round it
@@ -266,6 +301,62 @@ step = lambda d, more, much: min(7, int(d / 2 * much + more)) * 30 * 0x0101
 open('cityhaze.bin', 'wb').write(b''.join(struct.pack('>H', step(d + .5, more, much)) for more, much in ((0, .36), (3, .36), (1, .36)) for d in range(48)))
 open('sine.bin', 'wb').write(b''.join(struct.pack('b', round(127 * math.sin(tau * i / 256))) for i in range(256)))
 
+# ── The sea ──────────────────────────────────────────────────────────────────────
+open('sealines.bin', 'wb').write(b''.join(rgb(c) for m in MOODS[6:8] for line in m['lines'] for c in line))
+sky_rnd = random.Random(99)
+pic = [[0] * 320 for _ in range(SEA_LINE)]
+for _ in range(190): pic[int(sky_rnd.random() ** 1.2 * 100)][sky_rnd.randrange(320)] = STAR
+open('seasky.bin', 'wb').write(b''.join(map(bytes, pic)))
+open('sun.bin', 'wb').write(bytes(SUN if (x - 27.5) ** 2 + (y - 27.5) ** 2 <= 26.5 ** 2 else 0 for y in range(56) for x in range(56)))
+def mirrored(sx, sy):
+    # what a drop mirrors where it slopes so: the night behind us, the last light behind the drops, and a lamp up to the left
+    r = math.hypot(sx, sy)
+    k = .985 / (1 + r ** 5) ** .2
+    nx, ny = sx * k, sy * k
+    nz = math.sqrt(max(0, 1 - nx * nx - ny * ny))
+    rx, up, rz = 2 * nz * nx, -2 * nz * ny, 2 * nz * nz - 1
+    ahead = clamp((.55 - rz) / 1.1)
+    if up >= 0: t = (.40 + .46 * ahead) * math.exp(-up * (3.4 - 1.2 * ahead)) + .10 + .10 * ahead * (1 - up)
+    else: t = (.32 + .42 * ahead) * math.exp(up * 3.0) + .12
+    t += .16 * math.exp(-(up * 14) ** 2) * (.6 + ahead)
+    s = max(0, rx * -.52 + up * .66 + rz * .54)
+    return clamp(t + .95 * s ** 40 + .16 * s ** 6)
+SLOPE = 42                                                                          # steps in the table: a slope as at a drop's edge
+open('metal.bin', 'wb').write(bytes(1 + round(mirrored(((x + 128) % 256 - 128) / -SLOPE, (y - 128) / -SLOPE) * (METALS - 1)) for y in range(256) for x in range(256)))
+STRONG, EDGE_AT = 4096, .30
+height = lambda f: math.sqrt(f) if f < .55 else math.sqrt(.55) * (1 + .5 * math.log(f / .55))
+HEIGHT = 8 * SLOPE * 52 / 1.35 / 2            # (so that two lines' difference is 8 · SLOPE at the edge of a drop 52 wide)
+open('height.bin', 'wb').write(b''.join(struct.pack('>H', round(height(f / STRONG) * HEIGHT)) for f in range(24576)))
+drops = []
+for i, r in enumerate((58, 52, 48, 44, 40, 54)):
+    drops.append(struct.pack('>L6f', r, .0050 + .0009 * i, i * 2.4, .0068 - .0006 * i, i * 1.7, 92 - 6 * i, 27 - i))
+open('moves.bin', 'wb').write(b''.join(drops))
+CARDS = [('A DEMO FOR NOVA 68', 'ECHO VALLEY'), ('EVERY FRAME DRAWN BY', 'A 68040 AT 100 MHZ'), ('MUSIC PLAYED BY', "THE ROM'S TRACKER"),
+         ('YOU HAVE SEEN', 'VALLEY CAVE CITY SEA'), ('THANK YOU', 'FOR WATCHING')]
+# letters of straight lines, in a box 8 × 10
+FONT = {
+    'A': '0a03 0350 5083 838a 0686', 'B': '000a 0060 6082 8283 8365 0565 6587 8788 886a 0a6a', 'C': '8000 000a 0a8a', 'D': '000a 0050 5083 8387 875a 0a5a', 'E': '8000 000a 0a8a 0565', 'F': '8000 000a 0565',
+    'G': '8000 000a 0a8a 8a85 8545', 'H': '000a 808a 0585', 'I': '404a', 'K': '000a 8005 058a', 'L': '000a 0a8a', 'M': '0a00 0045 4580 808a', 'N': '0a00 008a 8a80', 'O': '0080 808a 8a0a 0a00',
+    'P': '0a00 0080 8085 8505', 'R': '0a00 0080 8085 8505 458a', 'S': '8000 0005 0585 858a 8a0a', 'T': '0080 404a', 'U': '000a 0a8a 8a80', 'V': '004a 4a80', 'W': '002a 2a44 446a 6a80', 'X': '008a 800a', 'Y': '0045 4580 454a', 'Z': '0080 800a 0a8a',
+    '0': '0080 808a 8a0a 0a00', '1': '2240 404a', '4': '6a60 6007 0787', '6': '8000 000a 0a8a 8a85 8505', '8': '0080 808a 8a0a 0a00 0585', "'": '4042',
+}
+TEXT = 1 + 2 * METALS + 2
+def line(text, w, h, apart):
+    g = [[-9.0] * 256 for _ in range(16)]
+    at = (256 - (len(text) * (w + apart) - apart)) // 2
+    for ch in text:
+        for a in FONT.get(ch, '').split():
+            x0, y0, x1, y1 = [int(c, 16) for c in a]
+            x0, x1, y0, y1 = at + x0 * w / 8, at + x1 * w / 8, 2 + y0 * h / 10, 2 + y1 * h / 10
+            n = (x1 - x0) ** 2 + (y1 - y0) ** 2
+            for y in range(16):
+                for x in range(max(0, int(min(x0, x1)) - 3), min(256, int(max(x0, x1)) + 5)):
+                    f = clamp(((x - x0) * (x1 - x0) + (y - y0) * (y1 - y0)) / n)
+                    g[y][x] = max(g[y][x], 1.12 - math.hypot(x - x0 - f * (x1 - x0), y - y0 - f * (y1 - y0)))
+        at += w + apart
+    return b''.join(bytes(TEXT if v > .72 else TEXT + 1 if v > .42 else TEXT + 2 if v > .18 else TEXT + 3 if v > -1.0 else 0 for v in row[x:x + 64]) for x in range(0, 256, 64) for row in g)     # (a sprite's 64 at a time)
+open('cards.bin', 'wb').write(b''.join(line(a, 5, 6, 3) + line(b, 7, 10, 4) for a, b in CARDS))
+
 # the title: thin letters, drawn with lines
 GW, GH = 22, 26
 STROKES = {
@@ -293,7 +384,7 @@ open('letters.bin', 'wb').write(letters)
 
 with open('assets.i', 'w') as f:
     f.write('; made by tools/assets/examples/asm/echovalley/make_assets.py\n')
-    for name, v in [('CC_' + c, i) for i, c in enumerate(CITY)] + [('CC_WINDOW', WINDOW)] + [('SLICES', count), ('ROUND', ROUND), ('SKY_LINES', LINES), ('SKY_W', SKY_W), ('C_SUN', SUN), ('C_STAR', STAR), ('C_TITLE', TITLE), ('LETTER_W', GW), ('LETTER_H', GH)]:
+    for name, v in [('CC_' + c, i) for i, c in enumerate(CITY)] + [('CC_WINDOW', WINDOW)] + [('METALS', METALS), ('SEA_LINE', SEA_LINE), ('METAL_EDGE', round(height(EDGE_AT) * HEIGHT)), ('METAL_STRONG', STRONG), ('CARDS', len(CARDS)), ('SLICES', count), ('ROUND', ROUND), ('SKY_LINES', LINES), ('SKY_W', SKY_W), ('C_SUN', SUN), ('C_STAR', STAR), ('C_TITLE', TITLE), ('LETTER_W', GW), ('LETTER_H', GH)]:
         f.write(f'{name:<16}equ     {v}\n')
 
 def png(path, w, h, pixels):

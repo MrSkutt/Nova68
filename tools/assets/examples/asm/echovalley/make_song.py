@@ -3,7 +3,8 @@
 #
 # The picture goes with it (ROM_MUSICSYNC): the kick (the kit's pad 1) sends a wave through the ground, the snare (pad 3)
 # shakes the camera, the arpeggio lights the villages; and the markers, the effect Sxx: S01 the valley at dusk, S02 at
-# night, S03 the cave, S04 the light at its end, S05 the city, S06 its dawn, S10 the title there, S11 away, S20 fading to black, S21 to light.
+# night, S03 the cave, S04 the light at its end, S05 the city, S06 its dawn, S07 the sea, S08 night there, S2F no text, S30 – S34 the
+# end's texts, S10 the title there, S11 away, S20 fading to black, S21 to light.
 import json, os, subprocess
 root = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '..', '..'))
 out = os.path.join(root, 'HD', 'examples', 'asm', 'echovalley')
@@ -90,10 +91,15 @@ patterns = [
     pattern(arp='some', bass=1, bell=N),                            # 13
     pattern(arp=1, bass=1, bell=N, drums=1),                        # 14 up over the roofs
     pattern(arp=1, bass=2, drums=2, lead=A, crash=True, marks={16: 'S06', 54: 'S21'}),   # 15 dawn
+    pattern(arp='few', bell=N, marks={0: 'S07', 12: 'S30', 60: 'S2F'}),                    # 16 the sea, the sun going down
+    pattern(arp='some', bass=1, bell=N, marks={8: 'S31', 60: 'S2F'}),                      # 17
+    pattern(arp=1, bass=1, lead=A, drums=1, marks={8: 'S32', 60: 'S2F'}),                  # 18
+    pattern(arp='some', bass=1, lead=B, marks={0: 'S08', 8: 'S33', 60: 'S2F'}),            # 19 night
+    pattern(arp='few', bell=N, marks={8: 'S34', 44: 'S2F', 48: 'S20'}),                    # 20
 ]
 song = {"Format": "AmosTracker", "Version": 1, "Title": "Echo Valley", "Speed": 6, "Tempo": 128, "Channels": 9,
         "Instruments": instruments, "Order": list(range(len(patterns))), "Patterns": patterns}
-PARTS = {'NIGHT': 5, 'CAVE': 8, 'CITY': 12}                                    # (where Space goes: a place in the order each)
+PARTS = {'NIGHT': 5, 'CAVE': 8, 'CITY': 12, 'SEA': 16}                                    # (where Space goes: a place in the order each)
 with open(os.path.join(out, 'parts.i'), 'w') as f:
     f.write('; made by tools/assets/examples/asm/echovalley/make_song.py\n')
     for name, at in PARTS.items(): f.write(f'{"PART_" + name:<16}equ     {at}\n')
