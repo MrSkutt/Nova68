@@ -1,9 +1,9 @@
-# Writes echovalley.amostrk, the demo's song, and the echovalley.n68s made from it:
+# Writes echovalley.amostrk, the demo's song, the echovalley.n68s made from it, and parts.i, where its parts begin:
 #   python3 tools/assets/examples/asm/echovalley/make_song.py
 #
 # The picture goes with it (ROM_MUSICSYNC): the kick (the kit's pad 1) sends a wave through the ground, the snare (pad 3)
 # shakes the camera, the arpeggio lights the villages; and the markers, the effect Sxx: S01 the valley at dusk, S02 at
-# night, S03 the cave, S04 the light at its end, S10 the title there, S11 away, S20 fading to black, S21 to light.
+# night, S03 the cave, S04 the light at its end, S05 the city, S06 its dawn, S10 the title there, S11 away, S20 fading to black, S21 to light.
 import json, os, subprocess
 root = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '..', '..'))
 out = os.path.join(root, 'HD', 'examples', 'asm', 'echovalley')
@@ -52,8 +52,9 @@ def pattern(drums=0, bass=0, arp=0, lead=None, bell=None, marks={}, fill=False, 
             rows[r][3] = cell(root_note - 12 + (12 if step in (6, 12) else 0), BASS, 0x40 if step % 4 == 0 else 0x2C)
         elif bass and step in ((0, 6, 8, 14) if bass > 1 else (0,)):
             rows[r][3] = cell(root_note - 12 + (12 if step == 14 else 0), BASS)
-        if arp and (step % 2 == 0 or arp > 1):
-            rows[r][4] = cell(root_note + 24 + chord[ARPS[(r // (1 if arp > 1 else 2)) % 8]], ARP, 0x40 if step % 4 == 0 else 0x28)
+        every = {0: 99, 1: 2, 2: 1, 'few': 8, 'some': 4}[arp]                                                          # (rows from note to note)
+        if step % every == 0:
+            rows[r][4] = cell(root_note + 24 + chord[ARPS[r // every % 8]], ARP, 0x40 if step % 4 == 0 else 0x28)
         if drums:
             if step == 0 or (drums == 2 and step == 10): rows[r][5] = cell(BD, KIT)
             if drums > 2 and step % 4 == 0: rows[r][5] = cell(BD, KIT, 0x20 if step == 8 else 0x2C)                         # (with the snare: softer)
@@ -84,10 +85,18 @@ patterns = [
     pattern(arp=1, cave=1, marks={0: 'S03'}),                       # 8 the cave
     pattern(arp=2, cave=2, drums=1, crash=True),                    # 9
     pattern(arp=2, cave=2, drums=3, bell=N, fill=True, marks={16: 'S04', 54: 'S21'}),   # 10 light ahead
-    pattern(arp=2, bass=2, drums=2, lead=B, crash=True, marks={0: 'S01'}),    # 11 and out in the evening
+    pattern(arp=2, bass=2, drums=2, lead=B, crash=True, marks={0: 'S01', 54: 'S20'}),    # 11 and out in the evening
+    pattern(arp='few', marks={0: 'S05'}),                           # 12 the city: a note, and some of its windows are lit
+    pattern(arp='some', bass=1, bell=N),                            # 13
+    pattern(arp=1, bass=1, bell=N, drums=1),                        # 14 up over the roofs
+    pattern(arp=1, bass=2, drums=2, lead=A, crash=True, marks={16: 'S06', 54: 'S21'}),   # 15 dawn
 ]
 song = {"Format": "AmosTracker", "Version": 1, "Title": "Echo Valley", "Speed": 6, "Tempo": 128, "Channels": 9,
-        "Instruments": instruments, "Order": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 4], "Patterns": patterns}
+        "Instruments": instruments, "Order": list(range(len(patterns))), "Patterns": patterns}
+PARTS = {'NIGHT': 5, 'CAVE': 8, 'CITY': 12}                                    # (where Space goes: a place in the order each)
+with open(os.path.join(out, 'parts.i'), 'w') as f:
+    f.write('; made by tools/assets/examples/asm/echovalley/make_song.py\n')
+    for name, at in PARTS.items(): f.write(f'{"PART_" + name:<16}equ     {at}\n')
 path = os.path.join(out, 'echovalley.amostrk')
 json.dump(song, open(path, 'w'), indent=1)
 subprocess.run(['dotnet', 'run', '--project', os.path.join(root, 'src', 'Nova68.Convert'), '--', path], check=True)

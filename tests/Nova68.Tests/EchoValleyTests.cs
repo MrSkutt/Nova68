@@ -4,7 +4,7 @@ using Nova68.Core;
 namespace Nova68.Tests;
 
 /// <summary>Echo Valley (HD/examples/asm/echovalley): the ground flown over drawn point by point each frame, sixty a second,
-/// the cave whose gates are the shape of what is heard, and the picture led by the song.</summary>
+/// the cave whose gates are the shape of what is heard, the city whose windows the notes light, and the picture led by the song.</summary>
 [Collection(nameof(CpuCollection))]
 public class EchoValleyTests
 {
@@ -70,39 +70,69 @@ public class EchoValleyTests
             Frames(600);
             Assert.InRange(Drawn() - f, 599, 601);
 
-            Assert.Equal(0, W("mood"));                              // night at S02, day again at S01
+            Assert.Equal(0, W("mood"));                              // night at S02
             Until(() => W("mood_to") == 256, 2500);
             Frames(140);
             Assert.Equal(256, W("mood"));
 
-            // the cave (S03), out of the dark: rock everywhere, and the lights of its gates
-            Until(() => W("veil") == 256, 2500);
-            Assert.Equal(0, W("scene"));
-            Until(() => W("scene") == 1, 200);
-            Frames(90);
-            Assert.Equal(0, W("veil") + W("mood"));
+            // Space or a mouse button: on to the next part, one each time however long it is held; the picture out of the dark
+            void Press(Action down, Action up, int scene, int mood)
+            {
+                down();
+                Frames(8);
+                Assert.Equal((scene, mood), (W("scene"), W("mood")));
+                Assert.InRange(W("veil"), 150, 250);
+                Frames(60);
+                Assert.Equal(scene, W("scene"));
+                Assert.Equal(0, W("veil"));
+                up();
+                Frames(3);
+            }
+            void Space(int scene, int mood) => Press(() => m.Input.KeyDown(0x2C), () => m.Input.KeyUp(0x2C), scene, mood);
+            void Click(int scene, int mood) => Press(() => m.Input.MouseButton(0, true), () => m.Input.MouseButton(0, false), scene, mood);
+            byte[] Shown(int line, int lines) => m.Bus.Ram.AsSpan((int)m.Bus.Read32(0xFF010004) + line * 320, lines * 320).ToArray();
+
+            Click(1, 0);                                             // the cave: rock everywhere, and the lights of its gates
             f = Drawn();
             var lights = 0;
             for (var i = 0; i < 40; i++)
             {
                 Frames(15);
-                var cave = m.Bus.Ram.AsSpan((int)m.Bus.Read32(0xFF010004), 180 * 320).ToArray();
+                var cave = Shown(0, 180);
                 Assert.DoesNotContain((byte)0, cave);
-                Assert.True(cave.Distinct().Count() > 60, $"{cave.Distinct().Count()} colours in the cave");
+                Assert.True(cave.Distinct().Count() > 40, $"{cave.Distinct().Count()} colours in the cave");
                 if (cave.Any(c => (c - 1) % 30 >= 26)) lights++;
             }
             Assert.InRange(Drawn() - f, 599, 601);
             Assert.True(lights > 35, $"gates in {lights} pictures of 40");
-            // … whose holes are what is heard: the same both ways from the top, and not still
-            var sound = m.Bus.Ram.AsSpan((int)At("sounds") + (Drawn() - 1 & 63) * 160, 160).ToArray();
-            Assert.True(sound.Max() - sound.Min() > 3 && sound.Max() <= 54);
-            for (var i = 0; i < 80; i++) Assert.Equal(sound[(120 + i) % 160], sound[119 - i]);
+            for (var gate = 0; gate < 4; gate++)                     // … whose holes have the shape of what is heard, the same both ways from the top
+            {
+                var hole = m.Bus.Ram.AsSpan((int)At("shapes") + gate * 160, 160).ToArray();
+                Assert.True(hole.Max() - hole.Min() > 1 && hole.Max() <= 48, $"gate {gate}: {hole.Min()}–{hole.Max()}");
+                for (var i = 0; i < 80; i++) Assert.Equal(hole[(120 + i) % 160], hole[119 - i]);
+            }
 
-            Until(() => W("mood_to") == 256, 2500);                  // light at its end (S04), and out in the valley, with its sky
-            Until(() => W("scene") == 0, 1500);
-            Frames(120);
-            Assert.Equal(0, W("veil") + W("mood"));
-            Assert.Contains((byte)0, m.Bus.Ram.AsSpan((int)m.Bus.Read32(0xFF010004), 10 * 320).ToArray());
+            Space(2, 0);                                             // the city: dark but for its shops, and a note lights a group of windows
+            int Lit() => Enumerable.Range(0, 16).Count(i => W("windows", (uint)i) > 0);
+            var few = Lit();
+            Assert.InRange(few, 1, 3);
+            Assert.Contains((byte)0, Shown(0, 60));                  // (the sky, over the houses)
+            Assert.DoesNotContain((byte)0, Shown(110, 70));
+            Assert.Contains(Shown(60, 60), c => (c - 1) % 30 is 4 or 5);
+            f = Drawn();
+            Frames(360);
+            Assert.InRange(Lit(), few + 4, 12);
+            Frames(360);
+            Assert.Equal(16, Lit());
+            Assert.Equal(0, W("sky_down"));                          // down in the street, and then up over the roofs
+            Frames(760);
+            Assert.InRange(W("sky_down"), 30, 40);
+            Assert.True(W("city_h") > 2 * 256);
+            Assert.Equal(256, W("mood_to"));                         // dawn (S06)
+            Assert.InRange(Drawn() - f, 1479, 1481);
+
+            Click(0, 0);                                             // and from the last to the first, and to the night
+            Space(0, 256);
             Assert.InRange(loudest, 0.1f, 0.999f);                   // (heard, and not too loud)
             m.Input.KeyDown(0x29);                                   // Esc
             Frames(5);

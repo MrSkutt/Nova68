@@ -3,16 +3,24 @@
 #
 #   heights.bin    the landscape, 256 across (it goes round) × 1024 along the valley (it goes round too): a byte each, 0–127
 #   colours.bin    what is there, a byte each: 0–21 the ground from shadow to light, 22–25 water, 26–29 a village's light
-#   palettes.bin   for each mood (dusk, night, the cave, its end): 240 colours, the 30 above in 8 steps of haze, then 8 of a light that is lit
-#   sky.bin        for each mood: 124 lines × 3 colours: the sky, the sun (or the moon), a star
+#   palettes.bin   for each mood (dusk, night, the cave, its end, the city, its dawn): 240 colours, the 30 above in 8 steps of haze, then 8 of a light that is lit
+#   sky.bin        for each mood but the cave's: 124 lines × 3 colours: the sky, the sun (or the moon), a star
 #   skypic.bin     640 × 124: the sky (0), the sun's disc and the stars
 #   path.bin       where the valley's middle is, 1024 words 8.8, and the first few once more
 #   slices.bin     the distances the ground is drawn at, from the nearest: distance 8.8.l, 88 / distance 16.16.l, haze.w, whole distance.w
 #   rock.bin       the cave's wall, 160 round (and the same once more beside it) × 256 along, which goes round: how far in it
-#                  reaches, 0–70
-#   rockcol.bin    … and its colours, 160 × 256: 0–21 the rock, 22–25 a vein
-#   rings.bin      the distances the cave is drawn at, as slices.bin but for a radius: 88 / 3 / distance
+#                  reaches, 0–56
+#   rockcol.bin    … and its colours, 160 × 256: 0–21
+#   ringhaze.bin   the cave's haze (30 · 0–7, twice in a word) for each 8 points of distance
 #   bends.bin      96 × 320 words: a cosine once round (twice over), 0–95 high: a ring moved to one side
+#   citysky.bin    as skypic.bin, for the city: a smaller moon, higher up
+#   city.bin       32 × 32 blocks, a byte each: 0 street, otherwise a house: its height in eighths of a block (bits 0–4) and which
+#                  two of the facades it has (bits 6–7)
+#   facades.bin    8 facades, each 64 across × 256 up from the street, column by column, then half, a quarter and an eighth as
+#                  big, for those far off. Colours: 1 + 0–13 (WALL …), 1 + 14–29 a window, one of 16 groups
+#   citylit.bin    8 steps of haze × 16 groups: a lit window's colour
+#   cityhaze.bin   for each half block of distance: the haze, twice in a word: a wall's, then 48 of its mirror's, 48 of the street's
+#   sine.bin       256 bytes, −127–127
 #   letters.bin    the title's letters, 22 × 26 each, colour TITLE
 #   assets.i       their numbers
 #   preview.png    the landscape from above (not used by the demo)
@@ -116,23 +124,33 @@ MOODS = [
          sky=ramp([(0, (2, 3, 12)), (.5, (6, 12, 36)), (.85, (20, 38, 78)), (1, (40, 70, 116))], LINES),
          sun=ramp([(0, (226, 236, 250)), (1, (150, 176, 214))], LINES), star=0.9),
 ]
-# the cave: blue rock with veins of fire, and the lights of its gates; at its end the evening's light
+# the cave: blue rock, and the lights of its gates; at its end the evening's light
 rock = ramp([(0, (5, 6, 16)), (.4, (26, 30, 62)), (.75, (76, 92, 138)), (1, (176, 206, 226))], 22)
-veins = [(70, 30, 66), (120, 44, 70), (190, 84, 74), (120, 44, 70)]
 MOODS += [
-    dict(land=rock, water=veins, dark=(40, 110, 150), lit=(190, 255, 245), haze=(6, 4, 16)),
-    dict(land=[tuple(p * f for p, f in zip(c, (1.25, 0.95, 0.85))) for c in rock], water=veins, dark=(150, 90, 100), lit=(255, 250, 220), haze=(255, 190, 120)),
+    dict(land=rock, water=rock[:4], dark=[(30, 130, 150), (50, 90, 190), (110, 70, 190), (170, 60, 140)], lit=(200, 250, 255), haze=(6, 4, 16)),
+    dict(land=[tuple(p * f for p, f in zip(c, (1.25, 0.95, 0.85))) for c in rock], water=rock[:4], dark=[(190, 130, 90), (190, 100, 80), (180, 90, 100), (200, 120, 60)], lit=(255, 250, 220), haze=(255, 190, 120)),
+]
+# the city: dark walls in a violet haze; at dawn it is rose
+CITY = ['WALL', 'WALL2', 'EDGE', 'GLASS', 'SHOP1', 'SHOP2', 'ROOF', 'ROAD', 'RIPPLE', 'MOON1', 'MOON2', 'BEACON', 'SPARE1', 'SPARE2']
+WINDOW = len(CITY)
+def city(haze, sky, sun, star, f, road):
+    base = [(20, 18, 38), (28, 24, 50), (42, 36, 70), (12, 14, 30), (236, 60, 144), (60, 196, 226), (14, 12, 28), road, tuple(c * 1.5 + 8 for c in road), (112, 100, 150), (214, 204, 226), (255, 40, 40), (0, 0, 0), (0, 0, 0)]
+    return dict(all=[tuple(a + (b - a) * f for a, b in zip(c, haze)) if i not in (4, 5, 10, 11) else c for i, c in enumerate(base)] + [tuple(a + (b - a) * f for a, b in zip((26, 28, 54), haze))] * 16,
+                lit=(255, 255, 255), haze=haze, sky=sky, sun=sun, star=star)
+MOODS += [
+    city((74, 42, 100), ramp([(0, (5, 5, 20)), (.4, (16, 13, 44)), (.7, (44, 28, 78)), (.86, (78, 44, 102)), (1, (96, 52, 108))], LINES), ramp([(0, (250, 244, 232)), (1, (226, 206, 226))], LINES), 0.9, 0, (12, 10, 26)),
+    city((226, 128, 116), ramp([(0, (40, 34, 86)), (.4, (110, 62, 116)), (.7, (206, 110, 114)), (.86, (250, 168, 122)), (1, (255, 196, 140))], LINES), ramp([(0, (255, 240, 226)), (1, (255, 214, 190))], LINES), 0.1, .22, (70, 44, 78)),
 ]
 rgb = lambda c: struct.pack('>I', 0xFF000000 | min(255, int(c[0])) << 16 | min(255, int(c[1])) << 8 | min(255, int(c[2])))
 mix = lambda a, b, f: tuple(p + (q - p) * f for p, q in zip(a, b))
 with open('palettes.bin', 'wb') as f:
     for m in MOODS:
-        base = m['land'] + m['water'] + [m['dark']] * 4
+        base = m['all'] if 'all' in m else m['land'] + m['water'] + (m['dark'] if isinstance(m['dark'], list) else [m['dark']] * 4)
         for haze in range(8): f.write(b''.join(rgb(mix(c, m['haze'], haze / 7 * 0.96)) for c in base))
         f.write(b''.join(rgb(mix(m['lit'], m['haze'], haze / 7 * 0.8)) for haze in range(8)))
 with open('sky.bin', 'wb') as f:
-    for m in MOODS[:2]:
-        for y in range(LINES): f.write(rgb(m['sky'][y]) + rgb(m['sun'][min(LINES - 1, max(0, (y - 40) * 2))]) + rgb(mix(m['sky'][y], (255, 255, 255), m['star'] * (1 - y / LINES))))
+    for m in MOODS[:2] + MOODS[4:]:
+        for y in range(LINES): f.write(rgb(m['sky'][y]) + rgb(m['sun'][min(LINES - 1, max(0, (y - (40 if 'land' in m else 16)) * 2))]) + rgb(mix(m['sky'][y], (255, 255, 255), m['star'] * (1 - y / LINES))))
 
 # the sky's picture: the sun in its middle, the stars round it
 SUN, STAR, TITLE = 241, 242, 243
@@ -145,6 +163,14 @@ for y in range(LINES):
     for x in range(SKY_W):
         if (x - SKY_W // 2) ** 2 + (y - 86) ** 2 <= 31 ** 2: pic[y][x] = SUN
 open('skypic.bin', 'wb').write(b''.join(map(bytes, pic)))
+
+pic = [[0] * SKY_W for _ in range(LINES)]
+sky_rnd = random.Random(7)
+for _ in range(260): pic[int(sky_rnd.random() ** 1.3 * 90)][sky_rnd.randrange(SKY_W)] = STAR
+for y in range(LINES):
+    for x in range(SKY_W):
+        if (x + .5 - SKY_W // 2) ** 2 + (y - 38) ** 2 <= 20.5 ** 2: pic[y][x] = SUN
+open('citysky.bin', 'wb').write(b''.join(map(bytes, pic)))
 
 open('path.bin', 'wb').write(b''.join(struct.pack('>H', int(path(v % L) * 256)) for v in range(L + 32)))
 
@@ -170,14 +196,13 @@ def round_noise(a, b):
         line = [p * (1 - fy) + q * fy for p, q in zip(g[j], g[(j + 1) % b])]
         out.append([line[x * a // ROUND] * (1 - ease(x * a / ROUND % 1)) + line[(x * a // ROUND + 1) % a] * ease(x * a / ROUND % 1) for x in range(ROUND)])
     return out
-layers = [(round_noise(5, 8), 1.0), (round_noise(10, 16), .5), (round_noise(20, 32), .2), (round_noise(40, 64), .06)]
+layers = [(round_noise(5, 8), 1.0), (round_noise(10, 16), .4), (round_noise(20, 32), .12)]
 wall = [[0.0] * ROUND for _ in range(256)]
 for n, amp in layers:
     for y in range(256):
         for x in range(ROUND): wall[y][x] += amp * (1 - abs(2 * n[y][x] - 1)) ** 1.4
 low, high = min(map(min, wall)), max(map(max, wall))
-wall = [[(h - low) / (high - low) * 70 for h in line] for line in wall]
-seam = round_noise(8, 12)
+wall = [[(h - low) / (high - low) * 56 for h in line] for line in wall]
 colours = []
 for y in range(256):
     line = []
@@ -185,20 +210,61 @@ for y in range(256):
         h = wall[y][x]
         along = wall[(y + 1) % 256][x] - wall[y - 1][x]                 # (lit from ahead, and a little from one side)
         across = wall[y][(x + 1) % ROUND] - wall[y][x - 1]
-        light = 0.30 + along * 0.050 + across * 0.030 + h * 0.0050 + (rnd.random() - .5) * 0.04
+        light = 0.26 + along * 0.055 + across * 0.030 + h * 0.0055 + (rnd.random() - .5) * 0.03
         c = int(clamp(light * 22, 0, 21))
-        if abs(seam[y][x] - 0.5) < 0.009: c = 22 + (y // 3) % 4
         line.append(c)
     colours.append(line)
 open('rock.bin', 'wb').write(b''.join(bytes(int(h) for h in line) * 2 for line in wall))
 open('rockcol.bin', 'wb').write(b''.join(map(bytes, colours)))
-z, rings, ring_count = 9.0, b'', 0
-while z < 250:
-    haze = round(min(1, max(0, (z - 9) / 170)) ** 0.75 * 7)
-    rings += struct.pack('>IIHH', int(z * 256), int(88 / 3 / z * 65536), haze * 30, int(z)); ring_count += 1
-    z *= 1.085
-open('rings.bin', 'wb').write(rings)
+open('ringhaze.bin', 'wb').write(b''.join(struct.pack('>H', round(min(1, max(0, (z * 8 + 4 - 9) / 170)) ** 0.75 * 7) * 30 * 0x0101) for z in range(32)))
 open('bends.bin', 'wb').write(b''.join(struct.pack('>h', round(a * math.cos(tau * x / ROUND))) for a in range(96) for x in range(ROUND * 2)))
+
+# ── The city ─────────────────────────────────────────────────────────────────────
+rnd = random.Random(1984)
+WALL, WALL2, EDGE, GLASS, SHOP1, SHOP2 = range(6)
+blocks = []
+for z in range(32):
+    for x in range(32):
+        if x < 2 or x % 5 == 1 or z % 6 == 0: blocks.append(0); continue            # the avenue, two wide, and the streets
+        h = rnd.choice([.625, .75, 1, 1.25, 1.5, 1.75]) * (1 if min(x, 33 - x) < 4 else 1.25)
+        if rnd.random() < .16: h = rnd.uniform(2.6, 3.8)
+        blocks.append(min(31, round(h * 8)) | rnd.randrange(4) << 6)
+open('city.bin', 'wb').write(bytes(blocks))
+def facade(t):
+    r = random.Random(100 + t)
+    g = [[WALL if t % 2 else WALL2] * 256 for _ in range(64)]
+    pw, ww, ph, wh = [(8, 5, 8, 4), (6, 3, 9, 5), (4, 2, 8, 5), (16, 13, 8, 3), (8, 4, 10, 6), (5, 3, 7, 4), (10, 8, 8, 4), (6, 4, 12, 8)][t]     # windows: how far apart and how big
+    for u0 in range(64 % pw // 2, 64 - pw + 1, pw):
+        for v0 in range(12, 256 - ph + 1, ph):
+            c = WINDOW + r.randrange(16) if r.random() < .62 else GLASS
+            for u in range(u0 + (pw - ww) // 2, u0 + (pw - ww) // 2 + ww): g[u][v0:v0 + wh] = [c] * wh
+    for u in range(64):                                                             # at the street: shops
+        sign = [SHOP1, SHOP2, GLASS][(u // 16 + t) % 3]
+        g[u][:10] = [EDGE] + [sign if 2 < u % 16 < 14 and v < 7 else EDGE for v in range(1, 10)]
+        if u in (0, 63): g[u] = [EDGE] * 256
+    return g
+def smaller(a):
+    out = []
+    for u in range(len(a) // 2):
+        col = []
+        for v in range(len(a[0]) // 2):
+            q = [a[2 * u][2 * v], a[2 * u + 1][2 * v], a[2 * u][2 * v + 1], a[2 * u + 1][2 * v + 1]]
+            w = [c for c in q if c >= WINDOW]
+            col.append(w[0] if len(w) >= 2 else sorted(q)[1])
+        out.append(col)
+    return out
+with open('facades.bin', 'wb') as f:
+    for t in range(8):
+        g = facade(t)
+        for level in range(4):
+            f.write(b''.join(bytes(c + 1 for c in col) for col in g))
+            g = smaller(g)
+LIT = [(255, 206, 120), (255, 178, 84), (255, 226, 170), (255, 150, 70), (255, 214, 140), (210, 230, 255), (255, 190, 110), (150, 220, 255),
+       (255, 170, 90), (255, 236, 200), (255, 200, 100), (255, 120, 150), (255, 216, 150), (255, 184, 96), (190, 240, 240), (255, 204, 130)]
+open('citylit.bin', 'wb').write(b''.join(rgb(mix(c, MOODS[4]['haze'], haze / 7 * .6)) for haze in range(8) for c in LIT))
+step = lambda d, more, much: min(7, int(d / 2 * much + more)) * 30 * 0x0101
+open('cityhaze.bin', 'wb').write(b''.join(struct.pack('>H', step(d + .5, more, much)) for more, much in ((0, .36), (3, .36), (1, .36)) for d in range(48)))
+open('sine.bin', 'wb').write(b''.join(struct.pack('b', round(127 * math.sin(tau * i / 256))) for i in range(256)))
 
 # the title: thin letters, drawn with lines
 GW, GH = 22, 26
@@ -227,7 +293,7 @@ open('letters.bin', 'wb').write(letters)
 
 with open('assets.i', 'w') as f:
     f.write('; made by tools/assets/examples/asm/echovalley/make_assets.py\n')
-    for name, v in (('SLICES', count), ('RINGS', ring_count), ('ROUND', ROUND), ('SKY_LINES', LINES), ('SKY_W', SKY_W), ('C_SUN', SUN), ('C_STAR', STAR), ('C_TITLE', TITLE), ('LETTER_W', GW), ('LETTER_H', GH)):
+    for name, v in [('CC_' + c, i) for i, c in enumerate(CITY)] + [('CC_WINDOW', WINDOW)] + [('SLICES', count), ('ROUND', ROUND), ('SKY_LINES', LINES), ('SKY_W', SKY_W), ('C_SUN', SUN), ('C_STAR', STAR), ('C_TITLE', TITLE), ('LETTER_W', GW), ('LETTER_H', GH)]:
         f.write(f'{name:<16}equ     {v}\n')
 
 def png(path, w, h, pixels):
@@ -235,4 +301,4 @@ def png(path, w, h, pixels):
     open(path, 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(pixels, 9)) + chunk(b'IEND', b''))
 m = MOODS[0]; base = [tuple(map(int, c)) for c in m['land'] + m['water'] + [m['lit']] * 4]
 png('preview.png', L // 2, W, b''.join(b'\0' + b''.join(bytes(base[C[y][x]]) for y in range(0, L, 2)) for x in range(W)))
-print(f'{count} slices, {ring_count} rings, heights to {int(max(map(max, H)))}, {sum(map(sum, water)) * 100 // (W * L)} % water')
+print(f'{count} slices, heights to {int(max(map(max, H)))}, {sum(map(sum, water)) * 100 // (W * L)} % water')

@@ -1,6 +1,20 @@
 ; made by tools/assets/examples/asm/echovalley/make_assets.py
+CC_WALL         equ     0
+CC_WALL2        equ     1
+CC_EDGE         equ     2
+CC_GLASS        equ     3
+CC_SHOP1        equ     4
+CC_SHOP2        equ     5
+CC_ROOF         equ     6
+CC_ROAD         equ     7
+CC_RIPPLE       equ     8
+CC_MOON1        equ     9
+CC_MOON2        equ     10
+CC_BEACON       equ     11
+CC_SPARE1       equ     12
+CC_SPARE2       equ     13
+CC_WINDOW       equ     14
 SLICES          equ     63
-RINGS           equ     41
 ROUND           equ     160
 SKY_LINES       equ     124
 SKY_W           equ     640
