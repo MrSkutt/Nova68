@@ -4,13 +4,18 @@
 ; nearer the screen's edge, the more of their sides you see). All is dark but what your torch lights: a beam
 ; the way you face and a little round you. The walls throw shadows, so what is behind a corner stays black,
 ; and so does whatever waits there. The creatures move only in the dark: in your light they stop where they
-; are, but you can light only one way at a time. Find the key, and the hatch in the cellar is the way out.
-; The torch's battery runs down (the beam shorter and shorter, flickering at the end): batteries lie about.
+; are, but you can light only one way at a time. In the cellar is another, the listener: it is blind, so the light
+; is nothing to it, but it goes to what it hears, a step, a door or a shot. Creep, and it does not know you are
+; there. All their steps are heard from the side they are on, nearer and louder. The key is upstairs, and the hatch in
+; the cellar is the way out. The torch's battery runs down (the beam shorter and shorter, flickering at the end):
+; batteries lie about.
 ;
-; The house is the map below (map): change it and build. # is a stone wall, = a wooden one, . a wooden floor,
-; , stone, ~ a rug, : earth, * blood on the boards; P is where you start, K the key, X the way out, B a
-; battery, A a box of bullets, M a creature and D a door (you open it by walking into it, or E or A facing it,
-; which shuts it again; the creatures cannot). Its size is MAP_COLS × MAP_ROWS; the grid (MAP_W × MAP_H) has walls round it.
+; The house has three floors, a map each below (map_cellar, map_ground, map_up): change them and build. # is a stone
+; wall, = a wooden one, . a wooden floor, , stone, ~ a rug, : earth, * blood on the boards; P is where you start, K
+; the key, X the way out, B a battery, A a box of bullets, M a creature, L the listener, D a door (you open it by
+; walking into it, or E or A facing it, which shuts it again; the creatures cannot), < stairs up and > stairs down
+; (each < with a > at the same place on the floor above). A floor's size is MAP_COLS × MAP_ROWS; the grid (MAP_W ×
+; MAP_H) has walls round it. The floor you leave is kept as it is, its doors, its things, its dead and their blood.
 ;
 ; How it is drawn, each frame, into the bitmap (two of them, one shown while the other is drawn):
 ;
@@ -28,7 +33,8 @@
 ;                  video chip, as see-through as the light where they are (none behind a wall); the words
 ;                  and bars over it all are drawn with the ROM's drawing calls
 ;
-; The arrows or W, A, S and D move, or a controller's left stick, any way and as fast as it is pushed; the torch
+; The arrows or W, A, S and D move (with Shift creeping, without a sound), or a controller's left stick, any way and
+; as fast as it is pushed (a little: as quietly); the torch
 ; points the way you go, or at the mouse when it moves, or the way a controller's right stick is pushed (and
 ; stays so when it is let go). Space (or the left mouse button, or the right trigger) shoots the way the torch
 ; points: two shots kill a creature, its flash lights the room a moment; bullets are few, boxes of them (A) lie
@@ -37,7 +43,7 @@
 ;
 ; ← → ← → ↑ ↑ ↓ on the title opens the operator's menu, as an arcade machine's: the creatures' speed, the shots
 ; that kill one, the bullets, your lives, the battery, the torch's reach, the darkness, whether the creatures
-; stand still in the light, how near they sense you, the heartbeat, the hum, invincible, a sound test; kept in
+; stand still in the light, how near they sense you, the listener's ears, the heartbeat, the hum, invincible, a sound test; kept in
 ; darkcorners.cfg beside the game.
 ;
 ; Build:  python3 tools/assets/examples/asm/darkcorners/make_assets.py   (the graphics and tables, already made)
@@ -68,16 +74,22 @@ RAY_MAX         equ     230             ; how far the light can reach, pixels
 BAND            equ     4               ; the light's cells, pixels each way
 
 SPEED           equ     300             ; yours, 1/256 pixels a frame
+CREEP           equ     120             ; … with Shift held
+QUIET           equ     140             ; … and so slow you are not heard (the left stick pushed a little)
 CR_SPEED        equ     230             ; a creature's, hunting you
 CR_WANDER       equ     90              ; … wandering
-HUNT_CELLS      equ     18              ; how near (cells, the way round the walls) a creature knows you are there
+LS_SPEED        equ     265             ; the listener's, going to a sound
+HEARD_T         equ     260             ; frames it goes to a sound and waits there
+STEP_NOISE      equ     9               ; how far (cells, the way round the walls) it hears a step of yours …
+OPEN_NOISE      equ     7               ; … a door opened …
+SHUT_NOISE      equ     9               ; … a door shut …
+SHOT_NOISE      equ     60              ; … and a shot
 HURT_T          equ     120             ; frames you cannot be hurt again after a creature's touch
 DRAIN           equ     8               ; frames the torch takes to use a thousandth of its battery
 LOW             equ     150             ; a battery this low flickers
-AMMO_START      equ     6               ; the bullets you start with …
-AMMO_BOX        equ     6               ; … in a box …
-AMMO_MAX        equ     24              ; … and the most you carry
+AMMO_MAX        equ     24              ; the most bullets you carry
 SHOT_T          equ     16              ; frames between shots
+START_T         equ     30              ; … and to the first
 SHOT_REACH      equ     8               ; how far off the line of a shot a creature is hit, pixels
 
 ; things
@@ -90,6 +102,10 @@ KIND_BATTERY    equ     1
 KIND_KEY        equ     2
 KIND_AMMO       equ     3
 
+; floors: the cellar, the ground floor, upstairs
+FLOORS          equ     3
+STAIRS_T        equ     36              ; frames the stairs take: the dark closing, then opening
+
 ; creatures
 CR_X            equ     0               ; L  1/256 pixels
 CR_Y            equ     4               ; L
@@ -101,9 +117,17 @@ CR_LEVEL        equ     16              ; W  the light where it is, 0–3
 CR_SEEN         equ     18              ; W  1: it has been seen near (its scream heard)
 CR_STEP         equ     20              ; W  its frame of walking
 CR_HP           equ     22              ; W  shots it takes yet
-CR_SIZE         equ     24
-CR_SHOTS        equ     2               ; shots a creature takes
+CR_KIND         equ     24              ; W  0 a creature that the light holds, 1 the listener
+CR_HEARD        equ     26              ; W  the listener: frames left of going to what it heard
+CR_SIZE         equ     28
 MAX_CREATURES   equ     8
+
+; a floor you are not on, kept as you left it (floors_kept)
+FK_GRID         equ     0
+FK_CREATURES    equ     (FK_GRID+(MAP_W*MAP_H))
+FK_THINGS       equ     (FK_CREATURES+(MAX_CREATURES*CR_SIZE))
+FK_EXIT         equ     (FK_THINGS+(MAX_THINGS*TH_SIZE))
+FK_SIZE         equ     (FK_EXIT+4)
 
 ; sprites
 SPR_AIM         equ     0               ; the mouse's cross
@@ -145,6 +169,7 @@ OPT_HEART       equ     10              ; 1: your heart heard
 OPT_HUM         equ     11              ; 1: the house's hum
 OPT_GOD         equ     12              ; 1: nothing hurts you
 OPT_SOUND       equ     13              ; the sound test's sound
+OPT_EARS        equ     14              ; the listener's ears: as they come, sharp, dull, deaf
 OPTS            equ     16
 OPTS_MAGIC      equ     $44434F31       ; "DCO1"
 SERVICE_LINES   equ     8               ; the menu's lines shown at once
@@ -152,6 +177,7 @@ SERVICE_LINES   equ     8               ; the menu's lines shown at once
 ; the sounds' voices
 V_DRONE         equ     0               ; a low hum under it all …
 V_DRONE2        equ     1               ; … and a second, breathing
+V_STEPS         equ     16              ; the creatures' steps, a voice each, 16–23
 SFX_FIRST       equ     24              ; the sound effects' voices, 24–31
 
         text
@@ -168,8 +194,6 @@ start:  lea     VID,a5
         or.w    #INP_HIDEPOINTER,INP+INP_CTRL   ; (the mouse aims: a cross of ours over the picture)
         move.l  #$2601,seed
         bsr     make_sides
-        bsr     parse_map
-        bsr     draw_floor
 
 ; ════════════════════════════════════════════════════════════════════════
 ; The title: the house as you will find it, your torch sweeping round
@@ -200,12 +224,15 @@ play:   move.w  #ST_PLAY,state
         btst    #IN_ESC,joy_new
         bne     title
         addq.l  #1,play_t
+        bsr     stairs                          ; between two floors all else waits
+        bne.s   .between
         bsr     you
         bsr     torch
         bsr     shoot
         bsr     creatures
         bsr     things
         bsr     heartbeat
+.between:
         bsr     render
         bsr     draw_tracer
         bsr     hud
@@ -227,8 +254,22 @@ ended:  clr.w   hurt_t
 
 ; The house as it was: its things and creatures where the map has them, you at P, a full battery
 new_game:
+        clr.w   floor_no                        ; each floor made from its map and drawn (the blood of the last
+.floor: bsr     floor_place                     ; game gone, its doors shut), and kept
         bsr     parse_map
-        bsr     draw_floor                      ; (the blood of the last one gone, its doors shut)
+        bsr     draw_floor
+        moveq   #0,d1
+        bsr     move_floor
+        addq.w  #1,floor_no
+        cmp.w   #FLOORS,floor_no
+        blo.s   .floor
+        move.w  home,floor_no                   ; the one with P in it: where you start
+        moveq   #1,d1
+        bsr     move_floor
+        clr.w   stairs_t
+        clr.w   on_stairs
+        clr.w   dim
+        clr.w   cellar_told
         bsr     ambience
         moveq   #0,d0                           ; the bullets, your lives, how near the creatures know you
         move.b  opts+OPT_AMMO,d0
@@ -243,7 +284,7 @@ new_game:
         lsl.w   #2,d0
         addq.w  #6,d0
         move.w  d0,hunt_cells
-        clr.w   shot_t
+        move.w  #START_T,shot_t                 ; (the Space that started it is no shot)
         clr.w   muzzle_t
         clr.w   tracer_t
         move.w  #1000,battery
@@ -267,7 +308,8 @@ new_game:
 ; The house
 ; ════════════════════════════════════════════════════════════════════════
 
-; The map below made into the grid, a wall all round it, with its things, its creatures and where you start
+; This floor's map (floor_no) made into the grid, a wall all round it, with its things, its creatures and where
+; you start
 parse_map:
         movem.l d0-d7/a0-a4,-(sp)
         lea     grid,a0
@@ -284,7 +326,10 @@ parse_map:
         dbf     d0,.noth
         lea     creature_list,a3                ; A3: the next creature, A4: the next thing
         lea     thing_list,a4
-        lea     map,a1
+        move.w  #-1,exit_cell                   ; (no way out, on most floors)
+        lea     maps,a1
+        move.w  floor_no,d0
+        move.l  (a1,d0.w*4),a1
         moveq   #0,d7                           ; D7: the row
 .row:   moveq   #0,d6                           ; D6: the column
 .col:   moveq   #0,d0
@@ -338,7 +383,14 @@ parse_map:
         moveq   #0,d2
         move.b  2(a0),d2                        ; and what is there
         beq     .next
-        cmp.b   #1,d2
+        cmp.b   #3,d2                           ; (on the same floor as the cell to its left has, if it has one)
+        beq.s   .laid
+        move.b  -1(a2),d3
+        bmi.s   .laid
+        cmp.b   #FT_BLOOD,d3
+        bhs.s   .laid
+        move.b  d3,(a2)
+.laid:  cmp.b   #1,d2
         bne.s   .notyou
         move.w  d4,d3                           ; you
         ext.l   d3
@@ -349,12 +401,16 @@ parse_map:
         lsl.l   #8,d3
         move.l  d3,py
         move.w  #-16384,pdir                    ; (facing up)
-        bra.s   .next
+        move.w  floor_no,home
+        bra     .next
 .notyou:
+        cmp.b   #7,d2                           ; 7 the listener
+        beq.s   .creature
         cmp.b   #2,d2
         bne.s   .notcr
+.creature:
         cmp.l   #creature_list+(MAX_CREATURES*CR_SIZE),a3
-        bhs.s   .next
+        bhs     .next
         moveq   #0,d3                           ; a creature
         move.w  d4,d3
         lsl.l   #8,d3
@@ -368,7 +424,11 @@ parse_map:
         moveq   #0,d3                           ; (as many shots as the operator says)
         move.b  opts+OPT_SHOTS,d3
         addq.w  #1,d3
-        move.w  d3,CR_HP(a3)
+        cmp.b   #7,d2                           ; (the listener twice as many)
+        bne.s   .shots
+        move.w  #1,CR_KIND(a3)
+        add.w   d3,d3
+.shots: move.w  d3,CR_HP(a3)
         lea     CR_SIZE(a3),a3
         bra.s   .next
 .notcr: cmp.b   #3,d2
@@ -393,7 +453,7 @@ parse_map:
         rts
 
 ; each letter of the map: the cell (a floor's tile, or WALL + a wall's kind) and what is there (1 you, 2 a creature,
-; 3 the way out, 4 a battery, 5 the key, 6 a box of bullets)
+; 3 the way out, 4 a battery, 5 the key, 6 a box of bullets, 7 the listener)
 map_kinds:
         dc.b    '.',FT_WOOD,0,0
         dc.b    ',',FT_STONE,0,0
@@ -407,21 +467,176 @@ map_kinds:
         dc.b    'M',FT_WOOD,2,0
         dc.b    'X',FT_HATCH,3,0
         dc.b    'D',WALL+2,0,0
+        dc.b    '<',FT_UP,0,0
+        dc.b    '>',FT_DOWN,0,0
+        dc.b    'L',FT_DIRT,7,0
         dc.b    'A',FT_WOOD,6,0
         dc.b    'B',FT_WOOD,4,0
         dc.b    'K',FT_RUG,5,0
         dc.b    0,0,0,0
 
-; The floor of the whole grid drawn into floor_buf, a tile a cell (a wall's the void, which its sides and top cover)
+; ── Floors ───────────────────────────────────────────────────────────────
+
+; → A2 = where this floor (floor_no) is kept; floor_now = its picture (floor_buf has one for each)
+floor_place:
+        movem.l d0,-(sp)
+        move.w  floor_no,d0
+        mulu.w  #FK_SIZE,d0
+        lea     floors_kept,a2
+        add.l   d0,a2
+        moveq   #0,d0
+        move.w  floor_no,d0
+        mulu.l  #(FLOOR_W*FLOOR_H),d0
+        add.l   #floor_buf,d0
+        move.l  d0,floor_now
+        movem.l (sp)+,d0
+        rts
+
+; D1 = 0: this floor's grid, creatures, things and way out kept; 1: brought back as they were
+move_floor:
+        movem.l d0/a0-a2,-(sp)
+        bsr.s   floor_place
+        lea     grid,a0
+        lea     FK_GRID(a2),a1
+        move.w  #((MAP_W*MAP_H)/4)-1,d0
+        bsr.s   .move
+        lea     creature_list,a0
+        lea     FK_CREATURES(a2),a1
+        move.w  #((MAX_CREATURES*CR_SIZE)/4)-1,d0
+        bsr.s   .move
+        lea     thing_list,a0
+        lea     FK_THINGS(a2),a1
+        move.w  #((MAX_THINGS*TH_SIZE)/4)-1,d0
+        bsr.s   .move
+        tst.w   d1
+        bne.s   .back
+        move.w  exit_cell,FK_EXIT(a2)
+        bra.s   .done
+.back:  move.w  FK_EXIT(a2),exit_cell
+        lea     creature_list,a0                ; the creatures: unseen until they have looked for you, and what
+        moveq   #MAX_CREATURES-1,d0             ; the listener heard forgotten
+.cr:    move.w  #3,CR_LEVEL(a0)
+        clr.w   CR_HEARD(a0)
+        lea     CR_SIZE(a0),a0
+        dbf     d0,.cr
+        move.w  #-1,flow_cell
+.done:  movem.l (sp)+,d0/a0-a2
+        rts
+.move:  tst.w   d1
+        beq.s   .long
+        exg     a0,a1
+.long:  move.l  (a0)+,(a1)+
+        dbf     d0,.long
+        rts
+
+; The stairs: as you step onto them the dark closes, you are at the same place a floor up (<) or down (>), and it
+; opens again; they take you back once you have stepped off them. → Z clear while they do (all else waits)
+stairs: movem.l d0-d1/a0,-(sp)
+        tst.w   stairs_t
+        bne.s   .going
+        bsr     your_cell
+        lea     grid,a0
+        move.b  (a0,d1.w),d0
+        moveq   #1,d1
+        cmp.b   #FT_UP,d0
+        beq.s   .on
+        moveq   #-1,d1
+        cmp.b   #FT_DOWN,d0
+        beq.s   .on
+        clr.w   on_stairs
+        bra.s   .still
+.on:    tst.w   on_stairs                       ; (just come by them)
+        bne.s   .still
+        move.w  #1,on_stairs
+        move.w  d1,stairs_way
+        move.w  #STAIRS_T,stairs_t
+.going: subq.w  #1,stairs_t
+        move.w  stairs_t,d0
+        and.w   #7,d0                           ; steps on them
+        bne.s   .nostep
+        moveq   #0,d0
+        bsr     sfx
+.nostep:
+        move.w  stairs_t,d0
+        cmp.w   #STAIRS_T/2,d0
+        bne.s   .dim
+        bsr.s   change_floor
+.dim:   sub.w   #STAIRS_T/2,d0                  ; all dark in the middle
+        bpl.s   .half
+        neg.w   d0
+.half:  neg.w   d0
+        add.w   #STAIRS_T/2,d0
+        lsr.w   #2,d0
+        cmp.w   #3,d0
+        bls.s   .set
+        moveq   #3,d0
+.set:   move.w  d0,dim
+        movem.l (sp)+,d0-d1/a0
+        andi.b  #$FB,ccr
+        rts
+.still: clr.w   dim
+        movem.l (sp)+,d0-d1/a0
+        ori.b   #4,ccr
+        rts
+
+; This floor kept, the next one (stairs_way: 1 up, −1 down) brought back, you in the middle of the stairs there
+change_floor:
+        movem.l d0-d1/a0-a1,-(sp)
+        moveq   #0,d1
+        bsr     move_floor
+        move.w  stairs_way,d0
+        add.w   d0,floor_no
+        moveq   #1,d1
+        bsr     move_floor
+        move.l  px,d0
+        and.l   #$FFFFF000,d0
+        add.l   #$800,d0
+        move.l  d0,px
+        move.l  py,d0
+        and.l   #$FFFFF000,d0
+        add.l   #$800,d0
+        move.l  d0,py
+        clr.w   tracer_t
+        lea     floor_names,a0                  ; where you are
+        move.w  floor_no,d0
+        move.l  (a0,d0.w*4),a1
+        bne.s   .named
+        tst.w   cellar_told                     ; the first time in the cellar: what is there
+        bne.s   .named
+        move.w  #1,cellar_told
+        lea     txt_listens,a1
+.named: move.l  a1,msg
+        move.w  #200,msg_t
+        movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+; → D1 = your cell (in the grid)
+your_cell:
+        movem.l d0,-(sp)
+        move.l  px,d0
+        asr.l   #8,d0
+        asr.l   #4,d0
+        move.l  py,d1
+        asr.l   #8,d1
+        asr.l   #4,d1
+        lsl.w   #MAP_SH,d1
+        add.w   d0,d1
+        movem.l (sp)+,d0
+        rts
+
+; The floor of the whole grid drawn into its picture (floor_now), a tile a cell; not under the stone walls, which are
+; most of it and never anything but black (a wall's the void, which its sides and top cover)
 draw_floor:
         movem.l d0-d4/a0-a3,-(sp)
         lea     grid,a0
-        lea     floor_buf,a1
+        move.l  floor_now,a1
         moveq   #0,d4                           ; D4: the row of cells
 .row:   moveq   #0,d3                           ; D3: the column
 .cell:  moveq   #0,d0
         move.b  (a0)+,d0
         bpl.s   .floor
+        cmp.b   #WALL,d0
+        beq.s   .drawn
         moveq   #FT_VOID,d0
 .floor: lsl.l   #8,d0                           ; × 256 bytes a tile
         lea     floor_tiles,a2
@@ -434,7 +649,7 @@ draw_floor:
         move.l  (a2)+,(a3)+
         lea     FLOOR_W-CELL(a3),a3
         dbf     d1,.line
-        lea     CELL(a1),a1
+.drawn: lea     CELL(a1),a1
         addq.w  #1,d3
         cmp.w   #MAP_W,d3
         blo.s   .cell
@@ -457,6 +672,8 @@ open_door:
         move.w  #-1,flow_cell                   ; (the ways made anew)
         moveq   #8,d0
         bsr     sfx
+        moveq   #OPEN_NOISE,d0
+        bsr     noise
         movem.l (sp)+,d0/a0
         rts
 
@@ -497,6 +714,8 @@ close_door:
         move.w  #-1,flow_cell
         moveq   #9,d0
         bsr     sfx
+        moveq   #SHUT_NOISE,d0
+        bsr     noise
 .done:  movem.l (sp)+,d0-d4/a0
         rts
 ; D1, D2 = the doorway's middle, D3, D4 = a body's → Z set if the body is in it
@@ -518,7 +737,7 @@ close_door:
         andi.b  #$FB,ccr
         rts
 
-; D0 = a cell: its floor's tile drawn into floor_buf where it is
+; D0 = a cell: its floor's tile drawn into the floor's picture where it is
 floor_cell:
         movem.l d0-d2/a0-a1,-(sp)
         lea     grid,a0
@@ -537,7 +756,7 @@ floor_cell:
         and.w   #MAP_W-1,d0
         lsl.w   #4,d0
         add.w   d0,d1
-        lea     floor_buf,a1
+        move.l  floor_now,a1
         add.l   d1,a1
         moveq   #CELL-1,d2
 .line:  move.l  (a0)+,(a1)+
@@ -573,24 +792,25 @@ cell_ahead:
 ; The way to you from every cell as far as the creatures hunt (flow, in cells round the walls, $FFFF: none or
 ; farther), made anew when you are in another cell or a door opens or shuts: the creatures hunting you go down it
 build_flow:
-        movem.l d0-d5/a0-a2,-(sp)
-        move.l  px,d0
-        asr.l   #8,d0
-        asr.l   #4,d0
-        move.l  py,d1
-        asr.l   #8,d1
-        asr.l   #4,d1
-        lsl.w   #MAP_SH,d1
-        add.w   d0,d1                           ; D1: your cell
+        movem.l d1/d6/a0,-(sp)
+        bsr     your_cell
         cmp.w   flow_cell,d1
         beq.s   .done
         move.w  d1,flow_cell
         lea     flow,a0
+        move.w  hunt_cells,d6
+        bsr.s   flood
+.done:  movem.l (sp)+,d1/d6/a0
+        rts
+
+; D1 = a cell, D6 = how far (cells), A0 = a map of words, one a cell: the steps to that cell from every other so
+; near, the way round the walls ($FFFF: none, or farther)
+flood:  movem.l d0-d5/a0-a2,-(sp)
+        move.l  a0,a1
         move.w  #((MAP_W*MAP_H)/2)-1,d0
         moveq   #-1,d4
-.clear: move.l  d4,(a0)+
+.clear: move.l  d4,(a1)+
         dbf     d0,.clear
-        lea     flow,a0
         lea     grid,a1
         lea     queue,a2
         clr.w   (a0,d1.w*2)
@@ -602,8 +822,8 @@ build_flow:
         move.w  (a2,d2.w*2),d0                  ; the next cell …
         addq.w  #1,d2
         move.w  (a0,d0.w*2),d4
-        cmp.w   hunt_cells,d4                   ; (no farther than the creatures hunt)
-        bhi.s   .take
+        cmp.w   d6,d4                           ; (no farther than asked)
+        bhs.s   .take
         addq.w  #1,d4                           ; … its neighbours one farther
         move.w  d0,d5
         subq.w  #1,d5
@@ -625,6 +845,84 @@ build_flow:
         move.w  d5,(a2,d3.w*2)
         addq.w  #1,d3
 .skip:  rts
+
+; D0 = how far (cells, the way round the walls) a sound you made where you are carries: a listener it reaches goes
+; to where it was made (ears: a map of the way there for each), not to you
+noise:  movem.l d0-d7/a0-a3,-(sp)
+        move.w  d0,d6
+        moveq   #0,d0                           ; the operator's ears: as they come, sharp, dull, deaf
+        move.b  opts+OPT_EARS,d0
+        subq.w  #1,d0
+        bmi.s   .ears
+        bne.s   .dull
+        move.w  d6,d0
+        lsr.w   #1,d0
+        add.w   d0,d6
+        bra.s   .ears
+.dull:  subq.w  #1,d0
+        bne.s   .done
+        lsr.w   #1,d6
+.ears:  lea     creature_list,a2                ; is there one here?
+        moveq   #MAX_CREATURES-1,d7
+.any:   tst.w   CR_ON(a2)
+        beq.s   .notone
+        tst.w   CR_KIND(a2)
+        bne.s   .one
+.notone:
+        lea     CR_SIZE(a2),a2
+        dbf     d7,.any
+        bra.s   .done
+.one:   bsr     your_cell
+        lea     sound,a0                        ; how the sound spreads
+        bsr     flood
+        lea     creature_list,a2
+        moveq   #MAX_CREATURES-1,d7
+.each:  tst.w   CR_ON(a2)
+        beq.s   .next
+        tst.w   CR_KIND(a2)
+        beq.s   .next
+        bsr     its_cell
+        cmp.w   #$FFFF,(a0,d1.w*2)
+        beq.s   .next                           ; (it does not hear it)
+        tst.w   CR_HEARD(a2)
+        bne.s   .already
+        moveq   #14,d0                          ; it growls, and comes
+        bsr     sfx
+.already:
+        move.w  #HEARD_T,CR_HEARD(a2)
+        move.l  a0,a1                           ; the way there its own
+        bsr     its_ears
+        move.w  #((MAP_W*MAP_H)/2)-1,d0
+.copy:  move.l  (a1)+,(a3)+
+        dbf     d0,.copy
+.next:  lea     CR_SIZE(a2),a2
+        dbf     d7,.each
+.done:  movem.l (sp)+,d0-d7/a0-a3
+        rts
+
+; A2 = a creature → D1 = its cell (in the grid)
+its_cell:
+        movem.l d0,-(sp)
+        move.l  CR_X(a2),d0
+        asr.l   #8,d0
+        asr.l   #4,d0
+        move.l  CR_Y(a2),d1
+        asr.l   #8,d1
+        asr.l   #4,d1
+        lsl.w   #MAP_SH,d1
+        add.w   d0,d1
+        movem.l (sp)+,d0
+        rts
+
+; D7 = a creature's number (as the lists are gone through: the last 0) → A3 = its map of the way to what it heard
+its_ears:
+        movem.l d0,-(sp)
+        move.w  d7,d0
+        mulu.w  #(MAP_W*MAP_H*2),d0
+        lea     ears,a3
+        add.l   d0,a3
+        movem.l (sp)+,d0
+        rts
 
 ; ════════════════════════════════════════════════════════════════════════
 ; Drawing a frame
@@ -703,7 +1001,7 @@ start_floor:
         moveq   #10,d1
         lsl.l   d1,d0                           ; × FLOOR_W (1024)
         add.l   cam_x,d0
-        add.l   #floor_buf,d0
+        add.l   floor_now,d0
         move.l  d0,BLT_SRC(a0)
         move.l  #FLOOR_W,BLT_SRC_STRIDE(a0)
         move.l  back,BLT_DST(a0)
@@ -963,6 +1261,7 @@ light_grid:
         move.w  pdir,d5
         lsr.w   #8,d5                           ; D5: the way you face, 256ths of a turn
         move.w  flicker,d7
+        add.w   dim,d7                          ; (and on the stairs)
         move.w  #((GRID_W+1)*(GRID_H+1))-1,d6
 .cell:  moveq   #0,d0
         move.b  (a0)+,d0                        ; its direction …
@@ -1009,7 +1308,7 @@ light_at:
         and.w   #$FF,d0
         lea     hit,a0
         cmp.w   (a0,d0.w*2),d2                  ; behind the wall that way?
-        bhi.s   .dark
+        bhi     .dark
         move.w  pdir,d3
         lsr.w   #8,d3
         sub.b   d3,d0
@@ -1030,6 +1329,7 @@ light_at:
         moveq   #0,d4
         move.b  (a0,d0.w),d4
         add.w   flicker,d4
+        add.w   dim,d4
         cmp.w   #3,d4
         bls.s   .got
         moveq   #3,d4
@@ -1135,68 +1435,42 @@ draw_walls:
         bgt.s   .noright
         tst.b   1(a0)
         bmi.s   .noright
-        lea     quad_pts,a2
-        move.w  wx1,(a2)+
-        move.w  wy0,(a2)+
-        move.w  rx1,(a2)+
-        move.w  ry0,(a2)+
-        move.w  rx1,(a2)+
-        move.w  ry1,(a2)+
-        move.w  wx1,(a2)+
-        move.w  wy1,(a2)+
-        move.b  3(a1),d0
-        bsr     fill_quad
+        move.w  rx1,d1
+        move.b  3(a1),d2
+        bsr     fill_ew
 .noright:
         move.w  wx0,d0                          ; its left side, if right of the middle
         cmp.w   #CX,d0
         blt.s   .noleft
         tst.b   -1(a0)
         bmi.s   .noleft
-        lea     quad_pts,a2
-        move.w  wx0,(a2)+
-        move.w  wy0,(a2)+
-        move.w  rx0,(a2)+
-        move.w  ry0,(a2)+
-        move.w  rx0,(a2)+
-        move.w  ry1,(a2)+
-        move.w  wx0,(a2)+
-        move.w  wy1,(a2)+
-        move.b  3(a1),d0
-        bsr     fill_quad
+        move.w  rx0,d1
+        move.b  3(a1),d2
+        bsr     fill_ew
 .noleft:
         move.w  wy1,d0                          ; its bottom, if above the middle
         cmp.w   #CY,d0
         bgt.s   .nobottom
         tst.b   MAP_W(a0)
         bmi.s   .nobottom
-        lea     quad_pts,a2
-        move.w  wx0,(a2)+
-        move.w  wy1,(a2)+
-        move.w  wx1,(a2)+
-        move.w  wy1,(a2)+
-        move.w  rx1,(a2)+
-        move.w  ry1,(a2)+
-        move.w  rx0,(a2)+
-        move.w  ry1,(a2)+
-        move.b  2(a1),d0
-        bsr     fill_quad
+        move.w  ry1,d0                          ; from its top down to its foot
+        move.w  wy1,d1
+        lea     rx0,a2
+        lea     wx0,a3
+        move.b  2(a1),d2
+        bsr     fill_ns
 .nobottom:
         move.w  wy0,d0                          ; its top side, if below the middle
         cmp.w   #CY,d0
         blt.s   .next
         tst.b   -MAP_W(a0)
         bmi.s   .next
-        lea     quad_pts,a2
-        move.w  wx0,(a2)+
-        move.w  wy0,(a2)+
-        move.w  wx1,(a2)+
-        move.w  wy0,(a2)+
-        move.w  rx1,(a2)+
-        move.w  ry0,(a2)+
-        move.w  rx0,(a2)+
-        move.w  ry0,(a2)+
-        move.b  2(a1),d0
-        bsr     fill_quad
+        move.w  wy0,d0                          ; from its foot down to its top
+        move.w  ry0,d1
+        lea     wx0,a2
+        lea     rx0,a3
+        move.b  2(a1),d2
+        bsr     fill_ns
 .next:  dbf     d7,.cell
         bsr     draw_tops
         movem.l (sp)+,d0-d7/a0-a4
@@ -1407,6 +1681,208 @@ wall_colours:
 
 ; ── Filling ─────────────────────────────────────────────────────────────
 
+; A wall's side facing up or down, colour D2: its upper edge on line D0, from (A2) to 4(A2), its lower on line D1, from
+; (A3) to 4(A3)
+fill_ns:
+        movem.l d0-d7/a0/a3,-(sp)
+        moveq   #0,d6
+        move.b  d2,d6
+        mulu.l  #$01010101,d6                   ; the colour in all four bytes
+        move.w  d1,d7
+        sub.w   d0,d7                           ; D7: how many lines down
+        ext.l   d7
+        bsr.s   .bound
+        move.l  d2,d4                           ; (the right: D4, D5 …)
+        move.l  d3,d5
+        subq.l  #4,a2
+        subq.l  #4,a3
+        bsr.s   .again                          ; (… the left: D2, D3)
+        bsr     fill_lines
+        movem.l (sp)+,d0-d7/a0/a3
+        rts
+.bound: addq.l  #4,a2
+        addq.l  #4,a3
+.again: move.w  (a2),d2                         ; a bound: D2 its x (16.16, rounded), D3 its step a line
+        move.w  (a3),d3
+        sub.w   d2,d3
+        swap    d3
+        clr.w   d3
+        tst.l   d7
+        beq.s   .flat
+        divs.l  d7,d3
+.flat:  swap    d2
+        move.w  #$8000,d2
+        rts
+
+; A wall's side facing left or right, colour D2, from its foot at x D0 (wy0 to wy1) to its top at x D1 (ry0 to ry1):
+; a wedge opening, the lines that go all the way across, a wedge closing
+fill_ew:
+        movem.l d0-d7/a0-a4,-(sp)
+        moveq   #0,d6
+        move.b  d2,d6
+        move.w  d0,a1                           ; A1: the foot's x, A2: the top's
+        move.w  d1,a2
+        move.w  wy0,d2                          ; from the foot's corner down, or the top's, whichever is higher
+        move.w  ry0,d3
+        move.w  wy1,d4
+        move.w  ry1,d5
+        move.w  d2,d0                           ; D0: the last line of the upper slope, D1: the first of the lower
+        cmp.w   d3,d0
+        bge.s   .m1
+        move.w  d3,d0
+.m1:    move.w  d4,d1
+        cmp.w   d5,d1
+        ble.s   .m2
+        move.w  d5,d1
+.m2:    cmp.w   d1,d0                           ; (the slopes side by side, far from the middle: the long way)
+        bgt     .long
+        mulu.l  #$01010101,d6
+        movem.w d0-d1,-(sp)
+        cmp.w   d3,d2                           ; the wedge opening: from its corner …
+        beq.s   .whole
+        move.l  a2,d2                           ; … the top's
+        move.l  a1,d7
+        move.w  ry0,d0
+        cmp.w   wy0,d0
+        blt.s   .open
+        exg     d2,d7                           ; … or the foot's
+        move.w  wy0,d0
+.open:  move.w  (sp),d1
+        move.w  d2,a3                           ; (A3: the bound that stays)
+        bsr     .slope                          ; D2, D3: the bound that moves
+        subq.w  #1,d1
+        moveq   #0,d7
+        bsr     .wedge
+.whole: movem.w (sp),d0-d1                      ; all the way across
+        move.l  a1,d2
+        move.l  a2,d4
+        cmp.l   d2,d4
+        bge.s   .lr
+        exg     d2,d4
+.lr:    swap    d2
+        clr.w   d2
+        swap    d4
+        clr.w   d4
+        moveq   #0,d3
+        moveq   #0,d5
+        bsr     fill_lines
+        move.w  2(sp),d0                        ; the wedge closing: to its corner, the foot's …
+        move.w  wy1,d1
+        move.l  a2,d2
+        move.l  a1,d7
+        cmp.w   ry1,d1
+        beq.s   .closed
+        bgt.s   .close
+        move.w  ry1,d1                          ; … or the top's
+        exg     d2,d7
+.close: move.w  d7,a3
+        bsr     .slope
+        add.l   d3,d2                           ; (from the line after)
+        addq.w  #1,d0
+        moveq   #1,d7
+        bsr     .wedge
+.closed:
+        addq.l  #4,sp
+        movem.l (sp)+,d0-d7/a0-a4
+        rts
+; D0 – D1 = the lines, D2 = x on the first, D7 = x on the last → D2 = x (16.16, rounded), D3 = its step a line
+.slope: move.w  d7,d3
+        sub.w   d2,d3
+        swap    d3
+        clr.w   d3
+        move.w  d1,d7
+        sub.w   d0,d7
+        ext.l   d7
+        divs.l  d7,d3
+        swap    d2
+        move.w  #$8000,d2
+        rts
+; the lines D0 – D1 filled between the bound that moves (D2, D3) and the one that stays (A3), D7 = 0: the first to the
+; right of the other if it moves right, 1: to its left
+.wedge: move.w  a3,d4
+        swap    d4
+        clr.w   d4
+        moveq   #0,d5
+        tst.w   d7
+        bne.s   .closes
+        tst.l   d3
+        bpl.s   .swap
+        bra.s   .sorted
+.closes:
+        tst.l   d3
+        bpl.s   .sorted
+.swap:  exg     d2,d4
+        exg     d3,d5
+.sorted:
+        bra     fill_lines
+.long:  lea     quad_pts,a3
+        move.w  a1,(a3)+
+        move.w  d2,(a3)+
+        move.w  a2,(a3)+
+        move.w  d3,(a3)+
+        move.w  a2,(a3)+
+        move.w  d5,(a3)+
+        move.w  a1,(a3)+
+        move.w  d4,(a3)+
+        move.b  d6,d0
+        bsr     fill_quad
+        movem.l (sp)+,d0-d7/a0-a4
+        rts
+
+; The lines D0 – D1 (the last too) filled from x D2, moving D3 a line, to x D4 (it too), moving D5 a line (all 16.16),
+; with colour D6 (in all four bytes), cut to the screen. D0–D5, D7, A0 and A3 changed
+fill_lines:
+        cmp.w   #SH-1,d1
+        ble.s   .below
+        move.w  #SH-1,d1
+.below: tst.w   d0
+        bpl.s   .above
+        neg.w   d0                              ; (the lines over the screen gone past)
+        ext.l   d0
+        move.l  d3,d7
+        muls.l  d0,d7
+        add.l   d7,d2
+        move.l  d5,d7
+        muls.l  d0,d7
+        add.l   d7,d4
+        moveq   #0,d0
+.above: sub.w   d0,d1
+        bmi.s   .none
+        move.l  back,a3
+        mulu.w  #SW,d0
+        add.l   d0,a3                           ; A3: the line's start
+.line:  move.l  d2,d7
+        swap    d7
+        tst.w   d7
+        bpl.s   .left
+        moveq   #0,d7
+.left:  move.l  d4,d0
+        swap    d0
+        cmp.w   #SW-1,d0
+        ble.s   .right
+        move.w  #SW-1,d0
+.right: sub.w   d7,d0
+        bmi.s   .skip
+        lea     (a3,d7.w),a0
+        subq.w  #3,d0                           ; four bytes at a time, the last four over some of those before
+        bmi.s   .few
+        move.w  d0,d7
+        lsr.w   #2,d7
+.long:  move.l  d6,(a0)+
+        dbf     d7,.long
+        and.w   #3,d0
+        beq.s   .skip
+        move.l  d6,-4(a0,d0.w)
+.skip:  lea     SW(a3),a3
+        add.l   d3,d2
+        add.l   d5,d4
+        dbf     d1,.line
+.none:  rts
+.few:   addq.w  #3,d0                           ; (three or fewer)
+.byte:  move.b  d6,(a0)+
+        dbf     d0,.byte
+        bra.s   .skip
+
 ; A four-cornered shape (quad_pts: four corners, x and y words each, in order round it) filled with colour D0
 fill_quad:
         movem.l d0-d7/a0-a3,-(sp)
@@ -1589,35 +2065,44 @@ fill_rect:
 .none:  movem.l (sp)+,d0-d7/a0-a1
         rts
 
-; A0 = where, D2 = how many bytes (a word, 1 or more), D6 = the colour in all four bytes: filled, a long at a
-; time where it can (A0 moved on, D2 and D5 changed)
-span:   cmp.w   #8,d2
-        blt.s   .bytes
-.align: move.w  a0,d5
-        and.w   #3,d5
-        beq.s   .longs
-        move.b  d6,(a0)+
-        subq.w  #1,d2
-        bra.s   .align
-.longs: move.w  d2,d5
-        lsr.w   #2,d5
+; A0 = where, D2 = how many bytes (a word, 1 or more), D6 = the colour in all four bytes: filled, sixteen at a
+; time, then four, the last four over some of those before (A0, D2 and D5 changed)
+span:   cmp.w   #4,d2
+        blt.s   .few
+        move.w  d2,d5
+        lsr.w   #4,d5
+        beq.s   .fours
         subq.w  #1,d5
-.long:  move.l  d6,(a0)+
-        dbf     d5,.long
-        and.w   #3,d2
-.bytes: subq.w  #1,d2
+.line:  move.l  d6,(a0)+
+        move.l  d6,(a0)+
+        move.l  d6,(a0)+
+        move.l  d6,(a0)+
+        dbf     d5,.line
+        and.w   #15,d2
+        beq.s   .done
+.fours: move.w  d2,d5
+        lsr.w   #2,d5
+        beq.s   .last
+        subq.w  #1,d5
+.four:  move.l  d6,(a0)+
+        dbf     d5,.four
+.last:  and.w   #3,d2
+        beq.s   .done
+        move.l  d6,-4(a0,d2.w)
+.done:  rts
+.few:   subq.w  #1,d2
         bmi.s   .done
 .byte:  move.b  d6,(a0)+
         dbf     d2,.byte
-.done:  rts
+        rts
 
 ; ════════════════════════════════════════════════════════════════════════
 ; You, your torch, the creatures and the things
 ; ════════════════════════════════════════════════════════════════════════
 
-; A controller's left stick moves you any way, as far as it is pushed (a little: slowly), or the keys and the
-; d-pad; the walls in the way, a door pushed open as you walk into it. E (or A) opens the door ahead of you, or
-; shuts it. The torch: aim
+; A controller's left stick moves you any way, as far as it is pushed (a little: slowly, and without a sound), or
+; the keys and the d-pad (with Shift: creeping, as quiet); the walls in the way, a door pushed open as you walk into
+; it. E (or A) opens the door ahead of you, or shuts it. The torch: aim
 you:    movem.l d0-d5/a0,-(sp)
         tst.w   hurt_t
         beq.s   .unhurt
@@ -1670,6 +2155,9 @@ you:    movem.l d0-d5/a0,-(sp)
         beq     .still
         bsr     atan2
         move.l  #SPEED,d2
+        btst    #0,INP+INP_MODS+1               ; (Shift: creeping)
+        beq.s   .go
+        move.l  #CREEP,d2
 .go:    move.w  d0,walk_dir                     ; D0: the way, D2: how fast
         move.w  #1,walking
         move.l  d2,d4
@@ -1693,11 +2181,15 @@ you:    movem.l d0-d5/a0,-(sp)
         bne.s   .nodoor
         bsr     open_door
 .nodoor:
-        subq.w  #1,step_t                       ; footsteps
+        cmp.w   #QUIET,d4                       ; so slow: not a sound
+        bls.s   .still
+        subq.w  #1,step_t                       ; footsteps, heard
         bgt.s   .act
         move.w  #17,step_t
         moveq   #0,d0
         bsr     sfx
+        moveq   #STEP_NOISE,d0
+        bsr     noise
         bra.s   .act
 .still: move.w  #4,step_t
 .act:   tst.b   use_new                         ; E or A: the door ahead opened or shut
@@ -1869,8 +2361,9 @@ torch:  movem.l d0/a0,-(sp)
         rts
 
 ; A shot (Space, the left mouse button, the right trigger), the way the torch points, if there is a bullet: the
-; first creature on its line before the wall that way is hit (CR_SHOTS kill it, its blood left on the floor; one
-; less knocks it back); its flash lights the room a moment, its trace is drawn. Empty: a click
+; first creature on its line before the wall that way is hit: knocked back, and dead when it has had as many as the
+; operator says (two), its blood left on the floor. The flash lights the room a moment, the trace is drawn. Empty:
+; a click
 shoot:  movem.l d0-d7/a0-a2,-(sp)
         tst.w   muzzle_t                        ; the flash fading (its table made anew at the end)
         beq.s   .flashed
@@ -1898,6 +2391,8 @@ shoot:  movem.l d0-d7/a0-a2,-(sp)
         subq.w  #1,ammo
         moveq   #10,d0
         bsr     sfx
+        moveq   #SHOT_NOISE,d0
+        bsr     noise
         move.w  #4,muzzle_t
         move.w  #-1,cone_b
         move.w  pdir,d0                         ; D6, D7: the shot's way (· 16384)
@@ -1981,7 +2476,7 @@ shoot:  movem.l d0-d7/a0-a2,-(sp)
 .done:  movem.l (sp)+,d0-d7/a0-a2
         rts
 
-; A2 = a creature: its blood spattered on the floor where it is (into floor_buf, so it stays)
+; A2 = a creature: its blood spattered on the floor where it is (into the floor's picture, so it stays)
 splat:  movem.l d0-d4/a0,-(sp)
         moveq   #59,d4
 .drop:  bsr     random                          ; a drop: within 5 pixels, more of them near the middle
@@ -2009,7 +2504,7 @@ splat:  movem.l d0-d4/a0,-(sp)
         lsl.l   d0,d2                           ; × FLOOR_W
         and.l   #$FFFF,d1
         add.l   d1,d2
-        lea     floor_buf,a0
+        move.l  floor_now,a0
         moveq   #C_BLOOD0,d0
         btst    #0,d4
         beq.s   .dark
@@ -2080,9 +2575,11 @@ drains: dc.b    0,DRAIN*2,DRAIN,DRAIN/2         ; frames a thousandth of the bat
         even
 
 ; The creatures: in the light (bright or dim, and seen) each stands still; in the dark it hunts you down the way
-; round the walls (flow) when it is near enough, else wanders; one that touches you hurts you and backs off
+; round the walls (flow) when it is near enough, else wanders; one that touches you hurts you and backs off. The
+; listener is blind: the light is nothing to it and it does not know where you are, but it goes to what it hears
+; (noise) and waits there a while
 creatures:
-        movem.l d0-d7/a0-a2,-(sp)
+        movem.l d0-d7/a0-a3,-(sp)
         bsr     build_flow
         lea     creature_list,a2
         moveq   #MAX_CREATURES-1,d7
@@ -2098,6 +2595,8 @@ creatures:
         move.l  d1,d5
         bsr     light_at
         move.w  d0,CR_LEVEL(a2)
+        tst.w   CR_KIND(a2)                     ; (the listener: the light does not hold it)
+        bne.s   .dark
         tst.b   opts+OPT_FREEZE                 ; in the torch's beam: still (if the operator lets it)
         beq.s   .dark
         tst.w   in_beam
@@ -2112,14 +2611,7 @@ creatures:
         moveq   #5,d0
         bsr     sfx
 .lit:   bra     .touch                          ; in the light: still
-.dark:  move.l  CR_X(a2),d0                     ; its cell
-        asr.l   #8,d0
-        asr.l   #4,d0
-        move.l  CR_Y(a2),d1
-        asr.l   #8,d1
-        asr.l   #4,d1
-        lsl.w   #MAP_SH,d1
-        add.w   d0,d1                           ; D1: its cell
+.dark:  bsr     its_cell                        ; D1: its cell
         lea     flow,a0
         tst.w   CR_BACK(a2)
         beq.s   .forward
@@ -2132,8 +2624,23 @@ creatures:
         bra     .towards
 .forward:
         cmp.w   #ST_PLAY,state
-        bne.s   .wander
+        bne     .wander
+        tst.w   CR_KIND(a2)
+        beq.s   .sees
+        tst.w   CR_HEARD(a2)                    ; the listener: to what it heard, by its own map of the way
+        beq.s   .wander
+        subq.w  #1,CR_HEARD(a2)
+        bsr     its_ears
+        move.l  a3,a0
         move.w  (a0,d1.w*2),d0
+        beq     .touch                          ; there: it stands and listens
+        cmp.w   #$FFFF,d0
+        beq.s   .wander
+        move.w  #LS_SPEED,d6
+        bsr     pace
+        bsr     downhill
+        bra     .towards
+.sees:  move.w  (a0,d1.w*2),d0
         cmp.w   hunt_cells,d0
         bhs.s   .wander
         tst.w   d0                              ; in your cell: straight at you
@@ -2206,10 +2713,11 @@ creatures:
 .go:
 .stepped:
         addq.w  #1,CR_STEP(a2)
+        bsr     its_step
 .touch: cmp.w   #ST_PLAY,state                  ; touching you?
-        bne.s   .next
+        bne     .next
         tst.w   hurt_t
-        bne.s   .next
+        bne     .next
         tst.b   opts+OPT_GOD                    ; (nothing hurts you: the operator's)
         bne.s   .next
         move.l  CR_X(a2),d0
@@ -2235,7 +2743,84 @@ creatures:
         move.w  #24,flash_t
 .next:  lea     CR_SIZE(a2),a2
         dbf     d7,.each
-        movem.l (sp)+,d0-d7/a0-a2
+        movem.l (sp)+,d0-d7/a0-a3
+        rts
+
+; A2 = a creature that has moved, D7 = its number: its steps heard, from the side it is on, fainter and duller the
+; farther off (200 pixels: not at all): a creature's legs pattering, the listener's feet slow and heavy
+its_step:
+        movem.l d0-d4/a0,-(sp)
+        cmp.w   #ST_PLAY,state
+        bne     .done
+        moveq   #7,d4                           ; a step every so many frames
+        tst.w   CR_KIND(a2)
+        beq.s   .often
+        moveq   #23,d4
+.often: move.w  CR_STEP(a2),d0
+        and.w   d4,d0
+        bne     .done
+        move.l  CR_X(a2),d0                     ; D0: to your right, D3: how far off
+        sub.l   px,d0
+        asr.l   #8,d0
+        move.l  d0,d2
+        bpl.s   .ax
+        neg.l   d2
+.ax:    move.l  CR_Y(a2),d3
+        sub.l   py,d3
+        asr.l   #8,d3
+        bpl.s   .ay
+        neg.l   d3
+.ay:    cmp.l   d3,d2
+        bls.s   .long
+        exg     d2,d3
+.long:  mulu.w  #3,d2
+        lsr.l   #3,d2
+        add.l   d2,d3
+        move.l  #200,d2
+        sub.l   d3,d2                           ; D2: how near, 1–200
+        ble     .done
+        moveq   #0,d3
+        move.w  d7,d3
+        add.w   #V_STEPS,d3
+        mulu.w  #AUD_VOICE,d3
+        lea     AUD,a0
+        add.l   d3,a0
+        move.l  #CMD_CUT,AUD_CMD(a0)
+        move.l  #WAVE_NOISE,AUD_WAVE(a0)
+        cmp.l   #80,d0                          ; from the left (−100) to the right (100): 80 pixels away and more
+        ble.s   .r
+        moveq   #80,d0
+.r:     cmp.l   #-80,d0
+        bge.s   .pan
+        moveq   #-80,d0
+.pan:   muls.w  #5,d0
+        asr.l   #2,d0
+        swap    d0
+        clr.w   d0
+        move.l  d0,AUD_PAN(a0)
+        move.w  d2,d3                           ; duller the farther
+        lsl.w   #4,d3
+        add.w   #400,d3
+        swap    d3
+        clr.w   d3
+        move.l  #FILTER_LOW,AUD_FILTER(a0)
+        move.l  d3,AUD_CUTOFF(a0)
+        clr.l   AUD_RESONANCE(a0)
+        clr.l   AUD_ATTACK(a0)
+        clr.l   AUD_SUSTAIN(a0)
+        move.l  #40<<16,AUD_REVERB_SEND(a0)
+        tst.w   CR_KIND(a2)
+        bne.s   .heavy
+        mulu.w  #5243,d2                        ; (to 16 %, 16.16)
+        move.l  #98<<16,AUD_PITCH(a0)
+        move.l  #22<<16,AUD_DECAY(a0)
+        bra.s   .play
+.heavy: mulu.w  #19661,d2                       ; (to 60 %)
+        move.l  #52<<16,AUD_PITCH(a0)
+        move.l  #150<<16,AUD_DECAY(a0)
+.play:  move.l  d2,AUD_VOLUME(a0)
+        move.l  #CMD_KEYON,AUD_CMD(a0)
+.done:  movem.l (sp)+,d0-d4/a0
         rts
 
 ; D6 = a creature's speed → D6 as the operator's 50 – 200 %
@@ -2435,26 +3020,41 @@ place_sprites:
         and.w   #4,d0
         beq.s   .seen
         move.w  #170,SPR_ALPHA(a0)
-.seen:  lea     creature_list,a1                ; the creatures
+.seen:  move.w  dim,d0                          ; on the stairs: into the dark
+        beq.s   .lit
+        mulu.w  #75,d0
+        move.w  d0,SPR_ALPHA(a0)
+.lit:   lea     creature_list,a1                ; the creatures
         lea     spr_shadow+(SPR_CREATURES*VID_SPRITE_SIZE),a0
         moveq   #MAX_CREATURES-1,d7
 .cr:    tst.w   CR_ON(a1)
-        beq.s   .crnext
+        beq     .crnext
         move.w  CR_LEVEL(a1),d0
+        add.w   dim,d0
         cmp.w   #3,d0
-        beq.s   .crnext                         ; in the dark: not seen
+        bhs     .crnext                         ; in the dark: not seen
         lea     alphas(pc),a2
         move.w  (a2,d0.w*2),SPR_ALPHA(a0)
-        move.w  CR_STEP(a1),d0                  ; its legs
+        tst.w   CR_KIND(a1)
+        beq.s   .legs
+        move.l  #sprites+S_LISTENER_0,SPR_IMAGE(a0)     ; the listener, its arms reaching in turn
+        move.w  CR_STEP(a1),d0
+        and.w   #16,d0
+        beq.s   .l0
+        move.l  #sprites+S_LISTENER_1,SPR_IMAGE(a0)
+.l0:    move.l  #(S_LISTENER_0_W<<16)|S_LISTENER_0_H,SPR_W(a0)
+        moveq   #S_LISTENER_0_W/2,d2
+        bra.s   .crat
+.legs:  move.w  CR_STEP(a1),d0                  ; its legs
         and.w   #8,d0
         beq.s   .f0
         move.l  #sprites+S_CREATURE_1,SPR_IMAGE(a0)
         bra.s   .f1
 .f0:    move.l  #sprites+S_CREATURE_0,SPR_IMAGE(a0)
 .f1:    move.l  #(S_CREATURE_0_W<<16)|S_CREATURE_0_H,SPR_W(a0)
-        move.l  CR_X(a1),d0
-        move.l  CR_Y(a1),d1
         moveq   #S_CREATURE_0_W/2,d2
+.crat:  move.l  CR_X(a1),d0
+        move.l  CR_Y(a1),d1
         bsr     sprite_at
         move.w  CR_DIR(a1),SPR_ANGLE(a0)
         move.w  #PRIO1,SPR_CTRL(a0)
@@ -3378,7 +3978,8 @@ ambience:
         rts
 
 ; D0 = which: 0 a footstep, 1 a heartbeat, 2 the torch's click, 3 a thing taken, 4 hurt, 5 a creature seen near,
-; 6 locked, 7 out, 8 a door opening, 9 a door shut, 10 a shot, 11 empty, 12 a creature hit, 13 a creature dead
+; 6 locked, 7 out, 8 a door opening, 9 a door shut, 10 a shot, 11 empty, 12 a creature hit, 13 a creature dead,
+; 14 the listener's growl
 sfx:    movem.l d0-d1/a0-a2,-(sp)
         mulu.w  #SFX_SIZE,d0
         lea     sfx_table(pc),a2
@@ -3475,46 +4076,108 @@ sfx_table:
         dc.w    29,WAVE_NOISE
         dc.l    74<<16,-$A000,48<<16,700<<16
         dc.w    30,0                            ; a creature dead
+        dc.w    29,WAVE_SAWTRI
+        dc.l    31<<16,$1800,55<<16,1100<<16
+        dc.w    50,0                            ; the listener has heard you: its growl
 
 ; ════════════════════════════════════════════════════════════════════════
-; The house: change it and build (the letters are in the header)
+; The house, a map a floor: change them and build (the letters are in the header). A < must have a > at the same
+; place a floor up, and a > a < a floor down
 ; ════════════════════════════════════════════════════════════════════════
 
-map:    dc.b    "########################################",0
-        dc.b    "#~~~~~~~~~~=........=,,,,,,,,,#::::::::#",0
-        dc.b    "#~~~~~~~~~~=........=,,,,,,,,,#::::::X:#",0
-        dc.b    "#~~~K~~~~~~=....M...D,,,,,,B,,#::::::::#",0
-        dc.b    "#~~~~~~~~~~D........=,,,,,,,,,#::::::::#",0
-        dc.b    "#~~~~~~~~~~=........=,,,,,,,,,#:::M::::#",0
-        dc.b    "#~~~~~~~M~~=.A......=,,,,,,,A,#:::::*::#",0
-        dc.b    "#~~~~~~~~~~=........=,,,,,,,,,#::::*:::#",0
-        dc.b    "#====.=========.=========.=====::::::::#",0
-        dc.b    "#.........*....................###D#####",0
-        dc.b    "#.......**..........A..................#",0
-        dc.b    "#=====D===========D============.=======#",0
-        dc.b    "#~~~~~~~~~~~~=,,,,,,,,,=...............#",0
-        dc.b    "#~~~~~~~~~~~~=,,,,M*,,,=............A..#",0
-        dc.b    "#~~~~~~~~~~~~=,,*,,,,,,=...............#",0
-        dc.b    "#~~~~~~~~M~~~=,,,*,,,,,=....#.....#....#",0
-        dc.b    "#~~~~~~~~~~~~D,,,,,,,,,=...............#",0
-        dc.b    "#~~~~~~~~~~~~=,,,,,,,,,=...............#",0
-        dc.b    "#~~~~~~~~~~~~=,,,,,,,,,=...............#",0
-        dc.b    "#~~~~~~~~~~~~=====D=====...............#",0
-        dc.b    "#~~~~~~~~~~~~=:::::::::=....#.....#....#",0
-        dc.b    "#~~~~~~~~~~~~=:::::::::=...............#",0
-        dc.b    "#~~B~~~~~~~~~=:::::::::D.......P.......#",0
-        dc.b    "#~~~~~~~~~~~~=::::::B::=...............#",0
-        dc.b    "#~~~~~~~~~~~~=:::::::::=...............#",0
-        dc.b    "########################################",0
+map_cellar:     dc.b    "########################################",0
+                dc.b    "#:::::::::::::###,A,,,,,,,,,,##,,,,,,,,#",0
+                dc.b    "#:B:::::::::::###,,==,==,==,,##,,,,,,<,#",0
+                dc.b    "#:::::::::::::###,,==,==,==,,##,,,,,,,,#",0
+                dc.b    "#:::M:::::::::###,,==,==,==,,##,,,,,,,,#",0
+                dc.b    "#:::::::::::::###,,,,,,B,,,M,##,,,,,,,,#",0
+                dc.b    "#:::::::::::::###,,==,==,==,,##,,,,,,,,#",0
+                dc.b    "#:::::::::::::###,,==,==,==,,#####::####",0
+                dc.b    "#:::::::::::::###,,==,==,==,,#####::####",0
+                dc.b    "#######::########,,,,,,,,,,,,#####::####",0
+                dc.b    "#######::#############D###########::####",0
+                dc.b    "#######::#############::##########::####",0
+                dc.b    "#######:::::::::::::::::::::*:::::::####",0
+                dc.b    "#######:::::::::::::*:::::::::::::::####",0
+                dc.b    "##################:#######:#######::####",0
+                dc.b    "##############::::::::::::::::##,,,,,,,#",0
+                dc.b    "#,,,,,,,,,####::::::::::::::::##,,,,,,,#",0
+                dc.b    "#,,,,,,,,,####:::#:::#:::#::::##,,,,,,,#",0
+                dc.b    "#,,,,,,,,,D:*:::*:::L:::::::::##,,==,,,#",0
+                dc.b    "#,,,,,,*,,#:::::::::::::::::::D:,,,,,,,#",0
+                dc.b    "#,,,,,*,,,####:::#:::#:::#::::##,,,,,=,#",0
+                dc.b    "#,,,,,,,,,####::::::::::::::::##,,=,,,,#",0
+                dc.b    "#,,X,,,,,,####::::::::::::::::##,,,,,,,#",0
+                dc.b    "#,,,,,,,,,######################,A,,,M,#",0
+                dc.b    "#,,,,,,,,,######################,,,,,,,#",0
+                dc.b    "########################################",0
+
+map_ground:     dc.b    "########################################",0
+                dc.b    "#~~~~~~~~~~=........=,,,,,,,,,#,,,,,,,,#",0
+                dc.b    "#~~~~~~~~~~=........=,,,,,,,,,#,,,,,,>,#",0
+                dc.b    "#~~~<~~~~~~=....M...D,,,,,,B,,#,,,,,,,,#",0
+                dc.b    "#~~~~~~~~~~D........=,,,,,,,,,#,,,,,,,,#",0
+                dc.b    "#~~~~~~~~~~=........=,,,,,,,,,#,,,,,,,,#",0
+                dc.b    "#~~~~~~~M~~=.A......=,,,,,,,A,#,,,,,,,,#",0
+                dc.b    "#~~~~~~~~~~=........=,,,,,,,,,#,,,,,,,,#",0
+                dc.b    "#====.=========.=========.=====,,,,,,,,#",0
+                dc.b    "#.........*....................###D#####",0
+                dc.b    "#.......**..........A..................#",0
+                dc.b    "#=====D===========D============.=======#",0
+                dc.b    "#~~~~~~~~~~~~=,,,,,,,,,=...............#",0
+                dc.b    "#~~~~~~~~~~~~=,,,,M*,,,=............A..#",0
+                dc.b    "#~~~~~~~~~~~~=,,*,,,,,,=...............#",0
+                dc.b    "#~~~~~~~~M~~~=,,,*,,,,,=....#.....#....#",0
+                dc.b    "#~~~~~~~~~~~~D,,,,,,,,,=...............#",0
+                dc.b    "#~~~~~~~~~~~~=,,,,,,,,,=...............#",0
+                dc.b    "#~~~~~~~~~~~~=,,,,,,,,,=...............#",0
+                dc.b    "#~~~~~~~~~~~~=====D=====...............#",0
+                dc.b    "#~~~~~~~~~~~~=:::::::::=....#.....#....#",0
+                dc.b    "#~~~~~~~~~~~~=:::::::::=...............#",0
+                dc.b    "#~~B~~~~~~~~~=:::::::::D.......P.......#",0
+                dc.b    "#~~~~~~~~~~~~=::::::B::=.............<.#",0
+                dc.b    "#~~~~~~~~~~~~=:::::::::=...............#",0
+                dc.b    "########################################",0
+
+map_up:         dc.b    "########################################",0
+                dc.b    "#~~~~~~~~~~=,,,,,,,=..........=~~~~~~~~#",0
+                dc.b    "#~~~~~~~~~~=,,,,,B,=..M.......=~~~~~~~~#",0
+                dc.b    "#~~~>~~~~~~=,,*,,,,=...~~~~~..=~~~~~B~~#",0
+                dc.b    "#~~~~~~~~~~=,,,*,,,=...~~K~~..=~~~~~~~~#",0
+                dc.b    "#~~~~~~~~~~=,,,,,,,=...~~~~~..=~~~~~~~~#",0
+                dc.b    "#~~~~~~~~~~=,M,*,,,=........M.=~~~~~~~~#",0
+                dc.b    "#~~~~~~~~~~=,,,,,,,=..........=~~~~~~~~#",0
+                dc.b    "#====D=========D=========D=====~~~~~~~~#",0
+                dc.b    "#..............*........*.....=~~~~~~~~#",0
+                dc.b    "#.................*...........D~~~~~~~~#",0
+                dc.b    "#====.==========D=========.============#",0
+                dc.b    "#.........=~~~~~~~~~~~=................#",0
+                dc.b    "#.........=~~~~~~~~~~~=................#",0
+                dc.b    "#..==..=..=~~A~~~~~~~~=................#",0
+                dc.b    "#.........=~~~~~~~~~M~=.....======.....#",0
+                dc.b    "#.........=~~~~~~~~~~~=.....======.....#",0
+                dc.b    "#..=..==..=~~~~~~~~~~~=.....======.....#",0
+                dc.b    "#.........======D======.....======.....#",0
+                dc.b    "#.........=,,,,,,,,,,,=.....======.....#",0
+                dc.b    "#...=..=..=,,,,,,,,,,,=.....======.....#",0
+                dc.b    "#......=..D,,,,,,,,,,,D................#",0
+                dc.b    "#.=...M...=,,,,,,,,,,,=................#",0
+                dc.b    "#.........=,,,,,,,,,,,=..............>.#",0
+                dc.b    "#.A.......=,,,,,,,,,,,=................#",0
+                dc.b    "########################################",0
 
 txt_title:      dc.b    "D A R K   C O R N E R S",0
 txt_tagline:    dc.b    "Find the key. Get out. Keep your light on them.",0
 txt_keys:       dc.b    "WASD move - mouse aims - Space shoots",0
-txt_keys2:      dc.b    "E opens doors - F the torch",0
+txt_keys2:      dc.b    "Shift creeps - E doors - F the torch",0
 txt_start:      dc.b    "Space to start",0
 txt_battery:    dc.b    "A battery",0
 txt_ammo:       dc.b    "Bullets",0
 txt_key:        dc.b    "A key. The way out is in the cellar.",0
+txt_cellar:     dc.b    "The cellar",0
+txt_listens:    dc.b    "The cellar. It is blind. It listens.",0
+txt_ground:     dc.b    "The ground floor",0
+txt_up:         dc.b    "Upstairs",0
 txt_locked:     dc.b    "Locked. The key is somewhere in the house.",0
 txt_hkey:       dc.b    "KEY",0
 txt_dead:       dc.b    "You did not get out",0
@@ -3539,12 +4202,16 @@ sl_heart:       dc.b    "HEARTBEAT",0
 sl_hum:         dc.b    "THE HOUSE'S HUM",0
 sl_god:         dc.b    "INVINCIBLE",0
 sl_sound:       dc.b    "SOUND TEST",0
+sl_ears:        dc.b    "THE LISTENER'S EARS",0
 sl_factory:     dc.b    "FACTORY SETTINGS",0
 sl_exit:        dc.b    "EXIT",0
 sv_never:       dc.b    "NEVER RUNS DOWN",0
 sv_slow:        dc.b    "SLOW",0
 sv_normal:      dc.b    "NORMAL",0
 sv_fast:        dc.b    "FAST",0
+sv_sharp:       dc.b    "SHARP",0
+sv_dull:        dc.b    "DULL",0
+sv_deaf:        dc.b    "DEAF",0
 sv_dim:         dc.b    "DIM",0
 sv_darkest:     dc.b    "DARK",0
 sv_black:       dc.b    "PITCH BLACK",0
@@ -3555,6 +4222,9 @@ sv_on:          dc.b    "ON",0
         even
 sn_drain:       dc.l    sv_never,sv_slow,sv_normal,sv_fast
 sn_dark:        dc.l    sv_dim,sv_darkest,sv_black
+sn_ears:        dc.l    sv_normal,sv_sharp,sv_dull,sv_deaf
+maps:           dc.l    map_cellar,map_ground,map_up
+floor_names:    dc.l    txt_cellar,txt_ground,txt_up
 sn_yesno:       dc.l    sv_no,sv_yes
 sn_onoff:       dc.l    sv_off,sv_on
 
@@ -3571,7 +4241,7 @@ MK_PERCENT      equ     0
 MK_NUMBER       equ     1
 MK_NAMES        equ     2
 MK_ACTION       equ     3
-SVC_ITEMS       equ     16
+SVC_ITEMS       equ     17
 svc_items:
         dc.l    sl_speed
         dc.b    OPT_SPEED,MK_PERCENT
@@ -3613,6 +4283,10 @@ svc_items:
         dc.b    OPT_HUNT,MK_NUMBER
         dc.w    7,6,4
         dc.l    0
+        dc.l    sl_ears
+        dc.b    OPT_EARS,MK_NAMES
+        dc.w    4,0,0
+        dc.l    sn_ears
         dc.l    sl_heart
         dc.b    OPT_HEART,MK_NAMES
         dc.w    2,0,0
@@ -3627,7 +4301,7 @@ svc_items:
         dc.l    sn_yesno
         dc.l    sl_sound
         dc.b    OPT_SOUND,MK_NUMBER
-        dc.w    14,0,1
+        dc.w    15,0,1
         dc.l    0
         dc.l    sl_factory
         dc.b    -1,MK_ACTION
@@ -3739,7 +4413,18 @@ flow:           ds.w    MAP_W*MAP_H
 queue:          ds.w    MAP_W*MAP_H
 screen1:        ds.b    SW*SH
 screen2:        ds.b    SW*SH
-floor_buf:      ds.b    FLOOR_W*FLOOR_H
+floor_buf:      ds.b    FLOOR_W*FLOOR_H*FLOORS  ; each floor's picture, the blood on it too
+floors_kept:    ds.b    FK_SIZE*FLOORS          ; each floor as you left it
+floor_now:      ds.l    1                       ; this floor's picture (in floor_buf)
+floor_no:       ds.w    1                       ; the floor you are on: 0 the cellar, 1 the ground floor, 2 upstairs
+home:           ds.w    1                       ; the floor you start on
+stairs_t:       ds.w    1                       ; frames left on the stairs
+stairs_way:     ds.w    1                       ; 1 up, −1 down
+on_stairs:      ds.w    1                       ; 1: just come by the stairs you are on
+dim:            ds.w    1                       ; all so much darker (0–3): on the stairs
+cellar_told:    ds.w    1                       ; 1: you know what is in the cellar
+sound:          ds.w    MAP_W*MAP_H             ; how a sound of yours spreads (steps from where it was made)
+ears:           ds.w    MAP_W*MAP_H*MAX_CREATURES       ; each listener's way to what it heard
 opts_file:      ds.l    1                       ; darkcorners.cfg: OPTS_MAGIC …
 opts:           ds.b    OPTS                    ; … and the operator's settings (OPT_…)
 code_keys:      ds.b    8                       ; the title's last arrows (the operator's code)

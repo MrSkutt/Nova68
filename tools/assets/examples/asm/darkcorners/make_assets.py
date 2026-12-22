@@ -3,8 +3,8 @@
 #   palette.bin    256 colours, $AARRGGBB: 64 colours and three darker copies of them after (64 + c a little dark,
 #                  128 + c dark, 192 + c almost black), so that the game darkens a pixel by adding 64 to it
 #   floor.bin      the floor's tiles, 16 × 16 bytes each (FT_… in assets.i), all in the first 64 colours
-#   sprites.bin    the player with the torch, a creature (two frames), a battery, a key, a box of bullets, the
-#                  aim's cross
+#   sprites.bin    the player with the torch, a creature (two frames), the listener (two frames), a battery, a key,
+#                  a box of bullets, the aim's cross
 #   sine.bin       1024 + 256 words, sin × 16384 (a turn is 1024; the cosine 256 words on)
 #   atan.bin       257 words: atan(i / 256) in 65536ths of a turn
 #   rays.bin       for each of 256 directions, 8 bytes: how far a ray goes for 16 pixels across (x.w) and down (y.w),
@@ -57,6 +57,8 @@ col('hair', 35, (58, 38, 24)); col('torch', 36, (150, 150, 162)); col('lens', 37
 # a creature
 col('cr0', 38, (14, 12, 16)); col('cr1', 39, (40, 34, 44)); col('eye', 40, (255, 226, 128)); col('eye2', 41, (255, 92, 40))
 col('teeth', 42, (222, 222, 210))
+# the listener: pale, and no eyes
+col('pale', 31, (178, 170, 162)); col('pale2', 63, (118, 106, 104))
 # a battery, a key
 col('bat', 43, (44, 160, 64)); col('batcap', 44, (232, 212, 64)); col('batdark', 45, (24, 70, 32))
 col('key', 46, (232, 192, 64)); col('key2', 47, (150, 110, 32))
@@ -161,9 +163,21 @@ def doorway():
             if 5 <= y <= 10: t[y][x] = C('sill2') if y in (5, 10) else C('sill')    # the threshold across
     return t
 
+def stairs(up):
+    # five steps across the cell: up, each lighter than the one before; down, each darker, the last black
+    shades = ['stone0', 'stone1', 'stone2', 'st_edge', 'pale'] if up else ['st_edge', 'stone2', 'stone0', 'sseam', 'void']
+    t = tile(C('sseam'))
+    for y in range(16):
+        for x in range(16):
+            if y in (0, 15): t[y][x] = C('st_foot'); continue           # the rails
+            step = x // 3 if x < 15 else 4
+            t[y][x] = C(shades[step])
+            if x % 3 == 0 and x < 15: t[y][x] = C('pale2') if up or step < 3 else C('sseam')   # each step's edge
+    return t
+
 FLOOR = [('FT_WOOD', wood(0)), ('FT_WOOD2', wood(1)), ('FT_STONE', stone(0)), ('FT_STONE2', stone(1)),
          ('FT_RUG', rug()), ('FT_DIRT', dirt()), ('FT_BLOOD', blood()), ('FT_HATCH', hatch()),
-         ('FT_VOID', tile(C('void'))), ('FT_DOORWAY', doorway())]
+         ('FT_VOID', tile(C('void'))), ('FT_DOORWAY', doorway()), ('FT_UP', stairs(True)), ('FT_DOWN', stairs(False))]
 open('floor.bin', 'wb').write(b''.join(bytes(v for row in t for v in row) for _, t in FLOOR))
 
 # ── The sprites, each facing right ───────────────────────────────────────────────
@@ -200,6 +214,25 @@ def creature(frame):
     for x in (12, 13): c[8][x] = C('teeth')
     return c
 
+def listener(frame):
+    l = blank(20, 20)
+    disc(l, 7, 10, 5.6, C('pale2'), 1.25)                       # its back, hunched
+    disc(l, 7, 10, 4.2, C('pale'), 1.25)
+    for x in range(2, 12, 2): l[10][x] = C('pale2')             # the spine
+    for side in (-1, 1):                                        # its arms, reaching in turn as it goes
+        reach = 5 if (side > 0) == bool(frame) else 1
+        y = 10 + side * 7
+        for x in range(6, 12 + reach): l[y][x] = l[y + side][x] = C('pale2')
+        for k in (-1, 0, 1): l[y + k][min(19, 12 + reach)] = C('teeth')     # long fingers
+    disc(l, 13, 10, 3.6, C('pale'))                             # the head, bald
+    for side in (-1, 1):                                        # ears, far too big
+        for x in range(11, 15):
+            l[10 + side * 4][x] = C('pale'); l[10 + side * 5][x] = C('pale') if x < 14 else 0
+        l[10 + side * 4][12] = l[10 + side * 4][13] = C('blood1')
+    for y in (9, 10, 11): l[y][15] = l[y][16] = C('cr0')        # the mouth, open
+    l[8][15] = l[12][15] = C('blood0'); l[9][16] = l[11][16] = C('teeth')
+    return l
+
 def battery():
     b = blank(12, 7)
     for y in range(1, 6):
@@ -232,6 +265,7 @@ def aim():
     return a
 
 SPRITES = [('S_PLAYER', player()), ('S_CREATURE_0', creature(0)), ('S_CREATURE_1', creature(1)),
+           ('S_LISTENER_0', listener(0)), ('S_LISTENER_1', listener(1)),
            ('S_BATTERY', battery()), ('S_KEY', key()), ('S_AMMO', ammo()), ('S_AIM', aim())]
 sprite_bytes, offsets = b'', {}
 for name, img in SPRITES:
@@ -304,7 +338,7 @@ def png(name, w, h, rows):
 Z = 6
 items = [t for _, t in FLOOR] + [img for _, img in SPRITES]
 W = sum(len(t[0]) * Z + 4 for t in items)
-H = 16 * Z
+H = 20 * Z
 rows = [[(24, 24, 28)] * W for _ in range(H)]
 x0 = 0
 for t in items:

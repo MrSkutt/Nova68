@@ -4,13 +4,35 @@ using Nova68.Core;
 namespace Nova68.Tests;
 
 /// <summary>Dark Corners (HD/examples/asm/darkcorners): the house seen from above, its walls rising round you, dark
-/// but where the torch shines; the creatures that move only in the dark; the batteries, the key and the way out.</summary>
+/// but where the torch shines; the creatures that move only in the dark, and the one that listens; the stairs between
+/// its three floors; the batteries, the key and the way out.</summary>
 [Collection(nameof(CpuCollection))]
 public class DarkCornersTests
 {
-    // its variables (offsets in its BSS)
-    private const uint Frame = 0, Px = 16, Py = 20, Pdir = 24, State = 40, Battery = 42, TorchOn = 44, Health = 50,
-        HasKey = 56, Ammo = 94, Creatures = 320, CrSize = 24, Grid = 6950;
+    // its variables, as its source has them (offsets in its BSS, which frame begins)
+    private static readonly IReadOnlyDictionary<string, long> Symbols = Assembled();
+    private static readonly uint Frame = At("frame"), Px = At("px"), Py = At("py"), Pdir = At("pdir"), State = At("state"),
+        Battery = At("battery"), TorchOn = At("torch_on"), Health = At("health"), HasKey = At("has_key"), Ammo = At("ammo"),
+        Creatures = At("creature_list"), Grid = At("grid"), FloorNo = At("floor_no");
+    private static readonly uint CrSize = (uint)Symbols["CR_SIZE"], CrOn = (uint)Symbols["CR_ON"], CrHp = (uint)Symbols["CR_HP"],
+        CrKind = (uint)Symbols["CR_KIND"], CrHeard = (uint)Symbols["CR_HEARD"];
+
+    private static uint At(string name) => (uint)(Symbols[name] - Symbols["frame"]);
+
+    private static string Root()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(root!.FullName, "Nova68.slnx"))) root = root.Parent;
+        return root.FullName;
+    }
+
+    private static IReadOnlyDictionary<string, long> Assembled()
+    {
+        var options = new Nova68.Assembler.AssemblerOptions();
+        options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
+        return Nova68.Assembler.M68kAssembler.AssembleFile(Path.Combine(Root(), "HD", "examples", "asm", "darkcorners", "darkcorners.s"), options).Symbols;
+    }
+
     private const int Play = 1, Out = 3;
     private const int Cell = 16, PadX = 12, PadY = 11;
 
@@ -24,10 +46,8 @@ public class DarkCornersTests
 
         public Game()
         {
-            var root = new DirectoryInfo(AppContext.BaseDirectory);
-            while (!File.Exists(Path.Combine(root!.FullName, "Nova68.slnx"))) root = root.Parent;
             var file = Path.Combine(_dir, "darkcorners.n68");
-            File.Copy(Path.Combine(root.FullName, "HD", "examples", "asm", "darkcorners", "darkcorners.n68"), file);
+            File.Copy(Path.Combine(Root(), "HD", "examples", "asm", "darkcorners", "darkcorners.n68"), file);
             var program = File.ReadAllBytes(file);
             _bss = 0x100000 + BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(2)) + BinaryPrimitives.ReadUInt32BigEndian(program.AsSpan(6));
             M.LoadRom(SystemRom.Load());
@@ -39,6 +59,17 @@ public class DarkCornersTests
 
         public void Frames(int n) { for (var i = 0; i < n; i++) M.RunFrame(); }
         public void Tap(int key) { M.Input.KeyDown(key); Frames(2); M.Input.KeyUp(key); Frames(3); }
+        // Space on the title, and on until the game is played (its floors drawn, soon enough)
+        public void Start()
+        {
+            SetL(At("play_t"), 0);
+            Tap(0x2C);
+            var n = 0;
+            while (L(At("play_t")) == 0 && n < 100) { Frames(1); n++; }
+            Assert.InRange(n, 0, 6);
+            Frames(2);
+        }
+
         public int S(uint at) => (short)M.Bus.Read16(_bss + at);
         public int L(uint at) => (int)M.Bus.Read32(_bss + at);
         public void SetS(uint at, int v) => M.Bus.Write16(_bss + at, (ushort)v);
@@ -50,6 +81,15 @@ public class DarkCornersTests
             SetL(Px, ((PadX + col) * Cell + Cell / 2) * 256);
             SetL(Py, ((PadY + row) * Cell + Cell / 2) * 256);
             SetS(Pdir, dir);
+        }
+
+        // onto the stairs in a cell of the map, from the cell above it, and off them on the next floor
+        public void Stairs(int col, int row)
+        {
+            Put(col, row - 1, 0);
+            Frames(3);
+            Put(col, row, 0);
+            Frames(45);
         }
 
         // the screen's pixel's palette index, in the bitmap shown
@@ -67,7 +107,7 @@ public class DarkCornersTests
     {
         using var g = new Game();
         Assert.Equal(0, g.S(State));                                // the title
-        g.Tap(0x2C);
+        g.Start();
         Assert.Equal(Play, g.S(State));
         var x0 = g.L(Px);
         var f0 = g.L(Frame);
@@ -99,7 +139,7 @@ public class DarkCornersTests
     public void A_creature_comes_for_you_in_the_dark_and_stands_still_in_your_light()
     {
         using var g = new Game();
-        g.Tap(0x2C);
+        g.Start();
         int Cx() => g.L(Creatures) / 256;                           // the first creature: the study's (16, 3)
         Assert.Equal((PadX + 16) * Cell + Cell / 2, Cx());
         g.Put(19, 3, 0);                                            // three cells right of it, the torch away from it
@@ -119,18 +159,25 @@ public class DarkCornersTests
     public void A_battery_fills_the_torch_and_the_way_out_opens_only_with_the_key()
     {
         using var g = new Game();
-        g.Tap(0x2C);
+        g.Start();
         g.SetS(Battery, 300);
         g.Put(27, 3, 0);                                            // on the kitchen's battery
         g.Frames(3);
         Assert.InRange(g.S(Battery), 795, 800);
-        g.Put(37, 2, 0);                                            // the hatch in the cellar, no key
+        g.Stairs(37, 23);                                           // the key: upstairs, in the nursery
+        g.Put(25, 4, 0);
+        g.Frames(3);
+        Assert.Equal(1, g.S(HasKey));
+        g.SetS(HasKey, 0);
+        g.Stairs(37, 23);
+        g.Stairs(37, 2);
+        g.Put(3, 22, 0);                                            // the hatch in the cellar, no key
         g.Frames(10);
         Assert.Equal(Play, g.S(State));
         g.SetS(HasKey, 1);
-        g.Put(36, 2, 0);
+        g.Put(4, 22, 0);
         g.Frames(3);
-        g.Put(37, 2, 0);                                            // with it: out
+        g.Put(3, 22, 0);                                            // with it: out
         g.Frames(10);
         Assert.Equal(Out, g.S(State));
     }
@@ -139,7 +186,7 @@ public class DarkCornersTests
     public void A_controllers_left_stick_walks_any_way_as_far_as_it_is_pushed_and_the_right_aims_the_torch_where_it_stays()
     {
         using var g = new Game();
-        g.Tap(0x2C);
+        g.Start();
         g.Put(31, 18, 0);
         g.Frames(2);
         var x0 = g.L(Px);
@@ -172,7 +219,7 @@ public class DarkCornersTests
     public void A_door_opens_as_you_walk_into_it_and_E_facing_it_shuts_it()
     {
         using var g = new Game();
-        g.Tap(0x2C);
+        g.Start();
         const int door = (PadY + 22) * 64 + PadX + 23;              // the hall's door to the store room
         int Door() => g.M.Bus.Read8(g.Bss + Grid + door);
         Assert.Equal(0x82, Door());                                  // shut: a wall of a door's kind
@@ -193,7 +240,7 @@ public class DarkCornersTests
     public void The_lights_edges_are_soft_its_cells_dithered_between_their_corners()
     {
         using var g = new Game();
-        g.Tap(0x2C);
+        g.Start();
         g.Put(31, 18, 32768);
         g.Frames(4);
         var mixed = 0;                                               // 4 × 4 cells of the screen with pixels of two
@@ -213,12 +260,14 @@ public class DarkCornersTests
     public void Two_shots_kill_a_creature_in_the_line_of_the_torch_and_boxes_of_bullets_lie_about()
     {
         using var g = new Game();
-        g.Tap(0x2C);
+        g.Start();
         Assert.Equal(6, g.S(Ammo));
         g.Put(19, 3, 32768);                                         // the study's creature three cells to your left,
-        g.Frames(2);                                                 // the torch on it (it stands)
-        int Hp() => g.S(Creatures + 22);
-        int On() => g.S(Creatures + 10);
+        g.SetL(Creatures, ((PadX + 16) * Cell + Cell / 2) * 256);
+        g.SetL(Creatures + 4, ((PadY + 3) * Cell + Cell / 2) * 256);
+        g.Frames(30);                                                // the torch on it (it stands)
+        int Hp() => g.S(Creatures + CrHp);
+        int On() => g.S(Creatures + CrOn);
         Assert.Equal(2, Hp());
         g.Tap(0x2C);                                                 // a shot
         Assert.Equal(5, g.S(Ammo));
@@ -259,9 +308,153 @@ public class DarkCornersTests
         Assert.Equal(0x44434F31u, BinaryPrimitives.ReadUInt32BigEndian(kept));   // "DCO1"
         Assert.Equal([2, 1, 1, 1, 0, 0, 2, 1, 1, 3, 1, 1, 0], kept[4..17]);
         Assert.Equal(0, g.S(State));                                 // the title again
-        g.Tap(0x2C);
+        g.Start();
         Assert.Equal(1, g.S(Health));                                // one life
         g.Frames(600);
         Assert.Equal(1000, g.S(Battery));                            // and the battery as full as it was
+    }
+
+    [Fact]
+    public void Stairs_lead_to_the_same_place_a_floor_up_or_down_and_each_floor_is_as_you_left_it()
+    {
+        using var g = new Game();
+        g.Start();
+        Assert.Equal(1, g.S(FloorNo));                               // the ground floor
+        const int door = (PadY + 22) * 64 + PadX + 23;
+        g.Put(24, 22, 32768);                                        // the store room's door opened
+        g.Frames(2);
+        g.Tap(0x08);
+        Assert.Equal(9, g.M.Bus.Read8(g.Bss + Grid + (uint)door));
+        g.SetS(Creatures + CrOn, 0);                                 // the study's creature dead
+        g.Put(35, 23, 0);                                            // walking onto the stairs up
+        g.Frames(2);
+        g.M.Input.KeyDown(0x4F);
+        g.Frames(30);
+        Assert.Equal(1, g.S(FloorNo));                               // on them, the dark closing
+        g.M.Input.KeyUp(0x4F);
+        g.Frames(40);
+        Assert.Equal(2, g.S(FloorNo));                               // upstairs, at the same place …
+        Assert.Equal(PadX + 37, g.L(Px) / 256 / Cell);
+        Assert.Equal(PadY + 23, g.L(Py) / 256 / Cell);
+        g.Frames(60);
+        Assert.Equal(2, g.S(FloorNo));                               // … and standing on them you stay there
+        Assert.NotEqual(9, g.M.Bus.Read8(g.Bss + Grid + (uint)door));
+        Assert.Equal(1, g.S(Creatures + CrOn));                      // (its own creatures)
+        g.Stairs(37, 23);                                            // off them and on again: down
+        Assert.Equal(1, g.S(FloorNo));
+        Assert.Equal(9, g.M.Bus.Read8(g.Bss + Grid + (uint)door));   // the door open, the creature dead yet
+        Assert.Equal(0, g.S(Creatures + CrOn));
+        g.Stairs(37, 2);                                             // the porch's: to the cellar
+        Assert.Equal(0, g.S(FloorNo));
+    }
+
+    [Fact]
+    public void Every_floor_keeps_up_sixty_frames_a_second_where_there_are_most_walls()
+    {
+        using var g = new Game();
+        g.Start();
+        void KeepsUp(int col, int row)
+        {
+            g.Put(col, row, 0);
+            g.Frames(3);
+            g.SetS(Health, 3);
+            var f = g.L(Frame);
+            g.Frames(30);
+            Assert.True(g.L(Frame) - f >= 29, $"floor {g.S(FloorNo)}, {col},{row}: {g.L(Frame) - f} of 30");
+        }
+        KeepsUp(29, 5);
+        KeepsUp(31, 15);
+        g.Stairs(37, 23);
+        KeepsUp(3, 19);
+        KeepsUp(5, 13);
+        g.Stairs(37, 23);
+        g.Stairs(37, 2);
+        KeepsUp(21, 5);                                              // between the wine cellar's racks
+        KeepsUp(27, 5);
+    }
+
+    [Fact]
+    public void The_listener_in_the_cellar_does_not_mind_the_light_but_comes_to_what_it_hears_and_not_to_one_who_creeps()
+    {
+        using var g = new Game();
+        g.Start();
+        g.Stairs(37, 2);
+        var at = Enumerable.Range(0, 8).Select(i => Creatures + (uint)i * CrSize).Single(c => g.S(c + CrKind) == 1);
+        Assert.Equal(4, g.S(at + CrHp));                             // twice as many shots
+        void Place(int col, int row)
+        {
+            g.SetL(at, ((PadX + col) * Cell + Cell / 2) * 256);
+            g.SetL(at + 4, ((PadY + row) * Cell + Cell / 2) * 256);
+            g.SetS(at + CrHeard, 0);
+        }
+        int Col() => g.L(at) / 256 - PadX * Cell;
+        Place(26, 18);                                               // the vault: it to the right, you to the left
+        g.Put(16, 18, 32768);
+        g.Frames(2);
+        g.M.Input.KeyDown(0xE1);                                     // creeping (Shift) towards it: not a sound
+        g.M.Input.KeyDown(0x4F);
+        g.Frames(60);
+        g.M.Input.KeyUp(0xE1);
+        Assert.Equal(0, g.S(at + CrHeard));
+        g.M.Input.KeyUp(0x4F);
+        g.M.Input.SetPad(0, true, leftX: 10000);                     // so with the stick pushed a little
+        g.Frames(40);
+        Assert.Equal(0, g.S(at + CrHeard));
+        g.M.Input.SetPad(0, true);
+        Place(22, 18);
+        g.Put(18, 18, 0);                                            // the torch on it, walking away: it hears, and comes
+        g.M.Input.KeyDown(0x50);
+        g.Frames(20);
+        g.M.Input.KeyUp(0x50);
+        Assert.True(g.S(at + CrHeard) > 0, "it heard you");
+        var x = Col();
+        g.Put(18, 18, 0);
+        g.Frames(20);
+        Assert.True(Col() < x - 10, $"in the light too: from {x} to {Col()}");
+        Place(27, 5);                                                // a shot: heard far off, behind walls and doors
+        g.Put(20, 18, 0);
+        g.Frames(40);
+        Assert.Equal(0, g.S(at + CrHeard));
+        const uint wine = (PadY + 10) * 64 + PadX + 22;              // (the wine cellar's door open)
+        g.M.Bus.Write8(g.Bss + Grid + wine, 9);
+        g.Tap(0x2C);
+        Assert.True(g.S(at + CrHeard) > 0, "it heard the shot");
+    }
+
+    [Fact]
+    public void A_creatures_steps_are_heard_from_the_side_it_is_on()
+    {
+        using var g = new Game();
+        foreach (var still in new[] { "OPT_HEART", "OPT_HUM" })       // (only them)
+            g.M.Bus.Write8(g.Bss + At("opts") + (uint)Symbols[still], 0);
+        g.Start();
+        for (var i = 0u; i < 8; i++) g.SetS(Creatures + i * CrSize + CrOn, 0);
+        (double Left, double Right) Heard(int from)
+        {
+            g.Put(15, 3, 0);                                         // the study; the torch off, so it comes
+            g.SetS(TorchOn, 0);
+            g.SetS(Creatures + CrOn, 1);
+            g.SetS(Creatures + (uint)Symbols["CR_SEEN"], 1);         // (it has screamed)
+            g.SetL(Creatures, ((PadX + from) * Cell + Cell / 2) * 256);
+            g.SetL(Creatures + 4, ((PadY + 3) * Cell + Cell / 2) * 256);
+            double left = 0, right = 0;
+            for (var i = 0; i < 20; i++)
+            {
+                g.Frames(1);
+                var samples = g.M.Audio.FrameSamples;
+                for (var k = 0; k + 1 < samples.Length; k += 2) { left += Math.Abs(samples[k]); right += Math.Abs(samples[k + 1]); }
+            }
+            return (left, right);
+        }
+        g.Frames(400);
+        double quiet = 0;
+        foreach (var x in g.M.Audio.FrameSamples) quiet = Math.Max(quiet, Math.Abs(x));
+        Assert.True(quiet < 0.001, $"quiet before: {quiet}");
+        var (l, r) = Heard(18);
+        Assert.True(r > 0.1 && r > l * 1.2, $"to your right: {l:F2} left, {r:F2} right");
+        g.SetS(Creatures + CrOn, 0);
+        g.Frames(400);
+        (l, r) = Heard(12);
+        Assert.True(l > 0.1 && l > r * 1.2, $"to your left: {l:F2} left, {r:F2} right");
     }
 }

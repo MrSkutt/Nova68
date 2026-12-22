@@ -10,6 +10,8 @@ FT_BLOOD          equ     6
 FT_HATCH          equ     7
 FT_VOID           equ     8
 FT_DOORWAY        equ     9
+FT_UP             equ     10
+FT_DOWN           equ     11
 
 S_PLAYER          equ     0
 S_PLAYER_W        equ     16
@@ -20,16 +22,22 @@ S_CREATURE_0_H    equ     16
 S_CREATURE_1      equ     512
 S_CREATURE_1_W    equ     16
 S_CREATURE_1_H    equ     16
-S_BATTERY         equ     768
+S_LISTENER_0      equ     768
+S_LISTENER_0_W    equ     20
+S_LISTENER_0_H    equ     20
+S_LISTENER_1      equ     1168
+S_LISTENER_1_W    equ     20
+S_LISTENER_1_H    equ     20
+S_BATTERY         equ     1568
 S_BATTERY_W       equ     12
 S_BATTERY_H       equ     7
-S_KEY             equ     852
+S_KEY             equ     1652
 S_KEY_W           equ     12
 S_KEY_H           equ     7
-S_AMMO            equ     936
+S_AMMO            equ     1736
 S_AMMO_W          equ     12
 S_AMMO_H          equ     9
-S_AIM             equ     1044
+S_AIM             equ     1844
 S_AIM_W           equ     7
 S_AIM_H           equ     7
 
@@ -78,6 +86,8 @@ C_CR1             equ     39
 C_EYE             equ     40
 C_EYE2            equ     41
 C_TEETH           equ     42
+C_PALE            equ     31
+C_PALE2           equ     63
 C_BAT             equ     43
 C_BATCAP          equ     44
 C_BATDARK         equ     45
