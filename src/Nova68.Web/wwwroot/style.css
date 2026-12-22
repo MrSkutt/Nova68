@@ -214,7 +214,7 @@ a { color: var(--accent); }
   font: 600 18px/40px system-ui, sans-serif; text-align: center; cursor: pointer;
 }
 
-#crt-panel, #drive-panel {
+#crt-panel, #drive-panel, #pads-panel {
   margin-top: 8px;
   padding: 8px 16px;
   background: var(--panel);
@@ -222,8 +222,8 @@ a { color: var(--accent); }
   border-radius: 6px;
   color: var(--dim);
 }
-#crt-panel summary, #drive-panel summary { cursor: pointer; color: var(--text); }
-#crt-panel p, #drive-panel p { margin: 8px 0; }
+#crt-panel summary, #drive-panel summary, #pads-panel summary { cursor: pointer; color: var(--text); }
+#crt-panel p, #drive-panel p, #pads-panel p { margin: 8px 0; }
 #crt-sliders {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr) 3em;
@@ -238,3 +238,5 @@ a { color: var(--accent); }
   font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 3px 10px;
 }
 .crt-line code { color: var(--text); font-size: 13px; }
+
+#pads-list { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; color: var(--text); }

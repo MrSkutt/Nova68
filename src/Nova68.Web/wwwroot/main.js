@@ -6,7 +6,7 @@ import { dotnet } from './_framework/dotnet.js';
 import { CrtView, LOOKS } from './crt.js';
 import { drawMonitor, MONITORS } from './monitor.js';
 import { openDrive, keep, forget, retry, clearDrive, keepState, readState } from './drive.js';
-import { readPads } from './pads.js';
+import { readPads, describePads } from './pads.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('screen');
@@ -679,6 +679,20 @@ for (const view of [canvas, tube]) {
 const pollPads = () => readPads(navigator.getGamepads?.(), nova.Pad, (place, pad) =>
   say(`Controller ${place + 1}: ${pad.id.replace(/\s*\(.*$/, '') || 'a controller'}`
     + (pad.mapping === 'standard' ? '' : ' (this browser does not know its layout: some buttons may be elsewhere)')));
+
+// What the browser shows of them, while its panel is open: a controller that does nothing in a game is either not
+// there, and then it is the browser that does not see it, or its buttons are
+const padsPanel = $('pads-panel');
+function showPads() {
+  if (!padsPanel.open) return;
+  let lines;
+  try { lines = navigator.getGamepads ? describePads(navigator.getGamepads()) : ['This browser has no support for controllers.']; }
+  catch (e) { lines = [`The browser gives no controllers: ${e.message ?? e}`]; }
+  const text = lines.length ? lines.join('\n') : 'The browser shows no controller. Press a button on it, with this page in front.';
+  if ($('pads-list').textContent !== text) $('pads-list').textContent = text;
+  setTimeout(showPads, 100);
+}
+padsPanel.addEventListener('toggle', showPads);
 
 // ── The buttons ──
 

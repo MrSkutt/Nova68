@@ -39,3 +39,19 @@ export function readPads(list, give, found) {
     give(i, true, buttons, axis(0), axis(1), axis(2), axis(3), trigger(6), trigger(7));
   }
 }
+
+const names = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Back', 'Start', 'LS', 'RS', 'Up', 'Down', 'Left', 'Right', 'Guide'];
+
+/** What the browser shows of its controllers just now, a line each, for the page's panel: which it is to the machine,
+ * its name, the buttons held and where its sticks are. */
+export function describePads(list) {
+  return [...list ?? []].filter(p => p).map(p => {
+    const place = places.indexOf(key(p));
+    const known = p.mapping === 'standard';
+    const held = p.buttons.map((b, n) => down(b) ? (known && names[n]) || `button ${n}` : '').filter(b => b);
+    return `${place < 0 ? 'Not used yet (press a button on it)' : `Controller ${place + 1}`}: ${p.id || 'without a name'}`
+      + `${p.connected ? '' : ', not connected'}${known ? '' : ', a layout this browser does not know'}`
+      + `. The browser's number ${p.index}, ${p.buttons.length} buttons, ${p.axes.length} axes`
+      + `. Held: ${held.join(' ') || 'nothing'}. Sticks: ${p.axes.map(a => a.toFixed(1)).join(' ')}`;
+  });
+}
