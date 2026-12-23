@@ -7,8 +7,9 @@ A shoot 'em up, a Christmas card, and nothing lost. Updraft, a shooter in assemb
 ### Updraft, a shoot 'em up where right becomes up
 
 - `HD/examples/asm/updraft` (and *Apps → Demos* in NovaOS): you fly right through a mountain until the tunnel bends, and then you fly and shoot straight up a shaft, to a boss in the cave at its top. The second level, the deep ice, goes left, down, aslant, right, round in a circle and down across the tunnel you came through, to a boss that comes up out of the floor. Drones, hunters (from behind too) and cannons, four songs, a title behind which the camera flies the level, score, ships and a record.
+- Powers: the last drone of some lines is gold, and shot down it leaves a capsule to fly into: wide shots (three at a time), rapid fire, or a shield that takes one blow, the rock's too. One you have already becomes one you have not, and a lost ship takes them with it.
 - The camera flies along a path worked out beforehand: for each frame where the screen's middle is and which way is forwards. The ship, its shots and the enemies are kept by where they are along the path and across it, so they turn when it does. The code knows no right or up: a level is a record in a table, and its path a list of pieces in `make_assets.py`. The arrows are always the screen's.
-- A secret operator's menu, as Grand Slide's and Dark Corners' (← → ← → ↑ ↑ ↓ on the title), kept in `updraft.cfg`: the ships, your speed and fire rate, the enemies' speed, hits and shots, the bosses, invincible, where a game starts (the bend, the shaft, the bosses, the ice, its circle), a sound test.
+- A secret operator's menu, as Grand Slide's and Dark Corners' (← → ← → ↑ ↑ ↓ on the title), kept in `updraft.cfg`: the ships, your speed and fire rate, the powers on or off, the enemies' speed, hits and shots, the bosses, invincible, where a game starts (the bend, the shaft, the bosses, the ice, its circle), a sound test.
 
 ### Christmas, and a film of it
 

@@ -151,7 +151,7 @@ def mirrored(name, text):
     assert len({len(r) for r in full}) == 1, name
     sprites.append((name, len(full[0]), len(full), bytes(EN[c] for r in full for c in r)))
 EN = {'.': 0, 'd': 64, 'm': 65, 'l': 66, 'w': 67, 'r': 68, 'o': 69}
-mirrored('DRONE', """
+DRONE_ART = """
 ......dddd......
 ...d.dmmmmd.d...
 ..dmdmllllmdmd..
@@ -160,7 +160,8 @@ mirrored('DRONE', """
 .dmlldrrrrdllmd.
 .dmlwdroordlwmd.
 ddmlwdrwwrdlwmdd
-""")
+"""
+mirrored('DRONE', DRONE_ART)
 mirrored('HUNTER', """
 ......dddd..............
 .....dmmmmdd............
@@ -186,14 +187,18 @@ def ball(x, y):
     return 0 if r > 1 else 72 + min(3, int((1 - r) * 6))
 shape('BALL', 9, 9, ball)
 
+# The powers a drone can carry: it is in gold, the last of its line (see drop below)
+WIDE, RAPID, SHIELD = 1, 2, 3
+
 # --- The enemies: a row each, in the order they come ---
 # w: the camera's frame it comes, its kind, its place across the path (pixels), how far it
-# swings, frames until it shoots (0 = never), x, y and angle (the cannons', on the rock)
+# swings, frames until it shoots (0 = never), x, y and angle (the cannons', on the rock; a
+# drone's angle is the power it carries)
 DRONE, HUNTER, TURRET = 0, 1, 2
 COMES = 230                             # how far ahead of the screen's middle they come
 foes = []
-def wave(at, n, across, swing, shooter=-1):
-    for i in range(n): foes.append((at + i * 13, DRONE, across, swing, 45 if i == shooter else 0, 0, 0, 0))
+def wave(at, n, across, swing, shooter=-1, drop=0):
+    for i in range(n): foes.append((at + i * 13, DRONE, across, swing, 45 if i == shooter else 0, 0, 0, drop if i == n - 1 else 0))
 def hunter(at, across): foes.append((at, HUNTER, across, 0, 0, 0, 0, 0))
 def chaser(at, across): foes.append((at, HUNTER, across, 1, 0, 0, 0, 0))    # from behind, straight on
 def cannon(s, side):
@@ -205,20 +210,20 @@ def cannon(s, side):
     d -= 5
     foes.append((max(0, s - COMES), TURRET, 0, 0, 40, round(x + vx * d), round(y + vy * d), (a - side * 16384) & 65535))
 wave(60, 5, -25, 22)
-wave(170, 5, 25, 22, 2)
+wave(170, 5, 25, 22, 2, WIDE)
 cannon(395, -1); cannon(520, 1); cannon(645, -1); cannon(765, 1)
 hunter(330, -30); hunter(365, 30)
-wave(470, 6, 0, 45, 3)
+wave(470, 6, 0, 45, 3, SHIELD)
 hunter(600, 0)
 wave(700, 6, -20, 25, 2)                # these come round the bend
-wave(830, 6, 20, 30, 3)
+wave(830, 6, 20, 30, 3, RAPID)
 cannon(930, 1); cannon(1130, -1); cannon(1180, 1); cannon(1310, -1); cannon(1440, 1)
 hunter(1010, -40); hunter(1030, 40)
-wave(1100, 7, 0, 55, 3)
+wave(1100, 7, 0, 55, 3, WIDE)
 wave(1260, 5, -40, 20, 2); wave(1266, 5, 40, 20, 3)
 hunter(1390, 0); hunter(1420, -40); hunter(1450, 40)
 cannon(1580, -1); cannon(1690, 1); cannon(1830, -1); cannon(1840, 1)
-wave(1530, 8, 0, 55, 4)
+wave(1530, 8, 0, 55, 4, SHIELD)
 hunter(1650, -20); hunter(1665, 20)
 foes.sort()
 def write_foes(name):
@@ -325,22 +330,22 @@ tiles, cells, _ = cut(back, 128)
 (OUT / 'far_tiles2.bin').write_bytes(tiles); (OUT / 'far_map2.bin').write_bytes(cells)
 
 foes = []
-wave(60, 5, 25, 22); wave(160, 5, -25, 22, 2)                               # left
+wave(60, 5, 25, 22); wave(160, 5, -25, 22, 2, WIDE)                               # left
 hunter(230, 0); cannon(310, 1); cannon(425, -1)
 chaser(330, -50); chaser(350, 50)
 wave(360, 6, 0, 45, 3)                                                      # round the corner and down
-hunter(500, 30); wave(560, 6, 20, 30, 2); cannon(660, 1); cannon(770, 1); cannon(845, -1)
+hunter(500, 30); wave(560, 6, 20, 30, 2, SHIELD); cannon(660, 1); cannon(770, 1); cannon(845, -1)
 hunter(690, -30); hunter(715, 30)
 wave(790, 7, 0, 50, 3)                                                      # aslant
 cannon(1010, 1); cannon(1115, -1); cannon(1195, 1)
-hunter(960, 0); wave(1010, 6, -25, 25, 2); wave(1130, 6, 25, 25, 3)
+hunter(960, 0); wave(1010, 6, -25, 25, 2, RAPID); wave(1130, 6, 25, 25, 3)
 chaser(1250, -50); chaser(1265, 50); cannon(1400, 1); cannon(1480, 1)       # right
-wave(1290, 8, 0, 55, 4); hunter(1450, -40); hunter(1470, 40)
+wave(1290, 8, 0, 55, 4, WIDE); hunter(1450, -40); hunter(1470, 40)
 chaser(1500, -50); chaser(1520, 50)              # (never in the middle: that is where you are)
 wave(1600, 7, 0, 45, 3); cannon(1905, 1); cannon(2050, 1); cannon(2210, 1); cannon(2370, 1)     # round
-wave(1760, 6, -20, 25, 2); hunter(1870, 30); wave(1920, 6, 30, 25, 3); hunter(2030, -20); hunter(2050, 40)
-wave(2090, 7, 0, 50, 3); hunter(2230, 0); wave(2270, 8, 10, 55, 4); hunter(2400, -20); hunter(2420, 30)
-wave(2500, 8, 0, 55, 4); chaser(2620, -55); chaser(2640, 55); hunter(2700, 0)                   # down across
+wave(1760, 6, -20, 25, 2, SHIELD); hunter(1870, 30); wave(1920, 6, 30, 25, 3); hunter(2030, -20); hunter(2050, 40)
+wave(2090, 7, 0, 50, 3, RAPID); hunter(2230, 0); wave(2270, 8, 10, 55, 4); hunter(2400, -20); hunter(2420, 30)
+wave(2500, 8, 0, 55, 4, SHIELD); chaser(2620, -55); chaser(2640, 55); hunter(2700, 0)                   # down across
 cannon(2885, 1); cannon(2960, -1); wave(2730, 7, 0, 50, 3)
 write_foes('enemies2.bin')
 n_foes2 = len(foes)
@@ -389,6 +394,27 @@ def core(px, py, shut):
 sprites.append(('CORE', 30, 30, bytes(core(x, y, False) for y in range(30) for x in range(30))))
 sprites.append(('SHUT', 30, 30, bytes(core(x, y, True) for y in range(30) for x in range(30))))
 sprites.append(('HULL2', 64, 56, bytes(hull(x, y, HULL2) for y in range(56) for x in range(64))))
+
+rom = re.findall(r'dc\.b\s+(\S+)', (OUT.parents[3] / 'rom/font8x8.s').read_text())
+EN = {'.': 0, 'd': 56, 'm': 57, 'l': 58, 'w': 59, 'r': 64, 'o': 67}
+mirrored('CARRIER', DRONE_ART)
+def capsule(ch, colour):
+    bits = [int(b[1:], 16) for b in rom[ord(ch)].split(',')]
+    def f(px, py):
+        r = math.hypot(px + .5 - 9, py + .5 - 9)
+        if r > 9: return 0
+        if r > 8: return 48
+        if r > 6.6: return 51 if py < 6 else colour
+        return colour + 2 if 5 <= px < 13 and 5 <= py < 13 and bits[py - 5] >> (12 - px) & 1 else 48
+    return bytes(f(x, y) for y in range(18) for x in range(18))
+for name, ch, colour in (('WIDE', 'W', 60), ('RAPID', 'R', 56), ('SHLD', 'S', 72)): sprites.append((name, 18, 18, capsule(ch, colour)))
+def bubble(px, py):                      # round the ship: thin, and only every other pixel inside
+    x, y = px + .5 - 23, py + .5 - 23
+    r = math.hypot(x, y)
+    if r > 23 or r < 19: return 0
+    if r > 21.5: return 62 if x + y < 0 else 61
+    return 60 if (px + py) % 2 else 0
+sprites.append(('BUBBLE', 46, 46, bytes(bubble(x, y) for y in range(46) for x in range(46))))
 
 blob, equs = b'', []
 for name, w, h, data in sprites:

@@ -21,6 +21,10 @@
 ; Tile layer 0 is the rock, and a pixel of it is a pixel that stops you; tile layer 1 is
 ; the mountain far behind, at half the speed.
 ;
+; The last drone of some lines is gold and carries a power: shot down it leaves a capsule for
+; you to fly into. W: three shots at a time; R: they come faster; S: a shield that takes one
+; blow. One you have already becomes one you have not. A lost ship takes them with it.
+;
 ; You have three ships, and one more for every 10,000 points (as the game comes).
 ;
 ; The arrow keys (or a controller) fly, Space or Z (A) shoots, Esc goes back to the title
@@ -46,7 +50,8 @@ EDGE_Y          equ     ((SH/2)-16)*64
 START           equ     -80*64                  ; behind the middle, where a ship starts
 LEAN            equ     1100                    ; how far it leans to the side (65536 a turn)
 
-SHOTS           equ     16
+SHOTS           equ     24
+WIDE_ANGLE      equ     1500                    ; between a wide shot's three, 65536 a turn
 SHOT_SPEED      equ     7                       ; pixels a frame, on top of the camera's
 RELOAD          equ     8                       ; frames between shots
 SPARKS          equ     96
@@ -60,6 +65,12 @@ TEXTS           equ     64                      ; letters on the screen at most
 ICONS           equ     (MOST_LIVES-1)
 ENEMIES         equ     24
 BALLS           equ     32                      ; the enemies' shots
+POWERS          equ     4                       ; capsules at once
+POWER_LIFE      equ     720                     ; frames until a capsule is gone
+POWER_NEAR      equ     24                      ; pixels
+POWER_POINTS    equ     200
+SHIELD_TIME     equ     60                      ; frames nothing hurts when it has taken a blow
+WORDS_TIME      equ     75                      ; frames the power's name is shown
 DEAD_TIME       equ     60                      ; frames until the next ship
 SAFE_TIME       equ     120                     ; frames it cannot be hurt
 FADE            equ     32                      ; frames to and from black
@@ -74,7 +85,14 @@ SPR_BALL        equ     (SPR_ENEMY+ENEMIES)
 SPR_SPARK       equ     (SPR_BALL+BALLS)
 SPR_ICON        equ     (SPR_SPARK+SPARKS)
 SPR_TEXT        equ     (SPR_ICON+ICONS)
-SPR_LOGO        equ     (SPR_TEXT+TEXTS)
+SPR_LOGO        equ     (SPR_TEXT+TEXTS)        ; the title's; in a game they are …
+SPR_POWER       equ     SPR_LOGO                ; … the capsules …
+SPR_BUBBLE      equ     (SPR_POWER+POWERS)      ; … and the shield
+
+; The powers
+WIDE            equ     1
+RAPID           equ     2
+SHIELD          equ     3
 
 ; The enemies
 DRONE           equ     0
@@ -133,6 +151,7 @@ OPT_FAN         equ     11                      ; the balls in its fan: 3 + 2n
 OPT_START       equ     12                      ; where a game starts, see starts
 OPT_MUSIC       equ     13                      ; 1: heard
 OPT_SOUND       equ     14                      ; the sound test's
+OPT_NOPOWER     equ     15                      ; 1: no powers (0 in a file from before them)
 OPTS            equ     16
 OPTS_MAGIC      equ     $55444F31               ; "UDO1"
 
@@ -144,7 +163,8 @@ SFX_CRASH       equ     3
 SFX_BALL        equ     4
 SFX_READY       equ     5
 SFX_VOICE       equ     24                      ; the first of their voices
-SFX_VOICES      equ     6
+SFX_POWER       equ     6
+SFX_VOICES      equ     7
 
 ; A shot, a ball or a spark is that; an enemy is this
 E_HP            equ     0                       ; W  hits left, 0 = free
@@ -159,6 +179,7 @@ E_PHASE         equ     22                      ; W
 E_FIRE          equ     24                      ; W  frames until it shoots, 0 = never
 E_FLASH         equ     26                      ; W  frames it shows that it was hit
 E_ANGLE         equ     28                      ; W
+E_DROP          equ     30                      ; W  the power it carries, 0 = none
 E_SIZE          equ     32
 
 ; A row of enemies.bin
@@ -219,6 +240,7 @@ start:  lea     VID,a6
 
 ; The title: the game with no ship, and its texts in place of the points
 titles: move.w  #1,title
+        bsr     no_powers
         clr.w   level
         clr.w   title_time
         move.w  #OVER_TIME,over                 ; the button starts a game
@@ -241,6 +263,7 @@ new_game:
         lea     VID_SPRITE_SIZE(a0),a0
         dbf     d0,.letter
         clr.l   score
+        bsr     no_powers
         bsr     tune
         move.l  v_bonus,next_bonus
         moveq   #0,d0
@@ -302,6 +325,7 @@ loop:   rom     ROM_WAITVBL
         bsr     boss_hull
         bsr     move_balls
         bsr     move_sparks
+        bsr     move_powers
         bsr     update_sfx
         bsr     show_score
         bsr     esc_pressed
@@ -646,15 +670,15 @@ ship:   tst.w   dead
         bne     crash
         dbf     d7,.corner
 
-.show:  lea     VID+VID_SPRITE+(SPR_SHIP*VID_SPRITE_SIZE),a0
-        move.w  safe,d0                         ; flashing while it cannot be hurt
-        and.w   #4,d0
-        bne.s   .hide
-        moveq   #0,d3
+.show:  moveq   #0,d3
         moveq   #0,d4
         bsr     ship_point
         move.l  d0,ship_lx
         move.l  d1,ship_ly
+        move.w  safe,d2                         ; flashing while it cannot be hurt
+        and.w   #4,d2
+        bne.s   .hide
+        lea     VID+VID_SPRITE+(SPR_SHIP*VID_SPRITE_SIZE),a0
         move.w  ship_angle,d2
         lea     look_ship,a1
         bsr     put
@@ -733,7 +757,21 @@ solid:  move.l  d0,d2
 .rock:  moveq   #1,d2
         rts
 
-crash:  move.w  #DEAD_TIME,dead
+crash:  tst.w   shield
+        beq.s   .real
+        clr.w   shield                          ; it takes the blow
+        move.w  #SHIELD_TIME,safe
+        moveq   #SFX_BOOM,d0
+        move.w  ship_x,d1
+        asr.w   #6,d1
+        bsr     sfx
+        moveq   #0,d3
+        moveq   #0,d4
+        bsr     ship_point
+        moveq   #16-1,d7
+        bra     burst
+.real:  bsr     no_powers
+        move.w  #DEAD_TIME,dead
         subq.w  #1,lives
         bne.s   .more
         move.w  #1,over
@@ -788,31 +826,46 @@ shoot:  tst.w   reload
         beq.s   .none
         tst.w   dead
         bne.s   .none
-        lea     shots,a3
+        move.w  v_reload,d0
+        tst.w   rapid
+        beq.s   .slower
+        mulu.w  #5,d0                           ; five eighths of the time
+        lsr.w   #3,d0
+.slower: move.w d0,reload
+        moveq   #SFX_SHOT,d0
+        move.w  ship_x,d1
+        asr.w   #6,d1
+        bsr     sfx
+        move.w  heading,d6                      ; the way the tunnel goes, however it leans
+        bsr.s   .one
+        tst.w   wide
+        beq.s   .none
+        move.w  heading,d6
+        add.w   #WIDE_ANGLE,d6
+        bsr.s   .one
+        move.w  heading,d6
+        sub.w   #WIDE_ANGLE,d6
+.one:   lea     shots,a3                        ; one, the way D6
         moveq   #SHOTS-1,d7
 .find:  tst.w   O_LIFE(a3)
         beq.s   .found
         lea     O_SIZE(a3),a3
         dbf     d7,.find
 .none:  rts
-.found: move.w  v_reload,reload
-        moveq   #SFX_SHOT,d0
-        move.w  ship_x,d1
-        asr.w   #6,d1
-        bsr     sfx
-        move.w  #90,O_LIFE(a3)
+.found: move.w  #90,O_LIFE(a3)
+        move.w  d6,O_ANGLE(a3)
+        move.w  d6,-(sp)
         move.w  #18*64,d3                       ; from its nose
         moveq   #0,d4
         bsr     ship_point
         move.l  d0,O_X(a3)
         move.l  d1,O_Y(a3)
-        move.w  heading,O_ANGLE(a3)             ; the way the tunnel goes, however it leans
-        move.w  head_cos,d0
-        muls.w  #(SHOT_SPEED+1)*4,d0            ; 16384ths to 16.16 is times 4
-        move.l  d0,O_VX(a3)
-        move.w  head_sin,d0
-        muls.w  #(SHOT_SPEED+1)*4,d0
-        move.l  d0,O_VY(a3)
+        move.w  (sp)+,d0
+        bsr     sincos
+        muls.w  #(SHOT_SPEED+1)*4,d1            ; 16384ths to 16.16 is times 4
+        move.l  d1,O_VX(a3)
+        muls.w  #(SHOT_SPEED+1)*4,d2
+        move.l  d2,O_VY(a3)
         rts
 
 move_shots:
@@ -829,6 +882,18 @@ move_shots:
         bsr     half_step
         bsr     solid
         bne.s   .hit
+        move.l  d0,d2                           ; off the screen: free for the next
+        swap    d2
+        sub.w   mid_x+2,d2
+        add.w   #(SW/2)+24,d2
+        cmp.w   #SW+48,d2
+        bhs.s   .out
+        move.l  d1,d2
+        swap    d2
+        sub.w   mid_y+2,d2
+        add.w   #(SH/2)+24,d2
+        cmp.w   #SH+48,d2
+        bhs.s   .out
         move.w  O_ANGLE(a3),d2
         move.l  a4,a0
         lea     look_shot,a1
@@ -839,6 +904,8 @@ move_shots:
         moveq   #4-1,d7
         bsr     burst
         move.l  (sp)+,d7
+        bra.s   .gone
+.out:   clr.w   O_LIFE(a3)
 .gone:  clr.w   SPR_CTRL(a4)
 .next:  lea     O_SIZE(a3),a3
         lea     VID_SPRITE_SIZE(a4),a4
@@ -871,7 +938,7 @@ arrivals:
         beq.s   .found
         lea     E_SIZE(a3),a3
         dbf     d7,.find
-        bra.s   .next                           ; no room: it stays away
+        bra     .next                           ; no room: it stays away
 .found: move.w  F_KIND(a2),d0
         move.w  d0,E_KIND(a3)
         bsr     toughness
@@ -907,6 +974,12 @@ arrivals:
         swap    d0
         move.l  d0,E_Y(a3)
         move.w  F_ANGLE(a2),E_ANGLE(a3)
+        clr.w   E_DROP(a3)
+        tst.w   E_KIND(a3)                      ; a drone may carry a power
+        bne.s   .next
+        tst.b   opts+OPT_NOPOWER
+        bne.s   .next
+        move.w  F_ANGLE(a2),E_DROP(a3)
 .next:  lea     F_SIZE(a2),a2
         bra     .row
 .done:  move.l  a2,next_enemy
@@ -1007,7 +1080,10 @@ enemies:
         move.w  E_KIND(a3),d3
         lea     look_enemy,a1
         lea     (a1,d3.w*8),a1
-        move.l  a4,a0
+        tst.w   E_DROP(a3)
+        beq.s   .plain
+        lea     look_carrier,a1                 ; in gold
+.plain: move.l  a4,a0
         bsr     put
         clr.l   SPR_SCALEX(a4)
         clr.l   SPR_SCALEY(a4)
@@ -1096,7 +1172,10 @@ enemy_hit:
         moveq   #0,d0
         move.w  (a0,d1.w*2),d0
         bsr     points
-        moveq   #SFX_BOOM,d0
+        tst.w   E_DROP(a3)
+        beq.s   .empty
+        bsr     drop
+.empty: moveq   #SFX_BOOM,d0
         clr.w   SPR_CTRL(a4)
         moveq   #18-1,d7
 .lives: bsr     enemy_sfx
@@ -1201,6 +1280,121 @@ move_balls:
         lea     VID_SPRITE_SIZE(a4),a4
         dbf     d7,.ball
         rts
+
+; --- The powers --------------------------------------------------------------
+
+no_powers:
+        clr.w   wide
+        clr.w   rapid
+        clr.w   shield
+        clr.w   words_time
+        rts
+
+; Enemy A3 leaves a capsule: its own power, or one you have not. Changes D0-D2, A0, A1.
+drop:   move.w  E_DROP(a3),d0
+        lea     wide-2,a1                       ; (wide, rapid, shield: in the powers' order)
+        moveq   #3-1,d1
+.have:  tst.w   (a1,d0.w*2)
+        beq.s   .this
+        addq.w  #1,d0
+        cmp.w   #SHIELD,d0
+        bls.s   .on
+        moveq   #WIDE,d0
+.on:    dbf     d1,.have                        ; (all of them: points then)
+.this:  lea     powers,a0
+        moveq   #POWERS-1,d1
+.find:  tst.w   O_LIFE(a0)
+        beq.s   .found
+        lea     O_SIZE(a0),a0
+        dbf     d1,.find
+        rts
+.found: move.w  #POWER_LIFE,O_LIFE(a0)
+        move.w  d0,O_ANGLE(a0)                  ; (which it is)
+        move.l  E_X(a3),O_X(a0)
+        move.l  E_Y(a3),O_Y(a0)
+        rts
+
+; The capsules stay where they were left, afloat, and the tunnel brings them to you
+move_powers:
+        lea     powers,a3
+        lea     VID+VID_SPRITE+(SPR_POWER*VID_SPRITE_SIZE),a4
+        moveq   #POWERS-1,d7
+.power: tst.w   O_LIFE(a3)
+        beq     .gone
+        subq.w  #1,O_LIFE(a3)
+        beq     .gone
+        move.w  O_X(a3),d0                      ; left behind?
+        sub.w   mid_x+2,d0
+        add.w   #(SW/2)+40,d0
+        cmp.w   #SW+80,d0
+        bhs     .lost
+        move.w  O_Y(a3),d0
+        sub.w   mid_y+2,d0
+        add.w   #(SH/2)+40,d0
+        cmp.w   #SH+80,d0
+        bhs     .lost
+        tst.w   dead
+        bne.s   .show
+        move.w  O_X(a3),d0
+        sub.w   ship_lx,d0
+        add.w   #POWER_NEAR,d0
+        cmp.w   #2*POWER_NEAR,d0
+        bhs.s   .show
+        move.w  O_Y(a3),d0
+        sub.w   ship_ly,d0
+        add.w   #POWER_NEAR,d0
+        cmp.w   #2*POWER_NEAR,d0
+        bhs.s   .show
+        move.w  O_ANGLE(a3),d0                  ; yours
+        lea     wide-2,a0
+        move.w  #1,(a0,d0.w*2)
+        move.w  d0,words
+        move.w  #WORDS_TIME,words_time
+        move.l  #POWER_POINTS,d0
+        bsr     points
+        moveq   #SFX_POWER,d0
+        move.w  ship_x,d1
+        asr.w   #6,d1
+        bsr     sfx
+        bra.s   .lost
+.show:  cmp.w   #120,O_LIFE(a3)                 ; flashing before it goes
+        bhs.s   .steady
+        btst    #2,O_LIFE+1(a3)
+        bne.s   .off
+.steady: move.w clock,d0
+        mulu.w  #900,d0
+        bsr     sincos
+        muls.w  #3*4,d2                         ; 3 pixels up and down
+        move.l  O_X(a3),d0
+        move.l  O_Y(a3),d1
+        add.l   d2,d1
+        moveq   #0,d2
+        move.w  O_ANGLE(a3),d3
+        lea     look_power-8,a1
+        lea     (a1,d3.w*8),a1
+        move.l  a4,a0
+        bsr     put
+        bra.s   .next
+.lost:  clr.w   O_LIFE(a3)
+.gone:
+.off:   clr.w   SPR_CTRL(a4)
+.next:  lea     O_SIZE(a3),a3
+        lea     VID_SPRITE_SIZE(a4),a4
+        dbf     d7,.power
+
+        lea     VID+VID_SPRITE+(SPR_BUBBLE*VID_SPRITE_SIZE),a0  ; the shield round the ship
+        clr.w   SPR_CTRL(a0)
+        tst.w   shield
+        beq.s   .none
+        tst.w   dead
+        bne.s   .none
+        move.l  ship_lx,d0
+        move.l  ship_ly,d1
+        move.w  clock,d2
+        mulu.w  #400,d2
+        lea     look_bubble,a1
+        bsr     put
+.none:  rts
 
 ; --- Sparks ------------------------------------------------------------------
 
@@ -1311,6 +1505,7 @@ boss_comes:
         move.w  d0,E_FIRE(a3)
         clr.w   E_FLASH(a3)
         move.w  lv_turn,E_ANGLE(a3)
+        clr.w   E_DROP(a3)
         move.l  a3,(a2)+
         lea     E_SIZE(a3),a3
         dbf     d7,.part
@@ -1622,8 +1817,18 @@ show_score:
         lea     VID_SPRITE_SIZE(a0),a0
         dbf     d0,.icon
 
+        tst.w   words_time                      ; what you just took
+        beq.s   .noword
+        subq.w  #1,words_time
+        move.w  words,d0
+        lea     power_words-4,a0
+        move.l  (a0,d0.w*4),a0
+        move.w  #(SW-(10*8))/2,d1
+        move.w  #226,d2
+        bsr     print
+.noword:
         tst.w   over
-        bne.s   .lost
+        bne     .lost
         cmp.w   #B_GONE,boss
         beq.s   .clear
         move.w  at,d0                           ; the level's name, as it starts
@@ -1708,6 +1913,7 @@ show_title:
         move.l  d5,SPR_IMAGE(a0)
         move.w  #LOGO_W,SPR_W(a0)
         move.w  #LOGO_H,SPR_H(a0)
+        clr.w   SPR_ANGLE(a0)                   ; (the shield's sprite turns)
         move.l  d4,SPR_X(a0)
         move.l  d3,SPR_Y(a0)
         move.w  #SPR_ON|(3<<SPR_PRIO),SPR_CTRL(a0)
@@ -2132,7 +2338,7 @@ svc_text:
         moveq   #60,d3
         bsr     svc_print
         lea     txt_svc_keys,a0
-        move.w  #(27*40)+3,d1
+        move.w  #(28*40)+3,d1
         moveq   #1,d3
         bsr     svc_print
         lea     svc_items,a2
@@ -2395,7 +2601,7 @@ MK_NUMBER       equ     0
 MK_PERCENT      equ     1
 MK_NAMES        equ     2
 MK_ACTION       equ     3
-SVC_ITEMS       equ     18
+SVC_ITEMS       equ     19
 svc_items:
         dc.l    sl_0,0
         dc.w    OPT_LIVES,MK_NUMBER,6,1,1,4
@@ -2407,41 +2613,45 @@ svc_items:
         dc.w    OPT_SPEED,MK_PERCENT,9,70,10,7
         dc.l    sl_4,sn_rate
         dc.w    OPT_RATE,MK_NAMES,4,0,0,8
+        dc.l    sl_power,sn_offon
+        dc.w    OPT_NOPOWER,MK_NAMES,2,0,0,9
         dc.l    sl_5,0
-        dc.w    OPT_FOES,MK_PERCENT,7,50,25,10
+        dc.w    OPT_FOES,MK_PERCENT,7,50,25,11
         dc.l    sl_6,0
-        dc.w    OPT_HITS,MK_PERCENT,6,50,50,11
+        dc.w    OPT_HITS,MK_PERCENT,6,50,50,12
         dc.l    sl_7,sn_fire
-        dc.w    OPT_FIRE,MK_NAMES,5,0,0,12
+        dc.w    OPT_FIRE,MK_NAMES,5,0,0,13
         dc.l    sl_8,0
-        dc.w    OPT_BALLS,MK_PERCENT,7,50,25,13
+        dc.w    OPT_BALLS,MK_PERCENT,7,50,25,14
         dc.l    sl_9,0
-        dc.w    OPT_BOSSHITS,MK_PERCENT,6,50,50,15
+        dc.w    OPT_BOSSHITS,MK_PERCENT,6,50,50,16
         dc.l    sl_10,0
-        dc.w    OPT_BOSS,MK_PERCENT,7,50,25,16
+        dc.w    OPT_BOSS,MK_PERCENT,7,50,25,17
         dc.l    sl_11,0
-        dc.w    OPT_FAN,MK_NUMBER,5,3,2,17
+        dc.w    OPT_FAN,MK_NUMBER,5,3,2,18
         dc.l    sl_12,sn_start
-        dc.w    OPT_START,MK_NAMES,7,0,0,19
+        dc.w    OPT_START,MK_NAMES,7,0,0,20
         dc.l    sl_13,sn_onoff
-        dc.w    OPT_MUSIC,MK_NAMES,2,0,0,20
+        dc.w    OPT_MUSIC,MK_NAMES,2,0,0,21
         dc.l    sl_14,0
-        dc.w    OPT_SOUND,MK_NUMBER,6,0,1,21
+        dc.w    OPT_SOUND,MK_NUMBER,7,0,1,22
         dc.l    sl_15,svc_record
-        dc.w    -1,MK_ACTION,0,0,0,23
-        dc.l    sl_16,svc_factory
         dc.w    -1,MK_ACTION,0,0,0,24
-        dc.l    sl_17,0
+        dc.l    sl_16,svc_factory
         dc.w    -1,MK_ACTION,0,0,0,25
+        dc.l    sl_17,0
+        dc.w    -1,MK_ACTION,0,0,0,26
 
-svc_heights: dc.b   4,4,12,6,10,10,10,10,10,4,10,10,10,10,4,10,10,10,4,10,10,10,4,10,10,10,4,10,4,0
+svc_heights: dc.b   2,2,12,4,10,10,10,10,10,10,3,10,10,10,10,3,10,10,10,3,10,10,10,3,10,10,10,4,10,2,0
             even
 sn_bonus:   dc.l    sv_never,sv_5000,sv_10000,sv_20000
 sn_yesno:   dc.l    sv_no,sv_yes
 sn_onoff:   dc.l    sv_off,sv_on
+sn_offon:   dc.l    sv_on,sv_off
 sn_rate:    dc.l    sv_slow,sv_normal,sv_fast,sv_maniac
 sn_fire:    dc.l    sv_off,sv_low,sv_normal,sv_high,sv_maniac
 sn_start:   dc.l    sv_tunnel,sv_bend,sv_shaft,sv_boss,sv_ice,sv_loop,sv_iceboss
+sl_power:   dc.b    "POWERS",0
 sl_0:       dc.b    "SHIPS",0
 sl_1:       dc.b    "EXTRA SHIP EVERY",0
 sl_2:       dc.b    "INVINCIBLE",0
@@ -2488,6 +2698,17 @@ txt_none:   dc.b    0
 txt_done:   dc.b    "DONE",0
 cfg_name:   dc.b    "updraft.cfg",0
             even
+look_carrier: dc.l  sprites+CARRIER_AT
+            dc.w    CARRIER_W,CARRIER_H
+look_power: dc.l    sprites+WIDE_AT             ; in the powers' order
+            dc.w    WIDE_W,WIDE_H
+            dc.l    sprites+RAPID_AT
+            dc.w    RAPID_W,RAPID_H
+            dc.l    sprites+SHLD_AT
+            dc.w    SHLD_W,SHLD_H
+look_bubble: dc.l   sprites+BUBBLE_AT
+            dc.w    BUBBLE_W,BUBBLE_H
+power_words: dc.l   txt_wide,txt_rapid,txt_shield
 look_hull:  dc.l    sprites+HULL_AT
             dc.w    HULL_W,HULL_H
 look_hull2: dc.l    sprites+HULL2_AT
@@ -2495,6 +2716,9 @@ look_hull2: dc.l    sprites+HULL2_AT
 parts:      dc.w    POD,140,POD,177,SHUT,0      ; the boss's: what, frames until it shoots
 places:     dc.w    -POD_X,POD_Y,POD_X,POD_Y,0,CORE_Y
 
+txt_wide:   dc.b    "WIDE SHOTS",0             ; ten letters each
+txt_rapid:  dc.b    "RAPID FIRE",0
+txt_shield: dc.b    " SHIELD ON",0
 txt_high:   dc.b    "HI",0
 txt_line:   dc.b    "WHERE RIGHT BECOMES UP",0
 txt_start:  dc.b    "PRESS FIRE",0
@@ -2529,6 +2753,8 @@ effects:    dc.w    WAVE_PULSE,6                ; your shot: a short zap down
             dc.l    70<<16,-$14000,22<<16,160<<16,5000<<16,0,0
             dc.w    WAVE_SINE,24                ; a new ship: up
             dc.l    60<<16,$8000,24<<16,420<<16,12000<<16,0,0
+            dc.w    WAVE_PULSE,18               ; a power: up, brightly
+            dc.l    67<<16,$10000,16<<16,300<<16,9000<<16,0,0
 
 ; The points of the ship that must not touch rock, from its middle, flying right
 corners:    dc.w    14*64,0
@@ -2656,6 +2882,11 @@ lv_bossy:   ds.w    1
 lv_turn:    ds.w    1
 lv_bob:     ds.w    1
 lv_early:   ds.w    1
+wide:       ds.w    1                       ; the powers you have, in their order
+rapid:      ds.w    1
+shield:     ds.w    1
+words:      ds.w    1                       ; the one you just took, …
+words_time: ds.w    1                       ; … and frames its name is still shown
 svc_map:    ds.w    40*30
 svc_list:   ds.l    2*(SH+1)
 ending:     ds.w    1                       ; 0, or frames since it began to get dark
@@ -2670,4 +2901,5 @@ shots:      ds.b    SHOTS*O_SIZE
 sparks:     ds.b    SPARKS*O_SIZE
 balls:      ds.b    BALLS*O_SIZE
 enemy:      ds.b    ENEMIES*E_SIZE
+powers:     ds.b    POWERS*O_SIZE           ; O_ANGLE: which it is
 things_end:
