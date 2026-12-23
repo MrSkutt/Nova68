@@ -145,6 +145,56 @@ public class WickTests
     }
 
     [Fact]
+    public void On_the_third_floor_bats_want_the_strongest_light_a_bell_sends_them_home_and_planks_give()
+    {
+        const int Library = 1, Attic = 3, Loft = 4, X = 0, Y = 4, State = 30;
+        using var w = new Keep(play: false);
+        w.SetByte("opts", 2);
+        w.Press(0x2C); w.Frames(100);
+        Assert.Equal((2, Library), (w.Word("floor"), w.Word("room")));
+
+        double Bat(int bat, double x, double y) => Math.Sqrt(Math.Pow(w.Place("bats_at", bat * 38 + X) - x, 2) + Math.Pow(w.Place("bats_at", bat * 38 + Y) - y, 2));
+        Assert.Equal((0, 0), (w.Word("bats_at", State), w.Word("bats_at", 38 + State)));    // asleep, till he comes near
+        w.In(Library, 345, 180);
+        w.Frames(300);
+        Assert.Equal(1, w.Word("bats_at", 38 + State));
+        Assert.InRange(Bat(1, 345, 180), 0, 60);
+        Assert.InRange(w.Word("flame"), 100, 215);
+        w.Put(326, 312, 128);                                   // a brazier lit: they fly round that, and he is let be
+        w.Frames(60);
+        Assert.Equal(1, w.Burning);
+        w.Put(100, 200, 0);
+        w.Frames(200);
+        Assert.InRange(Bat(1, 352, 320), 0, 80);
+        var flame = w.Word("flame");
+        w.Frames(60);
+        Assert.True(w.Word("flame") >= flame);
+
+        w.In(Loft, 185, 140);                                   // the bell: a leap at its rope
+        w.Frames(200);
+        Assert.Equal(1, w.Word("bats_at", State));
+        w.Put(256, 236, 0);
+        w.Frames(5);
+        Assert.Equal(0, w.Word("bell_time"));                   // (out of reach from the floor)
+        w.Jump(256, 232);
+        Assert.NotEqual(0, w.Word("bell_time"));
+        w.Frames(150);
+        Assert.Equal((0, 0, 0), (w.Word("bats_at", State), w.Word("bats_at", 38 + State), w.Word("bats_at", 76 + State)));
+
+        w.SetWord("go_to", Attic); w.Frames(90);                // a loose plank carries him a little while, and is back later
+        w.Put(128, 256, 97);
+        w.Frames(20);
+        Assert.Equal(96, w.Place("wick_z"));
+        w.Frames(100);
+        Assert.InRange(w.Place("wick_z"), 0, 8);
+        w.Put(400, 400, 0);
+        w.Frames(400);
+        w.Put(128, 256, 97);
+        w.Frames(20);
+        Assert.Equal(96, w.Place("wick_z"));
+    }
+
+    [Fact]
     public void The_operators_code_opens_a_menu_whose_settings_are_kept()
     {
         using var w = new Keep(play: false);
@@ -218,8 +268,9 @@ public class WickTests
         public void Dispose() { _m.Dispose(); Directory.Delete(_dir, true); }
 
         private uint At(string name, int offset = 0) => 0x100000 + (uint)_symbols[name] + (uint)offset;
-        public int Word(string name) => (short)_m.Bus.Read16(At(name));
-        public double Place(string name) => (int)_m.Bus.Read32(At(name)) / 256.0;
+        public int Word(string name, int offset = 0) => (short)_m.Bus.Read16(At(name, offset));
+        public double Place(string name, int offset = 0) => (int)_m.Bus.Read32(At(name, offset)) / 256.0;
+        public void Put(int x, int y, int z) { Set("wick_x", x << 8); Set("wick_y", y << 8); Set("wick_z", z << 8); Set("speed_z", 0); }
         public string Folder => _dir;
         public byte[] Bytes(string name, int n) => [.. Enumerable.Range(0, n).Select(i => (byte)_m.Bus.Read8(At(name, i)))];
         public int Long(string name) => (int)_m.Bus.Read32(At(name));

@@ -25,6 +25,9 @@
 ; room it is, and the palette covers what lies under the surface, so a tide costs 34 colours a frame. Rafts and crates
 ; float on it, the flames are seen again in it, and Wick had better not fall in.
 ;
+; On the third, among books and under the roof, bats are drawn to the strongest light there is: his, till a brazier burns.
+; A bell sends them home, and the shades with them; loose planks bear him but a moment.
+;
 ; When all the braziers of a floor burn the keep is awake: its rooms turn warm, the song goes over into major, and a gate
 ; of stone sinks before the stairs to the next floor. The floors are a list (floor_list): another one is its rooms, how
 ; many braziers they have, where he starts and which room has the gate.
@@ -126,6 +129,7 @@ B_SIZE          equ     20
 BF_PUSH         equ     1
 BF_LIFT         equ     2
 BF_RAFT         equ     4
+BF_LOOSE        equ     8
 BOXES           equ     64
 
 ; A brazier
@@ -368,6 +372,8 @@ loop:   rom     ROM_WAITVBL
 .out:   bsr     dangers
 .both:  bsr     tide
         bsr     floats
+        bsr     planks
+        bsr     bell
         bsr     lifts
         bsr     gates
         bsr     place_wick
@@ -1268,6 +1274,7 @@ dangers:
         bsr     tend_flame
         bsr     drips
         bsr     draught
+        bsr     bats_fly
         bra     creep
 
 tend_flame:
@@ -1843,6 +1850,8 @@ add_danger:
         bhs     add_water
         cmp.w   #GATE_W,d0
         bhs     add_gate
+        cmp.w   #RUG,d0
+        bhs     add_attic
         lea     dripping,a2
         move.w  drips_n,d0
         move.w  d0,d1
@@ -2300,6 +2309,9 @@ enter_room:
         clr.w   things_n
         clr.w   braziers_n
         clr.w   small_n
+        clr.w   bats_n
+        clr.w   planks_n
+        clr.w   bell_on
         clr.w   water_on
         clr.w   rafts_n
         lea     flakes_at,a0                    ; (no snow of the last room's)
@@ -2336,7 +2348,10 @@ enter_room:
         btst    #4,style
         beq.s   .stones
         lea     floors_tiled,a1
-.stones:
+.stones: btst   #6,style
+        beq.s   .laid
+        lea     floors_boards,a1
+.laid:
         move.l  (a1,d0.w*4),a0
         move.w  d4,d0
         lsl.w   #6,d0
@@ -2359,7 +2374,10 @@ enter_room:
         btst    #5,style
         beq.s   .bricks
         lea     walls_r_pans,a1
-.bricks:
+.bricks: tst.b  style
+        bpl.s   .builtr
+        lea     walls_r_timber,a1
+.builtr:
         move.l  (a1,d0.w*4),a0
         cmp.w   #3,d4
         bne.s   .r
@@ -2379,7 +2397,10 @@ enter_room:
         btst    #5,style
         beq.s   .bricksl
         lea     walls_l_pans,a1
-.bricksl:
+.bricksl: tst.b style
+        bpl.s   .builtl
+        lea     walls_l_timber,a1
+.builtl:
         move.l  (a1,d0.w*4),a0
         cmp.w   #3,d4
         bne.s   .lft
@@ -2444,7 +2465,7 @@ enter_room:
 .thing: moveq   #0,d0
         move.b  (a4)+,d0
         cmp.b   #255,d0
-        beq.s   .built
+        beq     .built
         moveq   #0,d4                           ; where: halves of a cell
         moveq   #0,d5
         moveq   #0,d6
@@ -6372,6 +6393,555 @@ glints: tst.w   water_on
 .out:   movem.l (sp)+,d4-d7/a1-a3
         rts
 
+; --- The library and the attic: bats, a bell, loose planks -----------------------------------------------------
+
+; Bats sleep under the beams till his light comes near. They are drawn to it, and fan it with their wings; but the
+; strongest light is what draws them, so a brazier that burns has them all. A bell sends them home, and the shades too.
+BA_X            equ     0                       ; L  units, 24.8
+BA_Y            equ     4
+BA_Z            equ     8
+BA_VX           equ     12                      ; L  … a frame
+BA_VY           equ     16
+BA_VZ           equ     20
+BA_HX           equ     24                      ; W  where it sleeps
+BA_HY           equ     26
+BA_HZ           equ     28
+BA_STATE        equ     30                      ; W  0 sleeps, 1 flies, 2 flees home
+BA_T            equ     32                      ; W  so long it sleeps at least
+BA_OBJ          equ     34                      ; L
+BA_SIZE         equ     38
+BATS            equ     3
+BAT_WAKES       equ     150                     ; his flame so near
+BAT_FANS        equ     42
+BAT_SLEEPS      equ     (8*4)                   ; (in bats)
+
+bats_fly:
+        lea     bats_at,a2
+        move.w  bats_n,d7
+        bra     .next
+.one:   move.w  d7,-(sp)
+        move.l  BA_OBJ(a2),a1
+        move.w  BA_STATE(a2),d0
+        beq     .sleeps
+        ; where to: home, a brazier, his flame
+        moveq   #0,d6                           ; (1: at his flame)
+        cmp.w   #2,d0
+        beq     .home
+        lea     braziers,a0
+        moveq   #BRAZIERS-1,d5
+.fire:  cmp.w   #2,Z_LIT(a0)
+        bge.s   .lured
+        lea     Z_SIZE(a0),a0
+        dbf     d5,.fire
+        move.w  out,d0
+        or.w    away,d0
+        bne     .home
+        move.w  wick_x+1,d0
+        move.w  wick_y+1,d1
+        move.w  wick_z+1,d2
+        add.w   #FLAME_Z+8,d2
+        moveq   #26,d3
+        moveq   #1,d6
+        bra.s   .round
+.lured: move.w  Z_X(a0),d0
+        move.w  Z_Y(a0),d1
+        move.w  Z_Z(a0),d2
+        add.w   #26,d2
+        moveq   #48,d3
+.round: move.w  clock,d4                        ; round and round it, each at its own place
+        lsr.w   #1,d4
+        move.w  d7,d5
+        mulu.w  #21,d5
+        add.w   d5,d4
+        and.w   #63,d4
+        lea     sines,a0
+        move.b  (a0,d4.w),d5
+        ext.w   d5
+        muls.w  d3,d5
+        asr.w   #7,d5
+        add.w   d5,d1
+        move.w  d4,d5
+        add.w   d5,d5
+        and.w   #63,d5
+        move.b  (a0,d5.w),d5
+        ext.w   d5
+        asr.w   #4,d5
+        add.w   d5,d2
+        add.w   #16,d4
+        and.w   #63,d4
+        move.b  (a0,d4.w),d5
+        ext.w   d5
+        muls.w  d3,d5
+        asr.w   #7,d5
+        add.w   d5,d0
+        bra.s   .steers
+.home:  move.w  BA_HX(a2),d0
+        move.w  BA_HY(a2),d1
+        move.w  BA_HZ(a2),d2
+        cmp.w   #2,BA_STATE(a2)
+        bne.s   .steers
+        move.w  BA_X+1(a2),d3                   ; (there: asleep)
+        sub.w   d0,d3
+        bpl.s   .hx
+        neg.w   d3
+.hx:    move.w  BA_Y+1(a2),d4
+        sub.w   d1,d4
+        bpl.s   .hy
+        neg.w   d4
+.hy:    add.w   d4,d3
+        move.w  BA_Z+1(a2),d4
+        sub.w   d2,d4
+        bpl.s   .hz
+        neg.w   d4
+.hz:    add.w   d4,d3
+        cmp.w   #12,d3
+        bhs.s   .steers
+        bsr     bat_sleeps
+        bra     .done
+.steers: moveq  #0,d5                           ; how fast it can be
+        move.b  opts+OPT_SHADES,d5
+        lea     shade_speeds,a0
+        move.w  (a0,d5.w*2),d5
+        mulu.w  #7,d5
+        lea     (a2),a3
+        bsr     .axis
+        move.w  d1,d0
+        lea     BA_Y(a2),a3
+        bsr     .axis
+        move.w  d2,d0
+        lea     BA_Z(a2),a3
+        bsr     .axis
+        cmp.w   #24,BA_Z+1(a2)                  ; over what stands in its way
+        bge.s   .high
+        move.l  #(24<<8),BA_Z(a2)
+.high:  move.w  BA_X+1(a2),d0
+        move.w  BA_Y+1(a2),d1
+        move.w  BA_Z+1(a2),d2
+        sub.w   #10,d2
+        cmp.w   #8,d0
+        blt.s   .free
+        cmp.w   #ROOM-8,d0
+        bgt.s   .free
+        cmp.w   #8,d1
+        blt.s   .free
+        cmp.w   #ROOM-8,d1
+        bgt.s   .free
+        bsr     cube_of
+        lea     solid,a0
+        tst.b   (a0,d3.w)
+        beq.s   .free
+        add.l   #(4<<8),BA_Z(a2)
+        clr.l   BA_VZ(a2)
+.free:  move.l  BA_X(a2),O_X(a1)
+        move.l  BA_Y(a2),O_Y(a1)
+        move.l  BA_Z(a2),O_Z(a1)
+        move.w  #1,O_MOVED(a1)
+        move.w  clock,d0                        ; its picture: its wings, to the left or the right
+        move.w  (sp),d1
+        mulu.w  #5,d1
+        add.w   d1,d0
+        lsr.w   #2,d0
+        and.w   #3,d0
+        move.l  BA_VX(a2),d1
+        cmp.l   BA_VY(a2),d1
+        blt.s   .left
+        addq.w  #4,d0
+.left:  lea     bats,a0
+        move.l  (a0,d0.w*4),d0
+        add.l   #pieces,d0
+        move.l  d0,O_PIECE(a1)
+        tst.w   d6                              ; does it fan his flame?
+        beq     .done
+        bsr     .to_flame
+        cmp.l   #BAT_FANS*BAT_FANS,d4
+        bhs     .done
+        move.w  BA_X+1(a2),d0                   ; (which way it blows, on the screen)
+        sub.w   BA_Y+1(a2),d0
+        sub.w   wick_x+1,d0
+        add.w   wick_y+1,d0
+        move.w  #1,blown
+        tst.w   d0
+        ble.s   .blows
+        move.w  #-1,blown
+.blows: move.w  clock,d0
+        add.w   (sp),d0
+        move.w  d0,d1
+        and.w   #7,d0
+        bne.s   .done
+        moveq   #2,d0
+        bsr     hurt
+        and.w   #8,d1
+        bne.s   .done
+        moveq   #SFX_FLAP,d0
+        bsr     sfx
+        bra.s   .done
+.sleeps: tst.w  BA_T(a2)
+        beq.s   .light
+        subq.w  #1,BA_T(a2)
+        bra.s   .done
+.light: move.w  out,d0
+        or.w    away,d0
+        bne.s   .done
+        bsr     .to_flame
+        cmp.l   #BAT_WAKES*BAT_WAKES,d4
+        bhs.s   .done
+        move.w  #1,BA_STATE(a2)
+        moveq   #SFX_SQUEAK,d0
+        bsr     sfx
+.done:  move.w  (sp)+,d7
+        lea     BA_SIZE(a2),a2
+.next:  dbf     d7,.one
+        rts
+; (one axis, A3 its place, D0 where to: it turns towards it, D5 its most a frame, 24.8)
+.axis:  ext.l   d0
+        lsl.l   #8,d0
+        sub.l   (a3),d0
+        asr.l   #6,d0
+        move.l  BA_VX(a3),d3
+        add.l   d0,d3
+        move.l  d3,d4
+        asr.l   #4,d4
+        sub.l   d4,d3
+        moveq   #0,d4
+        move.w  d5,d4
+        cmp.l   d4,d3
+        ble.s   .notmore
+        move.l  d4,d3
+.notmore: neg.l d4
+        cmp.l   d4,d3
+        bge.s   .notless
+        move.l  d4,d3
+.notless: move.l d3,BA_VX(a3)
+        add.l   d3,(a3)
+        rts
+; (→ D4 = how far it is to his flame, squared)
+.to_flame:
+        move.w  BA_X+1(a2),d4
+        sub.w   wick_x+1,d4
+        muls.w  d4,d4
+        move.w  BA_Y+1(a2),d3
+        sub.w   wick_y+1,d3
+        muls.w  d3,d3
+        add.l   d3,d4
+        move.w  BA_Z+1(a2),d3
+        sub.w   wick_z+1,d3
+        sub.w   #FLAME_Z,d3
+        muls.w  d3,d3
+        add.l   d3,d4
+        rts
+
+; Bat A2, object A1, hangs at home
+bat_sleeps:
+        clr.w   BA_STATE(a2)
+        moveq   #0,d0
+        move.w  BA_HX(a2),d0
+        lsl.l   #8,d0
+        move.l  d0,BA_X(a2)
+        move.l  d0,O_X(a1)
+        moveq   #0,d0
+        move.w  BA_HY(a2),d0
+        lsl.l   #8,d0
+        move.l  d0,BA_Y(a2)
+        move.l  d0,O_Y(a1)
+        moveq   #0,d0
+        move.w  BA_HZ(a2),d0
+        lsl.l   #8,d0
+        move.l  d0,BA_Z(a2)
+        move.l  d0,O_Z(a1)
+        clr.l   BA_VX(a2)
+        clr.l   BA_VY(a2)
+        clr.l   BA_VZ(a2)
+        move.l  bats+BAT_SLEEPS,d0
+        add.l   #pieces,d0
+        move.l  d0,O_PIECE(a1)
+        move.w  #1,O_MOVED(a1)
+        rts
+
+; The bell: a leap at its rope rings it, and all that shuns the light goes home a while
+BELL_RINGS      equ     150
+bell:   tst.w   bell_on
+        beq     .done
+        move.w  bell_time,d0
+        beq.s   .still
+        subq.w  #1,d0
+        move.w  d0,bell_time
+        and.w   #7,d0
+        bne     .done
+        move.w  bell_time,d0                    ; to and fro
+        moveq   #1,d1
+        cmp.w   #16,d0
+        blo.s   .hangs
+        lsr.w   #3,d0
+        and.w   #3,d0
+        lea     bell_swing,a0
+        move.b  (a0,d0.w),d1
+        ext.w   d1
+.hangs: lea     bells,a0
+        move.l  (a0,d1.w*4),d0
+        add.l   #pieces,d0
+        move.l  bell_obj,a1
+        move.l  d0,O_PIECE(a1)
+        move.w  #1,O_MOVED(a1)
+.done:  rts
+.still: move.w  out,d0
+        or.w    away,d0
+        bne.s   .done
+        move.w  wick_x+1,d0
+        sub.w   bell_x,d0
+        bpl.s   .acr
+        neg.w   d0
+.acr:   cmp.w   #17,d0
+        bgt.s   .done
+        move.w  wick_y+1,d0
+        sub.w   bell_y,d0
+        bpl.s   .dwn
+        neg.w   d0
+.dwn:   cmp.w   #17,d0
+        bgt.s   .done
+        move.w  wick_z+1,d0
+        add.w   #62,d0
+        cmp.w   bell_low,d0
+        blt.s   .done
+        move.w  #BELL_RINGS,bell_time
+        moveq   #SFX_BELL,d0
+        bsr     sfx
+        moveq   #SFX_BELL2,d0
+        bsr     sfx
+        lea     bats_at,a2
+        move.w  bats_n,d7
+        bra.s   .nbat
+.bat:   move.w  #560,BA_T(a2)
+        tst.w   BA_STATE(a2)
+        beq.s   .asleep
+        move.w  #2,BA_STATE(a2)
+.asleep: lea    BA_SIZE(a2),a2
+.nbat:  dbf     d7,.bat
+        lea     shades_at,a2
+        move.w  shades_n,d7
+        bra.s   .nshade
+.shade: cmp.w   #2,S_STATE(a2)
+        beq.s   .melted
+        move.w  #1,S_STATE(a2)
+        move.w  #560,S_T(a2)
+.melted: lea    S_SIZE(a2),a2
+.nshade: dbf    d7,.shade
+        rts
+
+; Loose planks: a little while after he has stepped on one it goes, and later it is there again
+L_BOX           equ     0                       ; L
+L_HOME          equ     4                       ; W  its height
+L_T             equ     6                       ; W  0 it lies there; frames since he stepped on it
+L_Z             equ     8                       ; L  24.8, as it falls
+L_V             equ     12                      ; L
+L_SIZE          equ     16
+PLANKS          equ     6
+PLANK_GOES      equ     36
+PLANK_LIES      equ     200
+PLANK_BACK      equ     360
+planks: lea     planks_at,a4
+        move.w  planks_n,d7
+        bra     .next
+.one:   move.l  L_BOX(a4),a2
+        move.l  B_OBJ(a2),a1
+        move.w  L_T(a4),d6
+        bne.s   .going
+        tst.w   on_ground
+        beq     .nx
+        cmp.l   on_box,a2
+        bne     .nx
+        move.w  wick_z+1,d0
+        cmp.w   B_Z1(a2),d0
+        bne     .nx
+        move.w  #1,L_T(a4)
+        moveq   #SFX_CREAK,d0
+        bsr     sfx
+        bra     .nx
+.going: addq.w  #1,d6
+        move.w  d6,L_T(a4)
+        cmp.w   #PLANK_GOES,d6
+        bhi.s   .falls
+        move.w  d6,d0                           ; it shakes
+        and.w   #3,d0
+        bne     .nx
+        moveq   #0,d0
+        move.w  B_X0(a2),d0
+        btst    #2,d6
+        beq.s   .this
+        addq.w  #2,d0
+.this:  lsl.l   #8,d0
+        move.l  d0,O_X(a1)
+        move.w  #1,O_MOVED(a1)
+        cmp.w   #PLANK_GOES,d6
+        bne     .nx
+        moveq   #0,d0
+        move.w  B_Z0(a2),d0
+        lsl.l   #8,d0
+        move.l  d0,L_Z(a4)
+        clr.l   L_V(a4)
+        bra     .nx
+.falls: cmp.w   #PLANK_LIES,d6
+        bhs.s   .lies
+        add.l   #52,L_V(a4)
+        move.l  L_V(a4),d0
+        sub.l   d0,L_Z(a4)
+        bpl.s   .above
+        clr.l   L_Z(a4)
+.above: move.l  L_Z(a4),d2
+        asr.l   #8,d2
+        sub.w   B_Z0(a2),d2
+        beq.s   .low
+        moveq   #0,d0
+        moveq   #0,d1
+        bsr     move_box
+        bne.s   .lands                          ; (on something)
+.low:   tst.l   L_Z(a4)
+        bne.s   .nx
+.lands: move.w  #PLANK_LIES,L_T(a4)
+        moveq   #SFX_LAND,d0
+        bsr     sfx
+        bra.s   .nx
+.lies:  cmp.w   #PLANK_BACK,d6
+        blo.s   .nx
+        move.w  #PLANK_BACK-20,L_T(a4)          ; (if he is where it was it waits)
+        move.w  B_Z0(a2),d5
+        move.w  L_HOME(a4),d0
+        move.w  d0,B_Z0(a2)
+        addq.w  #8,d0
+        move.w  d0,B_Z1(a2)
+        bsr     hit_box
+        beq.s   .back
+        cmp.l   a0,a2
+        bne.s   .back
+        move.w  d5,B_Z0(a2)
+        addq.w  #8,d5
+        move.w  d5,B_Z1(a2)
+        bra.s   .nx
+.back:  clr.w   L_T(a4)
+        moveq   #0,d0
+        move.w  B_X0(a2),d0
+        lsl.l   #8,d0
+        move.l  d0,O_X(a1)
+        moveq   #0,d0
+        move.w  L_HOME(a4),d0
+        lsl.l   #8,d0
+        move.l  d0,O_Z(a1)
+        move.w  #1,O_MOVED(a1)
+.nx:    lea     L_SIZE(a4),a4
+.next:  dbf     d7,.one
+        rts
+
+; A rug, a bat, a bell or a loose plank of a room: D0 at D4, D5, D6 (units)
+add_attic:
+        cmp.w   #BAT,d0
+        beq     .bat
+        cmp.w   #BELL,d0
+        beq     .bell
+        cmp.w   #LOOSE,d0
+        beq     .plank
+        lea     pieces+P_RUG,a0
+        move.w  d4,d0
+        move.w  d5,d1
+        move.w  d6,d2
+        bra     put
+.bat:   tst.b   opts+OPT_SHADES                 ; (none, says the operator)
+        beq     .none
+        lea     bats_at,a2
+        move.w  bats_n,d0
+        mulu.w  #BA_SIZE,d0
+        add.l   d0,a2
+        addq.w  #1,bats_n
+        add.w   #12,d5                          ; (under the middle of a beam)
+        move.w  d4,BA_HX(a2)
+        move.w  d5,BA_HY(a2)
+        move.w  d6,BA_HZ(a2)
+        clr.w   BA_T(a2)
+        bsr     new_small
+        move.l  a1,BA_OBJ(a2)
+        move.w  #1,O_ON(a1)
+        move.w  #OK_NIGHT,O_KIND(a1)
+        bra     bat_sleeps
+.bell:  move.w  #1,bell_on
+        clr.w   bell_time
+        move.w  d4,bell_x
+        move.w  d5,bell_y
+        move.w  d6,d0
+        sub.w   #112,d0
+        move.w  d0,bell_low
+        lea     pieces+P_ROPE,a0
+        move.w  d0,d2
+        move.w  d4,d0
+        move.w  d5,d1
+        bsr     put
+        lea     pieces+P_BEAM,a0                ; what it hangs from
+        move.w  d4,d0
+        sub.w   #32,d0
+        move.w  d5,d1
+        sub.w   #12,d1
+        move.w  d6,d2
+        add.w   #48,d2
+        bsr     put
+        bsr     new_small
+        move.l  a1,bell_obj
+        moveq   #0,d0
+        move.w  d6,d0
+        lsl.l   #8,d0
+        move.l  d0,O_Z(a1)
+        move.w  #1,O_ON(a1)
+        move.w  #1,O_MOVED(a1)
+        clr.w   O_KIND(a1)
+        move.l  bells+4,d0
+        add.l   #pieces,d0
+        move.l  d0,O_PIECE(a1)
+.none:  rts
+.plank: lea     planks_at,a3
+        move.w  planks_n,d0
+        mulu.w  #L_SIZE,d0
+        add.l   d0,a3
+        addq.w  #1,planks_n
+        lea     objects,a1
+        move.w  things_n,d0
+        mulu.w  #O_SIZE,d0
+        add.l   d0,a1
+        addq.w  #1,things_n
+        lea     boxes,a2
+        move.w  boxes_n,d0
+        mulu.w  #B_SIZE,d0
+        add.l   d0,a2
+        addq.w  #1,boxes_n
+        move.l  a2,L_BOX(a3)
+        clr.w   L_T(a3)
+        subq.w  #8,d6                           ; (its top there)
+        move.w  d6,L_HOME(a3)
+        move.w  #1,O_ON(a1)
+        clr.w   O_KIND(a1)
+        move.w  #1,O_MOVED(a1)
+        move.l  #pieces+P_LOOSE,O_PIECE(a1)
+        move.l  a2,O_BOX(a1)
+        move.l  a1,B_OBJ(a2)
+        move.w  #BF_LOOSE,B_FLAGS(a2)
+        move.w  d4,B_X0(a2)
+        move.w  d5,B_Y0(a2)
+        move.w  d6,B_Z0(a2)
+        moveq   #0,d0
+        move.w  d4,d0
+        lsl.l   #8,d0
+        move.l  d0,O_X(a1)
+        moveq   #0,d0
+        move.w  d5,d0
+        lsl.l   #8,d0
+        move.l  d0,O_Y(a1)
+        moveq   #0,d0
+        move.w  d6,d0
+        lsl.l   #8,d0
+        move.l  d0,O_Z(a1)
+        add.w   #64,d4
+        add.w   #64,d5
+        addq.w  #8,d6
+        move.w  d4,B_X1(a2)
+        move.w  d5,B_Y1(a2)
+        move.w  d6,B_Z1(a2)
+        rts
+
 ; --- The operator's menu -----------------------------------------------------------------------------
 ;
 ; Left, right, left, right, up, up, down on the title, as in the other games. It lies over the title, which goes on behind
@@ -6907,8 +7477,13 @@ SFX_MELT        equ     10
 SFX_GATE        equ     11
 SFX_THUD        equ     12
 SFX_SPLASH      equ     13
-SFX_VOICES      equ     14
-SFX_VOICE       equ     16                      ; (the song has the first 8)
+SFX_FLAP        equ     14
+SFX_SQUEAK      equ     15
+SFX_CREAK       equ     16
+SFX_BELL        equ     17
+SFX_BELL2       equ     18
+SFX_VOICES      equ     19
+SFX_VOICE       equ     10                      ; (the song has the first 8)
 X_WAVE          equ     0                       ; W
 X_FRAMES        equ     2                       ; W  how long until it is let go
 X_PITCH         equ     4                       ; L  semitones, 16.16
@@ -7008,6 +7583,9 @@ sway:       dc.b    6,10,13,15,15,15,13,12,10,9,8,8,8,8,8,7,6,4,1,-3,-8,-12,-16,
 blur:       dc.b    -11,1,-8,4, 7,-5,10,-2, -7,5,-10,2, 11,-1,8,-4
             even
 tide_speeds: dc.w   170,256,370
+sines:      dc.b    0,12,25,37,49,60,71,81,90,98,106,112,117,122,125,126,127,126,125,122,117,112,106,98,90,81,71,60,49,37,25,12
+            dc.b    0,-12,-25,-37,-49,-60,-71,-81,-90,-98,-106,-112,-117,-122,-125,-126,-127,-126,-125,-122,-117,-112,-106,-98,-90,-81,-71,-60,-49,-37,-25,-12
+bell_swing: dc.b    1,2,1,0
 bursts:     dc.l    $1200,spark                 ; what pulls it down, its picture, how wide that is
             dc.w    3,0
             dc.l    $1800,droplet
@@ -7059,6 +7637,20 @@ kinds:      dc.l    pieces+P_BLOCK0
             dc.w    0,0,0,128,64,48,0
             dc.l    pieces+P_POT
             dc.w    12,12,0,52,52,38,0
+            dc.l    pieces+P_CASE
+            dc.w    0,0,0,64,64,128,0
+            dc.l    pieces+P_CASELOW
+            dc.w    0,0,0,64,64,64,0
+            dc.l    pieces+P_BOOKS
+            dc.w    0,0,0,32,32,32,0
+            dc.l    pieces+P_DESK
+            dc.w    0,0,0,128,64,48,0
+            dc.l    pieces+P_GLOBE
+            dc.w    14,14,0,50,50,58,0
+            dc.l    pieces+P_TRUNK
+            dc.w    0,0,0,64,64,32,0
+            dc.l    pieces+P_BEAM
+            dc.w    0,0,0,64,24,20,0
 BLOCK           equ     0
 RIBBED          equ     1
 CARVED          equ     2
@@ -7075,16 +7667,27 @@ BIG_K           equ     12
 BARREL          equ     13
 DINNER          equ     14                      ; (a table laid, two cells along x)
 POT             equ     15
-DRIP            equ     16                      ; (dangers: a drip, its pool in the middle of the place given; …
-DRAUGHT_X       equ     17                      ; … a draught from a window in the west wall, along x; …
-DRAUGHT_Y       equ     18                      ; … from one in the north wall, along y; …
-SHADE           equ     19                      ; … a shade, and where it lurks)
-GATE_W          equ     20                      ; the way up, in the doorway of the west wall (at 0,6) …
-GATE_N          equ     21                      ; … or of the north (at 6,0)
-RAFT_X          equ     22                      ; a raft along x, along y
-RAFT_Y          equ     23
-WATER           equ     24
-TIDE            equ     25
+CASE            equ     16                      ; (a bookcase, as high as two blocks; …
+CASELOW         equ     17                      ; … as one)
+BOOKS           equ     18
+DESK            equ     19                      ; (two cells along x)
+GLOBE           equ     20
+TRUNK           equ     21
+BEAM            equ     22                      ; (along x)
+DRIP            equ     23                      ; (dangers: a drip, its pool in the middle of the place given; …
+DRAUGHT_X       equ     24                      ; … a draught from a window in the west wall, along x; …
+DRAUGHT_Y       equ     25                      ; … from one in the north wall, along y; …
+SHADE           equ     26                      ; … a shade, and where it lurks)
+RUG             equ     27                      ; (it lies on the floor, four half cells by three)
+BAT             equ     28                      ; a bat, asleep under a beam at the same place
+BELL            equ     29                      ; a bell, its rope down from it
+LOOSE           equ     30                      ; a loose plank, its top there
+GATE_W          equ     31                      ; the way up, in the doorway of the west wall (at 0,6) …
+GATE_N          equ     32                      ; … or of the north (at 6,0)
+RAFT_X          equ     33                      ; a raft along x, along y
+RAFT_Y          equ     34
+WATER           equ     35
+TIDE            equ     36
 gate_pieces: dc.l   pieces+P_GATEL,pieces+P_SIGNL,pieces+P_STAIRL
             dc.l    pieces+P_GATER,pieces+P_SIGNR,pieces+P_STAIRR
 
@@ -7095,7 +7698,9 @@ EAST            equ     2
 NORTH           equ     4
 SOUTH           equ     8
 TILED           equ     16                      ; (with the pattern: a floor of glazed tiles, …
-PANS            equ     32                      ; … and shelves with pots and pans)
+PANS            equ     32                      ; … shelves with pots and pans, …
+WOOD            equ     64                      ; … a floor of boards, …
+TIMBER          equ     128                     ; … walls of them)
 UP              equ     -1                      ; (where a gate leads)
 STAIRS          equ     7                       ; the room between two floors; 0 is the title's
 
@@ -7111,12 +7716,14 @@ FL_Y            equ     14
 FL_FACING       equ     16
 FL_GATE         equ     18
 FL_Z            equ     20                      ; W  (and how high he starts)
-floor_list: dc.l    floor_1,floor_2
+floor_list: dc.l    floor_1,floor_2,floor_3
             dc.l    0
 floor_1:    dc.l    txt_floor1,rooms_1
             dc.w    5, 1,256,330,1, 1, 0
 floor_2:    dc.l    txt_floor2,rooms_2
             dc.w    6, 1,32,224,0, 1, 32
+floor_3:    dc.l    txt_floor3,rooms_3
+            dc.w    6, 1,60,224,0, 1, 0
 rooms_1:    dc.l    room_hall,room_store,room_chapel,room_well
 
 rooms_2:    dc.l    room_kitchen,room_pantry,room_bath,room_cistern
@@ -7159,6 +7766,51 @@ room_cistern: dc.l  txt_cistern
             dc.b    SLAB,10,0,0, BLOCK,12,0,0, RIBBED,14,0,0, SLAB,14,0,2, RIBBED,14,2,0, BRAZIER,14,2,2
             dc.b    RIBBED,2,10,0, CARVED,2,10,2, BRAZIER,2,10,4
             dc.b    PILLAR,4,1,0, PILLAR,13,11,0, CUBE,14,14,0, DRIP,9,6,0
+            dc.b    255
+            even
+
+rooms_3:    dc.l    room_library,room_reading,room_attic,room_loft
+
+; The third floor: books, and the attic over them, with bats under its beams
+room_library: dc.l  txt_library
+            dc.b    EAST|NORTH|WEST,1|WOOD
+            dc.b    UP,2,3,0
+            dc.b    RUG,3,5,0
+            dc.b    CASE,0,0,0, CASE,0,2,0, CASELOW,0,4,0, CASE,0,9,0, CASE,0,11,0, CASELOW,0,13,0
+            dc.b    CASE,2,0,0, CASE,4,0,0, CASELOW,8,0,0, CASE,10,0,0, CASE,12,0,0, CASE,14,0,0
+            dc.b    CASELOW,6,9,0, CASE,8,9,0, CASE,10,9,0, BRAZIER,10,9,4
+            dc.b    DESK,3,13,0, GLOBE,13,12,0, BOOKS,9,13,0, BOOKS,14,3,0
+            dc.b    BEAM,6,13,6, BAT,7,13,6, BEAM,11,5,6, BAT,12,5,6, GATE_W,0,6,0
+            dc.b    255
+            even
+room_reading: dc.l  txt_reading
+            dc.b    WEST|NORTH,6|WOOD
+            dc.b    1,0,4,0
+            dc.b    RUG,5,10,0
+            dc.b    CASE,14,0,0, CASE,12,2,0, BRAZIER,12,2,4, CASELOW,10,2,0, BOOKS,9,3,0, CASE,8,0,0, CASE,0,0,0, CASE,2,0,0
+            dc.b    DESK,9,6,0, GLOBE,1,3,0, CASE,0,13,0, CASELOW,2,14,0, BOOKS,4,15,0
+            dc.b    CRATE,3,8,0, CASE,11,10,0, BRAZIER,13,13,0, BOOKS,15,11,0
+            dc.b    DRAUGHT_X,0,8,0, SHADE,9,13,0, BEAM,5,5,6, BAT,6,5,6
+            dc.b    255
+            even
+room_attic: dc.l    txt_attic
+            dc.b    EAST|SOUTH,0|WOOD|TIMBER
+            dc.b    0,4,0,1
+            dc.b    TRUNK,1,11,0, CASELOW,1,9,0, CASELOW,1,7,0, TRUNK,1,7,2, LOOSE,3,7,3, LOOSE,5,7,3
+            dc.b    CASELOW,7,7,0, TRUNK,7,7,2, LOOSE,7,5,3, LOOSE,7,3,3, LOOSE,9,3,3, LOOSE,11,3,3
+            dc.b    CASELOW,13,3,0, TRUNK,13,3,2, CASELOW,13,1,0, TRUNK,13,1,2, BRAZIER,13,1,3
+            dc.b    TRUNK,12,12,0, BARREL,14,12,0, CUBE,12,14,0, GLOBE,2,1,0, DRIP,10,11,0
+            dc.b    BEAM,3,4,6, BAT,4,4,6, BEAM,10,6,6, BAT,11,6,6
+            dc.b    255
+            even
+room_loft:  dc.l    txt_loft
+            dc.b    WEST|SOUTH,1|WOOD|TIMBER
+            dc.b    3,0,0,2
+            dc.b    BELL,8,7,6
+            dc.b    TRUNK,11,7,0, CASELOW,13,6,0, CASE,13,4,0, CASE,13,2,0, BRAZIER,13,2,4
+            dc.b    BRAZIER,2,12,0, TRUNK,5,13,0, BOOKS,4,11,0, CASELOW,1,2,0, TRUNK,3,1,0, BARREL,12,12,0, BARREL,14,13,0
+            dc.b    SHADE,3,9,0, SHADE,10,13,0
+            dc.b    BEAM,5,3,6, BAT,6,3,6, BEAM,10,2,6, BAT,11,2,6, BEAM,10,10,6, BAT,11,10,6
             dc.b    255
             even
 
@@ -7225,6 +7877,11 @@ txt_last:   dc.b    "The last light",0
 txt_press:  dc.b    "Press Space",0
 txt_floor1: dc.b    "The First Floor",0
 txt_floor2: dc.b    "The Second Floor",0
+txt_floor3: dc.b    "The Third Floor",0
+txt_library: dc.b   "The Library",0
+txt_reading: dc.b   "The Reading Room",0
+txt_attic:  dc.b    "The Attic",0
+txt_loft:   dc.b    "The Bell Loft",0
 txt_kitchen: dc.b   "The Kitchen",0
 txt_pantry: dc.b    "The Pantry",0
 txt_bath:   dc.b    "The Bath House",0
@@ -7239,6 +7896,12 @@ floors:     dc.l    pieces+P_FLOOR0,pieces+P_FLOOR1,pieces+P_FLOOR2,pieces+P_FLO
             dc.l    pieces+P_FLOOR3,pieces+P_FLOOR2,pieces+P_FLOOR0,pieces+P_FLOOR2
 floors_tiled: dc.l  pieces+P_TILED0,pieces+P_TILED1,pieces+P_TILED0,pieces+P_TILED0
             dc.l    pieces+P_TILED1,pieces+P_TILED0,pieces+P_TILED1,pieces+P_TILED0
+floors_boards: dc.l pieces+P_BOARDS0,pieces+P_BOARDS1,pieces+P_BOARDS1,pieces+P_BOARDS0
+            dc.l    pieces+P_BOARDS1,pieces+P_BOARDS0,pieces+P_BOARDS0,pieces+P_BOARDS1
+walls_r_timber: dc.l pieces+P_WALLR6,pieces+P_WALLR7,pieces+P_WALLR6,pieces+P_WALLR7
+            dc.l    pieces+P_WALLR6,pieces+P_WALLR7,pieces+P_WALLR6,pieces+P_WALLR7
+walls_l_timber: dc.l pieces+P_WALLL7,pieces+P_WALLL6,pieces+P_WALLL7,pieces+P_WALLL6
+            dc.l    pieces+P_WALLL7,pieces+P_WALLL6,pieces+P_WALLL7,pieces+P_WALLL6
 walls_r_pans: dc.l  pieces+P_WALLR0,pieces+P_WALLR5,pieces+P_WALLR1,pieces+P_WALLR3
             dc.l    pieces+P_WALLR5,pieces+P_WALLR2,pieces+P_WALLR5,pieces+P_WALLR1
 walls_l_pans: dc.l  pieces+P_WALLL5,pieces+P_WALLL1,pieces+P_WALLL5,pieces+P_WALLL2
@@ -7326,7 +7989,7 @@ sl_loss:    dc.b    "DANGERS TAKE",0
 sl_grow:    dc.b    "FLAME GROWS",0
 sl_drips:   dc.b    "DRIPS",0
 sl_wind:    dc.b    "GUSTS",0
-sl_shades:  dc.b    "SHADES",0
+sl_shades:  dc.b    "SHADES AND BATS",0
 sl_water:   dc.b    "TIDE",0
 sl_dark:    dc.b    "THE NIGHT",0
 sl_music:   dc.b    "MUSIC",0
@@ -7437,6 +8100,16 @@ effects:    dc.w    WAVE_NOISE,3                ; a step
             dc.l    28<<16,-$4000,38<<16,2<<16,350<<16,380<<16,200<<16
             dc.w    WAVE_NOISE,16               ; into the water
             dc.l    58<<16,-$5000,30<<16,4<<16,420<<16,2600<<16,260<<16
+            dc.w    WAVE_NOISE,5                ; a bat's wings
+            dc.l    48<<16,$6000,12<<16,6<<16,80<<16,1300<<16,60<<16
+            dc.w    WAVE_SINE,9                 ; it wakes
+            dc.l    100<<16,-$9000,6<<16,3<<16,130<<16,12000<<16,80<<16
+            dc.w    WAVE_SAW,24            ; a plank gives
+            dc.l    37<<16,$2000,13<<16,30<<16,500<<16,700<<16,120<<16
+            dc.w    WAVE_TRIANGLE,150           ; the bell …
+            dc.l    55<<16,0,26<<16,2<<16,4200<<16,2400<<16,1800<<16
+            dc.w    WAVE_SINE,150               ; … and what rings over it
+            dc.l    $00471000,0,14<<16,2<<16,2600<<16,9000<<16,1500<<16
 
         bss
 
@@ -7519,6 +8192,16 @@ water_time: ds.l    1
 on_box:     ds.l    1                           ; the box he stands on, or 0
 rafts_n:    ds.w    1
 rafts:      ds.b    RAFTS*R_SIZE
+bats_n:     ds.w    1
+planks_n:   ds.w    1
+bell_on:    ds.w    1                           ; the room has a bell: …
+bell_time:  ds.w    1                           ; … it rings, for so many frames yet
+bell_x:     ds.w    1
+bell_y:     ds.w    1
+bell_low:   ds.w    1                           ; … how low its rope comes
+bell_obj:   ds.l    1
+bats_at:    ds.b    BATS*BA_SIZE
+planks_at:  ds.b    PLANKS*L_SIZE
 glints_on:  ds.w    1
 glints_left: ds.w   1
 level_of:   ds.b    LEVEL_OF*2
