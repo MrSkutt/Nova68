@@ -21,6 +21,8 @@ The timer interrupts on level 5 with a period counted in audio samples, so music
 
 The drive is the program's folder on the computer. The ROM's file calls (`ROM_OPEN`, `ROM_READ`, `ROM_WRITE`, `ROM_SEEK`, `ROM_CLOSE`, `ROM_LOAD`) are the easy way to it; they use the host interface underneath.
 
+A file written over (`MODE_WRITE`) is the old one until it is closed: what is written goes beside it, and takes its place at `ROM_CLOSE`. So look at what both calls answer: on a full drive `ROM_WRITE` may say that all was written, and `ROM_CLOSE` then gives a negative number (−5) and leaves the old file as it was. A program that ends without closing its files has them closed by the machine.
+
 ```asm
         lea     name,a0
         lea     buffer,a1
@@ -79,14 +81,14 @@ A folder on the host computer is mounted as a drive. The program writes the argu
 | Command | Name | ARG0 | ARG1 | ARG2 | Result |
 | --- | --- | --- | --- | --- | --- |
 | 1 | OPEN | Path (UTF-8, zero-terminated), or `tcp://host:port`, `tls://host:port` | Mode | – | Handle 1–16 (a file, or a connection: see [Connections over the net](#connections-over-the-net)) |
-| 2 | CLOSE | Handle | – | – | 0 |
+| 2 | CLOSE | Handle | – | – | 0, or an error: what was written could not be kept (the drive is full), and a file written over is as it was |
 | 3 | READ | Handle | Buffer | Length | Bytes read, 0 at end of file |
 | 4 | WRITE | Handle | Buffer | Length | Bytes written |
 | 5 | SEEK | Handle | Position (signed) | 0 start, 1 current, 2 end | New position |
 | 6 | BOOTPATH | Buffer | Buffer size | – | Length of the start-up program's path, 0 = none |
 | 7 | DIRENTRY | Folder ("" = the top) | Index | Buffer (64 bytes) | Entry n of a folder on the drive: the folders first (`name/`), then the `.n68` programs, each in alphabetical order; hidden entries and `bin`/`obj` are left out. The length, 0 when there are no more |
 | 8 | SETDIR | Folder ("" = the top) | – | – | The current folder: relative paths start there, paths starting with `/` at the top. 0, or an error if it is not a folder. The ROM sets it to a program's folder before starting it, so a program finds its files beside it |
-| 9 | DIRINFO | Folder ("" = the top) | Index | Buffer (64 bytes) | Entry n of a folder, every file in it, for a file manager: the folders first (`name/`), then the files, each in alphabetical order; hidden entries and `bin`/`obj` left out. The buffer: the size (long, −1 for a folder), the time it was last changed (long, local time as seconds since 1970), then the name, UTF-8 and zero-terminated, at most 55 bytes. The name's length, 0 when there are no more |
+| 9 | DIRINFO | Folder ("" = the top) | Index | Buffer (64 bytes) | Entry n of a folder, every file in it, for a file manager: the folders first (`name/`), then the files, each in alphabetical order; hidden entries and `bin`/`obj` left out. The buffer: the size (long, −1 for a folder), the time it was last changed (long, local time as seconds since 1970), then the name, UTF-8 and zero-terminated, at most 55 bytes: a longer one is given as its start, a mark and its extension (`A_very_long_na~3f0c.sid`), and the file is opened, moved and copied by that. The name's length, 0 when there are no more |
 | 10 | TIME | 0, or a buffer (5 bytes) | – | – | The computer's clock, the local time: hours << 16 \| minutes << 8 \| seconds. With a buffer, the date in it: the year (word), the month, the day and the day of the week (0 = Sunday) |
 | 11 | MKDIR | Path | – | – | A new folder, in a folder that is there. 0 |
 | 12 | RENAME | Path | New path | – | A file or a folder renamed, or moved when the new path is in another folder. Nothing is replaced: a new path that is taken gives −9. 0 |

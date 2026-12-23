@@ -30,7 +30,7 @@
 
 W               equ     448                     ; its contents' size
 H               equ     277
-PATH            equ     128                     ; a path, at most
+PATH            equ     192                     ; a path, at most
 LIST_MAX        equ     512                     ; the songs on the list, at most
 SONG_MAX        equ     $800000                 ; the song that plays: up to 8 MB (the largest seen 1.7)
         include "player_form.i"                 ; its form's ids: ID_BACK, ID_PLAY, ID_FORWARD, ID_VIEW,

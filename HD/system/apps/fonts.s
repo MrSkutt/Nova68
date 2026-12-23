@@ -404,6 +404,8 @@ save_font:
         move.l  d0,d2
         move.l  d3,d1
         rom     ROM_CLOSE
+        tst.l   d0                              ; (a full drive may be told of first now)
+        bmi.s   .fail
         cmp.l   d4,d2
         bne.s   .fail
         move.l  28(sp),a0

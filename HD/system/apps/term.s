@@ -2435,6 +2435,8 @@ add_address:
         lea     tx_buf,a0
         rom     ROM_WRITE
         rom     ROM_CLOSE
+        tst.l   d0                              ; (a full drive may be told of first now)
+        bmi.s   .cannot
         bsr     read_book
         lea     txt_added,a0
         bsr     local

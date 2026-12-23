@@ -8,13 +8,13 @@ nos_info:   ds.b    NI_LIST+(MAX_WIN*WI_SIZE)   ; NovaOS's information for apps 
         even
 app_mem:    ds.l    1                           ; the apps' rooms …
 app_pool:   ds.l    1                           ; … and their size: all the RAM NovaOS does not take
-app_path:   ds.b    PATH_MAX+2
+app_path:   ds.b    PATH_ROOM
 app_peek:   ds.l    18                          ; a program's header and the app's to its flags
 app_title_buf: ds.b  28                          ; an app's title, read from its file
-doc_path:   ds.b    PATH_MAX+2                  ; a file given to an app (EV_FILE)
-app_found:  ds.b    PATH_MAX+2
+doc_path:   ds.b    PATH_ROOM                  ; a file given to an app (EV_FILE)
+app_found:  ds.b    PATH_ROOM
 app_a1:     ds.l    1                           ; an app's A1 as it answered (APP_LINE's line)
-run_path:   ds.b    PATH_MAX+2                  ; the program an app asked to be run (APP_RUN)
+run_path:   ds.b    PATH_ROOM                  ; the program an app asked to be run (APP_RUN)
 keep_tmp:   ds.b    APP_KEEPSIZE                ; what an app kept, from novaos.cfg
 app_a0:     ds.l    1                           ; an app's A0 after its event routine
 bar_app:    ds.l    1                           ; the menu of the app in front in the bar, or 0
@@ -47,13 +47,13 @@ sub_hover:  ds.w    1                           ; … and its item under the poi
 apps_files: ds.b    APPS_MAX*32                 ; its apps' files …
 apps_names: ds.b    APPS_MAX*32                 ; … their names, as it shows them …
 apps_dirs:  ds.b    APPS_MAX*64                 ; … and their folders, from the drive's top (with /)
-app_dir:    ds.b    PATH_MAX+2                  ; (a folder looked in for them …
+app_dir:    ds.b    PATH_ROOM                  ; (a folder looked in for them …
 app_name:   ds.b    40                          ; … and its app's name)
 demos_buf:  ds.b    DEMOS_MAX                   ; (/examples/demos.txt)
-icon_path:  ds.b    PATH_MAX+2                  ; (an app whose icon is wanted: "/…")
+icon_path:  ds.b    PATH_ROOM                  ; (an app whose icon is wanted: "/…")
 ic_kind:    ds.b    ICONS_KEPT                  ; apps' icons kept: 0 none here, 1 an app without one, 2 its icon …
 ic_next:    ds.w    1                           ; … the place the next goes …
-ic_paths:   ds.b    ICONS_KEPT*PATH_MAX         ; … whose …
+ic_paths:   ds.b    ICONS_KEPT*PATH_ROOM        ; … whose …
 ic_pics:    ds.b    ICONS_KEPT*ICON_BYTES       ; … and the icons
 types_buf:  ds.b    TYPES_MAX+2                 ; an app's kinds of file (APP_TYPES)
 tpl_buf:    ds.b    TPL_MAX+2                   ; a template read (New App)
@@ -254,10 +254,10 @@ info_buf:   ds.b    ENTRY
 utf_buf:    ds.b    4
 grad4:      ds.b    4
 desk_pic:   ds.b    PATH_MAX                    ; the desktop's picture, from the drive's top
-build_src:  ds.b    PATH_MAX                    ; the source built last (from the drive's top)
+build_src:  ds.b    PATH_ROOM                   ; the source built last (from the drive's top)
         even
 build_msg:  ds.b    HOST_BUILD_SIZE             ; its errors: the line.l, then the text
-file_buf:   ds.b    PATH_MAX+2
+file_buf:   ds.b    PATH_ROOM
 about_build:
             ds.b    64                          ; the host's build, as the About box shows it
         even

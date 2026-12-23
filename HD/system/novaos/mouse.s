@@ -539,7 +539,10 @@ hist_show:
 
 ; Window A3 shows the folder A0 instead (a path from the drive's top)
 go_into:
-        st      cfg_dirty
+        bsr     path_fits
+        beq.s   .fits
+        jmp     beep
+.fits:  st      cfg_dirty
         movem.l d0/a0-a1,-(sp)
         tst.w   W_HN(a3)                        ; (on its way: where it was, if it has none yet)
         bne.s   .onway

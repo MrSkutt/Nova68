@@ -1489,7 +1489,14 @@ app_named:
         bne.s   .copy
         addq.l  #1,a0
 .copy:  lea     run_path,a1
-        bsr     copy_str
+        move.l  d0,-(sp)
+        move.w  #PATH_ROOM-2,d0                 ; (no more than there is room for)
+.byte:  move.b  (a0)+,(a1)+
+        dbeq    d0,.byte
+        beq.s   .end
+        addq.l  #1,a1
+.end:   clr.b   -(a1)
+        move.l  (sp)+,d0
         lea     run_path,a0
         rts
 

@@ -4,7 +4,9 @@
 ; that the editor, Help and anyone else can read it and write in it too: /system/To Do.todo, or one
 ; opened (a double-click on a .todo). It is read again when the window comes to the front, and
 ; each second while it is in front if it changed on the drive (nothing being typed), and saved at
-; each change.
+; each change. A line is kept as the file has it, however long, with the spaces and the empty lines
+; before it: only what is changed here is changed there. A list too long to be read whole is only
+; shown, never saved; one that could not be saved is said to be so, and tried again.
 ;
 ; Typed text goes into the field at the top; Return adds it as a task (after the row chosen, or at
 ; the end of the first part, before its second heading), "# …" as a heading. A click on a task's box ticks it; a click on a row chooses it, Up
@@ -29,16 +31,21 @@ ROW_H           equ     18
 BOX             equ     12                      ; a task's box
 TEXT_X          equ     (PAD+24)
 SB_W            equ     8
-ITEMS_MAX       equ     400
-ITEM            equ     256                     ; kind.b, done.b, its text (TEXT_MAX bytes and its 0)
-I_KIND          equ     0
-I_DONE          equ     1
-I_TEXT          equ     2
-TEXT_MAX        equ     240
+ITEMS_MAX       equ     8000
+ITEM            equ     16
+I_KIND          equ     0                       ; B
+I_DONE          equ     1                       ; B
+I_BLANKS        equ     2                       ; B  the empty lines before it
+I_LINE          equ     4                       ; L  its line as the file has it, ending with 0 (in texts)
+I_TEXT          equ     8                       ; L  its text, in the line
+I_BOX           equ     12                      ; L  what is in its box, in the line (0: no box)
+FIELD_MAX       equ     1000                    ; the most that is typed
+SHOWN_MAX       equ     400                     ; the most of a text that is drawn (more than any screen's width)
 K_TASK          equ     1
 K_HEAD          equ     2
 K_NOTE          equ     3
-FILE_MAX        equ     $20000                  ; (ITEMS_MAX lines of TEXT_MAX and more)
+FILE_MAX        equ     $40000                  ; a list: less than 256 KB
+TEXTS_MAX       equ     (FILE_MAX*3)            ; its lines, and those changed since it was read
 KEY_P           equ     $13
 PATH            equ     192
 
@@ -51,6 +58,7 @@ C_ACCENT        equ     9
 C_SEPARATOR     equ     12
 C_TRACK         equ     15
 C_THUMB         equ     16
+C_RED           equ     19
 C_GREEN         equ     24
 
         text
@@ -138,19 +146,27 @@ tick:   move.w  infront,d0
         beq     none
         tst.w   d0
         bne.s   .poll
+        tst.w   unsaved                         ; (what is here is newer)
+        bne     none
         bsr     load
+        bra     redraw
+.again: bsr     save
+        tst.w   unsaved
+        bne     none
         bra     redraw
 .poll:  addq.w  #1,polled                       ; in front: each second, changed on the drive
         cmp.w   #60,polled                      ; (written by someone else) and nothing being
         blo     none                            ; typed: read again, not written over later
         clr.w   polled
+        tst.w   unsaved                         ; (not saved the last time: tried again)
+        bne.s   .again
         tst.w   editing
         bpl     none
         tst.b   field
         bne     none
         lea     keep,a0
         lea     fbuf,a1
-        move.l  #FILE_MAX-1,d1
+        move.l  #FILE_MAX,d1
         rom     ROM_LOAD
         tst.l   d0
         bmi     none
@@ -164,49 +180,104 @@ tick:   move.w  infront,d0
 ; ── The list and its file ───────────────────────────────────────────────────
 
 ; The file (keep) read into the items: its headings, tasks and other lines
-load:   movem.l d0-d3/a0-a3,-(sp)
-        clr.w   n_items
+load:   movem.l d0-d1/a0-a1,-(sp)
+        clr.w   cut
+        clr.w   unsaved
         lea     keep,a0
         lea     fbuf,a1
-        move.l  #FILE_MAX-1,d1
+        move.l  #FILE_MAX,d1
         rom     ROM_LOAD
         tst.l   d0
         bpl.s   .read
-        moveq   #0,d0                           ; (none yet: an empty list)
+        cmp.l   #-1,d0                          ; none yet: an empty list (one that cannot be read: not
+        beq.s   .none                           ; to be written over)
+        move.w  #1,cut
+.none:  moveq   #0,d0
 .read:  lea     fbuf,a0
         bsr     sum_of                          ; (what it was, to see it changed)
         move.l  d1,file_sum
+        move.l  d0,file_len
         clr.b   (a0,d0.l)
-        lea     keep,a0                         ; the window's title: the file's name
+        cmp.l   #FILE_MAX,d0                    ; (as much as there is room for: perhaps more)
+        blo.s   .whole
+        move.w  #1,cut
+.whole: lea     keep,a0                         ; the window's title: the file's name
         bsr     set_title
+        bsr     read_items
+        move.w  n_items,d0
+        cmp.w   sel,d0
+        bgt.s   .sel
+        move.w  #-1,sel
+.sel:   cmp.w   editing,d0
+        bgt.s   .done
+        move.w  #-1,editing
+.done:  movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+; fbuf's text (file_len bytes, a 0 after them) into the items, their lines into texts
+read_items:
+        movem.l d0/d4/a0-a3,-(sp)
+        clr.w   n_items
+        clr.w   crlf
+        moveq   #0,d4                           ; (the empty lines before the next)
+        lea     texts,a1
         lea     fbuf,a2
 .line:  tst.b   (a2)
-        beq     .done
+        beq.s   .end
         cmp.w   #ITEMS_MAX,n_items
-        bhs     .done
-        lea     line_buf,a1                     ; the line, without its end (what is past its room passed
-        move.w  #TEXT_MAX+8,d1                  ; over: not moveq, which takes 128 and more as less than 0)
+        bhs.s   .cut
+        move.l  a1,a0                           ; the line, without its end
 .cp:    move.b  (a2),d0
         beq.s   .eol
         addq.l  #1,a2
         cmp.b   #10,d0
         beq.s   .eol
         cmp.b   #13,d0
-        beq.s   .cp
-        tst.w   d1
-        beq.s   .cp
-        move.b  d0,(a1)+
-        subq.w  #1,d1
+        bne.s   .put
+        cmp.b   #10,(a2)
+        bne.s   .put
+        move.w  #1,crlf
         bra.s   .cp
-.eol:   clr.b   (a1)
-        lea     line_buf,a0
+.put:   move.b  d0,(a1)+
+        bra.s   .cp
+.eol:   clr.b   (a1)+
+        move.l  a0,a3                           ; only spaces, or none: an empty line
+.blank: cmp.b   #' ',(a3)+
+        beq.s   .blank
+        tst.b   -1(a3)
+        bne.s   .item
+        move.l  a0,a1
+        cmp.w   #255,d4
+        bhs.s   .line
+        addq.w  #1,d4
+        bra.s   .line
+.item:  move.w  n_items,d0
+        bsr     item_ptr                        ; → A3
+        move.b  d4,I_BLANKS(a3)
+        moveq   #0,d4
+        bsr     read_line
+        addq.w  #1,n_items
+        bra.s   .line
+.end:   lea     fbuf,a0                         ; (a 0 in the file: not a text, and not all of it read)
+        add.l   file_len,a0
+        cmp.l   a0,a2
+        beq.s   .done
+.cut:   move.w  #1,cut
+.done:  move.w  d4,tail_blanks
+        move.l  a1,texts_end
+        movem.l (sp)+,d0/d4/a0-a3
+        rts
+
+; The line A0 (in texts) as item A3's: its kind, where its text and its box are in it
+read_line:
+        movem.l d0/d2-d3/a0,-(sp)
+        move.l  a0,I_LINE(a3)
+        clr.l   I_BOX(a3)
 .lead:  cmp.b   #' ',(a0)                       ; (spaces before it)
         bne.s   .what
         addq.l  #1,a0
         bra.s   .lead
-.what:  tst.b   (a0)
-        beq     .line                           ; (an empty line: none)
-        moveq   #K_NOTE,d2
+.what:  moveq   #K_NOTE,d2
         moveq   #0,d3
         cmp.b   #'#',(a0)                       ; # a heading
         bne.s   .nothead
@@ -231,6 +302,8 @@ load:   movem.l d0-d3/a0-a3,-(sp)
         moveq   #K_TASK,d2
         cmp.b   #'[',(a0)
         bne.s   .add
+        tst.b   1(a0)
+        beq.s   .add
         cmp.b   #']',2(a0)
         bne.s   .add
         move.b  1(a0),d0
@@ -240,107 +313,190 @@ load:   movem.l d0-d3/a0-a3,-(sp)
         cmp.b   #'x',d0
         bne.s   .add
         moveq   #1,d3
-.box:   addq.l  #3,a0
+.box:   addq.l  #1,a0
+        move.l  a0,I_BOX(a3)
+        addq.l  #2,a0
         cmp.b   #' ',(a0)
         bne.s   .add
         addq.l  #1,a0
-.add:   move.w  n_items,d0
-        bsr     item_ptr                        ; → A3
-        move.b  d2,I_KIND(a3)
+.add:   move.b  d2,I_KIND(a3)
         move.b  d3,I_DONE(a3)
-        lea     I_TEXT(a3),a1
-        move.w  #TEXT_MAX-1,d1
-.text:  move.b  (a0)+,(a1)+
-        dbeq    d1,.text
-        tst.w   d1                              ; cut short: not in the middle of a letter (UTF-8)
-        bpl.s   .ended
-        moveq   #0,d2                           ; (the bytes after a letter's first, at the end)
-        move.l  a1,a0
-.back:  move.b  -(a0),d0
-        move.b  d0,d3
-        and.b   #$C0,d3
-        cmp.b   #$80,d3
-        bne.s   .first
-        addq.w  #1,d2
-        bra.s   .back
-.first: cmp.b   #$C0,d3                         ; (one of more bytes: how many it has)
-        bne.s   .ended
-        moveq   #2,d3
-        btst    #5,d0
-        beq.s   .len
-        moveq   #3,d3
-        btst    #4,d0
-        beq.s   .len
-        moveq   #4,d3
-.len:   addq.w  #1,d2
-        cmp.w   d3,d2
-        beq.s   .ended                          ; (all of it there)
-        move.l  a0,a1                           ; cut: from its first byte
-.ended: clr.b   (a1)
-        addq.w  #1,n_items
-        bra     .line
-.done:  move.w  n_items,d0
-        cmp.w   sel,d0
-        bgt.s   .sel
-        move.w  #-1,sel
-.sel:   movem.l (sp)+,d0-d3/a0-a3
+        move.l  a0,I_TEXT(a3)
+        movem.l (sp)+,d0/d2-d3/a0
         rts
 
-; The items written to the file (keep), as Markdown: a heading after an empty line
-save:   movem.l d0-d2/a0-a3,-(sp)
-        lea     fbuf,a1
-        moveq   #0,d2
-.each:  cmp.w   n_items,d2
-        bhs.s   .write
-        move.w  d2,d0
-        bsr     item_ptr
-        move.b  I_KIND(a3),d0
-        cmp.b   #K_HEAD,d0
-        bne.s   .nothead
-        tst.w   d2
-        beq.s   .first
-        move.b  #10,(a1)+
-.first: lea     txt_hash,a0
-        bra.s   .put
-.nothead:
-        lea     txt_none,a0
-        cmp.b   #K_TASK,d0
+; Item A3 given the text A0, as a K_… (D1): what its line has before its text as it was, if it is
+; still of that kind; else as Markdown writes it
+new_text:
+        movem.l d0/d2/a0-a2,-(sp)
+        move.l  texts_end,a2
+        move.l  a2,d2
+        cmp.b   I_KIND(a3),d1
+        bne.s   .other
+        move.l  I_LINE(a3),a1
+.same:  cmp.l   I_TEXT(a3),a1
+        bhs.s   .text
+        move.b  (a1)+,(a2)+
+        bra.s   .same
+.other: lea     txt_hash,a1
+        cmp.b   #K_HEAD,d1
+        beq.s   .put
+        lea     txt_none,a1
+        cmp.b   #K_TASK,d1
         bne.s   .put
-        lea     txt_open,a0
+        lea     txt_open,a1
         tst.b   I_DONE(a3)
         beq.s   .put
-        lea     txt_ticked,a0
-.put:   bsr     copy_str
-        lea     I_TEXT(a3),a0
+        lea     txt_ticked,a1
+.put:   move.b  (a1)+,(a2)+
+        bne.s   .put
+        subq.l  #1,a2
+.text:  move.b  (a0)+,(a2)+
+        bne.s   .text
+        move.l  a2,texts_end
+        move.l  d2,a0
+        bsr     read_line
+        movem.l (sp)+,d0/d2/a0-a2
+        rts
+
+; Item A3 (a task) ticked, or not any more
+toggle: movem.l d1/a0,-(sp)
+        eor.b   #1,I_DONE(a3)
+        move.l  I_BOX(a3),d1
+        beq.s   .nobox
+        move.l  d1,a0
+        move.b  #' ',(a0)
+        tst.b   I_DONE(a3)
+        beq.s   .done
+        move.b  #'x',(a0)
+        bra.s   .done
+.nobox: clr.b   I_KIND(a3)                      ; ("- something": given one)
+        move.l  I_TEXT(a3),a0
+        moveq   #K_TASK,d1
+        bsr     new_text
+.done:  movem.l (sp)+,d1/a0
+        rts
+
+; The items written to the file (keep), as they were read but for what is changed. One that is not
+; read whole is not written: it is read again, as it was
+save:   movem.l d0-d3/a0-a3,-(sp)
+        tst.w   cut
+        beq.s   .whole
+        bsr     beep
+        bsr     load
+        bra     .done
+.whole: lea     fbuf,a1
+        moveq   #0,d2
+.each:  cmp.w   n_items,d2
+        bhs.s   .tail
+        move.w  d2,d0
+        bsr     item_ptr
+        moveq   #0,d0
+        move.b  I_BLANKS(a3),d0
+        tst.w   d2                              ; (a heading moved to the top: none before it)
+        bne.s   .next
+        cmp.b   #K_HEAD,I_KIND(a3)
+        bne.s   .next
+        moveq   #0,d0
+        bra.s   .next
+.blank: bsr     put_end
+.next:  dbf     d0,.blank
+        move.l  I_LINE(a3),a0
         bsr     copy_str
-        move.b  #10,(a1)+
+        bsr     put_end
         addq.w  #1,d2
         bra.s   .each
-.write: move.l  a1,d2                           ; its length
+.tail:  move.w  tail_blanks,d0
+        bra.s   .last
+.empty: bsr     put_end
+.last:  dbf     d0,.empty
+        clr.b   (a1)
+        move.l  a1,d2                           ; its length
         sub.l   #fbuf,d2
-        move.l  d2,d0                           ; (what it is now)
-        lea     fbuf,a0
-        bsr     sum_of
-        move.l  d1,file_sum
+        cmp.l   #FILE_MAX,d2                    ; (more than can be read again)
+        bhs.s   .fail
         lea     keep,a0
         moveq   #MODE_WRITE,d1
         rom     ROM_OPEN
         tst.l   d0
-        bmi.s   .done
-        move.l  d0,d1
-        move.l  d1,-(sp)
+        bmi.s   .fail
+        move.l  d0,d3
+        move.l  d3,d1
         lea     fbuf,a0
         rom     ROM_WRITE
-        move.l  (sp)+,d1
+        move.l  d0,-(sp)
+        move.l  d3,d1
         rom     ROM_CLOSE
-.done:  movem.l (sp)+,d0-d2/a0-a3
+        move.l  (sp)+,d1
+        tst.l   d0                              ; (on a full drive it is told first now)
+        bmi.s   .fail
+        cmp.l   d2,d1
+        bne.s   .fail
+        clr.w   unsaved
+        move.l  d2,file_len
+        move.l  d2,d0                           ; (what it is now)
+        lea     fbuf,a0
+        bsr     sum_of
+        move.l  d1,file_sum
+        cmp.l   #texts+FILE_MAX+(FILE_MAX/2),texts_end  ; room again for lines to come
+        blo.s   .done
+        bsr     read_items
+        bra.s   .done
+.fail:  tst.w   unsaved                         ; (told once)
+        bne.s   .done
+        move.w  #1,unsaved
+        bsr     beep
+.done:  movem.l (sp)+,d0-d3/a0-a3
+        rts
+
+; The end of a line at A1, as the file has them
+put_end:
+        tst.w   crlf
+        beq.s   .lf
+        move.b  #13,(a1)+
+.lf:    move.b  #10,(a1)+
+        rts
+
+; A low, soft tone: not done
+beep:   movem.l d0/a0,-(sp)
+        lea     AUD+(31*AUD_VOICE),a0
+        move.l  #CMD_CUT,AUD_CMD(a0)
+        move.l  #WAVE_TRIANGLE,AUD_WAVE(a0)
+        clr.l   AUD_OSC2(a0)
+        clr.l   AUD_FILTER(a0)
+        move.l  #64<<16,AUD_PITCH(a0)
+        move.l  #30<<16,AUD_VOLUME(a0)
+        clr.l   AUD_ATTACK(a0)
+        move.l  #180<<16,AUD_DECAY(a0)
+        clr.l   AUD_SUSTAIN(a0)
+        move.l  #60<<16,AUD_RELEASE(a0)
+        move.l  #CMD_KEYON,AUD_CMD(a0)
+        movem.l (sp)+,d0/a0
+        rts
+
+; → A0: item A3's text as it is drawn: the start of it, if it is long (whole letters)
+shown_text:
+        movem.l d0-d1/a1,-(sp)
+        move.l  I_TEXT(a3),a0
+        lea     shown,a1
+        move.w  #SHOWN_MAX-1,d1
+.byte:  move.b  (a0)+,(a1)+
+        dbeq    d1,.byte
+        beq.s   .done
+.cut:   move.b  -(a1),d0                        ; (back to a letter's first byte: it is left out)
+        and.b   #$C0,d0
+        cmp.b   #$80,d0
+        beq.s   .cut
+        clr.b   (a1)
+.done:  lea     shown,a0
+        movem.l (sp)+,d0-d1/a1
         rts
 
 ; → A3: item D0
 item_ptr:
         move.l  d0,-(sp)
         and.l   #$FFFF,d0
-        lsl.l   #8,d0                           ; (ITEM)
+        lsl.l   #4,d0                           ; (ITEM)
         lea     items,a3
         add.l   d0,a3
         move.l  (sp)+,d0
@@ -366,10 +522,11 @@ insert: movem.l d1-d2/a0-a3,-(sp)
         subq.w  #1,d2
         bra.s   .move
 .room:  bsr     item_ptr
-        move.b  d1,I_KIND(a3)
-        clr.b   I_DONE(a3)
-        lea     I_TEXT(a3),a1
-        bsr     copy_str
+        clr.l   I_KIND(a3)                      ; (no kind yet, not done, no empty line before it …)
+        cmp.b   #K_HEAD,d1
+        bne.s   .text
+        move.b  #1,I_BLANKS(a3)                 ; (… but one before a heading)
+.text:  bsr     new_text
         addq.w  #1,n_items
 .full:  movem.l (sp)+,d1-d2/a0-a3
         rts
@@ -423,12 +580,12 @@ commit: tst.b   field
 .kind:  move.w  editing,d0
         bmi.s   .new
         bsr     item_ptr                        ; the one edited: its text (and kind, a heading)
-        lea     I_TEXT(a3),a1
-        bsr     copy_str
-        cmp.b   #K_NOTE,I_KIND(a3)
-        beq.s   .kept
-        move.b  d1,I_KIND(a3)
-.kept:  move.w  #-1,editing
+        cmp.b   #K_NOTE,I_KIND(a3)              ; (another line stays one)
+        bne.s   .change
+        moveq   #K_NOTE,d1
+.change:
+        bsr     new_text
+        move.w  #-1,editing
         bra.s   .saved
 .new:   move.w  sel,d0
         addq.w  #1,d0
@@ -452,20 +609,28 @@ commit: tst.b   field
         bsr     edit_row
 .out:   rts
 
-; Row D0's text into the field, to be edited
+; Row D0's text into the field, to be edited (one longer than the field takes: not here)
 edit_row:
-        movem.l a0-a1/a3,-(sp)
-        move.w  d0,editing
+        movem.l d1/a0-a1/a3,-(sp)
         bsr     item_ptr
+        move.l  I_TEXT(a3),a0
+        move.l  d0,d1
+        bsr     length
+        exg     d0,d1
+        cmp.l   #FIELD_MAX-4,d1
+        blo.s   .fits
+        bsr     beep
+        bra.s   .out
+.fits:  move.w  d0,editing
         lea     field,a1
         cmp.b   #K_HEAD,I_KIND(a3)
         bne.s   .text
         move.b  #'#',(a1)+
         move.b  #' ',(a1)+
-.text:  lea     I_TEXT(a3),a0
+.text:  move.l  I_TEXT(a3),a0
         bsr     copy_str
         move.l  #-1,fcur                        ; (the cursor at its end)
-        movem.l (sp)+,a0-a1/a3
+.out:   movem.l (sp)+,d1/a0-a1/a3
         rts
 
 ; The tasks done taken away
@@ -649,7 +814,7 @@ draw_rows:
         beq     .head
         cmp.b   #K_TASK,d0
         beq.s   .task
-        lea     I_TEXT(a3),a0                   ; a note: dim
+        bsr     shown_text                      ; a note: dim
         moveq   #PAD+4,d1
         move.l  row_y,d2
         addq.l  #4,d2
@@ -683,7 +848,7 @@ draw_rows:
         move.l  #C_ONACCENT,d3
         moveq   #STYLE_BOLD,d4
         rom     ROM_GFXTEXT
-.text:  lea     I_TEXT(a3),a0
+.text:  bsr     shown_text
         move.l  #TEXT_X,d1
         move.l  row_y,d2
         addq.l  #4,d2
@@ -705,7 +870,7 @@ draw_rows:
         moveq   #C_TEXTDIM,d5
         rom     ROM_GFXFILL
         bra.s   .next
-.head:  lea     I_TEXT(a3),a0                   ; a heading: bold, a line under it
+.head:  bsr     shown_text                      ; a heading: bold, a line under it
         moveq   #PAD+4,d1
         move.l  row_y,d2
         addq.l  #4,d2
@@ -779,7 +944,13 @@ draw_foot:
         moveq   #1,d4
         moveq   #C_SEPARATOR,d5
         rom     ROM_GFXFILL
-        bsr     counts                          ; "3 of 12 done"
+        lea     txt_unsaved,a0                  ; what is wrong, or "3 of 12 done"
+        tst.w   unsaved
+        bne.s   .said
+        lea     txt_cut,a0
+        tst.w   cut
+        bne.s   .said
+        bsr     counts
         lea     line_buf,a1
         move.l  d1,-(sp)
         bsr     put_num
@@ -790,10 +961,12 @@ draw_foot:
         lea     txt_done,a0
         bsr     copy_str
         lea     line_buf,a0
-        moveq   #PAD,d1
+        moveq   #C_TEXTDIM,d3
+        bra.s   .foot
+.said:  moveq   #C_RED,d3
+.foot:  moveq   #PAD,d1
         move.l  d7,d2
         add.l   #11,d2
-        moveq   #C_TEXTDIM,d3
         moveq   #0,d4
         rom     ROM_GFXTEXT
         bsr     clear_place
@@ -871,8 +1044,7 @@ press:  move.l  d1,d5
         bne.s   .choose
         cmp.l   #PAD+6+BOX+4,d5
         bgt.s   .choose
-        not.b   I_DONE(a3)
-        and.b   #1,I_DONE(a3)
+        bsr     toggle
         bsr     save
         bra     redraw
 .choose:
@@ -929,8 +1101,7 @@ menu_chosen:
         bsr     item_ptr
         cmp.w   #M_TICK,d1
         bne.s   .nottick
-        not.b   I_DONE(a3)
-        and.b   #1,I_DONE(a3)
+        bsr     toggle
         bsr     save
         bra     redraw
 .nottick:
@@ -978,8 +1149,7 @@ key:    tst.l   d1
         bsr     item_ptr
         cmp.b   #K_TASK,I_KIND(a3)
         bne     none
-        not.b   I_DONE(a3)
-        and.b   #1,I_DONE(a3)
+        bsr     toggle
         bsr     save
         bra     redraw
 .bs:    cmp.w   #KEY_BACKSPACE,d2               ; Backspace, nothing typed: the row chosen out
@@ -987,7 +1157,7 @@ key:    tst.l   d1
         tst.b   field
         beq     .take
 .field: lea     field,a0                        ; the field's keys: letters in at its cursor, the
-        move.l  #TEXT_MAX,d4                    ; arrows, Backspace, Delete, Cmd+C, X, V (the ROM's)
+        move.l  #FIELD_MAX,d4                   ; arrows, Backspace, Delete, Cmd+C, X, V (the ROM's)
         move.l  fcur,d5
         rom     ROM_GUIFIELDKEY
         tst.l   d0
@@ -1093,7 +1263,7 @@ print_list:
         bne.s   .nothead
         lea     prn_headon,a0
         bsr     copy_str
-        lea     I_TEXT(a3),a0
+        move.l  I_TEXT(a3),a0
         bsr     copy_str
         lea     prn_headoff,a0
         bra.s   .put
@@ -1105,7 +1275,7 @@ print_list:
         beq.s   .text
         lea     prn_ticked,a0
 .text:  bsr     copy_str
-        lea     I_TEXT(a3),a0
+        move.l  I_TEXT(a3),a0
         bsr     copy_str
         lea     prn_nl,a0
 .put:   bsr     copy_str
@@ -1262,6 +1432,8 @@ txt_keep:       dc.b    "Keep",0
 txt_clear:      dc.b    "Clear Done",0
 txt_of:         dc.b    " of ",0
 txt_done:       dc.b    " done",0
+txt_unsaved:    dc.b    "Not saved: is the drive full?",0
+txt_cut:        dc.b    "Too long to be changed here",0
 txt_tick:       dc.b    "v",0
 txt_hash:       dc.b    "# ",0
 txt_open:       dc.b    "- [ ] ",0
@@ -1357,8 +1529,18 @@ win_w:          ds.w    1
 win_h:          ds.w    1
 row_y:          ds.l    1
 num_buf:        ds.b    16
-field:          ds.b    TEXT_MAX+8
-line_buf:       ds.b    TEXT_MAX+16
+cut:            ds.w    1                       ; the list is not all here: not to be saved
+unsaved:        ds.w    1                       ; what is here is not on the drive
+crlf:           ds.w    1                       ; its lines end with CR LF
+tail_blanks:    ds.w    1                       ; the empty lines after the last
+        even
+file_len:       ds.l    1
+texts_end:      ds.l    1                       ; where the next line goes in texts
+field:          ds.b    FIELD_MAX+8
+line_buf:       ds.b    64
+shown:          ds.b    SHOWN_MAX+8
+        even
 items:          ds.b    ITEMS_MAX*ITEM
-fbuf:           ds.b    FILE_MAX
+texts:          ds.b    TEXTS_MAX
+fbuf:           ds.b    TEXTS_MAX+FILE_MAX+(ITEMS_MAX*32)       ; (as it is written, or printed)
         even

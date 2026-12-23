@@ -24,9 +24,22 @@ front:  moveq   #0,d0
 .none:  moveq   #-1,d0
         rts
 
+; Z set if there is room for the folder A0's path in a window (one longer is not opened: cut short it
+; would be another folder's)
+path_fits:
+        movem.l d0/a0,-(sp)
+        move.w  #PATH_MAX-1,d0
+.byte:  tst.b   (a0)+
+        dbeq    d0,.byte
+        movem.l (sp)+,d0/a0
+        rts
+
 ; Opens a window on the folder A0 (from the drive's top, "" or "asm/"), or brings its window forward
 open_window:
-        movem.l d0-d3/a0-a2,-(sp)
+        bsr     path_fits
+        beq.s   .fits
+        jmp     beep
+.fits:  movem.l d0-d3/a0-a2,-(sp)
         move.l  a0,a2
         lea     wins,a1                         ; open already?
         moveq   #0,d0

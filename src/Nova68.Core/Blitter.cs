@@ -44,6 +44,7 @@ public sealed class Blitter : IDevice
     private readonly byte[] _ram;
     private readonly byte[] _regs = new byte[0x2C];
     private readonly byte[] _job = new byte[0x2C];
+    private uint[] _source = [];                        // a copy's source, read (kept: as large as the largest yet)
     private uint _jobCommand;
 
     /// <summary>The CPU cycle counter, since reset (set by <see cref="Machine"/>).</summary>
@@ -149,7 +150,8 @@ public sealed class Blitter : IDevice
         var alpha = (int)Math.Min(Job16(Alpha), 255u);
 
         // The source is read before anything is written, so source and destination may overlap
-        var source = new uint[sw * sh];
+        if (_source.Length < sw * sh) _source = new uint[sw * sh];
+        var source = _source;
         for (var y = 0; y < sh; y++)
         for (var x = 0; x < sw; x++)
             source[y * sw + x] = Get(src + y * srcStride + (long)x * bpp, bpp);

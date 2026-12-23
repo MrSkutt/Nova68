@@ -38,15 +38,15 @@ LIST_Y          equ     (BAR_H+4)
 FIELD_Y         equ     (LIST_Y+(ROWS*ROW_H)+6)
 ADD_W           equ     50
 REMOVE_W        equ     66
-E_MAX           equ     256                     ; the events: each …
-E_SIZE          equ     64
+E_MAX           equ     1024                    ; the events: each …
+E_SIZE          equ     512
 E_YEAR          equ     0                       ; W  its year, 0 every year
 E_MONTH         equ     2                       ; B
 E_DAY           equ     3                       ; B
 E_KIND          equ     4                       ; B  0 an event, 1 To Do's, 2 a line kept as it is
 E_TEXT          equ     6                       ; its text (UTF-8, ending with 0)
 TEXT_MAX        equ     (E_SIZE-E_TEXT-1)
-FBUF_MAX        equ     32768
+FBUF_MAX        equ     $40000                  ; a file read: less than 256 KB
 H               equ     (GRID_Y+(6*CELL_H)+FOOT_H+4)
 NAV_W           equ     28
 TODAY_W         equ     60
@@ -788,13 +788,21 @@ key:    tst.w   focus                           ; typing in the field: its keys 
 load_events:
         movem.l d0-d7/a0-a4,-(sp)
         clr.w   n_events
+        clr.w   cut
         lea     txt_calfile,a0
         lea     fbuf,a1
         move.l  #FBUF_MAX-1,d1
         rom     ROM_LOAD
-        tst.l   d0
-        bmi.s   .todo
-        lea     fbuf,a2
+        cmp.l   #FBUF_MAX-1,d0                  ; (as much as there is room for: perhaps more)
+        blt.s   .whole
+        move.w  #1,cut
+.whole: tst.l   d0
+        bpl.s   .read
+        cmp.l   #-1,d0                          ; (none yet; one that cannot be read is not written over)
+        beq.s   .todo
+        move.w  #1,cut
+        bra.s   .todo
+.read:  lea     fbuf,a2
         clr.b   (a2,d0.l)
         moveq   #0,d7                           ; (Calendar.cal's)
         bsr     read_lines
@@ -847,7 +855,7 @@ cal_line:
         tst.b   (a3)
         beq.s   .done                           ; (an empty one: not kept)
         bsr     new_event                       ; → A4
-        beq.s   .done
+        beq.s   .full
         move.l  a3,a0
         bsr     parse_date
         bmi.s   .other
@@ -865,8 +873,13 @@ cal_line:
         move.b  #2,E_KIND(a4)
 .text:  lea     E_TEXT(a4),a1
         bsr     copy_text
-        addq.w  #1,n_events
+        tst.w   d0                              ; (cut: more in the file than here)
+        beq.s   .whole
+        move.w  #1,cut
+.whole: addq.w  #1,n_events
 .done:  rts
+.full:  move.w  #1,cut
+        rts
 
 ; To Do's line A3: an unticked task ("- [ ] …") with a date (YYYY-MM-DD) in it
 todo_line:
@@ -995,29 +1008,28 @@ digits: moveq   #0,d0                           ; (D2 used: the year is in D4)
         bls.s   .digit
 .done:  rts
 
-; The text A0 into A1, TEXT_MAX bytes at most (not a character cut), ending with 0
+; The text A0 into A1, TEXT_MAX bytes at most (not a character cut), ending with 0 → D0.w ≠ 0 if it
+; was cut
 copy_text:
-        moveq   #TEXT_MAX-1,d0
+        move.w  #TEXT_MAX,d0
 .byte:  move.b  (a0)+,(a1)+
         dbeq    d0,.byte
-        beq.s   .done
-.cut:   move.b  -1(a1),d0                       ; (full: back to a character's start)
+        beq.s   .whole
+.cut:   move.b  -(a1),d0                        ; (full: back to a character's start, it left out)
         and.b   #$C0,d0
         cmp.b   #$80,d0
-        bne.s   .end
-        subq.l  #1,a1
-        bra.s   .cut
-.end:   clr.b   -1(a1)
-        move.b  -2(a1),d0
-        and.b   #$C0,d0
-        cmp.b   #$C0,d0
-        bne.s   .done
-        clr.b   -2(a1)
-.done:  rts
+        beq.s   .cut
+        clr.b   (a1)
+        moveq   #1,d0
+        rts
+.whole: moveq   #0,d0
+        rts
 
 ; Written: Calendar.cal's events and lines, as they are now
 save_events:
         movem.l d0-d3/a0-a4,-(sp)
+        tst.w   cut                             ; (not all of the file here: it stays as it is)
+        bne     .fail
         lea     fbuf,a1
         lea     events,a4
         move.w  n_events,d3
@@ -1049,14 +1061,42 @@ save_events:
         moveq   #MODE_WRITE,d1
         rom     ROM_OPEN
         tst.l   d0
-        bmi.s   .done
-        move.l  d0,d1
-        move.l  d1,-(sp)
+        bmi.s   .fail
+        move.l  d0,d3
+        move.l  d3,d1
         lea     fbuf,a0
         rom     ROM_WRITE
-        move.l  (sp)+,d1
+        move.l  d0,-(sp)
+        move.l  d3,d1
         rom     ROM_CLOSE
+        move.l  (sp)+,d1
+        tst.l   d0                              ; (a full drive may be told of first now)
+        bmi.s   .fail
+        cmp.l   d2,d1
+        bne.s   .fail
+        clr.w   unsaved
+        bra.s   .done
+.fail:  move.w  #1,unsaved
+        bsr     beep
+        bsr     load_events                     ; (what is on the drive: what was changed is not)
 .done:  movem.l (sp)+,d0-d3/a0-a4
+        rts
+
+; A low, soft tone: not done
+beep:   movem.l d0/a0,-(sp)
+        lea     AUD+(31*AUD_VOICE),a0
+        move.l  #CMD_CUT,AUD_CMD(a0)
+        move.l  #WAVE_TRIANGLE,AUD_WAVE(a0)
+        clr.l   AUD_OSC2(a0)
+        clr.l   AUD_FILTER(a0)
+        move.l  #64<<16,AUD_PITCH(a0)
+        move.l  #30<<16,AUD_VOLUME(a0)
+        clr.l   AUD_ATTACK(a0)
+        move.l  #180<<16,AUD_DECAY(a0)
+        clr.l   AUD_SUSTAIN(a0)
+        move.l  #60<<16,AUD_RELEASE(a0)
+        move.l  #CMD_KEYON,AUD_CMD(a0)
+        movem.l (sp)+,d0/a0
         rts
 
 ; D0 (0–99) as two digits at A1
@@ -1126,6 +1166,8 @@ add_event:
         bsr     copy_text
         addq.w  #1,n_events
         bsr     save_events
+        tst.w   unsaved                         ; (what was typed is kept, to be tried again)
+        bne     redraw
         clr.b   field
         move.w  #1,focus
         moveq   #APP_REDRAW|APP_RELOAD,d0
@@ -1152,10 +1194,11 @@ remove_event:
         move.w  n_events,d6                     ; those after it down one
         subq.w  #1,d6
         sub.w   d7,d6
-        mulu.w  #E_SIZE,d6
+        mulu.w  #E_SIZE/4,d6                    ; (more than a word holds)
         bra.s   .next
-.move:  move.b  E_SIZE(a4),(a4)+
-.next:  dbf     d6,.move
+.move:  move.l  E_SIZE(a4),(a4)+
+.next:  subq.l  #1,d6
+        bpl.s   .move
         subq.w  #1,n_events
         move.w  #-1,sel
         bsr     save_events
@@ -1192,6 +1235,7 @@ draw_panel:
         beq.s   .same
         move.l  d0,sel_day
         move.w  #-1,sel
+        clr.w   unsaved
 .same:  bsr     day_events
         tst.w   n_shown
         bne.s   .rows
@@ -1254,7 +1298,18 @@ draw_panel:
         move.l  #PANEL_W-(2*PAD),d3
         moveq   #22,d4
         rom     ROM_GUIFIELD
-        tst.w   focus
+        tst.w   unsaved                         ; what is wrong, under it
+        beq.s   .saved
+        lea     txt_unsaved,a0
+        tst.w   cut
+        beq.s   .wrong
+        lea     txt_cut,a0
+.wrong: move.l  #PANEL_X+PAD+2,d1
+        move.l  #FIELD_Y+26,d2
+        moveq   #C_RED,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+.saved: tst.w   focus
         bne.s   .done
         tst.b   field
         bne.s   .done
@@ -1473,6 +1528,8 @@ txt_todofile:   dc.b    "/system/To Do.todo",0
 txt_oldcal:     dc.b    "/Calendar.cal",0
 txt_oldtodo:    dc.b    "/To Do.todo",0
 txt_task:       dc.b    "- [ ] ",0
+txt_unsaved:    dc.b    "Not saved: is the drive full?",0
+txt_cut:        dc.b    "Calendar.cal is too long",0
 txt_add:        dc.b    "Add",0
 txt_remove:     dc.b    "Remove",0
 txt_yearly:     dc.b    "Yearly",0
@@ -1496,7 +1553,7 @@ month:          ds.l    1                       ; (the month shown, while it is 
 ticks:          ds.w    1
 date_buf:       ds.b    8
 num_buf:        ds.b    16
-line_buf:       ds.b    128
+line_buf:       ds.b    E_SIZE+64
 n_events:       ds.w    1                       ; the events …
 n_shown:        ds.w    1                       ; … the day's (their numbers in shown) …
 sel:            ds.w    1                       ; … the one chosen of them (−1 none) …
@@ -1508,6 +1565,8 @@ field:          ds.b    TEXT_MAX+8
 fcur:           ds.l    1                       ; its cursor: before its letter fcur
         even
 shown:          ds.w    E_MAX
+cut:            ds.w    1                       ; Calendar.cal is not all here: not to be saved
+unsaved:        ds.w    1                       ; what was changed last could not be
 events:         ds.b    E_MAX*E_SIZE
-fbuf:           ds.b    FBUF_MAX
+fbuf:           ds.b    (E_MAX*E_SIZE)+(E_MAX*16)       ; (as much as is read, or written)
         even

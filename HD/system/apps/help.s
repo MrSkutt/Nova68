@@ -18,7 +18,7 @@
 W               equ     540                     ; its contents' size, at first
 H               equ     300
 BAR_H           equ     30                      ; its buttons
-PATH            equ     128
+PATH            equ     192
 FILE_MAX        equ     $20000                  ; a chapter's text, at most
 CH_MAX          equ     48                      ; the chapters …
 CH_SIZE         equ     96                      ; … each its file's name (32) and its title

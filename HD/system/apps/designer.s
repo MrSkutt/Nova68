@@ -19,7 +19,7 @@
 
 W               equ     540                     ; its contents' size, at first
 H               equ     280
-PATH            equ     128
+PATH            equ     192
 MAX_CTL         equ     64                      ; a form's controls, at most
 TEXT_MAX        equ     64                      ; a control's text, with its 0
 NAME_MAX        equ     32                      ; its name
@@ -446,6 +446,8 @@ save_form:
         move.l  d0,d5
         move.l  d3,d1
         rom     ROM_CLOSE
+        tst.l   d0                              ; (a full drive may be told of first now)
+        bmi.s   .fail
         cmp.l   d2,d5
         bne.s   .fail
         bsr     save_ids

@@ -24,7 +24,7 @@
 
 W               equ     596                     ; its contents' size, at first
 H               equ     300
-PATH            equ     128
+PATH            equ     192
 SONG_MAX        equ     $800000                 ; what is heard, as an .n68s
 UNDO_N          equ     24                      ; edits kept to be undone
 UNDO_SLOT       equ     (TRK_PATSIZE+16)        ; each: the pattern's number and rows, its cells

@@ -828,7 +828,7 @@ app_icon:
         lea     icon_path,a0
         bsr     same_text
         beq.s   .kept
-.other: lea     PATH_MAX(a1),a1
+.other: lea     PATH_ROOM(a1),a1
         addq.w  #1,d4
         cmp.w   #ICONS_KEPT,d4
         blo.s   .look
@@ -839,7 +839,7 @@ app_icon:
         move.w  d0,ic_next
         move.b  #1,(a2,d4.w)                    ; (an app without one, unless it is read)
         move.w  d4,d0
-        mulu.w  #PATH_MAX,d0
+        mulu.w  #PATH_ROOM,d0
         lea     ic_paths,a1
         add.l   d0,a1
         lea     icon_path,a0

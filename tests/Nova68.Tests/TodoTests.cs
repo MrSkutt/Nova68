@@ -61,9 +61,9 @@ public class TodoTests
     }
 
     [Fact]
-    public void A_line_longer_than_a_task_holds_is_cut_at_a_whole_letter_and_harms_no_other()
+    public void A_list_keeps_every_line_as_it_is_but_the_one_changed()
     {
-        // A line past the room read once wrote over the list's first row (moveq #128 is −128: no end)
+        // Lines were cut at 240 bytes, those after the 400th were gone, and so were the spaces and the empty lines
         var dir = Path.Combine(Path.GetTempPath(), $"nova68-os-{Guid.NewGuid():N}");
         Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));
         foreach (var f in new[] { "novaos.n68", "icons.bin" })
@@ -71,7 +71,9 @@ public class TodoTests
         File.Copy(Path.Combine(Root(), "HD", "system", "apps", "todo.app"), Path.Combine(dir, "system", "apps", "todo.app"));
         var list = Path.Combine(dir, "system", "To Do.todo");
         var longText = new string('x', 239) + string.Concat(Enumerable.Repeat("åäö ", 30)) + "och MAP LOAD";   // (byte 240 inside the å)
-        File.WriteAllText(list, $"# NovaOS och appar\n- [ ] short\n- [x] {longText}\n\n# Later\n- [ ] after\n");
+        var rest = $"- [x] {longText}\n\n\n  - [ ] under it\n* [X] star\n- no box\n  a note, moved in\n## Later\n- [ ] after\n"
+            + string.Concat(Enumerable.Range(0, 900).Select(i => $"- [ ] task {i}\n")) + "\n\n";
+        File.WriteAllText(list, $"\n# NovaOS och appar\n- [ ] short\n{rest}");
         try
         {
             using var m = new Machine();
@@ -86,7 +88,43 @@ public class TodoTests
             m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(10);
             var saved = File.ReadAllBytes(list);
             var text = new System.Text.UTF8Encoding(false, throwOnInvalidBytes: true).GetString(saved);   // (no half letters)
-            Assert.Equal($"# NovaOS och appar\n- [x] short\n- [x] {new string('x', 239)}\n\n# Later\n- [ ] after\n", text);
+            Assert.Equal($"# NovaOS och appar\n- [x] short\n{rest}", text);
+
+            // one without a box, ticked: given one; the long one edited in the field, whole
+            void Click(int row, int x) { m.Input.MouseMove(left + x, top + 36 + 2 + row * 18 + 9); Frames(20); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(10); }
+            Click(5, 19);
+            rest = rest.Replace("- no box", "- [x] no box");
+            Assert.Equal($"# NovaOS och appar\n- [x] short\n{rest}", File.ReadAllText(list));
+            Click(2, 100);
+            m.Input.KeyDown(0x28); Frames(2); m.Input.KeyUp(0x28); Frames(6);
+            m.Input.Text("!"); Frames(4);
+            m.Input.KeyDown(0x28); Frames(2); m.Input.KeyUp(0x28); Frames(10);
+            rest = rest.Replace("MAP LOAD", "MAP LOAD!");
+            Assert.Equal($"# NovaOS och appar\n- [x] short\n{rest}", File.ReadAllText(list));
+
+            // CR LF stays CR LF
+            File.WriteAllText(list, "# A\r\n- [ ] b\r\n");
+            Frames(70);
+            Click(1, 19);
+            Assert.Equal("# A\r\n- [x] b\r\n", File.ReadAllText(list));
+
+            // too long to be read whole: shown, never written
+            var huge = string.Concat(Enumerable.Range(0, 9000).Select(i => $"- [ ] task {i}\n"));
+            File.WriteAllText(list, huge);
+            Frames(90);
+            Click(1, 19);
+            Assert.Equal(huge, File.ReadAllText(list));
+
+            // it cannot be saved: said, kept, and saved when it can be
+            if (OperatingSystem.IsWindows()) return;
+            File.WriteAllText(list, "- [ ] a\n- [ ] b\n");
+            Frames(90);
+            File.SetUnixFileMode(list, UnixFileMode.UserRead);
+            Click(0, 19);
+            Assert.Equal("- [ ] a\n- [ ] b\n", File.ReadAllText(list));
+            File.SetUnixFileMode(list, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            Frames(130);
+            Assert.Equal("- [x] a\n- [ ] b\n", File.ReadAllText(list));
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -125,11 +163,11 @@ public class TodoTests
             string Saved() => File.ReadAllText(list);
 
             ClickRow(1, 19);                                    // A calendar's box: ticked, saved as Markdown
-            Assert.Equal("# Nova 68\n- [x] A calendar\n- [x] The browser\n\n# Games\n- [ ] Pulsar\nA note\n", Saved());
+            Assert.Equal("# Nova 68\n- [x] A calendar\n- [x] The browser\n\n# Games\n* [ ] Pulsar\nA note\n", Saved());
             ClickRow(4, 100);                                   // Pulsar chosen; a task typed: after it
             Type("Comet Trail");
             Key(0x28);
-            Assert.Contains("- [ ] Pulsar\n- [ ] Comet Trail\nA note\n", Saved());
+            Assert.Contains("* [ ] Pulsar\n- [ ] Comet Trail\nA note\n", Saved());
             Type("# Later");                                    // a heading
             Key(0x28);
             Assert.Contains("- [ ] Comet Trail\n\n# Later\nA note\n", Saved());
@@ -143,7 +181,7 @@ public class TodoTests
             int w = m.Bus.Read16(app + (uint)sym["win_w"]), h = m.Bus.Read16(app + (uint)sym["win_h"]);
             m.Input.MouseMove(left + w - 8 - 48, top + h - 32 + 5 + 11); Frames(20);
             m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6);
-            Assert.Equal("# Nova 68\n\n# Games\n- [ ] Pulsar\n- [ ] Comet Trail\nA note\n", Saved());
+            Assert.Equal("# Nova 68\n\n# Games\n* [ ] Pulsar\n- [ ] Comet Trail\nA note\n", Saved());
 
             File.WriteAllText(list, "# Next\n- [ ] Release\n\n# Done today\n- [x] Printer\n");   // written by someone else
             Frames(70);                                         // (in front: seen within a second)

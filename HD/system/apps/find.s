@@ -1048,11 +1048,24 @@ utf8:   cmp.l   #$80,d0
         or.b    #$C0,d1
         move.b  d1,(a1)+
         bra.s   .last
-.three: move.l  d0,d1
+.three: cmp.l   #$10000,d0
+        bhs.s   .four
+        move.l  d0,d1
         lsr.l   #8,d1
         lsr.l   #4,d1
         or.b    #$E0,d1
+        bra.s   .third
+.four:  move.l  d0,d1
+        swap    d1
+        lsr.w   #2,d1
+        or.b    #$F0,d1
         move.b  d1,(a1)+
+        move.l  d0,d1
+        lsr.l   #8,d1
+        lsr.l   #4,d1
+        and.b   #$3F,d1
+        or.b    #$80,d1
+.third: move.b  d1,(a1)+
         move.l  d0,d1
         lsr.l   #6,d1
         and.b   #$3F,d1

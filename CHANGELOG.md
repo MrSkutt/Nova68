@@ -16,6 +16,10 @@
 - A damaged song, picture or archive (`.xm`, `.ym`, `.zip`, `.tar`, `.gz` …) is told of as damaged: it ended the whole machine, or in the tracker the editor, and a YM song that said it was a gigabyte held the machine for a minute.
 - Files whose names are longer than programs in the machine have room for (55 bytes) can be opened, moved and copied there: they are listed by a short name with their extension (`A_very_long_na~3f0c.sid`).
 - A saved state opens only files on the drive.
+- NovaOS's To Do keeps every line of its list as it is but the one changed, however long, with the spaces and empty lines: lines were cut at 240 bytes, and those after the 400th were gone, as soon as anything was ticked. The Calendar keeps long and many events too (57 bytes and 256 before). A list or a calendar too long to be read whole is shown and never written over, and one that could not be saved is said to be so.
+- NovaOS's editor, Paint, Fonts, form designer, terminal and Term look at what `ROM_CLOSE` answers: on a full disk they said "Saved".
+- NovaOS: a file far down among folders with long names no longer writes past the room for its path, and opens in its app with its whole path; a folder too far down for a window (over 127 bytes) is not opened, with a beep, instead of another being shown. A picture on the desktop that is very long and narrow is tiled instead of dividing by nothing. The editor's cursor blinks as it should after nine hours too, and Find takes emoji.
+- The blitter's copies make no garbage (up to 25 MB a second in Dark Corners).
 
 ## 0.12.0 (preview)
 

@@ -217,8 +217,10 @@ load_desk_pic:
         tst.l   d0
         bmi.s   .fail
         move.w  d0,desk_ph
+        beq.s   .fail                           ; (nothing in it)
         swap    d0
         move.w  d0,desk_pw
+        beq.s   .fail
         move.w  #1,desk_has
         bsr     cover_size
         bra.s   .done
@@ -227,9 +229,11 @@ load_desk_pic:
         rts
 
 ; desk_pw × desk_ph → cov_w × cov_h (as large as covers the screen, its shape kept), cov_x, cov_y
-; (how much of it is cut off at the left and the top); a small picture is tiled instead (desk_tiled)
+; (how much of it is cut off at the left and the top); a small picture is tiled instead (desk_tiled),
+; and one so long and narrow that it would be cut to almost nothing
+COV_MAX         equ     32000
 cover_size:
-        movem.l d0-d1,-(sp)
+        movem.l d0-d2,-(sp)
         clr.w   desk_tiled
         move.w  scr_w,d0
         lsr.w   #1,d0
@@ -239,8 +243,8 @@ cover_size:
         lsr.w   #1,d0
         cmp.w   desk_ph,d0
         blo.s   .cover
-        move.w  #1,desk_tiled
-        bra.s   .done
+.tile:  move.w  #1,desk_tiled
+        bra     .done
 .cover: moveq   #0,d0
         move.w  desk_pw,d0
         mulu.w  scr_h,d0
@@ -250,12 +254,20 @@ cover_size:
         cmp.l   d1,d0
         bls.s   .bywidth
         move.w  scr_h,cov_h                     ; wider than the screen: as high as it
-        divu.w  desk_ph,d0
+        moveq   #0,d2
+        move.w  desk_ph,d2
+        divu.l  d2,d0
+        cmp.l   #COV_MAX,d0
+        bhi.s   .tile
         move.w  d0,cov_w
         bra.s   .cut
 .bywidth:
         move.w  scr_w,cov_w                     ; as wide as it
-        divu.w  desk_pw,d1
+        moveq   #0,d2
+        move.w  desk_pw,d2
+        divu.l  d2,d1
+        cmp.l   #COV_MAX,d1
+        bhi.s   .tile
         move.w  d1,cov_h
 .cut:   move.w  cov_w,d0
         sub.w   scr_w,d0
@@ -265,7 +277,7 @@ cover_size:
         sub.w   scr_h,d0
         asr.w   #1,d0
         move.w  d0,cov_y
-.done:  movem.l (sp)+,d0-d1
+.done:  movem.l (sp)+,d0-d2
         rts
 
 ; The desktop's picture in D0, D1, D2 × D3 on the canvas, as it is on the whole screen (tiled, or

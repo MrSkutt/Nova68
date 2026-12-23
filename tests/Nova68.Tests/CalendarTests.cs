@@ -129,6 +129,61 @@ public class CalendarTests
     }
 
     [Fact]
+    public void The_calendar_keeps_long_and_many_events_and_what_was_typed_when_it_cannot_be_saved()
+    {
+        // An event was cut at 57 bytes, and those after the 256th were gone, as soon as one was added
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-os-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));
+        foreach (var f in new[] { "novaos.n68", "icons.bin", "apps/calendar.app" })
+            File.Copy(Path.Combine(Root(), "HD", "system", f), Path.Combine(dir, "system", f));
+        var cal = Path.Combine(dir, "system", "Calendar.cal");
+        var events = $"2026-12-24 {string.Concat(Enumerable.Repeat("Julafton hos åtta tomtar ", 12))}\n"
+            + string.Concat(Enumerable.Range(0, 600).Select(i => $"2027-02-{i % 28 + 1:00} Event {i}\n"));
+        File.WriteAllText(cal, events);
+        try
+        {
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.BootPath = "system/apps/calendar.app";
+            uint app = 0;
+            m.Host.AppLoaded += (_, at) => app = at;
+            m.Reset();
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            Frames(90);
+            var options = new AssemblerOptions();
+            options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
+            var sym = M68kAssembler.AssembleFile(Path.Combine(Root(), "HD", "system", "apps", "calendar.s"), options).Symbols;
+            void Key(int code) { m.Input.KeyDown(code); Frames(2); m.Input.KeyUp(code); Frames(4); }
+            var (top, left) = NovaOSTests.FrontOrigin(m);
+            void Click(int x, int y) { m.Input.MouseMove(left + x, top + y); Frames(20); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6); }
+            void Type(string text) { m.Input.Text(text); Frames(12); }
+            m.Bus.Write32(app + (uint)sym["chosen"], (uint)Days(2026, 12, 24));
+            Key(0x4F); Key(0x50);
+            const int panel = 326, list = 38 + 4, field = list + 8 * 18 + 6;
+            Click(panel + 8 + 20, field + 11);
+            Type("Paket"); Key(0x28);
+            Assert.Equal(events + "2026-12-24 Paket\n", File.ReadAllText(cal));
+            Key(0x29);
+            Click(panel + 30, list + 9);                            // the long one, the file's first, taken away: the others stay
+            Key(0x2A);
+            Assert.Equal(events[(events.IndexOf('\n') + 1)..] + "2026-12-24 Paket\n", File.ReadAllText(cal));
+
+            if (OperatingSystem.IsWindows()) return;
+            var saved = File.ReadAllText(cal);
+            File.SetUnixFileMode(cal, UnixFileMode.UserRead);
+            Click(panel + 8 + 20, field + 11);
+            Type("Gran"); Key(0x28);
+            Assert.Equal(saved, File.ReadAllText(cal));
+            Assert.Equal(1, m.Bus.Read16(app + (uint)sym["unsaved"]));
+            File.SetUnixFileMode(cal, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            Key(0x28);                                              // (what was typed is still there)
+            Assert.Equal(saved + "2026-12-24 Gran\n", File.ReadAllText(cal));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void The_calendar_is_byte_for_byte_the_app_rmac_builds()
     {
         var options = new AssemblerOptions();

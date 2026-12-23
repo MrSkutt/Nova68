@@ -3118,6 +3118,68 @@ public class NovaOSTests
         finally { Directory.Delete(dir, true); }
     }
 
+    [Fact]
+    public void A_file_far_down_with_a_long_name_opens_and_a_folder_too_far_down_is_not_opened_as_another()
+    {
+        // Paths were copied without a limit: 126 bytes of folder and 55 of name into 130
+        var dir = DriveWith("z.txt", "z"u8.ToArray());
+        string A(char c) => new(c, 40);
+        var third = Path.Combine(dir, A('a'), A('b'), A('c'));
+        Directory.CreateDirectory(Path.Combine(third, A('d')));
+        var name = new string('e', 90) + ".txt";                    // (and one longer than a program has room for)
+        File.WriteAllText(Path.Combine(third, name), "far down");
+        try
+        {
+            using var m = Boot(dir);
+            void Key(int code) { m.Input.KeyDown(code); for (var i = 0; i < 2; i++) m.RunFrame(); m.Input.KeyUp(code); for (var i = 0; i < 6; i++) m.RunFrame(); }
+            var sym = NovaSymbols.Value;
+            uint Front() => 0x100000 + (uint)sym["wins"] + m.Bus.Read8(0x100000 + (uint)sym["zorder"] + m.Bus.Read16(0x100000 + (uint)sym["zcount"]) - 1u) * (uint)sym["W_SIZE"];
+            string Text(uint at) => System.Text.Encoding.UTF8.GetString(m.Bus.Ram.AsSpan((int)at, 256)).Split('\0')[0];
+            for (var level = 0; level < 3; level++) { Key(0x4F); Key(0x28); }
+            var folder = $"{A('a')}/{A('b')}/{A('c')}/";
+            Assert.Equal(folder, Text(Front() + (uint)sym["W_PATH"]));
+            Key(0x4F); Key(0x28);                                   // the fourth: too long for a window, it stays
+            Assert.Equal(folder, Text(Front() + (uint)sym["W_PATH"]));
+            Key(0x4F); Key(0x28);                                   // the file: in the editor, its whole path
+            for (var i = 0; i < 60; i++) m.RunFrame();
+            Assert.Equal("system/apps/editor.app", Text(Front() + (uint)sym["W_PATH"]));
+            Assert.Equal($"/{folder}{HostInterface.ShortName(name)}", Text(0x100000 + (uint)sym["doc_path"]));
+            Assert.Contains("far down", System.Text.Encoding.Latin1.GetString(m.Bus.Ram));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Theory]
+    [InlineData(1920, 1080, false, 640, 360)]
+    [InlineData(2000, 1000, false, 720, 360)]
+    [InlineData(640, 900, false, 640, 900)]
+    [InlineData(2048, 5, true, 0, 0)]                               // (as high as the screen it would be 147,456 wide: more than a word)
+    [InlineData(3, 2000, true, 0, 0)]
+    [InlineData(100, 100, true, 0, 0)]
+    public void The_desktops_picture_covers_the_screen_or_is_tiled_whatever_its_shape(int width, int height, bool tiled, int w, int h)
+    {
+        var dir = DriveWith("a.txt", "a"u8.ToArray());
+        try
+        {
+            using var m = Boot(dir);
+            var sym = NovaSymbols.Value;
+            uint At(string name) => 0x100000 + (uint)sym[name];
+            m.Bus.Write16(At("desk_pw"), (ushort)width);
+            m.Bus.Write16(At("desk_ph"), (ushort)height);
+            const uint stay = 0x800;                                // cover_size called, coming back to a bra to itself
+            m.Bus.Write16(stay, 0x60FE);
+            var sp = m.Cpu[CpuRegister.SP] - 4;
+            m.Bus.Write32(sp, stay);
+            m.Cpu[CpuRegister.SP] = sp;
+            m.Cpu[CpuRegister.PC] = At("cover_size");           // (it waits for the next frame: there it goes on)
+            m.RunFrame(); m.RunFrame();
+            Assert.Equal(stay, m.Cpu[CpuRegister.PC]);
+            Assert.Equal(tiled ? 1 : 0, NovaWord(m, "desk_tiled"));
+            if (!tiled) Assert.Equal((w, h), (NovaWord(m, "cov_w"), NovaWord(m, "cov_h")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     // NovaOS's symbols (its window table and the like), as its source has them
     private static readonly Lazy<IReadOnlyDictionary<string, long>> NovaSymbols = new(() =>
     {

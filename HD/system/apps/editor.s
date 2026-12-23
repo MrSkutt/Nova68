@@ -27,7 +27,7 @@
 
 W               equ     500                     ; its contents' size, at first
 H               equ     268
-PATH            equ     128                     ; a path, at most
+PATH            equ     192                     ; a path, at most
 TEXT_MAX        equ     $100000                 ; a text: up to 1 MB …
 LINES_MAX       equ     32768                   ; … and so many lines
 UNDO_MAX        equ     $20000                  ; its edits kept, to be undone
@@ -306,7 +306,7 @@ tick:   addq.l  #1,frames
         beq     none
         move.l  frames,d0
         sub.l   t0,d0
-        divu.w  #30,d0
+        divu.l  #30,d0                          ; (.l: a word is full after nine hours)
         and.w   #1,d0
         cmp.w   blink,d0
         beq     none
@@ -1965,8 +1965,10 @@ save_text:
         move.l  d0,-(sp)
         move.l  d3,d1
         rom     ROM_CLOSE
-        move.l  (sp)+,d0
-        cmp.l   textlen,d0
+        move.l  (sp)+,d1
+        tst.l   d0                              ; (a full drive may be told of first now)
+        bmi.s   .fail
+        cmp.l   textlen,d1
         bne.s   .fail
         clr.w   modified
         move.l  #txt_saved,msg

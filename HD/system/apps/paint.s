@@ -74,7 +74,7 @@ FILE_MAX        equ     $200000                 ; a file read or written
 STACK_MAX       equ     65536                   ; places a fill has still to look at
 CHECK_W         equ     1280                    ; the checks behind what is see-through: a band
 CHECK_H         equ     16
-PATH            equ     128
+PATH            equ     192
 FONT_H          equ     10
 PNG_MAXW        equ     PIC_MAXW                ; (png.s: the largest PNG read, and its room)
 PNG_MAXH        equ     PIC_MAXH
@@ -5165,6 +5165,8 @@ write_file:
         move.l  d0,d2
         move.l  d3,d1
         rom     ROM_CLOSE
+        tst.l   d0                              ; (a full drive may be told of first now)
+        bmi.s   .fail
         cmp.l   d4,d2
         bne.s   .fail
         moveq   #0,d0

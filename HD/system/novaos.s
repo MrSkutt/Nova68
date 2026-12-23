@@ -77,6 +77,7 @@ BLK_OWNER       equ     8                       ; L  … and its window (0: none
 BLK_SIZE        equ     12
 MAX_ENTRIES     equ     1024                    ; (HVSC has folders of hundreds)
 ENTRY           equ     64                      ; as HOST_DIRINFO writes it: size.l, time.l, name
+PATH_ROOM       equ     256                     ; … room for a folder's path and a name in it
 PATH_MAX        equ     128
 HIST_MAX        equ     8                       ; a folder window's way, back and forward
 FL_MAX          equ     256                     ; a list of files (dragged, cut or copied): files …
