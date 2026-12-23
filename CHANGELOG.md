@@ -1,12 +1,25 @@
 # Changelog
 
-## Unreleased
+## 0.13.0 (preview)
+
+A shoot 'em up, a Christmas card, and nothing lost. Updraft, a shooter in assembler in which the tunnel bends and right becomes up: two levels, a mountain and the deep ice, each with a boss and a song of its own. Christmas, a red cottage in the snow, whose snow writes your greetings, and a tool that films it. A look through the editor, the machine and NovaOS for what could lose work, and what was found put right: a file is never emptied before the new one is there, so a full disk leaves the old one as it was, the editor sees what other programs change and keeps copies of what is not saved, and a damaged song or archive no longer ends the machine. NovaOS's To Do can hide what is done, and has a new neighbour that tries your game controllers. And the machine rests when nothing moves on its screen: NovaOS with the picture tube on takes a twentieth of the processor time it did.
+
+### Updraft, a shoot 'em up where right becomes up
+
+- `HD/examples/asm/updraft` (and *Apps → Demos* in NovaOS): you fly right through a mountain until the tunnel bends, and then you fly and shoot straight up a shaft, to a boss in the cave at its top. The second level, the deep ice, goes left, down, aslant, right, round in a circle and down across the tunnel you came through, to a boss that comes up out of the floor. Drones, hunters (from behind too) and cannons, four songs, a title behind which the camera flies the level, score, ships and a record.
+- The camera flies along a path worked out beforehand: for each frame where the screen's middle is and which way is forwards. The ship, its shots and the enemies are kept by where they are along the path and across it, so they turn when it does. The code knows no right or up: a level is a record in a table, and its path a list of pieces in `make_assets.py`. The arrows are always the screen's.
+- A secret operator's menu, as Grand Slide's and Dark Corners' (← → ← → ↑ ↑ ↓ on the title), kept in `updraft.cfg`: the ships, your speed and fire rate, the enemies' speed, hits and shots, the bosses, invincible, where a game starts (the bend, the shaft, the bosses, the ice, its circle), a sound test.
+
+### Christmas, and a film of it
 
 - "Christmas" (`HD/examples/asm/christmas`, and *Apps → Demos* in NovaOS): greetings to your friends, written by the snow over a red cottage in 24-bit colour, from a text file (`greetings.txt`, or your own `my-greetings.txt` beside it, a line each, å, ä and ö too; a long line becomes two). Its lights go by the song's beats, the picture, the letters and the sprites are made by C# scripts with Skia and the medley of four old tunes by `make_song.py`.
 - `tools/record.cs`: records a program as an MP4 with its sound, without a window and faster than it runs, fading out at the end: `dotnet run tools/record.cs HD/examples/asm/christmas/christmas.n68 90 "God Jul.mp4"`.
+
+### Controllers
+
 - NovaOS's app *Controllers* (*Apps → System*): tries the game controllers. The one chosen is drawn with its buttons lit as they are held, its sticks and triggers moving; what works is ticked off, each stick shows where it has been and the ways to its edge it has reached, and one that does not come back to the middle is told of.
 
-### Nothing lost
+### Nothing lost, and a machine that rests
 
 - Saving never empties the old file first: the new contents are written beside it and take its name when they are all there, in the editor, the tracker, the sprite, map and font editors, the settings, and for every program in the machine that writes over a file (its `ROM_CLOSE` puts the new one in place). On a full disk the file was gone; now it is as it was.
 - The editor sees that a file has been changed by another program (NovaOS's editor, git …): one with nothing unsaved is read again, the caret and the breakpoints where they were, else it asks which to keep.
