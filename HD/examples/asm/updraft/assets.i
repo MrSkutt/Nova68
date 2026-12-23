@@ -9,6 +9,12 @@ COMES           equ     230
 CAVE_X          equ     1130
 LOGO_W          equ     44
 LOGO_H          equ     52
+PATH2_LEN       equ     3101
+MAP2_SIZE       equ     84
+AT_LOOP         equ     1652
+AT_BOSS2        equ     3001
+ICE_X           equ     735
+ICE_Y           equ     1313
 SHIP_AT         equ     0
 SHIP_W          equ     32
 SHIP_H          equ     21
@@ -45,3 +51,6 @@ CORE_H          equ     30
 SHUT_AT         equ     7036
 SHUT_W          equ     30
 SHUT_H          equ     30
+HULL2_AT        equ     7936
+HULL2_W         equ     64
+HULL2_H         equ     56

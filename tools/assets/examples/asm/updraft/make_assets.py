@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Updraft's data: the path the camera flies, the tunnel round it, the ship, the enemies, and assets.i.
 
-The path is laid out from the pieces in PATH below; the rock is drawn round it pixel by
-pixel and cut into 16 x 16 tiles, equal ones kept once. A pixel of rock is a pixel that
-stops you, so the picture is the collision map as well.
+Level 1 is a tunnel, a bend and a shaft. Level 2 is laid out from the pieces in ICE_PATH, and
+may go any way and across itself. The rock is drawn round the path pixel by pixel and cut
+into 16 x 16 tiles, equal ones kept once. A pixel of rock is a pixel that stops you, so the
+picture is the collision map as well. Level 2's files end in 2.
 
     python3 tools/assets/examples/asm/updraft/make_assets.py
 """
@@ -194,6 +195,7 @@ foes = []
 def wave(at, n, across, swing, shooter=-1):
     for i in range(n): foes.append((at + i * 13, DRONE, across, swing, 45 if i == shooter else 0, 0, 0, 0))
 def hunter(at, across): foes.append((at, HUNTER, across, 0, 0, 0, 0, 0))
+def chaser(at, across): foes.append((at, HUNTER, across, 1, 0, 0, 0, 0))    # from behind, straight on
 def cannon(s, side):
     x, y, a, _ = struct.unpack('>4H', rows[s])
     t = a / 65536 * math.tau
@@ -219,11 +221,136 @@ cannon(1580, -1); cannon(1690, 1); cannon(1830, -1); cannon(1840, 1)
 wave(1530, 8, 0, 55, 4)
 hunter(1650, -20); hunter(1665, 20)
 foes.sort()
-(OUT / 'enemies.bin').write_bytes(b''.join(struct.pack('>HHhhHHHH', *f) for f in foes) + b'\xff\xff' + bytes(14))
+def write_foes(name):
+    foes.sort()
+    (OUT / name).write_bytes(b''.join(struct.pack('>HHhhHHHH', *f) for f in foes) + b'\xff\xff' + bytes(14))
+write_foes('enemies.bin')
+
+# --- Level 2, the deep ice ----------------------------------------------------------------
+# Left, down, aslant, right, and then round in a circle: up, left and down across the tunnel
+# you came through. ('go', pixels) or ('left', degrees, radius): turning to the ship's left.
+ICE_PATH = [('go', 440), ('left', 90, 170), ('go', 160), ('left', 45, 220), ('go', 200), ('left', 45, 220),
+            ('go', 360), ('left', 270, 170), ('go', 528)]
+ROOF_AHEAD = struct.unpack('>4H', rows[-1])[1]      # level 1's boss comes from this far ahead (y 0)
+def lay(x, y, a):
+    pieces, s = [], 0
+    for kind, n, *r in ICE_PATH:
+        long = n if kind == 'go' else math.radians(n) * r[0]
+        pieces.append((s, long, x, y, a, r[0] if r else 0))
+        s += long
+        if kind == 'go': x, y = x + n * math.cos(a), y + n * math.sin(a)
+        else:
+            cx, cy = x + r[0] * math.sin(a), y - r[0] * math.cos(a)
+            a -= math.radians(n)
+            x, y = cx - r[0] * math.sin(a), cy + r[0] * math.cos(a)
+    return pieces, s
+def place(pieces, s):
+    s0, long, x, y, a, r = next(p for p in reversed(pieces) if s >= p[0])
+    s -= s0
+    if not r: return x + s * math.cos(a), y + s * math.sin(a), a
+    b = a - s / r
+    return x + r * (math.sin(a) - math.sin(b)), y + r * (math.cos(b) - math.cos(a)), b
+pieces, length2 = lay(0, 0, math.pi)
+length2 = int(length2)
+spots = [place(pieces, s) for s in range(length2)]
+left, top = min(p[0] for p in spots) - SW // 2 - 24, min(p[1] for p in spots) - SH // 2 - 24
+pieces, _ = lay(-round(left), -round(top), math.pi)
+spots = [place(pieces, s) for s in range(length2)]
+MAP2 = int(max(max(p[0] for p in spots) + SW // 2, max(p[1] for p in spots) + SH // 2) + 24) // 16 + 1
+SIZE = MAP2 * 16
+rows = [struct.pack('>4H', round(x), round(y), round(a / math.tau * 65536) & 65535, 0) for x, y, a in spots]
+(OUT / 'path2.bin').write_bytes(b''.join(rows))
+at_loop = int(pieces[7][0])
+
+# icicles: thin and long; the last ones broad
+ICICLES = [(120, 1, 34, 18), (200, -1, 40, 20), (262, 1, 46, 22), (345, -1, 34, 16), (372, -1, 44, 18), (540, 1, 40, 30),
+           (735, -1, 46, 26), (800, 1, 40, 22), (905, 1, 36, 24), (1070, -1, 38, 20), (1150, 1, 48, 24), (1225, -1, 40, 22),
+           (1330, 1, 34, 24), (1440, -1, 44, 18), (1840, 1, 40, 26), (1980, 1, 50, 30), (2130, 1, 44, 24), (2290, 1, 52, 32),
+           (2430, 1, 40, 24), (2870, -1, 34, 24)]
+wave2 = {-1: waves(3), 1: waves(4)}
+def half2(s, side):
+    k = (int(s * 2), side, 2)
+    if k not in cache:
+        t = max(0, min(1, (s - (length2 - 170)) / 60))
+        w = 86 + wave2[side](s) + 54 * t * t * (3 - 2 * t)
+        for at, sd, deep, wide in ICICLES:
+            if sd == side and abs(s - at) < wide: w -= deep * (1 - abs(s - at) / wide) ** 1.2
+        cache[k] = w
+    return cache[k]
+
+# How deep in the ice each pixel is: the least of what the pieces say, so tunnels can cross
+depth, floor = [99.0] * (SIZE * SIZE), bytearray(SIZE * SIZE)
+for i, (s0, long, x0, y0, a, r) in enumerate(pieces):
+    lo, hi = -300 if i == 0 else 0, long + (300 if i == len(pieces) - 1 else 0)
+    ca, sa = math.cos(a), math.sin(a)
+    if r:
+        cx, cy = x0 + r * sa, y0 - r * ca
+        box = (cx - r - 135, cy - r - 135, cx + r + 135, cy + r + 135)
+    else:
+        ends = [(x0 + q * ca, y0 + q * sa) for q in (lo, hi)]
+        box = (min(e[0] for e in ends) - 175, min(e[1] for e in ends) - 175, max(e[0] for e in ends) + 175, max(e[1] for e in ends) + 175)
+    for y in range(max(0, int(box[1])), min(SIZE, int(box[3]))):
+        for x in range(max(0, int(box[0])), min(SIZE, int(box[2]))):
+            if r:
+                dx, dy = x - cx, y - cy
+                d = math.hypot(dx, dy) - r
+                if abs(d) > 135: continue
+                s = ((a + math.pi / 2 - math.atan2(dy, dx)) % math.tau) * r
+                if s > hi: continue
+                down = dy * d > 0
+            else:
+                dx, dy = x - x0, y - y0
+                s, d = dx * ca + dy * sa, dy * ca - dx * sa
+                if not lo <= s <= hi or abs(d) > 175: continue
+                down = d * ca > 0
+            deep = abs(d) - half2(s0 + s, 1 if d >= 0 else -1)
+            end = s0 + s - length2 - (ROOF_AHEAD - ROOF) + wave2[1](x) * .6
+            if end > deep: deep, down = end, sa > 0
+            q = y * SIZE + x
+            if deep < depth[q]: depth[q], floor[q] = deep, down
+rnd = random.Random(2)
+near, far = facets(64, 13), facets(128, 14)
+img = bytearray(SIZE * SIZE)
+for y in range(SIZE):
+    for x in range(SIZE):
+        q = y * SIZE + x
+        deep = depth[q]
+        if deep < 0: continue
+        if deep < 1.5: img[q] = 16 if floor[q] else 15
+        else: img[q] = 1 + shade(near[(y & 63) * 64 + (x & 63)] * (.3 + .85 * max(0, 1 - deep / 30) ** 1.5), x, y, 14)
+tiles, cells, n_ice = cut(img, SIZE)
+(OUT / 'tiles2.bin').write_bytes(tiles); (OUT / 'map2.bin').write_bytes(cells)
+back = bytes(32 + shade(far[i] * .9, i % 128, i // 128, 10) for i in range(128 * 128))
+tiles, cells, _ = cut(back, 128)
+(OUT / 'far_tiles2.bin').write_bytes(tiles); (OUT / 'far_map2.bin').write_bytes(cells)
+
+foes = []
+wave(60, 5, 25, 22); wave(160, 5, -25, 22, 2)                               # left
+hunter(230, 0); cannon(310, 1); cannon(425, -1)
+chaser(330, -50); chaser(350, 50)
+wave(360, 6, 0, 45, 3)                                                      # round the corner and down
+hunter(500, 30); wave(560, 6, 20, 30, 2); cannon(660, 1); cannon(770, 1); cannon(845, -1)
+hunter(690, -30); hunter(715, 30)
+wave(790, 7, 0, 50, 3)                                                      # aslant
+cannon(1010, 1); cannon(1115, -1); cannon(1195, 1)
+hunter(960, 0); wave(1010, 6, -25, 25, 2); wave(1130, 6, 25, 25, 3)
+chaser(1250, -50); chaser(1265, 50); cannon(1400, 1); cannon(1480, 1)       # right
+wave(1290, 8, 0, 55, 4); hunter(1450, -40); hunter(1470, 40)
+chaser(1500, -50); chaser(1520, 50)              # (never in the middle: that is where you are)
+wave(1600, 7, 0, 45, 3); cannon(1905, 1); cannon(2050, 1); cannon(2210, 1); cannon(2370, 1)     # round
+wave(1760, 6, -20, 25, 2); hunter(1870, 30); wave(1920, 6, 30, 25, 3); hunter(2030, -20); hunter(2050, 40)
+wave(2090, 7, 0, 50, 3); hunter(2230, 0); wave(2270, 8, 10, 55, 4); hunter(2400, -20); hunter(2420, 30)
+wave(2500, 8, 0, 55, 4); chaser(2620, -55); chaser(2640, 55); hunter(2700, 0)                   # down across
+cannon(2885, 1); cannon(2960, -1); wave(2730, 7, 0, 50, 3)
+write_foes('enemies2.bin')
+n_foes2 = len(foes)
+end_x, end_y, _ = spots[-1]
 
 # --- The boss: half its hull (the chip mirrors it for the other), its guns and its core ---
 HULL = [(64, 2), (42, 2), (31, 10), (13, 12), (2, 23), (4, 40), (15, 50), (28, 44), (39, 52), (64, 54)]
-def hull(px, py):
+# level 2's: claws round its guns
+HULL2 = [(64, 7), (52, 0), (38, 13), (24, 4), (6, 14), (0, 32), (10, 56), (17, 44), (31, 42), (42, 55), (64, 51)]
+def hull(px, py, HULL=HULL):
     x, y = px + .5, py + .5
     inside, near_, ny = False, 99, 0
     for (ax, ay), (bx, by) in zip(HULL, HULL[1:] + HULL[:1]):
@@ -261,6 +388,7 @@ def core(px, py, shut):
     return 56 + min(3, int((1 - math.hypot(x + 2, y + 2) / 12.5) * 5))
 sprites.append(('CORE', 30, 30, bytes(core(x, y, False) for y in range(30) for x in range(30))))
 sprites.append(('SHUT', 30, 30, bytes(core(x, y, True) for y in range(30) for x in range(30))))
+sprites.append(('HULL2', 64, 56, bytes(hull(x, y, HULL2) for y in range(56) for x in range(64))))
 
 blob, equs = b'', []
 for name, w, h, data in sprites:
@@ -345,7 +473,15 @@ pal[114], pal[115] = 0xFFFFF4D8, 0xFF080410
 ramp(88, 8, [0x0C0A18, 0x3A3458, 0x7A7498, 0xD8D4F0])
 for i, c in enumerate([0xFFFFFF, 0xFFE8A0, 0xFFB040, 0x100810]): pal[80 + i] = 0xFF000000 | c
 (OUT / 'palette.bin').write_bytes(struct.pack('>256I', *pal))
+ramp(1, 14, [0x050A1A, 0x10284A, 0x286A92, 0x74C0D8, 0xDCFAFF])      # level 2: ice, violet far behind,
+pal[15], pal[16] = 0xFF88C8E8, 0xFFFFFFFF
+ramp(32, 10, [0x07050F, 0x160E30, 0x32205A])
+ramp(88, 8, [0x14080C, 0x54242C, 0xA85848, 0xF8D8B0])                # and a boss of rust
+(OUT / 'palette2.bin').write_bytes(struct.pack('>256I', *pal))
 (OUT / 'sine.bin').write_bytes(struct.pack('>1024h', *(round(16384 * math.sin(i / 1024 * math.tau)) for i in range(1024))))
 (OUT / 'assets.i').write_text('; Made by make_assets.py\n' + ''.join(f'{n:<15} equ     {v}\n' for n, v in
-    [('PATH_LEN', length), ('AT_BEND', RIGHT - 120), ('AT_SHAFT', int(RIGHT + BEND)), ('AT_BOSS', length - 100), ('MAP_SIZE', MAP), ('FAR_SIZE', 8), ('COMES', COMES), ('CAVE_X', XV), ('LOGO_W', LOGO_W), ('LOGO_H', LOGO_H)] + equs))
-print(f'{length} frames of path, {n_near} rock tiles, {len(foes)} enemies')
+    [('PATH_LEN', length), ('AT_BEND', RIGHT - 120), ('AT_SHAFT', int(RIGHT + BEND)), ('AT_BOSS', length - 100), ('MAP_SIZE', MAP), ('FAR_SIZE', 8), ('COMES', COMES), ('CAVE_X', XV), ('LOGO_W', LOGO_W), ('LOGO_H', LOGO_H),
+     ('PATH2_LEN', length2), ('MAP2_SIZE', MAP2), ('AT_LOOP', at_loop - 120), ('AT_BOSS2', length2 - 100),
+     ('ICE_X', round(end_x)), ('ICE_Y', round(end_y) + ROOF_AHEAD)] + equs))
+print(f'{length} frames of path, {n_near} rock tiles')
+print(f'level 2: {length2} frames, the loop at {at_loop}, {MAP2} tiles across, {n_ice} ice tiles, {n_foes2} enemies')

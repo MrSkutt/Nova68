@@ -1,9 +1,11 @@
 ; Updraft: a shoot 'em up in a mountain, where the tunnel bends and right becomes up.
 ;
-; So far: a tunnel flown to the right, a bend, a shaft flown upwards, a ship that steers
-; and shoots, three kinds of enemies, sound effects and a song (make_song.py) that starts
-; to climb as the tunnel bends. The shaft ends in a cave with a boss: the camera stops there
-; until it is gone. Its core is shut while either of its two guns is left.
+; Two levels, over and over. The mountain: a tunnel flown to the right, a bend and a shaft
+; flown upwards. The deep ice: left, down, aslant, right, and then round in a circle and
+; down across the tunnel you came through. Each has its own song (make_song.py) that knows
+; when the big turn comes, and ends in a cave with a boss: the camera stops there until it
+; is gone. Its core is shut while either of its two guns is left. What a level is made of
+; is a record in the table levels.
 ;
 ; The camera flies along a path worked out beforehand (path.bin): for every frame where the
 ; screen's middle is, and which way is forwards. The ship's place is kept as how far it is
@@ -13,7 +15,8 @@
 ;
 ; The enemies fly the same path the other way, so they come round the bend too: drones
 ; swinging in lines and hunters that go for you; cannons sit on the rock (enemies.bin says
-; when each comes and where, see make_assets.py).
+; when each comes and where, see make_assets.py). A hunter whose swing is 1 is a chaser: it
+; comes from behind, straight on, and can be shot when it has passed you.
 ;
 ; Tile layer 0 is the rock, and a pixel of it is a pixel that stops you; tile layer 1 is
 ; the mountain far behind, at half the speed.
@@ -127,7 +130,7 @@ OPT_BALLS       equ     8                       ; how fast their shots are: 50 +
 OPT_BOSSHITS    equ     9                       ; what the boss takes: 50 + 50n %
 OPT_BOSS        equ     10                      ; its speed: 50 + 25n %
 OPT_FAN         equ     11                      ; the balls in its fan: 3 + 2n
-OPT_START       equ     12                      ; a game starts at the tunnel, the bend, the shaft, the boss
+OPT_START       equ     12                      ; where a game starts, see starts
 OPT_MUSIC       equ     13                      ; 1: heard
 OPT_SOUND       equ     14                      ; the sound test's
 OPTS            equ     16
@@ -169,6 +172,28 @@ F_Y             equ     12
 F_ANGLE         equ     14
 F_SIZE          equ     16
 
+; A level
+LV_PATH         equ     0                       ; L  path.bin …
+LV_FOES         equ     4                       ; L  … enemies.bin and the others
+LV_MAP          equ     8                       ; L
+LV_TILES        equ     12                      ; L
+LV_FARMAP       equ     16                      ; L
+LV_FARTILES     equ     20                      ; L
+LV_PALETTE      equ     24                      ; L
+LV_SONG         equ     28                      ; L
+LV_NAME         equ     32                      ; L  21 letters
+LV_CLEAR        equ     36                      ; L  the words when it is flown, 14 letters
+LV_HULL         equ     40                      ; L  how its boss looks
+LV_LAST         equ     44                      ; W  the path's last place
+LV_SIZE         equ     46                      ; W  tiles across the map, and down
+LV_PIXELS       equ     48                      ; W  pixels
+LV_BOSSX        equ     50                      ; W  where the boss's places are counted from, …
+LV_BOSSY        equ     52                      ; W
+LV_TURN         equ     54                      ; W  … 32768 = upside down: it comes from below
+LV_BOB          equ     56                      ; W  how far it goes up and down, pixels
+LV_EARLY        equ     58                      ; W  1 = it shoots small fans from the start, half as often
+LV_LONG         equ     60
+
         text
 
 start:  lea     VID,a6
@@ -176,7 +201,8 @@ start:  lea     VID,a6
         clr.w   VID_CTRL(a6)                    ; no bitmap: only tiles and sprites
         move.l  #$FF000000,VID_BACKDROP(a6)
 
-        bsr     layers
+        clr.w   level
+        bsr     set_level
         lea     VID_SPRITE(a6),a0
         move.w  #VID_SPRITES-1,d0
 .off:   clr.w   SPR_CTRL(a0)
@@ -193,6 +219,7 @@ start:  lea     VID,a6
 
 ; The title: the game with no ship, and its texts in place of the points
 titles: move.w  #1,title
+        clr.w   level
         clr.w   title_time
         move.w  #OVER_TIME,over                 ; the button starts a game
         move.w  #1,fire
@@ -223,7 +250,8 @@ new_game:
         moveq   #0,d0                           ; where it starts
         move.b  opts+OPT_START,d0
         lea     starts,a0
-        move.w  (a0,d0.w*2),start_at
+        move.w  (a0,d0.w*4),level
+        move.w  2(a0,d0.w*4),start_at
         clr.w   over
         move.w  #1,fire                         ; (let the button go before the first shot)
 
@@ -231,6 +259,7 @@ new_game:
 
 fly:    move.w  start_at,at                     ; (only a game's first time from there)
         clr.w   start_at
+        bsr     set_level
         clr.w   kills
         clr.w   dead
         tst.w   over
@@ -242,7 +271,7 @@ fly:    move.w  start_at,at                     ; (only a game's first time from
         clr.w   ending
         clr.w   VID+VID_SPRITE+(SPR_BOSS*VID_SPRITE_SIZE)+SPR_CTRL
         clr.w   VID+VID_SPRITE+((SPR_BOSS+1)*VID_SPRITE_SIZE)+SPR_CTRL
-        lea     enemy_list,a0                   ; the first enemy not passed already
+        move.l  lv_foes,a0                      ; the first enemy not passed already
         move.w  at,d0
 .passed: cmp.w  F_AT(a0),d0
         bls.s   .ahead
@@ -256,8 +285,8 @@ fly:    move.w  start_at,at                     ; (only a game's first time from
         bsr     new_ship
         tst.w   title                           ; (the title's own goes on)
         bne.s   loop
-        lea     song,a0                         ; the song starts with the level: it knows
-        bsr     music                           ; when the bend comes
+        move.l  lv_song,a0                      ; the song starts with the level: it knows
+        bsr     music                           ; when the big turn comes
 
 loop:   rom     ROM_WAITVBL
         addq.w  #1,clock
@@ -304,9 +333,11 @@ loop:   rom     ROM_WAITVBL
         bne     fly
         move.l  #LEVEL_POINTS,d0
         bsr     points
+        eor.w   #1,level                        ; on to the other one
         bra     fly
-.light: cmp.w   #PATH_LEN-1,at                  ; the path's last place: here is the boss
-        bhs.s   .there
+.light: move.w  lv_last,d0                      ; the path's last place: here is the boss
+        cmp.w   at,d0
+        bls.s   .there
         addq.w  #1,at
         bra     loop
 .there: tst.w   boss
@@ -330,21 +361,35 @@ esc_pressed:
         and.w   d1,d0
         rts
 
+; Level number level: what it is made of, to lv_..., and on the screen. Changes D0-D3, D7, A0, A1.
+set_level:
+        move.w  level,d0
+        mulu.w  #LV_LONG,d0
+        lea     levels,a0
+        add.l   d0,a0
+        lea     lv_path,a1
+        moveq   #(LV_LONG/4)-1,d0
+.copy:  move.l  (a0)+,(a1)+
+        dbf     d0,.copy
+        move.w  #-1,light                       ; its colours are new too
+        bsr     layers
+        bsr     camera
+        bra     fade
+
 ; The two tile layers: the rock, and the mountain behind it
 layers:
         lea     VID+VID_TILE,a0                 ; the rock
-        move.w  #MAP_SIZE,TL_MAPW(a0)
-        move.w  #MAP_SIZE,TL_MAPH(a0)
-        move.l  #map,TL_MAP(a0)
-        move.l  #tiles,TL_TILES(a0)
+        move.w  lv_size,TL_MAPW(a0)
+        move.w  lv_size,TL_MAPH(a0)
+        move.l  lv_map,TL_MAP(a0)
+        move.l  lv_tiles,TL_TILES(a0)
         move.w  #TL_ON|TL_16,TL_CTRL(a0)
         lea     VID_TILE_SIZE(a0),a0            ; far behind
         move.w  #FAR_SIZE,TL_MAPW(a0)
         move.w  #FAR_SIZE,TL_MAPH(a0)
-        move.l  #far_map,TL_MAP(a0)
-        move.l  #far_tiles,TL_TILES(a0)
+        move.l  lv_far_map,TL_MAP(a0)
+        move.l  lv_far_tiles,TL_TILES(a0)
         move.w  #TL_ON|TL_16,TL_CTRL(a0)
-
         rts
 
 ; The song A0 from its start, round and round, if the operator wants it. Changes D0, D1.
@@ -381,7 +426,7 @@ fade:   move.w  at,d0
 .dark:  cmp.w   light,d0
         beq.s   .same
         move.w  d0,light
-        lea     palette,a0
+        move.l  lv_palette,a0
         lea     VID+VID_PALETTE,a1
         move.w  #256-1,d7
         tst.w   title
@@ -405,7 +450,7 @@ fade:   move.w  at,d0
 
 ; --- The camera: this frame's place on the path ------------------------------
 
-camera: lea     path,a0
+camera: move.l  lv_path,a0
         moveq   #0,d0
         move.w  at,d0
         lsl.l   #3,d0
@@ -659,19 +704,19 @@ solid:  move.l  d0,d2
         swap    d2
         move.l  d1,d3
         swap    d3
-        cmp.w   #MAP_SIZE*16,d2                 ; outside the level is rock too
+        cmp.w   lv_pixels,d2                   ; outside the level is rock too
         bhs.s   .rock
-        cmp.w   #MAP_SIZE*16,d3
+        cmp.w   lv_pixels,d3
         bhs.s   .rock
         movem.l d0-d1,-(sp)
         move.w  d3,d0
         lsr.w   #4,d0
-        mulu.w  #MAP_SIZE,d0
+        mulu.w  lv_size,d0
         moveq   #0,d1
         move.w  d2,d1
         lsr.w   #4,d1
         add.l   d1,d0
-        lea     map,a0
+        move.l  lv_map,a0
         moveq   #0,d1
         move.w  (a0,d0.l*2),d1                  ; the tile
         lsl.l   #8,d1
@@ -680,7 +725,7 @@ solid:  move.l  d0,d2
         and.w   #15,d2
         add.w   d2,d3
         add.w   d3,d1                           ; its pixel
-        lea     tiles,a0
+        move.l  lv_tiles,a0
         add.l   d1,a0
         movem.l (sp)+,d0-d1
         tst.b   (a0)
@@ -833,7 +878,12 @@ arrivals:
         move.w  d0,E_HP(a3)
         moveq   #0,d0
         move.w  at,d0
-        add.w   #COMES,d0
+        cmp.w   #HUNTER,E_KIND(a3)
+        bne.s   .before
+        tst.w   F_SWING(a2)                     ; a chaser: from behind
+        beq.s   .before
+        sub.w   #2*COMES,d0
+.before: add.w  #COMES,d0
         swap    d0
         move.l  d0,E_ALONG(a3)
         move.w  F_ACROSS(a2),d0
@@ -876,7 +926,11 @@ enemies:
 
         ; A hunter: fast, and across the tunnel to where you are
         move.l  v_hunter,d0
-        sub.l   d0,E_ALONG(a3)
+        tst.w   E_SWING(a3)
+        beq.s   .hunts
+        add.l   d0,E_ALONG(a3)                  ; (a chaser)
+        bra.s   .on_path
+.hunts: sub.l   d0,E_ALONG(a3)
         move.w  aside,d0
         sub.w   E_ACROSS(a3),d0
         cmp.w   #HUNTER_AIM,d0
@@ -904,13 +958,18 @@ enemies:
 .on_path:
         moveq   #0,d0
         move.w  E_ALONG(a3),d0                  ; whole pixels
-        cmp.w   #PATH_LEN,d0
-        bhs     .away
-        lea     path,a0
+        cmp.w   lv_last,d0
+        bhi     .away
+        move.l  lv_path,a0
         lea     (a0,d0.l*8),a0
         move.w  4(a0),d0
         move.w  d0,d3
-        add.w   #32768,d3                       ; flying the other way
+        cmp.w   #HUNTER,E_KIND(a3)
+        bne.s   .other
+        tst.w   E_SWING(a3)
+        bne.s   .same
+.other: add.w   #32768,d3                       ; flying the other way
+.same:
         move.w  d3,E_ANGLE(a3)
         bsr     sincos
         muls.w  E_ACROSS(a3),d2
@@ -1093,8 +1152,9 @@ enemy_shoots:
         fmul.x  fp3,fp1
         fmove.l fp0,d0
         fmove.l fp1,d1
-        cmp.w   #PATH_LEN-1,at
-        bhs.s   .still
+        move.w  lv_last,d2
+        cmp.w   at,d2
+        bls.s   .still
         move.w  head_cos,d2                     ; and along with the camera, while it flies
         ext.l   d2
         lsl.l   #2,d2
@@ -1204,13 +1264,32 @@ move_sparks:
 ; --- The boss ----------------------------------------------------------------
 ;
 ; Its guns and its core are enemies like the others, that it moves with it; its hull is two
-; sprites, and stops your shots.
+; sprites, and stops your shots. Its place, boss_x and boss_y, is counted from the cave's own
+; point (lv_bossx, lv_bossy) as if it came from above; boss_point turns that upside down in a
+; level flown downwards.
+
+; (D0, D1) from the boss's middle, 16.16 → where in the level
+boss_point:
+        add.l   boss_x,d0
+        add.l   boss_y,d1
+        tst.w   lv_turn
+        beq.s   .upright
+        neg.l   d0
+        neg.l   d1
+.upright:
+        swap    d0
+        add.w   lv_bossx,d0
+        swap    d0
+        swap    d1
+        add.w   lv_bossy,d1
+        swap    d1
+        rts
 
 boss_comes:
         move.w  #B_COMES,boss
         clr.w   boss_time
         clr.w   boss_phase
-        move.l  #CAVE_X<<16,boss_x
+        clr.l   boss_x
         move.l  #-40<<16,boss_y
         lea     boss_song,a0
         bsr     music
@@ -1231,7 +1310,7 @@ boss_comes:
         bsr     fire_time
         move.w  d0,E_FIRE(a3)
         clr.w   E_FLASH(a3)
-        clr.w   E_ANGLE(a3)
+        move.w  lv_turn,E_ANGLE(a3)
         move.l  a3,(a2)+
         lea     E_SIZE(a3),a3
         dbf     d7,.part
@@ -1263,12 +1342,12 @@ boss_moves:
         move.w  boss_phase,d0
         bsr     sincos
         muls.w  #BOSS_SWAY*4,d2                 ; 16384ths to 16.16
-        add.l   #CAVE_X<<16,d2
         move.l  d2,boss_x
         move.w  boss_phase,d0                   ; and a little up and down, twice as fast
         add.w   d0,d0
         bsr     sincos
-        muls.w  #7*4,d2
+        muls.w  lv_bob,d2
+        lsl.l   #2,d2
         add.l   #BOSS_Y<<16,d2
         move.l  d2,boss_y
 
@@ -1278,7 +1357,7 @@ boss_moves:
         move.l  boss_parts+4,a1
         move.w  E_HP(a0),d0
         or.w    E_HP(a1),d0
-        bne.s   .place
+        bne     .shut
         move.w  #CORE,E_KIND(a3)
         moveq   #CORE,d0
         bsr     toughness
@@ -1298,6 +1377,8 @@ boss_moves:
         cmp.w   boss_time,d0
         bhi.s   .place
         clr.w   boss_time
+        moveq   #0,d7
+        move.b  opts+OPT_FAN,d7
         bsr     boss_fan
 
         ; Its parts go with it
@@ -1308,15 +1389,26 @@ boss_moves:
         move.w  (a1)+,d0
         swap    d0
         clr.w   d0
-        add.l   boss_x,d0
+        move.w  (a1)+,d1
+        swap    d1
+        clr.w   d1
+        bsr     boss_point
         move.l  d0,E_X(a3)
-        move.w  (a1)+,d0
-        swap    d0
-        clr.w   d0
-        add.l   boss_y,d0
-        move.l  d0,E_Y(a3)
+        move.l  d1,E_Y(a3)
         dbf     d7,.part
 .done:  rts
+
+.shut:  tst.w   lv_early                        ; fans although the core is shut?
+        beq.s   .place
+        move.w  v_fan_time,d0
+        beq.s   .place
+        add.w   d0,d0
+        cmp.w   boss_time,d0
+        bhi.s   .place
+        clr.w   boss_time
+        moveq   #0,d7                           ; (a small one)
+        bsr     boss_fan
+        bra     .place
 
 .beaten: move.w #B_DIES,boss
         move.w  #DYING,boss_time
@@ -1342,18 +1434,17 @@ boss_moves:
         add.w   d0,d0
         swap    d0
         clr.w   d0
-        add.l   boss_x,d0
         swap    d3
         and.w   #31,d3
         sub.w   #16,d3
         swap    d3
         clr.w   d3
-        add.l   boss_y,d3
         move.l  d0,-(sp)
         moveq   #SFX_BOOM,d0
         bsr     sfx
         move.l  (sp)+,d0
         move.l  d3,d1
+        bsr     boss_point
         moveq   #10-1,d7
         bra     burst
 
@@ -1362,8 +1453,9 @@ boss_moves:
         moveq   #SFX_CRASH,d0
         moveq   #0,d1
         bsr     sfx
-        move.l  boss_x,d0
-        move.l  boss_y,d1
+        moveq   #0,d0
+        moveq   #0,d1
+        bsr     boss_point
         moveq   #SPARKS-1,d7
         bra     burst
 
@@ -1374,15 +1466,14 @@ boss_moves:
         move.w  #1,ending
         rts
 
-; A fan of balls from the core, downwards. Changes D0-D7, A0.
+; A fan of 3 + 2 x D7 balls from the core, the way it looks. Changes D0-D7, A0.
 boss_fan:
-        moveq   #0,d7
-        move.b  opts+OPT_FAN,d7
         move.w  d7,d6
         addq.w  #1,d6
         mulu.w  #FAN_STEP,d6
         neg.w   d6
         add.w   #16384,d6                       ; the first one's way
+        add.w   lv_turn,d6
         add.w   d7,d7
         addq.w  #3-1,d7                         ; how many, less one
         lea     balls,a0
@@ -1415,43 +1506,50 @@ boss_hull:
         cmp.w   #B_GONE,d0
         bhs     .none
         lea     VID+VID_SPRITE+(SPR_BOSS*VID_SPRITE_SIZE),a0
-        lea     look_hull,a1
-        move.l  boss_x,d0
-        sub.l   #(HULL_W/2)<<16,d0
-        move.l  boss_y,d1
-        moveq   #0,d2
+        move.l  lv_hull,a1
+        move.l  #-(HULL_W/2)<<16,d0
+        moveq   #0,d1
+        bsr     boss_point
+        move.w  lv_turn,d2
         bsr     put
         move.w  #SPR_ON|(2<<SPR_PRIO),SPR_CTRL(a0)
         lea     VID_SPRITE_SIZE(a0),a0
-        move.l  boss_x,d0
-        add.l   #(HULL_W/2)<<16,d0
-        move.l  boss_y,d1
+        move.l  #(HULL_W/2)<<16,d0
+        moveq   #0,d1
+        bsr     boss_point
         bsr     put
         move.w  #SPR_ON|SPR_FLIPX|(2<<SPR_PRIO),SPR_CTRL(a0)
         cmp.w   #B_DIES,boss
         beq.s   .out
 
+        moveq   #0,d0
+        moveq   #0,d1
+        bsr     boss_point
+        move.l  d0,d5                           ; its middle, whole pixels
+        move.l  d1,d6
+        swap    d5
+        swap    d6
         lea     shots,a3
         moveq   #SHOTS-1,d7
 .shot:  tst.w   O_LIFE(a3)
         beq.s   .next
         move.w  O_X(a3),d0
-        sub.w   boss_x,d0
+        sub.w   d5,d0
         add.w   #58,d0
         cmp.w   #2*58,d0                        ; within 58 pixels to either side
         bhs.s   .next
         move.w  O_Y(a3),d0
-        sub.w   boss_y,d0
+        sub.w   d6,d0
         add.w   #20,d0
         cmp.w   #2*20,d0                        ; and 20 up or down
         bhs.s   .next
         clr.w   O_LIFE(a3)
         move.l  O_X(a3),d0
         move.l  O_Y(a3),d1
-        move.l  d7,-(sp)
+        movem.l d5-d7,-(sp)
         moveq   #2-1,d7
         bsr     burst
-        move.l  (sp)+,d7
+        movem.l (sp)+,d5-d7
 .next:  lea     O_SIZE(a3),a3
         dbf     d7,.shot
         moveq   #SPR_BOSS,d0
@@ -1527,9 +1625,18 @@ show_score:
         tst.w   over
         bne.s   .lost
         cmp.w   #B_GONE,boss
-        bne     texts_end
-        move.w  #1,big
-        lea     txt_clear,a0
+        beq.s   .clear
+        move.w  at,d0                           ; the level's name, as it starts
+        sub.w   #FADE,d0
+        cmp.w   #150,d0
+        bhs     texts_end
+        move.l  lv_name,a0
+        move.w  #(SW-(21*8))/2,d1
+        moveq   #28,d2
+        bsr     print
+        bra     texts_end
+.clear: move.w  #1,big
+        move.l  lv_clear,a0
         move.w  #(SW-(14*16))/2,d1
         move.w  #92,d2
         bsr     print
@@ -1893,10 +2000,10 @@ service:
         move.l  #menu_font,TL_TILES(a0)
         move.w  #TL_ON,TL_CTRL(a0)
         lea     VID_TILE_SIZE(a0),a0
-        move.w  #MAP_SIZE,TL_MAPW(a0)
-        move.w  #MAP_SIZE,TL_MAPH(a0)
-        move.l  #map,TL_MAP(a0)
-        move.l  #tiles,TL_TILES(a0)
+        move.w  lv_size,TL_MAPW(a0)
+        move.w  lv_size,TL_MAPH(a0)
+        move.l  lv_map,TL_MAP(a0)
+        move.l  lv_tiles,TL_TILES(a0)
         moveq   #SFX_READY,d0
         moveq   #0,d1
         bsr     sfx
@@ -1905,8 +2012,9 @@ service:
 .loop:  rom     ROM_WAITVBL
         bsr     fade
         addq.w  #1,at                           ; the camera flies on, round and round
-        cmp.w   #PATH_LEN,at
-        blo.s   .move
+        move.w  lv_last,d0
+        cmp.w   at,d0
+        bhs.s   .move
         clr.w   at
 .move:  bsr     camera
         lea     VID+VID_TILE,a0
@@ -2262,7 +2370,8 @@ look_enemy: dc.l    sprites+DRONE_AT            ; in their kinds' order
 hits:       dc.w    1,2,3,16,1,32               ; how many each takes
 worth:      dc.w    100,250,500,1000,0,5000     ; the points for each
 reloads:    dc.w    0,0,95,75,0,50              ; frames between its shots, 0 = no more
-starts:     dc.w    0,AT_BEND,AT_SHAFT,AT_BOSS  ; the operator's: where a game starts, …
+starts:     dc.w    0,0,0,AT_BEND,0,AT_SHAFT,0,AT_BOSS ; the operator's: where a game starts
+            dc.w    1,0,1,AT_LOOP,1,AT_BOSS2    ; (the level and the place in it), …
 rates:      dc.w    13,RELOAD,5,3               ; … frames between your shots, …
 waits:      dc.w    0,160,100,65,40             ; … theirs, percent (0: they do not shoot), …
 bonuses:    dc.l    $7FFFFFFF,5000,10000,20000  ; … and the points for another ship
@@ -2313,7 +2422,7 @@ svc_items:
         dc.l    sl_11,0
         dc.w    OPT_FAN,MK_NUMBER,5,3,2,17
         dc.l    sl_12,sn_start
-        dc.w    OPT_START,MK_NAMES,4,0,0,19
+        dc.w    OPT_START,MK_NAMES,7,0,0,19
         dc.l    sl_13,sn_onoff
         dc.w    OPT_MUSIC,MK_NAMES,2,0,0,20
         dc.l    sl_14,0
@@ -2332,7 +2441,7 @@ sn_yesno:   dc.l    sv_no,sv_yes
 sn_onoff:   dc.l    sv_off,sv_on
 sn_rate:    dc.l    sv_slow,sv_normal,sv_fast,sv_maniac
 sn_fire:    dc.l    sv_off,sv_low,sv_normal,sv_high,sv_maniac
-sn_start:   dc.l    sv_tunnel,sv_bend,sv_shaft,sv_boss
+sn_start:   dc.l    sv_tunnel,sv_bend,sv_shaft,sv_boss,sv_ice,sv_loop,sv_iceboss
 sl_0:       dc.b    "SHIPS",0
 sl_1:       dc.b    "EXTRA SHIP EVERY",0
 sl_2:       dc.b    "INVINCIBLE",0
@@ -2369,6 +2478,9 @@ sv_tunnel:  dc.b    "THE TUNNEL",0
 sv_bend:    dc.b    "THE BEND",0
 sv_shaft:   dc.b    "THE SHAFT",0
 sv_boss:    dc.b    "THE BOSS",0
+sv_ice:     dc.b    "2: THE ICE",0
+sv_loop:    dc.b    "2: THE CIRCLE",0
+sv_iceboss: dc.b    "2: THE BOSS",0
 txt_service: dc.b   "OPERATOR SETTINGS",0
 txt_svc_keys: dc.b  "ARROWS: CHOOSE AND SET   ESC: BACK",0
 txt_mark:   dc.b    ">",0
@@ -2378,6 +2490,8 @@ cfg_name:   dc.b    "updraft.cfg",0
             even
 look_hull:  dc.l    sprites+HULL_AT
             dc.w    HULL_W,HULL_H
+look_hull2: dc.l    sprites+HULL2_AT
+            dc.w    HULL2_W,HULL2_H
 parts:      dc.w    POD,140,POD,177,SHUT,0      ; the boss's: what, frames until it shoots
 places:     dc.w    -POD_X,POD_Y,POD_X,POD_Y,0,CORE_Y
 
@@ -2386,6 +2500,9 @@ txt_line:   dc.b    "WHERE RIGHT BECOMES UP",0
 txt_start:  dc.b    "PRESS FIRE",0
 txt_keys:   dc.b    "ARROWS FLY  -  SPACE SHOOTS",0
 txt_clear:  dc.b    "MOUNTAIN CLEAR",0
+txt_clear2: dc.b    "DEEP ICE CLEAR",0
+txt_name:   dc.b    "LEVEL 1  THE MOUNTAIN",0
+txt_name2:  dc.b    "LEVEL 2  THE DEEP ICE",0
 txt_over:   dc.b    "GAME OVER",0
 txt_again:  dc.b    "FIRE TO PLAY AGAIN",0
             even
@@ -2422,7 +2539,20 @@ corners:    dc.w    14*64,0
             dc.w    -14*64,0
 CORNERS         equ     6
 
+; The levels (LV_...)
+levels:     dc.l    path,enemy_list,map,tiles,far_map,far_tiles,palette,song,txt_name,txt_clear,look_hull
+            dc.w    PATH_LEN-1,MAP_SIZE,MAP_SIZE*16,CAVE_X,0,0,7,0
+            dc.l    path2,enemy_list2,map2,tiles2,far_map2,far_tiles2,palette2,song2,txt_name2,txt_clear2,look_hull2
+            dc.w    PATH2_LEN-1,MAP2_SIZE,MAP2_SIZE*16,ICE_X,ICE_Y,32768,12,1
+
 path:       incbin  "path.bin"
+path2:      incbin  "path2.bin"
+enemy_list2: incbin "enemies2.bin"
+palette2:   incbin  "palette2.bin"
+map2:       incbin  "map2.bin"
+far_map2:   incbin  "far_map2.bin"
+tiles2:     incbin  "tiles2.bin"
+far_tiles2: incbin  "far_tiles2.bin"
 enemy_list: incbin  "enemies.bin"
 sine:       incbin  "sine.bin"
 palette:    incbin  "palette.bin"
@@ -2436,6 +2566,8 @@ menu_font:  incbin  "menu_font.bin"
 logo:       incbin  "logo.bin"
         even
 song:       incbin  "updraft.n68s"
+            even
+song2:      incbin  "ice.n68s"
             even
 boss_song:  incbin  "boss.n68s"
             even
@@ -2504,6 +2636,26 @@ opts_file:  ds.l    1                       ; updraft.cfg: OPTS_MAGIC …
 opts:       ds.b    OPTS                    ; … and the settings (OPT_…)
 code_keys:  ds.b    8                       ; the title's last arrows
 svc_word:   ds.b    8
+level:      ds.w    1                       ; 0 or 1
+lv_path:    ds.l    1                       ; what it is made of: as in the table levels
+lv_foes:    ds.l    1
+lv_map:     ds.l    1
+lv_tiles:   ds.l    1
+lv_far_map: ds.l    1
+lv_far_tiles: ds.l  1
+lv_palette: ds.l    1
+lv_song:    ds.l    1
+lv_name:    ds.l    1
+lv_clear:   ds.l    1
+lv_hull:    ds.l    1
+lv_last:    ds.w    1
+lv_size:    ds.w    1
+lv_pixels:  ds.w    1
+lv_bossx:   ds.w    1
+lv_bossy:   ds.w    1
+lv_turn:    ds.w    1
+lv_bob:     ds.w    1
+lv_early:   ds.w    1
 svc_map:    ds.w    40*30
 svc_list:   ds.l    2*(SH+1)
 ending:     ds.w    1                       ; 0, or frames since it began to get dark

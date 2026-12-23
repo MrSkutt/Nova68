@@ -7,7 +7,10 @@ of a second, so 128 rows, two patterns, are 13.15 seconds, just as the tunnel st
 (frame 800, 13.3 seconds). Until then it stays low, in E minor round one note; there the
 chords start to climb, C - D - Em - G, and the lead comes in over them. The whole song, 320
 rows, is 32.9 seconds, and the level 32.8. The game starts it again with the level.
-boss.amostrk and boss.n68s are the boss's, which goes round until one of you is gone, title.amostrk and title.n68s the title's.
+ice.amostrk and ice.n68s are level 2's: 130 a minute, so a pattern is 443 frames. The path turns
+down at 440, just as the drums come, and round in its circle at 1772, when the chords go round
+as well, a fifth down each bar. Seven patterns are 3101 frames, as long as the level.
+boss.amostrk and boss.n68s are the bosses', which goes round until one of you is gone, title.amostrk and title.n68s the title's.
 """
 import json, subprocess
 from pathlib import Path
@@ -113,4 +116,21 @@ title = dict(song, Title="Updraft: the Title", Tempo=112, Order=[0, 1], Patterns
     pattern(CLIMB, calm=True, arp=True, pad=True),
     pattern(CLIMB, calm=True, arp=True, pad=True, lead=DRIFT)])
 (OUT / 'title.amostrk').write_text(json.dumps(title, indent=1))
-for name in ('updraft', 'boss', 'title'): subprocess.run(['dotnet', 'run', '--project', str(ROOT / 'src/Nova68.Convert'), '--', str(OUT / f'{name}.amostrk'), str(OUT / f'{name}.n68s')], check=True)
+# --- Level 2's: D minor, cold and high; round in fifths as the path goes round ---
+DM, GM, C, F, BB, A = (38, MINOR), (43, MINOR), (36, MAJOR), (41, MAJOR), (34, MAJOR), (45, MAJOR)
+COLD = [DM, DM, BB, C]
+WIND = [(0, 74), (6, 77), (12, 81), (16, 81), (22, 79), (24, 77), (32, 82), (38, 81), (40, 77), (48, 79), (54, 76), (60, None)]
+DEEP = [(0, 62), (3, 65), (6, 69), (12, 67), (16, 65), (22, 64), (24, 62), (32, 58), (35, 62), (38, 65), (44, 67), (48, 64), (56, 67), (62, None)]
+ROUND = [(0, 74), (4, 77), (8, 81), (12, 77), (16, 79), (20, 82), (24, 79), (28, 74), (32, 76), (36, 79), (40, 84), (44, 79), (48, 81), (54, 77), (60, 72)]
+ROUND2 = [(0, 74), (4, 77), (8, 82), (14, 81), (16, 79), (22, 77), (24, 74), (32, 73), (36, 76), (40, 81), (44, 85), (48, 88), (56, 85), (60, 81)]
+FALL = [(0, 86), (6, 84), (8, 81), (12, 77), (16, 82), (20, 81), (24, 77), (32, 79), (36, 84), (40, 88), (46, 86), (48, 86), (58, None)]
+ice = dict(song, Title="Updraft: the Deep Ice", Tempo=130, Order=[0, 1, 2, 3, 4, 5, 6], Patterns=[
+    pattern(COLD, drive=False, arp=True, pad=True, snare=False, fill=True),     # left
+    pattern(COLD, arp=True, stabs=True, lead=WIND, crash=True),                 # down
+    pattern(COLD, stabs=True, lead=DEEP),                                       # aslant
+    pattern([BB, C, DM, A], arp=True, stabs=True, riser=True, fill=True),       # right
+    pattern([DM, GM, C, F], arp=True, stabs=True, lead=ROUND, crash=True),      # round ...
+    pattern([BB, GM, A, A], arp=True, stabs=True, lead=ROUND2, crash=True, fill=True),
+    pattern([DM, BB, C, DM], arp=True, stabs=True, lead=FALL, crash=True, fill=True)])      # down across
+(OUT / 'ice.amostrk').write_text(json.dumps(ice, indent=1))
+for name in ('updraft', 'boss', 'title', 'ice'): subprocess.run(['dotnet', 'run', '--project', str(ROOT / 'src/Nova68.Convert'), '--', str(OUT / f'{name}.amostrk'), str(OUT / f'{name}.n68s')], check=True)
