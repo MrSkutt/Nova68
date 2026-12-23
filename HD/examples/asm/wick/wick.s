@@ -909,12 +909,12 @@ cube_of:
 
 ; --- Lifts and fires ----------------------------------------------------------------
 
-lifts:  move.w  lift_box+2,d0
-        or.w    lift_box,d0
-        beq.s   .done
+; A lift goes up and down by the clock, with a rest at each end; if a crate, or Wick, is under it, it waits there
+lifts:  tst.l   lift_box
+        beq     .done
         move.l  lift_box,a2
         move.l  B_OBJ(a2),a1
-        move.w  clock,d0                        ; up and down, a rest at each end
+        move.w  clock,d0
         and.w   #511,d0
         cmp.w   #256,d0
         blo.s   .half
@@ -925,43 +925,63 @@ lifts:  move.w  lift_box+2,d0
 .low:   cmp.w   #176,d0
         bls.s   .high
         move.w  #176,d0
-.high:  mulu.w  #186,d0                         ; 0 – 128 units
+.high:  mulu.w  #186,d0                         ; 0 – 128 units: where it should be
         lsr.l   #8,d0
-        move.w  B_Z1(a2),d2
-        move.w  d0,d1
-        add.w   #32,d1
-        cmp.w   d1,d2
-        beq.s   .done
-        move.w  d0,B_Z0(a2)
-        move.w  d1,B_Z1(a2)
-        ext.l   d0
+        move.w  B_Z0(a2),d5                     ; … and is: one unit towards it
+        move.w  d5,d6
+        cmp.w   d5,d0
+        beq     .done
+        bgt.s   .rises
+        subq.w  #1,d6
+        bra.s   .go
+.rises: addq.w  #1,d6
+.go:    move.w  d6,B_Z0(a2)
+        add.w   #32,d6
+        move.w  d6,B_Z1(a2)
+        lea     boxes,a3                        ; does it meet another?
+        move.w  boxes_n,d7
+        bra.s   .next
+.box:   cmp.l   a2,a3
+        beq.s   .itself
+        bsr     meet
+        bne.s   .waits
+.itself: lea    B_SIZE(a3),a3
+.next:  dbf     d7,.box
+        bsr     hit_box                         ; or Wick?
+        beq.s   .moved
+        cmp.l   a0,a2
+        bne.s   .moved
+        cmp.w   B_Z0(a2),d5
+        bgt.s   .waits                          ; (on its way down: he is under it)
+        bsr.s   .carry
+.moved: moveq   #0,d0
+        move.w  B_Z0(a2),d0
         lsl.l   #8,d0
         move.l  d0,O_Z(a1)
         move.w  #1,O_MOVED(a1)
-        bsr     hit_box                         ; Wick on it goes with it
-        beq.s   .down
-        cmp.l   a0,a2
-        bne.s   .done
-        ext.l   d1
-        lsl.l   #8,d1
-        move.l  d1,wick_z
-        clr.l   speed_z
-        move.w  #1,on_ground
-.done:  rts
-.down:  tst.w   on_ground                       ; (and down with it)
+        tst.w   on_ground                       ; he who stands on it goes down with it
         beq.s   .done
-        move.w  wick_z+1,d3
-        cmp.w   d2,d3
+        add.w   #32,d5
+        cmp.w   wick_z+1,d5
         bne.s   .done
+        cmp.w   d5,d6
+        bge.s   .done
         subq.l  #1,wick_z
         bsr     hit_box
-        beq.s   .off
-        addq.l  #1,wick_z
+        bne.s   .held                           ; (something else holds him)
+        bra.s   .carry
+.held:  addq.l  #1,wick_z
+.done:  rts
+.waits: move.w  d5,B_Z0(a2)
+        add.w   #32,d5
+        move.w  d5,B_Z1(a2)
         rts
-.off:   ext.l   d1
-        lsl.l   #8,d1
-        move.l  d1,wick_z
-        bsr     hit_box
+.carry: moveq   #0,d0
+        move.w  d6,d0
+        lsl.l   #8,d0
+        move.l  d0,wick_z
+        clr.l   speed_z
+        move.w  #1,on_ground
         rts
 
 ; The fires of the braziers that burn
