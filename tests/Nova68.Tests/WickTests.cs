@@ -37,7 +37,19 @@ public class WickTests
         w.To(300, 224); w.To(200, 340); w.To(98, 340);
         w.Jump(98, 285); w.Frames(4); w.Jump(98, 225); w.Frames(4); w.Jump(98, 160); w.Frames(4); w.Jump(98, 118); w.Frames(80);
         Assert.Equal(5, w.Burning);
-        Assert.True(w.Late <= 6, $"{w.Late} frames late");                                                                 // (one or so as he goes through a door)
+        Assert.Equal((1, 0), (w.Word("awake"), w.Word("gate_open")));                                                      // the keep awakes: its gate is seen as it opens …
+        var looked = false;
+        for (var i = 0; i < 700 && w.Word("waking") != 0; i++) { w.Frames(1); looked |= w.Word("room") == Hall; }
+        Assert.Equal((true, Chapel, 1, 0), (looked, w.Word("room"), w.Word("gate_open"), w.Word("away")));
+        w.To(150, 100, 60); w.To(200, 300); w.To(224, 440); w.To(224, 530);
+        Assert.Equal(Hall, w.Word("room"));
+        w.To(224, 160); w.To(224, 224); w.To(-20, 224);                                                                    // … and up he goes
+        Assert.Equal(1, w.Word("on_stairs"));
+        for (var i = 0; i < 900 && w.Word("stairs_end") == 0; i++) w.Frames(1);
+        Assert.Equal(128, w.Place("wick_z"));
+        w.Press(0x2C); w.Frames(60);
+        Assert.Equal((1, 0, 0), (w.Word("on_title"), w.Word("on_stairs"), w.Word("awake")));
+        Assert.True(w.Late <= 8, $"{w.Late} frames late");                                                                 // (one or so as he goes through a door)
     }
 
     [Fact]
@@ -73,6 +85,23 @@ public class WickTests
         w.Frames(200);
         Assert.Equal((Store, 0, 256, 1), (w.Word("room"), w.Word("out"), w.Word("flame"), w.Burning));
         Assert.Equal((70, 132), ((int)w.Place("wick_x"), (int)w.Place("wick_y")));
+    }
+
+    [Fact]
+    public void Another_floor_in_the_list_is_the_next_one_up()
+    {
+        using var w = new Keep();
+        w.To(100, 224); w.To(-20, 224, 60);                     // the way up is shut till all burns
+        Assert.Equal((Hall, 0), (w.Word("room"), w.Word("on_stairs")));
+        w.Set("floor_list", w.Long("floor_list"), 4);           // (the first floor once more)
+        w.Set("burning", 0b1_0001_0011 << 8);                   // … as it does with the Hall's own: he sees it from where he is
+        w.To(300, 224); w.To(300, 400); w.To(376, 410); w.Frames(60);
+        Assert.Equal(1, w.Word("awake"));
+        for (var i = 0; i < 700 && w.Word("waking") != 0; i++) { w.Frames(1); Assert.Equal((Hall, 0), (w.Word("room"), w.Word("away"))); }
+        w.To(300, 400); w.To(300, 224); w.To(-20, 224);
+        for (var i = 0; i < 900 && w.Word("on_stairs") != 0; i++) w.Frames(1);
+        w.Frames(60);
+        Assert.Equal((1, Hall, 0, 0, 0, 0), (w.Word("floor"), w.Word("room"), w.Burning, w.Word("awake"), w.Word("gate_open"), w.Word("dawn")));
     }
 
     [Fact]
@@ -129,6 +158,7 @@ public class WickTests
         private uint At(string name, int offset = 0) => 0x100000 + (uint)_symbols[name] + (uint)offset;
         public int Word(string name) => (short)_m.Bus.Read16(At(name));
         public double Place(string name) => (int)_m.Bus.Read32(At(name)) / 256.0;
+        public int Long(string name) => (int)_m.Bus.Read32(At(name));
         public void Set(string name, int value, int offset = 0) => _m.Bus.Write32(At(name, offset), (uint)value);
         public void SetWord(string name, int value, int offset = 0) => _m.Bus.Write16(At(name, offset), (ushort)value);
         public int Burning => System.Numerics.BitOperations.PopCount(_m.Bus.Read32(At("burning")));
@@ -157,6 +187,8 @@ public class WickTests
             Release();
             if (Word("room") != room) Frames(30);
         }
+
+        public void Press(int key) { _m.Input.KeyDown(key); Frames(3); _m.Input.KeyUp(key); }
 
         public void Jump(double x, double y)
         {

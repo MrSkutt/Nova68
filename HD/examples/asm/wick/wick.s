@@ -21,6 +21,10 @@
 ; it, but shrink from him when he looks their way, and melt in a brazier's light. It grows again by a fire that burns, and
 ; when it goes out he wakes by the last one.
 ;
+; When all the braziers of a floor burn the keep is awake: its rooms turn warm, the song goes over into major, and a gate
+; of stone sinks before the stairs to the next floor. The floors are a list (floor_list): another one is its rooms, how
+; many braziers they have, where he starts and which room has the gate.
+;
 ; The arrows walk along the room's sides (up is up and right), Space (or A) jumps; walk into a crate to push it. Go
 ; near a brazier to light it. Esc leaves.
 ;
@@ -221,36 +225,92 @@ start:  lea     VID,a6
         move.l  #TABLE+HALF,d0
         bsr     clear_table
         bsr     make_light
+        lea     palettes,a0
+        move.l  #room_light,light_from
+        bsr     make_palettes
+        lea     palettes_awake,a0
+        move.l  #room_light_awake,light_from
         bsr     make_palettes
         bsr     fixed_colours
         clr.w   VID+VID_CTRL
-        lea     song,a0
-        moveq   #1,d1
-        rom     ROM_MUSICPLAY
         move.w  #VID_CTRL_BITMAP,VID+VID_CTRL
 
 ; --- The title: a room with the name in it --------------------------------------
 
-title:  bsr     full_flame
+title:  bsr     new_state
+        lea     song,a0
+        bsr     play_song
         move.l  #1,burning                      ; (the title's own brazier)
         move.w  #1,on_title
         clr.w   room
         bsr     enter_room
-        bra.s   loop
+        bra     loop
+
 new_game:
-        clr.w   on_title
-        clr.l   burning
-        move.w  #1,room
-        move.l  #(256<<8),wick_x
-        move.l  #(330<<8),wick_y
+        clr.w   floor
+; Floor `floor`, from its start
+start_floor:
+        bsr     new_state
+        move.w  floor,d0
+        lea     floor_list,a0
+        move.l  (a0,d0.w*4),a0
+        move.l  a0,floor_at
+        moveq   #0,d0
+        move.w  FL_X(a0),d0
+        lsl.l   #8,d0
+        move.l  d0,wick_x
+        move.l  d0,safe_x                       ; (until a brazier burns he wakes here)
+        moveq   #0,d0
+        move.w  FL_Y(a0),d0
+        lsl.l   #8,d0
+        move.l  d0,wick_y
+        move.l  d0,safe_y
         clr.l   wick_z
-        move.w  #1,facing
-        bsr     full_flame
-        move.l  wick_x,safe_x                   ; (until a brazier burns he wakes here)
-        move.l  wick_y,safe_y
         clr.l   safe_z
+        move.w  FL_FACING(a0),facing
+        move.w  FL_ROOM(a0),room
         move.w  room,safe_room
+        lea     song,a0
+        bsr     play_song
         bsr     enter_room
+        bra     loop
+
+; The stairs up from it
+climb:  clr.w   go_to
+        clr.w   stairs_end
+        clr.w   stairs_time
+        move.w  #1,on_stairs
+        move.w  #STAIRS,room
+        move.l  #1<<(STAIRS*4),burning          ; (a brazier of their own)
+        move.l  #(484<<8),wick_x
+        move.l  #(32<<8),wick_y
+        clr.l   wick_z
+        move.w  #4,facing
+        bsr     enter_room
+        bra     loop
+; Up there: the next floor, or the title if there is none yet
+climbed: clr.w  go_to
+        bsr     next_floor
+        beq     title
+        addq.w  #1,floor
+        bra     start_floor
+
+; Nothing burns, nothing is open
+new_state:
+        clr.w   on_title
+        clr.w   on_stairs
+        clr.w   awake
+        clr.w   dawn
+        clr.w   waking
+        clr.w   away
+        clr.w   gate_goes
+        clr.w   gate_open
+        clr.l   gate
+        clr.l   burning
+        clr.l   floor_time
+        clr.w   outs
+        clr.w   go_to
+        bra     full_flame
 
 ; --- Every frame ------------------------------------------------------------------
 
@@ -261,7 +321,20 @@ loop:   rom     ROM_WAITVBL
         beq.s   .play
         bsr     title_walk
         bra.s   .both
-.play:  tst.w   out                             ; (in the dark he stands still)
+.play:  tst.w   on_stairs
+        beq.s   .floor
+        bsr     stairs_walk
+        bsr     walk
+        bra     .both
+.floor: tst.w   waking
+        beq.s   .plays
+        bsr     wakes
+        tst.w   away
+        beq.s   .here
+        bsr     drips                           ; (the gate's room is looked at, he is not in it)
+        bra     .both
+.plays: addq.l  #1,floor_time
+.here:  tst.w   out                             ; (in the dark he stands still)
         beq.s   .burns
         clr.w   joy_x
         clr.w   joy_y
@@ -272,6 +345,7 @@ loop:   rom     ROM_WAITVBL
         bsr     braziers_near
 .out:   bsr     dangers
 .both:  bsr     lifts
+        bsr     gates
         bsr     place_wick
         bsr     fires
         bsr     draw_objects
@@ -290,8 +364,22 @@ loop:   rom     ROM_WAITVBL
         bra     new_game
 .game:  move.w  go_to,d0
         beq     loop
+        tst.w   on_stairs
+        bne     climbed
+        tst.w   d0
+        bmi     climb                           ; (UP)
         clr.w   go_to
-        tst.w   out                             ; it went out: he wakes by the last fire
+        cmp.w   #2,away                         ; from the gate back to him
+        bne.s   .stays
+        clr.w   away
+        move.l  was_x,wick_x
+        move.l  was_y,wick_y
+        move.l  was_z,wick_z
+        move.w  d0,room
+        bsr     enter_room
+        bsr     put_things
+        bra     loop
+.stays: tst.w   out                             ; it went out: he wakes by the last fire
         beq.s   .walks
         move.l  safe_x,wick_x
         move.l  safe_y,wick_y
@@ -669,7 +757,7 @@ hit_box:
 ; The walls, and the ways out: Z clear if one stops him. A doorway draws him to its middle, and through
 walls:  move.w  wick_x+1,d0
         move.w  wick_y+1,d1
-        move.b  doors,d2
+        move.b  ways,d2
         cmp.w   #HALF_W,d0
         blt.s   .west
         cmp.w   #ROOM-HALF_W,d0
@@ -1182,13 +1270,15 @@ tend_flame:
 
 ; D0 less of it
 hurt:   movem.l d0-d3/a0,-(sp)
-        tst.w   out
+        move.w  out,d1
+        or.w    awake,d1                        ; (in a keep that is awake nothing harms him)
         bne.s   .done
         move.w  #90,hurt_time
         sub.w   d0,flame
         bgt.s   .done
         clr.w   flame
         move.w  #1,out
+        addq.w  #1,outs
         lea     objects+(OBJ_FLAME*O_SIZE),a0
         move.w  #-1,O_ON(a0)
         moveq   #SFX_OUT,d0
@@ -1203,6 +1293,8 @@ hurt:   movem.l d0-d3/a0,-(sp)
 
 ; A blow at once: D0 less of it, and it flutters
 blow:   bsr     hurt
+        tst.w   awake
+        bne.s   .done
         sub.w   #70,flame_shown
         bpl.s   .done
         clr.w   flame_shown
@@ -1323,6 +1415,8 @@ draught:
         moveq   #0,d0
 .on:    move.w  d0,wind_time
         moveq   #0,d1                           ; how strong it is on its way to be
+        tst.w   awake
+        bne.s   .calm
         cmp.w   #150,d0
         blo.s   .calm
         bne.s   .sounds
@@ -1403,6 +1497,13 @@ creep:  lea     shades_at,a2
         cmp.w   #2,S_STATE(a2)
         beq     .gone
         move.l  S_OBJ(a2),a1
+        tst.w   awake                           ; no place for them in a keep that is awake
+        beq.s   .night
+        tst.w   S_NEW(a2)
+        bne     .never
+        cmp.w   #12,dawn
+        bge     .melts
+.night:
         move.w  S_X+1(a2),d0
         move.w  S_Y+1(a2),d1
         moveq   #8,d2
@@ -1627,6 +1728,8 @@ add_danger:
         beq     .windy
         cmp.w   #SHADE,d0
         beq     .shade
+        cmp.w   #GATE_W,d0
+        bhs     add_gate
         lea     dripping,a2
         move.w  drips_n,d0
         move.w  d0,d1
@@ -1639,10 +1742,10 @@ add_danger:
         add.w   #60,d1
         move.w  d1,D_T(a2)
         clr.w   D_RT(a2)
-        bsr     .small
+        bsr       new_small
         move.l  a1,D_RING(a2)
         move.w  #OK_WATER,O_KIND(a1)
-        bsr     .small
+        bsr       new_small
         move.l  a1,D_DROP(a2)
         move.w  #OK_WATER,O_KIND(a1)
         lea     drop,a0
@@ -1665,7 +1768,7 @@ add_danger:
         move.w  d4,d0
 .pane:  add.w   #32,d0
         move.w  d0,wind_at
-        bsr     .small
+        bsr       new_small
         move.w  #OK_NIGHT,O_KIND(a1)
         move.w  #1,O_ON(a1)
         move.w  #1,O_MOVED(a1)
@@ -1678,7 +1781,7 @@ add_danger:
         mulu.w  #S_SIZE,d0
         add.l   d0,a2
         addq.w  #1,shades_n
-        bsr.s   .small
+        bsr     new_small
         move.l  a1,S_OBJ(a2)
         move.l  O_X(a1),S_X(a2)
         move.l  O_Y(a1),S_Y(a2)
@@ -1696,7 +1799,8 @@ add_danger:
         move.l  d0,O_PIECE(a1)
         rts
 ; (→ A1 = an object for it, at its place)
-.small: lea     objects+(OBJ_SMALL*O_SIZE),a1
+new_small:
+        lea     objects+(OBJ_SMALL*O_SIZE),a1
         move.w  small_n,d0
         mulu.w  #O_SIZE,d0
         add.l   d0,a1
@@ -1712,16 +1816,319 @@ add_danger:
         clr.l   O_Z(a1)
         rts
 
+; --- The keep awake, and the way up ----------------------------------------------------------------
+
+; When the last brazier of a floor burns: its warmth comes into all the rooms, the song goes on in major, the shades melt
+; and the wind lies down. Then the gate is seen as it opens, wherever it is, and he may climb.
+DAWN            equ     32                      ; the warmth, all of it
+WAKE_SONG       equ     30                      ; frames after the last brazier: the song …
+WAKE_LOOKS      equ     190                     ; … to the gate's room, …
+WAKE_OPENS      equ     240                     ; … it opens …
+WAKE_BACK       equ     420                     ; … and back to him
+GATE_DOWN       equ     (92<<8)                 ; how far it sinks
+
+wakes:  clr.w   joy_x                           ; (he stands and looks)
+        clr.w   joy_y
+        clr.w   jump_new
+        move.w  waking,d0
+        addq.w  #1,waking
+        cmp.w   #WAKE_SONG,d0
+        bne.s   .sung
+        lea     song_awake,a0
+        bsr     play_song
+        tst.l   gate_box                        ; (is the gate here? its sign shines)
+        beq.s   .sung
+        move.l  gate_sign,a0
+        move.w  #1,O_ON(a0)
+        move.w  #1,O_MOVED(a0)
+.sung:  move.w  d0,d1
+        and.w   #3,d1
+        bne.s   .warm
+        cmp.w   #DAWN,dawn
+        bge.s   .warm
+        addq.w  #1,dawn
+.warm:  cmp.w   #WAKE_LOOKS,d0
+        beq.s   .looks
+        cmp.w   #WAKE_OPENS,d0
+        beq.s   .opens
+        cmp.w   #WAKE_BACK,d0
+        beq.s   .back
+.done:  rts
+.looks: move.l  floor_at,a0
+        move.w  FL_GATE(a0),d1
+        cmp.w   room,d1
+        beq.s   .done                           ; (he is there already)
+        move.l  wick_x,was_x
+        move.l  wick_y,was_y
+        move.l  wick_z,was_z
+        move.w  room,was_room
+        bsr     keep_things
+        move.w  #1,away
+        move.w  d1,go_to
+        rts
+.opens: move.w  #1,gate_goes
+        moveq   #SFX_GATE,d0
+        bra     sfx
+.back:  clr.w   waking
+        tst.w   away
+        beq.s   .done
+        move.w  #2,away
+        move.w  was_room,go_to
+        rts
+
+; The gate sinks into the floor, and dust comes of it
+gates:  tst.w   gate_goes
+        beq     .done
+        tst.l   gate_box
+        beq     .done
+        add.l   #170,gate
+        move.l  gate_box,a2
+        move.l  B_OBJ(a2),a1
+        move.l  gate_sign,a3
+        move.l  gate,d0
+        neg.l   d0
+        move.l  d0,O_Z(a1)
+        move.l  d0,O_Z(a3)
+        move.w  #1,O_MOVED(a1)
+        move.w  #1,O_MOVED(a3)
+        asr.l   #8,d0
+        move.w  d0,B_Z0(a2)
+        add.w   #88,d0
+        move.w  d0,B_Z1(a2)
+        move.w  clock,d0
+        and.w   #7,d0
+        bne.s   .nodust
+        bsr     random
+        and.w   #31,d0
+        sub.w   #16,d0
+        move.w  O_SX(a1),d1
+        move.w  O_SY(a1),d2
+        move.l  gate,d3                         ; (at the floor, wherever the slab is)
+        lsr.l   #8,d3
+        mulu.w  #5,d3
+        lsr.l   #3,d3
+        sub.w   d3,d2
+        cmp.w   #GATE_W,gate_kind
+        beq.s   .west
+        add.w   #16,d1
+        add.w   d0,d1
+        asr.w   #1,d0
+        add.w   d0,d2
+        bra.s   .dust
+.west:  sub.w   #16,d1
+        sub.w   d0,d1
+        asr.w   #1,d0
+        add.w   d0,d2
+.dust:  addq.w  #8,d2
+        moveq   #BURST_SMOKE,d0
+        moveq   #2,d3
+        bsr     burst
+.nodust: cmp.l  #GATE_DOWN,gate
+        blt.s   .done
+        clr.w   gate_goes
+        move.w  #1,gate_open
+        move.w  #-1,O_ON(a1)
+        move.w  #-1,O_ON(a3)
+        clr.l   gate_box
+        move.b  doors,ways
+        moveq   #SFX_THUD,d0
+        bsr     sfx
+.done:  rts
+
+; The gate of the room: D0 which wall it is in. The stairs behind it are always there; the slab till it has sunk
+add_gate:
+        move.w  d0,gate_kind
+        lea     gate_pieces,a3
+        cmp.w   #GATE_W,d0
+        beq.s   .which
+        lea     12(a3),a3
+.which: move.w  d4,d0
+        move.w  d5,d1
+        moveq   #0,d2
+        move.l  8(a3),a0                        ; the stairs
+        bsr     put
+        tst.w   gate_open
+        bne     .done
+        lea     objects,a1                      ; the slab: an object with a box, as a crate is
+        move.w  things_n,d0
+        mulu.w  #O_SIZE,d0
+        add.l   d0,a1
+        addq.w  #1,things_n
+        lea     boxes,a2
+        move.w  boxes_n,d0
+        mulu.w  #B_SIZE,d0
+        add.l   d0,a2
+        addq.w  #1,boxes_n
+        move.w  #1,O_ON(a1)
+        clr.w   O_KIND(a1)
+        move.w  #1,O_MOVED(a1)
+        move.l  (a3),O_PIECE(a1)
+        move.l  a2,O_BOX(a1)
+        move.l  a1,B_OBJ(a2)
+        clr.w   B_FLAGS(a2)
+        clr.w   B_Z0(a2)
+        move.w  #88,B_Z1(a2)
+        cmp.w   #GATE_W,gate_kind
+        bne.s   .north
+        move.w  #-16,B_X0(a2)
+        clr.w   B_X1(a2)
+        move.w  #DOOR_AT-16,B_Y0(a2)
+        move.w  #DOOR_AT+16,B_Y1(a2)
+        bclr    #0,ways
+        bra.s   .boxed
+.north: move.w  #DOOR_AT-16,B_X0(a2)
+        move.w  #DOOR_AT+16,B_X1(a2)
+        move.w  #-16,B_Y0(a2)
+        clr.w   B_Y1(a2)
+        bclr    #2,ways
+.boxed: move.l  a2,gate_box
+        moveq   #0,d0
+        move.w  d4,d0
+        lsl.l   #8,d0
+        move.l  d0,O_X(a1)
+        moveq   #0,d0
+        move.w  d5,d0
+        lsl.l   #8,d0
+        move.l  d0,O_Y(a1)
+        clr.l   O_Z(a1)
+        bsr     new_small                       ; its sign, that shines when all burns
+        move.l  a1,gate_sign
+        move.w  #OK_NIGHT,O_KIND(a1)
+        move.l  4(a3),O_PIECE(a1)
+        tst.w   awake
+        beq.s   .done
+        move.w  #1,O_ON(a1)
+        move.w  #1,O_MOVED(a1)
+.done:  rts
+
+; Where the crates and the lift stand kept, and put back when the same room has been built again
+keep_things:
+        movem.l d0-d2/d7/a0-a2,-(sp)
+        lea     objects,a0
+        lea     kept,a1
+        move.w  things_n,d7
+        bra.s   .next
+.one:   movem.l O_X(a0),d0-d2
+        movem.l d0-d2,(a1)
+        move.l  O_BOX(a0),a2
+        movem.l (a2),d0-d2
+        movem.l d0-d2,12(a1)
+        lea     24(a1),a1
+        lea     O_SIZE(a0),a0
+.next:  dbf     d7,.one
+        movem.l (sp)+,d0-d2/d7/a0-a2
+        rts
+put_things:
+        movem.l d0-d2/d7/a0-a2,-(sp)
+        lea     objects,a0
+        lea     kept,a1
+        move.w  things_n,d7
+        bra.s   .next
+.one:   cmp.w   #OK_NIGHT,O_KIND(a0)
+        beq.s   .not
+        move.l  O_BOX(a0),a2
+        cmp.l   gate_box,a2
+        beq.s   .not                            ; (a gate knows itself where it is)
+        movem.l (a1),d0-d2
+        movem.l d0-d2,O_X(a0)
+        movem.l 12(a1),d0-d2
+        movem.l d0-d2,(a2)
+        move.w  #1,O_MOVED(a0)
+.not:   lea     24(a1),a1
+        lea     O_SIZE(a0),a0
+.next:  dbf     d7,.one
+        movem.l (sp)+,d0-d2/d7/a0-a2
+        rts
+
+; Song A0, from its start if it is not the one that plays
+play_song:
+        cmp.l   song_now,a0
+        beq.s   .plays
+        movem.l d0-d2/a0-a1,-(sp)
+        move.l  a0,song_now
+        moveq   #1,d1
+        rom     ROM_MUSICPLAY
+        movem.l (sp)+,d0-d2/a0-a1
+.plays: rts
+
+; → D1 = how many braziers of the floor burn
+count_fires:
+        movem.l d0/d7,-(sp)
+        move.l  burning,d0
+        moveq   #0,d1
+        moveq   #31,d7
+.count: lsr.l   #1,d0
+        bcc.s   .no
+        addq.w  #1,d1
+.no:    dbf     d7,.count
+        movem.l (sp)+,d0/d7
+        rts
+
+; Between two floors: he climbs by himself, a jump at each step. Space goes on at once
+STAIRS_SPEED    equ     -160
+stairs_walk:
+        move.w  jump_new,d6
+        clr.w   jump_new
+        clr.w   joy_y
+        clr.w   joy_x
+        addq.w  #1,stairs_time
+        tst.w   d6
+        beq.s   .climbs
+        cmp.w   #30,stairs_time
+        bhs.s   .on
+.climbs: tst.w  stairs_end
+        bne.s   .top
+        bsr     next_floor
+        beq.s   .last
+        cmp.w   #44,wick_x+1                    ; on to the next floor
+        ble.s   .on
+        bra.s   .goes
+.last:  cmp.w   #150,wick_x+1
+        ble.s   .arrives
+.goes:  move.w  #STAIRS_SPEED,joy_x
+        tst.w   on_ground
+        beq.s   .done
+        sub.l   #(7<<8),wick_x                  ; a step before him?
+        bsr     hit_box
+        beq.s   .flat
+        move.w  #1,jump_new
+.flat:  add.l   #(7<<8),wick_x
+.done:  rts
+.arrives:
+        move.w  #1,facing                       ; (he turns, and looks out)
+        move.w  #1,stairs_end
+        bra     write_texts
+.top:   addq.w  #1,stairs_end                   ; (there are no more: he waits for Space)
+        rts
+.on:    move.w  #1,go_to
+        rts
+
+; → A0 = the floor after this one, Z set if there is none
+next_floor:
+        move.w  floor,d0
+        lea     floor_list,a0
+        move.l  4(a0,d0.w*4),d0
+        move.l  d0,a0
+        rts
+
 ; --- A room --------------------------------------------------------------------------
 
 ; Room `room` built: its pieces put together by depth, what stops you, what light can get past, its braziers' light
 enter_room:
         bsr     fade_out
+        lea     room_title,a0
         move.w  room,d0
-        lea     rooms,a0
-        move.l  (a0,d0.w*4),a0
+        beq.s   .found
+        lea     room_stairs,a0
+        cmp.w   #STAIRS,d0
+        beq.s   .found
+        move.l  floor_at,a0
+        move.l  FL_ROOMS(a0),a0
+        move.l  -4(a0,d0.w*4),a0                ; (a floor's rooms are numbered from 1)
+.found:
         move.l  (a0)+,room_name
         move.b  (a0)+,doors
+        move.b  doors,ways
         move.b  (a0)+,style
         move.l  (a0)+,door_to
         move.l  a0,-(sp)
@@ -1779,6 +2186,7 @@ enter_room:
         clr.w   wind
         clr.w   wind_time
         clr.l   lift_box
+        clr.l   gate_box
         move.l  #dep0,put_dep                   ; the pieces go into the room itself
         clr.w   clip_x0
         clr.w   clip_y0
@@ -1965,7 +2373,12 @@ enter_room:
         lea     objects+(OBJ_FLAME*O_SIZE),a0
         move.w  #1,O_ON(a0)
         move.w  #OK_FLAME,O_KIND(a0)
-        bsr     blank_tiles
+        tst.w   away
+        beq.s   .he_is
+        clr.w   objects+(OBJ_SHADOW*O_SIZE)     ; (O_ON)
+        clr.w   objects+(OBJ_WICK*O_SIZE)
+        clr.w   objects+(OBJ_FLAME*O_SIZE)
+.he_is: bsr     blank_tiles
         lea     tile_was,a0                     ; every tile shown anew
         lea     tile_new,a1
         move.w  #TILES_N-1,d0
@@ -2223,7 +2636,10 @@ fill_cubes:
         cmp.w   #16,d6
         ble.s   .z
         moveq   #16,d6
-.z:     cmp.w   d6,d2
+.z:     tst.w   d2                              ; (what has sunk into the floor stops nothing)
+        bpl.s   .above
+        moveq   #0,d2
+.above: cmp.w   d6,d2
         bge.s   .done
         move.w  d1,d7
 .y:     cmp.w   d5,d7
@@ -2772,9 +3188,9 @@ dither: movem.l d0-d7/a0-a4,-(sp)
 braziers_near:
         lea     braziers,a1
         move.w  braziers_n,d7
-        bra.s   .next
+        bra     .next
 .one:   tst.w   Z_LIT(a1)
-        bne.s   .not
+        bne     .not
         move.w  wick_x+1,d0
         sub.w   Z_X(a1),d0
         bpl.s   .acr
@@ -2802,7 +3218,13 @@ braziers_near:
         move.l  d1,burning
         moveq   #SFX_LIGHT,d0
         bsr     sfx
-        move.l  a1,-(sp)
+        bsr     count_fires                     ; the floor's last?
+        move.l  floor_at,a0
+        cmp.w   FL_FIRES(a0),d1
+        blo.s   .more
+        move.w  #1,awake
+        move.w  #1,waking
+.more:  move.l  a1,-(sp)
         bsr     sparks
         bsr     write_texts
         move.l  (sp)+,a1
@@ -4140,13 +4562,12 @@ make_light:
         rts
 
 ; The darkness's colours, sixteen moments of the flames' flicker: for each of the room's 8 levels each of your 24
-make_palettes:
-        lea     palettes,a0
+make_palettes:                                  ; (to A0, the room's light from light_from)
         lea     flicker,a1
         moveq   #15,d7
 .moment: move.w (a1)+,d5                        ; the braziers' strength, yours, of 256
         move.w  (a1)+,d6
-        lea     room_light,a2
+        move.l  light_from,a2
         moveq   #7,d4
 .level: moveq   #0,d3
 .your:  movem.l d4/d7,-(sp)
@@ -4298,13 +4719,56 @@ colours:
         mulu.w  #LEVELS*8*4,d1
         lea     palettes,a0
         add.l   d1,a0
-        move.w  #FLAME,d0                       ; a weaker flame: so many of your light's levels less, all over
+        move.w  dawn,d2                         ; the keep on its way to be awake: between two sets of colours
+        beq.s   .night
+        lea     palettes_awake-palettes(a0),a1
+        cmp.w   #DAWN,d2
+        blo.s   .between
+        move.l  a1,a0
+        bra.s   .night
+.between:
+        ext.l   d2
+        moveq   #DAWN,d3
+        sub.l   d2,d3
+        move.l  #$00FF00FF,d6                   ; (two parts at a time)
+        lea     palette_mixed,a2
+        move.w  #(LEVELS*8)-1,d7
+.mix:   move.l  (a0)+,d0
+        move.l  (a1)+,d1
+        move.l  d0,d4
+        and.l   d6,d4
+        mulu.l  d3,d4
+        move.l  d1,d5
+        and.l   d6,d5
+        mulu.l  d2,d5
+        add.l   d5,d4
+        lsr.l   #5,d4
+        and.l   d6,d4
+        lsr.l   #8,d0
+        and.l   d6,d0
+        mulu.l  d3,d0
+        lsr.l   #8,d1
+        and.l   d6,d1
+        mulu.l  d2,d1
+        add.l   d1,d0
+        lsr.l   #5,d0
+        and.l   d6,d0
+        lsl.l   #8,d0
+        or.l    d4,d0
+        move.l  d0,(a2)+
+        dbf     d7,.mix
+        lea     palette_mixed,a0
+.night: move.w  #FLAME,d0                       ; a weaker flame: so many of your light's levels less, all over
         sub.w   flame_shown,d0
         mulu.w  #13,d0
         lsr.w   #8,d0
         move.w  out,d1
         lsr.w   #1,d1
         add.w   d1,d0
+        tst.w   away                            ; (or not here at all)
+        beq.s   .he_is
+        moveq   #LEVELS-1,d0
+.he_is: tst.w   d0
         beq.s   .strong
         cmp.w   #LEVELS-1,d0
         bls.s   .some
@@ -4427,7 +4891,10 @@ dust:   lea     VID+VID_SPRITE,a0
         add.w   d1,d4
         mulu.w  flame_shown,d4
         lsr.l   #8,d4
-        move.w  #255,d0
+        tst.w   away
+        beq.s   .he_is
+        moveq   #0,d4
+.he_is: move.w  #255,d0
         sub.w   d4,d0
         move.w  d0,SPR_ALPHA(a0)
         sub.w   #32,d2
@@ -4738,27 +5205,80 @@ write_texts:
         lea     pic+(326*SW*2)+(420*2),a0
         bsr     .wipe
         tst.w   on_title
-        bne.s   .title
+        bne     .title
+        tst.w   on_stairs
+        bne.s   .stairs
         move.l  room_name,a0
         move.w  #14,d1
         move.w  #8,d2
         move.w  #$DE98,d3
         bsr     say
-        move.l  burning,d0                      ; how many burn
-        moveq   #0,d1
-        moveq   #31,d7
-.count: lsr.l   #1,d0
-        bcc.s   .no
-        addq.w  #1,d1
-.no:    dbf     d7,.count
+        bsr     count_fires                     ; how many burn
         lea     txt_lit,a0
         add.b   #'0',d1
         move.b  d1,(a0)
-        cmp.b   #'0'+KEEP_FIRES,d1
-        blo.s   .some
+        move.l  floor_at,a1
+        move.w  FL_FIRES(a1),d1
+        add.b   #'0',d1
+        move.b  d1,5(a0)
+        tst.w   awake
+        beq.s   .some
         lea     txt_awake,a0
 .some:  move.w  #14,d1
         move.w  #330,d2
+        move.w  #$FD8A,d3
+        bsr     say
+        bra     .done
+.stairs: move.l floor_at,a0                     ; between two floors: the one he leaves, how long it took, how often he
+        move.l  FL_NAME(a0),a0                  ; went out
+        move.w  #14,d1
+        move.w  #8,d2
+        move.w  #$DE98,d3
+        bsr     say
+        move.l  floor_time,d0
+        divu.l  #60,d0
+        divu.w  #60,d0                          ; seconds : minutes
+        lea     txt_time,a0
+        cmp.w   #9,d0
+        bls.s   .short
+        move.w  #9,d0
+.short: add.b   #'0',d0
+        move.b  d0,7(a0)
+        swap    d0
+        and.l   #$FF,d0
+        divu.w  #10,d0
+        add.b   #'0',d0
+        move.b  d0,9(a0)
+        swap    d0
+        add.b   #'0',d0
+        move.b  d0,10(a0)
+        lea     txt_never,a1
+        move.w  outs,d0
+        beq.s   .outs
+        lea     txt_once,a1
+        subq.w  #1,d0
+        beq.s   .outs
+        lea     txt_outs,a1
+        addq.w  #1,d0
+        cmp.w   #9,d0
+        bls.s   .few
+        moveq   #9,d0
+.few:   add.b   #'0',d0
+        move.b  d0,4(a1)
+.outs:  tst.w   stairs_end                      ; (and no more floors: what then)
+        beq.s   .told
+        movem.l a0-a1,-(sp)
+        bsr     next_floor
+        movem.l (sp)+,a0-a1
+        bne.s   .told
+        lea     txt_more,a0
+        lea     txt_press,a1
+.told:  move.w  #14,d1
+        move.w  #330,d2
+        move.w  #$BDB6,d3
+        bsr     say
+        move.l  a1,a0
+        move.w  #470,d1
         move.w  #$FD8A,d3
         bsr     say
         bra.s   .done
@@ -4840,7 +5360,9 @@ SFX_WIND        equ     7
 SFX_OUT         equ     8
 SFX_SHADE       equ     9
 SFX_MELT        equ     10
-SFX_VOICES      equ     11
+SFX_GATE        equ     11
+SFX_THUD        equ     12
+SFX_VOICES      equ     13
 SFX_VOICE       equ     16                      ; (the song has the first 8)
 X_WAVE          equ     0                       ; W
 X_FRAMES        equ     2                       ; W  how long until it is let go
@@ -4915,6 +5437,8 @@ sounds: lea     AUD+(SFX_VOICE*AUD_VOICE),a0
         data
 
 song:       incbin  "wick.n68s"
+            even
+song_awake: incbin  "awake.n68s"
             even
 pieces:     incbin  "pieces.bin"
             even
@@ -4991,6 +5515,10 @@ DRIP            equ     13                      ; (dangers: a drip, its pool in 
 DRAUGHT_X       equ     14                      ; … a draught from a window in the west wall, along x; …
 DRAUGHT_Y       equ     15                      ; … from one in the north wall, along y; …
 SHADE           equ     16                      ; … a shade, and where it lurks)
+GATE_W          equ     17                      ; the way up, in the doorway of the west wall (at 0,6) …
+GATE_N          equ     18                      ; … or of the north (at 6,0)
+gate_pieces: dc.l   pieces+P_GATEL,pieces+P_SIGNL,pieces+P_STAIRL
+            dc.l    pieces+P_GATER,pieces+P_SIGNR,pieces+P_STAIRR
 
 ; The rooms: the name; the doorways (1 west, 2 east, 4 north, 8 south), the walls' pattern; where each leads; and
 ; what is in it: a thing, and where in halves of a cell (0 – 15, 0 – 15, up from 0); 255 ends it
@@ -4998,8 +5526,34 @@ WEST            equ     1
 EAST            equ     2
 NORTH           equ     4
 SOUTH           equ     8
-KEEP_FIRES      equ     5
-rooms:      dc.l    room_title,room_hall,room_store,room_chapel,room_well
+UP              equ     -1                      ; (where a gate leads)
+STAIRS          equ     7                       ; the room between two floors; 0 is the title's
+
+; The floors, one after another, as many as one likes; a 0 ends them. Of each: its name, its rooms (1 – 6 of them, with up
+; to 4 braziers in each), how many braziers there are, where he starts (the room, units along x and y, which of the eight
+; ways he looks), and the room that has the gate
+FL_NAME         equ     0                       ; L
+FL_ROOMS        equ     4                       ; L
+FL_FIRES        equ     8                       ; W
+FL_ROOM         equ     10
+FL_X            equ     12
+FL_Y            equ     14
+FL_FACING       equ     16
+FL_GATE         equ     18
+floor_list: dc.l    floor_1
+            dc.l    0
+floor_1:    dc.l    txt_floor1,rooms_1
+            dc.w    5, 1,256,330,1, 1
+rooms_1:    dc.l    room_hall,room_store,room_chapel,room_well
+
+room_stairs: dc.l   txt_none
+            dc.b    0,6
+            dc.b    0,0,0,0
+            dc.b    SLAB,10,0,0, BLOCK,8,0,0, RIBBED,6,0,0, SLAB,6,0,2, BLOCK,4,0,0, CARVED,4,0,2, RIBBED,2,0,0, BLOCK,2,0,2
+            dc.b    BLOCK,0,0,0, RIBBED,0,0,2, BRAZIER,8,7,0, PILLAR,2,12,0, PILLAR,12,10,0, CUBE,4,14,0, CUBE,5,14,0, CUBE,4,14,1
+            dc.b    DRAUGHT_X,0,8,0
+            dc.b    255
+            even
 
 room_title: dc.l    txt_none
             dc.b    0,0
@@ -5009,11 +5563,11 @@ room_title: dc.l    txt_none
             dc.b    255
             even
 room_hall:  dc.l    txt_hall
-            dc.b    EAST|NORTH,1
-            dc.b    0,2,3,0
-            dc.b    PILLAR,2,2,0, PILLAR,10,2,0, PILLAR,2,10,0, PILLAR,10,10,0
+            dc.b    EAST|NORTH|WEST,1
+            dc.b    UP,2,3,0
+            dc.b    PILLAR,2,2,0, PILLAR,10,2,0, PILLAR,4,12,0, PILLAR,10,10,0
             dc.b    BRAZIER,12,13,0, SLAB,0,12,0, BLOCK,0,14,0, CUBE,4,14,0, CRATE,12,4,0
-            dc.b    DRIP,11,7,0, DRIP,7,4,0
+            dc.b    DRIP,11,7,0, DRIP,7,4,0, GATE_W,0,6,0
             dc.b    255
             even
 room_store: dc.l    txt_store
@@ -5053,6 +5607,12 @@ txt_lit:    dc.b    "0 of 5 lit",0
 txt_awake:  dc.b    "The keep is awake",0
 txt_last:   dc.b    "The last light",0
 txt_press:  dc.b    "Press Space",0
+txt_floor1: dc.b    "The First Floor",0
+txt_time:   dc.b    "Lit in 0:00",0
+txt_never:  dc.b    "Never out",0
+txt_once:   dc.b    "Out once",0
+txt_outs:   dc.b    "Out 0 times",0
+txt_more:   dc.b    "More floors to come",0
             even
 floors:     dc.l    pieces+P_FLOOR0,pieces+P_FLOOR1,pieces+P_FLOOR2,pieces+P_FLOOR0
             dc.l    pieces+P_FLOOR3,pieces+P_FLOOR2,pieces+P_FLOOR0,pieces+P_FLOOR2
@@ -5099,6 +5659,7 @@ twice_half: dc.w    $0000,$0000,$0101,$0101,$0202,$0202,$0303,$0303,$0404,$0404,
 
 ; The light's colours, red, green, blue of 256: the room's eight levels (the night's, then the fires'), and yours
 room_light: dc.w    30,34,54, 40,45,72, 54,58,88, 84,74,84, 132,96,68, 184,128,70, 234,164,82, 280,200,100
+room_light_awake: dc.w 74,56,48, 98,76,60, 126,98,74, 152,118,86, 184,138,90, 218,162,94, 252,186,100, 290,210,108
 your_light: dc.w    272,212,130
 flicker:    dc.w    256,256, 244,250, 262,240, 250,262, 236,254, 258,246, 246,234, 266,258
             dc.w    240,262, 254,238, 232,250, 262,266, 248,244, 258,256, 238,240, 252,252
@@ -5125,6 +5686,10 @@ effects:    dc.w    WAVE_NOISE,3                ; a step
             dc.l    43<<16,-$5000,30<<16,40<<16,500<<16,900<<16,300<<16
             dc.w    WAVE_SINE,40                ; … and is no more
             dc.l    64<<16,$4000,12<<16,60<<16,800<<16,2400<<16,500<<16
+            dc.w    WAVE_NOISE,130              ; a gate of stone sinks …
+            dc.l    32<<16,0,30<<16,300<<16,3500<<16,420<<16,300<<16
+            dc.w    WAVE_NOISE,8                ; … and is down
+            dc.l    28<<16,-$4000,38<<16,2<<16,350<<16,380<<16,200<<16
 
         bss
 
@@ -5139,6 +5704,16 @@ move_x:     ds.l    1
 move_y:     ds.l    1
 burning:    ds.l    1                           ; the keep's braziers that burn, a bit each
 room_name:  ds.l    1
+floor_at:   ds.l    1                           ; the floor's FL_…
+floor_time: ds.l    1                           ; frames
+song_now:   ds.l    1
+light_from: ds.l    1
+gate:       ds.l    1                           ; how far down it is, 24.8
+gate_box:   ds.l    1                           ; the room's gate, till it is down
+gate_sign:  ds.l    1
+was_x:      ds.l    1                           ; where he was before the gate was looked at
+was_y:      ds.l    1
+was_z:      ds.l    1
 safe_x:     ds.l    1                           ; where he wakes
 safe_y:     ds.l    1
 safe_z:     ds.l    1
@@ -5146,6 +5721,7 @@ lift_box:   ds.l    1
 put_dep:    ds.l    1
 door_to:    ds.b    4
 doors:      ds.b    1
+ways:       ds.b    1                           ; … those that are open
 style:      ds.b    1
             even
 clock:      ds.w    1
@@ -5174,6 +5750,19 @@ light_cy:   ds.w    1
 light_cz:   ds.w    1
 glow_strength: ds.w 1
 safe_room:  ds.w    1
+floor:      ds.w    1                           ; from 0
+on_stairs:  ds.w    1
+stairs_end: ds.w    1                           ; up there: for so many frames
+stairs_time: ds.w   1
+outs:       ds.w    1                           ; how often he went out
+awake:      ds.w    1                           ; all the floor's braziers burn: …
+dawn:       ds.w    1                           ; … its warmth …
+waking:     ds.w    1                           ; … and for how many frames, till he may go on
+away:       ds.w    1                           ; 1 the gate's room is looked at, 2 back
+was_room:   ds.w    1
+gate_kind:  ds.w    1
+gate_goes:  ds.w    1
+gate_open:  ds.w    1
 flame:      ds.w    1                           ; its strength …
 flame_shown: ds.w   1                           ; … as it is seen
 hurt_time:  ds.w    1                           ; until it grows again
@@ -5204,6 +5793,7 @@ hazes:      ds.b    4
 sums:       ds.w    NORMALS
 places:     ds.w    4*(OBJECTS+1)
 objects:    ds.b    OBJECTS*O_SIZE
+kept:       ds.b    OBJ_FIRES*24
 boxes:      ds.b    BOXES*B_SIZE
 braziers:   ds.b    BRAZIERS*Z_SIZE
 motes:      ds.b    DUST*16
@@ -5222,6 +5812,8 @@ tile_done:  ds.b    TILES_N
 times_l:    ds.w    CUBES_X
 times_x:    ds.w    CUBES_X
 palettes:   ds.l    16*LEVELS*8
+palettes_awake: ds.l 16*LEVELS*8                ; (right after them)
+palette_mixed: ds.l LEVELS*8
 strength:   ds.w    16384
 spans:      ds.w    64*2
 strong:     ds.w    64*64

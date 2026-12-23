@@ -186,7 +186,7 @@ foreach (var (turn, side) in new[] { (false, "R"), (true, "L") })
     {
         double back = alone ? -12 : -16, front = alone ? 12 : 4; var x0 = alone ? -12.0 : 0; var x1 = alone ? 76.0 : 64; var h = alone ? 116.0 : wallH;
         V lo = T(new V(x0, back, 0)), hi = T(new V(x1, front, h));
-        Make((alone ? "ARCH" : "DOOR") + side, new V(lo.X, lo.Y, 0), new V(hi.X, hi.Y, h), q =>
+        Make((alone ? "ARCH" : "DOOR") + side, new V(lo.X, lo.Y, alone ? 0 : -3), new V(hi.X, hi.Y, h), q =>
         {
             var p = T(q); var (o, _) = Bricks(p.X, p.Z, 40);
             var body = alone ? Math.Max(Math.Max(Math.Abs(p.Y) - 9 - o * 0.3, Math.Max(-9 - p.X, p.X - 73)), Math.Max(-p.Z, new V(Math.Max(0, Math.Abs(p.X - 32)) * 0.9, 0, Math.Max(p.Z - 66, 0)).Length - 42))
@@ -195,9 +195,23 @@ foreach (var (turn, side) in new[] { (false, "R"), (true, "L") })
             var d = Math.Max(body, -hole) * 0.8;
             var ring = Math.Max(Math.Abs(hole - 4) - 4, Math.Abs(p.Y - (alone ? 0 : 1)) - (alone ? 11 : 3)); ring = Math.Max(ring, -p.Z);   // dressed stones round it
             var angle = p.Z > 66 ? Math.Atan2(p.Z - 66, p.X - 32) * 26 : p.Z; ring = Math.Max(ring, 0.9 - Math.Abs(angle / 11 - Math.Round(angle / 11)) * 11);
-            return Math.Min(d, ring * 0.8);
-        }, (q, n) => { var p = T(q); var hole = Math.Min(Math.Max(Math.Abs(p.X - 32) - 22, p.Z - 66), new V(p.X - 32, 0, p.Z - 66).Length - 22); var (o, id) = Bricks(p.X, p.Z, 40); return Stone(p, id % 7, hole < 8.4 ? stoneWarm * 1.05 : stoneGrey) * (!alone && p.Y < -5 && hole < 1 ? 0.45 : 1); }, Rough);
+            d = Math.Min(d, ring * 0.8); return alone ? d : Math.Min(d, Box(p, new V(32, -8, -1.3), new V(24, 9, 1.3), 0.8));       // (and its threshold)
+        }, (q, n) => { var p = T(q); if (!alone && n.Z > 0.7 && p.Z < 1) return Stone(p, 3, stoneBlue); var hole = Math.Min(Math.Max(Math.Abs(p.X - 32) - 22, p.Z - 66), new V(p.X - 32, 0, p.Z - 66).Length - 22); var (o, id) = Bricks(p.X, p.Z, 40); return Stone(p, id % 7, hole < 8.4 ? stoneWarm * 1.05 : stoneGrey) * (!alone && p.Y < -5 && hole < 1 ? 0.45 : 1); }, Rough);
     }
+}
+
+// ── The way up ── (in a doorway: a slab of stone with the flame's sign cut into it, which sinks; the sign itself, that
+// shines when the keep is awake; and the first of the stairs behind)
+static double Opening(V p) => Math.Min(Math.Max(Math.Abs(p.X - 32) - 21.4, p.Z - 66), new V(p.X - 32, 0, p.Z - 66).Length - 21.4);
+static double Sign(V p) => Math.Min(Math.Abs(new V(p.X - 32, 0, p.Z - 48).Length - 11) - 1.7, Math.Max(Math.Abs(p.X - 32) - 1.7, Math.Abs(p.Z - 48) - 21));
+foreach (var (turn, side) in new[] { (false, "R"), (true, "L") })
+{
+    V T(V p) => turn ? new V(p.Y, p.X, p.Z) : p;
+    Make($"GATE{side}", T(new V(8, -13, 0)), T(new V(56, -3, 90)), q => { var p = T(q); var d = Math.Max(Math.Max(Opening(p), Math.Abs(p.Y + 8) - 4), -p.Z); d = Math.Max(d, -Math.Max(Sign(p), -6 - p.Y)); return Math.Max(d, -Math.Max(Math.Abs(Opening(p) + 5) - 0.9, -5.4 - p.Y)) * 0.8; },
+        (q, n) => { var p = T(q); return Stone(p + new V(60, 9, 0), 4, stoneBlue * 1.05) * (Sign(p) < 0.6 ? 0.42 : 1); }, Rough);
+    var sign = Make($"SIGN{side}", T(new V(8, -7, 24)), T(new V(56, -2, 72)), q => { var p = T(q); return Math.Max(Sign(p), Math.Abs(p.Y + 4.4) - 0.6); }, (q, n) => Mix(new C(1.0, 0.70, 0.24), new C(1.0, 0.94, 0.66), Math.Clamp(-Sign(T(q)) / 1.4, 0, 1)));
+    sign.Flat = true; for (var i = 0; i < sign.Normal.Length; i++) sign.Normal[i] = new V(0, 0, 1);
+    Make($"STAIR{side}", T(new V(8, -64, 0)), T(new V(56, -14, 60)), q => { var p = T(q); var d = 1e9; for (var i = 0; i < 4; i++) d = Math.Min(d, Box(p, new V(32, -39 - i * 6, 7 + i * 7), new V(24, 25 - i * 6, 7 + i * 7), 1.4)); return d; }, (q, n) => Stone(T(q), 2, stoneWarm), Rough);
 }
 
 // ── The title's letters ── (great stones: strokes along x and up, 128 apart, 24 deep)

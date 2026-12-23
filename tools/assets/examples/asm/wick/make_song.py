@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Writes wick.amostrk, the game's music, in AMOS Like Basic's tracker format, and the converted wick.n68s:
+"""Writes wick.amostrk and awake.amostrk, the game's music, in AMOS Like Basic's tracker format, and the converted .n68s:
     python3 tools/assets/examples/asm/wick/make_song.py
 
 A slow waltz in D minor for a music box in an empty keep: a harp's figure, a cello under it, and the box over them, all of it in
-a large room of stone. A bar is 12 rows, a pattern four bars.
+a large room of stone. A bar is 12 rows, a pattern four bars. When all the keep's braziers burn it is the same waltz, in D
+major, with bells.
 """
 import json, subprocess
 from pathlib import Path
@@ -61,7 +62,26 @@ patterns = [
     pattern([F, C, GM, A7], tune=HOME, choir=True),
     pattern([DM, BB, GM, A], harp=False, bells=[(0, 86), (14, 81), (28, 79), (42, 85)], choir=True, wind=True),
 ]
-song = {"Format": "AmosTracker", "Version": 1, "Title": "Wick", "Speed": 6, "Tempo": 82, "Channels": 8,
-        "Instruments": instruments, "Order": [0, 1, 2, 3, 4, 5, 1, 3, 4], "Patterns": patterns}
-(OUT / 'wick.amostrk').write_text(json.dumps(song, indent=1))
-subprocess.run(['dotnet', 'run', '--project', str(ROOT / 'src/Nova68.Convert'), '--', str(OUT / 'wick.amostrk'), str(OUT / 'wick.n68s')], check=True)
+
+def write(name, title, tempo, order, patterns, instruments):
+    song = {"Format": "AmosTracker", "Version": 1, "Title": title, "Speed": 6, "Tempo": tempo, "Channels": 8, "Instruments": instruments, "Order": order, "Patterns": patterns}
+    (OUT / f'{name}.amostrk').write_text(json.dumps(song, indent=1))
+    subprocess.run(['dotnet', 'run', '--project', str(ROOT / 'src/Nova68.Convert'), '--', str(OUT / f'{name}.amostrk'), str(OUT / f'{name}.n68s')], check=True)
+
+write('wick', 'Wick', 82, [0, 1, 2, 3, 4, 5, 1, 3, 4], patterns, instruments)
+
+# Awake: every F, B flat, C and E flat a half tone up is the same tune in D major
+def up(n): return n + (n % 12 in (5, 10, 0, 3))
+def major(chords): return [(up(low), tuple(up(n) for n in three)) for low, three in chords]
+def tune(t): return [(r, up(n)) for r, n in t]
+bright = json.loads(json.dumps(instruments))
+bright[BOX - 1].update(Volume=0.17); bright[HARP - 1].update(Volume=0.13, Cutoff=2800); bright[PAD - 1].update(Volume=0.030, Cutoff=1500); bright[BELL - 1].update(Volume=0.075, ReverbSend=60); bright[CELLO - 1].update(Volume=0.095, Cutoff=700)
+rings = [(0, 86), (12, 81), (24, 83), (36, 81)]
+awake = [
+    pattern(major([DM, DMC, BB, A7]), tune=tune(FIRST), bells=rings, choir=True),
+    pattern(major([DM, DMC, BB, A7]), tune=tune(SECOND), bells=[(0, 90), (24, 86)], choir=True),
+    pattern(major([GM, DM, EB, A]), tune=tune(TURN), bells=[(0, 91), (24, 88), (36, 85)], choir=True),
+    pattern(major([F, C, GM, A7]), tune=tune(HOME), bells=[(0, 90), (24, 83)], choir=True),
+    pattern(major([DM, BB, GM, DM]), harp=True, bells=rings, choir=True),
+]
+write('awake', 'Wick: the keep is awake', 94, [0, 1, 2, 3, 0, 4], awake, bright)
