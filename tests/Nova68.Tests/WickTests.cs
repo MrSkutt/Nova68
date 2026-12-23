@@ -105,6 +105,27 @@ public class WickTests
     }
 
     [Fact]
+    public void The_operators_code_opens_a_menu_whose_settings_are_kept()
+    {
+        using var w = new Keep(play: false);
+        void Keys(params int[] keys) { foreach (var k in keys) { w.Press(k); w.Frames(3); } }
+        const int right = 0x4F, left = 0x50, down = 0x51, up = 0x52, space = 0x2C, esc = 0x29;
+        Keys(left, right, left, right, up, up, down);
+        Assert.Equal((1, 1), (w.Word("service"), w.Word("on_title")));
+        Keys(right);                                            // harder …
+        Assert.Equal(new byte[] { 0, 0, 2, 1, 3, 3, 3, 2, 2, 1, 0 }, w.Bytes("opts", 11));
+        Keys(down, down, right);                                // … but he never goes out
+        Keys(esc);
+        Assert.Equal((0, 1, 0), (w.Word("service"), w.Word("on_title"), w.Word("quit")));
+        var saved = File.ReadAllBytes(Path.Combine(w.Folder, "wick.cfg"));
+        Assert.Equal([.. "WKO1"u8, 0, 1, 2, 1, 3, 3, 3, 2, 2, 1, 0, 0], saved);
+        Keys(space); w.Frames(100);
+        Assert.Equal((0, Hall), (w.Word("on_title"), w.Word("room")));
+        w.In(Well, 224, 288);
+        Assert.Equal(256, w.Least(400));
+    }
+
+    [Fact]
     public void The_lift_waits_on_a_crate_or_on_his_head()
     {
         using var w = new Keep();
@@ -130,7 +151,7 @@ public class WickTests
         private int _clock;
         public int Late;
 
-        public Keep()
+        public Keep(bool play = true)
         {
             var root = new DirectoryInfo(AppContext.BaseDirectory);
             while (!File.Exists(Path.Combine(root!.FullName, "Nova68.slnx"))) root = root.Parent;
@@ -145,6 +166,7 @@ public class WickTests
             _m.Reset();
             for (var i = 0; i < 600 && Word("clock") < 60; i++) _m.RunFrame();
             Assert.Equal(1, Word("on_title"));
+            if (!play) return;
             _m.Input.KeyDown(0x2C);
             _m.RunFrame(); _m.RunFrame();
             _m.Input.KeyUp(0x2C);
@@ -158,6 +180,8 @@ public class WickTests
         private uint At(string name, int offset = 0) => 0x100000 + (uint)_symbols[name] + (uint)offset;
         public int Word(string name) => (short)_m.Bus.Read16(At(name));
         public double Place(string name) => (int)_m.Bus.Read32(At(name)) / 256.0;
+        public string Folder => _dir;
+        public byte[] Bytes(string name, int n) => [.. Enumerable.Range(0, n).Select(i => (byte)_m.Bus.Read8(At(name, i)))];
         public int Long(string name) => (int)_m.Bus.Read32(At(name));
         public void Set(string name, int value, int offset = 0) => _m.Bus.Write32(At(name, offset), (uint)value);
         public void SetWord(string name, int value, int offset = 0) => _m.Bus.Write16(At(name, offset), (ushort)value);

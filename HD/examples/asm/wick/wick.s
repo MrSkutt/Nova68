@@ -25,6 +25,9 @@
 ; of stone sinks before the stairs to the next floor. The floors are a list (floor_list): another one is its rooms, how
 ; many braziers they have, where he starts and which room has the gate.
 ;
+; Left, right, left, right, up, up, down on the title opens the operator's menu, as an arcade machine's: how hard the
+; game is, which floor it starts on, each danger by itself, a sound test. Kept in wick.cfg.
+;
 ; The arrows walk along the room's sides (up is up and right), Space (or A) jumps; walk into a crate to push it. Go
 ; near a brazier to light it. Esc leaves.
 ;
@@ -225,9 +228,7 @@ start:  lea     VID,a6
         move.l  #TABLE+HALF,d0
         bsr     clear_table
         bsr     make_light
-        lea     palettes,a0
-        move.l  #room_light,light_from
-        bsr     make_palettes
+        bsr     load_options                    ; (and the night's palettes)
         lea     palettes_awake,a0
         move.l  #room_light_awake,light_from
         bsr     make_palettes
@@ -247,7 +248,9 @@ title:  bsr     new_state
         bra     loop
 
 new_game:
-        clr.w   floor
+        moveq   #0,d0
+        move.b  opts+OPT_START,d0
+        move.w  d0,floor
 ; Floor `floor`, from its start
 start_floor:
         bsr     new_state
@@ -320,7 +323,15 @@ loop:   rom     ROM_WAITVBL
         tst.w   on_title
         beq.s   .play
         bsr     title_walk
-        bra.s   .both
+        tst.w   service                         ; the operator's menu, or its code?
+        beq.s   .code
+        bsr     service_frame
+        bra     .both
+.code:  bsr     new_keys
+        bsr     code_step
+        beq     .both
+        bsr     service_open
+        bra     .both
 .play:  tst.w   on_stairs
         beq.s   .floor
         bsr     stairs_walk
@@ -439,8 +450,37 @@ read_input:
         or.b    d1,d0
         beq.s   .pad
         sub.w   #256,joy_y
-.pad:   move.w  INP_PAD+PAD_LX(a0),d0           ; a stick walks the way it points on the screen
+.pad:   moveq   #0,d4                           ; for the menu: 1 left, 2 right, 4 up, 8 down
+        tst.w   joy_x
+        beq.s   .nox
+        bpl.s   .rgt
+        addq.w  #1,d4
+        bra.s   .nox
+.rgt:   addq.w  #2,d4
+.nox:   tst.w   joy_y
+        beq.s   .noy
+        bpl.s   .dwnw
+        addq.w  #4,d4
+        bra.s   .noy
+.dwnw:  addq.w  #8,d4
+.noy:   move.w  INP_PAD+PAD_LX(a0),d0           ; a stick walks the way it points on the screen
         move.w  INP_PAD+PAD_LY(a0),d1
+        cmp.w   #16000,d0
+        ble.s   .sleft
+        or.w    #2,d4
+        bra.s   .stick
+.sleft: cmp.w   #-16000,d0
+        bge.s   .sup
+        or.w    #1,d4
+        bra.s   .stick
+.sup:   cmp.w   #-16000,d1
+        bge.s   .sdown
+        or.w    #4,d4
+        bra.s   .stick
+.sdown: cmp.w   #16000,d1
+        ble.s   .stick
+        or.w    #8,d4
+.stick: move.w  d4,arrows
         ext.l   d0
         ext.l   d1
         move.l  d0,d2
@@ -484,6 +524,8 @@ read_input:
         beq.s   .done
         tst.w   on_title
         beq.s   .title
+        tst.w   service                         ; (or from the operator's menu back)
+        bne     service_close
         move.w  #1,quit
 .done:  rts
 .title: addq.l  #4,sp                           ; (out of the loop)
@@ -1170,7 +1212,6 @@ D_DROP          equ     16                      ; L  their objects
 D_RING          equ     20
 D_SIZE          equ     24
 DRIPS           equ     4
-DRIP_EVERY      equ     170
 DRIP_FROM       equ     224
 ; A shade
 S_X             equ     0                       ; L  units, 24.8
@@ -1184,9 +1225,6 @@ S_NEW           equ     18                      ; W  the room has just been ente
 S_OBJ           equ     20                      ; L
 S_SIZE          equ     24
 SHADES          equ     3
-; The draught of a room: from a window in one wall right across
-WIND_EVERY      equ     340
-
 full_flame:
         move.w  #FLAME,flame
         move.w  #FLAME,flame_shown
@@ -1238,8 +1276,12 @@ tend_flame:
         beq.s   .peace
         subq.w  #1,hurt_time
         bra.s   .shown
-.peace: move.w  clock,d0
-        and.w   #1,d0
+.peace: moveq   #0,d1                           ; every fourth frame, second, or all
+        move.b  opts+OPT_GROW,d1
+        beq.s   .shown
+        lea     grow_masks-1,a0
+        move.b  (a0,d1.w),d1
+        and.w   clock,d1
         bne.s   .shown
         cmp.w   #FLAME_ALONE,flame
         bge.s   .shown
@@ -1273,6 +1315,13 @@ hurt:   movem.l d0-d3/a0,-(sp)
         move.w  out,d1
         or.w    awake,d1                        ; (in a keep that is awake nothing harms him)
         bne.s   .done
+        tst.b   opts+OPT_GOD
+        bne.s   .done
+        moveq   #0,d1                           ; 50 – 200 % of it
+        move.b  opts+OPT_LOSS,d1
+        addq.w  #1,d1
+        mulu.w  d1,d0
+        lsr.w   #1,d0
         move.w  #90,hurt_time
         sub.w   d0,flame
         bgt.s   .done
@@ -1295,6 +1344,8 @@ hurt:   movem.l d0-d3/a0,-(sp)
 blow:   bsr     hurt
         tst.w   awake
         bne.s   .done
+        tst.b   opts+OPT_GOD
+        bne.s   .done
         sub.w   #70,flame_shown
         bpl.s   .done
         clr.w   flame_shown
@@ -1305,9 +1356,14 @@ drips:  lea     dripping,a2
         move.w  drips_n,d7
         bra     .next
 .one:   move.l  D_DROP(a2),a1
+        moveq   #0,d0
+        move.b  opts+OPT_DRIPS,d0
+        beq.s   .falls
+        lea     drip_times,a0
+        move.w  (a0,d0.w*2),d0
         addq.w  #1,D_T(a2)
-        cmp.w   #DRIP_EVERY,D_T(a2)
-        blo.s   .falls
+        cmp.w   D_T(a2),d0
+        bhi.s   .falls
         clr.w   D_T(a2)
         move.l  #(DRIP_FROM<<8),D_Z(a2)
         clr.l   D_V(a2)
@@ -1408,9 +1464,14 @@ draught:
         clr.w   blown
         tst.w   wind_kind
         beq     .done
+        moveq   #0,d2
+        move.b  opts+OPT_WIND,d2
+        beq     .done
+        lea     gusts,a0
+        move.l  (a0,d2.w*4),d2                  ; when a gust is over, and when all begins again
         move.w  wind_time,d0
         addq.w  #1,d0
-        cmp.w   #WIND_EVERY,d0
+        cmp.w   d2,d0
         blo.s   .on
         moveq   #0,d0
 .on:    move.w  d0,wind_time
@@ -1420,19 +1481,20 @@ draught:
         cmp.w   #150,d0
         blo.s   .calm
         bne.s   .sounds
-        movem.l d0-d1,-(sp)
+        movem.l d0-d2,-(sp)
         moveq   #SFX_WIND,d0
         move.w  #180,d1                         ; (from the left wall, or the right)
         cmp.w   #1,wind_kind
         beq.s   .side
         move.w  #460,d1
 .side:  bsr     sfx_at
-        movem.l (sp)+,d0-d1
+        movem.l (sp)+,d0-d2
 .sounds: moveq  #70,d1
         cmp.w   #205,d0
         blo.s   .calm
         move.w  #256,d1
-        cmp.w   #310,d0
+        swap    d2
+        cmp.w   d2,d0
         blo.s   .calm
         moveq   #0,d1
 .calm:  move.w  wind,d0
@@ -1667,6 +1729,11 @@ glide:  movem.l d0-d7/a0,-(sp)
         fmul.x  fp1,fp3
         fadd.x  fp3,fp2
         fsqrt.x fp2,fp2
+        moveq   #0,d0
+        move.b  opts+OPT_SHADES,d0
+        lea     shade_speeds,a0
+        mulu.w  (a0,d0.w*2),d4
+        divu.w  #100,d4
         fmove.w d4,fp3
         fdiv.x  fp2,fp3
         fmul.x  fp3,fp0
@@ -1776,7 +1843,9 @@ add_danger:
         add.l   #pieces,d0
         move.l  d0,O_PIECE(a1)
         rts
-.shade: lea     shades_at,a2
+.shade: tst.b   opts+OPT_SHADES                 ; (none, says the operator)
+        beq.s   .noshade
+        lea     shades_at,a2
         move.w  shades_n,d0
         mulu.w  #S_SIZE,d0
         add.l   d0,a2
@@ -1798,6 +1867,7 @@ add_danger:
         add.l   #pieces,d0
         move.l  d0,O_PIECE(a1)
         rts
+.noshade: rts
 ; (→ A1 = an object for it, at its place)
 new_small:
         lea     objects+(OBJ_SMALL*O_SIZE),a1
@@ -2042,6 +2112,8 @@ put_things:
 
 ; Song A0, from its start if it is not the one that plays
 play_song:
+        tst.b   opts+OPT_MUSIC
+        beq.s   .plays
         cmp.l   song_now,a0
         beq.s   .plays
         movem.l d0-d2/a0-a1,-(sp)
@@ -5347,6 +5419,525 @@ say:    movem.l d0-d7/a0-a4,-(sp)
         movem.l (sp)+,d0-d7/a0-a4
         rts
 
+; --- The operator's menu -----------------------------------------------------------------------------
+;
+; Left, right, left, right, up, up, down on the title, as in the other games. It lies over the title, which goes on behind
+; it: up and down choose a line, left and right change it, Space does what it says (the sound test plays its sound); Esc,
+; or EXIT, goes back. Kept in wick.cfg.
+
+OPT_START       equ     0                       ; which floor a game starts on
+OPT_GOD         equ     1                       ; 1: nothing hurts him
+OPT_LOSS        equ     2                       ; what each danger takes: 50 + 50n %
+OPT_GROW        equ     3                       ; how fast his flame grows by itself: never, slowly, as it comes, fast
+OPT_DRIPS       equ     4                       ; how often they fall: never, seldom, as they come, often
+OPT_WIND        equ     5                       ; how long the gusts are: none, short, as they come, long
+OPT_SHADES      equ     6                       ; how fast the shades are: none, 75 %, 100 %, 125 %, 150 %
+OPT_WATER       equ     7                       ; how fast it rises and falls: slowly, as it comes, fast
+OPT_DARK        equ     8                       ; how dark the night is: dim, as it comes, dark, black
+OPT_MUSIC       equ     9                       ; 1: heard
+OPT_SOUND       equ     10                      ; the sound test's
+OPTS            equ     12
+OPTS_MAGIC      equ     $574B4F31               ; "WKO1"
+LEVEL_FROM      equ     OPT_LOSS                ; a difficulty is these seven at once
+LEVEL_N         equ     7
+SVC_SPRITE      equ     160                     ; the menu's sprites, from this one
+SVC_SPRITES     equ     (256-SVC_SPRITE)
+C_TEXT          equ     220                     ; (the water's colours, that the title does not need)
+C_GOLD          equ     221
+C_PANEL         equ     222
+
+; → D0 = what was pressed just now: 1 left, 2 right, 4 up, 8 down, 16 Space. Changes D1
+new_keys:
+        move.w  arrows,d0
+        move.w  arrows_were,d1
+        move.w  d0,arrows_were
+        not.w   d1
+        and.w   d1,d0
+        tst.w   jump_new
+        beq.s   .done
+        or.w    #16,d0
+.done:  rts
+
+; D0 = new_keys' → Z clear: the code has just been keyed. Changes D0 – D2, A0, A1
+code_step:
+        moveq   #1,d1
+        lsr.w   #1,d0
+        bcs.s   .key
+        moveq   #2,d1
+        lsr.w   #1,d0
+        bcs.s   .key
+        moveq   #3,d1
+        lsr.w   #1,d0
+        bcs.s   .key
+        moveq   #4,d1
+        lsr.w   #1,d0
+        bcs.s   .key
+        moveq   #0,d1
+        rts
+.key:   lea     code_keys,a0                    ; the last ones, the newest last
+        moveq   #CODE_LEN-2,d2
+.shift: move.b  1(a0),(a0)+
+        dbf     d2,.shift
+        move.b  d1,(a0)
+        lea     code_keys,a0
+        lea     the_code,a1
+        moveq   #CODE_LEN-1,d2
+.same:  cmpm.b  (a0)+,(a1)+
+        bne.s   .no
+        dbf     d2,.same
+        moveq   #1,d1
+        rts
+.no:    moveq   #0,d1
+        rts
+
+service_open:
+        lea     code_keys,a0                    ; (next time from its start)
+        moveq   #CODE_LEN-1,d0
+.forget: clr.b  (a0)+
+        dbf     d0,.forget
+        clr.w   svc_line
+        clr.w   svc_done
+        move.w  #1,service
+        lea     VID+VID_PALETTE+(C_TEXT*4),a0
+        move.l  #$FFEDE2CC,(a0)+
+        move.l  #$FFFFB848,(a0)+
+        move.l  #$B80A0710,(a0)+
+        moveq   #SFX_LIGHT,d0
+        bsr     sfx
+        bra     svc_text
+
+service_close:
+        clr.w   service
+        lea     VID+VID_SPRITE+(SVC_SPRITE*VID_SPRITE_SIZE),a0
+        move.w  #SVC_SPRITES-1,d0
+.off:   clr.w   SPR_CTRL(a0)
+        lea     VID_SPRITE_SIZE(a0),a0
+        dbf     d0,.off
+        bra     save_options
+
+; Every frame it is open
+service_frame:
+        tst.w   svc_done                        ; (DONE is seen a while)
+        beq.s   .still
+        subq.w  #1,svc_done
+        bne.s   .still
+        bsr     svc_text
+.still: bsr     new_keys
+        clr.w   jump_new                        ; (no game from here)
+        move.w  d0,d5
+        bne.s   .some
+        rts
+.some:  move.w  svc_line,d6
+        btst    #2,d5
+        beq.s   .noup
+        subq.w  #1,d6
+        bpl.s   .noup
+        moveq   #SVC_ITEMS-1,d6                 ; round to the last
+.noup:  btst    #3,d5
+        beq.s   .nodown
+        addq.w  #1,d6
+        cmp.w   #SVC_ITEMS,d6
+        blo.s   .nodown
+        moveq   #0,d6
+.nodown: cmp.w  svc_line,d6
+        beq.s   .same
+        move.w  d6,svc_line
+        clr.w   svc_done
+        moveq   #SFX_STEP,d0
+        bsr     sfx
+.same:  mulu.w  #MI_SIZE,d6
+        lea     svc_items,a2
+        add.l   d6,a2                           ; A2: its line
+        moveq   #-1,d1
+        btst    #0,d5
+        bne.s   .change
+        moveq   #1,d1
+        btst    #1,d5
+        beq.s   .nochange
+.change: bsr    svc_change
+.nochange: btst #4,d5
+        beq.s   .text
+        cmp.w   #MK_ACTION,MI_KIND(a2)
+        bne.s   .test
+        move.l  MI_NAMES(a2),d0                 ; a deed: its routine (0: EXIT)
+        beq     service_close
+        move.l  d0,a0
+        jsr     (a0)
+        move.w  #60,svc_done
+        moveq   #SFX_LIGHT,d0
+        bsr     sfx
+        bra.s   .text
+.test:  cmp.w   #OPT_SOUND,MI_OPT(a2)
+        bne.s   .text
+        moveq   #0,d0
+        move.b  opts+OPT_SOUND,d0
+        bsr     sfx
+.text:  bra     svc_text
+
+; A2 = a line, D1 = 1 or -1: its setting one on or back. Changes D0 – D3, A0, A1
+svc_change:
+        cmp.w   #MK_ACTION,MI_KIND(a2)
+        beq     .done
+        cmp.w   #MK_LEVEL,MI_KIND(a2)
+        beq.s   .level
+        lea     opts,a0
+        add.w   MI_OPT(a2),a0
+        moveq   #0,d2
+        move.b  (a0),d2
+        add.w   d1,d2
+        move.w  MI_COUNT(a2),d0
+        bne.s   .known
+        bsr     count_floors                    ; (as many as there are)
+.known: cmp.w   d0,d2                           ; (-1 is too large as well)
+        bhs.s   .done
+        move.b  d2,(a0)
+        bra.s   .set
+.level: bsr     which_level                     ; a difficulty: all it is made of
+        tst.w   d0
+        bpl.s   .from
+        moveq   #1,d0                           ; (from a setting of one's own: to the normal one)
+        moveq   #0,d1
+.from:  add.w   d1,d0
+        cmp.w   #LEVELS_N,d0
+        bhs.s   .done
+        mulu.w  #LEVEL_N,d0
+        lea     level_opts,a0
+        add.w   d0,a0
+        lea     opts+LEVEL_FROM,a1
+        moveq   #LEVEL_N-1,d2
+.copy:  move.b  (a0)+,(a1)+
+        dbf     d2,.copy
+.set:   bsr     use_options
+        moveq   #SFX_JUMP,d0
+        bsr     sfx
+.done:  rts
+
+; → D0 = which difficulty the settings are, or -1. Changes A0, A1, D2, D3
+which_level:
+        lea     level_opts,a0
+        moveq   #0,d0
+.one:   lea     opts+LEVEL_FROM,a1
+        moveq   #0,d3
+        moveq   #LEVEL_N-1,d2
+.same:  cmpm.b  (a0)+,(a1)+
+        beq.s   .alike
+        moveq   #1,d3
+.alike: dbf     d2,.same
+        tst.w   d3
+        beq.s   .found
+        addq.w  #1,d0
+        cmp.w   #LEVELS_N,d0
+        blo.s   .one
+        moveq   #-1,d0
+.found: rts
+
+; → D0 = how many floors there are
+count_floors:
+        move.l  a0,-(sp)
+        lea     floor_list,a0
+        moveq   #-1,d0
+.one:   addq.w  #1,d0
+        tst.l   (a0)+
+        bne.s   .one
+        move.l  (sp)+,a0
+        rts
+
+svc_factory:
+        lea     opts_default,a0
+        lea     opts,a1
+        moveq   #OPTS-1,d0
+.copy:  move.b  (a0)+,(a1)+
+        dbf     d0,.copy
+
+; The settings into what the game goes by: the night's darkness, the song on or off
+use_options:
+        movem.l d0-d7/a0-a4,-(sp)
+        moveq   #0,d0
+        move.b  opts+OPT_DARK,d0
+        cmp.w   dark_now,d0
+        beq.s   .dark
+        move.w  d0,dark_now
+        lsl.w   #3,d0                           ; how much of its light each of the four darker levels has, %
+        lea     darkness,a0
+        add.w   d0,a0
+        lea     room_light,a1
+        lea     light_now,a2
+        moveq   #7,d7
+.level: moveq   #100,d2
+        cmp.w   #4,d7
+        blt.s   .fire
+        move.w  (a0)+,d2
+.fire:  moveq   #2,d6
+.part:  move.w  (a1)+,d1
+        mulu.w  d2,d1
+        divu.w  #100,d1
+        move.w  d1,(a2)+
+        dbf     d6,.part
+        dbf     d7,.level
+        lea     palettes,a0
+        move.l  #light_now,light_from
+        bsr     make_palettes
+.dark:  tst.b   opts+OPT_MUSIC
+        bne.s   .song
+        rom     ROM_MUSICSTOP
+        clr.l   song_now
+        bra.s   .done
+.song:  tst.w   on_title
+        beq.s   .done
+        lea     song,a0
+        bsr     play_song
+.done:  movem.l (sp)+,d0-d7/a0-a4
+        rts
+
+; The menu's words, as sprites. Changes D0 – D7, A0 – A4
+svc_text:
+        move.l  #VID+VID_SPRITE+(SVC_SPRITE*VID_SPRITE_SIZE),svc_next
+        move.l  #svc_images,svc_image
+        move.l  svc_next,a0                     ; the panel: one dark square as large as the screen (it grows from its
+        clr.w   SPR_ALPHA(a0)                   ; middle)
+        move.l  #((SW/2-4)<<16),SPR_X(a0)
+        move.l  #((SH/2-4)<<16),SPR_Y(a0)
+        move.l  #svc_panel,SPR_IMAGE(a0)
+        move.w  #8,SPR_W(a0)
+        move.w  #8,SPR_H(a0)
+        move.l  #(80<<16),SPR_SCALEX(a0)
+        move.l  #(45<<16),SPR_SCALEY(a0)
+        move.w  #SPR_ON|(3<<SPR_PRIO),SPR_CTRL(a0)
+        add.l   #VID_SPRITE_SIZE,svc_next
+        lea     txt_service,a0
+        move.w  #320,d1
+        move.w  #14,d2
+        moveq   #C_GOLD,d3
+        moveq   #2,d4
+        moveq   #1,d5                           ; (its middle there)
+        bsr     svc_print
+        lea     txt_svc_keys,a0
+        move.w  #320,d1
+        move.w  #334,d2
+        moveq   #C_TEXT,d3
+        moveq   #1,d4
+        moveq   #1,d5
+        bsr     svc_print
+        lea     svc_items,a2
+        moveq   #0,d7
+.item:  move.w  d7,d6
+        mulu.w  #20,d6
+        add.w   #46,d6
+        moveq   #C_TEXT,d3
+        cmp.w   svc_line,d7
+        bne.s   .plain
+        moveq   #C_GOLD,d3                      ; the one chosen: gold, with >
+        lea     txt_mark,a0
+        move.w  #112,d1
+        move.w  d6,d2
+        moveq   #2,d4
+        moveq   #0,d5
+        bsr     svc_print
+.plain: move.l  MI_LABEL(a2),a0
+        move.w  #132,d1
+        move.w  d6,d2
+        moveq   #2,d4
+        moveq   #0,d5
+        bsr     svc_print
+        bsr     svc_value                       ; A0: its value
+        move.w  #528,d1
+        move.w  d6,d2
+        moveq   #2,d4
+        moveq   #2,d5                           ; (its end there)
+        bsr     svc_print
+        lea     MI_SIZE(a2),a2
+        addq.w  #1,d7
+        cmp.w   #SVC_ITEMS,d7
+        blo.s   .item
+        move.l  svc_next,a0                     ; those not needed now
+.rest:  cmp.l   #VID+VID_SPRITE+(256*VID_SPRITE_SIZE),a0
+        bhs.s   .done
+        clr.w   SPR_CTRL(a0)
+        lea     VID_SPRITE_SIZE(a0),a0
+        bra.s   .rest
+.done:  rts
+
+; A2 = a line, D7 = its number → A0 = its value's words. Changes D0 – D2, D4, A1
+svc_value:
+        cmp.w   #MK_ACTION,MI_KIND(a2)
+        bne.s   .set
+        lea     txt_none,a0
+        tst.w   svc_done
+        beq.s   .out
+        cmp.w   svc_line,d7
+        bne.s   .out
+        lea     txt_done,a0
+.out:   rts
+.set:   cmp.w   #MK_LEVEL,MI_KIND(a2)
+        bne.s   .one
+        move.l  d3,-(sp)
+        bsr     which_level
+        move.l  (sp)+,d3
+        lea     sn_level,a0
+        move.l  4(a0,d0.w*4),a0                 ; (-1: one's own)
+        rts
+.one:   lea     opts,a0
+        add.w   MI_OPT(a2),a0
+        moveq   #0,d0
+        move.b  (a0),d0
+        cmp.w   #MK_FLOOR,MI_KIND(a2)
+        bne.s   .names
+        lea     floor_list,a0
+        move.l  (a0,d0.w*4),a0
+        move.l  FL_NAME(a0),a0
+        rts
+.names: cmp.w   #MK_NAMES,MI_KIND(a2)
+        bne.s   .number
+        move.l  MI_NAMES(a2),a0
+        move.l  (a0,d0.w*4),a0
+        rts
+.number: mulu.w MI_STEP(a2),d0
+        moveq   #0,d1
+        move.w  MI_BASE(a2),d1
+        add.l   d1,d0
+        lea     svc_word+6,a0
+        clr.b   (a0)
+        cmp.w   #MK_PERCENT,MI_KIND(a2)
+        bne.s   .digit
+        move.b  #'%',-(a0)
+.digit: divul.l #10,d4:d0
+        add.b   #'0',d4
+        move.b  d4,-(a0)
+        tst.l   d0
+        bne.s   .digit
+        rts
+
+; Text A0 at D1, D2 in colour D3, D4 times the size of the ROM's letters; D5: 0 it starts there, 1 has its middle there,
+; 2 ends there. In as many sprites as it takes, 64 pixels each
+svc_print:
+        tst.b   (a0)
+        bne.s   .some
+        rts
+.some:  movem.l d0-d7/a0-a4,-(sp)
+        movem.l d1-d5/a0,-(sp)
+        lea     svc_canvas,a0
+        move.w  #(256*12/4)-1,d1
+.clear: clr.l   (a0)+
+        dbf     d1,.clear
+        lea     svc_canvas,a0
+        move.l  #256,d1
+        move.l  #256,d2
+        moveq   #12,d3
+        rom     ROM_GFXCANVAS
+        move.l  20(sp),a0
+        move.l  8(sp),d3
+        moveq   #0,d1
+        moveq   #1,d2
+        moveq   #1,d4                           ; (bold)
+        rom     ROM_GFXTEXT
+        movem.l (sp)+,d1-d5/a0
+        move.w  #255,d6                         ; how wide it is
+.column: lea    svc_canvas,a0
+        add.w   d6,a0
+        moveq   #11,d0
+.look:  tst.b   (a0)
+        bne.s   .wide
+        lea     256(a0),a0
+        dbf     d0,.look
+        dbf     d6,.column
+.wide:  addq.w  #1,d6
+        move.w  d6,d0
+        mulu.w  d4,d0
+        subq.w  #1,d5
+        bmi.s   .placed
+        bne.s   .ends
+        lsr.w   #1,d0
+.ends:  sub.w   d0,d1
+.placed: move.w d4,d0                           ; (each sprite grows from its middle)
+        subq.w  #1,d0
+        move.w  d0,d5
+        lsl.w   #5,d0
+        add.w   d0,d1
+        mulu.w  #6,d5
+        add.w   d5,d2
+        swap    d1
+        clr.w   d1
+        swap    d2
+        clr.w   d2
+        swap    d4
+        clr.w   d4
+        lea     svc_canvas,a2
+.piece: move.l  svc_next,a0
+        cmp.l   #VID+VID_SPRITE+(256*VID_SPRITE_SIZE),a0
+        bhs.s   .done
+        move.l  svc_image,a1
+        move.l  a1,SPR_IMAGE(a0)
+        move.l  a2,a3
+        moveq   #11,d0
+.row:   moveq   #15,d7
+.four:  move.l  (a3)+,(a1)+
+        dbf     d7,.four
+        lea     256-64(a3),a3
+        dbf     d0,.row
+        move.l  a1,svc_image
+        clr.w   SPR_ALPHA(a0)
+        move.l  d1,SPR_X(a0)
+        move.l  d2,SPR_Y(a0)
+        move.w  #64,SPR_W(a0)
+        move.w  #12,SPR_H(a0)
+        move.l  d4,SPR_SCALEX(a0)
+        move.l  d4,SPR_SCALEY(a0)
+        clr.w   SPR_ANGLE(a0)
+        move.w  #SPR_ON|(3<<SPR_PRIO),SPR_CTRL(a0)
+        lea     VID_SPRITE_SIZE(a0),a0
+        move.l  a0,svc_next
+        lea     64(a2),a2
+        move.l  d4,d0                           ; 64 of them on
+        lsl.l   #6,d0
+        add.l   d0,d1
+        sub.w   #64,d6
+        bgt.s   .piece
+.done:  movem.l (sp)+,d0-d7/a0-a4
+        rts
+
+; The settings from wick.cfg; none there, or not settings: as the game comes
+load_options:
+        move.w  #-1,dark_now
+        lea     cfg_name,a0
+        lea     opts_file,a1
+        moveq   #4+OPTS,d1
+        rom     ROM_LOAD
+        cmp.l   #4+OPTS,d0
+        bne.s   .new
+        cmp.l   #OPTS_MAGIC,opts_file
+        bne.s   .new
+        lea     svc_items,a2                    ; each within its values?
+        moveq   #SVC_ITEMS-1,d7
+.item:  cmp.w   #MK_LEVEL,MI_KIND(a2)
+        bhs.s   .next
+        lea     opts,a0
+        add.w   MI_OPT(a2),a0
+        moveq   #0,d1
+        move.b  (a0),d1
+        move.w  MI_COUNT(a2),d0
+        bne.s   .known
+        bsr     count_floors
+.known: cmp.w   d0,d1
+        bhs.s   .new
+.next:  lea     MI_SIZE(a2),a2
+        dbf     d7,.item
+        bra     use_options
+.new:   bra     svc_factory
+
+save_options:
+        move.l  #OPTS_MAGIC,opts_file
+        lea     cfg_name,a0
+        moveq   #MODE_WRITE,d1
+        rom     ROM_OPEN
+        tst.l   d0
+        bmi.s   .done
+        move.l  d0,d1
+        lea     opts_file,a0
+        moveq   #4+OPTS,d2
+        rom     ROM_WRITE
+        rom     ROM_CLOSE
+.done:  rts
+
 ; --- Sounds ----------------------------------------------------------------------------------------------
 
 SFX_STEP        equ     0
@@ -5621,6 +6212,124 @@ walls_r:    dc.l    pieces+P_WALLR0,pieces+P_WALLR3,pieces+P_WALLR1,pieces+P_WAL
 walls_l:    dc.l    pieces+P_WALLL0,pieces+P_WALLL1,pieces+P_WALLL4,pieces+P_WALLL2
             dc.l    pieces+P_WALLL0,pieces+P_WALLL3,pieces+P_WALLL2,pieces+P_WALLL1
 
+; The operator's menu: its lines (the words, the names of the values or a deed's routine, the setting, how it shows, how
+; many values – 0 as many as there are floors –, a number's first and step)
+MI_LABEL        equ     0
+MI_NAMES        equ     4
+MI_OPT          equ     8
+MI_KIND         equ     10
+MI_COUNT        equ     12
+MI_BASE         equ     14
+MI_STEP         equ     16
+MI_SIZE         equ     18
+MK_NUMBER       equ     0
+MK_PERCENT      equ     1
+MK_NAMES        equ     2
+MK_FLOOR        equ     3
+MK_LEVEL        equ     4                       ; (these two are not settings of their own)
+MK_ACTION       equ     5
+SVC_ITEMS       equ     14
+svc_items:  dc.l    sl_level,0
+            dc.w    -1,MK_LEVEL,0,0,0
+            dc.l    sl_start,0
+            dc.w    OPT_START,MK_FLOOR,0,0,0
+            dc.l    sl_god,sn_yesno
+            dc.w    OPT_GOD,MK_NAMES,2,0,0
+            dc.l    sl_loss,0
+            dc.w    OPT_LOSS,MK_PERCENT,4,50,50
+            dc.l    sl_grow,sn_grow
+            dc.w    OPT_GROW,MK_NAMES,4,0,0
+            dc.l    sl_drips,sn_drips
+            dc.w    OPT_DRIPS,MK_NAMES,4,0,0
+            dc.l    sl_wind,sn_wind
+            dc.w    OPT_WIND,MK_NAMES,4,0,0
+            dc.l    sl_shades,sn_shades
+            dc.w    OPT_SHADES,MK_NAMES,5,0,0
+            dc.l    sl_water,sn_water
+            dc.w    OPT_WATER,MK_NAMES,3,0,0
+            dc.l    sl_dark,sn_dark
+            dc.w    OPT_DARK,MK_NAMES,4,0,0
+            dc.l    sl_music,sn_onoff
+            dc.w    OPT_MUSIC,MK_NAMES,2,0,0
+            dc.l    sl_sound,0
+            dc.w    OPT_SOUND,MK_NUMBER,SFX_VOICES,0,1
+            dc.l    sl_factory,svc_factory
+            dc.w    -1,MK_ACTION,0,0,0
+            dc.l    sl_exit,0
+            dc.w    -1,MK_ACTION,0,0,0
+; The difficulties: what each danger takes, how the flame grows, drips, draughts, shades, water, the night
+LEVELS_N        equ     4
+level_opts: dc.b    0,3,1,1,1,0,0
+            dc.b    1,2,2,2,2,1,1
+            dc.b    2,1,3,3,3,2,2
+            dc.b    3,0,3,3,4,2,3
+opts_default: dc.b  0,0, 1,2,2,2,2,1,1, 1,0,0
+the_code:   dc.b    1,2,1,2,3,3,4               ; left, right, left, right, up, up, down
+CODE_LEN        equ     7
+            even
+; What the settings are worth: frames between two drops; when a gust is over, and the next begins; a shade's speed, %;
+; the four darker levels' light, %
+drip_times: dc.w    0,255,170,112
+gusts:      dc.w    0,340, 250,340, 310,340, 350,380
+grow_masks: dc.b    3,1,0,0                     ; every fourth frame, second, or all
+shade_speeds: dc.w  0,75,100,125,150
+darkness:   dc.w    160,150,135,115, 100,100,100,100, 52,58,68,84, 6,12,30,62
+sn_level:   dc.l    sv_own,sv_easy,sv_normal,sv_hard,sv_pitch
+sn_yesno:   dc.l    sv_no,sv_yes
+sn_onoff:   dc.l    sv_off,sv_on
+sn_grow:    dc.l    sv_never,sv_slowly,sv_normal,sv_fast
+sn_drips:   dc.l    sv_none,sv_seldom,sv_normal,sv_often
+sn_wind:    dc.l    sv_none,sv_short,sv_normal,sv_long
+sn_shades:  dc.l    sv_none,sv_75,sv_100,sv_125,sv_150
+sn_water:   dc.l    sv_slow,sv_normal,sv_fast
+sn_dark:    dc.l    sv_dim,sv_normal,sv_dark,sv_black
+sl_level:   dc.b    "DIFFICULTY",0
+sl_start:   dc.b    "START AT",0
+sl_god:     dc.b    "NEVER GOES OUT",0
+sl_loss:    dc.b    "DANGERS TAKE",0
+sl_grow:    dc.b    "FLAME GROWS",0
+sl_drips:   dc.b    "DRIPS",0
+sl_wind:    dc.b    "GUSTS",0
+sl_shades:  dc.b    "SHADES",0
+sl_water:   dc.b    "TIDE",0
+sl_dark:    dc.b    "THE NIGHT",0
+sl_music:   dc.b    "MUSIC",0
+sl_sound:   dc.b    "SOUND TEST",0
+sl_factory: dc.b    "FACTORY SETTINGS",0
+sl_exit:    dc.b    "EXIT",0
+sv_own:     dc.b    "YOUR OWN",0
+sv_easy:    dc.b    "EASY",0
+sv_normal:  dc.b    "NORMAL",0
+sv_hard:    dc.b    "HARD",0
+sv_pitch:   dc.b    "PITCH DARK",0
+sv_no:      dc.b    "NO",0
+sv_yes:     dc.b    "YES",0
+sv_off:     dc.b    "OFF",0
+sv_on:      dc.b    "ON",0
+sv_never:   dc.b    "NEVER",0
+sv_slowly:  dc.b    "SLOWLY",0
+sv_fast:    dc.b    "FAST",0
+sv_none:    dc.b    "NONE",0
+sv_seldom:  dc.b    "SELDOM",0
+sv_often:   dc.b    "OFTEN",0
+sv_short:   dc.b    "SHORT",0
+sv_long:    dc.b    "LONG",0
+sv_75:      dc.b    "75%",0
+sv_100:     dc.b    "100%",0
+sv_125:     dc.b    "125%",0
+sv_150:     dc.b    "150%",0
+sv_slow:    dc.b    "SLOW",0
+sv_dim:     dc.b    "DIM",0
+sv_dark:    dc.b    "DARK",0
+sv_black:   dc.b    "BLACK",0
+txt_service: dc.b   "OPERATOR SETTINGS",0
+txt_svc_keys: dc.b  "ARROWS: CHOOSE AND SET   ESC: BACK",0
+txt_mark:   dc.b    ">",0
+txt_done:   dc.b    "DONE",0
+cfg_name:   dc.b    "wick.cfg",0
+svc_panel:  dcb.b   64,C_PANEL
+            even
+
 ; The title's round: frames, units along x and y a frame (24.8), which way he looks
 title_way:  dc.w    230,330,0,0, 60,0,330,2, 230,-330,0,4, 60,0,-330,6, 0
 
@@ -5734,6 +6443,19 @@ facing:     ds.w    1
 steps:      ds.w    1
 on_ground:  ds.w    1
 was_ground: ds.w    1
+arrows:     ds.w    1                           ; 1 left, 2 right, 4 up, 8 down: held …
+arrows_were: ds.w   1                           ; … and a frame ago
+service:    ds.w    1                           ; the operator's menu is open
+svc_line:   ds.w    1
+svc_done:   ds.w    1
+svc_next:   ds.l    1                           ; its next sprite, …
+svc_image:  ds.l    1                           ; … its picture
+svc_word:   ds.b    8
+code_keys:  ds.b    8
+opts_file:  ds.l    1                           ; wick.cfg: OPTS_MAGIC …
+opts:       ds.b    OPTS                        ; … and OPT_…
+dark_now:   ds.w    1
+light_now:  ds.w    8*3
 joy_x:      ds.w    1
 joy_y:      ds.w    1
 jump_new:   ds.w    1
@@ -5803,6 +6525,8 @@ dripping:   ds.b    DRIPS*D_SIZE
 shades_at:  ds.b    SHADES*S_SIZE
 weaker:     ds.l    LEVELS*8
 canvas:     ds.b    200*12
+svc_canvas: ds.b    256*12
+svc_images: ds.b    SVC_SPRITES*64*12
 first_bit:  ds.b    256
 tile_map:   ds.w    TILES_N
 tile_has:   ds.b    TILES_N
