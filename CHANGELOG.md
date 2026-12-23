@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.14.0 (preview)
+
+A candle in the dark. Wick, an isometric game in assembler in the spirit of the mid-eighties' castle mazes, in which you are the light: a small stub of a candle walks a keep gone dark and lights its braziers, and everything on the screen is lit as it is drawn, with shadows of all that stands in the way. Three floors, a hall, a flooded kitchen and a library under an attic full of bats, each with a danger of its own, and then the top of the tower.
+
+### Wick, the last light in the keep
+
+- `HD/examples/asm/wick` (and *Apps → Demos* in NovaOS, or [in the browser](https://mrskutt.github.io/Nova68/?run=examples/asm/wick/wick.n68)): the arrows walk along the room's sides, Space (or A on a controller) jumps, a crate is pushed by walking into it, and a brazier is lit by going near it. When all of a floor's braziers burn the keep is awake: its rooms turn warm, the waltz goes over into major, and a gate sinks before the stairs to the next floor.
+- Your flame is your life, and how far you see; there is no meter. By itself it grows back most of the way, and to its full by a brazier that burns. When it goes out you wake by the last one.
+- The first floor: water that drips (a crate over the pool takes it), draughts with snow in them (nothing in the lee of a crate or a pillar feels them), and shades that creep up when you look another way, back off when you turn, and melt in a brazier's light.
+- The second floor stands under water: rafts to ride, stones to leap between, and a cistern whose tide lifts what floats. Falling in costs much of the flame, but Wick leaps out again.
+- The third floor: bookcases to climb, loose planks under the roof, and bats that fan the flame with their wings. They want the strongest light there is, so a brazier has them all, and a leap at the bell's rope sends them home.
+- How it is lit: each pixel of a room's pieces has its colour, its depth, which way it faces and which small cube of the room it is in. The light of your flame is looked up by where a pixel is and how it faces, 11 cycles a pixel, and a ray from the flame to each cube, past what is in the way, makes the shadows. Water is another tile layer in which each pixel is a number for its height, so that a tide is 34 colours a frame. 60 frames a second, at about 70 % of the processor.
+- The floors are a list in the source: a new one is its rooms, how many braziers they have, where you start and which room has the gate.
+- An operator's menu, as the other games' (← → ← → ↑ ↑ ↓ on the title), kept in `wick.cfg`: four difficulties, or each danger by itself, how dark the night is, never going out, the floor a game starts on, the music, a sound test.
+- `make_graphics.cs` models all of it as solids and sees them by rays from the game's camera, and paints the land round the tower; `make_song.py` writes the waltz, in minor and in major.
+
 ## 0.13.0 (preview)
 
 A shoot 'em up, a Christmas card, and nothing lost. Updraft, a shooter in assembler in which the tunnel bends and right becomes up: two levels, a mountain and the deep ice, each with a boss and a song of its own. Christmas, a red cottage in the snow, whose snow writes your greetings, and a tool that films it. A look through the editor, the machine and NovaOS for what could lose work, and what was found put right: a file is never emptied before the new one is there, so a full disk leaves the old one as it was, the editor sees what other programs change and keeps copies of what is not saved, and a damaged song or archive no longer ends the machine. NovaOS's To Do can hide what is done, and has a new neighbour that tries your game controllers. And the machine rests when nothing moves on its screen: NovaOS with the picture tube on takes a twentieth of the processor time it did.

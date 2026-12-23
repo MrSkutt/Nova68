@@ -63,6 +63,7 @@ public class AssemblerTests
     [InlineData("grandslide")]
     [InlineData("darkcorners")]
     [InlineData("updraft")]
+    [InlineData("wick")]
     [InlineData("echovalley")]
     [InlineData("christmas")]
     [InlineData("printer")]

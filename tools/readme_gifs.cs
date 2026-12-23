@@ -1,7 +1,7 @@
 #:project ../src/Nova68.Host/Nova68.Host.csproj
 // Records the README's GIFs, as Cmd+G in the machine's window would, and its picture of NovaOS:
 //   dotnet run tools/readme_gifs.cs            all of them
-//   dotnet run tools/readme_gifs.cs novaos     those named (greenwood, overdrive, echovalley, neondrive, grandslide, updraft, novaos)
+//   dotnet run tools/readme_gifs.cs novaos     those named (greenwood, overdrive, echovalley, neondrive, grandslide, updraft, wick, novaos)
 //
 //   docs/images/greenwood.gif   Greenwood's first level, played by a bot: right held, and the jumps
 //                               that bring Pip through unhurt (found by trying, since the machine
@@ -17,6 +17,8 @@
 //                               records or season are written beside the game)
 //   docs/images/updraft.gif     Updraft flown by a bot that nothing hurts (the operator's menu's setting): round
 //                               the bend of the mountain and up the shaft, then the deep ice's circle
+//   docs/images/wick.gif        Wick played by a bot, a moment of each floor: a brazier lit in the Store, the raft and
+//                               the table in the flooded Kitchen, the Library, and the storm on the tower's top (not the end)
 //   docs/images/novaos.png      NovaOS at 640 × 360, its pixels doubled: the editor, the terminal and
 //                               the calculator, opened and laid out with the mouse and the keys, the
 //                               drive's window and the music player (playing) put away in the Dock
@@ -36,6 +38,7 @@ if (Wanted("echovalley")) EchoValley(Path.Combine(root, "HD", "examples", "asm",
 if (Wanted("neondrive")) NeonDrive(Path.Combine(root, "HD", "examples", "asm", "neondrive", "neondrive.n68"), Path.Combine(images, "neondrive.gif"));
 if (Wanted("grandslide")) GrandSlide(Path.Combine(root, "HD", "examples", "asm", "grandslide", "grandslide.n68"), Path.Combine(images, "grandslide.gif"));
 if (Wanted("updraft")) Updraft(root, Path.Combine(root, "HD", "examples", "asm", "updraft", "updraft.n68"), Path.Combine(images, "updraft.gif"));
+if (Wanted("wick")) Wick(root, Path.Combine(root, "HD", "examples", "asm", "wick", "wick.n68"), Path.Combine(images, "wick.gif"));
 if (Wanted("novaos")) NovaOS(root, Path.Combine(images, "novaos.png"));
 
 static Machine Start(string program)
@@ -295,6 +298,83 @@ static void Updraft(string root, string program, string gifPath)
                 if (f < from || (f - from) % Every != 0) continue;
                 var shown = composer.Compose(m.Screen, m.Video.ScreenWidth, m.Video.ScreenHeight, null, null, 320, 240);
                 gif.Add(MemoryMarshal.Cast<byte, uint>(shown.GetPixelSpan()), Every / 60.0);
+            }
+        }
+        gif.Finish();
+        Report(gifPath, gif.Pictures);
+    }
+    Directory.Delete(dir, true);
+}
+
+// ── Wick ─────────────────────────────────────────────────────────────
+
+static void Wick(string root, string program, string gifPath)
+{
+    const int Every = 6, Wide = 320, High = 180;            // 10 a second
+    var options = new Nova68.Assembler.AssemblerOptions();
+    options.IncludePaths.Add(Path.Combine(root, "sdk"));
+    var symbols = Nova68.Assembler.M68kAssembler.AssembleFile(Path.ChangeExtension(program, ".s"), options).Symbols;
+    var dir = Directory.CreateTempSubdirectory("wick").FullName;
+    File.Copy(program, Path.Combine(dir, "wick.n68"));
+    using var composer = new PictureComposer();
+    using (var gif = new GifWriter(File.Create(gifPath), Wide, High))
+    {
+        // (the floor, a room of it to go to first, where in it he comes in, and what he does there: walk to, or leap to, a
+        // place along x and y; or a number of frames to wait)
+        (int X, int Y, bool Leaps) To(int x, int y) => (x, y, false);
+        (int X, int Y, bool Leaps) Leap(int x, int y) => (x, y, true);
+        (int X, int Y, bool Leaps) Wait(int frames) => (-frames, 0, false);
+        foreach (var (floor, room, x, y, z, way) in new[]
+        {
+            (0, 2, 40, 224, 0, new[] { To(70, 224), To(70, 134), Wait(60), To(170, 210), Wait(10) }),
+            (1, 1, 32, 224, 32, new[] { To(48, 224), Leap(100, 226), Wait(80), To(270, 246), Leap(316, 345), To(372, 352), Wait(80) }),
+            (2, 1, 200, 200, 0, new[] { To(224, 270), Leap(224, 312), Leap(292, 312), To(326, 320), Wait(70), To(300, 300), Leap(300, 244), Wait(40) }),
+            (3, 1, 192, 288, 0, new[] { Wait(130), To(196, 262), Wait(10) }),
+        })
+        {
+            // (its settings: the floor it starts on, and nothing else but as it comes)
+            File.WriteAllBytes(Path.Combine(dir, "wick.cfg"), [.. "WKO1"u8, (byte)floor, 0, 1, 2, 2, 2, 2, 1, 1, 1, 0, 0]);
+            using var m = Start(Path.Combine(dir, "wick.n68"));
+            uint At(string name) => 0x100000 + (uint)symbols[name];
+            double Place(string name) => (int)m.Bus.Read32(At(name)) / 256.0;
+            int Word(string name) => (short)m.Bus.Read16(At(name));
+            for (var i = 0; i < 700 && Word("clock") < 60; i++) m.RunFrame();
+            m.Input.KeyDown(0x2C); m.RunFrame(); m.RunFrame(); m.Input.KeyUp(0x2C);
+            for (var i = 0; i < 80; i++) m.RunFrame();
+            if (Word("room") != room)
+            {
+                m.Bus.Write16(At("go_to"), (ushort)room);
+                foreach (var (name, at) in new[] { ("wick_x", x), ("wick_y", y), ("wick_z", z) }) m.Bus.Write32(At(name), (uint)at << 8);
+                for (var i = 0; i < 80; i++) m.RunFrame();
+            }
+            var shown = 0;
+            var held = new bool[4];
+            void Hold(int arrow, bool on)
+            {
+                if (held[arrow] == on) return;
+                held[arrow] = on;
+                if (on) m.Input.KeyDown(0x4F + arrow); else m.Input.KeyUp(0x4F + arrow);
+            }
+            void Frame()
+            {
+                m.RunFrame();
+                if (shown++ % Every != 0) return;
+                var picture = composer.Compose(m.Screen, m.Video.ScreenWidth, m.Video.ScreenHeight, null, null, Wide, High);
+                gif.Add(MemoryMarshal.Cast<byte, uint>(picture.GetPixelSpan()), Every / 60.0);
+            }
+            foreach (var (goX, goY, leaps) in way)
+            {
+                for (var i = goX; i < 0; i++) Frame();
+                if (goX < 0) continue;
+                if (leaps) { m.Input.KeyDown(0x2C); Frame(); Frame(); m.Input.KeyUp(0x2C); }
+                for (var i = 0; i < 240; i++)
+                {
+                    double dx = goX - Place("wick_x"), dy = goY - Place("wick_y");
+                    if (leaps ? i > 2 && Word("on_ground") != 0 : Math.Abs(dx) < 3 && Math.Abs(dy) < 3) break;
+                    Hold(0, dx > 2); Hold(1, dx < -2); Hold(2, dy > 2); Hold(3, dy < -2);
+                    Frame();
+                }
+                for (var i = 0; i < 4; i++) Hold(i, false);
             }
         }
         gif.Finish();
