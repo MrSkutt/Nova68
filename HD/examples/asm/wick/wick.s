@@ -21,6 +21,10 @@
 ; it, but shrink from him when he looks their way, and melt in a brazier's light. It grows again by a fire that burns, and
 ; when it goes out he wakes by the last one.
 ;
+; The second floor stands under water: tile layer 1, between the picture and the light, has for each pixel how high in the
+; room it is, and the palette covers what lies under the surface, so a tide costs 34 colours a frame. Rafts and crates
+; float on it, the flames are seen again in it, and Wick had better not fall in.
+;
 ; When all the braziers of a floor burn the keep is awake: its rooms turn warm, the song goes over into major, and a gate
 ; of stone sinks before the stairs to the next floor. The floors are a list (floor_list): another one is its rooms, how
 ; many braziers they have, where he starts and which room has the gate.
@@ -121,6 +125,7 @@ B_FLAGS         equ     16                      ; W  BF_…
 B_SIZE          equ     20
 BF_PUSH         equ     1
 BF_LIFT         equ     2
+BF_RAFT         equ     4
 BOXES           equ     64
 
 ; A brazier
@@ -135,6 +140,7 @@ Z_ROW           equ     14                      ; W
 Z_SEEN          equ     16                      ; L  a byte a cube: seen from it
 Z_OBJ           equ     20                      ; L  its fire
 Z_NUMBER        equ     24                      ; W
+Z_COL           equ     26                      ; W  (how far in its row Z_ROW of cubes the rays have come)
 Z_SIZE          equ     32
 BRAZIERS        equ     4
 RING_MOST       equ     8                       ; tiles of a new light in a frame
@@ -229,6 +235,7 @@ start:  lea     VID,a6
         bsr     clear_table
         bsr     make_light
         bsr     load_options                    ; (and the night's palettes)
+        bsr     make_levels
         lea     palettes_awake,a0
         move.l  #room_light_awake,light_from
         bsr     make_palettes
@@ -268,8 +275,11 @@ start_floor:
         lsl.l   #8,d0
         move.l  d0,wick_y
         move.l  d0,safe_y
-        clr.l   wick_z
-        clr.l   safe_z
+        moveq   #0,d0
+        move.w  FL_Z(a0),d0
+        lsl.l   #8,d0
+        move.l  d0,wick_z
+        move.l  d0,safe_z
         move.w  FL_FACING(a0),facing
         move.w  FL_ROOM(a0),room
         move.w  room,safe_room
@@ -351,11 +361,14 @@ loop:   rom     ROM_WAITVBL
         clr.w   joy_y
         clr.w   jump_new
 .burns: bsr     walk
+        bsr     wade
         tst.w   out
         bne.s   .out
         bsr     braziers_near
 .out:   bsr     dangers
-.both:  bsr     lifts
+.both:  bsr     tide
+        bsr     floats
+        bsr     lifts
         bsr     gates
         bsr     place_wick
         bsr     fires
@@ -595,6 +608,7 @@ walk:   move.w  joy_x,d0
         add.l   speed_z,d0
         bpl.s   .above
         moveq   #0,d0                           ; the floor
+        clr.l   on_box
         bsr     .land
 .above: move.l  wick_z,d7
         move.l  d0,wick_z
@@ -606,6 +620,7 @@ walk:   move.w  joy_x,d0
         move.w  B_Z1(a0),d0
         lsl.l   #8,d0
         move.l  d0,wick_z
+        move.l  a0,on_box
         bsr     .land
         bra.s   .free
 .head:  move.l  d7,wick_z                       ; his head against it
@@ -645,7 +660,23 @@ go:     move.l  wick_x,d5
         bsr     walls                           ; (Z clear: a wall)
         bne     .back
         bsr     hit_box
-        beq.s   .done
+        beq     .done
+        tst.w   on_ground                       ; a low edge: he steps up
+        beq.s   .tall
+        move.w  B_Z1(a0),d0
+        sub.w   wick_z+1,d0
+        cmp.w   #9,d0
+        bgt.s   .tall
+        move.l  wick_z,d3
+        moveq   #0,d0
+        move.w  B_Z1(a0),d0
+        lsl.l   #8,d0
+        move.l  d0,wick_z
+        bsr     hit_box
+        beq     .done
+        move.l  d3,wick_z
+        bsr     hit_box
+.tall:
         btst    #0,B_FLAGS+1(a0)                ; a crate: pushed, half as fast
         beq.s   .back
         tst.w   on_ground
@@ -1275,10 +1306,10 @@ tend_flame:
         tst.w   hurt_time                       ; by itself
         beq.s   .peace
         subq.w  #1,hurt_time
-        bra.s   .shown
+        bra     .shown
 .peace: moveq   #0,d1                           ; every fourth frame, second, or all
         move.b  opts+OPT_GROW,d1
-        beq.s   .shown
+        beq     .shown
         lea     grow_masks-1,a0
         move.b  (a0,d1.w),d1
         and.w   clock,d1
@@ -1295,7 +1326,12 @@ tend_flame:
 .most:  move.w  d0,flame
         tst.w   on_ground
         beq.s   .shown
-        move.l  wick_x,safe_x                   ; (here he wakes)
+        tst.l   on_box                          ; (here he wakes; but not on what will not be there)
+        beq.s   .firm
+        move.l  on_box,a0
+        tst.w   B_FLAGS(a0)
+        bne.s   .shown
+.firm:  move.l  wick_x,safe_x
         move.l  wick_y,safe_y
         move.l  wick_z,safe_z
         move.w  room,safe_room
@@ -1375,7 +1411,14 @@ drips:  lea     dripping,a2
         move.l  d0,D_V(a2)
         move.l  D_Z(a2),d2
         sub.l   d0,d2
-        bmi     .floor
+        moveq   #0,d1                           ; the floor, or the water
+        tst.w   water_on
+        beq.s   .dry
+        move.l  water,d1
+        bpl.s   .dry
+        moveq   #0,d1
+.dry:   cmp.l   d1,d2
+        blt     .floor
         move.l  d2,D_Z(a2)
         move.l  d2,O_Z(a1)
         move.w  #1,O_MOVED(a1)
@@ -1416,9 +1459,10 @@ drips:  lea     dripping,a2
         tst.b   (a0,d3.w)
         beq.s   .rings
         bra.s   .splash
-.floor: clr.l   D_Z(a2)
+.floor: move.l  d1,D_Z(a2)
         move.w  #1,D_RT(a2)
         move.l  D_RING(a2),a0
+        move.l  d1,O_Z(a0)
         move.w  #1,O_ON(a0)
 .splash: move.w #-1,O_ON(a1)
         move.w  D_X(a2),d0
@@ -1795,6 +1839,8 @@ add_danger:
         beq     .windy
         cmp.w   #SHADE,d0
         beq     .shade
+        cmp.w   #RAFT_X,d0
+        bhs     add_water
         cmp.w   #GATE_W,d0
         bhs     add_gate
         lea     dripping,a2
@@ -1819,6 +1865,8 @@ add_danger:
         move.l  (a0),d0
         add.l   #pieces,d0
         move.l  d0,O_PIECE(a1)
+        tst.w   water_on                        ; (in water no pool)
+        bne     .noshade
         lea     pieces+P_POOL,a0
         move.w  d4,d0
         move.w  d5,d1
@@ -2252,6 +2300,13 @@ enter_room:
         clr.w   things_n
         clr.w   braziers_n
         clr.w   small_n
+        clr.w   water_on
+        clr.w   rafts_n
+        lea     flakes_at,a0                    ; (no snow of the last room's)
+        moveq   #FLAKES-1,d1
+.snow:  clr.w   F_ON(a0)
+        lea     16(a0),a0
+        dbf     d1,.snow
         clr.w   drips_n
         clr.w   shades_n
         clr.w   wind_kind
@@ -2278,6 +2333,10 @@ enter_room:
         add.w   room,d0
         and.w   #7,d0
         lea     floors,a1
+        btst    #4,style
+        beq.s   .stones
+        lea     floors_tiled,a1
+.stones:
         move.l  (a1,d0.w*4),a0
         move.w  d4,d0
         lsl.w   #6,d0
@@ -2297,6 +2356,10 @@ enter_room:
         add.b   style,d0
         and.w   #7,d0
         lea     walls_r,a1
+        btst    #5,style
+        beq.s   .bricks
+        lea     walls_r_pans,a1
+.bricks:
         move.l  (a1,d0.w*4),a0
         cmp.w   #3,d4
         bne.s   .r
@@ -2313,6 +2376,10 @@ enter_room:
         add.b   style,d0
         and.w   #7,d0
         lea     walls_l,a1
+        btst    #5,style
+        beq.s   .bricksl
+        lea     walls_l_pans,a1
+.bricksl:
         move.l  (a1,d0.w*4),a0
         cmp.w   #3,d4
         bne.s   .lft
@@ -2326,7 +2393,7 @@ enter_room:
         bsr     put
         addq.w  #1,d4
         cmp.w   #8,d4
-        bne.s   .wall
+        bne     .wall
         btst    #1,doors
         beq.s   .noeast
         lea     pieces+P_ARCHL,a0
@@ -2435,6 +2502,7 @@ enter_room:
         move.w  #SW/4,d0
         bsr     copy_all
         bsr     wait_blitter
+        bsr     make_wet
         ; the objects that are always there
         lea     objects+(OBJ_SHADOW*O_SIZE),a0
         move.w  #1,O_ON(a0)
@@ -2972,15 +3040,20 @@ first_light:
         bpl.s   .px
         rts
 
-; Brazier A2: two rows more of the cubes looked at, whether its fire is seen from each → Z set when all are
+; Brazier A2: some more of the cubes looked at, whether its fire is seen from each → Z set when all are
 seen_rows:
         movem.l d0-d7/a0-a6,-(sp)
-        moveq   #1,d7
+        move.w  #30000,rays_left                ; so much of it at a time: all one can for a room being built, …
+        tst.w   fade
+        bne.s   .row
+        move.w  #4200,rays_left                 ; … else a part of a frame, less where there is water
+        tst.w   water_on
+        beq.s   .row
+        move.w  #2900,rays_left
 .row:   move.w  Z_ROW(a2),d5
         cmp.w   #CUBES_X,d5
         bhs     .all
-        move.w  d7,-(sp)
-        moveq   #0,d4
+        move.w  Z_COL(a2),d4
 .col:   move.w  d5,d0
         mulu.w  #CUBES_X,d0
         add.w   d4,d0
@@ -3021,7 +3094,10 @@ seen_rows:
 .dwn:     cmp.w   d3,d6
         ble.s   .e
         move.w  d6,d3
-.e:     moveq   #1,d6                           ; (seen)
+.e:     move.w  d3,d6
+        addq.w  #7,d6
+        sub.w   d6,rays_left
+        moveq   #1,d6                           ; (seen)
         cmp.w   #1,d3
         ble     .told
         ext.l   d4                              ; each step, 8.8
@@ -3076,11 +3152,16 @@ seen_rows:
         bne     .z
 .next:  addq.w  #1,d4
         cmp.w   #CUBES_X,d4
-        bne     .col
+        beq.s   .endrow
+        tst.w   rays_left
+        bgt     .col
+        move.w  d4,Z_COL(a2)                    ; (on from here the next time)
+        bra.s   .later
+.endrow: clr.w  Z_COL(a2)
         addq.w  #1,Z_ROW(a2)
-        move.w  (sp)+,d7
-        dbf     d7,.row
-        movem.l (sp)+,d0-d7/a0-a6
+        tst.w   rays_left
+        bgt     .row
+.later: movem.l (sp)+,d0-d7/a0-a6
         andi.b  #$FB,ccr
         rts
 .all:   movem.l (sp)+,d0-d7/a0-a6
@@ -3267,13 +3348,13 @@ braziers_near:
         sub.w   Z_X(a1),d0
         bpl.s   .acr
         neg.w   d0
-.acr:     cmp.w   #44,d0
+.acr:     cmp.w   #50,d0
         bgt.s   .not
         move.w  wick_y+1,d0
         sub.w   Z_Y(a1),d0
         bpl.s   .y
         neg.w   d0
-.y:     cmp.w   #44,d0
+.y:     cmp.w   #50,d0
         bgt.s   .not
         move.w  wick_z+1,d0
         add.w   #FLAME_Z,d0
@@ -3284,6 +3365,7 @@ braziers_near:
         bgt.s   .not
         move.w  #1,Z_LIT(a1)
         clr.w   Z_ROW(a1)
+        clr.w   Z_COL(a1)
         bsr     burn_bit
         move.l  burning,d1
         bset    d0,d1
@@ -3317,7 +3399,7 @@ spreading:
         dbf     d7,.one
         rts
 .looks: bsr     seen_rows
-        bne.s   .next
+        bne     .next
         move.w  #2,Z_LIT(a2)
         clr.w   Z_ROW(a2)
         lea     tile_done,a0
@@ -3344,6 +3426,10 @@ spreading:
         bra     .next
 .ring:  mulu.w  d6,d6
         moveq   #RING_MOST,d2
+        tst.w   water_on                        ; (with water there is more else to do)
+        beq.s   .most
+        moveq   #RING_MOST-3,d2
+.most:
         lea     tile_done,a0
         moveq   #0,d5
         moveq   #0,d3
@@ -3569,6 +3655,9 @@ draw_objects:
 .solid: bsr     draw_piece
 .skip:  lea     O_SIZE(a1),a1
         dbf     d7,.draw
+        tst.w   water_on
+        beq.s   .nothing
+        bsr     wet_region
 .nothing:
         move.w  (sp)+,d7
 .nregion: dbf   d7,.region
@@ -3595,7 +3684,13 @@ put_back:
         lsr.w   #1,d2
         move.w  d7,d3
         bsr     .copy
+        tst.w   water_on
+        beq.s   .dry
         move.l  d5,d0
+        lea     wet0,a0
+        lea     wet,a1
+        bsr     .copy
+.dry:   move.l  d5,d0
         add.l   d0,d0
         move.w  #SW*2,d1
         move.w  d6,d2
@@ -3896,6 +3991,22 @@ draw_piece:
         lea     dusk,a4
 .own:   move.w  d3,cube_mask
         move.w  d6,cube_base
+        clr.w   above_water                     ; does the water ever reach it?
+        clr.w   under_water
+        tst.w   water_on
+        beq.s   .noneof
+        move.w  water_low,d0
+        cmp.w   water_high,d0
+        bge.s   .stands
+        move.w  water_high,d0
+.stands: ext.l  d0
+        lsl.l   #8,d0
+        cmp.l   O_Z(a1),d0
+        bgt.s   .reaches
+        move.w  #1,above_water
+        bra.s   .noneof
+.reaches: move.w #1,under_water
+.noneof:
         move.w  O_DEPTH(a1),d5
         move.l  a5,a0
         move.w  O_SX(a1),d3
@@ -3942,6 +4053,8 @@ draw_piece:
         add.l   d2,a2
         movem.l d0-d1/a0-a1,-(sp)
         move.w  d1,d7
+        tst.w   above_water
+        bne     .pxwet
 .px:    move.l  (a0)+,d0                        ; colour, depth
         add.w   d5,d0
         cmp.w   (a1)+,d0
@@ -3957,8 +4070,64 @@ draw_piece:
         addq.l  #2,a2
         addq.l  #1,a3
         dbf     d7,.px
+        bra.s   .full
+.pxwet: move.w  d4,d2                           ; (the same, and that no water is over it)
+        mulu.w  #SW,d2
+        ext.l   d0
+        add.l   d0,d2
+        lea     wet,a6
+        add.l   d2,a6
+.pw:    move.l  (a0)+,d0
+        add.w   d5,d0
+        cmp.w   (a1)+,d0
+        ble.s   .pbehind
+        move.w  d0,-2(a1)
+        swap    d0
+        move.w  d0,(a2)+
+        move.l  (a0)+,d1
+        move.b  (a4,d1.w),(a3)+
+        clr.b   (a6)+
+        dbf     d7,.pw
+        bra.s   .full
+.pbehind: addq.l #4,a0
+        addq.l  #2,a2
+        addq.l  #1,a3
+        addq.l  #1,a6
+        dbf     d7,.pw
 .full:  movem.l (sp)+,d0-d1/a0-a1
-        cmp.w   #CUBE_DARK,cube_base            ; a flame: nothing more on any of the 2 x 2 pixels it is in
+        tst.w   under_water                     ; how high each of its pixels is, for the water
+        beq.s   .dry
+        movem.l d0-d3/a0-a3,-(sp)
+        move.w  d4,d2
+        mulu.w  #SW,d2
+        ext.l   d0
+        add.l   d0,d2
+        lea     wet,a2
+        add.l   d2,a2
+        lea     level_of+LEVEL_OF,a3
+        move.w  d4,d3
+        sub.w   #OY,d3
+        muls.w  #887,d3
+        asr.l   #7,d3
+        sub.w   d5,d3
+.wp:    move.w  2(a0),d0
+        move.w  d0,d2
+        add.w   d5,d2
+        cmp.w   (a1)+,d2
+        bne.s   .wn
+        sub.w   d3,d0
+        bpl.s   .wpos
+        moveq   #0,d0
+.wpos:  cmp.w   #LEVEL_OF,d0
+        bhs.s   .whigh
+        move.b  (a3,d0.w),(a2)
+        bra.s   .wn
+.whigh: clr.b   (a2)
+.wn:    addq.l  #8,a0
+        addq.l  #1,a2
+        dbf     d1,.wp
+        movem.l (sp)+,d0-d3/a0-a3
+.dry:   cmp.w   #CUBE_DARK,cube_base            ; a flame: nothing more on any of the 2 x 2 pixels it is in
         bne.s   .lit
         move.w  d4,d2
         lsr.w   #1,d2
@@ -4869,6 +5038,7 @@ colours:
 .fades: ror.l   #8,d0
         and.l   #$FF000000,d0
         move.l  d0,VID+VID_PALETTE+(AS_IT_IS*4)
+        bsr     water_colours
         tst.w   d2
         bne.s   .dark
         moveq   #(LEVELS*8/8)-1,d0
@@ -4907,7 +5077,8 @@ SPR_GLOW        equ     0
 SPR_DUST        equ     1
 SPR_SPARKS      equ     (SPR_DUST+DUST)
 FLAKES          equ     40
-SPRITES         equ     (1+DUST+SPARKS+FLAKES)
+GLINTS          equ     35                      ; (lights seen in the water)
+SPRITES         equ     (1+DUST+SPARKS+FLAKES+GLINTS)
 ; What flies off something
 P_LIFE          equ     16                      ; W  (after its place and its way, 16.16)
 P_WHAT          equ     18                      ; W  BURST_…
@@ -5178,7 +5349,7 @@ dust:   lea     VID+VID_SPRITE,a0
 .nf:    lea     16(a1),a1
         lea     VID_SPRITE_SIZE(a0),a0
         dbf     d7,.flake
-        rts
+        bra     glints
 
 ; D3 of BURST_… D0 fly from D1, D2 on the screen
 burst:  movem.l d0-d7/a0,-(sp)
@@ -5417,6 +5588,788 @@ say:    movem.l d0-d7/a0-a4,-(sp)
         lea     SW*4(a1),a1
         dbf     d7,.row
         movem.l (sp)+,d0-d7/a0-a4
+        rts
+
+; --- Water -------------------------------------------------------------------------------------------
+;
+; Tile layer 1, between the picture and the light: each pixel of it is a number for how high in the room it is, worked out
+; once from its depth (22 heights, 4 units each; the floor has 12 numbers instead, the moments of a wave going over it).
+; Which of them are under the surface is up to the palette, so that the water rises and falls, with foam where it meets
+; the stones, by 34 colours a frame. What moves has its own heights written into it as it is drawn.
+WATER_C         equ     220                     ; its first colour: the waves', …
+WATER_L         equ     232                     ; … then the heights'
+WATER_LEVELS    equ     22
+LEVEL_OF        equ     520                     ; (quarters of a pixel of depth: all the heights)
+TIDE_TIME       equ     1280                    ; frames from one low water to the next
+; A raft
+R_BOX           equ     0                       ; L
+R_STEP          equ     4                       ; W  units every other frame, along …
+R_ALONG         equ     6                       ; W  … 0 x, 2 y (as B_X0, B_Y0)
+R_FROM          equ     8                       ; W  between these
+R_TO            equ     10
+R_WAIT          equ     12                      ; W  frames of rest
+R_SIZE          equ     14
+RAFTS           equ     4
+RAFT_DEEP       equ     6                       ; how far a raft, a crate sits in the water
+CRATE_DEEP      equ     20
+
+; Where the surface is now
+tide:   tst.w   water_on
+        beq     .done
+        tst.w   water_high
+        beq     .done
+        tst.w   awake                           ; in a keep that is awake it falls, and stays
+        beq.s   .goes
+        moveq   #0,d0
+        move.w  water_low,d0
+        ext.l   d0
+        lsl.l   #8,d0
+        cmp.l   water,d0
+        bge     .done
+        sub.l   #80,water
+        rts
+.goes:  moveq   #0,d1
+        move.b  opts+OPT_WATER,d1
+        lea     tide_speeds,a0
+        moveq   #0,d0
+        move.w  (a0,d1.w*2),d0
+        add.l   water_time,d0
+        cmp.l   #TIDE_TIME*256,d0
+        blo.s   .on
+        sub.l   #TIDE_TIME*256,d0
+.on:    move.l  d0,water_time
+        move.w  water_low,d1
+        ext.l   d1
+        move.w  water_high,d2
+        ext.l   d2
+        sub.l   d1,d2                           ; (how far it rises)
+        lsl.l   #8,d1
+        sub.l   #240*256,d0                     ; a rest, up, a rest, down
+        bmi.s   .low
+        cmp.l   #400*256,d0
+        blo.s   .part
+        sub.l   #640*256,d0
+        bmi.s   .high
+        neg.l   d0
+        add.l   #400*256,d0
+        bmi.s   .low
+.part:  muls.l  d2,d0
+        divs.l  #400,d0
+        add.l   d0,d1
+.low:   move.l  d1,water
+.done:  rts
+.high:  lsl.l   #8,d2
+        add.l   d2,d1
+        move.l  d1,water
+        rts
+
+; The rafts go to and fro, crates float when it is deep enough
+floats: tst.w   water_on
+        beq     .done
+        lea     rafts,a4
+        move.w  rafts_n,d7
+        bra     .nraft
+.raft:  move.l  R_BOX(a4),a2
+        moveq   #RAFT_DEEP,d3
+        bsr     .height
+        beq.s   .level
+        moveq   #0,d0
+        moveq   #0,d1
+        bsr     move_box
+.level: tst.w   R_WAIT(a4)
+        beq.s   .sails
+        subq.w  #1,R_WAIT(a4)
+        bra.s   .next
+.sails: move.w  clock,d0
+        add.w   d7,d0
+        btst    #0,d0
+        bne.s   .next
+        moveq   #0,d0
+        moveq   #0,d1
+        moveq   #0,d2
+        move.w  R_STEP(a4),d0
+        tst.w   R_ALONG(a4)
+        beq.s   .alongx
+        exg     d0,d1
+.alongx: bsr    move_box
+        bne.s   .turns                          ; (something is in its way)
+        move.w  R_ALONG(a4),d0
+        move.w  (a2,d0.w),d0
+        tst.w   R_STEP(a4)
+        bmi.s   .back
+        cmp.w   R_TO(a4),d0
+        blt.s   .next
+        bra.s   .turns
+.back:  cmp.w   R_FROM(a4),d0
+        bgt.s   .next
+.turns: neg.w   R_STEP(a4)
+        move.w  #50,R_WAIT(a4)
+.next:  lea     R_SIZE(a4),a4
+.nraft: dbf     d7,.raft
+        lea     objects,a4
+        move.w  things_n,d7
+        bra.s   .nthing
+.thing: move.l  O_BOX(a4),d0
+        beq.s   .nt
+        move.l  d0,a2
+        btst    #0,B_FLAGS+1(a2)
+        beq.s   .nt
+        moveq   #CRATE_DEEP,d3
+        bsr     .height
+        beq.s   .nt
+        moveq   #0,d0
+        moveq   #0,d1
+        bsr     move_box
+.nt:    lea     O_SIZE(a4),a4
+.nthing: dbf    d7,.thing
+.done:  rts
+; (→ D2 = one unit up or down to where box A2 floats, D3 deep; Z set if it is there)
+.height: move.l water,d2
+        asr.l   #8,d2
+        sub.w   d3,d2
+        bpl.s   .afloat
+        moveq   #0,d2                           ; on the floor
+        bra.s   .there
+.afloat: move.w clock,d0                        ; it bobs a little
+        lsr.w   #5,d0
+        add.w   d7,d0
+        and.w   #3,d0
+        bne.s   .there
+        addq.w  #1,d2
+.there: sub.w   B_Z0(a2),d2
+        beq.s   .hdone
+        bmi.s   .down
+        moveq   #1,d2
+        rts
+.down:  moveq   #-1,d2
+.hdone: rts
+
+; Box A2 with its object goes D0, D1, D2 (units), and Wick with it if he stands on it; he is shoved if it runs into him
+; → Z clear if it cannot
+move_box:
+        movem.l d0-d7/a0-a1/a3,-(sp)
+        moveq   #0,d7                           ; does he stand on it?
+        tst.w   on_ground
+        beq.s   .hesnot
+        move.w  wick_z+1,d3
+        cmp.w   B_Z1(a2),d3
+        bne.s   .hesnot
+        move.w  wick_x+1,d3
+        move.w  d3,d4
+        sub.w   #HALF_W,d3
+        cmp.w   B_X1(a2),d3
+        bge.s   .hesnot
+        add.w   #HALF_W,d4
+        cmp.w   B_X0(a2),d4
+        ble.s   .hesnot
+        move.w  wick_y+1,d3
+        move.w  d3,d4
+        sub.w   #HALF_W,d3
+        cmp.w   B_Y1(a2),d3
+        bge.s   .hesnot
+        add.w   #HALF_W,d4
+        cmp.w   B_Y0(a2),d4
+        ble.s   .hesnot
+        moveq   #1,d7
+.hesnot: bsr    .shift
+        move.l  d7,-(sp)
+        lea     boxes,a3                        ; does it meet another?
+        move.w  boxes_n,d7
+        bra.s   .nbox
+.box:   cmp.l   a2,a3
+        beq.s   .itself
+        bsr     meet
+        bne     .blocked
+.itself: lea    B_SIZE(a3),a3
+.nbox:  dbf     d7,.box
+        move.l  (sp)+,d7
+        move.l  wick_x,d5
+        move.l  wick_y,d6
+        tst.w   d7
+        beq.s   .alone
+        moveq   #0,d3                           ; he goes with it, if there is room for him
+        move.w  B_Z1(a2),d3
+        lsl.l   #8,d3
+        move.l  d3,wick_z
+        bsr     .along
+        beq.s   .ok
+        move.l  d5,wick_x
+        move.l  d6,wick_y
+        bra.s   .ok
+.alone: bsr     hit_box
+        beq.s   .ok
+        cmp.l   a0,a2
+        bne.s   .ok
+        move.w  B_Z1(a2),d3                     ; it has come under his feet, or against him
+        move.w  d3,d4
+        sub.w   wick_z+1,d3
+        cmp.w   #9,d3
+        bgt.s   .shoved
+        ext.l   d4
+        lsl.l   #8,d4
+        move.l  d4,wick_z
+        bra.s   .ok
+.shoved: bsr.s  .along
+        beq.s   .ok
+        move.l  d5,wick_x
+        move.l  d6,wick_y
+        bra.s   .cannot
+.ok:    move.l  B_OBJ(a2),a1
+        moveq   #0,d3
+        move.w  B_X0(a2),d3
+        lsl.l   #8,d3
+        move.l  d3,O_X(a1)
+        moveq   #0,d3
+        move.w  B_Y0(a2),d3
+        lsl.l   #8,d3
+        move.l  d3,O_Y(a1)
+        move.w  B_Z0(a2),d3
+        ext.l   d3
+        lsl.l   #8,d3
+        move.l  d3,O_Z(a1)
+        move.w  #1,O_MOVED(a1)
+        moveq   #0,d0
+        movem.l (sp)+,d0-d7/a0-a1/a3
+        rts
+.blocked: move.l (sp)+,d7
+.cannot: neg.w  d0
+        neg.w   d1
+        neg.w   d2
+        bsr.s   .shift
+        moveq   #1,d0
+        movem.l (sp)+,d0-d7/a0-a1/a3
+        rts
+.shift: add.w   d0,B_X0(a2)
+        add.w   d0,B_X1(a2)
+        add.w   d1,B_Y0(a2)
+        add.w   d1,B_Y1(a2)
+        add.w   d2,B_Z0(a2)
+        add.w   d2,B_Z1(a2)
+        rts
+.along: move.w  d0,d3                           ; (Wick D0, D1 on → Z set if there is room)
+        ext.l   d3
+        lsl.l   #8,d3
+        add.l   d3,wick_x
+        move.w  d1,d3
+        ext.l   d3
+        lsl.l   #8,d3
+        add.l   d3,wick_y
+        bra     hit_box
+
+; Is Wick in it? It takes a good part of his flame, and he leaps out again; one that is out bobs there like a cork
+wade:   tst.w   water_on
+        beq     .done
+        move.l  water,d0
+        sub.l   #(5<<8),d0
+        cmp.l   wick_z,d0
+        ble     .done
+        tst.w   out
+        bne.s   .bobs
+        moveq   #SFX_SPLASH,d0
+        bsr     sfx
+        move.w  wick_x+1,d0
+        move.w  wick_y+1,d1
+        move.l  water,d2
+        asr.l   #8,d2
+        bsr     where
+        move.w  d3,d1
+        move.w  d4,d2
+        moveq   #BURST_WATER,d0
+        moveq   #14,d3
+        bsr     burst
+        move.w  #150,d0
+        bsr     blow
+        tst.w   out
+        bne.s   .bobs
+        moveq   #SFX_HISS,d0
+        bsr     sfx
+        move.l  water,d0
+        sub.l   #(4<<8),d0
+        move.l  d0,wick_z
+        move.l  #1560,speed_z
+        clr.w   on_ground
+.done:  rts
+.bobs:  move.l  water,d0
+        sub.l   #(34<<8),d0
+        bpl.s   .deep
+        moveq   #0,d0
+.deep:  move.l  d0,wick_z
+        clr.l   speed_z
+        move.w  #1,on_ground
+        clr.l   on_box
+        rts
+
+; Water, a tide or a raft of a room: D0 at D4, D5, D6 (32 times what the room says)
+add_water:
+        cmp.w   #RAFT_X,d0
+        beq.s   .raft
+        cmp.w   #RAFT_Y,d0
+        beq.s   .raft
+        move.w  #1,water_on
+        lsr.w   #5,d4
+        lsr.w   #5,d5
+        clr.w   water_high
+        cmp.w   #TIDE,d0
+        bne.s   .still
+        sub.w   #16,d4                          ; (so that it can fall below the floor)
+        move.w  d5,water_high
+.still: move.w  d4,water_low
+        ext.l   d4
+        lsl.l   #8,d4
+        move.l  d4,water
+        clr.l   water_time
+        rts
+.raft:  lea     rafts,a3
+        move.w  rafts_n,d1
+        mulu.w  #R_SIZE,d1
+        add.l   d1,a3
+        addq.w  #1,rafts_n
+        lea     objects,a1
+        move.w  things_n,d1
+        mulu.w  #O_SIZE,d1
+        add.l   d1,a1
+        addq.w  #1,things_n
+        lea     boxes,a2
+        move.w  boxes_n,d1
+        mulu.w  #B_SIZE,d1
+        add.l   d1,a2
+        addq.w  #1,boxes_n
+        move.l  a2,R_BOX(a3)
+        move.w  #100,R_WAIT(a3)                 ; (it waits for him first)
+        move.w  #3,R_STEP(a3)
+        clr.w   R_ALONG(a3)
+        move.w  d4,R_FROM(a3)
+        cmp.w   #RAFT_X,d0
+        beq.s   .isx
+        move.w  #B_Y0,R_ALONG(a3)
+        move.w  d5,R_FROM(a3)
+.isx:    move.w  R_FROM(a3),d1
+        add.w   d6,d1
+        move.w  d1,R_TO(a3)
+        move.w  #1,O_ON(a1)
+        clr.w   O_KIND(a1)
+        move.w  #1,O_MOVED(a1)
+        move.l  #pieces+P_RAFT,O_PIECE(a1)
+        move.l  a2,O_BOX(a1)
+        move.l  a1,B_OBJ(a2)
+        move.w  #BF_RAFT,B_FLAGS(a2)
+        move.w  d4,B_X0(a2)
+        move.w  d5,B_Y0(a2)
+        add.w   #64,d4
+        add.w   #64,d5
+        move.w  d4,B_X1(a2)
+        move.w  d5,B_Y1(a2)
+        move.l  water,d1
+        asr.l   #8,d1
+        subq.w  #RAFT_DEEP,d1
+        bpl.s   .afloat
+        moveq   #0,d1
+.afloat: move.w d1,B_Z0(a2)
+        add.w   #18,d1
+        move.w  d1,B_Z1(a2)
+        moveq   #0,d1
+        move.w  B_X0(a2),d1
+        lsl.l   #8,d1
+        move.l  d1,O_X(a1)
+        moveq   #0,d1
+        move.w  B_Y0(a2),d1
+        lsl.l   #8,d1
+        move.l  d1,O_Y(a1)
+        moveq   #0,d1
+        move.w  B_Z0(a2),d1
+        lsl.l   #8,d1
+        move.l  d1,O_Z(a1)
+        rts
+
+; Which number a depth has, less what a floor would have in that row: once, as the game starts
+make_levels:
+        lea     level_of,a0
+        moveq   #0,d1
+.one:   move.w  #WATER_C,d2                     ; the floor's: a wave's; for things the lowest height's
+        move.w  #WATER_L,d3
+        move.w  d1,d0
+        sub.w   #12,d0
+        bmi.s   .set
+        mulu.w  #100,d0
+        divu.w  #2298,d0
+        moveq   #0,d2
+        moveq   #0,d3
+        cmp.w   #WATER_LEVELS,d0
+        bhs.s   .set
+        add.w   #WATER_L,d0
+        move.w  d0,d2
+        move.w  d0,d3
+.set:   move.b  d3,LEVEL_OF(a0)
+        move.b  d2,(a0)+
+        addq.w  #1,d1
+        cmp.w   #LEVEL_OF,d1
+        blo.s   .one
+        rts
+
+; The room's heights, all of them, into its tiles; and the layer on, or off
+make_wet:
+        lea     VID+VID_TILE+VID_TILE_SIZE,a0
+        clr.w   TL_CTRL(a0)
+        tst.w   water_on
+        bne.s   .wet
+        rts
+.wet:   movem.l d0-d7/a0-a5,-(sp)
+        lea     dep0,a0
+        lea     wet0,a1
+        lea     level_of,a2
+        lea     waves,a3
+        moveq   #0,d7
+.row:   move.w  d7,d5
+        sub.w   #OY,d5
+        move.w  d5,d3                           ; where on the floor: along x, along y
+        add.w   d3,d3
+        move.w  d3,d4
+        sub.w   #OX,d3
+        add.w   #OX,d4
+        muls.w  #887,d5                         ; the floor's depth in this row
+        asr.l   #7,d5
+        lea     blur,a4
+        move.w  d7,d0
+        and.w   #3,d0
+        lsl.w   #2,d0
+        add.w   d0,a4
+        move.w  #SW-1,d6
+.px:    move.w  (a0)+,d0
+        cmp.w   #-20000,d0
+        ble.s   .none
+        sub.w   d5,d0
+        move.w  d6,d1
+        and.w   #3,d1
+        move.b  (a4,d1.w),d1
+        ext.w   d1
+        add.w   d1,d0
+        bpl.s   .pos
+        moveq   #0,d0
+.pos:   cmp.w   #LEVEL_OF,d0
+        bhs.s   .none
+        move.b  (a2,d0.w),d0
+        cmp.b   #WATER_C,d0
+        bne.s   .set
+        move.w  d4,d1
+        asr.w   #2,d1
+        and.w   #127,d1
+        lsl.w   #7,d1
+        move.w  d3,d2
+        asr.w   #2,d2
+        and.w   #127,d2
+        add.w   d2,d1
+        add.b   (a3,d1.w),d0
+.set:   move.b  d0,(a1)+
+        bra.s   .next
+.none:  clr.b   (a1)+
+.next:  addq.w  #1,d3
+        subq.w  #1,d4
+        dbf     d6,.px
+        addq.w  #1,d7
+        cmp.w   #SROWS,d7
+        bne     .row
+        lea     wet0,a0
+        lea     wet,a1
+        move.w  #SW/2,d0
+        bsr     copy_all
+        bsr     wait_blitter
+        moveq   #0,d0
+.tile:  bsr     wet_tile
+        addq.w  #1,d0
+        cmp.w   #TILES_N,d0
+        bne.s   .tile
+        bsr     wait_blitter
+        lea     VID+VID_TILE+VID_TILE_SIZE,a0
+        move.w  #TILES_X,TL_MAPW(a0)
+        move.w  #TILES_Y,TL_MAPH(a0)
+        move.l  #tile_map,TL_MAP(a0)
+        move.l  #wet_tiles,TL_TILES(a0)
+        clr.l   TL_SCROLLX(a0)
+        clr.l   TL_SCROLLY(a0)
+        move.w  #TL_ON|TL_16,TL_CTRL(a0)
+        movem.l (sp)+,d0-d7/a0-a5
+        rts
+
+; Tile D0 of it from wet
+wet_tile:
+        movem.l d0-d1/a0,-(sp)
+        and.l   #$FFFF,d0
+        move.l  d0,d1
+        lsl.l   #8,d1
+        add.l   #wet_tiles,d1
+        divu.w  #TILES_X,d0
+        lea     BLT,a0
+.busy:  btst    #0,BLT_CMD+3(a0)
+        bne.s   .busy
+        move.l  d1,BLT_DST(a0)
+        move.l  d0,d1
+        swap    d1
+        ext.l   d1
+        lsl.l   #4,d1
+        mulu.w  #SW*16,d0
+        add.l   d1,d0
+        add.l   #wet,d0
+        move.l  d0,BLT_SRC(a0)
+        move.l  #SW,BLT_SRC_STRIDE(a0)
+        move.l  #16,BLT_DST_STRIDE(a0)
+        move.w  #8,BLT_W(a0)
+        move.w  #16,BLT_H(a0)
+        clr.w   BLT_SRC_W(a0)
+        clr.w   BLT_SRC_H(a0)
+        move.w  #BLT_RGB565,BLT_FORMAT(a0)
+        clr.w   BLT_FLAGS(a0)
+        move.l  #BLT_COPY,BLT_CMD(a0)
+        movem.l (sp)+,d0-d1/a0
+        rts
+
+; The clip's tiles of it
+wet_region:
+        movem.l d0-d5,-(sp)
+        movem.w clip_x0,d1-d4
+        subq.w  #1,d3
+        subq.w  #1,d4
+        lsr.w   #4,d1
+        lsr.w   #4,d2
+        lsr.w   #4,d3
+        lsr.w   #4,d4
+.y:     move.w  d2,d0
+        mulu.w  #TILES_X,d0
+        add.w   d1,d0
+        move.w  d3,d5
+        sub.w   d1,d5
+.acr:   bsr     wet_tile
+        addq.w  #1,d0
+        dbf     d5,.acr
+        addq.w  #1,d2
+        cmp.w   d4,d2
+        bls.s   .y
+        movem.l (sp)+,d0-d5
+        rts
+
+; Its colours this frame: the waves', and each height's by how deep it lies
+water_colours:
+        tst.w   water_on
+        bne.s   .wet
+        rts
+.wet:   movem.l d0-d7/a0-a1,-(sp)
+        lea     VID+VID_PALETTE+(WATER_C*4),a0
+        move.l  water,d6                        ; quarters of a unit
+        asr.l   #6,d6
+        move.w  d6,d0
+        bsr     .cover
+        move.w  d0,d5                           ; how much it covers the floor
+        lea     crests,a1
+        moveq   #0,d7
+.wave:  move.w  d7,d0
+        mulu.w  #32,d0
+        add.w   clock,d0
+        and.l   #$FFFF,d0
+        divu.w  #384,d0                         ; (12 moments, 32 frames each)
+        swap    d0
+        lsr.w   #2,d0
+        moveq   #0,d4
+        move.b  (a1,d0.w),d4                    ; its crest, 0 – 255
+        move.w  d4,d1
+        mulu.w  #80,d1
+        lsr.w   #8,d1
+        tst.w   d5
+        beq.s   .dry
+        add.w   d5,d1
+.dry:   move.l  d1,d0
+        lsl.l   #8,d0
+        move.w  d4,d1
+        mulu.w  #150,d1
+        lsr.w   #8,d1
+        add.w   #30,d1
+        move.b  d1,d0
+        lsl.l   #8,d0
+        move.w  d4,d1
+        mulu.w  #140,d1
+        lsr.w   #8,d1
+        add.w   #106,d1
+        move.b  d1,d0
+        lsl.l   #8,d0
+        move.w  d4,d1
+        mulu.w  #100,d1
+        lsr.w   #8,d1
+        add.w   #146,d1
+        move.b  d1,d0
+        tst.w   d5
+        bne.s   .set
+        moveq   #0,d0
+.set:   move.l  d0,(a0)+
+        addq.w  #1,d7
+        cmp.w   #12,d7
+        bne.s   .wave
+        sub.w   #12,d6                          ; the heights
+        moveq   #WATER_LEVELS-1,d7
+.height: move.w d6,d0
+        cmp.w   #-8,d0
+        ble.s   .above
+        cmp.w   #10,d0
+        bge.s   .under
+        subq.w  #1,d0                           ; at the surface: foam
+        bpl.s   .abs
+        neg.w   d0
+.abs:   mulu.w  #15,d0
+        move.w  #150,d1
+        sub.w   d0,d1
+        bpl.s   .foam
+        moveq   #0,d1
+.foam:  ext.l   d1
+        ror.l   #8,d1
+        or.l    #$00C8E6EA,d1
+        move.l  d1,(a0)+
+        bra.s   .nh
+.under: bsr.s   .cover
+        ext.l   d0
+        ror.l   #8,d0
+        or.l    #$001C6088,d0
+        move.l  d0,(a0)+
+        bra.s   .nh
+.above: clr.l   (a0)+
+.nh:    sub.w   #16,d6
+        dbf     d7,.height
+        movem.l (sp)+,d0-d7/a0-a1
+        rts
+; (D0 = quarters of a unit under it → D0 = how much of what lies there is covered)
+.cover: tst.w   d0
+        bgt.s   .some
+        moveq   #0,d0
+        rts
+.some:  cmp.w   #8,d0
+        bge.s   .more
+        mulu.w  #11,d0
+        rts
+.more:  lsr.w   #1,d0
+        add.w   #84,d0
+        cmp.w   #186,d0
+        bls.s   .most
+        move.w  #186,d0
+.most:  rts
+
+; What shines, seen again in the water below it: short streaks that sway, where there is water. A0 = the sprites
+glints: tst.w   water_on
+        bne.s   .wet
+        tst.w   glints_on
+        beq.s   .done
+        clr.w   glints_on
+        moveq   #GLINTS-1,d7
+.off:   clr.w   SPR_CTRL(a0)
+        lea     VID_SPRITE_SIZE(a0),a0
+        dbf     d7,.off
+.done:  rts
+.wet:   move.w  #1,glints_on
+        move.w  #GLINTS,glints_left
+        move.w  out,d0
+        or.w    away,d0
+        bne.s   .fires
+        move.w  light_x,d0
+        move.w  light_y,d1
+        move.w  wick_z+1,d2
+        add.w   #FLAME_Z,d2
+        moveq   #9,d3
+        bsr.s   .one
+.fires: lea     braziers,a2
+        moveq   #BRAZIERS-1,d6
+.fire:  cmp.w   #2,Z_LIT(a2)
+        blt.s   .nf
+        move.w  Z_SX(a2),d0
+        move.w  Z_SY(a2),d1
+        move.w  Z_Z(a2),d2
+        moveq   #11,d3
+        bsr.s   .one
+.nf:    lea     Z_SIZE(a2),a2
+        dbf     d6,.fire
+        move.w  glints_left,d7
+        beq.s   .full
+        subq.w  #1,d7
+.rest:  clr.w   SPR_CTRL(a0)
+        lea     VID_SPRITE_SIZE(a0),a0
+        dbf     d7,.rest
+.full:  rts
+; (a light at D0, D1 on the screen, D2 units high: D3 streaks)
+.one:   movem.l d4-d7/a1-a3,-(sp)
+        move.l  water,d4
+        asr.l   #8,d4
+        sub.w   d4,d2
+        muls.w  #5,d2                           ; as far below the surface as it is above
+        asr.w   #2,d2
+        add.w   d2,d1
+        move.w  d3,d4
+        lsr.w   #1,d4
+        neg.w   d4                              ; which one, from the middle
+.streak: tst.w  glints_left
+        beq     .out
+        subq.w  #1,glints_left
+        clr.w   SPR_CTRL(a0)
+        move.w  d4,d5                           ; how far from it
+        bpl.s   .abs
+        neg.w   d5
+.abs:   move.w  d4,d6
+        mulu.w  #7,d6
+        add.w   clock,d6
+        lsr.w   #1,d6
+        add.w   d4,d6
+        and.w   #31,d6
+        lea     sway,a1
+        move.b  (a1,d6.w),d6
+        ext.w   d6
+        move.w  d5,d7
+        addq.w  #2,d7
+        muls.w  d7,d6
+        asr.w   #4,d6
+        add.w   d0,d6                           ; its place
+        move.w  d4,d7
+        lsl.w   #2,d7
+        add.w   d1,d7
+        cmp.w   #SW-16,d6
+        bhs     .none
+        cmp.w   #SH-2,d7
+        bhs.s   .none
+        move.w  d7,d3                           ; is there water?
+        mulu.w  #SW,d3
+        and.l   #$FFFF,d6
+        add.l   d6,d3
+        lea     wet,a1
+        moveq   #0,d2
+        move.b  (a1,d3.l),d2
+        beq.s   .none
+        sub.w   #WATER_L,d2
+        bpl.s   .stone
+        moveq   #-1,d2                          ; (the floor)
+.stone: addq.w  #1,d2
+        lsl.w   #2,d2
+        ext.l   d2
+        lsl.l   #8,d2
+        cmp.l   water,d2
+        bge.s   .none
+        subq.w  #4,d6
+        swap    d6
+        clr.w   d6
+        swap    d7
+        clr.w   d7
+        move.l  d6,SPR_X(a0)
+        move.l  d7,SPR_Y(a0)
+        move.l  #glint,SPR_IMAGE(a0)
+        move.w  #8,SPR_W(a0)
+        move.w  #2,SPR_H(a0)
+        moveq   #11,d3                          ; the farther the shorter, and fainter
+        sub.w   d5,d3
+        ext.l   d3
+        lsl.l   #8,d3
+        lsl.l   #5,d3
+        move.l  d3,SPR_SCALEX(a0)
+        clr.l   SPR_SCALEY(a0)
+        mulu.w  #24,d5
+        add.w   #50,d5
+        move.w  d5,SPR_ALPHA(a0)
+        move.w  #SPR_ON|(3<<SPR_PRIO),SPR_CTRL(a0)
+.none:  lea     VID_SPRITE_SIZE(a0),a0
+        addq.w  #1,d4
+        cmp.w   #5,d4
+        ble     .streak
+.out:   movem.l (sp)+,d4-d7/a1-a3
         rts
 
 ; --- The operator's menu -----------------------------------------------------------------------------
@@ -5953,7 +6906,8 @@ SFX_SHADE       equ     9
 SFX_MELT        equ     10
 SFX_GATE        equ     11
 SFX_THUD        equ     12
-SFX_VOICES      equ     13
+SFX_SPLASH      equ     13
+SFX_VOICES      equ     14
 SFX_VOICE       equ     16                      ; (the song has the first 8)
 X_WAVE          equ     0                       ; W
 X_FRAMES        equ     2                       ; W  how long until it is let go
@@ -6037,16 +6991,26 @@ normals:    incbin  "normals.bin"
 glow:       incbin  "glow.bin"
 mote:       dc.b    208,209,209,255
 spark:      dc.b    212,211,212,211,210,211,212,211,212
-water:      dc.b    217,216,216,217
+droplet:    dc.b    217,216,216,217
 smoke:      dc.b    255,219,219,219,255, 219,218,218,218,219, 219,218,218,218,219, 219,218,218,218,219, 255,219,219,219,255
 streak:     dc.b    215,215,255,255,255,255,255,255
             dc.b    255,255,215,214,255,255,255,255
             dc.b    255,255,255,255,214,214,255,255
             dc.b    255,255,255,255,255,255,213,213
             even
+waves:      incbin  "waves.bin"
+glint:      dc.b    0,212,211,210,210,211,212,0, 0,0,212,211,211,212,0,0
+; A crest as it goes by; how the streaks in the water sway
+crests:     dc.b    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+            dc.b    0,0,0,1,4,9,16,26,40,55,74,96,122,150,182,217,255,217,182,150,122,96,74,55,40,26,16,9,4,1,0,0
+            dc.b    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+sway:       dc.b    6,10,13,15,15,15,13,12,10,9,8,8,8,8,8,7,6,4,1,-3,-8,-12,-16,-20,-22,-23,-22,-19,-15,-10,-5,1
+blur:       dc.b    -11,1,-8,4, 7,-5,10,-2, -7,5,-10,2, 11,-1,8,-4
+            even
+tide_speeds: dc.w   170,256,370
 bursts:     dc.l    $1200,spark                 ; what pulls it down, its picture, how wide that is
             dc.w    3,0
-            dc.l    $1800,water
+            dc.l    $1800,droplet
             dc.w    2,0
             dc.l    -$100,smoke
             dc.w    5,0
@@ -6089,6 +7053,12 @@ kinds:      dc.l    pieces+P_BLOCK0
             dc.w    8,0,0,120,24,132,8
             dc.l    pieces+P_BIG_K
             dc.w    8,0,0,120,24,132,8
+            dc.l    pieces+P_BARREL
+            dc.w    8,8,0,56,56,52,0
+            dc.l    pieces+P_TABLE
+            dc.w    0,0,0,128,64,48,0
+            dc.l    pieces+P_POT
+            dc.w    12,12,0,52,52,38,0
 BLOCK           equ     0
 RIBBED          equ     1
 CARVED          equ     2
@@ -6102,12 +7072,19 @@ BIG_W           equ     9
 BIG_I           equ     10
 BIG_C           equ     11
 BIG_K           equ     12
-DRIP            equ     13                      ; (dangers: a drip, its pool in the middle of the place given; …
-DRAUGHT_X       equ     14                      ; … a draught from a window in the west wall, along x; …
-DRAUGHT_Y       equ     15                      ; … from one in the north wall, along y; …
-SHADE           equ     16                      ; … a shade, and where it lurks)
-GATE_W          equ     17                      ; the way up, in the doorway of the west wall (at 0,6) …
-GATE_N          equ     18                      ; … or of the north (at 6,0)
+BARREL          equ     13
+DINNER          equ     14                      ; (a table laid, two cells along x)
+POT             equ     15
+DRIP            equ     16                      ; (dangers: a drip, its pool in the middle of the place given; …
+DRAUGHT_X       equ     17                      ; … a draught from a window in the west wall, along x; …
+DRAUGHT_Y       equ     18                      ; … from one in the north wall, along y; …
+SHADE           equ     19                      ; … a shade, and where it lurks)
+GATE_W          equ     20                      ; the way up, in the doorway of the west wall (at 0,6) …
+GATE_N          equ     21                      ; … or of the north (at 6,0)
+RAFT_X          equ     22                      ; a raft along x, along y
+RAFT_Y          equ     23
+WATER           equ     24
+TIDE            equ     25
 gate_pieces: dc.l   pieces+P_GATEL,pieces+P_SIGNL,pieces+P_STAIRL
             dc.l    pieces+P_GATER,pieces+P_SIGNR,pieces+P_STAIRR
 
@@ -6117,6 +7094,8 @@ WEST            equ     1
 EAST            equ     2
 NORTH           equ     4
 SOUTH           equ     8
+TILED           equ     16                      ; (with the pattern: a floor of glazed tiles, …
+PANS            equ     32                      ; … and shelves with pots and pans)
 UP              equ     -1                      ; (where a gate leads)
 STAIRS          equ     7                       ; the room between two floors; 0 is the title's
 
@@ -6131,11 +7110,57 @@ FL_X            equ     12
 FL_Y            equ     14
 FL_FACING       equ     16
 FL_GATE         equ     18
-floor_list: dc.l    floor_1
+FL_Z            equ     20                      ; W  (and how high he starts)
+floor_list: dc.l    floor_1,floor_2
             dc.l    0
 floor_1:    dc.l    txt_floor1,rooms_1
-            dc.w    5, 1,256,330,1, 1
+            dc.w    5, 1,256,330,1, 1, 0
+floor_2:    dc.l    txt_floor2,rooms_2
+            dc.w    6, 1,32,224,0, 1, 32
 rooms_1:    dc.l    room_hall,room_store,room_chapel,room_well
+
+rooms_2:    dc.l    room_kitchen,room_pantry,room_bath,room_cistern
+
+; The second floor has burst its cistern: water in all its rooms, and the doorways a step up. (WATER: how high it stands,
+; units; TIDE: from – and 16 more –, to; a raft: where it starts, and how far it goes. These before all else.)
+room_kitchen: dc.l  txt_kitchen
+            dc.b    EAST|NORTH|WEST,1|TILED|PANS
+            dc.b    UP,2,3,0
+            dc.b    WATER,26,0,0, RAFT_X,2,6,10
+            dc.b    SLAB,0,6,0, SLAB,14,6,0, SLAB,6,0,0, SLAB,6,3,0
+            dc.b    DINNER,8,10,0, BRAZIER,12,10,0, BARREL,2,2,0, BARREL,3,12,0, BARREL,1,13,0, POT,12,1,0, CUBE,14,14,0
+            dc.b    DRIP,10,4,0, GATE_W,0,6,0
+            dc.b    255
+            even
+room_pantry: dc.l   txt_pantry
+            dc.b    WEST|NORTH,3|TILED|PANS
+            dc.b    1,0,4,0
+            dc.b    WATER,26,0,0
+            dc.b    SLAB,0,6,0, SLAB,6,0,0, CUBE,3,7,0, CUBE,5,8,0, BARREL,7,8,0, DINNER,9,5,0, CUBE,8,4,0
+            dc.b    CUBE,11,8,0, BARREL,12,10,0, SLAB,12,13,0, BRAZIER,14,13,0
+            dc.b    BLOCK,14,2,0, BRAZIER,14,2,2, SLAB,12,3,0
+            dc.b    CRATE,3,12,0, BARREL,2,1,0, POT,14,8,0, SHADE,6,13,0
+            dc.b    255
+            even
+room_bath:  dc.l    txt_bath
+            dc.b    EAST|SOUTH,6|TILED
+            dc.b    0,4,0,1
+            dc.b    WATER,26,0,0, RAFT_Y,6,4,8
+            dc.b    SLAB,14,6,0, CUBE,12,6,0, CUBE,10,7,0, SLAB,8,6,0, SLAB,6,14,0, SLAB,6,2,0, BRAZIER,8,2,0
+            dc.b    PILLAR,3,7,0, PILLAR,3,11,0, PILLAR,11,11,0, PILLAR,11,2,0, CUBE,2,2,0, CUBE,14,14,0
+            dc.b    DRAUGHT_X,0,8,0, DRIP,10,7,0
+            dc.b    255
+            even
+room_cistern: dc.l  txt_cistern
+            dc.b    WEST|SOUTH,4
+            dc.b    3,0,0,2
+            dc.b    TIDE,8,84,0, RAFT_X,2,8,8
+            dc.b    SLAB,0,6,0, BLOCK,0,8,0, SLAB,6,14,0
+            dc.b    SLAB,10,0,0, BLOCK,12,0,0, RIBBED,14,0,0, SLAB,14,0,2, RIBBED,14,2,0, BRAZIER,14,2,2
+            dc.b    RIBBED,2,10,0, CARVED,2,10,2, BRAZIER,2,10,4
+            dc.b    PILLAR,4,1,0, PILLAR,13,11,0, CUBE,14,14,0, DRIP,9,6,0
+            dc.b    255
+            even
 
 room_stairs: dc.l   txt_none
             dc.b    0,6
@@ -6199,6 +7224,11 @@ txt_awake:  dc.b    "The keep is awake",0
 txt_last:   dc.b    "The last light",0
 txt_press:  dc.b    "Press Space",0
 txt_floor1: dc.b    "The First Floor",0
+txt_floor2: dc.b    "The Second Floor",0
+txt_kitchen: dc.b   "The Kitchen",0
+txt_pantry: dc.b    "The Pantry",0
+txt_bath:   dc.b    "The Bath House",0
+txt_cistern: dc.b   "The Cistern",0
 txt_time:   dc.b    "Lit in 0:00",0
 txt_never:  dc.b    "Never out",0
 txt_once:   dc.b    "Out once",0
@@ -6207,6 +7237,12 @@ txt_more:   dc.b    "More floors to come",0
             even
 floors:     dc.l    pieces+P_FLOOR0,pieces+P_FLOOR1,pieces+P_FLOOR2,pieces+P_FLOOR0
             dc.l    pieces+P_FLOOR3,pieces+P_FLOOR2,pieces+P_FLOOR0,pieces+P_FLOOR2
+floors_tiled: dc.l  pieces+P_TILED0,pieces+P_TILED1,pieces+P_TILED0,pieces+P_TILED0
+            dc.l    pieces+P_TILED1,pieces+P_TILED0,pieces+P_TILED1,pieces+P_TILED0
+walls_r_pans: dc.l  pieces+P_WALLR0,pieces+P_WALLR5,pieces+P_WALLR1,pieces+P_WALLR3
+            dc.l    pieces+P_WALLR5,pieces+P_WALLR2,pieces+P_WALLR5,pieces+P_WALLR1
+walls_l_pans: dc.l  pieces+P_WALLL5,pieces+P_WALLL1,pieces+P_WALLL5,pieces+P_WALLL2
+            dc.l    pieces+P_WALLL3,pieces+P_WALLL5,pieces+P_WALLL0,pieces+P_WALLL5
 walls_r:    dc.l    pieces+P_WALLR0,pieces+P_WALLR3,pieces+P_WALLR1,pieces+P_WALLR2
             dc.l    pieces+P_WALLR0,pieces+P_WALLR4,pieces+P_WALLR1,pieces+P_WALLR2
 walls_l:    dc.l    pieces+P_WALLL0,pieces+P_WALLL1,pieces+P_WALLL4,pieces+P_WALLL2
@@ -6399,6 +7435,8 @@ effects:    dc.w    WAVE_NOISE,3                ; a step
             dc.l    32<<16,0,30<<16,300<<16,3500<<16,420<<16,300<<16
             dc.w    WAVE_NOISE,8                ; … and is down
             dc.l    28<<16,-$4000,38<<16,2<<16,350<<16,380<<16,200<<16
+            dc.w    WAVE_NOISE,16               ; into the water
+            dc.l    58<<16,-$5000,30<<16,4<<16,420<<16,2600<<16,260<<16
 
         bss
 
@@ -6472,6 +7510,19 @@ light_cy:   ds.w    1
 light_cz:   ds.w    1
 glow_strength: ds.w 1
 safe_room:  ds.w    1
+rays_left:  ds.w    1
+water_on:   ds.w    1                           ; the room has water: …
+water_low:  ds.w    1                           ; … where it stands, or falls to, units …
+water_high: ds.w    1                           ; … and rises to, 0 if it stands
+water:      ds.l    1                           ; … now, 24.8
+water_time: ds.l    1
+on_box:     ds.l    1                           ; the box he stands on, or 0
+rafts_n:    ds.w    1
+rafts:      ds.b    RAFTS*R_SIZE
+glints_on:  ds.w    1
+glints_left: ds.w   1
+level_of:   ds.b    LEVEL_OF*2
+            even
 floor:      ds.w    1                           ; from 0
 on_stairs:  ds.w    1
 stairs_end: ds.w    1                           ; up there: for so many frames
@@ -6507,6 +7558,8 @@ clip_y0:    ds.w    1
 clip_x1:    ds.w    1
 clip_y1:    ds.w    1
 cube_mask:  ds.w    1
+above_water: ds.w   1                           ; what is drawn: the room has water, that never reaches it, …
+under_water: ds.w   1                           ; … or that may
 thrown:     ds.w    1
 cube_base:  ds.w    1
 sfx_left:   ds.w    SFX_VOICES
@@ -6565,4 +7618,7 @@ shade:      ds.b    SW*SROWS
 way:        ds.l    SW/2*SROWS/2
 cube:       ds.w    SW/2*SROWS/2
 lit:        ds.b    TILES_N*256                 ; the light layer's tiles
+wet0:       ds.b    SW*SROWS                    ; how high each pixel is, for the water: the room's, …
+wet:        ds.b    SW*SROWS                    ; … with what moves, …
+wet_tiles:  ds.b    TILES_N*256                 ; … and as tiles
             even

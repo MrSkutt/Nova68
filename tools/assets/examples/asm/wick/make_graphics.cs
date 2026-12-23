@@ -146,17 +146,58 @@ Make("BRAZIER", new V(8, 8, 0), new V(56, 56, 52), p =>
     var ring = new V(Math.Sqrt((p.X - 32) * (p.X - 32) + (p.Y - 32) * (p.Y - 32)) - 20.3, p.Z - 46, 0).Length - 2; return Math.Min(d, ring);
 }, (p, n) => { var r2 = (p.X - 32) * (p.X - 32) + (p.Y - 32) * (p.Y - 32); return p.Z > 34 && p.Z < 46 && r2 < 300 && n.Z > 0.2 ? new C(0.30, 0.22, 0.20) * (0.7 + Noise(p.X * 0.4, p.Y * 0.4, 1) * 0.8) : new C(0.42, 0.38, 0.38) * (0.75 + Fbm(p, 0.2) * 0.6); });
 
+// ── The kitchen, and what floats ──
+C Wood(V p, double u, double w, double plank) => new C(0.62, 0.43, 0.25) * (0.60 + Noise(u * 0.08, w * 0.9, 3) * 0.45 + Noise(u * 0.2, w * 2.0, 8) * 0.2 + plank * 0.25);
+for (var v = 0; v < 2; v++)
+{
+    var seed = v;           // glazed tiles, one light and one dark, some chipped
+    double Edge(V p) { double fx = p.X - Math.Floor(p.X / 32) * 32, fy = p.Y - Math.Floor(p.Y / 32) * 32; return Math.Min(Math.Min(fx, 32 - fx), Math.Min(fy, 32 - fy)); }
+    bool Chip(V p) => Noise(p.X * 0.13 + seed * 40, p.Y * 0.13, 6) > 0.80;
+    Make($"TILED{v}", new V(0, 0, -14), new V(64, 64, 2), p => Math.Max(Box(p, new V(32, 32, -7), new V(32, 32, 7), 0.5), p.Z + Math.Max(0, 1.3 - Edge(p)) * 0.9 + (Chip(p) ? 1.2 : 0) + Hash((int)Math.Floor(p.X / 32), (int)Math.Floor(p.Y / 32), seed) * 0.6) * 0.8,
+        (p, n) => Chip(p) || Edge(p) < 1.1 ? new C(0.46, 0.42, 0.38) : (((int)Math.Floor(p.X / 32) + (int)Math.Floor(p.Y / 32)) & 1) == 0 ? new C(0.88, 0.84, 0.74) * (0.9 + Fbm(p, 0.1) * 0.2) : new C(0.28, 0.42, 0.50) * (0.85 + Fbm(p, 0.1) * 0.35));
+}
+Make("RAFT", new V(0, 0, 0), new V(64, 64, 18), p =>
+{
+    var d = 1e9; for (var i = 0; i < 5; i++) d = Math.Min(d, Math.Max(new V(0, p.Y - 7 - i * 12.5, p.Z - 7.5).Length - 6.6 + Noise(p.X * 0.12, i * 9, 1) * 0.8, Math.Abs(p.X - 32) - 31 + Hash(i, 2, 2) * 5));
+    foreach (var x in new[] { 13.0, 51.0 }) d = Math.Min(d, Box(p, new V(x, 32, 15.4), new V(4.6, 31, 2.2), 0.8)); return d;
+}, (p, n) => p.Z > 13.4 && (Math.Abs(p.X - 13) < 5 || Math.Abs(p.X - 51) < 5) ? Wood(p, p.Y, p.X, 0.7) : n.X > 0.7 ? new C(0.78, 0.60, 0.38) * (0.8 + 0.2 * Math.Sin(new V(0, (p.Y - 7) % 12.5, p.Z - 7.5).Length * 2.6)) : Wood(p, p.X, p.Y + p.Z, Hash((int)Math.Floor((p.Y + 0.7) / 12.5), 7, 7) * 0.8), p => Noise(p.X * 0.25, p.Y * 1.0, p.Z * 1.0) * 1.3);
+Make("BARREL", new V(4, 4, 0), new V(60, 60, 53), p =>
+{
+    var r = Math.Sqrt((p.X - 32) * (p.X - 32) + (p.Y - 32) * (p.Y - 32)); var bulge = 25 - Math.Pow((p.Z - 26) / 26, 2) * 5; var a = Math.Atan2(p.Y - 32, p.X - 32) * 14 / Math.PI;
+    var d = Math.Max(r - bulge + Math.Max(0, 0.10 - Math.Abs(a - Math.Round(a))) * 7, Math.Abs(p.Z - 26) - 26); d = Math.Max(d, -Math.Max(r - 17.5, 49.4 - p.Z));
+    foreach (var z in new[] { 9.0, 43.0 }) d = Math.Min(d, Math.Max(Math.Abs(r - bulge) - 1.1, Math.Abs(p.Z - z) - 2.6)); return d * 0.8;
+}, (p, n) => Math.Abs(p.Z - 9) < 2.7 || Math.Abs(p.Z - 43) < 2.7 ? new C(0.36, 0.35, 0.38) : Wood(p, p.Z, Math.Atan2(p.Y - 32, p.X - 32) * 22, Hash((int)Math.Floor(Math.Atan2(p.Y - 32, p.X - 32) * 14 / Math.PI + 0.5), 5, 1)) * 1.05);
+Make("TABLE", new V(0, 0, 0), new V(128, 64, 62), p =>
+{
+    var d = Box(p, new V(64, 32, 44.5), new V(63, 31, 3.5), 1); foreach (var x in new[] { 9.0, 119.0 }) foreach (var y in new[] { 9.0, 55.0 }) d = Math.Min(d, Box(p, new V(x, y, 21), new V(5, 5, 21), 1.2));
+    d = Math.Min(d, Box(p, new V(64, 32, 38), new V(54, 24, 3), 1)); d = Math.Min(d, Cylinder(p, new V(92, 18, 49.4), 11, 1.4, 1)); d = Math.Min(d, Smooth(Ball(p, new V(90, 18, 53), 6.5), Ball(p, new V(96, 19, 53), 5.8), 2));   // a plate, a loaf on it
+    d = Math.Min(d, Math.Max(Cylinder(p, new V(112, 14, 53), 5, 5, 1), -Cylinder(p, new V(112, 14, 57), 3.6, 6, 0.5))); return d;                                                  // a mug
+}, (p, n) => p.Z > 50.4 && p.X > 104 ? new C(0.50, 0.58, 0.62) : p.Z > 50.6 && p.X > 78 ? new C(0.86, 0.60, 0.30) * (0.85 + Fbm(p, 0.4) * 0.4) : p.Z > 48.2 && p.X > 78 ? new C(0.85, 0.86, 0.84) : Wood(p, p.X, p.Y + p.Z * 0.3, Hash((int)Math.Floor(p.Y / 10.7), 3, 9)) * (Math.Abs(p.Y / 10.7 - Math.Round(p.Y / 10.7)) < 0.06 && n.Z > 0.7 ? 0.5 : 1.12));
+Make("POT", new V(8, 8, 0), new V(56, 56, 44), p =>
+{
+    var c = new V(32, 32, 0); var d = Math.Max(Ball(p, new V(32, 32, 22), 21), p.Z - 37); d = Math.Max(d, -Ball(p, new V(32, 32, 26), 18)); d = Math.Min(d, new V(Math.Sqrt((p.X - 32) * (p.X - 32) + (p.Y - 32) * (p.Y - 32)) - 16.5, p.Z - 37, 0).Length - 2.4);
+    for (var k = 0; k < 3; k++) { var a = k * 2.094 + 0.4; d = Math.Min(d, Capsule(p, new V(32 + Math.Cos(a) * 13, 32 + Math.Sin(a) * 13, 1.5), new V(32 + Math.Cos(a) * 11, 32 + Math.Sin(a) * 11, 9), 2.4)); } return d;
+}, (p, n) => new C(0.30, 0.30, 0.34) * (0.8 + Fbm(p, 0.2) * 0.6), p => Noise(p.X * 0.4, p.Y * 0.4, p.Z * 0.4) * 1.2);
+
 // A window's opening, by how far from its edge
+// … and a shelf: a jug, a bowl and a jar on it, two pans hanging under it
+static double Shelf(V p)
+{
+    var d = Box(p, new V(32, 7, 88), new V(26, 6.5, 2), 0.6); d = Math.Min(d, Math.Min(Cylinder(p, new V(17, 7, 98), 4.6 - (p.Z - 98) * 0.12, 8, 1.2), Math.Max(Ball(p, new V(33, 7, 97), 6.6), p.Z - 98)));
+    d = Math.Min(d, Cylinder(p, new V(48, 7, 96), 4.8, 6, 1)); d = Math.Min(d, Ball(p, new V(48, 7, 103), 2.6));
+    foreach (var (x, r) in new[] { (21.0, 8.5), (44.0, 6.8) }) { var c = new V(x, 4.5, 62); var disc = Math.Max(new V(p.X - x, 0, p.Z - 62).Length - r, Math.Abs(p.Y - 4.5) - 2.2); disc = Math.Max(disc, -Math.Max(new V(p.X - x, 0, p.Z - 62).Length - r + 1.6, 4.8 - p.Y)); d = Math.Min(d, Math.Min(disc, Capsule(p, new V(x, 4.5, 62 + r), new V(x, 4.5, 85), 1.2))); }
+    return d * 0.9;
+}
 static double Window(V p) => Math.Min(Math.Max(Math.Abs(p.X - 32) - 14, Math.Max(55 - p.Z, p.Z - 94)), new V(p.X - 32, 0, p.Z - 94).Length - 14);
 // The walls: inside faces along y = 0 (seen from the left below) and along x = 0, 144 high; the same, turned
 const double wallH = 144;
 foreach (var (turn, side) in new[] { (false, "R"), (true, "L") })
 {
     V T(V p) => turn ? new V(p.Y, p.X, p.Z) : p;            // (made along x)
-    for (var v = 0; v < 5; v++)
+    for (var v = 0; v < 6; v++)
     {
-        var kind = v;                                       // 0–2 bricks, 3 a window, 4 a banner
-        V lo = T(new V(0, -16, 0)), hi = T(new V(64, 6, wallH));
+        var kind = v;                                       // 0–2 bricks, 3 a window, 4 a banner, 5 a kitchen's shelf
+        V lo = T(new V(0, -16, 0)), hi = T(new V(64, kind == 5 ? 14 : 6, wallH));
         Make($"WALL{side}{v}", new V(lo.X, lo.Y, 0), new V(hi.X, hi.Y, wallH), q =>
         {
             var p = T(q); var (o, _) = Bricks(p.X, p.Z, kind + (turn ? 5 : 0));
@@ -171,12 +212,14 @@ foreach (var (turn, side) in new[] { (false, "R"), (true, "L") })
             }
             if (kind == 4) d = Math.Min(d, Math.Max(Math.Max(Math.Abs(p.X - 32) - 17, Math.Abs(p.Y - 3.4 - Math.Sin(p.X * 0.45) * 1.0) - 0.8), Math.Max(p.Z - 112, 42 + Math.Abs(p.X - 32) * 0.7 - p.Z)) * 0.7);
             if (kind == 4) d = Math.Min(d, Capsule(p, new V(12, 4, 113), new V(52, 4, 113), 1.7));
+            if (kind == 5) d = Math.Min(d, Shelf(p));
             return d;
         }, (q, n) =>
         {
             var p = T(q); var (o, id) = Bricks(p.X, p.Z, kind + (turn ? 5 : 0));
             if (kind == 3 && p.Y < -4.2 && Window(p) < 0.5) return new C(0.30, 0.42, 0.72); if (kind == 3 && Window(p) < -0.6) return new C(0.30, 0.26, 0.26);                                   // the night sky
             if (kind == 4 && p.Y > 1.8 && Math.Abs(p.X - 32) < 17.6 && p.Z < 112.5) { var r = new V(p.X - 32, 0, p.Z - 82).Length; var sign = Math.Abs(r - 9) < 1.8 || Math.Abs(p.X - 32) < 1.4 && p.Z > 66 && p.Z < 100 || Math.Abs(p.X - 32) > 14.4; return (sign ? new C(0.92, 0.74, 0.36) : new C(0.66, 0.16, 0.18)) * (0.8 + Noise(p.X * 0.8, p.Z * 0.8, 2) * 0.3); }
+            if (kind == 5 && p.Y > 2.4 && Shelf(p) < 0.7) return p.Z > 90.4 ? p.X < 26 ? new C(0.30, 0.44, 0.58) : p.X < 42 ? new C(0.78, 0.42, 0.26) : new C(0.82, 0.78, 0.66) : p.Z > 85 ? Wood(p, p.X, p.Y, 0.6) : p.Z > 79 ? new C(0.35, 0.33, 0.34) : p.X < 32 ? new C(0.80, 0.46, 0.26) : new C(0.44, 0.44, 0.48);
             if (kind == 4 && p.Y > 2 && Math.Abs(p.Z - 113) < 2.4) return new C(0.5, 0.42, 0.3);
             var c = Stone(p + new V(id * 5, 0, 0), id % 9, Mix(stoneGrey, stoneWarm, Hash(id, 9, 1))) * (0.82 + Hash(id, 5, 2) * 0.3); return o < -2.2 ? c * 0.62 : c;
         }, q => Rough(q) * 0.9);
@@ -368,6 +411,9 @@ var soft = new byte[64 * 64]; for (var j = 0; j < 64; j++) for (var i = 0; i < 6
 File.WriteAllBytes(Path.Combine(output, "glow.bin"), soft);
 using (var f = File.Create(Path.Combine(output, "normals.bin"))) foreach (var n in dirs) { W16(f, (int)Math.Round(n.X * 16384)); W16(f, (int)Math.Round(n.Y * 16384)); W16(f, (int)Math.Round(n.Z * 16384)); W16(f, (int)Math.Round((n.X * right.Z + n.Y * down.Z + n.Z * near.Z) * 16384)); }
 inc.Append($"NORMALS         equ     {Normals}\nWICK_POSES      equ     {Poses}\n"); foreach (var p in pieces.Where(p => !p.Own)) inc.Append($"P_{p.Name,-14}equ     {p.Offset}\n");
+// The waves on the water, 128 × 128 for a room: which of the 12 moments of a crest each place is at
+var waves = new byte[128 * 128]; for (var j = 0; j < 128; j++) for (var i = 0; i < 128; i++) { double x = i * 4, y = j * 4, bend = Noise(x * 0.021, y * 0.021, 2) * 2.6 + Noise(x * 0.05 + 7, y * 0.05, 5) * 0.9, f = bend + (x * 0.6 + y) * 0.0042; waves[j * 128 + i] = (byte)((int)((f - Math.Floor(f)) * 12 + (bayer[(j & 3) * 4 + (i & 3)] + 0.5) / 16 - 0.5 + 12) % 12); }
+File.WriteAllBytes(Path.Combine(output, "waves.bin"), waves);
 inc.Append("; Which cubes a letter fills: a byte a layer, along x from the highest bit\n").Append(letterCubes);
 foreach (var (label, start) in new[] { ("wick_poses", "WICK"), ("flames", "FLAME"), ("fires_pieces", "FIRE"), ("drop", "DROP"), ("rings", "RING"), ("panes", "PANE"), ("shades", "SHADE") }) { inc.Append($"{label}:\n"); foreach (var p in pieces.Where(p => p.Own && p.Name.StartsWith(start))) inc.Append($"        dc.l    {p.Offset}\n"); } File.WriteAllText(Path.Combine(output, "assets.i"), inc.ToString());
 Console.WriteLine($"{pieces.Count} pieces, {data.Length / 1e6:0.00} MB");

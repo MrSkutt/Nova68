@@ -45,10 +45,11 @@ public class WickTests
         Assert.Equal(Hall, w.Word("room"));
         w.To(224, 160); w.To(224, 224); w.To(-20, 224);                                                                    // … and up he goes
         Assert.Equal(1, w.Word("on_stairs"));
-        for (var i = 0; i < 900 && w.Word("stairs_end") == 0; i++) w.Frames(1);
-        Assert.Equal(128, w.Place("wick_z"));
-        w.Press(0x2C); w.Frames(60);
-        Assert.Equal((1, 0, 0), (w.Word("on_title"), w.Word("on_stairs"), w.Word("awake")));
+        var top = 0.0;
+        for (var i = 0; i < 900 && w.Word("on_stairs") != 0; i++) { w.Frames(1); top = Math.Max(top, w.Place("wick_z")); }
+        w.Frames(60);
+        Assert.InRange(top, 128, 220);
+        Assert.Equal((1, 1, 0, 0), (w.Word("floor"), w.Word("room"), w.Burning, w.Word("awake")));                          // the next floor
         Assert.True(w.Late <= 8, $"{w.Late} frames late");                                                                 // (one or so as he goes through a door)
     }
 
@@ -102,6 +103,45 @@ public class WickTests
         for (var i = 0; i < 900 && w.Word("on_stairs") != 0; i++) w.Frames(1);
         w.Frames(60);
         Assert.Equal((1, Hall, 0, 0, 0, 0), (w.Word("floor"), w.Word("room"), w.Burning, w.Word("awake"), w.Word("gate_open"), w.Word("dawn")));
+    }
+
+    [Fact]
+    public void On_the_second_floor_rafts_carry_him_water_costs_him_and_a_tide_lifts_what_floats()
+    {
+        const int Kitchen = 1, Cistern = 4;
+        using var w = new Keep(play: false);
+        w.SetByte("opts", 1);                                   // (START AT: the second floor)
+        w.Press(0x2C); w.Frames(100);
+        Assert.Equal((1, Kitchen, 32.0), (w.Word("floor"), w.Word("room"), w.Place("wick_z")));
+
+        w.Jump(100, 224);                                       // onto the raft, and it carries him to the table
+        Assert.True(w.Place("wick_z") > 32);
+        var from = w.Place("wick_x");
+        for (var i = 0; i < 600 && w.Raft < 262; i++) w.Frames(1);
+        Assert.InRange(w.Place("wick_x") - from, 150, 230);
+        w.To(300, 247, 30); w.Jump(320, 345); w.To(373, 352); w.Frames(90);
+        Assert.Equal(1, w.Burning);
+        Assert.Equal(48, w.Place("wick_z"));
+
+        w.To(320, 335); w.Jump(320, 420);                       // into the water: it takes much of his flame, and he leaps out
+        for (var i = 0; i < 60 && w.Word("flame") == 256; i++) w.Frames(1);
+        Assert.Equal(256 - 150, w.Word("flame"));
+        var top = 0.0;
+        for (var i = 0; i < 30; i++) { w.Frames(1); top = Math.Max(top, w.Place("wick_z")); }
+        Assert.InRange(top, 60, 100);
+        for (var i = 0; i < 100 && w.Word("out") == 0; i++) w.Frames(1);
+        w.Frames(200);                                          // out: he wakes on the table, by the fire
+        Assert.Equal((0, Kitchen, 48.0), (w.Word("out"), w.Word("room"), w.Place("wick_z")));
+
+        w.Set("wick_x", 480 << 8); w.Set("wick_y", 30 << 8); w.Set("wick_z", 96 << 8);
+        w.SetWord("go_to", Cistern); w.Frames(90);
+        Assert.Equal(96, w.Place("wick_z"));
+        double low = 999, high = -999; int down = 999, up = 0;
+        for (var i = 0; i < 1300; i++) { w.Frames(1); low = Math.Min(low, w.Place("water")); high = Math.Max(high, w.Place("water")); down = Math.Min(down, w.RaftTop); up = Math.Max(up, w.RaftTop); }
+        Assert.Equal((-8.0, 84.0), (low, high));
+        Assert.Equal(18, down);
+        Assert.InRange(up, 95, 98);
+        Assert.Equal((96.0, 256), (w.Place("wick_z"), w.Word("flame")));     // (he stands above it all)
     }
 
     [Fact]
@@ -186,6 +226,9 @@ public class WickTests
         public void Set(string name, int value, int offset = 0) => _m.Bus.Write32(At(name, offset), (uint)value);
         public void SetWord(string name, int value, int offset = 0) => _m.Bus.Write16(At(name, offset), (ushort)value);
         public int Burning => System.Numerics.BitOperations.PopCount(_m.Bus.Read32(At("burning")));
+        public void SetByte(string name, int value) => _m.Bus.Write8(At(name), (byte)value);
+        public int Raft => (short)_m.Bus.Read16(_m.Bus.Read32(At("rafts")));
+        public int RaftTop => (short)_m.Bus.Read16(_m.Bus.Read32(At("rafts")) + 10);
         public int LiftTop => _m.Bus.Read16(_m.Bus.Read32(At("lift_box")) + 10);
 
         public void Frames(int n)
