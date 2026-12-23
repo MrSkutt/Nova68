@@ -38,6 +38,8 @@ public static partial class Program
     private static Dictionary<string, (long Size, DateTime Time)>? s_kept;              // the drive as last kept
     private static int s_changesSeen;                                                   // the machine's Host.Changes
     private static long s_frames;
+    private static long s_shown = -1;                                // the picture on the page (Machine.Pictures) …
+    private static int s_same;                                       // … and the frames since that had the same
     private static long s_keepAt;                                                       // the frame to keep it at; 0: nothing to keep
 
     public static void Main() { }
@@ -191,6 +193,7 @@ public static partial class Program
         s_machine = new Machine(s_sampleRate);
         s_rewind = new Rewind(s_machine, budget: 96L << 20);
         s_crtVersion = -1;
+        s_shown = -1;
         s_changesSeen = 0;
         s_machine.LoadRom(SystemRom.Load());
         s_machine.Host.Builder = (source, program) => ProgramBuilder.Build(source, program, [Sdk]);   // NovaOS builds Basic programs
@@ -398,7 +401,7 @@ public static partial class Program
             Crt(m.Video.CrtMode, m.Video.CrtPercent);
             Frame(m.Video.FrameMode);
         }
-        Present(m);
+        if (m.Pictures != s_shown || ++s_same >= 30) Present(m);     // (the same again: shown twice a second only)
         NoteChanges(m);
         // A program wants to connect somewhere not yet allowed: the page asks (the machine goes on)
         if (s_asking is null && s_links?.NextQuestion() is { } question)
@@ -573,6 +576,8 @@ public static partial class Program
     /// <summary>The picture as RGBA bytes, for the canvas.</summary>
     private static void Present(Machine m)
     {
+        s_shown = m.Pictures;
+        s_same = 0;
         int w = m.Video.ScreenWidth, h = m.Video.ScreenHeight;
         if (s_rgba.Length != w * h * 4) s_rgba = new byte[w * h * 4];
         var screen = m.Screen;

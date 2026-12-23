@@ -87,6 +87,9 @@ public sealed unsafe class MachineWindow : IDisposable
         SDL_Event e;
         while (SDL_PollEvent(&e))
         {
+            // (the display's and the window's events, and the renderer's: what it shows may be gone)
+            if ((uint)e.type is >= 0x150 and < 0x300) _exposed = true;
+            if ((uint)e.type is >= 0x2000 and < 0x2100) _exposed = _lost = true;
             switch ((SDL_EventType)e.type)
             {
                 case SDL_EventType.SDL_EVENT_QUIT:
@@ -305,9 +308,36 @@ public sealed unsafe class MachineWindow : IDisposable
        + (_recordingText is { } rec ? $" – {rec}" : "")
        + (_notice is { } notice ? $" – {notice}" : ""));
 
-    /// <summary>Shows a picture in ARGB8888 (line length = width).</summary>
-    public void Present(uint[] pixels, int width, int height)
+    // What was shown last, and how: shown again when either changes
+    private bool _exposed = true;                       // something was done to the window since
+    private double _presentedAt;
+    private (CrtFilter.Look?, MonitorFrame?, Scaling, bool, bool) _presentedAs;
+    private (CrtFilter.Look?, MonitorFrame?, Scaling, bool, bool) ShownAs => (Crt, Frame, Scale, _fullscreen, _recording);
+
+    /// <summary>
+    /// Whether the window is to be drawn anew though the machine's picture is the last one again: it was sized,
+    /// moved or uncovered, its tube or monitor is another, a screenshot's flash or a recording's dot is on it;
+    /// and twice a second anyhow, for what no one tells it of.
+    /// </summary>
+    public bool Stale
     {
+        get
+        {
+            var now = _clock.Elapsed.TotalSeconds;
+            return _exposed || _recording || now - _presentedAt >= 0.5 || _flashAt >= 0 && _presentedAt - _flashAt < 0.35 || _presentedAs != ShownAs;
+        }
+    }
+
+    private bool _lost = true;                          // the texture may not have the picture any more
+    private CrtFilter.Look? _textureLook;
+
+    /// <summary>Shows a picture in ARGB8888 (line length = width); <paramref name="same"/>: the one shown last, so
+    /// that it need not go through the tube and to the graphics card again.</summary>
+    public void Present(uint[] pixels, int width, int height, bool same = false)
+    {
+        _exposed = false;
+        _presentedAt = _clock.Elapsed.TotalSeconds;
+        _presentedAs = ShownAs;
         _lastPixels = pixels;
         _lastWidth = width;
         _lastHeight = height;
@@ -323,18 +353,23 @@ public sealed unsafe class MachineWindow : IDisposable
         SDL_GetRenderOutputSize(_renderer, &ow, &oh);
         var frame = Frame;
         if (frame is not null) PrepareFrame(frame, ow, oh, width / (double)height);
-        if (Crt is { } look)
+        if (Crt is not null)
         {
             // The effect needs room: the picture is made about as large as the window (or the glass) shows it
             scale = CrtFilter.ScaleFor(height, frame is null ? oh : (int)_glass.h);
-            pixels = _crt.Apply(pixels, width, height, scale, look);
         }
+        same &= !_lost && _textureLook == Crt && width * scale == _texWidth && height * scale == _texHeight;
         if (width * scale != _texWidth || height * scale != _texHeight)
             CreateTexture(width * scale, height * scale, scale > 1 || frame is not null);
         _shownScale = scale;
-
-        fixed (uint* p = pixels)
-            SDL_UpdateTexture(_texture, null, (IntPtr)p, width * scale * sizeof(uint));
+        if (!same)
+        {
+            if (Crt is { } tube) pixels = _crt.Apply(pixels, width, height, scale, tube);
+            fixed (uint* p = pixels)
+                SDL_UpdateTexture(_texture, null, (IntPtr)p, width * scale * sizeof(uint));
+            _lost = false;
+            _textureLook = Crt;
+        }
 
         SDL_SetRenderDrawColor(_renderer, 0, 0, 0, 255);
         SDL_RenderClear(_renderer);

@@ -19,6 +19,7 @@
 - NovaOS's To Do keeps every line of its list as it is but the one changed, however long, with the spaces and empty lines: lines were cut at 240 bytes, and those after the 400th were gone, as soon as anything was ticked. The Calendar keeps long and many events too (57 bytes and 256 before). A list or a calendar too long to be read whole is shown and never written over, and one that could not be saved is said to be so.
 - NovaOS's editor, Paint, Fonts, form designer, terminal and Term look at what `ROM_CLOSE` answers: on a full disk they said "Saved".
 - NovaOS: a file far down among folders with long names no longer writes past the room for its path, and opens in its app with its whole path; a folder too far down for a window (over 127 bytes) is not opened, with a beep, instead of another being shown. A picture on the desktop that is very long and narrow is tiled instead of dividing by nothing. The editor's cursor blinks as it should after nine hours too, and Find takes emoji.
+- The machine rests when nothing happens on its screen: a picture that would be the last one again is not drawn, nor sent through the picture tube or to the graphics card. The video chip notes what each picture was made from (its registers and the memory it read) and compares it byte for byte, so nothing looks different. NovaOS at rest took 3.3 of a Mac's processor cores with the picture tube on in a 2560 × 1440 window; now it takes 0.17. The web version does the same.
 - The blitter's copies make no garbage (up to 25 MB a second in Dark Corners).
 
 ## 0.12.0 (preview)

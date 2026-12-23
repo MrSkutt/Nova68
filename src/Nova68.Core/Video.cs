@@ -230,11 +230,56 @@ public sealed class Video : IDevice
         return ram[s.Image + iv * s.W + iu];
     }
 
+    private readonly StillPicture _still = new();       // (not in a saved state: StateFields leaves it out)
+
+    /// <summary>What the last picture was drawn from (<see cref="RenderIfChanged"/>).</summary>
+    public StillPicture Still => _still;
+
+    /// <summary>
+    /// Draws the picture (<see cref="Render"/>) unless it would be the one drawn last again, which
+    /// <paramref name="output"/> then still has. → whether it was drawn.
+    /// </summary>
+    public bool RenderIfChanged(byte[] ram, uint[] output)
+    {
+        var quiet = ColoursQuiet();
+        if (quiet && _still.Same(ram, _regs))
+        {
+            _beamWrites.Clear();
+            return false;
+        }
+        _still.Begin();
+        Draw(ram, output);
+        _still.End(ram, _regs, quiet);
+        return true;
+    }
+
+    // Whether the CPU's colour writes in the frame (if any) changed nothing: each the colour that was there. (With a
+    // line list, which may have changed it on the way down, they do.)
+    private bool ColoursQuiet()
+    {
+        if (_beamWrites.Count == 0) return true;
+        if ((BigEndianMemory.Read(_regs, (int)Control, 2) & ControlCopperOn) != 0) return false;
+        foreach (var (_, _, offset, value, size) in _beamWrites)
+        {
+            // (the backdrop's four bytes, then the palette's)
+            var at = offset >= Palette ? (int)(offset - Palette) + 4 : (int)(offset - Backdrop);
+            if (at + size > (offset >= Palette ? _startColours.Length : 4)) return false;
+            if (BigEndianMemory.Read(_startColours, at, size) != (size == 4 ? value : value & (1u << size * 8) - 1)) return false;
+        }
+        return true;
+    }
+
     /// <summary>
     /// Draws the current picture as ARGB8888 to <paramref name="output"/>
     /// (at least <see cref="ScreenWidth"/> × <see cref="ScreenHeight"/> pixels, line length = width).
     /// </summary>
     public void Render(byte[] ram, Span<uint> output)
+    {
+        _still.Forget();                                // (it may not be the machine's own picture)
+        Draw(ram, output);
+    }
+
+    private void Draw(byte[] ram, Span<uint> output)
     {
         var (w, h, _) = Modes[CurrentMode];
         _regs.CopyTo(_work, 0);
@@ -252,6 +297,7 @@ public sealed class Video : IDevice
 
         var copper = (U16(Control) & ControlCopperOn) != 0 ? U32(Copper) : 0;
         var entries = copper != 0 ? 0 : CopperMaxEntries;
+        var list = copper;
 
         var midLine = new List<(int X, bool Copper, uint Reg, uint Value, int Size)>();
         for (var y = 0; y < h; y++)
@@ -317,6 +363,8 @@ public sealed class Video : IDevice
             if (from < w) DrawLine(ram, row, w, h, y, from, w);
         }
 
+        if (_still.Noting && list != 0) _still.Read(list, copper + 8L - list);     // (the entry it stopped at too)
+
         // The next frame starts with the colours as they are now
         _regs.AsSpan((int)Backdrop, 4).CopyTo(_startColours);
         _regs.AsSpan((int)Palette, 1024).CopyTo(_startColours.AsSpan(4));
@@ -335,7 +383,9 @@ public sealed class Video : IDevice
         for (var n = 0; n < Sprites; n++)
         {
             ref var sp = ref _sprites[n];
-            if (sp.On && y >= sp.Y0 && y <= sp.Y1) _lineSprites[_lineSpriteCount++] = n;
+            if (!sp.On || y < sp.Y0 || y > sp.Y1) continue;
+            _lineSprites[_lineSpriteCount++] = n;
+            if (_still.Noting) _still.Read(sp.Image, sp.W * sp.H);
         }
     }
 
@@ -397,6 +447,7 @@ public sealed class Video : IDevice
         // screen's width and the modulo after it, and the line starts the scroll further on
         var address = U32(Bitmap) + y * (w * bpp + modulo) + scroll * bpp;
         if (address < 0 || address + w * bpp > ram.Length) return;
+        if (_still.Noting) _still.Read(address, w * bpp);
 
         var src = ram.AsSpan((int)address, w * bpp);
         switch (bpp)
@@ -444,6 +495,7 @@ public sealed class Video : IDevice
             var line = (own != 0 ? own : U32(Bitmap) + p * step) + y * rowBytes;
             var planeScroll = scroll + (int)U32(PlaneScroll + (uint)p * 4);
             var bit = (byte)(1 << p);
+            if (_still.Noting) _still.Read(line + (_x0 + planeScroll >> 3), (_x1 - 1 + planeScroll >> 3) - (_x0 + planeScroll >> 3) + 1);
             for (var x = _x0; x < _x1; x++)
             {
                 var sx = x + planeScroll;
@@ -476,12 +528,19 @@ public sealed class Video : IDevice
         var rowAddr = map + (my >> shift) * mapW * 2;
         var ty = my & (size - 1);
         var tileBytes = size * size;
+        if (_still.Noting) _still.Read(rowAddr, mapW * 2);
+        var noted = -1L;
 
         for (var x = _x0; x < _x1; x++)
         {
             var mx = Mod(x + scrollX, pixW);
             var at = rowAddr + (mx >> shift) * 2;
             var entry = ram[at] << 8 | ram[at + 1];
+            if (_still.Noting && at != noted)
+            {
+                noted = at;
+                _still.Read(tiles + (long)(entry & 0xFFF) * tileBytes, tileBytes);
+            }
             var tx = mx & (size - 1);
             var py = ty;
             if ((entry & MapFlipX) != 0) tx = size - 1 - tx;

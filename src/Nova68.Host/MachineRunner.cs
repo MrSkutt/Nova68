@@ -98,6 +98,8 @@ public static class MachineRunner
         var rewind = new Rewind(machine);                       // a point every few frames, for F8
         var rewound = false;                                    // F8 was held: on from where it went back to
         long rewindTick = 0;
+        long shown = -1;                                        // the picture in the window (Machine.Pictures) …
+        var still = false;                                      // … and the frame after it had the same
         if (debugger is not null) debugger.Rewind = rewind;     // (and for the debugger's Step Back)
 
         // F5, or the editor's debugger: the state kept, and in a file for the next time
@@ -291,10 +293,16 @@ public static class MachineRunner
                 continue;
             }
 
+            // The same picture again is not shown again: nothing for the computer to do, until the next frame
             if (ran)
-                window.Present(machine.Screen, machine.Video.ScreenWidth, machine.Video.ScreenHeight);
+            {
+                still = machine.Pictures == shown && !window.Stale;
+                if (still) continue;
+                window.Present(machine.Screen, machine.Video.ScreenWidth, machine.Video.ScreenHeight, same: machine.Pictures == shown);
+                shown = machine.Pictures;
+            }
             else
-                Thread.Sleep(1);
+                Thread.Sleep(still ? 4 : 1);
         }
 
         // What is being recorded or saved is finished first, out of sight

@@ -143,6 +143,7 @@ public sealed partial class Machine
         }
         if (body.ReadInt32() != EndMark) throw new InvalidDataException("The state does not end where it should.");
         Video.Render(Bus.Ram, Screen);                           // the picture as it was
+        Pictures++;
     }
 
     /// <summary>
@@ -203,6 +204,7 @@ public sealed partial class Machine
         Host.LoadFiles(r);
         if (r.ReadInt32() != EndMark) throw new InvalidDataException("The kept point does not end where it should.");
         Video.Render(Bus.Ram, Screen);
+        Pictures++;
     }
 
     // The chips whose state is saved field by field (the input is not: the keys held now count)
@@ -245,7 +247,7 @@ internal static class StateFields
         while (t.IsArray) t = t.GetElementType()!;
         return typeof(Delegate).IsAssignableFrom(t) || t.IsInterface || t == typeof(FileStream)
             || t.Namespace?.StartsWith("System.Threading", StringComparison.Ordinal) == true   // (tasks, their cancelling, locks)
-            || t == typeof(object) || t == typeof(HostSounds) || t == typeof(RamPages);
+            || t == typeof(object) || t == typeof(HostSounds) || t == typeof(RamPages) || t == typeof(StillPicture);
     }
 
     // How deep a state's objects go, at most: deeper, it is a ring of objects (a type that should have been left out)

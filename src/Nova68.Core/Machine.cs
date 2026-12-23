@@ -38,6 +38,10 @@ public sealed partial class Machine : IDisposable
     /// <summary>The last picture drawn, ARGB8888, line length = <see cref="Video.ScreenWidth"/>.</summary>
     public uint[] Screen { get; } = new uint[Video.MaxWidth * Video.MaxHeight];
 
+    /// <summary>The pictures drawn so far: a frame whose picture is the last one again draws none, and
+    /// <see cref="Screen"/> is as it was (so there is nothing new to show).</summary>
+    public long Pictures { get; private set; }
+
     public long Frame => System.Frame;
 
     /// <param name="audioRate">The audio sample rate. 48 kHz; 44.1 kHz is used to compare with AMOS Like Basic.</param>
@@ -231,7 +235,7 @@ public sealed partial class Machine : IDisposable
         _carry = Math.Max(0, _frameCycles - cpf);
         _cycleBase += cpf;
 
-        Video.Render(Bus.Ram, Screen);
+        if (Video.RenderIfChanged(Bus.Ram, Screen)) Pictures++;
         Audio.EndFrame();
         _sampleBase += spf;
         _frameCycles = 0; // between frames the sound stands at the start of the next frame
