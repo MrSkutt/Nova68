@@ -179,6 +179,21 @@ Make("POT", new V(8, 8, 0), new V(56, 56, 44), p =>
     for (var k = 0; k < 3; k++) { var a = k * 2.094 + 0.4; d = Math.Min(d, Capsule(p, new V(32 + Math.Cos(a) * 13, 32 + Math.Sin(a) * 13, 1.5), new V(32 + Math.Cos(a) * 11, 32 + Math.Sin(a) * 11, 9), 2.4)); } return d;
 }, (p, n) => new C(0.30, 0.30, 0.34) * (0.8 + Fbm(p, 0.2) * 0.6), p => Noise(p.X * 0.4, p.Y * 0.4, p.Z * 0.4) * 1.2);
 
+// ── The tower's top ── (a cell of its battlement along x, and along y; the beacon; the hatch he comes up through)
+foreach (var (turn, side) in new[] { (false, "X"), (true, "Y") })
+{
+    V T(V p) => turn ? new V(p.Y, p.X, p.Z) : p;
+    Make($"CRENEL{side}", new V(0, 0, 0), T(new V(64, 16, 48)), q => { var p = T(q); var (o, _) = Bricks(p.X, p.Z, 60); return Math.Min(Box(p, new V(32, 8, 9), new V(32, 8, 9), 1.6) - o * 0.12, Math.Min(Box(p, new V(32, 8, 24), new V(19, 8, 19), 1.6) - o * 0.10, Box(p, new V(32, 8, 44.5), new V(21, 8, 3), 1.4))); },
+        (q, n) => { var p = T(q); var (_, id) = Bricks(p.X, p.Z, 60); var c = Stone(p + new V(id * 5, 0, 0), id % 9, Mix(stoneGrey, stoneBlue, Hash(id, 9, 1))); return n.Z > 0.6 ? Mix(c, new C(0.90, 0.94, 1.0), Math.Clamp(Fbm(p + new V(turn ? 90 : 0, 0, 0), 0.11) * 3 - 0.75, 0, 0.92)) : c; }, Rough);       // (snow on it)
+}
+Make("PYRE", new V(0, 0, 0), new V(64, 64, 72), p =>
+{
+    var d = Box(p, new V(32, 32, 9), new V(31, 31, 9), 2.2); d = Math.Min(d, Box(p, new V(32, 32, 20), new V(25, 25, 3), 1.6));
+    for (var k = 0; k < 9; k++) { double a = k * Math.PI * 2 / 9 + Hash(k, 3, 3) * 0.3, r = 19 - (k % 3) * 2.0; d = Math.Min(d, Capsule(p, new V(32 + Math.Cos(a) * r, 32 + Math.Sin(a) * r, 23), new V(32 + Math.Cos(a + 0.5) * 5, 32 + Math.Sin(a + 0.5) * 5, 60 + Hash(k, 1, 3) * 8), 3.6 - Hash(k, 5, 3))); }
+    foreach (var z in new[] { 33.0, 46.0 }) d = Math.Min(d, new V(Math.Sqrt((p.X - 32) * (p.X - 32) + (p.Y - 32) * (p.Y - 32)) - (30.5 - z * 0.33), p.Z - z, 0).Length - 1.5); return d;
+}, (p, n) => p.Z < 23.5 ? Stone(p, 4, stoneGrey) : Math.Abs(p.Z - 33) < 1.8 || Math.Abs(p.Z - 46) < 1.8 ? new C(0.36, 0.34, 0.36) : Wood(p, p.Z, Math.Atan2(p.Y - 32, p.X - 32) * 14, 0.5) * 1.1);
+Make("HATCH", new V(0, 0, 0), new V(64, 64, 3), p => Math.Min(Box(p, new V(32, 32, 0.4), new V(26, 26, 1.6), 0.6), new V(new V(p.X - 32, p.Y - 48, 0).Length - 4, p.Z - 2, 0).Length - 0.9), (p, n) => new V(p.X - 32, p.Y - 48, 0).Length < 5.4 && p.Z > 2.1 ? new C(0.6, 0.58, 0.6) : Math.Abs(p.X - 14) < 3 || Math.Abs(p.X - 50) < 3 ? new C(0.34, 0.33, 0.35) : Wood(p, p.X, p.Y, Hash((int)(p.Y / 8.6), 4, 4)) * (Math.Abs(p.Y / 8.6 - Math.Round(p.Y / 8.6)) < 0.08 ? 0.5 : 1.1));
+
 // ── The library and the attic ──
 C[] covers = [new(0.62, 0.17, 0.15), new(0.17, 0.30, 0.52), new(0.18, 0.40, 0.26), new(0.70, 0.52, 0.20), new(0.40, 0.22, 0.44), new(0.46, 0.30, 0.18), new(0.24, 0.40, 0.44)];
 // A shelf's face, u along it, v up: how far in what one sees there is, and which book (-1 the wood, -2 the dark behind)
@@ -453,12 +468,12 @@ for (var k = 0; k < 4; k++) for (var eyes = 0; eyes < 4; eyes++)
 
 // ── The flames ── (they shine by themselves: flat, towards you; Wick's and a brazier's, eight pictures of each. Wick's in
 // three sizes, and blown by a draught to the left on the screen, not at all, and to the right)
-void Flame(string name, int wick, int h, double wide, double z, int k, int lean = 0)
+void Flame(string name, int wick, int h, double wide, double z, int k, int lean = 0, int moments = 8)
 {
     var w = lean == 0 ? wick : wick + h / 2 * 2; var p = new Piece(name, -w / 2, (int)Math.Round(-z * 0.625) - h, w, h) { Own = true, Flat = true };
     for (var j = 0; j < h; j++) for (var i = 0; i < w; i++)
     {
-        double v = 1 - (j + 0.5) / h, t = k / 8.0 * Math.PI * 2, bend = (Math.Sin(t + v * 4.2) * 0.12 + Math.Sin(2 * t - v * 7) * 0.05) * v, u = (i + 0.5 - w / 2.0 - lean * Math.Pow(v, 1.3) * h * 0.62) * 2 / wick / wide - bend * 2;
+        double v = 1 - (j + 0.5) / h, t = k / (double)moments * Math.PI * 2, bend = (Math.Sin(t + v * 4.2) * 0.12 + Math.Sin(2 * t - v * 7) * 0.05) * v, u = (i + 0.5 - w / 2.0 - lean * Math.Pow(v, 1.3) * h * 0.62) * 2 / wick / wide - bend * 2;
         var tall = (lean == 0 ? 0.86 : 0.70) + 0.10 * Math.Sin(t) + 0.04 * Math.Sin(3 * t); var y = v / tall; if (y >= 1) continue;
         var edge = Math.Pow(Math.Sin(Math.PI * Math.Pow(y, 0.62)), 0.8) * (1 - y * 0.45); var hot = 1 - Math.Abs(u) / Math.Max(edge, 0.02); if (hot < 0.02) continue;
         var bayer4 = new[] { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 }[(j & 3) * 4 + (i & 3)] / 16.0; if (hot < 0.30 && hot / 0.30 < bayer4 * 0.9) continue;
@@ -470,6 +485,7 @@ void Flame(string name, int wick, int h, double wide, double z, int k, int lean 
 }
 foreach (var (w, h) in new[] { (14, 24), (11, 17), (8, 11) }) for (var lean = -1; lean < 2; lean++) for (var k = 0; k < 8; k++) Flame($"FLAME{h}_{lean}_{k}", w, h, 0.92, 47, k, lean);
 for (var k = 0; k < 8; k++) Flame($"FIRE{k}", 34, 40, 0.95, 44, k);
+for (var k = 0; k < 6; k++) Flame($"BLAZE{k}", 54, 84, 0.96, 40, k, 0, 6);         // (the beacon's)
 
 // ── The directions: the most needed ones ──
 var all = new List<V>(); var rnd = new Random(68); foreach (var p in pieces.Where(p => !p.Flat)) for (var i = 0; i < p.On.Length; i++) if (p.On[i] && rnd.Next(p.Own ? 12 : 3) == 0) all.Add(new V(p.Normal[i].Dot(right), p.Normal[i].Dot(down), p.Normal[i].Dot(near)));
@@ -508,8 +524,9 @@ inc.Append($"NORMALS         equ     {Normals}\nWICK_POSES      equ     {Poses}\
 var waves = new byte[128 * 128]; for (var j = 0; j < 128; j++) for (var i = 0; i < 128; i++) { double x = i * 4, y = j * 4, bend = Noise(x * 0.021, y * 0.021, 2) * 2.6 + Noise(x * 0.05 + 7, y * 0.05, 5) * 0.9, f = bend + (x * 0.6 + y) * 0.0042; waves[j * 128 + i] = (byte)((int)((f - Math.Floor(f)) * 12 + (bayer[(j & 3) * 4 + (i & 3)] + 0.5) / 16 - 0.5 + 12) % 12); }
 File.WriteAllBytes(Path.Combine(output, "waves.bin"), waves);
 inc.Append("; Which cubes a letter fills: a byte a layer, along x from the highest bit\n").Append(letterCubes);
-foreach (var (label, start) in new[] { ("wick_poses", "WICK"), ("flames", "FLAME"), ("fires_pieces", "FIRE"), ("drop", "DROP"), ("rings", "RING"), ("panes", "PANE"), ("shades", "SHADE"), ("bells", "BELL"), ("bats", "BAT") }) { inc.Append($"{label}:\n"); foreach (var p in pieces.Where(p => p.Own && p.Name.StartsWith(start))) inc.Append($"        dc.l    {p.Offset}\n"); } File.WriteAllText(Path.Combine(output, "assets.i"), inc.ToString());
+foreach (var (label, start) in new[] { ("wick_poses", "WICK"), ("flames", "FLAME"), ("fires_pieces", "FIRE"), ("drop", "DROP"), ("rings", "RING"), ("panes", "PANE"), ("shades", "SHADE"), ("bells", "BELL"), ("bats", "BAT"), ("blazes", "BLAZE") }) { inc.Append($"{label}:\n"); foreach (var p in pieces.Where(p => p.Own && p.Name.StartsWith(start))) inc.Append($"        dc.l    {p.Offset}\n"); }
 Console.WriteLine($"{pieces.Count} pieces, {data.Length / 1e6:0.00} MB");
+Landscape.Paint(output, inc, args.Length > 0 ? Path.ChangeExtension(args[0], ".far.png") : null); File.WriteAllText(Path.Combine(output, "assets.i"), inc.ToString());
 if (args.Length > 0) Preview.Draw(args[0], pieces, dirs);
 
 readonly record struct V(double X, double Y, double Z)
@@ -519,6 +536,78 @@ readonly record struct V(double X, double Y, double Z)
 }
 readonly record struct C(double R, double G, double B) { public static C operator *(C a, double s) => new(a.R * s, a.G * s, a.B * s); }
 sealed class Piece(string name, int x, int y, int w, int h) { public string Name = name; public int X = x, Y = y, W = w, H = h, Offset; public C[] Colour = new C[w * h]; public V[] Normal = new V[w * h], At = new V[w * h]; public bool[] On = new bool[w * h]; public int[] Index = new int[w * h]; public bool Own, Flat; }
+
+// What lies round the tower: the hills before sunrise, with other towers on them, and the tower's own sides going down.
+// A byte a pixel and its 256 colours (far.bin); the game lays the night over it
+static class Landscape
+{
+    const int W = 640, H = 360;
+    static double Hash(int x, int y) { unchecked { var h = (uint)(x * 374761393 + y * 668265263 + 1274126177); h = (h ^ h >> 13) * 1274126177; return ((h ^ h >> 16) & 0xFFFFFF) / 16777216.0; } }
+    static double Noise(double x, double y) { int ix = (int)Math.Floor(x), iy = (int)Math.Floor(y); double fx = x - ix, fy = y - iy; fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy); double a = Hash(ix, iy), b = Hash(ix + 1, iy), c = Hash(ix, iy + 1), d = Hash(ix + 1, iy + 1); return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy; }
+    static double Fbm(double x, double y) => Noise(x, y) * 0.5 + Noise(x * 2.1 + 9, y * 2.1) * 0.27 + Noise(x * 4.3, y * 4.3 + 5) * 0.15 + Noise(x * 8.7 + 3, y * 8.7) * 0.08;
+    static C Mix(C a, C b, double t) { t = Math.Clamp(t, 0, 1); return new(a.R + (b.R - a.R) * t, a.G + (b.G - a.G) * t, a.B + (b.B - a.B) * t); }
+    static double Step(double a, double b, double x) { var t = Math.Clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }
+    static readonly double[] Base = [128, 142, 160, 186, 218, 262, 318], High = [44, 46, 44, 40, 38, 40, 34], Often = [0.0125, 0.0105, 0.0088, 0.0075, 0.0064, 0.0055, 0.0050];
+    static double Ridge(int i, double x)
+    {
+        var n = 0.0; double f = Often[i], a = 0.62; for (var o = 0; o < 5; o++) { var v = Noise(x * f + i * 37.7 + o * 11, i * 5.3); n += a * (i < 3 ? 1 - Math.Abs(v * 2 - 1) * (o == 0 ? 0.9 : 1) : v); f *= 2.05; a *= 0.45; }
+        var y = Base[i] - High[i] * (n - 0.35); if (i >= 3) { var tree = 2.4 + i * 0.75; var u = x / tree; var k = (int)Math.Floor(u); y -= (1 - Math.Abs(u - k - 0.5) * 2) * tree * (0.7 + Hash(k, i) * 1.3) * Step(0.30, 0.55, Noise(x * 0.03, i * 9)); } return y;
+    }
+    // the towers that answer, near to far: where, on which ridge, how high
+    static readonly (int X, int Ridge, int High)[] Towers = [(566, 4, 21), (82, 4, 20), (616, 3, 15), (150, 3, 14), (34, 2, 11), (504, 2, 11), (212, 1, 8), (438, 1, 8), (590, 0, 6), (112, 0, 6), (348, 0, 5)];
+    public static void Paint(string output, StringBuilder inc, string? preview)
+    {
+        var picture = new C[W * H]; var sun = 404.0;
+        C[] far = [new(0.70, 0.56, 0.68), new(0.58, 0.48, 0.63), new(0.45, 0.41, 0.57), new(0.31, 0.33, 0.47), new(0.20, 0.25, 0.36), new(0.125, 0.18, 0.26), new(0.075, 0.115, 0.17)];
+        C mist = new(0.93, 0.72, 0.66);
+        for (var x = 0; x < W; x++)
+        {
+            var ridge = Enumerable.Range(0, 7).Select(i => Ridge(i, x + 0.5)).ToArray();
+            for (var y = 0; y < H; y++)
+            {
+                double near = Math.Exp(-Math.Pow((x - sun) / 210.0, 2)), v = y / 130.0; var c = v < 0.45 ? Mix(new C(0.17, 0.23, 0.47), new C(0.38, 0.38, 0.64), v / 0.45) : Mix(new C(0.38, 0.38, 0.64), Mix(new C(0.86, 0.60, 0.62), new C(1.0, 0.78, 0.50), near), (v - 0.45) / 0.55);
+                var cloud = Step(0.50, 0.68, Fbm(x * 0.0075 + 3, y * 0.045)) * Step(6, 40, y) * (1 - Step(104, 128, y)); c = Mix(c, Mix(new C(0.62, 0.48, 0.66), new C(1.0, 0.72, 0.60), near * 0.9 + v * 0.3), cloud * 0.62);
+                for (var i = 0; i < 7; i++)
+                {
+                    var d = y + 0.5 - ridge[i]; if (d < 0) continue; var slope = (Ridge(i, x + 3) - Ridge(i, x - 3)) / 6 * (x < sun ? -1 : 1); c = far[i]; var rough = Fbm(x * 0.05 + i * 9, y * 0.09 + i);
+                    if (i < 3) { var snow = Step(0.36, 0.62, rough + 0.34 - d / (26.0 - i * 5)); c = Mix(c * (0.90 + rough * 0.2), Mix(new C(0.94, 0.82, 0.88), new C(1.0, 0.86, 0.74), near), snow * (0.75 - i * 0.12)); }
+                    else c = c * (0.72 + rough * 0.55);
+                    c = Mix(c, Mix(mist, new C(1.0, 0.80, 0.58), near), (i < 3 ? 0.16 : 0.10) * Math.Clamp(slope * 1.4 + 0.35, 0, 1) * Math.Exp(-d / 5));                                          // the light along its edge
+                    c = Mix(c, Mix(mist, far[i], 0.35 + i * 0.05), Step(8 + i * 2, 62 + i * 6, d) * (0.62 - i * 0.075));                                                                          // mist in the valley
+                }
+                // a river, in the valley between the last hills
+                if (y > ridge[5] - 34 && y < ridge[5] && y > ridge[4] + 12) { var at = 468 + 46 * Math.Sin(y * 0.085) + (y - 220) * 0.9; var broad = 1.5 + (y - 216) * 0.10; if (Math.Abs(x - at) < broad) c = Mix(new C(0.93, 0.74, 0.68), c, Math.Abs(x - at) / broad * 0.4); }
+                picture[y * W + x] = c;
+            }
+        }
+        var lights = new StringBuilder("; The towers far away that answer, near to far: where their fires are, how large (sixteenths)\nfar_fires:\n");
+        foreach (var (tx, i, high) in Towers)
+        {
+            var foot = (int)Math.Round(Ridge(i, tx) + 2 + i * 0.5); var half = Math.Max(1, high / 6); for (var y = foot - high; y < foot; y++) for (var x = tx - half; x <= tx + half; x++)
+            {
+                if (y < foot - high + Math.Max(1, high / 8) && ((x - tx + half) & (high > 12 ? 2 : 1)) != 0) continue; if (y > Ridge(i, x) + 3 && i < 6 && y > Ridge(i + 1, x)) continue; picture[y * W + x] = Mix(far[i] * 0.62, far[i], x > tx == tx < sun ? 0.55 : 0.1); if (high > 10 && x == tx && y == foot - high * 2 / 3) picture[y * W + x] = far[i] * 0.35;
+            }
+            lights.Append($"            dc.w    {tx},{foot - high - 1},{Math.Max(4, high)}\n");
+        }
+        lights.Append("            dc.w    -1\n"); inc.Append(lights);
+        // the tower's own two sides, down out of the picture
+        for (var y = 200; y < H; y++) for (var x = 184; x < 456; x++)
+        {
+            bool left = x < 320; double top = left ? 224 + (x - 184) * 0.5 : 224 + (456 - x) * 0.5, d = y + 0.5 - top; if (d < 0) continue; double u = left ? x : 640 - x, course = d / 13.5; var row = (int)Math.Floor(course); double brick = (u + (row & 1) * 9) / 18; var id = (int)Math.Floor(brick); double fu = brick - id, fv = course - row;
+            var c = (left ? new C(0.34, 0.33, 0.44) : new C(0.52, 0.43, 0.46)) * (0.80 + Hash(id * 7 + (left ? 0 : 50), row) * 0.30 + Noise(x * 0.3, y * 0.3) * 0.12); if (fu < 0.07 || fv < 0.10) c *= 0.66; if (row == 1 || d < 5) c *= d < 5 ? 1.18 : 0.80;
+            var edge = Math.Min(x - 184, 456 - x); if (edge < 6) c *= 0.78 + edge * 0.035; if (Math.Abs(x - 320) < 1.2) c *= 1.2;
+            var slit = Math.Abs(u - 262) < 2.4 && row is 4 or 5 && fv is > 0.0 && Math.Abs(u - 262) < 2.4; if (slit) c = new C(0.10, 0.10, 0.16);
+            picture[y * W + x] = Mix(c, new C(0.36, 0.34, 0.46), Step(40, 150, d) * 0.65);
+        }
+        // 256 colours for it: those that lie closest, found over and over
+        var rnd = new Random(5); var some = Enumerable.Range(0, 24000).Select(_ => picture[rnd.Next(W * H)]).ToArray(); var pal = Enumerable.Range(0, 256).Select(k => some[k * 90]).ToArray(); int Near(C c) { var b = 0; var m = 9.0; for (var k = 0; k < 256; k++) { double r = pal[k].R - c.R, g = pal[k].G - c.G, l = pal[k].B - c.B, d = r * r * 0.8 + g * g * 1.2 + l * l * 0.7; if (d < m) (m, b) = (d, k); } return b; }
+        for (var round = 0; round < 14; round++) { var which = new int[some.Length]; Parallel.For(0, some.Length, k => which[k] = Near(some[k])); var sum = new (double R, double G, double B, int N)[256]; for (var k = 0; k < some.Length; k++) { var q = which[k]; sum[q] = (sum[q].R + some[k].R, sum[q].G + some[k].G, sum[q].B + some[k].B, sum[q].N + 1); } for (var k = 0; k < 256; k++) pal[k] = sum[k].N > 0 ? new C(sum[k].R / sum[k].N, sum[k].G / sum[k].N, sum[k].B / sum[k].N) : some[rnd.Next(some.Length)]; }
+        var bytes = new byte[512 + W * H]; for (var k = 0; k < 256; k++) { int Q(double v, int m) => Math.Clamp((int)Math.Round(v * m), 0, m); var w = Q(pal[k].R, 31) << 11 | Q(pal[k].G, 63) << 5 | Q(pal[k].B, 31); bytes[k * 2] = (byte)(w >> 8); bytes[k * 2 + 1] = (byte)w; }
+        int[] bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]; Parallel.For(0, H, y => { for (var x = 0; x < W; x++) { var j = ((bayer[(y & 3) * 4 + (x & 3)] + 0.5) / 16 - 0.5) * 0.030; var c = picture[y * W + x]; bytes[512 + y * W + x] = (byte)Near(new C(c.R + j, c.G + j, c.B + j)); } });
+        File.WriteAllBytes(Path.Combine(output, "far.bin"), bytes);
+        if (preview is null) return; var rgb = new byte[W * H * 3]; for (var o = 0; o < W * H; o++) { var c = pal[bytes[512 + o]]; rgb[o * 3] = (byte)(Math.Clamp(c.R, 0, 1) * 255); rgb[o * 3 + 1] = (byte)(Math.Clamp(c.G, 0, 1) * 255); rgb[o * 3 + 2] = (byte)(Math.Clamp(c.B, 0, 1) * 255); } Preview.Png(preview, W, H, rgb);
+    }
+}
 
 // What the game does, slowly: a room put together by depth, and lit
 static class Preview
@@ -552,7 +641,7 @@ static class Preview
         Png(path, W, H, rgb);
         for (var o = 0; o < W * H; o++) { var c = colour[o]; rgb[o * 3] = (byte)(Math.Min(1, c.R) * 255); rgb[o * 3 + 1] = (byte)(Math.Min(1, c.G) * 255); rgb[o * 3 + 2] = (byte)(Math.Min(1, c.B) * 255); } Png(Path.ChangeExtension(path, ".flat.png"), W, H, rgb);
     }
-    static void Png(string path, int w, int h, byte[] rgb)
+    public static void Png(string path, int w, int h, byte[] rgb)
     {
         using var f = File.Create(path); f.Write([0x89, 0x50, 0x4E, 0x47, 13, 10, 26, 10]);
         void Chunk(string t, byte[] d) { var b = Encoding.ASCII.GetBytes(t).Concat(d).ToArray(); f.Write([(byte)(d.Length >> 24), (byte)(d.Length >> 16), (byte)(d.Length >> 8), (byte)d.Length]); f.Write(b); var c = 0xFFFFFFFF; foreach (var x in b) { c ^= x; for (var k = 0; k < 8; k++) c = (c & 1) != 0 ? c >> 1 ^ 0xEDB88320 : c >> 1; } c = ~c; f.Write([(byte)(c >> 24), (byte)(c >> 16), (byte)(c >> 8), (byte)c]); }

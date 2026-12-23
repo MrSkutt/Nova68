@@ -28,9 +28,11 @@
 ; On the third, among books and under the roof, bats are drawn to the strongest light there is: his, till a brazier burns.
 ; A bell sends them home, and the shades with them; loose planks bear him but a moment.
 ;
+; And over it all is the top of the tower, under the open sky, with a storm and a beacon.
+;
 ; When all the braziers of a floor burn the keep is awake: its rooms turn warm, the song goes over into major, and a gate
 ; of stone sinks before the stairs to the next floor. The floors are a list (floor_list): another one is its rooms, how
-; many braziers they have, where he starts and which room has the gate.
+; many braziers they have, where he starts and which room has the gate. The last one has none.
 ;
 ; Left, right, left, right, up, up, down on the title opens the operator's menu, as an arcade machine's: how hard the
 ; game is, which floor it starts on, each danger by itself, a sound test. Kept in wick.cfg.
@@ -243,6 +245,9 @@ start:  lea     VID,a6
         lea     palettes_awake,a0
         move.l  #room_light_awake,light_from
         bsr     make_palettes
+        lea     palettes_dawn,a0
+        move.l  #room_light_dawn,light_from
+        bsr     make_palettes
         bsr     fixed_colours
         clr.w   VID+VID_CTRL
         move.w  #VID_CTRL_BITMAP,VID+VID_CTRL
@@ -262,6 +267,8 @@ new_game:
         moveq   #0,d0
         move.b  opts+OPT_START,d0
         move.w  d0,floor
+        clr.l   total_time
+        clr.w   total_outs
 ; Floor `floor`, from its start
 start_floor:
         bsr     new_state
@@ -294,6 +301,10 @@ start_floor:
 
 ; The stairs up from it
 climb:  clr.w   go_to
+        move.l  floor_time,d0                   ; (the whole keep's)
+        add.l   d0,total_time
+        move.w  outs,d0
+        add.w   d0,total_outs
         clr.w   stairs_end
         clr.w   stairs_time
         move.w  #1,on_stairs
@@ -394,6 +405,11 @@ loop:   rom     ROM_WAITVBL
         bra     new_game
 .game:  move.w  go_to,d0
         beq     loop
+        tst.w   outdoors                        ; (from the tower's top only one way leads, but for going out)
+        beq.s   .on_goes
+        tst.w   awake
+        bne     title
+.on_goes:
         tst.w   on_stairs
         bne     climbed
         tst.w   d0
@@ -837,13 +853,13 @@ hit_box:
 walls:  move.w  wick_x+1,d0
         move.w  wick_y+1,d1
         move.b  ways,d2
-        cmp.w   #HALF_W,d0
+        cmp.w   edge_low,d0
         blt.s   .west
-        cmp.w   #ROOM-HALF_W,d0
+        cmp.w   edge_high,d0
         bgt.s   .east
-        cmp.w   #HALF_W,d1
+        cmp.w   edge_low,d1
         blt     .north
-        cmp.w   #ROOM-HALF_W,d1
+        cmp.w   edge_high,d1
         bgt     .south
 .free:  moveq   #0,d0
         rts
@@ -1221,7 +1237,15 @@ fires:  lea     braziers,a2
         lsr.w   #2,d0
         and.w   #7,d0
         lea     fires_pieces,a0
-        move.l  (a0,d0.w*4),d0
+        tst.w   outdoors
+        beq.s   .small
+        lea     blazes,a0
+        move.w  clock,d0
+        lsr.w   #2,d0
+        and.l   #$3FFF,d0
+        divu.w  #6,d0
+        swap    d0
+.small: move.l  (a0,d0.w*4),d0
         add.l   #pieces,d0
         move.l  d0,O_PIECE(a1)
         move.w  #1,O_MOVED(a1)
@@ -1578,8 +1602,11 @@ draught:
 .beside: sub.w  wind_at,d4
         bpl.s   .dist
         neg.w   d4
-.dist:  cmp.w   #28,d4
+.dist:  tst.w   storm                           ; (a storm is everywhere)
+        bne.s   .all
+        cmp.w   #28,d4
         bgt.s   .done
+.all:
         move.w  wick_z+1,d2
         add.w   #40,d2
         cmp.w   #150,d2
@@ -1612,6 +1639,36 @@ creep:  lea     shades_at,a2
         move.l  S_OBJ(a2),a1
         tst.w   awake                           ; no place for them in a keep that is awake
         beq.s   .night
+        tst.w   outdoors
+        beq.s   .away
+        moveq   #3,d5                           ; (but up here: it looks; and then it comes, and sits down beside him)
+        cmp.w   #END_SHADE,waking
+        blo     .show
+        move.w  wick_x+1,d2
+        add.w   #46,d2
+        sub.w   S_X+1(a2),d2
+        move.w  wick_y+1,d3
+        addq.w  #8,d3
+        sub.w   S_Y+1(a2),d3
+        move.w  d2,d0
+        muls.w  d0,d0
+        move.w  d3,d1
+        muls.w  d1,d1
+        add.l   d1,d0
+        moveq   #0,d5
+        move.w  #210,d4
+        cmp.l   #40,d0
+        bhs.s   .comes
+        moveq   #2,d5                           ; (its eyes shut, mostly)
+        move.w  clock,d0
+        and.w   #255,d0
+        cmp.w   #60,d0
+        bhs     .show
+        moveq   #0,d5
+        bra     .show
+.comes: bsr     glide
+        bra     .show
+.away:
         tst.w   S_NEW(a2)
         bne     .never
         cmp.w   #12,dawn
@@ -1808,13 +1865,13 @@ glide:  movem.l d0-d7/a0,-(sp)
 .done:  movem.l (sp)+,d0-d7/a0
         rts
 ; (is there room for it at D0, D1? → Z set)
-.free:  cmp.w   #16,d0
+.free:  cmp.w   edge_low,d0
         blt.s   .no
-        cmp.w   #ROOM-16,d0
+        cmp.w   edge_high,d0
         bgt.s   .no
-        cmp.w   #16,d1
+        cmp.w   edge_low,d1
         blt.s   .no
-        cmp.w   #ROOM-16,d1
+        cmp.w   edge_high,d1
         bgt.s   .no
         lea     solid,a0
         moveq   #20,d2
@@ -1954,7 +2011,9 @@ WAKE_OPENS      equ     240                     ; … it opens …
 WAKE_BACK       equ     420                     ; … and back to him
 GATE_DOWN       equ     (92<<8)                 ; how far it sinks
 
-wakes:  clr.w   joy_x                           ; (he stands and looks)
+wakes:  tst.w   outdoors
+        bne     the_end
+        clr.w   joy_x                           ; (he stands and looks)
         clr.w   joy_y
         clr.w   jump_new
         move.w  waking,d0
@@ -2259,6 +2318,7 @@ enter_room:
         move.b  (a0)+,doors
         move.b  doors,ways
         move.b  (a0)+,style
+        bsr     in_the_open
         move.l  (a0)+,door_to
         move.l  a0,-(sp)
         ; nothing in it
@@ -2275,6 +2335,10 @@ enter_room:
         clr.l   (a0)+
         endr
         dbf     d1,.black
+        tst.w   outdoors
+        beq.s   .roofed
+        bsr     paint_far
+.roofed:
         lea     solid,a0
         move.w  #(CUBES_N/16)-1,d1
 .open:  clr.l   (a0)+
@@ -2322,6 +2386,7 @@ enter_room:
         clr.w   drips_n
         clr.w   shades_n
         clr.w   wind_kind
+        clr.w   storm
         clr.w   wind
         clr.w   wind_time
         clr.l   lift_box
@@ -2334,7 +2399,17 @@ enter_room:
         ; the floor
         moveq   #0,d5
 .fy:    moveq   #0,d4
-.fx:    move.w  d4,d0
+.fx:    tst.w   outdoors                        ; (up on the tower only the middle)
+        beq.s   .inside
+        cmp.w   #2,d4
+        blt     .nofloor
+        cmp.w   #5,d4
+        bgt     .nofloor
+        cmp.w   #2,d5
+        blt     .nofloor
+        cmp.w   #5,d5
+        bgt     .nofloor
+.inside: move.w d4,d0
         mulu.w  #5,d0
         move.w  d5,d1
         mulu.w  #3,d1
@@ -2359,13 +2434,15 @@ enter_room:
         lsl.w   #6,d1
         moveq   #0,d2
         bsr     put
-        addq.w  #1,d4
+.nofloor: addq.w #1,d4
         cmp.w   #8,d4
-        bne.s   .fx
+        bne     .fx
         addq.w  #1,d5
         cmp.w   #8,d5
-        bne.s   .fy
+        bne     .fy
         ; the two walls at the back, their doorways, and those that stand at the near edges
+        tst.w   outdoors
+        bne     .walls
         moveq   #0,d4
 .wall:  move.w  d4,d0
         add.b   style,d0
@@ -2478,6 +2555,13 @@ enter_room:
         bsr     add_thing
         bra.s   .thing
 .built: bsr     gather
+        tst.w   outdoors                        ; (the land is in every tile)
+        beq.s   .some
+        lea     tile_has,a0
+        move.w  #TILES_N-1,d0
+.every: move.b  #1,(a0)+
+        dbf     d0,.every
+.some:
         ; the room's own light: a little from the sky, less in the corners, and the braziers that burn
         bsr     corners
         bsr     first_light
@@ -2577,6 +2661,27 @@ enter_room:
         move.w  #VID_CTRL_BITMAP,VID+VID_CTRL
         rts
 
+; Is the room under the sky? How far one can walk in it
+in_the_open:
+        move.w  outdoors,d0
+        clr.w   outdoors
+        move.w  #HALF_W,edge_low
+        move.w  #ROOM-HALF_W,edge_high
+        btst    #3,style
+        beq.s   .roofed
+        move.w  #1,outdoors
+        move.w  #144+HALF_W,edge_low
+        move.w  #352-HALF_W,edge_high
+        clr.w   end_text
+        clr.w   far_lit
+        rts
+.roofed: tst.w  d0                              ; (back from there)
+        beq.s   .done
+        movem.l a0/a4,-(sp)
+        bsr     sky_off
+        movem.l (sp)+,a0/a4
+.done:  rts
+
 fade_out:
         tst.w   fade
         bne.s   .done                           ; (dark already)
@@ -2632,6 +2737,8 @@ add_thing:
         move.w  K_FLAGS(a3),d3
         and.w   #3,d3
         bne     .moves
+        tst.l   K_PIECE(a3)                     ; (only in the way)
+        beq.s   .unseen
         move.l  K_PIECE(a3),a0
         move.w  d4,d0
         move.w  d5,d1
@@ -2639,7 +2746,7 @@ add_thing:
         bsr     put
         btst    #2,K_FLAGS+1(a3)
         bne     .brazier
-        rts
+.unseen: rts
 .letter: move.l a3,d0                           ; which of the four
         sub.l   #kinds+(BIG_W*K_SIZE),d0
         divu.w  #K_SIZE,d0
@@ -3353,7 +3460,11 @@ dither: movem.l d0-d7/a0-a4,-(sp)
         lea     SW/2-8(a0),a0
         lea     SW*2-16(a1),a1
         dbf     d7,.row
-        movem.l (sp)+,d0-d7/a0-a4
+        tst.w   outdoors
+        beq.s   .roofed
+        lea     -(SW*16)(a1),a1
+        bsr     sky_tile
+.roofed: movem.l (sp)+,d0-d7/a0-a4
         rts
 
 ; --- Braziers lit -------------------------------------------------------------------------
@@ -4984,6 +5095,10 @@ colours:
         move.w  dawn,d2                         ; the keep on its way to be awake: between two sets of colours
         beq.s   .night
         lea     palettes_awake-palettes(a0),a1
+        tst.w   outdoors                        ; (up on the tower it is the sun)
+        beq.s   .roofed
+        lea     palettes_dawn-palettes(a0),a1
+.roofed:
         cmp.w   #DAWN,d2
         blo.s   .between
         move.l  a1,a0
@@ -5060,6 +5175,7 @@ colours:
         and.l   #$FF000000,d0
         move.l  d0,VID+VID_PALETTE+(AS_IT_IS*4)
         bsr     water_colours
+        bsr     veil
         tst.w   d2
         bne.s   .dark
         moveq   #(LEVELS*8/8)-1,d0
@@ -5286,6 +5402,21 @@ dust:   lea     VID+VID_SPRITE,a0
         and.w   #511,d1
         add.w   #900,d1
         move.w  d1,F_SPEED(a1)
+        tst.w   storm
+        beq.s   .window
+        lsr.l   #8,d0                           ; right over the tower, as low as he is
+        and.l   #255,d0
+        add.w   #128,d0
+        lsl.l   #8,d0
+        move.l  d0,F_Y(a1)
+        move.l  #(90<<8),F_X(a1)
+        moveq   #7,d0
+        and.w   d7,d0
+        mulu.w  #5*256,d0
+        add.l   #20*256,d0
+        move.l  d0,F_Z(a1)
+        bra     .flies
+.window:
         lsr.l   #8,d0
         moveq   #31,d1
         and.w   d0,d1
@@ -5370,7 +5501,8 @@ dust:   lea     VID+VID_SPRITE,a0
 .nf:    lea     16(a1),a1
         lea     VID_SPRITE_SIZE(a0),a0
         dbf     d7,.flake
-        bra     glints
+        bsr     glints
+        bra     sky_sprites
 
 ; D3 of BURST_… D0 fly from D1, D2 on the screen
 burst:  movem.l d0-d7/a0,-(sp)
@@ -5462,6 +5594,12 @@ random: move.l  seed,d0
 ; In the corners, where the room is not: the room's name and how many braziers burn; on the title what to press
 write_texts:
         movem.l d0-d7/a0-a6,-(sp)
+        tst.w   outdoors
+        beq.s   .inside
+        bsr     tower_words
+        movem.l (sp)+,d0-d7/a0-a6
+        rts
+.inside:
         lea     pic+(8*SW*2)+(12*2),a0          ; the corners cleared
         bsr     .wipe
         lea     pic+(326*SW*2)+(12*2),a0
@@ -5500,35 +5638,8 @@ write_texts:
         move.w  #$DE98,d3
         bsr     say
         move.l  floor_time,d0
-        divu.l  #60,d0
-        divu.w  #60,d0                          ; seconds : minutes
-        lea     txt_time,a0
-        cmp.w   #9,d0
-        bls.s   .short
-        move.w  #9,d0
-.short: add.b   #'0',d0
-        move.b  d0,7(a0)
-        swap    d0
-        and.l   #$FF,d0
-        divu.w  #10,d0
-        add.b   #'0',d0
-        move.b  d0,9(a0)
-        swap    d0
-        add.b   #'0',d0
-        move.b  d0,10(a0)
-        lea     txt_never,a1
-        move.w  outs,d0
-        beq.s   .outs
-        lea     txt_once,a1
-        subq.w  #1,d0
-        beq.s   .outs
-        lea     txt_outs,a1
-        addq.w  #1,d0
-        cmp.w   #9,d0
-        bls.s   .few
-        moveq   #9,d0
-.few:   add.b   #'0',d0
-        move.b  d0,4(a1)
+        move.w  outs,d1
+        bsr     time_words
 .outs:  tst.w   stairs_end                      ; (and no more floors: what then)
         beq.s   .told
         movem.l a0-a1,-(sp)
@@ -5565,6 +5676,62 @@ write_texts:
         dbf     d1,.w2
         lea     SW*2(a0),a0
         dbf     d0,.w1
+        rts
+
+; D0 frames, D1 times out → A0, A1 = the words for them. Changes D0, D1
+time_words:
+        divu.l  #60,d0
+        divu.w  #60,d0                          ; seconds : minutes
+        lea     txt_time,a0
+        lea     7(a0),a1
+        cmp.w   #99,d0
+        bls.s   .short
+        move.w  #99,d0
+.short: move.w  d0,-(sp)
+        swap    d0
+        move.w  d0,-(sp)
+        move.w  2(sp),d0
+        bsr.s   .number
+        move.b  #':',(a1)+
+        move.w  (sp)+,d0
+        add.w   #100,d0                         ; (two figures of it always)
+        bsr.s   .two
+        clr.b   (a1)
+        addq.l  #2,sp
+        lea     txt_never,a1
+        tst.w   d1
+        beq.s   .done
+        lea     txt_once,a1
+        cmp.w   #1,d1
+        beq.s   .done
+        lea     txt_outs+4,a1
+        move.w  d1,d0
+        cmp.w   #99,d0
+        bls.s   .few
+        move.w  #99,d0
+.few:   bsr.s   .number
+        move.l  a0,-(sp)
+        lea     txt_times,a0
+.times: move.b  (a0)+,(a1)+
+        bne.s   .times
+        move.l  (sp)+,a0
+        lea     txt_outs,a1
+.done:  rts
+.number: cmp.w  #10,d0
+        blo.s   .one
+.two:   and.l   #$FFFF,d0
+        divu.w  #10,d0
+        swap    d0
+        move.w  d0,-(sp)
+        swap    d0
+        and.l   #$FFFF,d0
+        divu.w  #10,d0
+        swap    d0
+        add.b   #'0',d0
+        move.b  d0,(a1)+
+        move.w  (sp)+,d0
+.one:   add.b   #'0',d0
+        move.b  d0,(a1)+
         rts
 
 ; Text A0 at D1, D2 in colour D3, twice the size of the ROM's letters
@@ -6838,11 +7005,21 @@ add_attic:
         beq     .bell
         cmp.w   #LOOSE,d0
         beq     .plank
+        cmp.w   #STORM,d0
+        beq     .storm
+        lea     pieces+P_HATCH,a0
+        cmp.w   #HATCH,d0
+        beq.s   .flat
         lea     pieces+P_RUG,a0
+.flat:
         move.w  d4,d0
         move.w  d5,d1
         move.w  d6,d2
         bra     put
+.storm: move.w  #1,wind_kind
+        move.w  #256,wind_at
+        move.w  #1,storm
+        rts
 .bat:   tst.b   opts+OPT_SHADES                 ; (none, says the operator)
         beq     .none
         lea     bats_at,a2
@@ -6942,6 +7119,484 @@ add_attic:
         move.w  d6,B_Z1(a2)
         rts
 
+; --- The tower's top, and the end ------------------------------------------------------------------------
+
+; Under the open sky there is no black round the room but the land far below (far.bin, painted as it is just before
+; sunrise). The light layer has a number of its own for it, FAR_AWAY, whose colour is the night: a dark veil that lifts at
+; the end. Your light may add up to 23 to it at the edges, so 24 colours are the same.
+FAR_AWAY        equ     225
+STARS           equ     60
+STAR_SPRITE     equ     (256-STARS)
+FAR_SPRITE      equ     (STAR_SPRITE-24)        ; (two for each fire)
+WORD_SPRITE     equ     160                     ; (the words, up to there)
+
+; The land into pic0
+paint_far:
+        movem.l d0-d1/a0-a2,-(sp)
+        lea     far+512,a0
+        lea     pic0,a1
+        lea     far,a2
+        move.l  #(SW*SH/4)-1,d1
+.four:  rept    4
+        moveq   #0,d0
+        move.b  (a0)+,d0
+        move.w  (a2,d0.w*2),(a1)+
+        endr
+        subq.l  #1,d1
+        bpl.s   .four
+        movem.l (sp)+,d0-d1/a0-a2
+        rts
+
+; Tile at A1 of shade0 (its first pixel): the pixels with nothing in them are the land's
+sky_tile:
+        movem.l d0-d7/a0-a1,-(sp)
+        move.l  a1,d0
+        sub.l   #shade0,d0
+        lea     dep0,a0
+        add.l   d0,a0
+        add.l   d0,a0
+        move.w  #-20000,d3
+        move.b  #FAR_AWAY,d4
+        moveq   #15,d7
+.row:   moveq   #15,d6
+.px:    cmp.w   (a0)+,d3
+        blt.s   .solid
+        move.b  d4,(a1)
+.solid: addq.l  #1,a1
+        dbf     d6,.px
+        lea     SW*2-32(a0),a0
+        lea     SW-16(a1),a1
+        dbf     d7,.row
+        movem.l (sp)+,d0-d7/a0-a1
+        rts
+
+; The veil, its colours: the night's, the dawn's, the dark's as the picture fades
+veil:   tst.w   outdoors
+        bne.s   .open
+        rts
+.open:  movem.l d0-d7/a0-a1,-(sp)
+        lea     .veils,a0
+        moveq   #0,d0
+        moveq   #3,d7
+        move.w  dawn,d3
+.part:  moveq   #0,d1
+        move.b  (a0)+,d1                        ; night
+        moveq   #0,d2
+        move.b  (a0)+,d2                        ; dawn
+        sub.w   d1,d2
+        muls.w  d3,d2
+        asr.w   #5,d2
+        add.w   d2,d1
+        move.w  fade,d4
+        beq.s   .seen
+        cmp.w   #3,d7
+        bne.s   .colour
+        move.w  #255,d2                         ; more and more cover …
+        sub.w   d1,d2
+        mulu.w  d4,d2
+        lsr.w   #4,d2
+        add.w   d2,d1
+        bra.s   .seen
+.colour: moveq  #16,d2                          ; … and less colour
+        sub.w   d4,d2
+        mulu.w  d2,d1
+        lsr.w   #4,d1
+.seen:  lsl.l   #8,d0
+        move.b  d1,d0
+        dbf     d7,.part
+        lea     VID+VID_PALETTE+(FAR_AWAY*4),a1
+        moveq   #23,d7
+.set:   move.l  d0,(a1)+
+        dbf     d7,.set
+        movem.l (sp)+,d0-d7/a0-a1
+        rts
+.veils: dc.b    $C6,$0C, $05,$50, $09,$28, $22,$30
+
+; Every frame up there: snow that falls, stars, the beacon's own glow, and the fires that have answered
+sky_sprites:
+        tst.w   outdoors
+        bne.s   .open
+        rts
+.open:  movem.l d0-d7/a0-a3,-(sp)
+        lea     VID+VID_SPRITE+(SPR_DUST*VID_SPRITE_SIZE),a0
+        lea     motes,a1
+        moveq   #DUST-1,d7
+.flake: tst.l   8(a1)
+        bne.s   .falls
+        bsr     random                          ; (its first place, and how fast it is)
+        move.l  d0,d1
+        and.l   #$3FF,d1
+        swap    d1
+        move.l  d1,(a1)
+        lsr.l   #8,d0
+        move.l  d0,d1
+        and.l   #$1FF,d1
+        swap    d1
+        move.l  d1,4(a1)
+        and.l   #$FFFF,d0
+        add.l   #$5800,d0
+        move.l  d0,8(a1)
+.falls: move.l  8(a1),d0
+        add.l   d0,4(a1)
+        asr.l   #1,d0
+        moveq   #0,d1
+        move.w  wind,d1                         ; (the wind takes it along)
+        lsl.l   #8,d1
+        lsl.l   #1,d1
+        add.l   d1,d0
+        add.l   d0,(a1)
+        cmp.w   #SW,(a1)
+        blt.s   .in
+        sub.w   #SW,(a1)
+.in:    cmp.w   #SH,4(a1)
+        blt.s   .on
+        clr.w   4(a1)
+.on:    move.l  (a1),SPR_X(a0)
+        move.l  4(a1),SPR_Y(a0)
+        move.l  #snow_dot,SPR_IMAGE(a0)
+        move.w  #2,SPR_W(a0)
+        move.w  #2,SPR_H(a0)
+        clr.l   SPR_SCALEX(a0)
+        clr.l   SPR_SCALEY(a0)
+        move.w  d7,d0
+        and.w   #7,d0
+        mulu.w  #20,d0
+        add.w   #50,d0
+        move.w  dawn,d1
+        lsl.w   #2,d1
+        add.w   d1,d0
+        cmp.w   #255,d0
+        bls.s   .faint
+        move.w  #255,d0
+.faint: move.w  d0,SPR_ALPHA(a0)
+        move.w  #SPR_ON|(3<<SPR_PRIO),SPR_CTRL(a0)
+        lea     16(a1),a1
+        lea     VID_SPRITE_SIZE(a0),a0
+        dbf     d7,.flake
+        ; the stars
+        lea     VID+VID_SPRITE+(STAR_SPRITE*VID_SPRITE_SIZE),a0
+        move.l  #$2F6E2B1,d3
+        moveq   #STARS-1,d7
+.star:  mulu.l  #1103515245,d3                  ; (the same every time)
+        add.l   #12345,d3
+        move.l  d3,d0
+        lsr.l   #8,d0
+        and.l   #$FFFF,d0
+        mulu.w  #SW,d0
+        clr.w   d0
+        move.l  d0,SPR_X(a0)
+        move.l  d3,d0
+        swap    d0
+        lsr.w   #3,d0
+        and.l   #$FFF,d0
+        mulu.w  #96,d0
+        moveq   #12,d1
+        lsr.l   d1,d0
+        swap    d0
+        clr.w   d0
+        move.l  d0,SPR_Y(a0)
+        move.l  #snow_dot,SPR_IMAGE(a0)
+        move.w  #1,SPR_W(a0)
+        move.w  #1,SPR_H(a0)
+        clr.l   SPR_SCALEX(a0)
+        clr.l   SPR_SCALEY(a0)
+        move.w  clock,d0                        ; they twinkle, and pale at dawn
+        lsr.w   #2,d0
+        add.w   d3,d0
+        and.w   #63,d0
+        lea     sines,a1
+        move.b  (a1,d0.w),d0
+        ext.w   d0
+        asr.w   #2,d0
+        add.w   #110,d0
+        move.w  dawn,d1
+        mulu.w  #6,d1
+        add.w   d1,d0
+        cmp.w   #255,d0
+        bls.s   .pale
+        move.w  #255,d0
+.pale:  move.w  d0,SPR_ALPHA(a0)
+        move.w  #SPR_ON|(3<<SPR_PRIO),SPR_CTRL(a0)
+        lea     VID_SPRITE_SIZE(a0),a0
+        dbf     d7,.star
+        ; the beacon's glow
+        lea     VID+VID_SPRITE+((SPRITES-GLINTS)*VID_SPRITE_SIZE),a0
+        clr.w   SPR_CTRL(a0)
+        lea     braziers,a2
+        tst.w   Z_LIT(a2)
+        beq.s   .cold
+        move.w  Z_SX(a2),d0
+        sub.w   #32,d0
+        swap    d0
+        clr.w   d0
+        move.l  d0,SPR_X(a0)
+        move.w  Z_SY(a2),d0
+        sub.w   #52,d0
+        swap    d0
+        clr.w   d0
+        move.l  d0,SPR_Y(a0)
+        move.l  #glow,SPR_IMAGE(a0)
+        move.w  #64,SPR_W(a0)
+        move.w  #64,SPR_H(a0)
+        move.l  #$78000,SPR_SCALEX(a0)
+        move.l  #$60000,SPR_SCALEY(a0)
+        bsr     .flickers
+        add.w   #40,d0
+        move.w  d0,SPR_ALPHA(a0)
+        move.w  #SPR_ON|(3<<SPR_PRIO),SPR_CTRL(a0)
+.cold:  ; those far away
+        lea     VID+VID_SPRITE+(FAR_SPRITE*VID_SPRITE_SIZE),a0
+        lea     far_fires,a2
+        move.w  far_lit,d6
+        moveq   #11,d7
+.fire:  clr.w   SPR_CTRL(a0)
+        clr.w   VID_SPRITE_SIZE+SPR_CTRL(a0)
+        tst.w   d6
+        beq     .dark
+        subq.w  #1,d6
+        tst.w   (a2)
+        bmi     .dark
+        move.w  (a2)+,d0
+        move.w  (a2)+,d1
+        move.w  (a2)+,d2
+        movem.w d0-d1,-(sp)
+        sub.w   #32,d0
+        swap    d0
+        clr.w   d0
+        move.l  d0,SPR_X(a0)
+        sub.w   #32,d1
+        swap    d1
+        clr.w   d1
+        move.l  d1,SPR_Y(a0)
+        move.l  #glow,SPR_IMAGE(a0)
+        move.w  #64,SPR_W(a0)
+        move.w  #64,SPR_H(a0)
+        moveq   #0,d3
+        move.w  d2,d3
+        swap    d3
+        lsr.l   #4,d3
+        move.l  d3,SPR_SCALEX(a0)
+        move.l  d3,SPR_SCALEY(a0)
+        bsr.s   .flickers
+        move.w  d0,SPR_ALPHA(a0)
+        move.w  #SPR_ON|(3<<SPR_PRIO),SPR_CTRL(a0)
+        lea     VID_SPRITE_SIZE(a0),a0
+        movem.w (sp)+,d0-d1                     ; the fire itself
+        subq.w  #1,d0
+        subq.w  #2,d1
+        swap    d0
+        clr.w   d0
+        swap    d1
+        clr.w   d1
+        move.l  d0,SPR_X(a0)
+        move.l  d1,SPR_Y(a0)
+        move.l  #spark,SPR_IMAGE(a0)
+        move.w  #3,SPR_W(a0)
+        move.w  #3,SPR_H(a0)
+        move.l  d3,SPR_SCALEX(a0)
+        add.l   d3,d3
+        cmp.w   #12,d2
+        bhs.s   .tall
+        lsr.l   #1,d3
+.tall:  move.l  d3,SPR_SCALEY(a0)
+        clr.w   SPR_ALPHA(a0)
+        move.w  #SPR_ON|(3<<SPR_PRIO),SPR_CTRL(a0)
+        lea     VID_SPRITE_SIZE(a0),a0
+        bra.s   .nf
+.dark:  lea     2*VID_SPRITE_SIZE(a0),a0
+.nf:    dbf     d7,.fire
+        movem.l (sp)+,d0-d7/a0-a3
+        rts
+.flickers:                                      ; → D0 = how see-through a fire is just now
+        move.w  clock,d0
+        lsr.w   #2,d0
+        add.w   d7,d0
+        add.w   d7,d0
+        and.w   #31,d0
+        lea     flicker_way,a1
+        move.b  (a1,d0.w),d0
+        and.w   #15,d0
+        lsl.w   #2,d0
+        add.w   #14,d0
+        rts
+
+; The end: the beacon burns, and there is nothing for a while. Then one answers, far away; and another
+END_TEXT        equ     170                     ; frames after it was lit: no one answers, …
+END_FIRST       equ     540                     ; … then someone does …
+END_SONG        equ     660
+END_SHADE       equ     960                     ; … the shade comes to the warmth …
+END_DAWN        equ     1240                    ; … it gets light …
+END_WORDS       equ     1500
+END_ALL         equ     2060                    ; … and that was it
+the_end:
+        move.w  jump_new,d6
+        clr.w   joy_x
+        clr.w   joy_y
+        clr.w   jump_new
+        move.w  waking,d0
+        cmp.w   #END_ALL+10,d0
+        bhs     .over
+        addq.w  #1,waking
+        cmp.w   #3,d0
+        bne.s   .quiet
+        rom     ROM_MUSICSTOP
+        clr.l   song_now
+        bra     .done
+.quiet: cmp.w   #70,d0
+        bne.s   .looks
+        move.w  #5,facing                       ; (he turns to the hills)
+        rts
+.looks: cmp.w   #END_TEXT,d0
+        bne.s   .nobody
+        move.w  #1,end_text
+        bra     write_texts
+.nobody: cmp.w  #END_FIRST-60,d0
+        bne.s   .waits
+        clr.w   end_text
+        bra     write_texts
+.waits: cmp.w   #END_FIRST,d0
+        blo     .done
+        tst.w   d6                              ; Space: all of it at once
+        beq.s   .one_by_one
+        cmp.w   #END_ALL-1,d0
+        bhs.s   .one_by_one
+        move.w  #11,far_lit
+        move.w  #DAWN,dawn
+        move.w  #END_ALL-1,waking
+        lea     song_awake,a0
+        bra     play_song
+.one_by_one:
+        cmp.w   #END_SONG,d0
+        bne.s   .sung
+        lea     song_awake,a0
+        bsr     play_song
+.sung:  move.w  far_lit,d1                      ; the next fire
+        cmp.w   #11,d1
+        bhs.s   .alllit
+        lea     answers,a0
+        cmp.w   (a0,d1.w*2),d0
+        blo.s   .alllit
+        addq.w  #1,far_lit
+        mulu.w  #6,d1
+        lea     far_fires,a0
+        move.w  (a0,d1.w),d1
+        move.w  far_lit,d0
+        lea     answer_notes-1,a0
+        move.b  (a0,d0.w),d0
+        ext.w   d0
+        move.w  d0,sfx_tune
+        moveq   #SFX_BELL2,d0
+        bsr     sfx_at
+        clr.w   sfx_tune
+        rts
+.alllit: cmp.w  #END_DAWN,d0
+        blo.s   .words
+        cmp.w   #DAWN,dawn
+        bhs.s   .words
+        move.w  d0,d1
+        and.w   #15,d1
+        bne.s   .words
+        addq.w  #1,dawn
+.words: cmp.w   #END_WORDS,d0
+        bne.s   .told
+        move.w  #2,end_text
+        bra     write_texts
+.told:  cmp.w   #END_ALL,d0
+        bne.s   .done
+        move.w  #3,end_text
+        bra     write_texts
+.done:  rts
+.over:  tst.w   d6
+        beq.s   .done
+        move.w  #1,go_to                        ; (to the title)
+        rts
+
+; The words up there are sprites, so that the night does not lie over them
+tower_words:
+        move.l  #VID+VID_PALETTE+(C_TEXT*4),a0
+        move.l  #$FFEDE2CC,(a0)+
+        move.l  #$FFFFB848,(a0)+
+        move.l  #VID+VID_SPRITE+(WORD_SPRITE*VID_SPRITE_SIZE),svc_next
+        move.l  #svc_images,svc_image
+        move.w  end_text,d7
+        move.l  room_name,a0
+        cmp.w   #3,d7
+        bne.s   .name
+        lea     txt_end,a0
+.name:  moveq   #14,d1
+        moveq   #8,d2
+        moveq   #C_TEXT,d3
+        moveq   #2,d4
+        moveq   #0,d5
+        bsr     svc_print
+        cmp.w   #3,d7
+        beq.s   .totals
+        tst.w   d7
+        bne.s   .middle
+        lea     txt_beacon,a0
+        tst.w   awake
+        beq.s   .left
+        bra     .rest
+.middle: lea    txt_nobody,a0
+        cmp.w   #1,d7
+        beq.s   .says
+        lea     txt_not_last,a0
+.says:  move.w  #320,d1
+        move.w  #330,d2
+        moveq   #C_TEXT,d3
+        moveq   #2,d4
+        moveq   #1,d5
+        bsr     svc_print
+        bra.s   .rest
+.totals: move.l floor_time,d0                   ; the whole keep
+        add.l   total_time,d0
+        move.w  outs,d1
+        add.w   total_outs,d1
+        bsr     time_words
+        move.l  a1,-(sp)
+        moveq   #14,d1
+        move.w  #330,d2
+        moveq   #C_TEXT,d3
+        moveq   #2,d4
+        moveq   #0,d5
+        bsr     svc_print
+        move.l  (sp)+,a0
+        move.w  #320,d1
+        moveq   #1,d5
+        bsr     svc_print
+        lea     txt_press,a0
+        move.w  #626,d1
+        moveq   #C_GOLD,d3
+        moveq   #2,d5
+        bsr     svc_print
+        bra.s   .rest
+.left:  moveq   #14,d1
+        move.w  #330,d2
+        moveq   #C_GOLD,d3
+        moveq   #2,d4
+        moveq   #0,d5
+        bsr     svc_print
+.rest:  move.l  svc_next,a0
+.off:   cmp.l   #VID+VID_SPRITE+(FAR_SPRITE*VID_SPRITE_SIZE),a0
+        bhs.s   .done
+        clr.w   SPR_CTRL(a0)
+        lea     VID_SPRITE_SIZE(a0),a0
+        bra.s   .off
+.done:  rts
+
+; Leaving the tower: its sprites off
+sky_off:
+        lea     VID+VID_SPRITE+((SPRITES-GLINTS)*VID_SPRITE_SIZE),a0
+.off:   clr.w   SPR_CTRL(a0)
+        lea     VID_SPRITE_SIZE(a0),a0
+        cmp.l   #VID+VID_SPRITE+(256*VID_SPRITE_SIZE),a0
+        blo.s   .off
+        lea     motes,a0                        ; (snow in the open is dust in a room: from the start)
+        move.w  #(DUST*4)-1,d0
+.motes: clr.l   (a0)+
+        dbf     d0,.motes
+        rts
+
 ; --- The operator's menu -----------------------------------------------------------------------------
 ;
 ; Left, right, left, right, up, up, down on the title, as in the other games. It lies over the title, which goes on behind
@@ -6963,7 +7618,7 @@ OPTS            equ     12
 OPTS_MAGIC      equ     $574B4F31               ; "WKO1"
 LEVEL_FROM      equ     OPT_LOSS                ; a difficulty is these seven at once
 LEVEL_N         equ     7
-SVC_SPRITE      equ     160                     ; the menu's sprites, from this one
+SVC_SPRITE      equ     WORD_SPRITE             ; the menu's sprites, from this one
 SVC_SPRITES     equ     (256-SVC_SPRITE)
 C_TEXT          equ     220                     ; (the water's colours, that the title does not need)
 C_GOLD          equ     221
@@ -7521,6 +8176,10 @@ sound:  movem.l d0-d2/a0-a2,-(sp)
         move.l  d0,AUD_WAVE(a0)
         bsr     random                          ; (never quite the same twice)
         and.l   #$FFFF,d0
+        move.w  sfx_tune,d1                     ; (and higher, if someone says so)
+        swap    d1
+        clr.w   d1
+        add.l   d1,d0
         add.l   X_PITCH(a1),d0
         move.l  d0,AUD_PITCH(a0)
         move.l  X_VOLUME(a1),AUD_VOLUME(a0)
@@ -7574,6 +8233,10 @@ streak:     dc.b    215,215,255,255,255,255,255,255
             dc.b    255,255,255,255,255,255,213,213
             even
 waves:      incbin  "waves.bin"
+far:        incbin  "far.bin"
+snow_dot:   dc.b    213,214,214,215
+answer_notes: dc.b  3,10,7,15,12,10,15,19,17,22,27,0
+answers:    dc.w    END_FIRST,700,820,920,1000,1064,1112,1148,1174,1194,1210
 glint:      dc.b    0,212,211,210,210,211,212,0, 0,0,212,211,211,212,0,0
 ; A crest as it goes by; how the streaks in the water sway
 crests:     dc.b    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
@@ -7651,6 +8314,16 @@ kinds:      dc.l    pieces+P_BLOCK0
             dc.w    0,0,0,64,64,32,0
             dc.l    pieces+P_BEAM
             dc.w    0,0,0,64,24,20,0
+            dc.l    pieces+P_CRENELX
+            dc.w    0,0,0,64,16,18,0
+            dc.l    pieces+P_CRENELY
+            dc.w    0,0,0,16,64,18,0
+            dc.l    0
+            dc.w    12,0,0,52,16,48,0
+            dc.l    0
+            dc.w    0,12,0,16,52,48,0
+            dc.l    pieces+P_PYRE
+            dc.w    0,0,0,64,64,60,4
 BLOCK           equ     0
 RIBBED          equ     1
 CARVED          equ     2
@@ -7674,20 +8347,27 @@ DESK            equ     19                      ; (two cells along x)
 GLOBE           equ     20
 TRUNK           equ     21
 BEAM            equ     22                      ; (along x)
-DRIP            equ     23                      ; (dangers: a drip, its pool in the middle of the place given; …
-DRAUGHT_X       equ     24                      ; … a draught from a window in the west wall, along x; …
-DRAUGHT_Y       equ     25                      ; … from one in the north wall, along y; …
-SHADE           equ     26                      ; … a shade, and where it lurks)
-RUG             equ     27                      ; (it lies on the floor, four half cells by three)
-BAT             equ     28                      ; a bat, asleep under a beam at the same place
-BELL            equ     29                      ; a bell, its rope down from it
-LOOSE           equ     30                      ; a loose plank, its top there
-GATE_W          equ     31                      ; the way up, in the doorway of the west wall (at 0,6) …
-GATE_N          equ     32                      ; … or of the north (at 6,0)
-RAFT_X          equ     33                      ; a raft along x, along y
-RAFT_Y          equ     34
-WATER           equ     35
-TIDE            equ     36
+CRENEL_X        equ     23                      ; a cell of a battlement along x: the low wall, …
+CRENEL_Y        equ     24
+MERLON_X        equ     25                      ; … and what stands up from it, that is in the way only
+MERLON_Y        equ     26
+PYRE            equ     27                      ; the beacon
+DRIP            equ     28                      ; (dangers: a drip, its pool in the middle of the place given; …
+DRAUGHT_X       equ     29                      ; … a draught from a window in the west wall, along x; …
+DRAUGHT_Y       equ     30                      ; … from one in the north wall, along y; …
+SHADE           equ     31                      ; … a shade, and where it lurks)
+RUG             equ     32                      ; (it lies on the floor, four half cells by three)
+BAT             equ     33                      ; a bat, asleep under a beam at the same place
+BELL            equ     34                      ; a bell, its rope down from it
+LOOSE           equ     35                      ; a loose plank, its top there
+HATCH           equ     36                      ; a hatch in the floor
+STORM           equ     37                      ; the wind right across, from the west
+GATE_W          equ     38                      ; the way up, in the doorway of the west wall (at 0,6) …
+GATE_N          equ     39                      ; … or of the north (at 6,0)
+RAFT_X          equ     40                      ; a raft along x, along y
+RAFT_Y          equ     41
+WATER           equ     42
+TIDE            equ     43
 gate_pieces: dc.l   pieces+P_GATEL,pieces+P_SIGNL,pieces+P_STAIRL
             dc.l    pieces+P_GATER,pieces+P_SIGNR,pieces+P_STAIRR
 
@@ -7697,7 +8377,8 @@ WEST            equ     1
 EAST            equ     2
 NORTH           equ     4
 SOUTH           equ     8
-TILED           equ     16                      ; (with the pattern: a floor of glazed tiles, …
+OPEN            equ     8                       ; (with the pattern: no walls, only the sky; …
+TILED           equ     16                      ; … a floor of glazed tiles, …
 PANS            equ     32                      ; … shelves with pots and pans, …
 WOOD            equ     64                      ; … a floor of boards, …
 TIMBER          equ     128                     ; … walls of them)
@@ -7716,7 +8397,7 @@ FL_Y            equ     14
 FL_FACING       equ     16
 FL_GATE         equ     18
 FL_Z            equ     20                      ; W  (and how high he starts)
-floor_list: dc.l    floor_1,floor_2,floor_3
+floor_list: dc.l    floor_1,floor_2,floor_3,floor_4
             dc.l    0
 floor_1:    dc.l    txt_floor1,rooms_1
             dc.w    5, 1,256,330,1, 1, 0
@@ -7724,6 +8405,8 @@ floor_2:    dc.l    txt_floor2,rooms_2
             dc.w    6, 1,32,224,0, 1, 32
 floor_3:    dc.l    txt_floor3,rooms_3
             dc.w    6, 1,60,224,0, 1, 0
+floor_4:    dc.l    txt_floor4,rooms_4          ; (the top: no gate, and the end)
+            dc.w    1, 1,192,288,0, 0, 0
 rooms_1:    dc.l    room_hall,room_store,room_chapel,room_well
 
 rooms_2:    dc.l    room_kitchen,room_pantry,room_bath,room_cistern
@@ -7814,6 +8497,21 @@ room_loft:  dc.l    txt_loft
             dc.b    255
             even
 
+rooms_4:    dc.l    room_top
+
+; The top of the tower, under the sky: a storm, a battlement to stand behind, and the beacon
+room_top:   dc.l    txt_top
+            dc.b    0,OPEN
+            dc.b    0,0,0,0
+            dc.b    CRENEL_X,4,4,0, MERLON_X,4,4,0, CRENEL_X,6,4,0, MERLON_X,6,4,0, CRENEL_X,8,4,0, MERLON_X,8,4,0, CRENEL_X,10,4,0, MERLON_X,10,4,0
+            dc.b    CRENEL_Y,4,4,0, MERLON_Y,4,4,0, CRENEL_Y,4,6,0, MERLON_Y,4,6,0, CRENEL_Y,4,8,0, MERLON_Y,4,8,0, CRENEL_Y,4,10,0, MERLON_Y,4,10,0
+            dc.b    CRENEL_X,4,11,0, MERLON_X,4,11,0, CRENEL_X,6,11,0, MERLON_X,6,11,0, CRENEL_X,8,11,0, MERLON_X,8,11,0, CRENEL_X,10,11,0, MERLON_X,10,11,0
+            dc.b    CRENEL_Y,11,4,0, MERLON_Y,11,4,0, CRENEL_Y,11,6,0, MERLON_Y,11,6,0, CRENEL_Y,11,8,0, MERLON_Y,11,8,0, CRENEL_Y,11,10,0, MERLON_Y,11,10,0
+            dc.b    BLOCK,7,5,0, PYRE,7,5,2, SLAB,7,7,0, HATCH,5,8,0, CUBE,5,5,0, BARREL,9,5,0
+            dc.b    STORM,0,0,0, SHADE,10,9,0
+            dc.b    255
+            even
+
 room_stairs: dc.l   txt_none
             dc.b    0,6
             dc.b    0,0,0,0
@@ -7877,6 +8575,12 @@ txt_last:   dc.b    "The last light",0
 txt_press:  dc.b    "Press Space",0
 txt_floor1: dc.b    "The First Floor",0
 txt_floor2: dc.b    "The Second Floor",0
+txt_floor4: dc.b    "The Tower",0
+txt_top:    dc.b    "The Top of the Tower",0
+txt_beacon: dc.b    "The beacon is cold",0
+txt_nobody: dc.b    "Nobody answers",0
+txt_not_last: dc.b  "It was not the last light",0
+txt_end:    dc.b    "The End",0
 txt_floor3: dc.b    "The Third Floor",0
 txt_library: dc.b   "The Library",0
 txt_reading: dc.b   "The Reading Room",0
@@ -7886,10 +8590,11 @@ txt_kitchen: dc.b   "The Kitchen",0
 txt_pantry: dc.b    "The Pantry",0
 txt_bath:   dc.b    "The Bath House",0
 txt_cistern: dc.b   "The Cistern",0
-txt_time:   dc.b    "Lit in 0:00",0
+txt_time:   dc.b    "Lit in 00:00",0
 txt_never:  dc.b    "Never out",0
 txt_once:   dc.b    "Out once",0
-txt_outs:   dc.b    "Out 0 times",0
+txt_outs:   dc.b    "Out 00 times",0,0
+txt_times:  dc.b    " times",0
 txt_more:   dc.b    "More floors to come",0
             even
 floors:     dc.l    pieces+P_FLOOR0,pieces+P_FLOOR1,pieces+P_FLOOR2,pieces+P_FLOOR0
@@ -8068,6 +8773,7 @@ twice_half: dc.w    $0000,$0000,$0101,$0101,$0202,$0202,$0303,$0303,$0404,$0404,
 ; The light's colours, red, green, blue of 256: the room's eight levels (the night's, then the fires'), and yours
 room_light: dc.w    30,34,54, 40,45,72, 54,58,88, 84,74,84, 132,96,68, 184,128,70, 234,164,82, 280,200,100
 room_light_awake: dc.w 74,56,48, 98,76,60, 126,98,74, 152,118,86, 184,138,90, 218,162,94, 252,186,100, 290,210,108
+room_light_dawn: dc.w 132,112,132, 164,138,150, 200,166,166, 224,186,172, 238,196,164, 252,200,148, 266,206,132, 290,212,116
 your_light: dc.w    272,212,130
 flicker:    dc.w    256,256, 244,250, 262,240, 250,262, 236,254, 258,246, 246,234, 266,258
             dc.w    240,262, 254,238, 232,250, 262,266, 248,244, 258,256, 238,240, 252,252
@@ -8183,6 +8889,14 @@ light_cy:   ds.w    1
 light_cz:   ds.w    1
 glow_strength: ds.w 1
 safe_room:  ds.w    1
+outdoors:   ds.w    1                           ; the room is the tower's top
+edge_low:   ds.w    1                           ; how far one can go in it
+edge_high:  ds.w    1
+storm:      ds.w    1
+end_text:   ds.w    1
+far_lit:    ds.w    1                           ; how many have answered
+total_time: ds.l    1
+total_outs: ds.w    1
 rays_left:  ds.w    1
 water_on:   ds.w    1                           ; the room has water: …
 water_low:  ds.w    1                           ; … where it stands, or falls to, units …
@@ -8232,6 +8946,7 @@ small_n:    ds.w    1
 drips_n:    ds.w    1
 shades_n:   ds.w    1
 sfx_x:      ds.w    1
+sfx_tune:   ds.w    1
 boxes_n:    ds.w    1
 things_n:   ds.w    1
 braziers_n: ds.w    1
@@ -8273,6 +8988,7 @@ times_l:    ds.w    CUBES_X
 times_x:    ds.w    CUBES_X
 palettes:   ds.l    16*LEVELS*8
 palettes_awake: ds.l 16*LEVELS*8                ; (right after them)
+palettes_dawn: ds.l 16*LEVELS*8
 palette_mixed: ds.l LEVELS*8
 strength:   ds.w    16384
 spans:      ds.w    64*2

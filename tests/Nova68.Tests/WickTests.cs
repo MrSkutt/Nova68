@@ -195,6 +195,34 @@ public class WickTests
     }
 
     [Fact]
+    public void The_beacon_on_the_tower_is_answered_and_then_it_gets_light()
+    {
+        using var w = new Keep(play: false);
+        w.SetByte("opts", 3);
+        w.Press(0x2C); w.Frames(100);
+        Assert.Equal((3, 1), (w.Word("floor"), w.Word("outdoors")));
+        w.Put(192, 320, 0);                                     // between two merlons the storm has him, behind one it has not
+        Assert.True(w.Least(340) < 100);
+        w.Put(192, 288, 0);
+        w.SetWord("flame", 256);
+        Assert.Equal(256, w.Least(340));
+
+        w.Put(256, 240, 33); w.Frames(20);
+        Assert.Equal((1, 1), (w.Burning, w.Word("awake")));
+        w.Frames(400);
+        Assert.Equal((0, 0), (w.Word("far_lit"), w.Word("dawn")));                      // nobody answers …
+        w.Frames(300);
+        Assert.InRange(w.Word("far_lit"), 1, 3);                                        // … and then one does
+        w.Frames(1450);
+        Assert.Equal((11, 32, 3), (w.Word("far_lit"), w.Word("dawn"), w.Word("end_text")));
+        w.Press(0x2C); w.Frames(100);
+        Assert.Equal((1, 0, 0), (w.Word("on_title"), w.Word("outdoors"), w.Word("awake")));
+        w.SetByte("opts", 0);
+        w.Press(0x2C); w.Frames(100);
+        Assert.Equal((0, Hall, 0), (w.Word("floor"), w.Word("room"), w.Burning));
+    }
+
+    [Fact]
     public void The_operators_code_opens_a_menu_whose_settings_are_kept()
     {
         using var w = new Keep(play: false);
