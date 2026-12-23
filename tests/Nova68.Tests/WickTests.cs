@@ -1,0 +1,214 @@
+using Nova68.Assembler;
+using Nova68.Core;
+
+namespace Nova68.Tests;
+
+/// <summary>Wick (HD/examples/asm/wick): a candle in a dark keep, whose own flame lights it, pixel by pixel.</summary>
+[Collection(nameof(CpuCollection))]
+public class WickTests
+{
+    private const int Hall = 1, Store = 2, Chapel = 3, Well = 4;
+
+    [Fact]
+    public void The_keep_is_lit_from_its_first_brazier_to_its_last_every_frame_in_time()
+    {
+        using var w = new Keep();
+        w.To(256, 400); w.To(376, 410); w.Frames(60);
+        Assert.Equal(1, w.Burning);
+        w.To(300, 400); w.To(300, 224); w.To(530, 224);
+        Assert.Equal(Store, w.Word("room"));
+        w.To(70, 224); w.To(70, 132); w.Frames(60);
+        Assert.Equal(2, w.Burning);
+        w.To(225, 200); w.To(225, 284); w.To(376, 284); w.To(376, 284); w.To(350, 284); w.To(350, 345); w.To(408, 345);     // the crate, round to …
+        w.To(408, 196, 200); w.To(408, 215); w.Frames(8);                                                                 // … the high brazier, and up
+        w.Jump(408, 170); w.Frames(12); w.Jump(408, 130); w.Frames(80);
+        Assert.Equal(3, w.Burning);
+        w.Jump(330, 200); w.To(224, 200); w.To(224, -20);
+        Assert.Equal(Well, w.Word("room"));
+        w.To(224, 300); w.To(320, 300); w.To(320, 180);
+        while (w.LiftTop != 32) w.Frames(1);
+        w.Jump(320, 128);
+        while (w.LiftTop < 158) w.Frames(1);
+        w.Frames(6); w.Jump(352, 36); w.To(415, 32); w.To(440, 32); w.Frames(80);
+        Assert.Equal(4, w.Burning);
+        w.To(400, 40); w.Jump(400, 110); w.To(300, 224); w.To(-20, 224);
+        Assert.Equal(Chapel, w.Word("room"));
+        while (w.Word("wind_time") != 311) w.Frames(1);                                                                    // (the gust is over)
+        w.To(300, 224); w.To(200, 340); w.To(98, 340);
+        w.Jump(98, 285); w.Frames(4); w.Jump(98, 225); w.Frames(4); w.Jump(98, 160); w.Frames(4); w.Jump(98, 118); w.Frames(80);
+        Assert.Equal(5, w.Burning);
+        Assert.True(w.Late <= 6, $"{w.Late} frames late");                                                                 // (one or so as he goes through a door)
+    }
+
+    [Fact]
+    public void Water_wind_and_shades_threaten_his_flame_and_a_crate_his_back_and_a_fire_save_him()
+    {
+        using var w = new Keep();
+        w.In(Hall, 352, 224);                                   // in a drip's pool; and beside it
+        Assert.True(w.Least(200) is > 90 and < 200);
+        w.In(Hall, 352, 262);
+        Assert.Equal(256, w.Least(200));
+
+        w.In(Well, 224, 288);                                   // in the draught; and with a crate between him and the window
+        Assert.True(w.Least(340) < 60);
+        w.In(Well, 224, 288);
+        w.Crate(96, 260);
+        Assert.Equal(256, w.Least(340));
+
+        foreach (var (facing, safe) in new[] { (5, false), (1, true) })     // his back to a shade, and his face
+        {
+            w.In(Store, 330, 300);
+            w.Set("shades_at", 400 << 8); w.Set("shades_at", 370 << 8, 4); w.SetWord("shades_at", 0, 12);
+            w.SetWord("facing", facing);
+            Assert.Equal(safe, w.Least(300) == 256);
+        }
+
+        w.In(Store, 70, 132);                                   // a fire lit, and he goes out in the next room: here he wakes
+        w.Frames(60);
+        Assert.Equal(1, w.Burning);
+        w.In(Well, 224, 288);
+        w.SetWord("flame", 10);
+        for (var i = 0; i < 400 && w.Word("out") == 0; i++) w.Frames(1);
+        Assert.NotEqual(0, w.Word("out"));
+        w.Frames(200);
+        Assert.Equal((Store, 0, 256, 1), (w.Word("room"), w.Word("out"), w.Word("flame"), w.Burning));
+        Assert.Equal((70, 132), ((int)w.Place("wick_x"), (int)w.Place("wick_y")));
+    }
+
+    [Fact]
+    public void The_lift_waits_on_a_crate_or_on_his_head()
+    {
+        using var w = new Keep();
+        w.In(Well, 320, 200);
+        while (w.LiftTop < 120) w.Frames(1);
+        w.Set("wick_y", 128 << 8);
+        Assert.Equal(54 + 32, w.Lowest(520));
+        Assert.Equal(0, w.Place("wick_z"));
+        w.Set("wick_y", 200 << 8);
+        Assert.Equal(32, w.Lowest(520));
+        while (w.LiftTop < 120) w.Frames(1);
+        w.Crate(292, 100);
+        Assert.Equal(56 + 32, w.Lowest(520));
+    }
+
+    /// <summary>The game started, and a player of it.</summary>
+    private sealed class Keep : IDisposable
+    {
+        private readonly Machine _m = new();
+        private readonly Dictionary<string, long> _symbols;
+        private readonly string _dir = Directory.CreateTempSubdirectory("wick").FullName;
+        private readonly bool[] _held = new bool[4];
+        private int _clock;
+        public int Late;
+
+        public Keep()
+        {
+            var root = new DirectoryInfo(AppContext.BaseDirectory);
+            while (!File.Exists(Path.Combine(root!.FullName, "Nova68.slnx"))) root = root.Parent;
+            var game = Path.Combine(root.FullName, "HD", "examples", "asm", "wick");
+            var options = new AssemblerOptions();
+            options.IncludePaths.Add(Path.Combine(root.FullName, "sdk"));
+            _symbols = M68kAssembler.AssembleFile(Path.Combine(game, "wick.s"), options).Symbols.ToDictionary(s => s.Key, s => (long)s.Value);
+            File.Copy(Path.Combine(game, "wick.n68"), Path.Combine(_dir, "wick.n68"));
+            _m.LoadRom(SystemRom.Load());
+            _m.Host.Mount(_dir);
+            _m.Host.BootPath = "wick.n68";
+            _m.Reset();
+            for (var i = 0; i < 600 && Word("clock") < 60; i++) _m.RunFrame();
+            Assert.Equal(1, Word("on_title"));
+            _m.Input.KeyDown(0x2C);
+            _m.RunFrame(); _m.RunFrame();
+            _m.Input.KeyUp(0x2C);
+            for (var i = 0; i < 100; i++) _m.RunFrame();
+            Assert.Equal((0, Hall), (Word("on_title"), Word("room")));
+            Late = 0;
+        }
+
+        public void Dispose() { _m.Dispose(); Directory.Delete(_dir, true); }
+
+        private uint At(string name, int offset = 0) => 0x100000 + (uint)_symbols[name] + (uint)offset;
+        public int Word(string name) => (short)_m.Bus.Read16(At(name));
+        public double Place(string name) => (int)_m.Bus.Read32(At(name)) / 256.0;
+        public void Set(string name, int value, int offset = 0) => _m.Bus.Write32(At(name, offset), (uint)value);
+        public void SetWord(string name, int value, int offset = 0) => _m.Bus.Write16(At(name, offset), (ushort)value);
+        public int Burning => System.Numerics.BitOperations.PopCount(_m.Bus.Read32(At("burning")));
+        public int LiftTop => _m.Bus.Read16(_m.Bus.Read32(At("lift_box")) + 10);
+
+        public void Frames(int n)
+        {
+            for (; n > 0; n--)
+            {
+                _m.RunFrame();
+                if (Word("clock") == _clock && Word("fade") == 0) Late++;
+                _clock = Word("clock");
+            }
+        }
+
+        /// <summary>Walks there with the arrows, until he is there, in another room, or it takes too long.</summary>
+        public void To(double x, double y, int most = 400)
+        {
+            var room = Word("room");
+            for (var i = 0; i < most && Word("room") == room; i++)
+            {
+                if (Math.Abs(x - Place("wick_x")) < 2.5 && Math.Abs(y - Place("wick_y")) < 2.5) break;
+                Steer(x, y);
+                Frames(1);
+            }
+            Release();
+            if (Word("room") != room) Frames(30);
+        }
+
+        public void Jump(double x, double y)
+        {
+            _m.Input.KeyDown(0x2C);
+            Frames(3);
+            _m.Input.KeyUp(0x2C);
+            for (var i = 0; i < 70; i++)
+            {
+                Steer(x, y);
+                Frames(1);
+                if (Word("on_ground") != 0) break;
+            }
+            Release();
+        }
+
+        private void Steer(double x, double y)
+        {
+            double dx = x - Place("wick_x"), dy = y - Place("wick_y");
+            Hold(0, dx > 2); Hold(1, dx < -2); Hold(2, dy > 2); Hold(3, dy < -2);
+        }
+
+        private void Release() { for (var i = 0; i < 4; i++) Hold(i, false); }
+
+        private void Hold(int arrow, bool on)
+        {
+            if (_held[arrow] == on) return;
+            _held[arrow] = on;
+            if (on) _m.Input.KeyDown(0x4F + arrow); else _m.Input.KeyUp(0x4F + arrow);
+        }
+
+        /// <summary>A room as it is when he comes in, he at a place in it, his flame full.</summary>
+        public void In(int room, int x, int y)
+        {
+            SetWord("go_to", room);
+            for (var i = 0; i < 90; i++) _m.RunFrame();
+            Set("wick_x", x << 8); Set("wick_y", y << 8); Set("wick_z", 0);
+            SetWord("flame", 256);
+            Frames(1);
+        }
+
+        /// <summary>The room's first crate put somewhere: its box (what can be pushed has 1 in its flags), and its object.</summary>
+        public void Crate(int x, int y)
+        {
+            var box = At("boxes");
+            while (_m.Bus.Read16(box + 16) != 1) box += 20;
+            _m.Bus.Write16(box, (ushort)x); _m.Bus.Write16(box + 2, (ushort)y);
+            _m.Bus.Write16(box + 6, (ushort)(x + 56)); _m.Bus.Write16(box + 8, (ushort)(y + 56));
+            var crate = _m.Bus.Read32(box + 12);
+            _m.Bus.Write32(crate + 4, (uint)x << 8); _m.Bus.Write32(crate + 8, (uint)y << 8); _m.Bus.Write16(crate + 20, 1);
+        }
+
+        public int Least(int frames) { var least = 256; for (; frames > 0; frames--) { Frames(1); least = Math.Min(least, Word("flame")); } return least; }
+        public int Lowest(int frames) { var low = 999; for (; frames > 0; frames--) { Frames(1); low = Math.Min(low, LiftTop); } return low; }
+    }
+}

@@ -16,6 +16,11 @@
 ;                 second, past whatever stands in its way (SOLID). A cube in shadow has its light looked up where there
 ;                 is no memory at all, which reads as 0: no test for each pixel
 ;
+; His flame is his life, and its strength how far he sees: water drips on it (a crate over the pool takes the drops), a
+; draught from a window tears at it (not in the lee of a crate or a pillar), and shades creep up from behind and blow at
+; it, but shrink from him when he looks their way, and melt in a brazier's light. It grows again by a fire that burns, and
+; when it goes out he wakes by the last one.
+;
 ; The arrows walk along the room's sides (up is up and right), Space (or A) jumps; walk into a crate to push it. Go
 ; near a brazier to light it. Esc leaves.
 ;
@@ -41,6 +46,7 @@ TABLE           equ     $04000000               ; full light …
 HALF            equ     $01000000               ; … half of it, this much after …
 DARK            equ     $10000000               ; … and none: past the end of the memory
 LEVELS          equ     24
+AS_IT_IS        equ     254                     ; the light number of what shines by itself
 PLANES          equ     44                      ; 8 pixels of depth each
 MIDPLANE        equ     22
 REACH           equ     128                     ; pixels
@@ -86,12 +92,15 @@ OK_PIECE        equ     0
 OK_FLAME        equ     1                       ; shines by itself
 OK_SHADOW       equ     2
 OK_WICK         equ     3
-OBJECTS         equ     16
+OK_WATER        equ     4
+OK_NIGHT        equ     5                       ; no fire's light on it: a shade, but for its eyes; a window's pane
+OBJECTS         equ     32                      ; (a power of 2)
 OBJ_THINGS      equ     0                       ; crates and lifts
 OBJ_FIRES       equ     8
-OBJ_SHADOW      equ     13
-OBJ_WICK        equ     14
-OBJ_FLAME       equ     15
+OBJ_SMALL       equ     12                      ; drops and their rings, shades, a window's pane
+OBJ_SHADOW      equ     29
+OBJ_WICK        equ     30
+OBJ_FLAME       equ     31
 
 ; A box that stops you
 B_X0            equ     0                       ; W
@@ -222,7 +231,8 @@ start:  lea     VID,a6
 
 ; --- The title: a room with the name in it --------------------------------------
 
-title:  move.l  #1,burning                      ; (the title's own brazier)
+title:  bsr     full_flame
+        move.l  #1,burning                      ; (the title's own brazier)
         move.w  #1,on_title
         clr.w   room
         bsr     enter_room
@@ -235,6 +245,11 @@ new_game:
         move.l  #(330<<8),wick_y
         clr.l   wick_z
         move.w  #1,facing
+        bsr     full_flame
+        move.l  wick_x,safe_x                   ; (until a brazier burns he wakes here)
+        move.l  wick_y,safe_y
+        clr.l   safe_z
+        move.w  room,safe_room
         bsr     enter_room
 
 ; --- Every frame ------------------------------------------------------------------
@@ -246,8 +261,16 @@ loop:   rom     ROM_WAITVBL
         beq.s   .play
         bsr     title_walk
         bra.s   .both
-.play:  bsr     walk
+.play:  tst.w   out                             ; (in the dark he stands still)
+        beq.s   .burns
+        clr.w   joy_x
+        clr.w   joy_y
+        clr.w   jump_new
+.burns: bsr     walk
+        tst.w   out
+        bne.s   .out
         bsr     braziers_near
+.out:   bsr     dangers
 .both:  bsr     lifts
         bsr     place_wick
         bsr     fires
@@ -268,10 +291,26 @@ loop:   rom     ROM_WAITVBL
 .game:  move.w  go_to,d0
         beq     loop
         clr.w   go_to
-        move.w  d0,room
+        tst.w   out                             ; it went out: he wakes by the last fire
+        beq.s   .walks
+        move.l  safe_x,wick_x
+        move.l  safe_y,wick_y
+        move.l  safe_z,wick_z
+        move.w  safe_room,d0
+.walks: move.w  d0,room
         bsr     enter_room
         bra     loop
 bye:    rom     ROM_MUSICSTOP
+        lea     AUD+(SFX_VOICE*AUD_VOICE),a0
+        moveq   #SFX_VOICES-1,d0
+.quiet: move.l  #CMD_CUT,AUD_CMD(a0)
+        lea     AUD_VOICE(a0),a0
+        dbf     d0,.quiet
+        lea     VID+VID_SPRITE,a0
+        move.w  #SPRITES-1,d0
+.off:   clr.w   SPR_CTRL(a0)
+        lea     VID_SPRITE_SIZE(a0),a0
+        dbf     d0,.off
         moveq   #0,d1
         rom     ROM_EXIT
 
@@ -807,7 +846,21 @@ place_wick:
         move.w  clock,d0
         lsr.w   #2,d0
         and.w   #7,d0
-        lea     flames,a2
+        move.w  blown,d1                        ; blown to a side?
+        beq.s   .upright
+        move.w  clock,d0
+        lsr.w   #1,d0
+        and.w   #7,d0
+.upright: addq.w #1,d1
+        lsl.w   #3,d1
+        add.w   d1,d0
+        cmp.w   #160,flame_shown                ; its size
+        bge.s   .big
+        add.w   #24,d0
+        cmp.w   #72,flame_shown
+        bge.s   .big
+        add.w   #24,d0
+.big:   lea     flames,a2
         move.l  (a2,d0.w*4),d0
         add.l   #pieces,d0
         move.l  d0,O_PIECE(a1)
@@ -1009,6 +1062,656 @@ fires:  lea     braziers,a2
         dbf     d7,.one
         rts
 
+; --- What threatens the flame ---------------------------------------------------------------------
+
+; His flame is his life: its strength (0 – 256) is how far his light reaches. Water that drips takes some of it, so
+; does a draught, and the shades that creep up behind him blow at it. In peace it grows again, though not to its full:
+; that takes a brazier that burns. When it goes out he wakes at the last one he stood by.
+FLAME           equ     256
+FLAME_ALONE     equ     200                     ; what it grows to by itself
+OUT_TIME        equ     100                     ; frames in the dark
+
+; A drip
+D_X             equ     0                       ; W  units
+D_Y             equ     2
+D_T             equ     4                       ; W  frames since the last drop
+D_RT            equ     6                       ; W  … since it made its rings, or 0
+D_Z             equ     8                       ; L  the drop, 24.8 …
+D_V             equ     12                      ; L  … and its speed
+D_DROP          equ     16                      ; L  their objects
+D_RING          equ     20
+D_SIZE          equ     24
+DRIPS           equ     4
+DRIP_EVERY      equ     170
+DRIP_FROM       equ     224
+; A shade
+S_X             equ     0                       ; L  units, 24.8
+S_Y             equ     4
+S_HOME_X        equ     8                       ; W  the corner it lurks in
+S_HOME_Y        equ     10
+S_STATE         equ     12                      ; W  0 lurks and creeps, 1 flees, 2 is gone
+S_T             equ     14                      ; W
+S_LIT           equ     16                      ; W  for how long a brazier has shone on it
+S_NEW           equ     18                      ; W  the room has just been entered
+S_OBJ           equ     20                      ; L
+S_SIZE          equ     24
+SHADES          equ     3
+; The draught of a room: from a window in one wall right across
+WIND_EVERY      equ     340
+
+full_flame:
+        move.w  #FLAME,flame
+        move.w  #FLAME,flame_shown
+        clr.w   hurt_time
+        clr.w   out
+        clr.w   blown
+        rts
+
+dangers:
+        bsr     tend_flame
+        bsr     drips
+        bsr     draught
+        bra     creep
+
+tend_flame:
+        move.w  out,d0
+        beq.s   .burns
+        addq.w  #1,out                          ; it is out: dark, and then he wakes
+        cmp.w   #OUT_TIME,d0
+        bne     .shown
+        move.w  #1,go_to
+        bra     .shown
+.burns: lea     braziers,a1
+        moveq   #BRAZIERS-1,d7
+.one:   tst.w   Z_LIT(a1)
+        beq.s   .not
+        move.w  wick_x+1,d0
+        sub.w   Z_X(a1),d0
+        bpl.s   .acr
+        neg.w   d0
+.acr:   cmp.w   #72,d0
+        bgt.s   .not
+        move.w  wick_y+1,d0
+        sub.w   Z_Y(a1),d0
+        bpl.s   .dwn
+        neg.w   d0
+.dwn:   cmp.w   #72,d0
+        bgt.s   .not
+        move.w  wick_z+1,d0
+        add.w   #FLAME_Z,d0
+        sub.w   Z_Z(a1),d0
+        bpl.s   .hgt
+        neg.w   d0
+.hgt:   cmp.w   #72,d0
+        ble.s   .warm
+.not:   lea     Z_SIZE(a1),a1
+        dbf     d7,.one
+        tst.w   hurt_time                       ; by itself
+        beq.s   .peace
+        subq.w  #1,hurt_time
+        bra.s   .shown
+.peace: move.w  clock,d0
+        and.w   #1,d0
+        bne.s   .shown
+        cmp.w   #FLAME_ALONE,flame
+        bge.s   .shown
+        addq.w  #1,flame
+        bra.s   .shown
+.warm:  move.w  flame,d0                        ; by a fire
+        addq.w  #4,d0
+        cmp.w   #FLAME,d0
+        ble.s   .most
+        move.w  #FLAME,d0
+.most:  move.w  d0,flame
+        tst.w   on_ground
+        beq.s   .shown
+        move.l  wick_x,safe_x                   ; (here he wakes)
+        move.l  wick_y,safe_y
+        move.l  wick_z,safe_z
+        move.w  room,safe_room
+.shown: move.w  flame,d0                        ; what is seen of it follows
+        sub.w   flame_shown,d0
+        cmp.w   #5,d0
+        ble.s   .up
+        moveq   #5,d0
+.up:    cmp.w   #-5,d0
+        bge.s   .less
+        moveq   #-5,d0
+.less:  add.w   d0,flame_shown
+        rts
+
+; D0 less of it
+hurt:   movem.l d0-d3/a0,-(sp)
+        tst.w   out
+        bne.s   .done
+        move.w  #90,hurt_time
+        sub.w   d0,flame
+        bgt.s   .done
+        clr.w   flame
+        move.w  #1,out
+        lea     objects+(OBJ_FLAME*O_SIZE),a0
+        move.w  #-1,O_ON(a0)
+        moveq   #SFX_OUT,d0
+        bsr     sfx
+        moveq   #BURST_SMOKE,d0
+        move.w  light_x,d1
+        move.w  light_y,d2
+        moveq   #9,d3
+        bsr     burst
+.done:  movem.l (sp)+,d0-d3/a0
+        rts
+
+; A blow at once: D0 less of it, and it flutters
+blow:   bsr     hurt
+        sub.w   #70,flame_shown
+        bpl.s   .done
+        clr.w   flame_shown
+.done:  rts
+
+; The drops: they fall, and stop at him, at what stands there, or in the pool
+drips:  lea     dripping,a2
+        move.w  drips_n,d7
+        bra     .next
+.one:   move.l  D_DROP(a2),a1
+        addq.w  #1,D_T(a2)
+        cmp.w   #DRIP_EVERY,D_T(a2)
+        blo.s   .falls
+        clr.w   D_T(a2)
+        move.l  #(DRIP_FROM<<8),D_Z(a2)
+        clr.l   D_V(a2)
+        move.w  #1,O_ON(a1)
+.falls: tst.w   O_ON(a1)
+        ble     .rings
+        move.l  D_V(a2),d0
+        add.l   #56,d0
+        move.l  d0,D_V(a2)
+        move.l  D_Z(a2),d2
+        sub.l   d0,d2
+        bmi     .floor
+        move.l  d2,D_Z(a2)
+        move.l  d2,O_Z(a1)
+        move.w  #1,O_MOVED(a1)
+        asr.l   #8,d2
+        tst.w   out
+        bne.s   .past
+        move.w  wick_x+1,d0
+        sub.w   D_X(a2),d0
+        bpl.s   .acr
+        neg.w   d0
+.acr:   cmp.w   #17,d0
+        bgt.s   .past
+        move.w  wick_y+1,d0
+        sub.w   D_Y(a2),d0
+        bpl.s   .dwn
+        neg.w   d0
+.dwn:   cmp.w   #17,d0
+        bgt.s   .past
+        move.w  d2,d0
+        sub.w   wick_z+1,d0
+        bmi.s   .past
+        cmp.w   #66,d0
+        bgt.s   .past
+        moveq   #100,d0                         ; on his flame
+        bsr     blow
+        moveq   #SFX_HISS,d0
+        bsr     sfx
+        moveq   #BURST_SMOKE,d0
+        move.w  light_x,d1
+        move.w  light_y,d2
+        moveq   #4,d3
+        bsr     burst
+        bra.s   .splash
+.past:  move.w  D_X(a2),d0
+        move.w  D_Y(a2),d1
+        bsr     cube_of
+        lea     solid,a0
+        tst.b   (a0,d3.w)
+        beq.s   .rings
+        bra.s   .splash
+.floor: clr.l   D_Z(a2)
+        move.w  #1,D_RT(a2)
+        move.l  D_RING(a2),a0
+        move.w  #1,O_ON(a0)
+.splash: move.w #-1,O_ON(a1)
+        move.w  D_X(a2),d0
+        move.w  D_Y(a2),d1
+        move.l  D_Z(a2),d2
+        asr.l   #8,d2
+        bsr     where
+        move.w  d3,d1
+        move.w  d4,d2
+        moveq   #SFX_DRIP,d0
+        bsr     sfx_at
+        moveq   #BURST_WATER,d0
+        moveq   #6,d3
+        bsr     burst
+.rings: move.w  D_RT(a2),d0
+        beq.s   .still
+        move.l  D_RING(a2),a1
+        addq.w  #1,D_RT(a2)
+        subq.w  #1,d0
+        ext.l   d0
+        divu.w  #5,d0
+        cmp.w   #6,d0
+        bhs.s   .over
+        move.l  d0,d1
+        swap    d1
+        tst.w   d1
+        bne.s   .still
+        lea     rings,a0
+        move.l  (a0,d0.w*4),d0
+        add.l   #pieces,d0
+        move.l  d0,O_PIECE(a1)
+        move.w  #1,O_MOVED(a1)
+        bra.s   .still
+.over:  clr.w   D_RT(a2)
+        move.w  #-1,O_ON(a1)
+.still: lea     D_SIZE(a2),a2
+.next:  dbf     d7,.one
+        rts
+
+; The draught: a breath first, then the gust. Where he is in it, and nothing is between him and the window, it tears
+; at his flame
+draught:
+        clr.w   blown
+        tst.w   wind_kind
+        beq     .done
+        move.w  wind_time,d0
+        addq.w  #1,d0
+        cmp.w   #WIND_EVERY,d0
+        blo.s   .on
+        moveq   #0,d0
+.on:    move.w  d0,wind_time
+        moveq   #0,d1                           ; how strong it is on its way to be
+        cmp.w   #150,d0
+        blo.s   .calm
+        bne.s   .sounds
+        movem.l d0-d1,-(sp)
+        moveq   #SFX_WIND,d0
+        move.w  #180,d1                         ; (from the left wall, or the right)
+        cmp.w   #1,wind_kind
+        beq.s   .side
+        move.w  #460,d1
+.side:  bsr     sfx_at
+        movem.l (sp)+,d0-d1
+.sounds: moveq  #70,d1
+        cmp.w   #205,d0
+        blo.s   .calm
+        move.w  #256,d1
+        cmp.w   #310,d0
+        blo.s   .calm
+        moveq   #0,d1
+.calm:  move.w  wind,d0
+        sub.w   d0,d1
+        cmp.w   #5,d1
+        ble.s   .rises
+        moveq   #5,d1
+.rises: cmp.w   #-5,d1
+        bge.s   .falls
+        moveq   #-5,d1
+.falls: add.w   d1,d0
+        move.w  d0,wind
+        cmp.w   #110,d0
+        blo     .done
+        tst.w   out
+        bne     .done
+        move.w  wick_x+1,d0
+        move.w  wick_y+1,d1
+        move.w  d1,d4                           ; how far beside it he is; how far from the window
+        move.w  d0,d5
+        moveq   #1,d6                           ; (from cube to cube)
+        cmp.w   #1,wind_kind
+        beq.s   .alongx
+        move.w  d0,d4
+        move.w  d1,d5
+        moveq   #CUBES_X,d6
+        moveq   #0,d1
+        bra.s   .beside
+.alongx: moveq  #0,d0
+.beside: sub.w  wind_at,d4
+        bpl.s   .dist
+        neg.w   d4
+.dist:  cmp.w   #28,d4
+        bgt.s   .done
+        move.w  wick_z+1,d2
+        add.w   #40,d2
+        cmp.w   #150,d2
+        bgt.s   .done
+        bsr     cube_of
+        lea     solid,a0
+        add.w   d3,a0
+        sub.w   #HALF_W,d5
+        asr.w   #4,d5
+        bmi.s   .bare
+.cube:  tst.b   (a0)
+        bne.s   .done                           ; (in the lee of something)
+        add.w   d6,a0
+        dbf     d5,.cube
+.bare:  move.w  #1,blown                        ; to the right on the screen …
+        cmp.w   #1,d6
+        beq.s   .tears
+        move.w  #-1,blown                       ; … or the left
+.tears: moveq   #2,d0
+        bsr     hurt
+.done:  rts
+
+; The shades: they shun the braziers' light, creep up on him when he looks another way, and shrink from him when he turns
+creep:  lea     shades_at,a2
+        move.w  shades_n,d7
+        bra     .next
+.one:   move.w  d7,-(sp)
+        cmp.w   #2,S_STATE(a2)
+        beq     .gone
+        move.l  S_OBJ(a2),a1
+        move.w  S_X+1(a2),d0
+        move.w  S_Y+1(a2),d1
+        moveq   #8,d2
+        bsr     cube_of
+        move.w  d3,d6                           ; (the floor's cube there: what light reaches is known of what is seen)
+        ; does a brazier shine on it?
+        lea     braziers,a0
+        moveq   #BRAZIERS-1,d7
+.fire:  cmp.w   #2,Z_LIT(a0)
+        blt.s   .dark
+        move.l  Z_SEEN(a0),a3
+        tst.b   (a3,d6.w)
+        beq.s   .dark
+        move.w  d0,d2
+        sub.w   Z_X(a0),d2
+        move.w  d1,d3
+        sub.w   Z_Y(a0),d3
+        move.w  d2,d4
+        muls.w  d4,d4
+        move.w  d3,d5
+        muls.w  d5,d5
+        add.l   d5,d4
+        cmp.l   #210*210,d4
+        blt.s   .lit
+.dark:  lea     Z_SIZE(a0),a0
+        dbf     d7,.fire
+        clr.w   S_NEW(a2)
+        tst.w   S_LIT(a2)
+        beq.s   .hunts
+        subq.w  #1,S_LIT(a2)
+        bra.s   .hunts
+.lit:   tst.w   S_NEW(a2)                       ; (it was lit when he came in: it is not here)
+        bne     .never
+        addq.w  #1,S_LIT(a2)
+        cmp.w   #70,S_LIT(a2)
+        bhs     .melts
+        move.w  #560,d4                         ; away from it
+        bsr     glide
+        moveq   #3,d5
+        bra     .show
+.hunts: move.w  wick_x+1,d2                     ; to him
+        sub.w   d0,d2
+        move.w  wick_y+1,d3
+        sub.w   d1,d3
+        moveq   #0,d5                           ; (it looks at him: left or right on the screen)
+        cmp.w   d3,d2
+        blt.s   .looks
+        moveq   #1,d5
+.looks: move.w  d2,d4
+        muls.w  d4,d4
+        move.w  d3,d7
+        muls.w  d7,d7
+        add.l   d7,d4                           ; how far, squared
+        tst.w   S_STATE(a2)
+        beq.s   .bold
+        subq.w  #1,S_T(a2)
+        bne.s   .home
+        clr.w   S_STATE(a2)
+.home:  move.w  #640,d4
+        bra     .to_home
+.bold:  tst.w   out
+        bne     .slow_home
+        cmp.l   #270*270,d4
+        bhs.s   .slow_home
+        cmp.l   #25*25,d4                       ; at him?
+        bhs.s   .near
+        cmp.w   #36,wick_z+1
+        bge     .waits
+        move.w  #120,d0
+        bsr     blow
+        moveq   #SFX_SHADE,d0
+        bsr     sfx
+        move.w  #1,S_STATE(a2)
+        move.w  #200,S_T(a2)
+        bra     .show
+.near:  move.w  facing,d0                       ; does he look at it, and is it in his light?
+        lea     looks_x,a0
+        move.w  (a0,d0.w*4),d1
+        move.w  2(a0,d0.w*4),d7
+        muls.w  d2,d1
+        muls.w  d3,d7
+        add.l   d7,d1                           ; (towards it: less than 0)
+        bpl.s   .creeps
+        lea     cube_level,a0
+        tst.b   (a0,d6.w)
+        beq.s   .creeps
+        cmp.l   #150*150,d4
+        bhs.s   .creeps
+        neg.w   d2
+        neg.w   d3
+        move.w  #260,d4
+        bsr     glide
+        moveq   #3,d5
+        bra.s   .show
+.creeps: move.w #330,d4
+        bsr     glide
+        bra.s   .show
+.slow_home:
+        move.w  #300,d4
+.to_home: move.w S_HOME_X(a2),d2
+        sub.w   d0,d2
+        move.w  S_HOME_Y(a2),d3
+        sub.w   d1,d3
+        move.w  d2,d0
+        or.w    d3,d0
+        addq.w  #3,d0
+        and.w   #$FFF8,d0
+        beq.s   .waits
+        bsr     glide
+.waits: move.w  clock,d0                        ; it blinks now and then
+        add.w   S_HOME_X(a2),d0
+        and.w   #127,d0
+        cmp.w   #7,d0
+        bhs.s   .show
+        moveq   #2,d5
+.show:  move.w  clock,d0                        ; its picture: how its hem hangs, its eyes
+        lsr.w   #3,d0
+        and.w   #3,d0
+        move.w  d0,d1
+        lsl.w   #2,d0
+        add.w   d5,d0
+        lea     shades,a0
+        move.l  (a0,d0.w*4),d0
+        add.l   #pieces,d0
+        move.l  d0,O_PIECE(a1)
+        move.l  S_X(a2),O_X(a1)
+        move.l  S_Y(a2),O_Y(a1)
+        cmp.w   #3,d1
+        bne.s   .bob
+        moveq   #1,d1
+.bob:   ext.l   d1
+        lsl.l   #8,d1
+        move.l  d1,O_Z(a1)
+        move.w  #1,O_MOVED(a1)
+        bra.s   .gone
+.melts: move.w  O_SX(a1),d1                     ; it is no more
+        move.w  O_SY(a1),d2
+        sub.w   #18,d2
+        moveq   #SFX_MELT,d0
+        bsr     sfx_at
+        moveq   #BURST_SMOKE,d0
+        moveq   #12,d3
+        bsr     burst
+.never: move.w  #2,S_STATE(a2)
+        move.w  #-1,O_ON(a1)
+.gone:  lea     S_SIZE(a2),a2
+        move.w  (sp)+,d7
+.next:  dbf     d7,.one
+        rts
+
+; Shade A2 goes the way D2, D3 points, D4 a frame (units, 24.8), round what stands there
+glide:  movem.l d0-d7/a0,-(sp)
+        move.w  d2,d0
+        or.w    d3,d0
+        beq     .done
+        fmove.w d2,fp0
+        fmove.w d3,fp1
+        fmove.x fp0,fp2
+        fmul.x  fp0,fp2
+        fmove.x fp1,fp3
+        fmul.x  fp1,fp3
+        fadd.x  fp3,fp2
+        fsqrt.x fp2,fp2
+        fmove.w d4,fp3
+        fdiv.x  fp2,fp3
+        fmul.x  fp3,fp0
+        fmul.x  fp3,fp1
+        fmove.l fp0,d6
+        fmove.l fp1,d7
+        move.l  S_X(a2),d0
+        add.l   d6,d0
+        asr.l   #8,d0
+        move.w  S_Y+1(a2),d1
+        bsr.s   .free
+        bne.s   .nox
+        add.l   d6,S_X(a2)
+.nox:   move.w  S_X+1(a2),d0
+        move.l  S_Y(a2),d1
+        add.l   d7,d1
+        asr.l   #8,d1
+        bsr.s   .free
+        bne.s   .done
+        add.l   d7,S_Y(a2)
+.done:  movem.l (sp)+,d0-d7/a0
+        rts
+; (is there room for it at D0, D1? → Z set)
+.free:  cmp.w   #16,d0
+        blt.s   .no
+        cmp.w   #ROOM-16,d0
+        bgt.s   .no
+        cmp.w   #16,d1
+        blt.s   .no
+        cmp.w   #ROOM-16,d1
+        bgt.s   .no
+        lea     solid,a0
+        moveq   #20,d2
+        sub.w   #12,d0
+        sub.w   #12,d1
+        bsr     cube_of
+        tst.b   (a0,d3.w)
+        bne.s   .no
+        add.w   #24,d0
+        bsr     cube_of
+        tst.b   (a0,d3.w)
+        bne.s   .no
+        add.w   #24,d1
+        bsr     cube_of
+        tst.b   (a0,d3.w)
+        bne.s   .no
+        sub.w   #24,d0
+        bsr     cube_of
+        tst.b   (a0,d3.w)
+        rts
+.no:    moveq   #1,d3
+        rts
+
+; Danger D0 of a room at D4, D5 (units)
+add_danger:
+        cmp.w   #DRAUGHT_X,d0
+        beq     .windx
+        cmp.w   #DRAUGHT_Y,d0
+        beq     .windy
+        cmp.w   #SHADE,d0
+        beq     .shade
+        lea     dripping,a2
+        move.w  drips_n,d0
+        move.w  d0,d1
+        mulu.w  #D_SIZE,d0
+        add.l   d0,a2
+        addq.w  #1,drips_n
+        move.w  d4,D_X(a2)
+        move.w  d5,D_Y(a2)
+        mulu.w  #61,d1                          ; (not all at once)
+        add.w   #60,d1
+        move.w  d1,D_T(a2)
+        clr.w   D_RT(a2)
+        bsr     .small
+        move.l  a1,D_RING(a2)
+        move.w  #OK_WATER,O_KIND(a1)
+        bsr     .small
+        move.l  a1,D_DROP(a2)
+        move.w  #OK_WATER,O_KIND(a1)
+        lea     drop,a0
+        move.l  (a0),d0
+        add.l   #pieces,d0
+        move.l  d0,O_PIECE(a1)
+        lea     pieces+P_POOL,a0
+        move.w  d4,d0
+        move.w  d5,d1
+        moveq   #0,d2
+        bra     put
+.windx: move.w  #1,wind_kind
+        moveq   #0,d4
+        lea     panes+4,a0
+        move.w  d5,d0
+        bra.s   .pane
+.windy: move.w  #2,wind_kind
+        moveq   #0,d5
+        lea     panes,a0
+        move.w  d4,d0
+.pane:  add.w   #32,d0
+        move.w  d0,wind_at
+        bsr     .small
+        move.w  #OK_NIGHT,O_KIND(a1)
+        move.w  #1,O_ON(a1)
+        move.w  #1,O_MOVED(a1)
+        move.l  (a0),d0
+        add.l   #pieces,d0
+        move.l  d0,O_PIECE(a1)
+        rts
+.shade: lea     shades_at,a2
+        move.w  shades_n,d0
+        mulu.w  #S_SIZE,d0
+        add.l   d0,a2
+        addq.w  #1,shades_n
+        bsr.s   .small
+        move.l  a1,S_OBJ(a2)
+        move.l  O_X(a1),S_X(a2)
+        move.l  O_Y(a1),S_Y(a2)
+        move.w  d4,S_HOME_X(a2)
+        move.w  d5,S_HOME_Y(a2)
+        clr.w   S_STATE(a2)
+        clr.w   S_LIT(a2)
+        move.w  #1,S_NEW(a2)
+        move.w  #OK_NIGHT,O_KIND(a1)
+        move.w  #1,O_ON(a1)
+        move.w  #1,O_MOVED(a1)
+        lea     shades,a0
+        move.l  (a0),d0
+        add.l   #pieces,d0
+        move.l  d0,O_PIECE(a1)
+        rts
+; (→ A1 = an object for it, at its place)
+.small: lea     objects+(OBJ_SMALL*O_SIZE),a1
+        move.w  small_n,d0
+        mulu.w  #O_SIZE,d0
+        add.l   d0,a1
+        addq.w  #1,small_n
+        moveq   #0,d0
+        move.w  d4,d0
+        lsl.l   #8,d0
+        move.l  d0,O_X(a1)
+        moveq   #0,d0
+        move.w  d5,d0
+        lsl.l   #8,d0
+        move.l  d0,O_Y(a1)
+        clr.l   O_Z(a1)
+        rts
+
 ; --- A room --------------------------------------------------------------------------
 
 ; Room `room` built: its pieces put together by depth, what stops you, what light can get past, its braziers' light
@@ -1069,6 +1772,12 @@ enter_room:
         clr.w   boxes_n
         clr.w   things_n
         clr.w   braziers_n
+        clr.w   small_n
+        clr.w   drips_n
+        clr.w   shades_n
+        clr.w   wind_kind
+        clr.w   wind
+        clr.w   wind_time
         clr.l   lift_box
         move.l  #dep0,put_dep                   ; the pieces go into the room itself
         clr.w   clip_x0
@@ -1270,7 +1979,10 @@ enter_room:
         clr.l   wick_z
         clr.w   title_at
 .playing:
-        clr.l   speed_z
+        tst.w   out
+        beq.s   .burns
+        bsr     full_flame
+.burns: clr.l   speed_z
         clr.w   go_to
         clr.w   was_ground
         move.w  #1,on_ground
@@ -1309,6 +2021,8 @@ fade_out:
 
 ; Thing D0 at D4, D5, D6 (units): its piece put there or made an object, its box, its cubes
 add_thing:
+        cmp.w   #DRIP,d0
+        bhs     add_danger
         lea     kinds,a3
         mulu.w  #K_SIZE,d0
         add.l   d0,a3
@@ -2210,6 +2924,7 @@ draw_objects:
         moveq   #OBJECTS-1,d7
 .one:   tst.w   O_ON(a1)
         beq     .next
+        bmi     .leaves
         tst.w   O_MOVED(a1)
         beq     .next
         clr.w   O_MOVED(a1)
@@ -2242,6 +2957,8 @@ draw_objects:
         move.w  d4,d6
         add.w   (a0)+,d6
         cmp.w   #OK_FLAME,d0
+        beq.s   .placed
+        cmp.w   #OK_NIGHT,d0
         beq.s   .placed
         bsr     shade_object
         tst.w   O_KIND(a1)
@@ -2283,7 +3000,7 @@ draw_objects:
 .new:   move.l  O_LEFT(a1),O_WLEFT(a1)
         move.l  O_RIGHT(a1),O_WRIGHT(a1)
         ; with the places there are already, if they meet
-        lea     places,a0
+.merge: lea     places,a0
         move.w  places_n,d2
         bra.s   .nplace
 .place: cmp.w   4(a0),d3
@@ -2317,6 +3034,15 @@ draw_objects:
         lea     places,a5
         move.w  places_n,d7
         bra     .nregion
+.leaves: clr.w  O_ON(a1)                        ; it is not there any more: only where it was
+        movem.w O_WLEFT(a1),d3-d6
+        clr.l   O_WLEFT(a1)
+        clr.l   O_WRIGHT(a1)
+        clr.l   O_LEFT(a1)
+        clr.l   O_RIGHT(a1)
+        cmp.w   d3,d5
+        bgt     .merge
+        bra     .next
 .region: move.w d7,-(sp)
         movem.w (a5)+,d0-d3
         move.w  d0,clip_x0
@@ -2544,8 +3270,8 @@ shade_object:
         moveq   #28,d3                          ; its middle
         moveq   #28,d4
         moveq   #28,d5
-        cmp.w   #OK_WICK,O_KIND(a1)
-        bne.s   .big
+        tst.w   O_KIND(a1)
+        beq.s   .big
         moveq   #0,d3
         moveq   #0,d4
 .big:   move.l  O_X(a1),d0
@@ -2630,10 +3356,16 @@ shade_object:
         dbf     d7,.one
         lea     sums,a4
         lea     O_SHADE(a1),a0
-        moveq   #1,d2                           ; the least of it: Wick's wax glows
+        moveq   #1,d2                           ; the least of it: Wick's wax glows, water glitters
         cmp.w   #OK_WICK,O_KIND(a1)
-        bne.s   .least
+        blo.s   .least
+        moveq   #4,d2
+        cmp.w   #OK_WATER,O_KIND(a1)
+        beq.s   .least
         moveq   #6,d2
+        tst.w   out
+        beq.s   .least
+        moveq   #1,d2
 .least: moveq   #NORMALS-1,d5
 .level: move.w  (a4)+,d0
         add.w   d2,d0
@@ -2657,12 +3389,17 @@ draw_piece:
         move.w  O_CUBE(a1),d6
         move.w  O_KIND(a1),d0
         beq.s   .own
+        cmp.w   #OK_WATER,d0
+        beq.s   .own
         moveq   #0,d3
         moveq   #CUBE_LIT,d6                    ; Wick holds the light: nothing is between
         cmp.w   #OK_WICK,d0
         beq.s   .own
         moveq   #CUBE_DARK,d6                   ; a flame needs none
         lea     bright,a4
+        cmp.w   #OK_NIGHT,d0
+        bne.s   .own
+        lea     dusk,a4
 .own:   move.w  d3,cube_mask
         move.w  d6,cube_base
         move.w  O_DEPTH(a1),d5
@@ -3536,6 +4273,13 @@ fixed_colours:
         move.l  #$FFFFF6D0,(a0)+                ; 210 sparks
         move.l  #$FFFFC040,(a0)+
         move.l  #$FFFF7818,(a0)+
+        move.l  #$F0F2F8FF,(a0)+                ; 213 snow
+        move.l  #$98D8E8FF,(a0)+
+        move.l  #$48B0D0FF,(a0)+
+        move.l  #$E0B0E0FF,(a0)+                ; 216 water
+        move.l  #$9070A8E8,(a0)+
+        move.l  #$58B8B0C0,(a0)+                ; 218 smoke
+        move.l  #$30908898,(a0)+
         rts
 
 ; Each frame: the darkness's colours for this moment, all the darker in and out of a room
@@ -3554,8 +4298,42 @@ colours:
         mulu.w  #LEVELS*8*4,d1
         lea     palettes,a0
         add.l   d1,a0
-        lea     VID+VID_PALETTE+4,a1
+        move.w  #FLAME,d0                       ; a weaker flame: so many of your light's levels less, all over
+        sub.w   flame_shown,d0
+        mulu.w  #13,d0
+        lsr.w   #8,d0
+        move.w  out,d1
+        lsr.w   #1,d1
+        add.w   d1,d0
+        beq.s   .strong
+        cmp.w   #LEVELS-1,d0
+        bls.s   .some
+        moveq   #LEVELS-1,d0
+.some:  lea     weaker,a1
+        moveq   #7,d2
+.level: moveq   #0,d1
+        sub.w   d0,d1                           ; (from none, that many times)
+        moveq   #LEVELS-1,d3
+.your:  move.w  d1,d4
+        bpl.s   .has
+        moveq   #0,d4
+.has:   move.l  (a0,d4.w*4),(a1)+
+        addq.w  #1,d1
+        dbf     d3,.your
+        lea     LEVELS*4(a0),a0
+        dbf     d2,.level
+        lea     weaker,a0
+.strong: lea    VID+VID_PALETTE+4,a1
         move.w  fade,d2
+        move.w  d2,d0                           ; what shines by itself fades too
+        lsl.w   #4,d0
+        cmp.w   #255,d0
+        bls.s   .fades
+        move.w  #255,d0
+.fades: ror.l   #8,d0
+        and.l   #$FF000000,d0
+        move.l  d0,VID+VID_PALETTE+(AS_IT_IS*4)
+        tst.w   d2
         bne.s   .dark
         moveq   #(LEVELS*8/8)-1,d0
 .eight: rept    8
@@ -3592,10 +4370,24 @@ SPARKS          equ     24
 SPR_GLOW        equ     0
 SPR_DUST        equ     1
 SPR_SPARKS      equ     (SPR_DUST+DUST)
+FLAKES          equ     40
+SPRITES         equ     (1+DUST+SPARKS+FLAKES)
+; What flies off something
+P_LIFE          equ     16                      ; W  (after its place and its way, 16.16)
+P_WHAT          equ     18                      ; W  BURST_…
+BURST_FIRE      equ     0
+BURST_WATER     equ     1
+BURST_SMOKE     equ     2
+; A flake of snow in the draught
+F_X             equ     0                       ; L  units, 24.8
+F_Y             equ     4
+F_Z             equ     8
+F_SPEED         equ     12                      ; W
+F_ON            equ     14                      ; W
 dust:   lea     VID+VID_SPRITE,a0
         tst.w   fade
         beq.s   .on
-        move.w  #(1+DUST+SPARKS)-1,d0           ; (in the dark none)
+        move.w  #SPRITES-1,d0                   ; (in the dark none)
 .off:   clr.w   SPR_CTRL(a0)
         lea     VID_SPRITE_SIZE(a0),a0
         dbf     d0,.off
@@ -3633,6 +4425,8 @@ dust:   lea     VID+VID_SPRITE,a0
         moveq   #0,d1
         move.b  (a1,d0.w),d1
         add.w   d1,d4
+        mulu.w  flame_shown,d4
+        lsr.l   #8,d4
         move.w  #255,d0
         sub.w   d4,d0
         move.w  d0,SPR_ALPHA(a0)
@@ -3708,19 +4502,24 @@ dust:   lea     VID+VID_SPRITE,a0
         dbf     d7,.mote
         lea     sparks_at,a1
         moveq   #SPARKS-1,d7
-.spark: move.w  16(a1),d0
-        beq.s   .gone
-        subq.w  #1,16(a1)
+.spark: move.w  P_LIFE(a1),d0
+        beq     .gone
+        subq.w  #1,P_LIFE(a1)
+        move.w  P_WHAT(a1),d3
+        mulu.w  #12,d3
+        lea     bursts,a3
+        add.l   d3,a3
         move.l  8(a1),d1
         add.l   d1,(a1)
         move.l  12(a1),d1
         add.l   d1,4(a1)
-        add.l   #$1200,12(a1)
+        move.l  (a3)+,d1                        ; what pulls it down, its picture
+        add.l   d1,12(a1)
         move.l  (a1),SPR_X(a0)
         move.l  4(a1),SPR_Y(a0)
-        move.l  #spark,SPR_IMAGE(a0)
-        move.w  #3,SPR_W(a0)
-        move.w  #3,SPR_H(a0)
+        move.l  (a3)+,SPR_IMAGE(a0)
+        move.w  (a3),SPR_W(a0)
+        move.w  (a3),SPR_H(a0)
         moveq   #0,d1
         cmp.w   #20,d0
         bhi.s   .full
@@ -3728,12 +4527,160 @@ dust:   lea     VID+VID_SPRITE,a0
         sub.w   d0,d1
         mulu.w  #12,d1
 .full:  move.w  d1,SPR_ALPHA(a0)
+        clr.l   SPR_SCALEX(a0)
+        clr.l   SPR_SCALEY(a0)
         move.w  #SPR_ON|(3<<SPR_PRIO),SPR_CTRL(a0)
         bra.s   .ns
 .gone:  clr.w   SPR_CTRL(a0)
 .ns:    lea     20(a1),a1
         lea     VID_SPRITE_SIZE(a0),a0
         dbf     d7,.spark
+
+; The snow a draught brings: each flake in the room's own three ways, till something stops it; behind what is nearer
+; it is not seen
+        lea     flakes_at,a1
+        moveq   #FLAKES-1,d7
+.flake: tst.w   F_ON(a1)
+        bne     .flies
+        tst.w   wind_kind
+        beq     .none
+        bsr     random
+        lsr.l   #7,d0
+        and.w   #4095,d0
+        cmp.w   wind,d0                         ; (the harder it blows the more of them)
+        bhs     .none
+        move.w  #1,F_ON(a1)
+        bsr     random
+        move.l  d0,d1
+        and.w   #511,d1
+        add.w   #900,d1
+        move.w  d1,F_SPEED(a1)
+        lsr.l   #8,d0
+        moveq   #31,d1
+        and.w   d0,d1
+        sub.w   #16,d1
+        add.w   wind_at,d1
+        ext.l   d1
+        lsl.l   #8,d1
+        move.w  d0,d2
+        lsr.w   #5,d0
+        and.l   #31,d0
+        add.w   #62,d0
+        lsl.l   #8,d0
+        move.l  d0,F_Z(a1)
+        cmp.w   #1,wind_kind
+        bne.s   .fromr
+        move.l  #(4<<8),F_X(a1)
+        move.l  d1,F_Y(a1)
+        bra.s   .flies
+.fromr: move.l  d1,F_X(a1)
+        move.l  #(4<<8),F_Y(a1)
+.flies: moveq   #0,d0
+        move.w  F_SPEED(a1),d0
+        cmp.w   #1,wind_kind
+        bne.s   .alongy
+        add.l   d0,F_X(a1)
+        bra.s   .gone_on
+.alongy: add.l  d0,F_Y(a1)
+.gone_on: moveq #7,d0                           ; (each has its own height to come down to)
+        and.w   d7,d0
+        mulu.w  #5*256,d0
+        add.l   #12*256,d0
+        sub.l   F_Z(a1),d0
+        asr.l   #4,d0
+        add.l   d0,F_Z(a1)
+        move.w  F_X+1(a1),d0
+        move.w  F_Y+1(a1),d1
+        move.w  F_Z+1(a1),d2
+        cmp.w   #ROOM-2,d0
+        bge.s   .lands
+        cmp.w   #ROOM-2,d1
+        bge.s   .lands
+        bsr     cube_of
+        lea     solid,a3
+        tst.b   (a3,d3.w)
+        beq.s   .shown
+.lands: clr.w   F_ON(a1)
+        bra.s   .none
+.shown: bsr     where
+        cmp.w   #SW-8,d3
+        bhs.s   .none
+        cmp.w   #SH-4,d4
+        bhs.s   .none
+        move.w  d4,d0
+        mulu.w  #SW,d0
+        ext.l   d3
+        add.l   d3,d0
+        lea     dep,a3
+        cmp.w   (a3,d0.l*2),d5
+        blt.s   .none
+        swap    d3
+        clr.w   d3
+        swap    d4
+        clr.w   d4
+        move.l  d3,SPR_X(a0)
+        move.l  d4,SPR_Y(a0)
+        move.l  #streak,SPR_IMAGE(a0)
+        move.w  #8,SPR_W(a0)
+        move.w  #4,SPR_H(a0)
+        clr.l   SPR_SCALEX(a0)
+        clr.l   SPR_SCALEY(a0)
+        move.w  d7,d0
+        and.w   #3,d0
+        mulu.w  #34,d0
+        move.w  d0,SPR_ALPHA(a0)
+        move.w  #SPR_ON|(3<<SPR_PRIO),d0
+        cmp.w   #1,wind_kind
+        beq.s   .right
+        or.w    #SPR_FLIPX,d0
+.right: move.w  d0,SPR_CTRL(a0)
+        bra.s   .nf
+.none:  clr.w   SPR_CTRL(a0)
+.nf:    lea     16(a1),a1
+        lea     VID_SPRITE_SIZE(a0),a0
+        dbf     d7,.flake
+        rts
+
+; D3 of BURST_… D0 fly from D1, D2 on the screen
+burst:  movem.l d0-d7/a0,-(sp)
+        move.w  d1,d4
+        move.w  d2,d5
+        move.w  d0,d6
+        lea     sparks_at,a0
+        moveq   #SPARKS-1,d7
+.one:   tst.w   P_LIFE(a0)
+        bne.s   .next
+        move.w  d4,(a0)
+        clr.w   2(a0)
+        move.w  d5,4(a0)
+        clr.w   6(a0)
+        move.w  d6,P_WHAT(a0)
+        bsr     random
+        move.l  d0,d1
+        and.l   #$1FFFF,d0
+        sub.l   #$10000,d0
+        rol.l   #8,d1
+        and.l   #$FFFF,d1
+        neg.l   d1
+        sub.l   #$8000,d1
+        cmp.w   #BURST_SMOKE,d6
+        bne.s   .fast
+        asr.l   #2,d0
+        asr.l   #1,d1
+.fast:  move.l  d0,8(a0)
+        move.l  d1,12(a0)
+        bsr     random
+        and.w   #15,d0
+        add.w   #18,d0
+        cmp.w   #BURST_SMOKE,d6
+        bne.s   .short
+        add.w   d0,d0
+.short: move.w  d0,P_LIFE(a0)
+        subq.w  #1,d3
+        ble.s   .done
+.next:  lea     20(a0),a0
+        dbf     d7,.one
+.done:  movem.l (sp)+,d0-d7/a0
         rts
 
 ; Sparks fly from brazier A1
@@ -3756,7 +4703,8 @@ sparks: movem.l d0-d3/d7/a0,-(sp)
         bsr     random
         and.w   #31,d0
         add.w   #24,d0
-        move.w  d0,16(a0)
+        move.w  d0,P_LIFE(a0)
+        clr.w   P_WHAT(a0)
         lea     20(a0),a0
         dbf     d7,.one
         movem.l (sp)+,d0-d3/d7/a0
@@ -3886,8 +4834,14 @@ SFX_JUMP        equ     1
 SFX_LAND        equ     2
 SFX_PUSH        equ     3
 SFX_LIGHT       equ     4
-SFX_VOICES      equ     5
-SFX_VOICE       equ     24
+SFX_DRIP        equ     5
+SFX_HISS        equ     6
+SFX_WIND        equ     7
+SFX_OUT         equ     8
+SFX_SHADE       equ     9
+SFX_MELT        equ     10
+SFX_VOICES      equ     11
+SFX_VOICE       equ     16                      ; (the song has the first 8)
 X_WAVE          equ     0                       ; W
 X_FRAMES        equ     2                       ; W  how long until it is let go
 X_PITCH         equ     4                       ; L  semitones, 16.16
@@ -3899,8 +4853,11 @@ X_CUTOFF        equ     24                      ; L  Hz
 X_RELEASE       equ     28                      ; L  ms
 X_SIZE          equ     32
 
-; Sound D0, heard from where Wick is on the screen
-sfx:    movem.l d0-d2/a0-a2,-(sp)
+; Sound D0, heard from where Wick is on the screen; or from D1 there
+sfx:    move.w  light_x,sfx_x
+        bra.s   sound
+sfx_at: move.w  d1,sfx_x
+sound:  movem.l d0-d2/a0-a2,-(sp)
         ext.l   d0
         move.l  d0,d2
         lsl.l   #8,d2
@@ -3913,7 +4870,7 @@ sfx:    movem.l d0-d2/a0-a2,-(sp)
         lea     sfx_left,a2
         move.w  X_FRAMES(a1),(a2,d0.l*2)
         move.l  #CMD_CUT,AUD_CMD(a0)
-        move.w  light_x,d1
+        move.w  sfx_x,d1
         sub.w   #OX,d1
         muls.w  #13000,d1
         move.l  d1,AUD_PAN(a0)
@@ -3965,7 +4922,21 @@ normals:    incbin  "normals.bin"
 glow:       incbin  "glow.bin"
 mote:       dc.b    208,209,209,255
 spark:      dc.b    212,211,212,211,210,211,212,211,212
+water:      dc.b    217,216,216,217
+smoke:      dc.b    255,219,219,219,255, 219,218,218,218,219, 219,218,218,218,219, 219,218,218,218,219, 255,219,219,219,255
+streak:     dc.b    215,215,255,255,255,255,255,255
+            dc.b    255,255,215,214,255,255,255,255
+            dc.b    255,255,255,255,214,214,255,255
+            dc.b    255,255,255,255,255,255,213,213
             even
+bursts:     dc.l    $1200,spark                 ; what pulls it down, its picture, how wide that is
+            dc.w    3,0
+            dc.l    $1800,water
+            dc.w    2,0
+            dc.l    -$100,smoke
+            dc.w    5,0
+; The eight ways he looks, along x and y
+looks_x:    dc.w    10,0, 7,7, 0,10, -7,7, -10,0, -7,-7, 0,-10, 7,-7
 
 ; What a room can have in it: its piece, its box from its corner, and what it does
 K_PIECE         equ     0                       ; L
@@ -4016,6 +4987,10 @@ BIG_W           equ     9
 BIG_I           equ     10
 BIG_C           equ     11
 BIG_K           equ     12
+DRIP            equ     13                      ; (dangers: a drip, its pool in the middle of the place given; …
+DRAUGHT_X       equ     14                      ; … a draught from a window in the west wall, along x; …
+DRAUGHT_Y       equ     15                      ; … from one in the north wall, along y; …
+SHADE           equ     16                      ; … a shade, and where it lurks)
 
 ; The rooms: the name; the doorways (1 west, 2 east, 4 north, 8 south), the walls' pattern; where each leads; and
 ; what is in it: a thing, and where in halves of a cell (0 – 15, 0 – 15, up from 0); 255 ends it
@@ -4038,6 +5013,7 @@ room_hall:  dc.l    txt_hall
             dc.b    0,2,3,0
             dc.b    PILLAR,2,2,0, PILLAR,10,2,0, PILLAR,2,10,0, PILLAR,10,10,0
             dc.b    BRAZIER,12,13,0, SLAB,0,12,0, BLOCK,0,14,0, CUBE,4,14,0, CRATE,12,4,0
+            dc.b    DRIP,11,7,0, DRIP,7,4,0
             dc.b    255
             even
 room_store: dc.l    txt_store
@@ -4046,13 +5022,15 @@ room_store: dc.l    txt_store
             dc.b    CARVED,12,2,0, CARVED,12,2,2, BRAZIER,12,2,4
             dc.b    CRATE,8,8,0, CRATE,3,12,0, SLAB,14,10,0, RIBBED,14,12,0, CUBE,13,14,0, CUBE,12,14,0, CUBE,13,14,1
             dc.b    BRAZIER,2,2,0
+            dc.b    SHADE,12,11,0
             dc.b    255
             even
 room_chapel: dc.l   txt_chapel
-            dc.b    EAST|SOUTH,2
+            dc.b    EAST|SOUTH,6
             dc.b    0,4,0,1
             dc.b    SLAB,2,8,0, BLOCK,2,6,0, BLOCK,2,4,0, SLAB,2,4,2, CARVED,2,2,0, CARVED,2,2,2, BRAZIER,2,2,4
             dc.b    PILLAR,6,2,0, PILLAR,12,2,0, PILLAR,12,10,0, CUBE,8,12,0, CUBE,9,12,0, CUBE,8,12,1
+            dc.b    DRAUGHT_X,0,8,0, SHADE,13,13,0, SHADE,5,13,0
             dc.b    255
             even
 room_well:  dc.l    txt_well
@@ -4061,6 +5039,7 @@ room_well:  dc.l    txt_well
             dc.b    LIFT,9,3,0
             dc.b    RIBBED,10,0,0, RIBBED,10,0,2, RIBBED,12,0,0, RIBBED,12,0,2, RIBBED,14,0,0, CARVED,14,0,2, BRAZIER,14,0,4
             dc.b    PILLAR,3,1,0, CRATE,3,10,0, PILLAR,13,8,0, SLAB,12,13,0, CUBE,14,14,0
+            dc.b    DRAUGHT_X,0,8,0, DRIP,10,7,0
             dc.b    255
             even
 
@@ -4109,6 +5088,8 @@ levels:     dcb.b   8,1                         ; (from 1: a tile's 0 is see-thr
             even
 jog:        dc.w    0,16,4,20, 24,8,28,12, 6,22,2,18, 30,14,26,10
 bright:     dcb.b   NORMALS,192
+dusk:       dc.b    AS_IT_IS                    ; (what is turned up in them shines, the rest is as dark as the night)
+            dcb.b   NORMALS-1,25
             even
 ; Each level twice, for two pixels at once; and half of it
 twice:      dc.w    $0000,$0101,$0202,$0303,$0404,$0505,$0606,$0707,$0808,$0909,$0A0A,$0B0B
@@ -4132,6 +5113,18 @@ effects:    dc.w    WAVE_NOISE,3                ; a step
             dc.l    40<<16,$3000,15<<16,30<<16,150<<16,520<<16,90<<16
             dc.w    WAVE_NOISE,50               ; a brazier: it catches
             dc.l    50<<16,$2800,34<<16,140<<16,900<<16,2600<<16,700<<16
+            dc.w    WAVE_SINE,10                ; a drop in its pool
+            dc.l    88<<16,$9000,9<<16,1<<16,150<<16,8000<<16,120<<16
+            dc.w    WAVE_NOISE,26               ; … on his flame
+            dc.l    74<<16,-$3000,26<<16,3<<16,420<<16,7500<<16,200<<16
+            dc.w    WAVE_NOISE,165              ; a gust
+            dc.l    44<<16,$0500,16<<16,900<<16,2600<<16,900<<16,900<<16
+            dc.w    WAVE_TRIANGLE,44            ; it goes out
+            dc.l    62<<16,-$6000,20<<16,6<<16,900<<16,1800<<16,500<<16
+            dc.w    WAVE_TRIANGLE,26            ; a shade blows
+            dc.l    43<<16,-$5000,30<<16,40<<16,500<<16,900<<16,300<<16
+            dc.w    WAVE_SINE,40                ; … and is no more
+            dc.l    64<<16,$4000,12<<16,60<<16,800<<16,2400<<16,500<<16
 
         bss
 
@@ -4146,6 +5139,9 @@ move_x:     ds.l    1
 move_y:     ds.l    1
 burning:    ds.l    1                           ; the keep's braziers that burn, a bit each
 room_name:  ds.l    1
+safe_x:     ds.l    1                           ; where he wakes
+safe_y:     ds.l    1
+safe_z:     ds.l    1
 lift_box:   ds.l    1
 put_dep:    ds.l    1
 door_to:    ds.b    4
@@ -4177,6 +5173,20 @@ light_cx:   ds.w    1
 light_cy:   ds.w    1
 light_cz:   ds.w    1
 glow_strength: ds.w 1
+safe_room:  ds.w    1
+flame:      ds.w    1                           ; its strength …
+flame_shown: ds.w   1                           ; … as it is seen
+hurt_time:  ds.w    1                           ; until it grows again
+out:        ds.w    1                           ; it is out: for so many frames
+blown:      ds.w    1                           ; -1, 1: a draught has it
+wind_kind:  ds.w    1                           ; 0 none, 1 along x, 2 along y …
+wind_at:    ds.w    1                           ; … at this y, x
+wind_time:  ds.w    1
+wind:       ds.w    1                           ; 0 – 256
+small_n:    ds.w    1
+drips_n:    ds.w    1
+shades_n:   ds.w    1
+sfx_x:      ds.w    1
 boxes_n:    ds.w    1
 things_n:   ds.w    1
 braziers_n: ds.w    1
@@ -4198,6 +5208,10 @@ boxes:      ds.b    BOXES*B_SIZE
 braziers:   ds.b    BRAZIERS*Z_SIZE
 motes:      ds.b    DUST*16
 sparks_at:  ds.b    SPARKS*20
+flakes_at:  ds.b    FLAKES*16
+dripping:   ds.b    DRIPS*D_SIZE
+shades_at:  ds.b    SHADES*S_SIZE
+weaker:     ds.l    LEVELS*8
 canvas:     ds.b    200*12
 first_bit:  ds.b    256
 tile_map:   ds.w    TILES_N

@@ -146,6 +146,8 @@ Make("BRAZIER", new V(8, 8, 0), new V(56, 56, 52), p =>
     var ring = new V(Math.Sqrt((p.X - 32) * (p.X - 32) + (p.Y - 32) * (p.Y - 32)) - 20.3, p.Z - 46, 0).Length - 2; return Math.Min(d, ring);
 }, (p, n) => { var r2 = (p.X - 32) * (p.X - 32) + (p.Y - 32) * (p.Y - 32); return p.Z > 34 && p.Z < 46 && r2 < 300 && n.Z > 0.2 ? new C(0.30, 0.22, 0.20) * (0.7 + Noise(p.X * 0.4, p.Y * 0.4, 1) * 0.8) : new C(0.42, 0.38, 0.38) * (0.75 + Fbm(p, 0.2) * 0.6); });
 
+// A window's opening, by how far from its edge
+static double Window(V p) => Math.Min(Math.Max(Math.Abs(p.X - 32) - 14, Math.Max(55 - p.Z, p.Z - 94)), new V(p.X - 32, 0, p.Z - 94).Length - 14);
 // The walls: inside faces along y = 0 (seen from the left below) and along x = 0, 144 high; the same, turned
 const double wallH = 144;
 foreach (var (turn, side) in new[] { (false, "R"), (true, "L") })
@@ -162,9 +164,10 @@ foreach (var (turn, side) in new[] { (false, "R"), (true, "L") })
             var d = Math.Max(Math.Max(p.Y - o, -16 - p.Y), Math.Max(p.Z - (kind == 3 ? wallH - 4 : top + 10), Math.Max(-p.Z, Math.Max(-p.X, p.X - 64)))) * 0.75;
             if (kind == 3)
             {
-                var hole = Math.Max(Math.Abs(p.X - 32) - 9, Math.Max(62 - p.Z, p.Z - 104)); hole = Math.Min(hole, new V(p.X - 32, 0, p.Z - 104).Length - 9); d = Math.Max(d, -Math.Max(hole, -9 - p.Y));
-                d = Math.Min(d, Math.Max(Math.Max(Math.Abs(p.X - 32) - 1.4, Math.Abs(p.Y + 4) - 1.4), Math.Max(60 - p.Z, p.Z - 113)));
-                d = Math.Min(d, Box(p, new V(32, 2, 58), new V(15, 5, 3), 1));
+                var hole = Window(p); d = Math.Max(d, -Math.Max(hole, -5 - p.Y));
+                d = Math.Min(d, Math.Max(Math.Max(Math.Abs(hole - 2.6) - 2.6, Math.Abs(p.Y - 0.5) - 2.6), 54 - p.Z) * 0.8);          // dressed stones round it, its bars, its sill
+                d = Math.Min(d, Math.Max(Math.Min(Math.Max(Math.Abs(p.X - 32) - 1.2, Math.Abs(p.Y + 2.4) - 1.0), Math.Max(Math.Abs(p.Z - 84) - 1.1, Math.Abs(p.Y + 2.4) - 1.0)), hole));
+                d = Math.Min(d, Box(p, new V(32, 2.5, 52), new V(21, 4.5, 2.8), 1));
             }
             if (kind == 4) d = Math.Min(d, Math.Max(Math.Max(Math.Abs(p.X - 32) - 17, Math.Abs(p.Y - 3.4 - Math.Sin(p.X * 0.45) * 1.0) - 0.8), Math.Max(p.Z - 112, 42 + Math.Abs(p.X - 32) * 0.7 - p.Z)) * 0.7);
             if (kind == 4) d = Math.Min(d, Capsule(p, new V(12, 4, 113), new V(52, 4, 113), 1.7));
@@ -172,7 +175,7 @@ foreach (var (turn, side) in new[] { (false, "R"), (true, "L") })
         }, (q, n) =>
         {
             var p = T(q); var (o, id) = Bricks(p.X, p.Z, kind + (turn ? 5 : 0));
-            if (kind == 3 && p.Y < -7.5 && p.Z > 60 && p.Z < 114 && n.Z < 0.5) return new C(0.55, 0.72, 1.0);                                   // the night sky
+            if (kind == 3 && p.Y < -4.2 && Window(p) < 0.5) return new C(0.30, 0.42, 0.72); if (kind == 3 && Window(p) < -0.6) return new C(0.30, 0.26, 0.26);                                   // the night sky
             if (kind == 4 && p.Y > 1.8 && Math.Abs(p.X - 32) < 17.6 && p.Z < 112.5) { var r = new V(p.X - 32, 0, p.Z - 82).Length; var sign = Math.Abs(r - 9) < 1.8 || Math.Abs(p.X - 32) < 1.4 && p.Z > 66 && p.Z < 100 || Math.Abs(p.X - 32) > 14.4; return (sign ? new C(0.92, 0.74, 0.36) : new C(0.66, 0.16, 0.18)) * (0.8 + Noise(p.X * 0.8, p.Z * 0.8, 2) * 0.3); }
             if (kind == 4 && p.Y > 2 && Math.Abs(p.Z - 113) < 2.4) return new C(0.5, 0.42, 0.3);
             var c = Stone(p + new V(id * 5, 0, 0), id % 9, Mix(stoneGrey, stoneWarm, Hash(id, 9, 1))) * (0.82 + Hash(id, 5, 2) * 0.3); return o < -2.2 ? c * 0.62 : c;
@@ -261,14 +264,52 @@ for (var dir = 0; dir < 8; dir++)
         Make($"WICK{dir}_{pose}", new V(-30, -30, 0), new V(30, 30, 68), Solid, Colour, own: true);
     }
 
-// ── The flames ── (they shine by themselves: flat, towards you; Wick's and a brazier's, eight pictures of each)
-void Flame(string name, int w, int h, double wide, double z, int k)
+// ── What threatens a flame ──
+// Water: the pool under a drip, a drop, and the rings it makes
+double Pool(V p) => new V(p.X, p.Y, 0).Length - 21 - 3.2 * Math.Sin(Math.Atan2(p.Y, p.X) * 3 + 1) - 1.8 * Math.Sin(Math.Atan2(p.Y, p.X) * 5);
+Make("POOL", new V(-28, -28, 0), new V(28, 28, 2), p => Math.Max(Pool(p), Math.Abs(p.Z) - 1.2) * 0.8, (p, n) => Mix(new C(0.30, 0.42, 0.62), new C(0.16, 0.22, 0.34), Math.Clamp(-Pool(p) / 7, 0, 1)) * (0.9 + 0.25 * Noise(p.X * 0.12, p.Y * 0.3, 4)));
+Make("DROP", new V(-5, -5, 0), new V(5, 5, 14), p => Math.Max(Smooth(Ball(p, new V(0, 0, 4.2), 3.6), Capsule(p, new V(0, 0, 5), new V(0, 0, 12), 0.7), 3), -p.Z), (p, n) => new C(0.74, 0.90, 1.0), own: true);
+for (var k = 0; k < 6; k++) { double r = 5 + k * 3.4, thick = 1.9 - k * 0.2; Make($"RING{k}", new V(-26, -26, 0), new V(26, 26, 4), p => new V(Math.Sqrt(p.X * p.X + p.Y * p.Y) - r, p.Z - 1, 0).Length - thick, (p, n) => new C(0.62, 0.78, 0.98), own: true); }
+// The window a draught comes in through: its panes, with the night behind them
+foreach (var (turn, side) in new[] { (false, "R"), (true, "L") })
 {
-    var p = new Piece(name, -w / 2, (int)Math.Round(-z * 0.625) - h, w, h) { Own = true };
+    V T(V p) => turn ? new V(p.Y, p.X, p.Z) : p; V lo = T(new V(10, -5, 50)), hi = T(new V(54, 7, 110));
+    double Snow(V p) => Smooth(Ball(p, new V(23, 3, 53), 5), Smooth(Ball(p, new V(37, 2, 51), 7), Ball(p, new V(45, 3, 53), 3.4), 3), 4);
+    var pane = Make($"PANE{side}", lo, hi, q => { var p = T(q); return Math.Min(Math.Max(Math.Abs(p.Y + 4) - 0.6, Window(p) - 0.4), Math.Max(Snow(p), 54 - p.Z)); },
+        (q, n) => { var p = T(q); return p.Y > -3 ? new C(0.62, 0.74, 0.96) * (0.72 + 0.28 * n.Z) : new V(p.X - 38, 0, p.Z - 92).Length < 4.6 ? new C(1, 1, 0.92) : Hash((int)(p.X / 2), (int)(p.Z / 2), 7) > 0.95 ? new C(0.9, 0.95, 1) : Mix(new C(0.30, 0.50, 0.95), new C(0.12, 0.20, 0.58), (p.Z - 56) / 50); }, own: true);
+    for (var i = 0; i < pane.Normal.Length; i++) pane.Normal[i] = new V(0, 0, 1);       // (as they are)
+    pane.Flat = true;
+}
+// A shade: a small piece of the dark, with eyes (left, right, shut, wide open), and four pictures of its hem
+for (var k = 0; k < 4; k++) for (var eyes = 0; eyes < 4; eyes++)
+{
+    const int w = 30, h = 34; var p = new Piece($"SHADE{k}_{eyes}", -w / 2, -h, w, h) { Own = true, Flat = true }; var look = eyes == 0 ? -1 : eyes == 1 ? 1 : 0;
     for (var j = 0; j < h; j++) for (var i = 0; i < w; i++)
     {
-        double v = 1 - (j + 0.5) / h, t = k / 8.0 * Math.PI * 2, bend = (Math.Sin(t + v * 4.2) * 0.12 + Math.Sin(2 * t - v * 7) * 0.05) * v, u = ((i + 0.5) / w - 0.5) * 2 / wide - bend * 2;
-        var tall = 0.86 + 0.10 * Math.Sin(t) + 0.04 * Math.Sin(3 * t); var y = v / tall; if (y >= 1) continue;
+        double u = i + 0.5 - w / 2.0, v = h - j - 0.5, hem = 4 + 2.2 * Math.Sin(u * 0.75 + k * Math.PI / 2) + 1.0 * Math.Sin(u * 1.7 - k * Math.PI / 2), sway = Math.Sin(k * Math.PI / 2 + v * 0.16) * 0.9;
+        var side = v > 20 ? 11.5 - Math.Sqrt(Math.Pow((u - sway), 2) + (v - 20) * (v - 20)) : Math.Min(11.5 + (20 - v) * 0.10 - Math.Abs(u - sway), v - hem); if (side < 0) continue;
+        if (side < 1.4 && ((i + j) & 1) == 0) continue;                                 // (soft at its edge)
+        var c = Mix(new C(0.44, 0.36, 0.80), new C(0.06, 0.04, 0.12), Math.Clamp(side / 4, 0, 1)); var shines = false;
+        foreach (var s in new[] { -1, 1 })
+        {
+            double eu = u - s * 4.4 - look * 2.0 - sway, ev = v - 21, tall = eyes == 3 ? 4.6 : 3.7, broad = eyes == 3 ? 3.4 : 2.7;
+            if (eyes == 2) { if (Math.Abs(eu) < 2.8 && Math.Abs(ev + 0.5) < 0.7) (c, shines) = (new C(0.38, 0.40, 0.62), true); continue; }
+            if (eu * eu / (broad * broad) + ev * ev / (tall * tall) < 1) (c, shines) = (Math.Pow(eu - look * 1.1, 2) + Math.Pow(ev, 2) < (eyes == 3 ? 1.2 : 2.4) ? new C(0.05, 0.03, 0.12) : new C(0.78, 0.92, 1.0), true);
+        }
+        var q = j * w + i; p.On[q] = true; p.Colour[q] = c; p.Normal[q] = shines ? new V(0, 0, 1) : near; p.At[q] = new V(5, 5, v / 0.625);
+    }
+    pieces.Add(p);
+}
+
+// ── The flames ── (they shine by themselves: flat, towards you; Wick's and a brazier's, eight pictures of each. Wick's in
+// three sizes, and blown by a draught to the left on the screen, not at all, and to the right)
+void Flame(string name, int wick, int h, double wide, double z, int k, int lean = 0)
+{
+    var w = lean == 0 ? wick : wick + h / 2 * 2; var p = new Piece(name, -w / 2, (int)Math.Round(-z * 0.625) - h, w, h) { Own = true, Flat = true };
+    for (var j = 0; j < h; j++) for (var i = 0; i < w; i++)
+    {
+        double v = 1 - (j + 0.5) / h, t = k / 8.0 * Math.PI * 2, bend = (Math.Sin(t + v * 4.2) * 0.12 + Math.Sin(2 * t - v * 7) * 0.05) * v, u = (i + 0.5 - w / 2.0 - lean * Math.Pow(v, 1.3) * h * 0.62) * 2 / wick / wide - bend * 2;
+        var tall = (lean == 0 ? 0.86 : 0.70) + 0.10 * Math.Sin(t) + 0.04 * Math.Sin(3 * t); var y = v / tall; if (y >= 1) continue;
         var edge = Math.Pow(Math.Sin(Math.PI * Math.Pow(y, 0.62)), 0.8) * (1 - y * 0.45); var hot = 1 - Math.Abs(u) / Math.Max(edge, 0.02); if (hot < 0.02) continue;
         var bayer4 = new[] { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 }[(j & 3) * 4 + (i & 3)] / 16.0; if (hot < 0.30 && hot / 0.30 < bayer4 * 0.9) continue;
         var heat = Math.Clamp(hot * 1.5 - y * 0.35 + 0.15, 0, 1); var c = heat > 0.72 ? Mix(new C(1, 0.86, 0.35), new C(1, 0.99, 0.86), (heat - 0.72) / 0.28) : heat > 0.35 ? Mix(new C(1, 0.52, 0.10), new C(1, 0.86, 0.35), (heat - 0.35) / 0.37) : Mix(new C(0.80, 0.20, 0.04), new C(1, 0.52, 0.10), heat / 0.35);
@@ -277,11 +318,11 @@ void Flame(string name, int w, int h, double wide, double z, int k)
     }
     pieces.Add(p);
 }
-for (var k = 0; k < 8; k++) Flame($"FLAME{k}", 14, 24, 0.92, 47, k);
+foreach (var (w, h) in new[] { (14, 24), (11, 17), (8, 11) }) for (var lean = -1; lean < 2; lean++) for (var k = 0; k < 8; k++) Flame($"FLAME{h}_{lean}_{k}", w, h, 0.92, 47, k, lean);
 for (var k = 0; k < 8; k++) Flame($"FIRE{k}", 34, 40, 0.95, 44, k);
 
 // ── The directions: the most needed ones ──
-var all = new List<V>(); var rnd = new Random(68); foreach (var p in pieces) for (var i = 0; i < p.On.Length; i++) if (p.On[i] && rnd.Next(p.Own ? 12 : 3) == 0) all.Add(new V(p.Normal[i].Dot(right), p.Normal[i].Dot(down), p.Normal[i].Dot(near)));
+var all = new List<V>(); var rnd = new Random(68); foreach (var p in pieces.Where(p => !p.Flat)) for (var i = 0; i < p.On.Length; i++) if (p.On[i] && rnd.Next(p.Own ? 12 : 3) == 0) all.Add(new V(p.Normal[i].Dot(right), p.Normal[i].Dot(down), p.Normal[i].Dot(near)));
 var dirs = new V[Normals]; dirs[0] = new V(new V(0, 0, 1).Dot(right), new V(0, 0, 1).Dot(down), new V(0, 0, 1).Dot(near)); dirs[1] = new V(new V(1, 0, 0).Dot(right), new V(1, 0, 0).Dot(down), new V(1, 0, 0).Dot(near)); dirs[2] = new V(new V(0, 1, 0).Dot(right), new V(0, 1, 0).Dot(down), new V(0, 1, 0).Dot(near));
 for (var i = 3; i < Normals; i++) { double z = 1 - (i - 2.5) / (Normals - 3) * 0.98, r = Math.Sqrt(1 - z * z), a = i * 2.39996; dirs[i] = new V(r * Math.Cos(a), r * Math.Sin(a), z); }
 int Nearest(V n) { var b = 0; var m = -9.0; for (var i = 0; i < Normals; i++) if (dirs[i].Dot(n) is var d && d > m) (m, b) = (d, i); return b; }
@@ -305,7 +346,7 @@ foreach (var p in pieces)
         // the cube of 16 units it is in: a little out from the surface, and up to half a cube to a side at random, so that the light's edges are soft
         var n = p.Normal[q]; var h = p.At[q] + n * 9; var side = new V(Hash(i, j, 1) - 0.5, Hash(i, j, 2) - 0.5, Hash(i, j, 3) - 0.5) * 15; side -= n * side.Dot(n); h += side;
         int vx = (int)Math.Floor(h.X / 16), vy = (int)Math.Floor(h.Y / 16), vz = Math.Max(0, (int)Math.Floor(h.Z / 16)); W16(data, vz * 1600 + vy * 40 + vx);
-        var near1 = new V(n.Dot(right), n.Dot(down), n.Dot(near)); var jog = new V(Hash(i, j, 4) - 0.5, Hash(i, j, 5) - 0.5, Hash(i, j, 6) - 0.5) * 0.16; p.Index[q] = Nearest((near1 + jog).Unit()); W16(data, p.Index[q]);
+        var near1 = new V(n.Dot(right), n.Dot(down), n.Dot(near)); var jog = new V(Hash(i, j, 4) - 0.5, Hash(i, j, 5) - 0.5, Hash(i, j, 6) - 0.5) * 0.16; p.Index[q] = p.Flat ? n.Z > 0.9 ? 0 : 1 : Nearest((near1 + jog).Unit()); W16(data, p.Index[q]);
     }
 }
 Directory.CreateDirectory(output); File.WriteAllBytes(Path.Combine(output, "pieces.bin"), data.ToArray());
@@ -314,7 +355,7 @@ File.WriteAllBytes(Path.Combine(output, "glow.bin"), soft);
 using (var f = File.Create(Path.Combine(output, "normals.bin"))) foreach (var n in dirs) { W16(f, (int)Math.Round(n.X * 16384)); W16(f, (int)Math.Round(n.Y * 16384)); W16(f, (int)Math.Round(n.Z * 16384)); W16(f, (int)Math.Round((n.X * right.Z + n.Y * down.Z + n.Z * near.Z) * 16384)); }
 inc.Append($"NORMALS         equ     {Normals}\nWICK_POSES      equ     {Poses}\n"); foreach (var p in pieces.Where(p => !p.Own)) inc.Append($"P_{p.Name,-14}equ     {p.Offset}\n");
 inc.Append("; Which cubes a letter fills: a byte a layer, along x from the highest bit\n").Append(letterCubes);
-foreach (var (label, start) in new[] { ("wick_poses", "WICK"), ("flames", "FLAME"), ("fires_pieces", "FIRE") }) { inc.Append($"{label}:\n"); foreach (var p in pieces.Where(p => p.Own && p.Name.StartsWith(start))) inc.Append($"        dc.l    {p.Offset}\n"); } File.WriteAllText(Path.Combine(output, "assets.i"), inc.ToString());
+foreach (var (label, start) in new[] { ("wick_poses", "WICK"), ("flames", "FLAME"), ("fires_pieces", "FIRE"), ("drop", "DROP"), ("rings", "RING"), ("panes", "PANE"), ("shades", "SHADE") }) { inc.Append($"{label}:\n"); foreach (var p in pieces.Where(p => p.Own && p.Name.StartsWith(start))) inc.Append($"        dc.l    {p.Offset}\n"); } File.WriteAllText(Path.Combine(output, "assets.i"), inc.ToString());
 Console.WriteLine($"{pieces.Count} pieces, {data.Length / 1e6:0.00} MB");
 if (args.Length > 0) Preview.Draw(args[0], pieces, dirs);
 
@@ -324,7 +365,7 @@ readonly record struct V(double X, double Y, double Z)
     public double Dot(V b) => X * b.X + Y * b.Y + Z * b.Z; public double Length => Math.Sqrt(X * X + Y * Y + Z * Z); public V Unit() { var l = Length; return l < 1e-9 ? new V(0, 0, 1) : this * (1 / l); }
 }
 readonly record struct C(double R, double G, double B) { public static C operator *(C a, double s) => new(a.R * s, a.G * s, a.B * s); }
-sealed class Piece(string name, int x, int y, int w, int h) { public string Name = name; public int X = x, Y = y, W = w, H = h, Offset; public C[] Colour = new C[w * h]; public V[] Normal = new V[w * h], At = new V[w * h]; public bool[] On = new bool[w * h]; public int[] Index = new int[w * h]; public bool Own; }
+sealed class Piece(string name, int x, int y, int w, int h) { public string Name = name; public int X = x, Y = y, W = w, H = h, Offset; public C[] Colour = new C[w * h]; public V[] Normal = new V[w * h], At = new V[w * h]; public bool[] On = new bool[w * h]; public int[] Index = new int[w * h]; public bool Own, Flat; }
 
 // What the game does, slowly: a room put together by depth, and lit
 static class Preview
