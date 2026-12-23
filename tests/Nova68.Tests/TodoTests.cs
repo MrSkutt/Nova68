@@ -179,8 +179,14 @@ public class TodoTests
             options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
             var sym = M68kAssembler.AssembleFile(Path.Combine(Root(), "HD", "system", "apps", "todo.s"), options).Symbols;
             int w = m.Bus.Read16(app + (uint)sym["win_w"]), h = m.Bus.Read16(app + (uint)sym["win_h"]);
-            m.Input.MouseMove(left + w - 8 - 48, top + h - 32 + 5 + 11); Frames(20);
-            m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6);
+            var all = Saved();
+            void Clear() { m.Input.MouseMove(left + w - 8 - 48, top + h - 32 + 5 + 11); Frames(20); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6); }
+            Clear();                                            // it asks first; not answered, it is not done
+            Assert.Equal(all, Saved());
+            Frames(260);
+            Clear();
+            Assert.Equal(all, Saved());
+            Clear();                                            // sure
             Assert.Equal("# Nova 68\n\n# Games\n* [ ] Pulsar\n- [ ] Comet Trail\nA note\n", Saved());
 
             File.WriteAllText(list, "# Next\n- [ ] Release\n\n# Done today\n- [x] Printer\n");   // written by someone else
@@ -190,6 +196,87 @@ public class TodoTests
             Type("Calendar");
             Key(0x28);
             Assert.Equal("# Next\n- [ ] Release\n- [ ] Calendar\n\n# Done today\n- [x] Printer\n", Saved());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Hide_Done_hides_those_done_and_Show_Done_shows_them_again_and_the_file_has_them_all()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-os-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));
+        foreach (var f in new[] { "novaos.n68", "icons.bin", "apps/todo.app" })
+            File.Copy(Path.Combine(Root(), "HD", "system", f), Path.Combine(dir, "system", f));
+        var list = Path.Combine(dir, "system", "To Do.todo");
+        const string text = "# Game\n- [x] a\n- [ ] b\n- [x] c\n- [ ] d\n\n# All done\n- [x] e\n- [x] f\n\n# Empty\n\n# Notes\n- [x] g\na note\n";
+        File.WriteAllText(list, text);
+        var options = new AssemblerOptions();
+        options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
+        var sym = M68kAssembler.AssembleFile(Path.Combine(Root(), "HD", "system", "apps", "todo.s"), options).Symbols;
+        try
+        {
+            for (var run = 0; run < 2; run++)
+            {
+                using var m = new Machine();
+                m.LoadRom(SystemRom.Load());
+                m.Host.Mount(dir);
+                m.Host.BootPath = "system/apps/todo.app";
+                uint app = 0;
+                m.Host.AppLoaded += (_, at) => app = at;
+                m.Reset();
+                void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+                Frames(90);
+                var (top, left) = NovaOSTests.FrontOrigin(m);
+                int Word(string name) => (short)m.Bus.Read16(app + (uint)sym[name]);
+                int w = Word("win_w"), h = Word("win_h");
+                void Click(int x, int y) { m.Input.MouseMove(left + x, top + y); Frames(20); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6); }
+                void Row(int row, int x) => Click(x, 36 + 2 + row * 18 + 9);
+                void Hide() => Click(w - 8 - 96 - 6 - 48, h - 32 + 5 + 11);
+                void Key(int code, int mod = 0)
+                {
+                    if (mod != 0) m.Input.KeyDown(mod);
+                    m.Input.KeyDown(code); Frames(2); m.Input.KeyUp(code); Frames(4);
+                    if (mod != 0) m.Input.KeyUp(mod);
+                    Frames(2);
+                }
+                string Rows() => string.Concat(Enumerable.Range(0, Word("n_rows")).Select(r =>
+                {
+                    var item = app + (uint)sym["items"] + m.Bus.Read16(app + (uint)sym["rows"] + (uint)r * 2) * 16u;
+                    return (char)m.Bus.Read8(m.Bus.Read32(item + 8));
+                }));
+                if (run == 1)
+                {
+                    Assert.Equal("Eb", Rows()[..2]);            // still hidden, in a machine started anew
+                    break;
+                }
+                Assert.Equal("GabcdAefENga", Rows());
+                Hide();
+                Assert.Equal("GbdENa", Rows());                 // ("All done" gone too, its tasks all being so)
+                Assert.Equal(text, File.ReadAllText(list));
+                Row(2, 19);                                     // d ticked: there a moment, then gone
+                Assert.Equal("GbdENa", Rows());
+                Assert.Contains("- [x] d\n", File.ReadAllText(list));
+                Frames(90);
+                Assert.Equal("GbENa", Rows());
+                Row(1, 100);                                    // b chosen, and with the arrows past those hidden
+                Assert.Equal(2, Word("sel"));
+                Key(0x51);
+                Assert.Equal(8, Word("sel"));
+                Key(0x52);
+                Assert.Equal(2, Word("sel"));
+                Key(0x51, 0xE3);                                // moved down past "Empty", and what is hidden between
+                Assert.Equal("EbNa", Rows());                   // ("Game" gone too: what is left under it is done)
+                Assert.EndsWith("# Empty\n- [ ] b\n\n# Notes\n- [x] g\na note\n", File.ReadAllText(list));
+                m.Input.Text("h"); Frames(4);                   // one more, after b
+                Key(0x28);
+                Assert.Contains("- [ ] b\n- [ ] h\n", File.ReadAllText(list));
+                Key(0x2A);                                      // and away again: the row after it chosen
+                Assert.DoesNotContain("- [ ] h\n", File.ReadAllText(list));
+                Assert.Equal('N', Rows()[Array.FindIndex(Enumerable.Range(0, Word("n_rows")).Select(r => (int)m.Bus.Read16(app + (uint)sym["rows"] + (uint)r * 2)).ToArray(), i => i == Word("sel"))]);
+                Hide();                                         // Show Done
+                Assert.Equal(12, Word("n_rows"));
+                Hide();
+            }
         }
         finally { Directory.Delete(dir, true); }
     }

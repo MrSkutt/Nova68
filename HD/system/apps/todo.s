@@ -12,9 +12,11 @@
 ; the end of the first part, before its second heading), "# …" as a heading. A click on a task's box ticks it; a click on a row chooses it, Up
 ; and Down too; a double-click (or Return with nothing typed) edits its text in the field, Return
 ; keeps it, Esc not. Space ticks the row chosen, Backspace (nothing typed) takes it away, Cmd+Up
-; and Cmd+Down move it. Clear Done takes away the tasks done. The right button (or Ctrl+click) on
+; and Cmd+Down move it. Clear Done takes away the tasks done, for good (it asks, "Sure?": pressed again); Hide Done only leaves them out
+; of sight (and the headings with nothing left under them), until Show Done: they stay in the file. One
+; ticked then stays a moment before it goes. The right button (or Ctrl+click) on
 ; a row chooses it and has a menu: Mark Done (or Not Done), Edit, Move Up, Move Down and Delete;
-; below the rows, Clear Done and Print.
+; below the rows, Hide Done, Clear Done and Print.
 ;
 ; Build:  rmac -p -m68040 -i../../../sdk -o todo.app todo.s
 
@@ -36,6 +38,7 @@ ITEM            equ     16
 I_KIND          equ     0                       ; B
 I_DONE          equ     1                       ; B
 I_BLANKS        equ     2                       ; B  the empty lines before it
+I_KEPT          equ     3                       ; B  ticked just now: still shown a moment, done or not
 I_LINE          equ     4                       ; L  its line as the file has it, ending with 0 (in texts)
 I_TEXT          equ     8                       ; L  its text, in the line
 I_BOX           equ     12                      ; L  what is in its box, in the line (0: no box)
@@ -45,6 +48,8 @@ K_TASK          equ     1
 K_HEAD          equ     2
 K_NOTE          equ     3
 FILE_MAX        equ     $40000                  ; a list: less than 256 KB
+KEPT_FOR        equ     75                      ; frames
+SURE_FOR        equ     240
 TEXTS_MAX       equ     (FILE_MAX*3)            ; its lines, and those changed since it was read
 KEY_P           equ     $13
 PATH            equ     192
@@ -103,6 +108,7 @@ open:   move.w  #W,win_w
         move.w  #-1,sel
         move.w  #-1,editing
         clr.b   field
+        bsr     read_hide
         bsr     move_old
         tst.l   d1
         beq.s   .new
@@ -140,7 +146,20 @@ file:   move.l  d1,a0
         bra     redraw
 
 ; Each frame: back in front, the list read again (someone may have written in it)
-tick:   move.w  infront,d0
+tick:   tst.w   sure                            ; Clear Done's question: not answered, no longer asked
+        beq.s   .asked
+        subq.w  #1,sure
+        bne.s   .asked
+        move.w  d1,infront
+        bra     redraw
+.asked: tst.w   waiting                         ; those ticked a moment ago, out of sight now
+        beq.s   .now
+        subq.w  #1,waiting
+        bne.s   .now
+        move.w  d1,infront
+        bsr     let_go
+        bra     redraw
+.now:   move.w  infront,d0
         move.w  d1,infront
         tst.w   d1
         beq     none
@@ -204,11 +223,9 @@ load:   movem.l d0-d1/a0-a1,-(sp)
 .whole: lea     keep,a0                         ; the window's title: the file's name
         bsr     set_title
         bsr     read_items
+        bsr     find_rows
         move.w  n_items,d0
-        cmp.w   sel,d0
-        bgt.s   .sel
-        move.w  #-1,sel
-.sel:   cmp.w   editing,d0
+        cmp.w   editing,d0
         bgt.s   .done
         move.w  #-1,editing
 .done:  movem.l (sp)+,d0-d1/a0-a1
@@ -254,6 +271,7 @@ read_items:
 .item:  move.w  n_items,d0
         bsr     item_ptr                        ; → A3
         move.b  d4,I_BLANKS(a3)
+        clr.b   I_KEPT(a3)
         moveq   #0,d4
         bsr     read_line
         addq.w  #1,n_items
@@ -362,6 +380,11 @@ new_text:
 ; Item A3 (a task) ticked, or not any more
 toggle: movem.l d1/a0,-(sp)
         eor.b   #1,I_DONE(a3)
+        tst.w   hide
+        beq.s   .stays
+        move.b  #1,I_KEPT(a3)
+        move.w  #KEPT_FOR,waiting
+.stays:
         move.l  I_BOX(a3),d1
         beq.s   .nobox
         move.l  d1,a0
@@ -446,7 +469,159 @@ save:   movem.l d0-d3/a0-a3,-(sp)
         bne.s   .done
         move.w  #1,unsaved
         bsr     beep
-.done:  movem.l (sp)+,d0-d3/a0-a3
+.done:  bsr     find_rows
+        movem.l (sp)+,d0-d3/a0-a3
+        rts
+
+; ── What is shown of it ─────────────────────────────────────────────────────
+
+; The items shown → rows, their numbers, n_rows of them: all, or with Hide Done those not done, and no
+; heading that has nothing left under it. The row chosen, if it is not among them, no longer is
+find_rows:
+        movem.l d0-d5/a0/a3,-(sp)
+        lea     rows,a0
+        moveq   #0,d2                           ; the item
+        moveq   #0,d3                           ; the rows
+        moveq   #-1,d4                          ; a heading's row, nothing shown under it yet, …
+        moveq   #0,d5                           ; … and whether something is hidden there
+.each:  cmp.w   n_items,d2
+        bhs.s   .last
+        move.w  d2,d0
+        bsr     item_ptr
+        tst.w   hide
+        beq.s   .show
+        cmp.b   #K_HEAD,I_KIND(a3)
+        bne.s   .nothead
+        bsr.s   .left
+        move.w  d3,d4
+        moveq   #0,d5
+        bra.s   .put
+.nothead:
+        cmp.b   #K_TASK,I_KIND(a3)
+        bne.s   .show
+        tst.b   I_DONE(a3)
+        beq.s   .show
+        tst.b   I_KEPT(a3)
+        bne.s   .show
+        moveq   #1,d5
+        bra.s   .next
+.show:  moveq   #-1,d4
+.put:   move.w  d2,(a0)+
+        addq.w  #1,d3
+.next:  addq.w  #1,d2
+        bra.s   .each
+.last:  bsr.s   .left
+        move.w  d3,n_rows
+        move.w  sel,d0
+        bmi.s   .done
+        bsr     row_of
+        tst.w   d1
+        bpl.s   .done
+        move.w  #-1,sel
+.done:  movem.l (sp)+,d0-d5/a0/a3
+        rts
+; (the heading before, if all under it is hidden, out)
+.left:  tst.w   d4
+        bmi.s   .stays
+        tst.w   d5
+        beq.s   .stays
+        move.w  d4,d3
+        subq.l  #2,a0
+.stays: rts
+
+; → D1: item D0's row, −1 if it is not shown
+row_of: move.l  a0,-(sp)
+        lea     rows,a0
+        moveq   #0,d1
+.find:  cmp.w   n_rows,d1
+        bhs.s   .no
+        cmp.w   (a0)+,d0
+        beq.s   .done
+        addq.w  #1,d1
+        bra.s   .find
+.no:    moveq   #-1,d1
+.done:  move.l  (sp)+,a0
+        rts
+
+; → D0: row D1's item
+row_item:
+        move.l  a0,-(sp)
+        lea     rows,a0
+        moveq   #0,d0
+        move.w  d1,d0
+        add.l   d0,d0
+        add.l   d0,a0
+        moveq   #0,d0
+        move.w  (a0),d0
+        move.l  (sp)+,a0
+        rts
+
+; Those ticked a moment ago as the others: hidden
+let_go: movem.l d0/d2/a3,-(sp)
+        clr.w   waiting
+        moveq   #0,d2
+.each:  cmp.w   n_items,d2
+        bhs.s   .done
+        move.w  d2,d0
+        bsr     item_ptr
+        clr.b   I_KEPT(a3)
+        addq.w  #1,d2
+        bra.s   .each
+.done:  bsr     find_rows
+        movem.l (sp)+,d0/d2/a3
+        rts
+
+; Hide Done, Show Done: the one or the other, and kept for the next time (todo.cfg)
+hide_done:
+        movem.l d0-d2/a0,-(sp)
+        eor.w   #1,hide
+        bsr     hide_names
+        bsr     let_go
+        bsr     show_sel
+        lea     txt_cfg,a0
+        moveq   #MODE_WRITE,d1
+        rom     ROM_OPEN
+        tst.l   d0
+        bmi.s   .done                           ; (not kept: no harm)
+        move.l  d0,d1
+        move.b  #'0',line_buf
+        tst.w   hide
+        beq.s   .put
+        move.b  #'1',line_buf
+.put:   lea     line_buf,a0
+        moveq   #1,d2
+        rom     ROM_WRITE
+        rom     ROM_CLOSE
+.done:  movem.l (sp)+,d0-d2/a0
+        rts
+
+read_hide:
+        movem.l d0-d1/a0-a1,-(sp)
+        clr.w   hide
+        lea     txt_cfg,a0
+        lea     line_buf,a1
+        moveq   #1,d1
+        rom     ROM_LOAD
+        cmp.l   #1,d0
+        bne.s   .done
+        cmp.b   #'1',line_buf
+        bne.s   .done
+        move.w  #1,hide
+.done:  bsr.s   hide_names
+        movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+; What the button and the menus' items do now
+hide_names:
+        move.l  a0,-(sp)
+        lea     txt_hide,a0
+        tst.w   hide
+        beq.s   .put
+        lea     txt_show,a0
+.put:   move.l  a0,hide_name
+        move.l  a0,menu_hide
+        move.l  a0,popup_hide
+        move.l  (sp)+,a0
         rts
 
 ; The end of a line at A1, as the file has them
@@ -600,6 +775,7 @@ commit: tst.b   field
         bra.s   .first
 .at:    bsr     insert
         move.w  d0,sel
+        bsr     find_rows
         bsr     show_sel
 .saved: clr.b   field
         bsr     save
@@ -750,7 +926,7 @@ room_rows:
 fit_top:
         movem.l d0-d1,-(sp)
         bsr     room_rows
-        move.w  n_items,d1
+        move.w  n_rows,d1
         sub.w   d0,d1
         bpl.s   .most
         moveq   #0,d1
@@ -766,7 +942,10 @@ fit_top:
 ; The row chosen scrolled into sight
 show_sel:
         movem.l d0-d1,-(sp)
-        move.w  sel,d1
+        move.w  sel,d0
+        bmi.s   .done
+        bsr     row_of
+        tst.w   d1
         bmi.s   .done
         cmp.w   top,d1
         bge.s   .below
@@ -787,20 +966,34 @@ draw_rows:
         move.l  d0,d6
         moveq   #0,d7
         move.w  top,d7
+        tst.w   n_rows                          ; all of it done, and hidden
+        bne.s   .row
+        tst.w   n_items
+        beq     .done
+        lea     txt_alldone,a0
+        moveq   #PAD+4,d1
+        moveq   #BAR_H+8,d2
+        moveq   #C_TEXTDIM,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        bra     .done
 .row:   tst.l   d6
         beq     .done
-        cmp.w   n_items,d7
+        cmp.w   n_rows,d7
         bhs     .done
         move.l  d7,d2                           ; its top
         sub.w   top,d2
         mulu.w  #ROW_H,d2
         add.l   #BAR_H+2,d2
         move.l  d2,row_y
-        move.w  d7,d0
+        move.l  d7,d1
+        bsr     row_item
         bsr     item_ptr
         moveq   #0,d5                           ; its ground: chosen, or none
-        cmp.w   sel,d7
+        clr.w   lit
+        cmp.w   sel,d0
         bne.s   .plain
+        move.w  #1,lit
         moveq   #1,d5
         moveq   #0,d1
         moveq   #0,d3
@@ -892,10 +1085,10 @@ draw_rows:
         bra     .row
 .done:  rts
 
-; D3 white if row D7 is the one chosen (on the accent)
+; D3 white if the row being drawn is the one chosen (on the accent)
 on_chosen:
-        cmp.w   sel,d7
-        bne.s   .no
+        tst.w   lit
+        beq.s   .no
         move.l  #C_ONACCENT,d3
 .no:    rts
 
@@ -904,7 +1097,7 @@ draw_place:
         bsr     room_rows
         move.l  d0,d6
         moveq   #0,d7
-        move.w  n_items,d7
+        move.w  n_rows,d7
         cmp.l   d6,d7
         ble.s   .done
         moveq   #0,d1
@@ -969,10 +1162,25 @@ draw_foot:
         add.l   #11,d2
         moveq   #0,d4
         rom     ROM_GFXTEXT
+        bsr     hide_place
+        move.l  hide_name,a0
+        moveq   #0,d5
+        rom     ROM_GUIBUTTON
         bsr     clear_place
         lea     txt_clear,a0
         moveq   #0,d5
+        tst.w   sure
+        beq.s   .button
+        lea     txt_sure,a0
+        moveq   #1,d5
+.button:
         rom     ROM_GUIBUTTON
+        rts
+
+; → D1 … D4: Hide Done's place, before Clear Done
+hide_place:
+        bsr     clear_place
+        sub.l   #96+6,d1
         rts
 
 ; → D1 … D4: Clear Done's place
@@ -989,10 +1197,12 @@ clear_place:
 
 ; ── Pressed, typed, scrolled ───────────────────────────────────────────────
 
-; Pressed at D1, D2 (D3 the keys held): Add, Clear Done, a task's box, or a row
+; Pressed at D1, D2 (D3 the keys held): Add, Hide Done, Clear Done, a task's box, or a row
 press:  move.l  d1,d5
         move.l  d2,d6
         move.w  d3,mods
+        move.w  sure,was_sure                   ; (anything else pressed: not sure)
+        clr.w   sure
         btst    #5,d3                           ; the right button (MOD_RIGHT): its menu
         bne     right_press
         bsr     add_place
@@ -1006,9 +1216,23 @@ press:  move.l  d1,d5
         rom     ROM_GUIHIT
         tst.l   d0
         beq.s   .notclear
-        bsr     clear_done
+        tst.w   was_sure
+        bne.s   .clear
+        bsr     counts                          ; (none done: nothing to ask about)
+        tst.l   d0
+        beq     redraw
+        move.w  #SURE_FOR,sure
+        bra     redraw
+.clear: bsr     clear_done
         bra     redraw
 .notclear:
+        bsr     hide_place
+        rom     ROM_GUIHIT
+        tst.l   d0
+        beq.s   .nothide
+        bsr     hide_done
+        bra     redraw
+.nothide:
         moveq   #PAD,d1                         ; the field: its cursor where it is pressed
         moveq   #7,d2
         bsr     field_w
@@ -1036,9 +1260,9 @@ press:  move.l  d1,d5
         cmp.w   d0,d1
         bhs     none
         add.w   top,d1
-        cmp.w   n_items,d1
-        bhs.s   .nothing
-        move.w  d1,d0
+        cmp.w   n_rows,d1
+        bhs     .nothing
+        bsr     row_item
         bsr     item_ptr
         cmp.b   #K_TASK,I_KIND(a3)              ; its box: ticked, or not
         bne.s   .choose
@@ -1061,7 +1285,7 @@ press:  move.l  d1,d5
         bra     redraw
 
 ; The right button (or Ctrl+click): on a row, it chosen and its menu (Mark Done or Not Done, Edit,
-; Move Up and Down, Delete); below them the list's (Clear Done, Print)
+; Move Up and Down, Delete); below them the list's (Hide Done, Clear Done, Print)
 right_press:
         lea     popup_list,a0
         move.l  d6,d1
@@ -1072,10 +1296,10 @@ right_press:
         cmp.w   d0,d1
         bhs.s   .popup
         add.w   top,d1
-        cmp.w   n_items,d1
+        cmp.w   n_rows,d1
         bhs.s   .popup
-        move.w  d1,sel
-        move.w  d1,d0
+        bsr     row_item
+        move.w  d0,sel
         bsr     item_ptr
         lea     popup_head,a0
         cmp.b   #K_TASK,I_KIND(a3)
@@ -1087,10 +1311,15 @@ right_press:
 .popup: move.l  #APP_POPUP|APP_REDRAW,d0
         rts
 
-; An item of a menu chosen (D1): Print the menu bar's, the rest those at the pointer
+; An item of a menu chosen (D1): Print and Hide Done the menu bar's, the rest those at the pointer
 menu_chosen:
         cmp.w   #M_PRINT,d1
         beq     print_list
+        cmp.w   #M_HIDE,d1
+        bne.s   .nothide
+        bsr     hide_done
+        bra     redraw
+.nothide:
         cmp.w   #M_CLEAR,d1
         bne.s   .notclear
         bsr     clear_done
@@ -1113,14 +1342,8 @@ menu_chosen:
 .notedit:
         cmp.w   #M_DELETE,d1
         bne.s   .notdel
-        move.w  #-1,editing
         clr.b   field
-        bsr     remove
-        move.w  n_items,d1
-        cmp.w   sel,d1
-        bgt.s   .still
-        subq.w  #1,sel
-.still: bsr     save
+        bsr     take_away
         bra     redraw
 .notdel:
         move.l  #KEY_UP,d2                      ; Move Up and Down: as Cmd+Up and Cmd+Down
@@ -1188,13 +1411,7 @@ key:    tst.l   d1
         bra.s   .notbs
 .take:  move.w  sel,d0                          ; nothing typed: the row chosen taken away
         bmi     none
-        move.w  #-1,editing
-        bsr     remove
-        move.w  n_items,d1
-        cmp.w   sel,d1
-        bgt.s   .still
-        subq.w  #1,sel
-.still: bsr     save
+        bsr     take_away
         bra     redraw
 .notbs: moveq   #-1,d0
         cmp.w   #KEY_UP,d2
@@ -1202,48 +1419,78 @@ key:    tst.l   d1
         moveq   #1,d0
         cmp.w   #KEY_DOWN,d2
         bne     none
-.move:  btst    #3,d3                           ; Cmd: the row moved
+.move:  move.w  d0,d2                           ; (−1 up, 1 down)
+        move.w  sel,d0
+        bsr     row_of                          ; → D1 (−1: none chosen)
+        btst    #3,d3                           ; Cmd: the row moved
         bne.s   .shift
-        move.w  sel,d1
+        tst.w   d1
         bpl.s   .from
-        moveq   #-1,d1
-        tst.w   d0
+        tst.w   d2
         bpl.s   .from
-        move.w  n_items,d1
-.from:  add.w   d0,d1
+        move.w  n_rows,d1
+.from:  add.w   d2,d1
         bmi     none
-        cmp.w   n_items,d1
+        cmp.w   n_rows,d1
         bhs     none
-        move.w  d1,sel
+        bsr     row_item
+        move.w  d0,sel
         bsr     show_sel
         bra     redraw
-.shift: move.w  sel,d1
+.shift: tst.w   d1                              ; past the row before or after it, and what is hidden between
         bmi     none
-        tst.w   d0
+        add.w   d2,d1
+        bmi     none
+        cmp.w   n_rows,d1
+        bhs     none
+        bsr     row_item                        ; → D0 where it goes
+        move.w  d0,d3
+        move.w  sel,d1
+        tst.w   d2
         bpl.s   .downward
-        tst.w   d1
-        beq     none
-        subq.w  #1,d1
-        move.w  d1,d0
+.up:    move.w  d1,d0
+        subq.w  #1,d0
         bsr     swap_items
-        move.w  d1,sel
+        move.w  d0,d1
+        cmp.w   d3,d1
+        bhi.s   .up
         bra.s   .moved
 .downward:
         move.w  d1,d0
-        addq.w  #1,d0
-        cmp.w   n_items,d0
-        bhs     none
-        move.w  d1,d0
         bsr     swap_items
-        addq.w  #1,sel
-.moved: bsr     show_sel
+        addq.w  #1,d1
+        cmp.w   d3,d1
+        blo.s   .downward
+.moved: move.w  d1,sel
+        bsr     find_rows
+        bsr     show_sel
         bsr     save
         bra     redraw
+
+; The row chosen taken away, for good: the next one chosen
+take_away:
+        movem.l d0-d1,-(sp)
+        move.w  sel,d0
+        move.w  #-1,editing
+        bsr     row_of                          ; → D1
+        bsr     remove
+        move.w  #-1,sel
+        bsr     find_rows
+        cmp.w   n_rows,d1
+        blo.s   .there
+        move.w  n_rows,d1
+        subq.w  #1,d1
+        bmi.s   .none
+.there: bsr     row_item
+        move.w  d0,sel
+.none:  bsr     save
+        movem.l (sp)+,d0-d1
+        rts
 
 ; ── Printed ─────────────────────────────────────────────────────────────────
 
 ; The list on the machine's printer: its name wide at the top, its headings bold, its tasks [ ] and
-; [x]; the printout opened, so that the Printer shows it printed
+; [x] (those shown: with Hide Done not the ones done); the printout opened, so that the Printer shows it printed
 print_list:
         lea     fbuf,a1
         lea     prn_head,a0
@@ -1253,9 +1500,10 @@ print_list:
         lea     prn_title,a0
         bsr     copy_str
         moveq   #0,d2
-.each:  cmp.w   n_items,d2
-        bhs.s   .sent
-        move.w  d2,d0
+.each:  cmp.w   n_rows,d2
+        bhs     .sent
+        move.w  d2,d1
+        bsr     row_item
         bsr     item_ptr
         move.b  I_KIND(a3),d0
         lea     prn_note,a0
@@ -1430,6 +1678,11 @@ txt_hint_edit:  dc.b    "Its text, then Return (Esc: as it was)",0
 txt_add:        dc.b    "Add",0
 txt_keep:       dc.b    "Keep",0
 txt_clear:      dc.b    "Clear Done",0
+txt_sure:       dc.b    "Sure?",0
+txt_hide:       dc.b    "Hide Done",0
+txt_show:       dc.b    "Show Done",0
+txt_alldone:    dc.b    "All of it is done",0
+txt_cfg:        dc.b    "/system/todo.cfg",0
 txt_of:         dc.b    " of ",0
 txt_done:       dc.b    " done",0
 txt_unsaved:    dc.b    "Not saved: is the drive full?",0
@@ -1457,9 +1710,15 @@ M_UP            equ     4
 M_DOWN          equ     5
 M_DELETE        equ     6
 M_CLEAR         equ     7
+M_HIDE          equ     8
+hide_name:                                      ; what the button says: Hide Done, or Show Done …
+        dc.l    txt_hide
 menu:   dc.l    txt_menu
         dc.w    M_PRINT
         dc.l    txt_m_print
+        dc.w    M_HIDE
+menu_hide:                                      ; … and the menus' items
+        dc.l    txt_hide
         dc.w    -1
 popup_open:
         dc.w    M_TICK
@@ -1495,6 +1754,9 @@ popup_done:
         dc.l    txt_m_delete
         dc.w    -1
 popup_list:
+        dc.w    M_HIDE
+popup_hide:
+        dc.l    txt_hide
         dc.w    M_CLEAR
         dc.l    txt_clear
         dc.w    M_PRINT
@@ -1529,6 +1791,12 @@ win_w:          ds.w    1
 win_h:          ds.w    1
 row_y:          ds.l    1
 num_buf:        ds.b    16
+sure:           ds.w    1                       ; frames left to answer Clear Done's question
+was_sure:       ds.w    1
+hide:           ds.w    1                       ; Hide Done: those done are not shown
+waiting:        ds.w    1                       ; frames until those ticked just now are hidden too
+n_rows:         ds.w    1                       ; the rows, …
+lit:            ds.w    1                       ; (the one being drawn is the one chosen)
 cut:            ds.w    1                       ; the list is not all here: not to be saved
 unsaved:        ds.w    1                       ; what is here is not on the drive
 crlf:           ds.w    1                       ; its lines end with CR LF
@@ -1540,6 +1808,7 @@ field:          ds.b    FIELD_MAX+8
 line_buf:       ds.b    64
 shown:          ds.b    SHOWN_MAX+8
         even
+rows:           ds.w    ITEMS_MAX               ; … each one's item
 items:          ds.b    ITEMS_MAX*ITEM
 texts:          ds.b    TEXTS_MAX
 fbuf:           ds.b    TEXTS_MAX+FILE_MAX+(ITEMS_MAX*32)       ; (as it is written, or printed)
