@@ -207,7 +207,7 @@ public sealed class FontEditorWindow : Window
         }
         try
         {
-            await File.WriteAllBytesAsync(path, _font.Write());
+            Nova68.Core.SafeFile.WriteAllBytes(path, _font.Write());
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

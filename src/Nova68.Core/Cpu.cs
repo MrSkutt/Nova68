@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -121,7 +122,24 @@ public sealed unsafe partial class Cpu : IDisposable
     public int Waited => Native.n68_waited();
 
     /// <summary>Runs at least <paramref name="cycles"/> cycles. Returns the number of cycles run.</summary>
-    public int Execute(int cycles) => Native.n68_execute(cycles);
+    public int Execute(int cycles)
+    {
+        var ran = Native.n68_execute(cycles);
+        if (s_fault is not { } fault) return ran;
+        s_fault = null;
+        fault.Throw();                                  // (the same one, from where it came)
+        return ran;
+    }
+
+    // An exception in the chips while the core ran: it cannot go through the core (that ends the whole
+    // process), so it is kept, the core stopped, and thrown again by Execute
+    private static ExceptionDispatchInfo? s_fault;
+
+    private static void Fault(Exception e)
+    {
+        s_fault ??= ExceptionDispatchInfo.Capture(e);
+        Native.n68_end_timeslice();
+    }
 
     /// <summary>Cycles run so far in the current <see cref="Execute"/>.</summary>
     public int CyclesRun => Native.n68_cycles_run();
@@ -270,10 +288,18 @@ public sealed unsafe partial class Cpu : IDisposable
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static uint OnIoRead(uint address, int size) => s_bus?.ReadIo(address, size) ?? 0;
+    private static uint OnIoRead(uint address, int size)
+    {
+        try { return s_bus?.ReadIo(address, size) ?? 0; }
+        catch (Exception e) { Fault(e); return 0; }
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnIoWrite(uint address, uint value, int size) => s_bus?.WriteIo(address, value, size);
+    private static void OnIoWrite(uint address, uint value, int size)
+    {
+        try { s_bus?.WriteIo(address, value, size); }
+        catch (Exception e) { Fault(e); }
+    }
 
     private static partial class Native
     {

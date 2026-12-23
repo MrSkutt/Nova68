@@ -73,7 +73,7 @@ public static class InstrumentLibrary
     public static void Save(TrackerInstrument inst, string file)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        File.WriteAllText(file, JsonSerializer.Serialize(inst, Json));
+        Nova68.Core.SafeFile.WriteAllText(file, JsonSerializer.Serialize(inst, Json));
     }
 
     // Saves into a category of the library (in your own Sound folder); returns the file

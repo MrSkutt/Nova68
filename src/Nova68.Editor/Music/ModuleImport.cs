@@ -24,7 +24,7 @@ public static class ModuleImport
             var to = Path.GetFullPath(Path.Combine(folder, file.Replace('\\', '/')));
             if (!to.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.Ordinal)) continue;   // (never outside its folder)
             Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-            File.WriteAllBytes(to, WavFile.Write(data));
+            Nova68.Core.SafeFile.WriteAllBytes(to, WavFile.Write(data));
             written.Add(file);
         }
         TrackerEngine.Unsaved.Clear();

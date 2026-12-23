@@ -113,6 +113,8 @@ public sealed class HostInterface : IDevice, IDisposable
 
     private readonly byte[] _ram;
     private readonly FileStream?[] _files = new FileStream?[MaxFiles + 1]; // handles 1–16
+    private readonly string?[] _replaces = new string?[MaxFiles + 1];      // the file an open one takes the place of when it is closed (OPEN to write)
+    private readonly bool[] _failed = new bool[MaxFiles + 1];              // a WRITE to it failed: it takes no place
     private readonly INetLink?[] _links = new INetLink?[MaxFiles + 1];     // the same handles: a connection instead of a file
     private uint _arg0, _arg1, _arg2, _arg3;
     private int _result;
@@ -225,8 +227,8 @@ public sealed class HostInterface : IDevice, IDisposable
         var pdf = Path.Combine(folder, name + ".pdf");
         for (var n = 2; System.IO.File.Exists(pdf); n++) pdf = Path.Combine(folder, $"{name} {n}.pdf");
         var printed = Printer.Pdf(data);
-        System.IO.File.WriteAllBytes(pdf, printed);
-        System.IO.File.WriteAllBytes(Path.ChangeExtension(pdf, ".prn"), data);
+        SafeFile.WriteAllBytes(pdf, printed);
+        SafeFile.WriteAllBytes(Path.ChangeExtension(pdf, ".prn"), data);
         _listed = null;
         Changes++;
         if (pathBuffer != 0) WriteString("/Printouts/" + Path.GetFileName(pdf), pathBuffer, 256);
@@ -267,13 +269,13 @@ public sealed class HostInterface : IDevice, IDisposable
             try
             {
                 var pdf = Path.ChangeExtension(_printoutPath, ".pdf");
-                if (!InRemote(pdf)) System.IO.File.WriteAllBytes(pdf, Printer.Pdf(System.IO.File.ReadAllBytes(_printoutPath)));
+                if (!InRemote(pdf)) SafeFile.WriteAllBytes(pdf, Printer.Pdf(System.IO.File.ReadAllBytes(_printoutPath)));
             }
             catch (IOException) { }
         try
         {
             if (Resolve("/system/printer.cfg") is { } cfg && Directory.Exists(Path.GetDirectoryName(cfg)) && !InRemote(cfg))
-                System.IO.File.WriteAllText(cfg, kind.ToString());
+                SafeFile.WriteAllText(cfg, kind.ToString());
         }
         catch (IOException) { }
         return (int)kind;
@@ -571,7 +573,7 @@ public sealed class HostInterface : IDevice, IDisposable
         if ((flags & 4) != 0) return 0;
         if (System.IO.File.Exists(full) && (flags & 1) == 0) return ErrExists;
         Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-        System.IO.File.WriteAllBytes(full, file.Bytes ?? []);
+        SafeFile.WriteAllBytes(full, file.Bytes ?? []);
         if (Sent(full) is var sent && sent != 0) return sent;
         _netFile = null;
         _listed = null;
@@ -675,7 +677,7 @@ public sealed class HostInterface : IDevice, IDisposable
             root["Tileset"] = tileset;
             root["TileSize"] = tile;
         }
-        System.IO.File.WriteAllText(full, root.ToJsonString());
+        SafeFile.WriteAllText(full, root.ToJsonString());
         return Sent(full);
     }
 
@@ -771,7 +773,7 @@ public sealed class HostInterface : IDevice, IDisposable
         string text;
         try { text = Tracks!.EffectInstrument(_ram.AsSpan((int)imageAddress, length), (int)effect); }
         catch (Exception e) when (e is ArgumentException or FormatException or System.Text.Json.JsonException) { return ErrBadArgument; }
-        try { System.IO.File.WriteAllText(full, text); }
+        try { SafeFile.WriteAllText(full, text); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ErrIo; }
         return Sent(full);
     }
@@ -1136,6 +1138,19 @@ public sealed class HostInterface : IDevice, IDisposable
         catch (DirectoryNotFoundException) { return ErrNotFound; }
         catch (UnauthorizedAccessException) { return ErrAccess; }
         catch (IOException) { return ErrIo; }
+        // Anything else (a damaged file that its reader did not see through): told as such, and the machine
+        // runs on. It is called from the CPU core, where an exception would end the whole process
+        catch (Exception e)
+        {
+            Console.Error.WriteLine($"Host command {command:X}: {e}");
+            return command switch
+            {
+                CmdSong or CmdSongInfo or CmdTrackRead or CmdTrackSong or CmdTrackInsts => ErrNotSong,
+                CmdArcList or CmdArcExtract => ErrDamaged,
+                CmdPicRead => ErrNotPicture,
+                _ => ErrIo,
+            };
+        }
     }
 
     /// <summary>
@@ -1158,7 +1173,7 @@ public sealed class HostInterface : IDevice, IDisposable
             .ToList();
         if (index < 0 || index >= entries.Count) return 0;
         var name = entries[index]!;
-        while (Encoding.UTF8.GetByteCount(name) > DirEntrySize - 1) name = name[..^1];
+        if (Encoding.UTF8.GetByteCount(name) > DirEntrySize - 1) name = ShortName(name);
         return WriteString(name, buffer, DirEntrySize);
     }
 
@@ -1166,7 +1181,7 @@ public sealed class HostInterface : IDevice, IDisposable
     /// Entry n of a folder, every file in it, for a file manager: the folders first (with a / after the
     /// name), then the files, each in alphabetical order, hidden ones and build folders left out. The
     /// 64 bytes: the size (−1 for a folder) and the time it was last changed (local time, as seconds since 1970),
-    /// longs, big endian, then the name, UTF-8 and zero-terminated, at most 55 bytes.
+    /// longs, big endian, then the name, UTF-8 and zero-terminated, at most 55 bytes (a longer one as <see cref="ShortName"/>).
     /// </summary>
     private int DirInfo(uint pathAddress, int index, uint buffer)
     {
@@ -1179,13 +1194,53 @@ public sealed class HostInterface : IDevice, IDisposable
         var entries = Listed(folder);
         if (index < 0 || index >= entries.Count) return 0;
         var (name, size, time) = entries[index];
-        while (Encoding.UTF8.GetByteCount(name) > DirEntrySize - 9) name = name.EndsWith('/') ? name[..^2] + "/" : name[..^1];
+        name = ShortName(name);
         var at = (int)buffer;
         BinaryPrimitives.WriteInt32BigEndian(_ram.AsSpan(at), (int)Math.Clamp(size, -1, int.MaxValue));
         Wrote(at, 8);
         var local = (long)(time.ToLocalTime() - DateTime.UnixEpoch).TotalSeconds;   // the clock on the wall, as TIME gives it
         BinaryPrimitives.WriteUInt32BigEndian(_ram.AsSpan(at + 4), (uint)Math.Clamp(local, 0, uint.MaxValue));
         return WriteString(name, buffer + 8, DirEntrySize - 8);
+    }
+
+    /// <summary>
+    /// A name as DIRINFO gives it: itself, or if it is longer than there is room for, its start, a mark made of
+    /// all of it (~ and four hexadecimal digits) and its extension: "A_very_long_na~3f0c.sid". The file is found
+    /// by that name too (<see cref="Resolve"/>), so that a program can open what it was told is there.
+    /// </summary>
+    public static string ShortName(string name)
+    {
+        const int room = DirEntrySize - 9;
+        if (Encoding.UTF8.GetByteCount(name) <= room) return name;
+        var folder = name.EndsWith('/');
+        if (folder) name = name[..^1];
+        var mark = 2166136261u;                             // (FNV-1a, folded: the same each time)
+        foreach (var b in Encoding.UTF8.GetBytes(name)) mark = (mark ^ b) * 16777619;
+        var ext = folder ? "" : Path.GetExtension(name);
+        if (Encoding.UTF8.GetByteCount(ext) > 12) ext = "";
+        var end = $"~{(mark >> 16 ^ mark) & 0xFFFF:x4}{ext}{(folder ? "/" : "")}";
+        var stem = new StringBuilder();
+        var left = room - Encoding.UTF8.GetByteCount(end);
+        foreach (var rune in name.EnumerateRunes())
+        {
+            if ((left -= rune.Utf8SequenceLength) < 0) break;
+            stem.Append(rune);
+        }
+        return stem + end;
+    }
+
+    // A part of a path as it is on the computer: one with ShortName's mark that is not there is the long name it stands for
+    private static string LongName(string folder, string part)
+    {
+        var at = part.LastIndexOf('~');
+        if (at < 0 || part.Length < at + 5 || part.AsSpan(at + 1, 4).ContainsAnyExcept("0123456789abcdef") || !Directory.Exists(folder)
+            || Path.Exists(Path.Combine(folder, part))) return part;
+        foreach (var entry in Directory.EnumerateFileSystemEntries(folder))
+        {
+            var name = Path.GetFileName(entry);
+            if (Encoding.UTF8.GetByteCount(name) >= DirEntrySize - 9 && (ShortName(name) == part || ShortName(name + "/") == part + "/")) return name;
+        }
+        return part;
     }
 
     private (string Folder, DateTime Changed, long At, List<(string Name, long Size, DateTime Time)> Entries)? _listed;
@@ -1251,6 +1306,10 @@ public sealed class HostInterface : IDevice, IDisposable
         if (_root is null) return ErrNoDrive;
         if (ReadString(fromAddress) is not { } fromPath || ReadString(toAddress) is not { } toPath) return ErrBadArgument;
         if (Resolve(fromPath) is not { } from || Resolve(toPath) is not { } to) return ErrAccess;
+        // (a long name is known by its short one here: it goes on being the long one there)
+        var own = Path.GetFileName(from);
+        if (Path.GetFileName(to) is var given && given != own && (ShortName(own) == given || ShortName(own + "/") == given + "/"))
+            to = Path.Combine(Path.GetDirectoryName(to)!, own);
         if (ReadOnly(to) || !copy && ReadOnly(from)) return ErrAccess;
         var (fromThere, toThere) = (InRemote(from), InRemote(to));
         if (fromThere && !toThere) Remote!.Fetch(from, all: true);          // (a folder of the server's: all in it)
@@ -1562,6 +1621,22 @@ public sealed class HostInterface : IDevice, IDisposable
         if (handle < 0) return ErrTooManyFiles;
         if (mode != ModeRead && InRemote(full)) Remote!.Writing(full, true);   // (sent when it is closed)
 
+        // One written over: beside it, in its place first when it is closed, so that a full disk (or a
+        // machine stopped half way) leaves the old one as it was
+        if (mode == ModeWrite && !InRemote(full) && System.IO.File.Exists(full))
+        {
+            var target = SafeFile.Target(full);
+            SafeFile.CheckWritable(target);
+            using (new FileStream(target, FileMode.Open, FileAccess.Write, FileShare.Read)) { }    // (it may be written, and no one else is)
+            try
+            {
+                _files[handle] = new FileStream(SafeFile.Beside(target), FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+                _replaces[handle] = target;
+                return handle;
+            }
+            catch (UnauthorizedAccessException) { }     // (a folder that may not be written: the file itself, then)
+        }
+
         _files[handle] = mode switch
         {
             ModeRead => new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite),
@@ -1582,10 +1657,31 @@ public sealed class HostInterface : IDevice, IDisposable
             return 0;
         }
         if (File(handle) is not { } f) return ErrBadHandle;
+        return CloseFile((int)handle, f);
+    }
+
+    // A file closed, what was written to it in it, or an error; its handle is free either way
+    private int CloseFile(int handle, FileStream f)
+    {
         var written = f.CanWrite;                   // (as it was: closed, it says no)
+        var (target, failed) = (_replaces[handle], _failed[handle]);
+        (_files[handle], _replaces[handle], _failed[handle]) = (null, null, false);
         if (written) Changes++;                     // (what was written is in the file now)
-        f.Dispose();
-        _files[handle] = null;
+        try
+        {
+            f.Dispose();
+        }
+        catch (IOException)                         // (the disk is full)
+        {
+            if (target is not null) SafeFile.Forget(f.Name);
+            return ErrIo;
+        }
+        if (target is not null)
+        {
+            if (failed) SafeFile.Forget(f.Name);
+            else SafeFile.Replace(f.Name, target);
+        }
+        if (failed) return ErrIo;
         return written ? ClosedThere(f.Name) : 0;
     }
 
@@ -1612,7 +1708,15 @@ public sealed class HostInterface : IDevice, IDisposable
         var span = _ram.AsSpan((int)address, (int)length);
         if (write)
         {
-            f.Write(span);
+            try
+            {
+                f.Write(span);
+            }
+            catch (IOException)
+            {
+                _failed[handle] = true;
+                throw;
+            }
             return span.Length;
         }
 
@@ -1728,13 +1832,16 @@ public sealed class HostInterface : IDevice, IDisposable
             && !Directory.Exists(Path.Combine(_root, parts[0])))
         {
             var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(system));
-            var inSystem = Path.GetFullPath(Path.Combine([root, .. parts[1..]]));
+            var inSystem = Path.GetFullPath(Parts(root, parts[1..]));
             return inSystem == root || inSystem.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? inSystem : null;
         }
-        var full = Path.GetFullPath(Path.Combine([_root, .. parts]));
+        var full = Path.GetFullPath(Parts(_root, parts));
         if (!full.StartsWith(_root + Path.DirectorySeparatorChar, StringComparison.Ordinal)) return null;
         if (InRemote(full)) Remote!.Fetch(full);           // (the server's: there before it is used)
         return full;
+
+        static string Parts(string top, string[] parts) =>
+            parts.Any(p => p.Contains('~')) ? parts.Aggregate(top, (at, p) => Path.Combine(at, LongName(at, p))) : Path.Combine([top, .. parts]);
     }
 
     private string? ReadString(uint address)
@@ -1779,7 +1886,7 @@ public sealed class HostInterface : IDevice, IDisposable
             var f = _files[i];
             w.Write(f is not null);
             if (f is null) continue;
-            w.Write(f.Name);
+            w.Write(_replaces[i] ?? f.Name);
             w.Write(f.CanRead);
             w.Write(f.CanWrite);
             w.Write(f.Position);
@@ -1806,6 +1913,7 @@ public sealed class HostInterface : IDevice, IDisposable
         {
             if (!r.ReadBoolean()) continue;
             var (name, read, write, position) = (r.ReadString(), r.ReadBoolean(), r.ReadBoolean(), r.ReadInt64());
+            if (!OnDrive(name)) continue;               // (a state from elsewhere opens nothing outside the drive)
             try
             {
                 var access = read && write ? FileAccess.ReadWrite : write ? FileAccess.Write : FileAccess.Read;
@@ -1817,6 +1925,15 @@ public sealed class HostInterface : IDevice, IDisposable
         }
     }
 
+    // A file on the drive (or in the system folder kept elsewhere), as a program could have opened it
+    private bool OnDrive(string file)
+    {
+        var full = Path.GetFullPath(file);
+        return Within(_root) || Within(SystemFolder);
+        bool Within(string? folder) => folder is not null
+            && full.StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)) + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+    }
+
     private void CloseAll()
     {
         for (var i = 0; i < _links.Length; i++)
@@ -1826,11 +1943,9 @@ public sealed class HostInterface : IDevice, IDisposable
         }
         for (var i = 0; i < _files.Length; i++)
         {
-            var written = _files[i] is { CanWrite: true } f ? f.Name : null;
-            if (written is not null) Changes++;          // (what was written is in the file now)
-            _files[i]?.Dispose();
-            _files[i] = null;
-            if (written is not null) ClosedThere(written);
+            if (_files[i] is not { } f) continue;
+            try { CloseFile(i, f); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }     // (there is no one to tell)
         }
     }
 

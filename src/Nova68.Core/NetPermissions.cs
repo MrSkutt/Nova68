@@ -83,7 +83,7 @@ public sealed class NetPermissions
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, ToJson());
+            SafeFile.WriteAllText(path, ToJson());
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }

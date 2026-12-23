@@ -6,6 +6,17 @@
 - `tools/record.cs`: records a program as an MP4 with its sound, without a window and faster than it runs, fading out at the end: `dotnet run tools/record.cs HD/examples/asm/christmas/christmas.n68 90 "God Jul.mp4"`.
 - NovaOS's app *Controllers* (*Apps → System*): tries the game controllers. The one chosen is drawn with its buttons lit as they are held, its sticks and triggers moving; what works is ticked off, each stick shows where it has been and the ways to its edge it has reached, and one that does not come back to the middle is told of.
 
+### Nothing lost
+
+- Saving never empties the old file first: the new contents are written beside it and take its name when they are all there, in the editor, the tracker, the sprite, map and font editors, the settings, and for every program in the machine that writes over a file (its `ROM_CLOSE` puts the new one in place). On a full disk the file was gone; now it is as it was.
+- The editor sees that a file has been changed by another program (NovaOS's editor, git …): one with nothing unsaved is read again, the caret and the breakpoints where they were, else it asks which to keep.
+- The editor keeps copies of the texts that are not saved and offers them at the next start, should it have ended without asking. An error in the editor itself is told, and written in `errors.log` beside its settings, instead of ending it.
+- Old sources from the Atari and the Amiga keep their characters (a byte each) and their line ends when the editor saves them; å, ä, ö and © were lost.
+- What is typed while a text is being saved still counts as not saved, and *Save As* takes the new name only when the file is there.
+- A damaged song, picture or archive (`.xm`, `.ym`, `.zip`, `.tar`, `.gz` …) is told of as damaged: it ended the whole machine, or in the tracker the editor, and a YM song that said it was a gigabyte held the machine for a minute.
+- Files whose names are longer than programs in the machine have room for (55 bytes) can be opened, moved and copied there: they are listed by a short name with their extension (`A_very_long_na~3f0c.sid`).
+- A saved state opens only files on the drive.
+
 ## 0.12.0 (preview)
 
 A horror game and a demo. Dark Corners, seen from above in assembler: a bunker in the dark under a mountain, thirty years after the sky burned, its walls rising round you in 3D, with creatures that move only where your torch is not, a blind one that listens, bottles to throw and places to hide, ten logs that tell what happened there, a map that draws itself and four ends. Echo Valley, a demo led by its music, 60 frames a second: a flight along a river, a cave with gates shaped by the sound, a city at night whose windows the notes light, and drops of metal melting together over the sea. A program can now ask what the song has just done, in assembler and in Basic (ROM 0.18), so a picture goes with its music with nothing timed by hand. Fixed: a frame lost every other bar in programs that play music, controllers the web version did not see (it has a panel now that shows them live), and backslashes in the assembler's strings.

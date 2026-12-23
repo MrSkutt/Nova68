@@ -395,7 +395,7 @@ public static class MachineRunner
             {
                 var file = StateFile(name);
                 Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-                File.WriteAllBytes(file, state);
+                SafeFile.WriteAllBytes(file, state);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         });

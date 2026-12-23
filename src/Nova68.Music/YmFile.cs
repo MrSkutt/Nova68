@@ -31,7 +31,17 @@ public sealed class YmFile
     /// <exception cref="InvalidDataException">Not a YM song this reads.</exception>
     public static YmFile Read(byte[] bytes, string name)
     {
-        var b = Lha.IsLha(bytes) ? Lha.Unpack(bytes) : bytes;
+        try { return Parse(Lha.IsLha(bytes) ? Lha.Unpack(bytes, MostUnpacked) : bytes, name); }
+        catch (Exception e) when (e is IndexOutOfRangeException or ArgumentException or OverflowException)
+        {
+            throw new InvalidDataException("the YM song is damaged", e);
+        }
+    }
+
+    private const int MostUnpacked = 32 << 20;          // (hours of music: one that says it is more is damaged)
+
+    private static YmFile Parse(byte[] b, string name)
+    {
         if (b.Length < 4) throw new InvalidDataException("not a YM song");
         var tag = Encoding.ASCII.GetString(b, 0, 4);
         var ym = new YmFile { Title = name };

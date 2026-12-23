@@ -1890,7 +1890,7 @@ public partial class TrackerWindow : Window
             try
             {
                 var warnings = new List<string>();
-                File.WriteAllBytes(n68s, Nova68.Music.SongWriter.Write(Nova68.Music.TrackerSong.FromJson(_song.ToJson()),
+                Nova68.Core.SafeFile.WriteAllBytes(n68s, Nova68.Music.SongWriter.Write(Nova68.Music.TrackerSong.FromJson(_song.ToJson()),
                     TrackerEngine.FindSamples(path).Load, warnings));
                 SetStatus($"Saved, and {Path.GetFileName(n68s)} for programs: in Basic {LoadLine()}, in assembler incbin it and MusicPlay."
                           + (collected > 0 ? $" {collected} samples copied into Samples/ beside it." : "")

@@ -30,7 +30,7 @@ public static class WindowSettings
         {
             path ??= File;
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            System.IO.File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(stored));
+            Nova68.Core.SafeFile.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(stored));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

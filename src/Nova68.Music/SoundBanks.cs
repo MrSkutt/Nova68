@@ -67,7 +67,7 @@ public static class SoundBanks
         var effects = new JsonArray();
         for (var i = 0; i < Count(image); i++) effects.Add(InstrumentOf(image, i, list));
         root["Instruments"] = effects;
-        File.WriteAllText(fullPath, root.ToJsonString(new System.Text.Json.JsonSerializerOptions
+        Core.SafeFile.WriteAllText(fullPath, root.ToJsonString(new System.Text.Json.JsonSerializerOptions
         {
             WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         }));

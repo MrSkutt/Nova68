@@ -41,7 +41,7 @@ public sealed class Settings
     public bool CountIn { get; set; }                           // … and a bar of it before a recording (edit mode)
 
     // NOVA68_SETTINGS: another file (a second editor, pictures of it made for the manual), else the user's own
-    private static string FilePath =>
+    internal static string FilePath =>
         Environment.GetEnvironmentVariable("NOVA68_SETTINGS") is { Length: > 0 } other ? other
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Nova68", "editor.json");
 
@@ -82,7 +82,7 @@ public sealed class Settings
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+            Nova68.Core.SafeFile.WriteAllText(FilePath, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

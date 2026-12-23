@@ -31,6 +31,8 @@ public sealed class EditorDocument
     public required LineNumbers Numbers;
     public required Button Close;
     public bool Dirty;
+    public TextFormat Format = TextFormat.Usual;        // its file's characters and line ends …
+    public FileStamp? Stamp;                            // … and the file as it was, read or written
     public int Untitled;
     public bool Basic;
     public CodeAssist? Assist;
@@ -139,6 +141,7 @@ public sealed partial class MainWindow : Window
         if (active is not null && args.Length == 0) _tabs.SelectedItem = active.Tab;
 
         Closing += OnClosing;
+        WatchFiles();
         Opened += (_, _) => Active?.Editor.Focus();
     }
 
@@ -1099,6 +1102,7 @@ public sealed partial class MainWindow : Window
         var text = doc.Editor.Document.Text;
         var version = doc.Version;
         var basic = doc.Basic;
+        var encoding = doc.Format.Encoding;
         var path = System.IO.Path.GetFullPath(doc.Path ?? System.IO.Path.Combine(_project.Folder ?? Environment.CurrentDirectory, basic ? "untitled.bas" : "untitled.s"));
         _ = Task.Run(() =>
         {
@@ -1106,7 +1110,7 @@ public sealed partial class MainWindow : Window
             {
                 var options = new AssemblerOptions();
                 options.IncludePaths.Add(Builder.SdkPath);
-                var result = basic ? Nova68.Basic.BasicCompiler.CompileText(text, path, options).Assembly : M68kAssembler.AssembleText(text, path, options);
+                var result = basic ? Nova68.Basic.BasicCompiler.CompileText(text, path, options).Assembly : M68kAssembler.AssembleText(text, path, options, encoding);
                 var lint = basic ? [] : Lint.Check(text, name => CodeHelp.Sdk.TryGetValue(name, out var entry) && entry.Text.Contains('→'));
                 Dispatcher.UIThread.Post(() => ShowCheck(doc, version, path, result, lint));
             }
@@ -1197,10 +1201,12 @@ public sealed partial class MainWindow : Window
         }
         try
         {
-            var text = File.ReadAllText(path).Replace("\r\n", "\n");
+            var stamp = FileStamp.Of(path);
+            var (text, format) = TextFile.Read(path);
             // Replace an untouched empty tab
             if (_docs is [{ Path: null, Dirty: false } only]) RemoveDoc(only);
-            AddDocument(path, text);
+            var doc = AddDocument(path, text);
+            (doc.Format, doc.Stamp) = (format, stamp);
             Remember(_settings.RecentFiles, path);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -1227,16 +1233,27 @@ public sealed partial class MainWindow : Window
     {
         if (doc is null) return false;
         if (doc.Path is null) return await SaveAs(doc);
+        if (!await CheckOutside([doc])) return false;       // (changed by another program: which is to be kept?)
+        return await Write(doc, doc.Path);
+    }
+
+    // The document's text into the file; what is typed while it is written is still not saved
+    private async Task<bool> Write(EditorDocument doc, string path)
+    {
         try
         {
-            await File.WriteAllTextAsync(doc.Path, doc.Editor.Text);
-            doc.Dirty = false;
+            var (text, format, version) = (doc.Editor.Document.Text, doc.Format, doc.Version);
+            var (used, stamp) = await Task.Run(() => (TextFile.Write(path, text, format), FileStamp.Of(path)));
+            if (!used.Encoding.Equals(format.Encoding))
+                AddMessage($"{doc.Name} is written as UTF-8 now: it has characters that the old one (a byte each) has not.", Msg.Warning);
+            (doc.Path, doc.Format, doc.Stamp) = (path, used, stamp);
+            if (doc.Version == version) doc.Dirty = false;
             UpdateTitle(doc);
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            AddMessage($"Cannot save {doc.Path}: {e.Message}", Msg.Error);
+            AddMessage($"Cannot save {path}: {e.Message}", Msg.Error);
             return false;
         }
     }
@@ -1259,7 +1276,13 @@ public sealed partial class MainWindow : Window
                 return false;
             path = typed;
         }
-        doc.Path = path;
+        path = System.IO.Path.GetFullPath(path);
+        if (_docs.FirstOrDefault(d => d != doc && d.Path == path) is { } other)
+        {
+            AddMessage($"{other.Name} is open in another tab: close it first, or choose another name.", Msg.Error);
+            return false;
+        }
+        if (!await Write(doc, path)) return false;          // (its name is its new one when it is there)
         doc.Basic = IsBasic(path);
         Remember(_settings.RecentFiles, System.IO.Path.GetFullPath(path));
         if (doc.Editor.TextArea.TextView.LineTransformers.OfType<AsmColorizer>().FirstOrDefault() is { } colorizer)
@@ -1267,11 +1290,12 @@ public sealed partial class MainWindow : Window
             colorizer.Tokenize = doc.Basic ? BasicSyntax.Tokenize : AsmSyntax.Tokenize;
             doc.Editor.TextArea.TextView.Redraw();
         }
-        return await Save(doc);
+        return true;
     }
 
     private async Task<bool> SaveAll()
     {
+        if (!await CheckOutside(_docs)) return false;
         foreach (var d in _docs.Where(d => d.Dirty || d.Path is null).ToList())
         {
             _tabs.SelectedItem = d.Tab;

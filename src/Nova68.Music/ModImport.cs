@@ -27,7 +27,17 @@ public static class ModImport
     public static bool IsMod(byte[] mod) =>
         mod.Length >= 1084 && ChannelsOf(Encoding.ASCII.GetString(mod, 1080, 4)) > 0;
 
+    /// <exception cref="InvalidDataException">Not a module this reads, or damaged.</exception>
     public static ImportedSong Import(byte[] mod, string name)
+    {
+        try { return Read(mod, name); }
+        catch (Exception e) when (e is IndexOutOfRangeException or ArgumentException or OverflowException)
+        {
+            throw new InvalidDataException("the module is damaged", e);
+        }
+    }
+
+    private static ImportedSong Read(byte[] mod, string name)
     {
         if (mod.Length < 1084) throw new InvalidDataException("the file is too short to be a MOD file");
         var tag = Encoding.ASCII.GetString(mod, 1080, 4);

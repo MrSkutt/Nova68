@@ -211,13 +211,13 @@ public sealed class TrackFiles : ITrackFiles
             rest.Remove(key);
             root[key] = value;
         }
-        File.WriteAllText(fullPath, root.ToJsonString(WriteOptions));
+        Core.SafeFile.WriteAllText(fullPath, root.ToJsonString(WriteOptions));
         WriteSamples(root["Instruments"] as JsonArray, Path.GetDirectoryName(Path.GetFullPath(fullPath))!);
         // Beside it the song as programs play it, as the editor's tracker writes it (none for a YM song)
         try
         {
             if (SongFiles.ToN68s(fullPath) is { } n68s)
-                File.WriteAllBytes(Path.ChangeExtension(fullPath, ".n68s"), n68s);
+                Core.SafeFile.WriteAllBytes(Path.ChangeExtension(fullPath, ".n68s"), n68s);
         }
         catch (Exception e) when (e is NotSupportedException or FormatException or InvalidOperationException or ArgumentException) { }
     }
@@ -235,7 +235,7 @@ public sealed class TrackFiles : ITrackFiles
             if (!file.StartsWith(Path.TrimEndingDirectorySeparator(folder) + Path.DirectorySeparatorChar, StringComparison.Ordinal)
                 || File.Exists(file)) continue;                     // (only in its folder)
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            File.WriteAllBytes(file, WavFile.Write(data));
+            Core.SafeFile.WriteAllBytes(file, WavFile.Write(data));
         }
     }
 

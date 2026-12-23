@@ -327,7 +327,7 @@ public sealed class MapEditorWindow : Window
                     json["TileSize"] = _tileSize;
                 }
             }
-            File.WriteAllText(path, json.ToJsonString());
+            Nova68.Core.SafeFile.WriteAllText(path, json.ToJsonString());
             _mapJson = json;
             _mapPath = path;
             _dirty = false;

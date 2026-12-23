@@ -265,7 +265,7 @@ namespace Nova68.Editor.Music
 
         public static TrackerSong Load(string path) => FromJson(File.ReadAllText(path));
 
-        public void Save(string path) => File.WriteAllText(path, ToJson());
+        public void Save(string path) => Nova68.Core.SafeFile.WriteAllText(path, ToJson());
 
         public static TrackerSong FromJson(string json)
         {

@@ -144,9 +144,9 @@ public sealed class FormFile
     /// <summary>The form saved, and its ids beside it (x.form → x_form.i).</summary>
     public void Save(string path)
     {
-        File.WriteAllBytes(path, Write());
+        SafeFile.WriteAllBytes(path, Write());
         var ids = path.EndsWith(".form", StringComparison.OrdinalIgnoreCase) ? path[..^5] + "_form.i" : path + ".i";
-        File.WriteAllText(ids, IdsText(Path.GetFileName(path)));
+        SafeFile.WriteAllText(ids, IdsText(Path.GetFileName(path)));
     }
 
     /// <summary>What a press on a control of this kind calls first in Basic: Name_Click, a field's Name_Change.</summary>

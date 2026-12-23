@@ -179,7 +179,7 @@ public static class CrtSettings
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(File)!);
-            System.IO.File.WriteAllText(File, System.Text.Json.JsonSerializer.Serialize(new Stored(on, values, LoadFrame())));
+            Nova68.Core.SafeFile.WriteAllText(File, System.Text.Json.JsonSerializer.Serialize(new Stored(on, values, LoadFrame())));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -206,7 +206,7 @@ public static class CrtSettings
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(File)!);
-            System.IO.File.WriteAllText(File, System.Text.Json.JsonSerializer.Serialize(new Stored(look is not null, values, frame)));
+            Nova68.Core.SafeFile.WriteAllText(File, System.Text.Json.JsonSerializer.Serialize(new Stored(look is not null, values, frame)));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

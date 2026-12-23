@@ -255,12 +255,12 @@ public sealed partial class SpriteSheet
                 ? (Nova68.Core.N68Image.FromIndexed(Frames, W, H, format, Palette, First, Ranges), null)    // its numbers as they are
                 : Nova68.Core.N68Image.FromArgb(ArgbFrames(), W, H, format, First);
             if (img is null) return error;
-            File.WriteAllBytes(path, img.Write());
+            Nova68.Core.SafeFile.WriteAllBytes(path, img.Write());
         }
         else
         {
             var (w, h, pixels) = Compose(ArgbFrames());
-            File.WriteAllBytes(path, PngWriter.Encode(w, h, pixels));
+            Nova68.Core.SafeFile.WriteAllBytes(path, PngWriter.Encode(w, h, pixels));
         }
         Path = path;
         return null;

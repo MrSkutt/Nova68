@@ -74,11 +74,12 @@ public static class M68kAssembler
     }
 
     /// <summary>Assembles source text, for example from the editor. Includes are looked up next to <paramref name="path"/>.</summary>
-    public static AssemblyResult AssembleText(string source, string path, AssemblerOptions? options = null)
+    /// <param name="encoding">The characters as the file has them (default UTF-8).</param>
+    public static AssemblyResult AssembleText(string source, string path, AssemblerOptions? options = null, System.Text.Encoding? encoding = null)
     {
         options ??= new AssemblerOptions();
         var state = new AsmState(options);
-        return state.Run(Path.GetFullPath(path), System.Text.Encoding.UTF8.GetBytes(source));
+        return state.Run(Path.GetFullPath(path), (encoding ?? System.Text.Encoding.UTF8).GetBytes(source));
     }
 }
 

@@ -17,18 +17,30 @@ public static class Lha
     public static bool IsLha(byte[] b) =>
         b.Length > 22 && b[2] == '-' && b[3] == 'l' && (b[4] == 'h' || b[4] == 'z') && b[6] == '-';
 
-    /// <summary>The archive's first file, unpacked.</summary>
+    /// <summary>The most a file in an archive may say it is unpacked: one that says more is damaged.</summary>
+    public const int MostUnpacked = 256 << 20;
+
+    /// <summary>The archive's first file, unpacked, at most <paramref name="most"/> bytes.</summary>
     /// <exception cref="InvalidDataException">Not an archive this reads, or its file is damaged.</exception>
-    public static byte[] Unpack(byte[] b)
+    public static byte[] Unpack(byte[] b, int most = MostUnpacked)
     {
         if (!IsLha(b)) throw new InvalidDataException("not an LHA archive");
         var first = Entries(b).FirstOrDefault(e => !e.IsFolder) ?? throw new InvalidDataException("an LHA archive with no file");
-        return Unpack(b, first);
+        return Unpack(b, first, most);
     }
 
     /// <summary>The archive's files and folders, in its order.</summary>
     /// <exception cref="InvalidDataException">Not an archive this reads.</exception>
     public static List<LhaEntry> Entries(byte[] b)
+    {
+        try { return ReadEntries(b); }
+        catch (Exception e) when (e is IndexOutOfRangeException or ArgumentException)
+        {
+            throw new InvalidDataException("the archive is damaged (a header)", e);
+        }
+    }
+
+    private static List<LhaEntry> ReadEntries(byte[] b)
     {
         var found = new List<LhaEntry>();
         var at = 0;
@@ -95,7 +107,7 @@ public static class Lha
                 default:
                     throw new InvalidDataException($"an LHA header of level {level}");
             }
-            if (data + packed > b.Length) throw new InvalidDataException("the archive is cut short");
+            if (packed < 0 || packed > b.Length - data) throw new InvalidDataException("the archive is cut short");
             var path = ((folder.Length > 0 ? folder.TrimEnd('/') + "/" : "") + name).Replace('\\', '/').Trim('/');
             var isFolder = methodName == "-lhd-";
             if (path.Length > 0) found.Add(new LhaEntry(path, methodName[3] == 'z' ? (method == '4' ? 'S' : 'X') : method, size, packed, time, data, crc, isFolder));
@@ -130,23 +142,31 @@ public static class Lha
 
     /// <summary>A file of the archive, unpacked.</summary>
     /// <exception cref="InvalidDataException">Packed in a way this does not read, or damaged.</exception>
-    public static byte[] Unpack(byte[] b, LhaEntry e)
+    public static byte[] Unpack(byte[] b, LhaEntry e, int most = MostUnpacked)
     {
         if (e.IsFolder) return [];
-        byte[] output = e.Method switch
+        if (e.Size < 0 || e.Size > most) throw new InvalidDataException("the packed file is damaged (its size)");
+        byte[] output;
+        try { output = Unpacked(b, e); }
+        catch (Exception x) when (x is IndexOutOfRangeException or ArgumentException)
         {
-            '0' => b.AsSpan(e.Data, Math.Min(e.Size, e.Packed)).ToArray(),
-            '1' => Lh1(b, e.Data, e.Data + e.Packed, e.Size),
-            '4' => new Decoder(b, e.Data, e.Data + e.Packed, 12, 14, 4).Decode(e.Size),
-            '5' => new Decoder(b, e.Data, e.Data + e.Packed, 13, 14, 4).Decode(e.Size),
-            '6' => new Decoder(b, e.Data, e.Data + e.Packed, 15, 16, 5).Decode(e.Size),
-            '7' => new Decoder(b, e.Data, e.Data + e.Packed, 16, 17, 5).Decode(e.Size),
-            'S' when e.Packed == e.Size => b.AsSpan(e.Data, e.Size).ToArray(),     // -lz4-: stored
-            _ => throw new InvalidDataException($"-lh{e.Method}- packing, which this does not read"),
-        };
+            throw new InvalidDataException("the packed file is damaged", x);
+        }
         if (Crc16(output) != e.Crc) throw new InvalidDataException("the packed file is damaged (its CRC)");
         return output;
     }
+
+    private static byte[] Unpacked(byte[] b, LhaEntry e) => e.Method switch
+    {
+        '0' => b.AsSpan(e.Data, Math.Min(e.Size, e.Packed)).ToArray(),
+        '1' => Lh1(b, e.Data, e.Data + e.Packed, e.Size),
+        '4' => new Decoder(b, e.Data, e.Data + e.Packed, 12, 14, 4).Decode(e.Size),
+        '5' => new Decoder(b, e.Data, e.Data + e.Packed, 13, 14, 4).Decode(e.Size),
+        '6' => new Decoder(b, e.Data, e.Data + e.Packed, 15, 16, 5).Decode(e.Size),
+        '7' => new Decoder(b, e.Data, e.Data + e.Packed, 16, 17, 5).Decode(e.Size),
+        'S' when e.Packed == e.Size => b.AsSpan(e.Data, e.Size).ToArray(),     // -lz4-: stored
+        _ => throw new InvalidDataException($"-lh{e.Method}- packing, which this does not read"),
+    };
 
     // -lh1- (LHarc 1.x's): LZHUF, its letters and lengths in an adaptive tree, its positions 12 bits
     // back in a fixed code; the window of 4 KB filled with spaces to start, written from 60 before its end
@@ -215,7 +235,7 @@ public static class Lha
         private const int NT = 16 + 3, TBit = 5, NPT = NT;
         private readonly int DicSize = 1 << dicBit, NP = np, PBit = pBit;
 
-        private int _pos = start;
+        private int _pos = start, _past;
         private int _bitBuf, _subBitBuf, _bitCount;
         private int _blockSize;
         private readonly byte[] _cLen = new byte[NC], _ptLen = new byte[NPT];
@@ -252,7 +272,9 @@ public static class Lha
             return output;
         }
 
-        private int NextByte() => _pos < end ? input[_pos++] : 0;
+        // (a little past the end it reads zeros: it reads ahead; much past it, the file is not whole)
+        private int NextByte() => _pos < end ? input[_pos++]
+            : ++_past <= 16 ? 0 : throw new InvalidDataException("the packed file is damaged (it ends too soon)");
 
         private void FillBuf(int n)
         {

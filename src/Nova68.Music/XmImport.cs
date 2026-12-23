@@ -54,7 +54,18 @@ public static class XmImport
     public static bool IsXm(byte[] head) =>
         head.Length >= 17 && Encoding.ASCII.GetString(head, 0, 17) == "Extended Module: ";
 
+    /// <exception cref="InvalidDataException">Not an XM file, or damaged.</exception>
     public static ImportedSong Import(byte[] xm, string name)
+    {
+        // (a damaged one leads outside itself in more ways than can be looked for)
+        try { return Read(xm, name); }
+        catch (Exception e) when (e is IndexOutOfRangeException or ArgumentException or OverflowException)
+        {
+            throw new InvalidDataException("the XM file is damaged", e);
+        }
+    }
+
+    private static ImportedSong Read(byte[] xm, string name)
     {
         if (xm.Length < 80 || !IsXm(xm)) throw new InvalidDataException("not a FastTracker 2 XM file");
         var notes = new List<string>();

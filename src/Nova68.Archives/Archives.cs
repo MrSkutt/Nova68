@@ -54,9 +54,7 @@ public sealed class Archives : IArchives
                 damaged ??= e;
                 return true;
             }
-            using (from)
-            using (var to = File.Create(target))
-                from.CopyTo(to);
+            using (from) SafeFile.Write(target, from.CopyTo);
             if (entry.Time > DateTime.UnixEpoch) File.SetLastWriteTimeUtc(target, entry.Time);
             written++;
             return true;
@@ -66,8 +64,18 @@ public sealed class Archives : IArchives
         return written;
     }
 
-    // Each entry of the archive given to see (with its bytes, when asked for) → false if it is not one
+    // Each entry of the archive given to see (with its bytes, when asked for) → false if it is not one.
+    // A damaged one is an InvalidDataException, whatever its reader (SharpCompress has many of its own) says
     private static bool Walk(string fullPath, Func<ArchiveEntry, Func<Stream>?, bool> see, bool open)
+    {
+        try { return WalkThrough(fullPath, see, open); }
+        catch (Exception e) when (e is not (InvalidDataException or IOException or UnauthorizedAccessException or NotSupportedException))
+        {
+            throw new InvalidDataException("the archive is damaged", e);
+        }
+    }
+
+    private static bool WalkThrough(string fullPath, Func<ArchiveEntry, Func<Stream>?, bool> see, bool open)
     {
         var head = new byte[64];
         int got;
@@ -229,29 +237,31 @@ public sealed class Archives : IArchives
             else if (File.Exists(full)) files.Add((full, name));
             else throw new FileNotFoundException("not there", full);
         }
-        using var output = File.Create(archivePath);
-        if (lower.EndsWith(".zip"))
+        SafeFile.Write(archivePath, output =>           // (none left half done)
         {
-            using var zip = new ZipArchive(output, ZipArchiveMode.Create);
-            foreach (var folder in folders) zip.CreateEntry(folder + "/");
-            foreach (var (full, name) in files) zip.CreateEntryFromFile(full, name, CompressionLevel.Optimal);
-        }
-        else if (lower.EndsWith(".tar") || lower.EndsWith(".tar.gz") || lower.EndsWith(".tgz"))
-        {
-            using var packed = lower.EndsWith(".tar") ? (Stream)output : new GZipStream(output, CompressionLevel.Optimal);
-            using var tar = new TarWriter(packed, TarEntryFormat.Pax);
-            foreach (var folder in folders)
-                tar.WriteEntry(new PaxTarEntry(TarEntryType.Directory, folder + "/") { ModificationTime = DateTimeOffset.UtcNow });
-            foreach (var (full, name) in files) tar.WriteEntry(full, name);
-        }
-        else if (lower.EndsWith(".gz"))
-        {
-            if (files.Count != 1 || folders.Count != 0) throw new ArgumentException("a .gz packs one file (a .tar.gz more)");
-            using var gz = new GZipStream(output, CompressionLevel.Optimal);
-            using var from = File.OpenRead(files[0].Full);
-            from.CopyTo(gz);
-        }
-        else throw new ArgumentException("an archive is made as .zip, .tar, .tar.gz, .tgz or .gz");
+            if (lower.EndsWith(".zip"))
+            {
+                using var zip = new ZipArchive(output, ZipArchiveMode.Create);
+                foreach (var folder in folders) zip.CreateEntry(folder + "/");
+                foreach (var (full, name) in files) zip.CreateEntryFromFile(full, name, CompressionLevel.Optimal);
+            }
+            else if (lower.EndsWith(".tar") || lower.EndsWith(".tar.gz") || lower.EndsWith(".tgz"))
+            {
+                using var packed = lower.EndsWith(".tar") ? (Stream)output : new GZipStream(output, CompressionLevel.Optimal);
+                using var tar = new TarWriter(packed, TarEntryFormat.Pax);
+                foreach (var folder in folders)
+                    tar.WriteEntry(new PaxTarEntry(TarEntryType.Directory, folder + "/") { ModificationTime = DateTimeOffset.UtcNow });
+                foreach (var (full, name) in files) tar.WriteEntry(full, name);
+            }
+            else if (lower.EndsWith(".gz"))
+            {
+                if (files.Count != 1 || folders.Count != 0) throw new ArgumentException("a .gz packs one file (a .tar.gz more)");
+                using var gz = new GZipStream(output, CompressionLevel.Optimal);
+                using var from = File.OpenRead(files[0].Full);
+                from.CopyTo(gz);
+            }
+            else throw new ArgumentException("an archive is made as .zip, .tar, .tar.gz, .tgz or .gz");
+        });
         return files.Count;
     }
 }
