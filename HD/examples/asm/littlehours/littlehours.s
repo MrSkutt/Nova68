@@ -1,26 +1,33 @@
 ; LITTLE HOURS. A small village that lives by the clock: by the computer's, and by its date. The sun goes up and down over it
 ; when it does so outside (some 59 degrees north: village.txt), the moon is the moon there is tonight, and who lives there gets
-; up, goes to work, meets somebody by the tree and puts out the light. There is nothing to win. One looks in now and then.
+; up, goes to work, meets somebody by the tree and puts out the light. The year goes, too: the snow melts, the leaves come, the
+; rye is cut, and one day there is snow again. There is nothing to win. One looks in now and then.
 ;
 ; The mouse points at somebody, or at a house. F lets time fly until it is pressed again, the arrow right as long as it is
-; held, the arrow left lets it fly back; 1 to 9 are hours of the day, from the morning to the night. Space, or Return: it is
-; now again. Esc leaves.
+; held, the arrow left lets it fly back; 1 to 9 are hours of the day, from the morning to the night, and S is the next season.
+; Space, or Return: it is now again. Esc leaves.
 ;
 ; Left, right, left, right, up, up, down opens the clockmaker's drawer: another day and hour, how fast time goes, the weather.
 ; How fast it goes and the rest is kept in littlehours.cfg, but not the day: when one looks in the next time it is now.
 ;
 ; How it is drawn. The village is not a picture but what one is made of (make_village.cs models it and sees it by rays): each
 ; pixel's colour, how much of the sky it sees, how much of the sun at sixteen times of the day, and which two lamps or windows
-; light it most, and how much.
+; light it most, and how much. There is one of these for each season.
 ;
 ;   the light     what the sun, the sky and each lamp give just now lies ready in `lights`, red, green and blue in one long, ten
 ;                 bits each: so three look-ups and two additions are all the light on a pixel. What its colour makes of that is
 ;                 looked up once for each of the three. All of the village is gone through again and again, piece by piece
-;   people        where they are comes from the time alone: village.txt says where they go and when, and they walk there along
-;                 the ways. They are drawn over the village by how far away they are, in the light where they stand
-;   sprites       snow, smoke, stars, the moon, the small lamps in the tree, the lamps' own shine, and the words
+;   the year      a season has its 1024 colours three times, at its beginning, in its middle and at its end, and those of today
+;                 are mixed from two of them: leaves and grass and snow go through the season by that alone. A tree without its
+;                 leaves has, where they will be, the colour of what is behind it. Another season (or another hour, far from this
+;                 one) comes from the square and out over the village
+;   water         the pond is a mirror: its pixels have the colour and the light of what is seen in it, or a line of the sky
+;   people        where they are comes from the time alone: village.txt says who they are, and the season's own file where they
+;                 go and when, and they walk there along the ways. They are drawn over the village by how far away they are, in
+;                 the light where they stand
+;   sprites       snow, rain, leaves, smoke, birds, stars, the moon, the small lamps in the tree, the lamps' own shine, the words
 ;
-; Build:  dotnet run -c Release tools/assets/examples/asm/littlehours/make_village.cs     (village.scene, people.bin: already made)
+; Build:  dotnet run -c Release tools/assets/examples/asm/littlehours/make_village.cs     (.scene, .people: already made)
 ;         rmac -p -m68040 -i../../../../sdk -o littlehours.n68 littlehours.s
 
         include "nova68.i"
@@ -30,8 +37,8 @@ SH              equ     360
 PIXELS          equ     (SW*SH)
 
 ; High up in the memory: the files, and what is made of them
-scene           equ     $02200000               ; village.scene
-folk            equ     $02800000               ; people.bin
+scene           equ     $02200000               ; the season's village: winter.scene …
+folk            equ     $02800000               ; … and who lives there, as they are dressed: winter.people …
 cells           equ     $02C00000               ; for each pixel ten bytes: CE_…
 base            equ     $03000000               ; the village as it is lit now, without people
 pic             equ     $03100000               ; … and with them: what is shown
@@ -39,10 +46,11 @@ tone_b          equ     $03200000               ; what a colour makes of light: 
 tone_g          equ     $03210000
 tone_r          equ     $03220000
 
-; village.scene: longs, where in it each part is
-VI_COLOURS      equ     0                       ; 256 colours: red, green, blue 0 – 63, 0; the first is the sky
-VI_PIXELS       equ     4                       ; a byte a pixel, each: which colour
-VI_SKY          equ     8                       ; how much of the sky, 0 – 31
+; A scene: longs, where in it each part is
+VI_COLOURS      equ     0                       ; 1024 colours: red, green, blue 0 – 63, 0; the first is the sky. All of them at the
+                                                ; season's beginning, in its middle and at its end
+VI_PIXELS       equ     4                       ; a word a pixel: which colour; the rest a byte each
+VI_SKY          equ     8                       ; how much of the sky, 0 – 31; or 128 and which line of the sky is seen in it: water
 VI_SUN          equ     12                      ; (eight) how much of the sun, 0 – 15, two times of the day in each
 VI_LAMP1        equ     44                      ; which light, how much of it 0 – 63; and the other one
 VI_MUCH1        equ     48
@@ -62,7 +70,7 @@ VI_CALLED       equ     100                     ; W how many things have names; 
 FAR0            equ     380
 PL_SIZE         equ     18
 
-; people.bin
+; … .people
 FO_COLOURS      equ     4                       ; 64 colours, as above; the last is what shines
 FO_NAMES        equ     260                     ; 12 letters each; then L where each picture is: somebody, size, way, frame
 SIZES           equ     5
@@ -103,13 +111,15 @@ PE_BOX          equ     48                      ; 4 W  what is drawn on: from, t
 PE_TONED        equ     56                      ; W  when their colours were last made for the light there
 PE_INSIDE       equ     58                      ; W  1 at home, or somewhere: indoors, and awake
 PE_PLACE        equ     60                      ; W  at which place they are, -1 on their way
+PE_SUNK         equ     62                      ; W  1 in the water, up to the chest; 2 the dog
 PE_PIECE        equ     64                      ; L  their picture
 PE_TONES        equ     68                      ; 256 W  their colours in the light where they are
 PE_BYTES        equ     (68+512)
-PEOPLE          equ     17                      ; (the last two are the engine and the carriage)
+PEOPLE          equ     20                      ; (the last two are the engine and the carriage)
 TRAIN           equ     4                       ; the engine and three carriages
-ENGINE          equ     15
-ACTORS          equ     (15+TRAIN)
+ENGINE          equ     18
+DUCK            equ     17
+ACTORS          equ     (ENGINE+TRAIN)
 ; A line of somebody's day
 EN_TIME         equ     0                       ; W  minutes
 EN_PLACE        equ     2                       ; W
@@ -124,6 +134,7 @@ HOW_STROLLS     equ     4
 HOW_PLAYS       equ     5
 HOW_SKATES      equ     6
 HOW_GONE        equ     7
+HOW_SWIMS       equ     8
 
 ; Sprites
 SPR_STARS       equ     0
@@ -161,7 +172,15 @@ C_POINT         equ     47
 C_PANEL         equ     48                      ; the drawer: its bottom, the line one is at, words less important
 C_BAR           equ     49
 C_DIM           equ     50
-REST_N          equ     11
+REST_N          equ     15
+C_FLY           equ     51                      ; three: leaves that fall, or butterflies
+C_BIRD          equ     54
+
+WINTER          equ     0                       ; the seasons
+SPRING          equ     1
+SUMMER          equ     2
+AUTUMN          equ     3
+COLOURS         equ     1024
 
         text
 start:  lea     VID,a6
@@ -179,18 +198,6 @@ start:  lea     VID,a6
         dbf     d0,.off
         or.w    #INP_HIDEPOINTER,INP+INP_CTRL
         move.l  #$1D872B41,seed
-        lea     name_scene,a0
-        lea     scene,a1
-        move.l  #$00600000,d1
-        rom     ROM_LOAD
-        tst.l   d0
-        ble     bye
-        lea     name_folk,a0
-        lea     folk,a1
-        move.l  #$00400000,d1
-        rom     ROM_LOAD
-        tst.l   d0
-        ble     bye
         lea     name_text,a0
         lea     village,a1
         move.l  #TEXT_MOST-2,d1
@@ -206,13 +213,15 @@ start:  lea     VID,a6
         move.w  #-1,digits_held
         move.w  #-1,rung
         move.w  #-1,moon_drawn
-        bsr     find_parts
-        bsr     read_village
+        move.w  #-1,season
         bsr     make_tones
-        bsr     make_cells
-        bsr     make_images
         bsr     make_colours
         bsr     what_time
+        bsr     take_season                     ; the village as it is at this time of the year
+        beq     bye
+        bsr     make_cells
+        bsr     make_order
+        bsr     make_images
         cmp.b   #PACE_REAL,opts+OPT_PACE        ; (from now on, but at another pace)
         beq.s   .real
         clr.w   is_now
@@ -241,20 +250,35 @@ loop:   rom     ROM_WAITVBL
         tst.w   quit
         bne     bye
         bsr     what_time
-        move.w  frame,d0                        ; what the sky gives, a few times a second
+        move.w  season_wanted,d0                ; another season? (when the last one is there, all of it)
+        cmp.w   season,d0
+        beq.s   .season
+        tst.w   two_seasons
+        bne.s   .season
+        bsr     take_season
+.season: bsr    mix_some
+        tst.w   anew                            ; (at once, when it is another time altogether)
+        beq.s   .slowly
+        subq.w  #1,anew
+        move.w  #1,snaps
+        bra.s   .light
+.slowly: move.w frame,d0                        ; what the sky gives, a few times a second
         and.w   #7,d0
         bne.s   .same
+.light:
         bsr     heavens
         bsr     who_lights
 .same:  bsr     fade_lights
         bsr     clear_people
         bsr     some_pieces
+        bsr     spread
         bsr     people
         bsr     train
         bsr     draw_people
         bsr     sky_sprites
         bsr     smoke
         bsr     bulbs
+        bsr     birds
         bsr     snow
         tst.w   service                         ; (the drawer is where the words are)
         bne.s   .drawer
@@ -356,6 +380,7 @@ read_input:
         clr.w   is_now
         clr.w   by_itself
         move.w  #200,told
+        bsr     ring
 .nodigit: clr.w flies
         tst.w   service
         bne     menu_keys
@@ -370,7 +395,13 @@ read_input:
         beq.s   .slow
         eor.w   #1,by_itself
         move.w  #-1,told_now
-.slow:  move.w  held,d1                         ; which way time flies
+.slow:  btst    #KE_SEASON,d0
+        beq.s   .thesame
+        moveq   #1,d1
+        bsr     change_season
+        move.w  #200,told
+        move.w  fresh,d0
+.thesame: move.w held,d1                         ; which way time flies
         moveq   #1,d2
         btst    #KE_RIGHT,d1
         bne.s   .flies
@@ -382,7 +413,17 @@ read_input:
 .flies: move.w  d2,flies
         clr.w   by_itself
 .now:   btst    #KE_NOW,d0
-        beq.s   .rts
+        beq     .rts
+        bsr     real_day                        ; (is that far from what is seen?)
+        cmp.l   today,d0
+        bne.s   .far
+        fmove.d now_sec,fp0
+        fsub.l  real_sec,fp0
+        fabs.x  fp0,fp0
+        fcmp.s  #1500.0,fp0
+        fble    .near
+.far:   bsr     ring
+.near:
         move.w  #1,is_now
         clr.w   by_itself
         clr.w   flies
@@ -634,6 +675,201 @@ new_day:
         divu.w  #7,d0
         swap    d0
         move.w  d0,week_is
+
+; Which season that is, and how far it has gone: between which two of its three days, and how far from the one to the other
+which_season:
+        move.w  month_is,d0
+        lsl.w   #5,d0
+        add.w   day_is,d0
+        lea     season_begins,a0
+        moveq   #AUTUMN+1,d3                    ; (from December on it is winter again)
+.find:  cmp.w   (a0)+,d0
+        bhs.s   .is
+        subq.w  #1,d3
+        bne.s   .find
+.is:    and.w   #3,d3
+        move.w  d3,season_wanted
+        moveq   #0,d0
+        move.w  year_is,d0                      ; the day it began
+        tst.w   d3
+        bne.s   .year
+        cmp.w   #12,month_is
+        beq.s   .year
+        subq.w  #1,d0
+.year:  lea     season_first,a0
+        moveq   #0,d1
+        move.w  (a0,d3.w*4),d1
+        moveq   #0,d2
+        move.w  2(a0,d3.w*4),d2
+        bsr     days
+        move.l  today,d1
+        sub.l   d0,d1                           ; D1: how many days ago that was
+        lea     season_days,a0
+        lsl.w   #2,d3
+        add.w   d3,a0
+        moveq   #0,d2                           ; D2: from its beginning, or from its middle
+        move.w  (a0)+,d0
+        cmp.w   d0,d1
+        blo.s   .part
+        moveq   #1,d2
+        sub.w   d0,d1
+        move.w  (a0),d3
+        sub.w   d0,d3
+        move.w  d3,d0
+        cmp.w   d0,d1
+        blo.s   .part
+        move.w  d0,d1
+.part:  lsl.l   #8,d1
+        divu.w  d0,d1
+        move.w  d2,mix_from
+        move.w  d1,mix_part
+        move.w  #COLOURS,mix_left               ; its colours are others, a little
+        rts
+
+; The season that is wanted: its village, its people's clothes and their days, from their files → Z clear, or set if they are not
+; there. The picture does not change at once: the season comes from the square, and out over the village (`spread`)
+take_season:
+        move.w  season_wanted,d0
+        lea     part_scene,a1
+        bsr     .file
+        lea     scene,a1
+        move.l  #$00600000,d1
+        rom     ROM_LOAD
+        tst.l   d0
+        ble     .not
+        lea     part_people,a1
+        bsr     .file
+        lea     folk,a1
+        move.l  #$00400000,d1
+        rom     ROM_LOAD
+        tst.l   d0
+        ble     .not
+        lea     part_text,a1
+        bsr     .file
+        lea     season_text,a1
+        move.l  #TEXT_MOST-2,d1
+        rom     ROM_LOAD
+        tst.l   d0
+        bpl.s   .read
+        moveq   #0,d0
+.read:  lea     season_text,a0
+        clr.b   (a0,d0.l)
+        eor.w   #COLOURS*12,half                ; (its colours beside those that are still seen)
+        clr.w   mix_at
+        bsr     find_parts
+        bsr     read_village
+        move.w  #COLOURS,d7
+        bsr     mix_many
+        bsr     ring
+        lea     persons,a5                      ; all of them have other colours
+        moveq   #ACTORS-1,d0
+.toned: move.w  frame,d1
+        sub.w   #1000,d1
+        move.w  d1,PE_TONED(a5)
+        lea     PE_BYTES(a5),a5
+        dbf     d0,.toned
+        move.w  #ACTORS,tones_more
+        clr.w   train_here
+        tst.w   season
+        bpl.s   .not_first
+        clr.w   season_left
+        bra.s   .first
+.not_first: move.w #1,two_seasons
+        tst.w   service
+        bne.s   .first
+        clr.w   pointed
+        clr.l   says
+        clr.w   hint
+        bsr     no_words
+.first: move.w  season_wanted,season
+        moveq   #1,d0
+        rts
+.not:   move.w  season_wanted,season
+        moveq   #0,d0
+        rts
+; (the season's name and the end A1 → A0 = file_name)
+.file:  lea     file_name,a0
+        move.w  season_wanted,d0
+        lea     tn_season,a2
+        move.l  (a2,d0.w*4),a2
+.name:  move.b  (a2)+,(a0)+
+        bne.s   .name
+        subq.l  #1,a0
+.end:   move.b  (a1)+,(a0)+
+        bne.s   .end
+        lea     file_name,a0
+        rts
+
+; Every piece of the picture is what it was, till the ring comes from the square with what is new: a season, or another hour
+ring:   lea     piece_sun,a0
+        move.w  #(ALL_PIECES/4)-1,d0
+.old:   move.l  #$80808080,(a0)+
+        dbf     d0,.old
+        move.w  #ALL_PIECES,season_left
+        clr.w   season_age
+        move.w  #2,anew
+        rts
+
+; The colours of today: so many of the 1024, D7 of them (mix_some: a few a frame, till all have been)
+mix_some:
+        tst.w   mix_left
+        bne.s   .some
+        rts
+.some:  sub.w   #64,mix_left
+        moveq   #64,d7
+mix_many:
+        move.w  mix_at,d6
+        move.l  scene+VI_COLOURS,a0
+        add.l   #scene,a0
+        move.w  mix_from,d0
+        beq.s   .from
+        lea     COLOURS*4(a0),a0
+.from:  lea     (a0,d6.w*4),a0
+        lea     COLOURS*4(a0),a2                ; A0, A2: at the one day, at the other
+        lea     colours_at,a1
+        add.w   half,a1
+        move.w  d6,d0
+        mulu.w  #12,d0
+        add.l   d0,a1
+        lea     tone_blocks,a3
+        move.w  mix_part,d5
+        add.w   d7,mix_at                       ; (round and round: they may change every frame)
+        and.w   #COLOURS-1,mix_at
+        subq.w  #1,d7
+        tst.w   d6
+        bne.s   .each
+        move.l  #tone_b+(3*8192)+30,(a1)+       ; (the first is the sky: white, for the air's own light)
+        move.l  #tone_g+(3*8192)+30,(a1)+
+        move.l  #tone_r+126,(a1)+
+        addq.l  #4,a0
+        addq.l  #4,a2
+        subq.w  #1,d7
+.each:  bsr.s   .one                            ; red, green, blue
+        add.l   d0,d0
+        add.l   #tone_r,d0
+        move.l  d0,8(a1)
+        bsr.s   .one
+        move.l  (a3,d0.w*4),d0
+        add.l   #tone_g,d0
+        move.l  d0,4(a1)
+        bsr.s   .one
+        move.l  (a3,d0.w*4),d0
+        add.l   #tone_b,d0
+        move.l  d0,(a1)
+        addq.l  #1,a0
+        addq.l  #1,a2
+        lea     12(a1),a1
+        dbf     d7,.each
+        rts
+.one:   moveq   #0,d0
+        move.b  (a0)+,d0
+        moveq   #0,d1
+        move.b  (a2)+,d1
+        sub.w   d0,d1
+        muls.w  d5,d1
+        add.l   #128,d1
+        asr.l   #8,d1
+        add.w   d1,d0
         rts
 
 ; --- The sun, the moon and the sky ------------------------------------------------------------------------------
@@ -693,6 +929,13 @@ heavens:
         ; what the sky is like when the sun stands so high: between two of `skies`
         lea     skies,a0
         fmove.s sun_up,fp0
+        cmp.w   #SUMMER,season                  ; (the nights are light in the summer)
+        bne.s   .find
+        fcmp.s  #1.0,fp0
+        fbge    .find
+        fsub.s  #1.0,fp0
+        fmul.s  #0.62,fp0
+        fadd.s  #1.0,fp0
 .find:  fcmp.s  SK_SIZE(a0),fp0
         fblt    .between
         lea     SK_SIZE(a0),a0
@@ -715,7 +958,24 @@ heavens:
         fadd.s  (a0)+,fp1
         fmove.s fp1,(a1)+
         dbf     d0,.mix
-        ; clouds: less sun, and grey
+        tst.w   season                          ; without snow it is darker: more light at night, as one gets used to it
+        beq.s   .snowy
+        fmove.s sun_up,fp0
+        fmul.s  #-0.14,fp0
+        ftst.x  fp0
+        fbge    .eyes
+        fmove.s #0.0,fp0
+.eyes:  fcmp.s  #0.85,fp0
+        fble    .used
+        fmove.s #0.85,fp0
+.used:  fadd.s  #1.0,fp0
+        lea     sky_now+12,a1
+        moveq   #2,d0
+.night: fmove.s (a1),fp1
+        fmul.x  fp0,fp1
+        fmove.s fp1,(a1)+
+        dbf     d0,.night
+.snowy: ; clouds: less sun, and grey
         fmove.s cloudy,fp2
         fmove.x fp2,fp3                         ; (what does not come from the sun comes from everywhere)
         fmul.s  #0.36,fp3
@@ -785,7 +1045,10 @@ heavens:
         fmul.s  #-0.9,fp0
         fadd.s  #1.0,fp0
         fmul.x  fp0,fp1
-        lea     moonlight,a0
+        tst.w   season
+        beq.s   .onsnow
+        fmul.s  #1.8,fp1
+.onsnow: lea    moonlight,a0
         lea     sky_now,a1
         moveq   #2,d0
 .moon:  fmove.s (a0)+,fp0
@@ -1002,8 +1265,10 @@ weather:
 .some:  fcmp.s  #1.0,fp2
         fble    .most
         fmove.s #1.0,fp2
-.most:  fmove.x fp2,fp3                         ; it snows when there are enough of them
-        fsub.s  #0.45,fp3
+.most:  fmove.x fp2,fp3                         ; it snows, or rains, when there are enough of them
+        move.w  season,d3
+        lea     falls_from,a0
+        fsub.s  (a0,d3.w*4),fp3
         fmul.s  #1.9,fp3
         ftst.x  fp3
         fbge    .snows
@@ -1022,7 +1287,7 @@ who_lights:
         lea     fires,a0
         lea     persons,a5
         lea     house_of,a1
-        moveq   #14,d7
+        moveq   #ENGINE-1,d7
 .warm:  tst.w   PE_INSIDE(a5)
         beq.s   .out
         move.w  PE_PLACE(a5),d0
@@ -1061,6 +1326,20 @@ who_lights:
         blo.s   .tree
         cmp.w   #1415,d1
         bhs.s   .tree
+        move.w  season,d0                       ; the Christmas tree till the 13th of January; the pumpkins from October on
+        beq.s   .winter
+        cmp.w   #AUTUMN,d0
+        bne.s   .tree
+        cmp.w   #10,month_is
+        blo.s   .tree
+        bra.s   .lit
+.winter: cmp.w  #12,month_is
+        beq.s   .lit
+        cmp.w   #1,month_is
+        bne.s   .tree
+        cmp.w   #13,day_is
+        bhi.s   .tree
+.lit:
         move.w  light_tree,d0
         move.b  #LAMP_FULL,(a2,d0.w)
 .tree:  fcmp.s  #4.5,fp0
@@ -1143,6 +1422,8 @@ set_light:
 ; Sixteen pixels of each line a frame, here in one, there in the next: in forty frames all of it has had its turn, and no edge
 ; is seen between what is new and what is not
 PIECES          equ     (SW/16)
+ALL_PIECES      equ     (SH*PIECES)
+SPREAD_MOST     equ     90                      ; so many of them become another season's in one frame
 SUNS_MOST       equ     150                     ; so many of them get the sun of another hour in one frame
 some_pieces:
         move.w  turn,d0
@@ -1150,6 +1431,7 @@ some_pieces:
         cmp.w   #PIECES,d0
         blo.s   .in
         moveq   #0,d0
+        addq.w  #1,turns
 .in:    move.w  d0,turn
         mulu.w  #17,d0
         divu.w  #PIECES,d0
@@ -1161,7 +1443,13 @@ some_pieces:
         move.l  #base,base_line
         move.l  #piece_sun,sun_line
 .line:  move.w  line_now,d7
-        lea     line_order,a0                   ; which piece of this line
+        tst.w   season_left                     ; (while another season comes: every other line, there is much to do)
+        beq.s   .all
+        move.w  turns,d0
+        eor.w   d7,d0
+        btst    #0,d0
+        bne     .past
+.all:   lea     line_order,a0                   ; which piece of this line
         moveq   #0,d6
         move.b  (a0,d7.w),d6
         add.w   turn_piece,d6
@@ -1170,7 +1458,9 @@ some_pieces:
         sub.w   #PIECES,d6
 .piece: move.l  sun_line,a0                     ; is the sun where it was for it?
         move.b  sun_at+1,d1
-        cmp.b   (a0,d6.w),d1
+        move.b  (a0,d6.w),d2
+        bmi     .past                           ; (it is the last season's still: it stays as it was)
+        cmp.b   d2,d1
         beq.s   .same
         tst.w   suns_left                       ; (not all at once: the others have it the next time round)
         beq.s   .same
@@ -1192,12 +1482,133 @@ some_pieces:
         add.l   #pic-base,a1
         move16  (a0)+,(a1)+
         move16  (a0)+,(a1)+
-        add.l   #SW*CE_SIZE,cell_line
+.past:  add.l   #SW*CE_SIZE,cell_line
         add.l   #SW*2,base_line
         add.l   #PIECES,sun_line
         addq.w  #1,line_now
         cmp.w   #SH,line_now
         bne     .line
+        rts
+
+; Another season comes, or another hour: from the square and out over the village, more and more of the pieces each frame
+spread: tst.w   season_left
+        bne.s   .comes
+        rts
+.comes: cmp.w   #SPREAD_MOST,season_left        ; (the last of them: no colours of another season are seen any more)
+        bhi.s   .more
+        clr.w   two_seasons
+.more:  move.w  season_age,d5
+        addq.w  #1,season_age
+        lsr.w   #1,d5
+        add.w   #30,d5
+        cmp.w   #SPREAD_MOST,d5
+        bls.s   .many
+        moveq   #SPREAD_MOST,d5
+.many:  cmp.w   season_left,d5
+        bls.s   .there
+        move.w  season_left,d5
+.there: move.w  #ALL_PIECES,d0
+        sub.w   season_left,d0
+        sub.w   d5,season_left
+        lea     piece_order,a4
+        lea     (a4,d0.w*2),a4
+        subq.w  #1,d5
+.each:  moveq   #0,d7
+        move.w  (a4)+,d7
+        lea     piece_sun,a0
+        move.b  sun_at+1,(a0,d7.l)
+        divu.w  #PIECES,d7
+        move.l  d7,d6
+        swap    d6                              ; D6, D7: the piece, the line
+        bsr     recell
+        bsr     resun
+        movem.l d5/a4,-(sp)
+        move.w  d7,line_now
+        mulu.w  #SW,d7
+        lsl.w   #4,d6
+        ext.l   d6
+        add.l   d6,d7
+        lea     base,a1
+        add.l   d7,a1
+        add.l   d7,a1
+        mulu.l  #CE_SIZE,d7
+        lea     cells,a0
+        add.l   d7,a0
+        move.l  a1,-(sp)
+        moveq   #7,d5
+        bsr     paint
+        move.l  (sp)+,a0
+        move.l  a0,a1
+        add.l   #pic-base,a1
+        move16  (a0)+,(a1)+
+        move16  (a0)+,(a1)+
+        movem.l (sp)+,d5/a4
+        dbf     d5,.each
+        rts
+
+; In which order the pieces do that: by how far they are from the square, with an edge that is not quite even
+FARTHEST        equ     1024
+make_order:
+        lea     piece_far,a0
+        lea     far_counts,a1
+        lea     sines,a2
+        moveq   #0,d7
+.line:  moveq   #0,d6
+.piece: move.w  d6,d0
+        lsl.w   #4,d0
+        sub.w   #SW/2-8,d0
+        muls.w  d0,d0
+        move.w  d7,d1
+        sub.w   #212,d1
+        add.w   d1,d1
+        muls.w  d1,d1
+        add.l   d1,d0
+        fmove.l d0,fp0
+        fsqrt.x fp0,fp0
+        fmove.l fp0,d2
+        move.w  d7,d0
+        mulu.w  #3,d0
+        move.w  d6,d1
+        mulu.w  #7,d1
+        add.w   d1,d0
+        and.w   #63,d0
+        move.b  (a2,d0.w),d0
+        ext.w   d0
+        asr.w   #3,d0
+        add.w   d0,d2
+        bsr     random
+        and.w   #15,d0
+        add.w   d0,d2
+        bpl.s   .near
+        moveq   #0,d2
+.near:  cmp.w   #FARTHEST-1,d2
+        bls.s   .far
+        move.w  #FARTHEST-1,d2
+.far:   move.w  d2,(a0)+
+        addq.w  #1,(a1,d2.w*2)
+        addq.w  #1,d6
+        cmp.w   #PIECES,d6
+        bne.s   .piece
+        addq.w  #1,d7
+        cmp.w   #SH,d7
+        bne.s   .line
+        moveq   #0,d1                           ; where those of each distance begin
+        move.w  #FARTHEST-1,d0
+.sum:   move.w  (a1),d2
+        move.w  d1,(a1)+
+        add.w   d2,d1
+        dbf     d0,.sum
+        lea     piece_far,a0
+        lea     far_counts,a1
+        lea     piece_order,a2
+        moveq   #0,d0
+.put:   move.w  (a0)+,d1
+        move.w  (a1,d1.w*2),d2
+        addq.w  #1,(a1,d1.w*2)
+        move.w  d0,(a2,d2.w*2)
+        addq.w  #1,d0
+        cmp.w   #ALL_PIECES,d0
+        bne.s   .put
         rts
 
 ; Line D0 of the village, all of it
@@ -1374,6 +1785,7 @@ people: fmove.d now_sec,fp0                     ; the minute
 .each:  move.w  d7,-(sp)
         clr.w   PE_HERE(a5)
         clr.w   PE_INSIDE(a5)
+        clr.w   PE_SUNK(a5)
         move.w  #-1,PE_PLACE(a5)
         tst.w   PE_FOLLOWS(a5)
         bne.s   .next                           ; (they come after the others)
@@ -1527,6 +1939,8 @@ whereabouts:
         fmul.s  #1.7,fp7                        ; FP7: their own beat
         cmp.w   #HOW_SKATES,d1
         beq     .skates
+        cmp.w   #HOW_SWIMS,d1
+        beq     .swims
         cmp.w   #HOW_STROLLS,d1
         beq.s   .strolls
         cmp.w   #HOW_PLAYS,d1
@@ -1585,14 +1999,25 @@ whereabouts:
         addq.w  #1,d0
         move.w  d0,PE_FRAME(a5)
         bra     stand_at
+.swims: fmul.s  #0.045,fp1                      ; the same in the water, but slowly; the duck on it, the others in it
+        cmp.w   #DUCK,d0
+        beq.s   .eight
+        move.w  #1,PE_SUNK(a5)
+        bra.s   .eight
 .skates: ; an eight on the ice, each their own
         fmul.s  #0.17,fp1
+.eight:
         fadd.x  fp7,fp1
-        fsin.x  fp1,fp0
-        fmul.s  #96.0,fp0
-        fcos.x  fp1,fp2
-        fmul.s  #96.0,fp2
+        fmove.s #96.0,fp5
         fmove.s #-178.0,fp4
+        cmp.w   #HOW_SWIMS,EN_HOW(a1)           ; (there is a boat then)
+        bne.s   .wide
+        fmove.s #72.0,fp5
+        fmove.s #-186.0,fp4
+.wide:  fsin.x  fp1,fp0
+        fmul.x  fp5,fp0
+        fcos.x  fp1,fp2
+        fmul.x  fp5,fp2
         fadd.x  fp0,fp4
         fadd.x  fp1,fp1
         fsin.x  fp1,fp0
@@ -1622,6 +2047,9 @@ follow: subq.w  #1,d0
         lea     persons,a4
         add.l   d0,a4
         move.l  PE_LINE(a4),PE_LINE(a5)
+        move.w  PE_SUNK(a4),d0
+        add.w   d0,d0
+        move.w  d0,PE_SUNK(a5)
         move.w  PE_HERE(a4),PE_HERE(a5)
         bne.s   .here
         rts
@@ -1855,7 +2283,9 @@ wait_blitter:
 
 ; Those that are to be seen, the farthest first
 draw_people:
-        move.w  #2,toned
+        move.w  tones_more,toned
+        clr.w   tones_more
+        addq.w  #2,toned
         bsr     wait_blitter
         lea     order,a0
         moveq   #0,d6                           ; how many
@@ -1902,7 +2332,7 @@ draw_one:
         sub.w   PE_TONED(a5),d0
         cmp.w   #12,d0
         blo.s   .drawn
-        tst.w   toned                           ; (not more than two each frame)
+        tst.w   toned                           ; (not more than two each frame, but all of them in a new season)
         beq.s   .drawn
         subq.w  #1,toned
         move.w  frame,PE_TONED(a5)
@@ -1929,6 +2359,19 @@ draw_one:
         add.l   #folk,a0
         move.l  a0,PE_PIECE(a5)
         movem.w (a0)+,d2-d5                     ; wide, high, the feet in it
+        tst.w   PE_SUNK(a5)                     ; in the water: lower, and what is under it is not seen
+        beq.s   .dry
+        move.w  PE_SIZE(a5),d0
+        lea     sunk_by,a1
+        moveq   #0,d1
+        move.b  (a1,d0.w),d1
+        cmp.w   #2,PE_SUNK(a5)
+        bne.s   .deep
+        lsr.w   #1,d1
+.deep:  sub.w   d1,d5
+        move.w  d5,d3
+        addq.w  #1,d3
+.dry:
         move.w  PE_SX(a5),d0
         sub.w   d4,d0
         move.w  PE_SY(a5),d1
@@ -2143,12 +2586,37 @@ find_name:
         moveq   #0,d0
         bra.s   .is
 
-; village.txt: everybody's names and days, the trains, the houses, and how far north it all is
+; village.txt: everybody's names, and how far north it all is; then the season's: their days, the trains, the houses
 read_village:
+        lea     persons,a5                      ; nobody does anything yet
+        moveq   #ENGINE-1,d0
+.nobody: clr.l  PE_NAME(a5)
+        clr.l   PE_IS(a5)
+        clr.w   PE_LINES(a5)
+        clr.w   PE_FOLLOWS(a5)
+        move.l  #entries,PE_LINE(a5)
+        lea     PE_BYTES(a5),a5
+        dbf     d0,.nobody
+        lea     houses,a0
+        moveq   #127,d0
+.empties: clr.l (a0)+
+        dbf     d0,.empties
+        clr.w   trains_n
         fmove.s #59.0,fp0
-        lea     village,a0
         lea     entries,a6                      ; A6: where the next line goes
-        sub.l   a5,a5                           ; A5: who it is about; D7: what (0 nothing, 1 somebody, 2 the train, 3 the village, 4 a house)
+        lea     village,a0
+        bsr.s   .text0
+        lea     season_text,a0
+        bsr.s   .text0
+        fmul.s  #0.01745329,fp0
+        fsin.x  fp0,fp1
+        fmove.s fp1,lat_sin
+        fcos.x  fp0,fp2
+        fmove.s fp2,lat_cos
+        fdiv.x  fp2,fp1
+        fmove.s fp1,lat_tan
+        rts
+.text0: sub.l   a5,a5                           ; A5: who it is about; D7: what (0 nothing, 1 somebody, 2 the train, 3 the village, 4 a house)
         moveq   #0,d7
 .line:  bsr     .to_text
         move.b  (a0),d0
@@ -2231,7 +2699,7 @@ read_village:
         beq.s   .done1
         addq.l  #8,a3
         addq.w  #1,d0
-        cmp.w   #8,d0
+        cmp.w   #9,d0
         bne.s   .how
         moveq   #HOW_STANDS,d0
 .done1: move.w  d0,EN_HOW(a6)
@@ -2316,14 +2784,7 @@ read_village:
         cmp.b   #10,d0
         bne.s   .past
         bra     .line
-.done:  fmul.s  #0.01745329,fp0
-        fsin.x  fp0,fp1
-        fmove.s fp1,lat_sin
-        fcos.x  fp0,fp2
-        fmove.s fp2,lat_cos
-        fdiv.x  fp2,fp1
-        fmove.s fp1,lat_tan
-        rts
+.done:  rts
 ; (A0 past what is empty; to after the : or the =; a number → D1; a word → word_now)
 .to_text: cmp.b #' ',(a0)
         beq.s   .empty
@@ -2448,32 +2909,15 @@ make_tones:
         addq.w  #1,d7
         cmp.w   #256,d7
         bne     .light
-        ; for each of the village's colours where in those its blue, green and red are
-        move.l  scene+VI_COLOURS,a0
-        add.l   #scene,a0
-        lea     colours_at,a1
+        ; where in those of green and of blue each of the 64 is
+        lea     tone_blocks,a1
         moveq   #0,d7
-.each:  moveq   #0,d0
-        move.b  (a0)+,d0
-        add.l   d0,d0
-        add.l   #tone_r,d0
-        move.l  d0,8(a1)
-        move.b  (a0)+,d1
+.each:  move.w  d7,d1
         bsr     .block
-        add.l   #tone_g,d0
-        move.l  d0,4(a1)
-        move.b  (a0)+,d1
-        bsr     .block
-        add.l   #tone_b,d0
-        move.l  d0,(a1)
-        addq.l  #1,a0
-        lea     12(a1),a1
+        move.l  d0,(a1)+
         addq.w  #1,d7
-        cmp.w   #256,d7
+        cmp.w   #64,d7
         bne.s   .each
-        move.l  #tone_r+126,colours_at+8        ; (the first is the sky: white, for the air's own light)
-        move.l  #tone_g+(3*8192)+30,colours_at+4
-        move.l  #tone_b+(3*8192)+30,colours_at
         ; the lamps, 0 – 8 of 8 on, 64 times how much; and what shines itself
         lea     lamp_steps,a0
         lea     pane_steps,a1
@@ -2523,50 +2967,16 @@ make_tones:
         or.l    d2,d0
         rts
 
-; The village's pixels, all that is known of each together (CE_…)
+; The village's pixels, all that is known of each together (CE_…): all of them
 make_cells:
-        lea     cells,a6
-        move.l  scene+VI_PIXELS,a0
-        add.l   #scene,a0
-        move.l  scene+VI_SKY,a1
-        add.l   #scene,a1
-        move.l  scene+VI_LAMP1,a2
-        add.l   #scene,a2
-        move.l  scene+VI_MUCH1,a3
-        add.l   #scene,a3
-        move.l  scene+VI_LAMP2,a4
-        add.l   #scene,a4
-        move.l  scene+VI_MUCH2,a5
-        add.l   #scene,a5
-        moveq   #0,d6                           ; the line
-.line:  move.w  #SW-1,d7
-.px:    moveq   #0,d0
-        move.b  (a0)+,d0
-        moveq   #0,d1
-        move.b  (a1)+,d1
-        add.w   #LI_SKY,d1
-        tst.w   d0
-        bne.s   .there
-        move.w  d6,d1                           ; the sky: the air of that line
-        cmp.w   #63,d1
-        bls.s   .air
-        moveq   #63,d1
-.air:   add.w   #LI_AIR,d1
-.there: mulu.w  #12,d0
-        move.w  d0,(a6)+
-        clr.w   (a6)+
-        move.w  d1,(a6)+
-        moveq   #0,d0
-        move.b  (a2)+,d0
-        moveq   #0,d1
-        move.b  (a3)+,d1
-        bsr.s   .lamp
-        move.b  (a4)+,d0
-        move.b  (a5)+,d1
-        bsr.s   .lamp
-        dbf     d7,.px
+        moveq   #0,d7
+.line:  moveq   #0,d6
+.piece: bsr.s   recell
         addq.w  #1,d6
-        cmp.w   #SH,d6
+        cmp.w   #PIECES,d6
+        bne.s   .piece
+        addq.w  #1,d7
+        cmp.w   #SH,d7
         bne.s   .line
         lea     line_order,a0                   ; (where in the line each begins)
         move.w  #SH-1,d2
@@ -2577,8 +2987,67 @@ make_cells:
         move.b  d0,(a0)+
         dbf     d2,.order
         rts
+
+; Piece D6 of line D7, sixteen pixels, from the season's scene (all but the sun: `resun`)
+recell: movem.l d0-d5/a0-a6,-(sp)
+        move.w  d7,d2
+        mulu.w  #SW,d2
+        move.w  d6,d0
+        lsl.w   #4,d0
+        ext.l   d0
+        add.l   d0,d2                           ; D2: its first pixel
+        lea     scene,a0
+        move.l  a0,d3
+        add.l   d2,d3
+        move.l  VI_SKY(a0),a1
+        add.l   d3,a1
+        move.l  VI_LAMP1(a0),a2
+        add.l   d3,a2
+        move.l  VI_MUCH1(a0),a3
+        add.l   d3,a3
+        move.l  VI_LAMP2(a0),a4
+        add.l   d3,a4
+        move.l  VI_MUCH2(a0),a5
+        add.l   d3,a5
+        move.l  VI_PIXELS(a0),a0
+        add.l   d3,a0
+        add.l   d2,a0
+        mulu.l  #CE_SIZE,d2
+        lea     cells,a6
+        add.l   d2,a6
+        moveq   #15,d5
+.px:    moveq   #0,d1
+        move.b  (a1)+,d1
+        bmi.s   .water
+        add.w   #LI_SKY,d1
+        move.w  (a0)+,d0
+        bne.s   .there
+        move.w  d7,d1                           ; the sky: the air of that line
+        cmp.w   #63,d1
+        bls.s   .air
+        moveq   #63,d1
+        bra.s   .air
+.water: move.w  (a0)+,d0
+        and.w   #63,d1
+.air:   add.w   #LI_AIR,d1
+.there: mulu.w  #12,d0
+        add.w   half,d0
+        move.w  d0,(a6)+
+        clr.w   (a6)+
+        move.w  d1,(a6)+
+        moveq   #0,d0
+        move.b  (a2)+,d0
+        move.b  (a3)+,d1
+        bsr.s   .lamp
+        move.b  (a4)+,d0
+        move.b  (a5)+,d1
+        bsr.s   .lamp
+        dbf     d5,.px
+        movem.l (sp)+,d0-d5/a0-a6
+        rts
 .lamp:  tst.w   d0
         beq.s   .dark
+        and.w   #63,d1
         lsl.w   #6,d0
         or.w    d1,d0
         add.w   #LI_LAMPS,d0
@@ -2615,7 +3084,7 @@ make_images:
         swap    d0                              ; across
         swap    d1
         and.l   #$FFFF,d1
-        divu.w  #46,d1
+        divu.w  #40,d1
         swap    d1                              ; down
         move.w  d1,d2
         addq.w  #2,d2
@@ -2623,7 +3092,7 @@ make_images:
         moveq   #0,d3
         move.w  d0,d3
         add.l   d3,d2
-        tst.b   (a2,d2.l)
+        tst.w   (a2,d2.l*2)
         bne.s   .star
         move.w  d0,(a1)+
         move.w  d1,(a1)+
@@ -2757,6 +3226,26 @@ air_colours:
         and.l   #$00FFFFFF,d0
         or.l    #$68000000,d0
         move.l  d0,VID+VID_PALETTE+(C_SNOW2*4)
+        move.w  season,d0                       ; the leaves or the butterflies
+        mulu.w  #9,d0
+        lea     fly_colours,a0
+        add.w   d0,a0
+        lea     VID+VID_PALETTE+(C_FLY*4),a1
+        moveq   #2,d3
+.fly:   moveq   #-1,d2
+        lea     air_is,a2
+        moveq   #2,d1
+.third: moveq   #0,d0
+        move.b  (a0)+,d0
+        moveq   #0,d4
+        move.b  (a2)+,d4
+        mulu.w  d4,d0
+        lsr.w   #8,d0
+        lsl.l   #8,d2
+        move.b  d0,d2
+        dbf     d1,.third
+        move.l  d2,(a1)+
+        dbf     d3,.fly
         rts
 
 ; --- The sky's sprites ----------------------------------------------------------------------------------------------------------
@@ -2847,7 +3336,7 @@ sky_sprites:
         add.l   d3,d2
         move.l  scene+VI_PIXELS,a2
         add.l   #scene,a2
-        tst.b   (a2,d2.l)
+        tst.w   (a2,d2.l*2)
         bne     .nomoon
         swap    d0
         clr.w   d0
@@ -2946,6 +3435,13 @@ smoke:  lea     VID+VID_SPRITE+(SPR_SMOKE*VID_SPRITE_SIZE),a0
         move.w  (a1),d0
         tst.b   (a2,d0.w)
         beq     .none
+        cmp.w   #SUMMER,season                  ; (in the summer only the bakery's, and the sauna's)
+        bne.s   .smokes
+        cmp.w   #1,d0
+        beq.s   .smokes
+        cmp.w   #10,d0
+        bne     .none
+.smokes:
         move.w  frame,d0
         move.w  d6,d1
         lsl.w   #6,d1
@@ -3156,8 +3652,11 @@ bulbs:  lea     VID+VID_SPRITE+(SPR_BULBS*VID_SPRITE_SIZE),a0
         bne     .shine
         rts
 
-; Snow: as many flakes as it snows; the near ones larger and faster
-snow:   lea     VID+VID_SPRITE+(SPR_SNOW*VID_SPRITE_SIZE),a0
+; What falls: snow in the winter, rain in the rest of the year; and when it does not, what flies there
+snow:   tst.w   season
+        bne     rain
+; as many flakes as it snows; the near ones larger and faster
+        lea     VID+VID_SPRITE+(SPR_SNOW*VID_SPRITE_SIZE),a0
         lea     flakes,a1
         fmove.s snowing,fp0
         fmul.s  #84.0,fp0
@@ -3225,6 +3724,328 @@ snow:   lea     VID+VID_SPRITE+(SPR_SNOW*VID_SPRITE_SIZE),a0
         addq.w  #1,d7
         cmp.w   #SNOW,d7
         bne     .each
+        rts
+
+rain:   lea     VID+VID_SPRITE+(SPR_SNOW*VID_SPRITE_SIZE),a0
+        lea     flakes,a1
+        fmove.s snowing,fp0
+        fmul.s  #84.0,fp0
+        fmove.l fp0,d6
+        tst.w   d6
+        beq     flies_about
+        moveq   #0,d7
+.each:  clr.w   SPR_CTRL(a0)
+        cmp.w   d6,d7
+        bhs     .none
+        move.w  d7,d4
+        and.w   #3,d4
+        lea     drops,a3
+        move.l  (a3,d4.w*4),d1
+        move.l  4(a1),d0
+        add.l   d1,d0
+        cmp.l   #(SH<<16),d0
+        blt.s   .falls
+        sub.l   #((SH+10)<<16),d0
+.falls: move.l  d0,4(a1)
+        move.l  d0,SPR_Y(a0)
+        move.l  (a1),d0
+        lsr.l   #3,d1                           ; (aslant)
+        sub.l   d1,d0
+        bpl.s   .in
+        add.l   #(SW<<16),d0
+.in:    move.l  d0,(a1)
+        move.l  d0,SPR_X(a0)
+        cmp.w   #2,d4
+        bhs.s   .far
+        move.l  #dots_rain,SPR_IMAGE(a0)
+        move.w  #2,SPR_W(a0)
+        move.w  #11,SPR_H(a0)
+        move.w  #120,SPR_ALPHA(a0)
+        bra.s   .drawn
+.far:   move.l  #dots_rain+22,SPR_IMAGE(a0)
+        move.w  #1,SPR_W(a0)
+        move.w  #6,SPR_H(a0)
+        move.w  #150,SPR_ALPHA(a0)
+.drawn: move.w  #SPR_ON|(3<<SPR_PRIO),SPR_CTRL(a0)
+.none:  addq.l  #8,a1
+        lea     VID_SPRITE_SIZE(a0),a0
+        addq.w  #1,d7
+        cmp.w   #SNOW,d7
+        bne     .each
+        rts
+
+; Leaves that fall from the end of September on; butterflies from May on, by day; and in the summer's nights small lights in the grass
+FLIERS          equ     14
+flies_about:
+        moveq   #0,d6                           ; D6: how many
+        moveq   #0,d5                           ; D5: 0 leaves, 1 butterflies, 2 lights
+        move.w  month_is,d0
+        cmp.w   #AUTUMN,season
+        bne.s   .notleaves
+        moveq   #FLIERS,d6
+        cmp.w   #9,d0
+        bne.s   .many
+        moveq   #3,d6
+.many:  cmp.w   #11,d0
+        bne.s   .how
+        moveq   #5,d6
+        bra.s   .how
+.notleaves: cmp.w #5,d0
+        blo.s   .how
+        fmove.s sun_up,fp0
+        moveq   #1,d5
+        fcmp.s  #6.0,fp0
+        fblt    .notday
+        moveq   #6,d6
+        bra.s   .how
+.notday: moveq  #2,d5
+        fcmp.s  #-1.5,fp0
+        fbge    .how
+        cmp.w   #SUMMER,season
+        bne.s   .how
+        moveq   #FLIERS,d6
+.how:   moveq   #0,d7
+.each:  clr.w   SPR_CTRL(a0)
+        cmp.w   d6,d7
+        bhs     .none
+        tst.w   d5
+        bne     .wander
+        ; a leaf: down and to and fro, each time from another place
+        moveq   #0,d0
+        move.w  frame,d0
+        move.w  d7,d1
+        mulu.w  #97,d1
+        add.l   d1,d0
+        divu.w  #420,d0
+        move.l  d0,d1
+        swap    d1                              ; D1: how old it is
+        mulu.w  #173,d0                         ; D0: which one
+        move.w  d7,d2
+        mulu.w  #271,d2
+        add.w   d2,d0
+        and.l   #$FFFF,d0
+        move.l  d0,d2
+        divu.w  #SW,d0
+        swap    d0                              ; from where: across, down
+        divu.w  #150,d2
+        swap    d2
+        add.w   #96,d2
+        move.w  d1,d3
+        mulu.w  #22,d3
+        lsr.l   #6,d3
+        add.w   d3,d2
+        move.w  d1,d3
+        lsr.w   #1,d3
+        and.w   #63,d3
+        lea     sines,a2
+        move.b  (a2,d3.w),d3
+        ext.w   d3
+        asr.w   #3,d3
+        add.w   d3,d0
+        swap    d0
+        clr.w   d0
+        move.l  d0,SPR_X(a0)
+        swap    d2
+        clr.w   d2
+        move.l  d2,SPR_Y(a0)
+        moveq   #0,d4                           ; it is there little by little, and goes so too
+        cmp.w   #60,d1
+        bhs.s   .grown
+        moveq   #60,d4
+        sub.w   d1,d4
+.grown: cmp.w   #360,d1
+        bls.s   .fresh
+        move.w  d1,d4
+        sub.w   #360,d4
+.fresh: lsl.w   #2,d4
+        move.w  d4,SPR_ALPHA(a0)
+        move.w  d1,d2                           ; it turns over as it falls
+        lsr.w   #3,d2
+        and.w   #1,d2
+        bra     .picture
+.wander: ; round about a place of its own
+        lea     haunts,a2
+        fmove.w frame,fp0
+        fmove.w d7,fp1
+        fmul.s  #1.9,fp1
+        fmove.s #0.013,fp2
+        cmp.w   #1,d5
+        beq.s   .quick
+        fmove.s #0.0045,fp2
+.quick: fmul.x  fp2,fp0
+        fadd.x  fp1,fp0                         ; FP0: its own time
+        fsin.x  fp0,fp2
+        fmul.s  #44.0,fp2
+        fmove.x fp0,fp3
+        fmul.s  #4.3,fp3
+        fsin.x  fp3,fp3
+        fmul.s  #15.0,fp3
+        fadd.x  fp3,fp2
+        fadd.w  (a2,d7.w*4),fp2
+        fmul.s  #65536.0,fp2
+        fmove.l fp2,d0
+        move.l  d0,SPR_X(a0)
+        fmove.x fp0,fp2
+        fmul.s  #1.7,fp2
+        fsin.x  fp2,fp2
+        fmul.s  #11.0,fp2
+        fmove.x fp0,fp3
+        fmul.s  #7.1,fp3
+        fsin.x  fp3,fp3
+        fmul.s  #6.0,fp3
+        fadd.x  fp3,fp2
+        fadd.w  2(a2,d7.w*4),fp2
+        fmul.s  #65536.0,fp2
+        fmove.l fp2,d0
+        move.l  d0,SPR_Y(a0)
+        clr.w   SPR_ALPHA(a0)
+        cmp.w   #1,d5
+        bne.s   .light
+        move.w  frame,d2                        ; it flaps
+        lsr.w   #2,d2
+        add.w   d7,d2
+        and.w   #1,d2
+.picture: move.w d7,d0
+        divu.w  #3,d0
+        swap    d0
+        mulu.w  #18,d0
+        mulu.w  #9,d2
+        add.w   d2,d0
+        add.l   #dots_fly,d0
+        move.l  d0,SPR_IMAGE(a0)
+        bra.s   .three
+.light: fmul.s  #5.7,fp0                        ; it shines now and then
+        fsin.x  fp0,fp0
+        fmul.s  #-300.0,fp0
+        fadd.s  #270.0,fp0
+        fmove.l fp0,d0
+        tst.w   d0
+        bpl.s   .shines
+        moveq   #0,d0
+.shines: cmp.w  #255,d0
+        bhs.s   .none
+        move.w  d0,SPR_ALPHA(a0)
+        move.l  #dots_light,SPR_IMAGE(a0)
+.three: move.w  #3,SPR_W(a0)
+        move.w  #3,SPR_H(a0)
+        move.w  #SPR_ON|(3<<SPR_PRIO),SPR_CTRL(a0)
+.none:  lea     VID_SPRITE_SIZE(a0),a0
+        addq.w  #1,d7
+        cmp.w   #SNOW,d7
+        bne     .each
+        rts
+
+; Swallows from May to August; geese in a V, away in the autumn and back in the spring. With the sprites of the Christmas tree
+SWALLOWS        equ     6
+GEESE           equ     11
+GOOSE_TIME      equ     5400                    ; so many frames between them, and so many till they are out of sight
+GOOSE_LONG      equ     1500
+birds:  tst.w   season
+        bne.s   .there
+        rts
+.there: fmove.s sun_up,fp0                      ; (they sleep at night)
+        fcmp.s  #-1.0,fp0
+        fbge    .awake
+        rts
+.awake: lea     VID+VID_SPRITE+(SPR_BULBS*VID_SPRITE_SIZE),a0
+        move.w  month_is,d0
+        cmp.w   #5,d0
+        blo     .geese
+        cmp.w   #8,d0
+        bhi     .geese
+        moveq   #0,d7
+.swallow: fmove.w frame,fp0
+        fmul.s  #0.021,fp0
+        fmove.w d7,fp1
+        fmul.s  #2.3,fp1
+        fadd.x  fp1,fp0
+        fsin.x  fp0,fp2                         ; wide rounds over the roofs
+        fmul.s  #210.0,fp2
+        fmove.x fp0,fp3
+        fmul.s  #2.7,fp3
+        fsin.x  fp3,fp3
+        fmul.s  #90.0,fp3
+        fadd.x  fp3,fp2
+        fadd.s  #318.0,fp2
+        fmul.s  #65536.0,fp2
+        fmove.l fp2,d0
+        move.l  d0,SPR_X(a0)
+        fmul.s  #1.31,fp0
+        fcos.x  fp0,fp2
+        fmul.s  #38.0,fp2
+        fmul.s  #3.1,fp0
+        fsin.x  fp0,fp3
+        fmul.s  #15.0,fp3
+        fadd.x  fp3,fp2
+        fadd.s  #74.0,fp2
+        fmul.s  #65536.0,fp2
+        fmove.l fp2,d0
+        move.l  d0,SPR_Y(a0)
+        move.w  frame,d0
+        lsr.w   #2,d0
+        add.w   d7,d0
+        bsr     .bird
+        addq.w  #1,d7
+        cmp.w   #SWALLOWS,d7
+        bne     .swallow
+        rts
+.geese: moveq   #0,d6                           ; D6: how far they have come
+        move.w  frame,d6
+        divu.w  #GOOSE_TIME,d6
+        swap    d6
+        cmp.w   #GOOSE_LONG,d6
+        bhs     .rts
+        moveq   #0,d7
+.goose: move.w  d7,d0                           ; its place: every other to the left, every other to the right
+        addq.w  #1,d0
+        lsr.w   #1,d0
+        move.w  d0,d2                           ; D2: how far behind the first
+        mulu.w  #9,d2
+        move.w  d0,d1
+        mulu.w  #3,d1
+        btst    #0,d7
+        beq.s   .side
+        neg.w   d1
+.side:  moveq   #0,d3
+        move.w  d6,d3
+        lsr.w   #1,d3
+        cmp.w   #AUTUMN,season
+        bne.s   .home
+        neg.w   d3
+        add.w   #SW+8,d3
+        add.w   d2,d3
+        bra.s   .across
+.home:  subq.w  #8,d3
+        sub.w   d2,d3
+.across: move.w d3,d0
+        swap    d0
+        clr.w   d0
+        move.l  d0,SPR_X(a0)
+        move.w  d6,d0
+        lsr.w   #6,d0
+        neg.w   d0
+        add.w   #40,d0
+        add.w   d1,d0
+        swap    d0
+        clr.w   d0
+        move.l  d0,SPR_Y(a0)
+        move.w  frame,d0
+        lsr.w   #4,d0
+        add.w   d7,d0
+        bsr.s   .bird
+        addq.w  #1,d7
+        cmp.w   #GEESE,d7
+        bne.s   .goose
+.rts:   rts
+.bird:  and.w   #1,d0
+        mulu.w  #15,d0
+        add.l   #dots_bird,d0
+        move.l  d0,SPR_IMAGE(a0)
+        move.w  #5,SPR_W(a0)
+        move.w  #3,SPR_H(a0)
+        move.w  #40,SPR_ALPHA(a0)
+        move.w  #SPR_ON|(3<<SPR_PRIO),SPR_CTRL(a0)
+        lea     VID_SPRITE_SIZE(a0),a0
         rts
 
 ; --- What is pointed at, and the words ---------------------------------------------------------------------------------------------
@@ -3742,6 +4563,7 @@ KE_DOWN         equ     3
 KE_NOW          equ     4
 KE_ESC          equ     5
 KE_FAST         equ     6
+KE_SEASON       equ     8
 KE_BACK         equ     7                       ; (a controller's B: out of the drawer, but not out of the village)
 
 MI_LABEL        equ     0                       ; a line of it: its words, …
@@ -3902,6 +4724,36 @@ change_clock:
         move.b  #PACE_REAL,opts+OPT_PACE
 .rts:   rts
 
+; … the next season, or the one before: to a day in the middle of it
+change_season:
+        moveq   #0,d0
+        move.w  year_is,d0
+        move.w  season_wanted,d3
+        add.w   d1,d3
+        and.w   #3,d3
+        tst.w   d1
+        bmi.s   .before
+        cmp.w   #SPRING,d3                      ; (from December on to the next year's spring)
+        bne.s   .there
+        cmp.w   #12,month_is
+        bne.s   .there
+        addq.w  #1,d0
+        bra.s   .there
+.before: tst.w  d3
+        beq.s   .last
+        cmp.w   #AUTUMN,d3
+        bne.s   .there
+        cmp.w   #12,month_is
+        beq.s   .there
+.last:  subq.w  #1,d0
+.there: clr.w   is_now
+        lea     season_visits,a0
+        moveq   #0,d1
+        move.w  (a0,d3.w*4),d1
+        moveq   #0,d2
+        move.w  2(a0,d3.w*4),d2
+        bra     set_date
+
 change_year:
         moveq   #0,d0
         move.w  year_is,d0
@@ -3980,6 +4832,11 @@ value_clock:
         bne.s   .rts
         lea     txt_own,a0
 .rts:   rts
+value_season:
+        move.w  season_wanted,d0
+        lea     tn_season,a0
+        move.l  (a0,d0.w*4),a0
+        rts
 value_year:
         move.w  year_is,d0
         moveq   #1,d1
@@ -4268,12 +5125,14 @@ random: move.l  seed,d0
 ; --- Sounds ---------------------------------------------------------------------------------------------------------------------------
 
 VOICE           equ     0
-VOICES          equ     8
+VOICES          equ     11
 V_WIND          equ     0
 V_BELL          equ     1                       ; three
 V_CHUFF         equ     4
 V_WHISTLE       equ     5                       ; two
 V_TICK          equ     7                       ; (the drawer's)
+V_RAIN          equ     8
+V_BIRD          equ     9                       ; two
 
 sounds: tst.b   opts+OPT_SOUND
         bne.s   .heard
@@ -4290,7 +5149,7 @@ sounds: tst.b   opts+OPT_SOUND
 .heard: ; the wind: always a little
         lea     AUD+((VOICE+V_WIND)*AUD_VOICE),a0
         tst.w   blows
-        bne.s   .blows
+        bne     .blows
         move.w  #1,blows
         move.l  #WAVE_NOISE,AUD_WAVE(a0)
         move.l  #106<<16,AUD_PITCH(a0)
@@ -4301,6 +5160,16 @@ sounds: tst.b   opts+OPT_SOUND
         clr.l   AUD_VOLUME(a0)
         move.l  #300<<16,AUD_CUTOFF(a0)
         move.l  #CMD_KEYON,AUD_CMD(a0)
+        lea     AUD+((VOICE+V_RAIN)*AUD_VOICE),a1
+        move.l  #WAVE_NOISE,AUD_WAVE(a1)
+        move.l  #106<<16,AUD_PITCH(a1)
+        move.l  #FILTER_BAND,AUD_FILTER(a1)
+        move.l  #900<<16,AUD_ATTACK(a1)
+        move.l  #100<<16,AUD_SUSTAIN(a1)
+        move.l  #900<<16,AUD_RELEASE(a1)
+        clr.l   AUD_VOLUME(a1)
+        move.l  #2600<<16,AUD_CUTOFF(a1)
+        move.l  #CMD_KEYON,AUD_CMD(a1)
 .blows: move.w  frame,d0
         lsr.w   #3,d0
         and.w   #63,d0
@@ -4328,6 +5197,14 @@ sounds: tst.b   opts+OPT_SOUND
         swap    d1
         clr.w   d1
         move.l  d1,AUD_CUTOFF(a0)
+        fmove.s snowing,fp0                     ; the rain (the snow makes no sound)
+        tst.w   season
+        bne.s   .rains
+        fmove.s #0.0,fp0
+.rains: fmul.s  #560000.0,fp0
+        fmove.l fp0,d0
+        move.l  d0,AUD+((VOICE+V_RAIN)*AUD_VOICE)+AUD_VOLUME
+        bsr     calls
         ; the church: the hours, and once at half past; not while time flies
         move.w  minute,d0
         cmp.w   rung,d0
@@ -4445,12 +5322,122 @@ sounds: tst.b   opts+OPT_SOUND
 .notrain:
 .rts:   rts
 
+; Birds, and what else can be heard: one call at a time (its notes: pitch, how loud, how long, frames till the next), and then
+; it is quiet for a while. Which it can be: eight for each season's day and night, 0 none
+calls:  tst.w   call_in
+        beq.s   .now
+        subq.w  #1,call_in
+        rts
+.now:   move.l  call_at,d0
+        bne     .note
+        bsr     random                          ; how long till the next
+        and.w   #255,d0
+        add.w   #70,d0
+        move.w  d0,call_in
+        tst.w   speed                           ; (not while time flies, and not in the rain)
+        bne     .rts
+        fmove.s snowing,fp0
+        fcmp.s  #0.12,fp0
+        fbgt    .rts
+        move.w  season,d1
+        lsl.w   #6,d1
+        fmove.s sun_up,fp0
+        fcmp.s  #-5.0,fp0
+        fbge    .day
+        add.w   #32,d1
+.day:   bsr     random
+        and.w   #7,d0
+        lsl.w   #2,d0
+        add.w   d1,d0
+        lea     who_calls,a0
+        move.l  (a0,d0.w),d0
+        beq.s   .rts
+        cmp.l   #call_cuckoo,d0                 ; (that one comes in May, and is quiet from July on)
+        bne.s   .calls
+        cmp.w   #5,month_is
+        beq.s   .calls
+        cmp.w   #6,month_is
+        bne.s   .rts
+.calls: move.l  d0,call_at
+        bsr     random                          ; from where
+        and.l   #127,d0
+        sub.l   #64,d0
+        swap    d0
+        clr.w   d0
+        move.l  d0,call_pan
+        clr.w   call_in
+.rts:   rts
+.note:  move.l  d0,a1
+        eor.w   #1,call_voice
+        move.w  call_voice,d0
+        add.w   #VOICE+V_BIRD,d0
+        mulu.w  #AUD_VOICE,d0
+        lea     AUD,a0
+        add.l   d0,a0
+        move.l  #CMD_CUT,AUD_CMD(a0)
+        move.l  #WAVE_SINE,AUD_WAVE(a0)
+        moveq   #0,d1
+        move.b  (a1)+,d1
+        cmp.w   #106,d1                         ; (crickets and frogs are not as soft)
+        bhs.s   .rough
+        cmp.w   #50,d1
+        bhi.s   .soft
+.rough: move.l  #WAVE_TRIANGLE,AUD_WAVE(a0)
+.soft:  swap    d1
+        move.l  d1,AUD_PITCH(a0)
+        moveq   #0,d1
+        move.b  (a1)+,d1
+        moveq   #15,d0
+        lsl.l   d0,d1
+        move.l  d1,AUD_VOLUME(a0)
+        move.l  #5<<16,AUD_ATTACK(a0)
+        moveq   #0,d1
+        move.b  (a1)+,d1
+        mulu.w  #10,d1
+        swap    d1
+        move.l  d1,AUD_DECAY(a0)
+        clr.l   AUD_SUSTAIN(a0)
+        move.l  #40<<16,AUD_RELEASE(a0)
+        move.l  #FILTER_OFF,AUD_FILTER(a0)
+        move.l  call_pan,AUD_PAN(a0)
+        move.l  #(90<<16),AUD_REVERB_SEND(a0)
+        move.l  #CMD_KEYON,AUD_CMD(a0)
+        moveq   #0,d0
+        move.b  (a1)+,d0                        ; frames till the next, 0: that was all
+        move.w  d0,call_in
+        move.l  a1,call_at
+        tst.w   d0
+        bne     .rts
+        clr.l   call_at
+        move.w  #40,call_in
+        rts
+
         data
 
-; The keys and the controller's buttons, and what they are; hours of the day for 1 – 9, in minutes
-key_list:   dc.b    $4F,KE_RIGHT, $50,KE_LEFT, $51,KE_DOWN, $52,KE_UP, $2C,KE_NOW, $28,KE_NOW, $29,KE_ESC, $09,KE_FAST, 0
+who_calls:  dc.l    0,0,0,0,0,0,call_tit,0
+            dc.l    0,0,0,0,call_owl,0,0,0
+            dc.l    call_chirp,call_tit,call_trill,call_blackbird,call_chirp,call_cuckoo,call_tit,call_blackbird
+            dc.l    0,call_owl,0,call_frog,call_frog,0,0,call_frog
+            dc.l    call_chirp,call_swallow,call_trill,call_blackbird,call_swallow,call_cuckoo,0,call_chirp
+            dc.l    call_cricket,call_cricket,call_cricket,call_cricket,call_blackbird,call_cricket,call_cricket,0
+            dc.l    0,call_tit,0,call_chirp,0,call_tit,0,0
+            dc.l    0,call_owl,0,0,call_owl,0,0,0
+; (a note: its pitch, how loud – 6 is as loud as the whistle –, how long in hundredths of a second, frames till the next)
+call_chirp: dc.b    98,6,5,6, 101,7,5,6, 98,6,5,6, 103,8,9,0
+call_trill: dc.b    96,5,4,4, 99,6,4,4, 96,6,4,4, 99,7,4,4, 96,7,4,4, 99,7,4,4, 96,6,4,4, 99,5,4,4, 94,6,12,0
+call_tit:   dc.b    100,7,8,9, 96,7,10,13, 100,7,8,9, 96,7,10,13, 100,6,8,9, 96,6,10,0
+call_blackbird: dc.b 84,7,18,13, 88,7,12,9, 86,7,12,9, 91,8,24,17, 89,6,9,7, 98,4,5,5, 101,4,5,5, 97,4,6,0
+call_swallow: dc.b  97,4,4,3, 100,5,4,3, 95,5,4,3, 102,5,4,4, 98,5,4,3, 94,4,4,3, 99,5,4,3, 103,5,4,3, 96,4,4,3, 92,5,14,0
+call_cuckoo: dc.b   76,8,22,24, 72,8,34,52, 76,8,22,24, 72,8,34,52, 76,7,22,24, 72,7,34,0
+call_owl:   dc.b    57,9,70,75, 57,6,14,13, 57,6,14,16, 57,10,90,0
+call_frog:  dc.b    47,7,7,7, 47,8,7,7, 47,8,7,7, 46,7,9,34, 47,7,7,7, 47,8,7,7, 46,7,9,0
+call_cricket: dc.b  110,3,3,4, 110,4,3,4, 110,4,3,15, 110,4,3,4, 110,4,3,4, 110,4,3,15, 110,4,3,4, 110,4,3,4, 110,4,3,15, 110,4,3,4, 110,4,3,4, 110,3,3,0
             even
-button_list: dc.w   PAD_LEFT,KE_LEFT, PAD_RIGHT,KE_RIGHT, PAD_UP,KE_UP, PAD_DOWN,KE_DOWN, PAD_A,KE_NOW, PAD_B,KE_BACK, PAD_RB,KE_FAST, 0
+
+; The keys and the controller's buttons, and what they are; hours of the day for 1 – 9, in minutes
+key_list:   dc.b    $4F,KE_RIGHT, $50,KE_LEFT, $51,KE_DOWN, $52,KE_UP, $2C,KE_NOW, $28,KE_NOW, $29,KE_ESC, $09,KE_FAST, $16,KE_SEASON, 0
+            even
+button_list: dc.w   PAD_LEFT,KE_LEFT, PAD_RIGHT,KE_RIGHT, PAD_UP,KE_UP, PAD_DOWN,KE_DOWN, PAD_A,KE_NOW, PAD_B,KE_BACK, PAD_RB,KE_FAST, PAD_Y,KE_SEASON, 0
 hours_of_day: dc.w  (6*60)+30, (8*60)+45, 10*60, 12*60, (15*60)+20, 17*60, 19*60, 22*60, 2*60
 
 ; How fast time goes: seconds a frame, and the whole ones of them
@@ -4462,6 +5449,7 @@ weathers:   dc.s    0.0,0.0, 0.0,0.0, 0.7,0.0, 0.6,0.3, 1.0,1.0
 ; The drawer: its lines (MI_…)
 MENU_ITEMS      equ     12
 menu_items: dc.l    tl_clock,change_clock,value_clock,0,0
+            dc.l    tl_season,change_season,value_season,0,0
             dc.l    tl_year,change_year,value_year,0,0
             dc.l    tl_month,change_month,value_month,0,0
             dc.l    tl_day,change_day,value_day,0,0
@@ -4480,7 +5468,6 @@ menu_items: dc.l    tl_clock,change_clock,value_clock,0,0
             dc.w    OPT_SOUND,2
             dc.l    tn_sound
             dc.l    tl_default,default_options,0,0,0
-            dc.l    tl_close,menu_close,0,0,0
 tn_pace:    dc.l    tp_still,tp_real,tp_ten,tp_minute,tp_five,tp_quarter,tp_hour
 tn_weather: dc.l    tw_comes,tw_clear,tw_clouds,tw_snow,tw_much
 tn_shown:   dc.l    ts_seldom,ts_always
@@ -4503,7 +5490,7 @@ tl_weather: dc.b    "Weather",0
 tl_shown:   dc.b    "Time shown",0
 tl_sound:   dc.b    "Sound",0
 tl_default: dc.b    "Everything as it was",0
-tl_close:   dc.b    "Close the drawer",0
+tl_season:  dc.b    "Season",0
 tp_still:   dc.b    "not at all",0
 tp_real:    dc.b    "as it does",0
 tp_ten:     dc.b    "ten times as fast",0
@@ -4521,8 +5508,8 @@ ts_always:  dc.b    "always",0
 ts_off:     dc.b    "off",0
 ts_on:      dc.b    "on",0
 hint_name:  dc.b    "Little Hours",0
-hint_keys:  dc.b    "1 to 9: hours of the day. F: time flies.",0
-hint_now:   dc.b    "Space: it is now again.",0
+hint_keys:  dc.b    "1 to 9: hours of the day. S: the seasons.",0
+hint_now:   dc.b    "F: time flies. Space: it is now again.",0
 name_cfg:   dc.b    "littlehours.cfg",0
             even
 
@@ -4547,11 +5534,13 @@ sines:      dc.b    0,12,25,37,49,60,71,81,90,98,106,112,117,122,125,126,127,126
 ; A little more light here than there: two pixels, four lines
 scatter:    dc.l    $00000000,$00E01007, $00800804,$00600803, $00C00C06,$00200401, $00400402,$00A00C05
 how_lit:    dc.w    150,196,236,256             ; people: four times as lit
-beside:     dc.w    0,0, 9,3, -10,2, 6,-8, 14,-4, -14,-5, -8,8, 10,9, 2,-12, -16,3, 17,4, -4,13, 6,-7, 12,-11, 0,0
+beside:     dc.w    0,0, 9,3, -10,2, 6,-8, 14,-4, -14,-5, -8,8, 10,9, 2,-12, -16,3, 17,4, -4,13, 6,-7, 12,-11, 0,0, -22,-6, 26,8, 0,0
+sunk_by:    dc.b    9,8,6,5,4,0
 behind:     dc.w    -15,-5, -11,-13, 6,-15, 12,-12, 15,-5, 12,10, 6,14, -12,10
 glances:    dc.b    6,6,7,6,5,6,6,0
 ; Falling: 16.16 a frame, by how near; and what they look like: L picture, W wide and high, W how clear
 falls:      dc.l    $E000,$9000,$8000,$5000
+falls_from: dc.s    0.45,0.56,0.68,0.50             ; how cloudy it must be in each season
 flake_kinds: dc.l   dots_snow
             dc.w    4,20
             dc.l    dots_snow+16
@@ -4565,6 +5554,14 @@ dots_snow:  dc.b    0,C_SNOW2,C_SNOW2,0, C_SNOW2,C_SNOW,C_SNOW,C_SNOW2, C_SNOW2,
             dc.b    C_SNOW,C_SNOW2,C_SNOW2,C_SNOW2
             dc.b    C_SNOW
 dot_star:   dc.b    C_STAR
+dots_rain:  dc.b    0,C_SNOW, 0,C_SNOW, 0,C_SNOW, 0,C_SNOW, 0,C_SNOW, 0,C_SNOW, C_SNOW,0, C_SNOW,0, C_SNOW,0, C_SNOW,0, C_SNOW,0
+            dc.b    C_SNOW,C_SNOW,C_SNOW,C_SNOW,C_SNOW,C_SNOW
+dots_fly:   dc.b    C_FLY,0,C_FLY, C_FLY,C_FLY,C_FLY, 0,C_FLY,0,  0,C_FLY,0, 0,C_FLY,0, 0,C_FLY,0
+            dc.b    C_FLY+1,0,C_FLY+1, C_FLY+1,C_FLY+1,C_FLY+1, 0,C_FLY+1,0,  0,C_FLY+1,0, 0,C_FLY+1,0, 0,C_FLY+1,0
+            dc.b    C_FLY+2,0,C_FLY+2, C_FLY+2,C_FLY+2,C_FLY+2, 0,C_FLY+2,0,  0,C_FLY+2,0, 0,C_FLY+2,0, 0,C_FLY+2,0
+dots_light: dc.b    C_WARM+3,C_WARM+7,C_WARM+3, C_WARM+7,C_MOON,C_WARM+7, C_WARM+3,C_WARM+7,C_WARM+3
+dots_bird:  dc.b    C_BIRD,0,0,0,C_BIRD, 0,C_BIRD,C_BIRD,C_BIRD,0, 0,0,0,0,0
+            dc.b    0,0,0,0,0, 0,C_BIRD,C_BIRD,C_BIRD,0, C_BIRD,0,0,0,C_BIRD
 dots_bulb:  dc.b    0,C_BULB,0, C_BULB,C_BULB,C_BULB, 0,C_BULB,0
             dc.b    0,C_BULB+1,0, C_BULB+1,C_BULB+1,C_BULB+1, 0,C_BULB+1,0
             dc.b    0,C_BULB+2,0, C_BULB+2,C_BULB+2,C_BULB+2, 0,C_BULB+2,0
@@ -4572,17 +5569,40 @@ dots_bulb:  dc.b    0,C_BULB,0, C_BULB,C_BULB,C_BULB, 0,C_BULB,0
             dc.b    0,C_BULB+4,0, C_BULB+4,C_BULB+4,C_BULB+4, 0,C_BULB+4,0
 dot_point:  dc.b    0,C_INK,C_INK,C_INK,0, C_INK,C_POINT,C_POINT,C_POINT,C_INK, C_INK,C_POINT,C_POINT,C_POINT,C_INK, C_INK,C_POINT,C_POINT,C_POINT,C_INK, 0,C_INK,C_INK,C_INK,0
             even
+drops:      dc.l    $90000,$80000,$68000,$58000
+haunts:     dc.w    392,322, 486,300, 262,236, 96,274, 566,322, 334,252, 158,246, 452,264, 214,292, 420,240, 530,276, 60,262, 300,330, 376,292
+; What the leaves, or the butterflies, are like in each season
+fly_colours: dc.b   0,0,0, 0,0,0, 0,0,0
+            dc.b    255,240,150, 250,250,250, 255,190,90
+            dc.b    250,250,250, 255,226,96, 130,160,250
+            dc.b    236,180,44, 214,108,38, 190,80,40
+            even
+; The seasons: from which day on (32 for each month and the day), the last one first; the same days; and how many days it is
+; from there to its middle and to its end, as its scene has them
+season_begins: dc.w (12*32)+1,(9*32)+1,(6*32)+1,(3*32)+21,0
+season_first: dc.w  12,1, 3,21, 6,1, 9,1
+season_days: dc.w   55,109, 40,65, 39,91, 39,70
+; A day in the middle of each, where one lands
+season_visits: dc.w 12,24, 5,20, 6,23, 10,12
+tn_season:  dc.l    ts_winter,ts_spring,ts_summer,ts_autumn
+ts_winter:  dc.b    "winter",0
+ts_spring:  dc.b    "spring",0
+ts_summer:  dc.b    "summer",0
+ts_autumn:  dc.b    "autumn",0
+part_scene: dc.b    ".scene",0
+part_people: dc.b   ".people",0
+part_text:  dc.b    ".txt",0
+            even
 bulb_colours: dc.l  $FFFF6050,$FFFFD060,$FF70E880,$FF78B0FF,$FFFF98CC
 rest_colours: dc.l  $E0FFFFFF,$FFFFF4DC,$F0FFF6DC,$38C8D4F0,$D8080A14,$FFF4F0E4,$FFFFD884,$F0FFFFFF
             dc.l    $CC10121E,$F05A4628,$FFA8A498
+            dc.l    0,0,0,$FF1C222A
 edge:       dc.w    0,1, 0,2, 0,3, 1,1, 1,3, 2,1, 2,2, 2,3, -1
 ; The bell: three parts of it, each its pitch (semitones), how loud, how long
 bell:       dc.l    (62<<16)+$4000,9<<16,3600<<16
             dc.l    (74<<16)+$5000,5<<16,2200<<16
             dc.l    (77<<16)+$9000,3<<16,1300<<16
 whistle:    dc.l    76<<16,(80<<16)+$2000
-name_scene: dc.b    "village.scene",0
-name_folk:  dc.b    "people.bin",0
 name_text:  dc.b    "village.txt",0
 word_tree:  dc.b    "tree",0
 word_train: dc.b    "train",0
@@ -4600,6 +5620,7 @@ hows:       dc.b    "in",0,0,0,0,0,0
             dc.b    "plays",0,0,0
             dc.b    "skates",0,0
             dc.b    "gone",0,0,0,0
+            dc.b    "swims",0,0,0
 week_names: dc.b    "Sunday",0,"Monday",0,"Tuesday",0,"Wednesday",0,"Thursday",0,"Friday",0,"Saturday",0
 month_names: dc.b   "January",0,"February",0,"March",0,"April",0,"May",0,"June",0,"July",0,"August",0
             dc.b    "September",0,"October",0,"November",0,"December",0
@@ -4656,6 +5677,20 @@ cloudy:     ds.l    1
 snowing:    ds.l    1
 sky_now:    ds.l    12                          ; the light just now, as `skies` has it
 sun_at:     ds.w    1                           ; which of the sixteen
+season:     ds.w    1                           ; which the village is, and which it is to be
+season_wanted: ds.w 1
+season_left: ds.w   1                           ; how many pieces are the last season's (or hour's) still
+anew:       ds.w    1                           ; frames in which all the light is made at once
+two_seasons: ds.w   1                           ; there are colours of the last season still
+season_age: ds.w    1                           ; for how many frames the new one has come
+turns:      ds.w    1
+half:       ds.w    1                           ; where in colours_at its colours are
+mix_from:   ds.w    1                           ; its colours: from its beginning or its middle, how much of the next, …
+mix_part:   ds.w    1
+mix_at:     ds.w    1                           ; … which is next, and how many of them still are yesterday's
+mix_left:   ds.w    1
+tones_more: ds.w    1
+file_name:  ds.b    16
 air_is:     ds.l    1
 turn:       ds.w    1
 places:     ds.w    1
@@ -4667,6 +5702,9 @@ fires:      ds.b    32
 line_order: ds.b    SH
 piece_sun:  ds.b    SH*PIECES                   ; which of the sixteen each has now
             even
+piece_order: ds.w   ALL_PIECES
+piece_far:  ds.w    ALL_PIECES
+far_counts: ds.w    FARTHEST
 turn_piece: ds.w    1
 suns_left:  ds.w    1
 line_now:   ds.w    1
@@ -4702,6 +5740,10 @@ day_wide:   ds.w    1
 blows:      ds.w    1
 rung:       ds.w    1
 strikes:    ds.w    1
+call_in:    ds.w    1                           ; frames till the next note, or the next call
+call_at:    ds.l    1                           ; its next note
+call_pan:   ds.l    1
+call_voice: ds.w    1
 strike_in:  ds.w    1
 stars:      ds.w    STARS*2
 flakes:     ds.l    SNOW*2
@@ -4716,9 +5758,11 @@ time_images: ds.b   TIME_N*64*14
             even
 lamp_steps: ds.l    9*64
 pane_steps: ds.l    9
-colours_at: ds.l    256*3
+colours_at: ds.l    COLOURS*3*2
+tone_blocks: ds.l   64
 lights:     ds.l    LI_ALL
-entries:    ds.b    400*EN_SIZE
+entries:    ds.b    500*EN_SIZE
 TEXT_MOST       equ     65536
 village:    ds.b    TEXT_MOST
+season_text: ds.b   TEXT_MOST
             even

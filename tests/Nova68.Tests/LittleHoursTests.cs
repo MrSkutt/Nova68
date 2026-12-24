@@ -4,13 +4,13 @@ using Nova68.Core;
 
 namespace Nova68.Tests;
 
-/// <summary>Little Hours (HD/examples/asm/littlehours): a village that lives by the clock, and the drawer its clock can be set in.</summary>
+/// <summary>Little Hours (HD/examples/asm/littlehours): a village that lives by the clock and the year, and the drawer its clock can be set in.</summary>
 [Collection(nameof(CpuCollection))]
 public class LittleHoursTests
 {
-    private const int Right = 0x4F, Left = 0x50, Down = 0x51, Up = 0x52, Space = 0x2C, Esc = 0x29, F = 0x09, One = 0x1E;
+    private const int Right = 0x4F, Left = 0x50, Down = 0x51, Up = 0x52, Space = 0x2C, Esc = 0x29, F = 0x09, S = 0x16, One = 0x1E;
     private static readonly int[] Code = [Left, Right, Left, Right, Up, Up, Down];
-    private const int Clock = 0, Year = 1, Month = 2, Day = 3, Hour = 4, Minute = 5, Pace = 6, Weather = 7, Shown = 8, Sound = 9, Everything = 10, Close = 11;
+    private const int Clock = 0, Season = 1, Year = 2, Month = 3, Day = 4, Hour = 5, Minute = 6, Pace = 7, Weather = 8, Shown = 9, Sound = 10, Everything = 11;
 
     [Fact]
     public void It_starts_by_the_computers_clock_and_comes_back_to_it()
@@ -115,9 +115,71 @@ public class LittleHoursTests
         Assert.Equal([.. "LHO1"u8, 1, 4, 1, 0], v.Settings);
         v.Keys(Code);
         v.Line(Everything); v.Keys(Space);
-        v.Line(Close); v.Keys(Space);
+        v.Keys(Esc);
         Assert.Equal(0, v.Word("service"));
         Assert.Equal([.. "LHO1"u8, 1, 0, 0, 1], v.Settings);
+    }
+
+    [Theory]
+    [InlineData("2027-03-20", 0)] [InlineData("2027-03-21", 1)] [InlineData("2027-05-31", 1)] [InlineData("2027-06-01", 2)] [InlineData("2027-08-31", 2)] [InlineData("2027-09-01", 3)] [InlineData("2027-11-30", 3)] [InlineData("2027-12-01", 0)] [InlineData("2028-02-29", 0)]
+    public void Each_day_has_its_season(string day, int season)
+    {
+        using var v = new Village();
+        v.Set(DateTime.Parse(day, CultureInfo.InvariantCulture).AddHours(10));
+        Assert.Equal((season, season), (v.Word("season_wanted"), v.Word("season")));
+    }
+
+    [Fact]
+    public void S_goes_through_the_year_and_the_village_changes_piece_by_piece()
+    {
+        using var v = new Village();
+        v.Set(new DateTime(2026, 12, 24, 18, 45, 0)); v.Frames(320);
+        Assert.Equal("Nils, who is eight, nearly nine", v.Name(5));
+        foreach (var (day, season, nils) in new[] { (new DateTime(2027, 5, 20), 1, "Nils, who is nine, at last"), (new DateTime(2027, 6, 23), 2, "Nils, who is nine"), (new DateTime(2027, 10, 12), 3, "Nils, who is nine and a half"), (new DateTime(2027, 12, 24), 0, "Nils, who is eight, nearly nine") })
+        {
+            v.Keys(S);
+            Assert.Equal((day, season), (v.Date, v.Word("season")));
+            Assert.True(v.Word("season_left") > 0);                                      // not all of it at once …
+            v.Late = 0;
+            v.Frames(320);
+            Assert.Equal((0, 0), (v.Word("season_left"), v.Late));                       // … but soon, and no frame is late
+            Assert.Equal(nils, v.Name(5));
+            Assert.Equal(season == 2, v.Swims(10));                                      // the station master, one can tell by the cap
+        }
+        v.Keys(Code);                                                                    // and in the drawer, back too
+        v.Line(Season); v.Keys(Left); v.Frames(320);
+        Assert.Equal((new DateTime(2027, 10, 12), 3), (v.Date, v.Word("season")));
+        v.Line(Season); v.Keys(Left);                                                    // (the next one waits till this one is there)
+        Assert.Equal(new DateTime(2027, 6, 23), v.Date);
+        v.Keys(Left);
+        Assert.Equal((new DateTime(2027, 5, 20), 1), (v.Date, v.Word("season_wanted")));
+        v.Frames(700);
+        Assert.Equal((1, 0), (v.Word("season"), v.Word("season_left")));
+    }
+
+    [Fact]
+    public void Its_colours_go_with_the_days_of_the_season()
+    {
+        using var v = new Village();
+        (int, int) Mix(DateTime day) { v.Set(day); return (v.Word("mix_from"), v.Word("mix_part")); }
+        Assert.Equal((0, 0), Mix(new DateTime(2027, 9, 1)));
+        Assert.Equal((0, 20 * 256 / 39), Mix(new DateTime(2027, 9, 21)));
+        Assert.Equal((1, 0), Mix(new DateTime(2027, 10, 10)));                           // the leaves are at their most beautiful
+        Assert.Equal((1, 256), Mix(new DateTime(2027, 11, 20)));                         // and have fallen
+        Assert.Equal((0, 0), Mix(new DateTime(2027, 12, 1)));
+        Assert.Equal((0, 31 * 256 / 55), Mix(new DateTime(2028, 1, 1)));                 // (that winter began last year)
+    }
+
+    [Fact]
+    public void Without_a_seasons_files_it_stays_as_it_is()
+    {
+        using var v = new Village();
+        v.Set(new DateTime(2027, 5, 20, 12, 0, 0)); v.Frames(320);
+        File.Delete(Path.Combine(v.Folder, "summer.scene"));
+        v.Keys(S);
+        var frame = v.Word("frame");
+        v.Frames(60);
+        Assert.Equal((new DateTime(2027, 6, 23), 60, "Nils, who is nine, at last"), (v.Date, v.Word("frame") - frame, v.Name(5)));
     }
 
     [Fact]
@@ -146,7 +208,7 @@ public class LittleHoursTests
             var options = new AssemblerOptions();
             options.IncludePaths.Add(Path.Combine(root.FullName, "sdk"));
             _symbols = M68kAssembler.AssembleFile(Path.Combine(game, "littlehours.s"), options).Symbols.ToDictionary(s => s.Key, s => (long)s.Value);
-            foreach (var file in (string[])["littlehours.n68", "village.scene", "people.bin", "village.txt"]) File.Copy(Path.Combine(game, file), Path.Combine(_dir, file));
+            foreach (var file in (string[])["littlehours.n68", "village.txt", .. new[] { "winter", "spring", "summer", "autumn" }.SelectMany(q => new[] { q + ".scene", q + ".people", q + ".txt" })]) File.Copy(Path.Combine(game, file), Path.Combine(_dir, file));
             if (settings != null) File.WriteAllBytes(Path.Combine(_dir, "littlehours.cfg"), settings);
             _m.LoadRom(SystemRom.Load());
             _m.Host.Mount(_dir);
@@ -170,6 +232,10 @@ public class LittleHoursTests
         public int Byte(string name) => _m.Bus.Read8(At(name));
         public float Single(string name) => BitConverter.Int32BitsToSingle((int)_m.Bus.Read32(At(name)));
         private void SetWord(string name, int value) => _m.Bus.Write16(At(name), (ushort)value);
+        public string Folder => _dir;
+        public string Name(int who) => Text(_m.Bus.Read32(At("persons", who * 580)));
+        public bool Swims(int who) => _m.Bus.Read16(At("persons", who * 580 + 62)) != 0;
+        private string Text(uint at) { var s = ""; for (int c; (c = _m.Bus.Read8(at)) is not (0 or 10); at++) s += (char)c; return s; }
         public byte[] Settings => File.ReadAllBytes(Path.Combine(_dir, "littlehours.cfg"));
         public DateTime Date => new(Word("year_is"), Word("month_is"), Word("day_is"));
         public DateTime Now => Date.AddSeconds(BitConverter.Int64BitsToDouble(((long)_m.Bus.Read32(At("now_sec")) << 32) | _m.Bus.Read32(At("now_sec", 4))));
@@ -210,11 +276,10 @@ public class LittleHoursTests
         /// <summary>The names of those who are at a place, and not on their way.</summary>
         public string WhoIsAt(string place)
         {
-            string Text(uint at) { var s = ""; for (int c; (c = _m.Bus.Read8(at)) != 0; at++) s += (char)c; return s; }
             var scene = 0x02200000u;
             var places = scene + _m.Bus.Read32(scene + 68);
             var which = Enumerable.Range(0, _m.Bus.Read16(places)).Single(i => Text(places + 2 + (uint)(i * 18)) == place);
-            var names = Enumerable.Range(0, 15).Select(i => At("persons", i * 580)).Where(p => _m.Bus.Read32(p) != 0 && (short)_m.Bus.Read16(p + 60) == which).Select(p => Text(_m.Bus.Read32(p)));
+            var names = Enumerable.Range(0, 18).Select(i => At("persons", i * 580)).Where(p => _m.Bus.Read32(p) != 0 && (short)_m.Bus.Read16(p + 60) == which).Select(p => Text(_m.Bus.Read32(p)));
             return string.Join("; ", names);
         }
     }

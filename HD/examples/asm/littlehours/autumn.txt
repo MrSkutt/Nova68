@@ -1,0 +1,268 @@
+# Little Hours in the autumn: from 1 September to 30 November. How it is written is told in village.txt.
+
+[baker]
+03.40 bakery in : lights the oven. It's the best place in the whole village again.
+06.20 bakery works : sweeps the leaves from the step. They come back, for the buns.
+06.35 bakery in : is peeling apples. The peel is one metre long, and she's not done.
+09.30 tree stands : is measuring the pumpkin with her eyes. She gets it to forty pies.
+09.45 bakery in : has written "forty" on the wall, and drawn a ring round it.
+12.10 well stands : gets some air. It smells of apples and wet dog.
+12.30 bakery in : is trying something new with plums.
+15.30 shop in : needs more sugar. She always needs more sugar.
+16.00 bakery in : counts what is left. It's two buns. She puts them in a bag.
+17.40 square strolls : takes the long way, round the pumpkin.
+18.10 last in : is having supper at Signe's. There's pie.
+20.30 bakery sleep : sleeps. It's soon morning, for her.
+
+[clockmaker]
+00.00 clock sleep : sleeps between two ticks.
+07.10 clock in : winds forty-one clocks. It takes until eight.
+08.30 westlane strolls : takes his walk, with an umbrella that has room for two.
+08.55 clock in : has a cuckoo in pieces on the table. It's having its winter coat fitted.
+12.00 clock stands : listens to the church strike twelve. Two seconds late. He has set his watch by it.
+12.15 clock in : is making something very small. He puts his hand over it when one looks.
+15.00 tree stands : meets the teacher by the pumpkin. On purpose. He tells everybody.
+15.45 westlane strolls : is out walking, with room for two under the umbrella.
+17.00 clock in : is whistling. The clocks have noticed.
+19.00 hill in : is asking Hedda about something very small. She nods.
+21.10 clock in : has finished it. It's a ring. It keeps good time.
+23.20 clock sleep : sleeps between two ticks.
+
+[postwoman]
+05.40 last in : puts on socks again. It's a little sad, and very nice.
+06.30 platform stands : waits for the train with the post.
+07.00 shop in : sorts the letters. One of them is a leaf. Somebody has put a stamp on it.
+08.10 bakery stands : has plums for the bakery. There were more of them this morning.
+08.25 clock stands : has a parcel for Otto. It's very small. He takes it with both hands.
+08.45 cottage stands : has a letter for Gustav, from the pumpkin show. Second prize.
+09.15 hill stands : has a letter for Hedda, from Hedda. It's the answer to the one last spring.
+09.40 school stands : has two drawings to post. One has wings.
+10.05 last stands : has a card for herself. "Supper at six?", it says.
+10.20 writer stands : has a parcel for the writer. It's a book. It's THE book.
+10.50 shop in : stamps things.
+13.00 square strolls : has a sandwich, and an apple, and all these leaves.
+13.30 shop in : stamps more things.
+16.50 last works : rakes the leaves together. She's nearly too old to jump in them. Nearly.
+18.00 last in : is having supper with Alma. There's pie.
+22.10 last sleep : sleeps with the window open. Only a little.
+
+[watchman]
+00.00 square strolls : goes his round. All is well, and a little foggy.
+00.40 westlane strolls : goes his round. A cat, a moon, a pumpkin.
+01.20 upper stands : listens to the geese. They travel at night too, some of them.
+01.50 gate strolls : says good night to them up there, too.
+02.30 east strolls : goes his round. It's dark at the writer's. He nearly knocked.
+03.10 fork stands : the fox sits beside him now. They share the bread, and don't talk about it.
+03.50 bakery stands : warms his back against the bakery's wall. The cat has kept him a place.
+04.30 square strolls : goes his round. It smells of apples now.
+06.10 bakery in : gets the first bun. It's part of the wages.
+07.00 hill sleep : sleeps through the whole day, with his hat over his face.
+14.30 hill in : has breakfast. The others call it afternoon.
+15.10 square stands : looks at the sky. It's beginning to look like work again.
+16.30 upper strolls : goes from lamp to lamp.
+17.40 square strolls : counts them. Thirteen, and a pumpkin.
+18.30 hill in : eats soup. It's orange.
+22.00 square strolls : says good night to the windows as they go out.
+23.10 east strolls : goes his round. All is well.
+
+[girl]
+name = Tilda, who is seven and three quarters
+00.00 cottage sleep : sleeps. She is a bear just now. It may take until March.
+07.20 cottage in : has one boot on, and one of somebody else's.
+07.50 school in : learns why the leaves fall. She had another idea, and it was better.
+11.30 school plays : is a leaf.
+12.10 school in : draws horses in the sums book. They have umbrellas.
+14.10 eastlane plays : is jumping in the leaves. Nils is in there somewhere.
+15.20 tree plays : has given the pumpkin a face. It looks like the station master.
+17.00 cottage in : eats plums, and counts the stones. She's going to marry a pirate.
+19.40 cottage sleep : sleeps. She is a bear just now. It may take until March.
+
+[boy]
+name = Nils, who is nine and a half
+00.00 last sleep : sleeps with his boots on. They're too small already.
+07.25 last in : has grown. His trousers haven't.
+07.45 school in : looks out of the window. There are geese in it.
+11.30 school plays : is a leaf, too, but a quick one.
+12.10 school in : has nobody in his desk. The frog has gone to bed in the pond.
+14.10 eastlane plays : is in the leaves. Nobody knows, only Tilda.
+15.20 tree plays : did the teeth. He left one out, so that it looks kinder.
+17.10 last in : has told all of it, from the beginning.
+20.00 last sleep : sleeps with his boots on. They're too small already.
+
+[teacher]
+00.00 school sleep : sleeps above the classroom.
+06.50 school in : lights the stove. The ink doesn't need it yet, but she does.
+11.30 school stands : counts them. Two leaves.
+12.10 school in : reads aloud, and does all the voices. One of them is Otto's.
+14.20 school works : sweeps the step. She has sent the leaves home as well.
+15.00 tree stands : has met the clockmaker. On purpose. She says so herself.
+15.45 westlane strolls : is out walking, under an umbrella with room for two.
+17.00 school in : corrects the sums. The horses have umbrellas. So they should.
+18.40 square strolls : is looking for the first star. There are plenty again.
+19.10 school in : isn't writing a letter. One doesn't, to somebody five doors away.
+22.40 school sleep : sleeps above the classroom.
+
+[farmer]
+00.00 cottage sleep : sleeps like a log. He has checked.
+04.50 cottage in : drinks coffee standing up.
+05.15 barn in : says good morning to the cows, one at a time.
+07.30 fork works : is out on the field. There's always something.
+09.20 farmlane strolls : is out with the dog. Or the other way round.
+10.10 tree stands : looks at his pumpkin. He isn't going to say anything. A hundred and twelve kilos.
+11.40 cottage in : rests his eyes, with the newspaper on.
+13.10 southlane strolls : looks at the pond. It won't hold yet. He hasn't tried. Yet.
+14.00 farm works : picks apples. One for the basket, one for the dog, one for the calf.
+15.20 barn in : says good evening to the cows.
+17.30 cottage in : is carving a cuckoo, for a wedding that nobody has talked about.
+18.50 sauna in : is in the sauna.
+19.50 shore stands : steams.
+20.05 cottage in : is as clean as he's going to get.
+21.20 cottage sleep : sleeps like a log. He has checked.
+
+[dog]
+is = is out with the farmer. Or the other way round.
+
+[old]
+00.00 hill sleep : sleeps lightly. She'd hear a leaf.
+08.00 hill in : has the radio on for company.
+10.00 hill works : tucks the garden in.
+10.30 north strolls : goes to see if everything is where it was. Most of it is on the ground.
+11.00 bakery in : has come for a loaf, and for the talk.
+11.40 square stands : is thinking of the summer. She has it in jars at home.
+12.10 hill in : makes soup of mushrooms. She knows which.
+14.40 hill in : listens to the watchman's breakfast.
+16.10 gate strolls : has a lantern with her for somebody.
+16.50 hill in : has finished the long thing. It's a scarf, for the church tower. It looked cold.
+19.00 hill in : is asked about something very small. She nods, and moves her queen.
+21.30 hill sleep : sleeps lightly. She'd hear a leaf.
+
+[writer]
+00.00 writer sleep : is asleep. That's new.
+08.30 writer in : is reading a book, to see if it's any good. It has a duck in it.
+10.40 fork strolls : is walking to and fro, out of habit.
+11.30 writer in : is reading the last page again. Somebody gets a ring.
+13.30 bakery in : is being asked how it ends.
+14.30 upper strolls : is collecting leaves, and names.
+15.50 shop in : buys ink. Only to have it at home.
+16.20 shore stands : looks at the pond. There's nobody in it. That could be a beginning.
+16.50 writer in : has written a sentence.
+22.30 writer sleep : is asleep. That's new.
+
+[station]
+00.00 station sleep : sleeps with his cap on the bedpost.
+05.50 station in : puts on his cap. Now he's the station master.
+06.25 platform works : sweeps the platform. The leaves have no tickets.
+06.38 platform stands : looks at his watch, and then down the line.
+06.55 station in : writes it down: on time.
+08.05 platform stands : looks at his watch, and then down the line.
+08.25 station in : writes it down: on time.
+12.00 platform stands : looks at his watch, and then down the line.
+12.20 station in : has a sandwich, on time.
+17.05 platform stands : looks at his watch, and then down the line.
+17.30 station in : writes it down. Three minutes late: leaves on the line.
+19.40 upper strolls : is off duty. One can tell by the cap: it's a little aslant.
+20.20 station in : has glued a hundred leaves to the model railway's trees. And then taken them off again.
+21.42 platform stands : waits for the last one.
+22.00 station in : puts out the signal, and says good night to it.
+22.50 station sleep : sleeps with his cap on the bedpost.
+
+[vicar]
+00.00 station sleep : lodges at the station, and sleeps like a train.
+08.40 church in : is writing on Sunday. It's about pumpkins, and being thankful for them.
+11.50 gate works : rakes round the stones.
+12.40 bakery in : is only looking. With a coffee, and plum cake.
+13.30 church in : is tuning the organ. The mice are back! They've put on weight.
+15.55 gate stands : looks at the tower's scarf. It suits it.
+16.20 church in : practises the wedding march, very softly, so that nobody will guess.
+18.00 square stands : hums what he practised.
+18.30 station in : plays cards with the station master. For matches.
+21.40 church in : lights the candles, in case somebody can't sleep.
+23.40 station sleep : lodges at the station, and sleeps like a train.
+
+[cat]
+00.00 west strolls : is out on business.
+03.20 bakery stands : has found the warm wall, and is keeping a place for somebody.
+06.30 bakery sleep : is asleep on the flour.
+10.30 square strolls : owns all of this, and an orange thing.
+11.30 shop sleep : is asleep in the window, among the plums.
+14.50 north strolls : is hunting a leaf. The leaf gives in.
+16.00 clock sleep : is asleep on a clock.
+21.30 westlane strolls : is out on business.
+
+[fox]
+00.00 wild gone : isn't here.
+01.30 upper strolls : isn't really here. It's a leaf with a tail.
+02.20 north stands : has heard something under the leaves. It was a leaf.
+02.50 fork stands : is sitting beside the man with the bread. It's nobody's business.
+03.45 southlane strolls : walks home, and looks back once.
+04.20 wood gone : isn't here.
+
+[cow]
+00.00 barn gone : is in the barn.
+06.30 pasture strolls : is out. The grass is cold, and has apples in it.
+10.00 pasture stands : is eating an apple. She thinks about it for a long time.
+13.00 pasture strolls : has leaves on her back, and doesn't know it.
+15.10 barn gone : is in the barn.
+
+[calf]
+00.00 barn gone : is in the barn.
+06.32 pasture plays : is nearly a cow. It runs like one that isn't.
+10.00 pasture stands : has been given an apple. It would like to know if there are more.
+13.02 pasture plays : is chasing leaves. There are more leaves than calf.
+15.12 barn gone : is in the barn.
+
+[duck]
+00.00 shore stands : sleeps with one eye.
+06.30 ice swims : has the whole pond to himself. The others have learned to fly.
+11.00 shore stands : is looking at the geese. He could, too. He just doesn't want to.
+12.30 ice swims : goes his round. All is well, but it's getting smaller at the edges.
+17.30 shore stands : sleeps with one eye.
+
+[train]
+06.42 east : The morning train. It has the post with it, and somebody asleep.
+08.12 west : The eight o'clock. It's never eight o'clock.
+12.08 east : The noon train. It has a whole wagon of apples.
+17.12 west : The five o'clock. Its lamps are lit again.
+21.50 east : The last train. It sleeps in the next town.
+
+# ---- The houses ----
+
+[bakery]
+is = The pretzel is made of wood. Somebody has sprinkled sugar on it.
+
+[shop]
+is = One can get string for jars, stamps, wool and good advice.
+
+[clock]
+is = At the end of October it's better not to ask what time it is.
+
+[cottage]
+is = There are apples in every window. They like the view.
+
+[hill]
+is = There's always a light in it, if one needs one. Now one does.
+
+[school]
+is = Two pupils, nine windows, one bell, a hundred leaves.
+
+[last]
+is = After this one there's only forest, and mushrooms, and Signe knows where.
+
+[the writer]
+is = It's quiet in there. It's another kind of quiet.
+
+[the station]
+is = Five trains a day. That's plenty, if one likes trains.
+
+[sauna]
+is = Warm on the inside, and then very fresh on the outside.
+
+[barn]
+is = Six cows, and one that has grown out of thinking it's a cow.
+
+[church]
+is = It has a scarf on. It still strikes two seconds late.
+
+[the tree]
+name = Gustav's pumpkin
+is = A hundred and twelve kilos. The one who won had a hundred and thirteen, and a longer driveway.
