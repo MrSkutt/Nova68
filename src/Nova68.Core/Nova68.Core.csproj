@@ -1,6 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
+    The machine is optimized in Debug too: "dotnet run" makes a Debug build, and there the picture alone took three times as
+    long, so that a demanding game missed frames and the sound stuttered. To step through the machine's own code in a
+    debugger with every variable to be seen: -p:MachineOptimize=false.
+  -->
+  <PropertyGroup>
+    <MachineOptimize Condition="'$(MachineOptimize)' == ''">true</MachineOptimize>
+    <Optimize>$(MachineOptimize)</Optimize>
+  </PropertyGroup>
+
+  <!--
     Builds the native CPU library (Musashi + native/nova68cpu) with CMake
     and copies it to the output folder. Requires cmake and a C compiler.
   -->

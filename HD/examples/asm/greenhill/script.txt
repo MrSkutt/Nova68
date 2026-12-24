@@ -1,0 +1,76 @@
+# The words of The Hill Is Green, read when the game starts: change them here, save, and start it again.
+#
+# [a thing] in the room, and under it lines of the kind   what = words
+#
+#   name     what it is called when it is pointed at
+#   look     what June says when she looks at it (the right button)
+#   use      … and when she goes there and tries it (the left button)
+#
+# More than one line of a kind are said one at a time, the next each time, and then from the first again.
+
+[title]
+say = Click to begin
+
+[start]
+say = Everyone is asleep. Everyone except me, and the pipes.
+
+[window]
+name = my window
+look = I drew it myself. The curtains are real.
+look = A window has to have a hill in it. And a sun. I have never seen either.
+look = I ran out of green before I ran out of hill.
+look = Somebody told me it was green. I can't remember who.
+use = It doesn't open. It's chalk.
+use = I opened it once, in a dream. It smelled of something. I don't have a word for it.
+
+[drawings]
+name = my drawings
+look = A mole and a rocket. The rocket is so that the mole can go home.
+look = And over there are the three of us. Tomas, Mara, and me. I'm the yellow one.
+use = They stay where they are. The wall gets cold without them.
+
+[crayons]
+name = the crayons
+look = Red, blue, yellow, orange, purple, brown. And that little one, that was the green.
+look = There is one more green. Behind my ear. That one is for something important.
+use = Not now. If I start, I never stop.
+
+[lamp]
+name = the lamp
+look = Mara's old lamp. I may have it on until ten. It's after ten.
+on = Only for a minute.
+off = There. Now nobody can see that I'm awake.
+
+[door]
+name = the door
+look = The corridor is blue at night. Blue means sleep.
+look = There's a hatch in the big door on level one, too. That one is welded shut, and I'm not to ask about it.
+use = Shut. It's always shut at night. For my own good, says Director Hale.
+use = The wheel won't turn. Not from this side.
+
+[bed]
+name = my bed
+look = The quilt is made of everybody's old clothes. That one is Tomas's shirt.
+use = I'm not tired. I'm the opposite of tired.
+
+[mole]
+name = Digby
+look = This is Digby. He's a mole. So are we, says Mara, but he's the only one with the right hands.
+use = Shh, Digby. You're supposed to be asleep.
+
+[pipe]
+name = the red pipe
+look = It goes all the way down. Past the laboratories, past everything.
+answer = It's only the pipes. Pipes do that.
+answer = I knocked three times. That was four. Pipes can't count to four.
+answer = Hello?
+
+[lights]
+name = Tomas's lights
+look = Tomas made them out of broken things. He says that nothing is broken. It's only resting.
+use = They never go out. That's the best thing about them.
+
+[days]
+name = the days
+look = One line for each day since Tomas moved downstairs. He said it was only for a week.
+use = Tomorrow I'll draw another one. Or else he'll be back, and I won't have to.

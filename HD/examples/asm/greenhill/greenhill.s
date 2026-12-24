@@ -1,0 +1,3853 @@
+; THE HILL IS GREEN. A point and click adventure in the bunker of Dark Corners, the evening before it: you are June, the
+; child who drew a green hill, and was born where nobody has seen one.
+;
+; The mouse is June's torch: where it points she shines, and what is there can be seen. The left button walks there, and
+; tries what is there; the right one looks at it. Her words, and everything's names, are in script.txt, read when the game
+; starts. (A controller's stick moves the pointer too, A and B are the buttons.) Esc leaves. The title is a room like any
+; other, with nobody in it but the torch.
+;
+; How it is drawn. A room is not a picture but what one is made of (make_graphics.cs models it and sees it by rays): each
+; pixel's colour with no light on it, how far away it is, and how much the room's own lamps give it; and for each 2 × 2
+; pixels which way it faces, and which small cube of the room it is in.
+;
+;   the picture   640 × 360, RGB565. June is put into it by the blitter, larger the nearer she is, and what of the room is
+;                 nearer than she over her again
+;   the light     tile layer 0, over the picture: every pixel of it is a number, 24 levels of the torch × 8 of the room's,
+;                 and the palette makes darkness of it
+;   the torch     a cone from her hand to where the mouse points: round on a wall she faces, long over a floor. How it lies
+;                 on what is there is worked out by the FPU once a frame, and then each 2 × 2 pixels look up how near the
+;                 beam's middle they are, how they face it, and whether something stands between
+;   the shadows   a ray from the torch to each cube (10 units a side) in the beam, through those that are solid
+;
+; The rooms (.room), June (june.bin) and the words are files beside the program, read when they are needed.
+;
+; Build:  dotnet run -c Release tools/assets/examples/asm/greenhill/make_graphics.cs     (all but the words, already made)
+;         rmac -p -m68040 -i../../../../sdk -o greenhill.n68 greenhill.s
+
+        include "nova68.i"
+
+SW              equ     640
+SH              equ     360
+SROWS           equ     368                     ; (whole tiles down)
+TILES_X         equ     40
+TILES_Y         equ     23
+TILES_N         equ     (TILES_X*TILES_Y)
+LEVELS          equ     24                      ; of the torch
+AS_IT_IS        equ     254                     ; the light number of what shines by itself
+
+; Two that are to lie at whole sixteens, for MOVE16: high up in the memory
+shade           equ     $02000000               ; the room's own light, with June in it: a byte a pixel
+lit             equ     $02100000               ; the light layer's tiles
+; … and what is read from files
+room_file       equ     $02200000
+june_file       equ     $02400000
+
+; The small cubes of a room, 10 units a side, from x = -20, y = -150, z = 0
+CUBES_X         equ     64
+CUBES_Y         equ     38
+CUBES_Z         equ     25
+CUBES_L         equ     (CUBES_X*CUBES_Y)
+CUBES_N         equ     (CUBES_L*CUBES_Z)
+BUCKETS_X       equ     20                      ; (32 pixels each)
+BUCKETS_Y       equ     12
+LIST_AT         equ     ((BUCKETS_X*BUCKETS_Y+1)*2) ; (where their cubes begin, after where each one's do)
+
+; The floor in squares of 10 units, from x = 0, y = -110
+WALK_X          equ     60
+WALK_Y          equ     26
+WALK_N          equ     (WALK_X*WALK_Y)
+FLOOR_Y         equ     -110
+
+; Somebody's file: how they look
+PF_SCALE        equ     0                       ; L  65536 / the pixels a unit
+PF_TALL         equ     4                       ; L  how high over their feet their words are
+PF_LENSES       equ     8                       ; where the torch's glass is: eight ways, three arms, W x, y, z, 0, sixteenths
+PF_PICTURES     equ     200                     ; L  where each is: eight ways, POSES
+PI_LEFT         equ     0                       ; a picture: W left and top, from their feet, wide, high
+PI_TOP          equ     2
+PI_WIDE         equ     4
+PI_HIGH         equ     6
+PI_COLOURS      equ     8                       ; L  where in the file: a word a pixel, NOTHING none
+PI_WAYS         equ     12                      ; L  which way each faces: a byte, 31 it shines, 255 none
+PI_HALVES       equ     16                      ; L  for each 2 x 2: 31, 255 none
+PI_ROWS         equ     20                      ; L  each row: W from, W how many
+NOTHING         equ     $F81F
+POSES           equ     13
+POSE_WALK       equ     3
+POSE_BLINK      equ     11
+POSE_TALK       equ     12
+TORCH_ON        equ     (128*128*2)             ; (from cookie to torch_on)
+NO_TORCH        equ     31                      ; (a way to face that the torch does not light)
+
+; A thing (RO_STANDS)
+TH_X            equ     0                       ; W  where she stands for it
+TH_Y            equ     2
+TH_WAY          equ     4                       ; W
+TH_NAME         equ     6                       ; ten bytes, as in script.txt
+TH_SIZE         equ     16
+WINDOW          equ     1                       ; (their numbers)
+DRAWINGS        equ     2
+CRAYONS         equ     3
+LAMP            equ     4
+DOOR            equ     5
+BED             equ     6
+MOLE            equ     7
+PIPE            equ     8
+LIGHTS          equ     9
+DAYS            equ     10
+
+; Sprites
+SPR_BEAM        equ     0
+SPR_HALO        equ     1
+SPR_LAMP        equ     2
+SPR_PANE        equ     3
+SPR_BULBS       equ     4
+BULBS           equ     13
+SPR_DUST        equ     (SPR_BULBS+BULBS)
+DUST            equ     36
+SPR_WORDS       equ     64                      ; what she says
+WORDS_N         equ     24
+SPR_LABEL       equ     (SPR_WORDS+WORDS_N)     ; what is pointed at
+LABEL_N         equ     8
+SPR_POINTER     equ     (SPR_LABEL+LABEL_N)
+SPRITES         equ     (SPR_POINTER+1)
+
+; Colours for them
+C_GLOW          equ     193                     ; 16 of a warm light (1 – 192 are the darkness)
+C_BULB          equ     209                     ; 7 each of the small lamps' five
+C_DUST          equ     244
+C_INK           equ     245                     ; the words' edge, …
+C_JUNE          equ     246                     ; … hers, …
+C_NAME          equ     247                     ; … a thing's name
+C_POINT         equ     248
+C_POINT2        equ     249
+
+        text
+start:  lea     VID,a6
+        move.w  #2,VID_MODE(a6)                 ; 640 x 360, RGB565
+        move.l  #pic,VID_BITMAP(a6)
+        clr.w   VID_CTRL(a6)
+        clr.l   VID_BACKDROP(a6)
+        lea     VID_SPRITE(a6),a0
+        move.w  #VID_SPRITES-1,d0
+.off:   clr.w   SPR_CTRL(a0)
+        clr.l   SPR_SCALEX(a0)
+        clr.l   SPR_SCALEY(a0)
+        clr.w   SPR_ANGLE(a0)
+        lea     VID_SPRITE_SIZE(a0),a0
+        dbf     d0,.off
+        or.w    #INP_HIDEPOINTER,INP+INP_CTRL
+        lea     tile_map,a0                     ; tile layer 0: each tile its own
+        moveq   #0,d0
+.map:   move.w  d0,(a0)+
+        addq.w  #1,d0
+        cmp.w   #TILES_N,d0
+        bne.s   .map
+        lea     VID_TILE(a6),a0
+        move.w  #TILES_X,TL_MAPW(a0)
+        move.w  #TILES_Y,TL_MAPH(a0)
+        move.l  #tile_map,TL_MAP(a0)
+        move.l  #lit,TL_TILES(a0)
+        clr.l   TL_SCROLLX(a0)
+        clr.l   TL_SCROLLY(a0)
+        move.w  #TL_ON|TL_16,TL_CTRL(a0)
+        move.l  #$1D872B41,seed
+        move.w  #320,ptr_x
+        move.w  #150,ptr_y
+        lea     script_name,a0                  ; the words
+        lea     script,a1
+        move.l  #SCRIPT_MOST-2,d1
+        rom     ROM_LOAD
+        tst.l   d0
+        bpl.s   .read
+        moveq   #0,d0
+.read:  lea     script,a0
+        clr.b   (a0,d0.l)
+        lea     june_name,a0                    ; June
+        lea     june_file,a1
+        move.l  #$00400000,d1
+        rom     ROM_LOAD
+        tst.l   d0
+        ble     bye
+        move.l  #june_file,p_file
+        move.l  #made_june,p_made
+        move.w  #1,p_here
+        lea     palette,a0
+        move.w  #256,room_share
+        bsr     make_palette
+        lea     palette_title,a0                ; (on the title it is darker still)
+        move.w  #92,room_share
+        bsr     make_palette
+        bsr     fixed_colours
+        bsr     make_bulbs
+        lea     torch,a0
+        lea     cookie,a1
+        move.w  #(128*128/2)-1,d1
+.torch: move.l  (a0)+,(a1)+
+        dbf     d1,.torch
+        lea     song,a0
+        moveq   #1,d1
+        rom     ROM_MUSICPLAY
+        move.w  #1,title
+        moveq   #0,d0
+        bsr     enter_room
+        move.w  #VID_CTRL_BITMAP,VID+VID_CTRL
+
+loop:   rom     ROM_WAITVBL
+        bsr     colours
+        bsr     read_input
+        tst.w   quit
+        bne     bye
+        tst.w   title
+        bne     on_title
+        bsr     point
+        bsr     act
+        bsr     june
+        bsr     aim
+        bsr     draw_people
+        bsr     shadows
+        bsr     light
+        bsr     sprites
+        bsr     sounds
+        addq.w  #1,clock
+        bra.s   loop
+
+; The title: the torch over the drawing, till one clicks; then June's room
+on_title:
+        bsr     aim
+        bsr     shadows
+        bsr     light
+        lea     VID+VID_SPRITE+(SPR_HALO*VID_SPRITE_SIZE),a0
+        bsr     halo
+        bsr     pointer
+        bsr     sounds
+        addq.w  #1,clock
+        cmp.w   #260,clock                      ; (what to do, for who has only looked)
+        bne.s   .click
+        lea     id_title,a1
+        lea     key_say,a2
+        moveq   #0,d0
+        bsr     find_line
+        move.l  a0,d0
+        beq.s   .click
+        bsr     label
+.click: tst.w   left_new
+        beq.s   .stays
+        tst.w   fading
+        bne.s   .stays
+        move.w  #1,fading
+.stays: tst.w   fading
+        ble     loop
+        cmp.w   #16,fade
+        bne     loop
+        clr.w   title
+        lea     VID+VID_SPRITE,a0
+        move.w  #SPRITES-1,d0
+.off:   clr.w   SPR_CTRL(a0)
+        lea     VID_SPRITE_SIZE(a0),a0
+        dbf     d0,.off
+        moveq   #1,d0
+        bsr     enter_room
+        move.w  #110,start_wait
+        bra     loop
+
+bye:    rom     ROM_MUSICSTOP
+        lea     AUD+(SFX_VOICE*AUD_VOICE),a0
+        moveq   #SFX_VOICES-1,d0
+.quiet: move.l  #CMD_CUT,AUD_CMD(a0)
+        lea     AUD_VOICE(a0),a0
+        dbf     d0,.quiet
+        lea     VID+VID_SPRITE,a0
+        move.w  #SPRITES-1,d0
+.off:   clr.w   SPR_CTRL(a0)
+        lea     VID_SPRITE_SIZE(a0),a0
+        dbf     d0,.off
+        and.w   #$FFFF-INP_HIDEPOINTER,INP+INP_CTRL
+        moveq   #0,d1
+        rom     ROM_EXIT
+
+; --- The mouse -------------------------------------------------------------------------------
+
+; ptr_x, ptr_y; left_new, right_new: pressed just now
+read_input:
+        lea     INP,a0
+        move.w  INP_MOUSE_X(a0),d0
+        move.w  INP_MOUSE_Y(a0),d1
+        cmp.w   mouse_x,d0                      ; (the one that moved last leads)
+        bne.s   .mouse
+        cmp.w   mouse_y,d1
+        beq.s   .stick
+.mouse: move.w  d0,mouse_x
+        move.w  d1,mouse_y
+        move.w  d0,ptr_x
+        move.w  d1,ptr_y
+.stick: move.w  INP_PAD+PAD_LX(a0),d0
+        bsr     .pull
+        add.w   d0,ptr_x
+        move.w  INP_PAD+PAD_LY(a0),d0
+        bsr     .pull
+        add.w   d0,ptr_y
+        move.w  ptr_x,d0
+        bpl.s   .x0
+        moveq   #0,d0
+.x0:    cmp.w   #SW-1,d0
+        ble.s   .x1
+        move.w  #SW-1,d0
+.x1:    move.w  d0,ptr_x
+        move.w  ptr_y,d0
+        bpl.s   .y0
+        moveq   #0,d0
+.y0:    cmp.w   #SH-1,d0
+        ble.s   .y1
+        move.w  #SH-1,d0
+.y1:    move.w  d0,ptr_y
+        move.w  INP_MOUSE_BTN(a0),d0            ; the buttons: the mouse's, Space, the controller's A and B
+        and.w   #3,d0
+        lea     INP_KEYS(a0),a1
+        btst    #($2C&7),$2C>>3(a1)
+        beq.s   .nospc
+        or.w    #1,d0
+.nospc: move.w  INP_PAD+PAD_BUTTONS(a0),d1
+        and.w   #PAD_A|PAD_B,d1
+        or.w    d1,d0
+        move.w  buttons,d1
+        move.w  d0,buttons
+        not.w   d1
+        and.w   d0,d1
+        move.w  d1,d0
+        and.w   #1,d0
+        move.w  d0,left_new
+        lsr.w   #1,d1
+        move.w  d1,right_new
+        btst    #($29&7),$29>>3(a1)
+        beq.s   .stays
+        move.w  #1,quit
+.stays: rts
+.pull:  ext.l   d0                              ; a stick, -32768 – 32767, to pixels a frame: slow near its middle
+        move.l  d0,d2
+        bpl.s   .pos
+        neg.l   d2
+.pos:   cmp.l   #5000,d2
+        bge.s   .far
+        moveq   #0,d0
+        rts
+.far:   lsr.l   #8,d2
+        muls.w  d2,d0
+        moveq   #19,d2
+        asr.l   d2,d0
+        rts
+
+; Which thing is pointed at; its name below
+point:  move.w  ptr_y,d0
+        lsr.w   #2,d0
+        mulu.w  #SW/4,d0
+        move.w  ptr_x,d1
+        lsr.w   #2,d1
+        add.w   d1,d0
+        lea     room_things,a0
+        moveq   #0,d1
+        move.b  (a0,d0.w),d1
+        move.w  d1,pointed
+        cmp.w   labelled,d1
+        beq.s   .same
+        move.w  d1,labelled
+        bsr     show_label
+.same:  rts
+
+; --- What a click does ---------------------------------------------------------------------------
+
+act:    tst.w   start_wait                      ; the first words, by themselves
+        beq.s   .started
+        subq.w  #1,start_wait
+        bne.s   .started
+        lea     id_start,a1
+        lea     key_say,a2
+        moveq   #0,d0
+        bsr     say_line
+.started:
+        bsr     knocks                          ; (the pipe has its own time)
+        tst.w   knock_time
+        bne     .done
+        move.w  left_new,d0
+        or.w    right_new,d0
+        beq     .done
+        tst.w   speech_time                     ; a click while she speaks: enough of that
+        beq.s   .listens
+        cmp.w   #8,speech_age
+        blo     .done
+        bsr     hush
+        bra     .done
+.listens: move.w pointed,d7
+        tst.w   right_new
+        beq.s   .goes
+        tst.w   d7                              ; look: from where she is
+        beq     .done
+        clr.w   walking
+        clr.w   to_do
+        bsr     face_pointer
+        lea     key_look,a2
+        moveq   #0,d6
+        bra     say_thing
+.goes:  tst.w   d7
+        beq.s   .floor
+        move.w  d7,to_do                        ; try it: there, and then
+        bsr     thing_at
+        move.w  TH_X(a1),d0
+        move.w  TH_Y(a1),d1
+        bra     go_to
+.floor: clr.w   to_do                           ; go there: the floor under the pointer, or the nearest to it
+        bsr     pointer_place
+        fmove.s place,fp0
+        fmove.w fp0,d0
+        fmove.s place+4,fp0
+        fmove.w fp0,d1
+        bra     go_to
+.done:  rts
+
+; → A1 = thing D7
+thing_at:
+        move.w  d7,d0
+        subq.w  #1,d0
+        mulu.w  #TH_SIZE,d0
+        move.l  room_stands,a1
+        add.l   d0,a1
+        rts
+
+; She has come to thing `to_do`
+arrived:
+        move.w  to_do,d7
+        beq.s   .none
+        clr.w   to_do
+        bsr     thing_at
+        move.w  TH_WAY(a1),facing
+        move.w  #30,facing_held
+        cmp.w   #LAMP,d7
+        beq.s   .lamp
+        cmp.w   #PIPE,d7
+        beq.s   .pipe
+        cmp.w   #DOOR,d7
+        bne.s   .says
+        moveq   #SFX_DOOR,d0
+        bsr     sfx
+.says:  lea     key_use,a2
+        moveq   #1,d6
+        bra     say_thing
+.none:  rts
+.lamp:  moveq   #SFX_CLICK,d0
+        bsr     sfx
+        eor.w   #1,lamp_on
+        bsr     room_light
+        lea     key_on,a2
+        tst.w   lamp_on
+        bne.s   .lit
+        lea     key_off,a2
+.lit:   moveq   #2,d6
+        bra     say_thing
+.pipe:  move.w  #1,knock_time
+        rts
+
+; She knocks on the pipe, three times; and something does, far down
+KNOCK_SAYS      equ     290
+knocks: move.w  knock_time,d0
+        beq.s   .done
+        addq.w  #1,knock_time
+        lea     knock_list,a0
+.find:  move.w  (a0)+,d1
+        bmi.s   .over
+        move.w  (a0)+,d2
+        cmp.w   d1,d0
+        bne.s   .find
+        cmp.w   #SFX_ANSWER4,d2                 ; (the fourth, but not the first time)
+        bne.s   .each
+        btst    #0,answers+1
+        beq.s   .done
+        moveq   #SFX_ANSWER,d2
+.each:  move.w  d2,d0
+        bra     sfx
+.over:  cmp.w   #KNOCK_SAYS,d0
+        blo.s   .done
+        clr.w   knock_time
+        moveq   #PIPE,d7
+        lea     key_answer,a2
+        moveq   #2,d6
+        bsr     say_thing
+        addq.w  #1,answers
+.done:  rts
+
+; --- June -----------------------------------------------------------------------------------------
+
+STEP            equ     460                     ; units a frame, 24.8
+; She goes to D0, D1 (units), or as near as she can
+go_to:  movem.l d0-d7/a0-a4,-(sp)
+        bsr     square                          ; → D2 = its square, D0, D1 its column and row
+        bsr     nearest
+        tst.l   d2
+        bmi     .no
+        move.w  d2,goal
+        ; how far each square is from the goal, wave after wave
+        lea     far_off,a0
+        move.w  #WALK_N-1,d3
+.none:  move.w  #$7FFF,(a0)+
+        dbf     d3,.none
+        lea     far_off,a0
+        lea     wave,a1
+        move.l  a1,a2
+        lea     room_walk,a3
+        clr.w   (a0,d2.w*2)
+        move.w  d2,(a2)+
+.next:  cmp.l   a1,a2
+        beq.s   .spread
+        move.w  (a1)+,d2
+        move.w  (a0,d2.w*2),d3
+        addq.w  #1,d3
+        lea     neighbours,a4
+        moveq   #3,d4
+.side:  move.w  (a4)+,d5
+        add.w   d2,d5
+        cmp.w   #WALK_N,d5
+        bhs.s   .not
+        tst.b   (a3,d5.w)
+        beq.s   .not
+        cmp.w   (a0,d5.w*2),d3
+        bge.s   .not
+        move.w  d3,(a0,d5.w*2)
+        move.w  d5,(a2)+
+.not:   dbf     d4,.side
+        bra.s   .next
+.spread: move.w #1,walking
+.no:    movem.l (sp)+,d0-d7/a0-a4
+        rts
+
+; D0, D1 = a place (units) → D0, D1 = its column and row, kept on the floor; D2 = its square
+square: ext.l   d0
+        bpl.s   .x0
+        moveq   #0,d0
+.x0:    divu.w  #10,d0
+        cmp.w   #WALK_X-1,d0
+        bls.s   .x1
+        moveq   #WALK_X-1,d0
+.x1:    sub.w   #FLOOR_Y,d1
+        ext.l   d1
+        bpl.s   .y0
+        moveq   #0,d1
+.y0:    divu.w  #10,d1
+        cmp.w   #WALK_Y-1,d1
+        bls.s   .y1
+        moveq   #WALK_Y-1,d1
+.y1:    move.w  d1,d2
+        mulu.w  #WALK_X,d2
+        add.w   d0,d2
+        and.l   #$FFFF,d2
+        rts
+
+; D0, D1 = a square → D2 = the one nearest to it that she can stand in, -1 none
+nearest:
+        lea     room_walk,a0
+        moveq   #-1,d2
+        move.l  #$7FFFFFFF,d3
+        moveq   #0,d5
+.row:   moveq   #0,d4
+.col:   tst.b   (a0)+
+        beq.s   .no
+        move.w  d4,d6
+        sub.w   d0,d6
+        muls.w  d6,d6
+        move.w  d5,d7
+        sub.w   d1,d7
+        muls.w  d7,d7
+        add.l   d7,d6
+        cmp.l   d3,d6
+        bge.s   .no
+        move.l  d6,d3
+        move.l  a0,d2
+        sub.l   #room_walk+1,d2
+.no:    addq.w  #1,d4
+        cmp.w   #WALK_X,d4
+        bne.s   .col
+        addq.w  #1,d5
+        cmp.w   #WALK_Y,d5
+        bne.s   .row
+        rts
+
+; Each frame: a step of her way, which way she looks, how she holds the torch
+june:   tst.w   walking
+        beq     .stands
+        ; the farthest square on her way that she can go straight to
+        move.w  june_x+1,d0
+        move.w  june_y+1,d1
+        bsr     square
+        lea     far_off,a0
+        move.w  (a0,d2.w*2),d3
+        beq     .there
+        cmp.w   #$7FFF,d3                       ; (she has cut a corner: to the nearest place that is free)
+        bne.s   .walks
+        movem.l d3-d7,-(sp)
+        bsr     nearest
+        movem.l (sp)+,d3-d7
+        bra     .straight
+.walks:
+        move.w  d2,d6                           ; down the slope, up to so many squares on, while the way is free
+        move.w  d2,d7
+        moveq   #19,d5
+.along: bsr     .lower
+        tst.w   d4
+        bmi.s   .chosen
+        move.w  d4,d6
+        bsr     free_way                        ; from D2 to D6: Z set if it is
+        bne.s   .chosen
+        move.w  d6,d7
+        dbf     d5,.along
+.chosen: move.w d7,d2
+.straight: ext.l d2                             ; to the middle of square D2
+        divu.w  #WALK_X,d2
+        move.w  d2,d1
+        swap    d2
+        mulu.w  #10,d2
+        addq.w  #5,d2
+        mulu.w  #10,d1
+        add.w   #FLOOR_Y+5,d1
+        ext.l   d2
+        lsl.l   #8,d2
+        sub.l   june_x,d2
+        ext.l   d1
+        lsl.l   #8,d1
+        sub.l   june_y,d1
+        fmove.l d2,fp0                          ; one step long, a shorter one into the room
+        fmove.l d1,fp1
+        fmove.x fp0,fp2
+        fmul.x  fp0,fp2
+        fmove.x fp1,fp3
+        fmul.x  fp1,fp3
+        fadd.x  fp3,fp2
+        fsqrt.x fp2,fp2
+        fcmp.s  #300.0,fp2
+        fblt    .at_it
+        fmove.s #460.0,fp3
+        fdiv.x  fp2,fp3
+        fmul.x  fp3,fp0
+        fmul.x  fp3,fp1
+        fmul.s  #0.8,fp1
+.at_it: fmove.l fp0,d2
+        fmove.l fp1,d1
+        add.l   d2,june_x
+        add.l   d1,june_y
+        move.w  #1,p_moved
+        move.w  d2,d0                           ; which way she looks
+        bsr     eighth
+        move.w  d0,facing
+        addq.w  #1,steps
+        move.w  steps,d0
+        ext.l   d0
+        divu.w  #28,d0
+        swap    d0
+        tst.w   d0
+        beq.s   .foot
+        cmp.w   #14,d0
+        bne.s   .quiet
+.foot:  moveq   #SFX_STEP,d0
+        bsr     sfx
+.quiet: move.w  june_x+1,d0
+        move.w  june_y+1,d1
+        bsr     square
+        cmp.w   goal,d2
+        bne     .poses
+.there: clr.w   walking
+        clr.w   steps
+        move.w  #1,p_moved
+        bsr     arrived
+        bra     .poses
+; (→ D4 = the square next to D6 that is nearer the goal, or -1)
+.lower: lea     far_off,a0
+        lea     neighbours,a4
+        move.w  (a0,d6.w*2),d3
+        moveq   #-1,d4
+        moveq   #3,d1                           ; (to its sides: those are free, whatever the corners are)
+.look:  move.w  (a4)+,d0
+        add.w   d6,d0
+        cmp.w   #WALK_N,d0
+        bhs.s   .higher
+        cmp.w   (a0,d0.w*2),d3
+        ble.s   .higher
+        move.w  (a0,d0.w*2),d3
+        move.w  d0,d4
+.higher: dbf    d1,.look
+        rts
+        ; standing: she turns to what she shines at
+.stands: clr.w  steps
+        tst.w   facing_held
+        beq.s   .looks
+        subq.w  #1,facing_held
+        bra     .poses
+.looks: fmove.s target,fp0
+        fsub.s  june_fx,fp0
+        fmove.s target+4,fp1
+        fsub.s  june_fy,fp1
+        fmove.l fp0,d0
+        fmove.l fp1,d1
+        move.l  d0,d2                           ; (not when it is at her own feet)
+        muls.w  d2,d2
+        move.l  d1,d3
+        muls.w  d3,d3
+        add.l   d3,d2
+        cmp.l   #30*30,d2
+        blt.s   .poses
+        bsr     eighth
+        cmp.w   facing,d0
+        beq.s   .same
+        cmp.w   turn_to,d0                      ; (when it has been the same a little while)
+        beq.s   .again
+        move.w  d0,turn_to
+        clr.w   turn_time
+        bra.s   .poses
+.again: addq.w  #1,turn_time
+        cmp.w   #7,turn_time
+        blo.s   .poses
+        move.w  d0,facing
+        move.w  #1,p_moved
+.same:  clr.w   turn_time
+.poses: ; her picture: how she holds the torch, or which step it is
+        fmove.l june_x,fp0
+        fmul.s  #0.00390625,fp0
+        fmove.s fp0,june_fx
+        fmove.l june_y,fp0
+        fmul.s  #0.00390625,fp0
+        fmove.s fp0,june_fy
+        moveq   #1,d0
+        tst.w   walking
+        bne.s   .armed
+        fmove.s target+8,fp0                    ; how high it is she shines, by how far
+        fsub.s  #48.0,fp0
+        fmove.s target_far,fp1
+        fadd.s  #20.0,fp1
+        fdiv.x  fp1,fp0
+        move.w  arm,d0
+        fcmp.s  #0.34,fp0                       ; (a little slack, so that it does not flutter)
+        fbgt    .high
+        fcmp.s  #-0.34,fp0
+        fblt    .downs
+        fcmp.s  #0.24,fp0
+        fbgt    .ormore
+        fcmp.s  #-0.24,fp0
+        fblt    .orless
+.level: moveq   #1,d0
+        bra.s   .armed
+.ormore: tst.w  d0
+        beq.s   .level
+        bra.s   .armed
+.orless: cmp.w  #2,d0
+        beq.s   .level
+        bra.s   .armed
+.high:  moveq   #2,d0
+        bra.s   .armed
+.downs: moveq   #0,d0
+.armed: move.w  d0,arm
+        move.w  d0,d1
+        tst.w   walking
+        beq.s   .posed
+        move.w  steps,d1
+        ext.l   d1
+        divu.w  #28,d1
+        swap    d1
+        lsl.w   #1,d1
+        ext.l   d1
+        divu.w  #7,d1
+        addq.w  #POSE_WALK,d1
+.posed: cmp.w   pose,d1
+        beq.s   .asit
+        move.w  d1,pose
+        move.w  #1,p_moved
+.asit:  ; her face: she blinks, and her mouth goes while she speaks
+        moveq   #0,d0
+        tst.w   speech_time
+        beq.s   .silent
+        move.w  clock,d1
+        lsr.w   #2,d1
+        and.w   #15,d1
+        lea     mouth,a0
+        tst.b   (a0,d1.w)
+        beq.s   .silent
+        moveq   #POSE_TALK,d0
+.silent: subq.w #1,blink
+        bgt.s   .awake
+        moveq   #POSE_BLINK,d0
+        cmp.w   #-7,blink
+        bgt.s   .awake
+        bsr     random
+        and.w   #255,d0
+        add.w   #90,d0
+        move.w  d0,blink
+        moveq   #0,d0
+.awake: cmp.w   face,d0
+        beq.s   .done
+        move.w  d0,face
+        move.w  #1,p_moved
+.done:  rts
+
+; Is the way from square D2 to D6 free? Z set if it is. Keeps D2 – D7
+free_way:
+        movem.l d2-d7/a0,-(sp)
+        and.l   #$FFFF,d2
+        divu.w  #WALK_X,d2
+        move.w  d2,d1                           ; row, column
+        swap    d2
+        move.w  d2,d0
+        and.l   #$FFFF,d6
+        divu.w  #WALK_X,d6
+        move.w  d6,d5
+        swap    d6
+        move.w  d6,d4
+        sub.w   d0,d4
+        sub.w   d1,d5
+        move.w  d4,d2
+        bpl.s   .ax
+        neg.w   d2
+.ax:    move.w  d5,d3
+        bpl.s   .ay
+        neg.w   d3
+.ay:    cmp.w   d3,d2
+        bge.s   .most
+        move.w  d3,d2
+.most:  tst.w   d2
+        beq.s   .free
+        lsl.w   #1,d2                           ; (two looks a square)
+        ext.l   d4
+        lsl.l   #8,d4
+        divs.w  d2,d4
+        ext.l   d5
+        lsl.l   #8,d5
+        divs.w  d2,d5
+        lsl.w   #8,d0
+        lsl.w   #8,d1
+        add.w   #128,d0
+        add.w   #128,d1
+        lea     room_walk,a0
+        subq.w  #1,d2
+.step:  add.w   d4,d0
+        add.w   d5,d1
+        move.w  d1,d3
+        lsr.w   #8,d3
+        mulu.w  #WALK_X,d3
+        move.w  d0,d6
+        lsr.w   #8,d6
+        add.w   d6,d3
+        tst.b   (a0,d3.w)
+        beq.s   .shut
+        dbf     d2,.step
+.free:  movem.l (sp)+,d2-d7/a0
+        ori.b   #4,ccr
+        rts
+.shut:  movem.l (sp)+,d2-d7/a0
+        andi.b  #$FB,ccr
+        rts
+
+; D0, D1 = a way along x and into the room → D0 = which eighth: 0 right, 2 away, 4 left, 6 to you. Changes D1 – D3
+eighth: moveq   #0,d3
+        tst.w   d1
+        bpl.s   .up
+        neg.w   d1
+        moveq   #1,d3
+.up:    move.w  d0,d2
+        bpl.s   .right
+        neg.w   d2
+.right: ext.l   d1
+        ext.l   d2
+        move.l  d1,-(sp)
+        lsl.l   #2,d1                           ; (tan 22.5: 0.414 = 53 / 128)
+        add.l   (sp),d1
+        lsr.l   #1,d1                           ; y x 2.5: less than x: along
+        cmp.l   d2,d1
+        blt.s   .side
+        move.l  (sp),d1
+        move.l  d2,-(sp)
+        lsl.l   #2,d2
+        add.l   (sp)+,d2
+        lsr.l   #1,d2
+        cmp.l   d1,d2
+        blt.s   .ahead
+        addq.l  #4,sp                           ; aslant
+        moveq   #1,d1
+        tst.w   d0
+        bpl.s   .turned
+        moveq   #3,d1
+        bra.s   .turned
+.side:  addq.l  #4,sp
+        moveq   #0,d1
+        tst.w   d0
+        bpl.s   .turned
+        moveq   #4,d1
+        bra.s   .turned
+.ahead: addq.l  #4,sp
+        moveq   #2,d1
+.turned: tst.w  d3
+        beq.s   .away
+        neg.w   d1
+        and.w   #7,d1
+.away:  move.w  d1,d0
+        rts
+
+; She turns to where the pointer is
+face_pointer:
+        bsr     pointer_place
+        fmove.s place,fp0
+        fsub.s  june_fx,fp0
+        fmove.s place+4,fp1
+        fsub.s  june_fy,fp1
+        fmove.w fp0,d0
+        fmove.w fp1,d1
+        bsr     eighth
+        move.w  d0,facing
+        move.w  #1,p_moved
+        rts
+
+; --- Where things are -----------------------------------------------------------------------------------
+
+; The camera: at 300, -760, 230, looking in and 0.1768 down; 912 pixels a unit at a distance of one
+; place = where what is under the pointer is, units; place_far = how far from the camera
+pointer_place:
+        move.w  ptr_y,d1
+        move.w  ptr_x,d0
+        move.w  d1,d2
+        mulu.w  #SW,d2
+        ext.l   d0
+        add.l   d0,d2
+        lea     room_far,a0
+        moveq   #0,d3
+        move.b  (a0,d2.l),d3
+        fmove.l d3,fp0                          ; how far: 640 + 1.4 of these
+        fmul.s  #1.4,fp0
+        fadd.s  #640.0,fp0
+        fmove.s fp0,place_far
+        fmove.x fp0,fp3
+        fdiv.s  #912.0,fp3
+        sub.w   #SW/2,d0
+        neg.w   d1
+        add.w   #SH/2,d1
+        fmove.w d0,fp1
+        fmul.x  fp3,fp1                         ; to its right
+        fmove.w d1,fp2
+        fmul.x  fp3,fp2                         ; above its middle
+        fadd.s  #300.0,fp1
+        fmove.s fp1,place
+        fmove.x fp0,fp1
+        fmul.s  #0.984411,fp1
+        fmove.x fp2,fp3
+        fmul.s  #0.175881,fp3
+        fadd.x  fp3,fp1
+        fsub.s  #760.0,fp1
+        fmove.s fp1,place+4
+        fmul.s  #0.984411,fp2
+        fmul.s  #0.175881,fp0
+        fsub.x  fp0,fp2
+        fadd.s  #230.0,fp2
+        fmove.s fp2,place+8
+        rts
+
+; Where the torch is and what it shines at, and how its beam lies there
+aim:    bsr     pointer_place
+        fmove.s place,fp0
+        fmove.s fp0,target
+        fmove.s place+4,fp0
+        fmove.s fp0,target+4
+        fmove.s place+8,fp0
+        fmove.s fp0,target+8
+        fmove.s #300.0,fp0
+        fmove.s #-240.0,fp1
+        fmove.s #90.0,fp2
+        tst.w   title                           ; (nobody holds it there)
+        bne.s   .held
+        ; its glass: by which way she is turned and how she holds it
+        move.w  facing,d0
+        mulu.w  #3,d0
+        add.w   arm,d0
+        lsl.w   #3,d0
+        lea     june_file+PF_LENSES,a0
+        add.w   d0,a0
+        fmove.w (a0)+,fp0
+        fmul.s  #0.0625,fp0
+        fadd.s  june_fx,fp0
+        fmove.w (a0)+,fp1
+        fmul.s  #0.0625,fp1
+        fadd.s  june_fy,fp1
+        fmove.w (a0)+,fp2
+        fmul.s  #0.0625,fp2
+.held:  fmove.s fp0,hand
+        fmove.s fp1,hand+4
+        fmove.s fp2,hand+8
+        ; the way from it to the target, one long
+        fmove.s target,fp3
+        fsub.x  fp0,fp3
+        fmove.s target+4,fp4
+        fsub.x  fp1,fp4
+        fmove.s target+8,fp5
+        fsub.x  fp2,fp5
+        fmove.x fp3,fp0
+        fmul.x  fp3,fp0
+        fmove.x fp4,fp1
+        fmul.x  fp4,fp1
+        fadd.x  fp1,fp0
+        fmove.x fp5,fp1
+        fmul.x  fp5,fp1
+        fadd.x  fp1,fp0
+        fadd.s  #1.0,fp0
+        fsqrt.x fp0,fp0
+        fmove.s fp0,target_far
+        fmove.s #1.0,fp1
+        fdiv.x  fp0,fp1
+        fmul.x  fp1,fp3
+        fmul.x  fp1,fp4
+        fmul.x  fp1,fp5
+        fmove.s fp3,beam_way
+        fmove.s fp4,beam_way+4
+        fmove.s fp5,beam_way+8
+        ; which way what it shines at faces
+        move.w  ptr_y,d0
+        lsr.w   #1,d0
+        mulu.w  #SW/2,d0
+        move.w  ptr_x,d1
+        lsr.w   #1,d1
+        ext.l   d1
+        add.l   d1,d0
+        lea     way0,a0
+        moveq   #0,d1
+        move.b  (a0,d0.l),d1
+        cmp.w   #NO_TORCH,d1
+        bne.s   .faces
+        moveq   #1,d1
+.faces: lea     normals,a0
+        lsl.w   #3,d1
+        add.w   d1,a0
+        fmove.w (a0)+,fp0
+        fmove.w (a0)+,fp1
+        fmove.w (a0)+,fp2
+        fmul.s  #0.00006103515625,fp0
+        fmul.s  #0.00006103515625,fp1
+        fmul.s  #0.00006103515625,fp2
+        fmove.s surface,fp6                     ; (slowly from one to another)
+        bsr     .ease
+        fmove.x fp6,fp0
+        fmove.s fp6,surface
+        fmove.s surface+4,fp6
+        fmove.x fp1,fp7
+        bsr     .ease2
+        fmove.x fp6,fp1
+        fmove.s fp6,surface+4
+        fmove.s surface+8,fp6
+        fmove.x fp2,fp7
+        bsr     .ease2
+        fmove.x fp6,fp2
+        fmove.s fp6,surface+8
+        ; how straight it meets it
+        fmove.x fp0,fp6
+        fmul.x  fp3,fp6
+        fmove.x fp1,fp7
+        fmul.x  fp4,fp7
+        fadd.x  fp7,fp6
+        fmove.x fp2,fp7
+        fmul.x  fp5,fp7
+        fadd.x  fp7,fp6                         ; (less than 0: towards it)
+        ; along the surface, away from her: the beam less what goes into it
+        fmove.x fp0,fp7
+        fmul.x  fp6,fp7
+        fsub.x  fp7,fp3
+        fmove.x fp1,fp7
+        fmul.x  fp6,fp7
+        fsub.x  fp7,fp4
+        fmove.x fp2,fp7
+        fmul.x  fp6,fp7
+        fsub.x  fp7,fp5
+        fmove.x fp3,fp7
+        fmul.x  fp3,fp7
+        fmove.s fp6,meets
+        fmove.x fp4,fp6
+        fmul.x  fp4,fp6
+        fadd.x  fp6,fp7
+        fmove.x fp5,fp6
+        fmul.x  fp5,fp6
+        fadd.x  fp6,fp7
+        fcmp.s  #0.0009,fp7
+        fbgt    .slants
+        fmove.s #1.0,fp3                        ; straight on: any two ways will do
+        fmove.s #0.0,fp4
+        fmove.s #0.0,fp5
+        fmove.s #1.0,fp7
+.slants: fsqrt.x fp7,fp7
+        fdiv.x  fp7,fp3
+        fdiv.x  fp7,fp4
+        fdiv.x  fp7,fp5
+        fmove.s fp3,along
+        fmove.s fp4,along+4
+        fmove.s fp5,along+8
+        ; and across it
+        fmove.x fp1,fp6
+        fmul.x  fp5,fp6
+        fmove.x fp2,fp7
+        fmul.x  fp4,fp7
+        fsub.x  fp7,fp6
+        fmove.s fp6,across
+        fmove.x fp2,fp6
+        fmul.x  fp3,fp6
+        fmove.x fp0,fp7
+        fmul.x  fp5,fp7
+        fsub.x  fp7,fp6
+        fmove.s fp6,across+4
+        fmove.x fp0,fp6
+        fmul.x  fp4,fp6
+        fmove.x fp1,fp7
+        fmul.x  fp3,fp7
+        fsub.x  fp7,fp6
+        fmove.s fp6,across+8
+        ; how wide: pixels; along the surface longer, the more it slants
+        fmove.s target_far,fp0
+        fmul.s  #0.12,fp0
+        fadd.s  #28.0,fp0
+        fcmp.s  #44.0,fp0
+        fbgt    .wide
+        fmove.s #44.0,fp0
+.wide:  fcmp.s  #74.0,fp0
+        fblt    .narrow
+        fmove.s #68.0,fp0
+.narrow: fmul.s #912.0,fp0
+        fdiv.s  place_far,fp0
+        fmove.s fp0,beam_size
+        fmove.s meets,fp1
+        fneg.x  fp1,fp1
+        fcmp.s  #0.55,fp1
+        fbgt    .steep
+        fmove.s #0.55,fp1
+.steep: fmove.x fp0,fp2
+        fdiv.x  fp1,fp2
+        lea     along,a0
+        bsr     .to_screen
+        fmove.x fp3,fp5                         ; along: FP5, FP6 on the screen
+        fmove.x fp4,fp6
+        fmove.x fp0,fp2
+        lea     across,a0
+        bsr     .to_screen                      ; across: FP3, FP4
+        ; the ellipse these two make on the screen, and never thinner than so, for what stands round it is in the beam too:
+        ; A = along^2 + across^2 + THIN^2, in both ways, and B how they go together
+        fmove.x fp5,fp0
+        fmul.x  fp5,fp0
+        fmove.x fp3,fp1
+        fmul.x  fp3,fp1
+        fadd.x  fp1,fp0
+        fadd.s  #1150.0,fp0                     ; FP0 = A across the screen
+        fmul.x  fp6,fp5
+        fmul.x  fp4,fp3
+        fadd.x  fp3,fp5                         ; FP5 = B
+        fmul.x  fp6,fp6
+        fmul.x  fp4,fp4
+        fadd.x  fp4,fp6
+        fadd.s  #1150.0,fp6                     ; FP6 = A down it
+        fsqrt.x fp0,fp1                         ; how far it reaches, for what has to be looked at
+        fmove.x fp1,fp2
+        fmul.s  #1.37,fp2
+        fmove.l fp2,d0
+        move.w  d0,reach_x
+        fsqrt.x fp6,fp2
+        fmul.s  #1.37,fp2
+        fmove.l fp2,d0
+        move.w  d0,reach_y
+        ; and back: from pixels to where in the beam, 28 to its edge, 9.7 numbers: u = x / sqrt A, v = (y - x B / A) / the rest
+        fmove.s #3584.0,fp2
+        fdiv.x  fp1,fp2
+        fmove.l fp2,d0
+        move.w  d0,u_x
+        clr.w   u_y
+        fmove.x fp5,fp3
+        fdiv.x  fp0,fp3                         ; B / A
+        fmul.x  fp3,fp5
+        fsub.x  fp5,fp6
+        fsqrt.x fp6,fp6
+        fmove.s #3584.0,fp2
+        fdiv.x  fp6,fp2
+        fmove.l fp2,d0
+        move.w  d0,v_y
+        fmul.x  fp2,fp3
+        fneg.x  fp3,fp3
+        fmove.l fp3,d0
+        move.w  d0,v_x
+        ; how strong it is on each way to face, by how it meets it: 24 levels x 32 ways, half in shadow and in the open
+        fmove.s target_far,fp0
+        fmul.s  #-0.0011,fp0
+        fadd.s  #1.36,fp0
+        fcmp.s  #0.72,fp0
+        fbgt    .bright
+        fmove.s #0.72,fp0
+.bright: fmul.s #-0.015625,fp0                  ; (/ 16384, x 256)
+        lea     normals,a0
+        lea     facings,a1
+        moveq   #31,d7
+.way:   fmove.w (a0)+,fp1
+        fmul.s  beam_way,fp1
+        fmove.w (a0)+,fp2
+        fmul.s  beam_way+4,fp2
+        fadd.x  fp2,fp1
+        fmove.w (a0)+,fp2
+        fmul.s  beam_way+8,fp2
+        fadd.x  fp2,fp1
+        addq.l  #2,a0
+        fmul.x  fp0,fp1                         ; (0 – 256 and more: straight on)
+        moveq   #0,d0
+        fcmp.s  #6.0,fp1
+        fble    .away
+        fmul.s  #0.62,fp1
+        fadd.s  #112.0,fp1
+        fmove.l fp1,d0
+.away:  move.w  d0,(a1)+
+        dbf     d7,.way
+        lea     torch_on,a3                     ; (in shadow a third of it all the same: it is thrown back by the walls)
+        lea     torch_on+(1024*2),a1
+        lea     torch_on+(2048*2),a2
+        lea     strengths,a4                    ; (level after level: so much more for each way)
+        moveq   #31,d7
+.zero:  clr.w   (a4)+
+        dbf     d7,.zero
+        lea     a_third,a5
+        moveq   #LEVELS-1,d6
+        moveq   #0,d0
+.level: lea     facings,a0
+        lea     strengths,a4
+        moveq   #31,d7
+.each:  move.w  (a4),d1
+        move.w  d1,d2
+        add.w   (a0)+,d1
+        move.w  d1,(a4)+
+        lsr.w   #8,d2
+        cmp.w   #LEVELS-1,d2
+        bls.s   .most
+        moveq   #LEVELS-1,d2
+.most:  move.w  (a5,d2.w*2),(a3)+               ; in shadow, half in it, in the open
+        move.w  a_half-a_third(a5,d2.w*2),(a1)+
+        move.w  a_whole-a_third(a5,d2.w*2),(a2)+
+        dbf     d7,.each
+        dbf     d6,.level
+        ; where across the beam each column of 2 x 2 pixels is, as it is looked up: 0 – 127
+        lea     columns,a0
+        move.w  ptr_x,d1
+        neg.w   d1
+        muls.w  u_x,d1
+        add.l   #(64<<7),d1
+        move.w  u_x,d0
+        ext.l   d0
+        add.l   d0,d0
+        move.w  #(SW/2)-1,d7
+        move.w  #127,d3
+.column: move.l d1,d2
+        asr.l   #7,d2
+        and.w   d3,d2
+        move.w  d2,(a0)+
+        add.l   d0,d1
+        dbf     d7,.column
+        rts
+.ease:  fmove.x fp0,fp7
+.ease2: fsub.x  fp6,fp7
+        fmul.s  #0.22,fp7
+        fadd.x  fp7,fp6
+        rts
+; (a way at A0, FP2 pixels long → FP3, FP4 = it on the screen)
+.to_screen:
+        fmove.s (a0),fp3
+        fmul.x  fp2,fp3
+        fmove.s 4(a0),fp4
+        fmul.s  #-0.175881,fp4
+        fmove.s 8(a0),fp7
+        fmul.s  #-0.984411,fp7
+        fadd.x  fp7,fp4
+        fmul.x  fp2,fp4
+        rts
+
+; --- People drawn ----------------------------------------------------------------------------------------
+
+; Whoever has moved: the room is put back where they were, and then they are drawn, the farther one first
+draw_people:
+        bsr     stirs
+        bsr     place_who
+        tst.w   p_dirty
+        beq.s   .none
+        bsr     clear_who
+        bsr     draw_who
+.none:  rts
+
+; What she shines at throws light back on her: when that is another place now, she is to be drawn anew (not every frame)
+stirs:  move.w  clock,d0
+        sub.w   p_lit_at,d0
+        cmp.w   #6,d0
+        blo.s   .same
+        lea     target,a0
+        lea     p_lit_by,a1
+        fmove.s #0.0,fp0
+        moveq   #2,d0
+.axis:  fmove.s (a0)+,fp1
+        fsub.s  (a1)+,fp1
+        fmul.x  fp1,fp1
+        fadd.x  fp1,fp0
+        dbf     d0,.axis
+        fcmp.s  #150.0,fp0
+        fblt    .same
+        move.w  #1,p_moved
+.same:  rts
+
+; Where somebody is on the screen, which picture it is and how large; p_clip = what has to be drawn anew
+place_who:
+        tst.w   p_moved
+        bne.s   .moved
+        clr.w   p_dirty
+        movem.w p_was,d0-d3
+        movem.w d0-d3,p_clip
+        rts
+.moved: clr.w   p_moved
+        move.w  #1,p_dirty
+        fmove.s june_fy,fp0
+        fadd.s  #760.0,fp0
+        fmove.x fp0,fp1
+        fmul.s  #0.984411,fp1
+        fadd.s  #40.4526,fp1                    ; (230 x sin)
+        fmove.s fp1,june_far
+        fmul.s  #0.175881,fp0
+        fsub.s  #226.4145,fp0                   ; (230 x cos)
+        fmove.s #912.0,fp2
+        fdiv.x  fp1,fp2                         ; pixels a unit there
+        fmul.x  fp2,fp0
+        fneg.x  fp0,fp0
+        fadd.s  #180.0,fp0
+        fmove.l fp0,d0
+        move.w  d0,feet_y
+        fmove.s june_fx,fp0
+        fsub.s  #300.0,fp0
+        fmul.x  fp2,fp0
+        fadd.s  #320.0,fp0
+        fmove.l fp0,d0
+        move.w  d0,feet_x
+        fsub.s  #640.0,fp1
+        fmul.s  #0.7142857,fp1
+        fmove.l fp1,d0
+        move.w  d0,depth
+        move.l  p_file,a5
+        fmove.l (a5),fp0                         ; pixels a pixel of the pictures, 16.16, and the other way
+        fmul.x  fp2,fp0
+        fmove.l fp0,d6
+        move.l  d6,size
+        fmove.s #4294967296.0,fp1
+        fdiv.x  fp0,fp1
+        fmove.l fp1,d0
+        move.l  d0,unsize
+        move.w  pose,d0                         ; which picture
+        bsr     picture
+        move.l  a0,p_piece
+        ; where it goes
+        move.w  PI_LEFT(a0),d0
+        ext.l   d0
+        move.l  d0,d2
+        moveq   #0,d1
+        move.w  PI_WIDE(a0),d1
+        add.l   d1,d2
+        muls.l  d6,d0
+        muls.l  d6,d2
+        swap    d0
+        swap    d2
+        add.w   feet_x,d0
+        add.w   feet_x,d2
+        move.w  PI_TOP(a0),d1
+        ext.l   d1
+        move.l  d1,d3
+        moveq   #0,d4
+        move.w  PI_HIGH(a0),d4
+        add.l   d4,d3
+        muls.l  d6,d1
+        muls.l  d6,d3
+        swap    d1
+        swap    d3
+        add.w   feet_y,d1
+        add.w   feet_y,d3
+        movem.w d0-d3,p_rect
+        ; with the dark place under their feet, inside the screen, in whole fours
+        move.w  feet_x,d4
+        move.w  d4,d5
+        sub.w   #23,d4
+        add.w   #24,d5
+        cmp.w   d4,d0
+        ble.s   .lft
+        move.w  d4,d0
+.lft:   cmp.w   d5,d2
+        bge.s   .rgt
+        move.w  d5,d2
+.rgt:   move.w  feet_y,d5
+        addq.w  #8,d5
+        cmp.w   d5,d3
+        bge.s   .low
+        move.w  d5,d3
+.low:   addq.w  #3,d2
+        addq.w  #1,d3
+        and.w   #$FFFC,d0
+        and.w   #$FFFC,d2
+        and.w   #$FFFE,d1
+        and.w   #$FFFE,d3
+        tst.w   d0
+        bpl.s   .x0
+        moveq   #0,d0
+.x0:    cmp.w   #SW,d2
+        ble.s   .x1
+        move.w  #SW,d2
+.x1:    tst.w   d1
+        bpl.s   .y0
+        moveq   #0,d1
+.y0:    cmp.w   #SH,d3
+        ble.s   .y1
+        move.w  #SH,d3
+.y1:    movem.w p_was,d4-d7
+        movem.w d0-d3,p_was
+        tst.w   d6
+        beq.s   .first
+        cmp.w   d4,d0
+        ble.s   .u0
+        move.w  d4,d0
+.u0:    cmp.w   d5,d1
+        ble.s   .u1
+        move.w  d5,d1
+.u1:    cmp.w   d6,d2
+        bge.s   .u2
+        move.w  d6,d2
+.u2:    cmp.w   d7,d3
+        bge.s   .first
+        move.w  d7,d3
+.first: movem.w d0-d3,p_clip
+        rts
+
+; → A0 = picture D0 of somebody (p_file), as they are turned. Changes D1
+picture:
+        move.w  facing,d1
+        mulu.w  #POSES,d1
+        add.w   d0,d1
+        move.l  p_file,a0
+        lsl.w   #2,d1
+        add.w   #PF_PICTURES,d1
+        move.l  (a0,d1.w),d1
+        add.l   d1,a0
+        rts
+
+; The room again where they were and are to be
+clear_who:
+        movem.w p_clip,d0-d3
+        movem.w d0-d3,clip
+        bsr     put_back
+        bra     new_tiles
+
+; Somebody drawn
+draw_who:
+        bsr     blob
+        bsr     lighten
+        ; what of them is on the screen: D0, D1 where, D2, D3 how much; D4 – D7 the same in the picture
+        move.l  p_piece,a5
+        movem.w p_rect,d0-d3
+        moveq   #0,d4
+        moveq   #0,d5
+        move.w  PI_WIDE(a5),d6
+        move.w  PI_HIGH(a5),d7
+        tst.w   d0
+        bpl.s   .left
+        neg.w   d0
+        bsr     .off
+        move.w  d0,d4
+        sub.w   d0,d6
+        moveq   #0,d0
+.left:  cmp.w   #SW,d2
+        ble.s   .right
+        move.w  d0,-(sp)
+        move.w  d2,d0
+        sub.w   #SW,d0
+        bsr     .off
+        sub.w   d0,d6
+        move.w  (sp)+,d0
+        move.w  #SW,d2
+.right: tst.w   d1
+        bpl.s   .top
+        move.w  d0,-(sp)
+        move.w  d1,d0
+        neg.w   d0
+        bsr     .off
+        move.w  d0,d5
+        sub.w   d0,d7
+        moveq   #0,d1
+        move.w  (sp)+,d0
+.top:   cmp.w   #SH,d3
+        ble.s   .bottom
+        move.w  d0,-(sp)
+        move.w  d3,d0
+        sub.w   #SH,d0
+        bsr     .off
+        sub.w   d0,d7
+        move.w  (sp)+,d0
+        move.w  #SH,d3
+.bottom: sub.w  d0,d2
+        sub.w   d1,d3
+        cmp.w   #2,d2
+        blt     .gone
+        cmp.w   #2,d3
+        blt     .gone
+        cmp.w   #2,d6
+        blt     .gone
+        cmp.w   #2,d7
+        blt     .gone
+        lea     BLT,a2
+        move.l  p_file,a3
+        ; their colours, …
+        bsr     wait_blitter
+        move.l  p_colours,a0
+        moveq   #0,d5
+        move.w  PI_WIDE(a5),d5
+        add.l   d5,d5
+        move.l  d5,BLT_SRC_STRIDE(a2)
+        moveq   #0,d5
+        move.w  d4,d5
+        add.l   d5,a0
+        add.l   d5,a0
+        move.l  a0,BLT_SRC(a2)
+        move.w  d1,d5
+        mulu.w  #SW,d5
+        ext.l   d0
+        add.l   d0,d5
+        lea     pic,a1
+        add.l   d5,a1
+        add.l   d5,a1
+        move.l  a1,BLT_DST(a2)
+        move.l  #SW*2,BLT_DST_STRIDE(a2)
+        move.w  d2,BLT_W(a2)
+        move.w  d3,BLT_H(a2)
+        move.w  d6,BLT_SRC_W(a2)
+        move.w  d7,BLT_SRC_H(a2)
+        move.w  #BLT_RGB565,BLT_FORMAT(a2)
+        move.w  #BLT_MASK,BLT_FLAGS(a2)
+        move.l  #NOTHING,BLT_MASK_COLOR(a2)
+        move.l  #BLT_COPY,BLT_CMD(a2)
+        ; … the light on them, …
+        bsr     wait_blitter
+        move.l  p_made,a0
+        add.w   d4,a0
+        move.l  a0,BLT_SRC(a2)
+        moveq   #0,d5
+        move.w  PI_WIDE(a5),d5
+        move.l  d5,BLT_SRC_STRIDE(a2)
+        move.w  d1,d5
+        mulu.w  #SW,d5
+        add.l   d0,d5
+        lea     shade,a1
+        add.l   d5,a1
+        move.l  a1,BLT_DST(a2)
+        move.l  #SW,BLT_DST_STRIDE(a2)
+        move.w  #BLT_8BIT,BLT_FORMAT(a2)
+        clr.l   BLT_MASK_COLOR(a2)
+        move.l  #BLT_COPY,BLT_CMD(a2)
+        ; … and that the torch does not light them
+        bsr     wait_blitter
+        move.l  PI_HALVES(a5),a0
+        add.l   a3,a0
+        lsr.w   #1,d4
+        add.w   d4,a0
+        move.l  a0,BLT_SRC(a2)
+        moveq   #0,d5
+        move.w  PI_WIDE(a5),d5
+        lsr.w   #1,d5
+        move.l  d5,BLT_SRC_STRIDE(a2)
+        move.w  d1,d5
+        lsr.w   #1,d5
+        mulu.w  #SW/2,d5
+        lsr.w   #1,d0
+        add.l   d0,d5
+        lea     way,a1
+        add.l   d5,a1
+        move.l  a1,BLT_DST(a2)
+        move.l  #SW/2,BLT_DST_STRIDE(a2)
+        lsr.w   #1,d2
+        lsr.w   #1,d3
+        lsr.w   #1,d6
+        lsr.w   #1,d7
+        move.w  d2,BLT_W(a2)
+        move.w  d3,BLT_H(a2)
+        move.w  d6,BLT_SRC_W(a2)
+        move.w  d7,BLT_SRC_H(a2)
+        move.l  #255,BLT_MASK_COLOR(a2)
+        move.l  #BLT_COPY,BLT_CMD(a2)
+        bsr     wait_blitter
+        bra     nearer
+.gone:  rts
+; (D0 pixels of the screen → pixels of the picture, even)
+.off:   and.l   #$FFFF,d0
+        mulu.l  unsize,d0
+        swap    d0
+        and.w   #$FFFE,d0
+        rts
+
+; What stands nearer than they, over them again: by tiles, only those where something does
+nearer: movem.w p_was,d0-d3
+        lsr.w   #4,d0
+        lsr.w   #4,d1
+        subq.w  #1,d2
+        subq.w  #1,d3
+        lsr.w   #4,d2
+        lsr.w   #4,d3
+        move.w  depth,d6
+        sub.w   #10,d6                          ; (the floor just before their feet is not over them)
+.ty:    move.w  d0,d4
+.tx:    move.w  d1,d5
+        mulu.w  #TILES_X,d5
+        add.w   d4,d5
+        lea     near_tile,a0
+        cmp.b   (a0,d5.l),d6
+        bhi.s   .some
+.next:  addq.w  #1,d4
+        cmp.w   d2,d4
+        bls.s   .tx
+        addq.w  #1,d1
+        cmp.w   d3,d1
+        bls.s   .ty
+        rts
+.some:  movem.l d0-d5,-(sp)
+        move.w  d1,d5                           ; its first pixel
+        mulu.w  #SW*16,d5
+        lsl.w   #4,d4
+        ext.l   d4
+        add.l   d4,d5
+        lea     room_far,a0
+        add.l   d5,a0
+        lea     pic0,a1
+        add.l   d5,a1
+        add.l   d5,a1
+        lea     pic,a2
+        add.l   d5,a2
+        add.l   d5,a2
+        lea     shade0,a3
+        add.l   d5,a3
+        lea     shade,a4
+        add.l   d5,a4
+        lea     15*2(a1),a1                     ; (each row's last)
+        lea     15*2(a2),a2
+        lea     15(a3),a3
+        lea     15(a4),a4
+        moveq   #15,d1
+.row:   moveq   #15,d0
+.px:    cmp.b   (a0)+,d6
+        bhi.s   .put
+.on:    dbf     d0,.px
+        lea     SW-16(a0),a0
+        lea     SW*2(a1),a1
+        lea     SW*2(a2),a2
+        lea     SW(a3),a3
+        lea     SW(a4),a4
+        dbf     d1,.row
+        bra.s   .halves
+.put:   move.w  d0,d2
+        neg.w   d2
+        move.w  (a1,d2.w*2),(a2,d2.w*2)
+        move.b  (a3,d2.w),(a4,d2.w)
+        bra.s   .on
+.halves:
+        lea     room_far,a0                     ; and for each 2 x 2
+        add.l   d5,a0
+        movem.l (sp),d0-d5
+        move.w  d1,d5
+        mulu.w  #SW/2*8,d5
+        lsl.w   #3,d4
+        ext.l   d4
+        add.l   d4,d5
+        lea     way0,a1
+        add.l   d5,a1
+        lea     way,a2
+        add.l   d5,a2
+        moveq   #7,d1
+.hrow:  moveq   #7,d0
+.half:  cmp.b   (a0),d6
+        bls.s   .hnot
+        move.b  (a1),(a2)
+.hnot:  addq.l  #2,a0
+        addq.l  #1,a1
+        addq.l  #1,a2
+        dbf     d0,.half
+        lea     SW*2-16(a0),a0
+        lea     SW/2-8(a1),a1
+        lea     SW/2-8(a2),a2
+        dbf     d1,.hrow
+        movem.l (sp)+,d0-d5
+        bra     .next
+
+; How near what is nearest is in each tile, for the room as it is now
+near_tiles:
+        lea     room_far,a0
+        lea     near_tile,a1
+        moveq   #TILES_Y-1,d5
+.ty:    moveq   #TILES_X-1,d4
+.tx:    move.l  a0,a2
+        moveq   #-1,d2
+        moveq   #7,d1                           ; (every other pixel is enough)
+.row:   moveq   #7,d0
+.px:    move.b  (a2),d3
+        addq.l  #2,a2
+        cmp.b   d2,d3
+        bhs.s   .not
+        move.b  d3,d2
+.not:   dbf     d0,.px
+        lea     SW*2-16(a2),a2
+        dbf     d1,.row
+        move.b  d2,(a1)+
+        lea     16(a0),a0
+        dbf     d4,.tx
+        lea     SW*15(a0),a0
+        dbf     d5,.ty
+        rts
+
+; The light on somebody's picture: when it is another picture, or some frames old. p_colours = its colours, with their face
+; as it is now
+lighten:
+        move.l  p_piece,a5
+        move.w  face,d1
+        move.l  p_made_of,d0
+        cmp.l   a5,d0
+        bne.s   .new
+        cmp.w   p_made_face,d1
+        bne.s   .new
+        move.w  clock,d0
+        sub.w   p_lit_at,d0
+        cmp.w   #5,d0
+        bhs.s   .new
+        rts
+.new:   move.l  a5,p_made_of
+        move.w  d1,p_made_face
+        move.w  clock,p_lit_at
+        move.l  target,p_lit_by
+        move.l  target+4,p_lit_by+4
+        move.l  target+8,p_lit_by+8
+        lea     BLT,a2                          ; nothing …
+        bsr     wait_blitter
+        move.l  p_made,BLT_DST(a2)
+        moveq   #0,d0
+        move.w  PI_WIDE(a5),d0
+        move.l  d0,BLT_DST_STRIDE(a2)
+        move.w  d0,BLT_W(a2)
+        move.w  PI_HIGH(a5),BLT_H(a2)
+        move.w  #BLT_8BIT,BLT_FORMAT(a2)
+        clr.w   BLT_FLAGS(a2)
+        clr.l   BLT_FILL_COLOR(a2)
+        move.l  #BLT_FILL,BLT_CMD(a2)
+        bsr     june_light
+        bsr     wait_blitter
+        move.l  p_file,a3                       ; … and then row by row what there is
+        move.l  PI_WAYS(a5),a0
+        add.l   a3,a0
+        move.l  PI_ROWS(a5),a1
+        add.l   a3,a1
+        move.l  p_made,a2
+        lea     june_shade,a4
+        moveq   #0,d4
+        move.w  PI_WIDE(a5),d4
+        move.w  PI_HIGH(a5),d5
+        subq.w  #1,d5
+        moveq   #0,d2
+.row:   moveq   #0,d0
+        move.w  (a1)+,d0
+        move.w  (a1)+,d1
+        beq.s   .none
+        lea     (a0,d0.l),a3
+        lea     (a2,d0.l),a6
+        move.w  d1,d3
+        lsr.w   #2,d3
+        and.w   #3,d1
+        bra.s   .in4
+.four:  rept    4
+        move.b  (a3)+,d2
+        move.b  (a4,d2.w),(a6)+
+        endr
+.in4:   dbf     d3,.four
+        bra.s   .in1
+.one:   move.b  (a3)+,d2
+        move.b  (a4,d2.w),(a6)+
+.in1:   dbf     d1,.one
+.none:  add.l   d4,a0
+        add.l   d4,a2
+        dbf     d5,.row
+        move.l  PI_COLOURS(a5),d0
+        add.l   p_file,d0
+        move.l  d0,p_colours
+        move.w  face,d0
+        bne.s   .face
+        rts
+        ; blinking, speaking: that part of the face over it
+.face:  bsr     picture
+        move.l  a0,a6                           ; A6: that picture
+        move.l  p_made,d6                       ; its colours, and theirs
+        add.l   #MADE_COLOURS,d6
+        lea     BLT,a2
+        move.l  p_colours,BLT_SRC(a2)
+        move.l  d6,p_colours
+        move.l  d6,BLT_DST(a2)
+        move.l  d4,d0
+        add.l   d0,d0
+        move.l  d0,BLT_SRC_STRIDE(a2)
+        move.l  d0,BLT_DST_STRIDE(a2)
+        move.w  d4,BLT_W(a2)
+        move.w  PI_HIGH(a5),BLT_H(a2)
+        clr.l   BLT_SRC_W(a2)
+        move.w  #BLT_RGB565,BLT_FORMAT(a2)
+        move.l  #BLT_COPY,BLT_CMD(a2)
+        move.w  PI_TOP(a6),d1                   ; where in the other it is
+        sub.w   PI_TOP(a5),d1
+        bpl.s   .under
+        moveq   #0,d1
+.under: mulu.w  d4,d1
+        move.w  PI_LEFT(a6),d2
+        sub.w   PI_LEFT(a5),d2
+        bpl.s   .beside
+        moveq   #0,d2
+.beside: ext.l  d2
+        add.l   d2,d1
+        move.l  p_made,a1
+        add.l   d1,a1                           ; (the light there)
+        add.l   d1,d6
+        add.l   d1,d6
+        bsr     wait_blitter
+        move.l  p_file,a3
+        move.l  PI_COLOURS(a6),d0
+        add.l   a3,d0
+        move.l  d0,BLT_SRC(a2)
+        move.l  d6,BLT_DST(a2)
+        moveq   #0,d0
+        move.w  PI_WIDE(a6),d0
+        move.w  d0,BLT_W(a2)
+        add.l   d0,d0
+        move.l  d0,BLT_SRC_STRIDE(a2)
+        move.w  PI_HIGH(a6),BLT_H(a2)
+        move.w  #BLT_MASK,BLT_FLAGS(a2)
+        move.l  #NOTHING,BLT_MASK_COLOR(a2)
+        move.l  #BLT_COPY,BLT_CMD(a2)
+        move.l  PI_WAYS(a6),a0
+        add.l   a3,a0
+        move.w  PI_HIGH(a6),d5
+        subq.w  #1,d5
+        moveq   #0,d3
+        move.w  PI_WIDE(a6),d3
+        moveq   #0,d2
+        sub.l   d3,d4                           ; (to its next row)
+.frow:  move.w  d3,d0
+        subq.w  #1,d0
+.fpx:   move.b  (a0)+,d2
+        cmp.b   #255,d2
+        beq.s   .fnot
+        move.b  (a4,d2.w),(a1)
+.fnot:  addq.l  #1,a1
+        dbf     d0,.fpx
+        add.l   d4,a1
+        dbf     d5,.frow
+        rts
+
+; A dark place on the floor under her
+blob:   moveq   #-7,d7
+.row:   move.w  feet_y,d0
+        add.w   d7,d0
+        bmi     .next
+        cmp.w   #SH,d0
+        bge     .next
+        move.w  d7,d1
+        bpl.s   .abs
+        neg.w   d1
+.abs:   lea     round,a0
+        moveq   #0,d2
+        move.b  (a0,d1.w),d2
+        move.w  feet_x,d3
+        sub.w   d2,d3
+        bmi     .next
+        add.w   d2,d2
+        move.w  d3,d4
+        add.w   d2,d4
+        cmp.w   #SW,d4
+        bge     .next
+        mulu.w  #SW,d0
+        ext.l   d3
+        add.l   d3,d0
+        lea     shade,a1
+        add.l   d0,a1
+        lea     room_far,a2
+        add.l   d0,a2
+        move.w  depth,d5
+        subq.w  #6,d5
+.px:    moveq   #0,d0
+        move.b  (a2)+,d0
+        cmp.w   d5,d0                           ; (not on what stands before her)
+        blt.s   .not
+        move.b  (a1),d0
+        cmp.b   #AS_IT_IS,d0
+        beq.s   .not
+        sub.b   #LEVELS,d0
+        bcs.s   .not
+        beq.s   .not
+        move.b  d0,(a1)
+.not:   addq.l  #1,a1
+        dbf     d2,.px
+.next:  addq.w  #1,d7
+        cmp.w   #8,d7
+        bne     .row
+        rts
+
+; The room's light on her, for each way to face: a little from everywhere, the lamp's if it is on, the door's blue; and
+; what comes back from what she shines at, in the torch's colour
+june_light:
+        fmove.s #1.25,fp7
+        tst.w   lamp_on
+        beq.s   .dark
+        fmove.s #2.8,fp7
+.dark:  fmove.s fp7,ambient
+        lea     lamp_place,a0
+        lea     from_lamp,a1
+        bsr     .way
+        lea     door_place,a0
+        lea     from_door,a1
+        bsr     .way
+        fmove.s target,fp0                      ; (a way like the other two)
+        fmove.s fp0,shone
+        fmove.s target+4,fp0
+        fsub.s  #12.0,fp0
+        fmove.s fp0,shone+4
+        fmove.s target+8,fp0
+        fmove.s fp0,shone+8
+        lea     shone,a0
+        lea     from_wall,a1
+        bsr     .way
+        lea     normals,a0
+        lea     june_shade,a1
+        moveq   #30,d7
+.each:  fmove.w (a0)+,fp0
+        fmove.w (a0)+,fp1
+        fmove.w (a0)+,fp2
+        addq.l  #2,a0
+        fmul.s  #0.00006103515625,fp0
+        fmul.s  #0.00006103515625,fp1
+        fmul.s  #0.00006103515625,fp2
+        fmove.s ambient,fp7
+        fmove.x fp2,fp3                         ; (more on what faces up)
+        fmul.s  #0.5,fp3
+        fadd.x  fp3,fp7
+        tst.w   lamp_on
+        beq.s   .nolamp
+        lea     from_lamp,a2
+        fmove.s #620.0,fp6
+        bsr     .shines
+.nolamp: lea    from_door,a2
+        fmove.s #190.0,fp6
+        bsr     .shines
+        fmove.l fp7,d0
+        tst.l   d0
+        bpl.s   .some
+        moveq   #0,d0
+.some:  cmp.w   #7,d0
+        ble.s   .most
+        moveq   #7,d0
+.most:  mulu.w  #LEVELS,d0
+        addq.w  #1,d0
+        fmove.s #0.0,fp7                        ; the torch's
+        lea     from_wall,a2
+        fmove.s #980.0,fp6
+        bsr     .shines
+        fmove.l fp7,d1
+        cmp.w   #13,d1
+        ble.s   .faint
+        moveq   #13,d1
+.faint: add.w   d1,d0
+        move.b  d0,(a1)+
+        dbf     d7,.each
+        move.b  #AS_IT_IS,(a1)                  ; (31: the torch's own glass)
+        rts
+; (from her middle to A0 → A1: that way, one long, and 1 / (how far + 40))
+.way:   fmove.s (a0)+,fp0
+        fsub.s  june_fx,fp0
+        fmove.s (a0)+,fp1
+        fsub.s  june_fy,fp1
+        fmove.s (a0)+,fp2
+        fsub.s  #60.0,fp2
+        fmove.x fp0,fp3
+        fmul.x  fp0,fp3
+        fmove.x fp1,fp4
+        fmul.x  fp1,fp4
+        fadd.x  fp4,fp3
+        fmove.x fp2,fp4
+        fmul.x  fp2,fp4
+        fadd.x  fp4,fp3
+        fadd.s  #1.0,fp3
+        fsqrt.x fp3,fp3
+        fdiv.x  fp3,fp0
+        fdiv.x  fp3,fp1
+        fdiv.x  fp3,fp2
+        fmove.s fp0,(a1)+
+        fmove.s fp1,(a1)+
+        fmove.s fp2,(a1)+
+        fadd.s  #40.0,fp3
+        fmove.s #1.0,fp4
+        fdiv.x  fp3,fp4
+        fmove.s fp4,(a1)
+        rts
+; (FP7 more by the light A2, FP6 strong, on what faces FP0, FP1, FP2)
+.shines: fmove.s (a2)+,fp3
+        fmul.x  fp0,fp3
+        fmove.s (a2)+,fp4
+        fmul.x  fp1,fp4
+        fadd.x  fp4,fp3
+        fmove.s (a2)+,fp4
+        fmul.x  fp2,fp4
+        fadd.x  fp4,fp3
+        fadd.s  #0.18,fp3                       ; (a little round the edge)
+        fcmp.s  #0.0,fp3
+        fble    .past
+        fmul.s  (a2),fp3
+        fmul.x  fp6,fp3
+        fadd.x  fp3,fp7
+.past:  rts
+
+; The clip's place put back as the room is without her
+put_back:
+        moveq   #0,d4
+        move.w  clip,d4
+        moveq   #0,d5
+        move.w  clip+2,d5
+        move.w  clip+4,d6
+        sub.w   d4,d6                           ; pixels across, down
+        move.w  clip+6,d7
+        sub.w   d5,d7
+        mulu.w  #SW,d5
+        add.l   d4,d5                           ; (the first)
+        lea     shade0,a0
+        lea     shade,a1
+        move.l  d5,d0
+        move.w  #SW,d1
+        move.w  d6,d2
+        lsr.w   #1,d2
+        move.w  d7,d3
+        bsr     blit
+        move.l  d5,d0
+        add.l   d0,d0
+        move.w  #SW*2,d1
+        move.w  d6,d2
+        lea     pic0,a0
+        lea     pic,a1
+        bsr     blit
+        moveq   #0,d0                           ; the 2 x 2 ones, a byte each
+        move.w  clip+2,d0
+        lsr.w   #1,d0
+        mulu.w  #SW/2,d0
+        lsr.l   #1,d4
+        add.l   d4,d0
+        lsr.w   #2,d2
+        lsr.w   #1,d3
+        move.w  #SW/2,d1
+        lea     way0,a0
+        lea     way,a1
+        bsr     blit
+        bra     wait_blitter
+
+; Words from A0 to A1, D0 bytes in: D1 bytes a row, D2 words across, D3 rows
+blit:   move.l  d4,-(sp)
+        lea     BLT,a2
+.busy:  btst    #0,BLT_CMD+3(a2)
+        bne.s   .busy
+        add.l   d0,a0
+        add.l   d0,a1
+        move.l  a0,BLT_SRC(a2)
+        move.l  a1,BLT_DST(a2)
+        moveq   #0,d4
+        move.w  d1,d4
+        move.l  d4,BLT_SRC_STRIDE(a2)
+        move.l  d4,BLT_DST_STRIDE(a2)
+        move.w  d2,BLT_W(a2)
+        move.w  d3,BLT_H(a2)
+        clr.w   BLT_SRC_W(a2)
+        clr.w   BLT_SRC_H(a2)
+        move.w  #BLT_RGB565,BLT_FORMAT(a2)
+        clr.w   BLT_FLAGS(a2)
+        move.l  #BLT_COPY,BLT_CMD(a2)
+        move.l  (sp)+,d4
+        rts
+wait_blitter:
+        btst    #0,BLT+BLT_CMD+3
+        bne.s   wait_blitter
+        rts
+
+; The clip's tiles are to be shown anew
+new_tiles:
+        movem.w clip,d0-d3
+        subq.w  #1,d2
+        subq.w  #1,d3
+        lsr.w   #4,d0
+        lsr.w   #4,d1
+        lsr.w   #4,d2
+        lsr.w   #4,d3
+.y:     move.w  d1,d4
+        mulu.w  #TILES_X,d4
+        add.w   d0,d4
+        lea     tile_new,a0
+        add.l   d4,a0
+        move.w  d2,d5
+        sub.w   d0,d5
+.acr:   move.b  #1,(a0)+
+        dbf     d5,.acr
+        addq.w  #1,d1
+        cmp.w   d3,d1
+        bls.s   .y
+        rts
+
+; --- The torch's shadows -------------------------------------------------------------------------------------
+
+; Which of the cubes in the beam it reaches. One keeps what was found out about it as long as she holds the torch where it
+; is; when that changes they are to be looked at anew, those in the beam only, and half of them each frame. Each goes from
+; dark to light, or back, in two steps
+RAYS            equ     2700                    ; so much of it a frame (about 48 cycles each)
+shadows:
+        lea     hand,a0                         ; has she moved it?
+        lea     rayed_from,a1
+        fmove.s #0.0,fp0
+        moveq   #2,d0
+.axis:  fmove.s (a0)+,fp1
+        fsub.s  (a1)+,fp1
+        fmul.x  fp1,fp1
+        fadd.x  fp1,fp0
+        dbf     d0,.axis
+        fcmp.s  #4.0,fp0
+        fblt    .still
+        move.l  hand,rayed_from
+        move.l  hand+4,rayed_from+4
+        move.l  hand+8,rayed_from+8
+        addq.b  #1,ray_age
+        bne.s   .aged
+        addq.b  #1,ray_age
+.aged:  fmove.s hand,fp0                        ; where it is among the cubes, 8.8
+        fadd.s  #20.0,fp0
+        fmul.s  #25.6,fp0
+        fmove.l fp0,d0
+        move.w  d0,ray_x
+        fmove.s hand+4,fp0
+        fadd.s  #150.0,fp0
+        fmul.s  #25.6,fp0
+        fmove.l fp0,d0
+        move.w  d0,ray_y
+        fmove.s hand+8,fp0
+        fmul.s  #25.6,fp0
+        fmove.l fp0,d0
+        move.w  d0,ray_z
+.still: move.w  #RAYS,rays_left
+        move.w  ptr_x,d0                        ; the 32 x 32 pixels the beam is in
+        move.w  d0,d2
+        sub.w   reach_x,d0
+        bpl.s   .x0
+        moveq   #0,d0
+.x0:    add.w   reach_x,d2
+        lsr.w   #5,d0
+        lsr.w   #5,d2
+        cmp.w   #BUCKETS_X-1,d2
+        bls.s   .x1
+        moveq   #BUCKETS_X-1,d2
+.x1:    move.w  ptr_y,d1
+        move.w  d1,d3
+        sub.w   reach_y,d1
+        bpl.s   .y0
+        moveq   #0,d1
+.y0:    add.w   reach_y,d3
+        lsr.w   #5,d1
+        lsr.w   #5,d3
+        cmp.w   #BUCKETS_Y-1,d3
+        bls.s   .y1
+        moveq   #BUCKETS_Y-1,d3
+.y1:    lea     cube_state,a3
+        lea     cube_want,a4
+        move.b  clock+1,d7                      ; (this frame, and the last time these had their turn)
+        move.b  d7,d6
+        subq.b  #2,d6
+.by:    move.w  d0,-(sp)
+.bx:    move.w  d0,d4                           ; every other place, the others the next frame
+        add.w   d1,d4
+        add.w   clock,d4
+        btst    #0,d4
+        bne     .nb
+        move.w  d1,d4
+        mulu.w  #BUCKETS_X,d4
+        add.w   d0,d4
+        lea     room_list,a0
+        move.w  2(a0,d4.w*2),d5
+        move.w  (a0,d4.w*2),d4
+        sub.w   d4,d5
+        beq     .nb
+        and.l   #$FFFF,d4
+        lea     LIST_AT(a0),a0
+        lea     (a0,d4.l*2),a0
+        subq.w  #1,d5
+        movem.w d0-d3,-(sp)
+.cube:  moveq   #0,d0
+        move.w  (a0)+,d0
+        lea     cube_age,a1
+        add.l   d0,a1
+        move.b  ray_age,d1
+        cmp.b   (a1),d1
+        beq.s   .known
+        tst.w   rays_left
+        ble.s   .known
+        move.b  d1,(a1)
+        bsr     ray                             ; → D1 = 8 lit, 0 not
+        move.b  d1,(a4,d0.l)
+.known: lea     cube_seen,a1
+        move.b  (a1,d0.l),d1
+        move.b  d7,(a1,d0.l)
+        cmp.b   d7,d1                           ; (in another of these too: done)
+        beq.s   .nc
+        cmp.b   d6,d1
+        beq.s   .steps
+        move.b  (a4,d0.l),(a3,d0.l*2)           ; just come into the beam: as it is
+        bra.s   .nc
+.steps: move.b  (a3,d0.l*2),d1
+        cmp.b   (a4,d0.l),d1
+        beq.s   .nc
+        bhi.s   .darker
+        addq.b  #4,d1
+        bra.s   .set
+.darker: subq.b #4,d1
+.set:   move.b  d1,(a3,d0.l*2)
+.nc:    dbf     d5,.cube
+        movem.w (sp)+,d0-d3
+.nb:    addq.w  #1,d0
+        cmp.w   d2,d0
+        bls     .bx
+        move.w  (sp)+,d0
+        addq.w  #1,d1
+        cmp.w   d3,d1
+        bls     .by
+        rts
+
+; From the torch to cube D0, a cube at a time → D1 = 8 if nothing is between, else 0
+ray:    movem.l d0/d2-d7/a0-a4,-(sp)
+        divu.w  #CUBES_L,d0                     ; its layer, row, column: their middles
+        move.w  d0,d5
+        clr.w   d0
+        swap    d0
+        divu.w  #CUBES_X,d0
+        move.w  d0,d4
+        swap    d0
+        move.w  d0,d3
+        lsl.w   #8,d3
+        lsl.w   #8,d4
+        lsl.w   #8,d5
+        add.w   #128,d3
+        add.w   #128,d4
+        add.w   #128,d5
+        move.w  ray_x,d0
+        move.w  ray_y,d1
+        move.w  ray_z,d2
+        sub.w   d0,d3
+        sub.w   d1,d4
+        sub.w   d2,d5
+        move.w  d3,d6                           ; the longest: so many steps
+        bpl.s   .ax
+        neg.w   d6
+.ax:    move.w  d4,d7
+        bpl.s   .ay
+        neg.w   d7
+.ay:    cmp.w   d6,d7
+        bls.s   .my
+        move.w  d7,d6
+.my:    move.w  d5,d7
+        bpl.s   .az
+        neg.w   d7
+.az:    cmp.w   d6,d7
+        bls.s   .mz
+        move.w  d7,d6
+.mz:    lsr.w   #8,d6
+        cmp.w   #2,d6
+        bls.s   .free
+        ext.l   d3
+        divs.w  d6,d3
+        ext.l   d4
+        divs.w  d6,d4
+        ext.l   d5
+        divs.w  d6,d5
+        sub.w   d6,rays_left
+        subq.w  #8,rays_left
+        add.w   d3,d0                           ; (not the first: her hand)
+        add.w   d4,d1
+        add.w   d5,d2
+        subq.w  #3,d6
+        lea     room_solid,a0
+        lea     layers,a1
+        lea     rows,a3
+        moveq   #0,d7
+.step:  add.w   d3,d0
+        add.w   d4,d1
+        add.w   d5,d2
+        move.w  d2,d7
+        lsr.w   #8,d7
+        move.l  (a1,d7.w*4),a4
+        move.w  d1,d7
+        lsr.w   #8,d7
+        add.w   (a3,d7.w*2),a4
+        move.w  d0,d7
+        lsr.w   #8,d7
+        add.l   d7,a4
+        tst.b   (a4)
+        bne.s   .shut
+        dbf     d6,.step
+.free:  moveq   #8,d1
+        movem.l (sp)+,d0/d2-d7/a0-a4
+        rts
+.shut:  moveq   #0,d1
+        movem.l (sp)+,d0/d2-d7/a0-a4
+        rts
+
+; --- The light layer --------------------------------------------------------------------------------------------
+
+; The tiles the beam is in are worked out anew, every other row of the 2 x 2 pixels each frame; those it has left, or that have changed, are as the room lights them
+light:  lea     lit,a5
+        lea     tile_was,a4
+        moveq   #0,d5
+.ty:    moveq   #0,d4
+.tx:    move.w  d4,d0                           ; is it in the beam? its middle from the pointer
+        lsl.w   #4,d0
+        addq.w  #8,d0
+        sub.w   ptr_x,d0
+        move.w  d0,d2
+        bpl.s   .ax
+        neg.w   d2
+.ax:    sub.w   #8,d2
+        cmp.w   reach_x,d2
+        bgt     .out
+        move.w  d5,d1
+        lsl.w   #4,d1
+        addq.w  #8,d1
+        sub.w   ptr_y,d1
+        move.w  d1,d2
+        bpl.s   .ay
+        neg.w   d2
+.ay:    sub.w   #8,d2
+        cmp.w   reach_y,d2
+        bgt     .out
+        move.w  d0,d2                           ; where in the beam: u, v (9.7)
+        muls.w  u_x,d2
+        move.w  d1,d3
+        muls.w  u_y,d3
+        add.l   d3,d2
+        muls.w  v_x,d0
+        muls.w  v_y,d1
+        add.l   d0,d1                           ; D2 = u, D1 = v
+        move.l  d2,d0
+        asr.l   #7,d0
+        move.l  d1,d3
+        asr.l   #7,d3
+        cmp.l   #60,d0
+        bgt     .out
+        cmp.l   #-60,d0
+        blt     .out
+        cmp.l   #60,d3
+        bgt     .out
+        cmp.l   #-60,d3
+        blt     .out
+        muls.w  d0,d0
+        muls.w  d3,d3
+        add.l   d3,d0
+        cmp.l   #43*43,d0
+        bgt     .out
+        move.b  #1,(a4)
+        clr.b   tile_new-tile_was(a4)
+        movem.l d4-d5/a4-a5,-(sp)
+        move.w  v_x,d0                          ; (its first row of 2 x 2 pixels, from its middle; the table's middle is 64)
+        add.w   v_y,d0
+        muls.w  #7,d0
+        sub.l   d0,d1
+        add.l   #(64<<7),d1
+        move.w  d1,d6
+        move.w  d5,d0                           ; where it is in all of them
+        mulu.w  #SW*16,d0
+        move.w  d4,d3
+        lsl.w   #4,d3
+        ext.l   d3
+        lea     shade,a6
+        add.l   d0,a6
+        add.l   d3,a6
+        lsr.l   #2,d0                           ; 8 rows of 320
+        lsr.l   #1,d3
+        add.l   d3,d0
+        lea     way,a0
+        add.l   d0,a0
+        lea     room_cubes,a2
+        add.l   d0,a2
+        add.l   d0,a2
+        lea     columns,a4
+        add.l   d3,a4
+        add.l   d3,a4
+        move.l  a4,a_column
+        lea     cookie,a1
+        btst    #0,clock+1                      ; this frame the even rows of them, or the odd
+        beq.s   .rows
+        lea     SW/2(a0),a0
+        lea     SW(a2),a2
+        lea     SW*2(a6),a6
+        lea     32(a5),a5
+        add.w   v_y,d6
+        add.w   v_y,d6
+.rows:  move.w  v_x,d3
+        add.w   d3,d3
+        move.w  #$3F80,d7
+        moveq   #3,d5
+        moveq   #0,d1
+.brow:  swap    d5
+        move.w  d6,d5
+        move.l  a_column,a4
+        lea     cube_state,a3
+        rept    8
+        move.w  d5,d0                           ; how near its middle it is
+        and.w   d7,d0
+        add.w   (a4)+,d0
+        add.w   d3,d5
+        move.w  (a1,d0.w*2),d0
+        or.b    (a0)+,d0                        ; how it is faced there
+        move.w  (a2)+,d1                        ; and is it seen?
+        move.w  (a3,d1.l*2),d2
+        add.w   d0,d2
+        add.w   d2,d2                           ; (rmac forgets the * 2 in this mode)
+        move.w  (TORCH_ON,a1,d2.w),d0
+        move.w  d0,d4
+        add.w   SW(a6),d4
+        add.w   (a6)+,d0
+        move.w  d4,16(a5)
+        move.w  d0,(a5)+
+        endr
+        swap    d5
+        add.w   v_y,d6                          ; (two rows of them on)
+        add.w   v_y,d6
+        add.w   v_y,d6
+        add.w   v_y,d6
+        lea     SW-8(a0),a0
+        lea     SW*2-16(a2),a2
+        lea     SW*4-16(a6),a6
+        lea     48(a5),a5
+        dbf     d5,.brow
+        movem.l (sp)+,d4-d5/a4-a5
+        bra.s   .next
+.out:   move.b  (a4),d0
+        or.b    tile_new-tile_was(a4),d0
+        beq.s   .next
+        clr.b   (a4)
+        clr.b   tile_new-tile_was(a4)
+        move.w  d5,d0
+        mulu.w  #SW*16,d0
+        move.w  d4,d1
+        lsl.w   #4,d1
+        ext.l   d1
+        lea     shade,a6
+        add.l   d0,a6
+        add.l   d1,a6
+        move.l  a5,a0
+        moveq   #15,d0
+.copy:  move16  (a6)+,(a0)+
+        lea     SW-16(a6),a6
+        dbf     d0,.copy
+.next:  lea     256(a5),a5
+        addq.l  #1,a4
+        addq.w  #1,d4
+        cmp.w   #TILES_X,d4
+        bne     .tx
+        addq.w  #1,d5
+        cmp.w   #TILES_Y,d5
+        bne     .ty
+        rts
+
+; --- The room ---------------------------------------------------------------------------------------------------------
+
+; Room D0 of `rooms`, read from its file: all it is made of to where the game looks for it
+RO_COLOURS      equ     0                       ; L  each: where in the file
+RO_PIC          equ     4
+RO_LIT          equ     8
+RO_FAR          equ     12                      ; (from here in room_parts' order)
+RO_STANDS       equ     40
+RO_BULBS        equ     44
+RO_PLACES       equ     48
+enter_room:
+        lea     rooms,a0
+        move.l  (a0,d0.w*4),a0
+        lea     room_file,a1
+        move.l  #$00200000,d1
+        rom     ROM_LOAD
+        tst.l   d0
+        bgt.s   .read
+        move.w  #1,quit
+        rts
+.read:  lea     room_file,a4
+        move.l  RO_STANDS(a4),d0
+        add.l   a4,d0
+        move.l  d0,room_stands
+        move.l  RO_BULBS(a4),d0
+        add.l   a4,d0
+        move.l  d0,room_bulbs
+        lea     (a4),a2
+        add.l   (a4),a2                          ; its colours
+        lea     (a4),a0
+        add.l   RO_PIC(a4),a0
+        lea     pic0,a1
+        move.l  #(SW*SH/4)-1,d1
+.four:  rept    4
+        moveq   #0,d0
+        move.b  (a0)+,d0
+        move.w  (a2,d0.w*2),(a1)+
+        endr
+        subq.l  #1,d1
+        bpl.s   .four
+        lea     (a4),a0                         ; the light its lamps give: with the big one off, and on
+        add.l   RO_LIT(a4),a0
+        lea     shade_off,a1
+        lea     shade_on,a2
+        lea     light_numbers,a3
+        move.l  #(SW*SH)-1,d1
+        moveq   #0,d0
+.lit:   move.b  (a0)+,d0
+        move.w  d0,d2
+        and.w   #15,d2
+        move.b  (a3,d2.w),(a2)+
+        lsr.w   #4,d0
+        move.b  (a3,d0.w),(a1)+
+        subq.l  #1,d1
+        bpl.s   .lit
+        lea     RO_FAR(a4),a3                   ; and the rest as it is
+        lea     room_parts,a2
+.part:  move.l  (a2)+,d0
+        beq.s   .parts
+        move.l  d0,a1
+        move.l  (a2)+,d1                        ; (longs)
+        lea     (a4),a0
+        add.l   (a3)+,a0
+.long:  move.l  (a0)+,(a1)+
+        subq.l  #1,d1
+        bne.s   .long
+        bra.s   .part
+.parts: lea     way0,a0
+        lea     way,a1
+        move.w  #(SW/2*SH/2/4)-1,d1
+.way:   move.l  (a0)+,(a1)+
+        dbf     d1,.way
+        lea     tile_was,a0
+        move.w  #TILES_N-1,d1
+.tile:  clr.b   (a0)+
+        dbf     d1,.tile
+        bsr     near_tiles
+        clr.w   coloured
+        move.w  #16,fade
+        move.w  #-1,fading
+        lea     layers,a0                       ; (where each layer of cubes is, each row)
+        lea     room_solid,a1
+        moveq   #31,d1
+.layer: move.l  a1,(a0)+
+        lea     CUBES_L(a1),a1
+        dbf     d1,.layer
+        lea     rows,a0
+        moveq   #0,d0
+        moveq   #63,d1
+.rowat: move.w  d0,(a0)+
+        add.w   #CUBES_X,d0
+        dbf     d1,.rowat
+        lea     cube_age,a0
+        move.w  #(CUBES_N/4)-1,d1
+.none:  clr.l   (a0)+
+        dbf     d1,.none
+        move.b  #1,ray_age
+        move.l  #(326<<8),june_x
+        move.l  #(20<<8),june_y
+        move.w  #6,facing
+        move.w  #1,arm
+        move.w  #120,blink
+        fmove.s #326.0,fp0
+        fmove.s fp0,june_fx
+        fmove.s #20.0,fp0
+        fmove.s fp0,june_fy
+        fmove.s #1.0,fp0
+        fmove.s fp0,target_far
+; The room's light as the lamp is now, and all of it drawn anew
+room_light:
+        lea     shade_off,a0
+        tst.w   lamp_on
+        beq.s   .off
+        lea     shade_on,a0
+.off:   move.l  a0,-(sp)
+        lea     shade0,a1
+        bsr     .all
+        move.l  (sp)+,a0
+        lea     shade,a1
+        bsr     .all
+        lea     pic0,a0
+        lea     pic,a1
+        moveq   #0,d0
+        move.w  #SW*2,d1
+        move.w  #SW,d2
+        move.w  #SH,d3
+        bsr     blit
+        bsr     wait_blitter
+        lea     tile_new,a0
+        move.w  #TILES_N-1,d0
+.tiles: move.b  #1,(a0)+
+        dbf     d0,.tiles
+        move.w  #1,p_moved
+        clr.l   p_made_of
+        clr.w   p_was+4
+        rts
+.all:   moveq   #0,d0
+        move.w  #SW,d1
+        move.w  #SW/2,d2
+        move.w  #SH,d3
+        bra     blit
+
+; --- Colours -----------------------------------------------------------------------------------------------------------
+
+; The darkness's: for each of the room's 8 levels each of the torch's 24
+make_palette:                                   ; (to A0; so much of the room's own light, of 256)
+        lea     room_colours,a2
+        moveq   #7,d4
+.level: moveq   #0,d3
+.torch: movem.l d4,-(sp)
+        lea     torch_colour,a3
+        lea     mixed,a4
+        moveq   #2,d7
+.part:  move.w  (a2)+,d0
+        mulu.w  room_share,d0
+        lsr.l   #8,d0
+        move.w  (a3)+,d1
+        mulu.w  d3,d1
+        divu.w  #LEVELS-1,d1
+        add.w   d1,d0
+        move.w  d0,(a4)+
+        dbf     d7,.part
+        subq.l  #6,a2
+        move.w  mixed,d0                        ; too much of it: all three less, so that it keeps its hue
+        cmp.w   mixed+2,d0
+        bhs.s   .red
+        move.w  mixed+2,d0
+.red:   cmp.w   mixed+4,d0
+        bhs.s   .blue
+        move.w  mixed+4,d0
+.blue:  cmp.w   #255,d0
+        bls.s   .fits
+        lea     mixed,a4
+        moveq   #2,d7
+.less:  move.w  (a4),d1
+        mulu.w  #255,d1
+        divu.w  d0,d1
+        move.w  d1,(a4)+
+        dbf     d7,.less
+.fits:  ; what passes of the picture: between the least of the three and the most; the rest a haze of the light's colour
+        movem.w mixed,d0-d2
+        move.w  d0,d4
+        cmp.w   d1,d4
+        bhs.s   .m1
+        move.w  d1,d4
+.m1:    cmp.w   d2,d4
+        bhs.s   .m2
+        move.w  d2,d4
+.m2:    move.w  d0,d7
+        cmp.w   d1,d7
+        bls.s   .l1
+        move.w  d1,d7
+.l1:    cmp.w   d2,d7
+        bls.s   .l2
+        move.w  d2,d7
+.l2:    mulu.w  #3,d4
+        mulu.w  #5,d7
+        add.w   d7,d4
+        lsr.w   #3,d4
+        move.w  #255,d7
+        sub.w   d4,d7                           ; the darkness's own cover
+        moveq   #0,d5
+        move.b  d7,d5
+        bsr.s   .haze
+        move.w  d1,d0
+        bsr.s   .haze
+        move.w  d2,d0
+        bsr.s   .haze
+        move.l  d5,(a0)+
+        movem.l (sp)+,d4
+        addq.w  #1,d3
+        cmp.w   #LEVELS,d3
+        bne     .torch
+        addq.l  #6,a2
+        dbf     d4,.level
+        rts
+; (part D0 more than D4: in the haze, over its cover D7 → one more byte of D5)
+.haze:  sub.w   d4,d0
+        bpl.s   .has
+        moveq   #0,d0
+.has:   mulu.w  #115,d0
+        tst.w   d7
+        beq.s   .none
+        divu.w  d7,d0
+        cmp.w   #255,d0
+        bls.s   .ok
+        move.w  #255,d0
+        bra.s   .ok
+.none:  moveq   #0,d0
+.ok:    lsl.l   #8,d5
+        move.b  d0,d5
+        rts
+
+; The sprites' colours: the warm glow's, the small lamps', the words'
+fixed_colours:
+        lea     VID+VID_PALETTE,a0
+        move.w  #255,d0
+.none:  clr.l   (a0)+
+        dbf     d0,.none
+        lea     VID+VID_PALETTE+(C_GLOW*4),a0
+        moveq   #0,d0
+.glow:  move.w  d0,d1
+        mulu.w  #9,d1
+        swap    d1
+        lsl.l   #8,d1
+        or.l    #$00FFE6B4,d1
+        move.l  d1,(a0)+
+        addq.w  #1,d0
+        cmp.w   #16,d0
+        bne.s   .glow
+        lea     bulb_colours,a1
+        moveq   #4,d2
+.bulb:  move.l  (a1)+,d3
+        moveq   #1,d0
+.step:  move.w  d0,d1
+        mulu.w  #30,d1
+        swap    d1
+        lsl.l   #8,d1
+        or.l    d3,d1
+        move.l  d1,(a0)+
+        addq.w  #1,d0
+        cmp.w   #8,d0
+        bne.s   .step
+        dbf     d2,.bulb
+        lea     VID+VID_PALETTE+(C_DUST*4),a0
+        move.l  #$B0FFF4D8,(a0)+
+        move.l  #$E8080610,(a0)+                ; the words' edge
+        move.l  #$FFFFD860,(a0)+                ; June's
+        move.l  #$FFE6E0D2,(a0)+                ; names
+        move.l  #$D0F0ECE0,(a0)+                ; the pointer
+        move.l  #$FFFFD860,(a0)+
+        rts
+
+; Each frame: the darkness's colours, all the darker as the room comes and goes
+colours:
+        move.w  fading,d0
+        beq.s   .full
+        move.w  clock,d1
+        and.w   #1,d1
+        bne.s   .same
+        add.w   d0,fade
+        move.w  fade,d2
+        beq.s   .there
+        cmp.w   #16,d2
+        blt.s   .dark
+        move.w  #16,fade
+        moveq   #16,d2
+        bra.s   .dark
+.there: clr.w   fading
+        bra.s   .dark
+.same:  rts
+.full:  tst.w   coloured
+        bne.s   .same
+        move.w  #1,coloured
+        moveq   #0,d2
+.dark:  lea     palette,a0
+        tst.w   title
+        beq.s   .room
+        lea     palette_title,a0
+.room:  lea     VID+VID_PALETTE+4,a1
+        moveq   #16,d3
+        sub.w   d2,d3
+        move.w  #(LEVELS*8)-1,d7
+.one:   move.b  (a0)+,d0                        ; its cover: up to all
+        and.w   #255,d0
+        move.w  #255,d1
+        sub.w   d0,d1
+        mulu.w  d2,d1
+        lsr.w   #4,d1
+        add.w   d1,d0
+        moveq   #2,d6
+.part:  lsl.l   #8,d0
+        moveq   #0,d1
+        move.b  (a0)+,d1
+        mulu.w  d3,d1
+        lsr.w   #4,d1
+        move.b  d1,d0
+        dbf     d6,.part
+        move.l  d0,(a1)+
+        dbf     d7,.one
+        move.w  d2,d0                           ; and what shines by itself
+        lsl.w   #4,d0
+        cmp.w   #255,d0
+        bls.s   .shines
+        move.w  #255,d0
+.shines: ror.l  #8,d0
+        and.l   #$FF000000,d0
+        move.l  d0,VID+VID_PALETTE+(AS_IT_IS*4)
+        rts
+
+; --- Sprites: the beam in the air, dust in it, the small lamps, the pointer ------------------------------------------------
+
+; The small lamps' soft lights: 16 x 16, for each of the five colours
+make_bulbs:
+        lea     bulb_images,a0
+        moveq   #0,d5
+.colour: moveq  #-8,d1
+.row:   moveq   #-8,d0
+.px:    move.w  d0,d2                           ; how far from the middle, doubled and one
+        add.w   d2,d2
+        addq.w  #1,d2
+        muls.w  d2,d2
+        move.w  d1,d3
+        add.w   d3,d3
+        addq.w  #1,d3
+        muls.w  d3,d3
+        add.w   d3,d2
+        moveq   #0,d4
+        cmp.w   #220,d2
+        bge.s   .set
+        move.w  #220,d4
+        sub.w   d2,d4
+        mulu.w  d4,d4
+        divu.w  #7000,d4                        ; 0 – 6
+        cmp.w   #6,d4
+        bls.s   .fits
+        moveq   #6,d4
+.fits:  add.w   #C_BULB,d4
+        add.w   d5,d4
+.set:   move.b  d4,(a0)+
+        addq.w  #1,d0
+        cmp.w   #8,d0
+        bne.s   .px
+        addq.w  #1,d1
+        cmp.w   #8,d1
+        bne.s   .row
+        addq.w  #7,d5
+        cmp.w   #35,d5
+        bne.s   .colour
+        rts
+
+sprites:
+        lea     VID+VID_SPRITE,a0
+        tst.w   fade
+        beq.s   .on
+        move.w  #SPR_WORDS-1,d0
+.off:   clr.w   SPR_CTRL(a0)
+        lea     VID_SPRITE_SIZE(a0),a0
+        dbf     d0,.off
+        bra     pointer
+.on:    ; where the torch's glass is on the screen
+        fmove.s hand+4,fp0
+        fadd.s  #760.0,fp0
+        fmove.s hand+8,fp1
+        fsub.s  #230.0,fp1
+        fmove.x fp0,fp2
+        fmul.s  #0.984411,fp2
+        fmove.x fp1,fp3
+        fmul.s  #0.175881,fp3
+        fsub.x  fp3,fp2                         ; how far
+        fmul.s  #0.175881,fp0
+        fmul.s  #0.984411,fp1
+        fadd.x  fp1,fp0                         ; up
+        fmove.s #912.0,fp3
+        fdiv.x  fp2,fp3
+        fmul.x  fp3,fp0
+        fneg.x  fp0,fp0
+        fadd.s  #180.0,fp0
+        fmove.s hand,fp1
+        fsub.s  #300.0,fp1
+        fmul.x  fp3,fp1
+        fadd.s  #320.0,fp1
+        fmove.s fp1,glass_x
+        fmove.s fp0,glass_y
+        ; the beam: from there to the pointer, as long and as wide as that
+        fmove.w ptr_x,fp2
+        fsub.x  fp1,fp2
+        fmove.w ptr_y,fp3
+        fsub.x  fp0,fp3
+        fmove.x fp2,fp4
+        fmul.x  fp2,fp4
+        fmove.x fp3,fp5
+        fmul.x  fp3,fp5
+        fadd.x  fp5,fp4
+        fsqrt.x fp4,fp4
+        fadd.s  #1.0,fp4
+        fmove.s fp4,beam_long
+        fmove.x fp2,fp5                         ; its middle
+        fmul.s  #0.5,fp5
+        fadd.x  fp1,fp5
+        fsub.s  #32.0,fp5
+        fmul.s  #65536.0,fp5
+        fmove.l fp5,d0
+        move.l  d0,SPR_X(a0)
+        fmove.x fp3,fp5
+        fmul.s  #0.5,fp5
+        fadd.x  fp0,fp5
+        fsub.s  #32.0,fp5
+        fmul.s  #65536.0,fp5
+        fmove.l fp5,d0
+        move.l  d0,SPR_Y(a0)
+        fmove.x fp4,fp5
+        fmul.s  #1024.0,fp5
+        fmove.l fp5,d0
+        move.l  d0,SPR_SCALEX(a0)
+        fmove.s beam_size,fp5
+        fmul.s  #2300.0,fp5
+        fmove.l fp5,d0
+        move.l  d0,SPR_SCALEY(a0)
+        fmove.x fp2,fp0                         ; its angle: by how far right, and down
+        fmove.x fp3,fp1
+        bsr     angle
+        move.w  d0,SPR_ANGLE(a0)
+        move.l  #beam,SPR_IMAGE(a0)
+        move.w  #64,SPR_W(a0)
+        move.w  #64,SPR_H(a0)
+        move.w  #96,d0
+        tst.w   lamp_on
+        beq.s   .thin
+        move.w  #150,d0
+.thin:  move.w  d0,SPR_ALPHA(a0)
+        move.w  #SPR_ON|(3<<SPR_PRIO),SPR_CTRL(a0)
+        lea     VID_SPRITE_SIZE(a0),a0
+        bsr     halo
+        bra     sprites_on
+; What comes back from where the torch shines: a wide soft light. A0 = its sprite → the next
+halo:   move.w  ptr_x,d0
+        sub.w   #32,d0
+        swap    d0
+        clr.w   d0
+        move.l  d0,SPR_X(a0)
+        move.w  ptr_y,d0
+        sub.w   #32,d0
+        swap    d0
+        clr.w   d0
+        move.l  d0,SPR_Y(a0)
+        move.l  #glow,SPR_IMAGE(a0)
+        move.w  #64,SPR_W(a0)
+        move.w  #64,SPR_H(a0)
+        move.l  #$70000,SPR_SCALEX(a0)
+        move.l  #$58000,SPR_SCALEY(a0)
+        move.w  #196,SPR_ALPHA(a0)
+        move.w  #SPR_ON|(3<<SPR_PRIO),SPR_CTRL(a0)
+        lea     VID_SPRITE_SIZE(a0),a0
+        rts
+sprites_on:
+        ; the lamp, the door's pane
+        clr.w   SPR_CTRL(a0)
+        tst.w   lamp_on
+        beq.s   .nolamp
+        move.l  #((462-32)<<16),SPR_X(a0)
+        move.l  #((158-32)<<16),SPR_Y(a0)
+        move.l  #glow,SPR_IMAGE(a0)
+        move.w  #64,SPR_W(a0)
+        move.w  #64,SPR_H(a0)
+        move.l  #$28000,SPR_SCALEX(a0)
+        move.l  #$20000,SPR_SCALEY(a0)
+        move.w  #96,SPR_ALPHA(a0)
+        move.w  #SPR_ON|(3<<SPR_PRIO),SPR_CTRL(a0)
+.nolamp: lea    VID_SPRITE_SIZE(a0),a0
+        move.l  #((549-8)<<16),SPR_X(a0)
+        move.l  #((93-8)<<16),SPR_Y(a0)
+        move.l  #bulb_images+(3*256),SPR_IMAGE(a0)
+        move.w  #16,SPR_W(a0)
+        move.w  #16,SPR_H(a0)
+        move.l  #$48000,SPR_SCALEX(a0)
+        move.l  #$48000,SPR_SCALEY(a0)
+        move.w  #170,SPR_ALPHA(a0)
+        move.w  #SPR_ON|(3<<SPR_PRIO),SPR_CTRL(a0)
+        lea     VID_SPRITE_SIZE(a0),a0
+        ; the small lamps: each comes and goes a little
+        move.l  room_bulbs,a1
+        moveq   #0,d7
+.bulb:  move.w  (a1)+,d0
+        bmi.s   .bulbs
+        subq.w  #8,d0
+        swap    d0
+        clr.w   d0
+        move.l  d0,SPR_X(a0)
+        move.w  (a1)+,d0
+        subq.w  #8,d0
+        swap    d0
+        clr.w   d0
+        move.l  d0,SPR_Y(a0)
+        move.w  (a1)+,d0
+        lsl.w   #8,d0
+        ext.l   d0
+        add.l   #bulb_images,d0
+        move.l  d0,SPR_IMAGE(a0)
+        move.w  #16,SPR_W(a0)
+        move.w  #16,SPR_H(a0)
+        move.l  #$14000,SPR_SCALEX(a0)
+        move.l  #$14000,SPR_SCALEY(a0)
+        move.w  d7,d0
+        mulu.w  #23,d0
+        move.w  clock,d1
+        lsr.w   #2,d1
+        add.w   d1,d0
+        and.w   #63,d0
+        lea     sines,a2
+        move.b  (a2,d0.w),d0
+        ext.w   d0
+        asr.w   #2,d0
+        add.w   #96,d0
+        move.w  d0,SPR_ALPHA(a0)
+        move.w  #SPR_ON|(3<<SPR_PRIO),SPR_CTRL(a0)
+        lea     VID_SPRITE_SIZE(a0),a0
+        addq.w  #1,d7
+        bra.s   .bulb
+.bulbs: ; dust, that is seen only in the beam
+        lea     VID+VID_SPRITE+(SPR_DUST*VID_SPRITE_SIZE),a0
+        lea     motes,a1
+        moveq   #DUST-1,d7
+.mote:  tst.w   8(a1)                           ; a new one somewhere along it, for a while
+        bgt     .floats
+        bsr     random
+        move.l  d0,d3
+        and.w   #127,d0
+        add.w   #60,d0
+        move.w  d0,8(a1)
+        lsr.l   #8,d3
+        moveq   #0,d0
+        move.b  d3,d0                           ; how far along: 0 – 255
+        fmove.w d0,fp4
+        fmul.s  #0.0037,fp4
+        fmove.x fp4,fp0
+        fmul.x  fp2,fp0
+        fadd.s  glass_x,fp0
+        fmove.x fp4,fp1
+        fmul.x  fp3,fp1
+        fadd.s  glass_y,fp1
+        lsr.l   #8,d3
+        moveq   #0,d0
+        move.b  d3,d0
+        sub.w   #128,d0
+        fmove.w d0,fp5
+        fmul.x  fp4,fp5
+        fmul.s  #0.30,fp5
+        fadd.x  fp5,fp1
+        fmove.l fp0,d0
+        move.w  d0,(a1)
+        clr.w   2(a1)
+        fmove.l fp1,d0
+        move.w  d0,4(a1)
+        clr.w   6(a1)
+        move.b  d3,d0
+        ext.w   d0
+        muls.w  #60,d0
+        move.l  d0,10(a1)
+.floats: subq.w #1,8(a1)
+        move.l  10(a1),d0
+        add.l   d0,(a1)
+        sub.l   #$0A00,4(a1)
+        move.l  (a1),SPR_X(a0)
+        move.l  4(a1),SPR_Y(a0)
+        move.l  #mote,SPR_IMAGE(a0)
+        move.w  #1,SPR_W(a0)
+        move.w  #1,SPR_H(a0)
+        ; how near the beam's middle it is now: across it, against how wide it is there
+        fmove.w (a1),fp0
+        fsub.s  glass_x,fp0
+        fmove.w 4(a1),fp1
+        fsub.s  glass_y,fp1
+        fmove.x fp0,fp4                         ; along
+        fmul.x  fp2,fp4
+        fmove.x fp1,fp5
+        fmul.x  fp3,fp5
+        fadd.x  fp5,fp4
+        fdiv.s  beam_long,fp4
+        fmul.x  fp3,fp0                         ; across
+        fmul.x  fp2,fp1
+        fsub.x  fp1,fp0
+        fdiv.s  beam_long,fp0
+        fabs.x  fp0,fp0
+        fmul.s  #0.26,fp4
+        fadd.s  #3.0,fp4
+        fsub.x  fp0,fp4
+        fmul.s  #14.0,fp4
+        fmove.l fp4,d0
+        clr.w   SPR_CTRL(a0)
+        tst.l   d0
+        ble.s   .unseen
+        cmp.l   #150,d0
+        ble.s   .faint
+        move.l  #150,d0
+.faint: move.w  8(a1),d1                        ; (and it comes and goes)
+        cmp.w   #30,d1
+        bhs.s   .old
+        mulu.w  d1,d0
+        divu.w  #30,d0
+.old:   move.w  #255,d1
+        sub.w   d0,d1
+        move.w  d1,SPR_ALPHA(a0)
+        move.w  #SPR_ON|(3<<SPR_PRIO),SPR_CTRL(a0)
+.unseen: lea    16(a1),a1
+        lea     VID_SPRITE_SIZE(a0),a0
+        dbf     d7,.mote
+        bsr     speech
+; The pointer: a small ring, yellow round what can be pointed at
+pointer:
+        lea     VID+VID_SPRITE+(SPR_POINTER*VID_SPRITE_SIZE),a0
+        move.w  ptr_x,d0
+        subq.w  #5,d0
+        swap    d0
+        clr.w   d0
+        move.l  d0,SPR_X(a0)
+        move.w  ptr_y,d0
+        subq.w  #5,d0
+        swap    d0
+        clr.w   d0
+        move.l  d0,SPR_Y(a0)
+        lea     ring1,a1
+        tst.w   pointed
+        beq.s   .plain
+        lea     ring2,a1
+.plain: move.l  a1,SPR_IMAGE(a0)
+        move.w  #11,SPR_W(a0)
+        move.w  #11,SPR_H(a0)
+        clr.w   SPR_ALPHA(a0)
+        move.w  #SPR_ON|(3<<SPR_PRIO),SPR_CTRL(a0)
+        rts
+
+; FP0 right, FP1 down → D0 = the angle, clockwise, 65536 a turn. Changes FP6, FP7
+angle:  fmove.s fp0,save_fp
+        fmove.s fp1,save_fp+4
+        fabs.x  fp0,fp6
+        fabs.x  fp1,fp7
+        fadd.s  #0.001,fp6
+        fcmp.x  fp7,fp6
+        fblt    .steep
+        fdiv.x  fp0,fp1                         ; (within an eighth of level)
+        fatan.x fp1,fp1
+        fmul.s  #10430.378,fp1
+        fmove.l fp1,d0
+        fmove.s save_fp,fp0
+        fmove.s save_fp+4,fp1
+        ftst.x  fp0
+        fbge    .done
+        add.w   #$8000,d0
+.done:  rts
+.steep: fdiv.x  fp1,fp0
+        fatan.x fp0,fp0
+        fmul.s  #-10430.378,fp0
+        fmove.l fp0,d0
+        add.w   #$4000,d0
+        fmove.s save_fp,fp0
+        fmove.s save_fp+4,fp1
+        ftst.x  fp1
+        fbge    .done
+        add.w   #$8000,d0
+        rts
+
+; → D0 = a random number (D1, D2 changed)
+random: move.l  seed,d0
+        move.l  d0,d1
+        moveq   #13,d2
+        lsl.l   d2,d1
+        eor.l   d1,d0
+        move.l  d0,d1
+        moveq   #17,d2
+        lsr.l   d2,d1
+        eor.l   d1,d0
+        move.l  d0,d1
+        lsl.l   #5,d1
+        eor.l   d1,d0
+        move.l  d0,seed
+        rts
+
+; --- Words ------------------------------------------------------------------------------------------------------------------
+
+; June says the next of thing D7's lines of the kind A2; D6 = which count of them (0 look, 1 use, 2 the rest)
+say_thing:
+        bsr     thing_at
+        lea     TH_NAME(a1),a1
+        move.w  d7,d0
+        mulu.w  #3,d0
+        add.w   d6,d0
+        lea     said,a0
+        add.w   d0,a0
+        moveq   #0,d0
+        move.b  (a0),d0
+        addq.b  #1,(a0)
+; … or line D0 (round and round) of the kind A2 under [A1]
+say_line:
+        bsr     find_line                       ; → A0 = the words, or 0
+        move.l  a0,d0
+        beq.s   .none
+        bra     say
+.none:  rts
+
+; Line D0 of the kind A2 under [A1] of the script → A0 = its words (to the end of the line), or 0
+find_line:
+        movem.l d1-d5/a3-a4,-(sp)
+        lea     script,a0
+.section: bsr   .at_line                        ; the section
+        tst.b   (a0)
+        beq     .no
+        cmp.b   #'[',(a0)
+        bne.s   .skip
+        lea     1(a0),a3
+        move.l  a1,a4
+.name:  move.b  (a4)+,d1
+        beq.s   .named
+        cmp.b   (a3)+,d1
+        beq.s   .name
+        bra.s   .skip
+.named: cmp.b   #']',(a3)
+        beq.s   .found
+.skip:  bsr     .to_end
+        bra.s   .section
+.found: bsr     .to_end
+        move.l  a0,a3                           ; how many there are of that kind
+        moveq   #0,d2
+        moveq   #-1,d3
+        bsr     .count
+        tst.w   d2
+        beq     .no
+        and.l   #$FFFF,d0
+        divu.w  d2,d0
+        swap    d0
+        move.w  d0,d3                           ; and that one
+        move.l  a3,a0
+        moveq   #0,d2
+        bsr     .count
+        move.l  a4,a0
+        bra     .out
+.no:    sub.l   a0,a0
+.out:   movem.l (sp)+,d1-d5/a3-a4
+        rts
+; (through the lines from A0 to the next section: D2 counts those of the kind; stops at number D3 with A4 = its words)
+.count: bsr     .at_line
+        move.b  (a0),d1
+        beq.s   .counted
+        cmp.b   #'[',d1
+        beq.s   .counted
+        move.l  a0,a4
+        move.l  a2,-(sp)
+.kind:  move.b  (a2)+,d1
+        beq.s   .is
+        cmp.b   (a4)+,d1
+        beq.s   .kind
+        move.l  (sp)+,a2
+        bra.s   .other
+.is:    move.l  (sp)+,a2
+        bsr     .spaces
+        cmp.b   #'=',(a4)
+        bne.s   .other
+        addq.l  #1,a4
+        bsr     .spaces
+        cmp.w   d3,d2
+        beq.s   .counted
+        addq.w  #1,d2
+.other: bsr     .to_end
+        bra.s   .count
+.counted: rts
+.spaces: cmp.b  #' ',(a4)
+        beq.s   .space
+        cmp.b   #9,(a4)
+        bne.s   .word
+.space: addq.l  #1,a4
+        bra.s   .spaces
+.word:  rts
+.at_line: cmp.b #' ',(a0)                       ; past what is empty, and the comments
+        beq.s   .blank
+        cmp.b   #9,(a0)
+        beq.s   .blank
+        cmp.b   #10,(a0)
+        beq.s   .blank
+        cmp.b   #13,(a0)
+        beq.s   .blank
+        cmp.b   #'#',(a0)
+        bne.s   .word
+        bsr.s   .to_end
+        bra.s   .at_line
+.blank: addq.l  #1,a0
+        bra.s   .at_line
+.to_end: move.b (a0),d1
+        beq.s   .ended
+        addq.l  #1,a0
+        cmp.b   #10,d1
+        bne.s   .to_end
+.ended: rts
+
+; June says the words at A0, to the end of their line: in rows over her head, for as long as it takes to read them
+ROW_MOST        equ     36                      ; letters in a row
+say:    movem.l d0-d7/a0-a5,-(sp)
+        lea     speech_rows,a1                  ; into rows: each ends at a space
+        moveq   #0,d5                           ; how many rows
+        moveq   #0,d6                           ; how many letters
+.row:   cmp.b   #' ',(a0)
+        bne.s   .begins
+        addq.l  #1,a0
+        bra.s   .row
+.begins: move.b (a0),d0
+        beq.s   .all
+        cmp.b   #10,d0
+        beq.s   .all
+        cmp.b   #13,d0
+        beq.s   .all
+        move.l  a1,a2                           ; A2: the row's place, A3: its last space there, A4: and in the words
+        sub.l   a3,a3
+        moveq   #0,d4
+.letter: move.b (a0),d0
+        beq.s   .ends
+        cmp.b   #10,d0
+        beq.s   .ends
+        cmp.b   #13,d0
+        beq.s   .ends
+        cmp.b   #' ',d0
+        bne.s   .in
+        move.l  a2,a3
+        move.l  a0,a4
+.in:    move.b  d0,(a2)+
+        addq.l  #1,a0
+        and.b   #$C0,d0                         ; (the rest of a letter from outside ASCII is none more)
+        cmp.b   #$80,d0
+        beq.s   .letter
+        addq.w  #1,d4
+        cmp.w   #ROW_MOST,d4
+        bls.s   .letter
+        move.l  a3,d0                           ; too long: back to its last space
+        beq.s   .ends
+        move.l  a3,a2
+        move.l  a4,a0
+.ends:  clr.b   (a2)
+        add.w   d4,d6
+        lea     ROW_BYTES(a1),a1
+        addq.w  #1,d5
+        cmp.w   #ROWS_MOST,d5
+        blo.s   .row
+.all:   move.w  d5,speech_n
+        move.w  d6,d0                           ; four frames a letter and a little more
+        lsl.w   #2,d0
+        add.w   #70,d0
+        move.w  d0,speech_time
+        clr.w   speech_age
+        ; each row as sprites
+        move.l  #VID+VID_SPRITE+(SPR_WORDS*VID_SPRITE_SIZE),word_next
+        move.l  #word_images,word_image
+        lea     speech_rows,a4
+        lea     speech_wide,a5
+        moveq   #0,d7
+.draw:  cmp.w   speech_n,d7
+        bhs.s   .drawn
+        move.l  a4,a0
+        move.w  #C_JUNE,d3
+        move.w  d7,d4                           ; (which row it is, for those who place it)
+        bsr     words
+        move.w  d0,(a5)+
+        lea     ROW_BYTES(a4),a4
+        addq.w  #1,d7
+        bra.s   .draw
+.drawn: move.l  word_next,a0
+.rest:  cmp.l   #VID+VID_SPRITE+(SPR_LABEL*VID_SPRITE_SIZE),a0
+        bhs.s   .done
+        clr.w   SPR_CTRL(a0)
+        lea     VID_SPRITE_SIZE(a0),a0
+        bra.s   .rest
+.done:  move.w  #1,p_moved
+        movem.l (sp)+,d0-d7/a0-a5
+        rts
+
+hush:   clr.w   speech_time
+        lea     VID+VID_SPRITE+(SPR_WORDS*VID_SPRITE_SIZE),a0
+        moveq   #WORDS_N-1,d0
+.off:   clr.w   SPR_CTRL(a0)
+        lea     VID_SPRITE_SIZE(a0),a0
+        dbf     d0,.off
+        rts
+
+; Each frame: her words where she is, till they are over
+speech: tst.w   speech_time
+        beq     .done
+        addq.w  #1,speech_age
+        subq.w  #1,speech_time
+        beq     hush
+        fmove.s june_far,fp0                    ; over her head
+        fmove.s #912.0,fp1
+        fdiv.x  fp0,fp1
+        fmul.s  #101.0,fp1
+        fmove.l fp1,d0
+        move.w  feet_y,d5
+        sub.w   d0,d5
+        move.w  speech_n,d0
+        mulu.w  #ROW_HIGH,d0
+        sub.w   d0,d5
+        cmp.w   #4,d5
+        bge.s   .fits
+        moveq   #4,d5
+.fits:  lea     VID+VID_SPRITE+(SPR_WORDS*VID_SPRITE_SIZE),a0
+        lea     speech_wide,a1
+        moveq   #0,d7
+.row:   cmp.w   speech_n,d7
+        bhs.s   .done
+        move.w  (a1)+,d2                        ; its middle over her, but all of it on the screen
+        move.w  feet_x,d0
+        move.w  d2,d1
+        lsr.w   #1,d1
+        sub.w   d1,d0
+        cmp.w   #8,d0
+        bge.s   .left
+        moveq   #8,d0
+.left:  move.w  d0,d1
+        add.w   d2,d1
+        cmp.w   #SW-8,d1
+        ble.s   .place
+        move.w  #SW-8,d0
+        sub.w   d2,d0
+.place: bsr.s   place_words
+        add.w   #ROW_HIGH,d5
+        addq.w  #1,d7
+        bra.s   .row
+.done:  rts
+
+; The sprites from A0 on, for words D2 pixels wide, put at D0, D5 → A0 = the next
+place_words:
+        move.w  d2,d3
+        add.w   #32,d0                          ; (twice the size, from their middle)
+.one:   move.w  d0,d1
+        swap    d1
+        clr.w   d1
+        move.l  d1,SPR_X(a0)
+        move.w  d5,d1
+        addq.w  #7,d1
+        swap    d1
+        clr.w   d1
+        move.l  d1,SPR_Y(a0)
+        lea     VID_SPRITE_SIZE(a0),a0
+        add.w   #128,d0
+        sub.w   #128,d3
+        bgt.s   .one
+        rts
+
+; The name of what is pointed at, below in the middle
+show_label:
+        lea     VID+VID_SPRITE+(SPR_LABEL*VID_SPRITE_SIZE),a0
+        moveq   #LABEL_N-1,d0
+.off:   clr.w   SPR_CTRL(a0)
+        lea     VID_SPRITE_SIZE(a0),a0
+        dbf     d0,.off
+        move.w  pointed,d7
+        beq.s   .none
+        bsr     thing_at
+        lea     TH_NAME(a1),a1
+        lea     key_name,a2
+        moveq   #0,d0
+        bsr     find_line
+        move.l  a0,d0
+        bne.s   label
+.none:  rts
+; The words at A0, to the end of their line, there
+label:  lea     label_row,a1
+        moveq   #ROW_BYTES-2,d1
+.copy:  move.b  (a0)+,d0
+        beq.s   .copied
+        cmp.b   #10,d0
+        beq.s   .copied
+        cmp.b   #13,d0
+        beq.s   .copied
+        move.b  d0,(a1)+
+        dbf     d1,.copy
+.copied: clr.b  (a1)
+        move.l  #VID+VID_SPRITE+(SPR_LABEL*VID_SPRITE_SIZE),word_next
+        move.l  #label_images,word_image
+        lea     label_row,a0
+        move.w  #C_NAME,d3
+        bsr     words
+        move.w  d0,d2
+        lsr.w   #1,d0
+        neg.w   d0
+        add.w   #SW/2,d0
+        move.w  #330,d5
+        lea     VID+VID_SPRITE+(SPR_LABEL*VID_SPRITE_SIZE),a0
+        bra     place_words
+
+; Text A0 in colour D3 with a dark edge, twice the size of the ROM's letters, as sprites from word_next on (64 pixels
+; each), not yet placed → D0 = how wide it is on the screen
+words:  movem.l d1-d7/a0-a4,-(sp)
+        move.w  d3,-(sp)
+        move.l  a0,-(sp)
+        lea     canvas,a0
+        move.w  #(256*14/4)-1,d1
+.clear: clr.l   (a0)+
+        dbf     d1,.clear
+        lea     canvas,a0
+        move.l  #256,d1
+        move.l  #256,d2
+        moveq   #14,d3
+        rom     ROM_GFXCANVAS
+        lea     edge,a3                         ; its edge first: all round, and then the words
+.edge:  move.w  (a3)+,d1
+        bmi.s   .inked
+        move.w  (a3)+,d2
+        ext.l   d1
+        ext.l   d2
+        move.l  (sp),a0
+        moveq   #0,d3
+        move.b  #C_INK,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        bra.s   .edge
+.inked: move.l  (sp)+,a0
+        moveq   #0,d3
+        move.w  (sp)+,d3
+        moveq   #1,d1
+        moveq   #2,d2
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        move.w  #255,d6                         ; how wide it is
+.column: lea    canvas,a0
+        add.w   d6,a0
+        moveq   #13,d0
+.look:  tst.b   (a0)
+        bne.s   .wide
+        lea     256(a0),a0
+        dbf     d0,.look
+        dbf     d6,.column
+.wide:  addq.w  #1,d6
+        move.w  d6,d5
+        lea     canvas,a2
+.piece: move.l  word_next,a0
+        move.l  word_image,a1
+        move.l  a1,SPR_IMAGE(a0)
+        move.l  a2,a3
+        moveq   #13,d0
+.row:   moveq   #15,d7
+.four:  move.l  (a3)+,(a1)+
+        dbf     d7,.four
+        lea     256-64(a3),a3
+        dbf     d0,.row
+        move.l  a1,word_image
+        clr.w   SPR_ALPHA(a0)
+        move.w  #64,SPR_W(a0)
+        move.w  #14,SPR_H(a0)
+        move.l  #$20000,SPR_SCALEX(a0)
+        move.l  #$20000,SPR_SCALEY(a0)
+        clr.w   SPR_ANGLE(a0)
+        move.l  #(-200<<16),SPR_Y(a0)
+        move.w  #SPR_ON|(3<<SPR_PRIO),SPR_CTRL(a0)
+        lea     VID_SPRITE_SIZE(a0),a0
+        move.l  a0,word_next
+        lea     64(a2),a2
+        sub.w   #64,d6
+        bgt.s   .piece
+        moveq   #0,d0
+        move.w  d5,d0
+        add.w   d0,d0
+        movem.l (sp)+,d1-d7/a0-a4
+        rts
+
+; --- Sounds --------------------------------------------------------------------------------------------------------------------
+
+SFX_STEP        equ     0
+SFX_CLICK       equ     1
+SFX_DOOR        equ     2
+SFX_KNOCK       equ     3
+SFX_ANSWER      equ     4
+SFX_ANSWER4     equ     100                     ; (the fourth knock, that does not always come)
+SFX_VOICES      equ     5
+SFX_VOICE       equ     16
+X_WAVE          equ     0                       ; W
+X_FRAMES        equ     2                       ; W  how long until it is let go
+X_PITCH         equ     4                       ; L  semitones, 16.16
+X_SLIDE         equ     8                       ; L  … and what it changes a frame
+X_VOLUME        equ     12                      ; L  percent, 16.16
+X_ATTACK        equ     16                      ; L  ms
+X_DECAY         equ     20                      ; L  ms
+X_CUTOFF        equ     24                      ; L  Hz
+X_ECHO          equ     28                      ; L  percent of the room in it
+
+; Sound D0, heard from where June is
+sfx:    movem.l d0-d2/a0-a2,-(sp)
+        ext.l   d0
+        move.l  d0,d2
+        lsl.l   #8,d2
+        lea     AUD+(SFX_VOICE*AUD_VOICE),a0
+        add.l   d2,a0
+        move.l  d0,d2
+        lsl.l   #5,d2
+        lea     effects,a1
+        add.l   d2,a1
+        lea     sfx_left,a2
+        move.w  X_FRAMES(a1),(a2,d0.l*2)
+        move.l  #CMD_CUT,AUD_CMD(a0)
+        move.w  feet_x,d1
+        sub.w   #SW/2,d1
+        muls.w  #11000,d1
+        move.l  d1,AUD_PAN(a0)
+        moveq   #0,d0
+        move.w  X_WAVE(a1),d0
+        move.l  d0,AUD_WAVE(a0)
+        bsr     random                          ; (never quite the same twice)
+        and.l   #$FFFF,d0
+        add.l   X_PITCH(a1),d0
+        move.l  d0,AUD_PITCH(a0)
+        move.l  X_VOLUME(a1),AUD_VOLUME(a0)
+        move.l  X_ATTACK(a1),AUD_ATTACK(a0)
+        move.l  X_DECAY(a1),AUD_DECAY(a0)
+        move.l  X_CUTOFF(a1),AUD_CUTOFF(a0)
+        move.l  #FILTER_LOW,AUD_FILTER(a0)
+        clr.l   AUD_SUSTAIN(a0)
+        move.l  #120<<16,AUD_RELEASE(a0)
+        move.l  X_ECHO(a1),AUD_REVERB_SEND(a0)
+        move.l  #CMD_KEYON,AUD_CMD(a0)
+        movem.l (sp)+,d0-d2/a0-a2
+        rts
+
+; Every frame: the pitch of those that sound goes on sliding
+sounds: lea     AUD+(SFX_VOICE*AUD_VOICE),a0
+        lea     effects,a1
+        lea     sfx_left,a2
+        moveq   #SFX_VOICES-1,d7
+.voice: tst.w   (a2)+
+        beq.s   .next
+        subq.w  #1,-2(a2)
+        bne.s   .slide
+        move.l  #CMD_KEYOFF,AUD_CMD(a0)
+        bra.s   .next
+.slide: move.l  AUD_PITCH(a0),d0
+        add.l   X_SLIDE(a1),d0
+        move.l  d0,AUD_PITCH(a0)
+.next:  lea     AUD_VOICE(a0),a0
+        lea     32(a1),a1
+        dbf     d7,.voice
+        rts
+
+        data
+
+            even
+rooms:      dc.l    title_name,bedroom_name
+; What a room is made of goes where, and how much of it, longs
+room_parts: dc.l    room_far,(SW*SH/4),way0,(SW/2*SH/2/4),room_cubes,(SW/2*SH/2/2),room_solid,(CUBES_N/4)
+            dc.l    room_list,(LIST_MOST/4),room_things,(SW/4*SH/4/4),room_walk,(WALK_N/4),0
+title_name: dc.b    "title.room",0
+bedroom_name: dc.b  "bedroom.room",0
+june_name:  dc.b    "june.bin",0
+            even
+song:       incbin  "june.n68s"
+            even
+normals:    incbin  "normals.bin"
+torch:      incbin  "torch.bin"
+glow:       incbin  "glow.bin"
+beam:       incbin  "beam.bin"
+mote:       dc.b    C_DUST,0
+            even
+script_name: dc.b   "script.txt",0
+id_start:   dc.b    "start",0
+key_say:    dc.b    "say",0
+id_title:   dc.b    "title",0
+key_name:   dc.b    "name",0
+key_look:   dc.b    "look",0
+key_use:    dc.b    "use",0
+key_on:     dc.b    "on",0
+key_off:    dc.b    "off",0
+key_answer: dc.b    "answer",0
+            even
+; The room's light, the night's and then the lamp's: red, green, blue of 256; and the torch's
+room_colours: dc.w  26,31,54, 44,54,86, 70,88,130, 104,118,146, 140,118,98, 186,144,98, 230,178,112, 276,216,134
+torch_colour: dc.w  276,252,204
+light_numbers: dc.b 1,25,49,73,97,121,145,169,AS_IT_IS,0,0,0,0,0,0,0
+a_third:    dc.w    $0000,$0000,$0000,$0000,$0101,$0101,$0101,$0202,$0202,$0202,$0303,$0303,$0303,$0404,$0404,$0404,$0505,$0505,$0505,$0505,$0606,$0606,$0606,$0707
+a_half:     dc.w    $0000,$0000,$0101,$0101,$0202,$0303,$0303,$0404,$0505,$0505,$0606,$0707,$0707,$0808,$0909,$0909,$0A0A,$0B0B,$0B0B,$0C0C,$0D0D,$0D0D,$0E0E,$0F0F
+a_whole:    dc.w    $0000,$0101,$0202,$0303,$0404,$0505,$0606,$0707,$0808,$0909,$0A0A,$0B0B,$0C0C,$0D0D,$0E0E,$0F0F,$1010,$1111,$1212,$1313,$1414,$1515,$1616,$1717
+bulb_colours: dc.l  $00FF5048,$00FFC840,$0058E070,$0060A0FF,$00FF80C0
+neighbours: dc.w    1,-1,WALK_X,-WALK_X
+lamp_place: dc.s    443.0,144.0,89.0
+door_place: dc.s    540.0,185.0,152.0
+round:      dc.b    22,22,21,20,18,15,11,6
+mouth:      dc.b    1,1,0,1,0,1,1,0,1,0,0,1,1,0,1,0
+edge:       dc.w    0,1, 0,2, 0,3, 1,1, 1,3, 2,1, 2,2, 2,3, -1
+; When which knock is heard: hers, and then the other's
+knock_list: dc.w    20,SFX_KNOCK, 46,SFX_KNOCK, 72,SFX_KNOCK, 170,SFX_ANSWER, 196,SFX_ANSWER, 222,SFX_ANSWER, 262,SFX_ANSWER4, -1
+effects:    dc.w    WAVE_NOISE,4                ; a step: a boot on concrete
+            dc.l    40<<16,-$4000,9<<16,0,60<<16,700<<16,30<<16
+            dc.w    WAVE_NOISE,2                ; the lamp's switch
+            dc.l    90<<16,0,20<<16,0,18<<16,6000<<16,24<<16
+            dc.w    WAVE_NOISE,16               ; the door: it does not give
+            dc.l    34<<16,-$2000,34<<16,4<<16,260<<16,420<<16,50<<16
+            dc.w    WAVE_TRIANGLE,8             ; on the pipe
+            dc.l    57<<16,-$1000,30<<16,0,240<<16,2600<<16,46<<16
+            dc.w    WAVE_TRIANGLE,10            ; … from far down
+            dc.l    52<<16,-$1000,12<<16,2<<16,420<<16,700<<16,90<<16
+sines:      dc.b    0,12,25,37,49,60,71,81,90,98,106,112,117,122,125,126,127,126,125,122,117,112,106,98,90,81,71,60,49,37,25,12
+            dc.b    0,-12,-25,-37,-49,-60,-71,-81,-90,-98,-106,-112,-117,-122,-125,-126,-127,-126,-125,-122,-117,-112,-106,-98,-90,-81,-71,-60,-49,-37,-25,-12
+ring1:
+            dc.b    0,0,C_INK,C_INK,C_POINT,C_POINT,C_POINT,C_INK,C_INK,0,0
+            dc.b    0,C_INK,C_POINT,C_POINT,C_POINT,C_POINT,C_POINT,C_POINT,C_POINT,C_INK,0
+            dc.b    C_INK,C_POINT,C_POINT,C_INK,C_INK,C_INK,C_INK,C_INK,C_POINT,C_POINT,C_INK
+            dc.b    C_INK,C_POINT,C_INK,0,0,0,0,0,C_INK,C_POINT,C_INK
+            dc.b    C_POINT,C_POINT,C_INK,0,0,0,0,0,C_INK,C_POINT,C_POINT
+            dc.b    C_POINT,C_POINT,C_INK,0,0,0,0,0,C_INK,C_POINT,C_POINT
+            dc.b    C_POINT,C_POINT,C_INK,0,0,0,0,0,C_INK,C_POINT,C_POINT
+            dc.b    C_INK,C_POINT,C_INK,0,0,0,0,0,C_INK,C_POINT,C_INK
+            dc.b    C_INK,C_POINT,C_POINT,C_INK,C_INK,C_INK,C_INK,C_INK,C_POINT,C_POINT,C_INK
+            dc.b    0,C_INK,C_POINT,C_POINT,C_POINT,C_POINT,C_POINT,C_POINT,C_POINT,C_INK,0
+            dc.b    0,0,C_INK,C_INK,C_POINT,C_POINT,C_POINT,C_INK,C_INK,0,0
+ring2:
+            dc.b    0,0,C_INK,C_INK,C_POINT2,C_POINT2,C_POINT2,C_INK,C_INK,0,0
+            dc.b    0,C_INK,C_POINT2,C_POINT2,C_POINT2,C_POINT2,C_POINT2,C_POINT2,C_POINT2,C_INK,0
+            dc.b    C_INK,C_POINT2,C_POINT2,C_INK,C_INK,C_INK,C_INK,C_INK,C_POINT2,C_POINT2,C_INK
+            dc.b    C_INK,C_POINT2,C_INK,0,0,0,0,0,C_INK,C_POINT2,C_INK
+            dc.b    C_POINT2,C_POINT2,C_INK,0,0,0,0,0,C_INK,C_POINT2,C_POINT2
+            dc.b    C_POINT2,C_POINT2,C_INK,0,0,C_POINT2,0,0,C_INK,C_POINT2,C_POINT2
+            dc.b    C_POINT2,C_POINT2,C_INK,0,0,0,0,0,C_INK,C_POINT2,C_POINT2
+            dc.b    C_INK,C_POINT2,C_INK,0,0,0,0,0,C_INK,C_POINT2,C_INK
+            dc.b    C_INK,C_POINT2,C_POINT2,C_INK,C_INK,C_INK,C_INK,C_INK,C_POINT2,C_POINT2,C_INK
+            dc.b    0,C_INK,C_POINT2,C_POINT2,C_POINT2,C_POINT2,C_POINT2,C_POINT2,C_POINT2,C_INK,0
+            dc.b    0,0,C_INK,C_INK,C_POINT2,C_POINT2,C_POINT2,C_INK,C_INK,0,0
+            even
+            even
+
+        bss
+
+seed:       ds.l    1
+clock:      ds.w    1
+quit:       ds.w    1
+fade:       ds.w    1                           ; 0 all there – 16 dark …
+fading:     ds.w    1                           ; … and which way it goes
+title:      ds.w    1
+coloured:   ds.w    1
+start_wait: ds.w    1
+mouse_x:    ds.w    1
+mouse_y:    ds.w    1
+ptr_x:      ds.w    1
+ptr_y:      ds.w    1
+buttons:    ds.w    1
+left_new:   ds.w    1
+right_new:  ds.w    1
+pointed:    ds.w    1                           ; which thing, 0 none
+labelled:   ds.w    1
+to_do:      ds.w    1                           ; the thing she goes to
+lamp_on:    ds.w    1
+knock_time: ds.w    1
+answers:    ds.w    1                           ; how often the pipe has been knocked on
+; Somebody: June
+who:
+june_x:     ds.l    1                           ; where, units 24.8 …
+june_y:     ds.l    1
+june_fx:    ds.l    1                           ; … and as the FPU has them
+june_fy:    ds.l    1
+june_far:   ds.l    1
+size:       ds.l    1                           ; pixels a pixel of the pictures, 16.16, and the other way
+unsize:     ds.l    1
+p_file:     ds.l    1
+p_made:     ds.l    1                           ; where the light on the picture is made, a byte a pixel, and at MADE_COLOURS its colours
+p_piece:    ds.l    1                           ; the picture; and for which of them the light is made, …
+p_made_of:  ds.l    1
+p_colours:  ds.l    1
+p_lit_by:   ds.l    3                           ; … by what light, …
+p_lit_at:   ds.w    1                           ; … when, …
+p_made_face: ds.w   1                           ; … with which face
+p_here:     ds.w    1
+facing:     ds.w    1                           ; which eighth they look
+pose:       ds.w    1
+face:       ds.w    1                           ; 0 as it is, POSE_BLINK, POSE_TALK
+blink:      ds.w    1
+feet_x:     ds.w    1
+feet_y:     ds.w    1
+depth:      ds.w    1                           ; how far they are, as room_far has it
+p_moved:    ds.w    1                           ; to be drawn anew
+p_dirty:    ds.w    1
+p_rect:     ds.w    4                           ; where the picture goes: from, to
+p_was:      ds.w    4                           ; … and all that was drawn on, inside the screen
+p_clip:     ds.w    4                           ; what has to be drawn anew now
+who_end:
+facing_held: ds.w   1
+turn_to:    ds.w    1
+turn_time:  ds.w    1
+arm:        ds.w    1                           ; how she holds the torch: 0 low, 1 straight, 2 high
+steps:      ds.w    1
+walking:    ds.w    1
+goal:       ds.w    1
+clip:       ds.w    4
+room_stands: ds.l   1
+room_bulbs: ds.l    1
+place:      ds.l    3
+place_far:  ds.l    1
+target:     ds.l    3
+target_far: ds.l    1
+hand:       ds.l    3
+beam_way:   ds.l    3
+surface:    ds.l    3
+meets:      ds.l    1
+along:      ds.l    3
+across:     ds.l    3
+beam_size:  ds.l    1
+beam_long:  ds.l    1
+glass_x:    ds.l    1
+glass_y:    ds.l    1
+rayed_from: ds.l    3
+shone:      ds.l    3
+ambient:    ds.l    1
+from_lamp:  ds.l    4
+from_door:  ds.l    4
+from_wall:  ds.l    4
+save_fp:    ds.l    2
+reach_x:    ds.w    1
+reach_y:    ds.w    1
+u_x:        ds.w    1                           ; where in the beam a pixel is: what one to the right adds, one down
+u_y:        ds.w    1
+v_x:        ds.w    1
+v_y:        ds.w    1
+a_column:   ds.l    1
+ray_x:      ds.w    1
+ray_y:      ds.w    1
+ray_z:      ds.w    1
+rays_left:  ds.w    1
+ray_age:    ds.b    2
+speech_time: ds.w   1
+speech_age: ds.w    1
+speech_n:   ds.w    1
+ROWS_MOST       equ     4
+ROW_BYTES       equ     112
+ROW_HIGH        equ     22
+speech_rows: ds.b   ROWS_MOST*ROW_BYTES
+speech_wide: ds.w   ROWS_MOST
+label_row:  ds.b    ROW_BYTES
+word_next:  ds.l    1
+word_image: ds.l    1
+said:       ds.b    40*3
+sfx_left:   ds.w    SFX_VOICES+1
+mixed:      ds.w    3
+strengths:  ds.w    32
+facings:    ds.w    32
+june_shade: ds.b    256                         ; which light on what faces which way; 255 none
+motes:      ds.b    DUST*16
+palette:    ds.l    LEVELS*8
+palette_title: ds.l LEVELS*8
+room_share: ds.w    1
+cookie:     ds.w    128*128                     ; (torch, here so that the next is a known way from it)
+torch_on:   ds.w    1024*3                      ; no light, half of it, all: how strong x which way
+columns:    ds.w    SW/2
+layers:     ds.l    32
+rows:       ds.w    64
+tile_map:   ds.w    TILES_N
+tile_was:   ds.b    TILES_N
+tile_new:   ds.b    TILES_N
+near_tile:  ds.b    TILES_N
+            even
+MADE_COLOURS    equ     24576
+made_june:  ds.b    MADE_COLOURS*3
+far_off:    ds.w    WALK_N
+wave:       ds.w    WALK_N
+canvas:     ds.b    256*14
+word_images: ds.b   WORDS_N*64*14
+label_images: ds.b  LABEL_N*64*14
+bulb_images: ds.b   256*5
+            even
+LIST_MOST       equ     32768
+room_far:   ds.b    SW*SROWS                    ; the room she is in: how far each pixel is, …
+room_cubes: ds.w    SW/2*SROWS/2                ; … which cube each 2 x 2 are in, …
+room_solid: ds.b    CUBES_N                     ; … which cubes stop the light, …
+            ds.b    CUBES_L*2                   ; (over them there is nothing)
+room_list:  ds.b    LIST_MOST                   ; … which there are in each 32 x 32 pixels, …
+room_things: ds.b   SW/4*SH/4                   ; … what is pointed at, …
+room_walk:  ds.b    WALK_N                      ; … and where she can walk
+            even
+cube_state: ds.w    CUBES_N                     ; as it is shown: 0, $400, $800
+cube_want:  ds.b    CUBES_N
+cube_age:   ds.b    CUBES_N
+cube_seen:  ds.b    CUBES_N
+            even
+pic0:       ds.w    SW*SROWS                    ; the room without June: its colours, …
+shade0:     ds.b    SW*SROWS                    ; … its own light, …
+way0:       ds.b    SW/2*SROWS/2                ; … and which way each 2 x 2 pixels face
+pic:        ds.w    SW*SROWS                    ; and with her
+way:        ds.b    SW/2*SROWS/2
+shade_off:  ds.b    SW*SROWS
+shade_on:   ds.b    SW*SROWS
+SCRIPT_MOST     equ     32768
+script:     ds.b    SCRIPT_MOST
+            even
