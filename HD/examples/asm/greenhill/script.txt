@@ -14,6 +14,7 @@
 
 [title]
 say = Click to begin
+go on = < Go on where you were          Begin again >
 end = The evening goes on. To be continued...
 
 [start]
@@ -40,7 +41,9 @@ look = Red, blue, yellow, orange, purple, brown. And that little one, that was t
 look = There is one more green. Behind my ear. That one is for something important.
 use = I only draw when there's something to tell. Otherwise it's just colouring in.
 dark = I know what to draw. But in the dark all the crayons are the same colour.
-again = I've drawn him already. He's in my pocket.
+again = I've drawn him already.
+nogreen = I'd need the green one. And there's only the one behind my ear, and that's for something important.
+enough = That's enough drawing. My fingers are purple.
 
 [lamp]
 name = the lamp
@@ -53,7 +56,7 @@ not = Mara needs it. She doesn't see well in the dark. None of the big ones do.
 [door]
 name = the door
 look = The corridor is blue at night. Blue means sleep.
-look = There's a hatch in the big door on level one, too. That one is welded shut, and I'm not to ask about it.
+look = There's a hatch in the big door in the corridor, too. That one is welded shut, and I'm not to ask about it.
 use = Shut. It's always shut at night. For my own good, says Director Hale.
 use = The wheel won't turn. Not from this side.
 sneak = Not yet. She'd only fetch me back. But if it didn't shut properly, afterwards...
@@ -80,6 +83,7 @@ quiet = He never answers when a grown-up is here. He's shy. Or clever.
 [lights]
 name = Tomas's lights
 look = Tomas made them out of broken things. He says that nothing is broken. It's only resting.
+look = Red, green, pink, yellow, blue. And then again. He made me learn it by heart. In case, he said.
 use = They never go out. That's the best thing about them.
 
 [days]
@@ -98,6 +102,243 @@ name = Mara
 look = Mara. She's a doctor, but not for people.
 look = She has a hole in her sock. She thinks nobody knows.
 
+# ---- The corridor ----
+
+[maindoor]
+name = the big door
+look = Behind that one there's nothing. That's why it's so thick, says Director Hale.
+look = Somebody has welded it all the way round. One doesn't do that to nothing.
+use = I'm not to touch it. It's cold, even when nobody touches it.
+
+[herroom]
+name = my room
+look = My door stays open. If it shuts I can't get in again, and then I'm out for good.
+
+[canteen]
+name = the canteen
+look = It smells of mushrooms. On Sundays it smells of mushrooms, too, but with a tablecloth.
+
+[workshop]
+name = Tomas's workshop
+look = There's no keyhole. Tomas says that keyholes are for people who don't listen.
+look = It says PLAY. That's Tomas's handwriting.
+use = It's shut. There are only the five lamps, and they are buttons.
+
+[blue]
+name = the blue lamp
+look = It's a button, too. Each of them has a note.
+
+[red]
+name = the red lamp
+look = It's a button, too. Each of them has a note.
+
+[yellow]
+name = the yellow lamp
+look = It's a button, too. Each of them has a note.
+
+[green]
+name = the green lamp
+look = It's a button, too. Each of them has a note.
+
+[pink]
+name = the pink lamp
+look = It's a button, too. Each of them has a note.
+
+[lock]
+say = It wants them in the right order. His order. I know it by heart, if I look at it.
+
+[stairs]
+name = the stairs
+look = There's a light on. Sixten sits there at night, so that nobody goes down.
+
+[stripe]
+name = the line on the wall
+look = By day it's yellow. At night it's green. It's the blue light that does it, blue on top of yellow.
+use = One can follow it all the way round, and then one is back where one was.
+
+[bluelamps]
+name = the night lamps
+look = Blue means sleep. White means work. Red has never been lit, and I'm not to ask about that either.
+use = I'd have to be three of me.
+
+[notice]
+name = a notice
+look = "Carry a torch, always. Do not turn your back." It doesn't say on what. - Hale, director.
+use = I'm not in it. I looked.
+
+[mop]
+name = a mop
+look = It stands here all night and thinks about floors.
+use = It isn't my week.
+
+# ---- The canteen ----
+
+[wayback]
+name = the corridor
+look = Out there it's blue.
+
+[urn]
+name = the tea urn
+look = It's electric. Everything electric sleeps at night.
+use = It's as cold as the big door.
+
+[cup]
+name = my mug
+look = The one with the moon is mine. Mara painted it. She has seen a moon.
+take = Come on, moon.
+use = There's only the hook left.
+
+[tin]
+name = the tea
+look = The red tin is the tea. It's mushrooms as well, but the nice sort.
+use = It's too high up. I'd have to be a letter taller.
+nocup = I've got nothing to put it in.
+enough = That will do. It's only for one mug.
+
+[hale]
+name = Director Hale
+look = Director Hale. The eyes follow one. I've tried walking backwards.
+look = It says "We are what is left" on the frame. It doesn't say of what.
+use = I put my tongue out once. The next day there was no pudding. I don't think it was that.
+
+[poster]
+name = a poster
+look = Who is it that says ME TOO? The mushroom? I've thought about that a lot.
+use = I drew the smile. It didn't have one before.
+
+[stove]
+name = the stove
+look = It warms the water for everybody. It's never let go out, not even at night. There's a tap on it.
+use = Ow. Hot. It always is, and I always check.
+tea = There. Now it's tea.
+
+[game]
+name = a game
+look = Chess with mushrooms. It's Mara and Tomas's. It has been Tomas's move for a long time.
+use = I'm not to move anything. He'll want to know where they were.
+
+[plates]
+name = the plates
+look = Forty-one plates. There used to be sixty. Nobody has broken any.
+use = I'm not hungry. That was the wrong thing to think about.
+
+[menu]
+name = what there is to eat
+look = Monday: mushrooms. Tuesday: mushrooms. Wednesday: soup. It's mushroom soup.
+use = Somebody has written "sun" under Sunday, and somebody has rubbed it out.
+
+[chairs]
+name = the stools
+look = They sleep standing on their heads. That's so that the floor can get clean.
+use = It would wake everybody up.
+
+# ---- Tomas's workshop ----
+
+[recorder]
+name = the tape recorder
+look = Tomas says that a voice weighs nothing, and that's why one has to tie it to a tape.
+
+[scope]
+name = the green eye
+look = It draws what one can't see. If one hums it hums back, in green.
+use = Hello. ... It says hello with a lot of legs.
+
+[aid]
+name = a hearing aid
+look = There's an S on the tray. It's Sixten's. Tomas mended it, and then he moved downstairs.
+take = It isn't stealing if it's somebody's already.
+use = There's only the S left.
+
+[speakers]
+name = the loudspeakers
+look = Eleven of them. If one puts one's ear to them one can hear them listening.
+use = They're off. Or very quiet.
+
+[photo]
+name = a photograph
+look = That's Tomas, and that's me when I was five. I'm the one with the buns.
+use = It stays. He'll want something to come back to.
+
+[coat]
+name = Tomas's coat
+look = He went down without it. It's cold down there. He must have forgotten.
+use = It still smells of Tomas. Solder and peppermint.
+
+[rest]
+name = what is resting
+look = Radios and things that don't work. Yet, says Tomas. One must say yet.
+use = They're resting.
+
+[lamps]
+name = more small lamps
+look = Red, green, pink, yellow, blue. The same as mine. I think he made mine first.
+use = I like them where they are.
+
+[chair]
+name = his chair
+look = It goes round. Forty-four times is the record.
+use = Not now. One gets sick, and then one has to lie on the floor and look at the ceiling.
+
+[eggs]
+name = egg boxes
+look = They're on the walls to keep the sound in. There have never been any eggs in them. I asked what an egg was.
+use = It's soft. It swallows what one says.
+
+# ---- By the stairs ----
+
+[bars]
+name = the gate
+look = It's locked. He has the key on his belt, and himself in front of it.
+
+[down]
+name = the stairs down
+look = Level two. It smells of cold, and of something else.
+
+[clock]
+name = the clock
+look = It's always five past ten here. Sixten says that it's right twice a day, and that's more than most.
+use = If I set it right it would be later.
+
+[keys]
+name = the keys
+look = Six hooks and four keys. The two that are gone are the ones one would want.
+use = They're for the store rooms. There's nothing in the store rooms. I've been in all of them.
+
+[leaf]
+name = a leaf
+look = A real leaf. It's from outside, from before. It's brown. Everything goes brown if one keeps it.
+use = If one touches it, it turns into tea.
+
+[radio]
+name = the radio
+look = It's on. It has been on since before I was born. It says shhh.
+use = It says shhh louder if one turns that one.
+
+[crossword]
+name = the crossword
+look = He has had the same one for thirty years. Five down is "Opposite of brown, five letters". He's stuck on it.
+use = I'm not to help. He wants to do it himself.
+
+[flask]
+name = the thermos
+look = Empty. It looks fuller than it is, like Director Hale.
+use = There's a drop in it. It's from last week.
+
+[light]
+name = the lamp
+look = It's the only one on level one that's yellow at night. He's got a paper for it.
+use = He'd be sitting in the dark.
+
+[box]
+name = the mushrooms
+look = He talks to them, so that they grow. They're the only ones who don't mind that he can't hear.
+use = They're asleep. I think. It's hard to tell.
+
+[sixten]
+name = Sixten
+look = Sixten is the night watchman. He's the oldest one there is. He was grown up when the sky burned.
+look = His hands are blue. Not night blue. Cold blue.
+
 # ---- What she carries ----
 
 [knocker]
@@ -115,12 +356,56 @@ look = A is the first one. Everything begins with A, except most things.
 mole = Digby can't read. He only pretends.
 pipe = Too loud. Everybody would wake up.
 mara = She has enough letters after her name.
-door = There's no gap to put it in. The door is shut.
+door = There's no gap to put it in.
 watched = Not while she's standing there.
 placed = A is for ajar.
+maindoor = A is for all right, I'll stop asking.
+sixten = He'd only say B.
+crossword = It doesn't begin with A.
+game = There's an A in the way already. No. That's a mushroom.
+hale = A is for ... no.
 else = It doesn't belong there.
 
+[mug]
+name = my mug
+look = It's empty. There's a ring at the bottom, like a moon's moon.
+urn = It's cold at night. And there'd be nothing in it but cold.
+stove = Hot water. With nothing in it that's only sad water.
+sixten = He's cold, but he isn't that cold. It's empty.
+tin = It's too high up. The mug isn't tall enough either.
+else = It's for drinking out of.
+
+[leaves]
+name = my mug, with tea leaves
+look = It's nearly tea. It's only the tea that's missing.
+urn = It's cold at night. One would only get cold leaves.
+sixten = It isn't tea yet. It's a mug with leaves in it.
+else = It's hot water it wants.
+
+[tea]
+name = a mug of tea
+look = It steams. I have to hold it with my sleeves.
+mole = Digby only drinks at the weekends.
+hale = No. He'd say thank you, and I wouldn't like that.
+else = It's for somebody who's cold.
+
+[hearing]
+name = the hearing aid
+look = It's a small one. If one holds it the wrong way it whistles.
+recorder = That's cheating. It can hear already.
+speakers = They're for talking. This is the other end.
+else = It belongs to Sixten.
+
+[hill]
+name = the hill
+look = It's a hill. With a house on it, and a sun, and Sixten. I did the green without the green one.
+window = That one hangs here already. This one is Sixten's.
+leaf = There. That's what you used to look like.
+else = It's for somebody who has forgotten.
+
 # ---- Talk ----
+#
+# june, mara and sixten say things themselves. tomas is a voice on a tape.
 
 [mara comes]
 mara = June. It's after ten.
@@ -225,3 +510,118 @@ june = It didn't say clunk.
 [out]
 june = Blue means sleep. But not for everybody.
 june = And you're coming too, A.
+
+# ---- The first chapter: level one ----
+
+[unlock]
+june = That's my song! He has made a lock out of my song.
+
+[she reaches]
+june = Now I'm exactly one A taller.
+
+[tape 1]
+tomas = Day sixty-one. I played it the low tone, through the glass. It played it back to me. A little better than I do.
+tomas = It likes music. I haven't told Hale. Hale only likes results.
+
+[tape 2]
+tomas = Day sixty-eight. Today it said my name. In my voice.
+tomas = So I said it back. One should be polite.
+
+[tape 3]
+tomas = June. Little ears. If you hear this, you remembered the colours. I knew you would.
+tomas = Don't come down here. I'm all right. It's only that the light has got so loud.
+june = Light isn't loud.
+
+[sixten deaf 1]
+june = Good evening, Sixten.
+sixten = Heaven? Yes, well. One can always hope.
+
+[sixten deaf 2]
+june = I have to go down the stairs.
+sixten = Bears? No, no. We haven't got any bears.
+june = STAIRS.
+sixten = Not one.
+
+[sixten deaf 3]
+june = Where's your hearing aid?
+sixten = Lemonade! Now that was a long time ago.
+june = Tomas has it, hasn't he. He mends everything.
+
+[sixten bars deaf]
+sixten = Ah, ah, ah. I can't hear, but I can see.
+
+[sixten bars]
+sixten = Ah, ah, ah. Nobody goes down at night. Dr Lind did, but she's a doctor.
+
+[sixten aid]
+june = Here. Tomas mended it.
+sixten = What have you got there... Oh.
+sixten = Oh! The radio's on. Has it been on all night?
+june = All year.
+sixten = Good evening, June. You ought to be asleep.
+june = So ought you.
+
+[sixten cold]
+june = I have to go down to level two.
+sixten = Nobody goes down at night. Dr Lind did, not long ago. In her socks. But she's a doctor.
+sixten = And I couldn't turn the key if I wanted to. Feel my hands. Ice.
+june = You need something hot to hold.
+sixten = A mug of tea. But the urn sleeps at night. It's only the stove that's awake, and me.
+
+[sixten cold again]
+sixten = Cold hands, warm heart, they say. They never had hands like these.
+
+[sixten tea deaf]
+june = Tea!
+sixten = Three? No, it's five past ten. It's always five past ten.
+sixten = Oh. TEA. Bless you.
+
+[sixten tea]
+june = Here. It's my own mug. With the moon on it.
+sixten = ...
+sixten = Look at that. I can feel my fingers. All eight.
+
+[sixten hill]
+sixten = We used to sit like this with our mugs, on the hill behind the house. Before the sky.
+june = What did it look like?
+sixten = I don't know any more. Isn't that terrible? Thirty years, and I can't see it.
+sixten = I kept a leaf. But it's only brown, and so everything I remember is brown.
+june = Somebody told me that hills are green.
+sixten = Are they? There was a red house on it. And a sun, there must have been a sun. If I could only see it once.
+june = Don't go anywhere.
+sixten = I haven't for thirty years.
+
+[sixten hill again]
+sixten = A red house, and a sun, and a hill. And me, in my cap. But what colour is a hill?
+
+[she draws yellow]
+june = First it has to be yellow. All of it. Even the hill.
+june = It looks wrong. It's supposed to look wrong.
+
+[she draws blue]
+june = And then blue, on top of the yellow. Like in the corridor at night.
+june = There. Green, and I didn't use the green one.
+june = A red house. And Sixten, in his cap.
+
+[sixten sees]
+june = I've drawn something. It's for remembering with.
+sixten = What have you... I haven't got my glasses...
+sixten = Oh.
+sixten = There it is.
+sixten = That's the house. And that's me. And it was green. June, it was so green.
+june = You may keep it.
+sixten = You were born down here. Who told you that the hill is green?
+june = The one who knocks, I think.
+sixten = Is that so. The one who knocks.
+
+[sixten rests]
+sixten = I think I'll rest my eyes a little. I can't see a thing when I rest my eyes.
+sixten = If somebody went down the stairs, I'd never know.
+june = Good night, Sixten.
+sixten = Mind the third step.
+
+[sixten sleeps]
+sixten = Zzz... five letters... zzz... green...
+
+[she goes down]
+june = Blue means sleep. But somebody down there is awake.
