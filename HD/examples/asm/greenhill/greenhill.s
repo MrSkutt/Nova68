@@ -2,9 +2,12 @@
 ; child who drew a green hill, and was born where nobody has seen one.
 ;
 ; The mouse is June's torch: where it points she shines, and what is there can be seen. The left button walks there, and
-; tries what is there; the right one looks at it. Her words, and everything's names, are in script.txt, read when the game
-; starts. (A controller's stick moves the pointer too, A and B are the buttons.) Esc leaves. The title is a room like any
-; other, with nobody in it but the torch.
+; tries what is there; the right one looks at it. What she takes is in her pocket: a click there and it is in her hand, and
+; the next one says what it is to be used with. Her drawings are there too: they are what she tells people things with.
+; Everybody's words, and everything's names, are in script.txt, read when the game starts. (A controller's stick moves the
+; pointer too, A and B are the buttons.) Esc leaves. The title is a room like any other, with nobody in it but the torch.
+;
+; How the evening goes on is in `story` and the scenes (sq_…): lists of who goes where, says what, and what changes.
 ;
 ; How it is drawn. A room is not a picture but what one is made of (make_graphics.cs models it and sees it by rays): each
 ; pixel's colour with no light on it, how far away it is, and how much the room's own lamps give it; and for each 2 × 2
@@ -41,6 +44,8 @@ lit             equ     $02100000               ; the light layer's tiles
 ; … and what is read from files
 room_file       equ     $02200000
 june_file       equ     $02400000
+mara_file       equ     $02800000
+drawing_file    equ     $02C00000
 
 ; The small cubes of a room, 10 units a side, from x = -20, y = -150, z = 0
 CUBES_X         equ     64
@@ -95,6 +100,15 @@ MOLE            equ     7
 PIPE            equ     8
 LIGHTS          equ     9
 DAYS            equ     10
+BLOCKS          equ     11
+MARA            equ     12                      ; (who is a thing too, when it comes to pointing)
+ITEMS           equ     16                      ; from here: what can be in her pocket
+IT_KNOCKER      equ     16
+IT_BLOCK        equ     17
+
+; The room's places that change (RO_PLACES), and how they can look
+PL_DOOR         equ     0                       ; 0 shut, 1 open, 2 open with the block in the gap, 3 ajar
+PL_PILE         equ     1                       ; 0 all the blocks, 1 without the uppermost
 
 ; Sprites
 SPR_BEAM        equ     0
@@ -109,7 +123,11 @@ SPR_WORDS       equ     64                      ; what she says
 WORDS_N         equ     24
 SPR_LABEL       equ     (SPR_WORDS+WORDS_N)     ; what is pointed at
 LABEL_N         equ     8
-SPR_POINTER     equ     (SPR_LABEL+LABEL_N)
+SPR_ITEMS       equ     (SPR_LABEL+LABEL_N)     ; what is in her pocket, …
+POCKET_N        equ     2
+SPR_POCKET      equ     (SPR_ITEMS+POCKET_N)    ; … the pocket, …
+SPR_HELD        equ     (SPR_POCKET+1)          ; … and what is in her hand
+SPR_POINTER     equ     (SPR_HELD+1)
 SPRITES         equ     (SPR_POINTER+1)
 
 ; Colours for them
@@ -120,7 +138,9 @@ C_INK           equ     245                     ; the words' edge, …
 C_JUNE          equ     246                     ; … hers, …
 C_NAME          equ     247                     ; … a thing's name
 C_POINT         equ     248
-C_POINT2        equ     249
+C_MARA          equ     249                     ; Mara's words
+C_POINT2        equ     C_JUNE
+C_ITEMS         equ     250                     ; what is in the pocket: paper, red, green, denim; and at 255 wood
 
         text
 start:  lea     VID,a6
@@ -172,6 +192,14 @@ start:  lea     VID,a6
         move.l  #june_file,p_file
         move.l  #made_june,p_made
         move.w  #1,p_here
+        lea     mara_name,a0                    ; Mara
+        lea     mara_file,a1
+        move.l  #$00400000,d1
+        rom     ROM_LOAD
+        tst.l   d0
+        ble     bye
+        move.l  #mara_file,other+(p_file-who)
+        move.l  #made_mara,other+(p_made-who)
         lea     palette,a0
         move.w  #256,room_share
         bsr     make_palette
@@ -202,12 +230,20 @@ loop:   rom     ROM_WAITVBL
         bne     on_title
         bsr     point
         bsr     act
+        bsr     story
+        bsr     scene
+        tst.w   title                           ; (it has come to its end)
+        bne     loop
         bsr     june
+        bsr     mara
         bsr     aim
+        tst.w   showing                         ; (a drawing lies over it all)
+        bne.s   .shows
         bsr     draw_people
         bsr     shadows
-        bsr     light
+.shows: bsr     light
         bsr     sprites
+        bsr     pockets
         bsr     sounds
         addq.w  #1,clock
         bra.s   loop
@@ -226,7 +262,10 @@ on_title:
         bne.s   .click
         lea     id_title,a1
         lea     key_say,a2
-        moveq   #0,d0
+        tst.w   ended
+        beq.s   .begins
+        lea     key_end,a2
+.begins: moveq  #0,d0
         bsr     find_line
         move.l  a0,d0
         beq.s   .click
@@ -241,6 +280,11 @@ on_title:
         cmp.w   #16,fade
         bne     loop
         clr.w   title
+        clr.w   ended
+        lea     story_vars,a0                   ; the evening from its beginning
+        move.w  #((story_end-story_vars)/2)-1,d0
+.anew:  clr.w   (a0)+
+        dbf     d0,.anew
         lea     VID+VID_SPRITE,a0
         move.w  #SPRITES-1,d0
 .off:   clr.w   SPR_CTRL(a0)
@@ -338,7 +382,33 @@ read_input:
         rts
 
 ; Which thing is pointed at; its name below
-point:  move.w  ptr_y,d0
+point:  moveq   #0,d1
+        tst.w   showing
+        bne     .is
+        move.w  ptr_y,d0                        ; in the pocket?
+        cmp.w   #ITEM_Y,d0
+        blt.s   .room
+        move.w  ptr_x,d2
+        lea     pocket,a0
+        moveq   #0,d3
+        moveq   #ITEM_X,d4
+.slot:  cmp.w   d4,d2
+        blt.s   .room
+        add.w   #ITEM_WIDE,d4
+        cmp.w   d4,d2
+        bge.s   .nslot
+        move.w  (a0,d3.w*2),d1
+        beq.s   .room
+        cmp.w   held,d1
+        beq     .is
+        bra     .is
+.nslot: addq.w  #1,d3
+        cmp.w   #POCKET_N,d3
+        bne.s   .slot
+.room:  bsr     on_mara
+        tst.w   d1
+        bne     .is
+        move.w  ptr_y,d0
         lsr.w   #2,d0
         mulu.w  #SW/4,d0
         move.w  ptr_x,d1
@@ -347,12 +417,49 @@ point:  move.w  ptr_y,d0
         lea     room_things,a0
         moveq   #0,d1
         move.b  (a0,d0.w),d1
-        move.w  d1,pointed
+.is:    move.w  d1,pointed
         cmp.w   labelled,d1
         beq.s   .same
         move.w  d1,labelled
         bsr     show_label
 .same:  rts
+
+; Is the pointer on Mara? → D1 = MARA, or 0
+on_mara:
+        moveq   #0,d1
+        tst.w   other+(p_here-who)
+        beq.s   .no
+        move.l  other+(p_piece-who),d0
+        beq.s   .no
+        move.l  d0,a0
+        movem.w other+(p_rect-who),d2-d5
+        move.w  ptr_x,d0
+        cmp.w   d2,d0
+        blt.s   .no
+        cmp.w   d4,d0
+        bge.s   .no
+        sub.w   d2,d0
+        move.w  ptr_y,d6
+        cmp.w   d3,d6
+        blt.s   .no
+        cmp.w   d5,d6
+        bge.s   .no
+        sub.w   d3,d6
+        ext.l   d0
+        mulu.l  other+(unsize-who),d0           ; which pixel of her picture that is
+        swap    d0
+        ext.l   d6
+        mulu.l  other+(unsize-who),d6
+        swap    d6
+        mulu.w  PI_WIDE(a0),d6
+        ext.l   d0
+        add.l   d6,d0
+        move.l  PI_WAYS(a0),a1
+        add.l   #mara_file,a1
+        cmp.b   #255,(a1,d0.l)
+        beq.s   .no
+        moveq   #MARA,d1
+.no:    rts
 
 ; --- What a click does ---------------------------------------------------------------------------
 
@@ -371,26 +478,46 @@ act:    tst.w   start_wait                      ; the first words, by themselves
         move.w  left_new,d0
         or.w    right_new,d0
         beq     .done
-        tst.w   speech_time                     ; a click while she speaks: enough of that
+        clr.w   idle
+        tst.w   speech_time                     ; a click while somebody speaks: enough of that
         beq.s   .listens
         cmp.w   #8,speech_age
         blo     .done
         bsr     hush
         bra     .done
-.listens: move.w pointed,d7
+.listens: tst.l seq                             ; (a scene goes on by itself)
+        bne     .done
+        move.w  pointed,d7
         tst.w   right_new
         beq.s   .goes
-        tst.w   d7                              ; look: from where she is
+        tst.w   held                            ; what is in her hand back into the pocket; or look, from where she is
+        bne.s   .back
+        tst.w   d7
         beq     .done
         clr.w   walking
         clr.w   to_do
+        cmp.w   #ITEMS,d7
+        bhs.s   .hers
         bsr     face_pointer
-        lea     key_look,a2
+.hers:  lea     key_look,a2
         moveq   #0,d6
         bra     say_thing
 .goes:  tst.w   d7
         beq.s   .floor
-        move.w  d7,to_do                        ; try it: there, and then
+        cmp.w   #ITEMS,d7                       ; out of the pocket, or back
+        blo.s   .thing
+        cmp.w   held,d7
+        beq.s   .back
+        move.w  d7,held
+        bra.s   .click
+.back:  clr.w   held
+.click: move.w  #-1,labelled
+        moveq   #SFX_PAPER,d0
+        bra     sfx
+.thing: move.w  held,with                       ; try it, or what is in her hand with it: there, and then
+        clr.w   held
+        move.w  #-1,labelled
+        move.w  d7,to_do
         bsr     thing_at
         move.w  TH_X(a1),d0
         move.w  TH_Y(a1),d1
@@ -404,13 +531,43 @@ act:    tst.w   start_wait                      ; the first words, by themselves
         bra     go_to
 .done:  rts
 
-; → A1 = thing D7
+; → A1 = thing D7: one of the room's, somebody, or what is in the pocket
 thing_at:
+        cmp.w   #MARA,d7
+        beq.s   .mara
+        bhi.s   .item
         move.w  d7,d0
         subq.w  #1,d0
         mulu.w  #TH_SIZE,d0
         move.l  room_stands,a1
         add.l   d0,a1
+        rts
+.item:  move.w  d7,d0
+        sub.w   #ITEMS,d0
+        mulu.w  #TH_SIZE,d0
+        lea     items,a1
+        add.l   d0,a1
+        rts
+.mara:  lea     mara_stand,a1                   ; a step from her, on the side where there is room
+        movem.l d1-d3,-(sp)
+        move.w  other+(june_x+1-who),d2
+        move.w  other+(june_y+1-who),d3
+        moveq   #-42,d0
+        cmp.w   #400,d2
+        bge.s   .side
+        moveq   #42,d0
+.side:  add.w   d2,d0
+        move.w  d0,TH_X(a1)
+        moveq   #-32,d1
+        add.w   d3,d1
+        move.w  d1,TH_Y(a1)
+        sub.w   d0,d2
+        sub.w   d1,d3
+        move.w  d2,d0
+        move.w  d3,d1
+        bsr     eighth
+        move.w  d0,TH_WAY(a1)
+        movem.l (sp)+,d1-d3
         rts
 
 ; She has come to thing `to_do`
@@ -421,29 +578,194 @@ arrived:
         bsr     thing_at
         move.w  TH_WAY(a1),facing
         move.w  #30,facing_held
-        cmp.w   #LAMP,d7
-        beq.s   .lamp
-        cmp.w   #PIPE,d7
-        beq.s   .pipe
-        cmp.w   #DOOR,d7
-        bne.s   .says
-        moveq   #SFX_DOOR,d0
-        bsr     sfx
+        move.w  with,d0
+        bne     use_with
+        lea     .uses,a0
+        move.l  (a0,d7.w*4),a0
+        jmp     (a0)
+.none:  rts
+.uses:  dc.l    .says,.says,.says,use_crayons,use_lamp,use_door,.says,use_mole,use_pipe,.says,.says,use_blocks,use_mara
 .says:  lea     key_use,a2
         moveq   #1,d6
         bra     say_thing
-.none:  rts
-.lamp:  moveq   #SFX_CLICK,d0
+
+use_lamp:
+        cmp.w   #2,mara_is                      ; (she needs it to see by)
+        beq.s   .not
+        moveq   #SFX_CLICK,d0
         bsr     sfx
         eor.w   #1,lamp_on
         bsr     room_light
+        clr.w   lamp_since
         lea     key_on,a2
         tst.w   lamp_on
-        bne.s   .lit
+        bne.s   .says
+        lea     sq_night,a0                     ; out: then Mara goes to her own
+        cmp.w   #1,mara_is
+        beq     play
         lea     key_off,a2
-.lit:   moveq   #2,d6
+.says:  moveq   #2,d6
         bra     say_thing
-.pipe:  move.w  #1,knock_time
+.not:   lea     key_not,a2
+        bra.s   .says
+
+use_door:
+        lea     sq_out,a0
+        cmp.w   #3,mara_is
+        beq     play
+        lea     sq_where,a0
+        cmp.w   #1,mara_is
+        beq     play
+        lea     key_sneak,a2
+        moveq   #2,d6
+        cmp.w   #2,mara_is
+        beq     say_thing
+        moveq   #SFX_DOOR,d0
+        bsr     sfx
+        lea     key_use,a2
+        moveq   #1,d6
+        bra     say_thing
+
+use_mole:
+        lea     key_use,a2
+        moveq   #1,d6
+        cmp.w   #3,mara_is
+        bne     say_thing
+        lea     key_leave,a2
+        moveq   #2,d6
+        bra     say_thing
+
+use_pipe:
+        lea     sq_hush,a0
+        cmp.w   #2,mara_is
+        beq     play
+        lea     key_quiet,a2
+        moveq   #1,d6
+        cmp.w   #1,mara_is
+        beq     say_thing
+        move.w  #1,knock_time
+        rts
+
+; The uppermost block: the A
+use_blocks:
+        moveq   #SFX_WOOD,d0
+        bsr     sfx
+        lea     key_use,a2
+        moveq   #1,d6
+        tst.w   block_is
+        bne     say_thing
+        move.w  #1,block_is
+        moveq   #PL_PILE,d0
+        moveq   #1,d1
+        bsr     look_so
+        moveq   #IT_BLOCK,d0
+        bsr     give
+        lea     key_take,a2
+        moveq   #2,d6
+        bra     say_thing
+
+; She draws, when there is somebody to draw and light to do it by
+use_crayons:
+        lea     key_use,a2
+        moveq   #1,d6
+        tst.w   answers
+        beq     say_thing
+        moveq   #2,d6
+        lea     key_again,a2
+        tst.w   drawn
+        bne     say_thing
+        lea     key_dark,a2
+        tst.w   lamp_on
+        beq     say_thing
+        lea     sq_draws,a0
+        bra     play
+
+; Mara: another thing to talk about each time
+use_mara:
+        lea     sq_hush,a0
+        cmp.w   #2,mara_is
+        beq     play
+        move.w  mara_talks,d0
+        cmp.w   #3,d0
+        bhs.s   .last
+        addq.w  #1,mara_talks
+        lea     talks,a0
+        move.l  (a0,d0.w*4),a0
+        bra     play
+.last:  lea     sq_pipes,a0                     ; (about the pipe, if there is something about it; and then no more)
+        tst.w   answers
+        beq.s   .bed
+        cmp.w   #3,d0
+        bne.s   .bed
+        addq.w  #1,mara_talks
+        bra     play
+.bed:   lea     sq_bed,a0
+        bra     play
+
+; What is in her hand, D0, with thing D7
+use_with:
+        clr.w   with
+        cmp.w   #IT_KNOCKER,d0
+        bne.s   .block
+        cmp.w   #MARA,d7
+        bne.s   .words
+        lea     sq_show,a0
+        bra     play
+.block: cmp.w   #DOOR,d7
+        bne.s   .words
+        lea     key_door,a2
+        move.w  mara_is,d1
+        beq.s   .says
+        cmp.w   #3,d1
+        beq.s   .says
+        lea     key_watched,a2
+        cmp.w   #1,d1
+        beq.s   .says
+        moveq   #SFX_WOOD,d0
+        bsr     sfx
+        move.w  #2,block_is
+        moveq   #IT_BLOCK,d0
+        bsr     take
+        moveq   #PL_DOOR,d0
+        moveq   #2,d1
+        bsr     look_so
+        lea     key_placed,a2
+.says:  lea     id_block,a1
+        moveq   #0,d0
+        bra     say_line
+.words: move.w  d0,-(sp)                        ; a line of its own for that thing, or for everything else
+        bsr     thing_at
+        lea     TH_NAME(a1),a2
+        move.w  (sp)+,d7
+        bsr     thing_at
+        lea     TH_NAME(a1),a1
+        moveq   #0,d0
+        bsr     find_line
+        move.l  a0,d0
+        bne.s   .its
+        lea     key_else,a2
+        moveq   #0,d0
+        bra     say_line
+.its:   clr.w   speaker
+        bra     say
+
+; Item D0 into the pocket, or out of it
+give:   lea     pocket,a0
+        moveq   #POCKET_N-1,d1
+.look:  tst.w   (a0)+
+        beq.s   .here
+        dbf     d1,.look
+        rts
+.here:  move.w  d0,-(a0)
+        move.w  #40,pocket_new
+        rts
+take:   lea     pocket,a0
+        moveq   #POCKET_N-1,d1
+.look:  cmp.w   (a0)+,d0
+        beq.s   .here
+        dbf     d1,.look
+        rts
+.here:  clr.w   -(a0)
         rts
 
 ; She knocks on the pipe, three times; and something does, far down
@@ -467,12 +789,580 @@ knocks: move.w  knock_time,d0
 .over:  cmp.w   #KNOCK_SAYS,d0
         blo.s   .done
         clr.w   knock_time
+        clr.w   lamp_since
         moveq   #PIPE,d7
         lea     key_answer,a2
         moveq   #2,d6
         bsr     say_thing
         addq.w  #1,answers
 .done:  rts
+
+; --- The evening ------------------------------------------------------------------------------------
+
+; What happens by itself, when nothing else does: Mara comes when there is light under the door; and with her ear to the pipe
+; she stays till the block is in the gap
+LIGHT_SEEN      equ     1100                    ; frames of light till she comes, …
+SOONER          equ     200                     ; … when there is a drawing to show her
+story:  tst.l   seq
+        bne.s   .none
+        move.w  speech_time,d0
+        or.w    knock_time,d0
+        or.w    walking,d0
+        or.w    start_wait,d0
+        bne.s   .none
+        move.w  mara_is,d0
+        beq.s   .alone
+        cmp.w   #2,d0
+        beq.s   .listens
+.none:  rts
+.alone: tst.w   lamp_on
+        beq.s   .none
+        addq.w  #1,lamp_since
+        move.w  #LIGHT_SEEN,d0
+        tst.w   drawn
+        beq.s   .waits
+        move.w  #SOONER,d0
+.waits: cmp.w   lamp_since,d0
+        bhi.s   .none
+        lea     sq_comes,a0
+        tst.w   visits
+        beq.s   .first
+        lea     sq_again,a0
+.first: addq.w  #1,visits
+        bra     play
+.listens: addq.w #1,idle
+        cmp.w   #2,block_is
+        bne.s   .hints
+        addq.w  #1,heard                        ; (not idle: a click does not make her stay)
+        cmp.w   #100,heard
+        blo.s   .none
+        lea     sq_leaves,a0
+        bra     play
+.hints: cmp.w   #900,idle                       ; (a hint now and then, if she only stands there)
+        blo.s   .none
+        clr.w   idle
+        lea     id_hint,a1
+        lea     key_june,a2
+        move.w  hints,d0
+        addq.w  #1,hints
+        bra     say_line
+
+; A scene: words, each what is to happen and with what. It goes on till SQ_END; what takes time holds it up
+SQ_END          equ     0
+SQ_TALK         equ     1                       ; L  the words under that name in the script, one after the other
+SQ_WAIT         equ     2                       ; W  frames
+SQ_HERE         equ     3                       ; W  Mara: there or not, x, y, which way
+SQ_WALK         equ     4                       ; W  x, y: she goes there
+SQ_TURN         equ     5                       ; W  which way
+SQ_POSE         equ     6                       ; W  0 as she stands, 1 her ear to the pipe, 2 reading
+SQ_SFX          equ     7                       ; W
+SQ_LOOK         equ     8                       ; W  a place of the room, and how it looks
+SQ_SET          equ     9                       ; L  what, W to what
+SQ_GIVE         equ     10                      ; W  item
+SQ_TAKE         equ     11
+SQ_JUNE         equ     12                      ; W  x, y: June goes there, and it goes on meanwhile
+SQ_LEAD         equ     13                      ; W  x, y: … straight, and nothing else happens till she is there
+SQ_DRAW         equ     14                      ; L  file, L the words under that name
+SQ_LAMP         equ     15                      ; W  0 out
+SQ_FADE         equ     16
+SQ_TITLE        equ     17
+
+; Scene A0 begins
+play:   move.l  a0,seq
+        clr.w   seq_time
+        clr.w   talk_line
+        clr.w   held
+        move.w  #-1,labelled
+        rts
+
+; Each frame: on with it
+scene:  move.l  seq,d0
+        beq.s   .none
+        move.l  d0,a5
+.next:  move.w  (a5)+,d0
+        lea     .does,a0
+        move.l  (a0,d0.w*4),a0
+        jmp     (a0)
+.none:  rts
+.done:  move.l  a5,seq                          ; that is done: the next
+        clr.w   seq_time
+        clr.w   talk_line
+        bra.s   .next
+.waits: addq.w  #1,seq_time                     ; … not yet
+        rts
+.does:  dc.l    .end,.talk,.wait,.here,.walk,.turn,.pose,.sfx,.look,.set,.give,.take,.june,.lead,.draw,.lamp,.fade,.title
+.end:   clr.l   seq
+        clr.w   idle
+        clr.w   lamp_since
+        rts
+.talk:  move.l  (a5)+,a1
+        tst.w   speech_time
+        bne.s   .waits
+        move.w  talk_line,d0
+        addq.w  #1,talk_line
+        bsr     talk
+        tst.w   d0
+        bne     .waits
+        bra     .done
+.wait:  move.w  (a5)+,d0
+        cmp.w   seq_time,d0
+        bhi     .waits
+        bra     .done
+.here:  move.w  (a5)+,d0
+        move.w  d0,other+(p_here-who)
+        moveq   #0,d1
+        move.w  (a5)+,d1
+        lsl.l   #8,d1
+        move.l  d1,other+(june_x-who)
+        moveq   #0,d1
+        move.w  (a5)+,d1
+        lsl.l   #8,d1
+        move.l  d1,other+(june_y-who)
+        move.w  (a5)+,other+(facing-who)
+        clr.w   mara_walks
+        clr.w   mara_pose
+        move.w  #1,other+(p_moved-who)
+        bra     .done
+.walk:  tst.w   seq_time
+        bne.s   .walks
+        move.w  (a5),mara_to
+        move.w  2(a5),mara_to+2
+        move.w  #1,mara_walks
+        clr.w   mara_steps
+.walks: addq.l  #4,a5
+        tst.w   mara_walks
+        bne     .waits
+        bra     .done
+.turn:  move.w  (a5)+,other+(facing-who)
+        move.w  #1,other+(p_moved-who)
+        bra     .done
+.pose:  move.w  (a5)+,mara_pose
+        bra     .done
+.sfx:   move.w  (a5)+,d0
+        bsr     sfx
+        bra     .done
+.look:  move.w  (a5)+,d0
+        move.w  (a5)+,d1
+        bsr     look_so
+        bra     .done
+.set:   move.l  (a5)+,a0
+        move.w  (a5)+,(a0)
+        bra     .done
+.give:  move.w  (a5)+,d0
+        bsr     give
+        bra     .done
+.take:  move.w  (a5)+,d0
+        bsr     take
+        bra     .done
+.june:  move.w  (a5)+,d0
+        move.w  (a5)+,d1
+        clr.w   to_do
+        bsr     go_to
+        bra     .done
+.lead:  tst.w   seq_time
+        bne.s   .leads
+        move.w  (a5),led_to
+        move.w  2(a5),led_to+2
+        move.w  #1,led
+        move.w  #1,walking
+.leads: addq.l  #4,a5
+        tst.w   led
+        bne     .waits
+        bra     .done
+.draw:  move.l  (a5)+,a0
+        move.l  (a5)+,a1
+        bsr     draws                           ; → D0 = 0 when it is drawn, and looked at
+        tst.w   d0
+        bne     .waits
+        bra     .done
+.lamp:  move.w  (a5)+,d0
+        cmp.w   lamp_on,d0
+        beq     .done
+        move.w  d0,lamp_on
+        bsr     room_light
+        moveq   #SFX_CLICK,d0
+        bsr     sfx
+        bra     .done
+.fade:  tst.w   seq_time
+        bne.s   .fades
+        move.w  #1,fading
+.fades: cmp.w   #16,fade
+        bne     .waits
+        bra     .done
+.title: clr.l   seq                             ; the title again
+        move.w  #1,title
+        move.w  #1,ended
+        clr.w   clock
+        clr.w   other+(p_here-who)
+        clr.w   lamp_on
+        bsr     hush
+        lea     VID+VID_SPRITE,a0
+        move.w  #SPRITES-1,d0
+.off:   clr.w   SPR_CTRL(a0)
+        lea     VID_SPRITE_SIZE(a0),a0
+        dbf     d0,.off
+        moveq   #0,d0
+        bra     enter_room
+
+; Line D0 of the words under [A1]: who says it is the word before the =, june or mara. → D0 = 0 when there are no more
+talk:   movem.l d1-d7/a0-a4,-(sp)
+        move.w  d0,d2
+        lea     script,a0
+.section: bsr   to_line
+        tst.b   (a0)
+        beq.s   .no
+        cmp.b   #'[',(a0)
+        bne.s   .skip
+        lea     1(a0),a3
+        move.l  a1,a4
+.name:  move.b  (a4)+,d1
+        beq.s   .named
+        cmp.b   (a3)+,d1
+        beq.s   .name
+        bra.s   .skip
+.named: cmp.b   #']',(a3)
+        beq.s   .found
+.skip:  bsr     to_end
+        bra.s   .section
+.found: bsr     to_end
+        bsr     to_line
+        move.b  (a0),d1
+        beq.s   .no
+        cmp.b   #'[',d1
+        beq.s   .no
+        dbf     d2,.found
+        moveq   #0,d0
+        cmp.b   #'m',d1
+        bne.s   .junes
+        moveq   #1,d0
+.junes: move.w  d0,speaker
+.equals: move.b (a0)+,d1                        ; past the =, and what is empty after it
+        beq.s   .no
+        cmp.b   #10,d1
+        beq.s   .no
+        cmp.b   #'=',d1
+        bne.s   .equals
+        bsr     say
+        bsr     to_each_other
+        moveq   #1,d0
+        bra.s   .out
+.no:    moveq   #0,d0
+.out:   movem.l (sp)+,d1-d7/a0-a4
+        rts
+; (A0 to the next line with something on it; to the end of this one)
+to_line: move.b (a0),d1
+        cmp.b   #' ',d1
+        beq.s   .empty
+        cmp.b   #9,d1
+        beq.s   .empty
+        cmp.b   #10,d1
+        beq.s   .empty
+        cmp.b   #13,d1
+        beq.s   .empty
+        cmp.b   #'#',d1
+        bne.s   .is
+        bsr.s   to_end
+        bra.s   to_line
+.empty: addq.l  #1,a0
+        bra.s   to_line
+.is:    rts
+to_end: move.b  (a0),d1
+        beq.s   .is
+        addq.l  #1,a0
+        cmp.b   #10,d1
+        bne.s   to_end
+.is:    rts
+
+; They turn to each other
+to_each_other:
+        tst.w   other+(p_here-who)
+        beq     .alone
+        tst.w   showing
+        bne     .alone
+        tst.w   walking
+        bne.s   .hers
+        move.w  other+(june_x+1-who),d0
+        sub.w   june_x+1,d0
+        move.w  other+(june_y+1-who),d1
+        sub.w   june_y+1,d1
+        bsr     eighth
+        move.w  #80,facing_held
+        cmp.w   facing,d0
+        beq.s   .hers
+        move.w  d0,facing
+        move.w  #1,p_moved
+.hers:  tst.w   mara_walks
+        bne.s   .alone
+        cmp.w   #1,mara_pose                    ; (not from the pipe)
+        beq.s   .alone
+        move.w  june_x+1,d0
+        sub.w   other+(june_x+1-who),d0
+        move.w  june_y+1,d1
+        sub.w   other+(june_y+1-who),d1
+        bsr     eighth
+        cmp.w   other+(facing-who),d0
+        beq.s   .alone
+        move.w  d0,other+(facing-who)
+        move.w  #1,other+(p_moved-who)
+.alone: rts
+
+; --- Mara ------------------------------------------------------------------------------------------
+
+; Each frame: a step of hers, how she stands, her face
+mara:   tst.w   other+(p_here-who)
+        bne.s   .here
+        rts
+.here:  bsr     swap_who
+        tst.w   mara_walks
+        beq.s   .stands
+        move.w  mara_to,d2
+        move.w  mara_to+2,d1
+        fmove.s #430.0,fp4                      ; (she does not make a sound)
+        bsr     stride
+        tst.w   d0
+        beq.s   .goes
+        clr.w   mara_walks
+.goes:  addq.w  #1,mara_steps
+        move.w  mara_steps,d1
+        ext.l   d1
+        divu.w  #36,d1
+        swap    d1
+        mulu.w  #8,d1
+        divu.w  #36,d1
+        addq.w  #POSE_WALK,d1
+        bra.s   .posed
+.stands: move.w mara_pose,d1
+.posed: cmp.w   pose,d1
+        beq.s   .asit
+        move.w  d1,pose
+        move.w  #1,p_moved
+.asit:  fmove.l june_x,fp0
+        fmul.s  #0.00390625,fp0
+        fmove.s fp0,june_fx
+        fmove.l june_y,fp0
+        fmul.s  #0.00390625,fp0
+        fmove.s fp0,june_fy
+        moveq   #1,d1
+        bsr     faces
+        tst.w   mara_walks                      ; (her face is made for how she stands)
+        bne.s   .still
+        tst.w   mara_pose
+        beq.s   .faced
+.still: moveq   #0,d0
+.faced: cmp.w   face,d0
+        beq.s   .same
+        move.w  d0,face
+        move.w  #1,p_moved
+.same:  bra     swap_who
+
+; → D0 = the face of speaker D1 now: 0 as it is, POSE_BLINK, POSE_TALK
+faces:  moveq   #0,d0
+        tst.w   speech_time
+        beq.s   .silent
+        cmp.w   speaker,d1
+        bne.s   .silent
+        move.w  clock,d1
+        lsr.w   #2,d1
+        and.w   #15,d1
+        lea     mouth,a0
+        tst.b   (a0,d1.w)
+        beq.s   .silent
+        moveq   #POSE_TALK,d0
+.silent: subq.w #1,blink
+        bgt.s   .awake
+        moveq   #POSE_BLINK,d0
+        cmp.w   #-7,blink
+        bgt.s   .awake
+        bsr     random
+        and.w   #255,d0
+        add.w   #90,d0
+        move.w  d0,blink
+        moveq   #0,d0
+.awake: rts
+
+; Somebody a step straight to D2, D1 (units), FP4 long (24.8), turned that way → D0 = 1 they are there
+stride: ext.l   d2
+        lsl.l   #8,d2
+        sub.l   june_x,d2
+        ext.l   d1
+        lsl.l   #8,d1
+        sub.l   june_y,d1
+        moveq   #0,d3
+        fmove.l d2,fp0
+        fmove.l d1,fp1
+        fmove.x fp0,fp2
+        fmul.x  fp0,fp2
+        fmove.x fp1,fp3
+        fmul.x  fp1,fp3
+        fadd.x  fp3,fp2
+        fsqrt.x fp2,fp2
+        fadd.s  #1.0,fp2
+        fcmp.x  fp4,fp2
+        fbgt    .far
+        moveq   #1,d3
+        add.l   d2,june_x
+        add.l   d1,june_y
+        bra.s   .there
+.far:   fdiv.x  fp2,fp4
+        fmul.x  fp4,fp0
+        fmul.x  fp4,fp1
+        fmove.l fp0,d2
+        fmove.l fp1,d1
+        add.l   d2,june_x
+        add.l   d1,june_y
+        move.w  d2,d0
+        move.w  d3,-(sp)
+        bsr     eighth
+        move.w  (sp)+,d3
+        move.w  d0,facing
+.there: move.w  #1,p_moved
+        move.w  d3,d0
+        rts
+
+; June's own things for Mara's, and back: what works on somebody works on her then
+swap_who:
+        movem.l d0/a0-a1,-(sp)
+        lea     who,a0
+        lea     other,a1
+        moveq   #((who_end-who)/4)-1,d0
+.each:  move.l  (a0),-(sp)
+        move.l  (a1),(a0)+
+        move.l  (sp)+,(a1)+
+        dbf     d0,.each
+        movem.l (sp)+,d0/a0-a1
+        rts
+
+; --- She draws ---------------------------------------------------------------------------------------
+
+; The drawing in file A0 over the middle of the room, line by line, with the words under [A1] → D0 = 0 when it is over
+PAPER_X         equ     192
+PAPER_Y         equ     52
+PAPER_W         equ     256
+PAPER_H         equ     184
+PAPER_LAST      equ     ((PAPER_W-1)*2)
+HALF_ON         equ     ((SW-PAPER_W)/2)
+PAPER_ON        equ     ((SW-PAPER_W)*2)
+draws:  movem.l d1-d7/a0-a5,-(sp)
+        tst.w   seq_time
+        bne     .goes
+        move.l  a1,-(sp)
+        lea     drawing_file,a1
+        move.l  #$00100000,d1
+        rom     ROM_LOAD
+        move.l  (sp)+,a1
+        tst.l   d0
+        ble     .over
+        move.w  #1,showing
+        move.w  #9,dim
+        clr.w   drawn_to
+        bsr     .paper
+        lea     shade,a0                        ; it shines by itself, and the torch does nothing to it
+        add.l   #(PAPER_Y*SW)+PAPER_X,a0
+        move.w  #PAPER_H-1,d1
+.srow:  moveq   #(PAPER_W/4)-1,d0
+.shine: move.l  #(AS_IT_IS<<24)|(AS_IT_IS<<16)|(AS_IT_IS<<8)|AS_IT_IS,(a0)+
+        dbf     d0,.shine
+        lea     SW-PAPER_W(a0),a0
+        dbf     d1,.srow
+        lea     way,a0
+        add.l   #(PAPER_Y/2*SW/2)+(PAPER_X/2),a0
+        move.w  #(PAPER_H/2)-1,d1
+.wrow:  moveq   #(PAPER_W/8)-1,d0
+.dull:  move.l  #$1F1F1F1F,(a0)+
+        dbf     d0,.dull
+        lea     HALF_ON(a0),a0
+        dbf     d1,.wrow
+        bsr     new_tiles
+        lea     pic,a0                          ; the paper
+        add.l   #((PAPER_Y*SW)+PAPER_X)*2,a0
+        move.w  #PAPER_H-1,d1
+.empty: moveq   #(PAPER_W/2)-1,d0
+.white: move.l  #$E719E719,(a0)+
+        dbf     d0,.white
+        lea     PAPER_ON(a0),a0
+        dbf     d1,.empty
+        moveq   #0,d4
+        moveq   #0,d5
+        bsr     .marks
+        bra     .more
+.goes:  tst.w   speech_time                     ; what she says meanwhile: the next when the last is said
+        bne.s   .says
+        move.w  talk_line,d0
+        bsr     talk
+        tst.w   d0
+        beq.s   .says
+        addq.w  #1,talk_line
+.says:  move.w  drawn_to,d4
+        cmp.w   #250,d4
+        bhs.s   .ready
+        moveq   #1,d5                           ; how much at a time: more when there is a click
+        tst.w   buttons
+        beq.s   .slow
+        moveq   #7,d5
+        bra.s   .now
+.slow:  btst    #0,seq_time+1
+        bne.s   .more
+.now:   move.w  d4,d0
+        add.w   d5,d0
+        cmp.w   #250,d0
+        bls.s   .most
+        move.w  #250,d0
+.most:  move.w  d0,drawn_to
+        addq.w  #1,d4
+        subq.w  #1,d5
+        bsr     .marks
+        move.w  seq_time,d0                     ; the crayon
+        ext.l   d0
+        divu.w  #11,d0
+        swap    d0
+        tst.w   d0
+        bne.s   .more
+        moveq   #SFX_CRAYON,d0
+        bsr     sfx
+.more:  moveq   #1,d0
+        bra.s   .out
+.ready: tst.w   speech_time                     ; looked at: till it is all said, and a while
+        bne.s   .more
+        addq.w  #1,drawn_to
+        cmp.w   #250+70,drawn_to
+        blo.s   .more
+.over:  clr.w   showing
+        clr.w   dim
+        bsr     .paper
+        bsr     put_back
+        bsr     new_tiles
+        move.w  #1,p_moved
+        move.w  #1,other+(p_moved-who)
+        moveq   #0,d0
+.out:   movem.l (sp)+,d1-d7/a0-a5
+        rts
+.paper: move.w  #PAPER_X,clip
+        move.w  #PAPER_Y,clip+2
+        move.w  #PAPER_X+PAPER_W,clip+4
+        move.w  #PAPER_Y+PAPER_H,clip+6
+        rts
+; (what is drawn at D4 – D4 + D5)
+.marks: lea     drawing_file+4,a1               ; its colours, and when each is drawn
+        lea     drawing_file+4+(PAPER_W*PAPER_H*2),a0
+        lea     pic,a2
+        add.l   #((PAPER_Y*SW)+PAPER_X)*2,a2
+        lea     PAPER_LAST(a1),a1               ; (each row's last)
+        lea     PAPER_LAST(a2),a2
+        move.w  #PAPER_H-1,d3
+.row:   move.w  #PAPER_W-1,d1
+.px:    move.b  (a0)+,d0
+        sub.b   d4,d0
+        cmp.b   d5,d0
+        bls.s   .put
+.on:    dbf     d1,.px
+        lea     PAPER_W*2(a1),a1
+        lea     SW*2(a2),a2
+        dbf     d3,.row
+        rts
+.put:   move.w  d1,d2
+        neg.w   d2
+        move.w  (a1,d2.w*2),(a2,d2.w*2)
+        bra.s   .on
 
 ; --- June -----------------------------------------------------------------------------------------
 
@@ -572,7 +1462,20 @@ nearest:
 ; Each frame: a step of her way, which way she looks, how she holds the torch
 june:   tst.w   walking
         beq     .stands
-        ; the farthest square on her way that she can go straight to
+        tst.w   led                             ; straight to where a scene wants her
+        beq.s   .free
+        move.w  led_to,d2
+        move.w  led_to+2,d1
+        fmove.s #460.0,fp4
+        bsr     stride
+        addq.w  #1,steps
+        tst.w   d0
+        beq     .poses
+        clr.w   led
+        clr.w   walking
+        clr.w   steps
+        bra     .poses
+.free:  ; the farthest square on her way that she can go straight to
         move.w  june_x+1,d0
         move.w  june_y+1,d1
         bsr     square
@@ -756,28 +1659,9 @@ june:   tst.w   walking
         beq.s   .asit
         move.w  d1,pose
         move.w  #1,p_moved
-.asit:  ; her face: she blinks, and her mouth goes while she speaks
-        moveq   #0,d0
-        tst.w   speech_time
-        beq.s   .silent
-        move.w  clock,d1
-        lsr.w   #2,d1
-        and.w   #15,d1
-        lea     mouth,a0
-        tst.b   (a0,d1.w)
-        beq.s   .silent
-        moveq   #POSE_TALK,d0
-.silent: subq.w #1,blink
-        bgt.s   .awake
-        moveq   #POSE_BLINK,d0
-        cmp.w   #-7,blink
-        bgt.s   .awake
-        bsr     random
-        and.w   #255,d0
-        add.w   #90,d0
-        move.w  d0,blink
-        moveq   #0,d0
-.awake: cmp.w   face,d0
+.asit:  moveq   #0,d1                           ; she blinks, and her mouth goes while she speaks
+        bsr     faces
+        cmp.w   face,d0
         beq.s   .done
         move.w  d0,face
         move.w  #1,p_moved
@@ -1260,18 +2144,66 @@ aim:    bsr     pointer_place
 
 ; Whoever has moved: the room is put back where they were, and then they are drawn, the farther one first
 draw_people:
+        move.w  #6,often                        ; (frames)
         bsr     stirs
         bsr     place_who
+        tst.w   other+(p_here-who)
+        bne.s   .two
         tst.w   p_dirty
         beq.s   .none
         bsr     clear_who
-        bsr     draw_who
+        bra     draw_who
 .none:  rts
+.two:   move.w  #14,often
+        tst.w   p_dirty                         ; (seldom while June moves: that is enough to do)
+        beq.s   .hers1
+        move.w  #40,often
+.hers1: bsr     swap_who
+        bsr     stirs
+        bsr     place_who
+        bsr     swap_who
+        move.w  p_dirty,d0
+        or.w    other+(p_dirty-who),d0
+        beq.s   .none
+        movem.w p_clip,d0-d3                    ; if they touch, both
+        movem.w other+(p_clip-who),d4-d7
+        cmp.w   d6,d0
+        bge.s   .apart
+        cmp.w   d4,d2
+        ble.s   .apart
+        cmp.w   d7,d1
+        bge.s   .apart
+        cmp.w   d5,d3
+        ble.s   .apart
+        move.w  #1,p_dirty
+        move.w  #1,other+(p_dirty-who)
+.apart: tst.w   p_dirty
+        beq.s   .hers
+        bsr     clear_who
+.hers:  tst.w   other+(p_dirty-who)
+        beq.s   .cleared
+        bsr     swap_who
+        bsr     clear_who
+        bsr     swap_who
+.cleared: move.w depth,d0
+        cmp.w   other+(depth-who),d0
+        blt.s   .mara
+        bsr.s   .june
+        bra.s   .maras
+.mara:  bsr.s   .maras
+.june:  tst.w   p_dirty
+        beq     .none
+        bra     draw_who
+.maras: tst.w   other+(p_dirty-who)
+        beq     .none
+        bsr     swap_who
+        bsr     draw_who
+        bra     swap_who
 
 ; What she shines at throws light back on her: when that is another place now, she is to be drawn anew (not every frame)
 stirs:  move.w  clock,d0
         sub.w   p_lit_at,d0
-        cmp.w   #6,d0
+        cmp.w   often,d0
         blo.s   .same
         lea     target,a0
         lea     p_lit_by,a1
@@ -1321,7 +2253,10 @@ place_who:
         fsub.s  #640.0,fp1
         fmul.s  #0.7142857,fp1
         fmove.l fp1,d0
-        move.w  d0,depth
+        cmp.l   #255,d0
+        ble.s   .seen
+        move.l  #255,d0
+.seen:  move.w  d0,depth
         move.l  p_file,a5
         fmove.l (a5),fp0                         ; pixels a pixel of the pictures, 16.16, and the other way
         fmul.x  fp2,fp0
@@ -2128,6 +3063,11 @@ shadows:
         fmove.l fp0,d0
         move.w  d0,ray_z
 .still: move.w  #RAYS,rays_left
+        move.w  p_dirty,d0                      ; (fewer when there has been much to draw)
+        or.w    other+(p_dirty-who),d0
+        beq.s   .rays
+        move.w  #RAYS/2,rays_left
+.rays:
         move.w  ptr_x,d0                        ; the 32 x 32 pixels the beam is in
         move.w  d0,d2
         sub.w   reach_x,d0
@@ -2557,6 +3497,209 @@ enter_room:
         fmove.s fp0,june_fy
         fmove.s #1.0,fp0
         fmove.s fp0,target_far
+        bra     room_light
+
+; Place D0 of the room is to look like D1 (RO_PLACES)
+PL_X            equ     0                       ; W  a place: where, how wide, how high; then L where each of its looks is:
+PL_Y            equ     2
+PL_W            equ     4
+PL_H            equ     6
+PL_LOOKS        equ     8
+LO_PIC          equ     0                       ; L  each: as the room's own
+LO_LIT          equ     4
+LO_FAR          equ     8
+LO_WAY          equ     12
+LO_CUBES        equ     16
+LO_THINGS       equ     20
+LO_SOLID        equ     24                      ; W how many, then W which cube, W 1 solid
+LO_WALK         equ     28                      ; W how many, then W which square, W 1 free
+look_so:
+        movem.l d0-d7/a0-a6,-(sp)
+        tst.w   d0
+        bne.s   .other
+        move.w  d1,door_is
+.other: lea     room_file,a4
+        lea     (a4),a5
+        add.l   RO_PLACES(a4),a5
+        addq.l  #4,a5                           ; (how many there are)
+        move.l  (a5,d0.w*4),a5
+        add.l   a4,a5                           ; A5: the place
+        lea     PL_LOOKS(a5),a6
+        move.l  (a6,d1.w*4),a6
+        add.l   a4,a6                           ; A6: the look
+        move.w  PL_X(a5),clip
+        move.w  PL_Y(a5),clip+2
+        move.w  PL_X(a5),d0
+        add.w   PL_W(a5),d0
+        move.w  d0,clip+4
+        move.w  PL_Y(a5),d0
+        add.w   PL_H(a5),d0
+        move.w  d0,clip+6
+        moveq   #0,d5                           ; D5: its first pixel
+        move.w  PL_Y(a5),d5
+        mulu.w  #SW,d5
+        moveq   #0,d0
+        move.w  PL_X(a5),d0
+        add.l   d0,d5
+        move.l  #SW,d6                          ; D6: from the end of a row of it to the next
+        sub.w   PL_W(a5),d6
+        ; colours
+        lea     (a4),a2
+        add.l   RO_COLOURS(a4),a2
+        move.l  LO_PIC(a6),a0
+        add.l   a4,a0
+        lea     pic0,a1
+        add.l   d5,a1
+        add.l   d5,a1
+        moveq   #0,d0
+        move.w  PL_H(a5),d3
+.prow:  move.w  PL_W(a5),d2
+.pic:   move.b  (a0)+,d0
+        move.w  (a2,d0.w*2),(a1)+
+        subq.w  #1,d2
+        bne.s   .pic
+        add.l   d6,a1
+        add.l   d6,a1
+        subq.w  #1,d3
+        bne.s   .prow
+        ; light, both kinds, and as it is now
+        move.l  LO_LIT(a6),a0
+        add.l   a4,a0
+        lea     shade_off,a1
+        add.l   d5,a1
+        lea     shade_on,a2
+        add.l   d5,a2
+        lea     light_numbers,a3
+        move.w  PL_H(a5),d3
+.lrow:  move.w  PL_W(a5),d2
+.lit:   moveq   #0,d0
+        move.b  (a0)+,d0
+        move.w  d0,d1
+        and.w   #15,d1
+        move.b  (a3,d1.w),(a2)+
+        lsr.w   #4,d0
+        move.b  (a3,d0.w),(a1)+
+        subq.w  #1,d2
+        bne.s   .lit
+        add.l   d6,a1
+        add.l   d6,a2
+        subq.w  #1,d3
+        bne.s   .lrow
+        lea     shade_off,a0
+        tst.w   lamp_on
+        beq.s   .off
+        lea     shade_on,a0
+.off:   add.l   d5,a0
+        lea     shade0,a1
+        add.l   d5,a1
+        move.w  PL_H(a5),d3
+.nrow:  move.w  PL_W(a5),d2
+        lsr.w   #2,d2
+.now:   move.l  (a0)+,(a1)+
+        subq.w  #1,d2
+        bne.s   .now
+        add.l   d6,a0
+        add.l   d6,a1
+        subq.w  #1,d3
+        bne.s   .nrow
+        ; how far
+        move.l  LO_FAR(a6),a0
+        add.l   a4,a0
+        lea     room_far,a1
+        add.l   d5,a1
+        move.w  PL_H(a5),d3
+.frow:  move.w  PL_W(a5),d2
+        lsr.w   #2,d2
+.far:   move.l  (a0)+,(a1)+
+        subq.w  #1,d2
+        bne.s   .far
+        add.l   d6,a1
+        subq.w  #1,d3
+        bne.s   .frow
+        ; which way each 2 x 2 faces, and its cube
+        moveq   #0,d5
+        move.w  PL_Y(a5),d5
+        lsr.w   #1,d5
+        mulu.w  #SW/2,d5
+        moveq   #0,d0
+        move.w  PL_X(a5),d0
+        lsr.w   #1,d0
+        add.l   d0,d5
+        lsr.w   #1,d6
+        move.l  LO_WAY(a6),a0
+        add.l   a4,a0
+        move.l  LO_CUBES(a6),a2
+        add.l   a4,a2
+        lea     way0,a1
+        add.l   d5,a1
+        lea     room_cubes,a3
+        add.l   d5,a3
+        add.l   d5,a3
+        move.w  PL_H(a5),d3
+        lsr.w   #1,d3
+.wrow:  move.w  PL_W(a5),d2
+        lsr.w   #1,d2
+.way:   move.b  (a0)+,(a1)+
+        move.w  (a2)+,(a3)+
+        subq.w  #1,d2
+        bne.s   .way
+        add.l   d6,a1
+        add.l   d6,a3
+        add.l   d6,a3
+        subq.w  #1,d3
+        bne.s   .wrow
+        ; what is pointed at
+        move.l  LO_THINGS(a6),a0
+        add.l   a4,a0
+        moveq   #0,d5
+        move.w  PL_Y(a5),d5
+        lsr.w   #2,d5
+        mulu.w  #SW/4,d5
+        moveq   #0,d0
+        move.w  PL_X(a5),d0
+        lsr.w   #2,d0
+        add.l   d0,d5
+        lsr.w   #1,d6
+        lea     room_things,a1
+        add.l   d5,a1
+        move.w  PL_H(a5),d3
+        lsr.w   #2,d3
+.trow:  move.w  PL_W(a5),d2
+        lsr.w   #2,d2
+.thing: move.b  (a0)+,(a1)+
+        subq.w  #1,d2
+        bne.s   .thing
+        add.l   d6,a1
+        subq.w  #1,d3
+        bne.s   .trow
+        ; which cubes stop the light now, and where she can walk
+        move.l  LO_SOLID(a6),a0
+        lea     room_solid,a1
+        bsr.s   .change
+        move.l  LO_WALK(a6),a0
+        lea     room_walk,a1
+        bsr.s   .change
+        addq.b  #1,ray_age                      ; (all the shadows anew)
+        bne.s   .aged
+        addq.b  #1,ray_age
+.aged:  bsr     near_tiles
+        bsr     put_back
+        bsr     new_tiles
+        move.w  #1,p_moved
+        move.w  #1,other+(p_moved-who)
+        movem.l (sp)+,d0-d7/a0-a6
+        rts
+.change: add.l  a4,a0
+        move.w  (a0)+,d2
+        beq.s   .changed
+.each:  moveq   #0,d0
+        move.w  (a0)+,d0
+        move.w  (a0)+,d1
+        move.b  d1,(a1,d0.l)
+        subq.w  #1,d2
+        bne.s   .each
+.changed: rts
+
 ; The room's light as the lamp is now, and all of it drawn anew
 room_light:
         lea     shade_off,a0
@@ -2584,6 +3727,9 @@ room_light:
         move.w  #1,p_moved
         clr.l   p_made_of
         clr.w   p_was+4
+        move.w  #1,other+(p_moved-who)
+        clr.l   other+(p_made_of-who)
+        clr.w   other+(p_was+4-who)
         rts
 .all:   moveq   #0,d0
         move.w  #SW,d1
@@ -2713,13 +3859,18 @@ fixed_colours:
         cmp.w   #8,d0
         bne.s   .step
         dbf     d2,.bulb
+        move.l  #$FFB88048,VID+VID_PALETTE+(255*4)
         lea     VID+VID_PALETTE+(C_DUST*4),a0
         move.l  #$B0FFF4D8,(a0)+
         move.l  #$E8080610,(a0)+                ; the words' edge
         move.l  #$FFFFD860,(a0)+                ; June's
         move.l  #$FFE6E0D2,(a0)+                ; names
         move.l  #$D0F0ECE0,(a0)+                ; the pointer
-        move.l  #$FFFFD860,(a0)+
+        move.l  #$FF9CE0D0,(a0)+                ; Mara's
+        move.l  #$FFF0E8CC,(a0)+                ; what is in the pocket
+        move.l  #$FFC83028,(a0)+
+        move.l  #$FF44904C,(a0)+
+        move.l  #$FF3E5A90,(a0)+
         rts
 
 ; Each frame: the darkness's colours, all the darker as the room comes and goes
@@ -2740,10 +3891,13 @@ colours:
 .there: clr.w   fading
         bra.s   .dark
 .same:  rts
-.full:  tst.w   coloured
+.full:  move.w  dim,d2                          ; (darker round a drawing)
+        cmp.w   dim_was,d2
+        bne.s   .dims
+        tst.w   coloured
         bne.s   .same
-        move.w  #1,coloured
-        moveq   #0,d2
+.dims:  move.w  #1,coloured
+        move.w  d2,dim_was
 .dark:  lea     palette,a0
         tst.w   title
         beq.s   .room
@@ -2769,7 +3923,10 @@ colours:
         dbf     d6,.part
         move.l  d0,(a1)+
         dbf     d7,.one
-        move.w  d2,d0                           ; and what shines by itself
+        moveq   #0,d0                           ; and what shines by itself
+        tst.w   dim
+        bne.s   .shines
+        move.w  d2,d0
         lsl.w   #4,d0
         cmp.w   #255,d0
         bls.s   .shines
@@ -2818,16 +3975,25 @@ make_bulbs:
         addq.w  #7,d5
         cmp.w   #35,d5
         bne.s   .colour
+        lea     bulb_images,a1                  ; and one that is dark
+        move.w  #255,d0
+.dark:  tst.b   (a1)+
+        sne     d1
+        and.b   #C_INK,d1
+        move.b  d1,(a0)+
+        dbf     d0,.dark
         rts
 
 sprites:
         lea     VID+VID_SPRITE,a0
-        tst.w   fade
+        move.w  fade,d0
+        or.w    showing,d0
         beq.s   .on
         move.w  #SPR_WORDS-1,d0
 .off:   clr.w   SPR_CTRL(a0)
         lea     VID_SPRITE_SIZE(a0),a0
         dbf     d0,.off
+        bsr     speech
         bra     pointer
 .on:    ; where the torch's glass is on the screen
         fmove.s hand+4,fp0
@@ -2939,16 +4105,33 @@ sprites_on:
         move.w  #96,SPR_ALPHA(a0)
         move.w  #SPR_ON|(3<<SPR_PRIO),SPR_CTRL(a0)
 .nolamp: lea    VID_SPRITE_SIZE(a0),a0
-        move.l  #((549-8)<<16),SPR_X(a0)
+        clr.w   SPR_CTRL(a0)
+        tst.w   door_is                         ; (it is not seen when the door is open)
+        beq.s   .pane
+        cmp.w   #3,door_is
+        bne.s   .open
+.pane:  move.l  #((549-8)<<16),SPR_X(a0)
         move.l  #((93-8)<<16),SPR_Y(a0)
-        move.l  #bulb_images+(3*256),SPR_IMAGE(a0)
         move.w  #16,SPR_W(a0)
         move.w  #16,SPR_H(a0)
-        move.l  #$48000,SPR_SCALEX(a0)
-        move.l  #$48000,SPR_SCALEY(a0)
-        move.w  #170,SPR_ALPHA(a0)
+        move.l  #bulb_images+(3*256),SPR_IMAGE(a0)
+        move.l  #$48000,d0
+        move.w  #170,d1
+        tst.w   pane_dark                       ; somebody stands before it
+        beq.s   .blue
+        move.l  #bulb_images+(5*256),SPR_IMAGE(a0)
+        move.l  #$1C000,d0
+        addq.w  #5,pane_dark
+        cmp.w   #200,pane_dark
+        blo.s   .darker
+        move.w  #200,pane_dark
+.darker: move.w #255,d1
+        sub.w   pane_dark,d1
+.blue:  move.l  d0,SPR_SCALEX(a0)
+        move.l  d0,SPR_SCALEY(a0)
+        move.w  d1,SPR_ALPHA(a0)
         move.w  #SPR_ON|(3<<SPR_PRIO),SPR_CTRL(a0)
-        lea     VID_SPRITE_SIZE(a0),a0
+.open:  lea     VID_SPRITE_SIZE(a0),a0
         ; the small lamps: each comes and goes a little
         move.l  room_bulbs,a1
         moveq   #0,d7
@@ -3077,6 +4260,97 @@ sprites_on:
         lea     VID_SPRITE_SIZE(a0),a0
         dbf     d7,.mote
         bsr     speech
+        bra     pointer
+
+; Her pocket, when there is something in it, with that sticking up out of it; and what is in her hand, at the pointer
+ITEM_X          equ     16
+ITEM_WIDE       equ     54
+ITEM_Y          equ     268
+POCKET_Y        equ     304
+pockets:
+        lea     VID+VID_SPRITE+(SPR_ITEMS*VID_SPRITE_SIZE),a0
+        lea     pocket,a1
+        moveq   #0,d7
+        moveq   #0,d6                           ; (is there anything?)
+        tst.w   pocket_new
+        beq.s   .item
+        subq.w  #1,pocket_new
+.item:  clr.w   SPR_CTRL(a0)
+        move.w  (a1)+,d0
+        beq     .none
+        moveq   #1,d6
+        cmp.w   held,d0
+        beq     .none
+        move.w  fade,d1
+        or.w    showing,d1
+        bne     .none
+        move.w  d7,d1
+        mulu.w  #ITEM_WIDE,d1
+        add.w   #ITEM_X+12,d1
+        swap    d1
+        clr.w   d1
+        move.l  d1,SPR_X(a0)
+        move.w  #ITEM_Y+14,d1
+        cmp.w   pointed,d0                      ; it comes up when it is pointed at, and when it is new
+        beq.s   .up
+        tst.w   pocket_new
+        beq.s   .down
+.up:    sub.w   #12,d1
+.down:  swap    d1
+        clr.w   d1
+        move.l  SPR_Y(a0),d2                    ; (softly)
+        sub.l   d2,d1
+        asr.l   #2,d1
+        add.l   d2,d1
+        move.l  d1,SPR_Y(a0)
+        bsr     .image
+        move.l  #$20000,SPR_SCALEX(a0)
+        move.l  #$20000,SPR_SCALEY(a0)
+.none:  lea     VID_SPRITE_SIZE(a0),a0
+        addq.w  #1,d7
+        cmp.w   #POCKET_N,d7
+        bne     .item
+        clr.w   SPR_CTRL(a0)                    ; the pocket itself
+        tst.w   d6
+        beq.s   .empty
+        move.w  fade,d1
+        or.w    showing,d1
+        bne.s   .empty
+        move.l  #((8+32)<<16),SPR_X(a0)
+        move.l  #((POCKET_Y+16)<<16),SPR_Y(a0)
+        move.l  #pocket_images,SPR_IMAGE(a0)
+        move.w  #64,SPR_W(a0)
+        move.w  #32,SPR_H(a0)
+        move.l  #$20000,SPR_SCALEX(a0)
+        move.l  #$20000,SPR_SCALEY(a0)
+        clr.w   SPR_ALPHA(a0)
+        move.w  #SPR_ON|(3<<SPR_PRIO),SPR_CTRL(a0)
+.empty: lea     VID_SPRITE_SIZE(a0),a0
+        clr.w   SPR_CTRL(a0)
+        move.w  held,d0
+        beq.s   .free
+        move.w  ptr_x,d1
+        addq.w  #6,d1
+        swap    d1
+        clr.w   d1
+        move.l  d1,SPR_X(a0)
+        move.w  ptr_y,d1
+        addq.w  #6,d1
+        swap    d1
+        clr.w   d1
+        move.l  d1,SPR_Y(a0)
+        bsr.s   .image
+.free:  rts
+.image: sub.w   #ITEMS,d0
+        mulu.w  #24*28,d0
+        add.l   #pocket_images+(64*32),d0
+        move.l  d0,SPR_IMAGE(a0)
+        move.w  #24,SPR_W(a0)
+        move.w  #28,SPR_H(a0)
+        clr.w   SPR_ALPHA(a0)
+        move.w  #SPR_ON|(3<<SPR_PRIO),SPR_CTRL(a0)
+        rts
+
 ; The pointer: a small ring, yellow round what can be pointed at
 pointer:
         lea     VID+VID_SPRITE+(SPR_POINTER*VID_SPRITE_SIZE),a0
@@ -3161,8 +4435,9 @@ say_thing:
         moveq   #0,d0
         move.b  (a0),d0
         addq.b  #1,(a0)
-; … or line D0 (round and round) of the kind A2 under [A1]
+; … or she says line D0 (round and round) of the kind A2 under [A1]
 say_line:
+        clr.w   speaker
         bsr     find_line                       ; → A0 = the words, or 0
         move.l  a0,d0
         beq.s   .none
@@ -3262,7 +4537,7 @@ find_line:
         bne.s   .to_end
 .ended: rts
 
-; June says the words at A0, to the end of their line: in rows over her head, for as long as it takes to read them
+; The speaker says the words at A0, to the end of their line: in rows over their head, for as long as it takes to read them
 ROW_MOST        equ     36                      ; letters in a row
 say:    movem.l d0-d7/a0-a5,-(sp)
         lea     speech_rows,a1                  ; into rows: each ends at a space
@@ -3325,7 +4600,10 @@ say:    movem.l d0-d7/a0-a5,-(sp)
         bhs.s   .drawn
         move.l  a4,a0
         move.w  #C_JUNE,d3
-        move.w  d7,d4                           ; (which row it is, for those who place it)
+        tst.w   speaker
+        beq.s   .hers
+        move.w  #C_MARA,d3
+.hers:
         bsr     words
         move.w  d0,(a5)+
         lea     ROW_BYTES(a4),a4
@@ -3355,15 +4633,25 @@ speech: tst.w   speech_time
         addq.w  #1,speech_age
         subq.w  #1,speech_time
         beq     hush
-        fmove.s june_far,fp0                    ; over her head
-        fmove.s #912.0,fp1
-        fdiv.x  fp0,fp1
-        fmul.s  #101.0,fp1
-        fmove.l fp1,d0
-        move.w  feet_y,d5
-        sub.w   d0,d5
-        move.w  speech_n,d0
+        move.w  #SW/2,d6                        ; over their head; or under a drawing
+        move.w  #PAPER_Y+PAPER_H+8,d5
+        tst.w   showing
+        bne.s   .under
+        tst.w   speaker
+        beq.s   .june
+        tst.w   other+(p_here-who)
+        beq.s   .june
+        bsr     swap_who
+        bsr.s   .over
+        bsr     swap_who
+        bra.s   .under
+.june:  bsr.s   .over
+.under: move.w  speech_n,d0
         mulu.w  #ROW_HIGH,d0
+        tst.w   showing
+        beq.s   .above
+        moveq   #0,d0
+.above:
         sub.w   d0,d5
         cmp.w   #4,d5
         bge.s   .fits
@@ -3373,8 +4661,8 @@ speech: tst.w   speech_time
         moveq   #0,d7
 .row:   cmp.w   speech_n,d7
         bhs.s   .done
-        move.w  (a1)+,d2                        ; its middle over her, but all of it on the screen
-        move.w  feet_x,d0
+        move.w  (a1)+,d2                        ; its middle over them, but all of it on the screen
+        move.w  d6,d0
         move.w  d2,d1
         lsr.w   #1,d1
         sub.w   d1,d0
@@ -3392,6 +4680,17 @@ speech: tst.w   speech_time
         addq.w  #1,d7
         bra.s   .row
 .done:  rts
+; (→ D6, D5 = over their head)
+.over:  fmove.s june_far,fp0
+        fmove.s #912.0,fp1
+        fdiv.x  fp0,fp1
+        move.l  p_file,a0
+        fmul.l  PF_TALL(a0),fp1
+        fmove.l fp1,d0
+        move.w  feet_y,d5
+        sub.w   d0,d5
+        move.w  feet_x,d6
+        rts
 
 ; The sprites from A0 on, for words D2 pixels wide, put at D0, D5 → A0 = the next
 place_words:
@@ -3419,18 +4718,45 @@ show_label:
 .off:   clr.w   SPR_CTRL(a0)
         lea     VID_SPRITE_SIZE(a0),a0
         dbf     d0,.off
+        lea     label_row,a4
+        move.w  held,d7
+        beq.s   .one
+        bsr.s   .name
         move.w  pointed,d7
+        beq.s   .ready
+        cmp.w   held,d7
+        beq.s   .ready
+        move.b  #' ',(a4)+
+        move.b  #'>',(a4)+
+        move.b  #' ',(a4)+
+.one:   move.w  pointed,d7
+        beq.s   .ready
+        bsr.s   .name
+.ready: clr.b   (a4)
+        tst.b   label_row
         beq.s   .none
-        bsr     thing_at
+        bra.s   show_row
+.none:  rts
+; (the name of thing D7 to A4)
+.name:  bsr     thing_at
         lea     TH_NAME(a1),a1
         lea     key_name,a2
         moveq   #0,d0
         bsr     find_line
         move.l  a0,d0
-        bne.s   label
-.none:  rts
+        beq.s   .none
+        moveq   #40,d1
+.copy:  move.b  (a0)+,d0
+        beq.s   .none
+        cmp.b   #10,d0
+        beq.s   .none
+        cmp.b   #13,d0
+        beq.s   .none
+        move.b  d0,(a4)+
+        dbf     d1,.copy
+        rts
 ; The words at A0, to the end of their line, there
-label:  lea     label_row,a1
+label:  lea     label_row,a4
         moveq   #ROW_BYTES-2,d1
 .copy:  move.b  (a0)+,d0
         beq.s   .copied
@@ -3438,9 +4764,10 @@ label:  lea     label_row,a1
         beq.s   .copied
         cmp.b   #13,d0
         beq.s   .copied
-        move.b  d0,(a1)+
+        move.b  d0,(a4)+
         dbf     d1,.copy
-.copied: clr.b  (a1)
+.copied: clr.b  (a4)
+show_row:
         move.l  #VID+VID_SPRITE+(SPR_LABEL*VID_SPRITE_SIZE),word_next
         move.l  #label_images,word_image
         lea     label_row,a0
@@ -3537,7 +4864,13 @@ SFX_DOOR        equ     2
 SFX_KNOCK       equ     3
 SFX_ANSWER      equ     4
 SFX_ANSWER4     equ     100                     ; (the fourth knock, that does not always come)
-SFX_VOICES      equ     5
+SFX_WHEEL       equ     5
+SFX_OPEN        equ     6
+SFX_SHUT        equ     7
+SFX_WOOD        equ     8
+SFX_CRAYON      equ     9
+SFX_PAPER       equ     10
+SFX_VOICES      equ     11
 SFX_VOICE       equ     16
 X_WAVE          equ     0                       ; W
 X_FRAMES        equ     2                       ; W  how long until it is let go
@@ -3615,6 +4948,7 @@ room_parts: dc.l    room_far,(SW*SH/4),way0,(SW/2*SH/2/4),room_cubes,(SW/2*SH/2/
 title_name: dc.b    "title.room",0
 bedroom_name: dc.b  "bedroom.room",0
 june_name:  dc.b    "june.bin",0
+mara_name:  dc.b    "mara.bin",0
             even
 song:       incbin  "june.n68s"
             even
@@ -3622,11 +4956,13 @@ normals:    incbin  "normals.bin"
 torch:      incbin  "torch.bin"
 glow:       incbin  "glow.bin"
 beam:       incbin  "beam.bin"
+pocket_images: incbin "pocket.bin"
 mote:       dc.b    C_DUST,0
             even
 script_name: dc.b   "script.txt",0
 id_start:   dc.b    "start",0
 key_say:    dc.b    "say",0
+key_end:    dc.b    "end",0
 id_title:   dc.b    "title",0
 key_name:   dc.b    "name",0
 key_look:   dc.b    "look",0
@@ -3634,7 +4970,133 @@ key_use:    dc.b    "use",0
 key_on:     dc.b    "on",0
 key_off:    dc.b    "off",0
 key_answer: dc.b    "answer",0
+key_not:    dc.b    "not",0
+key_sneak:  dc.b    "sneak",0
+key_leave:  dc.b    "leave",0
+key_quiet:  dc.b    "quiet",0
+key_take:   dc.b    "take",0
+key_again:  dc.b    "again",0
+key_dark:   dc.b    "dark",0
+key_door:   dc.b    "door",0
+key_watched: dc.b   "watched",0
+key_placed: dc.b    "placed",0
+key_else:   dc.b    "else",0
+key_june:   dc.b    "june",0
+id_block:   dc.b    "block",0
+id_hint:    dc.b    "hint",0
+id_comes:   dc.b    "mara comes",0
+id_again:   dc.b    "mara again",0
+id_night:   dc.b    "mara night",0
+id_where:   dc.b    "mara where",0
+id_hush:    dc.b    "mara hush",0
+id_talk1:   dc.b    "mara talk 1",0
+id_talk2:   dc.b    "mara talk 2",0
+id_talk3:   dc.b    "mara talk 3",0
+id_pipes:   dc.b    "mara pipes",0
+id_bed:     dc.b    "mara bed",0
+id_show:    dc.b    "mara show",0
+id_reads:   dc.b    "mara reads",0
+id_knocks:  dc.b    "mara knocks",0
+id_hears:   dc.b    "mara hears",0
+id_leaves:  dc.b    "mara leaves",0
+id_last:    dc.b    "mara last",0
+id_after:   dc.b    "after",0
+id_draws:   dc.b    "she draws",0
+id_out:     dc.b    "out",0
+file_knocker: dc.b  "knocker.drawing",0
             even
+; What can be in her pocket: as the room's things, but it stands nowhere
+items:      dc.w    0,0,0
+            dc.b    "knocker",0,0,0
+            dc.w    0,0,0
+            dc.b    "block",0,0,0,0,0
+
+; The scenes
+sq_comes:   dc.w    SQ_SET
+            dc.l    pane_dark
+            dc.w    1, SQ_WAIT,80
+            dc.w    SQ_SFX,SFX_WHEEL, SQ_WAIT,44, SQ_SFX,SFX_WHEEL, SQ_WAIT,46
+            dc.w    SQ_SFX,SFX_OPEN, SQ_HERE,1,548,236,6, SQ_LOOK,PL_DOOR,1, SQ_SET
+            dc.l    pane_dark
+            dc.w    0, SQ_WAIT,20, SQ_WALK,540,186, SQ_TURN,5, SQ_WAIT,20, SQ_TALK
+            dc.l    id_comes
+            dc.w    SQ_SET
+            dc.l    mara_is
+            dc.w    1, SQ_END
+sq_again:   dc.w    SQ_SET
+            dc.l    pane_dark
+            dc.w    1, SQ_WAIT,60, SQ_SFX,SFX_WHEEL, SQ_WAIT,46
+            dc.w    SQ_SFX,SFX_OPEN, SQ_HERE,1,548,236,6, SQ_LOOK,PL_DOOR,1, SQ_SET
+            dc.l    pane_dark
+            dc.w    0, SQ_WAIT,10, SQ_WALK,540,186, SQ_TURN,5, SQ_TALK
+            dc.l    id_again
+            dc.w    SQ_SET
+            dc.l    mara_is
+            dc.w    1, SQ_END
+sq_night:   dc.w    SQ_WAIT,20, SQ_TALK
+            dc.l    id_night
+            dc.w    SQ_WALK,548,236, SQ_SFX,SFX_SHUT, SQ_LOOK,PL_DOOR,0, SQ_HERE,0,548,236,2
+            dc.w    SQ_WAIT,30, SQ_SFX,SFX_WHEEL, SQ_WAIT,40, SQ_SET
+            dc.l    mara_is
+            dc.w    0, SQ_END
+sq_where:   dc.w    SQ_TALK
+            dc.l    id_where
+            dc.w    SQ_END
+sq_hush:    dc.w    SQ_TALK
+            dc.l    id_hush
+            dc.w    SQ_END
+sq_talk1:   dc.w    SQ_TALK
+            dc.l    id_talk1
+            dc.w    SQ_END
+sq_talk2:   dc.w    SQ_TALK
+            dc.l    id_talk2
+            dc.w    SQ_END
+sq_talk3:   dc.w    SQ_TALK
+            dc.l    id_talk3
+            dc.w    SQ_END
+sq_pipes:   dc.w    SQ_TALK
+            dc.l    id_pipes
+            dc.w    SQ_END
+sq_bed:     dc.w    SQ_TALK
+            dc.l    id_bed
+            dc.w    SQ_END
+sq_draws:   dc.w    SQ_SFX,SFX_PAPER, SQ_DRAW
+            dc.l    file_knocker,id_draws
+            dc.w    SQ_SET
+            dc.l    drawn
+            dc.w    1, SQ_SFX,SFX_PAPER, SQ_GIVE,IT_KNOCKER, SQ_END
+; She shows Mara who knocks, and Mara goes to listen
+sq_show:    dc.w    SQ_TALK
+            dc.l    id_show
+            dc.w    SQ_SFX,SFX_PAPER, SQ_TAKE,IT_KNOCKER, SQ_POSE,2, SQ_WAIT,70, SQ_TALK
+            dc.l    id_reads
+            dc.w    SQ_POSE,0, SQ_JUNE,352,92, SQ_WALK,520,140, SQ_WALK,430,92, SQ_WALK,318,124, SQ_WALK,303,158
+            dc.w    SQ_TURN,4, SQ_WAIT,20, SQ_POSE,1, SQ_WAIT,50, SQ_TALK
+            dc.l    id_knocks
+            dc.w    SQ_SFX,SFX_KNOCK, SQ_WAIT,26, SQ_SFX,SFX_KNOCK, SQ_WAIT,26, SQ_SFX,SFX_KNOCK, SQ_WAIT,110
+            dc.w    SQ_SFX,SFX_ANSWER, SQ_WAIT,26, SQ_SFX,SFX_ANSWER, SQ_WAIT,26, SQ_SFX,SFX_ANSWER, SQ_WAIT,42
+            dc.w    SQ_SFX,SFX_ANSWER, SQ_WAIT,90, SQ_TALK
+            dc.l    id_hears
+            dc.w    SQ_SET
+            dc.l    mara_is
+            dc.w    2, SQ_END
+; The block is in the gap: she has heard enough, and goes, and does not see that the door does not shut
+sq_leaves:  dc.w    SQ_SFX,SFX_ANSWER, SQ_WAIT,26, SQ_SFX,SFX_ANSWER, SQ_WAIT,26, SQ_SFX,SFX_ANSWER, SQ_WAIT,42
+            dc.w    SQ_SFX,SFX_ANSWER, SQ_WAIT,60, SQ_POSE,0, SQ_WAIT,20, SQ_TALK
+            dc.l    id_leaves
+            dc.w    SQ_WALK,322,124, SQ_WALK,430,92, SQ_WALK,456,92, SQ_TURN,2, SQ_WAIT,14, SQ_LAMP,0, SQ_WAIT,30
+            dc.w    SQ_WALK,520,130, SQ_WALK,540,186, SQ_TURN,5, SQ_TALK
+            dc.l    id_last
+            dc.w    SQ_WALK,548,236, SQ_SFX,SFX_SHUT, SQ_LOOK,PL_DOOR,3, SQ_HERE,0,548,236,2, SQ_SET
+            dc.l    mara_is
+            dc.w    3, SQ_WAIT,90, SQ_TALK
+            dc.l    id_after
+            dc.w    SQ_END
+sq_out:     dc.w    SQ_SFX,SFX_OPEN, SQ_LOOK,PL_DOOR,2, SQ_WAIT,30, SQ_TALK
+            dc.l    id_out
+            dc.w    SQ_SFX,SFX_WOOD, SQ_LOOK,PL_DOOR,1, SQ_GIVE,IT_BLOCK, SQ_WAIT,40
+            dc.w    SQ_LEAD,540,176, SQ_LEAD,546,226, SQ_FADE, SQ_WAIT,40, SQ_TITLE
+talks:      dc.l    sq_talk1,sq_talk2,sq_talk3
 ; The room's light, the night's and then the lamp's: red, green, blue of 256; and the torch's
 room_colours: dc.w  26,31,54, 44,54,86, 70,88,130, 104,118,146, 140,118,98, 186,144,98, 230,178,112, 276,216,134
 torch_colour: dc.w  276,252,204
@@ -3661,6 +5123,18 @@ effects:    dc.w    WAVE_NOISE,4                ; a step: a boot on concrete
             dc.l    57<<16,-$1000,30<<16,0,240<<16,2600<<16,46<<16
             dc.w    WAVE_TRIANGLE,10            ; … from far down
             dc.l    52<<16,-$1000,12<<16,2<<16,420<<16,700<<16,90<<16
+            dc.w    WAVE_SAW,34                 ; the wheel in the door
+            dc.l    43<<16,$1800,7<<16,90<<16,520<<16,900<<16,60<<16
+            dc.w    WAVE_NOISE,50               ; the door, slowly
+            dc.l    26<<16,$0A00,15<<16,260<<16,900<<16,360<<16,60<<16
+            dc.w    WAVE_NOISE,10               ; … and shut
+            dc.l    30<<16,-$5000,24<<16,1<<16,420<<16,340<<16,80<<16
+            dc.w    WAVE_TRIANGLE,3             ; wood
+            dc.l    76<<16,-$4000,26<<16,0,60<<16,3200<<16,24<<16
+            dc.w    WAVE_NOISE,8                ; a crayon
+            dc.l    92<<16,$2000,5<<16,30<<16,90<<16,5200<<16,10<<16
+            dc.w    WAVE_NOISE,5                ; paper
+            dc.l    96<<16,-$6000,8<<16,8<<16,90<<16,6800<<16,14<<16
 sines:      dc.b    0,12,25,37,49,60,71,81,90,98,106,112,117,122,125,126,127,126,125,122,117,112,106,98,90,81,71,60,49,37,25,12
             dc.b    0,-12,-25,-37,-49,-60,-71,-81,-90,-98,-106,-112,-117,-122,-125,-126,-127,-126,-125,-122,-117,-112,-106,-98,-90,-81,-71,-60,-49,-37,-25,-12
 ring1:
@@ -3699,6 +5173,8 @@ fade:       ds.w    1                           ; 0 all there – 16 dark …
 fading:     ds.w    1                           ; … and which way it goes
 title:      ds.w    1
 coloured:   ds.w    1
+dim:        ds.w    1                           ; as fade, but not for what shines
+dim_was:    ds.w    1
 start_wait: ds.w    1
 mouse_x:    ds.w    1
 mouse_y:    ds.w    1
@@ -3710,9 +5186,6 @@ right_new:  ds.w    1
 pointed:    ds.w    1                           ; which thing, 0 none
 labelled:   ds.w    1
 to_do:      ds.w    1                           ; the thing she goes to
-lamp_on:    ds.w    1
-knock_time: ds.w    1
-answers:    ds.w    1                           ; how often the pipe has been knocked on
 ; Somebody: June
 who:
 june_x:     ds.l    1                           ; where, units 24.8 …
@@ -3752,6 +5225,45 @@ steps:      ds.w    1
 walking:    ds.w    1
 goal:       ds.w    1
 clip:       ds.w    4
+often:      ds.w    1
+other:      ds.b    who_end-who                 ; and Mara, the same
+mara_to:    ds.w    2
+mara_walks: ds.w    1
+mara_steps: ds.w    1
+mara_pose:  ds.w    1
+mara_stand: ds.w    3
+            ds.b    10
+; What has happened this evening
+story_vars:
+lamp_on:    ds.w    1
+lamp_since: ds.w    1                           ; how long somebody could have seen its light
+knock_time: ds.w    1
+answers:    ds.w    1                           ; how often the pipe has been knocked on
+drawn:      ds.w    1                           ; the one who knocks is
+mara_is:    ds.w    1                           ; 0 not here, 1 in the door, 2 at the pipe, 3 gone, and the door is ajar
+mara_talks: ds.w    1                           ; what has been talked of
+visits:     ds.w    1
+block_is:   ds.w    1                           ; 0 in its pile, 1 in the pocket, 2 in the gap
+door_is:    ds.w    1                           ; (PL_DOOR)
+pane_dark:  ds.w    1
+idle:       ds.w    1                           ; frames without a click
+heard:      ds.w    1                           ; frames she listens on when the block is in the gap
+hints:      ds.w    1
+pocket:     ds.w    POCKET_N
+pocket_new: ds.w    1
+held:       ds.w    1                           ; what of it is in her hand, 0 nothing; and then with what she goes to `to_do`
+with:       ds.w    1
+said:       ds.b    64*3
+seq:        ds.l    1                           ; where in a scene it is, 0 none
+seq_time:   ds.w    1
+talk_line:  ds.w    1
+led:        ds.w    1
+led_to:     ds.w    2
+showing:    ds.w    1                           ; a drawing is
+drawn_to:   ds.w    1
+story_end:
+ended:      ds.w    1
+speaker:    ds.w    1                           ; 0 June, 1 Mara
 room_stands: ds.l   1
 room_bulbs: ds.l    1
 place:      ds.l    3
@@ -3798,7 +5310,6 @@ speech_wide: ds.w   ROWS_MOST
 label_row:  ds.b    ROW_BYTES
 word_next:  ds.l    1
 word_image: ds.l    1
-said:       ds.b    40*3
 sfx_left:   ds.w    SFX_VOICES+1
 mixed:      ds.w    3
 strengths:  ds.w    32
@@ -3820,12 +5331,13 @@ near_tile:  ds.b    TILES_N
             even
 MADE_COLOURS    equ     24576
 made_june:  ds.b    MADE_COLOURS*3
+made_mara:  ds.b    MADE_COLOURS*3
 far_off:    ds.w    WALK_N
 wave:       ds.w    WALK_N
 canvas:     ds.b    256*14
 word_images: ds.b   WORDS_N*64*14
 label_images: ds.b  LABEL_N*64*14
-bulb_images: ds.b   256*5
+bulb_images: ds.b   256*6
             even
 LIST_MOST       equ     32768
 room_far:   ds.b    SW*SROWS                    ; the room she is in: how far each pixel is, …

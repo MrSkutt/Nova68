@@ -8,7 +8,8 @@ namespace Nova68.Tests;
 [Collection(nameof(CpuCollection))]
 public class GreenHillTests
 {
-    private const int Things = 10, Lamp = 4, Pipe = 8;
+    private const int Things = 11, Crayons = 3, Lamp = 4, Door = 5, Pipe = 8, Blocks = 11, Mara = 12, Drawing = 16, Block = 17;
+    private const int Away = 0, InTheDoor = 1, AtThePipe = 2, Gone = 3;
 
     [Fact]
     public void Everything_in_her_room_can_be_looked_at_and_tried_and_she_never_gets_stuck()
@@ -56,6 +57,66 @@ public class GreenHillTests
         Assert.Equal("It's only the pipes. Pipes do that.", g.Said);
     }
 
+    [Fact]
+    public void June_draws_the_one_who_knocks_and_shows_him_to_Mara_and_gets_out()
+    {
+        using var g = new Bunker();
+        g.Use(Crayons);
+        Assert.Equal(0, g.Word("drawn"));                                       // nothing to draw yet; then no light to do it by
+        g.Use(Pipe);
+        g.Use(Crayons);
+        Assert.StartsWith("I know what to draw.", g.LastSaid);
+        g.Use(Lamp);
+        g.Use(Crayons);
+        Assert.Equal((1, Drawing), (g.Word("drawn"), g.Word("pocket")));
+        Assert.Equal("And that's how many. Four.", g.LastSaid);
+
+        g.Until(() => g.Word("mara_is") == InTheDoor);                          // the light is seen
+        Assert.Equal((1, 1), (g.Word("door_is"), g.MaraHere));
+        g.Use(Door);
+        Assert.Equal("No, you're not.", g.LastSaid);
+        g.Use(Drawing, Mara);
+        Assert.Equal((AtThePipe, 0), (g.Word("mara_is"), g.Word("pocket")));
+        Assert.Equal("Hush, June. Let me listen.", g.LastSaid);
+
+        g.Use(Blocks);                                                          // (it can be taken as late as this)
+        Assert.Equal((Block, 1), (g.Word("pocket"), g.Word("block_is")));
+        g.Use(Block, Door);
+        Assert.Equal((2, 2), (g.Word("block_is"), g.Word("door_is")));
+        g.Until(() => g.Word("mara_is") == Gone);
+        g.Calm();
+        Assert.Equal((3, 0, 0), (g.Word("door_is"), g.Word("lamp_on"), g.MaraHere));
+        Assert.Equal("It didn't say clunk.", g.LastSaid);
+
+        g.Use(Door);                                                            // out, and the title again; and it all begins anew
+        Assert.Equal((1, 1), (g.Word("title"), g.Word("ended")));
+        g.Frames(60);
+        g.Click((300, 200));
+        g.Frames(300);
+        Assert.Equal((0, 0, 0, 0), (g.Word("title"), g.Word("drawn"), g.Word("mara_is"), g.Word("pocket")));
+    }
+
+    [Fact]
+    public void Mara_goes_when_the_lamp_is_put_out_and_comes_again_when_it_is_lit()
+    {
+        using var g = new Bunker();
+        g.Hush();
+        g.Use(Blocks);
+        g.Use(Block, Door);
+        Assert.Equal("There's no gap to put it in. The door is shut.", g.LastSaid);
+        g.Use(Lamp);
+        g.Until(() => g.Word("mara_is") == InTheDoor);
+        g.Use(Block, Door);                                                     // she would see it
+        Assert.Equal((1, "Not while she's standing there."), (g.Word("block_is"), g.LastSaid));
+        g.Use(Pipe);
+        Assert.Equal(0, g.Word("answers"));
+        g.Use(Lamp);
+        Assert.Equal((Away, 0, 0), (g.Word("mara_is"), g.Word("door_is"), g.MaraHere));
+        g.Use(Lamp);
+        g.Until(() => g.Word("mara_is") == InTheDoor);
+        Assert.Equal(2, g.Word("visits"));
+    }
+
     private sealed class Bunker : IDisposable
     {
         private readonly Machine _m = new();
@@ -72,7 +133,7 @@ public class GreenHillTests
             var options = new AssemblerOptions();
             options.IncludePaths.Add(Path.Combine(root.FullName, "sdk"));
             _symbols = M68kAssembler.AssembleFile(Path.Combine(game, "greenhill.s"), options).Symbols.ToDictionary(s => s.Key, s => (long)s.Value);
-            foreach (var file in Directory.GetFiles(game).Where(f => f.EndsWith(".n68") || f.EndsWith(".room") || f.EndsWith(".bin") || f.EndsWith("script.txt")))
+            foreach (var file in Directory.GetFiles(game).Where(f => f.EndsWith(".n68") || f.EndsWith(".room") || f.EndsWith(".bin") || f.EndsWith(".drawing") || f.EndsWith("script.txt")))
                 File.Copy(file, Path.Combine(_dir, Path.GetFileName(file)));
             _m.LoadRom(SystemRom.Load());
             _m.Host.Mount(_dir);
@@ -90,7 +151,29 @@ public class GreenHillTests
 
         private uint At(string name, int offset = 0) => 0x100000 + (uint)_symbols[name] + (uint)offset;
         public int Word(string name, int offset = 0) => (short)_m.Bus.Read16(At(name, offset));
-        public void Frames(int n) { for (; n > 0; n--) { _m.RunFrame(); if (Word("clock") == _clock) Late++; _clock = Word("clock"); } }
+        public void Frames(int n) { for (; n > 0; n--) { _m.RunFrame(); if (Word("clock") == _clock) Late++; _clock = Word("clock"); if (Said is { Length: > 0 } said) LastSaid = said; } }
+        public string LastSaid = "";
+        public int MaraHere => Other("p_here");
+        private int Other(string field, int offset = 0) => Word("other", (int)(_symbols[field] - _symbols["who"]) + offset);
+        public void Until(Func<bool> that) { for (var i = 0; !that(); i++) { Assert.True(i < 6000, "it never happens"); Frames(1); Skip(); } Calm(); }
+        /// <summary>Till she stands still, all is said and no scene goes on (a click goes on to what is said next)</summary>
+        public void Calm()
+        {
+            for (int i = 0, calm = 0; calm < 10 && Word("title") == 0; i++)     // (for ten frames: what happens can take more than one)
+            {
+                Assert.True(i < 6000, "it never comes to an end");
+                calm = Word("walking") != 0 || Word("knock_time") != 0 || Word("speech_time") != 0 || _m.Bus.Read32(At("seq")) != 0 ? 0 : calm + 1;
+                Frames(1); Skip();
+            }
+        }
+        private void Skip()
+        {
+            if (Word("speech_time") == 0 || Word("speech_age") < 9 || Word("showing") != 0) return;
+            _m.Input.MouseButton(0, true); Frames(2); _m.Input.MouseButton(0, false); Frames(2);
+        }
+        /// <summary>A click on the thing, and all that comes of it</summary>
+        public void Use(int thing) { Calm(); Click(Find(thing)); Calm(); }
+        public void Use(int item, int thing) { Calm(); Click(Find(item)); Assert.Equal(item, Word("held")); Click(Find(thing)); Calm(); }
         public void Click((int X, int Y) at, int button = 0)
         {
             _m.Input.MouseMove(at.X, at.Y); Frames(3);
@@ -110,6 +193,8 @@ public class GreenHillTests
         public int ThingAt(int x, int y) => _m.Bus.Read8(At("room_things", y / 4 * 160 + x / 4));
         public (int X, int Y) Find(int thing)
         {
+            if (thing == Mara) return ((Other("p_rect") + Other("p_rect", 4)) / 2, Other("p_rect", 2) + (Other("p_rect", 6) - Other("p_rect", 2)) / 3);
+            if (thing >= Drawing) return (Word("pocket") == thing ? 40 : 94, 290);
             var all = Enumerable.Range(0, 160 * 90).Where(k => _m.Bus.Read8(At("room_things", k)) == thing).ToList();
             var k = all[all.Count / 2];
             return (k % 160 * 4 + 2, k / 160 * 4 + 2);

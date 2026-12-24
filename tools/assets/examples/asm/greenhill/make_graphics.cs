@@ -16,13 +16,14 @@ string Here([CallerFilePath] string p = "") => Path.GetDirectoryName(p)!;
 var output = Path.GetFullPath(Path.Combine(Here(), "../../../../../HD/examples/asm/greenhill")); Directory.CreateDirectory(output);
 var preview = args.Length > 0 ? args[0] : null;
 
-var room = Bedroom.Make(); var baked = Baker.Bake(room); var people = new[] { June.Person() };
-var ways = Baker.Directions(baked, people, output);
-baked.Write(output, room, ways); foreach (var p in people) Baker.WritePerson(output, p, ways); Baker.Lights(output);
+var room = Bedroom.Make(); var baked = Baker.Bake(room); var people = new[] { June.Person(), Mara.Person() };
+var ways = Baker.Directions(people, output);
+baked.Write(output, room, ways); foreach (var p in people) Baker.WritePerson(output, p, ways); Baker.Lights(output); Drawings.Make(output, preview);
 var title = Title.Make(); var drawn = Baker.Bake(title); drawn.Write(output, title, ways);
-Console.WriteLine($"all {new DirectoryInfo(output).GetFiles().Where(f => f.Extension is ".room" or ".bin").Sum(f => f.Length) / 1048576.0:0.00} MB");
+Console.WriteLine($"all {new DirectoryInfo(output).GetFiles().Where(f => f.Extension is ".room" or ".bin" or ".drawing").Sum(f => f.Length) / 1048576.0:0.00} MB");
 if (preview is not null)
 {
+    foreach (var (part, i) in room.Parts.Select((q, i) => (q, i))) for (var k = 1; k < part.Ways.Length; k++) Baker.Bake(part.Ways[k], (part.X, part.Y, part.W, part.H)).Preview(Path.Combine(preview, $"look{i}{k}"), part.Ways[k]);
     baked.Preview(preview, room); drawn.Preview(Path.Combine(preview, "title"), title);
     foreach (var p in people)
     {
@@ -44,7 +45,7 @@ readonly record struct C(double R, double G, double B)
 }
 
 // One thing of a room: where it is, its shape, its colour, what it is called when pointed at, and whether it shines
-sealed class Solid(V lo, V hi, Func<V, double> shape, Func<V, V, C> colour) { public V Lo = lo, Hi = hi; public Func<V, double> Shape = shape; public Func<V, V, C> Colour = colour; public Func<V, double>? Bump; public Func<V, int> Thing = _ => 0; public Func<V, int> Shines = _ => 0; public bool Walls; }
+sealed class Solid(V lo, V hi, Func<V, double> shape, Func<V, V, C> colour) { public V Lo = lo, Hi = hi; public Func<V, double> Shape = shape; public Func<V, V, C> Colour = colour; public Func<V, double>? Bump; public Func<V, int> Thing = _ => 0; public Func<V, int> Shines = _ => 0; public bool Walls, Cold; }
 // (Shines: 0 no, 1 always, 2 with the lamp on)
 sealed class Lamp { public V At; public double Radius; public C Colour; public V? Aim; public double Wide = 1; public bool Switched; }
 // (Parts: places of a room, in pixels, that can look different ways: each way a room of its own, the first the room itself)
@@ -93,12 +94,16 @@ static class Bedroom
     const double RoughSize = 1.6;
     static double Rough(V p) => Sdf.Fbm(p, 0.10) * RoughSize + Sdf.Fbm(p, 0.42) * 0.8;
     // The things that can be pointed at, by number (0 nothing)
-    public const int Window = 1, Drawings = 2, Crayons = 3, LampThing = 4, Door = 5, Bed = 6, Mole = 7, Pipe = 8, Lights = 9, Days = 10;
+    public const int Window = 1, Drawings = 2, Crayons = 3, LampThing = 4, Door = 5, Bed = 6, Mole = 7, Pipe = 8, Lights = 9, Days = 10, Blocks = 11; public enum DoorIs { Shut, Open, Blocked, Ajar }
 
     public static Room Make()
     {
-        var r = new Room { Name = "bedroom" }; var s = r.Solids; double W = r.Width, deep = r.Deep, high = r.High;
-        r.Things = [("window", 330, 128, 2), ("drawings", 232, 128, 2), ("crayons", 408, 96, 2), ("lamp", 452, 96, 2), ("door", 540, 150, 2), ("bed", 130, 84, 2), ("mole", 78, 84, 2), ("pipe", 256, 138, 2), ("lights", 300, 128, 2), ("days", 456, 96, 2)];
+        var r = Look(DoorIs.Shut, true); r.Parts = [(448, 48, 192, 256, [r, Look(DoorIs.Open, true), Look(DoorIs.Blocked, true), Look(DoorIs.Ajar, true)]), (264, 192, 64, 64, [r, Look(DoorIs.Shut, false)])]; return r;
+    }
+    static Room Look(DoorIs doorIs, bool pile)
+    {
+        var r = new Room { Name = "bedroom" }; var s = r.Solids; double W = r.Width, deep = r.Deep, high = r.High; var opened = doorIs is DoorIs.Open or DoorIs.Blocked;
+        r.Things = [("window", 330, 128, 2), ("drawings", 232, 128, 2), ("crayons", 408, 96, 2), ("lamp", 452, 96, 2), ("door", 540, 150, 2), ("bed", 130, 84, 2), ("mole", 78, 84, 2), ("pipe", 256, 138, 2), ("lights", 300, 128, 2), ("days", 456, 96, 2), ("blocks", 312, 128, 3)];
         Solid Add(V lo, V hi, Func<V, double> shape, Func<V, V, C> colour) { var o = new Solid(lo, hi, shape, colour); s.Add(o); return o; }
 
         // ── The walls and the floor ──
@@ -111,7 +116,7 @@ static class Bedroom
         }
         double Seams(double u, double z) { double a = Math.Abs(u / 150 - Math.Round(u / 150)) * 150, b = Math.Abs(z - 125); return Math.Max(0, 1.3 - a) * 1.1 + Math.Max(0, 1.1 - b) * 0.9; }
         double Holes(double u, double z) { double a = u - Math.Floor(u / 75) * 75 - 37.5, b = z - Math.Floor(z / 62.5) * 62.5 - 31; return Math.Max(0, 2.6 - Math.Sqrt(a * a + b * b)) * 1.2; }
-        var back = Add(new V(-10, 196, 0), new V(W + 10, 214, high), p => 200 + Seams(p.X, p.Z) + Holes(p.X, p.Z) - p.Y, (p, n) => Chalk(p, Sdf.Mix(Paint(p, p.X), new C(0.18, 0.17, 0.16), Holes(p.X, p.Z) * 0.6))); back.Bump = Rough; back.Walls = true;
+        var back = Add(new V(-10, 196, 0), new V(W + 10, 214, high), p => { var wall = 200 + Seams(p.X, p.Z) + Holes(p.X, p.Z) - p.Y; return doorIs == DoorIs.Shut ? wall : Math.Max(wall, -Sdf.Box(p, new V(540, 206, 97), new V(44, 20, 98), 10)); }, (p, n) => Chalk(p, Sdf.Mix(Paint(p, p.X), new C(0.18, 0.17, 0.16), Holes(p.X, p.Z) * 0.6))); back.Bump = Rough; back.Walls = true;
         back.Thing = p => p.X is > 280 and < 380 && p.Z is > 92 and < 188 ? Window : p.X is > 424 and < 484 && p.Z is > 116 and < 168 ? Days : 0;
         var left = Add(new V(-14, -160, 0), new V(2, 212, high), p => p.X + Seams(p.Y + 40, p.Z), (p, n) => Paint(p + new V(0, 0, 0), p.Y + 300)); left.Bump = Rough; left.Walls = true;
         var right = Add(new V(W - 2, -160, 0), new V(W + 14, 212, high), p => W - p.X + Seams(p.Y + 40, p.Z), (p, n) => Paint(p, p.Y + 700)); right.Bump = Rough; right.Walls = true;
@@ -224,14 +229,25 @@ static class Bedroom
         r.Lamps.Add(new Lamp { At = headAt + aim * 9, Radius = 4.5, Colour = new C(1.0, 0.80, 0.52) * 9200, Aim = aim, Wide = 0.62, Switched = true });
 
         // ── The door ── (steel, with a pane, and a blue light in the corridor behind it)
-        var door = Add(new V(484, 184, 0), new V(596, 201, 212), p =>
+        // (it opens out into the corridor, on hinges at its right: so far)
+        double swing = doorIs switch { DoorIs.Shut => 0, DoorIs.Ajar => 0.20, _ => 1.42 }, cs = Math.Cos(swing), sn = Math.Sin(swing); V Q(V p) { if (swing == 0) return p; double dx = p.X - 583, dy = p.Y - 198; return new V(583 + dx * cs - dy * sn, 198 + dx * sn + dy * cs, p.Z); } var back1 = swing == 0 ? 201 : swing < 1 ? 222 : 296;
+        C Rusty(V p, C c) => Sdf.Mix(c * (0.76 + Sdf.Fbm(p, 0.05) * 0.5), new C(0.44, 0.26, 0.15), Sdf.Step(0.57, 0.68, Sdf.Fbm(p + new V(5, 0, 9), 0.055)));
+        var jamb = Add(new V(484, 184, 0), new V(596, 207, 212), p => { double x = p.X - 540, z = p.Z; return Math.Max(Sdf.Box(new V(x, p.Y, z), new V(0, 198, 100), new V(53, 7, 105), 5), -Sdf.Box(new V(x, p.Y, z), new V(0, 190, 98), new V(43, 20, 96), 12)) * 0.9; }, (p, n) => Rusty(p, new C(0.50, 0.46, 0.28))); jamb.Thing = _ => Door; jamb.Bump = p => Sdf.Fbm(p, 0.3) * 0.6;
+        var door = Add(new V(484, 184, 0), new V(596, back1, 212), w =>
         {
-            double x = p.X - 540, z = p.Z; var frameBox = Math.Max(Sdf.Box(new V(x, p.Y, z), new V(0, 198, 100), new V(53, 7, 105), 5), -Sdf.Box(new V(x, p.Y, z), new V(0, 190, 98), new V(43, 20, 96), 12)); var leaf = Sdf.Box(new V(x, p.Y, z), new V(0, 198, 99), new V(41.5, 4, 93), 3); var q = Math.Sqrt(x * x + (z - 152) * (z - 152)); leaf = Math.Max(leaf, -Math.Max(q - 13, 190 - p.Y)); leaf = Math.Min(leaf, new V(q - 14.5, p.Y - 193.6, 0).Length - 2.1);
-            foreach (var bz in new[] { 40.0, 78 }) leaf = Math.Min(leaf, Sdf.Box(new V(x, p.Y, z), new V(0, 194, bz), new V(36, 1.6, 2.4), 1)); foreach (var hz in new[] { 36.0, 158 }) leaf = Math.Min(leaf, Sdf.Cylinder(new V(x, p.Y, z), new V(42, 191, hz), 3.4, 9, 1)); var a = Math.Atan2(z - 99, x); var rivet = 1e9; foreach (var rx in new[] { -34.0, 34 }) { var rz = Math.Round(z / 16) * 16; rivet = Math.Min(rivet, Sdf.Ball(new V(x, p.Y, z), new V(rx, 194, Math.Clamp(rz, 16, 176)), 1.7)); } return Math.Min(frameBox, Math.Min(leaf, rivet)) * 0.9;
-        }, (p, n) => { double x = p.X - 540, z = p.Z; var c = Math.Abs(x) > 42.5 || z > 193 ? new C(0.50, 0.46, 0.28) : new C(0.40, 0.46, 0.47); if (z < 17 && Math.Abs(x) < 42) c = (int)Math.Floor((x + z) / 9 + 40) % 2 == 0 ? new C(0.76, 0.60, 0.16) : new C(0.13, 0.13, 0.13); return Sdf.Mix(c * (0.76 + Sdf.Fbm(p, 0.05) * 0.5), new C(0.44, 0.26, 0.15), Sdf.Step(0.57, 0.68, Sdf.Fbm(p + new V(5, 0, 9), 0.055))); }); door.Thing = _ => Door; door.Bump = p => Sdf.Fbm(p, 0.3) * 0.6;
-        var glass = Add(new V(526, 193, 138), new V(554, 199, 166), p => Math.Max(new V(p.X - 540, 0, p.Z - 152).Length - 13, Math.Abs(p.Y - 196) - 0.6), (p, n) => Math.Abs((p.X + p.Z) / 5 - Math.Round((p.X + p.Z) / 5)) < 0.09 || Math.Abs((p.X - p.Z) / 5 - Math.Round((p.X - p.Z) / 5)) < 0.09 ? new C(0.20, 0.30, 0.38) : new C(0.52, 0.78, 0.96) * (0.72 + 0.3 * (p.Z - 138) / 28)); glass.Thing = _ => Door; glass.Shines = _ => 1;
-        var handle = Add(new V(520, 176, 80), new V(560, 196, 122), p => { double x = p.X - 540, z = p.Z - 101, q = Math.Sqrt(x * x + z * z); var d = new V(q - 14, p.Y - 181, 0).Length - 1.8; for (var k = 0; k < 3; k++) { var a = k * Math.PI / 3 + 0.3; d = Math.Min(d, Math.Max(new V(Math.Abs(x * Math.Sin(a) - z * Math.Cos(a)), p.Y - 181, 0).Length - 1.3, q - 14)); } return Math.Min(d, Sdf.Capsule(p, new V(540, 180, 101), new V(540, 196, 101), 3)); }, (p, n) => Steel(p, new C(0.62, 0.58, 0.50))); handle.Thing = _ => Door;
-        r.Lamps.Add(new Lamp { At = new V(540, 189, 152), Radius = 11, Colour = new C(0.50, 0.74, 1.0) * 2600, Aim = new V(-0.30, -0.86, -0.42).Unit(), Wide = 0.55 });
+            var p = Q(w); double x = p.X - 540, z = p.Z; var leaf = Sdf.Box(new V(x, p.Y, z), new V(0, 198, 99), new V(41.5, 4, 93), 3); var q = Math.Sqrt(x * x + (z - 152) * (z - 152)); leaf = Math.Max(leaf, -Math.Max(q - 13, 190 - p.Y)); leaf = Math.Min(leaf, new V(q - 14.5, p.Y - 193.6, 0).Length - 2.1);
+            foreach (var bz in new[] { 40.0, 78 }) leaf = Math.Min(leaf, Sdf.Box(new V(x, p.Y, z), new V(0, 194, bz), new V(36, 1.6, 2.4), 1)); foreach (var hz in new[] { 36.0, 158 }) leaf = Math.Min(leaf, Sdf.Cylinder(new V(x, p.Y, z), new V(42, 191, hz), 3.4, 9, 1)); var rivet = 1e9; foreach (var rx in new[] { -34.0, 34 }) { var rz = Math.Round(z / 16) * 16; rivet = Math.Min(rivet, Sdf.Ball(new V(x, p.Y, z), new V(rx, 194, Math.Clamp(rz, 16, 176)), 1.7)); } return Math.Min(leaf, rivet) * 0.9;
+        }, (w, n) => { var p = Q(w); double x = p.X - 540, z = p.Z; var c = z < 17 && Math.Abs(x) < 42 ? (int)Math.Floor((x + z) / 9 + 40) % 2 == 0 ? new C(0.76, 0.60, 0.16) : new C(0.13, 0.13, 0.13) : new C(0.40, 0.46, 0.47); return Rusty(p, c); }); door.Thing = _ => Door; door.Bump = p => Sdf.Fbm(p, 0.3) * 0.6;
+        var glass = Add(new V(484, 184, 138), new V(596, back1, 166), w => { var p = Q(w); return Math.Max(new V(p.X - 540, 0, p.Z - 152).Length - 13, Math.Abs(p.Y - 196) - 0.6); }, (w, n) => { var p = Q(w); return Math.Abs((p.X + p.Z) / 5 - Math.Round((p.X + p.Z) / 5)) < 0.09 || Math.Abs((p.X - p.Z) / 5 - Math.Round((p.X - p.Z) / 5)) < 0.09 ? new C(0.20, 0.30, 0.38) : new C(0.52, 0.78, 0.96) * (0.72 + 0.3 * (p.Z - 138) / 28); }); glass.Thing = _ => Door; glass.Shines = _ => opened ? 0 : 1;
+        var handle = Add(new V(484, 176, 80), new V(596, back1, 122), w => { var p = Q(w); double x = p.X - 540, z = p.Z - 101, q = Math.Sqrt(x * x + z * z); var d = new V(q - 14, p.Y - 181, 0).Length - 1.8; for (var k = 0; k < 3; k++) { var a = k * Math.PI / 3 + 0.3; d = Math.Min(d, Math.Max(new V(Math.Abs(x * Math.Sin(a) - z * Math.Cos(a)), p.Y - 181, 0).Length - 1.3, q - 14)); } return Math.Min(d, Sdf.Capsule(p, new V(540, 180, 101), new V(540, 196, 101), 3)); }, (p, n) => Steel(p, new C(0.62, 0.58, 0.50))); handle.Thing = _ => Door;
+        if (!opened) r.Lamps.Add(new Lamp { At = new V(540, 189, 152), Radius = 11, Colour = new C(0.50, 0.74, 1.0) * 2600, Aim = new V(-0.30, -0.86, -0.42).Unit(), Wide = 0.55 });
+        if (doorIs != DoorIs.Shut)                                                                                       // the corridor behind it, and its blue light
+        {
+            Add(new V(380, 206, -8), new V(760, 310, 2), p => p.Z, (p, n) => Concrete(p, new C(0.46, 0.46, 0.46)) * ((int)Math.Floor(p.X / 60 + 100) % 2 == 0 && Math.Abs(p.Y - 214) < 3 ? 1.3 : 1)).Walls = true;
+            Add(new V(380, 296, 0), new V(760, 312, 222), p => 300 + Seams(p.X + 40, p.Z) - p.Y, (p, n) => { var c = p.Z > 111 ? new C(0.62, 0.62, 0.60) : p.Z > 104 ? new C(0.66, 0.54, 0.16) : new C(0.28, 0.38, 0.44); c = c * (0.84 + Sdf.Fbm(p, 0.03) * 0.34); double u = p.X - 580, v = p.Z - 146; if (Math.Abs(u) < 26 && Math.Abs(v) < 15) c = Math.Max(Sdf.Line(u, v, -14, 0, 12, 0, 3.4, 5), Math.Max(Sdf.Line(u, v, -14, 0, -5, 8, 3.4, 6), Sdf.Line(u, v, -14, 0, -5, -8, 3.4, 7))) > 0.4 ? new C(0.90, 0.88, 0.78) : c; return c; }).Walls = true;
+            Add(new V(380, 200, 214), new V(760, 312, 222), p => 214 - p.Z, (p, n) => new C(0.42, 0.42, 0.40)).Walls = true; Add(new V(380, 280, 176), new V(760, 298, 196), p => new V(0, p.Y - 288, p.Z - 186).Length - 7, (p, n) => Rusty(p, new C(0.40, 0.42, 0.42)));
+            r.Lamps.Add(new Lamp { At = new V(548, 262, 206), Radius = 9, Colour = new C(0.44, 0.70, 1.0) * 5200 }); foreach (var o in s) if (o.Lo.Y >= 200) { o.Thing = _ => Door; o.Cold = true; }                       // (the lamp in the room changes nothing there)
+        }
 
         // ── A string of small lamps, from the bed's post to the curtain and over the window ──
         C[] bulbs = [red, yellow, new(0.30, 0.80, 0.36), new(0.36, 0.60, 1.0), new(0.94, 0.50, 0.70)]; V Hang(double t) => t < 0.40 ? new V(206 + t / 0.40 * 58, 190, 172 + 22 * t / 0.40 - 18 * Math.Sin(t / 0.40 * Math.PI)) : new V(264 + (t - 0.40) / 0.60 * 136, 190, 194 - 15 * Math.Sin((t - 0.40) / 0.60 * Math.PI) * (1 + 0.15 * Math.Sin((t - 0.40) / 0.60 * Math.PI * 3)));
@@ -242,15 +258,15 @@ static class Bedroom
         Add(new V(206, -30, 0), new V(434, 100, 4), p => { double x = (p.X - 320) / 108, y = (p.Y - 36) / 60, q = Math.Sqrt(x * x + y * y); return Math.Max((q - 1) * 50, p.Z - 1.5 - 0.5 * Math.Abs(Math.Sin(q * 30))) * 0.6; }, (p, n) => { double x = (p.X - 320) / 108, y = (p.Y - 36) / 60, q = Math.Sqrt(x * x + y * y), a = Math.Atan2(y, x); var k = (int)Math.Floor(q * 9.55 + a / (Math.PI * 2)); var c = Quilt[(int)(Sdf.Hash(k, (int)Math.Floor(a * 2.2 + k * 1.7), 3) * Quilt.Length) % Quilt.Length]; return Sdf.Mix(c, new C(0.55, 0.50, 0.44), 0.25) * (0.68 + 0.36 * Math.Abs(Math.Sin(q * 30)) + (Math.Sin(a * 60 * q) > 0.3 ? 0.08 : 0)); });
         void Block(double x, double y, double z, double turn, C side, C sign, int letter)
         {
-            double ca = Math.Cos(turn), sa = Math.Sin(turn); V Q(V p) => new((p.X - x) * ca + (p.Y - y) * sa, -(p.X - x) * sa + (p.Y - y) * ca, p.Z - z); Add(new V(x - 12, y - 12, z), new V(x + 12, y + 12, z + 15), p => Sdf.Box(Q(p), new V(0, 0, 7.5), new V(7.5, 7.5, 7.5), 1.3), (p, n) =>
+            double ca = Math.Cos(turn), sa = Math.Sin(turn); V Q(V p) => new((p.X - x) * ca + (p.Y - y) * sa, -(p.X - x) * sa + (p.Y - y) * ca, p.Z - z); var block = Add(new V(x - 12, y - 12, z), new V(x + 12, y + 12, z + 15), p => Sdf.Box(Q(p), new V(0, 0, 7.5), new V(7.5, 7.5, 7.5), 1.3), (p, n) =>
             {
                 var q = Q(p); double u, v; if (Math.Abs(q.Y) > 7) (u, v) = (q.X * Math.Sign(-q.Y), q.Z - 7.5); else if (Math.Abs(q.X) > 7) (u, v) = (q.Y, q.Z - 7.5); else (u, v) = (q.X, q.Y); var c = Wood(p, u + 20, v, 0.9) * 1.25; if (Math.Max(Math.Abs(u), Math.Abs(v)) > 5.6) return Sdf.Mix(c, side, 0.85);
                 var ink = letter == 0 ? Math.Max(Sdf.Line(u, v, -3, -3.6, 0, 3.8, 1.2, 1), Math.Max(Sdf.Line(u, v, 3, -3.6, 0, 3.8, 1.2, 1), Sdf.Line(u, v, -1.6, -0.8, 1.6, -0.8, 1.1, 1))) : letter == 1 ? Math.Max(Sdf.Ring(u, v, 0, 0, 3.2, 1.2, 1), 0) : Math.Max(Sdf.Line(u, v, 1.6, 3.8, 1.6, -2, 1.2, 1), Sdf.Line(u, v, 1.6, -2, -2.4, -3.2, 1.2, 1)); return Sdf.Mix(c, sign, ink * 1.3);
-            });
+            }); block.Thing = _ => y > 190 ? Door : Blocks;
         }
-        Block(266, 168, 0, 0.35, red, blue, 2); Block(284, 173, 0, -0.2, blue, red, 1); Block(274, 170, 15, 0.12, new C(0.26, 0.52, 0.30), red, 0);
+        Block(266, 168, 0, 0.35, red, blue, 2); Block(284, 173, 0, -0.2, blue, red, 1); if (pile) Block(274, 170, 15, 0.12, new C(0.26, 0.52, 0.30), red, 0); if (doorIs is DoorIs.Blocked or DoorIs.Ajar) Block(511, 205, 0, 0.3, new C(0.26, 0.52, 0.30), red, 0);
         Add(new V(382, 104, 0), new V(418, 142, 34), p => { var d = Sdf.Cylinder(p, new V(400, 123, 29.5), 15, 2.6, 1.4); for (var k = 0; k < 3; k++) { var a = k * 2.094 + 0.5; d = Math.Min(d, Sdf.Capsule(p, new V(400 + Math.Cos(a) * 13.5, 123 + Math.Sin(a) * 13.5, 1.5), new V(400 + Math.Cos(a) * 9, 123 + Math.Sin(a) * 9, 28), 1.8)); } return d; }, (p, n) => p.Z > 26 ? new C(0.62, 0.24, 0.18) * (0.8 + Sdf.Fbm(p, 0.2) * 0.4) : Wood(p, p.Z, p.X, 0.5));
-        foreach (var (bx, turn) in new[] { (476.0, 0.2), (494.0, -0.15) }) Add(new V(bx - 14, 120, 0), new V(bx + 14, 164, 30), p => { double ca = Math.Cos(turn), sa = Math.Sin(turn); var q = new V((p.X - bx) * ca + (p.Y - 146) * sa, -(p.X - bx) * sa + (p.Y - 146) * ca, p.Z); return Math.Min(Sdf.Smooth(Math.Max(Sdf.Cylinder(q, new V(0, 4, 14), 7, 13, 1.5), -Sdf.Cylinder(q, new V(0, 4, 22), 5.4, 10, 1)), Sdf.Egg(q, new V(0, -5, 5), new V(7, 13, 6)), 3), Sdf.Box(q, new V(0, -3, 1.4), new V(7.4, 14, 1.5), 1)); }, (p, n) => p.Z < 3 ? new C(0.12, 0.10, 0.09) : new C(0.70, 0.52, 0.14) * (0.72 + Sdf.Fbm(p, 0.14) * 0.6));               // rubber boots: she has never seen rain
+        foreach (var (bx, turn) in new[] { (566.0, 0.25), (583.0, -0.1) }) Add(new V(bx - 14, 120, 0), new V(bx + 14, 164, 30), p => { double ca = Math.Cos(turn), sa = Math.Sin(turn); var q = new V((p.X - bx) * ca + (p.Y - 146) * sa, -(p.X - bx) * sa + (p.Y - 146) * ca, p.Z); return Math.Min(Sdf.Smooth(Math.Max(Sdf.Cylinder(q, new V(0, 4, 14), 7, 13, 1.5), -Sdf.Cylinder(q, new V(0, 4, 22), 5.4, 10, 1)), Sdf.Egg(q, new V(0, -5, 5), new V(7, 13, 6)), 3), Sdf.Box(q, new V(0, -3, 1.4), new V(7.4, 14, 1.5), 1)); }, (p, n) => p.Z < 3 ? new C(0.12, 0.10, 0.09) : new C(0.70, 0.52, 0.14) * (0.72 + Sdf.Fbm(p, 0.14) * 0.6));               // rubber boots: she has never seen rain
         // near the eye, dark: a stack of tins on the left, a barrel on the right
         Add(new V(-30, -132, 0), new V(76, -58, 86), p => Math.Min(Sdf.Box(p, new V(22, -94, 22), new V(44, 32, 22), 1.5), Sdf.Box(p, new V(14, -92, 63), new V(34, 28, 19), 1.5)), (p, n) => { var low = p.Z < 44; double cx = low ? 22 : 14, h = low ? 22 : 63; if (n.Y < -0.6 && Math.Abs(p.X - cx) < 22 && Math.Abs(p.Z - h) < 8) return new C(0.80, 0.76, 0.62) * (Math.Abs(p.Z - h) < 2 || Math.Abs(p.Z - h - 5) < 1 && p.X < cx + 8 ? 0.42 : 1); return new C(0.36, 0.40, 0.28) * (0.75 + Sdf.Fbm(p, 0.09) * 0.5) * (Math.Abs(p.Z - (low ? 40 : 78)) < 1 ? 0.6 : 1); });
         Add(new V(508, -140, 0), new V(604, -44, 92), p => { double q = new V(p.X - 556, p.Y + 92, 0).Length; var d = Math.Max(q - 38 - 1.6 * Math.Exp(-Math.Pow((p.Z - 30) / 2.5, 2)) - 1.6 * Math.Exp(-Math.Pow((p.Z - 60) / 2.5, 2)), Math.Abs(p.Z - 44) - 44); return Math.Max(d, -Math.Max(q - 35, 84.5 - p.Z)); }, (p, n) => Sdf.Mix(new C(0.24, 0.36, 0.46) * (0.75 + Sdf.Fbm(p, 0.07) * 0.55), new C(0.46, 0.27, 0.15), Sdf.Step(0.54, 0.66, Sdf.Fbm(p, 0.045))));
@@ -302,12 +318,56 @@ static class Title
     }
 }
 
+// ── What she draws ── (each a file: how wide and high, W; its colours, a word a pixel; and when each pixel is drawn, 0 it is
+// paper – 250)
+static class Drawings
+{
+    const int W = 256, H = 184;
+    public static void Make(string folder, string? preview)
+    {
+        C red = new(0.74, 0.16, 0.14), blue = new(0.20, 0.32, 0.66), black = new(0.13, 0.11, 0.14), yellow = new(0.95, 0.76, 0.18), purple = new(0.42, 0.24, 0.50), brown = new(0.46, 0.29, 0.17);
+        // the one who knocks: the dark round him, the pipe, somebody without a face, and how many
+        var marks = new List<(C Ink, double From, double To, Func<double, double, (double Much, double Along)> At)>();
+        (double, double) Stroke(double u, double v, double wide, int seed, params double[] p) { double most = 0, when = 0, all = 0; for (var k = 0; k + 3 < p.Length; k += 2) all += Math.Sqrt((p[k + 2] - p[k]) * (p[k + 2] - p[k]) + (p[k + 3] - p[k + 1]) * (p[k + 3] - p[k + 1])); var run = 0.0; for (var k = 0; k + 3 < p.Length; k += 2) { double dx = p[k + 2] - p[k], dy = p[k + 3] - p[k + 1], l = Math.Sqrt(dx * dx + dy * dy); var m = Sdf.Line(u, v, p[k], p[k + 1], p[k + 2], p[k + 3], wide, seed); if (m > most) { most = m; when = (run + Math.Clamp(((u - p[k]) * dx + (v - p[k + 1]) * dy) / (l * l), 0, 1) * l) / all; } run += l; } return (most, when); }
+        bool Body(double u, double v) { double w = v > 110 ? 0 : 15 + (110 - v) * 0.16; return Math.Abs(u - 150) < w && v is > 22 and < 112 || new V(u - 150, v - 128, 0).Length < 23; }
+        marks.Add((red, 0, 0.13, (u, v) => Stroke(u, v, 11, 2, 66, 182, 64, 120, 67, 60, 65, 2))); marks.Add((red, 0.13, 0.18, (u, v) => Stroke(u, v, 4, 3, 54, 142, 78, 143))); marks.Add((red, 0.18, 0.21, (u, v) => Stroke(u, v, 4, 4, 54, 48, 79, 47)));
+        marks.Add((black, 0.22, 0.30, (u, v) => { var q = new V(u - 150, v - 128, 0).Length; return (Sdf.Ring(u, v, 150, 128, 22, 3.6, 5), (Math.Atan2(v - 128, u - 150) + Math.PI) / (Math.PI * 2)); }));
+        marks.Add((blue, 0.30, 0.47, (u, v) => (Math.Abs(u - 150) < 15 + (110 - v) * 0.16 && v is > 24 and < 106 ? Sdf.Crayon(u, v, 0.24, 6.6, 6, 0.80, 0.8) : 0, 1 - (v - 24) / 82)));
+        marks.Add((black, 0.47, 0.53, (u, v) => Stroke(u, v, 4, 7, 138, 96, 112, 104, 84, 112))); marks.Add((black, 0.53, 0.57, (u, v) => Stroke(u, v, 4, 8, 166, 94, 182, 62))); marks.Add((black, 0.57, 0.60, (u, v) => Stroke(u, v, 4, 9, 141, 26, 139, 7))); marks.Add((black, 0.60, 0.63, (u, v) => Stroke(u, v, 4, 10, 160, 26, 163, 7)));
+        for (var k = 0; k < 4; k++) { var r0 = 9 + k * 7; var n = k; marks.Add((yellow, 0.64 + k * 0.03, 0.67 + k * 0.03, (u, v) => { double a = Math.Atan2(v - 112, u - 78), q = new V(u - 78, v - 112, 0).Length; return (Math.Abs(a - 0.75) < 0.62 ? Sdf.Step(2.6, 1.2, Math.Abs(q - r0)) : 0, (a + 0.1) / 1.5); })); }
+        marks.Add((purple, 0.76, 0.93, (u, v) => (u > 84 && !Body(u, v) && !(u > 196 && v > 104) && new V(u - 150, v - 88, 0).Length < 84 + 12 * Sdf.Noise(u * 0.05, v * 0.05, 9) && v > 6 ? Sdf.Crayon(u, v, 0.95, 7.4, 11, 0.52, 0.8) * 0.9 : 0, (u - 80) / 160)));
+        marks.Add((red, 0.94, 1, (u, v) => Stroke(u, v, 6, 12, 222, 170, 206, 134, 238, 135))); marks.Add((red, 0.99, 1, (u, v) => Stroke(u, v, 6, 13, 228, 156, 229, 112)));
+        var pic = new C[W * H]; var when = new byte[W * H]; for (var y = 0; y < H; y++) for (var x = 0; x < W; x++)
+        {
+            double u = x, v = H - y; var c = new C(28 / 31.0, 56 / 63.0, 25 / 31.0);              // (the very colour the game lays out the paper in)
+             if (x < 2 || y < 2 || x >= W - 2 || y >= H - 2) c *= 0.80; if (Math.Abs(x - 128) < 1) c *= 0.93; var grain = Sdf.Noise(x * 0.8, y * 0.8, 21); var t = 0.0;
+            foreach (var m in marks) { var (much, along) = m.At(u, v); much = Math.Clamp(much * (0.72 + grain * 0.5), 0, 1); if (much > 0.08) { c = Sdf.Mix(c, m.Ink, much); t = m.From + (m.To - m.From) * Math.Clamp(along, 0, 1); } } pic[y * W + x] = c; when[y * W + x] = (byte)(t == 0 ? 0 : 1 + (int)(t * 249));
+        }
+        using (var f = File.Create(Path.Combine(folder, "knocker.drawing"))) { foreach (var b in Baker.Words([W, H, .. pic.Select(Baker.Rgb)])) f.WriteByte(b); f.Write(when); }
+        if (preview is not null) Baker.Png(Path.Combine(preview, "knocker.png"), W, H, [.. pic.SelectMany(c => (byte[])[Baker.Byte(c.R), Baker.Byte(c.G), Baker.Byte(c.B)])]);
+        Pocket(folder, preview);
+    }
+    // Her pocket, and what can be in it, in the few colours the game keeps for them: 64 × 32 the pocket, then 24 × 28 each thing
+    static void Pocket(string folder, string? preview)
+    {
+        var tones = new Dictionary<char, (int Number, C Colour)> { ['.'] = (0, new(0.22, 0.24, 0.28)), ['#'] = (245, new(0.03, 0.02, 0.06)), ['y'] = (246, new(1, 0.85, 0.38)), ['c'] = (247, new(0.90, 0.88, 0.82)), ['w'] = (250, new(0.94, 0.91, 0.80)), ['r'] = (251, new(0.78, 0.18, 0.16)), ['g'] = (252, new(0.26, 0.56, 0.30)), ['b'] = (253, new(0.24, 0.35, 0.56)), ['o'] = (255, new(0.72, 0.50, 0.28)) };
+        var pocket = new char[64 * 32]; for (var y = 0; y < 32; y++) for (var x = 0; x < 64; x++)
+        {
+            double u = Math.Abs(x - 31.5), side = 30.5 - Math.Max(0, y - 20) * 0.35 - Math.Max(0, y - 27) * 1.4; var c = '.'; if (u <= side && y is >= 2 and < 32) { var edge = u > side - 1 || y == 2 || y >= 31; var stitch = (Math.Abs(u - side + 3.5) < 0.6 && y is > 7 and < 29 && y % 3 != 0) || ((y == 5 || y == 8) && u < side - 3 && x % 4 != 0) || y == 28 && u < side - 4 && x % 4 != 0; c = edge ? '#' : stitch ? 'y' : (x + y * 3) % 7 == 0 || Sdf.Hash(x, y, 5) > 0.93 ? '#' : 'b'; } if (y == 2 && u < 29) c = '#'; pocket[y * 64 + x] = c;
+        }
+        string[] knocker = ["........................", "..####################..", "..#wwwwwwwwwwwwwwwwww#..", "..#wrrwwwwww##wwwwwww#..", "..#wrrwwwww#ww#wwrwrw#..", "..#wrrwwwww#ww#wwrwrw#..", "..#wrrwwwww#ww#wwrrrw#..", "..#wrrwwwwww##wwwwwrw#..", "..#wrrwywww#bb#wwwwrw#..", "..#wrr#wywbbbbbwwwwww#..", "..#wrrw###bbbbbwwwwww#..", "..#wrrwywwbbbbb#wwwww#..", "..#wrrwwwwbbbbbw#wwww#..", "..#wrrwwwwbbbbbw#wwww#..", "..#wrrwwwwbbbbbwwwwww#..", "..#wrrwwwbbbbbbbwwwww#..", "..#wrrwwwbbbbbbbwwwww#..", "..#wrrwwwbbbbbbbwwwww#..", "..#wrrwwww#www#wwwwww#..", "..#wrrwwww#www#wwwwww#..", "..#wrrwwwwwwwwwwwwwww#..", "..#wwwwwwwwwwwwwwwwww#..", "..#wwwwwwwwwwwwwwwwww#..", "..####################..", "........................", "........................", "........................", "........................"];
+        string[] block = ["........................", "........................", "......##############....", ".....#oooooooooooooo#...", "....#oooooooooooooo#g#..", "...#oooooooooooooo#gg#..", "..#################ggg#.", "..#ggggggggggggggg#ggo#.", "..#gooooooooooooog#goo#.", "..#gooooorrrooooog#ooo#.", "..#gooooorrrooooog#ooo#.", "..#goooorrorroooog#ooo#.", "..#goooorrorroooog#ooo#.", "..#gooorroooorrooo#ooo#.".Replace("oooo#ooo#.", "ooog#ooo#."), "..#gooorrooorrooog#ooo#.", "..#gooorrrrrrrooog#ooo#.", "..#goorrrrrrrrroog#ooo#.", "..#goorroooooorrog#oog#.", "..#gorrooooooorrog#ogg#.", "..#gorrooooooorrog#gg#..", "..#gooooooooooooog#g#...", "..#ggggggggggggggg##....", "..##################....", "........................", "........................", "........................", "........................", "........................"];
+        foreach (var row in knocker.Concat(block)) if (row.Length != 24) throw new Exception($"{row.Length}: {row}"); var all = pocket.Concat(knocker.SelectMany(l => l)).Concat(block.SelectMany(l => l)).ToArray(); File.WriteAllBytes(Path.Combine(folder, "pocket.bin"), [.. all.Select(c => (byte)tones[c].Number)]);
+        if (preview is not null) { var rgb = new byte[64 * 4 * 96 * 4 * 3]; for (var y = 0; y < 96 * 4; y++) for (var x = 0; x < 256; x++) { int px = x / 4, py = y / 4; var c = py < 32 ? pocket[py * 64 + px] : py < 60 && px < 48 ? (px < 24 ? knocker : block)[py - 32][px % 24] : '.'; var q = tones[c].Colour; var o = (y * 256 + x) * 3; rgb[o] = Baker.Byte(q.R); rgb[o + 1] = Baker.Byte(q.G); rgb[o + 2] = Baker.Byte(q.B); } Baker.Png(Path.Combine(preview, "pocket.png"), 256, 384, rgb); }
+    }
+}
+
 // ── June ── (her feet at 0, 0, 0; she looks along x when turned 0; 100 units high)
 // Somebody: her pictures (turned eight ways; three ways to stand, eight steps, and what of her face differs when she blinks
 // and speaks), so many pixels a unit, and where in them her feet are
 sealed class Person
 {
-    public const int Ways = 8, Poses = 13, Blinks = 11, Speaks = 12; public string Name = ""; public double Size, Tall; public int Wide, High, FootX, FootY; public Func<int, V> Lens = _ => default; public Dictionary<(int Way, int Pose), Picture> Pictures = [];
+    public const int Ways = 8, Poses = 13, Blinks = 11, Speaks = 12; public string Name = ""; public bool Lit; public double Size, Tall; public int Wide, High, FootX, FootY; public Func<int, V> Lens = _ => default; public Dictionary<(int Way, int Pose), Picture> Pictures = [];
     public sealed class Picture(int w, int h) { public C[] Colour = new C[w * h]; public V[] Normal = new V[w * h]; public bool[] On = new bool[w * h], Shines = new bool[w * h]; }
     const double Look = 0.21; static readonly V Up = new(0, Math.Sin(Look), Math.Cos(Look)), Ahead = new(0, Math.Cos(Look), -Math.Sin(Look));      // (one looks down at her a little)
     public delegate C Painter(V p, V n, out bool shines);
@@ -319,7 +379,7 @@ sealed class Person
         {
             C c = new(0, 0, 0); V n = default; int hits = 0, lit = 0; for (var s = 0; s < 4; s++)
             {
-                double u = (x + 0.25 + s % 2 * 0.5 - FootX) / Size, v = (FootY - y - 0.25 - s / 2 * 0.5) / Size; var p = new V(u, 0, 0) + Up * v - Ahead * 60; var dist = 0.0; var hit = false; for (var k = 0; k < 90 && dist < 130; k++) { var d = All(p); if (d < 0.05) { hit = true; break; } d = Math.Max(d * 0.8, 0.04); p += Ahead * d; dist += d; } if (!hit || p.Z < -0.6) continue;
+                double u = (x + 0.25 + s % 2 * 0.5 - FootX) / Size, v = (FootY - y - 0.25 - s / 2 * 0.5) / Size; var p = new V(u, 0, 0) + Up * v - Ahead * 60; var dist = 0.0; var hit = false; for (var k = 0; k < 110 && dist < 130; k++) { var d = All(p); if (d < 0.05) { hit = true; break; } d = Math.Max(d * 0.8, 0.04); p += Ahead * d; dist += d; } if (!hit || p.Z < -0.6) continue;
                 const double e = 0.3; var m = new V(All(p + new V(e, 0, 0)) - All(p - new V(e, 0, 0)), All(p + new V(0, e, 0)) - All(p - new V(0, e, 0)), All(p + new V(0, 0, e)) - All(p - new V(0, 0, e))).Unit(); c += paint(Local(p), m, out var shines); n += m; hits++; if (shines) lit++;
             }
             if (hits < 2) continue; var o = y * Wide + x; into.On[o] = true; into.Colour[o] = c * (1.0 / hits); into.Normal[o] = n.Unit(); into.Shines[o] = lit * 2 > hits;
@@ -385,11 +445,60 @@ static class June
     }
 }
 
+// ── Dr Mara Lind ── (in her socks, for shoes make a noise; she carries them)
+static class Mara
+{
+    static readonly Person Her = new() { Name = "mara", Lit = true, Size = 1.1, Tall = 158, Wide = 104, High = 188, FootX = 52, FootY = 176 }; public static Person Person() => Her.Draw(Draw, 0);
+    // arm 0 as she stands, 1 with her ear to the pipe, 2 with a drawing in her hand
+    static Person.Picture Draw(int way, int arm, int step, int face)
+    {
+        var walks = step >= 0; double phase = step * Math.PI / 4, swing = walks ? Math.Sin(phase) : 0, bob = walks ? Math.Abs(Math.Cos(phase)) * 1.6 : 0; var listens = arm == 1; var reads = arm == 2;
+        V Lean(V p) { var up = Math.Max(0, p.Z - 74); return new V(p.X - (listens ? up * 0.20 : reads ? up * 0.03 : 0), p.Y + (listens ? up * 0.05 : 0), p.Z - bob); }                                                  // (from where it is to where it was before she leant)
+        V Foot(int s) => new(swing * s * 15, s * 6.4, walks ? Math.Max(0, Math.Cos(phase) * s) * 5 : 0);
+        C skin = new(0.90, 0.71, 0.58), coat = new(0.88, 0.87, 0.80), hair = new(0.42, 0.34, 0.29), grey = new(0.66, 0.62, 0.58), jumper = new(0.24, 0.40, 0.36), trousers = new(0.36, 0.30, 0.27), sock = new(0.80, 0.56, 0.20), shoe = new(0.30, 0.17, 0.12), wire = new(0.20, 0.16, 0.14), paper = new(0.93, 0.90, 0.80);
+        V head = new(1.5, 0, 129); double tilt = reads ? 0.16 : listens ? -0.10 : 0.05, ct = Math.Cos(tilt), st = Math.Sin(tilt); V H(V p) { var q = Lean(p) - head; if (listens) { var c = Math.Cos(0.35); var s1 = Math.Sin(0.35); q = new V(q.X, q.Y * c - q.Z * s1, q.Y * s1 + q.Z * c); } return new V(q.X * ct - q.Z * st, q.Y, q.X * st + q.Z * ct); }                 // (her head's own place: x ahead, from its middle)
+        double Head(V q) => Sdf.Smooth(Sdf.Egg(q, new V(0, 0, 2.5), new V(12.4, 12.6, 13)), Sdf.Egg(q, new V(3.4, 0, -6.5), new V(8.6, 8.8, 8.2)), 5);
+        double Nose(V q) => Sdf.Capsule(q, new V(11.6, 0, 1.0), new V(14.6, 0, -2.4), 1.35);
+        double Strands(V q) => Math.Sin(Math.Atan2(q.Y, q.Z - 14) * 22 + q.X * 0.25) * 0.35;
+        double Hair(V q) { var cap = Sdf.Egg(q, new V(-1.6, 0, 4.0), new V(13.9, 14.3, 14.2)) + Strands(q); var line = 9.5 - Math.Abs(q.Y) * 0.22 + Math.Abs(q.Y - 3) * 0.10; var open = Math.Min(Math.Min(q.X + 1.0 + Math.Max(0, q.Z) * 0.10, line - q.Z + (q.X - 8) * 0.2), 13.6 - Math.Abs(q.Y)); return Math.Max(cap, open); }
+        double Bun(V q) => Sdf.Egg(q, new V(-13.5, 0, 11.5), new V(6.8, 7.4, 6.6)) + Math.Sin(Math.Atan2(q.Z - 11.5, q.Y) * 5 + (q.X + 13.5) * 0.7) * 0.4;
+        double Pencil(V q) => Sdf.Capsule(q, new V(-14.5, -11.5, 15.5), new V(-12.5, 11.5, 9.0), 1.0);
+        double Glasses(V q) { var d = 1e9; foreach (var s in new[] { -1, 1 }) { d = Math.Min(d, new V(new V(0, q.Y - s * 5.0, q.Z - 1.4).Length - 3.9, q.X - 13.3 + Math.Abs(q.Y) * 0.14, 0).Length - 0.62); d = Math.Min(d, Sdf.Capsule(q, new V(12.2, s * 8.9, 2.0), new V(0, s * 12.9, 2.6), 0.5)); } return Math.Min(d, Sdf.Capsule(q, new V(13.6, -1.2, 2.0), new V(13.6, 1.2, 2.0), 0.55)); }
+        double Eyes(V q) { var d = 1e9; foreach (var s in new[] { -1, 1 }) d = Math.Min(d, face == 1 || reads && face == 0 ? Sdf.Capsule(q, new V(12.4, s * 3.4, 0.6), new V(11.7, s * 6.6, 0.8), 0.55) : Sdf.Egg(q, new V(11.6, s * 5.0, 1.3), new V(1.6, 1.6, 2.1))); return d; }
+        double Mouth(V q) => face == 2 ? Sdf.Egg(q, new V(11.4, 0, -8.0), new V(1.6, 2.4, 1.7)) : Math.Min(Sdf.Capsule(q, new V(11.6, -2.4, -7.6), new V(11.9, 0, -8.0), 0.5), Sdf.Capsule(q, new V(11.9, 0, -8.0), new V(11.6, 2.4, -7.6), 0.5));
+        double Neck(V q) => Sdf.Capsule(q, new V(-1, 0, 104), new V(0, 0, 120), 4.6);
+        double Torso(V q) => Sdf.Smooth(Sdf.Egg(q, new V(-0.4, 0, 97), new V(9.6, 15.0, 13)), Sdf.Egg(q, new V(0, 0, 78), new V(9.4, 11.8, 18)), 7);
+        double Coat(V q) { var z = Math.Clamp(q.Z, 40, 96); var open = (96 - z) / 56; double rx = 10.6 + open * 4.0, ry = 12.8 + open * 3.0; var k = new V(q.X / rx, q.Y / ry, 0).Length; var skirt = Math.Max((k - 1) * Math.Min(rx, ry) + Math.Sin(Math.Atan2(q.Y, q.X) * 7) * open * 0.7, Math.Abs(q.Z - 68) - 28) * 0.85; var d = Sdf.Smooth(skirt, Torso(q) - 1.1, 5); return Math.Max(d, Math.Min(q.X, 1.0 + open * 3.4 - Math.Abs(q.Y - 0.6) + Math.Max(0, q.Z - 92) * 0.32)); }     // (open in front)
+        double Lapels(V q) { var d = 1e9; foreach (var s in new[] { -1, 1 }) d = Math.Min(d, Sdf.Capsule(q, new V(3.5, s * 7.4, 109), new V(11.0, s * 2.6, 91), 1.7)); return d; }
+        double Legs(V p) { var d = 1e9; foreach (var s in new[] { -1, 1 }) { var foot = Foot(s); d = Math.Min(d, Sdf.Smooth(Sdf.Capsule(p, new V(0, s * 6, 62 + bob), foot * 0.55 + new V(2.0, s * 2.7, 34 + bob * 0.5), 6.0), Sdf.Capsule(p, foot * 0.55 + new V(2.0, s * 2.7, 34 + bob * 0.5), foot + new V(-0.6, 0, 10), 5.0), 3)); } return d; }
+        double Socks(V p) { var d = 1e9; foreach (var s in new[] { -1, 1 }) { var foot = Foot(s); d = Math.Min(d, Sdf.Smooth(Sdf.Egg(p, foot + new V(3.4, 0, 3.0), new V(9.6, 4.6, 3.6)), Sdf.Capsule(p, foot + new V(-1.2, 0, 4), foot + new V(-0.6, 0, 10), 3.9), 3)); } return d; }
+        V left = listens ? new V(4, 21, 62) : new V(2 - swing * 9, 19.5, 58 + Math.Abs(swing) * 1.5), right = listens ? new V(25, -9, 124) : reads ? new V(17, -5, 88) : new V(2 + swing * 11, -19.0, 58 + Math.Abs(swing) * 1.5), lElbow = new V(-2.5 - swing * 3, 19.0, 78), rElbow = listens ? new V(14, -20, 104) : reads ? new V(3, -18.5, 80) : new V(-2.5 + swing * 3, -18.6, 78);
+        double Sleeves(V q) => Math.Min(Sdf.Smooth(Sdf.Capsule(q, new V(-0.6, 14.0, 101), lElbow, 5.2), Sdf.Capsule(q, lElbow, left + (lElbow - left).Unit() * 5, 4.7), 3), Sdf.Smooth(Sdf.Capsule(q, new V(-0.6, -14.0, 101), rElbow, 5.2), Sdf.Capsule(q, rElbow, right + (rElbow - right).Unit() * 5, 4.7), 3));
+        double Hands(V q) => Math.Min(Sdf.Egg(q, left, new V(3.0, 2.6, 3.9)), Sdf.Egg(q, right, new V(3.1, 2.7, 3.7)));
+        double Shoes(V q) { var d = 1e9; foreach (var s in new[] { -1, 1 }) { var a = left + new V(s * 2.4, 2.6 + s * 0.8, -4.5); d = Math.Min(d, Sdf.Smooth(Sdf.Capsule(q, a, a + new V(s * 1.2, 0.4, -9.5), 2.5), Sdf.Egg(q, a + new V(s * 1.6, 0.4, -10.5), new V(2.7, 2.6, 4.6)), 2)); } return d; }
+        double Sheet(V q) => reads ? Sdf.Box(q, new V(20.5, 2, 92), new V(0.7, 9.0, 6.6), 0.2) : 1e9; double Pens(V q) => Math.Min(Sdf.Capsule(q, new V(9.8, 7.4, 90), new V(9.6, 7.4, 96.5), 0.8), Sdf.Capsule(q, new V(9.6, 9.2, 90), new V(9.4, 9.2, 95.4), 0.8)); double Badge(V q) => Sdf.Box(q, new V(10.4, -7.2, 92.5), new V(1.2, 2.6, 3.4), 0.4);
+        double All(V p) { var q = Lean(p); var h = H(p); var d = Math.Min(Math.Min(Head(h), Hair(h)), Math.Min(Bun(h), Pencil(h))); d = Math.Min(d, Math.Min(Math.Min(Glasses(h), Eyes(h)), Math.Min(Mouth(h), Nose(h)))); d = Math.Min(d, Math.Min(Math.Min(Neck(q), Torso(q)), Math.Min(Sdf.Smooth(Coat(q), Sleeves(q), 3.5), Lapels(q)))); d = Math.Min(d, Math.Min(Math.Min(Legs(p), Socks(p)), Hands(q))); return Math.Min(d, Math.Min(Math.Min(Shoes(q), Sheet(q)), Math.Min(Pens(q), Badge(q)))) * 0.92; }
+        C Paint(V p, V n, out bool shines)
+        {
+            shines = false; const double e = 0.4; var q = Lean(p); var h = H(p); if (Glasses(h) < e) return wire;
+            if (Eyes(h) < e) { if (face == 1 || reads && face == 0) return new C(0.36, 0.24, 0.20); foreach (var s in new[] { -1, 1 }) if (new V(0, h.Y - s * 5.0 - 0.6, h.Z - 2.2).Length < 0.75) return new C(1, 1, 1); return new C(0.08, 0.06, 0.07); }
+            if (Mouth(h) < e) return face == 2 ? new C(0.40, 0.12, 0.13) : new C(0.58, 0.32, 0.28); if (Pencil(h) < e) return Math.Abs(h.Y) > 10.4 ? new C(0.86, 0.72, 0.52) : new C(0.86, 0.66, 0.16);
+            if (Bun(h) < e || Hair(h) < e) { var streak = Sdf.Noise(Math.Atan2(h.Y, h.Z - 14) * 9, h.X * 0.08, 4); return Sdf.Mix(hair, grey, Sdf.Step(0.52, 0.72, streak + (Math.Abs(h.Y) > 9 ? 0.16 : 0))) * (0.84 + 0.4 * Sdf.Noise(Math.Atan2(h.Y, h.Z - 14) * 24, h.X * 0.2, 7)); }
+            if (Nose(h) < e) return new C(0.92, 0.66, 0.54); if (Head(h) < e) { var c = skin; foreach (var s in new[] { -1, 1 }) { c = Sdf.Mix(c, new C(0.90, 0.52, 0.44), Sdf.Step(3.4, 0.8, new V(0, h.Y - s * 7.6, h.Z + 3.4).Length) * (h.X > 3 ? 0.40 : 0)); c = Sdf.Mix(c, new C(0.62, 0.46, 0.44), Sdf.Step(0.9, 0.3, Math.Abs(h.Z + 2.6 + Math.Abs(h.Y - s * 5) * 0.16)) * (Math.Abs(h.Y - s * 5) < 2.6 && h.X > 6 ? 0.5 : 0)); if (Math.Abs(h.Z - 6.6 + Math.Abs(h.Y - s * 5) * 0.20) < 0.6 && Math.Abs(h.Y - s * 5) < 2.9 && h.X > 6) c = hair; } return c; }
+            if (Sheet(q) < e) { if (n.X * 1 > 0.5) return paper; double u = q.Y - 2, v = q.Z - 92; return v < -1.5 + Math.Sin(u * 0.4) ? new C(0.30, 0.60, 0.28) : new V(u - 5, 0, v - 3.4).Length < 1.8 ? new C(0.95, 0.78, 0.20) : paper; } if (Pens(q) < e) return q.Y > 8.3 ? new C(0.66, 0.16, 0.14) : new C(0.20, 0.30, 0.60); if (Badge(q) < e) return q.Z > 94 ? new C(0.24, 0.40, 0.62) : new C(0.92, 0.92, 0.90);
+            if (Shoes(q) < e) return shoe * (0.85 + 0.4 * Sdf.Noise(p.X * 0.4, p.Y * 0.4, p.Z * 0.4)); if (Hands(q) < e) return skin; if (Neck(q) < e) return skin * 0.94; if (Socks(p) < e) { var foot = Foot(-1); if (new V(p.X - foot.X - 11.6, p.Y - foot.Y + 1.2, p.Z - 4).Length < 2.2) return skin; return sock * (0.90 + 0.12 * Math.Sin(p.Z * 2.4) + 0.06 * Math.Sin(p.X * 2.4)); }            // (a hole for one toe)
+            if (Sleeves(q) < e) { var cuff = Math.Min((q - left).Length, (q - right).Length); return cuff < 6.0 ? coat * 0.86 : coat * (0.93 + 0.12 * Sdf.Noise(q.X * 0.3, q.Y * 0.3, q.Z * 0.2)); } if (Lapels(q) < e) return coat * 0.93; if (Coat(q) < e) { var c = coat * (0.92 + 0.14 * Sdf.Noise(q.X * 0.25, q.Y * 0.25, q.Z * 0.12)); if (q.X > 0) { foreach (var s in new[] { -1, 1 }) if (Math.Abs(q.Y - s * 8.6) < 4.2 && q.Z is > 57 and < 70 && (Math.Abs(q.Z - 69) < 0.8 || Math.Abs(Math.Abs(q.Y - s * 8.6) - 3.7) < 0.5 || q.Z < 58)) c *= 0.74; if (new V(0, q.Y + 6.4, q.Z - 50).Length < 2.4) c = Sdf.Mix(c, new C(0.42, 0.32, 0.22), 0.45); } else if (Math.Abs(q.Z - 78) < 1.8) c *= 0.84; return c; }       // (pockets, a coffee stain, a belt behind)
+            if (Torso(q) < e) return jumper * (0.90 + 0.14 * Math.Sin(q.Y * 2.2)); if (q.Z > 76) return coat * 0.95; return trousers * (0.86 + 0.28 * Sdf.Noise(p.X * 0.4, p.Y * 0.4, p.Z * 0.2));
+        }
+        return Her.See(way, All, Paint);
+    }
+}
+
 // ── What the game needs of it ──
 sealed class Baker
 {
     const int W = Eye.W, H = Eye.H, N = W * H; public const double Cube = 10; public const int CX = 64, CY = 38, CZ = 25;     // the small cubes: from x = -20, y = -150, z = 0
-    readonly C[] _colour = new C[N]; readonly V[] _normal = new V[N], _at = new V[N]; readonly double[] _far = new double[N], _off = new double[N], _on = new double[N]; readonly byte[] _thing = new byte[N], _shines = new byte[N]; readonly byte[] _solid = new byte[CX * CY * CZ];
+    readonly C[] _colour = new C[N]; readonly V[] _normal = new V[N], _at = new V[N]; readonly double[] _far = new double[N], _off = new double[N], _on = new double[N]; readonly byte[] _thing = new byte[N], _shines = new byte[N]; readonly bool[] _cold = new bool[N]; readonly byte[] _solid = new byte[CX * CY * CZ];
     static (Solid? Hit, double T) Trace(List<Solid> all, V o, V d, double most, bool any = false)
     {
         Solid? best = null; var far = most;
@@ -423,7 +532,7 @@ sealed class Baker
         var b = new Baker(); var watch = System.Diagnostics.Stopwatch.StartNew();
         Parallel.For(0, H, y => { for (var x = 0; x < W; x++)
         {
-            if (!In(x, y)) continue; C sum = new(0, 0, 0); var o = y * W + x; for (var s = 0; s < 4; s++) { var d = Eye.Ray(x + 0.25 + s % 2 * 0.5, y + 0.25 + s / 2 * 0.5); var (hit, t) = Trace(r.Solids, Eye.At, d, 3000); if (hit is null) continue; var p = Eye.At + d * t; sum += hit.Colour(p, Normal(hit, p, false)); if (s != 0) continue; b._at[o] = p; b._normal[o] = Normal(hit, p, true); b._far[o] = Eye.See(p).Far; b._thing[o] = (byte)hit.Thing(p); b._shines[o] = (byte)hit.Shines(p); }
+            if (!In(x, y)) continue; C sum = new(0, 0, 0); var o = y * W + x; for (var s = 0; s < 4; s++) { var d = Eye.Ray(x + 0.25 + s % 2 * 0.5, y + 0.25 + s / 2 * 0.5); var (hit, t) = Trace(r.Solids, Eye.At, d, 3000); if (hit is null) continue; var p = Eye.At + d * t; sum += hit.Colour(p, Normal(hit, p, false)); if (s != 0) continue; b._at[o] = p; b._normal[o] = Normal(hit, p, true); b._far[o] = Eye.See(p).Far; b._thing[o] = (byte)hit.Thing(p); b._shines[o] = (byte)hit.Shines(p); b._cold[o] = hit.Cold; }
             b._colour[o] = sum * 0.25;
         } });
         Console.WriteLine($"seen {watch.Elapsed.TotalSeconds:0.0} s");
@@ -446,17 +555,18 @@ sealed class Baker
     // light → one of the room's eight levels, 0 – 7 with parts
     static double Level(double e, int state) => state == 0 ? Math.Min(3.3, 0.25 + Math.Pow(e / 0.055, 0.60) * 2.6) : Math.Min(7, 1.25 + Math.Pow(e / 0.22, 0.50) * 5.8);
     static readonly int[] Bayer = [0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22, 3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21];
-    int LevelAt(int o, int state) { var e = Level(state == 0 ? _off[o] : _on[o], state); var k = (Bayer[(o / W & 7) * 8 + (o % W & 7)] + 0.5) / 64; return Math.Clamp((int)(e + k), 0, 7); }
+    int LevelAt(int o, int state) { if (_cold[o]) state = 0; var e = Level(state == 0 ? _off[o] : _on[o], state); var k = (Bayer[(o / W & 7) * 8 + (o % W & 7)] + 0.5) / 64; return Math.Clamp((int)(e + k), 0, 7); }
     static int Way(V[] ways, V n) { var b = 0; var m = -9.0; for (var i = 0; i < ways.Length; i++) if (ways[i].Dot(n) is var d && d > m) (m, b) = (d, i); return b; }
-    // The directions that are needed most: 31 of them, the last number is for what the torch does not light
-    public static V[] Directions(Baker room, Person[] people, string folder)
+    // The directions that are needed most, by June and by walls and floors that are not quite even: 31 of them (the last number is for
+    // what the torch does not light). They do not depend on any room, so that the people's files stay as they are when one is changed
+    public static V[] Directions(Person[] people, string folder)
     {
-        const int Dirs = 31; var all = new List<V>(); var rnd = new Random(68); for (var o = 0; o < N; o += 5) all.Add(room._normal[o]); foreach (var q in people[0].Pictures.Values) for (var i = 0; i < q.On.Length; i++) if (q.On[i] && rnd.Next(40) == 0) all.Add(q.Normal[i]); var dirs = new V[Dirs]; dirs[0] = new V(0, 0, 1); dirs[1] = new V(0, -1, 0); dirs[2] = new V(1, 0, 0); dirs[3] = new V(-1, 0, 0);
+        const int Dirs = 31; var all = new List<V>(); var rnd = new Random(68); V[] flat = [new(0, -1, 0), new(0, -1, 0), new(0, -1, 0), new(0, 0, 1), new(0, 0, 1), new(0, 0, 1), new(1, 0, 0), new(-1, 0, 0)]; for (var k = 0; k < 40000; k++) all.Add((flat[k % 8] + new V(rnd.NextDouble() - 0.5, rnd.NextDouble() - 0.5, rnd.NextDouble() - 0.5) * (k % 3 == 0 ? 1.1 : 0.5)).Unit()); foreach (var q in people[0].Pictures.Values) for (var i = 0; i < q.On.Length; i++) if (q.On[i] && rnd.Next(40) == 0) all.Add(q.Normal[i]); var dirs = new V[Dirs]; dirs[0] = new V(0, 0, 1); dirs[1] = new V(0, -1, 0); dirs[2] = new V(1, 0, 0); dirs[3] = new V(-1, 0, 0);
         for (var i = 4; i < Dirs; i++) { double z = 0.95 - (i - 4) / (Dirs - 4.0) * 1.5, q = Math.Sqrt(1 - z * z), a = i * 2.39996; dirs[i] = new V(q * Math.Cos(a), -Math.Abs(q * Math.Sin(a)), z).Unit(); }
         for (var round = 0; round < 14; round++) { var sum = new V[Dirs]; foreach (var n in all) sum[Way(dirs, n)] += n; for (var i = 4; i < Dirs; i++) if (sum[i].Length > 0.1) dirs[i] = (dirs[i] * 0.2 + sum[i].Unit()).Unit(); }
         using var f = File.Create(Path.Combine(folder, "normals.bin")); for (var i = 0; i < 32; i++) { var n = i < Dirs ? dirs[i] : default; W16(f, (int)Math.Round(n.X * 16384)); W16(f, (int)Math.Round(n.Y * 16384)); W16(f, (int)Math.Round(n.Z * 16384)); W16(f, 0); } return dirs;
     }
-    static byte[] Words(IEnumerable<int> all) { var f = new MemoryStream(); foreach (var v in all) W16(f, v); return f.ToArray(); }
+    public static byte[] Words(IEnumerable<int> all) { var f = new MemoryStream(); foreach (var v in all) W16(f, v); return f.ToArray(); }
     static byte[] Even(byte[] d) => d.Length % 4 == 0 ? d : [.. d, .. new byte[4 - d.Length % 4]];
     // Longs first, each where a part is from the file's beginning, and then the parts (from place `at`, if they lie in another file)
     static byte[] File1(int at, byte[] head, params byte[][] parts) { var f = new MemoryStream(); f.Write(head); at += head.Length + parts.Length * 4; foreach (var p in parts) { W16(f, at >> 16); W16(f, at); at += Even(p).Length; } foreach (var p in parts) f.Write(Even(p)); return f.ToArray(); }
@@ -506,7 +616,7 @@ sealed class Baker
     }
     // Somebody: 65536 / pixels a unit, how high over her feet her words are; where her torch is (eight ways, three arms: along x, y, z,
     // sixteenths, 0); where each picture is. A picture: left, top (from her feet), wide, high; where its four parts are: colours (words,
-    // $F81F nothing), which way each pixel faces (31 it shines, 255 nothing), the same for each 2 × 2 (31 or 255), and each row's from and how many
+    // $F81F nothing), which way each pixel faces (31 it shines, 255 nothing), for each 2 × 2 which way the torch meets (31 it does not light her, 255 nothing), and each row's from and how many
     public static void WritePerson(string folder, Person p, V[] ways)
     {
         var tones = p.Pictures.Values.SelectMany(q => Enumerable.Range(0, q.On.Length).Where(i => q.On[i]).Select(i => q.Colour[i])).ToArray(); Closest(tones, 255, out var skin); var head = new MemoryStream(); var scale = (int)Math.Round(65536 / p.Size); W16(head, scale >> 16); W16(head, scale); W16(head, 0); W16(head, (int)p.Tall);
@@ -515,7 +625,7 @@ sealed class Baker
         {
             var q = p.Pictures[(way, k)]; int w = p.Wide, h = p.High, x0 = w, x1 = 0, y0 = h, y1 = 0; for (var i = 0; i < q.On.Length; i++) if (q.On[i]) { x0 = Math.Min(x0, i % w); x1 = Math.Max(x1, i % w + 1); y0 = Math.Min(y0, i / w); y1 = Math.Max(y1, i / w + 1); } if (x1 == 0) (x0, x1, y0, y1) = (p.FootX, p.FootX + 4, p.FootY - 4, p.FootY);
             x0 &= ~3; y0 &= ~1; x1 = Math.Min(w, x1 + 3 & ~3); y1 = Math.Min(h, y1 + 1 & ~1); int pw = x1 - x0, ph = y1 - y0; int At(int k) => (y0 + k / pw) * w + x0 + k % pw; var colours = Words(Enumerable.Range(0, pw * ph).Select(k => q.On[At(k)] ? Rgb(skin[Near(skin, q.Colour[At(k)])]) is var c && c == 0xF81F ? 0xF81E : c : 0xF81F)); byte[] facing = [.. Enumerable.Range(0, pw * ph).Select(k => q.On[At(k)] ? q.Shines[At(k)] ? (byte)31 : (byte)Way(ways, q.Normal[At(k)]) : (byte)255)];
-            byte[] half = [.. Enumerable.Range(0, pw * ph / 4).Select(k => { int x = k % (pw / 2) * 2, y = k / (pw / 2) * 2; return (byte)(facing[y * pw + x] == 255 && facing[y * pw + x + 1] == 255 ? 255 : 31); })]; var rows = Words(Enumerable.Range(0, ph).SelectMany(y => { int a = 0, b = pw; while (a < b && facing[y * pw + a] == 255) a++; while (b > a && facing[y * pw + b - 1] == 255) b--; return (int[])[a, b - a]; }));
+            byte[] half = [.. Enumerable.Range(0, pw * ph / 4).Select(k => { int x = k % (pw / 2) * 2, y = k / (pw / 2) * 2; var there = facing[y * pw + x] != 255 ? facing[y * pw + x] : facing[y * pw + x + 1]; return there == 255 || p.Lit ? there : (byte)31; })]; var rows = Words(Enumerable.Range(0, ph).SelectMany(y => { int a = 0, b = pw; while (a < b && facing[y * pw + a] == 255) a++; while (b > a && facing[y * pw + b - 1] == 255) b--; return (int[])[a, b - a]; }));
             pieces.Add(File1(at, Words([x0 - p.FootX, y0 - p.FootY, pw, ph]), colours, facing, half, rows)); W16(head, at >> 16); W16(head, at); at += pieces[^1].Length;
         }
         using var f = File.Create(Path.Combine(folder, p.Name + ".bin")); f.Write(head.ToArray()); foreach (var b in pieces) f.Write(b); Console.WriteLine($"{p.Name} {f.Length / 1e6:0.00} MB");
@@ -529,7 +639,7 @@ sealed class Baker
     static int Near(C[] p, C c) { var b = 0; var m = 9.0; for (var k = 0; k < p.Length; k++) { double r = p[k].R - c.R, g = p[k].G - c.G, l = p[k].B - c.B, d = r * r * 0.8 + g * g * 1.2 + l * l * 0.7; if (d < m) (m, b) = (d, k); } return b; }
     static void W16(Stream s, int v) { s.WriteByte((byte)(v >> 8)); s.WriteByte((byte)v); }
     public static byte Byte(double v) => (byte)(Math.Clamp(v, 0, 1) * 255);
-    static int Rgb(C c) { int Q(double v, int m) => Math.Clamp((int)Math.Round(v * m), 0, m); return Q(c.R, 31) << 11 | Q(c.G, 63) << 5 | Q(c.B, 31); }
+    public static int Rgb(C c) { int Q(double v, int m) => Math.Clamp((int)Math.Round(v * m), 0, m); return Q(c.R, 31) << 11 | Q(c.G, 63) << 5 | Q(c.B, 31); }
     public static void Lights(string folder)
     {
         void File1(string name, byte[] data) => File.WriteAllBytes(Path.Combine(folder, name), data);

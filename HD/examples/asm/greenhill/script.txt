@@ -6,10 +6,15 @@
 #   look     what June says when she looks at it (the right button)
 #   use      … and when she goes there and tries it (the left button)
 #
-# More than one line of a kind are said one at a time, the next each time, and then from the first again.
+# More than one line of a kind are said one at a time, the next each time, and then from the first again. The other kinds
+# belong to something that has happened. For what she carries in her pocket there are lines for what she tries it on, by
+# the name in [ ], and else for everything else.
+#
+# When somebody talks with somebody the lines are said one after the other, by the one whose name is before the =
 
 [title]
 say = Click to begin
+end = The evening goes on. To be continued...
 
 [start]
 say = Everyone is asleep. Everyone except me, and the pipes.
@@ -33,13 +38,17 @@ use = They stay where they are. The wall gets cold without them.
 name = the crayons
 look = Red, blue, yellow, orange, purple, brown. And that little one, that was the green.
 look = There is one more green. Behind my ear. That one is for something important.
-use = Not now. If I start, I never stop.
+use = I only draw when there's something to tell. Otherwise it's just colouring in.
+dark = I know what to draw. But in the dark all the crayons are the same colour.
+again = I've drawn him already. He's in my pocket.
 
 [lamp]
 name = the lamp
 look = Mara's old lamp. I may have it on until ten. It's after ten.
+look = The light goes out under the door. That's how she always knows.
 on = Only for a minute.
 off = There. Now nobody can see that I'm awake.
+not = Mara needs it. She doesn't see well in the dark. None of the big ones do.
 
 [door]
 name = the door
@@ -47,6 +56,7 @@ look = The corridor is blue at night. Blue means sleep.
 look = There's a hatch in the big door on level one, too. That one is welded shut, and I'm not to ask about it.
 use = Shut. It's always shut at night. For my own good, says Director Hale.
 use = The wheel won't turn. Not from this side.
+sneak = Not yet. She'd only fetch me back. But if it didn't shut properly, afterwards...
 
 [bed]
 name = my bed
@@ -57,6 +67,7 @@ use = I'm not tired. I'm the opposite of tired.
 name = Digby
 look = This is Digby. He's a mole. So are we, says Mara, but he's the only one with the right hands.
 use = Shh, Digby. You're supposed to be asleep.
+leave = You're in charge now, Digby. If anybody asks, I'm asleep.
 
 [pipe]
 name = the red pipe
@@ -64,6 +75,7 @@ look = It goes all the way down. Past the laboratories, past everything.
 answer = It's only the pipes. Pipes do that.
 answer = I knocked three times. That was four. Pipes can't count to four.
 answer = Hello?
+quiet = He never answers when a grown-up is here. He's shy. Or clever.
 
 [lights]
 name = Tomas's lights
@@ -74,3 +86,142 @@ use = They never go out. That's the best thing about them.
 name = the days
 look = One line for each day since Tomas moved downstairs. He said it was only for a week.
 use = Tomorrow I'll draw another one. Or else he'll be back, and I won't have to.
+
+[blocks]
+name = my blocks
+look = A, O and J. I had all the letters once. The others have gone to be wedges and things.
+take = I'll take the A. The other two can hold the floor down.
+use = The other two have to stay. They hold the floor down.
+
+[mara]
+name = Mara
+look = Mara. She's a doctor, but not for people.
+look = She has a hole in her sock. She thinks nobody knows.
+
+# ---- What she carries ----
+
+[knocker]
+name = my drawing
+look = The one who knocks. He hasn't got a face yet.
+mole = Digby has never seen him either.
+pipe = He doesn't need to see himself. He needs somebody to hear him.
+window = He'd like it there. But he has to come with me.
+door = A drawing doesn't stop a door. I've tried.
+else = He isn't for that. He's for showing to somebody.
+
+[block]
+name = the A
+look = A is the first one. Everything begins with A, except most things.
+mole = Digby can't read. He only pretends.
+pipe = Too loud. Everybody would wake up.
+mara = She has enough letters after her name.
+door = There's no gap to put it in. The door is shut.
+watched = Not while she's standing there.
+placed = A is for ajar.
+else = It doesn't belong there.
+
+# ---- Talk ----
+
+[mara comes]
+mara = June. It's after ten.
+june = I know. I was only checking that the lamp works.
+mara = And does it?
+june = Yes.
+mara = Good. Then you can check that it goes out, too.
+june = You're in your socks.
+mara = Shoes make a noise. We don't make a noise at night.
+
+[mara again]
+mara = June. The lamp.
+june = It came on by itself.
+mara = That's a very clever lamp.
+
+[mara night]
+mara = Good night, little mole.
+june = Good night, big mole.
+
+[mara where]
+mara = And where are you going?
+june = Out.
+mara = No, you're not.
+
+[mara talk 1]
+june = Can't you sleep either?
+mara = I've stopped trying. It's warmer if you walk.
+
+[mara talk 2]
+june = When is Tomas coming back?
+mara = He has a lot to listen to, down there.
+june = You said a week.
+mara = Yes. I did say a week.
+
+[mara talk 3]
+june = What do you do at night, when you walk?
+mara = I listen at doors. To hear that everybody is breathing.
+june = And if they aren't?
+mara = Then I count again.
+
+[mara pipes]
+june = Something knocks in my pipe.
+mara = It's only the pipes, little mole. Pipes do that.
+june = That's what I said, too.
+june = I'm better at drawing than at saying.
+
+[mara bed]
+mara = Bed, June. And the lamp.
+
+[she draws]
+june = This is the pipe. It goes all the way down.
+june = And this is the one who knocks.
+june = He hasn't got a face. I don't know it yet.
+june = It's dark round him. I think it's dark round him.
+june = And that's how many. Four.
+
+[mara show]
+june = I've drawn something. It's for telling with.
+
+[mara reads]
+mara = Who is this?
+june = The one in the pipe. I knock three times, and he says four.
+mara = He hasn't got a face.
+june = Nobody has seen him. He only knocks.
+mara = June. How long has he done that?
+june = Since the day somebody banged on the big door. And you all said that nobody did.
+mara = ...
+mara = Show me.
+
+[mara knocks]
+mara = Hush, now.
+
+[mara hears]
+mara = That isn't from the deep. That's level two.
+june = What's on level two?
+mara = Nothing. There's nothing on level two.
+june = Nothing knocks very nicely.
+mara = Hush, June. Let me listen.
+
+[mara hush]
+mara = Hush. I'm counting.
+
+[hint]
+june = The door is open. It's never open.
+june = When it shuts it says clunk. Unless there's something in the way.
+june = It would have to be something small. Something that nobody misses.
+
+[mara leaves]
+mara = It's late. Into bed with you.
+june = Was it only the pipes?
+mara = Yes. It was only the pipes.
+mara = May I keep him? Your drawing?
+june = He's yours. I can draw another.
+
+[mara last]
+mara = And June. Don't answer him any more. Not tonight.
+
+[after]
+june = It says clunk when it shuts.
+june = It didn't say clunk.
+
+[out]
+june = Blue means sleep. But not for everybody.
+june = And you're coming too, A.
