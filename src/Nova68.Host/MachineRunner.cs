@@ -10,9 +10,6 @@ namespace Nova68.Host;
 /// </summary>
 public static class MachineRunner
 {
-    /// <summary>The sound kept waiting to be played, in frames (50 ms): what a slow frame may take before it is heard.</summary>
-    private const int SoundAhead = 3;
-
     /// Usage: Nova68.Host [--rom file.rom] [--debug host:port] [program.n68 | source.s]
     /// The program's folder is mounted as a drive and the program is started by the ROM.
     /// A source file (.s or .bas) is assembled or compiled first, to a .n68 next to it.
@@ -91,6 +88,7 @@ public static class MachineRunner
         var frameTicks = Stopwatch.Frequency / (double)Timing.FrameRate;
         var clock = Stopwatch.StartNew();
         long framesRun = 0;
+        var ahead = new SoundAhead();                           // frames of sound waiting to be played
         var crtVersion = machine.Video.CrtVersion;
         IRecording? recorder = null;
         var saving = new List<Task>();
@@ -250,14 +248,18 @@ public static class MachineRunner
                 framesRun = 0;
             }
 
-            // Paced by the sound card where there is one: frames are run while less than SoundAhead frames
+            // Paced by the sound card where there is one: frames are run while less than so many frames
             // of sound wait to be played, so that a frame that takes long (a window dragged in NovaOS, the
-            // computer busy for a moment) is not heard, and the next ones catch up. Without one, by the clock.
+            // computer busy for a moment) is not heard, and the next ones catch up. When that was nearly not enough, a
+            // frame more is kept for a while. Without one, by the clock.
             long due;
             if (audio.Working)
             {
                 var spf = machine.Audio.SamplesPerFrame;
-                var missing = SoundAhead * spf - audio.Queued;
+                var queued = audio.Queued;
+                if (framesRun > 30) ahead.Saw((double)queued / spf, clock.Elapsed.TotalSeconds);
+                else ahead.Restart();
+                var missing = ahead.Frames * spf - queued;
                 due = framesRun + Math.Clamp((missing + spf - 1) / spf, 0, 4);
             }
             else

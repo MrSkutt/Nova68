@@ -4879,7 +4879,7 @@ X_SLIDE         equ     8                       ; L  … and what it changes a f
 X_VOLUME        equ     12                      ; L  percent, 16.16
 X_ATTACK        equ     16                      ; L  ms
 X_DECAY         equ     20                      ; L  ms
-X_CUTOFF        equ     24                      ; L  Hz
+X_CUTOFF        equ     24                      ; L  Hz; less than 0: only what is round that pitch
 X_ECHO          equ     28                      ; L  percent of the room in it
 
 ; Sound D0, heard from where June is
@@ -4910,8 +4910,12 @@ sfx:    movem.l d0-d2/a0-a2,-(sp)
         move.l  X_VOLUME(a1),AUD_VOLUME(a0)
         move.l  X_ATTACK(a1),AUD_ATTACK(a0)
         move.l  X_DECAY(a1),AUD_DECAY(a0)
-        move.l  X_CUTOFF(a1),AUD_CUTOFF(a0)
         move.l  #FILTER_LOW,AUD_FILTER(a0)
+        move.l  X_CUTOFF(a1),d0
+        bpl.s   .low
+        neg.l   d0
+        move.l  #FILTER_BAND,AUD_FILTER(a0)
+.low:   move.l  d0,AUD_CUTOFF(a0)
         clr.l   AUD_SUSTAIN(a0)
         move.l  #120<<16,AUD_RELEASE(a0)
         move.l  X_ECHO(a1),AUD_REVERB_SEND(a0)
@@ -5113,28 +5117,29 @@ mouth:      dc.b    1,1,0,1,0,1,1,0,1,0,0,1,1,0,1,0
 edge:       dc.w    0,1, 0,2, 0,3, 1,1, 1,3, 2,1, 2,2, 2,3, -1
 ; When which knock is heard: hers, and then the other's
 knock_list: dc.w    20,SFX_KNOCK, 46,SFX_KNOCK, 72,SFX_KNOCK, 170,SFX_ANSWER, 196,SFX_ANSWER, 222,SFX_ANSWER, 262,SFX_ANSWER4, -1
+; (Noise is played high: low down it is single crackles, and the filter makes it soft)
 effects:    dc.w    WAVE_NOISE,4                ; a step: a boot on concrete
-            dc.l    40<<16,-$4000,9<<16,0,60<<16,700<<16,30<<16
-            dc.w    WAVE_NOISE,2                ; the lamp's switch
-            dc.l    90<<16,0,20<<16,0,18<<16,6000<<16,24<<16
-            dc.w    WAVE_NOISE,16               ; the door: it does not give
-            dc.l    34<<16,-$2000,34<<16,4<<16,260<<16,420<<16,50<<16
+            dc.l    106<<16,0,26<<16,2<<16,70<<16,300<<16,30<<16
+            dc.w    WAVE_TRIANGLE,2             ; the lamp's switch
+            dc.l    94<<16,-$8000,14<<16,0,22<<16,5200<<16,24<<16
+            dc.w    WAVE_NOISE,14               ; the door: it does not give
+            dc.l    106<<16,0,44<<16,8<<16,240<<16,260<<16,50<<16
             dc.w    WAVE_TRIANGLE,8             ; on the pipe
             dc.l    57<<16,-$1000,30<<16,0,240<<16,2600<<16,46<<16
             dc.w    WAVE_TRIANGLE,10            ; … from far down
             dc.l    52<<16,-$1000,12<<16,2<<16,420<<16,700<<16,90<<16
-            dc.w    WAVE_SAW,34                 ; the wheel in the door
-            dc.l    43<<16,$1800,7<<16,90<<16,520<<16,900<<16,60<<16
+            dc.w    WAVE_TRIANGLE,34            ; the wheel in the door
+            dc.l    50<<16,$1400,12<<16,110<<16,520<<16,1100<<16,60<<16
             dc.w    WAVE_NOISE,50               ; the door, slowly
-            dc.l    26<<16,$0A00,15<<16,260<<16,900<<16,360<<16,60<<16
-            dc.w    WAVE_NOISE,10               ; … and shut
-            dc.l    30<<16,-$5000,24<<16,1<<16,420<<16,340<<16,80<<16
+            dc.l    106<<16,0,22<<16,300<<16,900<<16,240<<16,60<<16
+            dc.w    WAVE_NOISE,12               ; … and shut
+            dc.l    106<<16,0,60<<16,3<<16,460<<16,200<<16,80<<16
             dc.w    WAVE_TRIANGLE,3             ; wood
             dc.l    76<<16,-$4000,26<<16,0,60<<16,3200<<16,24<<16
             dc.w    WAVE_NOISE,8                ; a crayon
-            dc.l    92<<16,$2000,5<<16,30<<16,90<<16,5200<<16,10<<16
-            dc.w    WAVE_NOISE,5                ; paper
-            dc.l    96<<16,-$6000,8<<16,8<<16,90<<16,6800<<16,14<<16
+            dc.l    106<<16,0,7<<16,50<<16,120<<16,-(1300<<16),8<<16
+            dc.w    WAVE_NOISE,7                ; paper
+            dc.l    106<<16,0,8<<16,40<<16,150<<16,-(1900<<16),12<<16
 sines:      dc.b    0,12,25,37,49,60,71,81,90,98,106,112,117,122,125,126,127,126,125,122,117,112,106,98,90,81,71,60,49,37,25,12
             dc.b    0,-12,-25,-37,-49,-60,-71,-81,-90,-98,-106,-112,-117,-122,-125,-126,-127,-126,-125,-122,-117,-112,-106,-98,-90,-81,-71,-60,-49,-37,-25,-12
 ring1:

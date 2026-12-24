@@ -135,6 +135,40 @@ public sealed unsafe class AudioOutput : IDisposable
 }
 
 /// <summary>
+/// How many frames of sound are to wait for the sound card: three, so that a note is heard soon after it is played. When
+/// they were nearly not enough (a program that keeps the computer busy, or something else that does) one more is kept, and
+/// when it has been calm for two minutes one less again.
+/// </summary>
+public sealed class SoundAhead
+{
+    public const int Least = 3, Most = 5;
+    public const double Nearly = 0.5, Calm = 120;
+
+    private double _since;                                  // the last time there was too little, or one was taken away
+
+    public int Frames { get; private set; } = Least;
+
+    /// <summary>What waits just now, in frames, at a time in seconds (that may begin again from 0).</summary>
+    public void Saw(double queued, double now)
+    {
+        if (now < _since) _since = now;
+        if (queued < Nearly)
+        {
+            if (Frames < Most && (now - _since > 0.25 || Frames == Least)) Frames++;
+            _since = now;
+        }
+        else if (Frames > Least && now - _since > Calm)
+        {
+            Frames--;
+            _since = now;
+        }
+    }
+
+    /// <summary>The sound began anew (after a stop, rewinding, a question): what was is not counted.</summary>
+    public void Restart() => _since = 0;
+}
+
+/// <summary>
 /// Tells a stream that is no longer played from one that is: the queue's length right after each push,
 /// and then whether it has come down since. Sound waiting that has not been played for half a second
 /// means the sound card is gone.
