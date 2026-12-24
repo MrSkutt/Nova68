@@ -66,6 +66,8 @@ public class AssemblerTests
     [InlineData("wick")]
     [InlineData("echovalley")]
     [InlineData("christmas")]
+    [InlineData("greenhill")]
+    [InlineData("littlehours")]
     [InlineData("printer")]
     public void Examples_are_byte_for_byte_the_programs_rmac_builds(string name)
     {
