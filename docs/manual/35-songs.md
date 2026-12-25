@@ -46,11 +46,17 @@ A pattern starts with its number of rows (W, 1–256). Then come the rows, and e
 | 0 | Note: 0 = none, $FF = release the note, otherwise a MIDI number (C-4 = 60) |
 | 1 | Instrument: 0 = none, otherwise 1–255 |
 | 2 | Volume: $FF = none, otherwise 0–64 |
-| 3 | Effect: the character (`'0'`–`'9'`, `'A'`–`'Z'`), 0 = none. `S` is a marker for the program, not heard (ROM 0.18: MusicSync in [The system ROM](34-rom.md)) |
+| 3 | Effect: the character (`'0'`–`'9'`, `'A'`–`'Z'`), 0 = none. `S` is a marker for the program, not heard (ROM 0.18: MusicSync in [The system ROM](34-rom.md)). `X` accents the row's note, `Z` holds it and slides into the next (ROM 0.19, below) |
 | 4 | The effect's parameter |
 | 5 | Effect 2: the character, 0 = none. Played at its row (the cutoff, a volume, a jump …), after the first; what an effect does on the row's other ticks (a vibrato, a slide) only the first effect does |
 | 6 | Effect 2's parameter |
 | 7 | 0 |
+
+**Accents and slides** (ROM 0.19), as a TB-303 has them for each step:
+
+- `X00` accents the note on its row as much as its instrument says, `Xxx` by xx / 255 (the chip's ACCENT in [Sound](24-sound.md)).
+- `Z00` holds the row's note, past its instrument's gate and over empty rows, until the channel's next note, which is not struck: the voice glides there in the instrument's time, `Zxx` in xx ms (the chip's GLIDE). If the note has been let go before that, the next is struck as usual. A slide goes over from one pattern to the next, and round when the song loops.
+- A note of an instrument with a gate is let go after so many percent of its row, at the nearest tick, but at least a tick.
 
 ## Instruments (256 bytes)
 
@@ -72,7 +78,10 @@ A pattern starts with its number of rows (W, 1–256). Then come the rows, and e
 | $28 | L | Offset of the pan envelope, 0 = none |
 | $2C | W | Choke group, 0 = none (ROM 0.17): a note of the instrument cuts the notes of the group's instruments in the other channels, as a closed hi-hat cuts an open one |
 | $2E | W | A drum kit's sound: its pad, 1–16, 0 = none (ROM 0.18, for MusicSync) |
-| $30 | – | Reserved up to $40 |
+| $30 | W | How much of its row a note is held before it is let go by itself, percent, 0 = until something lets it go (ROM 0.19) |
+| $32 | W | How much `X00` accents a note, percent (ROM 0.19) |
+| $34 | L | How long `Z00`'s slide takes, ms, 16.16 (ROM 0.19) |
+| $38 | – | Reserved up to $40 |
 | $40 | 40 × L | Register image for the voice registers $10–$AC, in the registers' units (see [Sound](24-sound.md)). SMP_ADDR is an offset in the file |
 | $E0 | 32 | The name, UTF-8, padded with zeros |
 

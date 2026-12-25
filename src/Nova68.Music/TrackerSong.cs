@@ -255,6 +255,25 @@ public sealed class TrackerInstrument
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int Choke { get; set; }
 
+    /// <summary>The filter a TB-303's (a ladder of four poles) instead of the voice's own low-pass, with
+    /// <see cref="Filter"/> "Low": so a program that does not know of it, as AMOS Like Basic, plays its low-pass.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Ladder { get; set; }
+
+    /// <summary>How much of its row a note is held before it is let go by itself, in percent (0: until it is let go).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public double Gate { get; set; }
+
+    /// <summary>How much the effect X00 accents a note, in percent (null: <see cref="DefaultAccent"/>).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? Accent { get; set; }
+
+    /// <summary>How long the effect Z00 takes to slide to the next note, in ms (null: <see cref="DefaultGlide"/>).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? Glide { get; set; }
+
+    public const double DefaultAccent = 50, DefaultGlide = 60;
+
     /// <summary>A drum kit's sounds (null: an instrument of its own, as AMOS Like Basic's are): a note of the song
     /// chooses one (<see cref="Kits"/>).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

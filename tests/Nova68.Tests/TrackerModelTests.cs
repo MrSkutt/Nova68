@@ -17,6 +17,7 @@ public class TrackerModelTests
     [InlineData("HD/examples/asm/overdrive/overdrive.amostrk")]
     [InlineData("HD/examples/asm/greenwood/greenwood.amostrk")]
     [InlineData("HD/examples/asm/demo/demo.amostrk")]
+    [InlineData("HD/examples/asm/music/silver_box.amostrk")]
     public void A_song_saved_by_the_tracker_plays_the_same(string file)
     {
         var path = Path.Combine(Root(), file);

@@ -58,6 +58,10 @@ m_fxnew         equ     MUS+$60         ; 32 W: a channel's effect (high byte) a
 
 m_sync          equ     MUS+$A0         ; L  the song's markers (Sxx): how many so far (W), the last one's value (W)
 
+m_slide         equ     MUS+$A4         ; 32 B  a channel's note is held into its next, which is slid to (Zxx): 0 = no,
+                                        ;    1 = in the instrument's time, otherwise in so many ms
+m_gate          equ     MUS+$C4         ; 32 B  ticks until its note is let go by itself (I_GATE), 0 = never
+
 MUS_CH          equ     MUS+$100        ; 32 channels of CH_SIZE bytes
 MUS_HITS        equ     MUS+$1100       ; 256 L, an instrument each: how many notes of it so far (W), the last one's
                                         ;    note and volume (B, B); then 16 L, the same for a drum kit's pads
@@ -138,6 +142,9 @@ I_VOLENV        equ     $24             ; L
 I_PANENV        equ     $28             ; L
 I_CHOKE         equ     $2C             ; W  the choke group, 0 = none
 I_PAD           equ     $2E             ; W  a drum kit's sound: its pad, 1–16, 0 = none
+I_GATE          equ     $30             ; W  how much of its row a note is held, percent, 0 = until it is let go
+I_ACCENT        equ     $32             ; W  what X00 accents a note, percent
+I_GLIDE         equ     $34             ; L  how long Z00's slide takes, ms 16.16
 CHOKE_MS        equ     6               ; how fast a note choked dies away
 I_REGS          equ     $40             ; 40 × L for the voice registers $10–$AC
 I_SIZE          equ     256
@@ -238,6 +245,11 @@ music_play:
         moveq   #32/2-1,d0
 .nofx:  clr.l   (a0)+
         dbf     d0,.nofx
+        lea     (m_slide).w,a0                  ; (and m_gate after it)
+        moveq   #64/4-1,d0
+.noslide:
+        clr.l   (a0)+
+        dbf     d0,.noslide
         clr.b   (m_jump).w
         clr.b   (m_repeatrow).w
         clr.w   (m_order).w                     ; from where the song says (the start, in most)
@@ -492,6 +504,8 @@ music_tick:
         lea     tick_effects(pc),a0
         bsr     each_channel
 .voices:
+        lea     gate_tick(pc),a0
+        bsr     each_channel
         tst.b   (m_refresh).w
         beq.s   .update
         clr.b   (m_refresh).w
@@ -738,7 +752,8 @@ read_cell:
         bne.s   .note
         bsr     release
         bra.s   .effect
-.note:  move.b  3(a6),d1
+.note:  bsr     accent
+        move.b  3(a6),d1
         cmp.b   #'3',d1
         beq.s   .porta
         cmp.b   #'5',d1
@@ -759,8 +774,12 @@ read_cell:
         and.b   #15,d2
         beq.s   .strike
         move.w  d0,CH_DELAYNOTE(a5)     ; played on tick y
+        lea     (m_slide).w,a0          ; (it is struck, not slid to)
+        clr.b   (a0,d7.w)
         bra.s   .effect
 .strike:
+        bsr     slide_to
+        beq.s   .effect
         bsr     trigger
 
 .effect:
@@ -793,7 +812,17 @@ row_effect:
         addq.w  #1,(m_sync).w
         move.w  d1,(m_sync+2).w
         rts
-.nots:  cmp.b   #'3',d0
+.nots:  cmp.b   #'X',d0                 ; the note is accented (accent, as it was struck)
+        beq     .done
+        cmp.b   #'Z',d0                 ; held into the next note, which is slid to
+        bne.s   .notz
+        lea     (m_slide).w,a0
+        tst.w   d1
+        bne.s   .slide
+        moveq   #1,d1                   ; 00: the instrument's time
+.slide: move.b  d1,(a0,d7.w)
+        rts
+.notz:  cmp.b   #'3',d0
         bne.s   .not3
         tst.w   d1
         beq     .done
@@ -1359,6 +1388,95 @@ release:
 .voice: move.l  #CMD_KEYOFF,AUD_CMD(a4)
         rts
 
+; A note's accent, for the voice to have when it is struck: the cell's (A6) Xxx, 00 as much as its instrument says; none
+; without it. D0 is preserved.
+accent: moveq   #0,d1
+        cmp.b   #'X',3(a6)
+        beq.s   .first
+        cmp.b   #'X',5(a6)
+        bne.s   .write
+        move.b  6(a6),d1
+        bra.s   .much
+.first: move.b  4(a6),d1
+.much:  tst.w   d1
+        bne.s   .own
+        moveq   #50,d1
+        tst.l   CH_INST(a5)
+        beq.s   .percent
+        move.l  CH_INST(a5),a0
+        move.w  I_ACCENT(a0),d1
+.percent:
+        swap    d1                      ; 16.16
+        bra.s   .write
+.own:   mulu.w  #100,d1
+        swap    d1
+        divu.l  #255,d1
+.write: move.l  d1,AUD_ACCENT(a4)
+        rts
+
+; A note (D0) after one held into it (Zxx): the voice glides there by itself (AUD_GLIDE), nothing is struck. Out: Z = 1 if
+; so, Z = 0 if it is to be struck (nothing was held, or it has been let go). D0 is preserved.
+slide_to:
+        lea     (m_slide).w,a0
+        moveq   #0,d1
+        move.b  (a0,d7.w),d1
+        beq.s   .strike
+        clr.b   (a0,d7.w)
+        tst.b   CH_ACTIVE(a5)
+        beq.s   .strike
+        tst.b   CH_KEYOFF(a5)
+        bne.s   .strike
+        move.l  AUD_CMD(a4),d2          ; its envelope: 1 attack, 2 decay, 3 sustain
+        lsr.w   #8,d2
+        and.w   #7,d2
+        beq.s   .strike
+        cmp.w   #4,d2
+        beq.s   .strike
+        swap    d1                      ; ms, 16.16
+        cmp.l   #1<<16,d1
+        bne.s   .time
+        move.l  CH_INST(a5),a0
+        move.l  I_GLIDE(a0),d1
+.time:  move.l  d1,AUD_GLIDE(a4)
+        fmove.w d0,fp0
+        fmove.d fp0,CH_NOTE(a5)
+        fmove.d fp0,CH_PTARGET(a5)
+        bsr     struck
+        bsr     gate_start
+        moveq   #0,d1
+        rts
+.strike:
+        moveq   #1,d1
+        rts
+
+; The note is let go by itself after I_GATE percent of its row (at least a tick). D0 is preserved.
+gate_start:
+        move.l  CH_INST(a5),a0
+        moveq   #0,d1
+        move.w  I_GATE(a0),d1
+        beq.s   .set
+        mulu.w  (m_speed).w,d1
+        add.l   #150,d1                 ; (rounded, and one for the tick it is struck on)
+        divu.w  #100,d1
+        cmp.w   #2,d1
+        bhs.s   .set
+        moveq   #2,d1
+.set:   lea     (m_gate).w,a0
+        move.b  d1,(a0,d7.w)
+        rts
+
+; Each tick, for a channel: is its note to be let go now? Not one held into the next (Zxx).
+gate_tick:
+        lea     (m_gate).w,a0
+        tst.b   (a0,d7.w)
+        beq.s   .done
+        subq.b  #1,(a0,d7.w)
+        bne.s   .done
+        lea     (m_slide).w,a0
+        tst.b   (a0,d7.w)
+        beq     release
+.done:  rts
+
 ; TriggerTrackNote: D0.W = the note.
 trigger:
         tst.l   CH_INST(a5)
@@ -1392,6 +1510,8 @@ trigger:
         fmove.l #1,fp0
         fmove.d fp0,CH_FADE(a5)
         bsr     choke
+        clr.l   AUD_GLIDE(a4)           ; (its pitch at once)
+        bsr     gate_start
         bsr     set_voice
         move.l  #CMD_KEYON,AUD_CMD(a4)
         rts

@@ -61,7 +61,7 @@ Voice *n* is at $FF03 0000 + *n* · $100. All registers are longs.
 | $30 | DECAY | ms | | 50 |
 | $34 | SUSTAIN | percent | | 70 |
 | $38 | RELEASE | ms | | 100 |
-| $3C | FILTER | integer | Bits 0–1: 0 off, 1 low-pass, 2 high-pass, 3 band-pass. Bits 4–6, as the SID's mode bits: the low-pass, band-pass and high-pass outputs added together (low and high: a notch), used instead of bits 0–1 when any is set. Bit 8: the Amiga's "LED" filter (low-pass at 3.3 kHz) | 0 |
+| $3C | FILTER | integer | Bits 0–1: 0 off, 1 low-pass, 2 high-pass, 3 band-pass. Bits 4–6, as the SID's mode bits: the low-pass, band-pass and high-pass outputs added together (low and high: a notch), used instead of bits 0–1 when any is set. Bit 7: the TB-303's low-pass instead of all of them (below). Bit 8: the Amiga's "LED" filter (low-pass at 3.3 kHz) | 0 |
 | $40 | CUTOFF | Hz | Cut-off frequency 20–18 000 | 2000 |
 | $44 | RESONANCE | percent | 0–98 | 0 |
 | $48 | FENV_DEPTH | Hz | Depth of the filter envelope, ±18 000 | 0 |
@@ -87,6 +87,12 @@ Voice *n* is at $FF03 0000 + *n* · $100. All registers are longs.
 | $9C | LFO1_DELAY | ms | Time until the LFO reaches full depth after key on | 0 |
 | $A0–$AC | LFO2… | | Like LFO1 | |
 | $B8 | ENV_CURVE | integer | 0: decay and release fall in a straight line, as in AMOS Like Basic. 1: they fall as the SID's do, fast at first and then ever slower (a step down from 93, 54, 26, 14 and 6 of 255 takes 2, 4, 8, 16 and 30 times as long); DECAY and RELEASE are then the time from full to silent, as the SID's are | 0 |
+| $BC | GLIDE | ms | A new PITCH is gone to in this time rather than at once: quickly at first and then ever slower, as the voltage of the TB-303's slide. 0: at once | 0 |
+| $C0 | ACCENT | percent | How much the next note struck (key on) is accented; the note keeps its own when this is changed after it | 0 |
+
+**The TB-303's filter.** With bit 7 of FILTER the voice has a ladder of four poles that load each other, as the TB-303's diodes do, and what comes out of it is fed back. It falls by 24 dB an octave, and near the end of RESONANCE it rings at CUTOFF over all the rest, at its very end by itself. It comes before the envelope, so it hears the same level whatever the note's volume. Its filter envelope moves the cut-off by octaves: at its top the cut-off is 1 + FENV_DEPTH / 500 times as high (3500: three octaves).
+
+**An accent** makes a note louder by its own quick envelope (at 100 % about twice as loud as it is struck), and brighter: the cut-off goes up to two octaves higher, by way of a capacitor that charges in some milliseconds and empties more slowly, so that accents close together climb upon each other. The filter envelope of an accented note falls in at most 350 ms.
 
 **Key on** starts the envelope from its current level (without a click) and restarts the filter envelope, the vibrato, the LFOs' delay and LFOs with bit 16. The sample also restarts. The oscillators' phase carries on where it was.
 

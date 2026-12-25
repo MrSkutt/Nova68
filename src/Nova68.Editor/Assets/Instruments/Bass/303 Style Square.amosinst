@@ -1,0 +1,19 @@
+{
+  "Name": "303 Style Square",
+  "Wave": "Square",
+  "Volume": 0.28,
+  "Attack": 2,
+  "Decay": 2500,
+  "Sustain": 0,
+  "Release": 12,
+  "Filter": "Low",
+  "Ladder": true,
+  "Cutoff": 420,
+  "Resonance": 80,
+  "FilterEnvDepth": 3500,
+  "FilterEnvAttack": 3,
+  "FilterEnvDecay": 520,
+  "Gate": 55,
+  "Accent": 70,
+  "Glide": 60
+}

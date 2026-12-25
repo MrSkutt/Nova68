@@ -137,6 +137,13 @@ public sealed class LedButton : Control
 
     protected override Size MeasureOverride(Size availableSize) => new(Label(Brushes.White).Width + 26, 22);
 
+    // (dimmed, or not any more)
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == IsEnabledProperty) InvalidateVisual();
+    }
+
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         if (!IsEnabled) return;

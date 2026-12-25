@@ -72,6 +72,9 @@ public sealed partial class Audio : IDevice
     public const uint VLfo2Delay = 0xAC;
     public const uint VEnvCurve = 0xB8;     // 0 straight, 1 the SID's: decay and release fall fast at first, then ever slower
 
+    public const uint VGlide = 0xBC;        // ms: a new PITCH is gone to in this time rather than at once (0)
+    public const uint VAccent = 0xC0;       // percent: how much the next note struck is accented
+
     // Global registers, offset from GlobalBase
     public const uint GRate = 0x00;         // R: the sample rate in Hz (integer)
     public const uint GMasterVolume = 0x04; // percent, 100 after reset
@@ -83,6 +86,9 @@ public sealed partial class Audio : IDevice
 
     /// <summary>FILTER's bits 4–6: the filter's outputs added together, as the SID's mode bits (low, band, high).</summary>
     public const uint FilterLowOut = 0x10, FilterBandOut = 0x20, FilterHighOut = 0x40;
+
+    /// <summary>FILTER's bit 7: the TB-303's low-pass, a ladder of four poles, instead of the others.</summary>
+    public const uint FilterLadder = 0x80;
 
     public const int DefaultSampleRate = 48_000;
     public const double MaxEchoSeconds = 2.0;
@@ -104,6 +110,7 @@ public sealed partial class Audio : IDevice
     private readonly (double b0, double b1, double b2, double a1, double a2) _led;
     // ChiptuneSynth's smoothing is per sample at 44.1 kHz; the same time at other rates
     private readonly double _gainSmooth, _cutoffSmooth, _sustainSmooth;
+    private readonly double _ladderBass; // (two steps a sample)
     private uint _lfoSeed = 0x9E37_79B9;
     private uint _masterReg = Percent100;
     private double _master = 1;
@@ -129,6 +136,7 @@ public sealed partial class Audio : IDevice
         _led = Butterworth(3275);
         _gainSmooth = PerSample(0.002);
         _cutoffSmooth = PerSample(0.005);
+        _ladderBass = 1 - Math.Exp(-Math.PI * LadderBassHz / sampleRate);
         _sustainSmooth = PerSample(0.002);
         _voices = new Voice[Voices];
         for (var i = 0; i < Voices; i++)
@@ -247,6 +255,8 @@ public sealed partial class Audio : IDevice
                     }
                 v.Stage = EnvStage.Attack;
                 v.FilterEnvRising = true;
+                v.Accented = v.Accent;
+                v.AccentRising = v.Accent > 0;
                 v.LfoPhase = 0;
                 v.SamplePos = 0;
                 break;
@@ -269,7 +279,28 @@ public sealed partial class Audio : IDevice
         var x = FromFixed(raw);
         switch (reg)
         {
-            case VPitch: v.Freq = Math.Clamp(NoteFrequency(x), 1, _rate * 0.45); break;
+            case VPitch:
+                v.PitchTo = x;
+                if (v.GlideStep > 0 && v.Stage != EnvStage.Idle)
+                {
+                    v.Gliding = v.PitchNow != x;
+                    break;
+                }
+                v.PitchNow = x;
+                v.Gliding = false;
+                v.Freq = Math.Clamp(NoteFrequency(x), 1, _rate * 0.45);
+                break;
+            case VGlide:
+                // An RC circuit's, as the TB-303's: nearly there (five time constants) in the time given
+                v.GlideStep = x > 0 ? 1 - Math.Exp(-5000.0 / (Math.Min(x, 5000) * _rate)) : 0;
+                if (v.GlideStep == 0 && v.Gliding)
+                {
+                    v.PitchNow = v.PitchTo;
+                    v.Gliding = false;
+                    v.Freq = Math.Clamp(NoteFrequency(v.PitchNow), 1, _rate * 0.45);
+                }
+                break;
+            case VAccent: v.Accent = Math.Clamp(x / 100.0, 0, 1); break;
             case VVolume: v.Volume = Math.Clamp(x / 100.0, 0, 1); break;
             case VPan: v.Pan = Math.Clamp(x / 100.0, -1, 1); break;
             case VWave: v.Wave = raw <= (uint)Wave.PulseSawTriangle ? (Wave)raw : Wave.Reserved; break;
@@ -290,6 +321,7 @@ public sealed partial class Audio : IDevice
             case VFilter:
                 v.Filter = (FilterMode)(raw & 3);
                 v.FilterOuts = (int)(raw >> 4 & 7);
+                v.Ladder = (raw & FilterLadder) != 0;
                 v.LedFilter = (raw & 0x100) != 0;
                 break;
             case VCutoff: v.Cutoff = Math.Clamp(x, 20, 18000); break;
@@ -522,6 +554,7 @@ public sealed partial class Audio : IDevice
         }
 
         var dt = _dt;
+        if (v.Gliding) Glide(v);
         // Volume without crackle when it changes; a silent voice gets its volume at once
         if (v.Env < 1e-4) v.Gain = v.Volume;
         else v.Gain += (v.Volume - v.Gain) * _gainSmooth;
@@ -586,6 +619,19 @@ public sealed partial class Audio : IDevice
         v.Wrapped = v.Phase >= 1.0;
         if (v.Wrapped) v.Phase -= 1.0;
 
+        if (v.Accented > 0 || v.AccentCharge > 0)
+        {
+            var (louder, brighter) = NextAccent(v, dt);
+            mod.Volume *= louder;
+            mod.Cutoff *= brighter;
+        }
+        if (v.Ladder)
+        {
+            // The filter before the envelope, as in the TB-303: it hears the same level whatever the note's volume
+            sample = ApplyLadder(v, sample, NextFilterEnvelope(v, dt), mod.Cutoff, mod.Resonance);
+            sample *= NextEnvelope(v, dt) * v.Gain * mod.Volume;
+            return v.LedFilter ? Led(v, sample) : sample;
+        }
         sample *= NextEnvelope(v, dt) * v.Gain * mod.Volume;
         if (v.LedFilter) sample = Led(v, sample);
         if (v.Filter != FilterMode.Off || v.FilterOuts != 0)
@@ -751,7 +797,7 @@ public sealed partial class Audio : IDevice
             if (v.FilterEnv >= 1) { v.FilterEnv = 1; v.FilterEnvRising = false; }
         }
         else
-            v.FilterEnv *= Math.Exp(-3.0 * dt / v.FilterEnvDecay);
+            v.FilterEnv *= Math.Exp(-3.0 * dt / (v.Accented > 0 ? Math.Min(v.FilterEnvDecay, AccentDecay) : v.FilterEnvDecay));
         return v.FilterEnv * v.FilterEnvDepth;
     }
 
@@ -781,6 +827,97 @@ public sealed partial class Audio : IDevice
             _ => x,
         };
     }
+
+    // ── What the TB-303 has ──────────────────────────────────────────
+
+    private static void NearlyThere(Voice v)
+    {
+        if (Math.Abs(v.PitchTo - v.PitchNow) >= 0.001) return;
+        v.PitchNow = v.PitchTo;
+        v.Gliding = false;
+    }
+
+    private void Glide(Voice v)
+    {
+        v.PitchNow += (v.PitchTo - v.PitchNow) * v.GlideStep;
+        NearlyThere(v);
+        v.Freq = Math.Clamp(NoteFrequency(v.PitchNow), 1, _rate * 0.45);
+    }
+
+    /// <summary>How long an accented note's envelopes fall at most, in seconds.</summary>
+    private const double AccentDecay = 0.35;
+
+    // An accent: louder at once, and brighter by way of a capacitor that charges in some ms and empties more slowly, so that
+    // accents close together climb upon each other. How much louder (a factor), and how much higher the cut-off (a factor).
+    private static (double Louder, double Brighter) NextAccent(Voice v, double dt)
+    {
+        if (v.AccentRising)
+        {
+            v.AccentEnv += dt / 0.003;
+            if (v.AccentEnv >= 1) { v.AccentEnv = 1; v.AccentRising = false; }
+        }
+        else v.AccentEnv *= Math.Exp(-3.0 * dt / AccentDecay);
+        var to = v.Accented * v.AccentEnv;
+        v.AccentCharge += (to - v.AccentCharge) * (1 - Math.Exp(-dt / (to > v.AccentCharge ? 0.012 : 0.110)));
+        if (to < 1e-5 && v.AccentCharge < 1e-5) v.AccentCharge = v.AccentEnv = 0;
+        return (1 + 1.1 * to, Math.Pow(2, 1.9 * v.AccentCharge));
+    }
+
+    // The diode ladder: four poles that load each other, and what comes out fed back to where it goes in (at 17 times it
+    // would sing by itself), less so in the bass. Solved for each of two steps a sample with no delay in the loop
+    // (trapezoidal integrators), and bent a little where the transistors would be. The envelope moves the cut-off by
+    // octaves: at its top it is 1 + depth / 500 times as high.
+    private double ApplyLadder(Voice v, double x, double envDepth, double cutoffFactor, double resonanceAdd)
+    {
+        v.SmoothCutoff += (v.Cutoff - v.SmoothCutoff) * _cutoffSmooth;
+        var sweep = envDepth == 0 ? 1 : Math.Pow(1 + Math.Abs(v.FilterEnvDepth) / 500, envDepth / Math.Abs(v.FilterEnvDepth));
+        var cutoff = Math.Clamp(v.SmoothCutoff * sweep * cutoffFactor, 20, _rate * 0.42);
+        var r = Math.Clamp(v.Resonance + resonanceAdd, 0, 0.98);
+        // The knob's way there is quick at first, as the ringing is heard over the rest only close to 17; at its end it
+        // is just past it, and the bend below is what keeps the ringing from growing
+        var left = 1 - r / 0.98;
+        // (the less there is of the bass in what is fed back, the more its phase is off at the cut-off, and the more it takes)
+        var k = 17.35 * (1 - left * left) * (1 + 1.41 * Math.Min(LadderBassHz / cutoff, 0.35));
+        var g = Math.Tan(Math.PI * cutoff / (2 * _rate)) / Math.Sqrt(2);      // (it rings at √2 of a pole's own)
+        var d4 = 1 / (1 + 2 * g);
+        var a4 = g * d4;
+        var d3 = 1 / (1 + 2 * g - g * a4);
+        var a3 = g * d3;
+        var d2 = 1 / (1 + 2 * g - g * a3);
+        var a2 = g * d2;
+        var d1 = 1 / (1 + 2 * g - 2 * g * a2);
+        var a1 = 2 * g * d1;
+        var loop = 1 / (1 + k * a1 * a2 * a3 * a4);
+        var sum = 0.0;
+        for (var half = 0; half < 2; half++)
+        {
+            var into = half == 0 ? (v.LadderIn + x) * 0.5 : x;
+            var b4 = v.Pole4 * d4;
+            var b3 = (v.Pole3 + g * b4) * d3;
+            var b2 = (v.Pole2 + g * b3) * d2;
+            var b1 = (v.Pole1 + 2 * g * b2) * d1;
+            var u = (into - k * (a4 * (a3 * (a2 * b1 + b2) + b3) + b4 - v.LadderBass)) * loop;
+            u /= Math.Sqrt(1 + 0.004 * u * u);                                // (17 times what comes out is much, so a loud note bends little)
+            var y1 = a1 * u + b1;
+            var y2 = a2 * y1 + b2;
+            var y3 = a3 * y2 + b3;
+            var y4 = a4 * y3 + b4;
+            v.Pole1 = 2 * y1 - v.Pole1;
+            v.Pole2 = 2 * y2 - v.Pole2;
+            v.Pole3 = 2 * y3 - v.Pole3;
+            v.Pole4 = 2 * y4 - v.Pole4;
+            v.LadderBass += (y4 - v.LadderBass) * _ladderBass;
+            sum += y4;
+        }
+        v.LadderIn = x;
+        return sum * 0.5 * (1 + LadderMakeUp * (1 - left * left));
+    }
+
+    // What the resonance takes from the level, partly given back
+    private const double LadderMakeUp = 2;
+
+    // What is fed back has less below this
+    private const double LadderBassHz = 150;
 
     // The Amiga's "LED" filter: a Butterworth low-pass at 3275 Hz
     private (double, double, double, double, double) Butterworth(double fc)
@@ -874,7 +1011,7 @@ public sealed partial class Audio : IDevice
         public double Attack, Decay, Sustain, Release;
         public FilterMode Filter;
         public int FilterOuts;
-        public bool LedFilter, SidCurve;
+        public bool LedFilter, SidCurve, Ladder;
         public double Cutoff, Resonance, FilterEnvDepth, FilterEnvAttack, FilterEnvDecay;
         public double VibratoDepth, VibratoRate;
         public int RingSource, SyncSource;
@@ -887,8 +1024,13 @@ public sealed partial class Audio : IDevice
         public int SampleLength, LoopStart, LoopEnd, SampleFormat;
         public double SampleRate, SampleBaseFreq;
         public double ReverbSend, DelaySend;
+        public double GlideStep, Accent;
 
         // State
+        public double PitchNow, PitchTo;
+        public bool Gliding, AccentRising;
+        public double Accented, AccentEnv, AccentCharge;
+        public double Pole1, Pole2, Pole3, Pole4, LadderBass, LadderIn;
         public double Phase;
         public bool Wrapped, Modulates;
         public int Lfsr, Lfsr2;
@@ -917,7 +1059,7 @@ public sealed partial class Audio : IDevice
 
             Wave = Wave.Square; Freq = NoteFrequency(60); Volume = 0.3; Pan = 0; PulseWidth = 0.25; PwmDepth = PwmRate = 0;
             Attack = 0.02; Decay = 0.05; Sustain = 0.7; Release = 0.1;
-            Filter = FilterMode.Off; FilterOuts = 0; LedFilter = SidCurve = false; Cutoff = 2000; Resonance = 0;
+            Filter = FilterMode.Off; FilterOuts = 0; LedFilter = SidCurve = Ladder = false; Cutoff = 2000; Resonance = 0;
             FilterEnvDepth = 0; FilterEnvAttack = 0.005; FilterEnvDecay = 0.2;
             VibratoDepth = 0; VibratoRate = 6; RingSource = SyncSource = -1;
             Osc2Wave = null; Osc2Ratio = 1; Osc2Mix = 0.5; Osc2Mode = Osc2Mode.Mix;
@@ -936,6 +1078,9 @@ public sealed partial class Audio : IDevice
             PanNow = 0; SamplePos = 0;
             Ic1 = Ic2 = 0; SmoothCutoff = 2000; FilterEnv = 0; FilterEnvRising = false;
             Led1 = Led2 = LedIn1 = LedIn2 = 0;
+            GlideStep = Accent = 0; PitchNow = PitchTo = 60; Gliding = AccentRising = false;
+            Accented = AccentEnv = AccentCharge = 0;
+            Pole1 = Pole2 = Pole3 = Pole4 = LadderBass = LadderIn = 0;
         }
 
         private void Set(uint reg, double value) => Regs[reg / 4] = ToFixed(value);

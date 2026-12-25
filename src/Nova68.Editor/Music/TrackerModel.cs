@@ -447,6 +447,22 @@ namespace Nova68.Editor.Music
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public int Choke { get; set; }
 
+        // The filter a TB-303's, a ladder of four poles, instead of the voice's own low-pass (with Filter "Low": AMOS
+        // Like Basic, which does not know of it, plays its low-pass)
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool Ladder { get; set; }
+
+        // How much of its row a note is held before it is let go by itself, in percent (0: until it is let go)
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public double Gate { get; set; }
+
+        // How much the effect X00 accents a note (percent), and how long Z00 slides to the next (ms); null: as
+        // Nova68.Music.TrackerInstrument has them
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public double? Accent { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public double? Glide { get; set; }
+
         // The instrument as the Atari ST's sound chip plays it, in a song in YM mode (null: none)
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public TrackerYmInstrument? Ym { get; set; }

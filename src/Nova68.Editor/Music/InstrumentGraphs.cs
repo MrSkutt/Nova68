@@ -247,9 +247,12 @@ public sealed class FilterGraph : InstrumentGraph
 
         double cutoff = Math.Clamp(inst.Cutoff, 20, 18000);
         double k = 2.0 - 2.0 * Math.Clamp(inst.Resonance / 100.0, 0, 0.98);
+        bool ladder = inst.Ladder && type == "LOW";
+        if (ladder) (type, k) = ("303", inst.Resonance / 100.0);
         if (inst.FilterEnvDepth != 0)
         {
-            double swept = Math.Clamp(cutoff + inst.FilterEnvDepth, 20, 18000);
+            double swept = Math.Clamp(!ladder ? cutoff + inst.FilterEnvDepth
+                : cutoff * Math.Pow(1 + Math.Abs(inst.FilterEnvDepth) / 500, Math.Sign(inst.FilterEnvDepth)), 20, 18000);
             ctx.DrawGeometry(null, new Pen(Faint, 1.5, new DashStyle(new double[] { 4, 3 }, 0)), Curve(type, swept, k, X, Y, a));
             ctx.DrawLine(new Pen(Faint, 1), new Point(X(cutoff), Y(TopDb - 4)), new Point(X(swept), Y(TopDb - 4)));
         }
@@ -257,7 +260,8 @@ public sealed class FilterGraph : InstrumentGraph
         ctx.DrawLine(new Pen(Line, 1, new DashStyle(new double[] { 2, 2 }, 0)), new Point(X(cutoff), a.Top), new Point(X(cutoff), a.Bottom));
 
         string name = type switch { "LOW" => "LOW PASS", "HIGH" => "HIGH PASS", "BAND" => "BAND PASS", _ => type };
-        string env = inst.FilterEnvDepth != 0 ? $"  env {inst.FilterEnvDepth:+0;-0} Hz" : "";
+        string env = ladder && inst.FilterEnvDepth != 0 ? FormattableString.Invariant($"  env {Math.Sign(inst.FilterEnvDepth) * Math.Log2(1 + Math.Abs(inst.FilterEnvDepth) / 500):+0.0;-0.0} oct")
+            : inst.FilterEnvDepth != 0 ? $"  env {inst.FilterEnvDepth:+0;-0} Hz" : "";
         ctx.DrawText(Text($"{name}  {cutoff:0} Hz  res {inst.Resonance:0}%{env}", Label), new Point(a.Left, a.Bottom + 3));
     }
 
@@ -272,6 +276,7 @@ public sealed class FilterGraph : InstrumentGraph
             double den = Math.Sqrt((1 - w2) * (1 - w2) + k * k * w2);
             double mag = type switch
             {
+                "303" => Ladder(w, cutoff, k),
                 "HIGH" => w2 / den,
                 "BAND" => w / den,   // as in the synth: louder at the cutoff the more resonance
                 _ => 1 / den
@@ -279,6 +284,16 @@ public sealed class FilterGraph : InstrumentGraph
             pts.Add(new Point(x(hz), y(20 * Math.Log10(Math.Max(mag, 1e-6)))));
         }
         return Polyline(pts);
+    }
+
+    // The TB-303's ladder, as the sound chip has it (Audio.ApplyLadder), at w times the cut-off
+    private static double Ladder(double w, double cutoff, double resonance)
+    {
+        double left = 1 - Math.Clamp(resonance, 0, 0.98) / 0.98, bass = 150 / cutoff;
+        double k = Math.Min(17.35 * (1 - left * left), 16.95) * (1 + 1.41 * Math.Min(bass, 0.35));      // (at its end it rings by itself: drawn just below)
+        var a = new System.Numerics.Complex(2, w * Math.Sqrt(2));
+        var s = new System.Numerics.Complex(0, w);
+        return (1 + 2 * (1 - left * left)) / (a * a * a * a / 2 - 2 * a * a + 1 + k * s / (s + bass)).Magnitude;
     }
 }
 

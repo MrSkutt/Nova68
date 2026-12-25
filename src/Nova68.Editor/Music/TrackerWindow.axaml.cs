@@ -410,7 +410,7 @@ public partial class TrackerWindow : Window
             name.IsEnabled = inst != null;
             name.Text = inst?.Name ?? "";
             lcdLine.Text = inst == null ? "NO INSTRUMENT: ADD ONE"
-                : $"INSTRUMENT {Pattern.Instrument:X2}  {LcdWave(inst)}  {(inst.Filter is "Off" or "" ? "NO FILTER" : $"{inst.Filter.ToUpperInvariant()} {inst.Cutoff:0} HZ")}";
+                : $"INSTRUMENT {Pattern.Instrument:X2}  {LcdWave(inst)}  {(inst.Filter is "Off" or "" ? "NO FILTER" : $"{(inst.Ladder ? "303" : inst.Filter.ToUpperInvariant())} {inst.Cutoff:0} HZ")}";
         });
         var scope = new InstrumentScope
         {
@@ -477,8 +477,10 @@ public partial class TrackerWindow : Window
         // ── FILTER ──
         var filter = Card(cards, "Filter", 290);
         AddGraph(filter, new FilterGraph());
-        AddChoice(filter, new[] { "Off", "Low", "High", "Band" }, new[] { "OFF", "LOW", "HIGH", "BAND" },
-            i => i.Filter, (i, v) => i.Filter = v, "filter");
+        // 303: the low-pass a ladder of four poles, as the TB-303's
+        AddChoice(filter, new[] { "Off", "Low", "High", "Band", "303" }, new[] { "OFF", "LOW", "HIGH", "BAND", "303" },
+            i => i is { Ladder: true, Filter: "Low" } ? "303" : i.Filter,
+            (i, v) => (i.Filter, i.Ladder) = v == "303" ? ("Low", true) : (v, false), "filter");
         var f1 = KnobRow(filter);
         AddKnob(f1, "CUTOFF", 20, 18000, i => i.Cutoff, (i, v) => i.Cutoff = v, "cutoff", "0", "Hz", log: true);
         AddKnob(f1, "RESO", 0, 100, i => i.Resonance, (i, v) => i.Resonance = v, "resonance", unit: "%", step: 1);
@@ -605,6 +607,15 @@ public partial class TrackerWindow : Window
         }, "pan env loop end", step: 1);
         panLoopEndKnob = PanLastKnob();
         panLoopEndKnob.ValueText = PointName;
+
+        // ── How the notes go: the effects X (accent) and Z (hold, and slide into the next), and a gate ──
+        var touch = Card(cards, "Accent, slide, gate", 250);
+        var touchRow = KnobRow(touch);
+        AddKnob(touchRow, "ACCENT", 0, 100, i => i.Accent ?? Nova68.Music.TrackerInstrument.DefaultAccent, (i, v) => i.Accent = v, "accent", unit: "%", step: 1);
+        AddKnob(touchRow, "SLIDE", 1, 2000, i => i.Glide ?? Nova68.Music.TrackerInstrument.DefaultGlide, (i, v) => i.Glide = v, "glide", "0", "ms", log: true);
+        AddKnob(touchRow, "GATE", 0, 100, i => i.Gate, (i, v) => i.Gate = v, "gate", "0;0;OFF", step: 1);
+        touch.Children.Add(SynthLook.Printed("X00 on a note accents it so much (louder and brighter); Z00 holds it and slides into the next note in this time. " +
+                                             "GATE lets a note go by itself after so much of its row (OFF: not).", 9.5, dim: true));
 
         // ── MODULATION: vibrato and the two LFOs ──
         var vib = Card(cards, "Vibrato", 170);
@@ -1835,6 +1846,9 @@ public partial class TrackerWindow : Window
             "",
             $"{c}+N   new      {c}+O   open      {c}+S   save      {c}+Shift+S   save as      {c}+W   close",
             "The number boxes: their arrows or the mouse wheel; type a number and Enter keeps it, Esc goes back.",
+            "",
+            "Effects of a 303: X00 accents the note (Xxx so much), Z00 holds it and slides into the next one (Zxx in xx ms).",
+            "Create → 303 Line: a bass line by chance or by hand; Create → Drum Groove: ready-made drum patterns.",
             "",
             "MIDI: a keyboard or pads play the instrument chosen, several notes at once. In edit mode a note goes at the cursor, which moves on;",
             "the keys of a chord go in the channels to the right of it (round a channel of another instrument's notes), and while the song plays",

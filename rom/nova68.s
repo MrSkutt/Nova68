@@ -10,7 +10,7 @@
 
         include "hardware.i"
 
-ROM_VERSION     equ     $00000012       ; 0.18 (upper word = major, lower = minor)
+ROM_VERSION     equ     $00000013       ; 0.19 (upper word = major, lower = minor)
 
 ; --- RAM used by the ROM -----------------------------------------------------
 

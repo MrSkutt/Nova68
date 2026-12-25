@@ -221,6 +221,9 @@ public static class SongWriter
         w.Patch32(at + 0x28, (uint)panEnv);
         w.Patch16(at + 0x2C, (ushort)inst.Choke);
         w.Patch16(at + 0x2E, (ushort)inst.Pad);
+        w.Patch16(at + 0x30, (ushort)inst.GatePercent);
+        w.Patch16(at + 0x32, (ushort)inst.AccentPercent);
+        w.Patch32(at + 0x34, InstrumentCompiler.Fixed(inst.GlideMs));
         for (var r = 0; r < CompiledInstrument.RegisterCount; r++)
             w.Patch32(at + 0x40 + r * 4, inst.Registers[r]);
         var name = Encoding.UTF8.GetBytes(inst.Name);

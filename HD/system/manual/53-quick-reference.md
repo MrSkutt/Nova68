@@ -193,6 +193,8 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `AUD_REVERB_SEND` | `$B0` | percent of the voice sent to the reverb |
 | `AUD_DELAY_SEND` | `$B4` | percent of the voice sent to the delay |
 | `AUD_ENV_CURVE` | `$B8` | 0 decay and release straight, 1 as the SID's (fast, then slower) |
+| `AUD_GLIDE` | `$BC` | ms: a new pitch is gone to in this time, 0 = at once |
+| `AUD_ACCENT` | `$C0` | percent: how much the next note struck is accented (louder, brighter) |
 | `AUD_YM` | `$3000` | + n * 4: the chip's register n (0–15), bits 0–7 (R13: the |
 | `AUD_YM_CLOCK` | `$3040` | Hz (integer), 2000000 (the ST's) after reset |
 | `AUD_YM_VOLUME` | `$3044` | percent, 100 |
@@ -272,6 +274,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `FILTER_LOWOUT` | `$10` | bits 4–6: the outputs added, as the SID's mode bits (instead of |
 | `FILTER_BANDOUT` | `$20` | bits 0–1 when any is set; low and high: a notch) |
 | `FILTER_HIGHOUT` | `$40` |  |
+| `FILTER_LADDER` | `$80` | the TB-303's low-pass, a ladder of four poles (instead of the others) |
 | `LFO_SINE` | `0` |  |
 | `LFO_TRIANGLE` | `1` |  |
 | `LFO_SQUARE` | `2` |  |

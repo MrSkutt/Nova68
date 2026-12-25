@@ -62,6 +62,12 @@
                 <MenuItem Header="_Take the instruments from..." Click="TakeInstruments_OnClick" ToolTip.Tip="Another song's or module's instruments in place of this song's (its patterns kept). Undo gives them back."/>
                 <MenuItem Header="_Simplify" Click="InstSimplify_OnClick"/>
             </MenuItem>
+            <MenuItem Header="_Create">
+                <MenuItem Header="303 _Line…" Click="CreateAcid_OnClick"
+                          ToolTip.Tip="A bass line for a TB-303, by chance or by hand: its notes, rests, slides and accents, heard as they change"/>
+                <MenuItem Header="_Drum Groove…" Click="CreateGroove_OnClick"
+                          ToolTip.Tip="Ready-made drum patterns, house to bossa nova, written with an 808, a 909 or another kit"/>
+            </MenuItem>
             <MenuItem Header="_View">
                 <MenuItem Header="_Pattern" InputGesture="F3" Click="PatternTab_OnClick"/>
                 <MenuItem Header="_Instrument" InputGesture="F4" Click="InstrumentTab_OnClick"/>
@@ -125,6 +131,10 @@
                 <Button Content="STOP" Classes="amos-button" Click="Stop_OnClick" Focusable="False" Margin="0,0,4,0" ToolTip.Tip="Esc"/>
                 <Button Content="PANIC" Classes="amos-button" Click="Panic_OnClick" Focusable="False" Margin="0,0,14,0" Foreground="#FF5050"
                         ToolTip.Tip="Silence everything at once: the song, notes that hang and echoes"/>
+                <Button Content="303" Classes="amos-button" Click="CreateAcid_OnClick" Focusable="False" Margin="0,0,4,0"
+                        ToolTip.Tip="Create → 303 Line: a bass line by chance or by hand, with slides and accents"/>
+                <Button Content="DRUMS" Classes="amos-button" Click="CreateGroove_OnClick" Focusable="False" Margin="0,0,14,0"
+                        ToolTip.Tip="Create → Drum Groove: ready-made drum patterns for the 808, the 909 and other kits"/>
                 <StackPanel Orientation="Horizontal">
                     <ToggleButton Name="EditToggle" Content="EDIT" Classes="amos-button" IsChecked="False" Focusable="False" Margin="0,0,4,0"
                                   Click="EditToggle_OnClick" ToolTip.Tip="Space"/>

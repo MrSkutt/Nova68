@@ -31,6 +31,8 @@ public sealed class CompiledInstrument
     public double FadeOutMs;
     public int Lfo1SyncRows, Lfo2SyncRows, EchoSyncRows;
     public int Choke;                                   // the choke group, 0 none
+    public int GatePercent, AccentPercent;              // how much of its row a note is held (0: until let go); X00
+    public double GlideMs;                              // Z00
     public int Pad;                                     // a drum kit's sound: its pad, 1–16, 0 none (SongWriter)
     public TableStep[] Table = [];
     public int TableLoop = -1;
@@ -97,6 +99,9 @@ public static class InstrumentCompiler
             PanPercent = Math.Clamp(src.Pan, -100, 100),
             FadeOutMs = Math.Clamp(src.FadeOut, 0, 60000),
             Choke = Math.Clamp(src.Choke, 0, Kits.ChokeGroups),
+            GatePercent = (int)Math.Round(Math.Clamp(src.Gate, 0, 100)),
+            AccentPercent = (int)Math.Round(Math.Clamp(src.Accent ?? TrackerInstrument.DefaultAccent, 0, 100)),
+            GlideMs = Math.Clamp(src.Glide ?? TrackerInstrument.DefaultGlide, 0, 2000),
             Table = steps,
             TableLoop = src.TableLoop < steps.Length ? src.TableLoop : -1,
             Sample = sample,
@@ -123,6 +128,7 @@ public static class InstrumentCompiler
         c[Audio.VSustain] = Fixed(points ? 100 : Math.Clamp(src.Sustain, 0, 100));
         c[Audio.VRelease] = Fixed(points ? 5 : Math.Max(0, src.Release));
         c[Audio.VFilter] = FilterMode(src.Filter);
+        if (src.Ladder && c[Audio.VFilter] == 1) c[Audio.VFilter] |= Audio.FilterLadder;
         c[Audio.VCutoff] = Fixed(Math.Clamp(src.Cutoff, 20, 18000));
         c[Audio.VResonance] = Fixed(Math.Clamp(src.Resonance, 0, 98));
         c[Audio.VFenvDepth] = Fixed(Math.Clamp(src.FilterEnvDepth, -18000, 18000));

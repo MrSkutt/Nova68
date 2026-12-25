@@ -50,7 +50,7 @@ public class SystemRomTests
         uint L(int offset) => BinaryPrimitives.ReadUInt32BigEndian(rom.AsSpan(offset));
 
         Assert.Equal(SystemRom.Magic, L(SystemRom.MagicOffset));
-        Assert.Equal(18u, L(SystemRom.VersionOffset));
+        Assert.Equal(19u, L(SystemRom.VersionOffset));
         Assert.InRange(L(SystemRom.PcOffset), MemoryMap.RomBase + 0x20, MemoryMap.RomBase + (uint)rom.Length);
         Assert.Equal(MemoryMap.RomBase + (uint)rom.Length - 256 * 8, L(SystemRom.FontOffset));
         Assert.Equal(0x0010_0000u, L(SystemRom.FreeRamOffset));

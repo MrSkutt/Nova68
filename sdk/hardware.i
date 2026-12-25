@@ -202,6 +202,8 @@ AUD_LFO2_DELAY  equ     $AC
 AUD_REVERB_SEND equ     $B0             ; percent of the voice sent to the reverb
 AUD_DELAY_SEND  equ     $B4             ; percent of the voice sent to the delay
 AUD_ENV_CURVE   equ     $B8             ; 0 decay and release straight, 1 as the SID's (fast, then slower)
+AUD_GLIDE       equ     $BC             ; ms: a new pitch is gone to in this time, 0 = at once
+AUD_ACCENT      equ     $C0             ; percent: how much the next note struck is accented (louder, brighter)
 
 ; The YM2149 (the Atari ST's chip), in the sound chip's block at AUD + AUD_YM. All registers are longs.
 AUD_YM          equ     $3000           ; + n * 4: the chip's register n (0–15), bits 0–7 (R13: the
@@ -293,6 +295,7 @@ FILTER_LED      equ     $100
 FILTER_LOWOUT   equ     $10             ; bits 4–6: the outputs added, as the SID's mode bits (instead of
 FILTER_BANDOUT  equ     $20             ;   bits 0–1 when any is set; low and high: a notch)
 FILTER_HIGHOUT  equ     $40
+FILTER_LADDER   equ     $80             ; the TB-303's low-pass, a ladder of four poles (instead of the others)
 
 LFO_SINE        equ     0
 LFO_TRIANGLE    equ     1
