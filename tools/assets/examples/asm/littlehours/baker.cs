@@ -10,7 +10,7 @@ static class Eye
     public static (double X, double Y, double Far) See(V p) { var q = p - At; var d = q.Dot(Ahead); return (W / 2 + q.Dot(Right) * F / d, H / 2 - q.Dot(Up) * F / d, d); }
 }
 
-sealed class Baker(Village village)
+sealed partial class Baker(Village village)
 {
     const int W = Eye.W, H = Eye.H, N = W * H; public const int Suns = 16;
     readonly C[][] _colours = [new C[N], new C[N], new C[N]]; C[] _colour => _colours[Main]; const int Main = 1; readonly byte[] _air = new byte[N]; readonly (Solid? One, V At, V Normal)[][] _other = [new (Solid?, V, V)[N], [], new (Solid?, V, V)[N]]; readonly Solid?[] _one = new Solid?[N]; readonly V[] _at = new V[N], _normal = new V[N]; readonly double[] _far = new double[N], _sky = new double[N]; readonly byte[] _glow = new byte[N], _name = new byte[N], _what = new byte[N];       // (what: 0 the sky, 1 the hills far away, 2 the village, 3 water that has the sky in it: which line of it is _air)

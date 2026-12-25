@@ -511,3 +511,6 @@ HD/**
 
 # The manual's PDF: built by tools/build_manual.py, and by CI for the web page and the releases
 docs/Nova 68 - Manual.pdf
+
+# The Mac's Little Hours: what build.sh and make_village.cs make
+/mac/littlehours/build/
