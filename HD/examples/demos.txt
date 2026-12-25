@@ -2,6 +2,8 @@
 # Chosen, each runs as a double-click on it runs it.
 Overdrive=/examples/asm/overdrive/overdrive.n68
 Echo Valley=/examples/asm/echovalley/echovalley.n68
+Silver Box=/examples/asm/silverbox/silverbox.n68
+Acid Box=/examples/asm/acidbox/acidbox.n68
 Christmas=/examples/asm/christmas/christmas.n68
 Oldskool Demo=/examples/asm/demo/demo.n68
 Greenwood=/examples/asm/greenwood/greenwood.n68

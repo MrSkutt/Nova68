@@ -1,7 +1,7 @@
 #:project ../src/Nova68.Host/Nova68.Host.csproj
 // Records the README's GIFs, as Cmd+G in the machine's window would, and its picture of NovaOS:
 //   dotnet run tools/readme_gifs.cs            all of them
-//   dotnet run tools/readme_gifs.cs novaos     those named (greenwood, overdrive, echovalley, neondrive, grandslide, updraft, wick, novaos)
+//   dotnet run tools/readme_gifs.cs novaos     those named (greenwood, overdrive, echovalley, silverbox, acidbox, neondrive, grandslide, updraft, wick, novaos)
 //
 //   docs/images/greenwood.gif   Greenwood's first level, played by a bot: right held, and the jumps
 //                               that bring Pip through unhurt (found by trying, since the machine
@@ -10,6 +10,8 @@
 //                               and the rotozoomer, which change every pixel, shorter and at 20 a second
 //   docs/images/echovalley.gif  a moment of each of Echo Valley's scenes: the valley, the cave, the city
 //                               and the sea, at 15 a second
+//   docs/images/silverbox.gif   the room of Silver Box: the lamp asleep, awake, alone with the box, and all of it
+//   docs/images/acidbox.gif     a moment of each of Acid Box's parts
 //   docs/images/neondrive.gif   Neon Drive raced by a bot: the gas held, steering back to the middle
 //                               of the road, over the hills and through the checkpoint halfway
 //   docs/images/grandslide.gif  Grand Slide raced by a bot on Dockside: the lights, the start, a slide
@@ -34,7 +36,10 @@ var images = Path.Combine(root, "docs", "images");
 bool Wanted(string name) => args.Length == 0 || args.Contains(name, StringComparer.OrdinalIgnoreCase);
 if (Wanted("greenwood")) Greenwood(Path.Combine(root, "HD", "examples", "asm", "greenwood", "greenwood.n68"), Path.Combine(images, "greenwood.gif"), 6.5);
 if (Wanted("overdrive")) Overdrive(Path.Combine(root, "HD", "examples", "asm", "overdrive", "overdrive.n68"), Path.Combine(images, "overdrive.gif"));
-if (Wanted("echovalley")) EchoValley(Path.Combine(root, "HD", "examples", "asm", "echovalley", "echovalley.n68"), Path.Combine(images, "echovalley.gif"));
+string Asm(string name) => Path.Combine(root, "HD", "examples", "asm", name, name + ".n68");
+if (Wanted("echovalley")) Moments(Asm("echovalley"), Path.Combine(images, "echovalley.gif"), 640, 360, [(5.5, 2.6), (0, 0), (7.5, 2.4), (19, 2.6), (7.6, 2.6)]);
+if (Wanted("silverbox")) Moments(Asm("silverbox"), Path.Combine(images, "silverbox.gif"), 640, 360, [(4.5, 1.8), (3.4, 2.2), (0, 0), (2.0, 2.0)], every: 6);
+if (Wanted("acidbox")) Moments(Asm("acidbox"), Path.Combine(images, "acidbox.gif"), 480, 360, [(3.0, 1.9), (3.8, 1.9), (3.4, 1.9), (3.6, 1.9), (0, 0), (2.4, 1.9), (3.2, 1.9)]);
 if (Wanted("neondrive")) NeonDrive(Path.Combine(root, "HD", "examples", "asm", "neondrive", "neondrive.n68"), Path.Combine(images, "neondrive.gif"));
 if (Wanted("grandslide")) GrandSlide(Path.Combine(root, "HD", "examples", "asm", "grandslide", "grandslide.n68"), Path.Combine(images, "grandslide.gif"));
 if (Wanted("updraft")) Updraft(root, Path.Combine(root, "HD", "examples", "asm", "updraft", "updraft.n68"), Path.Combine(images, "updraft.gif"));
@@ -148,15 +153,14 @@ static void Overdrive(string program, string gifPath)
     Report(gifPath, gif.Pictures);
 }
 
-// ── Echo Valley ──────────────────────────────────────────────────────
+// ── The demos that go to their next part at Space ────────────────────
 
-static void EchoValley(string program, string gifPath)
+// For each of its parts: how many seconds in the moment begins, and how long it is (0: not shown), a picture every so many frames
+static void Moments(string program, string gifPath, int width, int height, (double From, double Seconds)[] parts, int every = 4)
 {
-    // for each of its parts, as Space goes to them: how many seconds in the moment begins, and how long it is (0: not shown)
-    (double From, double Seconds)[] parts = [(5.5, 2.6), (0, 0), (7.5, 2.4), (19, 2.6), (7.6, 2.6)];
     using var m = Start(program);
     using var composer = new PictureComposer();
-    using var gif = new GifWriter(File.Create(gifPath), 640, 360);
+    using var gif = new GifWriter(File.Create(gifPath), width, height);
     for (var i = 0; i < 70; i++) m.RunFrame();           // past the start
     for (var p = 0; p < parts.Length; p++)
     {
@@ -171,9 +175,9 @@ static void EchoValley(string program, string gifPath)
         for (var i = 0; i < (int)(parts[p].Seconds * 60); i++)
         {
             m.RunFrame();
-            if (i % 4 != 0) continue;
-            var shown = composer.Compose(m.Screen, m.Video.ScreenWidth, m.Video.ScreenHeight, null, null, 640, 360);
-            gif.Add(MemoryMarshal.Cast<byte, uint>(shown.GetPixelSpan()), 4 / 60.0);
+            if (i % every != 0) continue;
+            var shown = composer.Compose(m.Screen, m.Video.ScreenWidth, m.Video.ScreenHeight, null, null, width, height);
+            gif.Add(MemoryMarshal.Cast<byte, uint>(shown.GetPixelSpan()), every / 60.0);
         }
     }
     gif.Finish();
