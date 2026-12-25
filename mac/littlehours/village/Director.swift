@@ -4,7 +4,10 @@ import simd
 
 final class Director {
     let life: Life, renderer: Renderer; var alone = true                                       // by itself: it goes to somebody now and then, and tells about them
-    enum Hour: Int { case never, sometimes, always }; var visits = true, tells = true, hours = Hour.sometimes; private var quarter = -1
+    enum Hour: Int { case never, sometimes, always }; var tells = true, hours = Hour.sometimes; private var quarter = -1, at: Float = 0
+    var visits = true { didSet { if visits == oldValue { return }; if visits { next = at + 1 } else { home() } } }
+    // It is another time there: whoever it was with is somewhere else
+    func home() { target = nil; go(Camera(), 6, at); until = min(until, at); next = at + 8 }
     private var from = Camera(), to = Camera(), began: Float = -100, takes: Float = 1, next: Float = 9, told: (name: String, text: String)?, shown: (name: String, text: String)?, much: Float = 0, until: Float = 0, after: Float = 0, target: Person?, last: [String] = []; private var clock: Float = 6, clockText = ""
     let caption: Words, hour: Words
     init(_ life: Life, _ renderer: Renderer) {
@@ -27,7 +30,7 @@ final class Director {
     private func tell(_ what: (String, String), _ wait: Float, _ long: Float, _ t: Float) { told = what; after = t + wait; until = t + wait + long }
 
     func step(_ t: Float, _ dt: Float, pointer: SIMD2<Float>?) {
-        if alone {
+        at = t; if alone {
             if !visits && target == nil { next = t + 1e6 }
             if t > next {
                 // a while with somebody, a while with all of it; not the same as lately

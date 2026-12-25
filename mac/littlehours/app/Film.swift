@@ -2,7 +2,8 @@
 import AVFoundation
 import Metal
 
-func film(_ path: String, size: [Int], play: String) throws {
+func film(_ v: Playing, _ path: String, size: [Int], play: String) throws {
+    let device = v.device, renderer = v.renderer, director = v.director, scenes = v.scenes
     let url = URL(fileURLWithPath: path); try? FileManager.default.removeItem(at: url); let writer = try AVAssetWriter(outputURL: url, fileType: .mp4), input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.hevc, AVVideoWidthKey: size[0], AVVideoHeightKey: size[1], AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: size[0] * size[1] * 7]]), into = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: size[0], kCVPixelBufferHeightKey as String: size[1], kCVPixelBufferMetalCompatibilityKey as String: true]); writer.add(input); writer.startWriting(); writer.startSession(atSourceTime: .zero)
     let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: size[0], height: size[1], mipmapped: false); d.usage = [.renderTarget, .shaderRead]; d.storageMode = .shared; let t = device.makeTexture(descriptor: d)!; var cues = play.split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces).split(separator: " ").map(String.init) }, end = 1e9, k = 0, clock: Float = 40, until: Int?, speed = 0.0, running = 0.0, ran = 0.0; renderer.time = clock; director.home(clock, 0.1); renderer.camera.unsharp = 0.55
     func step(_ dt: Float) { clock += dt; renderer.step(dt); director.step(clock, dt, pointer: nil) }; for _ in 0..<90 { step(1 / 30) }; let start = clock
