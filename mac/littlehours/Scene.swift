@@ -11,7 +11,7 @@ final class Scene {
     struct Bulb: Decodable { let at: [Float]; let colour: Int }
     struct Plane: Decodable { let name: String; let bytes: Int; let packed: Int }
     struct Grid: Decodable { let left: Float; let near: Float; let step: Float; let across: Int; let deep: Int }
-    struct Told: Decodable { let season: String; let width: Int; let height: Int; let scale: Float; let left: Float; let top: Float; let suns: Int; let declination: Double; let places: [Place]; let ways: [[String]]; let lights: [String]; let names: [String]; let shines: [Shine]; let posts: [Spot]; let chimneys: [Spot]; let bulbs: [Bulb]; let clock: [Float]; let grid: Grid; let planes: [Plane] }
+    struct Told: Decodable { let season: String; let scene: String; let width: Int; let height: Int; let scale: Float; let left: Float; let top: Float; let suns: Int; let declination: Double; let places: [Place]; let ways: [[String]]; let lights: [String]; let names: [String]; let shines: [Shine]; let posts: [Spot]; let chimneys: [Spot]; let bulbs: [Bulb]; let clock: [Float]; let grid: Grid; let planes: [Plane] }
     let told: Told; private(set) var textures: [String: MTLTexture] = [:]; private var heights: [Float] = []; private(set) var names: [UInt8] = []; private(set) var far: [UInt16] = []
 
     init(_ file: URL, _ device: MTLDevice) throws {
@@ -23,6 +23,7 @@ final class Scene {
             if p.name == "colour2" { names = (0..<count).map { bytes[$0 * 4 + 3] } }; if p.name == "facing" { far = bytes.withUnsafeBytes { let q = $0.bindMemory(to: UInt16.self); return (0..<count).map { q[$0 * 4 + 3] } } }
         }
     }
+    var season: Season { ["winter": .winter, "spring": .spring, "summer": .summer][told.season] ?? .autumn }
     // How high the ground is
     func ground(_ x: Float, _ y: Float) -> Float { let g = told.grid, u = min(Float(g.across) - 1.001, max(0, (x - g.left) / g.step)), v = min(Float(g.deep) - 1.001, max(0, (y - g.near) / g.step)), i = Int(u), j = Int(v), a = u - Float(i), b = v - Float(j), o = j * g.across + i; return (heights[o] * (1 - a) + heights[o + 1] * a) * (1 - b) + (heights[o + g.across] * (1 - a) + heights[o + g.across + 1] * a) * b }
     private func pixel(_ x: Float, _ y: Float) -> Int? { let i = Int((x - told.left) * told.scale), j = Int((y - told.top) * told.scale); return i >= 0 && j >= 0 && i < told.width && j < told.height ? j * told.width + i : nil }

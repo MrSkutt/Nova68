@@ -1,8 +1,8 @@
 // Little Hours for the Mac: the village of Nova 68's Little Hours, lit by the graphics card. A window to begin with; what is
 // in it is written so that a screen saver can show it, too.
 //
-//   F lets time fly, the arrows as long as they are held, 1 to 9 are hours of the day, Space is now, C the camera, W the
-//   weather, N the northern lights, Ctrl-Cmd-F the whole screen. The mouse points at somebody, or at a house; when it has been still for a while the
+//   F lets time fly, the arrows left and right as long as they are held, up and down let the days go; 1 to 9 are hours of the
+//   day, S is the next season, Space is now, C the camera, W the weather, N the northern lights, Ctrl-Cmd-F the whole screen. The mouse points at somebody, or at a house; when it has been still for a while the
 //   camera goes by itself. Esc leaves.
 //
 //   "Little Hours" --shot picture.png [--at "2026-12-24 15.20.00"] [--size 2560x1440] [--who baker] [--snow 0.6] [--alone] …
@@ -11,10 +11,10 @@ import MetalKit
 
 let arguments = CommandLine.arguments; func option(_ name: String) -> String? { arguments.firstIndex(of: "--" + name).flatMap { $0 + 1 < arguments.count ? arguments[$0 + 1] : nil } }
 let resources = Bundle.main.resourceURL!.appendingPathComponent("village"), device = MTLCreateSystemDefaultDevice()!
-let scene = try Scene(URL(fileURLWithPath: option("scene") ?? resources.appendingPathComponent("winter.fine").path), device), life = Life(scene, texts: resources), renderer = try Renderer(device, scene, life, shaders: try String(contentsOf: resources.appendingPathComponent("shaders.metal"), encoding: .utf8)), director = Director(life, renderer); renderer.now.latitude = life.latitude
-
 func day(_ s: String) -> Date { let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); for p in ["yyyy-MM-dd HH.mm.ss", "yyyy-MM-dd HH.mm"] { f.dateFormat = p; if let d = f.date(from: s) { return d } }; return Date() }
-renderer.now.set(option("at").map(day) ?? Date()); if let s = option("snow").flatMap(Double.init) { renderer.now.wanted = (min(1, s + 0.4) * (s > 0 ? 1 : 0), s) }
+var begins = Almanac(); begins.set(option("at").map(day) ?? Date()); let scenes = try Scenes(device, option("scenes").map { URL(fileURLWithPath: $0) } ?? resources, begins.stages), life = Life(scenes, texts: resources), renderer = try Renderer(device, scenes, life, shaders: try String(contentsOf: resources.appendingPathComponent("shaders.metal"), encoding: .utf8)), director = Director(life, renderer); life.turn(begins.season); renderer.now.latitude = life.latitude
+
+renderer.now = { var n = begins; n.latitude = life.latitude; return n }(); renderer.patient = option("shot") != nil || option("film") != nil; if let s = option("snow").flatMap(Double.init) { renderer.now.wanted = (min(1, s + 0.4) * (s > 0 ? 1 : 0), s) }
 
 if let n = option("north").flatMap(Double.init) { renderer.now.wantedNorth = n }
 
@@ -35,11 +35,12 @@ if let path = option("film") {
 // ── The window ──
 let trying = Int(option("try") ?? "0")!                                              // (for a trial: so many seconds, hardly to be seen)
 final class View: MTKView, MTKViewDelegate {
-    var held: Set<UInt16> = [], flying = false, speed = 0.0, isNow = true, wasAt = CACurrentMediaTime(), moved = CACurrentMediaTime() - 100, pointer: SIMD2<Float>?, clock: Float = 0, camera = true, noPointer = false, drawn = 0
+    var held: Set<UInt16> = [], flying = false, speed = 0.0, isNow = true, wasAt = CACurrentMediaTime(), moved = CACurrentMediaTime() - 100, pointer: SIMD2<Float>?, clock: Float = 0, camera = true, noPointer = false, drawn = 0, ran = 1.0
     override var acceptsFirstResponder: Bool { true }
     override func keyDown(with e: NSEvent) {
         guard !e.modifierFlags.contains(.command) else { return super.keyDown(with: e) }; held.insert(e.keyCode); if e.isARepeat { return }
         switch e.charactersIgnoringModifiers?.lowercased() ?? "" { case "f": flying.toggle(); case " ", "\r": flying = false; isNow = true; renderer.now.set(Date()); renderer.jumped = true; director.tellTime(4)
+        case "s": var n = renderer.now; n.visit(Season(rawValue: (n.season.rawValue + 1) % 4)!, forward: true); renderer.now = n; isNow = false; flying = false; director.tellTime(6)
         case "c": camera.toggle(); if camera { moved = 0 } else { director.wake(clock) }
         case "n": renderer.now.wantedNorth = renderer.now.wantedNorth == nil ? 1 : nil
         case "w": let kinds: [(Double, Double)?] = [nil, (0, 0), (0.6, 0.25), (1, 1)]; let k = kinds.firstIndex { $0?.1 == renderer.now.wanted?.1 && ($0 == nil) == (renderer.now.wanted == nil) } ?? 0; renderer.now.wanted = kinds[(k + 1) % kinds.count]
@@ -53,6 +54,7 @@ final class View: MTKView, MTKViewDelegate {
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
     func draw(in view: MTKView) {
         let t = CACurrentMediaTime(), dt = min(0.1, t - wasAt); wasAt = t; clock += Float(dt); let way = held.contains(124) ? 1.0 : held.contains(123) ? -1.0 : flying ? 1.0 : 0
+        let days = held.contains(126) ? 1 : held.contains(125) ? -1 : 0; if days != 0 { isNow = false; ran += dt * 9; while ran >= 1 { ran -= 1; renderer.now.days += days }; director.tellTime(3) } else { ran = 1 }
         if way != 0 { isNow = false; let up = renderer.now.sun.up, most = up > -9 && up < 7 ? 900.0 : 3600.0; speed += (most - speed) * min(1, dt * 1.5); renderer.now.add(way * speed * dt); director.tellTime(3) } else { speed = 0; if isNow { renderer.now.set(Date()) } else { renderer.now.add(dt) } }
         if camera && t - moved > 10 && way == 0 { director.rest(clock); if !noPointer && window?.isKeyWindow == true && t - moved < 100 { NSCursor.hide(); noPointer = true } }
         if trying > 0 { drawn += 1; if clock > Float(trying) { print("\(drawn) frames in \(trying) s, \(currentDrawable?.texture.width ?? 0) × \(currentDrawable?.texture.height ?? 0)"); exit(0) } }; guard let drawable = currentDrawable, let buffer = renderer.queue.makeCommandBuffer() else { return }; renderer.step(Float(dt)); director.step(clock, Float(dt), pointer: director.alone ? nil : pointer); renderer.draw(drawable.texture, scale: min(1, 3200 / Float(drawable.texture.width)), buffer); buffer.present(drawable); buffer.commit()

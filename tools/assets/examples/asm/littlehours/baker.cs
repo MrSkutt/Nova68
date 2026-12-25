@@ -32,7 +32,7 @@ sealed partial class Baker(Village village)
     static V Normal(Solid s, V p, double e) => new V(s.Shape(p + new V(e, 0, 0)) - s.Shape(p - new V(e, 0, 0)), s.Shape(p + new V(0, e, 0)) - s.Shape(p - new V(0, e, 0)), s.Shape(p + new V(0, 0, e)) - s.Shape(p - new V(0, 0, e))).Unit();
 
     // where the sun is, by how far the day has gone (0 it rises, 1 it sets): in the middle of the season, some 59 degrees north
-    public static V Sun(double part) { double lat = 59.3 * Math.PI / 180, dec = new[] { -22.6, 13.0, 22.3, -6.7 }[(int)Year.Now] * Math.PI / 180, hour = (part - 0.5) * 2 * Math.Acos(-Math.Tan(lat) * Math.Tan(dec)), up = Math.Sin(lat) * Math.Sin(dec) + Math.Cos(lat) * Math.Cos(dec) * Math.Cos(hour), west = Math.Cos(dec) * Math.Sin(hour), south = Math.Sin(lat) * Math.Cos(dec) * Math.Cos(hour) - Math.Cos(lat) * Math.Sin(dec); return new V(-west, -south, Math.Max(up, 0.035) + 0.03).Unit(); }
+    public static V Sun(double part) { double lat = 59.3 * Math.PI / 180, dec = Village.Declination * Math.PI / 180, hour = (part - 0.5) * 2 * Math.Acos(-Math.Tan(lat) * Math.Tan(dec)), up = Math.Sin(lat) * Math.Sin(dec) + Math.Cos(lat) * Math.Cos(dec) * Math.Cos(hour), west = Math.Cos(dec) * Math.Sin(hour), south = Math.Sin(lat) * Math.Cos(dec) * Math.Cos(hour) - Math.Cos(lat) * Math.Sin(dec); return new V(-west, -south, Math.Max(up, 0.035) + 0.03).Unit(); }
 
     public void See(bool quick)
     {
