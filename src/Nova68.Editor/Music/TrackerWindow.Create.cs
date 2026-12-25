@@ -4,7 +4,7 @@ using Nova68.Music;
 namespace Nova68.Editor.Music;
 
 // The Create menu: music made by the tracker, written in the pattern shown. A 303's line (AcidWindow) in a channel, and a
-// drum machine's groove (GrooveWindow) in four. What is written is notes and effects as any others.
+// drum machine's groove (GrooveWindow) in four, tried first and then written. What is written is notes and effects as any others.
 public partial class TrackerWindow
 {
     private AcidWindow? _acid;
@@ -77,16 +77,20 @@ public partial class TrackerWindow
         }
     }
 
-    // So many channels beside each other with nothing in this pattern, the cursor's first if it can be; more channels in the song if there are none
-    private int FreeChannels(int many, int from)
+    // So many channels beside each other with nothing in this pattern, the cursor's first if it can be; after the song's last if there are none
+    private int FreeAt(int many, int from)
     {
         bool Free(int c) => Enumerable.Range(c, many).All(k => k < _song.Channels && Pattern.ChannelEmpty(k));
-        var at = Free(Pattern.CursorChannel) && Pattern.CursorChannel >= from ? Pattern.CursorChannel
-            : Enumerable.Range(from, Math.Max(0, _song.Channels - from)).Where(Free).Append(-1).First();
-        if (at >= 0) return at;
-        // After the last channel with something in it
-        at = Enumerable.Range(0, _song.Channels).Where(c => !Pattern.ChannelEmpty(c)).Append(-1).Max() + 1;
-        at = Math.Min(at, TrackerSong.MaxChannels - many);
+        if (Free(Pattern.CursorChannel) && Pattern.CursorChannel >= from) return Pattern.CursorChannel;
+        var at = Enumerable.Range(from, Math.Max(0, _song.Channels - from)).Where(Free).Append(-1).First();
+        if (at < 0) at = Enumerable.Range(0, _song.Channels).Where(c => !Pattern.ChannelEmpty(c)).Append(-1).Max() + 1;       // (after the last with something in it)
+        return Math.Min(at, TrackerSong.MaxChannels - many);
+    }
+
+    // … and the song given channels for them, if it has too few
+    private int FreeChannels(int many, int from)
+    {
+        var at = FreeAt(many, from);
         if (at + many > _song.Channels)
         {
             PushUndo();
@@ -190,6 +194,33 @@ public partial class TrackerWindow
         RefreshInstrumentPanel();
     }
 
+    /// <summary>A groove as it is to be written: its drums, the kit that plays them, and how (<see cref="DrumGrooves.Write(DrumPattern, int, IReadOnlyList{string}, int, bool, int, int, (int, int)?)"/>).</summary>
+    internal sealed record Groove(DrumPattern Drums, string Kit, int Life, bool Fill, int Swing, int Seed, bool Tempo, (int Least, int Most)? Each);
+
+    private Groove? _tried;                                             // a groove heard, but not in the pattern
+    private int _groovesAt;
+
+    // The song as it is played: with the groove that is tried in it, in place of what its channels have in the pattern shown
+    private TrackerSong Heard
+    {
+        get
+        {
+            if (_tried is not { } g) return _song;
+            var song = new TrackerSong
+            {
+                Title = _song.Title, Speed = _song.Speed, Tempo = _song.Tempo, Channels = _song.Channels, Mode = _song.Mode, Ym = _song.Ym,
+                Instruments = [.. _song.Instruments], Order = _song.Order, ChannelOrder = _song.ChannelOrder, Patterns = [.. _song.Patterns],
+            };
+            foreach (var p in Enumerable.Range(_groovesAt, DrumGrooves.Lanes).Select(Pattern.PatternIndexOf).Distinct())
+            {
+                var copy = new TrackerPattern(_song.Patterns[p].Rows);
+                for (var r = 0; r < copy.Rows; r++) for (var c = 0; c < TrackerSong.MaxChannels; c++) copy[r, c] = _song.Patterns[p][r, c];
+                song.Patterns[p] = copy;
+            }
+            return PutIn(song, g) ? song : _song;
+        }
+    }
+
     internal GrooveWindow OpenGrooves()
     {
         if (_grooves is not null) { _grooves.Activate(); return _grooves; }
@@ -198,49 +229,98 @@ public partial class TrackerWindow
         bool Drums(int c) => Pattern.ChannelEmpty(c) || Enumerable.Range(1, _song.Instruments.Count).Any(i => _song.Instruments[i - 1].IsKit && Pattern.ChannelOf(c, i));
         var channel = Enumerable.Range(0, Math.Max(0, _song.Channels - DrumGrooves.Lanes + 1))
             .Where(c => !Pattern.ChannelEmpty(c) && Enumerable.Range(c, DrumGrooves.Lanes).All(Drums)).Append(-1).First();
-        if (channel < 0) channel = FreeChannels(DrumGrooves.Lanes, 0);
-        _grooves = new GrooveWindow(this, channel);
-        _grooves.Closed += (_, _) => _grooves = null;
+        var there = channel >= 0 ? ReadGroove(channel) : null;
+        _groovesAt = channel >= 0 ? channel : FreeAt(DrumGrooves.Lanes, 0);
+        _grooves = new GrooveWindow(this, _groovesAt, there);
+        _grooves.Closed += (_, _) =>
+        {
+            _grooves = null;
+            TryGroove(null);
+        };
         _grooves.Show(this);
         return _grooves;
     }
 
-    /// <summary>A groove in four channels from <paramref name="channel"/> (from 0) of the pattern shown, in place of what is
-    /// there, played by the kit of the library named <paramref name="kit"/> (added to the song if it is not in it).</summary>
-    internal void WriteGroove(DrumGroove groove, string kit, int channel, int life, bool fill, int swing, int seed, bool tempo, string? key)
+    // The drums there are in four channels of the pattern shown, as a groove to change
+    private DrumPattern? ReadGroove(int channel)
     {
-        int Number() => _song.Instruments.FindIndex(i => i.IsKit && i.Name == kit) + 1;
-        var added = Number() == 0;
-        if (added)
-        {
-            AddFromLibrary("Kits", kit);                                                // (an undo step, this one's)
-            _groovesKits.Add(kit);
-        }
-        var number = Number();
-        if (number == 0) return;
-        if (!added) PushUndo(key);
-        if (tempo && _song.Tempo != groove.Bpm * _song.Speed / 6)
-        {
-            _song.Tempo = Math.Clamp(groove.Bpm * _song.Speed / 6, 32, 255);
-            var was = _loading;
-            _loading = true;
-            TempoBox.Value = _song.Tempo;
-            _loading = was;
-        }
-        var lanes = Math.Min(DrumGrooves.Lanes, _song.Channels - channel);
-        for (var c = channel; c < channel + lanes; c++)
-            for (var r = 0; r < PatternOf(c).Rows; r++) PatternOf(c)[r, c] = TrackerCell.Empty;
-        var names = _song.Instruments[number - 1].Kit!.Select(s => s.Short).ToList();
-        // (as many ticks late as fit in a row)
-        var late = Math.Min(swing, Math.Max(0, _song.Speed - 1));
-        foreach (var hit in DrumGrooves.Write(groove, PatternOf(channel).Rows, names, life, fill, late, seed))
-        {
-            if (hit.Lane >= lanes || hit.Row >= PatternOf(channel + hit.Lane).Rows) continue;
-            PatternOf(channel + hit.Lane)[hit.Row, channel + hit.Lane] =
-                new TrackerCell(Kits.FirstNote + hit.Pad, number, hit.Late > 0 ? 'E' : '\0', hit.Late > 0 ? 0xD0 + hit.Late : 0, hit.Volume == 64 ? TrackerCell.NoVolume : hit.Volume);
-        }
-        TidyKits(kit);
+        var strokes = new List<(int, string, int)>();
+        string? kit = null;
+        for (var c = channel; c < channel + DrumGrooves.Lanes; c++)
+            for (var r = 0; r < PatternOf(c).Rows; r++)
+            {
+                var cell = PatternOf(c)[r, c];
+                if (cell.Note < Kits.FirstNote || cell.Instrument < 1 || cell.Instrument > _song.Instruments.Count || _song.Instruments[cell.Instrument - 1] is not { IsKit: true } inst) continue;
+                var pad = cell.Note - Kits.FirstNote;
+                if (pad >= inst.Kit!.Count) continue;
+                kit ??= inst.Name;
+                strokes.Add((r, inst.Kit[pad].Short, cell.Volume == TrackerCell.NoVolume ? 64 : cell.Volume));
+            }
+        return kit is null ? null : DrumPattern.Read(strokes, "In the pattern now", kit);
+    }
+
+    /// <summary>A groove to be heard, without it being written (null: none any more, the song as it is).</summary>
+    internal void TryGroove(Groove? groove)
+    {
+        _tried = groove;
+        if (_playMode == PlayMode.Song) TryEngine(() => ChiptuneSynth.TrackUpdate(Heard));
+        else if (_playMode == PlayMode.Pattern) TryEngine(() => ChiptuneSynth.TrackUpdate(Heard, Pattern.PatternIndex, PositionToPlay));
+    }
+
+    /// <summary>The groove written in the pattern shown, in place of what its four channels have there: one step to undo.</summary>
+    internal bool WriteGroove(Groove g)
+    {
+        PushUndo();
+        _tried = null;
+        var had = _song.Instruments.Count;
+        if (!PutIn(_song, g)) { SetStatus($"The library has no kit called {g.Kit}"); return false; }
+        if (_song.Instruments.Count > had) _groovesKits.Add(g.Kit);
+        TidyKits(g.Kit);
+        var was = _loading;
+        _loading = true;
+        TempoBox.Value = _song.Tempo;
+        ChannelsBox.Value = _song.Channels;
+        _loading = was;
+        Pattern.ChannelsChanged();
+        RefreshInstrumentList();
         SongChanged();
-        SetStatus($"{groove.Name} in channels {channel + 1}–{channel + lanes}, played by {kit}" + (tempo ? "" : $" (it is at home at tempo {groove.Bpm})"));
+        SetStatus($"{g.Drums.Name} written in channels {_groovesAt + 1}–{_groovesAt + DrumGrooves.Lanes}, played by {g.Kit}" + (g.Tempo ? "" : $" (it is at home at tempo {g.Drums.Bpm})"));
+        return true;
+    }
+
+    /// <summary>The short names of a kit's sounds: the song's kit of that name, or the library's.</summary>
+    internal List<(string Short, string Name)> SoundsOf(string kit) => [.. (KitNamed(_song, kit)?.Kit ?? []).Select(s => (s.Short, s.Name))];
+
+    private static TrackerInstrument? KitNamed(TrackerSong song, string name)
+    {
+        if (song.Instruments.Find(i => i.IsKit && i.Name == name) is { } there) return there;
+        try { return InstrumentLibrary.Load(Path.Combine(InstrumentLibrary.Folder, "Kits", name + InstrumentLibrary.Extension)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { return null; }
+    }
+
+    // A groove in a song (the one open here, or a copy of it): its kit, its channels, its notes
+    private bool PutIn(TrackerSong song, Groove g)
+    {
+        if (KitNamed(song, g.Kit) is not { IsKit: true } kit) return false;
+        if (!song.Instruments.Contains(kit))
+        {
+            if (song.Instruments.Count >= 255) return false;
+            song.Instruments.Add(kit);
+        }
+        var number = song.Instruments.IndexOf(kit) + 1;
+        song.Channels = Math.Max(song.Channels, _groovesAt + DrumGrooves.Lanes);
+        if (g.Tempo) song.Tempo = Math.Clamp(g.Drums.Bpm * song.Speed / 6, 32, 255);
+        TrackerPattern Of(int channel) => song.Patterns[Pattern.PatternIndexOf(channel)];
+        for (var c = _groovesAt; c < _groovesAt + DrumGrooves.Lanes; c++)
+            for (var r = 0; r < Of(c).Rows; r++) Of(c)[r, c] = TrackerCell.Empty;
+        // (as many ticks late as fit in a row)
+        var late = Math.Min(g.Swing, Math.Max(0, song.Speed - 1));
+        foreach (var hit in DrumGrooves.Write(g.Drums, Of(_groovesAt).Rows, [.. kit.Kit!.Select(s => s.Short)], g.Life, g.Fill, late, g.Seed, g.Each))
+        {
+            var c = _groovesAt + hit.Lane;
+            if (hit.Row >= Of(c).Rows) continue;
+            Of(c)[hit.Row, c] = new TrackerCell(Kits.FirstNote + hit.Pad, number, hit.Late > 0 ? 'E' : '\0', hit.Late > 0 ? 0xD0 + hit.Late : 0, hit.Volume == 64 ? TrackerCell.NoVolume : hit.Volume);
+        }
+        return true;
     }
 }

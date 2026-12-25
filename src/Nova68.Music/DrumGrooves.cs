@@ -8,6 +8,100 @@ public sealed record DrumGroove(string Name, string Kit, int Bpm, int Swing, par
     public int Steps => Voices.Max(v => v.Steps.Length);
 }
 
+/// <summary>A drum of a <see cref="DrumPattern"/>: its voice (a kit's short name) and how loud each step is, 0 (nothing) – 64.</summary>
+public sealed class DrumRow
+{
+    public string Voice { get; set; } = "";
+    public int[] Volumes { get; set; } = [];
+
+    /// <summary>How many steps later than it was made (<see cref="DrumPattern.Shift"/>), and whether the volumes made by chance are for it too.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public int Shifted { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public bool Chosen { get; set; } = true;
+}
+
+/// <summary>
+/// A groove to change: its drums struck or not, each as loud as one wants, by hand or by chance, and moved some sixteenths. It
+/// is made of a ready one (<see cref="Of"/>), which stays as it is.
+/// </summary>
+public sealed class DrumPattern
+{
+    public const int MostRows = 10;
+    public string Name { get; set; } = "";
+    public string Kit { get; set; } = "909 Style";
+    public int Bpm { get; set; } = 125;
+    public int Swing { get; set; }
+    public List<DrumRow> Rows { get; set; } = [];
+
+    /// <summary>How many steps before it comes round, 16 or 32. Made longer, what there is comes again in the new ones.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int Steps
+    {
+        get => Rows.Count == 0 ? 16 : Rows[0].Volumes.Length;
+        set { foreach (var r in Rows) r.Volumes = [.. Enumerable.Range(0, value).Select(i => r.Volumes[i % r.Volumes.Length])]; }
+    }
+
+    public static DrumPattern Of(DrumGroove g) => new()
+    {
+        Name = g.Name, Kit = g.Kit, Bpm = g.Bpm, Swing = g.Swing,
+        Rows = [.. g.Voices.Select(v => new DrumRow { Voice = v.Voice, Volumes = [.. Enumerable.Range(0, g.Steps).Select(i => DrumGrooves.VolumeOf(v.Steps[i % v.Steps.Length]))] })],
+    };
+
+    public DrumPattern Copy() => new()
+    {
+        Name = Name, Kit = Kit, Bpm = Bpm, Swing = Swing,
+        Rows = [.. Rows.Select(r => new DrumRow { Voice = r.Voice, Volumes = [.. r.Volumes], Shifted = r.Shifted, Chosen = r.Chosen })],
+    };
+
+    /// <summary>All of it so many sixteenths later (or earlier), round its end; or one drum only.</summary>
+    public void Shift(int by, DrumRow? only = null)
+    {
+        foreach (var r in Rows)
+        {
+            if (only is not null && r != only) continue;
+            var n = r.Volumes.Length;
+            r.Volumes = [.. Enumerable.Range(0, n).Select(i => r.Volumes[((i - by) % n + n) % n])];
+            r.Shifted = ((r.Shifted + by) % n + n) % n;
+        }
+    }
+
+    /// <summary>Each stroke of the drums chosen as loud as chance has it, from <paramref name="least"/> to <paramref name="most"/>.</summary>
+    public void RandomVolumes(int least, int most, Random random)
+    {
+        foreach (var r in Rows.Where(r => r.Chosen))
+            for (var i = 0; i < r.Volumes.Length; i++)
+                if (r.Volumes[i] > 0) r.Volumes[i] = DrumGrooves.Between(least, most, random);
+    }
+
+    /// <summary>A drum more, silent as yet; null if it is there already or there is no room.</summary>
+    public DrumRow? Add(string voice)
+    {
+        if (Rows.Count >= MostRows || Rows.Any(r => r.Voice == voice)) return null;
+        var row = new DrumRow { Voice = voice, Volumes = new int[Steps] };
+        Rows.Add(row);
+        return row;
+    }
+
+    public bool SameAs(DrumPattern o) => Kit == o.Kit && Rows.Count == o.Rows.Count
+        && Rows.Zip(o.Rows).All(p => p.First.Voice == p.Second.Voice && p.First.Volumes.SequenceEqual(p.Second.Volumes));
+
+    /// <summary>What is in a pattern already (each stroke's row, voice and volume), as a groove: of 16 steps if its first two bars are
+    /// the same, else of 32. Null if there is nothing.</summary>
+    public static DrumPattern? Read(IEnumerable<(int Row, string Voice, int Volume)> strokes, string name, string kit)
+    {
+        var all = strokes.Where(s => s.Row < 32 && s.Volume > 0).ToList();
+        if (all.Count == 0) return null;
+        var p = new DrumPattern { Name = name, Kit = kit };
+        foreach (var of in all.GroupBy(s => s.Voice).OrderBy(g => DrumGrooves.PlaceOf(g.Key)).Take(MostRows))
+        {
+            var row = new DrumRow { Voice = of.Key, Volumes = new int[32] };
+            foreach (var s in of) row.Volumes[s.Row] = Math.Min(64, s.Volume);
+            p.Rows.Add(row);
+        }
+        if (p.Rows.All(r => r.Volumes.AsSpan(0, 16).SequenceEqual(r.Volumes.AsSpan(16)))) p.Steps = 16;
+        return p;
+    }
+}
+
 /// <summary>A drum struck: the row, which of the groove's channels (from 0), the sound's place in the kit, its volume
 /// (0–64) and how many ticks late it is (swing).</summary>
 public readonly record struct DrumHit(int Row, int Lane, int Pad, int Volume, int Late);
@@ -84,6 +178,24 @@ public static class DrumGrooves
         return -1;
     }
 
+    /// <summary>How loud a stroke is as a groove has it written: X, x and o.</summary>
+    internal static int VolumeOf(char c) => c switch { 'X' => 64, 'x' => 48, 'o' => 26, _ => 0 };
+
+    internal static int Between(int least, int most, Random random)
+    {
+        least = Math.Clamp(least, 1, 64);
+        return random.Next(least, Math.Clamp(most, least, 64) + 1);
+    }
+
+    /// <summary>The voices a groove can have, and where among them one is (the kick first).</summary>
+    public static readonly string[] Voices = ["BD", "SD", "CP", "RS", "CH", "OH", "RD", "CY", "LT", "MT", "HT", "CB", "LC", "MC", "HC", "SH", "GU"];
+
+    internal static int PlaceOf(string voice) => Array.IndexOf(Voices, voice) is >= 0 and var i ? i : Voices.Length;
+
+    /// <summary>A ready groove as it is (<see cref="Write(DrumPattern, int, IReadOnlyList{string}, int, bool, int, int, (int, int)?)"/>).</summary>
+    public static List<DrumHit> Write(DrumGroove groove, int rows, IReadOnlyList<string> kit, int life, bool fill, int swing, int seed) =>
+        Write(DrumPattern.Of(groove), rows, kit, life, fill, swing, seed);
+
     /// <summary>
     /// The groove over <paramref name="rows"/> rows, for a kit whose sounds have the short names <paramref name="kit"/>.
     /// </summary>
@@ -91,13 +203,14 @@ public static class DrumGrooves
     /// <param name="fill">Whether the last half bar is a fill.</param>
     /// <param name="swing">How many ticks late every other sixteenth is.</param>
     /// <param name="seed">What the life and the fill are chosen by: the same seed the same groove.</param>
-    public static List<DrumHit> Write(DrumGroove groove, int rows, IReadOnlyList<string> kit, int life, bool fill, int swing, int seed)
+    /// <param name="each">Volumes for each time round of their own, by chance between these two, for the drums chosen.</param>
+    public static List<DrumHit> Write(DrumPattern groove, int rows, IReadOnlyList<string> kit, int life, bool fill, int swing, int seed, (int Least, int Most)? each = null)
     {
         var random = new Random(seed);
+        var chance = new Random(seed * 31 + 7);
         var strokes = new SortedDictionary<int, List<(string Voice, int Volume)>>();
-        void Strike(int row, string voice, char c)
+        void Strike(int row, string voice, int volume)
         {
-            var volume = c switch { 'X' => 64, 'x' => 48, 'o' => 26, _ => 0 };
             if (volume == 0 || row >= rows) return;
             if (!strokes.TryGetValue(row, out var there)) strokes[row] = there = [];
             there.RemoveAll(s => s.Voice == voice);
@@ -105,27 +218,28 @@ public static class DrumGrooves
         }
 
         var filled = fill && rows >= 16 ? rows - 8 : rows;
-        foreach (var (voice, steps) in groove.Voices)
+        foreach (var drum in groove.Rows)
             for (var row = 0; row < filled; row++)
             {
-                var c = steps[row % steps.Length];
+                var (voice, volume) = (drum.Voice, drum.Volumes[row % drum.Volumes.Length]);
+                if (each is { } v && drum.Chosen && volume > 0 && row >= drum.Volumes.Length) volume = Between(v.Least, v.Most, chance);
                 if (row >= 16 && random.Next(100) * 100 < life * 14)
-                    c = (voice, c) switch
+                    volume = (voice, volume) switch
                     {
-                        ("CH" or "SH", '.') => 'o', ("CH" or "SH", 'o') => '.', ("CH" or "SH", 'x') => 'o',
-                        ("SD" or "RS" or "HC" or "CB", '.') when row % 4 != 0 && random.Next(3) == 0 => 'o',
-                        ("BD", '.') when row % 2 == 1 && random.Next(3) == 0 => 'o',
-                        _ => c,
+                        ("CH" or "SH", 0) => 26, ("CH" or "SH", <= 32) => 0, ("CH" or "SH", <= 52) => 26,
+                        ("SD" or "RS" or "HC" or "CB", 0) when row % 4 != 0 && random.Next(3) == 0 => 26,
+                        ("BD", 0) when row % 2 == 1 && random.Next(3) == 0 => 26,
+                        _ => volume,
                     };
-                Strike(row, voice, c);
+                Strike(row, voice, volume);
             }
         if (filled < rows)
             foreach (var (voice, steps) in Fills[random.Next(Fills.Length)])
-                for (var i = 0; i < steps.Length; i++) Strike(filled + i, voice, steps[i]);
+                for (var i = 0; i < steps.Length; i++) Strike(filled + i, voice, VolumeOf(steps[i]));
         // (a groove of four to the bar keeps its kick through the fill)
-        if (filled < rows && groove.Voices.FirstOrDefault(v => v.Voice == "BD").Steps is { } kick)
+        if (filled < rows && groove.Rows.FirstOrDefault(r => r.Voice == "BD")?.Volumes is { } kick)
             for (var row = filled; row < rows; row += 4)
-                if (kick[row % kick.Length] == 'X') Strike(row, "BD", 'X');
+                if (kick[row % kick.Length] > 52) Strike(row, "BD", kick[row % kick.Length]);
 
         var hits = new List<DrumHit>();
         foreach (var (row, there) in strokes)

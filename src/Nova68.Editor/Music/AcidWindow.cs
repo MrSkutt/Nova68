@@ -457,8 +457,16 @@ public sealed class AcidSteps : Control
 public sealed class BigButton : Control
 {
     public string Text { get; set; } = "";
+    public double Size { get; set; } = 19;
     public event Action? Click;
-    private bool _down;
+    private bool _down, _lit = true;
+
+    /// <summary>Whether there is something for it to do: else it is as if its light were out (it can be pressed all the same).</summary>
+    public bool IsLit
+    {
+        get => _lit;
+        set { if (_lit != value) { _lit = value; InvalidateVisual(); } }
+    }
 
     public BigButton()
     {
@@ -492,10 +500,10 @@ public sealed class BigButton : Control
         ctx.DrawRectangle(new LinearGradientBrush
         {
             StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
-            GradientStops = _down ? [new GradientStop(Color.Parse("#C96A1C"), 0), new GradientStop(Color.Parse("#E07E28"), 1)]
+            GradientStops = !_lit ? [new GradientStop(Color.Parse("#8A6A4E"), 0), new GradientStop(Color.Parse("#6E4F36"), 1)] : _down ? [new GradientStop(Color.Parse("#C96A1C"), 0), new GradientStop(Color.Parse("#E07E28"), 1)]
                 : [new GradientStop(Color.Parse("#FFAE4E"), 0), new GradientStop(Color.Parse("#E07C22"), 1)],
         }, new Pen(new SolidColorBrush(Color.Parse("#5A2A08")), 1), _down ? r.Translate(new Vector(0, 2)) : r, 8, 8);
-        var t = new FormattedText(Text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface(SynthLook.Mono, FontStyle.Normal, FontWeight.Bold), 19, new SolidColorBrush(Color.Parse("#2A1204")));
+        var t = new FormattedText(Text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface(SynthLook.Mono, FontStyle.Normal, FontWeight.Bold), Size, new SolidColorBrush(Color.Parse("#2A1204")));
         ctx.DrawText(t, new Point((Bounds.Width - t.Width) / 2, (Bounds.Height - t.Height) / 2 + (_down ? 1 : -1)));
     }
 }

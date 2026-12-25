@@ -81,7 +81,7 @@ public partial class TrackerWindow : Window
             if (_loading || OrderList.SelectedIndex < 0) return;
             SelectOrder(OrderList.SelectedIndex);
             // While the song plays, a click on a position goes on playing from there
-            if (_playMode == PlayMode.Song) TryEngine(() => ChiptuneSynth.TrackPlay(_song, _orderPos, 0, loop: true));
+            if (_playMode == PlayMode.Song) TryEngine(() => ChiptuneSynth.TrackPlay(Heard, _orderPos, 0, loop: true));
             KeepTypingFocus();
         };
         InstrumentList.SelectionChanged += (_, _) =>
@@ -308,7 +308,7 @@ public partial class TrackerWindow : Window
         _loading = was;
 
         // If a pattern is playing while switching, play the new one instead
-        if (_playMode == PlayMode.Pattern) TryEngine(() => ChiptuneSynth.TrackPlayPattern(_song, pattern, 0, PositionToPlay));
+        if (_playMode == PlayMode.Pattern) TryEngine(() => ChiptuneSynth.TrackPlayPattern(Heard, pattern, 0, PositionToPlay));
     }
 
     // When channels have orders of their own, what the shown place plays (else the pattern itself)
@@ -1094,7 +1094,7 @@ public partial class TrackerWindow : Window
         PushUndo("inst:" + Pattern.Instrument + ":" + (SongInstrument is { IsKit: true } ? _kitSound + ":" : "") + key);
         change(inst);
         // The notes that sound right now with the instrument change with it
-        TryEngine(() => ChiptuneSynth.TrackInstrumentChanged(_song, Pattern.Instrument));
+        TryEngine(() => ChiptuneSynth.TrackInstrumentChanged(Heard, Pattern.Instrument));
         if (refreshList) RefreshInstrumentList();
         if (key == "table") ValidateTable();
         if (refreshList) _instrumentRefresh[0]();   // the heading shows the name
@@ -1160,8 +1160,8 @@ public partial class TrackerWindow : Window
         _dirty = true;
         UpdateTitle();
         Pattern.InvalidateVisual();
-        if (_playMode == PlayMode.Song) TryEngine(() => ChiptuneSynth.TrackUpdate(_song));
-        else if (_playMode == PlayMode.Pattern) TryEngine(() => ChiptuneSynth.TrackUpdate(_song, Pattern.PatternIndex, PositionToPlay));
+        if (_playMode == PlayMode.Song) TryEngine(() => ChiptuneSynth.TrackUpdate(Heard));
+        else if (_playMode == PlayMode.Pattern) TryEngine(() => ChiptuneSynth.TrackUpdate(Heard, Pattern.PatternIndex, PositionToPlay));
     }
 
     // The song cannot be played if an instrument has a bad table step
@@ -1193,7 +1193,7 @@ public partial class TrackerWindow : Window
     {
         ApplyMutes();
         var countIn = CountInNow();
-        if (TryEngine(() => ChiptuneSynth.TrackPlay(_song, _orderPos, 0, loop: true, countIn)))
+        if (TryEngine(() => ChiptuneSynth.TrackPlay(Heard, _orderPos, 0, loop: true, countIn)))
             _playMode = PlayMode.Song;
         if (countIn) SetStatus("Count-in: a bar of the metronome, then the song");
         KeepTypingFocus();
@@ -1203,7 +1203,7 @@ public partial class TrackerWindow : Window
     {
         ApplyMutes();
         var countIn = CountInNow();
-        if (TryEngine(() => ChiptuneSynth.TrackPlayPattern(_song, Pattern.PatternIndex, row, PositionToPlay, countIn)))
+        if (TryEngine(() => ChiptuneSynth.TrackPlayPattern(Heard, Pattern.PatternIndex, row, PositionToPlay, countIn)))
             _playMode = PlayMode.Pattern;
         if (countIn) SetStatus("Count-in: a bar of the metronome, then the pattern");
         KeepTypingFocus();
@@ -1848,7 +1848,7 @@ public partial class TrackerWindow : Window
             "The number boxes: their arrows or the mouse wheel; type a number and Enter keeps it, Esc goes back.",
             "",
             "Effects of a 303: X00 accents the note (Xxx so much), Z00 holds it and slides into the next one (Zxx in xx ms).",
-            "Create → 303 Line: a bass line by chance or by hand; Create → Drum Groove: ready-made drum patterns.",
+            "Create → 303 Line: a bass line by chance or by hand; Create → Drum Groove: drum patterns to change, try and write.",
             "",
             "MIDI: a keyboard or pads play the instrument chosen, several notes at once. In edit mode a note goes at the cursor, which moves on;",
             "the keys of a chord go in the channels to the right of it (round a channel of another instrument's notes), and while the song plays",

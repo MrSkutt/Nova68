@@ -66,7 +66,7 @@
                 <MenuItem Header="303 _Line…" Click="CreateAcid_OnClick"
                           ToolTip.Tip="A bass line for a TB-303, by chance or by hand: its notes, rests, slides and accents, heard as they change"/>
                 <MenuItem Header="_Drum Groove…" Click="CreateGroove_OnClick"
-                          ToolTip.Tip="Ready-made drum patterns, house to bossa nova, written with an 808, a 909 or another kit"/>
+                          ToolTip.Tip="Drum patterns, house to bossa nova, for an 808, a 909 or another kit: change them, try them with the song, and write them when they are right"/>
             </MenuItem>
             <MenuItem Header="_View">
                 <MenuItem Header="_Pattern" InputGesture="F3" Click="PatternTab_OnClick"/>

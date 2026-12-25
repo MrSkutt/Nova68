@@ -193,7 +193,7 @@ public partial class TrackerWindow
         if (_loading || SongInstrument is not { IsKit: true } kit || CurrentKitSound is not { } sound) return;
         PushUndo($"kit:{Pattern.Instrument}:{_kitSound}:{key}");
         change(kit, sound);
-        TryEngine(() => ChiptuneSynth.TrackInstrumentChanged(_song, Pattern.Instrument));
+        TryEngine(() => ChiptuneSynth.TrackInstrumentChanged(Heard, Pattern.Instrument));
         if (refreshList) RefreshInstrumentList();
         RefreshKitPanel();
         SongChanged();
@@ -293,7 +293,7 @@ public partial class TrackerWindow
             SampleBank.Forget(file);
         }
         _kitSound = placed[0].Pad;
-        TryEngine(() => ChiptuneSynth.TrackInstrumentChanged(_song, Pattern.Instrument));
+        TryEngine(() => ChiptuneSynth.TrackInstrumentChanged(Heard, Pattern.Instrument));
         RefreshInstrumentPanel();
         SongChanged();
         SetStatus(placed.Count == 1

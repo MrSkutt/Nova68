@@ -304,6 +304,114 @@ public class AcidTests
     }
 
     [Fact]
+    public void A_groove_changed_leaves_the_ready_made_one_as_it_was()
+    {
+        var ready = DrumGrooves.All.Single(x => x.Name == "House");
+        var before = DrumPattern.Of(ready);
+        var g = DrumPattern.Of(ready);
+        g.Rows[0].Volumes[0] = 0;
+        g.Rows[0].Volumes[3] = 40;
+        g.Shift(3);
+        g.RandomVolumes(1, 64, new Random(1));
+        Assert.NotNull(g.Add("CB"));
+        Assert.Null(g.Add("CB"));                                               // (it has one)
+        Assert.False(g.SameAs(before));
+        Assert.True(DrumPattern.Of(ready).SameAs(before));
+        Assert.True(g.Copy().SameAs(g));
+        while (g.Add($"X{g.Rows.Count}") is not null) { }
+        Assert.Equal(DrumPattern.MostRows, g.Rows.Count);
+    }
+
+    [Fact]
+    public void Volumes_by_chance_are_between_what_is_asked_and_strike_nothing_new()
+    {
+        var g = DrumPattern.Of(DrumGrooves.All.Single(x => x.Name == "Techno"));
+        var before = g.Copy();
+        g.Rows[0].Chosen = false;
+        for (var seed = 0; seed < 30; seed++)
+        {
+            g.RandomVolumes(20, 40, new Random(seed));
+            Assert.Equal(before.Rows[0].Volumes, g.Rows[0].Volumes);            // (not one that is not chosen)
+            foreach (var (was, now) in before.Rows.Zip(g.Rows).Skip(1))
+                Assert.All(was.Volumes.Zip(now.Volumes), v => Assert.True(v.First == 0 ? v.Second == 0 : v.Second is >= 20 and <= 40));
+        }
+        Assert.True(g.Rows[3].Volumes.Where(v => v > 0).Distinct().Count() > 3);
+        g.RandomVolumes(33, 33, new Random(1));
+        Assert.All(g.Rows[3].Volumes, v => Assert.True(v is 0 or 33));
+        // Anew each time round: the first bar as it is, the others between the two, struck where they were
+        var kit = Kit("909 Style");
+        var each = DrumGrooves.Write(before, 64, kit, 0, false, 0, 5, (10, 30));
+        var plain = DrumGrooves.Write(before, 64, kit, 0, false, 0, 5);
+        Assert.Equal(plain.Where(h => h.Row < 16), each.Where(h => h.Row < 16));
+        Assert.Equal(plain.Select(h => (h.Row, h.Pad)).Order(), each.Select(h => (h.Row, h.Pad)).Order());
+        Assert.All(each.Where(h => h.Row >= 16), h => Assert.InRange(h.Volume, 10, 30));
+        Assert.NotEqual(each.Where(h => h.Row is >= 16 and < 32).Select(h => h.Volume), each.Where(h => h.Row is >= 32 and < 48).Select(h => h.Volume));
+    }
+
+    [Fact]
+    public void A_groove_is_shifted_round_all_of_it_or_one_drum()
+    {
+        var g = DrumPattern.Of(DrumGrooves.All.Single(x => x.Name == "Electro"));
+        var before = g.Copy();
+        g.Shift(3);
+        Assert.All(before.Rows.Zip(g.Rows), r => Assert.All(Enumerable.Range(0, 16), i => Assert.Equal(r.First.Volumes[i], r.Second.Volumes[(i + 3) % 16])));
+        Assert.All(g.Rows, r => Assert.Equal(3, r.Shifted));
+        g.Shift(-1, g.Rows[1]);
+        Assert.Equal([3, 2, 3, 3], g.Rows.Select(r => r.Shifted));
+        g.Shift(1, g.Rows[1]);
+        g.Shift(13);
+        Assert.True(g.SameAs(before));
+        Assert.All(g.Rows, r => Assert.Equal(0, r.Shifted));
+        // Two bars, the second its own
+        g.Steps = 32;
+        Assert.Equal([.. before.Rows[0].Volumes, .. before.Rows[0].Volumes], g.Rows[0].Volumes);
+        g.Rows[0].Volumes[31] = 64;
+        Assert.Contains(DrumGrooves.Write(g, 64, Kit("808 Style"), 0, false, 0, 1), h => h is { Row: 63, Pad: 0 });
+        Assert.DoesNotContain(DrumGrooves.Write(g, 64, Kit("808 Style"), 0, false, 0, 1), h => h is { Row: 15, Pad: 0 });
+    }
+
+    [Fact]
+    public void A_groove_in_a_pattern_is_read_back_to_be_changed()
+    {
+        var g = DrumPattern.Of(DrumGrooves.All.Single(x => x.Name == "Electro"));
+        var kit = Kit("808 Style");
+        var read = DrumPattern.Read(DrumGrooves.Write(g, 64, kit, 0, false, 0, 1).Select(h => (h.Row, kit[h.Pad], h.Volume)), "There", "808 Style")!;
+        Assert.Equal(16, read.Steps);
+        Assert.Equal(g.Rows.Select(r => (r.Voice, string.Join(" ", r.Volumes))).Order(), read.Rows.Select(r => (r.Voice, string.Join(" ", r.Volumes))).Order());
+        Assert.Null(DrumPattern.Read([], "None", "808 Style"));
+    }
+
+    [Fact]
+    public void Grooves_of_ones_own_are_kept_and_forgotten()
+    {
+        var dir = Directory.CreateTempSubdirectory("nova68-grooves");
+        try
+        {
+            var file = Path.Combine(dir.FullName, "grooves.json");
+            Assert.Empty(OwnGrooves.Load(file));
+            var g = DrumPattern.Of(DrumGrooves.All[0]);
+            (g.Name, g.Rows[0].Volumes[5]) = ("Mine", 17);
+            OwnGrooves.Keep(g, file);
+            var other = DrumPattern.Of(DrumGrooves.All[1]);
+            other.Steps = 32;
+            OwnGrooves.Keep(other, file);
+            Assert.True(OwnGrooves.Load(file)[0].SameAs(g));
+            g.Rows[0].Volumes[5] = 18;
+            OwnGrooves.Keep(g, file);                                           // the same name: in its place
+            Assert.Equal(["Mine", other.Name], OwnGrooves.Load(file).Select(x => x.Name));
+            Assert.Equal(18, OwnGrooves.Load(file)[0].Rows[0].Volumes[5]);
+            OwnGrooves.Forget("Mine", file);
+            Assert.Equal([other.Name], OwnGrooves.Load(file).Select(x => x.Name));
+            // A file that is no such file gives none
+            File.WriteAllText(file, "[{\"Name\":\"Odd\",\"Rows\":[{\"Voice\":\"BD\",\"Volumes\":[1,2,3]}]}]");
+            Assert.Empty(OwnGrooves.Load(file));
+            File.WriteAllText(file, "not json");
+            Assert.Empty(OwnGrooves.Load(file));
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Fact]
     public void The_librarys_303s_are_the_ladder_and_compile_so()
     {
         foreach (var name in new[] { "303 Style Saw", "303 Style Square" })
