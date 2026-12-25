@@ -17,7 +17,7 @@ Choose Little Hours among the screen savers in System Settings. Under Options: h
 
 ## On the desktop
 
-Cmd-D in the app puts the village on the desktop, on every screen: above the wallpaper, below the icons, and the mouse goes through it. The wallpaper is not changed; when the village is taken off, there it is. A small house in the menu bar has what can be chosen: how fast time goes, the season, the weather, the day and the hour, and whether the camera goes to somebody now and then (to begin with it stays where it is). There the village can be opened in a window, too, and be made to open at login.
+Cmd-D in the app puts the village on the desktop, on every screen: above the wallpaper, below the icons, and the mouse goes through it. The wallpaper is not changed; when the village is taken off, there it is. A small house in the menu bar has what can be chosen: how fast time goes, the season, the weather, the day and the hour, and whether the camera goes to somebody now and then (to begin with it stays where it is). There the village can be opened in a window, too, and be made to open at login. Let the mouse rest on somebody, or on a house, and it is told who that is.
 
 It draws thirty pictures a second, some 1.5 W on an M4 Pro, and none when windows cover all of it; after a while it lets go of its memory, too. It draws less on the battery. When the Mac is to save power, or with Stand Still, there is a new picture three times a minute. macOS chooses black or white for the words of the menu bar by the wallpaper, so there is some light, or shade, behind them when they would be hard to read.
 

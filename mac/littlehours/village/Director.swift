@@ -42,10 +42,22 @@ final class Director {
             var u = min(1, max(0, (t - began) / takes)); u = u * u * u * (u * (u * 6 - 15) + 10); func mix(_ a: Float, _ b: Float) -> Float { a + (b - a) * u }; let slow = Camera(x: mix(from.x, to.x) + 5 * sin(t * 0.06), y: mix(from.y, to.y) + 3 * sin(t * 0.047), wide: exp(mix(log(from.wide), log(to.wide))) * (1 - 0.018 * (0.5 - 0.5 * cos(t * 0.05))), focus: mix(from.focus, to.focus), unsharp: mix(from.unsharp, to.unsharp)); renderer.camera = slow
         } else {
             target = nil; let c = renderer.camera; if c.wide < 639 || abs(c.x - 320) > 0.5 || c.unsharp > 0.31 { let k = min(1, dt * 2.5); renderer.camera = Camera(x: c.x + (320 - c.x) * k, y: c.y + (180 - c.y) * k, wide: c.wide + (640 - c.wide) * k, focus: c.focus + (890 - c.focus) * k, unsharp: c.unsharp + (0.3 - c.unsharp) * k) }
-            if let q = pointer { var what: (String, String)?; for b in renderer.bodies.reversed() { let s = 640 / b.screen.far; if abs(q.x - b.screen.x) < 7 * s + 2 && q.y < b.screen.y + 3 && q.y > b.screen.y - b.high * s - 3 { what = say(b.person); break } }; if what == nil, let car = life.cars.first(where: { let e = Eye.see($0.at); return abs(q.x - e.x) < 22 && q.y < e.y + 2 && q.y > e.y - 20 }), let train = life.train { _ = car; let k = train.text; what = ("The train", k) }; if what == nil { let n = renderer.scene.name(q.x, q.y); if let h = life.houses[n], !n.isEmpty { what = (h.name, h.about) } }; if let what { if told == nil || told! != what { tell(what, 0, 1.2, t) } else { until = t + 1.2 } } }
+            if let q = pointer { if let w = who(q) { let what = (w.name, w.text); if told == nil || told! != what { tell(what, 0, 1.2, t) } else { until = t + 1.2 } } }
         }
         let on = told != nil && t >= after && t < until && (shown == nil || shown! == told!); if on, shown == nil { shown = told; holder.told = shown; caption.again() }; much += ((on ? 1 : 0) - much) * min(1, dt * (alone ? 1.6 : 7)); if on && much > 0.995 { much = 1 }; if !on && much < 0.02 { much = 0; shown = nil; if t >= until { told = nil } }; caption.much = tells ? much : 0; if hours == .always { clock = 1 } else if hours == .never { clock = 0 } else if alone { let q = renderer.now.minute / 15; if q != quarter { if quarter >= 0 { clock = max(clock, 9) }; quarter = q } }                    // (every quarter of an hour, for a while)
         clock -= dt; let text = renderer.now.told; if text != clockText { clockText = text; holder.hour = text; hour.again() }; hour.much += ((clock > 0 ? 0.92 : 0) - hour.much) * min(1, dt * 3)
+    }
+    // Somebody, the train or a house, at a spot in the village's own pixels; the words about it have their place over their head, or over the pointer
+    struct Pointed: Equatable { let name: String, text: String, house: Bool; var x: Float, y: Float }
+    private func who(_ q: SIMD2<Float>) -> Pointed? {
+        for b in renderer.bodies.reversed() { let s = 640 / b.screen.far; if abs(q.x - b.screen.x) < 7 * s + 2 && q.y < b.screen.y + 3 && q.y > b.screen.y - b.high * s - 3 { let w = say(b.person); return Pointed(name: w.0, text: w.1, house: false, x: b.screen.x, y: b.screen.y - b.high * s - 2) } }
+        if let train = life.train, let e = life.cars.lazy.map({ Eye.see($0.at) }).first(where: { abs(q.x - $0.x) < 22 && q.y < $0.y + 2 && q.y > $0.y - 20 }) { return Pointed(name: "The train", text: train.text, house: false, x: q.x, y: e.y - 24) }
+        let n = renderer.scene.name(q.x, q.y); if !n.isEmpty, let h = life.houses[n] { return Pointed(name: h.name, text: h.about, house: true, x: q.x, y: q.y - 5) }; return nil
+    }
+    // On the desktop, where the mouse is on its way to other things: it has to stay a moment, at a house a little longer. The words stay where they came
+    private var over: Pointed?, since: Float = 0
+    func pointed(_ q: SIMD2<Float>?) -> Pointed? {
+        guard let q, var w = who(q) else { over = nil; return nil }; if over?.name != w.name { over = w; since = at } else if w.house { w.x = over!.x; w.y = over!.y }; if w.house && at - since < 0.5 { over = w }; return at - since > (w.house ? 0.5 : 0.15) ? w : nil
     }
     private func house(_ key: String) -> (x: Float, y: Float, far: Float)? { let name = key.replacingOccurrences(of: "the ", with: ""); guard let p = renderer.scene.told.shines.first(where: { renderer.scene.told.lights[$0.light] == name }) else { return nil }; return Eye.see(F3(p.at[0], p.at[1], p.at[2])) }
     func wake(_ t: Float) { alone = false; if until > t + 1 { until = t } }
