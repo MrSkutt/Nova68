@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.15.0 (preview)
+
+A silver box, and a village. The tracker has a TB-303 and a drum machine: lines that slide and accent, by chance or drawn by hand, and grooves whose volumes and shifts are played with until they are right, all heard with the song before anything is written in it, in the editor's tracker and in NovaOS's own. A song for two of them and two demos to it. Little Hours, a small village that lives by the clock and by the year, in the machine and on a Mac's screen saver and desktop. And a third level in Updraft.
+
+### A TB-303 and a drum machine in the tracker
+
+- *Create → 303 Line…* (or **303** in the toolbar): a bass line as Roland's TB-303 plays one. **RANDOM** makes one, or only its notes, rests, slides or accents, and it is drawn and changed by hand; thirteen ready-made lines to begin with, and your own kept under names.
+- *Create → Drum Groove…* (or **DRUMS**): thirty drum patterns for an 808, a 909 and two other kits, to change step by step. Volumes by chance between two you choose, for the drums you choose; the whole groove or one drum shifted by sixteenths; swing, a fill, and a little life in the bars after the first.
+- Both are heard with the song as they are changed, and are in the pattern only when **WRITE IT** puts them there. They never write over other instruments' notes, a ready-made one is never changed, and each window has its own undo.
+- The same in NovaOS's own tracker, on the web too: *Song → 303 Line…* and *Drum Groove…*, in windows of their own.
+- The sound chip has what a TB-303 has: a low-pass that is a ladder of four poles (`FILTER` bit 7), a glide to a new pitch (`AUD_GLIDE`) and an accent for the next note struck (`AUD_ACCENT`). Any instrument can have them: the effect X00 accents a note, Z00 holds it and slides into the next, and an instrument's gate lets go of a note by itself (ROM 0.19). Songs without them sound as before, sample for sample.
+- *Silver Box* (`HD/examples/asm/music/silver_box.amostrk`), a song for two 303s.
+
+### Two demos to it
+
+- *Silver Box* ([in the browser](https://mrskutt.github.io/Nova68/?run=examples/asm/silverbox/silverbox.n68)): a desk at night, where a silver box plays by itself and the light in the room is its filter. A small round lamp wakes as the cut off opens, sings with it, and falls asleep again.
+- *Acid Box* ([in the browser](https://mrskutt.github.io/Nova68/?run=examples/asm/acidbox/acidbox.n68)): an old-school one, with a distorted logo and scroller, raster bars, shapes of balls, a twisting pillar, and sixteen balls that leap at the steps of the bass line.
+- Both are in *Apps → Demos*, and have a secret menu (← → ← → ↑ ↑ ↓).
+
+### Little Hours
+
+- `HD/examples/asm/littlehours` ([in the browser](https://mrskutt.github.io/Nova68/?run=examples/asm/littlehours/littlehours.n68)): a small village that lives by the computer's clock and by its date. There is nothing to win; one looks in now and then. The sun goes up and down over it when it does so at 59 degrees north, the moon is tonight's, weather comes and goes, and those who live there go about their days and their years.
+- The same village drawn by a Mac's graphics card (`mac/littlehours`, built from the source with `install.sh`): an app, a screen saver, and the desktop behind your icons, where the mouse resting on somebody tells who it is.
+
+### Updraft
+
+- A third level, the circuits: square corridors in a circuit board, with lights running along its traces, enemies of its own, and a processor for a boss.
+
+### And else
+
+- NovaOS's tracker: its *Song* menu was longer than the screen, so that the last of it could not be reached; it has submenus now. Where one was in the song, and the octave, are kept if Nova 68 is closed without leaving NovaOS.
+- The file sheet in NovaOS's apps showed no files the first time it was opened with a file open already, and its list's left edge was not drawn.
+- An app in NovaOS can bring its first window to the front (`ROM_APPWINDOW` with D1 = 0).
+- The window keeps a frame or two more of sound ahead when a program keeps the computer busy, so that it does not crackle.
+
 ## 0.14.0 (preview)
 
 A candle in the dark. Wick, an isometric game in assembler in the spirit of the mid-eighties' castle mazes, in which you are the light: a small stub of a candle walks a keep gone dark and lights its braziers, and everything on the screen is lit as it is drawn, with shadows of all that stands in the way. Three floors, a hall, a flooded kitchen and a library under an attic full of bats, each with a danger of its own, and then the top of the tower.
