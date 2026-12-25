@@ -254,6 +254,64 @@ public class AcidTests
         Assert.All(line.Steps, s => Assert.Equal(0, s.Note % 12));
     }
 
+    public static TheoryData<string> Lines => [.. NamedLine.All.Select(l => l.Name)];
+
+    [Theory, MemberData(nameof(Lines))]
+    public void Every_line_that_is_ready_is_in_its_scale_and_can_be_read_from_a_pattern(string name)
+    {
+        var named = NamedLine.All.Single(l => l.Name == name);
+        Assert.Equal(named.Scale, AcidLine.Scales[named.ScaleNumber].Name);
+        Assert.Contains(named.Steps.Length, new[] { 16, 32 });
+        Assert.InRange(named.Root, 24, 48);
+        Assert.True(named.Steps[0].On);
+        Assert.All(named.Steps.Where(s => s.On), s => Assert.Contains(s.Note % 12, AcidLine.Scales[named.ScaleNumber].Notes));
+        Assert.All(named.Steps, s => Assert.InRange(s.Note, 0, AcidLine.MostOver));
+        Assert.All(named.Steps, s => Assert.True(s.On || !s.Slide && !s.Accent));
+        Assert.Contains(named.Steps, s => s.Slide);
+        Assert.Contains(named.Steps, s => s.Accent);
+        // It is changed in a line of its own: the ready-made one stays as it is
+        var was = named.Steps.ToArray();
+        var line = new AcidLine(1) { Root = named.Root, Scale = named.ScaleNumber };
+        line.Restore(named.Steps);
+        var rows = Enumerable.Range(0, 64).Select(r => line.Cell(r)).Select(c => (c.Note, c.Effects.Contains('X'), c.Effects.Contains('Z'))).ToList();
+        Assert.True(new AcidLine().Read(rows));
+        line[1] = new AcidStep(24, true, true, true);
+        line.Shift(1);
+        line.NewNotes();
+        Assert.Equal(was, named.Steps);
+    }
+
+    [Fact]
+    public void Lines_of_ones_own_are_kept_and_forgotten()
+    {
+        var file = Path.Combine(Directory.CreateTempSubdirectory("lines").FullName, "kept", "lines.json");
+        try
+        {
+            Assert.Empty(Kept.Lines.Load(file));
+            var line = new AcidLine(3) { Root = 38, Scale = Array.FindIndex(AcidLine.Scales, s => s.Name == "Dorian"), Length = 32 };
+            line.New();
+            Kept.Lines.Keep(NamedLine.Of(line, "Rubber Duck"), file);
+            line.Length = 8;
+            Kept.Lines.Keep(NamedLine.Of(line, "Åskmoln"), file);
+            var kept = Kept.Lines.Load(file);
+            Assert.Equal(["Rubber Duck", "Åskmoln"], kept.Select(l => l.Name));
+            Assert.Equal((38, "Dorian", 32), (kept[0].Root, kept[0].Scale, kept[0].Steps.Length));
+            Assert.Equal(line.Steps, kept[1].Steps);
+            Assert.Equal(line.Scale, kept[0].ScaleNumber);
+            Kept.Lines.Keep(NamedLine.Of(line, "Rubber Duck"), file);           // the same name: in its place
+            Assert.Equal([8, 8], Kept.Lines.Load(file).Select(l => l.Steps.Length));
+            Kept.Lines.Forget("Rubber Duck", file);
+            Assert.Equal(["Åskmoln"], Kept.Lines.Load(file).Select(l => l.Name));
+            // What makes no sense is passed over, and a file that cannot be read is no line
+            File.WriteAllText(file, """[{"Name":"No steps","Root":33},{"Name":"High","Root":33,"Scale":"Minor","Steps":[{"Note":99,"On":true}]},{"Name":"Good","Root":33,"Scale":"Not one there is","Steps":[{"Note":7,"On":true}]}]""");
+            Assert.Equal("Good", Assert.Single(Kept.Lines.Load(file)).Name);
+            Assert.Equal(0, Kept.Lines.Load(file)[0].ScaleNumber);
+            File.WriteAllText(file, "[{]");
+            Assert.Empty(Kept.Lines.Load(file));
+        }
+        finally { Directory.Delete(Path.GetDirectoryName(Path.GetDirectoryName(file)!)!, true); }
+    }
+
     // ── The grooves ──────────────────────────────────────────────────
 
     private static List<string> Kit(string name) => [.. InstrumentLibrary.Load(Path.Combine(InstrumentLibrary.Folder, "Kits", name + ".amosinst")).Kit!.Select(s => s.Short)];
@@ -388,25 +446,25 @@ public class AcidTests
         try
         {
             var file = Path.Combine(dir.FullName, "grooves.json");
-            Assert.Empty(OwnGrooves.Load(file));
+            Assert.Empty(Kept.Grooves.Load(file));
             var g = DrumPattern.Of(DrumGrooves.All[0]);
             (g.Name, g.Rows[0].Volumes[5]) = ("Mine", 17);
-            OwnGrooves.Keep(g, file);
+            Kept.Grooves.Keep(g, file);
             var other = DrumPattern.Of(DrumGrooves.All[1]);
             other.Steps = 32;
-            OwnGrooves.Keep(other, file);
-            Assert.True(OwnGrooves.Load(file)[0].SameAs(g));
+            Kept.Grooves.Keep(other, file);
+            Assert.True(Kept.Grooves.Load(file)[0].SameAs(g));
             g.Rows[0].Volumes[5] = 18;
-            OwnGrooves.Keep(g, file);                                           // the same name: in its place
-            Assert.Equal(["Mine", other.Name], OwnGrooves.Load(file).Select(x => x.Name));
-            Assert.Equal(18, OwnGrooves.Load(file)[0].Rows[0].Volumes[5]);
-            OwnGrooves.Forget("Mine", file);
-            Assert.Equal([other.Name], OwnGrooves.Load(file).Select(x => x.Name));
+            Kept.Grooves.Keep(g, file);                                           // the same name: in its place
+            Assert.Equal(["Mine", other.Name], Kept.Grooves.Load(file).Select(x => x.Name));
+            Assert.Equal(18, Kept.Grooves.Load(file)[0].Rows[0].Volumes[5]);
+            Kept.Grooves.Forget("Mine", file);
+            Assert.Equal([other.Name], Kept.Grooves.Load(file).Select(x => x.Name));
             // A file that is no such file gives none
             File.WriteAllText(file, "[{\"Name\":\"Odd\",\"Rows\":[{\"Voice\":\"BD\",\"Volumes\":[1,2,3]}]}]");
-            Assert.Empty(OwnGrooves.Load(file));
+            Assert.Empty(Kept.Grooves.Load(file));
             File.WriteAllText(file, "not json");
-            Assert.Empty(OwnGrooves.Load(file));
+            Assert.Empty(Kept.Grooves.Load(file));
         }
         finally { dir.Delete(true); }
     }

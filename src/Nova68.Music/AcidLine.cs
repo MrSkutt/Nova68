@@ -171,3 +171,36 @@ public sealed class AcidLine
         return true;
     }
 }
+
+/// <summary>A line with a name: a ready-made one (<see cref="All"/>), or one that has been kept.</summary>
+/// <param name="Root">Its lowest note (MIDI).</param>
+/// <param name="Scale">Its scale's name (<see cref="AcidLine.Scales"/>).</param>
+public sealed record NamedLine(string Name, int Root, string Scale, AcidStep[] Steps)
+{
+    /// <summary>Its scale's place among them (the first, if there is none of that name).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int ScaleNumber => Math.Max(0, Array.FindIndex(AcidLine.Scales, s => s.Name == Scale));
+
+    public static NamedLine Of(AcidLine line, string name) => new(name, line.Root, AcidLine.Scales[line.Scale].Name, line.Copy());
+
+    // Steps as they are written here: semitones over the root, ! an accent, ~ a slide into the next, a dot a rest
+    private static NamedLine Line(string name, string scale, string steps, int root = 33) => new(name, root, scale, [.. steps.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(s =>
+        s == "." ? new AcidStep(0, false, false, false) : new AcidStep(int.Parse(s.TrimEnd('!', '~'), System.Globalization.CultureInfo.InvariantCulture), true, s.Contains('~'), s.Contains('!')))]);
+
+    public static readonly NamedLine[] All =
+    [
+        Line("Silver Box", "Minor", "0! 0 12~ 0 . 0! 3~ 15 0 . 12! 10~ 7 0 10!~ 12"),
+        Line("Rolling", "Minor Pentatonic", "0! 0 0 12~ 0 0 0! 0 3 0 0 12~ 0! 10~ 0 0"),
+        Line("Squelch", "Minor Pentatonic", "0! . 12~ 24 . 12! . 0~ 12 . 3! 0~ 12 . 10~ 0"),
+        Line("Hypnosis", "Minor Pentatonic", "0 0 3~ 0 0! 0 3~ 5 0 0 3~ 0 0! 10~ 7 5"),
+        Line("Night Bus", "Minor", "0! . . 0 7~ 8 . 0 . 0! . 7~ 5 3 . 2~"),
+        Line("Basement", "Phrygian", "0! 1~ 0 . 0 12! 1~ 0 . 0 1!~ 3 1 0 . 10~"),
+        Line("Up and Down", "Octaves", "0! 12 0~ 12 0 . 12! 0 0~ 24 . 0 12! 0 . 12~"),
+        Line("Warehouse", "Minor Pentatonic", "0! 0~ 3 . 0 . 0! . 0~ 5 . 3! 0 . 0~ 10"),
+        Line("Lazy", "Minor", "0! . . . 7~ 5 . . 3! . . 0~ 10 . . ."),
+        Line("Too Much Coffee", "Minor Pentatonic", "0! 3 12~ 10 0! 3 12~ 15 0! 3 12~ 10 7! 5~ 3 0"),
+        Line("Blue Hour", "Blues", "0! . 3~ 5 6!~ 7 . 0 . 10 7~ 6 5! 3~ 0 ."),
+        Line("Sunrise", "Major Pentatonic", "0! 4~ 7 . 9 12!~ 16 . 12 9~ 7 . 4! 7~ 2 0", 36),
+        Line("Long Way Home", "Dorian", "0! 0 9~ 10 0 . 7! 5~ 9 0 0 3~ 5! 7 . 9~ 0! 0 9~ 12 0 . 10! 9~ 7 0 0 3~ 2!~ 5 . 10~"),
+    ];
+}

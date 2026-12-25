@@ -51,6 +51,7 @@ public sealed class GrooveWindow : Window
     private readonly int _channel;
     private bool _written = true, _heard, _showing;     // written: as it is here, it is in the pattern (or nothing has been done yet)
     private string _lastKey = "";
+    private int _pattern;
 
     private static Knob Volume(string label, int value) => new()
     {
@@ -71,17 +72,21 @@ public sealed class GrooveWindow : Window
         Background = Palette.Brush(Palette.Panel);
         if (there is not null) _items.Add(new Item(there.Name, there, false));
         _items.AddRange(DrumGrooves.All.Select(g => new Item(g.Name, DrumPattern.Of(g), false)));
-        _items.AddRange(OwnGrooves.Load().Select(g => new Item(g.Name, g, true)));
+        _items.AddRange(Kept.Grooves.Load().Select(g => new Item(g.Name, g, true)));
         Content = new Border { Padding = new Thickness(12), Child = SynthLook.Panel(Front()) };
         MacMenus.UseClose(this);
-        AddHandler(KeyDownEvent, OnKey, Avalonia.Interactivity.RoutingStrategies.Bubble);
+        CreateKeys.Attach(this, _list, _keepAs, Keep, Press);
         _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(40), DispatcherPriority.Background, (_, _) =>
         {
             _play.IsOn = _tracker.IsPlaying;
             _grid.Playing = _tracker.PlayingRow;
+            if (_pattern == _tracker.PatternShown) return;                      // (another pattern: it is for that now)
+            _pattern = _tracker.PatternShown;
+            Undone();
         });
         _timer.Start();
         Closed += (_, _) => _timer.Stop();
+        _pattern = tracker.PatternShown;
         Fill(0);
         Refresh();
     }
@@ -130,7 +135,7 @@ public sealed class GrooveWindow : Window
         var top = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto") };
         top.Children.Add(new Lcd(new StackPanel { Children = { _told, _name } }) { Margin = new Thickness(0, 0, 14, 0) });
         _play.VerticalAlignment = VerticalAlignment.Center;
-        _play.Click += () => { if (!_tracker.IsPlaying) Hear(); _tracker.PlayOrStop(); };
+        _play.Click += PlayOrStop;
         Column(top, Tip(_play, "The pattern round and round with this groove in it (Space). It is only heard: the pattern is as it was until WRITE IT"), 1);
         _write.VerticalAlignment = VerticalAlignment.Center;
         _write.Margin = new Thickness(8, 0, 0, 0);
@@ -309,6 +314,12 @@ public sealed class GrooveWindow : Window
         Told();
     }
 
+    private void PlayOrStop()
+    {
+        if (!_tracker.IsPlaying && !(_heard && _written)) Hear();
+        _tracker.PlayOrStop();
+    }
+
     /// <summary>Into the tracker's pattern.</summary>
     public void Commit()
     {
@@ -316,6 +327,18 @@ public sealed class GrooveWindow : Window
         _written = true;
         _heard = true;
         Told();
+    }
+
+    /// <summary>The tracker has gone back a step, or on to another pattern: what was written may not be there. It is not heard in place of what is, until something is done here again.</summary>
+    internal void Undone()
+    {
+        if (_heard && !_written) Hear();
+        else
+        {
+            (_heard, _written) = (false, false);
+            _tracker.TryGroove(null);
+            Told();
+        }
     }
 
     private void MoreDrums()
@@ -333,7 +356,7 @@ public sealed class GrooveWindow : Window
         var kept = Groove.Copy();
         (kept.Name, kept.Kit, kept.Swing) = (name, _kit ?? Groove.Kit, _swing < 0 ? Groove.Swing : _swing);
         foreach (var r in kept.Rows) r.Shifted = 0;
-        try { OwnGrooves.Keep(kept); }
+        try { Kept.Grooves.Keep(kept); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _told.Text = $"NOT KEPT: {e.Message}"; return; }
         _items.RemoveAll(i => i.Own && i.Label == name);
         _items.Add(new Item(name, kept, true));
@@ -346,7 +369,7 @@ public sealed class GrooveWindow : Window
     private void Forget()
     {
         if (!Current.Own) return;
-        try { OwnGrooves.Forget(Current.Label); }
+        try { Kept.Grooves.Forget(Current.Label); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _told.Text = $"NOT FORGOTTEN: {e.Message}"; return; }
         var at = _list.SelectedIndex;
         _items.RemoveAt(at);
@@ -386,24 +409,23 @@ public sealed class GrooveWindow : Window
         _grid.Refresh();
     }
 
-    private void OnKey(object? sender, KeyEventArgs e)
+    private bool Press(KeyEventArgs e)
     {
-        if (e.Handled || e.Source is TextBox) return;
         var cmd = e.KeyModifiers is KeyModifiers.Meta or KeyModifiers.Control;
         if (cmd && e.Key == Key.Z) Undo();
-        else if (e.KeyModifiers != KeyModifiers.None) return;
+        else if (e.KeyModifiers != KeyModifiers.None) return false;
         else switch (e.Key)
         {
-            case Key.Space: if (!_tracker.IsPlaying) Hear(); _tracker.PlayOrStop(); break;
+            case Key.Space: PlayOrStop(); break;
             case Key.Enter: Commit(); break;
             case Key.R: RandomVolumes(); break;
             case Key.V: Vary(); break;
             case Key.Left: Change(g => g.Shift(-1)); break;
             case Key.Right: Change(g => g.Shift(1)); break;
             case Key.Escape: Close(); break;
-            default: return;
+            default: return false;
         }
-        e.Handled = true;
+        return true;
     }
 }
 

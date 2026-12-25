@@ -10,32 +10,43 @@ using Nova68.Music;
 namespace Nova68.Editor.Music;
 
 /// <summary>
-/// Create → 303 Line…: a TB-303's front for the song in the tracker. Its knobs are the instrument's, its steps are written in
-/// a channel of the pattern shown at each change (so they are heard at once while it plays), and RANDOM makes a new line, or
-/// only its notes, rests, slides or accents. A line that was better can be gone back to.
+/// Create → 303 Line…: a TB-303's front for the song in the tracker. Its knobs are the instrument's. RANDOM makes a new line, or
+/// only its notes, rests, slides or accents; a line is changed by hand in its grid, and those that are good are kept under names
+/// of their own. It is heard with the song as it is made, but it is not in the pattern until WRITE IT.
 /// </summary>
 public sealed class AcidWindow : Window
 {
+    private const string ByChance = "By chance", There = "In the pattern now";
+
     private readonly TrackerWindow _tracker;
     private readonly AcidLine _line;
     private readonly AcidSteps _steps;
-    private readonly List<(AcidStep[] Steps, int Root)> _lines = [];        // the lines there have been, and which this is
+    private readonly List<(NamedLine Line, NamedLine Was)> _lines = [];       // the lines there have been: as each is, and as it came
     private int _at = -1;
-    private int _channel;
-    private bool _filling;
+    private readonly List<NamedLine> _before = [];                          // this line as it was before each change
+    private readonly List<(NamedLine Line, bool Own)> _named = [];
+    private int _channel, _pattern;
+    private bool _filling, _heard = true, _written;                         // heard: in place of what the pattern has, while it is not written in it
+    private string? _lastKey;
     private readonly List<Action> _refresh = [];
+    private readonly ListBox _list = new() { Background = Brushes.Transparent, Width = 176, Height = 470 };
+    private readonly TextBox _keepAs = new() { Width = 176, FontSize = 12, PlaceholderText = "A name of its own" };
     private readonly TextBlock _place = new() { FontFamily = SynthLook.Mono, FontSize = 15, FontWeight = FontWeight.Bold, Foreground = new SolidColorBrush(Lcd.Ink) };
     private readonly TextBlock _told = new() { FontFamily = SynthLook.Mono, FontSize = 10.5, Foreground = new SolidColorBrush(Lcd.Ink) };
-    private readonly LedButton _play = new() { Text = "PLAY" }, _back = new() { Text = "◀ THE LINE BEFORE" }, _forward = new() { Text = "THE NEXT ▶" };
+    private readonly BigButton _write = new() { Text = "WRITE IT", Width = 128, Height = 44, Size = 15 };
+    private readonly LedButton _play = new() { Text = "PLAY" }, _back = new() { Text = "◀ THE LINE BEFORE" }, _forward = new() { Text = "THE NEXT ▶" },
+        _undo = new() { Text = "UNDO" }, _was = new() { Text = "AS IT WAS" }, _forget = new() { Text = "FORGET" };
     private readonly DispatcherTimer _timer;
 
     private static readonly string[] Roots = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
-    /// <param name="line">The line to begin with: the channel's, or a new one.</param>
-    /// <param name="channel">The channel (from 0) it is written in.</param>
-    public AcidWindow(TrackerWindow tracker, AcidLine line, int channel)
+    /// <param name="line">The line to begin with: the channel's; one without a note is made anew, by chance.</param>
+    /// <param name="channel">The channel (from 0) it is for.</param>
+    /// <param name="there">Whether the line is the one in that channel.</param>
+    public AcidWindow(TrackerWindow tracker, AcidLine line, int channel, bool there)
     {
-        (_tracker, _line, _channel) = (tracker, line, channel);
+        (_tracker, _line, _channel, _pattern) = (tracker, line, channel, tracker.PatternShown);
+        if (!there) line.New();
         Title = "303 Line";
         SizeToContent = SizeToContent.WidthAndHeight;
         CanResize = false;
@@ -43,29 +54,52 @@ public sealed class AcidWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Background = Palette.Brush(Palette.Panel);
         _steps = new AcidSteps { Line = line };
-        _steps.Changed += key => Changed(key);
+        _steps.Changing += Before;
+        _steps.Changed += Changed;
+        _named.AddRange(NamedLine.All.Select(l => (l, false)));
+        _named.AddRange(Kept.Lines.Load().Select(l => (l, true)));
         Content = new Border { Padding = new Thickness(12), Child = SynthLook.Panel(Front()) };
         MacMenus.UseClose(this);
-        KeyDown += OnKey;
+        CreateKeys.Attach(this, _list, _keepAs, Keep, Press);
         _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(40), DispatcherPriority.Background, (_, _) =>
         {
             _play.IsOn = _tracker.IsPlaying;
             _steps.Playing = _tracker.PlayingRow;
+            if (_pattern != _tracker.PatternShown || _written != Written) Look();
         });
         _timer.Start();
         Closed += (_, _) => _timer.Stop();
-        Remember();
+        Fill();
+        Remember(there ? There : ByChance);
+        _written = there && Written;
         Refresh();
     }
 
     public AcidLine Line => _line;
     public int Channel => _channel;
 
+    /// <summary>Whether it is in the pattern shown, as it is here.</summary>
+    public bool Written => _tracker.LineIsIn(_line, _channel);
+
     // ── The front ────────────────────────────────────────────────────
 
     private Control Front()
     {
+        var all = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
+        _list.SelectionChanged += (_, _) => { if (!_filling && _list.SelectedIndex >= 0) Take(_named[_list.SelectedIndex].Line); };
+        var left = new StackPanel { Spacing = 6, Margin = new Thickness(0, 0, 16, 0) };
+        left.Children.Add(SynthLook.Printed("LINES", 9.5, dim: true));
+        left.Children.Add(new Border { Child = _list, Background = new SolidColorBrush(Color.FromArgb(70, 0, 0, 0)), CornerRadius = new CornerRadius(4) });
+        left.Children.Add(_keepAs);
+        var keep = new StackPanel { Orientation = Orientation.Horizontal };
+        keep.Children.Add(Button("KEEP", Keep, "This line under that name among your own, at the end of the list. The ready-made ones stay as they are"));
+        _forget.Click += Forget;
+        keep.Children.Add(Tip(_forget, "The line of your own that is chosen taken out of the list"));
+        left.Children.Add(keep);
+        all.Children.Add(left);
         var front = new StackPanel { Spacing = 8, Width = AcidSteps.Wide };
+        Grid.SetColumn(front, 1);
+        all.Children.Add(front);
         var top = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
         top.Children.Add(new StackPanel
         {
@@ -76,14 +110,17 @@ public sealed class AcidWindow : Window
                 SynthLook.Printed("A BASS THAT SLIDES", 9, dim: true),
             },
         });
-        var lcd = new Lcd(new StackPanel { Children = { _told, _place } }) { MinWidth = 330, HorizontalAlignment = HorizontalAlignment.Left };
+        var lcd = new Lcd(new StackPanel { Children = { _told, _place } }) { MinWidth = 350, HorizontalAlignment = HorizontalAlignment.Left };
         Grid.SetColumn(lcd, 1);
         top.Children.Add(lcd);
         var run = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        run.Children.Add(Tip(_play, "The pattern round and round (Space); a line is heard as it is changed"));
-        _play.Click += _tracker.PlayOrStop;
-        run.Children.Add(Button("◀ CH", () => MoveTo(_channel - 1), "Write it in the channel before (it is taken out of this one)"));
-        run.Children.Add(Button("CH ▶", () => MoveTo(_channel + 1), "Write it in the next channel (it is taken out of this one)"));
+        run.Children.Add(Button("◀ CH", () => MoveTo(-1), "For the channel before that has room for it"));
+        run.Children.Add(Button("CH ▶", () => MoveTo(1), "For the next channel that has room for it"));
+        run.Children.Add(Tip(_play, "The pattern round and round with this line in it (Space). It is only heard: the pattern is as it was until WRITE IT"));
+        _play.Click += PlayOrStop;
+        _write.Click += Commit;
+        _write.Margin = new Thickness(8, 0, 0, 0);
+        run.Children.Add(Tip(_write, "Into the tracker's pattern, in the channel the display says (Return). Cmd+Z in the tracker takes it back"));
         Grid.SetColumn(run, 2);
         top.Children.Add(run);
         front.Children.Add(top);
@@ -126,14 +163,16 @@ public sealed class AcidWindow : Window
         only.Children.Add(Button("SLIDES", () => Random(_line.NewSlides), "Other slides (S)"));
         only.Children.Add(Button("ACCENTS", () => Random(_line.NewAccents), "Other accents (A)"));
         only.Children.Add(new Border { Width = 14 });
-        only.Children.Add(Button("◀", () => { _line.Shift(-1); Changed("acid shift"); }, "All of it a step earlier (←)"));
-        only.Children.Add(Button("▶", () => { _line.Shift(1); Changed("acid shift"); }, "All of it a step later (→)"));
+        only.Children.Add(Button("◀", () => Change("shift", () => _line.Shift(-1)), "All of it a step earlier (←)"));
+        only.Children.Add(Button("▶", () => Change("shift", () => _line.Shift(1)), "All of it a step later (→)"));
         only.Children.Add(new Border { Width = 14 });
+        _undo.Click += Undo;
+        only.Children.Add(Tip(_undo, "What was done to this line last, undone (Cmd+Z in this window)"));
+        _was.Click += () => Change(null, () => Load(_lines[_at].Was));
+        only.Children.Add(Tip(_was, "This line as it came: by chance, or from the list"));
+        right.Children.Add(only);
         _back.Click += () => GoTo(_at - 1);
         _forward.Click += () => GoTo(_at + 1);
-        only.Children.Add(Tip(_back, "The line there was before RANDOM"));
-        only.Children.Add(_forward);
-        right.Children.Add(only);
         var how = new StackPanel { Orientation = Orientation.Horizontal };
         How(how, "NOTES", () => _line.Notes, v => _line.Notes = v, "How many steps sound");
         How(how, "SLIDES", () => _line.Slides, v => _line.Slides = v, "How many steps slide into the next");
@@ -141,17 +180,17 @@ public sealed class AcidWindow : Window
         How(how, "OCTAVES", () => _line.Octaves, v => _line.Octaves = v, "How often a note is an octave up");
         var key = new StackPanel { Margin = new Thickness(20, 8, 0, 0), Spacing = 6 };
         var roots = new ComboBox { Width = 92, ItemsSource = Enumerable.Range(24, 25).Select(n => $"{Roots[n % 12]}-{n / 12 - 1}").ToList() };
-        roots.SelectionChanged += (_, _) => { if (!_filling && roots.SelectedIndex >= 0) { _line.Root = 24 + roots.SelectedIndex; Changed("acid root"); } };
+        roots.SelectionChanged += (_, _) => { if (!_filling && roots.SelectedIndex >= 0) Change("root", () => _line.Root = 24 + roots.SelectedIndex); };
         _refresh.Add(() => roots.SelectedIndex = Math.Clamp(_line.Root - 24, 0, 24));
         var scales = new ComboBox { Width = 170, ItemsSource = AcidLine.Scales.Select(s => s.Name).ToList() };
-        scales.SelectionChanged += (_, _) => { if (!_filling && scales.SelectedIndex >= 0) { _line.Scale = scales.SelectedIndex; _line.Fit(); Changed("acid scale"); } };
+        scales.SelectionChanged += (_, _) => { if (!_filling && scales.SelectedIndex >= 0) Change("scale", () => { _line.Scale = scales.SelectedIndex; _line.Fit(); }); };
         _refresh.Add(() => scales.SelectedIndex = _line.Scale);
         key.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { Tip(roots, "The line's lowest note, which it comes back to"), Tip(scales, "The notes it is made of: another scale puts the line's into it") } });
         var lengths = new StackPanel { Orientation = Orientation.Horizontal };
         foreach (var n in new[] { 8, 12, 16, 32 })
         {
             var steps = n;
-            var b = Button($"{n}", () => { _line.Length = steps; Changed("acid length"); }, $"{n} steps, then round again");
+            var b = Button($"{n}", () => Change("length", () => _line.Length = steps), $"{n} steps, then round again");
             _refresh.Add(() => b.IsOn = _line.Length == steps);
             lengths.Children.Add(b);
         }
@@ -164,9 +203,13 @@ public sealed class AcidWindow : Window
         right.Children.Add(how);
         chance.Children.Add(right);
         front.Children.Add(chance);
-        front.Children.Add(SynthLook.Printed("Draw the notes, click one to rest it, and light A (accent) and S (slide into the next) under them. In the pattern an accent is X00 and a slide Z00. " +
-                                             "Cmd+Z in the tracker undoes.", 9.5, dim: true));
-        return front;
+        var before = new StackPanel { Orientation = Orientation.Horizontal };
+        before.Children.Add(Tip(_back, "The line there was before this one, with what was done to it"));
+        before.Children.Add(Tip(_forward, "The line that came after this one"));
+        right.Children.Insert(0, before);
+        front.Children.Add(SynthLook.Printed("Any line, by chance or not, is changed by hand: draw the notes, click one to rest it, and light A (accent) and S (slide into the next) under them. " +
+                                             "When it is good, WRITE IT puts it in the pattern (an accent is X00 there, a slide Z00), and KEEP keeps it for other songs.", 9.5, dim: true));
+        return all;
     }
 
     private static T Tip<T>(T c, string tip) where T : Control
@@ -213,75 +256,204 @@ public sealed class AcidWindow : Window
 
     // ── What is done ─────────────────────────────────────────────────
 
-    /// <summary>A part made by chance (all of it, with <see cref="AcidLine.New"/>): written, and the line before kept.</summary>
+    /// <summary>A part made by chance (all of it, with <see cref="AcidLine.New"/>): another line, the one before kept.</summary>
     public void Random(Action make)
     {
+        var was = _lines[_at].Was;
         make();
-        Changed(null);
-        Remember();
-        Refresh();
+        if (make == _line.New || was.Name == ByChance) Remember(ByChance);
+        else Remember(was.Name, was);
+        Hear();
     }
 
-    private void Remember()
+    /// <summary>A line of the list, or any other: as it is, to be changed as one likes.</summary>
+    public void Take(NamedLine line)
+    {
+        Load(line);
+        Remember(line.Name);
+        Hear();
+    }
+
+    // The line's notes, its root and its scale
+    private void Load(NamedLine line)
+    {
+        _line.Restore(line.Steps);
+        (_line.Root, _line.Scale) = (line.Root, line.ScaleNumber);
+    }
+
+    // The line as it is now is a new one, after the others. was: what it came from, if that has a name
+    private void Remember(string name, NamedLine? was = null)
     {
         if (_at < _lines.Count - 1) _lines.RemoveRange(_at + 1, _lines.Count - _at - 1);
-        _lines.Add((_line.Copy(), _line.Root));
+        var now = NamedLine.Of(_line, name);
+        _lines.Add((now, was ?? now));
         if (_lines.Count > 200) _lines.RemoveAt(0);
         _at = _lines.Count - 1;
+        _before.Clear();
+        _lastKey = null;
     }
 
     private void GoTo(int at)
     {
         if (at < 0 || at >= _lines.Count) return;
         _at = at;
-        _line.Restore(_lines[at].Steps);
-        _line.Root = _lines[at].Root;
-        Changed(null);
+        Load(_lines[at].Line);
+        _before.Clear();
+        _lastKey = null;
+        Hear();
     }
 
-    // The line is written as it is now. key: what undo groups the changes by, null a step of its own
-    private void Changed(string? key)
+    // key: what undo groups the changes by, null a step of its own
+    private void Before(string? key)
     {
-        if (_at >= 0 && key is not null) _lines[_at] = (_line.Copy(), _line.Root);      // (changed by hand: this line, as it is now)
-        _tracker.WriteAcid(_line, _channel, key);
+        if (key is null || key != _lastKey) _before.Add(NamedLine.Of(_line, ""));
+        if (_before.Count > 200) _before.RemoveAt(0);
+        _lastKey = key;
+    }
+
+    private void Changed()
+    {
+        _lines[_at] = (NamedLine.Of(_line, _lines[_at].Was.Name), _lines[_at].Was);
+        Hear();
+    }
+
+    /// <summary>Something done to this line by hand.</summary>
+    public void Change(string? key, Action change)
+    {
+        Before(key);
+        change();
+        Changed();
+    }
+
+    private void Undo()
+    {
+        if (_before.Count == 0) return;
+        Load(_before[^1]);
+        _before.RemoveAt(_before.Count - 1);
+        _lastKey = null;
+        Changed();
+    }
+
+    // To the next channel that way which has room for it: what it has in the pattern now is moved when it is written
+    private void MoveTo(int by)
+    {
+        for (var c = _channel + by; c >= 0 && c < _tracker.ChannelsToChoose; c += by)
+            if (_tracker.LineFits(c))
+            {
+                _channel = c;
+                Hear();
+                return;
+            }
+    }
+
+    private void Hear()
+    {
+        _heard = true;
         Refresh();
     }
 
-    private void MoveTo(int channel)
+    private void PlayOrStop()
     {
-        if (!_tracker.MoveAcid(_line, _channel, channel)) return;
-        _channel = channel;
+        if (!_tracker.IsPlaying) Hear();
+        _tracker.PlayOrStop();
+    }
+
+    /// <summary>The tracker has another pattern, or something else in this one. Was the line written, it is not heard in place of what is there now, until something is done here again.</summary>
+    internal void Look()
+    {
+        if (_written && !Written) _heard = false;
+        _pattern = _tracker.PatternShown;
         Refresh();
     }
 
+    /// <summary>Into the tracker's pattern.</summary>
+    public void Commit()
+    {
+        if (_tracker.WriteLine(_line, _channel)) Refresh();
+        else _told.Text = $"NOT WRITTEN: CHANNEL {_channel + 1} HAS OTHER NOTES. ◀ CH ▶";
+    }
+
+    private void Keep()
+    {
+        var name = (_keepAs.Text ?? "").Trim();
+        var from = _lines[_at].Was.Name;
+        if (name.Length == 0) name = _named.Any(n => n.Own && n.Line.Name == from) ? from : from is ByChance or There ? "My Line" : $"My {from}";
+        while (_named.Any(n => !n.Own && n.Line.Name == name)) name = $"My {name}";                     // (never the name of a ready-made one)
+        if ((_keepAs.Text ?? "").Trim().Length == 0 && name == "My Line") for (var k = 2; _named.Any(n => n.Line.Name == name); k++) name = $"My Line {k}";
+        var kept = NamedLine.Of(_line, name);
+        try { Kept.Lines.Keep(kept); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _told.Text = $"NOT KEPT: {e.Message}"; return; }
+        _named.RemoveAll(n => n.Own && n.Line.Name == name);
+        _named.Add((kept, true));
+        _lines[_at] = (kept, kept);
+        _keepAs.Text = "";
+        Fill();
+        Refresh();
+        _told.Text = $"KEPT AS {name.ToUpperInvariant()}";
+    }
+
+    private void Forget()
+    {
+        if (_list.SelectedIndex < 0 || !_named[_list.SelectedIndex].Own) return;
+        var name = _named[_list.SelectedIndex].Line.Name;
+        try { Kept.Lines.Forget(name); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _told.Text = $"NOT FORGOTTEN: {e.Message}"; return; }
+        _named.RemoveAt(_list.SelectedIndex);
+        Fill();
+        Refresh();
+    }
+
+    // ── What is shown ────────────────────────────────────────────────
+
+    private void Fill()
+    {
+        var was = _filling;
+        _filling = true;
+        _list.ItemsSource = _named.Select(n => new TextBlock { Text = (n.Own ? "★ " : "") + n.Line.Name, FontSize = 12.5, Foreground = new SolidColorBrush(SynthLook.Print) }).ToList();
+        _filling = was;
+    }
+
+    private static bool Same(NamedLine a, NamedLine b) => a.Root == b.Root && a.Steps.SequenceEqual(b.Steps);
+
+    /// <summary>All of it as it is now, and heard so: tried, if it is not in the pattern.</summary>
     public void Refresh()
     {
+        var (line, was) = _lines[_at];
+        var written = _written = Written;
+        _tracker.TryLine(written || !_heard ? null : _line, _channel);
         _filling = true;
         foreach (var r in _refresh) r();
+        _list.SelectedIndex = _named.FindIndex(n => n.Line.Name == was.Name);
         _filling = false;
         _back.IsEnabled = _at > 0;
         _forward.IsEnabled = _at < _lines.Count - 1;
-        _told.Text = $"PATTERN {_tracker.PatternShown:D2}  CHANNEL {_channel + 1}  LINE {_at + 1} OF {_lines.Count}";
-        _place.Text = _tracker.AcidInstrument?.Name.ToUpperInvariant() ?? "NO INSTRUMENT";
+        _undo.IsEnabled = _before.Count > 0;
+        _was.IsEnabled = !Same(line, was);
+        _forget.IsEnabled = _list.SelectedIndex >= 0 && _named[_list.SelectedIndex].Own;
+        _write.IsLit = !written;
+        _told.Text = $"PATTERN {_tracker.PatternShown:D2}, CH {_channel + 1}  {(written ? "WRITTEN" : _heard ? "NOT WRITTEN YET" : "NOT IN IT")}   LINE {_at + 1} OF {_lines.Count}";
+        _place.Text = was.Name.ToUpperInvariant() + (Same(line, was) ? "" : ", CHANGED");
         _steps.InvalidateVisual();
     }
 
-    private void OnKey(object? sender, KeyEventArgs e)
+    private bool Press(KeyEventArgs e)
     {
-        if (e.Handled || e.KeyModifiers != KeyModifiers.None) return;
-        switch (e.Key)
+        if (e.KeyModifiers is KeyModifiers.Meta or KeyModifiers.Control && e.Key == Key.Z) Undo();
+        else if (e.KeyModifiers != KeyModifiers.None) return false;
+        else switch (e.Key)
         {
-            case Key.Space: _tracker.PlayOrStop(); break;
+            case Key.Space: PlayOrStop(); break;
+            case Key.Enter: Commit(); break;
             case Key.R: Random(_line.New); break;
             case Key.N: Random(_line.NewNotes); break;
             case Key.S: Random(_line.NewSlides); break;
             case Key.A: Random(_line.NewAccents); break;
-            case Key.Left: _line.Shift(-1); Changed("acid shift"); break;
-            case Key.Right: _line.Shift(1); Changed("acid shift"); break;
+            case Key.Left: Change("shift", () => _line.Shift(-1)); break;
+            case Key.Right: Change("shift", () => _line.Shift(1)); break;
             case Key.Escape: Close(); break;
-            default: return;
+            default: return false;
         }
-        e.Handled = true;
+        return true;
     }
 }
 
@@ -293,8 +465,9 @@ public sealed class AcidSteps : Control
 
     public AcidLine? Line { get; set; }
 
-    /// <summary>A change by hand; what undo groups it by.</summary>
-    public event Action<string>? Changed;
+    /// <summary>A change by hand is on its way (what undo groups it by: a drag is one), and has been made.</summary>
+    public event Action<string>? Changing;
+    public event Action? Changed;
 
     private int _playing = -1;
     /// <summary>The row of the pattern that plays, or −1.</summary>
@@ -311,7 +484,7 @@ public sealed class AcidSteps : Control
     private enum Drag { None, Note, Accent, Slide }
     private Drag _drag;
     private bool _light, _moved, _wasOn;
-    private int _from;
+    private int _from, _drags;
 
     public AcidSteps()
     {
@@ -334,6 +507,7 @@ public sealed class AcidSteps : Control
         var step = Line[i];
         _from = i;
         _moved = false;
+        _drags++;
         if (p.Y < GridHigh + 8)
         {
             _drag = Drag.Note;
@@ -383,8 +557,9 @@ public sealed class AcidSteps : Control
     private void Set(int i, AcidStep step)
     {
         if (Line![i] == step) return;
+        Changing?.Invoke($"drag {_drags}");
         Line[i] = step;
-        Changed?.Invoke("acid steps");
+        Changed?.Invoke();
         InvalidateVisual();
     }
 
@@ -397,6 +572,7 @@ public sealed class AcidSteps : Control
         if (Line is not { } line) return;
         var each = Each;
         double Y(int note) => 4 + (AcidLine.MostOver - note) * Row;
+        ctx.FillRectangle(Brushes.Transparent, new Rect(Bounds.Size));              // (a click between two lights is a click on it, too)
         ctx.DrawRectangle(Screen, new Pen(Brushes.Black, 1), new Rect(Left, 0, Bounds.Width - Left, GridHigh + 8), 3, 3);
         var scale = AcidLine.Scales[line.Scale].Notes;
         for (var n = 0; n <= AcidLine.MostOver; n++)

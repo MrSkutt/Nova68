@@ -269,6 +269,7 @@ public partial class TrackerWindow : Window
         SelectOrder(_orderPos, keepPositions);
         RefreshInstrumentPanel();
         UpdateTitle();
+        if (!keepPositions) TellCreators(another: true);
         UpdateStatus();
     }
 
@@ -1153,6 +1154,7 @@ public partial class TrackerWindow : Window
         LoadSongIntoUi(keepPositions: true);
         Pattern.SetCursor(Math.Min(row, _song.Patterns[Pattern.PatternIndex].Rows - 1), Pattern.CursorChannel, Pattern.CursorColumn);
         SongChanged();
+        TellCreators();
     }
 
     private void SongChanged()
@@ -1302,6 +1304,7 @@ public partial class TrackerWindow : Window
     // has taken the focus for the click.
     private void KeepTypingFocus() => Dispatcher.UIThread.Post(() =>
     {
+        if (_acid is { IsActive: true } || _grooves is { IsActive: true }) return;       // (it was asked for there, and the keys are to stay there)
         if (InstrumentPage.IsVisible) InstrumentKeys.Focus();
         else Pattern.Focus();
     }, DispatcherPriority.Input);
