@@ -4,6 +4,7 @@ import simd
 
 final class Director {
     let life: Life, renderer: Renderer; var alone = true                                       // by itself: it goes to somebody now and then, and tells about them
+    enum Hour: Int { case never, sometimes, always }; var visits = true, tells = true, hours = Hour.sometimes; private var quarter = -1
     private var from = Camera(), to = Camera(), began: Float = -100, takes: Float = 1, next: Float = 9, told: (name: String, text: String)?, shown: (name: String, text: String)?, much: Float = 0, until: Float = 0, after: Float = 0, target: Person?, last: [String] = []; private var clock: Float = 6, clockText = ""
     let caption: Words, hour: Words
     init(_ life: Life, _ renderer: Renderer) {
@@ -27,6 +28,7 @@ final class Director {
 
     func step(_ t: Float, _ dt: Float, pointer: SIMD2<Float>?) {
         if alone {
+            if !visits && target == nil { next = t + 1e6 }
             if t > next {
                 // a while with somebody, a while with all of it; not the same as lately
                 let all = seen(), new = all.filter { !last.contains($0.person.key) && $0.person.key != "station" || all.count < 3 }; if target == nil, let b = (new.isEmpty ? all : new).randomElement() { target = b.person; last.append(b.person.key); if last.count > 5 { last.removeFirst() }; go(Camera(x: b.screen.x, y: b.screen.y - 14, wide: min(400, max(215, 250 * 900 / b.screen.far)), focus: b.screen.far, unsharp: 1), 7, t); tell(say(b.person), 4.5, 9, t); next = t + 17 }
@@ -39,7 +41,7 @@ final class Director {
             target = nil; let c = renderer.camera; if c.wide < 639 || abs(c.x - 320) > 0.5 || c.unsharp > 0.31 { let k = min(1, dt * 2.5); renderer.camera = Camera(x: c.x + (320 - c.x) * k, y: c.y + (180 - c.y) * k, wide: c.wide + (640 - c.wide) * k, focus: c.focus + (890 - c.focus) * k, unsharp: c.unsharp + (0.3 - c.unsharp) * k) }
             if let q = pointer { var what: (String, String)?; for b in renderer.bodies.reversed() { let s = 640 / b.screen.far; if abs(q.x - b.screen.x) < 7 * s + 2 && q.y < b.screen.y + 3 && q.y > b.screen.y - b.high * s - 3 { what = say(b.person); break } }; if what == nil, let car = life.cars.first(where: { let e = Eye.see($0.at); return abs(q.x - e.x) < 22 && q.y < e.y + 2 && q.y > e.y - 20 }), let train = life.train { _ = car; let k = train.text; what = ("The train", k) }; if what == nil { let n = renderer.scene.name(q.x, q.y); if let h = life.houses[n], !n.isEmpty { what = (h.name, h.about) } }; if let what { if told == nil || told! != what { tell(what, 0, 1.2, t) } else { until = t + 1.2 } } }
         }
-        let on = told != nil && t >= after && t < until && (shown == nil || shown! == told!); if on, shown == nil { shown = told; holder.told = shown; caption.again() }; much += ((on ? 1 : 0) - much) * min(1, dt * (alone ? 1.6 : 7)); if on && much > 0.995 { much = 1 }; if !on && much < 0.02 { much = 0; shown = nil; if t >= until { told = nil } }; caption.much = much
+        let on = told != nil && t >= after && t < until && (shown == nil || shown! == told!); if on, shown == nil { shown = told; holder.told = shown; caption.again() }; much += ((on ? 1 : 0) - much) * min(1, dt * (alone ? 1.6 : 7)); if on && much > 0.995 { much = 1 }; if !on && much < 0.02 { much = 0; shown = nil; if t >= until { told = nil } }; caption.much = tells ? much : 0; if hours == .always { clock = 1 } else if hours == .never { clock = 0 } else if alone { let q = renderer.now.minute / 15; if q != quarter { if quarter >= 0 { clock = max(clock, 9) }; quarter = q } }                    // (every quarter of an hour, for a while)
         clock -= dt; let text = renderer.now.told; if text != clockText { clockText = text; holder.hour = text; hour.again() }; hour.much += ((clock > 0 ? 0.92 : 0) - hour.much) * min(1, dt * 3)
     }
     private func house(_ key: String) -> (x: Float, y: Float, far: Float)? { let name = key.replacingOccurrences(of: "the ", with: ""); guard let p = renderer.scene.told.shines.first(where: { renderer.scene.told.lights[$0.light] == name }) else { return nil }; return Eye.see(F3(p.at[0], p.at[1], p.at[2])) }

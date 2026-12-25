@@ -1,14 +1,21 @@
 # Little Hours for the Mac
 
-The village of [Nova 68's Little Hours](../../HD/examples/asm/littlehours/littlehours.s), lit by the Mac's graphics card. It lives by the same clock and the same year, and its people by the same texts (`village.txt` and the seasons' own files); what is said there is said here.
+The village of [Nova 68's Little Hours](../../HD/examples/asm/littlehours/littlehours.s), lit by the Mac's graphics card: a screen saver, and an app that shows the same in a window. It lives by the same clock and the same year, and its people by the same texts (`village.txt` and the seasons' own files); what is said there is said here.
 
 ```
 dotnet run -c Release tools/assets/examples/asm/littlehours/make_village.cs fine winter spring-bare spring summer autumn autumn-bare
 mac/littlehours/build.sh
+mac/littlehours/install.sh
 open "mac/littlehours/build/Little Hours.app"
 ```
 
-The first line sees the village by rays, five times as closely as for Nova, and takes some six to ten minutes for each scene (and 150 MB). `build.sh` needs the command line tools, not Xcode: the shaders are compiled when the app starts.
+The first line sees the village by rays, five times as closely as for Nova, and takes some six to ten minutes for each scene. `build.sh` packs what it has seen (some 100 MB a scene; the `.fine` files are not needed after that) and builds both; it needs the command line tools, not Xcode, as the shaders are compiled when they are to be used. `install.sh` puts the screen saver among your own.
+
+## The screen saver
+
+Choose Little Hours among the screen savers in System Settings. Under Options: how fast time goes (as it does outside, or a day in two hours, half an hour or ten minutes), which season and what weather it is, whether the day and the hour are shown, whether the camera goes to somebody now and then, and whether it is told what they are doing. Each screen has a camera of its own. On the battery it draws half as many pictures.
+
+## The app
 
 When the mouse has been still for a while the camera goes to somebody now and then, and tells about them. The mouse points at somebody, or at a house.
 
@@ -29,6 +36,7 @@ How it is made:
 - `make_village.cs fine` (with `fine.cs`, `closely.cs`) writes what a shader needs of each pixel: its colour on three days of the season, which way it faces, how far away it is, how much of the sky it sees, whether it sees the sun at 32 times of its day, and the four lamps that light it most. The spring and the autumn are seen twice, with leaves and without.
 - `shaders.metal` lights that. The water is a mirror with waves, what has leaves sways, and two scenes are mixed in patches while the year goes from the one to the other.
 - People are round shapes seen by rays in each frame (`Look.swift`), so they walk smoothly, whichever way they turn.
-- `Almanac.swift` has the sun, the moon and the weather as Nova's version has them, `Life.swift` where everybody is, `Year.swift` which scenes a day has, `Director.swift` the camera.
+- A scene's channels are packed one by one (`Pack.swift`), so that only what is needed just now has to be read: two of the sun's 32 times, and the colours of the day.
+- `Almanac.swift` has the sun, the moon and the weather as Nova's version has them, `Life.swift` where everybody is, `Year.swift` which scenes a day has, `Director.swift` the camera. All of that is in `village`, and both `app` and `saver` are built with it.
 
-For pictures and films there is no need of a window: `--shot picture.png --at "2027-06-23 18.41.00" --who station`, and `--film` (see `Film.swift`).
+For pictures and films there is no need of a window: `--shot picture.png --at "2027-06-23 18.41.00" --who station`, and `--film` (see `app/Film.swift`).

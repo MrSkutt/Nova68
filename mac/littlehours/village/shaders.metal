@@ -11,7 +11,7 @@ struct U {
     float4 view;                // which part of the 640 × 360 is seen: x, y, wide, high
     float4 size;                // pixels wide, high; seconds; the season's day (0 – 2)
     float4 sun;                 // where the light comes from; how cloudy
-    float4 sunlight;            // … what it gives; which of its times
+    float4 sunlight;            // … what it gives; how far from the one of its times to the other
     float4 air;                 // what the sky gives; how dark it is (0 – 1)
     float4 top;                 // the sky's top; how much it snows
     float4 foot;                // … and foot; how much light the air itself holds
@@ -21,7 +21,7 @@ struct U {
     float4 lit[8];              // the 32 lights: how much each is on
     float4 north;               // how much there is of the northern lights; which light the tree's is; mist; how much of this scene is seen (the year goes)
     float4 seasonal;            // the scene's season; how much it rains; the wind; is there water
-    float4 open;                // how wide the eye is: without snow there is less light to see by
+    float4 open;                // how wide the eye is: without snow there is less light to see by; how much of the picture has come, from the dark
 };
 struct Shine { float4 at, way; };                                               // where, which light; way, how much (reach apart)
 struct Shape { float4 a, b, c; };
@@ -45,14 +45,14 @@ vertex Full full(uint k [[vertex_id]]) { float2 p = float2((k << 1) & 2, k & 2);
 
 // ── The light on the village ──
 struct Two { float4 colour [[color(0), index(0)]]; float4 much [[color(0), index(1)]]; };
-fragment Two light(Full in [[stage_in]], constant U& u [[buffer(0)]], texture2d<float> c0 [[texture(0)]], texture2d<float> c1 [[texture(1)]], texture2d<float> c2 [[texture(2)]], texture2d<float> facing [[texture(3)]], texture2d<uint> lamps [[texture(4)]], texture2d<float> sky [[texture(5)]], array<texture2d<float>, 8> suns [[texture(6)]], texture2d<uint> more [[texture(14)]], texture2d<float> sways [[texture(15)]])
+fragment Two light(Full in [[stage_in]], constant U& u [[buffer(0)]], texture2d<float> today [[texture(0)]], texture2d<float> ids [[texture(1)]], texture2d<float> facing [[texture(2)]], texture2d<uint> lamps [[texture(3)]], texture2d<float> sky [[texture(4)]], texture2d<float> sun1 [[texture(5)]], texture2d<float> sun2 [[texture(6)]], texture2d<uint> more [[texture(7)]], texture2d<float> sways [[texture(8)]])
 {
-    uint2 o = uint2(in.at.xy); float4 a = c0.read(o), b = c1.read(o), c = c2.read(o), f = facing.read(o); float cover = a.a; float2 z = float2(o) / u.bake.z; float part = 1; if (u.north.w < 0.999) { float v = noise(z * 0.075) * 0.42 + noise(z * 0.31 + 9) * 0.26 + noise(z * 1.9 + 5) * 0.32; part = smoothstep(v - 0.05, v + 0.05, u.north.w * 1.02 - 0.01); if (part <= 0) discard_fragment(); } if (cover < 0.002) return { float4(0), float4(part) };
-    float3 colour = u.size.w < 1 ? mix(a.rgb, b.rgb, u.size.w) : mix(b.rgb, c.rgb, u.size.w - 1), n = f.xyz * 2 - 1; uint glow = uint(b.a * 255 + 0.5); float far = f.w * 3276.75;
+    uint2 o = uint2(in.at.xy); float4 a = today.read(o), f = facing.read(o); float cover = a.a; float2 z = float2(o) / u.bake.z; float part = 1; if (u.north.w < 0.999) { float v = noise(z * 0.075) * 0.42 + noise(z * 0.31 + 9) * 0.26 + noise(z * 1.9 + 5) * 0.32; part = smoothstep(v - 0.05, v + 0.05, u.north.w * 1.02 - 0.01); if (part <= 0) discard_fragment(); } if (cover < 0.002) return { float4(0), float4(part) };
+    float3 colour = a.rgb, n = f.xyz * 2 - 1; uint glow = uint(ids.read(o).r * 255 + 0.5); float far = f.w * 3276.75;
     float2 s = (float2(o) + 0.5) / u.bake.z + u.bake.xy; float3 d = ray(s), p = eye + d * (far / dot(d, ahead));
     // snow is not quite even, and there is some light in it
     float white = smoothstep(0.62, 0.80, min(colour.r, min(colour.g, colour.b))) * step(far, 2990.0) * (u.seasonal.x < 0.5 ? 1.0 : u.seasonal.x < 1.5 ? step(0.8, n.z) : 0.0), leaf = u.seasonal.x < 0.5 ? 0 : smoothstep(0.25, 0.8, sways.read(o).r); if (white > 0 && glow == 0) { float2 e = float2(0.6, 0); float2 q = p.xy * 0.55 + p.z * 0.3; float h = noise(q) + 0.5 * noise(q * 2.7), hx = noise(q + e) + 0.5 * noise((q + e) * 2.7), hy = noise(q + e.yx) + 0.5 * noise((q + e.yx) * 2.7); n = normalize(n - float3(hx - h, hy - h, 0) * 0.16 * white); }
-    float t = clamp(u.sunlight.w, 0.0, 30.98); uint k = uint(t); float seen = mix(suns[k >> 2].read(o)[k & 3], suns[(k + 1) >> 2].read(o)[(k + 1) & 3], fract(t)), facingSun = dot(n, u.sun.xyz); float direct = max(0.0, mix(facingSun, facingSun * 0.86 + 0.14, white)) * seen; if (leaf > 0) { float round_ = facingSun * 0.5 + 0.5; direct = mix(direct, (round_ * round_ * 0.85 + 0.55 * pow(max(0.0, dot(d, u.sun.xyz)), 3.0)) * mix(seen, 1.0, 0.10), leaf); }
+    float seen = mix(sun1.read(o).r, sun2.read(o).r, u.sunlight.w), facingSun = dot(n, u.sun.xyz); float direct = max(0.0, mix(facingSun, facingSun * 0.86 + 0.14, white)) * seen; if (leaf > 0) { float round_ = facingSun * 0.5 + 0.5; direct = mix(direct, (round_ * round_ * 0.85 + 0.55 * pow(max(0.0, dot(d, u.sun.xyz)), 3.0)) * mix(seen, 1.0, 0.10), leaf); }
     float open = far > 2990 ? 1 : sky.read(o).r * 1.275; float3 air = u.air.rgb * open + u.sunlight.rgb * (u.seasonal.x < 0.5 ? 0.0 : 0.085 * open); air *= mix(float3(1), float3(0.94, 1.0, 1.09), white);
     float3 sum = u.sunlight.rgb * direct + air; uint4 l = lamps.read(o); float3 lamp = 0; if (l.x) lamp += exp2((float(l.y) - 160) / 22) * on(u, l.x); if (l.z) lamp += exp2((float(l.w) - 160) / 22) * on(u, l.z); l = more.read(o); if (l.x) lamp += exp2((float(l.y) - 160) / 22) * on(u, l.x); if (l.z) lamp += exp2((float(l.w) - 160) / 22) * on(u, l.z);
     float much = lamp.x; lamp = warm * (1.28 * (1 - exp(-much * 1.5)) + 0.35 * max(0.0, much - 1.0)); sum += lamp;
@@ -89,7 +89,7 @@ float3 heaven(float2 s, constant U& u)
 struct Seen { float4 colour [[color(0)]]; float far [[color(1)]]; };
 struct Swimmer { float4 at; };                                                 // x, y, how much it moves
 float2 spot(float2 s, constant U& u) { return (s - u.bake.xy) * u.bake.z; }
-bool water(texture2d<float> glow, float2 o) { return uint(glow.read(uint2(clamp(o, 0.0, float2(glow.get_width() - 1, glow.get_height() - 1)))).a * 255 + 0.5) == 63; }
+bool water(texture2d<float> ids, float2 o) { return uint(ids.read(uint2(clamp(o, 0.0, float2(ids.get_width() - 1, ids.get_height() - 1)))).r * 255 + 0.5) == 63; }
 float wet(texture2d<float> glow, float2 o) { float2 q = o - 0.5, i = floor(q), f = q - i; return mix(mix(float(water(glow, i)), float(water(glow, i + float2(1, 0))), f.x), mix(float(water(glow, i + float2(0, 1))), float(water(glow, i + 1)), f.x), f.y); }
 // The water is never quite still: small waves with the wind, rings where it rains and round those who swim
 float3 waves(float2 p, constant U& u, constant Swimmer* swimmers)
@@ -109,14 +109,14 @@ float3 across(float3 p, float3 r, constant U& u, texture2d<float> lit, texture2d
 float2 sway(float2 s, constant U& u, texture2d<float> sways) { float much = sways.sample(smooth_, (s - u.bake.xy) * u.bake.z / float2(sways.get_width(), sways.get_height())).r; if (much < 0.004) return 0; float t = u.size.z, w = 0.30 + 0.9 * u.seasonal.z, gust = 0.45 + 0.55 * sin(t * 0.42 - s.x * 0.013 + 1.7 * sin(t * 0.13)); return float2(sin(t * 1.3 + s.x * 0.07 + s.y * 0.03) * 0.55 * gust + 0.35 * gust + sin(t * 3.7 + s.x * 0.9 + s.y * 0.7) * 0.13, sin(t * 1.9 + s.x * 0.11 - s.y * 0.05) * 0.16 * gust + sin(t * 4.3 + s.x * 0.8 - s.y) * 0.08) * much * w; }
 // Mist lies over the pond, and in low places
 float3 misty(float3 out, float3 p, constant U& u) { if (u.north.z < 0.01) return out; float2 q = (p.xy - float2(-150, -20)) / float2(1.5, 1.0); float low = exp(-max(0.0, p.z + 4) / 10) * smoothstep(300.0, 70.0, length(q)), m = low * (0.25 + 1.1 * fbm(p.xy * float2(0.011, 0.024) + float2(u.size.z * 0.025, 0))) * u.north.z; return mix(out, u.air.rgb * 1.25 + mix(u.foot.rgb, u.sunlight.rgb, 0.4) * 0.30, 1 - exp(-m * 1.45)); }
-fragment Seen village(Full in [[stage_in]], constant U& u [[buffer(0)]], constant Shine* posts [[buffer(1)]], constant Swimmer* swimmers [[buffer(5)]], texture2d<float> lit [[texture(0)]], texture2d<float> facing [[texture(1)]], texture2d<float> colour [[texture(2)]], texture2d<float> sways [[texture(3)]])
+fragment Seen village(Full in [[stage_in]], constant U& u [[buffer(0)]], constant Shine* posts [[buffer(1)]], constant Swimmer* swimmers [[buffer(5)]], texture2d<float> lit [[texture(0)]], texture2d<float> facing [[texture(1)]], texture2d<float> colour [[texture(2)]], texture2d<float> sways [[texture(3)]], texture2d<float> ids [[texture(4)]])
 {
     float2 s0 = u.view.xy + in.uv * u.view.zw, s = s0 - sway(s0, u, sways), uv = (s - u.bake.xy) * u.bake.z / float2(lit.get_width(), lit.get_height()); float4 c = crisp(lit, uv); float far = facing.read(uint2(clamp(uv, 0.0, 0.99999) * float2(facing.get_width(), facing.get_height()))).w * 3276.75; float3 out = c.rgb; if (c.a < 0.999) out += heaven(s, u) * (1 - c.a);
     float3 d = ray(s); float len = far / dot(d, ahead); float3 p = eye + d * len; float over = 0;
     // the ice: what is behind it is seen in it, less where there is snow on it
     if (u.seasonal.w < 0.5 && abs(p.z + 6) < 1.2 && far < 900) { float4 f = facing.sample(smooth_, uv); float3 a = colour.sample(smooth_, uv).rgb; float ice = smoothstep(0.985, 0.998, f.z * 2 - 1) * smoothstep(0.86, 0.66, a.r) * smoothstep(0.02, 0.10, a.b - a.r); if (ice > 0.01) { float3 n = normalize(float3((fbm(p.xy * 0.22) - 0.5) * 0.020, (fbm(p.xy * 0.22 + 40) - 0.5) * 0.030, 1)); out = mix(out, across(p, reflect(d, n), u, lit, facing), ice * (0.16 + 0.55 * pow(1 - max(0.0, -d.z), 5.0))); } }
     if (u.seasonal.w > 0.5 && far < 1000 && p.z < -3) {
-        float much = wet(colour, spot(s, u)); if (much > 0.01) {
+        float much = wet(ids, spot(s, u)); if (much > 0.01) {
             float3 n = waves(p.xy, u, swimmers), r = reflect(d, n); r.z = abs(r.z); float clear = pow(1 - max(0.0, dot(-d, n)), 3.0), shore = sqrt(pow((p.x + 165) / 158, 2.0) + pow((p.y + 48) / (72 + 14 * sin(p.x * 0.02)), 2.0)), deep = p.x > -14 && shore > 1.06 ? 0.45 : clamp((1.03 - shore) * 3.2, 0.0, 1.0);
             float3 bottom = out * mix(float3(0.85, 0.88, 0.80), float3(0.10, 0.17, 0.13), deep) + (u.air.rgb * float3(0.05, 0.10, 0.09) + u.sunlight.rgb * float3(0.012, 0.030, 0.022)) * deep, mirror = across(p, r, u, lit, facing); float glint = pow(max(0.0, dot(r, u.sun.xyz)), 700.0) * 26 + pow(max(0.0, dot(r, u.sun.xyz)), 60.0) * 0.35; over = 0.20 + 0.72 * clear; out = mix(out, mix(bottom, mirror, over) + u.sunlight.rgb * glint, much); } }
     // the light each lamp leaves in the air before what one sees
@@ -144,11 +144,11 @@ float shape(float3 p, constant Shape& s)
 }
 float all(float3 p, constant Shape* s, uint n) { float d = 1e5; for (uint k = 0; k < n; k++) { float e = shape(p, s[k]), h = max(0.35 - abs(d - e), 0.0) / 0.35; d = min(d, e) - h * h * 0.35 * 0.25; } return d; }
 struct Quad { float4 at [[position]]; float2 s; uint who [[flat]]; float sunny [[flat]]; };
-vertex Quad person(uint k [[vertex_id]], uint who [[instance_id]], constant U& u [[buffer(0)]], constant Body* bodies [[buffer(1)]], texture2d<float> facing [[texture(0)]], array<texture2d<float>, 8> suns [[texture(1)]])
+vertex Quad person(uint k [[vertex_id]], uint who [[instance_id]], constant U& u [[buffer(0)]], constant Body* bodies [[buffer(1)]], texture2d<float> facing [[texture(0)]], texture2d<float> sun1 [[texture(1)]], texture2d<float> sun2 [[texture(2)]])
 {
     constant Body& b = bodies[who]; float3 q = see(b.at.xyz + float3(0, 0, b.turn.z)); float r = b.turn.y * 640 / q.z * 1.06; float2 c = float2(k & 1, k >> 1) * 2 - 1, s = q.xy + c * r; float2 n = (s - u.view.xy) / u.view.zw;
     // does the sun reach the ground where they stand?
-    float3 f = see(b.at.xyz); float2 o = (f.xy - u.bake.xy) * u.bake.z; float t = clamp(u.sunlight.w, 0.0, 30.98); uint j = uint(t); float sum = 0, much = 0.001; for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) { uint2 i = uint2(clamp(o + float2(x, y) * u.bake.z * 0.9, 0.0, float2(facing.get_width() - 1, facing.get_height() - 1))); if (abs(facing.read(i).w * 3276.75 - f.z) > 25) continue; sum += mix(suns[j >> 2].read(i)[j & 3], suns[(j + 1) >> 2].read(i)[(j + 1) & 3], fract(t)); much++; }
+    float3 f = see(b.at.xyz); float2 o = (f.xy - u.bake.xy) * u.bake.z; float sum = 0, much = 0.001; for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) { uint2 i = uint2(clamp(o + float2(x, y) * u.bake.z * 0.9, 0.0, float2(facing.get_width() - 1, facing.get_height() - 1))); if (abs(facing.read(i).w * 3276.75 - f.z) > 25) continue; sum += mix(sun1.read(i).r, sun2.read(i).r, u.sunlight.w); much++; }
     return { float4(n * float2(2, -2) + float2(-1, 1), 0, 1), s, who, sum / much };
 }
 // What a ray sees of somebody: how far along it, how much they cover, and their colour in the light where that is
@@ -175,9 +175,9 @@ vertex Quad mirrored(uint k [[vertex_id]], uint who [[instance_id]], constant U&
 {
     constant Body& b = bodies[who]; float3 q = see(float3(b.at.xy, -12 - b.at.z - b.turn.z)); float r = b.turn.y * 640 / q.z * 1.12; float2 c = float2(k & 1, k >> 1) * 2 - 1, s = q.xy + c * r, n = (s - u.view.xy) / u.view.zw; return { float4(n * float2(2, -2) + float2(-1, 1), 0, 1), s, who, 0.8 };
 }
-fragment float4 mirror(Quad in [[stage_in]], constant U& u [[buffer(0)]], constant Body* bodies [[buffer(1)]], constant Shape* shapes [[buffer(2)]], constant Shine* shines [[buffer(3)]], constant uint& many [[buffer(4)]], constant Swimmer* swimmers [[buffer(5)]], texture2d<float> facing [[texture(0)]], texture2d<float> colour [[texture(1)]])
+fragment float4 mirror(Quad in [[stage_in]], constant U& u [[buffer(0)]], constant Body* bodies [[buffer(1)]], constant Shape* shapes [[buffer(2)]], constant Shine* shines [[buffer(3)]], constant uint& many [[buffer(4)]], constant Swimmer* swimmers [[buffer(5)]], texture2d<float> facing [[texture(0)]], texture2d<float> ids [[texture(1)]])
 {
-    float much = wet(colour, spot(in.s, u)); if (much < 0.05) discard_fragment(); float3 d = ray(in.s); float t = (-6 - eye.z) / d.z; float3 p = eye + d * t, n = waves(p.xy, u, swimmers), r = reflect(d, n); r.z = max(0.01, r.z); Met m = meet(p, r, bodies[in.who], shapes, u.view.w / u.size.y / 640 * 1.5, in.sunny, u, shines, many); if (m.cover < 0.02) discard_fragment(); float a = m.cover * much * (0.20 + 0.72 * pow(1 - max(0.0, dot(-d, n)), 3.0)); return float4(m.colour * a, a);
+    float much = wet(ids, spot(in.s, u)); if (much < 0.05) discard_fragment(); float3 d = ray(in.s); float t = (-6 - eye.z) / d.z; float3 p = eye + d * t, n = waves(p.xy, u, swimmers), r = reflect(d, n); r.z = max(0.01, r.z); Met m = meet(p, r, bodies[in.who], shapes, u.view.w / u.size.y / 640 * 1.5, in.sunny, u, shines, many); if (m.cover < 0.02) discard_fragment(); float a = m.cover * much * (0.20 + 0.72 * pow(1 - max(0.0, dot(-d, n)), 3.0)); return float4(m.colour * a, a);
 }
 // Their shadows: on the ground round their feet, and away from what lights them most
 float shade(float3 p, float3 l, float high, float wide, float spread, bool car)
@@ -249,7 +249,7 @@ fragment float4 finish(Full in [[stage_in]], constant U& u [[buffer(0)]], textur
     if (blur > 0.6) { blur = min(blur, u.size.y * 0.012); float3 sum = c; float n = 1; float turn = hash(in.at.xy) * 0.6; for (int k = 1; k < 34; k++) { float r = sqrt(k / 34.0) * blur, a = k * 2.39996 + turn; float2 q = uv + float2(cos(a), sin(a)) * r * one; float e = far.sample(smooth_, q).r, its = clamp(abs(1 - u.focus.x / e) - 0.10, 0.0, 1.0) * most * 2.2; float w = e < d - 20 ? smoothstep(r - 1.5, r + 1.5, its) : 1; sum += min(hdr.sample(smooth_, q).rgb, 12.0) * w; n += w; } c = sum / n; }
     // what is bright shines over its edges
     float3 glow = 0; const float w[7] = { 0, 0.30, 0.26, 0.20, 0.15, 0.11, 0.08 }; for (int k = 1; k < 7; k++) glow += soft4(hdr, uv, float(k)) * w[k]; c = mix(c, glow, 0.055 * u.focus.z) + max(glow - 0.85, 0.0) * 0.16 * u.focus.z;
-    float2 q = uv - 0.5; c *= 1 - dot(q, q) * 0.42; c = 1 - exp(-c * 1.55 * u.open.x); float y = dot(c, float3(0.3, 0.59, 0.11)); c = mix(float3(y), c, u.seasonal.w > 0.5 ? 0.95 : 1.06); c += (hash(in.at.xy + fract(u.size.z) * 91) - 0.5) / 150; return float4(c, 1);
+    float2 q = uv - 0.5; c *= 1 - dot(q, q) * 0.42; c = 1 - exp(-c * 1.55 * u.open.x * u.open.y); float y = dot(c, float3(0.3, 0.59, 0.11)); c = mix(float3(y), c, u.seasonal.w > 0.5 ? 0.95 : 1.06); c += (hash(in.at.xy + fract(u.size.z) * 91) - 0.5) / 150; return float4(c, 1);
 }
 fragment float4 copy(Full in [[stage_in]], texture2d<float> t [[texture(0)]]) { return t.sample(smooth_, in.uv); }
 

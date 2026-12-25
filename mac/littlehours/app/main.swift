@@ -1,5 +1,5 @@
-// Little Hours for the Mac: the village of Nova 68's Little Hours, lit by the graphics card. A window to begin with; what is
-// in it is written so that a screen saver can show it, too.
+// Little Hours for the Mac: the village of Nova 68's Little Hours, lit by the graphics card, in a window. The screen saver
+// (saver/Saver.swift) shows the same.
 //
 //   F lets time fly, the arrows left and right as long as they are held, up and down let the days go; 1 to 9 are hours of the
 //   day, S is the next season, Space is now, C the camera, W the weather, N the northern lights, Ctrl-Cmd-F the whole screen. The mouse points at somebody, or at a house; when it has been still for a while the
@@ -9,10 +9,11 @@
 import AppKit
 import MetalKit
 
-let arguments = CommandLine.arguments; func option(_ name: String) -> String? { arguments.firstIndex(of: "--" + name).flatMap { $0 + 1 < arguments.count ? arguments[$0 + 1] : nil } }
+let arguments = CommandLine.arguments; if arguments.count == 4 && arguments[1] == "--pack" { try Pack.make(URL(fileURLWithPath: arguments[2]), URL(fileURLWithPath: arguments[3])); exit(0) }
+ func option(_ name: String) -> String? { arguments.firstIndex(of: "--" + name).flatMap { $0 + 1 < arguments.count ? arguments[$0 + 1] : nil } }
 let resources = Bundle.main.resourceURL!.appendingPathComponent("village"), device = MTLCreateSystemDefaultDevice()!
 func day(_ s: String) -> Date { let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); for p in ["yyyy-MM-dd HH.mm.ss", "yyyy-MM-dd HH.mm"] { f.dateFormat = p; if let d = f.date(from: s) { return d } }; return Date() }
-var begins = Almanac(); begins.set(option("at").map(day) ?? Date()); let scenes = try Scenes(device, option("scenes").map { URL(fileURLWithPath: $0) } ?? resources, begins.stages), life = Life(scenes, texts: resources), renderer = try Renderer(device, scenes, life, shaders: try String(contentsOf: resources.appendingPathComponent("shaders.metal"), encoding: .utf8)), director = Director(life, renderer); life.turn(begins.season); renderer.now.latitude = life.latitude
+var begins = Almanac(); begins.set(option("at").map(day) ?? Date()); let scenes = try Scenes(device, option("scenes").map { URL(fileURLWithPath: $0) } ?? resources, begins), life = Life(scenes, texts: resources), renderer = try Renderer(device, scenes, life, shaders: try String(contentsOf: resources.appendingPathComponent("shaders.metal"), encoding: .utf8)), director = Director(life, renderer); life.turn(begins.season); renderer.now.latitude = life.latitude
 
 renderer.now = { var n = begins; n.latitude = life.latitude; return n }(); renderer.patient = option("shot") != nil || option("film") != nil; if let s = option("snow").flatMap(Double.init) { renderer.now.wanted = (min(1, s + 0.4) * (s > 0 ? 1 : 0), s) }
 
