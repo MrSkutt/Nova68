@@ -9,7 +9,8 @@ public class UpdraftTests
 {
     [Theory]
     [InlineData(0, 0)]                                          // the mountain, from its start …
-    [InlineData(4, 1)]                                          // … and the deep ice: where the operator's menu says
+    [InlineData(4, 1)]                                          // … the deep ice, and the circuits:
+    [InlineData(7, 2)]                                          // where the operator's menu says
     public void A_level_is_flown_to_its_boss_every_frame_in_time_and_the_next_one_follows(byte start, int level)
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
@@ -44,7 +45,7 @@ public class UpdraftTests
                 if (on) m.Input.KeyDown(0x4F + arrow); else m.Input.KeyUp(0x4F + arrow);
             }
             int was = Word("at"), late = 0, frames = 0, turned = 0;
-            var last = symbols[level == 0 ? "PATH_LEN" : "PATH2_LEN"] - 1;
+            var last = symbols[level switch { 0 => "PATH_LEN", 1 => "PATH2_LEN", _ => "PATH3_LEN" }] - 1;
             for (; Word("level") == level && frames < 60 * 150; frames++)
             {
                 // Behind the screen's middle, swaying from side to side, whichever way is forwards
@@ -58,7 +59,7 @@ public class UpdraftTests
                 if (Math.Abs(Math.Sin(way)) > 0.9) turned++;    // (up, or down: the arrows are the screen's all the same)
                 was = at;
             }
-            Assert.Equal(1 - level, Word("level"));             // the boss gone: the other level
+            Assert.Equal((level + 1) % 3, Word("level"));       // the boss gone: the next level
             Assert.Equal(0, late);
             Assert.True(turned > 300, $"{turned}");
             Assert.True(m.Bus.Read32(0x100000 + (uint)symbols["score"]) > 5000);

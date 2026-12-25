@@ -4,7 +4,8 @@
 Level 1 is a tunnel, a bend and a shaft. Level 2 is laid out from the pieces in ICE_PATH, and
 may go any way and across itself. The rock is drawn round the path pixel by pixel and cut
 into 16 x 16 tiles, equal ones kept once. A pixel of rock is a pixel that stops you, so the
-picture is the collision map as well. Level 2's files end in 2.
+picture is the collision map as well. Level 2's files end in 2. Level 3, the circuits, is not
+rock but square: corridors cut in a circuit board, with chips in the way, see BOARD_PATH.
 
     python3 tools/assets/examples/asm/updraft/make_assets.py
 """
@@ -351,6 +352,136 @@ write_foes('enemies2.bin')
 n_foes2 = len(foes)
 end_x, end_y, _ = spots[-1]
 
+# --- Level 3, the circuits: a board, corridors with square corners, chips in the way -------
+# Up, right, down, right, up, aslant, left, down, and right across the corridor you flew up.
+BOARD_PATH = [('go', 384), ('right', 90, 110), ('go', 140), ('right', 90, 110), ('go', 120), ('left', 90, 110), ('go', 200),
+              ('left', 90, 110), ('go', 540), ('left', 45, 150), ('go', 200), ('left', 45, 150), ('go', 60), ('left', 90, 110),
+              ('go', 181), ('left', 90, 110), ('go', 741)]
+WALL = 88                               # from the path to the wall
+CAVE3, BACK3 = 112, 108                 # the boss's: to its walls, and from the path's end to the one ahead
+def lay3(x, y, a):
+    out, s = [], 0
+    for kind, n, *r in BOARD_PATH:
+        side = {'go': 0, 'left': -1, 'right': 1}[kind]
+        long = math.radians(n) * r[0] if side else n
+        out.append((s, long, x, y, a, r[0] if side else 0, side))
+        s += long
+        x, y, a = spot(out[-1], long)
+    return out, s
+def spot(piece, q):
+    _, _, x, y, a, r, side = piece
+    if not side: return x + q * math.cos(a), y + q * math.sin(a), a
+    b = a + side * q / r
+    return x + side * r * (math.sin(b) - math.sin(a)), y - side * r * (math.cos(b) - math.cos(a)), b
+def spots3(pieces, length):
+    return [spot(p, s - p[0]) for s in range(length) for p in [next(p for p in reversed(pieces) if s >= p[0])]]
+pieces, length3 = lay3(0, 0, -math.pi / 2)
+length3 = int(length3)
+spots = spots3(pieces, length3)
+left, top = min(p[0] for p in spots) - SW // 2 - 24, min(p[1] for p in spots) - SH // 2 - 24
+pieces, _ = lay3(-round(left), -round(top), -math.pi / 2)
+spots = spots3(pieces, length3)
+MAP3 = int(max(max(p[0] for p in spots) + SW // 2, max(p[1] for p in spots) + SH // 2) + 24) // 16 + 1
+SIZE = MAP3 * 16
+rows = [struct.pack('>4H', round(x), round(y), round(a / math.tau * 65536) & 65535, 0) for x, y, a in spots]
+(OUT / 'path3.bin').write_bytes(b''.join(rows))
+end3_x, end3_y, _ = spots[-1]
+at_cross = int(pieces[-1][0])
+
+# The board, over and over every 128 pixels. A trace's colour is one of eight in turn along
+# it: the game sends them round (see pulses there), and lights run through the copper.
+board = [2 + ((x * 7 + y * 13) % 11 == 0) for y in range(128) for x in range(128)]
+def dot(x, y, c, wide=2):
+    for j in range(wide):
+        for i in range(wide): board[((y + j) & 127) * 128 + ((x + i) & 127)] = c
+jog = lambda x, a, b, n: max(0, min(n, x - a)) - max(0, min(n, x - b))
+for x in range(128):
+    for i in range(3): dot(x, 14 + i * 6 + jog(x, 34 + i * 3, 86 - i * 3, 18), 5 + x // 4 % 8)
+    for i in range(2): dot(x, 98 + i * 6 - jog(x, 70, 104, 14), 5 + (-x // 4) % 8)
+for x0, y0, y1 in ((12, 42, 80), (24, 48, 72), (100, 44, 70), (112, 40, 62)):
+    for y in range(y0, y1): dot(x0, y, 5 + y // 4 % 8)
+    for y in (y0, y1):
+        for j in range(-4, 5):
+            for i in range(-4, 5):
+                if i * i + j * j < 19: dot(x0 + i, y + j, 14 if i * i + j * j < 4 else 13, 1)
+for x0, y0 in ((44, 58), (62, 58), (44, 70), (78, 66), (62, 70)):       # small parts
+    for j in range(7):
+        for i in range(13): dot(x0 + i, y0 + j, 22 if i in (0, 12) else 21 if i in (1, 11) else 19 if j == 0 else 17 if j == 6 else 18, 1)
+
+# chips: how far along, the side (0: in the middle of the corridor), its length, how far in
+CHIPS = [(150, 1, 60, 42), (265, -1, 76, 46), (610, -1, 60, 38), (850, 1, 64, 36), (1140, 0, 60, 32), (1350, 1, 90, 46),
+         (1660, 0, 84, 30), (1790, 1, 60, 48), (2060, 0, 64, 32), (2560, 1, 90, 40),
+         (2860, -1, 70, 46), (2965, 1, 70, 46), (3330, 0, 90, 34), (3480, 1, 80, 50)]
+def chip(u, v, long, high):             # u along it, v from its wall, or from its other side
+    if u < 1.5 or u >= long - 1.5: return 14
+    for q in (v, high - v):
+        if q < 5: return (22 if q < 2 else 21) if 2 <= u % 8 < 6 else 14
+        if q < 6.5: return 20
+    if u < 4 or u > long - 4: return 19
+    if math.hypot(u - 10, v - high / 2) < 3: return 24
+    if 18 < u < long - 10 and abs(v - high / 2) < 5 and int(v - high / 2 + 5) % 4 < 2 and int(u * .37 + int(v) // 4 * 3.1) % 3: return 23
+    return 18 if (int(u) + int(v)) % 2 else 17
+depth, chips = [99.0] * (SIZE * SIZE), {}
+for i, (s0, long, x0, y0, a, r, side) in enumerate(pieces):
+    if side: continue                   # square corners: only the straights are cut, as far as they meet
+    ext = [300, BACK3]
+    for k, n in ((0, i - 1), (1, i + 1)):
+        if 0 <= n < len(pieces): ext[k] = (pieces[n][5] + WALL) * math.tan(pieces[n][1] / pieces[n][5] / 2)
+    ca, sa = math.cos(a), math.sin(a)
+    last = i == len(pieces) - 1
+    ends = [(x0 + q * ca, y0 + q * sa) for q in (-ext[0], long + ext[1])]
+    for y in range(max(0, int(min(e[1] for e in ends)) - 230), min(SIZE, int(max(e[1] for e in ends)) + 230)):
+        for x in range(max(0, int(min(e[0] for e in ends)) - 230), min(SIZE, int(max(e[0] for e in ends)) + 230)):
+            s, d = (x - x0) * ca + (y - y0) * sa, (y - y0) * ca - (x - x0) * sa
+            deep = max(abs(d) - WALL, -s - ext[0], s - long - ext[1])
+            if last: deep = min(deep, max(abs(d) - CAVE3, long - 130 - s, s - long - ext[1]))
+            q = y * SIZE + x
+            if deep < depth[q]: depth[q] = deep
+            if deep >= 0: continue
+            for at, sd, l, h in CHIPS:
+                u, v = s0 + s - at + l / 2, d + h / 2 if not sd else WALL - d * sd
+                if 0 <= u < l and 0 <= v < h: chips[q] = chip(u, v, l, h)
+img = bytearray(SIZE * SIZE)
+for q in range(SIZE * SIZE):
+    deep = depth[q]
+    if deep < 0: img[q] = chips.get(q, 0)
+    elif deep < 1.5: img[q] = 16
+    elif deep < 3: img[q] = 15
+    elif deep < 5: img[q] = 14
+    else:
+        c = board[(q // SIZE & 127) * 128 + (q % SIZE & 127)]
+        img[q] = c + 1 if c < 4 and deep < 12 else c if c > 4 or deep < 40 else c - 1
+tiles, cells, n_board = cut(img, SIZE)
+(OUT / 'tiles3.bin').write_bytes(tiles); (OUT / 'map3.bin').write_bytes(cells)
+def deep_board(x, y):                   # far behind: other boards, their lights going by
+    if y in (24, 25) or (y in (88, 89) and x < 64): return 40 + x // 4 % 8
+    if x in (40, 41) and 26 <= y < 88: return 40 + (y - 26 + 40) // 4 % 8
+    if (x % 32 == 0 or y % 32 == 0): return 34
+    if (x % 32 in (1, 31) and y % 32 in (1, 31)): return 35
+    if 70 <= x < 116 and 44 <= y < 78: return 35 if x in (70, 115) or y in (44, 77) else 33
+    return 33 if (x + y) % 16 == 0 else 32
+tiles, cells, _ = cut(bytes(deep_board(i % 128, i // 128) for i in range(128 * 128)), 128)
+(OUT / 'far_tiles3.bin').write_bytes(tiles); (OUT / 'far_map3.bin').write_bytes(cells)
+
+foes = []
+wave(50, 6, 0, 45); cannon(330, 1); wave(150, 5, -30, 25, 2, RAPID); hunter(240, 30)               # up
+wave(300, 6, 20, 30); hunter(400, -30); cannon(610, -1)                          # right
+wave(480, 6, 0, 50, -1, SHIELD); hunter(560, -40); hunter(585, 40); cannon(830, -1)                  # down
+chaser(700, -55); chaser(715, 55); wave(740, 7, 0, 45, 4); cannon(1110, 1); cannon(1180, -1)       # right
+hunter(880, 0); hunter(910, 40); wave(960, 6, -30, 25, 2, WIDE); wave(1060, 6, 30, 25, 3)
+cannon(1400, -1); cannon(1800, 1); chaser(1200, -55); chaser(1215, 55)       # up
+wave(1230, 8, 0, 55, 4); hunter(1390, 40); wave(1450, 6, 45, 20, -1, SHIELD)
+wave(1590, 6, -45, 20); hunter(1660, 0); hunter(1690, -40)
+wave(1740, 6, 0, 45); cannon(2130, 1); hunter(1880, 40)                        # aslant
+wave(1960, 7, 20, 40, 3, RAPID); hunter(2080, 0); hunter(2110, -40); cannon(2520, -1)               # left and down
+wave(2200, 7, 0, 50, 4); chaser(2330, -55); chaser(2350, 55); hunter(2440, 30)
+wave(2480, 6, -20, 40, 2, SHIELD); cannon(2800, 1); cannon(2905, -1); cannon(3020, -1)              # and across
+wave(2620, 6, 25, 30, 3); hunter(2720, -40); hunter(2740, 40); wave(2820, 7, 0, 55, 3, WIDE)
+chaser(2960, -55); chaser(2975, 55); hunter(3040, 0); cannon(3400, -1); cannon(3530, -1); cannon(3530, 1)
+wave(3100, 7, 0, 55, 3, SHIELD); hunter(3230, -30); hunter(3255, 30); wave(3290, 7, 0, 50, 3)
+write_foes('enemies3.bin')
+n_foes3 = len(foes)
+
 # --- The boss: half its hull (the chip mirrors it for the other), its guns and its core ---
 HULL = [(64, 2), (42, 2), (31, 10), (13, 12), (2, 23), (4, 40), (15, 50), (28, 44), (39, 52), (64, 54)]
 # level 2's: claws round its guns
@@ -415,6 +546,47 @@ def bubble(px, py):                      # round the ship: thin, and only every 
     if r > 21.5: return 62 if x + y < 0 else 61
     return 60 if (px + py) % 2 else 0
 sprites.append(('BUBBLE', 46, 46, bytes(bubble(x, y) for y in range(46) for x in range(46))))
+
+# Level 3's: packets, darts and diodes, and a processor for a boss
+def packet(d):
+    def f(x, y):
+        m, n = max(abs(x), abs(y)), abs(x) + abs(y)
+        if n > 1.5: return 0
+        if n > 1.32 or m > .88: return d['d']
+        if m < .42: return d['o'] if m < .15 else d['r'] if m < .3 else d['d']
+        return d['w'] if y < -.6 else d['l'] if y < .1 else d['m']
+    return f
+VIOLET = {'d': 64, 'm': 65, 'l': 66, 'w': 67, 'r': 68, 'o': 69}
+shape('PACKET', 15, 15, packet(VIOLET))
+shape('PACKETG', 15, 15, packet({'d': 56, 'm': 57, 'l': 58, 'w': 59, 'r': 64, 'o': 67}))
+def dart(x, y):
+    edge = (1 - x) / 2 - abs(y)
+    if edge < 0 or x < -.45 and abs(y) < (-.45 - x) * 1.3: return 0
+    if edge < .12 or x < -.45 and abs(y) < (-.45 - x) * 1.3 + .14: return 64
+    if abs(y) < .16: return 69 if x > .1 else 68
+    return 67 if edge < .26 else 66 if y < 0 else 65
+shape('DART', 24, 15, dart)
+def diode(x, y):
+    if x < -.55: return 0 if abs(y) > .95 else 22 if abs(y) > .7 or x < -.8 else 21
+    if abs(y) < .62 and x < .35: return 64 if abs(y) > .48 or x > .22 else 67 if -.1 < x < .08 else 66 if y < 0 else 65
+    if abs(y) < .24: return 68 if x > .7 else 64 if abs(y) > .14 else 67
+    return 0
+shape('DIODE', 16, 15, diode)
+def processor(px, py):
+    if px < 8 or py < 7 or py >= 49:            # its legs
+        along = py if px < 8 else px
+        if px < 8 and (py < 8 or py >= 48) or along % 8 >= 5: return 0
+        return 88 if along % 8 in (0, 4) else 95 if min(px, py, 55 - py) < 3 else 94
+    if px == 8 or py in (7, 48): return 88
+    if px == 9 or py == 8: return 92
+    if py in (46, 47): return 89
+    if 22 <= px and 13 <= py < 43:              # the lid
+        if px == 22 or py == 13: return 93
+        if py == 42: return 89
+        return 92 if (px + py) % 24 < 3 else 91
+    if 12 <= px < 19 and py % 6 < 2: return 68 if py % 12 < 6 else 94         # lights
+    return 90
+sprites.append(('HULL3', 64, 56, bytes(processor(x, y) for y in range(56) for x in range(64))))
 
 blob, equs = b'', []
 for name, w, h, data in sprites:
@@ -504,10 +676,21 @@ pal[15], pal[16] = 0xFF88C8E8, 0xFFFFFFFF
 ramp(32, 10, [0x07050F, 0x160E30, 0x32205A])
 ramp(88, 8, [0x14080C, 0x54242C, 0xA85848, 0xF8D8B0])                # and a boss of rust
 (OUT / 'palette2.bin').write_bytes(struct.pack('>256I', *pal))
+# level 3: a green board and gold, the traces' lights at 5 and 40, violet enemies
+for i, c in enumerate([0x020E0C, 0x05201A, 0x083026, 0x0C4838, 0x0C5A40, 0x0C5A40, 0x0C5A40, 0x0C5A40, 0x149060, 0x40F090, 0xE8FFE0, 0x149060,
+                       0xD0B050, 0x010605, 0xA06018, 0xFFD868, 0x0A0A10, 0x16161E, 0x34343F, 0x50505E, 0x8890A0, 0xE8F0F8, 0xB8B8C4, 0xFF3828]): pal[1 + i] = 0xFF000000 | c
+for i, c in enumerate([0x05030E, 0x0B0820, 0x181038, 0x30206C]): pal[32 + i] = 0xFF000000 | c
+for i, c in enumerate([0x241858, 0x241858, 0x241858, 0x241858, 0x382070, 0x8030A0, 0xD850C0, 0x482478]): pal[40 + i] = 0xFF000000 | c
+for i, c in enumerate([0x180C38, 0x5830B8, 0x9C78F8, 0xF0E8FF, 0x58F038, 0xF0FFC0]): pal[64 + i] = 0xFF000000 | c
+for i, c in enumerate([0x08080C, 0x1C1C28, 0x2A2A38, 0x68707F, 0xA0A8B8, 0xE8F0F8, 0xC88820, 0xFFE070]): pal[88 + i] = 0xFF000000 | c
+(OUT / 'palette3.bin').write_bytes(struct.pack('>256I', *pal))
 (OUT / 'sine.bin').write_bytes(struct.pack('>1024h', *(round(16384 * math.sin(i / 1024 * math.tau)) for i in range(1024))))
 (OUT / 'assets.i').write_text('; Made by make_assets.py\n' + ''.join(f'{n:<15} equ     {v}\n' for n, v in
     [('PATH_LEN', length), ('AT_BEND', RIGHT - 120), ('AT_SHAFT', int(RIGHT + BEND)), ('AT_BOSS', length - 100), ('MAP_SIZE', MAP), ('FAR_SIZE', 8), ('COMES', COMES), ('CAVE_X', XV), ('LOGO_W', LOGO_W), ('LOGO_H', LOGO_H),
      ('PATH2_LEN', length2), ('MAP2_SIZE', MAP2), ('AT_LOOP', at_loop - 120), ('AT_BOSS2', length2 - 100),
-     ('ICE_X', round(end_x)), ('ICE_Y', round(end_y) + ROOF_AHEAD)] + equs))
+     ('ICE_X', round(end_x)), ('ICE_Y', round(end_y) + ROOF_AHEAD),
+     ('PATH3_LEN', length3), ('MAP3_SIZE', MAP3), ('AT_CROSS', at_cross - 60), ('AT_BOSS3', length3 - 100),
+     ('CHIP_X', round(end3_x) + BACK3 + ROOF), ('CHIP_Y', round(end3_y))] + equs))
 print(f'{length} frames of path, {n_near} rock tiles')
 print(f'level 2: {length2} frames, the loop at {at_loop}, {MAP2} tiles across, {n_ice} ice tiles, {n_foes2} enemies')
+print(f'level 3: {length3} frames, the crossing after {at_cross}, {MAP3} tiles across, {n_board} board tiles, {n_foes3} enemies')

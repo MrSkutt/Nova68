@@ -10,6 +10,8 @@ rows, is 32.9 seconds, and the level 32.8. The game starts it again with the lev
 ice.amostrk and ice.n68s are level 2's: 130 a minute, so a pattern is 443 frames. The path turns
 down at 440, just as the drums come, and round in its circle at 1772, when the chords go round
 as well, a fifth down each bar. Seven patterns are 3101 frames, as long as the level.
+circuits.amostrk and circuits.n68s are level 3's: 150 a minute, so a pattern is 384 frames, and
+the corridor turns for the first time at 384. Ten patterns are as long as the level.
 boss.amostrk and boss.n68s are the bosses', which goes round until one of you is gone, title.amostrk and title.n68s the title's.
 """
 import json, subprocess
@@ -133,4 +135,38 @@ ice = dict(song, Title="Updraft: the Deep Ice", Tempo=130, Order=[0, 1, 2, 3, 4,
     pattern([BB, GM, A, A], arp=True, stabs=True, lead=ROUND2, crash=True, fill=True),
     pattern([DM, BB, C, DM], arp=True, stabs=True, lead=FALL, crash=True, fill=True)])      # down across
 (OUT / 'ice.amostrk').write_text(json.dumps(ice, indent=1))
-for name in ('updraft', 'boss', 'title', 'ice'): subprocess.run(['dotnet', 'run', '--project', str(ROOT / 'src/Nova68.Convert'), '--', str(OUT / f'{name}.amostrk'), str(OUT / f'{name}.n68s')], check=True)
+# --- Level 3's: F sharp minor, all machine: a kick on every beat and a square wave that never rests ---
+FS, D, E, CS, HM, AA = (42, MINOR), (38, MAJOR), (40, MAJOR), (37, MAJOR), (35, MINOR), (45, MAJOR)
+chips = [dict(i) for i in instruments]
+chips[ARP - 1] = {"Name": "Clockwork", "Wave": "Square", "Volume": 0.042, "Attack": 0, "Decay": 90, "Sustain": 15, "Release": 40, "Pan": 30,
+                  "EchoMix": 26, "EchoSyncRows": 3, "EchoFeedback": 40}
+chips[LEAD - 1] = {"Name": "Bleep", "Wave": "Pulse", "Volume": 0.075, "Attack": 1, "Decay": 320, "Sustain": 45, "Release": 120, "PulseWidth": 25,
+                   "PwmDepth": 12, "PwmRate": 3, "Osc2Wave": "Square", "Osc2Semitones": 12, "Osc2Mix": 25, "Pan": -10,
+                   "EchoMix": 30, "EchoSyncRows": 3, "EchoFeedback": 42}
+chips[BASS - 1] = dict(instruments[BASS - 1], Name="Pulse Bass", Wave="Pulse", PulseWidth=35, Resonance=60)
+def machine(chords, lead=(), bits=True, beat=True, **more):
+    rows = [r.split('|') for r in pattern(chords, lead=lead, drive=beat, snare=beat, **more)]
+    for r in range(ROWS):
+        root, chord = chords[r // 16]
+        third = 3 if chord == MINOR else 4
+        rows[r][3] = cell(root + (12 if r % 4 == 2 else 0), BASS, 0x40 if r % 4 == 2 else 0x30) if r % 2 == 0 or r % 16 == 15 else EMPTY
+        if bits: rows[r][5] = cell(root + 24 + (0, 7, 12, 7 + third + 5, 12, 7, third, 19)[(r * 3 + r // 8) % 8], ARP, 0x40 if r % 4 == 0 else 0x26)
+    return ['|'.join(r) for r in rows]
+SPARK = [(0, 78), (3, 81), (6, 85), (10, 83), (12, 81), (16, 78), (19, 81), (22, 86), (28, 85), (32, 83), (35, 80), (38, 76), (44, 80), (48, 81), (51, 80), (54, 78), (60, None)]
+RELAY = [(0, 85), (6, 86), (8, 85), (12, 81), (16, 78), (24, 81), (28, 83), (32, 85), (38, 88), (40, 85), (44, 81), (48, 80), (52, 83), (56, 80), (60, 77)]
+LOGIC = [(0, 66), (2, 66), (6, 69), (8, 73), (14, 71), (16, 69), (18, 69), (22, 66), (24, 62), (32, 64), (34, 64), (38, 68), (40, 71), (46, 73), (48, 71), (56, 68), (62, None)]
+OVER = [(0, 90), (8, 88), (12, 85), (16, 86), (24, 85), (28, 81), (32, 88), (40, 86), (44, 83), (48, 85), (56, 80), (60, 77)]
+LOOP, TURN, DARK = [FS, FS, D, E], [D, E, FS, CS], [FS, HM, D, CS]
+circuits = dict(song, Title="Updraft: the Circuits", Tempo=150, Order=list(range(10)), Instruments=chips, Patterns=[
+    machine(LOOP, beat=False, riser=True, fill=True),                           # up
+    machine(LOOP, stabs=True, lead=SPARK, crash=True),                          # right, down
+    machine(TURN, stabs=True, lead=RELAY),
+    machine(DARK, stabs=True, lead=LOGIC, crash=True, fill=True),               # right
+    machine(LOOP, stabs=True, lead=OVER, crash=True),                           # up, the long one
+    machine(TURN, stabs=True, lead=RELAY, fill=True),
+    machine([FS, D, HM, CS], pad=True, beat=False, lead=LOGIC),                 # aslant and round: a breath
+    machine(DARK, stabs=True, riser=True, fill=True),
+    machine(LOOP, stabs=True, lead=SPARK, crash=True),                          # across
+    machine(TURN, stabs=True, lead=OVER, crash=True, fill=True)])
+(OUT / 'circuits.amostrk').write_text(json.dumps(circuits, indent=1))
+for name in ('updraft', 'boss', 'title', 'ice', 'circuits'): subprocess.run(['dotnet', 'run', '--project', str(ROOT / 'src/Nova68.Convert'), '--', str(OUT / f'{name}.amostrk'), str(OUT / f'{name}.n68s')], check=True)
