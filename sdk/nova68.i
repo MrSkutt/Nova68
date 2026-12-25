@@ -101,7 +101,8 @@ ROM_GUIPOPUP    equ     55              ; A0 = the text chosen, D1 = x, D2 = y, 
 ROM_GUIPROGRESS equ     56              ; D1 = x, D2 = y, D3 = width, D4 = height, D5 = how far, 0–1000
 ROM_APPWINDOW   equ     57              ; (an app, in NovaOS) D1 = a window's number of its own (1–15), D2 × D3 its
                                         ;   contents' size, A0 its title (yours, read each time) or 0, D4 = 1 your
-                                        ;   other windows wait while it is open → D0 = 0, −1; in front if open
+                                        ;   other windows wait while it is open → D0 = 0, −1; in front if open.
+                                        ;   D1 = 0: your first window in front (the rest not looked at)
 ROM_APPWINCLOSE equ     58              ; D1 = a window's number of its own (0: all of them, the app ends) → D0
 ROM_APPWINHOOK  equ     59              ; A0 = what opens an app's own windows instead (NovaOS's), or 0
 ROM_GUIFIELDKEY equ     60              ; a key for a text field, as EV_KEY gives it (D1 a character, or 0 and
@@ -381,6 +382,8 @@ TRK_PLAYFLAGS   equ     30              ; W  bit 0: in place, over the song in t
                                         ;   is laid out the same (else ERR_NOT_SAME): what was changed heard
                                         ;   without starting again
 TRK_TITLE       equ     $20             ; 64 B: the song's title (UTF-8, ending with 0)
+TRK_TRYLINE     equ     $60             ; L  a 303's line tried (TMB_…): heard in HOST_TRACKSONG's, though not in the image; 0 none
+TRK_TRYDRUMS    equ     $64             ; L  a drum groove tried, the same
 TRK_PATH        equ     $100            ; 256 B: its file on the drive ("/Music/a.amostrk"), "" none yet
 TRK_ORDER       equ     $200            ; 256 × W: the order list, each a pattern
 TRK_ROWS        equ     $400            ; 256 × W: each pattern's rows, 1–256
@@ -398,6 +401,73 @@ TRKF_YM         equ     2               ; for the Atari's YM chip: not played he
 TRK_PLAYSONG    equ     0
 TRK_PLAYPATTERN equ     1               ; looped
 TRK_PLAYNOTE    equ     2               ; on the first channel, let go after 4 rows
+
+; A 303's line or a drum groove of NovaOS's tracker (HOST_TRACKMAKE), all words but the texts. Heard with the song though it is
+; not in the image while its block's address is in TRK_TRYLINE or TRK_TRYDRUMS (HOST_TRACKSONG)
+TMB_KIND        equ     0               ; 0 a line, 1 a groove
+TMB_PATTERN     equ     2               ; the pattern it is for
+TMB_CHANNEL     equ     4               ; its channel from 0 (a groove's first of four)
+TMB_OTHER       equ     6               ; the other one's (kept away from), −1 none
+TMB_NAME        equ     8               ; 32 B: its name
+TMB_LENGTH      equ     40              ; its steps: a line's 1–32, a groove's 16 or 32
+TMB_INST        equ     42              ; a line's 303 among the song's instruments, 0 none yet (the library's)
+TMB_HOMEPAT     equ     44              ; where in the song it is (a line written elsewhere is taken out of there)
+TMB_HOMECH      equ     46
+; a line
+TML_ROOT        equ     48              ; its lowest note (MIDI 24–48)
+TML_SCALE       equ     50              ; its scale, 0 – TML_SCALES−1
+TML_SCALES      equ     11
+TML_NOTES       equ     52              ; how much of each there is by chance, percent …
+TML_SLIDES      equ     54
+TML_ACCENTS     equ     56
+TML_OCTAVES     equ     58
+TML_WAVE        equ     60              ; the 303's wave: 0 sawtooth, 1 square
+TML_MASK        equ     62              ; the scale's notes: bit n, n semitones over the root
+TML_KNOBS       equ     64              ; the 303's knobs, 0–1000: cut off, resonance, env mod, decay, accent, slide, gate, echo, volume
+TML_NKNOBS      equ     9
+TML_TEXTS       equ     84              ; 9 × 12 B: what they say ("420 Hz")
+TML_ROOTNAME    equ     192             ; 8 B: "A-1"
+TML_SCALENAME   equ     200             ; 24 B
+TML_STEPS       equ     256             ; 32 × 4 B: semitones over the root (0–24), TMS_…, 0.w
+TMS_ON          equ     0               ; (bits) it sounds, slides into the next, is accented
+TMS_SLIDE       equ     1
+TMS_ACCENT      equ     2
+; a groove
+TMG_KIT         equ     48              ; 24 B: the kit that plays it
+TMG_BPM         equ     72              ; the tempo it is at home at
+TMG_SWING       equ     74              ; ticks every other step is late, 0–2
+TMG_LIFE        equ     76              ; how much the bars after the first differ, percent
+TMG_FILL        equ     78              ; 1: its last half bar is a fill
+TMG_SEED        equ     80              ; what the life is chosen by
+TMG_EACH        equ     82              ; 1: volumes of their own each time round …
+TMG_LEAST       equ     84              ; … (and by chance) from this, 1–64 …
+TMG_MOST        equ     86              ; … to this
+TMG_TEMPO       equ     88              ; 1: its tempo is the song's too
+TMG_ROWS        equ     90              ; its drums, 0–10, each:
+TMG_MOSTROWS    equ     10
+TMG_ROW         equ     96
+TMG_ROWSIZE     equ     48
+TMR_VOICE       equ     0               ; 4 B: the kit's sound ("BD")
+TMR_SHIFTED     equ     4               ; how many steps later than it was made
+TMR_CHOSEN      equ     6               ; 1: volumes by chance are for it too
+TMR_VOLUMES     equ     8               ; 32 B: each step's volume, 0 (nothing) – 64
+TMB_SIZE        equ     640
+; What to do (HOST_TRACKMAKE's ARG2) and its value (ARG3)
+TMK_LIST        equ     0               ; the names there are, 32 B each at the address (room for 128) → how many;
+                                        ;   in the upper word how many are ready-made (the rest one's own, after them)
+TMK_TAKE        equ     1               ; the one at a place in the list
+TMK_READ        equ     2               ; what the pattern has (TMB_CHANNEL the cursor's) → 1; 0 nothing: a channel for it
+TMK_RANDOM      equ     3               ; by chance: a seed (28 bits), above it a line's part: 0 all, 1 notes, 2 rests,
+                                        ;   3 slides, 4 accents (a groove's volumes)
+TMK_FIT         equ     4               ; its names as things are; another length (bits 0–7), a line's notes into its scale (bit 8)
+TMK_KIT         equ     5               ; the next kit (1), or the one before (−1)
+TMK_VOICE       equ     6               ; a drum's sound another (bit 8: the one before); after the last drum: one more
+TMK_CHANNEL     equ     7               ; the next channel (1) with room for it, or the one before (−1)
+TMK_SOUND       equ     8               ; the 303 as the knobs have it → its number (0: not in the song yet)
+TMK_ISIN        equ     9               ; → 1 if the pattern has it as it is
+TMK_WRITE       equ     10              ; into the pattern; ERR_EXISTS: other notes there
+TMK_KEEP        equ     11              ; kept under its name (/system/Tracker Lines.json, … Grooves.json) → its place in the list
+TMK_FORGET      equ     12              ; the one of one's own at a place in the list
 
 ; An instrument's parameters as HOST_TRACKINSTGET gives them (words, signed; a choice by its number)
 IP_WAVE         equ     0               ; 0 Pulse, Square, Triangle, Sawtooth, Sine, Noise, Sample, PulseSaw,

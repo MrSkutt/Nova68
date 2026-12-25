@@ -77,6 +77,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdSfxCurve = 55;   // Arg0 = an effect's block, Arg1 = a buffer, Arg2 = width | height << 16, Arg3 = colours (background, volume, pitch, C-4, from the lowest byte) → its ms, drawn there a byte a pixel
     public const uint CmdSfxInst = 56;    // Arg0 = a path (.amosinst), Arg1 = a bank's image, Arg2 = an effect (from 0) → 0: saved as an instrument
     public const uint CmdAlignAsm = 57;   // Arg0 = assembler (UTF-8), Arg1 = its length, Arg2 = a buffer, Arg3 = its room → it in Devpac's columns there (AsmColumns, the editor's Align Columns), its whole length
+    public const uint CmdTrackMake = 58;  // Arg0 = an image (room for the largest), Arg1 = a 303 line's or a drum groove's block, Arg2 = what to do (TMK_…), Arg3 = its value → what that gives, or an error
     public const uint CmdSfxMake = 54;    // Arg0 = an effect's block (EFX_SIZE), Arg1 = a kind (0 Coin … 7 Random, 8 its own changed a little), Arg2 = a seed → 0: its new numbers there
     public const uint CmdBuildInfo = 47;  // Arg0 = a buffer, Arg1 = its size → the host's build ("Nova 68 0.7.0 (5544f5e)") in it, its length
     public const uint CmdNetSize = 46;    // Arg0 = a connection's handle, Arg1 = columns, Arg2 = rows → 0: the terminal's size told (an SSH session's)
@@ -870,7 +871,7 @@ public sealed class HostInterface : IDevice, IDisposable
         var image = _ram.AsSpan((int)imageAddress, length);
         var folder = TrackFolder(image);
         byte[]? song;
-        try { song = Tracks!.Compile(image, folder); }
+        try { song = Tracks!.Compile(image, folder, Tried(image, TrackTryLineAt), Tried(image, TrackTryDrumsAt)); }
         catch (Exception e) when (e is FormatException or InvalidDataException or NotSupportedException or System.Text.Json.JsonException) { song = null; }
         if (song is null) return ErrNotSong;
         // In place (TRK_PLAYFLAGS bit 0): over the song playing there, only if it is laid out the same
@@ -885,6 +886,41 @@ public sealed class HostInterface : IDevice, IDisposable
     }
 
     private const int TrackPlayFlagsAt = 0x1E, TrackSameHeader = 0x2C;
+
+    // What is tried in the song (TRK_TRYLINE, TRK_TRYDRUMS: a block's address, 0 none)
+    private const int TrackTryLineAt = 0x60, TrackTryDrumsAt = 0x64, TrackBlock = 640;
+    private ReadOnlySpan<byte> Tried(ReadOnlySpan<byte> image, int at)
+    {
+        var block = BinaryPrimitives.ReadUInt32BigEndian(image[at..]);
+        return block == 0 || block > _ram.Length - (uint)TrackBlock ? default : _ram.AsSpan((int)block, TrackBlock);
+    }
+
+    // The 303's lines and the drum grooves of NovaOS's tracker: made, changed, put in the image, kept (TMK_…)
+    private const uint TrackNames = 0, TrackKeep = 11, TrackForget = 12, TrackWrites = 10, TrackSound = 8;
+    private const int TrackNamesRoom = 128 * 32;
+    private int TrackMake(uint imageAddress, uint block, uint op, uint value)
+    {
+        if (!TrackRoomAt(imageAddress) || block > _ram.Length - (uint)TrackBlock) return ErrBadArgument;
+        var names = op == TrackNames ? value : 0;
+        if (names > _ram.Length - (uint)TrackNamesRoom) return ErrBadArgument;
+        var kept = _root is null ? null : Resolve("/system");
+        if (op is TrackKeep or TrackForget && (kept is null || ReadOnly(kept))) return ErrAccess;
+        if (op is TrackWrites or TrackSound) Wrote(imageAddress, TrackRoom);
+        if (op == TrackNames) Wrote(names, TrackNamesRoom);
+        else Wrote(block, TrackBlock);
+        try
+        {
+            if (op is TrackKeep) Directory.CreateDirectory(kept!);
+            var given = _ram.AsSpan((int)block, TrackBlock).ToArray();         // (the block may lie in the image's room)
+            var result = Tracks!.Make(_ram.AsSpan((int)imageAddress, TrackRoom), given, (int)op, value,
+                op == TrackNames ? _ram.AsSpan((int)names, TrackNamesRoom) : default, kept);
+            if (op != TrackNames) given.CopyTo(_ram.AsSpan((int)block, TrackBlock));
+            if (op is TrackKeep or TrackForget && result >= 0 && Sent(kept!) is < 0 and var error) return error;
+            return result;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ErrIo; }
+        catch (Exception e) when (e is FormatException or ArgumentException or System.Text.Json.JsonException) { return ErrBadArgument; }
+    }
 
     // An image's room, as much as the largest takes (TrackRoom): not all in RAM, or not an image → 0
     private const int TrackRoom = 0x1002800 + 0x100000, InstBlock = 2048;
@@ -1064,6 +1100,7 @@ public sealed class HostInterface : IDevice, IDisposable
     {
         // what changes files: the folders listed are listed again
         if (command is CmdMakeDir or CmdRename or CmdCopy or CmdDelete or CmdBuild or CmdTrackWrite or CmdArcExtract or CmdArcCreate or CmdNetSave or CmdPrnEnd or CmdMapWrite or CmdSfxWrite or CmdSfxInst
+            || command == CmdTrackMake && (_arg2 is TrackKeep or TrackForget)
             || command == CmdWrite && Link(_arg0) is null
             || command == CmdOpen && _arg1 != 0 && !IsLinkAddress(_arg0))
         {
@@ -1091,6 +1128,7 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdSfxCurve => SfxCurve(_arg0, _arg1, _arg2, _arg3),
                 CmdSfxInst => SfxInst(_arg0, _arg1, _arg2),
                 CmdAlignAsm => AlignAsm(_arg0, _arg1, _arg2, _arg3),
+                CmdTrackMake => TrackMake(_arg0, _arg1, _arg2, _arg3),
                 CmdDirEntry => DirEntry(_arg0, (int)_arg1, _arg2),
                 CmdSetDir => SetDir(_arg0),
                 CmdDirInfo => DirInfo(_arg0, (int)_arg1, _arg2),

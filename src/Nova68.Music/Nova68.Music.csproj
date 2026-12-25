@@ -8,5 +8,10 @@
   <ItemGroup>
     <PackageReference Include="NLayer" Version="3.0.1" />
   </ItemGroup>
+  <!-- The instruments the 303 lines and the drum grooves are played by, for NovaOS's tracker (the editor has its whole library beside it) -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\Nova68.Editor\Assets\Instruments\Bass\303 Style Saw.amosinst;..\Nova68.Editor\Assets\Instruments\Kits\*.amosinst"
+                      LogicalName="Instruments.%(Filename)" />
+  </ItemGroup>
 
 </Project>

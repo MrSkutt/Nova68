@@ -17,7 +17,7 @@ namespace Nova68.Music;
 /// .xm) is read as the editor's tracker reads one: a new song, its samples kept here until it is
 /// saved, then written beside it as WAV files (Samples/module/…). See docs/manual/35-songs.md.
 /// </summary>
-public sealed class TrackFiles : ITrackFiles
+public sealed partial class TrackFiles : ITrackFiles
 {
     public const uint Magic = 0x4E36_3854;  // "N68T"
     public const int Version = 1;
@@ -271,7 +271,7 @@ public sealed class TrackFiles : ITrackFiles
 
     // ── What the tracker asks to hear → an .n68s ─────────────────────────
 
-    public byte[]? Compile(ReadOnlySpan<byte> image, string? songFolder)
+    public byte[]? Compile(ReadOnlySpan<byte> image, string? songFolder, ReadOnlySpan<byte> line = default, ReadOnlySpan<byte> drums = default)
     {
         if (image.Length < RestAt || BinaryPrimitives.ReadUInt32BigEndian(image) != Magic)
             throw new FormatException("Not a tracker image");
@@ -305,6 +305,11 @@ public sealed class TrackFiles : ITrackFiles
         }
         song.ChannelOrder = [.. song.ChannelOrder.Select(o => o?.Select(p => p < song.Patterns.Count ? p : -1).ToArray())];
 
+        if (!noteAlone)                                         // (what is tried in it: a 303's line, a drum groove)
+        {
+            Try(song, line);
+            Try(song, drums);
+        }
         var a = R16(image, HPlayA);
         var b = R16(image, HPlayB);
         var start = (Position: 0, Row: 0);

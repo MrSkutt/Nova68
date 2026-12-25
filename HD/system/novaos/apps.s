@@ -1069,9 +1069,12 @@ nos_appwin:
         bhi     .no
         tst.l   d0
         bne     .close
-        tst.l   d6
-        beq     .no
-        bsr     .find                           ; open already: in front, as it is asked now
+        tst.l   d6                              ; (0: the app's first, in front)
+        bne.s   .own
+        move.w  #1,W_FRESH(a1)
+        moveq   #0,d0
+        bra     .out
+.own:   bsr     .find                           ; open already: in front, as it is asked now
         bne     .new
         move.l  a0,W_SUBTITLE(a3)
         cmp.w   #2,W_FRESH(a3)                  ; (not shown yet: it will be, new)

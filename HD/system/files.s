@@ -322,8 +322,11 @@ fs_layout:
         tst.w   d1
         bgt.s   .rows
         moveq   #1,d1
-.rows:  move.w  d1,fs_rows
-        movem.l (sp)+,d0-d1
+.rows:  cmp.w   fs_rows,d1                      ; (other rows than when the folder was read: the one chosen
+        beq.s   .same                           ;   seen among them)
+        move.w  d1,fs_rows
+        bsr     fs_show_sel
+.same:  movem.l (sp)+,d0-d1
         rts
 
 ; D0 = a place in the sheet (its y from the sheet's top) → D2 the window's
@@ -429,6 +432,13 @@ fs_draw:
         move.b  TH_TEXT(a5),d3
         moveq   #0,d4
         rom     ROM_GFXTEXT
+        moveq   #0,d1                           ; (the folder's name was cut to its place: no more)
+        moveq   #0,d2
+        moveq   #0,d3
+        move.w  fs_ww,d3
+        moveq   #0,d4
+        move.w  fs_wh,d4
+        rom     ROM_GFXCLIP
         bsr     fs_list_place                   ; the list: its edge
         subq.l  #1,d1
         subq.l  #1,d2
@@ -1080,6 +1090,8 @@ fs_chosen_name:
 ; The row chosen seen: the list scrolled to it
 fs_show_sel:
         move.l  d1,-(sp)
+        tst.w   fs_rows                         ; (not laid out yet: then)
+        beq.s   .done
         move.w  fs_sel,d1
         bmi.s   .done
         cmp.w   fs_top,d1

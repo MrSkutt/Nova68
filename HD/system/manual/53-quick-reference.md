@@ -417,6 +417,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_SFXCURVE` | `55` | ARG0 = an effect (EFX_SIZE), ARG1 = a buffer, ARG2 = width \| height &lt;&lt; 16, |
 | `HOST_SFXINST` | `56` | ARG0 = a path (.amosinst), ARG1 = a bank's image, ARG2 = an effect (from |
 | `HOST_ALIGNASM` | `57` | ARG0 = assembler (UTF-8), ARG1 = its length, ARG2 = a buffer, ARG3 = |
+| `HOST_TRACKMAKE` | `58` | ARG0 = an image (TRK_SIZE of room), ARG1 = a 303's line or a drum |
 | `HOST_APPRELOAD` | `50` | ARG0 = a buffer, ARG1 = its size → 0, or the length of the path |
 | `HOST_BUILDINFO` | `47` | ARG0 = a buffer, ARG1 = its size → the length of what is in it: the |
 | `HOST_NETSIZE` | `46` | ARG0 = a connection's handle, ARG1 = columns, ARG2 = rows → 0: the |
@@ -731,6 +732,8 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `TRK_PLAYB` | `28` | W  … and row …, … from row …, … with instrument |
 | `TRK_PLAYFLAGS` | `30` | W  bit 0: in place, over the song in the buffer (playing), only if it |
 | `TRK_TITLE` | `$20` | 64 B: the song's title (UTF-8, ending with 0) |
+| `TRK_TRYLINE` | `$60` | L  a 303's line tried (TMB_…): heard in HOST_TRACKSONG's, though not in the image; 0 none |
+| `TRK_TRYDRUMS` | `$64` | L  a drum groove tried, the same |
 | `TRK_PATH` | `$100` | 256 B: its file on the drive ("/Music/a.amostrk"), "" none yet |
 | `TRK_ORDER` | `$200` | 256 × W: the order list, each a pattern |
 | `TRK_ROWS` | `$400` | 256 × W: each pattern's rows, 1–256 |
@@ -747,6 +750,65 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `TRK_PLAYSONG` | `0` |  |
 | `TRK_PLAYPATTERN` | `1` | looped |
 | `TRK_PLAYNOTE` | `2` | on the first channel, let go after 4 rows |
+| `TMB_KIND` | `0` | 0 a line, 1 a groove |
+| `TMB_PATTERN` | `2` | the pattern it is for |
+| `TMB_CHANNEL` | `4` | its channel from 0 (a groove's first of four) |
+| `TMB_OTHER` | `6` | the other one's (kept away from), −1 none |
+| `TMB_NAME` | `8` | 32 B: its name |
+| `TMB_LENGTH` | `40` | its steps: a line's 1–32, a groove's 16 or 32 |
+| `TMB_INST` | `42` | a line's 303 among the song's instruments, 0 none yet (the library's) |
+| `TMB_HOMEPAT` | `44` | where in the song it is (a line written elsewhere is taken out of there) |
+| `TMB_HOMECH` | `46` |  |
+| `TML_ROOT` | `48` | its lowest note (MIDI 24–48) |
+| `TML_SCALE` | `50` | its scale, 0 – TML_SCALES−1 |
+| `TML_SCALES` | `11` |  |
+| `TML_NOTES` | `52` | how much of each there is by chance, percent … |
+| `TML_SLIDES` | `54` |  |
+| `TML_ACCENTS` | `56` |  |
+| `TML_OCTAVES` | `58` |  |
+| `TML_WAVE` | `60` | the 303's wave: 0 sawtooth, 1 square |
+| `TML_MASK` | `62` | the scale's notes: bit n, n semitones over the root |
+| `TML_KNOBS` | `64` | the 303's knobs, 0–1000: cut off, resonance, env mod, decay, accent, slide, gate, echo, volume |
+| `TML_NKNOBS` | `9` |  |
+| `TML_TEXTS` | `84` | 9 × 12 B: what they say ("420 Hz") |
+| `TML_ROOTNAME` | `192` | 8 B: "A-1" |
+| `TML_SCALENAME` | `200` | 24 B |
+| `TML_STEPS` | `256` | 32 × 4 B: semitones over the root (0–24), TMS_…, 0.w |
+| `TMS_ON` | `0` | (bits) it sounds, slides into the next, is accented |
+| `TMS_SLIDE` | `1` |  |
+| `TMS_ACCENT` | `2` |  |
+| `TMG_KIT` | `48` | 24 B: the kit that plays it |
+| `TMG_BPM` | `72` | the tempo it is at home at |
+| `TMG_SWING` | `74` | ticks every other step is late, 0–2 |
+| `TMG_LIFE` | `76` | how much the bars after the first differ, percent |
+| `TMG_FILL` | `78` | 1: its last half bar is a fill |
+| `TMG_SEED` | `80` | what the life is chosen by |
+| `TMG_EACH` | `82` | 1: volumes of their own each time round … |
+| `TMG_LEAST` | `84` | … (and by chance) from this, 1–64 … |
+| `TMG_MOST` | `86` | … to this |
+| `TMG_TEMPO` | `88` | 1: its tempo is the song's too |
+| `TMG_ROWS` | `90` | its drums, 0–10, each: |
+| `TMG_MOSTROWS` | `10` |  |
+| `TMG_ROW` | `96` |  |
+| `TMG_ROWSIZE` | `48` |  |
+| `TMR_VOICE` | `0` | 4 B: the kit's sound ("BD") |
+| `TMR_SHIFTED` | `4` | how many steps later than it was made |
+| `TMR_CHOSEN` | `6` | 1: volumes by chance are for it too |
+| `TMR_VOLUMES` | `8` | 32 B: each step's volume, 0 (nothing) – 64 |
+| `TMB_SIZE` | `640` |  |
+| `TMK_LIST` | `0` | the names there are, 32 B each at the address (room for 128) → how many; |
+| `TMK_TAKE` | `1` | the one at a place in the list |
+| `TMK_READ` | `2` | what the pattern has (TMB_CHANNEL the cursor's) → 1; 0 nothing: a channel for it |
+| `TMK_RANDOM` | `3` | by chance: a seed (28 bits), above it a line's part: 0 all, 1 notes, 2 rests, |
+| `TMK_FIT` | `4` | its names as things are; another length (bits 0–7), a line's notes into its scale (bit 8) |
+| `TMK_KIT` | `5` | the next kit (1), or the one before (−1) |
+| `TMK_VOICE` | `6` | a drum's sound another (bit 8: the one before); after the last drum: one more |
+| `TMK_CHANNEL` | `7` | the next channel (1) with room for it, or the one before (−1) |
+| `TMK_SOUND` | `8` | the 303 as the knobs have it → its number (0: not in the song yet) |
+| `TMK_ISIN` | `9` | → 1 if the pattern has it as it is |
+| `TMK_WRITE` | `10` | into the pattern; ERR_EXISTS: other notes there |
+| `TMK_KEEP` | `11` | kept under its name (/system/Tracker Lines.json, … Grooves.json) → its place in the list |
+| `TMK_FORGET` | `12` | the one of one's own at a place in the list |
 | `IP_WAVE` | `0` | 0 Pulse, Square, Triangle, Sawtooth, Sine, Noise, Sample, PulseSaw, |
 | `IP_VOLUME` | `2` | percent |
 | `IP_WIDTH` | `4` | the pulse's width, percent 1–99 |

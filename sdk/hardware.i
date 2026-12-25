@@ -526,6 +526,11 @@ HOST_ALIGNASM   equ     57              ; ARG0 = assembler (UTF-8), ARG1 = its l
                                         ;   its room → its whole length: it put in Devpac's columns there (as much
                                         ;   as fits), as the editor's Align Columns puts it: labels at the start,
                                         ;   instructions at 8, operands at 16, comments where most are
+HOST_TRACKMAKE  equ     58              ; ARG0 = an image (TRK_SIZE of room), ARG1 = a 303's line or a drum
+                                        ;   groove (a block of TMB_SIZE bytes, TMB_… in nova68.i), ARG2 = what
+                                        ;   to do with it (TMK_…), ARG3 = its value → what that gives, or an
+                                        ;   error: made by chance, a ready-made one taken, put in the image's
+                                        ;   pattern, kept on the drive
 HOST_APPRELOAD  equ     50              ; ARG0 = a buffer, ARG1 = its size → 0, or the length of the path
                                         ;   of an app the host asks to be opened again, rebuilt (the
                                         ;   editor's Run), put in the buffer: NovaOS asks each frame

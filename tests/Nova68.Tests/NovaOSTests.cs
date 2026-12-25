@@ -3685,6 +3685,256 @@ public class NovaOSTests
         finally { Directory.Delete(dir, true); }
     }
 
+    // The tracker as it runs: its variables by their names, its windows clicked and keyed
+    private sealed class TrackerApp
+    {
+        public readonly Machine M;
+        private readonly uint _text;
+        private static readonly Lazy<AssemblyResult> App = new(() =>
+        {
+            var options = new AssemblerOptions();
+            options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
+            return M68kAssembler.AssembleFile(Path.Combine(Root(), "HD", "system", "apps", "tracker.s"), options);
+        });
+
+        public TrackerApp(Machine m)
+        {
+            M = m;
+            var ram = m.Bus.Ram;                                    // (where it runs: the one with a window's size, not the file read)
+            for (var i = 0x100000; i < ram.Length - 64 && _text == 0; i += 2)
+                if (ram[i] == 'N' && ram[i + 1] == 'A' && ram[i + 2] == 'P' && ram[i + 3] == 'P' && m.Bus.Read16((uint)i + 8) == 596
+                    && m.Bus.Read16((uint)(i + App.Value.Symbols["win_w"])) >= 500) _text = (uint)i;
+            Assert.NotEqual(0u, _text);
+        }
+
+        public int Symbol(string name) => (int)App.Value.Symbols[name];
+        public uint At(string name) => _text + (uint)Symbol(name);
+        public int W(string name) => (short)M.Bus.Read16(At(name));
+        // A window's own (MX_…) and its line or groove (TMB_…): 0 303 Line, 1 Drum Groove
+        public int Own(int window, string field) => (short)M.Bus.Read16(At("mctx") + (uint)(window * Symbol("MX_SIZE") + Symbol(field)));
+        public uint Block(int window) => At("mctx") + (uint)(window * Symbol("MX_SIZE") + Symbol("MX_BLOCK"));
+        public string Text(uint at) { var b = new List<byte>(); while (M.Bus.Read8(at) is var c and not 0) { b.Add((byte)c); at++; } return System.Text.Encoding.UTF8.GetString(b.ToArray()); }
+        public string Name(int window) => Text(Block(window) + 8);
+        public uint Image => M.Bus.Read32(At("image"));
+        public (int Note, int Instrument, char Effect) Cell(int pattern, int row, int channel)
+        {
+            var at = Image + 0x2800 + (uint)(pattern * 0x10000 + row * 256 + channel * 8);
+            return (M.Bus.Read8(at), M.Bus.Read8(at + 1), (char)M.Bus.Read8(at + 3));
+        }
+        public void Frames(int n) { for (var i = 0; i < n; i++) M.RunFrame(); }
+        public void Key(params int[] codes)
+        {
+            foreach (var c in codes) { M.Input.KeyDown(c); Frames(1); }
+            Frames(2);
+            foreach (var c in codes.Reverse()) M.Input.KeyUp(c);
+            Frames(4);
+        }
+        public void Click(int x, int y) => Drag(x, y, x, y);
+        public void Drag(int x, int y, int x2, int y2)
+        {
+            var (top, left) = TrackerOrigin(M);
+            M.Input.MouseMove(left + x, top + y); Frames(4);
+            M.Input.MouseButton(0, true); Frames(3);
+            for (var k = 1; k <= 10 && (x, y) != (x2, y2); k++) { M.Input.MouseMove(left + x + (x2 - x) * k / 10, top + y + (y2 - y) * k / 10); Frames(2); }
+            M.Input.MouseButton(0, false); Frames(5);
+        }
+        // Its menu: the item at that height on the screen
+        public void Menu(int y)
+        {
+            M.Input.MouseMove(310, 9); Frames(5); M.Input.MouseButton(0, true); Frames(3); M.Input.MouseButton(0, false); Frames(8);
+            M.Input.MouseMove(330, y); Frames(5); M.Input.MouseButton(0, true); Frames(3); M.Input.MouseButton(0, false); Frames(15);
+        }
+        public const int Line = 214, Drums = 230;
+    }
+
+    [Fact]
+    public void The_trackers_303_Line_is_heard_as_it_is_made_and_written_kept_and_undone()
+    {
+        var dir = TrackerDrive();
+        try
+        {
+            using var m = Boot(dir, "system/apps/tracker.app", frames: 90);
+            var t = new TrackerApp(m);
+            const int Space = 0x2C, Return = 0x28, R = 0x15, Cmd = 0xE3, Z = 0x1D, Right = 0x4F, Up = 0x52, Esc = 0x29;
+            t.Menu(TrackerApp.Line);
+            Assert.Equal((1, 1, 0), (t.Own(0, "MX_OPEN"), t.Own(0, "MX_HEARD"), t.Own(0, "MX_WRITTEN")));
+            Assert.Equal("By chance", t.Name(0));
+            uint steps = t.Block(0) + (uint)t.Symbol("TML_STEPS");
+            uint Step(int n) => m.Bus.Read32(steps + (uint)n * 4);
+            uint[] All() => [.. Enumerable.Range(0, 16).Select(Step)];
+            // Played: heard, though the pattern has nothing and the song no instrument
+            t.Key(Space);
+            t.Frames(30);
+            Assert.Equal(2, t.W("playing"));
+            Assert.NotEqual(0u, m.Bus.Read32(t.Image + 0x60));
+            Assert.Equal((0, 0), (t.Cell(0, 0, 0).Note, m.Bus.Read16(t.Image + 16)));
+            Assert.True(m.Audio.Read(Audio.VPitch, 4) > 0, "a voice has its note");
+            // By chance, and back; a step struck by hand, lit, dragged: each a step to undo
+            var first = All();
+            t.Key(R);
+            var second = All();
+            Assert.NotEqual(first, second);
+            t.Key(Cmd, Z);
+            Assert.Equal(first, All());
+            t.Key(0xE1, Cmd, Z);
+            Assert.Equal(second, All());
+            t.Click(140 + 27 * 5 + 13, 32 + 4 * 12 + 2);                    // step 6: an octave up
+            if ((Step(5) >> 16 & 1) == 0) t.Click(140 + 27 * 5 + 13, 32 + 4 * 12 + 2);     // (it was there: it rested)
+            Assert.Equal((12u, 1u), (Step(5) >> 24, Step(5) >> 16 & 1));
+            var lamps = Step(6);
+            t.Click(140 + 27 * 6 + 13, 139);
+            t.Click(140 + 27 * 6 + 13, 151);
+            Assert.Equal(lamps ^ 0x6_0000, Step(6));
+            var before = All();
+            t.Drag(140 + 27 * 8 + 13, 32 + 96, 140 + 27 * 12 + 13, 32 + 50);
+            Assert.NotEqual(before, All());
+            t.Key(Cmd, Z);
+            Assert.Equal(before, All());
+            t.Key(Right);
+            Assert.Equal(before[15], Step(0));
+            Assert.Equal(before[..15], All()[1..]);
+            // A knob turned: heard, but no song's instrument yet
+            t.Drag(116 + 30, 178, 116 + 80, 178);
+            Assert.True(m.Bus.Read16(t.Block(0) + 64) > 900);
+            Assert.Equal(0, m.Bus.Read16(t.Image + 16));
+            // Kept under a name
+            t.Click(57, 199);
+            foreach (var c in "Quack") { m.Input.Char(c); t.Frames(2); }
+            t.Key(Return);
+            Assert.Equal("Quack", t.Name(0));
+            Assert.Contains("Quack", File.ReadAllText(Path.Combine(dir, "system", "Tracker Lines.json")));
+            var kept = All();
+            // Written: in the pattern, with its 303
+            t.Key(Return);
+            Assert.Equal((1, 1), (t.Own(0, "MX_WRITTEN"), m.Bus.Read16(t.Image + 16)));
+            Assert.Equal(0u, m.Bus.Read32(t.Image + 0x60));
+            for (var r = 0; r < 64; r++)
+                Assert.Equal((kept[r % 16] >> 16 & 1) == 0 ? 0 : 33 + (int)(kept[r % 16] >> 24), t.Cell(0, r, 0).Note);
+            var inst = new byte[2048];
+            new Nova68.Music.TrackFiles().GetInstrument(m.Bus.Ram.AsSpan((int)t.Image, 0x1002800 + 0x100000), 1, inst);
+            Assert.True((inst[20] << 8 | inst[21]) > 4000, "its cut off as it was turned");
+            // Another of the list: heard, the pattern as it was; undone in the tracker, the pattern is empty again and is what is heard
+            t.Key(Up);
+            Assert.Equal((1, 0), (t.Own(0, "MX_HEARD"), t.Own(0, "MX_WRITTEN")));
+            t.Key(Cmd, Z);
+            Assert.Equal(kept, All());
+            Assert.Equal(1, t.Own(0, "MX_WRITTEN"));
+            t.Key(Esc);
+            Assert.Equal(0, t.Own(0, "MX_OPEN"));
+            t.Key(Cmd, Z);
+            Assert.Equal(0, t.Cell(0, 0, 0).Note);
+            Assert.Equal(2, t.W("playing"));
+            // Opened again: the pattern has none, it is there as it was
+            t.Menu(TrackerApp.Line);
+            Assert.Equal(kept, All());
+            Assert.Equal(("Quack", 1), (t.Name(0), t.Own(0, "MX_HEARD")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Open_chosen_in_303_Line_brings_the_trackers_first_window_and_its_sheet_shows_the_song_that_is_open()
+    {
+        var dir = TrackerDrive();
+        try
+        {
+            const int Cmd = 0xE3, O = 0x12, Return = 0x28, F2 = 0x3B, Esc = 0x29;
+            using (var m = Boot(dir, "system/apps/tracker.app", frames: 90))
+            {
+                var t = new TrackerApp(m);
+                t.Key(Cmd, O);
+                m.Input.Char('M'); t.Frames(4); t.Key(Return); t.Frames(10);
+                m.Input.Char('n'); t.Frames(4); t.Key(Return); t.Frames(20);
+                t.Key(F2);
+                Assert.Equal(4, t.W("octave"));
+                t.Menu(TrackerApp.Line);
+                Assert.Equal(1, t.Own(0, "MX_OPEN"));
+                t.Key(Cmd, O);                                                  // chosen there: the first window in front with it
+                t.Frames(10);
+                Assert.Equal((1, 0, 0), (t.W("fs_on"), t.W("fs_top"), t.W("fs_sel")));
+                t.Key(Esc);                                                     // (its key: the sheet closed, not the other window)
+                Assert.Equal((0, 1), (t.W("fs_on"), t.Own(0, "MX_OPEN")));
+                t.Menu(TrackerApp.Drums);                                       // (NovaOS writes down what is open)
+                t.Frames(200);
+            }
+            // NovaOS started again: the song and the octave as they were, and the sheet's list with the song in sight
+            using (var m = Boot(dir, "system/apps/tracker.app", frames: 90))
+            {
+                var t = new TrackerApp(m);
+                Assert.Equal((4, "/Music/neon.amostrk"), (t.W("octave"), t.Text(t.At("keep"))));
+                t.Key(Cmd, O);
+                t.Frames(10);
+                Assert.Equal((1, 0, 0), (t.W("fs_n"), t.W("fs_top"), t.W("fs_sel")));
+            }
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void The_trackers_Drum_Groove_is_changed_shifted_and_written_beside_the_line()
+    {
+        var dir = TrackerDrive();
+        try
+        {
+            using var m = Boot(dir, "system/apps/tracker.app", frames: 90);
+            var t = new TrackerApp(m);
+            const int Return = 0x28, Space = 0x2C, R = 0x15, Cmd = 0xE3, Z = 0x1D, Esc = 0x29;
+            t.Menu(TrackerApp.Line);
+            t.Key(Return);
+            t.Menu(TrackerApp.Drums);
+            Assert.Equal((1, "House"), (t.Own(1, "MX_OPEN"), t.Name(1)));
+            Assert.Equal(1, m.Bus.Read16(t.Block(1) + 4));                      // four channels after the line's
+            uint row = t.Block(1) + (uint)t.Symbol("TMG_ROW");
+            int[] Row(int n) => [.. Enumerable.Range(0, 16).Select(i => (int)m.Bus.Read8(row + (uint)(n * 48 + 8 + i)))];
+            Assert.Equal([64, 0, 0, 0, 64, 0, 0, 0, 64, 0, 0, 0, 64, 0, 0, 0], Row(0));
+            // A step let be, another struck, painted along, made softer
+            t.Click(140 + 12, 38);
+            t.Drag(140 + 25 + 12, 38, 140 + 75 + 12, 38);
+            Assert.Equal([0, 48, 48, 48, 64], Row(0)[..5]);
+            t.Drag(140 + 100 + 12, 38, 140 + 100 + 12, 38 + 30);
+            Assert.InRange(Row(0)[4], 30, 40);
+            // The kick's light out: Random is not for it; the hats' volumes from 24 to 58
+            t.Click(119, 38);
+            var (kick, hats) = (Row(0), Row(3));
+            t.Key(R);
+            Assert.Equal(kick, Row(0));
+            Assert.NotEqual(hats, Row(3));
+            Assert.All(Row(3), v => Assert.True(v is 0 or >= 24 and <= 58));
+            Assert.Equal(hats.Select(v => v > 0), Row(3).Select(v => v > 0));
+            // The kick alone a step later, then all of it earlier
+            t.Click(544 + 16 + 7, 38);
+            Assert.Equal(kick[..15], Row(0)[1..]);
+            var (moved, all) = (Row(0), Row(1));
+            t.Click(116 + 7, 187);
+            Assert.Equal(moved[1..], Row(0)[..15]);
+            Assert.Equal(all[1..], Row(1)[..15]);
+            t.Key(Cmd, Z);
+            Assert.Equal(all, Row(1));
+            // Written: its kit in the song, the line where it was
+            var line = t.Cell(0, 0, 0);
+            t.Key(Space);
+            t.Frames(20);
+            t.Key(Return);
+            Assert.Equal((1, 2, 5), (t.Own(1, "MX_WRITTEN"), m.Bus.Read16(t.Image + 16), m.Bus.Read16(t.Image + 6)));
+            Assert.Equal(line, t.Cell(0, 0, 0));
+            Assert.Contains(Enumerable.Range(0, 64), r => t.Cell(0, r, 1) is { Note: 36, Instrument: 2 });
+            t.Key(Esc);
+            t.Key(Esc);
+            Assert.Equal((0, 0), (t.Own(0, "MX_OPEN"), t.Own(1, "MX_OPEN")));
+            long Drawn() { var from = NovaLong(m, "frame"); t.Frames(240); return NovaLong(m, "frame") - from; }
+            var alone = Drawn();
+            t.Menu(TrackerApp.Drums);
+            Assert.Equal(("In the pattern now", 1), (t.Name(1), t.Own(1, "MX_WRITTEN")));
+            // They take no frames from it as it plays (only the step that plays is drawn again)
+            t.Menu(TrackerApp.Line);
+            Assert.InRange(Drawn(), alone - 4, 241);
+            Assert.Equal(2, t.W("playing"));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    private static long NovaLong(Machine m, string name) => m.Bus.Read32(0x100000 + (uint)NovaSymbols.Value[name]);
+
     [Fact]
     public void The_tracker_is_byte_for_byte_the_app_rmac_builds()
     {

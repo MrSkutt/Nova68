@@ -148,7 +148,7 @@ Then its samples (signed 8 bits, each on an even address) and the frames. A fram
 
 ## NovaOS's tracker: the image
 
-NovaOS's tracker (*Apps → Tracker*, `HD/system/apps/tracker.s`) edits `.amostrk` songs in the machine, but has no JSON reader, and no instrument compiler: the host reads a song into an image that the 68k code edits as it is (TRACKREAD), writes it back into the file (TRACKWRITE), and makes what is to be heard of it an `.n68s` (TRACKSONG; see [The system](26-system.md)). Every pattern has a place of its own, so nothing is moved in memory as patterns grow, are made, or are copied. What the image does not hold, the instruments above all, comes after the patterns as the song's JSON, and goes back into the file as it was, but for what the tracker changes in an instrument (TRACKINSTGET and TRACKINSTSET give and take its parameters in a block, `IP_…`). `nova68.i` names its parts `TRK_…`. A ProTracker or FastTracker 2 module (`.mod`, `.xm`) is read into the image too, as the editor's tracker reads one (the same import that plays it): a new song whose instruments are its samples, which the host keeps until the song is saved and then writes beside it as WAV files, in `Samples/<module>/`, where the song names them. It plays in the tracker exactly as the module does in the player.
+NovaOS's tracker (*Apps → Tracker*, `HD/system/apps/tracker.s`) edits `.amostrk` songs in the machine, but has no JSON reader, and no instrument compiler: the host reads a song into an image that the 68k code edits as it is (TRACKREAD), writes it back into the file (TRACKWRITE), and makes what is to be heard of it an `.n68s` (TRACKSONG; see [The system](26-system.md)). Every pattern has a place of its own, so nothing is moved in memory as patterns grow, are made, or are copied. What the image does not hold, the instruments above all, comes after the patterns as the song's JSON, and goes back into the file as it was, but for what the tracker changes in an instrument (TRACKINSTGET and TRACKINSTSET give and take its parameters in a block, `IP_…`). `nova68.i` names its parts `TRK_…`. The tracker's 303 Line and Drum Groove (`tracker_make.i`) are blocks of their own (`TMB_…`), drawn and changed by the 68k code and made and written by the host (TRACKMAKE). A ProTracker or FastTracker 2 module (`.mod`, `.xm`) is read into the image too, as the editor's tracker reads one (the same import that plays it): a new song whose instruments are its samples, which the host keeps until the song is saved and then writes beside it as WAV files, in `Samples/<module>/`, where the song names them. It plays in the tracker exactly as the module does in the player.
 
 | Offset | Size | Contents |
 | --- | --- | --- |
@@ -166,6 +166,8 @@ NovaOS's tracker (*Apps → Tracker*, `HD/system/apps/tracker.s`) edits `.amostr
 | $1A | W | The song from this position, the pattern, the note (MIDI, on the first channel, let go after four rows) |
 | $1C | W | … from this row, –, with this instrument |
 | $20 | 64 B | The title, UTF-8, ending with 0 |
+| $60 | L | A 303's line tried in the song (its block's address, 0 none): TRACKSONG has it in what is heard, though it is not in the image |
+| $64 | L | A drum groove tried, the same |
 | $100 | 256 B | The song's file on the drive (`/Music/a.amostrk`), empty for one not saved yet; its samples are looked for from there |
 | $200 | 256 × W | The order list: a pattern for each position |
 | $400 | 256 × W | Each pattern's rows, 1–256 |

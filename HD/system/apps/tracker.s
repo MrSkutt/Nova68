@@ -14,6 +14,7 @@
 ; channel, Space turns editing on and off, Delete or Backspace clears; F1 and F2 the octave; Return
 ; plays the song (F5 is the machine's own), F6 the pattern, F7 from the cursor, Esc stops; F4 (or
 ; Follow) whether the cursor goes with the song as it plays, Edit on or off.
+; Its menu's 303 Line... and Drum Groove... open windows of their own (tracker_make.i).
 ; Cmd+Z, Shift+Cmd+Z undo and redo, Cmd+X, C, V and A the block, Cmd+Up and Down transpose (Shift:
 ; an octave), Cmd+I puts a row in, Cmd+Backspace takes one out (Shift: in every channel). Alt+S
 ; saves (Shift: as), Cmd+O opens.
@@ -113,6 +114,7 @@ KEY_PAGEDOWN    equ     $4E
 KEY_INSERT      equ     $49
 KEY_1           equ     $1E
 KEY_EQUALS      equ     $2E
+KEY_R           equ     $15
 
 ; what plays (playing)
 PL_SONG         equ     1
@@ -177,6 +179,8 @@ M_TAKEINST      equ     18
 M_INSTVIEW      equ     19
 M_NEWINST       equ     20
 M_FOLLOW        equ     21
+M_LINE          equ     22
+M_DRUMS         equ     23
 
 ; what the file sheet is for, and what comes after the question about changes
 S_OPEN          equ     1
@@ -194,7 +198,7 @@ ASK_NEW         equ     2
         dc.l    event
         dc.w    W,H
         dc.l    title
-        dc.l    TRK_SIZE+SONG_MAX+(UNDO_N*UNDO_SLOT)+TRK_PATSIZE    ; memory after its BSS
+        dc.l    TRK_SIZE+SONG_MAX+(UNDO_N*UNDO_SLOT)+TRK_PATSIZE+(2*MK_ROOM)    ; memory after its BSS
         dc.l    0                               ; (songs: the player's, on a double-click)
         dc.l    icon_pic                        ; its icon
         dc.l    menu                            ; its menu
@@ -203,12 +207,14 @@ ASK_NEW         equ     2
 
 ; D0 = what happened, D1, D2, D3 its values → D0 = the answer
 event:  bsr     ticks
+        tst.l   d4                              ; in 303 Line or Drum Groove, windows of their own (tracker_make.i)
+        bne     mk_event
         tst.w   fs_on                           ; the file sheet open: it first (files.s)
         bne     fs_event
 fs_app: cmp.l   #EV_DRAW,d0
         beq     draw
         cmp.l   #EV_TICK,d0
-        beq     tick
+        beq     mk_tick
         cmp.l   #EV_KEY,d0
         beq     key
         cmp.l   #EV_PRESS,d0
@@ -244,6 +250,8 @@ open:   move.l  d1,d7
         move.l  a0,undo
         add.l   #(UNDO_N*UNDO_SLOT),a0
         move.l  a0,clip
+        add.l   #TRK_PATSIZE,a0
+        bsr     mk_open_app
         move.w  #W,win_w
         move.w  #H,win_h
         move.w  #3,octave
@@ -309,6 +317,7 @@ read_song:
         clr.l   msg
         clr.w   iblock_for
         bsr     tidy
+        bsr     mk_newsong
         moveq   #0,d0
         bra.s   .done
 .no:    moveq   #-1,d0
@@ -513,15 +522,7 @@ close:  tst.w   modified
 ; NovaOS makes way for a program: the changes saved (a song without a file in a new one at the
 ; drive's top), where it was kept
 leave:  bsr     unmute
-        move.w  pos,keep+K_POS
-        move.w  row,keep+K_ROW
-        move.w  chan,keep+K_CHAN
-        move.w  col,keep+K_COL
-        move.w  octave,keep+K_OCTAVE
-        move.w  inst,keep+K_INST
-        moveq   #1,d0
-        sub.w   follow,d0
-        move.w  d0,keep+K_NOFOLLOW
+        bsr     noted
         tst.w   modified
         beq     none
         lea     keep,a0                         ; (none, or a module read: a name of its own)
@@ -532,6 +533,20 @@ leave:  bsr     unmute
         beq     none
 .save:  bsr     save_keep
         bra     none
+
+; Where it is, for NovaOS to keep (each frame: NovaOS may write it down at any time)
+noted:  move.w  pos,keep+K_POS
+        move.w  row,keep+K_ROW
+        move.w  chan,keep+K_CHAN
+        move.w  col,keep+K_COL
+        move.w  octave,keep+K_OCTAVE
+        move.w  inst,keep+K_INST
+        move.l  d0,-(sp)
+        moveq   #1,d0
+        sub.w   follow,d0
+        move.w  d0,keep+K_NOFOLLOW
+        move.l  (sp)+,d0
+        rts
 
 ; keep: a name at the drive's top that no file has, /untitled.amostrk, /untitled 2.amostrk … (none,
 ; keep empty, if they all are)
@@ -593,6 +608,7 @@ make_title:
 
 ; Changed: a star in its title
 changed:
+        move.w  #1,mk_stale
         tst.w   modified
         bne.s   .done
         move.w  #1,modified
@@ -4919,6 +4935,10 @@ menu_chosen:
         beq     toggle_view
         cmp.w   #M_NEWINST,d1
         beq     new_inst
+        cmp.w   #M_LINE,d1
+        beq     open_line
+        cmp.w   #M_DRUMS,d1
+        beq     open_drums
         bra     none
 
 ; ── The question about changes ──────────────────────────────────────────────
@@ -5045,6 +5065,7 @@ hex_at: movem.l d0-d1/a1,-(sp)
         rts
 
         include "../files.s"
+        include "tracker_make.i"
 
         data
 
@@ -5248,6 +5269,21 @@ mi_follow:
         dc.l    txt_m_follow
         dc.w    0
         dc.l    0
+        dc.w    M_LINE
+        dc.l    txt_m_line
+        dc.w    M_DRUMS
+        dc.l    txt_m_drums
+        dc.w    0
+        dc.l    0
+        dc.w    MENU_SUB                        ; (all of them in one menu are more than the screen has room for)
+        dc.l    menu_pos
+        dc.w    MENU_SUB
+        dc.l    menu_rows
+        dc.w    MENU_SUB
+        dc.l    menu_insts
+        dc.w    -1
+menu_pos:
+        dc.l    txt_m_positions
         dc.w    M_INSPOS
         dc.l    txt_m_inspos
         dc.w    M_DELPOS
@@ -5256,8 +5292,9 @@ mi_follow:
         dc.l    txt_m_newpat
         dc.w    M_CLONE
         dc.l    txt_m_clone
-        dc.w    0
-        dc.l    0
+        dc.w    -1
+menu_rows:
+        dc.l    txt_m_rows
         dc.w    M_UP
         dc.l    txt_m_up
         dc.w    M_DOWN
@@ -5266,8 +5303,9 @@ mi_follow:
         dc.l    txt_m_insrow
         dc.w    M_DELROW
         dc.l    txt_m_delrow
-        dc.w    0
-        dc.l    0
+        dc.w    -1
+menu_insts:
+        dc.l    txt_m_insts
         dc.w    M_INSTVIEW
         dc.l    txt_m_instview
         dc.w    M_NEWINST
@@ -5348,6 +5386,9 @@ txt_save:       dc.b    "Save",0
 txt_cancel:     dc.b    "Cancel",0
 txt_dontsave:   dc.b    "Don't Save",0
 txt_menu:       dc.b    "Song",0
+txt_m_positions: dc.b   "Positions",0
+txt_m_rows:     dc.b    "Notes and Rows",0
+txt_m_insts:    dc.b    "Instruments",0
 txt_m_new:      dc.b    "New Song",0
 txt_m_open:     dc.b    "Open",9,"Cmd+O",0
 txt_m_save:     dc.b    "Save",9,"Alt+S",0

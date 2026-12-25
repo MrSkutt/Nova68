@@ -16,7 +16,16 @@ public interface ITrackFiles
 
     /// <summary>What the image asks to be played (its PLAY fields) as an .n68s; samples looked for
     /// from <paramref name="songFolder"/> (null: the song has no file yet). Null if it cannot be played.</summary>
-    byte[]? Compile(ReadOnlySpan<byte> image, string? songFolder);
+    /// <param name="line">A 303's line tried in it (<see cref="Make"/>'s block), heard though it is not in the image; empty: none.</param>
+    /// <param name="drums">A drum groove tried in it, the same.</param>
+    byte[]? Compile(ReadOnlySpan<byte> image, string? songFolder, ReadOnlySpan<byte> line = default, ReadOnlySpan<byte> drums = default);
+
+    /// <summary>A 303's line or a drum groove (its block: TMB_… in nova68.i) made, changed, put in the image or kept, as
+    /// <paramref name="op"/> (TMK_…) says → what that gives.</summary>
+    /// <param name="room">The image, with room for the largest.</param>
+    /// <param name="names">Where the names of the list go (TMK_NAMES).</param>
+    /// <param name="kept">The folder of those one has kept; null: there is none to keep them in.</param>
+    int Make(Span<byte> room, Span<byte> block, int op, uint value, Span<byte> names, string? kept);
 
     /// <summary>The image's length, from its header (0 if it is not one).</summary>
     int Length(ReadOnlySpan<byte> header);
