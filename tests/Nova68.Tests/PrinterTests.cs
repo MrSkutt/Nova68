@@ -39,6 +39,70 @@ public class PrinterTests
     }
 
     [Fact]
+    public void The_printers_sound_is_made_as_it_plays_the_same_each_time_and_the_head_heard_where_it_is()
+    {
+        var job = Print("HELLO\r\n" + new string(' ', 70) + "WORLD\r\n\f");
+        using var sound = new PrinterSound(job);
+        Assert.Equal(PrinterSound.SampleRate, sound.Rate);
+        Assert.InRange(sound.Frames, (long)(job.Duration * 44100), (long)((job.Duration + 1) * 44100));
+        short[] All()
+        {
+            var all = new List<short>();
+            var part = new short[2 * 500];
+            int n;
+            while ((n = sound.Read(part, 500)) > 0) all.AddRange(part.AsSpan(0, n * 2));
+            return [.. all];
+        }
+        var first = All();
+        Assert.Equal(sound.Frames * 2, first.Length);                          // all of it, then its end
+        Assert.Equal(0, sound.Read(new short[2], 1));
+        sound.Rewind();
+        Assert.Equal(first, All());                                             // again: the same
+        double Loud(float t0, float t1, int side)
+        {
+            double sum = 0;
+            for (var i = (int)(t0 * 44100); i < (int)(t1 * 44100); i++) sum += (double)first[2 * i + side] * first[2 * i + side];
+            return Math.Sqrt(sum / ((t1 - t0) * 44100));
+        }
+        var (hello, world) = (job.Passes[0], job.Passes[1]);
+        Assert.True(Loud(hello.T0, hello.T1, 0) > 1000);                        // the pins: heard …
+        Assert.True(Loud(hello.T0, hello.T1, 0) > Loud(hello.T0, hello.T1, 1) * 1.2);   // … at the left, where HELLO is,
+        Assert.True(Loud(world.T0, world.T1, 1) > Loud(world.T0, world.T1, 0) * 1.2);   // and at the right
+        var feed = job.Feeds[^1];                                               // the form feed: the paper's motor, quieter than the pins
+        Assert.InRange(Loud(feed.T0 + 0.2f, feed.T1 - 0.2f, 0), 300, Loud(hello.T0, hello.T1, 0));
+        Assert.True(Loud(job.Duration + 0.4f, job.Duration + 0.55f, 0) < 300);  // and then quiet
+    }
+
+    [Fact]
+    public void A_24_pin_head_prints_the_same_letters_with_their_strokes_whole_slower_and_sideways_too()
+    {
+        var text = Encoding.Latin1.GetBytes("HELLO, World\r\n\u000fcondensed\u0012 \u001b4italic\u001b5\r\n");
+        var draft = PrintJob.Print(text);
+        var fine = PrintJob.Print(text, pins: 24);
+        Assert.Equal(9, draft.Pins);
+        Assert.Equal(24, fine.Pins);
+        Assert.All(draft.Dots, d => Assert.False(d.Fine));
+        Assert.All(fine.Dots, d => Assert.True(d.Fine));                // its thinner pins
+        Assert.True(fine.Dots.Count > draft.Dots.Count * 2);            // close together: the strokes whole
+        Assert.All(fine.Dots, d => Assert.Equal(MathF.Round((d.Y - PrintJob.TopMargin) * 180), (d.Y - PrintJob.TopMargin) * 180, 2));   // on its rows, 1/180 inch
+        Assert.Equal(draft.Dots.Min(d => d.X), fine.Dots.Min(d => d.X), 2);     // the letters where they were …
+        Assert.Equal(draft.Dots.Max(d => d.X), fine.Dots.Max(d => d.X), 1);
+        Assert.Equal(draft.Dots.Max(d => d.Y), fine.Dots.Max(d => d.Y), 1);
+        Assert.Equal(draft.Passes.Count, fine.Passes.Count);
+        Assert.True(fine.Duration > draft.Duration);                    // … and printed slower
+        var across = fine.Dots.Where(d => d.Y < PrintJob.TopMargin + 0.12f).Select(d => d.X).Distinct().Order().ToList();
+        Assert.InRange(across.Zip(across.Skip(1), (a, b) => b - a).Where(gap => gap < 0.02f).Max(), 0.004f, 1 / 150f);   // a column each 1/180 inch
+        Assert.Equal(2, PrintJob.Print(PrintJob.FromText("one\fTWO"), pins: 24).Pages);
+        var turned = PrintJob.Print(text, landscape: true, pins: 24);  // sideways: bands of its 24 rows
+        Assert.All(turned.Dots, d => Assert.True(d.Fine));
+        Assert.InRange(turned.Dots.Count, fine.Dots.Count / 2, fine.Dots.Count * 2);
+        Assert.True(turned.Passes.Count < PrintJob.Print(text, landscape: true).Passes.Count);
+        var printer = new DotMatrixPrinter { Pins = 24 };
+        Assert.Equal(24, ((Printout)printer.Open(text)).Job.Pins);
+        Assert.StartsWith("%PDF-1.4", Encoding.Latin1.GetString(printer.Pdf(text)));
+    }
+
+    [Fact]
     public void A_printout_is_a_PDF_a_sheet_a_page()
     {
         var pdf = new DotMatrixPrinter().Pdf(PrintJob.FromText("Page one\fPage two"));
@@ -103,12 +167,22 @@ public class PrinterTests
             Assert.Equal(0, m.Bus.Read16(At("printing")));
             var (top, left) = NovaOSTests.FrontOrigin(m);
             void Click(int x) { m.Input.MouseMove(left + x, top + 5 + 11); Frames(20); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6); }
-            Click(232 + 2 * 80 + 40);                                   // Laser: the paper, chosen first
+            Click(184 + 2 * 68 + 34);                                   // Laser: the paper, chosen first
             Assert.Equal("2", File.ReadAllText(Path.Combine(dir, "system", "printer.cfg")));
             Assert.Equal(2, m.Host.Printer!.Paper);
             var pdf = Encoding.Latin1.GetString(File.ReadAllBytes(Path.Combine(dir, "test.pdf")));
             Assert.Contains("/MediaBox [0 0 612 792]", pdf);            // its PDF on it: 8.5 × 11 inches
-            Click(8 + 30);                                              // Print
+            var draft = m.Bus.Read32(At("length"));
+            Click(394 + 75);                                            // 24 pin: its head, the printout opened again for it
+            Assert.Equal("34", File.ReadAllText(Path.Combine(dir, "system", "printer.cfg")));
+            Assert.Equal(24, m.Host.Printer!.Pins);
+            Assert.Equal(1, m.Bus.Read16(At("ready")));
+            Assert.True(m.Bus.Read32(At("length")) > draft);            // (letter quality: slower)
+            Click(394 + 25);                                            // 9 pin again
+            Assert.Equal("2", File.ReadAllText(Path.Combine(dir, "system", "printer.cfg")));
+            Assert.Equal(9, m.Host.Printer!.Pins);
+            Assert.Equal(draft, m.Bus.Read32(At("length")));
+            Click(8 + 24);                                              // Print
             Assert.Equal(1, m.Bus.Read16(At("printing")));
             Assert.Equal(1, m.Bus.Read16(At("playing")));               // its sound: the clock
             var length = m.Bus.Read32(At("length"));
@@ -118,7 +192,7 @@ public class PrinterTests
             var after = m.Bus.Read32(At("now"));
             Assert.InRange(after - before, 700u, 1300u);                // a second on
             Frames(60);
-            Click(8 + 72 + 30);                                         // Finish
+            Click(8 + 52 + 26);                                         // Finish
             Assert.Equal(0, m.Bus.Read16(At("printing")));
             Assert.Equal(0, m.Bus.Read16(At("playing")));
             Assert.Equal(length, m.Bus.Read32(At("now")));
@@ -143,13 +217,13 @@ public class PrinterTests
             m.Input.MouseButton(0, false); Frames(4);
             Assert.Equal(40u, Back());                                  // (20 pixels: 2/72 inch each)
             Assert.Equal(0, m.Bus.Read16(At("turning")));
-            Click(480 + 20);                                            // Landscape: sideways, opened again on it
+            Click(500 + 20);                                            // Landscape: sideways, opened again on it
             Assert.Equal("18", File.ReadAllText(Path.Combine(dir, "system", "printer.cfg")));
             Assert.True(m.Host.Printer!.Landscape);
             Assert.Equal(1, m.Bus.Read16(At("ready")));
             Assert.NotEqual(length, m.Bus.Read32(At("length")));
             Assert.Contains("/Rotate 90", Encoding.Latin1.GetString(File.ReadAllBytes(Path.Combine(dir, "test.pdf"))));
-            Click(8 + 30);                                              // printed sideways, to its end by itself
+            Click(8 + 24);                                              // printed sideways, to its end by itself
             length = m.Bus.Read32(At("length"));
             Frames((int)(length * 60 / 1000) + 60);
             Assert.Equal(0, m.Bus.Read16(At("printing")));

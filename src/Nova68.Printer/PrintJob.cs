@@ -5,9 +5,9 @@ namespace Nova68.Printer;
 /// <summary>
 /// A dot struck on the paper: where (inches from the left edge and from the first page's top), when
 /// (seconds), and in which of a colour ribbon's inks (ESC r: 0 black, 1 magenta, 2 cyan, 3 violet,
-/// 4 yellow, 5 orange, 6 green).
+/// 4 yellow, 5 orange, 6 green); Fine: struck by one of a 24-pin head's thinner pins.
 /// </summary>
-public readonly record struct Dot(float X, float Y, float Time, byte Colour = 0);
+public readonly record struct Dot(float X, float Y, float Time, byte Colour = 0, bool Fine = false);
 
 /// <summary>The head's way across a line: from X0 to X1 between T0 and T1 (its row at Y).</summary>
 public readonly record struct HeadPass(float T0, float T1, float X0, float X1, float Y, int Dots);
@@ -33,7 +33,10 @@ public sealed class PrintJob
     public const float PinPitch = 1f / 72f;             // the pins' rows
     public const float HeadSpeed = 8f;                  // inches a second (80 characters of pica)
     public const float ReturnSpeed = 24f;               // the carriage brought back (a third of a second across)
-    public const float FeedSpeed = 4f;                  // inches of paper a second
+    public const float FinePitch = 1f / 180f;           // a 24-pin head's rows
+    public const float FineSpeed = 6f;                  // … and its speed: letter quality takes longer
+    private const int FineLetter = 0x4000_0000, FineRows = 0x2000_0000;   // (a column of 24 pins: a letter's; one of the 9 pins' dots on its rows)
+    public const float FeedSpeed = 2.5f;                 // inches of paper a second
 
     public List<Dot> Dots { get; } = [];
     public List<HeadPass> Passes { get; } = [];
@@ -78,8 +81,16 @@ public sealed class PrintJob
     private readonly float _left = LeftMargin, _width = LineWidth, _top = TopMargin, _bottom = BottomMargin, _page = PageHeight;
     private float _x, _y, _head, _time;
 
-    private PrintJob(bool landscape = false)
+    private readonly int _pins;
+
+    /// <summary>Its head's pins: 9 (draft: each dot seen), or 24 (letter quality: the same letters, their strokes whole).</summary>
+    public int Pins => _pins;
+
+    private float Speed => _pins == 24 ? FineSpeed : HeadSpeed;
+
+    private PrintJob(bool landscape = false, int pins = 9)
     {
+        _pins = pins == 24 ? 24 : 9;
         _landscape = landscape;
         if (landscape) (_left, _width, _top, _bottom, _page) = (0.5f, 10f, LeftMargin, LeftMargin, PaperWidth);
         _x = _head = _left;
@@ -91,9 +102,9 @@ public sealed class PrintJob
     private bool _forward = true;
 
     /// <summary>What the printer was sent, printed.</summary>
-    public static PrintJob Print(ReadOnlySpan<byte> data, bool landscape = false)
+    public static PrintJob Print(ReadOnlySpan<byte> data, bool landscape = false, int pins = 9)
     {
-        var job = new PrintJob(landscape);
+        var job = new PrintJob(landscape, pins);
         job.Run(data);
         if (landscape) job.Turn();
         return job;
@@ -104,12 +115,15 @@ public sealed class PrintJob
     // printer would: a band of 8 rows a pass, left to right, the paper fed between them
     private void Turn()
     {
+        var fine = _pins == 24;                                         // (24 pins: a band of 24 of its rows)
+        var pitch = fine ? FinePitch : PinPitch;
+        var rows = fine ? 24 : 8;
         var dots = Dots.Select(d =>
         {
             var sheet = MathF.Floor(d.Y / _page);
             var x = d.Y - sheet * _page;
             var y = sheet * PageHeight + PageHeight - d.X;
-            return (X: x, Row: (int)MathF.Round(y / PinPitch), d.Colour);
+            return (X: x, Row: (int)MathF.Round(y / pitch), d.Colour, d.Fine);
         }).OrderBy(d => d.Row).ThenBy(d => d.Colour).ThenBy(d => d.X).ToList();
         Dots.Clear(); Passes.Clear(); Feeds.Clear(); Returns.Clear();
         _x = _head = LeftMargin;
@@ -119,18 +133,18 @@ public sealed class PrintJob
         for (var i = 0; i < dots.Count;)
         {
             var row = dots[i].Row;                                       // a band: these 8 rows
-            var band = dots.Skip(i).TakeWhile(d => d.Row < row + 8).ToList();
+            var band = dots.Skip(i).TakeWhile(d => d.Row < row + rows).ToList();
             i += band.Count;
-            var y = row * PinPitch;
+            var y = row * pitch;
             if (y > _y + 0.0001f) Feed(y);
             foreach (var ink in band.GroupBy(d => d.Colour))               // (a pass for each ink)
             {
                 _colour = ink.Key;
-                foreach (var column in ink.GroupBy(d => MathF.Round(d.X * 1000)))
+                foreach (var column in ink.GroupBy(d => (MathF.Round(d.X * 1000), d.Fine)))
                 {
                     var pins = 0;
-                    foreach (var d in column) pins |= 0x80 >> (d.Row - row);
-                    _columns.Add((column.First().X, pins));
+                    foreach (var d in column) pins |= fine ? 1 << (d.Row - row) : 0x80 >> (d.Row - row);
+                    _columns.Add((column.First().X, fine ? pins | (column.Key.Fine ? FineLetter : FineRows) : pins));
                 }
                 PrintLine();
             }
@@ -244,6 +258,21 @@ public sealed class PrintJob
             _x = _left;
             LineFeed(_lineSpacing);
         }
+        if (_pins == 24)
+        {
+            // 24 pins: the same letter, its strokes whole — a column each 1/180 inch, each pin that
+            // is on a stroke (bold: struck again a little on)
+            var n = Math.Max(16, (int)MathF.Ceiling(w * 180 - 0.01f));       // (narrow letters: closer, as it can)
+            var columns = FineGlyph(code & 0xFF, n, _italic, _underline);
+            for (var j = 0; j < n; j++)
+            {
+                if (columns[j] == 0) continue;
+                _columns.Add((_x + j * w / n, columns[j] | FineLetter));
+                if (_bold) _columns.Add((_x + j * w / n + 1f / 240, columns[j] | FineLetter));
+            }
+            _x += w;
+            return;
+        }
         var glyph = Font.AsSpan((code & 0xFF) * 8, 8);
         var step = w / 8;
         // Each row's dots: a stroke two dots wide (as the screen's letters have them) struck as one,
@@ -273,6 +302,54 @@ public sealed class PrintJob
         _x += w;
     }
 
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(int Code, int Columns, bool Italic, bool Underline), int[]> FineGlyphs = new();
+
+    // A letter for 24 pins, N columns across its cell: for each column its pins (bit 0 the top one, a
+    // row 1/180 inch). The 9 pins' dots are its skeleton: each pin within a thin stroke's reach of a
+    // dot, or of the line between two dots next to each other, strikes.
+    private static int[] FineGlyph(int code, int n, bool italic, bool underline) => FineGlyphs.GetOrAdd((code, n, italic, underline), key =>
+    {
+        var glyph = Glyph(key.Code);
+        var points = new List<(float X, float Y)>();
+        for (var r = 0; r < 8; r++)
+            for (var c = 0; c < 8;)
+            {
+                if ((glyph[r] & (0x80 >> c)) == 0) { c++; continue; }
+                var run = 1;
+                while (c + run < 8 && (glyph[r] & (0x80 >> (c + run))) != 0) run++;
+                if (run == 2) points.Add((c + 0.5f, r));
+                else for (var k = 0; k < run; k++) points.Add((c + k, r));
+                c += run;
+            }
+        var strokes = new List<(float X0, float Y0, float X1, float Y1)>();
+        for (var a = 0; a < points.Count; a++)
+        {
+            strokes.Add((points[a].X, points[a].Y, points[a].X, points[a].Y));
+            for (var b = a + 1; b < points.Count; b++)
+                if (MathF.Abs(points[a].X - points[b].X) <= 1.01f && MathF.Abs(points[a].Y - points[b].Y) <= 1.01f)
+                    strokes.Add((points[a].X, points[a].Y, points[b].X, points[b].Y));
+        }
+        if (key.Underline) strokes.Add((-0.5f, 8.25f, 8.5f, 8.25f));
+        const float reach = 0.35f;
+        var columns = new int[key.Columns];
+        for (var j = 0; j < key.Columns; j++)
+            for (var pin = 0; pin < 24; pin++)
+            {
+                var y = pin * (FinePitch / PinPitch);                   // (in the 9 pins' rows)
+                var x = j * 8f / key.Columns - (key.Italic ? (7 - y) * 0.18f : 0);
+                foreach (var s in strokes)
+                {
+                    float dx = s.X1 - s.X0, dy = s.Y1 - s.Y0, length = dx * dx + dy * dy;
+                    var along = length == 0 ? 0 : Math.Clamp(((x - s.X0) * dx + (y - s.Y0) * dy) / length, 0, 1);
+                    float ex = x - s.X0 - along * dx, ey = y - s.Y0 - along * dy;
+                    if (ex * ex + ey * ey > reach * reach) continue;
+                    columns[j] |= 1 << pin;
+                    break;
+                }
+            }
+        return columns;
+    });
+
     // The line gathered printed: the head goes along it (the other way than the line before), striking each column
     private void PrintLine()
     {
@@ -292,7 +369,17 @@ public sealed class PrintJob
         var order = _forward ? _columns : Enumerable.Reverse(_columns);
         foreach (var (x, pins) in order)
         {
-            var t = t0 + MathF.Abs(x - start) / HeadSpeed;
+            var t = t0 + MathF.Abs(x - start) / Speed;
+            if ((pins & (FineLetter | FineRows)) != 0)                  // 24 pins: bit 0 the top one
+            {
+                for (var p = 0; p < 24; p++)
+                {
+                    if ((pins & 1 << p) == 0) continue;
+                    Dots.Add(new Dot(x, _y + p * FinePitch, t, _colour, (pins & FineLetter) != 0));
+                    dots++;
+                }
+                continue;
+            }
             var nine = (pins & 0x200) != 0;                             // a letter's: 9 pins; graphics' 8, the top 8
             for (var p = 0; p < 9; p++)
             {
@@ -302,7 +389,7 @@ public sealed class PrintJob
                 dots++;
             }
         }
-        _time = t0 + MathF.Abs(end - start) / HeadSpeed;
+        _time = t0 + MathF.Abs(end - start) / Speed;
         Passes.Add(new HeadPass(t0, _time, start, end, _y, dots));
         _head = end;
         _columns.Clear();

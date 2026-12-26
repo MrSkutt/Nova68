@@ -11,7 +11,7 @@ public enum PaperKind { GreenBar, White, Laser }
 public static class Paper
 {
     private const float HoleRadius = 0.078f, HolePitch = 0.5f, BarHeight = 0.5f;
-    private const float DotRadius = 0.0072f;
+    private const float DotRadius = 0.0072f, FineRadius = 0.0052f;      // (a 24-pin head's pins are thinner)
 
     /// <summary>A laser printer's sheet: where it lies under the head (its left edge) and how wide.</summary>
     public const float LaserLeft = 0.5f, LaserWidth = 8.5f;
@@ -80,6 +80,7 @@ public static class Paper
         var dots = job.Dots;
         var first = FirstAtOrBelow(dots, y0 - 0.3f);
         var r = DotRadius * dpi + 0.35f;
+        var fine = FineRadius * dpi + 0.3f;
         for (var i = first; i < dots.Count; i++)
         {
             var d = dots[i];
@@ -87,8 +88,10 @@ public static class Paper
             if (d.Y > y0 + h / dpi + 0.3f) break;
             var cx = (d.X - x0) * dpi;
             var cy = (d.Y - y0) * dpi;
-            if (d.Colour == 0) Disc(rgb, w, h, cx, cy, r, Ink);
-            else Disc(rgb, w, h, cx, cy, r, Inks[d.Colour], true);
+            // (a cloth ribbon: no two dots as dark, and paler for a stretch where it is worn)
+            var ink = 0.74f + 0.11f * (((uint)i * 2654435761u >> 16 & 255) / 255f) + 0.05f * MathF.Sin(d.X * 2.3f + d.Y * 0.9f);
+            if (d.Colour == 0) Disc(rgb, w, h, cx, cy, d.Fine ? fine : r, Ink, ink);
+            else Disc(rgb, w, h, cx, cy, d.Fine ? fine : r, Inks[d.Colour], ink, true);
         }
         return rgb;
     }
@@ -111,7 +114,7 @@ public static class Paper
 
     // A dot of ink: its edge soft, darker where dots overlap (a colour's laid over what is under it,
     // as inks are: yellow over cyan green)
-    private static void Disc(byte[] rgb, int w, int h, float cx, float cy, float r, (byte R, byte G, byte B) Ink, bool over = false)
+    private static void Disc(byte[] rgb, int w, int h, float cx, float cy, float r, (byte R, byte G, byte B) Ink, float ink, bool over = false)
     {
         int x0 = (int)MathF.Floor(cx - r - 1), x1 = (int)MathF.Ceiling(cx + r + 1);
         int y0 = (int)MathF.Floor(cy - r - 1), y1 = (int)MathF.Ceiling(cy + r + 1);
@@ -120,7 +123,7 @@ public static class Paper
             {
                 var dx = x + 0.5f - cx;
                 var dy = y + 0.5f - cy;
-                var a = Math.Clamp(r - MathF.Sqrt(dx * dx + dy * dy) + 0.5f, 0, 1) * 0.85f;
+                var a = Math.Clamp(r - MathF.Sqrt(dx * dx + dy * dy) + 0.5f, 0, 1) * ink;
                 if (a <= 0) continue;
                 var o = (y * w + x) * 3;
                 if (over)
