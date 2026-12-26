@@ -25,7 +25,7 @@ public class FolioTests
     private const int KeyZ = 0x1D, KeyC = 0x06, KeyV = 0x19;
     private const int KeyP = 0x13, PageDown = 0x4E;
     private const int MenuPrint = 79, MenuPlaceText = 103, MenuPlacePicture = 120, MenuPlaceSymbol = 137, MenuLink = 161, MenuEvery = 195,
-        MenuPageNumber = 212, MenuNewPage = 236, MenuWrap = 277;
+        MenuPageNumber = 212, MenuPageRoman = 229, MenuNewPage = 253, MenuWrap = 294;
 
     /// <summary>A place on the page (tenths of a mm) on the screen, the page seen whole in the window at 1280 × 720:
     /// its left 421, top 66 in the window (its content at 65, 71), 11077 pixels a tenth of a mm (16.16).</summary>
@@ -339,6 +339,8 @@ public class FolioTests
                 s.Click(ToolText, BarY); s.Drag(ex, ey, fx, fy);       // a foot on every page, its number
                 s.Type("Page ");
                 s.Menu(MenuPageNumber);
+                s.Type(" ");
+                s.Menu(MenuPageRoman);                                  // and in Roman numerals
                 s.Key(Esc);
                 s.Menu(MenuEvery);
                 s.Drag(300, 113, 300, At(0, 500).Y);                    // a guide from the top ruler, 50 mm down
@@ -354,7 +356,7 @@ public class FolioTests
             Assert.Equal((0, 2, 2), (doc.Frames[0].Page, doc.Frames[0].Next, doc.Frames[0].Cols));
             Assert.Equal((0, 0, 2), (doc.Frames[1].Page, doc.Frames[1].Next, doc.Frames[1].Cols));   // (new ones as the last)
             Assert.Equal(255, doc.Frames[2].Page);
-            Assert.Equal("Page \u0001", doc.Frames[2].Text);
+            Assert.Equal("Page \u0001 \u0002", doc.Frames[2].Text);
             Assert.Equal("", doc.Frames[1].Text);
         }
         finally { Directory.Delete(dir, true); }

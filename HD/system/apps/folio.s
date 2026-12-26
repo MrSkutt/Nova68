@@ -17,7 +17,7 @@
 ; the text goes on in it, frame to frame and page to page; the letters are the text's (its first
 ; frame's), and Unlink ends it at the frame chosen. Up to 99 pages: New Page, Delete Page, PageUp and
 ; PageDown or the foot's < and >. On Every Page puts the frame chosen on each (a head, a foot), and
-; Insert Page Number puts its page's number in it. Rulers in centimetres: dragged from, a guide;
+; Insert Page Number puts its page's number in it (Insert Roman Page Number: i, ii, iii …). Rulers in centimetres: dragged from, a guide;
 ; frames snap to guides. Print (Cmd+P) draws each page at 216 dots an inch and strikes it on the
 ; dot-matrix printer (ESC * 3, three passes a band), greys as more or fewer dots; on a laser printer
 ; (HOST_PRNPAPER answers PRN_LASER) at 300 dots an inch, its own ESC * 30 bands of 8 rows, dot for dot.
@@ -233,6 +233,7 @@ M_NEWPAGE       equ     14
 M_DELPAGE       equ     15
 M_SYMBOL        equ     16
 M_WRAP          equ     17
+M_PAGEROMAN     equ     18
 WRAP_GAP        equ     20                      ; text flowing around a frame: this far from it (tenths of a mm)
 WRAP_MIN        equ     100                     ; and a row no narrower (else the next row)
 S_OPEN          equ     1                       ; what the file sheet is for
@@ -2539,6 +2540,8 @@ head_of:
 char_adv:
         cmp.l   #1,d0
         beq.s   .num
+        cmp.l   #2,d0
+        beq.s   .num
         bsr     glyph_of
         bra     advance
 .num:   movem.l d1/a0,-(sp)
@@ -2555,15 +2558,35 @@ char_adv:
         movem.l (sp)+,d1/a0
         rts
 
-; The page's number (pg_num) as digits → A0
+; The page's number (pg_num) as digits (D0 = 1) or Roman numerals (D0 = 2) → A0
 pg_digits:
-        move.l  a1,-(sp)
+        movem.l d1-d2/a1-a3,-(sp)
         lea     pgnum_buf,a1
+        cmp.l   #2,d0
+        beq.s   .roman
         moveq   #0,d0
         move.w  pg_num,d0
         bsr     number
-        lea     pgnum_buf,a0
-        move.l  (sp)+,a1
+        bra.s   .done
+.roman: moveq   #0,d1
+        move.w  pg_num,d1
+        lea     roman_vals,a2
+        lea     roman_marks,a3
+.val:   move.w  (a2)+,d2
+        beq.s   .end
+.take:  cmp.w   d2,d1
+        blo.s   .nextv
+        sub.w   d2,d1
+        move.l  a3,a0
+.cp:    move.b  (a0)+,d0
+        beq.s   .take
+        move.b  d0,(a1)+
+        bra.s   .cp
+.nextv: addq.l  #4,a3
+        bra.s   .val
+.end:   clr.b   (a1)
+.done:  lea     pgnum_buf,a0
+        movem.l (sp)+,d1-d2/a1-a3
         rts
 
 ; Line A1 (frame A2 its text's first: its place) → D0 where it starts across, D1 what each space
@@ -2732,6 +2755,8 @@ draw_text_frame:
         move.l  a0,d1
         sub.l   a4,d1                           ; (the next one's place)
         cmp.l   #1,d0
+        beq.s   .num
+        cmp.l   #2,d0
         beq.s   .num
         cmp.l   #32,d0
         bne.s   .glyph
@@ -6385,14 +6410,21 @@ wrap_around:
 .ok:    eor.b   #1,FR_WRAP(a2)
         bra     changed
 
-; Insert Page Number: at the cursor, the number of the page it is on (1 in the text)
+; Insert Page Number: at the cursor, the number of the page it is on (1 in the text; 2: in Roman
+; numerals, small)
 page_number:
+        moveq   #1,d0
+        bra.s   page_mark
+page_roman:
+        moveq   #2,d0
+page_mark:
+        move.l  d0,d1
         move.w  editing,d0
         bmi     beep_none
         bsr     frame_at
         bsr     text_of
         move.l  a0,a4
-        moveq   #1,d0
+        move.l  d1,d0
         bsr     insert_char
         bra     changed
 
@@ -6563,6 +6595,8 @@ menu_chosen:
         beq     every_page
         cmp.w   #M_PAGENUM,d1
         beq     page_number
+        cmp.w   #M_PAGEROMAN,d1
+        beq     page_roman
         cmp.w   #M_NEWPAGE,d1
         beq     new_page
         cmp.w   #M_DELPAGE,d1
@@ -7989,6 +8023,8 @@ mi_every:
         dc.l    txt_m_every
         dc.w    M_PAGENUM
         dc.l    txt_m_pagenum
+        dc.w    M_PAGEROMAN
+        dc.l    txt_m_pageroman
         dc.w    0
         dc.l    0
         dc.w    M_NEWPAGE
@@ -8077,6 +8113,10 @@ txt_m_link:     dc.b    "Link Text To",0
 txt_m_unlink:   dc.b    "Unlink",0
 txt_m_every:    dc.b    "On Every Page",0
 txt_m_pagenum:  dc.b    "Insert Page Number",0
+txt_m_pageroman: dc.b   "Insert Roman Page Number",0
+roman_vals:     dc.w    90,50,40,10,9,5,4,1,0
+roman_marks:    dc.b    "xc",0,0,"l",0,0,0,"xl",0,0,"x",0,0,0,"ix",0,0,"v",0,0,0,"iv",0,0,"i",0,0,0
+        even
 txt_m_newpage:  dc.b    "New Page",0
 txt_m_delpage:  dc.b    "Delete Page",0
 txt_m_front:    dc.b    "Bring to Front",0
@@ -8355,7 +8395,7 @@ xmap:       ds.w    PR_COLS
 prn_buf:    ds.b    LZ_LEFT+LZ_PW+(3*20)+16
 prn_path:   ds.b    256
 ruler_buf:  ds.b    8
-pgnum_buf:  ds.b    8
+pgnum_buf:  ds.b    16
 title:      ds.b    80
 status_buf: ds.b    200
 size_buf:   ds.b    8
