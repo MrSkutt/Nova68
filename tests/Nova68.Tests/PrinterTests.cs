@@ -132,6 +132,82 @@ public class PrinterTests
     }
 
     [Fact]
+    public void A_laser_printer_prints_a_sheet_at_a_time_its_letters_and_pictures_whole_at_300_dots_an_inch()
+    {
+        var text = PrintJob.FromText("Hello, laser\nline two");
+        var job = PrintJob.Print(text, pins: 300);
+        Assert.True(job.Laser);
+        Assert.Empty(job.Dots);                                         // nothing struck: no head, no passes
+        Assert.Empty(job.Passes);
+        Assert.Empty(job.Returns);
+        Assert.NotEmpty(job.Marks);
+        Assert.Single(job.Feeds);                                       // the sheet, through it once: 8 a minute
+        Assert.Equal(PrintJob.WarmUp, job.Feeds[0].T0, 3);
+        Assert.Equal(PrintJob.PageHeight / PrintJob.SheetSpeed, job.Feeds[0].T1 - job.Feeds[0].T0, 3);
+        Assert.All(job.Marks, m =>                                      // its toner: on the 300 dots an inch, on the sheet
+        {
+            Assert.InRange(MathF.Abs(m.X * 300 - MathF.Round(m.X * 300)), 0, 0.01f);
+            Assert.InRange(MathF.Abs(m.Y * 300 - MathF.Round(m.Y * 300)), 0, 0.01f);
+            Assert.InRange(m.X, Paper.LaserLeft, Paper.LaserLeft + Paper.LaserWidth);
+            Assert.InRange(m.Time, job.Feeds[0].T0, job.Feeds[0].T1);  // (out with its part of the sheet, top first)
+        });
+        Assert.True(job.Marks.Zip(job.Marks.Skip(1), (a, b) => a.Y <= b.Y && a.Time <= b.Time).All(ok => ok));
+        // the same letters as 24 pins': as wide and as high, where they stand
+        var fine = PrintJob.Print(text, pins: 24);
+        Assert.InRange(job.Marks.Min(m => m.X) - fine.Dots.Min(d => d.X), -0.01f, 0.01f);
+        Assert.InRange(job.Marks.Max(m => m.X + m.W) - fine.Dots.Max(d => d.X), -0.01f, 0.012f);
+        Assert.InRange(job.Marks.Min(m => m.Y) - fine.Dots.Min(d => d.Y), -0.01f, 0.01f);
+        Assert.Equal(2, PrintJob.Print(PrintJob.FromText("one\fTWO"), pins: 300).Pages);
+        Assert.Equal(2, PrintJob.Print(PrintJob.FromText("one\fTWO"), pins: 300).Feeds.Count);
+
+        // graphics: a dot the whole square of its row and column (72 an inch: 4 or 5 of the printer's dots),
+        // black where they are next to each other; a colour ribbon's ink a grey, a smaller square
+        byte[] Picture(byte ink) => [27, (byte)'r', ink, 27, (byte)'*', 5, 4, 0, 0xFF, 0xFF, 0xFF, 0xFF];
+        var black = PrintJob.Print(Picture(0), pins: 300);
+        Assert.Equal(32, black.Marks.Count);
+        Assert.Equal(4 / 72f * 8 / 72f, black.Marks.Sum(m => m.W * m.H), 3);
+        // (printed between the rows, the paper fed a third of one, as Folio prints: a dot as high as that)
+        byte[] between = [27, (byte)'*', 3, 2, 0, 0x80, 0x80, 13, 27, (byte)'J', 1, 27, (byte)'*', 3, 2, 0, 0x80, 0x80, 13, 27, (byte)'J', 1];
+        var close = PrintJob.Print(between, pins: 300);
+        Assert.Equal(4, close.Marks.Count);
+        Assert.InRange(close.Marks.Sum(m => m.W * m.H), 2 / 240f * 2 / 216f * 0.6f, 2 / 240f * 2 / 216f * 1.5f);     // (on its own dots)
+        Assert.All(close.Marks, m => Assert.InRange(m.H, 1 / 300f - 1e-5f, 2 / 300f + 1e-5f));
+        var yellow = PrintJob.Print(Picture(4), pins: 300);
+        Assert.InRange(yellow.Marks.Sum(m => m.W * m.H) / black.Marks.Sum(m => m.W * m.H), 0.03f, 0.3f);
+        var rgb = Paper.Render(black, PrintJob.LeftMargin, PrintJob.TopMargin, 16, 30, 300, kind: PaperKind.Laser);
+        for (var i = 0; i < rgb.Length; i += 3) Assert.True(rgb[i] < 40, $"not black at {i / 3}");     // no paper between its squares
+        var before = Paper.Render(black, PrintJob.LeftMargin, PrintJob.TopMargin, 16, 30, 300, until: 1, kind: PaperKind.Laser);
+        Assert.All(before, v => Assert.True(v > 200));                  // (not out yet: nothing to see)
+
+        // sideways: the page turned onto the sheet, as much toner
+        var turned = PrintJob.Print(text, landscape: true, pins: 300);
+        Assert.InRange(turned.Marks.Count, job.Marks.Count * 0.8, job.Marks.Count * 1.25);      // (its letters a little wider, as the pins print them)
+        Assert.True(turned.Marks.Max(m => m.Y + m.H) - turned.Marks.Min(m => m.Y) > 1);       // (its line down the sheet)
+        Assert.True(turned.Marks.Max(m => m.X + m.W) - turned.Marks.Min(m => m.X) < 0.5f);
+
+        // watched: the sheet out of its slot, whatever the paper chosen; heard: no pins, quieter than them
+        var printer = new DotMatrixPrinter { Pins = 300 };
+        var printout = (Printout)printer.Open(text);
+        Assert.Equal(PaperKind.Laser, printout.Paper);
+        Assert.Equal(0, printout.PaperY(1), 3);
+        Assert.Equal(PrintJob.PageHeight, printout.PaperY(job.Duration), 3);
+        var pixels = new byte[600 * 228];
+        printout.View(pixels, 600, 228, 4);
+        Assert.Contains(pixels, p => p == 76 + 5 * 30 + 5 * 5 + 4);     // (the sheet's white)
+        static double Loud(ISoundSource s)
+        {
+            var buffer = new short[8192]; double sum = 0; long n = 0; int got;
+            while ((got = s.Read(buffer, 4096)) > 0) { for (var i = 0; i < got * 2; i++) sum += (double)buffer[i] * buffer[i]; n += got * 2; }
+            return Math.Sqrt(sum / n);
+        }
+        var laser = Loud(printout.Sound());
+        Assert.InRange(laser, 200, Loud(new Printout(PrintJob.Print(text)).Sound()));
+        var pdf = Encoding.Latin1.GetString(printer.Pdf(text));
+        Assert.Contains("/MediaBox [0 0 612 792]", pdf);                // its PDF: the sheet, at its 300 dots an inch
+        Assert.Contains("/Width 2550 /Height 3300", pdf);
+    }
+
+    [Fact]
     public void A_printout_is_a_PDF_a_sheet_a_page()
     {
         var pdf = new DotMatrixPrinter().Pdf(PrintJob.FromText("Page one\fPage two"));
@@ -196,18 +272,27 @@ public class PrinterTests
             Assert.Equal(0, m.Bus.Read16(At("printing")));
             var (top, left) = NovaOSTests.FrontOrigin(m);
             void Click(int x) { m.Input.MouseMove(left + x, top + 5 + 11); Frames(20); m.Input.MouseButton(0, true); Frames(2); m.Input.MouseButton(0, false); Frames(6); }
-            Click(184 + 2 * 68 + 34);                                   // Laser: the paper, chosen first
+            Click(184 + 2 * 62 + 31);                                   // Sheets: the paper, chosen first
             Assert.Equal("2", File.ReadAllText(Path.Combine(dir, "system", "printer.cfg")));
             Assert.Equal(2, m.Host.Printer!.Paper);
             var pdf = Encoding.Latin1.GetString(File.ReadAllBytes(Path.Combine(dir, "test.pdf")));
             Assert.Contains("/MediaBox [0 0 612 792]", pdf);            // its PDF on it: 8.5 × 11 inches
             var draft = m.Bus.Read32(At("length"));
-            Click(394 + 75);                                            // 24 pin: its head, the printout opened again for it
+            Click(374 + 46 + 23);                                       // 24 pin: its head, the printout opened again for it
             Assert.Equal("34", File.ReadAllText(Path.Combine(dir, "system", "printer.cfg")));
             Assert.Equal(24, m.Host.Printer!.Pins);
             Assert.Equal(1, m.Bus.Read16(At("ready")));
             Assert.True(m.Bus.Read32(At("length")) > draft);            // (letter quality: slower)
-            Click(394 + 25);                                            // 9 pin again
+            Click(374 + 2 * 46 + 23);                                   // Laser: a laser printer, on its sheets
+            Assert.Equal("66", File.ReadAllText(Path.Combine(dir, "system", "printer.cfg")));
+            Assert.Equal(300, m.Host.Printer!.Pins);
+            Assert.Equal(1, m.Bus.Read16(At("ready")));
+            Assert.Contains("/MediaBox [0 0 612 792]", Encoding.Latin1.GetString(File.ReadAllBytes(Path.Combine(dir, "test.pdf"))));
+            Click(184 + 31);                                            // Green bar: no paper for it, so the 24 pins
+            Assert.Equal("32", File.ReadAllText(Path.Combine(dir, "system", "printer.cfg")));
+            Click(374 + 2 * 46 + 23);                                   // Laser again: Sheets with it
+            Assert.Equal("66", File.ReadAllText(Path.Combine(dir, "system", "printer.cfg")));
+            Click(374 + 23);                                            // 9 pin again
             Assert.Equal("2", File.ReadAllText(Path.Combine(dir, "system", "printer.cfg")));
             Assert.Equal(9, m.Host.Printer!.Pins);
             Assert.Equal(draft, m.Bus.Read32(At("length")));
@@ -246,7 +331,7 @@ public class PrinterTests
             m.Input.MouseButton(0, false); Frames(4);
             Assert.Equal(40u, Back());                                  // (20 pixels: 2/72 inch each)
             Assert.Equal(0, m.Bus.Read16(At("turning")));
-            Click(500 + 20);                                            // Landscape: sideways, opened again on it
+            Click(516 + 20);                                            // Landscape: sideways, opened again on it
             Assert.Equal("18", File.ReadAllText(Path.Combine(dir, "system", "printer.cfg")));
             Assert.True(m.Host.Printer!.Landscape);
             Assert.Equal(1, m.Bus.Read16(At("ready")));

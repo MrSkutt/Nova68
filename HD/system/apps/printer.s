@@ -10,10 +10,11 @@
 ; and once printed the wheel, the arrows, Page Up/Down, Home and End pull the paper back to read
 ; it all (HOST_PRNSCROLL), as does the platen's knob at the printer's side, dragged (it turns as
 ; the paper goes); Landscape prints the pages turned, sideways (with the paper: PRN_LANDSCAPE),
-; Sound turns the sound off and on; Green bar, White and Laser choose the paper printed on from now
-; (HOST_PRNPAPER: kept on the drive), the printout shown on it at once; 9 pin and 24 pin choose the
-; printer's head (with the paper: PRN_24PIN): 9 pins print a draft, each dot seen, 24 letter quality,
-; the letters' strokes whole, slower and not as loud.
+; Sound turns the sound off and on; Green bar, White and Sheets choose the paper printed on from now
+; (HOST_PRNPAPER: kept on the drive), the printout shown on it at once; 9 pin, 24 pin and Laser choose
+; the printer (with the paper: PRN_24PIN, PRN_LASER): 9 pins print a draft, each dot seen, 24 letter
+; quality, the letters' strokes whole, slower and not as loud; Laser is a laser printer, 300 dots an
+; inch, a sheet at a time (so Sheets is chosen with it), letters and pictures smooth and black.
 ;
 ; Build:  rmac -p -m68040 -i../../../sdk -o printer.app printer.s
 
@@ -34,12 +35,12 @@ KEY_HOME        equ     $4A
 KEY_END         equ     $4D
 LINE            equ     12                      ; (1/72 inch: a line of text, the wheel's step)
 PAGE            equ     144                     ; (… and Page Up/Down's, two inches)
-SEG_X           equ     184                     ; the paper: Green bar, White, Laser
-SEG_W           equ     68
-HEAD_X          equ     394                     ; the head: 9 pin, 24 pin
-HEAD_W          equ     50
-LAND_X          equ     500                     ; Landscape (a box to tick)
-LAND_W          equ     96
+SEG_X           equ     184                     ; the paper: Green bar, White, Sheets
+SEG_W           equ     62
+HEAD_X          equ     374                     ; the head: 9 pin, 24 pin, Laser
+HEAD_W          equ     46
+LAND_X          equ     516                     ; Landscape (a box to tick)
+LAND_W          equ     82
 KNOB_X          equ     VIEW_W-56               ; the knob (pressed there and dragged: the paper turned)
 KNOB_Y          equ     BAR_H+116                ; (Printout.KnobPlace: its top, at this size)
 
@@ -100,7 +101,7 @@ open:   move.l  #-1,HOST+HOST_ARG0               ; the paper the printer has
         and.w   #1,d1
         move.w  d1,landscape
         lsr.w   #1,d0
-        and.w   #1,d0
+        and.w   #3,d0
         move.w  d0,head
         move.w  #1,sound
         clr.b   path
@@ -387,7 +388,7 @@ press:  move.l  d1,d5
         tst.l   d0
         bne     .paper
         dbf     d7,.seg
-        moveq   #1,d7                           ; the head: 9 pins or 24
+        moveq   #2,d7                           ; the head: 9 pins, 24, or a laser printer
 .pins:  move.l  d7,d1
         mulu.w  #HEAD_W,d1
         add.l   #HEAD_X,d1
@@ -419,8 +420,16 @@ press:  move.l  d1,d5
 .land:  eor.w   #1,landscape
         bra.s   .chosen
 .head:  move.w  d7,head
+        cmp.w   #2,d7                           ; (a laser printer prints on sheets)
+        bne.s   .chosen
+        move.w  #2,paper
         bra.s   .chosen
 .paper: move.w  d7,paper
+        cmp.w   #2,d7                           ; (fan-fold paper: not in a laser printer, the 24 pins then)
+        beq.s   .chosen
+        cmp.w   #2,head
+        bne.s   .chosen
+        move.w  #1,head
 .chosen:
         moveq   #0,d0                           ; the paper, upright or sideways, and the head, for the printer …
         move.w  head,d0
@@ -568,8 +577,8 @@ txt_again:      dc.b    "Print",0
 txt_finish:     dc.b    "Finish",0
 txt_sound:      dc.b    "Sound",0
 txt_landscape:  dc.b    "Landscape",0
-txt_papers:     dc.b    "Green bar",0,"White",0,"Laser",0,0
-txt_heads:      dc.b    "9 pin",0,"24 pin",0,0
+txt_papers:     dc.b    "Green bar",0,"White",0,"Sheets",0,0
+txt_heads:      dc.b    "9 pin",0,"24 pin",0,"Laser",0,0
 txt_printing:   dc.b    "Printing ",0
 txt_printed:    dc.b    "Printed ",0
 txt_ready:      dc.b    "Ready (choose the paper and the head, then Print): ",0
@@ -590,7 +599,7 @@ sound:          ds.w    1                       ; heard (1) or not
 ready:          ds.w    1                       ; opened, waiting for Print
 back:           ds.l    1                       ; the paper pulled back (1/72 inch)
 landscape:      ds.w    1                       ; printed sideways (1) or upright
-head:           ds.w    1                       ; its head: 9 pins (0) or 24 (1)
+head:           ds.w    1                       ; its head: 9 pins (0), 24 (1), or a laser printer (2)
 turning:        ds.w    1                       ; the knob dragged …
 turned_y:       ds.w    1                       ; … the pointer's y where it was
 paper:          ds.w    1                       ; the paper (HOST_PRNPAPER's)

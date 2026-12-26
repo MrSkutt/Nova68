@@ -5,18 +5,18 @@ namespace Nova68.Printer;
 /// <summary>NovaOS's printer: what a program sends it printed as a 9-pin dot matrix printer would, on green-bar paper, as a PDF.</summary>
 public sealed class DotMatrixPrinter : IPrinter
 {
-    /// <summary>The PDF's pixels an inch.</summary>
-    public const float Dpi = 200;
+    /// <summary>The PDF's pixels an inch (a laser printer's: its own 300).</summary>
+    public const float Dpi = 200, LaserDpi = 300;
 
     public int Pages(ReadOnlySpan<byte> data) => PrintJob.Print(data, Landscape, Pins).Pages;
 
-    /// <summary>Its head (PRNPAPER's 32): 9 pins, or 24 (letter quality).</summary>
+    /// <summary>Its head (PRNPAPER's 32 and 64): 9 pins, 24 (letter quality), or 300: a laser printer, which prints on sheets whatever the paper.</summary>
     public int Pins { get; set; } = 9;
 
     /// <summary>Sideways (PRNPAPER's 16): each page laid out turned, its PDF shown turned too.</summary>
     public bool Landscape { get; set; }
 
-    public IPrintout Open(ReadOnlySpan<byte> data) => new Printout(PrintJob.Print(data, Landscape, Pins)) { Paper = (PaperKind)Paper };
+    public IPrintout Open(ReadOnlySpan<byte> data) => new Printout(PrintJob.Print(data, Landscape, Pins)) { Paper = Pins == 300 ? PaperKind.Laser : (PaperKind)Paper };
 
     /// <summary>The paper printed on (PRNPAPER): <see cref="PaperKind"/>'s number.</summary>
     public int Paper { get; set; }
@@ -24,8 +24,9 @@ public sealed class DotMatrixPrinter : IPrinter
     public byte[] Pdf(ReadOnlySpan<byte> data)
     {
         var job = PrintJob.Print(data, Landscape, Pins);
-        var kind = (PaperKind)Paper;
+        var kind = job.Laser ? PaperKind.Laser : (PaperKind)Paper;
         var laser = kind == PaperKind.Laser;
+        var Dpi = job.Laser ? LaserDpi : DotMatrixPrinter.Dpi;
         var width = laser ? Nova68.Printer.Paper.LaserWidth : PrintJob.PaperWidth;
         var left = laser ? Nova68.Printer.Paper.LaserLeft : 0;
         int w = (int)(width * Dpi), h = (int)(PrintJob.PageHeight * Dpi);

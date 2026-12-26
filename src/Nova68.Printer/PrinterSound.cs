@@ -13,6 +13,9 @@ namespace Nova68.Printer;
 /// it takes up the slack and the paper's rustle. The head is heard where it is, left to right.
 /// A 24-pin head's thinner pins strike more often and each more lightly: higher, closer to a hiss,
 /// and not as loud.
+/// A laser printer strikes nothing: its fan, the mirror's motor run up to a thin whine before the
+/// first sheet and down after the last, a clack as each sheet is taken in, the gears and rollers
+/// that take it through, the paper's rustle as it comes out and a soft flop as it is laid in the tray.
 /// </summary>
 public sealed class PrinterSound : ISoundSource
 {
@@ -34,6 +37,11 @@ public sealed class PrinterSound : ISoundSource
     private readonly PrintJob _job;
     private readonly long _frames;
     private readonly bool _fine;                                                 // a 24-pin head
+    private readonly bool _laser;                                                // none: a laser printer
+    private Bank _gears = null!, _flop = null!;
+    private float _fan, _fanLowL, _fanLowR, _fanLow2L, _fanLow2R, _mirror, _gearGain, _gearLow, _out, _outLow;
+    private double _mirrorPhase, _gearPhase, _bladePhase;
+    private int _taken;
 
     // Where it is: the sample, the next dot, pass, return and feed, and all that rings
     private long _at;
@@ -50,6 +58,7 @@ public sealed class PrinterSound : ISoundSource
     {
         _job = job;
         _fine = job.Pins == 24;
+        _laser = job.Laser;
         _frames = (long)Math.Min((job.Duration + 0.6) * SampleRate, SampleRate * 900.0);
         Rewind();
     }
@@ -73,12 +82,89 @@ public sealed class PrinterSound : ISoundSource
         _motorGain = _motorHz = _feedGain = _rustle = _rustleLow = _low = _low2 = _feedLow = _feedLow2 = _roomLow = 0;
         _motorPhase = _feedPhase = _feedHumPhase = _mainsPhase = 0;
         _returning = _feeding = false;
+        _gears = new Bank([(420, 0.6f, 0.9955f), (780, 1f, 0.994f), (1250, 0.7f, 0.992f), (2100, 0.3f, 0.99f)], 1f);
+        _flop = new Bank([(70, 1f, 0.9975f), (140, 0.5f, 0.996f)], 1f);
+        _fan = _fanLowL = _fanLowR = _fanLow2L = _fanLow2R = _mirror = _gearGain = _gearLow = _out = _outLow = 0;
+        _mirrorPhase = _gearPhase = _bladePhase = 0;
+        _taken = 0;
+    }
+
+    // A laser printer: nothing struck
+    private int ReadLaser(short[] stereo, int n)
+    {
+        var feeds = _job.Feeds;
+        var end = (float)_job.Duration;
+        for (var i = 0; i < n; i++, _at++)
+        {
+            var t = _at / Sr;
+            var on = t < end - 0.7f;                                            // (its motors run down at the end)
+
+            // The fan: air, a little of its blades; the mirror's motor: run up (heard rising), a thin whine, run down
+            _fan += ((on ? 1 : 0.25f) - _fan) * 0.00008f;
+            float nl = Noise(), nr = Noise();
+            _fanLowL += (nl - _fanLowL) * 0.09f; _fanLow2L += (_fanLowL - _fanLow2L) * 0.09f;
+            _fanLowR += (nr - _fanLowR) * 0.09f; _fanLow2R += (_fanLowR - _fanLow2R) * 0.09f;
+            _bladePhase += 148.0 * _fan / Sr;
+            _bladePhase -= Math.Floor(_bladePhase);
+            var blades = MathF.Sin((float)(_bladePhase * Math.PI * 2)) * 0.012f * _fan;
+            _mirror += ((on ? 1 : 0) - _mirror) * (on ? 0.000035f : 0.00012f);
+            _mirrorPhase += 2350.0 * _mirror / Sr;
+            _mirrorPhase -= Math.Floor(_mirrorPhase);
+            var whine = (MathF.Sin((float)(_mirrorPhase * Math.PI * 2)) * 0.011f + MathF.Sin((float)(_mirrorPhase * Math.PI * 4)) * 0.004f)
+                * MathF.Min(1, _mirror * 3);
+
+            // A sheet: taken in (a clack, and its release), through the gears and rollers, out: its rustle, and laid down
+            while (_feed < feeds.Count && feeds[_feed].T1 <= t)
+            {
+                _flop.Strike(0.5f);
+                _out = 1.6f;
+                _feed++;
+                _taken = 0;
+            }
+            float through = 0;
+            if (_feed < feeds.Count)
+            {
+                var f = feeds[_feed];
+                if (_taken == 0 && t >= f.T0 - 0.55f) { _clunk.Strike(0.9f); _taken = 1; }
+                if (_taken == 1 && t >= f.T0 - 0.3f) { _clunk.Strike(0.45f); _taken = 2; }
+                if (t >= f.T0 - 0.6f) through = Trapezoid(t, f.T0 - 0.6f, f.T1 + 0.15f, 0.12f);
+                if (t >= f.T0) _out += (1 - _out) * 0.0004f;
+            }
+            _gearGain += (through - _gearGain) * 0.003f;
+            _gearPhase += 310.0 * (0.4f + 0.6f * _gearGain) / Sr * (1 + 0.2f * Noise());
+            float tooth = 0;
+            if (_gearPhase >= 1) { _gearPhase -= 1; tooth = (0.6f + 0.6f * (float)_rng.NextDouble()) * _gearGain; }
+            _gearLow += ((float)(_gearPhase * 2 - 1) - _gearLow) * 0.08f;
+            var gears = _gears.Step(tooth) * 0.045f + _gearLow * _gearGain * 0.02f;
+            _out *= 0.99992f;
+            if (_feed >= feeds.Count || t < feeds[_feed].T0) _out *= 0.9996f;
+            var paperNoise = Noise();
+            _outLow += (paperNoise - _outLow) * 0.3f;
+            var rustle = (paperNoise - _outLow) * MathF.Min(1.6f, _out) * 0.02f;
+            var middle = whine + blades + gears + rustle + _clunk.Step(0) * 0.42f + _flop.Step(0) * 0.25f;
+
+            _mainsPhase += 50.0 / Sr;
+            _mainsPhase -= Math.Floor(_mainsPhase);
+            middle += MathF.Sin((float)(_mainsPhase * Math.PI * 4)) * 0.006f;
+            var left = middle + _fanLow2L * _fan * 0.5f;
+            var right = middle + _fanLow2R * _fan * 0.5f;
+            var at = (int)(_at & 1023);
+            _roomLow += ((_roomL[(at - 487) & 1023] + _roomR[(at - 613) & 1023]) * 0.5f - _roomLow) * 0.3f;
+            _roomL[at] = left + _roomLow * 0.2f;
+            _roomR[at] = right + _roomLow * 0.2f;
+            left += _roomR[(at - 613) & 1023] * 0.16f + _roomLow * 0.12f;
+            right += _roomL[(at - 487) & 1023] * 0.16f + _roomLow * 0.12f;
+            stereo[2 * i] = (short)(MathF.Tanh(left * 0.9f) * 30000);
+            stereo[2 * i + 1] = (short)(MathF.Tanh(right * 0.9f) * 30000);
+        }
+        return n;
     }
 
     public int Read(short[] stereo, int frames)
     {
         var n = (int)Math.Min(frames, _frames - _at);
         if (n <= 0) return 0;
+        if (_laser) return ReadLaser(stereo, n);
         var dots = _job.Dots;
         var passes = _job.Passes;
         var returns = _job.Returns;

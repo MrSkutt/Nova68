@@ -95,8 +95,49 @@ public static class Paper
             if (d.Colour == 0) Disc(rgb, w, h, cx, cy, d.Fine ? fine : r, Ink, ink);
             else Disc(rgb, w, h, cx, cy, d.Fine ? fine : r, Inks[d.Colour], ink, true);
         }
+        // … and a laser printer's toner: how much of each pixel its marks cover, then black over that
+        var marks = job.Marks;
+        if (marks.Count > 0)
+        {
+            int lo = 0, hi = marks.Count;
+            while (lo < hi)
+            {
+                var mid = (lo + hi) / 2;
+                if (marks[mid].Y < y0 - 0.05f) lo = mid + 1; else hi = mid;
+            }
+            var cover = new byte[w * h];
+            for (var i = lo; i < marks.Count; i++)
+            {
+                var m = marks[i];
+                if (m.Y > y0 + h / dpi) break;
+                if (m.Time > until) continue;
+                float l = (m.X - x0) * dpi, t = (m.Y - y0) * dpi, rr = l + m.W * dpi, b = t + m.H * dpi;
+                for (var py = Math.Max(0, (int)MathF.Floor(t)); py < Math.Min(h, (int)MathF.Ceiling(b)); py++)
+                {
+                    var cy = MathF.Min(b, py + 1) - MathF.Max(t, py);
+                    for (var px = Math.Max(0, (int)MathF.Floor(l)); px < Math.Min(w, (int)MathF.Ceiling(rr)); px++)
+                    {
+                        var c = cy * (MathF.Min(rr, px + 1) - MathF.Max(l, px));
+                        if (c <= 0.002f) continue;
+                        cover[py * w + px] = (byte)Math.Min(255, cover[py * w + px] + (int)MathF.Round(c * 255));
+                    }
+                }
+            }
+            for (var i = 0; i < cover.Length; i++)
+            {
+                if (cover[i] == 0) continue;
+                var a = cover[i] / 255f;
+                var o = i * 3;
+                rgb[o] = (byte)(rgb[o] + (Toner.R - rgb[o]) * a);
+                rgb[o + 1] = (byte)(rgb[o + 1] + (Toner.G - rgb[o + 1]) * a);
+                rgb[o + 2] = (byte)(rgb[o + 2] + (Toner.B - rgb[o + 2]) * a);
+            }
+        }
         return rgb;
     }
+
+    /// <summary>A laser printer's toner: black, blacker than a ribbon's ink.</summary>
+    private static readonly (byte R, byte G, byte B) Toner = (22, 22, 26);
 
     // The first dot at or below y (the dots come down the paper as they are struck)
     private static int FirstAtOrBelow(List<Dot> dots, float y)
