@@ -67,6 +67,9 @@ S_HERE_H          equ     7
 S_AIM             equ     2246
 S_AIM_W           equ     7
 S_AIM_H           equ     7
+S_RADIO           equ     2295
+S_RADIO_W         equ     12
+S_RADIO_H         equ     10
 
 GRID_W            equ     80
 GRID_H            equ     45

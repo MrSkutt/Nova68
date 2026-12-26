@@ -28,7 +28,7 @@
 ; start, K the card, X the way out, B a battery, A a box of bullets, O a bottle, 1 – 9 and 0 the logs (their words:
 ; log1 …), M a creature, L the listener, D a door (you open it by walking into it, or E or A facing it, which shuts
 ; it again; the creatures cannot), W a locker, S and s a bunk's head and foot (side by side), T a tank, t a broken
-; one, C a console, F the fuse, E a fuse box, H the ship's hull, i its floor, Q its heart, < stairs up and > stairs
+; one, C a console, F the fuse, E a fuse box, R a radio, H the ship's hull, i its floor, Q its heart, < stairs up and > stairs
 ; down (each < with a > at the same place on the floor above). A floor's size is MAP_COLS × MAP_ROWS; the grid
 ; (MAP_W × MAP_H) has walls round it. The floor you leave is kept as it is, its doors, its things, its dead and
 ; their blood.
@@ -55,7 +55,9 @@
 ; the right trigger) shoots the way the torch points: two shots kill a creature, its flash lights the room a moment;
 ; bullets are few, boxes of them (A) lie about. F (or the right mouse button, or the right shoulder button) turns
 ; the torch off and on, E (or A) opens a door or shuts it, hides you in a locker or a bunk beside you and lets you
-; out. Q (or X, the left trigger, the middle mouse button) throws a bottle the way the torch points. Tab (or Y)
+; out. Q (or X, the left trigger, the middle mouse button) throws a bottle the way the torch points. R (or the left
+; shoulder button) turns the radio off and on, once you have found it: it hisses, and now and then a voice from
+; outside comes through, which the listener hears as well as you. Tab (or Y)
 ; reads the logs you have found again. M (or B) takes up the map of what you have seen of the floor, and all goes on
 ; while you look: your torch is on the paper then, and not on what is there. Space starts, Esc goes back to the
 ; title.
@@ -142,7 +144,8 @@ LAMP_SIZE       equ     6               ; x.w, y.w (its middle, pixels), its rea
 ; things
 TH_X            equ     0               ; W  pixels
 TH_Y            equ     2               ; W
-TH_KIND         equ     4               ; W  0 none, 1 a battery, 2 the card, 3 bullets, 5 a bottle, 16 – a log
+TH_KIND         equ     4               ; W  0 none, 1 a battery, 2 the card, 3 bullets, 5 a bottle, 6 the fuse,
+                                        ;    7 a radio, 16 – a log
 TH_SIZE         equ     6
 MAX_THINGS      equ     16
 KIND_BATTERY    equ     1
@@ -150,6 +153,7 @@ KIND_KEY        equ     2
 KIND_AMMO       equ     3
 KIND_BOTTLE     equ     5
 KIND_FUSE       equ     6
+KIND_RADIO      equ     7
 KIND_LOG        equ     16              ; … and on: log 1, 2 …
 LOGS            equ     10              ; (the last: the splinter, in the ship)
 
@@ -247,6 +251,17 @@ V_DRONE2        equ     1               ; … and a second, breathing
 V_SHIP          equ     2               ; … and the ship's heart, near it
 V_STEPS         equ     16              ; the creatures' steps, a voice each, 16–23
 SFX_FIRST       equ     24              ; the sound effects' voices, 24–31
+V_RADIO         equ     3               ; the radio: a voice from outside …
+V_STATIC        equ     4               ; … and its hiss
+
+; the radio
+RADIO_FIRST     equ     300             ; frames after it is found that the first voice comes
+RADIO_GAP       equ     1800            ; frames between two voices …
+RADIO_GAP_R     equ     1200            ; … and up to so many more, by chance
+RADIO_NOISE     equ     9               ; how far (cells) the listener hears a voice from it
+RADIO_ROOM      equ     512*1024        ; its buffer: a voice of up to 11 s (HOST_SAY)
+RL_SIZE         equ     20              ; a line of radio_lines: its words.l, then the voice: pitch, speed, throat,
+                                        ; melody (16.16, as HOST_SAY's speech block has them)
 
         text
 start:  lea     VID,a5
@@ -308,6 +323,7 @@ play:   move.w  #ST_PLAY,state
         bsr     map_hand
         bsr     creatures
         bsr     things
+        bsr     radio
         bsr     heartbeat
 .between:
         bsr     render
@@ -322,6 +338,7 @@ play:   move.w  #ST_PLAY,state
         bra.s   ended
 .dead:  move.w  #ST_DEAD,state
 ended:  clr.w   hurt_t
+        bsr     radio_quiet
         clr.l   words_for                       ; (the end's words made for this one)
 .loop:  bsr     show
         bsr     creatures
@@ -354,6 +371,9 @@ new_game:
         clr.w   put_told
         clr.w   fuse
         clr.w   lights
+        clr.w   has_radio                       ; (no radio yet)
+        clr.w   radio_next
+        bsr     radio_quiet
         clr.w   map_open                        ; (nothing seen yet)
         clr.w   map_rise
         move.w  #-1,map_floor
@@ -566,7 +586,8 @@ parse_map:
         rts
 
 ; each letter of the map: the cell (a floor's tile, or WALL + a wall's kind) and what is there (1 you, 2 a creature,
-; 3 the way out, 4 a battery, 5 the card, 6 a box of bullets, 7 the listener, 8 a bottle, 9 the fuse, 19 – 28 the logs)
+; 3 the way out, 4 a battery, 5 the card, 6 a box of bullets, 7 the listener, 8 a bottle, 9 the fuse, 10 a radio,
+; 19 – 28 the logs)
 map_kinds:
         dc.b    '.',FT_WOOD,0,0
         dc.b    ',',FT_STONE,0,0
@@ -606,6 +627,7 @@ map_kinds:
         dc.b    'S',FT_BED,0,0
         dc.b    's',FT_BED2,0,0
         dc.b    'A',FT_WOOD,6,0
+        dc.b    'R',FT_WOOD,10,0
         dc.b    'B',FT_WOOD,4,0
         dc.b    'K',FT_RUG,5,0
         dc.b    0,0,0,0
@@ -4381,13 +4403,15 @@ things: movem.l d0-d3/a0-a1,-(sp)
         bls.s   .full
         move.w  #1000,battery
 .full:  lea     txt_battery(pc),a1
-        bra.s   .say
+        bra     .say
 .key:   cmp.w   #KIND_AMMO,d2
         beq.s   .ammo
         cmp.w   #KIND_BOTTLE,d2
         beq.s   .bottle
         cmp.w   #KIND_FUSE,d2
         beq.s   .fuse
+        cmp.w   #KIND_RADIO,d2
+        beq.s   .radio
         move.w  #1,has_key
         lea     txt_key(pc),a1
         bra.s   .say
@@ -4409,6 +4433,12 @@ things: movem.l d0-d3/a0-a1,-(sp)
         bra.s   .say
 .fuse:  move.w  #1,fuse
         lea     txt_fuse(pc),a1
+        bra.s   .say
+.radio: move.w  #1,has_radio
+        move.w  #1,radio_on
+        move.w  #RADIO_FIRST,radio_t
+        bsr     radio_switch                    ; on, hissing
+        lea     txt_radio(pc),a1
 .say:   move.l  a1,msg
         move.w  #150,msg_t
         moveq   #3,d0
@@ -4966,12 +4996,14 @@ place_sprites:
         cmp.w   #KIND_AMMO,d6
         beq.s   .box
         cmp.w   #KIND_BOTTLE,d6
-        beq.s   .glass
+        beq     .glass
         cmp.w   #KIND_FUSE,d6
         beq.s   .fuse
+        cmp.w   #KIND_RADIO,d6
+        beq.s   .radio
         move.l  #sprites+S_BATTERY,SPR_IMAGE(a0)
         move.l  #(S_BATTERY_W<<16)|S_BATTERY_H,SPR_W(a0)
-        bra.s   .placed
+        bra     .placed
 .box:   move.l  #sprites+S_AMMO,SPR_IMAGE(a0)
         move.l  #(S_AMMO_W<<16)|S_AMMO_H,SPR_W(a0)
         bra.s   .placed
@@ -4985,6 +5017,9 @@ place_sprites:
         bra.s   .placed
 .fuse:  move.l  #sprites+S_FUSE,SPR_IMAGE(a0)
         move.l  #(S_FUSE_W<<16)|S_FUSE_H,SPR_W(a0)
+        bra.s   .placed
+.radio: move.l  #sprites+S_RADIO,SPR_IMAGE(a0)
+        move.l  #(S_RADIO_W<<16)|S_RADIO_H,SPR_W(a0)
         bra.s   .placed
 .glass: move.l  #sprites+S_BOTTLE,SPR_IMAGE(a0)
         move.l  #(S_BOTTLE_W<<16)|S_BOTTLE_H,SPR_W(a0)
@@ -5304,6 +5339,18 @@ hud:    movem.l d0-d5/a0,-(sp)
         moveq   #STYLE_BOLD,d4
         rom     ROM_GFXTEXT
 .nofuse:
+        tst.w   has_radio                       ; the radio: green when it is on
+        beq.s   .noradio
+        lea     txt_hradio(pc),a0
+        move.l  #SW-156,d1
+        move.l  #5,d2
+        moveq   #C_GREY,d3
+        tst.w   radio_on
+        beq.s   .off
+        moveq   #C_GREEN,d3
+.off:   moveq   #STYLE_BOLD,d4
+        rom     ROM_GFXTEXT
+.noradio:
         tst.w   msg_t                           ; a message
         beq.s   .done
         subq.w  #1,msg_t
@@ -5972,7 +6019,7 @@ random: move.l  seed,d0
 ; d-pad, Space, Return or A (start), Esc or Back, F or the right mouse button or the right shoulder (the torch),
 ; Space or the left mouse button or the right trigger (a shot); use_new: E or A pressed (a door,
 ; a place to hide), throw_new: Q, X, the left trigger or the middle mouse button, log_new: Tab
-; or Y, map_new: M or B
+; or Y, map_new: M or B, radio_new: R or the left shoulder button
 read_input:
         movem.l d0-d3/a0,-(sp)
         lea     INP,a0
@@ -6105,6 +6152,18 @@ read_input:
         not.b   d3
         and.b   d2,d3
         move.b  d3,map_new
+        moveq   #0,d2                           ; the radio: R or the left shoulder button
+        btst    #5,INP_KEYS+2(a0)               ; R ($15)
+        bne.s   .radio
+        btst    #4,INP_PAD+PAD_BUTTONS+1(a0)    ; PAD_LB
+        beq.s   .noradio
+.radio: moveq   #1,d2
+.noradio:
+        move.b  radio_held,d3
+        move.b  d2,radio_held
+        not.b   d3
+        and.b   d2,d3
+        move.b  d3,radio_new
         move.b  joy,d1
         move.b  d0,joy
         not.b   d1
@@ -6169,6 +6228,35 @@ init_sound:
         move.l  #400<<16,AUD_RELEASE(a0)
         move.l  #60<<16,AUD_REVERB_SEND(a0)
         move.l  #CMD_KEYON,AUD_CMD(a0)
+        lea     AUD+(V_RADIO*AUD_VOICE),a0      ; the radio's voice: speech, thin, as through a small speaker
+        move.l  #CMD_CUT,AUD_CMD(a0)
+        move.l  #2,AUD_SMP_FORMAT(a0)
+        move.l  #60<<16,AUD_PITCH(a0)
+        move.l  #60<<16,AUD_SMP_NOTE(a0)
+        move.l  #80<<16,AUD_VOLUME(a0)
+        clr.l   AUD_ATTACK(a0)
+        clr.l   AUD_DECAY(a0)
+        move.l  #100<<16,AUD_SUSTAIN(a0)
+        move.l  #80<<16,AUD_RELEASE(a0)
+        move.l  #FILTER_LOW,AUD_FILTER(a0)
+        move.l  #2600<<16,AUD_CUTOFF(a0)
+        move.l  #40<<16,AUD_RESONANCE(a0)
+        move.l  #12<<16,AUD_REVERB_SEND(a0)
+        lea     AUD+(V_STATIC*AUD_VOICE),a0     ; its hiss, crackling
+        move.l  #CMD_CUT,AUD_CMD(a0)
+        move.l  #WAVE_NOISE,AUD_WAVE(a0)
+        move.l  #88<<16,AUD_PITCH(a0)
+        move.l  #5<<16,AUD_VOLUME(a0)
+        move.l  #FILTER_BAND,AUD_FILTER(a0)
+        move.l  #2400<<16,AUD_CUTOFF(a0)
+        move.l  #15<<16,AUD_RESONANCE(a0)
+        move.l  #(LFO_RANDOM|(LFOT_VOLUME<<8)),AUD_LFO1(a0)
+        move.l  #11<<16,AUD_LFO1_RATE(a0)
+        move.l  #70<<16,AUD_LFO1_DEPTH(a0)
+        move.l  #300<<16,AUD_ATTACK(a0)
+        move.l  #100<<16,AUD_SUSTAIN(a0)
+        move.l  #300<<16,AUD_RELEASE(a0)
+        move.l  #8<<16,AUD_REVERB_SEND(a0)
         movem.l (sp)+,d0/a0
         rts
 
@@ -6186,6 +6274,114 @@ ambience:
         move.l  d0,AUD+(V_DRONE2*AUD_VOICE)+AUD_VOLUME
         movem.l (sp)+,d0
         rts
+
+; ── The radio ──────────────────────────────────────────────────────────
+
+; Each frame: R or LB turns it off and on; while it is on it hisses, and in a while the next voice comes through
+; (the host speaks it into radio_buf: HOST_SAY), its words under the picture as it speaks, and the listener hears
+; it. Its lines in turn, the last over and over
+radio:  movem.l d0-d2/a0-a2,-(sp)
+        tst.w   has_radio
+        beq     .done
+        tst.b   radio_new
+        beq.s   .kept
+        moveq   #2,d0                           ; (its click)
+        bsr     sfx
+        eor.w   #1,radio_on
+        bsr     radio_switch
+        tst.w   radio_on
+        bne.s   .kept
+        tst.w   radio_talk                      ; off in the middle of a voice: its words go too
+        beq.s   .kept
+        clr.w   radio_talk
+        clr.w   msg_t
+.kept:  tst.w   radio_on
+        beq     .done
+        tst.w   radio_talk                      ; a voice speaking
+        beq.s   .quiet
+        subq.w  #1,radio_talk
+        bra     .done
+.quiet: subq.w  #1,radio_t
+        bgt     .done
+        move.w  radio_next,d0                   ; the next line (the last again and again)
+        move.w  d0,d1
+        addq.w  #1,d1
+        cmp.w   #RADIO_LINES,d1
+        bhs.s   .last
+        move.w  d1,radio_next
+.last:  lea     radio_lines(pc),a1
+        mulu.w  #RL_SIZE,d0
+        add.l   d0,a1
+        move.l  (a1),a0                         ; its words …
+        lea     radio_block,a2
+        move.l  a0,SPK_TEXT(a2)
+        moveq   #-1,d1
+.len:   addq.l  #1,d1
+        tst.b   (a0,d1.l)
+        bne.s   .len
+        move.l  d1,SPK_LENGTH(a2)
+        move.l  4(a1),SPK_PITCH(a2)             ; … and its voice
+        move.l  8(a1),SPK_SPEED(a2)
+        move.l  12(a1),SPK_THROAT(a2)
+        move.l  16(a1),SPK_MELODY(a2)
+        move.l  a2,HOST+HOST_ARG0
+        move.l  #radio_buf,HOST+HOST_ARG1
+        move.l  #RADIO_ROOM,HOST+HOST_ARG2
+        move.l  #HOST_SAY,HOST+HOST_CMD
+        tst.l   HOST+HOST_RESULT
+        ble.s   .again                          ; (nothing came through)
+        lea     AUD+(V_RADIO*AUD_VOICE),a2
+        move.l  #CMD_CUT,AUD_CMD(a2)
+        move.l  #radio_buf+8,AUD_SMP_ADDR(a2)
+        move.l  radio_buf,AUD_SMP_LENGTH(a2)
+        move.l  radio_buf+4,AUD_SMP_RATE(a2)
+        clr.l   AUD_LOOP_START(a2)
+        clr.l   AUD_LOOP_END(a2)
+        move.l  #CMD_KEYON,AUD_CMD(a2)
+        move.l  radio_buf,d1                    ; as long as it speaks, and a little after: its words shown
+        mulu.l  #60,d1
+        divu.l  radio_buf+4,d1
+        add.l   #40,d1
+        move.w  d1,radio_talk
+        move.l  a0,msg
+        move.w  d1,msg_t
+        moveq   #RADIO_NOISE,d0                 ; and it is heard
+        bsr     noise
+.again: bsr     random                          ; the next in a while
+        and.l   #$FFFF,d0
+        divu.w  #RADIO_GAP_R,d0
+        swap    d0
+        add.w   #RADIO_GAP,d0
+        move.w  d0,radio_t
+.done:  movem.l (sp)+,d0-d2/a0-a2
+        rts
+
+; Its hiss on or off, as radio_on says (a voice speaking stops with it)
+radio_switch:
+        tst.w   radio_on
+        beq.s   radio_quiet
+        move.l  #CMD_KEYON,AUD+(V_STATIC*AUD_VOICE)+AUD_CMD
+        rts
+; Silent: its hiss and its voice
+radio_quiet:
+        tst.w   has_radio
+        bne.s   .found
+        clr.w   radio_on
+.found: clr.w   radio_talk
+        move.l  #CMD_KEYOFF,AUD+(V_STATIC*AUD_VOICE)+AUD_CMD
+        move.l  #CMD_CUT,AUD+(V_RADIO*AUD_VOICE)+AUD_CMD
+        rts
+
+; What comes through, in turn: the words (they are also shown, at most some 48 letters), and the voice
+radio_lines:
+        dc.l    rl_1,185<<16,$10000,$12666,$10000       ; a woman, far off
+        dc.l    rl_2,92<<16,$F333,$F333,$10000          ; a man
+        dc.l    rl_3,185<<16,$10000,$12666,$10000
+        dc.l    rl_4,92<<16,$F333,$F333,$13333
+        dc.l    rl_5,185<<16,$E666,$12666,$10000
+        dc.l    rl_6,100<<16,$D999,$E666,$4CCC          ; it, in Tomas's voice
+        dc.l    rl_7,120<<16,$10000,$10000,-1           ; a beacon, over and over
+RADIO_LINES     equ     7
 
 ; D0 = which: 0 a footstep, 1 a heartbeat, 2 the torch's click, 3 a thing taken, 4 hurt, 5 a creature seen near,
 ; 6 locked, 7 out, 8 a door opening, 9 a door shut, 10 a shot, 11 empty, 12 a creature hit, 13 a creature dead,
@@ -6365,7 +6561,7 @@ map_level2:     dc.b    "########################################",0
                 dc.b    "#~~~~~~~~~~~~D,,,,,,,,,=...............#",0
                 dc.b    "#~~T~~T~~~T~~=,,,,,,,,,=...............#",0
                 dc.b    "#~~~~~~~~~~~~=,,,,,,,,,=W..............#",0
-                dc.b    "#~~~~~~~~~~~~=====D=====...............#",0
+                dc.b    "#~~~~~~~~~~~~=====D=====............R..#",0
                 dc.b    "#~~T~~t~~~T~~=,,,,,,,,W=....#.=====....#",0
                 dc.b    "#~~~~~~~~~~~~=,,,,,,,,,=....1.=...=....#",0
                 dc.b    "#~~B~~~~~~~~~=,,,,,,,,,D......D.P.=....#",0
@@ -6444,6 +6640,15 @@ txt_locked:     dc.b    "Locked. It wants the director's card.",0
 txt_hkey:       dc.b    "CARD",0
 txt_hfuse:      dc.b    "FUSE",0
 txt_fuse:       dc.b    "A fuse. There is a box on every level.",0
+txt_radio:      dc.b    "A radio. It hisses. R or LB turns it off.",0
+txt_hradio:     dc.b    "RADIO",0
+rl_1:           dc.b    "Mountain station, this is Valley Camp. Over.",0
+rl_2:           dc.b    "The air up here is clean. It has been for years.",0
+rl_3:           dc.b    "Our runner went to your door. Are they with you?",0
+rl_4:           dc.b    "Director Hale. We know you hear us. Open up.",0
+rl_5:           dc.b    "The old mine comes out on the green hillside.",0
+rl_6:           dc.b    "Hello? It is Tomas. I can hear you breathing.",0
+rl_7:           dc.b    "Valley Camp. Food and doctors. Follow the river.",0
 txt_nofuse:     dc.b    "The fuse is gone.",0
 txt_power:      dc.b    "The power hums. It will not hold for long.",0
 txt_pulled:     dc.b    "You take the fuse. Dark again.",0
@@ -6797,6 +7002,13 @@ bottle_dx:      ds.l    1                       ; … and its way a frame
 bottle_dy:      ds.l    1
 gush_x:         ds.l    1                       ; where a tank runs out (1/256 pixels)
 gush_y:         ds.l    1
+has_radio:      ds.w    1                       ; 1: the radio found …
+radio_on:       ds.w    1                       ; … 1: on
+radio_t:        ds.w    1                       ; frames until the next voice
+radio_talk:     ds.w    1                       ; frames left of the one speaking
+radio_next:     ds.w    1                       ; the next of radio_lines
+radio_block:    ds.b    SPK_SIZE                ; what HOST_SAY is asked to speak
+radio_buf:      ds.b    RADIO_ROOM              ; … and what it spoke: [frames.l][rate.l][16-bit samples]
 fuse:           ds.w    1                       ; 0 not found, 1 in your hand, 2 in a box …
 fuse_floor:     ds.w    1                       ; … on this floor
 power_st:       ds.w    1                       ; the lamps there: 0 on, 1 dipping, 2 out …
@@ -6836,6 +7048,8 @@ map_row:        ds.w    1                       ; the row drawn next
 paper:          ds.b    PAPER_SIZE*4            ; its picture, four sprites
 seen:           ds.b    MAP_W*MAP_H*FLOORS      ; the cells you have seen, floor by floor
 log_new:        ds.b    1
+radio_held:     ds.b    1                       ; R held …
+radio_new:      ds.b    1                       ; … and pressed this frame
 throw_held:     ds.b    1                       ; Q held …
 throw_new:      ds.b    1                       ; … and pressed this frame
         even

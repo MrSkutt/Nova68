@@ -9,6 +9,10 @@
 - HOST_SAY gives the same to assembler: a speech block in, a sound out, ready for a voice of the sound chip.
 - `HD/examples/basic/speech.bas` speaks in five voices and says what you type.
 
+### Dark Corners
+
+- A radio, near the cell you wake in: it hisses, and now and then a voice from outside comes through, its words under the picture. The listener hears it too; R (or the left shoulder button) turns it off.
+
 ## 0.15.0 (preview)
 
 A silver box, and a village. The tracker has a TB-303 and a drum machine: lines that slide and accent, by chance or drawn by hand, and grooves whose volumes and shifts are played with until they are right, all heard with the song before anything is written in it, in the editor's tracker and in NovaOS's own. A song for two of them and two demos to it. Little Hours, a small village that lives by the clock and by the year, in the machine and on a Mac's screen saver and desktop. And a third level in Updraft.

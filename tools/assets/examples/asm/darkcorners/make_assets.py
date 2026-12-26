@@ -5,7 +5,7 @@
 #   floor.bin      the floor's tiles, 16 × 16 bytes each (FT_… in assets.i), all in the first 64 colours
 #   sprites.bin    the player with the torch, a creature (two frames), the listener (two frames), a battery, a card,
 #                  a box of bullets, a bottle, eyes in the dark, a log, a splinter of the ship, a fuse, the
-#                  arrow that is you on the map, the aim's cross
+#                  arrow that is you on the map, the aim's cross, a radio
 #   sine.bin       1024 + 256 words, sin × 16384 (a turn is 1024; the cosine 256 words on)
 #   atan.bin       257 words: atan(i / 256) in 65536ths of a turn
 #   rays.bin       for each of 256 directions, 8 bytes: how far a ray goes for 16 pixels across (x.w) and down (y.w),
@@ -393,6 +393,18 @@ def fuse():
     for x in range(3, 10): f[3 if x % 2 else 2][x] = C('st_foot')                   # the wire in the glass
     return f
 
+def radio():
+    # a field radio: a dark case, its speaker's grille, a lit dial and a rod aerial up from its corner
+    r = blank(12, 10)
+    for y in range(3, 10):
+        for x in range(12): r[y][x] = C('batdark') if y in (3, 9) or x in (0, 11) else C('bat')
+    for y in (5, 7):                                            # the grille
+        for x in range(2, 6): r[y][x] = C('batdark')
+    for x in range(7, 10): r[5][x] = C('lens')                  # the dial, alight
+    r[7][8] = C('key')                                          # its knob
+    for y in range(0, 3): r[y][10] = C('torch')                 # the aerial
+    return r
+
 def here():
     # you on the map: a red arrow
     h = blank(7, 7)
@@ -410,7 +422,7 @@ def aim():
 SPRITES = [('S_PLAYER', player()), ('S_CREATURE_0', creature(0)), ('S_CREATURE_1', creature(1)),
            ('S_LISTENER_0', listener(0)), ('S_LISTENER_1', listener(1)),
            ('S_BATTERY', battery()), ('S_KEY', key()), ('S_AMMO', ammo()), ('S_BOTTLE', bottle()),
-           ('S_EYES', eyes()), ('S_NOTE', note()), ('S_SPLINTER', splinter()), ('S_FUSE', fuse()), ('S_HERE', here()), ('S_AIM', aim())]
+           ('S_EYES', eyes()), ('S_NOTE', note()), ('S_SPLINTER', splinter()), ('S_FUSE', fuse()), ('S_HERE', here()), ('S_AIM', aim()), ('S_RADIO', radio())]
 sprite_bytes, offsets = b'', {}
 for name, img in SPRITES:
     offsets[name] = (len(sprite_bytes), len(img[0]), len(img))

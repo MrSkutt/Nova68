@@ -1064,4 +1064,56 @@ public class DarkCornersTests
         g.Frames(60);
         Assert.True(g.L(Frame) - f >= 63, $"{g.L(Frame) - f} of 65");
     }
+
+    [Fact]
+    public void The_radio_hisses_and_now_and_then_a_voice_from_outside_comes_through_which_R_turns_off()
+    {
+        using var g = new Game();
+        g.Start();
+        uint HasRadio = At("has_radio"), RadioOn = At("radio_on"), RadioT = At("radio_t"), RadioTalk = At("radio_talk"),
+            RadioNext = At("radio_next"), Msg = At("msg");
+        uint Reg(int voice, uint reg) => g.M.Audio.Read((uint)voice * Audio.VoiceStride + reg, 4);
+        string Words(uint at) { var b = new List<byte>(); while (g.M.Bus.Read8(at) is var c && c != 0) { b.Add(c); at++; } return System.Text.Encoding.UTF8.GetString(b.ToArray()); }
+        const int voice = 3, hiss = 4;
+        Assert.Equal(0, g.S(HasRadio));
+        Assert.Equal(0u, Reg(hiss, Audio.VCmd) & 1);
+        g.Put(36, 19, 0);                                           // on it, on level 2 beside your cell
+        g.Frames(3);
+        Assert.Equal(1, g.S(HasRadio));
+        Assert.Equal(1, g.S(RadioOn));
+        Assert.Equal(1u, Reg(hiss, Audio.VCmd) & 1);                // it hisses …
+        Assert.InRange(g.S(RadioT), 250, 300);                      // … and a voice comes in a while
+        Assert.Equal(0u, Reg(voice, Audio.VCmd) & 1);
+
+        g.SetS(RadioT, 1);
+        g.Frames(2);
+        var line = "Mountain station, this is Valley Camp. Over.";
+        Assert.Equal((uint)Speech.Say(line, new Speech.Voice(185, 1, 0x12666 / 65536.0, 1)).Length, Reg(voice, Audio.VSampleLength));
+        Assert.Equal(1u, Reg(voice, Audio.VCmd) & 1);
+        Assert.Equal((uint)Speech.Rate, Reg(voice, Audio.VSampleRate));
+        Assert.Equal(line, Words((uint)g.L(Msg)));     // its words under the picture
+        Assert.InRange(g.S(RadioTalk), 150, 260);
+        Assert.Equal(1, g.S(RadioNext));
+        Assert.InRange(g.S(RadioT), 1800, 3000);                    // the next in half a minute or more
+
+        g.Tap(0x15);                                                // R: off, the voice too
+        Assert.Equal(0, g.S(RadioOn));
+        Assert.Equal(0u, Reg(voice, Audio.VCmd) & 1);
+        Assert.Equal(0, g.S(RadioTalk));
+        g.Frames(30);
+        Assert.Equal(0u, Reg(hiss, Audio.VCmd) & 1);
+        g.SetS(RadioT, 1);
+        g.Frames(5);
+        Assert.Equal(1, g.S(RadioNext));                            // nothing comes through while it is off
+        g.Tap(0x15);                                                // on again
+        Assert.Equal(1, g.S(RadioOn));
+        Assert.Equal(1u, Reg(hiss, Audio.VCmd) & 1);
+
+        g.SetS(RadioNext, 6);                                       // the beacon, the last, over and over
+        g.SetS(RadioTalk, 0);
+        g.SetS(RadioT, 1);
+        g.Frames(2);
+        Assert.Equal(6, g.S(RadioNext));
+        Assert.Equal("Valley Camp. Food and doctors. Follow the river.", Words((uint)g.L(Msg)));
+    }
 }
