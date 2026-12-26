@@ -775,6 +775,46 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void A_look_may_name_a_font_that_all_of_NovaOS_is_drawn_with()
+    {
+        var dir = DriveWith("a.txt", "a"u8.ToArray());
+        foreach (var sub in new[] { "themes", "fonts" })
+        {
+            Directory.CreateDirectory(Path.Combine(dir, "system", sub));
+            foreach (var f in Directory.GetFiles(Path.Combine(Root(), "HD", "system", sub)))
+                File.Copy(f, Path.Combine(dir, "system", sub, Path.GetFileName(f)));
+        }
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            void Click(int x, int y)
+            {
+                m.Input.MouseMove(x, y); Frames(40);
+                m.Input.MouseButton(0, true); Frames(2);
+                m.Input.MouseButton(0, false); Frames(10);
+            }
+            uint Text() => m.Bus.Read32(0xFF01_1000u + 7 * 4) & 0xFF_FFFF;
+            // the menu bar's words: their text's pixels
+            int Inked() => (from x in Enumerable.Range(0, 400) from y in Enumerable.Range(0, 18) where Pixel(m, x, y) == Text() select 1).Count();
+            uint Font() => m.Bus.Read32(0x0DC0);
+            Assert.Equal(0u, Font());                                   // Light: the ROM's
+            var light = Inked();
+            Click(30, 8); Click(70, 46);                                // the Control Panel: Appearance
+            const int Box = 42 + 64 + 16;
+            Click(110 + 20 + 90, Box + 11);                             // the looks: Dark, Light, Midnight, Paper, Phosphor
+            Click(110 + 20 + 90, Box + 22 + 3 + 4 * 17 + 8);
+            Assert.Equal(BitmapFont.Magic, m.Bus.Read32(Font()));      // its font, blocky.n68f
+            Assert.Equal(0x8CFF9Eu, Text());
+            Assert.True(Inked() > light * 4 / 3, $"{Inked()} after {light}");   // all drawn again: the letters thicker
+            Click(110 + 20 + 10, Box + 11);                             // < : Paper, which names none
+            Assert.Equal(0u, Font());
+            Assert.Equal(light, Inked());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void A_folder_window_goes_back_and_forward_on_its_way_with_its_buttons_and_Cmd_brackets()
     {
         var dir = DriveWith("a.txt", "a"u8.ToArray());

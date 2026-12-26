@@ -354,16 +354,12 @@ f_gui_field:
         bsr     g_text
         tst.l   d7                              ; the cursor: after D7 letters
         bmi.s   .done
-        lea     uifont,a2
         move.w  d6,d0
 .walk:  subq.l  #1,d7
         bmi.s   .at
-        bsr     g_next_glyph
+        bsr     g_next_width
         tst.l   d4
         bmi.s   .at
-        moveq   #0,d5
-        move.b  (a2,d4.w),d5
-        bsr     g_advance
         add.w   d5,d0
         bra.s   .walk
 .at:    subq.w  #1,d0
@@ -693,7 +689,6 @@ gf_scroll:
         tst.l   d7
         bmi.s   .done
         movem.l d0-d5/a1-a2,-(sp)
-        lea     uifont,a2
         moveq   #0,d3                           ; (plain letters)
         move.w  d2,d1
         sub.w   #8,d1                           ; D1: the room for the letters before it
@@ -702,12 +697,9 @@ gf_scroll:
         move.l  d7,d2
 .wide:  subq.l  #1,d2
         bmi.s   .widths
-        bsr     g_next_glyph
+        bsr     g_next_width
         tst.l   d4
         bmi.s   .widths
-        moveq   #0,d5
-        move.b  (a2,d4.w),d5
-        bsr     g_advance
         add.w   d5,d0
         bra.s   .wide
 .widths:
@@ -716,12 +708,9 @@ gf_scroll:
         ble.s   .fits
         tst.l   d7
         beq.s   .fits
-        bsr     g_next_glyph
+        bsr     g_next_width
         tst.l   d4
         bmi.s   .fits
-        moveq   #0,d5
-        move.b  (a2,d4.w),d5
-        bsr     g_advance
         sub.w   d5,d0
         subq.l  #1,d7
         addq.l  #1,d6
@@ -742,15 +731,11 @@ f_gui_field_hit:
         move.w  d1,d0                           ; where its letters start (as GuiField draws them)
         addq.w  #4,d0
         move.l  d6,d1
-        lea     uifont,a2
         moveq   #0,d3
 .letter:
-        bsr     g_next_glyph
+        bsr     g_next_width
         tst.l   d4
         bmi.s   .done
-        moveq   #0,d5
-        move.b  (a2,d4.w),d5
-        bsr     g_advance
         move.w  d5,d2                           ; before its middle: before it
         lsr.w   #1,d2
         add.w   d0,d2
@@ -1949,7 +1934,26 @@ g_pic:
 ; D3: bit 0 bold, bit 1 every letter UI_MONO_W wide (for code)
 UI_MONO_W          equ     6
 g_text:
-        movem.l d1-d7/a0-a3,-(sp)
+        tst.l   (sv_guifont).w                  ; the GUI's own font (GuiFont): FontText draws it
+        beq.s   .rom
+        btst    #1,d3                           ; (code: the ROM's, all as wide)
+        bne.s   .rom
+        movem.l d1-d4/a1-a2,-(sp)
+        move.l  (sv_guifont).w,a1
+        move.w  d3,d4                           ; bold, and stand-ins for what it lacks
+        and.w   #1,d4                           ; (STYLE_BOLD)
+        or.w    #FNT_STANDIN,d4
+        move.w  d2,d3
+        move.w  d1,d2
+        move.w  #UI_FONT_H,d1                   ; (lower ones in the middle of the cell)
+        sub.w   FNT_H(a1),d1
+        asr.w   #1,d1
+        add.w   d1,d2
+        move.w  d0,d1
+        bsr     f_font_text
+        movem.l (sp)+,d1-d4/a1-a2
+        rts
+.rom:   movem.l d1-d7/a0-a3,-(sp)
         lea     uifont,a2
         move.w  d0,d7                           ; x
 .char:  bsr     g_next_glyph
@@ -2027,17 +2031,121 @@ g_advance:
 ; The width of the text A0, as g_text would draw it with D3 → D0
 g_text_width:
         movem.l d4-d5/a0/a2,-(sp)
-        lea     uifont,a2
         moveq   #0,d0
-.char:  bsr     g_next_glyph
+.char:  bsr     g_next_width
         tst.l   d4
         bmi.s   .done
-        moveq   #0,d5
-        move.b  (a2,d4.w),d5
-        bsr     g_advance
         add.w   d5,d0
         bra.s   .char
 .done:  movem.l (sp)+,d4-d5/a0/a2
+        rts
+
+; A0 = UTF-8 text, D3 its kind (as g_text's) → D4 = −1 at its end, D5 = how far its next letter moves
+; the pen, with the GUI's font or the uifont; A0 moves on
+g_next_width:
+        tst.l   (sv_guifont).w
+        beq.s   .rom
+        btst    #1,d3
+        bne.s   .rom
+        movem.l d0/a1-a2/a4,-(sp)
+        bsr     g_utf8
+        tst.l   d4
+        bmi.s   .end
+        move.l  (sv_guifont).w,a2
+        bsr     g_stand_in
+        bsr     fnt_letter
+        moveq   #0,d4
+        tst.l   d5
+        bpl.s   .has
+        moveq   #0,d5                           ; (no such letter, nor ?: nothing, as FontText)
+        bra.s   .end
+.has:   move.w  d3,a4
+        bsr     fnt_advance
+        move.w  d0,d5
+.end:   movem.l (sp)+,d0/a1-a2/a4
+        rts
+.rom:   bsr     g_next_glyph
+        tst.l   d4
+        bmi.s   .done
+        move.l  a2,-(sp)
+        lea     uifont,a2
+        moveq   #0,d5
+        move.b  (a2,d4.w),d5
+        move.l  (sp)+,a2
+        bsr     g_advance
+.done:  rts
+
+; 66 GuiFont: A0 = a font (.n68f) at most UI_FONT_H rows high, or 0: the ROM's (NovaOS's). The text of
+;   the controls, GfxText and GfxTextWidth are its letters from now on (code's, all as wide, the ROM's
+;   still) → D0 = 0, −1 if it is no such font. A program started has the ROM's
+f_gui_font:
+        move.l  a0,d0
+        beq.s   .set
+        cmp.l   #'N68F',(a0)
+        bne.s   .not
+        move.w  FNT_H(a0),d0
+        beq.s   .not
+        cmp.w   #UI_FONT_H,d0
+        bhi.s   .not
+        move.w  FNT_RB(a0),d0
+        beq.s   .not
+        cmp.w   #2,d0
+        bhi.s   .not
+.set:   move.l  a0,(sv_guifont).w
+        moveq   #0,d0
+        rts
+.not:   moveq   #-1,d0
+        rts
+
+; A2 = a font, D4 = a code point it may lack → D4 = the one to draw for it: the nearest it has, as the
+; uifont's (– as -, … as .), else as it was (its ? is drawn)
+g_stand_in:
+        movem.l d0/d5/a1,-(sp)
+        bsr.s   fnt_index
+        bpl.s   .done
+        cmp.l   #$10000,d4
+        bhs.s   .done
+        lea     g_unicode,a1
+.find:  move.w  (a1)+,d5
+        beq.s   .done
+        cmp.w   d4,d5
+        beq.s   .found
+        addq.l  #2,a1
+        bra.s   .find
+.found: move.w  (a1),d5                         ; the uifont's glyph
+        cmp.w   #95,d5
+        bhs.s   .own
+        add.w   #32,d5                          ; (an ASCII one)
+        bra.s   .use
+.own:   sub.w   #95,d5                          ; (one of its own: its letter)
+        add.w   d5,d5
+        lea     g_own_letters,a1
+        move.w  (a1,d5.w),d5
+.use:   moveq   #0,d4
+        move.w  d5,d4
+.done:  movem.l (sp)+,d0/d5/a1
+        rts
+g_own_letters:
+        dc.w    $E4,$E5,$F6,$C4,$C5,$D6,$E9,$FC
+
+; A2 = a font, D4 = a code point → D0 = its letter's index, −1 (N set) if the font has no such letter
+fnt_index:
+        move.l  d1,-(sp)
+        move.l  d4,d0
+        moveq   #0,d1
+        move.w  FNT_FIRST(a2),d1
+        sub.l   d1,d0
+        bmi.s   .none
+        move.w  FNT_COUNT(a2),d1
+        cmp.l   d1,d0
+        bhs.s   .none
+        tst.w   FNT_FIXED(a2)
+        bne.s   .has
+        tst.b   FNT_WIDTHS(a2,d0.w)
+        bne.s   .has
+.none:  moveq   #-1,d0
+.has:   move.l  (sp)+,d1
+        tst.l   d0
         rts
 
 ; A0 = UTF-8 text → D4 = its next character's code point, −1 at its end; A0 moves on (a stray later
@@ -2126,6 +2234,7 @@ FNT_COUNT       equ     10
 FNT_FIXED       equ     12
 FNT_SPACE       equ     14
 FNT_WIDTHS      equ     16
+FNT_STANDIN     equ     $100                    ; (a style's bit for g_text: a letter the font lacks as the uifont has it)
 
 ; 62 FontText: A0 = UTF-8 text, A1 = a font, D1 = x, D2 = y (its letters' top), D3 = colour, D4 = style
 ;   (bit 0 bold) → D0 = x after it. On the canvas, cut to its clip; a letter the font lacks as its ?
@@ -2139,7 +2248,11 @@ f_font_text:
         bsr     g_utf8
         tst.l   d4
         bmi     .done
-        bsr     fnt_letter                      ; → A1 its rows, D5 its width
+        move.w  a4,d0
+        btst    #8,d0                           ; (FNT_STANDIN)
+        beq.s   .as
+        bsr     g_stand_in
+.as:    bsr     fnt_letter                      ; → A1 its rows, D5 its width
         tst.l   d5
         bmi.s   .letter
         moveq   #0,d2                           ; the row

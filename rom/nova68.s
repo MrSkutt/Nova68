@@ -10,7 +10,7 @@
 
         include "hardware.i"
 
-ROM_VERSION     equ     $00000013       ; 0.19 (upper word = major, lower = minor)
+ROM_VERSION     equ     $00000014       ; 0.20 (upper word = major, lower = minor)
 
 ; --- RAM used by the ROM -----------------------------------------------------
 
@@ -71,6 +71,7 @@ sv_memcount     equ     $0DB0           ; W  the program's blocks (MemAlloc) in 
 sv_memhook      equ     $0DB4           ; L  what gives memory instead of the ROM (NovaOS's), 0 none
 sv_appwinhook   equ     $0DB8           ; L  what opens an app's own windows (NovaOS), 0 none
 sv_confont      equ     $0DBC           ; L  the console's font (ConsoleFont: an 8 × 8 .n68f), 0 the ROM's
+sv_guifont      equ     $0DC0           ; L  the GUI's font (GuiFont: an .n68f, 10 rows at most), 0 the ROM's
 SV_END          equ     $1000
 
 ; Standard colours (palette indices)
@@ -207,6 +208,7 @@ init_system:
         clr.w   (sv_memcount).w
         clr.l   (sv_appwinhook).w
         clr.l   (sv_confont).w
+        clr.l   (sv_guifont).w
         bsr     gui_init
 
         ; Video: mode 1 with the text screen as the bitmap; no sprites, tile layers, scroll
@@ -369,6 +371,7 @@ run_program:
         clr.w   (sv_memcount).w
         clr.l   (sv_appwinhook).w       ; (no windows of its own: NovaOS gives those)
         clr.l   (sv_confont).w          ; (the console's font the ROM's)
+        clr.l   (sv_guifont).w          ; (and the GUI's)
         bsr     load_program
         tst.l   d0
         bmi.s   run_failed
@@ -1187,6 +1190,7 @@ functab:
         dc.w    f_font_text_width-functab ; 63 FontTextWidth A0 = text, A1 = font, D1 = style → width
         dc.w    f_console_font-functab  ; 64 ConsoleFont  A0 = an 8 × 8 font, or 0 the ROM's
         dc.w    f_music_sync-functab    ; 65 MusicSync    D1 = 0 the markers, 1–255 an instrument, $101–$110 a pad
+        dc.w    f_gui_font-functab      ; 66 GuiFont      A0 = a font 10 rows high at most, or 0 the ROM's
 functab_end:
 
 f_version:

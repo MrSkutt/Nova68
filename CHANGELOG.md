@@ -10,6 +10,11 @@
 - `HD/examples/basic/speech.bas` speaks in five voices and says what you type.
 - `say` in NovaOS's terminal reads its words aloud.
 
+### A look's own letters
+
+- A NovaOS theme may name a font, `font blocky`: all the text of NovaOS and its apps is drawn with it (an `.n68f` from `system/fonts`, at most 10 rows high, drawn with the Fonts app). The new theme *Phosphor* is green on black with the ROM's 8 × 8 font made proportional.
+- ROM 0.20: GuiFont (66) gives the controls, GfxText and GfxTextW a font of one's own; the text fields' cursors and presses go by its widths.
+
 ### A packer
 
 - `dotnet run tools/pack.cs program.n68` packs a program, as Atomik and Pack-Ice did: a 68k unpacker of some 240 bytes in front of it squeezed, which unpacks it where it was loaded and starts it as the ROM would have. Neon Drive goes from 343 KB to 33 KB, Grand Slide from 4.9 MB to 0.95 MB.

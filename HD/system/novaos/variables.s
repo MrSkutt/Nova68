@@ -173,6 +173,9 @@ look_path:  ds.b    64
 look_info:  ds.b    ENTRY                       ; (an entry of system/themes/)
         even
 look_buf:   ds.b    LOOK_FILE_MAX               ; its file
+look_font:  ds.b    LOOK_FONT                   ; the font it names (system/fonts/…n68f), or ""
+            even
+gui_font:   ds.b    GUI_FONT_MAX                ; that font, for the ROM's GuiFont
         even
 desk_hover: ds.w    1                           ; a dragged icon over the drive (1) or the Trash (2)
 drag_entry: ds.w    1

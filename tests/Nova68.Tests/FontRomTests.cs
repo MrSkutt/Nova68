@@ -4,7 +4,7 @@ using Nova68.Core;
 namespace Nova68.Tests;
 
 /// <summary>The ROM draws with a program's own font (ROM_FONTTEXT, ROM_FONTTEXTW) as the editor's Font Editor shows
-/// it, and the console prints with an 8 × 8 one (ROM_CONSOLEFONT).</summary>
+/// it, the console prints with an 8 × 8 one (ROM_CONSOLEFONT), and the GUI's text is drawn with one given it (ROM_GUIFONT).</summary>
 [Collection(nameof(CpuCollection))]
 public class FontRomTests
 {
@@ -165,5 +165,65 @@ public class FontRomTests
         for (var y = 0; y < 8; y++)
             for (var x = 0; x < 8; x++)
                 Assert.Equal(rom[x, y], m.Bus.Read8(Screen + (uint)(y * 640 + 8 + x)) == fg);
+    }
+
+    // NovaOS's look Phosphor's font: the 8 × 8 made proportional, 8 rows (tools/assets/system/make_blocky.cs)
+    private static BitmapFont Blocky() =>
+        BitmapFont.Read(File.ReadAllBytes(Path.Combine(Root(), "HD", "system", "fonts", "blocky.n68f")));
+
+    [Fact]
+    public void The_GUIs_text_is_drawn_with_a_font_given_it_what_it_lacks_as_near_as_it_has()
+    {
+        var font = Blocky();
+        using var m = Run(font, """
+                    bra.s   .go
+            .hi:    dc.b    "Hiw… x",0
+                    even
+            .tall:  dc.l    'N68F'
+                    dc.w    11,1
+            .go:    lea     font(pc),a0
+                    rom     ROM_GUIFONT
+                    move.l  d0,$3FFFF0
+                    lea     .hi(pc),a0
+                    moveq   #3,d1
+                    moveq   #4,d2
+                    moveq   #9,d3
+                    moveq   #0,d4
+                    rom     ROM_GFXTEXT
+                    move.l  d0,$3FFFF4
+                    lea     .hi(pc),a0
+                    moveq   #0,d1
+                    rom     ROM_GFXTEXTW
+                    move.l  d0,$3FFFF8
+                    lea     .hi(pc),a0                  ; a press in a field 150 wide at 10: its letters from 14
+                    moveq   #10,d1
+                    move.l  #14+{{W2}}+3,d2
+                    move.l  #150,d3
+                    moveq   #0,d5
+                    rom     ROM_GUIFIELDHIT
+                    move.l  d0,$3FFFE0
+                    lea     .hi(pc),a0
+                    moveq   #10,d1
+                    move.l  #14+{{W2}}+5,d2
+                    move.l  #150,d3
+                    moveq   #0,d5
+                    rom     ROM_GUIFIELDHIT
+                    move.l  d0,$3FFFE4
+                    move.l  $DC0.w,$3FFFE8              ; (the font kept)
+                    lea     .tall(pc),a0                ; 11 rows: refused, the font kept
+                    rom     ROM_GUIFONT
+                    move.l  d0,$3FFFEC
+                    move.l  $DC0.w,$3FFFD0
+                    suba.l  a0,a0                       ; none: the ROM's again
+                    rom     ROM_GUIFONT
+                    move.l  $DC0.w,$3FFFD4
+            """.Replace("{{W2}}", font.Width("Hi").ToString()));
+        const string drawn = "Hiw. x";                              // (… as NovaOS's font has it: .)
+        Assert.Equal(AsTheEditorShows(font, drawn, 3, 5), Drawn(m)); // (8 rows: a row down, in the middle of 10)
+        Assert.Equal((0u, (uint)(3 + font.Width(drawn)), (uint)font.Width(drawn)), (Long(m, 0x3FFFF0), Long(m, 0x3FFFF4), Long(m, 0x3FFFF8)));
+        Assert.Equal((2u, 3u), (Long(m, 0x3FFFE0), Long(m, 0x3FFFE4)));   // w is 7 wide: before its middle, after it
+        var at = Long(m, 0x3FFFE8);
+        Assert.Equal(BitmapFont.Magic, Long(m, at));
+        Assert.Equal((0xFFFFFFFFu, at, 0u), (Long(m, 0x3FFFEC), Long(m, 0x3FFFD0), Long(m, 0x3FFFD4)));
     }
 }

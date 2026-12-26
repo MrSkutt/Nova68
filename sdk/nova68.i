@@ -127,6 +127,10 @@ ROM_MUSICSYNC   equ     65              ; what the song has just done, for a pic
                                         ;   new one when it has changed), the last marker's xx, or the last note << 8
                                         ;   | its volume 0–64 (lower word)
 SYNC_PAD        equ     $100
+ROM_GUIFONT     equ     66              ; A0 = a font (.n68f) at most 10 rows high, or 0: the ROM's. The text of
+                                        ;   the controls, GfxText and GfxTextW are its letters from now on (code's,
+                                        ;   all 6 wide, still the ROM's), what it lacks as near as it has → D0 = 0,
+                                        ;   −1 if it is no such font. A program started has the ROM's
 
 ; A form (.form): a window's controls, as the form designer lays them out (ROM_FORMDRAW)
 FORM_MAGIC      equ     0               ; L  "NFRM"

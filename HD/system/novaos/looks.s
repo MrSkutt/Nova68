@@ -29,6 +29,7 @@ apply_look:
         lea     look_path,a0
         lea     look_buf,a1
         move.l  #LOOK_FILE_MAX-1,d1
+        clr.b   look_font                       ; (no font named: the ROM's)
         rom     ROM_LOAD
         tst.l   d0
         ble.s   .mixed                          ; (not there: Light's)
@@ -36,7 +37,36 @@ apply_look:
         move.l  a1,a0
         bsr     read_look
 .mixed: bsr     apply_accent
+        bsr     apply_font
         movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+; The look's font (look_font: system/fonts/look_font.n68f) the text of all NovaOS and its apps is
+; drawn with (the ROM's GuiFont); none named, or not one for it: the ROM's own
+apply_font:
+        movem.l d0-d1/a0-a1,-(sp)
+        tst.b   look_font
+        beq.s   .rom
+        lea     look_path,a1
+        lea     fonts_path,a0
+        jsr     copy_str
+        lea     look_font,a0
+        jsr     copy_str
+        lea     txt_dotn68f,a0
+        jsr     copy_str
+        lea     look_path,a0
+        lea     gui_font,a1
+        move.l  #GUI_FONT_MAX,d1
+        rom     ROM_LOAD
+        tst.l   d0
+        ble.s   .rom
+        move.l  a1,a0
+        rom     ROM_GUIFONT
+        tst.l   d0
+        beq.s   .done
+.rom:   suba.l  a0,a0
+        rom     ROM_GUIFONT
+.done:  movem.l (sp)+,d0-d1/a0-a1
         rts
 
 ; The look's text A0 (ending with 0) read into the palette: a line a colour, its role's name and
@@ -90,7 +120,10 @@ read_look:
 .gapped:
         addq.l  #1,a0
         bra.s   .gap
-.value: cmp.b   #'#',d0
+.value: lea     txt_font,a2                     ; font: a name, the rest of the line
+        bsr     .same
+        beq     .font
+        cmp.b   #'#',d0
         beq.s   .colour
         moveq   #0,d2                           ; a number: the accent's light, a percent of it
         moveq   #0,d3
@@ -153,6 +186,32 @@ read_look:
         bra     .line
 .done:  movem.l (sp)+,d0-d3/a0-a2
         rts
+.font:  lea     look_font,a1                    ; up to the line's end or a remark
+        moveq   #LOOK_FONT-2,d1
+.fchar: move.b  (a0),d0
+        beq.s   .fend
+        cmp.b   #10,d0
+        beq.s   .fend
+        cmp.b   #13,d0
+        beq.s   .fend
+        cmp.b   #';',d0
+        beq.s   .fend
+        addq.l  #1,a0
+        tst.w   d1
+        bmi.s   .fchar
+        move.b  d0,(a1)+
+        subq.w  #1,d1
+        bra.s   .fchar
+.fend:  cmp.l   #look_font,a1                   ; (the spaces after it left out)
+        beq.s   .fdone
+        cmp.b   #' ',-1(a1)
+        beq.s   .fback
+        cmp.b   #9,-1(a1)
+        bne.s   .fdone
+.fback: subq.l  #1,a1
+        bra.s   .fend
+.fdone: clr.b   (a1)
+        bra     .skip
 ; Z set if look_word is the name at A2; A2 after that name's 0 either way
 .same:  movem.l d1/d3/a1,-(sp)
         lea     look_word,a1
@@ -299,6 +358,10 @@ choose_look:
         jsr     copy_str
         bsr     apply_look
         jsr     save_cfg
+        jsr     render_desktop                  ; (all of it again: the look's font may be another)
+        jsr     render_dock
+        jsr     render_bar
+        jsr     render_all
         jsr     render_panels
         st      dirty
         movem.l (sp)+,d0-d1/a0-a1
@@ -333,6 +396,9 @@ look_roles:
 txt_accentlight: dc.b   "accentlight",0
 txt_light:      dc.b    "Light",0
 txt_dottheme:   dc.b    ".theme",0
+txt_font:       dc.b    "font",0
+txt_dotn68f:    dc.b    ".n68f",0
+fonts_path:     dc.b    "/system/fonts/",0
 ext_theme:      dc.b    "theme",0
 looks_dir:      dc.b    "system/themes/",0
 looks_path:     dc.b    "/system/themes/",0

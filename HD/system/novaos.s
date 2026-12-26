@@ -203,6 +203,8 @@ DOCK_SEG        equ     60
 LOOKS_MAX       equ     12                      ; the looks (system/themes/*.theme) listed, at most
 LOOK_NAME       equ     24                      ; a look's name, at most (with its 0)
 LOOK_FILE_MAX   equ     4096                    ; its file, at most
+LOOK_FONT       equ     32                      ; the name of the font it names, at most
+GUI_FONT_MAX    equ     6144                    ; that font's file, at most (224 letters of 10 rows, 2 bytes a row)
 LOOK_WORD       equ     16                      ; a role's name in it, at most
 LOOK_MIX        equ     24                      ; the accent's light: so many percent of it (Light's)
 PIC_FILE_MAX    equ     $200000                 ; a picture's file, at most

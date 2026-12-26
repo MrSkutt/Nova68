@@ -431,7 +431,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_BUILDINFO` | `47` | ARG0 = a buffer, ARG1 = its size → the length of what is in it: the |
 | `HOST_NETSIZE` | `46` | ARG0 = a connection's handle, ARG1 = columns, ARG2 = rows → 0: the |
 | `HOST_NETPUT` | `45` | ARG0 = an FTP folder's address (NET_URL bytes), ARG1 = a buffer, |
-| `HOST_NETSTATE` | `44` | ARG0 = a connection's handle (HOST_OPEN of tcp://host:port or |
+| `HOST_NETSTATE` | `44` | ARG0 = a connection's handle (HOST_OPEN of tcp://host:port, |
 | `NET_CONNECTING` | `0` | (HOST_NETSTATE's top byte: still being made) |
 | `NET_OPEN` | `1` | (made: READ gives what has come, 0 if nothing has) |
 | `NET_CLOSED` | `2` | (closed at the other end: READ gives ERR_CLOSED once all is read) |
@@ -538,6 +538,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `ROM_CONSOLEFONT` | `64` | A0 = an 8 × 8 font (.n68f) for PRINT and the console, or 0 the ROM's |
 | `ROM_MUSICSYNC` | `65` | what the song has just done, for a picture that goes with it. D1 = 0: its |
 | `SYNC_PAD` | `$100` |  |
+| `ROM_GUIFONT` | `66` | A0 = a font (.n68f) at most 10 rows high, or 0: the ROM's. The text of |
 | `FORM_MAGIC` | `0` | L  "NFRM" |
 | `FORM_VERSION` | `4` | W  1 |
 | `FORM_W` | `6` | W  its size: the window's contents |

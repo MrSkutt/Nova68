@@ -1,0 +1,28 @@
+; Phosphor: green on black, as a monitor of the early eighties, and its letters blocky. A look for the
+; Control Panel's Appearance.
+;
+; A line a colour: its name, then the colour as #RRGGBB. Those not named stay as Light has them
+; (see Light.theme, which names them all). font names a font in system/fonts (without .n68f) that all
+; the text is drawn with: at most 10 rows high; draw one of your own with Apps → Graphics → Fonts.
+
+font            blocky
+
+window          #07140A
+title           #10331A
+titleoff        #0B2212
+border          #1F6B33
+borderdark      #3FAE5A
+text            #8CFF9E
+textdim         #4C9A5C
+menubar         #0A1D0F
+separator       #164A24
+track           #0A1D0F
+thumb           #2C7F42
+button          #0E2A16
+buttonedge      #2F8C48
+grey            #1A3F24
+greydark        #2C6038
+grip            #3FAE5A
+stripe          #0A1A0D
+
+accentlight     30%
