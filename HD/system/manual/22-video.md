@@ -274,7 +274,7 @@ main:   rom     ROM_WAITVBL
         bra.s   main
 ```
 
-The machine runs the same cycles every frame, so the edges stand perfectly still; an interrupt, such as the music player's, takes its time from whatever it lands in. The example `raster` shows it. The editor's profiler (Debug → Profiler…) tells the same by routine and line.
+The machine runs the same cycles every frame, so the edges stand perfectly still; an interrupt, such as the music player's, takes its time from whatever it lands in. The example `raster` shows it. The editor's profiler (Debug → Profiler…) tells the same by routine and line, and its *Raster* tab shows a frame as such bars, a colour for each routine.
 
 ### Spectrum 512
 

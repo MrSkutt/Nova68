@@ -15,6 +15,10 @@
 - `dotnet run tools/pack.cs program.n68` packs a program, as Atomik and Pack-Ice did: a 68k unpacker of some 240 bytes in front of it squeezed, which unpacks it where it was loaded and starts it as the ROM would have. Neon Drive goes from 343 KB to 33 KB, Grand Slide from 4.9 MB to 0.95 MB.
 - In the editor *Build → Pack the Program*; in NovaOS *Pack* in a program's menu at the pointer (HOST_PACK).
 
+### The profiler's raster
+
+- The profiler's new *Raster* tab shows the last frame from top to bottom, a 360th of its cycles a line, coloured by the routine the CPU was in, as raster bars once did; beside it the routines in the order they ran, with the lines they took.
+
 ### Aseprite pictures
 - `SPRITE LOAD`, `IMAGE LOAD` and `TILE LOAD` read Aseprite pictures (`.aseprite`, `.ase`): RGBA, grayscale and indexed, each frame its visible layers put together (groups, opacity, linked cels). The sprite editor opens them as a new picture, the map editor as a tileset.
 - `SPRITE ANIM no, "tag"` plays an Aseprite tag on a sprite, each frame as long as it was drawn to be, forward, reverse or ping-pong, its repeats too; `SPRITE#ANIM(no)` says whether it still plays. The example `walk.bas` walks and jumps Bean (`pictures/bean.aseprite`).

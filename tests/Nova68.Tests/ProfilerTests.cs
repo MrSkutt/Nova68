@@ -14,6 +14,64 @@ public class ProfilerTests
     }
 
     [Fact]
+    public void The_raster_shows_the_frame_line_by_line_in_the_order_the_routines_ran()
+    {
+        var options = new AssemblerOptions();
+        options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
+        var program = M68kAssembler.AssembleText("""
+                    include "nova68.i"
+                    text
+            start:
+            .frame: rom     ROM_WAITVBL
+                    bsr     first
+                    bsr     second
+                    bra.s   .frame
+            first:  move.l  #9000,d0
+            .loop:  subq.l  #1,d0
+                    bne.s   .loop
+                    rts
+            second: move.l  #27000,d0
+            .loop:  subq.l  #1,d0
+                    bne.s   .loop
+                    rts
+            """, "raster.s", options);
+        Assert.True(program.Success, string.Join("\n", program.Errors));
+        var dir = Directory.CreateTempSubdirectory("nova68-raster").FullName;
+        try
+        {
+            File.WriteAllBytes(Path.Combine(dir, "raster.n68"), program.Output);
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.BootPath = "raster.n68";
+            m.Reset();
+            for (var i = 0; i < 5; i++) m.RunFrame();
+            var profiler = m.StartProfiler(0x100000, (uint)program.TextSize);
+            Assert.Null(profiler.Take().Raster);                                        // (no frame has ended yet)
+            for (var i = 0; i < 3; i++) m.RunFrame();
+            var sample = profiler.Take();
+            var raster = sample.Raster!;
+            m.StopProfiler();
+            Assert.Equal(Profiler.Lines, raster.Length);
+
+            uint At(string label) => 0x100000u + (uint)program.Symbols[label];
+            string Of(uint pc) => pc == Profiler.Waiting ? "wait" : pc >= MemoryMap.RomBase ? "rom" : pc < At("second") ? (pc < At("first") ? "start" : "first") : "second";
+            var runs = new List<(string Name, int Lines)>();
+            foreach (var pc in raster)
+                if (runs.Count > 0 && runs[^1].Name == Of(pc)) runs[^1] = (runs[^1].Name, runs[^1].Lines + 1);
+                else runs.Add((Of(pc), 1));
+            var order = runs.Where(r => r.Lines > 2).Select(r => r.Name).ToList();
+            Assert.Equal(["first", "second", "wait"], order);                           // in the order they ran: first, second, then waiting
+            var first = runs.Where(r => r.Name == "first").Sum(r => r.Lines);
+            var second = runs.Where(r => r.Name == "second").Sum(r => r.Lines);
+            Assert.InRange((double)second / first, 2.6, 3.4);                           // three times as long
+            var lines = (double)sample.Program / sample.Frames / (Timing.CyclesPerFrame / Profiler.Lines);   // as many lines as the program's cycles fill
+            Assert.InRange(first + second, lines - 3, lines + 3);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void The_profiler_counts_every_cycle_by_instruction()
     {
         var options = new AssemblerOptions();

@@ -200,9 +200,16 @@ public sealed partial class Machine : IDisposable
                 limit = Math.Min(limit, streamCycle);
             }
 
+            var raster = Profiler?.Raster;          // profiling: the frame in slices of a line, each slice's place
+            if (raster is not null)
+            {
+                var slice = cpf / raster.Length;
+                if (_frameCycles < cpf) limit = Math.Min(limit, (_frameCycles / slice + 1) * slice);
+            }
             _inExecute = true;
             var used = Cpu.Execute(limit - _frameCycles);
             _inExecute = false;
+            if (raster is not null) Profiler!.Mark(_frameCycles, Math.Max(0, used), Cpu.Waited);
             _frameCycles += Math.Max(0, used);
             System.Idle += (uint)Cpu.Waited;        // (those of them waited in STOP: IDLE_COUNT)
             if (Host.BuildPending)                  // a program asked for a build: done now, the CPU lent out
@@ -234,6 +241,7 @@ public sealed partial class Machine : IDisposable
 
         _carry = Math.Max(0, _frameCycles - cpf);
         _cycleBase += cpf;
+        Profiler?.EndFrame();
 
         if (Video.RenderIfChanged(Bus.Ram, Screen)) Pictures++;
         Audio.EndFrame();

@@ -30,6 +30,7 @@ public sealed class ProfilerWindow : Window
     private readonly TextBlock _over = new() { FontSize = 12 };
     private readonly StackPanel _routines = new();
     private readonly StackPanel _lines = new();
+    private readonly RasterView _raster;
     private readonly TabControl _tabs = new();
     private readonly Button _clear = new() { Content = "Clear", FontSize = 12 };
     private readonly CheckBox _heat = new() { Content = "Heat in the code", IsChecked = true, FontSize = 12 };
@@ -44,6 +45,8 @@ public sealed class ProfilerWindow : Window
     {
         MacMenus.UseClose(this);                        // (the Mac's menu bar: File → Close)
         _map = map;
+        _raster = new RasterView(map);
+        _raster.GoToLine += (file, line) => GoToLine?.Invoke(file, line);
         Title = "Profiler – Nova 68";
         Width = 760;
         Height = 620;
@@ -61,6 +64,7 @@ public sealed class ProfilerWindow : Window
         {
             new TabItem { Header = "Routines", Content = new ScrollViewer { Content = _routines } },
             new TabItem { Header = "Lines", Content = new ScrollViewer { Content = _lines } },
+            new TabItem { Header = "Raster", Content = _raster },
         };
         _tabs.SelectionChanged += (_, _) => Refresh();
         var root = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
@@ -79,6 +83,7 @@ public sealed class ProfilerWindow : Window
     {
         _map = map;
         _sources.Clear();
+        _raster.Restart(map);
         Clear();
     }
 
@@ -88,6 +93,7 @@ public sealed class ProfilerWindow : Window
         _rom = _other = _wait = 0;
         _frames = 0;
         _latest = null;
+        _raster.Show(null);
         Refresh();
         HeatChanged?.Invoke();
     }
@@ -131,6 +137,7 @@ public sealed class ProfilerWindow : Window
     {
         ShowSummary();
         if (_tabs.SelectedIndex == 1) ShowLines();
+        else if (_tabs.SelectedIndex == 2) _raster.Show(_latest?.Raster);
         else ShowRoutines();
     }
 
