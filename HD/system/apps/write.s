@@ -990,6 +990,18 @@ draw_status:
         add.l   d5,d0
         addq.l  #1,d0
         bsr     number
+        lea     txt_words,a0                    ;    Words 12 of 340 (those chosen, of all)
+        bsr     append
+        bsr     sel_range
+        beq.s   .all
+        bsr     count_words
+        bsr     number
+        lea     txt_of,a0
+        bsr     append
+.all:   moveq   #0,d0
+        move.l  len,d1
+        bsr     count_words
+        bsr     number
 .draw:  lea     status_buf,a0
         moveq   #8,d1
         moveq   #0,d2
@@ -998,6 +1010,29 @@ draw_status:
         moveq   #C_TEXTDIM,d3
         moveq   #0,d4
         rom     ROM_GFXTEXT
+        rts
+
+; The words from byte D0 to D1 (letters between spaces, tabs and lines' ends) → D0
+count_words:
+        movem.l d1-d3/a0,-(sp)
+        move.l  text,a0
+        add.l   d0,a0
+        sub.l   d0,d1
+        moveq   #0,d0
+        moveq   #0,d3                           ; (in a word)
+        bra.s   .next
+.each:  move.b  (a0)+,d2
+        cmp.b   #' ',d2
+        bls.s   .gap
+        tst.l   d3
+        bne.s   .next
+        moveq   #1,d3
+        addq.l  #1,d0
+        bra.s   .next
+.gap:   moveq   #0,d3
+.next:  subq.l  #1,d1
+        bpl.s   .each
+        movem.l (sp)+,d1-d3/a0
         rts
 
 ; The question when it closes with changes: Save, Don't Save, Cancel
@@ -3532,6 +3567,7 @@ txt_replace:    dc.b    "Replace",0
 txt_next:       dc.b    "Next",0
 txt_all:        dc.b    "All",0
 txt_notfound:   dc.b    "Not found",0
+txt_words:      dc.b    "   Words ",0
 txt_replaced:   dc.b    " replaced",0
 txt_m_italic:   dc.b    "Italic",9,"Cmd+I",0
 txt_m_under:    dc.b    "Underline",9,"Cmd+U",0
