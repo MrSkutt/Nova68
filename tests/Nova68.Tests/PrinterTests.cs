@@ -172,6 +172,21 @@ public class PrinterTests
         Assert.Equal(4, close.Marks.Count);
         Assert.InRange(close.Marks.Sum(m => m.W * m.H), 2 / 240f * 2 / 216f * 0.6f, 2 / 240f * 2 / 216f * 1.5f);     // (on its own dots)
         Assert.All(close.Marks, m => Assert.InRange(m.H, 1 / 300f - 1e-5f, 2 / 300f + 1e-5f));
+        // its own graphics, ESC * 30: 300 dots an inch either way, 8 rows of its dots a column, the paper
+        // on by ESC + n (n of its dots) — a band under the other without a gap, each dot one of its own
+        byte[] own = [27, (byte)'*', 30, 3, 0, 0xFF, 0x81, 0xFF, 13, 27, (byte)'+', 8, 27, (byte)'*', 30, 3, 0, 0xFF, 0xFF, 0xFF];
+        var sharp = PrintJob.Print(own, pins: 300);
+        Assert.Equal(8 + 2 + 8 + 24, sharp.Marks.Count);
+        Assert.All(sharp.Marks, m => { Assert.Equal(1 / 300f, m.W, 5); Assert.Equal(1 / 300f, m.H, 5); });
+        Assert.Equal(16, sharp.Marks.Select(m => MathF.Round(m.Y * 300)).Distinct().Count());
+        Assert.Equal(15 / 300f, sharp.Marks.Max(m => m.Y) - sharp.Marks.Min(m => m.Y), 4);
+        Assert.Equal(3 / 300f, sharp.Marks.Max(m => m.X + m.W) - sharp.Marks.Min(m => m.X), 4);
+        var page = Paper.Render(sharp, PrintJob.LeftMargin, PrintJob.TopMargin, 3, 16, 300, kind: PaperKind.Laser);
+        for (var i = 0; i < 16 * 3; i++) Assert.Equal(i is >= 3 + 1 and < 7 * 3 && i % 3 == 1, page[i * 3] > 128);      // (the hole in its first band: paper)
+        var struck = PrintJob.Print(own);                               // (pins strike them where they are, as they can)
+        Assert.Equal(42, struck.Dots.Count);
+        Assert.Equal(15 / 300f, struck.Dots.Max(d => d.Y) - struck.Dots.Min(d => d.Y), 4);
+        Assert.InRange(PrintJob.Print([.. own, .. Picture(0)], pins: 300).Marks.Max(m => m.H), 3.9f / 300, 5.1f / 300);    // (ESC + : no row for the pins' graphics, still 1/72 inch)
         var yellow = PrintJob.Print(Picture(4), pins: 300);
         Assert.InRange(yellow.Marks.Sum(m => m.W * m.H) / black.Marks.Sum(m => m.W * m.H), 0.03f, 0.3f);
         var rgb = Paper.Render(black, PrintJob.LeftMargin, PrintJob.TopMargin, 16, 30, 300, kind: PaperKind.Laser);

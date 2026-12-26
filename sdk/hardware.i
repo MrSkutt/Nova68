@@ -568,7 +568,9 @@ NET_CLOSED      equ     2               ; (closed at the other end: READ gives E
 NET_ANYCERT     equ     1               ; (HOST_OPEN's mode for tls://: any certificate trusted, as Gemini's)
 PRN_LANDSCAPE   equ     16              ; (HOST_PRNPAPER: its pages turned, landscape)
 PRN_24PIN       equ     32              ; (HOST_PRNPAPER: a 24-pin head, letter quality; else 9 pins)
-PRN_LASER       equ     64              ; (HOST_PRNPAPER: a laser printer, 300 dots an inch, on sheets; not with PRN_24PIN)
+PRN_LASER       equ     64              ; (HOST_PRNPAPER: a laser printer, 300 dots an inch, on sheets; not with PRN_24PIN:
+                                        ;   ESC * 30 n1 n2 is its own graphics, 300 columns an inch, a byte's 8 rows
+                                        ;   1/300 inch apart; ESC + n the paper on n/300 inch)
 PRN_SOUND       equ     (64+(8192*4))
 ARC_ENTRY       equ     128             ; an entry: size.l (−1 a folder), time.l (as DIRINFO's), packed.l,
 ARC_SIZE        equ     0               ;   0.l, its path from 16 (UTF-8, "/" between its folders)
