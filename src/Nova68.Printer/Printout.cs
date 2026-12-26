@@ -53,7 +53,8 @@ public sealed class Printout(PrintJob job) : IPrintout
 
     // The printer's own colours
     private static readonly (byte R, byte G, byte B) Case = (204, 204, 191), CaseDark = (153, 153, 128), Slot = (51, 51, 64),
-        Ribbon = (51, 51, 64), Head = (102, 102, 128), HeadLight = (153, 153, 191);
+        Ribbon = (51, 51, 64), Black = (0, 0, 0), Steel = (102, 102, 128), Pale = (153, 153, 191), Bright = (204, 204, 255),
+        White = (255, 255, 255);
 
     /// <summary>How far the paper is pulled back to look at what was printed before (inches; 0 none).</summary>
     public double Scroll { get; set; }
@@ -92,6 +93,9 @@ public sealed class Printout(PrintJob job) : IPrintout
     // The case's ends and the knob's (inches, as the paper's x), the case's top under the pins' line
     private const float CaseLeft = -0.3f, CaseRight = PrintJob.PaperWidth + 0.3f, KnobRight = PrintJob.PaperWidth + 1.05f;
 
+    // The case's ends beside the platen: as far in as they come
+    private const float CheekLeft = -0.14f, CheekRight = PrintJob.PaperWidth + 0.14f;
+
     public void View(Span<byte> pixels, int w, int h, double seconds)
     {
         var dpi = w / ViewInches;
@@ -100,7 +104,7 @@ public sealed class Printout(PrintJob job) : IPrintout
         if (done) seconds = Duration;
         y -= (float)Scroll;
         top -= (float)Scroll;
-        var rgb = global::Nova68.Printer.Paper.Render(Job, -PaperLeft, top, w, h, dpi, (float)seconds, (51, 51, 64), global::Nova68.Printer.Paper.Screen, Paper);
+        var rgb = global::Nova68.Printer.Paper.Render(Job, -PaperLeft, top, w, h, dpi, (float)seconds, Slot, global::Nova68.Printer.Paper.Screen, Paper);
         float X(float inches) => (inches + PaperLeft) * dpi;          // (the paper's x on the screen)
         void Fill(float x0, float y0, float x1, float y1, (byte R, byte G, byte B) c)
         {
@@ -111,34 +115,144 @@ public sealed class Printout(PrintJob job) : IPrintout
                     rgb[o] = c.R; rgb[o + 1] = c.G; rgb[o + 2] = c.B;
                 }
         }
-        var body = headLine + 0.1f * dpi;                           // the printer: its case over the paper below the line
+        var laser = Paper == PaperKind.Laser;
+        float paperL = laser ? global::Nova68.Printer.Paper.LaserLeft : 0, paperR = laser ? paperL + global::Nova68.Printer.Paper.LaserWidth : PrintJob.PaperWidth;
+        var line = (int)headLine;
+        var body = line + (int)(0.17f * dpi);                       // the printer's case: over the paper below the carriage
+
+        // The platen: a black rubber roller, seen at the paper's sides (the paper goes round it)
+        var platenTop = line - (int)(0.3f * dpi);
+        foreach (var (x0, x1) in new[] { (X(CheekLeft), X(paperL)), (X(paperR), X(CheekRight)) })
+        {
+            Fill(x0, platenTop, x1, body, Black);
+            Fill(x0, platenTop + 4, x1, platenTop + 5, Slot);
+            Fill(x0, platenTop + 5, x1, platenTop + 7, Steel);
+            Fill(x0, platenTop + 7, x1, platenTop + 8, Slot);
+        }
+
+        // The tractors (fan-fold paper): a sprocket's pins in the paper's holes at each side, under its
+        // cover's two rails, a little way up from the platen
+        if (!laser)
+        {
+            int tractorTop = line - (int)(1.12f * dpi), tractorBottom = line - (int)(0.22f * dpi);
+            foreach (var strip in new[] { 0.25f, PrintJob.PaperWidth - 0.25f })
+            {
+                for (var hole = MathF.Floor(top / 0.5f) * 0.5f + 0.25f; ; hole += 0.5f)     // (the holes: half an inch apart)
+                {
+                    var py = (hole - top) * dpi;
+                    if (py > tractorBottom - 3) break;
+                    if (py < tractorTop + 4 || hole < 0) continue;
+                    var pin = 0.05f * dpi;
+                    for (var dy = -3; dy <= 3; dy++)
+                        for (var dx = -3; dx <= 3; dx++)
+                        {
+                            float fx = MathF.Floor(X(strip)) + dx + 0.5f - X(strip), fy = MathF.Floor(py) + dy + 0.5f - py;
+                            if (fx * fx + fy * fy > pin * pin) continue;
+                            Fill(X(strip) + dx, py + dy, X(strip) + dx + 1, py + dy + 1, fy < -0.4f ? Bright : Steel);
+                        }
+                }
+                foreach (var rail in new[] { strip - 0.36f, strip + 0.14f })
+                {
+                    Fill(X(rail), tractorTop, X(rail + 0.22f), tractorBottom, Steel);
+                    Fill(X(rail), tractorTop, X(rail) + 1, tractorBottom, Pale);
+                    Fill(X(rail + 0.22f) - 1, tractorTop, X(rail + 0.22f), tractorBottom, Slot);
+                }
+                Fill(X(strip - 0.36f), tractorTop, X(strip + 0.36f), tractorTop + 3, Steel);        // (its ends, across)
+                Fill(X(strip - 0.36f), tractorTop, X(strip + 0.36f), tractorTop + 1, Pale);
+                Fill(X(strip - 0.36f), tractorBottom - 3, X(strip + 0.36f), tractorBottom, Steel);
+                Fill(X(strip - 0.36f), tractorBottom - 1, X(strip + 0.36f), tractorBottom, Slot);
+            }
+        }
+
+        // The paper bail: a steel rod across the paper above the line, its rubber rollers holding the paper
+        // to the platen, an arm at each end
+        var bail = line - (int)(0.56f * dpi);
+        Fill(X(CheekLeft), bail, X(CheekRight), bail + 1, Bright);
+        Fill(X(CheekLeft), bail + 1, X(CheekRight), bail + 2, Steel);
+        foreach (var roller in new[] { 0.2f, 0.5f, 0.8f })
+        {
+            var rx = X(paperL + (paperR - paperL) * roller);
+            var rw = 0.24f * dpi;
+            Fill(rx - rw, bail - 2, rx + rw, bail + 4, Slot);
+            Fill(rx - rw, bail - 2, rx + rw, bail - 1, Black);
+            Fill(rx - rw + 1, bail - 1, rx + rw - 1, bail, Steel);
+            Fill(rx - rw, bail + 3, rx + rw, bail + 4, Black);
+        }
+
+        // The case's ends, up beside the platen (the knob out of the right one), and the case itself
+        foreach (var (x0, x1) in new[] { (X(CaseLeft), X(CheekLeft)), (X(CheekRight), X(CaseRight)) })
+        {
+            var cheek = line - (int)(0.62f * dpi);
+            Fill(x0, cheek, x1, body, Case);
+            Fill(x0, cheek, x1, cheek + 1, White);
+            Fill(x1 - 1, cheek + 1, x1, body, CaseDark);
+        }
         Fill(X(CaseLeft), body, X(CaseRight), h, Case);
-        Fill(X(CaseLeft), body, X(CaseRight), body + 2, Slot);
+        Fill(X(CaseLeft), body, X(CaseRight), body + 2, Slot);     // (the slot the paper comes up out of)
+        Fill(X(CaseLeft), body + 2, X(CaseRight), body + 3, White);
         Fill(X(CaseLeft), h - 3, X(CaseRight), h, CaseDark);
-        Fill(X(0.5f), headLine + 0.04f * dpi, X(PrintJob.PaperWidth - 0.5f), body, Ribbon);
-        var hx = X(HeadX(seconds));                                 // the head, on the ribbon
-        var hw = 0.5f * dpi;
-        Fill(hx - hw / 2, headLine - 0.16f * dpi, hx + hw / 2, body + 0.12f * dpi, Head);
-        Fill(hx - hw / 2, headLine - 0.16f * dpi, hx + hw / 2, headLine - 0.12f * dpi, HeadLight);
-        Fill(hx - 1, headLine - 0.02f * dpi, hx + 1, headLine + 0.06f * dpi, (210, 210, 220));
+
+        // The carriage: the ribbon across the line, the rail the head slides on in front of it, and the
+        // head on it, its heat sink's fins above the pins
+        Fill(X(CheekLeft), line + 1, X(CheekRight), line + 5, Black);
+        Fill(X(paperL + 0.4f), line + 1, X(paperR - 0.4f), line + 4, Ribbon);
+        Fill(X(CheekLeft), line + 5, X(CheekRight), line + 6, Bright);
+        Fill(X(CheekLeft), line + 6, X(CheekRight), body, Steel);
+        var hx = (int)X(HeadX(seconds));
+        var hw = (int)(0.3f * dpi);                                 // (half its width)
+        Fill(hx - hw, line - 11, hx + hw + 1, line - 1, Slot);      // the heat sink
+        for (var fin = hx - hw + 1; fin < hx + hw; fin += 3) Fill(fin, line - 10, fin + 2, line - 1, Pale);
+        Fill(hx - hw, line - 11, hx + hw + 1, line - 10, Bright);
+        Fill(hx - 4, line - 2, hx + 5, line + 4, Steel);            // its nose: the pins, at the ribbon's mask
+        Fill(hx - 1, line - 1, hx + 2, line + 3, Bright);
+        Fill(hx - hw - 2, line + 4, hx + hw + 3, body + 7, Steel);  // the carriage it rides on
+        Fill(hx - hw - 2, line + 4, hx + hw + 3, line + 5, Pale);
+        Fill(hx - hw - 2, body + 6, hx + hw + 3, body + 7, Slot);
+        Fill(hx - 6, body + 1, hx + 7, body + 4, Slot);             // (the belt's clamp)
 
         // Its badge at the left of the case: NOVA on a dark plate, the model beside it
-        var badgeY = body + (h - body) * 0.5f - 11;
+        var badgeY = body + (h - body) * 0.5f - 9;
         Fill(X(0.1f), badgeY, X(0.1f) + 78, badgeY + 22, Slot);
         Fill(X(0.1f), badgeY, X(0.1f) + 78, badgeY + 1, (102, 102, 128));
         Text(rgb, w, h, "NOVA", (int)X(0.1f) + 7, (int)badgeY + 3, 2, (204, 204, 191), true);
-        Text(rgb, w, h, "DMP-68", (int)X(0.1f) + 88, (int)badgeY + 2, 1, (51, 51, 64), true);
-        Text(rgb, w, h, "9-PIN DOT MATRIX", (int)X(0.1f) + 88, (int)badgeY + 13, 1, (102, 102, 128), false);
+        Text(rgb, w, h, Job.Pins == 24 ? "LQ-68" : "DMP-68", (int)X(0.1f) + 88, (int)badgeY + 2, 1, (51, 51, 64), true);
+        Text(rgb, w, h, Job.Pins == 24 ? "24-PIN DOT MATRIX" : "9-PIN DOT MATRIX", (int)X(0.1f) + 88, (int)badgeY + 13, 1, (102, 102, 128), false);
 
-        // Its lamps at the right: POWER always, ON LINE while it prints
-        var lampY = (int)(body + (h - body) * 0.5f - 3);
-        var printing = !done && seconds > 0;
-        Lamp(X(PrintJob.PaperWidth - 2.3f), "POWER", true);
-        Lamp(X(PrintJob.PaperWidth - 1.15f), "ON LINE", printing);
-        void Lamp(float x, string label, bool lit)
+        // The louvres over its power supply, in the middle
+        for (var slat = 0; slat < 5; slat++)
         {
-            Fill(x, lampY, x + 7, lampY + 5, lit ? ((byte)51, (byte)255, (byte)64) : ((byte)51, (byte)102, (byte)64));
-            Text(rgb, w, h, label, (int)x + 11, lampY - 2, 1, (102, 102, 128), false);
+            var sy = body + 14 + slat * 6;
+            if (sy + 3 > h - 6) break;
+            Fill(X(4.35f), sy, X(5.95f), sy + 2, CaseDark);
+            Fill(X(4.35f), sy + 2, X(5.95f), sy + 3, White);
+        }
+
+        // Its panel at the right: the lamps (POWER always, PAPER when it is out, never here, ON LINE while
+        // it prints) over the keys ON LINE, FF and LF
+        int panelX = (int)X(6.3f), panelY = body + 9, panelR = (int)X(PrintJob.PaperWidth + 0.05f), panelB = h - 8;
+        Fill(panelX, panelY, panelR, panelB, Slot);
+        Fill(panelX, panelY, panelR, panelY + 1, Black);
+        Fill(panelX, panelB - 1, panelR, panelB, Steel);
+        var printing = !done && seconds > 0;
+        Lamp(panelX + 7, "POWER", (51, 255, 64), true);
+        Lamp(panelX + 55, "PAPER", (255, 51, 64), false);
+        Lamp(panelX + 103, "ON LINE", (51, 255, 64), printing);
+        void Lamp(int x, string label, (byte R, byte G, byte B) colour, bool lit)
+        {
+            var dark = ((byte)(colour.R / 255 * 51 + 51), (byte)(colour.G / 255 * 51 + 51), (byte)64);
+            Fill(x, panelY + 6, x + 6, panelY + 10, lit ? colour : dark);
+            Text(rgb, w, h, label, x + 9, panelY + 4, 1, Case, false);
+        }
+        var keyX = panelX + 7;
+        foreach (var key in new[] { "ON LINE", "FF", "LF" })
+        {
+            var kw = key.Length * 7 + 9;
+            int ky = panelY + 18, kb = Math.Min(panelB - 4, ky + 14);
+            Fill(keyX, ky, keyX + kw, kb, Case);
+            Fill(keyX, ky, keyX + kw, ky + 1, White);
+            Fill(keyX, kb - 1, keyX + kw, kb, CaseDark);
+            Text(rgb, w, h, key, keyX + 5, ky + (kb - ky - 8) / 2, 1, Slot, false);
+            keyX += kw + 8;
         }
 
         Knob(rgb, w, h, dpi, headLine, X(CaseRight), X(KnobRight), y);
@@ -228,138 +342,4 @@ public sealed class Printout(PrintJob job) : IPrintout
                 pixels[y * w + x] = (byte)(76 + Level(rgb[o], 6) * 30 + Level(rgb[o + 1], 6) * 5 + Level(rgb[o + 2], 5));
             }
     }
-}
-
-/// <summary>
-/// A dot matrix printer's sound, made from its job (and from listening to one): each pin a bright
-/// tick for each column of pins (2.6–8 kHz, short and hard), struck exactly as the head goes, some
-/// 700 a second — the screech; the carriage brought back by a stepper motor, a closed hum at 280 Hz
-/// ("mmm"); the paper fed by a smaller one, lower.
-/// </summary>
-public sealed class PrinterSound : ISoundSource
-{
-    public const int SampleRate = 44100;
-    private readonly short[] _pcm;
-    private int _at;
-
-    public PrinterSound(PrintJob job)
-    {
-        var length = (int)Math.Min((job.Duration + 0.6) * SampleRate, SampleRate * 900.0);
-        var mix = new float[length];
-        var rng = new Random(68);
-        float Noise() => (float)(rng.NextDouble() * 2 - 1);
-
-        // A column's tick: its pins' blow rung bright (2.6–8 kHz), a millisecond or two; the same tick
-        // each time (two, in turn), struck exactly as the head goes: some 700 a second, a bright screech
-        var ticks = new float[2][];
-        for (var v = 0; v < ticks.Length; v++)
-        {
-            var k = new float[110];
-            var res = new[] { (2650f, 0.3f), (3500f, 0.5f), (4125f, 1f), (5200f, 0.9f), (6500f, 0.8f), (8200f, 0.6f) }
-                .Select(r => new Resonator(r.Item1 * (v == 0 ? 1 : 1.02f), 0.993f, r.Item2)).ToArray();
-            var noise = new Random(7 + v);
-            for (var i = 0; i < k.Length; i++)
-            {
-                var e = i < 3 ? (float)(noise.NextDouble() * 2 - 1) * (1 - i / 3f) : 0;     // (a hard, short blow)
-                var o = 0f;
-                foreach (var r in res) o += r.Step(e);
-                k[i] = o * MathF.Exp(-i / 18f) + e * 0.5f;
-            }
-            var peak = k.Max(MathF.Abs);
-            for (var i = 0; i < k.Length; i++) k[i] /= peak;
-            ticks[v] = k;
-        }
-        void Add(int at, float[] k, float gain)
-        {
-            for (var i = 0; i < k.Length && at + i < mix.Length; i++) if (at + i >= 0) mix[at + i] += k[i] * gain;
-        }
-        var dots = job.Dots;
-        var column = 0;
-        for (var i = 0; i < dots.Count;)
-        {
-            var t = dots[i].Time;
-            var pins = 0;
-            while (i < dots.Count && dots[i].Time == t) { pins++; i++; }
-            Add((int)(t * SampleRate), ticks[column++ & 1], 0.45f + 0.12f * pins);
-        }
-        // the head's carriage while it prints: a quiet whir under the clatter
-        foreach (var p in job.Passes)
-        {
-            int a = (int)(p.T0 * SampleRate), b = (int)(p.T1 * SampleRate);
-            Stepper(mix, a, b, 280f, 0.01f, rng);
-        }
-        // the carriage brought back: its stepper, loud and quick, then a knock
-        var knock = new float[1800];
-        for (var i = 0; i < knock.Length; i++)
-            knock[i] = MathF.Exp(-i / 300f) * (MathF.Sin(i * 2 * MathF.PI * 95 / SampleRate) * 0.8f + Noise() * 0.12f);
-        foreach (var r in job.Returns)
-        {
-            int a = (int)(r.T0 * SampleRate), b = (int)(r.T1 * SampleRate);
-            Stepper(mix, a, b, 280f, 0.2f, rng);
-            Add(b, knock, 0.12f);
-        }
-        // the paper: its own, smaller stepper
-        foreach (var f in job.Feeds)
-        {
-            int a = (int)(f.T0 * SampleRate), b = (int)(f.T1 * SampleRate);
-            Stepper(mix, a, b, 220f, 0.15f, rng);
-        }
-        _pcm = new short[mix.Length];
-        for (var s = 0; s < mix.Length; s++) _pcm[s] = (short)Math.Clamp(mix[s] * 22000, -32000, 32000);
-    }
-
-    /// <summary>
-    /// A stepper motor from sample a to b: a closed hum ("mmm", not "ooo"): a buzz at <paramref name="hum"/> Hz with
-    /// its overtones falling off as a sawtooth's, softened above some 1.5 kHz and with no ringing peaks
-    /// (those sounded like a throat, or a whistle); its pitch a little lower as it starts and stops.
-    /// </summary>
-    private static void Stepper(float[] mix, int a, int b, float hum, float gain, Random rng)
-    {
-        if (b <= a) return;
-        var length = b - a;
-        var ramp = Math.Min(length / 3, (int)(0.05f * SampleRate));
-        double phase = 0;
-        float low = 0, low2 = 0;
-        var tail = (int)(0.015f * SampleRate);
-        for (var s = a; s < Math.Min(mix.Length, b + tail); s++)
-        {
-            var i = s - a;
-            var speed = i < ramp ? 0.75f + 0.25f * i / ramp : i > length - ramp ? 0.75f + 0.25f * Math.Max(0, length - i) / ramp : 1f;
-            phase += hum * speed / SampleRate;
-            phase -= Math.Floor(phase);
-            var saw = (float)(phase * 2 - 1) + (float)(rng.NextDouble() * 2 - 1) * 0.08f;
-            low += (saw - low) * 0.2f;                                 // (softened twice: closed, as a hum is)
-            low2 += (low - low2) * 0.2f;
-            var level = Math.Min(1f, i / (0.006f * SampleRate)) * (s < b ? 1 : MathF.Exp(-(s - b) / (0.004f * SampleRate)));
-            mix[s] += low2 * gain * level;
-        }
-    }
-
-    /// <summary>A two-pole resonator: an impulse into it rings at its frequency, dying by <paramref name="r"/> a sample.</summary>
-    private sealed class Resonator(float frequency, float r, float gain)
-    {
-        private readonly float _a1 = 2 * r * MathF.Cos(2 * MathF.PI * frequency / SampleRate), _a2 = -r * r;
-        private float _y1, _y2;
-        public float Step(float x)
-        {
-            var y = x * gain + _a1 * _y1 + _a2 * _y2;
-            _y2 = _y1;
-            _y1 = y;
-            return y;
-        }
-    }
-
-    public int Rate => SampleRate;
-    public long Frames => _pcm.Length;
-
-    public int Read(short[] stereo, int frames)
-    {
-        var n = Math.Min(frames, _pcm.Length - _at);
-        for (var i = 0; i < n; i++) stereo[2 * i] = stereo[2 * i + 1] = _pcm[_at + i];
-        _at += Math.Max(0, n);
-        return Math.Max(0, n);
-    }
-
-    public void Rewind() => _at = 0;
-    public void Dispose() { }
 }

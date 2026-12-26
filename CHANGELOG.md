@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### The printer, more as one was
+
+- The Printer shows more of a 9-pin printer of its time: the platen's black roller at the paper's sides, the tractors' sprockets with their pins in the paper's holes, the paper bail and its rollers across the paper, the ribbon and the rail the head slides on, the head's heat sink, louvres in the case, and a panel with POWER, PAPER and ON LINE over the keys ON LINE, FF and LF.
+- Its sound is made anew, and as it plays (a long printout is heard at once): each blow of the pins rings the head and, lower and longer, the platen and the case, no two alike; the carriage's motor runs up, whines and slows to a knock when it is brought back; the paper's motor clicks a step at a time, with a clunk as it starts and the paper's rustle; and the head is heard where it is, from the left to the right.
+- **9 pin** and **24 pin** in the Printer choose its head (HOST_PRNPAPER + 32, `PRN_24PIN`, kept with the paper): 9 pins print a draft, each dot to be seen; 24 print letter quality, the same letters with their strokes whole, a column each 1/180 inch, slower (60 letters a second for 80) and with a higher, lighter sound. The PDFs are printed with the head chosen, sideways too.
+- The paper is fed as slowly as such a printer fed it (2.5 inches a second), and a cloth ribbon's dots are not all as dark.
+
 ### Speech
 
 - `SAY "Hello"` in Basic speaks English, as the speech programs of the 1980s did: the letter-to-sound rules of 1976, a formant synthesizer, numbers and years read as words, phonemes in brackets (`SAY "[HH EH L OW]"`) for the words it reads wrong. Any string, made as the program runs: `SAY "Score " + STR$(S)`.

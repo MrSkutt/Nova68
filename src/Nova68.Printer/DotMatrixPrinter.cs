@@ -8,19 +8,22 @@ public sealed class DotMatrixPrinter : IPrinter
     /// <summary>The PDF's pixels an inch.</summary>
     public const float Dpi = 200;
 
-    public int Pages(ReadOnlySpan<byte> data) => PrintJob.Print(data, Landscape).Pages;
+    public int Pages(ReadOnlySpan<byte> data) => PrintJob.Print(data, Landscape, Pins).Pages;
+
+    /// <summary>Its head (PRNPAPER's 32): 9 pins, or 24 (letter quality).</summary>
+    public int Pins { get; set; } = 9;
 
     /// <summary>Sideways (PRNPAPER's 16): each page laid out turned, its PDF shown turned too.</summary>
     public bool Landscape { get; set; }
 
-    public IPrintout Open(ReadOnlySpan<byte> data) => new Printout(PrintJob.Print(data, Landscape)) { Paper = (PaperKind)Paper };
+    public IPrintout Open(ReadOnlySpan<byte> data) => new Printout(PrintJob.Print(data, Landscape, Pins)) { Paper = (PaperKind)Paper };
 
     /// <summary>The paper printed on (PRNPAPER): <see cref="PaperKind"/>'s number.</summary>
     public int Paper { get; set; }
 
     public byte[] Pdf(ReadOnlySpan<byte> data)
     {
-        var job = PrintJob.Print(data, Landscape);
+        var job = PrintJob.Print(data, Landscape, Pins);
         var kind = (PaperKind)Paper;
         var laser = kind == PaperKind.Laser;
         var width = laser ? Nova68.Printer.Paper.LaserWidth : PrintJob.PaperWidth;

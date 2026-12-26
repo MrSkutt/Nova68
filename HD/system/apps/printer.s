@@ -11,7 +11,9 @@
 ; it all (HOST_PRNSCROLL), as does the platen's knob at the printer's side, dragged (it turns as
 ; the paper goes); Landscape prints the pages turned, sideways (with the paper: PRN_LANDSCAPE),
 ; Sound turns the sound off and on; Green bar, White and Laser choose the paper printed on from now
-; (HOST_PRNPAPER: kept on the drive), the printout shown on it at once.
+; (HOST_PRNPAPER: kept on the drive), the printout shown on it at once; 9 pin and 24 pin choose the
+; printer's head (with the paper: PRN_24PIN): 9 pins print a draft, each dot seen, 24 letter quality,
+; the letters' strokes whole, slower and not as loud.
 ;
 ; Build:  rmac -p -m68040 -i../../../sdk -o printer.app printer.s
 
@@ -32,10 +34,12 @@ KEY_HOME        equ     $4A
 KEY_END         equ     $4D
 LINE            equ     12                      ; (1/72 inch: a line of text, the wheel's step)
 PAGE            equ     144                     ; (… and Page Up/Down's, two inches)
-SEG_X           equ     232                     ; the paper: Green bar, White, Laser
-SEG_W           equ     80
-LAND_X          equ     480                     ; Landscape (a box to tick)
-LAND_W          equ     110
+SEG_X           equ     184                     ; the paper: Green bar, White, Laser
+SEG_W           equ     68
+HEAD_X          equ     394                     ; the head: 9 pin, 24 pin
+HEAD_W          equ     50
+LAND_X          equ     500                     ; Landscape (a box to tick)
+LAND_W          equ     96
 KNOB_X          equ     VIEW_W-56               ; the knob (pressed there and dragged: the paper turned)
 KNOB_Y          equ     BAR_H+116                ; (Printout.KnobPlace: its top, at this size)
 
@@ -92,8 +96,12 @@ open:   move.l  #-1,HOST+HOST_ARG0               ; the paper the printer has
         and.w   #15,d1
         move.w  d1,paper
         lsr.w   #4,d0
+        move.w  d0,d1
+        and.w   #1,d1
+        move.w  d1,landscape
+        lsr.w   #1,d0
         and.w   #1,d0
-        move.w  d0,landscape
+        move.w  d0,head
         move.w  #1,sound
         clr.b   path
         clr.w   printing
@@ -243,6 +251,14 @@ draw:   moveq   #0,d1                           ; the bar: Again, Finish, Sound;
         moveq   #0,d5
         move.w  paper,d5
         rom     ROM_GUISEGMENTS
+        lea     txt_heads,a0                    ; the head
+        move.l  #HEAD_X,d1
+        moveq   #5,d2
+        moveq   #HEAD_W,d3
+        moveq   #22,d4
+        moveq   #0,d5
+        move.w  head,d5
+        rom     ROM_GUISEGMENTS
         move.l  #LAND_X,d1                      ; Landscape
         moveq   #5,d2
         moveq   #LAND_W,d3
@@ -369,8 +385,19 @@ press:  move.l  d1,d5
         moveq   #22,d4
         rom     ROM_GUIHIT
         tst.l   d0
-        bne.s   .paper
+        bne     .paper
         dbf     d7,.seg
+        moveq   #1,d7                           ; the head: 9 pins or 24
+.pins:  move.l  d7,d1
+        mulu.w  #HEAD_W,d1
+        add.l   #HEAD_X,d1
+        moveq   #5,d2
+        moveq   #HEAD_W,d3
+        moveq   #22,d4
+        rom     ROM_GUIHIT
+        tst.l   d0
+        bne.s   .head
+        dbf     d7,.pins
         move.l  #LAND_X,d1                      ; Landscape: turned, or upright again
         moveq   #5,d2
         moveq   #LAND_W,d3
@@ -391,10 +418,14 @@ press:  move.l  d1,d5
         bra     none
 .land:  eor.w   #1,landscape
         bra.s   .chosen
+.head:  move.w  d7,head
+        bra.s   .chosen
 .paper: move.w  d7,paper
 .chosen:
-        moveq   #0,d0                           ; the paper, upright or sideways, for the printer …
-        move.w  landscape,d0
+        moveq   #0,d0                           ; the paper, upright or sideways, and the head, for the printer …
+        move.w  head,d0
+        add.w   d0,d0
+        or.w    landscape,d0
         lsl.w   #4,d0
         or.w    paper,d0
         move.l  d0,HOST+HOST_ARG0
@@ -524,11 +555,11 @@ copy_str:
 
 ; Its buttons: x.w, width.w, label.l (Sound a box to tick)
 buttons:
-        dc.w    PAD,64
+        dc.w    PAD,48
         dc.l    txt_again
-        dc.w    PAD+72,64
+        dc.w    PAD+52,52
         dc.l    txt_finish
-        dc.w    PAD+150,70
+        dc.w    PAD+110,62
         dc.l    txt_sound
 
 title:          dc.b    "Printer",0
@@ -538,9 +569,10 @@ txt_finish:     dc.b    "Finish",0
 txt_sound:      dc.b    "Sound",0
 txt_landscape:  dc.b    "Landscape",0
 txt_papers:     dc.b    "Green bar",0,"White",0,"Laser",0,0
+txt_heads:      dc.b    "9 pin",0,"24 pin",0,0
 txt_printing:   dc.b    "Printing ",0
 txt_printed:    dc.b    "Printed ",0
-txt_ready:      dc.b    "Ready (choose the paper, then Print): ",0
+txt_ready:      dc.b    "Ready (choose the paper and the head, then Print): ",0
 txt_sheet:      dc.b    "  -  sheet ",0
 txt_hint1:      dc.b    "Nothing printed yet",0
 txt_hint2:      dc.b    "Print from the editor or To Do (File > Print), the terminal (lpr),",0
@@ -558,6 +590,7 @@ sound:          ds.w    1                       ; heard (1) or not
 ready:          ds.w    1                       ; opened, waiting for Print
 back:           ds.l    1                       ; the paper pulled back (1/72 inch)
 landscape:      ds.w    1                       ; printed sideways (1) or upright
+head:           ds.w    1                       ; its head: 9 pins (0) or 24 (1)
 turning:        ds.w    1                       ; the knob dragged …
 turned_y:       ds.w    1                       ; … the pointer's y where it was
 paper:          ds.w    1                       ; the paper (HOST_PRNPAPER's)
