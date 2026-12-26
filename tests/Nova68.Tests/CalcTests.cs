@@ -213,4 +213,39 @@ public class CalcTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void Rows_are_sorted_by_the_cursors_column_numbers_first_as_Swedish_sorts_empty_cells_last()
+    {
+        const int KeyZ = 0x1D;
+        var dir = Drive();
+        var path = Path.Combine(dir, "s.n68c");
+        void Menu(Session s, int y) { s.M.Input.MouseMove(307, 8); s.Frames(30); s.M.Input.MouseButton(0, true); s.Frames(3); s.M.Input.MouseButton(0, false); s.Frames(20);
+                                      s.M.Input.MouseMove(340, y); s.Frames(20); s.M.Input.MouseButton(0, true); s.Frames(3); s.M.Input.MouseButton(0, false); s.Frames(20); }
+        try
+        {
+            using var s = new Session(dir);
+            s.Row("Name", "Age", "Twice");
+            s.Row("Eve", "31", "=B2*2");
+            s.Row("adam", "7", "=B3*2");
+            s.Row("Örjan", "12", "=B4*2");
+            s.Row("Åsa", "", "=B5*2");
+            s.Row("Ärla", "40", "=B6*2");
+            for (var i = 0; i < 5; i++) s.Key(Up);                             // A2: from it to the last row, by names
+            Menu(s, 253);
+            s.SaveAs("s");
+            var byName = "N68C 1\nA1\tName\nB1\tAge\nC1\tTwice\nA2\tadam\nB2\t7\nC2\t=B2*2\nA3\tEve\nB3\t31\nC3\t=B3*2\n"
+                + "A4\tÅsa\nC4\t=B4*2\nA5\tÄrla\nB5\t40\nC5\t=B5*2\nA6\tÖrjan\nB6\t12\nC6\t=B6*2\n";
+            Assert.Equal(byName, File.ReadAllText(path));
+            s.Key(Right);                                                      // B2: by age, the largest first, none last
+            Menu(s, 270);
+            s.Key(KeyS, Cmd); s.Frames(10);
+            Assert.Equal("N68C 1\nA1\tName\nB1\tAge\nC1\tTwice\nA2\tÄrla\nB2\t40\nC2\t=B2*2\nA3\tEve\nB3\t31\nC3\t=B3*2\n"
+                + "A4\tÖrjan\nB4\t12\nC4\t=B4*2\nA5\tadam\nB5\t7\nC5\t=B5*2\nA6\tÅsa\nC6\t=B6*2\n", File.ReadAllText(path));
+            s.Key(KeyZ, Cmd);
+            s.Key(KeyS, Cmd); s.Frames(10);
+            Assert.Equal(byName, File.ReadAllText(path));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

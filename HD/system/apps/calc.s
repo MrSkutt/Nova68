@@ -18,7 +18,9 @@
 ; Cmd+T sums the numbers above (or at the left). Cmd+Z undoes, Shift+Cmd+Z redoes. Insert Rows and
 ; Delete Rows (Insert Columns, Delete Columns) in its menu, or Cmd+= and Cmd+- (columns if whole
 ; columns are chosen, rows if not), put in or take away as many as are chosen,
-; the formulas' cells moved with them (a cell taken away: #REF; a range shrinks). A column is made wider or narrower by dragging the
+; the formulas' cells moved with them (a cell taken away: #REF; a range shrinks). Sort Ascending and
+; Sort Descending sort the rows chosen (one chosen: from it to the last with something in it) by the
+; cursor's column: numbers before texts (letters' case aside, å ä ö after z), empty cells last. A column is made wider or narrower by dragging the
 ; line at its head's right, or with Cmd+] and Cmd+[. A range chosen tells its count, sum and average
 ; at the foot.
 ;
@@ -139,6 +141,8 @@ M_INSROWS       equ     14
 M_DELROWS       equ     15
 M_INSCOLS       equ     16
 M_DELCOLS       equ     17
+M_SORTUP        equ     18
+M_SORTDOWN      equ     19
 S_OPEN          equ     1                       ; what the file sheet is for
 S_SAVE          equ     2
 
@@ -1782,6 +1786,10 @@ menu_chosen:
         beq     ins_cols
         cmp.w   #M_DELCOLS,d1
         beq     del_cols
+        cmp.w   #M_SORTUP,d1
+        beq     sort_up
+        cmp.w   #M_SORTDOWN,d1
+        beq     sort_down
         bra     none
 .clear: bsr     clear_range
         bra     redraw
@@ -2810,6 +2818,228 @@ restruct_refs:
 .end:   clr.b   (a1)
 .done:  movem.l (sp)+,d0-d7/a0-a4
         rts
+
+; ── Sorted ────────────────────────────────────────────────────────────────
+
+sort_up:
+        clr.w   sort_desc
+        bra.s   do_sort
+sort_down:
+        move.w  #1,sort_desc
+; The rows chosen (one: from it to the last with something in it) sorted by the cursor's column,
+; whole rows moved, their formulas' cells moved with them as when they are pasted
+do_sort:
+        bsr     sel_rect
+        moveq   #0,d6
+        move.w  sr0,d6                          ; D6 the first, D7 the last
+        moveq   #0,d7
+        move.w  sr1,d7
+        cmp.w   d6,d7
+        bne.s   .rows
+        bsr     used_extent
+        move.l  d0,d7
+.rows:  cmp.l   d6,d7
+        ble     beep_none
+        move.w  cur_c,sort_key
+        bsr     remember
+        lea     sort_idx,a0                     ; their order: as they are, then sorted
+        move.l  d6,d0
+.fill:  move.w  d0,(a0)+
+        addq.l  #1,d0
+        cmp.l   d7,d0
+        bls.s   .fill
+        move.l  d7,d5                           ; D5 how many
+        sub.l   d6,d5
+        addq.l  #1,d5
+        moveq   #1,d4                           ; (each put where it goes among those before it)
+.ins:   cmp.l   d5,d4
+        bhs.s   .sorted
+        lea     sort_idx,a0
+        move.w  (a0,d4.l*2),d3                  ; D3 its row
+        move.l  d4,d2
+.back:  subq.l  #1,d2
+        bmi.s   .place
+        move.w  (a0,d2.l*2),d0
+        move.w  d3,d1
+        bsr     row_cmp
+        ble.s   .place
+        move.w  (a0,d2.l*2),2(a0,d2.l*2)
+        bra.s   .back
+.place: move.w  d3,2(a0,d2.l*2)
+        addq.l  #1,d4
+        bra.s   .ins
+.sorted:
+        move.l  d6,d0                           ; the rows as they were, aside
+        moveq   #0,d1
+        exg     d0,d1
+        bsr     cell_at
+        move.l  a2,a0
+        move.l  fbuf,a1
+        move.l  d5,d0
+        mulu.l  #NCOLS*CELL_SIZE/4,d0
+        bra.s   .cn
+.cp:    move.l  (a0)+,(a1)+
+.cn:    subq.l  #1,d0
+        bpl.s   .cp
+        moveq   #0,d4                           ; each in its place
+.put:   cmp.l   d5,d4
+        bhs.s   .done
+        lea     sort_idx,a0
+        moveq   #0,d3
+        move.w  (a0,d4.l*2),d3                  ; D3 the row it was
+        moveq   #0,d2                           ; D2 the column
+.col:   move.l  d3,d0
+        sub.l   d6,d0
+        mulu.w  #NCOLS,d0
+        add.l   d2,d0
+        mulu.l  #CELL_SIZE,d0
+        move.l  fbuf,a2
+        add.l   d0,a2
+        lea     CE_TEXT(a2),a0
+        tst.b   CE_KIND(a2)
+        bne.s   .some
+        lea     txt_nothing,a0
+        bra.s   .set
+.some:  lea     shift_buf,a1
+        moveq   #0,d0
+        move.l  d6,d1
+        add.l   d4,d1
+        sub.l   d3,d1
+        bsr     shift_refs
+        lea     shift_buf,a0
+.set:   move.l  d2,d0
+        move.l  d6,d1
+        add.l   d4,d1
+        bsr     set_cell
+        addq.l  #1,d2
+        cmp.l   #NCOLS,d2
+        blo.s   .col
+        addq.l  #1,d4
+        bra.s   .put
+.done:  bsr     recalc
+        move.w  #1,modified
+        bsr     make_title
+        bra     redraw
+
+; Rows D0 and D1 by the sort's column: → D0 below 0 if D0's goes first, 0 the same, above 0 after;
+; flags as D0's (empty cells last either way)
+row_cmp:
+        movem.l d1-d3/a0-a3,-(sp)
+        move.l  d1,-(sp)
+        move.l  d0,d1
+        moveq   #0,d0
+        move.w  sort_key,d0
+        and.l   #$FFFF,d1
+        bsr     cell_at
+        move.l  a2,a3                           ; A3 the first's
+        move.l  (sp)+,d1
+        and.l   #$FFFF,d1
+        bsr     cell_at                         ; A2 the second's
+        move.l  a3,a0
+        bsr     sort_class
+        move.l  d0,d2
+        move.l  a2,a0
+        bsr     sort_class
+        move.l  d0,d3                           ; D2, D3 their classes: 0 number, 1 text, 2 empty
+        cmp.l   #2,d2
+        beq.s   .e1
+        cmp.l   #2,d3
+        beq.s   .first                          ; (only the second empty)
+        move.l  d2,d0
+        sub.l   d3,d0
+        bne.s   .dir
+        tst.l   d2
+        bne.s   .text
+        fmove.d CE_VALUE(a3),fp0
+        fcmp.d  CE_VALUE(a2),fp0
+        fblt    .lt
+        fbgt    .gt
+        moveq   #0,d0
+        bra.s   .dir
+.lt:    moveq   #-1,d0
+        bra.s   .dir
+.gt:    moveq   #1,d0
+        bra.s   .dir
+.text:  lea     CE_TEXT(a3),a0
+        lea     CE_TEXT(a2),a1
+        bsr     text_cmp
+.dir:   tst.w   sort_desc
+        beq.s   .out
+        neg.l   d0
+        bra.s   .out
+.e1:    moveq   #0,d0                           ; the first empty: after, unless both are
+        cmp.l   #2,d3
+        beq.s   .out
+        moveq   #1,d0
+        bra.s   .out
+.first: moveq   #-1,d0
+.out:   movem.l (sp)+,d1-d3/a0-a3
+        tst.l   d0
+        rts
+
+; The cell A0 as it is sorted → D0: 0 a number (a formula's too), 1 a text, 2 nothing (or an error)
+sort_class:
+        moveq   #2,d0
+        move.b  CE_KIND(a0),d1
+        beq.s   .done
+        moveq   #1,d0
+        cmp.b   #K_TEXT,d1
+        beq.s   .done
+        moveq   #0,d0
+        cmp.b   #K_NUMBER,d1
+        beq.s   .done
+        moveq   #2,d0                           ; a formula: its number, or nothing if it is an error
+        tst.b   CE_ERR(a0)
+        bne.s   .done
+        moveq   #0,d0
+.done:  rts
+
+; The texts A0 and A1 compared, letters' case aside (å, ä, ö after z) → D0 −1, 0, 1
+text_cmp:
+        movem.l d1-d2/a0-a1,-(sp)
+.each:  move.b  (a0)+,d0
+        move.b  (a1)+,d1
+        bsr.s   .fold
+        exg     d0,d1
+        bsr.s   .fold
+        exg     d0,d1
+        cmp.b   d1,d0
+        blo.s   .lt
+        bhi.s   .gt
+        tst.b   d0
+        bne.s   .each
+        moveq   #0,d0
+        bra.s   .done
+.lt:    moveq   #-1,d0
+        bra.s   .done
+.gt:    moveq   #1,d0
+.done:  movem.l (sp)+,d1-d2/a0-a1
+        rts
+.fold:  cmp.b   #'A',d0                         ; (D0 small; after $C3 (A0, A1 past it), å ä ö
+        blo.s   .hi                             ;  Å Ä Ö in Swedish order at the top)
+        cmp.b   #'Z',d0
+        bhi.s   .hi
+        add.b   #32,d0
+        rts
+.hi:    cmp.b   #$80,d0
+        blo.s   .f
+        cmp.b   #$9E,d0
+        bhi.s   .small
+        cmp.b   #$97,d0
+        beq.s   .f
+        add.b   #$20,d0
+.small: cmp.b   #$A5,d0
+        bne.s   .ae
+        move.b  #$F0,d0
+        rts
+.ae:    cmp.b   #$A4,d0
+        bne.s   .oe
+        move.b  #$F1,d0
+        rts
+.oe:    cmp.b   #$B6,d0
+        bne.s   .f
+        move.b  #$F2,d0
+.f:     rts
 
 ; ── The cells ────────────────────────────────────────────────────────────────
 
@@ -5031,6 +5261,12 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_delcols
         dc.w    0
         dc.l    0
+        dc.w    M_SORTUP
+        dc.l    txt_m_sortup
+        dc.w    M_SORTDOWN
+        dc.l    txt_m_sortdown
+        dc.w    0
+        dc.l    0
         dc.w    M_WIDER
         dc.l    txt_m_wider
         dc.w    M_NARROWER
@@ -5084,6 +5320,8 @@ txt_m_clear:    dc.b    "Clear",9,"Delete",0
 txt_m_insrows:  dc.b    "Insert Rows",9,"Cmd+=",0
 txt_m_delrows:  dc.b    "Delete Rows",9,"Cmd+-",0
 txt_m_inscols:  dc.b    "Insert Columns",0
+txt_m_sortup:   dc.b    "Sort Ascending",0
+txt_m_sortdown: dc.b    "Sort Descending",0
 txt_m_delcols:  dc.b    "Delete Columns",0
 txt_notempty:   dc.b    "The last rows or columns are not empty",0
 txt_m_wider:    dc.b    "Wider Column",9,"Cmd+]",0
@@ -5211,6 +5449,9 @@ rs_axis:    ds.w    1                           ; rows or columns put in or take
 rs_at:      ds.w    1                           ; the first
 rs_n:       ds.w    1                           ; how many
 rs_del:     ds.w    1                           ; taken away
+sort_desc:  ds.w    1                           ; sorted: from the largest
+sort_key:   ds.w    1                           ; … by this column
+sort_idx:   ds.w    NROWS                       ; … the rows in their new order
 prn_buf:    ds.b    400
         even
 room:                                           ; APP_MEMORY from here: the cells and the rest
