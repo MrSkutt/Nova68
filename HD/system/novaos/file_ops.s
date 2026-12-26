@@ -405,6 +405,37 @@ duplicate:
 .done:  movem.l (sp)+,d0-d3/a0-a1
         rts
 
+; Window A3's chosen program (.n68) packed beside it as "…-packed.n68" (HOST_PACK), and that chosen; a beep if it
+; is not a program, or would not get smaller
+pack_program:
+        movem.l d0-d3/a0-a1,-(sp)
+        move.w  W_SEL(a3),d0
+        bmi.s   .cannot
+        bsr     entry_source                    ; → src_buf (its whole path), name_buf, D3
+        lea     name_buf,a0
+        lea     ext_n68,a1
+        bsr     has_ext
+        bne.s   .cannot
+        move.l  #src_buf,HOST+HOST_ARG0
+        move.l  #HOST_PACK,HOST+HOST_CMD
+        tst.l   HOST+HOST_RESULT
+        ble.s   .cannot
+        move.w  W_SEL(a3),d0                    ; its name, with -packed before the .n68
+        bsr     entry_name
+        lea     op_name,a1
+        bsr     copy_str
+        subq.l  #4,a1
+        lea     txt_packed,a0
+        bsr     copy_str
+        moveq   #0,d3
+        bsr     reload_folders
+        bsr     select_made
+        bra.s   .done
+.cannot:
+        bsr     beep
+.done:  movem.l (sp)+,d0-d3/a0-a1
+        rts
+
 ; Cut, Copy or Paste (D0) of files in folder window A3. Cut and Copy keep its chosen file or folder in
 ; mind, to be moved or copied; Paste puts it into this folder: copied (as "… copy" if the name is
 ; taken), or moved, windows on it going with it, and then forgotten. A folder never into itself.

@@ -121,7 +121,7 @@ items_view:
 
 ; Menus at the pointer (the right button, or Ctrl+click), without their keys
 ctx_icons:                                      ; by the icon under the pointer
-        dc.l    ctx_plain,ctx_folder,ctx_plain,ctx_source,ctx_source,ctx_textfile,ctx_picture
+        dc.l    ctx_plain,ctx_folder,ctx_program,ctx_source,ctx_source,ctx_textfile,ctx_picture
         dc.l    ctx_plain,ctx_textfile,ctx_plain,ctx_plain
 ctx_folder:
         dc.w    ACT_OPEN
@@ -188,6 +188,26 @@ ctx_textfile:
         dc.l    txt_i_open
         dc.w    ACT_ASTEXT
         dc.l    txt_i_astext
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_RENAME
+        dc.l    txt_i_rename
+        dc.w    ACT_DUPLICATE
+        dc.l    txt_i_duplicate
+        dc.w    ACT_TRASH
+        dc.l    txt_i_trash
+        dc.w    0
+        dc.l    0
+        dc.w    ACT_CUT
+        dc.l    txt_i_cut
+        dc.w    ACT_COPY
+        dc.l    txt_i_copy
+        dc.w    -1
+ctx_program:                                    ; a program or an app (only a program is packed)
+        dc.w    ACT_OPEN
+        dc.l    txt_i_open
+        dc.w    ACT_PACK
+        dc.l    txt_i_pack
         dc.w    0
         dc.l    0
         dc.w    ACT_RENAME
@@ -404,6 +424,8 @@ txt_i_newfolder:
 txt_i_rename:   dc.b    "Rename",9,"F2",0
 txt_i_duplicate:
                 dc.b    "Duplicate",9,"Cmd+D",0
+txt_i_pack:     dc.b    "Pack",0
+txt_packed:     dc.b    "-packed.n68",0
 txt_i_trash:    dc.b    "Move to Trash",9,"Cmd+Backspace",0
 txt_m_edit:     dc.b    "Edit",0
 txt_i_undo:     dc.b    "Undo",9,"Cmd+Z",0

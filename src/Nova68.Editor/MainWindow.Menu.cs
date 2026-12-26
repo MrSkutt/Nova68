@@ -129,6 +129,7 @@ public sealed partial class MainWindow
                     {
                         Item("_Run / Continue", RunOrContinue, Key.F5),
                         Item("_Assemble", () => _ = Build(run: false), Key.F7),
+                        Item("_Pack the Program", () => _ = PackProgram()),
                         Item("_Stop the Machine", StopMachine, Key.F5, KeyModifiers.Shift),
                         new Separator(),
                         Item("Run _Tests", () => _ = RunTests(), Key.T, _cmd),

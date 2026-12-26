@@ -531,6 +531,9 @@ HOST_TRACKMAKE  equ     58              ; ARG0 = an image (TRK_SIZE of room), AR
                                         ;   to do with it (TMK_…), ARG3 = its value → what that gives, or an
                                         ;   error: made by chance, a ready-made one taken, put in the image's
                                         ;   pattern, kept on the drive
+HOST_PACK       equ     60              ; ARG0 = a program on the drive (.n68) → it packed beside it as
+                                        ;   name-packed.n68 (an unpacker in front of it squeezed): its size;
+                                        ;   0 if it would not get smaller (nothing written), or an error
 HOST_SAY        equ     59              ; ARG0 = a speech block (SPK_SIZE), ARG1 = a buffer, ARG2 = its size →
                                         ;   the speech's length in frames: the block's English words (phonemes
                                         ;   in brackets: "[HH EH L OW]") spoken into the buffer as a sound,

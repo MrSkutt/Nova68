@@ -78,6 +78,7 @@ public sealed class HostInterface : IDevice, IDisposable
     public const uint CmdSfxInst = 56;    // Arg0 = a path (.amosinst), Arg1 = a bank's image, Arg2 = an effect (from 0) → 0: saved as an instrument
     public const uint CmdAlignAsm = 57;   // Arg0 = assembler (UTF-8), Arg1 = its length, Arg2 = a buffer, Arg3 = its room → it in Devpac's columns there (AsmColumns, the editor's Align Columns), its whole length
     public const uint CmdTrackMake = 58;  // Arg0 = an image (room for the largest), Arg1 = a 303 line's or a drum groove's block, Arg2 = what to do (TMK_…), Arg3 = its value → what that gives, or an error
+    public const uint CmdPack = 60;       // Arg0 = a program on the drive (.n68) → it packed beside it as name-packed.n68 (ProgramPacker): its size; 0 if it would not get smaller (nothing written)
     public const uint CmdSay = 59;        // Arg0 = a speech block (SpeechBlockSize: text, its length, pitch, speed, throat, melody), Arg1 = a buffer, Arg2 = its size → the speech's frames: [frames.l][rate.l][16-bit samples] there (as many as fit)
     public const int SpeechBlockSize = 32;
     public const uint CmdSfxMake = 54;    // Arg0 = an effect's block (EFX_SIZE), Arg1 = a kind (0 Coin … 7 Random, 8 its own changed a little), Arg2 = a seed → 0: its new numbers there
@@ -788,6 +789,32 @@ public sealed class HostInterface : IDevice, IDisposable
     /// [frames.l][rate.l][16-bit samples, big endian]. Its pitch (Hz), speed, throat and melody
     /// are 16.16, 0 for the default voice's (a melody below 0: none, a robot's). → the speech's whole length in frames (as many as fit written).
     /// </summary>
+    /// <summary>
+    /// PACK: a program on the drive packed beside it, as name-packed.n68 (<see cref="Nova68.Assembler.ProgramPacker"/>:
+    /// an unpacker in front of it squeezed) → its size; 0 if it would not get smaller, and then nothing is written.
+    /// </summary>
+    private int Pack(uint pathAddress)
+    {
+        if (_root is null) return ErrNoDrive;
+        if (ReadString(pathAddress) is not { } path) return ErrBadArgument;
+        if (Resolve(path) is not { } full) return ErrAccess;
+        if (!System.IO.File.Exists(full)) return ErrNotFound;
+        var to = Path.Combine(Path.GetDirectoryName(full)!, Path.GetFileNameWithoutExtension(full) + "-packed.n68");
+        if (ReadOnly(to)) return ErrAccess;
+        byte[] program, packed;
+        try
+        {
+            program = System.IO.File.ReadAllBytes(full);
+            packed = Nova68.Assembler.ProgramPacker.Pack(program);
+        }
+        catch (InvalidDataException) { return ErrBadArgument; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ErrIo; }
+        if (packed.Length >= program.Length) return 0;
+        try { SafeFile.WriteAllBytes(to, packed); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ErrIo; }
+        return Sent(to) is var sent and < 0 ? sent : packed.Length;
+    }
+
     private int Say(uint block, uint buffer, uint size)
     {
         if (block > _ram.Length - SpeechBlockSize || buffer > _ram.Length || size > _ram.Length - buffer || size < 8) return ErrBadArgument;
@@ -1161,6 +1188,7 @@ public sealed class HostInterface : IDevice, IDisposable
                 CmdSfxInst => SfxInst(_arg0, _arg1, _arg2),
                 CmdAlignAsm => AlignAsm(_arg0, _arg1, _arg2, _arg3),
                 CmdSay => Say(_arg0, _arg1, _arg2),
+                CmdPack => Pack(_arg0),
                 CmdTrackMake => TrackMake(_arg0, _arg1, _arg2, _arg3),
                 CmdDirEntry => DirEntry(_arg0, (int)_arg1, _arg2),
                 CmdSetDir => SetDir(_arg0),

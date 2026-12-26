@@ -560,6 +560,29 @@ public class NovaOSTests
     }
 
     [Fact]
+    public void A_program_is_packed_beside_it_from_its_menu_at_the_pointer()
+    {
+        var program = File.ReadAllBytes(Path.Combine(Root(), "HD", "examples", "asm", "neondrive", "neondrive.n68"));
+        var dir = DriveWith("p.n68", program);
+        try
+        {
+            using var m = Boot(dir);
+            void Frames(int n) { for (var i = 0; i < n; i++) m.RunFrame(); }
+            // the drive's window: system/ and p.n68 in a row; its menu: Open, Pack | Rename …
+            const int A = 221, Row = 90;
+            m.Input.MouseMove(A, Row); Frames(2);
+            m.Input.MouseButton(1, true); Frames(2);
+            m.Input.MouseMove(A + 30, Row + 3 + 17 + 8); Frames(2);
+            m.Input.MouseButton(1, false); Frames(20);
+            var packed = Path.Combine(dir, "p-packed.n68");
+            Assert.True(File.Exists(packed));
+            Assert.True(Nova68.Assembler.ProgramPacker.IsPacked(File.ReadAllBytes(packed)));
+            Assert.True(new FileInfo(packed).Length < program.Length / 5);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void The_Dock_takes_windows_put_away_keeps_favourites_and_both_are_kept_in_novaos_cfg()
     {
         var dir = DriveWith("a.txt", "a"u8.ToArray());

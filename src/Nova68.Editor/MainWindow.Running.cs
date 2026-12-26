@@ -66,6 +66,40 @@ public sealed partial class MainWindow
     }
 
     /// <summary>File → Export as App…: builds the program and makes an app of it for this computer.</summary>
+    /// <summary>
+    /// Build → Pack the Program: built, then packed beside it as name-packed.n68 (ProgramPacker: an unpacker in front of
+    /// it squeezed, as Atomik and Pack-Ice did), with the sizes before and after. An app is not packed: NovaOS loads
+    /// those itself; nor one that would not get smaller.
+    /// </summary>
+    private async Task PackProgram()
+    {
+        if (await Build(run: false) is not { } program) return;
+        try
+        {
+            var bytes = await File.ReadAllBytesAsync(program);
+            var name = System.IO.Path.GetFileName(program);
+            if (Builder.IsApp(bytes))
+            {
+                AddMessage($"{name} is an app, which NovaOS loads itself: only a program (.n68) is packed.", Msg.Error);
+                return;
+            }
+            var packed = await Task.Run(() => ProgramPacker.Pack(bytes));
+            var share = FormattableString.Invariant($"{bytes.Length:N0} bytes, packed {packed.Length:N0} ({100.0 * packed.Length / bytes.Length:0} %)");
+            if (packed.Length >= bytes.Length)
+            {
+                AddMessage($"{name}: {share}: not smaller, so not written.", Msg.Warning);
+                return;
+            }
+            var to = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(program)!, System.IO.Path.GetFileNameWithoutExtension(program) + "-packed.n68");
+            await File.WriteAllBytesAsync(to, packed);
+            AddMessage($"{name}: {share}: {System.IO.Path.GetFileName(to)} beside it, which unpacks itself as it starts.", Msg.Ok);
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            AddMessage($"Not packed: {e.Message}", Msg.Error);
+        }
+    }
+
     private async Task ExportApp()
     {
         if (await Build(run: false) is not { } program) return;

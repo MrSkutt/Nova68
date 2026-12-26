@@ -418,6 +418,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `HOST_SFXINST` | `56` | ARG0 = a path (.amosinst), ARG1 = a bank's image, ARG2 = an effect (from |
 | `HOST_ALIGNASM` | `57` | ARG0 = assembler (UTF-8), ARG1 = its length, ARG2 = a buffer, ARG3 = |
 | `HOST_TRACKMAKE` | `58` | ARG0 = an image (TRK_SIZE of room), ARG1 = a 303's line or a drum |
+| `HOST_PACK` | `60` | ARG0 = a program on the drive (.n68) → it packed beside it as |
 | `HOST_SAY` | `59` | ARG0 = a speech block (SPK_SIZE), ARG1 = a buffer, ARG2 = its size → |
 | `SPK_TEXT` | `0` | L  the words (UTF-8) |
 | `SPK_LENGTH` | `4` | L  their length in bytes |

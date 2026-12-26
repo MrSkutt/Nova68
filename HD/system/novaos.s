@@ -253,6 +253,7 @@ ACT_NEWBASAPP   equ     19                      ; a new app, a folder of its own
 ACT_NEWASMAPP   equ     20                      ; … or in assembler
 ACT_NEWBASGAME  equ     21                      ; a new game, a folder of its own: in Basic …
 ACT_NEWASMGAME  equ     22                      ; … or in assembler
+ACT_PACK        equ     23                      ; a program packed beside it (HOST_PACK)
                                                 ; (23–24: the Source menu's, now the editor's)
 ACT_UNDO        equ     25                      ; the Edit menu's
 ACT_REDO        equ     26

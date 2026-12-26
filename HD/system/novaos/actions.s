@@ -262,6 +262,11 @@ do_action:
         bsr     duplicate
         bra     .done
 .notdup:
+        cmp.w   #ACT_PACK,d2
+        bne.s   .notpack
+        bsr     pack_program
+        bra     .done
+.notpack:
         cmp.w   #ACT_TRASH,d2
         bne.s   .nottr
         bsr     to_trash
