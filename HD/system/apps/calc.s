@@ -54,7 +54,12 @@ CE_VALUE        equ     0                       ;   .d its number (a formula's r
 CE_KIND         equ     8                       ;   .b K_…
 CE_STATE        equ     9                       ;   .b S_… (a formula's, as it is worked out)
 CE_ERR          equ     10                      ;   .b 0, or a formula's E_…
-CE_FMT          equ     11                      ;   .b its number's format: 0 General, 1–5 (FMTS)
+CE_FMT          equ     11                      ;   .b its number's format: 0 General, 1–6 (FMTS) in bits 0–2,
+FMT_MASK        equ     7                       ;      bit 3 its letters bold, bits 4–6 their colour (INKS)
+FMT_BOLD        equ     8
+CE_GROUND       equ     78                      ;   .b its ground's colour (GROUNDS), 0 none
+INKS            equ     7
+GROUNDS         equ     7
 FMTS            equ     7
 F_DATE          equ     6
 CE_TEXT         equ     12                      ;   what was typed in it, and its 0
@@ -153,6 +158,10 @@ M_DELCOLS       equ     17
 M_SORTUP        equ     18
 M_SORTDOWN      equ     19
 M_FORMAT        equ     20
+M_BOLD          equ     21
+M_INK           equ     22
+M_GROUND        equ     23
+KEY_K           equ     $0E
 KEY_1           equ     $1E
 S_OPEN          equ     1                       ; what the file sheet is for
 S_SAVE          equ     2
@@ -829,7 +838,10 @@ draw_cells:
         move.l  d1,d3                           ; D3 its width
         move.l  d6,d1
         bsr     cell_at
-        tst.b   CE_KIND(a2)
+        tst.b   CE_GROUND(a2)
+        beq.s   .nogr
+        bsr     cell_ground
+.nogr:  tst.b   CE_KIND(a2)
         beq     .on
         movem.l d3-d7,-(sp)
         move.l  d3,d0                           ; its letters
@@ -837,6 +849,7 @@ draw_cells:
         divu.w  #CELL,d0
         and.l   #$FFFF,d0
         bsr     cell_shown                      ; → A0, D0 its side, D1 its colour
+        bsr     styled                          ; (its letters' colour and look)
         move.l  d1,cs_colour
         move.l  d4,d1                           ; its left …
         tst.l   d0
@@ -852,7 +865,8 @@ draw_cells:
         movem.l d1/a0/a2,-(sp)
         move.l  d6,d1
         bsr     cell_at
-        tst.b   CE_KIND(a2)
+        move.b  CE_KIND(a2),d1                  ; (not over one with something in it, or a ground)
+        or.b    CE_GROUND(a2),d1
         movem.l (sp)+,d1/a0/a2                  ; (the flags kept)
         bne.s   .clip
         movem.l d1,-(sp)
@@ -895,7 +909,7 @@ draw_cells:
         add.w   grid_y0,d2
         addq.w  #2,d2
         move.l  cs_colour,d3
-        moveq   #STYLE_FIXED,d4
+        move.l  cs_style,d4
         rom     ROM_GFXTEXT
         bsr     grid_clip
         movem.l (sp)+,d3-d7
@@ -905,6 +919,55 @@ draw_cells:
 .next:  addq.w  #1,d7
         bra     .row
 .done:  rts
+
+; The ground of cell A2 (D4 its left, D3 its width, D5 its column, D6 its row, D7 its row shown), unless it
+; is chosen in a range
+cell_ground:
+        movem.l d0-d5/a1,-(sp)
+        bsr     is_range
+        beq.s   .fill
+        cmp.w   sc0,d5
+        blo.s   .fill
+        cmp.w   sc1,d5
+        bhi.s   .fill
+        cmp.w   sr0,d6
+        blo.s   .fill
+        cmp.w   sr1,d6
+        bls.s   .done
+.fill:  moveq   #0,d0
+        move.b  CE_GROUND(a2),d0
+        lea     ground_cols,a1
+        moveq   #0,d5
+        move.b  (a1,d0.w),d5
+        move.l  d4,d1
+        move.l  d7,d2
+        mulu.w  #LINE_H,d2
+        add.w   grid_y0,d2
+        subq.l  #1,d3
+        moveq   #LINE_H-1,d4
+        rom     ROM_GFXFILL
+.done:  movem.l (sp)+,d0-d5/a1
+        rts
+
+; Cell A2's letters: D1 their colour (its own, unless an error's red), cs_style their look
+styled: movem.l d0/a1,-(sp)
+        moveq   #STYLE_FIXED,d0
+        btst    #3,CE_FMT(a2)
+        beq.s   .plain
+        or.w    #STYLE_BOLD,d0
+.plain: move.l  d0,cs_style
+        cmp.l   #C_BLACK,d1
+        bne.s   .done
+        moveq   #0,d0
+        move.b  CE_FMT(a2),d0
+        lsr.b   #4,d0
+        and.w   #7,d0
+        beq.s   .done
+        lea     ink_cols,a1
+        moveq   #0,d1
+        move.b  (a1,d0.w),d1
+.done:  movem.l (sp)+,d0/a1
+        rts
 
 ; The cursor's cell framed in the accent (and kept white in what is chosen)
 draw_cursor:
@@ -999,6 +1062,7 @@ cell_shown:
         fmove.d CE_VALUE(a2),fp0
         moveq   #0,d1
         move.b  CE_FMT(a2),d1
+        and.b   #FMT_MASK,d1
         beq.s   .general
         bsr     fmt_fixed
         bra.s   .shown
@@ -1726,6 +1790,14 @@ cmd_key:
         bra     do_undo
 .sav:   cmp.w   #KEY_1,d2                       ; Cmd+1: the next number format
         beq     do_format
+        cmp.w   #KEY_B,d2                       ; Cmd+B bold, Cmd+K the letters' colour, Shift+Cmd+K the ground's
+        beq     do_bold
+        cmp.w   #KEY_K,d2
+        bne.s   .nok
+        btst    #0,d3
+        bne     do_ground
+        bra     do_ink
+.nok:
         cmp.w   #KEY_EQUAL,d2                   ; Cmd+= puts in, Cmd+- takes away
         beq.s   .ins
         cmp.w   #KEY_MINUS,d2
@@ -1811,6 +1883,12 @@ menu_chosen:
         beq     sort_down
         cmp.w   #M_FORMAT,d1
         beq     do_format
+        cmp.w   #M_BOLD,d1
+        beq     do_bold
+        cmp.w   #M_INK,d1
+        beq     do_ink
+        cmp.w   #M_GROUND,d1
+        beq     do_ground
         bra     none
 .clear: bsr     clear_range
         bra     redraw
@@ -2322,12 +2400,15 @@ snap_write:
 .cell:  tst.b   CE_KIND(a2)
         bne.s   .keep
         tst.b   CE_FMT(a2)
+        bne.s   .keep
+        tst.b   CE_GROUND(a2)
         beq.s   .next
 .keep:  move.w  d1,d0
         lsr.w   #8,d0
         move.b  d0,(a0)+
         move.b  d1,(a0)+
         move.b  CE_FMT(a2),(a0)+
+        move.b  CE_GROUND(a2),(a0)+
         lea     CE_TEXT(a2),a1
 .tx:    move.b  (a1)+,(a0)+
         bne.s   .tx
@@ -2375,10 +2456,12 @@ snap_read:
         swap    d0
         ext.l   d0
         ext.l   d1
-        move.b  (a0)+,d2                        ; its format
+        move.b  (a0)+,d2                        ; its format, its ground, its text
+        move.b  (a0)+,-(sp)
         bsr     set_cell
         bsr     cell_at
         move.b  d2,CE_FMT(a2)
+        move.b  (sp)+,CE_GROUND(a2)
 .skip:  tst.b   (a0)+
         bne.s   .skip
         bra.s   .cell
@@ -2910,7 +2993,7 @@ do_sort:
         bpl.s   .cp
         moveq   #0,d4                           ; each in its place
 .put:   cmp.l   d5,d4
-        bhs.s   .done
+        bhs     .done
         lea     sort_idx,a0
         moveq   #0,d3
         move.w  (a0,d4.l*2),d3                  ; D3 the row it was
@@ -2922,7 +3005,9 @@ do_sort:
         mulu.l  #CELL_SIZE,d0
         move.l  fbuf,a2
         add.l   d0,a2
-        move.b  CE_FMT(a2),d7                   ; (its format goes with it)
+        move.b  CE_FMT(a2),d7                   ; (its format and its ground go with it)
+        lsl.w   #8,d7
+        move.b  CE_GROUND(a2),d7
         lea     CE_TEXT(a2),a0
         tst.b   CE_KIND(a2)
         bne.s   .some
@@ -2941,13 +3026,15 @@ do_sort:
         bsr     set_cell
         move.l  a2,-(sp)
         bsr     cell_at
-        move.b  d7,CE_FMT(a2)
+        move.b  d7,CE_GROUND(a2)
+        move.w  d7,-(sp)
+        move.b  (sp)+,CE_FMT(a2)
         move.l  (sp)+,a2
         addq.l  #1,d2
         cmp.l   #NCOLS,d2
         blo.s   .col
         addq.l  #1,d4
-        bra.s   .put
+        bra     .put
 .done:  bsr     recalc
         move.w  #1,modified
         bsr     make_title
@@ -4811,26 +4898,104 @@ do_format:
         bsr     cell_at
         moveq   #0,d2
         move.b  CE_FMT(a2),d2
+        and.b   #FMT_MASK,d2
         addq.b  #1,d2
         cmp.b   #FMTS,d2
         blo.s   .set
         moveq   #0,d2
-.set:   bsr     sel_rect
+.set:   lea     fmt_names,a0
+        move.l  (a0,d2.w*4),msg
+        move.l  d2,d3
+        move.b  #~FMT_MASK,d2
+        bsr     style_range
+        bra     styled_done
+
+; Bold (Cmd+B): the cells chosen bold, or not, as the cursor's is not
+do_bold:
+        bsr     remember
+        move.w  cur_c,d0
+        move.w  cur_r,d1
+        bsr     cell_at
+        moveq   #FMT_BOLD,d3
+        move.l  #txt_bold,msg
+        btst    #3,CE_FMT(a2)
+        beq.s   .set
+        moveq   #0,d3
+        move.l  #txt_notbold,msg
+.set:   move.b  #~FMT_BOLD,d2
+        bsr     style_range
+        bra     styled_done
+
+; Text Colour (Cmd+K): the cells chosen given the colour after the cursor's
+do_ink:
+        bsr     remember
+        move.w  cur_c,d0
+        move.w  cur_r,d1
+        bsr     cell_at
+        moveq   #0,d3
+        move.b  CE_FMT(a2),d3
+        lsr.b   #4,d3
+        and.b   #7,d3
+        addq.b  #1,d3
+        cmp.b   #INKS,d3
+        blo.s   .set
+        moveq   #0,d3
+.set:   lea     ink_names,a0
+        move.l  (a0,d3.w*4),msg
+        lsl.b   #4,d3
+        move.b  #$8F,d2
+        bsr     style_range
+        bra     styled_done
+
+; Cell Colour (Shift+Cmd+K): the cells chosen given the ground after the cursor's
+do_ground:
+        bsr     remember
+        move.w  cur_c,d0
+        move.w  cur_r,d1
+        bsr     cell_at
+        moveq   #0,d2
+        move.b  CE_GROUND(a2),d2
+        addq.b  #1,d2
+        cmp.b   #GROUNDS,d2
+        blo.s   .set
+        moveq   #0,d2
+.set:   lea     ground_names,a0
+        move.l  (a0,d2.w*4),msg
+        bsr     sel_rect
         move.w  sr0,d1
 .row:   move.w  sc0,d0
 .col:   bsr     cell_at
-        move.b  d2,CE_FMT(a2)
+        move.b  d2,CE_GROUND(a2)
         addq.w  #1,d0
         cmp.w   sc1,d0
         bls.s   .col
         addq.w  #1,d1
         cmp.w   sr1,d1
         bls.s   .row
-        lea     fmt_names,a0
-        move.l  (a0,d2.w*4),msg
+styled_done:
         move.w  #1,modified
         bsr     make_title
         bra     redraw
+
+; The format byte of every cell chosen: D2 its bits kept, D3 those set
+style_range:
+        movem.l d0-d1/d4/a2,-(sp)
+        bsr     sel_rect
+        move.w  sr0,d1
+.row:   move.w  sc0,d0
+.col:   bsr     cell_at
+        move.b  CE_FMT(a2),d4
+        and.b   d2,d4
+        or.b    d3,d4
+        move.b  d4,CE_FMT(a2)
+        addq.w  #1,d0
+        cmp.w   sc1,d0
+        bls.s   .col
+        addq.w  #1,d1
+        cmp.w   sr1,d1
+        bls.s   .row
+        movem.l (sp)+,d0-d1/d4/a2
+        rts
 
 ; FP0 as text at A1 with D6 digits at most (1 to 15; powers of ten for the very large and small),
 ; A1 left at its 0
@@ -5120,24 +5285,45 @@ read_n68c:
 .line:  bsr     next_line                       ; → line_buf, A0 after it (Z set at the end)
         beq     .done
         lea     line_buf,a4
-        cmp.b   #'F',(a4)                       ; F B3 2: a cell's format
-        bne.s   .wid
-        cmp.b   #' ',1(a4)
-        bne.s   .wid
+        moveq   #0,d5
+        move.b  (a4),d5
+        cmp.b   #'F',d5                         ; F B3 2: a cell's format (and bold, its colour); G B3 1: its ground
+        beq.s   .fmt
+        cmp.b   #'G',d5
+        bne     .wid
+.fmt:   cmp.b   #' ',1(a4)
+        bne     .wid
         move.l  a0,-(sp)
         addq.l  #2,a4
         bsr     scan_ref
         bne.s   .fskip
         cmp.l   #NROWS,d1
         bhs.s   .fskip
-        cmp.b   #' ',(a4)
+        cmp.b   #' ',(a4)+
         bne.s   .fskip
-        move.b  1(a4),d2
-        sub.b   #'0',d2
-        cmp.b   #FMTS,d2
+        moveq   #0,d2
+.fdig:  moveq   #0,d4
+        move.b  (a4)+,d4
+        sub.b   #'0',d4
+        cmp.b   #9,d4
+        bhi.s   .fdigs
+        mulu.w  #10,d2
+        add.w   d4,d2
+        bra.s   .fdig
+.fdigs: bsr     cell_at
+        cmp.b   #'G',d5
+        beq.s   .fgr
+        cmp.w   #$7F,d2
+        bhi.s   .fskip
+        move.w  d2,d4
+        and.w   #FMT_MASK,d4
+        cmp.w   #FMTS,d4
         bhs.s   .fskip
-        bsr     cell_at
         move.b  d2,CE_FMT(a2)
+        bra.s   .fskip
+.fgr:   cmp.w   #GROUNDS,d2
+        bhs.s   .fskip
+        move.b  d2,CE_GROUND(a2)
 .fskip: move.l  (sp)+,a0
         bra     .line
 .wid:   cmp.b   #'W',(a4)                       ; W C 14: a column's width
@@ -5148,7 +5334,7 @@ read_n68c:
         move.b  2(a4),d0
         sub.b   #'A',d0
         cmp.b   #NCOLS-1,d0
-        bhi.s   .line
+        bhi     .line
         lea     3(a4),a4
         movem.l d0/a0,-(sp)
         bsr     skip_sp
@@ -5418,34 +5604,47 @@ make_n68c:
         moveq   #0,d6                           ; each cell with something in it: B3, a tab, it
 .row:   moveq   #0,d5
 .col:   cmp.l   a3,a1
-        bhs.s   .full
+        bhs     .full
         move.l  d5,d0
         move.l  d6,d1
         bsr     cell_at
-        tst.b   CE_KIND(a2)
-        beq.s   .on
+        tst.b   CE_KIND(a2)                     ; (an empty one may have a format or a ground)
+        beq.s   .style
         bsr     ref_name
         move.b  #9,(a1)+
         lea     CE_TEXT(a2),a0
         bsr     append
         move.b  #10,(a1)+
-        tst.b   CE_FMT(a2)                      ; F B3 2: its format
-        beq.s   .on
+.style: tst.b   CE_FMT(a2)                      ; F B3 2: its format (and bold, its colour)
+        beq.s   .gr
         move.b  #'F',(a1)+
         move.b  #' ',(a1)+
         move.l  d5,d0
         move.l  d6,d1
         bsr     ref_name
         move.b  #' ',(a1)+
-        move.b  CE_FMT(a2),(a1)
-        add.b   #'0',(a1)+
+        moveq   #0,d0
+        move.b  CE_FMT(a2),d0
+        bsr     number
+        move.b  #10,(a1)+
+.gr:    tst.b   CE_GROUND(a2)                   ; G B3 1: its ground
+        beq.s   .on
+        move.b  #'G',(a1)+
+        move.b  #' ',(a1)+
+        move.l  d5,d0
+        move.l  d6,d1
+        bsr     ref_name
+        move.b  #' ',(a1)+
+        moveq   #0,d0
+        move.b  CE_GROUND(a2),d0
+        bsr     number
         move.b  #10,(a1)+
 .on:    addq.w  #1,d5
         cmp.w   #NCOLS,d5
         blo.s   .col
         addq.w  #1,d6
         cmp.w   #NROWS,d6
-        blo.s   .row
+        blo     .row
 .full:  move.l  a1,d7
         sub.l   fbuf,d7
         rts
@@ -5666,6 +5865,8 @@ prn_row:
         move.l  d6,d0
         move.l  d7,d1
         bsr     cell_at
+        move.b  CE_FMT(a2),prn_bold             ; (bold: ESC E before it, ESC F after)
+        and.b   #FMT_BOLD,prn_bold
         move.l  d5,d0
         movem.l a1,-(sp)
         bsr     cell_shown                      ; → A0, D0 its side
@@ -5685,7 +5886,11 @@ prn_row:
 .pn:    subq.l  #1,d2
         bpl.s   .pad
         moveq   #0,d2
-.text:  move.l  d3,d1                           ; its letters (UTF-8: each with its bytes)
+.text:  tst.b   prn_bold
+        beq.s   .tx0
+        move.b  #27,(a1)+
+        move.b  #'E',(a1)+
+.tx0:   move.l  d3,d1                           ; its letters (UTF-8: each with its bytes)
         bra.s   .ln
 .letter:
         move.b  (a0)+,(a1)+
@@ -5697,6 +5902,10 @@ prn_row:
         bra.s   .more
 .ln:    subq.l  #1,d1
         bpl.s   .letter
+        tst.b   prn_bold
+        beq.s   .an
+        move.b  #27,(a1)+
+        move.b  #'F',(a1)+
         bra.s   .an
 .after: move.b  #' ',(a1)+
 .an:    subq.l  #1,d2
@@ -5834,6 +6043,12 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_sortdown
         dc.w    M_FORMAT
         dc.l    txt_m_format
+        dc.w    M_BOLD
+        dc.l    txt_m_bold
+        dc.w    M_INK
+        dc.l    txt_m_ink
+        dc.w    M_GROUND
+        dc.l    txt_m_ground
         dc.w    0
         dc.l    0
         dc.w    M_WIDER
@@ -5892,6 +6107,30 @@ txt_m_inscols:  dc.b    "Insert Columns",0
 txt_m_sortup:   dc.b    "Sort Ascending",0
 txt_m_sortdown: dc.b    "Sort Descending",0
 txt_m_format:   dc.b    "Number Format",9,"Cmd+1",0
+txt_m_bold:     dc.b    "Bold",9,"Cmd+B",0
+txt_m_ink:      dc.b    "Text Colour",9,"Cmd+K",0
+txt_m_ground:   dc.b    "Cell Colour",9,"Shift+Cmd+K",0
+txt_bold:       dc.b    "Bold",0
+txt_notbold:    dc.b    "Not bold",0
+ink_cols:       dc.b    C_BLACK,76+(4*30),76+(5*30)+(3*5),76+(3*5)+1,76+(2*5)+3,76+(3*30)+5+3,76+(2*30)+(2*5)+2
+ground_cols:    dc.b    0,254,224,220,249,219,248
+txt_i0:         dc.b    "Text colour: black",0
+txt_i1:         dc.b    "Text colour: red",0
+txt_i2:         dc.b    "Text colour: orange",0
+txt_i3:         dc.b    "Text colour: green",0
+txt_i4:         dc.b    "Text colour: blue",0
+txt_i5:         dc.b    "Text colour: purple",0
+txt_i6:         dc.b    "Text colour: grey",0
+txt_g0:         dc.b    "Cell colour: none",0
+txt_g1:         dc.b    "Cell colour: yellow",0
+txt_g2:         dc.b    "Cell colour: green",0
+txt_g3:         dc.b    "Cell colour: blue",0
+txt_g4:         dc.b    "Cell colour: pink",0
+txt_g5:         dc.b    "Cell colour: grey",0
+txt_g6:         dc.b    "Cell colour: orange",0
+        even
+ink_names:      dc.l    txt_i0,txt_i1,txt_i2,txt_i3,txt_i4,txt_i5,txt_i6
+ground_names:   dc.l    txt_g0,txt_g1,txt_g2,txt_g3,txt_g4,txt_g5,txt_g6
         even
 fmt_names:      dc.l    txt_f0,txt_f1,txt_f2,txt_f3,txt_f4,txt_f5,txt_f6
 txt_f0:         dc.b    "Number format: General",0
@@ -5981,6 +6220,9 @@ frames:     ds.l    1
 t0:         ds.l    1
 fcur:       ds.l    1                           ; the field's cursor (letters; −1 its end)
 cs_colour:  ds.l    1
+cs_style:   ds.l    1                           ; (its letters' look)
+prn_bold:   ds.b    1
+        even
 print_cols: ds.l    1
 cur_c:      ds.w    1                           ; the cursor's cell
 cur_r:      ds.w    1

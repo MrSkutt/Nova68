@@ -307,4 +307,47 @@ public class CalcTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void Cells_are_made_bold_coloured_and_grounded_kept_in_the_file_undone_and_printed_bold()
+    {
+        const int KeyB = 0x05, KeyK = 0x0E, KeyZ = 0x1D;
+        var dir = Drive();
+        try
+        {
+            using (var s = new Session(dir))
+            {
+                s.Row("Fruit", "Count");
+                s.Row("Apples", "12");
+                s.Key(Up); s.Key(Up);                                         // A1:B1 chosen: bold, on yellow
+                s.Key(Right, Shift);
+                s.Key(KeyB, Cmd);
+                s.Key(KeyK, Cmd, Shift);
+                s.Key(Down); s.Key(Left);                                     // A2: orange letters
+                s.Key(KeyK, Cmd); s.Key(KeyK, Cmd);
+                s.Key(Down); s.Key(Down);                                     // A4, empty: a blue ground
+                s.Key(KeyK, Cmd, Shift); s.Key(KeyK, Cmd, Shift); s.Key(KeyK, Cmd, Shift);
+                s.Key(Up); s.Key(Up);
+                s.SaveAs("st.n68c");
+                var text = File.ReadAllText(Path.Combine(dir, "st.n68c"));
+                foreach (var line in new[] { "F A1 8", "G A1 1", "F B1 8", "G B1 1", "F A2 32", "G A4 3" }) Assert.Contains(line + "\n", text);
+                Assert.DoesNotContain("A4\t", text);
+                s.Key(KeyZ, Cmd); s.Key(KeyZ, Cmd); s.Key(KeyZ, Cmd);         // the blue taken back
+                s.Key(KeyZ, Cmd); s.Key(KeyZ, Cmd);                           // the orange taken back, both steps
+                s.Key(KeyS, Cmd); s.Frames(20);
+                text = File.ReadAllText(Path.Combine(dir, "st.n68c"));
+                Assert.DoesNotContain("F A2", text);
+                Assert.Contains("F A1 8\n", text);
+            }
+            using (var s = new Session(dir))                                  // read again: printed with A1 and B1 bold
+            {
+                s.Open("st");
+                s.Key(KeyP, Cmd); s.Frames(60);
+                var line = File.ReadAllText(Directory.GetFiles(Path.Combine(dir, "Printouts"), "*.prn").Single()).Split("\r\n").First(l => l.Contains("Fruit"));
+                Assert.Contains("\u001bEFruit\u001bF", line);
+                Assert.Contains("\u001bECount\u001bF", line);
+            }
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }
