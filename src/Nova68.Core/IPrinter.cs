@@ -18,7 +18,7 @@ public interface IPrinter
     /// <summary>Sideways: each page laid out turned a quarter (landscape) and printed so.</summary>
     bool Landscape { get; set; }
 
-    /// <summary>Its head: 9 pins (draft, each dot seen), or 24 (letter quality: the letters' strokes whole, printed slower).</summary>
+    /// <summary>Its head: 9 pins (draft, each dot seen), 24 (letter quality: the letters' strokes whole, printed slower), or 300: a laser printer (300 dots an inch, a sheet at a time).</summary>
     int Pins { get; set; }
 
     /// <summary>What the printer was sent, to be watched as it prints (PRNOPEN, PRNVIEW) and heard.</summary>

@@ -438,6 +438,7 @@ Every name the SDK gives, as `hardware.i` and `nova68.i` have them: the register
 | `NET_ANYCERT` | `1` | (HOST_OPEN's mode for tls://: any certificate trusted, as Gemini's) |
 | `PRN_LANDSCAPE` | `16` | (HOST_PRNPAPER: its pages turned, landscape) |
 | `PRN_24PIN` | `32` | (HOST_PRNPAPER: a 24-pin head, letter quality; else 9 pins) |
+| `PRN_LASER` | `64` | (HOST_PRNPAPER: a laser printer, 300 dots an inch, on sheets; not with PRN_24PIN) |
 | `PRN_SOUND` | `(64+(8192*4))` |  |
 | `ARC_ENTRY` | `128` | an entry: size.l (−1 a folder), time.l (as DIRINFO's), packed.l, |
 | `ARC_SIZE` | `0` | 0.l, its path from 16 (UTF-8, "/" between its folders) |

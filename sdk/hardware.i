@@ -483,7 +483,7 @@ HOST_PRNVIEW    equ     40              ; ARG0 = pixels (a byte each, NovaOS's c
                                         ;   $8000 at the end
 HOST_PRNPAPER   equ     41              ; ARG0 = the paper printed on: 0 green-bar fan-fold, 1 white
                                         ;   fan-fold, 2 a laser printer's sheets; + 16 sideways (landscape:
-                                        ;   PRN_LANDSCAPE), + 32 a 24-pin head (PRN_24PIN); −1 asks → the
+                                        ;   PRN_LANDSCAPE), + 32 a 24-pin head (PRN_24PIN) or + 64 a laser printer (PRN_LASER); −1 asks → the
                                         ;   paper (kept in /system/printer.cfg)
 HOST_PRNSCROLL  equ     42              ; ARG0 = how far the paper watched is pulled back (1/72 inch, from
                                         ;   the view's own), ARG1 = width << 16 | height, ARG2 = the moment
@@ -568,6 +568,9 @@ NET_CLOSED      equ     2               ; (closed at the other end: READ gives E
 NET_ANYCERT     equ     1               ; (HOST_OPEN's mode for tls://: any certificate trusted, as Gemini's)
 PRN_LANDSCAPE   equ     16              ; (HOST_PRNPAPER: its pages turned, landscape)
 PRN_24PIN       equ     32              ; (HOST_PRNPAPER: a 24-pin head, letter quality; else 9 pins)
+PRN_LASER       equ     64              ; (HOST_PRNPAPER: a laser printer, 300 dots an inch, on sheets; not with PRN_24PIN:
+                                        ;   ESC * 30 n1 n2 is its own graphics, 300 columns an inch, a byte's 8 rows
+                                        ;   1/300 inch apart; ESC + n the paper on n/300 inch)
 PRN_SOUND       equ     (64+(8192*4))
 ARC_ENTRY       equ     128             ; an entry: size.l (−1 a folder), time.l (as DIRINFO's), packed.l,
 ARC_SIZE        equ     0               ;   0.l, its path from 16 (UTF-8, "/" between its folders)

@@ -255,7 +255,7 @@ public sealed class HostInterface : IDevice, IDisposable
             {
                 Printer.Paper = kind & 15;
                 Printer.Landscape = (kind & 16) != 0;
-                Printer.Pins = (kind & 32) != 0 ? 24 : 9;
+                Printer.Pins = (kind & 64) != 0 ? 300 : (kind & 32) != 0 ? 24 : 9;
             }
         }
         catch (IOException) { }
@@ -265,11 +265,11 @@ public sealed class HostInterface : IDevice, IDisposable
     {
         if (Printer is null) return ErrBadCommand;
         ReadPaper();
-        if (kind == 0xFFFF_FFFF) return Printer.Paper | (Printer.Landscape ? 16 : 0) | (Printer.Pins == 24 ? 32 : 0);
-        if ((kind & ~48u) > 2) return ErrBadArgument;
+        if (kind == 0xFFFF_FFFF) return Printer.Paper | (Printer.Landscape ? 16 : 0) | (Printer.Pins == 24 ? 32 : Printer.Pins == 300 ? 64 : 0);
+        if ((kind & ~112u) > 2 || (kind & 96) == 96) return ErrBadArgument;
         Printer.Paper = (int)(kind & 15);
         Printer.Landscape = (kind & 16) != 0;
-        Printer.Pins = (kind & 32) != 0 ? 24 : 9;
+        Printer.Pins = (kind & 64) != 0 ? 300 : (kind & 32) != 0 ? 24 : 9;
         if (_printout is not null) _printout.Paper = Printer.Paper;
         if (_printoutPath is not null)                  // the printout opened: its PDF written again on it
             try

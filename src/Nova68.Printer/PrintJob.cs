@@ -9,6 +9,12 @@ namespace Nova68.Printer;
 /// </summary>
 public readonly record struct Dot(float X, float Y, float Time, byte Colour = 0, bool Fine = false);
 
+/// <summary>
+/// What a laser printer leaves on a sheet: toner, black, over W × H inches from (X, Y), its edges on
+/// the 300 dots an inch it prints at; Time: when that part of the sheet comes out of it.
+/// </summary>
+public readonly record struct Mark(float X, float Y, float W, float H, float Time);
+
 /// <summary>The head's way across a line: from X0 to X1 between T0 and T1 (its row at Y).</summary>
 public readonly record struct HeadPass(float T0, float T1, float X0, float X1, float Y, int Dots);
 
@@ -36,10 +42,17 @@ public sealed class PrintJob
     public const float ReturnSpeed = 24f;               // the carriage brought back (a third of a second across)
     public const float FinePitch = 1f / 180f;           // a 24-pin head's rows
     public const float FineSpeed = 6f;                  // … and its speed: letter quality takes longer
+    private const int LaserRows = 0x1000_0000;          // (a column of ESC * 30: 8 rows 1/300 inch apart, bit 7 the top one)
     private const int FineLetter = 0x4000_0000, FineRows = 0x2000_0000;   // (a column of 24 pins: a letter's; one of the 9 pins' dots on its rows)
     public const float FeedSpeed = 2.5f;                 // inches of paper a second
 
+    public const float LaserPitch = 1f / 300f;          // a laser printer's dots
+    public const float SheetSpeed = 2f;                 // … its sheets through it, inches a second (8 pages a minute)
+    public const float WarmUp = 2.5f, Between = 1.5f;   // … its mirror run up before the first, and from sheet to sheet
+
     public List<Dot> Dots { get; } = [];
+    /// <summary>A laser printer's toner (it strikes no dots), down the paper.</summary>
+    public List<Mark> Marks { get; } = [];
     public List<HeadPass> Passes { get; } = [];
     public List<Feed> Feeds { get; } = [];
     public List<Return> Returns { get; } = [];
@@ -84,14 +97,21 @@ public sealed class PrintJob
 
     private readonly int _pins;
 
-    /// <summary>Its head's pins: 9 (draft: each dot seen), or 24 (letter quality: the same letters, their strokes whole).</summary>
+    /// <summary>Its head's pins: 9 (draft: each dot seen), 24 (letter quality: letters of its own, their strokes whole), or 300: none, a laser printer (<see cref="Laser"/>).</summary>
     public int Pins => _pins;
+
+    /// <summary>
+    /// A laser printer, 300 dots an inch: a page at a time on sheets, nothing struck — the same letters
+    /// as 24 pins' drawn smooth, graphics' dots whole squares (a colour ribbon's inks greys: a smaller
+    /// square the lighter the ink), each sheet out whole, 8 a minute.
+    /// </summary>
+    public bool Laser => _pins == 300;
 
     private float Speed => _pins == 24 ? FineSpeed : HeadSpeed;
 
     private PrintJob(bool landscape = false, int pins = 9)
     {
-        _pins = pins == 24 ? 24 : 9;
+        _pins = pins is 24 or 300 ? pins : 9;
         _landscape = landscape;
         if (landscape) (_left, _width, _top, _bottom, _page) = (0.5f, 10f, LeftMargin, LeftMargin, PaperWidth);
         _x = _head = _left;
@@ -107,8 +127,40 @@ public sealed class PrintJob
     {
         var job = new PrintJob(landscape, pins);
         job.Run(data);
-        if (landscape) job.Turn();
+        if (job.Laser) job.Sheets();
+        else if (landscape) job.Turn();
         return job;
+    }
+
+    // A laser printer's sheets: its marks turned onto the sheet if the page is laid out sideways, down
+    // the paper, and when each comes out — the mirror run up, then a sheet after the other, top first
+    private void Sheets()
+    {
+        foreach (var (x, y, width, colour, own) in _squares) Square(x, y, width, colour, own);
+        _squares.Clear();
+        if (_landscape)
+            for (var i = 0; i < Marks.Count; i++)
+            {
+                var m = Marks[i];
+                var sheet = MathF.Floor(m.Y / _page);
+                Marks[i] = new Mark(m.Y - sheet * _page, sheet * PageHeight + PageHeight - (m.X + m.W), m.H, m.W, 0);
+            }
+        Marks.Sort((a, b) => a.Y.CompareTo(b.Y));
+        Pages = Marks.Count == 0 ? 1 : (int)(Marks[^1].Y / PageHeight) + 1;
+        Feeds.Clear();
+        var through = PageHeight / SheetSpeed;
+        for (var p = 0; p < Pages; p++)
+        {
+            var t0 = WarmUp + p * (through + Between);
+            Feeds.Add(new Feed(t0, t0 + through, p * PageHeight, (p + 1) * PageHeight));
+        }
+        for (var i = 0; i < Marks.Count; i++)
+        {
+            var m = Marks[i];
+            var p = Math.Min(Pages - 1, (int)(m.Y / PageHeight));
+            Marks[i] = m with { Time = Feeds[p].T0 + (m.Y - p * PageHeight) / SheetSpeed };
+        }
+        Duration = Feeds[^1].T1 + 1f;                                   // (and it runs down)
     }
 
     // Sideways: the page laid out turned onto the paper (its lines down the paper from the bottom of
@@ -215,6 +267,7 @@ public sealed class PrintJob
             case '3': _lineSpacing = arg1 / 216f; return i + 2;
             case 'A': _lineSpacing = arg1 / 72f; return i + 2;
             case 'J': PrintLine(); LineFeed(arg1 / 216f); return i + 2;
+            case '+': PrintLine(); LineFeed(arg1 * LaserPitch, false); return i + 2;       // the paper on, in a laser printer's dots
             case 'r': PrintLine(); _colour = (byte)(arg1 % 7); return i + 2;               // the ribbon's colour (what is gathered printed first)
             case 'x' or 'l' or 'Q' or 'C' or 'N' or 'R' or 't': return i + 2;           // (NLQ, margins, page length …: taken, not done)
             case 'K': return Graphics(d, i + 1, 60);
@@ -222,14 +275,15 @@ public sealed class PrintJob
             case 'Y': return Graphics(d, i + 1, 120);
             case 'Z': return Graphics(d, i + 1, 240);
             case '*':
-                var dpi = arg1 switch { 0 => 60, 1 or 2 => 120, 3 => 240, 4 => 80, 5 => 72, 6 => 90, _ => 60 };
-                return Graphics(d, i + 2, dpi);
+                // (30: a laser printer's own, 300 dots an inch either way: 8 rows of its dots a column)
+                var dpi = arg1 switch { 0 => 60, 1 or 2 => 120, 3 => 240, 4 => 80, 5 => 72, 6 => 90, 30 => 300, _ => 60 };
+                return Graphics(d, i + 2, dpi, arg1 == 30);
             default: return i + 1;
         }
     }
 
     // Graphics: n1 n2 (how many columns), then a byte a column, bit 7 the top pin
-    private int Graphics(ReadOnlySpan<byte> d, int i, int dpi)
+    private int Graphics(ReadOnlySpan<byte> d, int i, int dpi, bool own = false)
     {
         if (i + 1 >= d.Length) return d.Length;
         var n = d[i] | d[i + 1] << 8;
@@ -237,10 +291,46 @@ public sealed class PrintJob
         for (var c = 0; c < n && i < d.Length; c++, i++)
         {
             if (_x > _left + _width) continue;
-            _columns.Add((_x, d[i]));
+            if (Laser) { Squares(_x, d[i], 1f / dpi, own); _x += 1f / dpi; continue; }
+            _columns.Add((_x, own ? d[i] | LaserRows : d[i]));
             _x += 1f / dpi;
         }
         return i;
+    }
+
+    // How much of a dot's square a laser printer fills for a colour ribbon's ink (black: all of it), and
+    // the corner it is put in, so that two inks on a dot are darker than one
+    private static readonly (float Part, int Corner)[] Tones = [(1, 0), (0.45f, 0), (0.35f, 3), (0.7f, 0), (0.12f, 1), (0.3f, 2), (0.5f, 3)];
+
+    private static float Snap(float inches) => MathF.Round(inches * 300) * LaserPitch;
+
+    // A column of graphics for a laser printer: its dots kept, until it is known how high they are
+    // (OWN: ESC * 30's, its rows the printer's own dots)
+    private void Squares(float x, byte pins, float width, bool own)
+    {
+        for (var row = 0; row < 8; row++)
+            if ((pins & 0x80 >> row) != 0) _squares.Add((x, _y + row * (own ? LaserPitch : PinPitch), width, _colour, own));
+    }
+
+    private readonly List<(float X, float Y, float Width, byte Colour, bool Own)> _squares = [];
+    private float _rows = PinPitch;                                     // the closest the paper was fed: a dot's height
+
+    // … and then each the whole square its column and its row give it: a row the pins' 1/72 inch, or,
+    // where a program prints between the rows (the paper fed less than a row, as Folio does: 216
+    // rows an inch in three passes), that much
+    private void Square(float x, float y, float width, byte colour, bool own)
+    {
+        var (part, corner) = own ? (1, 0) : Tones[colour];               // (its own dots: there or not, a program's greys its own)
+        var side = MathF.Sqrt(part);
+        var rows = own ? LaserPitch : _rows;
+        float x0 = x, x1 = x + width, y0 = y, y1 = y0 + rows;
+        if (part < 1)
+        {
+            if ((corner & 1) == 0) x1 = x0 + width * side; else x0 = x1 - width * side;
+            if ((corner & 2) == 0) y1 = y0 + rows * side; else y0 = y1 - rows * side;
+        }
+        (x0, x1, y0, y1) = (Snap(x0), Snap(x1), Snap(y0), Snap(y1));
+        if (x1 > x0 && y1 > y0) Marks.Add(new Mark(x0, y0, x1 - x0, y1 - y0, 0));
     }
 
     private float CharWidth()
@@ -259,6 +349,16 @@ public sealed class PrintJob
             PrintLine();
             _x = _left;
             LineFeed(_lineSpacing);
+        }
+        if (Laser)
+        {
+            // a laser printer: the letter's strokes at 300 dots an inch, each row of it a run of toner
+            var n = Math.Max(8, (int)MathF.Round(w * 300));
+            float gx = Snap(_x), gy = Snap(_y);
+            foreach (var (row, from, length) in LaserGlyph(code & 0xFF, n, _italic, _underline, _bold))
+                Marks.Add(new Mark(gx + from * LaserPitch, gy + row * LaserPitch, length * LaserPitch, LaserPitch, 0));
+            _x += w;
+            return;
         }
         if (_pins == 24)
         {
@@ -307,31 +407,21 @@ public sealed class PrintJob
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<(int Code, int Columns, bool Italic, bool Underline), int[]> FineGlyphs = new();
 
     // A letter for 24 pins, N columns across its cell: for each column its pins (bit 0 the top one, a
-    // row 1/180 inch). The letter is the font's own, whole: its upright strokes two dots wide (9 pins
-    // strike them as one row of dots), black and with a typewriter's thick and thin — each pin within
-    // reach of a dot of the font, or of the line between two next to each other (so that a slope is
-    // a line, not steps), strikes.
+    // row 1/180 inch). The letter is the head's own, a typewriter's (LetterQuality: drawn as strokes):
+    // each pin within a stroke's reach strikes. A letter it has not got is the 9 pins' font whole, its
+    // upright strokes two dots wide: each pin within reach of a dot of the font, or of the line
+    // between two next to each other (so that a slope is a line, not steps).
     private static int[] FineGlyph(int code, int n, bool italic, bool underline) => FineGlyphs.GetOrAdd((code, n, italic, underline), key =>
     {
-        var glyph = Glyph(key.Code);
-        var points = new List<(float X, float Y)>();
-        for (var r = 0; r < 8; r++)
-            for (var c = 0; c < 8;)
-            {
-                if ((glyph[r] & (0x80 >> c)) == 0) { c++; continue; }
-                points.Add((c, r));
-                c++;
-            }
         var strokes = new List<(float X0, float Y0, float X1, float Y1)>();
-        for (var a = 0; a < points.Count; a++)
+        var reach = 0.3f;
+        if (LetterQuality.Strokes(key.Code) is { } own)
         {
-            strokes.Add((points[a].X, points[a].Y, points[a].X, points[a].Y));
-            for (var b = a + 1; b < points.Count; b++)
-                if (MathF.Abs(points[a].X - points[b].X) <= 1.01f && MathF.Abs(points[a].Y - points[b].Y) <= 1.01f)
-                    strokes.Add((points[a].X, points[a].Y, points[b].X, points[b].Y));
+            foreach (var o in own) strokes.Add((o.X0, o.Y0, o.X1, o.Y1));
+            reach = OwnReach;
         }
-        if (key.Underline) strokes.Add((-0.5f, 8.25f, 8.5f, 8.25f));
-        const float reach = 0.3f;
+        else Whole(Glyph(key.Code), strokes);
+        if (key.Underline) strokes.Add((-0.5f, 8.6f, 8.5f, 8.6f));
         var columns = new int[key.Columns];
         for (var j = 0; j < key.Columns; j++)
             for (var pin = 0; pin < 24; pin++)
@@ -351,6 +441,75 @@ public sealed class PrintJob
         return columns;
     });
 
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(int Code, int Columns, bool Italic, bool Underline, bool Bold), (short Row, short From, short Length)[]> LaserGlyphs = new();
+
+    // A letter for a laser printer, N of its dots across the cell: the runs of toner, row by row (a
+    // row 1/300 inch, from the top pin's), of the same strokes as 24 pins strike
+    private static (short Row, short From, short Length)[] LaserGlyph(int code, int n, bool italic, bool underline, bool bold) =>
+        LaserGlyphs.GetOrAdd((code, n, italic, underline, bold), key =>
+    {
+        var strokes = new List<(float X0, float Y0, float X1, float Y1)>();
+        var reach = 0.3f;
+        if (LetterQuality.Strokes(key.Code) is { } own)
+        {
+            foreach (var o in own) strokes.Add((o.X0, o.Y0, o.X1, o.Y1));
+            reach = OwnReach + 0.05f;                                 // (toner: a little blacker)
+        }
+        else Whole(Glyph(key.Code), strokes);
+        var under = strokes.Count;
+        if (key.Underline) strokes.Add((-0.5f, 8.6f, 8.5f, 8.6f));
+        if (key.Bold) reach += 0.15f;
+        var runs = new List<(short, short, short)>();
+        var margin = key.Columns / 2;
+        for (var row = -4; row < 46; row++)
+        {
+            var y = (row + 0.5f) * LaserPitch / PinPitch;               // (in the 9 pins' rows)
+            var start = int.MinValue;
+            for (var c = -margin; c <= key.Columns + margin; c++)
+            {
+                var x = (c + 0.5f) * 8f / key.Columns - (key.Italic ? (7 - y) * 0.18f : 0);
+                var on = false;
+                if (c < key.Columns + margin)
+                    for (var i = 0; i < strokes.Count && !on; i++)
+                    {
+                        var s = strokes[i];
+                        float px = i >= under ? (c + 0.5f) * 8f / key.Columns : x;    // (the line under it: not slanted)
+                        float dx = s.X1 - s.X0, dy = s.Y1 - s.Y0, length = dx * dx + dy * dy;
+                        var along = length == 0 ? 0 : Math.Clamp(((px - s.X0) * dx + (y - s.Y0) * dy) / length, 0, 1);
+                        float ex = px - s.X0 - along * dx, ey = y - s.Y0 - along * dy;
+                        var r = i >= under ? 0.3f : reach;
+                        on = ex * ex + ey * ey <= r * r;
+                    }
+                if (on && start == int.MinValue) start = c;
+                if (!on && start != int.MinValue) { runs.Add(((short)row, (short)start, (short)(c - start))); start = int.MinValue; }
+            }
+        }
+        return [.. runs];
+    });
+
+    /// <summary>How far from the middle of a stroke of its own letters a 24-pin head's pins strike (in the 9 pins' rows).</summary>
+    private const float OwnReach = 0.36f;
+
+    // The 9 pins' letter as strokes: its dots, and the lines between those next to each other
+    private static void Whole(ReadOnlySpan<byte> glyph, List<(float X0, float Y0, float X1, float Y1)> strokes)
+    {
+        var points = new List<(float X, float Y)>();
+        for (var r = 0; r < 8; r++)
+            for (var c = 0; c < 8;)
+            {
+                if ((glyph[r] & (0x80 >> c)) == 0) { c++; continue; }
+                points.Add((c, r));
+                c++;
+            }
+        for (var a = 0; a < points.Count; a++)
+        {
+            strokes.Add((points[a].X, points[a].Y, points[a].X, points[a].Y));
+            for (var b = a + 1; b < points.Count; b++)
+                if (MathF.Abs(points[a].X - points[b].X) <= 1.01f && MathF.Abs(points[a].Y - points[b].Y) <= 1.01f)
+                    strokes.Add((points[a].X, points[a].Y, points[b].X, points[b].Y));
+        }
+    }
+
     // The line gathered printed: the head goes along it, striking each column. Text is printed both
     // ways, from the end of the line the head is nearer; a line with graphics in it left to right
     private void PrintLine()
@@ -361,7 +520,7 @@ public sealed class PrintJob
         var forward = _oneWay || MathF.Abs(_head - from) <= MathF.Abs(_head - to);
         if (!forward)
             foreach (var (_, pins) in _columns)
-                if ((pins & (0x200 | FineLetter)) == 0) { forward = true; break; }
+                if ((pins & (0x200 | FineLetter)) == 0 || (pins & LaserRows) != 0) { forward = true; break; }
         var start = forward ? from : to;
         var end = forward ? to : from;
         if (MathF.Abs(_head - start) > 0.01f)                           // the carriage to where it starts
@@ -376,6 +535,16 @@ public sealed class PrintJob
         foreach (var (x, pins) in order)
         {
             var t = t0 + MathF.Abs(x - start) / Speed;
+            if ((pins & LaserRows) != 0)                                // ESC * 30 on pins: struck where a laser printer's dots are (close: black)
+            {
+                for (var p = 0; p < 8; p++)
+                {
+                    if ((pins & 0x80 >> p) == 0) continue;
+                    Dots.Add(new Dot(x, _y + p * LaserPitch, t, _colour, _pins == 24));
+                    dots++;
+                }
+                continue;
+            }
             if ((pins & (FineLetter | FineRows)) != 0)                  // 24 pins: bit 0 the top one
             {
                 for (var p = 0; p < 24; p++)
@@ -401,8 +570,9 @@ public sealed class PrintJob
         _columns.Clear();
     }
 
-    private void LineFeed(float inches)
+    private void LineFeed(float inches, bool rows = true)
     {
+        if (rows && inches > 0.0005f && inches < _rows - 0.0005f) _rows = inches;
         var y = _y + inches;
         var page = (int)(_y / _page);
         if (y > (page + 1) * _page - _bottom)                  // (over the fold: the next page's top)
@@ -420,6 +590,7 @@ public sealed class PrintJob
 
     private void Feed(float y)
     {
+        if (Laser) { _y = y; return; }                                  // (a page at a time: laid out first)
         var t1 = _time + (y - _y) / FeedSpeed;
         Feeds.Add(new Feed(_time, t1, _y, y));
         _time = t1;

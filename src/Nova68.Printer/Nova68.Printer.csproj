@@ -7,6 +7,8 @@
   <ItemGroup>
     <!-- The ROM's 8×8 font (font8x8, public domain): its letters are the printer's -->
     <EmbeddedResource Include="..\..\rom\font8x8.s" LogicalName="Nova68.PrinterFont" Link="font8x8.s" />
+    <!-- The 24-pin head's letter-quality letters, drawn as strokes -->
+    <EmbeddedResource Include="lqfont.txt" LogicalName="Nova68.LetterQualityFont" />
   </ItemGroup>
 
 </Project>

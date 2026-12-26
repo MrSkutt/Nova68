@@ -8,8 +8,9 @@ namespace Nova68.Printer;
 /// </summary>
 public sealed class Printout(PrintJob job) : IPrintout
 {
-    /// <summary>The paper it is printed on (PRNPAPER).</summary>
-    public PaperKind Paper { get; set; }
+    /// <summary>The paper it is printed on (PRNPAPER); a laser printer's is sheets, whatever is chosen.</summary>
+    public PaperKind Paper { get => Job.Laser ? PaperKind.Laser : _paper; set => _paper = value; }
+    private PaperKind _paper;
 
     int IPrintout.Paper { get => (int)Paper; set => Paper = (PaperKind)value; }
 
@@ -24,7 +25,7 @@ public sealed class Printout(PrintJob job) : IPrintout
     /// <summary>The line the head strikes at a moment (its top pin's row, inches down the paper).</summary>
     public float PaperY(double t)
     {
-        var y = PrintJob.TopMargin;
+        var y = Job.Laser ? 0 : PrintJob.TopMargin;                 // (a laser printer's sheet: all of it still inside)
         foreach (var f in Job.Feeds)
         {
             if (t < f.T0) break;
@@ -67,11 +68,11 @@ public sealed class Printout(PrintJob job) : IPrintout
         var headLine = h * 0.7f;                                    // the pins' line on the screen
         // printed: the last lines in sight above the printer (not the paper fed on after them)
         var done = seconds >= Duration - 0.005;                    // (the app's clock in whole milliseconds)
-        var y = (done && Job.Dots.Count > 0 ? _lastY + 0.3f : PaperY(done ? Duration : seconds)) + 4 * PrintJob.PinPitch;
+        var y = (done && (Job.Dots.Count > 0 || Job.Marks.Count > 0) ? _lastY + 0.3f : PaperY(done ? Duration : seconds)) + (Job.Laser ? 0 : 4 * PrintJob.PinPitch);
         return (y, y - headLine / dpi, done);
     }
 
-    private readonly float _lastY = job.Dots.Count > 0 ? job.Dots.Max(d => d.Y) : 0;
+    private readonly float _lastY = job.Dots.Count > 0 ? job.Dots.Max(d => d.Y) : job.Marks.Count > 0 ? job.Marks.Max(m => m.Y + m.H) : 0;
 
     /// <summary>As far as the paper can be pulled back in such a view: its start at the view's top.</summary>
     public double ScrollLimit(int w, int h, double seconds) => Math.Max(0, Place(w, h, seconds).Top + 0.25);
@@ -116,12 +117,14 @@ public sealed class Printout(PrintJob job) : IPrintout
                 }
         }
         var laser = Paper == PaperKind.Laser;
+        var mirror = Job.Laser;                                     // a laser printer: no platen, no head
         float paperL = laser ? global::Nova68.Printer.Paper.LaserLeft : 0, paperR = laser ? paperL + global::Nova68.Printer.Paper.LaserWidth : PrintJob.PaperWidth;
         var line = (int)headLine;
         var body = line + (int)(0.17f * dpi);                       // the printer's case: over the paper below the carriage
 
         // The platen: a black rubber roller, seen at the paper's sides (the paper goes round it)
         var platenTop = line - (int)(0.3f * dpi);
+        if (!mirror)
         foreach (var (x0, x1) in new[] { (X(CheekLeft), X(paperL)), (X(paperR), X(CheekRight)) })
         {
             Fill(x0, platenTop, x1, body, Black);
@@ -132,7 +135,7 @@ public sealed class Printout(PrintJob job) : IPrintout
 
         // The tractors (fan-fold paper): a sprocket's pins in the paper's holes at each side, under its
         // cover's two rails, a little way up from the platen
-        if (!laser)
+        if (!laser && !mirror)
         {
             int tractorTop = line - (int)(1.12f * dpi), tractorBottom = line - (int)(0.22f * dpi);
             foreach (var strip in new[] { 0.25f, PrintJob.PaperWidth - 0.25f })
@@ -167,8 +170,12 @@ public sealed class Printout(PrintJob job) : IPrintout
         // The paper bail: a steel rod across the paper above the line, its rubber rollers holding the paper
         // to the platen, an arm at each end
         var bail = line - (int)(0.56f * dpi);
+        if (!mirror)
+        {
         Fill(X(CheekLeft), bail, X(CheekRight), bail + 1, Bright);
         Fill(X(CheekLeft), bail + 1, X(CheekRight), bail + 2, Steel);
+        }
+        if (!mirror)
         foreach (var roller in new[] { 0.2f, 0.5f, 0.8f })
         {
             var rx = X(paperL + (paperR - paperL) * roller);
@@ -180,6 +187,7 @@ public sealed class Printout(PrintJob job) : IPrintout
         }
 
         // The case's ends, up beside the platen (the knob out of the right one), and the case itself
+        if (!mirror)
         foreach (var (x0, x1) in new[] { (X(CaseLeft), X(CheekLeft)), (X(CheekRight), X(CaseRight)) })
         {
             var cheek = line - (int)(0.62f * dpi);
@@ -194,6 +202,33 @@ public sealed class Printout(PrintJob job) : IPrintout
 
         // The carriage: the ribbon across the line, the rail the head slides on in front of it, and the
         // head on it, its heat sink's fins above the pins
+        if (mirror)
+        {
+            // A laser printer: the sheet comes up out of a slot in its top, between two guides, over
+            // the rollers that hand it out; the tray it is laid in behind (above) them, its ribs
+            body = line;
+            Fill(X(CaseLeft), 0, X(paperL - 0.12f), h, Case);       // (its top, either side of the tray)
+            Fill(X(paperR + 0.12f), 0, X(CaseRight), h, Case);
+            Fill(X(paperL - 0.12f) - 1, 0, X(paperL - 0.12f), line, CaseDark);
+            Fill(X(paperR + 0.12f), 0, X(paperR + 0.12f) + 1, line, White);
+            Fill(X(CaseLeft), line, X(CaseRight), h, Case);
+            Fill(X(paperL - 0.12f), line - 3, X(paperR + 0.12f), line + 3, Black);      // the slot
+            for (var roller = paperL + 0.6f; roller < paperR - 0.3f; roller += 1.05f)   // its rollers
+            {
+                Fill(X(roller), line - 3, X(roller + 0.45f), line + 1, Steel);
+                Fill(X(roller), line - 3, X(roller + 0.45f), line - 2, Pale);
+            }
+            Fill(X(CaseLeft), line + 3, X(CaseRight), line + 4, White);
+            Fill(X(CaseLeft), h - 3, X(CaseRight), h, CaseDark);
+            for (var rib = 0.8f; rib < PrintJob.PaperWidth; rib += 0.55f)               // the cover's ribs, under the slot
+            {
+                if (rib is > 3.9f and < 6.1f) continue;
+                Fill(X(rib), line + 9, X(rib) + 2, line + 9 + (h - line) * 0.22f, CaseDark);
+                Fill(X(rib) + 2, line + 9, X(rib) + 3, line + 9 + (h - line) * 0.22f, White);
+            }
+        }
+        if (!mirror)
+        {
         Fill(X(CheekLeft), line + 1, X(CheekRight), line + 5, Black);
         Fill(X(paperL + 0.4f), line + 1, X(paperR - 0.4f), line + 4, Ribbon);
         Fill(X(CheekLeft), line + 5, X(CheekRight), line + 6, Bright);
@@ -209,17 +244,18 @@ public sealed class Printout(PrintJob job) : IPrintout
         Fill(hx - hw - 2, line + 4, hx + hw + 3, line + 5, Pale);
         Fill(hx - hw - 2, body + 6, hx + hw + 3, body + 7, Slot);
         Fill(hx - 6, body + 1, hx + 7, body + 4, Slot);             // (the belt's clamp)
+        }
 
         // Its badge at the left of the case: NOVA on a dark plate, the model beside it
-        var badgeY = body + (h - body) * 0.5f - 9;
+        var badgeY = body + (h - body) * (mirror ? 0.62f : 0.5f) - 9;
         Fill(X(0.1f), badgeY, X(0.1f) + 78, badgeY + 22, Slot);
         Fill(X(0.1f), badgeY, X(0.1f) + 78, badgeY + 1, (102, 102, 128));
         Text(rgb, w, h, "NOVA", (int)X(0.1f) + 7, (int)badgeY + 3, 2, (204, 204, 191), true);
-        Text(rgb, w, h, Job.Pins == 24 ? "LQ-68" : "DMP-68", (int)X(0.1f) + 88, (int)badgeY + 2, 1, (51, 51, 64), true);
-        Text(rgb, w, h, Job.Pins == 24 ? "24-PIN DOT MATRIX" : "9-PIN DOT MATRIX", (int)X(0.1f) + 88, (int)badgeY + 13, 1, (102, 102, 128), false);
+        Text(rgb, w, h, mirror ? "SLP-68" : Job.Pins == 24 ? "LQ-68" : "DMP-68", (int)X(0.1f) + 88, (int)badgeY + 2, 1, (51, 51, 64), true);
+        Text(rgb, w, h, mirror ? "LASER PRINTER 300 DPI" : Job.Pins == 24 ? "24-PIN DOT MATRIX" : "9-PIN DOT MATRIX", (int)X(0.1f) + 88, (int)badgeY + 13, 1, (102, 102, 128), false);
 
         // The louvres over its power supply, in the middle
-        for (var slat = 0; slat < 5; slat++)
+        for (var slat = 0; slat < 5 && !mirror; slat++)
         {
             var sy = body + 14 + slat * 6;
             if (sy + 3 > h - 6) break;
@@ -229,14 +265,15 @@ public sealed class Printout(PrintJob job) : IPrintout
 
         // Its panel at the right: the lamps (POWER always, PAPER when it is out, never here, ON LINE while
         // it prints) over the keys ON LINE, FF and LF
-        int panelX = (int)X(6.3f), panelY = body + 9, panelR = (int)X(PrintJob.PaperWidth + 0.05f), panelB = h - 8;
+        int panelX = (int)X(6.3f), panelY = body + (mirror ? (int)((h - body) * 0.36f) : 9), panelR = (int)X(PrintJob.PaperWidth + 0.05f), panelB = h - 8;
         Fill(panelX, panelY, panelR, panelB, Slot);
         Fill(panelX, panelY, panelR, panelY + 1, Black);
         Fill(panelX, panelB - 1, panelR, panelB, Steel);
         var printing = !done && seconds > 0;
         Lamp(panelX + 7, "POWER", (51, 255, 64), true);
         Lamp(panelX + 55, "PAPER", (255, 51, 64), false);
-        Lamp(panelX + 103, "ON LINE", (51, 255, 64), printing);
+        // (a laser printer's third lamp: READY, out while it takes a page in, flickering as it warms up)
+        Lamp(panelX + 103, mirror ? "READY" : "ON LINE", (51, 255, 64), mirror ? !printing || (seconds < PrintJob.WarmUp && (int)(seconds * 4) % 2 == 0) : printing);
         void Lamp(int x, string label, (byte R, byte G, byte B) colour, bool lit)
         {
             var dark = ((byte)(colour.R / 255 * 51 + 51), (byte)(colour.G / 255 * 51 + 51), (byte)64);
@@ -244,7 +281,7 @@ public sealed class Printout(PrintJob job) : IPrintout
             Text(rgb, w, h, label, x + 9, panelY + 4, 1, Case, false);
         }
         var keyX = panelX + 7;
-        foreach (var key in new[] { "ON LINE", "FF", "LF" })
+        foreach (var key in mirror ? ["ON LINE", "FF", "TEST"] : new[] { "ON LINE", "FF", "LF" })
         {
             var kw = key.Length * 7 + 9;
             int ky = panelY + 18, kb = Math.Min(panelB - 4, ky + 14);
@@ -255,7 +292,7 @@ public sealed class Printout(PrintJob job) : IPrintout
             keyX += kw + 8;
         }
 
-        Knob(rgb, w, h, dpi, headLine, X(CaseRight), X(KnobRight), y);
+        if (!mirror) Knob(rgb, w, h, dpi, headLine, X(CaseRight), X(KnobRight), y);
         ToNovaColours(rgb, pixels, w, h);
     }
 
