@@ -146,6 +146,30 @@ public sealed class ImageSet
         public int Hardware { get; init; }
 
         public int K => Hardware == 0 ? 1 : W / Hardware;
+
+        /// <summary>An Aseprite picture's tags, for SPRITE ANIM (its frames as they are in the file).</summary>
+        public List<Anim> Anims { get; } = [];
+    }
+
+    /// <summary>
+    /// A tag as SPRITE ANIM plays it: its steps, each a picture and the frames it is shown (60 a second), in the
+    /// order its direction gives; played <see cref="Times"/> times (0: for ever).
+    /// </summary>
+    public sealed record Anim(string Name, (int Picture, int Frames)[] Steps, int Times);
+
+    /// <summary>A tag's steps, as Aseprite plays them: forward, backward, or there and back (the ends once).</summary>
+    public static Anim AnimOf(Nova68.Core.AsepriteFile ase, Nova68.Core.AsepriteFile.Tag tag)
+    {
+        var to = Math.Min(tag.To, ase.Frames.Count - 1);
+        var forward = Enumerable.Range(tag.From, Math.Max(1, to - tag.From + 1)).ToList();
+        var order = tag.Direction switch
+        {
+            Nova68.Core.AsepriteFile.Direction.Reverse => Enumerable.Reverse(forward).ToList(),
+            Nova68.Core.AsepriteFile.Direction.PingPong => [.. forward, .. Enumerable.Reverse(forward).Skip(1).SkipLast(1)],
+            Nova68.Core.AsepriteFile.Direction.PingPongReverse => [.. Enumerable.Reverse(forward), .. forward.Skip(1).SkipLast(1)],
+            _ => forward,
+        };
+        return new Anim(tag.Name, [.. order.Select(f => (f, Math.Max(1, (int)Math.Round(ase.Frames[f].Duration * 60 / 1000.0))))], tag.Repeat);
     }
 
     private readonly List<Entry> _entries = [];
@@ -172,6 +196,7 @@ public sealed class ImageSet
         if (existing >= 0) return existing;
 
         Picture pic;
+        Nova68.Core.AsepriteFile? aseprite = null;
         try
         {
             var bytes = File.ReadAllBytes(path);
@@ -192,7 +217,7 @@ public sealed class ImageSet
             else if (Nova68.Core.AsepriteFile.IsAseprite(bytes))
             {
                 // An Aseprite picture: its frames side by side, and their size unless the program gives one
-                var ase = Nova68.Core.AsepriteFile.Read(bytes);
+                var ase = aseprite = Nova68.Core.AsepriteFile.Read(bytes);
                 var pw = ase.Width * ase.Frames.Count;
                 var all = new uint[pw * ase.Height];
                 for (var f = 0; f < ase.Frames.Count; f++)
@@ -229,7 +254,11 @@ public sealed class ImageSet
                 Array.Copy(pic.Pixels, (fy + y) * pic.Width + fx, frame, y * w, w);
             frames.Add(frame);
         }
-        _entries.Add(new Entry(path, w, h, count, frames) { Hardware = tileset ? (w % 16 == 0 ? 16 : 8) : 0 });
+        var entry = new Entry(path, w, h, count, frames) { Hardware = tileset ? (w % 16 == 0 ? 16 : 8) : 0 };
+        if (aseprite is not null && !tileset && w == aseprite.Width && h == aseprite.Height)
+            foreach (var tag in aseprite.Tags.Where(t => t.From < count && entry.Anims.All(a => a.Name != t.Name)))
+                entry.Anims.Add(AnimOf(aseprite, tag));
+        _entries.Add(entry);
         return _entries.Count - 1;
     }
 

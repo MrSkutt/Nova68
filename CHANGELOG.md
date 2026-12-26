@@ -17,6 +17,7 @@
 
 ### Aseprite pictures
 - `SPRITE LOAD`, `IMAGE LOAD` and `TILE LOAD` read Aseprite pictures (`.aseprite`, `.ase`): RGBA, grayscale and indexed, each frame its visible layers put together (groups, opacity, linked cels). The sprite editor opens them as a new picture, the map editor as a tileset.
+- `SPRITE ANIM no, "tag"` plays an Aseprite tag on a sprite, each frame as long as it was drawn to be, forward, reverse or ping-pong, its repeats too; `SPRITE#ANIM(no)` says whether it still plays. The example `walk.bas` walks and jumps Bean (`pictures/bean.aseprite`).
 
 ### Export for the Web
 - *File → Export for the Web…* in the editor (and `tools/export_web.cs`) puts a program on a web page of its own, as a zip for itch.io: only the machine, a click starts it, its folder's files as the drive, what it saves kept in the browser (apart from other games on the same site).

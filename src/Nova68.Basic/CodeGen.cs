@@ -52,6 +52,7 @@ public sealed class CodeGen
     /// <summary>The assembler's options (the SDK's folder), for TRACK SFX's recordings.</summary>
     public Nova68.Assembler.AssemblerOptions Options { get; init; } = new();
     private bool _onError;      // the program has ON ERROR: each statement notes where it starts and ends
+    private bool _anim;         // the program has SPRITE ANIM: the runtime moves its sprites on (NB_ANIM)
     private int _stmtCount;
     private readonly Dictionary<CommandStmt, int> _soundOf = [];
     private readonly Dictionary<CommandStmt, int> _imageOf = [];
@@ -97,6 +98,7 @@ public sealed class CodeGen
             _errors.Add(e);
         }
 
+        Emit($"NB_ANIM equ {(_anim ? 1 : 0)}");
         Emit("        include \"nova68.i\"");
         Emit("        text");
         Emit("nb_start:");
@@ -493,6 +495,9 @@ public sealed class CodeGen
                     {
                         _errors.Add(e);
                     }
+                    break;
+                case CommandStmt { Name: "SPRITE ANIM" }:
+                    _anim = true;
                     break;
                 case CommandStmt { Name: "SPRITE LOAD" or "IMAGE LOAD" } c:
                     try
@@ -1540,6 +1545,16 @@ public sealed class CodeGen
                 Args(c, (BType.Int, "d0"), (BType.Float, "fp0"), (BType.Float, "fp1"));
                 Emit($"        bsr     rt_spr_{(c.Name == "SPRITE POS" ? "pos" : "move")}");
                 break;
+            case "SPRITE ANIM":
+                // SPRITE ANIM no, "tag": the sprite plays a tag of its Aseprite picture; SPRITE ANIM no: it stops
+                if (c.Args.Count is not (1 or 2)) Error(c.Line, "SPRITE ANIM needs the sprite and the tag's name, for example SPRITE ANIM 1, \"walk\" (SPRITE ANIM 1 stops it)");
+                if (c.Args.Count == 2 && c.Args[1] is StrExpr { Value: var tag } && tag.Length > 0 && !_images.Entries.Any(e => e.Anims.Any(a => a.Name == tag)))
+                    Error(c.Line, $"SPRITE ANIM: no picture loaded has the tag \"{tag}\""
+                        + (_images.Entries.SelectMany(e => e.Anims).Select(a => a.Name).Distinct().ToList() is { Count: > 0 } tags ? $" (they have {string.Join(", ", tags)})" : " (tags come from Aseprite files)"));
+                if (c.Args.Count == 1) c = c with { Args = [.. c.Args, new StrExpr(c.Line, "")] };
+                Args(c, (BType.Int, "d0"), (BType.Str, "a0"));
+                Emit("        bsr     rt_spr_anim");
+                break;
             case "SPRITE FRAME" or "SPRITE ALPHA" or "SPRITE PRIORITY":
                 Args(c, (BType.Int, "d0"), (BType.Int, "d1"));
                 Emit($"        bsr     rt_spr_{c.Name[7..].ToLowerInvariant()}");
@@ -2023,7 +2038,7 @@ public sealed class CodeGen
         ["POINT"] = BType.Int, ["HITBOX"] = BType.Int, ["HIT"] = BType.Int, ["HITCIRCLE"] = BType.Int,
         ["HITGROUP"] = BType.Int, ["HITBOXGROUP"] = BType.Int, ["HITCIRCLEGROUP"] = BType.Int, ["SCREEN WIDTH"] = BType.Int, ["SCREEN HEIGHT"] = BType.Int, ["TILE"] = BType.Int, ["TEXT WIDTH"] = BType.Int,
         ["EOF"] = BType.Int, ["LOC"] = BType.Int, ["PLAYING"] = BType.Int, ["ANYPLAYING"] = BType.Int, ["ERR$"] = BType.Str, ["ERL"] = BType.Int, ["SPRITE#X"] = BType.Float, ["SPRITE#Y"] = BType.Float,
-        ["SPRITE#WIDTH"] = BType.Int, ["SPRITE#HEIGHT"] = BType.Int, ["SPRITE#FRAME"] = BType.Int, ["SPRITE#VISIBLE"] = BType.Int,
+        ["SPRITE#WIDTH"] = BType.Int, ["SPRITE#HEIGHT"] = BType.Int, ["SPRITE#FRAME"] = BType.Int, ["SPRITE#VISIBLE"] = BType.Int, ["SPRITE#ANIM"] = BType.Int,
     };
 
     /// <summary>Built-ins that are used without brackets.</summary>
@@ -2692,6 +2707,11 @@ public sealed class CodeGen
                 Emit($"        moveq   #{(name == "HITGROUP" ? 0 : name == "HITBOXGROUP" ? 1 : 2)},d1");
                 Emit("        bsr     rt_hitgroup");
                 return BType.Int;
+            case "SPRITE#ANIM":
+                // 1 while the sprite plays a tag (SPRITE ANIM), 0 when it has played as often as it should or stopped
+                Args(c, (BType.Int, "d0"));
+                Emit(_anim ? "        bsr     rt_anim_playing" : "        moveq   #0,d0");
+                return BType.Int;
             case "SPRITE#X" or "SPRITE#Y" or "SPRITE#WIDTH" or "SPRITE#HEIGHT" or "SPRITE#FRAME" or "SPRITE#VISIBLE":
             {
                 Args(c, (BType.Int, "d0"));
@@ -3046,7 +3066,11 @@ public sealed class CodeGen
             sb.AppendLine($"nb_font_{i}:");
             sb.AppendLine($"        incbin  \"__nova68_font_{i}.bin\"");
         }
-        if (_images.Entries.Count == 0) return;
+        if (_images.Entries.Count == 0)
+        {
+            if (_anim) sb.AppendLine("        even\nnb_anims:\n        dc.l    0");     // (SPRITE ANIM with no pictures: none to play)
+            return;
+        }
         sb.AppendLine("        even");
         sb.AppendLine("nb_palette:");
         sb.AppendLine($"        dc.l    {_images.Palette.Length}");
@@ -3063,5 +3087,25 @@ public sealed class CodeGen
             sb.AppendLine(e.Hardware > 0 ? $"        dc.w    {e.W},{e.Hardware},{e.K},{e.Count}" : $"        dc.w    {e.W},{e.H},{e.Count},0");
             sb.AppendLine($"        incbin  \"__nova68_picture_{i}.bin\"");
         }
+        if (!_anim) return;
+        // SPRITE ANIM's tags: [picture.l][name.l][steps.l] each, 0 at the end; the steps [count.w][times.w], then [picture.w][frames.w]
+        sb.AppendLine("        even");
+        sb.AppendLine("nb_anims:");
+        for (var i = 0; i < _images.Entries.Count; i++)
+            for (var k = 0; k < _images.Entries[i].Anims.Count; k++)
+                sb.AppendLine($"        dc.l    nb_image_{i},nb_anim_{i}_{k}_name,nb_anim_{i}_{k}");
+        sb.AppendLine("        dc.l    0");
+        for (var i = 0; i < _images.Entries.Count; i++)
+            for (var k = 0; k < _images.Entries[i].Anims.Count; k++)
+            {
+                var a = _images.Entries[i].Anims[k];
+                sb.AppendLine($"nb_anim_{i}_{k}:");
+                sb.AppendLine($"        dc.w    {a.Steps.Length},{Math.Min(a.Times, 65535)}");
+                foreach (var chunk in a.Steps.Chunk(8))
+                    sb.AppendLine("        dc.w    " + string.Join(",", chunk.Select(s => $"{s.Picture},{Math.Min(s.Frames, 65535)}")));
+                sb.AppendLine($"nb_anim_{i}_{k}_name:");
+                sb.AppendLine("        dc.b    " + string.Join(",", System.Text.Encoding.UTF8.GetBytes(a.Name).Select(b => b.ToString()).Append("0")));
+                sb.AppendLine("        even");
+            }
     }
 }

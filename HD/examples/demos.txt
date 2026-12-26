@@ -12,6 +12,7 @@ Grand Slide=/examples/asm/grandslide/grandslide.n68
 Dark Corners=/examples/asm/darkcorners/darkcorners.n68
 Updraft=/examples/asm/updraft/updraft.n68
 Wick=/examples/asm/wick/wick.n68
+Bean Walks=/examples/basic/walk.n68
 Little Hours=/examples/asm/littlehours/littlehours.n68
 Spectrum 512=/examples/asm/spectrum/spectrum.n68
 Copper Chunky=/examples/asm/chunky/chunky.n68

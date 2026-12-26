@@ -150,11 +150,11 @@ public sealed class AsepriteFile
                                 mine.Add(new Cel(layer, x, y, opacity, w, h, Pixels(raw, depth), z));
                                 break;
                             }
-                            case 1:                         // the same as in another frame
+                            case 1:                         // the same as in another frame: its picture, place and opacity
                             {
                                 var from = U16(rest, 0);
                                 if (from < cels.Count && cels[from].Find(k => k.Layer == layer) is { } linked)
-                                    mine.Add(linked with { X = x, Y = y, Opacity = opacity, Z = z });
+                                    mine.Add(linked with { Z = z });
                                 break;
                             }
                         }
@@ -232,7 +232,7 @@ public sealed class AsepriteFile
             foreach (var cel in order)
             {
                 var layer = layers[cel.Layer];
-                var background = (layer.Flags & 2) != 0;
+                var background = (layer.Flags & 8) != 0;        // (a background layer: no colour see-through)
                 var opacity = cel.Opacity * layer.Opacity / 255;
                 for (var y = 0; y < cel.H; y++)
                 {

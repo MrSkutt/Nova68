@@ -88,22 +88,35 @@ Sprites are Nova 68's hardware sprites, numbered 0–255; a higher number is in 
 
 | Command | Does |
 |---|---|
-| `SPRITE LOAD no, "file.png" [, width, height, count]` | The picture, or a sheet cut into pictures of width × height; a name like `hero_W32_H48_B8.png` gives the size and count. An Aseprite file gives its frames, in order (its tags are not used yet) |
+| `SPRITE LOAD no, "file.png" [, width, height, count]` | The picture, or a sheet cut into pictures of width × height; a name like `hero_W32_H48_B8.png` gives the size and count. An Aseprite file gives its frames, in order, and its tags for `SPRITE ANIM` |
 | `IMAGE LOAD bank, "file.png" [, …]` | Loads into an image bank that many sprites can share |
 | `SPRITE IMAGE no, bank [, picture]` | Takes a picture from a bank |
 | `SPRITE no, x, y, bank` | The bank's first picture at x, y, and on |
 | `SPRITE POS no, x, y`, `SPRITE MOVE no, dx, dy` | Places or moves it, and turns it on. Decimals move it smoothly |
 | `SPRITE ON no`, `SPRITE OFF no` | Shows or hides it |
 | `SPRITE FRAME no, picture` | The picture from the sheet, from 0 |
+| `SPRITE ANIM no, "tag"` | Plays a tag of the sprite's Aseprite picture, as Aseprite plays it (see below). The tag it plays already plays on, so it can be given every frame. `SPRITE ANIM no` stops it, at the picture it shows |
 | `SPRITE ZOOM no, percent [, percentY]` | Size, 100 = normal; negative mirrors |
 | `SPRITE ROTATE no, degrees` | Turns it clockwise around its centre |
 | `SPRITE ALPHA no, value` | 0 invisible – 255 solid |
 | `SPRITE HANDLE no, x, y` | The point of the picture that `SPRITE POS` puts at x, y |
 | `SPRITE PRIORITY no, 0–3` | In front of or behind the layers: 3 (the default) is in front of everything, 1 in front of the text screen, 0 behind it |
 | `SPRITE#X(no)`, `SPRITE#Y`, `SPRITE#WIDTH`, `SPRITE#HEIGHT`, `SPRITE#FRAME`, `SPRITE#VISIBLE` | Its values |
+| `SPRITE#ANIM(no)` | 1 while it plays a tag, 0 when the tag has played as often as it should, or was stopped |
 | `HITBOX(a, b)` | 1 if the rectangles of two sprites that are on overlap, with their zoom (the fastest) |
 | `HITCIRCLE(a, b)` | 1 if their circles overlap: around the picture's middle, as wide as its shorter side (good for round things) |
 | `HIT(a, b)` | 1 if visible pixels of them overlap on the screen (the most exact). The video chip tests it as it draws them, so zoom, rotation and mirroring count |
 | `SPRITE GROUP no, "group"`, `SPRITE UNGROUP no, "group"` | Puts a sprite in a group, or takes it out (up to 32 groups) |
 | `SPRITE CLEARGROUP "group"` | Empties the group |
 | `HITGROUP(no, "group")`, `HITBOXGROUP`, `HITCIRCLEGROUP` | The first sprite in the group (by number) that sprite no touches, or 0. As 0 means none, give groups sprites from 1 |
+
+**Animations from Aseprite.** An Aseprite picture's tags are its animations: `SPRITE ANIM 1, "walk"` plays the frames the tag *walk* names, each as long as it was drawn to be shown (100 ms is six frames), in its direction: forward, reverse, or ping-pong (there and back, the ends once). A tag with a repeat count plays that many times and keeps its last frame; one without plays for ever. The sprites move on at each `WAIT VBL` (and `WAIT`, and after the program's end), by the frames that went by, so they keep their time in a slow loop too. `SPRITE FRAME`, `SPRITE IMAGE` and `SPRITE LOAD` stop the animation. A tag's name in quotation marks is checked when the program is compiled; a string in a variable is looked for among the tags of the sprite's picture as it runs (none such: it stops). `examples/basic/walk.bas` walks and jumps Bean, from `pictures/bean.aseprite`:
+
+```basic
+SPRITE LOAD 1, "pictures/bean.aseprite"
+DO
+  WAIT VBL
+  IF KEYSTATE("Right") THEN X = X + 2 : SPRITE ANIM 1, "walk" ELSE SPRITE ANIM 1, "idle"
+  SPRITE POS 1, X, 300
+LOOP
+```

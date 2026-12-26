@@ -14,6 +14,12 @@ RT_SPR_Y        equ     8               ; L
 RT_SPR_HX       equ     12              ; W  the handle
 RT_SPR_HY       equ     14              ; W
 RT_SPR_FRAME    equ     16              ; L  the picture shown
+RT_ANIM_SIZE    equ     12              ; per sprite in rt_anim (SPRITE ANIM; NB_ANIM: the program uses it)
+RT_ANIM_SEQ     equ     0               ; L  its steps (nb_anims), 0 = none playing
+RT_ANIM_LEFT    equ     4               ; L  the step's frames still to show
+RT_ANIM_STEP    equ     8               ; W  the step shown
+RT_ANIM_TIMES   equ     10              ; W  times it still plays, 0 = for ever
+RT_ANIM_MOST    equ     30              ; frames at most counted at once (a program long without WAIT VBL)
 RT_FILL_STACK   equ     16384           ; points waiting in FILL
 
         text
@@ -155,9 +161,18 @@ rt_waitvbl:
         bsr     rt_bob_findset          ; frames ago go before the program draws in it
         bsr     rt_bob_restore
         movem.l (sp)+,d3-d7/a3-a5
-.done:  rts
-.plain: rom     ROM_WAITVBL
+.done:
+        if      NB_ANIM
+        bra     rt_anim_tick
+        else
         rts
+        endif
+.plain: rom     ROM_WAITVBL
+        if      NB_ANIM
+        bra     rt_anim_tick
+        else
+        rts
+        endif
 
 ; Copies the screen at A1 to the one being drawn in, by the blitter.
 rt_blit_screen:
@@ -971,6 +986,9 @@ rt_spr_regs:
 ; SPRITE LOAD / IMAGE: D0 = the sprite, A0 = the image, D1 = the picture.
 rt_spr_image:
         move.l  d1,-(sp)
+        if      NB_ANIM
+        bsr     rt_anim_stop
+        endif
         bsr.s   rt_spr_regs
         move.l  (sp)+,d1
         move.l  a0,RT_SPR_IMG(a2)
@@ -981,6 +999,9 @@ rt_spr_image:
 ; SPRITE FRAME: D0 = the sprite, D1 = the picture (from 0)
 rt_spr_frame:
         move.l  d1,-(sp)
+        if      NB_ANIM
+        bsr     rt_anim_stop
+        endif
         bsr.s   rt_spr_regs
         move.l  (sp)+,d1
         move.l  RT_SPR_IMG(a2),d0
@@ -1454,6 +1475,146 @@ rt_bank_get:
         move.l  a0,d0
         beq     rt_err_nobank
         rts
+
+        if      NB_ANIM
+; SPRITE ANIM: D0 = the sprite, A0 = a tag's name (0 or empty: it stops, at the picture it shows). The tag is
+; looked for among those of the sprite's picture (an Aseprite file's, nb_anims); one it plays already plays on.
+rt_spr_anim:
+        movem.l d2-d4/a3-a5,-(sp)
+        move.l  a0,a3                   ; the name
+        bsr     rt_spr_regs             ; A1 = its registers, A2 = its place in rt_spr, D0 = the sprite
+        move.l  a1,a4
+        move.l  a2,a5
+        mulu.w  #RT_ANIM_SIZE,d0
+        lea     rt_anim,a0
+        add.l   d0,a0
+        move.l  a0,d4                   ; its animation
+        move.l  a3,a0
+        bsr     rt_bytes                ; D0 = the name's length, A2 = its bytes
+        tst.l   d0
+        beq     .stop
+        move.l  RT_SPR_IMG(a5),d1
+        beq     .stop
+        lea     nb_anims,a3
+.find:  move.l  (a3),d2
+        beq.s   .stop                   ; its picture has no such tag
+        cmp.l   d1,d2
+        bne.s   .next
+        move.l  4(a3),a0                ; the tag's name, ending in 0
+        move.l  a2,a1
+        move.l  d0,d3
+.cmp:   move.b  (a0)+,d2
+        cmp.b   (a1)+,d2
+        bne.s   .next
+        subq.l  #1,d3
+        bne.s   .cmp
+        tst.b   (a0)
+        beq.s   .found
+.next:  lea     12(a3),a3
+        bra.s   .find
+.found: move.l  8(a3),a0                ; its steps: [steps.w][times.w], then [picture.w][frames.w] each
+        move.l  d4,a3
+        cmp.l   RT_ANIM_SEQ(a3),a0
+        beq.s   .done                   ; playing it already: on as it is
+        move.l  a0,RT_ANIM_SEQ(a3)
+        clr.w   RT_ANIM_STEP(a3)
+        move.w  2(a0),RT_ANIM_TIMES(a3)
+        moveq   #0,d0
+        move.w  6(a0),d0                ; the first step's frames …
+        move.l  SYS+SYS_FRAME_COUNT,d1
+        sub.l   rt_anim_seen,d1         ; … and those the next WAIT VBL counts that were before it
+        cmp.l   #RT_ANIM_MOST,d1
+        bls.s   .few
+        moveq   #RT_ANIM_MOST,d1
+.few:   add.l   d1,d0
+        move.l  d0,RT_ANIM_LEFT(a3)
+        moveq   #0,d1
+        move.w  4(a0),d1                ; the first step's picture
+        move.l  RT_SPR_IMG(a5),a0
+        move.l  a4,a1
+        move.l  a5,a2
+        bsr     rt_spr_setframe
+.done:  movem.l (sp)+,d2-d4/a3-a5
+        rts
+.stop:  move.l  d4,a0
+        clr.l   RT_ANIM_SEQ(a0)
+        bra.s   .done
+
+; SPRITE#ANIM(D0) → D0 = 1 while the sprite plays a tag, 0 when it has played as often as it should or was stopped
+rt_anim_playing:
+        and.l   #255,d0
+        mulu.w  #RT_ANIM_SIZE,d0
+        lea     rt_anim,a0
+        tst.l   RT_ANIM_SEQ(a0,d0.l)
+        sne     d0
+        and.l   #1,d0
+        rts
+
+; D0 = the sprite: its animation stops (SPRITE FRAME, SPRITE IMAGE and SPRITE LOAD choose its picture). D0 and D1 kept.
+rt_anim_stop:
+        move.l  d0,-(sp)
+        and.l   #255,d0
+        mulu.w  #RT_ANIM_SIZE,d0
+        add.l   #rt_anim,d0
+        exg     d0,a0
+        clr.l   RT_ANIM_SEQ(a0)
+        exg     d0,a0
+        move.l  (sp)+,d0
+        rts
+
+; After each frame waited for (WAIT VBL, WAIT, the end): the sprites that play a tag move on by the frames that
+; went by since the last time, each step shown as long as Aseprite showed its frame
+rt_anim_tick:
+        movem.l d0-d5/a0-a4,-(sp)
+        move.l  SYS+SYS_FRAME_COUNT,d5
+        move.l  d5,d4
+        sub.l   rt_anim_seen,d4
+        move.l  d5,rt_anim_seen
+        tst.l   d4
+        ble     .out
+        cmp.l   #RT_ANIM_MOST,d4
+        bls.s   .some
+        moveq   #RT_ANIM_MOST,d4
+.some:  lea     rt_anim,a3
+        moveq   #0,d3                   ; the sprite
+.each:  move.l  RT_ANIM_SEQ(a3),d0
+        beq.s   .next
+        move.l  d0,a4                   ; its steps
+        sub.l   d4,RT_ANIM_LEFT(a3)
+        bgt.s   .next
+.step:  moveq   #0,d0
+        move.w  RT_ANIM_STEP(a3),d0
+        addq.w  #1,d0
+        cmp.w   (a4),d0
+        blo.s   .in
+        moveq   #0,d0                   ; past the last step: from the first again …
+        tst.w   RT_ANIM_TIMES(a3)
+        beq.s   .in
+        subq.w  #1,RT_ANIM_TIMES(a3)
+        bne.s   .in
+        clr.l   RT_ANIM_SEQ(a3)         ; … unless it has played as often as it should: its last picture stays
+        bra.s   .next
+.in:    move.w  d0,RT_ANIM_STEP(a3)
+        moveq   #0,d1
+        move.w  6(a4,d0.l*4),d1         ; the step's frames
+        add.l   d1,RT_ANIM_LEFT(a3)
+        ble.s   .step                   ; (more frames went by than it is shown)
+        move.l  d3,d0
+        bsr     rt_spr_regs             ; A1, A2
+        move.l  RT_SPR_IMG(a2),d0
+        beq.s   .next
+        move.l  d0,a0
+        moveq   #0,d1
+        move.w  RT_ANIM_STEP(a3),d1
+        move.w  4(a4,d1.l*4),d1         ; its picture
+        bsr     rt_spr_setframe
+.next:  lea     RT_ANIM_SIZE(a3),a3
+        addq.l  #1,d3
+        cmp.l   #256,d3
+        blo.s   .each
+.out:   movem.l (sp)+,d0-d5/a0-a4
+        rts
+        endif
 
 ; ── Bobs, PASTE IMAGE and GET IMAGE ─────────────────────────────
 ; Bobs are pictures the blitter draws into the screen at WAIT VBL; what was under them is
@@ -2383,6 +2544,10 @@ rt_banks:       ds.l    256
 rt_fonts:       ds.l    16              ; FONT LOAD's
 rt_font:        ds.l    1               ; FONT's: TEXT's (and PRINT's, if 8 × 8), 0 the ROM's
 rt_fillstack:   ds.l    RT_FILL_STACK
+        if      NB_ANIM
+rt_anim:        ds.b    256*RT_ANIM_SIZE
+rt_anim_seen:   ds.l    1               ; SYS_FRAME_COUNT when they last moved on
+        endif
 
         text
 

@@ -195,6 +195,7 @@ In Nova 68 Basic, in [HD/examples/basic](HD/examples/basic):
 | [graphics](HD/examples/basic/graphics.bas) | The drawing commands: a sky, a sunset, a house and a pond filled with FILL |
 | [sprites](HD/examples/basic/sprites.bas) | Sprites from PNG files: a rocket flying a figure of eight and catching bouncing stars |
 | [steer](HD/examples/basic/steer.bas) | Steering the rocket with KEYSTATE, a gamepad's JOYSTATE and JOYAXIS, and the mouse |
+| [walk](HD/examples/basic/walk.bas) | Bean walks and jumps: an Aseprite picture (`pictures/bean.aseprite`) and its tags idle, walk and jump, played by SPRITE ANIM |
 | [bounce](HD/examples/basic/bounce.bas) | Bouncing balls in 320 × 180 with DOUBLE BUFFER: everything redrawn each frame without flicker |
 | [tiles](HD/examples/basic/tiles.bas) | Two tile layers with parallax, a level of 32 × 32 tiles, and TILE() for collisions |
 | [level](HD/examples/basic/level.bas) | A level from AMOS Like Basic's map editor with MAP LOAD, and MAP OBJECTS turning marker tiles into stars |

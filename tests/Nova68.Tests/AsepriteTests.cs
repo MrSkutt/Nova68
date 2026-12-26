@@ -1,11 +1,14 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text;
+using Nova68.Assembler;
+using Nova68.Basic;
 using Nova68.Core;
 
 namespace Nova68.Tests;
 
 /// <summary>Aseprite pictures (<see cref="AsepriteFile"/>): frames, layers, palettes and tags, written here as the format says.</summary>
+[Collection(nameof(CpuCollection))]
 public class AsepriteTests
 {
     // ── A small writer, after ase-file-specs.md ──
@@ -121,6 +124,15 @@ public class AsepriteTests
         Assert.Equal(Red, second[0]);                                           // the linked cel
         Assert.Equal(0xFFFF8080u, second[3]);                                   // half white (128) over red
         Assert.Equal([new AsepriteFile.Tag("walk", 0, 1, AsepriteFile.Direction.PingPong, 0), new AsepriteFile.Tag("idle", 1, 1, AsepriteFile.Direction.Forward, 3)], ase.Tags);
+
+        var linked = new Writer(2, 1, 32)                                       // a linked cel is where the one it links to is
+            .Chunk(0x2004, Layer("L"))
+            .Chunk(0x2005, Cel(0, 1, 0, 1, 1, Rgba(Red), compressed: false))
+            .EndFrame(100)
+            .Chunk(0x2005, Linked(0, 0))
+            .EndFrame(100)
+            .Bytes();
+        Assert.Equal([0u, Red], AsepriteFile.Read(linked).Frames[1].Pixels);
     }
 
     [Fact]
@@ -143,6 +155,13 @@ public class AsepriteTests
             .EndFrame(100)
             .Bytes();
         Assert.Equal([0xFF0A141Eu, 0u], AsepriteFile.Read(old).Frames[0].Pixels);
+        var background = new Writer(2, 1, 8, transparent: 1)                     // a background layer: its see-through colour shows
+            .Chunk(0x0004, [.. W(1), 0, 2, 10, 20, 30, 40, 50, 60])
+            .Chunk(0x2004, Layer("Background", flags: 1 | 8))
+            .Chunk(0x2005, Cel(0, 0, 0, 2, 1, [0, 1], compressed: false))
+            .EndFrame(100)
+            .Bytes();
+        Assert.Equal([0xFF0A141Eu, 0xFF28323Cu], AsepriteFile.Read(background).Frames[0].Pixels);
         var grey = new Writer(1, 1, 16).Chunk(0x2004, Layer("G")).Chunk(0x2005, Cel(0, 0, 0, 1, 1, [0x40, 0xFF], compressed: false)).EndFrame(100).Bytes();
         Assert.Equal([0xFF404040u], AsepriteFile.Read(grey).Frames[0].Pixels);
 
@@ -166,6 +185,130 @@ public class AsepriteTests
             var images = new Nova68.Basic.ImageSet();
             var e = images.Entries[images.Add(Path.Combine(dir, "walk.aseprite"), 0, 0, 0, 1)];
             Assert.Equal((8, 8, 3), (e.W, e.H, e.Frames.Count));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    // ── SPRITE ANIM: a tag played ──
+
+    private static string Root()
+    {
+        var dir = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(dir, "Nova68.slnx"))) dir = Path.GetDirectoryName(dir)!;
+        return dir;
+    }
+
+    // Four frames of 4 × 4, red, green, blue and white, 100 ms each but the white's 200; four tags
+    private static byte[] Hero()
+    {
+        var w = new Writer(4, 4, 32).Chunk(0x2004, Layer("L"));
+        uint[] colours = [0xFFFF0000, 0xFF00FF00, 0xFF0000FF, 0xFFFFFFFF];
+        for (var f = 0; f < 4; f++)
+        {
+            w.Chunk(0x2005, Cel(0, 0, 0, 4, 4, Rgba(Enumerable.Repeat(colours[f], 16).ToArray()), compressed: true));
+            if (f == 0) w.Chunk(0x2018, Tags(("walk", 0, 2, 0, 0), ("jump", 2, 3, 0, 1), ("bounce", 1, 3, 2, 0), ("back", 0, 2, 1, 0)));
+            w.EndFrame(f == 3 ? 200 : 100);
+        }
+        return w.Bytes();
+    }
+
+    private static (bool Ok, string Errors, byte[] Program) Compile(string dir, string source)
+    {
+        var path = Path.Combine(dir, "test.bas");
+        File.WriteAllText(path, source);
+        var options = new AssemblerOptions();
+        options.IncludePaths.Add(Path.Combine(Root(), "sdk"));
+        var r = BasicCompiler.CompileFile(path, options);
+        return (r.Success, string.Join("\n", r.Errors), r.Success ? r.Assembly.Output : []);
+    }
+
+    [Fact]
+    public void SPRITE_ANIM_plays_a_tag_as_Aseprite_does_and_goes_on_after_the_program()
+    {
+        const uint Mailbox = 0x03F0_0000;
+        var dir = Directory.CreateTempSubdirectory("anim").FullName;
+        try
+        {
+            File.WriteAllBytes(Path.Combine(dir, "hero.aseprite"), Hero());
+            var (ok, errors, program) = Compile(dir, $"""
+                SPRITE LOAD 1, "hero.aseprite"
+                SPRITE POS 1, 10, 10
+                POKE {Mailbox}, 1 : SPRITE ANIM 1, "walk"
+                FOR T = 1 TO 60 : SPRITE ANIM 1, "walk" : WAIT VBL : NEXT
+                POKE {Mailbox}, 2 : SPRITE ANIM 1, "jump"
+                POKE {Mailbox} + 1, SPRITE#ANIM(1)
+                FOR T = 1 TO 60 : WAIT VBL : NEXT
+                POKE {Mailbox} + 2, SPRITE#ANIM(1) + 2 * SPRITE#FRAME(1)
+                POKE {Mailbox}, 3 : SPRITE ANIM 1, "bounce"
+                FOR T = 1 TO 80 : WAIT VBL : NEXT
+                POKE {Mailbox}, 4 : SPRITE ANIM 1, "back"
+                WAIT 1000
+                POKE {Mailbox}, 5 : SPRITE ANIM 1
+                FOR T = 1 TO 30 : WAIT VBL : NEXT
+                POKE {Mailbox}, 6 : SPRITE ANIM 1, "walk"
+                END
+                """);
+            Assert.True(ok, errors);
+            File.WriteAllBytes(Path.Combine(dir, "test.n68"), program);
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.BootPath = "test.n68";
+            m.Reset();
+            var seen = new Dictionary<int, List<uint>>();
+            const uint Image = Nova68.Core.Video.SpriteBase + Nova68.Core.Video.SpriteStride + Nova68.Core.Video.SImage;
+            for (var i = 0; i < 500; i++)
+            {
+                m.RunFrame();
+                var phase = m.Bus.Read8(Mailbox);
+                if (phase == 0) continue;
+                if (!seen.TryGetValue(phase, out var list)) seen[phase] = list = [];
+                list.Add(m.Video.Read(Image, 4));
+            }
+            var first = seen[1][0];                                         // walk starts at its first frame, 0
+            List<(int Frame, int Length)> Runs(int phase)
+            {
+                var runs = new List<(int, int)>();
+                foreach (var v in seen[phase].Select(a => (int)(a - first) / 16))
+                    if (runs.Count > 0 && runs[^1].Item1 == v) runs[^1] = (v, runs[^1].Item2 + 1);
+                    else runs.Add((v, 1));
+                return runs;
+            }
+            static int[] Frames(List<(int Frame, int Length)> runs) => [.. runs.Select(r => r.Frame)];
+
+            var walk = Runs(1);                                             // 0 1 2 0 1 2 …, six frames each (100 ms)
+            Assert.Equal([0, 1, 2, 0, 1, 2, 0, 1, 2, 0], Frames(walk));                 // (60 frames)
+            Assert.All(walk.Skip(1).SkipLast(1), r => Assert.Equal(6, r.Length));
+            var jump = Runs(2);                                             // 2 3, once: the 3 stays
+            Assert.Equal([2, 3], Frames(jump));
+            Assert.True(jump[1].Length > 40);
+            var bounce = Runs(3);                                           // there and back, the ends once; the white twelve frames
+            Assert.Equal([1, 2, 3, 2, 1, 2, 3, 2], Frames(bounce)[..8]);
+            Assert.All(bounce.Skip(1).SkipLast(1), r => Assert.Equal(r.Frame == 3 ? 12 : 6, r.Length));
+            var back = Runs(4);                                             // backwards, through WAIT too
+            Assert.Equal([2, 1, 0, 2, 1, 0], Frames(back)[..6]);
+            Assert.Single(Runs(5));                                         // stopped where it was
+            Assert.True(Runs(6).Count >= 5, "after END it plays on");
+            Assert.Equal(1, m.Bus.Read8(Mailbox + 1));                     // SPRITE#ANIM: jump playing …
+            Assert.Equal(6, m.Bus.Read8(Mailbox + 2));                     // … then played, at its last frame (3)
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void SPRITE_ANIM_names_the_tags_there_are_when_one_is_not()
+    {
+        var dir = Directory.CreateTempSubdirectory("anim").FullName;
+        try
+        {
+            File.WriteAllBytes(Path.Combine(dir, "hero.aseprite"), Hero());
+            var (ok, errors, _) = Compile(dir, "SPRITE LOAD 1, \"hero.aseprite\"\nSPRITE ANIM 1, \"run\"\n");
+            Assert.False(ok);
+            Assert.Contains("no picture loaded has the tag \"run\" (they have walk, jump, bounce, back)", errors);
+            var (plain, plainErrors, withoutAnim) = Compile(dir, "SPRITE LOAD 1, \"hero.aseprite\"\nSPRITE FRAME 1, 2\n");
+            Assert.True(plain, plainErrors);
+            var (none, noneErrors, _) = Compile(dir, "SPRITE ANIM 1, A$\nSPRITE ANIM 1\n");   // no pictures: nothing to play, but it builds
+            Assert.True(none, noneErrors);
         }
         finally { Directory.Delete(dir, true); }
     }

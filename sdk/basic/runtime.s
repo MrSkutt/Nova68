@@ -52,6 +52,9 @@ rt_end: sub.l   a0,a0                   ; (what LPRINT sent: printed)
         bne     rt_app_end
         bsr     rt_show
 .wait:  rom     ROM_WAITVBL
+        if      NB_ANIM
+        bsr     rt_anim_tick            ; (the sprites that play a tag play on)
+        endif
         bra.s   .wait
 
 ; A0 = the message (zero-terminated). Shows it with the line and ends the program.
@@ -1899,6 +1902,9 @@ rt_wait:
         move.l  d0,-(sp)
         bra.s   .t
 .l:     rom     ROM_WAITVBL
+        if      NB_ANIM
+        bsr     rt_anim_tick
+        endif
 .t:     subq.l  #1,(sp)
         bpl.s   .l
         addq.l  #4,sp
