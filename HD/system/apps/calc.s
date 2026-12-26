@@ -21,10 +21,10 @@
 ; the formulas' cells moved with them (a cell taken away: #REF; a range shrinks). Sort Ascending and
 ; Sort Descending sort the rows chosen (one chosen: from it to the last with something in it) by the
 ; cursor's column: numbers before texts (letters' case aside, å ä ö after z), empty cells last.
-; Number Format (Cmd+1) gives the cells chosen the next of the formats: General, 0.00, 1 234,
-; 1 234.00, 12.5 % and 1 234.00 kr (kept in an .n68c as "F B3 2"). A column is made wider or narrower by dragging the
-; line at its head's right, or with Cmd+] and Cmd+[. A range chosen tells its count, sum and average
-; at the foot.
+; A column is made wider or narrower by dragging the line at its head's right, or with Cmd+] and
+; Cmd+[. A range chosen tells its count, sum and average at the foot. Number Format (Cmd+1) gives the
+; cells chosen the next of the formats: General, 0.00, 1 234, 1 234.00, 12.5 % and 1 234.00 kr (kept
+; in an .n68c as "F B3 2").
 ;
 ; Cmd+S saves (an .n68c keeps the formulas and the widths; any other name, such as a .csv, is saved
 ; as CSV: the values as they are shown), Shift+Cmd+S saves as, Cmd+O opens an .n68c or a CSV (its
@@ -5532,6 +5532,7 @@ txt_m_inscols:  dc.b    "Insert Columns",0
 txt_m_sortup:   dc.b    "Sort Ascending",0
 txt_m_sortdown: dc.b    "Sort Descending",0
 txt_m_format:   dc.b    "Number Format",9,"Cmd+1",0
+        even
 fmt_names:      dc.l    txt_f0,txt_f1,txt_f2,txt_f3,txt_f4,txt_f5
 txt_f0:         dc.b    "Number format: General",0
 txt_f1:         dc.b    "Number format: 0.00",0
