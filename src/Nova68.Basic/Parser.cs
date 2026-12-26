@@ -29,7 +29,7 @@ public sealed class Parser
         "OR", "XOR", "NOT", "MOD", "DIV", "CLS", "LOCATE", "INK", "PAPER", "WAIT", "VBL", "TRACK", "POKE", "DOKE",
         "LOKE", "PALETTE", "BACKDROP", "RANDOMIZE", "ASM", "AT",
         "PLOT", "LINE", "BOX", "BAR", "CIRCLE", "CIRCLEF", "ELLIPSE", "FILL", "CLSG", "INKG", "TEXT", "SPRITE", "IMAGE",
-        "SCREEN", "DOUBLE", "TILE", "SCROLL", "MAP", "BOB", "PASTE", "GET", "PLAY", "SAM",
+        "SCREEN", "DOUBLE", "TILE", "SCROLL", "MAP", "BOB", "PASTE", "GET", "PLAY", "SAM", "SAY",
         "OPEN", "CLOSE", "RESUME", "YM", "MSGBOX", "FORM", "POPUP", "FONT",
     ];
 
@@ -581,6 +581,10 @@ public sealed class Parser
                 list.Add(new CommandStmt(line, "SAM " + sub, AtEnd ? [] : Arguments(null)));
                 break;
             }
+            case "SAY":
+                _p++;
+                list.Add(new CommandStmt(line, "SAY", AtEnd || At("ELSE") ? [] : Arguments(null)));
+                break;
             case "SCROLL":
                 _p++;
                 list.Add(new CommandStmt(line, "SCROLL", Arguments(null)));

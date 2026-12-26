@@ -428,6 +428,10 @@ public sealed class CodeGen
                 case CommandStmt { Name: "PLAY", Args: [StrExpr effect] } c:
                     _soundOf[c] = _sounds.AddEffect(effect.Value);
                     break;
+                case CommandStmt { Name: "SAY" } c:
+                    if (c.Args is [StrExpr said]) _soundOf[c] = _sounds.AddSpeech(said.Value);
+                    else _errors.Add(new BasicError(c.Line, "SAY needs its words in quotation marks (they are made into speech when the program is compiled): SAY \"Hello\""));
+                    break;
                 case CommandStmt { Name: "SAM PLAY" or "SAM LOOP" or "SAM STOP" } c:
                     try
                     {
@@ -1241,7 +1245,7 @@ public sealed class CodeGen
                 else Args(c, (BType.Int, "d0"));
                 Emit("        bsr     rt_mwait");
                 break;
-            case "PLAY" or "SAM PLAY" or "SAM LOOP":
+            case "PLAY" or "SAM PLAY" or "SAM LOOP" or "SAY":
                 if (!_soundOf.TryGetValue(c, out var sound)) break;   // its error is already reported
                 Emit($"        lea     nb_sound_{sound},a0");
                 Emit($"        moveq   #{(c.Name == "SAM LOOP" ? 1 : 0)},d0");
