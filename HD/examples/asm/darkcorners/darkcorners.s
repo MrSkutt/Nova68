@@ -57,7 +57,8 @@
 ; the torch off and on, E (or A) opens a door or shuts it, hides you in a locker or a bunk beside you and lets you
 ; out. Q (or X, the left trigger, the middle mouse button) throws a bottle the way the torch points. R (or the left
 ; shoulder button) turns the radio off and on, once you have found it: it hisses, and now and then a voice from
-; outside comes through, which the listener hears as well as you. Tab (or Y)
+; outside comes through, which the listener hears as well as you. A creature that has lost your way, at a shut door with you
+; near behind it, stays there and scratches at it. Tab (or Y)
 ; reads the logs you have found again. M (or B) takes up the map of what you have seen of the floor, and all goes on
 ; while you look: your torch is on the paper then, and not on what is there. Space starts, Esc goes back to the
 ; title.
@@ -65,7 +66,7 @@
 ; ← → ← → ↑ ↑ ↓ on the title opens the operator's menu, as an arcade machine's: the creatures' speed, the shots that
 ; kill one, the bullets, your lives, the battery, the torch's reach, the darkness, whether the creatures stand still
 ; in the light, how near they sense you, the listener's ears, the heartbeat, the hum, invincible, a sound test; kept
-; in darkcorners.cfg beside the game.
+; in darkcorners.cfg beside the game. The fastest way out is kept in darkcorners.hi, and shown on the title.
 ;
 ; Build:  python3 tools/assets/examples/asm/darkcorners/make_assets.py   (the graphics and tables, already made)
 ;         rmac -p -m68040 -i../../../../sdk -o darkcorners.n68 darkcorners.s
@@ -130,6 +131,8 @@ WAKE_T          equ     150             ; frames what slept in it takes to wake
 SEEK_T          equ     240             ; frames the creatures look for you where you hid
 POWER_NOISE     equ     30              ; how far the listener hears the power come on
 SAW_CELLS       equ     4               ; a creature this near saw where you hid
+SCRATCH_CELLS   equ     4               ; one at a shut door scratches at it when you are this near behind it
+RECORD_MAGIC    equ     $44435231       ; "DCR1": darkcorners.hi, the fastest way out
 
 FT_SOLID        equ     FT_TANK         ; a cell from here on: no one walks there (furniture, then the walls)
 LOCKER          equ     WALL+3
@@ -270,6 +273,7 @@ start:  lea     VID,a5
         move.w  #VID_CTRL_BITMAP,VID_CTRL(a5)
         clr.l   VID_BACKDROP(a5)
         bsr     load_options
+        bsr     load_record
         bsr     set_palette
         move.l  #screen2,back                   ; drawn into while screen1 is shown
         bsr     clear_sprites
@@ -335,6 +339,7 @@ play:   move.w  #ST_PLAY,state
         tst.w   got_out
         beq.s   .loop
         move.w  #ST_OUT,state                   ; out: the end
+        bsr     keep_record
         bra.s   ended
 .dead:  move.w  #ST_DEAD,state
 ended:  clr.w   hurt_t
@@ -371,6 +376,7 @@ new_game:
         clr.w   put_told
         clr.w   fuse
         clr.w   lights
+        clr.w   scratch_told
         clr.w   has_radio                       ; (no radio yet)
         clr.w   radio_next
         bsr     radio_quiet
@@ -4122,13 +4128,19 @@ creatures:
         move.l  py,d3
         move.w  #CR_SPEED,d6
         bsr     pace
-        bra.s   .towards
+        bra     .towards
 .down:  move.w  #CR_SPEED,d6                    ; hunting: down the way to you
         bsr     pace
         bsr     downhill
         bra.s   .towards
 .wander:
-        subq.w  #1,CR_T(a2)                     ; wandering: a new way now and then
+        tst.w   CR_KIND(a2)                     ; one that has lost your way, at a shut door with you behind it:
+        bne.s   .roam                           ; it stays there and scratches
+        cmp.w   #ST_PLAY,state
+        bne.s   .roam
+        bsr     scratch
+        bne     .touch
+.roam:  subq.w  #1,CR_T(a2)                     ; wandering: a new way now and then
         bgt.s   .same
         bsr     random
         move.w  d0,CR_DIR(a2)
@@ -4236,6 +4248,62 @@ creatures:
 
 ; A2 = a creature that has moved, D7 = its number: its steps heard, from the side it is on, fainter and duller the
 ; farther off (200 pixels: not at all): a creature's legs pattering, the listener's feet slow and heavy
+; A2 = a creature that does not know the way to you: beside a shut door, and you near behind it (and not hidden),
+; it stays and scratches at the door, heard now and then from its side → NE; else EQ
+scratch:
+        movem.l d1-d3/a0,-(sp)
+        moveq   #0,d0
+        bsr     its_cell                        ; D1: its cell
+        lea     grid,a0
+        cmp.b   #WALL+2,-1(a0,d1.w)             ; a door beside it, shut
+        beq.s   .door
+        cmp.b   #WALL+2,1(a0,d1.w)
+        beq.s   .door
+        cmp.b   #WALL+2,-MAP_W(a0,d1.w)
+        beq.s   .door
+        cmp.b   #WALL+2,MAP_W(a0,d1.w)
+        bne     .done
+.door:  tst.w   hidden
+        bne     .done
+        move.w  d1,d2                           ; you near
+        and.w   #MAP_W-1,d2
+        sub.w   pcx,d2
+        bpl.s   .across
+        neg.w   d2
+.across:     move.w  d1,d3
+        lsr.w   #MAP_SH,d3
+        sub.w   pcy,d3
+        bpl.s   .down
+        neg.w   d3
+.down:     add.w   d3,d2
+        cmp.w   #SCRATCH_CELLS,d2
+        bhi     .done
+        moveq   #1,d0
+        move.l  a2,d2                           ; its claws now and then, each its own time
+        lsr.l   #5,d2
+        mulu.w  #13,d2
+        add.l   frame,d2
+        and.w   #31,d2
+        bne.s   .done
+        move.l  d0,-(sp)
+        moveq   #23,d0
+        bsr     sfx
+        move.l  CR_X(a2),d0                     ; from its side
+        sub.l   px,d0
+        asr.l   #8,d0
+        bsr     pan_of
+        move.l  d0,AUD+(29*AUD_VOICE)+AUD_PAN
+        tst.w   scratch_told
+        bne.s   .told
+        move.w  #1,scratch_told
+        lea     txt_scratch(pc),a0
+        move.l  a0,msg
+        move.w  #180,msg_t
+.told:  move.l  (sp)+,d0
+.done:  movem.l (sp)+,d1-d3/a0
+        tst.w   d0
+        rts
+
 its_step:
         movem.l d0-d4/a0,-(sp)
         cmp.w   #ST_PLAY,state
@@ -5426,6 +5494,14 @@ title_text:
         move.l  #144,d2
         moveq   #C_GREY,d3
         bsr     centred
+        lea     line_buf,a1                     ; the fastest way out yet
+        bsr     best_text
+        beq.s   .nobest
+        lea     line_buf,a0
+        move.l  #66,d2
+        moveq   #C_YELLOW,d3
+        bsr     centred
+.nobest:
         bsr     canvas
 .drawn: move.l  #16,d0
         move.l  #158,d1
@@ -5459,27 +5535,23 @@ end_text:
         lea     txt_time(pc),a0
         bsr     copy
         move.l  play_t,d0
-        divu.w  #60,d0                          ; seconds
-        and.l   #$FFFF,d0
-        divu.w  #60,d0
-        move.l  d0,d1
-        and.l   #$FFFF,d0                       ; minutes …
-        bsr     number
-        move.b  #':',(a1)+
-        swap    d1                              ; … seconds
-        and.l   #$FFFF,d1
-        move.l  d1,d0
-        divu.w  #10,d0
-        add.b   #'0',d0
-        move.b  d0,(a1)+
-        swap    d0
-        add.b   #'0',d0
-        move.b  d0,(a1)+
-        clr.b   (a1)
+        bsr     time_text
         lea     line_buf,a0
         move.l  #50,d2
         moveq   #C_WHITE,d3
         bsr     centred
+        lea     txt_record(pc),a0               ; the fastest yet, or the fastest there is
+        moveq   #C_YELLOW,d3
+        tst.w   record_new
+        bne.s   .rec
+        lea     line_buf,a1
+        bsr     best_text
+        beq.s   .norec
+        lea     line_buf,a0
+        moveq   #C_GREY,d3
+.rec:   move.l  #74,d2
+        bsr     centred
+.norec:
         lea     line_buf,a1                     ; the logs; with all of them you know what you go out to
         bsr     logs_count
         lea     txt_logs(pc),a0
@@ -5518,6 +5590,82 @@ end_text:
         moveq   #C_WHITE,d3
         bsr     centred
 .done:  movem.l (sp)+,d0-d3/a0-a1
+        rts
+
+; D0 = frames: as minutes and seconds (3:07) at A1, which moves on, a 0 after
+time_text:
+        movem.l d0-d1,-(sp)
+        divu.l  #60,d0                          ; seconds
+        divu.w  #60,d0
+        move.l  d0,d1
+        and.l   #$FFFF,d0                       ; minutes …
+        bsr     number
+        move.b  #':',(a1)+
+        swap    d1                              ; … seconds
+        and.l   #$FFFF,d1
+        move.l  d1,d0
+        divu.w  #10,d0
+        add.b   #'0',d0
+        move.b  d0,(a1)+
+        swap    d0
+        add.b   #'0',d0
+        move.b  d0,(a1)+
+        clr.b   (a1)
+        movem.l (sp)+,d0-d1
+        rts
+
+; "Best 3:07" at A1 → NE; EQ if there is none yet
+best_text:
+        movem.l d0/a0,-(sp)
+        move.l  record+4,d0
+        beq.s   .none
+        lea     txt_best(pc),a0
+        bsr     copy
+        bsr     time_text
+        moveq   #1,d0
+.none:  movem.l (sp)+,d0/a0
+        rts
+
+; The fastest way out, from darkcorners.hi (none if it is not there)
+load_record:
+        movem.l d0-d1/a0-a1,-(sp)
+        lea     rec_name(pc),a0
+        lea     record,a1
+        moveq   #8,d1
+        rom     ROM_LOAD
+        cmp.l   #8,d0
+        bne.s   .none
+        cmp.l   #RECORD_MAGIC,record
+        beq.s   .done
+.none:  clr.l   record+4
+.done:  movem.l (sp)+,d0-d1/a0-a1
+        rts
+
+; Out: this time kept if it is the fastest (record_new 1), but not when nothing could hurt you (the operator's)
+keep_record:
+        movem.l d0-d2/a0,-(sp)
+        clr.w   record_new
+        tst.b   opts+OPT_GOD
+        bne.s   .done
+        move.l  play_t,d0
+        tst.l   record+4
+        beq.s   .new
+        cmp.l   record+4,d0
+        bhs.s   .done
+.new:   move.l  d0,record+4
+        move.l  #RECORD_MAGIC,record
+        move.w  #1,record_new
+        lea     rec_name(pc),a0
+        moveq   #MODE_WRITE,d1
+        rom     ROM_OPEN
+        tst.l   d0
+        bmi.s   .done
+        move.l  d0,d1
+        lea     record,a0
+        moveq   #8,d2
+        rom     ROM_WRITE
+        rom     ROM_CLOSE
+.done:  movem.l (sp)+,d0-d2/a0
         rts
 
 ; A0 = words: copied to A1, which moves on (without the 0)
@@ -6385,7 +6533,8 @@ RADIO_LINES     equ     7
 
 ; D0 = which: 0 a footstep, 1 a heartbeat, 2 the torch's click, 3 a thing taken, 4 hurt, 5 a creature seen near,
 ; 6 locked, 7 out, 8 a door opening, 9 a door shut, 10 a shot, 11 empty, 12 a creature hit, 13 a creature dead,
-; 14 the listener's growl, 15 a bottle thrown, 16 a bottle smashed, 17 its ring, 18 a bunk's blankets, 19 a tank's liquid, 20 a knock, 21 the power, 22 it dips
+; 14 the listener's growl, 15 a bottle thrown, 16 a bottle smashed, 17 its ring, 18 a bunk's blankets, 19 a tank's liquid, 20 a knock, 21 the power, 22 it dips,
+; 23 claws at a door
 sfx:    movem.l d0-d1/a0-a2,-(sp)
         mulu.w  #SFX_SIZE,d0
         lea     sfx_table(pc),a2
@@ -6509,6 +6658,9 @@ sfx_table:
         dc.w    31,WAVE_SAW
         dc.l    43<<16,$0800,16<<16,900<<16
         dc.w    40,0                            ; … dipping
+        dc.w    29,WAVE_NOISE
+        dc.l    100<<16,-$40000,30<<16,70<<16
+        dc.w    4,0                             ; claws at a door
 
 ; ════════════════════════════════════════════════════════════════════════
 ; The bunker, a map a floor: change them and build (the letters are in the header). A < must have a > at the same
@@ -6660,6 +6812,10 @@ txt_service:    dc.b    "OPERATOR SETTINGS",0
 txt_svc_keys:   dc.b    "Up/Down - Left/Right - Space - Esc",0
 txt_done:       dc.b    "DONE",0
 cfg_name:       dc.b    "darkcorners.cfg",0
+rec_name:       dc.b    "darkcorners.hi",0
+txt_best:       dc.b    "Best ",0
+txt_record:     dc.b    "The fastest yet",0
+txt_scratch:    dc.b    "Something scratches at the door.",0
 
 ; the logs: each its heading and its lines (at most ten, of some 45 letters), an empty one last
 log1:           dc.b    "NOTICE TO ALL STAFF",0
@@ -7002,6 +7158,9 @@ bottle_dx:      ds.l    1                       ; … and its way a frame
 bottle_dy:      ds.l    1
 gush_x:         ds.l    1                       ; where a tank runs out (1/256 pixels)
 gush_y:         ds.l    1
+scratch_told:   ds.w    1                       ; 1: you have heard one scratch at a door
+record:         ds.l    2                       ; darkcorners.hi: RECORD_MAGIC, the fastest way out (frames, 0 none)
+record_new:     ds.w    1                       ; 1: this time was the fastest
 has_radio:      ds.w    1                       ; 1: the radio found …
 radio_on:       ds.w    1                       ; … 1: on
 radio_t:        ds.w    1                       ; frames until the next voice

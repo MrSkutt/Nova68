@@ -1116,4 +1116,52 @@ public class DarkCornersTests
         Assert.Equal(6, g.S(RadioNext));
         Assert.Equal("Valley Camp. Food and doctors. Follow the river.", Words((uint)g.L(Msg)));
     }
+
+    [Fact]
+    public void A_creature_at_a_shut_door_with_you_behind_it_stays_and_scratches()
+    {
+        using var g = new Game();
+        g.Start();
+        g.SetS(TorchOn, 0);                                         // (in the dark, so that only the door holds it)
+        g.Put(32, 22, 0);                                           // in your cell, its door shut …
+        var c = Creatures;                                          // … and a creature outside it
+        g.SetL(c + 0, ((PadX + 29) * Cell + Cell / 2) * 256);
+        g.SetL(c + 4, ((PadY + 22) * Cell + Cell / 2) * 256);
+        g.Frames(90);
+        Assert.Equal(1, g.S(At("scratch_told")));
+        var x = g.L(c + 0) / 256 - (PadX + 29) * Cell - Cell / 2;
+        var y = g.L(c + 4) / 256 - (PadY + 22) * Cell - Cell / 2;
+        Assert.InRange(Math.Abs(x) + Math.Abs(y), 0, 6);           // it stays at the door
+        g.Put(36, 12, 0);                                           // far off: it scratches no more, and goes
+        g.Frames(240);
+        x = g.L(c + 0) / 256 - (PadX + 29) * Cell - Cell / 2;
+        y = g.L(c + 4) / 256 - (PadY + 22) * Cell - Cell / 2;
+        Assert.True(Math.Abs(x) + Math.Abs(y) > 8);
+    }
+
+    [Fact]
+    public void The_fastest_way_out_is_kept_beside_the_game_and_shown()
+    {
+        using var g = new Game();
+        g.Start();
+        uint Record = At("record"), RecordNew = At("record_new");
+        Assert.Equal(0, g.L(Record + 4));
+        g.Stairs(37, 2);                                            // down to level 3, the card in your hand
+        g.SetS(HasKey, 1);
+        g.Put(4, 22, 0);
+        g.Frames(3);
+        g.Put(3, 22, 0);                                            // out
+        g.Frames(10);
+        Assert.Equal(Out, g.S(State));
+        Assert.Equal(1, g.S(RecordNew));
+        var time = g.L(Record + 4);
+        Assert.InRange(time, 30, 400);
+        var file = File.ReadAllBytes(Path.Combine(g.Dir, "darkcorners.hi"));
+        Assert.Equal("DCR1"u8.ToArray(), file[..4]);
+        Assert.Equal(time, BinaryPrimitives.ReadInt32BigEndian(file.AsSpan(4)));
+        g.SetL(Record + 4, 0);
+        g.M.Reset();                                                // started again: read from the file
+        g.Frames(60);
+        Assert.Equal(time, g.L(Record + 4));
+    }
 }

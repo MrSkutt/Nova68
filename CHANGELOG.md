@@ -12,6 +12,8 @@
 ### Dark Corners
 
 - A radio, near the cell you wake in: it hisses, and now and then a voice from outside comes through, its words under the picture. The listener hears it too; R (or the left shoulder button) turns it off.
+- A creature that has lost your way, at a shut door with you near behind it, stays there and scratches at it, heard from its side.
+- The fastest way out is kept (`darkcorners.hi`, not when the operator has made you invincible), and shown on the title and at the end.
 
 ## 0.15.0 (preview)
 
