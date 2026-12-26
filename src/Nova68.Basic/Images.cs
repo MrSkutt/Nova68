@@ -244,10 +244,12 @@ public sealed class ImageSet
                 pic = new Picture(pw, img.Height, all);
                 if (w <= 0) (w, h, count) = (img.Width, img.Height, img.Frames.Length);
             }
-            else if (Nova68.Core.AsepriteFile.IsAseprite(bytes))
+            else if (Nova68.Core.AsepriteFile.IsAseprite(bytes) || Nova68.Core.AsepriteFile.IsSheet(bytes))
             {
-                // An Aseprite picture: its frames side by side, and their size unless the program gives one
-                var ase = aseprite = Nova68.Core.AsepriteFile.Read(bytes);
+                // An Aseprite picture, or a sprite sheet with its JSON (Aseprite's export, TexturePacker's): its frames side
+                // by side, and their size unless the program gives one
+                var ase = aseprite = Nova68.Core.AsepriteFile.IsAseprite(bytes) ? Nova68.Core.AsepriteFile.Read(bytes)
+                    : Nova68.Core.AsepriteFile.ReadSheet(path, b => Png.Decode(b) is var p ? (p.Width, p.Height, p.Pixels) : default);
                 var pw = ase.Width * ase.Frames.Count;
                 var all = new uint[pw * ase.Height];
                 for (var f = 0; f < ase.Frames.Count; f++)

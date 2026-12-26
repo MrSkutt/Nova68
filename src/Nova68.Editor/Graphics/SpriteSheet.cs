@@ -181,10 +181,12 @@ public sealed partial class SpriteSheet
         }
         Nova68.Basic.Picture pic;
         string? source = null;
-        if (Nova68.Core.AsepriteFile.IsAseprite(bytes))
+        if (Nova68.Core.AsepriteFile.IsAseprite(bytes) || Nova68.Core.AsepriteFile.IsSheet(bytes))
         {
-            // An Aseprite picture, as a new one (Save keeps it beside it): its frames, or one frame cut as a sheet is
-            var ase = Nova68.Core.AsepriteFile.Read(bytes);
+            // An Aseprite picture, or a sprite sheet's JSON (Aseprite's export, TexturePacker's), as a new one (Save keeps
+            // it beside it): its frames, or one frame cut as a sheet is
+            var ase = Nova68.Core.AsepriteFile.IsAseprite(bytes) ? Nova68.Core.AsepriteFile.Read(bytes)
+                : Nova68.Core.AsepriteFile.ReadSheet(path, b => Nova68.Basic.Png.Decode(b) is var p ? (p.Width, p.Height, p.Pixels) : default);
             var tags = ase.Tags.Count == 0 ? null : $"its tags ({string.Join(", ", ase.Tags.Select(t => t.Name))}) and the frames' times";
             if (ase.Frames.Count > 1 && w <= 0)
             {

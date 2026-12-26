@@ -189,6 +189,59 @@ public class AsepriteTests
         finally { Directory.Delete(dir, true); }
     }
 
+    [Fact]
+    public void A_sprite_sheet_with_its_JSON_is_read_as_its_frames_and_tags()
+    {
+        var dir = Directory.CreateTempSubdirectory("sheet").FullName;
+        try
+        {
+            // A sheet of 3 frames of 8 × 8 side by side, red, green, blue; the third trimmed to 4 × 4, kept at 2, 3 of its 8 × 8
+            uint Px(int x, int y) => x < 8 ? 0xFFFF0000 : x < 16 ? 0xFF00FF00 : x < 20 && y < 4 ? 0xFF0000FF : 0;
+            File.WriteAllBytes(Path.Combine(dir, "hero.png"), BasicTests.MakePng(24, 8, Enumerable.Range(0, 24 * 8).Select(i => Px(i % 24, i / 24)).ToArray()));
+            File.WriteAllText(Path.Combine(dir, "hero.json"), """
+                { "frames": {
+                   "hero 0.aseprite": { "frame": { "x": 0, "y": 0, "w": 8, "h": 8 }, "rotated": false, "trimmed": false,
+                     "spriteSourceSize": { "x": 0, "y": 0, "w": 8, "h": 8 }, "sourceSize": { "w": 8, "h": 8 }, "duration": 100 },
+                   "hero 1.aseprite": { "frame": { "x": 8, "y": 0, "w": 8, "h": 8 }, "rotated": false, "trimmed": false,
+                     "spriteSourceSize": { "x": 0, "y": 0, "w": 8, "h": 8 }, "sourceSize": { "w": 8, "h": 8 }, "duration": 100 },
+                   "hero 2.aseprite": { "frame": { "x": 16, "y": 0, "w": 4, "h": 4 }, "rotated": false, "trimmed": true,
+                     "spriteSourceSize": { "x": 2, "y": 3, "w": 4, "h": 4 }, "sourceSize": { "w": 8, "h": 8 }, "duration": 250 }
+                  },
+                  "meta": { "app": "https://www.aseprite.org/", "image": "hero.png", "format": "RGBA8888", "size": { "w": 24, "h": 8 },
+                    "frameTags": [ { "name": "walk", "from": 0, "to": 1, "direction": "pingpong" }, { "name": "hit", "from": 2, "to": 2, "direction": "forward" } ] } }
+                """);
+            Assert.True(Nova68.Core.AsepriteFile.IsSheet(File.ReadAllBytes(Path.Combine(dir, "hero.json"))));
+            Assert.False(Nova68.Core.AsepriteFile.IsSheet("{ \"name\": \"settings\" }"u8));
+            var images = new Nova68.Basic.ImageSet();
+            var e = images.Entries[images.Add(Path.Combine(dir, "hero.json"), 0, 0, 0, 1)];
+            Assert.Equal((8, 8, 3), (e.W, e.H, e.Frames.Count));
+            Assert.Equal(0xFFFF0000, e.Frames[0][0]);
+            Assert.Equal(0xFF00FF00, e.Frames[1][63]);
+            Assert.Equal(0u, e.Frames[2][0]);                                                  // (trimmed: nothing there)
+            Assert.Equal(0xFF0000FF, e.Frames[2][3 * 8 + 2]);                                 // put back where it was
+            Assert.Equal(0u, e.Frames[2][3 * 8 + 6]);
+            Assert.Equal(["walk", "hit"], e.Anims.Select(a => a.Name));
+            Assert.Equal([(0, 6), (1, 6)], e.Anims[0].Steps);                                  // (there and back: the ends once)
+            Assert.Equal([(2, 15)], e.Anims[1].Steps);
+
+            // As an array, as TexturePacker writes it; frames turned in the sheet are refused
+            File.WriteAllText(Path.Combine(dir, "array.json"), """
+                { "frames": [ { "filename": "a", "frame": { "x": 8, "y": 0, "w": 8, "h": 8 } }, { "filename": "b", "frame": { "x": 0, "y": 0, "w": 8, "h": 8 } } ],
+                  "meta": { "image": "hero.png" } }
+                """);
+            var a = images.Entries[images.Add(Path.Combine(dir, "array.json"), 0, 0, 0, 1)];
+            Assert.Equal((8, 8, 2, 0xFF00FF00, 0xFFFF0000), (a.W, a.H, a.Frames.Count, a.Frames[0][0], a.Frames[1][0]));
+            File.WriteAllText(Path.Combine(dir, "turned.json"), """{ "frames": [ { "frame": { "x": 0, "y": 0, "w": 8, "h": 8 }, "rotated": true } ], "meta": { "image": "hero.png" } }""");
+            var error = Assert.Throws<Nova68.Basic.BasicError>(() => images.Add(Path.Combine(dir, "turned.json"), 0, 0, 0, 1));
+            Assert.Contains("without rotation", error.Message);
+
+            // And in Basic, with its tags for SPRITE ANIM
+            var (ok, errors, _) = Compile(dir, "SPRITE LOAD 1, \"hero.json\"\nSPRITE ANIM 1, \"walk\"\n");
+            Assert.True(ok, errors);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     // ── SPRITE ANIM: a tag played ──
 
     private static string Root()

@@ -43,6 +43,89 @@ public sealed class AsepriteFile
     /// <summary>Whether these are the first bytes of an Aseprite file.</summary>
     public static bool IsAseprite(ReadOnlySpan<byte> file) => file.Length >= 128 && BinaryPrimitives.ReadUInt16LittleEndian(file[4..]) == Magic;
 
+    /// <summary>Whether a file is a sprite sheet's JSON (Aseprite's Export Sprite Sheet, or TexturePacker's): "frames" and
+    /// "meta" with the picture's "image".</summary>
+    public static bool IsSheet(ReadOnlySpan<byte> file)
+    {
+        var start = 0;
+        while (start < file.Length && file[start] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n' or 0xEF or 0xBB or 0xBF) start++;
+        if (start >= file.Length || file[start] != '{') return false;
+        var text = Encoding.UTF8.GetString(file[..Math.Min(file.Length, 1 << 20)]);
+        return text.Contains("\"frames\"") && text.Contains("\"meta\"") && text.Contains("\"image\"");
+    }
+
+    /// <summary>
+    /// A sprite sheet exported with its JSON (Aseprite's File → Export Sprite Sheet, as a hash or an array; TexturePacker's
+    /// too): the frames cut from the picture the JSON names, each put back where it was trimmed from, how long each is
+    /// shown, and the tags (meta.frameTags). All frames are as large as the largest; frames turned in the sheet are not read.
+    /// </summary>
+    /// <param name="decode">The picture beside it decoded: its width, height and pixels ($AARRGGBB).</param>
+    /// <exception cref="InvalidDataException">Not such a sheet, or one that cannot be read.</exception>
+    public static AsepriteFile ReadSheet(string jsonPath, Func<byte[], (int Width, int Height, uint[] Pixels)> decode)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(jsonPath));
+            var root = doc.RootElement;
+            if (!root.TryGetProperty("frames", out var framesJson) || !root.TryGetProperty("meta", out var meta)
+                || !meta.TryGetProperty("image", out var imageJson) || imageJson.GetString() is not { Length: > 0 } image)
+                throw new InvalidDataException("not a sprite sheet's JSON (it has no frames, or no meta.image)");
+            var picturePath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(jsonPath))!, image);
+            var (pw, ph, pixels) = decode(File.ReadAllBytes(picturePath));
+            var list = framesJson.ValueKind == System.Text.Json.JsonValueKind.Array
+                ? framesJson.EnumerateArray().ToList()
+                : framesJson.EnumerateObject().Select(p => p.Value).ToList();
+            if (list.Count == 0) throw new InvalidDataException("a sprite sheet with no frames");
+            static int Int(System.Text.Json.JsonElement e, string name) =>
+                e.TryGetProperty(name, out var v) ? (v.ValueKind == System.Text.Json.JsonValueKind.String ? int.Parse(v.GetString()!) : (int)Math.Round(v.GetDouble())) : 0;
+            var cut = list.Select(f =>
+            {
+                if (f.TryGetProperty("rotated", out var r) && r.ValueKind == System.Text.Json.JsonValueKind.True)
+                    throw new InvalidDataException("it has frames turned in the sheet: export it without rotation");
+                var rect = f.GetProperty("frame");
+                var (x, y, w, h) = (Int(rect, "x"), Int(rect, "y"), Int(rect, "w"), Int(rect, "h"));
+                var (ox, oy) = f.TryGetProperty("spriteSourceSize", out var at) ? (Int(at, "x"), Int(at, "y")) : (0, 0);
+                var (sw, sh) = f.TryGetProperty("sourceSize", out var size) ? (Int(size, "w"), Int(size, "h")) : (w, h);
+                return (x, y, w, h, ox, oy, sw, sh, Duration: f.TryGetProperty("duration", out var d) ? Int(f, "duration") : 100);
+            }).ToList();
+            int width = cut.Max(c => Math.Max(c.sw, c.ox + c.w)), height = cut.Max(c => Math.Max(c.sh, c.oy + c.h));
+            if (width is <= 0 or > 4096 || height is <= 0 or > 4096) throw new InvalidDataException($"frames of {width} × {height}");
+            var ase = new AsepriteFile { Width = width, Height = height, Depth = 32, Transparent = -1 };
+            foreach (var c in cut)
+            {
+                var frame = new uint[width * height];
+                for (var y = 0; y < c.h; y++)
+                    for (var x = 0; x < c.w; x++)
+                    {
+                        int sx = c.x + x, sy = c.y + y, dx = c.ox + x, dy = c.oy + y;
+                        if (sx < 0 || sy < 0 || sx >= pw || sy >= ph || dx < 0 || dy < 0 || dx >= width || dy >= height) continue;
+                        frame[dy * width + dx] = pixels[sy * pw + sx];
+                    }
+                ase._frames.Add(new Frame(frame, Math.Max(1, c.Duration)));
+            }
+            if (meta.TryGetProperty("frameTags", out var tags) && tags.ValueKind == System.Text.Json.JsonValueKind.Array)
+                foreach (var t in tags.EnumerateArray())
+                {
+                    var direction = (t.TryGetProperty("direction", out var dir) ? dir.GetString() : null) switch
+                    {
+                        "reverse" => Direction.Reverse,
+                        "pingpong" => Direction.PingPong,
+                        "pingpong_reverse" => Direction.PingPongReverse,
+                        _ => Direction.Forward,
+                    };
+                    var name = t.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
+                    int from = Int(t, "from"), to = Int(t, "to");
+                    if (name.Length > 0 && from >= 0 && from < ase._frames.Count && to >= from)
+                        ase._tags.Add(new Tag(name, from, Math.Min(to, ase._frames.Count - 1), direction, Int(t, "repeat")));
+                }
+            return ase;
+        }
+        catch (Exception e) when (e is System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException or FormatException or OverflowException)
+        {
+            throw new InvalidDataException($"a sprite sheet's JSON that cannot be read ({e.Message})");
+        }
+    }
+
     private sealed record Layer(int Flags, int Type, int Level, int Opacity)
     {
         public bool Shown { get; set; }
