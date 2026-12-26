@@ -9,6 +9,11 @@
 - HOST_SAY gives the same to assembler: a speech block in, a sound out, ready for a voice of the sound chip.
 - `HD/examples/basic/speech.bas` speaks in five voices and says what you type.
 
+### Wick
+
+- A frozen fourth floor, before the tower, in a cold light of its own: four rooms (the Frozen Hall, the Ice Cellar, the Frost Gallery and the Crypt) and nine braziers. On the ice Wick slides, and stops but slowly; only what stands on it gives him a hold. A crate pushed on the ice goes on by itself till something stops it, and a gust from a window drives him before it, unless he holds against it or stands in the lee of something.
+- A floor can have its own light at night (`FL_LIGHT` in `floor_list`).
+
 ### Dark Corners
 
 - A radio, near the cell you wake in: it hisses, and now and then a voice from outside comes through, its words under the picture. The listener hears it too; R (or the left shoulder button) turns it off.

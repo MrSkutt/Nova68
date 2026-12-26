@@ -28,7 +28,8 @@
 ; On the third, among books and under the roof, bats are drawn to the strongest light there is: his, till a brazier burns.
 ; A bell sends them home, and the shades with them; loose planks bear him but a moment.
 ;
-; On the fourth the floors are ice: he slides on it, and stops but slowly.
+; On the fourth the floors are ice, and its light is cold: he slides on it and stops but slowly, a crate pushed on it
+; goes on till something stops it, and a gust from a window drives him before it.
 ;
 ; And over it all is the top of the tower, under the open sky, with a storm and a beacon.
 ;
@@ -161,6 +162,12 @@ JUMP            equ     1830
 GRAVITY         equ     80
 ICE_GRIP        equ     5                       ; on ice his speed comes and goes by 1/32 of what is wanted a frame …
 ICE_SNAP        equ     40                      ; … till it is this near
+ICE_WIND        equ     450                     ; a gust on the ice drives him on, so fast at most
+SLIDES          equ     4                       ; crates sliding on the ice at once
+SL_BOX          equ     0                       ; L  its box (0: none)
+SL_X            equ     4                       ; L  how fast, 24.8 along x …
+SL_Y            equ     8                       ; L  … and along y
+SL_SIZE         equ     12
 DOOR_AT         equ     224                     ; the doorways' middles
 DOOR_ROOM       equ     10
 
@@ -244,6 +251,7 @@ start:  lea     VID,a6
         move.l  #TABLE+HALF,d0
         bsr     clear_table
         bsr     make_light
+        move.l  #room_light,night_light
         bsr     load_options                    ; (and the night's palettes)
         bsr     make_levels
         lea     palettes_awake,a0
@@ -259,6 +267,8 @@ start:  lea     VID,a6
 ; --- The title: a room with the name in it --------------------------------------
 
 title:  bsr     new_state
+        moveq   #0,d0
+        bsr     night_of
         lea     song,a0
         bsr     play_song
         move.l  #1,burning                      ; (the title's own brazier)
@@ -266,6 +276,18 @@ title:  bsr     new_state
         clr.w   room
         bsr     enter_room
         bra     loop
+
+; D0 = the light at night (a room_light, 0 the keep's own): the night's palettes made of it if it is another
+night_of:
+        tst.l   d0
+        bne.s   .own
+        move.l  #room_light,d0
+.own:   cmp.l   night_light,d0
+        beq.s   .same
+        move.l  d0,night_light
+        move.w  #-1,dark_now
+        bsr     use_options
+.same:  rts
 
 new_game:
         moveq   #0,d0
@@ -280,6 +302,8 @@ start_floor:
         lea     floor_list,a0
         move.l  (a0,d0.w*4),a0
         move.l  a0,floor_at
+        move.l  FL_LIGHT(a0),d0                 ; its own light at night
+        bsr     night_of
         moveq   #0,d0
         move.w  FL_X(a0),d0
         lsl.l   #8,d0
@@ -387,6 +411,7 @@ loop:   rom     ROM_WAITVBL
 .out:   bsr     dangers
 .both:  bsr     tide
         bsr     floats
+        bsr     slides
         bsr     planks
         bsr     bell
         bsr     lifts
@@ -609,7 +634,14 @@ walk:   move.w  joy_x,d0
         beq.s   .grip
         tst.l   on_box
         bne.s   .grip
-        lea     vel_x,a0
+        tst.w   blown                           ; (a gust drives him from the window: he can but hold against it)
+        beq.s   .calm
+        cmp.w   #1,wind_kind
+        bne.s   .gusty
+        add.l   #ICE_WIND,d0
+        bra.s   .calm
+.gusty: add.l   #ICE_WIND,d1
+.calm:  lea     vel_x,a0
         bsr     slide
         exg     d0,d1
         lea     vel_y,a0
@@ -751,6 +783,12 @@ go:     move.l  wick_x,d5
         move.l  B_OBJ(a0),a1
         bsr     push
         bne.s   .back
+        tst.w   ice_on                          ; on the ice it goes on by itself
+        beq.s   .held
+        tst.w   B_Z0(a2)
+        bne.s   .held
+        bsr     set_slide
+.held:
         move.l  d5,d0
         move.l  move_x,d1
         asr.l   #1,d1
@@ -769,6 +807,110 @@ go:     move.l  wick_x,d5
         rts
 .backy: move.l  d6,wick_y
 .done:  rts
+
+; Crate box A2 pushed on the ice by move_x, move_y: it slides on that way, as fast as he went
+set_slide:
+        movem.l d0/a3,-(sp)
+        lea     sliding,a3
+        moveq   #SLIDES-1,d0
+.find:  cmp.l   SL_BOX(a3),a2                   ; (one already sliding)
+        beq.s   .got
+        lea     SL_SIZE(a3),a3
+        dbf     d0,.find
+        lea     sliding,a3
+        moveq   #SLIDES-1,d0
+.free:  tst.l   SL_BOX(a3)
+        beq.s   .new
+        lea     SL_SIZE(a3),a3
+        dbf     d0,.free
+        bra.s   .done
+.new:   move.l  a2,SL_BOX(a3)
+        clr.l   SL_X(a3)
+        clr.l   SL_Y(a3)
+.got:   move.l  move_x,d0
+        beq.s   .y
+        move.l  d0,SL_X(a3)
+.y:     move.l  move_y,d0
+        beq.s   .done
+        move.l  d0,SL_Y(a3)
+.done:  movem.l (sp)+,d0/a3
+        rts
+
+; The crates that slide on the ice, each frame: on till something stops them, a wall, a box or Wick
+slides: tst.w   ice_on
+        beq     .done
+        movem.l d0-d7/a0-a4,-(sp)
+        lea     sliding,a4
+        moveq   #SLIDES-1,d6
+.one:   move.l  SL_BOX(a4),d0
+        beq.s   .next
+        move.l  d0,a2
+        move.l  B_OBJ(a2),a1
+        move.l  SL_X(a4),d0
+        beq.s   .y
+        moveq   #0,d1
+        bsr     .move
+        beq.s   .y
+        clr.l   SL_X(a4)
+.y:     move.l  SL_Y(a4),d1
+        beq.s   .stops
+        moveq   #0,d0
+        bsr     .move
+        beq.s   .stops
+        clr.l   SL_Y(a4)
+.stops: move.l  SL_X(a4),d0
+        or.l    SL_Y(a4),d0
+        bne.s   .next
+        clr.l   SL_BOX(a4)                      ; (it stands)
+        moveq   #SFX_LAND,d0
+        bsr     sfx
+.next:  lea     SL_SIZE(a4),a4
+        dbf     d6,.one
+        movem.l (sp)+,d0-d7/a0-a4
+.done:  rts
+.move:  movem.l d0-d1,-(sp)                     ; D0, D1 → Z clear if it is stopped
+        bsr     push
+        bne.s   .stopped
+        bsr     .wick
+        beq.s   .moved
+        movem.l (sp),d0-d1                      ; (not through him: back)
+        neg.l   d0
+        neg.l   d1
+        bsr     push
+.stopped:
+        movem.l (sp)+,d0-d1
+        moveq   #1,d7
+        rts
+.moved: movem.l (sp)+,d0-d1
+        moveq   #0,d7
+        rts
+.wick:  move.w  wick_x+1,d0                     ; does box A2 meet Wick? → Z clear if so
+        move.w  d0,d1
+        sub.w   #HALF_W,d0
+        add.w   #HALF_W,d1
+        cmp.w   B_X1(a2),d0
+        bge.s   .apart
+        cmp.w   B_X0(a2),d1
+        ble.s   .apart
+        move.w  wick_y+1,d0
+        move.w  d0,d1
+        sub.w   #HALF_W,d0
+        add.w   #HALF_W,d1
+        cmp.w   B_Y1(a2),d0
+        bge.s   .apart
+        cmp.w   B_Y0(a2),d1
+        ble.s   .apart
+        move.w  wick_z+1,d0
+        move.w  d0,d1
+        add.w   #TALL,d1
+        cmp.w   B_Z1(a2),d0
+        bge.s   .apart
+        cmp.w   B_Z0(a2),d1
+        ble.s   .apart
+        moveq   #1,d0
+        rts
+.apart: moveq   #0,d0
+        rts
 
 ; Crate A1, its box A2, moved D0, D1 → Z set if it was
 push:   move.l  O_X(a1),d2
@@ -2429,6 +2571,10 @@ enter_room:
         seq     d1
         and.w   #1,d1
         move.w  d1,ice_on
+        lea     sliding,a0                       ; (nothing slides yet)
+        moveq   #SLIDES*SL_SIZE/4-1,d1
+.nosl:  clr.l   (a0)+
+        dbf     d1,.nosl
         clr.w   drips_n
         clr.w   shades_n
         clr.w   wind_kind
@@ -7890,7 +8036,7 @@ use_options:
         lsl.w   #3,d0                           ; how much of its light each of the four darker levels has, %
         lea     darkness,a0
         add.w   d0,a0
-        lea     room_light,a1
+        move.l  night_light,a1
         lea     light_now,a2
         moveq   #7,d7
 .level: moveq   #100,d2
@@ -8450,18 +8596,24 @@ FL_Y            equ     14
 FL_FACING       equ     16
 FL_GATE         equ     18
 FL_Z            equ     20                      ; W  (and how high he starts)
+FL_LIGHT        equ     22                      ; L  its own light at night, or 0 for room_light
 floor_list: dc.l    floor_1,floor_2,floor_3,floor_ice,floor_4
             dc.l    0
 floor_1:    dc.l    txt_floor1,rooms_1
             dc.w    5, 1,256,330,1, 1, 0
+            dc.l    0
 floor_2:    dc.l    txt_floor2,rooms_2
             dc.w    6, 1,32,224,0, 1, 32
+            dc.l    0
 floor_3:    dc.l    txt_floor3,rooms_3
             dc.w    6, 1,60,224,0, 1, 0
+            dc.l    0
 floor_ice:  dc.l    txt_floor_ice,rooms_ice
-            dc.w    4, 1,256,330,1, 1, 0
+            dc.w    9, 1,256,330,1, 1, 0
+            dc.l    room_light_cold
 floor_4:    dc.l    txt_floor4,rooms_4          ; (the top: no gate, and the end)
             dc.w    1, 1,192,288,0, 0, 0
+            dc.l    0
 rooms_1:    dc.l    room_hall,room_store,room_chapel,room_well
 
 rooms_2:    dc.l    room_kitchen,room_pantry,room_bath,room_cistern
@@ -8554,22 +8706,40 @@ room_loft:  dc.l    txt_loft
 
 ; The fourth floor is frozen: its floors are ice, where he slides and stops but slowly, and only on what stands on it
 ; (a slab, a crate) has he a hold. Icicles drip.
-rooms_ice:  dc.l    room_frost,room_cellar
+rooms_ice:  dc.l    room_frost,room_cellar,room_gallery,room_crypt
 
 room_frost: dc.l    txt_frost
-            dc.b    EAST|WEST,1|ICE
-            dc.b    UP,2,0,0
+            dc.b    EAST|NORTH|WEST,1|ICE
+            dc.b    UP,2,3,0
             dc.b    PILLAR,4,3,0, PILLAR,10,3,0, PILLAR,4,10,0, PILLAR,10,10,0
-            dc.b    SLAB,7,13,0, BRAZIER,7,13,2, BRAZIER,13,1,0, CUBE,14,14,0, CUBE,0,14,0
+            dc.b    SLAB,5,13,0, SLAB,7,13,0, BRAZIER,7,13,1, BRAZIER,13,1,0, CUBE,14,14,0, CUBE,0,14,0
             dc.b    DRIP,7,7,0, DRIP,12,12,0, GATE_W,0,6,0
             dc.b    255
             even
 room_cellar: dc.l   txt_cellar
-            dc.b    WEST,4|ICE
-            dc.b    1,0,0,0
-            dc.b    CRATE,6,4,0, CRATE,9,10,0, BARREL,13,13,0, CUBE,0,0,0, CUBE,1,0,0
-            dc.b    BRAZIER,13,2,0, SLAB,2,12,0, SLAB,2,14,0, BRAZIER,2,14,2
-            dc.b    DRAUGHT_Y,8,0,0, DRIP,10,6,0, SHADE,12,9,0
+            dc.b    WEST|NORTH,4|ICE
+            dc.b    1,0,4,0
+            dc.b    CRATE,3,4,0, CRATE,9,10,0, BARREL,13,13,0, CUBE,0,0,0, CUBE,1,0,0
+            dc.b    BRAZIER,13,2,0, SLAB,2,12,0, SLAB,2,14,0, BRAZIER,2,14,1
+            dc.b    DRAUGHT_Y,11,0,0, DRIP,10,6,0, SHADE,12,9,0
+            dc.b    255
+            even
+; A window in the west wall: its gusts drive him over the ice, but a crate is a lee
+room_gallery: dc.l  txt_gallery
+            dc.b    EAST|SOUTH,6|ICE
+            dc.b    0,4,0,1
+            dc.b    PILLAR,3,2,0, PILLAR,11,2,0, PILLAR,11,11,0
+            dc.b    BRAZIER,13,13,0, BRAZIER,2,12,0, BRAZIER,12,1,0, CRATE,5,8,0, CUBE,0,14,0, CUBE,0,15,0
+            dc.b    DRAUGHT_X,0,8,0, SHADE,8,11,0, DRIP,8,4,0
+            dc.b    255
+            even
+; Tombs, and a brazier up on a high stone: a crate pushed on the ice goes till it stops at the stone, and is a step up
+room_crypt: dc.l    txt_crypt
+            dc.b    WEST|SOUTH,3|ICE
+            dc.b    3,0,0,2
+            dc.b    CARVED,12,1,0, CARVED,12,1,2, BRAZIER,12,1,4, CRATE,12,8,0
+            dc.b    SLAB,3,2,0, SLAB,3,10,0, SLAB,8,11,0, BRAZIER,2,13,0, CUBE,14,14,0, CUBE,15,14,0, CUBE,14,14,1
+            dc.b    SHADE,9,8,0, SHADE,4,6,0, DRIP,7,6,0
             dc.b    255
             even
 
@@ -8655,6 +8825,8 @@ txt_floor4: dc.b    "The Tower",0
 txt_floor_ice: dc.b "The Fourth Floor",0
 txt_frost:  dc.b    "The Frozen Hall",0
 txt_cellar: dc.b    "The Ice Cellar",0
+txt_gallery: dc.b   "The Frost Gallery",0
+txt_crypt:  dc.b    "The Crypt",0
 txt_top:    dc.b    "The Top of the Tower",0
 txt_beacon: dc.b    "The beacon is cold",0
 txt_nobody: dc.b    "Nobody answers",0
@@ -8854,6 +9026,7 @@ twice_half: dc.w    $0000,$0000,$0101,$0101,$0202,$0202,$0303,$0303,$0404,$0404,
 ; The light's colours, red, green, blue of 256: the room's eight levels (the night's, then the fires'), and yours
 room_light: dc.w    30,34,54, 40,45,72, 54,58,88, 84,74,84, 132,96,68, 184,128,70, 234,164,82, 280,200,100
 room_light_awake: dc.w 74,56,48, 98,76,60, 126,98,74, 152,118,86, 184,138,90, 218,162,94, 252,186,100, 290,210,108
+room_light_cold: dc.w 24,36,64, 32,48,84, 44,62,104, 66,84,116, 108,112,116, 164,140,112, 222,172,112, 276,206,120
 room_light_dawn: dc.w 132,112,132, 164,138,150, 200,166,166, 224,186,172, 238,196,164, 252,200,148, 266,206,132, 290,212,116
 your_light: dc.w    272,212,130
 flicker:    dc.w    256,256, 244,250, 262,240, 250,262, 236,254, 258,246, 246,234, 266,258
@@ -8910,6 +9083,8 @@ speed_z:    ds.l    1
 vel_x:      ds.l    1                           ; how fast he goes, along x and y (on ice not at once what he would)
 vel_y:      ds.l    1
 ice_on:     ds.w    1                           ; 1: the room's floor is ice
+sliding:    ds.b    SLIDES*SL_SIZE              ; the crates sliding on it
+night_light: ds.l   1                           ; the floor's light at night (room_light, or its own)
 move_x:     ds.l    1
 move_y:     ds.l    1
 burning:    ds.l    1                           ; the keep's braziers that burn, a bit each

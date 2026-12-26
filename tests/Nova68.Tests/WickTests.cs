@@ -215,10 +215,10 @@ public class WickTests
         var still = w.Place("wick_x"); w.Frames(10);
         Assert.Equal(still, w.Place("wick_x"));                 // (but stops in the end)
 
-        w.Put(224, 416, 32); w.Frames(4);                       // on the slab he has a hold
+        w.Put(180, 448, 32); w.Frames(4);                       // on the slab he has a hold
         Assert.Equal(1, w.Word("on_ground"));
         w.Hold(0, true); w.Frames(4);
-        Assert.InRange(w.Place("wick_x") - 224, 8, 10);
+        Assert.InRange(w.Place("wick_x") - 180, 8, 10);
         w.Release(); w.Frames(1);
         var on = w.Place("wick_x"); w.Frames(10);
         Assert.Equal(on, w.Place("wick_x"));
@@ -227,6 +227,64 @@ public class WickTests
         Assert.Equal((Cellar, 1), (w.Word("room"), w.Word("ice_on")));
         w.SetWord("go_to", 1);                                  // (on the floor below there is none)
         w.SetByte("opts", 0);
+    }
+
+    [Fact]
+    public void Every_brazier_of_the_fourth_floor_can_be_reached()
+    {
+        using var w = new Keep(play: false);
+        w.SetByte("opts", 3);
+        w.Press(0x2C); w.Frames(100);
+        (int Room, int X, int Y, int Z)[] beside = [(1, 215, 448, 32), (1, 448, 110, 0), (2, 448, 140, 0), (2, 96, 436, 32), (3, 448, 400, 0), (3, 96, 370, 0), (3, 430, 110, 0), (4, 96, 402, 0)];
+        var lit = 0;
+        foreach (var (room, x, y, z) in beside)
+        {
+            if (w.Word("room") != room) w.In(room, x, y);
+            w.Put(x, y, z); w.SetWord("flame", 256); w.Frames(12);
+            Assert.True(w.Burning >= ++lit, $"room {room} at {x}, {y}: {w.Burning} lit");
+        }
+        w.Crate(384, 96); w.Put(412, 124, 56); w.Frames(4);     // and the high one, from the crate at its stone
+        w.Jump(412, 60); w.Frames(20);
+        Assert.Equal((9, 1), (w.Burning, w.Word("awake")));     // all nine: the floor awakes
+    }
+
+    [Fact]
+    public void On_the_ice_a_pushed_crate_slides_till_the_stone_stops_it_and_is_a_step_up_to_the_brazier()
+    {
+        const int Crypt = 4;
+        using var w = new Keep(play: false);
+        w.SetByte("opts", 3);
+        w.Press(0x2C); w.Frames(100);
+        w.In(Crypt, 412, 345);
+        Assert.Equal((Crypt, 1), (w.Word("room"), w.Word("ice_on")));
+        Assert.Equal((384, 256), w.CrateAt());
+        w.Hold(3, true);                                        // a push north …
+        for (var i = 0; i < 90 && w.CrateAt().Y > 246; i++) w.Frames(1);
+        w.Release();
+        w.Frames(150);                                          // … and it goes on by itself, to the stone
+        Assert.Equal((384, 96), w.CrateAt());
+        Assert.True(w.Place("wick_y") > 200);                   // (he did not go with it)
+
+        w.Put(412, 124, 56); w.Frames(4);                       // up on it, and up on the stone
+        w.Jump(412, 60); w.Frames(80);
+        Assert.Equal(128, w.Place("wick_z"));
+        Assert.Equal(1, w.Burning);
+    }
+
+    [Fact]
+    public void On_the_ice_a_gust_from_the_window_drives_him_before_it()
+    {
+        const int Gallery = 3;
+        using var w = new Keep(play: false);
+        w.SetByte("opts", 3);
+        w.Press(0x2C); w.Frames(100);
+        w.In(Gallery, 120, 288);                                // in the draught's way, nothing between him and the window
+        Assert.Equal((Gallery, 1), (w.Word("room"), w.Word("wind_kind")));
+        for (var i = 0; i < 900 && w.Word("blown") == 0; i++) { w.SetWord("flame", 256); w.Put(120, 288, 0); w.Frames(1); }
+        Assert.NotEqual(0, w.Word("blown"));
+        for (var i = 0; i < 40; i++) { w.SetWord("flame", 256); w.Frames(1); }
+        Assert.InRange(w.Place("wick_x") - 120, 8, 200);
+        Assert.InRange(Math.Abs(w.Place("wick_y") - 288), 0, 1);
     }
 
     [Fact]
@@ -419,6 +477,14 @@ public class WickTests
             _m.Bus.Write16(box + 6, (ushort)(x + 56)); _m.Bus.Write16(box + 8, (ushort)(y + 56));
             var crate = _m.Bus.Read32(box + 12);
             _m.Bus.Write32(crate + 4, (uint)x << 8); _m.Bus.Write32(crate + 8, (uint)y << 8); _m.Bus.Write16(crate + 20, 1);
+        }
+
+        /// <summary>Where the room's first crate is: its box's corner.</summary>
+        public (int X, int Y) CrateAt()
+        {
+            var box = At("boxes");
+            while (_m.Bus.Read16(box + 16) != 1) box += 20;
+            return (_m.Bus.Read16(box), _m.Bus.Read16(box + 2));
         }
 
         public int Least(int frames) { var least = 256; for (; frames > 0; frames--) { Frames(1); least = Math.Min(least, Word("flame")); } return least; }
