@@ -144,4 +144,31 @@ public class CardsTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void Every_change_to_the_cards_is_undone_and_redone_typing_in_a_field_one_step()
+    {
+        const int KeyZ = 0x1D;
+        var dir = Drive();
+        var path = Path.Combine(dir, "u.cards");
+        const string Head = "Name,Address,Postcode,City,Phone,Email,Notes\n";
+        try
+        {
+            using var s = new Session(dir);
+            s.Card("Anna", "Ekvägen");
+            s.Card("Bo");
+            s.SaveAs("u");
+            Assert.Equal(Head + "Anna,Ekvägen,,,,,\nBo,,,,,,\n", File.ReadAllText(path));
+            string Saved() { s.Key(KeyS, Cmd); s.Frames(10); return File.ReadAllText(path); }
+            s.Key(KeyZ, Cmd);                                                   // "Bo" typed: one step
+            Assert.Equal(Head + "Anna,Ekvägen,,,,,\n,,,,,,\n", Saved());
+            s.Key(KeyZ, Cmd);                                                   // the new card
+            Assert.Equal(Head + "Anna,Ekvägen,,,,,\n", Saved());
+            s.Key(KeyZ, Shift, Cmd); s.Key(KeyZ, Shift, Cmd);                   // both again
+            Assert.Equal(Head + "Anna,Ekvägen,,,,,\nBo,,,,,,\n", Saved());
+            s.Key(KeyZ, Cmd); s.Key(KeyZ, Cmd); s.Key(KeyZ, Cmd);               // and back past "Ekvägen"
+            Assert.Equal(Head + "Anna,,,,,,\n", Saved());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

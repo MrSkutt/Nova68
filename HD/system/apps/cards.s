@@ -8,7 +8,7 @@
 ; field. Up and Down choose a card in the list. New (Cmd+N) adds a card, Delete (Cmd+Backspace)
 ; takes the one chosen away, pressed again at Sure?. The menu Cards sorts them by the field in use
 ; (or the first), renames it (or a double-click on its name), adds a field and removes one (chosen
-; again to be sure).
+; again to be sure). Cmd+Z undoes a change, Shift+Cmd+Z redoes it (typing on in one field is one step).
 ;
 ; Cmd+S saves, Shift+Cmd+S saves as, Cmd+O opens: a file of cards is a CSV, its first line the fields'
 ; names (a .cards, or any .csv: its first 8 columns). Cmd+P prints the cards found as a list, the
@@ -30,6 +30,7 @@ MAX_CARDS       equ     1000
 NAME_LEN        equ     32                      ; a field's name, its 0 too
 FILE_MAX        equ     ((MAX_CARDS+1)*NF*((2*FLEN)+4))  ; (a field in quotes, each quote two)
 LINE_MAX        equ     1200
+UNDO_MAX        equ     $200000                 ; the steps undone and redone: the cards as they were
 TOP_H           equ     32                      ; the search field and the buttons
 LIST_W          equ     180
 ROW_H           equ     16
@@ -105,7 +106,7 @@ S_SAVE          equ     2
         dc.l    event
         dc.w    W,H
         dc.l    title
-        dc.l    (MAX_CARDS*CARD)+FILE_MAX       ; memory after its BSS
+        dc.l    (MAX_CARDS*CARD)+FILE_MAX+UNDO_MAX      ; memory after its BSS
         dc.l    exts                            ; the files it opens
         dc.l    icon_pic                        ; its icon
         dc.l    menu                            ; its menu
@@ -150,6 +151,8 @@ open:   move.l  d1,d7
         move.l  a0,cards
         add.l   #MAX_CARDS*CARD,a0
         move.l  a0,fbuf
+        add.l   #FILE_MAX,a0
+        move.l  a0,ubuf
         move.w  #W,win_w
         move.w  #H,win_h
         bsr     geom
@@ -194,6 +197,9 @@ empty:  movem.l d0-d1/a0-a1,-(sp)
         clr.w   sure
         clr.w   removing
         clr.l   msg
+        clr.l   u_top                           ; nothing to undo or redo
+        move.l  #UNDO_MAX,r_bot
+        clr.w   u_kind
         bsr     refind
         movem.l (sp)+,d0-d1/a0-a1
         rts
@@ -1169,6 +1175,12 @@ key:    tst.w   asking
         bsr     focus_text                      ; → A0 its text, D4 its room
         cmp.l   #0,a0
         beq     none
+        movem.l d0/a0-a1,-(sp)                  ; (as it was: a step undone)
+        lea     u_old,a1
+        moveq   #FLEN-1,d0
+.old:   move.b  (a0)+,(a1)+
+        dbf     d0,.old
+        movem.l (sp)+,d0/a0-a1
         tst.w   fresh                           ; a name to be renamed: the first letter typed
         beq.s   .typed                          ; replaces it, another key keeps it
         clr.w   fresh
@@ -1198,7 +1210,8 @@ key:    tst.w   asking
         bne.s   .card
         bsr     refind
         bra     redraw
-.card:  move.w  #1,modified                     ; a card's field or a field's name
+.card:  bsr     typed_step
+        move.w  #1,modified                     ; a card's field or a field's name
         bsr     make_title
         bra     redraw_only
 .other: cmp.w   #KEY_ESC,d2                     ; Esc: no field (the search: emptied)
@@ -1212,6 +1225,7 @@ key:    tst.w   asking
         bsr     refind
         bra     redraw
 .leave: move.w  #-1,focus
+        clr.w   u_kind
         bra     redraw_only
 .tab:   cmp.w   #KEY_TAB,d2                     ; Tab, Return: the next field (Shift: back)
         beq.s   .next
@@ -1244,10 +1258,228 @@ key:    tst.w   asking
         move.w  nfields,d0
         subq.w  #1,d0
 .to:    move.w  d0,focus
+        clr.w   u_kind
         move.l  #-1,fcur
         move.l  frames,t0
         clr.w   blink
         bra     redraw_only
+
+; ── Undone, redone ──────────────────────────────────────────────────────────
+
+; A field typed in (u_old as it was): a step, unless typing goes on in the same field of the same card
+typed_step:
+        movem.l d0-d4/a0-a2,-(sp)
+        bsr     shown_card
+        cmp.w   #1,u_kind
+        bne.s   .new
+        cmp.w   u_card,d0
+        bne.s   .new
+        move.w  focus,d1
+        cmp.w   u_focus,d1
+        beq.s   .done
+.new:   move.w  d0,u_card
+        move.w  focus,d0
+        move.w  d0,u_focus
+        bsr     focus_text                      ; (as it was put back a moment, kept, then as it is)
+        lea     u_new,a1
+        move.l  a0,a2
+        moveq   #FLEN-1,d0
+.keep:  move.b  (a2)+,(a1)+
+        dbf     d0,.keep
+        lea     u_old,a1
+        move.l  a0,a2
+        move.l  d4,d0
+        subq.l  #1,d0
+.back:  move.b  (a1)+,(a2)+
+        dbf     d0,.back
+        bsr     remember
+        lea     u_new,a1
+        move.l  a0,a2
+        move.l  d4,d0
+        subq.l  #1,d0
+.again: move.b  (a1)+,(a2)+
+        dbf     d0,.again
+        move.w  #1,u_kind
+.done:  movem.l (sp)+,d0-d4/a0-a2
+        rts
+
+; Before a change: the cards as they are kept to come back to (and nothing to redo)
+remember:
+        movem.l d0-d2/a0-a2,-(sp)
+        move.l  fbuf,a0
+        bsr     snap_write
+        move.l  #UNDO_MAX,r_bot
+        bsr     push_undo
+        clr.w   u_kind
+        movem.l (sp)+,d0-d2/a0-a2
+        rts
+
+; The cards as they are at A0: its bytes (a long), how many cards and fields, the one chosen, the
+; fields' names, the cards
+snap_write:
+        movem.l d0/a0-a2,-(sp)
+        move.l  a0,a2
+        addq.l  #4,a0
+        move.w  ncards,(a0)+
+        move.w  nfields,(a0)+
+        move.w  cur,(a0)+
+        lea     names,a1
+        move.w  #(NF*NAME_LEN/2)-1,d0
+.nm:    move.w  (a1)+,(a0)+
+        dbf     d0,.nm
+        move.l  cards,a1
+        moveq   #0,d0
+        move.w  ncards,d0
+        mulu.l  #CARD/4,d0
+        bra.s   .cn
+.cp:    move.l  (a1)+,(a0)+
+.cn:    subq.l  #1,d0
+        bpl.s   .cp
+        move.l  a0,d0
+        sub.l   a2,d0
+        move.l  d0,(a2)
+        movem.l (sp)+,d0/a0-a2
+        rts
+
+; The cards put back as they were kept at A0
+snap_read:
+        movem.l d0/a0-a1,-(sp)
+        addq.l  #4,a0
+        move.w  (a0)+,ncards
+        move.w  (a0)+,nfields
+        move.w  (a0)+,cur
+        lea     names,a1
+        move.w  #(NF*NAME_LEN/2)-1,d0
+.nm:    move.w  (a0)+,(a1)+
+        dbf     d0,.nm
+        move.l  cards,a1
+        moveq   #0,d0
+        move.w  ncards,d0
+        mulu.l  #CARD/4,d0
+        bra.s   .cn
+.cp:    move.l  (a0)+,(a1)+
+.cn:    subq.l  #1,d0
+        bpl.s   .cp
+        movem.l (sp)+,d0/a0-a1
+        rts
+
+; The cards kept at A0 onto the steps undone: after the others, its size after it (the oldest
+; dropped to make room)
+push_undo:
+        movem.l d0-d2/a0-a1,-(sp)
+        move.l  (a0),d2
+.room:  move.l  u_top,d0
+        add.l   d2,d0
+        addq.l  #4,d0
+        cmp.l   r_bot,d0
+        bls.s   .fits
+        tst.l   u_top
+        beq.s   .done
+        bsr     drop_oldest
+        bra.s   .room
+.fits:  move.l  ubuf,a1
+        add.l   u_top,a1
+        move.l  d2,d0
+        lsr.l   #1,d0
+        bra.s   .cn
+.cp:    move.w  (a0)+,(a1)+
+.cn:    subq.l  #1,d0
+        bpl.s   .cp
+        move.l  d2,(a1)
+        addq.l  #4,d2
+        add.l   d2,u_top
+.done:  movem.l (sp)+,d0-d2/a0-a1
+        rts
+
+; The cards kept at A0 onto the steps to redo: before the others, from the top down
+push_redo:
+        movem.l d0-d2/a0-a1,-(sp)
+        move.l  (a0),d2
+.room:  move.l  r_bot,d0
+        sub.l   d2,d0
+        cmp.l   u_top,d0
+        bge.s   .fits
+        tst.l   u_top
+        beq.s   .done
+        bsr     drop_oldest
+        bra.s   .room
+.fits:  move.l  d0,r_bot
+        move.l  ubuf,a1
+        add.l   d0,a1
+        lsr.l   #1,d2
+        bra.s   .cn
+.cp:    move.w  (a0)+,(a1)+
+.cn:    subq.l  #1,d2
+        bpl.s   .cp
+.done:  movem.l (sp)+,d0-d2/a0-a1
+        rts
+
+; The oldest step undone forgotten (the rest moved down)
+drop_oldest:
+        movem.l d0-d2/a0-a1,-(sp)
+        move.l  ubuf,a1
+        move.l  (a1),d2
+        addq.l  #4,d2
+        lea     (a1,d2.l),a0
+        move.l  u_top,d0
+        sub.l   d2,d0
+        move.l  d0,u_top
+        lsr.l   #1,d0
+        bra.s   .mn
+.mv:    move.w  (a0)+,(a1)+
+.mn:    subq.l  #1,d0
+        bpl.s   .mv
+        movem.l (sp)+,d0-d2/a0-a1
+        rts
+
+; Cmd+Z: the cards as they were before the last change (as they are now, to be redone)
+do_undo:
+        tst.l   u_top
+        beq     beep_none
+        move.l  fbuf,a0
+        bsr     snap_write
+        move.l  ubuf,a1
+        add.l   u_top,a1
+        move.l  -(a1),d2
+        sub.l   d2,a1
+        move.l  a1,d0
+        sub.l   ubuf,d0
+        move.l  d0,u_top
+        move.l  a1,a0
+        bsr     snap_read
+        move.l  fbuf,a0
+        bsr     push_redo
+        bra.s   undone
+
+; Shift+Cmd+Z: the change undone last done again
+do_redo:
+        cmp.l   #UNDO_MAX,r_bot
+        beq     beep_none
+        move.l  fbuf,a0
+        bsr     snap_write
+        move.l  ubuf,a0
+        add.l   r_bot,a0
+        move.l  (a0),d2
+        add.l   d2,r_bot
+        bsr     snap_read
+        move.l  fbuf,a0
+        bsr     push_undo
+undone: clr.w   u_kind
+        clr.w   sure
+        clr.w   removing
+        move.w  #-1,focus
+        move.w  cur,d3                          ; the one chosen, if it is still there
+        bsr     refind
+        cmp.w   nfound,d3
+        blo.s   .cur
+        move.w  nfound,d3
+        subq.w  #1,d3
+        bpl.s   .cur
+        moveq   #0,d3
+.cur:   move.w  d3,cur
+        move.w  #1,modified
+        bsr     changed
+        bra     redraw
 
 ; The text in use (focus D0) → A0 it, D4 its room (A0 0: none)
 focus_text:
@@ -1345,7 +1577,12 @@ list_key:
 
 ; Keys with Cmd (D2 the key, D3 those held)
 cmd_key:
-        cmp.w   #KEY_S,d2
+        cmp.w   #KEY_Z,d2                       ; Cmd+Z undoes, Shift redoes
+        bne.s   .sav
+        btst    #0,d3
+        bne     do_redo
+        bra     do_undo
+.sav:   cmp.w   #KEY_S,d2
         bne.s   .o
         btst    #0,d3
         bne     save_sheet
@@ -1425,6 +1662,7 @@ new_card:
         move.w  ncards,d0
         cmp.w   #MAX_CARDS,d0
         bhs     beep_none
+        bsr     remember
         bsr     card_at
         move.l  a2,a0
         move.w  #(CARD/4)-1,d1
@@ -1449,6 +1687,7 @@ delete_card:
         move.w  #1,sure
         bra     redraw_only
 .sure:  clr.w   sure
+        bsr     remember
         move.l  d0,d2                           ; the cards after it moved down
         bsr     card_at
         move.l  a2,a1
@@ -1480,6 +1719,7 @@ delete_card:
 sort_cards:
         tst.w   ncards
         beq     redraw_only
+        bsr     remember
         bsr     field_in_use
         move.l  d0,d7
         lsl.l   #6,d7                           ; (its place in a card)
@@ -1569,6 +1809,7 @@ add_field:
         move.w  nfields,d0
         cmp.w   #NF,d0
         bhs     beep_none
+        bsr     remember
         lea     names,a1
         and.l   #$FFFF,d0
         mulu.w  #NAME_LEN,d0
@@ -1606,6 +1847,7 @@ remove_field:
         move.l  #txt_removeq,msg
         bra     redraw_only
 .sure:  clr.w   removing
+        bsr     remember
         move.l  d0,d6                           ; the names after it moved down
         lea     names,a1
         move.l  d6,d1
@@ -2671,6 +2913,14 @@ widths:     ds.w    NF
 found:      ds.w    MAX_CARDS                   ; the cards found: their places in the order
 order:      ds.w    MAX_CARDS                   ; (sorting)
 names:      ds.b    NF*NAME_LEN
+ubuf:       ds.l    1                           ; the steps undone (from the bottom) and to redo (from the top)
+u_top:      ds.l    1
+r_bot:      ds.l    1
+u_kind:     ds.w    1                           ; the last step: 1 typed (0 another, or none)
+u_card:     ds.w    1                           ; … in this card's
+u_focus:    ds.w    1                           ; … field
+u_old:      ds.b    FLEN                        ; the field as it was before a key
+u_new:      ds.b    FLEN
 search:     ds.b    FLEN
 line_buf:   ds.b    FLEN+8
 sort_buf:   ds.b    CARD
