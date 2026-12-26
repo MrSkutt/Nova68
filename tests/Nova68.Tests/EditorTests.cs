@@ -52,7 +52,9 @@ public class EditorTests
             File.Copy(Path.Combine(root, "HD", "examples", "asm", "hello", "hello.s"), src);
             var r = Builder.Build(src);
             Assert.True(r.Assembly.Success, string.Join("\n", r.Assembly.Errors));
-            Assert.True(Builder.Build(Path.Combine(root, "HD", "examples", "basic", "tour.bas")).Assembly.Success);
+            var tour = Path.Combine(dir, "tour.bas");                          // (a copy: the build writes its .n68 beside it)
+            File.Copy(Path.Combine(root, "HD", "examples", "basic", "tour.bas"), tour);
+            Assert.True(Builder.Build(tour).Assembly.Success);
             Assert.Equal(File.ReadAllBytes(Path.Combine(root, "HD", "examples", "asm", "hello", "hello.n68")), File.ReadAllBytes(r.ProgramPath!));
 
             File.AppendAllText(src, "        bogus\n");
