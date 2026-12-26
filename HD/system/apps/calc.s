@@ -20,7 +20,9 @@
 ; columns are chosen, rows if not), put in or take away as many as are chosen,
 ; the formulas' cells moved with them (a cell taken away: #REF; a range shrinks). Sort Ascending and
 ; Sort Descending sort the rows chosen (one chosen: from it to the last with something in it) by the
-; cursor's column: numbers before texts (letters' case aside, å ä ö after z), empty cells last. A column is made wider or narrower by dragging the
+; cursor's column: numbers before texts (letters' case aside, å ä ö after z), empty cells last.
+; Number Format (Cmd+1) gives the cells chosen the next of the formats: General, 0.00, 1 234,
+; 1 234.00, 12.5 % and 1 234.00 kr (kept in an .n68c as "F B3 2"). A column is made wider or narrower by dragging the
 ; line at its head's right, or with Cmd+] and Cmd+[. A range chosen tells its count, sum and average
 ; at the foot.
 ;
@@ -32,7 +34,8 @@
 ; program (a sheet without a file in a new one at the drive's top, untitled.n68c …).
 ;
 ; An .n68c is text, a line each: "N68C 1", then "W C 14" for a column not 9 letters wide, then each
-; cell that has something in it, "B3", a tab, and what was typed in it.
+; cell that has something in it, "B3", a tab, and what was typed in it, and "F B3 2" after a cell with a
+; number format (1 0.00, 2 1 234, 3 1 234.00, 4 12.5 %, 5 1 234.00 kr).
 ;
 ; Build:  rmac -p -m68040 -i../../../sdk -o calc.app calc.s
 
@@ -48,6 +51,8 @@ CE_VALUE        equ     0                       ;   .d its number (a formula's r
 CE_KIND         equ     8                       ;   .b K_…
 CE_STATE        equ     9                       ;   .b S_… (a formula's, as it is worked out)
 CE_ERR          equ     10                      ;   .b 0, or a formula's E_…
+CE_FMT          equ     11                      ;   .b its number's format: 0 General, 1–5 (FMTS)
+FMTS            equ     6
 CE_TEXT         equ     12                      ;   what was typed in it, and its 0
 TEXT_MAX        equ     66                      ; (its 0 too)
 CELLS_BYTES     equ     (NCOLS*NROWS*CELL_SIZE)
@@ -143,6 +148,8 @@ M_INSCOLS       equ     16
 M_DELCOLS       equ     17
 M_SORTUP        equ     18
 M_SORTDOWN      equ     19
+M_FORMAT        equ     20
+KEY_1           equ     $1E
 S_OPEN          equ     1                       ; what the file sheet is for
 S_SAVE          equ     2
 
@@ -986,8 +993,14 @@ cell_shown:
         rts
 .number:
         fmove.d CE_VALUE(a2),fp0
+        moveq   #0,d1
+        move.b  CE_FMT(a2),d1
+        beq.s   .general
+        bsr     fmt_fixed
+        bra.s   .shown
+.general:
         bsr     fmt_num
-        moveq   #1,d0
+.shown: moveq   #1,d0
         moveq   #C_BLACK,d1
         rts
 
@@ -1707,7 +1720,9 @@ cmd_key:
         btst    #0,d3
         bne     do_redo
         bra     do_undo
-.sav:   cmp.w   #KEY_EQUAL,d2                   ; Cmd+= puts in, Cmd+- takes away
+.sav:   cmp.w   #KEY_1,d2                       ; Cmd+1: the next number format
+        beq     do_format
+        cmp.w   #KEY_EQUAL,d2                   ; Cmd+= puts in, Cmd+- takes away
         beq.s   .ins
         cmp.w   #KEY_MINUS,d2
         bne.s   .save
@@ -1790,6 +1805,8 @@ menu_chosen:
         beq     sort_up
         cmp.w   #M_SORTDOWN,d1
         beq     sort_down
+        cmp.w   #M_FORMAT,d1
+        beq     do_format
         bra     none
 .clear: bsr     clear_range
         bra     redraw
@@ -2299,11 +2316,14 @@ snap_write:
         move.l  cells,a2
         moveq   #0,d1
 .cell:  tst.b   CE_KIND(a2)
+        bne.s   .keep
+        tst.b   CE_FMT(a2)
         beq.s   .next
-        move.w  d1,d0
+.keep:  move.w  d1,d0
         lsr.w   #8,d0
         move.b  d0,(a0)+
         move.b  d1,(a0)+
+        move.b  CE_FMT(a2),(a0)+
         lea     CE_TEXT(a2),a1
 .tx:    move.b  (a1)+,(a0)+
         bne.s   .tx
@@ -2351,7 +2371,10 @@ snap_read:
         swap    d0
         ext.l   d0
         ext.l   d1
+        move.b  (a0)+,d2                        ; its format
         bsr     set_cell
+        bsr     cell_at
+        move.b  d2,CE_FMT(a2)
 .skip:  tst.b   (a0)+
         bne.s   .skip
         bra.s   .cell
@@ -2895,6 +2918,7 @@ do_sort:
         mulu.l  #CELL_SIZE,d0
         move.l  fbuf,a2
         add.l   d0,a2
+        move.b  CE_FMT(a2),d7                   ; (its format goes with it)
         lea     CE_TEXT(a2),a0
         tst.b   CE_KIND(a2)
         bne.s   .some
@@ -2911,6 +2935,10 @@ do_sort:
         move.l  d6,d1
         add.l   d4,d1
         bsr     set_cell
+        move.l  a2,-(sp)
+        bsr     cell_at
+        move.b  d7,CE_FMT(a2)
+        move.l  (sp)+,a2
         addq.l  #1,d2
         cmp.l   #NCOLS,d2
         blo.s   .col
@@ -4296,6 +4324,154 @@ fmt_num:
         movem.l (sp)+,d1-d7/a1
         rts
 
+; FP0 as text in format D1 (1–5: fmt_table), D0 letters at most (#s if it does not fit) → A0
+; (num_out), D0 its letters; General if it is too large for it
+fmt_fixed:
+        movem.l d1-d7/a1-a2,-(sp)
+        fmove.x fp0,-(sp)
+        fmove.x fp1,-(sp)
+        fmove.x fp2,-(sp)
+        move.l  d0,d7                           ; D7 its room
+        lea     fmt_table,a2
+        lsl.l   #2,d1
+        add.l   d1,a2                           ; A2 its four
+        moveq   #0,d5
+        move.b  (a2),d5                         ; D5 decimals
+        fabs.x  fp0,fp1                         ; (two operands: rmac gets one wrong)
+        tst.b   2(a2)
+        beq.s   .noper
+        fmul.l  #100,fp1
+.noper: move.l  d5,d0                           ; × 10^decimals, rounded
+        beq.s   .scaled
+.sc:    fmul.l  #10,fp1
+        subq.l  #1,d0
+        bne.s   .sc
+.scaled:
+        fint.x  fp1,fp1
+        fmove.l #1000000000,fp0                 ; (10^15 and more: General)
+        fmul.l  #1000000,fp0
+        fcmp.x  fp0,fp1
+        fbge    .general
+        lea     num_digits+24,a1                ; its digits, the last first
+        moveq   #0,d6                           ; D6 how many
+.dig:   fmove.x fp1,fp2
+        fdiv.l  #10,fp2
+        fintrz.x fp2,fp2
+        fmove.x fp2,fp0
+        fmul.l  #10,fp0
+        fsub.x  fp0,fp1
+        fmove.l fp1,d0
+        add.b   #'0',d0
+        move.b  d0,-(a1)
+        addq.l  #1,d6
+        fmove.x fp2,fp1
+        ftst.x  fp1
+        fbne    .dig
+        move.l  d5,d0                           ; at least one before the point
+        addq.l  #1,d0
+.pad:   cmp.l   d0,d6
+        bhs.s   .padded
+        move.b  #'0',-(a1)
+        addq.l  #1,d6
+        bra.s   .pad
+.padded:
+        move.l  a1,a0                           ; A0 the digits, D6 of them
+        lea     num_out,a1
+        fmove.x 2*12(sp),fp0                    ; (its sign: not for a 0 shown)
+        ftst.x  fp0
+        fbge    .pos
+        moveq   #0,d1
+.nz:    cmp.l   d1,d6
+        beq.s   .pos
+        cmp.b   #'0',(a0,d1.l)
+        bne.s   .neg
+        addq.l  #1,d1
+        bra.s   .nz
+.neg:   move.b  #'-',(a1)+
+.pos:   move.l  d6,d4                           ; D4 the digits before the point
+        sub.l   d5,d4
+.ip:    move.b  (a0)+,(a1)+
+        subq.l  #1,d4
+        beq.s   .ipend
+        tst.b   1(a2)                           ; (a space before each three)
+        beq.s   .ip
+        move.l  d4,d0
+        divu.w  #3,d0
+        swap    d0
+        tst.w   d0
+        bne.s   .ip
+        move.b  #' ',(a1)+
+        bra.s   .ip
+.ipend: tst.l   d5
+        beq.s   .after
+        move.b  #'.',(a1)+
+        move.l  d5,d0
+        subq.l  #1,d0
+.fp:    move.b  (a0)+,(a1)+
+        dbf     d0,.fp
+.after: tst.b   2(a2)
+        beq.s   .kr
+        move.b  #' ',(a1)+
+        move.b  #'%',(a1)+
+.kr:    tst.b   3(a2)
+        beq.s   .end
+        move.b  #' ',(a1)+
+        move.b  #'k',(a1)+
+        move.b  #'r',(a1)+
+.end:   clr.b   (a1)
+        move.l  a1,d0
+        sub.l   #num_out,d0
+        cmp.l   d7,d0
+        bls.s   .done
+        lea     num_out,a1                      ; too wide: #s
+        move.l  d7,d0
+        bra.s   .hn
+.hash:  move.b  #'#',(a1)+
+.hn:    subq.l  #1,d0
+        bpl.s   .hash
+        clr.b   (a1)
+        move.l  d7,d0
+        bra.s   .done
+.general:
+        fmove.x 2*12(sp),fp0
+        move.l  d7,d0
+        bsr     fmt_num
+.done:  lea     num_out,a0
+        fmove.x (sp)+,fp2
+        fmove.x (sp)+,fp1
+        fmove.x (sp)+,fp0
+        movem.l (sp)+,d1-d7/a1-a2
+        rts
+
+; Number Format (Cmd+1): the cells chosen given the format after the cursor's
+do_format:
+        bsr     remember
+        move.w  cur_c,d0
+        move.w  cur_r,d1
+        bsr     cell_at
+        moveq   #0,d2
+        move.b  CE_FMT(a2),d2
+        addq.b  #1,d2
+        cmp.b   #FMTS,d2
+        blo.s   .set
+        moveq   #0,d2
+.set:   bsr     sel_rect
+        move.w  sr0,d1
+.row:   move.w  sc0,d0
+.col:   bsr     cell_at
+        move.b  d2,CE_FMT(a2)
+        addq.w  #1,d0
+        cmp.w   sc1,d0
+        bls.s   .col
+        addq.w  #1,d1
+        cmp.w   sr1,d1
+        bls.s   .row
+        lea     fmt_names,a0
+        move.l  (a0,d2.w*4),msg
+        move.w  #1,modified
+        bsr     make_title
+        bra     redraw
+
 ; FP0 as text at A1 with D6 digits at most (1 to 15; powers of ten for the very large and small),
 ; A1 left at its 0
 format: movem.l d0-d6/a0,-(sp)
@@ -4584,7 +4760,27 @@ read_n68c:
 .line:  bsr     next_line                       ; → line_buf, A0 after it (Z set at the end)
         beq     .done
         lea     line_buf,a4
-        cmp.b   #'W',(a4)                       ; W C 14: a column's width
+        cmp.b   #'F',(a4)                       ; F B3 2: a cell's format
+        bne.s   .wid
+        cmp.b   #' ',1(a4)
+        bne.s   .wid
+        move.l  a0,-(sp)
+        addq.l  #2,a4
+        bsr     scan_ref
+        bne.s   .fskip
+        cmp.l   #NROWS,d1
+        bhs.s   .fskip
+        cmp.b   #' ',(a4)
+        bne.s   .fskip
+        move.b  1(a4),d2
+        sub.b   #'0',d2
+        cmp.b   #FMTS,d2
+        bhs.s   .fskip
+        bsr     cell_at
+        move.b  d2,CE_FMT(a2)
+.fskip: move.l  (sp)+,a0
+        bra     .line
+.wid:   cmp.b   #'W',(a4)                       ; W C 14: a column's width
         bne.s   .cell
         cmp.b   #' ',1(a4)
         bne.s   .cell
@@ -4600,12 +4796,12 @@ read_n68c:
         fmove.l fp0,d1
         movem.l (sp)+,d0/a0
         cmp.l   #MIN_W,d1
-        blt.s   .line
+        blt     .line
         cmp.l   #MAX_W,d1
-        bgt.s   .line
+        bgt     .line
         lea     widths,a1
         move.b  d1,(a1,d0.w)
-        bra.s   .line
+        bra     .line
 .cell:  move.l  a0,-(sp)                        ; B3, a tab, what is in it
         bsr     scan_ref
         bne.s   .skip
@@ -4872,6 +5068,17 @@ make_n68c:
         move.b  #9,(a1)+
         lea     CE_TEXT(a2),a0
         bsr     append
+        move.b  #10,(a1)+
+        tst.b   CE_FMT(a2)                      ; F B3 2: its format
+        beq.s   .on
+        move.b  #'F',(a1)+
+        move.b  #' ',(a1)+
+        move.l  d5,d0
+        move.l  d6,d1
+        bsr     ref_name
+        move.b  #' ',(a1)+
+        move.b  CE_FMT(a2),(a1)
+        add.b   #'0',(a1)+
         move.b  #10,(a1)+
 .on:    addq.w  #1,d5
         cmp.w   #NCOLS,d5
@@ -5265,6 +5472,8 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_sortup
         dc.w    M_SORTDOWN
         dc.l    txt_m_sortdown
+        dc.w    M_FORMAT
+        dc.l    txt_m_format
         dc.w    0
         dc.l    0
         dc.w    M_WIDER
@@ -5322,6 +5531,21 @@ txt_m_delrows:  dc.b    "Delete Rows",9,"Cmd+-",0
 txt_m_inscols:  dc.b    "Insert Columns",0
 txt_m_sortup:   dc.b    "Sort Ascending",0
 txt_m_sortdown: dc.b    "Sort Descending",0
+txt_m_format:   dc.b    "Number Format",9,"Cmd+1",0
+fmt_names:      dc.l    txt_f0,txt_f1,txt_f2,txt_f3,txt_f4,txt_f5
+txt_f0:         dc.b    "Number format: General",0
+txt_f1:         dc.b    "Number format: 0.00",0
+txt_f2:         dc.b    "Number format: 1 234",0
+txt_f3:         dc.b    "Number format: 1 234.00",0
+txt_f4:         dc.b    "Number format: 12.5 %",0
+txt_f5:         dc.b    "Number format: 1 234.00 kr",0
+fmt_table:      dc.b    0,0,0,0                 ; each: decimals, thousands apart, ×100 with %, kr after
+                dc.b    2,0,0,0
+                dc.b    0,1,0,0
+                dc.b    2,1,0,0
+                dc.b    1,0,1,0
+                dc.b    2,1,0,1
+        even
 txt_m_delcols:  dc.b    "Delete Columns",0
 txt_notempty:   dc.b    "The last rows or columns are not empty",0
 txt_m_wider:    dc.b    "Wider Column",9,"Cmd+]",0

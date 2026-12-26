@@ -248,4 +248,39 @@ public class CalcTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void Numbers_are_shown_and_printed_in_their_formats_kept_in_the_file_and_read_again()
+    {
+        const int KeyZ = 0x1D, Key1 = 0x1E, RBracket = 0x30;
+        var dir = Drive();
+        try
+        {
+            using var s = new Session(dir);
+            s.Row("1234.6", "1234.6", "1234.6", "0.125", "-1234.5", "-0.004");
+            s.Key(Up);
+            void Format(int times) { for (var i = 0; i < times; i++) s.Key(Key1, Cmd); }
+            Format(1); s.Key(Right);                                            // 0.00
+            Format(2); s.Key(Right);                                            // 1 234
+            Format(3); s.Key(Right);                                            // 1 234.00
+            Format(4); s.Key(Right);                                            // 12.5 %
+            Format(5); for (var i = 0; i < 4; i++) s.Key(RBracket, Cmd);        // 1 234.00 kr, its column wider
+            s.Key(Right); Format(1);                                            // (no minus for a 0 shown)
+            s.SaveAs("f");
+            var saved = "N68C 1\nW E 13\nA1\t1234.6\nF A1 1\nB1\t1234.6\nF B1 2\nC1\t1234.6\nF C1 3\nD1\t0.125\nF D1 4\n"
+                + "E1\t-1234.5\nF E1 5\nF1\t-0.004\nF F1 1\n";
+            Assert.Equal(saved, File.ReadAllText(Path.Combine(dir, "f.n68c")));
+            s.Key(KeyZ, Cmd);                                                   // the last format undone
+            s.Key(KeyS, Cmd); s.Frames(10);
+            Assert.Equal(saved.Replace("F F1 1\n", ""), File.ReadAllText(Path.Combine(dir, "f.n68c")));
+            s.Key(KeyZ, Shift, Cmd);
+            s.Key(KeyS, Cmd); s.Frames(10);
+            s.Open("f"); s.SaveAs("g");                                         // read again as it was
+            Assert.Equal(saved, File.ReadAllText(Path.Combine(dir, "g.n68c")));
+            s.Key(KeyP, Cmd); s.Frames(60);                                     // printed as shown
+            var line = File.ReadAllText(Directory.GetFiles(Path.Combine(dir, "Printouts"), "*.prn").Single()).Split("\r\n")[3];
+            Assert.Equal("       1234.60     1 235  1 234.60    12.5 %  -1 234.50 kr      0.00", line.TrimEnd());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }
