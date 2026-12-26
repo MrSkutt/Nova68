@@ -485,13 +485,23 @@ public class FolioTests
             CopyAll(root, Path.Combine(dir, "system", "symbols"));
             using (var s = new Session(dir))
             {
-                s.Menu(MenuPlaceSymbol);                                    // the sheet in the symbols' folder
-                s.Type("Shapes"); s.Key(Return); s.Frames(30);              // a category
-                s.Type("heart"); s.Key(Return); s.Frames(60);               // a symbol: a new picture frame
+                s.Menu(MenuPlaceSymbol);                                    // the symbols' sheet: the categories, a category's drawn
+                const int bx = 65 + 250, by = 71 + 34;                      // (680 × 552 in the window's middle)
+                var black = 0;                                              // Arrows' first symbol drawn in its cell
+                for (var y = by + 40; y < by + 40 + 60; y++)
+                    for (var x = bx + 168; x < bx + 168 + 100; x++)
+                        if (s.Pixel(x, y) == 0) black++;
+                Assert.InRange(black, 200, 3000);
+                s.Click(bx + 74, by + 40 + 8 * 22 + 6); s.Frames(30);       // Shapes: burst, diamond, heart …
+                s.Click(bx + 168 + 2 * 100 + 50, by + 40 + 30); s.Frames(60);  // the heart: a new picture frame
                 var (cx, cy) = At(750 + 300, 600 + 300);
                 Assert.Equal(0u, s.Pixel(cx, cy));                          // black in its middle
                 s.Click(InkSwatch, BarY); s.Click(Swatch(true, 5), SwatchY); s.Frames(30);
                 Assert.Equal(0xCC0000u, s.Pixel(cx, cy));                   // drawn in the frame's ink: red
+                s.Menu(MenuPlaceSymbol);                                    // Other File...: the file sheet, in the symbols' folder
+                s.Click(bx + 680 - 2 * 108 - 4 + 50, by + 552 - 22 - 12 + 10); s.Frames(30);
+                s.Type("Shapes"); s.Key(Return); s.Frames(30);
+                s.Type("heart"); s.Key(Return); s.Frames(60);               // (in the frame chosen, as it was)
                 s.SaveAs("hearts");
             }
             var frames = Page(Path.Combine(dir, "hearts.folio"));

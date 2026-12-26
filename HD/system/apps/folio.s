@@ -119,6 +119,24 @@ TOP_H           equ     34
 STATUS_H        equ     18
 PAGE_PAD        equ     16                      ; around the page, in pixels
 HANDLE          equ     6
+SYM_CATS        equ     16                      ; Place Symbol's sheet: categories (folders) …
+SYM_CN          equ     24                      ; … a name's bytes
+SYM_MAXN        equ     30                      ; … symbols in one
+SYM_NAMEL       equ     56
+SYM_T           equ     56                      ; … each drawn this large
+SYM_MEM         equ     SYM_MAXN*SYM_T*SYM_T
+SYM_COLS        equ     5
+SYM_ROWS        equ     6
+SYM_CW          equ     100                     ; a cell
+SYM_CH          equ     78
+SYM_LX          equ     14                      ; the categories' list
+SYM_LW          equ     140
+SYM_RH          equ     22
+SYM_TOP         equ     40
+SYM_GX          equ     SYM_LX+SYM_LW+14        ; the symbols
+SYM_W           equ     SYM_GX+(SYM_COLS*SYM_CW)+12
+SYM_H           equ     SYM_TOP+(SYM_ROWS*SYM_CH)+44
+SYM_BW          equ     100                     ; its buttons
 ASK_W           equ     300
 ASK_H           equ     92
 BTN_W           equ     82
@@ -248,7 +266,7 @@ S_TEXT          equ     4
         dc.l    event
         dc.w    W,H
         dc.l    title
-        dc.l    (MAX_FRAMES*(TEXT_MAX+PIC_MAX))+FILE_MAX+(NFONTS*FONT_MAX)+POOL_MAX+PC_MAX+(LZ_W*LZ_H)+UNDO_MAX+CLIP_MAX
+        dc.l    (MAX_FRAMES*(TEXT_MAX+PIC_MAX))+FILE_MAX+(NFONTS*FONT_MAX)+POOL_MAX+PC_MAX+(LZ_W*LZ_H)+UNDO_MAX+CLIP_MAX+SYM_MEM
         dc.l    exts
         dc.l    icon_pic
         dc.l    menu
@@ -322,6 +340,8 @@ open:   move.l  d1,d7
         add.l   #UNDO_MAX,a0
         move.l  a0,clipbuf
         add.l   #CLIP_MAX,a0
+        move.l  a0,sym_bm
+        add.l   #SYM_MEM,a0
         clr.l   u_top
         move.l  #UNDO_MAX,r_bot
         clr.l   clip_len
@@ -1237,7 +1257,10 @@ draw:   move.w  d1,win_w
         tst.w   pal_open
         beq.s   .shut
         bsr     draw_palette
-.shut:  tst.w   asking
+.shut:  tst.w   sym_on
+        beq.s   .nosym
+        bsr     draw_sym
+.nosym: tst.w   asking
         beq.s   .done
         bsr     draw_ask
 .done:  moveq   #0,d0
@@ -4224,6 +4247,8 @@ press:  clr.l   msg
         move.w  d3,press_mods
         tst.w   asking
         bne     ask_press
+        tst.w   sym_on
+        bne     sym_press
         tst.w   pal_open
         bne     pal_press
         cmp.w   #TOP_H,d2
@@ -4945,7 +4970,9 @@ span_of:
         rts
 
 ; The wheel (D1 steps, > 0 down): the page scrolled
-wheel:  muls.w  #48,d1
+wheel:  tst.w   sym_on
+        bne     none
+        muls.w  #48,d1
         add.l   d1,scroll_y
         bra     redraw_only
 
@@ -5788,7 +5815,9 @@ ask_answer:
 
 ; ── Keys ─────────────────────────────────────────────────────────────────────
 
-key:    tst.w   asking
+key:    tst.w   sym_on
+        bne     sym_key
+        tst.w   asking
         beq.s   .keys
         cmp.w   #KEY_RETURN,d2                  ; Return saves, Esc cancels
         bne.s   .esc
@@ -6580,6 +6609,7 @@ target_frame:
 
 menu_chosen:
         clr.l   msg
+        clr.w   sym_on
         clr.w   link_mode
         clr.w   pal_open
         bsr     remember
@@ -6663,8 +6693,20 @@ place_pic_sheet:
         lea     pic_kinds,a1
         lea     txt_t_placepic,a2
         bra.s   place_sheet
-place_sym_sheet:                                ; Place Symbol: the same, in the symbols' folder
+place_sym_sheet:                                ; Place Symbol: the symbols, drawn, a category at a time
         clr.w   drag_mode
+        bsr     sym_cats_read
+        tst.w   sym_ncat
+        beq.s   sym_files                       ; (no categories: the file sheet)
+        move.w  sym_cat,d0
+        cmp.w   sym_ncat,d0
+        blo.s   .cat
+        clr.w   sym_cat
+.cat:   bsr     sym_read
+        move.w  #1,sym_on
+        bra     redraw_only
+sym_files:                                      ; or a file sheet, in the symbols' folder
+        clr.w   sym_on
         moveq   #S_PIC,d1
         lea     pic_kinds,a1
         lea     txt_t_placesym,a2
@@ -6684,6 +6726,470 @@ place_sheet:
         sub.l   a0,a0
 .file:  moveq   #FS_OPEN,d0
         bsr     fs_start
+        bra     redraw_only
+
+; ── Place Symbol's sheet ─────────────────────────────────────────────────────
+
+; The symbols' categories: the folders in sym_folder → sym_cats, sym_ncat
+sym_cats_read:
+        movem.l d0-d2/a0-a2,-(sp)
+        clr.w   sym_ncat
+        lea     sym_cats,a2
+        moveq   #0,d2
+.entry: cmp.w   #SYM_CATS,sym_ncat
+        bhs.s   .done
+        move.l  #sym_folder,HOST+HOST_ARG0
+        move.l  d2,HOST+HOST_ARG1
+        move.l  #sym_ent,HOST+HOST_ARG2
+        move.l  #HOST_DIRINFO,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        ble.s   .done
+        addq.l  #1,d2
+        tst.l   sym_ent                         ; (folders first: a file, and they are over)
+        bpl.s   .done
+        lea     sym_ent+8,a0
+        move.l  a2,a1
+        moveq   #SYM_CN-2,d1
+.cp:    move.b  (a0)+,d0
+        beq.s   .end
+        cmp.b   #'/',d0
+        beq.s   .end
+        move.b  d0,(a1)+
+        dbf     d1,.cp
+.end:   clr.b   (a1)
+        lea     SYM_CN(a2),a2
+        addq.w  #1,sym_ncat
+        bra.s   .entry
+.done:  movem.l (sp)+,d0-d2/a0-a2
+        rts
+
+; sym_path: the folder of category sym_cat, its / after → A1 at its end
+sym_dir:
+        movem.l d0/a0,-(sp)
+        lea     sym_folder,a0
+        lea     sym_path,a1
+.fo:     move.b  (a0)+,(a1)+
+        bne.s   .fo
+        subq.l  #1,a1
+        move.w  sym_cat,d0
+        mulu.w  #SYM_CN,d0
+        lea     sym_cats,a0
+        add.l   d0,a0
+.ca:     move.b  (a0)+,(a1)+
+        bne.s   .ca
+        move.b  #'/',-1(a1)
+        clr.b   (a1)
+        movem.l (sp)+,d0/a0
+        rts
+
+; The symbols of category sym_cat (its .cvg files) read and drawn small: sym_names, sym_n, at sym_bm
+; (SYM_T × SYM_T each, as large as fits), their sizes sym_tw, sym_th
+sym_read:
+        movem.l d0-d7/a0-a3,-(sp)
+        clr.w   sym_n
+        bsr     sym_dir
+        moveq   #0,d7
+        lea     sym_names,a3
+.entry: cmp.w   #SYM_MAXN,sym_n
+        bhs     .done
+        move.l  #sym_path,HOST+HOST_ARG0
+        move.l  d7,HOST+HOST_ARG1
+        move.l  #sym_ent,HOST+HOST_ARG2
+        move.l  #HOST_DIRINFO,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        ble     .done
+        addq.l  #1,d7
+        tst.l   sym_ent
+        bmi.s   .entry                          ; (a folder)
+        lea     sym_ent+8,a0
+        move.l  a3,a1
+        moveq   #SYM_NAMEL-2,d1
+.cp:    move.b  (a0)+,d0
+        move.b  d0,(a1)+
+        beq.s   .copied
+        dbf     d1,.cp
+        clr.b   (a1)
+.copied:
+        move.l  a3,a0
+        bsr     sym_file_of                     ; its path, A0
+        move.l  fbuf,a1
+        move.l  #FILE_MAX-1,d1
+        rom     ROM_LOAD
+        tst.l   d0
+        bmi.s   .entry
+        move.l  d0,d6                           ; its bytes
+        movem.l d7,-(sp)
+        move.l  d6,d7
+        move.l  fbuf,a0
+        bsr     is_cvg
+        movem.l (sp)+,d7
+        bne     .entry
+        moveq   #0,d4
+        move.w  18(a0),d4                       ; its own width and height
+        beq     .entry
+        moveq   #0,d5
+        move.w  20(a0),d5
+        beq     .entry
+        moveq   #SYM_T,d2                       ; as wide as a cell …
+        moveq   #SYM_T,d3
+        mulu.l  d5,d3
+        divu.l  d4,d3
+        cmp.l   #SYM_T,d3
+        bls.s   .fit
+        moveq   #SYM_T,d3                       ; … or as high
+        moveq   #SYM_T,d2
+        mulu.l  d4,d2
+        divu.l  d5,d2
+.fit:   tst.l   d2
+        beq     .entry
+        tst.l   d3
+        beq     .entry
+        move.w  sym_n,d1
+        add.w   d1,d1
+        lea     sym_tw,a1
+        move.w  d2,(a1,d1.w)
+        lea     sym_th,a1
+        move.w  d3,(a1,d1.w)
+        move.w  sym_n,d1
+        mulu.w  #SYM_T*SYM_T,d1
+        move.l  sym_bm,a1
+        add.l   d1,a1
+        move.l  a1,pic_bm
+        move.w  d2,pic_dw
+        move.w  d3,pic_dh
+        move.w  #(SYM_T*SYM_T/4)-1,d1           ; cleared: see-through
+.clear: clr.l   (a1)+
+        dbf     d1,.clear
+        lea     ramp,a0                         ; in black's greys
+        lea     pic_ramp,a1
+        moveq   #16,d1
+.ramp:  move.b  (a0)+,(a1)+
+        dbf     d1,.ramp
+        move.l  fbuf,a0
+        move.l  d6,d0
+        bsr     render_cvg
+        lea     SYM_NAMEL(a3),a3
+        addq.w  #1,sym_n
+        bra     .entry
+.done:  movem.l (sp)+,d0-d7/a0-a3
+        rts
+
+; The symbol named A0 in category sym_cat: its path → A0 (sym_file)
+sym_file_of:
+        movem.l a1-a2,-(sp)
+        move.l  a0,a2
+        bsr     sym_dir
+        lea     sym_path,a0
+        lea     sym_file,a1
+.dr:     move.b  (a0)+,(a1)+
+        bne.s   .dr
+        subq.l  #1,a1
+.nm:     move.b  (a2)+,(a1)+
+        bne.s   .nm
+        lea     sym_file,a0
+        movem.l (sp)+,a1-a2
+        rts
+
+; Where the sheet is → D1 left, D2 top
+sym_box:
+        moveq   #0,d1
+        move.w  win_w,d1
+        sub.l   #SYM_W,d1
+        asr.l   #1,d1
+        bpl.s   .xo
+        moveq   #0,d1
+.xo:     moveq   #0,d2
+        move.w  win_h,d2
+        sub.l   #SYM_H,d2
+        asr.l   #1,d2
+        bpl.s   .yo
+        moveq   #0,d2
+.yo:     rts
+
+; Its buttons: D6 0 Other File…, 1 Cancel → D1, D2, D3, D4 (from the box at D1, D2)
+sym_button:
+        add.l   #SYM_W-(2*(SYM_BW+8))-4,d1
+        moveq   #0,d0
+        move.w  d6,d0
+        mulu.w  #SYM_BW+8,d0
+        add.l   d0,d1
+        add.l   #SYM_H-ABTN_H-12,d2
+        moveq   #SYM_BW,d3
+        moveq   #ABTN_H,d4
+        rts
+
+draw_sym:
+        movem.l d0-d7/a0-a1,-(sp)
+        bsr     all_clip
+        bsr     sym_box
+        move.l  d1,a0                           ; (its left)
+        movem.l d1-d2,-(sp)
+        move.l  #SYM_W,d3
+        move.l  #SYM_H,d4
+        moveq   #C_WHITE,d5
+        rom     ROM_GFXFILL
+        moveq   #C_BORDER,d5
+        rom     ROM_GFXFRAME
+        movem.l (sp),d1-d2
+        lea     txt_t_placesym,a0
+        add.l   #SYM_LX,d1
+        add.l   #14,d2
+        moveq   #C_TEXT,d3
+        moveq   #STYLE_BOLD,d4
+        rom     ROM_GFXTEXT
+        movem.l (sp),d1-d2                      ; a line between the list and the symbols
+        add.l   #SYM_GX-8,d1
+        add.l   #SYM_TOP-4,d2
+        moveq   #1,d3
+        move.l  #SYM_ROWS*SYM_CH,d4
+        moveq   #C_SEPARATOR,d5
+        rom     ROM_GFXFILL
+        moveq   #0,d6                           ; the categories
+.cat:   cmp.w   sym_ncat,d6
+        bhs.s   .cats
+        movem.l (sp),d1-d2
+        add.l   #SYM_LX,d1
+        add.l   #SYM_TOP,d2
+        move.l  d6,d0
+        mulu.w  #SYM_RH,d0
+        add.l   d0,d2
+        moveq   #C_TEXT,d7
+        cmp.w   sym_cat,d6
+        bne.s   .name
+        movem.l d1-d2,-(sp)
+        subq.l  #4,d2
+        move.l  #SYM_LW,d3
+        moveq   #SYM_RH,d4
+        moveq   #C_ACCENT,d5
+        rom     ROM_GFXFILL
+        movem.l (sp)+,d1-d2
+        moveq   #C_WHITE,d7
+.name:  addq.l  #6,d1
+        move.l  d6,d0
+        mulu.w  #SYM_CN,d0
+        lea     sym_cats,a0
+        add.l   d0,a0
+        move.l  d7,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        addq.w  #1,d6
+        bra.s   .cat
+.cats:  moveq   #0,d6                           ; the symbols
+.sym:   cmp.w   sym_n,d6
+        bhs     .syms
+        movem.l (sp),d1-d2
+        bsr     sym_cell                        ; its cell → D1, D2
+        movem.l d1-d2,-(sp)
+        move.l  d6,d0
+        add.w   d0,d0
+        lea     sym_tw,a0
+        moveq   #0,d3
+        move.w  (a0,d0.w),d3
+        lea     sym_th,a0
+        moveq   #0,d4
+        move.w  (a0,d0.w),d4
+        moveq   #SYM_CW,d0                      ; in its middle
+        sub.l   d3,d0
+        asr.l   #1,d0
+        add.l   d0,d1
+        moveq   #SYM_T,d0
+        sub.l   d4,d0
+        asr.l   #1,d0
+        add.l   d0,d2
+        addq.l  #2,d2
+        move.l  d6,d0
+        mulu.w  #SYM_T*SYM_T,d0
+        move.l  sym_bm,a0
+        add.l   d0,a0
+        rom     ROM_GFXPICTURE
+        movem.l (sp)+,d1-d2                     ; its name under it, as much as fits
+        movem.l d1-d2,-(sp)
+        move.l  d1,d3
+        add.l   #SYM_CW-2,d3
+        move.l  d2,d4
+        add.l   #SYM_CH,d4
+        rom     ROM_GFXCLIP
+        movem.l (sp)+,d1-d2
+        addq.l  #4,d1
+        add.l   #SYM_T+6,d2
+        move.l  d6,d0
+        mulu.w  #SYM_NAMEL,d0
+        lea     sym_names,a0
+        add.l   d0,a0
+        bsr     sym_label
+        moveq   #C_TEXT,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        bsr     all_clip
+        addq.w  #1,d6
+        bra     .sym
+.syms:  tst.w   sym_n
+        bne.s   .buttons
+        movem.l (sp),d1-d2
+        add.l   #SYM_GX,d1
+        add.l   #SYM_TOP,d2
+        lea     txt_nosyms,a0
+        moveq   #C_TEXTDIM,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+.buttons:
+        moveq   #0,d6
+.button:
+        movem.l (sp),d1-d2
+        bsr     sym_button
+        lea     txt_otherfile,a0
+        moveq   #0,d5
+        tst.w   d6
+        beq.s   .label
+        lea     txt_cancel,a0
+.label: rom     ROM_GUIBUTTON
+        addq.w  #1,d6
+        cmp.w   #2,d6
+        blo.s   .button
+        addq.l  #8,sp
+        movem.l (sp)+,d0-d7/a0-a1
+        rts
+
+; Symbol D6's cell (from the box at D1, D2) → D1, D2
+sym_cell:
+        move.l  d0,-(sp)
+        moveq   #0,d0
+        move.w  d6,d0
+        divu.w  #SYM_COLS,d0                    ; its row, and (high) its column
+        add.l   #SYM_TOP,d2
+        movem.l d0,-(sp)
+        mulu.w  #SYM_CH,d0
+        add.l   d0,d2
+        movem.l (sp)+,d0
+        swap    d0
+        mulu.w  #SYM_CW,d0
+        add.l   d0,d1
+        add.l   #SYM_GX,d1
+        move.l  (sp)+,d0
+        rts
+
+; A symbol's name A0 as shown: without its .cvg → A0 (sym_lab)
+sym_label:
+        movem.l d0/a1,-(sp)
+        lea     sym_lab,a1
+.cp:    move.b  (a0)+,(a1)+
+        bne.s   .cp
+        subq.l  #1,a1
+        lea     sym_lab,a0
+        move.l  a1,d0
+        sub.l   a0,d0
+        cmp.l   #4,d0
+        blo.s   .done
+        cmp.b   #'.',-4(a1)
+        bne.s   .done
+        clr.b   -4(a1)
+.done:  movem.l (sp)+,d0/a1
+        rts
+
+; A press on the sheet (D1, D2): a category, a symbol (placed), a button; outside it, closed
+sym_press:
+        move.l  d1,d6
+        move.l  d2,d7
+        ext.l   d6
+        ext.l   d7
+        bsr     sym_box
+        sub.l   d1,d6                           ; in the box
+        sub.l   d2,d7
+        bmi     .shut
+        tst.l   d6
+        bmi     .shut
+        cmp.l   #SYM_W,d6
+        bge     .shut
+        cmp.l   #SYM_H,d7
+        bge     .shut
+        movem.l d1-d2,-(sp)                     ; a button?
+        moveq   #0,d5
+.btn:   movem.l (sp),d1-d2
+        move.l  d6,-(sp)
+        move.l  d5,d6
+        bsr     sym_button
+        move.l  (sp)+,d6
+        sub.l   (sp),d1                         ; (as in the box)
+        sub.l   4(sp),d2
+        cmp.l   d1,d6
+        blt.s   .nob
+        add.l   d3,d1
+        cmp.l   d1,d6
+        bge.s   .nob
+        cmp.l   d2,d7
+        blt.s   .nob
+        add.l   d4,d2
+        cmp.l   d2,d7
+        bge.s   .nob
+        addq.l  #8,sp
+        tst.w   d5
+        beq     sym_files
+        bra     .shut
+.nob:   addq.w  #1,d5
+        cmp.w   #2,d5
+        blo.s   .btn
+        addq.l  #8,sp
+        move.l  d7,d0                           ; a category?
+        sub.l   #SYM_TOP-4,d0
+        bmi     none
+        cmp.l   #SYM_LX,d6
+        blt.s   .grid
+        cmp.l   #SYM_LX+SYM_LW,d6
+        bge.s   .grid
+        divu.w  #SYM_RH,d0
+        cmp.w   sym_ncat,d0
+        bhs     none
+        cmp.w   sym_cat,d0
+        beq     none
+        move.w  d0,sym_cat
+        bsr     sym_read
+        bra     redraw_only
+.grid:  move.l  d6,d1                           ; a symbol?
+        sub.l   #SYM_GX,d1
+        bmi     none
+        cmp.l   #SYM_COLS*SYM_CW,d1
+        bge     none
+        move.l  d7,d0
+        sub.l   #SYM_TOP,d0
+        bmi     none
+        cmp.l   #SYM_ROWS*SYM_CH,d0
+        bge     none
+        divu.w  #SYM_CH,d0
+        mulu.w  #SYM_COLS,d0
+        divu.w  #SYM_CW,d1
+        add.w   d1,d0
+        cmp.w   sym_n,d0
+        bhs     none
+        mulu.w  #SYM_NAMEL,d0
+        lea     sym_names,a0
+        add.l   d0,a0
+        bsr     sym_file_of
+        clr.w   sym_on
+        moveq   #S_PIC,d1
+        bra     place_file
+.shut:  clr.w   sym_on
+        bra     redraw_only
+
+; A key with the sheet open: Esc closes it, Up and Down choose a category
+sym_key:
+        cmp.w   #KEY_ESC,d2
+        bne.s   .up
+        clr.w   sym_on
+        bra     redraw_only
+.up:    move.w  sym_cat,d0
+        cmp.w   #KEY_UP,d2
+        bne.s   .down
+        tst.w   d0
+        beq     none
+        subq.w  #1,d0
+        bra.s   .cat
+.down:  cmp.w   #KEY_DOWN,d2
+        bne     none
+        addq.w  #1,d0
+        cmp.w   sym_ncat,d0
+        bhs     none
+.cat:   move.w  d0,sym_cat
+        bsr     sym_read
         bra     redraw_only
 
 ; The sheet's file chosen (A0, D1 what for)
@@ -8166,6 +8672,8 @@ txt_t_open:     dc.b    "Open a Page",0
 txt_t_saveas:   dc.b    "Save the Page As",0
 txt_t_placepic: dc.b    "Place a Picture",0
 txt_t_placesym: dc.b    "Place a Symbol",0
+txt_otherfile:  dc.b    "Other File...",0
+txt_nosyms:     dc.b    "No symbols in this folder.",0
 sym_folder:     dc.b    "/system/symbols/",0
 txt_t_placetext:
                 dc.b    "Place a Text",0
@@ -8314,6 +8822,20 @@ guide_kind: ds.w    1                           ; … $8000 down, 0 across
 link_mode:  ds.w    1                           ; 1: the next frame pressed is linked to
 printing:   ds.w    1
 pal_open:   ds.w    1
+sym_on:     ds.w    1                           ; Place Symbol's sheet open
+sym_cat:    ds.w    1                           ; its category chosen …
+sym_ncat:   ds.w    1                           ; … of these many
+sym_n:      ds.w    1                           ; the symbols in it
+sym_tw:     ds.w    SYM_MAXN                    ; each one's size drawn
+sym_th:     ds.w    SYM_MAXN
+sym_bm:     ds.l    1                           ; where they are drawn
+sym_cats:   ds.b    SYM_CATS*SYM_CN
+sym_names:  ds.b    SYM_MAXN*SYM_NAMEL
+sym_ent:    ds.b    64
+sym_path:   ds.b    128
+sym_file:   ds.b    192
+sym_lab:    ds.b    SYM_NAMEL
+        even
 pal_was:    ds.w    1                           ; the colours to choose from: 1 the ink's, 2 the ground's
 laser:      ds.w    1                           ; printed on a laser printer
 pr_x0:      ds.w    1
