@@ -350,4 +350,34 @@ public class CalcTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void Rows_frozen_at_the_top_stay_as_the_others_scroll_are_kept_in_the_file_and_pressed_as_themselves()
+    {
+        const int PageDown = 0x4E, KeyS = 0x16;
+        var dir = Drive();
+        try
+        {
+            var lines = new System.Text.StringBuilder("N68C 1\nR 2\nA1\tMonth\nB1\tSales\n");
+            for (var r = 2; r <= 60; r++) lines.Append($"A{r}\tM{r - 1}\nB{r}\t{r * 10}\n");
+            File.WriteAllText(Path.Combine(dir, "frozen.n68c"), lines.ToString());
+            using var s = new Session(dir);
+            s.Open("frozen");
+            s.Key(PageDown); s.Key(PageDown);
+            s.M.Input.MouseMove(210, 157); s.Frames(5);                         // the second line: still row 2
+            s.M.Input.MouseButton(0, true); s.Frames(3); s.M.Input.MouseButton(0, false); s.Frames(5);
+            s.Type("X"); s.Key(Return);
+            s.Key(KeyS, Cmd); s.Frames(10);
+            var text = File.ReadAllText(Path.Combine(dir, "frozen.n68c"));
+            Assert.StartsWith("N68C 1\nR 2\n", text);
+            Assert.Contains("B2\tX\n", text);
+            s.M.Input.MouseMove(307, 8); s.Frames(30);                          // Freeze Rows Above again: none
+            s.M.Input.MouseButton(0, true); s.Frames(3); s.M.Input.MouseButton(0, false); s.Frames(20);
+            s.M.Input.MouseMove(340, 355); s.Frames(10);
+            s.M.Input.MouseButton(0, true); s.Frames(3); s.M.Input.MouseButton(0, false); s.Frames(20);
+            s.Key(KeyS, Cmd); s.Frames(10);
+            Assert.DoesNotContain("R 2", File.ReadAllText(Path.Combine(dir, "frozen.n68c")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

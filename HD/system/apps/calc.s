@@ -161,6 +161,7 @@ M_FORMAT        equ     20
 M_BOLD          equ     21
 M_INK           equ     22
 M_GROUND        equ     23
+M_FREEZE        equ     24
 KEY_K           equ     $0E
 KEY_1           equ     $1E
 S_OPEN          equ     1                       ; what the file sheet is for
@@ -277,6 +278,7 @@ empty:  movem.l d0/a0,-(sp)
         clr.w   anc_r
         clr.w   lcol
         clr.w   trow
+        clr.w   frz
         clr.w   modified
         clr.w   editing
         clr.l   msg
@@ -465,13 +467,21 @@ row_at: moveq   #0,d0
         bpl.s   .below
         moveq   #0,d0
         move.w  trow,d0
-        tst.w   d0
-        beq.s   .done
+        cmp.w   frz,d0                          ; (the rows frozen at the top: the first, then)
+        bls.s   .first
         subq.w  #1,d0
+        rts
+.first: moveq   #0,d0
         rts
 .below: divu.w  #LINE_H,d0
         and.l   #$FFFF,d0
-        add.w   trow,d0
+        move.l  d6,-(sp)
+        move.l  d7,-(sp)
+        move.l  d0,d7
+        bsr     row_of_line
+        move.l  d6,d0
+        move.l  (sp)+,d7
+        move.l  (sp)+,d6
         cmp.w   #NROWS,d0
         blo.s   .done
         move.w  #NROWS-1,d0
@@ -481,14 +491,18 @@ row_at: moveq   #0,d0
 show_cur:
         movem.l d0-d2,-(sp)
         move.w  cur_r,d0
+        cmp.w   frz,d0                          ; (a row frozen at the top is always in sight)
+        blo.s   .cols
         cmp.w   trow,d0
         bhs.s   .low
         move.w  d0,trow
 .low:   move.w  trow,d1
         add.w   rows,d1
+        sub.w   frz,d1
         cmp.w   d1,d0
         blo.s   .cols
         sub.w   rows,d0
+        add.w   frz,d0
         addq.w  #1,d0
         move.w  d0,trow
 .cols:  move.w  cur_c,d0
@@ -510,21 +524,90 @@ show_cur:
         movem.l (sp)+,d0-d2
         rts
 
-; The first row shown, as far as it may go
+; The first row shown after those frozen at the top, as far as it may go
 clamp_view:
         movem.l d0,-(sp)
         move.w  #NROWS,d0
         sub.w   rows,d0
+        add.w   frz,d0
         bpl.s   .max
         moveq   #0,d0
 .max:   cmp.w   trow,d0
         bge.s   .low
         move.w  d0,trow
-.low:   tst.w   trow
-        bpl.s   .done
-        clr.w   trow
+.low:   move.w  frz,d0
+        cmp.w   trow,d0
+        ble.s   .done
+        move.w  d0,trow
 .done:  movem.l (sp)+,d0
         rts
+
+; Line D7 of the grid (0 its first) → D6 the row shown there: the rows frozen at the top, then from trow
+row_of_line:
+        moveq   #0,d6
+        move.w  d7,d6
+        cmp.w   frz,d6
+        blo.s   .done
+        add.w   trow,d6
+        sub.w   frz,d6
+.done:  rts
+
+; Row D2 → D2 the grid's line it is shown on, or −1 if it is not
+line_of_row:
+        cmp.w   frz,d2
+        blo.s   .done
+        sub.w   trow,d2
+        bmi.s   .hidden
+        add.w   frz,d2
+.done:  rts
+.hidden:
+        moveq   #-1,d2
+        rts
+
+; Column D6 (its left), D5 (its width): its rows chosen light, on each line they are shown on
+sel_fill:
+        movem.l d0-d7,-(sp)
+        move.l  d5,d3
+        move.l  d6,d1
+        moveq   #0,d7
+.line:  cmp.w   rows,d7
+        bhi.s   .done
+        bsr     row_of_line
+        cmp.w   sr0,d6
+        blo.s   .next
+        cmp.w   sr1,d6
+        bhi.s   .next
+        move.l  d7,d2
+        mulu.w  #LINE_H,d2
+        add.w   grid_y0,d2
+        moveq   #LINE_H,d4
+        move.l  #C_SEL,d5
+        rom     ROM_GFXFILL
+.next:  addq.w  #1,d7
+        bra.s   .line
+.done:  movem.l (sp)+,d0-d7
+        rts
+
+; Freeze Rows Above: the rows above the cursor kept at the top as the others scroll, or none again
+do_freeze:
+        tst.w   frz
+        beq.s   .on
+        clr.w   frz
+        move.l  #txt_unfrozen,msg
+        bra.s   .done
+.on:    move.w  cur_r,d0
+        beq     beep_none
+        move.w  rows,d1
+        subq.w  #2,d1
+        cmp.w   d1,d0
+        bhs     beep_none
+        move.w  d0,frz
+        move.w  d0,trow
+        move.l  #txt_frozen,msg
+.done:  move.w  #1,modified
+        bsr     make_title
+        bsr     clamp_view
+        bra     redraw
 
 ; After a change: the cursor in sight, its title as it is
 changed:
@@ -688,15 +771,7 @@ draw_grid:
         move.l  (sp)+,d5
         bsr     is_range
         beq.s   .line
-        bsr     sel_rows                        ; → D2 its top, D4 its height (or D4 0)
-        tst.w   d4
-        beq.s   .line
-        move.l  d6,d1
-        move.l  d5,d3
-        move.l  d5,-(sp)
-        move.l  #C_SEL,d5
-        rom     ROM_GFXFILL
-        move.l  (sp)+,d5
+        bsr     sel_fill
 .line:  move.l  d6,d1                           ; the line at its right
         add.w   d5,d1
         subq.w  #1,d1
@@ -734,9 +809,7 @@ draw_grid:
 .rows:  moveq   #0,d7                           ; each row shown: its head, the line under it
 .row:   cmp.w   rows,d7
         bhi     .cells
-        moveq   #0,d6
-        move.w  trow,d6
-        add.w   d7,d6
+        bsr     row_of_line
         cmp.w   #NROWS,d6
         bhs     .cells
         move.l  d7,d2
@@ -763,6 +836,14 @@ draw_grid:
         move.w  area_w,d3
         sub.w   #ROWHEAD_W,d3
         moveq   #C_SILVER,d5
+        move.w  d7,d0                           ; (under the rows frozen at the top: a darker line)
+        addq.w  #1,d0
+        cmp.w   frz,d0
+        bne.s   .silver
+        moveq   #0,d1
+        move.w  area_w,d3
+        moveq   #C_TEXTDIM,d5
+.silver:
         rom     ROM_GFXFILL
         move.l  (sp)+,d2
         move.l  d6,d0                           ; its number, at the right
@@ -784,46 +865,13 @@ draw_grid:
         bsr     draw_cursor
         bra     all_clip
 
-; Column D7's rows chosen on the screen (sr0 to sr1) → D2 their top, D4 their height (0: none shown)
-sel_rows:
-        movem.l d0-d1,-(sp)
-        moveq   #0,d4
-        move.w  sr0,d0
-        move.w  sr1,d1
-        cmp.w   trow,d1
-        blo.s   .done
-        cmp.w   trow,d0
-        bhs.s   .top
-        move.w  trow,d0
-.top:   move.w  trow,d2
-        add.w   rows,d2
-        cmp.w   d2,d0
-        bhi.s   .done
-        cmp.w   d2,d1
-        bls.s   .bottom
-        move.w  d2,d1
-.bottom:
-        move.w  d1,d4                           ; rows d0 to d1: their place
-        sub.w   d0,d4
-        addq.w  #1,d4
-        mulu.w  #LINE_H,d4
-        moveq   #0,d2
-        move.w  d0,d2
-        sub.w   trow,d2
-        mulu.w  #LINE_H,d2
-        add.w   grid_y0,d2
-.done:  movem.l (sp)+,d0-d1
-        rts
-
 ; Each cell shown that has something in it: a number at its right, a text at its left (on over
 ; the cells after it that are empty), an error red
 draw_cells:
-        moveq   #0,d7                           ; D7 the row shown
+        moveq   #0,d7                           ; D7 the line, D6 the row shown on it
 .row:   cmp.w   rows,d7
         bhi     .done
-        moveq   #0,d6
-        move.w  trow,d6
-        add.w   d7,d6
+        bsr     row_of_line
         cmp.w   #NROWS,d6
         bhs     .done
         moveq   #0,d5                           ; D5 the column, D4 its left
@@ -975,7 +1023,8 @@ draw_cursor:
         cmp.w   lcol,d0
         blo     .done
         move.w  cur_r,d2
-        sub.w   trow,d2
+        bsr     line_of_row
+        tst.w   d2
         bmi     .done
         cmp.w   rows,d2
         bhi     .done
@@ -1426,8 +1475,9 @@ drag:   move.l  d1,d5
         bne     none
         cmp.w   grid_y0,d6                      ; at the edges: scrolled
         bge.s   .low
-        tst.w   trow
-        beq.s   .low
+        move.w  frz,d0
+        cmp.w   trow,d0
+        bhs.s   .low
         subq.w  #1,trow
 .low:   move.w  grid_y1,d0
         subq.w  #2,d0
@@ -1858,7 +1908,7 @@ menu_chosen:
         cmp.w   #M_SUM,d1
         beq     auto_sum
         cmp.w   #M_CLEAR,d1
-        beq.s   .clear
+        beq     .clear
         cmp.w   #M_WIDER,d1
         beq     wider
         cmp.w   #M_NARROWER,d1
@@ -1889,6 +1939,8 @@ menu_chosen:
         beq     do_ink
         cmp.w   #M_GROUND,d1
         beq     do_ground
+        cmp.w   #M_FREEZE,d1
+        beq     do_freeze
         bra     none
 .clear: bsr     clear_range
         bra     redraw
@@ -5282,6 +5334,7 @@ load_doc:
 
 ; An .n68c at A0 (ending with 0): its widths and its cells
 read_n68c:
+        clr.w   frz
 .line:  bsr     next_line                       ; → line_buf, A0 after it (Z set at the end)
         beq     .done
         lea     line_buf,a4
@@ -5289,6 +5342,8 @@ read_n68c:
         move.b  (a4),d5
         cmp.b   #'F',d5                         ; F B3 2: a cell's format (and bold, its colour); G B3 1: its ground
         beq.s   .fmt
+        cmp.b   #'R',d5                         ; R 2: rows frozen at the top
+        beq     .frz
         cmp.b   #'G',d5
         bne     .wid
 .fmt:   cmp.b   #' ',1(a4)
@@ -5325,6 +5380,23 @@ read_n68c:
         bhs.s   .fskip
         move.b  d2,CE_GROUND(a2)
 .fskip: move.l  (sp)+,a0
+        bra     .line
+.frz:   cmp.b   #' ',1(a4)
+        bne     .line
+        addq.l  #2,a4
+        moveq   #0,d2
+.rdig:  moveq   #0,d4
+        move.b  (a4)+,d4
+        sub.b   #'0',d4
+        cmp.b   #9,d4
+        bhi.s   .rdigs
+        mulu.w  #10,d2
+        add.w   d4,d2
+        bra.s   .rdig
+.rdigs: cmp.w   #40,d2                          ; (no more than a window shows)
+        bhi     .line
+        move.w  d2,frz
+        move.w  d2,trow
         bra     .line
 .wid:   cmp.b   #'W',(a4)                       ; W C 14: a column's width
         bne.s   .cell
@@ -5599,6 +5671,15 @@ make_n68c:
 .wnext: addq.w  #1,d0
         cmp.w   #NCOLS,d0
         blo.s   .width
+        tst.w   frz                             ; R 2: the rows frozen at the top
+        beq.s   .nofrz
+        move.b  #'R',(a1)+
+        move.b  #' ',(a1)+
+        moveq   #0,d0
+        move.w  frz,d0
+        bsr     number
+        move.b  #10,(a1)+
+.nofrz:
         move.l  fbuf,a3                         ; (no further than its room)
         add.l   #FILE_MAX-200,a3
         moveq   #0,d6                           ; each cell with something in it: B3, a tab, it
@@ -6049,6 +6130,8 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_ink
         dc.w    M_GROUND
         dc.l    txt_m_ground
+        dc.w    M_FREEZE
+        dc.l    txt_m_freeze
         dc.w    0
         dc.l    0
         dc.w    M_WIDER
@@ -6110,6 +6193,9 @@ txt_m_format:   dc.b    "Number Format",9,"Cmd+1",0
 txt_m_bold:     dc.b    "Bold",9,"Cmd+B",0
 txt_m_ink:      dc.b    "Text Colour",9,"Cmd+K",0
 txt_m_ground:   dc.b    "Cell Colour",9,"Shift+Cmd+K",0
+txt_m_freeze:   dc.b    "Freeze Rows Above",0
+txt_frozen:     dc.b    "The rows above stay at the top",0
+txt_unfrozen:   dc.b    "No rows stay at the top",0
 txt_bold:       dc.b    "Bold",0
 txt_notbold:    dc.b    "Not bold",0
 ink_cols:       dc.b    C_BLACK,76+(4*30),76+(5*30)+(3*5),76+(3*5)+1,76+(2*5)+3,76+(3*30)+5+3,76+(2*30)+(2*5)+2
@@ -6234,6 +6320,7 @@ sc1:        ds.w    1
 sr1:        ds.w    1
 lcol:       ds.w    1                           ; the first column and row shown
 trow:       ds.w    1
+frz:        ds.w    1                           ; the rows frozen at the top (0 none)
 copy_c:     ds.w    1                           ; where what Calc copied came from
 copy_r:     ds.w    1
 shifting:   ds.w    1                           ; (what is pasted is what Calc copied)
