@@ -1932,6 +1932,7 @@ public class NovaOSTests
     [InlineData("designer")]
     [InlineData("write")]
     [InlineData("calc")]
+    [InlineData("cards")]
     public void The_apps_with_the_file_sheet_are_byte_for_byte_what_rmac_builds(string app)
     {
         var options = new AssemblerOptions();

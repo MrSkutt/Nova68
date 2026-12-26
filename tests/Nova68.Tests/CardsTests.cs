@@ -1,0 +1,147 @@
+using Nova68.Core;
+
+namespace Nova68.Tests;
+
+/// <summary>Cards, NovaOS's card file (HD/system/apps/cards.s): cards typed, found by what is in them, sorted as Swedish
+/// sorts (å ä ö after z), their fields added, renamed and removed, saved and read as CSV (a comma, a semicolon or a tab
+/// between fields, quotes) and printed as a list or as labels.</summary>
+[Collection(nameof(CpuCollection))]
+public class CardsTests
+{
+    private static string Root()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(root!.FullName, "Nova68.slnx"))) root = root.Parent;
+        return root.FullName;
+    }
+
+    private const int Cmd = 0xE3, Shift = 0xE1, Return = 0x28, Tab = 0x2B, Esc = 0x29, Up = 0x52, Down = 0x51, Backspace = 0x2A;
+    private const int KeyN = 0x11, KeyO = 0x12, KeyP = 0x13, KeyS = 0x16;
+    // Its menu's items, as they are on the screen
+    private const int MenuLabels = 137, MenuSort = 161, MenuAdd = 195, MenuRemove = 212;
+
+    private static string Drive()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"nova68-cards-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "system", "apps"));
+        foreach (var f in new[] { "novaos.n68", "icons.bin" })
+            File.Copy(Path.Combine(Root(), "HD", "system", f), Path.Combine(dir, "system", f));
+        foreach (var f in new[] { "cards.app", "printer.app" })
+            File.Copy(Path.Combine(Root(), "HD", "system", "apps", f), Path.Combine(dir, "system", "apps", f));
+        return dir;
+    }
+
+    private sealed class Session : IDisposable
+    {
+        public readonly Machine M = new();
+        public Session(string dir)
+        {
+            M.LoadRom(SystemRom.Load());
+            M.Host.Mount(dir);
+            M.Host.Printer = new Nova68.Printer.DotMatrixPrinter();
+            M.Host.BootPath = "system/apps/cards.app";
+            M.Reset();
+            Frames(90);
+        }
+        public void Frames(int n) { for (var i = 0; i < n; i++) M.RunFrame(); }
+        public void Key(int code, params int[] held)
+        {
+            foreach (var k in held) M.Input.KeyDown(k);
+            M.Input.KeyDown(code); Frames(2); M.Input.KeyUp(code); Frames(3);
+            foreach (var k in held) M.Input.KeyUp(k);
+            Frames(2);
+        }
+        public void Type(string text) { foreach (var ch in text) { M.Input.Text(ch.ToString()); Frames(1); } Frames(3); }
+        public void Card(params string[] fields)
+        {
+            Key(KeyN, Cmd);
+            foreach (var f in fields) { Type(f); Key(Tab); }
+            Key(Esc);
+        }
+        public void Menu(int y)
+        {
+            M.Input.MouseMove(310, 9); Frames(5); M.Input.MouseButton(0, true); Frames(3); M.Input.MouseButton(0, false); Frames(8);
+            M.Input.MouseMove(330, y); Frames(5); M.Input.MouseButton(0, true); Frames(3); M.Input.MouseButton(0, false); Frames(15);
+        }
+        public void SaveAs(string name) { Key(KeyS, Cmd, Shift); Frames(10); Type(name); Key(Return); Frames(20); }
+        public void Dispose() => M.Dispose();
+    }
+
+    private static string Printout(string dir) => File.ReadAllText(Directory.GetFiles(Path.Combine(dir, "Printouts"), "*.prn").Single());
+
+    [Fact]
+    public void Cards_are_typed_sorted_as_Swedish_sorts_found_saved_and_printed_as_a_list()
+    {
+        var dir = Drive();
+        try
+        {
+            using var s = new Session(dir);
+            s.Card("Örjan Berg", "Storgatan 3", "123 45", "Umeå", "090-12 34 56");
+            s.Card("Anna Lind", "Ekvägen 12", "411 01", "Göteborg", "031-11 22 33", "anna@example.com");
+            s.Card("Åsa Ek", "Byvägen 1", "752 20", "Uppsala");
+            s.Card("Ärla Holm", "Kyrkogatan 8, \"Gula huset\"", "222 22", "Lund", "", "", "Likes the radio");
+            s.Card("bertil Strand", "Havsvägen 5", "981 31", "Kiruna");
+            s.Card();                                                           // (an empty one: last when sorted)
+            s.Menu(MenuSort);
+            s.SaveAs("people");
+            Assert.Equal(
+                "Name,Address,Postcode,City,Phone,Email,Notes\n"
+                + "Anna Lind,Ekvägen 12,411 01,Göteborg,031-11 22 33,anna@example.com,\n"
+                + "bertil Strand,Havsvägen 5,981 31,Kiruna,,,\n"
+                + "Åsa Ek,Byvägen 1,752 20,Uppsala,,,\n"
+                + "Ärla Holm,\"Kyrkogatan 8, \"\"Gula huset\"\"\",222 22,Lund,,,Likes the radio\n"
+                + "Örjan Berg,Storgatan 3,123 45,Umeå,090-12 34 56,,\n"
+                + ",,,,,,\n",
+                File.ReadAllText(Path.Combine(dir, "people.cards")));
+            s.Type("GÖTEBORG");                                                 // found, as capitals or not
+            s.Key(KeyP, Cmd); s.Frames(60);                                     // the cards found, printed
+            var lines = Printout(dir).Split("\r\n");
+            Assert.Equal("\u001b@", lines[0]);
+            // each column as wide as its widest (of those found), as many as fit in 75 letters: Notes does not
+            static string Row(params string[] cells) =>
+                "     " + string.Join("  ", cells.Select((c, i) => c.PadRight(new[] { 9, 10, 8, 8, 12, 16 }[i]))).TrimEnd();
+            Assert.Equal("\u001bE" + Row("Name", "Address", "Postcode", "City", "Phone", "Email"), lines[3]);
+            Assert.Equal("\u001bF     " + new string('-', 73), lines[4]);
+            Assert.Equal(Row("Anna Lind", "Ekvägen 12", "411 01", "Göteborg", "031-11 22 33", "anna@example.com"), lines[5]);
+            Assert.Equal("", lines[6]);
+            Assert.EndsWith("- 1 -\f", Printout(dir));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_CSV_with_semicolons_is_read_its_fields_changed_a_card_deleted_and_labels_printed()
+    {
+        var dir = Drive();
+        File.WriteAllText(Path.Combine(dir, "club.csv"),
+            "Name;Phone;City\r\n\"Holm; Ärla\";040-1;Lund\r\nBerg, Örjan;090-2;Umeå\r\n\r\nEk, Åsa;018-3;Uppsala\r\nLind, Anna;031-4;Göteborg\r\n");
+        try
+        {
+            using var s = new Session(dir);
+            s.Key(KeyO, Cmd); s.Frames(10); s.Type("club"); s.Key(Return); s.Frames(20);
+            s.Key(Return); s.Key(Tab); s.Key(Tab);                              // sorted by City
+            s.Menu(MenuSort);
+            s.Key(Esc);
+            s.Key(Down);                                                        // Umeå: deleted, Sure? first
+            s.Key(Backspace, Cmd);
+            s.Key(Backspace, Cmd);
+            s.Menu(MenuAdd); s.Type("Born"); s.Key(Return);                     // a field added, its name typed
+            s.Key(Return); s.Key(Tab);                                          // Phone: removed when asked again
+            s.Menu(MenuRemove); s.Menu(MenuRemove);
+            s.Key(Esc); s.Key(Up); s.Key(Return); s.Key(Tab); s.Key(Tab); s.Type("1970"); s.Key(Esc);
+            s.SaveAs("club2.csv");
+            Assert.Equal(
+                "Name,City,Born\n\"Lind, Anna\",Göteborg,\nHolm; Ärla,Lund,1970\n\"Ek, Åsa\",Uppsala,\n",
+                File.ReadAllText(Path.Combine(dir, "club2.csv")));
+            s.Menu(MenuLabels); s.Frames(60);
+            var lines = Printout(dir).Split("\r\n");
+            static string Labels(params string[] texts) => ("     " + string.Concat(texts.Select(t => t.PadRight(25)))).TrimEnd();
+            Assert.Equal("", lines[3]);                                         // (a label's top)
+            Assert.Equal(Labels("Lind, Anna", "Holm; Ärla", "Ek, Åsa"), lines[4]);
+            Assert.Equal(Labels("Göteborg", "Lund", "Uppsala"), lines[5]);
+            Assert.Equal(Labels("", "1970"), lines[6]);
+            Assert.Equal("", lines[7]);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+}

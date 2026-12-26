@@ -10,6 +10,10 @@
 - `HD/examples/basic/speech.bas` speaks in five voices and says what you type.
 - `say` in NovaOS's terminal reads its words aloud.
 
+### Cards, a card file
+
+- **Cards** (*Apps → Tools → Cards*) is the third of NovaOS's office: index cards with up to 8 fields (addresses to begin with), listed by their first field, found by anything in them as they are typed, sorted by any field as Swedish sorts, their fields added, renamed and removed. A file of cards is a CSV with its fields' names first; any CSV opens. It prints the cards found as a list or as labels three across.
+
 ### Calc, a spreadsheet
 
 - **Calc** (*Apps → Tools → Calc*) is the second of NovaOS's office: columns A to Z and 250 rows of numbers, texts and formulas (`+ - * / ^`, comparisons, `SUM`, `AVERAGE`, `MIN`, `MAX`, `COUNT`, `IF`, `ABS`, `INT`, `ROUND`, `SQRT`), worked out again at each change, with `#DIV/0`, `#REF`, `#CIRC` and the rest told in red. Copied cells are pasted with their formulas' cells moved (`$B$3` kept), Fill Down, Fill Right and AutoSum, a range's count, sum and average at the foot. It saves an `.n68c` or a CSV, reads CSVs with commas, semicolons (and decimal commas) or tabs, and prints the cells used.

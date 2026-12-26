@@ -4,8 +4,8 @@ colours that stay whatever the look (the colour cube: 76 + r*30 + g*5 + b, r and
 
     python3 tools/assets/system/make_office_icons.py
 
-writes HD/system/apps/write_icon.bin (a page of text, a pencil across it) and calc_icon.bin (a sheet
-of cells, a bar chart over it)."""
+writes HD/system/apps/write_icon.bin (a page of text, a pencil across it), calc_icon.bin (a sheet of
+cells, a bar chart over it) and cards_icon.bin (index cards in a box)."""
 import os
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..")
@@ -101,5 +101,36 @@ def calc_icon():
     return p
 
 
+def cards_icon():
+    p = [[0] * 32 for _ in range(32)]
+    red, blue, box, boxdark, tab = cube(5, 1, 1), cube(3, 4, 4), cube(3, 2, 1), cube(2, 1, 0), cube(4, 4, 2)
+    for i, (x0, y0) in enumerate(((9, 3), (6, 7), (3, 11))):   # three cards, one before the other
+        for y in range(y0, y0 + 13):
+            for x in range(x0, x0 + 22):
+                p[y][x] = PAPER
+        for x in range(x0, x0 + 22):                            # their edges
+            p[y0][x] = INK
+            p[y0 + 12][x] = INK
+        for y in range(y0, y0 + 13):
+            p[y][x0] = INK
+            p[y][x0 + 21] = INK
+        for x in range(x0 + 1, x0 + 21):                        # a red line under the name
+            p[y0 + 3][x] = red
+        for x in range(x0 + 14, x0 + 20):                       # a tab
+            p[y0 - 1][x] = tab if i == 2 else INK
+    for x in range(x0 + 3, x0 + 12):                            # the front one: its name and lines
+        p[y0 + 2][x] = INK
+    for k in (6, 9):
+        for x in range(x0 + 1, x0 + 21):
+            p[y0 + k][x] = blue
+    for y in range(20, 30):                                     # the box they stand in
+        for x in range(1, 31):
+            p[y][x] = box if y > 21 else boxdark
+    for x in range(1, 31):
+        p[29][x] = boxdark
+    return p
+
+
 save("write_icon.bin", write_icon())
 save("calc_icon.bin", calc_icon())
+save("cards_icon.bin", cards_icon())
