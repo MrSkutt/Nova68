@@ -34,6 +34,7 @@
 ### Maps from Tiled
 - `MAP LOAD "level.tmx" [, "layer"]` reads a layer of a map made in Tiled (`.tmx`, `.tmj`), and `TILE LOAD "level.tmx" [, "layer"]` the tileset it uses, cut as Tiled cuts it (margin, spacing, a colour to see through). CSV, Base64 with zlib or gzip, XML cells and infinite maps; tilesets in the map or in `.tsx` and `.tsj` files.
 - `MAP OBJECTS "level.tmx", "coin", X(), Y() [, count]` puts the places of a Tiled map's objects with that name or type (or in a layer of that name) in arrays.
+- `HD/examples/basic/meadow.bas`: Bean walks and jumps over a meadow made in Tiled, two layers with him between them, picking up the coins its objects place.
 - Tiles flipped in Tiled are turned over on the screen too (the video chip's MAP_FLIPX, MAP_FLIPY, each tile's parts put the other way round).
 - The map editor opens Tiled maps as new maps (a layer of them, with their tiles); the project panel shows their layers, tilesets and objects.
 - A picture, tileset or map that cannot be read is an error in Basic, where the compiler stopped before.

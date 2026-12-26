@@ -225,6 +225,40 @@ public class TiledTests
     }
 
     [Fact]
+    public void The_meadow_example_walks_Bean_over_a_Tiled_map_and_picks_up_its_coins()
+    {
+        var root = AppContext.BaseDirectory[..AppContext.BaseDirectory.IndexOf("tests", StringComparison.Ordinal)];
+        var basic = Path.Combine(root, "HD", "examples", "basic");
+        var options = new AssemblerOptions();
+        options.IncludePaths.Add(Path.Combine(root, "sdk"));
+        var r = BasicCompiler.CompileFile(Path.Combine(basic, "meadow.bas"), options);
+        Assert.True(r.Success, string.Join("\n", r.Errors));
+        Assert.Equal(File.ReadAllBytes(Path.Combine(basic, "meadow.n68")), r.Assembly.Output);      // (the one on HD is its build)
+
+        using var m = new Machine();
+        m.LoadRom(SystemRom.Load());
+        m.Host.Mount(basic);
+        m.Host.BootPath = "meadow.n68";
+        m.Reset();
+        for (var i = 0; i < 90; i++) m.RunFrame();
+        const uint Sprites = 0xFF01_0000 + 0x2000;
+        int CoinsShown() => Enumerable.Range(10, 32).Count(n => (m.Bus.Read16(Sprites + (uint)n * 0x20) & 1) != 0);
+        Assert.Equal(32, CoinsShown());                                                    // the map's 32 coins
+        var standing = m.Bus.Read32(Sprites + 0x20 + 8);
+        m.Input.KeyDown(79);                                                               // Right
+        for (var i = 0; i < 150; i++) m.RunFrame();
+        m.Input.KeyUp(79);
+        Assert.Equal(standing, m.Bus.Read32(Sprites + 0x20 + 8));                          // on the same ground
+        Assert.InRange(CoinsShown(), 26, 29);                                              // the coins on the ground taken
+
+        // The trees' crowns are a tile and the same turned over
+        const uint Back = 0xFF01_0000 + 0x100 + 0x20;
+        var map = m.Bus.Read32(Back + 8);
+        var cells = Enumerable.Range(0, 80 * 23).Select(i => (int)m.Bus.Read16(map + (uint)i * 2)).ToArray();
+        Assert.Contains(cells, c => (c & 0x1000) != 0 && (c & 0xFFF) == 12);
+    }
+
+    [Fact]
     public void Tiles_turned_over_in_Tiled_are_turned_over_on_the_screen()
     {
         var dir = Dir();
