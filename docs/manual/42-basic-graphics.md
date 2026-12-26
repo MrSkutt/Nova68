@@ -102,7 +102,7 @@ Sprites are Nova 68's hardware sprites, numbered 0–255; a higher number is in 
 | `SPRITE ZOOM no, percent [, percentY]` | Size, 100 = normal; negative mirrors |
 | `SPRITE ROTATE no, degrees` | Turns it clockwise around its centre |
 | `SPRITE ALPHA no, value` | 0 invisible – 255 solid |
-| `SPRITE HANDLE no, x, y` | The point of the picture that `SPRITE POS` puts at x, y |
+| `SPRITE HANDLE no, x, y` | The point of the picture that `SPRITE POS` puts at x, y, zoomed and turned over too (`SPRITE ROTATE` turns the picture about its middle) |
 | `SPRITE PRIORITY no, 0–3` | In front of or behind the layers: 3 (the default) is in front of everything, 1 in front of the text screen, 0 behind it |
 | `SPRITE#X(no)`, `SPRITE#Y`, `SPRITE#WIDTH`, `SPRITE#HEIGHT`, `SPRITE#FRAME`, `SPRITE#VISIBLE` | Its values |
 | `SPRITE#ANIM(no)` | 1 while it plays a tag, 0 when the tag has played as often as it should, or was stopped |

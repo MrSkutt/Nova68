@@ -429,6 +429,45 @@ public class BasicTests
     }
 
     [Fact]
+    public void A_sprites_handle_stays_where_it_is_as_it_is_zoomed_and_turned_over()
+    {
+        var dir = Directory.CreateTempSubdirectory("nova68-handle").FullName;
+        try
+        {
+            File.WriteAllBytes(Path.Combine(dir, "pic.png"), MakePng(24, 24, Enumerable.Repeat(0xFFFF0000u, 24 * 24).ToArray()));
+            var path = Path.Combine(dir, "test.bas");
+            // The handle at the feet (12, 22) of a picture of 24 x 24, zoomed about its middle (12, 12)
+            File.WriteAllText(path, """
+                SPRITE LOAD 1, "pic.png"
+                SPRITE HANDLE 1, 12, 22
+                SPRITE ZOOM 1, 200
+                SPRITE POS 1, 100, 100
+                SPRITE LOAD 2, "pic.png"
+                SPRITE HANDLE 2, 4, 22
+                SPRITE POS 2, 100, 100
+                SPRITE ZOOM 2, -300, 50
+                DO : WAIT VBL : LOOP
+                """);
+            var r = BasicCompiler.CompileFile(path, Options());
+            Assert.True(r.Success, string.Join("\n", r.Errors));
+            File.WriteAllBytes(Path.Combine(dir, "test.n68"), r.Assembly.Output);
+            using var m = new Machine();
+            m.LoadRom(SystemRom.Load());
+            m.Host.Mount(dir);
+            m.Host.BootPath = "test.n68";
+            m.Reset();
+            for (var i = 0; i < 20; i++) m.RunFrame();
+            uint Reg(int n, uint offset) => m.Video.Read(Video.SpriteBase + (uint)n * Video.SpriteStride + offset, 4);
+            // 100 − (12 + 0 × 2) across; 100 − (12 + 10 × 2) down: the feet at 100 at twice the size
+            Assert.Equal((88u << 16, 68u << 16), (Reg(1, Video.SX), Reg(1, Video.SY)));
+            // Turned over, the handle 8 left of the middle is 8 right of it, three times: 100 − (12 + 24); half as high: 100 − (12 + 5)
+            // (and SPRITE ZOOM after SPRITE POS places it again)
+            Assert.Equal((64u << 16, 83u << 16), (Reg(2, Video.SX), Reg(2, Video.SY)));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Sprites_from_png_files()
     {
         var dir = Directory.CreateTempSubdirectory("nova68-sprites").FullName;

@@ -26,7 +26,7 @@ DIM Got(Coins)
 
 ; Bean, twice his size, between the layers (priority 2: before Back, behind Front)
 SPRITE LOAD 1, "pictures/bean.aseprite"
-SPRITE HANDLE 1, 12, 12
+SPRITE HANDLE 1, 12, 22
 SPRITE PRIORITY 1, 2
 X = BX(0) : Y = BY(0) : VY = 0 : Dir = 1 : Air = 0
 
@@ -85,9 +85,8 @@ DO
   IF CamX > LEVELW - 640 THEN CamX = LEVELW - 640
   SCREEN SELECT 1 : TILE DRAW -CamX, -TOP
   SCREEN SELECT 2 : TILE DRAW -CamX, -TOP
-  ; (zoomed about the picture's middle: his feet are 10 pixels below it, 20 at twice the size)
   SPRITE ZOOM 1, 200 * Dir, 200
-  SPRITE POS 1, X - CamX, Y - TOP - 20
+  SPRITE POS 1, X - CamX, Y - TOP
 
   ; The coins turn, and one Bean touches is his
   FOR I = 0 TO Coins - 1

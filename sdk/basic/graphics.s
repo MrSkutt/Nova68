@@ -1038,20 +1038,49 @@ rt_spr_pos:
         move.l  d0,RT_SPR_X(a2)
         move.l  d1,RT_SPR_Y(a2)
 rt_spr_place:
-        ; the registers: the position minus the handle, and on
+        ; the registers: the position minus the handle, and on. The chip zooms and turns a sprite over about
+        ; its middle, so the handle is taken from the middle as large as the zoom and turned over with it
+        movem.l d2-d4,-(sp)
         move.l  RT_SPR_X(a2),d0
         move.w  RT_SPR_HX(a2),d1
-        swap    d1
-        clr.w   d1
-        sub.l   d1,d0
+        move.w  SPR_W(a1),d2
+        move.l  SPR_SCALEX(a1),d3
+        moveq   #SPR_FLIPX,d4
+        bsr.s   .handle
         move.l  d0,SPR_X(a1)
         move.l  RT_SPR_Y(a2),d0
         move.w  RT_SPR_HY(a2),d1
-        swap    d1
-        clr.w   d1
-        sub.l   d1,d0
+        move.w  SPR_H(a1),d2
+        move.l  SPR_SCALEY(a1),d3
+        moveq   #SPR_FLIPY,d4
+        bsr.s   .handle
         move.l  d0,SPR_Y(a1)
-        move.w  SPR_CTRL(a1),d0
+        movem.l (sp)+,d2-d4
+        bra.s   .ctrl
+        ; D0 the place (16.16), D1.W the handle, D2.W the size, D3 the zoom (16.16, 0 = 1), D4.W the flip's bit
+        ; → D0 the edge: the place − (size / 2 + (handle − size / 2) × zoom, the other way when turned over)
+.handle:
+        swap    d1
+        clr.w   d1                      ; the handle, 16.16
+        and.l   #$FFFF,d2
+        swap    d2
+        lsr.l   #1,d2                   ; half the size, 16.16
+        sub.l   d2,d1                   ; the handle from the middle
+        and.w   SPR_CTRL(a1),d4
+        beq.s   .way
+        neg.l   d1                      ; turned over: on the other side of the middle
+.way:   tst.l   d3
+        beq.s   .one
+        muls.l  d3,d4:d1                ; × the zoom: 16.16 × 16.16, 64 bits …
+        swap    d1                      ; … of which the middle 32 are the product in 16.16
+        and.l   #$FFFF,d1
+        swap    d4
+        clr.w   d4
+        or.l    d4,d1
+.one:   add.l   d2,d1
+        sub.l   d1,d0
+        rts
+.ctrl:  move.w  SPR_CTRL(a1),d0
         btst    #0,d0
         bne.s   .on
         and.w   #SPR_FLIPX|SPR_FLIPY,d0
@@ -1068,7 +1097,7 @@ rt_spr_move:
         fmove.l fp1,d1
         add.l   d0,RT_SPR_X(a2)
         add.l   d1,RT_SPR_Y(a2)
-        bra.s   rt_spr_place
+        bra     rt_spr_place
 
 ; SPRITE HANDLE: D0 = the sprite, D1 = x, D2 = y
 rt_spr_handle:
@@ -1078,7 +1107,7 @@ rt_spr_handle:
         move.w  d1,RT_SPR_HX(a2)
         move.w  d2,RT_SPR_HY(a2)
         btst    #0,SPR_CTRL+1(a1)
-        bne.s   rt_spr_place
+        bne     rt_spr_place
         rts
 
 ; SPRITE ON / OFF: D0 = the sprite, D1 = 1 on, 0 off
@@ -1118,6 +1147,8 @@ rt_spr_zoom:
         fmul.d  #655.36,fp1
         fmove.l fp0,SPR_SCALEX(a1)
         fmove.l fp1,SPR_SCALEY(a1)
+        btst    #0,SPR_CTRL+1(a1)
+        bne     rt_spr_place            ; (on: its handle is where it was, at the new size)
         rts
 
 ; SPRITE ROTATE: D0 = the sprite, FP0 = degrees

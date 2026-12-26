@@ -57,6 +57,11 @@
 - A creature that has lost your way, at a shut door with you near behind it, stays there and scratches at it, heard from its side.
 - The fastest way out is kept (`darkcorners.hi`, not when the operator has made you invincible), and shown on the title and at the end.
 
+### And else
+
+- `SPRITE HANDLE` counts with `SPRITE ZOOM`: the chip zooms a sprite about its middle, and the handle stayed where it was unzoomed, so a figure zoomed by its feet stood in the ground (Bean in `walk.bas` sank 20 pixels into it). The handle is now zoomed and turned over with the picture.
+- Little Hours: fireworks at the turn of the year, in Nova 68's village and the Mac's.
+
 ## 0.15.0 (preview)
 
 A silver box, and a village. The tracker has a TB-303 and a drum machine: lines that slide and accent, by chance or drawn by hand, and grooves whose volumes and shifts are played with until they are right, all heard with the song before anything is written in it, in the editor's tracker and in NovaOS's own. A song for two of them and two demos to it. Little Hours, a small village that lives by the clock and by the year, in the machine and on a Mac's screen saver and desktop. And a third level in Updraft.
