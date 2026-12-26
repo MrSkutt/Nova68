@@ -23,7 +23,9 @@
 
 - **Folio** (*Apps → Tools → Folio*) lays out an A4 page as the desktop publishing of the Atari ST did: frames of text and of pictures put where they are wanted, moved and made larger with the mouse, on whole millimetres. Text is drawn in outline fonts (Serif and Sans, each bold too) at any size from 4 to 200 points, with smooth edges, at the left, in the middle, at the right or justified; text that does not fit is marked. The page is seen whole, at 100 % or at 200 %. Made for 1280 × 720.
 - Calamus files: its vector pictures (`.cvg`) are placed and drawn at any size, and the texts of its documents (`.cdk`) are read from their Atari characters (not yet their frames and fonts).
-- A `.folio` keeps the page; the fonts (`system/fonts/*.n68o`) are made from Tinos and Lato.
+- Columns (1–4 in a text frame), text running on from frame to frame (*Link Text To*, *Unlink*), up to 99 pages, frames on every page with the page number, rulers in centimetres with guides dragged from them that frames snap to.
+- *Print* (Cmd+P) prints every page on the dot-matrix printer as graphics: smooth letters, greys as more or fewer dots.
+- A `.folio` keeps the pages; the fonts (`system/fonts/*.n68o`) are made from Tinos and Lato.
 
 ### Cards, a card file
 

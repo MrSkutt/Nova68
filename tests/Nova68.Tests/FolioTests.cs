@@ -21,7 +21,14 @@ public class FolioTests
     private const int KeyO = 0x12, KeyS = 0x16;
     // Its bar and menu, as they are on the screen (its window's contents from 65, 71)
     private const int ToolText = 165, FontSans = 339, SizeField = 392, AlignJustify = 653, BarY = 87;
-    private const int MenuPlaceText = 86, MenuPlacePicture = 103;
+    private const int Cols2 = 750, PageNext = 1046, PageY = 664;
+    private const int KeyP = 0x13, PageDown = 0x4E;
+    private const int MenuPrint = 79, MenuPlaceText = 103, MenuPlacePicture = 120, MenuLink = 144, MenuEvery = 178,
+        MenuPageNumber = 195, MenuNewPage = 219;
+
+    /// <summary>A place on the page (tenths of a mm) on the screen, the page seen whole in the window at 1280 × 720:
+    /// its left 331, top 66 in the window (its content at 65, 71), 11077 pixels a tenth of a mm (16.16).</summary>
+    private static (int X, int Y) At(int x, int y) => (65 + 331 + (int)Math.Round(x * 11077 / 65536.0), 71 + 66 + (int)Math.Round(y * 11077 / 65536.0));
 
     private static string Drive()
     {
@@ -50,6 +57,7 @@ public class FolioTests
         {
             M.LoadRom(SystemRom.Load());
             M.Host.Mount(dir);
+            M.Host.Printer = new Nova68.Printer.DotMatrixPrinter();
             M.Host.BootPath = "system/apps/folio.app";
             M.Reset();
             Frames(120);
@@ -78,18 +86,25 @@ public class FolioTests
         public void Dispose() => M.Dispose();
     }
 
-    private sealed record Frame(int Kind, int Font, int Bold, int Align, int X, int Y, int W, int H, int Pt, string Text, byte[] Picture);
+    private sealed record Frame(int Kind, int Font, int Bold, int Align, int X, int Y, int W, int H, int Pt, string Text, byte[] Picture,
+        int Page = 0, int Next = 0, int Cols = 1);
+
+    private sealed record Doc(int Pages, int[] Guides, List<Frame> Frames);
 
     private static int Be16(byte[] b, int o) => (b[o] << 8) | b[o + 1];
 
-    /// <summary>A .folio read: "FOLIO1", its version, its frames each with its text and picture (padded even).</summary>
-    private static List<Frame> Page(string path)
+    private static List<Frame> Page(string path) => Read(path).Frames;
+
+    /// <summary>A .folio read: "FOLIO1", its version (2), its frames, pages and guides, the guides, then its frames each
+    /// with its text and picture (padded even).</summary>
+    private static Doc Read(string path)
     {
         var b = File.ReadAllBytes(path);
         Assert.Equal("FOLIO1", Encoding.ASCII.GetString(b, 0, 6));
-        Assert.Equal(1, Be16(b, 6));
+        Assert.Equal(2, Be16(b, 6));
         var frames = new List<Frame>();
-        var o = 10;
+        var guides = Enumerable.Range(0, Be16(b, 12)).Select(i => Be16(b, 14 + 2 * i)).ToArray();
+        var o = 14 + 2 * guides.Length;
         for (var i = 0; i < Be16(b, 8); i++)
         {
             var r = o; o += 32;
@@ -97,10 +112,45 @@ public class FolioTests
             var plen = (b[r + 16] << 24) | (b[r + 17] << 16) | (b[r + 18] << 8) | b[r + 19];
             var text = Encoding.UTF8.GetString(b, o, len); o += len + (len & 1);
             var pic = b[o..(o + plen)]; o += plen + (plen & 1);
-            frames.Add(new Frame(b[r], b[r + 1], b[r + 2], b[r + 3], Be16(b, r + 4), Be16(b, r + 6), Be16(b, r + 8), Be16(b, r + 10), Be16(b, r + 12), text, pic));
+            frames.Add(new Frame(b[r], b[r + 1], b[r + 2], b[r + 3], Be16(b, r + 4), Be16(b, r + 6), Be16(b, r + 8), Be16(b, r + 10), Be16(b, r + 12), text, pic,
+                b[r + 21], b[r + 22], b[r + 23]));
         }
         Assert.Equal(b.Length, o);
-        return frames;
+        return new Doc(Be16(b, 10), guides, frames);
+    }
+
+    /// <summary>A .folio made: its pages, guides and frames (version 2).</summary>
+    private static byte[] Make(int pages, int[] guides, params Frame[] frames)
+    {
+        var b = new List<byte>("FOLIO1"u8.ToArray());
+        void Word(int v) { b.Add((byte)(v >> 8)); b.Add((byte)v); }
+        Word(2); Word(frames.Length); Word(pages); Word(guides.Length);
+        foreach (var g in guides) Word(g);
+        foreach (var f in frames)
+        {
+            var text = Encoding.UTF8.GetBytes(f.Text);
+            b.AddRange([(byte)f.Kind, (byte)f.Font, (byte)f.Bold, (byte)f.Align]);
+            Word(f.X); Word(f.Y); Word(f.W); Word(f.H); Word(f.Pt); Word(text.Length);
+            Word(f.Picture.Length >> 16); Word(f.Picture.Length & 0xFFFF);
+            b.AddRange([0, (byte)f.Page, (byte)f.Next, (byte)f.Cols, 0, 0, 0, 0, 0, 0, 0, 0]);
+            b.AddRange(text); if ((text.Length & 1) != 0) b.Add(0);
+            b.AddRange(f.Picture); if ((f.Picture.Length & 1) != 0) b.Add(0);
+        }
+        return [.. b];
+    }
+
+    /// <summary>The pixels in a rectangle of the screen that are neither the page's white nor the frames' and guides' blues.</summary>
+    private static int Ink(Session s, int x0, int y0, int x1, int y1)
+    {
+        var n = 0;
+        for (var y = y0; y < y1; y++)
+            for (var x = x0; x < x1; x++)
+            {
+                var c = s.Pixel(x, y);
+                var r = (c >> 16) & 255; var g = (c >> 8) & 255; var bl = c & 255;
+                if (c != 0xFFFFFF && !(bl > r + 40 && bl > 150)) n++;
+            }
+        return n;
     }
 
     /// <summary>A Calamus picture: "CALAMUSCVG", its size, then paths, each a box (0–16384 in the picture), its fill
@@ -138,7 +188,8 @@ public class FolioTests
             using var s = new Session(dir);
             Assert.Equal((1280, 720), (s.M.Video.ScreenWidth, s.M.Video.ScreenHeight));
             s.Click(ToolText, BarY);
-            s.Drag(410, 150, 720, 260);                                 // a frame drawn: 16 × 17 mm on, 178 × 63 mm
+            var (x0, y0) = At(160, 170); var (x1, y1) = At(1940, 800); var (x2, y2) = At(2060, 970);
+            s.Drag(x0, y0, x1, y1);                                     // a frame drawn: 16 × 17 mm on, 178 × 63 mm
             s.Type("Folio, a page");
             s.Key(Return);
             s.Type("Åsa läser.");
@@ -146,7 +197,7 @@ public class FolioTests
             s.Click(FontSans, BarY);
             s.Click(SizeField, BarY); s.Key(Backspace); s.Key(Backspace); s.Type("20"); s.Key(Return);
             s.Click(AlignJustify, BarY);
-            s.Drag(720, 260, 740, 290);                                 // its corner: larger, on whole millimetres
+            s.Drag(x1, y1, x2, y2);                                     // its corner: larger, on whole millimetres
             s.Key(Right);                                               // a millimetre right, a centimetre down
             s.Key(Down, Shift);
             s.Frames(20);
@@ -189,10 +240,12 @@ public class FolioTests
             {
                 s.Place(MenuPlacePicture, "sun.cvg");                  // a new picture frame: 75 × 60 mm on, 60 × 60 mm
                 s.Frames(20);
-                Assert.Equal(0x000000u, s.Pixel(540, 277));            // the picture, as wide as the frame, in its middle
-                Assert.Equal(0x6E788Eu, s.Pixel(590, 277));
-                Assert.Equal(0xFFFFFFu, s.Pixel(565, 240));            // (above it: the page)
-                s.Click(600, 600);                                      // nothing chosen: the text in a new frame
+                var (bx, by) = At(906, 894); var (gx, _) = At(1192, 894); var (wx, wy) = At(1049, 682);
+                Assert.Equal(0x000000u, s.Pixel(bx, by));              // the picture, as wide as the frame, in its middle
+                Assert.Equal(0x6E788Eu, s.Pixel(gx, by));
+                Assert.Equal(0xFFFFFFu, s.Pixel(wx, wy));              // (above it: the page)
+                var (nx, ny) = At(1250, 2752);
+                s.Click(nx, ny);                                        // nothing chosen: the text in a new frame
                 s.Place(MenuPlaceText, "letter.cdk");
                 s.SaveAs("two");
             }
@@ -206,10 +259,99 @@ public class FolioTests
             {
                 s.Key(KeyO, Cmd); s.Frames(10); s.Type("two"); s.Key(Return); s.Frames(60);   // opened in its window
                 s.Frames(20);
-                Assert.Equal(0x000000u, s.Pixel(540, 277));
+                var (bx, by) = At(906, 894);
+                Assert.Equal(0x000000u, s.Pixel(bx, by));
                 s.SaveAs("three");
             }
             Assert.Equal(File.ReadAllBytes(Path.Combine(dir, "two.folio")), File.ReadAllBytes(Path.Combine(dir, "three.folio")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    private const string Story = "The valley lies still under the snow, and the river has frozen from the mill to the bridge. " +
+        "In the evenings the lamps are lit one by one along the road, and the children skate until they are called in. ";
+
+    [Fact]
+    public void A_text_runs_on_in_columns_and_into_the_frame_on_the_next_page_numbered_on_every_page_and_printed()
+    {
+        var dir = Drive();
+        var text = string.Concat(Enumerable.Repeat(Story, 30));
+        File.WriteAllBytes(Path.Combine(dir, "winter.folio"), Make(2, [150 | 0x8000],
+            new Frame(1, 0, 0, 0, 150, 150, 1800, 1000, 11, text, [], Page: 0, Next: 2, Cols: 2),
+            new Frame(1, 0, 0, 0, 150, 150, 1800, 1000, 11, "", [], Page: 1),
+            new Frame(1, 1, 0, 1, 150, 2800, 1800, 100, 9, "Page \u0001", [], Page: 255)));
+        try
+        {
+            using var s = new Session(dir);
+            s.Key(KeyO, Cmd); s.Frames(10); s.Type("winter"); s.Key(Return); s.Frames(150);
+            var (l, t) = At(150, 150); var (r, b) = At(1950, 1150); var (m, _) = At(1050, 0);
+            Assert.InRange(Ink(s, l, t, m - 4, b), 2000, 60000);       // both columns full
+            Assert.InRange(Ink(s, m + 4, t, r, b), 2000, 60000);
+            var (fl, ft) = At(150, 2800); var (fr, fb) = At(1950, 2900);
+            var footer = Ink(s, fl, ft, fr, fb);                        // the page number, on this page
+            Assert.InRange(footer, 10, 3000);
+            s.Key(PageDown); s.Frames(120);
+            Assert.InRange(Ink(s, l, t, r, b), 500, 60000);            // the rest on the next page
+            Assert.InRange(Ink(s, fl, ft, fr, fb), 10, 3000);          // and its number
+            s.Key(KeyP, Cmd);
+            var outs = Path.Combine(dir, "Printouts");
+            for (var i = 0; i < 400 && !(Directory.Exists(outs) && Directory.EnumerateFiles(outs, "*.prn").Any()); i++) s.Frames(10);
+            var prn = File.ReadAllBytes(Assert.Single(Directory.GetFiles(outs, "winter*.prn")));
+            int pages = 0, bands = 0, other = 0;                        // two pages struck as graphics, 240 columns an inch
+            for (var i = 0; i < prn.Length;)
+                if (prn[i] == 27 && prn[i + 1] == '*') { Assert.Equal(3, prn[i + 2]); bands++; i += 5 + (prn[i + 3] | (prn[i + 4] << 8)); }
+                else if (prn[i] == 27 && prn[i + 1] == 'J') i += 3;
+                else if (prn[i] == 27 && prn[i + 1] == '@') i += 2;
+                else if (prn[i] == 12) { pages++; i++; }
+                else if (prn[i] == 13) i++;
+                else { other++; i++; }
+            Assert.Equal((2, 0), (pages, other));
+            Assert.InRange(bands, 50, 2000);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Frames_are_linked_put_on_every_page_numbered_a_page_added_and_a_guide_drawn()
+    {
+        var dir = Drive();
+        try
+        {
+            using (var s = new Session(dir))
+            {
+                var (ax, ay) = At(200, 200); var (bx, by) = At(1000, 1000);
+                var (cx, cy) = At(1100, 200); var (dx, dy) = At(1900, 1000);
+                s.Click(ToolText, BarY); s.Drag(ax, ay, bx, by);       // two text frames, the first in two columns
+                s.Type(string.Concat(Enumerable.Repeat(Story, 12)));
+                s.Key(Esc);
+                s.Click(Cols2, BarY);
+                s.Click(ToolText, BarY); s.Drag(cx, cy, dx, dy);
+                s.Key(Esc);
+                s.Click(ax + 20, ay + 20);                              // the first chosen, its text on in the second
+                s.Menu(MenuLink); s.Click(cx + 20, cy + 20);
+                s.Frames(60);
+                Assert.InRange(Ink(s, cx, cy, dx, dy), 500, 60000);
+                var (ex, ey) = At(200, 2800); var (fx, fy) = At(1900, 2900);
+                s.Click(ToolText, BarY); s.Drag(ex, ey, fx, fy);       // a foot on every page, its number
+                s.Type("Page ");
+                s.Menu(MenuPageNumber);
+                s.Key(Esc);
+                s.Menu(MenuEvery);
+                s.Drag(300, 113, 300, At(0, 500).Y);                    // a guide from the top ruler, 50 mm down
+                s.Menu(MenuNewPage);
+                s.Frames(60);
+                Assert.InRange(Ink(s, ex, ey, fx, fy), 10, 3000);       // the foot on the new page too
+                s.SaveAs("linked");
+            }
+            var doc = Read(Path.Combine(dir, "linked.folio"));
+            Assert.Equal(2, doc.Pages);
+            Assert.Equal([500], doc.Guides);
+            Assert.Equal(3, doc.Frames.Count);
+            Assert.Equal((0, 2, 2), (doc.Frames[0].Page, doc.Frames[0].Next, doc.Frames[0].Cols));
+            Assert.Equal((0, 0, 2), (doc.Frames[1].Page, doc.Frames[1].Next, doc.Frames[1].Cols));   // (new ones as the last)
+            Assert.Equal(255, doc.Frames[2].Page);
+            Assert.Equal("Page \u0001", doc.Frames[2].Text);
+            Assert.Equal("", doc.Frames[1].Text);
         }
         finally { Directory.Delete(dir, true); }
     }

@@ -13,6 +13,14 @@
 ; are each text frame's own. Text that does not fit in its frame is marked with a red + at its
 ; corner. The page is shown whole, or at 100 % (a point a pixel) or 200 %, the wheel scrolling it.
 ;
+; A text frame has 1–4 columns (Cols in the bar). Link Text To, then a click on another text frame:
+; the text goes on in it, frame to frame and page to page; the letters are the text's (its first
+; frame's), and Unlink ends it at the frame chosen. Up to 99 pages: New Page, Delete Page, PageUp and
+; PageDown or the foot's < and >. On Every Page puts the frame chosen on each (a head, a foot), and
+; Insert Page Number puts its page's number in it. Rulers in centimetres: dragged from, a guide;
+; frames snap to guides. Print (Cmd+P) draws each page at 216 dots an inch and strikes it on the
+; dot-matrix printer (ESC * 3, three passes a band), greys as more or fewer dots.
+;
 ; Place Text puts a text in the chosen text frame (or a new one): a .txt, or the texts of a Calamus
 ; document (.cdk: read from its Atari characters; its frames and fonts are not read yet). Place
 ; Picture puts a .cvg in the chosen picture frame (or a new one), as do a picture or a text dropped on
@@ -40,25 +48,40 @@ FR_PT           equ     12                      ; W its letters' size, in points
 FR_LEN          equ     14                      ; W its text's bytes (UTF-8)
 FR_PLEN         equ     16                      ; L its picture's bytes
 FR_OVER         equ     20                      ; B its text does not all fit
+FR_PAGE         equ     21                      ; B its page (0 the first; EVERY: on every page)
+FR_NEXT         equ     22                      ; B the frame its text goes on in: its slot + 1 (0 none)
+FR_COLS         equ     23                      ; B its columns (1–4)
 FR_SIZE         equ     32
 K_TEXT          equ     1
 K_PICTURE       equ     2
+EVERY           equ     255                     ; (FR_PAGE) a frame on every page
 
-MAX_FRAMES      equ     48
-TEXT_MAX        equ     4000                    ; a text frame's bytes, at most
+MAX_FRAMES      equ     96
+TEXT_MAX        equ     16000                   ; a text's bytes, at most (frames linked share one)
 PIC_MAX         equ     32768                   ; a picture's
-FILE_MAX        equ     (12+(MAX_FRAMES*(FR_SIZE+TEXT_MAX+PIC_MAX+2)))
+MAX_PAGES       equ     99
+MAX_GUIDES      equ     32
+FILE_MAX        equ     (16+(2*MAX_GUIDES)+(MAX_FRAMES*(FR_SIZE+TEXT_MAX+PIC_MAX+2)))
 FONT_MAX        equ     131072                  ; a font file's bytes, at most
 NFONTS          equ     4                       ; serif, serif bold, sans, sans bold
 POOL_MAX        equ     1048576                 ; the letters drawn, kept to be drawn again
-PC_MAX          equ     8388608                 ; the pictures drawn, kept
+PC_MAX          equ     4194304                 ; the pictures drawn, kept
 SLOTS           equ     8                       ; letters kept for so many fonts and sizes at once
 SLOT_GLYPHS     equ     224                     ; a font's letters, at most
 GLYPH_EM_MAX    equ     16000                   ; letters drawn up to 1000 pixels an em (1/16 px)
 MAX_EDGES       equ     6000
 MAX_CROSS       equ     256
 MAX_ACTIVE      equ     1024                    ; edges a sample row may cross at once
-MAX_LINES       equ     400
+MAX_LINES       equ     1500
+MAX_COLS        equ     4
+GUTTER          equ     50                      ; between a frame's columns: 5 mm
+GUIDE_NEAR      equ     20                      ; a frame's edge goes to a guide 2 mm from it
+RULER           equ     16                      ; the rulers' width
+PR_W            equ     1527                    ; a page printed: its pixels, 216 an inch, A4 made
+PR_H            equ     2160                    ;   10 inches high (what the printer prints of a page)
+PR_SCALE        equ     47662                   ;   pixels a tenth of a mm (16.16)
+PR_COLS         equ     1697                    ; its columns on the printer, 240 an inch
+PR_LEFT         equ     111                     ; and the columns left blank before them (in the middle)
 ACC_MAX         equ     2048                    ; a letter or picture: at most so many pixels across
 BMP_MAX         equ     2048                    ; … and down
 PAGE_W          equ     2100                    ; A4, in tenths of a millimetre
@@ -94,7 +117,11 @@ LN_NEXT         equ     4                       ; W the next line's first
 LN_LAST         equ     6                       ; W 1: the last of its paragraph
 LN_WIDTH        equ     8                       ; L its width (tenths of a mm, 16.16)
 LN_SPACES       equ     12                      ; W its spaces (justified: they grow)
-LN_SIZE         equ     16
+LN_FRAME        equ     14                      ; W the frame it is in
+LN_X            equ     16                      ; L its column's left, its top, its column's width
+LN_Y            equ     20                      ;   (tenths of a mm, 16.16)
+LN_COLW         equ     24
+LN_SIZE         equ     32
 
 ; an edge to fill by (E_SIZE bytes), in 16ths of a pixel, its top first
 E_Y0            equ     0
@@ -129,11 +156,15 @@ C_BLACK         equ     76                      ; (these stay, whatever the look
 C_GUIDE         equ     (76+(3*30)+(4*5)+4)     ; a frame's edge, light blue
 C_RED           equ     (76+(5*30)+(1*5)+1)
 C_SNOW          equ     255
+C_GUIDES        equ     (76+(0*30)+(3*5)+4)     ; the guides, blue
 
 ; keys beyond nova68.i's
 KEY_HOME        equ     $4A
 KEY_END         equ     $4D
 KEY_TAB         equ     $2B
+KEY_PGUP        equ     $4B
+KEY_PGDN        equ     $4E
+KEY_P           equ     $13
 
 ; the bar at the top
 TOOL_X          equ     8
@@ -146,7 +177,10 @@ BOLD_X          equ     370
 BOLD_W          equ     24
 ALIGN_X         equ     406
 ALIGN_W         equ     52
-ZOOM_X          equ     626
+COLS_L          equ     624                     ; "Cols", then its segments
+COLS_X          equ     652
+COLS_W          equ     22
+ZOOM_X          equ     752
 ZOOM_W          equ     52
 BAR_Y           equ     7
 BAR_H           equ     20
@@ -160,6 +194,13 @@ M_PLACETEXT     equ     5
 M_DELETE        equ     6
 M_FRONT         equ     7
 M_BACK          equ     8
+M_PRINT         equ     9
+M_LINK          equ     10
+M_UNLINK        equ     11
+M_EVERY         equ     12
+M_PAGENUM       equ     13
+M_NEWPAGE       equ     14
+M_DELPAGE       equ     15
 S_OPEN          equ     1                       ; what the file sheet is for
 S_SAVE          equ     2
 S_PIC           equ     3
@@ -172,7 +213,7 @@ S_TEXT          equ     4
         dc.l    event
         dc.w    W,H
         dc.l    title
-        dc.l    (MAX_FRAMES*(TEXT_MAX+PIC_MAX))+FILE_MAX+(NFONTS*FONT_MAX)+POOL_MAX+PC_MAX
+        dc.l    (MAX_FRAMES*(TEXT_MAX+PIC_MAX))+FILE_MAX+(NFONTS*FONT_MAX)+POOL_MAX+PC_MAX+(PR_W*PR_H)
         dc.l    exts
         dc.l    icon_pic
         dc.l    menu
@@ -180,7 +221,11 @@ S_TEXT          equ     4
         dc.l    APPF_SIZE|APPF_DOCS|APPF_FILLS|APPK_TOOLS  ; (it fills all its contents itself)
 
 ; D0 = what happened, D1, D2, D3 its values → D0 = the answer
-event:  tst.w   fs_on                           ; the file sheet open: it first (files.s)
+event:  move.w  page,show_page                  ; (the page shown: its frames, its number)
+        move.w  page,pg_num
+        addq.w  #1,pg_num
+        bsr     ticks
+        tst.w   fs_on                           ; the file sheet open: it first (files.s)
         bne     fs_event
 fs_app: cmp.l   #EV_DRAW,d0
         beq     draw
@@ -208,6 +253,7 @@ none:   moveq   #0,d0
         rts
 redraw: move.l  frames,t0                       ; (the cursor seen at once)
         clr.w   blink
+        bsr     dirty
         bsr     make_title
 redraw_only:
         moveq   #APP_REDRAW,d0
@@ -230,6 +276,8 @@ open:   move.l  d1,d7
         add.l   #POOL_MAX,a0
         move.l  a0,pc_pool
         add.l   #PC_MAX,a0
+        move.l  a0,prbuf
+        add.l   #PR_W*PR_H,a0
         lea     fonts,a3                        ; the fonts read, after them
         lea     font_names,a2
         moveq   #NFONTS-1,d6
@@ -311,6 +359,12 @@ empty:  movem.l d0/a0,-(sp)
 .clear: clr.l   (a0)+
         dbf     d0,.clear
         clr.w   nz
+        clr.w   page
+        move.w  #1,npages
+        clr.w   nguides
+        clr.w   link_mode
+        move.b  #1,def_cols
+        bsr     dirty
         move.w  #-1,sel
         move.w  #-1,editing
         clr.w   cur
@@ -470,10 +524,15 @@ tick:   addq.l  #1,frames
 
 ; From its size: the view (under the bar, over the foot), the scale, where the page is
 geom:   movem.l d0-d3,-(sp)
-        move.w  #TOP_H,view_y
-        move.w  win_w,view_w
+        move.w  #TOP_H+RULER,view_y
+        move.w  #RULER,view_x
+        move.w  win_w,d0
+        sub.w   #RULER,d0
+        bgt.s   .wide0
+        moveq   #1,d0
+.wide0: move.w  d0,view_w
         move.w  win_h,d0
-        sub.w   #TOP_H+STATUS_H,d0
+        sub.w   #TOP_H+RULER+STATUS_H,d0
         bgt.s   .tall
         moveq   #1,d0
 .tall:  move.w  d0,view_h
@@ -537,7 +596,8 @@ geom:   movem.l d0-d3,-(sp)
 .xmin:  move.l  d2,scroll_x
         moveq   #PAGE_PAD,d0
         sub.l   d2,d0
-.xset:  move.w  d0,page_x0
+.xset:  add.w   view_x,d0
+        move.w  d0,page_x0
         moveq   #0,d0                           ; down: the same
         move.w  view_h,d0
         moveq   #0,d1
@@ -712,6 +772,7 @@ draw:   move.w  d1,win_w
         rom     ROM_GFXCANVASGET
         move.w  d0,cv_h
         bsr     draw_view
+        bsr     draw_rulers
         bsr     draw_bar
         bsr     draw_status
         tst.w   asking
@@ -725,6 +786,7 @@ draw_view:
         movem.l d0-d7/a0-a2,-(sp)
         bsr     view_clip
         moveq   #0,d1                           ; the view's ground
+        move.w  view_x,d1
         moveq   #0,d2
         move.w  view_y,d2
         moveq   #0,d3
@@ -751,7 +813,8 @@ draw_view:
         rom     ROM_GFXFILL
         moveq   #C_BORDER,d5
         rom     ROM_GFXFRAME
-        moveq   #0,d7                           ; each frame, the lowest first
+        bsr     draw_guides
+        moveq   #0,d7                           ; each frame on the page, the lowest first
 .frame: cmp.w   nz,d7
         bhs.s   .done
         lea     zorder,a0
@@ -759,11 +822,280 @@ draw_view:
         move.b  (a0,d7.w),d0
         move.w  d0,cur_frame
         bsr     frame_at
+        bsr     on_page
+        bne.s   .other
         bsr     draw_frame
-        addq.w  #1,d7
+.other: addq.w  #1,d7
         bra.s   .frame
-.done:  bsr     all_clip
+.done:  bsr     draw_links
+        bsr     all_clip
         movem.l (sp)+,d0-d7/a0-a2
+        rts
+
+; Z set if frame A2 is on the page shown (show_page), or on every page
+on_page:
+        move.l  d0,-(sp)
+        moveq   #0,d0
+        move.b  FR_PAGE(a2),d0
+        cmp.w   #EVERY,d0
+        beq.s   .yes
+        cmp.w   show_page,d0
+.yes:   movem.l (sp)+,d0                        ; (the flags as they were)
+        rts
+
+; The guides: lines across the view, and down it
+draw_guides:
+        movem.l d0-d7/a0,-(sp)
+        lea     guides,a0
+        move.w  nguides,d7
+        bra.s   .next
+.each:  moveq   #0,d0
+        move.w  (a0)+,d0
+        move.l  d0,d6
+        and.l   #$3FFF,d0
+        swap    d0
+        btst    #15,d6
+        bne.s   .down
+        bsr     px_y                            ; across
+        move.l  d0,d2
+        moveq   #0,d1
+        move.w  view_x,d1
+        moveq   #0,d3
+        move.w  view_w,d3
+        moveq   #1,d4
+        bra.s   .fill
+.down:  bsr     px_x
+        move.l  d0,d1
+        moveq   #0,d2
+        move.w  view_y,d2
+        moveq   #1,d3
+        moveq   #0,d4
+        move.w  view_h,d4
+.fill:  move.l  #C_GUIDES,d5
+        rom     ROM_GFXFILL
+.next:  dbf     d7,.each
+        movem.l (sp)+,d0-d7/a0
+        rts
+
+; The frames the chosen one's text runs through: a line from each (on the page) to the next
+draw_links:
+        movem.l d0-d7/a2,-(sp)
+        tst.w   sel
+        bmi     .done
+        moveq   #0,d0
+        move.w  sel,d0
+        bsr     frame_at
+        cmp.b   #K_TEXT,FR_KIND(a2)
+        bne     .done
+        bsr     head_of
+        moveq   #MAX_FRAMES,d7
+.each:  bsr     frame_at
+        moveq   #0,d6
+        move.b  FR_NEXT(a2),d6
+        beq.s   .done
+        subq.l  #1,d6                           ; D6 the next
+        bsr     on_page
+        bne.s   .step
+        bsr     frame_px
+        movem.l d3-d4,-(sp)                     ; from its bottom right corner …
+        move.l  d6,d0
+        bsr     frame_at
+        bsr     on_page
+        bne.s   .pop
+        bsr     frame_px                        ; … to the next's top left
+        move.l  d1,d3
+        move.l  d2,d4
+        movem.l (sp)+,d1-d2
+        moveq   #C_ACCENT,d5
+        bsr     line_px
+        bra.s   .step
+.pop:   addq.l  #8,sp
+.step:  move.l  d6,d0
+        dbf     d7,.each
+.done:  movem.l (sp)+,d0-d7/a2
+        rts
+
+; A line from D1, D2 to D3, D4 on the canvas, colour D5 (in the clip)
+line_px:
+        movem.l d0-d7,-(sp)
+        move.l  d5,d0
+        move.l  d3,d5
+        sub.l   d1,d5                           ; D5, D6 how far
+        move.l  d4,d6
+        sub.l   d2,d6
+        move.l  d5,d7                           ; D7 its steps: the longer
+        bpl.s   .ax
+        neg.l   d7
+.ax:    move.l  d6,d3
+        bpl.s   .ay
+        neg.l   d3
+.ay:    cmp.l   d3,d7
+        bge.s   .steps
+        move.l  d3,d7
+.steps: moveq   #0,d3
+.step:  movem.l d1-d2,-(sp)
+        tst.l   d7
+        beq.s   .plot
+        move.l  d5,d4
+        muls.l  d3,d4
+        divs.l  d7,d4
+        add.l   d4,d1
+        move.l  d6,d4
+        muls.l  d3,d4
+        divs.l  d7,d4
+        add.l   d4,d2
+.plot:  bsr     plot
+        movem.l (sp)+,d1-d2
+        addq.l  #1,d3
+        cmp.l   d7,d3
+        ble.s   .step
+        movem.l (sp)+,d0-d7
+        rts
+
+; The rulers: millimetres along the top and down the left, the centimetres numbered
+draw_rulers:
+        movem.l d0-d7/a0-a1,-(sp)
+        bsr     all_clip
+        moveq   #0,d1                           ; their ground
+        moveq   #TOP_H,d2
+        moveq   #0,d3
+        move.w  win_w,d3
+        moveq   #RULER,d4
+        moveq   #C_WHITE,d5
+        rom     ROM_GFXFILL
+        moveq   #TOP_H+RULER,d2
+        moveq   #RULER,d3
+        moveq   #0,d4
+        move.w  view_h,d4
+        rom     ROM_GFXFILL
+        moveq   #TOP_H+RULER-1,d2               ; their edges
+        moveq   #0,d3
+        move.w  win_w,d3
+        moveq   #1,d4
+        moveq   #C_SEPARATOR,d5
+        rom     ROM_GFXFILL
+        moveq   #RULER-1,d1
+        moveq   #TOP_H,d2
+        moveq   #1,d3
+        moveq   #0,d4
+        move.w  view_h,d4
+        add.w   #RULER,d4
+        rom     ROM_GFXFILL
+        move.l  scale,d7                        ; D7 a millimetre (pixels, 16.16)
+        mulu.l  #10,d7
+        moveq   #RULER,d1                       ; along the top
+        moveq   #TOP_H,d2
+        moveq   #0,d3
+        move.w  win_w,d3
+        moveq   #TOP_H+RULER,d4
+        rom     ROM_GFXCLIP
+        moveq   #0,d6                           ; D6 the millimetre
+.top:   cmp.w   #PAGE_W/10,d6
+        bhi.s   .left
+        bsr     tick_len                        ; → D4 its length, D5 = 1 numbered
+        beq.s   .tnext
+        move.l  d6,d0
+        mulu.w  #10,d0
+        swap    d0
+        bsr     px_x
+        move.l  d0,d1
+        move.l  d4,d0
+        moveq   #TOP_H+RULER-1,d2
+        sub.l   d0,d2
+        moveq   #1,d3
+        move.l  d5,-(sp)
+        moveq   #C_TEXTDIM,d5
+        rom     ROM_GFXFILL
+        move.l  (sp)+,d5
+        beq.s   .tnext
+        addq.l  #2,d1
+        moveq   #TOP_H+1,d2
+        bsr     tick_label
+.tnext: addq.w  #1,d6
+        bra.s   .top
+.left:  moveq   #0,d1                           ; down the left
+        moveq   #0,d2
+        move.w  view_y,d2
+        moveq   #RULER,d3
+        moveq   #0,d4
+        move.w  view_y,d4
+        add.w   view_h,d4
+        rom     ROM_GFXCLIP
+        moveq   #0,d6
+.side:  cmp.w   #PAGE_H/10,d6
+        bhi.s   .done
+        bsr     tick_len
+        beq.s   .snext
+        move.l  d6,d0
+        mulu.w  #10,d0
+        swap    d0
+        bsr     px_y
+        move.l  d0,d2
+        moveq   #RULER-1,d1
+        sub.l   d4,d1
+        move.l  d4,d3
+        moveq   #1,d4
+        move.l  d5,-(sp)
+        moveq   #C_TEXTDIM,d5
+        rom     ROM_GFXFILL
+        move.l  (sp)+,d5
+        beq.s   .snext
+        moveq   #1,d1
+        addq.l  #2,d2
+        bsr     tick_label
+.snext: addq.w  #1,d6
+        bra.s   .side
+.done:  bsr     all_clip
+        movem.l (sp)+,d0-d7/a0-a1
+        rts
+
+; Millimetre D6 on a ruler, D7 a millimetre's pixels (16.16) → D4 its tick's length (Z set: none),
+; D5 = 1 if it is numbered
+tick_len:
+        movem.l d0-d1,-(sp)
+        moveq   #0,d5
+        moveq   #0,d4
+        move.l  d6,d0
+        divu.w  #10,d0
+        swap    d0                              ; (what is over whole centimetres)
+        tst.w   d0
+        bne.s   .half
+        moveq   #7,d4                           ; a centimetre: numbered, each or each fifth
+        cmp.l   #144179,d7                      ; (2.2 pixels a millimetre)
+        bhs.s   .num
+        swap    d0
+        and.l   #$FFFF,d0
+        divu.w  #5,d0
+        swap    d0
+        tst.w   d0
+        bne.s   .done
+.num:   moveq   #1,d5
+        bra.s   .done
+.half:  cmp.w   #5,d0
+        bne.s   .mm
+        moveq   #4,d4
+        bra.s   .done
+.mm:    cmp.l   #163840,d7                      ; each millimetre: if they are 2.5 pixels apart
+        blo.s   .done
+        moveq   #2,d4
+.done:  movem.l (sp)+,d0-d1
+        tst.l   d4
+        rts
+
+; Millimetre D6's centimetres written at D1, D2
+tick_label:
+        movem.l d0-d4/a0-a1,-(sp)
+        lea     ruler_buf,a1
+        moveq   #0,d0
+        move.w  d6,d0
+        divu.w  #10,d0
+        and.l   #$FFFF,d0
+        bsr     number
+        lea     ruler_buf,a0
+        moveq   #C_TEXTDIM,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        movem.l (sp)+,d0-d4/a0-a1
         rts
 
 ; Frame cur_frame (A2): its text or picture, its edge, its handles if it is chosen
@@ -853,16 +1185,19 @@ draw_frame:
 ; directly keeps to clip_l …)
 set_clip:
         movem.l d0-d4,-(sp)
-        tst.l   d1
-        bpl.s   .left
-        moveq   #0,d1
+        moveq   #0,d0
+        move.w  view_x,d0
+        cmp.l   d0,d1
+        bge.s   .left
+        move.l  d0,d1
 .left:  moveq   #0,d0
         move.w  view_y,d0
         cmp.l   d0,d2
         bge.s   .top
         move.l  d0,d2
 .top:   moveq   #0,d0
-        move.w  view_w,d0
+        move.w  view_x,d0
+        add.w   view_w,d0
         cmp.w   cv_w,d0
         bls.s   .wide
         move.w  cv_w,d0
@@ -898,9 +1233,11 @@ set_clip:
 view_clip:
         movem.l d1-d4,-(sp)
         moveq   #0,d1
+        move.w  view_x,d1
         moveq   #0,d2
         moveq   #0,d3
-        move.w  view_w,d3
+        move.w  view_x,d3
+        add.w   view_w,d3
         moveq   #0,d4
         move.w  win_h,d4
         bsr     set_clip
@@ -1062,6 +1399,21 @@ draw_bar:
         moveq   #0,d5
         move.b  at_align,d5
         rom     ROM_GUISEGMENTS
+        lea     txt_cols_l,a0
+        move.l  #COLS_L,d1
+        moveq   #BAR_Y+6,d2
+        moveq   #C_TEXTDIM,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        lea     txt_cols,a0
+        move.l  #COLS_X,d1
+        moveq   #BAR_Y,d2
+        moveq   #COLS_W,d3
+        moveq   #BAR_H,d4
+        moveq   #0,d5
+        move.b  at_cols,d5
+        subq.l  #1,d5
+        rom     ROM_GUISEGMENTS
         lea     txt_zooms,a0
         move.l  #ZOOM_X,d1
         moveq   #ZOOM_W,d3
@@ -1076,14 +1428,21 @@ shown_attrs:
         move.b  def_font,at_font
         move.b  def_bold,at_bold
         move.b  def_align,at_align
+        move.b  def_cols,at_cols
         move.w  def_pt,d0
         tst.w   sel
         bmi.s   .size
+        moveq   #0,d0
         move.w  sel,d0
         bsr     frame_at
         move.w  def_pt,d0
         cmp.b   #K_TEXT,FR_KIND(a2)
         bne.s   .size
+        move.b  FR_COLS(a2),at_cols             ; (its own; the letters its text's first frame's)
+        moveq   #0,d0
+        move.w  sel,d0
+        bsr     head_of
+        bsr     frame_at
         move.b  FR_FONT(a2),at_font
         move.b  FR_BOLD(a2),at_bold
         move.b  FR_ALIGN(a2),at_align
@@ -1113,10 +1472,13 @@ draw_status:
         rom     ROM_GFXFILL
         lea     status_buf,a1
         clr.b   (a1)
+        lea     txt_linkhow,a0
+        tst.w   link_mode
+        bne.s   .told
         move.l  msg,d0
         beq.s   .where
         move.l  d0,a0
-        bsr     append
+.told:  bsr     append
         bra     .draw
 .where: lea     txt_a4,a0                       ; A4, the frame chosen: its kind, place and size
         bsr     append
@@ -1156,7 +1518,52 @@ draw_status:
         moveq   #C_TEXTDIM,d3
         moveq   #0,d4
         rom     ROM_GFXTEXT
+        lea     status_buf,a1                   ; the page: < Page 2 of 5 >
+        lea     txt_page,a0
+        bsr     append
+        moveq   #0,d0
+        move.w  page,d0
+        addq.l  #1,d0
+        bsr     number
+        lea     txt_of,a0
+        bsr     append
+        moveq   #0,d0
+        move.w  npages,d0
+        bsr     number
+        lea     status_buf,a0
+        moveq   #0,d1
+        move.w  win_w,d1
+        sub.l   #128,d1
+        moveq   #C_TEXT,d3
+        moveq   #0,d4
+        rom     ROM_GFXTEXT
+        bsr     prev_rect
+        lea     txt_prev,a0
+        moveq   #0,d5
+        rom     ROM_GUIBUTTON
+        bsr     next_rect
+        lea     txt_next,a0
+        moveq   #0,d5
+        rom     ROM_GUIBUTTON
         movem.l (sp)+,d0-d5/a0-a2
+        rts
+
+; The foot's buttons: the page before, the page after → D1 … D4
+prev_rect:
+        moveq   #0,d1
+        move.w  win_w,d1
+        sub.l   #156,d1
+        bra.s   foot_rect
+next_rect:
+        moveq   #0,d1
+        move.w  win_w,d1
+        sub.l   #30,d1
+foot_rect:
+        moveq   #0,d2
+        move.w  win_h,d2
+        sub.l   #STATUS_H-2,d2
+        moveq   #22,d3
+        moveq   #STATUS_H-4,d4
         rts
 
 ; Tenths of a mm D0 after A1 as millimetres: 12.5
@@ -1277,28 +1684,99 @@ frame_font:
         movem.l (sp)+,d0-d1/a3
         rts
 
-; Frame D0 laid out: its lines (lines, nlines), how many fit (nfit); FR_OVER set when not all of
-; them do (frame_font's sizes set too)
+; Frame D0's text laid out, with the rest of the frames it runs through: its lines (lines, nlines),
+; each put in the next column of its frame, or the next frame's first column, that has room for it
+; (LN_FRAME, LN_X, LN_Y, LN_COLW); lay_head the first of those frames (which has the text and its
+; letters, frame_font's sizes set from it); FR_OVER set on the last when not all of it fits. Laid out
+; again only after something changed (lay_ok)
 layout: movem.l d0-d7/a0-a4,-(sp)
+        bsr     head_of
+        tst.w   lay_ok
+        beq.s   .anew
+        cmp.w   lay_head,d0
+        bne.s   .anew
+        move.w  pg_num,d1
+        cmp.w   lay_pg,d1
+        beq     .done
+.anew:  move.w  d0,lay_head
+        move.w  pg_num,lay_pg
+        move.w  #1,lay_ok
+        moveq   #MAX_FRAMES,d2                  ; FR_OVER cleared along them
+.clr:   bsr     frame_at
+        clr.b   FR_OVER(a2)
+        moveq   #0,d0
+        move.b  FR_NEXT(a2),d0
+        beq.s   .cleared
+        subq.l  #1,d0
+        dbf     d2,.clr
+.cleared:
+        moveq   #0,d0
+        move.w  lay_head,d0
         bsr     frame_at
         bsr     text_of
         move.l  a0,a4                           ; A4 its text
         bsr     frame_font
         clr.w   nlines
-        clr.w   nfit
-        clr.b   FR_OVER(a2)
         move.l  lay_font,a3
         tst.l   FN_DATA(a3)
         beq     .done
-        moveq   #0,d7
-        move.w  FR_W(a2),d7
-        swap    d7                              ; D7 its width (16.16)
         moveq   #0,d6
         move.w  FR_LEN(a2),d6                   ; D6 its length
+        move.w  lay_head,lay_bf                 ; the first box: its first frame's first column
+        clr.w   lay_bc
+        move.w  #MAX_FRAMES*MAX_COLS,lay_guard
+        bsr     box_set
         lea     lines,a1
         moveq   #0,d5                           ; D5 where the line starts
 .line:  cmp.w   #MAX_LINES,nlines
-        bhs     .laid
+        bhs     .over
+        move.l  lay_bw,d7
+        move.l  d5,-(sp)
+        bsr     lay_line                        ; → D5 the next one's start, D1 = 1 the text's end
+        moveq   #0,d2
+        move.w  lay_row,d2
+        mulu.l  lay_lh,d2                       ; its top in the box
+        move.l  d2,d3
+        add.l   lay_ad,d3
+        cmp.l   lay_bh,d3
+        bls.s   .place
+        move.l  (sp)+,d5                        ; no room: in the next box, laid out again
+        bsr     next_box
+        bne     .over
+        bra     .line
+.place: addq.l  #4,sp
+        move.w  lay_bf,LN_FRAME(a1)
+        move.l  lay_bx,LN_X(a1)
+        add.l   lay_by,d2
+        move.l  d2,LN_Y(a1)
+        move.l  lay_bw,LN_COLW(a1)
+        addq.w  #1,lay_row
+        lea     LN_SIZE(a1),a1
+        addq.w  #1,nlines
+        tst.l   d1
+        beq     .line
+        bra.s   .done
+.over:  moveq   #0,d0                           ; not all of it fits: its last frame marked
+        move.w  lay_head,d0
+        moveq   #MAX_FRAMES,d2
+.last:  bsr     frame_at
+        moveq   #0,d0
+        move.b  FR_NEXT(a2),d0
+        beq.s   .mark
+        subq.l  #1,d0
+        dbf     d2,.last
+.mark:  move.b  #1,FR_OVER(a2)
+.done:  movem.l (sp)+,d0-d7/a0-a4
+        rts
+
+; Laid out again at the next layout
+dirty:  clr.w   lay_ok
+        rts
+
+; A line of the text A4 (D6 bytes) from its byte D5, D7 wide (tenths of a mm, 16.16), into A1 → D5
+; the next line's first byte, D1 = 1 if it is the text's last
+lay_line:
+        movem.l d0/d2-d4/a0,-(sp)
         move.w  d5,LN_START(a1)
         moveq   #0,d4                           ; D4 its width so far
         moveq   #-1,d3                          ; D3 its last space (−1 none), D2 the width before it
@@ -1318,13 +1796,11 @@ layout: movem.l d0-d7/a0-a4,-(sp)
         move.l  d4,d2
         move.w  lay_sp,lay_spl
         addq.w  #1,lay_sp
-        bsr     glyph_of
-        bsr     advance
+        bsr     char_adv
         add.l   d0,d4
         bra.s   .next
 .letter:
-        bsr     glyph_of
-        bsr     advance
+        bsr     char_adv
         move.l  d0,lay_adv
         add.l   d0,d4
         cmp.l   d7,d4
@@ -1346,7 +1822,8 @@ layout: movem.l d0-d7/a0-a4,-(sp)
         move.l  d1,d5
 .broke: move.w  d5,LN_NEXT(a1)
         clr.w   LN_LAST(a1)
-        bra.s   .stored
+        moveq   #0,d1
+        bra.s   .done
 .next:  move.l  a0,d1
         sub.l   a4,d1
         bra     .char
@@ -1357,46 +1834,168 @@ layout: movem.l d0-d7/a0-a4,-(sp)
         sub.l   a4,d5
         move.w  d5,LN_NEXT(a1)
         move.w  #1,LN_LAST(a1)
-.stored:
-        lea     LN_SIZE(a1),a1
-        addq.w  #1,nlines
-        bra     .line
+        moveq   #0,d1
+        bra.s   .done
 .ends:  move.w  d6,LN_END(a1)                   ; the text's end: its last line
         move.l  d4,LN_WIDTH(a1)
         move.w  lay_sp,LN_SPACES(a1)
         move.w  d6,LN_NEXT(a1)
         move.w  #1,LN_LAST(a1)
-        addq.w  #1,nlines
-.laid:  moveq   #0,d2                           ; how many fit in its height
-        moveq   #0,d3
-        move.w  FR_H(a2),d3
-        swap    d3
-        move.l  lay_ad,d4
-.fit:   cmp.w   nlines,d2
-        bhs.s   .fitted
-        cmp.l   d3,d4
-        bhi.s   .fitted
-        add.l   lay_lh,d4
-        addq.w  #1,d2
-        bra.s   .fit
-.fitted:
-        move.w  d2,nfit
-        cmp.w   nlines,d2
-        bhs.s   .done
-        move.b  #1,FR_OVER(a2)
-.done:  movem.l (sp)+,d0-d7/a0-a4
+        move.l  d6,d5
+        moveq   #1,d1
+.done:  movem.l (sp)+,d0/d2-d4/a0
         rts
 
-; Line A1 of frame A2 → D0 where it starts across, D1 what each space grows (tenths of a mm, 16.16)
-line_origin:
-        movem.l d2-d3,-(sp)
+; The box lay_bf (a frame), lay_bc (its column): lay_bx, lay_by its corner, lay_bw, lay_bh its size
+; (tenths of a mm, 16.16), lay_cols the frame's columns; no lines in it yet
+box_set:
+        movem.l d0-d4/a2,-(sp)
+        moveq   #0,d0
+        move.w  lay_bf,d0
+        bsr     frame_at
+        moveq   #0,d1
+        move.b  FR_COLS(a2),d1                  ; its columns, 1–4
+        bne.s   .some
+        moveq   #1,d1
+.some:  cmp.w   #MAX_COLS,d1
+        bls.s   .cols
+        moveq   #MAX_COLS,d1
+.cols:  move.w  d1,lay_cols
+        move.l  #GUTTER<<16,d4                  ; D4 the gap between them
+        moveq   #0,d2
+        move.w  FR_W(a2),d2
+        move.l  d1,d3
+        subq.l  #1,d3
+        mulu.w  #GUTTER,d3
+        sub.l   d3,d2                           ; its width but the gaps
+        bgt.s   .wide
+        moveq   #0,d2                           ; (too narrow for them: no gaps)
+        move.w  FR_W(a2),d2
+        moveq   #0,d4
+.wide:  swap    d2
+        divu.l  d1,d2
+        move.l  d2,lay_bw                       ; a column's width
+        add.l   d4,d2
+        moveq   #0,d0
+        move.w  lay_bc,d0
+        mulu.l  d0,d2
         moveq   #0,d0
         move.w  FR_X(a2),d0
         swap    d0
+        add.l   d0,d2
+        move.l  d2,lay_bx
+        moveq   #0,d0
+        move.w  FR_Y(a2),d0
+        swap    d0
+        move.l  d0,lay_by
+        moveq   #0,d0
+        move.w  FR_H(a2),d0
+        swap    d0
+        move.l  d0,lay_bh
+        clr.w   lay_row
+        movem.l (sp)+,d0-d4/a2
+        rts
+
+; The next box: the frame's next column, or the first of the frame its text goes on in → Z set;
+; Z clear: there is none
+next_box:
+        movem.l d0/a2,-(sp)
+        subq.w  #1,lay_guard
+        bmi.s   .none
+        move.w  lay_bc,d0
+        addq.w  #1,d0
+        cmp.w   lay_cols,d0
+        bhs.s   .frame
+        move.w  d0,lay_bc
+        bra.s   .set
+.frame: moveq   #0,d0
+        move.w  lay_bf,d0
+        bsr     frame_at
+        moveq   #0,d0
+        move.b  FR_NEXT(a2),d0
+        beq.s   .none
+        subq.w  #1,d0
+        move.w  d0,lay_bf
+        clr.w   lay_bc
+.set:   bsr     box_set
+        moveq   #0,d0
+        movem.l (sp)+,d0/a2                     ; (Z set: from moveq)
+        rts
+.none:  moveq   #1,d0
+        movem.l (sp)+,d0/a2                     ; (Z clear)
+        rts
+
+; Frame D0 → D0 the frame whose text goes on in it, −1 none (N set)
+prev_of:
+        movem.l d1/a2,-(sp)
+        move.l  d0,d1
+        addq.w  #1,d1                           ; (its slot + 1, as FR_NEXT has it)
+        moveq   #0,d0
+.each:  cmp.w   #MAX_FRAMES,d0
+        bhs.s   .none
+        bsr     frame_at
+        tst.b   FR_KIND(a2)
+        beq.s   .next
+        cmp.b   FR_NEXT(a2),d1
+        beq.s   .done
+.next:  addq.w  #1,d0
+        bra.s   .each
+.none:  moveq   #-1,d0
+.done:  movem.l (sp)+,d1/a2
+        tst.l   d0
+        rts
+
+; Frame D0 → D0 the first of the frames its text runs through (it, if it is not linked to)
+head_of:
+        movem.l d1-d2,-(sp)
+        and.l   #$FFFF,d0
+        moveq   #MAX_FRAMES,d2
+.up:    move.l  d0,d1
+        bsr     prev_of
+        bmi.s   .top
+        dbf     d2,.up
+.top:   move.l  d1,d0
+        movem.l (sp)+,d1-d2
+        rts
+
+; The code point D0 → D0 its advance (tenths of a mm, 16.16): 1 is the page's number, its digits
+char_adv:
+        cmp.l   #1,d0
+        beq.s   .num
+        bsr     glyph_of
+        bra     advance
+.num:   movem.l d1/a0,-(sp)
+        bsr     pg_digits
         moveq   #0,d1
-        moveq   #0,d2
-        move.w  FR_W(a2),d2
-        swap    d2
+.dig:   moveq   #0,d0
+        move.b  (a0)+,d0
+        beq.s   .sum
+        bsr     glyph_of
+        bsr     advance
+        add.l   d0,d1
+        bra.s   .dig
+.sum:   move.l  d1,d0
+        movem.l (sp)+,d1/a0
+        rts
+
+; The page's number (pg_num) as digits → A0
+pg_digits:
+        move.l  a1,-(sp)
+        lea     pgnum_buf,a1
+        moveq   #0,d0
+        move.w  pg_num,d0
+        bsr     number
+        lea     pgnum_buf,a0
+        move.l  (sp)+,a1
+        rts
+
+; Line A1 (frame A2 its text's first: its place) → D0 where it starts across, D1 what each space
+; grows (tenths of a mm, 16.16)
+line_origin:
+        movem.l d2-d3,-(sp)
+        move.l  LN_X(a1),d0                     ; its column
+        moveq   #0,d1
+        move.l  LN_COLW(a1),d2
         sub.l   LN_WIDTH(a1),d2                 ; what is left over
         ble.s   .done
         move.b  FR_ALIGN(a2),d3
@@ -1439,8 +2038,7 @@ pos_x:  movem.l d1-d4/a0,-(sp)
         cmp.l   #32,d0
         bne.s   .adv
         add.l   d4,d3
-.adv:   bsr     glyph_of
-        bsr     advance
+.adv:   bsr     char_adv
         add.l   d0,d3
         move.l  a0,d1
         sub.l   a4,d1
@@ -1463,8 +2061,7 @@ x_pos:  movem.l d1-d6/a0,-(sp)
         lea     (a4,d1.l),a0
         bsr     utf8_next
         move.l  d0,d5
-        bsr     glyph_of
-        bsr     advance
+        bsr     char_adv
         cmp.l   #32,d5
         bne.s   .half
         add.l   d4,d0
@@ -1503,41 +2100,34 @@ cursor_line:
 line_at:
         move.l  d0,-(sp)
         and.l   #$FFFF,d0
-        lsl.l   #4,d0                           ; (× LN_SIZE)
+        lsl.l   #5,d0                           ; (× LN_SIZE)
         lea     lines,a1
         add.l   d0,a1
         move.l  (sp)+,d0
         rts
 
-; Line D0's top in frame A2 (tenths of a mm, 16.16) → D0
-line_top:
-        move.l  d1,-(sp)
-        and.l   #$FFFF,d0
-        mulu.l  lay_lh,d0
-        moveq   #0,d1
-        move.w  FR_Y(a2),d1
-        swap    d1
-        add.l   d1,d0
-        move.l  (sp)+,d1
-        rts
-
-; Frame D0 (A2), a text frame: its lines that fit, and its cursor if it is typed in
+; Frame D0, a text frame: the lines of its text that are in it, and the cursor if it is there
 draw_text_frame:
         movem.l d0-d7/a0-a4,-(sp)
-        move.w  d0,d7
+        move.w  d0,d7                           ; D7 the frame
         bsr     layout
+        moveq   #0,d0
+        move.w  lay_head,d0
+        bsr     frame_at                        ; A2 its text's first frame: the letters
         bsr     text_of
         move.l  a0,a4
         move.l  lay_font,a3
         tst.l   FN_DATA(a3)
         beq     .done
         bsr     em_of                           ; → gl_em, gl_font
-        moveq   #0,d6                           ; each line that fits
-.line:  cmp.w   nfit,d6
+        moveq   #0,d6                           ; each line in it
+.line:  cmp.w   nlines,d6
         bhs     .cursor
         move.l  d6,d0
         bsr     line_at
-        bsr     line_top                        ; its baseline
+        cmp.w   LN_FRAME(a1),d7
+        bne     .lined
+        move.l  LN_Y(a1),d0                     ; its baseline
         add.l   lay_asc,d0
         bsr     px_y
         move.w  d0,base_px
@@ -1554,6 +2144,8 @@ draw_text_frame:
         bsr     utf8_next
         move.l  a0,d1
         sub.l   a4,d1                           ; (the next one's place)
+        cmp.l   #1,d0
+        beq.s   .num
         cmp.l   #32,d0
         bne.s   .glyph
         add.l   d4,d3
@@ -1567,27 +2159,45 @@ draw_text_frame:
         bsr     advance
         add.l   d0,d3
         bra.s   .char
+.num:   movem.l d1/a0,-(sp)                     ; the page's number: its digits
+        bsr     pg_digits
+.digit: moveq   #0,d0
+        move.b  (a0)+,d0
+        beq.s   .numd
+        bsr     glyph_of
+        move.l  d0,d2
+        bmi.s   .digit
+        move.l  d3,d0
+        bsr     px_x
+        bsr     draw_glyph
+        move.l  d2,d0
+        bsr     advance
+        add.l   d0,d3
+        bra.s   .digit
+.numd:  movem.l (sp)+,d1/a0
+        bra.s   .char
 .lined: addq.w  #1,d6
         bra     .line
 .cursor:
-        cmp.w   editing,d7                      ; the cursor, blinking
+        move.w  editing,d0                      ; the cursor, blinking, if it is in this frame
+        cmp.w   lay_head,d0
         bne     .done
         tst.w   blink
         bne     .done
         tst.w   infront
         beq     .done
         bsr     cursor_line
-        cmp.w   nfit,d0
+        cmp.w   nlines,d0
         bhs     .done
-        move.l  d0,d6
         bsr     line_at
+        cmp.w   LN_FRAME(a1),d7
+        bne     .done
         moveq   #0,d2
         move.w  cur,d2
         bsr     pos_x
         bsr     px_x
         move.l  d0,d5                           ; across
-        move.l  d6,d0
-        bsr     line_top
+        move.l  LN_Y(a1),d0
         move.l  d0,d4
         bsr     px_y
         move.l  d0,d6                           ; its top …
@@ -1630,7 +2240,10 @@ draw_glyph:
         cmp.l   #0,a0
         beq     .done
         lea     ramp,a2
-        moveq   #0,d4
+        tst.w   printing
+        beq.s   .ramp
+        lea     dark_ramp,a2                    ; (printed: how dark, as it is)
+.ramp:  moveq   #0,d4
         move.w  (a0)+,d4                        ; its width, height
         moveq   #0,d5
         move.w  (a0)+,d5
@@ -2641,7 +3254,11 @@ draw_picture:
         move.w  fr_t,d2
         ext.l   d2
         add.l   d0,d2
+        tst.w   printing
+        bne.s   .print
         rom     ROM_GFXPICTURE
+        bra.s   .done
+.print: bsr     blit_dark
 .done:  movem.l (sp)+,d0-d7/a0-a1
         rts
 
@@ -2968,7 +3585,7 @@ press:  clr.l   msg
         move.w  win_h,d0
         sub.w   #STATUS_H,d0
         cmp.w   d0,d2
-        bge     none
+        bge     foot_press
         bsr     size_done                       ; a size being typed: taken
         move.w  d1,press_x
         move.w  d2,press_y
@@ -2977,11 +3594,25 @@ press:  clr.l   msg
         move.l  d2,pg_y
         clr.w   drag_mode
         clr.w   dragged
-        move.w  editing,d0                      ; typing: the cursor put where it is pressed
-        bmi.s   .tools
-        bsr     frame_at
-        bsr     in_frame
-        beq.s   .leave
+        move.w  press_y,d0                      ; a ruler: a guide drawn from it
+        cmp.w   #TOP_H+RULER,d0
+        blt     ruler_top
+        move.w  press_x,d0
+        cmp.w   #RULER,d0
+        blt     ruler_left
+        tst.w   link_mode                       ; linking: the frame its text goes on in
+        bne     link_press
+        move.w  editing,d0                      ; typing: the cursor put where it is pressed, in a
+        bmi.s   .tools                          ; frame its text runs through
+        bsr     hit_frame
+        bmi.s   .leave
+        move.l  d0,d4
+        bsr     head_of
+        cmp.w   editing,d0
+        bne.s   .leave
+        move.l  d4,d0
+        move.l  pg_x,d1
+        move.l  pg_y,d2
         bsr     place_cursor
         move.w  #4,drag_mode
         bra     redraw
@@ -2998,6 +3629,8 @@ press:  clr.l   msg
         bsr     keep_orig
         bra     redraw
 .frames:
+        bsr     guide_hit                       ; a guide, moved
+        bpl     guide_press
         bsr     hit_frame                       ; a frame (the highest there), or nothing
         move.w  d0,sel
         bmi     redraw
@@ -3009,11 +3642,167 @@ press:  clr.l   msg
         bsr     frame_at
         cmp.b   #K_TEXT,FR_KIND(a2)
         bne     place_pic_sheet
+        move.l  d0,d4
+        bsr     head_of
         move.w  d0,editing
+        move.l  d4,d0
         move.l  pg_x,d1
         move.l  pg_y,d2
         bsr     place_cursor
         bra     redraw
+
+; The foot pressed (D1, D2): the page before, the page after
+foot_press:
+        move.l  d1,d5
+        move.l  d2,d6
+        bsr     prev_rect
+        rom     ROM_GUIHIT
+        tst.l   d0
+        bne     prev_page
+        bsr     next_rect
+        rom     ROM_GUIHIT
+        tst.l   d0
+        bne     next_page
+        bra     none
+
+; A ruler pressed: a guide drawn from it (made once it is on the view): across from the top one,
+; down from the left one
+ruler_top:
+        clr.w   guide_kind
+        bra.s   ruler_new
+ruler_left:
+        move.w  #$8000,guide_kind
+ruler_new:
+        move.w  #-1,guide_i
+        move.w  #5,drag_mode
+        bra     redraw_only
+
+; The press (press_x, press_y) on a guide → D0 it, or −1 (N set)
+guide_hit:
+        movem.l d1-d4/a0,-(sp)
+        moveq   #0,d3
+.each:  cmp.w   nguides,d3
+        bhs.s   .none
+        lea     guides,a0
+        moveq   #0,d0
+        move.w  (a0,d3.w*2),d0
+        move.l  d0,d4
+        and.l   #$3FFF,d0
+        swap    d0
+        btst    #15,d4
+        bne.s   .down
+        bsr     px_y
+        move.w  press_y,d1
+        bra.s   .near
+.down:  bsr     px_x
+        move.w  press_x,d1
+.near:  ext.l   d1
+        sub.l   d1,d0
+        bpl.s   .abs
+        neg.l   d0
+.abs:   cmp.l   #3,d0
+        bls.s   .hit
+        addq.w  #1,d3
+        bra.s   .each
+.hit:   move.l  d3,d0
+        bra.s   .done
+.none:  moveq   #-1,d0
+.done:  movem.l (sp)+,d1-d4/a0
+        tst.l   d0
+        rts
+
+; Guide D0 pressed: dragged
+guide_press:
+        move.w  d0,guide_i
+        lea     guides,a0
+        move.w  (a0,d0.w*2),d1
+        and.w   #$8000,d1
+        move.w  d1,guide_kind
+        move.w  #6,drag_mode
+        bra     redraw_only
+
+; A guide dragged (D1, D2 on the canvas): on the view it is there, on the nearest millimetre; back
+; on its ruler it is taken away
+guide_drag:
+        tst.w   guide_kind
+        bne.s   .vert
+        cmp.w   view_y,d2
+        blt     .out
+        bra.s   .in
+.vert:  cmp.w   view_x,d1
+        blt.s   .out
+.in:    bsr     to_page
+        move.l  #PAGE_W,d3
+        tst.w   guide_kind
+        bne.s   .across
+        move.l  d2,d1
+        move.l  #PAGE_H,d3
+.across:
+        bsr     snap
+        tst.l   d1
+        bpl.s   .low
+        moveq   #0,d1
+.low:   cmp.l   d3,d1
+        ble.s   .high
+        move.l  d3,d1
+.high:  or.w    guide_kind,d1
+        cmp.w   #5,drag_mode
+        bne.s   .move
+        cmp.w   #MAX_GUIDES,nguides             ; new: made now
+        bhs     none
+        move.w  nguides,guide_i
+        addq.w  #1,nguides
+        move.w  #6,drag_mode
+.move:  lea     guides,a0
+        move.w  guide_i,d0
+        cmp.w   (a0,d0.w*2),d1
+        beq     none
+        move.w  d1,(a0,d0.w*2)
+        bra     changed
+.out:   cmp.w   #6,drag_mode
+        bne     none
+        lea     guides,a0                       ; taken away: those after it down one
+        move.w  guide_i,d0
+.down:  addq.w  #1,d0
+        cmp.w   nguides,d0
+        bhs.s   .gone
+        move.w  (a0,d0.w*2),-2(a0,d0.w*2)
+        bra.s   .down
+.gone:  subq.w  #1,nguides
+        clr.w   drag_mode
+        bra     changed
+
+; D1 (tenths of a mm) put on a guide 2 mm from it or nearer, of the kind D0 ($8000 down, 0 across)
+; → D0 = 1 (Z clear) if it was
+guide_snap:
+        movem.l d2-d4/a0,-(sp)
+        move.w  d0,d4
+        and.w   #$8000,d4
+        lea     guides,a0
+        moveq   #0,d3
+.each:  cmp.w   nguides,d3
+        bhs.s   .none
+        moveq   #0,d0
+        move.w  (a0)+,d0
+        addq.w  #1,d3
+        move.w  d0,d2
+        and.w   #$8000,d2
+        cmp.w   d4,d2
+        bne.s   .each
+        and.l   #$3FFF,d0
+        move.l  d1,d2
+        sub.l   d0,d2
+        bpl.s   .abs
+        neg.l   d2
+.abs:   cmp.l   #GUIDE_NEAR,d2
+        bhi.s   .each
+        move.l  d0,d1
+        moveq   #1,d0
+        bra.s   .done
+.none:  moveq   #0,d0
+.done:  movem.l (sp)+,d2-d4/a0
+        tst.l   d0
+        rts
 
 ; Whether the point D1, D2 on the page is in frame A2 → D0 = 1 (Z clear) if it is
 in_frame:
@@ -3051,6 +3840,8 @@ hit_frame:
         move.b  (a0,d3.w),d4
         move.l  d4,d0
         bsr     frame_at
+        bsr     on_page
+        bne.s   .each
         bsr     in_frame
         beq.s   .each
         move.l  d4,d0
@@ -3108,43 +3899,64 @@ keep_orig:
         movem.l (sp)+,d0/a2
         rts
 
-; The cursor of the frame typed in put nearest the point D1, D2 on the page
+; The cursor of the text typed in put nearest the point D1, D2 on the page, in frame D0 (one of the
+; frames it runs through): at its nearest line there, or at the text's end if none of it is in it
 place_cursor:
-        movem.l d0-d2/a0-a2/a4,-(sp)
-        move.w  editing,d0
-        bmi.s   .done
+        movem.l d0-d7/a0-a4,-(sp)
+        move.l  d0,d7
         bsr     layout
+        moveq   #0,d0
+        move.w  lay_head,d0
+        bsr     frame_at
         bsr     text_of
         move.l  a0,a4
-        tst.w   nlines
-        beq.s   .done
-        moveq   #0,d0                           ; its line: (y − top) / a line's height
-        move.w  FR_Y(a2),d0
-        sub.l   d0,d2
-        bpl.s   .below
-        moveq   #0,d2
-.below: swap    d2
-        clr.w   d2
-        move.l  lay_lh,d0
-        beq.s   .done
-        divu.l  d0,d2
-        moveq   #0,d0
-        move.w  nlines,d0
-        tst.w   nfit
-        beq.s   .last
-        move.w  nfit,d0
-.last:  subq.l  #1,d0
-        cmp.l   d0,d2
-        bls.s   .line
-        move.l  d0,d2
-.line:  move.l  d2,d0
-        bsr     line_at
-        move.l  d1,d2
+        swap    d1                              ; (16.16)
+        clr.w   d1
         swap    d2
         clr.w   d2
+        moveq   #-1,d6                          ; D6 the nearest line, D5 how near
+        move.l  #$7FFFFFFF,d5
+        lea     lines,a1
+        moveq   #0,d3
+.each:  cmp.w   nlines,d3
+        bhs.s   .chosen
+        cmp.w   LN_FRAME(a1),d7
+        bne.s   .next
+        move.l  d2,d0                           ; down: 0 within it
+        sub.l   LN_Y(a1),d0
+        bpl.s   .below
+        neg.l   d0
+        bra.s   .dy
+.below: sub.l   lay_lh,d0
+        bpl.s   .dy
+        moveq   #0,d0
+.dy:    move.l  d1,d4                           ; across: 0 within its column
+        sub.l   LN_X(a1),d4
+        bpl.s   .right
+        neg.l   d4
+        bra.s   .dx
+.right: sub.l   LN_COLW(a1),d4
+        bpl.s   .dx
+        moveq   #0,d4
+.dx:    add.l   d4,d0
+        cmp.l   d5,d0
+        bhs.s   .next
+        move.l  d0,d5
+        move.l  d3,d6
+.next:  lea     LN_SIZE(a1),a1
+        addq.w  #1,d3
+        bra.s   .each
+.chosen:
+        tst.l   d6
+        bmi.s   .end
+        move.l  d6,d0
+        bsr     line_at
+        move.l  d1,d2
         bsr     x_pos
         move.w  d0,cur
-.done:  movem.l (sp)+,d0-d2/a0-a2/a4
+        bra.s   .done
+.end:   move.w  FR_LEN(a2),cur
+.done:  movem.l (sp)+,d0-d7/a0-a4
         rts
 
 ; A press on the page with Text or Picture: a frame made there (dragging makes it as large)
@@ -3155,9 +3967,13 @@ new_frame_press:
         moveq   #K_PICTURE,d6
 .kind:  move.l  pg_x,d1
         bsr     snap
+        move.w  #$8000,d0
+        bsr     guide_snap
         move.l  d1,d4
         move.l  pg_y,d1
         bsr     snap
+        moveq   #0,d0
+        bsr     guide_snap
         move.l  d1,d5
         move.l  #800,d2                         ; at first 80 × 50 mm (a picture 60 × 60)
         move.l  #500,d3
@@ -3169,9 +3985,15 @@ new_frame_press:
         bmi     beep_none
         move.w  d0,sel
         bsr     frame_at
-        move.w  FR_X(a2),orig_x                 ; (dragged: from where it was pressed)
-        move.w  FR_Y(a2),orig_y
-        move.w  #3,drag_mode
+        move.w  FR_X(a2),orig_x                 ; (dragged: from where it was pressed, even where
+        move.w  FR_Y(a2),orig_y                 ; it had to be moved to be on the page whole)
+        tst.l   d4
+        bmi.s   .xkept
+        move.w  d4,orig_x
+.xkept: tst.l   d5
+        bmi.s   .ykept
+        move.w  d5,orig_y
+.ykept: move.w  #3,drag_mode
         clr.w   tool
         cmp.w   #K_TEXT,d6
         bne     changed
@@ -3204,6 +4026,8 @@ add_frame:
         move.b  def_bold,FR_BOLD(a2)
         move.b  def_align,FR_ALIGN(a2)
         move.w  def_pt,FR_PT(a2)
+        move.b  page+1,FR_PAGE(a2)
+        move.b  def_cols,FR_COLS(a2)
         tst.l   d4                              ; on the page
         bpl.s   .x0
         moveq   #0,d4
@@ -3240,6 +4064,8 @@ add_frame:
 ; drawn
 drag:   move.w  drag_mode,d0
         beq     none
+        cmp.w   #5,d0
+        bhs     guide_drag
         cmp.w   #4,d0
         beq     none
         move.w  sel,d0
@@ -3266,7 +4092,7 @@ drag:   move.w  drag_mode,d0
         move.l  FR_X(a2),d6                     ; (as it was: X, Y)
         move.l  FR_W(a2),d7                     ; (W, H)
         cmp.w   #1,drag_mode
-        bne.s   .corner
+        bne     .corner
         move.l  d1,d3                           ; moved by as much as the pointer
         sub.l   pg_x,d3
         moveq   #0,d1
@@ -3275,7 +4101,14 @@ drag:   move.w  drag_mode,d0
         bsr     snap
         moveq   #0,d3
         move.w  FR_W(a2),d3
-        move.l  #PAGE_W,d4
+        move.w  #$8000,d0                       ; its left or right edge on a guide
+        bsr     guide_snap
+        bne.s   .xg
+        add.l   d3,d1
+        move.w  #$8000,d0
+        bsr     guide_snap
+        sub.l   d3,d1
+.xg:    move.l  #PAGE_W,d4
         bsr     keep_in
         move.w  d1,FR_X(a2)
         move.l  d2,d3
@@ -3286,13 +4119,22 @@ drag:   move.w  drag_mode,d0
         bsr     snap
         moveq   #0,d3
         move.w  FR_H(a2),d3
-        move.l  #PAGE_H,d4
+        moveq   #0,d0                           ; its top or bottom on a guide
+        bsr     guide_snap
+        bne.s   .yg
+        add.l   d3,d1
+        moveq   #0,d0
+        bsr     guide_snap
+        sub.l   d3,d1
+.yg:    move.l  #PAGE_H,d4
         bsr     keep_in
         move.w  d1,FR_Y(a2)
         bra     .moved
 .corner:
         move.l  d2,-(sp)
         bsr     snap                            ; across: the edge that does not move, and this
+        move.w  #$8000,d0
+        bsr     guide_snap
         move.l  d1,d3
         moveq   #0,d0
         move.w  orig_x,d0                       ; (a new frame: its left stays)
@@ -3308,6 +4150,8 @@ drag:   move.w  drag_mode,d0
         move.w  d1,FR_W(a2)
         move.l  (sp)+,d1
         bsr     snap                            ; down: the same
+        moveq   #0,d0
+        bsr     guide_snap
         move.l  d1,d3
         moveq   #0,d0
         move.w  orig_y,d0
@@ -3437,7 +4281,18 @@ bar_press:
         move.b  d0,def_align
         moveq   #FR_ALIGN,d1
         bra     set_attr
-.zoom:  move.l  #ZOOM_X,d1
+.zoom:  move.l  #COLS_X,d1
+        move.l  #MAX_COLS*COLS_W,d3
+        rom     ROM_GUIHIT
+        tst.l   d0
+        beq.s   .zoom2
+        move.l  d5,d0
+        sub.l   #COLS_X,d0
+        divu.w  #COLS_W,d0
+        and.l   #$FFFF,d0
+        addq.l  #1,d0
+        bra     set_cols
+.zoom2: move.l  #ZOOM_X,d1
         move.l  #3*ZOOM_W,d3
         rom     ROM_GUIHIT
         tst.l   d0
@@ -3458,7 +4313,9 @@ toggle_bold:
         moveq   #1,d0
         tst.w   sel
         bmi.s   .def
+        moveq   #0,d0
         move.w  sel,d0
+        bsr     head_of
         bsr     frame_at
         moveq   #1,d0
         cmp.b   #K_TEXT,FR_KIND(a2)
@@ -3478,7 +4335,9 @@ set_attr:
         tst.w   sel
         bmi     redraw
         move.l  d0,-(sp)
+        moveq   #0,d0
         move.w  sel,d0
+        bsr     head_of                         ; (the letters: its text's first frame's)
         bsr     frame_at
         move.l  (sp)+,d0
         cmp.b   #K_TEXT,FR_KIND(a2)
@@ -3486,6 +4345,23 @@ set_attr:
         cmp.b   (a2,d1.w),d0
         beq     redraw
         move.b  d0,(a2,d1.w)
+        bra     changed
+
+; The columns D0 (1–4): the text frame chosen's, and new ones'
+set_cols:
+        move.b  d0,def_cols
+        tst.w   sel
+        bmi     redraw
+        move.l  d0,-(sp)
+        moveq   #0,d0
+        move.w  sel,d0
+        bsr     frame_at
+        move.l  (sp)+,d0
+        cmp.b   #K_TEXT,FR_KIND(a2)
+        bne     redraw
+        cmp.b   FR_COLS(a2),d0
+        beq     redraw
+        move.b  d0,FR_COLS(a2)
         bra     changed
 
 ; The scale D0 (0 the page whole, 1 100 %, 2 200 %): the frame chosen in sight
@@ -3544,7 +4420,9 @@ size_done:
         tst.w   sel
         bmi.s   .out
         move.w  d0,d1
+        moveq   #0,d0
         move.w  sel,d0
+        bsr     head_of
         bsr     frame_at
         cmp.b   #K_TEXT,FR_KIND(a2)
         bne.s   .out
@@ -3552,6 +4430,7 @@ size_done:
         beq.s   .out
         move.w  d1,FR_PT(a2)
         move.w  #1,modified
+        bsr     dirty
 .out:   movem.l (sp)+,d0-d1/a0/a2
 .done:  rts
 
@@ -3607,8 +4486,17 @@ key:    tst.w   asking
         moveq   #2,d0
         bra     ask_answer
 .keys:  clr.l   msg
+        tst.w   link_mode                       ; linking: any key lets it go
+        beq.s   .unlinked
+        clr.w   link_mode
+        bra     redraw
+.unlinked:
         tst.w   size_focus
         bne     size_key
+        cmp.w   #KEY_PGUP,d2                    ; the page before, after
+        beq     prev_page
+        cmp.w   #KEY_PGDN,d2
+        beq     next_page
         btst    #3,d3
         bne     cmd_key
         tst.w   editing
@@ -3627,6 +4515,8 @@ cmd_key:
         beq     open_sheet
         cmp.w   #KEY_B,d2
         beq     toggle_bold
+        cmp.w   #KEY_P,d2
+        beq     print_doc
         tst.w   editing
         bmi     none
         cmp.w   #KEY_LEFT,d2                    ; typing: Cmd+Left, Right its line's start, end
@@ -3800,6 +4690,7 @@ insert_char:
 .cp:    dbf     d2,.cpl
         add.w   d1,FR_LEN(a2)
         add.w   d1,cur
+        bsr     dirty
         bra.s   .done
 .full:  bsr     beep
 .done:  movem.l (sp)+,d0-d3/a0-a1
@@ -3818,6 +4709,7 @@ delete_range:
 .mv:    dbf     d2,.mvl
         sub.l   d0,d1
         sub.w   d1,FR_LEN(a2)
+        bsr     dirty
         movem.l (sp)+,d0-d2/a0-a1
         rts
 
@@ -3866,7 +4758,9 @@ frame_key:
         bne.s   .arrows
         cmp.b   #K_TEXT,FR_KIND(a2)
         bne     place_pic_sheet
+        bsr     head_of
         move.w  d0,editing
+        bsr     frame_at
         move.w  FR_LEN(a2),cur
         bra     redraw
 .arrows:
@@ -3912,15 +4806,336 @@ frame_key:
 delete_frame:
         move.w  sel,d0
         bmi     none
-        bsr     frame_at
-        clr.b   FR_KIND(a2)
-        clr.w   FR_LEN(a2)
-        clr.l   FR_PLEN(a2)
-        bsr     drop_pic
-        bsr     z_out
+        bsr     remove_frame
         move.w  #-1,sel
         move.w  #-1,editing
         bra     changed
+
+; Frame D0 taken away. A frame a text runs through keeps it running: the frame before goes on in
+; the one after, or (the first) the next has the text and its letters from then on
+remove_frame:
+        movem.l d0-d4/a0-a3,-(sp)
+        move.l  d0,d3
+        and.l   #$FFFF,d3                       ; D3 the frame
+        move.l  d3,d0
+        bsr     frame_at
+        move.l  a2,a1                           ; A1 it
+        moveq   #0,d4
+        move.b  FR_NEXT(a1),d4                  ; D4 the next + 1
+        cmp.b   #K_TEXT,FR_KIND(a1)
+        bne     .gone
+        move.l  d3,d0
+        bsr     prev_of
+        bmi.s   .first
+        bsr     frame_at                        ; the one before: on in the next
+        move.b  d4,FR_NEXT(a2)
+        bra     .gone
+.first: tst.b   d4
+        beq.s   .gone
+        move.l  d4,d0
+        subq.l  #1,d0
+        move.l  d0,d2                           ; D2 the next: the first now
+        bsr     frame_at
+        move.b  FR_FONT(a1),FR_FONT(a2)
+        move.b  FR_BOLD(a1),FR_BOLD(a2)
+        move.b  FR_ALIGN(a1),FR_ALIGN(a2)
+        move.w  FR_PT(a1),FR_PT(a2)
+        move.w  FR_LEN(a1),FR_LEN(a2)
+        bsr     text_of
+        move.l  a0,a3
+        move.l  d3,d0
+        bsr     text_of
+        moveq   #0,d1
+        move.w  FR_LEN(a1),d1
+        bra.s   .cpn
+.cpl:   move.b  (a0)+,(a3)+
+.cpn:   subq.l  #1,d1
+        bpl.s   .cpl
+        cmp.w   editing,d3
+        bne.s   .gone
+        move.w  d2,editing
+.gone:  clr.b   FR_KIND(a1)
+        clr.w   FR_LEN(a1)
+        clr.l   FR_PLEN(a1)
+        clr.b   FR_NEXT(a1)
+        move.l  d3,d0
+        bsr     drop_pic
+        bsr     z_out
+        cmp.w   sel,d3
+        bne.s   .sel
+        move.w  #-1,sel
+.sel:   cmp.w   editing,d3
+        bne.s   .done
+        move.w  #-1,editing
+.done:  bsr     dirty
+        movem.l (sp)+,d0-d4/a0-a3
+        rts
+
+; Link Text: the chosen text frame's text to go on in the next frame pressed
+link_start:
+        tst.w   sel
+        bmi     beep_none
+        moveq   #0,d0
+        move.w  sel,d0
+        bsr     frame_at
+        move.l  #txt_nottext,msg
+        cmp.b   #K_TEXT,FR_KIND(a2)
+        bne     beep_none
+        move.l  #txt_linked,msg
+        tst.b   FR_NEXT(a2)
+        bne     beep_none
+        clr.l   msg
+        move.w  #1,link_mode
+        move.w  #-1,editing
+        clr.w   tool
+        bra     redraw
+
+; The frame pressed while linking: the chosen one's text goes on in it, and its own text after
+; that text's end
+link_press:
+        clr.w   link_mode
+        bsr     hit_frame
+        bmi     redraw
+        move.l  d0,d6                           ; D6 it
+        bsr     frame_at
+        move.l  #txt_nottext,msg
+        cmp.b   #K_TEXT,FR_KIND(a2)
+        bne     beep_none
+        move.l  #txt_haslink,msg                ; not one another's text goes on in already …
+        move.l  d6,d0
+        bsr     prev_of
+        bpl     beep_none
+        moveq   #0,d0                           ; … nor one this text runs through
+        move.w  sel,d0
+        bsr     head_of
+        move.l  d0,d5                           ; D5 its first frame
+        move.l  #txt_same,msg
+        moveq   #MAX_FRAMES,d2
+.walk:  cmp.l   d6,d0
+        beq     beep_none
+        bsr     frame_at
+        moveq   #0,d0
+        move.b  FR_NEXT(a2),d0
+        beq.s   .free
+        subq.l  #1,d0
+        dbf     d2,.walk
+.free:  move.l  d6,d0
+        bsr     frame_at
+        moveq   #0,d3
+        move.w  FR_LEN(a2),d3                   ; D3 its own text's length
+        beq.s   .join
+        move.l  d5,d0
+        bsr     frame_at
+        moveq   #0,d4
+        move.w  FR_LEN(a2),d4                   ; D4 the text's
+        move.l  d4,d1
+        add.l   d3,d1
+        addq.l  #1,d1
+        move.l  #txt_toolong,msg
+        cmp.l   #TEXT_MAX,d1
+        bhs     beep_none
+        bsr     text_of
+        lea     (a0,d4.l),a1                    ; (its end)
+        tst.l   d4
+        beq.s   .copy
+        move.b  #10,(a1)+                       ; (a paragraph between them)
+        addq.w  #1,FR_LEN(a2)
+.copy:  add.w   d3,FR_LEN(a2)
+        move.l  d6,d0
+        bsr     text_of
+        move.l  d3,d1
+        subq.l  #1,d1
+.cp:    move.b  (a0)+,(a1)+
+        dbf     d1,.cp
+        move.l  d6,d0
+        bsr     frame_at
+        clr.w   FR_LEN(a2)
+.join:  moveq   #0,d0
+        move.w  sel,d0
+        bsr     frame_at
+        move.l  d6,d1
+        addq.l  #1,d1
+        move.b  d1,FR_NEXT(a2)
+        clr.l   msg
+        bra     changed
+
+; Unlink: the chosen text frame's text no longer goes on in the next; what of it was in the frames
+; after it goes with them, the first of them its first
+unlink:
+        tst.w   sel
+        bmi     beep_none
+        moveq   #0,d0
+        move.w  sel,d0
+        move.l  d0,d7                           ; D7 the frame
+        bsr     frame_at
+        move.l  #txt_notlinked,msg
+        tst.b   FR_NEXT(a2)
+        beq     beep_none
+        clr.l   msg
+        moveq   #0,d6
+        move.b  FR_NEXT(a2),d6
+        subq.l  #1,d6                           ; D6 the next: the first after
+        move.l  d7,d0
+        bsr     layout
+        lea     part,a0                         ; the frames up to it
+        moveq   #MAX_FRAMES-1,d0
+.clr:   clr.b   (a0)+
+        dbf     d0,.clr
+        lea     part,a0
+        moveq   #0,d0
+        move.w  lay_head,d0
+        moveq   #MAX_FRAMES,d2
+.mark:  move.b  #1,(a0,d0.w)
+        cmp.w   d7,d0
+        beq.s   .marked
+        bsr     frame_at
+        moveq   #0,d0
+        move.b  FR_NEXT(a2),d0
+        beq.s   .marked
+        subq.l  #1,d0
+        dbf     d2,.mark
+.marked:
+        moveq   #0,d0
+        move.w  lay_head,d0
+        bsr     frame_at
+        moveq   #0,d5
+        move.w  FR_LEN(a2),d5                   ; D5 where the rest starts: the first line in a
+        lea     lines,a1                        ; frame after it (none: the end)
+        moveq   #0,d3
+.find:  cmp.w   nlines,d3
+        bhs.s   .found
+        move.w  LN_FRAME(a1),d0
+        tst.b   (a0,d0.w)
+        beq.s   .after
+        lea     LN_SIZE(a1),a1
+        addq.w  #1,d3
+        bra.s   .find
+.after: moveq   #0,d5
+        move.w  LN_START(a1),d5
+.found: move.l  a2,a1                           ; A1 the text's first frame
+        move.l  d6,d0
+        bsr     frame_at                        ; A2 the first of the rest
+        move.b  FR_FONT(a1),FR_FONT(a2)
+        move.b  FR_BOLD(a1),FR_BOLD(a2)
+        move.b  FR_ALIGN(a1),FR_ALIGN(a2)
+        move.w  FR_PT(a1),FR_PT(a2)
+        moveq   #0,d1
+        move.w  FR_LEN(a1),d1
+        sub.l   d5,d1
+        move.w  d1,FR_LEN(a2)
+        move.w  d5,FR_LEN(a1)
+        bsr     text_of
+        move.l  a0,a3
+        moveq   #0,d0
+        move.w  lay_head,d0
+        bsr     text_of
+        add.l   d5,a0
+        bra.s   .cpn
+.cpl:   move.b  (a0)+,(a3)+
+.cpn:   subq.l  #1,d1
+        bpl.s   .cpl
+        move.l  d7,d0
+        bsr     frame_at
+        clr.b   FR_NEXT(a2)
+        move.w  #-1,editing
+        bra     changed
+
+; On Every Page: the frame chosen on every page, or (again) on this one only
+every_page:
+        tst.w   sel
+        bmi     beep_none
+        moveq   #0,d0
+        move.w  sel,d0
+        bsr     frame_at
+        cmp.b   #EVERY,FR_PAGE(a2)
+        beq.s   .one
+        move.b  #EVERY,FR_PAGE(a2)
+        bra     changed
+.one:   move.b  page+1,FR_PAGE(a2)
+        bra     changed
+
+; Insert Page Number: at the cursor, the number of the page it is on (1 in the text)
+page_number:
+        move.w  editing,d0
+        bmi     beep_none
+        bsr     frame_at
+        bsr     text_of
+        move.l  a0,a4
+        moveq   #1,d0
+        bsr     insert_char
+        bra     changed
+
+; The page D0 shown
+go_page:
+        move.w  d0,page
+        move.w  #-1,sel
+        move.w  #-1,editing
+        clr.w   link_mode
+        clr.l   scroll_y
+        bra     redraw
+prev_page:
+        move.w  page,d0
+        beq     none
+        subq.w  #1,d0
+        bra.s   go_page
+next_page:
+        move.w  page,d0
+        addq.w  #1,d0
+        cmp.w   npages,d0
+        bhs     none
+        bra.s   go_page
+
+; New Page: a page after this one, shown
+new_page:
+        cmp.w   #MAX_PAGES,npages
+        bhs     beep_none
+        moveq   #0,d0                           ; the frames on those after it, on one
+.each:  bsr     frame_at
+        tst.b   FR_KIND(a2)
+        beq.s   .next
+        move.b  FR_PAGE(a2),d1
+        cmp.b   #EVERY,d1
+        beq.s   .next
+        cmp.b   page+1,d1
+        bls.s   .next
+        addq.b  #1,FR_PAGE(a2)
+.next:  addq.w  #1,d0
+        cmp.w   #MAX_FRAMES,d0
+        blo.s   .each
+        addq.w  #1,npages
+        move.w  #1,modified
+        move.w  page,d0
+        addq.w  #1,d0
+        bra     go_page
+
+; Delete Page: this page and its frames taken away (not the last page)
+del_page:
+        cmp.w   #1,npages
+        bls     beep_none
+        moveq   #0,d0
+.each:  bsr     frame_at
+        tst.b   FR_KIND(a2)
+        beq.s   .next
+        move.b  FR_PAGE(a2),d1
+        cmp.b   #EVERY,d1
+        beq.s   .next
+        cmp.b   page+1,d1
+        blo.s   .next
+        bne.s   .after
+        bsr     remove_frame                    ; on it: taken away
+        bra.s   .next
+.after: subq.b  #1,FR_PAGE(a2)                  ; after it: back one
+.next:  addq.w  #1,d0
+        cmp.w   #MAX_FRAMES,d0
+        blo.s   .each
+        subq.w  #1,npages
+        move.w  page,d0
+        cmp.w   npages,d0
+        blo.s   .shown
+        move.w  npages,d0
+        subq.w  #1,d0
+.shown: move.w  #1,modified
+        bra     go_page
 
 ; Frame D0 out of zorder (the others above it down one)
 z_out:  movem.l d0-d2/a0,-(sp)
@@ -4002,7 +5217,23 @@ target_frame:
 
 menu_chosen:
         clr.l   msg
+        clr.w   link_mode
         bsr     size_done
+        and.w   #$3FFF,d1
+        cmp.w   #M_PRINT,d1
+        beq     print_doc
+        cmp.w   #M_LINK,d1
+        beq     link_start
+        cmp.w   #M_UNLINK,d1
+        beq     unlink
+        cmp.w   #M_EVERY,d1
+        beq     every_page
+        cmp.w   #M_PAGENUM,d1
+        beq     page_number
+        cmp.w   #M_NEWPAGE,d1
+        beq     new_page
+        cmp.w   #M_DELPAGE,d1
+        beq     del_page
         cmp.w   #M_OPEN,d1
         beq     open_sheet
         cmp.w   #M_SAVE,d1
@@ -4445,12 +5676,30 @@ load_doc:
         bne     .fail
         cmp.w   #$4F31,(a3)+                    ; ("O1")
         bne     .fail
-        addq.l  #2,a3                           ; (its version)
+        move.w  (a3)+,d5                        ; its version
         moveq   #0,d7
         move.w  (a3)+,d7                        ; its frames
         cmp.w   #MAX_FRAMES,d7
         bhi     .fail
         bsr     empty
+        cmp.w   #2,d5                           ; (the first had one page, no guides)
+        blo.s   .frames
+        move.w  (a3)+,d0                        ; its pages
+        beq     .fail
+        cmp.w   #MAX_PAGES,d0
+        bhi     .fail
+        move.w  d0,npages
+        move.w  (a3)+,d0                        ; its guides
+        cmp.w   #MAX_GUIDES,d0
+        bhi     .fail
+        move.w  d0,nguides
+        lea     guides,a0
+        bra.s   .gn
+.gl:    move.w  (a3)+,(a0)+
+.gn:    dbf     d0,.gl
+        cmp.l   a4,a3
+        bhi     .fail
+.frames:
         moveq   #0,d6
 .frame: cmp.w   d7,d6
         bhs     .read
@@ -4498,6 +5747,7 @@ load_doc:
         addq.w  #1,d6
         bra     .frame
 .read:  move.w  d7,nz
+        bsr     tidy
         clr.w   modified
         moveq   #0,d0
         bra.s   .done
@@ -4505,6 +5755,80 @@ load_doc:
         moveq   #1,d0
 .done:  movem.l (sp)+,d1-d7/a0-a4
         tst.l   d0
+        rts
+
+; The frames read made sound: on a page there is, 1–4 columns, a text going on only from a text
+; frame to a text frame, one to each, never back round to itself
+tidy:   movem.l d0-d3/a0/a2-a3,-(sp)
+        lea     part,a0                         ; (part: the frames a text goes on in)
+        moveq   #MAX_FRAMES-1,d0
+.clr:   clr.b   (a0)+
+        dbf     d0,.clr
+        lea     part,a0
+        moveq   #0,d0
+.each:  cmp.w   nz,d0
+        bhs     .rings
+        bsr     frame_at
+        move.l  a2,a3                           ; A3 it
+        move.b  FR_PAGE(a3),d1
+        cmp.b   #EVERY,d1
+        beq.s   .cols
+        cmp.b   npages+1,d1
+        blo.s   .cols
+        move.b  npages+1,d1
+        subq.b  #1,d1
+        move.b  d1,FR_PAGE(a3)
+.cols:  move.b  FR_COLS(a3),d1
+        bne.s   .some
+        moveq   #1,d1
+.some:  cmp.b   #MAX_COLS,d1
+        bls.s   .cset
+        moveq   #MAX_COLS,d1
+.cset:  move.b  d1,FR_COLS(a3)
+        moveq   #0,d1
+        move.b  FR_NEXT(a3),d1
+        beq.s   .next
+        cmp.b   #K_TEXT,FR_KIND(a3)
+        bne.s   .cut
+        cmp.w   nz,d1
+        bhi.s   .cut
+        subq.w  #1,d1                           ; D1 the next
+        cmp.w   d0,d1
+        beq.s   .cut
+        tst.b   (a0,d1.w)
+        bne.s   .cut
+        move.l  d0,d2
+        move.l  d1,d0
+        bsr     frame_at
+        move.l  d2,d0
+        cmp.b   #K_TEXT,FR_KIND(a2)
+        bne.s   .cut
+        move.b  #1,(a0,d1.w)
+        bra.s   .next
+.cut:   clr.b   FR_NEXT(a3)
+.next:  addq.w  #1,d0
+        bra     .each
+.rings: moveq   #0,d0                           ; none back round to itself
+.ring:  cmp.w   nz,d0
+        bhs.s   .done
+        move.l  d0,d1
+        move.w  nz,d3
+.walk:  move.l  d0,d2
+        move.l  d1,d0
+        bsr     frame_at
+        move.l  d2,d0
+        moveq   #0,d1
+        move.b  FR_NEXT(a2),d1
+        beq.s   .rnext
+        subq.w  #1,d1
+        cmp.w   d0,d1
+        beq.s   .rcut
+        dbf     d3,.walk
+.rcut:  bsr     frame_at
+        clr.b   FR_NEXT(a2)
+.rnext: addq.w  #1,d0
+        bra.s   .ring
+.done:  movem.l (sp)+,d0-d3/a0/a2-a3
         rts
 
 ; D1 bytes from A3 (the file, its end A4) to A0; A3 after them (and a byte, if they were odd)
@@ -4536,8 +5860,15 @@ make_doc:
         move.l  fbuf,a1
         move.l  #"FOLI",(a1)+
         move.w  #$4F31,(a1)+
-        move.w  #1,(a1)+
+        move.w  #2,(a1)+
         move.w  nz,(a1)+
+        move.w  npages,(a1)+
+        move.w  nguides,(a1)+
+        lea     guides,a0
+        move.w  nguides,d1
+        bra.s   .gn
+.gl:    move.w  (a0)+,(a1)+
+.gn:    dbf     d1,.gl
         moveq   #0,d3
 .frame: cmp.w   nz,d3
         bhs.s   .end
@@ -4549,6 +5880,14 @@ make_doc:
         moveq   #(FR_SIZE/4)-1,d1
 .rec:   move.l  (a0)+,(a1)+
         dbf     d1,.rec
+        moveq   #0,d1                           ; the frame its text goes on in: by its place here
+        move.b  FR_NEXT(a2),d1
+        beq.s   .linked
+        subq.w  #1,d1
+        bsr     zpos
+        addq.w  #1,d1
+        move.b  d1,(FR_NEXT-FR_SIZE)(a1)
+.linked:
         bsr     text_of
         moveq   #0,d1
         move.w  FR_LEN(a2),d1
@@ -4562,6 +5901,19 @@ make_doc:
         sub.l   fbuf,d0
         move.l  d0,flen
         movem.l (sp)+,d0-d3/a0-a2
+        rts
+
+; Frame D1 → D1 its place among the frames, the lowest first
+zpos:   movem.l d0/a0,-(sp)
+        lea     zorder,a0
+        moveq   #0,d0
+.find:  cmp.b   (a0,d0.w),d1
+        beq.s   .found
+        addq.w  #1,d0
+        cmp.w   nz,d0
+        blo.s   .find
+.found: move.l  d0,d1
+        movem.l (sp)+,d0/a0
         rts
 
 ; D1 bytes from A0 to A1, then a 0 if they were odd
@@ -4611,6 +5963,20 @@ save_doc:
         tst.l   d0
         rts
 
+; The menu's tick: On Every Page, as the frame chosen is
+ticks:  and.w   #$FFFF-MENU_CHECKED,mi_every
+        tst.w   sel
+        bmi.s   .done
+        movem.l d0/a2,-(sp)
+        moveq   #0,d0
+        move.w  sel,d0
+        bsr     frame_at
+        cmp.b   #EVERY,FR_PAGE(a2)
+        bne.s   .no
+        or.w    #MENU_CHECKED,mi_every
+.no:    movem.l (sp)+,d0/a2
+.done:  rts
+
 ; Its title: its file's name, a star after it when it has changes
 make_title:
         movem.l d0/a0-a1,-(sp)
@@ -4633,6 +5999,351 @@ make_title:
         lea     txt_star,a0
         bsr     append
 .done:  movem.l (sp)+,d0/a0-a1
+        rts
+
+; ── Printed ──────────────────────────────────────────────────────────────────
+
+; Print: each page drawn as the printer's dots, as large as its paper takes (10 inches high), its
+; letters and pictures at 216 dots an inch, greys as more or fewer dots; then the Printer shows it
+print_doc:
+        clr.w   size_focus
+        move.l  scale,pr_scale                  ; (the screen's, back after)
+        move.l  cv_base,pr_base
+        move.l  cv_bpl,pr_bpl
+        move.w  page_x0,pr_x0
+        move.w  page_y0,pr_y0
+        move.w  cv_w,pr_w
+        move.w  cv_h,pr_h
+        move.w  editing,pr_edit
+        move.w  #-1,editing
+        move.w  #1,printing
+        lea     inv,a0                          ; NovaOS's greys → how dark (0–16)
+        moveq   #63,d0
+.clr:   clr.l   (a0)+
+        dbf     d0,.clr
+        lea     ramp,a1
+        lea     inv,a0
+        moveq   #1,d0
+.inv:   moveq   #0,d1
+        move.b  (a1,d0.w),d1
+        move.b  d0,(a0,d1.w)
+        addq.w  #1,d0
+        cmp.w   #17,d0
+        blo.s   .inv
+        lea     xmap,a0                         ; each column of the printer's: its pixel
+        moveq   #0,d0
+.xm:    move.l  d0,d1
+        mulu.w  #9,d1
+        divu.w  #10,d1
+        cmp.w   #PR_W,d1
+        blo.s   .xok
+        move.w  #PR_W-1,d1
+.xok:   move.w  d1,(a0)+
+        addq.w  #1,d0
+        cmp.w   #PR_COLS,d0
+        blo.s   .xm
+        lea     prn_reset,a0
+        bsr     prn_str
+        moveq   #0,d7
+.page:  cmp.w   npages,d7
+        bhs.s   .ended
+        bsr     print_page
+        addq.w  #1,d7
+        bra.s   .page
+.ended: move.l  pr_scale,scale
+        move.l  pr_base,cv_base
+        move.l  pr_bpl,cv_bpl
+        move.w  pr_x0,page_x0
+        move.w  pr_y0,page_y0
+        move.w  pr_w,cv_w
+        move.w  pr_h,cv_h
+        move.w  pr_edit,editing
+        clr.w   printing
+        bsr     dirty
+        lea     keep,a0                         ; printed under its name
+        move.l  a0,a2
+.last:  tst.b   (a0)
+        beq.s   .name
+        cmp.b   #'/',(a0)+
+        bne.s   .last
+        move.l  a0,a2
+        bra.s   .last
+.name:  tst.b   (a2)
+        bne.s   .named
+        lea     txt_folio,a2
+.named: move.l  a2,HOST+HOST_ARG0
+        move.l  #prn_path,HOST+HOST_ARG1
+        move.l  #HOST_PRNEND,HOST+HOST_CMD
+        move.l  HOST+HOST_RESULT,d0
+        bmi.s   .none
+        lea     prn_path,a0                     ; its .prn beside the PDF: opened, in the Printer
+.end:   tst.b   (a0)+
+        bne.s   .end
+        move.b  #'n',-2(a0)
+        move.b  #'r',-3(a0)
+        move.b  #'p',-4(a0)
+        lea     prn_path,a0
+        move.l  #APP_OPEN|APP_RELOAD|APP_REDRAW,d0
+        rts
+.none:  move.l  #txt_noprinter,msg
+        bra     redraw
+
+; Page D7 drawn at prbuf (a byte a pixel: how dark, 0–16) and sent to the printer
+print_page:
+        movem.l d0-d7/a0-a4,-(sp)
+        move.w  d7,show_page
+        move.w  d7,pg_num
+        addq.w  #1,pg_num
+        move.l  prbuf,a0                        ; white
+        move.l  #(PR_W*PR_H)/16,d0
+.white: clr.l   (a0)+
+        clr.l   (a0)+
+        clr.l   (a0)+
+        clr.l   (a0)+
+        subq.l  #1,d0
+        bne.s   .white
+        move.l  #PR_SCALE,scale
+        clr.w   page_x0
+        clr.w   page_y0
+        move.l  prbuf,cv_base
+        move.l  #PR_W,cv_bpl
+        move.w  #PR_W,cv_w
+        move.w  #PR_H,cv_h
+        moveq   #0,d6                           ; each frame on it, the lowest first
+.frame: cmp.w   nz,d6
+        bhs     .drawn
+        lea     zorder,a0
+        moveq   #0,d0
+        move.b  (a0,d6.w),d0
+        move.w  d0,cur_frame
+        bsr     frame_at
+        bsr     on_page
+        bne.s   .next
+        bsr     frame_px
+        move.w  d1,fr_l
+        move.w  d2,fr_t
+        move.w  d3,fr_r
+        move.w  d4,fr_b
+        subq.l  #2,d1                           ; its clip: it (a little more), on the page
+        bpl.s   .cl
+        moveq   #0,d1
+.cl:    tst.l   d2
+        bpl.s   .ct
+        moveq   #0,d2
+.ct:    addq.l  #2,d3
+        cmp.l   #PR_W,d3
+        ble.s   .cr
+        move.l  #PR_W,d3
+.cr:    cmp.l   #PR_H,d4
+        ble.s   .cb
+        move.l  #PR_H,d4
+.cb:    move.w  d1,clip_l
+        move.w  d2,clip_t
+        move.w  d3,clip_r
+        move.w  d4,clip_b
+        cmp.b   #K_TEXT,FR_KIND(a2)
+        bne.s   .pic
+        bsr     draw_text_frame
+        bra.s   .next
+.pic:   bsr     draw_picture
+.next:  addq.w  #1,d6
+        bra     .frame
+.drawn: bsr     print_bands
+        lea     prn_ff,a0
+        bsr     prn_str
+        movem.l (sp)+,d0-d7/a0-a4
+        rts
+
+; The picture A0 (D3 × D4 bytes of NovaOS's colours, 0 see-through) at D1, D2 on the page printed, as
+; how dark (in the clip)
+blit_dark:
+        movem.l d0-d7/a0-a3,-(sp)
+        lea     inv,a3
+        moveq   #0,d5                           ; D5 its row
+.row:   cmp.l   d4,d5
+        bhs.s   .done
+        move.l  d2,d6
+        add.l   d5,d6
+        cmp.w   clip_t,d6
+        blt.s   .nextr
+        cmp.w   clip_b,d6
+        bge.s   .nextr
+        move.l  cv_base,a1
+        move.l  d6,d0
+        muls.l  cv_bpl,d0
+        add.l   d0,a1
+        move.l  d5,d0
+        mulu.l  d3,d0
+        lea     (a0,d0.l),a2
+        moveq   #0,d7                           ; D7 its column
+.col:   cmp.l   d3,d7
+        bhs.s   .nextr
+        moveq   #0,d0
+        move.b  (a2,d7.l),d0
+        beq.s   .nc
+        move.l  d1,d6
+        add.l   d7,d6
+        cmp.w   clip_l,d6
+        blt.s   .nc
+        cmp.w   clip_r,d6
+        bge.s   .nc
+        move.b  (a3,d0.w),(a1,d6.l)
+.nc:    addq.l  #1,d7
+        bra.s   .col
+.nextr: addq.l  #1,d5
+        bra.s   .row
+.done:  movem.l (sp)+,d0-d7/a0-a3
+        rts
+
+; The page drawn (prbuf) to the printer: bands of 24 rows, each struck in three passes of its 8
+; pins a 216th of an inch apart (ESC * 3: 240 columns an inch, each a pixel's 9/10 on), the paper
+; fed a 216th between them and on to the next band after; greys as some dots of their 4 × 4. The
+; rows after the last with ink are not fed.
+print_bands:
+        movem.l d0-d7/a0-a4,-(sp)
+        lea     rowink,a1                       ; which rows have ink, the last that has
+        moveq   #0,d7
+        moveq   #-1,d6
+.ink:   cmp.l   #PR_H,d7
+        bhs.s   .inked
+        move.l  prbuf,a0
+        move.l  d7,d0
+        mulu.l  #PR_W,d0
+        add.l   d0,a0
+        move.w  #PR_W-1,d0
+.scan:  tst.b   (a0)+
+        dbne    d0,.scan
+        sne     (a1)+
+        beq.s   .blank
+        move.l  d7,d6
+.blank: addq.l  #1,d7
+        bra.s   .ink
+.inked: moveq   #0,d7                           ; D7 the band's first row
+.band:  cmp.l   d6,d7
+        bgt     .done
+        moveq   #0,d5                           ; D5 the pass
+.pass:  lea     rowink,a1                       ; any of its 8 rows with ink?
+        move.l  d7,d0
+        add.l   d5,d0
+        moveq   #0,d4
+        moveq   #7,d1
+.any:   cmp.l   #PR_H,d0
+        bhs.s   .anyd
+        or.b    (a1,d0.l),d4
+        addq.l  #3,d0
+        dbf     d1,.any
+.anyd:  lea     prn_buf,a2
+        tst.b   d4
+        beq     .feed
+        move.b  #27,(a2)+                       ; ESC * 3, its count (later), the margin
+        move.b  #'*',(a2)+
+        move.b  #3,(a2)+
+        addq.l  #2,a2
+        move.w  #PR_LEFT-1,d0
+.mar:   clr.b   (a2)+
+        dbf     d0,.mar
+        move.l  a2,a4                           ; A4 its columns, cleared
+        move.w  #PR_COLS-1,d0
+.zero:  clr.b   (a2)+
+        dbf     d0,.zero
+        moveq   #0,d4                           ; D4 the pin (0 the top: bit 7)
+.pin:   move.l  d4,d0
+        mulu.w  #3,d0
+        add.l   d7,d0
+        add.l   d5,d0                           ; its row
+        cmp.l   #PR_H,d0
+        bhs.s   .pinned
+        lea     rowink,a1
+        tst.b   (a1,d0.l)
+        beq.s   .pinned
+        move.l  prbuf,a0
+        move.l  d0,d1
+        mulu.l  #PR_W,d1
+        add.l   d1,a0                           ; A0 the row
+        and.w   #7,d0
+        lsl.w   #3,d0
+        lea     bayer,a3
+        add.w   d0,a3                           ; A3 its row's thresholds
+        moveq   #7,d3
+        sub.w   d4,d3
+        moveq   #0,d2
+        bset    d3,d2                           ; D2 its bit
+        lea     xmap,a1
+        move.l  a4,a2
+        move.w  #PR_COLS-1,d3
+        move.l  a5,-(sp)
+        lea     dots,a5
+.col:   move.w  (a1)+,d0                        ; its pixel: dark enough there?
+        move.b  (a0,d0.w),d1
+        beq.s   .nodot
+        ext.w   d1
+        move.b  (a5,d1.w),d1                    ; (its dots of 64)
+        and.w   #7,d0
+        cmp.b   (a3,d0.w),d1
+        bls.s   .nodot
+        or.b    d2,(a2)
+.nodot: addq.l  #1,a2
+        dbf     d3,.col
+        move.l  (sp)+,a5
+.pinned:
+        addq.w  #1,d4
+        cmp.w   #8,d4
+        blo     .pin
+        lea     PR_COLS(a4),a2                  ; blank columns at its end left off
+.trim:  cmp.l   a4,a2
+        bls.s   .trimmed
+        tst.b   -1(a2)
+        bne.s   .trimmed
+        subq.l  #1,a2
+        bra.s   .trim
+.trimmed:
+        move.l  a2,d0
+        sub.l   #prn_buf+5,d0                   ; its columns, with the margin
+        cmp.l   #PR_LEFT,d0
+        bhi.s   .count
+        lea     prn_buf,a2                      ; (no dots after all: only fed)
+        bra.s   .feed
+.count: move.b  d0,prn_buf+3
+        lsr.w   #8,d0
+        move.b  d0,prn_buf+4
+        move.b  #13,(a2)+                       ; back to the line's start
+.feed:  move.b  #27,(a2)+                       ; the paper on: ESC J
+        move.b  #'J',(a2)+
+        moveq   #1,d0
+        cmp.w   #2,d5
+        blo.s   .fed
+        moveq   #22,d0
+.fed:   move.b  d0,(a2)+
+        lea     prn_buf,a0
+        move.l  a2,d0
+        sub.l   a0,d0
+        bsr     prn_bytes
+        addq.w  #1,d5
+        cmp.w   #3,d5
+        blo     .pass
+        add.l   #24,d7
+        bra     .band
+.done:  movem.l (sp)+,d0-d7/a0-a4
+        rts
+
+; The text A0 to the printer
+prn_str:
+        movem.l d0/a0-a1,-(sp)
+        move.l  a0,a1
+.len:   tst.b   (a1)+
+        bne.s   .len
+        sub.l   a0,a1
+        move.l  a1,d0
+        subq.l  #1,d0
+        bsr     prn_bytes
+        movem.l (sp)+,d0/a0-a1
+        rts
+
+; D0 bytes at A0 to the printer
+prn_bytes:
+        move.l  a0,HOST+HOST_ARG0
+        move.l  d0,HOST+HOST_ARG1
+        move.l  #HOST_PRNWRITE,HOST+HOST_CMD
         rts
 
 ; ── Small things ─────────────────────────────────────────────────────────────
@@ -4713,12 +6424,31 @@ menu:   dc.l    txt_menu
         dc.l    txt_m_save
         dc.w    M_SAVEAS
         dc.l    txt_m_saveas
+        dc.w    M_PRINT
+        dc.l    txt_m_print
         dc.w    0
         dc.l    0
         dc.w    M_PLACETEXT
         dc.l    txt_m_placetext
         dc.w    M_PLACEPIC
         dc.l    txt_m_placepic
+        dc.w    0
+        dc.l    0
+        dc.w    M_LINK
+        dc.l    txt_m_link
+        dc.w    M_UNLINK
+        dc.l    txt_m_unlink
+mi_every:
+        dc.w    M_EVERY
+        dc.l    txt_m_every
+        dc.w    M_PAGENUM
+        dc.l    txt_m_pagenum
+        dc.w    0
+        dc.l    0
+        dc.w    M_NEWPAGE
+        dc.l    txt_m_newpage
+        dc.w    M_DELPAGE
+        dc.l    txt_m_delpage
         dc.w    0
         dc.l    0
         dc.w    M_FRONT
@@ -4742,6 +6472,19 @@ atari:  dc.w    $C7,$FC,$E9,$E2,$E4,$E0,$E5,$E7,$EA,$EB,$E8,$EF,$EE,$EC,$C4,$C5
 ; The coverage of a pixel (0–16) → the grey nearest it on white, from NovaOS's fixed colours
 ramp:   dc.b    0,41,53,67,43,54,52,52,45,45,148,148,112,40,40,76,76
 
+; How dark a pixel of a letter printed is: its coverage as it is
+dark_ramp:
+        dc.b    0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16
+
+; Greys printed: an 8 × 8 of thresholds, and how many of its 64 dots each darkness (0–16) has. A dot
+; is as large as some 7 places of the printer's grid (it spreads), so a grey has fewer dots than it
+; is dark: 64 × −ln(1 − d/16) / 7, all of them for black
+bayer:  dc.b    0,32,8,40,2,34,10,42,48,16,56,24,50,18,58,26,12,44,4,36,14,46,6,38,60,28,52,20,62,30,54,22,3,35,11,43,1,33,9,41,51,19,59,27,49,17,57,25,15,47,7,39,13,45,5,37,63,31,55,23,61,29,53,21
+dots:   dc.b    0,1,1,2,3,3,4,5,6,8,9,11,13,15,19,25,64
+
+prn_reset:      dc.b    27,"@",0
+prn_ff:         dc.b    12,0
+
 ; Signs words do not have (a bit for each of the codes 0–127)
 bad_bits:
         dc.b    0,0,0,0,$58,$8C,0,$70,1,0,0,$F8,1,0,0,$78
@@ -4759,6 +6502,13 @@ txt_m_saveas:   dc.b    "Save As",9,"Shift+Cmd+S",0
 txt_m_placetext:
                 dc.b    "Place Text",0
 txt_m_placepic: dc.b    "Place Picture",0
+txt_m_print:    dc.b    "Print",9,"Cmd+P",0
+txt_m_link:     dc.b    "Link Text To",0
+txt_m_unlink:   dc.b    "Unlink",0
+txt_m_every:    dc.b    "On Every Page",0
+txt_m_pagenum:  dc.b    "Insert Page Number",0
+txt_m_newpage:  dc.b    "New Page",0
+txt_m_delpage:  dc.b    "Delete Page",0
 txt_m_front:    dc.b    "Bring to Front",0
 txt_m_back:     dc.b    "Send to Back",0
 txt_m_delete:   dc.b    "Delete Frame",9,"Backspace",0
@@ -4766,6 +6516,20 @@ txt_tools:      dc.b    "Pointer",0,"Text",0,"Picture",0,0
 txt_fonts:      dc.b    "Serif",0,"Sans",0,0
 txt_aligns:     dc.b    "Left",0,"Centre",0,"Right",0,"Justify",0,0
 txt_zooms:      dc.b    "Page",0,"100 %",0,"200 %",0,0
+txt_cols_l:     dc.b    "Cols",0
+txt_cols:       dc.b    "1",0,"2",0,"3",0,"4",0,0
+txt_page:       dc.b    "Page ",0
+txt_of:         dc.b    " of ",0
+txt_prev:       dc.b    "<",0
+txt_next:       dc.b    ">",0
+txt_linkhow:    dc.b    "Click the text frame the text is to go on in (any key: not).",0
+txt_nottext:    dc.b    "That is not a text frame.",0
+txt_linked:     dc.b    "Its text goes on in another frame already (Unlink first).",0
+txt_notlinked:  dc.b    "Its text does not go on in another frame.",0
+txt_haslink:    dc.b    "Another frame's text goes on in that one already.",0
+txt_same:       dc.b    "The text runs through that frame already.",0
+txt_toolong:    dc.b    "The two texts together would be too long.",0
+txt_noprinter:  dc.b    "There is no printer.",0
 txt_pt:         dc.b    "pt",0
 txt_b:          dc.b    "B",0
 txt_a4:         dc.b    "A4",0
@@ -4814,6 +6578,14 @@ pool:       ds.l    1
 pool_at:    ds.l    1
 pc_pool:    ds.l    1
 pc_at:      ds.l    1
+prbuf:      ds.l    1                           ; a page printed
+pr_scale:   ds.l    1                           ; (the screen's, kept while printing)
+pr_base:    ds.l    1
+pr_bpl:     ds.l    1
+lay_bx:     ds.l    1                           ; the box being filled (layout)
+lay_by:     ds.l    1
+lay_bw:     ds.l    1
+lay_bh:     ds.l    1
 flen:       ds.l    1
 msg:        ds.l    1
 frames:     ds.l    1
@@ -4857,6 +6629,7 @@ ras_row:    ds.l    1
 pic_bm:     ds.l    1
 win_w:      ds.w    1
 win_h:      ds.w    1
+view_x:     ds.w    1
 view_y:     ds.w    1
 view_w:     ds.w    1
 view_h:     ds.w    1
@@ -4900,7 +6673,28 @@ fr_r:       ds.w    1
 fr_b:       ds.w    1
 cur_frame:  ds.w    1
 nlines:     ds.w    1
-nfit:       ds.w    1
+page:       ds.w    1                           ; the page shown (0 the first)
+npages:     ds.w    1
+show_page:  ds.w    1                           ; the page drawn (shown or printed)
+pg_num:     ds.w    1                           ; … its number
+nguides:    ds.w    1
+guide_i:    ds.w    1                           ; the guide dragged
+guide_kind: ds.w    1                           ; … $8000 down, 0 across
+link_mode:  ds.w    1                           ; 1: the next frame pressed is linked to
+printing:   ds.w    1
+pr_x0:      ds.w    1
+pr_y0:      ds.w    1
+pr_w:       ds.w    1
+pr_h:       ds.w    1
+pr_edit:    ds.w    1
+lay_ok:     ds.w    1                           ; the lines laid out are lay_head's, at lay_pg
+lay_head:   ds.w    1
+lay_pg:     ds.w    1
+lay_bf:     ds.w    1                           ; the box: its frame, its column, its lines so far
+lay_bc:     ds.w    1
+lay_row:    ds.w    1
+lay_cols:   ds.w    1
+lay_guard:  ds.w    1
 lay_sp:     ds.w    1
 lay_spl:    ds.w    1
 lay_fidx:   ds.w    1
@@ -4935,6 +6729,8 @@ def_align:  ds.b    1
 at_font:    ds.b    1
 at_bold:    ds.b    1
 at_align:   ds.b    1
+def_cols:   ds.b    1
+at_cols:    ds.b    1
 pic_colour: ds.b    1
         even
 frame_tab:  ds.b    MAX_FRAMES*FR_SIZE
@@ -4948,6 +6744,16 @@ cross:      ds.b    (MAX_CROSS+1)*8
 eorder:     ds.l    MAX_EDGES                   ; the edges by their tops
 active:     ds.l    MAX_ACTIVE
 acc:        ds.b    ACC_MAX+8
+guides:     ds.w    MAX_GUIDES                  ; each its place (tenths of a mm), $8000 if down
+part:       ds.b    MAX_FRAMES
+inv:        ds.b    256
+rowink:     ds.b    PR_H
+        even
+xmap:       ds.w    PR_COLS
+prn_buf:    ds.b    PR_LEFT+PR_COLS+16
+prn_path:   ds.b    256
+ruler_buf:  ds.b    8
+pgnum_buf:  ds.b    8
 title:      ds.b    80
 status_buf: ds.b    200
 size_buf:   ds.b    8
