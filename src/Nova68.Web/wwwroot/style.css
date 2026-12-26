@@ -247,4 +247,7 @@ body.game header, body.game #tools, body.game #help, body.game details, body.gam
 body.game main { max-width: none; padding: 0; height: 100vh; display: grid; place-items: center; }
 body.game #machine { width: min(100vw, calc(100vh * 16 / 9)); border: 0; border-radius: 0; }
 body.game #machine.four-three { width: min(100vw, calc(100vh * 4 / 3)); max-width: none; }
+body.game #start.cover { background-color: #000; background-size: contain; background-position: center; background-repeat: no-repeat; align-items: flex-end; padding-bottom: 6%; }
+body.game #start.cover #start-text, body.game #start.cover .play { filter: drop-shadow(0 1px 3px #000); }
+body.game #start.ended { background-color: #000; }
 body.game #status { position: fixed; left: 8px; right: 8px; bottom: 8px; margin: 0; padding: 6px 10px; background: rgba(4, 8, 18, 0.85); }

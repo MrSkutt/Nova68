@@ -270,9 +270,11 @@ Clicking a routine or a line goes to it. The sums start over with **Clear** and 
 
 **File → Export for the Web…** puts the program on a web page of its own, as a zip: for itch.io (an HTML5 game) or any web server that serves files. The page is only the machine, as large as the page; a click starts the program, with the files it reads as its drive (as Export as App takes them, and not what the player saves: `.cfg`, `.hi`, `.sav`). What the program saves is kept in the visitor's browser. No NovaOS, no buttons, nothing to build.
 
+- **Its picture:** a PNG beside the program called *name*`-cover.png` (`wick-cover.png` for `wick.n68`), or `cover.png`, is shown on the page until it is clicked, the game's title over it.
+- **When the game ends** (its RTS or Exit, back to the ROM), the page offers *Play … again* instead of the ROM's list of its files; a click starts it anew, with what it saved. (A Basic program waits at its END, as it always does.)
 - **On itch.io:** *Kind of project* HTML, upload the zip and tick *This file will be played in the browser*; 960 × 540 fits a 16:9 picture. The sound needs HTTPS, which itch.io has.
 - **Nova 68 for the browser** is taken from a web build: `dotnet publish src/Nova68.Web -c Release` in the repository (it needs the `wasm-tools` workload), or the web release's folder put beside Nova 68 as `web`.
-- **Without the editor:** `dotnet run tools/export_web.cs HD/examples/asm/wick/wick.n68 Wick.zip --title Wick` (`--web` *folder* names the web build).
+- **Without the editor:** `dotnet run tools/export_web.cs HD/examples/asm/wick/wick.n68 Wick.zip --title Wick` (`--cover` *picture.png* gives the picture, `--web` *folder* names the web build).
 
 The app is made for the computer the editor runs on. Exported from a downloaded Nova 68 it carries .NET with it and needs nothing installed, about 40–60 MB. The program's files are its drive, so what it writes ends up in the app's `game` folder.
 

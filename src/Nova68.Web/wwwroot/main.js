@@ -385,6 +385,12 @@ async function fetchZip(url) {
 // from other games on the same site
 const game = document.querySelector('meta[name="nova68-game"]')?.content || null;
 if (game) document.body.classList.add('game');
+// <meta name="nova68-cover" content="cover.png">: the game's picture, shown as it waits to be clicked
+const cover = game && document.querySelector('meta[name="nova68-cover"]')?.content;
+if (cover) {
+  startButton.classList.add('cover');
+  startButton.style.backgroundImage = `url("${encodeURI(cover)}")`;
+}
 const EMPTY_ZIP = new Uint8Array([0x50, 0x4B, 5, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 let examples, sdk, kept, server, relay;
 try {
@@ -430,6 +436,7 @@ startText();
 
 let starting = null;
 function startMachine() {
+  if (game && started && !running) return playAgain();
   starting ??= (async () => {
     startButton.hidden = true;
     const rate = await startAudio();
@@ -465,6 +472,24 @@ function startMachine() {
   return starting;
 }
 startButton.addEventListener('click', startMachine);
+
+// A game that ended: its page waits to be clicked again (not the ROM's list of its files), and starts it anew
+function gameOver() {
+  running = false;
+  startButton.classList.add('ended');
+  $('start-text').textContent = `Play ${document.title} again`;
+  startButton.hidden = false;
+  startButton.focus();
+}
+function playAgain() {
+  startButton.hidden = true;
+  startButton.classList.remove('ended');
+  nova.RunExample(game);
+  running = true;
+  last = 0;
+  focusScreen();
+  requestAnimationFrame(tick);
+}
 
 async function startAudio() {
   try {
@@ -533,7 +558,10 @@ function frame(now) {
   owed -= frames * frameMs;
   frames = Math.min(frames, 4);
   pollPads();
-  if (frames > 0) nova.RunFrames(frames);
+  if (frames > 0) {
+    nova.RunFrames(frames);
+    if (game && nova.Ended()) gameOver();
+  }
 }
 
 // ── Keys: the browser's key codes as USB HID codes, as the machine wants them ──

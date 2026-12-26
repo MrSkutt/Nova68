@@ -158,6 +158,10 @@ public sealed partial class MainWindow
             var files = await Task.Run(() => Nova68.Host.WebExport.Export(program, web, chosen, name));
             AddMessage(FormattableString.Invariant($"Exported to {chosen} ({new FileInfo(chosen).Length / 1048576.0:0.0} MB), with {string.Join(", ", files)}"), Msg.Ok);
             AddMessage("On itch.io: Kind of project HTML, upload the zip and tick \"This file will be played in the browser\"; 960 × 540 fits the picture.", Msg.Dim);
+            var stem = System.IO.Path.GetFileNameWithoutExtension(program);
+            AddMessage(Nova68.Host.WebExport.CoverOf(program) is { } cover
+                ? $"The page shows {System.IO.Path.GetFileName(cover)} until it is clicked."
+                : $"A picture beside it called {stem}-cover.png (or cover.png) is shown on the page until it is clicked.", Msg.Dim);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {

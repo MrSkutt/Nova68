@@ -49,6 +49,21 @@ public class WebExportTests
             Assert.Equal(["Dark & Light/dl.n68", "Dark & Light/levels/one.map", "Dark & Light/music.n68s"],
                 drive.Entries.Select(e => e.FullName).Order(StringComparer.Ordinal).ToArray());
 
+            Assert.DoesNotContain("nova68-cover", page);
+
+            // A picture of its own beside it is shown as the page waits to be clicked (and is not on the drive)
+            File.WriteAllBytes(Path.Combine(game, "dl-cover.png"), BasicTests.MakePng(2, 2, [0xFF000000, 0xFFFFFFFF, 0xFFFFFFFF, 0xFF000000]));
+            Assert.Equal(Path.Combine(game, "dl-cover.png"), WebExport.CoverOf(Path.Combine(game, "dl.n68")));
+            archive.Dispose();
+            Assert.Equal(["dl.n68", "levels/one.map", "music.n68s"], WebExport.Export(Path.Combine(game, "dl.n68"), web, zip, "Dark"));
+            using (var covered = ZipFile.OpenRead(zip))
+            {
+                Assert.Equal(File.ReadAllBytes(Path.Combine(game, "dl-cover.png")).Length, covered.GetEntry("cover.png")!.Length);
+                using var reader = new StreamReader(covered.GetEntry("index.html")!.Open());
+                Assert.Contains("<meta name=\"nova68-cover\" content=\"cover.png\">", reader.ReadToEnd());
+            }
+            Assert.Throws<InvalidDataException>(() => WebExport.Export(Path.Combine(game, "dl.n68"), web, zip, cover: Path.Combine(game, "dl.s")));
+
             File.WriteAllText(Path.Combine(web, "main.js"), "// an older page");
             Assert.False(WebExport.IsWebBuild(web));
             Assert.Throws<DirectoryNotFoundException>(() => WebExport.Export(Path.Combine(game, "dl.n68"), web, zip));

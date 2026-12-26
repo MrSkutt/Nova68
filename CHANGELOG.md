@@ -38,6 +38,7 @@
 
 ### Export for the Web
 - *File → Export for the Web…* in the editor (and `tools/export_web.cs`) puts a program on a web page of its own, as a zip for itch.io: only the machine, a click starts it, its folder's files as the drive, what it saves kept in the browser (apart from other games on the same site).
+- The game's own picture on its page until it is clicked (`wick-cover.png` or `cover.png` beside it, or `--cover`), and *Play … again* when it ends, not the ROM's list of its files.
 
 ### Input recordings
 - Shift+F5 in the machine's window records the input (keys, text, the mouse, the controllers) from the machine's state then; Shift+F9 plays it again exactly as it went, picture for picture. Kept as *program*`.n68tape` beside the saved state; `tools/record.cs --tape` makes a film of it.

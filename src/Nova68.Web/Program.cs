@@ -299,7 +299,26 @@ public static partial class Program
         m.Reset();
         s_rewind?.Clear();
         s_running = Path.GetRelativePath(Examples, full).Replace('\\', '/');
+        (s_ran, s_over) = (false, 0);
         return true;
+    }
+
+    // The ROM's stack while a program runs, 0 when none does (sv_exitsp in rom/nova68.s)
+    private const uint ProgramRuns = 0x0414;
+    private static bool s_ran;
+    private static int s_over;
+
+    /// <summary>
+    /// Whether the program <see cref="RunExample"/> started has ended, and the ROM's list of files is back: a game's page
+    /// then offers to play it again. (Between programs that start others, a frame or two without one is not an end.)
+    /// </summary>
+    [JSExport]
+    public static bool Ended()
+    {
+        if (s_machine is not { } m) return false;
+        if (m.Bus.Read32(ProgramRuns) != 0) (s_ran, s_over) = (true, 0);
+        else if (s_ran) s_over++;
+        return s_over >= 10;
     }
 
     /// <summary>A file the user opened, kept for <see cref="RunDropped"/>; the first call clears the old ones.</summary>
