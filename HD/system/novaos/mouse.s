@@ -34,7 +34,20 @@ handle_mouse:
         move.w  INP_MOUSE_BTN(a0),d2
         and.w   #1,d2
         move.w  buttons,d3
-        move.w  d2,buttons
+        btst    #0,INP_MOUSE_CLICKS+1(a0)       ; a click too short to be seen (busy): pressed and
+        beq.s   .seen                           ; let go again where the pointer is
+        tst.w   d2
+        bne.s   .seen
+        tst.w   d3
+        bne.s   .seen
+        move.w  #1,buttons
+        bsr     press
+        move.w  mouse_x,d0
+        move.w  mouse_y,d1
+        clr.w   buttons
+        bsr     release
+        bra     .done
+.seen:  move.w  d2,buttons
         ; held: dragging
         tst.w   d2
         beq.s   .up

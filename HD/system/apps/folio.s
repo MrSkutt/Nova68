@@ -23,7 +23,7 @@
 ; (HOST_PRNPAPER answers PRN_LASER) at 300 dots an inch, its own ESC * 30 bands of 8 rows, dot for dot.
 ;
 ; Ink and Fill: 11 colours for the text, a picture, the lines and a frame's ground; lines 0.5–4
-; points wide.
+; points wide. Text Flows Around keeps text 2 mm clear of the picture or rectangle chosen.
 ; Undo and redo (Cmd+Z, Shift+Cmd+Z) as far back as 6 MB of the document's states go; Cut, Copy
 ; and Paste (Cmd+X, C, V) a frame, and paste text while typing.
 ;
@@ -62,6 +62,7 @@ FR_FILL         equ     24                      ; B its ground: 0 none, else its
 FR_INK          equ     25                      ; B its letters' (a text's: its first frame's) or lines' colour
 FR_LW           equ     26                      ; B its lines' width, in quarter points (0: none)
 FR_FLIP         equ     27                      ; B a line: 1 from its bottom left to its top right
+FR_WRAP         equ     28                      ; B a picture or rectangle: 1 text flows around it
 FR_SIZE         equ     32
 K_TEXT          equ     1
 K_PICTURE       equ     2
@@ -231,6 +232,9 @@ M_PAGENUM       equ     13
 M_NEWPAGE       equ     14
 M_DELPAGE       equ     15
 M_SYMBOL        equ     16
+M_WRAP          equ     17
+WRAP_GAP        equ     20                      ; text flowing around a frame: this far from it (tenths of a mm)
+WRAP_MIN        equ     100                     ; and a row no narrower (else the next row)
 S_OPEN          equ     1                       ; what the file sheet is for
 S_SAVE          equ     2
 S_PIC           equ     3
@@ -2222,26 +2226,31 @@ layout: movem.l d0-d7/a0-a4,-(sp)
         moveq   #0,d5                           ; D5 where the line starts
 .line:  cmp.w   #MAX_LINES,nlines
         bhs     .over
-        move.l  lay_bw,d7
-        move.l  d5,-(sp)
-        bsr     lay_line                        ; → D5 the next one's start, D1 = 1 the text's end
         moveq   #0,d2
         move.w  lay_row,d2
         mulu.l  lay_lh,d2                       ; its top in the box
         move.l  d2,d3
         add.l   lay_ad,d3
         cmp.l   lay_bh,d3
-        bls.s   .place
-        move.l  (sp)+,d5                        ; no room: in the next box, laid out again
-        bsr     next_box
+        bls.s   .room
+        bsr     next_box                        ; no room: in the next box
         bne     .over
         bra     .line
-.place: addq.l  #4,sp
+.room:  bsr     row_span                        ; → lay_rx, lay_rw: what of the row text can have
+        cmp.l   #WRAP_MIN<<16,lay_rw
+        bge.s   .wide
+        move.l  lay_rw,d7                       ; (narrowed by a frame: too narrow, the next row)
+        cmp.l   lay_bw,d7
+        beq.s   .wide
+        addq.w  #1,lay_row
+        bra     .line
+.wide:  move.l  lay_rw,d7
+        bsr     lay_line                        ; → D5 the next one's start, D1 = 1 the text's end
         move.w  lay_bf,LN_FRAME(a1)
-        move.l  lay_bx,LN_X(a1)
+        move.l  lay_rx,LN_X(a1)
         add.l   lay_by,d2
         move.l  d2,LN_Y(a1)
-        move.l  lay_bw,LN_COLW(a1)
+        move.l  lay_rw,LN_COLW(a1)
         addq.w  #1,lay_row
         lea     LN_SIZE(a1),a1
         addq.w  #1,nlines
@@ -2259,6 +2268,82 @@ layout: movem.l d0-d7/a0-a4,-(sp)
         dbf     d2,.last
 .mark:  move.b  #1,FR_OVER(a2)
 .done:  movem.l (sp)+,d0-d7/a0-a4
+        rts
+
+; The row from D2 (its top in the box) to D3 (its bottom; tenths of a mm, 16.16) of the box being
+; filled: what of it text can have (lay_rx, lay_rw), kept WRAP_GAP from each picture or rectangle on
+; its page that text flows around; where one is in the way, the wider side of it
+row_span:
+        movem.l d0-d7/a2,-(sp)
+        move.l  lay_bx,d4                       ; D4 its left, D5 its right
+        move.l  d4,d5
+        add.l   lay_bw,d5
+        add.l   lay_by,d2                       ; D2, D3 its top and bottom on the page
+        add.l   lay_by,d3
+        moveq   #0,d0
+        move.w  lay_bf,d0
+        bsr     frame_at
+        move.b  FR_PAGE(a2),d6                  ; D6 its frame's page
+        moveq   #0,d7                           ; D7 each frame
+.each:  cmp.w   nz,d7
+        bhs     .done
+        move.l  d7,d0
+        bsr     frame_at
+        tst.b   FR_WRAP(a2)
+        beq     .next
+        move.b  FR_PAGE(a2),d0                  ; on its page (or every page)
+        cmp.b   d6,d0
+        beq.s   .page
+        cmp.b   #EVERY,d0
+        beq.s   .page
+        cmp.b   #EVERY,d6
+        bne     .next
+        cmp.b   show_page+1,d0
+        bne     .next
+.page:  moveq   #0,d0                           ; its top and bottom, the gap round it
+        move.w  FR_Y(a2),d0
+        sub.l   #WRAP_GAP,d0
+        swap    d0
+        cmp.l   d0,d3
+        ble     .next
+        moveq   #0,d0
+        move.w  FR_Y(a2),d0
+        add.w   FR_H(a2),d0
+        add.l   #WRAP_GAP,d0
+        swap    d0
+        cmp.l   d0,d2
+        bge     .next
+        moveq   #0,d0                           ; its left and right
+        move.w  FR_X(a2),d0
+        sub.l   #WRAP_GAP,d0
+        swap    d0
+        moveq   #0,d1
+        move.w  FR_X(a2),d1
+        add.w   FR_W(a2),d1
+        add.l   #WRAP_GAP,d1
+        swap    d1
+        cmp.l   d1,d4
+        bge.s   .next
+        cmp.l   d0,d5
+        ble.s   .next
+        movem.l d0-d1,-(sp)                     ; in the way: the wider side of it
+        sub.l   d4,d0                           ; (left of it)
+        move.l  d5,d1
+        sub.l   4(sp),d1                        ; (right of it)
+        cmp.l   d1,d0
+        movem.l (sp)+,d0-d1
+        blt.s   .right
+        move.l  d0,d5
+        bra.s   .next
+.right: move.l  d1,d4
+.next:  addq.l  #1,d7
+        bra     .each
+.done:  move.l  d4,lay_rx
+        sub.l   d4,d5
+        bpl.s   .wok
+        moveq   #0,d5
+.wok:   move.l  d5,lay_rw
+        movem.l (sp)+,d0-d7/a2
         rts
 
 ; Laid out again at the next layout
@@ -5491,6 +5576,7 @@ paste:  tst.w   editing
         move.b  FR_INK(a3),FR_INK(a2)
         move.b  FR_LW(a3),FR_LW(a2)
         move.b  FR_FLIP(a3),FR_FLIP(a2)
+        move.b  FR_WRAP(a3),FR_WRAP(a2)
         move.w  FR_LEN(a3),FR_LEN(a2)           ; its text, its picture
         move.l  FR_PLEN(a3),FR_PLEN(a2)
         move.l  d7,d0
@@ -6285,6 +6371,20 @@ every_page:
 .one:   move.b  page+1,FR_PAGE(a2)
         bra     changed
 
+; Text Flows Around: the picture or rectangle chosen kept clear of text (again: not)
+wrap_around:
+        tst.w   sel
+        bmi     beep_none
+        moveq   #0,d0
+        move.w  sel,d0
+        bsr     frame_at
+        cmp.b   #K_PICTURE,FR_KIND(a2)
+        beq.s   .ok
+        cmp.b   #K_BOX,FR_KIND(a2)
+        bne     beep_none
+.ok:    eor.b   #1,FR_WRAP(a2)
+        bra     changed
+
 ; Insert Page Number: at the cursor, the number of the page it is on (1 in the text)
 page_number:
         move.w  editing,d0
@@ -6477,6 +6577,8 @@ menu_chosen:
         beq     place_pic_sheet
         cmp.w   #M_SYMBOL,d1
         beq     place_sym_sheet
+        cmp.w   #M_WRAP,d1
+        beq     wrap_around
         cmp.w   #M_PLACETEXT,d1
         beq     place_text_sheet
         cmp.w   #M_DELETE,d1
@@ -7054,6 +7156,7 @@ tidy:   movem.l d0-d3/a0/a2-a3,-(sp)
         bls.s   .lw
         move.b  #LW_MAX,FR_LW(a3)
 .lw:    and.b   #1,FR_FLIP(a3)
+        and.b   #1,FR_WRAP(a3)
         moveq   #0,d1
         move.b  FR_NEXT(a3),d1
         beq.s   .next
@@ -7234,6 +7337,7 @@ save_doc:
 
 ; The menu's tick: On Every Page, as the frame chosen is
 ticks:  and.w   #$FFFF-MENU_CHECKED,mi_every
+        and.w   #$FFFF-MENU_CHECKED,mi_wrap
         tst.w   sel
         bmi.s   .done
         movem.l d0/a2,-(sp)
@@ -7243,7 +7347,10 @@ ticks:  and.w   #$FFFF-MENU_CHECKED,mi_every
         cmp.b   #EVERY,FR_PAGE(a2)
         bne.s   .no
         or.w    #MENU_CHECKED,mi_every
-.no:    movem.l (sp)+,d0/a2
+.no:    tst.b   FR_WRAP(a2)
+        beq.s   .nw
+        or.w    #MENU_CHECKED,mi_wrap
+.nw:    movem.l (sp)+,d0/a2
 .done:  rts
 
 ; Its title: its file's name, a star after it when it has changes
@@ -7890,6 +7997,9 @@ mi_every:
         dc.l    txt_m_delpage
         dc.w    0
         dc.l    0
+mi_wrap:
+        dc.w    M_WRAP
+        dc.l    txt_m_wrap
         dc.w    M_FRONT
         dc.l    txt_m_front
         dc.w    M_BACK
@@ -7961,6 +8071,7 @@ txt_m_placetext:
                 dc.b    "Place Text",0
 txt_m_placepic: dc.b    "Place Picture",0
 txt_m_symbol:   dc.b    "Place Symbol",0
+txt_m_wrap:     dc.b    "Text Flows Around",0
 txt_m_print:    dc.b    "Print",9,"Cmd+P",0
 txt_m_link:     dc.b    "Link Text To",0
 txt_m_unlink:   dc.b    "Unlink",0
@@ -8064,6 +8175,8 @@ lay_bx:     ds.l    1                           ; the box being filled (layout)
 lay_by:     ds.l    1
 lay_bw:     ds.l    1
 lay_bh:     ds.l    1
+lay_rx:     ds.l    1                           ; a row's span text can have (row_span)
+lay_rw:     ds.l    1
 flen:       ds.l    1
 msg:        ds.l    1
 frames:     ds.l    1

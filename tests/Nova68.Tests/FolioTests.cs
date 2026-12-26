@@ -25,7 +25,7 @@ public class FolioTests
     private const int KeyZ = 0x1D, KeyC = 0x06, KeyV = 0x19;
     private const int KeyP = 0x13, PageDown = 0x4E;
     private const int MenuPrint = 79, MenuPlaceText = 103, MenuPlacePicture = 120, MenuPlaceSymbol = 137, MenuLink = 161, MenuEvery = 195,
-        MenuPageNumber = 212, MenuNewPage = 236;
+        MenuPageNumber = 212, MenuNewPage = 236, MenuWrap = 277;
 
     /// <summary>A place on the page (tenths of a mm) on the screen, the page seen whole in the window at 1280 × 720:
     /// its left 421, top 66 in the window (its content at 65, 71), 11077 pixels a tenth of a mm (16.16).</summary>
@@ -91,7 +91,7 @@ public class FolioTests
     }
 
     private sealed record Frame(int Kind, int Font, int Bold, int Align, int X, int Y, int W, int H, int Pt, string Text, byte[] Picture,
-        int Page = 0, int Next = 0, int Cols = 1);
+        int Page = 0, int Next = 0, int Cols = 1, int Wrap = 0);
 
     private sealed record Doc(int Pages, int[] Guides, List<Frame> Frames);
 
@@ -136,7 +136,7 @@ public class FolioTests
             b.AddRange([(byte)f.Kind, (byte)f.Font, (byte)f.Bold, (byte)f.Align]);
             Word(f.X); Word(f.Y); Word(f.W); Word(f.H); Word(f.Pt); Word(text.Length);
             Word(f.Picture.Length >> 16); Word(f.Picture.Length & 0xFFFF);
-            b.AddRange([0, (byte)f.Page, (byte)f.Next, (byte)f.Cols, 0, 0, 0, 0, 0, 0, 0, 0]);
+            b.AddRange([0, (byte)f.Page, (byte)f.Next, (byte)f.Cols, 0, 0, 0, 0, (byte)f.Wrap, 0, 0, 0]);
             b.AddRange(text); if ((text.Length & 1) != 0) b.Add(0);
             b.AddRange(f.Picture); if ((f.Picture.Length & 1) != 0) b.Add(0);
         }
@@ -496,6 +496,49 @@ public class FolioTests
             Assert.Equal(2, Assert.Single(frames).Kind);
             Assert.Equal(File.ReadAllBytes(Path.Combine(root, "Shapes", "heart.cvg")), frames[0].Picture);
             Assert.Equal(5, File.ReadAllBytes(Path.Combine(dir, "hearts.folio"))[14 + 25]);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Text_flows_around_a_frame_marked_so_and_over_it_when_unmarked()
+    {
+        var dir = Drive();
+        try
+        {
+            File.WriteAllBytes(Path.Combine(dir, "around.folio"), Make(1, [],
+                new Frame(1, 0, 0, 0, 150, 200, 1800, 1800, 11, string.Concat(Enumerable.Repeat(Story, 14)), []),
+                new Frame(3, 0, 0, 0, 1300, 400, 600, 600, 12, "", [], Wrap: 1)));   // a rectangle, unseen: no ground, no lines
+            var (l, t) = At(1330, 430); var (r, b) = At(1870, 970);      // inside the rectangle
+            var (l2, _) = At(200, 0); var (r2, _) = At(1200, 0);         // beside it
+            using var s = new Session(dir);
+            s.Key(KeyO, Cmd); s.Frames(10); s.Type("around"); s.Key(Return); s.Frames(150);
+            Assert.Equal(0, Ink(s, l, t, r, b));                         // the text kept off it …
+            Assert.InRange(Ink(s, l2, t, r2, b), 2000, 60000);           // … running beside it
+            s.Click((l + r) / 2, (t + b) / 2);                           // the rectangle chosen, unmarked
+            s.Menu(MenuWrap); s.Frames(60);
+            Assert.InRange(Ink(s, l, t, r, b), 500, 60000);              // the text over it again
+            s.SaveAs("around2");
+            Assert.Equal(0, File.ReadAllBytes(Path.Combine(dir, "around2.folio"))[14 + 32 + 28 + ((Story.Length * 14) + 1 & ~1)]);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_click_shorter_than_a_frame_is_not_lost()
+    {
+        var dir = Drive();
+        try
+        {
+            using (var s = new Session(dir))
+            {
+                s.M.Input.MouseMove(ToolBox, BarY); s.Frames(40);          // Box, pressed and let go within a frame
+                s.M.Input.MouseButton(0, true); s.M.Input.MouseButton(0, false); s.Frames(20);
+                var (ax, ay) = At(200, 200); var (bx, by) = At(800, 600);
+                s.Drag(ax, ay, bx, by);
+                s.SaveAs("quick");
+            }
+            Assert.Equal(3, Assert.Single(Page(Path.Combine(dir, "quick.folio"))).Kind);
         }
         finally { Directory.Delete(dir, true); }
     }

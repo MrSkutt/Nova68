@@ -50,6 +50,26 @@ public class InputTests
     }
 
     [Fact]
+    public void A_click_too_short_to_be_seen_is_kept_until_it_is_read()
+    {
+        _in.MouseButton(0, true); _in.MouseButton(0, false);           // pressed and let go between two reads
+        Assert.Equal(0u, _in.Read(InputDevice.MouseButtons, 2));
+        Assert.Equal(1u, _in.Read(InputDevice.MouseClicks, 2));
+        Assert.Equal(0u, _in.Read(InputDevice.MouseClicks, 2));         // reading clears
+
+        _in.MouseButton(0, true);                                       // a press seen while held: not again
+        Assert.Equal(1u, _in.Read(InputDevice.MouseButtons, 2));
+        _in.MouseButton(0, false);
+        Assert.Equal(0u, _in.Read(InputDevice.MouseClicks, 2));
+
+        _in.MouseButton(2, true); _in.MouseButton(2, false);            // kept through a saved state
+        var state = _in.Save();
+        _in.Reset();
+        _in.Load(state);
+        Assert.Equal(4u, _in.Read(InputDevice.MouseClicks, 2));
+    }
+
+    [Fact]
     public void Keyboard_plays_controller_0_until_turned_off()
     {
         _in.KeyDown(InputDevice.HidLeft);
