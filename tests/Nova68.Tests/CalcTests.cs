@@ -283,4 +283,28 @@ public class CalcTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void Remainders_rounding_up_and_down_random_numbers_and_dates_are_worked_out_and_a_date_shown()
+    {
+        const int Key1 = 0x1E, RBracket = 0x30;
+        var dir = Drive();
+        try
+        {
+            using var s = new Session(dir);
+            s.Row("=MOD(17,5)", "=MOD(-7,3)", "=ROUNDUP(2.121,2)", "=ROUNDDOWN(-2.129,2)", "=DATE(2026,12,27)", "=YEAR(E1)", "=MONTH(E1)",
+                "=DAY(E1)", "=WEEKDAY(E1)", "=DATE(1900,3,1)", "=DATE(1900,1,1)", "=ROUND(PI(),4)", "=RANDBETWEEN(5,5)", "=INT(RAND())",
+                "=TODAY()-TODAY()", "=DATE(2024,2,30)", "=MOD(1,0)", "=DATE(2026,13,1)");
+            s.SaveAs("d.csv");
+            Assert.Equal("2,2,2.13,-2.12,46383,2026,12,27,1,61,1,3.1416,5,0,0,45352,#DIV/0,#NUM\n", File.ReadAllText(Path.Combine(dir, "d.csv")));
+            s.Key(Up);
+            for (var i = 0; i < 4; i++) s.Key(Right);                          // E1 as a date, its column wide enough
+            for (var i = 0; i < 6; i++) s.Key(Key1, Cmd);
+            s.Key(RBracket, Cmd);
+            s.Key(KeyP, Cmd); s.Frames(60);
+            var line = File.ReadAllText(Directory.GetFiles(Path.Combine(dir, "Printouts"), "*.prn").Single()).Split("\r\n")[3];
+            Assert.Contains(" 2026-12-27 ", line);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

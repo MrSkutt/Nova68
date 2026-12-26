@@ -44,7 +44,7 @@
 ### Calc, a spreadsheet
 
 - **Calc** (*Apps → Office → Calc*) is the second of NovaOS's office: columns A to Z and 250 rows of numbers, texts and formulas (`+ - * / ^`, comparisons, `SUM`, `AVERAGE`, `MIN`, `MAX`, `COUNT`, `IF`, `ABS`, `INT`, `ROUND`, `SQRT`), worked out again at each change, with `#DIV/0`, `#REF`, `#CIRC` and the rest told in red. Copied cells are pasted with their formulas' cells moved (`$B$3` kept), Fill Down, Fill Right and AutoSum, a range's count, sum and average at the foot. It saves an `.n68c` or a CSV, reads CSVs with commas, semicolons (and decimal commas) or tabs, and prints the cells used.
-- Undo and redo (Cmd+Z, Shift+Cmd+Z); rows and columns put in and taken away (Cmd+=, Cmd+-, or the menu), the formulas' cells moved with them, a range shrinking, a cell taken away #REF; rows sorted by a column (Sort Ascending, Sort Descending), numbers first, texts as Swedish sorts them; number formats (Cmd+1): 0.00, 1 234, 1 234.00, 12.5 % and 1 234.00 kr.
+- Undo and redo (Cmd+Z, Shift+Cmd+Z); rows and columns put in and taken away (Cmd+=, Cmd+-, or the menu), the formulas' cells moved with them, a range shrinking, a cell taken away #REF; rows sorted by a column (Sort Ascending, Sort Descending), numbers first, texts as Swedish sorts them; number formats (Cmd+1): 0.00, 1 234, 1 234.00, 12.5 %, 1 234.00 kr and a date; the functions ROUNDUP, ROUNDDOWN, MOD, PI, RAND, RANDBETWEEN, TODAY, DATE, YEAR, MONTH, DAY and WEEKDAY.
 
 ### An Office in the Apps menu
 

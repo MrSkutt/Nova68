@@ -3,7 +3,10 @@
 ; Columns A to Z, rows 1 to 250. A cell holds a number (12.5, -3, 1E6, 15% …), a text, or a formula:
 ; = and then numbers, cells (B3, or $B$3 kept as it is when copied), + - * / ^ (and × ÷ −), brackets,
 ; comparisons (< <= > >= = <>, 1 if true, 0 if not) and functions: SUM, AVERAGE (AVG), MIN, MAX and
-; COUNT of ranges (A1:A9) and values, IF(test, then, else), ABS, INT, ROUND(x, places) and SQRT.
+; COUNT of ranges (A1:A9) and values, IF(test, then, else), ABS, INT, ROUND(x, places), ROUNDUP,
+; ROUNDDOWN, SQRT, MOD(x, y), PI(), RAND() (0 to 1), RANDBETWEEN(low, high), and dates as numbers
+; (days, 1 = 1 January 1900, as other spreadsheets count): TODAY(), DATE(year, month, day), YEAR,
+; MONTH, DAY and WEEKDAY (1 Sunday … 7 Saturday) of one; the number format Date shows 2026-12-26.
 ; A formula gives #ERR (not a formula), #DIV/0, #REF (no such cell), #CIRC (it needs itself),
 ; #VALUE (a text where a number must be) or #NUM (no such number). Every change works out all the
 ; formulas again.
@@ -52,7 +55,8 @@ CE_KIND         equ     8                       ;   .b K_…
 CE_STATE        equ     9                       ;   .b S_… (a formula's, as it is worked out)
 CE_ERR          equ     10                      ;   .b 0, or a formula's E_…
 CE_FMT          equ     11                      ;   .b its number's format: 0 General, 1–5 (FMTS)
-FMTS            equ     6
+FMTS            equ     7
+F_DATE          equ     6
 CE_TEXT         equ     12                      ;   what was typed in it, and its 0
 TEXT_MAX        equ     66                      ; (its 0 too)
 CELLS_BYTES     equ     (NCOLS*NROWS*CELL_SIZE)
@@ -3815,7 +3819,7 @@ try_range:
 ; A function: its name, ( , its values, )
 function:
         lea     fname,a0
-        moveq   #10,d1
+        moveq   #14,d1
 .name:  move.b  (a4),d0
         cmp.b   #'a',d0
         blo.s   .up
@@ -3859,13 +3863,37 @@ function:
         beq     fn_int
         subq.w  #1,d0
         beq     fn_round
-        bra     fn_sqrt
+        subq.w  #1,d0
+        beq     fn_sqrt
+        subq.w  #1,d0
+        beq     fn_mod
+        subq.w  #1,d0
+        beq     fn_pi
+        subq.w  #1,d0
+        beq     fn_rand
+        subq.w  #1,d0
+        beq     fn_randbetween
+        subq.w  #1,d0
+        beq     fn_today
+        subq.w  #1,d0
+        beq     fn_date
+        subq.w  #1,d0
+        beq     fn_year
+        subq.w  #1,d0
+        beq     fn_month
+        subq.w  #1,d0
+        beq     fn_day
+        subq.w  #1,d0
+        beq     fn_weekday
+        subq.w  #1,d0
+        beq     fn_roundup
+        bra     fn_rounddown
 .other: tst.b   -1(a1)                          ; the next name
         beq.s   .next
 .skip:  tst.b   (a1)+
         bne.s   .skip
 .next:  addq.w  #1,d0
-        bra.s   .find
+        bra     .find
 .syntax:
         moveq   #E_ERR,d0
         bra     set_err
@@ -4032,8 +4060,16 @@ fn_sqrt:
 .num:   moveq   #E_NUM,d0
         bra     set_err
 
-; ROUND(x) or ROUND(x, places): halves away from 0
+; ROUND(x) or ROUND(x, places): halves away from 0; ROUNDUP away from 0, ROUNDDOWN towards it
+fn_roundup:
+        move.w  #1,round_mode
+        bra.s   round_any
+fn_rounddown:
+        move.w  #2,round_mode
+        bra.s   round_any
 fn_round:
+        clr.w   round_mode
+round_any:
         bsr     cond
         tst.w   perr
         bne     .done
@@ -4065,13 +4101,308 @@ fn_round:
         moveq   #1,d1
         fneg.x  fp0,fp0
 .pos:   fmul.x  fp1,fp0
+        tst.w   round_mode
+        bne.s   .updown
         fadd.d  #0.5,fp0
         fintrz.x fp0,fp0
+        bra.s   .scaled
+.updown:
+        fintrz.x fp0,fp2                        ; (down: as far as the whole; up: one more if not whole)
+        cmp.w   #2,round_mode
+        beq.s   .down
+        fcmp.x  fp2,fp0
+        fble    .down
+        fadd.l  #1,fp2
+.down:  fmove.x fp2,fp0
+.scaled:
         fdiv.x  fp1,fp0
         tst.l   d1
         beq.s   .done
         fneg.x  fp0,fp0
 .done:  rts
+
+; Two values, a comma between, and the ) → FP0, FP1
+two_args:
+        bsr     cond
+        tst.w   perr
+        bne.s   .done
+        fmove.x fp0,-(sp)
+        bsr     arg_sep
+        bne.s   .out
+        bsr     cond
+        tst.w   perr
+        bne.s   .out
+        fmove.x fp0,-(sp)
+        bsr     close_bracket
+        fmove.x (sp)+,fp1
+        fmove.x (sp)+,fp0
+        rts
+.out:   fmove.x (sp)+,fp0
+.done:  rts
+
+; FP0 down to a whole number (towards −∞)
+floor0: fintrz.x fp0,fp1
+        fcmp.x  fp1,fp0
+        fbge    .whole
+        fsub.l  #1,fp1
+.whole: fmove.x fp1,fp0
+        rts
+
+; MOD(x, y): what is left of x over y, as y's sign (#DIV/0 for y = 0)
+fn_mod: bsr     two_args
+        tst.w   perr
+        bne.s   .done
+        ftst.x  fp1
+        fbeq    .div
+        fmove.x fp0,fp3
+        fdiv.x  fp1,fp0
+        fmove.x fp1,-(sp)
+        bsr     floor0
+        fmove.x (sp)+,fp1
+        fmul.x  fp1,fp0
+        fsub.x  fp0,fp3
+        fmove.x fp3,fp0
+.done:  rts
+.div:   moveq   #E_DIV,d0
+        bra     set_err
+
+fn_pi:  bsr     close_bracket
+        fmove.d #3.14159265358979324,fp0
+        rts
+
+; RAND(): a number from 0 up to (not) 1, another each time the formulas are worked out
+fn_rand:
+        bsr     close_bracket
+rand01: move.l  seed,d0
+        bne.s   .seeded
+        move.l  frames,d0
+        add.l   #$1234567,d0
+.seeded:
+        mulu.l  #1103515245,d0
+        add.l   #12345,d0
+        move.l  d0,seed
+        lsr.l   #8,d0                           ; 24 bits ÷ 2^24
+        fmove.l d0,fp0
+        fdiv.l  #16777216,fp0
+        rts
+
+; RANDBETWEEN(low, high): a whole number from low to high
+fn_randbetween:
+        bsr     two_args
+        tst.w   perr
+        bne.s   .done
+        fintrz.x fp0,fp0
+        fintrz.x fp1,fp1
+        fmove.x fp0,-(sp)
+        fsub.x  fp0,fp1
+        fadd.l  #1,fp1
+        fmove.x fp1,-(sp)
+        bsr     rand01
+        fmove.x (sp)+,fp1
+        fmul.x  fp1,fp0
+        fintrz.x fp0,fp0
+        fmove.x (sp)+,fp1
+        fadd.x  fp1,fp0
+.done:  rts
+
+; TODAY(): the date as a number (the host's clock)
+fn_today:
+        bsr     close_bracket
+        tst.w   perr
+        bne.s   .done
+        move.l  #time_buf,HOST+HOST_ARG0
+        move.l  #HOST_TIME,HOST+HOST_CMD
+        moveq   #0,d0
+        move.w  time_buf,d0
+        moveq   #0,d1
+        move.b  time_buf+2,d1
+        moveq   #0,d2
+        move.b  time_buf+3,d2
+        bsr     date_serial
+        fmove.l d0,fp0
+.done:  rts
+
+; DATE(year, month, day): its number (days past a month's end go on into the next)
+fn_date:
+        bsr     cond
+        tst.w   perr
+        bne     .done
+        fmove.x fp0,-(sp)
+        bsr     arg_sep
+        bne     .out1
+        bsr     cond
+        tst.w   perr
+        bne.s   .out1
+        fmove.x fp0,-(sp)
+        bsr     arg_sep
+        bne.s   .out2
+        bsr     cond
+        tst.w   perr
+        bne.s   .out2
+        fmove.x fp0,-(sp)
+        bsr     close_bracket
+        fmove.x (sp)+,fp2                       ; the day
+        fmove.x (sp)+,fp1                       ; the month
+        fmove.x (sp)+,fp0                       ; the year
+        tst.w   perr
+        bne.s   .done
+        fmove.l fp0,d0
+        fmove.l fp1,d1
+        cmp.l   #1,d1
+        blt.s   .num
+        cmp.l   #12,d1
+        bgt.s   .num
+        cmp.l   #1900,d0
+        blt.s   .num
+        cmp.l   #9999,d0
+        bgt.s   .num
+        moveq   #1,d2
+        bsr     date_serial
+        fmove.l d0,fp0
+        fadd.x  fp2,fp0
+        fsub.l  #1,fp0
+        rts
+.out2:  fmove.x (sp)+,fp0
+.out1:  fmove.x (sp)+,fp0
+.done:  rts
+.num:   moveq   #E_NUM,d0
+        bra     set_err
+
+; YEAR, MONTH, DAY, WEEKDAY of a date's number
+fn_year:
+        moveq   #0,d3
+        bra.s   date_part
+fn_month:
+        moveq   #1,d3
+        bra.s   date_part
+fn_day: moveq   #2,d3
+        bra.s   date_part
+fn_weekday:
+        moveq   #3,d3
+date_part:
+        move.l  d3,-(sp)
+        bsr     one_arg
+        move.l  (sp)+,d3
+        tst.w   perr
+        bne.s   .done
+        bsr     floor0
+        fmove.l fp0,d0
+        cmp.l   #1,d0
+        blt.s   .num
+        cmp.l   #2958465,d0                     ; (31 December 9999)
+        bgt.s   .num
+        cmp.w   #3,d3
+        beq.s   .week
+        bsr     serial_date                     ; → D0 year, D1 month, D2 day
+        cmp.w   #1,d3
+        bne.s   .nm
+        move.l  d1,d0
+.nm:    cmp.w   #2,d3
+        bne.s   .nd
+        move.l  d2,d0
+.nd:    fmove.l d0,fp0
+.done:  rts
+.week:  addq.l  #6,d0                           ; 1 Sunday … 7 Saturday
+        divul.l #7,d1:d0
+        addq.l  #1,d1
+        fmove.l d1,fp0
+        rts
+.num:   moveq   #E_NUM,d0
+        bra     set_err
+
+; Year D0, month D1, day D2 → D0 its number (1 = 1 January 1900, as spreadsheets count: their
+; 29 February 1900 that never was counted too, so 1 March 1900 is 61)
+date_serial:
+        movem.l d1-d4,-(sp)
+        cmp.l   #2,d1                           ; (the year from March)
+        bhi.s   .mar
+        subq.l  #1,d0
+.mar:   move.l  d0,d3                           ; D3 the year in its 400
+        divsl.l #400,d4:d3                      ; (D3 its 400s, D4 the year in them)
+        move.l  d1,d0                           ; the day in its year from March: (153 m' + 2) / 5 + d − 1
+        cmp.l   #2,d0
+        bhi.s   .m3
+        add.l   #9,d0
+        bra.s   .mm
+.m3:    subq.l  #3,d0
+.mm:    mulu.l  #153,d0
+        addq.l  #2,d0
+        divul.l #5,d1:d0
+        add.l   d2,d0
+        subq.l  #1,d0                           ; D0 the day in the year
+        move.l  d4,d1                           ; + year·365 + year/4 − year/100
+        mulu.l  #365,d1
+        add.l   d1,d0
+        move.l  d4,d1
+        lsr.l   #2,d1
+        add.l   d1,d0
+        move.l  d4,d1
+        divul.l #100,d2:d1
+        sub.l   d1,d0
+        mulu.l  #146097,d3                      ; + its 400s
+        add.l   d3,d0
+        sub.l   #719468-25569,d0                ; days past 1 Jan 1970, and 25569 before that
+        cmp.l   #61,d0                          ; (from March 1900: one more, the day that never was)
+        blt.s   .done
+        addq.l  #1,d0
+.done:  subq.l  #1,d0
+        movem.l (sp)+,d1-d4
+        rts
+
+; A date's number D0 → D0 year, D1 month, D2 day
+serial_date:
+        movem.l d3-d5,-(sp)
+        addq.l  #1,d0
+        cmp.l   #61,d0
+        blt.s   .early
+        subq.l  #1,d0
+.early: add.l   #719468-25569,d0                ; days from 1 March of the year 0
+        move.l  d0,d3
+        divul.l #146097,d4:d3                   ; D3 its 400s, D4 the day in them
+        move.l  d4,d5                           ; the year in them: (d − d/1460 + d/36524 − d/146096) / 365
+        move.l  d4,d0
+        divul.l #1460,d1:d0
+        sub.l   d0,d5
+        move.l  d4,d0
+        divul.l #36524,d1:d0
+        add.l   d0,d5
+        move.l  d4,d0
+        divul.l #146096,d1:d0
+        sub.l   d0,d5
+        divul.l #365,d1:d5                      ; D5 the year in its 400
+        move.l  d5,d0                           ; the day in that year: d − (365 y + y/4 − y/100)
+        mulu.l  #365,d0
+        move.l  d5,d1
+        lsr.l   #2,d1
+        add.l   d1,d0
+        move.l  d5,d1
+        divul.l #100,d2:d1
+        sub.l   d1,d0
+        sub.l   d0,d4                           ; D4 the day in the year (from March)
+        move.l  d4,d1                           ; its month from March: (5 d + 2) / 153
+        mulu.l  #5,d1
+        addq.l  #2,d1
+        divul.l #153,d2:d1
+        move.l  d1,d2                           ; its day: d − (153 m + 2) / 5 + 1
+        mulu.l  #153,d2
+        addq.l  #2,d2
+        divul.l #5,d0:d2
+        sub.l   d2,d4
+        addq.l  #1,d4
+        cmp.l   #10,d1                          ; the month: March … February
+        bhs.s   .jan
+        addq.l  #3,d1
+        bra.s   .yr
+.jan:   sub.l   #9,d1
+.yr:    mulu.l  #400,d3
+        add.l   d5,d3
+        cmp.l   #2,d1
+        bhi.s   .y
+        addq.l  #1,d3
+.y:     move.l  d3,d0
+        move.l  d4,d2
+        movem.l (sp)+,d3-d5
+        rts
 
 ; A function's one value and its ) → FP0
 one_arg:
@@ -4332,6 +4663,8 @@ fmt_fixed:
         fmove.x fp1,-(sp)
         fmove.x fp2,-(sp)
         move.l  d0,d7                           ; D7 its room
+        cmp.w   #F_DATE,d1
+        beq     .date
         lea     fmt_table,a2
         lsl.l   #2,d1
         add.l   d1,a2                           ; A2 its four
@@ -4422,7 +4755,7 @@ fmt_fixed:
         move.l  a1,d0
         sub.l   #num_out,d0
         cmp.l   d7,d0
-        bls.s   .done
+        bls     .done
         lea     num_out,a1                      ; too wide: #s
         move.l  d7,d0
         bra.s   .hn
@@ -4436,6 +4769,33 @@ fmt_fixed:
         fmove.x 2*12(sp),fp0
         move.l  d7,d0
         bsr     fmt_num
+        bra.s   .done
+.date:  bsr     floor0                          ; 2026-12-26 (General outside 1900–9999)
+        fmove.l fp0,d0
+        cmp.l   #1,d0
+        blt.s   .general
+        cmp.l   #2958465,d0
+        bgt.s   .general
+        bsr     serial_date
+        lea     num_out,a1
+        movem.l d1-d2,-(sp)
+        bsr     number
+        movem.l (sp)+,d1-d2
+        move.b  #'-',(a1)+
+        move.l  d1,d0
+        bsr     .two
+        move.b  #'-',(a1)+
+        move.l  d2,d0
+        bsr     .two
+        clr.b   (a1)
+        bra     .end
+.two:   divu.w  #10,d0
+        add.b   #'0',d0
+        move.b  d0,(a1)+
+        swap    d0
+        add.b   #'0',d0
+        move.b  d0,(a1)+
+        rts
 .done:  lea     num_out,a0
         fmove.x (sp)+,fp2
         fmove.x (sp)+,fp1
@@ -5533,14 +5893,15 @@ txt_m_sortup:   dc.b    "Sort Ascending",0
 txt_m_sortdown: dc.b    "Sort Descending",0
 txt_m_format:   dc.b    "Number Format",9,"Cmd+1",0
         even
-fmt_names:      dc.l    txt_f0,txt_f1,txt_f2,txt_f3,txt_f4,txt_f5
+fmt_names:      dc.l    txt_f0,txt_f1,txt_f2,txt_f3,txt_f4,txt_f5,txt_f6
 txt_f0:         dc.b    "Number format: General",0
 txt_f1:         dc.b    "Number format: 0.00",0
 txt_f2:         dc.b    "Number format: 1 234",0
 txt_f3:         dc.b    "Number format: 1 234.00",0
 txt_f4:         dc.b    "Number format: 12.5 %",0
 txt_f5:         dc.b    "Number format: 1 234.00 kr",0
-fmt_table:      dc.b    0,0,0,0                 ; each: decimals, thousands apart, ×100 with %, kr after
+txt_f6:         dc.b    "Number format: a date, 2026-12-26",0
+fmt_table:      dc.b    0,0,0,0                 ; each: decimals, thousands apart, ×100 with %, kr after (6: a date)
                 dc.b    2,0,0,0
                 dc.b    0,1,0,0
                 dc.b    2,1,0,0
@@ -5594,7 +5955,10 @@ txt_save:       dc.b    "Save",0
 txt_cancel:     dc.b    "Cancel",0
 txt_dontsave:   dc.b    "Don't Save",0
 fnames:         dc.b    "SUM",0,"AVERAGE",0,"AVG",0,"MIN",0,"MAX",0,"COUNT",0
-                dc.b    "IF",0,"ABS",0,"INT",0,"ROUND",0,"SQRT",0,0
+                dc.b    "IF",0,"ABS",0,"INT",0,"ROUND",0,"SQRT",0
+                dc.b    "MOD",0,"PI",0,"RAND",0,"RANDBETWEEN",0,"TODAY",0,"DATE",0,"YEAR",0,"MONTH",0
+                dc.b    "DAY",0,"WEEKDAY",0,"ROUNDUP",0,"ROUNDDOWN",0,0
+        even
 prn_reset:      dc.b    27,"@",0
 prn_crlf:       dc.b    13,10,0
 exts:           dc.b    "n68c",0,0
@@ -5675,6 +6039,9 @@ rs_at:      ds.w    1                           ; the first
 rs_n:       ds.w    1                           ; how many
 rs_del:     ds.w    1                           ; taken away
 sort_desc:  ds.w    1                           ; sorted: from the largest
+round_mode: ds.w    1                           ; ROUND 0, ROUNDUP 1, ROUNDDOWN 2
+seed:       ds.l    1                           ; RAND's
+time_buf:   ds.b    8                           ; the host's date: year.w, month, day, weekday
 sort_key:   ds.w    1                           ; … by this column
 sort_idx:   ds.w    NROWS                       ; … the rows in their new order
 prn_buf:    ds.b    400
