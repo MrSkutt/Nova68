@@ -195,12 +195,47 @@ public class WickTests
     }
 
     [Fact]
+    public void On_the_fourth_floor_he_slides_on_the_ice_and_has_a_hold_only_on_what_stands_on_it()
+    {
+        const int Frost = 1, Cellar = 2;
+        using var w = new Keep(play: false);
+        w.SetByte("opts", 3);                                   // (START AT: the fourth floor)
+        w.Press(0x2C); w.Frames(100);
+        Assert.Equal((3, Frost, 1), (w.Word("floor"), w.Word("room"), w.Word("ice_on")));
+
+        w.Put(200, 224, 0); w.Frames(2);
+        w.Hold(0, true); w.Frames(4);                           // he gets going but slowly …
+        var started = w.Place("wick_x") - 200;
+        Assert.InRange(started, 0.5, 4);
+        w.Frames(60);
+        var at = w.Place("wick_x");
+        w.Release(); w.Frames(30);                              // … and goes on when let go
+        Assert.InRange(w.Place("wick_x") - at, 30, 90);
+        w.Frames(60);
+        var still = w.Place("wick_x"); w.Frames(10);
+        Assert.Equal(still, w.Place("wick_x"));                 // (but stops in the end)
+
+        w.Put(224, 416, 32); w.Frames(4);                       // on the slab he has a hold
+        Assert.Equal(1, w.Word("on_ground"));
+        w.Hold(0, true); w.Frames(4);
+        Assert.InRange(w.Place("wick_x") - 224, 8, 10);
+        w.Release(); w.Frames(1);
+        var on = w.Place("wick_x"); w.Frames(10);
+        Assert.Equal(on, w.Place("wick_x"));
+
+        w.To(300, 224, 300); w.To(530, 224, 600);               // and the next room is ice too
+        Assert.Equal((Cellar, 1), (w.Word("room"), w.Word("ice_on")));
+        w.SetWord("go_to", 1);                                  // (on the floor below there is none)
+        w.SetByte("opts", 0);
+    }
+
+    [Fact]
     public void The_beacon_on_the_tower_is_answered_and_then_it_gets_light()
     {
         using var w = new Keep(play: false);
-        w.SetByte("opts", 3);
+        w.SetByte("opts", 4);
         w.Press(0x2C); w.Frames(100);
-        Assert.Equal((3, 1), (w.Word("floor"), w.Word("outdoors")));
+        Assert.Equal((4, 1), (w.Word("floor"), w.Word("outdoors")));
         w.Put(192, 320, 0);                                     // between two merlons the storm has him, behind one it has not
         Assert.True(w.Least(340) < 100);
         w.Put(192, 288, 0);
@@ -356,9 +391,9 @@ public class WickTests
             Hold(0, dx > 2); Hold(1, dx < -2); Hold(2, dy > 2); Hold(3, dy < -2);
         }
 
-        private void Release() { for (var i = 0; i < 4; i++) Hold(i, false); }
+        public void Release() { for (var i = 0; i < 4; i++) Hold(i, false); }
 
-        private void Hold(int arrow, bool on)
+        public void Hold(int arrow, bool on)
         {
             if (_held[arrow] == on) return;
             _held[arrow] = on;

@@ -156,6 +156,23 @@ for (var v = 0; v < 2; v++)
     Make($"TILED{v}", new V(0, 0, -14), new V(64, 64, 2), p => Math.Max(Box(p, new V(32, 32, -7), new V(32, 32, 7), 0.5), p.Z + Math.Max(0, 1.3 - Edge(p)) * 0.9 + (Chip(p) ? 1.2 : 0) + Hash((int)Math.Floor(p.X / 32), (int)Math.Floor(p.Y / 32), seed) * 0.6) * 0.8,
         (p, n) => Chip(p) || Edge(p) < 1.1 ? new C(0.46, 0.42, 0.38) : (((int)Math.Floor(p.X / 32) + (int)Math.Floor(p.Y / 32)) & 1) == 0 ? new C(0.88, 0.84, 0.74) * (0.9 + Fbm(p, 0.1) * 0.2) : new C(0.28, 0.42, 0.50) * (0.85 + Fbm(p, 0.1) * 0.35));
 }
+// ── The fourth floor, frozen ── (ice: pale and deep by turns, cracked, bubbles in it, and streaks where it shines)
+for (var v = 0; v < 2; v++)
+{
+    var seed = v;
+    double Crack(V p) => Math.Abs(Noise(p.X * 0.045 + seed * 31, p.Y * 0.045, 4) - 0.5) + Math.Abs(Noise(p.X * 0.11, p.Y * 0.11 + seed * 17, 9) - 0.5) * 0.4;
+    Make($"ICE{v}", new V(0, 0, -14), new V(64, 64, 2), p => Math.Max(Box(p, new V(32, 32, -7), new V(32, 32, 7), 1.4), p.Z + (Crack(p) < 0.03 ? 0.7 : 0) + (Noise(p.X * 0.05, p.Y * 0.05, seed) - 0.5) * 0.8) * 0.8,
+        (p, n) =>
+        {
+            var deep = Fbm(p + new V(seed * 70, 0, 0), 0.035);
+            var c = Mix(new C(0.40, 0.56, 0.72), new C(0.80, 0.90, 0.97), Math.Clamp(deep * 1.3 - 0.15, 0, 1));
+            var shine = Math.Sin((p.X + p.Y) * 0.09 + Noise(p.X * 0.04, p.Y * 0.04, 7 + seed) * 4);
+            if (shine > 0.86) c = Mix(c, new C(0.97, 0.99, 1.0), (shine - 0.86) * 4);
+            if (Crack(p) < 0.03) c = Mix(c, new C(0.94, 0.97, 1.0), 0.75);
+            if (Hash((int)Math.Floor(p.X / 3), (int)Math.Floor(p.Y / 3), 11 + seed) > 0.985) c = Mix(c, new C(0.95, 0.98, 1.0), 0.6);
+            return Math.Abs(n.Z) < 0.7 ? c * 0.78 : c;
+        }, p => Noise(p.X * 0.15, p.Y * 0.15, 3) * 0.4);
+}
 Make("RAFT", new V(0, 0, 0), new V(64, 64, 18), p =>
 {
     var d = 1e9; for (var i = 0; i < 5; i++) d = Math.Min(d, Math.Max(new V(0, p.Y - 7 - i * 12.5, p.Z - 7.5).Length - 6.6 + Noise(p.X * 0.12, i * 9, 1) * 0.8, Math.Abs(p.X - 32) - 31 + Hash(i, 2, 2) * 5));
@@ -488,7 +505,7 @@ for (var k = 0; k < 8; k++) Flame($"FIRE{k}", 34, 40, 0.95, 44, k);
 for (var k = 0; k < 6; k++) Flame($"BLAZE{k}", 54, 84, 0.96, 40, k, 0, 6);         // (the beacon's)
 
 // ── The directions: the most needed ones ──
-var all = new List<V>(); var rnd = new Random(68); foreach (var p in pieces.Where(p => !p.Flat)) for (var i = 0; i < p.On.Length; i++) if (p.On[i] && rnd.Next(p.Own ? 12 : 3) == 0) all.Add(new V(p.Normal[i].Dot(right), p.Normal[i].Dot(down), p.Normal[i].Dot(near)));
+var all = new List<V>(); var rnd = new Random(68); foreach (var p in pieces.Where(p => !p.Flat && !p.Name.StartsWith("ICE"))) for (var i = 0; i < p.On.Length; i++) if (p.On[i] && rnd.Next(p.Own ? 12 : 3) == 0) all.Add(new V(p.Normal[i].Dot(right), p.Normal[i].Dot(down), p.Normal[i].Dot(near)));
 var dirs = new V[Normals]; dirs[0] = new V(new V(0, 0, 1).Dot(right), new V(0, 0, 1).Dot(down), new V(0, 0, 1).Dot(near)); dirs[1] = new V(new V(1, 0, 0).Dot(right), new V(1, 0, 0).Dot(down), new V(1, 0, 0).Dot(near)); dirs[2] = new V(new V(0, 1, 0).Dot(right), new V(0, 1, 0).Dot(down), new V(0, 1, 0).Dot(near));
 for (var i = 3; i < Normals; i++) { double z = 1 - (i - 2.5) / (Normals - 3) * 0.98, r = Math.Sqrt(1 - z * z), a = i * 2.39996; dirs[i] = new V(r * Math.Cos(a), r * Math.Sin(a), z); }
 int Nearest(V n) { var b = 0; var m = -9.0; for (var i = 0; i < Normals; i++) if (dirs[i].Dot(n) is var d && d > m) (m, b) = (d, i); return b; }

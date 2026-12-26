@@ -28,6 +28,8 @@
 ; On the third, among books and under the roof, bats are drawn to the strongest light there is: his, till a brazier burns.
 ; A bell sends them home, and the shades with them; loose planks bear him but a moment.
 ;
+; On the fourth the floors are ice: he slides on it, and stops but slowly.
+;
 ; And over it all is the top of the tower, under the open sky, with a storm and a beacon.
 ;
 ; When all the braziers of a floor burn the keep is awake: its rooms turn warm, the song goes over into major, and a gate
@@ -157,6 +159,8 @@ FLAME_Z         equ     58                      ; where his light is
 RUN             equ     600                     ; units a frame, 24.8
 JUMP            equ     1830
 GRAVITY         equ     80
+ICE_GRIP        equ     5                       ; on ice his speed comes and goes by 1/32 of what is wanted a frame …
+ICE_SNAP        equ     40                      ; … till it is this near
 DOOR_AT         equ     224                     ; the doorways' middles
 DOOR_ROOM       equ     10
 
@@ -586,33 +590,54 @@ walk:   move.w  joy_x,d0
         addq.w  #1,steps
         bra.s   .speed
 .stand: clr.w   steps
-.speed: ; along x, then along y: what is in the way stops only that
-        move.w  joy_x,d0
+.speed: move.w  joy_x,d0                        ; how fast he would go
         muls.w  #RUN,d0
         asr.l   #8,d0
         move.w  joy_y,d1
-        beq.s   .sx
+        muls.w  #RUN,d1
+        asr.l   #8,d1
         tst.w   joy_x
-        beq.s   .sx
+        beq.s   .straight
+        tst.w   joy_y
+        beq.s   .straight
         muls.w  #182,d0                         ; (aslant: no faster)
         asr.l   #8,d0
-.sx:    tst.l   d0
+        muls.w  #182,d1
+        asr.l   #8,d1
+.straight:
+        tst.w   ice_on                          ; on ice (not on what stands on it) that comes but slowly, and goes so
+        beq.s   .grip
+        tst.l   on_box
+        bne.s   .grip
+        lea     vel_x,a0
+        bsr     slide
+        exg     d0,d1
+        lea     vel_y,a0
+        bsr     slide
+        exg     d0,d1
+.grip:  move.l  d0,vel_x
+        move.l  d1,vel_y
+        ; along x, then along y: what is in the way stops only that
+        tst.l   vel_x
         beq.s   .y
-        move.l  d0,move_x
+        move.l  vel_x,move_x
         clr.l   move_y
+        move.l  wick_x,-(sp)
         bsr     go
-.y:     move.w  joy_y,d0
-        muls.w  #RUN,d0
-        asr.l   #8,d0
-        tst.w   joy_x
-        beq.s   .sy
-        muls.w  #182,d0
-        asr.l   #8,d0
-.sy:    tst.l   d0
+        move.l  (sp)+,d0
+        cmp.l   wick_x,d0
+        bne.s   .y
+        clr.l   vel_x
+.y:     tst.l   vel_y
         beq.s   .up
         clr.l   move_x
-        move.l  d0,move_y
+        move.l  vel_y,move_y
+        move.l  wick_y,-(sp)
         bsr     go
+        move.l  (sp)+,d0
+        cmp.l   wick_y,d0
+        bne.s   .up
+        clr.l   vel_y
 .up:    tst.w   jump_new
         beq.s   .fall
         tst.w   on_ground
@@ -668,6 +693,21 @@ walk:   move.w  joy_x,d0
         move.l  (sp)+,d0
 .soft:  clr.l   speed_z
         move.w  #1,on_ground
+        rts
+
+; D0 = the speed he would go, A0 = the speed he has (vel_x, vel_y): on ice it comes and goes slowly → D0
+slide:  movem.l d2-d3,-(sp)
+        move.l  d0,d2
+        sub.l   (a0),d2
+        move.l  d2,d3
+        bpl.s   .near
+        neg.l   d3
+.near:  cmp.l   #ICE_SNAP,d3
+        blo.s   .there
+        asr.l   #ICE_GRIP,d2
+        add.l   (a0),d2
+        move.l  d2,d0
+.there: movem.l (sp)+,d2-d3
         rts
 
 ; Wick goes move_x, move_y (one of them 0) if nothing is in the way; a crate is pushed; the walls, and the ways out
@@ -2383,6 +2423,12 @@ enter_room:
 .snow:  clr.w   F_ON(a0)
         lea     16(a0),a0
         dbf     d1,.snow
+        move.b  style,d1                        ; a floor of ice
+        and.b   #ICE,d1
+        cmp.b   #ICE,d1
+        seq     d1
+        and.w   #1,d1
+        move.w  d1,ice_on
         clr.w   drips_n
         clr.w   shades_n
         clr.w   wind_kind
@@ -2423,6 +2469,10 @@ enter_room:
         btst    #4,style
         beq.s   .stones
         lea     floors_tiled,a1
+        btst    #6,style
+        beq.s   .laid
+        lea     floors_ice,a1                   ; (tiles and boards: ice)
+        bra.s   .laid
 .stones: btst   #6,style
         beq.s   .laid
         lea     floors_boards,a1
@@ -2641,6 +2691,8 @@ enter_room:
         beq.s   .burns
         bsr     full_flame
 .burns: clr.l   speed_z
+        clr.l   vel_x
+        clr.l   vel_y
         clr.w   go_to
         clr.w   was_ground
         move.w  #1,on_ground
@@ -8382,6 +8434,7 @@ TILED           equ     16                      ; … a floor of glazed tiles, �
 PANS            equ     32                      ; … shelves with pots and pans, …
 WOOD            equ     64                      ; … a floor of boards, …
 TIMBER          equ     128                     ; … walls of them)
+ICE             equ     (TILED|WOOD)            ; (both: a floor of ice, which he slides on)
 UP              equ     -1                      ; (where a gate leads)
 STAIRS          equ     7                       ; the room between two floors; 0 is the title's
 
@@ -8397,7 +8450,7 @@ FL_Y            equ     14
 FL_FACING       equ     16
 FL_GATE         equ     18
 FL_Z            equ     20                      ; W  (and how high he starts)
-floor_list: dc.l    floor_1,floor_2,floor_3,floor_4
+floor_list: dc.l    floor_1,floor_2,floor_3,floor_ice,floor_4
             dc.l    0
 floor_1:    dc.l    txt_floor1,rooms_1
             dc.w    5, 1,256,330,1, 1, 0
@@ -8405,6 +8458,8 @@ floor_2:    dc.l    txt_floor2,rooms_2
             dc.w    6, 1,32,224,0, 1, 32
 floor_3:    dc.l    txt_floor3,rooms_3
             dc.w    6, 1,60,224,0, 1, 0
+floor_ice:  dc.l    txt_floor_ice,rooms_ice
+            dc.w    4, 1,256,330,1, 1, 0
 floor_4:    dc.l    txt_floor4,rooms_4          ; (the top: no gate, and the end)
             dc.w    1, 1,192,288,0, 0, 0
 rooms_1:    dc.l    room_hall,room_store,room_chapel,room_well
@@ -8497,6 +8552,27 @@ room_loft:  dc.l    txt_loft
             dc.b    255
             even
 
+; The fourth floor is frozen: its floors are ice, where he slides and stops but slowly, and only on what stands on it
+; (a slab, a crate) has he a hold. Icicles drip.
+rooms_ice:  dc.l    room_frost,room_cellar
+
+room_frost: dc.l    txt_frost
+            dc.b    EAST|WEST,1|ICE
+            dc.b    UP,2,0,0
+            dc.b    PILLAR,4,3,0, PILLAR,10,3,0, PILLAR,4,10,0, PILLAR,10,10,0
+            dc.b    SLAB,7,13,0, BRAZIER,7,13,2, BRAZIER,13,1,0, CUBE,14,14,0, CUBE,0,14,0
+            dc.b    DRIP,7,7,0, DRIP,12,12,0, GATE_W,0,6,0
+            dc.b    255
+            even
+room_cellar: dc.l   txt_cellar
+            dc.b    WEST,4|ICE
+            dc.b    1,0,0,0
+            dc.b    CRATE,6,4,0, CRATE,9,10,0, BARREL,13,13,0, CUBE,0,0,0, CUBE,1,0,0
+            dc.b    BRAZIER,13,2,0, SLAB,2,12,0, SLAB,2,14,0, BRAZIER,2,14,2
+            dc.b    DRAUGHT_Y,8,0,0, DRIP,10,6,0, SHADE,12,9,0
+            dc.b    255
+            even
+
 rooms_4:    dc.l    room_top
 
 ; The top of the tower, under the sky: a storm, a battlement to stand behind, and the beacon
@@ -8576,6 +8652,9 @@ txt_press:  dc.b    "Press Space",0
 txt_floor1: dc.b    "The First Floor",0
 txt_floor2: dc.b    "The Second Floor",0
 txt_floor4: dc.b    "The Tower",0
+txt_floor_ice: dc.b "The Fourth Floor",0
+txt_frost:  dc.b    "The Frozen Hall",0
+txt_cellar: dc.b    "The Ice Cellar",0
 txt_top:    dc.b    "The Top of the Tower",0
 txt_beacon: dc.b    "The beacon is cold",0
 txt_nobody: dc.b    "Nobody answers",0
@@ -8601,6 +8680,8 @@ floors:     dc.l    pieces+P_FLOOR0,pieces+P_FLOOR1,pieces+P_FLOOR2,pieces+P_FLO
             dc.l    pieces+P_FLOOR3,pieces+P_FLOOR2,pieces+P_FLOOR0,pieces+P_FLOOR2
 floors_tiled: dc.l  pieces+P_TILED0,pieces+P_TILED1,pieces+P_TILED0,pieces+P_TILED0
             dc.l    pieces+P_TILED1,pieces+P_TILED0,pieces+P_TILED1,pieces+P_TILED0
+floors_ice: dc.l    pieces+P_ICE0,pieces+P_ICE1,pieces+P_ICE1,pieces+P_ICE0
+            dc.l    pieces+P_ICE0,pieces+P_ICE1,pieces+P_ICE0,pieces+P_ICE1
 floors_boards: dc.l pieces+P_BOARDS0,pieces+P_BOARDS1,pieces+P_BOARDS1,pieces+P_BOARDS0
             dc.l    pieces+P_BOARDS1,pieces+P_BOARDS0,pieces+P_BOARDS0,pieces+P_BOARDS1
 walls_r_timber: dc.l pieces+P_WALLR6,pieces+P_WALLR7,pieces+P_WALLR6,pieces+P_WALLR7
@@ -8826,6 +8907,9 @@ wick_x:     ds.l    1                           ; Wick, units 24.8
 wick_y:     ds.l    1
 wick_z:     ds.l    1
 speed_z:    ds.l    1
+vel_x:      ds.l    1                           ; how fast he goes, along x and y (on ice not at once what he would)
+vel_y:      ds.l    1
+ice_on:     ds.w    1                           ; 1: the room's floor is ice
 move_x:     ds.l    1
 move_y:     ds.l    1
 burning:    ds.l    1                           ; the keep's braziers that burn, a bit each
