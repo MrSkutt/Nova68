@@ -11,7 +11,7 @@ public enum PaperKind { GreenBar, White, Laser }
 public static class Paper
 {
     private const float HoleRadius = 0.078f, HolePitch = 0.5f, BarHeight = 0.5f;
-    private const float DotRadius = 0.0072f, FineRadius = 0.0052f;      // (a 24-pin head's pins are thinner)
+    private const float DotRadius = 0.0066f, FineRadius = 0.0046f;      // (a 24-pin head's pins are thinner)
 
     /// <summary>A laser printer's sheet: where it lies under the head (its left edge) and how wide.</summary>
     public const float LaserLeft = 0.5f, LaserWidth = 8.5f;
@@ -79,7 +79,9 @@ public static class Paper
         // the dots: those in sight (they come down the paper as they are struck), up to the time
         var dots = job.Dots;
         var first = FirstAtOrBelow(dots, y0 - 0.3f);
-        var r = DotRadius * dpi + 0.35f;
+        // (a 9-pin head's dots stand apart, as its pins do, where there are pixels to show it: a PDF's;
+        // on the screen, a pixel a dot at most, a little wider so that they can be read)
+        var r = DotRadius * dpi + (dpi < 100 ? 0.28f : 0.2f);
         var fine = FineRadius * dpi + 0.3f;
         for (var i = first; i < dots.Count; i++)
         {

@@ -12,7 +12,7 @@ public readonly record struct Dot(float X, float Y, float Time, byte Colour = 0,
 /// <summary>The head's way across a line: from X0 to X1 between T0 and T1 (its row at Y).</summary>
 public readonly record struct HeadPass(float T0, float T1, float X0, float X1, float Y, int Dots);
 
-/// <summary>The carriage brought back to where the next line starts, between T0 and T1 (its stepper motor heard).</summary>
+/// <summary>The carriage taken, not printing, to where the next line starts, between T0 and T1 (its stepper motor heard).</summary>
 public readonly record struct Return(float T0, float T1, float X0, float X1);
 
 /// <summary>The paper fed: from line Y0 to Y1 between T0 and T1.</summary>
@@ -20,8 +20,9 @@ public readonly record struct Feed(float T0, float T1, float Y0, float Y1);
 
 /// <summary>
 /// What a 9-pin dot matrix printer does with what it is sent (ESC/P, as an Epson FX does it): each dot
-/// it strikes, when and where, its head's passes along the lines (left to right, the carriage brought
-/// back by its stepper motor for the next, as most did) and the paper fed. The paper is fan-fold, 9.5 inches wide (half an inch of tractor holes at each
+/// it strikes, when and where, its head's passes along the lines (text both ways, as an FX did: each
+/// line from the end of it the head is nearer, so it goes on from where the line before left it; graphics
+/// always left to right, the carriage brought back for each line, so that their columns stand in line) and the paper fed. The paper is fan-fold, 9.5 inches wide (half an inch of tractor holes at each
 /// side) and 11 inches a page.
 /// </summary>
 public sealed class PrintJob
@@ -99,7 +100,7 @@ public sealed class PrintJob
 
     /// <summary>Whether it was printed sideways.</summary>
     public bool Landscape => _landscape;
-    private bool _forward = true;
+    private bool _oneWay;                                // (sideways: its bands are graphics)
 
     /// <summary>What the printer was sent, printed.</summary>
     public static PrintJob Print(ReadOnlySpan<byte> data, bool landscape = false, int pins = 9)
@@ -115,6 +116,7 @@ public sealed class PrintJob
     // printer would: a band of 8 rows a pass, left to right, the paper fed between them
     private void Turn()
     {
+        _oneWay = true;
         var fine = _pins == 24;                                         // (24 pins: a band of 24 of its rows)
         var pitch = fine ? FinePitch : PinPitch;
         var rows = fine ? 24 : 8;
@@ -305,8 +307,10 @@ public sealed class PrintJob
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<(int Code, int Columns, bool Italic, bool Underline), int[]> FineGlyphs = new();
 
     // A letter for 24 pins, N columns across its cell: for each column its pins (bit 0 the top one, a
-    // row 1/180 inch). The 9 pins' dots are its skeleton: each pin within a thin stroke's reach of a
-    // dot, or of the line between two dots next to each other, strikes.
+    // row 1/180 inch). The letter is the font's own, whole: its upright strokes two dots wide (9 pins
+    // strike them as one row of dots), black and with a typewriter's thick and thin — each pin within
+    // reach of a dot of the font, or of the line between two next to each other (so that a slope is
+    // a line, not steps), strikes.
     private static int[] FineGlyph(int code, int n, bool italic, bool underline) => FineGlyphs.GetOrAdd((code, n, italic, underline), key =>
     {
         var glyph = Glyph(key.Code);
@@ -315,11 +319,8 @@ public sealed class PrintJob
             for (var c = 0; c < 8;)
             {
                 if ((glyph[r] & (0x80 >> c)) == 0) { c++; continue; }
-                var run = 1;
-                while (c + run < 8 && (glyph[r] & (0x80 >> (c + run))) != 0) run++;
-                if (run == 2) points.Add((c + 0.5f, r));
-                else for (var k = 0; k < run; k++) points.Add((c + k, r));
-                c += run;
+                points.Add((c, r));
+                c++;
             }
         var strokes = new List<(float X0, float Y0, float X1, float Y1)>();
         for (var a = 0; a < points.Count; a++)
@@ -330,7 +331,7 @@ public sealed class PrintJob
                     strokes.Add((points[a].X, points[a].Y, points[b].X, points[b].Y));
         }
         if (key.Underline) strokes.Add((-0.5f, 8.25f, 8.5f, 8.25f));
-        const float reach = 0.35f;
+        const float reach = 0.3f;
         var columns = new int[key.Columns];
         for (var j = 0; j < key.Columns; j++)
             for (var pin = 0; pin < 24; pin++)
@@ -350,15 +351,20 @@ public sealed class PrintJob
         return columns;
     });
 
-    // The line gathered printed: the head goes along it (the other way than the line before), striking each column
+    // The line gathered printed: the head goes along it, striking each column. Text is printed both
+    // ways, from the end of the line the head is nearer; a line with graphics in it left to right
     private void PrintLine()
     {
         if (_columns.Count == 0) return;
         _columns.Sort((a, b) => a.X.CompareTo(b.X));
         float from = _columns[0].X, to = _columns[^1].X;
-        var start = _forward ? from : to;
-        var end = _forward ? to : from;
-        if (MathF.Abs(_head - start) > 0.01f)                           // the carriage back to where it starts
+        var forward = _oneWay || MathF.Abs(_head - from) <= MathF.Abs(_head - to);
+        if (!forward)
+            foreach (var (_, pins) in _columns)
+                if ((pins & (0x200 | FineLetter)) == 0) { forward = true; break; }
+        var start = forward ? from : to;
+        var end = forward ? to : from;
+        if (MathF.Abs(_head - start) > 0.01f)                           // the carriage to where it starts
         {
             var back = _time + MathF.Abs(_head - start) / ReturnSpeed;
             Returns.Add(new Return(_time, back, _head, start));
@@ -366,7 +372,7 @@ public sealed class PrintJob
         }
         var t0 = _time;
         var dots = 0;
-        var order = _forward ? _columns : Enumerable.Reverse(_columns);
+        var order = forward ? _columns : Enumerable.Reverse(_columns);
         foreach (var (x, pins) in order)
         {
             var t = t0 + MathF.Abs(x - start) / Speed;

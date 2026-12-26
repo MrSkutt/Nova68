@@ -17,13 +17,27 @@ public class PrinterTests
     private static PrintJob Print(string text) => PrintJob.Print(Encoding.Latin1.GetBytes(text));
 
     [Fact]
-    public void The_printer_strikes_letters_line_by_line_brings_its_carriage_back_at_its_speed_and_feeds_its_pages()
+    public void The_printer_strikes_letters_line_by_line_both_ways_graphics_one_way_at_its_speed_and_feeds_its_pages()
     {
         var job = Print("HELLO\r\nWORLD\r\n");
         Assert.Equal(2, job.Passes.Count);
-        Assert.All(job.Passes, p => Assert.True(p.X1 > p.X0));                 // each left to right …
-        Assert.Single(job.Returns);                                             // … the carriage brought back between
-        Assert.InRange(job.Returns[0].T0, job.Passes[0].T1 - 0.001f, job.Passes[1].T0);
+        Assert.True(job.Passes[0].X1 > job.Passes[0].X0);                       // left to right …
+        Assert.True(job.Passes[1].X1 < job.Passes[1].X0);                       // … and back again, printing
+        Assert.Equal(job.Passes[0].X1, job.Passes[1].X0, 2);                    // (from where it was)
+        Assert.Empty(job.Returns);
+        var times = job.Dots.Select(d => d.Time).ToList();                      // struck as the head comes to them
+        Assert.Equal(times.Order(), times);
+        Assert.True(job.Dots.Last().X < job.Dots[^40].X);
+        var far = Print("HELLO\r\n" + new string(' ', 60) + "WORLD\r\nX\r\n");  // the end of a line it is nearer: it starts there
+        Assert.True(far.Passes[1].X1 > far.Passes[1].X0);                       // (WORLD far to the right: its left end nearer)
+        Assert.Equal(2, far.Returns.Count);                                     // the carriage taken there, not printing, and back for X
+        Assert.InRange(far.Returns[0].T0, far.Passes[0].T1 - 0.001f, far.Passes[1].T0);
+        Assert.True(far.Returns[0].X1 > far.Returns[0].X0 && far.Returns[1].X1 < far.Returns[1].X0);
+        var bars = "\u001bK\u0004\u0000\u00ff\u0081\u0081\u00ff\r\n";
+        var graphics = Print("HELLO\r\n" + bars + bars);                        // graphics: always left to right
+        Assert.All(graphics.Passes, p => Assert.True(p.X1 > p.X0));
+        Assert.Equal(2, graphics.Returns.Count);                                // the carriage brought back for each
+        Assert.All(graphics.Returns, r => Assert.True(r.X1 < r.X0));
         Assert.All(job.Dots, d => Assert.InRange(d.X, PrintJob.LeftMargin - 0.01f, PrintJob.LeftMargin + 0.5f));
         var line = job.Passes[0];                                               // 80 characters a second
         Assert.InRange(line.T1 - line.T0, 0.4f / PrintJob.HeadSpeed, 0.5f / PrintJob.HeadSpeed);
@@ -85,9 +99,12 @@ public class PrinterTests
         Assert.All(fine.Dots, d => Assert.True(d.Fine));                // its thinner pins
         Assert.True(fine.Dots.Count > draft.Dots.Count * 2);            // close together: the strokes whole
         Assert.All(fine.Dots, d => Assert.Equal(MathF.Round((d.Y - PrintJob.TopMargin) * 180), (d.Y - PrintJob.TopMargin) * 180, 2));   // on its rows, 1/180 inch
-        Assert.Equal(draft.Dots.Min(d => d.X), fine.Dots.Min(d => d.X), 2);     // the letters where they were …
-        Assert.Equal(draft.Dots.Max(d => d.X), fine.Dots.Max(d => d.X), 1);
-        Assert.Equal(draft.Dots.Max(d => d.Y), fine.Dots.Max(d => d.Y), 1);
+        Assert.InRange(fine.Dots.Min(d => d.X) - draft.Dots.Min(d => d.X), -0.02f, 0.02f);     // the letters where they were …
+        Assert.InRange(fine.Dots.Max(d => d.X) - draft.Dots.Max(d => d.X), -0.02f, 0.02f);
+        Assert.InRange(fine.Dots.Max(d => d.Y) - draft.Dots.Max(d => d.Y), -0.02f, 0.02f);
+        int Top(PrintJob job) => job.Dots.Where(d => d.Y < PrintJob.TopMargin + 0.004f && d.X < PrintJob.LeftMargin + 0.1f).Select(d => d.X).Distinct().Count();
+        Assert.Equal(2, Top(draft));                                    // H's uprights at its top: 9 pins strike each as one dot,
+        Assert.InRange(Top(fine), 5, 10);                               // 24 whole, two dots of the font wide
         Assert.Equal(draft.Passes.Count, fine.Passes.Count);
         Assert.True(fine.Duration > draft.Duration);                    // … and printed slower
         var across = fine.Dots.Where(d => d.Y < PrintJob.TopMargin + 0.12f).Select(d => d.X).Distinct().Order().ToList();

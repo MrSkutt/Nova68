@@ -8,7 +8,7 @@ namespace Nova68.Printer;
 /// the head and its pins (bright, 2.6–8 kHz, gone in a few milliseconds) and the platen, the frame and
 /// the hollow plastic case round them (300 Hz – 2 kHz, longer), so that the pins struck some 700 times
 /// a second as the head goes are a rasp with a body under it, not a whistle; no two blows quite alike.
-/// The carriage's stepper motor hums under the pins and, bringing the carriage back, runs up, whines
+/// The carriage's stepper motor hums under the pins and, taking the carriage to where a line starts, runs up, whines
 /// and slows to a knock; the paper's motor ratchets it on, a click a step (1/216 inch), with a clunk as
 /// it takes up the slack and the paper's rustle. The head is heard where it is, left to right.
 /// A 24-pin head's thinner pins strike more often and each more lightly: higher, closer to a hiss,
@@ -93,7 +93,7 @@ public sealed class PrinterSound : ISoundSource
             while (_return < returns.Count && returns[_return].T1 <= t)
             {
                 _headX = returns[_return].X1;
-                if (_returning) _knock.Strike(0.55f + 0.5f * MathF.Min(1, (returns[_return].T1 - returns[_return].T0) * 4));
+                if (_returning) _knock.Strike(0.15f + 0.9f * MathF.Min(1, (returns[_return].T1 - returns[_return].T0) * 4));     // (a short way: hardly a knock)
                 _returning = false;
                 _return++;
             }
