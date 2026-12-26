@@ -34,6 +34,7 @@ When the mouse has been still for a while the camera goes to somebody now and th
 | S | the next season |
 | Space | it is now again |
 | W, N | the weather; the northern lights |
+| M | the sound, or not (kept) |
 | C | the camera by itself, or not |
 | Cmd-D | on the desktop, or not |
 | Ctrl-Cmd-F | the whole screen |
@@ -43,6 +44,7 @@ How it is made:
 - `make_village.cs fine` (with `fine.cs`, `closely.cs`) writes what a shader needs of each pixel: its colour on three days of the season, which way it faces, how far away it is, how much of the sky it sees, whether it sees the sun at 32 times of its day, and the four lamps that light it most. The spring and the autumn are seen twice, with leaves and without.
 - `shaders.metal` lights that. The water is a mirror with waves, what has leaves sways, and two scenes are mixed in patches while the year goes from the one to the other.
 - People are round shapes seen by rays in each frame (`Look.swift`), so they walk smoothly, whichever way they turn.
+- The sounds are made as they are heard, nothing recorded (`Sound.swift`): birds by day from spring to autumn and a cuckoo on spring mornings, crickets on summer nights, an owl on autumn and winter nights, rain, the wind, the church striking the hours, and the fireworks at the turn of the year. Only the window is heard, not the desktop or the screen saver. `--sound file.wav --at "2026-05-12 05.40" --seconds 20` writes what is heard to a file.
 - A scene's channels are packed one by one (`Pack.swift`), so that only what is needed just now has to be read: two of the sun's 32 times, and the colours of the day.
 - `Almanac.swift` has the sun, the moon and the weather as Nova's version has them, `Life.swift` where everybody is, `Year.swift` which scenes a day has, `Director.swift` the camera, and `World.swift` what the screen saver and the desktop have in common. All of that is in `village`, and both `app` and `saver` are built with it.
 

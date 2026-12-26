@@ -9,6 +9,7 @@ final class Fireworks {
     private enum Kind { case spark, rocket, ember }
     private var sparks: [Spark] = [], wait: Float = 0, greeted = false, trail: Float = 0
     private(set) var glow = F3()                                                     // the bursts' light on the village, for the sky's
+    private(set) var bangs = 0                                                       // how many have burst, for the sounds
     private static let colours: [F3] = [F3(1.0, 0.30, 0.24), F3(1.0, 0.72, 0.26), F3(0.36, 0.95, 0.42), F3(0.40, 0.62, 1.0), F3(1.0, 0.50, 0.74)]
     // up to which second from twelve: seconds till the next one at least, and more by chance
     private static let paces: [(Double, Float, Float)] = [(-120, 10, 15), (0, 2.5, 5), (600, 0.4, 1.1), (1500, 1.7, 4.7), (.infinity, 8.3, 21.7)]
@@ -46,7 +47,7 @@ final class Fireworks {
             else { let z = Float.random(in: -1...1), a = Float.random(in: 0...(2 * .pi)), w = sqrt(1 - z * z); way = F3(w * cos(a), w * sin(a), z) * Float.random(in: 95...170) }
             out.append(Spark(at: r.at, v: way, life: Float.random(in: 1.5...2.0), colour: colour, kind: .spark))
         }
-        glow += Fireworks.colours[r.colour] * 0.035; return out
+        glow += Fireworks.colours[r.colour] * 0.035; bangs += 1; return out
     }
 
     // What is drawn: glowing dots, as the tree's lights are (large while young, fading and twinkling at the end)
