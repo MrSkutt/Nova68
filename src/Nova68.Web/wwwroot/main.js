@@ -379,10 +379,18 @@ async function fetchZip(url) {
       + 'elsewhere the network\'s owner can let it through.');
   return bytes;
 }
+// <meta name="nova68-game" content="wick/wick.n68">: a game on a page of its own (tools/export_web.cs, the
+// editor's File → Export for the Web): its folder is all of the drive (game.dat), started as the page is
+// clicked; no NovaOS, no buttons, nothing to build, no server. What it saves is kept in this browser, apart
+// from other games on the same site
+const game = document.querySelector('meta[name="nova68-game"]')?.content || null;
+if (game) document.body.classList.add('game');
+const EMPTY_ZIP = new Uint8Array([0x50, 0x4B, 5, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 let examples, sdk, kept, server, relay;
 try {
-  [examples, sdk, kept, server, relay] = await Promise.all([fetchZip('hd.dat'), fetchZip('sdk.dat'), openDrive(text => say(text, true)),
-    serverDrive(), relayThere()]);
+  [examples, sdk, kept, server, relay] = await Promise.all(game
+    ? [fetchZip('game.dat'), EMPTY_ZIP, openDrive(text => say(text, true), `nova68-game-${game}`), null, null]
+    : [fetchZip('hd.dat'), fetchZip('sdk.dat'), openDrive(text => say(text, true)), serverDrive(), relayThere()]);
 } catch (e) {
   say(e.message ?? String(e), true);                // the Start button stays off
   throw e;
@@ -390,9 +398,9 @@ try {
 
 // ?run=examples/asm/overdrive/overdrive.n68: a link straight to a program on HD
 const params = new URLSearchParams(location.search);
-const example = params.get('run');
+const example = game ?? params.get('run');
 // #share=…: a program in the link itself (File → Share as a Link in the editor), built and run
-let sharedLink = location.hash.startsWith('#share=') ? location.hash : null;
+let sharedLink = !game && location.hash.startsWith('#share=') ? location.hash : null;
 
 // ?crt=Old TV: a look for the picture tube; otherwise the one chosen here last time
 try {
@@ -414,7 +422,8 @@ layoutMonitor();
 startButton.disabled = false;
 function startText() {
   const shared = sharedLink ? nova.SharedName(sharedLink) : '';
-  $('start-text').textContent = example ? `Start ${example.split('/').pop().replace(/\.n68$/i, '')}`
+  $('start-text').textContent = game ? `Start ${document.title}`
+    : example ? `Start ${example.split('/').pop().replace(/\.n68$/i, '')}`
     : shared ? `Start ${shared.replace(/\.(bas|s|n68)$/i, '')}` : 'Start Nova 68';
 }
 startText();
@@ -845,21 +854,21 @@ async function runShared(link) {
 
 // Another link pasted into the address field: its program, at once if the machine runs
 window.addEventListener('hashchange', () => {
-  if (!location.hash.startsWith('#share=')) return;
+  if (game || !location.hash.startsWith('#share=')) return;
   sharedLink = location.hash;
   if (started) runShared(sharedLink);
   else startText();
 });
 
 let dragDepth = 0;
-window.addEventListener('dragenter', e => { e.preventDefault(); if (++dragDepth === 1) $('drop').hidden = false; });
+window.addEventListener('dragenter', e => { e.preventDefault(); if (!game && ++dragDepth === 1) $('drop').hidden = false; });
 window.addEventListener('dragleave', () => { if (--dragDepth === 0) $('drop').hidden = true; });
 window.addEventListener('dragover', e => e.preventDefault());
 window.addEventListener('drop', e => {
   e.preventDefault();
   dragDepth = 0;
   $('drop').hidden = true;
-  runFiles([...e.dataTransfer.files]);
+  if (!game) runFiles([...e.dataTransfer.files]);
 });
 
 // ?autostart: start at once (for testing; the sound waits for the first click or key)

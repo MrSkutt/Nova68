@@ -15,6 +15,9 @@
 - `dotnet run tools/pack.cs program.n68` packs a program, as Atomik and Pack-Ice did: a 68k unpacker of some 240 bytes in front of it squeezed, which unpacks it where it was loaded and starts it as the ROM would have. Neon Drive goes from 343 KB to 33 KB, Grand Slide from 4.9 MB to 0.95 MB.
 - In the editor *Build → Pack the Program*; in NovaOS *Pack* in a program's menu at the pointer (HOST_PACK).
 
+### Export for the Web
+- *File → Export for the Web…* in the editor (and `tools/export_web.cs`) puts a program on a web page of its own, as a zip for itch.io: only the machine, a click starts it, its folder's files as the drive, what it saves kept in the browser (apart from other games on the same site).
+
 ### Input recordings
 - Shift+F5 in the machine's window records the input (keys, text, the mouse, the controllers) from the machine's state then; Shift+F9 plays it again exactly as it went, picture for picture. Kept as *program*`.n68tape` beside the saved state; `tools/record.cs --tape` makes a film of it.
 

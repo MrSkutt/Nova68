@@ -57,6 +57,7 @@ public sealed partial class MainWindow
                         Item("Close F_older", CloseFolder),
                         new Separator(),
                         Item("_Export as App…", () => _ = ExportApp()),
+                        Item("Export for the _Web…", () => _ = ExportWeb()),
                         Item("Share as a _Link…", () => _ = ShareAsLink()),
                         new Separator(),
                         Item("_Save", () => _ = SaveAndTest(Active), Key.S, _cmd),

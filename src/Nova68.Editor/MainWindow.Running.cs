@@ -128,6 +128,43 @@ public sealed partial class MainWindow
         }
     }
 
+    // The program on a web page of its own, as a zip (for itch.io), with the files it reads
+    private async Task ExportWeb()
+    {
+        if (await Build(run: false) is not { } program) return;
+        if (Builder.IsApp(await File.ReadAllBytesAsync(program)))
+        {
+            AddMessage($"{System.IO.Path.GetFileName(program)} is an app, which runs in NovaOS's windows: only a program (.n68) has a page of its own.", Msg.Error);
+            return;
+        }
+        if (Nova68.Host.WebExport.FindWebBuild() is not { } web)
+        {
+            AddMessage("Nova 68 for the browser is not here: dotnet publish src/Nova68.Web -c Release makes it (with the wasm-tools workload), "
+                + "or put the web release's folder beside Nova 68 as web.", Msg.Error);
+            return;
+        }
+        var name = System.IO.Path.GetFileNameWithoutExtension(program);
+        name = name.Length > 0 ? char.ToUpperInvariant(name[0]) + name[1..] : "Game";
+        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Export for the Web",
+            SuggestedFileName = name + " (web).zip",
+            DefaultExtension = "zip",
+        });
+        if (file?.TryGetLocalPath() is not { } chosen) return;
+        AddMessage($"Exporting {name} for the web…", Msg.Dim);
+        try
+        {
+            var files = await Task.Run(() => Nova68.Host.WebExport.Export(program, web, chosen, name));
+            AddMessage(FormattableString.Invariant($"Exported to {chosen} ({new FileInfo(chosen).Length / 1048576.0:0.0} MB), with {string.Join(", ", files)}"), Msg.Ok);
+            AddMessage("On itch.io: Kind of project HTML, upload the zip and tick \"This file will be played in the browser\"; 960 × 540 fits the picture.", Msg.Dim);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            AddMessage($"Cannot export: {e.Message}", Msg.Error);
+        }
+    }
+
     /// <summary>Builds the active file; runs it when <paramref name="run"/>. Returns the program, or null.</summary>
     private async Task<string?> Build(bool run)
     {

@@ -245,7 +245,7 @@ The machine assembles `hello.s` to `hello.n68` and runs it. Or write and run cod
 dotnet run --project src/Nova68.Editor
 ```
 
-The editor writes both assembler and Basic (File → New Basic Program, and the examples of both under File → Open Example), with files in tabs, a project folder as a tree, a preview of pictures, Markdown, PDFs, sounds, programs and bytes, and the themes from AMOS Like Basic under View → Theme, with the Amiga's Topaz and the C64 font. F5 (or Cmd+R) saves, assembles and starts the machine in its own window; F7 (Cmd+B) only assembles. NovaOS's editor's keys work here too (Alt+A, Alt+X, Alt+S, Alt+F …), so the fingers are the same in both. File → Export as App… makes an app of a program, to give away.
+The editor writes both assembler and Basic (File → New Basic Program, and the examples of both under File → Open Example), with files in tabs, a project folder as a tree, a preview of pictures, Markdown, PDFs, sounds, programs and bytes, and the themes from AMOS Like Basic under View → Theme, with the Amiga's Topaz and the C64 font. F5 (or Cmd+R) saves, assembles and starts the machine in its own window; F7 (Cmd+B) only assembles. NovaOS's editor's keys work here too (Alt+A, Alt+X, Alt+S, Alt+F …), so the fingers are the same in both. File → Export as App… makes an app of a program, to give away, and File → Export for the Web… a page of its own for itch.io (a zip with the machine for the browser and the program's files).
 
 ![The editor](docs/images/editor.png)
 
@@ -285,7 +285,7 @@ The manual describes everything: the editor and its tools, NovaOS and its apps, 
 | `docs` | The manual: its chapters in `docs/manual`, and the PDF |
 | `HD` | The machine's drive: NovaOS and its apps in `HD/system`, the example programs and apps in `HD/examples` (source and built) |
 | `tests` | Unit tests for the CPU, ROM, video, sound, timer, player, converter, assembler, editor and Basic, and NovaOS and its apps, driven with the mouse and the keys |
-| `tools` | `build_manual.py`, which builds the manual (`make_figures.py` and `make_cover.py` its pictures); `help/make_asm_help.py`, the editor's help for the instructions; `form.py`, which shows a form; the icon; `make_app.sh` for the macOS app; `serve_web.sh`, which serves the web version; `readme_gifs.cs`; `pack.cs`, which packs a program (as Atomik and Pack-Ice did); and `AlbCompare`, which checks the sound against AMOS Like Basic |
+| `tools` | `build_manual.py`, which builds the manual (`make_figures.py` and `make_cover.py` its pictures); `help/make_asm_help.py`, the editor's help for the instructions; `form.py`, which shows a form; the icon; `make_app.sh` for the macOS app; `serve_web.sh`, which serves the web version; `readme_gifs.cs`; `pack.cs`, which packs a program (as Atomik and Pack-Ice did); `export_web.cs`, which puts a program on a web page of its own; `record.cs`, which films a program (an input recording too); and `AlbCompare`, which checks the sound against AMOS Like Basic |
 | `docker` | The Caddyfile for the Docker image; `Dockerfile` and `compose.yaml` are at the top |
 
 ## Status

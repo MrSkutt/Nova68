@@ -3,7 +3,8 @@
 // time }, kind "file" (its bytes and time), "dir" (a folder made; the path ends in /) or "gone"
 // (something of HD's deleted). Nothing of it leaves the browser.
 
-const NAME = 'nova68', STORE = 'hd';
+let NAME = 'nova68';
+const STORE = 'hd';
 const WAIT = 8000;                  // ms: a browser that does not open it by then keeps nothing
 let db = null;
 let queue = [];
@@ -17,9 +18,13 @@ const done = r => new Promise((resolve, reject) => {
   r.onerror = () => reject(r.error);
 });
 
-/** Opens the drive's store; the records, in the order to put them back: the gone, the folders, the files. */
-export async function openDrive(onError) {
+/**
+ * Opens the drive's store (a game exported for the web keeps its own: name); the records, in the order to put
+ * them back: the gone, the folders, the files.
+ */
+export async function openDrive(onError, name = 'nova68') {
   report = onError;
+  NAME = name;
   try {
     const opening = indexedDB.open(NAME, 1);
     opening.onupgradeneeded = () => opening.result.createObjectStore(STORE, { keyPath: 'path' });
