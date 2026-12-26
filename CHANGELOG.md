@@ -10,6 +10,10 @@
 - `HD/examples/basic/speech.bas` speaks in five voices and says what you type.
 - `say` in NovaOS's terminal reads its words aloud.
 
+### Write, a word processor
+
+- **Write** (*Apps → Tools → Write*) is the first of NovaOS's office: a page 65 letters wide as on 1st Word, paragraphs at the left, in the middle or at the right, letters bold, italic or underlined, a page's end dashed. It saves an `.n68w` (or plain text), opens both, and prints on the dot matrix printer as the screen shows the page, a number under each.
+
 ### A look's own letters
 
 - A NovaOS theme may name a font, `font blocky`: all the text of NovaOS and its apps is drawn with it (an `.n68f` from `system/fonts`, at most 10 rows high, drawn with the Fonts app). The new theme *Phosphor* is green on black with the ROM's 8 × 8 font made proportional.
